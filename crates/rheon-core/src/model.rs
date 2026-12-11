@@ -1803,6 +1803,22 @@ pub trait OnlineModel: Sized {
     /// the default.
     fn hold_smoothed(&mut self, _target: usize) {}
 
+    /// Under a smoother of the clock (`smooth_span = Δ`): close every
+    /// observation whose stamp `now` is at least `Δ - delay` past, its
+    /// value read from the state as it stands, before anything more is
+    /// learned. A step closes the spans its own row reaches by itself; a
+    /// caller that learns a row late calls this before the release, with
+    /// the delay, and before a row it only scores, with `delay = 0`. Every
+    /// other model ignores it -- hence the default.
+    fn smooth_close(&mut self, _now: crate::Stamp, _delay: f64) {}
+
+    /// The values a smoother of the clock closed and the caller has not
+    /// taken, appended to `out`, oldest first, and whether the model has
+    /// such a smoother. Every other model keeps the default, `false`.
+    fn take_span_smoothed(&mut self, _out: &mut Vec<crate::SmoothedRow>) -> bool {
+        false
+    }
+
     fn state(&self) -> State;
     fn restore(s: &State) -> Result<Self, StateError>;
     /// [`Self::restore`] taking the state, for a model that can move its

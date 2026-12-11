@@ -615,6 +615,18 @@ impl AnyModel {
         dispatch!(self, m => m.hold_smoothed(target))
     }
 
+    /// Close the smoother on the clock's spans `now` reaches
+    /// ([`OnlineModel::smooth_close`]).
+    pub fn smooth_close(&mut self, now: Stamp, delay: f64) {
+        dispatch!(self, m => m.smooth_close(now, delay))
+    }
+
+    /// The values the smoother on the clock closed
+    /// ([`OnlineModel::take_span_smoothed`]).
+    pub fn take_span_smoothed(&mut self, out: &mut Vec<rheon_core::SmoothedRow>) -> bool {
+        dispatch!(self, m => m.take_span_smoothed(out))
+    }
+
     /// What the row's fixed-lag smoother emitted
     /// ([`OnlineModel::smoothed_into`]).
     pub fn smoothed_into(&self, out: &mut rheon_core::Smoothed) -> bool {

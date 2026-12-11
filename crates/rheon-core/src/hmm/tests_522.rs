@@ -7,7 +7,7 @@
 use super::*;
 use crate::{ClockValue, OnlineModel};
 
-fn given_cfg(d: usize, k: usize, cov: HmmCovariance, hl: f64) -> HmmCfg {
+pub(super) fn given_cfg(d: usize, k: usize, cov: HmmCovariance, hl: f64) -> HmmCfg {
     let mut means = Vec::with_capacity(k * d);
     let mut covs = Vec::new();
     for s in 0..k {
@@ -49,7 +49,7 @@ fn given_cfg(d: usize, k: usize, cov: HmmCovariance, hl: f64) -> HmmCfg {
 
 /// Batch forward-backward smoother oracle over a fixed-parameter HMM on
 /// observations `xs[0..=t]`, returning `γ_{target | t}`.
-fn batch_fb_smoothed(
+pub(super) fn batch_fb_smoothed(
     xs: &[Vec<f64>],
     pi: &[f64],
     means: &[Vec<f64>],

@@ -434,7 +434,7 @@ impl ChunkOut {
         fill(&mut self.scored_clock, clocks, None);
         fill(&mut self.learned_clock, clocks, None);
         fill(&mut self.known_clock, clocks, None);
-        if spec.smooth_lag().is_some() {
+        if spec.has_smoother() {
             let sm_list = spec.smoothed_is_list();
             let kalman_sm = if spec.is_kalman_smoother() {
                 n_models

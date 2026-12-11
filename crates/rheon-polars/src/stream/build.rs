@@ -559,7 +559,12 @@ fn build_bare(spec: &Spec, decay: Decay, group_hash: u64) -> Result<AnyModel, St
                 calibrated_noise: true,
             };
             let mut model = Kalman::new(cfg)?.with_covariance_form(*covariance_form)?;
-            if let Some(lag) = spec.smooth_lag() {
+            if let Some(span) = spec.smooth_span() {
+                model = model.with_span_smoother(span, spec.emit_smoothed_se())?;
+                // The span's ring is the data's size, so held to the cap
+                // as it runs.
+                rheon_core::OnlineModel::set_state_cap(&mut model, spec.model_state_cap());
+            } else if let Some(lag) = spec.smooth_lag() {
                 model = model.with_smoother(lag, spec.emit_smoothed_se())?;
             }
             Ok(AnyModel::Kalman(Box::new(model)))

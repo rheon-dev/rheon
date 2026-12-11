@@ -475,11 +475,13 @@ below, and in the models ``window_size``,
 ``distinct_window_size``, ``huber``'s and ``sgd``'s
 ``huber_refit_span``, ``quantile``'s ``quantile_refit_span``,
 ``dependence``'s ``bin_warm_span`` and ``rank_every``, ``marginal``'s
-``bin_warm_span`` and ``bin_refit_span``, and
+``bin_warm_span`` and ``bin_refit_span``, ``kalman``'s and ``hmm``'s
+``smooth_span``, and
 ``holt``'s and ``kalman``'s ``forecast_spans``, a list of spans. Each that
 counts rows where the quantity has a meaning on the clock has its count
-beside it, such as ``warm_rows`` beside ``warm_span`` and ``bocpd``'s
-``hazard_rows`` beside ``hazard``, and the two are refused together.
+beside it, such as ``warm_rows`` beside ``warm_span``, ``bocpd``'s
+``hazard_rows`` beside ``hazard`` and ``smooth_lag`` beside ``smooth_span``,
+and the two are refused together.
 
 Each mixture is refused, naming the column, the parameter and the fix: a
 temporal clock with a clock parameter given as a plain number, a numeric clock

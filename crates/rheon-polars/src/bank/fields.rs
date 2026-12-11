@@ -1502,8 +1502,8 @@ fn output_index_base(spec: &Spec) -> Vec<FieldMeta> {
     // hmm's state is hidden: per instance, the filtered and predicted
     // posteriors, the state, the row's log-likelihood, `n_eff` and the
     // state means as `coef`.
-    if let crate::ModelKind::Hmm { k, smooth_lag, .. } = &spec.model {
-        let smoothed = smooth_lag.is_some();
+    if let crate::ModelKind::Hmm { k, .. } = &spec.model {
+        let smoothed = spec.has_smoother();
         let list = spec.smoothed_is_list();
         let labels = rheon_core::Hmm::labels_with(*k, smoothed);
         // Flat slots per instance in `pred`: `2*k + 2` when smoothed states

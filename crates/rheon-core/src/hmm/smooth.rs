@@ -33,7 +33,41 @@ use std::collections::VecDeque;
 
 use serde::{Deserialize, Serialize};
 
-use crate::ClockValue;
+use crate::{ClockValue, SMOOTH_STOOD, SmoothedRow, Stamp};
+
+/// The span form (`smooth_span = Δ`): for each learned row `n`, the
+/// smoothed posterior `γ_{n | rows before the clock reached p(n) + Δ}`.
+///
+/// The ring then holds every seeded learned row of the last `Δ` of clock,
+/// its stamp beside it. On the first row of positive weight at least `Δ`
+/// past `p(n)` (decided on the stamps, [`Stamp::cmp_span`]), before that row
+/// is read, the rows whose span it closes take their values from one
+/// backward pass from the newest learned row `t`:
+///
+/// ```text
+/// β_t       = 1
+/// β_{s-1}   ∝ Π_s · (f_s ⊙ β_s),   s = t, t-1, …, n+1
+/// γ_n       ∝ α_n ⊙ β_n
+/// ```
+///
+/// `Π_s` is the row's own matrix under `tvtp`, else the one the newest row
+/// read, as the rows form reads its row's for every step. So on a row
+/// clock `smooth_span = D` is `smooth_lag = D - 1` to the bit, carried a
+/// row later. A break that clears the ring (`clear_lags`) first closes
+/// every row still open, with what the ring holds: none is dropped.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub(super) struct HmmSpan {
+    /// `Δ`, in clock units.
+    #[serde(with = "crate::humanfloat::f64_or_tag")]
+    pub(super) span: f64,
+    /// The stamps of the ring's rows, oldest first.
+    stamps: VecDeque<Stamp>,
+    /// The matrix the newest row read, `K*K`; empty before one is learned.
+    last_pi: Vec<f64>,
+    /// Values closed and not yet taken, oldest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    closed: Vec<SmoothedRow>,
+}
 
 /// Persisted state of `hmm`'s fixed-lag smoother.
 #[derive(Clone, Serialize, Deserialize)]
@@ -62,6 +96,10 @@ pub(super) struct HmmSmoother {
     /// (ephemeral).
     #[serde(skip)]
     last_emitted: Option<ClockValue>,
+    /// Under `smooth_span`, the span form (the lag is then 0). Written only
+    /// then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    span: Option<Box<HmmSpan>>,
 }
 
 impl PartialEq for HmmSmoother {
@@ -74,6 +112,7 @@ impl PartialEq for HmmSmoother {
             && self.labels == other.labels
             && self.next_label == other.next_label
             && self.row_index == other.row_index
+            && self.span == other.span
     }
 }
 
@@ -88,6 +127,7 @@ impl std::fmt::Debug for HmmSmoother {
             .field("labels", &self.labels)
             .field("next_label", &self.next_label)
             .field("row_index", &self.row_index)
+            .field("span", &self.span)
             .finish()
     }
 }
@@ -123,6 +163,135 @@ impl HmmSmoother {
             row_index: 0,
             last_valid: false,
             last_emitted: None,
+            span: None,
+        }
+    }
+
+    /// A smoother of the span form, `span` clock units (no lag).
+    pub(super) fn new_span(span: f64, tvtp: bool) -> Self {
+        let mut s = Self::new(0, tvtp);
+        s.span = Some(Box::new(HmmSpan {
+            span,
+            stamps: VecDeque::new(),
+            last_pi: Vec::new(),
+            closed: Vec::new(),
+        }));
+        s
+    }
+
+    /// `Δ`, under the span form.
+    pub(super) fn span(&self) -> Option<f64> {
+        self.span.as_ref().map(|s| s.span)
+    }
+
+    /// The bytes the span form holds with `rows` rows in its ring, for `k`
+    /// states: each row's likelihoods, posterior, label and stamp (and its
+    /// matrix under `tvtp`), the newest row's matrix and the pass's two
+    /// vectors.
+    pub(super) fn span_bytes(k: usize, rows: usize, tvtp: bool) -> u64 {
+        let (k, rows) = (k as u64, rows as u64);
+        let per = 16u64
+            .saturating_mul(k)
+            .saturating_add(40)
+            .saturating_add(if tvtp { 8u64.saturating_mul(k * k) } else { 0 });
+        rows.saturating_mul(per)
+            .saturating_add(8u64.saturating_mul(k * k))
+            .saturating_add(16u64.saturating_mul(k))
+    }
+
+    /// The rows the span form's ring holds.
+    pub(super) fn span_rows(&self) -> Option<usize> {
+        self.span.as_ref().map(|s| s.stamps.len())
+    }
+
+    /// Close every row whose stamp `now` is at least `len` past, oldest
+    /// first, each with its value from one backward pass.
+    pub(super) fn close(&mut self, now: Stamp, len: f64) {
+        let Some(sp) = self.span.as_ref() else {
+            return;
+        };
+        let count = sp
+            .stamps
+            .iter()
+            .take_while(|&&st| now.cmp_span(st, len) != std::cmp::Ordering::Less)
+            .count();
+        self.close_first(count);
+    }
+
+    /// Close the ring's oldest `count` rows.
+    fn close_first(&mut self, count: usize) {
+        if count == 0 {
+            return;
+        }
+        let Some(sp) = self.span.as_deref() else {
+            return;
+        };
+        let n = self.fring.len();
+        let k = self.posts.front().map_or(0, Vec::len);
+        let mut vals: Vec<Vec<f64>> = Vec::with_capacity(count);
+        let mut beta = vec![1.0; k];
+        let mut next = vec![0.0; k];
+        let mut ok = true;
+        let gamma = |alpha: &[f64], beta: &[f64], ok: bool| -> Vec<f64> {
+            let mut out: Vec<f64> = alpha.iter().zip(beta).map(|(a, b)| a * b).collect();
+            let sum: f64 = out.iter().sum();
+            if !(ok && sum > 0.0 && sum.is_finite()) {
+                out.fill(f64::NAN);
+            } else {
+                for v in &mut out {
+                    *v /= sum;
+                }
+            }
+            out
+        };
+        for s in (0..n).rev() {
+            if s < count {
+                vals.push(gamma(&self.posts[s], &beta, ok));
+            }
+            if s == 0 {
+                break;
+            }
+            let pi_s = if self.tvtp {
+                &self.pis[s][..]
+            } else {
+                &sp.last_pi[..]
+            };
+            if ok && !Self::backward_step(pi_s, &self.fring[s], &beta, &mut next) {
+                ok = false;
+            }
+            std::mem::swap(&mut beta, &mut next);
+        }
+        vals.reverse();
+        let sp = self.span.as_deref_mut().expect("the span form");
+        for v in vals {
+            let label = self
+                .labels
+                .pop_front()
+                .flatten()
+                .unwrap_or(ClockValue::F64(f64::NAN));
+            self.fring.pop_front();
+            self.posts.pop_front();
+            self.pis.pop_front();
+            sp.stamps.pop_front();
+            sp.closed.push(SmoothedRow {
+                target: 0,
+                label,
+                held: SMOOTH_STOOD,
+                coef: v,
+                var: Vec::new(),
+            });
+        }
+    }
+
+    /// The values closed and not yet taken, appended to `out`; `false`
+    /// without the span form.
+    pub(super) fn take_closed(&mut self, out: &mut Vec<SmoothedRow>) -> bool {
+        match self.span.as_deref_mut() {
+            Some(sp) => {
+                out.append(&mut sp.closed);
+                true
+            }
+            None => false,
         }
     }
 
@@ -135,7 +304,7 @@ impl HmmSmoother {
     /// posterior is finite; writes `NaN` and returns `false` otherwise.
     pub(super) fn read(&self, pi: &[f64], f_cur: &[f64], out: &mut [f64]) -> bool {
         let k = out.len();
-        if self.fring.len() < self.lag {
+        if self.span.is_some() || self.fring.len() < self.lag {
             out.fill(f64::NAN);
             return false;
         }
@@ -175,13 +344,29 @@ impl HmmSmoother {
     /// likelihoods `f_cur` and the filter's posterior after it `post`; and
     /// record whether this row emitted a smoothed posterior, `emitted_ok`
     /// (its read gave one), and for which clock label.
-    pub(super) fn advance(&mut self, pi: &[f64], f_cur: &[f64], post: &[f64], emitted_ok: bool) {
+    pub(super) fn advance(
+        &mut self,
+        pi: &[f64],
+        f_cur: &[f64],
+        post: &[f64],
+        emitted_ok: bool,
+        stamp: Option<Stamp>,
+    ) {
         let lbl = self
             .next_label
             .take()
             .unwrap_or(ClockValue::F64(self.row_index as f64));
+        if let Some(sp) = self.span.as_deref_mut() {
+            sp.stamps
+                .push_back(stamp.unwrap_or(Stamp::from(self.row_index as f64)));
+            sp.last_pi.clear();
+            sp.last_pi.extend_from_slice(pi);
+        }
         self.row_index += 1;
-        if self.fring.len() == self.lag {
+        if self.span.is_some() {
+            self.last_valid = false;
+            self.last_emitted = None;
+        } else if self.fring.len() == self.lag {
             self.fring.pop_front();
             self.posts.pop_front();
             self.pis.pop_front();
@@ -204,7 +389,7 @@ impl HmmSmoother {
     /// record the peeked label if the row emitted a smoothed reading.
     pub(super) fn zero_weight(&mut self, emitted_ok: bool) {
         self.next_label = None;
-        if emitted_ok && self.fring.len() == self.lag {
+        if emitted_ok && self.span.is_none() && self.fring.len() == self.lag {
             self.last_valid = true;
             self.last_emitted = self.labels.front().copied().flatten();
         } else {
@@ -224,6 +409,9 @@ impl HmmSmoother {
     /// learned rows fill it again, the first of them anchored at the
     /// filter's posterior after it.
     pub(super) fn clear(&mut self) {
+        // The span form closes every row still open first, with what the
+        // ring holds.
+        self.close_first(self.fring.len());
         self.fring.clear();
         self.posts.clear();
         self.pis.clear();
@@ -248,10 +436,22 @@ impl HmmSmoother {
     pub(super) fn is_valid(&self, k: usize, expected_lag: usize, tvtp: bool) -> bool {
         let non_neg = |v: f64| v.is_finite() && v >= 0.0;
         let n = self.fring.len();
+        let span_ok = match self.span.as_deref() {
+            None => self.lag >= 1,
+            Some(sp) => {
+                self.lag == 0
+                    && sp.span > 0.0
+                    && sp.span.is_finite()
+                    && sp.stamps.len() == n
+                    && sp.stamps.iter().all(|s| s.is_finite())
+                    && (sp.last_pi.len() == k * k || (n == 0 && sp.last_pi.is_empty()))
+                    && sp.closed.iter().all(|r| r.coef.len() == k)
+            }
+        };
         self.lag == expected_lag
-            && self.lag >= 1
+            && span_ok
+            && (self.span.is_some() || n <= self.lag)
             && self.tvtp == tvtp
-            && n <= self.lag
             && self.labels.len() == n
             && self.posts.len() == n
             && self.pis.len() == if tvtp { n } else { 0 }

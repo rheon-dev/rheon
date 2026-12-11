@@ -455,6 +455,17 @@ pub(crate) fn over_state_cap_message(
                 "the rows its lags on the clock hold".to_string(),
                 "Shorten the lags or lag_tolerance",
             ),
+            ModelKind::Kalman {
+                smooth_span: Some(s),
+                ..
+            }
+            | ModelKind::Hmm {
+                smooth_span: Some(s),
+                ..
+            } => (
+                format!("the observations its smoother holds inside smooth_span = {s}"),
+                "Shorten smooth_span, or give smooth_lag",
+            ),
             _ => ("its window".to_string(), "Shorten the window"),
         }
     };

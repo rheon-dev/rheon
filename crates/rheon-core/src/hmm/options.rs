@@ -163,6 +163,10 @@ pub struct HmmCfgExtras {
     /// Conjugate prior weight for covariances (mutually exclusive with
     /// `prior_rows`).
     pub covariance_weight: Option<f64>,
+    /// Fixed-lag smoothing on the clock, `Δ > 0` clock units, in place of
+    /// `smooth_lag` (`hmm/smooth.rs`, [`super::smooth::HmmSpan`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub smooth_span: Option<f64>,
 }
 
 impl HmmCfgExtras {
@@ -173,6 +177,7 @@ impl HmmCfgExtras {
             && self.means_weight.is_none()
             && self.covariance_prior.is_none()
             && self.covariance_weight.is_none()
+            && self.smooth_span.is_none()
     }
 }
 
@@ -219,6 +224,11 @@ impl HmmCfg {
     /// Configured fixed-lag smoothing lag, if any.
     pub fn smooth_lag(&self) -> Option<usize> {
         self.extras.as_deref().and_then(|e| e.smooth_lag)
+    }
+
+    /// Configured fixed-lag smoothing span on the clock, if any.
+    pub fn smooth_span(&self) -> Option<f64> {
+        self.extras.as_deref().and_then(|e| e.smooth_span)
     }
 
     /// Configured `max_state_bytes` for the smoother, if any.
@@ -379,6 +389,21 @@ impl HmmCfg {
                 "hmm: smooth_lag must be at least 1 row, but it is 0. Set smooth_lag to 1 or \
                  more, or leave it out for no smoother.",
             );
+        }
+        if let Some(span) = ex.smooth_span {
+            if !(span > 0.0 && span.is_finite()) {
+                no.refuse(format!(
+                    "hmm: smooth_span must be a positive number of clock units, but it is \
+                     {span}. Set it to the span of the clock after a row to smooth it with, or \
+                     leave it out for no smoother."
+                ));
+            }
+            if ex.smooth_lag.is_some() {
+                no.refuse(
+                    "hmm: smooth_lag and smooth_span are two smoothers, one counted in rows \
+                     and one on the clock. Leave one of them out.",
+                );
+            }
         }
         if let Some(cap) = ex.max_state_bytes
             && (cap == 0 || cap > STATE_BYTES_CEILING)

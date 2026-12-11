@@ -462,6 +462,7 @@ _SKIPPED_WHEN_ABSENT: dict[str, frozenset[str]] = {
             "covariance_form",
             "forecast_spans",
             "smooth_lag",
+            "smooth_span",
             "emit_smoothed_se",
             "max_state_bytes",
             "family",
@@ -506,6 +507,7 @@ _SKIPPED_WHEN_ABSENT: dict[str, frozenset[str]] = {
         {
             "warm_span",
             "smooth_lag",
+            "smooth_span",
             "max_state_bytes",
             "params",
             "means_weight",

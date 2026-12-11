@@ -720,6 +720,33 @@ functions or window operators, outside the `Moves:` grammar.
 - **`horizon_span` and `robust_se_span`**: the target's horizon on a clock
   and `se_coef_hac`'s bandwidth in clock units, beside `horizon_rows` and
   `robust_se_lags` (PLAN 538/536).
+- **`kalman` and `hmm` take `smooth_span`, the fixed-lag smoother on the
+  clock** (PLAN 538, Fable's answer of 2026-12-11, Q10). Observation `n` at
+  clock `p(n)` gets the whole-prefix smoother over the rows learned before
+  the clock reached `p(n) + D`: the coefficients (and their standard errors)
+  or the state probabilities at `n`, written once, on the first row of weight
+  above 0 at least `D` past `p(n)` (the difference checked exactly), read
+  before that row, so the fields are pre-target and the carrier never
+  changes the value. A row closes none or many spans, so `smoothed_coef`,
+  `smoothed_se_coef`, `smoothed_for_<t>`, `smoothed_state<j>` and
+  `smoothed_for` are lists on every row of such a spec. On a row clock
+  `smooth_span = D` gives `smooth_lag = D - 1`'s values one row later, to the
+  bit. Under `embargo = E` the value holds the rows known before `p(n) + D`,
+  and `D <= E` is refused; `label_clock` and formula targets are refused for
+  now. Nothing is fed back: every prediction is the filter's, to the bit. The
+  ring holds the observations of the last `D`, so it is held to
+  `max_state_bytes` as it runs, a warning past half and the call refused past
+  it: `kalman` takes `smoother_bytes(k, 1 slot) + 24` bytes an observation
+  of a target (345 at 3 coefficients, 1,649 at 11, 25,449 at 51,
+  standardized), `hmm` `16 k + 40` a learned row (`8 k^2` more under
+  `tvtp_coef`). A row costs one backward pass over the open observations
+  when a span closes, `O(n k^2)` (`O(n k^3)` with the standard errors),
+  shared by the observations that close together. Oracles: statsmodels'
+  `KalmanSmoother` on each value's prefix on an irregular clock, hmmlearn's
+  `predict_proba` on each prefix, and faer's LU on the stacked posterior in
+  Rust. The state schema is unchanged in number: the new fields are written
+  only when set.
+
 - **`half_space_trees` swaps its mass profiles on the clock** (PLAN 538):
   `window_size` beside `window_rows`, which stays as it was. It is a number
   of clock units (rows without a clock) or, on a temporal clock, a duration

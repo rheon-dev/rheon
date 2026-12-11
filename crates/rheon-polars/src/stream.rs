@@ -1504,6 +1504,7 @@ fn keep_ungated(keep: bool, kept: &mut bool, ungated: &mut Vec<f64>, pred: &[f64
 mod any_restore;
 mod chunk_out;
 mod run_parts;
+mod span_smooth;
 use chunk_out::Buffers;
 pub use chunk_out::{ChunkOut, ClockListRow, NestedListRow};
 use run_parts::{build_instances, joined, keep_plans, plan_buffer};
@@ -1757,11 +1758,13 @@ impl Stream {
                         a.cfg().emit_loglik != b.cfg().emit_loglik
                             || a.cfg().emit_mahal != b.cfg().emit_mahal
                             || a.smooth_lag() != b.smooth_lag()
+                            || a.smooth_span() != b.smooth_span()
                             || a.smooth_se() != b.smooth_se()
                             || a.covariance_form() != b.covariance_form()
                     }
                     (AnyModel::Hmm(a), AnyModel::Hmm(b)) => {
                         a.cfg().smooth_lag() != b.cfg().smooth_lag()
+                            || a.cfg().smooth_span() != b.cfg().smooth_span()
                     }
                     _ => false,
                 };
@@ -4021,6 +4024,9 @@ fn run_instance(
     let is_list_sm = !inst.o_smoothed_for_list.is_empty();
     let has_smoother = !inst.o_smoothed_for.is_empty() || is_list_sm;
     let is_kalman_sm = inst.o_smoothed.is_some() || inst.o_smoothed_list.is_some();
+    // `smooth_span`, and the embargo a release's spans close short by.
+    let span_sm = inst.spec.smooth_span().is_some();
+    let span_delay = inst.spec.embargo.as_ref().map_or(0.0, |e| e.value());
     // A read that decides a window's edge at the row's stamp: its weights
     // before the row are not the ones it reads ([`ModelKind::reads_at_stamp`]).
     let reads_at_stamp = inst.spec.model.reads_at_stamp();
@@ -4514,6 +4520,9 @@ fn run_instance(
             // decide its edge from (task 175); decay reads `d_clock`.
             // On the row clock, the model's start is a row before its
             // first, as `coef_every`'s (`coef_origin`; task 278, D13).
+            if span_sm && !plan.direct() {
+                span_smooth::close(inst.model.get_mut(), stamp, span_delay);
+            }
             if let Some(stamp) = stamp {
                 if row_clock {
                     inst.model.get_mut().stamp_next_on_rows(stamp);
@@ -4583,6 +4592,9 @@ fn run_instance(
             // at its raw clock where a seasonal `holt` reads its phase. A
             // read into the kept buffer in place leaves the report of why to
             // `report_read` below, so the buffer's last row's goes first.
+            if span_sm && plan.buffered && !plan.weightless() {
+                span_smooth::close(inst.model.get_mut(), stamp, 0.0);
+            }
             step.withheld = rheon_core::Reason::None;
             step.target_n_eff.clear();
             if let AnyModel::Kalman(k) = inst.model.get() {
@@ -4791,6 +4803,17 @@ fn run_instance(
         if unmet_floor {
             inst.notified.unreachable = true;
             inst.notified.restart_waits();
+        }
+        if span_sm {
+            let out = span_smooth::SpanOut {
+                coef: inst.o_smoothed_list.as_deref_mut(),
+                se: inst.o_smoothed_se_list.as_deref_mut(),
+                states: &mut *inst.o_smoothed_state_list,
+                labels: &mut *inst.o_smoothed_for_list,
+                n_rows: inst.n_rows,
+            };
+            let at = if emit { ri } else { plan.drift_ri };
+            span_smooth::write(inst.model.get_mut(), out, at);
         }
         if learn && has_smoother {
             let at = if emit { ri } else { plan.drift_ri };

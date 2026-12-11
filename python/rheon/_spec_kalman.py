@@ -35,6 +35,7 @@ def kalman(
     covariance_form: Literal["covariance", "square_root"] = "covariance",
     forecast_spans: list[float | Duration] | dict[str, float | Duration] | None = None,
     smooth_lag: int | None = None,
+    smooth_span: float | Duration | None = None,
     emit_smoothed_se: bool = False,
     family: Literal["gaussian", "poisson", "binomial", "gamma", "tweedie"] = "gaussian",
     link: Literal["identity", "log", "logit", "inverse", "power"] | None = None,
@@ -216,9 +217,37 @@ def kalman(
         the smoothed fields become parallel lists (one element per emitting
         release in release order, null when zero releases emitted). Refused
         under ``covariance_form="square_root"``.
+    ``smooth_span``
+        The fixed-lag smoother on the clock, a span ``D`` of the clock (a
+        number of clock units, or a duration on a temporal clock) in place
+        of ``smooth_lag``. Each observation ``n``, at clock ``p(n)``, gets
+        the coefficients at ``n`` given every row learned before the clock
+        reached ``p(n) + D``: the same whole-prefix smoother, stopped at that
+        time rather than ``L`` observations on. The value is written once,
+        on the first row of weight above 0 whose clock is at least ``D``
+        past ``p(n)`` (the difference checked exactly), and is read before
+        that row is predicted, so it never holds that row's target and the
+        row that carries it does not change it. A row may close no
+        observation's span or many, so ``smoothed_coef``,
+        ``smoothed_se_coef`` and ``smoothed_for_<target>`` are lists on every
+        row, one element a value in the order the spans closed, null where
+        none closed. On a row clock ``smooth_span = D`` gives the values of
+        ``smooth_lag = D - 1``, each one row later. Under ``embargo = E`` a
+        value holds the rows known before ``p(n) + D``, so ``D`` must be
+        longer than ``E``; ``label_clock`` and formula targets are refused.
+        The ring holds the observations of the last ``D``, a number the data
+        decides, so it is checked as rows go in against ``max_state_bytes``:
+        a warning past half of it, and the call refused past it. One
+        observation of one target, standardized, takes 345 bytes at 3
+        coefficients, 1,649 at 11 (2,243 with ``emit_smoothed_se``) and
+        25,449 at 51, its stamp included, so the default cap holds 759, 158
+        (116) and 10 observations in a span, and 64 MiB about 194,500,
+        40,700 (29,900) and 2,640.
+        Refused under ``covariance_form="square_root"``.
     ``emit_smoothed_se``
         The smoothed coefficients' standard errors beside them, in
-        ``smoothed_se_coef``. Default ``False``. Only with ``smooth_lag``.
+        ``smoothed_se_coef``. Default ``False``. Only with ``smooth_lag`` or
+        ``smooth_span``.
     ``max_state_bytes``
         The bytes a group's smoothers may hold in a state file, for every
         target and every ``half_life`` of a grid: default 262144 (256 KB), at most 67108864
@@ -849,6 +878,8 @@ def kalman(
     # The smoother's settings likewise, so a spec without them is as it was.
     if smooth_lag is not None:
         model["smooth_lag"] = smooth_lag
+    if smooth_span is not None:
+        model["smooth_span"] = duration_text(smooth_span, f"spec {quoted(name)}", "smooth_span")
     if emit_smoothed_se:
         model["emit_smoothed_se"] = True
     if forecast_spans is not None:
