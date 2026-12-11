@@ -1,0 +1,666 @@
+<!-- kind: record -->
+# DELEGATION-2026-12-11
+
+The user, 2026-12-11: "Remove the previous delegation branch and delegate another round of queued
+builds on a branch to an agent on another infrastructure."
+
+This record is the whole brief for the agent on the other computer. The coordinator will not answer
+questions while you work. Where a task needs a decision that is not yours (section 4), do three things:
+- write the question in section 6 of this file;
+- do the parts that do not depend on it;
+- go on to the next task.
+
+The coordinator reads this branch when you are done, reviews it and merges it. The previous rounds'
+records (`DELEGATION-2026-12-06.md`, `-12-09.md`, `-12-10.md`) have the same shape. Your 2026-12-10
+branch (690, 691, 692, 664, 665's core part, x86 timing) was reviewed and merged. Two things broke where
+it met work it had not seen:
+- **665's `zbuf`.** It is now left empty for narrow models, but 670's late-row path in `ewridge`
+  (`absorb_late_row`) still read it, so a late row on a narrow model absorbed an empty row (a
+  `debug_assert` in `gaps.rs` caught it). Fixed by building the row from `x` in the cold path.
+- **The size cap.** `EwRidge`'s size cap (1,760 B) did not count 670's 16 B; it is now 1,792 B with the
+  estimability rule's field.
+
+Lesson: when you change what a buffer holds, grep every reader of it.
+
+Roles:
+- **The user** owns the project and decides.
+- **The coordinator** is the session on the user's Mac. It merges waves, runs the full gate and pushes
+  `main`.
+- **You** work only on this branch.
+
+## 1. The branch and the base
+
+- **Branch:** `delegate/2026-12-11` on the remote `rheon` (`https://github.com/rheon-dev/rheon.git`).
+  Push your commits here and nowhere else. Never:
+  - push `main`;
+  - merge `main` into this branch;
+  - open a release or a tag;
+  - change `.github/workflows`. Write a proposed diff in section 6 instead.
+- **Base:** `c9c190be0`, the coordinator's integration branch. It is well ahead of `rheon/main`: 617
+  (AMF forests), 608's Brier mixture leaf, 528 option A, the feature-KS and `half_space_trees` clock
+  forms, `lasso` scoring its served prediction, `sigma` by row time under `label_clock` (rule 5's
+  exception 58 widened), `ewridge`'s estimability rule under `window_size` (exception 61), and your
+  2026-12-10 branch.
+- **Nine checks fail on this base.** The coordinator is fixing them on integration now; a failure of
+  one of these in your `quick.sh` is not yours. Do not fix them here. They are:
+  - clippy `too_many_arguments` on `ewridge.rs` `absorb_late_row`;
+  - `rheon-bench::allocations` `a_windowed_row_reads_its_window_in_kept_buffers` and
+    `ewridge_solves_allocate_nothing_in_any_system`;
+  - the oracle hash guard for `convergence.glm` and `scores.scores_oracles`;
+  - `test_cpu_paths` (`gw_metrics::` missing from SDE_TESTS);
+  - `test_smaller_options_oracles::test_refusals_for_all_new_options`;
+  - `test_weight_scale::test_only_the_documented_exceptions_move_with_the_weights_scale`;
+  - `test_window::test_a_long_step_empties_the_window[ewridge-pred_y]`;
+  - `test_window_cadence::...::test_the_spread_is_cut_where_the_fit_is`.
+
+  Use `scripts/quick.sh --base c9c190be0`. Never trust a local `main`.
+- **Commits:** one per task, with a message starting `PLAN <n>: ` (CLAUDE.md rule 7). A finished task
+  is ticked in `docs/records/PLAN.md` as one line linking `docs/records/PLAN-ARCHIVE-8.md#task-N`, the
+  detail moved there (PLAN.md is near its cap). A part-done task stays unticked, and section 6 says
+  what is left. Tasks without a PLAN number below get one: the next free number after the highest in
+  PLAN.md, added in the task's first commit.
+- Push after each task that passes its checks.
+- **Before each push:**
+  - `scripts/quick.sh --base c9c190be0 --extended` (apart from the nine above);
+  - `cargo fmt --check`;
+  - `cargo clippy --workspace --all-targets --locked -- -D warnings`, apart from the one above. CI's
+    clippy is Rust 1.100.1: use that toolchain if yours is older;
+  - `uv run ruff format --check`, `uv run ruff check` and `uv run mypy`;
+  - the Sphinx build with `-W` when docstrings change.
+
+  Never run `scripts/gate.sh` and never run local `cargo mutants`.
+- **Source files are capped at 260,000 B** (`tests/test_repo_hygiene.py`). `crates/rheon-polars/src/stream.rs`
+  and both crates' `tests/state_fixtures.rs` sit within a few hundred bytes of it. Put new code and
+  tests in new files.
+
+## 2. Read first
+
+- CLAUDE.md, in full, above all:
+  - rule 5's three tiers;
+  - "No row counts as solutions to early-data problems";
+  - "State stays bounded";
+  - "Output-moving speed changes are judged in three steps".
+- `docs/TESTING.md`, `docs/records/AGENT-WORKFLOW.md`, `docs/EXTENDING.md`.
+- Appendix A (the first-principles answers for 3.1 and 3.2) and Appendix B (the prior study for 3.5).
+
+## 3. The tasks, in order
+
+### 3.1 `glm`'s gate on the linear predictor's standard error (Appendix A, Q8)
+
+Your 691 gate withholds a standardized log/logit `glm` row when
+`(G_00 / weight_sum) x'(G+P)^-1 G (G+P)^-1 x > 4`. Appendix A shows two problems:
+- 4 has no fixed meaning across families: it passes any binomial probability in 0.02-0.98 and a Gamma
+  mean 7.4 times the truth.
+- The statistic is none of the candidates.
+
+**Build, test-first:**
+- **The model's gate** (`not_identified`): `s^2(x) = phi * rho * x'(G+P)^-1 x <= c^2`, with the
+  Kish count, not `w_target`.
+- **The bank's gate:** let `glm` answer `max_error_inflation` with `sqrt(1 + W(x) rho q(x))`, so the
+  limit is shared with `ewridge`. Check the refusal's stated ground at `readiness.rs` 167.
+- **Tests** are in Appendix A. They include statsmodels `get_prediction(which="linear").se` right after
+  a refit, and both sides of the limit along a ray.
+- **`A` against `A G A`:** Appendix A's calibration simulation decides between them. If it says `A`,
+  then `standardize_tests.rs` 265-290's flat-feature row conflicts. Report it; do not change released
+  behaviour without the user.
+
+**Measure for the user:** at `c^2` in {1/16, 1/4, 1}, the share of rows withheld per stream and family
+(Poisson at means 0.05, 0.5, 3; binomial at 0.02 and 0.5; Gamma at CV 0.5 and 1; Tweedie 1.5). Put the
+table in section 6.
+
+**Not yours** (write the question and the numbers in section 6):
+- the value of `c^2`;
+- `min_weight`'s default to 0;
+- scope past `standardize=True`;
+- the Pearson sum's 8 bytes per target.
+
+### 3.2 AMF forests: refuse a load past the cap; a notice at the cap (Appendix A, Q9)
+
+**(b) Refusing past the cap.** Loading a forest under a smaller `max_state_bytes` now prunes each tree
+breadth-first and silently (`set_state_cap` discards `try_set_state_cap`'s result, `regressor.rs` 1070,
+`classifier.rs` 957). That breaks the state-cap contract:
+- the header of `state_cap_contract.rs`;
+- `hold_models_to_cap` in `state_cap.rs` 472-483.
+
+Make both AMF kinds refuse that load, as other kinds do, with an error naming the group, the bytes
+held and the cap. Add `held_state`. Tests: a forest grown under 16 MiB and loaded by a spec without the
+key is refused; a load at or above its size goes on to the bit.
+
+**(a) A notice at the cap.** When a tree first reaches the cap, emit the library's usual notice or
+warning (find how other capped kinds report it), and add docs giving the rows of deepening.
+
+**Measure for the user:** the error-against-cap curve.
+- Caps: 64 KB, 256 KB, 1 MB and 4 MB.
+- Stream lengths: 1,500, 20,000 and 200,000 rows.
+- Forests: regressor and classifier, 10 trees against 5 at the same bytes.
+- Compare with river uncapped where it fits in memory.
+
+Put the table in section 6.
+
+**Not yours:** the default cap's value, trimming as an opt-in, and a finite lifetime setting.
+
+### 3.3 The second tree wave: 606's leftovers
+
+In `hoeffding_tree_regressor` / `_classifier`, HAT, ARF and AMRules, after 606 gave the trees weights
+and decay:
+- **`grace_period` and `nb_threshold`** still count rows where 606 made the leaf's evidence a weight.
+  Decide from the code and 606's archive entry (`PLAN-ARCHIVE-8.md#task-606`) whether each should
+  count weight. Test both sides of each threshold on unequal weights.
+- **`predict_scales`' `W - 1`** under fractional weights: the unbiased weighted variance's denominator
+  is `W - W2/W`, as the observers already use. Check against numpy `cov(aweights=...)`.
+- **An unused `w2`** (the squared-weight sum) in HAT, ARF and AMRules: wire it where a variance or Kish
+  count reads it, or remove it.
+
+Outputs move, so settle each move by an oracle (river where the weights are 1, numpy otherwise). Schema
+73 is unreleased: regenerate fixtures with `PRINT_STATE_FIXTURES=1`. A 2.1.0 state that continues
+differently is a tier (c) change; say in the CHANGELOG what continues and what restarts. If the
+released-state test fails, stop and write it in section 6. Do not add an exception.
+
+### 3.4 621's conformal intervals at a local scale
+
+621 gave `hoeffding_tree_regressor` leaf intervals, which are conformal over the whole tree's
+residuals. Add the locally scaled form: normalized conformal, scoring `|r| / s(leaf)` with `s` the
+leaf's own residual scale. This gives intervals that widen in noisy leaves at the same coverage.
+- Oracle: coverage on the two-noise-level stream of the leaf-interval example in
+  `docs/models/forecasting-and-trees.md`. Each side's coverage must be near nominal, where the global
+  form under-covers the noisy side.
+- A test against a hand computation of normalized conformal (Lei et al. 2018, section 5.2) on a fixed
+  leaf partition.
+- Opt-in or default is the user's call: build it opt-in, and give the per-side coverage and widths in
+  section 6.
+
+### 3.5 Trial of the two-part prior for the classifier's naive Bayes leaf (Appendix B)
+
+608's study kept the Laplace prior. The two-part (spike-and-slab) prior was the only one flat under
+noise columns: 2.44 to 2.90 rare-class log score at 0 to 300 noise columns, against Laplace's 2.37 to
+7.34. It lost about 0.015 nats a row on streams with none. Run the tree-level trial:
+- weighted form;
+- prior odds 1, plus a sensitivity sweep;
+- oracle from scipy's `betaln`;
+- tree runs on 608's table of streams (Phishing, ImageSegments, Shuttle, zipf_onehot, the dense ones),
+  with accuracy, balanced accuracy, log loss and Brier;
+- cost per row.
+
+Build it as an opt-in leaf prior behind a setting, not the default. Put the results in section 6.
+
+### 3.6 x86 timing, only if your machine is x86-64
+
+ABBA timing on both layouts (default and 64-byte aligned functions), against `rheon/main` (ac77f26b1)
+and against `c9c190be0`'s parent of each change, using your 688 harness method:
+- windowed `ewridge` under the estimability rule at k = 5, 20, 50 (arm64 measured +31-115%);
+- `sigma` by row time: in-order rows, `embargo`, and `label_clock` with delays 0-19;
+- the `half_space_trees` clock form against its rows form;
+- the feature-KS clock form;
+- `amf_regressor` and `amf_classifier` at k = 2, 5, 10;
+- 608's mixture leaf against its hard switch.
+
+A slowdown counts only if it persists in both layouts.
+
+## 4. What is not yours to decide
+
+As in the 2026-12-06 record, section 4:
+- **Rule 5 relaxations.** Any relaxation of rule 5's frozen-fixture checks is the user's. Exceptions
+  1-61 are on this base.
+- **State growth** above the caps.
+- **A new statically linked library** (rule 12).
+- **A real loss of accuracy.**
+- **A change to a default the user set**, or to released behaviour.
+- **Any workflow change.**
+- **A public name** where Polars has no concept to match.
+
+Write each such question in section 6 with the measured case and the options.
+
+## 5. What the coordinator is doing at the same time (do not touch)
+
+- **The gate fixes on integration:**
+  - `ewridge.rs` (above all `absorb_late_row` and the estimability rule's buffers);
+  - `rheon-bench`'s allocation tests;
+  - `oracles.toml`;
+  - `cpu-paths.yml`;
+  - the window and weight-scale tests.
+- **Old mutant survivors:** in `stream.rs`, `bank.rs`, `gbdt/`, `holt/ets.rs` and `dist_fit/nig`.
+- **592:** build and test cycle time.
+- **665's Stream part.** Your proposal in DELEGATION-2026-12-10 section 6 covers `stream/`, `stream.rs`
+  and `ewridge/settle.rs`.
+- **538's lags on the clock.**
+- **The budgets** (`budgets.toml`), with the raises for the trees' instruction counts.
+
+Do not edit `stream.rs`, `stream/`, `ewridge*`, `budgets.toml`, `oracles.toml` or the mutants lists. If
+your task needs one of them, say so in section 6.
+
+## 6. Questions and results (the agent writes here)
+
+
+## Appendix A: Fable's first-principles answers Q8 (glm's gate) and Q9 (AMF caps), 2026-12-11
+
+Analysis only, read from integration (`.claude/slots/4`, 61090ad30). Nothing in the repo was built
+or run; the arithmetic quoted was checked standalone. Each claim marked *read* comes from the code,
+each marked *verify* needs one run to confirm. One outside lookup: the abstract of arXiv 2205.07871.
+
+Notation for Q8: `G = sum w W x~x~'` the Gram, `P` the penalty, `A = (G + P)^-1`, `q(x) = x~'A x~`,
+`v(x) = x~'A G A x~ = q - sum P_i a_i^2`, `W` the Fisher weight, `phi` the dispersion, `rho` the
+share of `A` that is variance under decay (`Glm::decay_share`, 1 without decay).
+
+### Q8. glm's variance-inflation gate
+
+**Answer.** 4 is not principled, and the statistic is not the one this model's own rules name.
+- What 691 built is `ewridge`'s row leverage on the Fisher-weighted Gram, read at `sqrt(5)` where
+  `ewridge` reads `sqrt(2)`, with three unexplained differences (below). So it is a second copy of
+  `max_error_inflation` under another name and another constant.
+- For the log and logit links the model already states the right rule, in three places: `eta` has
+  units of its own, so a fit is determined where the standard error of `eta` is small in those
+  units. The row gate should be that rule read at the row: `s^2(x) = phi rho q(x)` against a limit
+  on `eta`'s scale, reason `not_identified`.
+- `max_error_inflation` can then mean for `glm` what it means for `ewridge`, as the bank's noise
+  gate, on `sqrt(1 + W(x) rho q(x))`. Two statistics, two reasons, as the library already has them.
+
+**First principles.**
+- The three candidates in the question are one number to first order. With the row's own Fisher
+  weight, `W(x) q(x)` is the leverage of a new row at `x`, the variance of `eta^` over the working
+  response's (`phi q` over `phi / W`), and the delta-method variance of the mean over the row's
+  noise (`mu'^2 phi q` over `phi V`). `phi` cancels as `sigma^2` does in the linear model. That is
+  `ewridge`'s `h(x)`, and equal to it under an identity link.
+- 691's statistic puts the stream's mean weight `W_bar = G_00 / w_target` where the row's `W(x)`
+  belongs. So it is none of the three. With constant `W` and no penalty it is exactly
+  `(1 + d^2) / n`, `d` the row's Mahalanobis distance from the rows' centre: geometry alone. The
+  family and the link have dropped out.
+- A relative-to-noise statistic is the wrong test of *identified* under a nonlinear link, for the
+  reason `glm.rs` itself gives at the adaptive refit (2570-2577, *read*): "The leverage alone is
+  relative to the row's own noise, which for a rare event is vast: 16 rows of zeros, each of
+  leverage 1/16, determine no rate." The prediction is `e^eta`, so what decides whether it is known
+  is `s^2 = Var(eta^)` itself. With `eta^ - eta ~ N(0, s^2)` under the log link:
+
+  | `s^2` | mean of `mu^ / mu` | RMS of `mu^ / mu - 1` | first order says |
+  |---|---|---|---|
+  | 1/16 | 1.03 | 0.26 | 0.25 |
+  | 1/4 | 1.13 | 0.62 | 0.50 |
+  | 1 | 1.65 | 2.3 | 1.0 |
+  | 4 | 7.4 | 54 | 2.0 |
+
+- At 691's cut, `s^2 = 4 phi / W_bar`, which has no fixed meaning:
+  - binomial, any rate: `W <= 1/4`, so `s^2 >= 16`. A row whose log-odds are unknown to +-4 (a
+    probability between 0.02 and 0.98 at one standard error) passes. The sweeps could not see it,
+    since a probability cannot run away.
+  - Poisson: 1.3 at a mean of 3 (the test streams, where 4 looked right), 80 at a mean of 0.05,
+    0.04 at a mean of 100.
+  - Gamma: `4 phi`, so 4 at a coefficient of variation of 1: the last row of the table.
+- So "prediction error inflation `sqrt(5)`" (the constant's doc, 1343-1352) holds to first order
+  only, and the gate exists for the rows where first order has failed.
+- Which variance: `A`, not `A G A`. `A G A` is the sampling variance of a biased estimate and reads
+  0 where the penalty alone holds a direction. `A` is the error averaged over the prior the penalty
+  states (variance plus squared bias), and it is the form `ewridge` reads ("against the factor its
+  fit came from") and the refit's own `precise` reads. Q6's estimability rule needs it: the row
+  that leans on a direction no row has shown must read large. `A G A` is right for the second-order
+  term's bias correction (214-222), which is where 691 took it from; the gate asks another question.
+
+**What the code does today** (*read*).
+1. `PRED_VAR_INFLATION_CUT = 4.0` (`glm.rs` 1353), tested as `W_bar v <= 4` (`var_inflation_ok`,
+   1377-1422), only under `standardize = true` beside an intercept with a log or logit link (1888).
+   A private constant: no setting, no emitted value.
+2. Against `ewridge` (`row_error_inflation_into`, `ewridge.rs` 5428; default limit `sqrt(2)`,
+   `h <= 1`): the limit is 4 times looser; the variance is `A G A` where `ewridge`'s is `A`; the
+   count is `w_target` where `ewridge`'s is `n_kish`. Under a half-life `G^-1` overstates the
+   variance by `1 / rho`, about 2 in steady state, so the cut acts as 2 there. `glm` keeps `rho`
+   already (`w_target_d2`, 1839) and its second-order term uses it; the gate does not.
+3. The model's own rule, three times at one constant (`ADAPTIVE_H_CUT = 1/16`, 546): the level
+   waits until `g(y_bar)` has a standard error of at most 1/4 (docs 164-171); the adaptive refit
+   commits where `phi q <= 1/16` at every buffered row (2577-2583, the `A` form, with `phi`); the
+   second-order term's expansion "describes nothing" past it (222-225). The level's rule is
+   `s^2(x)` at the features' means. The row gate is the same statistic at the row in hand, and
+   reads a different quantity at a constant 64 times larger.
+4. `standardize_tests.rs` 265-290 pins that a feature held at 3 for 25 rows and then read at 100
+   is served. Its slope is held at 0 by the fallback penalty `R` in raw units (`penalty_of`, 1459),
+   so the row's `eta` carries a prior variance of `97^2 phi / R`, about 9,400 at `R = 1` (*verify*).
+   Q6 withholds this row in `ewridge`. The two answers cannot both stand.
+5. `max_error_inflation` is refused for `glm` (`readiness.rs` 118-133) on the ground that "its
+   prediction is a mean whose spread is its family's variance, not a least-squares fit's" (167).
+   The family's variance is what `W` carries, so the ground does not hold.
+6. `glm`'s default `min_weight` is `k + fit_intercept` (`docs/models/regression.md`, glm table): a
+   weight count, the guard Q6 found in `ewridge`. Under a row gate it guards nothing more.
+
+**Recommended.**
+- The model's gate (`not_identified`): `s^2(x) = phi rho x~'(G + P)^-1 x~ <= c^2`, for every log
+  and logit fit.
+  - Cost falls. `q` is the first thing `var_inflation_ok` forms, one forward solve on the cached
+    factor; the backward solve and the penalty sum go.
+  - `phi` is 1 for the Poisson and the binomial, so nothing is added to their state. The Gamma and
+    the Tweedie need a kept dispersion: a decayed Pearson sum of the out-of-sample residuals,
+    `sum w (y - mu^)^2 / V(mu^)`, over the target's weight. 8 bytes a target. It reads high while
+    the fit is poor, which withholds more, the safe side. Schema 73 is unreleased, so the field
+    costs a regenerated fixture now and a loader after the next release.
+- The bank's gate (`above_max_error_inflation`): let `glm` answer `max_error_inflation` and
+  `emit_error_inflation` with `sqrt(1 + W(eta^(x)) rho q(x))`. Same meaning as `ewridge`'s, one
+  user-facing limit. It is valid only where the first gate passes, which is why it cannot stand
+  alone: `W(eta^)` goes to 0 as a runaway `eta^` falls, so the leverage reads 0 where the fit is
+  worst.
+- The default `c^2`. Principle bounds it: on `eta`'s scale, and at most about 1, past which the
+  mean's own expectation is off by more than 1.65 and first order is off by more than 2. The
+  model's line is 1/16. One constant for the three readings is the default position; the case for
+  a looser serve limit is that a commit is for good and a served row is one row, and that the
+  capped recursion was built to serve rows before the commit.
+
+**Testable.**
+- Exact, Rust: `q(x)` from the cached factor against `x~'(G + P)^-1 x~` by `crate::oracle`'s LU on
+  the state's `G` and `P`. Per-row steps, a cadence's held factor, after a save and load.
+- Cross-model identity: under the Gamma with the log link `W = 1`, so `G` is the plain weighted
+  Gram and `q(x)` must equal `rls`'s `h_unit` (`row_gram_leverage_into`) on the same rows at a
+  matching penalty, to rounding.
+- One rule, two code paths: with the refit off, the first row at the features' means is served on
+  the row `Level::identified` passes.
+- statsmodels: on the row after the refit commits, `G` is rebuilt at the converged fit, so
+  `s^2(x)` equals `GLM(...).fit().get_prediction(x, which="linear").se ** 2` on the buffered rows
+  at `ridge` near 0, with `scale` matched. With a ridge, numpy's `(X'WX + P)^-1` from statsmodels'
+  fitted weights.
+- Calibration, extended tier: a known `beta`, 2,000 replicate prefixes, one fixed query row. The
+  spread of `eta^(x)` across replicates against the mean `s^2(x)`, without decay and under a
+  half-life (which tests `rho`). With `beta` drawn from the penalty's prior, the mean squared error
+  of `eta^(x)` against the `A` form: that identity is what separates `A` from `A G A`.
+- Both sides of the limit: along a ray from the features' means `s^2` is a quadratic in the
+  distance, so solve for the crossing; served just inside, null with the reason just outside, and
+  the state after the row equal to an ungated twin's.
+- Test first (each *verify*, expected served today): a Poisson stream of mean 0.05 and a balanced
+  binomial, a row at the present cut, `s^2` of 80 and 16; the flat-then-100 row of item 4.
+- Kept from 691: invariance to a feature's shift and scale, the feature order, the target's scale;
+  chunking; zero-weight rows under decay.
+
+**Principle settles:** the statistic is a variance of `eta` on `eta`'s own scale for the model's
+gate and the row's leverage for the noise gate; the `A` form; `rho` under decay; `phi` in it; one
+user-facing limit shared with `ewridge` for the noise gate; no private constant whose meaning moves
+with the family.
+
+**For the user (cost and taste).**
+- The value of `c^2`, between 1/16 and about 1. Measure first: rows withheld a stream by family and
+  mean, at 1/16, 1/4 and 1, beside 691's counts (82 and 136 of 10,000 for the Poisson).
+- 691's rows move again, past 5 ulps as nulls, so the oracle rule applies: seed 41's rows 4 and 5
+  are settled by their `s^2` against exact penalized IRLS.
+- Scope. `s^2` is defined for every log and logit fit, in each penalty form. Widening the gate
+  past `standardize = true` moves released output.
+- Item 4: withholding a first move of a flat feature (and a category's first sighting at a small
+  `R`) is what Q6 and the `A` form say. It is released behaviour.
+- The Pearson sum for the Gamma and the Tweedie: 8 bytes a target and one division a row. It would
+  also let those two take the second-order term they skip for want of `phi`.
+- `min_weight`'s default to 0 once the gate carries the start, as `ewridge`'s is.
+
+### Q9. The AMF forests' memory defaults
+
+#### (a) The cap
+
+**Answer.** A cap is required, and it should stay the library's. What needs changing is that the
+cap is reached almost at once and says nothing. Today a tree at its budget stops cutting and goes
+on learning in its nodes (*read*); that is the best-supported policy where rows are exchangeable.
+Trimming is the alternative under drift, and principle does not choose between them.
+
+**First principles.**
+- An uncapped Mondrian tree with no lifetime makes one cut for each learned row that falls outside
+  its leaf's box: `2n - 1` nodes after `n` distinct rows (regressor; the classifier less, since a
+  pure node is not cut). That is `2 T (64 + 16k)` bytes a row: 1.9 KB at `k = 2`, 4.5 KB at
+  `k = 10`. State sized by the stream's length is what "State stays bounded" forbids. river's
+  0.111 is that forest: 2.9 MB at 1,500 rows, 11 times the default cap (*verify* the node count).
+- So the 8% is the price of bounded state at that length. It is not a constant. river keeps
+  deepening and the capped forest does not, so the gap at 1,500 rows understates it on a long
+  stream. Nothing in the record measures that.
+- What the default cap buys, from `effective_max_nodes` (*read*; the trees stop at `N / 2` rows):
+
+  | `k`, targets, trees | nodes a tree | the forest deepens for |
+  |---|---|---|
+  | 2, 1, 10 | 272 | 136 rows |
+  | 10, 1, 10 | 116 | 58 rows |
+  | 50, 1, 10 | 30 | 15 rows |
+  | 10, 4, 10 | 29 | 15 rows |
+  | 10, 1, 100 | 11 | 6 rows |
+
+  After that the model is a fixed random partition with online means and exact averaging over its
+  prunings. The Hoeffding trees share the cap but grow on evidence, far slower than a cut a row.
+- The theory gives no cap that is enough: the cells a Mondrian fit can use grow as
+  `n^(d / (d + 2))` (Mourtada, Gaiffas and Scornet 2020). Any fixed budget is passed. The default's
+  value is a memory decision.
+- The key should not scale with trees and features. `max_state_bytes` means one thing in every
+  kind, and `groups x cap` is the bank's memory promise; a default that moves with the settings is
+  a formula. The unit that sets the fit is nodes a tree, though, and under one byte cap it falls as
+  `1 / (m T (64 + 16k))`: more trees, added to cut variance, coarsen every tree, and a second
+  target halves the first's forest.
+
+**At the cap** (*read*: `regressor.rs` 333, `classifier.rs` 277, `can_grow`).
+- A tree at its budget draws no cut. The row still updates each node on its path: mean, weight,
+  box and the weights over the prunings. No notice, no warning at half the cap, no counter: the
+  forest has no `take_state_warning`.
+- This is the "Extend Node" strategy of Khannouz and Glatard, *Mondrian Forest for Data Stream
+  Classification Under Memory Constraints* (arXiv 2205.07871), who compare five out-of-memory
+  strategies and find it best in every configuration, with trimming to be chosen by whether drift
+  is expected. On exchangeable rows it has a clean reading: a Mondrian partition of a random
+  subsample, with every row's statistics in it.
+- Its weakness is the stream that is not exchangeable. The partition is the first `N / 2` rows'
+  for good, and the forest refuses decay, so nothing later moves it.
+- The Mondrian's own way to hold a budget is its lifetime: keep the cuts with the earliest split
+  times, and when a cut earlier than the latest kept one arrives, make it and collapse the latest.
+  The tree is then the unbounded tree cut off at a lifetime that falls as the data spread. A
+  collapsed branch loses nothing of its own, since every node holds its own mean, weight and loss.
+  I believe this keeps the paper's property that the online tree has the batch tree's law at that
+  lifetime; I have not proved it, and it must be tested before it is relied on.
+- It is not sure to win on a stationary stream: it trades cells sized by where the early rows fell
+  for cells of equal size over the whole range.
+- Splitting where the loss is high, as the Hoeffding trees rank leaves, is not a Mondrian: its
+  cuts do not look at the target, which is what the river oracle and the theory rest on.
+
+**Testable.**
+- Exact: `2n - 1` nodes after `n` distinct rows without a cap; the node count and every cut fixed
+  from the row the budget is reached.
+- A notice at the budget on both sides: none one row before, one on the row, none after.
+- The price as a ledger group: tail error over river's at 1,500, 15,000 and 150,000 rows, at
+  `k = 2` and `k = 10`, at the default cap.
+- For trimming: the capped online tree against a batch Mondrian sampler written from the paper and
+  cut at its `N`-th split time, by two-sample tests over seeds (the first cut's feature and place,
+  the lifetime reached). The sampler itself against the closed form: a Mondrian of lifetime
+  `lambda` on a box has `prod (1 + lambda l_j)` cells in expectation.
+
+**Principle settles:** a cap; the library's key and its meaning; a notice when a tree first
+reaches its budget, with the row and the nodes a tree; the docs giving the rows of deepening, not
+only bytes.
+
+**For the user (cost and taste).**
+- The default's value for this kind. It is a raise above the current caps, so it is yours by the
+  bounded-state rule. Bring the measured curve: tail error against 64 KB, 256 KB, 1 MB and 4 MB at
+  two widths and three lengths.
+- Whether ten trees is the right shape under a byte cap: 5 trees of 545 nodes against 10 of 272 at
+  the same bytes and half the time. An experiment; it would leave river's default.
+- Trimming, as an opt-in for drift. Per-row cost at the cap rises from nothing to a search for
+  the latest cut; measure it.
+- A finite lifetime as a setting. It bounds the nodes by the data's range, not the stream's
+  length. river has none, so the oracle would be the batch sampler above.
+
+#### (b) A load under a smaller cap
+
+**Answer.** Refuse, as the contract says. Keep pruning as an operation the user asks for, and
+order it by split time.
+
+**What the other kinds do** (*read*).
+- The bank's rule (`state_cap_contract.rs` 1-9; `hold_models_to_cap`, `state_cap.rs` 472-483): a
+  cap is a setting of the run, a state saved under one goes on under another, and "one past the
+  caller's is refused at the load in the cap's own words". The check is `held_state()` above the
+  cap, after `set_state_cap`. Hawkes's events, a clock window, held rows and the rings are refused.
+- The Hoeffding trees set the cap and drop nothing ("nothing is refused",
+  `hoeffding_tree_regressor.rs` 1172-1176); a capped leaf gives up its observers, which moves
+  later growth and no prediction.
+- `dist_fit` trims its start buffer, oldest first, "as a row past the bound would take them"
+  (`dist_fit/start.rs` 325-328).
+- `cap_shrink.rs` 1-11, the growing models' shared rule: "What it cannot give up is its structure,
+  the nodes its predictions run through."
+- The forests: `set_state_cap` calls `try_set_state_cap` and drops its result (`regressor.rs`
+  1070-1072, `classifier.rs` 957). They have no `held_state`, so the load's check never sees them.
+  The trees are pruned in place with no notice, and the next save makes it permanent.
+
+**First principles.**
+- The two reductions the library allows share one property: a load does to the state only what
+  the cap does to a running one. `dist_fit`'s ring drops its oldest rows in a run. A Hoeffding leaf
+  loses its observers in a run. A running forest at its cap never drops a node, so a load that
+  drops nodes is a third behaviour, one no run under that cap has.
+- It changes the fit on a change of a run setting. The case that matters: a forest grown under
+  16 MiB, loaded by a spec that leaves the key out, falls to 272 nodes a tree, silently and for
+  good at the next save. A refusal names the bytes and leaves the choice with the caller.
+- Pruning is coherent for this model, which is why it is worth keeping as a deliberate act. Every
+  node holds a whole predictor, so a tree cut back to a rooted subtree is a sound forest, and
+  `prune_to` recomputes the weights over the remaining prunings exactly (*read*, 475-490).
+- The order is wrong, though. `prune_to` keeps nodes breadth-first (434-460). Depth is not the
+  Mondrian's order; split time is, and a tree cut at a time is the same forest at a shorter
+  lifetime, one of the prunings the aggregation already averages. Breadth-first also fills the
+  last level in queue order, left subtree first, so the side with the smaller feature values keeps
+  the finer cells: an asymmetry nothing in the model asks for (*verify*). By time, a branch is kept
+  in order of its children's `time`, and no tie arises.
+- (a) and (b) are one decision. If trimming at the cap is adopted, a load under a smaller cap
+  trims by the same rule and is no longer a third behaviour.
+
+**Testable.**
+- The contract's test with a forest in hawkes's place: a load at exactly `state_bytes()` goes on to
+  the bit; one byte less is refused with "above max_state_bytes of", not "damaged"; the bytes
+  saved are as they were.
+- For the explicit prune: every dropped node's `time` at or above every kept node's; the kept set
+  closed under parents; the root's weight against a brute-force sum over the prunings of a small
+  tree; a hand-built tree whose right side holds the earlier cuts, which breadth-first gets wrong.
+
+**Principle settles:** no silent change of the fit at a load; refusal in the cap's words by
+default; if nodes are ever dropped, by split time.
+
+**For the user (cost and taste).**
+- Whether a prune on request exists at all, and its name. A new public surface.
+- The docs promise the pruning today (both docstrings and both model pages). The kinds are
+  unreleased, so withdrawing it costs only those lines.
+
+## Appendix B: the 608 prior study (measurement only, 2026-12-11)
+
+
+Measurement only (2026-12-11, slot 5, branch fable-608). **Verdict: keep Laplace.** The
+pooled centre as a single Beta fails both deciding tests; the two-part prior passes the
+invariance test everywhere and wins per-class log loss wherever noise columns are present,
+but loses it on streams without them, so it does not win both outright. It is the
+candidate for its own trial (below), not built here.
+
+### Set-up
+
+One leaf, prequential, unit weights, 2,000 rows, 40 seeds, scored from row 100. Every
+feature is a 0/1 indicator, so the leaf's Gaussian factor is dropped (one constant nonzero
+value) and only the Bernoulli part of the hurdle, the prior's, scores it, as in the tree.
+Class prior the leaf's share `n_c / n`. Priors on class c's rate of feature f:
+
+- `laplace(m)`: `(n+ + m/2) / (n + m)` (merged: `m = 2`, `BernoulliNB(alpha=1)`).
+- `pooled(m)`: `(n+ + m qhat) / (n + m)`, `qhat = (N+ + 1) / (N + 2)` the leaf's pooled rate.
+- `twopart`: spike and slab, rate = the pool (H0) or the class's own with Beta(1, 1) (H1),
+  prior odds 1; predictive `P(H0|data) qhat + P(H1|data) (n+ + 1)/(n + 2)`, marginal
+  likelihoods `qhat^n+ (1 - qhat)^(n - n+)` and `B(n+ + 1, n - n+ + 1)`.
+
+Test 2's "per-class log loss against the true rates" is the KL of the estimated
+Bernoulli rates from the simulation's true class-conditional rates, summed over features,
+nats a row (the excess log loss of the class-conditional model, which is what the prior
+moves). Scripts: `py/prior.py`, `py/prior_sens.py` here.
+
+### Results
+
+### Test 1: noise columns, q = 0.01: rare class's mean log score (-ln p_y on its rows), overall log loss
+| prior | k0=0 | k0=10 | k0=30 | k0=100 | k0=300 |
+|---|---|---|---|---|---|
+| laplace(m=2) | 2.367 / 0.163 | 2.518 / 0.168 | 2.830 / 0.180 | 3.967 / 0.229 | 7.335 / 0.385 |
+| pooled(m=2) | 2.360 / 0.163 | 2.501 / 0.172 | 2.758 / 0.187 | 3.631 / 0.237 | 6.365 / 0.379 |
+| pooled(m=8) | 2.343 / 0.163 | 2.416 / 0.168 | 2.543 / 0.177 | 2.979 / 0.205 | 4.384 / 0.288 |
+| twopart(m=0) | 2.441 / 0.163 | 2.456 / 0.164 | 2.485 / 0.165 | 2.581 / 0.168 | 2.901 / 0.181 |
+
+### Test 1: noise columns, q = 0.05: rare class's mean log score (-ln p_y on its rows), overall log loss
+| prior | k0=0 | k0=10 | k0=30 | k0=100 | k0=300 |
+|---|---|---|---|---|---|
+| laplace(m=2) | 2.367 / 0.163 | 2.480 / 0.168 | 2.694 / 0.177 | 3.522 / 0.214 | 5.928 / 0.323 |
+| pooled(m=2) | 2.360 / 0.163 | 2.533 / 0.172 | 2.867 / 0.188 | 4.091 / 0.245 | 7.534 / 0.402 |
+| pooled(m=8) | 2.343 / 0.163 | 2.431 / 0.168 | 2.597 / 0.176 | 3.228 / 0.207 | 4.973 / 0.286 |
+| twopart(m=0) | 2.441 / 0.163 | 2.461 / 0.164 | 2.490 / 0.165 | 2.616 / 0.171 | 3.001 / 0.187 |
+
+### Test 2: per-class KL of the estimated rates against the true ones (nats a row, summed over features)
+| prior | k0=0 major | k0=0 rare | k0=100 major | k0=100 rare |
+|---|---|---|---|---|
+| laplace(m=2) | 0.0035 | 0.0554 | 0.0805 | 1.7887 |
+| pooled(m=2) | 0.0039 | 0.0768 | 0.1559 | 1.5668 |
+| pooled(m=8) | 0.0038 | 0.0788 | 0.1285 | 0.8771 |
+| twopart(m=0) | 0.0064 | 0.0702 | 0.0787 | 0.2834 |
+
+### Test 3: centre x decision rule, balanced accuracy (argmax posterior | argmax posterior / class share)
+| prior | k0=0 | k0=30 | k0=100 |
+|---|---|---|---|
+| laplace(m=2) | 0.529 / 0.702 | 0.534 / 0.682 | 0.525 / 0.643 |
+| pooled(m=2) | 0.529 / 0.698 | 0.532 / 0.668 | 0.535 / 0.620 |
+| twopart(m=0) | 0.519 / 0.701 | 0.520 / 0.700 | 0.521 / 0.693 |
+
+### Test 4: centre and strength varied separately (k0 = 100, q = 0.01): rare log score / rare KL / major KL
+| centre | m=0.5 | m=1 | m=2 | m=4 | m=8 | m=16 |
+|---|---|---|---|---|---|---|
+| laplace | 2.868 / 0.687 / 0.093 | 3.122 / 0.931 / 0.082 | 3.967 / 1.789 / 0.080 | 5.841 / 3.711 / 0.112 | 9.308 / 7.293 / 0.232 | 14.833 / 13.104 / 0.569 |
+| pooled | 4.406 / 2.387 / 0.184 | 4.010 / 1.968 / 0.170 | 3.631 / 1.567 / 0.156 | 3.282 / 1.196 / 0.142 | 2.979 / 0.877 / 0.129 | 2.743 / 0.634 / 0.116 |
+
+### Sensitivity (tests 1 and 2): a commoner rare class, and mildly different rates
+
+### rare share 0.2: rare log score / rare KL / major KL (q = 0.01)
+| prior | k0=0 | k0=30 | k0=100 |
+|---|---|---|---|
+| laplace(m=2) | 1.216 / 0.0144 / 0.0041 | 1.281 / 0.1232 / 0.0307 | 1.444 / 0.3854 / 0.0948 |
+| pooled(m=2) | 1.208 / 0.0169 / 0.0045 | 1.378 / 0.2390 / 0.0589 | 1.766 / 0.7678 / 0.1904 |
+| pooled(m=8) | 1.201 / 0.0171 / 0.0042 | 1.303 / 0.1601 / 0.0475 | 1.537 / 0.5027 / 0.1527 |
+| twopart(m=0) | 1.232 / 0.0166 / 0.0069 | 1.234 / 0.0406 / 0.0282 | 1.240 / 0.0992 / 0.0793 |
+
+### mild rates: rare log score / rare KL / major KL (q = 0.01)
+| prior | k0=0 | k0=30 | k0=100 |
+|---|---|---|---|
+| laplace(m=2) | 3.017 / 0.0589 / 0.0033 | 3.515 / 0.5861 / 0.0258 | 4.698 / 1.7922 / 0.0803 |
+| pooled(m=2) | 3.028 / 0.0778 / 0.0034 | 3.437 / 0.5253 / 0.0482 | 4.337 / 1.5678 / 0.1554 |
+| pooled(m=8) | 3.003 / 0.0487 / 0.0034 | 3.209 / 0.2897 / 0.0401 | 3.661 / 0.8469 / 0.1281 |
+| twopart(m=0) | 2.999 / 0.0353 / 0.0033 | 3.045 / 0.1040 / 0.0245 | 3.147 / 0.2484 / 0.0757 |
+
+### mild rates, share 0.2: rare log score / rare KL / major KL (q = 0.01)
+| prior | k0=0 | k0=30 | k0=100 |
+|---|---|---|---|
+| laplace(m=2) | 1.611 / 0.0138 / 0.0038 | 1.692 / 0.1225 / 0.0305 | 1.887 / 0.3848 / 0.0945 |
+| pooled(m=2) | 1.611 / 0.0161 / 0.0039 | 1.798 / 0.2382 / 0.0583 | 2.222 / 0.7670 / 0.1898 |
+| pooled(m=8) | 1.608 / 0.0140 / 0.0038 | 1.723 / 0.1570 / 0.0471 | 1.984 / 0.4996 / 0.1523 |
+| twopart(m=0) | 1.615 / 0.0159 / 0.0048 | 1.618 / 0.0399 / 0.0260 | 1.625 / 0.0985 / 0.0772 |
+
+### Reading
+
+1. **Invariance (test 1).** Fable predicted that the rare class's log score drifts with
+   the noise column count under Laplace and stays flat under the pooled centre. The first
+   half holds: Laplace 2.37 -> 3.97 -> 7.34 at 0, 100, 300 noise columns (q = 0.01). The
+   second does not hold for a single Beta. At m = 2 the pooled centre drifts almost as
+   much (2.36 -> 3.63 -> 6.37), and more than Laplace at q = 0.05 (7.53 against 5.93) and
+   at a rare share of 0.2. Its mass sits at zero, so a class's first firing costs
+   `ln(2q / (n + 2))`, which is Fable's own caveat about strength and shape. A stronger
+   pooled Beta (m = 8, 16) drifts less but does not stay flat. Only the two-part prior is
+   near flat: 2.44 -> 2.58 -> 2.90, and 1.232 -> 1.240 at a share of 0.2.
+2. **Per-class log loss (test 2).** With noise columns the two-part prior wins on both
+   classes, the rare one by 2-7x (k0 = 100: 0.28 against Laplace's 1.79 and the pooled
+   centre's 1.57). Without noise columns Laplace wins on the strongly informative stream
+   (rare 0.055 against 0.070, majority 0.0035 against 0.0064) and at a rare share of 0.2.
+   The two-part prior wins on the mildly informative one (rare 0.035 against 0.059). The
+   pooled single Beta loses to Laplace in most cells.
+3. **Centre by decision rule (test 3).** As Fable said, the decision rule moves balanced
+   accuracy far more than the centre does: argmax of posterior over class share gives
+   0.70 against argmax's 0.53 under every prior. Under the share rule the gap between
+   centres is the noise drift of test 1: at k0 = 100, Laplace 0.643, pooled 0.620,
+   two-part 0.693. 608's balanced-accuracy argument for the pooled centre measured the
+   rule, not the prior.
+4. **Centre and strength separately (test 4).** At k0 = 100 Laplace is best weak
+   (m = 0.5: rare KL 0.69) and worsens with strength. The pooled centre improves with
+   strength (m = 16: 0.63) but pays on the majority class at small m. Neither centre's
+   best strength gets near the two-part prior's 0.28 / 0.079.
+
+**Decision rule from the brief:** build the pooled centre or the two-part prior only if it
+wins both per-class log loss and the invariance test. The pooled single Beta wins neither.
+The two-part prior wins invariance and wins per-class log loss wherever noise columns
+are present, but not on the noise-free strongly informative stream. That is small in
+absolute terms (+0.015 nats a row on the rare class, against 1.5 saved at k0 = 100), but
+it is not a win on both. **Laplace stays.**
+
+**For the coordinator: the two-part prior as its own trial.** It needs:
+
+- the weighted form (counts in rows of the class's mean weight, as the hurdle's);
+- a choice of the prior odds of H0 (1 here, a level);
+- the tree-level measurement on the 608 table (Phishing, ImageSegments, Shuttle,
+  zipf_onehot, sparse_bin);
+- the oracle: scikit-learn has no spike-and-slab, so scipy's `betaln` for the marginal
+  likelihood, written from the definition;
+- its cost: three `lgamma` (libm) per class and mixed feature per row, on top of the
+  hurdle's 1.4-1.9x on sparse streams;
+- one more word per mixed feature for the pooled count, or a read from the `nz`
+  statistics, which already hold it.
