@@ -557,6 +557,7 @@ impl<'a> Sink<'a> {
                 let classes: &[String] = match &spec.model {
                     ModelKind::EwClass { classes, .. } => classes,
                     ModelKind::HoeffdingTreeClassifier(t) => &t.classes,
+                    ModelKind::AmfClassifier(t) => &t.classes,
                     ModelKind::Bandit(b) => &b.arms,
                     // A dist_fit target's reasons, the field's own names.
                     ModelKind::DistFit { .. } => f.categories.as_deref().unwrap_or_default(),

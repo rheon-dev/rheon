@@ -1413,6 +1413,12 @@ impl Spec {
             ModelKind::HoeffdingTreeRegressor(_) => {
                 crate::spec::tree::validate_hoeffding_tree_regressor(self, decay_key, no);
             }
+            ModelKind::AmfClassifier(t) => {
+                crate::spec::amf::validate_amf_classifier(self, t, decay_key, no);
+            }
+            ModelKind::AmfRegressor(_) => {
+                crate::spec::amf::validate_amf_regressor(self, decay_key, no);
+            }
             // No decay: the estimate weighs every row it learned. Every
             // other value is the model's own to check, here at the call,
             // where the state's size against its cap is known too.

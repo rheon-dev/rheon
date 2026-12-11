@@ -355,6 +355,8 @@ pub fn coef_fields(spec: &Spec) -> Vec<CoefField> {
             | crate::ModelKind::Dependence(_)
             | crate::ModelKind::HoeffdingTreeClassifier(_)
             | crate::ModelKind::HoeffdingTreeRegressor(_)
+            | crate::ModelKind::AmfClassifier(_)
+            | crate::ModelKind::AmfRegressor(_)
             | crate::ModelKind::HalfSpaceTrees(_)
             | crate::ModelKind::RandomCutForest(_)
     ) {
@@ -1563,6 +1565,7 @@ fn output_index_base(spec: &Spec) -> Vec<FieldMeta> {
     if let Some(classes) = match &spec.model {
         crate::ModelKind::EwClass { classes, .. } => Some(classes),
         crate::ModelKind::HoeffdingTreeClassifier(t) => Some(&t.classes),
+        crate::ModelKind::AmfClassifier(t) => Some(&t.classes),
         _ => None,
     } {
         let n_slots = 1 + classes.len();

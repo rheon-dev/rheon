@@ -373,6 +373,7 @@ class TestOutputSchemaStability:
         ("krls", {"features": ["x0", "x1"], "max_atoms": 20}),
         ("vector_ar", {"features": ["x0", "x1"], "lags": 2}),
         ("hoeffding_tree_regressor", {"features": ["x0", "x1"], "half_life": None}),
+        ("amf_regressor", {"features": ["x0", "x1"], "half_life": None, "n_estimators": 4}),
         (
             "sarima",
             {"features": ["x0", "x1"], "order": (1, 0, 0), "half_life": None, "max_se": 1e3},

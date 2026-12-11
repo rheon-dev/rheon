@@ -32,6 +32,7 @@ MODELS = [
     "micro",
     "ew_class",
     "hoeffding_tree_classifier",
+    "amf_classifier",
     "seqtest",
     "corrchange",
     "bocpd",

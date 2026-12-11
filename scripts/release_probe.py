@@ -757,6 +757,26 @@ WORKLOAD: list[tuple[str, str, dict, list[str]]] = [
         ),
         [],
     ),
+    (
+        "amf_classifier",
+        "amf_classifier",
+        dict(
+            features=["x0", "x1"],
+            label="lab",
+            classes=["down", "up"],
+            n_estimators=4,
+            seed=7,
+            group="g",
+            **CLOCK,
+        ),
+        [],
+    ),
+    (
+        "amf_regressor",
+        "amf_regressor",
+        dict(targets=["y", "z"], features=["x0", "x1"], n_estimators=4, seed=7, group="g", **CLOCK),
+        [],
+    ),
 ]
 
 #: The switches and paths the workload above never reached (review round 9,

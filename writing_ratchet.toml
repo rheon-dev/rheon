@@ -804,6 +804,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [messages."crates/rheon-polars/src/merge/state.rs"]
 
+[messages."crates/rheon-polars/src/spec/amf.rs"]
+
 [messages."crates/rheon-polars/src/spec/anomaly.rs"]
 
 [messages."crates/rheon-polars/src/spec/bandit.rs"]
@@ -879,6 +881,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [messages."python/rheon/_env.py"]
 
+[messages."python/rheon/_spec_amf.py"]
+
 [messages."python/rheon/_spec_anomaly.py"]
 
 [messages."python/rheon/_spec_bandit.py"]
@@ -908,6 +912,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 [messages."python/rheon/polars/_eval_intervals.py"]
 
 [messages."python/rheon/polars/_fourier.py"]
+
+[docstrings."python/rheon/_spec_amf.py"]
 
 [docstrings."python/rheon/_spec_anomaly.py"]
 
@@ -1147,6 +1153,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [vocabulary."crates/rheon-polars/src/merge/state.rs#messages"]
 
+[vocabulary."crates/rheon-polars/src/spec/amf.rs#messages"]
+
 [vocabulary."crates/rheon-polars/src/spec/anomaly.rs#messages"]
 
 [vocabulary."crates/rheon-polars/src/spec/bandit.rs#messages"]
@@ -1216,6 +1224,10 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 [vocabulary."python/rheon/_cpu_check.py#messages"]
 
 [vocabulary."python/rheon/_env.py#messages"]
+
+[vocabulary."python/rheon/_spec_amf.py#docstrings"]
+
+[vocabulary."python/rheon/_spec_amf.py#messages"]
 
 [vocabulary."python/rheon/_spec_anomaly.py#docstrings"]
 

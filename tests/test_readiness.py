@@ -360,6 +360,8 @@ def test_every_kind_settles_by_the_formula_and_withholds_until_it(name):
         "tdigest",
         "hoeffding_tree_classifier",
         "hoeffding_tree_regressor",
+        "amf_classifier",
+        "amf_regressor",
         "half_space_trees",
         "random_cut_forest",
         "sarima",

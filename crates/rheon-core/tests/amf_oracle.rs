@@ -3,6 +3,7 @@
 //! streams matched to `river 0.26.1` (`AMFClassifier` and `AMFRegressor`).
 
 use proptest::prelude::*;
+use rheon_core::OnlineModel;
 use rheon_core::{
     AmfClassifier, AmfClassifierCfg, AmfRegressor, AmfRegressorCfg, AmfStepScale,
     amf_clf_node_bytes, amf_reg_node_bytes,
@@ -394,6 +395,33 @@ fn amf_regressor_default_step_is_rivers_at_unit_variance_and_free_of_the_targets
     assert!(
         small > 3.0 * large,
         "river's form at y x 0.1 ({small:.4}) and y x 10 ({large:.4})"
+    );
+}
+
+#[test]
+fn amf_regressor_default_step_scale_is_the_forests_own_error_and_free_of_the_targets_units() {
+    assert_eq!(
+        AmfRegressorCfg::default().step_scale,
+        AmfStepScale::Residual
+    );
+    // The default in S3's own units, times 10 and times 0.1: one error in
+    // those units, as under `Target`.
+    let at = |c: f64, scale| s3_tail_mae(scale, move |y| c * y, c * S3_SD);
+    let own = at(1.0, AmfStepScale::Residual);
+    for c in [0.1, 10.0] {
+        let d = at(c, AmfStepScale::Residual);
+        assert!((d - own).abs() < 1e-9, "y x {c}: MAE {d} against {own}");
+    }
+    let target = at(1.0, AmfStepScale::Target);
+    let unit = s3_tail_mae(AmfStepScale::Residual, |y| (y - S3_MEAN) / S3_SD, 1.0);
+    eprintln!(
+        "S3: residual scale MAE={own:.4} (unit variance {unit:.4}), target scale {target:.4}"
+    );
+    // river 0.26.1 at unit variance: 0.2036 aggregated, 0.1598 without;
+    // here 0.1643 against the target scale's 0.2002.
+    assert!(
+        own <= 0.85 * target && unit <= 0.17,
+        "S3: the residual scale ({own:.4}) against the target's ({target:.4}) and river's 0.2036"
     );
 }
 

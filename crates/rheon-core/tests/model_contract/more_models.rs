@@ -492,6 +492,27 @@ fn every_per_target_weight_is_the_rows_that_carried_that_target() {
             ),
         ),
         (
+            "amf_classifier",
+            each_target_weight_is_its_own_with(
+                AmfClassifier::new(amf_classifier_cfg()).unwrap(),
+                false,
+                1.0,
+                0,
+                |i, _, _, _| (i % 2) as f64,
+            ),
+        ),
+        (
+            "amf_regressor",
+            // The forests do not decay.
+            each_target_weight_is_its_own_with(
+                AmfRegressor::new(amf_regressor_cfg()).unwrap(),
+                false,
+                1.0,
+                0,
+                linear_targets,
+            ),
+        ),
+        (
             "dist_fit",
             each_target_weight_is_its_own(
                 DistFit::new(DistFitCfg {
@@ -616,6 +637,8 @@ fn keeps_a_weight_per_target() -> Vec<&'static str> {
         keeping_kind(DistFit::new(dist_fit_cfg()).unwrap()),
         keeping_kind(Sarima::new(sarima_cfg()).unwrap()),
         keeping_kind(Gmm::new(gmm_cfg()).unwrap()),
+        keeping_kind(AmfClassifier::new(amf_classifier_cfg()).unwrap()),
+        keeping_kind(AmfRegressor::new(amf_regressor_cfg()).unwrap()),
     ];
     // One model of every kind `PROBED` names but the bare accumulator.
     assert_eq!(

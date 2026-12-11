@@ -2534,7 +2534,7 @@ fn variants() -> Vec<String> {
 /// name here, and a fixture.
 #[test]
 fn the_variant_names_are_frozen() {
-    const FROZEN: [&str; 47] = [
+    const FROZEN: [&str; 49] = [
         "EwCov",
         "EwRidge",
         "Rls",
@@ -2582,6 +2582,8 @@ fn the_variant_names_are_frozen() {
         "DistFit",
         "Sarima",
         "Gmm",
+        "AmfClassifier",
+        "AmfRegressor",
     ];
     assert_eq!(
         variants(),
@@ -4157,7 +4159,12 @@ fn differs_from_another_writer(case: &Case, f: &Fixture) -> Option<String> {
     let exact_ddsketch = f.variant == "DdSketch" && f.name != "ddsketch_decayed";
     let tol = if matches!(
         f.variant,
-        "Garch" | "TDigest" | "HoeffdingTreeClassifier" | "HoeffdingTreeRegressor"
+        "Garch"
+            | "TDigest"
+            | "HoeffdingTreeClassifier"
+            | "HoeffdingTreeRegressor"
+            | "AmfClassifier"
+            | "AmfRegressor"
     ) || exact_ddsketch
     {
         0.0

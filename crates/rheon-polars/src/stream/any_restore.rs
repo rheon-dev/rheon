@@ -95,6 +95,12 @@ impl AnyModel {
             ModelState::HoeffdingTreeRegressor(_) => Ok(AnyModel::HoeffdingTreeRegressor(
                 Box::new(rheon_core::HoeffdingTreeRegressor::restore(s)?),
             )),
+            ModelState::AmfClassifier(_) => Ok(AnyModel::AmfClassifier(Box::new(
+                rheon_core::AmfClassifier::restore(s)?,
+            ))),
+            ModelState::AmfRegressor(_) => Ok(AnyModel::AmfRegressor(Box::new(
+                rheon_core::AmfRegressor::restore(s)?,
+            ))),
             ModelState::Bandit(_) => {
                 Ok(AnyModel::Bandit(Box::new(rheon_core::Bandit::restore(s)?)))
             }

@@ -1006,6 +1006,8 @@ __all__ = [
     "dependence",
     "hoeffding_tree_classifier",
     "hoeffding_tree_regressor",
+    "amf_classifier",
+    "amf_regressor",
     "bandit",
     "half_space_trees",
     "random_cut_forest",
@@ -5152,6 +5154,7 @@ def marginal(
 # Most builders live in `_spec_<family>.py` files of their own (the 250 KB
 # cap); read back here, after everything they use, for `__all__`, the key
 # tables below and `rheon.spec`.
+from rheon._spec_amf import amf_classifier, amf_regressor  # noqa: E402
 from rheon._spec_anomaly import half_space_trees, random_cut_forest  # noqa: E402
 from rheon._spec_ar import ar, spectral  # noqa: E402
 from rheon._spec_audit import audit  # noqa: E402

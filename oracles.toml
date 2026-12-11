@@ -9066,6 +9066,28 @@ p95 = 3.31091e-15
 n = 50
 floor = 1e-12
 
+[group."amf_classifier.river_parity"]
+tests = [
+    "tests/test_amf_classifier.py::test_river_parity_50_seed_grid",
+]
+oracles = { "river" = "0.26.1" }
+dataset = ""
+
+[group."amf_regressor.river_parity"]
+tests = [
+    "tests/test_amf_regressor.py::test_river_parity_50_seed_grid",
+]
+oracles = { "river" = "0.26.1" }
+dataset = ""
+
+[case."amf_classifier.river_parity.tail_log_loss_minus_rivers"]
+ideal = 0.0
+n = 50
+
+[case."amf_regressor.river_parity.tail_mae_relative_to_rivers"]
+ideal = 0.0
+n = 50
+
 # --- raises
 
 [[raised]]

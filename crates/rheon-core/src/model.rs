@@ -260,6 +260,8 @@ pub enum ModelState {
     DistFit(Box<crate::DistFit>),
     Sarima(Box<crate::Sarima>),
     Gmm(Box<crate::Gmm>),
+    AmfClassifier(Box<crate::AmfClassifier>),
+    AmfRegressor(Box<crate::AmfRegressor>),
 }
 
 #[derive(Debug, Error)]
@@ -403,6 +405,8 @@ impl ModelState {
             ModelState::DistFit(_) => "dist_fit",
             ModelState::Sarima(_) => "sarima",
             ModelState::Gmm(_) => "gmm",
+            ModelState::AmfClassifier(_) => "amf_classifier",
+            ModelState::AmfRegressor(_) => "amf_regressor",
         }
     }
 }

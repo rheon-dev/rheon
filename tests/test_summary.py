@@ -152,7 +152,7 @@ def test_summary_is_the_frame_s_count_per_group(fitted):
         if spec["model"]["type"] == "audit":
             needed = []  # an audit reads every row: what the others skip, it counts
         accept = pl.all_horizontal(needed) if needed else pl.lit(True)
-        if spec["model"]["type"] in ("ew_class", "hoeffding_tree_classifier"):
+        if spec["model"]["type"] in ("ew_class", "hoeffding_tree_classifier", "amf_classifier"):
             has_target = pl.col(spec["targets"][0]).is_not_null()
         elif spec["model"]["type"] == "bandit":
             has_target = usable(spec["targets"][0]) | pl.col(spec["targets"][1]).is_in(
@@ -224,7 +224,7 @@ def test_describe_is_the_frame_s_statistics_per_column(fitted):
                 b = out["kalman"].struct.field("resid_y0")
                 frame = df.with_columns((b.abs() - a.abs()).alias(column))
             elif (
-                spec["model"]["type"] in ("ew_class", "hoeffding_tree_classifier")
+                spec["model"]["type"] in ("ew_class", "hoeffding_tree_classifier", "amf_classifier")
                 and role == "target"
             ) or (
                 spec["model"]["type"] == "bandit"
@@ -258,7 +258,7 @@ def test_describe_is_the_frame_s_statistics_per_column(fitted):
                 f"{name}/{column}"
             )
             if (
-                spec["model"]["type"] in ("ew_class", "hoeffding_tree_classifier")
+                spec["model"]["type"] in ("ew_class", "hoeffding_tree_classifier", "amf_classifier")
                 and role == "target"
             ) or (
                 spec["model"]["type"] == "bandit"

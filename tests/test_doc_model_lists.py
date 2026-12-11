@@ -94,7 +94,7 @@ def test_the_spec_module_names_every_model_without_targets_or_features():
     untargeted = (
         set(_builders())
         - _taking("targets")
-        - {"audit", "ew_class", "hoeffding_tree_classifier", "bandit"}
+        - {"audit", "ew_class", "hoeffding_tree_classifier", "amf_classifier", "bandit"}
     )
     assert untargeted <= _named(no_target), sorted(untargeted - _named(no_target))
     end = doc.index("take no features")

@@ -43,7 +43,7 @@ bank.save("bank.state")
 **Rules that are easy to get wrong.**
 
 - **One spelling everywhere:** Python `rheon.spec.ewridge(...)` is `type = "ewridge"` in
-  spec dicts and TOML (same for all 47 models). Old `ew_ridge` is refused, naming `ewridge`.
+  spec dicts and TOML (same for all 49 models). Old `ew_ridge` is refused, naming `ewridge`.
 - **Predictions are out-of-sample by construction.** Each row's `pred` comes from state
   *before* learning that row's target. Never fit a row before predicting it.
 - **Chunk invariance is a guarantee.** Feeding 1 chunk or 1,000 produces bit-identical
@@ -95,7 +95,7 @@ on, bit for bit.
 - [Cheatsheet](https://github.com/rheon-dev/rheon/blob/main/docs/CHEATSHEET.md): 15 copy-paste streaming patterns and top-10 gotchas
 - [Troubleshooting](https://github.com/rheon-dev/rheon/blob/main/docs/TROUBLESHOOTING.md): verbatim error lookup, memory caps, `withheld_reason` codes, and silent traps
 - [What every spec takes](https://github.com/rheon-dev/rheon/blob/main/docs/MODELS.md#what-every-spec-takes): shared columns, clock policy, hard windows, warm-up gates, and refusals
-- [Models](https://github.com/rheon-dev/rheon/blob/main/docs/MODELS.md): all 47 ([regression](https://github.com/rheon-dev/rheon/blob/main/docs/models/regression.md), [forecasting and trees](https://github.com/rheon-dev/rheon/blob/main/docs/models/forecasting-and-trees.md), [covariance and moments](https://github.com/rheon-dev/rheon/blob/main/docs/models/covariance-and-moments.md), [volatility and distributions](https://github.com/rheon-dev/rheon/blob/main/docs/models/volatility-and-distributions.md), [clustering](https://github.com/rheon-dev/rheon/blob/main/docs/models/clustering.md), [regimes](https://github.com/rheon-dev/rheon/blob/main/docs/models/regimes.md), [bandits and anomalies](https://github.com/rheon-dev/rheon/blob/main/docs/models/bandits-anomalies.md)); [choose a model](https://github.com/rheon-dev/rheon/blob/main/docs/how-to/choose-a-model.md)
+- [Models](https://github.com/rheon-dev/rheon/blob/main/docs/MODELS.md): all 49 ([regression](https://github.com/rheon-dev/rheon/blob/main/docs/models/regression.md), [forecasting and trees](https://github.com/rheon-dev/rheon/blob/main/docs/models/forecasting-and-trees.md), [covariance and moments](https://github.com/rheon-dev/rheon/blob/main/docs/models/covariance-and-moments.md), [volatility and distributions](https://github.com/rheon-dev/rheon/blob/main/docs/models/volatility-and-distributions.md), [clustering](https://github.com/rheon-dev/rheon/blob/main/docs/models/clustering.md), [regimes](https://github.com/rheon-dev/rheon/blob/main/docs/models/regimes.md), [bandits and anomalies](https://github.com/rheon-dev/rheon/blob/main/docs/models/bandits-anomalies.md)); [choose a model](https://github.com/rheon-dev/rheon/blob/main/docs/how-to/choose-a-model.md)
 - [Every document](https://github.com/rheon-dev/rheon/blob/main/docs/README.md): every guide grouped by kind and task
 
 ## API reference

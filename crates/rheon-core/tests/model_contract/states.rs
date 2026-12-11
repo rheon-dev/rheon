@@ -47,6 +47,8 @@ fn every_state_kind_is_distinct_and_named() {
         "random_cut_forest",
         "sarima",
         "gmm",
+        "amf_classifier",
+        "amf_regressor",
     ];
     let mut seen = std::collections::HashSet::new();
     for k in kinds {
@@ -106,6 +108,8 @@ fn every_state_kind_is_distinct_and_named() {
         RandomCutForest::new(random_cut_forest_cfg()).unwrap().state(),
         Sarima::new(sarima_cfg()).unwrap().state(),
         Gmm::new(gmm_cfg()).unwrap().state(),
+        AmfClassifier::new(amf_classifier_cfg()).unwrap().state(),
+        AmfRegressor::new(amf_regressor_cfg()).unwrap().state(),
     ];
     let from_states: Vec<&str> = states.iter().map(|s| s.model.kind()).collect();
     assert_eq!(from_states, kinds);
@@ -197,6 +201,8 @@ fn one_state_of_each_kind() -> Vec<State> {
         RandomCutForest::new(random_cut_forest_cfg()).unwrap().state(),
         Sarima::new(sarima_cfg()).unwrap().state(),
         Gmm::new(gmm_cfg()).unwrap().state(),
+        AmfClassifier::new(amf_classifier_cfg()).unwrap().state(),
+        AmfRegressor::new(amf_regressor_cfg()).unwrap().state(),
         State::new(ModelState::EwCov(Box::new(EwCov::new(1)))),
     ]
 }
@@ -265,6 +271,8 @@ fn every_model_refuses_every_other_models_state_by_name() {
     refuses_every_other_kind::<Bandit>("bandit", &states);
     refuses_every_other_kind::<HalfSpaceTrees>("half_space_trees", &states);
     refuses_every_other_kind::<RandomCutForest>("random_cut_forest", &states);
+    refuses_every_other_kind::<AmfClassifier>("amf_classifier", &states);
+    refuses_every_other_kind::<AmfRegressor>("amf_regressor", &states);
 }
 
 /// Task 252: each model hands back the configuration it was built from,
@@ -390,4 +398,8 @@ fn every_model_hands_back_its_configuration() {
     same(Sarima::new(c.clone()).unwrap(), &c, Sarima::cfg);
     let c = gmm_cfg();
     same(Gmm::new(c.clone()).unwrap(), &c, Gmm::cfg);
+    let c = amf_classifier_cfg();
+    same(AmfClassifier::new(c.clone()).unwrap(), &c, AmfClassifier::cfg);
+    let c = amf_regressor_cfg();
+    same(AmfRegressor::new(c.clone()).unwrap(), &c, AmfRegressor::cfg);
 }

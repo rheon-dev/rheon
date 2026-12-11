@@ -2007,6 +2007,19 @@ mod generated {
             contract(|| HoeffdingTreeRegressor::new(hoeffding_tree_regressor_cfg()).unwrap(), &rows, split)?;
         }
 
+        /// `amf_classifier` on bounded stream across splits.
+        #[test]
+        fn amf_classifier(rows in stream(2, true), split in 0usize..60, agg in proptest::bool::ANY) {
+            contract(|| AmfClassifier::new(AmfClassifierCfg { use_aggregation: agg, ..amf_classifier_cfg() }).unwrap(), &rows, split)?;
+        }
+
+        /// `amf_regressor` on bounded stream across splits, under each step scale.
+        #[test]
+        fn amf_regressor(rows in stream(2, false), split in 0usize..60, scale in 0usize..3) {
+            let step_scale = [AmfStepScale::Residual, AmfStepScale::Target, AmfStepScale::Absolute][scale];
+            contract(|| AmfRegressor::new(AmfRegressorCfg { step_scale, ..amf_regressor_cfg() }).unwrap(), &rows, split)?;
+        }
+
         #[test]
         fn bandit(rows in stream(2, true), split in 0usize..60, policy in 0usize..3) {
             let p = [BanditPolicy::Linucb, BanditPolicy::Lints, BanditPolicy::EpsilonGreedy][policy];
@@ -3063,6 +3076,76 @@ fn hoeffding_tree_classifier_predict_is_the_step() {
             1,
             true,
         );
+    }
+}
+
+fn amf_classifier_cfg() -> AmfClassifierCfg {
+    AmfClassifierCfg {
+        n_features: K,
+        n_classes: 2,
+        n_estimators: 3,
+        seed: 7,
+        ..Default::default()
+    }
+}
+
+fn amf_regressor_cfg() -> AmfRegressorCfg {
+    AmfRegressorCfg {
+        n_features: K,
+        n_targets: 2,
+        n_estimators: 3,
+        seed: 7,
+        ..Default::default()
+    }
+}
+
+#[test]
+fn amf_classifier() {
+    let m = AmfClassifier::new(amf_classifier_cfg()).unwrap();
+    assert_eq!(m.n_targets(), 1);
+    assert_eq!(m.n_features(), K);
+    assert_eq!(m.n_outputs(), 3);
+    let r = probe_with(m, 1, Some(&AmfClassifier::n_eff));
+    assert_eq!(r.kind, "amf_classifier");
+    assert_eq!(r.pred_len, 3);
+    assert_eq!(r.n_eff, vec![0.0, 1.0, 2.0, 40.0]);
+    assert_eq!(r.after_gap, r.before_gap + 1.0);
+    assert!(r.roundtrips);
+}
+
+#[test]
+fn amf_classifier_predict_is_the_step() {
+    for agg in [true, false] {
+        let cfg = AmfClassifierCfg {
+            use_aggregation: agg,
+            ..amf_classifier_cfg()
+        };
+        predict_is_the_step_without_the_step(move || AmfClassifier::new(cfg.clone()).unwrap(), 1, true);
+    }
+}
+
+#[test]
+fn amf_regressor() {
+    let m = AmfRegressor::new(amf_regressor_cfg()).unwrap();
+    assert_eq!(m.n_targets(), 2);
+    assert_eq!(m.n_features(), K);
+    assert_eq!(m.n_outputs(), 2);
+    let r = probe_with(m, 2, Some(&AmfRegressor::n_eff));
+    assert_eq!(r.kind, "amf_regressor");
+    assert_eq!(r.pred_len, 2);
+    assert_eq!(r.n_eff, vec![0.0, 1.0, 2.0, 40.0]);
+    assert_eq!(r.after_gap, r.before_gap + 1.0);
+    assert!(r.roundtrips);
+}
+
+#[test]
+fn amf_regressor_predict_is_the_step() {
+    for step_scale in [AmfStepScale::Residual, AmfStepScale::Target, AmfStepScale::Absolute] {
+        let cfg = AmfRegressorCfg {
+            step_scale,
+            ..amf_regressor_cfg()
+        };
+        predict_is_the_step_without_the_step(move || AmfRegressor::new(cfg.clone()).unwrap(), 2, false);
     }
 }
 

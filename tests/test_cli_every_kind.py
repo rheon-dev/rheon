@@ -1772,6 +1772,81 @@ CASES: list[Case] = [
             "features": F3,
         },
     ),
+    # Aggregated Mondrian forests: no decay, no coefficients, every model key.
+    Case(
+        "amf_classifier",
+        "amf_classifier",
+        {
+            **NODECAY,
+            "features": F3,
+            "label": "lab",
+            "classes": ["down", "up"],
+            "n_estimators": 4,
+            "step": 0.5,
+            "use_aggregation": True,
+            "dirichlet": 0.25,
+            "split_pure": True,
+            "max_nodes": 64,
+            "seed": 3,
+            "max_state_bytes": 1 << 20,
+            "emit_target_weight": True,
+        },
+    ),
+    Case(
+        "amf_classifier2",
+        "amf_classifier",
+        {
+            **NODECAY2,
+            "features": F3,
+            "label": "lab",
+            "classes": ["down", "up"],
+            "n_estimators": 3,
+        },
+    ),
+    Case(
+        "amf_classifier_close",
+        "amf_classifier",
+        {
+            **{k: v for k, v in CLOSE.items() if k != "half_life"},
+            "features": F3,
+            "label": "lab",
+            "classes": ["down", "up"],
+            "use_aggregation": False,
+        },
+    ),
+    Case(
+        "amf_regressor",
+        "amf_regressor",
+        {
+            **without(full(), ("half_life", "min_settled_frac", "max_rows_between_coefs")),
+            "n_estimators": 4,
+            "step": 2.0,
+            "step_scale": "target",
+            "use_aggregation": True,
+            "max_nodes": 64,
+            "seed": 3,
+            "max_state_bytes": 1 << 20,
+        },
+    ),
+    Case(
+        "amf_regressor2",
+        "amf_regressor",
+        {
+            **without(full2(), ("lam", "min_settled_frac", "coef_every")),
+            "n_estimators": 3,
+            "step_scale": "absolute",
+        },
+    ),
+    Case(
+        "amf_regressor_close",
+        "amf_regressor",
+        {
+            **{k: v for k, v in CLOSE.items() if k != "half_life"},
+            "targets": ["y"],
+            "features": F3,
+            "use_aggregation": False,
+        },
+    ),
     # A sketch a target: no decay and no coefficients, every key it takes.
     Case(
         "ddsketch",

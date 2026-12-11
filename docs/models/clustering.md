@@ -422,6 +422,71 @@ classed right, out-of-sample: 0.994
 
 **Memory cap and leaf observer management.** `max_state_bytes` defaults to `256 KB` (ceiling `64 MiB`). Splits pause whenever the tree structure alone would exceed the cap. After every split—and every `ceil(grace_period) * max(1, active_leaves)` learned rows while capped—eligible leaves rank by majority-class error weight (`total - max(counts)`). Only the highest-promise leaves keep Gaussian observers within the remaining budget. Leaves stopped by `max_share_to_split` or a winning null split stay permanently inactive. Cap-deactivated leaves keep stepping class counts and reactivate with fresh observers if their promise rises back into budget.
 
+### `amf_classifier` — aggregated Mondrian forest classification
+
+*API:* [`rheon.spec.amf_classifier`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.amf_classifier) — *Rust:* [`amf/classifier.rs`](../../crates/rheon-core/src/amf/classifier.rs) — *Outputs:* [fields](../OUTPUTS.md#amf_classifier)
+
+A forest of Mondrian trees (Mourtada, Gaïffas and Scornet, 2021) grown online with no split test, whose class probabilities are each node's smoothed counts averaged exactly over every pruning of each tree.
+
+| property | specification |
+|---|---|
+| **Use when** | Class boundaries are nonlinear and you want calibrated probabilities from the first rows, with no grace period or split threshold to tune; use [`hoeffding_tree_classifier`](#hoeffding_tree_classifier--incremental-classification-tree) for one tree with a Hoeffding test, [`ew_class`](#ew_class--gaussian-classification-on-ew_cov-moments) for Gaussian classes or forgetting. |
+| **Inputs & outputs** | `features`, `label`, `classes` → `class`, `p_<label>` (no `coef`). |
+| **Cost & state** | $O(T \cdot \text{depth} \cdot (k + C))$ a row for $T$ trees and $C$ classes; $64 + T(16 + N(56 + 16k + 8C))$ bytes for $N$ nodes a tree, $N$ set by `max_state_bytes` (default 256 KB). |
+| **Decay & window** | Refuses `half_life`, `lam`, and `window_size`: the trees and their weights accumulate every row alike. |
+| **Warm-up & gates** | Default `min_weight=0`; the first labeled row gives the prior's probabilities. |
+
+Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.amf_classifier), and output fields in [OUTPUTS.md](../OUTPUTS.md#amf_classifier). It takes `label` instead of `targets`, and its parameter names are river's `forest.AMFClassifier`'s.
+
+#### The update
+
+The trees grow as [`amf_regressor`](forecasting-and-trees.md#amf_regressor--aggregated-mondrian-forest-regression)'s do: a row outside a node's box may cut it, at an exponential time whose rate is how far outside it lies. Each node keeps class counts $n_v(c)$, and a row of class $c$ and weight $w$ updates each node on its path with the probability the node gave $c$ before the row, Dirichlet-smoothed with $\alpha$ = `dirichlet`:
+
+$$
+p_v(c) = \frac{n_v(c) + \alpha}{\sum_{c'} n_v(c') + \alpha C}, \qquad
+\log w_v \leftarrow \log w_v + \texttt{step} \cdot w \ln p_v(c), \qquad n_v(c) \leftarrow n_v(c) + w
+$$
+
+and Context Tree Weighting back up the path, $\bar w_v = \tfrac12 w_v + \tfrac12 \bar w_{\text{left}} \bar w_{\text{right}}$ in logs. A tree's probabilities mix the nodes on the row's path, stopping at $v$ with probability $\tfrac12 w_v / \bar w_v$; the forest's are its trees' mean. At `step=1` this is the Bayesian mixture over every pruning under the log-loss. A node seen to hold one class only is not cut unless `split_pure=True`.
+
+#### Example
+
+**Learn a round boundary with calibrated probabilities.**
+
+```python
+import numpy as np
+import polars as pl
+from rheon import polars as rp
+
+# Class "in" inside a disc, "out" around it, with 5% of the labels flipped.
+rng = np.random.default_rng(12)
+n = 3_000
+x0, x1 = rng.uniform(-1.0, 1.0, (2, n))
+inside = x0**2 + x1**2 < 0.5
+inside ^= rng.uniform(size=n) < 0.05
+df = pl.DataFrame({"x0": x0, "x1": x1, "kind": np.where(inside, "in", "out")})
+
+# Fit the forest and score the last 1,000 rows, each before its label.
+forest = rp.spec.amf_classifier(
+    "forest", features=["x0", "x1"], label="kind", classes=["in", "out"]
+)
+scored = rp.ModelBank([forest]).fit_predict(df).unnest("forest").tail(1_000)
+right = (scored["class"].cast(pl.String) == scored["kind"]).mean()
+# The log-loss of the probabilities each row was given before its label.
+p = np.where(scored["kind"] == "in", scored["p_in"], scored["p_out"])
+print(f"classed right, out-of-sample: {right:.3f}")
+print(f"log-loss: {-np.log(p).mean():.3f}")
+```
+
+```text
+classed right, out-of-sample: 0.926
+log-loss: 0.262
+```
+
+#### Notes
+
+**The cap.** A tree at its node budget stops cutting and goes on learning in the nodes it has; a bank loaded under a smaller cap prunes each tree to the nodes nearest its root that fit. At the 64 MiB ceiling, over 30 seeds of 1,500 rows, its accuracy and log-loss were river's `AMFClassifier`'s to 0.001 (0.824 against 0.823, 0.410 against 0.409). The cuts' rate is the features' raw extent, so give features of comparable spread.
+
 ## Where to go next
 
 Return to [Models](../MODELS.md) for shared spec parameters, notation, and warm-up gates, or check [OUTPUTS.md](../OUTPUTS.md) for every field each model writes.

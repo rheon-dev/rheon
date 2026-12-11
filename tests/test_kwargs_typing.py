@@ -61,6 +61,8 @@ BUILDERS = [
     "ew_class",
     "hoeffding_tree_classifier",
     "hoeffding_tree_regressor",
+    "amf_classifier",
+    "amf_regressor",
     "bandit",
     "half_space_trees",
     "random_cut_forest",

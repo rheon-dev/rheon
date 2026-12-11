@@ -104,6 +104,7 @@ FAMILIES: tuple[Family, ...] = (
                 "krls",
                 "vector_ar",
                 "hoeffding_tree_regressor",
+                "amf_regressor",
             )
         ),
     ),
@@ -148,7 +149,14 @@ FAMILIES: tuple[Family, ...] = (
         "spec",
         tuple(
             f"{_SPEC}.{m}"
-            for m in ("kmeans", "gmm", "micro", "ew_class", "hoeffding_tree_classifier")
+            for m in (
+                "kmeans",
+                "gmm",
+                "micro",
+                "ew_class",
+                "hoeffding_tree_classifier",
+                "amf_classifier",
+            )
         ),
     ),
     Family(

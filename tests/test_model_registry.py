@@ -120,6 +120,13 @@ MINIMAL: dict[str, dict[str, object]] = {
         "classes": ["a", "b"],
     },
     "hoeffding_tree_regressor": {"half_life": None},
+    "amf_classifier": {
+        "targets": None,
+        "half_life": None,
+        "label": "y",
+        "classes": ["a", "b"],
+    },
+    "amf_regressor": {"half_life": None},
     "bandit": {
         "targets": None,
         "features": ["x0"],
@@ -162,6 +169,7 @@ REGRESSIONS = frozenset(MINIMAL) - {
     "micro",
     "ew_class",
     "hoeffding_tree_classifier",
+    "amf_classifier",
     "seqtest",
     "marginal",
     "deco",
@@ -415,6 +423,8 @@ DIAGNOSTIC_READS: dict[str, set[str]] = {
             "dependence",
             "hoeffding_tree_classifier",
             "hoeffding_tree_regressor",
+            "amf_classifier",
+            "amf_regressor",
             "bandit",
             "half_space_trees",
             "random_cut_forest",
@@ -856,7 +866,7 @@ def test_every_models_realized_dtypes_are_the_ones_output_index_declares():
     for name in sorted(MINIMAL):
         spec = _build(name)
         df = frame
-        if name in ("ew_class", "hoeffding_tree_classifier"):
+        if name in ("ew_class", "hoeffding_tree_classifier", "amf_classifier"):
             df = frame.with_columns(pl.Series("y", ["a", "b"] * (n // 2)))
         if name == "bandit":
             df = frame.with_columns(pl.Series("arm", ["a", "b"] * (n // 2)))

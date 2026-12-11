@@ -992,7 +992,9 @@ fn wanted(specs: &[Spec]) -> Vec<(PlSmallStr, Want)> {
                     continue;
                 }
                 let target_want = match &s.model {
-                    ModelKind::EwClass { .. } | ModelKind::HoeffdingTreeClassifier(_) => Want::Text,
+                    ModelKind::EwClass { .. }
+                    | ModelKind::HoeffdingTreeClassifier(_)
+                    | ModelKind::AmfClassifier(_) => Want::Text,
                     ModelKind::Bandit(_) if ti == 1 => Want::Text,
                     _ => Want::Number,
                 };
@@ -1042,9 +1044,9 @@ fn spec_reads(s: &Spec) -> Vec<(&str, Want, &'static str)> {
                 continue;
             }
             let (target_want, target_role) = match &s.model {
-                ModelKind::EwClass { .. } | ModelKind::HoeffdingTreeClassifier(_) => {
-                    (Want::Text, "label")
-                }
+                ModelKind::EwClass { .. }
+                | ModelKind::HoeffdingTreeClassifier(_)
+                | ModelKind::AmfClassifier(_) => (Want::Text, "label"),
                 ModelKind::Bandit(_) if ti == 0 => (Want::Number, "reward"),
                 ModelKind::Bandit(_) => (Want::Text, "arm"),
                 // `bocpd`'s hazard column rides in the targets slot, and is not a
@@ -1601,7 +1603,9 @@ fn first_reader<'a>(specs: &'a [Spec], column: &str) -> Option<(&'a str, &'stati
             .map(|c| (c.as_str(), "feature"))
             .chain(s.targets.defs().iter().enumerate().flat_map(|(ti, t)| {
                 let target_role = match &s.model {
-                    ModelKind::EwClass { .. } | ModelKind::HoeffdingTreeClassifier(_) => "label",
+                    ModelKind::EwClass { .. }
+                    | ModelKind::HoeffdingTreeClassifier(_)
+                    | ModelKind::AmfClassifier(_) => "label",
                     ModelKind::Bandit(_) if ti == 0 => "reward",
                     ModelKind::Bandit(_) => "arm",
                     ModelKind::Bocpd {
@@ -1724,7 +1728,9 @@ fn check_clocks(df: &DataFrame, specs: &[Spec]) -> PolarsResult<()> {
                     t.column == *clock
                         && !matches!(
                             other.model,
-                            ModelKind::EwClass { .. } | ModelKind::HoeffdingTreeClassifier(_)
+                            ModelKind::EwClass { .. }
+                                | ModelKind::HoeffdingTreeClassifier(_)
+                                | ModelKind::AmfClassifier(_)
                         )
                         && !(matches!(other.model, ModelKind::Bandit(_)) && ti == 1)
                 }) && other.model.compares().is_none()
@@ -2008,7 +2014,9 @@ fn role_of(specs: &[Spec], name: &str) -> &'static str {
         for (ti, t) in s.targets.defs().iter().enumerate() {
             if t.value_column() == Some(name) {
                 return match &s.model {
-                    ModelKind::EwClass { .. } | ModelKind::HoeffdingTreeClassifier(_) => "label",
+                    ModelKind::EwClass { .. }
+                    | ModelKind::HoeffdingTreeClassifier(_)
+                    | ModelKind::AmfClassifier(_) => "label",
                     ModelKind::Bandit(_) if ti == 0 => "reward",
                     ModelKind::Bandit(_) => "arm",
                     ModelKind::Bocpd {

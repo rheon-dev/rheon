@@ -96,6 +96,16 @@ const SPECS: &[(&str, &str, &str)] = &[
         r#""targets": ["y", "x1"], "features": ["x0"]"#,
     ),
     (
+        "amf_classifier",
+        r#"{"type": "amf_classifier", "classes": ["a", "b"], "n_estimators": 3, "seed": 7}"#,
+        r#""targets": ["lab"], "features": ["x0", "x1"]"#,
+    ),
+    (
+        "amf_regressor",
+        r#"{"type": "amf_regressor", "n_estimators": 3, "seed": 7}"#,
+        r#""targets": ["y", "x1"], "features": ["x0"]"#,
+    ),
+    (
         "bandit",
         r#"{"type": "bandit", "arms": ["a", "b"], "policy": "linucb", "alpha": 1.0, "ridge": 1.0, "seed": 7}"#,
         r#""targets": ["y", "lab"], "features": ["x0", "x1"], "half_life": 50.0"#,

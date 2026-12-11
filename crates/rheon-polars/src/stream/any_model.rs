@@ -48,6 +48,8 @@ pub enum AnyModel {
     Dependence(Box<rheon_core::Dependence>),
     HoeffdingTreeClassifier(Box<rheon_core::HoeffdingTreeClassifier>),
     HoeffdingTreeRegressor(Box<rheon_core::HoeffdingTreeRegressor>),
+    AmfClassifier(Box<rheon_core::AmfClassifier>),
+    AmfRegressor(Box<rheon_core::AmfRegressor>),
     Bandit(Box<rheon_core::Bandit>),
     HalfSpaceTrees(Box<rheon_core::HalfSpaceTrees>),
     RandomCutForest(Box<rheon_core::RandomCutForest>),
@@ -154,6 +156,8 @@ macro_rules! dispatch {
             AnyModel::Dependence($m) => $body,
             AnyModel::HoeffdingTreeClassifier($m) => $body,
             AnyModel::HoeffdingTreeRegressor($m) => $body,
+            AnyModel::AmfClassifier($m) => $body,
+            AnyModel::AmfRegressor($m) => $body,
             AnyModel::Bandit($m) => $body,
             AnyModel::HalfSpaceTrees($m) => $body,
             AnyModel::RandomCutForest($m) => $body,
@@ -896,6 +900,8 @@ impl AnyModel {
             | AnyModel::Spectral(_)
             | AnyModel::HoeffdingTreeClassifier(_)
             | AnyModel::HoeffdingTreeRegressor(_)
+            | AnyModel::AmfClassifier(_)
+            | AnyModel::AmfRegressor(_)
             | AnyModel::Bandit(_)
             | AnyModel::HalfSpaceTrees(_)
             | AnyModel::RandomCutForest(_)
@@ -1044,6 +1050,7 @@ impl AnyModel {
             AnyModel::Dependence(_) => None,
             // Trees have no linear coefficients.
             AnyModel::HoeffdingTreeClassifier(_) | AnyModel::HoeffdingTreeRegressor(_) => None,
+            AnyModel::AmfClassifier(_) | AnyModel::AmfRegressor(_) => None,
             AnyModel::Bandit(m) => Some(m.coefficients()),
             AnyModel::HalfSpaceTrees(_) | AnyModel::RandomCutForest(_) => None,
             // Each target's parameters, statsmodels' order; not a number

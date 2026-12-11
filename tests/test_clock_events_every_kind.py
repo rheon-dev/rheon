@@ -108,6 +108,7 @@ OTHER_KINDS = sorted(
         "micro",
         "ew_class",
         "hoeffding_tree_classifier",
+        "amf_classifier",
         "bandit",
         "half_space_trees",
         "random_cut_forest",
@@ -165,7 +166,7 @@ def frame(kind: str) -> pl.DataFrame:
         df = df.with_columns(y=(pl.col("y") > 1).cast(pl.Float64))
     if kind == "glm":
         df = df.with_columns(y=pl.col("y").abs().round())
-    if kind in ("ew_class", "hoeffding_tree_classifier"):
+    if kind in ("ew_class", "hoeffding_tree_classifier", "amf_classifier"):
         df = df.with_columns(y=pl.when(pl.col("y") > 1).then(pl.lit("a")).otherwise(pl.lit("b")))
     if kind == "bandit":
         df = df.with_columns(arm=pl.when(pl.col("y") > 1).then(pl.lit("a")).otherwise(pl.lit("b")))
@@ -435,6 +436,8 @@ STEP_BLIND: frozenset[str] = frozenset(
         "tdigest",
         "hoeffding_tree_classifier",
         "hoeffding_tree_regressor",
+        "amf_classifier",
+        "amf_regressor",
         "half_space_trees",
         "random_cut_forest",
     }
@@ -574,7 +577,21 @@ def test_monotone_close_moves_no_output(kind):
 #: ``group="s"`` (distinct group keys per session) intentionally draws
 #: independent trees per session while matching ``session_gap="reset"`` and
 #: all non-score fields bit-for-bit.
-GROUP_SEEDED = frozenset({"half_space_trees", "random_cut_forest"})
+GROUP_SEEDED = frozenset(
+    {"half_space_trees", "random_cut_forest", "amf_classifier", "amf_regressor"}
+)
+#: The fields each group-seeded kind's draws decide, by their prefixes: the
+#: anomaly scores, and the forests' predictions (their trees are the draws').
+DRAWN = {
+    "half_space_trees": ("score",),
+    "random_cut_forest": ("score",),
+    "amf_classifier": ("class", "p_"),
+    "amf_regressor": ("pred_", "resid_"),
+}
+
+
+def _undrawn(frame: pl.DataFrame, kind: str) -> pl.DataFrame:
+    return frame.drop([c for c in frame.columns if c.startswith(DRAWN[kind])])
 
 
 @pytest.mark.parametrize("kind", SESSION_CLOSE)
@@ -596,7 +613,7 @@ def test_session_close_is_a_session_reset(kind):
     keyed = closed(key_bank)
     assert keyed["group"].to_list() == rows["session"].to_list()
     if kind in GROUP_SEEDED:
-        assert_frame_equal(by_key.drop("score"), out.drop("score"), check_exact=True)
+        assert_frame_equal(_undrawn(by_key, kind), _undrawn(out, kind), check_exact=True)
         assert_frame_equal(
             keyed.drop("group", "session"), rows.drop("group", "session"), check_exact=True
         )

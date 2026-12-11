@@ -328,6 +328,8 @@ const NO_DECAY: &[&str] = &[
     "bocpd",
     "ddsketch",
     "garch",
+    "amf_classifier",
+    "amf_regressor",
     "hoeffding_tree_classifier",
     "hoeffding_tree_regressor",
     "half_space_trees",

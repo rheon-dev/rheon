@@ -61,6 +61,8 @@ LEFT_OUT = {
     "negative one is refused by name",
     "hoeffding_tree_regressor": "does not decay past history, so a drifting level is averaged "
     "across the entire stream rather than tracked",
+    "amf_regressor": "does not decay past history, so a drifting level is averaged "
+    "across the entire stream rather than tracked",
 }
 
 

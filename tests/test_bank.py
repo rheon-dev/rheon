@@ -307,6 +307,12 @@ class TestPerTargetMinPeriods:
                 features=["x0"],
                 **{k: v for k, v in common.items() if k != "half_life"},
             ),
+            "amf_regressor": lambda: rp.spec.amf_regressor(
+                "m",
+                features=["x0"],
+                n_estimators=3,
+                **{k: v for k, v in common.items() if k != "half_life"},
+            ),
             # A regression with white-noise errors: `y1`'s slots are nine in
             # ten unobserved, which leave no lag to identify. No decay; the
             # bound loose: this checks the plumbing, not the accuracy, which

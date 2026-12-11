@@ -360,6 +360,51 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Added
 
+- **`amf_classifier` and `amf_regressor`, aggregated Mondrian forests**
+  (PLAN 617; Mourtada, Gaïffas and Scornet 2021). Each tree grows online
+  with no split test: a row outside a node's box of the features may cut
+  it, at an exponential time whose rate is how far outside it lies, and
+  each prediction is the exact average over every pruning of the tree
+  (Context Tree Weighting along the row's path), the forest's the mean of
+  its trees'. The classifier's probabilities are Dirichlet-smoothed counts
+  (`dirichlet`, 0.5), calibrated from the first rows; the regressor keeps
+  one forest per target. Parameter names are river's (`n_estimators`,
+  `step`, `use_aggregation`, `dirichlet`, `split_pure`, `max_nodes`,
+  `seed`). The cuts are Philox draws keyed by the seed, the spec's name and
+  the group, so a forest is the same in any chunking and on every platform,
+  and two groups draw apart. The state is bounded by `max_state_bytes`:
+  $64 + T(16 + N(56 + 16k + 8C))$ bytes for the classifier and
+  $64 + m(48 + T(16 + N(64 + 16k)))$ for the regressor ($T$ trees, $N$
+  nodes a tree, $k$ features, $C$ classes, $m$ targets); a tree at its node
+  budget stops cutting and goes on learning, and a bank loaded under a
+  smaller cap prunes each tree to the nodes nearest its root. Neither
+  decays. Held to river 0.26.1's `forest.AMFClassifier` and `AMFRegressor`
+  at the 64 MiB ceiling, where river's unbounded trees and ours agree in
+  distribution: over 30 seeds of 1,500 rows, the classifier's tail
+  accuracy 0.824 against 0.823 and log-loss 0.410 against 0.409; the
+  regressor in river's form 0.1125 against 0.1107 aggregated and 0.0999
+  against 0.0998 without (20 seeds).
+
+  **The regressor's step is scaled by the forest's own error by default**
+  (`step_scale="residual"`; the user's decision, 2026-12-10). river's form
+  (`"absolute"`) weighs a node's squared loss in the target's units
+  squared, so one `step` means a different amount of evidence at every
+  scale of the target: on a smooth target of standard deviation 0.33 its
+  aggregated forest erred 2.7 times the unaggregated one, 5 times at a
+  tenth of that scale. `"residual"` divides the loss by the forest's
+  mean squared out-of-sample error over the rows before (each row's
+  prediction made before it was learned), so the weights are a Gaussian
+  likelihood's at the noise the forest measures and free of the target's
+  units; `"target"` divides by the target's variance. On a grid of three
+  signals, five noise levels, two caps and two lengths (60 cells),
+  `"residual"` erred less than `"target"` in 47 cells, by up to 23%, and
+  at most 3.2% more; its worst cell was 1.07 times the best `step`'s error
+  there, against 1.31 to 1.35 times for `"target"`. On a smooth target with
+  little noise at unit variance: 0.164 against `"target"`'s 0.200 and
+  river's 0.204 (0.160 without aggregation); over 30 seeds of the parity
+  stream, 0.0953 against river's 0.1111. A state saved without the field
+  loads as `"absolute"`, the form it was learned under.
+
 - **`hoeffding_tree_regressor`'s linear leaves and leaf intervals**
   (PLAN 621). `leaf_prediction` takes river's words: `"mean"` (the
   default, unchanged), `"model"` (a linear model fitted on each leaf's
@@ -2009,6 +2054,22 @@ functions or window operators, outside the `Moves:` grammar.
   refit).
 
 ### Performance
+
+- **`amf_classifier` and `amf_regressor` cost 2.6 to 4.7 us a row at their
+  defaults** (PLAN 617; ten trees, 256 KB). A row walks each tree from the
+  root to a leaf and back up its path, so the cost is linear in
+  `n_estimators` and in the depth the cap allows, and constant in the
+  stream's length once the trees reach their node budget (the scaling
+  cells: 8x the trees 6.8x and 8.6x the time, 8x the history 0.87x and
+  0.76x). Measured through the Python bank on arm64 (20,000 rows, the best
+  of 5, the machine's load 3 to 9): the regressor at its default
+  `"residual"` scale 2,596 / 3,469 / 3,748 ns a row at k = 2 / 5 / 10,
+  `"target"` 3,577 / 3,741 / 3,911, `"absolute"` 3,882 / 4,247 / 4,365; the
+  classifier 10,096 / 4,546 / 4,669 (its trees fill their budget at k = 2
+  on that stream and not at k = 5 and 10, whose pure nodes are not cut);
+  `hoeffding_tree_regressor` 188 / 246 / 313 on the same rows. The
+  residual scale reads the row's own prediction, so it adds no pass, and
+  16 bytes a target to the state.
 
 - **`hoeffding_tree_regressor`'s default adaptive leaves cost 1.1x to 1.5x
   the mean leaf's time a row and 5% to 7% more state** (PLAN 621). Each

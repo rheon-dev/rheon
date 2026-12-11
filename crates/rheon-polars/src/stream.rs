@@ -239,6 +239,8 @@ pub fn combos(spec: &Spec) -> Vec<Combo> {
         | ModelKind::Krls(_)
         | ModelKind::HoeffdingTreeClassifier(_)
         | ModelKind::HoeffdingTreeRegressor(_)
+        | ModelKind::AmfClassifier(_)
+        | ModelKind::AmfRegressor(_)
         | ModelKind::Bandit(_)
         | ModelKind::HalfSpaceTrees(_)
         | ModelKind::RandomCutForest(_) => vec![Combo::default()],

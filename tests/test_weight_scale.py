@@ -73,6 +73,10 @@ EXCEPTIONS = {
         "grace_period counts weight; the Hoeffding bound, the t test, min_child_weight and "
         "the variances read Kish's W^2 / sum w^2, which a weight's scale does not move"
     ),
+    "amf_classifier": "a node's log-weight sums step * w * loss, and its class counts meet "
+    "the Dirichlet prior's fixed alpha: a heavier stream trusts deep nodes and its counts sooner",
+    "amf_regressor": "a node's log-weight sums step * w * loss / s^2: a heavier stream trusts "
+    "deep nodes sooner",
     "bandit": "each arm's R_a' R_a <- lam A_a + w z z' starts from ridge * I: a sum-scale prior "
     "a heavier stream outweighs sooner (like rls)",
 }

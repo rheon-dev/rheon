@@ -131,6 +131,8 @@ NO_DECAY = frozenset(
         "tdigest",
         "hoeffding_tree_classifier",
         "hoeffding_tree_regressor",
+        "amf_classifier",
+        "amf_regressor",
         "half_space_trees",
         "random_cut_forest",
         "sarima",
@@ -244,6 +246,8 @@ NO_COEF = frozenset(
         "dependence",
         "hoeffding_tree_classifier",
         "hoeffding_tree_regressor",
+        "amf_classifier",
+        "amf_regressor",
         "half_space_trees",
         "random_cut_forest",
     }

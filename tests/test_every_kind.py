@@ -30,7 +30,7 @@ def frame_for(name: str, n: int = 240) -> pl.DataFrame:
     if name in ("ftrl", "glm"):
         # `glm`'s default Poisson family takes counts, which 0/1 is.
         df = df.with_columns(y=(pl.col("y") > 0).cast(pl.Float64))
-    if name in ("ew_class", "hoeffding_tree_classifier"):
+    if name in ("ew_class", "hoeffding_tree_classifier", "amf_classifier"):
         df = df.with_columns(y=pl.when(pl.col("y") > 0).then(pl.lit("a")).otherwise(pl.lit("b")))
     if name == "bandit":
         df = df.with_columns(arm=pl.when(pl.col("y") > 0).then(pl.lit("a")).otherwise(pl.lit("b")))

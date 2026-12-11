@@ -299,6 +299,18 @@ const SPECS: &[(&str, &str, &str, &[Clock])] = &[
         ALL,
     ),
     (
+        "amf_classifier",
+        r#"{"type": "amf_classifier", "classes": ["a", "b"], "n_estimators": 3, "seed": 7}"#,
+        r#""targets": ["lab"], "features": ["x0", "x1"]"#,
+        ALL,
+    ),
+    (
+        "amf_regressor",
+        r#"{"type": "amf_regressor", "n_estimators": 3, "seed": 7}"#,
+        r#""targets": ["y", "x1"], "features": ["x0"]"#,
+        ALL,
+    ),
+    (
         "ew_cov",
         r#"{"type": "ew_cov"}"#,
         r#""targets": ["x0"], "features": ["x0", "x1"], "half_life": @50"#,

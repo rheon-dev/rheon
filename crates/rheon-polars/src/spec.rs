@@ -53,6 +53,7 @@ pub use horizons::{Horizon, SpanHorizon, check_horizon_labels};
 #[allow(unused_imports)]
 pub use renamed::RENAMED_WHERE_EXPECTED;
 pub use renamed::{RENAMED, RENAMED_VALUES, name_renamed};
+mod amf;
 mod anomaly;
 mod bandit;
 mod dependence;
@@ -62,6 +63,7 @@ mod krls;
 mod moments;
 mod tree;
 mod vector_ar;
+pub use amf::{AmfClassifierSpec, AmfRegressorSpec, amf_classifier_cfg, amf_regressor_cfg};
 pub use anomaly::{
     HalfSpaceTreesSpec, RandomCutForestSpec, half_space_trees_cfg, random_cut_forest_cfg,
 };
@@ -2330,6 +2332,12 @@ pub enum ModelKind {
     /// the buffer identifies and separates its components. No targets.
     #[serde(rename = "gmm")]
     Gmm(GmmSpec),
+    /// Aggregated Mondrian forest classifier (`rheon_core::AmfClassifier`).
+    #[serde(rename = "amf_classifier")]
+    AmfClassifier(AmfClassifierSpec),
+    /// Aggregated Mondrian forest regressor (`rheon_core::AmfRegressor`).
+    #[serde(rename = "amf_regressor")]
+    AmfRegressor(AmfRegressorSpec),
 }
 
 /// One term of a `power_variation` spec: its name, which names its fields
@@ -3289,6 +3297,8 @@ impl Spec {
             | ModelKind::TDigest { .. }
             | ModelKind::HoeffdingTreeClassifier(_)
             | ModelKind::HoeffdingTreeRegressor(_)
+            | ModelKind::AmfClassifier(_)
+            | ModelKind::AmfRegressor(_)
             | ModelKind::HalfSpaceTrees(_)
             | ModelKind::Sarima { .. }
             | ModelKind::RandomCutForest(_) => true,
@@ -3537,7 +3547,9 @@ impl Spec {
             ModelKind::Isotonic { .. }
             | ModelKind::Krls(_)
             | ModelKind::HoeffdingTreeClassifier(_)
-            | ModelKind::HoeffdingTreeRegressor(_) => 0.0,
+            | ModelKind::HoeffdingTreeRegressor(_)
+            | ModelKind::AmfClassifier(_)
+            | ModelKind::AmfRegressor(_) => 0.0,
             // Each term is withheld by its own condition -- no weight, no
             // lagged pair, no spread to standardize by, an unbiased form's
             // denominator that keeps no digit -- not by a count of rows.
@@ -4341,7 +4353,9 @@ impl Spec {
             // 29); the glossary keeps the word for that name alone.
             let role = if matches!(
                 self.model,
-                ModelKind::EwClass { .. } | ModelKind::HoeffdingTreeClassifier(_)
+                ModelKind::EwClass { .. }
+                    | ModelKind::HoeffdingTreeClassifier(_)
+                    | ModelKind::AmfClassifier(_)
             ) {
                 "the column of classes"
             } else if matches!(self.model, ModelKind::Bandit(_)) {
@@ -4372,7 +4386,9 @@ impl Spec {
         if self.targets.any_formula() {
             let why = match &self.model {
                 m if m.is_unsupervised() => Some(("learns from no target", "")),
-                ModelKind::EwClass { .. } | ModelKind::HoeffdingTreeClassifier(_) => Some((
+                ModelKind::EwClass { .. }
+                | ModelKind::HoeffdingTreeClassifier(_)
+                | ModelKind::AmfClassifier(_) => Some((
                     "classifies a column of classes",
                     ", and give that column in its place",
                 )),

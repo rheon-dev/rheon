@@ -94,6 +94,8 @@ impl ModelKind {
         "dist_fit",
         "sarima",
         "gmm",
+        "amf_classifier",
+        "amf_regressor",
     ];
 
     pub fn kind_name(&self) -> &'static str {
@@ -145,6 +147,8 @@ impl ModelKind {
             ModelKind::RandomCutForest(_) => "random_cut_forest",
             ModelKind::Sarima { .. } => "sarima",
             ModelKind::Gmm(_) => "gmm",
+            ModelKind::AmfClassifier(_) => "amf_classifier",
+            ModelKind::AmfRegressor(_) => "amf_regressor",
         }
     }
 
@@ -222,6 +226,8 @@ impl ModelKind {
                 | ModelKind::Dependence(_)
                 | ModelKind::HoeffdingTreeClassifier(_)
                 | ModelKind::HoeffdingTreeRegressor(_)
+                | ModelKind::AmfClassifier(_)
+                | ModelKind::AmfRegressor(_)
                 | ModelKind::HalfSpaceTrees(_)
                 | ModelKind::RandomCutForest(_)
         )
@@ -686,6 +692,7 @@ impl ModelKind {
                 self,
                 ModelKind::EwClass { .. }
                     | ModelKind::HoeffdingTreeClassifier(_)
+                    | ModelKind::AmfClassifier(_)
                     | ModelKind::SeqTest { .. }
                     | ModelKind::Marginal { .. }
                     | ModelKind::Hawkes { .. }
