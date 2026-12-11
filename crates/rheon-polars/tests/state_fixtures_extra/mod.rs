@@ -1019,6 +1019,9 @@ fn every_form_a_schema_moved_is_written_by_a_fixture() {
         ("bank_diagnosed", "a slot's fourth moment", |p, v| {
             p.contains(".breaks.") && p.ends_with(".z4") && v.as_f64().is_some_and(|f| f != 0.0)
         }),
+        ("bank_diagnosed", "a slot's slow second moment", |p, v| {
+            p.contains(".breaks.") && p.ends_with(".z2s") && v.as_f64().is_some_and(|f| f != 0.0)
+        }),
         ("bank_diagnosed", "a slot's CUSUM ring", |p, v| {
             p.contains(".breaks.") && p.contains(".ring2.") && v.as_f64().is_some_and(|f| f != 0.0)
         }),
@@ -1942,4 +1945,52 @@ pub(super) fn horizon_span_first() -> (Vec<u8>, DataFrame) {
 
 pub(super) fn horizon_span_run(bytes: &[u8], input: &DataFrame) -> Ran {
     bank_run_of(&horizon_span_specs(), bytes, input)
+}
+
+/// [`same`], with each column `within` names held to `tol` or that name's
+/// bound, if larger ([`CONTINUES_WITHIN`]): the whole column where the
+/// entry names no field prefix, and otherwise, in a struct column, only
+/// the fields whose names start with one of its prefixes.
+pub(crate) fn same_within(
+    what: &str,
+    got: &DataFrame,
+    want: &DataFrame,
+    tol: f64,
+    within: &[Within],
+) {
+    assert_eq!(got.shape(), want.shape(), "{what}: shape");
+    for (g, w) in got.columns().iter().zip(want.columns()) {
+        assert_eq!(g.name(), w.name(), "{what}: column names");
+        let (gs, ws) = (g.as_materialized_series(), w.as_materialized_series());
+        let what = format!("{what}.{}", w.name());
+        // Every entry naming the column counts: a field is held to the
+        // largest bound of those whose prefixes it starts with.
+        let entries: Vec<&Within> = within
+            .iter()
+            .filter(|(n, _, _)| *n == w.name().as_str())
+            .collect();
+        let whole = entries
+            .iter()
+            .filter(|(_, prefixes, _)| prefixes.is_empty())
+            .map(|&&(_, _, b)| b)
+            .fold(None, |m: Option<f64>, b| Some(m.map_or(b, |m| m.max(b))));
+        if entries.is_empty() || whole.is_some() {
+            same_series(&what, gs, ws, whole.map_or(tol, |b| tol.max(b)));
+            continue;
+        }
+        let (DataType::Struct(gf), DataType::Struct(wf)) = (gs.dtype(), ws.dtype()) else {
+            panic!("{what}: field prefixes name a column that is not a struct");
+        };
+        let names = |f: &[Field]| f.iter().map(|f| f.name().clone()).collect::<Vec<_>>();
+        assert_eq!(names(gf), names(wf), "{what}: fields");
+        assert_eq!(gs.len(), ws.len(), "{what}: length");
+        let (gst, wst) = (gs.struct_().unwrap(), ws.struct_().unwrap());
+        for (gf, wf) in gst.fields_as_series().iter().zip(wst.fields_as_series()) {
+            let tol = entries
+                .iter()
+                .filter(|(_, prefixes, _)| prefixes.iter().any(|p| wf.name().starts_with(p)))
+                .fold(tol, |t, &&(_, _, b)| t.max(b));
+            same_series(&format!("{what}.{}", wf.name()), gf, &wf, tol);
+        }
+    }
 }

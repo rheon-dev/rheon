@@ -8,7 +8,9 @@
 //! by the filled shares from the first row, the 150 rows after the
 //! diagnostics' readiness on 200 clean streams passed 1.96 on 29.0% (CUSUM)
 //! and 14.5% (CUSUM of squares) of rows; read as far as the sums have
-//! filled, on 5.4% and 5.6% (measured 2026-10-25). The Python twin
+//! filled, on 5.4% and 5.6% (measured 2026-10-25); with the studentized
+//! residual read through Student's t and the shrunk kurtosis (PLAN 596), on
+//! 5.6% and 5.1% (measured 2026-12-11). The Python twin
 //! (`tests/test_online_diagnostics.py`) holds the same at the default
 //! memory; this one is where `cargo mutants` sees the plumbing.
 
@@ -100,7 +102,7 @@ fn a_young_windowed_cusum_is_near_its_size() {
     for (field, size, read) in sizes {
         // Every group reads its young rows: the readiness is near row 230.
         assert!(read > GROUPS * (YOUNG - 10), "{field}: {read} values");
-        // 5.4% and 5.6% measured; a normal variable passes 1.96 on 5%. The
+        // 5.6% and 5.1% measured; a normal variable passes 1.96 on 5%. The
         // CUSUM's floor holds the correction from overshooting into a
         // conservative test: the plain sum's share, 1, read 2.3% (and 4.8%
         // for the CUSUM of squares, whose young share is near 1 anyway).

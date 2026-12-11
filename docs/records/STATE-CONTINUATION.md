@@ -1637,3 +1637,38 @@ and from the zero-weight clock rule before `cut_at_read`'s check; it fails
 if no row is newly withheld. A release's file is held by
 `tests/test_released_state.py`'s `IDENTIFIED` the same way, against this
 build's own continuation.
+
+A sixty-second, the user's (granted 2026-12-11; PLAN 596, branch
+`task-596-kurtosis`; Fable's check of the built change, `ANSWERS-5`): under
+`emit_breaks` the studentized residual is read through Student's t at its
+spread's Kish size, `z = Phi^-1(F_nu(v / s))`, from the first row with a
+spread (no ten-row gate), and `cusum_sq` divides by `beta* - 1`, the slow
+memory's scale-free kurtosis `b2 = m4 / m2^2` corrected by `(K + 2) / K`
+and shrunk to 3 by `min(1, V / (beta - 3)^2)`, `V = 24 (K - 1) / ((K + 4)
+(K + 6))`. A change of definition (tier (c)); old states switch to the new
+`z`, and no field of the raw ratio is added. Which states: a state with
+`emit_breaks` of schema 61 to 72 (the kept sets' `bank_diagnosed`, both its
+`diagnosed` and `quantiled` specs), and a release's file from 1.0.0 to
+2.1.0 (`tests/test_released_state.py`'s specs with `emit_breaks`, the
+`full_*` ones). What moves after the load, on every row and with no bound:
+`studentized_*`, `cusum_*`, `cusum_sq_*`, and `break_wald_*` under a horizon
+or a clock ring (through the long-run factor); an old null of those fields
+(the ten-row gate, a fourth moment at or under 1) may read as a number. In
+the kept sets `studentized` moved by up to 5.5%, `cusum` by up to 0.58,
+`cusum_sq` by up to 0.56 and `break_wald` by up to 12.7 times, on the one
+row where the long-run factor's null estimate crossed 0 (macOS arm64,
+2026-12-11). What continues and what restarts: nothing restarts. The sums
+keep the terms folded before the save as the old ratio, and take the new
+`z` from the next row; the old terms fade at the breaks' memory (run once
+they stay). The new slow second moment, `sum(w_slow z^2)`, is seeded at the
+fourth moment's weight, so `b2` starts at the saved `m4`, and is written
+from the next scored row. Bytes: a re-saved state is not the current
+fixture's of the same case, and is held only to re-saving bytes that load
+back the same (tier (a)). Every other field continues as it did.
+`crates/rheon-polars/tests/state_fixtures_extra/pit_seeded.rs` holds it on
+every kept set from `v61/` to `v72/` (`WITHIN`, the three prefixes in both
+specs with no bound, every other field as before; `tier_a`, the bytes),
+called from `every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes`;
+`tests/test_released_state.py`'s `PIT_SEEDED` holds a release's file the
+same way, those fields a number wherever the release's is, and fails if
+none of them moved.

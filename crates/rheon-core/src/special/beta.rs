@@ -175,6 +175,21 @@ fn beta_cf(a: f64, b: f64, x: f64) -> f64 {
     h
 }
 
+/// `ln I_x(a, b)` from `ln x` and `ln y`, `y = 1 − x`, where the fraction
+/// is read on its own side (`x < (a+1)/(a+b+2)`): `a ln x + b ln y − ln
+/// B(a, b) − ln a` plus the fraction's log, which keeps every digit where
+/// `I` itself is below the doubles' range. NaN on the other side, where `I`
+/// is at least of order `x^a` and needs no logs. `x` is read from `ln x` for
+/// the fraction alone, so an `x` that underflows reads the fraction at 0,
+/// its value 1 to the bit there.
+pub(crate) fn ln_beta_inc_far(a: f64, b: f64, ln_x: f64, ln_y: f64) -> f64 {
+    let x = exp(ln_x);
+    if !(a > 0.0 && b > 0.0) || x * (a + b + 2.0) >= a + 1.0 {
+        return f64::NAN;
+    }
+    a * ln_x + b * ln_y - ln_beta(a, b) - ln(a) + ln(beta_cf(a, b, x))
+}
+
 /// `(I_x(a, b), 1 − I_x(a, b))`, with `y = 1 − x`.
 fn beta_pair(a: f64, b: f64, x: f64, y: f64) -> (f64, f64) {
     if a.is_nan() || b.is_nan() || x.is_nan() || a < 0.0 || b < 0.0 || !(0.0..=1.0).contains(&x) {

@@ -146,6 +146,47 @@ pub fn ndtri(p: f64) -> f64 {
     ndtri_lower(p)
 }
 
+/// `Φ⁻¹(e^{lp})` for a log-probability `lp` far below the doubles' normal
+/// range (`lp` at most `ln 2⁻¹⁰²²`, about −708), where [`ndtri`]'s `p`
+/// would underflow: the lower tail's root `−z` of Laplace's expansion
+///
+/// ```text
+/// ln Φ(−z) = −z²/2 − ln z − ln √(2π) + ln(1 − 1/z² + 3/z⁴ − 15/z⁶ + 105/z⁸ − 945/z¹⁰)
+/// ```
+///
+/// by Newton's method from `√(−2 lp)`. There `z ≥ 37`, so the first term
+/// left out, `10395/z¹²`, is below `2·10⁻¹⁵` of the bracket. Within the
+/// normal range it is [`ndtri`] of `e^{lp}`. NaN for a NaN or positive
+/// `lp`, `−∞` at `−∞`. Basic arithmetic and [`ln_basic`] alone in the
+/// tail, so the same bits on every platform.
+pub fn ndtri_ln(lp: f64) -> f64 {
+    const LN_SQRT_2PI: f64 = 0.918_938_533_204_672_7;
+    if lp.is_nan() || lp > 0.0 {
+        return f64::NAN;
+    }
+    if lp == f64::NEG_INFINITY {
+        return f64::NEG_INFINITY;
+    }
+    if lp > -708.0 {
+        return ndtri(libm::exp(lp));
+    }
+    let mut z = (-2.0 * lp).sqrt();
+    for _ in 0..50 {
+        let r = 1.0 / (z * z);
+        let s = 1.0 + r * (-1.0 + r * (3.0 + r * (-15.0 + r * (105.0 - 945.0 * r))));
+        // d/dz of the bracket's log: its series in r = 1/z², times −2/z³.
+        let ds = r * (-1.0 + r * (6.0 + r * (-45.0 + r * (420.0 - 4725.0 * r))));
+        let g = -0.5 * z * z - ln_basic(z) - LN_SQRT_2PI + ln_basic(s) - lp;
+        let dg = -z - 1.0 / z - 2.0 * ds / (z * s);
+        let step = g / dg;
+        z -= step;
+        if step.abs() <= 4.0 * f64::EPSILON * z {
+            break;
+        }
+    }
+    -z
+}
+
 /// [`ndtri`] for `0 < p ≤ ½`.
 fn ndtri_lower(p: f64) -> f64 {
     // √(2π)

@@ -21,12 +21,13 @@ weights, against the same libraries:
   ``pred``, ``pred^2`` and ``pred^3`` against ``pred``.
 - ``ic`` (``emit_metrics``): scipy's ``pearsonr`` of prediction and target.
 - ``studentized``: the residual over its error inflation, over the spread
-  of those folded before it, once that spread holds ten rows. No kind here
-  keeps a per-row estimation variance, so the inflation is 1, and
-  ``studentized`` is the residual over the root mean square of the earlier
-  ones; ``cusum`` is the Brown, Durbin and Evans path of them over the
-  square root of their count, on ``quantile`` of the standardized
-  indicators ``d / sqrt(q (1 - q))``.
+  of those folded before it, read as a normal through Student's ``t`` at
+  that spread's row count, scipy's ``t.sf`` and ``norm.isf``. No kind here
+  keeps a per-row estimation variance, so the inflation is 1, and the ratio
+  is the residual over the root mean square of the earlier ones; ``cusum``
+  is the Brown, Durbin and Evans path of them over the square root of
+  their count, on ``quantile`` of the standardized indicators
+  ``d / sqrt(q (1 - q))``.
 - ``break_wald`` at ``breaks_half_life = 60``: the Wald distance between
   statsmodels' ``WLS`` fits of the target on the slot's features at that
   memory and at four times it, over the exact variance of their
@@ -48,7 +49,9 @@ import numpy as np
 import polars as pl
 import pytest
 import statsmodels.api as sm
-from scipy.stats import chi2, pearsonr
+from scipy.special import betainc, erfinv
+from scipy.stats import chi2, norm, pearsonr
+from scipy.stats import t as student_t
 from statsmodels.stats.diagnostic import acorr_ljungbox, het_breuschpagan
 
 from rheon import polars as rp
@@ -196,11 +199,22 @@ def test_studentized_and_cusum_are_brown_durbin_and_evans_with_no_leverage(kind)
     worst, checked = 0.0, 0
     for t in np.flatnonzero(fold):
         before = np.flatnonzero(fold[:t])
-        if len(before) < 10:
+        if len(before) < 1:
             assert np.isnan(z[t])
             continue
-        want = r[t] / np.sqrt(np.mean(r[before] ** 2))
-        worst = max(worst, abs(z[t] - want) / abs(want))
+        ratio = r[t] / np.sqrt(np.mean(r[before] ** 2))
+        nu = len(before)
+        if ratio * ratio < nu:
+            # Phi^-1(1/2 + c) = sqrt(2) erfinv(2c), 2c the central mass
+            # I_y(1/2, nu/2), y = x^2 / (nu + x^2): no digits lost to 1/2 - c.
+            central = betainc(0.5, nu / 2.0, ratio * ratio / (nu + ratio * ratio))
+            want = np.sign(ratio) * np.sqrt(2.0) * erfinv(central)
+        else:
+            want = np.sign(ratio) * norm.isf(student_t.sf(abs(ratio), nu))
+        # The transform reads the tail as 1/2 less the central mass, whose
+        # rounding is 2^-54 absolute: a z near 0 keeps it, not its relative
+        # digits.
+        worst = max(worst, abs(z[t] - want) / (abs(want) + 1e-6))
         checked += 1
     # The CUSUM on row t sums the terms folded before it.
     if kind == "quantile":
