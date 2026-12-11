@@ -708,7 +708,11 @@ impl EwRidgeCfg {
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct EwRidge {
-    cfg: EwRidgeCfg,
+    /// Model configuration, held behind an `Arc` so high-group-count callers
+    /// can share one configuration across every group ([`EwRidge::new_shared`])
+    /// and every clone avoids deep-copying the config vectors. Serializes and
+    /// deserializes identically to inline `EwRidgeCfg`.
+    cfg: Arc<EwRidgeCfg>,
     /// The Grams, and per target its weight, centred cross-moments and
     /// moments (see `crate::gaps::Acc`).
     acc: Acc,
@@ -786,21 +790,23 @@ pub struct EwRidge {
     win: Option<Windowed>,
     /// Posterior precision and covariance kept from the last evidence solve
     /// when `cfg.evidence.is_some()`; `None` otherwise (zero bytes serialized
-    /// when off).
+    /// when off). Boxed so plain fits pay one pointer (8 B).
     #[serde(default)]
-    evidence: Option<evidence::EvidenceState>,
+    evidence: Option<Box<evidence::EvidenceState>>,
     /// Latest causal dynamic prior coefficients per target (`n_targets` x
     /// `k_total`, in original units), persisted so resuming mid-stream matches
     /// an uninterrupted run to the bit. Trailing optional field: omitted when
-    /// `None` so pre-existing states keep byte-identical serialization.
+    /// `None` so pre-existing states keep byte-identical serialization. Boxed
+    /// so fits without `prior_weight` pay one pointer (8 B).
     #[serde(default)]
-    dynamic_prior: Option<Fit<Vec<Vec<f64>>>>,
+    dynamic_prior: Option<Box<Fit<Vec<Vec<f64>>>>>,
     /// Where the fit stands against the window's rows ([`crate::FitAge`];
     /// PLAN 688): `None`, behind, without a window, and in a state saved
     /// before schema 73. Written only when set.
     #[serde(default)]
     fit_age: Option<crate::FitAge>,
-    // scratch buffers (serialized for simplicity; tiny)
+    /// Row buffer for wide models (`k_total > STACK_Z`); narrow models build
+    /// `z` on the stack with zero heap allocation per group. Not state.
     #[serde(skip)]
     zbuf: Vec<f64>,
     /// The factors of `ready.systems`, rebuilt from them on load.
@@ -886,11 +892,19 @@ impl Serialize for EwRidge {
     }
 }
 
+/// Maximum `k_total` for which `step_row_into` constructs `z` on the stack
+/// instead of keeping a per-model heap `zbuf`.
+const STACK_Z: usize = 32;
+
 /// Transient per-step dynamic priors armed by the caller before a row's
 /// readiness checks and step: not state, so copies start empty and two models
-/// compare equal regardless of its contents.
+/// compare equal regardless of its contents. Boxed so models without
+/// `prior_from` pay one pointer (8 B) instead of 56 B.
 #[derive(Debug, Default)]
-struct StepPrior {
+struct StepPrior(Option<Box<StepPriorInner>>);
+
+#[derive(Debug, Default)]
+struct StepPriorInner {
     /// Whether `pre` was explicitly supplied for this step (distinguishing an
     /// explicit `prior_from` pre-row slice from an unset direct Rust call).
     has_pre: bool,
@@ -899,6 +913,61 @@ struct StepPrior {
     /// only after `weight > 0` passes).
     has_post: bool,
     post: Vec<f64>,
+}
+
+impl StepPrior {
+    #[inline]
+    fn has_any(&self) -> bool {
+        self.0.as_deref().is_some_and(|p| p.has_pre || p.has_post)
+    }
+
+    #[inline]
+    fn pre(&self) -> Option<&[f64]> {
+        let p = self.0.as_deref()?;
+        p.has_pre.then_some(p.pre.as_slice())
+    }
+
+    fn set(&mut self, pre: Option<&[f64]>, post: Option<&[f64]>, expected: usize) {
+        let pre_ok = pre.filter(|s| s.len() == expected);
+        let post_ok = post.filter(|s| s.len() == expected);
+        if pre_ok.is_none() && post_ok.is_none() {
+            self.clear();
+            return;
+        }
+        let inner = self.0.get_or_insert_with(Box::default);
+        match pre_ok {
+            Some(s) => {
+                inner.has_pre = true;
+                inner.pre.clear();
+                inner.pre.extend_from_slice(s);
+            }
+            None => {
+                inner.has_pre = false;
+                inner.pre.clear();
+            }
+        }
+        match post_ok {
+            Some(s) => {
+                inner.has_post = true;
+                inner.post.clear();
+                inner.post.extend_from_slice(s);
+            }
+            None => {
+                inner.has_post = false;
+                inner.post.clear();
+            }
+        }
+    }
+
+    #[inline]
+    fn clear(&mut self) {
+        if let Some(inner) = self.0.as_deref_mut() {
+            inner.has_pre = false;
+            inner.pre.clear();
+            inner.has_post = false;
+            inner.post.clear();
+        }
+    }
 }
 
 impl Clone for StepPrior {
@@ -1108,6 +1177,13 @@ impl EwRidge {
     }
 
     pub fn new(cfg: EwRidgeCfg) -> Result<Self, String> {
+        Self::new_shared(Arc::new(cfg))
+    }
+
+    /// Build an `EwRidge` sharing an [`Arc<EwRidgeCfg>`] across groups so
+    /// high-group-count callers pay one config allocation per spec rather
+    /// than per group.
+    pub fn new_shared(cfg: Arc<EwRidgeCfg>) -> Result<Self, String> {
         cfg.validate()?;
         let k_total = cfg.k_total();
         let m = cfg.n_targets;
@@ -1126,6 +1202,14 @@ impl EwRidge {
             }),
             None => None,
         };
+        let evidence = cfg
+            .evidence
+            .map(|_| Box::new(evidence::EvidenceState::default()));
+        let zbuf = if !cfg.fit_intercept || k_total <= STACK_Z {
+            Vec::new()
+        } else {
+            vec![0.0; k_total]
+        };
         Ok(Self {
             acc: acc(),
             slow,
@@ -1137,9 +1221,9 @@ impl EwRidge {
             weight_since_solve: 0.0,
             solve_failures: 0,
             win,
-            evidence: cfg.evidence.map(|_| evidence::EvidenceState::default()),
+            evidence,
             dynamic_prior: None,
-            zbuf: vec![0.0; k_total],
+            zbuf,
             ready: Readiness::default(),
             keep_factor: false,
             target_min_weight: Vec::new(),
@@ -1178,7 +1262,7 @@ impl EwRidge {
                  Pass {m} vectors, each of length {k}."
             ));
         }
-        self.dynamic_prior = Some(Fit(p));
+        self.dynamic_prior = Some(Box::new(Fit(p)));
         Ok(())
     }
 
@@ -1196,7 +1280,7 @@ impl EwRidge {
         }
         let dst = self
             .dynamic_prior
-            .get_or_insert_with(|| Fit(Vec::with_capacity(m)));
+            .get_or_insert_with(|| Box::new(Fit(Vec::with_capacity(m))));
         dst.0.resize_with(m, Vec::new);
         for (j, row) in dst.0.iter_mut().enumerate() {
             row.clear();
@@ -1206,7 +1290,7 @@ impl EwRidge {
 
     /// Current persisted dynamic prior coefficients per target, if any.
     pub fn dynamic_prior(&self) -> Option<&[Vec<f64>]> {
-        self.dynamic_prior.as_deref().map(Vec::as_slice)
+        self.dynamic_prior.as_deref().map(|f| f.0.as_slice())
     }
 
     /// Arm transient per-step pre/post dynamic prior slices (`n_targets * k_total`)
@@ -1216,36 +1300,12 @@ impl EwRidge {
     /// (preserving zero-weight immutability).
     pub fn set_step_priors_flat(&mut self, pre: Option<&[f64]>, post: Option<&[f64]>) {
         let expected = self.cfg.n_targets * self.cfg.k_total();
-        match pre {
-            Some(s) if s.len() == expected => {
-                self.step_prior.has_pre = true;
-                self.step_prior.pre.clear();
-                self.step_prior.pre.extend_from_slice(s);
-            }
-            _ => {
-                self.step_prior.has_pre = false;
-                self.step_prior.pre.clear();
-            }
-        }
-        match post {
-            Some(s) if s.len() == expected => {
-                self.step_prior.has_post = true;
-                self.step_prior.post.clear();
-                self.step_prior.post.extend_from_slice(s);
-            }
-            _ => {
-                self.step_prior.has_post = false;
-                self.step_prior.post.clear();
-            }
-        }
+        self.step_prior.set(pre, post, expected);
     }
 
     /// Clear any armed per-step dynamic prior slices.
     pub fn clear_step_priors(&mut self) {
-        self.step_prior.has_pre = false;
-        self.step_prior.pre.clear();
-        self.step_prior.has_post = false;
-        self.step_prior.post.clear();
+        self.step_prior.clear();
     }
 
     /// Resolve target `j`'s cold-start prior vector (`k_total` finite floats)
@@ -1260,10 +1320,10 @@ impl EwRidge {
         if let Some(flat) = prior_pre {
             return prior::valid_flat_prior_of(Some(flat), j, k);
         }
-        if self.step_prior.has_pre {
-            return prior::valid_flat_prior_of(Some(self.step_prior.pre.as_slice()), j, k);
+        if let Some(pre) = self.step_prior.pre() {
+            return prior::valid_flat_prior_of(Some(pre), j, k);
         }
-        prior::valid_prior_of(self.dynamic_prior.as_deref().map(Vec::as_slice), j, k)
+        prior::valid_prior_of(self.dynamic_prior.as_deref().map(|f| f.0.as_slice()), j, k)
     }
 
     /// The solves run since the model was built or loaded: a step that
@@ -1309,7 +1369,7 @@ impl EwRidge {
                     .into(),
             );
         }
-        if self.dynamic_prior.is_some() || self.step_prior.has_pre || self.step_prior.has_post {
+        if self.dynamic_prior.is_some() || self.step_prior.has_any() {
             return Err(
                 "ewridge: cannot shard-merge states with dynamic priors. Leave out prior_weight."
                     .into(),
@@ -1335,7 +1395,7 @@ impl EwRidge {
     }
 
     pub(crate) fn from_merged_acc(template: &Self, acc: Acc) -> Self {
-        let mut out = Self::new(template.cfg.clone()).expect("template cfg is valid");
+        let mut out = Self::new_shared(Arc::clone(&template.cfg)).expect("template cfg is valid");
         out.acc = acc;
         out.keep_factor = template.keep_factor;
         out.target_min_weight = template.target_min_weight.clone();
@@ -1645,13 +1705,28 @@ impl EwRidge {
         self.learned_without_solve();
     }
 
-    fn z(&mut self, x: &[f64]) {
-        if self.cfg.fit_intercept {
-            self.zbuf[0] = 1.0;
-            self.zbuf[1..].copy_from_slice(x);
-        } else {
-            self.zbuf.copy_from_slice(x);
+    #[inline]
+    fn fill_zbuf(zbuf: &mut Vec<f64>, x: &[f64], k_total: usize) {
+        if zbuf.len() != k_total {
+            zbuf.resize(k_total, 0.0);
         }
+        zbuf[0] = 1.0;
+        zbuf[1..].copy_from_slice(x);
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn learn_slow(
+        slow: &mut Acc,
+        long_half_life: f64,
+        z: &[f64],
+        y: &[Option<f64>],
+        d_clock: f64,
+        weight: f64,
+        gaps: TargetGaps,
+    ) {
+        let slow_lam = Decay::Halflife(long_half_life).factor(d_clock);
+        slow.learn(z, y, slow_lam, weight, gaps);
     }
 
     /// Indices into z for a combo's feature set (intercept first if
@@ -1772,8 +1847,10 @@ impl EwRidge {
         #[cfg(test)]
         if POISON.get() {
             bufs.poison();
-            for b in self.spare_fit.get().iter_mut() {
-                b.fill(f64::NAN);
+            if self.factors.work.is_some() {
+                for b in self.spare_fit.get().iter_mut() {
+                    b.fill(f64::NAN);
+                }
             }
         }
         self.solve_in(&mut view, &mut bufs);
@@ -1802,22 +1879,46 @@ impl EwRidge {
             r,
             parts,
             qp,
+            spare_fit: tls_spare_fit,
+            spare_pending: tls_spare_pending,
+            work: tls_work,
         } = bufs;
         self.cfg.combos_into(combos);
         let nc = combos.len();
+        let slots = m * nc;
+        // Reuse the model's own scratch during a chunk, or borrow the thread's
+        // settled scratch on the first solve after `settle_readiness()` so idle
+        // groups hold zero solve scratch on the heap.
+        let had_own_scratch = self.factors.work.is_some();
+        let mut spare_fit_box = if had_own_scratch {
+            self.spare_fit.take()
+        } else {
+            tls_spare_fit.take()
+        };
         // Zeros outside each combo's feature set, which no solve writes; a
         // slot no system solves has no fit, NaN, which predicts nothing (a
         // combo skipped for no weight, a first solve that fails, a target
         // with no row: below). Written over the storage of the fit before
         // the last, which the last solve's replaces ([`SolveBufs::beta`]).
-        let mut beta = std::mem::take(self.spare_fit.get());
+        let mut beta = std::mem::take(spare_fit_box.get());
+        // Avoid inheriting oversized outer capacity from another spec's group
+        // parked on this thread.
+        if !had_own_scratch && beta.capacity() > slots && slots <= 4 {
+            beta = Vec::new();
+        }
         let has_feature_sets = !self.cfg.feature_sets.is_empty();
-        if beta.len() != m * nc {
-            beta.resize_with(m * nc, Vec::new);
+        if beta.len() != slots {
+            if beta.is_empty() {
+                beta.reserve_exact(slots);
+            }
+            beta.resize_with(slots, Vec::new);
         }
         for b in &mut beta {
             if b.len() != k_total {
                 b.clear();
+                if b.capacity() == 0 {
+                    b.reserve_exact(k_total);
+                }
                 b.resize(k_total, 0.0);
             } else if has_feature_sets {
                 b.fill(0.0);
@@ -1828,28 +1929,46 @@ impl EwRidge {
         // coefficients, and so its previous shares), and resized on the
         // first. Taken out first: the loop below borrows the accumulators.
         let mut ready = std::mem::take(&mut self.ready);
-        if ready.edf.len() != m * nc {
-            ready.edf.resize(m * nc, f64::NAN);
+        if !ready.spare.is_some() && tls_spare_pending.is_some() {
+            ready.spare = tls_spare_pending.take();
+        }
+        if ready.edf.len() != slots {
+            if ready.edf.is_empty() {
+                ready.edf.reserve_exact(slots);
+            }
+            ready.edf.resize(slots, f64::NAN);
         }
         if ready.support.len() != m * nc {
-            ready.support.resize(m * nc, vec![f64::NAN; k_total]);
+            if ready.support.is_empty() {
+                ready.support.reserve_exact(slots);
+            }
+            ready.support.resize_with(slots, || vec![f64::NAN; k_total]);
         }
-        if ready.system_of.len() != m * nc {
-            ready.system_of.resize(m * nc, usize::MAX);
+        if ready.system_of.len() != slots {
+            if ready.system_of.is_empty() {
+                ready.system_of.reserve_exact(slots);
+            }
+            ready.system_of.resize(slots, usize::MAX);
         }
-        if ready.pending.len() != m * nc {
-            ready.pending.resize(m * nc, None);
+        if ready.pending.len() != slots {
+            if ready.pending.is_empty() {
+                ready.pending.reserve_exact(slots);
+            }
+            ready.pending.resize(slots, None);
         }
         let mut ev_state = self.evidence.take();
         if let Some(ev) = ev_state.as_mut() {
-            ev.slots.resize(m * nc, None);
+            ev.slots.resize(slots, None);
         }
         let Factors {
-            kept: mut factors,
-            projs: mut factor_projs,
+            kept: mut kept_factors,
             work,
         } = std::mem::take(&mut self.factors);
-        let mut work = work.unwrap_or_default();
+        let (mut factors, mut factor_projs) = match kept_factors.take() {
+            Some(kf) => (kf.kept, kf.projs),
+            None => (Vec::new(), Vec::new()),
+        };
+        let mut work = work.or_else(|| tls_work.take()).unwrap_or_default();
         let keep_factor = self.keep_factor;
         // With a `window`, the fit is solved from the truncated accumulators:
         // no row older than the window is in a Gram at all. Without one, and
@@ -1866,9 +1985,10 @@ impl EwRidge {
             // (C2), and no readiness shares beside it: the last solve's
             // stood there, so the row after a gap reported the row before's
             // `support_coef` beside a fit of NaN (review round 4, CA1).
-            self.beta = Some(Fit(vec![vec![f64::NAN; k_total]; m * nc]));
-            *self.spare_fit.get() = beta;
-            for slot in 0..m * nc {
+            self.beta = Some(Fit(vec![vec![f64::NAN; k_total]; slots]));
+            *spare_fit_box.get() = beta;
+            self.spare_fit.put(spare_fit_box);
+            for slot in 0..slots {
                 ready.clear(slot, &mut work);
             }
             if let Some(ev) = ev_state.as_mut() {
@@ -1878,11 +1998,7 @@ impl EwRidge {
             // Nothing pending: the next settle will not look at the spares.
             work.drop_spares();
             self.ready = ready;
-            self.factors = Factors {
-                kept: factors,
-                projs: factor_projs,
-                work: Some(work),
-            };
+            self.factors = Factors::from_parts(factors, factor_projs, Some(work));
             return;
         }
         let mut failures = 0u64;
@@ -1911,16 +2027,26 @@ impl EwRidge {
             if !factor_projs.is_empty() {
                 factor_projs.clear();
             }
-        } else {
+        } else if keep_factor {
             let n_systems = grams.len() * nc;
-            if ready.systems.len() != n_systems {
-                ready.systems.resize(n_systems, None);
+            let sys_vec = ready.systems.vec_mut();
+            if sys_vec.len() != n_systems {
+                if sys_vec.is_empty() {
+                    sys_vec.reserve_exact(n_systems);
+                }
+                sys_vec.resize(n_systems, None);
             }
             if factors.len() != n_systems {
+                if factors.is_empty() {
+                    factors.reserve_exact(n_systems);
+                }
                 factors.resize(n_systems, None);
             }
             if has_constraints {
                 if factor_projs.len() != n_systems {
+                    if factor_projs.is_empty() {
+                        factor_projs.reserve_exact(n_systems);
+                    }
                     factor_projs.resize(n_systems, None);
                 }
             } else if !factor_projs.is_empty() {
@@ -2077,7 +2203,7 @@ impl EwRidge {
             let dyn_prior = has_prior_cfg
                 && self.cold_start_identified()
                 && prior::valid_prior_of(
-                    self.dynamic_prior.as_deref().map(Vec::as_slice),
+                    self.dynamic_prior.as_deref().map(|f| f.0.as_slice()),
                     j,
                     k_total,
                 )
@@ -2113,21 +2239,20 @@ impl EwRidge {
         }
         self.solve_failures += failures;
         // The fit this one replaces keeps its storage for the next solve's.
-        let spare = self.spare_fit.get();
-        *spare = self.beta.replace(Fit(beta)).map_or_else(Vec::new, |f| f.0);
-        if spare.len() * k_total > KEEP_ENTRIES {
+        let prev = self.beta.replace(Fit(beta)).map_or_else(Vec::new, |f| f.0);
+        let spare = spare_fit_box.get();
+        if prev.len() * k_total > KEEP_ENTRIES {
             *spare = Vec::new();
+        } else {
+            *spare = prev;
         }
+        self.spare_fit.put(spare_fit_box);
         parts.release();
         if self.cfg.constraint.is_some() {
             qp.trim(KEEP_ENTRIES);
         }
         self.ready = ready;
-        self.factors = Factors {
-            kept: factors,
-            projs: factor_projs,
-            work: Some(work),
-        };
+        self.factors = Factors::from_parts(factors, factor_projs, Some(work));
     }
 
     #[cold]
@@ -2374,7 +2499,7 @@ impl EwRidge {
         factors: &mut Vec<Option<SpdFactor>>,
         factor_projs: &mut Vec<Option<Arc<ConstraintProj>>>,
     ) {
-        let dyn_priors = self.dynamic_prior.as_deref().map(Vec::as_slice);
+        let dyn_priors = self.dynamic_prior.as_deref().map(|f| f.0.as_slice());
         let mut no_prior_idx: Vec<usize> = Vec::new();
         let mut with_prior_idx: Vec<usize> = Vec::new();
         // A target whose parent gives no prior for this solve is the plain
@@ -2412,7 +2537,7 @@ impl EwRidge {
                 let at = *next_sys;
                 *next_sys += 1;
                 if keep_factor {
-                    ready.systems.push(None);
+                    ready.systems.vec_mut().push(None);
                     factors.push(None);
                     if self.cfg.constraints.is_some() {
                         factor_projs.push(None);
@@ -2537,7 +2662,7 @@ impl EwRidge {
                     let at = *next_sys;
                     *next_sys += 1;
                     if keep_factor {
-                        ready.systems.push(None);
+                        ready.systems.vec_mut().push(None);
                         factors.push(None);
                         if self.cfg.constraints.is_some() {
                             factor_projs.push(None);
@@ -3343,8 +3468,7 @@ impl EwRidge {
         self.keep_factor = on;
         if !on {
             self.ready.systems.clear();
-            self.factors.kept.clear();
-            self.factors.projs.clear();
+            self.factors.clear_kept();
         }
     }
 
@@ -3417,14 +3541,19 @@ impl EwRidge {
     /// factorization is deterministic, so a loaded model reads the same
     /// leverage the saved one did.
     fn refactor(&mut self) {
-        let Factors { kept, projs, work } = &mut self.factors;
-        let work = work.get_or_insert_with(Box::default);
-        for old in std::mem::take(kept).into_iter().flatten() {
-            work.give(old);
+        if self.ready.systems.is_empty() {
+            self.factors.clear_kept();
+            return;
+        }
+        let work = self.factors.work.get_or_insert_with(Box::default);
+        if let Some(kf) = self.factors.kept.as_deref_mut() {
+            for old in std::mem::take(&mut kf.kept).into_iter().flatten() {
+                work.give(old);
+            }
         }
         let off = usize::from(self.cfg.fit_intercept);
         let constraints = self.cfg.constraints.as_ref();
-        *kept = self
+        let kept: Vec<Option<SpdFactor>> = self
             .ready
             .systems
             .iter()
@@ -3437,26 +3566,30 @@ impl EwRidge {
                 })
             })
             .collect();
-        *projs = self
-            .ready
-            .systems
-            .iter()
-            .zip(kept.iter())
-            .map(|(sys, factor)| {
-                let (Some(lc), Some(sys), Some(factor)) = (constraints, sys, factor) else {
-                    return None;
-                };
-                let c_mat = system_constraint_matrix(lc, &sys.z, &sys.s, off)?;
-                ConstraintProj::from_spd_factor(
-                    factor,
-                    c_mat,
-                    lc.rhs.clone(),
-                    sys.z.len(),
-                    lc.n_constraints(),
-                )
-                .map(Arc::new)
-            })
-            .collect();
+        let projs: Vec<Option<Arc<ConstraintProj>>> = if constraints.is_some() {
+            self.ready
+                .systems
+                .iter()
+                .zip(kept.iter())
+                .map(|(sys, factor)| {
+                    let (Some(lc), Some(sys), Some(factor)) = (constraints, sys, factor) else {
+                        return None;
+                    };
+                    let c_mat = system_constraint_matrix(lc, &sys.z, &sys.s, off)?;
+                    ConstraintProj::from_spd_factor(
+                        factor,
+                        c_mat,
+                        lc.rhs.clone(),
+                        sys.z.len(),
+                        lc.n_constraints(),
+                    )
+                    .map(Arc::new)
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        self.factors.kept = Some(Box::new(KeptFactors { kept, projs }));
     }
 
     /// Output slot `slot`'s kept system and, where it has a column, the
@@ -3540,8 +3673,9 @@ impl EwRidge {
         if sys.z.is_empty() {
             return Some((sys, None, None));
         }
-        let factor = self.factors.kept.get(at)?.as_ref()?;
-        let proj = self.factors.projs.get(at).and_then(|p| p.as_deref());
+        let kf = self.factors.kept.as_deref()?;
+        let factor = kf.kept.get(at)?.as_ref()?;
+        let proj = kf.projs.get(at).and_then(|p| p.as_deref());
         Some((sys, Some(factor), proj))
     }
 
@@ -3720,23 +3854,33 @@ impl EwRidge {
     /// factor is held only while its stream runs. The values are the ones a
     /// read would have given.
     pub fn settle_readiness(&mut self) {
-        // With nothing pending no solve has run since the last settle, and
-        // a solve that leaves nothing pending keeps no spare (`solve`), so
-        // there is nothing to do and the model's cold fields stay cold: one
-        // read of them per group per chunk is what a chunk of one row a
-        // group, which solves nothing, would pay here.
-        if !self.ready.has_pending() {
+        // With nothing pending and no solve scratch held, the model has not
+        // solved since the last settle, so its cold fields stay cold.
+        let has_pending = self.ready.has_pending();
+        if !has_pending && self.factors.work.is_none() && !self.ready.spare.is_some() {
             return;
         }
-        self.ready.settle();
-        // The solves' working space holds spare factors as large as the
-        // ones just dropped: a stream at rest keeps neither. Its scratch,
-        // small, and the box it is kept in stay: a group's stream settles
-        // at the end of each of its chunks, and with a row or two a group a
-        // chunk would make both again at nearly every solve.
-        if let Some(work) = self.factors.work.as_mut() {
-            work.drop_spares();
+        if has_pending {
+            self.ready.settle();
         }
+        // Park per-model solve scratch (`FactorWork`, `spare_fit`, hollowed
+        // `Arc<Pending>`s) into the thread-local `SOLVE_BUFS` pool so idle
+        // groups between chunks keep zero scratch heap bytes while the next
+        // group solved on this thread reuses the warm buffers with zero
+        // allocations.
+        let mut work = self.factors.work.take();
+        if let Some(w) = work.as_mut() {
+            w.drop_spares();
+        }
+        let spare_fit = self.spare_fit.take();
+        let spare_pending = self.ready.spare.take();
+        let mut bufs = SOLVE_BUFS.take().unwrap_or_default();
+        if work.is_some() {
+            bufs.work = work;
+        }
+        bufs.spare_fit = spare_fit;
+        bufs.return_pending(spare_pending);
+        SOLVE_BUFS.set(Some(bufs));
     }
 
     /// Slots whose readiness shares still hold the factor of the solve they
@@ -4028,6 +4172,37 @@ struct SolveBufs {
     r: Vec<Vec<f64>>,
     parts: Parts,
     qp: QpWork,
+    /// Warm spare `beta` container returned by settled groups so idle groups
+    /// keep zero heap bytes between chunks while active solves allocate nothing.
+    spare_fit: crate::window::Kept<Vec<Vec<f64>>>,
+    /// Warm pool of hollowed `Arc<Pending>` shells returned by settled groups.
+    spare_pending: KeptSpare,
+    /// Warm `FactorWork` (`CholWork` scratch) returned by settled groups.
+    work: Option<Box<FactorWork>>,
+}
+
+impl SolveBufs {
+    /// Merge hollowed `Arc<Pending>` shells from a settling group into the
+    /// thread-local pool, bounded by [`Spare::KEPT`].
+    fn return_pending(&mut self, mut taken: KeptSpare) {
+        let Some(src) = taken.0.as_deref_mut() else {
+            return;
+        };
+        if src.0.is_empty() {
+            if !self.spare_pending.is_some() {
+                self.spare_pending = taken;
+            }
+            return;
+        }
+        if !self.spare_pending.is_some() {
+            src.0.truncate(Spare::KEPT);
+            self.spare_pending = taken;
+            return;
+        }
+        let dst = self.spare_pending.get();
+        let room = Spare::KEPT.saturating_sub(dst.0.len());
+        dst.0.extend(src.0.drain(..src.0.len().min(room)));
+    }
 }
 
 #[cfg(test)]
@@ -4043,6 +4218,9 @@ impl SolveBufs {
             r,
             parts,
             qp,
+            spare_fit,
+            spare_pending: _,
+            work: _,
         } = self;
         combos.fill((usize::MAX, usize::MAX));
         for v in [readers, zidx, &mut parts.cols, &mut parts.pos] {
@@ -4063,6 +4241,7 @@ impl SolveBufs {
             v.fill(f64::NAN);
         }
         r.iter_mut().for_each(|v| v.fill(f64::NAN));
+        spare_fit.get().iter_mut().for_each(|v| v.fill(f64::NAN));
         parts.quads.iter_mut().for_each(|(_, _, q)| q.poison());
         qp.poison();
     }
@@ -4131,6 +4310,136 @@ crate::clone_fields!(System {
     intercept_weight
 });
 
+/// Boxed vector of kept systems (`Option<Box<Vec<Option<System>>>>`) so fits
+/// with `keep_factor = false` pay 8 B inline instead of 24 B while keeping the
+/// exact wire encoding (`[]` when empty) and slice API.
+#[derive(Default)]
+#[allow(clippy::box_collection)]
+struct Systems(Option<Box<Vec<Option<System>>>>);
+
+impl Systems {
+    #[inline]
+    fn as_slice(&self) -> &[Option<System>] {
+        self.0.as_deref().map_or(&[], Vec::as_slice)
+    }
+
+    #[inline]
+    fn vec_mut(&mut self) -> &mut Vec<Option<System>> {
+        self.0.get_or_insert_with(Box::default)
+    }
+
+    #[inline]
+    fn clear(&mut self) {
+        self.0 = None;
+    }
+}
+
+impl std::ops::Deref for Systems {
+    type Target = [Option<System>];
+
+    #[inline]
+    fn deref(&self) -> &Self::Target {
+        self.as_slice()
+    }
+}
+
+impl std::ops::DerefMut for Systems {
+    #[inline]
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        self.0.as_deref_mut().map_or(&mut [], Vec::as_mut_slice)
+    }
+}
+
+impl std::fmt::Debug for Systems {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.as_slice().fmt(f)
+    }
+}
+
+impl Clone for Systems {
+    fn clone(&self) -> Self {
+        match self.0.as_deref() {
+            Some(v) if !v.is_empty() => Self(Some(Box::new(v.clone()))),
+            _ => Self(None),
+        }
+    }
+
+    fn clone_from(&mut self, source: &Self) {
+        match (&mut self.0, source.0.as_deref()) {
+            (Some(dst), Some(src)) if !src.is_empty() => (**dst).clone_from(src),
+            (dst, Some(src)) if !src.is_empty() => *dst = Some(Box::new(src.clone())),
+            (dst, _) => *dst = None,
+        }
+    }
+}
+
+impl PartialEq for Systems {
+    fn eq(&self, other: &Self) -> bool {
+        self.as_slice() == other.as_slice()
+    }
+}
+
+impl Serialize for Systems {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.as_slice().serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for Systems {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let v = Vec::<Option<System>>::deserialize(deserializer)?;
+        Ok(if v.is_empty() {
+            Self(None)
+        } else {
+            Self(Some(Box::new(v)))
+        })
+    }
+}
+
+/// Model-local hollowed `Arc<Pending>` pool: same `Kept` semantics (not state,
+/// ignored by `Clone`/`PartialEq`/`Debug`), plus `is_some()` so
+/// `settle_readiness` and `solve_in` can transfer the box to/from `SOLVE_BUFS`
+/// without allocating on an empty slot.
+#[derive(Default)]
+struct KeptSpare(Option<Box<Spare>>);
+
+impl KeptSpare {
+    #[inline]
+    fn is_some(&self) -> bool {
+        self.0.is_some()
+    }
+
+    #[inline]
+    fn get(&mut self) -> &mut Spare {
+        self.0.get_or_insert_with(Box::default)
+    }
+
+    #[inline]
+    fn take(&mut self) -> Self {
+        Self(self.0.take())
+    }
+}
+
+impl Clone for KeptSpare {
+    fn clone(&self) -> Self {
+        Self(None)
+    }
+
+    fn clone_from(&mut self, _: &Self) {}
+}
+
+impl PartialEq for KeptSpare {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl std::fmt::Debug for KeptSpare {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Kept")
+    }
+}
+
 /// What the last solve left for the readiness statistics
 /// (docs/WARMUP-AND-CONVERGENCE.md §2): per output slot (target-major, then
 /// combo), the effective degrees of freedom the fit used and each
@@ -4147,7 +4456,7 @@ struct Readiness {
     #[serde(default, with = "crate::humanfloat::vec_vec_f64_or_tag")]
     support: Vec<Vec<f64>>,
     /// Per `(gram, combo)`, `gram * n_combos + combo`; empty unless kept.
-    systems: Vec<Option<System>>,
+    systems: Systems,
     /// Per slot, its index into `systems`.
     system_of: Vec<usize>,
     /// Per slot, the last solve, until something reads its shares or the
@@ -4164,7 +4473,7 @@ struct Readiness {
     /// Pending solves nothing holds any more, emptied of their factors and
     /// kept to be written over by the next solve's ([`Spare`]). Not state.
     #[serde(skip)]
-    spare: crate::window::Kept<Spare>,
+    spare: KeptSpare,
 }
 
 crate::clone_fields!(Readiness {
@@ -4498,10 +4807,54 @@ fn settled_view(r: &Readiness) -> Cow<'_, Readiness> {
 /// and made at the first solve: held inline it made every model the
 /// working space's size larger, solving or not.
 #[derive(Default)]
-struct Factors {
+struct KeptFactors {
     kept: Vec<Option<SpdFactor>>,
     projs: Vec<Option<Arc<ConstraintProj>>>,
+}
+
+impl Clone for KeptFactors {
+    fn clone(&self) -> Self {
+        Self {
+            kept: self.kept.clone(),
+            projs: self.projs.clone(),
+        }
+    }
+
+    fn clone_from(&mut self, source: &Self) {
+        self.kept.clone_from(&source.kept);
+        self.projs.clone_from(&source.projs);
+    }
+}
+
+#[derive(Default)]
+struct Factors {
+    kept: Option<Box<KeptFactors>>,
     work: Option<Box<FactorWork>>,
+}
+
+impl Factors {
+    fn from_parts(
+        kept: Vec<Option<SpdFactor>>,
+        projs: Vec<Option<Arc<ConstraintProj>>>,
+        work: Option<Box<FactorWork>>,
+    ) -> Self {
+        let kept = if kept.is_empty() && projs.is_empty() {
+            None
+        } else {
+            Some(Box::new(KeptFactors { kept, projs }))
+        };
+        Self { kept, work }
+    }
+
+    #[inline]
+    fn clear_kept(&mut self) {
+        self.kept = None;
+    }
+
+    #[inline]
+    fn kept_slice(&self) -> &[Option<SpdFactor>] {
+        self.kept.as_deref().map_or(&[], |k| k.kept.as_slice())
+    }
 }
 
 /// The factors; the working space is not copied.
@@ -4509,20 +4862,17 @@ impl Clone for Factors {
     fn clone(&self) -> Self {
         Self {
             kept: self.kept.clone(),
-            projs: self.projs.clone(),
             work: None,
         }
     }
 
     /// The factors cloned into the destination's; its working space kept.
     fn clone_from(&mut self, source: &Self) {
-        let Self {
-            kept,
-            projs,
-            work: _,
-        } = self;
-        kept.clone_from(&source.kept);
-        projs.clone_from(&source.projs);
+        match (&mut self.kept, source.kept.as_deref()) {
+            (Some(dst), Some(src)) => (**dst).clone_from(src),
+            (dst, Some(src)) => *dst = Some(Box::new(src.clone())),
+            (dst, None) => *dst = None,
+        }
     }
 }
 
@@ -4530,7 +4880,7 @@ impl Clone for Factors {
 /// the working space is not shown.
 impl std::fmt::Debug for Factors {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_tuple("Factors").field(&self.kept).finish()
+        f.debug_tuple("Factors").field(&self.kept_slice()).finish()
     }
 }
 
@@ -4580,12 +4930,14 @@ fn fill_nan(s: &mut [f64]) {
 impl EwRidge {
     /// [`OnlineModel::predict`], into the caller's buffer: what `step`
     /// reports, read before the row (task 270, M-4).
+    #[inline]
     fn predict_into(&self, x: &[f64], d_clock: f64, out: &mut Step) {
         self.predict_with_prior_into(x, d_clock, None, out);
     }
 
     /// [`Self::predict_into`] with an optional explicit cold-start prior
     /// slice (`n_targets * k_total`, for `&self` scoring with `prior_from`).
+    #[inline]
     pub fn predict_with_prior_into(
         &self,
         x: &[f64],
@@ -4593,12 +4945,26 @@ impl EwRidge {
         prior_pre: Option<&[f64]>,
         out: &mut Step,
     ) {
-        debug_assert_eq!(x.len(), self.cfg.n_features);
+        self.predict_at_floor_into(x, d_clock, self.cfg.min_weight, prior_pre, out);
+    }
+
+    /// [`Self::predict_with_prior_into`] at an explicit `min_weight` floor,
+    /// avoiding temporary mutation of the shared [`EwRidgeCfg`].
+    fn predict_at_floor_into(
+        &self,
+        x: &[f64],
+        d_clock: f64,
+        min_weight: f64,
+        prior_pre: Option<&[f64]>,
+        out: &mut Step,
+    ) {
+        let cfg = &*self.cfg;
+        debug_assert_eq!(x.len(), cfg.n_features);
         if let Some(refused) = crate::model::refused_predict(self, x, d_clock) {
             *out = refused;
             return;
         }
-        let (m, nc, k_total) = (self.cfg.n_targets, self.cfg.n_combos(), self.cfg.k_total());
+        let (m, nc, k_total) = (cfg.n_targets, cfg.n_combos(), cfg.k_total());
         let weights = self.window_weights();
         let (n_eff, wj) = match weights.as_ref() {
             Some((w, wj)) => (*w, wj.as_slice()),
@@ -4611,14 +4977,14 @@ impl EwRidge {
             fill_nan(&mut out.pred);
         }
         let pred = &mut out.pred;
-        if n_eff >= self.cfg.min_weight {
-            if self.cfg.prior_weight.is_none() {
+        if n_eff >= min_weight {
+            if cfg.prior_weight.is_none() {
                 if let Some(beta) = &self.beta {
+                    let fit_intercept = cfg.fit_intercept;
                     for j in 0..m {
                         if wj[j] > 0.0 {
                             for c in 0..nc {
-                                pred[j * nc + c] =
-                                    dot_aug(&beta[j * nc + c], x, self.cfg.fit_intercept);
+                                pred[j * nc + c] = dot_aug(&beta[j * nc + c], x, fit_intercept);
                             }
                         }
                     }
@@ -4629,7 +4995,7 @@ impl EwRidge {
         }
         out.n_eff = n_eff;
         if self.evidence.is_some() {
-            out.extra = Some(self.predict_evidence_extra(x, wj, n_eff, m, nc, pred));
+            out.extra = Some(self.predict_evidence_extra(x, wj, n_eff, min_weight, m, nc, pred));
         } else {
             out.extra = None;
         }
@@ -4670,18 +5036,20 @@ impl EwRidge {
 
     #[cold]
     #[inline(never)]
+    #[allow(clippy::too_many_arguments)]
     fn predict_evidence_extra(
         &self,
         x: &[f64],
         wj: &[f64],
         n_eff: f64,
+        min_weight: f64,
         m: usize,
         nc: usize,
         pred: &[f64],
     ) -> crate::Extra {
         let ev = self.evidence.as_ref().expect("checked above");
         let mut pred_std = vec![f64::NAN; m * nc];
-        if n_eff >= self.cfg.min_weight && self.beta.is_some() {
+        if n_eff >= min_weight && self.beta.is_some() {
             for (j, &w_j) in wj.iter().enumerate().take(m) {
                 if w_j > 0.0 {
                     for c in 0..nc {
@@ -4828,15 +5196,24 @@ impl EwRidge {
     #[cold]
     #[inline(never)]
     fn commit_step_priors(&mut self) {
-        if self.step_prior.has_post {
-            let post = std::mem::take(&mut self.step_prior.post);
+        let post = self.step_prior.0.as_deref_mut().and_then(|p| {
+            p.has_pre = false;
+            p.pre.clear();
+            if p.has_post {
+                p.has_post = false;
+                Some(std::mem::take(&mut p.post))
+            } else {
+                p.post.clear();
+                None
+            }
+        });
+        if let Some(mut post) = post {
             self.set_dynamic_prior_flat(Some(&post));
-            self.step_prior.post = post;
-            self.step_prior.post.clear();
-            self.step_prior.has_post = false;
+            post.clear();
+            if let Some(p) = self.step_prior.0.as_deref_mut() {
+                p.post = post;
+            }
         }
-        self.step_prior.has_pre = false;
-        self.step_prior.pre.clear();
     }
 }
 
@@ -4856,7 +5233,9 @@ impl OnlineModel for EwRidge {
     }
 
     fn set_solve_share(&mut self, share: Option<f64>) {
-        self.cfg.solve_share = share;
+        if self.cfg.solve_share != share {
+            Arc::make_mut(&mut self.cfg).solve_share = share;
+        }
     }
 
     fn set_first_period_by_share(&mut self, on: bool) {
@@ -5305,14 +5684,37 @@ impl OnlineModel for EwRidge {
         if !std::mem::take(&mut self.settle_held.0) {
             self.settle_for_step(d_clock);
         }
-        let m = self.cfg.n_targets;
-        let nc = self.cfg.n_combos();
-        let lam = self.cfg.decay.factor(d_clock);
-        let gaps = self.cfg.target_gaps;
-        self.z(x);
+        let cfg = &*self.cfg;
+        let m = cfg.n_targets;
+        let nc = cfg.n_combos();
+        let k_total = cfg.k_total();
+        let fit_intercept = cfg.fit_intercept;
+        let min_weight = cfg.min_weight;
+        let lam = cfg.decay.factor(d_clock);
+        let gaps = cfg.target_gaps;
+        let long_half_life = cfg.long_half_life;
+        let solve_share = cfg.solve_share;
+        let solve_every = cfg.solve_every;
+        let max_rows_between_solves = cfg.max_rows_between_solves;
+
+        // Build `z = [1, x]` ahead of `predict_at_floor_into` so stack stores
+        // drain before `acc.learn` reads `z` (avoids store-to-load forwarding
+        // stalls on narrow models) while keeping `zbuf` unallocated for
+        // `k_total <= STACK_Z` and for `!fit_intercept`.
+        let mut stack_z = [0.0; STACK_Z];
+        if fit_intercept {
+            if k_total <= STACK_Z {
+                stack_z[0] = 1.0;
+                for (d, &v) in stack_z[1..k_total].iter_mut().zip(x) {
+                    *d = v;
+                }
+            } else {
+                Self::fill_zbuf(&mut self.zbuf, x, k_total);
+            }
+        }
 
         // ---- predict (state before this row's update) ----
-        self.predict_into(x, d_clock, out);
+        self.predict_at_floor_into(x, d_clock, min_weight, None, out);
         // Where `min_weight` withholds the row's prediction and the model's
         // own floor is lower ([`Self::set_min_weight_output_only`]), the
         // variance folds the prediction at that floor: the one the model
@@ -5326,21 +5728,14 @@ impl OnlineModel for EwRidge {
         // (task 281, the ewridge `step_into` survivors).
         let floor = self.own_floor();
         let below = if floor < self.cfg.min_weight && out.n_eff < self.cfg.min_weight {
-            let gate = std::mem::replace(&mut self.cfg.min_weight, floor);
             let mut at = Step::default();
-            self.predict_into(x, d_clock, &mut at);
-            self.cfg.min_weight = gate;
+            self.predict_at_floor_into(x, d_clock, floor, None, &mut at);
             Some(at.pred)
         } else {
             None
         };
 
         // ---- update ----
-        // The slow twin sees the same rows under its own, longer half-life.
-        if let (Some(slow), Some(h)) = (self.slow.as_mut(), self.cfg.long_half_life) {
-            let slow_lam = Decay::Halflife(h).factor(d_clock);
-            slow.learn(&self.zbuf, y, slow_lam, weight, gaps);
-        }
         // The snapshot is every accumulator as it stands *before* this row,
         // decayed to this row's clock, so subtracting it later retains this
         // row and everything after. Keyed by the row's stamp (task 175)
@@ -5401,7 +5796,17 @@ impl OnlineModel for EwRidge {
         }
         // Read before the row moves the target weights.
         let own_first = self.own_first_solve(y, lam, weight);
-        self.acc.learn(&self.zbuf, y, lam, weight, gaps);
+        let z: &[f64] = if !fit_intercept {
+            x
+        } else if k_total <= STACK_Z {
+            &stack_z[..k_total]
+        } else {
+            self.zbuf.as_slice()
+        };
+        if let (Some(slow), Some(h)) = (self.slow.as_mut(), long_half_life) {
+            Self::learn_slow(slow, h, z, y, d_clock, weight, gaps);
+        }
+        self.acc.learn(z, y, lam, weight, gaps);
 
         // ---- solve schedule ----
         // The clock since the last solve, on the row's stamp (task 180).
@@ -5422,7 +5827,7 @@ impl OnlineModel for EwRidge {
         }
         // Commit the causal post-row dynamic prior only on positive-weight
         // rows (preserving zero-weight immutability) before checking solves.
-        if self.step_prior.has_post || self.step_prior.has_pre {
+        if self.step_prior.has_any() {
             self.commit_step_priors();
         }
         // A weight here is usable, finite and `>= 0` (`OnlineModel::step`;
@@ -5432,12 +5837,12 @@ impl OnlineModel for EwRidge {
         // The explicit cadence: the clock or the row cap since the last
         // solve, or, in its first period, since the model's start. Not read
         // under a weight share, whose rows it leaves as they were.
-        let explicit = self.cfg.solve_share.is_none()
-            && (crate::since::clock_due(&self.since_solve, self.cfg.solve_every)
-                || self.rows_since_solve >= self.cfg.max_rows_between_solves);
+        let explicit = solve_share.is_none()
+            && (crate::since::clock_due(&self.since_solve, solve_every)
+                || self.rows_since_solve >= max_rows_between_solves);
         let first = self.in_first_period();
         let by_share = |share: f64| self.weight_since_solve >= share * self.n_eff();
-        let by_cadence = match self.cfg.solve_share {
+        let by_cadence = match solve_share {
             Some(share) => by_share(share),
             // Until the explicit cadence's first period has passed, the
             // default schedule's solves too (task 278, "Default cadence
@@ -5451,7 +5856,7 @@ impl OnlineModel for EwRidge {
         // solve, null until then: under `solve_every = 1000` all 56 of its
         // rows of 80 (review round 4, CC1; docs/PLAN.md task 195, S9b).
         let due = by_cadence
-            || self.rows_since_solve >= self.cfg.max_rows_between_solves
+            || self.rows_since_solve >= max_rows_between_solves
             || (self.beta.is_none()
                 && !self.first_solve_waits()
                 && self.n_eff() >= self.own_floor())
@@ -5478,20 +5883,31 @@ impl OnlineModel for EwRidge {
         }
     }
 
-    /// The prediction at another `min_weight` floor, set for the read and
-    /// put back ([`OnlineModel::predict_with_floor`]).
+    /// The prediction at another `min_weight` floor, read without mutating
+    /// the shared configuration ([`OnlineModel::predict_with_floor`]).
     fn predict_with_floor(
         &mut self,
         x: &[f64],
-        y: &[Option<f64>],
+        _y: &[Option<f64>],
         d_clock: f64,
         floor: f64,
     ) -> Step {
-        let floor = std::mem::replace(&mut self.cfg.min_weight, floor);
-        let own = std::mem::take(&mut self.target_min_weight);
-        let out = OnlineModel::predict_with(self, x, y, d_clock);
-        self.cfg.min_weight = floor;
-        self.target_min_weight = own;
+        let mut out = Step::default();
+        if let Some(copy) = self.next_stamp(d_clock).and_then(|now| {
+            if self.cfg.prior_weight.is_some() && self.min_weight_output_only {
+                let saved = Arc::clone(&self.cfg);
+                Arc::make_mut(&mut self.cfg).min_weight = floor;
+                let c = self.copy_read_at(now);
+                self.cfg = saved;
+                c
+            } else {
+                self.copy_read_at(now)
+            }
+        }) {
+            copy.predict_at_floor_into(x, d_clock, floor, None, &mut out);
+        } else {
+            self.predict_at_floor_into(x, d_clock, floor, None, &mut out);
+        }
         out
     }
 
@@ -5508,12 +5924,8 @@ impl OnlineModel for EwRidge {
         d_clock: f64,
         floor: f64,
     ) -> Step {
-        let floor = std::mem::replace(&mut self.cfg.min_weight, floor);
-        let own = std::mem::take(&mut self.target_min_weight);
         let mut out = Step::default();
-        self.predict_into(x, d_clock, &mut out);
-        self.cfg.min_weight = floor;
-        self.target_min_weight = own;
+        self.predict_at_floor_into(x, d_clock, floor, None, &mut out);
         out
     }
 
@@ -5657,7 +6069,11 @@ impl OnlineModel for EwRidge {
                     }
                     Some(_) => {}
                 }
-                m.zbuf = vec![0.0; k];
+                m.zbuf = if !m.cfg.fit_intercept || k <= STACK_Z {
+                    Vec::new()
+                } else {
+                    vec![0.0; k]
+                };
                 m.refactor();
                 Ok(m)
             }
@@ -5723,3 +6139,6 @@ mod solve_scratch_tests;
 
 #[cfg(test)]
 mod leverage_oracle_tests;
+
+#[cfg(test)]
+mod footprint_tests;

@@ -35,7 +35,7 @@ fn held_after(n: usize, gaps: TargetGaps) -> Acc {
 fn a_held_value_is_nan_where_the_target_learns_nothing() {
     for gaps in [TargetGaps::OwnRows, TargetGaps::Pairwise] {
         let acc = held_after(8, gaps);
-        for (j, held) in acc.held.y.iter().enumerate() {
+        for (j, held) in acc.held.inner().y.iter().enumerate() {
             let want: Vec<f64> = rows()
                 .iter()
                 .map(|(_, y, w)| match y[j] {
@@ -63,14 +63,14 @@ fn a_held_value_is_nan_where_the_target_learns_nothing() {
 fn held_states_are_equal_exactly_where_every_part_is() {
     let good = held_after(6, TargetGaps::Pairwise).held;
     assert!(good == good.clone());
-    assert!(good.y.iter().all(|v| !v.is_empty()));
+    assert!(good.inner().y.iter().all(|v| !v.is_empty()));
     let parts: [Damage<'_, Held>; 6] = [
-        ("a value", &|h| h.y[1][0] += 1.0),
-        ("a value's NaN", &|h| h.y[0][3] = 0.0),
-        ("the history", &|h| h.hist[1] += 1.0),
-        ("the weight after", &|h| h.w_end[0] *= 2.0),
-        ("the mean", &|h| h.my[1] += 1.0),
-        ("the mean's low part", &|h| h.my_lo[0] = 1e-20),
+        ("a value", &|h| h.inner_mut().y[1][0] += 1.0),
+        ("a value's NaN", &|h| h.inner_mut().y[0][3] = 0.0),
+        ("the history", &|h| h.inner_mut().hist[1] += 1.0),
+        ("the weight after", &|h| h.inner_mut().w_end[0] *= 2.0),
+        ("the mean", &|h| h.inner_mut().my[1] += 1.0),
+        ("the mean's low part", &|h| h.inner_mut().my_lo[0] = 1e-20),
     ];
     for (what, change) in parts {
         let mut other = good.clone();
@@ -81,13 +81,13 @@ fn held_states_are_equal_exactly_where_every_part_is() {
     // A target holding nothing: equal whatever its history says, and to a
     // state that never held anything.
     let mut quiet = good.clone();
-    quiet.y[1].clear();
+    quiet.inner_mut().y[1].clear();
     let mut stale = quiet.clone();
-    stale.hist[1] = 7.0;
-    stale.my[1] = -3.0;
+    stale.inner_mut().hist[1] = 7.0;
+    stale.inner_mut().my[1] = -3.0;
     assert!(stale == quiet);
     let mut none = good.clone();
-    none.y.iter_mut().for_each(Vec::clear);
+    none.inner_mut().y.iter_mut().for_each(Vec::clear);
     assert!(none == Held::default());
     assert!(Held::default() == none);
     assert!(none != good);
@@ -105,21 +105,55 @@ fn each_part_of_the_held_shape_is_checked_alone() {
         let holding = held_after(6, gaps);
         assert!(empty.has_shape(2, 2) && holding.has_shape(2, 2));
         let parts: [(&Acc, Damage<'_, Held>); 10] = [
-            (&empty, ("nothing held, a history", &|h| h.hist = vec![1.0])),
-            (&empty, ("nothing held, a weight", &|h| h.w_end = vec![1.0])),
-            (&empty, ("nothing held, a mean", &|h| h.my = vec![1.0])),
             (
                 &empty,
-                ("nothing held, a low part", &|h| h.my_lo = vec![1.0]),
+                ("nothing held, a history", &|h| {
+                    h.inner_mut().hist = vec![1.0];
+                }),
             ),
-            (&holding, ("a history short", &|h| h.hist.truncate(1))),
-            (&holding, ("a weight short", &|h| h.w_end.truncate(1))),
-            (&holding, ("a mean short", &|h| h.my.truncate(1))),
-            (&holding, ("a low part short", &|h| h.my_lo.truncate(1))),
-            (&holding, ("a target too many", &|h| h.y.push(vec![1.0]))),
+            (
+                &empty,
+                ("nothing held, a weight", &|h| {
+                    h.inner_mut().w_end = vec![1.0];
+                }),
+            ),
+            (
+                &empty,
+                ("nothing held, a mean", &|h| {
+                    h.inner_mut().my = vec![1.0];
+                }),
+            ),
+            (
+                &empty,
+                ("nothing held, a low part", &|h| {
+                    h.inner_mut().my_lo = vec![1.0];
+                }),
+            ),
             (
                 &holding,
-                ("more values than rows", &|h| h.y[0].extend([1.0; 16])),
+                ("a history short", &|h| h.inner_mut().hist.truncate(1)),
+            ),
+            (
+                &holding,
+                ("a weight short", &|h| h.inner_mut().w_end.truncate(1)),
+            ),
+            (
+                &holding,
+                ("a mean short", &|h| h.inner_mut().my.truncate(1)),
+            ),
+            (
+                &holding,
+                ("a low part short", &|h| h.inner_mut().my_lo.truncate(1)),
+            ),
+            (
+                &holding,
+                ("a target too many", &|h| h.inner_mut().y.push(vec![1.0])),
+            ),
+            (
+                &holding,
+                ("more values than rows", &|h| {
+                    h.inner_mut().y[0].extend([1.0; 16]);
+                }),
             ),
         ];
         for (base, (what, corrupt)) in parts {

@@ -3336,7 +3336,7 @@ fn a_state_whose_cfg_new_refuses_is_refused() {
         let ModelState::EwRidge(inner) = &mut st.model else {
             unreachable!()
         };
-        f(&mut inner.cfg);
+        f(Arc::make_mut(&mut inner.cfg));
         assert!(inner.cfg.validate().is_err(), "{says}: `new` refuses it");
         match EwRidge::restore(&st) {
             Err(StateError::Invalid(e)) => {
@@ -5468,7 +5468,7 @@ fn a_copy_keeps_the_kept_factors_and_reads_each_rows_leverage() {
         );
     }
     assert!(
-        m.factors.kept.iter().flatten().count() > 0,
+        m.factors.kept_slice().iter().flatten().count() > 0,
         "the case needs a factor"
     );
     assert!(m.factors.work.is_some(), "the case needs a working space");
@@ -5490,7 +5490,7 @@ fn a_copy_keeps_the_kept_factors_and_reads_each_rows_leverage() {
             b.iter().map(|v| v.to_bits()).collect::<Vec<_>>()
         );
     }
-    assert_eq!(copy.factors.kept, m.factors.kept);
+    assert_eq!(copy.factors.kept_slice(), m.factors.kept_slice());
 }
 
 /// A kept system carries no Gram index: `System.gram` was written at every

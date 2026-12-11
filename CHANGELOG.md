@@ -34,6 +34,24 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Changed
 
+- **Compact `EwRidge` and `Acc` per-group memory footprint** (PLAN 665,
+  `rheon-core` part). Holds `EwRidgeCfg` behind an `Arc` (adding
+  `EwRidge::new_shared` for callers sharing one config across groups),
+  boxes cold optional sub-structs (`Held` + rider `Scratch` in `Acc`,
+  `StepPrior`, `Factors::kept`, `EvidenceState`, `dynamic_prior`, and
+  `Readiness::systems` / `spare`), avoids allocating `keep_factor` system
+  and factor buffers when `keep_factor` is off, returns idle solve scratch
+  to the thread-local pool on `settle_readiness()`, uses exact initial
+  capacities for single-slot readiness and coefficient vectors, and builds
+  narrow augmented rows (`k_total <= 32`) on the stack so `zbuf` stays
+  unallocated. Cuts `size_of::<EwRidge>()` from `2,416` to `1,744` B
+  (`Acc`: `568` to `432` B), settled `Box<EwRidge>` live heap at `k = 5`
+  by `42.7%` unshared (`49.9%` with `new_shared`), and 100k-group RSS on
+  both `ModelBank` (`1,535.6` to `1,258.2` MiB, `-277.4` MiB / `-18.1%`)
+  and the CLI (`1,503.7` to `1,229.0` MiB, `-274.7` MiB / `-18.3%`,
+  `19.9%` faster) while leaving every output bit and every serialized
+  state file unchanged (`SCHEMA_VERSION` remains `73`).
+
 - **`ModelBank.check()` re-measures its uncentred limits for `glm` and
   `expectile` under `standardize=True` and `fit_intercept`** (PLAN 692).
   `expectile` with an intercept centres its moments via Welford's recursion

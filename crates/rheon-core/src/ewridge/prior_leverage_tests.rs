@@ -347,7 +347,7 @@ fn a_target_with_no_weight_reads_the_prior_in_its_own_slots() {
     assert!(m.row_gram_leverage_into(&[x[0], f64::NAN], 1.0, true, &mut h, &mut g, &mut dg));
     assert!(h[2..].iter().all(|v| v.is_nan()), "{h:?}");
     let mut late = m.clone();
-    late.cfg.min_weight = 1e9;
+    std::sync::Arc::make_mut(&mut late.cfg).min_weight = 1e9;
     assert!(late.row_gram_leverage_into(&x, 1.0, true, &mut h, &mut g, &mut dg));
     assert!(h.iter().all(|v| v.is_nan()), "{h:?}");
 }
