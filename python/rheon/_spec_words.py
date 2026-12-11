@@ -438,6 +438,8 @@ _SKIPPED_WHEN_ABSENT: dict[str, frozenset[str]] = {
             "shards",
             "window_lags",
             "feature_moments",
+            "bin_warm_span",
+            "bin_refit_span",
         }
     ),
     "audit": frozenset(

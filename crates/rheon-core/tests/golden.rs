@@ -3024,6 +3024,8 @@ fn marginal_paths_golden() {
             stat: rheon_core::BinStat::Mean,
             refit_rows: 0,
             budget_mib: None,
+            warm_clock: None,
+            refit_clock: None,
             mad_anchor: false,
         })),
         ..cfg()

@@ -302,3 +302,64 @@ Re-audited every `Spec` field, every `CLOCK_FIELDS` / `CLOCK_RATES` entry (`crat
    ```
    plus `#[serde(default, skip_serializing_if = "Option::is_none")] first_stamp: Option<Stamp>` and `#[serde(default)] cap: HeldCap` on `Binned` in `marginal.rs`. Existing `v72` states keep identical bytes; new `marginal_bin_span` fixtures freeze under `v73` on `macos-aarch64` after §5 `stream.rs`/`bank.rs` merge.
 
+
+## Part 4 — `marginal`'s bin spans built (2026-12-11)
+
+Branch `task-538`, cut from integration `21f3d2ccc` (schema 73, unreleased).
+
+- **Gained**: `marginal` `bin_warm_span` (beside `bin_warm_rows`) and
+  `bin_refit_span` (beside `bin_refit_rows`), each a `Span` in `CLOCK_FIELDS`.
+  Core: `BinCfg::warm_clock` / `refit_clock` (last, written only when set);
+  `Binned::first` (the first learned row's stamp, from which both spans run)
+  and `Binned::place` (`clock_span::Place`, present exactly under a span);
+  the cap fields `over` / `warned` (written only when set) and the run-time
+  `state_cap` on `Binned`, so `Marginal` itself, read every row, grows by
+  nothing. The warm-up closes at `clock_span::start_due` with a row a bin
+  (the count's own floor, `bin_warm_rows >= bins`); the refit at
+  `span_reached` from the first learned row with a row held, at any row past
+  the span, held or not (`huber`'s rule). Both spans share one hold, open to
+  the later of the two.
+- **Cap and reservation** (the reconciled design of Part 3): under either span
+  every held row is checked before it is learned against
+  `min(max_state_bytes or 256 KiB, bin_budget)`, the rows' `hold_bytes` plus,
+  while a Huber histogram holds them for its refit, their `held_devs_bytes`;
+  `HeldCap` warns once past half and, past the cap, leaves the state as it
+  was but for `over` and learns nothing after. `refit_reservation()` under
+  `bin_refit_span` is that cap, so the default `refit_budget` admits about
+  1,280 such groups. The counts' paths, their `bin_budget` checks and their
+  reservations are unchanged. `max_state_bytes` is taken by a `marginal` spec
+  only with a bin span (`takes_model_max_state_bytes`).
+- **No output or state byte moves**: every existing core fixture re-saved to
+  the byte (`PRINT_STATE_FIXTURES=marginal_bins_span` rewrote that one
+  file only); the new fixture `marginal_bins_span` freezes `warm_clock`,
+  `refit_clock`, `first` and `place` non-empty.
+- **Tests**: `crates/rheon-core/src/marginal/span_tests.rs` (`D` is
+  `D + 1` on the row clock and on 1 s steps for both spans, beside given
+  edges and warm-ups shorter and longer than the refit's span; both sides of
+  the end to the nanosecond; the wait for a row a bin; the cap's warning,
+  refusal and atomicity; `bin_budget` below the cap; keys written only when
+  set; a save inside the spans; the sharded step to the byte; the
+  refusals); `tests/test_marginal_bin_spans.py` (the pairs table, since
+  `marginal` emits only its weight per row: `D` against `D + 1` on three
+  clocks, Polars' datetime arithmetic as the oracle of an irregular start,
+  a duration against its seconds, zero-weight rows, chunking, a save and
+  load, the warning and the stop at `max_state_bytes`, the refusals);
+  `tests/test_temporal_clock.py`'s sweep.
+
+### Still open
+
+- **`feature_ks_window_rows` / `feature_ks_recent_rows`** (a diagnostic, not
+  a model): a clock form needs a stamped two-window ring in `health_ks.rs`,
+  the stream to hand the checks each row's stamp, and a decision on when a
+  clock reference window counts as full (today `ks_stat` is null until
+  `window_rows` samples are in, a count). Not built here.
+- **`half_space_trees.window_rows`**: the swap of its working and reference
+  mass profiles on `Since` would add no data-sized state; left alone here
+  because tree and forest code was another worker's (PLAN 608, 617).
+- **`realized.lm_window_rows`**: Lee and Mykland define the local
+  volatility window `K` as a count of returns (`K = ⌊c √n⌋`); rows by
+  definition.
+- **`kalman.smooth_lag`, `hmm.smooth_lag`** and the diagnostics' lags and
+  `horizon_rows`: lags, task 536's exact clock lags.
+- `bocpd`'s `hazard` on a numeric clock: settled by task 547 (the user,
+  2026-11-22, "Allow both"); nothing left for the user.

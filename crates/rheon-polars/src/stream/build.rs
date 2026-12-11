@@ -913,6 +913,8 @@ fn build_bare(spec: &Spec, decay: Decay, group_hash: u64) -> Result<AnyModel, St
             bin_stat,
             bin_huber_delta,
             bin_refit_rows,
+            bin_warm_span,
+            bin_refit_span,
             // The bank's, against every group's reservation (`reserve_refits`).
             refit_budget: _,
             // How the pairs are run, not what they are (`marginal_shards`).
@@ -945,13 +947,18 @@ fn build_bare(spec: &Spec, decay: Decay, group_hash: u64) -> Result<AnyModel, St
                     (None, None) => None,
                     (_, edges) => {
                         let n_bins = bins.unwrap_or(DEFAULT_BINS);
-                        let warm_rows = bin_warm_rows.unwrap_or_else(|| {
-                            if edges.is_some() {
-                                rheon_core::default_bin_warm_rows(n_bins)
-                            } else {
-                                default_bin_warm(spec, n_bins, *bin_budget).capped
-                            }
-                        });
+                        // Under a span of the clock no count is held to.
+                        let warm_rows = if bin_warm_span.is_some() {
+                            0
+                        } else {
+                            bin_warm_rows.unwrap_or_else(|| {
+                                if edges.is_some() {
+                                    rheon_core::default_bin_warm_rows(n_bins)
+                                } else {
+                                    default_bin_warm(spec, n_bins, *bin_budget).capped
+                                }
+                            })
+                        };
                         Some(Box::new(rheon_core::BinCfg {
                             n_bins,
                             edges: edges.clone(),
@@ -989,6 +996,8 @@ fn build_bare(spec: &Spec, decay: Decay, group_hash: u64) -> Result<AnyModel, St
                                 // 1,000 rows covers, so by default the refit runs
                                 // when the edges are fixed and holds no row of
                                 // its own.
+                                // A span in its place holds no count.
+                                _ if bin_refit_span.is_some() => 0,
                                 (Some("huber"), d) if d.is_none_or(|d| d.0.is_finite()) => {
                                     bin_refit_rows.unwrap_or_else(|| {
                                         rheon_core::default_bin_refit_rows(match edges {
@@ -1005,6 +1014,8 @@ fn build_bare(spec: &Spec, decay: Decay, group_hash: u64) -> Result<AnyModel, St
                             // sketch in units of its first deviation.
                             mad_anchor: true,
                             budget_mib: bin_budget.map(|n| n.0),
+                            warm_clock: bin_warm_span.as_ref().map(crate::span::Span::value),
+                            refit_clock: bin_refit_span.as_ref().map(crate::span::Span::value),
                         }))
                     }
                 },
@@ -1022,7 +1033,11 @@ fn build_bare(spec: &Spec, decay: Decay, group_hash: u64) -> Result<AnyModel, St
                 window_every: snapshot_every.as_ref().map(Span::value),
                 max_rows_between_snapshots: max_rows_between_snapshots.map(|r| r as usize),
             };
-            Ok(AnyModel::Marginal(Box::new(Marginal::new(cfg)?)))
+            let mut m = Marginal::new(cfg)?;
+            // The rows a bin span holds are checked against the group's cap
+            // (a setting of the run, set again on a load).
+            m.set_state_cap(spec.model_state_cap());
+            Ok(AnyModel::Marginal(Box::new(m)))
         }
         ModelKind::Deco { .. } => {
             let mut cfg = deco_cfg(spec)?;

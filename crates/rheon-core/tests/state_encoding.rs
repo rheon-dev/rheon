@@ -87,6 +87,8 @@ fn marginal_round_trips_with_every_optional_part_present_or_absent() {
                                 stat: rheon_core::BinStat::Mean,
                                 refit_rows: 0,
                                 budget_mib: None,
+                                warm_clock: None,
+                                refit_clock: None,
                                 mad_anchor: false,
                             })
                         }),
@@ -325,6 +327,8 @@ fn a_bins_budget_round_trips_by_name() {
                 stat,
                 refit_rows,
                 budget_mib,
+                warm_clock: None,
+                refit_clock: None,
                 mad_anchor,
             })),
             feature_moments: rheon_core::FeatureMomentLayout::PerTarget,
@@ -370,6 +374,8 @@ fn a_bins_budget_round_trips_by_name() {
         stat: rheon_core::BinStat::Mean,
         refit_rows: 0,
         budget_mib: None,
+        warm_clock: None,
+        refit_clock: None,
         mad_anchor: false,
     };
     let named = rmp_serde::to_vec_named(&bins).unwrap();

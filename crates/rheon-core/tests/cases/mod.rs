@@ -3618,6 +3618,8 @@ pub fn all() -> Vec<Case> {
                     stat: rheon_core::BinStat::Mean,
                     refit_rows: 0,
                     budget_mib: None,
+                    warm_clock: None,
+                    refit_clock: None,
                     mad_anchor: false,
                 })),
                 ..marginal_cfg()
@@ -3643,6 +3645,8 @@ pub fn all() -> Vec<Case> {
                     stat: rheon_core::BinStat::Huber { delta: 1.0 },
                     refit_rows: 0,
                     budget_mib: None,
+                    warm_clock: None,
+                    refit_clock: None,
                     mad_anchor: false,
                 })),
                 ..marginal_cfg()
@@ -3670,6 +3674,8 @@ pub fn all() -> Vec<Case> {
                     stat: rheon_core::BinStat::Huber { delta: 1.0 },
                     refit_rows: 30,
                     budget_mib: None,
+                    warm_clock: None,
+                    refit_clock: None,
                     mad_anchor: true,
                 })),
                 ..marginal_cfg()
@@ -3692,6 +3698,8 @@ pub fn all() -> Vec<Case> {
                     stat: rheon_core::BinStat::Huber { delta: 1.0 },
                     refit_rows: 20,
                     budget_mib: None,
+                    warm_clock: None,
+                    refit_clock: None,
                     mad_anchor: true,
                 })),
                 ..marginal_cfg()
@@ -3700,6 +3708,33 @@ pub fn all() -> Vec<Case> {
             K,
             Targets::Linear(2),
             30
+        ),
+        // The bins' warm-up and refit over spans of the clock (task 538),
+        // saved holding the warm-up's rows with its first stamp and place;
+        // the continuation fixes the edges and runs the refit.
+        case!(
+            "marginal_bins_span",
+            "Marginal",
+            Marginal,
+            Marginal::new(MarginalCfg {
+                bins: Some(Box::new(BinCfg {
+                    n_bins: 4,
+                    edges: None,
+                    rule: BinRule::Quantile,
+                    warm_rows: 0,
+                    stat: rheon_core::BinStat::Huber { delta: 1.0 },
+                    refit_rows: 0,
+                    budget_mib: None,
+                    warm_clock: Some(7.0),
+                    refit_clock: Some(14.0),
+                    mad_anchor: true,
+                })),
+                ..marginal_cfg()
+            })
+            .unwrap(),
+            K,
+            Targets::Linear(2),
+            6
         ),
         // A state of schema 64 saved inside a learned warm-up, read by this
         // build: the histogram its continuation builds at the freeze (row
@@ -3720,6 +3755,8 @@ pub fn all() -> Vec<Case> {
                         stat: rheon_core::BinStat::Huber { delta: 1.0 },
                         refit_rows: 20,
                         budget_mib: None,
+                        warm_clock: None,
+                        refit_clock: None,
                         mad_anchor: true,
                     })),
                     ..marginal_cfg()
@@ -3751,6 +3788,8 @@ pub fn all() -> Vec<Case> {
                         stat: rheon_core::BinStat::Huber { delta: 1.0 },
                         refit_rows: 20,
                         budget_mib: None,
+                        warm_clock: None,
+                        refit_clock: None,
                         mad_anchor: true,
                     })),
                     ..marginal_cfg()
@@ -3777,6 +3816,8 @@ pub fn all() -> Vec<Case> {
                     stat: rheon_core::BinStat::Huber { delta: 1.0 },
                     refit_rows: 0,
                     budget_mib: None,
+                    warm_clock: None,
+                    refit_clock: None,
                     mad_anchor: true,
                 })),
                 ..marginal_cfg()

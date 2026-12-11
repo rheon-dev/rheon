@@ -1069,6 +1069,8 @@ fn a_held_target_leaves_no_split_in_the_bins() {
                 stat: rheon_core::BinStat::Mean,
                 refit_rows: 0,
                 budget_mib: None,
+                warm_clock: None,
+                refit_clock: None,
                 mad_anchor: false,
             })),
             feature_moments: rheon_core::FeatureMomentLayout::PerTarget,

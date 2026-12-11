@@ -2785,6 +2785,8 @@ mod tests {
                 refit_rows: 0,
                 mad_anchor: false,
                 budget_mib: None,
+                warm_clock: None,
+                refit_clock: None,
             })),
             feature_moments: crate::FeatureMomentLayout::PerTarget,
             window: None,

@@ -411,6 +411,21 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Added
 
+- **`marginal`'s bin warm-up and Huber refit take a span of the clock**
+  (PLAN 538): `bin_warm_span` beside `bin_warm_rows`, and `bin_refit_span`
+  beside `bin_refit_rows`, each a number of clock units (rows without a
+  clock) or, on a temporal clock, a duration such as `"5m"`, read off the
+  exact stamps. A span holds the learned rows from the first through the
+  first at least the span after it, so on a clock of one unit a row `D` is
+  the count `D + 1`, to the bit; the edges are fixed there once a row a bin
+  is held, and the refit runs there once the edges are fixed. The rows a
+  span holds are checked as they come against `max_state_bytes` (256 KB a
+  group by default, and no more than `bin_budget`): past half a warning
+  naming the group and the bytes, once, and at the cap the run stops. Under
+  `bin_refit_span` a group reserves that cap against `refit_budget`. A spec
+  without either writes and computes what it did: no output and no state
+  byte moves.
+
 - **`hoeffding_tree_regressor`'s linear leaves and leaf intervals**
   (PLAN 621). `leaf_prediction` takes river's words: `"mean"` (the
   default, unchanged), `"model"` (a linear model fitted on each leaf's

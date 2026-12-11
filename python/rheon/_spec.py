@@ -4539,6 +4539,8 @@ def marginal(
     bin_huber_delta: float | None = None,
     bin_refit_rows: int | None = None,
     refit_budget: float | None = None,
+    bin_warm_span: float | Duration | None = None,
+    bin_refit_span: float | Duration | None = None,
     shards: int | Literal["auto"] | None = None,
     window_size: float | Duration | None = None,
     closed: Literal["right", "both"] = "right",
@@ -4735,6 +4737,23 @@ def marginal(
         first row past the bound keeps the one pass. A readiness warning says
         so once, and :meth:`rheon.polars.ModelBank.summary`'s
         ``refit_given_up`` counts their targets.
+    ``bin_warm_span``, ``bin_refit_span``
+        The warm-up of the bins and their refit over a span of the clock, in
+        place of ``bin_warm_rows`` and ``bin_refit_rows``: a number of the
+        clock's units (rows where the spec has no clock) or, on a temporal
+        clock, a duration such as ``"5m"``, read off the exact stamps. Each
+        holds the learned rows from the first through the first at least the
+        span after it, so on a clock of one unit a row the span ``D`` is the
+        count ``D + 1``, to the bit. The edges are fixed there once a row a
+        bin is held; the refit runs there once the edges are fixed, at the
+        later of the two where both are given. The data decides how many
+        rows a span holds, so they are checked as they come against
+        ``max_state_bytes`` (256 KB a group by default, and no more than
+        ``bin_budget``): past half of it the bank warns once, naming the
+        group and the bytes, and a row that would pass it stops the run. Each
+        is refused beside its count; ``bin_warm_span`` beside ``bin_edges``,
+        which leaves nothing to learn; and ``bin_refit_span`` where
+        ``bin_refit_rows`` is.
     ``shards``
         Split the pair work across the bank's threads: a count of ranges of
         features, or ``"auto"`` for as many as the width keeps busy. Default
@@ -5136,6 +5155,8 @@ def marginal(
         "window_budget": window_budget,
         "window_lags": window_lags or None,
         "feature_moments": None if feature_moments == "per_target" else feature_moments,
+        "bin_warm_span": bin_warm_span,
+        "bin_refit_span": bin_refit_span,
     }
     # The keys the Rust spec skips when absent are written only when given,
     # as `holt`'s `trend` is, so `ModelBank.specs` is the dict made here.

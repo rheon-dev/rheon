@@ -227,13 +227,14 @@ pub(super) fn check_bin_refit(
     name: &str,
     stat: Option<&str>,
     delta: Option<Num>,
-    rows_given: bool,
+    (rows_given, span_given): (bool, bool),
     budget: Option<Num>,
 ) -> Result<(), String> {
     let huber_cut = stat == Some("huber") && delta.is_none_or(|d| d.0.is_finite());
     let mut no = rheon_core::Refusals::new();
     for (key, given) in [
         ("bin_refit_rows", rows_given),
+        ("bin_refit_span", span_given),
         ("refit_budget", budget.is_some()),
     ] {
         if given && !huber_cut {

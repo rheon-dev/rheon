@@ -345,6 +345,20 @@ pub(crate) fn over_state_cap_message(
                 format!("the rows of its refit inside refit_span = {s}"),
                 "Shorten refit_span, or give refit_rows",
             ),
+            ModelKind::Marginal {
+                bin_warm_span: Some(s),
+                ..
+            } => (
+                format!("the rows of its bins' warm-up inside bin_warm_span = {s}"),
+                "Shorten bin_warm_span, or give bin_warm_rows",
+            ),
+            ModelKind::Marginal {
+                bin_refit_span: Some(s),
+                ..
+            } => (
+                format!("the rows of its bins' refit inside bin_refit_span = {s}"),
+                "Shorten bin_refit_span, or give bin_refit_rows",
+            ),
             ModelKind::Huber {
                 huber_refit_span: Some(s),
                 ..
