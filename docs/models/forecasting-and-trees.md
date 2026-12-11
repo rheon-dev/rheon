@@ -533,6 +533,7 @@ import numpy as np
 import polars as pl
 from rheon import polars as rp
 
+# Two lines meeting at x0 = 0, the right one ten times noisier.
 rng = np.random.default_rng(21)
 n = 6_000
 x0, x1 = rng.uniform(-1.0, 1.0, (2, n))
@@ -540,11 +541,13 @@ noise = np.where(x0 > 0, 0.5, 0.05) * rng.standard_normal(n)
 y = np.where(x0 > 0, 2.0 - 3.0 * x1, -1.0 + 2.0 * x1) + noise
 df = pl.DataFrame({"x0": x0, "x1": x1, "y": y})
 
+# Fit each leaf kind and score the last 2,000 rows on each side.
 for mode in ("mean", "adaptive"):
     tree = rp.spec.hoeffding_tree_regressor(
         "tree", targets=["y"], features=["x0", "x1"], leaf_prediction=mode, leaf_interval=0.9
     )
     out = rp.ModelBank([tree]).fit_predict(df).unnest("tree").tail(2_000)
+    # Each side's error, 90% interval width and coverage.
     for right in (False, True):
         part = out.filter((pl.col("x0") > 0) == right)
         mae = part["resid_y"].abs().mean()

@@ -58,9 +58,7 @@
 //! schema's fixture bytes of the same kind, the two being the same stream
 //! saved at the same row (the exact-conversion check).
 
-/// The fixtures, discovered: `build.rs` lists every file under
-/// `tests/state_fixtures/` and each `v<N>/` beside them, so a kind added is
-/// a file added and no list is edited by hand.
+/// The fixtures `build.rs` discovers (see the module docs).
 mod frozen {
     use crate::Fixture;
     include!(concat!(env!("OUT_DIR"), "/state_fixtures_index.rs"));
