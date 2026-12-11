@@ -855,7 +855,7 @@ builds it after them, as before.
 **A test that reads its process's memory runs alone, after the rest.** The
 memory tests of `tests/test_ffi_memory.py`, `tests/test_gbdt.py` and
 `tests/test_budgets_memory.py` carry the `serial` mark, 23 tests (counted
-2026-11-08). Memory that other processes take can make macOS compress or
+2026-11-08), and so do the timing tests of `tests/test_scaling.py`, which read 9.5 against an allowed 8.0 at a load of 27. Memory that other processes take can make macOS compress or
 swap pages, which moves the resident size these tests read. The test
 gate's parallel run leaves them out, and a second run takes them in one
 process. Run that way, every leak check still catches planted leaks.

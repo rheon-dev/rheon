@@ -33,7 +33,12 @@ import pytest
 from rheon import polars as rp
 
 TIER = "extended"
-pytestmark = pytest.mark.extended(reason="timing: each case runs two sizes five times")
+# Timing: other work on the machine moves the readings, so the gate runs these
+# after the parallel run, in one process, alone (the `serial` mark).
+pytestmark = [
+    pytest.mark.extended(reason="timing: each case runs two sizes five times"),
+    pytest.mark.serial,
+]
 
 #: The step between a case's two sizes, and how far past its declared growth
 #: a time per row may read.
@@ -203,7 +208,11 @@ INCREMENT_SLACK = 2.0
 INCREMENT_FLOOR = 0.25
 
 
-def _hold_linear(name: str, runs: tuple[Callable[[], object], ...]) -> None:
+def _hold_linear(
+    name: str,
+    runs: tuple[Callable[[], object], ...],
+    rounds: tuple[int, int] = (RUNS, MAX_RUNS),
+) -> None:
     """The cost of ``runs``, at ``GROWTH`` times their smallest's specs, grows
     linearly in the specs: the least times ``t1 < t2 < t3`` have
     ``(t3 - t2) / (t2 - t1)`` within ``INCREMENT_SLACK`` of the linear
@@ -215,15 +224,19 @@ def _hold_linear(name: str, runs: tuple[Callable[[], object], ...]) -> None:
     linear = (GROWTH[2] - GROWTH[1]) / (GROWTH[1] - GROWTH[0])
     allowed = linear * INCREMENT_SLACK
     ratio = float("inf")
-    for run in range(MAX_RUNS):
-        # One round: every size back to back, so a change in load meets all.
-        for i, fn in enumerate(runs):
-            best[i] = min(best[i], _seconds(fn))
+    least, most = rounds
+    for run in range(most):
+        # One round: every size back to back, so a change in load meets all,
+        # in an order reversed on the next round (ABBA), so that a load that
+        # rises or falls across a round favours no size.
+        order = range(len(runs)) if run % 2 == 0 else reversed(range(len(runs)))
+        for i in order:
+            best[i] = min(best[i], _seconds(runs[i]))
         if min(best) < floor:
             continue
         t1, t2, t3 = best
         ratio = (t3 - t2) / max(t2 - t1, INCREMENT_FLOOR * t1)
-        if run + 1 >= RUNS and ratio <= allowed:
+        if run + 1 >= least and ratio <= allowed:
             break
     _resolved(name, floor, *best)
     print(f"{name}: increments {ratio:.2f}x (linear {linear:.0f}x, allowed {allowed:.1f}x)")
@@ -240,8 +253,13 @@ def test_a_chunked_bank_costs_each_spec_the_same(small: int, chunk: int) -> None
     specs, a row at a time (``chunk`` 2,048) and a call at a time (4), where
     what a call costs a spec -- its columns looked up, its output built --
     is the cost."""
-    rows = 4096 if chunk > 4 else 512
-    df = _frame(2048 + MAX_RUNS * rows)
+    # A run of a few calls is rarely preempted, so the least of many reads
+    # the quiet cost: at a load of 27 the whole-stream runs of 128 calls read
+    # 9.0 to 9.6 against the 8.0 allowed, every time, since the longer runs
+    # of the larger banks lose more to preemption and shared caches, and no
+    # number of rounds of them washes it out.
+    rows, rounds = (4096, (RUNS, MAX_RUNS)) if chunk > 4 else (32, (8 * RUNS, 8 * MAX_RUNS))
+    df = _frame(2048 + rounds[1] * rows)
     warm = df.head(2048)
     banks = {}
     for n in (g * small for g in GROWTH):
@@ -249,7 +267,7 @@ def test_a_chunked_bank_costs_each_spec_the_same(small: int, chunk: int) -> None
         bank.fit_predict(warm)
         banks[n] = bank
     # Each run feeds the next block of the stream, so a bank's clock moves on.
-    blocks = [df.slice(2048 + r * rows, rows) for r in range(MAX_RUNS)]
+    blocks = [df.slice(2048 + r * rows, rows) for r in range(rounds[1])]
     at = {n: 0 for n in banks}
 
     def run(n: int) -> Callable[[], object]:
@@ -263,6 +281,7 @@ def test_a_chunked_bank_costs_each_spec_the_same(small: int, chunk: int) -> None
     _hold_linear(
         f"bank specs {small}-{GROWTH[-1] * small}, chunk {chunk}",
         tuple(run(g * small) for g in GROWTH),
+        rounds,
     )
 
 
