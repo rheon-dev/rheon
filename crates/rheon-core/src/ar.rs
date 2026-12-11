@@ -903,6 +903,26 @@ impl Ar {
             self.chosen[j].clear();
             self.orders[j] = None;
         }
+        self.forget_unidentified(j);
+    }
+
+    /// Target `j`'s fit's coefficients set to NaN while the fit is not
+    /// defined ([`EwRidge::forget_coefficients`]). Nothing reads them there
+    /// -- the prediction, the coefficients and their variances are withheld
+    /// -- and at `ridge = 0` they are the rounding of a singular system's
+    /// solve, which the triangular solves' vector kernels round differently
+    /// on arm64 and x86-64, so a state saved there held numbers no two
+    /// platforms agreed on. Run after every check and every step of a fit,
+    /// so a solve the fit runs on a row that teaches it nothing is covered
+    /// too. Where a check finds the fit defined again before it has solved
+    /// (under a window, on the learned row, whose solve waits for the next
+    /// read), the solve runs before anything reads the coefficients: the
+    /// next read settles the fit, and a read without the step reads a copy
+    /// that solves.
+    fn forget_unidentified(&mut self, j: usize) {
+        if !self.defined[j] {
+            self.fits[j].forget_coefficients();
+        }
     }
 
     fn read(&self, x: &[f64], d_clock: f64, floor: f64, out: &mut Step) {
@@ -1033,6 +1053,9 @@ impl OnlineModel for Ar {
             // PLAN 688), as rows leave it whether or not a row teaches.
             if taught.is_some() {
                 self.recheck(j);
+            } else {
+                // A row that teaches the fit nothing can still solve it.
+                self.forget_unidentified(j);
             }
             // The row's own value; under `spacing` its slot is kept as a hole
             // where it has none (a null target, a row of weight 0).
