@@ -2189,6 +2189,10 @@ pub struct Bank {
     /// that the panic leaves the bank broken (`bank/broken_tests.rs`).
     #[cfg(test)]
     panic_while_learning: bool,
+    /// As [`Self::panic_while_learning`], but as the formula cores begin to
+    /// move, where the latch is set for a bank that has formula targets only.
+    #[cfg(test)]
+    panic_as_cores_move: bool,
     /// Whether the summary of stale rows skipped under `on_step_back =
     /// "skip"` waits for [`Self::take_step_back_summary`] rather than going
     /// out a call: a query run is one run however it is chunked, so it warns
@@ -2554,6 +2558,8 @@ impl Bank {
             fail_after_learning: false,
             #[cfg(test)]
             panic_while_learning: false,
+            #[cfg(test)]
+            panic_as_cores_move: false,
             defer_step_back: false,
             step_back_run: Vec::new(),
             spares: Spares::default(),
@@ -4113,6 +4119,10 @@ impl Bank {
         let torn = !formula_specs.is_empty() && !needs_snapshot;
         if !formula_specs.is_empty() {
             self.broken = Some(STOPPED_LEARNING.into());
+        }
+        #[cfg(test)]
+        if std::mem::take(&mut self.panic_as_cores_move) {
+            panic!("bank: a panic as the cores move, which a test asked for");
         }
         let mut resolved: Result<(), PolarsError> = Ok(());
         for &si in &formula_specs {

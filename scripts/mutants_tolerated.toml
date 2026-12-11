@@ -878,6 +878,42 @@ sign the clamp takes"""
 [[tolerated]]
 file = "crates/rheon-core/src/dist_fit/nig.rs"
 function = "ppf_tau"
+mutation = "replace > with <"
+line_has = "step = if (ln_tail > ln_target) == lower {"
+columns = [32]
+kind = "below-error"
+why = """the fallback direction of a step that is not a number, `-cap` or `cap` by which side of the root the tail is on: the wrong direction costs a step and the solve returns to the root. Measured over 32,868 solves (11 values of `a`, 9 of `b/a`, both tails, levels `10^-0.5` to `10^-150` in 300 steps), 306 to 308 differ and by at most 3.8e-16 of `tau` relative, two ulps, with the same `far` flag and a root on every one"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "ppf_tau"
+mutation = "replace > with =="
+line_has = "step = if (ln_tail > ln_target) == lower {"
+columns = [32]
+kind = "below-error"
+why = """the fallback direction of a step that is not a number, `-cap` or `cap` by which side of the root the tail is on: the wrong direction costs a step and the solve returns to the root. Measured over 32,868 solves (11 values of `a`, 9 of `b/a`, both tails, levels `10^-0.5` to `10^-150` in 300 steps), 306 to 308 differ and by at most 3.8e-16 of `tau` relative, two ulps, with the same `far` flag and a root on every one"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "ppf_tau"
+mutation = "replace == with !="
+line_has = "step = if (ln_tail > ln_target) == lower {"
+columns = [45]
+kind = "below-error"
+why = """the fallback direction of a step that is not a number, `-cap` or `cap` by which side of the root the tail is on: the wrong direction costs a step and the solve returns to the root. Measured over 32,868 solves (11 values of `a`, 9 of `b/a`, both tails, levels `10^-0.5` to `10^-150` in 300 steps), 306 to 308 differ and by at most 3.8e-16 of `tau` relative, two ulps, with the same `far` flag and a root on every one"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "ppf_tau"
+mutation = "replace > with >="
+line_has = "step = if (ln_tail > ln_target) == lower {"
+columns = [32]
+kind = "tie"
+why = """`ln_tail == ln_target` exactly, where the step is 0 whichever sign the fallback takes: the same bits on all 32,868 solves of the sweep below"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "ppf_tau"
 mutation = "replace > with >="
 line_has = "let inc = if step > 0.0 {"
 columns = [31]

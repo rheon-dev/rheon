@@ -292,6 +292,49 @@ impl LgbLib {
     }
 }
 
+#[cfg(all(test, unix))]
+#[allow(clippy::missing_transmute_annotations)]
+impl LgbLib {
+    /// A library of no LightGBM, for a test of what the engine hands a
+    /// function: `set_field` is the test's own, and every other function
+    /// aborts, which no test of `set_field` calls.
+    pub(crate) fn stubbed(
+        set_field: unsafe extern "C" fn(
+            Handle,
+            *const c_char,
+            *const c_void,
+            c_int,
+            c_int,
+        ) -> c_int,
+    ) -> Self {
+        unsafe extern "C" fn never() {
+            std::process::abort();
+        }
+        let never: unsafe extern "C" fn() = never;
+        // SAFETY: each is a function pointer of the type the field names,
+        // never called.
+        unsafe {
+            Self {
+                last_error: std::mem::transmute(never),
+                sample_count: std::mem::transmute(never),
+                sample_indices: std::mem::transmute(never),
+                from_sampled: std::mem::transmute(never),
+                by_reference: std::mem::transmute(never),
+                init_streaming: std::mem::transmute(never),
+                push_rows_meta: std::mem::transmute(never),
+                get_field: std::mem::transmute(never),
+                mark_finished: std::mem::transmute(never),
+                set_field,
+                set_names: std::mem::transmute(never),
+                free: std::mem::transmute(never),
+                num_data: std::mem::transmute(never),
+                from_arrow: None,
+                _lib: libloading::os::unix::Library::this().into(),
+            }
+        }
+    }
+}
+
 fn first_line(s: &str) -> &str {
     s.lines().next().unwrap_or(s).trim()
 }

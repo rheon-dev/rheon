@@ -1396,3 +1396,37 @@ fn a_diagnostic_s_own_memory_discounts_a_late_row_at_its_own_decay() {
         assert!(bad.is_empty(), "{name}: rows {bad:?}");
     }
 }
+
+/// A late label's row whose arrival stamp ties the newest learned row's has
+/// age 0, and the field reads its own clock, as for any row not overtaken
+/// by age: a `gap_cap` below the clock's resolution makes every stamp equal
+/// (the capped gap is lost in the rounding of a float clock), so row 0
+/// (label 20) is learned after row 1 (label 19) at age 0 and the field reads
+/// row 0's clock, 0, not row 1's, 18. (`>` against `>=` in
+/// `Stream::process_chunk_with_prior`.)
+#[test]
+fn learned_clock_of_a_row_of_age_zero_is_its_own_clock() {
+    let df = df!("t" => [0.0f64, 18.0, 20.0, 25.0], "x0" => [1.0, 2.0, 3.0, 4.0],
+                 "x1" => [0.5, 0.1, 0.3, 0.2], "y" => [1.0, 2.0, 3.0, 4.0],
+                 "w" => [1.0, 1.0, 1.0, 1.0], "avail" => [20.0f64, 19.0, 21.0, 26.0])
+    .unwrap();
+    let spec = spec_of(
+        r#"{"name": "m", "model": {"type": "ewridge", "max_rows_between_solves": 1},
+            "targets": ["y"], "features": ["x0", "x1"], "clock": "t", "gap_cap": 1e-17,
+            "min_weight": 0.0, "weight": "w", "restart_after_step_back": 500.0,
+            "half_life": 30.0, "label_clock": "avail", "emit_clocks": true}"#,
+    );
+    let out = run(&spec, &df, 0);
+    let learned: Vec<Option<f64>> = out
+        .column("m")
+        .unwrap()
+        .struct_()
+        .unwrap()
+        .field_by_name("learned_clock")
+        .unwrap()
+        .f64()
+        .unwrap()
+        .iter()
+        .collect();
+    assert_eq!(learned, [None, None, Some(0.0), Some(20.0)]);
+}

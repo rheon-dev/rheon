@@ -780,4 +780,48 @@ mod meta_tests {
         assert_eq!(meta.labels, [4.0f32, 5.0]);
         assert!(meta.weights.is_none() && meta.scores.is_empty());
     }
+
+    /// `(field, values, dtype)` of each `LGBM_DatasetSetField` call.
+    static SET: std::sync::Mutex<Vec<(String, i32, i32)>> = std::sync::Mutex::new(Vec::new());
+
+    unsafe extern "C" fn record(
+        _: Handle,
+        name: *const std::ffi::c_char,
+        _: *const c_void,
+        len: c_int,
+        dtype: c_int,
+    ) -> c_int {
+        // SAFETY: `set` passes a NUL-terminated name.
+        let name = unsafe { std::ffi::CStr::from_ptr(name) }
+            .to_string_lossy()
+            .into_owned();
+        SET.lock().unwrap().push((name, len, dtype));
+        0
+    }
+
+    /// The fields reach LightGBM with their lengths and types: the labels
+    /// and weights as float32, one a row, and the initial scores as float64,
+    /// `rows x classes` of them, the classes read from the scores held
+    /// (`Meta::set`, with a stub for LightGBM's `LGBM_DatasetSetField`).
+    #[cfg(unix)]
+    #[test]
+    fn the_meta_sets_its_fields_with_their_lengths_and_types() {
+        let lib = LgbLib::stubbed(record);
+        let lay = layout(true, true);
+        let mut meta = Meta::new(&lay, 3, Some(2));
+        meta.labels = vec![1.0, 2.0, 3.0];
+        meta.weights = Some(vec![1.0, 1.0, 1.0]);
+        meta.scores = vec![0.0; 6];
+        SET.lock().unwrap().clear();
+        meta.set(&lib, std::ptr::null_mut()).unwrap();
+        let got = SET.lock().unwrap().clone();
+        assert_eq!(
+            got,
+            [
+                ("label".to_string(), 3, DTYPE_FLOAT32),
+                ("weight".to_string(), 3, DTYPE_FLOAT32),
+                ("init_score".to_string(), 6, DTYPE_FLOAT64),
+            ]
+        );
+    }
 }

@@ -1200,3 +1200,80 @@ fn rows_sharing_a_clock_each_count_toward_the_level() {
     let (one, four) = (run(1), run(4));
     assert!(four < 0.65 * one, "one a clock unit {one}, four {four}");
 }
+
+/// The heuristic start replays its held buckets through the recursion from
+/// the states it gives, and a replayed bucket the guard refuses (a
+/// multiplicative level that a falling trend carries to 0 or below) is not
+/// learned, its step carried to the next bucket's, as a row refused after
+/// the start is. So the start equals, to the bit, a model begun on the same
+/// states that is fed those buckets row by row, where `step` carries a
+/// refused row's clock on its own: the first bucket one step after the
+/// states (a known start's `since`), each later one over its own step. A falling series, where the
+/// carried level goes below 0 part of the way through the replay.
+/// (`+` against `-` and `+=` against `*=`, `-=` in `Holt::fit_start`.)
+#[test]
+fn a_refused_replayed_bucket_carries_its_step_as_a_refused_row_does() {
+    let mut s = 12345u64;
+    let mut rnd = move || {
+        s = s
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        (s >> 11) as f64 / (1u64 << 53) as f64
+    };
+    let (mut ended_refused, mut mid_refused) = (0, 0);
+    for trial in 0..2000 {
+        let m = 2 + (trial % 3);
+        let cfg = HoltCfg {
+            level_half_life: 0.5 + rnd() * 6.0,
+            trend_half_life: 0.5 + rnd() * 6.0,
+            ..heuristic_cfg(HoltSeason::Mul, m, m as f64)
+        };
+        let need = cfg.start_rows();
+        let rate = 0.3 + rnd() * 0.65;
+        let mut y = 50.0 + rnd() * 1000.0;
+        let ys: Vec<f64> = (0..need)
+            .map(|_| {
+                let v = y;
+                y *= rate * (0.8 + 0.4 * rnd());
+                v
+            })
+            .collect();
+        let mut model = Holt::new(cfg.clone()).unwrap();
+        for (k, v) in ys.iter().enumerate() {
+            model.step(&[], &[Some(*v)], if k == 0 { 0.0 } else { 1.0 }, 1.0);
+        }
+        if !model.seen[0] {
+            continue;
+        }
+        let phase: Vec<u32> = (0..need).map(|k| (k % m) as u32).collect();
+        let at: Vec<f64> = (0..need).map(|k| k as f64).collect();
+        let (level, trend, season) =
+            super::ets::heuristic(&ys, &phase, &at, HoltSeason::Mul, m, 1.0);
+        let mut twin = Holt::new(HoltCfg {
+            start: HoltStart::Known,
+            initial_level: vec![level],
+            initial_trend: vec![trend],
+            initial_seasonal: vec![season],
+            ..cfg
+        })
+        .unwrap();
+        let mut refused = Vec::new();
+        for (k, v) in ys.iter().enumerate() {
+            twin.step(&[], &[Some(*v)], if k == 0 { 0.0 } else { 1.0 }, 1.0);
+            refused.push(twin.not_positive());
+        }
+        if refused[need - 1] {
+            ended_refused += 1;
+        } else if refused[..need - 1].iter().any(|r| *r) {
+            mid_refused += 1;
+        }
+        assert_eq!(model.level, twin.level, "trial {trial}");
+        assert_eq!(model.trend, twin.trend, "trial {trial}");
+        assert_eq!(model.season, twin.season, "trial {trial}");
+        assert_eq!(model.since, twin.since, "trial {trial}");
+    }
+    assert!(
+        ended_refused > 20 && mid_refused > 2,
+        "{ended_refused} {mid_refused}"
+    );
+}
