@@ -67,10 +67,24 @@ pub(super) fn zero_weight_clock_rule(kind: &Kind, f: &Fixture, what: &str) {
         .expect("listed");
     assert_eq!(frames.len(), f.output.len(), "{what}");
     let (mut most, mut other, mut moved) = (0.0f64, 0usize, Vec::new());
-    for ((name, got), (frozen_name, want)) in frames.iter().zip(f.output) {
+    // This build's own continuation, for rule 5's sixty-first exception.
+    let (first, own_input) = (kind.first)();
+    let (_, own) = (kind.run)(&first, &own_input).unwrap_or_else(|e| panic!("{what}: {e}"));
+    for (((name, got), (frozen_name, want)), (_, now)) in frames.iter().zip(f.output).zip(&own) {
         assert_eq!(name, frozen_name, "{what}");
-        let (got, want) =
-            cut_at_read::split(f.name, got, &from_ipc(want), &format!("{what}: {name}"));
+        let want = if name == "fit_predict" {
+            cut_at_read::identified::split(
+                f.name,
+                got,
+                &from_ipc(want),
+                now,
+                &input,
+                &format!("{what}: {name}"),
+            )
+        } else {
+            from_ipc(want)
+        };
+        let (got, want) = cut_at_read::split(f.name, got, &want, &format!("{what}: {name}"));
         for c in want.columns() {
             let g = got
                 .column(c.name())

@@ -1558,3 +1558,32 @@ exception's 2e-15 (`MOVED_ONLY_ELSEWHERE`), as before;
 the other `v72/ar*` sets saved no such rows and convert as before. The
 current `ar_select` fixture, schema 73's, unreleased, was regenerated
 (`wsig` and `sig2` only).
+
+A sixty-first, the user's (granted 2026-12-11; PLAN 538 Q6, branch
+`fable-ewridge-estimable`): under `window_size` `ewridge` serves a row only
+where the rows its fit holds identify it, judged by the row's own leverage
+`h(x) = (1 + z'(C + ridge I)^-1 z) / n_kish`: it withholds the row where
+`sqrt(1 + h(x))` reaches `max(max_error_inflation, sqrt 2)`
+(`not_identified`), and the bank's noise gate reads `max(edf / n_kish,
+h(x))` against `max_error_inflation` (`above_max_error_inflation`). A
+windowed `ewridge` saved before the rule takes it on load, a change of
+definition (tier (c)), where its spec would take it today: its sums, window
+and served fit go on to the bit, and rows are judged from the first solve
+after the load. What is relaxed: in a saved windowed `ewridge` continued
+under the rule, a row may be null, as `above_max_error_inflation` or
+`not_identified`, where the frozen continuation served it, but only where
+this build's rule withholds it: this build's own continuation from the
+same stream withholds the row too, and the reference does,
+`tests/reference_leverage.py`'s definition (not estimable from the window's
+rows, or `max(h(x), edf / n_kish) >= 1`), written in the Rust test with
+faer's self-adjoint eigensolver of the window's weighted Gram. Every other
+cell is held as before, `spread_window`'s by the fifty-seventh exception's
+bound. In the bank's kept sets `v61/` to `v72/` this is six rows of
+`spread_window` (18 cells: `pred_y`, `resid_y` and `withheld_reason`), each
+estimable with `h(x)` from 1.23 to 3.55 over 7 to 9 rows (macOS arm64,
+2026-12-11). `crates/rheon-polars/tests/state_fixtures_extra/identified.rs`
+holds it, called from `every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes`
+and from the zero-weight clock rule before `cut_at_read`'s check; it fails
+if no row is newly withheld. A release's file is held by
+`tests/test_released_state.py`'s `IDENTIFIED` the same way, against this
+build's own continuation.

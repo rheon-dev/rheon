@@ -3670,7 +3670,28 @@ impl EwRidge {
     /// readers keep one list between rows, where the list was one
     /// allocation a call.
     fn error_sizes_into(&self, sizes: &mut Vec<Option<f64>>) -> Option<Vec<Vec<f64>>> {
+        self.error_sizes_kept(sizes, &mut Vec::new())
+    }
+
+    /// [`Self::error_sizes_into`] with the window's per-Gram sizes written
+    /// into `kish`, a list the row's reader keeps: the identification rule
+    /// reads the sizes on every row under a window (PLAN 538 Q6), where
+    /// [`Self::gram_kish`] formed the list afresh. The same sizes.
+    fn error_sizes_kept(
+        &self,
+        sizes: &mut Vec<Option<f64>>,
+        kish: &mut Vec<Option<f64>>,
+    ) -> Option<Vec<Vec<f64>>> {
         let m = self.cfg.n_targets;
+        if self.cfg.target_gaps != TargetGaps::Pairwise
+            && let Some(win) = self.win.as_ref()
+            && let Some((f, old)) = win.snaps.cut(win.clock, self.cfg.decay, 0)
+            && self.acc.window_kish_into(&old.acc, f, kish)
+        {
+            sizes.clear();
+            sizes.extend((0..m).map(|j| kish.get(self.acc.grams.of[j]).copied().flatten()));
+            return None;
+        }
         if self.cfg.target_gaps != TargetGaps::Pairwise {
             let kish = self.gram_kish();
             sizes.clear();
@@ -4120,6 +4141,8 @@ struct InfluenceBufs {
     work: QuadWork,
     /// The identification rule's forward substitution.
     fw: Vec<f64>,
+    /// The window's per-Gram Kish sizes ([`EwRidge::error_sizes_kept`]).
+    kish: Vec<Option<f64>>,
 }
 
 thread_local! {
@@ -4939,9 +4962,14 @@ impl EwRidge {
         limit: f64,
     ) {
         let InfluenceBufs {
-            sizes, v, work, fw, ..
+            sizes,
+            v,
+            work,
+            fw,
+            kish,
+            ..
         } = b;
-        let means = self.error_sizes_into(sizes);
+        let means = self.error_sizes_kept(sizes, kish);
         if let Some(ev) = &self.evidence {
             for (j, size) in sizes.iter().enumerate().take(m) {
                 let Some(n) = *size else {

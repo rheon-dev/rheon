@@ -902,8 +902,9 @@ fn windowed_per_row(model: Value, k: usize, label: bool) -> f64 {
 /// a row, which `marginal`, whose window is no view, shows alone) and,
 /// for `ewridge` and `lasso`, what a solve allocates of its own (`ewridge`'s
 /// solves allocate nothing since task 415, 9.432 a row before it; what is
-/// left of its 2.084 is the window's weights, 2 a row, formed where the
-/// prediction and the update read them). `ew_class`
+/// left of its 1.084 is the window's weights; 2.084 before PLAN 538 Q6,
+/// whose identification rule reads the window's weights and sizes into
+/// kept lists on every row, measured 2026-12-11). `ew_class`
 /// under `tied` formed its pooled matrix, its classes, their deviations and
 /// a factor and its forms on every row, windowed or not: kept too. Each:
 /// the bound in a release build and in a debug one, where the ring checks
@@ -950,7 +951,7 @@ fn a_windowed_row_reads_its_window_in_kept_buffers() {
             "ewridge",
             json!({"type": "ewridge", "window_size": w}),
             false,
-            (2.084, 35.084),
+            (1.084, 34.084),
             19.786,
         ),
         (

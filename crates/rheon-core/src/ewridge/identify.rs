@@ -115,10 +115,6 @@ impl EwRidge {
         let (m, nc) = (self.cfg.n_targets, self.cfg.n_combos());
         out.clear();
         out.resize(m * nc, f64::INFINITY);
-        let n_eff = match self.window_weights() {
-            Some((w, _)) => w,
-            None => self.acc.cross.w,
-        };
         // A fit solved before the rule was on (a state saved by an earlier
         // version, `adopt_identification`) kept no system to read: the rule
         // judges from its next solve on, and serves as before until then.
@@ -126,13 +122,21 @@ impl EwRidge {
             out.clear();
             return false;
         }
-        if n_eff < self.cfg.min_weight
-            || self.beta.is_none()
-            || self.ready.system_of.len() != m * nc
-        {
+        if self.beta.is_none() || self.ready.system_of.len() != m * nc {
             return true;
         }
         crate::scratch::lend(&INFLUENCE_BUFS, |b| {
+            // The weight the floor reads, the window's where there is one,
+            // into a kept list (`window_weights` formed one a row).
+            if self.cfg.min_weight > 0.0 {
+                let windowed = self.win.as_ref().and_then(|win| {
+                    let (f, old) = win.snaps.cut(win.clock, self.cfg.decay, 0)?;
+                    self.acc.window_weights_onto(&old.acc, f, &mut b.wj)
+                });
+                if windowed.unwrap_or(self.acc.cross.w) < self.cfg.min_weight {
+                    return;
+                }
+            }
             self.row_inflation_slots(x, m, nc, out, b, limit);
         });
         true

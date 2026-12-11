@@ -697,18 +697,18 @@ DECLARED.update(
 )
 
 
-#: A tier (c) change of definition, the user's (2026-12-11; PLAN 538 Q6), no
-#: exception of rule 5: under `window_size` `ewridge` withholds a row its
-#: fit's rows do not identify, judged by the row's own leverage `h(x)`, and
-#: a windowed `ewridge` file of 2.1.0 or older takes the rule on load. Its
-#: sums and served fit go on; a row the release served is now withheld
-#: (`above_max_error_inflation`) where this build's own continuation from
-#: both halves withholds it too, or on the leading run before the first
-#: solve after the load, where the release's fit is still the one read
-#: (measured on macOS arm64, 2026-12-11: 67 or 68 of the 200 rows of
-#: `ridge_window` and `ridge_both` in every release, a window of 40 clock
-#: units over four coefficients per group; the run is rows 1 to 7). Every
-#: other row is held as before.
+#: A tier (c) change of definition, the user's (2026-12-11; PLAN 538 Q6), with
+#: rule 5's sixty-first exception for the kept fixtures: under `window_size`
+#: `ewridge` withholds a row its fit's rows do not identify, judged by the
+#: row's own leverage `h(x)`, and a windowed `ewridge` file of 2.1.0 or older
+#: takes the rule on load. Its sums and served fit go on; a row the release
+#: served is now withheld (`above_max_error_inflation`) where this build's own
+#: continuation from both halves withholds it too, or on the leading run before
+#: the first solve after the load, where the release's fit is still the one
+#: read (measured on macOS arm64, 2026-12-11: 67 or 68 of the 200 rows of
+#: `ridge_window` and `ridge_both` in every release, a window of 40 clock units
+#: over four coefficients per group; the run is rows 1 to 7). Every other row
+#: is held as before.
 IDENTIFIED: frozenset[str] = frozenset({"ridge_window", "ridge_both"})
 #: The fields of an `IDENTIFIED` spec the rule withholds, by prefix.
 IDENTIFIED_FIT = ("pred_", "resid_", "withheld_reason")

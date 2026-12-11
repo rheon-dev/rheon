@@ -5177,9 +5177,9 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 } else {
                     (got.clone(), want)
                 };
-                // Rule 5's fifty-seventh exception.
+                // Exceptions 61 and 57 of rule 5.
                 let (got, want) =
-                    &cut_at_read::split(f.name, &got, &want, &format!("{what}: {name}"));
+                    &cut_at_read::split_identified(f.name, name, &got, want, now, f.input, &what);
                 if windowed {
                     same_within(
                         &format!("{what}: {name}, the first row"),
