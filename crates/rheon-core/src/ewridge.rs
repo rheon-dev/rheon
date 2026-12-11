@@ -3834,6 +3834,38 @@ impl EwRidge {
             x[zi]
         }
     }
+
+    /// Take a late row ([`crate::Snapshots::next_is_late`]; PLAN 670) into
+    /// the window's snapshots, with the residual per target the step folded
+    /// into `σ²`: the one it reads off `pred` where the row has a target, a
+    /// weight and a prediction and the caller does not hold it. Out of
+    /// [`OnlineModel::step_into`] and cold, so the rows learned in order pay
+    /// one test for it.
+    #[cold]
+    #[inline(never)]
+    fn absorb_late_row(
+        &mut self,
+        y: &[Option<f64>],
+        pred: &[f64],
+        nc: usize,
+        held: bool,
+        lam: f64,
+        weight: f64,
+    ) {
+        let gaps = self.cfg.target_gaps;
+        let resid: Vec<Option<f64>> = (0..self.cfg.n_targets)
+            .map(|j| {
+                y[j].filter(|_| !held && weight > 0.0 && pred[j * nc].is_finite())
+                    .map(|yj| yj - pred[j * nc])
+            })
+            .collect();
+        if let Some(win) = self.win.as_mut() {
+            let z = &self.zbuf;
+            win.snaps.absorb_late(&[lam], |snap, f| {
+                snap.absorb(z, y, &resid, weight / f[0], gaps);
+            });
+        }
+    }
 }
 
 /// One combo's solve, and what the readiness statistics read from it
@@ -5421,16 +5453,11 @@ impl OnlineModel for EwRidge {
         // such rows than the clock says (N6). So does a row whose caller
         // holds the residual ([`Self::hold_residual`]).
         let held = std::mem::take(&mut self.residual_held.0);
-        let mut late_resid: Vec<Option<f64>> = Vec::new();
         for j in 0..m {
             let aged = lam * self.wsig[j];
             match y[j] {
                 Some(yj) if !held && weight > 0.0 && pred[j * nc].is_finite() => {
                     let resid = yj - pred[j * nc];
-                    if late {
-                        late_resid.resize(j, None);
-                        late_resid.push(Some(resid));
-                    }
                     let ws_new = aged + weight;
                     let next = (aged * self.sig2[j] + weight * resid * resid) / ws_new;
                     // `w·r²` or `W·σ²` past the largest double, where the
@@ -5454,12 +5481,8 @@ impl OnlineModel for EwRidge {
                 _ => self.wsig[j] = aged,
             }
         }
-        if late && let Some(win) = self.win.as_mut() {
-            late_resid.resize(m, None);
-            let z = &self.zbuf;
-            win.snaps.absorb_late(&[lam], |snap, f| {
-                snap.absorb(z, y, &late_resid, weight / f[0], gaps);
-            });
+        if late {
+            self.absorb_late_row(y, pred, nc, held, lam, weight);
         }
         // Read before the row moves the target weights.
         let own_first = self.own_first_solve(y, lam, weight);

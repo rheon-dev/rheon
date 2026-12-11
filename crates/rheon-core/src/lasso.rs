@@ -667,6 +667,29 @@ impl Lasso {
 }
 
 impl Lasso {
+    /// Take a late row ([`crate::Snapshots::next_is_late`]; PLAN 670) into
+    /// the window's snapshots, with each target's squared selection errors
+    /// as the step scored them (`late_err`, none past the last scored
+    /// target). Out of [`OnlineModel::step_into`] and cold, so the rows
+    /// learned in order pay one test for it.
+    #[cold]
+    #[inline(never)]
+    fn absorb_late_row(
+        &mut self,
+        y: &[Option<f64>],
+        mut late_err: Vec<Option<Vec<f64>>>,
+        lams: [f64; 2],
+        weight: f64,
+    ) {
+        late_err.resize(self.cfg.n_targets, None);
+        if let Some(win) = self.win.as_mut() {
+            let (z, gaps) = (&self.zbuf, self.cfg.target_gaps);
+            win.snaps.absorb_late(&lams, |snap, f| {
+                snap.absorb(z, y, &late_err, weight / f[0], weight / f[1], gaps);
+            });
+        }
+    }
+
     /// The snapshot the window's ring would take of the model as it
     /// stands, undecayed: what its shadow sizes the next snapshot by.
     fn next_snapshot(&self) -> LassoMoments {
@@ -1659,6 +1682,24 @@ fn cd_sweep<const POSITIVE: bool>(
     max_delta
 }
 
+/// A late row's squared selection errors for target `j` (PLAN 670): one per
+/// path point of `row`, NaN where it is not a number, as the selection
+/// scores them. Out of [`Lasso`]'s step and cold, so the rows learned in
+/// order pay one test for it.
+#[cold]
+#[inline(never)]
+fn late_errors(late_err: &mut Vec<Option<Vec<f64>>>, j: usize, yj: f64, row: &[f64]) {
+    late_err.resize(j, None);
+    late_err.push(Some(
+        row.iter()
+            .map(|&p| {
+                let e = yj - p;
+                if (e * e).is_finite() { e * e } else { f64::NAN }
+            })
+            .collect(),
+    ));
+}
+
 impl OnlineModel for Lasso {
     fn unsolved_fit_bytes(&self) -> u64 {
         Lasso::unsolved_fit_bytes(self)
@@ -1917,19 +1958,7 @@ impl OnlineModel for Lasso {
             match scored {
                 Some(yj) => {
                     if late {
-                        late_err.resize(j, None);
-                        late_err.push(Some(
-                            (0..np)
-                                .map(|li| {
-                                    let e = yj - pred[j * np + li];
-                                    if fine(yj, pred[j * np + li]) {
-                                        e * e
-                                    } else {
-                                        f64::NAN
-                                    }
-                                })
-                                .collect(),
-                        ));
+                        late_errors(&mut late_err, j, yj, row);
                     }
                     let w_new = aged + weight;
                     let (a, b) = (aged / w_new, weight / w_new);
@@ -1986,12 +2015,8 @@ impl OnlineModel for Lasso {
         } else {
             self.gram_kish_into(&mut sizes.pre);
         }
-        if late && let Some(win) = self.win.as_mut() {
-            late_err.resize(m, None);
-            let (z, gaps) = (&self.zbuf, self.cfg.target_gaps);
-            win.snaps.absorb_late(&[lam_decay, sel_lam], |snap, f| {
-                snap.absorb(z, y, &late_err, weight / f[0], weight / f[1], gaps);
-            });
+        if late {
+            self.absorb_late_row(y, late_err, [lam_decay, sel_lam], weight);
         }
         self.acc
             .learn(&self.zbuf, y, lam_decay, weight, self.cfg.target_gaps);
