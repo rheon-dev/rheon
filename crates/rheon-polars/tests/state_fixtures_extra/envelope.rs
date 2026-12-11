@@ -48,7 +48,7 @@ fn every_current_fixture_is_written_in_the_envelope() {
     assert_eq!(
         kinds.into_iter().collect::<Vec<_>>(),
         [
-            ("bank", 46),
+            ("bank", 47),
             ("bars", 4),
             ("checkpoint", 1),
             ("merge", 5),

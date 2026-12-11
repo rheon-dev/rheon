@@ -4024,8 +4024,10 @@ fn run_instance(
     let is_list_sm = !inst.o_smoothed_for_list.is_empty();
     let has_smoother = !inst.o_smoothed_for.is_empty() || is_list_sm;
     let is_kalman_sm = inst.o_smoothed.is_some() || inst.o_smoothed_list.is_some();
-    // `smooth_span`, and the embargo a release's spans close short by.
-    let span_sm = inst.spec.smooth_span().is_some();
+    // `smooth_span`, and the embargo a release's spans close short by. A
+    // scoring instance learns nothing, so no span closes on it: its lists
+    // stay empty, as `smooth_lag`'s fields do on a scoring pass.
+    let span_sm = inst.spec.smooth_span().is_some() && inst.model.is_learn();
     let span_delay = inst.spec.embargo.as_ref().map_or(0.0, |e| e.value());
     // A read that decides a window's edge at the row's stamp: its weights
     // before the row are not the ones it reads ([`ModelKind::reads_at_stamp`]).
