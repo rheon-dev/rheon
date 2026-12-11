@@ -4101,13 +4101,15 @@ class ModelBank:
            * - ``scales_apart``
              - warning
              - the widest feature's spread over the narrowest's passes the
-               limit of a model that takes one step for every column (Notes)
+               limit of a model whose fit is not scale-free (Notes)
            * - ``ridge_shrinks``
              - warning
-             - ``ewridge``, ``huber`` or ``quantile`` without
-               ``standardize``, at ``ridge_scale="mean"`` (the default): the
-               smallest ridge is a quarter of a feature's variance or more,
-               so it takes a fifth of that coefficient
+             - ``ewridge``, ``huber``, ``quantile``, or ``expectile`` without
+               ``standardize``, at ``ridge_scale="mean"`` (the default;
+               ``expectile`` defaults to ``standardize=True``, and ``glm``
+               sits out because its ridge is on the sum scale): the smallest
+               ridge is a quarter of a feature's variance or more, so it takes
+               a fifth of that coefficient
            * - ``collinear``
              - warning
              - the largest variance inflation factor, or the condition index
@@ -4329,14 +4331,26 @@ class ModelBank:
            * - ``pa``, ``fit_intercept=False``
              - 15
              - none
-           * - ``glm``
-             - 10
+           * - ``glm`` (default ``standardize=True``)
+             - 1e6
+             - none
+           * - ``glm``, ``standardize=False``
+             - 1e6
              - 15
+           * - ``glm``, ``standardize=None``
+             - 10
+             - none
+           * - ``glm``, ``fit_intercept=False`` (``standardize=True`` or ``None``)
+             - 8
+             - none
            * - ``rls``
              - ``0.9 sqrt(W / delta_left)``
              - 30
-           * - ``expectile``
-             - 1e5
+           * - ``expectile``, ``fit_intercept=False`` (default ``standardize=True``)
+             - 250
+             - 1e6
+           * - ``expectile``, ``fit_intercept=False`` (``standardize=False`` or ``ridge=0``)
+             - 1e6
              - 1e6
 
         ``rls``'s level limit is read from the summary. A level lowers its
@@ -4346,11 +4360,18 @@ class ModelBank:
         (``settled_frac * weight_sum_settled``, or ``weight_sum`` without
         decay). So a decaying ``rls`` that has forgotten its prior is told
         nothing, at any level. The models that center their features
-        (``ewridge``, ``lasso``, ``huber``, ``quantile``, and ``kalman``,
-        ``sgd`` and ``pa`` at their default ``standardize=True``) lost nothing
-        at a level of 1e14 times the spread. Nor did they at spreads 1e8
-        apart, except where a narrow feature met an unstandardized ridge,
-        which ``ridge_shrinks`` finds.
+        (``ewridge``, ``lasso``, ``huber``, ``quantile``, ``expectile`` with
+        an intercept, and ``kalman``, ``sgd`` and ``pa`` at their default
+        ``standardize=True``) lost nothing up to a level of 1e12 to 1e14 times
+        the spread. Nor did they at spreads 1e8 apart, except where a narrow
+        feature met an unstandardized ridge, which ``ridge_shrinks`` finds.
+        ``glm`` with ``standardize=True`` and an intercept centers its slope
+        penalty (so spreads apart cost it nothing to 1e8 and offsets stay
+        accurate to 1e6), but its Gram matrix stays uncentered and loses
+        precision past 1e6. Without an intercept, ``expectile`` solves an
+        uncentered system whose Cholesky pivot floor cuts off past 1e6 in
+        level or spread ratio, and whose default standardized ridge penalizes
+        raw mean squares past a level of 250.
 
         A level or a spread ratio counts only when it is five standard errors
         from what a centered column, or two of equal spread, would show by

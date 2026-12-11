@@ -11,9 +11,8 @@ from __future__ import annotations
 import math
 import numbers
 import operator
-from collections import deque
 from collections.abc import Callable, Iterable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Literal, overload
 
 import polars as pl
@@ -340,33 +339,6 @@ def _gw_state_bytes(q: int, lags: int, instrument_lags: int, horizon: int = 1) -
     return 8 * ((lags + 1) * q * q + q * lags + q + ring + 3)
 
 
-def _cholesky_quad_form(mat: list[list[float]], b: list[float]) -> float | None:
-    """Return ``b' mat⁻¹ b`` via lower Cholesky, or ``None`` if not SPD."""
-    n = len(b)
-    chol: list[list[float]] = [[0.0] * n for _ in range(n)]
-    for i in range(n):
-        row_i = chol[i]
-        for j in range(i + 1):
-            s = mat[i][j]
-            row_j = chol[j]
-            for k in range(j):
-                s -= row_i[k] * row_j[k]
-            if i == j:
-                if not (math.isfinite(s) and s > 0.0):
-                    return None
-                row_i[j] = math.sqrt(s)
-            else:
-                row_i[j] = s / row_j[j]
-    y = [0.0] * n
-    for i in range(n):
-        s = b[i]
-        row_i = chol[i]
-        for j in range(i):
-            s -= row_i[j] * y[j]
-        y[i] = s / row_i[i]
-    return sum(v * v for v in y)
-
-
 def _key(vals: Iterable[Any]) -> tuple[Any, ...]:
     """A group key as a dict key: every NaN the one object ``math.nan``, so
     a NaN key is one key as Polars' ``group_by`` reads it, where a NaN read
@@ -375,134 +347,61 @@ def _key(vals: Iterable[Any]) -> tuple[Any, ...]:
     return tuple(math.nan if isinstance(v, float) and v != v else v for v in vals)
 
 
-@dataclass
-class _GwState:
-    q: int
-    lags: int
-    instrument_lags: int
-    #: The rows the target looks ahead: the newest differential known when
-    #: row ``t`` is forecast is ``d_{t - horizon}`` (review 584, P7-2).
-    horizon: int = 1
-    #: The decay a row under ``half_life``. The statistic is the weighted
-    #: sum ``S = Σ ω_t z_t``'s Wald form, and the variance of a weighted sum
-    #: is summed at the products of its weights: ``gam[l]`` holds ``Σ ω_t
-    #: ω_{t-l} z_t z_{t-l}' / λ^l``, which decays by ``λ²`` a row, and lag
-    #: ``l``'s term is read at ``λ^l`` (review 2026-12-05, THY-24; review
-    #: 584, P7-15).
-    lam: float = 1.0
-    count: int = 0
-    #: ``Σω``, ``Σω²`` and ``Σω⁴``: the mean's weight, the variance's, and
-    #: the variance's own size ``(Σω²)² / Σω⁴``, which the gates read.
-    w: float = 0.0
-    q_sum: float = 0.0
-    q4_sum: float = 0.0
-    zs: list[float] = field(init=False)
-    gam: list[list[list[float]]] = field(init=False)
-    ring_d: deque[float] = field(init=False)
-    zring: deque[list[float]] = field(init=False)
+class _KeyRegistry:
+    """Assign dense ``UInt32`` group IDs to Polars key columns across streaming
+    chunks without per-row Python loops.
 
-    def __post_init__(self) -> None:
-        self.zs = [0.0] * self.q
-        self.gam = [[[0.0] * self.q for _ in range(self.q)] for _ in range(self.lags + 1)]
-        self.ring_d = deque(maxlen=self._ring())
-        self.zring = deque(maxlen=self.lags)
+    Keeps exact Polars dtypes (including ``Datetime("ns")``, ``Categorical``,
+    ``Enum``, ``null``, and ``NaN`` coalescing via ``unique`` and
+    ``join(..., nulls_equal=True, maintain_order="left")``).
+    """
 
-    def _ring(self) -> int:
-        return self.instrument_lags + self.horizon - 1 if self.instrument_lags > 0 else 0
+    def __init__(self, keys: list[str], gid_col: str) -> None:
+        self.keys = keys
+        self.gid_col = gid_col
+        self.table: pl.DataFrame | None = None
 
-    def step(self, d: float, exog: Sequence[float], lam: float) -> None:
-        q = self.q
-        if lam != 1.0:
-            lam2 = lam * lam
-            self.w *= lam
-            self.q_sum *= lam2
-            self.q4_sum *= lam2 * lam2
-            zs = self.zs
-            for i in range(q):
-                zs[i] *= lam
-            for g in self.gam:
-                for row in g:
-                    for j in range(q):
-                        row[j] *= lam2
-        if len(self.ring_d) < self._ring():
-            self.ring_d.append(d)
-            return
-        z = [0.0] * q
-        z[0] = d
-        idx = 1
-        if self.instrument_lags > 0:
-            # d_{t-h}, ..., d_{t-h-L+1}: the oldest L of the ring, newest
-            # first; the h - 1 after them are not yet known at row t.
-            known = list(self.ring_d)[: self.instrument_lags]
-            for prev in reversed(known):
-                z[idx] = prev * d
-                idx += 1
-        for v in exog:
-            z[idx] = v * d
-            idx += 1
-        self.count += 1
-        self.w += 1.0
-        self.q_sum += 1.0
-        self.q4_sum += 1.0
-        zs = self.zs
-        g0 = self.gam[0]
-        for i in range(q):
-            zi = z[i]
-            zs[i] += zi
-            row = g0[i]
-            for j in range(q):
-                row[j] += zi * z[j]
-        if self.lags > 0:
-            for lag, past in enumerate(reversed(self.zring), start=1):
-                gl = self.gam[lag]
-                for i in range(q):
-                    zi = z[i]
-                    row = gl[i]
-                    for j in range(q):
-                        row[j] += zi * past[j]
-            self.zring.append(z)
-        if self.instrument_lags > 0:
-            self.ring_d.append(d)
+    def map_chunk(self, chunk: pl.DataFrame) -> pl.Series:
+        key_frame = chunk.select(self.keys)
+        if self.table is None:
+            self.table = key_frame.unique(maintain_order=True).with_columns(
+                pl.int_range(0, pl.len(), dtype=pl.UInt32).alias(self.gid_col)
+            )
+            return key_frame.join(
+                self.table,
+                on=self.keys,
+                how="left",
+                nulls_equal=True,
+                maintain_order="left",
+            )[self.gid_col]
 
-    def stat(self, min_samples: int) -> float | None:
-        """``S' V⁻¹ S``, ``S = Σ ω_t z_t`` and ``V`` its Newey-West variance
-        summed at ``ω_t ω_{t-l}``, as ``(Σω)² / Σω² · z̄' Ω⁻¹ z̄`` with ``z̄ =
-        S / Σω`` and ``Ω = V / Σω²``; unweighted, ``n z̄' Ω⁻¹ z̄``. Read where
-        the variance's size ``(Σω²)² / Σω⁴`` reaches ``min_samples``, ``q``
-        and ``max(q + 1, 4)`` rows a Bartlett lag."""
-        if self.w <= 0.0 or self.q_sum <= 0.0 or self.q4_sum <= 0.0:
-            return None
-        q = self.q
-        inv_w = 1.0 / self.w
-        inv_q = 1.0 / self.q_sum
-        n_kish = (self.w * self.w) / self.q_sum
-        n_var = (self.q_sum * self.q_sum) / self.q4_sum
-        df_nw = n_var / (self.lags + 1.0)
-        if n_var < float(min_samples) or n_var < float(q) or df_nw < float(max(q + 1, 4)):
-            return None
-        zbar = [v * inv_w for v in self.zs]
-        g0 = self.gam[0]
-        om = [[g0[i][j] * inv_q for j in range(q)] for i in range(q)]
-        for lag in range(1, self.lags + 1):
-            wt = (1.0 - lag / (self.lags + 1.0)) * inv_q * self.lam**lag
-            gl = self.gam[lag]
-            for i in range(q):
-                om_i = om[i]
-                gl_i = gl[i]
-                for j in range(q):
-                    om_i[j] += wt * (gl_i[j] + gl[j][i])
-        for i in range(q):
-            for j in range(i + 1, q):
-                avg = 0.5 * (om[i][j] + om[j][i])
-                om[i][j] = avg
-                om[j][i] = avg
-        qf = _cholesky_quad_form(om, zbar)
-        if qf is None:
-            return None
-        val = float(n_kish * qf)
-        if not (math.isfinite(val) and val >= 0.0):
-            return None
-        return val
+        joined = key_frame.join(
+            self.table,
+            on=self.keys,
+            how="left",
+            nulls_equal=True,
+            maintain_order="left",
+        )
+        gids = joined[self.gid_col]
+        if gids.null_count() == 0:
+            return gids
+        new_keys = (
+            joined.filter(pl.col(self.gid_col).is_null())
+            .select(self.keys)
+            .unique(maintain_order=True)
+        )
+        base = self.table.height
+        add = new_keys.with_columns(
+            pl.int_range(base, base + pl.len(), dtype=pl.UInt32).alias(self.gid_col)
+        )
+        self.table = pl.concat([self.table, add], how="vertical")
+        return key_frame.join(
+            self.table,
+            on=self.keys,
+            how="left",
+            nulls_equal=True,
+            maintain_order="left",
+        )[self.gid_col]
 
 
 def _validate_instruments(
@@ -549,58 +448,31 @@ def _validate_instruments(
 def _gw_chunk_rows(
     chunk: pl.DataFrame,
     values: dict[str, pl.Expr],
-    keys: list[str],
     inst_cols: list[str],
-    lags: int,
-    instrument_lags: int,
-    horizon: int,
-    lam: float,
     min_samples: int,
     name: str,
-    states: dict[str, dict[tuple[Any, ...], _GwState]],
+    runners: dict[str, _native.GwRunner],
+    registry: _KeyRegistry | None,
 ) -> pl.DataFrame:
-    q = 1 + instrument_lags + len(inst_cols)
-    taken = {*chunk.columns, name}
+    if chunk.is_empty():
+        out_series = [pl.Series(f"gw_{t}", [], dtype=pl.Float64) for t in values]
+        struct_col = pl.DataFrame(out_series).select(pl.struct(pl.all()).alias(name)).to_series()
+        return chunk.with_columns(struct_col)
+
     from rheon.polars import eval as _eval
 
+    taken = {*chunk.columns, name}
     d_cols = {t: _eval._free(taken, f"gw_d_{i}") for i, t in enumerate(values)}
     work = chunk.select(
-        *_eval._exact_key_exprs(chunk.schema, keys),
         *(pl.col(c).cast(pl.Float64) for c in inst_cols),
         *(expr.alias(d_cols[t]) for t, expr in values.items()),
     )
-    n_rows = work.height
-    key_cols = [work[k].to_list() for k in keys]
-    inst_lists = [work[c].to_list() for c in inst_cols]
-    out_series: list[pl.Series] = []
-    for t in values:
-        d_list = work[d_cols[t]].to_list()
-        by_key = states[t]
-        vals: list[float | None] = [None] * n_rows
-        for i in range(n_rows):
-            d_val = d_list[i]
-            if d_val is None or not math.isfinite(d_val):
-                continue
-            exog: list[float] = []
-            ok = True
-            for lst in inst_lists:
-                v = lst[i]
-                if v is None or not math.isfinite(v):
-                    ok = False
-                    break
-                exog.append(float(v))
-            if not ok:
-                continue
-            key = _key(kc[i] for kc in key_cols) if keys else ()
-            st = by_key.get(key)
-            if st is None:
-                st = _GwState(
-                    q=q, lags=lags, instrument_lags=instrument_lags, horizon=horizon, lam=lam
-                )
-                by_key[key] = st
-            st.step(float(d_val), exog, lam)
-            vals[i] = st.stat(min_samples)
-        out_series.append(pl.Series(f"gw_{t}", vals, dtype=pl.Float64))
+    gids = registry.map_chunk(chunk) if registry is not None else None
+    exog_series = [work[c] for c in inst_cols]
+    out_series = [
+        runners[t].step_per_row(work[d_cols[t]], exog_series, min_samples, f"gw_{t}", gids)
+        for t in values
+    ]
     struct_col = pl.DataFrame(out_series).select(pl.struct(pl.all()).alias(name)).to_series()
     return chunk.with_columns(struct_col)
 
@@ -834,19 +706,23 @@ def giacomini_white(
         _eval._check_ew_gate_reachable("gw", half_life, min_samples, lags_i, q)
         _eval._check_name(who, probe, name)
         lam = 0.5 ** (1.0 / half_life)
+        gid_col = _eval._free({*probe.columns, name}, "gw_gid")
+
+        def _new_runners() -> dict[str, _native.GwRunner]:
+            return {
+                t: _native.GwRunner(len(inst_cols), lags_i, inst_lags_i, horizon_i, lam)
+                for t in values
+            }
+
         if isinstance(df, pl.LazyFrame):
             schema = _gw_chunk_rows(
                 probe,
                 values,
-                keys,
                 inst_cols,
-                lags_i,
-                inst_lags_i,
-                horizon_i,
-                lam,
                 min_samples,
                 name,
-                {t: {} for t in values},
+                _new_runners(),
+                None,
             ).schema
             needed = (
                 set(keys)
@@ -855,86 +731,58 @@ def giacomini_white(
             )
 
             def _step() -> Callable[[pl.DataFrame], pl.DataFrame]:
-                st: dict[str, dict[tuple[Any, ...], _GwState]] = {t: {} for t in values}
+                runners = _new_runners()
+                reg = _KeyRegistry(keys, gid_col) if keys else None
 
                 def _one(chunk: pl.DataFrame) -> pl.DataFrame:
                     return _gw_chunk_rows(
                         chunk,
                         values,
-                        keys,
                         inst_cols,
-                        lags_i,
-                        inst_lags_i,
-                        horizon_i,
-                        lam,
                         min_samples,
                         name,
-                        st,
+                        runners,
+                        reg,
                     )
 
                 return _one
 
             return _eval._row_query(df, needed, schema, _step)
-        states: dict[str, dict[tuple[Any, ...], _GwState]] = {t: {} for t in values}
+        runners = _new_runners()
+        reg = _KeyRegistry(keys, gid_col) if keys else None
         return _gw_chunk_rows(
             df,
             values,
-            keys,
             inst_cols,
-            lags_i,
-            inst_lags_i,
-            horizon_i,
-            lam,
             min_samples,
             name,
-            states,
+            runners,
+            reg,
         )
 
     # Summary mode (DataFrame or streaming LazyFrame).
     needed = (
         set(keys) | set(inst_cols) | set().union(*(e.meta.root_names() for e in values.values()))
     )
-    states_sum: dict[str, dict[tuple[Any, ...], _GwState]] = {t: {} for t in values}
-    key_order: dict[str, list[tuple[Any, ...]]] = {t: [] for t in values}
-    taken = set(probe.columns)
+    runners_sum = {
+        t: _native.GwRunner(len(inst_cols), lags_i, inst_lags_i, horizon_i, 1.0) for t in values
+    }
+    taken = {*probe.columns, "target", "n", "df", "gw", "p_value"}
+    gid_col_sum = _eval._free(taken, "gw_gid")
+    registry_sum = _KeyRegistry(keys, gid_col_sum) if keys else None
     d_cols = {t: _eval._free(taken, f"gw_s_{i}") for i, t in enumerate(values)}
 
     def _consume(chunk: pl.DataFrame) -> None:
         if chunk.is_empty():
             return
         work = chunk.select(
-            *_eval._exact_key_exprs(chunk.schema, keys),
             *(pl.col(c).cast(pl.Float64) for c in inst_cols),
             *(expr.alias(d_cols[t]) for t, expr in values.items()),
         )
-        n_rows = work.height
-        key_cols = [work[k].to_list() for k in keys]
-        inst_lists = [work[c].to_list() for c in inst_cols]
+        gids = registry_sum.map_chunk(chunk) if registry_sum is not None else None
+        exog_series = [work[c] for c in inst_cols]
         for t in values:
-            d_list = work[d_cols[t]].to_list()
-            by_key = states_sum[t]
-            order = key_order[t]
-            for i in range(n_rows):
-                d_val = d_list[i]
-                if d_val is None or not math.isfinite(d_val):
-                    continue
-                exog: list[float] = []
-                ok = True
-                for lst in inst_lists:
-                    v = lst[i]
-                    if v is None or not math.isfinite(v):
-                        ok = False
-                        break
-                    exog.append(float(v))
-                if not ok:
-                    continue
-                key = _key(kc[i] for kc in key_cols) if keys else ()
-                st = by_key.get(key)
-                if st is None:
-                    st = _GwState(q=q, lags=lags_i, instrument_lags=inst_lags_i, horizon=horizon_i)
-                    by_key[key] = st
-                    order.append(key)
-                st.step(float(d_val), exog, 1.0)
+            runners_sum[t].step_summary(work[d_cols[t]], exog_series, gids)
 
     if isinstance(df, pl.LazyFrame):
         schema_all = df.collect_schema()
@@ -952,34 +800,73 @@ def giacomini_white(
         "gw": pl.Float64,
         "p_value": pl.Float64,
     }
-    cols_data: dict[str, list[Any]] = {c: [] for c in out_schema}
+    gids_out: list[int] = []
+    targets_out: list[str] = []
+    ns_out: list[int] = []
+    dfs_out: list[int] = []
+    gws_out: list[float | None] = []
+    pvals_out: list[float | None] = []
     for t in values:
-        by_key = states_sum[t]
-        order = key_order[t]
-        if not order and not keys:
-            cols_data["target"].append(t)
-            cols_data["n"].append(0)
-            cols_data["df"].append(q)
-            cols_data["gw"].append(None)
-            cols_data["p_value"].append(None)
+        rows = runners_sum[t].summary(min_samples)
+        if not rows and not keys:
+            targets_out.append(t)
+            ns_out.append(0)
+            dfs_out.append(q)
+            gws_out.append(None)
+            pvals_out.append(None)
             continue
-        for key in order:
-            st = by_key[key]
-            stat = st.stat(min_samples)
+        for gid, cnt, stat in rows:
             pval = None if stat is None else _native.special_chi2_sf(stat, float(q))
             if pval is not None and math.isnan(pval):
                 pval = None
-            for ki, k in enumerate(keys):
-                cols_data[k].append(key[ki])
-            cols_data["target"].append(t)
-            cols_data["n"].append(st.count)
-            cols_data["df"].append(q)
-            cols_data["gw"].append(stat)
-            cols_data["p_value"].append(pval)
-    # The keys were read as their physical values, exact; the result's are
-    # the frame's dtype again.
-    out = pl.DataFrame(cols_data, schema=_eval._physical_schema(out_schema))
-    return _eval._restore_keys(out, {k: probe.schema[k] for k in keys})
+            if keys:
+                gids_out.append(gid)
+            targets_out.append(t)
+            ns_out.append(cnt)
+            dfs_out.append(q)
+            gws_out.append(stat)
+            pvals_out.append(pval)
+
+    if not targets_out:
+        return pl.DataFrame(schema=out_schema)
+
+    if not keys:
+        return pl.DataFrame(
+            {
+                "target": targets_out,
+                "n": ns_out,
+                "df": dfs_out,
+                "gw": gws_out,
+                "p_value": pvals_out,
+            },
+            schema=out_schema,
+        )
+
+    assert registry_sum is not None and registry_sum.table is not None
+    summary_df = pl.DataFrame(
+        {
+            gid_col_sum: gids_out,
+            "target": targets_out,
+            "n": ns_out,
+            "df": dfs_out,
+            "gw": gws_out,
+            "p_value": pvals_out,
+        },
+        schema={
+            gid_col_sum: pl.UInt32,
+            "target": pl.String,
+            "n": pl.Int64,
+            "df": pl.Int64,
+            "gw": pl.Float64,
+            "p_value": pl.Float64,
+        },
+    )
+    return summary_df.join(
+        registry_sum.table,
+        on=gid_col_sum,
+        how="left",
+        maintain_order="left",
+    ).select(*keys, "target", "n", "df", "gw", "p_value")
 
 
 # ---------------------------------------------------------------------------

@@ -324,18 +324,24 @@ fn the_cases_reach_the_paths_they_are_for() {
     let mut reset = false;
     for (i, r) in rows.iter().enumerate() {
         acc.learn(&r.z, &r.y, r.lam, r.w, TargetGaps::Pairwise);
-        held = held.max(acc.held.y.iter().map(Vec::len).max().unwrap_or(0));
+        held = held.max(
+            acc.held
+                .0
+                .as_deref()
+                .and_then(|h| h.y.iter().map(Vec::len).max())
+                .unwrap_or(0),
+        );
         if i == rows.len() / 2 {
             // The row that forgets target 0's history starts its held
             // values again, with no history behind them.
-            reset = acc.held.y[0].len() == 1 && acc.held.hist[0] == 0.0;
+            reset = acc.held.inner().y[0].len() == 1 && acc.held.inner().hist[0] == 0.0;
             assert!(acc.grams.grams[0].n_eff() > 1.0);
         }
     }
     assert!(reset, "target 0's history was not forgotten on its own");
     assert_eq!(held, 15, "a block of 16 holds 15 rows between merges");
     assert!(
-        acc.held.y[1].iter().any(|v| v.is_nan()),
+        acc.held.inner().y[1].iter().any(|v| v.is_nan()),
         "a gap inside a block"
     );
 }
@@ -707,20 +713,24 @@ fn a_damaged_held_block_is_dropped_whole() {
             acc.learn(&r.z, &r.y, r.lam, r.w, gaps);
         }
         assert!(
-            acc.held.y.iter().all(|v| v.len() > 2),
+            acc.held.inner().y.iter().all(|v| v.len() > 2),
             "{gaps:?}: nothing held"
         );
         let damages: [Damage<'_, Acc>; 5] = [
             ("more rows than the Gram's", &|a| {
                 let more = a.grams.grams[a.grams.of[1]].pending_len() + 1;
-                a.held.y[1].resize(more, 0.5);
+                a.held.inner_mut().y[1].resize(more, 0.5);
             }),
             ("cross-moments a slot short", &|a| {
                 a.cross.c[1].pop();
             }),
-            ("a weight of 0", &|a| a.held.w_end[1] = 0.0),
-            ("an infinite weight", &|a| a.held.w_end[1] = f64::INFINITY),
-            ("a weight of NaN", &|a| a.held.w_end[1] = f64::NAN),
+            ("a weight of 0", &|a| a.held.inner_mut().w_end[1] = 0.0),
+            ("an infinite weight", &|a| {
+                a.held.inner_mut().w_end[1] = f64::INFINITY;
+            }),
+            ("a weight of NaN", &|a| {
+                a.held.inner_mut().w_end[1] = f64::NAN;
+            }),
         ];
         for (what, damage) in damages {
             let mut a = acc.clone();
@@ -795,13 +805,15 @@ fn a_light_target_takes_its_block_mean_from_its_own_rows() {
             acc.learn(&r.z, &r.y, r.lam, r.w, TargetGaps::Pairwise);
         }
         assert_eq!(acc.grams.grams.len(), 1);
-        let present = |j: usize| acc.held.y[j].iter().filter(|v| !v.is_nan()).count();
+        let present = |j: usize| acc.held.inner().y[j].iter().filter(|v| !v.is_nan()).count();
         assert_eq!((present(1), present(2)), (1, 2), "the light rows held");
         assert!(
-            acc.held.y[1].iter().any(|v| v.is_nan()),
+            acc.held.inner().y[1].iter().any(|v| v.is_nan()),
             "target 1 misses rows"
         );
-        assert!(acc.held.y[2].len() > 30 && acc.held.y[2].iter().any(|v| v.is_nan()));
+        assert!(
+            acc.held.inner().y[2].len() > 30 && acc.held.inner().y[2].iter().any(|v| v.is_nan())
+        );
     }
 }
 

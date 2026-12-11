@@ -1034,6 +1034,14 @@ def switched_signature() -> dict[str, float | str | None]:
 #: penalty in its feature's spread about its mean where it was the mean
 #: square, which ``tests/test_glm_standardize.py`` holds to scikit-learn on
 #: ``StandardScaler``'s columns.
+#: PLAN 691 moved ``glm``'s six numbers again (row 25 from 10.904 to 10.728,
+#: row 60 from 1.734 to 1.807, row 119 from 3.94162 to 3.94165): under
+#: ``standardize=True`` beside an intercept, the per-row penalty re-solve
+#: leaves the intercept unheld whenever ``G₀₀`` keeps normal precision,
+#: making the one-pass recursion shift-invariant (shifting ``x1`` by ``+1000``
+#: moves these three predictions by at most ``6.1e-10``) and moving rows 60
+#: and 119 closer to both statsmodels' unpenalized Gamma ``GLM`` and the
+#: exact penalized Gamma batch fit.
 GOLDEN: dict[str, float | str | None] = {
     "ridge.pred_y0__r0.000001@25": -4.684371132566456,
     "ridge.pred_y0__r0.000001@60": -0.25563207972202284,
@@ -1200,12 +1208,12 @@ GOLDEN: dict[str, float | str | None] = {
     "pa.withheld_reason@25": None,
     "pa.withheld_reason@60": None,
     "pa.withheld_reason@119": None,
-    "glm.pred_y0_sq@25": 10.904059269478804,
-    "glm.pred_y0_sq@60": 1.7344837044256682,
-    "glm.pred_y0_sq@119": 3.9416207776224037,
-    "glm.resid_y0_sq@25": 12.734019804269419,
-    "glm.resid_y0_sq@60": -1.411660877130767,
-    "glm.resid_y0_sq@119": -3.839050412245729,
+    "glm.pred_y0_sq@25": 10.727763767916473,
+    "glm.pred_y0_sq@60": 1.8073001286144827,
+    "glm.pred_y0_sq@119": 3.9416529191765686,
+    "glm.resid_y0_sq@25": 12.91031530583175,
+    "glm.resid_y0_sq@60": -1.4844773013195816,
+    "glm.resid_y0_sq@119": -3.839082553799894,
     "glm.weight_sum@25": 7.999488060097996,
     "glm.weight_sum@60": 12.473100285951407,
     "glm.weight_sum@119": 15.110060335371337,

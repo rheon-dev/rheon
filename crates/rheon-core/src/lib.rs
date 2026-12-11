@@ -116,6 +116,7 @@ mod garch;
 mod glm;
 /// Fits read off an exported Gram, offline (docs/PLAN.md tasks 226-227).
 pub mod gramfit;
+mod gw_metrics;
 mod hasher;
 pub mod hat;
 mod hawkes;
@@ -311,6 +312,10 @@ pub use glm::{
     DEFAULT_GLM_REFIT_ROWS, GLM_GROUP_REFIT_CAP, GLM_REFIT_PASSES, Glm, GlmCfg,
     adaptive_glm_refit_cap_rows, default_glm_adaptive_refit, default_glm_max_step,
     default_glm_refit_rows, default_glm_refit_rows_within,
+};
+pub use gw_metrics::{
+    GW_CAP_BYTES, GwRunner, GwState, GwWork, cholesky_quad_form, cholesky_quad_form_in,
+    gw_state_bytes,
 };
 pub use hasher::{FixedHasher, FixedState};
 pub use hat::{

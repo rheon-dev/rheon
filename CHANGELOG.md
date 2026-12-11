@@ -168,6 +168,46 @@ functions or window operators, outside the `Moves:` grammar.
   evidence restarts from the load. Moves: `hoeffding_tree_classifier.p_*`,
   `hoeffding_tree_classifier.class`.
 
+- **Compact `EwRidge` and `Acc` per-group memory footprint** (PLAN 665,
+  `rheon-core` part). Holds `EwRidgeCfg` behind an `Arc` (adding
+  `EwRidge::new_shared` for callers sharing one config across groups),
+  boxes cold optional sub-structs (`Held` + rider `Scratch` in `Acc`,
+  `StepPrior`, `Factors::kept`, `EvidenceState`, `dynamic_prior`, and
+  `Readiness::systems` / `spare`), avoids allocating `keep_factor` system
+  and factor buffers when `keep_factor` is off, returns idle solve scratch
+  to the thread-local pool on `settle_readiness()`, uses exact initial
+  capacities for single-slot readiness and coefficient vectors, and builds
+  narrow augmented rows (`k_total <= 32`) on the stack so `zbuf` stays
+  unallocated. Cuts `size_of::<EwRidge>()` from `2,416` to `1,744` B
+  (`Acc`: `568` to `432` B), settled `Box<EwRidge>` live heap at `k = 5`
+  by `42.7%` unshared (`49.9%` with `new_shared`), and 100k-group RSS on
+  both `ModelBank` (`1,535.6` to `1,258.2` MiB, `-277.4` MiB / `-18.1%`)
+  and the CLI (`1,503.7` to `1,229.0` MiB, `-274.7` MiB / `-18.3%`,
+  `19.9%` faster) while leaving every output bit and every serialized
+  state file unchanged (`SCHEMA_VERSION` remains `73`).
+
+- **`ModelBank.check()` re-measures its uncentred limits for `glm` and
+  `expectile` under `standardize=True` and `fit_intercept`** (PLAN 692).
+  `expectile` with an intercept centres its moments via Welford's recursion
+  (and `centred_wls` in exact refits and windows), losing no accuracy through
+  level ratios of `1e12` and spread ratios of `1e8`, so it now leaves the
+  uncentred warning table when `fit_intercept=True` (emitting only `info`
+  `level_over_spread` past `1e6`, and `ridge_shrinks` under `standardize=False`
+  as before). Without an intercept (`fit_intercept=False`), `expectile` solves
+  an uncentred system with a `1e-12` pivot floor and warns past `L = 250` under
+  its default standardized ridge (`1e6` under `standardize=False` or `ridge=0`)
+  and past `S = 1e6`. `glm` centres its slope penalty under default
+  `standardize=True` beside an intercept (scale-free to `1e8`) while keeping an
+  uncentred Gram matrix that holds precision through `L = 1e6` before losing
+  accuracy past `3e6`: `check()` now warns past `L = 1e6` (no `scales_apart`)
+  under default `standardize=True`, past `L = 1e6` and `S = 15` (suggesting
+  `standardize=True`) under `standardize=False`, past `L = 8` (scale-free)
+  under `fit_intercept=False` with `standardize=True` or legacy `None`, and
+  past `L = 10` (scale-free, suggesting `standardize=True`) under legacy
+  `standardize=None` with an intercept; `glm` stays out of `ridge_shrinks`
+  because its ridge sits on the sum scale rather than the mean scale. No model
+  output or saved state changes.
+
 - **A window cut from a model's running sums is cut at the row predicted**
   (PLAN 688). `ewridge`, `lasso`, `ar`, `vector_ar`, `ew_cov`, `ew_class`,
   `marginal` and `spectral` keep snapshots of their sums and read a window
@@ -868,6 +908,44 @@ functions or window operators, outside the `Moves:` grammar.
   same bits on every platform; the next solve that identifies the fit
   writes them afresh. No output moves; a state saved while undefined loads
   and continues as before.
+
+- **`glm` under `standardize=True` no longer anchors its intercept on a moved
+  penalty or emits wild early extrapolations** (PLAN 691). Under
+  `standardize=True` beside an intercept, each slope's penalty is `ridge` times
+  its feature's running spread `s_i`. When a feature's first two rows sit close
+  together (`s_i` tiny), the initial slope can grow large; on the next wider
+  row `rescale` re-solves `(λG + P') β' = (λG + P) β`, which previously added
+  an intercept hold `H = R²/(R + G₀₀)` that anchored `β₀` to the two-row value
+  and poisoned `G` for dozens of rows (seed 41 of `test_common_parameters`:
+  predictions of `115`, `7,929` and `351,400` on rows 4, 5 and 42 against
+  `statsmodels.GLM` / exact penalized batch values of `0.14`, `6.91` and
+  `3.22`, with `2.6e-11` feature-order drift; worst of 200 seeds `7.44e12` and
+  `5.25e-5` drift). Under `standardize=True` beside an intercept, `rescale`
+  (and `cadence_solve`) now solve with `H = 0` whenever `G₀₀` keeps normal
+  precision (`G₀₀ >= f64::MIN_POSITIVE / f64::EPSILON`), falling back to
+  holding the intercept by `R` only below normal precision or if the unheld
+  factor fails; this unwinds small-spread early slopes cleanly and cuts one-pass
+  shift drift at `10⁴` spreads over 3,000 rows from `3.4e-5` to `2.0e-8`.
+  Second, because an early query row far outside a tight initial cluster
+  produces an extreme prediction even in the exact penalized batch GLM (e.g.
+  `1.07e13` on seed 41 row 2 and seed 20 row 3), predictions under
+  `standardize=True` beside an intercept on the `log` or `logit` links now
+  check the dimensionless mean-curvature prediction variance inflation
+  `h̄(x) = (G₀₀ / weight_sum) · x̃' (G + P)⁻¹ G (G + P)⁻¹ x̃ <= 4` (reusing the
+  previous step's cached Cholesky factor with zero per-row heap allocations and
+  zero wire-state changes; `SCHEMA_VERSION` remains `73`), withholding rows
+  past `4` with `withheld_reason = "not_identified"` while still learning them.
+  Across 200 seeds of `test_common_parameters`, worst `glm` prediction falls
+  from `7.44e12` to `26.1` and worst feature-order drift from `5.25e-5` to
+  `1.1e-14` (seed 41 `1.3e-15`), returning `glm` to the `1e-12` order bound;
+  across 100 seeds × 4 families (`poisson`, `gamma`, `tweedie` at `p = 1.5, 2.5`,
+  `binomial`, `k = 2, 5`), `0/1,000` streams exceed `100×` the target mean.
+  `standardize=False` and `standardize=None` (all `v72` released states) are
+  bit-identical; unreleased `v73` `glm_standardized` and `test_golden_pipeline`
+  (`glm` rows 25, 60 and 119: `10.904 -> 10.728`, `1.734 -> 1.807`,
+  `3.94162 -> 3.94165`, rows 60 and 119 closer to both `statsmodels.GLM` and
+  exact penalized Gamma) are updated. Moves: `glm.pred_*`, `glm.resid_*`,
+  `glm.withheld_reason`, `glm.coef`.
 
 - **The tree, ensemble and shard-merge models in `rheon-core`: review fixes**
   (PLAN 615-621, 528; review 2026-12-09). These models are not yet in the
@@ -2332,6 +2410,55 @@ functions or window operators, outside the `Moves:` grammar.
   `lasso` at 20 +0.5%, the bank's `ewridge` +1.0% (+0.8% over groups), a
   formula target held over 1,000 rows +0.5%; every output the same to the
   bit. The user accepted 670's cost with the change.
+
+- **Evaluation kernels (`rp.eval.giacomini_white`, `rp.eval.interval_metrics`,
+  and `rp.eval.metrics` / `window_metrics` `quantiles=`) moved out of Python
+  row loops** (PLAN 664), keeping `polars` as the package's only runtime
+  dependency and adding zero new Rust crates or public symbols.
+  `giacomini_white`'s streaming HAC state and Cholesky quadratic form now run
+  in pure-Rust `rheon_core::GwRunner` (exposed privately as `_rheon.GwRunner`,
+  zero `unsafe`, zero `libm::` calls, zero per-row heap allocations) with
+  vectorized Polars group-ID mapping for both per-row (`half_life=...`) and
+  summary modes. `interval_metrics` (`coverage`, `mean_width`, `winkler`, and
+  tie-preserving size-stratified coverage `ssc`) and `metrics(..., quantiles=...)`
+  (`pinball_q*`, `d2_pinball_q*`) now run as pure Polars expressions. Measured
+  single-core on Linux x86-64 (`AMD EPYC 9B14`, `POLARS_MAX_THREADS=1`, median
+  of 3–5 runs, `--release` wheel vs prior Python loops): `giacomini_white`
+  per-row 100k rows (`lags=0, q=2`) `944.7` to `7.7 ms` (`123×`), 100k rows
+  (`lags=4, q=4`) `4,609` to `23.8 ms` (`194×`), 200k rows across 5 groups
+  (`lags=4, q=4`) `9,525` to `61.4 ms` (`155×`; `LazyFrame` `9,196` to
+  `62.1 ms`, `148×`), summary 200k×5 groups `2,859` to `30.0 ms` (`95×`);
+  `interval_metrics` 200k rows × 3 coverage levels `1,558` to `74.8 ms` (`21×`),
+  10 groups weighted `1,006` to `93.7 ms` (`10.7×`), 10 groups × `window_rows=2000`
+  `289.6` to `37.1 ms` (`7.8×`), 5 groups tied widths `395.1` to `21.7 ms`
+  (`18.2×`); `metrics(quantiles=[0.1, 0.5, 0.9])` 200k rows `1,668` to `36.1 ms`
+  (`46×`), 10 groups `936.5` to `63.3 ms` (`14.8×`), weighted `pinball_and_d2`
+  10 groups `774.6` to `75.1 ms` (`10.3×`). Outputs stay bit-identical on
+  `giacomini_white` (`lags=0, q=2`) and unweighted `metrics(quantiles=...)`,
+  within 1–4 ULPs on multi-lag `giacomini_white` (`gw`) and weighted
+  `d2_pinball`, and 7–15× closer to exact rational arithmetic (`fractions.Fraction`)
+  on `interval_metrics` `mean_width` and `winkler` (`<= 8.9e-16` vs `<= 6.2e-15`
+  error, 10–15 ULPs from Python's sequential sum). No model output or saved
+  state changes. Helpers move: `rp.eval.giacomini_white`,
+  `rp.eval.interval_metrics`, `rp.eval.metrics`, `rp.eval.window_metrics`.
+
+- **`dist_fit(family="t", resolution=...)` caches its expected lattice Fisher
+  information `I(θ)` in `t_fit::TState`** (PLAN 690), eliminating two of the
+  three `phase_avg_info` evaluations per row under a coarse grid (`h >= 0.15 *
+  scale`): `status_lattice` and `learn_lattice`'s prior information read the
+  cached 6-float symmetric matrix directly, and stationary rows skip
+  recomputing it as well. Every output and continuous `t` saved state is
+  bit-identical. Adds 48 bytes per target (`target_bytes` 192 to 240 B; 60 B
+  on wire in msgpack) only when `resolution` is set; continuous `t` omits the
+  field and adds 0 bytes. Measured on Linux x86-64 (`AMD EPYC 9B14`, release,
+  default and 64-byte-aligned layouts, 6 balanced interleaved ABBA rounds with
+  identical-binary control, load 2.65–3.33; arm64 timing pending): coarse
+  `t(resolution=2.0)` `step_into` 1,611 to 534 µs/row default (0.327x, ctl
+  0.838–1.073) and 1,526 to 536 µs/row aligned (0.344x, ctl 0.939–1.136),
+  about 2.9–3.1x faster; coarse `predict_with` 507 to 9.2 µs/row default
+  (0.0184x) and 490 to 9.1 µs/row aligned (0.0187x), about 53–54x faster;
+  fine `t(resolution=0.05)` (1.031x / 0.991x) and continuous `t` (1.012x /
+  0.962x) level within the control's spread.
 
 - **The Hoeffding trees keep a squared-weight sum for Kish's effective
   size** (PLAN 606): 8 bytes per class per active classifier leaf

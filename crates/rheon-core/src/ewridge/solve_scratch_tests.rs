@@ -61,7 +61,7 @@ fn cfg(k: usize, shape: (bool, bool, bool), sets: bool, window: Option<f64>) -> 
 fn empty_the_scratch(m: &mut EwRidge) {
     drop(SOLVE_BUFS.take());
     m.spare_fit = crate::window::Kept::default();
-    m.ready.spare = crate::window::Kept::default();
+    m.ready.spare = KeptSpare::default();
     m.factors.work = None;
 }
 

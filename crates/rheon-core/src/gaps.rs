@@ -880,13 +880,11 @@ pub(crate) struct Acc {
     /// other half of what the Gram export hands back (docs/ENHANCEMENTS.md
     /// E45).
     pub(crate) tm: TargetMoments,
-    /// Each row's targets as a blocked Gram's riders read them: a scratch,
-    /// not state.
-    #[serde(skip)]
-    scratch: Scratch,
     /// Under `gram_block_rows`, each target's values on the rows its Gram
     /// holds, waiting for the block's merge ([`Held`]; docs/PLAN.md task
-    /// 257). Schema 62. Written only while a block holds a target's rows. A
+    /// 257), together with the per-row rider scratch. Boxed so an unblocked
+    /// fit keeps one pointer (`None`) rather than six empty vectors.
+    /// Schema 62. Written only while a block holds a target's rows. A
     /// state file is written with `rmp_serde::to_vec_named`, a map read back
     /// by name, so where a skipped field sits does not move the file
     /// (`tests/state_encoding.rs`).
@@ -899,7 +897,6 @@ crate::clone_fields!(Acc {
     wj,
     cross,
     tm,
-    scratch,
     held
 });
 
@@ -910,7 +907,6 @@ impl Acc {
             wj: vec![0.0; n_targets],
             cross: Cross::new(n_targets, k),
             tm: TargetMoments::new(n_targets),
-            scratch: Scratch::default(),
             held: Held::default(),
         }
     }
@@ -965,7 +961,7 @@ impl Acc {
     /// means merged with the block ([`fold_block`]).
     fn learn_held(&mut self, z: &[f64], y: &[Option<f64>], lam: f64, w: f64, gaps: TargetGaps) {
         let b_all = self.cross.share(lam, w);
-        let rows = &mut self.scratch.0;
+        let mut rows = self.held.take_scratch();
         rows.clear();
         for (j, yj) in y.iter().enumerate() {
             let wj = &mut self.wj[j];
@@ -1007,10 +1003,11 @@ impl Acc {
         let mut ride = Riders {
             held: &mut self.held,
             cross: &mut self.cross,
-            row: rows,
+            row: &rows,
             wj: &self.wj,
         };
         self.grams.update_with(z, y, lam, w, gaps, &mut ride);
+        self.held.put_scratch(rows);
         self.cross.advance(z, lam, w, b_all);
     }
 
@@ -1402,8 +1399,7 @@ impl Acc {
             && self.grams.grams.iter().all(EwCov::has_valid_weights)
             && self.tm.q().iter().copied().all(non_neg)
             && self.tm.scales_fit()
-            && self.held.hist.iter().copied().all(non_neg)
-            && self.held.w_end.iter().copied().all(non_neg)
+            && self.held.has_valid_weights()
     }
 }
 
@@ -1434,28 +1430,6 @@ pub(crate) struct RowTarget {
     my: (f64, f64),
 }
 
-/// [`RowTarget`]s of the row being learned. Not state: equal whatever it
-/// holds, and never written.
-#[derive(Debug, Default)]
-struct Scratch(Vec<RowTarget>);
-
-/// Its buffer cloned into the destination's ([`crate::clone_fields`]).
-impl Clone for Scratch {
-    fn clone(&self) -> Self {
-        Self(self.0.clone())
-    }
-
-    fn clone_from(&mut self, source: &Self) {
-        self.0.clone_from(&source.0);
-    }
-}
-
-impl PartialEq for Scratch {
-    fn eq(&self, _: &Self) -> bool {
-        true
-    }
-}
-
 /// Under `gram_block_rows`, each target's part of the held block
 /// (docs/PLAN.md task 257). A blocked Gram holds its rows' features until
 /// its block is merged, by one product. Each target's centred cross-moments
@@ -1473,8 +1447,16 @@ impl PartialEq for Scratch {
 /// none: its targets were current through every held row, so their values
 /// start with the next row, a suffix of the block (and so a target's are
 /// after a decay that forgets its history, [`decay_into`]).
-#[derive(Debug, Default, Serialize, Deserialize)]
-pub(crate) struct Held {
+///
+/// Boxed inside `Option<Box<HeldInner>>` so unblocked fits (`gram_block_rows
+/// == 0`, the default) pay one pointer (8 B) rather than six `Vec` headers
+/// (144 B); serialized identically to the flat 5-field map.
+#[derive(Default)]
+pub(crate) struct Held(Option<Box<HeldInner>>);
+
+#[derive(Default, Serialize, Deserialize)]
+#[serde(rename = "Held")]
+struct HeldInner {
     /// NaN where a target learns nothing from a row, so tagged in JSON.
     #[serde(with = "crate::humanfloat::vec_vec_f64_or_tag")]
     y: Vec<Vec<f64>>,
@@ -1482,66 +1464,196 @@ pub(crate) struct Held {
     w_end: Vec<f64>,
     my: Vec<f64>,
     my_lo: Vec<f64>,
+    /// [`RowTarget`]s of the row being learned under `gram_block_rows`.
+    /// Not state: equal whatever it holds, and never written.
+    #[serde(skip)]
+    scratch: Vec<RowTarget>,
 }
 
-crate::clone_fields!(Held {
-    y,
-    hist,
-    w_end,
-    my,
-    my_lo
-});
+impl std::fmt::Debug for Held {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.0.as_deref() {
+            Some(h) => f
+                .debug_struct("Held")
+                .field("y", &h.y)
+                .field("hist", &h.hist)
+                .field("w_end", &h.w_end)
+                .field("my", &h.my)
+                .field("my_lo", &h.my_lo)
+                .finish(),
+            None => {
+                const EMPTY_V: &[Vec<f64>] = &[];
+                const EMPTY_F: &[f64] = &[];
+                f.debug_struct("Held")
+                    .field("y", &EMPTY_V)
+                    .field("hist", &EMPTY_F)
+                    .field("w_end", &EMPTY_F)
+                    .field("my", &EMPTY_F)
+                    .field("my_lo", &EMPTY_F)
+                    .finish()
+            }
+        }
+    }
+}
+
+impl Clone for HeldInner {
+    fn clone(&self) -> Self {
+        Self {
+            y: self.y.clone(),
+            hist: self.hist.clone(),
+            w_end: self.w_end.clone(),
+            my: self.my.clone(),
+            my_lo: self.my_lo.clone(),
+            scratch: Vec::new(),
+        }
+    }
+
+    fn clone_from(&mut self, source: &Self) {
+        self.y.clone_from(&source.y);
+        self.hist.clone_from(&source.hist);
+        self.w_end.clone_from(&source.w_end);
+        self.my.clone_from(&source.my);
+        self.my_lo.clone_from(&source.my_lo);
+    }
+}
+
+impl Clone for Held {
+    fn clone(&self) -> Self {
+        match self.0.as_deref() {
+            Some(h) if !h.is_empty() => Self(Some(Box::new(h.clone()))),
+            _ => Self(None),
+        }
+    }
+
+    fn clone_from(&mut self, source: &Self) {
+        match (&mut self.0, source.0.as_deref()) {
+            (Some(dst), Some(src)) => (**dst).clone_from(src),
+            (dst, Some(src)) if !src.is_empty() => *dst = Some(Box::new(src.clone())),
+            (Some(dst), _) => {
+                dst.y.clear();
+                dst.hist.clear();
+                dst.w_end.clear();
+                dst.my.clear();
+                dst.my_lo.clear();
+            }
+            (None, _) => {}
+        }
+    }
+}
+
+impl Serialize for Held {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self.0.as_deref() {
+            Some(h) => h.serialize(serializer),
+            None => HeldInner::default().serialize(serializer),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for Held {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let inner = HeldInner::deserialize(deserializer)?;
+        if inner.y.is_empty()
+            && inner.hist.is_empty()
+            && inner.w_end.is_empty()
+            && inner.my.is_empty()
+            && inner.my_lo.is_empty()
+        {
+            Ok(Self(None))
+        } else {
+            Ok(Self(Some(Box::new(inner))))
+        }
+    }
+}
+
+impl HeldInner {
+    fn is_empty(&self) -> bool {
+        self.y.iter().all(Vec::is_empty)
+    }
+}
 
 impl Held {
+    #[cfg(test)]
+    fn inner(&self) -> &HeldInner {
+        self.0.as_deref().expect("held state populated")
+    }
+
+    #[cfg(test)]
+    fn inner_mut(&mut self) -> &mut HeldInner {
+        self.0.get_or_insert_with(Box::default)
+    }
+
     /// Whether no target holds a value: what a state between blocks, or of
     /// an unblocked fit, writes nothing for.
     pub(crate) fn is_empty(&self) -> bool {
-        self.y.iter().all(Vec::is_empty)
+        self.0.as_deref().is_none_or(HeldInner::is_empty)
+    }
+
+    fn take_scratch(&mut self) -> Vec<RowTarget> {
+        self.0
+            .as_deref_mut()
+            .map_or_else(Vec::new, |h| std::mem::take(&mut h.scratch))
+    }
+
+    fn put_scratch(&mut self, rows: Vec<RowTarget>) {
+        if rows.capacity() > 0 {
+            self.0.get_or_insert_with(Box::default).scratch = rows;
+        }
+    }
+
+    fn has_valid_weights(&self) -> bool {
+        let Some(h) = self.0.as_deref() else {
+            return true;
+        };
+        let non_neg = |v: f64| v.is_finite() && v >= 0.0;
+        h.hist.iter().copied().all(non_neg) && h.w_end.iter().copied().all(non_neg)
     }
 
     /// Whether it is the shape of `n_targets` targets, each holding no more
     /// rows than its Gram does (`held_by(j)`).
     fn has_shape(&self, n_targets: usize, held_by: impl Fn(usize) -> usize) -> bool {
-        if self.y.is_empty() {
-            return self.hist.is_empty()
-                && self.w_end.is_empty()
-                && self.my.is_empty()
-                && self.my_lo.is_empty();
+        let Some(h) = self.0.as_deref() else {
+            return true;
+        };
+        if h.y.is_empty() {
+            return h.hist.is_empty()
+                && h.w_end.is_empty()
+                && h.my.is_empty()
+                && h.my_lo.is_empty();
         }
-        [&self.hist, &self.w_end, &self.my, &self.my_lo]
+        [&h.hist, &h.w_end, &h.my, &h.my_lo]
             .iter()
             .all(|v| v.len() == n_targets)
-            && self.y.len() == n_targets
-            && self
-                .y
-                .iter()
-                .enumerate()
-                .all(|(j, v)| v.len() <= held_by(j))
+            && h.y.len() == n_targets
+            && h.y.iter().enumerate().all(|(j, v)| v.len() <= held_by(j))
     }
 
     /// Target `j` on a row its Gram holds, its weight `w_after` after it.
     fn push(&mut self, j: usize, n_targets: usize, row: &RowTarget, w_after: f64) {
-        if self.y.len() != n_targets {
-            *self = Self {
+        let h = self.0.get_or_insert_with(Box::default);
+        if h.y.len() != n_targets {
+            let scratch = std::mem::take(&mut h.scratch);
+            **h = HeldInner {
                 y: vec![Vec::new(); n_targets],
                 hist: vec![0.0; n_targets],
                 w_end: vec![0.0; n_targets],
                 my: vec![0.0; n_targets],
                 my_lo: vec![0.0; n_targets],
+                scratch,
             };
         }
         // A decay that forgets the target's history forgets its held rows
         // with it: they start again from this one.
         if row.lam == 0.0 {
-            self.y[j].clear();
+            h.y[j].clear();
         }
-        if self.y[j].is_empty() {
-            self.hist[j] = row.w_before;
-            (self.my[j], self.my_lo[j]) = row.my;
+        if h.y[j].is_empty() {
+            h.hist[j] = row.w_before;
+            (h.my[j], h.my_lo[j]) = row.my;
         }
-        self.hist[j] *= row.lam;
-        self.y[j].push(row.value);
-        self.w_end[j] = w_after;
+        h.hist[j] *= row.lam;
+        h.y[j].push(row.value);
+        h.w_end[j] = w_after;
     }
 }
 
@@ -1551,20 +1663,27 @@ impl Held {
 impl PartialEq for Held {
     fn eq(&self, other: &Self) -> bool {
         let bits = |v: &[f64]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
-        let held = |h: &Held, j: usize| h.y.get(j).is_some_and(|v| !v.is_empty());
-        let n = self.y.len().max(other.y.len());
+        let held = |h: &Held, j: usize| {
+            h.0.as_deref()
+                .and_then(|i| i.y.get(j))
+                .is_some_and(|v| !v.is_empty())
+        };
+        let len = |h: &Held| h.0.as_deref().map_or(0, |i| i.y.len());
+        let n = len(self).max(len(other));
         (0..n).all(|j| match (held(self, j), held(other, j)) {
             (false, false) => true,
             (true, true) => {
-                bits(&self.y[j]) == bits(&other.y[j])
+                let a = self.0.as_deref().expect("checked");
+                let b = other.0.as_deref().expect("checked");
+                bits(&a.y[j]) == bits(&b.y[j])
                     && [
-                        (self.hist[j], other.hist[j]),
-                        (self.w_end[j], other.w_end[j]),
-                        (self.my[j], other.my[j]),
-                        (self.my_lo[j], other.my_lo[j]),
+                        (a.hist[j], b.hist[j]),
+                        (a.w_end[j], b.w_end[j]),
+                        (a.my[j], b.my[j]),
+                        (a.my_lo[j], b.my_lo[j]),
                     ]
                     .iter()
-                    .all(|(a, b)| a.to_bits() == b.to_bits())
+                    .all(|(x, y)| x.to_bits() == y.to_bits())
             }
             _ => false,
         })
@@ -1707,7 +1826,10 @@ struct Part {
 /// platform, and whichever other targets share the block.
 fn fold_block(held: &mut Held, cross: &mut Cross, js: &[usize], block: Option<&Block<'_>>) {
     use crate::comp::{add, dev};
-    let clear = |held: &mut Held, j: usize| {
+    let Some(held) = held.0.as_deref_mut() else {
+        return;
+    };
+    let clear = |held: &mut HeldInner, j: usize| {
         if let Some(v) = held.y.get_mut(j) {
             v.clear();
         }

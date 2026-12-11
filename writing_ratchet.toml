@@ -698,6 +698,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [messages."crates/rheon-core/src/gramfit/shard_merge/open.rs"]
 
+[messages."crates/rheon-core/src/gw_metrics.rs"]
+
 [messages."crates/rheon-core/src/hat.rs"]
 
 [messages."crates/rheon-core/src/hat/classifier.rs"]
@@ -880,6 +882,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 [messages."crates/rheon-py/src/class_metrics.rs"]
 "where" = 7
 
+[messages."crates/rheon-py/src/gw_metrics.rs"]
+
 [messages."python/rheon/_cpu_check.py"]
 "remedy" = 2
 "where" = 2
@@ -1058,6 +1062,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [vocabulary."crates/rheon-core/src/gramfit/shard_merge/open.rs#messages"]
 
+[vocabulary."crates/rheon-core/src/gw_metrics.rs#messages"]
+
 [vocabulary."crates/rheon-core/src/hat.rs#messages"]
 
 [vocabulary."crates/rheon-core/src/hat/classifier.rs#messages"]
@@ -1223,6 +1229,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 [vocabulary."crates/rheon-polars/src/windows_frame/defs.rs#messages"]
 
 [vocabulary."crates/rheon-py/src/class_metrics.rs#messages"]
+
+[vocabulary."crates/rheon-py/src/gw_metrics.rs#messages"]
 
 [vocabulary."docs/how-to/learn-only-during-fixed-hours.md"]
 

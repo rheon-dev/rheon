@@ -5,6 +5,7 @@
 mod class_metrics;
 mod gbdt;
 mod gramfit;
+mod gw_metrics;
 
 use polars::prelude::PolarsError;
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
@@ -2584,6 +2585,7 @@ fn _rheon(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyWindows>()?;
     m.add_class::<PyBars>()?;
     m.add_class::<class_metrics::PyClassMetrics>()?;
+    m.add_class::<gw_metrics::PyGwRunner>()?;
     gbdt::register(m)?;
     m.add_function(wrap_pyfunction!(withheld_reasons, m)?)?;
     m.add_function(wrap_pyfunction!(gramfit::gram_lars_paths, m)?)?;

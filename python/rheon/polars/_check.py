@@ -287,54 +287,97 @@ _REGRESSIONS = frozenset(
         "glm",
     ]
 )
-#: The models whose fit reads a ridge in the features' squared units unless
-#: ``standardize``.
+#: The models whose fit reads a ridge on the mean scale in the features'
+#: squared units unless ``standardize``. ``glm`` stays out because its ridge
+#: sits on the sum scale (``G + R I``) rather than the mean scale, so
+#: ``ridge / var`` is not a shrinkage fraction; ``scales_apart`` catches raw
+#: feature-scale mismatch on ``glm`` with ``standardize=False``.
 _RIDGED = frozenset(["ewridge", "huber", "quantile", "expectile"])
 #: The models that keep a co-moment matrix ``gram()`` reports.
 _GRAMMED = frozenset(["ewridge", "lasso", "ew_cov"])
 
-#: Per model that does not centre its features: the ``|mean| / std`` and the
-#: ratio of feature spreads at which its out-of-sample R^2 had lost no more
-#: than 0.05 at half-lives 20, 200 and infinite (docs/PLAN.md task 223's
-#: measurement). ``kalman``, ``sgd`` and ``pa`` centre unless
-#: ``standardize = False`` or ``fit_intercept = False``; ``rls``, ``ftrl``,
-#: ``glm`` and ``expectile`` never do.
+#: Per model that can run uncentred: the ``|mean| / std`` and the ratio of
+#: feature spreads at which its out-of-sample R^2 (or expectile skill) had lost
+#: no more than 0.05 at half-lives 20, 200 and infinite (docs/PLAN.md task
+#: 223's measurement). ``kalman``, ``sgd`` and ``pa`` centre unless
+#: ``standardize = False`` or ``fit_intercept = False``; ``expectile`` centres
+#: whenever ``fit_intercept = True`` (its default); ``glm`` centres its slope
+#: penalty under ``standardize = True`` with an intercept (scale-free, keeping
+#: an uncentred Gram up to L = 1e6), penalizes raw slopes under
+#: ``standardize = False``, and penalizes raw mean squares under legacy
+#: ``standardize = None`` or ``fit_intercept = False``; ``rls`` and ``ftrl``
+#: never centre.
 _UNCENTRED_LIMITS: dict[str, tuple[float, float]] = {
     "ftrl": (0.5, 1.5),
     "kalman": (2.0, 2.0),
     "sgd": (3.0, 3.0),
     "pa": (3.0, 2.0),
     "rls": (math.inf, 30.0),
-    # Uncentred `[1, x]` with all coefficients (intercept included) penalized
-    # by `(ridge / 2) |beta|^2` at default `ridge = 1.0`, `refit_rows = 200`,
-    # over 2,000 rows (last half, 5 seeds) at half-lives 20, 200 and infinite
-    # across Poisson, Gamma (log and inverse), binomial and Tweedie (log and
-    # power, p = 1.5). Binomial is tightest because Fisher weight W <= 0.25:
-    # level loss at L = 10 was 0.003 / 0.013 / 0.028 (max 0.033; at L = 15,
-    # 0.061 mean at hl = inf); spread-ratio loss on a narrow second feature
-    # at S = 15 was 0.008 / 0.016 / 0.023 (max 0.032; at S = 20, max 0.051;
-    # at S = 30, 0.065 mean). Gamma crossed 0.05 at L = 30 / S = 50, Poisson
-    # and Tweedie at L = 50 / S = 50-100 (2026-11-27).
-    "glm": (10.0, 15.0),
-    # No ridge to pull it, so a level costs it only the Gram's conditioning:
-    # at tau 0.5 its R^2 lost nothing to 3e5 and 0.002 at 1e6 under decay,
-    # and without decay it reported nothing from 1e6, a pivot under its
-    # floor; a spread ratio of 1e6 lost 0.001 (2026-11-21).
-    "expectile": (1e5, 1e6),
+    # Uncentred `[1, x]` Gram with unpenalized intercept (`P_0 = 0`) and raw
+    # slope penalty `R = 1.0` (`standardize = False`) over 2,000 rows (last
+    # half, 5-10 seeds) at half-lives 20, 200 and infinite across Poisson,
+    # Gamma (log and inverse), binomial and Tweedie (log and power, p = 1.5).
+    # Because the intercept is unpenalized, a level costs only the uncentred
+    # Gram's conditioning (same as `standardize = True` beside an intercept):
+    # at L = 1e6 all 6 family/link pairs hold within 0.05 (k = 2 log/logit
+    # <= 0.0002, k = 5 <= 0.027, 0 nulls), while L = 3e6 breaks (k = 5
+    # Poisson max +0.096; Gamma/inverse and Tweedie/power 100% nulls) and
+    # L = 1e7-3e7 blows up every link. On a narrow second feature (10 seeds),
+    # binomial is tightest because Fisher weight W <= 0.25: spread-ratio mean
+    # loss at S = 15 is +0.012 / +0.048 / +0.027 (all <= 0.05; S = 16 crosses
+    # 0.05 mean at +0.053; S = 20 is +0.070), Gamma/log crosses at S = 20
+    # (+0.059), Tweedie/log at S = 20-30, Poisson at S = 30 (2026-12-10).
+    "glm": (1e6, 15.0),
+    # With `fit_intercept = True` (default), `expectile` centres its moments
+    # via Welford's recursion (and `centred_wls` in exact refits/windows) with
+    # per-diagonal pivot floors, losing 0.000 up to L = 1e12 and S = 1e8
+    # (raw-unit ridge shrinkage under `standardize = False` is caught by
+    # `ridge_shrinks`). Without an intercept (`fit_intercept = False`), it
+    # solves uncentred `G = E[x x']` with a largest-diagonal 1e-12 pivot
+    # floor: under `standardize = False` (or `ridge = 0`) both level and
+    # spread ratio hold through 1e6 (max loss <= 0.007, 0 nulls) and fail the
+    # pivot floor at 1.5e6 (100% nulls) (2026-12-10).
+    "expectile": (1e6, 1e6),
 }
-#: ``kalman``, ``sgd`` and ``pa`` with ``standardize = True`` and
-#: ``fit_intercept = False`` scale by raw RMS without subtracting the mean:
-#: spreads apart cost them nothing (0.000 loss to ratio 100), while two
-#: elevated features on ``y = x0 - x1 + eps`` (N = 2,000, last half, 5 seeds,
-#: half-lives 20, 200 and infinite) stay within 0.05 R^2 loss up to L = 2
-#: for ``sgd`` (+0.004 at 2, +0.058 at 3) and L = 15 for ``kalman`` (+0.018,
-#: max +0.021 at 15; max +0.052 at 20) and ``pa`` (-0.023 at 15; +0.051 mean,
-#: +0.070 max at 20) (2026-11-27).
+#: Models with ``standardize = True`` and ``fit_intercept = False`` scale or
+#: penalize by raw second moments without subtracting the mean:
+#:
+#: - ``kalman``, ``sgd`` and ``pa`` scale by raw RMS: spreads apart cost them
+#:   nothing (0.000 loss to ratio 100), while two elevated features on
+#:   ``y = x0 - x1 + eps`` (N = 2,000, last half, 5 seeds, half-lives 20, 200
+#:   and infinite) stay within 0.05 R^2 loss up to L = 2 for ``sgd`` (+0.004
+#:   at 2, +0.058 at 3) and L = 15 for ``kalman`` (+0.018, max +0.021 at 15;
+#:   max +0.052 at 20) and ``pa`` (-0.023 at 15; +0.051 mean, +0.070 max at
+#:   20) (2026-11-27).
+#: - ``glm`` with ``standardize = True`` (or legacy ``None``) and
+#:   ``fit_intercept = False`` penalizes slope ``i`` by ``R E[x_i^2]``:
+#:   spreads apart cost nothing (0.000 loss to ratio 1e8), while two elevated
+#:   features on ``eta = b (x0 - x1)`` (N = 2,000, last half, 5 seeds,
+#:   half-lives 20, 200 and infinite, default ``ridge = 1.0``) stay within
+#:   0.05 up to L = 8 on binomial (tightest: +0.002 / +0.036 / +0.017, max
+#:   +0.049; L = 9 max +0.062; L = 10 mean +0.059) (2026-12-10).
+#: - ``expectile`` with ``standardize = True`` (default), ``fit_intercept =
+#:   False`` and nonzero ``ridge`` (default ``1e-6``) penalizes slope ``i``
+#:   by ``ridge (W / S) E[x_i^2]``: over 10 seeds at tau = 0.1, 0.5 and 0.9
+#:   (well-specified through the origin), skill loss stays within 0.05 up to
+#:   L = 250 (tau = 0.9: +0.040 / +0.036 / +0.035, max +0.048; L = 300:
+#:   +0.069 mean, +0.076 max; tau = 0.5 crosses at L = 400). Spreads apart
+#:   still hit its uncentred Cholesky pivot floor at S = 1.5e6 (limit 1e6)
+#:   (2026-12-10).
 _NO_INTERCEPT_STANDARDIZED_LEVEL: dict[str, float] = {
     "kalman": 15.0,
     "sgd": 2.0,
     "pa": 15.0,
+    "glm": 8.0,
+    "expectile": 250.0,
 }
+#: Legacy ``glm`` with ``standardize = None`` (key omitted in JSON/TOML or
+#: saved from the first release) and ``fit_intercept = True`` penalizes each
+#: slope by ``R E[x_i^2]`` (raw mean square about 0): spreads apart cost
+#: nothing (0.000 loss to ratio 1e8), while elevated features cross 0.05 on
+#: binomial past L = 10 (-0.005 / +0.029 / +0.012, max +0.039; L = 15:
+#: +0.065 mean, +0.078 max) (2026-12-10).
+_GLM_LEGACY_LEVEL = 10.0
 #: ``rls``'s level limit is this times ``sqrt(W / delta_left)``, ``W`` the
 #: weight its fit holds and ``delta_left`` the part of its prior ``delta I``
 #: that has not decayed: ``delta (1 - settled_frac)``, all of ``delta``
@@ -367,10 +410,30 @@ def _uncentred(spec: dict[str, Any]) -> tuple[float, float] | None:
     kind = model["type"]
     if kind not in _UNCENTRED_LIMITS:
         return None
+    no_int = spec.get("fit_intercept", True) is False
     if kind in ("kalman", "sgd", "pa") and model.get("standardize", True) is not False:
-        if spec.get("fit_intercept", True) is False:
+        if no_int:
             return (_NO_INTERCEPT_STANDARDIZED_LEVEL[kind], math.inf)
         return None
+    if kind == "glm":
+        std = model.get("standardize")
+        if std is False:
+            return _UNCENTRED_LIMITS["glm"]
+        if no_int:
+            return (_NO_INTERCEPT_STANDARDIZED_LEVEL["glm"], math.inf)
+        if std is True:
+            return (_UNCENTRED_LIMITS["glm"][0], math.inf)
+        # Legacy `standardize = None` (key absent): raw mean-square penalty.
+        return (_GLM_LEGACY_LEVEL, math.inf)
+    if kind == "expectile":
+        if not no_int:
+            return None
+        if model.get("standardize", True) is not False and model.get("ridge") != 0.0:
+            return (
+                _NO_INTERCEPT_STANDARDIZED_LEVEL["expectile"],
+                _UNCENTRED_LIMITS["expectile"][1],
+            )
+        return _UNCENTRED_LIMITS["expectile"]
     return _UNCENTRED_LIMITS[kind]
 
 
@@ -593,17 +656,40 @@ def _spec_findings(
                         "delta, or set a half_life so the prior fades",
                     )
                 elif uncentred:
+                    no_int = spec.get("fit_intercept", True) is False
+                    std = spec["model"].get("standardize")
                     can_standardize = (
-                        kind in ("kalman", "sgd", "pa")
-                        and spec["model"].get("standardize", True) is False
-                        and spec.get("fit_intercept", True) is not False
-                    )
-                    reason = (
-                        f"and {kind} without an intercept scales by raw RMS rather than centring it"
-                        if kind in ("kalman", "sgd", "pa")
-                        and spec["model"].get("standardize", True) is not False
-                        else f"and {kind} does not centre it"
-                    )
+                        kind in ("kalman", "sgd", "pa") and std is False and not no_int
+                    ) or (kind == "glm" and std is None and not no_int)
+                    if kind in ("kalman", "sgd", "pa") and std is not False:
+                        reason = (
+                            f"and {kind} without an intercept scales by raw RMS rather than "
+                            "centring it"
+                        )
+                    elif kind == "glm":
+                        if std is not False and no_int:
+                            reason = (
+                                "and glm without an intercept penalizes by raw mean square "
+                                "rather than centring it"
+                            )
+                        elif std is None:
+                            reason = (
+                                "and glm with standardize=None penalizes by raw mean square "
+                                "rather than spread about the mean"
+                            )
+                        else:
+                            reason = "and glm keeps an uncentred Gram matrix"
+                    elif (
+                        kind == "expectile"
+                        and std is not False
+                        and spec["model"].get("ridge") != 0.0
+                    ):
+                        reason = (
+                            "and expectile without an intercept penalizes by raw mean square "
+                            "rather than centring it"
+                        )
+                    else:
+                        reason = f"and {kind} does not centre it"
                     add(
                         "warning",
                         "level_over_spread",
@@ -646,6 +732,15 @@ def _spec_findings(
             n = min(big["count"], small["count"])
             limit = uncentred[1]
             if ratio > limit and n > 1 and math.log(ratio) * math.sqrt(n - 1) >= SIGMAS:
+                can_standardize = kind in ("kalman", "sgd", "pa", "glm")
+                why = (
+                    "and glm without standardize penalizes every slope in raw units"
+                    if kind == "glm"
+                    else "and expectile without an intercept solves an uncentred system "
+                    "whose pivot floor is relative to the largest column"
+                    if kind == "expectile"
+                    else f"and {kind} takes one step for every column"
+                )
                 add(
                     "warning",
                     "scales_apart",
@@ -654,10 +749,9 @@ def _spec_findings(
                     ratio,
                     limit,
                     f"feature {big['column']!r} spreads {_fmt(ratio)} times as "
-                    f"wide as {small['column']!r} in {_who(g)}, and {kind} takes "
-                    "one step for every column, which costs it accuracy past "
-                    f"{_fmt(limit)}: divide each feature by its spread upstream"
-                    + (", or set standardize=True" if kind in ("kalman", "sgd", "pa") else ""),
+                    f"wide as {small['column']!r} in {_who(g)}, {why}, which costs it "
+                    f"accuracy past {_fmt(limit)}: divide each feature by its spread "
+                    "upstream" + (", or set standardize=True" if can_standardize else ""),
                 )
         # (7) a shared ridge as large as a feature's variance.
         model = resolved["model"]

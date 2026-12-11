@@ -7102,6 +7102,22 @@ pub fn all() -> Vec<Case> {
             Targets::GammaDraw(2),
             300
         ),
+        // PLAN 690: Student's t under coarse lattice `resolution = 1.0` keeps
+        // its expected Fisher information `I_h(theta)` cached in `TState::info`,
+        // while continuous `t` fixtures omit `info` and keep their exact bytes.
+        case!(
+            "dist_fit_t_resolution",
+            "DistFit",
+            DistFit,
+            DistFit::new(DistFitCfg {
+                resolution: Some(1.0),
+                ..dist_fit_t_cfg(None)
+            })
+            .unwrap(),
+            0,
+            Targets::HeavyTailed(2),
+            150
+        ),
         // A SARIMA(X) at fixed parameters over two targets: each target's
         // ring past its differencing's fill, with slots not observed (nulls,
         // zero weights, the clock's steps of 9) predicted through, and its

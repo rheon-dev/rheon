@@ -174,7 +174,7 @@ fn a_load_rebuilds_the_kept_factors_in_the_working_space() {
         saved.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
         loaded.iter().map(|v| v.to_bits()).collect::<Vec<_>>()
     );
-    let held = back.factors.kept.iter().flatten().count();
+    let held = back.factors.kept_slice().iter().flatten().count();
     assert!(held > 0);
     back.refactor();
     assert_eq!(spares(&back), 0, "the first rebuild's factors written over");

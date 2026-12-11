@@ -504,7 +504,7 @@ fn state_roundtrip_and_byte_identity_without_prior() {
     // 3. Damaged dynamic_prior shape is refused on restore.
     let mut damaged = mp.state();
     if let ModelState::EwRidge(ref mut m) = damaged.model {
-        m.dynamic_prior = Some(crate::model::Fit(vec![vec![1.0]]));
+        m.dynamic_prior = Some(Box::new(crate::model::Fit(vec![vec![1.0]])));
     }
     assert!(EwRidge::restore(&damaged).is_err());
 }

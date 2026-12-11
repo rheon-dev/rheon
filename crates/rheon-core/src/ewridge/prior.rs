@@ -1309,7 +1309,7 @@ impl EwRidge {
     /// prior is solved plainly.
     pub(super) fn solved_prior_weight(&self, j: usize) -> Option<f64> {
         let tau = self.cfg.prior_weight?;
-        let priors = self.dynamic_prior.as_deref().map(Vec::as_slice);
+        let priors = self.dynamic_prior.as_deref().map(|f| f.0.as_slice());
         valid_prior_of(priors, j, self.cfg.k_total()).map(|_| tau)
     }
 

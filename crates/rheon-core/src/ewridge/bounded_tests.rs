@@ -291,19 +291,31 @@ fn validation_refusals_and_corrupted_state_restore_rejections() {
         );
     }
     let bad_cases: [fn(&mut EwRidge); 4] = [
-        |m| m.cfg.constraint.as_mut().unwrap().lo = vec![0.0],
         |m| {
-            let c = m.cfg.constraint.as_mut().unwrap();
+            std::sync::Arc::make_mut(&mut m.cfg)
+                .constraint
+                .as_mut()
+                .unwrap()
+                .lo = vec![0.0]
+        },
+        |m| {
+            let c = std::sync::Arc::make_mut(&mut m.cfg)
+                .constraint
+                .as_mut()
+                .unwrap();
             c.lo = vec![0.8, 0.0];
             c.hi = vec![0.2, 1.0];
         },
         |m| {
-            let c = m.cfg.constraint.as_mut().unwrap();
+            let c = std::sync::Arc::make_mut(&mut m.cfg)
+                .constraint
+                .as_mut()
+                .unwrap();
             c.hi = vec![0.3, 0.3];
             c.sum = Some(1.0);
         },
         |m| {
-            m.cfg.constraints = Some(LinearConstraints {
+            std::sync::Arc::make_mut(&mut m.cfg).constraints = Some(LinearConstraints {
                 matrix: vec![vec![1.0, 1.0]],
                 rhs: vec![1.0],
             });

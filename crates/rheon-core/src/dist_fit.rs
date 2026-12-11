@@ -113,7 +113,8 @@
 //! everywhere.
 //!
 //! **State**, per target, in bytes: the moments' 32; the t's and the GED's
-//! 136 more, the skewed t's 192, Johnson's SU's and the NIG's 288; and,
+//! 136 more (plus 48 under lattice `resolution` for `t`'s cached information),
+//! the skewed t's 192, Johnson's SU's and the NIG's 288; and,
 //! for a family fitted by likelihood, its start's buffered rows until it
 //! starts, 16 a row, at most its share of `max_state_bytes`.
 
@@ -394,6 +395,7 @@ impl DistFitCfg {
                 | DistFamily::Gamma,
                 _,
             ) => 8 * (1 + 13 + 2),
+            (DistFamily::StudentT, true) => 8 * (1 + 22 + 3),
             (DistFamily::StudentT | DistFamily::Ged, _) => 8 * (1 + 16 + 3),
             (DistFamily::SkewT, _) => 8 * (1 + 23 + 4),
             (DistFamily::JohnsonSu | DistFamily::Nig, _) => 8 * (3 + 34 + 5),
@@ -1889,7 +1891,7 @@ impl OnlineModel for DistFit {
                     || !(m.w_sum.is_finite() && m.w_sum >= 0.0)
                     || m.fit.iter().any(|f| f.k() != 1)
                     || m.t.len() != n_t
-                    || !m.t.iter().all(TFit::sound)
+                    || !m.t.iter().all(|t| t.sound(has_res))
                     || m.skewt.len() != n_skewt
                     || !m.skewt.iter().all(SkewTFit::sound)
                     || m.ged.len() != n_ged

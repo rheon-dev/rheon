@@ -554,3 +554,30 @@ class ClassMetrics:
     def bins(
         self,
     ) -> list[tuple[int, float, float, int, float, float | None, float | None, float | None]]: ...
+
+class GwRunner:
+    """Private streaming Giacomini-White HAC runner."""
+
+    def __init__(
+        self,
+        n_exog: int,
+        lags: int,
+        instrument_lags: int,
+        horizon: int,
+        lam: float,
+    ) -> None: ...
+    def step_per_row(
+        self,
+        d: pl.Series,
+        exogs: list[pl.Series],
+        min_samples: int,
+        out_name: str,
+        gids: pl.Series | None = None,
+    ) -> pl.Series: ...
+    def step_summary(
+        self,
+        d: pl.Series,
+        exogs: list[pl.Series],
+        gids: pl.Series | None = None,
+    ) -> None: ...
+    def summary(self, min_samples: int) -> list[tuple[int, int, float | None]]: ...

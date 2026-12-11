@@ -53,7 +53,7 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
     if regenerating() {
         return;
     }
-    const FORMS: [(&str, &[&str]); 406] = [
+    const FORMS: [(&str, &[&str]); 409] = [
         // `pca`'s fourth moments along its directions, the kurtosis its gap
         // test is scaled by (PLAN 584 M19-6).
         ("pca", &["model", "StreamPca", "fourth"]),
@@ -1295,7 +1295,33 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
             "dist_fit_gamma_resolution",
             &["model", "DistFit", "fit2", "0", "fit", "theta"],
         ),
+        // PLAN 690: Student's t under lattice `resolution` caches `I_h(theta)`
+        // in `TState::info` (absent on continuous `t`).
+        (
+            "dist_fit_t_resolution",
+            &["model", "DistFit", "cfg", "resolution"],
+        ),
+        (
+            "dist_fit_t_resolution",
+            &["model", "DistFit", "t", "0", "fit", "info"],
+        ),
+        (
+            "dist_fit_t_resolution",
+            &["model", "DistFit", "t", "1", "fit", "info"],
+        ),
     ];
+    // Continuous `t` omits the optional lattice `info` cache (PLAN 690).
+    {
+        let f = frozen::ALL
+            .iter()
+            .find(|f| f.name == "dist_fit_t")
+            .expect("dist_fit_t");
+        let v = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
+        assert!(
+            at(&v, &["model", "DistFit", "t", "0", "fit", "info"]).is_none(),
+            "dist_fit_t: continuous t must omit TState::info"
+        );
+    }
     // Capped Hoeffding tree fixtures hold at least one cap-deactivated leaf.
     {
         let f = frozen::ALL

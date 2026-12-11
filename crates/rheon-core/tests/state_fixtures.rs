@@ -364,6 +364,13 @@ use rheon_core::{MIN_SCHEMA_VERSION, ModelState, SCHEMA_VERSION, State};
 /// ridge at `tau = 0.8`, so none converts to the current bytes. The form
 /// without an intercept is the case `expectile_ridge_no_intercept`.
 ///
+/// Also 72 kept since 73 (PLAN 690): `dist_fit`'s Student's t under lattice
+/// `resolution` caches its expected Fisher information `I_h(theta)` in
+/// `TState::info`, written only under `resolution`. Every kept 72 `t` state is
+/// continuous (`resolution = None`), so each loads with `info = None`,
+/// continues to the bit, and converts to the current bytes exactly; the cached
+/// lattice form is the case `dist_fit_t_resolution`.
+///
 /// The kept schemas, each a `v<N>/` directory found beside the current set.
 fn previous() -> Vec<u32> {
     frozen::PREVIOUS_SETS.iter().map(|(s, _)| *s).collect()

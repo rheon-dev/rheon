@@ -636,26 +636,14 @@ ORDER_RTOL = 1e-12
 #: ``glm``'s refit once stopped at a step of 1e-11, so the order of the
 #: features picked which point just inside that tolerance it stopped at:
 #: 3.5e-9 on ``pred`` at the worst of 50 seeds (2026-11-21). It now runs to
-#: its rounding, and every seed agreed to under 1e-14 (2026-11-22) until
-#: ``standardize=True`` became its default (see below, 2026-12-10).
+#: its rounding, and after PLAN 691 (unheld intercept re-solve and variance-
+#: inflation gating under ``standardize=True``), every seed agrees to under
+#: 1.1e-14 (worst of 200 seeds; seed 41 1.3e-15 against 2.6e-11 before),
+#: returning ``glm`` to the default ``ORDER_RTOL = 1e-12``.
 #: ``ar`` least squares (ridge 0): its first fits read a system just past
 #: definite, whose solve carries a reordered sum's last bits further, 2.0e-12
 #: at the worst seed (16, 2026-11-23).
-#: ``glm`` under ``standardize=True`` (the default) at seed 41: its first
-#: rows (counts 0, 2, 4, 6) are fitted with a slope penalty of ``ridge`` times
-#: the spread of four rows, which is small, so the Poisson fit is all but
-#: unpenalized and ill-conditioned (predictions of 115 and 7929 on rows 4
-#: and 5, down to 1e-11 of themselves by row 62). The features reversed move
-#: ``pred_y`` by 2.6e-11 there (Linux CI and macOS arm64 alike) and no other
-#: of 60 seeds by more than 3.8e-14. That is the problem's conditioning, not
-#: a dependence on the order: the same seed's input rounded by one ulp
-#: (``x * (1 +- 2**-52)``, 5 draws, order kept) moves ``pred_y`` by up to
-#: 3.1e-11, as much as the reversal, where ``standardize=False`` moves 1.2e-15
-#: under the same perturbation and the reversal. No exact evaluation of
-#: those early rows was made (the rows' fit is the bank's own recursion, which
-#: no closed form restates); the one-ulp perturbation is the yardstick.
-#: About four times the worst seed.
-ORDER_RTOL_BY_KIND = {"lasso": 1e-10, "quantile": 2e-11, "ar": 1e-11, "glm": 1e-10}
+ORDER_RTOL_BY_KIND = {"lasso": 1e-10, "quantile": 2e-11, "ar": 1e-11}
 #: ``lasso``'s descent visits the features in the order given and stops at
 #: its sweep cap (100) or its tolerance, so at its defaults the order picks
 #: which unconverged point a solve returns: 4.6e-4 relative on ``pred`` at
