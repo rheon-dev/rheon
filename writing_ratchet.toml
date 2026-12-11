@@ -696,6 +696,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [messages."crates/rheon-core/src/gramfit/shard_merge.rs"]
 
+[messages."crates/rheon-core/src/gramfit/shard_merge/open.rs"]
+
 [messages."crates/rheon-core/src/hat.rs"]
 
 [messages."crates/rheon-core/src/hat/classifier.rs"]
@@ -1053,6 +1055,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 [vocabulary."crates/rheon-core/src/glm.rs#messages"]
 
 [vocabulary."crates/rheon-core/src/gramfit/shard_merge.rs#messages"]
+
+[vocabulary."crates/rheon-core/src/gramfit/shard_merge/open.rs#messages"]
 
 [vocabulary."crates/rheon-core/src/hat.rs#messages"]
 

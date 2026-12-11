@@ -80,3 +80,51 @@ def test_the_readme_the_how_to_the_map_and_llms_txt_link_the_page():
     assert "](../GRAM.md)" in how_to.read_text(encoding="utf-8")
     assert "](GRAM.md)" in (REPO / "docs" / "README.md").read_text(encoding="utf-8")
     assert "docs/GRAM.md" in (REPO / "llms.txt").read_text(encoding="utf-8")
+
+
+def test_blocks_pooled_in_one_fixed_order_give_the_same_bits_from_any_workers():
+    """The page's advice on reproducible pooling (PLAN 528): fix the blocks,
+    keep one Gram each, pool them in one call in one fixed order. Two workers
+    that each learn half the blocks give the bits of one worker that learns
+    them all; another split of the same rows moves the last bits, as one pass
+    fed its rows in another order does, and both stay within 1e-12."""
+    import numpy as np
+    import polars as pl
+
+    rng = np.random.default_rng(528)
+    n, blocks = 3000, 12
+    x0, x1 = rng.normal(size=n), rng.normal(size=n)
+    df = pl.DataFrame(
+        {
+            "block": rng.integers(0, blocks, size=n),
+            "x0": x0,
+            "x1": 0.6 * x0 + 0.8 * x1,
+            "y": 1.0 + 1.5 * x0 - 0.8 * x1 + 0.2 * rng.normal(size=n),
+        }
+    )
+    spec = rp.spec.ewridge(
+        "r", targets=["y"], features=["x0", "x1"], group="block", half_life=float("inf")
+    )
+
+    def grams(frame: pl.DataFrame) -> list:
+        bank = rp.ModelBank([spec])
+        bank.fit_predict(frame)
+        return bank.gram("r")
+
+    def pooled(parts: list) -> rp.gram.Gram:
+        return rp.gram.merge(sorted(parts, key=lambda g: g["group"]))
+
+    def bits(g: rp.gram.Gram) -> bytes:
+        return np.asarray(g["comoments"], dtype=float).tobytes()
+
+    one = pooled(grams(df))
+    workers = grams(df.filter(pl.col("block") < 5)) + grams(df.filter(pl.col("block") >= 5))
+    assert bits(pooled(workers)) == bits(one)
+
+    whole = np.asarray(one["comoments"], dtype=float)
+    # Another split of the same rows: blocks by row parity.
+    other = pooled(grams(df.with_columns(block=pl.int_range(pl.len()) % 2)))
+    shuffled = grams(df.sample(fraction=1.0, shuffle=True, seed=1).with_columns(block=pl.lit(0)))
+    for g in (other, pooled(shuffled)):
+        assert bits(g) != bits(one)
+        np.testing.assert_allclose(np.asarray(g["comoments"], dtype=float), whole, rtol=1e-12)
