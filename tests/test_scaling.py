@@ -72,9 +72,47 @@ def _specs(n: int) -> list[dict[str, Any]]:
 
 # Windows counts process CPU time in 15.6 ms ticks (though it reports a
 # 100 ns resolution), so a run shorter than a tick reads as 0 and a ratio of
-# two of them divides by zero; there the wall clock, whose ticks are under a
-# microsecond, is the finer measure.
-_CLOCK = time.perf_counter if sys.platform == "win32" else time.process_time
+# two of them divides by zero. The wall clock is fine enough, but it counts
+# the time a run waits for a core too: on a CI runner shared with three test
+# workers the bank's case of one spec at 4 rows a call read 8.5 against a
+# linear 4 there, where the same case read 4.5 in CPU time on a Mac at a
+# load of 45. The CPU cycles the process's threads have used
+# (`QueryProcessCycleTime`) are a CPU measure without the tick, scaled to
+# seconds by a rate read once against the wall clock (a constant: every
+# check reads a ratio). Where they too step coarsely, the wall clock.
+_CLOCK: Callable[[], float] = time.process_time
+if sys.platform == "win32":
+    import ctypes
+    from ctypes import wintypes
+
+    _kernel32 = ctypes.WinDLL("kernel32")
+    _kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+    _kernel32.QueryProcessCycleTime.argtypes = [wintypes.HANDLE, ctypes.POINTER(ctypes.c_ulonglong)]
+    _kernel32.QueryProcessCycleTime.restype = wintypes.BOOL
+
+    def _cycles() -> float:
+        n = ctypes.c_ulonglong()
+        if not _kernel32.QueryProcessCycleTime(_kernel32.GetCurrentProcess(), ctypes.byref(n)):
+            raise OSError("QueryProcessCycleTime failed")
+        return float(n.value)
+
+    def _cycle_clock() -> Callable[[], float]:
+        """The cycles as seconds, or the wall clock where the cycles step
+        by more than 10 us or do not count at all."""
+        c0, t0 = _cycles(), time.perf_counter()
+        steps: list[float] = []
+        last = c0
+        while time.perf_counter() - t0 < 0.05:
+            now = _cycles()
+            if now != last:
+                steps.append(now - last)
+                last = now
+        hz = (_cycles() - c0) / (time.perf_counter() - t0)
+        if hz <= 0.0 or not steps or min(steps) / hz > 1e-5:
+            return time.perf_counter
+        return lambda: _cycles() / hz
+
+    _CLOCK = _cycle_clock()
 
 #: A reading must span this many ticks of the clock to be a measure.
 MIN_TICKS = 10
