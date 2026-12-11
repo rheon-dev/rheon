@@ -228,7 +228,7 @@ Validate any standard-error configuration on simulated zero-slope streams matchi
 | `se_coef_hac` close to `se_coef` | negligible serial correlation across the tested lags | read either estimator |
 | `se_coef_hac` several times `se_coef` | residuals are serially correlated (typical of forward-looking targets) | use `se_coef_hac` |
 | `se_coef_cluster` several times `se_coef` | residuals share session-level shocks | use `se_coef_cluster` |
-| `ReadinessWarning` reporting horizon 0 | the spec uses both `clock` and `embargo` without `horizon_rows` | pass `horizon_rows=` set to the target horizon in rows |
+| `ReadinessWarning` saying `ljung_box is null` | the spec uses both `clock` and `embargo` without `horizon_rows`, so the horizon is a span of the clock, which Ljung and Box's test has no form for | pass `horizon_rows=` where the target looks ahead a count of rows, or `horizon_span=0` where it does not look ahead |
 | `ReadinessWarning` reporting lags capped at 64 | the horizon inferred from `embargo` exceeds 32 rows | pass explicit `horizon_rows=` (which allocates `2 × horizon_rows` lags) or set `robust_se_lags` directly |
 
 To test whether residuals actually violate homoskedasticity or independence first, enable `emit_specification=True` in [Find what a model misses](find-what-the-model-misses.md); for Bayesian posterior parameter uncertainty on drifting coefficients, switch to [`kalman`](../models/regression.md#kalman--random-walk-β-dynamic-linear-model) with `emit_se_coef=True`.

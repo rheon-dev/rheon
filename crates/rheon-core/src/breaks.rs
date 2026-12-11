@@ -163,6 +163,13 @@ pub struct Breaks {
     g1: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     gz: Option<f64>,
+    /// Under a horizon on the clock, the Bartlett kernel in time over the
+    /// three channels `ω t`, `ω (z² − 1)` and, on a quantile fit, `ω z`: its
+    /// lag sums stand where `Σ_l (1 − l/(L+1)) P_l` stands under a horizon of
+    /// rows (module docs, [`crate::ClockKernel`]). Absent otherwise, which
+    /// writes nothing of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    clock: Option<Box<crate::ClockKernel>>,
 }
 
 fn is_zero(v: &usize) -> bool {
@@ -186,6 +193,46 @@ impl Breaks {
         }
     }
 
+    /// Sums whose denominators read the Bartlett kernel in time at
+    /// bandwidth `bandwidth` (`2 H` for a look-ahead `H` of clock;
+    /// `bandwidth_ns` its exact nanoseconds), its ring held to `cap_bytes`.
+    pub fn with_clock(bandwidth: f64, bandwidth_ns: Option<i128>, cap_bytes: u64) -> Self {
+        Self {
+            g1: Some(0.0),
+            clock: Some(Box::new(crate::ClockKernel::new(
+                bandwidth,
+                bandwidth_ns,
+                3,
+                false,
+                cap_bytes,
+            ))),
+            ..Self::default()
+        }
+    }
+
+    /// The clock ring, under a horizon on the clock.
+    pub fn clock(&self) -> Option<&crate::ClockKernel> {
+        self.clock.as_deref()
+    }
+
+    /// The clock ring, mutably.
+    pub fn clock_mut(&mut self) -> Option<&mut crate::ClockKernel> {
+        self.clock.as_deref_mut()
+    }
+
+    /// The next row's place on the clock, for a row of weight above 0: read
+    /// only under a horizon on the clock.
+    pub fn hand_clock(&mut self, d_clock: f64, stamp: Option<crate::Stamp>) {
+        if let Some(c) = self.clock.as_deref_mut() {
+            c.hand(d_clock, stamp);
+        }
+    }
+
+    /// Whether the variance reads lags, of rows or of the clock.
+    fn keeps_lags(&self) -> bool {
+        self.lags > 0 || self.clock.is_some()
+    }
+
     /// The same, whose CUSUM sums a quantile fit's indicators where `on`
     /// (task 232 (6)); under lags it then keeps the residuals' lag products
     /// beside the indicators' (review round 7, A-2).
@@ -194,7 +241,7 @@ impl Breaks {
         let kept = if on { self.lags } else { 0 };
         self.pz = vec![0.0; kept];
         self.ringz.clear();
-        self.gz = (kept > 0).then_some(0.0);
+        self.gz = (on && self.keeps_lags()).then_some(0.0);
         self
     }
 
@@ -234,6 +281,22 @@ impl Breaks {
     /// finite sums, the weights' and the squares' not negative, a product
     /// per lag and no more scores than lags.
     pub fn has_shape(&self, lags: usize) -> bool {
+        self.clock.is_none() && self.sums_have_shape(lags)
+    }
+
+    /// Whether a restored accumulator can be read and folded under the
+    /// kernel in time at `(bandwidth, bandwidth_ns)`; its cap is set after.
+    pub fn has_shape_clock(&self, bandwidth: f64, bandwidth_ns: Option<i128>) -> bool {
+        self.g1.is_some()
+            && self.gz.is_some() == self.indicator
+            && self
+                .clock
+                .as_ref()
+                .is_some_and(|c| c.has_shape(bandwidth, bandwidth_ns, 3, false))
+            && self.sums_have_shape(0)
+    }
+
+    fn sums_have_shape(&self, lags: usize) -> bool {
         self.lags == lags
             && self.p1.len() == lags
             && self.p2.len() == lags
@@ -245,10 +308,10 @@ impl Breaks {
             && self.c2 >= 0.0
             && self
                 .g1
-                .is_none_or(|g| g.is_finite() && g >= 0.0 && self.lags > 0)
+                .is_none_or(|g| g.is_finite() && g >= 0.0 && self.keeps_lags())
             && self
                 .gz
-                .is_none_or(|g| g.is_finite() && g >= 0.0 && self.residual_lags() > 0)
+                .is_none_or(|g| g.is_finite() && g >= 0.0 && self.indicator && self.keeps_lags())
             && self
                 .p1
                 .iter()
@@ -302,6 +365,9 @@ impl Breaks {
             .chain(&mut self.ring2)
             .chain(&mut self.ringz)
             .for_each(|v| *v *= lam);
+        if let Some(c) = self.clock.as_deref_mut() {
+            c.age(lam);
+        }
     }
 
     /// The rows behind this one are no longer adjacent to it -- a capped gap
@@ -310,6 +376,9 @@ impl Breaks {
         self.ring1.clear();
         self.ring2.clear();
         self.ringz.clear();
+        if let Some(c) = self.clock.as_deref_mut() {
+            c.clear_lags();
+        }
     }
 
     /// The studentized residual of a recursive residual `v` against the
@@ -355,6 +424,18 @@ impl Breaks {
             self.studentized(v)
                 .filter(|z| (w.max(w_slow) * z * z * z * z).is_finite())
         };
+        // Under the clock's ring a row that would pass its cap is refused
+        // before anything moves (the ring's [`crate::ClockKernel::admits`]).
+        let folds = v.is_finite()
+            && w > 0.0
+            && (self.vq + w * v * v).is_finite()
+            && (z.is_some() || (self.indicator && c.is_some()));
+        if folds
+            && let Some(ring) = self.clock.as_deref_mut()
+            && !ring.admits()
+        {
+            return;
+        }
         self.age(lam);
         if !(v.is_finite() && w > 0.0 && (self.vq + w * v * v).is_finite()) {
             return;
@@ -406,9 +487,41 @@ impl Breaks {
                 self.ringz.truncate(self.lags);
             }
         }
+        if let Some(ring) = self.clock.as_deref_mut() {
+            let u1 = term.map_or(0.0, |t| w * t);
+            let u2 = z.map_or(0.0, |z| w * (z * z - 1.0));
+            let uz = if self.indicator {
+                z.map_or(0.0, |z| w * z)
+            } else {
+                0.0
+            };
+            if term.is_some() || z.is_some() {
+                if let Some(g) = self.g1.as_mut() {
+                    *g += u1 * u1;
+                }
+                if let Some(g) = self.gz.as_mut() {
+                    *g += uz * uz;
+                }
+                ring.fold(&[u1, u2, uz]);
+            }
+        }
         self.v1 += w;
         self.v2 += w * w;
         self.vq += w * v * v;
+    }
+
+    /// The lag part of channel `c`'s long-run variance: the clock ring's
+    /// kernel-weighted sum, else Bartlett's over the rows' lag products
+    /// (`P1`, `P2`, `PZ` for `c` = 0, 1, 2).
+    fn lag_sum(&self, c: usize) -> f64 {
+        if let Some(ring) = &self.clock {
+            return ring.lagged()[c];
+        }
+        self.bartlett(match c {
+            0 => &self.p1,
+            1 => &self.p2,
+            _ => &self.pz,
+        })
     }
 
     /// The CUSUM's `Σ ω²`: of the indicators on a quantile fit, else of the
@@ -432,7 +545,7 @@ impl Breaks {
     /// `None` before the first term. Where the lag products leave that at or
     /// below 0 it is the terms' own lag 0's ([`Self::long_run_of`]).
     pub fn long_run(&self) -> Option<f64> {
-        Self::long_run_of(self.cusum_s2(), self.lag0(), self.bartlett(&self.p1))
+        Self::long_run_of(self.cusum_s2(), self.lag0(), self.lag_sum(0))
     }
 
     /// The studentized residuals' long-run variance over their short-run
@@ -449,7 +562,7 @@ impl Breaks {
         if !self.indicator {
             return self.long_run();
         }
-        Self::long_run_of(self.s2, self.lag0_residuals(), self.bartlett(&self.pz))
+        Self::long_run_of(self.s2, self.lag0_residuals(), self.lag_sum(2))
     }
 
     /// `1 + 2 Σ_l (1 − l/(L+1)) P_l / S2`, the null's lag 0, where that is
@@ -492,7 +605,7 @@ impl Breaks {
             return None;
         }
         let excess = self.z4 / self.w4 - 1.0;
-        let var = r * (excess * self.s2 + 2.0 * self.bartlett(&self.p2));
+        let var = r * (excess * self.s2 + 2.0 * self.lag_sum(1));
         (excess > 0.0 && var > 0.0).then(|| (self.z2 - self.s1) / var.sqrt())
     }
 
@@ -4900,5 +5013,43 @@ mod review_2026_11_23_diag8 {
             ok.update_aged(1e75, 1.0, (1.0, 1.0), None);
             assert_eq!(ok.s1, before.0 + 1.0);
         }
+    }
+
+    /// On a unit clock the kernel in time at `B = 2H` weighs lag `l` at
+    /// `1 - l / B`: Newey and West's at `B - 1` lags. The ring and the lag
+    /// sums keep their sums in other orders, so the two agree to rounding,
+    /// under a decay, uneven weights and zeros (a row of weight 0 is handed
+    /// no place on the clock, so it is in neither).
+    #[test]
+    fn on_a_unit_clock_the_kernel_in_time_is_newey_and_wests_at_b_minus_1_lags() {
+        let h = 3usize;
+        let mut lags = Breaks::with_lags(2 * h - 1);
+        let mut clock = Breaks::with_clock((2 * h) as f64, None, u64::MAX);
+        let mut s = 11u64;
+        let mut t = 0.0;
+        let close = |a: Option<f64>, b: Option<f64>| match (a, b) {
+            (Some(a), Some(b)) => (a - b).abs() <= 1e-11 * a.abs().max(1.0),
+            (a, b) => a.is_none() && b.is_none(),
+        };
+        for i in 0..400 {
+            let v = 2.0 * lcg(&mut s) + 0.5 * lcg(&mut s);
+            let w = if i % 9 == 4 { 0.0 } else { 1.0 + lcg(&mut s) };
+            if w > 0.0 {
+                clock.hand_clock(if i == 0 { 0.0 } else { 1.0 }, Some(crate::Stamp::from(t)));
+                t += 1.0;
+            }
+            lags.update(v, 0.99, w, None);
+            clock.update(v, 0.99, w, None);
+            assert!(close(lags.cusum(1.0), clock.cusum(1.0)), "row {i}");
+            assert!(close(lags.cusum_sq(1.0), clock.cusum_sq(1.0)), "row {i}");
+            assert!(close(lags.long_run(), clock.long_run()), "row {i}");
+            assert!(
+                close(lags.long_run_residuals(), clock.long_run_residuals()),
+                "row {i}"
+            );
+        }
+        assert!(clock.cusum(1.0).is_some());
+        assert!(clock.has_shape_clock((2 * h) as f64, None));
+        assert!(!clock.has_shape(0) && !clock.has_shape_clock(5.0, None));
     }
 }

@@ -264,13 +264,13 @@ class ReadinessWarning(RheonWarning, UserWarning):
       falls on each row without it. Its message says so, with the ceiling
       the floor would have if every row carried the target, where that
       ceiling is below the floor.
-    - **A diagnostic has no horizon.** A spec with a ``clock`` and an
-      ``embargo`` but no ``horizon_rows`` has a diagnostic that reads the
-      target's horizon (``emit_calibration``, ``emit_breaks``,
-      ``emit_specification`` or ``emit_robust_se``). There ``embargo`` is in
-      clock units, so the horizon is 0, and a target that looks ahead flags
-      the test on most rows. The message names ``horizon_rows``, once per
-      diagnostic, on the bank's first learning call.
+    - **A diagnostic has no horizon on the clock.** A spec with a
+      ``clock`` and an ``embargo`` reads its horizon as a span of the clock,
+      ``horizon_span``, and ``ljung_box`` has no form for a span: it is
+      null, and the message names ``horizon_rows`` and ``horizon_span=0``.
+      A spec with ``label_clock`` and no ``embargo`` has no horizon of its
+      own, since each label comes when it comes: the message names
+      ``horizon_span``. Each comes once, on the bank's first learning call.
     - **The Newey-West lags were capped at 64.** Without a clock,
       ``embargo`` is in rows and gives the horizon. A diagnostic that reads
       the horizon takes twice the horizon in Newey-West lags, and at most 64

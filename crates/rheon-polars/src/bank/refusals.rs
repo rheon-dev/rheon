@@ -255,6 +255,16 @@ pub(crate) fn over_state_cap_message(
             format!("the rows it holds until their labels are known ({why})"),
             shorten,
         )
+    } else if owner == crate::stream::StateCapOwner::CalibrationClock
+        && spec.diagnostic_clock_ring_count() > 0
+    {
+        let h = spec
+            .clock_horizon()
+            .map_or_else(String::new, |h| format!(" ({h})"));
+        (
+            format!("the diagnostics' residuals inside twice the horizon on the clock{h}"),
+            "Give horizon_rows, or a shorter horizon_span",
+        )
     } else if owner == crate::stream::StateCapOwner::CalibrationClock {
         let emb = spec
             .embargo

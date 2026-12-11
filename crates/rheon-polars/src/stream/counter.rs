@@ -568,7 +568,7 @@ impl Stream {
         }
         for ch in &self.persisted.checks {
             if let Some((with, _)) = ch.calibration_over_cap() {
-                return Some(one("the calibration's clock rings", with, ch.clock_bytes()));
+                return Some(one(ch.clock_rings_words(), with, ch.clock_bytes()));
             }
             if let Some((with, _)) = ch.ks_over_cap() {
                 return Some(one("the feature KS rings", with, ch.ks_bytes()));

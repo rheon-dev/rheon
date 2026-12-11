@@ -118,6 +118,8 @@ class CommonKwargs(TypedDict, total=False):
     specification_half_life: float | Duration | None
     ljung_box_lags: int | None
     horizon_rows: int | None
+    horizon_span: float | Duration | None
+    robust_se_span: float | Duration | None
     emit_tails: bool
     tails_half_life: float | Duration | None
     emit_influence: bool

@@ -104,11 +104,7 @@ impl Spec {
         } else {
             0
         };
-        let slots = if self.uses_calibration_clock_hac() {
-            self.calibration_clock_slot_count()
-        } else {
-            0
-        };
+        let slots = self.clock_ring_count();
         let held = u64::from(self.holds_rows() && self.held_rows_part().is_none());
         // Each instance's clock-form feature KS rings.
         let ks = if self.feature_ks_clocked() {
@@ -137,7 +133,7 @@ impl Spec {
         let left = cap.saturating_sub(settings).saturating_sub(allotments);
         let empty = rings
             .saturating_mul(rheon_core::CONFORMAL_P_FIXED_BYTES)
-            .saturating_add(slots.saturating_mul(self.calibration_clock_fixed_bytes()));
+            .saturating_add(self.clock_ring_fixed_bytes());
         let build = models.then(|| (left.saturating_sub(empty) / instances).max(1));
         Some(Counter {
             cap: left,
@@ -191,8 +187,8 @@ impl Spec {
         if self.conformal_p_clocked() {
             rest.push("the conformal p-value rings".into());
         }
-        if self.uses_calibration_clock_hac() {
-            rest.push("the calibration's clock rings".into());
+        if self.clock_ring_count() > 0 {
+            rest.push(self.clock_rings_words().into());
         }
         if self.feature_ks_clocked() {
             rest.push("the feature KS rings".into());

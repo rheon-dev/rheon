@@ -1361,6 +1361,8 @@ def _common(
     specification_half_life: float | Duration | None = None,
     ljung_box_lags: int | None = None,
     horizon_rows: int | None = None,
+    horizon_span: float | Duration | None = None,
+    robust_se_span: float | Duration | None = None,
     emit_tails: bool = False,
     tails_half_life: float | Duration | None = None,
     emit_influence: bool = False,
@@ -1475,6 +1477,10 @@ def _common(
     # is refused as `emit_clocks=1` is.
     if emit_target_weight is not False:
         spec["emit_target_weight"] = emit_target_weight
+    if horizon_span is not None:
+        spec["horizon_span"] = horizon_span
+    if robust_se_span is not None:
+        spec["robust_se_span"] = robust_se_span
     if emit_arch_lm is not False:
         spec["emit_arch_lm"] = emit_arch_lm
     if arch_lm_lags is not None:

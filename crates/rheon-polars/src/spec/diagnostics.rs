@@ -520,27 +520,11 @@ impl Spec {
     /// `horizon_rows`: `B = 2 * embargo` in clock units (and exact nanoseconds
     /// on temporal durations).
     pub fn calibration_clock_bandwidth(&self) -> Option<(f64, Option<i128>)> {
-        if !self.emit_calibration
-            || self.model.predicts_no_target()
-            || self.clock.is_none()
-            || self.horizon_rows.is_some()
-        {
+        if !self.emit_calibration || self.model.predicts_no_target() {
             return None;
         }
-        let emb = self.embargo.as_ref()?;
-        let v = emb.value();
-        if !(v.is_finite() && v > 0.0) {
-            return None;
-        }
-        let bw = 2.0 * v;
-        if !(bw.is_finite() && bw > 0.0) {
-            return None;
-        }
-        let bw_ns = match emb {
-            Span::Duration(d) => i128::from(d.nanos).checked_mul(2).filter(|&n| n > 0),
-            Span::Units(_) => None,
-        };
-        Some((bw, bw_ns))
+        // `2 * horizon_span`, which is `embargo` unless set.
+        self.clock_bandwidth()
     }
 
     /// Whether `emit_calibration` uses a clock-duration Newey-West Bartlett
@@ -567,7 +551,8 @@ impl Spec {
         if let Some(c) = self.counter() {
             return c.cap.max(self.calibration_clock_fixed_bytes());
         }
-        let n_slots = self.calibration_clock_slot_count().max(1);
+        // The diagnostics' clock rings share the calibration's part.
+        let n_slots = self.clock_ring_count().max(1);
         self.calibration_clock_cap_bytes() / n_slots
     }
 
@@ -587,23 +572,7 @@ impl Spec {
     /// `emit_calibration` infers a clock-duration Bartlett kernel over
     /// `2 * embargo` directly and needs no notice.
     pub fn horizon_notices(&self) -> Vec<String> {
-        if self.clock.is_none() || self.embargo.is_none() || self.horizon_rows.is_some() {
-            return Vec::new();
-        }
-        let cal_clock = self.uses_calibration_clock_hac();
-        self.horizon_readers()
-            .into_iter()
-            .filter(|(name, _)| !(cal_clock && *name == "emit_calibration"))
-            .map(|(name, what)| {
-                format!(
-                    "{name} reads the target's horizon -- the rows a look-ahead target's \
-                     residuals overlap -- and on a clock column it cannot be read from embargo, \
-                     which is in clock units, so it is 0: under a horizon {what}, and without it \
-                     a target that looks ahead flags the test on most rows. Give horizon_rows, \
-                     the rows the target looks ahead (0 if it does not; docs/DIAGNOSTICS.md)."
-                )
-            })
-            .collect()
+        self.clock_horizon_notices()
     }
 
     /// The level a quantile fit predicts -- `quantile`'s, or `sgd`'s under
@@ -685,6 +654,7 @@ impl Spec {
             || (self.emit_robust_se && self.has_robust_se())
             || self.has_feature_ks()
             || self.uses_calibration_clock_hac()
+            || self.clock_ring_count() > 0
             || self.emit_arch_lm
             || self.emit_white
             || self.holds_rows()
@@ -904,8 +874,8 @@ impl Spec {
         if self.emit_conformal_p {
             parts.push(("conformal p-value rings", 1));
         }
-        if self.uses_calibration_clock_hac() {
-            parts.push(("the calibration's clock rings", 1));
+        if self.clock_ring_count() > 0 {
+            parts.push((self.clock_rings_words(), 1));
         }
         if self.feature_ks_clocked() {
             parts.push(("the feature KS rings", 1));
@@ -1100,6 +1070,15 @@ impl Spec {
         let slot_bytes = rheon_core::Sandwich::state_bytes(k, intercept, lags, types.as_deref())
             .saturating_add(if self.robust_se_quantile().is_some() {
                 rheon_core::Sandwich::quantile_density_bytes()
+            } else {
+                0
+            })
+            .saturating_add(if self.robust_se_bandwidth().is_some() {
+                // The bucket sums on the clock: `M d + d²` numbers.
+                rheon_core::ClockBuckets::bytes_for(
+                    k + usize::from(intercept),
+                    rheon_core::CLOCK_HAC_BUCKETS,
+                )
             } else {
                 0
             });
@@ -1303,18 +1282,31 @@ impl Spec {
     /// Validate the fixed-size floor of clocked-embargo calibration HAC rings
     /// against `max_state_bytes`.
     pub(super) fn check_calibration_clock_hac(&self, no: &mut rheon_core::Refusals) {
-        if !self.uses_calibration_clock_hac() {
+        if self.clock_ring_count() == 0 {
             return;
         }
         let cap = self.calibration_clock_cap_bytes();
         if cap > 0 && cap <= rheon_core::STATE_BYTES_CEILING {
-            let n_slots = self.calibration_clock_slot_count().max(1);
-            let fixed = n_slots.saturating_mul(self.calibration_clock_fixed_bytes());
+            let n_slots = self.clock_ring_count().max(1);
+            let fixed = self.clock_ring_fixed_bytes();
             if fixed > cap {
+                let (what, holds, unit) = if self.diagnostic_clock_ring_count() == 0 {
+                    (
+                        "emit_calibration with a clocked embargo",
+                        "holds",
+                        "slot(s)",
+                    )
+                } else {
+                    (
+                        "the diagnostics under a horizon on the clock",
+                        "hold",
+                        "ring(s)",
+                    )
+                };
                 no.refuse(format!(
-                    "spec {:?}: emit_calibration with a clocked embargo holds {fixed} fixed bytes \
-                     a group across {n_slots} slot(s), past max_state_bytes of {cap}. Give \
-                     horizon_rows, or raise max_state_bytes (at most 64 MiB).",
+                    "spec {:?}: {what} {holds} {fixed} fixed bytes a group across {n_slots} \
+                     {unit}, past max_state_bytes of {cap}. Give horizon_rows, or raise \
+                     max_state_bytes (at most 64 MiB).",
                     self.name
                 ));
             }

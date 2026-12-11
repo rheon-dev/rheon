@@ -19,8 +19,9 @@
 //! [`crate::ChunkOut::checks`], [`value_names`]' count of them per slot.
 
 use rheon_core::{
-    ArchLm, Breaks, Calibration, Coverage, Decay, FeatureHealth, FeatureHealthKs, Influence,
-    RobustSeType, Sandwich, Specification, Spiegelhalter, Stamp, Tails, TwinFit, WhiteTest,
+    ArchLm, Breaks, Calibration, ClockKernel, Coverage, Decay, FeatureHealth, FeatureHealthKs,
+    Influence, RobustSeType, Sandwich, Specification, Spiegelhalter, Stamp, Tails, TwinFit,
+    WhiteTest,
 };
 use serde::{Deserialize, Serialize};
 
@@ -126,8 +127,9 @@ pub struct CheckCfg {
     tails: Decay,
     influence: Decay,
     health: Decay,
-    /// Newey and West's lags, `0` for HC0 alone.
-    lags: usize,
+    /// Whether `se_coef_hac` is written: Newey and West's lags, or a
+    /// bandwidth on the clock ([`Spec::robust_se_hac`]).
+    hac: bool,
     /// The diagnostics' own Newey-West lags under a horizon, `0` without
     /// one ([`Spec::nw_lags`]; task 232 (3)).
     nw: usize,
@@ -202,7 +204,7 @@ impl CheckCfg {
                 model,
                 Spec::memory_multiple("feature_health_half_life"),
             ),
-            lags: spec.robust_se_lags_or_default(),
+            hac: spec.robust_se_hac(),
             nw: spec.nw_lags(),
             cusum_absorber: None,
             h_breaks: f64::INFINITY,
@@ -262,9 +264,10 @@ impl CheckCfg {
         cfg
     }
 
-    /// Whether `se_coef_hac` is written: a lag to weigh.
+    /// Whether `se_coef_hac` is written: a lag to weigh, of rows or of
+    /// the clock.
     pub fn hac(&self) -> bool {
-        self.lags > 0
+        self.hac
     }
 
     /// The longest finite memory the model keeps: the stream is ready for
@@ -426,7 +429,12 @@ impl Checks {
             calibration: vec![cal_proto; on(spec.emit_calibration && quantile.is_none(), n_slots)],
             coverage: vec![cov_proto; on(spec.emit_calibration && quantile.is_some(), n_slots)],
             breaks: vec![
-                Breaks::with_lags(spec.nw_lags()).with_indicator(quantile.is_some());
+                match spec.breaks_clock() {
+                    Some((bw, bw_ns)) =>
+                        Breaks::with_clock(bw, bw_ns, spec.calibration_clock_per_slot_cap()),
+                    None => Breaks::with_lags(spec.nw_lags()),
+                }
+                .with_indicator(quantile.is_some());
                 on(spec.emit_breaks, n_slots)
             ],
             twin: vec![TwinFit::new(spec.k()); on(spec.emit_breaks, spec.m())],
@@ -440,17 +448,41 @@ impl Checks {
                     Some(tau) => one.with_quantile(tau),
                     None => one,
                 };
+                // Under a bandwidth on the clock, the lag part is bucket
+                // sums, sized by the spec.
+                let one = match spec.robust_se_bandwidth() {
+                    Some((bw, bw_ns)) => one.with_clock(rheon_core::ClockLags::Buckets(
+                        rheon_core::ClockBuckets::new(
+                            bw,
+                            bw_ns,
+                            spec.k() + usize::from(spec.fit_intercept),
+                            rheon_core::CLOCK_HAC_BUCKETS,
+                        ),
+                    )),
+                    None => one,
+                };
                 vec![one.with_cover(); n_slots]
             } else {
                 Vec::new()
             },
             specification: vec![
-                Specification::new(
-                    spec.k(),
-                    spec.ljung_box_skip(),
-                    spec.ljung_box_lags_or_default(),
-                    spec.nw_lags()
-                );
+                {
+                    let one = Specification::new(
+                        spec.k(),
+                        spec.ljung_box_skip(),
+                        spec.ljung_box_lags_kept(),
+                        spec.nw_lags(),
+                    );
+                    match spec.specification_clock() {
+                        Some((bw, bw_ns)) => one.with_clock(
+                            bw,
+                            bw_ns,
+                            spec.calibration_clock_per_slot_cap(),
+                            rheon_core::CLOCK_HAC_BUCKETS,
+                        ),
+                        None => one,
+                    }
+                };
                 on(spec.emit_specification, n_slots)
             ],
             tails: vec![Tails::new(); on(spec.emit_tails, n_slots)],
@@ -548,14 +580,14 @@ impl Checks {
                     (None, None) => false,
                 }
             })
-            && self.specification.iter().all(|s| {
-                s.has_shape(
-                    k,
-                    spec.ljung_box_skip(),
-                    spec.ljung_box_lags_or_default(),
-                    nw,
-                )
-            })
+            && self
+                .specification
+                .iter()
+                .zip(&fresh.specification)
+                .all(|(s, f)| match spec.specification_clock() {
+                    Some(_) => s.has_shape_clock(f),
+                    None => s.has_shape(k, spec.ljung_box_skip(), spec.ljung_box_lags_kept(), nw),
+                })
             && match cal_clock {
                 Some((bw, bw_ns)) => self
                     .calibration
@@ -563,14 +595,18 @@ impl Checks {
                     .all(|c| c.has_shape_clock(bw, bw_ns)),
                 None => self.calibration.iter().all(|c| c.has_shape(nw)),
             }
-            && self.breaks.iter().all(|b| b.has_shape(nw))
+            && match spec.breaks_clock() {
+                Some((bw, bw_ns)) => self.breaks.iter().all(|b| b.has_shape_clock(bw, bw_ns)),
+                None => self.breaks.iter().all(|b| b.has_shape(nw)),
+            }
             && self.twin.iter().all(|t| t.has_shape(k))
             && {
                 let types = spec.robust_se_types_parsed();
                 let tau = spec.robust_se_quantile();
-                self.sandwich.iter().all(|s| {
+                self.sandwich.iter().zip(&fresh.sandwich).all(|(s, f)| {
                     s.has_cover()
                         && s.has_shape_full(k, spec.fit_intercept, lags, types.as_deref(), tau)
+                        && s.clock_fits(f)
                 })
             }
     }
@@ -740,7 +776,7 @@ impl Checks {
                 // read from the slot's own studentized residuals -- on a
                 // quantile fit too, whose CUSUM sums indicators (review
                 // round 7, A-2).
-                let long_run = if cfg.nw > 0 {
+                let long_run = if cfg.nw > 0 || b.clock().is_some() {
                     b.long_run_residuals()
                 } else {
                     Some(1.0)
@@ -963,6 +999,49 @@ impl Checks {
             .iter()
             .find_map(Calibration::state_over_cap)
             .or_else(|| self.coverage.iter().find_map(Coverage::state_over_cap))
+            .or_else(|| self.rings().find_map(ClockKernel::state_over_cap))
+    }
+
+    /// The exact clock rings this instance holds: the calibration's and the
+    /// diagnostics'.
+    pub fn clock_ring_count(&self) -> usize {
+        self.ring_states().count()
+    }
+
+    /// What this instance's exact clock rings are called in a message.
+    pub fn clock_rings_words(&self) -> &'static str {
+        if self.rings().next().is_some() {
+            "the diagnostics' clock rings"
+        } else {
+            "the calibration's clock rings"
+        }
+    }
+
+    /// The diagnostics' exact clock rings beside the calibration's: the
+    /// CUSUMs' and RESET's, under a horizon on the clock.
+    fn rings(&self) -> impl Iterator<Item = &ClockKernel> {
+        self.breaks.iter().filter_map(Breaks::clock).chain(
+            self.specification
+                .iter()
+                .filter_map(Specification::clock_ring),
+        )
+    }
+
+    fn rings_mut(&mut self) -> impl Iterator<Item = &mut ClockKernel> {
+        self.breaks.iter_mut().filter_map(Breaks::clock_mut).chain(
+            self.specification
+                .iter_mut()
+                .filter_map(Specification::clock_ring_mut),
+        )
+    }
+
+    /// Every ring's `(held, cap)`, the calibration's and the diagnostics'.
+    fn ring_states(&self) -> impl Iterator<Item = (u64, u64)> {
+        self.calibration
+            .iter()
+            .filter_map(Calibration::clock_state)
+            .chain(self.coverage.iter().filter_map(Coverage::clock_state))
+            .chain(self.rings().map(|r| (r.state_bytes(), r.cap_bytes())))
     }
 
     /// Hold every clock ring to the caller's per-slot cap, as a load does
@@ -975,22 +1054,18 @@ impl Checks {
         self.coverage
             .iter_mut()
             .for_each(|c| c.set_clock_cap(per_slot));
-        self.calibration
-            .iter()
-            .filter_map(Calibration::clock_state)
-            .chain(self.coverage.iter().filter_map(Coverage::clock_state))
-            .find(|&(held, cap)| held > cap)
+        self.rings_mut().for_each(|r| r.set_cap(per_slot));
+        self.ring_states().find(|&(held, cap)| held > cap)
     }
 
     /// Whether `rows` learned rows could take a clock ring past its cap: a
     /// row adds at most one entry to each (review 584, P5-1).
     pub fn clock_could_pass(&self, rows: u64) -> bool {
-        let entry =
-            rheon_core::CLOCK_HAC_ENTRY_BYTES.max(rheon_core::CLOCK_COVERAGE_HAC_ENTRY_BYTES);
-        self.calibration
-            .iter()
-            .filter_map(Calibration::clock_state)
-            .chain(self.coverage.iter().filter_map(Coverage::clock_state))
+        // The widest entry: RESET's four scores and a stamp.
+        let entry = rheon_core::CLOCK_HAC_ENTRY_BYTES
+            .max(rheon_core::CLOCK_COVERAGE_HAC_ENTRY_BYTES)
+            .max(rheon_core::CLOCK_KERNEL_STAMP_BYTES + 32);
+        self.ring_states()
             .any(|(held, cap)| held.saturating_add(entry.saturating_mul(rows)) > cap)
     }
 
@@ -1000,6 +1075,7 @@ impl Checks {
             .iter()
             .filter_map(Calibration::clock_warned)
             .chain(self.coverage.iter().filter_map(Coverage::clock_warned))
+            .chain(self.rings().map(ClockKernel::warned))
             .reduce(|a, b| a || b)
     }
 
@@ -1011,14 +1087,12 @@ impl Checks {
         self.coverage
             .iter_mut()
             .for_each(Coverage::mark_clock_warned);
+        self.rings_mut().for_each(ClockKernel::mark_warned);
     }
 
     /// The clock rings' bytes, summed over the slots.
     pub fn clock_bytes(&self) -> u64 {
-        self.calibration
-            .iter()
-            .filter_map(Calibration::clock_state)
-            .chain(self.coverage.iter().filter_map(Coverage::clock_state))
+        self.ring_states()
             .map(|(held, _)| held)
             .fold(0, u64::saturating_add)
     }
@@ -1080,6 +1154,19 @@ impl Checks {
             for (slot, s) in self.spiegelhalter.iter_mut().enumerate() {
                 let y = row.ys.get(slot / nc).copied().flatten().unwrap_or(f64::NAN);
                 s.update(row.preds[slot], y, lam, wd);
+            }
+        }
+        // The diagnostics' clocks move with a row of weight above 0 alone
+        // (hard rule 9).
+        if row.w > 0.0 {
+            for b in &mut self.breaks {
+                b.hand_clock(d_clock, stamp);
+            }
+            for s in &mut self.specification {
+                s.hand_clock(d_clock, stamp);
+            }
+            for s in &mut self.sandwich {
+                s.hand_clock(d_clock, stamp);
             }
         }
         if !self.breaks.is_empty() {
@@ -1245,6 +1332,9 @@ impl Checks {
                     None => s.update_scored_ready(row.xs, e, 1.0, lam, w, infl, ready),
                 }
             }
+        }
+        if cal_warn.is_none() {
+            cal_warn = self.rings_mut().find_map(ClockKernel::take_state_warning);
         }
         cal_warn
     }

@@ -96,6 +96,8 @@
   specification_half_life = None
   ljung_box_lags = None
   horizon_rows = None
+  horizon_span = None
+  robust_se_span = None
   emit_tails = False
   tails_half_life = None
   emit_influence = False
@@ -876,11 +878,13 @@
     stream.drift_kind = "page_hinkley"
     stream.drift_threshold = 20.0
     stream.horizon_rows = 0
+    stream.horizon_span = null
     stream.ljung_box_lags = 10
     stream.max_state_bytes = null
     stream.min_settled_frac = 0.0
     stream.resid_autocorr_lag = 1
     stream.robust_se_lags = 0
+    stream.robust_se_span = null
     stream.window_budget = null
   amf_classifier(classes=['a', 'b'], features=['x0'], label='y'):
     model.dirichlet = 0.5
@@ -4442,6 +4446,7 @@
     half_life
     held_overflow
     horizon_rows
+    horizon_span
     influence_half_life
     label_clock
     lam
@@ -4461,6 +4466,7 @@
     restart_after_step_back
     robust_se_half_life
     robust_se_lags
+    robust_se_span
     robust_se_types
     session
     session_gap

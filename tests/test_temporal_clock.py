@@ -598,6 +598,8 @@ class TestEveryClockParameterTakesADuration:
         # stays a duration, so a plain number beside it is a mixture.
         "feature_ks_window_size": ("20m", {"feature_ks_recent_span": "5m"}),
         "feature_ks_recent_span": ("5m", {"feature_ks_window_size": "20m"}),
+        "horizon_span": ("30s", {"emit_breaks": True}),
+        "robust_se_span": ("1m", {"emit_robust_se": True}),
         "coef_every": ("10m", {}),
         "calibration_half_life": ("20m", {"emit_calibration": True}),
         "breaks_half_life": ("20m", {"emit_breaks": True}),

@@ -52,8 +52,8 @@ duration) and, where noted, a row-count sibling.
 | `embargo` | number (rows without a clock), duration | held rows, capped by `max_held_rows` | both |
 | `coef_every` / `max_rows_between_coefs` | number, duration / rows | no | both |
 | `drift_threshold` (Page-Hinkley, CUSUM) | number, duration | no | both |
-| `resid_autocorr_lag`, `robust_se_lags`, `ljung_box_lags` | rows | a ring of lags | rows: each is a lag of a series of observations (an autocorrelation, Newey and West's and Ljung and Box's lags). A clock lag ("the residual one minute ago") is task 536's exact clock lag, whose ring holds a data-sized count of rows under task 537's cap: open there |
-| `horizon_rows` | rows | no | rows: the count of overlapping residuals the HAC and CUSUM variances read; without a clock it defaults to `embargo` in rows, and a clock form would count the rows inside `embargo`, data-sized: open, with task 536 |
+| `resid_autocorr_lag`, `ljung_box_lags`, `arch_lm_lags` | rows | a ring of lags | rows: the test's null is about the order scored, which holds on any clock; the clock-lag autocorrelation is `ewm_moments`' lagged term over `resid`. `robust_se_lags` moved out to its clock form `robust_se_span` (PLAN 538/536, 2026-12-11) |
+| `horizon_rows` | rows | no | both: its clock form is `horizon_span` (default `embargo` on a clock), a Bartlett kernel in time with no row count: exact rings for the CUSUMs, `break_wald` and RESET under `max_state_bytes`, 64 bucket sums for `se_coef_hac` and Breusch-Pagan (PLAN 538/536, 2026-12-11) |
 | `max_held_rows` | rows | is the cap | a bound on state, not a span |
 | `conformal_rate` | a step per scored row | no | rows: adaptive conformal inference's step per observation (Gibbs and Candès) |
 | `min_weight`, `average_eta`, `min_settled_frac` | a weight, a sharpness, a share | no | not spans |

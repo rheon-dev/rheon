@@ -81,6 +81,7 @@ pub mod cap_words;
 mod class_metrics;
 mod clock;
 mod clock_drift;
+mod clock_kernel;
 mod clock_span;
 mod clock_steps;
 mod cluster;
@@ -233,6 +234,10 @@ pub use clock::{
     PlainStep, SessionGap, Stamp, cmp_int_f64, ns_of_seconds, seconds_of_ns,
 };
 pub use clock_drift::ClockDrift;
+pub use clock_kernel::{
+    CLOCK_HAC_BUCKETS, CLOCK_KERNEL_FIXED_BYTES, CLOCK_KERNEL_STAMP_BYTES, ClockBuckets,
+    ClockKernel, ClockLags, KernelEntry,
+};
 pub use clock_span::{
     DEFAULT_STATE_BYTES, DEFAULT_TOTAL_BYTES, STATE_BYTES_CEILING, check_max_state_bytes,
     settings_cap,

@@ -43,7 +43,7 @@ pub const CLOCK_COVERAGE_HAC_FIXED_BYTES: u64 = 128;
 pub const CLOCK_COVERAGE_HAC_ENTRY_BYTES: u64 = 40;
 
 /// Whether `stamp` holds only finite floating-point components.
-fn stamp_is_finite(stamp: Stamp) -> bool {
+pub(crate) fn stamp_is_finite(stamp: Stamp) -> bool {
     match stamp {
         Stamp::Ns(_) => true,
         Stamp::Raw(a, r) => a.is_finite() && r.is_finite(),
@@ -54,7 +54,12 @@ fn stamp_is_finite(stamp: Stamp) -> bool {
 /// Exact `dt / bandwidth` in `[0, 1)`, using integer nanoseconds when both
 /// stamps are `Stamp::Ns` and `bandwidth_ns` is available.
 #[inline]
-fn dt_ratio(now: Stamp, older: Stamp, bandwidth: f64, bandwidth_ns: Option<i128>) -> f64 {
+pub(crate) fn dt_ratio(
+    now: Stamp,
+    older: Stamp,
+    bandwidth: f64,
+    bandwidth_ns: Option<i128>,
+) -> f64 {
     if let (Stamp::Ns(a), Stamp::Ns(b), Some(bw_ns)) = (now, older, bandwidth_ns)
         && bw_ns > 0
     {

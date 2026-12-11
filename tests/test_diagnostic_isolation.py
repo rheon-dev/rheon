@@ -298,8 +298,11 @@ def _cases() -> list[Case]:
     # 0, which writes no `se_coef_hac`, is the default with no horizon.
     knob("robust_se_lags=1", "emit_robust_se", robust_se_lags=1)
     knob("robust_se_lags=3", "emit_robust_se", robust_se_lags=3)
-    knob("ljung_box_lags=1", "emit_specification", ljung_box_lags=1)
-    knob("ljung_box_lags=3", "emit_specification", ljung_box_lags=3)
+    # Under a horizon on the clock (the clocked stream's `embargo`) Ljung and
+    # Box's test is null (PLAN 538/536): its lags are varied at a horizon of
+    # 0 rows, which reads it on either stream.
+    knob("ljung_box_lags=1", "emit_specification", ljung_box_lags=1, horizon_rows=0)
+    knob("ljung_box_lags=3", "emit_specification", ljung_box_lags=3, horizon_rows=0)
     for reader in ("emit_calibration", "emit_breaks", "emit_specification", "emit_robust_se"):
         knob(f"horizon_rows=3 ({reader})", reader, horizon_rows=3)
     c.append(Case("emit_selected", {"emit_selected": True}, grid=True))

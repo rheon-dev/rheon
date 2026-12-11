@@ -9,7 +9,7 @@ Before running these steps, make sure you have:
 
 - rheon installed with Polars, plus NumPy for generating the example streams.
 - A [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads) for a linear model that supports `emit_calibration` (such as `ewridge`, `rls`, or `kalman`). See [What each costs, and which models take it](../DIAGNOSTICS.md#what-each-costs-and-which-models-take-it) for the full list. For predicted probabilities, use a logistic model (`ftrl`, `sgd(loss="logistic")`, or `glm(family="binomial")`), which takes `emit_spiegelhalter`.
-- For a forward-looking [target](../GLOSSARY.md#the-model-bank-and-what-it-reads), pass `horizon_rows=` on a clocked spec or `embargo=` on an unclocked spec so calibration tests account for overlapping residuals ([Can its t be trusted?](../DIAGNOSTICS.md#can-its-t-be-trusted)). On a clocked spec with `embargo` and no `horizon_rows`, `emit_calibration` infers a clock-duration Newey-West bandwidth automatically.
+- For a forward-looking [target](../GLOSSARY.md#the-model-bank-and-what-it-reads), pass `horizon_rows=` on a clocked spec or `embargo=` on an unclocked spec so calibration tests account for overlapping residuals ([Can its t be trusted?](../DIAGNOSTICS.md#can-its-t-be-trusted)). On a clocked spec with `embargo` and no `horizon_rows`, the horizon is a span of the clock, `horizon_span`, which defaults to `embargo`, and the tests weigh their residuals by a Bartlett kernel in time over `2 × horizon_span`.
 
 ## Read the calibration
 
@@ -150,7 +150,7 @@ Control online calibration tracking, probability z-tests, and forward-horizon ov
 | `emit_spiegelhalter` | `False` | Emit Spiegelhalter's probability calibration z-score `spiegelhalter_<t>` on logistic specs (`ftrl`, logistic `sgd`, binomial `glm`). |
 | `calibration_half_life` | `4 × half_life` | Decay memory for calibration and Spiegelhalter statistics; pass `float("inf")` to accumulate across the full stream. |
 | `horizon_rows` | `None` | Overlap horizon in rows on clocked specs so calibration tests adjust variance for overlapping forward targets. |
-| `embargo` | `None` | Delay before learning in clock units or rows; on clocked specs without `horizon_rows`, `emit_calibration` infers a Newey-West bandwidth from `embargo`. |
+| `embargo` | `None` | Delay before learning in clock units or rows; on clocked specs without `horizon_rows` it is the default `horizon_span`, the diagnostics' horizon on the clock. |
 
 ## Check that it worked
 

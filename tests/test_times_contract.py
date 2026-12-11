@@ -624,7 +624,14 @@ def both_delays(spec: dict, embargo: Any, gap: Any) -> tuple[dict, dict]:
     common = {**spec, "clock": "t", "gap_cap": gap}
     if common.get("emit_drift"):
         common["drift_threshold"] = 20.0
-    return {**common, "embargo": embargo}, {**common, "label_clock": "lt"}
+    label = {**common, "label_clock": "lt"}
+    # An embargo is also the target's horizon on the clock, for the
+    # diagnostics that read one (PLAN 538/536); a label time says nothing of
+    # it, so the label's spec names the same horizon outright.
+    readers = ("emit_calibration", "emit_breaks", "emit_specification", "emit_robust_se")
+    if any(common.get(k) for k in readers) and common.get("horizon_rows") is None:
+        label["horizon_span"] = embargo
+    return {**common, "embargo": embargo}, label
 
 
 def same_fields(a: pl.DataFrame, b: pl.DataFrame) -> list[str]:

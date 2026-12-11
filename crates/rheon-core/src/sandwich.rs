@@ -508,6 +508,12 @@ pub struct Sandwich {
     /// it leaves as they were.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     cover: Option<Cover>,
+    /// Under a horizon on the clock, the lag part of the meat as the
+    /// Bartlett kernel in time ([`crate::ClockLags`]), in place of the
+    /// lags of rows: `M = Γ_0 + L`, `L = Σ_{s≠t} K((p_t − p_s)/B) u_t u_s'`.
+    /// Absent otherwise, which writes nothing of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    clock: Option<Box<crate::ClockLags>>,
 }
 
 /// The squared weights `Σ ω²` a fit's robust sandwich keeps beside its sums
@@ -575,7 +581,52 @@ impl Sandwich {
             ring: VecDeque::with_capacity(lags),
             variants: None,
             cover: None,
+            clock: None,
         }
+    }
+
+    /// This sandwich with its lag part on the clock, `lags` (no lags of
+    /// rows beside it).
+    #[must_use]
+    pub fn with_clock(mut self, lags: crate::ClockLags) -> Self {
+        debug_assert_eq!(self.lags, 0);
+        self.clock = Some(Box::new(lags));
+        self
+    }
+
+    /// The lag part on the clock, where it is one.
+    pub fn clock(&self) -> Option<&crate::ClockLags> {
+        self.clock.as_deref()
+    }
+
+    /// The lag part on the clock, mutably.
+    pub fn clock_mut(&mut self) -> Option<&mut crate::ClockLags> {
+        self.clock.as_deref_mut()
+    }
+
+    /// The next row's place on the clock, for a row of weight above 0.
+    pub fn hand_clock(&mut self, d_clock: f64, stamp: Option<crate::Stamp>) {
+        if let Some(c) = self.clock.as_deref_mut() {
+            c.hand(d_clock, stamp);
+        }
+    }
+
+    /// Whether a restored sandwich's lag part on the clock is `fresh`'s
+    /// form and settings, shaped to be read and folded: or both have none.
+    pub fn clock_fits(&self, fresh: &Self) -> bool {
+        match (&self.clock, &fresh.clock) {
+            (None, None) => true,
+            (Some(a), Some(b)) => a.fits(b, self.dim()),
+            _ => false,
+        }
+    }
+
+    /// An empty sandwich of this one's settings: its members, its lags of
+    /// rows or of the clock.
+    pub fn emptied(&self) -> Self {
+        let mut s = Self::new(self.k, self.intercept, self.lags);
+        s.clock = self.clock.as_ref().map(|c| Box::new(c.emptied()));
+        s
     }
 
     /// This sandwich as a fit's robust one, whose bread folds every row the
@@ -804,6 +855,9 @@ impl Sandwich {
         self.meat.iter_mut().for_each(|v| *v *= lam2);
         self.gammas.iter_mut().flatten().for_each(|v| *v *= lam2);
         self.ring.iter_mut().flatten().for_each(|v| *v *= lam);
+        if let Some(c) = self.clock.as_deref_mut() {
+            c.age(lam);
+        }
         if let Some(v) = &mut self.variants {
             v.meat_hc2.iter_mut().for_each(|m| *m *= lam2);
             if let Some(c) = v.more.as_deref_mut().and_then(|m| m.cluster.as_mut()) {
@@ -876,6 +930,9 @@ impl Sandwich {
     /// or a session change -- so none of them is a lag of the next.
     pub fn clear_lags(&mut self) {
         self.ring.clear();
+        if let Some(c) = self.clock.as_deref_mut() {
+            c.clear_lags();
+        }
     }
 
     /// One row: its features, its out-of-sample residual, the step's decay
@@ -1030,6 +1087,13 @@ impl Sandwich {
                 self.age(lam);
                 return Folded::Aged;
             }
+            // A ring on the clock that would pass its cap refuses the row
+            // before anything moves.
+            if let Some(c) = self.clock.as_deref_mut()
+                && !c.admits()
+            {
+                return Folded::Aged;
+            }
             if let Some(v) = &mut self.variants {
                 if let Some(cl) = v.more.as_deref_mut().and_then(|m| m.cluster.as_mut()) {
                     cl.closed.iter_mut().for_each(|m| *m *= lam2);
@@ -1078,6 +1142,10 @@ impl Sandwich {
                     }
                     None => g.iter_mut().for_each(|v| *v *= lam2),
                 }
+            }
+            if let Some(c) = self.clock.as_deref_mut() {
+                c.age(lam);
+                c.fold(u);
             }
             if self.lags > 0 {
                 let mut kept = if self.ring.len() >= self.lags {
@@ -1297,6 +1365,15 @@ impl Sandwich {
                         if j != i {
                             meat[j * p + i] += t;
                         }
+                    }
+                }
+            }
+            // On the clock the lag part is one symmetric sum, kept whole.
+            if let Some(c) = self.clock.as_deref() {
+                let l = c.lagged();
+                for i in 0..p {
+                    for j in 0..p {
+                        meat[i * p + j] += l[pos[i] * d + pos[j]];
                     }
                 }
             }

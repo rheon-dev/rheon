@@ -34,6 +34,34 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Changed
 
+- **On a clock, the diagnostics read the target's horizon as a span of
+  it** (`horizon_span`, default `embargo`; Fable's answer of 2026-12-11,
+  Q11; PLAN 538/536). A clocked spec with an `embargo` and no
+  `horizon_rows` had a horizon of 0 for every reader but the calibration:
+  `emit_breaks`, `emit_specification` and `emit_robust_se` ran as if the
+  residuals did not overlap, with one warning, and `emit_arch_lm`,
+  `emit_white` and `emit_spiegelhalter` passed the refusal that a horizon
+  above 1 row meets. Each now weighs two rows `dt` apart by Bartlett's
+  triangle in time at `B = 2 * horizon_span`: the CUSUMs, `break_wald` and
+  RESET exactly, over a ring of the rows inside `B` held to
+  `max_state_bytes` beside the calibration's (warning past half, refusing
+  the chunk at it); `se_coef_hac` and Breusch-Pagan over the scores summed
+  in 64 buckets of `B / 64`, each pair's weight off by under 1/64, still
+  positive semi-definite. ARCH LM, White's test and Spiegelhalter's are
+  refused under a horizon on the clock, and `ljung_box` is null there with
+  one notice. `horizon_rows` keeps the rows form on a clocked spec, and
+  `horizon_span=0` reads no horizon, as before. On a unit clock
+  `horizon_span = H` is Newey and West at `2H - 1` lags, one fewer than
+  `horizon_rows = H`'s `2H`. On 400 clean streams whose arrival rate rises
+  tenfold mid-stream, the CUSUMs' 5% rejection rates ran 7.5-10.3% in both
+  regimes under the kernel in time, against 2.5-3.8% before and 13-14% after
+  under `horizon_rows` at the mean count (docs/DIAGNOSTICS.md has the
+  table). *What moved*: on a clocked spec with an `embargo` and no
+  `horizon_rows`, `cusum`, `cusum_sq`, `break_wald`, `breusch_pagan` and
+  `ramsey_reset` read their long-run variances; `se_coef_hac` appears;
+  `ljung_box` is null; the three tests are refused. Elsewhere nothing
+  moves. Moves: `*.cusum_*`, `*.cusum_sq_*`, `*.break_wald_*`,
+  `*.breusch_pagan_*`, `*.ramsey_reset_*`, `*.ljung_box_*`, `*.se_coef_hac`.
 - **`ewridge` under `window_size` serves a row only where its rows identify
   it** (Fable's answer of 2026-12-11, Q6; PLAN 538). The model's own floor,
   a weight of one per coefficient, let a row through whose prediction its
@@ -614,6 +642,9 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Added
 
+- **`horizon_span` and `robust_se_span`**: the target's horizon on a clock
+  and `se_coef_hac`'s bandwidth in clock units, beside `horizon_rows` and
+  `robust_se_lags` (PLAN 538/536).
 - **`half_space_trees` swaps its mass profiles on the clock** (PLAN 538):
   `window_size` beside `window_rows`, which stays as it was. It is a number
   of clock units (rows without a clock) or, on a temporal clock, a duration

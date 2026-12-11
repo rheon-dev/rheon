@@ -25,6 +25,7 @@ pub use conformal::*;
 pub use counter::Counter;
 pub(crate) mod diagnostics;
 mod diagnostics_ext;
+mod horizon_span;
 mod kalman;
 mod limits;
 mod metrics;
@@ -3001,6 +3002,16 @@ pub struct Spec {
     /// count is what the residuals overlap by, whatever the clock.
     #[serde(default)]
     pub horizon_rows: Option<usize>,
+    /// A look-ahead target's horizon on the clock, `H` ([`Spec::clock_horizon`]):
+    /// `embargo` unless set, on a spec with a clock column. Under it the
+    /// horizon's readers take the Bartlett kernel in time at `B = 2 H`, and
+    /// ARCH LM, White and Spiegelhalter are refused. `0` for none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub horizon_span: Option<Span>,
+    /// `se_coef_hac`'s bandwidth on the clock, `B`: `2 * horizon_span`
+    /// unless set ([`Spec::robust_se_bandwidth`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub robust_se_span: Option<Span>,
     /// Emit `skew_<slot>`, `kurtosis_<slot>` and `jarque_bera_<slot>`
     /// (docs/PLAN.md task 221 (e); [`rheon_core::Tails`] has the update):
     /// the EW skewness, excess kurtosis and Jarque and Bera's statistic of

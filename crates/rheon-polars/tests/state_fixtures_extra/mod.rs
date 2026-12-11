@@ -10,6 +10,11 @@ pub(super) fn kinds() -> Vec<Kind> {
             run: calibration_clock_embargo_run,
         },
         Kind {
+            name: "bank_horizon_span",
+            first: horizon_span_first,
+            run: horizon_span_run,
+        },
+        Kind {
             name: "bank_feature_ks_clock",
             first: feature_ks_clock_first,
             run: feature_ks_clock_run,
@@ -111,6 +116,49 @@ fn every_form_a_schema_moved_is_written_by_a_fixture() {
             "bank_feature_ks_clock",
             "feature KS clock ring value",
             |p, v| p.contains(".health_ks.rings.") && v.as_f64().is_some_and(f64::is_finite),
+        ),
+        // The diagnostics' horizon on the clock (schema 73, before any
+        // release; PLAN 538/536): the breaks' exact ring, RESET's full ring,
+        // and the sandwich's and Breusch-Pagan's bucket sums, on a number
+        // clock and a temporal one.
+        (
+            "bank_horizon_span",
+            "the breaks' clock ring entry",
+            |p, v| {
+                p.contains(".breaks.")
+                    && p.contains(".clock.ring.")
+                    && v.as_f64().is_some_and(|x| x != 0.0)
+            },
+        ),
+        (
+            "bank_horizon_span",
+            "the breaks' clock ring stamp Ns",
+            |p, _| p.contains(".breaks.") && p.contains(".clock.ring.") && p.ends_with(".stamp.Ns"),
+        ),
+        (
+            "bank_horizon_span",
+            "the breaks' clock bandwidth_ns",
+            |p, v| p.contains(".breaks.") && p.ends_with(".clock.bandwidth_ns") && !v.is_nil(),
+        ),
+        ("bank_horizon_span", "RESET's clock ring entry", |p, v| {
+            p.contains(".reset_hac.clock.Ring.ring.") && v.as_f64().is_some_and(|x| x != 0.0)
+        }),
+        ("bank_horizon_span", "Breusch-Pagan's bucket sum", |p, v| {
+            p.contains(".het_hac.clock.Buckets.sums.") && v.as_f64().is_some_and(|x| x != 0.0)
+        }),
+        ("bank_horizon_span", "the sandwich's bucket sum", |p, v| {
+            p.contains(".sandwich.")
+                && p.contains(".clock.Buckets.sums.")
+                && v.as_f64().is_some_and(|x| x != 0.0)
+        }),
+        (
+            "bank_horizon_span",
+            "the sandwich's bucket lag sum",
+            |p, v| {
+                p.contains(".sandwich.")
+                    && p.contains(".clock.Buckets.lagged.")
+                    && v.as_f64().is_some_and(|x| x != 0.0)
+            },
         ),
         // Clocked-embargo calibration HAC (schema 72, before any release).
         (
@@ -1865,4 +1913,33 @@ pub(super) fn feature_ks_clock_first() -> (Vec<u8>, DataFrame) {
 
 pub(super) fn feature_ks_clock_run(bytes: &[u8], input: &DataFrame) -> Ran {
     bank_run_of(&feature_ks_clock_specs(), bytes, input)
+}
+
+/// Specs of `bank_horizon_span` (PLAN 538/536): the diagnostics' horizon on
+/// the clock, from `embargo` on a number clock and a temporal one, and
+/// given as `horizon_span` and `robust_se_span`, each saved with rows
+/// inside the span.
+pub(super) fn horizon_span_specs() -> Vec<Spec> {
+    [
+        r#"{"name": "hs_num", "model": {"type": "ewridge"}, "targets": ["y"], "features": ["x0", "x1"], "clock": "t", "half_life": 6.0, "gap_cap": 50.0, "weight": "w", "min_weight": 0.0, "min_settled_frac": 0.0, "max_error_inflation": "inf", "embargo": 1.5, "emit_breaks": true, "emit_specification": true, "emit_robust_se": true, "coef_every": 0}"#,
+        r#"{"name": "hs_ts", "model": {"type": "ewridge"}, "targets": ["y"], "features": ["x0", "x1"], "clock": "ts", "half_life": "6s", "gap_cap": "1m", "weight": "w", "min_weight": 0.0, "min_settled_frac": 0.0, "max_error_inflation": "inf", "embargo": "1500ms", "emit_breaks": true, "emit_specification": true, "emit_robust_se": true, "coef_every": 0}"#,
+        r#"{"name": "hs_span", "model": {"type": "ewridge"}, "targets": ["y"], "features": ["x0", "x1"], "clock": "t", "half_life": 6.0, "gap_cap": 50.0, "weight": "w", "min_weight": 0.0, "min_settled_frac": 0.0, "max_error_inflation": "inf", "horizon_span": 2.0, "robust_se_span": 3.0, "emit_breaks": true, "emit_robust_se": true, "coef_every": 0}"#,
+    ]
+    .iter()
+    .map(|text| serde_json::from_str(text).unwrap_or_else(|e| panic!("{text}: {e}")))
+    .collect()
+}
+
+pub(super) fn horizon_span_first() -> (Vec<u8>, DataFrame) {
+    let df = frame();
+    let mut bank = Bank::new(horizon_span_specs()).unwrap();
+    bank.fit_predict(&df.slice(0, SPLIT)).unwrap();
+    (
+        bank.save_bytes().unwrap(),
+        df.slice(SPLIT as i64, N - SPLIT),
+    )
+}
+
+pub(super) fn horizon_span_run(bytes: &[u8], input: &DataFrame) -> Ran {
+    bank_run_of(&horizon_span_specs(), bytes, input)
 }

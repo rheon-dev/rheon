@@ -43,7 +43,7 @@
 //! residual under the null, `y − pred` (`a = 0, b = 1` leave nothing else),
 //! so it needs no fit of its own.
 
-mod clock_hac;
+pub(crate) mod clock_hac;
 
 pub use clock_hac::{
     CLOCK_COVERAGE_HAC_ENTRY_BYTES, CLOCK_COVERAGE_HAC_FIXED_BYTES, CLOCK_HAC_ENTRY_BYTES,

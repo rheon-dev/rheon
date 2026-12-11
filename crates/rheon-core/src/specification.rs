@@ -216,15 +216,81 @@ impl Specification {
         }
     }
 
+    /// The tests under a horizon on the clock (module docs): Breusch and
+    /// Pagan's and RESET's sandwiches take the Bartlett kernel in time at
+    /// bandwidth `bandwidth` -- Breusch and Pagan's over `buckets` buckets
+    /// of summed scores, `(k + 1)` numbers each whatever the data, and
+    /// RESET's four-wide scores held exactly in a ring under `ring_cap`
+    /// bytes ([`crate::ClockLags`]). Built on a set made at no lags of rows.
+    #[must_use]
+    pub fn with_clock(
+        mut self,
+        bandwidth: f64,
+        bandwidth_ns: Option<i128>,
+        ring_cap: u64,
+        buckets: usize,
+    ) -> Self {
+        let k = self.het.k() - 1;
+        self.het_hac =
+            Some(
+                crate::Sandwich::new(k, true, 0).with_clock(crate::ClockLags::Buckets(
+                    crate::ClockBuckets::new(bandwidth, bandwidth_ns, k + 1, buckets),
+                )),
+            );
+        self.reset_hac = Some(
+            crate::Sandwich::new(3, true, 0).with_clock(crate::ClockLags::Ring(
+                crate::ClockKernel::new(bandwidth, bandwidth_ns, 4, true, ring_cap),
+            )),
+        );
+        self
+    }
+
+    /// The next row's place on the clock, for a row of weight above 0.
+    pub fn hand_clock(&mut self, d_clock: f64, stamp: Option<crate::Stamp>) {
+        for h in [&mut self.het_hac, &mut self.reset_hac]
+            .into_iter()
+            .flatten()
+        {
+            h.hand_clock(d_clock, stamp);
+        }
+    }
+
+    /// RESET's ring on the clock, where the tests are under one.
+    pub fn clock_ring(&self) -> Option<&crate::ClockKernel> {
+        self.reset_hac.as_ref()?.clock()?.ring()
+    }
+
+    /// RESET's ring on the clock, mutably.
+    pub fn clock_ring_mut(&mut self) -> Option<&mut crate::ClockKernel> {
+        self.reset_hac.as_mut()?.clock_mut()?.ring_mut()
+    }
+
+    /// Whether a restored set is shaped as `fresh`, a set under a horizon on
+    /// the clock: its sums and lags, and both sandwiches' lag parts of the
+    /// same form and settings.
+    pub fn has_shape_clock(&self, fresh: &Self) -> bool {
+        let k = fresh.het.k() - 1;
+        let hac = |h: &Option<crate::Sandwich>, f: &Option<crate::Sandwich>, d: usize| match (h, f)
+        {
+            (Some(h), Some(f)) => h.has_shape(d, true, 0) && h.clock_fits(f) && f.clock().is_some(),
+            _ => false,
+        };
+        hac(&self.het_hac, &fresh.het_hac, k)
+            && hac(&self.reset_hac, &fresh.reset_hac, 3)
+            && self.sums_have_shape(k, fresh.skip, fresh.lags)
+    }
+
     /// Whether a restored set is shaped for `k` features and these lags.
     pub fn has_shape(&self, k: usize, skip: usize, lags: usize, nw: usize) -> bool {
         let hac = |h: &Option<crate::Sandwich>, d: usize| match h {
             None => nw == 0,
-            Some(h) => nw > 0 && h.has_shape(d, true, nw),
+            Some(h) => nw > 0 && h.clock().is_none() && h.has_shape(d, true, nw),
         };
-        hac(&self.het_hac, k)
-            && hac(&self.reset_hac, 3)
-            && self.skip == skip
+        hac(&self.het_hac, k) && hac(&self.reset_hac, 3) && self.sums_have_shape(k, skip, lags)
+    }
+
+    fn sums_have_shape(&self, k: usize, skip: usize, lags: usize) -> bool {
+        self.skip == skip
             && self.lags == lags
             && self.pairs.len() == skip + lags
             && self.ring.len() <= skip + lags
@@ -291,6 +357,13 @@ impl Specification {
         if !(held(q * q * q) && held(e * e) && x.iter().all(|&v| held(v))) {
             return self.age(lam);
         }
+        // RESET's ring on the clock refuses a row that would pass its cap
+        // before anything moves.
+        if let Some(ring) = self.clock_ring_mut()
+            && !ring.admits()
+        {
+            return;
+        }
         // RESET's origin, far from where the predictions settle (more than
         // four of their spreads), loses the powers' curvature in rounding:
         // about a first prediction far from the rest the test read `None`
@@ -302,7 +375,7 @@ impl Specification {
                 self.origin = Some(self.origin.unwrap_or(p) + m);
                 self.reset = crate::EwCov::new(4).without_runs();
                 if let Some(h) = self.reset_hac.as_mut() {
-                    *h = crate::Sandwich::new(3, true, h.lags());
+                    *h = h.emptied();
                 }
             }
         }

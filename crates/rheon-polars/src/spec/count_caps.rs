@@ -168,6 +168,17 @@ impl Spec {
                 });
             }
         }
+        if self.specification_clock().is_some() {
+            // Breusch and Pagan's bucket sums on the clock: `M (k + 1)` and
+            // their `(k + 1)^2` lag sum a slot, whatever the data.
+            let d = k.saturating_add(1);
+            parts.push(Part {
+                setting: "horizon_span",
+                bytes: rheon_core::ClockBuckets::bytes_for(d, rheon_core::CLOCK_HAC_BUCKETS)
+                    .saturating_mul(slots),
+                default: 0,
+            });
+        }
         if self.emit_specification && self.ljung_box_lags.is_some() {
             // The autocorrelations a slot keeps, and the `L^2` matrix a read
             // forms under a horizon.

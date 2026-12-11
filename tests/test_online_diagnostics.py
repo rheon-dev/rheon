@@ -1004,24 +1004,32 @@ def test_horizon_rows_gives_a_clocked_spec_its_horizon():
     assert "se_coef_hac" in a.columns
 
 
-def test_a_clocked_embargo_without_a_horizon_says_so():
+def test_a_clocked_embargo_reads_its_horizon_on_the_clock():
     """A spec with a clock column, an `embargo` and no `horizon_rows` has a
-    horizon of 0: each diagnostic that reads one says so, once, naming
-    `horizon_rows` (review round 6, B-2, A-8)."""
+    horizon of `embargo` on the clock (`horizon_span`): the CUSUMs, RESET
+    and Breusch-Pagan take the kernel in time quietly, and Ljung-Box, which
+    has no form for a span, is null with one notice naming the two ways
+    out (PLAN 538/536; tests/test_horizon_span.py has the rest)."""
     df = pl.DataFrame({"t": np.arange(50.0), "x0": np.arange(50.0) % 7, "y": np.arange(50.0) % 5})
     kw = dict(targets=["y"], features=["x0"], half_life=20.0, clock="t", gap_cap=5.0, embargo=3.0)
     spec = rp.spec.ewridge("m", emit_specification=True, emit_breaks=True, **kw)
     with pytest.warns(rp.ReadinessWarning) as caught:
         rp.ModelBank([spec]).fit_predict(df)
-    said = [str(w.message) for w in caught if "horizon_rows" in str(w.message)]
-    assert len(said) == 2, said
-    assert any("emit_specification" in m for m in said) and any("emit_breaks" in m for m in said)
+    said = [str(w.message) for w in caught if "horizon" in str(w.message)]
+    assert len(said) == 1, said
+    assert "ljung_box is null" in said[0] and "horizon_span=0" in said[0]
     import warnings
 
-    for quiet in (dict(horizon_rows=3), dict(embargo=None), dict(clock=None, gap_cap=None)):
+    for quiet in (
+        dict(horizon_rows=3),
+        dict(horizon_span=0.0),
+        dict(embargo=None),
+        dict(clock=None, gap_cap=None),
+    ):
         with warnings.catch_warnings():
             warnings.simplefilter("error", rp.ReadinessWarning)
-            rp.ModelBank([rp.spec.ewridge("m", emit_breaks=True, **(kw | quiet))]).fit_predict(df)
+            spec = rp.spec.ewridge("m", emit_breaks=True, emit_specification=True, **(kw | quiet))
+            rp.ModelBank([spec]).fit_predict(df)
 
 
 def test_horizon_rows_is_refused_without_a_diagnostic_that_reads_it():

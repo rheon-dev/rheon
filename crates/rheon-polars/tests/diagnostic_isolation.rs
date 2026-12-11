@@ -204,14 +204,16 @@ const CASES: &[Case] = &[
         Some("specification"),
     ),
     case(
-        "ljung_box_lags",
-        "emit_specification = true\nljung_box_lags = 3",
-        Some("specification"),
-    ),
-    case(
         "specification horizon_rows",
         "emit_specification = true\nhorizon_rows = 3",
         Some("specification"),
+    ),
+    // Under a horizon on the clock `ljung_box` is null (PLAN 538/536), so
+    // its knob is varied under a horizon in rows, on either variant.
+    case(
+        "ljung_box_lags",
+        "emit_specification = true\nhorizon_rows = 3\nljung_box_lags = 3",
+        Some("specification horizon_rows"),
     ),
     case("tails", "emit_tails = true", None),
     case(

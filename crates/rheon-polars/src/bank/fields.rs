@@ -969,7 +969,7 @@ pub fn output_index(spec: &Spec) -> Vec<FieldMeta> {
                                 .src(Source::SeCoefHc0(mi)),
                         ));
                     }
-                    if spec.robust_se_lags_or_default() > 0 {
+                    if spec.robust_se_hac() {
                         fields.push(like(
                             FieldMeta::new(format!("se_coef_hac{suffix}"), "se_coef_hac")
                                 .src(Source::SeCoefHac(mi)),

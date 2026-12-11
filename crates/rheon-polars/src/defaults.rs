@@ -202,6 +202,17 @@ fn stream_settings(spec: &Spec, stream: &Stream, model: &AnyModel) -> Value {
     // The target's horizon in rows, and the lags the diagnostics read under
     // it (task 232 (3)).
     s.insert("horizon_rows".into(), json!(spec.horizon()));
+    // On a clock, the horizon as a span of it and `se_coef_hac`'s
+    // bandwidth in clock units, `null` without one.
+    s.insert(
+        "horizon_span".into(),
+        serde_json::to_value(spec.clock_horizon()).unwrap_or(Value::Null),
+    );
+    s.insert(
+        "robust_se_span".into(),
+        spec.robust_se_bandwidth()
+            .map_or(Value::Null, |(bw, _)| number(bw)),
+    );
     s.insert(
         "robust_se_lags".into(),
         json!(spec.robust_se_lags_or_default()),

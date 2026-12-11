@@ -277,7 +277,8 @@ class TestClockedEmbargoCalibration:
 
     def test_horizon_notices_suppressed_only_for_emit_calibration(self) -> None:
         """Clocked embargo with ``emit_calibration=True`` emits no ``horizon_rows``
-        warning, while ``emit_breaks=True`` / ``emit_specification=True`` still do."""
+        warning, nor with ``emit_breaks=True`` beside it, which reads the
+        horizon on the clock too."""
         df = pl.DataFrame(
             {
                 "t": np.arange(30, dtype=np.float64),
@@ -314,10 +315,9 @@ class TestClockedEmbargoCalibration:
         with warnings.catch_warnings(record=True) as w2:
             warnings.simplefilter("always")
             rp.ModelBank([s_both]).fit_predict(df)
-        h_msgs = [str(w.message) for w in w2 if "horizon_rows" in str(w.message)]
-        assert len(h_msgs) == 1
-        assert "emit_breaks" in h_msgs[0]
-        assert "emit_calibration" not in h_msgs[0]
+        # The breaks read the same horizon on the clock as the calibration
+        # (PLAN 538/536): nothing is left at a horizon of 0 to warn of.
+        assert not [w for w in w2 if "horizon" in str(w.message)]
 
     def test_chunk_invariance_save_load_json_and_rule_9(self, tmp_path) -> None:
         """Chunk invariance, save/load bit-identity, ``save_json_string``, and Rule 9

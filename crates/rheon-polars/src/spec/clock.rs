@@ -37,6 +37,8 @@ pub const CLOCK_FIELDS: &[(&str, &[&str])] = &[
             "conformal_p_window_size",
             "feature_ks_window_size",
             "feature_ks_recent_span",
+            "horizon_span",
+            "robust_se_span",
         ],
     ),
     (
@@ -410,6 +412,8 @@ impl Spec {
             put(&mut out, "session_gap", Some(g));
         }
         put(&mut out, "embargo", self.embargo.as_ref());
+        put(&mut out, "horizon_span", self.horizon_span.as_ref());
+        put(&mut out, "robust_se_span", self.robust_se_span.as_ref());
         put(
             &mut out,
             "conformal_p_window_size",

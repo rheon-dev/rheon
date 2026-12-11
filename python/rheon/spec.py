@@ -344,7 +344,8 @@ the diagnostics
     ``robust_se_types``, ``emit_specification``, ``emit_arch_lm`` with
     ``arch_lm_lags``, and ``emit_white`` with ``white_interaction_terms`` (all
     sharing ``specification_half_life`` and ``ljung_box_lags``),
-    ``horizon_rows`` beside any of those four, ``emit_tails`` with
+    ``horizon_rows`` or ``horizon_span`` beside any of those four,
+    ``robust_se_span`` beside ``emit_robust_se``, ``emit_tails`` with
     ``tails_half_life``, ``emit_influence``, ``emit_cooks_distance`` and
     ``emit_dfbetas`` with
     ``influence_half_life``, ``emit_feature_health`` with
@@ -381,9 +382,19 @@ the diagnostics
     feature health read no prediction, and fold every row. ``horizon_rows`` is
     the target's horizon in rows: the rows a target that looks ahead shares its
     shocks over, so that its residuals overlap. Without a clock column it
-    defaults to ``embargo``, rounded up; with one it is 0 unless given, since
-    ``embargo`` is in clock units there, and each diagnostic that reads it says
-    so once in a :class:`rheon.ReadinessWarning`. Under it the
+    defaults to ``embargo``, rounded up. With one the horizon is a span of the
+    clock, ``horizon_span``, which defaults to ``embargo``: each reader weighs
+    two rows ``dt`` apart by Bartlett's triangle in time, ``max(0, 1 - |dt| /
+    B)`` at ``B = 2 * horizon_span``, whatever the rows between them. The
+    CUSUMs, ``break_wald`` and RESET sum it exactly over a ring of the rows
+    inside ``B``, held to ``max_state_bytes``; ``se_coef_hac`` and Breusch and
+    Pagan's over the scores summed in 64 buckets of ``B / 64``, each pair's
+    weight off by under 1/64 and the variance still positive semi-definite.
+    ``robust_se_span`` gives ``se_coef_hac``'s ``B`` outright. ARCH LM, White's
+    test and Spiegelhalter's read their residuals as independent in the order
+    scored, and are refused under a horizon on the clock; ``ljung_box`` is
+    null there, with one notice. ``horizon_rows`` on a clocked spec reads the
+    horizon in rows instead, and ``horizon_span=0`` reads none. Under it the
     calibration's, Breusch and Pagan's and RESET's tests take Newey and West's
     variance at twice it in lags, the CUSUMs and ``break_wald`` the long-run
     variance, and Ljung and Box skip the lags inside it. ``se_coef_hac``'s lags
@@ -442,9 +453,9 @@ the word ``"inf"`` (or ``"infinity"``, in any case) is kept as the number.
 
 The clock parameters are ``half_life``, ``gap_cap``, ``restart_after_step_back``,
 ``session_gap``, ``coef_every`` and ``embargo`` above, ``drift_threshold``,
-``conformal_p_window_size``, ``feature_ks_window_size``, ``feature_ks_recent_span``
-and each diagnostic's own ``*_half_life`` below, and in the models
-``window_size``,
+``conformal_p_window_size``, ``feature_ks_window_size``, ``feature_ks_recent_span``,
+``horizon_span``, ``robust_se_span`` and each diagnostic's own ``*_half_life``
+below, and in the models ``window_size``,
 ``snapshot_every``, ``solve_every``, ``ew_cov``'s ``pca_every``, ``micro``'s
 ``prune_every`` and the model half-lives: ``long_half_life``,
 ``select_half_life``, ``coef_half_life``,
@@ -1136,8 +1147,9 @@ The diagnostics add, per slot:
        products and ``k_l`` Bartlett's weights: at or above 0 for any terms
        and continuous in them, the level the null's. On a clock column with
        an ``embargo`` and no ``horizon_rows`` the lags are on the clock: the
-       test keeps every residual within ``2 * embargo`` of the row in a
-       ring, weighs each pair by ``1 - dt / (2 * embargo)``, and refuses the
+       test keeps every residual within ``B = 2 * horizon_span`` (``2 *
+       embargo`` by default) of the row in a ring, weighs each pair by ``1 -
+       dt / B``, and refuses the
        run once the ring would pass ``max_state_bytes``. On a quantile fit
        (``quantile``, and ``sgd`` under ``loss="quantile"``) the fields are
        ``calibration_coverage_<slot>``, the EW share of rows whose outcome
@@ -1264,7 +1276,8 @@ The diagnostics add, per slot:
        of iid streams at a half-life of 10 rows, Box and Pierce's on 4.8%.
        For a target that looks ahead ``h`` rows (``horizon_rows``, or
        ``embargo`` on a spec with no clock column) it tests lags ``h`` to
-       ``h + L - 1``, against
+       ``h + L - 1``; under a horizon on the clock it is null, since the
+       lags inside a span change with how densely rows come. Against
        Bartlett's covariance for autocorrelations past the residuals'
        built-in ``MA(h - 1)``; the plain ``Q`` passed its 5% value on 61% of
        the rows of five-row look-ahead streams with nothing missing, this one
@@ -1477,8 +1490,10 @@ A parameter whose switch is off is refused rather than ignored:
 - ``long_half_life`` without ``session_shrink``;
 - ``session_gap`` without ``session``;
 - ``gap_cap`` or ``restart_after_step_back`` without ``clock``;
-- ``conformal_rate`` without ``conformal``, and ``horizon_rows`` without a
-  diagnostic that reads it;
+- ``conformal_rate`` without ``conformal``, and ``horizon_rows`` or
+  ``horizon_span`` without a diagnostic that reads it, ``horizon_span``
+  without a clock or beside ``horizon_rows``, and ``robust_se_span`` without
+  ``emit_robust_se`` or beside ``robust_se_lags``;
 - ``snapshot_every``, ``max_rows_between_snapshots``, ``window_budget`` or
   ``closed = "both"`` without ``window_size``;
 - ``sgd``'s ``huber_delta``, ``huber_scale``, ``huber_scale_half_life``,

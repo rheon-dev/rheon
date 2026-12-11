@@ -184,6 +184,24 @@ impl Spec {
         // `het_arch` on every one of 300, `het_white` on 40%, and
         // Spiegelhalter's `|z| > 1.96` on 26%). No long-run form of the
         // three is built, so each is refused under a horizon above 1 row.
+        if predicts && let Some(h) = self.clock_horizon() {
+            for (on, key) in [
+                (self.emit_arch_lm, "emit_arch_lm"),
+                (self.emit_white, "emit_white"),
+                (self.emit_spiegelhalter, "emit_spiegelhalter"),
+            ] {
+                if on {
+                    no.refuse(format!(
+                        "spec {name:?}: {key} reads its residuals as independent in the order \
+                         scored, but under a horizon of {h} on the clock a look-ahead \
+                         target's residuals share the shocks of the rows inside it, so the \
+                         test rejects a fit that is exact on most streams. Leave out {key}, \
+                         or give horizon_span=0 where the target does not look ahead."
+                    ));
+                }
+            }
+        }
+        self.check_horizon_span(no);
         if predicts && self.horizon() > 1 {
             for (on, key) in [
                 (self.emit_arch_lm, "emit_arch_lm"),

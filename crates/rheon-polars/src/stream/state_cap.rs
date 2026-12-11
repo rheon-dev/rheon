@@ -314,6 +314,17 @@ pub(super) fn feature_ks_cap_notice(spec: &Spec, bytes: u64, cap: u64) -> String
 
 /// Clocked-embargo `emit_calibration` HAC ring is past half of `max_state_bytes`.
 pub(super) fn calibration_cap_notice(spec: &Spec, bytes: u64, cap: u64) -> String {
+    if spec.diagnostic_clock_ring_count() > 0 {
+        let h = spec
+            .clock_horizon()
+            .map_or_else(String::new, |h| format!(" ({h})"));
+        return format!(
+            "the diagnostics' clock rings hold {bytes} bytes, past half of max_state_bytes \
+             ({cap}), and they grow with the residuals inside twice the horizon on the \
+             clock{h}. At {cap} bytes the bank stops and refuses the run. Give horizon_rows, \
+             a shorter horizon_span, or raise max_state_bytes, to stay clear of it."
+        );
+    }
     let emb = spec
         .embargo
         .as_ref()
@@ -360,7 +371,7 @@ impl Stream {
                     .persisted
                     .checks
                     .iter()
-                    .map(|ch| ch.calibration.len().max(ch.coverage.len()))
+                    .map(Checks::clock_ring_count)
                     .sum::<usize>() as u64)
                     .max(1);
                 self.persisted
@@ -530,7 +541,7 @@ pub(super) fn hold_checks_to_cap(spec: &Spec, checks: &mut [Checks]) -> Result<(
     let per_slot = spec.calibration_clock_per_slot_cap();
     let slots = checks
         .iter()
-        .map(|ch| ch.calibration.len().max(ch.coverage.len()))
+        .map(Checks::clock_ring_count)
         .sum::<usize>()
         .max(1) as u64;
     if let Some((held, cap)) = checks

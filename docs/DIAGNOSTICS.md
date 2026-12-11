@@ -410,7 +410,7 @@ DDM and EDDM require `error_above` (the `|resid|` cutoff defining an error, in t
 | `se_coef_hac` (`emit_robust_se`) | primary sandwich plus Newey-West lag products up to `robust_se_lags` weighted by $1 - l / (L + 1)$ | heteroskedasticity and serial correlation up to $L$ rows |
 | `se_coef_cluster` (`robust_se_types` holding `"cluster"`) | session-clustered sandwich $M = \sum_g s_g s_g^\top$, where $s_g$ sums scores $w e z$ within each session | arbitrary within-session error correlation (independent across sessions) |
 
-All standard-error fields appear on `coef` rows in the same layout (intercept first). `se_coef_hc0` always keeps its 2.0.0 definition regardless of `robust_se_types`, while `se_coef_hac` appears whenever `robust_se_lags` or a horizon sets a positive lag count.
+All standard-error fields appear on `coef` rows in the same layout (intercept first). `se_coef_hc0` always keeps its 2.0.0 definition regardless of `robust_se_types`, while `se_coef_hac` appears whenever `robust_se_lags` or a horizon sets a positive lag count, or `robust_se_span` or a horizon on the clock sets a bandwidth.
 
 **Why `robust_se_types` offers `"hc0"` and `"hc2"` rather than classical in-sample HC0–HC2.** Each out-of-sample residual `e` carries estimation variance `ε² = 1 + h` under the active fit (including decay, ridge, hard window, and solve schedule). As a result, `"hc0"` slightly overestimates variance, whereas `hc2` (`"hc2"`) divides `ε` out. Across 2,000 streams of every-row unpenalized fits (`half_life=20`), `hc2` matched `0.97` to `1.01` of true coefficient variance (vs. `1.07` to `1.09` for `"hc0"`). Classical in-sample HC0–HC2 leverage corrections assume inverse-variance weights rather than decay weights and underestimated variance (`0.77` to `0.92`), so rheon exposes only `"hc0"`, `"hc2"`, and `"cluster"`.
 
@@ -425,7 +425,7 @@ Because `e` is out-of-sample, the sandwich includes estimation error omitted by 
 
 **Bread folds every learned row; meat waits for readiness.** Because estimation error equals `B⁻¹ Σ ω z ε` across every learned row, the bread `B` folds all learned rows. Pre-readiness residuals carry massive warm-up bias — on `rls` with a target near `5,000`, early prior shrinkage inflated meat variance `87×` 12 rows after readiness. The meat `M` therefore folds rows only after readiness, emitting null beforehand. It scales by total bread `Σ ω²` over meat `Σ ω²`, projecting post-readiness variance per unit squared weight cleanly onto the full fit. Across 1,000 streams (`half_life=50`), `se_coef_hc0²` stayed within `0.96` to `1.10` of true slope variance from 3 to 182 rows after readiness (vs. `1.07` to `1.20` for statsmodels weighted HC0, and `39×` then `1.12×` if bread waited for readiness too). On `huber`, rows enter the bread once evaluated with a cut (`ψ'` from residual); on `quantile`, density estimation folds every residual including warm-up.
 
-**All horizon-aware diagnostics share one horizon count.** Without a clock column, the horizon equals `embargo` rounded up; with a clock column, set `horizon_rows` explicitly (named like `warm_rows` and `window_rows` because residual overlap counts rows regardless of clock spacing). If a clocked spec sets `embargo` without `horizon_rows`, `emit_calibration` automatically uses its clock-duration Bartlett kernel over bandwidth `2 * embargo` (bounded by `max_state_bytes`, with no warning for mean or quantile calibration). By contrast, `emit_breaks`, `emit_specification`, and `emit_robust_se` fall back to horizon `0` and emit one `ReadinessWarning`:
+**All horizon-aware diagnostics share one horizon.** Without a clock column, the horizon is `embargo` rounded up to a count of rows, and `horizon_rows` sets it outright. With a clock column, the horizon is a span of the clock, `horizon_span`, which defaults to `embargo`: a target that looks `H` ahead on the clock overlaps every row less than `H` away, however many rows that is. Each diagnostic below then weighs two rows `dt` apart by Bartlett's triangle in time, `max(0, 1 − |dt| / B)` at `B = 2 · horizon_span`, in place of a weight per lag ([The horizon on a clock](#the-horizon-on-a-clock)). Give `horizon_rows` on a clocked spec where the target looks ahead a count of rows, not a span, or `horizon_span=0` where it does not look ahead. A clocked spec with `label_clock` and no `embargo` has no horizon of its own, since each label comes when it comes: it says so once, and `horizon_span` sets one.
 
 | diagnostic | adjustment under horizon `h` |
 |---|---|
@@ -447,6 +447,34 @@ Because `e` is out-of-sample, the sandwich includes estimation error omitted by 
 | `cusum`, `cusum_sq` | 2 each |
 
 At 10 features, an un-capped 5,000-row embargo (10,000 lags) would consume ~21 MB per slot (9.7 MB each for `se_coef_hac` and `breusch_pagan`). The 64-lag automatic cap covers up to a 32-row horizon and emits a `ReadinessWarning` above that. Explicit `horizon_rows` applies the full `2h` lags without capping, and `robust_se_lags` overrides `se_coef_hac` lags independently.
+
+### The horizon on a clock
+
+A count of lags reads a span of the clock only while rows come at one rate. Where they come ten times as fast in one hour as in the next, `2h` lags reach `20h` of the clock in the first and `0.2h` in the second, and every test above reads its variance over the wrong stretch in both. On a clock each reads `B = 2 · horizon_span` instead, in clock units:
+
+| diagnostic | on a clock under `horizon_span = H` | state per slot |
+|---|---|---|
+| `cusum`, `cusum_sq`, `break_wald` | `Σ_{s<t} K((p_t − p_s)/B) u_s u_t`, exactly, from a ring of the rows inside `B` | `32 + 8 · 3` bytes a row inside `B` |
+| `ramsey_reset` | the same sum of the score's outer products, exactly | `32 + 8 · 4` bytes a row inside `B` |
+| `se_coef_hac`, `breusch_pagan` | the scores summed in `M = 64` buckets of `B / M` from the first scored row; two buckets `j` apart weigh `1 − j / M` | `8 · (M (k + 1) + (k + 1)²)` bytes, whatever the rate |
+| `arch_lm`, `white`, `spiegelhalter` | refused: each reads its residuals as independent in the order scored, which overlapping targets are not | |
+| `ljung_box` | null, with one notice: its skip of the lags inside the overlap has no form when the overlap is a span, and skipping the pairs closer than `H` leaves the rest still correlated through it | |
+
+The exact rings grow with the rows inside `B`, so they count against `max_state_bytes` beside the calibration's ring: past half of it the bank warns once, and a chunk whose row would pass it is refused whole, before any row is learned. The buckets are bounded by `M` alone. Two rows in buckets `j` apart are `j ± 1` widths apart, so each pair's weight is off from the exact triangle by under `1 / M`. The weights stay those of Newey and West over the bucket sums, so the variance stays positive semi-definite. `robust_se_span` gives `se_coef_hac`'s bandwidth `B` outright, beside `robust_se_lags`, its count of rows.
+
+On a unit clock `horizon_span = H` reads lag `l` at `1 − l / (2H)`: Newey and West's weight at `2H − 1` lags. That is one fewer than the `2H` that `horizon_rows = H` reads, since the triangle in time reaches 0 at `B` itself. `resid_autocorr_lag`, `ljung_box_lags` and `arch_lm_lags` stay counts of rows on a clock: each test's null is about the order scored, which holds on any clock.
+
+On 400 clean streams of an Ornstein-Uhlenbeck feature and a target summing the next 5 of the clock, with rows at rate 1 for 400 and then at rate 10 for 400 (`half_life=50`), the share of streams rejecting at 5% at each regime's end:
+
+| test | kernel in time, rate 1 / rate 10 | `horizon_rows=28`, rate 1 / rate 10 |
+|---|---|---|
+| `t` of `se_coef_hac` | 8.5% / 6.8% | 11.5% / 10.8% |
+| `cusum` | 7.5% / 9.3% | 3.8% / 14.0% |
+| `cusum_sq` | 9.8% / 10.3% | 2.5% / 13.0% |
+| `breusch_pagan` | 4.3% / 5.5% | 3.5% / 8.0% |
+| `ramsey_reset` | 7.3% / 5.5% | 8.8% / 10.0% |
+
+The rows form's reach is right on average and wrong in each regime. The kernel in time holds across the change; what remains above 5% is the HAC's few effective blocks of `B` inside a half-life of 50, the same in both regimes.
 
 Across 30 clean 4,000-row streams of a 5-row forward target against two AR(1) features (rows 1,500–3,999, `half_life=200`), horizon adjustments brought 5% false-alarm rates back to nominal (`plain → horizon-adjusted`):
 
@@ -479,7 +507,7 @@ On an `h`-row forward target against a persistent feature, true coefficient spre
 
 **Why finite-memory `ljung_box` uses Box-Pierce without Ljung-Box's small-sample factor.** The `(n + 2)/(n − l)` multiplier adjusts for the `l` edge rows lacking lag partners in a fixed sample. Under exponential decay, every row except the oldest has partners, so that factor inflates `Q` at small Kish `n`. On iid residuals with 10 lags, Ljung-Box's factor rejected at 5% on `15.8%` of streams at `half_life=10` and `9.7%` at `half_life=20`. Box-Pierce stayed at `4.8%` and `5.7%`, and both agreed at `4.6%` to `6.7%` for half-lives 50 to 200. Run once, Ljung-Box held `5.3%` to `7.7%` from 30 to 1,000 rows where Box-Pierce dropped to `2.7%` at 30 rows, so the run-once form retains `(n + 2)/(n − l)`.
 
-**Under an `h`-row forward horizon, `ljung_box` shifts to lags `h` through `h + L − 1`.** Lags `1` to `h − 1` reflect overlap by construction: unshifted `Q` triggered on `61%` of clean 5-row look-ahead streams versus `6.0%` to `6.7%` shifted. The horizon comes from `embargo` (unclocked) or `horizon_rows` (clocked; [Can its t be trusted?](#can-its-t-be-trusted)). Under a horizon, `breusch_pagan` and `ramsey_reset` also switch to Newey-West Wald tests — cutting false alarms alongside an AR(1) `0.95` feature from `38%` and `39%` down to `4.7%` and `5.2%`.
+**Under an `h`-row forward horizon, `ljung_box` shifts to lags `h` through `h + L − 1`.** Lags `1` to `h − 1` reflect overlap by construction: unshifted `Q` triggered on `61%` of clean 5-row look-ahead streams versus `6.0%` to `6.7%` shifted. The horizon comes from `embargo` (unclocked) or `horizon_rows` (clocked; [Can its t be trusted?](#can-its-t-be-trusted)); under a horizon on the clock `ljung_box` is null ([The horizon on a clock](#the-horizon-on-a-clock)). Under a horizon, `breusch_pagan` and `ramsey_reset` also switch to Newey-West Wald tests — cutting false alarms alongside an AR(1) `0.95` feature from `38%` and `39%` down to `4.7%` and `5.2%`.
 
 **Know each test's blind spots.** Breusch-Pagan tests linear dependence of `resid²` on features and misses symmetric variance such as `|x0|`. In [Find what a model misses](how-to/find-what-the-model-misses.md), replacing `exp(0.5 x0)` with `0.5 + |x0|` left Breusch-Pagan at median `3.0` (below `chi2(2)`'s `5.99`). By contrast, `ramsey_reset` — whose `pred²` carries `x0²` — caught it at `7.7`, and `emit_white` tests squared terms directly. Ljung-Box detects autocorrelation only within its configured lag window, and RESET misses nonlinearity in features carrying near-zero weight in `pred`. See [Find what a model misses](how-to/find-what-the-model-misses.md) for runnable recipes planting and fixing each defect.
 
