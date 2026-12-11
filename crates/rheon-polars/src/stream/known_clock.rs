@@ -51,7 +51,7 @@ impl Stream {
         if spec.targets.defs().iter().any(|d| d.is_formula()) {
             return None;
         }
-        match self.embargo {
+        match self.shared.embargo {
             Some(e) => at.and_then(|c| e.known_at(c)),
             None => at,
         }

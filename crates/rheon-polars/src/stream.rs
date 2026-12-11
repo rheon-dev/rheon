@@ -2,6 +2,7 @@
 //! grid entry), row-by-row processing with the docs/PLAN.md §3 null policy.
 
 use std::collections::VecDeque;
+use std::sync::Arc;
 
 use rheon_core::{
     Bocpd, BocpdCfg, BocpdEmission, ChangeNorm, ClockState, Conformal, ConformalPRing,
@@ -679,12 +680,12 @@ pub struct Persisted {
     /// under `drift_action = "reset"`, and only between a skipped row and
     /// the next accepted one, so no other state's bytes move. Schema 64.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub restart_fold: Option<ClockState>,
+    pub restart_fold: Option<Box<ClockState>>,
     /// Under `label_clock`, the clock of the label times the models have
     /// learned at: a released row's step is its label time's from the one
     /// before it (task 341, schema 67). Written only by such a stream.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub label_learned: Option<ClockState>,
+    pub label_learned: Option<Box<ClockState>>,
     /// Under `label_clock`, the models' own clock: the stamp of the newest
     /// row they have learned, by its arrival on the stream's capped clock
     /// (review 584, P4a-2 and P4a-11). A released row is dated by its own
@@ -970,29 +971,14 @@ pub struct Stream {
     pub models: Vec<(String, AnyModel)>,
     /// Everything else a save keeps, as it keeps it.
     pub persisted: Persisted,
-    /// Decay of each model instance, needed to age `resid_var` on the same
-    /// clock the model itself uses.
-    decays: Vec<Decay>,
-    /// Warmup threshold per target (ENHANCEMENTS E7).
-    min_weight: Vec<f64>,
-    /// Row scratch, reused for the life of the stream so the chunk loop
-    /// itself allocates nothing (PERFORMANCE-LOG P1). The `pred` `Vec`
-    /// inside each `Step` is the one per-row allocation left, and it is cheap
-    /// (docs/IMPROVEMENTS.md P2).
-    scratch: Vec<Scratch>,
-    /// The time a row waits on the elapsed clock before the models learn
-    /// from it (E47, docs/PLAN.md task 176); `None` for the ordinary "learn
-    /// where it sits".
-    embargo: Option<Embargo>,
-    /// The spec's `gap_cap` and `session_gap` in integer nanoseconds, where
-    /// they are durations, for the rows' stamps (docs/PLAN.md task 175):
-    /// configuration from the spec, like `embargo`.
-    exact_caps: ExactCaps,
-    /// What each instance's diagnostics decay by, from the spec and the
-    /// instance's decay alone: configuration, built once with the stream.
-    /// Built for every run, it named every combo's label a run (task 270,
-    /// G-1).
-    check_cfgs: Vec<CheckCfg>,
+    /// What every group of the spec reads alike: the decays, `min_weight`,
+    /// the diagnostics' configuration, the embargo and the exact caps
+    /// (`shared`, PLAN 665).
+    shared: Arc<StreamShared>,
+    /// The window copies a run's reads cut and kept for the next run, one
+    /// per instance, empty where none is kept: the rest of a run's row
+    /// scratch is lent by its thread (`scratch_pool`, PLAN 665).
+    read_copies: Vec<Option<scratch_pool::ReadCopy>>,
     /// Deterministic Philox group coordinate for rebuilds/resets.
     group_hash: u64,
     /// Stale rows skipped under `on_step_back = "skip"` in the current chunk
@@ -1085,7 +1071,7 @@ impl Stream {
         if min_settled <= 0.0 {
             return false;
         }
-        let Some(&decay) = self.decays.get(i) else {
+        let Some(&decay) = self.shared.decays.get(i) else {
             return false;
         };
         let time = self.persisted.decay_time.get(i).copied().unwrap_or(0.0);
@@ -1196,7 +1182,7 @@ impl Stream {
     /// Where this stream stands (§3), for `Bank::summary`: read from its
     /// first instance, as it stands after the last row.
     pub fn readiness(&self, spec: &Spec) -> Readiness {
-        let decay = self.decays.first().copied();
+        let decay = self.shared.decays.first().copied();
         let decay_time = self.persisted.decay_time.first().copied().unwrap_or(0.0);
         // Two fractions, as a row reads them (§8): the one reported counts
         // the clock the rows held under `embargo` have covered, as the row's
@@ -1297,7 +1283,7 @@ impl Stream {
     /// The warm-up threshold per target this stream gates its outputs on
     /// (ENHANCEMENTS E7): the spec's `min_weight`, or its kind's default.
     pub fn min_weight(&self) -> &[f64] {
-        &self.min_weight
+        &self.shared.min_weight
     }
 
     /// Output slots per instance. Instances of one spec differ only in decay,
@@ -1357,13 +1343,16 @@ impl Stream {
 
     /// Per-target `min_weight` gate floors held by this stream.
     pub(crate) fn min_weight_floors(&self) -> &[f64] {
-        &self.min_weight
+        &self.shared.min_weight
     }
 
     /// First model instance's settled fraction, for parent readiness checks in
     /// `Bank::predict`.
     pub(crate) fn first_settled(&self) -> f64 {
-        match (self.decays.first(), self.persisted.decay_time.first()) {
+        match (
+            self.shared.decays.first(),
+            self.persisted.decay_time.first(),
+        ) {
             (Some(&d), Some(&t)) => settled_frac(d, t),
             _ => f64::NAN,
         }
@@ -1529,6 +1518,9 @@ mod notified;
 mod pre_row_sigma;
 mod prior;
 mod score_rows;
+mod scratch_pool;
+mod shared;
+pub use shared::StreamShared;
 mod stack_line;
 mod state_cap;
 pub use counter::{CounterOver, CounterRun};
@@ -1556,10 +1548,19 @@ impl Stream {
     }
 
     pub fn new_for(spec: &Spec, group_hash: u64) -> Result<Self, String> {
+        Self::new_shared(spec, group_hash, &StreamShared::of(spec)?)
+    }
+
+    /// [`Self::new_for`] on the part every group of `spec` shares, built
+    /// once by the caller ([`StreamShared::of`]).
+    pub fn new_shared(
+        spec: &Spec,
+        group_hash: u64,
+        shared: &Arc<StreamShared>,
+    ) -> Result<Self, String> {
         let mut models = build_models_for(spec, group_hash)?;
         let counter = counter::run_caps(spec, &mut models);
-        let decays: Vec<Decay> = spec.decays()?.into_iter().map(|(_, d)| d).collect();
-        let check_cfgs = decays.iter().map(|&d| CheckCfg::of(spec, d)).collect();
+        shared.share_model_cfgs(&mut models);
         let slots: Vec<usize> = models.iter().map(|(_, m)| m.n_outputs()).collect();
         // A threshold's default (20, or a CUSUM's 5) only without a clock,
         // where a row is one unit: the spec requires one with a clock (task
@@ -1568,12 +1569,9 @@ impl Stream {
             Some(d) => slots.iter().map(|&n| vec![d.clone(); n]).collect(),
             None => Vec::new(),
         };
-        let resid_win = models
-            .iter()
-            .map(|_| resid_window(spec))
-            .collect::<Result<Vec<_>, String>>()?;
+        let resid_win = build::resid_windows(spec, models.len())?;
         let instances = slots.len();
-        let embargo = spec.embargo.as_ref().map(Embargo::of);
+        let embargo = shared.embargo;
         let (scores, interval_scores, conformal, conformal_multi, conformal_p) =
             score_rows::init_score_diags(spec, &slots)?;
         Ok(Self {
@@ -1636,7 +1634,7 @@ impl Stream {
                 last_session: None,
                 coef_cadence: CoefCadence::default(),
                 restart_fold: None,
-                label_learned: spec.label_clock.as_ref().map(|_| ClockState::new()),
+                label_learned: spec.label_clock.as_ref().map(|_| Box::default()),
                 label_newest: None,
                 labels_missing: 0,
                 labels_dropped: 0,
@@ -1644,13 +1642,9 @@ impl Stream {
                 label_inherited: None,
                 label_inherited_served: None,
             },
-            min_weight: gate_floors(spec),
             models,
-            decays,
-            scratch: slots.iter().map(|_| Scratch::default()).collect(),
-            embargo,
-            exact_caps: spec.exact_caps(),
-            check_cfgs,
+            shared: Arc::clone(shared),
+            read_copies: Vec::new(),
             group_hash,
             skipped_step_back_chunk: 0,
             skipped_in_run: false,
@@ -1704,7 +1698,18 @@ impl Stream {
         group_hash: u64,
         saved: StreamState,
     ) -> Result<Self, String> {
-        let mut stream = Stream::new_for(spec, group_hash)?;
+        Self::restore_owned_shared(spec, group_hash, saved, &StreamShared::of(spec)?)
+    }
+
+    /// [`Self::restore_owned_for`] on the part every group of `spec`
+    /// shares ([`Self::new_shared`]).
+    pub fn restore_owned_shared(
+        spec: &Spec,
+        group_hash: u64,
+        saved: StreamState,
+        shared: &Arc<StreamShared>,
+    ) -> Result<Self, String> {
+        let mut stream = Stream::new_shared(spec, group_hash, shared)?;
         if stream.models.len() != saved.models.len() {
             return Err(format!(
                 "it is damaged, since it holds {} instances (the parts of the model that fit one \
@@ -1807,6 +1812,7 @@ impl Stream {
         }
         // And so is the cap on the state the data sizes (review 584, P5-1).
         hold_models_to_cap(spec, &mut stream.models)?;
+        shared.share_model_cfgs(&mut stream.models);
         let fresh = &stream.persisted;
         let mut p = saved.persisted;
         // The decay time per instance, which every file this build loads
@@ -2320,7 +2326,7 @@ impl Stream {
         base: usize,
         coef_at: Option<usize>,
         keep_elapsed: bool,
-        restart_fold: &mut Option<ClockState>,
+        restart_fold: &mut Option<Box<ClockState>>,
         // Where the plans are written: empty, with whatever room it has.
         mut plans: Vec<RowPlan>,
     ) -> Result<Scheduled, ClockRefusal> {
@@ -2360,7 +2366,10 @@ impl Stream {
                 let plan = self.weightless_plan(
                     spec,
                     cfg,
-                    (&clock_state, restart_fold.as_ref().filter(|_| fresh_steps)),
+                    (
+                        &clock_state,
+                        restart_fold.as_deref().filter(|_| fresh_steps),
+                    ),
                     (c, session.map(|s| s[i])),
                     (ri, i, fed, accept),
                 );
@@ -2383,7 +2392,7 @@ impl Stream {
             // a window's edge reads never misses a step (task 175).
             let adv = clock_state.advance_stamped(
                 cfg,
-                &self.exact_caps,
+                &self.shared.exact_caps,
                 c,
                 session.map(|s| s[i]),
                 accept,
@@ -2438,13 +2447,19 @@ impl Stream {
                 0.0
             } else if accept {
                 restart_fold.take().map_or(0.0, |mut f| {
-                    f.advance_stamped(cfg, &self.exact_caps, c, session.map(|s| s[i]), true)
+                    f.advance_stamped(cfg, &self.shared.exact_caps, c, session.map(|s| s[i]), true)
                         .d_clock
                 })
             } else {
                 restart_fold
-                    .get_or_insert_with(ClockState::new)
-                    .advance_stamped(cfg, &self.exact_caps, c, session.map(|s| s[i]), false);
+                    .get_or_insert_with(Box::default)
+                    .advance_stamped(
+                        cfg,
+                        &self.shared.exact_caps,
+                        c,
+                        session.map(|s| s[i]),
+                        false,
+                    );
                 0.0
             };
             // Saturating, as every count the bank keeps (task 160, PA2).
@@ -2577,7 +2592,7 @@ impl Stream {
         let mut labels = LabelRun::of(
             spec,
             cfg,
-            self.exact_caps,
+            self.shared.exact_caps,
             label,
             (&mut learned, &mut newest),
             &mut missing,
@@ -2585,7 +2600,7 @@ impl Stream {
             &mut places,
         );
         Self::apply_label_delay(
-            self.embargo,
+            self.shared.embargo,
             &mut pending,
             &mut held_break,
             &mut plans,
@@ -2606,7 +2621,7 @@ impl Stream {
             if plan.reset {
                 live = fresh
                     .get_or_insert_with(|| {
-                        Stream::new_for(spec, self.group_hash)
+                        Stream::new_shared(spec, self.group_hash, &self.shared)
                             .map(|s| s.window_shadows())
                             .unwrap_or_default()
                     })
@@ -2832,14 +2847,14 @@ impl Stream {
         // each row scored (`Stream::front_cut`), kept where a drift
         // detection restarts the models under an `embargo`.
         let mut front_cuts: Vec<Option<f64>> = Vec::new();
-        let keep_cuts = self.embargo.is_some() && self.resets_on_drift(spec);
+        let keep_cuts = self.shared.embargo.is_some() && self.resets_on_drift(spec);
         // The label run borrows its state in place: a spec without
         // `label_clock` moves nothing out and back (task 375, P32).
         let mut places: Vec<(u32, u32)> = Vec::new();
         let mut labels = LabelRun::of(
             spec,
             cfg,
-            self.exact_caps,
+            self.shared.exact_caps,
             label,
             (
                 &mut self.persisted.label_learned,
@@ -2854,7 +2869,7 @@ impl Stream {
         );
         let held_before = self.persisted.pending.len();
         let released = Self::apply_label_delay(
-            self.embargo,
+            self.shared.embargo,
             &mut self.persisted.pending,
             &mut self.persisted.held_break,
             &mut plans,
@@ -2867,7 +2882,7 @@ impl Stream {
             label_delay::HeldPrior::of(spec, prior_in),
             &mut self.label_max_age,
         );
-        if self.embargo.is_some() {
+        if self.shared.embargo.is_some() {
             self.held_peak = held_peak(held_before, &plans);
         }
 
@@ -2906,14 +2921,17 @@ impl Stream {
         let (trace_on, lockstep, line) = (follow.trace, follow.lockstep, follow.line);
         // `min_weight` is read by every instance; move it out so the split
         // below can borrow the rest of `self` mutably.
-        let min_weight = std::mem::take(&mut self.min_weight);
+        let shared = Arc::clone(&self.shared);
+        let min_weight = shared.min_weight.as_slice();
         let inherited = self.inherited(spec);
+        let mut lease = scratch_pool::Lease::take(self.models.len(), &mut self.read_copies);
         let models = self.models.iter_mut().map(|(_, m)| ModelRef::learn(m));
         let rings = self
             .persisted
             .resid_win
             .iter_mut()
-            .map(|r| r.as_mut().map(SpreadRef::Learn));
+            .map(|r| r.as_mut().map(SpreadRef::Learn))
+            .chain(std::iter::repeat_with(|| None));
         let diag = Diagnostics {
             resid_var: &mut self.persisted.resid_var,
             resid_w: &mut self.persisted.resid_w,
@@ -2927,7 +2945,7 @@ impl Stream {
             conformal_multi: &mut self.persisted.conformal_multi,
             conformal_p: &mut self.persisted.conformal_p,
             checks: &mut self.persisted.checks,
-            scratch: &mut self.scratch,
+            scratch: lease.sets(),
             score_pred: &mut self.persisted.score_pred,
             decay_time: &mut self.persisted.decay_time,
             restarted: &mut self.persisted.restarted,
@@ -2945,8 +2963,8 @@ impl Stream {
             spec,
             models,
             rings,
-            &self.decays,
-            &self.check_cfgs,
+            &shared.decays,
+            &shared.check_cfgs,
             diag,
             out,
             n_rows,
@@ -2969,7 +2987,7 @@ impl Stream {
                         features,
                         targets,
                         &released,
-                        &min_weight,
+                        min_weight,
                         false,
                         None,
                         &front_cuts,
@@ -2997,7 +3015,7 @@ impl Stream {
                     features,
                     targets,
                     &released,
-                    &min_weight,
+                    min_weight,
                     false,
                     None,
                     &front_cuts,
@@ -3029,7 +3047,7 @@ impl Stream {
                     features,
                     targets,
                     &released,
-                    &min_weight,
+                    min_weight,
                     drift_resets,
                     Some(&mut here),
                     &front_cuts,
@@ -3049,7 +3067,7 @@ impl Stream {
             Vec::new()
         };
         drop(built);
-        self.min_weight = min_weight;
+        lease.give_back(&mut self.read_copies);
         if trace_on {
             self.read_counter(spec, &traces, &follow.held, &plans);
         }
@@ -3249,7 +3267,7 @@ impl Stream {
                         weightless::read_stamp(
                             &self.persisted.clock,
                             cfg,
-                            &self.exact_caps,
+                            &self.shared.exact_caps,
                             clock.map(|c| c.at(i)),
                             session.map(|s| s[i]),
                         )
@@ -3293,7 +3311,7 @@ impl Stream {
                     let at = weightless::read_stamp(
                         &self.persisted.clock,
                         cfg,
-                        &self.exact_caps,
+                        &self.shared.exact_caps,
                         clock.map(|c| c.at(i)),
                         session.map(|s| s[i]),
                     );
@@ -3344,8 +3362,8 @@ impl Stream {
             prior_in,
         );
         if !classes[fresh].is_empty() {
-            let stream =
-                Stream::new_for(spec, self.group_hash).expect("spec was already validated");
+            let stream = Stream::new_shared(spec, self.group_hash, &self.shared)
+                .expect("spec was already validated");
             stream.score(
                 spec,
                 &classes[fresh],
@@ -3468,23 +3486,25 @@ impl Stream {
             inherited,
         };
         // Every row scored sits after every row held now.
-        let front_cuts: Vec<Option<f64>> = if self.embargo.is_some() && self.resets_on_drift(spec) {
-            vec![self.front_cut(); n_rows]
-        } else {
-            Vec::new()
-        };
+        let front_cuts: Vec<Option<f64>> =
+            if self.shared.embargo.is_some() && self.resets_on_drift(spec) {
+                vec![self.front_cut(); n_rows]
+            } else {
+                Vec::new()
+            };
         let models = models.iter().map(|(_, m)| ModelRef::score(m));
         let rings = self
             .persisted
             .resid_win
             .iter()
-            .map(|r| r.as_ref().map(SpreadRef::Score));
+            .map(|r| r.as_ref().map(SpreadRef::Score))
+            .chain(std::iter::repeat_with(|| None));
         let mut built = build_instances(
             spec,
             models,
             rings,
-            &self.decays,
-            &self.check_cfgs,
+            &self.shared.decays,
+            &self.shared.check_cfgs,
             diag,
             out,
             n_rows,
@@ -3502,7 +3522,7 @@ impl Stream {
                     features,
                     targets,
                     &[],
-                    &self.min_weight,
+                    &self.shared.min_weight,
                     false,
                     None,
                     &front_cuts,
@@ -3523,7 +3543,7 @@ impl Stream {
                 features,
                 targets,
                 &[],
-                &self.min_weight,
+                &self.shared.min_weight,
                 false,
                 None,
                 &front_cuts,
@@ -5736,3 +5756,6 @@ mod clock_check_tests;
 
 #[cfg(test)]
 mod projected_figure_tests;
+
+#[cfg(test)]
+mod footprint_tests;

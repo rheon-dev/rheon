@@ -231,7 +231,10 @@ impl<'a> LabelRun<'a> {
         cfg: &rheon_core::ClockCfg,
         caps: ExactCaps,
         times: Option<&'a LabelTimes>,
-        (learned, newest): (&'a mut Option<ClockState>, &'a mut Option<(Stamp, f64)>),
+        (learned, newest): (
+            &'a mut Option<Box<ClockState>>,
+            &'a mut Option<(Stamp, f64)>,
+        ),
         missing: &'a mut u64,
         (dropped, outside): (&'a mut u64, &'a mut u64),
         places: &'a mut Vec<(u32, u32)>,
@@ -241,7 +244,7 @@ impl<'a> LabelRun<'a> {
             times: times?,
             cfg: *cfg,
             caps,
-            learned: learned.get_or_insert_with(ClockState::new),
+            learned: learned.get_or_insert_with(Box::default),
             newest,
             max_held: spec.max_held_rows,
             drop_oldest: spec.drops_oldest_held(),
@@ -391,7 +394,7 @@ impl Stream {
         // A step of nothing from a clock's last value: its own stamp.
         let here = |c: &ClockState| {
             c.clone()
-                .advance_stamped(&cfg, &self.exact_caps, c.last_clock(), None, true)
+                .advance_stamped(&cfg, &self.shared.exact_caps, c.last_clock(), None, true)
                 .stamp
         };
         let by_label = here(learned);
@@ -953,7 +956,7 @@ impl Stream {
     /// buffer reads it -- an `embargo`'s release, a formula target's, and
     /// every held row's `arrived`, which a saved state carries.
     pub(super) fn keeps_elapsed(&self, formulas: bool) -> bool {
-        self.embargo.is_some() || formulas || self.persisted.label_learned.is_some()
+        self.shared.embargo.is_some() || formulas || self.persisted.label_learned.is_some()
     }
 
     /// One accepted row of [`Self::apply_label_delay`] under `label_clock`
@@ -1352,7 +1355,7 @@ pub(super) fn held_kind(spec: &Spec, p: &mut Persisted) -> Result<(), String> {
         .into());
     }
     if by_label && p.label_learned.is_none() {
-        p.label_learned = Some(ClockState::new());
+        p.label_learned = Some(Box::default());
     }
     Ok(())
 }

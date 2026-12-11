@@ -74,9 +74,9 @@ impl Stream {
         // and under `label_clock` for its distance from the newest row
         // learned (review 584, P4a-2).
         let stamp = (spec.reads_at_stamp() || spec.label_clock.is_some())
-            .then(|| read_stamp(clock_state, cfg, &self.exact_caps, c, session))
+            .then(|| read_stamp(clock_state, cfg, &self.shared.exact_caps, c, session))
             .flatten();
-        let behind = steps_back(clock_state, cfg, &self.exact_caps, c, session);
+        let behind = steps_back(clock_state, cfg, &self.shared.exact_caps, c, session);
         RowPlan {
             ri,
             i,
