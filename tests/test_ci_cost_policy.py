@@ -36,9 +36,8 @@ import yaml
 
 TIER = "essential"
 
-WORKFLOWS = sorted(
-    (pathlib.Path(__file__).resolve().parents[1] / ".github/workflows").glob("*.yml")
-)
+REPO = pathlib.Path(__file__).resolve().parents[1]
+WORKFLOWS = sorted((REPO / ".github/workflows").glob("*.yml"))
 assert WORKFLOWS, "no workflows found"
 
 
@@ -686,6 +685,7 @@ class TestTheSuiteIsSplitIntoParts:
         rust_only = {"cargo test"}
         shard_only = {
             "build the extension",
+            "build the test binaries",
             "pytest",
             "pytest serial",
             "the datasets' key",
@@ -714,6 +714,40 @@ class TestTheSuiteIsSplitIntoParts:
         # A shard that holds no `serial` test exits 5, and only that passes.
         assert serial.rstrip().endswith("|| [ $? -eq 5 ]"), serial
         assert "matrix.part" in self.JOB["name"] and "matrix.python" in self.JOB["name"]
+
+    def test_the_test_binaries_are_built_before_the_parallel_run(self):
+        """Every binary a fixture builds with cargo is built in a step of its
+        own before pytest's workers start: on Windows rustc ran out of memory
+        building `root_black76` inside the two-worker run ("memory
+        allocation of 5308432 bytes failed", CI on ecf36f0a4). And every
+        fixture's build is one of `tests/cargo_build.py`'s `BINARIES`, so the
+        step builds all of them and no fixture builds anything new."""
+        import ast
+
+        import cargo_build
+
+        names = [s.get("name") for s in self.JOB["steps"]]
+        at = names.index("build the test binaries")
+        assert names.index("build the extension") < at < names.index("pytest"), names
+        step = self.JOB["steps"][at]
+        assert step["run"] == "uv run --no-sync python tests/cargo_build.py", step
+        calls = []
+        for path in sorted((REPO / "tests").glob("*.py")):
+            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+                if (
+                    isinstance(node, ast.Call)
+                    and isinstance(node.func, ast.Name)
+                    and node.func.id == "built_executable"
+                ):
+                    package, name = (ast.literal_eval(a) for a in node.args[1:3])
+                    (example,) = (ast.literal_eval(k.value) for k in node.keywords)
+                    calls.append((package, name, example))
+        assert sorted(calls) == sorted(cargo_build.BINARIES), calls
+        # And no test builds with cargo by hand, outside the lock.
+        for path in sorted((REPO / "tests").glob("*.py")):
+            text = path.read_text(encoding="utf-8")
+            if path.name != "cargo_build.py":
+                assert not re.search(r'"cargo",\s*"build"', text), path.name
 
     def test_each_shards_memory_measurements_reach_the_release(self):
         """Each shard uploads its own artifact (one name per job), and

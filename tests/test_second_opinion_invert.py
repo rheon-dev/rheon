@@ -14,12 +14,9 @@ to ``2 eps + xtol + rtol |x|``, ``eps`` the node's tolerance at the bracket.
 
 from __future__ import annotations
 
-import contextlib
 import json
 import math
-import shutil
 import subprocess
-from collections.abc import Iterator
 from pathlib import Path
 
 import numpy as np
@@ -27,6 +24,7 @@ import polars as pl
 import pytest
 from scipy.optimize import brentq
 
+from cargo_build import built_executable
 from rheon import polars as rp
 from rheon.polars import _formula
 
@@ -40,59 +38,11 @@ EPS_MACH = float(np.finfo(float).eps)
 LO, HI = -5.0, 5.0
 
 
-@contextlib.contextmanager
-def _build_lock(path: Path) -> Iterator[None]:
-    """An exclusive lock across pytest's worker processes, where the
-    platform has ``flock``: one worker's build must not replace the file
-    another is copying."""
-    try:
-        import fcntl
-    except ImportError:
-        yield
-        return
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "w", encoding="utf-8") as f:
-        fcntl.flock(f, fcntl.LOCK_EX)
-        try:
-            yield
-        finally:
-            fcntl.flock(f, fcntl.LOCK_UN)
-
-
 @pytest.fixture(scope="session")
 def invert_solver(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """The example ``invert_rows``, built once a session, its path read
     from cargo's own artifact message and the file copied for this process."""
-    cmd = [
-        "cargo",
-        "build",
-        "-q",
-        "-p",
-        "rheon-polars",
-        "--example",
-        "invert_rows",
-        "--message-format=json-render-diagnostics",
-    ]
-    with _build_lock(REPO / "target" / ".invert-example-build.lock"):
-        try:
-            res = subprocess.run(
-                cmd, capture_output=True, text=True, encoding="utf-8", cwd=str(REPO), check=False
-            )
-        except FileNotFoundError:
-            pytest.fail("cargo is not on PATH; `source scripts/env.sh` first")
-        assert res.returncode == 0, res.stderr
-        exes = [
-            msg["executable"]
-            for line in res.stdout.splitlines()
-            if line.startswith("{")
-            and (msg := json.loads(line)).get("reason") == "compiler-artifact"
-            and msg.get("executable")
-            and msg["target"]["name"] == "invert_rows"
-        ]
-        assert len(exes) == 1, f"expected one example artifact, got {exes}:\n{res.stdout}"
-        own = tmp_path_factory.mktemp("invert-example") / Path(exes[0]).name
-        shutil.copy2(exes[0], own)
-    return own
+    return built_executable(tmp_path_factory, "rheon-polars", "invert_rows", example=True)
 
 
 def f(x: float, a: float, b: float) -> float:

@@ -2583,6 +2583,22 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Performance
 
+- **A grouped bank's lighter groups cost each group's run about 230
+  instructions** (PLAN 665, the bank's part). The row scratch a group once
+  kept for life is now lent by the thread for the run, cleared and given
+  back after it, and the configuration its spec's groups share is reached
+  through one shared pointer, taken for the run: what cut a group's live heap
+  from 11,923 to 6,477 bytes and 100,000 groups' resident memory by about 35%.
+  A run that learns one row of a group pays it once a row: counted on arm64
+  (retired instructions of the budget cases' blocks, 1,000 groups of one row
+  each, the median of ten processes' least of fifteen, the merge before
+  the change against it), the bank's grouped `ewridge` +1.3% (18,328,549 to
+  18,564,853) and grouped `seqtest` +1.9% (11,506,628 to 11,728,176), the
+  merges beside it flat; on CI's x86 under Valgrind, the push before it
+  against the push that carried it, +1.4% (17,612,106 to 17,865,602) and
+  +1.7% (11,865,934 to 12,065,984). A group that learns many rows in a run
+  pays it once for all of them. Every output the same to the bit.
+
 - **`ewridge`'s smaller per-group state and the identification rule's tests
   cost an unwindowed row about 1% to 1.5% in instructions** (PLAN 665 and
   538 Q6). The compaction that cut 100,000 groups' RSS by 18% and made
