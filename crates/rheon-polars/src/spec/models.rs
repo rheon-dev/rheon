@@ -2763,7 +2763,7 @@ impl Spec {
                     no.refuse(format!(
                         "spec {:?}: {decay_key} does not apply to half_space_trees, which forgets \
                          by tumbling its reference and latest windows every window_rows learned \
-                         rows. Leave {decay_key} out.",
+                         rows (or every window_size of the clock). Leave {decay_key} out.",
                         self.name
                     ));
                 }

@@ -190,6 +190,17 @@ fn every_kind_with_a_clock_span_keeps_the_contract_on_stamps() {
     stamped_pass("krls", || Krls::new(krls_window_clock_cfg()).unwrap(), None);
     stamped_pass("dependence", || Dependence::new(dependence_clock_cfg()).unwrap(), Some(&Dependence::n_eff));
     stamped_pass("hawkes", || Hawkes::new(hawkes_clock_cfg()).unwrap(), None);
+    stamped_pass(
+        "half_space_trees",
+        || {
+            HalfSpaceTrees::new(stamped_window(half_space_trees_cfg(), |c| {
+                c.window_rows = None;
+                c.window_clock = Some(span);
+            }))
+            .unwrap()
+        },
+        Some(&HalfSpaceTrees::n_eff),
+    );
     stamped_pass("expectile", || Expectile::new(expectile_clock_cfg()).unwrap(), None);
     stamped_pass(
         "ddsketch",

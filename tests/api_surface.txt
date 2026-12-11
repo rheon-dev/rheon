@@ -440,7 +440,8 @@
     features
     n_trees = 10
     height = 8
-    window_rows = 250
+    window_rows = None
+    window_size = None
     limits = None
     seed = None
     common
@@ -4496,7 +4497,7 @@
     garch: dist, forecast_rows, max_forecast_work, max_state_bytes, truncation, variance_targeting, vol, warm_rows, warm_span
     glm: family, link, max_rows_between_solves, max_state_bytes, max_step, refit_budget, refit_rows, refit_span, ridge, solve_every, standardize, var_power
     gmm: covariance_type, delta_bic, max_iter, max_state_bytes, n_components, n_init, reg_covar, seed, tol
-    half_space_trees: height, limits, max_state_bytes, n_trees, seed, window_rows
+    half_space_trees: height, limits, max_state_bytes, n_trees, seed, window_rows, window_size
     hawkes: closed, kernel_decays, kernel_half_lives, max_state_bytes, window_events, window_size
     hmm: covariance_prior, covariance_type, covariance_weight, covs, exog_tvtp, init, learn, max_state_bytes, means, means_weight, n_components, params, precision_prior, prior_rows, seed, smooth_lag, transition, transition_prior, tvtp_coef, warm_rows, warm_span
     hoeffding_tree_classifier: classes, delta, grace_period, leaf_prediction, max_depth, max_share_to_split, max_state_bytes, merit_preprune, min_branch_fraction, n_splits, nb_threshold, split_criterion, tau

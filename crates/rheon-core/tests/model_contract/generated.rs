@@ -3215,13 +3215,14 @@ fn half_space_trees_cfg() -> HalfSpaceTreesCfg {
         n_features: K,
         n_trees: 4,
         height: 4,
-        window_rows: 20,
+        window_rows: Some(20),
         limits: vec![(-3.0, 3.0); K],
         min_weight: 0.0,
         seed: 11,
         group_hash: 0,
         slot: 0,
         max_state_bytes: None,
+        window_clock: None,
     }
 }
 

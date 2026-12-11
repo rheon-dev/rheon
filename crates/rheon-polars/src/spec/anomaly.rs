@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use super::{ModelKind, Spec};
+use super::{ModelKind, Span, Spec};
 
 /// Half-Space Trees (`rheon_core::HalfSpaceTrees`) settings.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -18,9 +18,15 @@ pub struct HalfSpaceTreesSpec {
     /// Depth of every full binary tree (`1..=16`); default `8`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub height: Option<usize>,
-    /// Positive-weight rows per tumbling mass window; default `250`.
+    /// Positive-weight rows per tumbling mass window; default `250` where
+    /// `window_size` is not given.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub window_rows: Option<usize>,
+    /// The tumbling window on the clock in place of a row count: a number of
+    /// the clock column's units, or a duration on a temporal clock. Beside
+    /// `window_rows` it is refused. Skipped when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window_size: Option<Span>,
     /// Optional per-feature workspace bounds `(lo, hi)`. Unspecified features
     /// default to `(0.0, 1.0)`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -99,13 +105,16 @@ pub fn half_space_trees_cfg(
         n_features: spec.k(),
         n_trees: h.n_trees.unwrap_or(10),
         height: h.height.unwrap_or(8),
-        window_rows: h.window_rows.unwrap_or(250),
+        window_rows: h
+            .window_rows
+            .or_else(|| h.window_size.is_none().then_some(250)),
         limits,
         min_weight: spec.min_periods_or_default(),
         seed: h.seed.unwrap_or(0),
         group_hash,
         slot,
         max_state_bytes: spec.model_state_cap(),
+        window_clock: h.window_size.as_ref().map(Span::value),
     };
     cfg.validate()?;
     Ok(cfg)

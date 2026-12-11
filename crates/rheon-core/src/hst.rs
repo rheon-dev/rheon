@@ -25,6 +25,23 @@
 //! path (`x_q < s` goes left, else right) in every tree. After `window_rows`
 //! learned rows, the tumbling window pivots: `r_mass = l_mass`, `l_mass = 0`.
 //!
+//! ## The swap on the clock
+//!
+//! With `window_clock = P` (clock units) in place of `window_rows`, the
+//! profile swaps by the clock. The period starts at the first learned row's
+//! stamp `t0`. A row stamped `t` finds the period closed when `t` is at least
+//! `P` past `t0` ([`Stamp::cmp_span`] on the exact stamps: a row exactly `P`
+//! on has left it, the right edge every window reads). That row is read
+//! against, and learned into, the profile after the swap: `r_mass = l_mass`,
+//! `l_mass = 0`, and its own stamp starts the next period. Each period is
+//! therefore closed by a learned row, so the working profile is never empty
+//! when it swaps, and a gap of several periods is one swap: the reference is
+//! the last non-empty period and the new period starts at the row after the
+//! gap. A row of weight 0 counts in no clock: it is read at the profile its
+//! stamp finds, and neither starts a period nor closes one. On the row clock
+//! (one unit a row) `P = window_rows` swaps on the same row the rows form
+//! does, to the bit.
+//!
 //! Before the row is learned (out of sample), during the first tumbling window
 //! (`r_mass` empty) or while `weight_sum < min_weight`, the score is `NaN`
 //! (withheld). Otherwise, with `ref_mass = r_mass[tree 0, root]` (equal to
@@ -43,6 +60,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::Stamp;
+use crate::clock_span::{Place, span_reached};
 use crate::model::{ModelState, OnlineModel, State, StateError, Step, check_schema};
 use crate::philox::{DrawStream, LANE_HST_BUILD, LaneReader};
 
@@ -63,7 +82,8 @@ pub struct HalfSpaceTreesCfg {
     pub n_trees: usize,
     pub height: usize,
     /// Number of positive-weight learned rows per tumbling mass window.
-    pub window_rows: usize,
+    /// Exactly one of `window_rows` and `window_clock` is set.
+    pub window_rows: Option<usize>,
     /// Declared `(lo, hi)` bounds per feature (`lo < hi`, finite).
     pub limits: Vec<(f64, f64)>,
     pub min_weight: f64,
@@ -74,6 +94,10 @@ pub struct HalfSpaceTreesCfg {
     pub slot: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_state_bytes: Option<u64>,
+    /// The swap period on the clock, in clock units (the module docs), in
+    /// place of `window_rows`. Written only when set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window_clock: Option<f64>,
 }
 
 impl HalfSpaceTreesCfg {
@@ -98,6 +122,7 @@ impl HalfSpaceTreesCfg {
             .saturating_mul(n_nodes)
             .saturating_mul(16)
             .saturating_add(25)
+            .saturating_add(if self.window_clock.is_some() { 64 } else { 0 })
     }
 
     pub fn cap_bytes(&self) -> u64 {
@@ -125,10 +150,31 @@ impl HalfSpaceTreesCfg {
                 self.height
             ));
         }
-        if self.window_rows == 0 {
+        if self.window_rows == Some(0) {
             no.refuse(
                 "half_space_trees: window_rows must be at least 1, but it is 0. Set window_rows \
                  to the number of learned rows per tumbling mass window, such as the default 250.",
+            );
+        }
+        if let Some(d) = self.window_clock
+            && !(d.is_finite() && d > 0.0)
+        {
+            no.refuse(format!(
+                "half_space_trees: window_size must be finite and above 0, but it is {d}. Give \
+                 the span of clock units each tumbling mass window covers, or leave it out."
+            ));
+        }
+        if self.window_rows.is_some() && self.window_clock.is_some() {
+            no.refuse(
+                "half_space_trees: window_rows and window_size each say when the mass windows \
+                 swap, and only one can. Give window_rows or window_size, not both.",
+            );
+        }
+        if self.window_rows.is_none() && self.window_clock.is_none() {
+            no.refuse(
+                "half_space_trees: neither window_rows nor window_size says when the mass \
+                 windows swap. Give window_rows (a number of learned rows) or window_size (a \
+                 span of the clock).",
             );
         }
         if self.limits.len() != self.n_features {
@@ -251,6 +297,17 @@ fn build_trees(cfg: &HalfSpaceTreesCfg) -> (Vec<u32>, Vec<f64>) {
     build_trees_from(cfg, || reader.next_u01())
 }
 
+/// The clock form's state: where the model stands on the clock, and the
+/// stamp of the row that started the working period.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+struct SwapClock {
+    place: Place,
+    /// The stamp that started the working period: the first learned row's,
+    /// then each row that closed a period. `None` until a row is learned.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    start: Option<Stamp>,
+}
+
 /// Streaming Half-Space Trees anomaly detector.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct HalfSpaceTrees {
@@ -259,7 +316,8 @@ pub struct HalfSpaceTrees {
     l: Vec<f64>,
     /// Reference tumbling window mass per tree and node (`n_trees * n_nodes`).
     r: Vec<f64>,
-    /// Learned rows accumulated in the current window (`0..window_rows`).
+    /// Learned rows accumulated in the current window (`0..window_rows`); 0
+    /// under `window_clock`.
     counter: usize,
     /// Total positive-weight learned rows.
     n_learned: u64,
@@ -273,6 +331,9 @@ pub struct HalfSpaceTrees {
     /// Split threshold per internal node (rebuilt deterministically on restore).
     #[serde(skip)]
     split: Vec<f64>,
+    /// The swap period's clock, under `window_clock`; written only then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    clock: Option<SwapClock>,
 }
 
 impl HalfSpaceTrees {
@@ -289,6 +350,7 @@ impl HalfSpaceTrees {
             first_window: true,
             feature,
             split,
+            clock: cfg.window_clock.map(|_| SwapClock::default()),
             cfg,
         })
     }
@@ -308,6 +370,32 @@ impl HalfSpaceTrees {
         self.w_sum
     }
 
+    /// The place of the last row stepped, once a stamp was handed: where a
+    /// caller that stamps its rows resumes from a restored state.
+    pub fn last_stamp(&self) -> Option<Stamp> {
+        self.clock.as_ref().and_then(|c| c.place.last())
+    }
+
+    fn read_at(&self, x: &[f64], now: Option<Stamp>) -> Step {
+        Step {
+            withheld: crate::Reason::None,
+            target_n_eff: Vec::new(),
+            pred: vec![self.score_of(x, now.is_some_and(|n| self.swap_due(n)))],
+            n_eff: self.w_sum,
+            extra: None,
+        }
+    }
+
+    /// [`OnlineModel::predict`] for a row whose exact clock `stamp` is known
+    /// (a row of weight 0, which the stream scores without stepping): read
+    /// at the profile that stamp finds.
+    pub fn predict_at(&self, x: &[f64], d_clock: f64, stamp: Stamp) -> Step {
+        if let Some(refused) = crate::model::refused_predict(self, x, d_clock) {
+            return refused;
+        }
+        self.read_at(x, self.clock.as_ref().map(|_| stamp))
+    }
+
     pub fn n_learned(&self) -> u64 {
         self.n_learned
     }
@@ -322,11 +410,65 @@ impl HalfSpaceTrees {
         }
     }
 
-    fn score_of(&self, x: &[f64]) -> f64 {
-        if self.first_window || self.w_sum < self.cfg.min_weight {
+    /// Whether the working period has closed for a row stamped `now`: the
+    /// profile it reads is then the working one, swapped in (the module docs).
+    #[inline]
+    fn swap_due(&self, now: Stamp) -> bool {
+        match (&self.clock, self.cfg.window_clock) {
+            (Some(c), Some(span)) => c.start.is_some_and(|s| span_reached(now, s, span)),
+            _ => false,
+        }
+    }
+
+    /// Whether the row `d_clock` on finds the working period closed.
+    #[cold]
+    #[inline(never)]
+    fn clock_due(&self, d_clock: f64) -> bool {
+        self.clock
+            .as_ref()
+            .is_some_and(|c| self.swap_due(c.place.peek(d_clock)))
+    }
+
+    /// The clock form's row: the place moves on, and a learned row starts
+    /// the first period or swaps the profiles when `due`.
+    #[cold]
+    #[inline(never)]
+    fn clock_row(&mut self, d_clock: f64, weight: f64, due: bool) {
+        let Some(c) = self.clock.as_mut() else {
+            return;
+        };
+        let at = c.place.step(d_clock);
+        if weight > 0.0 {
+            if due {
+                self.r.copy_from_slice(&self.l);
+                self.l.fill(0.0);
+                self.first_window = false;
+                c.start = Some(at);
+            } else if c.start.is_none() {
+                c.start = Some(at);
+            }
+        }
+    }
+
+    /// The score of `x` against the reference profile, which is the working
+    /// one where `swapped` (a swap is due and not yet made).
+    #[inline(always)]
+    fn score_of(&self, x: &[f64], swapped: bool) -> f64 {
+        if swapped {
+            self.score_against(&self.l, false, x)
+        } else {
+            self.score_against(&self.r, self.first_window, x)
+        }
+    }
+
+    /// [`Self::score_of`] against the profile `r`, which is the reference
+    /// unless `first`, where none exists yet.
+    #[inline(always)]
+    fn score_against(&self, r: &[f64], first: bool, x: &[f64]) -> f64 {
+        if first || self.w_sum < self.cfg.min_weight {
             return f64::NAN;
         }
-        let ref_mass = self.r[0];
+        let ref_mass = r[0];
         if !(ref_mass > 0.0 && ref_mass.is_finite()) {
             return f64::NAN;
         }
@@ -343,7 +485,7 @@ impl HalfSpaceTrees {
             let mut s = 0.0;
             let mut stopped = false;
             for _ in 0..h {
-                let rm = self.r[t_all + i];
+                let rm = r[t_all + i];
                 s += rm * (pw as f64);
                 if rm < size_limit {
                     stopped = true;
@@ -353,7 +495,7 @@ impl HalfSpaceTrees {
                 pw <<= 1;
             }
             if !stopped {
-                s += self.r[t_all + i] * (pw as f64);
+                s += r[t_all + i] * (pw as f64);
             }
             total += s;
         }
@@ -385,11 +527,15 @@ impl OnlineModel for HalfSpaceTrees {
             *out = refused;
             return;
         }
+        let due = self.clock.is_some() && self.clock_due(d_clock);
         out.pred.clear();
-        out.pred.push(self.score_of(x));
+        out.pred.push(self.score_of(x, due));
         out.n_eff = self.w_sum;
         out.extra = None;
 
+        if self.clock.is_some() {
+            self.clock_row(d_clock, weight, due);
+        }
         if weight > 0.0 {
             let n_int = self.cfg.n_internal();
             let n_nodes = self.cfg.n_nodes();
@@ -406,12 +552,14 @@ impl OnlineModel for HalfSpaceTrees {
             }
             self.w_sum += weight;
             self.n_learned += 1;
-            self.counter += 1;
-            if self.counter == self.cfg.window_rows {
-                self.r.copy_from_slice(&self.l);
-                self.l.fill(0.0);
-                self.first_window = false;
-                self.counter = 0;
+            if let Some(window_rows) = self.cfg.window_rows {
+                self.counter += 1;
+                if self.counter == window_rows {
+                    self.r.copy_from_slice(&self.l);
+                    self.l.fill(0.0);
+                    self.first_window = false;
+                    self.counter = 0;
+                }
             }
         }
     }
@@ -420,12 +568,13 @@ impl OnlineModel for HalfSpaceTrees {
         if let Some(refused) = crate::model::refused_predict(self, x, d_clock) {
             return refused;
         }
-        Step {
-            withheld: crate::Reason::None,
-            target_n_eff: Vec::new(),
-            pred: vec![self.score_of(x)],
-            n_eff: self.w_sum,
-            extra: None,
+        let now = self.clock.as_ref().map(|c| c.place.peek(d_clock));
+        self.read_at(x, now)
+    }
+
+    fn stamp_next(&mut self, stamp: Stamp) {
+        if let Some(c) = self.clock.as_mut() {
+            c.place.hand(stamp);
         }
     }
 
@@ -464,10 +613,26 @@ impl OnlineModel for HalfSpaceTrees {
                 "its mass arrays have the wrong shape",
             ));
         }
-        if m.counter >= m.cfg.window_rows {
+        if m.cfg.window_rows.is_some_and(|w| m.counter >= w) {
             return Err(crate::model::damaged(
                 "half_space_trees",
                 "its window counter is past window_rows",
+            ));
+        }
+        if m.clock.is_some() != m.cfg.window_clock.is_some() {
+            return Err(crate::model::damaged(
+                "half_space_trees",
+                "its clock state does not match its window_size setting",
+            ));
+        }
+        if let Some(c) = &m.clock
+            && (m.counter != 0
+                || c.start.is_some_and(|s| !s.is_finite())
+                || !c.place.own().is_finite())
+        {
+            return Err(crate::model::damaged(
+                "half_space_trees",
+                "its clock state holds a row count or a stamp that is not finite",
             ));
         }
         if !(m.w_sum.is_finite() && m.w_sum >= 0.0) {
@@ -492,6 +657,9 @@ impl OnlineModel for HalfSpaceTrees {
 }
 
 #[cfg(test)]
+mod clock_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -500,13 +668,14 @@ mod tests {
             n_features: 2,
             n_trees: 10,
             height: 6,
-            window_rows: 32,
+            window_rows: Some(32),
             limits: vec![(0.0, 1.0), (0.0, 1.0)],
             min_weight: 0.0,
             seed: 42,
             group_hash: 0,
             slot: 0,
             max_state_bytes: None,
+            window_clock: None,
         }
     }
 
@@ -597,7 +766,7 @@ mod tests {
             n_features: 3,
             n_trees: 3,
             height: 3,
-            window_rows: 8,
+            window_rows: Some(8),
             limits: vec![(0.0, 1.0), (-2.0, 3.0), (10.0, 10.5)],
             ..cfg()
         };
@@ -719,7 +888,7 @@ mod tests {
         assert!(HalfSpaceTrees::restore(&bad.state()).is_err());
 
         let mut bad2 = h.clone();
-        bad2.counter = bad2.cfg.window_rows;
+        bad2.counter = bad2.cfg.window_rows.unwrap();
         assert!(HalfSpaceTrees::restore(&bad2.state()).is_err());
     }
 }

@@ -3339,13 +3339,14 @@ fn half_space_trees_golden() {
         n_features: 2,
         n_trees: 8,
         height: 5,
-        window_rows: 15,
+        window_rows: Some(15),
         limits: vec![(-3.0, 3.0); 2],
         min_weight: 0.0,
         seed: 11,
         group_hash: 0,
         slot: 0,
         max_state_bytes: None,
+        window_clock: None,
     })
     .unwrap();
     let mut got = Vec::new();
