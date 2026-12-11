@@ -1190,7 +1190,7 @@ def kind_frame(kind: str, *, n: int = 400, steps=None, seed: int = 5) -> pl.Data
         df = df.with_columns(y=(pl.col("y") > 1).cast(pl.Float64))
     if kind == "glm":
         df = df.with_columns(y=pl.col("y").abs().round())
-    if kind in ("ew_class", "hoeffding_tree_classifier"):
+    if kind in ("ew_class", "hoeffding_tree_classifier", "amf_classifier"):
         df = df.with_columns(y=pl.when(pl.col("y") > 1).then(pl.lit("a")).otherwise(pl.lit("b")))
     if kind == "bandit":
         df = df.with_columns(arm=pl.when(pl.col("x0") > 0).then(pl.lit("a")).otherwise(pl.lit("b")))
@@ -1675,6 +1675,8 @@ DOUBLED: dict[str, dict] = {
     "half_space_trees": {},
     "hoeffding_tree_classifier": {},
     "hoeffding_tree_regressor": {},
+    "amf_classifier": {},
+    "amf_regressor": {},
     "random_cut_forest": {},
     "spectral": {},
     "dependence": {},

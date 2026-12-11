@@ -116,6 +116,9 @@ INTRODUCED = {
     "random_cut_forest": "2.1.0",
     "sarima": "2.1.0",
     "gmm": "2.1.0",
+    # Unreleased: the next minor release is the first that builds them.
+    "amf_classifier": "2.2.0",
+    "amf_regressor": "2.2.0",
 }
 
 #: The workload's specs that need a parameter newer than a release, by the

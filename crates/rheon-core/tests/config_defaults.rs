@@ -391,7 +391,7 @@ fn every_default_core_config_matches_its_documented_defaults_and_validates() {
     assert_eq!(amfr.n_targets, 1);
     assert_eq!(amfr.n_estimators, 10);
     assert_eq!(amfr.step, 1.0);
-    assert_eq!(amfr.step_scale, AmfStepScale::Target);
+    assert_eq!(amfr.step_scale, AmfStepScale::Residual);
     assert!(amfr.use_aggregation);
     assert_eq!(amfr.max_nodes, None);
     assert_eq!(amfr.min_weight, 0.0);

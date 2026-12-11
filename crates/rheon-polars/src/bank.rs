@@ -514,6 +514,7 @@ fn extract(
             } else if let Some(classes) = match &spec.model {
                 ModelKind::EwClass { classes, .. } => Some(classes),
                 ModelKind::HoeffdingTreeClassifier(t) => Some(&t.classes),
+                ModelKind::AmfClassifier(t) => Some(&t.classes),
                 _ => None,
             } {
                 label_column(chunk, spec, "label", "classes", c, classes, layout)
@@ -3260,7 +3261,9 @@ impl Bank {
                 Role::Target
                     if matches!(
                         s.model,
-                        ModelKind::EwClass { .. } | ModelKind::HoeffdingTreeClassifier(_)
+                        ModelKind::EwClass { .. }
+                            | ModelKind::HoeffdingTreeClassifier(_)
+                            | ModelKind::AmfClassifier(_)
                     ) =>
                 {
                     Some(false)

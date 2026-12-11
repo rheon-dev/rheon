@@ -45,6 +45,7 @@ MODELS = [
     ("vector_ar", {"lags": 1, "ridge": 1e-3}),
     ("krls", {"max_atoms": 30}),
     ("hoeffding_tree_regressor", {"half_life": None, "grace_period": 20.0, "delta": 1e-2}),
+    ("amf_regressor", {"half_life": None, "n_estimators": 4}),
     # The features as exogenous regressors of an AR(1); no decay.
     # The bound loose: this checks the plumbing, not the accuracy, which the oracle tests hold at
     # the default max_se.
@@ -53,7 +54,7 @@ MODELS = [
 
 #: The regressions with no `coef`: `isotonic`'s fit is a curve, `krls`'s is in an RKHS,
 #: and trees partition features.
-NO_COEF = frozenset({"isotonic", "krls", "hoeffding_tree_regressor"})
+NO_COEF = frozenset({"isotonic", "krls", "hoeffding_tree_regressor", "amf_regressor"})
 
 #: A second configuration of a model above, swept through the same
 #: invariants: `ewridge` with the Gram update blocked (E51). The block is an

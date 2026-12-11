@@ -347,6 +347,14 @@ def describe_api(cli: Path | None = None) -> str:
             "hoeffding_tree_regressor",
             dict(targets=["y", "z"], features=["x0", "x1"]),
         ),
+        (
+            "amf_classifier",
+            dict(features=["x0", "x1"], label="y", classes=["a", "b"]),
+        ),
+        (
+            "amf_regressor",
+            dict(targets=["y", "z"], features=["x0", "x1"]),
+        ),
         ("seqtest", dict(targets=["y", "z"])),
         (
             "seqtest comparing two specs",
@@ -1137,6 +1145,7 @@ ENUM_PROBES: list[
         "model.leaf_model",
         "word",
     ),
+    ("amf_regressor.step_scale", "amf_regressor", {}, "model.step_scale", "word"),
     ("ew_cov.gram_threads", "ew_cov", {}, "model.gram_threads", "word"),
     # `mahal` and `partial_corr` need the prior, `lag_corr` the lags,
     # `shrinkage` the shrinkage.

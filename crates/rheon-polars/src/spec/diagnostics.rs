@@ -95,6 +95,8 @@ impl ModelKind {
             ModelKind::Dependence(d) => d.max_state_bytes,
             ModelKind::HoeffdingTreeClassifier(t) => t.max_state_bytes,
             ModelKind::HoeffdingTreeRegressor(t) => t.max_state_bytes,
+            ModelKind::AmfClassifier(t) => t.max_state_bytes,
+            ModelKind::AmfRegressor(t) => t.max_state_bytes,
             ModelKind::HalfSpaceTrees(h) => h.max_state_bytes,
             ModelKind::Bandit(b) => b.max_state_bytes,
             ModelKind::RandomCutForest(r) => r.max_state_bytes,
@@ -183,6 +185,8 @@ impl ModelKind {
             ModelKind::Dependence(d) => Some(&mut d.max_state_bytes),
             ModelKind::HoeffdingTreeClassifier(t) => Some(&mut t.max_state_bytes),
             ModelKind::HoeffdingTreeRegressor(t) => Some(&mut t.max_state_bytes),
+            ModelKind::AmfClassifier(t) => Some(&mut t.max_state_bytes),
+            ModelKind::AmfRegressor(t) => Some(&mut t.max_state_bytes),
             ModelKind::HalfSpaceTrees(h) => Some(&mut h.max_state_bytes),
             ModelKind::Bandit(b) => Some(&mut b.max_state_bytes),
             ModelKind::RandomCutForest(r) => Some(&mut r.max_state_bytes),
@@ -223,6 +227,8 @@ impl ModelKind {
                 | ModelKind::Dependence(_)
                 | ModelKind::HoeffdingTreeClassifier(_)
                 | ModelKind::HoeffdingTreeRegressor(_)
+                | ModelKind::AmfClassifier(_)
+                | ModelKind::AmfRegressor(_)
                 | ModelKind::HalfSpaceTrees(_)
                 | ModelKind::Bandit(_)
                 | ModelKind::RandomCutForest(_)

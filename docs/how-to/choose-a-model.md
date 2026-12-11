@@ -1,7 +1,7 @@
 <!-- kind: how-to -->
 # Choose a model
 
-Pick which of rheon's forty-seven models belongs in a [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads), and see which sequential detector answers each change-detection question.
+Pick which of rheon's forty-nine models belongs in a [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads), and see which sequential detector answers each change-detection question.
 
 ## Prerequisites
 
@@ -13,7 +13,7 @@ Before you run the examples, make sure you have:
 
 ## Choose the family, then the model
 
-**Match your question to a model family, then pick the model that fits your data.** rheon organizes its forty-seven models into seven families. Every model has a full reference entry in [MODELS.md](../MODELS.md) covering when to use it, its equations, its parameters, a runnable recipe on synthetic data, and the reference library it is tested against.
+**Match your question to a model family, then pick the model that fits your data.** rheon organizes its forty-nine models into seven families. Every model has a full reference entry in [MODELS.md](../MODELS.md) covering when to use it, its equations, its parameters, a runnable recipe on synthetic data, and the reference library it is tested against.
 
 ```mermaid
 flowchart TD
@@ -30,7 +30,7 @@ flowchart TD
     REG --> REG3["Sparse or O(k) steps: lasso, ftrl, sgd, pa"]
 
     FT --> FT1["Own past: holt, ar, sarima, vector_ar"]
-    FT --> FT2["Nonlinear: krls, hoeffding_tree_regressor"]
+    FT --> FT2["Nonlinear: krls, hoeffding_tree_regressor, amf_regressor"]
 
     CM --> CM1["Moments & wide screening: ew_cov, pca, ewm_moments, marginal, deco, audit"]
     CM --> CM2["Ticks, cycles, dependence: rcov, spectral, dependence"]
@@ -39,7 +39,7 @@ flowchart TD
     VD --> VD2["Distributions & sketches: dist_fit, tdigest, ddsketch"]
 
     C --> C1["Unsupervised: kmeans, gmm, micro"]
-    C --> C2["Supervised (label=): ew_class, hoeffding_tree_classifier"]
+    C --> C2["Supervised (label=): ew_class, hoeffding_tree_classifier, amf_classifier"]
 
     R --> R1["seqtest, corrchange, bocpd, hmm, hawkes"]
 
@@ -55,10 +55,10 @@ flowchart TD
 | your question | family | start with | switch when |
 |---|---|---|---|
 | What will the target be from features? | [Regression models](../models/regression.md) | `ewridge` | coefficients drift (`kalman`), targets have outliers (`huber`), you need quantiles/expectiles/counts/monotone curves, or `O(k)` steps (`sgd`, `pa`, `ftrl`) |
-| What will the target be from its own past, kernels, or trees? | [Forecasting, kernels, and trees](../models/forecasting-and-trees.md) | `holt` / `ar` | the series has repeating seasons (`sarima`), several series interact (`vector_ar`), or the relation is nonlinear (`krls`, `hoeffding_tree_regressor`) |
+| What will the target be from its own past, kernels, or trees? | [Forecasting, kernels, and trees](../models/forecasting-and-trees.md) | `holt` / `ar` | the series has repeating seasons (`sarima`), several series interact (`vector_ar`), or the relation is nonlinear (`krls`, `hoeffding_tree_regressor`, `amf_regressor`) |
 | How do columns vary, cycle, and move together? | [Covariance, moments, and dependence](../models/covariance-and-moments.md) | `ew_cov` | you have thousands of columns (`pca`, `marginal`), nonlinear rank dependence (`dependence`), noisy ticks (`rcov`), cycles (`spectral`), or column profiling (`audit`) |
 | How volatile is the stream, or what distribution and quantiles does it follow? | [Volatility, distributions, and sketches](../models/volatility-and-distributions.md) | `garch` / `tdigest` | correlations move (`dcc`), you measure realized jumps (`realized`, `power_variation`), parametric tails (`dist_fit`), or relative-error quantiles (`ddsketch`) |
-| Which cluster or class does this row belong to? | [Clustering and classification](../models/clustering.md) | `kmeans` / `ew_class` | clusters differ in spread and orientation (`gmm`), have arbitrary shapes (`micro`), or classes have nonlinear boundaries (`hoeffding_tree_classifier`) |
+| Which cluster or class does this row belong to? | [Clustering and classification](../models/clustering.md) | `kmeans` / `ew_class` | clusters differ in spread and orientation (`gmm`), have arbitrary shapes (`micro`), or classes have nonlinear boundaries (`hoeffding_tree_classifier`, `amf_classifier`) |
 | Has something held, or changed? | [Sequential tests and regimes](../models/regimes.md) | `seqtest` | correlations shift (`corrchange`), you need regime age (`bocpd`), hidden states (`hmm`), or self-exciting event bursts ([`hawkes`](model-events-that-trigger-more-events.md)) |
 | Which action should this row take? | [Bandits and anomaly detection](../models/bandits-anomalies.md) | [`bandit`](choose-an-action-with-a-contextual-bandit.md) | choose its `policy`: `"linucb"` (default), `"lints"`, or `"epsilon_greedy"` |
 | Is this row anomalous? | [Bandits and anomaly detection](../models/bandits-anomalies.md) | `half_space_trees` | feature ranges are unknown ahead of time, or multi-row temporal patterns matter (`random_cut_forest`) |
@@ -87,6 +87,7 @@ Start with `ewridge` for feature-driven numeric targets ([Regression models](../
 | [`isotonic`](calibrate-a-score-with-isotonic-regression.md) | the target only rises, or only falls, with one feature (such as calibrating a classifier score into a probability) |
 | [`krls`](fit-a-nonlinear-relation-with-kernel-ridge.md) | the target is a smooth nonlinear function of a handful of features |
 | [`hoeffding_tree_regressor`](grow-a-decision-tree-on-the-stream.md) | the target is nonlinear with threshold splits and feature interactions |
+| `amf_regressor` | the target is nonlinear and smooth, and you want the depth chosen by the data rather than a split test |
 
 ### Covariance, moments, volatility, and quantile models
 
@@ -122,6 +123,7 @@ Pick unsupervised clustering when rows arrive without classes, classification wh
 | `micro` | arbitrarily shaped clusters built from online micro-clusters |
 | `ew_class` | supervised classification with Gaussian classes (reads `label=`) |
 | [`hoeffding_tree_classifier`](grow-a-decision-tree-on-the-stream.md) | supervised classification with nonlinear decision boundaries and interactions (reads `label=`) |
+| `amf_classifier` | supervised classification with calibrated probabilities from the first rows and nonlinear boundaries (reads `label=`) |
 | [`bandit`](choose-an-action-with-a-contextual-bandit.md) | contextual action selection from logged arms and rewards (`"linucb"`, `"lints"`, or `"epsilon_greedy"`) |
 | `half_space_trees` | fast streaming anomaly detection when feature bounds are known |
 | `random_cut_forest` | streaming anomaly detection when feature ranges are unknown ahead of time, or multi-row patterns matter |

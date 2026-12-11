@@ -288,6 +288,15 @@ pub const CELLS: &[Cell] = &[
     // Its blocks 2,000 rows on histories ten times as long, as the
     // regressor's.
     cell("hoeffding_tree_classifier.history", 10_000, 8, Const, Const),
+    // A row walks each of `T` Mondrian trees from the root to a leaf and
+    // back (Context Tree Weighting), and each tree holds its nodes: linear in
+    // `T` under a cap no tree reaches; at a cap the trees reach, a tree
+    // stops cutting, so a row's work and the state are constant in history.
+    cell("amf_classifier.n_estimators", 2, 8, Pow(1), Pow(1)),
+    cell("amf_classifier.history", 10_000, 8, Const, Const),
+    cell("amf_regressor.n_estimators", 2, 8, Pow(1), Pow(1)),
+    cell("amf_regressor.targets", 1, 8, Pow(1), Pow(1)),
+    cell("amf_regressor.history", 10_000, 8, Const, Const),
     // Each row scores every arm through its Cholesky factor at the row's
     // decay (`K` factors of `O(d³)` under a decay, which every arm's moves;
     // `K` triangular solves of `O(d²)` without one) and folds the logged arm
@@ -1363,6 +1372,36 @@ fn model_case(id: &str, n: usize) -> ModelCase {
                 c.warm(n).block(2_000)
             } else {
                 c
+            }
+        }
+        ("amf_classifier" | "amf_regressor", "n_estimators" | "targets" | "history") => {
+            let classify = kind == "amf_classifier";
+            // A cap no tree reaches in the block for the sizes; a small one
+            // every tree reaches during the warm-up for the history.
+            let (trees, t, cap) = match dim {
+                "n_estimators" => (n, 1, 67_108_864u64),
+                "targets" => (4, n, 67_108_864u64),
+                _ => (4, 1, 32_768u64),
+            };
+            let mut model = json!({
+                "type": kind,
+                "n_estimators": trees,
+                "seed": 7,
+                "max_state_bytes": cap,
+            });
+            if classify {
+                model["classes"] = json!(["0", "1"]);
+            }
+            let mut s = fit(model, 4, t);
+            let obj = s.as_object_mut().expect("an object");
+            obj.remove("half_life");
+            obj.remove("min_weight");
+            let shape = if classify { Shape::Classes(2) } else { lin };
+            let c = ModelCase::new(s, shape).block(200);
+            if dim == "history" {
+                c.warm(n).block(2_000)
+            } else {
+                c.warm(256)
             }
         }
         ("bandit", "arms" | "k" | "history") => {

@@ -822,6 +822,10 @@ NOT_REGISTERED: dict[str, str] = {
     "hoeffding_tree_regressor": "it fits a piecewise-constant decision tree without decay, "
     "whereas the convergence harness tests linear designs under exponential decay; its "
     "parity and 50-seed oracle accuracy band are held in tests/test_hoeffding_tree_regressor.py",
+    "amf_regressor": "it fits a forest of Mondrian trees averaged over their prunings "
+    "without decay, whereas the convergence harness tests linear designs under exponential "
+    "decay; its accuracy against river's AMFRegressor is held over fifty seeds in "
+    "tests/test_amf_regressor.py and tests/test_second_opinion_amf.py",
     "sarima": "its design is the target's own differenced past and its past "
     "innovations, which the harness's streams and oracles (`Stream.X`, the "
     "features' design) do not carry, and it takes no decay; its estimate is held "

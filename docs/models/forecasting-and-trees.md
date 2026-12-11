@@ -570,6 +570,69 @@ The adaptive leaves fit each line, so the left side's error falls to its noise; 
 
 **Per-group memory cap and dynamic leaf deactivation.** `max_state_bytes` defaults to `256 KB` (up to `64 MiB`), divided equally across targets. Each active leaf's observers occupy `features × (2 + 48 × max_slots)` bytes. If a target's share fits fewer than four active leaves, spec construction emits a `ReadinessWarning` suggesting a smaller `max_slots`. Trees never refuse chunks at the cap: splitting pauses once tree structure alone would exceed the budget. After every split—and every `ceil(grace_period) * max(1, active_leaves)` learned rows while capped—leaves are ranked by squared target deviation `S` so only top-ranked leaves keep observers within remaining bytes. Deactivated leaves continue stepping their target means and reactivate with empty observers if their `S` rises back into range.
 
+### `amf_regressor` — aggregated Mondrian forest regression
+
+*API:* [`rheon.spec.amf_regressor`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.amf_regressor) — *Rust:* [`amf/regressor.rs`](../../crates/rheon-core/src/amf/regressor.rs) — *Outputs:* [fields](../OUTPUTS.md#amf_regressor)
+
+A forest of Mondrian trees for each target (Mourtada, Gaïffas and Scornet, 2021), grown online with no split test: a row outside a node's box of the features seen so far may cut it, at a random time and place. Each tree predicts an exact average over every pruning of itself, weighted by how well each node has predicted its rows, so the data choose how deep each prediction reads.
+
+| property | specification |
+|---|---|
+| **Use when** | The target is a smooth or interacting nonlinear function of a few features and you want no grace period or split threshold to tune; use [`hoeffding_tree_regressor`](#hoeffding_tree_regressor--incremental-regression-tree) for linear leaves or leaf intervals, [`krls`](#krls--online-kernel-regression) for a kernel fit. |
+| **Inputs & outputs** | `targets`, `features` → `pred_<t>`, `resid_<t>` (one forest per target; no `coef`). |
+| **Cost & state** | $O(T \cdot \text{depth} \cdot k)$ a row for $T$ trees; $64 + m(48 + T(16 + N(64 + 16k)))$ bytes for $m$ targets and $N$ nodes a tree, $N$ set by `max_state_bytes` (default 256 KB). |
+| **Decay & window** | Refuses `half_life`, `lam`, and `window_size`: the trees and their weights accumulate every row alike. |
+| **Warm-up & gates** | Default `min_weight=0`; no node's weight moves until the step's scale is above 0. |
+
+Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.amf_regressor), and output fields in [OUTPUTS.md](../OUTPUTS.md#amf_regressor). Its parameter names are river's `forest.AMFRegressor`'s.
+
+#### The update
+
+A node $v$ keeps the box $[l_v, u_v]$ of its rows' features, a split time $\tau_v$, the weighted mean $\mu_v$ of its rows' target and a log-weight. A row $(x, y)$ of weight $w$ walks each tree from the root. Where $x$ lies outside $v$'s box by $\eta(x) = \sum_j \max(0, x_j - u_{vj}) + \max(0, l_{vj} - x_j)$, an exponential time $E \sim \text{Exp}(\eta(x))$ is drawn. If $\tau_v + E$ comes before the child's split time (always, at a leaf), $v$ is cut on feature $j$ with probability $j$'s share of $\eta(x)$, at a threshold uniform in the gap, and a new leaf takes $x$. Each node on the path then updates, with $s^2$ the step's scale read before the row:
+
+$$
+\log w_v \leftarrow \log w_v - \texttt{step} \cdot w \cdot \frac{(\mu_v - y)^2}{2 s^2}, \qquad
+\bar w_v = \tfrac12 w_v + \tfrac12 \bar w_{\text{left}} \bar w_{\text{right}}
+$$
+
+the second (Context Tree Weighting, in logs) from the leaf back to the root, $\bar w$ of a leaf being its $w$. A tree predicts by mixing the means on $x$'s path, stopping at $v$ with probability $\tfrac12 w_v / \bar w_v$; the forest's prediction is its trees' mean. That mixture is the posterior average over every pruning of the tree, computed in one pass along the path.
+
+**The step's scale.** The squared loss is in the target's units squared, so a fixed `step` weighs evidence differently at every scale of the target. In river's form (`step_scale="absolute"`, $s^2 = 1$) at `step=1`, a smooth target of standard deviation 0.33 gave an aggregated error 2.7 times the unaggregated one's. The default `"residual"` divides by the forest's own mean squared out-of-sample error on the rows before, $s^2 = \sum w_r (y_r - \hat y_r)^2 / \sum w_r$, each $\hat y_r$ the prediction made before row $r$ was learned. The weights are then a Gaussian likelihood's at the noise the forest measures, and free of the target's units: rescaling or shifting `y` rescales or shifts every prediction. `"target"` divides by the target's own variance instead. On a grid of three signals and five noise levels at two caps and two lengths (60 cells), `"residual"` erred less than `"target"` in 47, by up to 23%, and at most 3.2% more in the others. The scale costs 16 bytes a target and reuses each row's own prediction.
+
+#### Example
+
+**Fit a smooth surface with no split test to tune.**
+
+```python
+import numpy as np
+import polars as pl
+from rheon import polars as rp
+
+# A smooth surface over two features, with noise of sd 0.1.
+rng = np.random.default_rng(3)
+n = 4_000
+x0, x1 = rng.uniform(0.0, 1.0, (2, n))
+y = np.sin(4.0 * x0) + np.cos(3.0 * x1) + 0.1 * rng.standard_normal(n)
+df = pl.DataFrame({"x0": x0, "x1": x1, "y": y})
+
+# The forest and a single tree side by side, scored on the last 1,000 rows.
+forest = rp.spec.amf_regressor("forest", targets=["y"], features=["x0", "x1"])
+tree = rp.spec.hoeffding_tree_regressor("tree", targets=["y"], features=["x0", "x1"])
+out = rp.ModelBank([forest, tree]).fit_predict(df).tail(1_000)
+for name in ("forest", "tree"):
+    mae = out[name].struct.field("resid_y").abs().mean()
+    print(f"{name:6} tail MAE: {mae:.3f}")
+```
+
+```text
+forest tail MAE: 0.096
+tree   tail MAE: 0.160
+```
+
+#### Notes
+
+**The cap.** A tree at its node budget stops cutting and goes on learning in the nodes it has; a bank loaded under a smaller cap prunes each tree to the nodes nearest its root that fit. The budget is shared equally across targets and trees. river's trees grow without bound. At the 64 MiB ceiling this forest's error matched river's `AMFRegressor` in river's form to 1.6% (aggregated) and 0.1% (not) over 20 seeds of 1,500 rows. At the default 256 KB, about 270 nodes a tree at two features, it ended 8% above river's. Give a larger `max_state_bytes` on a long stream where the forest should keep deepening. The cuts' rate is the features' raw extent, so give features of comparable spread.
+
 ## Where to go next
 
 Return to [Models](../MODELS.md) for shared spec parameters, notation, and warm-up gates, or check [OUTPUTS.md](../OUTPUTS.md) for every field each model writes.

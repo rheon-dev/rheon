@@ -114,6 +114,30 @@
   group_close = None
 
 [spec constructors]  # keyword names AND defaults are API
+  amf_classifier:
+    name
+    features
+    label
+    classes
+    n_estimators = 10
+    step = 1.0
+    use_aggregation = True
+    dirichlet = 0.5
+    split_pure = False
+    max_nodes = None
+    seed = 0
+    common
+  amf_regressor:
+    name
+    targets
+    features
+    n_estimators = 10
+    step = 1.0
+    step_scale = 'residual'
+    use_aggregation = True
+    max_nodes = None
+    seed = 0
+    common
   ar:
     name
     targets
@@ -855,6 +879,53 @@
     stream.resid_autocorr_lag = 1
     stream.robust_se_lags = 0
     stream.window_budget = null
+  amf_classifier(classes=['a', 'b'], features=['x0'], label='y'):
+    model.dirichlet = 0.5
+    model.group_hash = 0
+    model.max_nodes = null
+    model.max_state_bytes = null
+    model.min_weight = 0.0
+    model.n_classes = 2
+    model.n_estimators = 10
+    model.n_features = 1
+    model.seed = 0
+    model.slot = 16520866656637732840
+    model.split_pure = false
+    model.step = 1.0
+    model.use_aggregation = true
+    stream.breaks_half_life = "inf"
+    stream.calibration_half_life = "inf"
+    stream.conformal_p_window_rows = 1000
+    stream.feature_health_half_life = "inf"
+    stream.influence_half_life = "inf"
+    stream.max_error_inflation = "inf"
+    stream.min_weight = [0.0]
+    stream.robust_se_half_life = "inf"
+    stream.specification_half_life = "inf"
+    stream.tails_half_life = "inf"
+  amf_regressor(features=['x0'], targets=['y']):
+    model.group_hash = 0
+    model.max_nodes = null
+    model.max_state_bytes = null
+    model.min_weight = 0.0
+    model.n_estimators = 10
+    model.n_features = 1
+    model.n_targets = 1
+    model.seed = 0
+    model.slot = 16520866656637732840
+    model.step = 1.0
+    model.step_scale = "residual"
+    model.use_aggregation = true
+    stream.breaks_half_life = "inf"
+    stream.calibration_half_life = "inf"
+    stream.conformal_p_window_rows = 1000
+    stream.feature_health_half_life = "inf"
+    stream.influence_half_life = "inf"
+    stream.max_error_inflation = "inf"
+    stream.min_weight = [0.0]
+    stream.robust_se_half_life = "inf"
+    stream.specification_half_life = "inf"
+    stream.tails_half_life = "inf"
   ar(features=['x0'], half_life=50.0, lags=2, targets=['y']):
     model.decay.Halflife = 50.0
     model.fit_intercept = true
@@ -3480,6 +3551,21 @@
     weight_sum: f64
     settled_frac: f64
     withheld_reason: cat
+  amf_classifier minimal:
+    class: enum
+    p_a: f64
+    p_b: f64
+    weight_sum: f64
+    settled_frac: f64
+    withheld_reason: cat
+  amf_regressor minimal:
+    pred_y: f64
+    resid_y: f64
+    pred_z: f64
+    resid_z: f64
+    weight_sum: f64
+    settled_frac: f64
+    withheld_reason: cat
   seqtest minimal:
     log_e_pos_y: f64
     log_e_neg_y: f64
@@ -3884,6 +3970,8 @@
     clock_min: Float64
     clock_max: Float64
     coef: List[Float64]
+  amf_classifier: the shared columns only
+  amf_regressor: the shared columns only
   ar: the shared columns only
   bandit: the shared columns only
   bocpd: the shared columns only
@@ -4209,6 +4297,7 @@
   hoeffding_tree_classifier.leaf_prediction: adaptive, majority, naive_bayes
   hoeffding_tree_regressor.leaf_prediction: adaptive, mean, model
   hoeffding_tree_regressor.leaf_model: perceptron, ridge
+  amf_regressor.step_scale: absolute, residual, target
   ew_cov.gram_threads: auto
   ew_cov.stats: corr, cov, lag_corr, loglik, mahal, mean, partial_corr, raw_cov, shrinkage, std, var
   ew_cov.window_budget: refuse, thin
@@ -4382,6 +4471,8 @@
     kswin: alpha, max_state_bytes, restart, seed, stat_size, window_rows
     page_hinkley: none
   [specs.model], by type:
+    amf_classifier: classes, dirichlet, max_nodes, max_state_bytes, n_estimators, seed, split_pure, step, use_aggregation
+    amf_regressor: max_nodes, max_state_bytes, n_estimators, seed, step, step_scale, use_aggregation
     ar: closed, lags, max_rows_between_snapshots, max_state_bytes, ridge, select, snapshot_every, spacing, window_budget, window_size
     audit: closed, distinct_cap, distinct_precision, distinct_window_rows, distinct_window_size, max_state_bytes, pairs
     bandit: alpha, arms, epsilon, max_state_bytes, policy, ridge, seed

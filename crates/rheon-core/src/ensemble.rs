@@ -493,6 +493,9 @@ impl EnsembleMember for HoeffdingTreeRegressor {
 
 macro_rules! impl_direct_member {
     ($($ty:ty),* $(,)?) => {
+        impl_direct_member!(@cap set_state_cap; $($ty),*);
+    };
+    (@cap $cap:ident; $($ty:ty),* $(,)?) => {
         $(
             impl EnsembleMember for $ty {
                 #[inline]
@@ -529,7 +532,7 @@ macro_rules! impl_direct_member {
 
                 #[inline]
                 fn member_set_state_cap(&mut self, cap: Option<u64>) -> Result<(), String> {
-                    self.set_state_cap(cap)
+                    self.$cap(cap)
                 }
 
                 #[inline]
@@ -556,12 +559,14 @@ impl_direct_member!(
     ArfRegressor,
     HatClassifier,
     HatRegressor,
-    AmfClassifier,
-    AmfRegressor,
     SgtClassifier,
     SgtRegressor,
     AmRules,
 );
+
+// The forests are wired models: their trait's `set_state_cap` takes no
+// refusal, so a member's cap goes through the one that does.
+impl_direct_member!(@cap try_set_state_cap; AmfClassifier, AmfRegressor);
 
 /// Construct a bounded ADWIN detector for binary classification error (`[0, 1]`).
 /// Uses `restart: false` so `Adwin::update` trims only the stale pre-drift tail

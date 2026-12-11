@@ -121,8 +121,9 @@ shows them at work.
     ``lasso``, ``kalman``, ``huber``, ``quantile``, ``expectile``, ``glm``,
     ``holt``, ``ar``, ``sgd``, ``pa``, ``ftrl``, ``rls``, ``garch``,
     ``realized``, ``power_variation``, ``tdigest``, ``ddsketch``,
-    ``spectral``, ``isotonic`` and ``hoeffding_tree_regressor``; ``ew_class``
-    and ``hoeffding_tree_classifier`` keep the weight of their labeled rows; and
+    ``spectral``, ``isotonic``, ``hoeffding_tree_regressor`` and
+    ``amf_regressor``; ``ew_class``, ``hoeffding_tree_classifier`` and
+    ``amf_classifier`` keep the weight of their labeled rows; and
     ``marginal``'s table has its ``corr``, ``beta`` and ``t_stat`` gated per
     target. Each checks a target's threshold against that target's own
     weight: the rows it was present on, at their raw weights,
@@ -161,6 +162,7 @@ shows them at work.
            ``ar``, ``spectral``, ``sarima``, ``gmm``, ``isotonic``, ``krls``, ``vector_ar``,
            ``dependence``,
            ``hoeffding_tree_classifier``, ``hoeffding_tree_regressor``,
+           ``amf_classifier``, ``amf_regressor``,
            ``bandit``, ``dist_fit``, ``half_space_trees``, ``random_cut_forest``
 ``emit_target_weight``
     Why: a row whose target is null teaches that target nothing but still
@@ -1480,6 +1482,8 @@ config each fill its defaults and build its models.
 """
 
 from rheon._spec import (
+    amf_classifier,
+    amf_regressor,
     ar,
     audit,
     bandit,
@@ -1582,6 +1586,8 @@ __all__ = [
     "vector_ar",
     "hoeffding_tree_classifier",
     "hoeffding_tree_regressor",
+    "amf_classifier",
+    "amf_regressor",
     "bandit",
     "half_space_trees",
     "random_cut_forest",

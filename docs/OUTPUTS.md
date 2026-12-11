@@ -19,10 +19,10 @@ exact spec you built.
 | family | models |
 |---|---|
 | [Regression models](models/regression.md) | [`ewridge`](#ewridge) · [`rls`](#rls) · [`lasso`](#lasso) · [`kalman`](#kalman) · [`huber`](#huber) · [`quantile`](#quantile) · [`expectile`](#expectile) · [`sgd`](#sgd) · [`pa`](#pa) · [`ftrl`](#ftrl) · [`glm`](#glm) · [`isotonic`](#isotonic) |
-| [Forecasting, kernels, and trees](models/forecasting-and-trees.md) | [`holt`](#holt) · [`ar`](#ar) · [`sarima`](#sarima) · [`vector_ar`](#vector_ar) · [`krls`](#krls) · [`hoeffding_tree_regressor`](#hoeffding_tree_regressor) |
+| [Forecasting, kernels, and trees](models/forecasting-and-trees.md) | [`holt`](#holt) · [`ar`](#ar) · [`sarima`](#sarima) · [`vector_ar`](#vector_ar) · [`krls`](#krls) · [`hoeffding_tree_regressor`](#hoeffding_tree_regressor) · [`amf_regressor`](#amf_regressor) |
 | [Covariance, moments, and dependence](models/covariance-and-moments.md) | [`ew_cov`](#ew_cov) · [`pca`](#pca) · [`ewm_moments`](#ewm_moments) · [`marginal`](#marginal) · [`deco`](#deco) · [`rcov`](#rcov) · [`audit`](#audit) · [`spectral`](#spectral) · [`dependence`](#dependence) |
 | [Volatility, distributions, and sketches](models/volatility-and-distributions.md) | [`garch`](#garch) · [`dcc`](#dcc) · [`realized`](#realized) · [`power_variation`](#power_variation) · [`dist_fit`](#dist_fit) · [`tdigest`](#tdigest) · [`ddsketch`](#ddsketch) |
-| [Clustering and classification](models/clustering.md) | [`kmeans`](#kmeans) · [`gmm`](#gmm) · [`micro`](#micro) · [`ew_class`](#ew_class) · [`hoeffding_tree_classifier`](#hoeffding_tree_classifier) |
+| [Clustering and classification](models/clustering.md) | [`kmeans`](#kmeans) · [`gmm`](#gmm) · [`micro`](#micro) · [`ew_class`](#ew_class) · [`hoeffding_tree_classifier`](#hoeffding_tree_classifier) · [`amf_classifier`](#amf_classifier) |
 | [Sequential tests and regimes](models/regimes.md) | [`seqtest`](#seqtest) · [`corrchange`](#corrchange) · [`bocpd`](#bocpd) · [`hmm`](#hmm) · [`hawkes`](#hawkes) |
 | [Bandits and anomaly detection](models/bandits-anomalies.md) | [`bandit`](#bandit) · [`half_space_trees`](#half_space_trees) · [`random_cut_forest`](#random_cut_forest) |
 
@@ -480,6 +480,18 @@ The fields of `rp.spec.hoeffding_tree_regressor("m", targets=["y"], features=["x
 | `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
 | `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
 
+## `amf_regressor`
+
+The fields of `rp.spec.amf_regressor("m", targets=["y"], features=["x0"])`:
+
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `pred_y` | `f64` | the prediction for `<t>`, computed from the state **before** this row | while withheld | its row |
+| `resid_y` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; and on every row of a target that is a formula target, whose value is not known at its row | the row's known time |
+| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
+| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
+| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
+
 ## `ew_cov`
 
 The fields of `rp.spec.ew_cov("m", features=["x0", "x1"], half_life=50.0)`:
@@ -800,6 +812,19 @@ The fields of `rp.spec.hoeffding_tree_classifier("m", features=["x0"], label="y"
 | `class` | `enum` | the most likely class label | while withheld, before any row has carried a class, and on a row whose leaf holds no weight or whose naive Bayes scores cannot be normalized | its row |
 | `p_a` | `f64` | posterior probability of class `<label>` | while withheld, before any row has carried a class, and on a row whose leaf holds no weight or whose naive Bayes scores cannot be normalized | its row |
 | `p_b` | `f64` | posterior probability of class `<label>` | while withheld, before any row has carried a class, and on a row whose leaf holds no weight or whose naive Bayes scores cannot be normalized | its row |
+| `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
+| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
+| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
+
+## `amf_classifier`
+
+The fields of `rp.spec.amf_classifier("m", features=["x0"], label="y", classes=["a", "b"])`:
+
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `class` | `enum` | the most likely class label | while withheld, before any row has carried a class | its row |
+| `p_a` | `f64` | posterior probability of class `<label>` | while withheld, before any row has carried a class | its row |
+| `p_b` | `f64` | posterior probability of class `<label>` | while withheld, before any row has carried a class | its row |
 | `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
 | `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
 | `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |

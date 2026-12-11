@@ -25,7 +25,9 @@ use crate::amf::{
     validate_amf_common,
 };
 use crate::clock_span::DEFAULT_STATE_BYTES;
-use crate::model::{Reason, StateError, Step, all_usable, usable};
+use crate::model::{
+    ModelState, OnlineModel, Reason, State, StateError, Step, all_usable, check_schema, usable,
+};
 use crate::philox::{DrawStream, LANE_AMF_CUT, LaneReader};
 
 /// Configuration for [`AmfClassifier`].
@@ -649,12 +651,6 @@ impl AmfClassifier {
         self.w_sum
     }
 
-    pub fn target_n_eff_into(&self, out: &mut Vec<f64>) -> bool {
-        out.clear();
-        out.push(self.labeled_weight);
-        true
-    }
-
     /// Total nodes across all trees in the forest.
     pub fn total_nodes(&self) -> usize {
         self.trees.iter().map(|t| t.nodes.len()).sum()
@@ -695,7 +691,7 @@ impl AmfClassifier {
     ///
     /// A cap below what the state's structure needs ([`Self::min_cap_now`]):
     /// the state and its cap are left as they were.
-    pub fn set_state_cap(&mut self, cap: Option<u64>) -> Result<(), String> {
+    pub fn try_set_state_cap(&mut self, cap: Option<u64>) -> Result<(), String> {
         let mut next = self.clone();
         if next.apply_state_cap(cap).is_ok() && next.sound() {
             *self = next;
@@ -709,7 +705,7 @@ impl AmfClassifier {
         }
     }
 
-    /// The smallest cap [`Self::set_state_cap`] takes now: what the state's
+    /// The smallest cap [`Self::try_set_state_cap`] takes now: what the state's
     /// structure needs once it has given up every part it can.
     pub fn min_cap_now(&self) -> u64 {
         crate::cap_shrink::least_cap(self.reserved_bytes(), |c| {
@@ -853,22 +849,9 @@ impl AmfClassifier {
         self.score_into(x, out);
     }
 
-    pub fn predict(&self, x: &[f64], d_clock: f64) -> Step {
-        let mut out = Step::default();
-        self.predict_into(x, d_clock, &mut out);
-        out
-    }
-
-    pub fn predict_with_floor(&mut self, x: &[f64], d_clock: f64, floor: f64) -> Step {
-        let saved = std::mem::replace(&mut self.cfg.min_weight, floor);
-        let out = self.predict(x, d_clock);
-        self.cfg.min_weight = saved;
-        out
-    }
-
     /// Out-of-sample prediction followed by online Mondrian tree extension and
     /// Context Tree Weighting log-weight updates.
-    pub fn step_into(
+    pub fn learn_into(
         &mut self,
         x: &[f64],
         y: &[Option<f64>],
@@ -906,11 +889,104 @@ impl AmfClassifier {
             tree.learn(x, c, weight, &self.cfg, max_nodes, &mut reader);
         }
     }
+}
 
-    pub fn step(&mut self, x: &[f64], y: &[Option<f64>], d_clock: f64, weight: f64) -> Step {
+impl OnlineModel for AmfClassifier {
+    /// The nulls the read names ([`crate::OnlineModel::name_nulls`]): before
+    /// any row is learned, its warm-up; after, a forest no labeled row has
+    /// reached yet.
+    #[inline]
+    fn name_nulls(&self, out: &mut Step) {
+        let reason = if out.n_eff > 0.0 {
+            Reason::NotIdentified
+        } else {
+            Reason::WarmRows
+        };
+        out.withhold_nan(reason);
+    }
+
+    fn step_row_into(
+        &mut self,
+        x: &[f64],
+        y: &[Option<f64>],
+        d_clock: f64,
+        weight: f64,
+        out: &mut Step,
+    ) {
+        if let Some(refused) = crate::model::refused_step(self, x, y, d_clock, weight) {
+            *out = refused;
+            return;
+        }
+        self.learn_into(x, y, d_clock, weight, out);
+    }
+
+    fn predict(&self, x: &[f64], d_clock: f64) -> Step {
+        if let Some(refused) = crate::model::refused_predict(self, x, d_clock) {
+            return refused;
+        }
         let mut out = Step::default();
-        self.step_into(x, y, d_clock, weight, &mut out);
+        self.predict_into(x, d_clock, &mut out);
         out
+    }
+
+    fn predict_with_floor(
+        &mut self,
+        x: &[f64],
+        y: &[Option<f64>],
+        d_clock: f64,
+        floor: f64,
+    ) -> Step {
+        let saved = std::mem::replace(&mut self.cfg.min_weight, floor);
+        let out = OnlineModel::predict_with(self, x, y, d_clock);
+        self.cfg.min_weight = saved;
+        out
+    }
+
+    fn target_n_eff_into(&self, out: &mut Vec<f64>) -> bool {
+        out.clear();
+        out.push(self.labeled_weight);
+        true
+    }
+
+    /// A forest whose node budget the cap sets: a smaller cap prunes each
+    /// tree to the nodes nearest its root that fit
+    /// ([`AmfClassifier::try_set_state_cap`]), and a larger one lets the trees grow
+    /// on. A cap below one root a tree is refused when the model is built,
+    /// so a cap the forest cannot take leaves it as it was.
+    fn set_state_cap(&mut self, cap: Option<u64>) {
+        let _ = self.try_set_state_cap(cap);
+    }
+
+    /// The forest's packed bytes: a fixed size a node, so its node count.
+    fn grown_bytes(&self) -> Option<u64> {
+        Some(self.state_bytes())
+    }
+
+    fn state(&self) -> State {
+        State::new(ModelState::AmfClassifier(Box::new(self.clone())))
+    }
+
+    fn restore(s: &State) -> Result<Self, StateError> {
+        check_schema(s)?;
+        match &s.model {
+            ModelState::AmfClassifier(m) => (**m).clone().validate_restored(),
+            other => Err(StateError::WrongModel {
+                expected: "amf_classifier",
+                found: other.kind(),
+            }),
+        }
+    }
+
+    fn n_targets(&self) -> usize {
+        1
+    }
+
+    fn n_features(&self) -> usize {
+        self.cfg.n_features
+    }
+
+    fn n_outputs(&self) -> usize {
+        1 + self.cfg.n_classes
     }
 }
 
@@ -1021,7 +1097,7 @@ mod tests {
 
         // Shrinking cap dynamically prunes trees cleanly and keeps sound().
         let tight = restored.cfg().min_state_bytes() + 4 * amf_clf_node_bytes(4, 2) * 4;
-        restored.set_state_cap(Some(tight)).unwrap();
+        restored.try_set_state_cap(Some(tight)).unwrap();
         assert!(restored.sound());
         assert!(restored.state_bytes() <= tight);
 

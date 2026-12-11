@@ -57,6 +57,7 @@ FAMILIES: dict[str, tuple[str, ...]] = {
         "vector_ar",
         "krls",
         "hoeffding_tree_regressor",
+        "amf_regressor",
     ),
     "Covariance, moments, and dependence": (
         "ew_cov",
@@ -84,6 +85,7 @@ FAMILIES: dict[str, tuple[str, ...]] = {
         "micro",
         "ew_class",
         "hoeffding_tree_classifier",
+        "amf_classifier",
     ),
     "Sequential tests and regimes": ("seqtest", "corrchange", "bocpd", "hmm", "hawkes"),
     "Bandits and anomaly detection": ("bandit", "half_space_trees", "random_cut_forest"),
@@ -743,6 +745,10 @@ ALSO_NULL_BY_MODEL: dict[tuple[str, str], str] = {
             "while withheld, before any row has carried a class, and on a row whose leaf holds "
             "no weight or whose naive Bayes scores cannot be normalized"
         )
+        for s in ("class", "p_<label>")
+    },
+    **{
+        ("amf_classifier", s): "while withheld, before any row has carried a class"
         for s in ("class", "p_<label>")
     },
 }

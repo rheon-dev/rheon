@@ -642,12 +642,23 @@ def test_check_places_every_regression():
     standard errors pass its gate, which is its own reading of too few rows;
     and ``isotonic``, which has no coefficients: its fit
     is identified at a feature once rows lie on both sides of it, which it
-    reports itself."""
+    reports itself; nor do the trees and forests (``krls``,
+    ``hoeffding_tree_regressor``, ``amf_regressor``), which have no
+    coefficients to count rows against."""
     from test_model_registry import REGRESSIONS
 
     assert (
         REGRESSIONS
-        - {"holt", "ar", "isotonic", "krls", "vector_ar", "hoeffding_tree_regressor", "sarima"}
+        - {
+            "holt",
+            "ar",
+            "isotonic",
+            "krls",
+            "vector_ar",
+            "hoeffding_tree_regressor",
+            "amf_regressor",
+            "sarima",
+        }
         == _check._REGRESSIONS
     )
     assert set(_check._UNCENTRED_LIMITS) <= _check._REGRESSIONS

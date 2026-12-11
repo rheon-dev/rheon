@@ -53,7 +53,7 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
     if regenerating() {
         return;
     }
-    const FORMS: [(&str, &[&str]); 397] = [
+    const FORMS: [(&str, &[&str]); 406] = [
         // `pca`'s fourth moments along its directions, the kurtosis its gap
         // test is scaled by (PLAN 584 M19-6).
         ("pca", &["model", "StreamPca", "fourth"]),
@@ -952,6 +952,82 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
             "hoeffding_tree_regressor_capped",
             &["model", "HoeffdingTreeRegressor", "trees", "0", "branches"],
         ),
+        // `amf_classifier` & `amf_regressor` (task 617): nodes past the
+        // root, their class counts and boxes, CTW weights moved, node caps,
+        // and each target's running scales: the target's spread and the
+        // forest's out-of-sample squared error.
+        (
+            "amf_classifier",
+            &[
+                "model",
+                "AmfClassifier",
+                "trees",
+                "0",
+                "nodes",
+                "1",
+                "counts",
+            ],
+        ),
+        (
+            "amf_classifier",
+            &[
+                "model",
+                "AmfClassifier",
+                "trees",
+                "0",
+                "nodes",
+                "0",
+                "log_weight",
+            ],
+        ),
+        (
+            "amf_classifier_plain",
+            &["model", "AmfClassifier", "cfg", "max_nodes"],
+        ),
+        (
+            "amf_regressor",
+            &["model", "AmfRegressor", "targets", "0", "r_ss"],
+        ),
+        (
+            "amf_regressor",
+            &["model", "AmfRegressor", "targets", "1", "r_ss"],
+        ),
+        (
+            "amf_regressor",
+            &[
+                "model",
+                "AmfRegressor",
+                "targets",
+                "0",
+                "trees",
+                "0",
+                "nodes",
+                "1",
+                "box_max",
+            ],
+        ),
+        (
+            "amf_regressor",
+            &[
+                "model",
+                "AmfRegressor",
+                "targets",
+                "1",
+                "trees",
+                "2",
+                "nodes",
+                "0",
+                "log_weight",
+            ],
+        ),
+        (
+            "amf_regressor_target",
+            &["model", "AmfRegressor", "targets", "0", "y_ss"],
+        ),
+        (
+            "amf_regressor_absolute",
+            &["model", "AmfRegressor", "cfg", "max_nodes"],
+        ),
         // `bandit`: per-arm decayed data information and right-hand side.
         ("bandit", &["model", "Bandit", "arms", "0", "d_info"]),
         ("bandit", &["model", "Bandit", "arms", "0", "d_rhs"]),
@@ -1548,6 +1624,18 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
             .expect("a level");
         assert_eq!(share < 0.2, warm, "{name}: share {share}");
         assert_eq!(rho.is_finite(), warm, "{name}: level {rho}");
+    }
+    // The regressor's three step scales, each named by a fixture's cfg.
+    for (name, scale) in [
+        ("amf_regressor", "residual"),
+        ("amf_regressor_target", "target"),
+        ("amf_regressor_absolute", "absolute"),
+    ] {
+        let f = frozen::ALL.iter().find(|f| f.name == name).expect(name);
+        let v = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
+        let got =
+            at(&v, &["model", "AmfRegressor", "cfg", "step_scale"]).and_then(rmpv::Value::as_str);
+        assert_eq!(got, Some(scale), "{name}: its step scale");
     }
     for (name, path) in FORMS {
         let f = frozen::ALL

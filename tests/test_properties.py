@@ -65,6 +65,7 @@ MODELS = [
     ("krls", {"max_atoms": 20}),
     ("vector_ar", {"lags": 1, "ridge": 1e-3}),
     ("hoeffding_tree_regressor", {"grace_period": 20.0, "delta": 1e-2}),
+    ("amf_regressor", {"n_estimators": 4}),
     # The bound loose: this checks the plumbing, not the accuracy, which the oracle tests hold at
     # the default max_se.
     ("sarima", {"order": (1, 0, 0), "half_life": None, "max_se": 1e3}),
@@ -426,7 +427,7 @@ def build(model, extra, **kw):
     opts.update(kw)
     if opts.get("features", ()) is None:
         del opts["features"]  # a model with no features keyword (holt)
-    if model == "hoeffding_tree_regressor":
+    if model in ("hoeffding_tree_regressor", "amf_regressor"):
         opts.pop("half_life", None)
     return getattr(rp.spec, model)("m", **opts)
 
@@ -1052,6 +1053,8 @@ INERT = frozenset(
         ("isotonic", "no intercept"),
         ("hoeffding_tree_regressor", "no intercept"),
         ("hoeffding_tree_regressor", "session"),
+        ("amf_regressor", "no intercept"),
+        ("amf_regressor", "session"),
     }
 )
 
@@ -1155,14 +1158,16 @@ def kind_streams(
     n = draw(st.integers(min_value=min_rows, max_value=max_rows))
     cols = {c: draw(st.lists(_values, min_size=n, max_size=n)) for c in ("x0", "x1", "y")}
     for c in (
-        ("x0", "x1") if kind in ("ew_class", "hoeffding_tree_classifier") else ("x0", "x1", "y")
+        ("x0", "x1")
+        if kind in ("ew_class", "hoeffding_tree_classifier", "amf_classifier")
+        else ("x0", "x1", "y")
     ):
         cols[c] = [_signed(v, sign, offset) for v in cols[c]]
     df = pl.DataFrame(
         {**cols, "g": np.cumsum(draw(st.lists(st.integers(0, 1), min_size=n, max_size=n)))},
         schema_overrides={c: pl.Float64 for c in ("x0", "x1", "y")},
     )
-    if kind in ("ew_class", "hoeffding_tree_classifier"):
+    if kind in ("ew_class", "hoeffding_tree_classifier", "amf_classifier"):
         df = df.with_columns(
             y=pl.when(_missing("y"))
             .then(None)
@@ -1244,7 +1249,7 @@ def test_a_negative_weight_is_refused_naming_the_row(kind):
             "w": [1.0] * 6 + [-0.0] + [1.0] * 5,
         }
     )
-    if kind in ("ew_class", "hoeffding_tree_classifier"):
+    if kind in ("ew_class", "hoeffding_tree_classifier", "amf_classifier"):
         df = df.with_columns(y=pl.when(pl.col("y") > 0).then(pl.lit("a")).otherwise(pl.lit("b")))
     if kind == "bandit":
         df = df.with_columns(arm=pl.when(pl.col("x0") > 0).then(pl.lit("a")).otherwise(pl.lit("b")))
@@ -1493,6 +1498,7 @@ def test_each_kind_takes_every_stream_parameter_but_those_it_refuses():
     the list when they took clock forms: the temporal-clock property
     streams draw them."""
     assert UNCLOCKED_KINDS == [
+        "amf_classifier",
         "bandit",
         "deco",
         "dist_fit",
@@ -1658,7 +1664,7 @@ def _long_stream(kind: str, n: int = 600) -> pl.DataFrame:
             "s": np.searchsorted(CHANGES, i, side="right"),
         }
     )
-    if kind in ("ew_class", "hoeffding_tree_classifier"):
+    if kind in ("ew_class", "hoeffding_tree_classifier", "amf_classifier"):
         df = df.with_columns(y=pl.when(pl.col("y") > 0).then(pl.lit("a")).otherwise(pl.lit("b")))
     if kind == "bandit":
         df = df.with_columns(arm=pl.when(pl.col("x0") > 0).then(pl.lit("a")).otherwise(pl.lit("b")))
@@ -1743,7 +1749,7 @@ def test_a_weight_past_the_bound_is_missing(kind, value):
             "w": [1.0] * n,
         }
     )
-    if kind in ("ew_class", "hoeffding_tree_classifier"):
+    if kind in ("ew_class", "hoeffding_tree_classifier", "amf_classifier"):
         df = df.with_columns(y=pl.when(pl.col("y") > 0).then(pl.lit("a")).otherwise(pl.lit("b")))
     if kind == "bandit":
         df = df.with_columns(arm=pl.when(pl.col("x0") > 0).then(pl.lit("a")).otherwise(pl.lit("b")))

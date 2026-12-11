@@ -4,6 +4,7 @@
 //! load again. A cap the structure cannot fit under is refused, the state
 //! and its cap left as they were; a cap at the structure's bytes is taken.
 
+use rheon_core::OnlineModel;
 use rheon_core::{
     AmRules, AmRulesCfg, AmfClassifier, AmfClassifierCfg, AmfRegressor, AmfRegressorCfg,
     ArfClassifier, ArfClassifierCfg, ArfRegressor, ArfRegressorCfg, HatClassifier,
@@ -51,9 +52,12 @@ trait Grown {
 
 macro_rules! grown {
     ($t:ty) => {
+        grown!($t, set_state_cap);
+    };
+    ($t:ty, $set:ident) => {
         impl Grown for $t {
             fn shrink(&mut self, cap: u64) -> bool {
-                self.set_state_cap(Some(cap)).is_ok()
+                self.$set(Some(cap)).is_ok()
             }
             fn ok(&self) -> bool {
                 self.sound()
@@ -80,8 +84,10 @@ grown!(HatClassifier);
 grown!(HatRegressor);
 grown!(ArfClassifier);
 grown!(ArfRegressor);
-grown!(AmfClassifier);
-grown!(AmfRegressor);
+// The forests are wired models, whose trait's `set_state_cap` takes no
+// refusal: the one that does.
+grown!(AmfClassifier, try_set_state_cap);
+grown!(AmfRegressor, try_set_state_cap);
 
 fn tree() -> HoeffdingTreeClassifier {
     HoeffdingTreeClassifier::new(HoeffdingTreeClassifierCfg {

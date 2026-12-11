@@ -180,6 +180,7 @@ EXCEPT = {
     "vector_ar": ONE_SLOT | (NOT_LEAST_SQUARES - {"emit_se_coef"}),
     # Trees have no linear coefficients and no coef cadence.
     "hoeffding_tree_regressor": ONE_SLOT | NOT_LEAST_SQUARES | {"coef_every"},
+    "amf_regressor": ONE_SLOT | NOT_LEAST_SQUARES | {"coef_every"},
     "sarima": ONE_SLOT | NOT_LEAST_SQUARES,
 }
 
@@ -279,6 +280,32 @@ WORKLOAD: list[tuple[str, str, dict, list[str]]] = [
             delta=1e-2,
             # No decay: its feature health and its break test read a memory
             # of their own, given here.
+            feature_health_half_life=25.0,
+            breaks_half_life=25.0,
+        ),
+        [],
+    ),
+    (
+        "amf_classifier",
+        "amf_classifier",
+        dict(
+            features=["x1", "x2"],
+            label="lab",
+            classes=["down", "up"],
+            n_estimators=4,
+            group="g",
+            emit_clocks=True,
+            **CLOCK,
+        ),
+        [],
+    ),
+    (
+        "amf_regressor",
+        "amf_regressor",
+        fullest(
+            "amf_regressor",
+            **{k: v for k, v in FIT.items() if k != "half_life"},
+            n_estimators=4,
             feature_health_half_life=25.0,
             breaks_half_life=25.0,
         ),

@@ -232,9 +232,10 @@ pub(crate) fn validate_amf_common(
     no.take(check_max_state_bytes(k_name, max_state_bytes));
     if n_features > 0 && n_estimators > 0 && min_state_bytes > cap {
         no.refuse(format!(
-            "{k_name}: max_state_bytes ({cap} B) is below the {min_state_bytes} B minimum needed \
-             for one root node per tree. Raise max_state_bytes to at least {min_state_bytes} or \
-             reduce n_estimators."
+            "{k_name}: {cap_w0} is below the {min_state_bytes} bytes one root node a tree needs. \
+             {raise_w}, or reduce n_estimators.",
+            cap_w0 = crate::cap_words::cap_paren(cap),
+            raise_w = crate::cap_words::raise_at_least(min_state_bytes),
         ));
     }
 }

@@ -963,6 +963,14 @@ N_EFF_EXEMPT = {
     "hoeffding_tree_regressor": (
         "whose Hoeffding-bound splits accumulate leaf statistics without exponential decay"
     ),
+    "amf_classifier": (
+        "whose trees and weights over their prunings accumulate every row alike, "
+        "without exponential decay"
+    ),
+    "amf_regressor": (
+        "whose trees and weights over their prunings accumulate every row alike, "
+        "without exponential decay"
+    ),
     "half_space_trees": (
         "which forgets by tumbling its reference and latest windows every window_rows learned rows"
     ),

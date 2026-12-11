@@ -6422,6 +6422,74 @@ pub fn all() -> Vec<Case> {
             targets: Targets::Class(3),
             before: 200,
         },
+        // Aggregated Mondrian forest classifier: three trees grown past their
+        // roots, CTW weights moved.
+        case!(
+            "amf_classifier",
+            "AmfClassifier",
+            AmfClassifier,
+            AmfClassifier::new(AmfClassifierCfg {
+                max_state_bytes: Some(12_000),
+                ..amf_classifier_cfg(true, None)
+            })
+            .unwrap(),
+            K,
+            Targets::Class(3),
+            200
+        ),
+        // Without aggregation, pure nodes split, and a node cap of 9 a tree
+        // reached: the other forms of the settings.
+        case!(
+            "amf_classifier_plain",
+            "AmfClassifier",
+            AmfClassifier,
+            AmfClassifier::new(AmfClassifierCfg {
+                split_pure: true,
+                ..amf_classifier_cfg(false, Some(9))
+            })
+            .unwrap(),
+            K,
+            Targets::Class(3),
+            200
+        ),
+        // Aggregated Mondrian forest regressor: two targets under the default
+        // step scale (the forest's own out-of-sample error), under a cap
+        // that keeps the file small.
+        case!(
+            "amf_regressor",
+            "AmfRegressor",
+            AmfRegressor,
+            AmfRegressor::new(amf_regressor_cfg(AmfStepScale::Residual, Some(10_000))).unwrap(),
+            K,
+            Targets::Linear(2),
+            200
+        ),
+        // The target's variance as the step's scale, under a cap the
+        // forest's node budget reaches.
+        case!(
+            "amf_regressor_target",
+            "AmfRegressor",
+            AmfRegressor,
+            AmfRegressor::new(amf_regressor_cfg(AmfStepScale::Target, Some(6_000))).unwrap(),
+            K,
+            Targets::Linear(2),
+            200
+        ),
+        // river's absolute step, without aggregation, under a node cap.
+        case!(
+            "amf_regressor_absolute",
+            "AmfRegressor",
+            AmfRegressor,
+            AmfRegressor::new(AmfRegressorCfg {
+                use_aggregation: false,
+                max_nodes: Some(9),
+                ..amf_regressor_cfg(AmfStepScale::Absolute, None)
+            })
+            .unwrap(),
+            K,
+            Targets::Linear(2),
+            200
+        ),
         // Hoeffding tree regressor: two targets, split past the root with QO
         // observers.
         case!(
@@ -7137,6 +7205,36 @@ fn dist_fit_skewt_cfg(floc: Option<f64>) -> DistFitCfg {
         family: DistFamily::SkewT,
         decay: Decay::Halflife(200.0),
         ..dist_fit_cfg(floc)
+    }
+}
+
+fn amf_classifier_cfg(use_aggregation: bool, max_nodes: Option<usize>) -> AmfClassifierCfg {
+    AmfClassifierCfg {
+        n_features: K,
+        n_classes: 3,
+        n_estimators: 3,
+        use_aggregation,
+        max_nodes,
+        min_weight: 2.0,
+        seed: 5,
+        group_hash: 17,
+        slot: 3,
+        ..Default::default()
+    }
+}
+
+fn amf_regressor_cfg(step_scale: AmfStepScale, max_state_bytes: Option<u64>) -> AmfRegressorCfg {
+    AmfRegressorCfg {
+        n_features: K,
+        n_targets: 2,
+        n_estimators: 3,
+        step_scale,
+        min_weight: 2.0,
+        max_state_bytes,
+        seed: 5,
+        group_hash: 17,
+        slot: 3,
+        ..Default::default()
     }
 }
 

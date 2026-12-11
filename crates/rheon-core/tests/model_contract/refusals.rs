@@ -380,6 +380,18 @@ fn every_model_refuses_at_restore_a_configuration_its_new_refuses() {
             0.0.into(),
             "radius must be finite and above 0",
         ),
+        refused(
+            AmfClassifier::new(amf_classifier_cfg()).unwrap(),
+            "dirichlet",
+            0.0.into(),
+            "dirichlet must be finite and above 0",
+        ),
+        refused(
+            AmfRegressor::new(amf_regressor_cfg()).unwrap(),
+            "n_estimators",
+            0.into(),
+            "n_estimators must be at least 1",
+        ),
         refused(Bandit::new(bandit_cfg()).unwrap(), "decay", zero(), h),
         refused(
             HalfSpaceTrees::new(half_space_trees_cfg()).unwrap(),
@@ -843,6 +855,14 @@ fn exactly_the_scheduled_solvers_report_a_solve_share() {
             "hoeffding_tree_regressor",
             share(HoeffdingTreeRegressor::new(hoeffding_tree_regressor_cfg()).unwrap()),
         ),
+        (
+            "amf_classifier",
+            share(AmfClassifier::new(amf_classifier_cfg()).unwrap()),
+        ),
+        (
+            "amf_regressor",
+            share(AmfRegressor::new(amf_regressor_cfg()).unwrap()),
+        ),
         ("bandit", share(Bandit::new(bandit_cfg()).unwrap())),
         (
             "half_space_trees",
@@ -926,6 +946,8 @@ const PROBED: &[(&str, &str)] = &[
     ("DistFit", "dist_fit"),
     ("Sarima", "sarima"),
     ("Gmm", "gmm"),
+    ("AmfClassifier", "amf_classifier"),
+    ("AmfRegressor", "amf_regressor"),
 ];
 
 #[test]

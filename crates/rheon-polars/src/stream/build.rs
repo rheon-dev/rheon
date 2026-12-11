@@ -59,8 +59,9 @@ pub fn draw_slot(spec: &Spec) -> u64 {
 
 /// Deterministic 64-bit Philox group coordinate for `(spec, key)`:
 /// `FixedState::default().hash_one(key)` for a grouped spec whose model
-/// draws from a Philox stream (`bandit`, `random_cut_forest` and
-/// `half_space_trees`, the three that do), and `0` for any other spec.
+/// draws from a Philox stream (`bandit`, `random_cut_forest`,
+/// `half_space_trees`, `amf_classifier` and `amf_regressor`, the ones that
+/// do), and `0` for any other spec.
 ///
 /// A draw stream's identity is this hash, not the key: two groups whose
 /// keys hash alike draw alike. [`rheon_core::FixedHasher`] is a table's
@@ -74,7 +75,11 @@ pub fn draw_group_hash(spec: &Spec, key: &crate::bank::GroupKey) -> u64 {
     if spec.group.is_none()
         || !matches!(
             spec.model,
-            ModelKind::Bandit(_) | ModelKind::RandomCutForest(_) | ModelKind::HalfSpaceTrees(_)
+            ModelKind::Bandit(_)
+                | ModelKind::RandomCutForest(_)
+                | ModelKind::HalfSpaceTrees(_)
+                | ModelKind::AmfClassifier(_)
+                | ModelKind::AmfRegressor(_)
         )
     {
         return 0;
@@ -1143,6 +1148,20 @@ fn build_bare(spec: &Spec, decay: Decay, group_hash: u64) -> Result<AnyModel, St
         ModelKind::HoeffdingTreeRegressor(_) => Ok(AnyModel::HoeffdingTreeRegressor(Box::new(
             rheon_core::HoeffdingTreeRegressor::new(crate::spec::hoeffding_tree_regressor_cfg(
                 spec,
+            )?)?,
+        ))),
+        ModelKind::AmfClassifier(_) => Ok(AnyModel::AmfClassifier(Box::new(
+            rheon_core::AmfClassifier::new(crate::spec::amf_classifier_cfg(
+                spec,
+                group_hash,
+                draw_slot(spec),
+            )?)?,
+        ))),
+        ModelKind::AmfRegressor(_) => Ok(AnyModel::AmfRegressor(Box::new(
+            rheon_core::AmfRegressor::new(crate::spec::amf_regressor_cfg(
+                spec,
+                group_hash,
+                draw_slot(spec),
             )?)?,
         ))),
         ModelKind::Bandit(_) => Ok(AnyModel::Bandit(Box::new(rheon_core::Bandit::new(

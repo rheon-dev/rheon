@@ -1679,6 +1679,90 @@ fn hoeffding_tree_regressor_golden() {
     );
 }
 
+/// `amf_classifier` over a 3-class stream, aggregated and not, with a
+/// missing label and rows of weight 0: CTW's weights are `libm`'s, so held
+/// to the bit everywhere.
+#[test]
+fn amf_classifier_golden() {
+    let mut got = Vec::new();
+    for agg in [true, false] {
+        let mut m = AmfClassifier::new(AmfClassifierCfg {
+            n_features: 2,
+            n_classes: 3,
+            n_estimators: 4,
+            use_aggregation: agg,
+            seed: 11,
+            ..Default::default()
+        })
+        .unwrap();
+        let mut s = 20261210u64;
+        for i in 0..300 {
+            let x = [lcg(&mut s) * 2.0, lcg(&mut s) * 2.0];
+            let signal = 1.5 * x[0] - 0.8 * x[1] + 0.1 * lcg(&mut s);
+            let cls = if signal < -0.5 {
+                0.0
+            } else if signal < 0.5 {
+                1.0
+            } else {
+                2.0
+            };
+            let y = if i == 31 { None } else { Some(cls) };
+            let w = if i % 13 == 4 {
+                0.0
+            } else {
+                0.5 + 0.5 * (i % 3) as f64
+            };
+            let step = m.step(&x, &[y], 1.0, w);
+            if [20, 120, 299].contains(&i) {
+                got.extend(&step.pred);
+            }
+        }
+        assert!(m.total_nodes() > 4, "classifier golden should split");
+    }
+    check_bits("amf_classifier", &got, GOLDEN_AMF_CLASSIFIER);
+}
+
+/// `amf_regressor` over a 2-target stream under each step scale, with
+/// missing targets and rows of weight 0: CTW's weights are `libm`'s and the
+/// scales a square root, so held to the bit everywhere.
+#[test]
+fn amf_regressor_golden() {
+    let mut got = Vec::new();
+    for step_scale in [
+        AmfStepScale::Residual,
+        AmfStepScale::Target,
+        AmfStepScale::Absolute,
+    ] {
+        let mut m = AmfRegressor::new(AmfRegressorCfg {
+            n_features: 2,
+            n_targets: 2,
+            n_estimators: 4,
+            step_scale,
+            seed: 11,
+            ..Default::default()
+        })
+        .unwrap();
+        let mut s = 20261211u64;
+        for i in 0..300 {
+            let x = [lcg(&mut s) * 2.0, lcg(&mut s) * 2.0];
+            let y0 = (2.0 * x[0]).sin() - x[1] + 0.1 * lcg(&mut s);
+            let y1 = -1.5 * x[1] * x[0] + 0.5 * x[0] + 0.1 * lcg(&mut s);
+            let y = [(i != 31).then_some(y0), (i != 47).then_some(y1)];
+            let w = if i % 13 == 4 {
+                0.0
+            } else {
+                0.5 + 0.5 * (i % 3) as f64
+            };
+            let step = m.step(&x, &y, 1.0, w);
+            if [20, 120, 299].contains(&i) {
+                got.extend(&step.pred);
+            }
+        }
+        assert!(m.total_nodes() > 8, "regressor golden should split");
+    }
+    check_bits("amf_regressor", &got, GOLDEN_AMF_REGRESSOR);
+}
+
 /// `isotonic` under a decay of 20 rows: the weights are the platform's
 /// `exp2`, so it is held to the golden files' tolerance, not to the bit.
 #[test]
@@ -3316,6 +3400,52 @@ fn random_cut_forest_shingle_golden() {
 }
 
 // --- generated; see the module docs ---
+const GOLDEN_AMF_CLASSIFIER: &[f64] = &[
+    0.0,
+    0.7754864271283488,
+    0.11626597134519104,
+    0.1082476015264602,
+    1.0,
+    0.40794211695871024,
+    0.41562660209377966,
+    0.17643128094751004,
+    2.0,
+    0.032947530864197515,
+    0.03294753086419761,
+    0.9341049382716049,
+    0.0,
+    0.7821067821067822,
+    0.10894660894660896,
+    0.10894660894660896,
+    1.0,
+    0.40595238095238095,
+    0.430952380952381,
+    0.16309523809523807,
+    2.0,
+    0.03294753086419753,
+    0.03294753086419753,
+    0.934104938271605,
+];
+const GOLDEN_AMF_REGRESSOR: &[f64] = &[
+    -0.9370782805741694,
+    -0.6318022258647977,
+    0.22315243183525602,
+    -0.2671366378963194,
+    0.028153719300630237,
+    -1.21051134673791,
+    -0.9377765926146773,
+    -0.5745342201729596,
+    0.15812310723270775,
+    -0.19277349166946248,
+    -0.012395528436732459,
+    -1.046524681722054,
+    -0.8356449886138129,
+    -0.4551731562758442,
+    0.13293156670827624,
+    -0.29883528705458423,
+    -0.0054078144263255135,
+    -1.199424794800926,
+];
 const GOLDEN_HOEFFDING_TREE_CLASSIFIER: &[f64] = &[
     2.0,
     0.2585451952453688,
