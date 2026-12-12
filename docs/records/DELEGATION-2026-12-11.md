@@ -341,6 +341,42 @@ you finish them rather than all at the end.
   - **INV-02** (message): the ring notice prints one ring's bytes as "past half", and the refusal names 262143 instead of the user's cap or 262144.
   Same files as Tier 1, so one branch. Correctness (HSP-02) first in the commit order; outputs and state bit-identical throughout. Report as before in §6.
 
+### 3.10 Review adoption: your share (added by the coordinator at the user's word, 2026-12-12, 17:00)
+
+The user: "Delegate a significant part of the review adoption to the other agent." The whole-project review of 2026-12-11 (branch `docs/review-2026-12-11`: `docs/records/REVIEW-2026-12-11.md` and `-UPDATE.md`) is adopted into this release. The coordinator's triage, Fable's principled answers and the user's decisions are copied into this branch at `docs/records/review-2026-12-11-adoption/`: `TRIAGE-A/B/C.md` (each finding: cause, fix, tests, files; the batch tables), `FABLE-A/B/C.md` (answers F1-F14 / Q1-Q11 with figures and test bounds), `DECISIONS.md` (all accepted by the user, plus the rules below). Where a FABLE answer differs from the triage, FABLE wins; where DECISIONS differs from both, DECISIONS wins.
+
+**Yours** (Mac paths in those files are the coordinator's scratch; ignore them). One branch per batch, `delegate/rv-<name>`, each based on rheon/main at the time you start it, pushed when done:
+
+| branch | items | triage batch | Fable | model, effort |
+|---|---|---|---|---|
+| `rv-rcov-realized` | VOL-01, VOL-03 (`BV*NW/PW` in the statistic and emitted `bv`; test to 1e-12 relative) | B-B3 | B F6 | Opus medium |
+| `rv-sequential-level` | TIME-02/REG-04, RUN-04 (diagnose RUN-04 first) | B-B5 + C-B8 | - | Opus high |
+| `rv-bocpd-gmm` | REG-01 (birth-level prior, `prior_level="birth"`, `prior_kappa=0.01`), REG-05 (`reg_covar="scale"`, per feature; a number keeps sklearn's meaning) | B-B6 | B F7, F9 | Opus high |
+| `rv-tree-split` | TREE-01 + class-means (ANOVA) null test, `split_test="class_means"`, Hoeffding fallback; not the G-test | B-B7 | B F10 | Opus high |
+| `rv-tree-radius` | TREE-03 (`(8/max_slots)*sd_f` at the first split attempt; equality across units to the bit only at powers of two) | B-B8 | B F12 | Opus medium |
+| `rv-bandit` | TREE-02, TREE-10 (keep `A^-1`, fix the citation), CEN-01 (prior as `ridge` pseudo-rows of the pooled features; width in sigma units), reward prior centred on the pooled mean reward (test: a constant added to every reward changes no pull), `linucb` `alpha = sqrt(2 ln W)` | B-B9 + A-B10 (bandit part) | A F11, B F11 + bandit finding | Opus high |
+| `rv-krls` | CEN-02 (per-feature standardized distance, `gamma=1/k`, scales frozen at SE(ln v) <= 1/4 as a keyword) | A-B10 (krls part) | A F12 | Opus high |
+| `rv-hst` | TREE-08/RUN-09: learned `limits` by default; explicit limits give river parity | B-B11 | - | Opus medium |
+| `rv-garch-gates` | VOL-02 code (kurtosis scaling) + VOL-06 cDCC only if small | B-B12 | B F5 | Opus medium |
+| `rv-ewm-quantile` | WIN-01 code: `center=` option, default 0 (docs are the coordinator's docs batch) | B-B13 | B F14 | Opus medium |
+| `rv-ar-aicc` | TS-02: new value `"aicc"`; `"aic"` unchanged | B-B14 | B F4 | Sonnet high |
+| `rv-cov` | COV-01 (diagonal target, intensity on the correlation matrix, default for `ew_class` and `ew_cov`; `identity` kept), COV-02 (default `mi_mm`) | A-B9 | A F9, F10 | Opus medium |
+| `rv-corr-nearest` | CEN-03: `max_iter` unset = `max(100, 4k)`, warning at the cap | A-B11 | - | Sonnet medium |
+| `rv-py-toolkits` | PY-02 fixed-b for `diebold_mariano`/`clark_west`, `harvey_correction` refused beside it; PY-07 NaN for unidentified coefficients (not min-norm: FABLE-C shows the review's fix fails); PY-01 forecast tests | C-B6 + C-B7 | C Q4, Q5 | Sonnet high |
+| `rv-drift-defaults` | REG-02 (cap 4, threshold 8, not half-life-dependent), REG-03 one `false_alarm_rate` across detectors | B-B10 | B F8 | Opus medium; **start only after the coordinator's BANK-04 lands on main** (shares `spec.rs`) |
+
+**The coordinator keeps** (do not touch these files' areas): `ewridge`'s warm-up gate and the one `sigma` rule (EWR-01/04, RUN-01/02, STR-04), the half-life grid (STR-01/02/03), scale-free ridge (EWR-02, GLM-02, RUN-05), `ftrl`/`sgd` (GLM-01/03), the sandwich bread (LIN-02), the HAC kernel in every reader (HSP-03/04, FAC-01/02, LIN-03), `kalman` (TS-01, GAP2-05c), `glm` (GATE-*), BANK-04, HSP-01, the smoother (SSP-*), breaks (BRK-*), GAP-01/02/03, LIN-01, and the docs batch. §3.9's `smooth-span-speed` (HSP-02/05, SSP-06, INV-02) stays yours.
+
+**Rules for every branch** (on top of §1-§2 and CLAUDE.md):
+1. **Tests first**, each shown failing on the base where the finding says it fails; the test bounds in the FABLE files, not the triage's where they differ (FABLE-B lists four triage bounds that cannot hold).
+2. **Calibrations are parameters** (the user, 2026-12-12): every recommended constant ships as a keyword with the recommended value as its default, refused outside its domain with the refusal naming it, its docstring stating what it trades. Never a bare literal.
+3. **Rule 5:** pin old states to the old behaviour by a cfg field with `#[serde(default)]` that the v73 loader writes, wherever cheap. Where a pin would keep dead code alive forever, the user has granted rule-5 exceptions for review-adoption fixes (2026-12-12): write the exception up in `docs/records/STATE-CONTINUATION.md` as "rule 5's NN-th exception" (the coordinator numbers it at merge), do not edit CLAUDE.md's count. Schema 74 is unreleased and current: regenerate its fixtures, never edit `v73/` or older.
+4. **Outputs that move past 5 ulps** are stated in the CHANGELOG with a `Moves:` clause and the reason; an oracle (sklearn/scipy/statsmodels/river, or faer in Rust) settles each.
+5. **No fixed row thresholds**: guard by the condition (precision, identifiability), never a row count.
+6. **Cost:** a per-row path change carries its measured cost (x86 ABBA and, where you can, the instruction count); the coordinator times arm64 at merge.
+7. Before pushing: `scripts/quick.sh --extended --base <base>`, fmt, clippy `-D warnings`, ruff, mypy, sphinx `-W`, **all of `tests/test_writing_checks.py`** (quick.sh can skip it), `oracles.py raises`, `budgets.py raises`. No full gate, no mutants. Never a bare `git stash`. Source files stay under 260,000 B (`python/rheon/_spec.py` has about 30 B left: put new builders' text in their own `_spec_*.py`).
+8. **Order:** smallest risk first (`rv-corr-nearest`, `rv-ar-aicc`, `rv-py-toolkits`, `rv-hst`, `rv-tree-radius`, ...), Opus-high batches as capacity allows; at most as many builds in parallel as your machine holds. Report each branch in §6.10 as it lands (sha, items, before/after per test, outputs moved, exception if any, cost). A question goes in §6.10 too; the coordinator answers within the hour.
+
 ## 4. What is not yours to decide
 
 As in the 2026-12-06 record, section 4:
