@@ -131,8 +131,8 @@ def glm(
         Under ``True`` beside an intercept with the log or logit link, a
         prediction is withheld with ``withheld_reason`` ``not_identified``,
         the row still learned, where the fit does not determine it: where
-        the error of its linear predictor ``η̂`` at the row, on ``η``'s own
-        scale, has a standard error above ``max_se``, 1 by default (past
+        ``η̂``, its prediction on the link's scale, has a standard error at
+        the row above ``max_se``, 1 by default (past
         that, under the log link, the predicted mean's own expectation is off
         by a factor above 1.65). The error is read as ``φ s²``, with
 
@@ -278,8 +278,8 @@ def glm(
         held to ``max_step`` alone.
     ``max_se``
         The gate's limit (under ``standardize=True`` beside an intercept,
-        with the log or logit link): the largest standard error of the
-        linear predictor ``η̂`` at the row, on ``η``'s own scale, at which a
+        with the log or logit link): the largest standard error of ``η̂``,
+        the prediction on the link's scale, at the row at which a
         prediction is served; above it the row is withheld as
         ``not_identified`` and still learned. Above 0, or ``inf`` for no
         limit. Default 1. It bounds the prediction's own error, where the
@@ -295,10 +295,11 @@ def glm(
         (``φ_U`` in ``standardize``'s account). Default 0.95. The gate
         decides on an estimate, so the rows it serves are those where the
         estimate came out low; a bound at a higher confidence undoes more of
-        that selection, so the first rows' readings stay honest, at the
-        price of withholding more of them until their count grows. On Gamma
+        that selection, so the first rows' readings stay true to their
+        error, at the price of withholding more of them until their count
+        grows. On Gamma
         amounts at a coefficient of variation of 2 (4,000 streams of 120
-        rows), the rows served at a count in (5, 10] realised 1.20 times
+        rows), the rows served at a count in (5, 10] realized 1.20 times
         their reading at 0.95 and 1.33 at 0.90, and in (10, 20] 0.94 and
         1.06, while 0.90 served 2% more rows; at a count of 5 or under,
         about 2 at either. Past a few hundred rows the bound's factor is
@@ -328,9 +329,9 @@ def glm(
     ``withheld_reason``
         Why the row's predictions were withheld, null where they were not.
     ``se_eta_<t>``
-        Under ``emit_se_eta``, per target: the standard error of the linear
-        predictor ``η̂`` at the row, read before the row is learned, on
-        ``η``'s own scale; null where ``pred_<t>`` is, and where the
+        Under ``emit_se_eta``, per target: the standard error of ``η̂``, the
+        prediction on the link's scale, at the row, read before the row is
+        learned; null where ``pred_<t>`` is, and where the
         prediction is served before the gate reads the row (while the
         target's level waits).
     ``coef``
