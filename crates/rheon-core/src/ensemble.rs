@@ -7,6 +7,52 @@
 //! error-ordered online boosting (Barros et al. 2016) using counter-based
 //! Philox RNG draws (`LANE_ENSEMBLE_DRAW = 8`) and strictly bounded packed
 //! memory accounting.
+//!
+//! **A classifier ensemble's probabilities.** A classification wrapper
+//! emits `[class, p_0, ..., p_{C-1}]`: the members' probabilities pooled, by
+//! their mean in a bag and by their vote weights `ln((1 - eps) / eps)` in
+//! boosting, the class the pool's argmax. Where every member reads two
+//! forecasts and mixes them by a weight it fits on its own rows (the
+//! Hoeffding tree's adaptive leaf under `merit_preprune`: its class shares
+//! and naive Bayes), the wrapper pools each of the two forecasts instead and
+//! emits one lean between the two pools, fitted on the stream's rows at
+//! their own weights, each row read before it is learned ([`PoolLean`]:
+//! two numbers of state). The lean belongs to the pool because the pool is
+//! what the stream scores: a mean of forecasts gains by the members'
+//! disagreement and is under-confident when the members are calibrated, so
+//! each member's lean toward its shares, right for that member alone,
+//! removes part of what the mean removes anyway, while naive Bayes'
+//! over-confidence in one tree is what the mean corrects; and a member's
+//! lean is fitted on rows its resampling repeats, so its regret grows with
+//! the largest count. The pool's lean is a leader on a quadratic loss: its
+//! Brier score over the stream is no worse than the better pool's, by at
+//! most `4 w_max (1 + ln(B_T / B_1))`, `w_max` the stream's largest row
+//! weight. Each member still reads with its own lean where the wrapper
+//! reads a member alone (a drift detector's error, boosting's rate).
+//!
+//! A boosting chain's pool is a vote share, not a calibrated forecast: each
+//! later member is fitted to a distribution tilted toward the rows the
+//! earlier ones missed, the vote weights are not fitted to the stream's
+//! labels, and on a stationary stream the pool's mean confidence can sit well
+//! below its accuracy. Read its probabilities as the members' weighted
+//! agreement, and its class as the ensemble's prediction.
+//!
+//! **Resampling counts are rows of evidence.** A member that counts rows
+//! (the Hoeffding trees' Kish count) takes a resampling count `k` as `k`
+//! rows, so a bag's `lambda` scales how fast a member reaches its split
+//! bound, grace period and tie threshold. Under leveraging bagging's
+//! `lambda = 6` a member's Hoeffding bound `sqrt(R^2 ln(1 / delta) / (2 n))`
+//! falls about six times as fast in stream rows, so a split `delta` acts as
+//! `delta^(1/6)` would on a single tree (`1e-4` as about `0.2`) and a grace
+//! period of 50 passes in about 8 stream rows. The members grow deeper
+//! than a lone tree at the same settings; that is the method as published
+//! (Bifet et al. 2010), and much of its gain over a single tree.
+//!
+//! **One byte cap for the whole ensemble.** `max_state_bytes` caps the
+//! wrapper with its members, which split what is left after the wrapper's
+//! own bytes: ten members under the default 256 KiB hold about 25 KiB each,
+//! so members grown deep (a loose `delta`, leveraging's counts) meet it
+//! sooner than a single tree under the same cap.
 
 use serde::{Deserialize, Serialize};
 
@@ -147,6 +193,27 @@ pub trait EnsembleMember: Clone {
 
     /// Out-of-sample prediction into `out` without mutating state.
     fn member_predict_into(&self, x: &[f64], d_clock: f64, out: &mut Step);
+
+    /// [`Self::member_predict_into`], and, for a learner whose read mixes
+    /// two forecasts by a weight it fits on its own rows (the Hoeffding
+    /// tree's adaptive leaf: its class shares and naive Bayes), those two
+    /// forecasts' class probabilities into `pair` (`len == 2 C`: the first
+    /// forecast, then the second). Returns whether it wrote them. A
+    /// classification wrapper pools each forecast over its members and fits
+    /// one weight between the two pools on the stream's rows, since the
+    /// pool, not a member, is the forecast the stream scores. The default
+    /// has no pair.
+    fn member_predict_pair_into(
+        &self,
+        x: &[f64],
+        d_clock: f64,
+        out: &mut Step,
+        pair: &mut [f64],
+    ) -> bool {
+        let _ = pair;
+        self.member_predict_into(x, d_clock, out);
+        false
+    }
 
     /// Prequential step (out-of-sample read followed by learning update).
     fn member_step_into(
@@ -346,6 +413,18 @@ impl EnsembleMember for HoeffdingTreeClassifier {
     #[inline]
     fn member_predict_into(&self, x: &[f64], d_clock: f64, out: &mut Step) {
         OnlineModel::predict_with_into(self, x, &[], d_clock, out);
+    }
+
+    /// The adaptive leaf under `merit_preprune`: its shares and naive Bayes.
+    #[inline]
+    fn member_predict_pair_into(
+        &self,
+        x: &[f64],
+        d_clock: f64,
+        out: &mut Step,
+        pair: &mut [f64],
+    ) -> bool {
+        self.predict_pair_into(x, d_clock, out, pair)
     }
 
     #[inline]
@@ -567,6 +646,135 @@ impl_direct_member!(
 // The forests are wired models: their trait's `set_state_cap` takes no
 // refusal, so a member's cap goes through the one that does.
 impl_direct_member!(@cap try_set_state_cap; AmfClassifier, AmfRegressor);
+
+/// Packed bytes of a classification wrapper's [`PoolLean`] (two `f64`s).
+pub const ENSEMBLE_POOL_LEAN_BYTES: u64 = 16;
+
+/// A classification wrapper's lean between its members' two pooled
+/// forecasts.
+///
+/// Where every member reads two forecasts and mixes them by a weight it
+/// fits on its own rows (the Hoeffding tree's adaptive leaf: its class
+/// shares `s_m` and naive Bayes `b_m`), the wrapper pools each forecast over
+/// the members as it pools their reads (`s_bar`, `b_bar`: the mean in a bag,
+/// the vote-weighted mean in boosting) and emits
+///
+/// ```text
+/// p = s_bar + a (b_bar - s_bar)      a = clamp(A / B, 0, 1), 0 where B = 0
+/// A = sum w <b_bar - s_bar, e_y - s_bar>      B = sum w |b_bar - s_bar|^2
+/// ```
+///
+/// over the stream's labelled rows of weight `w > 0` so far, each forecast
+/// read before its row is learned (`e_y` the row's class as a one-hot
+/// vector): the least-squares lean through the origin of `e_y - s_bar` on
+/// `b_bar - s_bar`. It is the leader on a quadratic loss, so the emitted
+/// forecast's Brier score over the stream is no worse than the better of
+/// the two pools', at most by `4 w_max (1 + ln(B_T / B_1))` (`w_max` the
+/// largest row weight, `B_1` the first row's term of `B`).
+///
+/// Why at the pool and not in each member: a member's own lean is fitted to
+/// its own score, on rows its resampling repeats (a Poisson count of `k`
+/// enters its sums as weight `k w`, so the member's regret grows with the
+/// largest count), while the stream scores the pool. An average of
+/// forecasts gains by the members' disagreement, and an average of
+/// calibrated forecasts is under-confident; a member's lean toward its
+/// shares, right for the member alone, removes part of what the average was
+/// going to remove anyway, and naive Bayes' over-confidence, a fault in one
+/// tree, is what the average corrects. Fitted at the pool, the lean is read
+/// from the forecast that is scored, at the stream's own row weights, and
+/// a resampling count never enters it. Each member still keeps and uses
+/// its own lean for its own read, which steers what the wrapper reads from
+/// a member alone (a drift detector's error, boosting's rate).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub struct PoolLean {
+    /// `A`, of either sign.
+    cov: f64,
+    /// `B`, at least 0.
+    var: f64,
+}
+
+impl PoolLean {
+    /// The lean `a` in `[0, 1]` the next row is read with.
+    #[inline]
+    pub fn lean(&self) -> f64 {
+        let r = if self.var > 0.0 {
+            self.cov / self.var
+        } else {
+            0.0
+        };
+        if r > 0.0 { r.min(1.0) } else { 0.0 }
+    }
+
+    /// Whether the sums are finite and `B >= 0`.
+    #[inline]
+    pub(crate) fn sound(&self) -> bool {
+        self.cov.is_finite() && self.var.is_finite() && self.var >= 0.0
+    }
+
+    /// Write `[class, p_0, ..., p_{C-1}]`, `p = s + a (b - s)` and its
+    /// argmax (the first of a tie), into `out.pred` (cleared first);
+    /// `pools` holds `s` then `b`.
+    pub(crate) fn mix_into(&self, pools: &[f64], out: &mut Step) {
+        let nc = pools.len() / 2;
+        let (s, b) = pools.split_at(nc);
+        let a = self.lean();
+        out.pred.clear();
+        out.pred.push(0.0);
+        let mut best = 0usize;
+        for c in 0..nc {
+            let p = s[c] + a * (b[c] - s[c]);
+            out.pred.push(p);
+            if p > out.pred[1 + best] {
+                best = c;
+            }
+        }
+        out.pred[0] = best as f64;
+    }
+
+    /// Add a row of class `y` and weight `w` to the sums, its pools (`s`
+    /// then `b`) read before it. A row whose terms would carry a sum past
+    /// `f64`'s range adds nothing, so the sums stay finite.
+    pub(crate) fn learn(&mut self, pools: &[f64], y: usize, w: f64) {
+        let nc = pools.len() / 2;
+        let (s, b) = pools.split_at(nc);
+        let (mut cov, mut var) = (0.0, 0.0);
+        for c in 0..nc {
+            let d = b[c] - s[c];
+            let r = if c == y { 1.0 - s[c] } else { -s[c] };
+            cov += d * r;
+            var += d * d;
+        }
+        let (a, v) = (self.cov + w * cov, self.var + w * var);
+        if a.is_finite() && v.is_finite() {
+            self.cov = a;
+            self.var = v;
+        }
+    }
+}
+
+/// Read `member`'s probabilities, and its pair where it has one, adding
+/// the pair to `pair_sum` at weight `mw` (and, where `uniform_sum` is
+/// given, at weight 1). Returns the member's class, `None` where its read
+/// is withheld; clears `*all_pairs` where a member that reads has no pair.
+#[allow(clippy::too_many_arguments)]
+#[inline]
+pub(crate) fn read_member<M: EnsembleMember>(
+    member: &M,
+    x: &[f64],
+    d_clock: f64,
+    nc: usize,
+    step: &mut Step,
+    probs: &mut [f64],
+    pair: &mut [f64],
+    all_pairs: &mut bool,
+) -> Option<usize> {
+    let has = member.member_predict_pair_into(x, d_clock, step, pair);
+    let cls = extract_clf_probs(step, nc, probs)?;
+    if !(has && pair.iter().all(|p| p.is_finite() && *p >= 0.0)) {
+        *all_pairs = false;
+    }
+    Some(cls)
+}
 
 /// Construct a bounded ADWIN detector for binary classification error (`[0, 1]`).
 /// Uses `restart: false` so `Adwin::update` trims only the stale pre-drift tail

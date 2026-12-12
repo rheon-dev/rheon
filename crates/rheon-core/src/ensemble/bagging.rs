@@ -9,9 +9,10 @@ use crate::drift::Adwin;
 use crate::ensemble::{
     BaggingMethod, DEFAULT_ENSEMBLE_ADWIN_MAX_BUCKETS, DEFAULT_ENSEMBLE_ADWIN_MAX_WIDTH,
     DEFAULT_ENSEMBLE_N_MODELS, ENSEMBLE_BAG_MEMBER_META_BYTES, ENSEMBLE_HEADER_BYTES,
-    EnsembleAggregation, EnsembleMember, LeveragingRule, MemberRow, carry_d_clock,
-    ensemble_adwin_bytes, extract_clf_probs, new_clf_adwin, new_reg_adwin, parse_class_label,
-    step_member_k, validate_clf_template, validate_shared_ensemble_cfg, worst_adwin_idx,
+    ENSEMBLE_POOL_LEAN_BYTES, EnsembleAggregation, EnsembleMember, LeveragingRule, MemberRow,
+    PoolLean, carry_d_clock, ensemble_adwin_bytes, new_clf_adwin, new_reg_adwin, parse_class_label,
+    read_member, step_member_k, validate_clf_template, validate_shared_ensemble_cfg,
+    worst_adwin_idx,
 };
 use crate::model::{Reason, Step, all_usable, usable};
 use crate::philox::{DrawStream, LANE_ENSEMBLE_DRAW, LaneReader};
@@ -143,6 +144,11 @@ impl OnlineBaggingClassifierCfg {
 }
 
 /// Online bagging classifier over any [`EnsembleMember`] base learner.
+///
+/// Emits the members' probabilities pooled (their mean); where the
+/// members are adaptive Hoeffding trees under `merit_preprune`, it pools
+/// their class shares and their naive Bayes apart and emits one lean
+/// between the two pools, fitted on the stream's rows ([`PoolLean`]).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct OnlineBaggingClassifier<M> {
     cfg: OnlineBaggingClassifierCfg,
@@ -154,6 +160,11 @@ pub struct OnlineBaggingClassifier<M> {
     labeled_weight: f64,
     draw_row: u64,
     n_drifts: u64,
+    /// The lean between the members' pooled class shares and pooled naive
+    /// Bayes, where the members read both ([`PoolLean`]). Last, so a state
+    /// saved without it loads with no evidence (`a = 0`).
+    #[serde(default)]
+    pool_lean: PoolLean,
 }
 
 impl<M: EnsembleMember> OnlineBaggingClassifier<M> {
@@ -170,6 +181,7 @@ impl<M: EnsembleMember> OnlineBaggingClassifier<M> {
         let template_b = template.member_state_bytes();
         let init_member_res = template.member_reserved_bytes();
         let overhead = ENSEMBLE_HEADER_BYTES
+            .saturating_add(ENSEMBLE_POOL_LEAN_BYTES)
             .saturating_add(template_b)
             .saturating_add(n_m.saturating_mul(meta_per_member));
         let min_needed = overhead.saturating_add(n_m.saturating_mul(init_member_res));
@@ -204,7 +216,41 @@ impl<M: EnsembleMember> OnlineBaggingClassifier<M> {
             labeled_weight: 0.0,
             draw_row: 0,
             n_drifts: 0,
+            pool_lean: PoolLean::default(),
         })
+    }
+
+    /// The lean `a` in `[0, 1]` the next row's pooled forecasts are mixed
+    /// by, `s_bar + a (b_bar - s_bar)` ([`PoolLean`]): 0 until the stream
+    /// has given evidence for naive Bayes, and unused where the members do
+    /// not read two forecasts.
+    #[inline]
+    pub fn pool_lean(&self) -> f64 {
+        self.pool_lean.lean()
+    }
+
+    /// The members' two forecasts of `x`, each pooled as the wrapper pools
+    /// their reads (`shares` the pooled class shares, `nb` the pooled
+    /// naive Bayes), as read before the row; `false` (both left empty)
+    /// where the members do not read two forecasts or no member reads.
+    pub fn pooled_forecasts_into(
+        &self,
+        x: &[f64],
+        d_clock: f64,
+        shares: &mut Vec<f64>,
+        nb: &mut Vec<f64>,
+    ) -> bool {
+        let mut out = Step::default();
+        let mut pools = Vec::new();
+        let ok = self.score_into(x, d_clock, &mut out, None, &mut pools);
+        shares.clear();
+        nb.clear();
+        if ok {
+            let nc = self.cfg.n_classes;
+            shares.extend_from_slice(&pools[..nc]);
+            nb.extend_from_slice(&pools[nc..]);
+        }
+        ok
     }
 
     /// Ensemble configuration.
@@ -279,6 +325,7 @@ impl<M: EnsembleMember> OnlineBaggingClassifier<M> {
             .iter()
             .fold(0u64, |acc, m| acc.saturating_add(m.member_state_bytes()));
         ENSEMBLE_HEADER_BYTES
+            .saturating_add(ENSEMBLE_POOL_LEAN_BYTES)
             .saturating_add(self.template.member_state_bytes())
             .saturating_add(meta)
             .saturating_add(members_b)
@@ -295,6 +342,7 @@ impl<M: EnsembleMember> OnlineBaggingClassifier<M> {
             .iter()
             .fold(0u64, |acc, m| acc.saturating_add(m.member_reserved_bytes()));
         ENSEMBLE_HEADER_BYTES
+            .saturating_add(ENSEMBLE_POOL_LEAN_BYTES)
             .saturating_add(self.template.member_state_bytes())
             .saturating_add(meta)
             .saturating_add(members_b)
@@ -305,6 +353,7 @@ impl<M: EnsembleMember> OnlineBaggingClassifier<M> {
         let n_m = self.cfg.n_models.max(1) as u64;
         let adwin_b = self.cfg.member_adwin_bytes();
         let overhead = ENSEMBLE_HEADER_BYTES
+            .saturating_add(ENSEMBLE_POOL_LEAN_BYTES)
             .saturating_add(self.template.member_state_bytes())
             .saturating_add(
                 n_m.saturating_mul(ENSEMBLE_BAG_MEMBER_META_BYTES.saturating_add(adwin_b)),
@@ -368,7 +417,8 @@ impl<M: EnsembleMember> OnlineBaggingClassifier<M> {
         {
             return false;
         }
-        if !(self.w_sum.is_finite()
+        if !(self.pool_lean.sound()
+            && self.w_sum.is_finite()
             && self.w_sum >= 0.0
             && self.labeled_weight.is_finite()
             && self.labeled_weight >= 0.0)
@@ -415,13 +465,19 @@ impl<M: EnsembleMember> OnlineBaggingClassifier<M> {
         }
     }
 
+    /// The pooled read of `x` into `out`. Where every member that reads
+    /// also reads two forecasts, `pools` holds their pools (the class
+    /// shares then naive Bayes, `2 C` numbers), `out` the lean between them
+    /// ([`PoolLean`]), and it returns `true`, whatever `min_weight`
+    /// withholds, so the lean learns from every labelled row.
     fn score_into(
         &self,
         x: &[f64],
         d_clock: f64,
         out: &mut Step,
         mut oos_preds: Option<&mut Vec<Option<usize>>>,
-    ) {
+        pools: &mut Vec<f64>,
+    ) -> bool {
         let nc = self.cfg.n_classes;
         out.pred.clear();
         out.extra = None;
@@ -432,6 +488,7 @@ impl<M: EnsembleMember> OnlineBaggingClassifier<M> {
         out.target_n_eff.clear();
         out.target_n_eff.push(self.labeled_weight);
         out.share_weights();
+        pools.clear();
 
         if let Some(ref mut v) = oos_preds {
             v.clear();
@@ -443,24 +500,39 @@ impl<M: EnsembleMember> OnlineBaggingClassifier<M> {
             || !(d_clock.is_finite() && d_clock >= 0.0)
         {
             out.pred.resize(1 + nc, f64::NAN);
-            return;
+            return false;
         }
 
         let mut prob_sum = vec![0.0; nc];
         let mut member_probs = vec![0.0; nc];
+        let mut pair = vec![0.0; 2 * nc];
+        pools.resize(2 * nc, 0.0);
+        let mut all_pairs = true;
         let mut member_step = Step::default();
         let mut valid_members = 0usize;
 
         for (i, member) in self.members.iter().enumerate() {
             let eff_d = self.pending_d_clock[i] + d_clock;
             let eff_d = if eff_d.is_finite() { eff_d } else { d_clock };
-            member.member_predict_into(x, eff_d, &mut member_step);
-            if let Some(cls) = extract_clf_probs(&member_step, nc, &mut member_probs) {
+            let read = read_member(
+                member,
+                x,
+                eff_d,
+                nc,
+                &mut member_step,
+                &mut member_probs,
+                &mut pair,
+                &mut all_pairs,
+            );
+            if let Some(cls) = read {
                 if let Some(ref mut v) = oos_preds {
                     v[i] = Some(cls);
                 }
                 for c in 0..nc {
                     prob_sum[c] += member_probs[c];
+                }
+                for (p, q) in pools.iter_mut().zip(&pair) {
+                    *p += q;
                 }
                 valid_members += 1;
             }
@@ -468,16 +540,28 @@ impl<M: EnsembleMember> OnlineBaggingClassifier<M> {
 
         if valid_members == 0 {
             // No member reads yet: the ensemble's own wait.
+            pools.clear();
             out.pred.resize(1 + nc, f64::NAN);
             out.withhold(Reason::WarmRows);
-            return;
+            return false;
+        }
+        let denom = valid_members as f64;
+        if all_pairs {
+            for p in pools.iter_mut() {
+                *p /= denom;
+            }
+        } else {
+            pools.clear();
         }
         if self.labeled_weight < self.cfg.min_weight {
             out.pred.resize(1 + nc, f64::NAN);
-            return;
+            return all_pairs;
+        }
+        if all_pairs {
+            self.pool_lean.mix_into(pools, out);
+            return true;
         }
 
-        let denom = valid_members as f64;
         let mut best_c = 0usize;
         let mut best_p = -1.0;
         out.pred.push(0.0);
@@ -490,11 +574,13 @@ impl<M: EnsembleMember> OnlineBaggingClassifier<M> {
             out.pred.push(p);
         }
         out.pred[0] = best_c as f64;
+        all_pairs
     }
 
     /// Out-of-sample prediction into `out` without mutating state.
     pub fn predict_into(&self, x: &[f64], d_clock: f64, out: &mut Step) {
-        self.score_into(x, d_clock, out, None);
+        let mut pools = Vec::new();
+        self.score_into(x, d_clock, out, None, &mut pools);
     }
 
     /// Out-of-sample prediction without mutating state.
@@ -559,11 +645,12 @@ impl<M: EnsembleMember> OnlineBaggingClassifier<M> {
     ) {
         let need_oos = self.cfg.method.uses_adwin();
         let mut oos_preds = Vec::new();
-        if need_oos {
-            self.score_into(x, d_clock, out, Some(&mut oos_preds));
+        let mut pools = Vec::new();
+        let pooled = if need_oos {
+            self.score_into(x, d_clock, out, Some(&mut oos_preds), &mut pools)
         } else {
-            self.score_into(x, d_clock, out, None);
-        }
+            self.score_into(x, d_clock, out, None, &mut pools)
+        };
 
         if !(d_clock.is_finite() && d_clock >= 0.0) {
             return;
@@ -585,6 +672,11 @@ impl<M: EnsembleMember> OnlineBaggingClassifier<M> {
             return;
         };
         self.labeled_weight += weight;
+        // The pool's lean learns the row at its own weight, from the pools
+        // read before any member learns it.
+        if pooled {
+            self.pool_lean.learn(&pools, c, weight);
+        }
 
         let stream = DrawStream::new(self.cfg.seed, self.cfg.group_id, self.cfg.slot_id);
         let mut reader = stream.reader(LANE_ENSEMBLE_DRAW, self.draw_row, 0);

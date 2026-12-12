@@ -283,10 +283,11 @@ pub use drift::{
 pub use ensemble::{
     BaggingMethod, BoostingMethod, DEFAULT_ENSEMBLE_ADWIN_MAX_BUCKETS,
     DEFAULT_ENSEMBLE_ADWIN_MAX_WIDTH, DEFAULT_ENSEMBLE_N_MODELS, ENSEMBLE_BAG_MEMBER_META_BYTES,
-    ENSEMBLE_BOOST_MEMBER_META_BYTES, ENSEMBLE_HEADER_BYTES, EnsembleAggregation, EnsembleMember,
-    LeveragingRule, MAX_ENSEMBLE_N_MODELS, MIN_ENSEMBLE_ADWIN_MAX_WIDTH, OnlineBaggingClassifier,
-    OnlineBaggingClassifierCfg, OnlineBaggingRegressor, OnlineBaggingRegressorCfg,
-    OnlineBoostingClassifier, OnlineBoostingClassifierCfg, OnlineModelMember,
+    ENSEMBLE_BOOST_MEMBER_META_BYTES, ENSEMBLE_HEADER_BYTES, ENSEMBLE_POOL_LEAN_BYTES,
+    EnsembleAggregation, EnsembleMember, LeveragingRule, MAX_ENSEMBLE_N_MODELS,
+    MIN_ENSEMBLE_ADWIN_MAX_WIDTH, OnlineBaggingClassifier, OnlineBaggingClassifierCfg,
+    OnlineBaggingRegressor, OnlineBaggingRegressorCfg, OnlineBoostingClassifier,
+    OnlineBoostingClassifierCfg, OnlineModelMember, PoolLean,
 };
 pub use ewclass::{Covariance, EwClass, EwClassCfg, EwClassOpts};
 pub use ewcov::{
