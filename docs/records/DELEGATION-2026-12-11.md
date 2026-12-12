@@ -245,6 +245,81 @@ Base for "before" is `c9c190be0` (your branch's base) unless an item says otherw
 Any fix you make goes on its own branch named above, from `rheon/main`, never on this branch's
 code and never merged. Timing only otherwise: no layout or default change.
 
+### 3.8 Before the release: profile every case that got slower (added by the coordinator, 2026-12-12)
+
+The user: "Anything with more instructions or time should be profiled before the release by you or
+the x86 worker." This comes **before the rest of 3.7** (3.7.2's `bank_seqtest` trace is part of it).
+
+You own the **instruction counts** (Linux x86-64 is where CI counts them; callgrind is exact). The
+coordinator profiles arm64 wall time on the Mac. Baseline: the v2.1.0 release (`143eb1f23`, its
+`budgets-baseline.json` asset); head: `rheon/main` (`52bab8957` or newer). These 47 budget cases
+count more instructions than at 2.1.0 (CI's Budgets run on `2bfd8cc2a`, >0.5%):
+
+```
++15.6% instructions.hoeffding_tree_classifier 7,483,399 -> 8,648,672
++10.4% instructions.ewridge_k5 2,389,293 -> 2,638,603
++9.9% instructions.bank_ewridge_k5_groups 16,289,827 -> 17,900,770
++9.1% instructions.bank_seqtest_groups 11,092,258 -> 12,101,984
++8.7% instructions.bank_ewridge_k5 5,539,735 -> 6,020,553
++8.5% instructions.huber_k20_refit 48,232,099 -> 52,322,336
++8.0% instructions.ewridge_gram_t10 13,875,702 -> 14,983,588
++7.2% instructions.hoeffding_tree_regressor 2,065,934 -> 2,215,444
++7.1% instructions.bank_seqtest 2,253,539 -> 2,413,358
++5.8% instructions.ewridge_k20 6,010,056 -> 6,361,507
++4.9% instructions.poll_arrow_12 55,914,858 -> 58,643,408
++4.7% instructions.micro 1,840,950 -> 1,927,950
++4.6% instructions.poll_plain_12 58,939,687 -> 61,676,253
++4.6% instructions.ew_cov_k5 1,814,026 -> 1,898,026
++4.3% instructions.pa 2,012,180 -> 2,098,180
++4.2% instructions.window_clock_step_running 1,745,543 -> 1,818,227
++4.0% instructions.ar 12,259,026 -> 12,750,026
++3.9% instructions.ew_cov_lw_k5 3,289,026 -> 3,418,026
++3.5% instructions.huber_k20 6,058,220 -> 6,269,599
++3.4% instructions.huber_k20_sum 6,193,148 -> 6,405,079
++3.3% instructions.quantile_refit 43,695,680 -> 45,137,886
++3.3% instructions.sgd 2,617,026 -> 2,703,026
++3.0% instructions.bank_ew_cov_wide_t1 92,632,462 -> 95,415,029
++2.9% instructions.sgd_huber 2,933,684 -> 3,019,684
++2.8% instructions.marginal 857,026 -> 881,026
++2.8% instructions.huber_k20_sets 7,841,451 -> 8,060,278
++2.7% instructions.kmeans 3,271,850 -> 3,358,850
++2.3% instructions.ew_cov 8,260,026 -> 8,447,026
++2.1% instructions.formula_target_held1k 12,399,224 -> 12,656,336
++1.8% instructions.lasso_k20 13,819,873 -> 14,063,180
++1.7% instructions.ew_cov_lw 13,851,026 -> 14,084,026
++1.6% instructions.kalman 11,745,214 -> 11,931,994
++1.5% instructions.kalman_ukf_scalar_k5 5,121,002 -> 5,198,951
++1.5% instructions.kalman_ukf_merwe_k5 8,849,906 -> 8,982,859
++1.4% instructions.deco 3,331,278 -> 3,379,278
++1.3% instructions.marginal_bins_huber 3,738,873 -> 3,787,873
++1.3% instructions.hmm 9,216,630 -> 9,334,630
++1.2% instructions.kalman_ekf_k5 6,028,242 -> 6,103,242
++1.2% instructions.kalman_ukf_scalar_k20 14,435,846 -> 14,607,661
++1.1% instructions.ew_cov_lags 17,654,026 -> 17,841,026
++1.0% instructions.kalman_ekf_k20 14,700,962 -> 14,854,962
++0.9% instructions.sgd_huber_refit 32,558,979 -> 32,852,799
++0.9% instructions.realized 3,005,546 -> 3,031,546
++0.7% instructions.spectral 3,361,419 -> 3,384,163
++0.6% instructions.ewridge_k200 262,474,244 -> 264,161,434
++0.6% instructions.dcc_margins 24,800,855 -> 24,954,935
++0.6% instructions.kalman_ukf_merwe_k20 54,580,214 -> 54,897,032
+```
+
+For each, in order of size:
+1. Run the case under callgrind at the baseline and the head (`cargo test -p rheon-bench`, the
+   Valgrind recipe in `.github/workflows/budgets.yml`) and diff the per-function inclusive counts
+   (`callgrind_annotate --inclusive=yes`, or `--diff`), naming the functions that grew.
+2. Attribute the growth to commits: bisect over the merges between the two (first-parent of main)
+   where the function list does not make it plain. Many cases will share a cause (e.g. the
+   estimability rule in `ewridge`, 596's diagnostics, 665's indirection, smooth_span's per-row
+   checks): group them.
+3. For each cause, say whether it buys something the CHANGELOG states (then it is a release
+   sign-off item: quote the entry) or is incidental (then propose the fix, and if it is clear and
+   bit-identical make it on `delegate/icount-<cause>` from `rheon/main`, `quick.sh --extended` and
+   the lints, unmerged).
+Write a table in §6 (case, 2.1.0, head, change, cause, commit, verdict). Report cause groups as
+you finish them rather than all at the end.
+
 ## 4. What is not yours to decide
 
 As in the 2026-12-06 record, section 4:
