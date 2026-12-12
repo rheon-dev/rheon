@@ -4,7 +4,7 @@ build at a time.
 The gate and CI run pytest in several processes (pytest-xdist), and each is
 a session of its own, so each builds what its tests run: the command line
 (``conftest.py``'s ``rheon_cli``) and the examples ``root_black76``,
-``invert_rows`` and ``rheon_bank_driver``. Two hazards, one lock:
+``ensemble_e1``, ``invert_rows`` and ``rheon_bank_driver``. Two hazards, one lock:
 
 - After the caches were cleared, one process ran the executable while
   another's build replaced it, and the run failed with FileNotFoundError
@@ -46,6 +46,7 @@ LOCK = REPO / "target" / ".rheon-test-build.lock"
 BINARIES = (
     ("rheon-cli", "rheon", False),
     ("rheon-core", "root_black76", True),
+    ("rheon-core", "ensemble_e1", True),
     ("rheon-polars", "invert_rows", True),
     ("rheon-bank", "rheon_bank_driver", True),
 )

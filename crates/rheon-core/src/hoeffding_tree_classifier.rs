@@ -1468,6 +1468,75 @@ impl HoeffdingTreeClassifier {
         (Some(nb), terms)
     }
 
+    /// The read of `x` as [`OnlineModel::predict`] writes it, and, for the
+    /// adaptive leaf under `merit_preprune`, the two forecasts its leaf
+    /// mixes: `pair[..C]` the leaf's shares `s`, `pair[C..2C]` naive Bayes'
+    /// probabilities `b` (`b = s` at an inactive leaf, which predicts its
+    /// shares), both as read before the row. Returns whether it wrote them:
+    /// `false` under another leaf or river's rule, and where the read is
+    /// withheld. An ensemble pools each forecast over its members and leans
+    /// between the two pools ([`crate::EnsembleMember::member_predict_pair_into`]).
+    pub(crate) fn predict_pair_into(
+        &self,
+        x: &[f64],
+        d_clock: f64,
+        out: &mut Step,
+        pair: &mut [f64],
+    ) -> bool {
+        let nc = self.cfg.n_classes;
+        if !(self.cfg.leaf_prediction == LeafPrediction::NaiveBayesAdaptive
+            && self.cfg.merit_preprune
+            && pair.len() == 2 * nc
+            && crate::model::all_usable(x))
+        {
+            OnlineModel::predict_with_into(self, x, &[], d_clock, out);
+            return false;
+        }
+        out.withheld = crate::Reason::None;
+        out.target_n_eff.clear();
+        out.n_eff = self.w_sum;
+        out.extra = None;
+        out.pred.clear();
+        if self.labeled_weight < self.cfg.min_weight || self.labeled_weight <= 0.0 {
+            out.pred.resize(1 + nc, f64::NAN);
+            return false;
+        }
+        let leaf = &self.leaves[self.leaf_of(x)];
+        let tot = leaf.total();
+        if tot <= 0.0 {
+            out.pred.resize(1 + nc, f64::NAN);
+            return false;
+        }
+        out.pred.resize(1 + nc, 0.0);
+        for (p, &n) in pair[..nc].iter_mut().zip(&leaf.counts) {
+            *p = n / tot;
+        }
+        let a = self.nb_lean(leaf);
+        if leaf.active {
+            let _ = self.write_nb_into(leaf, x, tot, out);
+            pair[nc..].copy_from_slice(&out.pred[1..1 + nc]);
+        } else {
+            pair.copy_within(..nc, nc);
+        }
+        // The member's own read, as `score_into` writes it: its shares, naive
+        // Bayes, or `s + a (b - s)` with its argmax (the first of a tie).
+        if a <= 0.0 {
+            Self::write_majority_into(leaf, nc, tot, out);
+        } else if a < 1.0 {
+            let mut best = 0usize;
+            for c in 0..nc {
+                let s = pair[c];
+                let p = s + a * (pair[nc + c] - s);
+                out.pred[1 + c] = p;
+                if p > out.pred[1 + best] {
+                    best = c;
+                }
+            }
+            out.pred[0] = best as f64;
+        }
+        true
+    }
+
     /// A row's terms of a leaf's lean sums: `<b - s, e_y - s>` and
     /// `|b - s|^2`, `s` the leaf's shares and `b` naive Bayes'
     /// probabilities, both read before the row.

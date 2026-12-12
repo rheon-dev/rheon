@@ -561,29 +561,40 @@ fn tier3_stationary_clf_e1_matches_or_beats_river_and_all_five_leveraging_rules_
         "E1 rheon-core: oza_bag=({oza_acc:.4}, ll={oza_ll:.4}), lev_bag=({lev_acc:.4}, ll={lev_ll:.4}), oza_boost=({boost_acc:.4}, ll={boost_ll:.4}), bole=({bole_acc:.4}, ll={bole_ll:.4})"
     );
 
-    assert!(oza_acc >= 0.745 && oza_ll <= 0.515, "oza_bag parity failed");
-    // The two bounds below were loosened by PLAN 695 (from 0.445 and river's
-    // 0.6101) and are an open question, not settled by the oracle. At 50 seeds
-    // (0..50, the same stream) river 0.26.1 reads bagging 0.4932, lev_bag
-    // 0.4172, adaboost 0.5835, bole 0.6082 (single tree 0.5133); rheon here
-    // reads 0.4940, 0.4524, 0.5751, 0.6145. The move past river came with
-    // PLAN 608's Brier-optimal mixture leaf (fdd964055: bole 0.5662 -> 0.6131,
-    // oza_boost 0.5548 -> 0.5775); 695 added 0.0014 (bole) and 0.0007
-    // (lev_bag); lev_bag sat above river from the wrappers' first commit
-    // (0.4424, b393e54b7). Under river's rule (`merit_preprune=false`) the
-    // single tree is river's to four places and the wrappers are near river's
-    // (bole 0.5933, lev_bag 0.4284), so the wrappers and `repeated_weights`
-    // are sound: the mixture's lean, whose regret grows with the largest row
-    // weight, loses under boosting's and leveraging's Poisson replication
-    // (bole Brier 0.2111 against naive Bayes alone 0.2048).
-    assert!(lev_acc >= 0.805 && lev_ll <= 0.450, "lev_bag parity failed");
+    // Bounds against river where the default should match or beat it: the
+    // bag, Oza's boosting and BOLE pool the adaptive trees' shares and naive
+    // Bayes apart and lean between the two pools on the stream's rows
+    // (`PoolLean`; PLAN 608's follow-up of 2026-12-12). At 50 seeds (0..50,
+    // the same stream; `ensemble_e1` and `tests/test_second_opinion_ensembles.py`)
+    // river 0.26.1 reads bagging 0.4932, adaboost 0.5835, bole 0.6082 and
+    // rheon 0.4875, 0.5555, 0.5746 (each member leaning on its own rows, as
+    // before: 0.4940, 0.5751, 0.6145). Here, 10 seeds: 0.4871, 0.5591, 0.5741.
+    assert!(
+        oza_acc >= 0.745 && oza_ll <= 0.4921,
+        "oza_bag ({oza_acc:.4}, ll={oza_ll:.4}) should match/beat river (0.7661, ll=0.4921)"
+    );
+    // A regression bound, not parity with river: river's leveraging bagging
+    // reads 0.4172 at 50 seeds against rheon's 0.4434 (0.4524 before the
+    // pool's lean). The gap is the split bound's count: under the pre-prune
+    // a leaf's Hoeffding bound counts the rows its own observers saw, where
+    // river's counts the weight a child inherited from its parent, so
+    // river's members split sooner and grow to about 28 leaves against 16.
+    // Counting river's way closes 0.030 of the gap (Fable's Q5,
+    // 2026-12-12); a looser `delta` reaches river's figure with the honest
+    // count (`ensemble_pool_lean.rs`, `lev_bag_at_a_looser_delta_is_rivers`).
+    // The members' leaning on replicated rows was not the cause: counting a
+    // replicated row once in the lean moved it by 0.0001.
+    assert!(
+        lev_acc >= 0.805 && lev_ll <= 0.445,
+        "lev_bag ({lev_acc:.4}, ll={lev_ll:.4}) regression bound (0.805, ll=0.445)"
+    );
     assert!(
         boost_acc >= 0.765 && boost_ll <= 0.5859,
         "oza_boost ({boost_acc:.4}, ll={boost_ll:.4}) should match/beat river (0.7679, ll=0.5859)"
     );
     assert!(
-        bole_acc >= 0.755 && bole_ll <= 0.620,
-        "bole ({bole_acc:.4}, ll={bole_ll:.4}) should stay near river (0.7591, ll=0.6101)"
+        bole_acc >= 0.755 && bole_ll <= 0.6101,
+        "bole ({bole_acc:.4}, ll={bole_ll:.4}) should match/beat river (0.7591, ll=0.6101)"
     );
 
     // Verify all 5 Leveraging Bagging rules (including `me` and `half`, which crash in river 0.26.1!).

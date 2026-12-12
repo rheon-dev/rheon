@@ -34,6 +34,33 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Changed
 
+- **A tree ensemble leans between its members' pooled shares and pooled
+  naive Bayes, fitted on the stream** (PLAN 608, follow-up of
+  2026-12-12; `rheon-core`'s `OnlineBaggingClassifier` and
+  `OnlineBoostingClassifier` over adaptive Hoeffding trees under
+  `merit_preprune`). Each member leaned between its own class shares and
+  naive Bayes by a weight fitted on its own rows, Poisson copies counted
+  as weight, and the wrapper pooled the leaned members; the pool, which
+  the stream scores, was under-confident, and its Brier score could
+  exceed the better of the two pooled forecasts by more than the lean's
+  regret (both boosting wrappers on E1). Members now hand the wrapper both
+  forecasts (`EnsembleMember::member_predict_pair_into`); the wrapper
+  pools each as it pools reads and emits `s_bar + a (b_bar - s_bar)`,
+  `a = clamp(A / B, 0, 1)` from `A = sum w <b_bar - s_bar, e_y - s_bar>`,
+  `B = sum w |b_bar - s_bar|^2` over the stream's labelled rows at their
+  own weights, each read before its row is learned (`PoolLean`, two words
+  of state, 16 packed bytes a wrapper). A member's own read, which steers
+  drift detection and boosting's rate, is unchanged, so the members and
+  their draws are as before and only the emitted probabilities and class
+  move. E1 (50 streams, rows 500 to 1999, log loss): `oza_bag` 0.4940 ->
+  0.4875, leveraging bagging 0.4524 -> 0.4434, Oza boosting 0.5751 ->
+  0.5555, BOLE 0.6145 -> 0.5746 (river 0.26.1: 0.4932, 0.4172, 0.5835,
+  0.6082). Under river's rule or a majority or naive Bayes leaf nothing
+  moves (bit for bit). A state saved without the sums loads with `a = 0`.
+  Cost on arm64 (20 E1 streams, load 14): per row within 2% (`oza_bag`,
+  leveraging, BOLE) and +6% (Oza boosting), where a member whose leaf leans
+  to its shares now also reads naive Bayes.
+
 - **Under a horizon, the breaks read their long-run factor as a ratio
   that cannot cross 0, centred, at four times their memory, and through
   its own degrees of freedom** (PLAN 596, the long-run factor). Under `horizon_rows`, or an
