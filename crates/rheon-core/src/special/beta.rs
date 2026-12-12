@@ -239,6 +239,13 @@ pub fn beta_inc_c(a: f64, b: f64, x: f64) -> f64 {
     beta_pair(a, b, x, 1.0 - x).1
 }
 
+/// `(I_x(a, b), 1 − I_x(a, b))` from one evaluation: [`betainc`]'s and
+/// [`beta_inc_c`]'s values to the bit, for a caller that needs whichever of
+/// the two is small without reading the other from it.
+pub(crate) fn beta_inc_pair(a: f64, b: f64, x: f64) -> (f64, f64) {
+    beta_pair(a, b, x, 1.0 - x)
+}
+
 /// The inverse of [`betainc`] in `x`: the `x` in `[0, 1]` with
 /// `I_x(a, b) = p`, `a, b > 0`, the beta distribution's quantile. `0` at
 /// `p = 0`, `1` at `p = 1`, NaN outside the domain. The upper tail's

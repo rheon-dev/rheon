@@ -95,6 +95,29 @@ functions or window operators, outside the `Moves:` grammar.
   `*.studentized_*`, `*.cusum_*`, `*.cusum_sq_*`, `*.break_wald_*` (under a
   horizon or a clock ring, through the long-run factor: on a row where
   that factor's estimate is near 0 it can move by an order of magnitude).
+  *The transform's far tail* (found before release): inside `|v / s| <
+  sqrt(nu)` the tail was read as `1/2 - I/2` from the central mass `I`,
+  which cancels once the tail is small (at `v / s = 8.526`, `nu = 400`,
+  `z` read 8.1607 for 8.1676); it now takes half the mass's complement,
+  formed by the incomplete beta without the subtraction, where `I` is
+  above 1/2. From `nu = 5e5` the tail came from the normal's plus three
+  terms in `1 / nu`, good while `(v / s)^4 <= nu / 128` and off by up to
+  `1e-5` in `z` beyond (at `nu = 5.1e5`, `v / s = 37`), and the log read
+  of a tail below the doubles' range lost `nu / 2` times the rounding to
+  the incomplete beta's power (`1.3e-6` of `z` at `nu = 1e12`). Beyond
+  that bound the tail is now the incomplete beta's, and where `(v / s)^2
+  <= 2e-5 nu` the score is its own inverted expansion, `z = x - (x^3 +
+  x) / (4 nu) + (13 x^5 + 8 x^3 + 3 x) / (96 nu^2)`, which mpmath puts
+  within `0.1 (x^2 / nu)^3` of `z`. Against 60-digit mpmath over `nu`
+  from 1 to `1e12` and tails from 0.45 to `1e-320`, on both sides of each
+  of the transform's cuts, the worst relative error in `z` went from
+  `1.6e-3` to `4.4e-13`. Faster too, on arm64 at `nu` of 5 to `1e9`:
+  central rows 200 to 177 ns a call, tails inside `sqrt(nu)` 265 to 240
+  ns, and `|v / s| > 8` from `nu = 1e6` 120 to 82 ns. Studentized values
+  in the complement's range move by a few ulps (`studentized_y` by 2 in
+  the frozen `bank_diagnosed` and `bank_horizon_span` states), and the
+  heavy-tails guide's Student's t(3) stream flags 3,269 stable rows on
+  `|cusum_sq| > 3` where it flagged 3,268.
 - **On a clock, the diagnostics read the target's horizon as a span of
   it** (`horizon_span`, default `embargo`; Fable's answer of 2026-12-11,
   Q11; PLAN 538/536). A clocked spec with an `embargo` and no

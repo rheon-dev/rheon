@@ -63,7 +63,7 @@
 //! which call the pure-Rust `libm` crate: the `z` the sums hold is the same
 //! bits on every platform.
 
-use crate::special::{betainc, ln_student_t_sf, ndtri, ndtri_ln, student_t_sf};
+use crate::special::{beta_inc_pair, betainc, ln_student_t_sf, ndtri, ndtri_ln, student_t_sf};
 
 /// `Φ⁻¹(F_ν(x))`: Student's `t` at `x` with `ν` degrees of freedom, as a
 /// standard normal (module docs). `±∞` at `±∞`, 0 at 0; NaN for a NaN `x`
@@ -76,13 +76,42 @@ pub fn t_as_normal(x: f64, nu: f64) -> f64 {
         return x;
     }
     let ax = x.abs();
-    // Inside `|x| < √ν` (below `ν = 5·10⁵`, where it is a normal's
-    // expansion that keeps them) the tail is read as ½ less the central mass,
-    // `½ I_y(½, ν/2)`, `y = x² / (ν + x²)`: [`student_t_sf`] forms `1 − y`
-    // there and loses the central mass's digits (4.5e-5 of it at `x =
-    // 1e-6`, `ν = 1`), where this keeps them to the rounding of ½ less it.
-    let tail = if ax * ax < nu && nu < 5e5 {
-        0.5 - 0.5 * betainc(0.5, 0.5 * nu, ax * ax / (nu + ax * ax))
+    let x2 = ax * ax;
+    // Where `x²` is far below `ν` the score is its own expansion in `1 / ν`
+    // (Fisher's, inverted): `z = x − (x³ + x) / (4ν) + (13x⁵ + 8x³ + 3x) / (96ν²)`, short
+    // of `z` by under `0.1 (x² / ν)³` of it (against 60-digit mpmath over
+    // `ν` from 10⁴ to 10⁸), so within the rounding where `x² ≤ 2·10⁻⁵ ν`.
+    // There no tail is formed, and none is lost to `ν`'s size: the
+    // incomplete beta's `x^{ν/2}` carries `ν/2` times the rounding of `x`.
+    if nu >= 5e5 && x2 <= 2e-5 * nu {
+        let r = x2 / nu;
+        let z = ax
+            * (1.0 - 0.25 * (x2 + 1.0) / nu
+                + r * (13.0 * x2 + 8.0) / (96.0 * nu)
+                + 3.0 / (96.0 * nu * nu));
+        return if x < 0.0 { -z } else { z };
+    }
+    // Inside `|x| < √ν` (below `ν = 5·10⁵`) the tail is read from the
+    // central mass `I_y(½, ν/2)`, `y = x² / (ν + x²)`: [`student_t_sf`]
+    // forms `1 − y` there and loses the central mass's digits (4.5e-5 of it
+    // at `x = 1e-6`, `ν = 1`). Where the mass is at most ½ the tail is ½
+    // less half of it, kept to the rounding of that difference; above ½ it
+    // is half the mass's complement, which the pair forms without the
+    // subtraction (½ less a mass near 1 kept one digit of a tail near
+    // 10⁻¹⁶: at `x = 8.526`, `ν = 400`, `z` read 8.1607 for 8.1676). From
+    // `ν = 5·10⁵` [`student_t_sf`] reads the tail as the normal's plus
+    // three terms in `1 / ν`, which hold it to the rounding while `x⁴ ≤ ν /
+    // 128` and lose it fast beyond (`1e-5` of `z` at `x = 37`, `ν = 5.1·10⁵`),
+    // where the tail is the incomplete beta's, `½ I_{ν/(ν+x²)}(ν/2, ½)`.
+    let tail = if x2 < nu && nu < 5e5 {
+        let (mass, outside) = beta_inc_pair(0.5, 0.5 * nu, x2 / (nu + x2));
+        if mass <= 0.5 {
+            0.5 - 0.5 * mass
+        } else {
+            0.5 * outside
+        }
+    } else if nu >= 5e5 && 128.0 * x2 * x2 > nu && x2.is_finite() {
+        0.5 * betainc(0.5 * nu, 0.5, nu / (nu + x2))
     } else {
         student_t_sf(ax, nu)
     };

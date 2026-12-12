@@ -18,6 +18,7 @@ mod beta;
 mod gamma;
 
 pub use bessel::{bessel_k0e, bessel_k01e, bessel_k1e};
+pub(crate) use beta::beta_inc_pair;
 use beta::ln_beta_inc_far;
 pub use beta::{beta_inc_c, beta_inc_inv, betainc, ln_beta};
 pub(crate) use gamma::gamma_pq;
