@@ -1015,6 +1015,284 @@ Peak RSS (isolated single-shot processes, `20` rows/group, `50k` chunks) and liv
   - Python `quick.py --extended` (`69` targets) on `52bab8957` ran `10,653 + 3` passing tests and caught a brace-placement bug (`withhold_inherited_emit` accidentally inside `if plan.want_coef`) on `tests/test_released_state.py` (`1.5.0`/`1.6.0`/`2.0.0`/`2.1.0`). After fixing the brace and rebasing onto `2e11f3983`, re-verification of `test_released_state.py` (all 4 versions), `test_label_delay.py`, `test_withheld_reason_every_kind.py`, `test_bank.py`, `test_state_frames.py`, `test_changelog_shape.py`, `test_repo_hygiene.py`, and the `classification_metrics.continuous_stream` oracle hash guard passed **`609 passed, 0 failed`**, plus `231 + 13` changelog/plan/hygiene tests after adding the `CHANGELOG.md` entry.
   - **Status:** Pushed to standalone unmerged branch **`origin/delegate/seqtest-icount`** (`3724fbb63`); NOT merged into `main` or `delegate/2026-12-11`. Ready for coordinator arm64 timing and merge review.
 
+#### 6.7.3 x86-64 timings owed by `CHANGELOG.md`
+
+Deferred until after `§3.8` per the coordinator's priority order (`§3.8`: "This comes before the rest of 3.7"). Will follow after the `§3.8` instruction-count batches complete.
+
+#### 6.7.4 Profiling `smooth_span` on `kalman` and `hmm` (x86-64 Callgrind + Allocation Audit)
+
+- **Environment & methodology:** Linux x86-64 (AMD EPYC 9B14, 4 vCPU, 32 KiB/core L1d, 64 B lines, AVX2 4-lane `pulp::x86::v3::V3`). Unprivileged `perf` hardware counters are blocked by `/proc/sys/kernel/perf_event_paranoid = 4`, so profiling used deterministic Valgrind `3.22.0` Callgrind (`--cache-sim=yes --branch-sim=yes --collect-atstart=no --toggle-collect=<loop>`) pinned to core 1 (`taskset -c 1 nice -n 10`, `POLARS_MAX_THREADS=1`, `RAYON_NUM_THREADS=1`) plus an exact Rust `#[global_allocator]` counting allocator wrapping `std::alloc::System` to measure per-row heap allocations and bytes. All runs targeted `2a57817cc` (`git diff 2a57817cc..2bfd8cc2a` touches only PLAN 596 `breaks/pit.rs` and `special/beta.rs`; `smooth_span` is unchanged). Both layers were profiled on matched unit-clock workloads (`smooth_lag = D - 1` vs `smooth_span = D`, 1 span closing per row):
+  1. **End-to-end `rheon-polars` (`Bank::fit_predict`):** `4,000` measured rows after `300` warm-up rows, `opt-level = 3, debug = 1` (`bank.set_threads(Some(1))`), comparing `none`, `smooth_lag = D - 1`, `smooth_span = D` at default `max_state_bytes` (`256 KiB`, `span_def`), and `smooth_span = D` with `max_state_bytes = 64 MiB` (`span_64m`, verified identical to `window_prepass = false`).
+  2. **Standalone `rheon-core` (`step_into` + `take_span_smoothed`):** `2,000` measured rows after `300` warm-up rows (`opt-level = 3, lto = "thin", codegen-units = 1, debug = 1`).
+
+**1. Root cause of the `~2.0–2.4x` slowdown (correcting `PLAN.md`)**
+
+`docs/records/PLAN.md` (`6662b7ae0`) attributed `smooth_span`'s `2.0–2.4x` slowdown vs `smooth_lag` on arm64 to *"because it writes list fields on every row"*. **That attribution is incorrect.**
+
+In `Bank::fit_predict`, **48.1%–49.7% of total `smooth_span` instructions (`Ir`) — and 82%–97% of the entire `smooth_span - smooth_lag` gap — comes from `cap_prepass::refusal` running the entire chunk twice**:
+
+1. `crates/rheon-polars/src/bank.rs:4255` runs `cap_prepass::refusal` whenever `window_prepass` is enabled (the default: `bank.rs:2558`).
+2. `crates/rheon-polars/src/bank/cap_prepass.rs:31-35` calls `Stream::could_pass_state_cap(rows)` (`crates/rheon-polars/src/stream/state_cap.rs:427-446`), which checks the naive, eviction-free bound `held + rows * state_row_bytes > cap`.
+   - Under `smooth_lag`, `held_state()` and `state_row_bytes()` are `None` (statically bounded at spec validation), so `at_risk` is always `false`.
+   - Under `smooth_span`, `state_row_bytes()` returns `264 B` (`kalman c=3, se=false`), `318 B` (`kalman c=3, se=true`), `1,352 B` (`kalman c=11, se=false`), `1,946 B` (`kalman c=11, se=true`), and `88 B` (`hmm k=3`). At the default `256 KiB` cap (`DEFAULT_STATE_BYTES = 262,144`), `could_pass_state_cap` fires on **every chunk larger than `992 / 824 / 193 / 134 / 2,978` rows respectively** — even when `smooth_span = 10` holds only `1%–5%` of the cap. Even at `64 MiB`, `kalman c=11` still triggers on chunks `> 49,636` rows.
+3. Whenever `at_risk` is `true`, `cap_prepass::first_refusal` (`cap_prepass.rs:334-398`) deep-clones the `Stream` (`Stream::restore_owned_for(..., stream.save())`), allocates fresh `ChunkOut` buffers, executes the entire `copy.process_chunk_with_prior(...)` (every filter update, Cholesky gain, `O(D k^2)`/`O(D k^3)` backward pass, and list allocation), and **discards `copy` and its output**, before `bank::process` runs the exact same chunk a second time on the real stream.
+
+Disabling `cap_prepass` (`span_64m` or `window_prepass = false`) immediately drops `smooth_span / smooth_lag` from **`2.06x–2.43x`** down to **`1.035x–1.172x` (`kalman`)** and **`1.162x–1.262x` (`hmm`)**, and halves per-row heap allocations to the exact allocation (`36.16 -> 18.07`, `50.18 -> 25.08`, `22.15 -> 11.09`).
+
+**2. End-to-end `Bank::fit_predict` profile (x86-64 Callgrind vs arm64 `PLAN.md`)**
+
+| Case (`4,000`-row chunk) | `lag` Ir/row | `span_def` Ir/row (`x lag`) | arm64 `x lag` | `span_64m` Ir/row (`x lag`) | `cap_prepass` share | Non-prepass delta (`Ir/row`) | Allocs/row (`lag / 64m / def`) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `kalman` c=3, D=10, nose | 15,788 | 35,962 (**2.28x**) | 2.34x | 18,511 (**1.17x**) | 48.5% | +2,723 | 13.1 / 18.1 / 36.2 |
+| `kalman` c=3, D=50, nose | 30,484 | 66,270 (**2.17x**) | 2.23x | 33,633 (**1.10x**) | 49.2% | +3,149 | 13.1 / 18.1 / 36.3 |
+| `kalman` c=3, D=10, se | 25,882 | 57,590 (**2.23x**) | — | 29,538 (**1.14x**) | 48.7% | +3,657 | 18.1 / 25.1 / 50.2 |
+| `kalman` c=11, D=10, nose | 49,319 | 103,405 (**2.10x**) | 2.11x | 52,341 (**1.06x**) | 49.4% | +3,022 | 13.1 / 18.1 / 36.2 |
+| `kalman` c=11, D=50, nose | 83,392 | 172,273 (**2.07x**) | 2.10x | 86,800 (**1.04x**) | 49.6% | +3,409 | 13.1 / 18.1 / 36.3 |
+| `kalman` c=11, D=10, se | 136,066 | 279,699 (**2.06x**) | — | 140,809 (**1.04x**) | 49.7% | +4,743 | 18.1 / 25.1 / 50.2 |
+| `hmm` k=3, D=10 | 16,171 | 39,273 (**2.43x**) | 2.40x | 20,402 (**1.26x**) | 48.1% | +4,231 | 4.1 / 11.1 / 22.2 |
+| `hmm` k=3, D=50 | 26,651 | 60,454 (**2.27x**) | 2.22x | 30,962 (**1.16x**) | 48.8% | +4,311 | 4.1 / 11.1 / 22.2 |
+
+Cache and branch impact (`Bank::fit_predict`, `lag -> span_64m -> span_def`):
+- `kalman c=3, D=50, nose`: L1d misses (`D1m/row`) `137.7 -> 297.5 -> 612.8` (`4.45x`); branch mispredicts (`Bcm/row`) `116.1 -> 124.4 -> 244.2` (`2.10x`); allocated bytes/row `944 -> 1,900 -> 3,375 B` (`3.58x`).
+- `kalman c=11, D=10, se`: `D1m/row` `436.5 -> 604.5 -> 1,166.4` (`2.67x`); `Bcm/row` `965.3 -> 1,008.0 -> 2,005.1` (`2.08x`); bytes/row `4,726 -> 6,771 -> 12,532 B` (`2.65x`).
+- `hmm k=3, D=10`: `D1m/row` `44.0 -> 112.1 -> 172.1` (`3.91x`); `Bcm/row` `66.7 -> 95.7 -> 194.3` (`2.91x`); bytes/row `610 -> 1,587 -> 2,562 B` (`4.20x`).
+
+**Reconciling `§6.7.1` item 3 (`1.05–1.48x`) with arm64 `PLAN.md` (`2.0–2.4x`):** `§6.7.1` item 3 timed `Bank::fit_predict` (`5k` chunks) with `max_state_bytes = 64 MiB` on the smoothed arms, which suppressed `cap_prepass` and therefore matched `span_64m` above (`1.04–1.17x` Ir / `1.05–1.24x` wall on `kalman`; `1.16–1.26x` Ir / `1.11–1.48x` wall on `hmm`). At the default `256 KiB` cap (`span_def`), `cap_prepass` fires on every chunk and x86-64 Callgrind `Ir` ratios (`2.07–2.43x`) match arm64 wall-clock ratios (`2.10–2.40x`) within `2–3%` (explaining why arm64 saw a `~1.9x` slope multiplier in `D`). The small residual gap (`2.34x` arm64 vs `2.28x` x86-64 on `k3 D=10`; `2.10x` vs `2.07x` on `k11 D=50`) reflects 2-lane NEON vs 4-lane AVX2 in `PassOneSimd`, Apple `libmalloc` vs glibc `tcache` latency on `+18 to +32` extra allocs/row, and `128 B` M4 Pro vs `64 B` EPYC cache lines amplifying scattered per-row `Vec` writes. Likewise, `PLAN.md`'s observation that *"a row with no span closing costs the no-smoothing figure"* holds only when the non-closing test either raises `max_state_bytes` or uses chunks smaller than `cap / row_bytes`, suppressing `cap_prepass`.
+
+**3. Standalone `rheon-core` profile (`2,000` rows, thin LTO)**
+
+| Case (`rheon-core`) | `lag` Ir/row | `span` Ir/row (`x lag`) | Delta Ir/row | `lag / span` D1m/row | `lag / span` allocs/row | `lag / span` bytes/row |
+|---|---:|---:|---:|---:|---:|---:|
+| `kalman` c=3, D=10, nose | 11,238 | 12,614 (1.122x) | +1,375 | 0.5 / 0.5 | 8.0 / 11.0 | 348 / 1,012 |
+| `kalman` c=3, D=50, nose | 25,957 | 27,773 (1.070x) | +1,815 | 22.5 / 85.1 | 8.0 / 11.0 | 348 / 1,012 |
+| `kalman` c=3, D=10, se | 20,032 | 21,773 (1.087x) | +1,740 | 0.5 / 0.5 | 11.0 / 15.0 | 444 / 1,180 |
+| `kalman` c=3, D=50, se | 67,431 | 69,612 (1.032x) | +2,180 | 10.5 / 55.5 | 11.0 / 15.0 | 444 / 1,180 |
+| `kalman` c=11, D=10, nose | 43,841 | 45,162 (1.030x) | +1,321 | 8.3 / 41.7 | 8.0 / 11.0 | 2,468 / 3,132 |
+| `kalman` c=11, D=50, nose | 77,780 | 79,560 (1.023x) | +1,781 | 1,116.5 / 1,148.8 | 8.0 / 11.0 | 2,468 / 3,132 |
+| `kalman` c=11, D=10, se | 129,591 | 132,194 (1.020x) | +2,603 | 171.8 / 286.6 | 11.0 / 15.0 | 3,172 / 4,804 |
+| `kalman` c=11, D=50, se | 518,070 | 521,113 (1.006x) | +3,042 | 1,516.0 / 1,637.7 | 11.0 / 15.0 | 3,172 / 4,804 |
+| `hmm` k=3, D=10 | 13,088 | 14,233 (1.087x) | +1,145 | 1.4 / 0.3 | 4.0 / 7.0 | 96 / 464 |
+| `hmm` k=3, D=50 | 23,008 | 24,312 (1.057x) | +1,304 | 8.3 / 15.0 | 4.0 / 7.0 | 96 / 464 |
+
+**4. Exact function-by-function and allocation decomposition (`span_def - lag`)**
+
+| Component & code site | `k3` D=10 nose (`Ir/row`) | `k3` D=50 nose (`Ir/row`) | `k11` D=10 se (`Ir/row`) | `hmm3` D=10 (`Ir/row`) | Extra allocs/row (per pass) |
+|---|---:|---:|---:|---:|---:|
+| **1. `cap_prepass::refusal`** (`bank/cap_prepass.rs:31-35, 334-398`; `stream/state_cap.rs:427-446`) | +17,513 (86.8%) | +32,694 (91.4%) | +138,752 (96.6%) | +18,888 (81.8%) | 2.00x all below |
+| **2. Dead `write_smoothed_list` -> `Kalman::smoothed_into`** (`stream.rs:4820-4842`; `kalman.rs:3605-3610`) | +1,030 | +1,034 | +1,066 | 0 | +4 (`+5` w/ se) |
+| **3. `span_smooth::write`** (`stream/span_smooth.rs:41-90`) vs `write_smoothed` | +1,134 | +1,135 | +2,119 | +1,727 | +4 (`+6` se / `+5` hmm) |
+| **4. Arrow list assembly (`Sink::absorb` + `Sink::finish` delta)** (`bank/assembly.rs:589-612`; `bank/arrays.rs:36-130`) | +514 | +499 | +866 | +1,614 | heap drop + scatter |
+| **5a. `rheon-core` `kalman` `span_close`/`span_values`/`full_of`** (`kalman/smooth/span.rs:254-311`; `smooth.rs:619-631, 928`) | +1,114 | +1,558 | +2,236 | — | +2 (`+3` w/ se) |
+| **5b. `rheon-core` `hmm` `close_first` + dead `sm.read`** (`hmm/smooth.rs:222-284`; `hmm.rs:1722-1725`) | — | — | — | +978 | +2 (in `close_first`) |
+
+Micro-defects inside components 2–5:
+- **Component 2 (`stream.rs:4820-4842`, `kalman.rs:3605-3610`, `kalman/smooth.rs:99-106`):** Under `smooth_span`, `has_smoother` and `is_list_sm` are both `true`, so right after `span_smooth::write`, `stream.rs:4842` unconditionally calls `write_smoothed_list` -> `Kalman::smoothed_into` -> `out.clone_from(s)`. Because `Smoothed` uses `#[derive(Clone)]` (no custom `clone_from`), `out.clone_from(s)` runs `*out = s.clone()`, **allocating and freeing 4 `Vec`s (`5` with `se`) every single row** just to discover `!buf.emitted.contains(&true)` and return. Meanwhile `Smoother::begin` (`kalman/smooth.rs:619-631`) clears and refills all 5 unused `row.out` `Vec`s on every row even when `self.span.is_some()`. (Implementing `Smoothed::clone_from` also removes 4–5 allocs/row on `smooth_lag`.)
+- **Component 3 (`stream/span_smooth.rs:45-89`):** Every row creates a fresh `let mut got: Vec<SmoothedRow> = Vec::new()` (allocating `MIN_NON_ZERO_CAP = 4 x 80 B = 320 B` on `append`, then dropping it). For `kalman`, `place(&v.coef, false)` allocates a fresh `vec![f64::NAN; m * k]` copy even when `m == 1`, wraps it in a 1-element outer `Vec<Vec<f64>>`, and allocates a 1-element `Vec<Option<ClockValue>>` per target (3–5 long-lived heap allocations/row). For `hmm`, `span_smooth::write` allocates `k` separate 1-element `Vec<f64>`s plus 1 `Vec<Option<ClockValue>>` (4 long-lived heap allocations/row at `k=3`).
+- **Component 4 (`bank/assembly.rs:589-612`, `bank/arrays.rs:36-130`):** Storing `Option<Vec<Vec<f64>>>`, `Option<Vec<f64>>`, and `Option<Vec<Option<ClockValue>>>` per row in `ChunkOut` forces `take_*_lists` -> `Vec<Option<&...>>` scatter -> unreserved `inner_rows`/`values`/`flat` builders -> pointer-chasing packing (`+17 to +45 D1m/row` in `Sink::finish`) -> `12,000–20,000` per-row `free` calls per `4,000`-row chunk. Interleaving those `12,000+` live output allocations with per-row `Slot` allocations on glibc's heap also breaks L1d locality in `pass_one` (`smooth_begin` D1m jumps from `61.4` to `146.3 D1m/row` at `k3 D=50`).
+- **Component 5a (`kalman/smooth/span.rs:254-311`, `kalman/smooth.rs:928`):**
+  - `span_begin` / `span_close` / `span_values` lack `#[inline(never)]` and inline into `#[cold] smooth_begin`, combined with `ring.slots.iter().enumerate().rev()` + `if i < count` per slot: **`+11 Ir/slot`** (`+440 Ir/row` at `D=50`, `+1,540 Ir/row` at `D=150`).
+  - `let mut w = std::mem::take(&mut s.row); ... s.row = w;` (`span.rs:266-268`) costs **`+95 Ir/row`** in `__memcpy_avx_unaligned_erms` + `drop_glue::<Work>`.
+  - `let mut v = Vec::new(); full_of(&pend.p, k, &mut v); ... w.v = v;` (`span.rs:291-302`) drops and reallocates `w.v` (`8 k^2` B) every row when `se = true`, and `full_of` zero-fills `k^2` before overwriting every entry (**`+1,341 Ir/row`** at `k=11, se=true`).
+  - `rows: Vec<Vec<SmoothedRow>>` -> `.into_iter().rev().flatten().collect()` (`span.rs:297-310`) adds 2 transient heap allocs/row (`24 + 320 = 344 B`) plus `+131 Ir/row` in `Flatten::next` and `+260 Ir/row` in `malloc`/`free`.
+- **Component 5b (`hmm/smooth.rs:222-284`, `hmm.rs:1722-1725`):**
+  - `close_first` allocates `vals: Vec<Vec<f64>>` (`24 B`) and `gamma(...) -> Vec<f64>` (`24 B`) on top of `beta` and `next` (`48 B`, also allocated in `read`).
+  - The backward loop (`hmm/smooth.rs:247-263`) checks `if s < count`, `if s == 0`, and `if self.tvtp` on every iteration (**`+4 Ir/slot`**, `+160 Ir/row` at `D=50`, `+560 Ir/row` at `D=150`).
+  - `hmm.rs:1722-1725` still resizes `out` by `+k` and calls `sm.read(...)` (`+41 Ir/row` wasted per pass) even when `sm.span().is_some()`.
+
+**5. Proposed holistic speed-up & expected gain (bit-identical, schema-unchanged)**
+
+A four-tier, state-format-preserving, bit-identical optimization plan (for standalone unmerged `delegate/smooth-span-speed`):
+
+1. **Tier 1 (Primary — ~2x gain): Sound O(n) clock-stamp shadow pre-filter in `cap_prepass` (`bank/cap_prepass.rs`, `stream/state_cap.rs`, `rheon-core/src/model.rs`)**
+   - Mirror `WindowShadow` (`stream.rs:2543`) for fixed-span clock rings: expose a lightweight `span_ring_shadow(&self)` returning `(existing_stamps, span, base_bytes, row_bytes, cap, rings)` on `Kalman` and `Hmm` (extensible to `ConformalPRing` / `ClockKernel` / other clock-span models).
+   - In `cap_prepass::at_risk`, when the O(1) check `held + rows * row_bytes > cap` trips (with `ClockState::advance_stamped` over the chunk's `ClockCol` + `session` + `weight`), replay **only the timestamps** on a `VecDeque<Stamp>` shadow ring (evicting `front` while `now.cmp_span(st, span) != Ordering::Less`, pushing `now` on every positive-weight accepted row).
+   - **Soundness invariant (zero false negatives):** Because null targets, unseeded HMM rows, failed solves, and `clear_lags` breaks can only *reduce* ring occupancy, `shadow_peak_bytes <= cap` mathematically guarantees the real stream cannot exceed `cap`, safely skipping the full `Stream` clone & duplicate replay (`~50 Ir/row` instead of `17,500–138,800 Ir/row`). Only chunks whose timestamp peak genuinely exceeds `cap` fall back to the exact `Stream` copy replay in `first_refusal`, preserving 100% of `state_cap_contract.rs` atomic refusal semantics and exact first-refusing-row reporting.
+2. **Tier 2 (~5%–6% additional gain on `kalman`, also improves `smooth_lag`): Eliminate dead `write_smoothed_list` & `Smoothed::clone` churn (`stream.rs:4820`, `kalman/smooth.rs:99, 619`)**
+   - Guard `stream.rs:4820` with `if learn && has_smoother && !span_sm` (a spec cannot set both `smooth_span` and `smooth_lag`).
+   - Skip clearing/resizing `self.row.out` in `Smoother::begin` when `self.span.is_some()`.
+   - Implement explicit `Clone::clone_from` on `rheon_core::Smoothed` using field-wise `Vec::clone_from` (`0` allocs/row after row 0; also removes 4–5 allocs/row from `smooth_lag`).
+3. **Tier 3 (~5%–13% additional gain, biggest non-prepass win on `hmm`): Reusable `sc.span_closed` + flat CSR list buffers in `ChunkOut` (`stream.rs`, `stream/span_smooth.rs`, `stream/chunk_out.rs`, `bank/assembly.rs`, `bank/arrays.rs`)**
+   - Reuse a scratch `sc.span_closed: Vec<SmoothedRow>` in `InstanceScratch` instead of allocating a fresh `got` every row (`-320 B` alloc+free/row).
+   - Replace per-row `Option<Vec<Vec<f64>>>` / `Option<Vec<f64>>` / `Option<Vec<Option<ClockValue>>>` in `ChunkOut` with flat CSR buffers (`outer_offsets: Vec<i64>`, `outer_valid: Vec<bool>`, flat `values: Vec<f64>` / `Vec<Option<ClockValue>>`, since every inner Kalman vector has fixed width `m * k`). Eliminates all 3–5 per-row list heap allocations in `span_smooth::write` (and accelerates `embargo`/`label_clock` `smooth_lag` lists too), removes pointer chasing in `Sink::finish`, and restores L1d locality for `Kalman`'s smoother ring.
+4. **Tier 4 (~3%–7% additional gain in `rheon-core`): Clean up `kalman/smooth/span.rs` & `hmm/smooth.rs`**
+   - **`kalman/smooth/span.rs`:** Mark `span_close` `#[inline(never)]` (non-cold); borrow `&s.rings[pi]` and `&mut s.row` as disjoint fields (remove `std::mem::take(&mut s.row)` memcpy+drop glue); write `full_of(&pend.p, k, &mut w.v)` directly into reused `w.v` without zero-filling or dropping `w.v`; push directly into `sp.closed` (reversing `sp.closed[start..]` only when `count > 1`, removing both transient `Vec`s and `Flatten`); split the backward pass into `(count..len).rev()` (branchless `pass_one`) + `(0..count).rev()` (readout).
+   - **`hmm/smooth.rs` + `hmm.rs:1722`:** Keep `#[serde(skip)]` scratch `beta`/`next` `Vec<f64>`s in `HmmSmoother` (saves 2 allocs/row on both `smooth_lag` and `smooth_span`); push directly into `sp.closed` without `vals`; hoist `if self.tvtp` outside the backward loop and split `(count..n).rev()` from `(0..count).rev()`; skip `out.resize` and `sm.read` in `hmm.rs:1722` when `sm.span().is_some()`.
+
+| Case (`Bank::fit_predict`, `4,000` rows) | Current `span_def / lag` | After Tier 1 (`speedup`, `x lag`) | After T1+T2 (`speedup`, `x lag`) | After T1–T3 (`speedup`, `x lag`) | After T1–T4 (`speedup`, `x lag`) | Target allocs/row (`def -> T1–T4`) |
+|---|---:|---:|---:|---:|---:|---:|
+| `kalman` c=3, D=10, nose | 2.28x | **1.94x** (1.18x) | **2.06x** (1.11x) | **2.20x** (1.04x) | **2.32x** (0.98x) | 36.2 -> ~8.1 |
+| `kalman` c=3, D=50, nose | 2.17x | **1.97x** (1.10x) | **2.03x** (1.07x) | **2.11x** (1.03x) | **2.19x** (0.99x) | 36.3 -> ~8.1 |
+| `kalman` c=3, D=10, se | 2.23x | **1.95x** (1.14x) | **2.04x** (1.09x) | **2.18x** (1.02x) | **2.27x** (0.98x) | 50.2 -> ~11.1 |
+| `kalman` c=11, D=10, nose | 2.10x | **1.97x** (1.06x) | **2.01x** (1.04x) | **2.07x** (1.01x) | **2.10x** (1.00x) | 36.2 -> ~8.1 |
+| `kalman` c=11, D=50, nose | 2.07x | **1.98x** (1.04x) | **2.01x** (1.03x) | **2.04x** (1.01x) | **2.07x** (1.00x) | 36.3 -> ~8.1 |
+| `kalman` c=11, D=10, se | 2.06x | **1.99x** (1.04x) | **2.00x** (1.03x) | **2.03x** (1.01x) | **2.06x** (1.00x) | 50.2 -> ~11.1 |
+| `hmm` k=3, D=10 | 2.43x | **1.92x** (1.26x) | **1.92x** (1.26x) | **2.16x** (1.13x) | **2.25x** (1.08x) | 22.2 -> ~3.1 |
+| `hmm` k=3, D=50 | 2.27x | **1.95x** (1.16x) | **1.95x** (1.16x) | **2.10x** (1.08x) | **2.16x** (1.05x) | 22.2 -> ~3.1 |
+
+Expected wall-clock gain on both arm64 and x86-64 is **2.1x–2.3x** overall, bringing `kalman` `smooth_span` to **parity (~0.98–1.00x)** with current `smooth_lag` and `hmm` `smooth_span` to **~1.05–1.08x** `smooth_lag` (wall-clock gains on `k3` and `hmm3` may slightly exceed `Ir` ratios from the `2.5–4.5x` reduction in L1d misses and `75%–86%` reduction in heap allocations). Tiers 1 + 2 + 4 are ~200 LOC across 6 files with zero `ChunkOut` type changes or state-format changes (`~2.0x–2.2x` speedup alone); Tier 3 (~200 LOC in `ChunkOut` + `assembly.rs` + `span_smooth.rs`) closes the remaining `hmm` and `k3` list gap while also accelerating `embargo`/`label_clock` `smooth_lag`.
+
+#### 6.7.5 `breaks-factor` x86-64 ABBA
+
+Deferred until after `§3.8` per the coordinator's priority order (`§3.8`). Note from the `§6.8` Callgrind sweep below that `breaks-factor` (`a488f1bd7..52bab8957`) caused **zero instruction-count regressions** across all 47 budget cases.
+
+### 6.8 Task 3.8: All 47 Instruction-Count Regressions vs v2.1.0 (`143eb1f23` -> `52bab8957` / `2e11f3983`) — Batch 1
+
+- **Measurement setup & exact CI fidelity:** All **47/47** budget cases listed in `§3.8` were profiled at `v2.1.0` (`143eb1f23`) vs `52bab8957` under CI's exact `.github/workflows/budgets.yml` Valgrind Callgrind harness (`rustc 1.99.1`, `ld.lld`, `libfaketime.so.1`, `setarch x86_64 -R`, `--I1=32768,8,64 --D1=32768,8,64 --LL=8388608,16,64`, single pinned core, `POLARS_MAX_THREADS=1`, `RAYON_NUM_THREADS=1`). **27/47** baseline (`143eb1f23`) counts and **27/47** head (`52bab8957`) counts match CI's `2bfd8cc2a` numbers to **`+0` Ir (`0.0000%`)**; the remaining cases agree within `0.0001%–0.12%` (except `ewridge_k200` `-0.73%` and `ewridge_gram_t10` `-0.26%` due to AVX-512 vs AVX2 `faer` dispatch on AMD EPYC 9B14, whose baseline-vs-head *deltas* agree with CI within `~1%`). `breaks-factor` (`a488f1bd7..52bab8957`) did not regress any of the 47 cases.
+- **`§3.8.0` status (`2e11f3983` / `3ab546532` wave delta):** The post-`52bab8957` wave delta on `hoeffding_tree_regressor` (`+5.55%` CI / `+5.48%` local from PLAN 695/696, plus `formula_target_held1k` and `poll_arrow_12`) is actively being verified on standalone unmerged branch `delegate/icount-htr-regressor` (on `2e11f3983`) and will be reported in `#### 6.8.0` in Batch 2.
+- **Verdict breakdown across all 47 cases (47/47 100% commit-attributed):**
+  - **17 pure release sign-off** (100% CHANGELOG-stated; **ready for coordinator `budgets.toml` / `[[signoff]]` now** — see `§6.8.2` and Table 6.8a).
+  - **29 mixed** (CHANGELOG-stated core + clear bit-identical incidental fix slice — see `§6.8.3` and Tables 6.8b & 6.8c).
+  - **1 purely incidental** (`dcc_margins` — `Dcc::null_residuals` called unconditionally on already-started margins).
+
+#### 6.8.1 Completed Fixes, Completed Attributions, and In-Flight `delegate/icount-*` Branches
+
+1. **Already completed & pushed — `origin/delegate/seqtest-icount` (`3724fbb63`, unmerged on `2e11f3983`):** Full details and 2-layout x86-64 ABBA (`SAME_BITS`) are in `§6.7.2`. Its Callgrind reductions across all 8 bank/poll budget cases vs `2e11f3983`:
+   - `bank_seqtest`: `2,413,722 -> 2,334,602` (**`-79,120` / `-3.278%`**, now `-1.338%` below `b64ac4f90`)
+   - `bank_ewridge_k5`: `6,028,645 -> 5,952,719` (**`-75,926` / `-1.259%`**)
+   - `formula_target_held1k`: `12,672,176 -> 12,547,870` (**`-124,306` / `-0.981%`**)
+   - `poll_arrow_12`: `58,662,077 -> 58,249,081` (**`-412,996` / `-0.704%`**)
+   - `bank_ew_cov_wide_t1`: `95,415,167 -> 94,768,076` (**`-647,091` / `-0.678%`**)
+   - `poll_plain_12`: `61,789,650 -> 61,417,474` (**`-372,176` / `-0.602%`**)
+   - `bank_seqtest_groups`: `12,094,429 -> 12,034,438` (**`-59,991` / `-0.496%`**)
+   - `bank_ewridge_k5_groups`: `17,971,308 -> 17,914,978` (**`-56,330` / `-0.313%`**)
+
+2. **Completed `kalman_ekf_k5` `AnyModel::step_into` `+25,000` Ir attribution (all 7 `kalman*` cases):** Targeted first-parent Callgrind bisection on `kalman_ekf_k5` attributed the exact `+25,000` Ir (`+25` Ir/row) jump in `AnyModel::step_into` to **`220a3f1a5`** (PLAN 586 P13, **`+23,000`** Ir) + **`a2670a9c5`** (PLAN 617 AMF, **`+2,000`** Ir). Both commits left `kalman.rs` untouched: adding new arms/code inside `AnyModel::step_into` triggered a purely incidental LLVM greedy register-allocator spill cascade on the `Kalman` match arm. This is being addressed together with the PLAN 632 `KalmanCfg::k_total().saturating_add` fix on `delegate/icount-kalman-ktotal`.
+
+3. **In-flight standalone unmerged branches (`delegate/icount-*` on `2e11f3983` — coordinator: do not duplicate):**
+
+| Branch (on `2e11f3983`) | Status | Root cause (file & line) | Cases improved | Estimated bit-identical Ir savings |
+|---|---|---|---|---|
+| `origin/delegate/seqtest-icount` (`3724fbb63`) | **Pushed** | `run_instance` spills, `counter.rs:85` `record_parts`, `take_state_warning` | 8 bank/poll | **-56k to -647k** (verified above; `-3.28%` on `bank_seqtest`) |
+| `delegate/icount-htr-regressor` | In flight | `§3.8.0` `hoeffding_tree_regressor` `+5.48%` / `+5.55%` CI wave delta (`2e11f3983`) | 1 (`hoeffding_tree_regressor`) | Active verification (will report in `#### 6.8.0`) |
+| `delegate/icount-cross-inline` | In flight | `rheon-core/src/gaps.rs:197` (`Cross::learn` lost auto-inlining into `Acc::learn` after PLAN 665/670 grew `learn_held`) | 10 (`ewridge*`, `lasso_k20`, `ar`, bank/poll) | **-51k to -53k** per 1k rows (`ewridge_k5` **`+10.43% -> ~+8.25%`**, below 10% sign-off gate), `-91k` on `poll_*` |
+| `delegate/icount-dot-aug-inline` | In flight | `rheon-core/src/solve.rs:2690` (PLAN 666 4-acc `dot_aug` expanded to 28 lines without `#[inline]`) | 7 (`sgd_huber_refit`, `huber_k20*`, `quantile_refit`, `pa`) | `sgd_huber_refit` up to **-208k** (`71%` of drift), `huber_k20_refit` **-34k**, `huber_k20*` **-8k..-16k**, `pa` **-4k** |
+| `delegate/icount-kalman-ktotal` | In flight | `rheon-core/src/kalman.rs:720` (PLAN 632 `k_total().saturating_add` emits `cmovae` & blocks loop/bounds opt) + `AnyModel::step_into` spill relief | 7 (`kalman*`) | **-40k** at `k=5`, **-70k to -85k** at `k=20` (~50% of `kalman_ekf`/`ukf_scalar` drift) plus `+25k` spill relief |
+| `delegate/icount-dcc-null-residuals` | In flight | `rheon-core/src/dcc.rs:1395` (PLAN 631 calls `null_residuals()` unconditionally even when all margins already started) | 1 (`dcc_margins`) | **-116k to -150k** (~75%–95% of `dcc_margins`'s entire `+160k` drift) |
+| `delegate/icount-bank-hotpath` | In flight | Non-overlapping with `seqtest-icount`: `rows.rs:156,406` (`Part::put`/`Part::at` missing `#[inline]`) + `stream.rs:4083` (`window_parts()` cached on `SharedSpec`) | 7 bank/poll | `bank_ewridge_k5_groups` **-296k**, `poll_*_12` **-256k**, `bank_seqtest_groups` **-39k**, `bank_ew_cov_wide_t1` **-37k**, `bank_ewridge_k5` **-17k** |
+| `delegate/icount-window-incrundo` | In flight | `rheon-polars/src/windows_frame.rs:352` (PLAN 661 `IncrUndo::save` cold `resize`/`clone`/`push` blocks inline into `step_increments`) | 1 (`window_clock_step_running`) | **-25k** (`35%` of drift) + `zero_weight` fast-path |
+
+*(Optional tiny cleanups noted for completeness, not separate branches unless warranted: gating `Hmm::smooth_advance` inline when `self.smoother.is_none()` [`-18k` in `hmm`] and hoisting `self.window.is_some()` out of the per-target loop in `Realized::read_here`/`target_n_eff_into` [`-15..20k` in `realized`].)*
+
+#### 6.8.2 Pure Release Sign-Off Cases (17 Cases — Ready for Coordinator `budgets.toml` / `[[signoff]]` Now)
+
+All 17 cases below are **100% CHANGELOG-stated feature/correctness costs** with no material incidental regression on `143eb1f23 -> 52bab8957`. Note:
+- **`hoeffding_tree_classifier` (`+15.58%`)** exceeds the `10%` `drift_signoff` gate and needs an explicit `[[signoff]]` entry in `budgets.toml` at release.
+- **`hoeffding_tree_regressor` (`+7.35%` through `52bab8957`)** is pure sign-off through `52bab8957`; its post-`52bab8957` `§3.8.0` delta on `2e11f3983` is being handled separately on `delegate/icount-htr-regressor`.
+
+**Verbatim `CHANGELOG.md` entries & cause-group breakdown for the 17 pure sign-off cases:**
+
+- **`C1` — PLAN 602 resolution check (`2eacf50d6`, `b64ac4f90`, `47c174451`)** — sole cause of **`micro`**, **`kmeans`**, **`sgd`**, **`sgd_huber`**, **`deco`**, and primary component of **`ewridge_gram_t10`** and all 5 **`ew_cov*`** cases:
+  > "The resolution check costs a standardizing update up to about 5% (PLAN 602): one comparison a feature a row in `EwCov`'s update and in `sgd`'s standardizing... Counted on CI's x86 under Valgrind, after the check was made cheaper (its threshold by plain comparisons, `EwCov`'s test branch-free with its rare row out of line, and a blocked merge that tallies its variances apart only in a block where a column moved by less than its tolerance)... The user accepted the cost, 2026-12-10."
+  - Growing functions: `FeatureMoments::absorb` (`+89,000` in `micro`, `kmeans`), `EwDiag::UpdateLanes` (`+48,000` exact in `deco`), `Sgd::LearnLanes` (`+48,000`) + `standardize_row_learning` (`+18,000`) + `TargetSpread::update` (`+13,000`) + `step_row_into` (`+4,000`) in `sgd` and `sgd_huber`, `EwCov::update_riding` (`+72,000` at `k=5`; `+175,000` at `k=10` in `ew_cov*`), `EwCov::flush_riding::<Fold>` (`+667,894` in `ewridge_gram_t10`).
+
+- **`C2` — PLAN 606 / 608 / 621 Hoeffding trees (`77f9498fb`, `c2e266081`, `253a07469`, `bc5cb41a8`, `51559cc99`)** — **`hoeffding_tree_classifier`** and **`hoeffding_tree_regressor`** (pre-695):
+  > "The Hoeffding trees keep a squared-weight sum for Kish's effective size (PLAN 606)"; "`hoeffding_tree_classifier`'s hurdle and Brier switch cost state and time on sparse data, little on dense (PLAN 608)"; "The adaptive leaf's lean costs `hoeffding_tree_classifier` about 2% to 3% a row on dense data (PLAN 608 follow-up)"; "The Hoeffding tree regressor's linear and quantile leaves cost its default leaf about 1.5% a row (PLAN 621)."
+  - Growing functions: in `hoeffding_tree_classifier`, `nb_log_score` (`+438,000`), `write_nb_into` (`0 -> +341,000` self, `+6,260,000` incl), `step_row_into` (`+303,777`), `nb_scored` (`+217,000`), `split_merit` (`+107,400`), `libm::erf` (`+21,080`), offset by `score_into` (`-138,950`) and `attempt_split` (`-136,430`); in `hoeffding_tree_regressor` (pre-695), `step_row_into` (`+149,294`) and `read_into` (`+7,000`) minus `AnyModel::step_into` (`-6,000`).
+
+- **`C4` — PLAN 665 / 670 / 538 Q6 `EwRidge` compaction, late-row check & identification (`a98587856`, `47029fd7d`, `73ea0d613`, `4e53c3c91`)** — alongside `C1` in **`ewridge_gram_t10`**:
+  > "`ewridge`'s smaller per-group state and the identification rule's tests cost an unwindowed row about 1% to 1.5% in instructions (PLAN 665 and 538 Q6)"; "The late-row check costs a row learned in order about 1% to 2% (PLAN 670)... The user accepted 670's cost with the change."
+  - Growing functions in `ewridge_gram_t10`: `EwCov::flush_riding::<Fold>` (`+667,894`, `C1`), `gaps::Acc::learn` (`+472,000`, boxed `Held` scratch take/put), `EwRidge::step_row_into` (`+190,982`), `Fold::held` (`+59,000`), offset by `dot_aug` (`predict_at_floor_into` `+2,404,000` vs `predict_with_prior_into` `-2,728,000` = `-324,000`). *(Note: `Acc::learn_held` scratch take/put in `ewridge_gram_t10` can also be audited opportunistically alongside `icount-cross-inline`.)*
+
+- **`C9` — PLAN 646 scaled Ledoit-Wolf fourth moments (`d0835f989`, `2c10fbd9c`)** — **`ew_cov_lw_k5`** and **`ew_cov_lw`**:
+  > "`ew_cov(shrinkage="ledoit_wolf")` and `pca(method="ccipca")` read rows past `1e77` (PLAN 646; review 2026-12-05, THY-14)."
+  - Growing functions: `shrink::Fourth::learn` (`+32,000` at `k=5`, `+33,000` at `k=10`), `shrink::intensity` (`+9,000`), `EwCovModel::shrunk` (`+3,000`) = `+44,000..+45,000` total.
+
+- **`C10` — PLAN 538 `marginal` bin spans on the clock (`5e7e19f05`, `39d729d2c`)** — **`marginal`** and **`marginal_bins_huber`**:
+  > "`marginal`'s bin spans on the clock cost a row without them about 1% (PLAN 538): each row asks whether its bins run over a span of the clock."
+  - Growing functions: `Marginal::step_row_into` (`+26,000` in `marginal`; `+43,000` + `feed_bins` `+8,000` in `marginal_bins_huber`), `AnyModel::step_into` (`-2,000`).
+
+- **`C11` — PLAN 688 window cut at read (`931ffb182`, `2575d503c`)** — secondary component (`6%–14%`) of all 5 **`ew_cov*`** cases:
+  > "A window cut at the row predicted costs the bank's per-row path about 1% to 2.5% (PLAN 688)... The user accepted the cost with the change, 2026-12-10."
+  - Growing functions: `EwCovModel::step_row_into` (`+13,000..+14,000`), `second_moment_scale` (`+1,000`), `AnyModel::step_into` (`-2,000`).
+
+- **`C12` — PLAN 599 (`f98e62476`) & PLAN 639 (`02a541a66`, `2c10fbd9c`) + PLAN 688 (`2575d503c`)** — **`realized`** and **`spectral`**:
+  > "Windowed `ddsketch`, `power_variation`, and `realized` report the shared weight to the bit for targets present on every row in the window (PLAN 599, schema-72 part)"; "`spectral(method="lomb_scargle")` reads a series at a level, and a window's total goes with a large value as it leaves (PLAN 639; review 2026-12-05, THY-27 (1))."
+  - Growing functions: in `realized`, `Realized::read_here` (`+20,000`), `target_n_eff_into` (`+4,000`), `AnyModel::step_into` (`+2,000`); in `spectral`, `Spectral::step_row_into` (`+19,744`), `AnyModel::step_into` (`+3,000`).
+
+**Table 6.8a: Pure release sign-off cases (17 of 47)**
+
+| Case | 2.1.0 (`143eb1f23`) | Head (`52bab8957`) | Change (`Δ Ir`, `%`) | Cause (growing functions) | Commit(s) | Verdict |
+|---|---:|---:|---:|---|---|---|
+| `hoeffding_tree_classifier` | 7,482,679 | 8,648,556 | +1,165,877 (+15.58%) | `C2`: PLAN 606 (+507k) + PLAN 608 hurdle/Brier (`nb_log_score` +438k, `write_nb_into` +341k, `step_row_into` +304k, `nb_scored` +217k) | `77f9498fb`, `c2e266081`, `253a07469` | **Release sign-off (`[[signoff]]`, >10%)** |
+| `ewridge_gram_t10` | 13,847,706 | 14,944,365 | +1,096,659 (+7.92%) | `C1`+`C4`: PLAN 602 (`flush_riding` +668k) + PLAN 665/670/538 Q6 (`Acc::learn` +472k, `step_row_into` +191k, `Fold::held` +59k) - `dot_aug` (-324k) | `b64ac4f90`, `a98587856`, `47029fd7d`, `4e53c3c91` | **Release sign-off** |
+| `hoeffding_tree_regressor` | 2,065,217 | 2,217,011 | +151,794 (+7.35%) | `C2`: PLAN 606 Kish sum (+116k) + PLAN 621 leaf-model check (+30k) + layout (+8k) (`step_row_into` +149k, `read_into` +7k) | `77f9498fb`, `bc5cb41a8`, `51559cc99` | **Release sign-off (pre-695; `§3.8.0` in flight)** |
+| `micro` | 1,840,270 | 1,927,270 | +87,000 (+4.73%) | `C1`: 100% PLAN 602 (`FeatureMoments::absorb` +89k, `AnyModel` -2k) | `2eacf50d6`, `b64ac4f90` | **Release sign-off** |
+| `ew_cov_k5` | 1,814,026 | 1,898,026 | +84,000 (+4.63%) | `C1`+`C11`: 86% PLAN 602 (`update_riding` +72k) + 14% PLAN 688 (`EwCovModel::step_row_into` +13k, `second_moment_scale` +1k) | `b64ac4f90`, `2575d503c` | **Release sign-off** |
+| `ew_cov_lw_k5` | 3,289,026 | 3,418,026 | +129,000 (+3.92%) | `C1`+`C9`+`C11`: PLAN 602 (+72k) + PLAN 646 (`Fourth::learn` +32k, `intensity` +9k, `shrunk` +3k) + PLAN 688 (+13k) | `b64ac4f90`, `d0835f989`, `2575d503c` | **Release sign-off** |
+| `sgd` | 2,617,026 | 2,703,026 | +86,000 (+3.29%) | `C1`: 100% PLAN 602 (`LearnLanes` +48k, `standardize_row_learning` +18k, `TargetSpread::update` +13k, `step_row_into` +4k, `AnyModel` +3k) | `2eacf50d6`, `b64ac4f90` | **Release sign-off** |
+| `sgd_huber` | 2,933,684 | 3,019,684 | +86,000 (+2.93%) | `C1`: 100% PLAN 602 (identical to `sgd`: +48k/+18k/+13k/+4k/+3k) | `2eacf50d6`, `b64ac4f90` | **Release sign-off** |
+| `marginal` | 857,026 | 881,026 | +24,000 (+2.80%) | `C10`: 100% PLAN 538 bin spans (`Marginal::step_row_into` +26k, `AnyModel` -2k) | `5e7e19f05` | **Release sign-off** |
+| `kmeans` | 3,271,850 | 3,358,850 | +87,000 (+2.66%) | `C1`: 100% PLAN 602 (`FeatureMoments::absorb` +89k, `AnyModel` -2k) | `2eacf50d6`, `b64ac4f90` | **Release sign-off** |
+| `ew_cov` | 8,260,026 | 8,447,026 | +187,000 (+2.26%) | `C1`+`C11`: 94% PLAN 602 (`update_riding` +175k) + 6% PLAN 688 (`EwCovModel::step_row_into` +13k, -1k) | `b64ac4f90`, `2575d503c` | **Release sign-off** |
+| `ew_cov_lw` | 13,851,026 | 14,084,026 | +233,000 (+1.68%) | `C1`+`C9`+`C11`: PLAN 602 (+175k) + PLAN 646 (`Fourth::learn` +33k, `intensity` +9k, `shrunk` +3k) + PLAN 688 (+13k) | `b64ac4f90`, `d0835f989`, `2575d503c` | **Release sign-off** |
+| `deco` | 3,331,278 | 3,379,278 | +48,000 (+1.44%) | `C1`: 100.0% PLAN 602 (`EwDiag::UpdateLanes` +48,000) | `2eacf50d6`, `b64ac4f90` | **Release sign-off** |
+| `marginal_bins_huber` | 3,738,873 | 3,787,873 | +49,000 (+1.31%) | `C10`: 100% PLAN 538 bin spans (`Marginal::step_row_into` +43k, `feed_bins` +8k, `AnyModel` -2k) | `5e7e19f05` | **Release sign-off** |
+| `ew_cov_lags` | 17,654,026 | 17,841,026 | +187,000 (+1.06%) | `C1`+`C11`: 94% PLAN 602 (`update_riding` +175k) + 6% PLAN 688 (`EwCovModel::step_row_into` +13k, -1k) | `b64ac4f90`, `2575d503c` | **Release sign-off** |
+| `realized` | 3,005,546 | 3,031,546 | +26,000 (+0.87%) | `C12`: PLAN 599 `target_weight` (`Realized::read_here` +20k, `target_n_eff_into` +4k, `AnyModel` +2k) | `f98e62476` | **Release sign-off** |
+| `spectral` | 3,361,419 | 3,384,163 | +22,744 (+0.68%) | `C12`: PLAN 639 `anchor_move` + PLAN 688 settle (`Spectral::step_row_into` +19.7k, `AnyModel` +3k) | `02a541a66`, `2575d503c` | **Release sign-off** |
+
+#### 6.8.3 Mixed & Incidental Fix-Candidate Cases (30 Cases — Cause Groups + Tables 6.8b & 6.8c)
+
+**Remaining cause-group attributions (`C3`, `C5`, `C6`, `C7`, `C8`, `C13`, `C14`):**
+
+- **`C3` — INCIDENTAL `gaps::Cross::learn` lost auto-inlining (`a98587856`, `47029fd7d`; 10 cases):** `Cross::learn` (`gaps.rs:197`) did not change in source, yet LLVM stopped inlining it into `Acc::learn` after PLAN 665/670 grew `Acc::learn_held` (`Cross::learn` `0 -> +193k/+390k/+2,640k` while `Acc::learn` `-141k/-337k/-2,587k`, a constant `+52k..+53k` per `1,000` rows across `k=5, 20, 200`). Fixing in `delegate/icount-cross-inline` drops `ewridge_k5` from `+10.43%` to `~+8.25%` (below the `10%` sign-off gate!).
+- **`C5` — INCIDENTAL PLAN 666 `solve::dot_aug` missing `#[inline]` (`0cef25c7f`; 7 cases):** `CHANGELOG.md` states: *"Shared linear dot product (`dot_aug`) uses four accumulators from four features up (PLAN 666)... with no slowdown at any `k`."* Expanding `dot_aug` (`solve.rs:2690`) from 6 to 28 lines without `#[inline]` caused LLVM to stop inlining it into `pass_move`, `refit_target`, `refit_quantile`, `slot_predictions_into`, and `Pa::step_row_into` (`dot_aug` `0 -> +2.585M` in `sgd_huber_refit`, net `+208k`; `0 -> +4.324M` in `huber_k20_refit`, net `+34k`, and `quantile_refit`). Fixing in `delegate/icount-dot-aug-inline`.
+- **`C6` — Sign-off PLAN 604 `quantile` refit convergence stabilization (`b40c4453a`; `quantile_refit`):** `CHANGELOG.md`: *"`quantile` refit converges on sparse tail bands, oscillating bands, and zero-inflated or binary targets (PLAN 604)."* Adds `+713k` net alongside PLAN 602 (`+729k`) and incidental `C5` (`dot_aug`).
+- **`C7` — MIXED `kalman*` (7 cases): INCIDENTAL PLAN 632 `KalmanCfg::k_total().saturating_add` (`938a43e41`) + INCIDENTAL `AnyModel::step_into` spill (`220a3f1a5` + `a2670a9c5`) + Sign-off PLAN 602 (`47c174451`), PLAN 633 (`a71fb46e2`), PLAN 634 (`173fae50c`/`ce64e6810`):**
+  - Incidental slice: `k_total()` using `.saturating_add(...)` emits `mov -1; cmovae` everywhere and breaks LLVM loop/bounds optimization in `add_noise_to` (`+23k` at `k=5`, `+68k` at `k=20`), `add_process_noise` (`+48k` at `k=20`), `lost_definiteness` (`+7k`), `GapFactors::of` (`+4.8k`), etc. (`+40k` at `k=5`, `+70k..+85k` at `k=20`), plus `+25,000` Ir spill cascade in `AnyModel::step_into` (`220a3f1a5` `+23k` + `a2670a9c5` `+2k`). Fixing in `delegate/icount-kalman-ktotal`.
+  - Sign-off slice: PLAN 602 `EwDiag` (`+25k` at `k=5`, `+59k` at `k=20`), PLAN 633 `wr` (`+32k` in linear `kalman`; *"reads one row's noise for a row's readouts, not the summed weight of its instant"*), PLAN 634 Merwe guards (`+64k` at `k=5`, `+169k` at `k=20`; *"`kalman`'s `ukf_rule="merwe"` keeps its posterior positive definite, its mean in range and its noise a variance"*).
+- **`C8` — PURELY INCIDENTAL PLAN 631 `Dcc::null_residuals` (`7bfaed1b2`, `733685573`; `dcc_margins`):** `CHANGELOG.md`: *"`dcc` reads a margin's transition row as it predicted it (PLAN 631)."* Calls `self.null_residuals(Some(y), zs)` (`dcc.rs:1395`) unconditionally on every row (`+116k` `null_residuals` + `+58k` `step_row_into`) even when all margins have already started and `self.residuals(...)` immediately overwrites every entry. Fixing in `delegate/icount-dcc-null-residuals` eliminates ~75%–95% of `dcc_margins`'s `+160,080` drift.
+- **`C13` — MIXED `window_clock_step_running`: INCIDENTAL PLAN 661 `IncrUndo::save` (`3ecb2d8d2`, `178efbf50`) + Sign-off PLAN 602 (`47c174451`):** `IncrUndo::save` (`windows_frame.rs:352`) keeps cold `resize`/`clone`/`push` inline, blocking LLVM from inlining it into `step_increments` (`+27,054` Ir even on single-group streams), alongside `step_increments` (`+30,996` Ir) and PLAN 602 `Summary::learn` (`+20,000` Ir sign-off). Fixing in `delegate/icount-window-incrundo`.
+- **`C14` — MIXED Bank/Stream/Poll shared path (8 cases):**
+  - Sign-off core: PLAN 665 bank compaction (`e09dd5699`, `process_chunk_with_prior` `+329..333k`, `Lease::drop` `+80k`, `memcpy` `+111..139k`; *"A grouped bank's lighter groups cost each group's run about 230 instructions"*), PLAN 688 (`2575d503c`), PLAN 670 (`47029fd7d`), PLAN 611/672/671 (`9a4539b78`, `2745b9680`, `a29e3b4f8`; *"The bank's per-row path costs 2-3% more after the 2026-12-09 wave"*), PLAN 538 `smooth_span` (`bc9aafe69`; *"The smoother on the clock costs a bank's row without it about 0.5%"*), PLAN 602 (`b64ac4f90`), offset by PLAN 600/659 held-row pooling (`d9f037391`, `-670k..-943k` malloc/free in `formula_target_held1k` and `poll_*`).
+  - Incidental slices: (1) `record_parts` (`+31k..+254k`), `take_state_warning` (`+16k`), and `run_instance` spills (`+32k`) — **already fixed and pushed in `origin/delegate/seqtest-icount` (`3724fbb63`)**; (2) `rows::Part::put`/`Part::at` missing `#[inline]` (`79494d43a`, `+215k` net in `bank_ewridge_k5_groups`, `+256k` in `poll_*`, `+37k` in `bank_ew_cov_wide_t1`, `+17k` in `bank_ewridge_k5`) + `ModelKind::window_parts()` matched per group (`a29e3b4f8`, `+81k` in `bank_ewridge_k5_groups`, `+39k` in `bank_seqtest_groups`) — fixing in `delegate/icount-bank-hotpath`; (3) `Cross::learn` lost inlining (`+51k..+91k` on `ewridge`-bearing bank/poll cases) — fixing in `delegate/icount-cross-inline`.
+
+**Table 6.8b: Mixed & incidental `rheon-core` fix candidates (21 of 47)**
+
+| Case | 2.1.0 (`143eb1f23`) | Head (`52bab8957`) | Change (`Δ Ir`, `%`) | Cause (growing functions) | Commit(s) | Verdict |
+|---|---:|---:|---:|---|---|---|
+| `ewridge_k5` | 2,389,293 | 2,638,603 | +249,310 (+10.43%) | `C1` (+88k) + `C4` (`step_row_into` +73k, `n_eff` +14k, `predict` +14k) + **INCIDENTAL `C3` `Cross::learn` (+52k)** | `b64ac4f90`, `a98587856`, `47029fd7d` | **Mixed -> fix `icount-cross-inline` (drops <10% gate)** |
+| `huber_k20_refit` | 48,231,946 | 52,321,843 | +4,089,897 (+8.48%) | 99% `C1` (`update_held` +3,938k, `update_riding` +191k) + **INCIDENTAL `C5` `dot_aug` (+34k net across 4.32M)** | `b64ac4f90`, `0cef25c7f` | **Mixed -> fix `icount-dot-aug-inline`** |
+| `ewridge_k20` | 6,010,056 | 6,361,507 | +351,451 (+5.85%) | `C1` (+191k) + `C4` (+107k) + **INCIDENTAL `C3` `Cross::learn` (+53k)** | `b64ac4f90`, `a98587856`, `47029fd7d` | **Mixed -> fix `icount-cross-inline`** |
+| `pa` | 2,012,180 | 2,098,180 | +86,000 (+4.27%) | 95% `C1` (`LearnLanes` +48k, `std` +18k, `TargetSpread` +13k, `AnyModel` +3k) + **INCIDENTAL `C5` `dot_aug` (+4k)** | `b64ac4f90`, `0cef25c7f` | **Mixed -> fix `icount-dot-aug-inline`** |
+| `ar` | 12,259,026 | 12,746,026 | +487,000 (+3.97%) | `C11` (`Ar::recheck` +1,008k, `definite` +400k, `step_row` -1,110k = +298k) + `C1` (+88k) + `C4` (+49k) + **INCIDENTAL `C3` (+52k)** | `2575d503c`, `21f3d2ccc`, `b64ac4f90`, `a98587856` | **Mixed -> fix `icount-cross-inline`** |
+| `huber_k20` | 6,058,220 | 6,269,599 | +211,379 (+3.49%) | 90% `C1` (`update_riding` +191k) + `Robust`/`AnyModel` (+13k) + **INCIDENTAL `C5` `dot_aug` (+8k)** | `b64ac4f90`, `0cef25c7f` | **Mixed -> fix `icount-dot-aug-inline`** |
+| `huber_k20_sum` | 6,193,286 | 6,405,079 | +211,793 (+3.42%) | 90% `C1` (+191k) + `Robust`/`AnyModel` (+13k) + **INCIDENTAL `C5` `dot_aug` (+8k)** | `b64ac4f90`, `0cef25c7f` | **Mixed -> fix `icount-dot-aug-inline`** |
+| `quantile_refit` | 43,695,885 | 45,137,303 | +1,441,418 (+3.30%) | 51% `C1` (`update_held` +700k, `update_riding` +29k) + 49% `C6` PLAN 604 (`refit_quantile`) + **INCIDENTAL `C5` `dot_aug`** | `b64ac4f90`, `b40c4453a`, `0cef25c7f` | **Mixed -> fix `icount-dot-aug-inline`** |
+| `huber_k20_sets` | 7,841,589 | 8,060,278 | +218,689 (+2.79%) | 87% `C1` (+191k) + `Robust`/`AnyModel` (+13k) + **INCIDENTAL `C5` `dot_aug` (+16k)** | `b64ac4f90`, `0cef25c7f` | **Mixed -> fix `icount-dot-aug-inline`** |
+| `lasso_k20` | 13,814,848 | 14,059,821 | +244,973 (+1.77%) | 78% `C1` (+191k) + **22% INCIDENTAL `C3` `Cross::learn` (+53k)** + `C4` (`window_sel_err` +25k) - `solve_fit` (-24k) | `b64ac4f90`, `a98587856`, `64dc3812c` | **Mixed -> fix `icount-cross-inline`** |
+| `kalman` | 11,745,214 | 11,931,994 | +186,780 (+1.59%) | **INCIDENTAL `C7` `k_total` (+70k: `add_process_noise` +48k, `lost_def` +7k) + `AnyModel` spill (+25k)** + `C1` (+59k) + PLAN 633 (+32k) | `938a43e41`, `220a3f1a5`, `a2670a9c5`, `a71fb46e2` | **Mixed -> fix `icount-kalman-ktotal`** |
+| `kalman_ukf_scalar_k5` | 5,121,002 | 5,198,951 | +77,949 (+1.52%) | **INCIDENTAL `C7` `k_total` (+40k: `add_noise_to` +23k, `lost_def` +7k) + `AnyModel` spill (+25k)** + `C1` (+25k) - 12k | `938a43e41`, `220a3f1a5`, `a2670a9c5`, `47c174451` | **Mixed -> fix `icount-kalman-ktotal`** |
+| `kalman_ukf_merwe_k5` | 8,849,906 | 8,982,859 | +132,953 (+1.50%) | PLAN 634 Merwe (+64k) + **INCIDENTAL `C7` `k_total` (+40k) + `AnyModel` spill (+25k)** + `C1` (+25k) - 21k | `173fae50c`, `938a43e41`, `220a3f1a5`, `a2670a9c5` | **Mixed -> fix `icount-kalman-ktotal`** |
+| `hmm` | 9,216,630 | 9,334,630 | +118,000 (+1.28%) | 86% `C1` (`update_riding` +102k) + 15% `C10` PLAN 538 (`Hmm::smooth_advance` +18k out-of-line when `smoother` is `None`) | `b64ac4f90`, `2a547b781`, `bc9aafe69` | **Mixed (sign-off core + tiny `-18k` cleanup)** |
+| `kalman_ekf_k5` | 6,028,242 | 6,103,242 | +75,000 (+1.24%) | **INCIDENTAL `C7` `k_total` (+40k: `add_noise_to` +23k, `lost_def` +7k) + `AnyModel` spill (+25k)** + `C1` (+25k) - 15k | `938a43e41`, `220a3f1a5`, `a2670a9c5`, `47c174451` | **Mixed -> fix `icount-kalman-ktotal`** |
+| `kalman_ukf_scalar_k20` | 14,435,846 | 14,607,661 | +171,815 (+1.19%) | **INCIDENTAL `C7` `k_total` (+85k: `add_noise_to` +68k, `lost_def` +7k) + `AnyModel` spill (+25k)** + `C1` (+59k) + 3k | `938a43e41`, `220a3f1a5`, `a2670a9c5`, `47c174451` | **Mixed -> fix `icount-kalman-ktotal`** |
+| `kalman_ekf_k20` | 14,700,962 | 14,854,962 | +154,000 (+1.05%) | **INCIDENTAL `C7` `k_total` (+85k: `add_noise_to` +68k, `lost_def` +7k) + `AnyModel` spill (+25k)** + `C1` (+59k) - 15k | `938a43e41`, `220a3f1a5`, `a2670a9c5`, `47c174451` | **Mixed -> fix `icount-kalman-ktotal`** |
+| `sgd_huber_refit` | 32,559,468 | 32,853,388 | +293,920 (+0.90%) | **71% INCIDENTAL `C5` `dot_aug` (+208k: `dot_aug` +2,585k - `pass_move` 1,860k - `refit_target` 517k)** + 29% `C1` (+86k) | `0cef25c7f`, `b64ac4f90` | **Mixed -> fix `icount-dot-aug-inline`** |
+| `ewridge_k200` | 260,530,485 | 262,238,513 | +1,708,028 (+0.66%) | 95.5% `C1` (`update_riding` +1,631k) + **INCIDENTAL `C3` `Cross::learn` (+53k)** + `C4` (+198k) - `dot_aug` (-174k) | `b64ac4f90`, `a98587856`, `47029fd7d` | **Mixed -> fix `icount-cross-inline`** |
+| `dcc_margins` | 24,797,855 | 24,957,935 | +160,080 (+0.65%) | **100% INCIDENTAL `C8` PLAN 631 `Dcc::null_residuals` (+116k `null_residuals`, +58k `step_row_into`, -26k `residuals`)** | `7bfaed1b2`, `733685573` | **Incidental -> fix `icount-dcc-null-residuals`** |
+| `kalman_ukf_merwe_k20` | 54,580,214 | 54,897,032 | +316,818 (+0.58%) | PLAN 634 Merwe (+169k) + **INCIDENTAL `C7` `k_total` (+85k) + `AnyModel` spill (+25k)** + `C1` (+59k) - 21k | `173fae50c`, `938a43e41`, `220a3f1a5`, `a2670a9c5` | **Mixed -> fix `icount-kalman-ktotal`** |
+
+**Table 6.8c: Bank, poll & window `rheon-polars` fix candidates (9 of 47)**
+
+| Case | 2.1.0 (`143eb1f23`) | Head (`52bab8957`) | Change (`Δ Ir`, `%`) | Cause (growing functions) | Commit(s) | Verdict |
+|---|---:|---:|---:|---|---|---|
+| `bank_ewridge_k5_groups` | 16,289,824 | 17,900,166 | +1,610,342 (+9.89%) | `C14`+`C1`+`C4` sign-off (`process_chunk` +333k, `run_instance` +224k, EwRidge) + **INCIDENTAL `Part::put`/`at` (+215k), `window_parts` (+81k), `Cross::learn` (+52k), `record_parts` (+31k)** | `e09dd5699`, `79494d43a`, `a29e3b4f8`, `9a4539b78` | **Mixed -> `seqtest-icount` (-56k pushed) + `icount-bank-hotpath` + `icount-cross-inline`** |
+| `bank_seqtest_groups` | 11,092,258 | 12,101,438 | +1,009,180 (+9.10%) | `C14` sign-off (PLAN 665 `process_chunk` +329k, `Lease::drop` +80k, `memcpy` +111k; `run_instance` +212k) + **INCIDENTAL `window_parts` (+39k), `record_parts` (+31k), `seqtest` slice** | `e09dd5699`, `2575d503c`, `a29e3b4f8`, `9a4539b78` | **Mixed -> `seqtest-icount` (-60k pushed) + `icount-bank-hotpath`** |
+| `bank_ewridge_k5` | 5,539,959 | 6,020,616 | +480,657 (+8.68%) | `C1`+`C4` (+197k) + `C14` (`run_instance` +101k) + **INCIDENTAL `Cross::learn` (+52k), `record_parts` (+31k), `Part::put` (+17k), `seqtest` slice** | `b64ac4f90`, `a98587856`, `9a4539b78`, `79494d43a` | **Mixed -> `seqtest-icount` (-76k pushed) + `icount-bank-hotpath` + `icount-cross-inline`** |
+| `bank_seqtest` | 2,253,785 | 2,413,602 | +159,817 (+7.09%) | `C14` (`run_instance` +93k, `schedule` +8k) + **INCIDENTAL `record_parts` (+31k), `take_state_warning` (+16k), `run_instance` spills (+32k)** | `9a4539b78`, `2575d503c`, `a7c15dd2c`, `61090ad30` | **Mixed -> `seqtest-icount` (-79k / -3.28% pushed)** |
+| `poll_arrow_12` | 55,981,635 | 58,659,088 | +2,677,453 (+4.78%) | `C14`+`C1`+`C4` (`run_instance` +804k, `process_chunk` +567k, minus PLAN 600/659 `-943k` alloc) + **INCIDENTAL `Part::put` (+256k), `record_parts` (+180k), `Cross::learn` (+91k)** | `e09dd5699`, `79494d43a`, `9a4539b78`, `d9f037391` | **Mixed -> `seqtest-icount` (-413k pushed) + `icount-bank-hotpath` + `icount-cross-inline`** |
+| `poll_plain_12` | 58,942,026 | 61,750,426 | +2,808,400 (+4.76%) | Same as `poll_arrow_12` (`run_instance` +804k, `process_chunk` +567k, minus `-927k` alloc) + **INCIDENTAL `Part::put` (+256k), `record_parts` (+180k), `Cross::learn` (+91k)** | `e09dd5699`, `79494d43a`, `9a4539b78`, `d9f037391` | **Mixed -> `seqtest-icount` (-372k pushed) + `icount-bank-hotpath` + `icount-cross-inline`** |
+| `window_clock_step_running` | 1,747,138 | 1,819,021 | +71,883 (+4.11%) | **INCIDENTAL `C13` PLAN 661 `IncrUndo::save` (+27k) + `step_increments` (+31k)** + `C1` (`Summary::learn` +20k) - alloc (-6k) | `3ecb2d8d2`, `178efbf50`, `47c174451` | **Mixed -> fix `icount-window-incrundo`** |
+| `bank_ew_cov_wide_t1` | 92,632,829 | 95,415,087 | +2,782,258 (+3.00%) | 52% `C1` (`update_riding` +1,434k) + `C14`+`C11` (`run_instance` +763k, `step_row_into` +106k) + **INCIDENTAL `record_parts` (+254k), `Part::put` (+37k), `seqtest` slice** | `b64ac4f90`, `9a4539b78`, `79494d43a`, `2575d503c` | **Mixed -> `seqtest-icount` (-647k pushed) + `icount-bank-hotpath`** |
+| `formula_target_held1k` | 12,398,555 | 12,656,499 | +257,944 (+2.08%) | `C14`+`C1`+`C4` (`run_instance` +237k, `held_rows` +231k, EwRidge, minus `-887k` alloc) + **INCIDENTAL `record_parts` (+61k), `Cross::learn` (+51k), `seqtest` slice** | `9a4539b78`, `a98587856`, `d9f037391`, `47029fd7d` | **Mixed -> `seqtest-icount` (-124k pushed) + `icount-cross-inline`** |
+
+#### 6.8.4 Proposed Workflow Rule for `docs/records/AGENT-WORKFLOW.md` (Coordinator Decision)
+
+Profiling the two endpoints (`143eb1f23` vs `52bab8957`) once under Callgrind attributed `46.5/47` cases immediately without a single intermediate LTO rebuild, leaving only one single-case bisect (`kalman_ekf_k5`). Because workflow docs sit outside this record, we propose the coordinator add the following rule to `docs/records/AGENT-WORKFLOW.md`:
+
+> - **Profile and diff before bisecting performance regressions.** Never start a regression hunt with `git bisect` across Rust LTO (`codegen-units = 1`) commits: each checkout costs 5–15 minutes to rebuild and still leaves you profiling afterward to find the function and fix. Build only the two endpoints (`baseline` and `head`) once, fan out deterministic `valgrind --tool=callgrind` runs across cores (low RAM, immune to CPU load), diff per-function self and inclusive `Ir`, cluster cases that share growing callees or identical per-row deltas, and attribute commits directly via `git diff` / `git log -S` / `objdump` (paired `callee: 0 -> +X` and `caller: -X` flags lost inlining immediately; `--dump-instr=yes` exposes `cmov`/spill regressions in seconds). Bisect only over filtered first-parent merges, on one representative case per cluster, when an indirect codegen/layout cascade hides the culprit or a brief explicitly asks for the merge commit. Keep wall-clock ABBA strictly separate from builds (single pinned core, quiet host, default + 64-byte aligned layouts).
+
 
 ## Appendix A: Fable's first-principles answers Q8 (glm's gate) and Q9 (AMF caps), 2026-12-11
 
