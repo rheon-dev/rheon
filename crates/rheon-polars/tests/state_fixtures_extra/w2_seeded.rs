@@ -134,3 +134,46 @@ pub(crate) fn brier_restarted(
     };
     (drop(got), drop(want))
 }
+
+/// The kept bank fixtures of schema 73 with the Hoeffding trees (PLAN 695;
+/// PENDING the user's grant as rule 5's sixty-fourth exception, raised
+/// 2026-12-12): from schema 74 under the pre-prune the trees read
+/// `grace_period` and `nb_threshold` at Kish's effective size of a leaf's
+/// observed rows, and the regressor's leaf variances at `S / (W - W2 / W)`,
+/// which needs a leaf's and a linear leaf's squared-weight sums. A kept
+/// state has none and loads with each seeded to its weight; its rows weigh
+/// other than 1, so it was split under the weight's reading, and it is not
+/// the current fixture's state. Its continuation ([`WITHIN_73`]): every
+/// field to the bit but the classifier's probabilities.
+pub(crate) fn kept_73(schema: u32, name: &str) -> bool {
+    schema == 73 && matches!(name, "bank_hoeffding_tree" | "bank_hoeffding_tree_leaves")
+}
+
+/// Tier (a) of a [`kept_73`] state re-saved as `again`: it saves bytes that
+/// load back the same, and they are not the current fixture's.
+pub(crate) fn tier_a_73(
+    kind: &super::Kind,
+    again: &[u8],
+    current: &super::Fixture,
+    f: &super::Fixture,
+    what: &str,
+) {
+    assert!(
+        again != super::unhex(current.state),
+        "{what}: now converts exactly"
+    );
+    let (resaved, _) =
+        (kind.run)(again, &super::from_ipc(f.input)).unwrap_or_else(|e| panic!("{what}: {e}"));
+    assert!(resaved == again, "{what}: saved, loaded, saved");
+}
+
+/// How far a [`kept_73`] bank's continuation may part from its frozen one:
+/// the classifier's probabilities `p_*` with no bound. From the load a
+/// leaf turns on naive Bayes and attempts a split at Kish's size of its
+/// observed rows, which these rows of weight 2.5, 1, 0.5 and 0 reach at
+/// other rows than their weight did, so the probabilities move by up to
+/// 0.33 (`p_a`, row 18; macOS arm64, 2026-12-12) and are the new
+/// definition's; with Kish's size read as the weight they agree to the
+/// last bits. Its classes, the regressor and `bank_hoeffding_tree_leaves`
+/// continue to the bit.
+pub(crate) const WITHIN_73: &[Within] = &[("clf", &["p_"], f64::INFINITY)];

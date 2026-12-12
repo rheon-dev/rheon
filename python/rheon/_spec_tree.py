@@ -33,6 +33,8 @@ _SKIPPED_WHEN_ABSENT["hoeffding_tree_classifier"] = frozenset(
         "merit_preprune",
         "max_depth",
         "max_state_bytes",
+        "nb_prior",
+        "nb_prior_odds",
     }
 )
 
@@ -57,6 +59,8 @@ _SKIPPED_WHEN_ABSENT["hoeffding_tree_regressor"] = frozenset(
         "leaf_interval",
         "leaf_relative_accuracy",
         "leaf_max_bins",
+        "leaf_interval_kind",
+        "leaf_conformal_window_rows",
     }
 )
 
@@ -79,6 +83,8 @@ def hoeffding_tree_classifier(
     max_share_to_split: float = 0.99,
     merit_preprune: bool = True,
     max_depth: int | None = None,
+    nb_prior: Literal["laplace", "two_part"] = "laplace",
+    nb_prior_odds: float | None = None,
     **common: Unpack[CommonKwargs],
 ) -> dict[str, Any]:
     """Online Hoeffding tree classifier.
@@ -97,8 +103,8 @@ def hoeffding_tree_classifier(
     column takes the place of ``targets``. Neither ``half_life``, ``lam``
     nor ``min_settled_frac`` applies: Hoeffding-bound splits accumulate leaf
     statistics without exponential decay or hard windows. A row of weight
-    ``w`` adds ``w`` to its leaf's class counts and toward
-    ``grace_period``; what it adds to a split's evidence is set by
+    ``w`` adds ``w`` to its leaf's class counts; what it adds toward
+    ``grace_period``, ``nb_threshold`` and a split's evidence is set by
     ``merit_preprune`` (below). A row of weight 0 is scored without changing
     the tree or any counter, and a row with a null label is scored without
     learning. No
@@ -115,8 +121,11 @@ def hoeffding_tree_classifier(
         fields are written. Required, at least two, each named once and
         none ``""``. A value outside ``classes`` is refused, naming the row.
     ``grace_period``
-        Minimum weight a leaf must accumulate between split attempts.
-        Default ``200.0``, finite and above 0.
+        Minimum effective size a leaf must accumulate between split attempts:
+        Kish's ``W² / Σw²`` of the leaf's observed rows under
+        ``merit_preprune`` (so rescaling every weight by a constant moves no
+        attempt), or raw weight without it. Default ``200.0``, finite and
+        above 0.
     ``delta``
         Hoeffding bound confidence level in ``(0, 1)``: smaller values
         demand stronger evidence before splitting. Default ``1e-7``.
@@ -155,16 +164,19 @@ def hoeffding_tree_classifier(
           the share of the leaf its calibration earns. Without
           ``merit_preprune``, river's rule: the cumulative correct weight
           of each, ties to Naive Bayes.
-        - ``"naive_bayes"``: Gaussian Naive Bayes once the leaf's total weight
-          reaches ``nb_threshold``, majority class before then.
+        - ``"naive_bayes"``: Gaussian Naive Bayes once the leaf's observed
+          effective size (Kish's ``W² / Σw²`` under ``merit_preprune``, raw
+          leaf weight without it) reaches ``nb_threshold``, majority class
+          before then.
         - ``"majority"``: leaf class proportions.
 
         Inactive (cap-deactivated) leaves always predict from their class
         counts.
     ``nb_threshold``
-        Minimum leaf weight before ``leaf_prediction="naive_bayes"`` switches from
-        majority class to Gaussian Naive Bayes. Default ``0.0``, finite and
-        at least 0.
+        Minimum leaf effective size before ``leaf_prediction="naive_bayes"``
+        switches from majority class to Gaussian Naive Bayes: Kish's
+        ``W² / Σw²`` of the leaf's observed rows under ``merit_preprune``,
+        raw leaf weight without it. Default ``0.0``, finite and at least 0.
     ``n_splits``
         Number of evenly spaced candidate thresholds evaluated between each
         feature's observed minimum and maximum at a leaf. Default ``10``,
@@ -183,13 +195,14 @@ def hoeffding_tree_classifier(
         merit is past the Hoeffding bound (EFDT's rule), so a single
         uninformative feature does not split once the bound drops below
         ``tau``. A leaf whose test finds nothing tries again after its next
-        grace period; no leaf is deactivated for good. The bound's ``n`` is
-        Kish's effective sample size ``W² / Σw²`` of the rows the leaf's
-        observers saw, which the merits are of, not the weight it inherited,
-        and Hellinger's range ``sqrt(2)``. Hoeffding's bound for a weighted
-        mean of bounded terms holds at exactly that ``n``, so multiplying
-        every weight by a constant moves no split, and at unit weights
-        ``n`` is the row count. Each class's Gaussian variance is the
+        grace period; no leaf is deactivated for good. The bound's ``n``,
+        ``grace_period`` and ``nb_threshold`` all read Kish's effective
+        sample size ``W² / Σw²`` of the rows the leaf's observers saw, which
+        the merits are of, not the weight it inherited, and Hellinger's range
+        ``sqrt(2)``. Hoeffding's bound for a weighted mean of bounded terms
+        holds at exactly that ``n``, so multiplying every weight by a
+        constant moves no split or prediction, and at unit weights ``n`` is
+        the row count. Each class's Gaussian variance is the
         reliability-weights form ``S / (W − Σw² / W)``, numpy's
         ``cov(aweights=...)``. Naive Bayes then scores a feature only where
         every class with weight has a variance on it, so every class's sum
@@ -216,6 +229,34 @@ def hoeffding_tree_classifier(
     ``max_depth``
         Optional maximum tree depth (``>= 0``; 0 never splits). ``None``
         (default) leaves depth unbounded up to the memory cap.
+    ``nb_prior``
+        Bernoulli prior on a mixed (zero-inflated) feature's nonzero firing
+        rate in the hurdle naive Bayes leaf (active under
+        ``merit_preprune=True`` with ``leaf_prediction`` in ``"adaptive"``
+        or ``"naive_bayes"``):
+
+        - ``"laplace"`` (default): Laplace smoothing ``(n₊ + d) / (n + 2d)``
+          (``(n₊ + 1) / (n + 2)`` at unit weights, matching
+          ``BernoulliNB(alpha=1)``).
+        - ``"two_part"``: spike-and-slab prior mixing the leaf's pooled
+          nonzero rate ``q̂ = (N₊ + d_leaf) / (W + 2 d_leaf)`` (``H₀``)
+          against a class-specific ``Beta(1, 1)`` rate (``H₁``) by their
+          exact marginal likelihood ratio weighted by ``nb_prior_odds``,
+          using effective class counts ``k₊ = n₊ / d`` and
+          ``k₀ = (n − n₊) / d`` in rows of the class's mean weight
+          ``d = Σw² / n``. Keeps predictions near-invariant to sparse
+          uninformative columns on unbalanced streams without adding per-leaf
+          state; dense streams with no exact zero are bit-identical to plain
+          Gaussian Naive Bayes.
+
+        Refused when ``merit_preprune=False`` or
+        ``leaf_prediction="majority"``.
+    ``nb_prior_odds``
+        Prior odds ``P(H₀) / P(H₁)`` of the pooled-rate spike against the
+        class-specific ``Beta(1, 1)`` slab when ``nb_prior="two_part"``.
+        Default ``None`` (``1.0``); finite and above 0. Larger values shrink
+        class rates more strongly toward the leaf pool; smaller values move
+        toward Laplace. Refused when ``nb_prior="laplace"``.
     ``max_state_bytes``
         Per-group packed state cap in bytes. Default ``262144`` (256 KB),
         ceiling ``67108864`` (64 MiB), refused below the bytes needed for
@@ -274,9 +315,9 @@ def hoeffding_tree_classifier(
             update per-(feature, class) Gaussian observer (n, mean, M2, min, max)
             and, on a feature L has seen mix 0 and nonzero, the class's
             nonzero-value statistics (n, mean, M2)
-            if total_weight(L) - last_attempt(L) >= grace_period:
+            if n_obs(L) - last_attempt(L) >= grace_period:
                 evaluate n_splits thresholds per feature via Gaussian CDF split
-                eps = sqrt(R^2 * ln(1 / delta) / (2 * n))    n = W^2 / sum w^2 of the observed rows
+                eps = sqrt(R^2 * ln(1 / delta) / (2 * n_obs))   n_obs = W^2 / sum w^2 observed
                 split if (best - second_best > eps) or (eps < tau)
                 enforce max_state_bytes by ranking leaves on promise = n_L - max_c count[L, c]
 
@@ -337,6 +378,8 @@ def hoeffding_tree_classifier(
         "max_share_to_split": None if max_share_to_split == 0.99 else max_share_to_split,
         "merit_preprune": None if merit_preprune else False,
         "max_depth": max_depth,
+        "nb_prior": None if nb_prior == "laplace" else nb_prior,
+        "nb_prior_odds": nb_prior_odds,
     }
     model = {k: v for k, v in model.items() if v is not None}
     return _common(name, model, targets=[label], features=list(features), **common)
@@ -366,6 +409,8 @@ def hoeffding_tree_regressor(
     leaf_interval: float | list[float] | None = None,
     leaf_relative_accuracy: float = DDSKETCH_RELATIVE_ACCURACY,
     leaf_max_bins: int = 128,
+    leaf_interval_kind: Literal["quantile", "conformal"] = "quantile",
+    leaf_conformal_window_rows: int | None = None,
     **common: Unpack[CommonKwargs],
 ) -> dict[str, Any]:
     """Online Hoeffding tree for regression.
@@ -387,9 +432,9 @@ def hoeffding_tree_regressor(
     :mod:`rheon.spec`. Neither ``half_life``, ``lam`` nor
     ``min_settled_frac`` applies: Hoeffding-bound splits accumulate leaf
     statistics without exponential decay or hard windows. A row of weight
-    ``w`` adds ``w`` to its leaf's weight and toward ``grace_period``; what
-    it adds to a split's evidence is set by ``merit_preprune`` (below). A
-    row of weight 0 is scored without updating any
+    ``w`` adds ``w`` to its leaf's weight; what it adds toward
+    ``grace_period`` and a split's evidence is set by ``merit_preprune``
+    (below). A row of weight 0 is scored without updating any
     tree or counter, and a null target skips learning on that target alone.
     Linear-only readings (``max_error_inflation``, ``emit_error_inflation``,
     ``emit_influence``, ``emit_se_coef``, ``emit_robust_se``,
@@ -398,8 +443,11 @@ def hoeffding_tree_regressor(
     This model's own parameters:
 
     ``grace_period``
-        Minimum target weight accumulated in a leaf between split attempts.
-        Default ``200.0``, finite and above 0.
+        Minimum effective size accumulated in a leaf between split attempts:
+        Kish's ``W² / Σw²`` of the leaf's observed rows under
+        ``merit_preprune`` (so rescaling every weight by a constant moves no
+        attempt), or raw weight without it. Default ``200.0``, finite and
+        above 0.
     ``delta``
         Hoeffding bound confidence level in ``(0, 1)``. Default ``1e-7``.
     ``tau``
@@ -430,9 +478,10 @@ def hoeffding_tree_regressor(
         (Bonferroni), each side counted by Kish's effective sample size
         ``n = W² / Σw²`` and ``n = n_l + n_r``. The variance-reduction ratio
         then chooses between features, its variances ``S / (W − Σw² / W)``
-        (numpy's ``cov(aweights=...)``) and its bound's ``n`` Kish's too:
-        a weight is an importance, so multiplying every weight by a constant
-        moves no split, and at unit weights each ``n`` is the row count.
+        (numpy's ``cov(aweights=...)``) and its bound's ``n`` and
+        ``grace_period`` Kish's too: a weight is an importance, so
+        multiplying every weight by a constant moves no split, and at unit
+        weights each ``n`` is the row count.
         ``False`` reads weights as river's counts (``n = W``, ``S / (W −
         1)``). Without the test, the ratio alone split pure noise at its
         first attempt. The test
@@ -456,9 +505,12 @@ def hoeffding_tree_regressor(
         ``S``), continuing to update leaf means and re-ranking while capped
         every ``ceil(grace_period) * max(1, active_leaves)`` learned rows.
         A leaf model and a leaf sketch are counted in the cap: each leaf
-        carries ``72 + 24 k`` bytes for the standardized perceptron, ``56 +
-        8 k`` unstandardized, ``64 + 32 k + 4 k (k + 1)`` for ridge, and up to
-        ``64 + 20 leaf_max_bins`` for its sketch.
+        carries ``80 + 24 k`` bytes for the standardized perceptron, ``64 +
+        8 k`` unstandardized, ``72 + 32 k + 4 k (k + 1)`` for ridge, and up to
+        ``64 + 20 leaf_max_bins`` for its sketch. Under
+        ``leaf_interval_kind="conformal"``, each target tree instead reserves
+        ``48 + 16 leaf_conformal_window_rows`` bytes for its normalized score
+        window (zero bytes per leaf).
     ``leaf_prediction``
         What a leaf predicts, river's names: ``"mean"``, the weighted mean
         of the leaf's targets; ``"model"``, its linear model (the mean until
@@ -494,25 +546,43 @@ def hoeffding_tree_regressor(
         ``"adaptive"``'s fading factor ``rho`` in ``(0, 1]`` for the squared
         error of the mean and of the model. Default ``0.95``, river's.
     ``leaf_interval``
-        A coverage in ``(0, 1)``, or an ascending list of them: each leaf
-        keeps a sketch of its rows' out-of-sample residuals (a DDSketch of
-        at most ``leaf_max_bins`` buckets, each value within
-        ``leaf_relative_accuracy`` of its own size), and each row reads the
-        interval ``[pred + q(alpha / 2), pred + q(1 - alpha / 2)]`` from the
-        leaf it routes to, ``alpha = 1 - coverage``. Its width is the
-        leaf's own, so it widens where the noise is large and narrows where
-        it is small. A leaf's sketch starts empty at its split. It is the
-        leaf's residual distribution, not a coverage guarantee: for one,
-        ``conformal`` gives the interval whose long-run coverage is held to
-        its level whatever the residuals. Default ``None``, no sketch.
+        A coverage in ``(0, 1)``, or an ascending list of them, emitted as
+        ``leaf_lo_<t>`` and ``leaf_hi_<t>`` (``leaf_lo_c<lvl>_<t>`` and
+        ``leaf_hi_c<lvl>_<t>`` for a list). Under the default
+        ``leaf_interval_kind="quantile"``, each leaf keeps a DDSketch of at
+        most ``leaf_max_bins`` buckets of its out-of-sample residuals and
+        reads ``[pred + q(alpha / 2), pred + q(1 - alpha / 2)]`` where
+        ``alpha = 1 - coverage``; a leaf's sketch starts empty at its split
+        and describes the leaf's residual distribution without a coverage
+        guarantee. Under ``leaf_interval_kind="conformal"``, each target
+        calibrates locally scaled normalized conformal scores
+        ``|y - pred| / s(leaf)`` over a sliding window of
+        ``leaf_conformal_window_rows`` positive-weight rows, where ``s(leaf)``
+        is the leaf's reliability-weighted residual standard deviation
+        ``sqrt(S / (W - Σw² / W))``, and emits
+        ``[pred - q_hat * s(leaf), pred + q_hat * s(leaf)]`` with the exact
+        finite-sample conformal quantile ``q_hat``. Bounds are null whenever
+        ``s(leaf)`` is undefined or zero, or before the window holds enough
+        scores to identify the requested coverage. Default ``None``.
     ``leaf_relative_accuracy``
         The sketch's relative accuracy, at least ``1e-6`` and below 1.
         Default ``tanh(1/128)``, about ``0.0078``. Only with
-        ``leaf_interval``.
+        ``leaf_interval`` under ``leaf_interval_kind="quantile"``.
     ``leaf_max_bins``
         The most buckets a leaf's sketch keeps, at least 4; past it the
         buckets nearest zero merge. Default ``128``. Only with
-        ``leaf_interval``.
+        ``leaf_interval`` under ``leaf_interval_kind="quantile"``.
+    ``leaf_interval_kind``
+        How ``leaf_interval`` constructs its bounds: ``"quantile"`` (default,
+        per-leaf residual sketch) or ``"conformal"`` (locally scaled
+        normalized conformal intervals). Only with ``leaf_interval``.
+    ``leaf_conformal_window_rows``
+        Number of recent positive-weight scored rows retained by each
+        target's normalized conformal window under
+        ``leaf_interval_kind="conformal"``. Default ``None`` (``1000`` rows);
+        must be large enough to identify every requested coverage
+        (``coverage * (window + 1) <= window``). Only with
+        ``leaf_interval_kind="conformal"``.
 
     .. rubric:: Output
 
@@ -533,7 +603,9 @@ def hoeffding_tree_regressor(
         With ``leaf_interval``, the bounds of the leaf's interval about
         ``pred_<t>``; ``leaf_lo_c<lvl>_<t>`` and ``leaf_hi_c<lvl>_<t>``,
         one pair per level, when ``leaf_interval`` is a list. Null where
-        ``pred_<t>`` is, and while the leaf's sketch is empty.
+        ``pred_<t>`` is, while the leaf's sketch is empty under
+        ``"quantile"``, or while the leaf scale is undefined or the window is
+        too short to identify the level under ``"conformal"``.
     ``weight_sum``
         Total weight accepted by the model before the row.
     ``settled_frac``
@@ -557,11 +629,11 @@ def hoeffding_tree_regressor(
 
     .. code-block:: text
 
-        update leaf Welford stats (n_L, mu_L, S_L) with (y_j, w)
+        update leaf Welford stats (W_L, mu_L, S_L, W2_L) with (y_j, w)
         if L is active:
             update each feature's quantization observer (bucket = floor(x / radius))
-            if n_L - last_attempt(L) >= grace_period:
-                VR = var(S_obs) - (n_left/n_obs) var(left) - (n_right/n_obs) var(right)
+            if n_obs(L) - last_attempt(L) >= grace_period:
+                VR = var(S_obs) - (W_left/W_obs) var(left) - (W_right/W_obs) var(right)
                 eps = sqrt(ln(1 / delta) / (2 * n_obs))   n_obs = W^2 / sum w^2 observed
                 split if best_VR > 0 and (second_VR / best_VR < 1 - eps or eps < tau)
                       and (not merit_preprune or the best cut's t-test passes)
@@ -598,7 +670,7 @@ def hoeffding_tree_regressor(
     implicit (proximal) one, so no learning rate makes it diverge.
 
     Packed state size per target tree is
-    ``40 + 20 * B + 35 * L + k * (2 + 48 * max_slots) * L_active`` bytes
+    ``40 + 20 * B + 43 * L + k * (2 + 48 * max_slots) * L_active`` bytes
     worst-case for ``k`` features, ``B`` branches, ``L`` leaves and
     ``L_active`` active leaves.
 
@@ -658,6 +730,8 @@ def hoeffding_tree_regressor(
             None if leaf_relative_accuracy == DDSKETCH_RELATIVE_ACCURACY else leaf_relative_accuracy
         ),
         "leaf_max_bins": None if leaf_max_bins == 128 else leaf_max_bins,
+        "leaf_interval_kind": None if leaf_interval_kind == "quantile" else leaf_interval_kind,
+        "leaf_conformal_window_rows": leaf_conformal_window_rows,
     }
     model = {k: v for k, v in model.items() if v is not None}
     spec = _common(name, model, targets=targets, features=list(features), **common)

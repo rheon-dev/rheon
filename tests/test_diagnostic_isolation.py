@@ -160,14 +160,14 @@ UNDECAYED = frozenset(k for k in KINDS if k in REGRESSIONS and not decays(k))
 #: refusals; docs/DIAGNOSTICS.md, "What each costs, and which models take it").
 LEVERAGE = frozenset({"ewridge", "rls", "kalman"})
 LEAST_SQUARES = frozenset({"ewridge", "rls"})
-#: And `ar` and `vector_ar`, gated on their fits' own `sqrt(1 + edf / n_kish)`.
-NOISE_GATE = frozenset({"ewridge", "rls", "kalman", "lasso", "ar", "vector_ar"})
+#: And `glm`, `ar`, and `vector_ar`, gated on their fits' own noise statistic.
+NOISE_GATE = frozenset({"ewridge", "rls", "kalman", "lasso", "glm", "ar", "vector_ar"})
 ALL = frozenset(KINDS)
 WITH_FEATURES = ALL - NO_FEATURES
 
 #: Each switch's kinds. A knob is taken where its switch is.
 TAKES: dict[str, frozenset[str]] = {
-    "emit_error_inflation": LEVERAGE,
+    "emit_error_inflation": LEVERAGE | {"glm"},
     # And `ar`, whose fits are ewridge's, and `vector_ar`, statsmodels'.
     "emit_se_coef": LEVERAGE | {"ar", "vector_ar"},
     "emit_influence": LEVERAGE,

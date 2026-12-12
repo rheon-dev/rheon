@@ -677,6 +677,8 @@ CASES: list[Case] = [
                     ridge=2.0,
                     refit_rows=30,
                     emit_spiegelhalter=True,
+                    emit_error_inflation=True,
+                    max_error_inflation=3.0,
                 ),
                 NOT_GLM,
             ),
@@ -1734,6 +1736,20 @@ CASES: list[Case] = [
         },
     ),
     Case(
+        "hoeffding_tree_classifier_two_part",
+        "hoeffding_tree_classifier",
+        {
+            **NODECAY,
+            "features": ["x0", "x1", "hit"],
+            "label": "lab",
+            "classes": ["down", "up"],
+            "grace_period": 25.0,
+            "leaf_prediction": "adaptive",
+            "nb_prior": "two_part",
+            "nb_prior_odds": 1.5,
+        },
+    ),
+    Case(
         "hoeffding_tree_classifier_close",
         "hoeffding_tree_classifier",
         {
@@ -1786,6 +1802,18 @@ CASES: list[Case] = [
             "leaf_interval": [0.5, 0.9],
             "leaf_relative_accuracy": 0.02,
             "leaf_max_bins": 64,
+        },
+    ),
+    Case(
+        "hoeffding_tree_regressor_local_conformal",
+        "hoeffding_tree_regressor",
+        {
+            **without(full2(), ("lam", "min_settled_frac", "coef_every")),
+            "grace_period": 25.0,
+            "leaf_prediction": "adaptive",
+            "leaf_interval": [0.5, 0.9],
+            "leaf_interval_kind": "conformal",
+            "leaf_conformal_window_rows": 64,
         },
     ),
     Case(

@@ -2851,6 +2851,7 @@ fn hoeffding_tree_classifier_cfg() -> HoeffdingTreeClassifierCfg {
         max_depth: None,
         min_weight: 0.0,
         max_state_bytes: None,
+        ..HoeffdingTreeClassifierCfg::default()
     }
 }
 

@@ -143,13 +143,20 @@ HOLD_BACK = {"ar": 1, "vector_ar": 1}
 #: The kinds whose estimated start waits on its own condition, not a count
 #: of rows: ``sarima``'s opens once its fit is identified, every standard
 #: error under the bound and ``phi``'s interval ``phi ± 2 se`` inside the
-#: region, which on a few rows it is not. Where a test counts the rows a
-#: ``min_weight`` holds, it gives such a kind its parameters, so the gate is
-#: the only wait (``GIVEN``).
-START_WAIT = {"sarima"}
+#: region, which on a few rows it is not; ``glm``'s default ``standardize=True``
+#: withholds rows whose linear-index variance ``s²(x) = ρ q(x) > 1`` as
+#: ``not_identified`` (PLAN 693), so 2 or 3 rows of 0/1 counts do not open
+#: a 3-coefficient fit. Where a test counts the rows a ``min_weight`` holds,
+#: it switches off that extra wait (``GIVEN``), while the ``withheld_reason``
+#: check on ``below_min_weight`` still runs on the default spec.
+START_WAIT = {"sarima", "glm"}
 #: ``sarima`` at given parameters, statsmodels' order for two features: the
-#: features' coefficients, ``phi``, then ``sigma2``.
-GIVEN = {"sarima": {"order": (1, 0, 0), "half_life": None, "params": [2.0, -1.0, 0.0, 0.09]}}
+#: features' coefficients, ``phi``, then ``sigma2``; ``glm`` unstandardized
+#: so ``min_weight`` is its only wait.
+GIVEN = {
+    "sarima": {"order": (1, 0, 0), "half_life": None, "params": [2.0, -1.0, 0.0, 0.09]},
+    "glm": {"standardize": False},
+}
 #: The kinds with a noise gate on by default, ``sqrt(1 + edf / n_kish)`` at
 #: ``sqrt(2)``: with as many rows as coefficients there are no residual
 #: degrees of freedom, so they withhold on their own account. Off where a

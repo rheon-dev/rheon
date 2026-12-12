@@ -295,7 +295,14 @@ class TestPerTargetMinPeriods:
             "ftrl": lambda: rp.spec.ftrl("m", features=["x0"], loss="squared", **common),
             "sgd": lambda: rp.spec.sgd("m", features=["x0"], learning_rate=0.01, **common),
             "pa": lambda: rp.spec.pa("m", features=["x0"], **common),
-            "glm": lambda: rp.spec.glm("m", features=["x0"], family="gamma", **common),
+            # `standardize=False` leaves the linear-predictor SE gate off so
+            # this checks per-target `min_weight` plumbing (under `standardize=True`,
+            # `y1`'s five sparse rows 0..40 all fall in [0.19, 0.98], so rows 41..44
+            # extrapolate with `s² = 2.30..4.54 > 1` and are withheld as
+            # `not_identified`; sparse-target SE gating is held in `test_glm_se_gate.py`).
+            "glm": lambda: rp.spec.glm(
+                "m", features=["x0"], family="gamma", standardize=False, **common
+            ),
             "expectile": lambda: rp.spec.expectile("m", features=["x0"], expectile=0.8, **common),
             "ar": lambda: rp.spec.ar("m", features=["x0"], lags=1, ridge=1e-6, **common),
             "isotonic": lambda: rp.spec.isotonic(

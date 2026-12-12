@@ -466,6 +466,10 @@ pub(crate) fn over_state_cap_message(
                 format!("the observations its smoother holds inside smooth_span = {s}"),
                 "Shorten smooth_span, or give smooth_lag",
             ),
+            ModelKind::AmfClassifier(_) | ModelKind::AmfRegressor(_) => (
+                "its forest".to_string(),
+                "Reduce n_estimators or set max_nodes",
+            ),
             _ => ("its window".to_string(), "Shorten the window"),
         }
     };

@@ -190,7 +190,8 @@ shows them at work.
     table's ``corr``, ``beta``, ``t_stat``, ``t_stat_serial`` and split
     instead, as ``min_weight`` does, at the fraction the next row would read.
 ``max_error_inflation``
-    ``ewridge``, ``rls``, ``kalman`` and ``lasso``. Why: a fit from too
+    ``ewridge``, ``rls``, ``kalman``, ``lasso``, ``glm``, ``ar``,
+    ``vector_ar`` and ``hawkes``. Why: a fit from too
     little data adds its estimation error to every prediction's. What:
     predictions are withheld while ``sqrt(1 + estimation variance / noise)``
     is at or above it, the factor by which estimation error is expected to
@@ -203,6 +204,7 @@ shows them at work.
         rls       sqrt(1 + k_total / n_kish)      off unless set
         lasso     sqrt(1 + df / n_kish)           off unless set, per path point
         kalman    sqrt(1 + z' P⁻ z / R)           off unless set, per row
+        glm       sqrt(1 + W(η̂(x)) ρ x̃'(G+P)⁻¹x̃)  off unless set, per row
 
     ``edf`` is the effective degrees of freedom the last solve used, at most
     ``k_total`` (``rls``'s fading prior makes its bound conservative);
@@ -210,7 +212,10 @@ shows them at work.
     Tibshirani 2007); ``n_kish`` Kish's effective sample size. ``kalman``'s
     is exact and per row: ``P⁻`` the coefficients' covariance carried
     through the row's clock gap, ``R`` the noise, ``obs_var`` or the
-    residual variance, so a row far from the design reads larger.
+    residual variance, so a row far from the design reads larger. ``glm``'s
+    is per row on its working response: ``W(η̂(x))`` the row's Fisher weight,
+    ``ρ`` the Kish decay variance share, and ``(G + P)⁻¹`` the inverse
+    penalized Fisher information (the family's dispersion cancels).
     ``ewridge`` under ``window_size`` reads the row's own leverage ``h(x)``
     beside the average, so a row off the span its rows leave open (a
     collinearity it breaks, a flat feature it moves) is withheld however many
@@ -219,10 +224,10 @@ shows them at work.
     weights withhold for longer, and adding a feature moves the gate with
     the model.
 ``emit_error_inflation``
-    ``ewridge``, ``rls`` and ``kalman``: write ``error_inflation_<slot>``,
-    the same factor for the row's own features (*What a spec writes*,
-    below). Default ``False``. Not ``lasso``, which keeps no factor to read
-    a row's leverage from.
+    ``ewridge``, ``rls``, ``kalman`` and ``glm``: write
+    ``error_inflation_<slot>``, the same factor for the row's own features
+    (*What a spec writes*, below). Default ``False``. Not ``lasso``, which
+    keeps no factor to read a row's leverage from.
 ``coef_every``, ``max_rows_between_coefs``
     How often the ``coef`` field is filled, as ``solve_every`` and
     ``max_rows_between_solves`` schedule a solve. ``coef_every`` writes a

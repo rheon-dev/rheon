@@ -190,6 +190,7 @@ impl GaussianObs {
 
     /// Gaussian CDF at `x` via pure-Rust `libm::erf`, or `0.0` when standard
     /// deviation is zero.
+    #[cfg(test)]
     #[inline]
     pub fn cdf(&self, x: f64) -> f64 {
         self.cdf_at_var(x, self.var())

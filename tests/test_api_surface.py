@@ -1132,6 +1132,13 @@ ENUM_PROBES: list[
         "word",
     ),
     (
+        "hoeffding_tree_classifier.nb_prior",
+        "hoeffding_tree_classifier",
+        {},
+        "model.nb_prior",
+        "word",
+    ),
+    (
         "hoeffding_tree_regressor.leaf_prediction",
         "hoeffding_tree_regressor",
         {},
@@ -1143,6 +1150,13 @@ ENUM_PROBES: list[
         "hoeffding_tree_regressor",
         {},
         "model.leaf_model",
+        "word",
+    ),
+    (
+        "hoeffding_tree_regressor.leaf_interval_kind",
+        "hoeffding_tree_regressor",
+        {"leaf_interval": 0.9},
+        "model.leaf_interval_kind",
         "word",
     ),
     ("amf_regressor.step_scale", "amf_regressor", {}, "model.step_scale", "word"),

@@ -5074,6 +5074,8 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 let (resaved, _) = (kind.run)(&again, &from_ipc(f.input))
                     .unwrap_or_else(|e| panic!("{what}: {e}"));
                 assert!(resaved == again, "{what}: saved, loaded, saved");
+            } else if w2_seeded::kept_73(schema, f.name) {
+                w2_seeded::tier_a_73(&kind, &again, current, f, &what);
             } else if robust_cover::seeded(schema, f.name) {
                 robust_cover::rule(&kind, &again, current, f, &what);
             } else if pit_seeded::kept(schema, f.name) {
@@ -5140,6 +5142,9 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                     &centred[..]
                 } else if w2_seeded::kept(schema, f.name) {
                     centred = [CONTINUES_WITHIN, w2_seeded::WITHIN].concat();
+                    &centred[..]
+                } else if w2_seeded::kept_73(schema, f.name) {
+                    centred = [CONTINUES_WITHIN, w2_seeded::WITHIN_73].concat();
                     &centred[..]
                 } else if pit_seeded::kept(schema, f.name) {
                     centred = [CONTINUES_WITHIN, pit_seeded::WITHIN].concat();

@@ -42,10 +42,15 @@
 //! pure-Rust `libm` so tree weights, probabilities, predictions, and saved
 //! states are bit-identical across macOS, Linux, and Windows.
 
+use std::cmp::Ordering;
+use std::collections::BinaryHeap;
+
 use crate::clock_span::check_max_state_bytes;
 use crate::model::check_min_weight;
 use crate::philox::LaneReader;
 
+#[cfg(test)]
+mod cap_tests;
 pub mod classifier;
 pub mod regressor;
 
@@ -72,6 +77,99 @@ pub(crate) const NO_NODE: u32 = u32::MAX;
 /// Safety floor for cumulative `log_weight` so extreme losses never overflow to
 /// `-inf` and break `log_avg_exp` subtraction.
 pub(crate) const LOG_WEIGHT_FLOOR: f64 = -1e290;
+
+/// Transient cap notice raised when a tree first hits the byte budget and not
+/// yet taken by the caller. Never serialized and excluded from equality checks
+/// so save/restore round-trips agree whether or not the notice was drained.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct CapNotice(pub(crate) Option<u64>);
+
+impl PartialEq for CapNotice {
+    fn eq(&self, _other: &Self) -> bool {
+        true
+    }
+}
+
+/// Min-heap key for time-ordered Mondrian tree pruning: expands the retained
+/// internal branch whose children carry the earliest split `time` first.
+#[derive(Clone, Copy)]
+struct SplitKey {
+    time: f64,
+    idx: usize,
+}
+
+impl PartialEq for SplitKey {
+    fn eq(&self, other: &Self) -> bool {
+        self.time.to_bits() == other.time.to_bits() && self.idx == other.idx
+    }
+}
+
+impl Eq for SplitKey {}
+
+impl Ord for SplitKey {
+    fn cmp(&self, other: &Self) -> Ordering {
+        other
+            .time
+            .total_cmp(&self.time)
+            .then_with(|| other.idx.cmp(&self.idx))
+    }
+}
+
+impl PartialOrd for SplitKey {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+/// Select up to `target` (`>= 1`) nodes to retain when pruning a Mondrian tree
+/// by split time.
+///
+/// Always retains the root (`0`) and repeatedly expands the retained internal
+/// branch whose children carry the earliest `time`, producing a rooted full
+/// binary subtree closed under parents in topological (parent-before-child)
+/// order so a reverse pass recomputes exact CTW `log_weight_tree` values.
+///
+/// `children_of(u)` returns `Some((left, right, split_time))` when node `u` is
+/// an internal branch, or `None` when `u` is a leaf.
+pub(crate) fn time_prune_order(
+    n_nodes: usize,
+    target: usize,
+    mut children_of: impl FnMut(usize) -> Option<(usize, usize, f64)>,
+) -> (Vec<usize>, Vec<u32>) {
+    let mut new_idx = vec![NO_NODE; n_nodes];
+    let mut order = Vec::with_capacity(target.min(n_nodes));
+    let mut heap = BinaryHeap::new();
+
+    new_idx[0] = 0;
+    order.push(0usize);
+    if let Some((_, _, split_time)) = children_of(0) {
+        heap.push(SplitKey {
+            time: split_time,
+            idx: 0,
+        });
+    }
+
+    while order.len() + 2 <= target {
+        let Some(SplitKey { idx: u, .. }) = heap.pop() else {
+            break;
+        };
+        let Some((l, r, _)) = children_of(u) else {
+            continue;
+        };
+        new_idx[l] = order.len() as u32;
+        order.push(l);
+        if let Some((_, _, tl)) = children_of(l) {
+            heap.push(SplitKey { time: tl, idx: l });
+        }
+        new_idx[r] = order.len() as u32;
+        order.push(r);
+        if let Some((_, _, tr)) = children_of(r) {
+            heap.push(SplitKey { time: tr, idx: r });
+        }
+    }
+
+    (order, new_idx)
+}
 
 /// Numerically stable `ln(0.5 * exp(a) + 0.5 * exp(b))` via pure-Rust `libm`.
 ///

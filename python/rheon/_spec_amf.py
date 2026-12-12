@@ -117,10 +117,15 @@ def amf_classifier(
         Per-group packed state cap in bytes. Default ``262144`` (256 KB),
         ceiling ``67108864`` (64 MiB), refused below one root node a tree.
         A node takes ``56 + 16 k + 8 C`` bytes for ``k`` features and ``C``
-        classes, and the cap sets each tree's node budget: a tree at its
-        budget stops cutting and goes on learning in the nodes it has. A
-        bank loaded under a smaller cap prunes each tree to the nodes
-        nearest its root that fit.
+        classes, and the cap sets each tree's node budget: at the default
+        cap with 10 trees and 2 classes, a tree holds 251 nodes at 2
+        features (125 cuts, roughly 126 impure rows of deepening), 112
+        nodes at 10 features (55 cuts), and 30 nodes at 50 features (14
+        cuts); with 10 classes and 10 features, 88 nodes (43 cuts). When a
+        tree first reaches its budget, the bank emits a one-time warning,
+        stops cutting, and goes on learning in the nodes it has. Loading a
+        saved forest under a smaller cap than its held bytes is refused:
+        pass ``max_state_bytes`` at least as large as the saved forest.
 
     .. rubric:: Output
 
@@ -323,10 +328,15 @@ def amf_regressor(
         Per-group packed state cap in bytes, shared equally across targets.
         Default ``262144`` (256 KB), ceiling ``67108864`` (64 MiB), refused
         below one root node a tree. A node takes ``64 + 16 k`` bytes for
-        ``k`` features, and the cap sets each tree's node budget: a tree at
-        its budget stops cutting and goes on learning in the nodes it has.
-        A bank loaded under a smaller cap prunes each tree to the nodes
-        nearest its root that fit.
+        ``k`` features, and the cap sets each tree's node budget: at the
+        default cap with 10 trees and 1 target, each tree holds 272 nodes
+        at 2 features (136 rows of deepening), 116 nodes at 10 features (58
+        rows), and 30 nodes at 50 features (15 rows); 4 targets at 10
+        features hold 29 nodes a tree (15 rows). When a tree first reaches
+        its budget, the bank emits a one-time warning, stops cutting, and
+        goes on learning in the nodes it has. Loading a saved forest under
+        a smaller cap than its held bytes is refused: pass
+        ``max_state_bytes`` at least as large as the saved forest.
 
     .. rubric:: Output
 

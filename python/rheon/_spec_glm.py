@@ -125,12 +125,14 @@ def glm(
         moved, leaving the intercept unheld whenever the Gram's intercept
         curvature keeps normal precision. Under ``True`` beside an
         intercept with the log or logit link, a prediction whose
-        mean-curvature variance inflation
-        ``W̄ · x̃'(G + P)⁻¹ G (G + P)⁻¹ x̃`` (``W̄ = G₀₀ / weight_sum``)
-        exceeds 4 -- such as an early query row far outside a tight initial
-        feature cluster, where ``R s_i`` is tiny -- is withheld with
-        ``withheld_reason`` ``not_identified`` while the row is still
-        learned.
+        linear-index variance ``s²(x) = ρ · x̃'(G + P)⁻¹ x̃``
+        (``ρ = d / weight_sum`` the Kish decay variance share) exceeds 1 --
+        such as an early query row far outside a tight initial feature
+        cluster, or a first move of a previously constant feature -- is
+        withheld with ``withheld_reason`` ``not_identified`` while the row
+        is still learned. ``max_error_inflation`` and
+        ``emit_error_inflation`` read the per-row leverage factor
+        ``sqrt(1 + W(η̂(x)) · ρ · x̃'(G + P)⁻¹ x̃)`` (off by default).
     ``solve_every``, ``max_rows_between_solves``
         How often the fit is solved, as :func:`ewridge`'s: ``solve_every``
         in clock units, or a duration on a temporal clock, at least 0,

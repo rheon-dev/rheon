@@ -144,7 +144,15 @@ fn unheld_rescale_unwinds_early_small_spread_and_is_shift_invariant() {
     ];
     for (t, (x, y)) in early.iter().enumerate() {
         let s = m.step(x, &[Some(*y)], if t == 0 { 0.0 } else { 1.0 }, 1.0);
-        if t >= 5 {
+        if t == 5 {
+            // Row 5 jumps to a new `x1` high (`1.8551`) with `s² ≈ 2.15 > 1`
+            // against exact penalized IRLS, so the SE gate withholds it as
+            // `NotIdentified` while still learning it.
+            assert!(
+                s.pred[0].is_nan() && s.withheld == crate::Reason::NotIdentified,
+                "row 5 should be withheld (s² > 1): {s:?}"
+            );
+        } else if t >= 6 {
             assert!(
                 s.pred[0].is_finite() && s.pred[0] < 50.0,
                 "row {t}: early small spread poisoned fit: pred={}",
@@ -261,9 +269,11 @@ fn variance_inflation_gate_withholds_extrapolation_and_preserves_valid_rows() {
         after_restored.pred[0].to_bits()
     );
 
-    // 2. Constant-then-varying feature: after 20 rows with `x1 == 3.0`,
-    // querying `x1 = 100.0` has `wbar * q > 4` but `wbar * v <= 4`, so it must
-    // NOT be withheld.
+    // 2. Constant-then-varying feature (`A` form, PLAN 693): after 25 rows with
+    // `x1 == 3.0`, querying at the seen value `x1 = 3.0` is served, while the
+    // first jump to `x1 = 100.0` carries prior variance `97² / R ≈ 9,409 > 1`
+    // and is withheld as `NotIdentified`; the row is still learned so a repeat
+    // query at `x1 = 100.0` is served.
     let mut flat = Glm::new(GlmCfg {
         decay: Decay::Halflife(f64::INFINITY),
         ridge: 1.0,
@@ -281,12 +291,21 @@ fn variance_inflation_gate_withholds_extrapolation_and_preserves_valid_rows() {
             1.0,
         );
     }
+    let at_seen = flat.predict_reported(&[0.0, 3.0], &[None], 1.0);
+    assert!(
+        at_seen.pred[0].is_finite() && at_seen.withheld == crate::Reason::None,
+        "seen constant value falsely withheld: {at_seen:?}"
+    );
     let jump = flat.step(&[0.0, 100.0], &[Some(2.0)], 1.0, 1.0);
     assert!(
-        jump.pred[0].is_finite(),
-        "constant feature falsely withheld: {jump:?}"
+        jump.pred[0].is_nan() && jump.withheld == crate::Reason::NotIdentified,
+        "first jump of flat feature (s² ≈ 9409) should be withheld: {jump:?}"
     );
-    assert_eq!(jump.withheld, crate::Reason::None);
+    let after_jump = flat.predict_reported(&[0.0, 100.0], &[None], 1.0);
+    assert!(
+        after_jump.pred[0].is_finite() && after_jump.withheld == crate::Reason::None,
+        "after learning the jump, repeat query should be served: {after_jump:?}"
+    );
 
     // 3. Well-identified fit past `ETA_CLIP` preserves `OutsideLinkRange`.
     let mut big = Glm::new(GlmCfg {
@@ -326,7 +345,7 @@ fn variance_inflation_gate_withholds_extrapolation_and_preserves_valid_rows() {
     }
     multi.step(&[0.1, 0.609], &[Some(2.0), Some(1.0)], 1.0, 1.0);
     multi.step(&[-0.1, 0.591], &[Some(2.0), Some(4.0)], 1.0, 1.0);
-    let mt = multi.step(&[0.0, -5.0], &[Some(2.0), Some(2.0)], 1.0, 1.0);
+    let mt = multi.step(&[0.0, -2.5], &[Some(2.0), Some(2.0)], 1.0, 1.0);
     assert!(mt.pred[0].is_finite(), "target 0 should stay finite");
     assert!(mt.pred[1].is_nan(), "target 1 should be withheld");
     assert_eq!(mt.withheld, crate::Reason::NotIdentified);

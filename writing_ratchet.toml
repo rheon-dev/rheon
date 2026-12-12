@@ -717,6 +717,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [messages."crates/rheon-core/src/hoeffding_tree_classifier.rs"]
 
+[messages."crates/rheon-core/src/hoeffding_tree_classifier/nb_prior.rs"]
+
 [messages."crates/rheon-core/src/hoeffding_tree_regressor.rs"]
 
 [messages."crates/rheon-core/src/holt/ets.rs"]
@@ -740,6 +742,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 [messages."crates/rheon-core/src/leaf_linear.rs"]
 
 [messages."crates/rheon-core/src/lincon.rs"]
+
+[messages."crates/rheon-core/src/normalized_conformal.rs"]
 
 [messages."crates/rheon-core/src/power_variation.rs"]
 
@@ -1087,6 +1091,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [vocabulary."crates/rheon-core/src/hoeffding_tree_classifier.rs#messages"]
 
+[vocabulary."crates/rheon-core/src/hoeffding_tree_classifier/nb_prior.rs#messages"]
+
 [vocabulary."crates/rheon-core/src/hoeffding_tree_regressor.rs#messages"]
 
 [vocabulary."crates/rheon-core/src/holt/ets.rs#messages"]
@@ -1110,6 +1116,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 [vocabulary."crates/rheon-core/src/leaf_linear.rs#messages"]
 
 [vocabulary."crates/rheon-core/src/lincon.rs#messages"]
+
+[vocabulary."crates/rheon-core/src/normalized_conformal.rs#messages"]
 
 [vocabulary."crates/rheon-core/src/power_variation.rs#messages"]
 

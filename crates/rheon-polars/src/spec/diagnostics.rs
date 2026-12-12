@@ -302,15 +302,18 @@ impl Spec {
     }
 
     /// Whether a switch reads the row's own error inflation (task 221):
-    /// its field, and the recursive residual of the breaks and the tails.
+    /// its field (for any model with row error inflation, including `glm`),
+    /// and the recursive residual of the breaks, tails, HC2, and influence
+    /// (only for linear least-squares models, [`Self::has_linear_leverage`]).
     pub fn reads_row_inflation(&self) -> bool {
         self.emit_error_inflation
-            || self.emits_robust_se_type(RobustSeType::Hc2)
-            || self.emit_breaks
-            || self.emit_tails
-            || self.emit_influence
-            || self.emit_cooks_distance
-            || self.emit_dfbetas
+            || (self.has_linear_leverage()
+                && (self.emits_robust_se_type(RobustSeType::Hc2)
+                    || self.emit_breaks
+                    || self.emit_tails
+                    || self.emit_influence
+                    || self.emit_cooks_distance
+                    || self.emit_dfbetas))
     }
 
     /// Whether a switch reads the row's unscaled Gram leverage (`emit_cooks_distance`

@@ -1419,7 +1419,13 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
         .and_then(rmpv::Value::as_array)
         .expect("regressor leaves");
         let mut moved = false;
+        let mut leaf_stats_w2_moved = false;
         for l in leaves {
+            let (sw2, sn) = (
+                num(l, &["stats_w2"]).unwrap(),
+                num(l, &["stats", "n"]).unwrap(),
+            );
+            leaf_stats_w2_moved |= sw2 != sn;
             for ob in at(l, &["obs"])
                 .and_then(rmpv::Value::as_array)
                 .into_iter()
@@ -1434,6 +1440,70 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
         assert!(
             moved,
             "hoeffding_tree_regressor: a slot's w2, other than its W"
+        );
+        assert!(
+            leaf_stats_w2_moved,
+            "hoeffding_tree_regressor: a leaf's stats_w2, other than its W"
+        );
+        // Linear/perceptron leaf residual squared-weight sum (`resid_w2`, PLAN 695).
+        for name in [
+            "hoeffding_tree_regressor_linear",
+            "hoeffding_tree_regressor_perceptron",
+        ] {
+            let v = model(name);
+            let lms = at(
+                &v,
+                &[
+                    "model",
+                    "HoeffdingTreeRegressor",
+                    "trees",
+                    "0",
+                    "leaf_models",
+                ],
+            )
+            .and_then(rmpv::Value::as_array)
+            .expect("leaf_models");
+            let mut resid_w2_moved = false;
+            for lm in lms {
+                let rw2 = num(lm, &["resid_w2"]).unwrap();
+                let rn = num(lm, &["resid_stats", "n"]).unwrap();
+                resid_w2_moved |= rw2 != rn;
+            }
+            assert!(
+                resid_w2_moved,
+                "{name}: a leaf model's resid_w2, other than its W"
+            );
+        }
+        // Locally scaled normalized conformal state (`leaf_conformal`, PLAN 696).
+        let lc = model("hoeffding_tree_regressor_local_conformal");
+        assert_eq!(
+            at(
+                &lc,
+                &[
+                    "model",
+                    "HoeffdingTreeRegressor",
+                    "cfg",
+                    "leaf_interval_kind"
+                ]
+            )
+            .and_then(rmpv::Value::as_str),
+            Some("conformal")
+        );
+        assert!(
+            held(
+                at(
+                    &lc,
+                    &[
+                        "model",
+                        "HoeffdingTreeRegressor",
+                        "trees",
+                        "0",
+                        "leaf_conformal",
+                        "entries",
+                    ]
+                )
+                .expect("leaf_conformal.entries")
+            ) > 0
         );
     }
     // The adaptive leaf's lean sums and the hurdle's nonzero statistics
@@ -1453,6 +1523,15 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
             "hoeffding_tree_classifier_sparse",
         ] {
             let v = model(name);
+            let cfg = at(&v, &["model", "HoeffdingTreeClassifier", "cfg"]).expect("classifier cfg");
+            assert!(
+                at(cfg, &["nb_prior"]).is_none(),
+                "{name}: default nb_prior omitted"
+            );
+            assert!(
+                at(cfg, &["nb_prior_odds"]).is_none(),
+                "{name}: default nb_prior_odds omitted"
+            );
             let leaves = at(&v, &["model", "HoeffdingTreeClassifier", "leaves"])
                 .and_then(rmpv::Value::as_array)
                 .expect("classifier leaves");
@@ -1467,6 +1546,29 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
                     .iter()
                     .all(|l| at(l, &["mc_correct"]).is_none() && at(l, &["nb_correct"]).is_none()),
                 "{name}: no correct weights under the pre-prune"
+            );
+        }
+        // Opt-in two-part (spike-and-slab) Bernoulli prior fixture (PLAN 697):
+        // persists nb_prior and nb_prior_odds, and carries mixed/nz hurdle stats.
+        {
+            let v = model("hoeffding_tree_classifier_two_part");
+            let cfg = at(&v, &["model", "HoeffdingTreeClassifier", "cfg"]).expect("two_part cfg");
+            assert_eq!(
+                at(cfg, &["nb_prior"]).and_then(rmpv::Value::as_str),
+                Some("two_part")
+            );
+            assert_eq!(
+                at(cfg, &["nb_prior_odds"]).and_then(rmpv::Value::as_f64),
+                Some(1.5)
+            );
+            let leaves = at(&v, &["model", "HoeffdingTreeClassifier", "leaves"])
+                .and_then(rmpv::Value::as_array)
+                .expect("two_part leaves");
+            assert!(
+                leaves
+                    .iter()
+                    .any(|l| at(l, &["mixed"]).is_some() && at(l, &["nz"]).is_some()),
+                "hoeffding_tree_classifier_two_part: expected mixed/nz hurdle stats"
             );
         }
         let v = model("hoeffding_tree_classifier_sparse");
@@ -1676,6 +1778,20 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
         let got =
             at(&v, &["model", "AmfRegressor", "cfg", "step_scale"]).and_then(rmpv::Value::as_str);
         assert_eq!(got, Some(scale), "{name}: its step scale");
+    }
+    // AMF byte-cap latch: persisted (`true`) once a tree hits `max_state_bytes`,
+    // omitted (`None`) when `max_nodes` stops growth below the byte cap.
+    for (name, variant, want) in [
+        ("amf_classifier", "AmfClassifier", Some(true)),
+        ("amf_classifier_plain", "AmfClassifier", None),
+        ("amf_regressor", "AmfRegressor", Some(true)),
+        ("amf_regressor_target", "AmfRegressor", Some(true)),
+        ("amf_regressor_absolute", "AmfRegressor", None),
+    ] {
+        let f = frozen::ALL.iter().find(|f| f.name == name).expect(name);
+        let v = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
+        let got = at(&v, &["model", variant, "cap_warned"]).and_then(rmpv::Value::as_bool);
+        assert_eq!(got, want, "{name}: its cap_warned latch");
     }
     for (name, path) in FORMS {
         let f = frozen::ALL

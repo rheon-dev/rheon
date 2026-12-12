@@ -227,9 +227,21 @@ def test_early_small_spread_unwinds_and_extrapolation_withholds_not_identified()
     )
     out = rp.ModelBank([s]).fit_predict(early)["m"].struct.unnest()
     preds = out["pred_y"].to_list()
-    # Unheld rescale unwound row 1's steep slope: rows 4..7 stay bounded near
-    # the counts (nowhere near 115 or 7,929).
-    for row in range(4, 8):
+    reasons = out["withheld_reason"].cast(pl.String).to_list()
+    # Row 3 is still below decayed `min_weight=3.0` (`2.959`), rows 4..5 jump
+    # outside the initial cluster with exact penalized-IRLS linear-predictor
+    # variance s² > 1 (4.98, 2.15), so the SE gate withholds them as
+    # `not_identified` while still learning them; unheld rescale unwound row 1's
+    # steep slope so rows 6..7 stay served and bounded near the counts (nowhere
+    # near 115 or 7,929).
+    assert preds[3] is None and reasons[3] == "below_min_weight"
+    for row in range(4, 6):
+        assert preds[row] is None and reasons[row] == "not_identified", (
+            row,
+            preds[row],
+            reasons[row],
+        )
+    for row in range(6, 8):
         assert preds[row] is not None and 0.1 < preds[row] < 25.0, (row, preds[row])
 
     # 2. Extreme extrapolation after 3 tight rows: withheld as `not_identified`

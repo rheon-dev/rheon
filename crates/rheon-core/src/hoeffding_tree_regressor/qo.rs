@@ -262,6 +262,7 @@ fn slot_index(x: f64, radius: f64) -> i64 {
 
 impl QoObserver {
     /// Insert one observation `(x, y, w)` of positive normal weight `w`.
+    #[cfg(test)]
     pub fn update(&mut self, x: f64, y: f64, w: f64, radius: f64, max_slots: usize) {
         self.update_w2(x, y, w, w * w, radius, max_slots);
     }
@@ -310,9 +311,21 @@ impl QoObserver {
                     mean: y,
                     s: 0.0,
                 },
-                w2: w2_row,
+                w2: if w2_row.is_finite() { w2_row } else { f64::MAX },
             },
         );
+    }
+
+    /// Total accumulated weight and squared-weight sum across all slots.
+    #[inline]
+    pub fn total_w_w2(&self) -> (f64, f64) {
+        let mut w = 0.0;
+        let mut w2 = 0.0;
+        for s in &self.slots {
+            w += s.y_var.n;
+            w2 += s.w2;
+        }
+        (w, w2)
     }
 
     /// Evaluate every midpoint threshold between consecutive sorted slots and

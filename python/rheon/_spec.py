@@ -517,6 +517,7 @@ _FLOOR = {
     "distinct_precision": ("8", "8 to 16"),
     "distinct_window_rows": ("1", "1 or more"),
     "conformal_p_window_rows": ("1", "1 or more"),
+    "leaf_conformal_window_rows": ("1", "1 or more"),
     "max_state_bytes": ("1", "1 or more"),
     "warm_rows": ("1", "1 or more, and to garch's least for its form"),
     "n_trees": ("1", "1 or more"),

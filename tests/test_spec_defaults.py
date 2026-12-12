@@ -116,8 +116,8 @@ def test_the_readme_readiness_gate_defaults_are_what_the_bank_resolves():
         "`min_weight`": "by model, as the table of defaults gives",
         "`min_settled_frac`": "`0`, off",
         "`max_error_inflation`": (
-            "`sqrt(2)` on `ewridge`, `ar`, `vector_ar` and `hawkes`; off on `rls`, `kalman` and "
-            "`lasso`"
+            "`sqrt(2)` on `ewridge`, `ar`, `vector_ar` and `hawkes`; off on `rls`, `kalman`, "
+            "`lasso` and `glm`"
         ),
     }
     kw = {"targets": ["y"], "features": ["x0"], "half_life": 50.0}
@@ -128,6 +128,7 @@ def test_the_readme_readiness_gate_defaults_are_what_the_bank_resolves():
         rp.spec.rls("m", **kw),
         rp.spec.kalman("m", coef_half_life=50.0, **kw),
         rp.spec.lasso("m", penalties=[0.1], **kw),
+        rp.spec.glm("m", **kw),
     ):
         assert resolved(spec)["stream"]["max_error_inflation"] == "inf", spec["model"]
     # The two readiness row fields are opt-in on every model that has them
@@ -136,6 +137,7 @@ def test_the_readme_readiness_gate_defaults_are_what_the_bank_resolves():
         (rp.spec.ewridge, {}),
         (rp.spec.rls, {}),
         (rp.spec.kalman, {"coef_half_life": 50.0}),
+        (rp.spec.glm, {}),
     ):
         spec = build("m", **kw, **extra)
         assert (spec["emit_error_inflation"], spec["emit_se_coef"]) == (False, False), spec["model"]

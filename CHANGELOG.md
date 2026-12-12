@@ -238,6 +238,62 @@ functions or window operators, outside the `Moves:` grammar.
   `ljung_box` is null; the three tests are refused. Elsewhere nothing
   moves. Moves: `*.cusum_*`, `*.cusum_sq_*`, `*.break_wald_*`,
   `*.breusch_pagan_*`, `*.ramsey_reset_*`, `*.ljung_box_*`, `*.se_coef_hac`.
+- **`hoeffding_tree_classifier`, `hoeffding_tree_regressor`, HAT, ARF, and AMRules finish importance-weight unification: Kish `grace_period`/`nb_threshold`, reliability `predict_scales`, and HAT/ARF/AMRules `w2`**
+  (PLAN 695; continuation of PLAN 606). Under `merit_preprune=True`, `grace_period` across
+  `hoeffding_tree_classifier`, `hoeffding_tree_regressor`, HAT, and ARF, `nb_threshold` across
+  `hoeffding_tree_classifier`, HAT, and ARF, and `n_min`/`m_min` in AMRules now read Kish's
+  effective sample size `W² / Σw²` of each leaf's observed rows rather than raw weight `W`
+  (with `last_split_attempt` clamped on non-monotone Kish drops, zero extra bytes on
+  `ClfLeaf`, and `merit_preprune=False` keeping river's frequency-weight counts).
+  `hoeffding_tree_regressor::predict_scales` and `LeafLinear::residual_scale` now use exact
+  reliability-weighted variance `S / (W - W2 / W)` (matching `numpy.cov(..., aweights=...)`
+  and returning `NaN`/`None` when `W <= W2 / W`, bit-identical to `S / (W - 1)` at unit
+  weights; adds `stats_w2: f64` (+8 B) on `RegLeaf` and `resid_w2: f64` (+8 B) on
+  `LeafLinear`, seeded from `n` when upgrading `v72` states). Previously unused `QoSlot.w2`
+  in HAT regressor, ARF regressor, and AMRules is now wired into Kish split/variance/`means_differ`
+  logic, and per-class `w2` is wired into HAT/ARF classifiers (using `repeated_weights(w, k)`
+  for Poisson bootstrap resampling so resampling `k` acts as frequency while row weight `w`
+  acts as importance). Also fixes a 1-ULP `exp(log(p))` roundoff in
+  `hoeffding_tree_classifier::write_nb_into` when zero features are scored, removing
+  `hoeffding_tree_classifier` from `test_weight_scale.py::EXCEPTIONS` (now bit-identical
+  under arbitrary constant weight scaling). Unit-weight outputs and `river` oracles are
+  bit-identical; unequal-weight outputs move where `grace_period`/`nb_threshold` previously
+  scaled with raw weight. `v72` and released `2.1.0` states load cleanly with zero Rule 5
+  exceptions (`SCHEMA_VERSION` remains `73`); only the 7 moved unreleased `v73` core tree
+  fixtures, 2 moved `v73` polars bank tree fixtures, and 2 tree goldens were regenerated.
+  Moves: `hoeffding_tree_classifier.class`, `hoeffding_tree_classifier.p_*`,
+  `hoeffding_tree_regressor.pred_*`, `hoeffding_tree_regressor.resid_*`.
+
+- **`amf_regressor` and `amf_classifier` refuse loads past `max_state_bytes`, emit a one-time notice at the cap, and order explicit pruning by split time**
+  (PLAN 694; Appendix A Q9). Loading a saved AMF forest under a smaller `max_state_bytes`
+  than its held bytes previously pruned every tree breadth-first and silently. Both kinds now
+  implement `OnlineModel::held_state` and keep existing trees untouched in
+  `OnlineModel::set_state_cap`, so loads past the active cap (including a forest grown under
+  16 MiB loaded without `max_state_bytes`) are refused cleanly in the cap's words, while
+  loads at or above `state_bytes()` continue to the bit. Both kinds also emit a one-time
+  state-cap notice on the exact row a tree first reaches its byte-cap node budget (persisted
+  as an optional `cap_warned` latch in unreleased schema `73` so resumed runs do not warn
+  twice), and explicit `try_set_state_cap` pruning now drops cuts in reverse split-time order
+  rather than breadth-first while recomputing exact CTW subtree weights. Normal runtime
+  predictions and weights are bit-identical.
+
+- **`glm` gates on linear-predictor standard error and wires `max_error_inflation` / `emit_error_inflation`**
+  (PLAN 693; Appendix A Q8). Replaces the prior dimensionless mean-curvature gate
+  (`W̄ · x̃'(G + P)⁻¹ G (G + P)⁻¹ x̃ ≤ 4`, which passed `s² = 80` on rare-event Poisson and
+  `s² = 16` on balanced binomial) under `standardize=True` beside an intercept with the
+  log or logit link by the linear-predictor variance ceiling
+  `s²(x) = ρ · x̃'(G + P)⁻¹ x̃ ≤ 1` (`A` form, one forward triangular substitution on the
+  cached or cadence-held Cholesky factor, with Kish decay variance share `ρ`; withheld rows
+  are still learned and named `not_identified`). Also enables opt-in `max_error_inflation`
+  (default `inf`) and `emit_error_inflation` on `glm` via
+  `√(1 + W(η̂(x)) ρ q(x))` per row and `√(1 + edf / n_kish)` in `summary()`, while keeping
+  `emit_influence`, `emit_cooks_distance`, and `emit_dfbetas` refused. Zero state or schema
+  changes (`v72` released states, `standardize=False`, `standardize=None`, and all
+  `test_golden_pipeline` rows are bit-identical). Under `standardize=True`, rare-event and
+  early extrapolated rows with `s² > 1` (including seed 41's rows 4 and 5, exact penalized
+  IRLS `s² = 4.98` and `2.15`, and the first jump of a previously constant feature) are now
+  withheld as `not_identified`. Moves: `glm.pred_*`, `glm.resid_*`, `glm.withheld_reason`.
+
 - **`ewridge` under `window_size` serves a row only where its rows identify
   it** (Fable's answer of 2026-12-11, Q6; PLAN 538). The model's own floor,
   a weight of one per coefficient, let a row through whose prediction its
@@ -865,6 +921,38 @@ functions or window operators, outside the `Moves:` grammar.
   `predict_proba` on each prefix, and faer's LU on the stacked posterior in
   Rust. The state schema is unchanged in number: the new fields are written
   only when set.
+- **`hoeffding_tree_classifier` gains an opt-in two-part (spike-and-slab) Bernoulli prior for the hurdle naive Bayes leaf (`nb_prior="two_part"`, `nb_prior_odds`)**
+  (PLAN 697; Appendix B). On mixed features (those showing both exact zeros and nonzero values
+  under `merit_preprune=True` with `leaf_prediction` in `"adaptive"` or `"naive_bayes"`),
+  setting `nb_prior="two_part"` replaces the default Laplace rate with a spike-and-slab prior
+  mixing the leaf's pooled nonzero rate `q_hat = (N_+ + d_leaf) / (W + 2 d_leaf)` (`H_0`)
+  against a class-specific `Beta(1, 1)` rate (`H_1`) by exact marginal likelihood ratio
+  weighted by `nb_prior_odds` (default `1.0`, finite and above `0`), using effective class
+  counts `k_+ = n_+ / d` and `k_0 = (n - n_+) / d` in rows of the class's mean weight
+  `d = sum(w^2) / n` (weight-scale invariant, zero extra bytes per leaf or mixed feature).
+  Keeps class probabilities near-invariant to sparse uninformative noise columns on unbalanced
+  streams (`sparse_bin+100noise`: log-loss `0.2356 -> 0.2179`, balanced accuracy `58.7% -> 62.1%`;
+  `ImageSegments`: `0.8099 -> 0.8033`) while remaining bit-identical to plain Gaussian naive
+  Bayes on dense non-zero streams. The default stays `nb_prior="laplace"` (no existing
+  outputs, defaults, or `v72`/`v73` state fixtures move; `SCHEMA_VERSION` stays `73`; new
+  `v73` fixture `hoeffding_tree_classifier_two_part` pins the opt-in layout).
+
+- **`hoeffding_tree_regressor` gains opt-in locally scaled normalized conformal intervals (`leaf_interval_kind="conformal"`, `leaf_conformal_window_rows`)**
+  (PLAN 696; continuation of PLAN 621). Setting `leaf_interval_kind="conformal"` alongside
+  `leaf_interval` calibrates scale-normalized out-of-sample residuals
+  `R_i = |y_i - pred_i| / s(leaf_i)` over a bounded sliding window of
+  `leaf_conformal_window_rows` positive-weight rows (default `1000`, `48 + 16 * W` B per target
+  tree, zero bytes per leaf, accounted in `max_state_bytes`), where `s(leaf)` is the leaf's
+  reliability-weighted residual standard deviation `sqrt(S / (W - W2 / W))`. Each row reads
+  `[pred - q_hat * s(leaf), pred + q_hat * s(leaf)]` via `leaf_lo_<t>` / `leaf_hi_<t>`
+  (`leaf_lo_c<lvl>_<t>` / `leaf_hi_c<lvl>_<t>` for lists), where `q_hat` is the exact
+  finite-sample weighted conformal quantile (Lei et al. 2018, section 5.2; exact order statistic
+  `ceil((n + 1) * coverage)` at equal weights and Tibshirani et al. 2019 weighted quantile at
+  unequal weights, with `O(1)` equal-weight lookup and `O(W)` Neumaier-summed weighted lookup).
+  Bounds withhold cleanly as null when `s(leaf)` is undefined or zero or before the window
+  satisfies `coverage * (n + 1) <= n`. Default `leaf_interval_kind="quantile"` is unchanged,
+  zero existing outputs or `v72`/`v73` fixtures move, `SCHEMA_VERSION` remains `73`, and a new
+  `v73` fixture (`hoeffding_tree_regressor_local_conformal`) freezes the new state fields.
 
 - **`half_space_trees` swaps its mass profiles on the clock** (PLAN 538):
   `window_size` beside `window_rows`, which stays as it was. It is a number

@@ -396,6 +396,42 @@ impl Family {
         (mu.is_finite() && mu > 0.0).then_some((eta, mu))
     }
 
+    /// The Fisher weight `W = 1/(g'(μ)² V(μ))` at `η` without needing a
+    /// target `y`, matching [`Self::working`]'s closed form to the bit;
+    /// `None` where the link gives no mean or the weight is not a positive,
+    /// finite number.
+    #[inline(always)]
+    pub fn fisher_weight(&self, eta: f64) -> Option<f64> {
+        self.fisher_weight_with::<StdMath>(eta)
+    }
+
+    /// [`Self::fisher_weight`] through math provider `M`.
+    #[inline(always)]
+    pub fn fisher_weight_with<M: FamilyMath>(&self, eta: f64) -> Option<f64> {
+        let (eta, mu) = self.mean_with::<M>(eta)?;
+        let w = match (self.family, self.link) {
+            (GlmFamily::Poisson, GlmLink::Log) => mu,
+            (GlmFamily::Gamma, GlmLink::Log) => 1.0,
+            (GlmFamily::Gamma, GlmLink::Inverse) => mu * mu,
+            (GlmFamily::Binomial, GlmLink::Logit) => {
+                let e = M::exp(-eta);
+                let one_e = 1.0 + e;
+                e / (one_e * one_e)
+            }
+            (GlmFamily::Tweedie, GlmLink::Log) => M::powf(mu, 2.0 - self.power),
+            (GlmFamily::Tweedie, GlmLink::Power) => {
+                let q = 1.0 - self.power;
+                M::powf(mu, self.power) / (q * q)
+            }
+            _ => {
+                let d = self.link_deriv_with::<M>(mu);
+                let v = self.variance_with::<M>(mu);
+                1.0 / (d * d * v)
+            }
+        };
+        (w.is_finite() && w > 0.0).then_some(w)
+    }
+
     /// The working weight and response at `η` for a target `y`: `None`
     /// where the link gives no mean ([`Self::mean`]) or the weight is not
     /// a positive, finite number. Each pair's closed form, with the score

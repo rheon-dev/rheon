@@ -386,6 +386,9 @@ DIAGNOSTIC_READS: dict[str, set[str]] = {
     # Its fit is a least-squares solve: the gate is its parameters a node
     # over the count of the node's events (PLAN 584 M16-8).
     "hawkes": {"max_error_inflation"},
+    # Per-row leverage on the working response (`sqrt(1 + W(eta) rho q)`) and
+    # stream-average `sqrt(1 + edf / n_kish)` in `summary()` (PLAN 693).
+    "glm": {"max_error_inflation", "emit_error_inflation"},
     **{
         name: set()
         for name in (
@@ -393,7 +396,6 @@ DIAGNOSTIC_READS: dict[str, set[str]] = {
             "ew_cov",
             "sgd",
             "pa",
-            "glm",
             "expectile",
             "holt",
             "kmeans",

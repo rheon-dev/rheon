@@ -71,6 +71,8 @@ fn the_tree_regressors_leaf_forms_are_written() {
         "leaf_model",
         "leaf_quantiles",
         "leaf_interval",
+        "leaf_interval_kind",
+        "leaf_conformal_window_rows",
     ] {
         assert!(at(&mean, &["cfg", key]).is_none(), "cfg.{key}: {mean}");
     }
@@ -80,5 +82,36 @@ fn the_tree_regressors_leaf_forms_are_written() {
     {
         assert!(at(t, &["leaf_models"]).is_none());
         assert!(at(t, &["leaf_quantiles"]).is_none());
+        assert!(at(t, &["leaf_conformal"]).is_none());
+    }
+    for key in ["leaf_interval_kind", "leaf_conformal_window_rows"] {
+        assert!(at(&linear, &["cfg", key]).is_none(), "linear cfg.{key}");
+        assert!(
+            at(&perceptron, &["cfg", key]).is_none(),
+            "perceptron cfg.{key}"
+        );
+    }
+    let local_conf = model("hoeffding_tree_regressor_local_conformal");
+    assert_eq!(
+        at(&local_conf, &["cfg", "leaf_interval_kind"]).and_then(rmpv::Value::as_str),
+        Some("conformal")
+    );
+    assert_eq!(
+        at(&local_conf, &["cfg", "leaf_conformal_window_rows"]).and_then(rmpv::Value::as_u64),
+        Some(64)
+    );
+    assert!(at(&local_conf, &["cfg", "leaf_quantiles"]).is_none());
+    for t in at(&local_conf, &["trees"])
+        .and_then(rmpv::Value::as_array)
+        .expect("trees")
+    {
+        assert!(at(t, &["leaf_quantiles"]).is_none());
+        assert_eq!(
+            at(t, &["leaf_conformal", "window_rows"]).and_then(rmpv::Value::as_u64),
+            Some(64)
+        );
+        let n_entries =
+            at(t, &["leaf_conformal", "entries"]).and_then(|a| a.as_array().map(Vec::len));
+        assert_eq!(n_entries, Some(64), "expected full ring of 64 scores: {t}");
     }
 }
