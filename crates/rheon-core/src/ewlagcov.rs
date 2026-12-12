@@ -57,31 +57,89 @@ use serde::{Deserialize, Serialize};
 /// 2.4 TB (review 2026-10-06, CD10); the ceiling `rcov`'s rings have had
 /// since the review of 2026-10-05 (CE4). `ew_cov`'s and `marginal`'s `lags`
 /// and the residual autocorrelation's lag are held to it.
+///
+/// It is the default's bound, not a ceiling (the user, 2026-12-12: "the
+/// user should be able to raise all memory caps"; PLAN 700): where the
+/// spec writes `max_state_bytes`, a lag may be as deep as that cap holds at
+/// eight bytes a lagged row ([`lag_most`]), and the cap's own byte count
+/// holds the ring, as the run's `max_total_bytes` holds the cap.
 pub const MAX_LAG: usize = 1 << 20;
 
-/// `lag`, the deepest of a list, held to [`MAX_LAG`]: the words every lag
-/// refusal says, at each layer that checks one. `param` is the parameter
-/// the reader set, as they spelled it (`lags`, `resid_autocorr_lag`); a
-/// caller adds where it happened, the spec or the model, in front.
-pub fn check_lag_ceiling(param: &str, lag: usize) -> Result<(), String> {
-    if lag > MAX_LAG {
-        // `lags` is a list, whose remedy is for each of its lags; every other
-        // parameter is a single lag.
-        return Err(if param == "lags" {
-            format!(
-                "lags must list lags of at most {MAX_LAG}, but it lists {lag}: memory for that \
-                 many rows is set aside before the first row. Set each lag in lags to {MAX_LAG} \
-                 or below."
-            )
-        } else {
-            format!(
-                "{param} must be at most {MAX_LAG}, but it asks for a lag of {lag}: memory for \
-                 that many rows is set aside before the first row. Set {param} to {MAX_LAG} or \
-                 below."
-            )
-        });
+/// The cap a model's own check holds a count to where the spec layer has
+/// already held it to its default or to the written cap, and where a state
+/// is loaded: none but what a 64-bit count of bytes holds, so a damaged
+/// count of `2^62` is still refused before it reaches an allocation.
+pub const COUNT_GUARD: Option<u64> = Some(u64::MAX);
+
+/// The most of a count whose default bound is `default`, each of whose
+/// units takes at least `unit` bytes: `default` where no cap is written,
+/// and as many as the cap holds where one is, never fewer than `default`.
+pub fn count_most(default: usize, unit: u64, cap: Option<u64>) -> usize {
+    match cap {
+        None => default,
+        Some(c) => default.max(usize::try_from(c / unit.max(1)).unwrap_or(usize::MAX)),
     }
-    Ok(())
+}
+
+/// The deepest lag under `cap`: [`MAX_LAG`] where none is written, else as
+/// many lagged rows as the cap holds at eight bytes each.
+pub fn lag_most(cap: Option<u64>) -> usize {
+    count_most(MAX_LAG, 8, cap)
+}
+
+/// The way out a count refusal names beside lowering the count: write
+/// `max_state_bytes` where none is, saying what each unit takes (`unit`,
+/// "8 bytes a lagged row"), or raise the one written.
+pub fn lift_clause(cap: Option<u64>, unit: &str) -> String {
+    match cap {
+        None => format!(", or write max_state_bytes to hold more, at least {unit}"),
+        Some(_) => ", or raise max_state_bytes".into(),
+    }
+}
+
+/// `lag`, the deepest of a list, held to [`lag_most`] under `cap`: the
+/// words every lag refusal says, at each layer that checks one. `param` is
+/// the parameter the reader set, as they spelled it (`lags`,
+/// `resid_autocorr_lag`); a caller adds where it happened, the spec or the
+/// model, in front.
+pub fn check_lag_ceiling(param: &str, lag: usize, cap: Option<u64>) -> Result<(), String> {
+    let most = lag_most(cap);
+    if lag <= most {
+        return Ok(());
+    }
+    // `lags` is a list, whose remedy is for each of its lags; every other
+    // parameter is a single lag.
+    let (what, each) = if param == "lags" {
+        (
+            format!("lags must list lags of at most {most}, but it lists {lag}"),
+            "each lag in lags",
+        )
+    } else {
+        (
+            format!("{param} must be at most {most}, but it asks for a lag of {lag}"),
+            param,
+        )
+    };
+    Err(match cap {
+        // The guard alone: no count of bytes holds the ring.
+        COUNT_GUARD => format!(
+            "{what}: no count of bytes holds a ring that deep. Set {each} to {most} or below."
+        ),
+        None => format!(
+            "{what}: memory for that many rows is set aside before the first row. Set {each} \
+             to {most} or below, or write max_state_bytes to hold a deeper ring, at least 8 \
+             bytes a lagged row."
+        ),
+        Some(c) => {
+            let need = (lag as u64).saturating_mul(8);
+            format!(
+                "{what}: a ring of that many rows takes at least 8 bytes each, past \
+                 max_state_bytes of {c}. Set {each} to {most} or below, or raise \
+                 max_state_bytes to at least {need}{}.",
+                crate::clock_span::total_too(need)
+            )
+        }
+    })
 }
 
 /// EW lagged cross-moments for a list of lags; see the module docs.
@@ -130,7 +188,9 @@ impl EwLagCov {
         Ok(Self {
             k,
             lags,
-            ring: VecDeque::with_capacity(max),
+            // Reserved up to the default's bound; a deeper ring grows as
+            // its rows come.
+            ring: VecDeque::with_capacity(max.min(MAX_LAG)),
             c: vec![0.0; l * k * k],
             now: Default::default(),
             then: Default::default(),
@@ -164,7 +224,9 @@ impl EwLagCov {
             ));
         }
         if let Some(&max) = lags.iter().max() {
-            no.take(check_lag_ceiling("lags", max));
+            // Held here to what a byte count holds; the spec holds it to
+            // its default or its written cap before a model is built.
+            no.take(check_lag_ceiling("lags", max, COUNT_GUARD));
         }
         no.finish()
     }
@@ -595,18 +657,23 @@ mod tests {
     /// TB (review 2026-10-06, CD10). At the ceiling it builds.
     #[test]
     fn a_lag_past_the_ceiling_is_refused_by_name() {
-        for lag in [(1usize << 20) + 1, 1 << 40, 1 << 62] {
+        // PLAN 700: the 2^20 is the default's bound, which the spec layer holds
+        // where no max_state_bytes is written and lifts to a written one's; the
+        // type itself refuses only what no count of bytes holds, and reserves
+        // at most 2^20 rows up front.
+        let guard = crate::lag_most(crate::COUNT_GUARD);
+        for lag in [1usize << 62, usize::MAX] {
             let Err(e) = EwLagCov::new(2, vec![1, lag]) else {
                 panic!("accepted")
             };
             assert!(
                 e.contains(&format!(
-                    "lags must list lags of at most 1048576, but it lists {lag}"
+                    "lags must list lags of at most {guard}, but it lists {lag}"
                 )),
                 "{e}"
             );
         }
-        assert!(EwLagCov::new(2, vec![1, 1 << 20]).is_ok());
+        assert!(EwLagCov::new(2, vec![1, (1 << 20) + 1]).is_ok());
     }
 
     /// The shape a restored state must hold (review 2026-09-18, B3), one

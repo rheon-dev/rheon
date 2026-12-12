@@ -203,7 +203,8 @@ def vector_ar(
     .. rubric:: Raises
 
     As every builder does (:mod:`rheon.spec`); and ``ValueError`` naming the
-    problem for ``lags`` below 1 or past ``2**20``, a ``ridge`` below 0 or
+    problem for ``lags`` below 1 or past ``2**20`` where no
+    ``max_state_bytes`` is written, a ``ridge`` below 0 or
     not finite, or above 0 beside ``select`` or ``causality``, a test
     naming a column that is not a target, a series twice, or one series on
     both sides, a single-equation ``causality_kind`` beside a test of more

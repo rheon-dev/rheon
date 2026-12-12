@@ -2567,13 +2567,23 @@ pub enum ArLags {
 
 impl ArLags {
     /// The lags, `1..=p` for an order. An order past
-    /// [`rheon_core::MAX_LAG`] is the one lag `p`, which the model refuses
-    /// by name: listing `1..=p` would allocate the refused order first.
+    /// [`rheon_core::MAX_LAG`] is the one lag `p`, which the spec refuses
+    /// by name ([`Self::order_past_its_bound`]): listing `1..=p` would
+    /// allocate the refused order first.
     pub fn lags(&self) -> Vec<usize> {
         match self {
             ArLags::Order(p) if *p > rheon_core::MAX_LAG => vec![*p],
             ArLags::Order(p) => (1..=*p).collect(),
             ArLags::List(l) => l.clone(),
+        }
+    }
+
+    /// An order `p` past [`rheon_core::MAX_LAG`]: `p` coefficients, an
+    /// output field each, whatever the cap (a deep lag is listed instead).
+    pub fn order_past_its_bound(&self) -> Option<usize> {
+        match self {
+            ArLags::Order(p) if *p > rheon_core::MAX_LAG => Some(*p),
+            _ => None,
         }
     }
 }
@@ -4762,7 +4772,7 @@ impl Spec {
         // as the models' lag rings are (review 2026-10-06, CD10).
         if let Some(l) = self.resid_autocorr_lag.filter(|l| *l > 0) {
             no.take(
-                rheon_core::check_lag_ceiling("resid_autocorr_lag", l)
+                rheon_core::check_lag_ceiling("resid_autocorr_lag", l, self.state_cap_given())
                     .map_err(|e| format!("spec {name:?}: {e}")),
             );
         }

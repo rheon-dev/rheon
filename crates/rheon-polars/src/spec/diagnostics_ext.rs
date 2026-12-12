@@ -70,7 +70,7 @@ impl Spec {
         }
         if let Some(l) = self.ljung_box_lags {
             let skip = self.ljung_box_skip();
-            let most = rheon_core::MAX_LAG.saturating_sub(skip);
+            let most = rheon_core::lag_most(self.state_cap_given()).saturating_sub(skip);
             if l == 0 {
                 no.refuse(format!(
                     "spec {name:?}: ljung_box_lags must be at least 1, but it is 0. Set \
@@ -81,15 +81,17 @@ impl Spec {
                     format!(
                         "spec {name:?}: ljung_box_lags must be at most {most}, but it is {l}: \
                          memory for every lag is set aside before the first row. Lower \
-                         ljung_box_lags to {most} or below."
+                         ljung_box_lags to {most} or below{}.",
+                        rheon_core::lift_clause(self.state_cap_given(), "16 bytes a lag")
                     )
                 } else {
                     format!(
                         "spec {name:?}: ljung_box_lags must be at most {most}, since \
                          horizon_rows={} skips the first {skip} lags and memory for every lag \
                          is set aside before the first row, but it is {l}. Lower \
-                         ljung_box_lags to {most} or below, or lower horizon_rows.",
-                        self.horizon()
+                         ljung_box_lags to {most} or below, or lower horizon_rows{}.",
+                        self.horizon(),
+                        rheon_core::lift_clause(self.state_cap_given(), "16 bytes a lag")
                     )
                 });
             }
@@ -220,13 +222,18 @@ impl Spec {
                 }
             }
         }
-        if let Some(h) = self.horizon_rows.filter(|h| *h > rheon_core::MAX_LAG / 2) {
+        let half = rheon_core::lag_most(self.state_cap_given()) / 2;
+        if let Some(h) = self.horizon_rows.filter(|h| *h > half) {
             no.refuse(format!(
-                "spec {name:?}: horizon_rows must be at most {}, but it is {h}: the diagnostics \
-                 read twice as many lags, and memory for every lag is set aside before the \
-                 first row. Lower horizon_rows to {} or below.",
-                rheon_core::MAX_LAG / 2,
-                rheon_core::MAX_LAG / 2
+                "spec {name:?}: horizon_rows must be at most {half}, but it is {h}: the \
+                 diagnostics read twice as many lags, and memory for every lag is set aside \
+                 before the first row. Lower horizon_rows to {half} or below{}.",
+                if self.state_cap_given().is_none() {
+                    ", or write max_state_bytes to hold more lags, at least 16 bytes a row of \
+                     horizon"
+                } else {
+                    ", or raise max_state_bytes"
+                }
             ));
         }
         if self.robust_se_lags.is_some() && !self.emit_robust_se {
@@ -234,7 +241,7 @@ impl Spec {
         }
         if let Some(l) = self.robust_se_lags {
             no.take(
-                rheon_core::check_lag_ceiling("robust_se_lags", l)
+                rheon_core::check_lag_ceiling("robust_se_lags", l, self.state_cap_given())
                     .map_err(|e| format!("spec {name:?}: {e}")),
             );
         }

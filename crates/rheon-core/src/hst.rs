@@ -70,8 +70,13 @@ use crate::philox::{DrawStream, LANE_HST_BUILD, LaneReader};
 /// bytes) is well within; a taller forest names its cap as any model does
 /// (review 584 M20-18: 2 MiB let a height of 12 pass unasked).
 pub const HST_MAX_STATE_BYTES: u64 = crate::clock_span::DEFAULT_STATE_BYTES;
-/// Maximum allowed tree height (prevents shift overflow).
-pub const HST_MAX_HEIGHT: usize = 16;
+/// The tallest tree a count can describe: `2^(h + 1)` nodes of 16 bytes
+/// each must fit a 64-bit count of bytes, and the node count a shift of a
+/// `usize`. It was 16, a memory bound below the byte cap, which every
+/// forest is held to whether or not a cap is written (256 KiB by default,
+/// which a height of 13 at one tree passes): so the cap alone bounds the
+/// height, and a written `max_state_bytes` raises it (PLAN 700).
+pub const HST_MAX_HEIGHT: usize = 58;
 
 const PADDING: f64 = 0.15;
 
@@ -677,6 +682,34 @@ mod tests {
             max_state_bytes: None,
             window_clock: None,
         }
+    }
+
+    /// A height past the 16 it once stopped at is the byte cap's to hold
+    /// (PLAN 700): one tree of height 17 is taken under a cap of its bytes,
+    /// refused one byte under, and refused under the default cap naming
+    /// max_state_bytes; past the count's own bound (58) it is refused by name.
+    #[test]
+    fn the_byte_cap_holds_the_height() {
+        let tall = |height, cap| HalfSpaceTreesCfg {
+            n_trees: 1,
+            height,
+            max_state_bytes: cap,
+            ..cfg()
+        };
+        let need = tall(17, None).state_bytes();
+        assert_eq!(need, ((1u64 << 18) - 1) * 16 + 25);
+        tall(17, Some(need)).validate().unwrap();
+        let e = tall(17, Some(need - 1)).validate().unwrap_err();
+        assert!(e.contains("raise max_state_bytes"), "{e}");
+        let e = tall(17, None).validate().unwrap_err();
+        assert!(e.contains("max_state_bytes"), "{e}");
+        let e = tall(HST_MAX_HEIGHT + 1, Some(u64::MAX >> 1))
+            .validate()
+            .unwrap_err();
+        assert!(
+            e.contains(&format!("height must be from 1 to {HST_MAX_HEIGHT}")),
+            "{e}"
+        );
     }
 
     /// The uniforms of [`builds_and_scores_as_river_does_on_shared_uniforms`]:

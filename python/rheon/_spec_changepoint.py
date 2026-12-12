@@ -332,7 +332,7 @@ def bocpd(
       below it or not finite;
     - a ``prune_below`` outside ``[0, 1)``, a ``max_run`` below 2, a
       ``warm_rows`` below 2 or beside both priors, and held rows past
-      256 MiB;
+      256 MiB, or past ``max_state_bytes`` where that is more;
     - a switch of a diagnostic that reads residuals;
 
     and, from a call that learns or predicts, ``ValueError`` for a

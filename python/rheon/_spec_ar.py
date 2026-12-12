@@ -161,8 +161,9 @@ def ar(
     .. rubric:: Raises
 
     As every builder does (:mod:`rheon.spec`); and ``ValueError`` naming the
-    problem for ``lags`` empty, holding a 0, not strictly increasing or past
-    ``2**20``, a ``ridge`` below 0 or not finite, ``select`` beside lags that
+    problem for ``lags`` empty, holding a 0, not strictly increasing, an
+    order past ``2**20`` or a listed lag past it where no
+    ``max_state_bytes`` is written, a ``ridge`` below 0 or not finite, ``select`` beside lags that
     are not ``1`` to an order or beside a ridge, and a state past
     ``max_state_bytes``, or a ``max_state_bytes`` of 0.
 

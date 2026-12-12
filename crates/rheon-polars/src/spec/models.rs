@@ -378,6 +378,18 @@ impl Spec {
                 shrinkage,
                 shrinkage_target,
             } => {
+                // The lag ring is sized before the first row: 2^20 lags where
+                // no max_state_bytes is written, what a written one holds
+                // past it (PLAN 700). The type holds only the count guard,
+                // and refuses past it in its own words.
+                if let Some(&l) = lags.as_ref().and_then(|l| l.iter().max())
+                    && l <= rheon_core::lag_most(rheon_core::COUNT_GUARD)
+                {
+                    no.take(
+                        rheon_core::check_lag_ceiling("lags", l, self.state_cap_given())
+                            .map_err(|e| format!("spec {:?}: {e}", self.name)),
+                    );
+                }
                 // The shrinkage's own rules (an estimator's name, an
                 // intensity in [0, 1], a symmetric PSD target of `k` by `k`
                 // under a fixed one), each refused by the spec's name.
@@ -1437,7 +1449,18 @@ impl Spec {
                     format!("spec {:?}: {}", self.name, e.trim_start_matches("sarima: "))
                 }));
             }
-            ModelKind::Ar { .. } => {
+            ModelKind::Ar { lags, .. } => {
+                // An order is a coefficient, and an output field, a lag: an
+                // output's width, which no cap lifts. A deep lag is listed.
+                if let Some(p) = lags.order_past_its_bound() {
+                    no.refuse(format!(
+                        "spec {:?}: lags as an order must be at most {}, but it is {p}: an order \
+                         fits a coefficient, and writes an output field, for every lag up to \
+                         it. Give a lower order, or list the lags to keep, such as [1, {p}].",
+                        self.name,
+                        rheon_core::MAX_LAG
+                    ));
+                }
                 // A late target joins the lags late: a row learned under an
                 // embargo reads lags one row back, but a row predicted reads
                 // the last values learned, the embargo's span back, so the
@@ -1698,7 +1721,7 @@ impl Spec {
                 // panicked inside the builder (review 2026-10-06, CD10).
                 if let Some(&l) = lags.as_ref().and_then(|l| l.iter().max()) {
                     no.take(
-                        rheon_core::check_lag_ceiling("lags", l)
+                        rheon_core::check_lag_ceiling("lags", l, self.state_cap_given())
                             .map_err(|e| format!("spec {:?}: {e}", self.name)),
                     );
                 }

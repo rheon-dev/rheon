@@ -1464,10 +1464,13 @@ value the model refuses:
   the Rust side holds it in (``2^32 - 1`` for the ``max_rows_between_*`` caps,
   ``max_iter``, ``update_every_rows`` and ``split_merge_every_rows``;
   ``2^64 - 1`` for the other counts), or ``NaN`` anywhere;
-- a count that sizes memory before the first row past its ceiling: a lag or
-  ``n_perm`` past 2^20, ``horizon_rows`` past 2^19, ``kmeans``' ``k`` past
-  2^16, ``hmm``'s ``k`` past 2^10, a ``kmeans`` or ``bocpd`` warm-up buffer
-  past 256 MiB, ``rcov``'s lagged products past 256 MiB;
+- a count that sizes memory before the first row past its ceiling:
+  ``n_perm`` past 2^20, ``kmeans``' ``k`` past 2^16 and ``hmm``'s past
+  2^28; and where no
+  ``max_state_bytes`` is written, a lag or a refit's rows past 2^20,
+  ``horizon_rows`` past 2^19, a ``kmeans``, ``hmm`` or ``bocpd`` warm-up
+  buffer past 256 MiB, ``rcov``'s lagged products past 256 MiB. A written
+  ``max_state_bytes`` lifts each of the latter to what it holds;
 - ``inf`` where it means nothing (it is allowed where it does -- ``half_life``,
   ``average_eta``, ``max_error_inflation``, ``window_budget``,
   each diagnostic's ``*_half_life`` and the model parameters that say so);

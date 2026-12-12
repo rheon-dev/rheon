@@ -1625,6 +1625,23 @@ def test_every_memory_and_lag_is_refused_out_of_range_or_without_its_switch():
         rp.ModelBank([rp.spec.ewridge("m", **base, **kw)])
 
 
+def test_a_written_cap_lifts_the_lag_and_horizon_bounds():
+    """The lags' 2^20 and the horizon's 2^19 are the default's bound on a
+    group's memory: a written ``max_state_bytes`` that holds the ring takes
+    one past each, and one too small refuses naming the cap to raise
+    (PLAN 700)."""
+    base = dict(targets=["y"], features=["x0", "x1"], half_life=60.0)
+    big = 2**29
+    for kw in (
+        dict(emit_specification=True, ljung_box_lags=2**20 + 1),
+        dict(emit_robust_se=True, robust_se_lags=2**20 + 1),
+        dict(emit_calibration=True, horizon_rows=2**19 + 1),
+    ):
+        rp.ModelBank([rp.spec.ewridge("m", **base, **kw, max_state_bytes=big)])
+        with pytest.raises(ValueError, match="max_state_bytes"):
+            rp.ModelBank([rp.spec.ewridge("m", **base, **kw, max_state_bytes=2**20)])
+
+
 def test_the_influence_scale_reads_its_own_memory():
     """`influence_half_life=30` beside a fit at 120: `influence = (v / s)
     sqrt(h)` with `v = resid / error_inflation`, `h = error_inflation² - 1`

@@ -520,7 +520,7 @@ _FLOOR = {
     "max_state_bytes": ("1", "1 or more"),
     "warm_rows": ("1", "1 or more, and to garch's least for its form"),
     "n_trees": ("1", "1 or more"),
-    "height": ("1", "1 to 16"),
+    "height": ("1", "1 to 58, as max_state_bytes holds"),
     "tree_size": ("2", "2 or more"),
     "shingle_size": ("1", "1 or more"),
 }
@@ -606,8 +606,9 @@ _U32 = frozenset(
     }
 )
 
-#: The counts whose ceiling is tighter than their width: each sizes an
-#: allocation before the first row -- a ring of that many rows, or the
+#: The counts whose ceiling is tighter than their width where the call writes
+#: no ``max_state_bytes`` (``_LIFTED_BY_CAP``): each sizes an allocation
+#: before the first row -- a ring of that many rows, or the
 #: permutation draws held for a quantile -- and Rust refuses past it too
 #: (``rheon_core::MAX_LAG``, ``MAX_PERM``; review 2026-10-06, CD10). For a
 #: list of counts, each entry's ceiling.
@@ -644,13 +645,24 @@ _CEILING_WHY = {
 _CEILING_OF = {"hmm": {"n_components": 2**28}}
 
 
-def _int_ceiling(key: str, builder: str = "") -> int:
+#: The counts of ``_CEILING`` that bound a group's memory: a written
+#: ``max_state_bytes`` lifts them, held in bytes by the Rust side (PLAN 700).
+#: ``n_perm`` bounds work and stays.
+_LIFTED_BY_CAP = frozenset(_CEILING) - {"n_perm"}
+_LIFT = ", or write max_state_bytes to hold more"
+
+
+def _int_ceiling(key: str, builder: str = "", capped: bool = False) -> int:
     """The most an int parameter of ``builder`` may be: its own ceiling,
-    else its width."""
+    else its width. ``capped``: the call writes ``max_state_bytes``, which
+    lifts the counts of ``_LIFTED_BY_CAP`` to their width here."""
     own = _CEILING_OF.get(builder, {})
     if key in own:
         return own[key]
-    return _CEILING.get(key, 2**32 - 1 if key in _U32 else 2**64 - 1)
+    width = 2**32 - 1 if key in _U32 else 2**64 - 1
+    if capped and key in _LIFTED_BY_CAP:
+        return width
+    return _CEILING.get(key, width)
 
 
 def _lists(value: Any) -> Any:
@@ -764,6 +776,7 @@ def _keyword_problem(
     shared: dict[str, Any],
     inf_ok: frozenset[str],
     problems: list[Exception],
+    capped: bool = False,
 ) -> None:
     """What is wrong with one keyword of a builder, added to ``problems`` as
     the exception to raise for it: a name the builder does not take, a value of
@@ -858,14 +871,15 @@ def _keyword_problem(
             return
         # And at most its width, or the tighter ceiling of a count that sizes
         # an allocation (review 2026-10-06, YA4 and CD10).
-        ceiling = _int_ceiling(key, builder)
+        ceiling = _int_ceiling(key, builder, capped)
         if int(value) > ceiling:
             why = _CEILING_WHY.get(key)
             said = f": {why}" if why else ""
+            lift = _LIFT if key in _LIFTED_BY_CAP else ""
             problems.append(
                 ValueError(
                     f"{who}: {key} must be at most {ceiling}, but it is {value}{said}. "
-                    f"Lower {key} to {ceiling} or below."
+                    f"Lower {key} to {ceiling} or below{lift}."
                 )
             )
             return
@@ -886,12 +900,13 @@ def _keyword_problem(
                 )
             )
             return
-        ceiling = _int_ceiling(key, builder)
+        ceiling = _int_ceiling(key, builder, capped)
         if max(value) > ceiling:
             problems.append(
                 ValueError(
                     f"{who}: {key} must each be at most {ceiling}, but one of them is "
-                    f"{max(value)}. Lower each to {ceiling} or below."
+                    f"{max(value)}. Lower each to {ceiling} or below"
+                    f"{_LIFT if key in _LIFTED_BY_CAP else ''}."
                 )
             )
             return
@@ -941,10 +956,11 @@ def _checked[**P, R](fn: Callable[P, R]) -> Callable[P, R]:
         # §11; task 338's decision 2): one keyword's problem does not hide the
         # next keyword's.
         problems: list[Exception] = []
+        capped = given.get("max_state_bytes") is not None
         for key, value in given.items():
             if key == "name":
                 continue
-            _keyword_problem(fn.__name__, who, key, value, own, shared, inf_ok, problems)
+            _keyword_problem(fn.__name__, who, key, value, own, shared, inf_ok, problems, capped)
         if problems:
             raise refusal(who, problems)
         # A clock parameter's duration, however it was written, is kept as
@@ -3550,7 +3566,8 @@ def ew_cov(
         Lagged cross-moments beside the contemporaneous ones (*Lags* in
         Notes). Lags are counted in learned rows within the group, not clock
         units, and must be strictly increasing, ``>= 1`` and at most 2^20
-        (1,048,576), the ring being sized before the first row. The list
+        (1,048,576), the ring being sized before the first row, or as many
+        as a written ``max_state_bytes`` holds at 8 bytes a lag. The list
         order is the output order. Add ``"lag_corr"`` to ``stats`` to write
         ``lag_corr_l<l>_<a>_<b>`` = ``C_l[a,b] / sqrt(C_0[a,a] * C_0[b,b])``
         per lag and ordered pair, the auto terms included. That is ``k²``
@@ -3655,7 +3672,7 @@ def ew_cov(
       ``precision_prior``, and ``lag_corr`` without ``lags``;
     - a ``precision_prior`` not finite or not above 0;
     - an empty ``lags``, one that does not increase, or a lag below 1 or
-      above 2^20;
+      above 2^20 where no ``max_state_bytes`` is written;
     - an empty ``mahal_quantiles``, one without ``mahal``, or a level
       outside ``(0, 1)``;
     - a ``pca`` of 0 or past the features, a ``pca_every`` below 0 or not
@@ -4642,7 +4659,8 @@ def marginal(
     ``lags``, ``cross_lags``, ``serial_rule``
         The pair's moments at each lag of ``lags`` too: a strictly increasing list,
         each lag at least 1 and at most 2^20 (1,048,576), since the ring of
-        rows is sized before the first row. Default none, no lags. A lag counts
+        rows is sized before the first row, or as many as a written
+        ``max_state_bytes`` holds. Default none, no lags. A lag counts
         learned rows within the group, not rows where that target was
         present, since the ring is shared: for a sparsely present target the
         lag is a row distance, not an observation distance. They add four
@@ -4916,7 +4934,8 @@ def marginal(
     - ``bins`` below 2, or a ``bin_warm_rows`` below ``bins``;
     - an empty ``lags`` (leave ``lags`` out for none), ``serial_rule`` or
       ``cross_lags`` without ``lags``, ``lags`` or ``cross_lags`` that do not
-      increase, a lag below 1 or past 2^20, and a cross lag not in ``lags``;
+      increase, a lag below 1 or past 2^20 where no ``max_state_bytes`` is
+      written, and a cross lag not in ``lags``;
     - ``lags`` beside ``window_size`` without ``window_lags``, and
       ``window_lags`` without both;
     - ``bin_budget`` without bins or not above 0, and bins past ``bin_budget``;

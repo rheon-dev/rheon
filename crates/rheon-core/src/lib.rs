@@ -292,7 +292,9 @@ pub use ewcov::{
     partial_corr, variance_is_usable,
 };
 pub use ewdiag::{EwDiag, Including};
-pub use ewlagcov::{EwLagCov, MAX_LAG, check_lag_ceiling};
+pub use ewlagcov::{
+    COUNT_GUARD, EwLagCov, MAX_LAG, check_lag_ceiling, count_most, lag_most, lift_clause,
+};
 pub use ewm_moments::{
     EWM_MOMENTS_CLOCK_BLOCK_ROWS, EWM_MOMENTS_MAX_STATE_BYTES, EwmMoments, EwmMomentsCfg,
     Leg as MomentLeg, MAX_UNBIASED_MOMENT_ORDER, MomentKind, MomentTerm, Withheld,

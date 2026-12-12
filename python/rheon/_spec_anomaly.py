@@ -50,7 +50,8 @@ def half_space_trees(
     ``n_trees``
         Number of random half-space trees in the ensemble. Default ``10``.
     ``height``
-        Depth of every full binary tree (``1`` to ``16``). Default ``8``.
+        Depth of every full binary tree, ``1`` or more. Default ``8``. Each
+        level doubles a tree's nodes, so ``max_state_bytes`` bounds it.
     ``window_rows``
         Number of positive-weight rows in each tumbling window. After every
         ``window_rows`` learned rows, the latest-window mass profile becomes
@@ -123,7 +124,7 @@ def half_space_trees(
     and ``ValueError`` naming the problem for:
 
     - ``half_life`` or ``lam`` given;
-    - ``n_trees < 1``, ``height`` outside ``1..=16``, ``window_rows < 1``, or
+    - ``n_trees < 1``, ``height`` below 1 or past 58, ``window_rows < 1``, or
       ``window_size`` that is not finite and above 0;
     - ``window_rows`` and ``window_size`` together;
     - a ``limits`` key not in ``features``, an entry that is not a pair

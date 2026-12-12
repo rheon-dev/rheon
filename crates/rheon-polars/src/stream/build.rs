@@ -1097,7 +1097,10 @@ fn build_bare(spec: &Spec, decay: Decay, group_hash: u64) -> Result<AnyModel, St
         }
         // No decay to build with, so the one undecayed instance `decays()`
         // gives is the only one.
-        ModelKind::Rcov { .. } => Ok(AnyModel::Rcov(Box::new(Rcov::new(rcov_cfg(spec)?)?))),
+        ModelKind::Rcov { .. } => Ok(AnyModel::Rcov(Box::new(Rcov::new_within(
+            rcov_cfg(spec)?,
+            spec.state_cap_given(),
+        )?))),
         ModelKind::Hmm { .. } => {
             let mut cfg = hmm_cfg(spec)?;
             cfg.decay = decay;

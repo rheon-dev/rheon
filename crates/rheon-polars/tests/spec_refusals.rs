@@ -70,15 +70,21 @@ fn a_lag_or_n_perm_past_the_ceiling_is_refused_by_name() {
                     .as_str(),
             ],
         );
+        // Past what any count of bytes holds, the type refuses it in its
+        // own words, with the count's own bound (PLAN 700).
+        let most = if lag as usize
+            > rheon_polars::rheon_core::lag_most(rheon_polars::rheon_core::COUNT_GUARD)
+        {
+            rheon_polars::rheon_core::lag_most(rheon_polars::rheon_core::COUNT_GUARD)
+        } else {
+            1_048_576
+        };
         refused(
             &unsup(
                 &format!(r#"{{"type": "ew_cov", "lags": [{lag}]}}"#),
                 r#", "half_life": 10.0"#,
             ),
-            &[
-                format!("spec \"m\": lags must list lags of at most 1048576, but it lists {lag}")
-                    .as_str(),
-            ],
+            &[format!("lags must list lags of at most {most}, but it lists {lag}").as_str()],
         );
         refused(
             &sup(
@@ -870,7 +876,7 @@ fn a_refit_row_count_past_the_ceiling_is_refused_by_name() {
             &[
                 &format!("{key} must be at most 1048576, but it is 1048577"),
                 "reserves memory for all its rows from a target's first learned row",
-                &format!("Lower {key} to 1048576 or below."),
+                &format!("Lower {key} to 1048576 or below, or write max_state_bytes"),
             ],
         );
         refused(
@@ -2089,4 +2095,65 @@ fn a_count_held_setting_is_said_at_the_default_and_refused_past_a_cap_given() {
     };
     assert_eq!(notices(&micro(20_000)).len(), 1);
     assert!(notices(&micro(200)).is_empty());
+}
+
+/// PLAN 700: a count that sizes memory before the first row keeps its
+/// default's bound where no `max_state_bytes` is written, and a written cap
+/// lifts it to what the cap holds. Both sides of each: a count one past the
+/// default's bound is taken under a cap that holds it, and one past what a
+/// written cap holds is refused naming the cap to raise.
+#[test]
+fn a_written_cap_lifts_each_count_that_sizes_memory() {
+    let max = rheon_polars::rheon_core::MAX_LAG;
+    let past = max + 1;
+    let big = r#", "max_state_bytes": 536870912"#;
+    let big_u = r#", "half_life": 10.0, "max_state_bytes": 536870912"#;
+    // A lag ring: marginal's lags and ew_cov's.
+    accepted(&sup(
+        &format!(r#"{{"type": "marginal", "lags": [1, {past}]}}"#),
+        big,
+    ));
+    accepted(&unsup(
+        &format!(r#"{{"type": "ew_cov", "lags": [{past}]}}"#),
+        big_u,
+    ));
+    // Under a written cap the ring cannot hold, the cap is named.
+    let small = r#", "half_life": 10.0, "max_state_bytes": 8388608"#;
+    let e = check(&unsup(
+        &format!(r#"{{"type": "ew_cov", "lags": [{past}]}}"#),
+        small,
+    ))
+    .expect_err("a ring past a written cap");
+    assert!(e.contains("max_state_bytes"), "{e}");
+    // Where none is written, the default's bound and the way to lift it.
+    let e = check(&unsup(
+        &format!(r#"{{"type": "ew_cov", "lags": [{past}]}}"#),
+        "",
+    ))
+    .expect_err("a ring past the default's bound");
+    assert!(e.contains("write max_state_bytes"), "{e}");
+    // A horizon: Newey and West's ring is twice it.
+    let h = max / 2 + 1;
+    let at = |cap: &str| {
+        sup(
+            r#"{"type": "ewridge"}"#,
+            &format!(r#", "emit_calibration": true, "horizon_rows": {h}{cap}"#),
+        )
+    };
+    accepted(&at(big));
+    let e = check(&at("")).expect_err("a horizon past the default's bound");
+    assert!(e.contains("write max_state_bytes"), "{e}");
+    // A refit's rows.
+    let refit = |cap: &str| {
+        sup(
+            &format!(r#"{{"type": "huber", "huber_refit_rows": {past}}}"#),
+            cap,
+        )
+    };
+    accepted(&refit(big));
+    let e = check(&refit("")).expect_err("refit rows past the default's bound");
+    assert!(e.contains("write max_state_bytes"), "{e}");
+    let e = check(&refit(r#", "max_state_bytes": 1048576"#))
+        .expect_err("refit rows past a written cap");
+    assert!(e.contains("raise max_state_bytes"), "{e}");
 }

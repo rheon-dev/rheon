@@ -192,7 +192,11 @@ live state within 1 MiB cap: True
 - **Limits on a count that the bytes bound anyway** follow the byte cap rather than a number of their own:
   - `hmm`'s `n_components` is bounded by the transition matrix's `k²` cells fitting the cap, and only past `2^28`, where `k²` would not fit in 64 bits, by a fixed number.
   - `audit`'s `distinct_cap`, `corrchange`'s row form, `krls`'s clock window and `random_cut_forest`'s default forest keep their default bound where no `max_state_bytes` is given, and grow with the `max_state_bytes` you write.
-- **Limits that are not memory** stay as they are: a sketch's precision, a spectrum's frequencies or a mixture's components (one output column each), a forecast horizon, and a search's work.
+  - A count that sets memory aside before the first row works the same way. Without a cap, each keeps its default bound: `2^20` for a lag ring (`lags`, `ljung_box_lags`, `robust_se_lags`, `resid_autocorr_lag`), for a refit's rows (`huber_refit_rows`, `quantile_refit_rows`, `bin_refit_rows`) and for `rcov`'s ring sizes, and `2^19` for `horizon_rows`, whose Newey-West ring is twice it. With a written `max_state_bytes`, each takes as many as the cap holds at its own bytes a row: 8 a lag, for instance.
+  - The warm-ups of `bocpd`, `kmeans` and `hmm` and `rcov`'s lagged covariances work the same way. Each allows `256 MiB` before the first row, or the `max_state_bytes` you write where that is more.
+  - `half_space_trees`' `height` is bounded by the cap alone, since each level doubles a tree's nodes. Its `58` only keeps the count of bytes in 64 bits.
+  - `rp.eval.giacomini_white` takes its own `max_state_bytes`: `256 KiB` a group by default, or any number you write. A test over one frame has no run total to bound it.
+- **Limits that are not memory** stay as they are: a sketch's precision, a spectrum's frequencies or a mixture's components (one output column each), `ar`'s order (one coefficient and one output field a lag), a forecast horizon, and a search's work.
 
 In the TOML file the command-line runner reads, `max_total_bytes` is a top-level key (`max_total_bytes = "inf"` lifts it) and `max_state_bytes` sits in each `[[specs]]` table, as in Python ([The `rheon` command line](../RUNNER.md)). The runner checks each spec's cap against the total before it reads a row.
 

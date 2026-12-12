@@ -89,8 +89,9 @@ def kmeans(
         Seeding. The first ``warm_rows`` learned rows are held, at least
         ``n_clusters``: a smaller value is refused. Default 500, or
         ``n_clusters`` where that is more. The rows held are bounded at
-        256 MiB, each row its values, its weight and 24 bytes besides (48
-        bytes a row at two features): the refusal names the largest
+        256 MiB, or at ``max_state_bytes`` where that is more, each row its
+        values, its weight and 24 bytes besides (48 bytes a row at two
+        features): the refusal names the largest
         ``warm_rows`` that fits. Then the centers are placed by ``init``:
 
         .. list-table::
@@ -232,7 +233,8 @@ def kmeans(
 
     - an empty ``features``;
     - an ``n_clusters`` of 0 or past 2^16, a ``warm_rows`` below
-      ``n_clusters``, and held rows past 256 MiB;
+      ``n_clusters``, and held rows past 256 MiB, or past
+      ``max_state_bytes`` where that is more;
     - an ``init`` not in the list, and a ``seed`` below 0;
     - an ``update_every_rows`` or ``split_merge_every_rows`` of 0, an
       ``update_every`` or ``split_merge_every`` below 0, a ``warm_span`` not

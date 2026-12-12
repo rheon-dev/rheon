@@ -420,7 +420,10 @@ impl SarimaCfg {
             ("Q", sq),
             ("s", s),
         ] {
-            no.take(crate::check_lag_ceiling(name, v).map_err(|e| format!("sarima: {e}")));
+            no.take(
+                crate::check_lag_ceiling(name, v, self.max_state_bytes)
+                    .map_err(|e| format!("sarima: {e}")),
+            );
         }
         if self.seasonal() && s < 2 {
             no.refuse(format!(

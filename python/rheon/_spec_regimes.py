@@ -664,7 +664,8 @@ def rcov(
         bandwidth, the depth at which the noise equals the block's integrated
         variance), and must not cap the ring below a fixed ``bandwidth``. The
         ring's lagged products, ``(ring + 1) * k^2`` doubles for ``k``
-        features, are held to 256 MiB before the first row. ``bandwidth`` and
+        features, are held to 256 MiB before the first row, or to
+        ``max_state_bytes`` where that is more. ``bandwidth`` and
         ``max_bandwidth`` apply under ``"kernel"`` alone, and are refused
         under the other kinds. ``block_rows`` also sizes ``"preavg"``'s window.
     ``jitter``
@@ -755,7 +756,9 @@ def rcov(
       ``block_rows``, and a ``theta`` whose window is longer than
       ``block_rows``;
     - a ring, window, ``jitter`` or stride above 2^20 (1,048,576), the most
-      this model sizes a ring, and lagged products past 256 MiB;
+      this model sizes a ring where no ``max_state_bytes`` is written (8
+      bytes a return under one), and lagged products past 256 MiB or the
+      written cap where that is more;
     - ``bandwidth``, ``max_bandwidth`` or ``jitter`` under a kind other
       than ``"kernel"``, and ``theta`` or ``preavg_rows`` under one other
       than ``"preavg"``;

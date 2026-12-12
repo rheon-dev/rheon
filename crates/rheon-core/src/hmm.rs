@@ -495,8 +495,14 @@ impl HmmCfg {
                 // the seeding copies it once more: held to `kmeans`' budget,
                 // in its words, where it grew until memory ran out (review
                 // 584, M2-5). A warm-up over a span is held as rows come.
+                // The budget is the default's bound: a written
+                // max_state_bytes past it is the budget (PLAN 700).
                 let mib = crate::KMeans::warm_mib(self.warm_rows, d);
-                let limit = crate::KMeans::WARM_BUDGET_MIB;
+                let limit = crate::budget::mib_within(
+                    crate::KMeans::WARM_BUDGET_MIB,
+                    self.max_state_bytes(),
+                );
+                let lift = crate::budget::lift(self.max_state_bytes());
                 if self.warm_clock.is_none() && mib > limit {
                     let most = (limit / crate::KMeans::warm_mib(1, d)).floor();
                     let (rows, over) = (self.warm_rows, crate::budget::mib_over(mib, limit));
@@ -504,13 +510,14 @@ impl HmmCfg {
                         format!(
                             "hmm: the first {rows} rows, which seed the states, would take {over} \
                              MiB at {d} features, over the {limit} MiB limit. Set warm_rows to \
-                             {most} or below, and at least n_components, or use fewer features."
+                             {most} or below, and at least n_components, or use fewer \
+                             features{lift}."
                         )
                     } else {
                         format!(
                             "hmm: the first {rows} rows, which seed the states, would take {over} \
                              MiB at {d} features, over the {limit} MiB limit. Use fewer features, \
-                             or lower n_components and warm_rows to {most} or below."
+                             or lower n_components and warm_rows to {most} or below{lift}."
                         )
                     });
                 }

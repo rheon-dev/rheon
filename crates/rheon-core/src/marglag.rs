@@ -540,7 +540,8 @@ pub(crate) fn check_lags(lags: &[usize], cross_lags: Option<&[usize]>) -> Result
     }
     if let Some(&max) = lags.iter().max() {
         no.take(
-            crate::ewlagcov::check_lag_ceiling("lags", max).map_err(|e| format!("marginal: {e}")),
+            crate::ewlagcov::check_lag_ceiling("lags", max, crate::ewlagcov::COUNT_GUARD)
+                .map_err(|e| format!("marginal: {e}")),
         );
     }
     if let Some(c) = cross_lags {
@@ -627,8 +628,8 @@ impl MarginalLags {
             cxx: vec![vec![0.0; if shared { p } else { p * t }]; l],
             cxy: vec![vec![0.0; p * t]; n_cross],
             cyx: vec![vec![0.0; p * t]; n_cross],
-            ring_x: VecDeque::with_capacity(max),
-            ring_y: VecDeque::with_capacity(max),
+            ring_x: VecDeque::with_capacity(max.min(crate::MAX_LAG)),
+            ring_y: VecDeque::with_capacity(max.min(crate::MAX_LAG)),
             cross_lags,
             shared,
             origin: about_origin.then(|| LagOrigin::new(p, t, l, n_cross)),

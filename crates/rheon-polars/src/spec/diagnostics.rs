@@ -372,11 +372,11 @@ impl Spec {
     /// ([`Self::horizon_notices`]).
     pub fn horizon(&self) -> usize {
         if let Some(h) = self.horizon_rows {
-            return h.min(rheon_core::MAX_LAG);
+            return h.min(rheon_core::lag_most(self.state_cap_given()));
         }
         match (&self.clock, &self.embargo) {
             (None, Some(Span::Units(h))) if h.is_finite() && *h > 0.0 => {
-                (h.ceil() as usize).min(rheon_core::MAX_LAG)
+                (h.ceil() as usize).min(rheon_core::lag_most(self.state_cap_given()))
             }
             _ => 0,
         }
@@ -388,7 +388,10 @@ impl Spec {
     /// horizon read from `embargo` gives at most [`NW_LAG_CAP`] (task 232
     /// (14)); `horizon_rows`, given, gives twice it whatever it costs.
     pub fn nw_lags(&self) -> usize {
-        let lags = (2 * self.horizon()).min(rheon_core::MAX_LAG);
+        let lags = self
+            .horizon()
+            .saturating_mul(2)
+            .min(rheon_core::lag_most(self.state_cap_given()));
         if self.horizon_rows.is_some() {
             lags
         } else {
@@ -1260,7 +1263,7 @@ impl Spec {
                 ));
             } else if types_ok {
                 let lags = self.robust_se_lags_or_default();
-                if lags <= rheon_core::MAX_LAG {
+                if lags <= rheon_core::lag_most(self.state_cap_given()) {
                     let bytes = self.robust_se_bytes();
                     if bytes > cap {
                         no.refuse(format!(

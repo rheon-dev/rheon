@@ -1596,6 +1596,30 @@ def test_a_count_that_sizes_memory_has_a_ceiling(builder, kw, msg):
         rp.ModelBank([spec])
 
 
+@pytest.mark.parametrize(
+    ("builder", "kw"),
+    [
+        (rp.spec.marginal, dict(lags=[1, 2**20 + 1])),
+        (rp.spec.ewridge, dict(emit_autocorr=True, resid_autocorr_lag=2**20 + 1)),
+        (rp.spec.huber, dict(huber_refit_rows=2**20 + 1)),
+        (rp.spec.quantile, dict(quantile=0.5, quantile_refit_rows=2**20 + 1)),
+    ],
+    ids=["marginal.lags", "resid_autocorr_lag", "huber_refit_rows", "quantile_refit_rows"],
+)
+def test_a_written_cap_lifts_a_count_that_sizes_memory(builder, kw):
+    """The 2^20 of a lag or a refit's rows is the default's bound on a
+    group's memory (PLAN 700). Without a cap the builder refuses one past it
+    and names the cap; with a written ``max_state_bytes`` that holds it, the
+    builder and the bank take it; a cap too small for it is refused by the
+    Rust side, naming the cap to raise."""
+    merged = {k: v for k, v in {**BASE, **kw}.items() if v is not None}
+    with pytest.raises(ValueError, match="or write max_state_bytes to hold more"):
+        builder("m", **merged)
+    rp.ModelBank([builder("m", **merged, max_state_bytes=2**29)])
+    with pytest.raises(ValueError, match="raise max_state_bytes"):
+        rp.ModelBank([builder("m", **merged, max_state_bytes=2**20)])
+
+
 def test_hmm_k_has_a_ceiling():
     """``hmm(k=2**62, warm_rows=2**62)`` was accepted and grew memory without
     bound: ``k`` sizes the transition matrix, ``k^2`` cells, and the states

@@ -24,7 +24,29 @@ from rheon._renamed import renamed_keywords
 LossSpec = Literal["squared", "absolute", "pinball", "linex"] | Callable[[pl.Expr], pl.Expr]
 
 #: Per-group byte cap for Giacomini-White HAC state (256 KiB).
+#: A group's Giacomini-White state where the caller writes no
+#: ``max_state_bytes``: the default's bound, which a written cap replaces.
 _GW_CAP_BYTES = 256 * 1024
+
+
+def _check_gw_cap(who: str, max_state_bytes: object) -> int | None:
+    """``max_state_bytes`` as given: ``None``, or a whole number above 0."""
+    if max_state_bytes is None:
+        return None
+    if isinstance(max_state_bytes, bool) or not isinstance(max_state_bytes, int):
+        msg = (
+            f"{who}: max_state_bytes must be a whole number of bytes or None, but it is "
+            f"{max_state_bytes!r}. Give the bytes a group's state may hold, or None."
+        )
+        raise TypeError(msg)
+    if not 1 <= max_state_bytes <= 2**64 - 1:
+        msg = (
+            f"{who}: max_state_bytes must be above 0, but it is {max_state_bytes}. Give the "
+            "bytes a group's state may hold, or None for 262,144."
+        )
+        raise ValueError(msg)
+    return max_state_bytes
+
 
 _VALID_LOSSES = ("squared", "absolute", "pinball", "linex")
 _VALID_REFERENCES = ("normal", "t")
@@ -497,6 +519,7 @@ def giacomini_white(
     half_life: float | None = None,
     min_samples: int = 30,
     name: str = "giacomini_white",
+    max_state_bytes: int | None = None,
 ) -> pl.DataFrame: ...
 
 
@@ -520,6 +543,7 @@ def giacomini_white(
     half_life: None = None,
     min_samples: int = 30,
     name: str = "giacomini_white",
+    max_state_bytes: int | None = None,
 ) -> pl.DataFrame: ...
 
 
@@ -543,6 +567,7 @@ def giacomini_white(
     half_life: float,
     min_samples: int = 30,
     name: str = "giacomini_white",
+    max_state_bytes: int | None = None,
 ) -> pl.LazyFrame: ...
 
 
@@ -566,6 +591,7 @@ def giacomini_white(
     half_life: float | None = None,
     min_samples: int = 30,
     name: str = "giacomini_white",
+    max_state_bytes: int | None = None,
 ) -> pl.DataFrame | pl.LazyFrame:
     """Test conditional equal predictive ability between two specs.
 
@@ -640,6 +666,15 @@ def giacomini_white(
     ``name``
         Output column name when ``half_life`` is set (``"giacomini_white"``
         by default).
+    ``max_state_bytes``
+        The bytes a group's state may hold, ``None`` (the default) for
+        262,144 (256 KiB). The state is the instruments' sums and the
+        ``lags + 1`` cross-moment matrices of ``q`` by ``q``, with a ring of
+        ``instrument_lags + horizon - 1`` differentials and ``lags``
+        instrument vectors, fixed by the call: a call past the cap is
+        refused before it reads a row, naming the bytes it needs. Any whole
+        number above 0; the test runs over one frame, so no run total bounds
+        it.
 
     .. rubric:: Returns
 
@@ -652,6 +687,7 @@ def giacomini_white(
     ``ValueError``
         A group column named like a column of the summary (``target``,
         ``n``, ``df``, ``gw`` or ``p_value``) without ``half_life``; a
+        state past ``max_state_bytes``, or a ``max_state_bytes`` below 1; a
         ``half_life`` whose variance's size ``(Σ w²)² / Σ w⁴`` never
         reaches what ``min_samples``, ``q`` and ``lags`` ask for, since its
         statistic would be null on every row.
@@ -692,12 +728,15 @@ def giacomini_white(
         raise ValueError(msg)
     inst_cols = _validate_instruments(who, probe, instruments)
     q = 1 + inst_lags_i + len(inst_cols)
+    cap = _check_gw_cap(who, max_state_bytes)
     state_bytes = _gw_state_bytes(q, lags_i, inst_lags_i, horizon_i)
-    if state_bytes > _GW_CAP_BYTES:
+    if state_bytes > (_GW_CAP_BYTES if cap is None else cap):
+        verb = "set" if cap is None else "raise"
         msg = (
             f"{who}: state per group at q={q} instruments and lags={lags_i} would hold "
-            f"{state_bytes} bytes, past the {_GW_CAP_BYTES} byte cap. Lower lags, "
-            "instrument_lags, or the number of instruments."
+            f"{state_bytes} bytes, past max_state_bytes of "
+            f"{_GW_CAP_BYTES if cap is None else cap}. Lower lags, instrument_lags, or the "
+            f"number of instruments, or {verb} max_state_bytes to at least {state_bytes}."
         )
         raise ValueError(msg)
 
@@ -710,7 +749,7 @@ def giacomini_white(
 
         def _new_runners() -> dict[str, _native.GwRunner]:
             return {
-                t: _native.GwRunner(len(inst_cols), lags_i, inst_lags_i, horizon_i, lam)
+                t: _native.GwRunner(len(inst_cols), lags_i, inst_lags_i, horizon_i, lam, cap)
                 for t in values
             }
 
@@ -765,7 +804,8 @@ def giacomini_white(
         set(keys) | set(inst_cols) | set().union(*(e.meta.root_names() for e in values.values()))
     )
     runners_sum = {
-        t: _native.GwRunner(len(inst_cols), lags_i, inst_lags_i, horizon_i, 1.0) for t in values
+        t: _native.GwRunner(len(inst_cols), lags_i, inst_lags_i, horizon_i, 1.0, cap)
+        for t in values
     }
     taken = {*probe.columns, "target", "n", "df", "gw", "p_value"}
     gid_col_sum = _eval._free(taken, "gw_gid")

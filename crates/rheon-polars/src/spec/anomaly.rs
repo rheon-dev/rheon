@@ -15,7 +15,7 @@ pub struct HalfSpaceTreesSpec {
     /// Number of half-space trees; default `10`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub n_trees: Option<usize>,
-    /// Depth of every full binary tree (`1..=16`); default `8`.
+    /// Depth of every full binary tree (`1..=58`, as `max_state_bytes` holds); default `8`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub height: Option<usize>,
     /// Positive-weight rows per tumbling mass window; default `250` where
