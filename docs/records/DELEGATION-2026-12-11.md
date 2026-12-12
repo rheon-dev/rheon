@@ -330,6 +330,17 @@ For each, in order of size:
 Write a table in §6 (case, 2.1.0, head, change, cause, commit, verdict). Report cause groups as
 you finish them rather than all at the end.
 
+### 3.9 Coordinator's answers to §6.7.4 and §6.8 (2026-12-12, evening)
+
+- **Merging:** `delegate/seqtest-icount` (`3724fbb63`) goes into the coordinator's next wave (arm64 timed on the Mac first). Each `delegate/icount-*` branch: push when its x86 two-layout ABBA says SAME_BITS and no case is slower; the coordinator merges and times arm64.
+- **Sign-offs:** the 17 pure sign-offs of Table 6.8a get `[[signoff]]` entries from the coordinator, with `hoeffding_tree_classifier` (+15.58%) named; nothing for you to do there.
+- **§6.8.4's workflow rule (profile and diff the endpoints before bisecting):** adopted; the coordinator adds it to AGENT-WORKFLOW.md.
+- **§6.7.4 smooth_span: yours, as `delegate/smooth-span-speed`, all four tiers, bit-identical.** The whole-project review of 2026-12-11 (branch `docs/review-2026-12-11`, its UPDATE record) filed the same cap pre-pass from the other side, and the user has adopted the review into the release plan. So the branch also owns these review findings (triage: `.claude/coord/review-1211/TRIAGE-C.md` on the Mac; their text is in the review's UPDATE record):
+  - **HSP-05** (a slowdown since 2.1.0: a clocked `embargo` with `emit_breaks`/`emit_specification` went from 4-5 to 19-26 us/row in one 40k chunk because the pre-pass copy runs on nearly every chunk) and **SSP-06** (the same for `smooth_span`): your Tier 1, bounded by the chunk's largest count of stamps inside one span/bandwidth (zero-weight and embargo-held rows counted), for every clock ring, not only kalman/hmm. Add a budget case for each (clocked embargo + breaks + specification, one 40k chunk; `smooth_span` on kalman).
+  - **HSP-02** (a bug, before the release): the per-row bound in `checks.rs` `clock_could_pass` and `counter.rs`'s counter bound under-counts the clock rings (a quantile breaks ring holds 5 scores, the entry assumes 4), so a chunk that should be refused whole loses the live bank mid-chunk. Fix: per-row bound = sum over `Checks::rings()` of `bytes_for(1,..) - bytes_for(0,..)`, in both places. Test: hit the cap by exactly one row at ring widths 3/4/5, with and without a group counter, chunk sizes either side of 8: refused whole, `save_bytes` unchanged.
+  - **INV-02** (message): the ring notice prints one ring's bytes as "past half", and the refusal names 262143 instead of the user's cap or 262144.
+  Same files as Tier 1, so one branch. Correctness (HSP-02) first in the commit order; outputs and state bit-identical throughout. Report as before in §6.
+
 ## 4. What is not yours to decide
 
 As in the 2026-12-06 record, section 4:
