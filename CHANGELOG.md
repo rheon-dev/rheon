@@ -1650,6 +1650,41 @@ functions or window operators, outside the `Moves:` grammar.
   loads, saves the same bytes and is told, as the other refusals a load
   spares. No output of a bank that is built moves.
 
+- **A state saved by 2.1.0 or earlier from a clocked spec with an `embargo`
+  and the breaks, specification or robust-SE diagnostics loads again**
+  (review 2026-12-11, HSP-01). Since the diagnostics read a clocked
+  `embargo` as the target's horizon (`horizon_span`, above), such a spec
+  builds its accumulators in their form on the clock, and a file saved
+  before, whose accumulators read no horizon there, was refused as
+  damaged; one with `emit_arch_lm` or `emit_white`, which a horizon on the
+  clock refuses, was refused by the spec check. The load now pins the
+  horizon the file was saved under, `horizon_span=0`, on each spec with a
+  clock, an `embargo`, no `horizon_rows` or `horizon_span`, and
+  `emit_breaks`, `emit_specification`, `emit_robust_se` (without
+  `robust_se_lags`), `emit_arch_lm`, `emit_white` or `emit_spiegelhalter`,
+  where the file is of a release, or of an unreleased build before
+  `horizon_span` (told by its accumulators holding no form on the clock).
+  A notice says so once a spec. The state goes on to the bit as it would
+  have, and saves the pin, so it loads again under the spec it was written
+  with. To read the horizon, build a new bank and fit it on the input. A
+  file whose accumulators hold the clock forms, or whose spec has none of
+  those readers, loads as before. No output moves, but for one
+  combination: a 2.1.0 file (or an unreleased schema-73 one) of such a spec
+  with `emit_calibration` on, whose calibration read the `embargo` as a
+  horizon on the clock in 2.1.0 already, is not pinned, since the pin
+  would take that horizon from the calibration. It keeps the horizon; the
+  calibration, the fit and every other sum go on as saved, and the readers
+  the horizon moved restart at the load, empty, on the clock, as a new
+  group's: the breaks' long-run factor (`cusum_*`, `cusum_sq_*`,
+  `break_wald_*`), Breusch and Pagan's and RESET's variances and Ljung and
+  Box's lags (`breusch_pagan_*`, `ramsey_reset_*`, `ljung_box_*`), and the
+  robust sandwich's lags on the clock (`se_coef_hac`). A notice names
+  them. Such a file that also has `emit_arch_lm`, `emit_white` or
+  `emit_spiegelhalter`, which no horizon carries, is refused with the
+  cause and the remedy (build again without them, or with
+  `horizon_span=0`). A file from a release before 2.1.0, whose calibration
+  read no horizon, is pinned as above.
+
 - **`check_lookahead` compares a spec without a clock in row order.** Such
   a spec's clock counts each group's rows, so its `scored_clock` is a row's
   index in its group, and the check compared a moved row of one group with

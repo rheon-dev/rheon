@@ -621,6 +621,13 @@ impl Sandwich {
         }
     }
 
+    /// Take `fresh`'s lag part on the clock, empty, where this sandwich,
+    /// saved before its horizon on the clock was read, has none: its sums
+    /// go on, and the lags on the clock are folded from the next row.
+    pub fn adopt_clock(&mut self, fresh: &Self) {
+        self.clock = fresh.clock.as_ref().map(|c| Box::new(c.emptied()));
+    }
+
     /// An empty sandwich of this one's settings: its members, its lags of
     /// rows or of the clock.
     pub fn emptied(&self) -> Self {

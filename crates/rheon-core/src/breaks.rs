@@ -211,6 +211,15 @@ impl Breaks {
         out
     }
 
+    /// Take `fresh`'s empty clock ring, a set built under a horizon on the
+    /// clock, where this one, saved before that horizon was read, has none:
+    /// the long-run factor restarts on it, and every other sum goes on.
+    pub fn adopt_clock(&mut self, fresh: &Self) {
+        self.lags = fresh.lags;
+        self.clock = fresh.clock.clone();
+        self.restart_factor();
+    }
+
     /// The clock ring, under a horizon on the clock.
     pub fn clock(&self) -> Option<&crate::ClockKernel> {
         self.clock.as_deref()

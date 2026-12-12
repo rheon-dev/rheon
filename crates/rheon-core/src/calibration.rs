@@ -97,6 +97,12 @@ impl Default for Calibration {
 }
 
 impl Calibration {
+    /// Whether it holds the clock-duration accumulator: a state of a clocked
+    /// `embargo` saved by a release that read the embargo on the clock.
+    pub fn holds_clock(&self) -> bool {
+        self.clock_hac.is_some()
+    }
+
     pub fn new() -> Self {
         Self::with_lags(0)
     }
@@ -437,6 +443,12 @@ impl Serialize for Coverage {
 }
 
 impl Coverage {
+    /// Whether it holds the clock-duration accumulator, as
+    /// [`Calibration::holds_clock`].
+    pub fn holds_clock(&self) -> bool {
+        self.clock_hac.is_some()
+    }
+
     /// An empty coverage of the `q`-th quantile at `lags` Newey-West lags.
     pub fn new(q: f64, lags: usize) -> Self {
         Self {
