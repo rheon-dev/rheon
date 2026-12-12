@@ -760,6 +760,21 @@ for _name in PIT_SEEDED:
     )
 
 
+#: Rule 5's sixty-third exception (the user's, 2026-12-11; PLAN 596, the long-run factor): under a
+#: horizon (`horizon_rows`, or an `embargo` on a clock) the breaks' long-run
+#: factor is the ratio of a Bartlett kernel over its own lag 0, of the terms
+#: less their projection on the CUSUM's weights, kept at four times the
+#: breaks' memory and read through its Kish size; a kept factor restarts at
+#: the load. No spec of the workload has `emit_breaks` under a horizon, so no
+#: released file reaches it (`test_no_released_file_reaches_the_factor`), and
+#: the fields it would move are `PIT_SEEDED`'s anyway.
+FACTOR_RESTARTED: frozenset[str] = frozenset(
+    name
+    for name, _, kw, _ in probe.WORKLOAD
+    if kw.get("emit_breaks") and (kw.get("horizon_rows") or kw.get("embargo"))
+)
+
+
 def _pit_seeded(
     mine: pl.DataFrame, want: pl.DataFrame
 ) -> tuple[pl.DataFrame, pl.DataFrame, list[str]]:
@@ -1889,6 +1904,14 @@ def test_a_young_field_parts_only_as_the_same_sum_at_a_younger_share():
     explained, bad = _young_rows(got, rel, 0.5)
     assert explained.tolist() == [False, True, True, False, False, False, False, False]
     assert bad.tolist() == [False, False, False, True, True, True, True, True]
+
+
+def test_no_released_file_reaches_the_factor():
+    """Rule 5's sixty-third exception restarts the breaks' factor of a file
+    with `emit_breaks` under a horizon. The workload holds none: a spec that
+    adds one must be held here as `PIT_SEEDED`'s are, the three fields a
+    number wherever the release's is."""
+    assert not FACTOR_RESTARTED, sorted(FACTOR_RESTARTED)
 
 
 def test_every_declared_move_names_a_spec_and_a_release():

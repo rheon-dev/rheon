@@ -132,7 +132,11 @@ impl Spec {
             0
         };
         let breaks = if self.breaks_clock().is_some() {
-            n.saturating_mul(rheon_core::ClockKernel::bytes_for(0, 3, false))
+            n.saturating_mul(rheon_core::ClockKernel::bytes_for(
+                0,
+                rheon_core::factor_width(self.quantile_level().is_some()),
+                false,
+            ))
         } else {
             0
         };

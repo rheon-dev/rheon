@@ -364,6 +364,8 @@ use rheon_core::{MIN_SCHEMA_VERSION, ModelState, SCHEMA_VERSION, State};
 /// Also (PLAN 690): `t`'s lattice `TState::info`, absent from every kept 72
 /// state; frozen in `dist_fit_t_resolution`.
 ///
+/// 73 kept since 74 (the bank's breaks): no model moved, each to the bit.
+///
 /// The kept schemas, each a `v<N>/` directory found beside the current set.
 fn previous() -> Vec<u32> {
     frozen::PREVIOUS_SETS.iter().map(|(s, _)| *s).collect()
@@ -1567,6 +1569,7 @@ const KEPT_COUNTS: &[(u32, usize)] = &[
     (70, 86),
     (71, 96),
     (72, 310),
+    (73, 345),
 ];
 
 /// The names one set holds that the next does not, each set given as a

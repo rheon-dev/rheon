@@ -219,7 +219,8 @@ pub use audit::{
 pub use bandit::{BANDIT_MAX_STATE_BYTES, Bandit, BanditCfg, BanditPolicy};
 pub use bocpd::{Bocpd, BocpdCfg, BocpdCfgExtras, BocpdEmission, neg_binomial_hazard};
 pub use breaks::{
-    Breaks, TwinFit, cusum_null, cusum_null_at, cusum_null_window, cusum_sq_null_at, slow_factor,
+    Breaks, TwinFit, cusum_null, cusum_null_at, cusum_null_window, cusum_sq_null_at, factor_width,
+    slow_factor, wald_on_chi2,
 };
 pub use calibration::{
     CLOCK_COVERAGE_HAC_ENTRY_BYTES, CLOCK_COVERAGE_HAC_FIXED_BYTES, CLOCK_HAC_ENTRY_BYTES,
@@ -1328,7 +1329,22 @@ pub use window::{
 ///   another's not) marked `plain_nb`, scored by the plain Gaussian until
 ///   its observers start again. The form with nonzero statistics is the
 ///   case `hoeffding_tree_classifier_sparse`.
-pub const SCHEMA_VERSION: u32 = 73;
+/// - 74 (2026-12-11, PLAN 596, the long-run factor; rule 5's sixty-third exception): under
+///   `emit_breaks` with a horizon, the breaks' long-run factor is kept as
+///   the ratio of the terms less their projection on the CUSUM's weights,
+///   at four times the breaks' memory, over each group's weights (`fw`)
+///   and each channel's sums (`fs`), with a ring of each row's weight and
+///   scores (`fring`, or the clock ring's entries, whose own lag sum is
+///   gone) and on a quantile fit the residuals' `Σ ω z` (`zz`), where 73
+///   kept Newey and West's lag products of the raw terms (`p1`, `p2`, `pz`,
+///   `g1`, `gz`, `ring1`, `ring2`, `ringz`, and the clock ring's `lagged`).
+///   A bank file of 73 or earlier loads with the factor's sums and ring
+///   restarted, every other sum going on: the old products were of other
+///   terms at another memory, and are not read under the new meaning. A
+///   state without a horizon has none of these fields and loads, goes on
+///   and re-saves to the bit. Schema 73's fixtures are kept
+///   (`tests/state_fixtures/v73/`).
+pub const SCHEMA_VERSION: u32 = 74;
 
 /// The default solve cadence of `ewridge`, `lasso`, `huber` and `quantile`
 /// (docs/PLAN.md task 115 (b)): a solve once the weight learned since the last

@@ -127,14 +127,21 @@ def _kernel(t: np.ndarray, bandwidth: float) -> np.ndarray:
 
 
 def test_the_cusums_ring_is_the_double_sum_over_stamps():
-    """Run once with unit weights, the CUSUM is ``Σ z / sqrt(n f)``, ``f = 1 +
-    Σ_{s≠t} K((p_t − p_s)/B) z_s z_t / n``, and the CUSUM of squares the
-    same of ``z² − 1`` over ``(β* − 1) n``, ``β*`` the scale-free kurtosis
-    ``mean(z⁴) / mean(z²)²`` corrected by ``(n + 2) / n`` and shrunk to 3 at
-    ``δ = min(1, V / (β̂ − 3)²)``, ``V = 24 (n − 1) / ((n + 4)(n + 6))``,
+    """Run once with unit weights, the CUSUM is ``Σ z / sqrt(n f)`` read
+    through Student's t at ``ν``, ``f`` the long-run factor of the terms
+    less their mean (their projection on the CUSUM's unit weights), ``e =
+    z − mean(z)``: ``f = (1 + e'Ke / e'e) / φ``, ``K`` the kernel in time
+    ``K((p_t − p_s)/B)`` off the diagonal, ``φ = 1 − 1'K1 / (n² − n)`` its
+    exact mean on independent terms and ``ν = φ n² / (1'K∘K1)``, the Kish
+    size of the kernel's pairs. The CUSUM of squares is the same of ``u =
+    z² − 1`` over ``(β* − 1) n``, ``β*`` the scale-free kurtosis
+    ``mean(z⁴) / mean(z²)²`` corrected by ``(n + 2) / n`` and shrunk to 3
+    at ``δ = min(1, V / (β̂ − 3)²)``, ``V = 24 (n − 1) / ((n + 4)(n + 6))``,
     every row scored before the one read: no library computes a kernel in
     time on raw stamps, so the definition's double sum, in numpy, is the
-    oracle."""
+    oracle, and scipy reads ``t`` onto the normal's scale."""
+    from scipy import stats
+
     df = _irregular(700, 5)
     h = 1.5
     spec = rp.spec.ewridge(
@@ -150,19 +157,29 @@ def test_the_cusums_ring_is_the_double_sum_over_stamps():
     )
     out = _run(df, spec)
     t, z = df["t"].to_numpy(), out["studentized_y"].to_numpy()
+
+    def through_t(x: float, nu: float) -> float:
+        return float(np.sign(x) * stats.norm.isf(stats.t.sf(abs(x), nu)))
+
     for r in (200, 450, 699):
         keep = np.isfinite(z[:r])
         zz, k = z[:r][keep], _kernel(t[:r][keep], 2 * h)
         n = len(zz)
-        cusum = zz.sum() / np.sqrt(n * (1 + zz @ k @ zz / n))
+        phi = 1.0 - k.sum() / (n * n - n)
+        nu = phi * n * n / (k * k).sum()
+
+        def factor(x: np.ndarray, k: np.ndarray = k, phi: float = phi) -> float:
+            e = x - x.mean()
+            return float((1.0 + e @ k @ e / (e @ e)) / phi)
+
+        cusum = through_t(zz.sum() / np.sqrt(n * factor(zz)), nu)
         u = zz**2 - 1
         beta = np.mean(zz**4) / np.mean(zz**2) ** 2 * (n + 2) / n
         v = 24.0 * (n - 1) / ((n + 4) * (n + 6))
         excess = 2.0 + (1.0 - min(1.0, v / (beta - 3.0) ** 2)) * (beta - 3.0)
-        cusum_sq = (np.sum(zz**2) - n) / np.sqrt(excess * n + u @ k @ u)
-        # Measured 2026-12-11: 7e-15 relative at most.
-        np.testing.assert_allclose(out["cusum_y"][r], cusum, rtol=1e-12)
-        np.testing.assert_allclose(out["cusum_sq_y"][r], cusum_sq, rtol=1e-12)
+        cusum_sq = through_t(u.sum() / np.sqrt(excess * n * factor(u)), nu)
+        np.testing.assert_allclose(out["cusum_y"][r], cusum, rtol=1e-9)
+        np.testing.assert_allclose(out["cusum_sq_y"][r], cusum_sq, rtol=1e-9)
 
 
 # --- the buckets: statsmodels' Newey-West over the per-bucket sums -------------
@@ -469,19 +486,26 @@ def _rejections(out: pl.DataFrame) -> dict[tuple[str, int], float]:
     return rates
 
 
-@pytest.mark.extended(reason="400 streams of 4,400 rows each, twice, 4 s at a load of 10")
+@pytest.mark.extended(reason="1,600 streams of 4,400 rows each, twice, 22 s at a load of 5")
 def test_the_kernel_in_time_holds_its_size_when_the_arrival_rate_changes_tenfold():
     """A horizon of 5 on the clock is 5 rows at the first rate and 50 at
     the second: ``horizon_rows`` at the mean count (28) reads too long a
     reach in the first regime and too short a one in the second, so the
-    CUSUMs reject well under 5% before and well over it after. The kernel
-    in time reads the same span in both, and its rates move by no more than
-    their noise across the change. Every rate stays inside 2-13%: a reach of
-    100 at 10 blocks of 2 * horizon per half-life leaves the HAC with few
+    CUSUMs reject under 5% before and over it after. The kernel in time
+    reads the same span in both, and its rates move by no more than their
+    noise across the change. Every rate stays inside 2-13%: a reach of 100
+    at 10 blocks of 2 * horizon per half-life leaves the HAC with few
     effective blocks, which over-rejects a little in both regimes alike.
-    Measured 2026-12-11 on this seed: the table in the CHANGELOG."""
+    Measured 2026-12-11 on this seed, under the breaks' long-run factor
+    read through its own degrees of freedom (PLAN 596, the long-run factor): the kernel in time
+    6.9% / 8.8% (`cusum`) and 7.4% / 7.3% (`cusum_sq`), `horizon_rows`
+    4.9% / 11.9% and 4.4% / 8.9%. That reading takes part of the rows
+    form's misreach as the factor's own uncertainty, so its `cusum_sq`
+    moves by less than it did (2.5% / 13.0% on 400 streams before); on
+    400 streams a rate's noise is about 1.4 points, so the test reads
+    1,600."""
     h, hl = 5.0, 50.0
-    df = _tenfold(400, 400.0, h, 538)
+    df = _tenfold(1600, 400.0, h, 538)
     kw = dict(
         targets=["y"],
         features=["x0"],
@@ -504,6 +528,6 @@ def test_the_kernel_in_time_holds_its_size_when_the_arrival_rate_changes_tenfold
         rows = _rejections(_run(df, rp.spec.ewridge("m", horizon_rows=28, **kw)))
     for (name, r), rate in clock.items():
         assert 0.02 <= rate <= 0.13, (name, r, rate)
-    for name in ("cusum", "cusum_sq"):
-        assert abs(clock[(name, 1)] - clock[(name, 0)]) < 0.04, name
-        assert rows[(name, 1)] - rows[(name, 0)] > 0.06, (name, rows)
+    for name, reach in (("cusum", 0.05), ("cusum_sq", 0.03)):
+        assert abs(clock[(name, 1)] - clock[(name, 0)]) < 0.03, (name, clock)
+        assert rows[(name, 1)] - rows[(name, 0)] > reach, (name, rows)

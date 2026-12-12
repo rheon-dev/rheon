@@ -254,8 +254,10 @@ fn without_shrinkage_every_output_and_state_byte_is_as_before() {
         // 670's follow-up: a window snapshotted every second row writes the
         // newest learned row's stamp while it is past the newest snapshot's,
         // no output and no other byte moved (with it never written the old
-        // hash returns); was 271759ce322c3ae1.
-        "02d43fb11cb624c5",
+        // hash returns); was 271759ce322c3ae1. Then by schema 74 (PLAN
+        // 596, the long-run factor), the version every state carries, no byte of the model's own
+        // moved; was 02d43fb11cb624c5.
+        "b4ffa06be3e7d8c5",
         "ew_cov without shrinkage moved"
     );
 }
@@ -353,8 +355,9 @@ fn without_shrinkage_every_classifier_state_byte_is_as_before() {
         // `ew_cov`'s above; was d8a441ad73bdcfa4. Then by schema 73, as
         // above; was 1d154b619d1ad091. Then by PLAN 688, as above; was
         // 3168141e76131d37. Then by PLAN 670's follow-up, as above; was
-        // 336db2561b44a0ec.
-        "ff4763167afc45c4",
+        // 336db2561b44a0ec. Then by schema 74, as above; was
+        // ff4763167afc45c4.
+        "e169ad8a56c430be",
         "ew_class without shrinkage moved"
     );
 }

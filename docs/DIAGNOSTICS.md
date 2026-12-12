@@ -445,8 +445,8 @@ Because `e` is out-of-sample, the sandwich includes estimation error omitted by 
 |---|---|
 | `se_coef_hac` | defaults to `2h` lags |
 | `calibration_wald` | Newey-West Wald test of `a = 0, b = 1` over `2h` lags using null residual `y − pred` |
-| `cusum`, `cusum_sq` | scales each sum by Bartlett long-run variance over `2h` lags |
-| `break_wald` | scales noise variance by the long-run to short-run variance ratio of studentized residuals |
+| `cusum`, `cusum_sq` | scales each sum by its terms' long-run factor over `2h` lags and reads it through Student's t at the factor's degrees of freedom (below) |
+| `break_wald` | scales noise variance by the studentized residuals' long-run factor and reads it through `F(k, ν)`, mapped onto `chi2(k)` |
 | `ljung_box` | shifts tested lags to `h` through `h + L − 1` against Bartlett covariance past `MA(h − 1)` |
 | `breusch_pagan`, `ramsey_reset` | Newey-West Wald test over `2h` lags using each test's null residual |
 
@@ -458,9 +458,17 @@ Because `e` is out-of-sample, the sandwich includes estimation error omitted by 
 | `breusch_pagan` | `(k + 1)²` |
 | `ramsey_reset` | 16 |
 | `calibration_wald` | 4 |
-| `cusum`, `cusum_sq` | 2 each |
+| `cusum`, `cusum_sq`, `break_wald` | 3, and 12 sums whatever the lags (5 and 21 on a `quantile` fit) |
 
 At 10 features, an un-capped 5,000-row embargo (10,000 lags) would consume ~21 MB per slot (9.7 MB each for `se_coef_hac` and `breusch_pagan`). The 64-lag automatic cap covers up to a 32-row horizon and emits a `ReadinessWarning` above that. Explicit `horizon_rows` applies the full `2h` lags without capping, and `robust_se_lags` overrides `se_coef_hac` lags independently.
+
+**How the breaks read their long-run factor.** Under a horizon the CUSUM's terms are correlated, so its sum's variance is `f` times what independent terms would give. `f` is estimated as the ratio of a Bartlett kernel's lag products to the same terms' own lag 0, `f = (1 + 2 B / G) / φ`, which cannot fall to 0 or below and is at most `L + 1`. Three choices make it right in size:
+
+- **The terms are centered first**, on their projection onto the CUSUM's own weights, `e = t − ω Σωt / Σω²`. That removes exactly the part of the terms the CUSUM tests, so a level shift does not inflate its own denominator; without it a shift lifted `f` as fast as the sum, and the CUSUM never passed its boundary. Centering biases the ratio down by a known amount `φ` (its exact mean on independent terms, from the weights alone), which is divided out.
+- **The lag sums are kept at four times the breaks' memory**, as `cusum_sq`'s scale is, so the factor's own noise is a quarter of what the memory would give. Each pair is aged at the breaks' memory, so the kernel still reads the correlations the CUSUM's weights see.
+- **The statistic is read through the factor's own uncertainty**: `cusum` and `cusum_sq` through Student's t, `break_wald` through `F(k, ν)` mapped onto `chi2(k)`'s scale, at `ν = φ N² / (2Q)`, the Kish size of the kernel's pairs. A young factor, or one over many lags at a short memory, has few degrees of freedom and reads as little evidence; as it fills, the reading comes to the normal one.
+
+The fields are null only where `φ`, the centered lag 0 or `ν` is not above 0: on the first rows of a stream, or after a reset. On quiet simulated streams, 1,000 to 2,000 at each setting, read 24 to 26 half-lives in, `|cusum| > 1.96` held 4.0% to 5.5% with no overlap (half-lives 9 to 200, 4 to 20 lags). Under overlaps whose true factor is 2 to 10 it held 4.1% to 6.9%. On a clock at exponential gaps and uneven weights the same two figures were 4.0% to 4.8% and 4.7% to 6.6%. The earlier form, the null's lag 0 beside raw lag products at the breaks' own memory, held 0.3% to 6.8% on the same settings, and a level shift lifted its factor as fast as its sum. Now a 1 sd shift passes 3 within 100 rows in 72% (half-life 20 under 20 lags) to 100% (half-life 20 under 4) of streams, where the earlier form passed in 0% to 99%. What remains above 5% under an overlap is Bartlett's: its triangle reaches 0 at `2h`, so it reads a little under a long-run variance that decays to 0 at `h`.
 
 ### The horizon on a clock
 
@@ -468,7 +476,7 @@ A count of lags reads a span of the clock only while rows come at one rate. Wher
 
 | diagnostic | on a clock under `horizon_span = H` | state per slot |
 |---|---|---|
-| `cusum`, `cusum_sq`, `break_wald` | `Σ_{s<t} K((p_t − p_s)/B) u_s u_t`, exactly, from a ring of the rows inside `B` | `32 + 8 · 3` bytes a row inside `B` |
+| `cusum`, `cusum_sq`, `break_wald` | `Σ_{s<t} K((p_t − p_s)/B) u_s u_t`, exactly, from a ring of the rows inside `B` | `32 + 8 · 3` bytes a row inside `B` (`32 + 8 · 5` on a `quantile` fit) |
 | `ramsey_reset` | the same sum of the score's outer products, exactly | `32 + 8 · 4` bytes a row inside `B` |
 | `se_coef_hac`, `breusch_pagan` | the scores summed in `M = 64` buckets of `B / M` from the first scored row; two buckets `j` apart weigh `1 − j / M` | `8 · (M (k + 1) + (k + 1)²)` bytes, whatever the rate |
 | `arch_lm`, `white`, `spiegelhalter` | refused: each reads its residuals as independent in the order scored, which overlapping targets are not | |
@@ -478,27 +486,27 @@ The exact rings grow with the rows inside `B`, so they count against `max_state_
 
 On a unit clock `horizon_span = H` reads lag `l` at `1 − l / (2H)`: Newey and West's weight at `2H − 1` lags. That is one fewer than the `2H` that `horizon_rows = H` reads, since the triangle in time reaches 0 at `B` itself. `resid_autocorr_lag`, `ljung_box_lags` and `arch_lm_lags` stay counts of rows on a clock: each test's null is about the order scored, which holds on any clock.
 
-On 400 clean streams of an Ornstein-Uhlenbeck feature and a target summing the next 5 of the clock, with rows at rate 1 for 400 and then at rate 10 for 400 (`half_life=50`), the share of streams rejecting at 5% at each regime's end:
+On 1,600 clean streams of an Ornstein-Uhlenbeck feature and a target summing the next 5 of the clock, with rows at rate 1 for 400 and then at rate 10 for 400 (`half_life=50`), the share of streams rejecting at 5% at each regime's end:
 
 | test | kernel in time, rate 1 / rate 10 | `horizon_rows=28`, rate 1 / rate 10 |
 |---|---|---|
-| `t` of `se_coef_hac` | 8.5% / 6.8% | 11.5% / 10.8% |
-| `cusum` | 7.5% / 9.3% | 3.8% / 14.0% |
-| `cusum_sq` | 9.8% / 10.3% | 2.5% / 13.0% |
-| `breusch_pagan` | 4.3% / 5.5% | 3.5% / 8.0% |
-| `ramsey_reset` | 7.3% / 5.5% | 8.8% / 10.0% |
+| `t` of `se_coef_hac` | 10.1% / 7.6% | 12.1% / 10.1% |
+| `cusum` | 6.9% / 8.8% | 4.9% / 11.9% |
+| `cusum_sq` | 7.4% / 7.3% | 4.4% / 8.9% |
+| `breusch_pagan` | 4.2% / 4.6% | 2.7% / 6.8% |
+| `ramsey_reset` | 6.2% / 6.5% | 7.0% / 10.9% |
 
 The rows form's reach is right on average and wrong in each regime. The kernel in time holds across the change; what remains above 5% is the HAC's few effective blocks of `B` inside a half-life of 50, the same in both regimes.
 
-Across 30 clean 4,000-row streams of a 5-row forward target against two AR(1) features (rows 1,500–3,999, `half_life=200`), horizon adjustments brought 5% false-alarm rates back to nominal (`plain → horizon-adjusted`):
+Across 30 clean 4,000-row streams of a 5-row forward target against two AR(1) features (rows 1,500–3,999, `half_life=200`), horizon adjustments brought 5% false-alarm rates back near nominal (`plain → horizon-adjusted`):
 
 | AR(1) persistence | `breusch_pagan` | `ramsey_reset` | `calibration_wald` | `cusum` | `cusum_sq` | `break_wald` |
 |---|---:|---:|---:|---:|---:|---:|
-| AR 0.5 | 20.6% → 4.0% | 10.1% → 3.1% | 7.9% → 0.0% | 23.6% → 7.6% | 12.7% → 6.2% | 47.6% → 2.5% |
-| AR 0.8 | 28.0% → 4.3% | 22.4% → 3.9% | 11.7% → 0.1% | 23.1% → 7.4% | 14.0% → 8.2% | 56.4% → 4.4% |
-| AR 0.95 | 37.9% → 4.7% | 39.2% → 5.2% | 18.6% → 0.0% | 24.9% → 8.1% | 14.7% → 7.1% | 62.5% → 4.7% |
+| AR 0.5 | 20.6% → 4.0% | 10.1% → 3.1% | 7.9% → 0.0% | 38.8% → 8.2% | 32.8% → 7.9% | 42.8% → 2.5% |
+| AR 0.8 | 28.0% → 4.3% | 22.4% → 3.9% | 11.7% → 0.1% | 38.4% → 8.1% | 32.7% → 7.9% | 56.9% → 4.1% |
+| AR 0.95 | 37.9% → 4.7% | 39.2% → 5.2% | 18.6% → 0.0% | 39.1% → 8.5% | 32.7% → 7.8% | 65.1% → 6.2% |
 
-Run once (`inf`), plain forms rejected on 5% to 68% versus 2.1% to 13.2% with horizon adjustment (Newey-West slightly underestimates variance over a few thousand persistent rows). At a 10-row horizon, finite-memory forms ranged from `0.0%` to `8.4%`. `break_wald`'s factor is exact for persistent features and conservative for independent ones (`1.1%` to `2.1%`). `cusum` and `cusum_sq` sit at `6%` to `9%` because `2h` Bartlett weights slightly under-weight long-run variance, while finite-memory calibration stays low due to fit absorption ([Is it scaled right?](#is-it-scaled-right)).
+Run once (`inf`), plain forms rejected on 5% to 68% versus 2.1% to 13.2% with horizon adjustment (Newey-West slightly underestimates variance over a few thousand persistent rows). At a 10-row horizon, finite-memory forms ranged from `0.0%` to `8.5%`. `break_wald`'s factor is near exact for persistent features and conservative for independent ones. `cusum` and `cusum_sq` sit at `8%` for two reasons. Bartlett's weights at `2h` lags read a little under the long-run variance of a 5-row overlap: the triangle reaches 0 at `2h`, the overlap's correlation at `h`. And their factor is young here, a quarter of the way into its memory's four half-lives. On independent features and longer streams they sit at 5% to 7% under overlaps of 2 to 10 rows. Finite-memory calibration stays low due to fit absorption ([Is it scaled right?](#is-it-scaled-right)).
 
 On an `h`-row forward target against a persistent feature, true coefficient spread reached `2.1` to `2.3×` naive `se_coef` at `h = 5` and `3.1` to `4.2×` at `h = 20`. `se_coef_hac` captured `83%` to `97%` of true spread at `L = h` and `90%` to `104%` at the default `L = 2h`. See [Check a coefficient's standard error](how-to/check-standard-errors.md) for a side-by-side benchmark across 100 null streams.
 

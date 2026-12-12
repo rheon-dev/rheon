@@ -102,10 +102,14 @@ use serde::{Deserialize, Serialize};
 
 use crate::solve::{KEPT_ORDER, Solves, solve_in};
 
+mod factor;
+#[cfg(test)]
+mod factor_tests;
 mod pit;
 #[cfg(test)]
 mod pit_tests;
 
+pub use factor::{factor_width, wald_on_chi2};
 pub use pit::{shrunk_excess, slow_kish, t_as_normal};
 
 /// The CUSUM and CUSUM of squares of one slot's studentized residuals, and
@@ -134,20 +138,9 @@ pub struct Breaks {
     v1: f64,
     v2: f64,
     vq: f64,
-    /// Under a horizon, Newey and West's lags `L`, and per lag the products
-    /// `P1_l` and `P2_l` (module docs); 0 and empty without one.
+    /// Under a horizon, Newey and West's lags `L`; 0 without one.
     #[serde(default, skip_serializing_if = "is_zero")]
     lags: usize,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    p1: Vec<f64>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    p2: Vec<f64>,
-    /// The last `L` scored rows' `ω z` and `ω (z² − 1)` at their present
-    /// weights, newest first.
-    #[serde(default, skip_serializing_if = "VecDeque::is_empty")]
-    ring1: VecDeque<f64>,
-    #[serde(default, skip_serializing_if = "VecDeque::is_empty")]
-    ring2: VecDeque<f64>,
     /// On a quantile fit the CUSUM sums each row's standardized indicator
     /// `(1{y < pred} − q) / sqrt(q (1 − q))` (task 232 (6)), and `c2` is its
     /// `Σ ω²`; `false` and 0 otherwise.
@@ -155,31 +148,27 @@ pub struct Breaks {
     indicator: bool,
     #[serde(default)]
     c2: f64,
-    /// On a quantile fit under a horizon, the lag products `P1_l` of the
-    /// studentized residuals' `ω z` and their ring, which `P1` and `ring1`
-    /// then hold of the indicators: `break_wald`'s noise is the residuals'
-    /// (review round 7, A-2; [`Self::long_run_residuals`]). Empty
-    /// otherwise.
+    /// Under a horizon, the long-run factor's sums ([`factor`]): each
+    /// group's `N`, `Q`, `D`, `Y`, and each channel's `G`, `B`, `H`, `X`;
+    /// empty without one.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pz: Vec<f64>,
+    fw: Vec<f64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    fs: Vec<f64>,
+    /// Under a horizon of rows, the last `L` folded rows' entries (each
+    /// group's weight, then its channels' scores, at their present weights),
+    /// newest first; on the clock the clock ring holds them.
     #[serde(default, skip_serializing_if = "VecDeque::is_empty")]
-    ringz: VecDeque<f64>,
-    /// Under a horizon, the CUSUM's terms' empirical lag 0, `Σ (ω t)²` (`t`
-    /// the studentized residual, or on a quantile fit the indicator), and on
-    /// a quantile fit the studentized residuals' `Σ (ω z)²` beside it: the
-    /// long-run variance's lag 0, which keeps it positive (module docs).
-    /// `None` without a horizon, and in a state saved before it, which is
-    /// read at the null's `Σ ω²` until its next row (rule 5's thirty-first
-    /// exception).
+    fring: VecDeque<f64>,
+    /// On a quantile fit under a horizon, the studentized residuals' `Σ ω
+    /// z`, which `break_wald`'s factor is centred on (`Z1` holds the
+    /// indicators'). `None` otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    g1: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    gz: Option<f64>,
-    /// Under a horizon on the clock, the Bartlett kernel in time over the
-    /// three channels `ω t`, `ω (z² − 1)` and, on a quantile fit, `ω z`: its
-    /// lag sums stand where `Σ_l (1 − l/(L+1)) P_l` stands under a horizon of
-    /// rows (module docs, [`crate::ClockKernel`]). Absent otherwise, which
-    /// writes nothing of it.
+    zz: Option<f64>,
+    /// Under a horizon on the clock, the ring of the rows inside the
+    /// bandwidth, each held as the rows form's entry ([`factor`]), weighed
+    /// by the Bartlett kernel in time ([`crate::ClockKernel`]). Absent
+    /// otherwise, which writes nothing of it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     clock: Option<Box<crate::ClockKernel>>,
 }
@@ -196,30 +185,29 @@ impl Breaks {
     /// Sums whose denominators read Newey and West's `lags` lags (module
     /// docs), the plain forms at 0.
     pub fn with_lags(lags: usize) -> Self {
-        Self {
+        let mut out = Self {
             lags,
-            p1: vec![0.0; lags],
-            p2: vec![0.0; lags],
-            g1: (lags > 0).then_some(0.0),
             ..Self::default()
-        }
+        };
+        out.restart_factor();
+        out
     }
 
     /// Sums whose denominators read the Bartlett kernel in time at
     /// bandwidth `bandwidth` (`2 H` for a look-ahead `H` of clock;
     /// `bandwidth_ns` its exact nanoseconds), its ring held to `cap_bytes`.
     pub fn with_clock(bandwidth: f64, bandwidth_ns: Option<i128>, cap_bytes: u64) -> Self {
-        Self {
-            g1: Some(0.0),
-            clock: Some(Box::new(crate::ClockKernel::new(
+        let mut out = Self {
+            clock: Some(Box::new(crate::ClockKernel::ring_only(
                 bandwidth,
                 bandwidth_ns,
-                3,
-                false,
+                factor::factor_width(false),
                 cap_bytes,
             ))),
             ..Self::default()
-        }
+        };
+        out.restart_factor();
+        out
     }
 
     /// The clock ring, under a horizon on the clock.
@@ -246,93 +234,103 @@ impl Breaks {
     }
 
     /// The same, whose CUSUM sums a quantile fit's indicators where `on`
-    /// (task 232 (6)); under lags it then keeps the residuals' lag products
-    /// beside the indicators' (review round 7, A-2).
+    /// (task 232 (6)); under a horizon the long-run factor then keeps the
+    /// studentized residuals' channel beside the indicators', for
+    /// `break_wald` (review round 7, A-2).
     pub fn with_indicator(mut self, on: bool) -> Self {
         self.indicator = on;
-        let kept = if on { self.lags } else { 0 };
-        self.pz = vec![0.0; kept];
-        self.ringz.clear();
-        self.gz = (on && self.keeps_lags()).then_some(0.0);
+        self.restart_factor();
         self
     }
 
-    /// The CUSUM's terms' lag 0: the kept sum, or in a state saved before it
-    /// was kept the null's, `Σ ω²` of the terms (a studentized residual or a
-    /// standardized indicator has variance 1 under the null).
-    fn lag0(&self) -> f64 {
-        self.g1.unwrap_or_else(|| self.cusum_s2())
-    }
-
-    /// The studentized residuals' lag 0, on a quantile fit: the kept sum, or
-    /// the null's `Σ ω²`.
-    fn lag0_residuals(&self) -> f64 {
-        self.gz.unwrap_or(self.s2)
-    }
-
-    /// A state saved before the lag 0 was kept starts it at the null's, as
-    /// it is read until then: from here it decays as `Σ ω²` does and takes
-    /// each row's own square, so the seed's share fades with the horizon's
-    /// weight (rule 5's thirty-first exception).
-    fn seed_lag0(&mut self) {
-        if self.lags > 0 && self.g1.is_none() {
-            self.g1 = Some(self.cusum_s2());
+    /// The long-run factor's sums and ring at 0 and empty, shaped for the
+    /// horizon and the fit: a fresh accumulator's, and a state's saved
+    /// before the factor was kept, whose lag products were of other terms
+    /// and are not read under this meaning (rule 5's sixty-third
+    /// exception). Every other sum goes on. The clock ring keeps its place
+    /// on the clock. Nothing without a horizon.
+    pub fn restart_factor(&mut self) {
+        let lay = factor::layout(self.indicator);
+        if !self.keeps_lags() {
+            self.fw.clear();
+            self.fs.clear();
+            self.fring.clear();
+            self.zz = None;
+            return;
         }
-        if self.residual_lags() > 0 && self.gz.is_none() {
-            self.gz = Some(self.s2);
+        self.fw = vec![0.0; lay.groups.len() * factor::GROUP_SUMS];
+        self.fs = vec![0.0; lay.channels.len() * factor::CHANNEL_SUMS];
+        self.fring.clear();
+        self.zz = self.indicator.then_some(0.0);
+        if let Some(c) = self.clock.as_deref_mut() {
+            c.restart_ring(lay.width);
         }
     }
 
-    /// The lags the residuals' own products are kept over: `lags` on a
-    /// quantile fit, 0 elsewhere, where `P1` is already the residuals'.
-    fn residual_lags(&self) -> usize {
-        if self.indicator { self.lags } else { 0 }
+    /// Whether the state holds a long-run factor where its horizon reads
+    /// one: a state saved before the factor was kept does not, and is
+    /// given one by [`Self::restart_factor`].
+    pub fn has_factor(&self) -> bool {
+        !self.keeps_lags() || !self.fw.is_empty()
     }
 
     /// Whether a restored accumulator can be read and folded at `lags`:
-    /// finite sums, the weights' and the squares' not negative, a product
-    /// per lag and no more scores than lags.
+    /// finite sums, the weights' and the squares' not negative, the
+    /// factor's sums shaped for the fit and no more entries than lags.
     pub fn has_shape(&self, lags: usize) -> bool {
-        self.clock.is_none() && self.sums_have_shape(lags)
+        self.clock.is_none()
+            && self.lags == lags
+            && self.fring.len() <= lags * factor::factor_width(self.indicator)
+            && self
+                .fring
+                .len()
+                .is_multiple_of(factor::factor_width(self.indicator))
+            && self.sums_have_shape()
     }
 
     /// Whether a restored accumulator can be read and folded under the
     /// kernel in time at `(bandwidth, bandwidth_ns)`; its cap is set after.
     pub fn has_shape_clock(&self, bandwidth: f64, bandwidth_ns: Option<i128>) -> bool {
-        self.g1.is_some()
-            && self.gz.is_some() == self.indicator
-            && self
-                .clock
-                .as_ref()
-                .is_some_and(|c| c.has_shape(bandwidth, bandwidth_ns, 3, false))
-            && self.sums_have_shape(0)
+        self.lags == 0
+            && self.fring.is_empty()
+            && self.clock.as_ref().is_some_and(|c| {
+                c.has_shape_ring(
+                    bandwidth,
+                    bandwidth_ns,
+                    factor::factor_width(self.indicator),
+                )
+            })
+            && self.sums_have_shape()
     }
 
-    fn sums_have_shape(&self, lags: usize) -> bool {
-        self.lags == lags
-            && self.p1.len() == lags
-            && self.p2.len() == lags
-            && self.ring1.len() <= lags
-            && self.ring2.len() <= lags
-            && self.pz.len() == self.residual_lags()
-            && self.ringz.len() <= self.residual_lags()
+    fn sums_have_shape(&self) -> bool {
+        let lay = factor::layout(self.indicator);
+        let factor_shaped = if self.keeps_lags() {
+            self.fw.len() == lay.groups.len() * factor::GROUP_SUMS
+                && self.fs.len() == lay.channels.len() * factor::CHANNEL_SUMS
+                && self.zz.is_some() == self.indicator
+                // `N`, `Q`, `D`, `Y` and each channel's `G` are sums of
+                // squares.
+                && self.fw.iter().all(|v| *v >= 0.0)
+                && self
+                    .fs
+                    .as_chunks::<{ factor::CHANNEL_SUMS }>()
+                    .0
+                    .iter()
+                    .all(|c| c[0] >= 0.0)
+        } else {
+            self.fw.is_empty() && self.fs.is_empty() && self.fring.is_empty() && self.zz.is_none()
+        };
+        factor_shaped
             && self.c2.is_finite()
             && self.c2 >= 0.0
-            && self
-                .g1
-                .is_none_or(|g| g.is_finite() && g >= 0.0 && self.keeps_lags())
-            && self
-                .gz
-                .is_none_or(|g| g.is_finite() && g >= 0.0 && self.indicator && self.keeps_lags())
             && self.z2s.is_none_or(|q| q.is_finite() && q >= 0.0)
+            && self.zz.is_none_or(f64::is_finite)
             && self
-                .p1
+                .fw
                 .iter()
-                .chain(&self.p2)
-                .chain(&self.ring1)
-                .chain(&self.ring2)
-                .chain(&self.pz)
-                .chain(&self.ringz)
+                .chain(&self.fs)
+                .chain(&self.fring)
                 .all(|v| v.is_finite())
             && [
                 self.s1, self.s2, self.z1, self.z2, self.z4, self.w4, self.v1, self.v2, self.vq,
@@ -349,13 +347,6 @@ impl Breaks {
     /// The clock moves on by a step whose decay is `lam`, with nothing
     /// scored.
     pub fn age(&mut self, lam: f64) {
-        self.seed_lag0();
-        if let Some(g) = self.g1.as_mut() {
-            *g *= lam * lam;
-        }
-        if let Some(g) = self.gz.as_mut() {
-            *g *= lam * lam;
-        }
         self.s1 *= lam;
         self.s2 *= lam * lam;
         self.z1 *= lam;
@@ -370,17 +361,13 @@ impl Breaks {
         self.v2 *= lam * lam;
         self.vq *= lam;
         self.c2 *= lam * lam;
-        let lam2 = lam * lam;
-        self.p1
-            .iter_mut()
-            .chain(&mut self.p2)
-            .chain(&mut self.pz)
-            .for_each(|v| *v *= lam2);
-        self.ring1
-            .iter_mut()
-            .chain(&mut self.ring2)
-            .chain(&mut self.ringz)
-            .for_each(|v| *v *= lam);
+        if let Some(z) = self.zz.as_mut() {
+            *z *= lam;
+        }
+        if !self.fw.is_empty() {
+            factor::age(&mut self.fw, &mut self.fs, lam);
+        }
+        self.fring.iter_mut().for_each(|v| *v *= lam);
         if let Some(c) = self.clock.as_deref_mut() {
             c.age(lam);
         }
@@ -389,9 +376,7 @@ impl Breaks {
     /// The rows behind this one are no longer adjacent to it -- a capped gap
     /// or a session change -- so none is a lag of the next.
     pub fn clear_lags(&mut self) {
-        self.ring1.clear();
-        self.ring2.clear();
-        self.ringz.clear();
+        self.fring.clear();
         if let Some(c) = self.clock.as_deref_mut() {
             c.clear_lags();
         }
@@ -484,17 +469,6 @@ impl Breaks {
             if self.indicator {
                 self.c2 += w * w;
             }
-            if self.lags > 0 {
-                let u1 = w * t;
-                if let Some(g) = self.g1.as_mut() {
-                    *g += u1 * u1;
-                }
-                for (l, b1) in self.ring1.iter().enumerate() {
-                    self.p1[l] += u1 * b1;
-                }
-                self.ring1.push_front(u1);
-                self.ring1.truncate(self.lags);
-            }
         }
         if let Some(z) = z {
             self.s1 += w;
@@ -503,63 +477,56 @@ impl Breaks {
             self.z4 += w_slow * z * z * z * z;
             *self.z2s.get_or_insert(self.w4) += w_slow * z * z;
             self.w4 += w_slow;
-            if self.lags > 0 {
-                let u2 = w * (z * z - 1.0);
-                for (l, b2) in self.ring2.iter().enumerate() {
-                    self.p2[l] += u2 * b2;
-                }
-                self.ring2.push_front(u2);
-                self.ring2.truncate(self.lags);
-            }
-            // On a quantile fit `P1` holds the indicators' products: the
-            // residuals' own, for `break_wald`, are kept beside them.
-            if self.residual_lags() > 0 {
-                let uz = w * z;
-                if let Some(g) = self.gz.as_mut() {
-                    *g += uz * uz;
-                }
-                for (l, bz) in self.ringz.iter().enumerate() {
-                    self.pz[l] += uz * bz;
-                }
-                self.ringz.push_front(uz);
-                self.ringz.truncate(self.lags);
+            if let Some(zz) = self.zz.as_mut() {
+                *zz += w * z;
             }
         }
-        if let Some(ring) = self.clock.as_deref_mut() {
-            let u1 = term.map_or(0.0, |t| w * t);
-            let u2 = z.map_or(0.0, |z| w * (z * z - 1.0));
-            let uz = if self.indicator {
-                z.map_or(0.0, |z| w * z)
-            } else {
-                0.0
-            };
-            if term.is_some() || z.is_some() {
-                if let Some(g) = self.g1.as_mut() {
-                    *g += u1 * u1;
-                }
-                if let Some(g) = self.gz.as_mut() {
-                    *g += uz * uz;
-                }
-                ring.fold(&[u1, u2, uz]);
-            }
+        if self.keeps_lags() && (term.is_some() || z.is_some()) {
+            self.fold_factor(w, term, z);
         }
         self.v1 += w;
         self.v2 += w * w;
         self.vq += w * v * v;
     }
 
-    /// The lag part of channel `c`'s long-run variance: the clock ring's
-    /// kernel-weighted sum, else Bartlett's over the rows' lag products
-    /// (`P1`, `P2`, `PZ` for `c` = 0, 1, 2).
-    fn lag_sum(&self, c: usize) -> f64 {
-        if let Some(ring) = &self.clock {
-            return ring.lagged()[c];
+    /// The row's entry into the long-run factor ([`factor`]): each group's
+    /// weight where it folds the row, each channel's score, the kernel's
+    /// pass over the ring before it, then the entry held.
+    fn fold_factor(&mut self, w: f64, term: Option<f64>, z: Option<f64>) {
+        let lay = factor::layout(self.indicator);
+        let mut e = [0.0; 5];
+        let sq = z.map_or(0.0, |z| w * (z * z - 1.0));
+        if self.indicator {
+            if let Some(t) = term {
+                e[0] = w;
+                e[1] = w * t;
+            }
+            if let Some(z) = z {
+                e[2] = w;
+                e[3] = sq;
+                e[4] = w * z;
+            }
+        } else if let Some(t) = term {
+            e[0] = w;
+            e[1] = w * t;
+            e[2] = sq;
         }
-        self.bartlett(match c {
-            0 => &self.p1,
-            1 => &self.p2,
-            _ => &self.pz,
-        })
+        let e = &e[..lay.width];
+        let pass = match self.clock.as_deref_mut() {
+            Some(ring) => {
+                let mut p = factor::Pass::new();
+                ring.weigh(|k, s| p.add(&lay, k, s));
+                p
+            }
+            None => factor::rows_pass(&lay, &self.fring, self.lags),
+        };
+        if !factor::fold(&lay, &mut self.fw, &mut self.fs, e, &pass) {
+            return;
+        }
+        match self.clock.as_deref_mut() {
+            Some(ring) => ring.push(e),
+            None => factor::rows_push(&mut self.fring, e, self.lags),
+        }
     }
 
     /// The CUSUM's `Σ ω²`: of the indicators on a quantile fit, else of the
@@ -568,73 +535,61 @@ impl Breaks {
         if self.indicator { self.c2 } else { self.s2 }
     }
 
-    /// `Σ_l (1 − l/(L+1)) P_l` over the lags: Bartlett's weights.
-    fn bartlett(&self, p: &[f64]) -> f64 {
-        let l1 = self.lags as f64 + 1.0;
-        p.iter()
-            .enumerate()
-            .map(|(l, v)| (1.0 - (l + 1) as f64 / l1) * v)
-            .sum()
+    /// The CUSUM's terms' long-run factor and its degrees of freedom, `(f,
+    /// ν)` ([`factor`]): the studentized residuals', or on a quantile fit
+    /// the indicators'. `None` without a horizon, and where the factor has
+    /// nothing to be read from.
+    pub fn long_run(&self) -> Option<(f64, f64)> {
+        self.factor_of(factor::CH_T, self.z1, self.cusum_s2())
     }
 
-    /// The long-run variance of the CUSUM's terms over their short-run one,
-    /// `1 + 2 Σ_l (1 − l/(L+1)) P1_l / S2` (module docs) -- the studentized
-    /// residuals', or on a quantile fit the indicators': 1 with no horizon,
-    /// `None` before the first term. Where the lag products leave that at or
-    /// below 0 it is the terms' own lag 0's ([`Self::long_run_of`]).
-    pub fn long_run(&self) -> Option<f64> {
-        Self::long_run_of(self.cusum_s2(), self.lag0(), self.lag_sum(0))
-    }
-
-    /// The studentized residuals' long-run variance over their short-run
-    /// one, which scales `break_wald`'s noise ([`TwinFit::wald`]): the
-    /// CUSUM's own ([`Self::long_run`]) but on a quantile fit, whose CUSUM
-    /// sums indicators. The twin least-squares fits' noise is the
-    /// residuals', whose autocorrelation under an overlap is larger than
-    /// the indicators' (the arcsine law, `(2/π) asin ρ` at the median), so
-    /// the indicators' factor left the Wald distance too large: on quiet
-    /// five-row look-ahead streams it passed `chi2(3)`'s 5% value on 10.8%
-    /// of rows beside `quantile` against 5.9% beside `ewridge` (review
-    /// round 7, A-2).
-    pub fn long_run_residuals(&self) -> Option<f64> {
+    /// The studentized residuals' long-run factor and its degrees of
+    /// freedom, which scale and read `break_wald` ([`TwinFit::wald`],
+    /// [`wald_on_chi2`]): the CUSUM's own ([`Self::long_run`]) but on a
+    /// quantile fit, whose CUSUM sums indicators. The twin least-squares
+    /// fits' noise is the residuals', whose autocorrelation under an
+    /// overlap is larger than the indicators' (the arcsine law, `(2/π) asin
+    /// ρ` at the median), so the indicators' factor left the Wald distance
+    /// too large: on quiet five-row look-ahead streams it passed `chi2(3)`'s
+    /// 5% value on 10.8% of rows beside `quantile` against 5.9% beside
+    /// `ewridge` (review round 7, A-2).
+    pub fn long_run_residuals(&self) -> Option<(f64, f64)> {
         if !self.indicator {
             return self.long_run();
         }
-        Self::long_run_of(self.s2, self.lag0_residuals(), self.lag_sum(2))
+        self.factor_of(factor::CH_Z, self.zz?, self.s2)
     }
 
-    /// `1 + 2 Σ_l (1 − l/(L+1)) P_l / S2`, the null's lag 0, where that is
-    /// above 0; else `(G0 + 2 Σ_l (1 − l/(L+1)) P_l) / S2`, `G0` the terms'
-    /// empirical lag 0, Newey and West's estimate, which Bartlett's weights
-    /// keep at or above 0 for any terms (module docs). `None` before a term,
-    /// and where even that is 0: every term 0.
-    fn long_run_of(s2: f64, lag0: f64, bartlett: f64) -> Option<f64> {
-        if s2 <= 0.0 {
+    fn factor_of(&self, ch: usize, z: f64, s2: f64) -> Option<(f64, f64)> {
+        if self.fw.is_empty() {
             return None;
         }
-        let null = 1.0 + 2.0 * bartlett / s2;
-        if null > 0.0 {
-            return Some(null);
-        }
-        let f = (lag0 + 2.0 * bartlett) / s2;
-        (f > 0.0).then_some(f)
+        let lay = factor::layout(self.indicator);
+        factor::read(&lay, &self.fw, &self.fs, ch, z, s2)
     }
 
-    /// `Z1 / sqrt(r · S2)`, over the long-run variance under a horizon,
-    /// `r` the windowed null's share of the plain variance
-    /// ([`cusum_null`]; 1 run once): `None` before the first studentized
-    /// residual.
+    /// `Z1 / sqrt(r · S2)`, `r` the windowed null's share of the plain
+    /// variance ([`cusum_null`]; 1 run once): `None` before the first
+    /// studentized residual. Under a horizon, `Z1 / sqrt(r · S2 · f)` read
+    /// through Student's `t` at the long-run factor's `ν` ([`factor`]),
+    /// `None` where the factor has nothing to be read from.
     pub fn cusum(&self, r: f64) -> Option<f64> {
-        let f = self.long_run()?;
-        (r > 0.0).then(|| self.z1 / (r * self.cusum_s2() * f).sqrt())
+        let s2 = self.cusum_s2();
+        if !self.keeps_lags() {
+            return (s2 > 0.0 && r > 0.0).then(|| self.z1 / (r * s2).sqrt());
+        }
+        let (f, nu) = self.long_run()?;
+        (r > 0.0).then(|| factor::through_t(self.z1 / (r * s2 * f).sqrt(), nu))
     }
 
     /// `(Z2 − S1) / sqrt(r · (β* − 1) · S2)`, `β*` the studentized
     /// residuals' scale-free kurtosis at four times the memory, corrected
-    /// and shrunk to the Gaussian's 3 ([`Self::fourth_excess`]), over the
-    /// long-run variance under a horizon, `r` the windowed null's share (1/2
-    /// under a memory, where the scale shares the sums' memory; 1 run once):
-    /// `None` before the first studentized residual.
+    /// and shrunk to the Gaussian's 3 ([`Self::fourth_excess`]), `r` the
+    /// windowed null's share (1/2 under a memory, where the scale shares
+    /// the sums' memory; 1 run once): `None` before the first studentized
+    /// residual. Under a horizon the variance takes the long-run factor of
+    /// the terms `z² − 1`, and the statistic is read through Student's `t`
+    /// at its `ν`, as `cusum` is.
     pub fn cusum_sq(&self, r: f64) -> Option<f64> {
         if self.s1 <= 0.0 || self.s2 <= 0.0 || r <= 0.0 {
             return None;
@@ -643,8 +598,13 @@ impl Breaks {
             return None;
         }
         let excess = self.fourth_excess();
-        let var = r * (excess * self.s2 + 2.0 * self.lag_sum(1));
-        (excess > 0.0 && var > 0.0).then(|| (self.z2 - self.s1) / var.sqrt())
+        if !self.keeps_lags() {
+            let var = r * (excess * self.s2);
+            return (excess > 0.0 && var > 0.0).then(|| (self.z2 - self.s1) / var.sqrt());
+        }
+        let (f, nu) = self.factor_of(factor::CH_SQ, self.z2 - self.s1, self.s2)?;
+        let var = r * excess * self.s2 * f;
+        (excess > 0.0 && var > 0.0).then(|| factor::through_t((self.z2 - self.s1) / var.sqrt(), nu))
     }
 
     /// `β* − 1`, the variance of `z² − 1` the CUSUM of squares reads: the
@@ -1982,20 +1942,23 @@ mod tests {
         assert!(b.has_shape(0));
     }
 
-    /// Under a horizon, the denominators by their definition: Bartlett's
-    /// weights on the lag products of the scored rows' `ω z` and `ω (z² −
-    /// 1)`, each at its present weight, a pair `l` scored rows apart, the
-    /// CUSUM's lag 0 the rows' own `Σ (ω z)²` --
-    /// under a decay, uneven weights, zeros, and studentized residuals that
-    /// carry a lag; a cleared run pairs nothing across it.
+    /// Under a horizon, the denominators by their definition: the plain
+    /// sums of every scored row at its present weight, and the long-run
+    /// factor by brute force over the rows ([`factor`]'s definition), a
+    /// pair `l` scored rows apart -- under a decay, uneven weights, zeros,
+    /// and studentized residuals that carry a lag; a cleared run pairs
+    /// nothing across it.
     #[test]
     fn under_a_horizon_the_variance_is_newey_and_wests() {
+        use super::factor_tests::{Row, brute};
         let lags = 3usize;
         let mut b = Breaks::with_lags(lags);
         let mut s = 21u64;
         let lam = 0.97;
-        // (z, weight now) of the scored rows, newest last, per run.
-        let mut runs: Vec<Vec<(f64, f64)>> = vec![Vec::new()];
+        let mut rows: Vec<Row> = Vec::new();
+        // The run each row is in.
+        let mut run_of: Vec<usize> = Vec::new();
+        let mut run = 0;
         // The same rows at the slow memory's weights.
         let mut slow: Vec<(f64, f64)> = Vec::new();
         let mut prev = 0.0;
@@ -2005,53 +1968,61 @@ mod tests {
             let w = if i % 9 == 4 { 0.0 } else { 1.0 + lcg(&mut s) };
             if i == 250 {
                 b.clear_lags();
-                runs.push(Vec::new());
+                run += 1;
             }
             let z = b.studentized(v);
             b.update(v, lam, w, None);
-            runs.iter_mut().flatten().for_each(|r| r.1 *= lam);
+            rows.iter_mut().for_each(|r| r.since *= lam);
             slow.iter_mut().for_each(|r| r.1 *= slow_factor(lam));
             if let (Some(z), true) = (z, w > 0.0) {
-                runs.last_mut().unwrap().push((z, w));
+                let n = rows.len();
+                let pairs = (1..=lags.min(n))
+                    .filter(|l| run_of[n - l] == run)
+                    .map(|l| {
+                        let r = &rows[n - l];
+                        (n - l, 1.0 - l as f64 / (lags as f64 + 1.0), r.w * r.since)
+                    })
+                    .collect();
+                rows.push(Row {
+                    w,
+                    terms: [Some(z), Some(z * z - 1.0), None],
+                    since: 1.0,
+                    pairs,
+                    stamp: 0.0,
+                });
+                run_of.push(run);
                 slow.push((z, w));
             }
             if i < 40 || i % 29 != 0 {
                 continue;
             }
-            let all: Vec<&(f64, f64)> = runs.iter().flatten().collect();
-            let s1: f64 = all.iter().map(|r| r.1).sum();
-            let s2: f64 = all.iter().map(|r| r.1 * r.1).sum();
-            let g1: f64 = all.iter().map(|r| (r.1 * r.0).powi(2)).sum();
-            let z1: f64 = all.iter().map(|r| r.1 * r.0).sum();
-            let z2: f64 = all.iter().map(|r| r.1 * r.0 * r.0).sum();
+            let om = |r: &Row| r.w * r.since;
+            let z0 = |r: &Row| r.terms[0].unwrap();
+            let s1: f64 = rows.iter().map(om).sum();
+            let s2: f64 = rows.iter().map(|r| om(r) * om(r)).sum();
+            let z1: f64 = rows.iter().map(|r| om(r) * z0(r)).sum();
+            let z2: f64 = rows.iter().map(|r| om(r) * z0(r) * z0(r)).sum();
             let z4: f64 = slow.iter().map(|r| r.1 * r.0.powi(4)).sum();
             let zz: f64 = slow.iter().map(|r| r.1 * r.0 * r.0).sum();
             let w4: f64 = slow.iter().map(|r| r.1).sum();
-            let (mut p1, mut p2) = (0.0, 0.0);
-            for run in &runs {
-                for l in 1..=lags {
-                    let bw = 1.0 - l as f64 / (lags as f64 + 1.0);
-                    for t in l..run.len() {
-                        let (a, c) = (run[t], run[t - l]);
-                        p1 += bw * a.1 * c.1 * a.0 * c.0;
-                        p2 += bw * a.1 * c.1 * (a.0 * a.0 - 1.0) * (c.0 * c.0 - 1.0);
-                    }
-                }
-            }
             let tol = 1e-9;
-            let null = s2 + 2.0 * p1;
-            let lr = if null > 0.0 { null } else { g1 + 2.0 * p1 };
-            let want = z1 / lr.sqrt();
+            let (f, nu) = brute(&rows, false, factor::CH_T).unwrap();
+            let want = factor::through_t(z1 / (s2 * f).sqrt(), nu);
             assert!((b.cusum(1.0).unwrap() - want).abs() < tol, "row {i}");
             let k = slow_kish(s1 * s1 / s2, b.elapsed());
             let excess = shrunk_excess(z4 / w4, zz / w4, k);
-            let want = (z2 - s1) / (excess * s2 + 2.0 * p2).sqrt();
+            let (f2, nu2) = brute(&rows, false, factor::CH_SQ).unwrap();
+            assert_eq!(nu.to_bits(), nu2.to_bits(), "one group, one nu");
+            let want = factor::through_t((z2 - s1) / (excess * s2 * f2).sqrt(), nu);
             assert!((b.cusum_sq(1.0).unwrap() - want).abs() < tol, "row {i}");
-            let want = lr / s2;
-            assert!((b.long_run().unwrap() - want).abs() < tol, "row {i}");
+            let (got, got_nu) = b.long_run().unwrap();
+            assert!(
+                (got - f).abs() < tol && (got_nu - nu).abs() < 1e-9 * nu,
+                "row {i}"
+            );
         }
         assert!(
-            b.long_run().unwrap() > 1.5,
+            b.long_run().unwrap().0 > 1.5,
             "the lag carries a long-run variance"
         );
         assert!(b.has_shape(lags) && !b.has_shape(0));
@@ -3242,32 +3213,41 @@ mod tests {
             let got = b.cusum(1.0).unwrap();
             assert!((got - z1 / c2.sqrt()).abs() < 1e-10, "row {i}");
         }
-        // The indicators' long-run variance reads their own weights.
-        assert_eq!(b.long_run(), Some(1.0));
-        assert_eq!(b.long_run_residuals(), Some(1.0));
+        // Without a horizon there is no long-run factor to read.
+        assert_eq!(b.long_run(), None);
+        assert_eq!(b.long_run_residuals(), None);
         assert!(b.has_shape(0));
     }
 
     /// On a quantile fit under a horizon, two long-run factors by their
-    /// definition (review round 7, A-2): the CUSUM's over the indicators'
-    /// lag products, and `break_wald`'s over the studentized residuals'
-    /// -- Bartlett's weights on the products of the scored rows' `ω z`, a
-    /// pair `l` scored rows apart, at their present weights, under a
-    /// decay, zeros, rows with no indicator and a cleared run. Residuals
-    /// that carry a lag and indicators that carry less of it read two
-    /// factors that differ; without an indicator the two are one.
+    /// definition (review round 7, A-2): the CUSUM's of the indicators, and
+    /// `break_wald`'s of the studentized residuals, each by brute force over
+    /// the rows ([`factor`]'s definition), a pair `l` folded rows apart,
+    /// under a decay, zeros, rows with no indicator and a cleared run.
+    /// Residuals that carry a lag and indicators that carry less of it read
+    /// two factors that differ; without an indicator the two are one.
     #[test]
     fn a_quantile_fits_break_wald_reads_the_residuals_long_run_variance() {
+        use super::factor_tests::{Row, brute};
         let lags = 3usize;
         let mut b = Breaks::with_lags(lags).with_indicator(true);
         let mut plain = Breaks::with_lags(lags);
         let mut s = 44u64;
         let lam = 0.98;
         let q = 0.5f64;
-        // Per run: (z, weight now) of the scored rows, and (c, weight
-        // now) of the rows with an indicator.
-        let mut zs: Vec<Vec<(f64, f64)>> = vec![Vec::new()];
-        let mut cs: Vec<Vec<(f64, f64)>> = vec![Vec::new()];
+        let (mut rows, mut zrows): (Vec<Row>, Vec<Row>) = (Vec::new(), Vec::new());
+        let (mut run_of, mut zrun_of): (Vec<usize>, Vec<usize>) = (Vec::new(), Vec::new());
+        let mut run = 0;
+        let pairs = |rows: &[Row], run_of: &[usize], run: usize| {
+            let n = rows.len();
+            (1..=lags.min(n))
+                .filter(|l| run_of[n - l] == run)
+                .map(|l| {
+                    let r = &rows[n - l];
+                    (n - l, 1.0 - l as f64 / (lags as f64 + 1.0), r.w * r.since)
+                })
+                .collect::<Vec<_>>()
+        };
         let mut prev = 0.0;
         let mut differed = 0;
         for i in 0..500 {
@@ -3279,56 +3259,55 @@ mod tests {
             if i == 300 {
                 b.clear_lags();
                 plain.clear_lags();
-                zs.push(Vec::new());
-                cs.push(Vec::new());
+                run += 1;
             }
             let z = b.studentized(v);
             b.update(v, lam, w, c);
             plain.update(v, lam, w, None);
-            zs.iter_mut().flatten().for_each(|r| r.1 *= lam);
-            cs.iter_mut().flatten().for_each(|r| r.1 *= lam);
-            if w > 0.0 {
-                if let Some(z) = z {
-                    zs.last_mut().unwrap().push((z, w));
-                }
-                if let Some(c) = c {
-                    cs.last_mut().unwrap().push((c, w));
-                }
+            rows.iter_mut()
+                .chain(&mut zrows)
+                .for_each(|r| r.since *= lam);
+            if w > 0.0 && (z.is_some() || c.is_some()) {
+                let p = pairs(&rows, &run_of, run);
+                rows.push(Row {
+                    w,
+                    terms: [c, z.map(|z| z * z - 1.0), z],
+                    since: 1.0,
+                    pairs: p,
+                    stamp: 0.0,
+                });
+                run_of.push(run);
+            }
+            if let (Some(z), true) = (z, w > 0.0) {
+                let p = pairs(&zrows, &zrun_of, run);
+                zrows.push(Row {
+                    w,
+                    terms: [Some(z), Some(z * z - 1.0), None],
+                    since: 1.0,
+                    pairs: p,
+                    stamp: 0.0,
+                });
+                zrun_of.push(run);
             }
             if i < 40 || i % 23 != 0 {
                 continue;
             }
-            let factor = |runs: &Vec<Vec<(f64, f64)>>| {
-                let s2: f64 = runs.iter().flatten().map(|r| r.1 * r.1).sum();
-                let g0: f64 = runs.iter().flatten().map(|r| (r.1 * r.0).powi(2)).sum();
-                let mut p = 0.0;
-                for run in runs {
-                    for l in 1..=lags {
-                        let bw = 1.0 - l as f64 / (lags as f64 + 1.0);
-                        for t in l..run.len() {
-                            p += bw * run[t].1 * run[t - l].1 * run[t].0 * run[t - l].0;
-                        }
-                    }
-                }
-                let null = 1.0 + 2.0 * p / s2;
-                if null > 0.0 {
-                    null
-                } else {
-                    (g0 + 2.0 * p) / s2
-                }
-            };
-            let (want_z, want_c) = (factor(&zs), factor(&cs));
-            let tol = 1e-9;
-            assert!(
-                (b.long_run_residuals().unwrap() - want_z).abs() < tol,
-                "row {i}"
+            let (want_z, want_c) = (
+                brute(&rows, true, factor::CH_Z).unwrap(),
+                brute(&rows, true, factor::CH_T).unwrap(),
             );
-            assert!((b.long_run().unwrap() - want_c).abs() < tol, "row {i}");
-            // The plain accumulator over the same residuals reads the same
-            // factor, from one set of products.
-            assert!((plain.long_run().unwrap() - want_z).abs() < tol, "row {i}");
+            let tol = 1e-9;
+            let near = |a: (f64, f64), b: (f64, f64)| {
+                (a.0 - b.0).abs() < tol && (a.1 - b.1).abs() < tol * b.1
+            };
+            assert!(near(b.long_run_residuals().unwrap(), want_z), "row {i}");
+            assert!(near(b.long_run().unwrap(), want_c), "row {i}");
+            // The plain accumulator over the same residuals reads its own
+            // factor, of one group.
+            let want_plain = brute(&zrows, false, factor::CH_T).unwrap();
+            assert!(near(plain.long_run().unwrap(), want_plain), "row {i}");
             assert_eq!(plain.long_run(), plain.long_run_residuals());
-            if (want_z - want_c).abs() > 0.1 {
+            if (want_z.0 - want_c.0).abs() > 0.1 {
                 differed += 1;
             }
         }
@@ -3340,14 +3319,14 @@ mod tests {
         assert!(plain.has_shape(lags));
     }
 
-    /// The residuals' products are written on a quantile fit under lags
-    /// alone, and read back; a restored one with a product too few, or
-    /// more rows in its ring than lags, is refused.
+    /// The factor's sums are written under lags alone, the residuals' `Σ ω
+    /// z` on a quantile fit alone, and read back; a restored one with a sum
+    /// too few, a number that is not finite, or more entries in its ring
+    /// than lags, is refused.
     #[test]
     fn the_residuals_products_are_written_on_a_quantile_fit_under_lags() {
         let named = |b: &Breaks| rmp_serde::to_vec_named(b).unwrap();
         let has = |bytes: &[u8], key: &[u8]| bytes.windows(key.len()).any(|w| w == key);
-        // Twice over: the scale studentizes from its tenth Kish row on.
         let rows = [
             1.0, -0.5, 0.7, -1.2, 0.3, 0.9, -0.1, 0.4, -0.8, 1.1, 0.2, -0.6, 0.5, -0.3,
         ];
@@ -3359,46 +3338,55 @@ mod tests {
             }
             let bytes = named(&b);
             assert_eq!(
-                has(&bytes, b"pz"),
+                has(&bytes, b"zz"),
                 lags > 0 && on,
                 "lags {lags}, indicator {on}"
             );
-            assert_eq!(has(&bytes, b"ringz"), lags > 0 && on);
+            assert_eq!(has(&bytes, b"fring"), lags > 0);
+            assert_eq!(has(&bytes, b"fw"), lags > 0);
             let back: Breaks = rmp_serde::from_slice(&bytes).unwrap();
             assert_eq!(back, b);
             assert!(back.has_shape(lags));
             fed.push(b);
         }
         let quantile = fed.pop().unwrap();
-        assert_eq!(quantile.pz.len(), 3);
-        assert_eq!(quantile.ringz.len(), 3);
+        assert_eq!(quantile.fw.len(), 8);
+        assert_eq!(quantile.fs.len(), 12);
+        assert_eq!(quantile.fring.len(), 15);
         let bad = |edit: fn(&mut Breaks)| {
             let mut c = quantile.clone();
             edit(&mut c);
             !c.has_shape(3)
         };
-        assert!(bad(|c| c.pz.pop().map(drop).unwrap()));
-        assert!(bad(|c| c.pz[0] = f64::NAN));
-        assert!(bad(|c| c.ringz.push_back(0.0)));
-        assert!(bad(|c| c.ringz[1] = f64::INFINITY));
+        assert!(bad(|c| c.fw.pop().map(drop).unwrap()));
+        assert!(bad(|c| c.fs[0] = f64::NAN));
+        assert!(bad(|c| c.fring.push_back(0.0)));
+        assert!(bad(|c| (0..5).for_each(|_| c.fring.push_back(0.0))));
+        assert!(bad(|c| c.fring[1] = f64::INFINITY));
+        assert!(bad(|c| c.zz = None));
+        assert!(bad(|c| c.fw[0] = -1.0));
     }
 
-    /// Where the lag products cancel the null's lag 0 (`c = 2` then `c = −1`
-    /// one lag apart, Bartlett's weight 1/2: `2 − 2 = 0`) the terms' own lag
-    /// 0 is read, `4 + 1 − 2 = 3`, where the null's alone read no variance
-    /// and no CUSUM. The fallback is 0 only where every term is, and there
-    /// the null's lag 0 is read, 1: no row reads `None` past the first term.
+    /// Where the lag pairs would cancel the lag 0 (`c = 2` then `c = −1`
+    /// one lag apart) the factor is read from the centred terms, by hand:
+    /// `β = 1/2`, `e = (1.5, −1.5)`, `Ge = 4.5`, `Be = −1.125` at Bartlett's
+    /// 1/2, a ratio of 1/2 over `φ = 1 − 2 (1/2) / (2·2 − 2) = 1/2`, so `f =
+    /// 1` at `ν = φ N² / (2 Q) = 4`. One term alone leaves no centred lag 0,
+    /// and terms all at 0 none either: `None`, never a division by 0.
     #[test]
     fn a_long_run_variance_the_lags_cancel_reads_the_terms_own_lag_0() {
         let mut b = Breaks::with_lags(1).with_indicator(true);
         b.update(1.0, 1.0, 1.0, Some(2.0));
+        assert_eq!(b.long_run(), None);
         b.update(1.0, 1.0, 1.0, Some(-1.0));
-        assert_eq!(b.long_run(), Some(3.0 / 2.0));
+        assert_eq!(b.long_run(), Some((1.0, 4.0)));
         assert!(b.cusum(1.0).is_some_and(f64::is_finite));
         let mut b = Breaks::with_lags(1).with_indicator(true);
-        b.update(1.0, 1.0, 1.0, Some(0.0));
-        b.update(1.0, 1.0, 1.0, Some(0.0));
-        assert_eq!(b.long_run(), Some(1.0));
+        for _ in 0..4 {
+            b.update(1.0, 1.0, 1.0, Some(0.0));
+        }
+        assert_eq!(b.long_run(), None);
+        assert!(b.cusum(1.0).is_none());
     }
 
     /// No studentized residual for a residual that is not a number, nor
@@ -3449,24 +3437,24 @@ mod tests {
             ..base.clone()
         };
         assert!(no_weight.cusum_sq(1.0).is_none());
-        // A share below 0 against lag products below 0: their product is
-        // positive, and no variance.
-        let lagged = |p2: f64, z4: f64| Breaks {
-            lags: 1,
-            p1: vec![0.0],
-            p2: vec![p2],
-            z4,
-            ..base.clone()
+        // Under a horizon of one lag with a factor read from its sums: a
+        // share not above 0 reads nothing; a factor with nothing to be read
+        // from (no centred lag 0) reads nothing.
+        let lagged = |z4: f64| {
+            let mut b = Breaks {
+                lags: 1,
+                z4,
+                ..base.clone()
+            };
+            b.restart_factor();
+            b
         };
-        assert!(lagged(-10.0, 3.0).has_shape(1));
-        assert!(lagged(-10.0, 3.0).cusum_sq(-1.0).is_none());
+        assert!(lagged(3.0).has_shape(1));
+        assert!(lagged(3.0).cusum_sq(-1.0).is_none());
+        assert!(lagged(3.0).cusum_sq(1.0).is_none());
         // A raw fourth moment of 1, which the raw form refused: b2 = 1,
         // beta-hat = 3, excess 2.
-        assert_eq!(lagged(4.0, 1.0).fourth_excess(), 2.0);
-        assert!(lagged(4.0, 1.0).cusum_sq(1.0).is_some());
-        // Lag products that cancel the variance exactly: 8 + 2·(1/2)·(−8).
-        assert!(lagged(-8.0, 3.0).cusum_sq(1.0).is_none());
-        assert!(lagged(-7.0, 3.0).cusum_sq(1.0).is_some());
+        assert_eq!(lagged(1.0).fourth_excess(), 2.0);
     }
 
     /// A restored accumulator at the right lags is still refused for a sum
@@ -3489,7 +3477,7 @@ mod tests {
         assert!(bad(|c| c.s2 = -1.0));
         assert!(bad(|c| c.vq = f64::INFINITY));
         assert!(bad(|c| c.c2 = -1.0));
-        assert!(bad(|c| c.p2[1] = f64::NAN));
+        assert!(bad(|c| c.fs[5] = f64::NAN));
     }
 
     /// W14-15: a recursive residual whose square the spread cannot hold
@@ -4828,45 +4816,30 @@ mod tests {
 mod review_2026_11_23 {
     use super::*;
 
-    /// Both sides of the switch: where the null's lag 0 leaves the variance
-    /// above 0 the factor is `1 + 2 B / S2` to the bit, as before the
-    /// empirical lag 0 was kept; where it does not, it is `(G1 + 2 B) / S2`
-    /// (review 2026-11-23, DIAG-1; the user, 2026-11-23: the fallback).
+    /// The pole is gone (review 2026-11-23, DIAG-1 (1); PLAN 596, the long-run factor): the
+    /// null's lag 0 beside empirical lag products fell to 0 and below on
+    /// quiet streams, and `1 / f` grew without bound as it did. The ratio of
+    /// centred terms over their own lag 0 never falls near 0 on streams
+    /// with no overlap: over 40 quiet streams at the short memory of 9 rows
+    /// and 4 lags, where the old form crossed 0 on 0.9% of rows and fell
+    /// under 0.2 on 1.9% more, no factor read is under 0.2 (Fable measured
+    /// none in 2,000 streams a cell).
     #[test]
-    fn the_null_lag_0_is_read_where_positive_and_the_empirical_one_where_not() {
-        let lam = 0.5f64.powf(1.0 / 20.0);
-        let mut b = Breaks::with_lags(4);
+    fn the_factor_never_falls_near_0_on_quiet_streams() {
+        let lam = 0.5f64.powf(1.0 / 9.0);
         let mut g = crate::SplitMix64::new(5);
-        let (mut null_rows, mut fallback_rows) = (0, 0);
-        for i in 0..400 {
-            let v = if i >= 300 && i % 2 == 0 {
-                5.0
-            } else if i >= 300 {
-                -5.0
-            } else {
-                normal(&mut g)
-            };
-            b.update(v, lam, 1.0, None);
-            let (s2, bart) = (b.cusum_s2(), b.bartlett(&b.p1));
-            if s2 <= 0.0 {
-                continue;
-            }
-            let null = 1.0 + 2.0 * bart / s2;
-            let got = b.long_run();
-            if null > 0.0 {
-                assert_eq!(got.map(f64::to_bits), Some(null.to_bits()), "row {i}");
-                null_rows += 1;
-            } else {
-                let want = (b.g1.unwrap() + 2.0 * bart) / s2;
-                assert_eq!(got, Some(want), "row {i}");
-                assert!(want > 0.0);
-                fallback_rows += 1;
+        let (mut read, mut least) = (0, f64::INFINITY);
+        for _ in 0..40 {
+            let mut b = Breaks::with_lags(4);
+            for _ in 0..400 {
+                b.update(normal(&mut g), lam, 1.0, None);
+                if let Some((f, _)) = b.long_run() {
+                    least = least.min(f);
+                    read += 1;
+                }
             }
         }
-        assert!(
-            null_rows > 100 && fallback_rows > 0,
-            "{null_rows} {fallback_rows}"
-        );
+        assert!(read > 15_000 && least > 0.2, "{read} {least}");
     }
 
     fn normal(g: &mut crate::SplitMix64) -> f64 {
@@ -4897,40 +4870,38 @@ mod review_2026_11_23 {
         }
     }
 
-    /// Under a sustained shift the un-demeaned lag products grow with the
-    /// shift's square, and the review read the CUSUM as capped near
-    /// `sqrt(n / L)`, under 1.96 at a memory of 20 rows and 20 lags however
-    /// large the break (review 2026-11-23, DIAG-1 (2)). With the raw ratio
-    /// `v / s` the break's own row read `z = 1000` and its leverage alone
-    /// carried every one of the 180 rows after it past 1.96; shifts of 2 to
-    /// 30 spreads passed on none of them in either form (Fable's check of
-    /// PLAN 596). Read through Student's `t` at the spread's Kish size (near
-    /// 58 here) that row is `z ≈ 24` (PLAN 596), and the cap shows: the
-    /// CUSUM passes 1.96 on the break's row (5.1) and the 180 rows after it
-    /// read 1.26 to 1.93, never below 1. The CUSUM of squares carries the
-    /// break past 1.96 on its first 55 rows after it, until the shift is in
-    /// the scale. The cap itself is the long-run factor's, an open task.
+    /// Under a sustained shift the un-demeaned lag products grew with the
+    /// shift's square, and capped the CUSUM near `sqrt(n / L)`: at a memory
+    /// of 20 rows and 20 lags a shift of 2 to 30 spreads passed 1.96 on
+    /// 0.1% of the 180 rows after it, and 1,000 spreads only on the
+    /// leverage of the raw ratio's one row (review 2026-11-23, DIAG-1 (2);
+    /// Fable's check of PLAN 596). The factor of the terms less their
+    /// projection on the CUSUM's weights, kept at four times the memory,
+    /// does not read a shift as autocorrelation (PLAN 596, the long-run factor): the CUSUM
+    /// passes 1.96 on the break's row and on every one of the 180 rows
+    /// after it (Fable's simulation: 100% of them, median 2.7). The CUSUM
+    /// of squares carries the break past 1.96 on its first rows after it,
+    /// until the shift is in the scale.
     #[test]
-    fn a_large_break_passes_on_its_row_and_through_the_cusum_of_squares_under_a_horizon() {
+    fn a_large_break_passes_the_cusums_boundary_under_a_horizon() {
         let lam = 0.5f64.powf(1.0 / 20.0);
         let mut b = Breaks::with_lags(20);
         let mut g = crate::SplitMix64::new(7);
         for _ in 0..400 {
             b.update(normal(&mut g), lam, 1.0, None);
         }
+        let mut least = f64::INFINITY;
         for i in 0..180 {
             b.update(1000.0 + normal(&mut g), lam, 1.0, None);
             let c = b.cusum(1.0).unwrap();
-            if i == 0 {
-                assert!(c > 1.96, "the break's row: {c}");
-            } else {
-                assert!(c > 1.0, "row {i} after the break: {c}");
-            }
-            if (1..=50).contains(&i) {
+            least = least.min(c);
+            assert!(c > 1.96, "row {i} after the break: {c}");
+            if (1..=20).contains(&i) {
                 let sq = b.cusum_sq(1.0).unwrap();
                 assert!(sq > 1.96, "row {i} after the break: {sq}");
             }
         }
+        eprintln!("least cusum after the break: {least}");
     }
 }
 
@@ -5129,9 +5100,19 @@ mod review_2026_11_23_diag8 {
             clock.update(v, 0.99, w, None);
             assert!(close(lags.cusum(1.0), clock.cusum(1.0)), "row {i}");
             assert!(close(lags.cusum_sq(1.0), clock.cusum_sq(1.0)), "row {i}");
-            assert!(close(lags.long_run(), clock.long_run()), "row {i}");
             assert!(
-                close(lags.long_run_residuals(), clock.long_run_residuals()),
+                close(lags.long_run().map(|f| f.0), clock.long_run().map(|f| f.0)),
+                "row {i}"
+            );
+            assert!(
+                close(lags.long_run().map(|f| f.1), clock.long_run().map(|f| f.1)),
+                "row {i}"
+            );
+            assert!(
+                close(
+                    lags.long_run_residuals().map(|f| f.0),
+                    clock.long_run_residuals().map(|f| f.0)
+                ),
                 "row {i}"
             );
         }

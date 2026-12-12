@@ -9088,6 +9088,205 @@ n = 50
 ideal = 0.0
 n = 50
 
+[group."breaks_factor.factor_size"]
+tests = [
+    "tests/test_breaks_factor.py::test_the_factors_size_on_every_cell_of_fables_grid",
+]
+oracles = {}
+dataset = ""
+
+[case."breaks_factor.factor_size.clock_200_10_0_cusum"]
+ideal = 0.05
+n = 3
+
+[case."breaks_factor.factor_size.clock_200_10_0_cusum_sq"]
+ideal = 0.05
+n = 3
+
+[case."breaks_factor.factor_size.clock_200_10_0_wald"]
+ideal = 0.05
+n = 3
+
+[case."breaks_factor.factor_size.clock_200_10_10_cusum"]
+ideal = 0.05
+n = 3
+
+[case."breaks_factor.factor_size.clock_200_10_10_cusum_sq"]
+ideal = 0.05
+n = 3
+
+[case."breaks_factor.factor_size.clock_200_10_10_wald"]
+ideal = 0.05
+n = 3
+
+[case."breaks_factor.factor_size.clock_200_2_2_cusum"]
+ideal = 0.05
+n = 3
+
+[case."breaks_factor.factor_size.clock_200_2_2_cusum_sq"]
+ideal = 0.05
+n = 3
+
+[case."breaks_factor.factor_size.clock_200_2_2_wald"]
+ideal = 0.05
+n = 3
+
+[case."breaks_factor.factor_size.clock_20_10_0_cusum"]
+ideal = 0.05
+n = 3
+
+[case."breaks_factor.factor_size.clock_20_10_0_cusum_sq"]
+ideal = 0.05
+n = 3
+
+[case."breaks_factor.factor_size.clock_20_10_0_wald"]
+ideal = 0.05
+n = 3
+
+[case."breaks_factor.factor_size.clock_20_2_0_cusum"]
+ideal = 0.05
+n = 3
+
+[case."breaks_factor.factor_size.clock_20_2_0_cusum_sq"]
+ideal = 0.05
+n = 3
+
+[case."breaks_factor.factor_size.clock_20_2_0_wald"]
+ideal = 0.05
+n = 3
+
+[case."breaks_factor.factor_size.clock_20_2_1_cusum"]
+ideal = 0.05
+n = 3
+
+[case."breaks_factor.factor_size.clock_20_2_1_cusum_sq"]
+ideal = 0.05
+n = 3
+
+[case."breaks_factor.factor_size.clock_20_2_1_wald"]
+ideal = 0.05
+n = 3
+
+[case."breaks_factor.factor_size.rows_200_20_10_cusum"]
+ideal = 0.05
+n = 3
+
+[case."breaks_factor.factor_size.rows_200_20_10_cusum_sq"]
+ideal = 0.05
+n = 3
+
+[case."breaks_factor.factor_size.rows_200_20_10_wald"]
+ideal = 0.05
+n = 3
+
+[case."breaks_factor.factor_size.rows_200_20_1_cusum"]
+ideal = 0.05
+n = 3
+
+[case."breaks_factor.factor_size.rows_200_20_1_cusum_sq"]
+ideal = 0.05
+n = 3
+
+[case."breaks_factor.factor_size.rows_200_20_1_wald"]
+ideal = 0.05
+n = 3
+
+[case."breaks_factor.factor_size.rows_200_4_2_cusum"]
+ideal = 0.05
+n = 3
+
+[case."breaks_factor.factor_size.rows_200_4_2_cusum_sq"]
+ideal = 0.05
+n = 3
+
+[case."breaks_factor.factor_size.rows_200_4_2_wald"]
+ideal = 0.05
+n = 3
+
+[case."breaks_factor.factor_size.rows_20_20_1_cusum"]
+ideal = 0.05
+n = 3
+
+[case."breaks_factor.factor_size.rows_20_20_1_cusum_sq"]
+ideal = 0.05
+n = 3
+
+[case."breaks_factor.factor_size.rows_20_20_1_wald"]
+ideal = 0.05
+n = 3
+
+[case."breaks_factor.factor_size.rows_20_20_2_cusum"]
+ideal = 0.05
+n = 3
+
+[case."breaks_factor.factor_size.rows_20_20_2_cusum_sq"]
+ideal = 0.05
+n = 3
+
+[case."breaks_factor.factor_size.rows_20_20_2_wald"]
+ideal = 0.05
+n = 3
+
+[case."breaks_factor.factor_size.rows_20_4_1_cusum"]
+ideal = 0.05
+n = 3
+
+[case."breaks_factor.factor_size.rows_20_4_1_cusum_sq"]
+ideal = 0.05
+n = 3
+
+[case."breaks_factor.factor_size.rows_20_4_1_wald"]
+ideal = 0.05
+n = 3
+
+[case."breaks_factor.factor_size.rows_20_4_2_cusum"]
+ideal = 0.05
+n = 3
+
+[case."breaks_factor.factor_size.rows_20_4_2_cusum_sq"]
+ideal = 0.05
+n = 3
+
+[case."breaks_factor.factor_size.rows_20_4_2_wald"]
+ideal = 0.05
+n = 3
+
+[case."breaks_factor.factor_size.rows_50_10_1_cusum"]
+ideal = 0.05
+n = 3
+
+[case."breaks_factor.factor_size.rows_50_10_1_cusum_sq"]
+ideal = 0.05
+n = 3
+
+[case."breaks_factor.factor_size.rows_50_10_1_wald"]
+ideal = 0.05
+n = 3
+
+[case."breaks_factor.factor_size.rows_50_10_5_cusum"]
+ideal = 0.05
+n = 3
+
+[case."breaks_factor.factor_size.rows_50_10_5_cusum_sq"]
+ideal = 0.05
+n = 3
+
+[case."breaks_factor.factor_size.rows_50_10_5_wald"]
+ideal = 0.05
+n = 3
+
+[case."breaks_factor.factor_size.rows_9_4_1_cusum"]
+ideal = 0.05
+n = 3
+
+[case."breaks_factor.factor_size.rows_9_4_1_cusum_sq"]
+ideal = 0.05
+n = 3
+
+[case."breaks_factor.factor_size.rows_9_4_1_wald"]
+ideal = 0.05
+n = 3
+
 # --- raises
 
 [[raised]]

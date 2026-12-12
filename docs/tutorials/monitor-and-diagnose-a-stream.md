@@ -228,14 +228,14 @@ print(f"bocpd run_mode: {last['regime__run_mode']} at row {last['t']:.0f} -> reg
 ```
 
 ```text
-break_wald > 23.5  pre-break hits  0, first post-break row 2020
-|cusum| > 3        pre-break hits  0, first post-break row 2022
-|cusum_sq| > 3     pre-break hits  0, first post-break row 2046
+break_wald > 23.5  pre-break hits  0, first post-break row 2009
+|cusum| > 3        pre-break hits  0, first post-break row 2010
+|cusum_sq| > 3     pre-break hits  0, first post-break row 2002
 bocpd p_change: pre-break max 0.038, post-break peak 0.992 at row 2001
 bocpd run_mode: 1998 at row 3999 -> regime start row 2001 (planted 2000)
 ```
 
-With `horizon_rows=4` accounting for residual autocorrelation, all three regression tests stay completely quiet across rows `1,000–1,999`, then flag the break at rows `2,020` (`break_wald`), `2,022` (`cusum`), and `2,046` (`cusum_sq`). In parallel, `bocpd` catches the joint `(x1, y)` shift immediately: `p_change` jumps from a pre-break maximum of `0.038` to `0.992` at row `2,001`. Subtracting `run_mode` dates the new regime's start to row `2,001`, just one row after the planted break.
+With `horizon_rows=4` accounting for residual autocorrelation, all three regression tests stay completely quiet across rows `1,000–1,999`, then flag the break at rows `2,009` (`break_wald`), `2,010` (`cusum`), and `2,002` (`cusum_sq`). In parallel, `bocpd` catches the joint `(x1, y)` shift immediately: `p_change` jumps from a pre-break maximum of `0.038` to `0.992` at row `2,001`. Subtracting `run_mode` dates the new regime's start to row `2,001`, just one row after the planted break.
 
 ## Where to go next
 

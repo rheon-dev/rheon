@@ -19,6 +19,11 @@ pub(super) fn kinds() -> Vec<Kind> {
             first: feature_ks_clock_first,
             run: feature_ks_clock_run,
         },
+        Kind {
+            name: "bank_breaks_factor",
+            first: super::factor_restarted::first,
+            run: super::factor_restarted::run,
+        },
     ]
 }
 
@@ -116,6 +121,47 @@ fn every_form_a_schema_moved_is_written_by_a_fixture() {
             "bank_feature_ks_clock",
             "feature KS clock ring value",
             |p, v| p.contains(".health_ks.rings.") && v.as_f64().is_some_and(f64::is_finite),
+        ),
+        // The breaks' long-run factor (schema 74, PLAN 596, the long-run factor): its sums in
+        // the rows form, plain and quantile, the rows ring, a quantile
+        // fit's residuals' sum, and the clock ring's entries, five wide on
+        // a quantile fit.
+        ("bank_diagnosed", "the breaks' factor group sums", |p, v| {
+            p.contains(".breaks.") && p.contains(".fw.") && v.as_f64().is_some_and(|x| x > 0.0)
+        }),
+        (
+            "bank_diagnosed",
+            "the breaks' factor channel sums",
+            |p, v| {
+                p.contains(".breaks.") && p.contains(".fs.") && v.as_f64().is_some_and(|x| x != 0.0)
+            },
+        ),
+        ("bank_diagnosed", "the breaks' factor ring", |p, v| {
+            p.contains(".breaks.") && p.contains(".fring.") && v.as_f64().is_some_and(|x| x != 0.0)
+        }),
+        (
+            "bank_diagnosed",
+            "a quantile fit's residuals' sum",
+            |p, v| {
+                p.contains(".breaks.") && p.ends_with(".zz") && v.as_f64().is_some_and(|x| x != 0.0)
+            },
+        ),
+        (
+            "bank_horizon_span",
+            "the breaks' clock factor sums",
+            |p, v| {
+                p.contains(".breaks.") && p.contains(".fs.") && v.as_f64().is_some_and(|x| x != 0.0)
+            },
+        ),
+        (
+            "bank_breaks_factor",
+            "a quantile fit's clock ring entry",
+            |p, v| {
+                p.contains(".breaks.")
+                    && p.contains(".clock.ring.")
+                    && p.ends_with(".u.4")
+                    && v.as_f64().is_some_and(|x| x != 0.0)
+            },
         ),
         // The diagnostics' horizon on the clock (schema 73, before any
         // release; PLAN 538/536): the breaks' exact ring, RESET's full ring,
@@ -371,16 +417,8 @@ fn every_form_a_schema_moved_is_written_by_a_fixture() {
         ("bank_drift_kinds", "an ADWIN's second level", |p, v| {
             p.contains(".Adwin.levels.1.") && v.as_f64().is_some()
         }),
-        // Rule 5's thirty-first exception: under a horizon the breaks' and
-        // a quantile fit's coverage's empirical lag 0.
-        ("bank_diagnosed", "a CUSUM's empirical lag 0", |p, v| {
-            p.ends_with(".g1") && v.as_f64().is_some_and(|f| f > 0.0)
-        }),
-        (
-            "bank_diagnosed",
-            "a quantile fit's residuals' lag 0",
-            |p, v| p.ends_with(".gz") && v.as_f64().is_some_and(|f| f > 0.0),
-        ),
+        // Rule 5's thirty-first exception: under a horizon a quantile fit's
+        // coverage's empirical lag 0 (the breaks' went with schema 74).
         ("bank_diagnosed", "a coverage's empirical lag 0", |p, v| {
             p.ends_with(".g") && v.as_f64().is_some_and(|f| f > 0.0)
         }),
@@ -919,12 +957,9 @@ fn every_form_a_schema_moved_is_written_by_a_fixture() {
                 && p.ends_with(".1")
                 && v.as_f64().is_some_and(f64::is_finite)
         }),
-        // Schema 60 (task 232 (3)): under a horizon, the CUSUMs' lag products
-        // and ring, and the calibration's, Breusch and Pagan's and RESET's
-        // sandwiches.
-        ("bank_diagnosed", "a slot's CUSUM lag products", |p, v| {
-            p.contains(".breaks.") && p.contains(".p1.") && v.as_f64().is_some_and(|f| f != 0.0)
-        }),
+        // Schema 60 (task 232 (3)): under a horizon, the calibration's,
+        // Breusch and Pagan's and RESET's sandwiches (the CUSUMs' lag
+        // products went with schema 74, their factor's sums above).
         // Task 232 (5): the twin fits' weighted sums of `z z'` -- fast,
         // slow and crossed -- and their origin.
         ("bank_diagnosed", "a target's twin cross sums", |p, v| {
@@ -998,21 +1033,14 @@ fn every_form_a_schema_moved_is_written_by_a_fixture() {
         ("bank_diagnosed", "a window's snapshot_every", |p, v| {
             p.ends_with(".model.snapshot_every") && !v.is_nil()
         }),
-        // Schema 61 (review round 7, A-2): a quantile fit's residuals' lag
-        // products and ring under a horizon, beside its indicators'.
+        // Schema 61 (review round 7, A-2): a quantile fit's residuals'
+        // factor beside its indicators' (schema 74: a five-wide ring entry).
         (
             "bank_diagnosed",
-            "a quantile fit's residual lag products",
-            |p, v| {
-                p.contains(".breaks.") && p.contains(".pz.") && v.as_f64().is_some_and(|f| f != 0.0)
-            },
-        ),
-        (
-            "bank_diagnosed",
-            "a quantile fit's residual ring",
+            "a quantile fit's residual factor",
             |p, v| {
                 p.contains(".breaks.")
-                    && p.contains(".ringz.")
+                    && p.contains(".fs.11")
                     && v.as_f64().is_some_and(|f| f != 0.0)
             },
         ),
@@ -1021,9 +1049,6 @@ fn every_form_a_schema_moved_is_written_by_a_fixture() {
         }),
         ("bank_diagnosed", "a slot's slow second moment", |p, v| {
             p.contains(".breaks.") && p.ends_with(".z2s") && v.as_f64().is_some_and(|f| f != 0.0)
-        }),
-        ("bank_diagnosed", "a slot's CUSUM ring", |p, v| {
-            p.contains(".breaks.") && p.contains(".ring2.") && v.as_f64().is_some_and(|f| f != 0.0)
         }),
         ("bank_diagnosed", "a calibration's sandwich", |p, v| {
             p.contains(".calibration.")

@@ -1065,8 +1065,10 @@ def test_schema_version_is_current():
     model moved, so 70 loads too), 72 for the envelope every state file is
     written in, and 73 for the column ``coef_prior`` each row held for its
     label keeps (task 626) and ``kalman``'s count of the rows beside its
-    count of the clock instants (task 633)."""
-    assert rp.schema_version() == 73
+    count of the clock instants (task 633), and 74 for the breaks' long-run
+    factor under a horizon, which restarts at the load (task 596's follow-up;
+    rule 5's sixty-third exception)."""
+    assert rp.schema_version() == 74
 
 
 def test_an_integer_key_used_as_both_session_and_group_orders_numerically():

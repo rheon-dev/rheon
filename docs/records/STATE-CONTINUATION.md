@@ -1672,3 +1672,39 @@ called from `every_previous_fixture_loads_goes_on_and_converts_to_the_current_by
 `tests/test_released_state.py`'s `PIT_SEEDED` holds a release's file the
 same way, those fields a number wherever the release's is, and fails if
 none of them moved.
+
+A sixty-third, the user's (granted 2026-12-11; PLAN 596, the long-run factor, branch
+`breaks-factor`; Fable's `ANSWERS-6`): under a horizon (`horizon_rows`, or
+an `embargo` or `horizon_span` on a clock) the breaks' long-run factor is
+`f = (1 + 2 Be / Ge) / phi`, the ratio of a Bartlett kernel's lag products
+over its own lag 0, of the terms less their projection on the CUSUM's
+weights (`e = t - omega Z1 / S2`), the pair sums kept at four times the
+breaks' memory over a ring aged at the breaks' own, divided by its exact
+null mean `phi`; `cusum` and `cusum_sq` are read through Student's t and
+`break_wald` through `F(k, nu)` mapped onto `chi2(k)`, at the kernel's Kish
+size `nu = phi N^2 / (2 Q)`. A change of definition (tier (c)), with a
+layout change (schema 74): the old lag products of the raw terms (`p1`,
+`p2`, `pz`, their rings `ring1`, `ring2`, `ringz`, and the lag 0s `g1`,
+`gz`) have no reading under the new form, so the loader drops them and the
+factor restarts at the load (`FACTOR_FROM_SCHEMA`): its sums `fw`, `fs`,
+its ring `fring` (on a clock, the clock ring) empty, and a quantile fit's
+`zz` at 0. Every other sum continues: the CUSUM's `z1`, its weights, the
+squares', the twin fits and the studentized residual's spread. Which
+states: a state with `emit_breaks` under a horizon of schema 61 to 73 (the
+kept sets' `bank_diagnosed`, both its specs, the rows form, and
+`bank_horizon_span` at 73, the clock form). No released file has
+`emit_breaks` under a horizon (`tests/test_released_state.py`,
+`FACTOR_RESTARTED`, held empty). What moves after the load, on every row
+and with no bound: `cusum_*`, `cusum_sq_*` and `break_wald_*`; the first
+rows after the load read null where the restarted factor has no centred
+lag 0 yet, as a fresh stream's do. In the kept sets `cusum` moved by up to
+0.29, `cusum_sq` by up to 0.22 and `break_wald` by up to 1.48 of
+`1 + |frozen|` (macOS arm64, 2026-12-11), with no other cell parting past
+those leading nulls. With no horizon, not a bit moves. Bytes: a re-saved
+state is not the current fixture's of the same case, holds a factor
+wherever the current fixture does, and re-saves bytes that load back the
+same (tier (a)). `crates/rheon-polars/tests/state_fixtures_extra/factor_restarted.rs`
+holds it on every kept set from `v61/` to `v73/` (`WITHIN`, the three
+prefixes in every spec with a horizon, with no bound; `leading_nulls`;
+`tier_a`), called from
+`every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes`.

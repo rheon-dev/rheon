@@ -350,6 +350,11 @@ impl RowView<'_> {
 /// is seeded by [`Checks::seed_cover`].
 pub const COVER_FROM_SCHEMA: u32 = 73;
 
+/// The schema from which the breaks' long-run factor is kept as the ratio
+/// of centred terms at four times the memory (PLAN 596, the long-run factor): a state saved
+/// before it restarts the factor by [`Checks::restart_factor`].
+pub const FACTOR_FROM_SCHEMA: u32 = 74;
+
 /// One model instance's task-221 accumulators, empty where their switch is
 /// off. Persisted with the stream ([`crate::stream::Persisted::checks`]).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -620,6 +625,16 @@ impl Checks {
         self.sandwich.iter_mut().for_each(Sandwich::seed_cover);
     }
 
+    /// The loader of a state saved before [`FACTOR_FROM_SCHEMA`] (rule 5's
+    /// sixty-third exception): each breaks slot under a horizon kept lag
+    /// products of its terms, not centred and at the breaks' own memory,
+    /// which are not read under the new factor's meaning. Its factor's sums
+    /// and ring restart at 0 and empty, the clock ring keeping its place;
+    /// every other sum goes on.
+    pub fn restart_factor(&mut self) {
+        self.breaks.iter_mut().for_each(Breaks::restart_factor);
+    }
+
     /// The rows behind this one are no longer adjacent to it -- a capped gap
     /// or a session change -- so none is a lag of the next.
     pub fn clear_lags(&mut self) {
@@ -792,13 +807,17 @@ impl Checks {
                 // read from the slot's own studentized residuals -- on a
                 // quantile fit too, whose CUSUM sums indicators (review
                 // round 7, A-2).
-                let long_run = if cfg.nw > 0 || b.clock().is_some() {
-                    b.long_run_residuals()
-                } else {
-                    Some(1.0)
-                };
+                // Read through `F(k, ν)` at the factor's degrees of freedom
+                // and mapped onto `chi2(k)`'s scale.
                 let wald = self.twin.get(slot / nc).and_then(|t| {
-                    t.wald(cfg.combo_features.get(slot % nc)?, cfg.intercept, long_run?)
+                    let idx = cfg.combo_features.get(slot % nc)?;
+                    if cfg.nw > 0 || b.clock().is_some() {
+                        let (f, nu) = b.long_run_residuals()?;
+                        let k = idx.len() + usize::from(cfg.intercept);
+                        rheon_core::wald_on_chi2(t.wald(idx, cfg.intercept, f)?, k, nu)
+                    } else {
+                        t.wald(idx, cfg.intercept, 1.0)
+                    }
                 });
                 put(v + 3, slot, wald);
             }
