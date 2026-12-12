@@ -147,13 +147,12 @@ pub(super) fn restarted(
                 return Ok(true);
             }
             Err(format!(
-                "state file: spec {:?}: it cannot go on. It was saved when a clock with an \
-                 embargo gave the diagnostics no horizon, and its emit_calibration reads the \
-                 embargo as the target's horizon on the clock, as this version reads it for \
-                 every diagnostic. Under that horizon {} would reject a fit that is exact, \
-                 since a look-ahead target's residuals share the shocks of the rows inside \
-                 it, and no form of them reads it. Build the bank again without {}, or with \
-                 horizon_span=0 if the target does not look ahead, and fit it on its input.",
+                "state file: spec {:?}: it cannot go on, because its emit_calibration reads \
+                 the embargo as the target's horizon on the clock, as every diagnostic now \
+                 does, and under that horizon {} would reject an exact fit (a look-ahead \
+                 target's residuals share the shocks of the rows inside it). Build the bank \
+                 again without {}, or with horizon_span=0 if the target does not look ahead, \
+                 and fit it on its input.",
                 spec.name,
                 refused.join(" and "),
                 refused.join(" and "),

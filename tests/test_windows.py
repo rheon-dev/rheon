@@ -2912,10 +2912,14 @@ def test_the_readmes_zscore_recipe_runs_and_is_polars_own_on_a_row_clock(
     fitted = ns["fitted"]
     for c in ("x0", "x1"):
         x = pl.col(c)
-        z = (x - x.ewm_mean(half_life=100.0, adjust=False)) / x.ewm_std(
+        # closed="left": each row against the rows before it, so Polars' own
+        # recursion shifted by one row (no earlier spread on the first two rows).
+        z = (x - x.ewm_mean(half_life=100.0, adjust=False).shift(1)) / x.ewm_std(
             half_life=100.0, adjust=False
-        )
-        assert_close(fitted[f"z_{c}"].to_list(), df.select(z)[c].to_list(), c, tol=1e-12)
+        ).shift(1)
+        ours = fitted[f"z_{c}"].to_list()
+        assert ours[0] is None
+        assert_close(ours[2:], df.select(z)[c].to_list()[2:], c, tol=1e-12)
     assert fitted["per_sd"].struct.field("pred_y").is_not_null().sum() > 300
 
 
