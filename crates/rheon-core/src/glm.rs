@@ -1011,23 +1011,23 @@ impl GlmCfg {
         if !(c > 0.0 && c < 1.0) {
             no.refuse(format!(
                 "glm: dispersion_confidence must be strictly between 0 and 1, but it is {c}. \
-                 Set it to the confidence of the bound the gate reads the dispersion at, such \
-                 as the default 0.95."
+                 Set it to the confidence of the upper bound on the dispersion that decides \
+                 which predictions are withheld, such as the default 0.95."
             ));
         }
         if self.max_se.is_nan() || self.max_se <= 0.0 {
             no.refuse(format!(
                 "glm: max_se must be above 0, but it is {}. Set it to the largest standard \
-                 error of the linear predictor a prediction is served at, such as the default \
-                 1, or to inf for no limit.",
+                 error, on the link's scale, at which a prediction is served, such as the \
+                 default 1, or to inf for no limit.",
                 self.max_se
             ));
         }
         if self.emit_se_eta && !self.uses_gate() {
             no.refuse(
-                "glm: emit_se_eta reads the gate's standard error, which is read only under \
-                 standardize=True beside an intercept with the log or logit link. Set those, \
-                 or leave emit_se_eta out.",
+                "glm: emit_se_eta emits the standard error that decides which predictions are \
+                 withheld, which is read only under standardize=True beside an intercept with \
+                 the log or logit link. Set those, or leave emit_se_eta out.",
             );
         }
         if self.max_step.is_nan() || self.max_step <= 0.0 {

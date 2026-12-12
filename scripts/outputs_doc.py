@@ -185,7 +185,8 @@ MEANING: dict[str, str] = {
         "computed from the state **before** this row"
     ),
     "se_eta_<t>": (
-        "the standard error of the linear predictor for `<t>` that `glm`'s gate reads at the "
+        "the standard error of `<t>`'s prediction on the link's scale that `glm`'s gate reads "
+        "at the "
         "row, on the link's scale, computed from the state **before** this row"
     ),
     "pred_<f>": "the predictive mean for feature `<f>` under the fitted model",
@@ -911,11 +912,12 @@ SHARED_FIELDS: list[tuple[str, str, str]] = [
         "`glm` with no refit whose target's level its rows do not yet identify: the targets' "
         "mean, on the log scale (the log-odds for the binomial), has a standard error above "
         "1/4, as while every target so far is 0; or a standardized `glm` under the log or logit "
-        "link at a row where the error of its linear predictor, read as `φ s²` with `s² = ρ "
+        "link at a row where the error of its prediction on the link's scale, read as `φ s²` "
+        "with `s² = ρ "
         "x̃'A x̃ + (1 − ρ) x̃'APA x̃` (`A = (G + P)⁻¹`, the penalty's prior whole under decay; `φ` "
         "1 for the Poisson and the binomial; for the Gamma and the Tweedie the family's estimate "
-        "from the rows' unit deviances at its 95% upper bound, over a floor of Pearson's), "
-        "exceeds 1, or that moves a "
+        "from the rows' unit deviances at its upper bound, over a floor of Pearson's), "
+        "exceeds `max_se` squared, or that moves a "
         "feature with no spread over the target's rows (such as an early row far outside the "
         "feature spread seen so far; the row still teaches it). "
         "`scale_ratio_moved` is a `corrchange` span past its critical value whose two columns' "
@@ -1022,7 +1024,7 @@ OPTIONAL: list[tuple[str, str]] = [
         "[Warm-up gates](MODELS.md#warm-up-gates)",
     ),
     (
-        "`emit_se_eta`, `glm`'s: `se_eta_<t>`, the standard error of the linear predictor its "
+        "`emit_se_eta`, `glm`'s: `se_eta_<t>`, the standard error of the link-scale prediction its "
         "gate reads at the row and holds to `max_se`",
         "[`glm`'s table](#glm), and its "
         "[entry](models/regression.md#glm--generalized-linear-models-poisson-gamma-binomial-tweedie)",

@@ -724,6 +724,19 @@ CASES: list[Case] = [
             "targets": ["hit"],
         },
     ),
+    # The gate's settings on a Gamma amount: its limit, its dispersion's
+    # confidence and the standard error it reads.
+    Case(
+        "glm_gate",
+        "glm",
+        {
+            **without(
+                full(family="gamma", max_se=1.5, dispersion_confidence=0.9, emit_se_eta=True),
+                NOT_GLM,
+            ),
+            "targets": ["h"],
+        },
+    ),
     Case(
         "expectile_span",
         "expectile",
