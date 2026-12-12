@@ -666,6 +666,8 @@ CASES: list[Case] = [
                     ridge=2.0,
                     refit_rows=30,
                     emit_spiegelhalter=True,
+                    emit_error_inflation=True,
+                    max_error_inflation=3.0,
                 ),
                 NOT_GLM,
             ),
