@@ -335,21 +335,16 @@ use rheon_core::{MIN_SCHEMA_VERSION, ModelState, SCHEMA_VERSION, State};
 /// components is the case `gmm_tied_pair`
 /// ([`gmm_tied_keeps_its_pooled_covariance`]).
 ///
-/// Also 72 kept since 73 (PLAN 646; review 2026-12-05, THY-14): Ledoit and
-/// Wolf's fourth moments (`ew_cov`, `ew_class`) are kept at a power of two
-/// of their own, `s`, written only when it is not 0. A 72 state has none
-/// and loads at 0, its sums exactly; every kept case's sums are inside the
-/// doubles, so each converts to the current bytes exactly and continues to
-/// the bit. The form with a power is the case `ew_cov_lw_far`
-/// ([`ledoit_wolfs_fourth_moments_keep_their_power`]).
-///
-/// Also 72 kept since 73 (PLAN 680): `pca`'s fourth moments along its
-/// directions, the kurtosis its gap test is scaled by, are kept at a power
-/// of two of their own, `fourth_scale`, written only when it is not 0. A
-/// 72 state has none and loads at 0, its sums exactly; every kept case's
-/// sums are inside the doubles, so each converts to the current bytes
-/// exactly and continues to the bit. The form with a power is the case
-/// `pca_far` ([`pcas_fourth_moments_keep_their_power`]).
+/// Also 72 kept since 73 (PLAN 646, review 2026-12-05 THY-14; PLAN 680):
+/// Ledoit and Wolf's fourth moments (`ew_cov`, `ew_class`; power `s`) and
+/// `pca`'s along its directions (the kurtosis its gap test is scaled by;
+/// power `fourth_scale`) are kept at a power of two of their own, written
+/// only when it is not 0. A 72 state has none and loads at 0, its sums
+/// exactly; every kept case's sums are inside the doubles, so each converts
+/// to the current bytes exactly and continues to the bit. The forms with a
+/// power are the cases `ew_cov_lw_far`
+/// ([`ledoit_wolfs_fourth_moments_keep_their_power`]) and `pca_far`
+/// ([`pcas_fourth_moments_keep_their_power`]).
 ///
 /// Also 72 kept since 73 (PLAN 678; rule 5's fiftieth exception, the
 /// user's, 2026-12-06): `expectile` under a ridge reads each slope's penalty
