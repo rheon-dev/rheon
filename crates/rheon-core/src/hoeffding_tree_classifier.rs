@@ -7,8 +7,10 @@
 //! class's squared-weight sum `W2_c = sum w^2` (one per class: a row of
 //! class `c` updates every feature's class-`c` observer at one weight).
 //! Under `merit_preprune` an observer's variance is the reliability-weights
-//! form `S / (W - W2_c / W)`; without it, river's `S / (W - 1)`. Every `grace_period` of learned weight
-//! the leaf scores `n_splits` equally spaced thresholds strictly between each
+//! form `S / (W - W2_c / W)`; without it, river's `S / (W - 1)`. Every
+//! `grace_period` of Kish effective sample size (`W^2 / W2` of observed rows
+//! under `merit_preprune`; learned weight without it) the leaf scores `n_splits`
+//! equally spaced thresholds strictly between each
 //! feature's observed min and max using the Gaussian CDF to partition each
 //! class's weight left and right, skips candidates leaving either branch at or
 //! below `min_branch_fraction`, and evaluates `split_criterion` (`info_gain`,
@@ -38,7 +40,8 @@
 //! **Leaf prediction (`leaf_prediction`).**
 //! - `majority`: class proportions `n_c / sum n`.
 //! - `naive_bayes`: Gaussian naive Bayes `ln(n_c / n) + sum_f ln pdf_c(x_f)` normalized
-//!   by softmax once the leaf weight reaches `nb_threshold`.
+//!   by softmax once the leaf reaches `nb_threshold` (Kish effective sample size
+//!   `W^2 / W2` of observed rows under `merit_preprune`; leaf weight without it).
 //! - `adaptive` (default): under `merit_preprune`, the mixture of the two
 //!   with the lean that minimises their prequential Brier score. With `s`
 //!   the leaf's shares, `b` naive Bayes' probabilities and `e_y` the row's
@@ -108,10 +111,12 @@
 //! **Portability and contracts.** All transcendentals (`erf`, `log`, `log2`,
 //! `exp`) call the pure-Rust `libm` crate, so trees, split thresholds,
 //! probabilities and saved states are bit-identical across macOS, Linux and
-//! Windows. `grace_period`, `nb_threshold` and `min_branch_fraction` read
-//! weights as weight; the Hoeffding bound and the variances read them as
-//! importances (Kish's `n`, above) under `merit_preprune`, and as frequency
-//! weights without it. A zero-weight row predicts out-of-sample
+//! Windows. Under `merit_preprune`, `grace_period`, `nb_threshold`, the
+//! Hoeffding bound, and the observer variances read weights as importances
+//! (Kish's `n = W^2 / W2` and reliability-weights variance `S / (W - W2_c / W)`),
+//! so multiplying every weight by a constant moves no split or probability;
+//! `min_branch_fraction` is a weight share; without `merit_preprune` all read
+//! river's frequency weights. A zero-weight row predicts out-of-sample
 //! and touches no state, observer or counter. No decay and no rolling window.
 
 use serde::{Deserialize, Serialize};
@@ -528,8 +533,12 @@ fn is_false(b: &bool) -> bool {
 }
 
 impl ClfLeaf {
-    fn new(depth: u16, counts: Vec<f64>) -> Self {
-        let last = sum_slice(&counts);
+    fn new(depth: u16, counts: Vec<f64>, merit_preprune: bool) -> Self {
+        let last = if merit_preprune {
+            0.0
+        } else {
+            sum_slice(&counts)
+        };
         Self {
             counts,
             obs: None,
@@ -545,6 +554,20 @@ impl ClfLeaf {
             mixed: Vec::new(),
             nz: Vec::new(),
             plain_nb: false,
+        }
+    }
+
+    /// Kish effective sample size `W^2 / W2` of the rows seen by this leaf's
+    /// active observers (`0.0` while observers are absent or empty).
+    #[inline]
+    fn obs_kish_n(&self, nc: usize) -> f64 {
+        match self.obs.as_deref() {
+            Some(obs) if obs.len() >= nc && self.w2.len() == nc => {
+                let w: f64 = obs[..nc].iter().map(|o| o.n).sum();
+                let w2 = sum_slice(&self.w2);
+                crate::hoeffding_tree_regressor::qo::kish_n(w, w2)
+            }
+            _ => 0.0,
         }
     }
 
@@ -755,7 +778,7 @@ pub struct HoeffdingTreeClassifier {
 impl HoeffdingTreeClassifier {
     pub fn new(cfg: HoeffdingTreeClassifierCfg) -> Result<Self, String> {
         cfg.validate()?;
-        let root_leaf = ClfLeaf::new(0, vec![0.0; cfg.n_classes]);
+        let root_leaf = ClfLeaf::new(0, vec![0.0; cfg.n_classes], cfg.merit_preprune);
         Ok(Self {
             cfg,
             leaves: vec![root_leaf],
@@ -884,6 +907,18 @@ impl HoeffdingTreeClassifier {
         }
     }
 
+    /// Whether `leaf` has gathered at least `nb_threshold` evidence: Kish
+    /// effective sample size of its observed rows under `merit_preprune`, or
+    /// total leaf weight without it.
+    #[inline]
+    fn reaches_nb_threshold(&self, leaf: &ClfLeaf) -> bool {
+        if self.cfg.merit_preprune {
+            leaf.obs_kish_n(self.cfg.n_classes) >= self.cfg.nb_threshold
+        } else {
+            leaf.total() >= self.cfg.nb_threshold
+        }
+    }
+
     /// The weight `a` in `[0, 1]` the leaf's read gives naive Bayes against
     /// its majority shares, `s + a (b - s)`: 0 or 1 except for the adaptive
     /// leaf under the pre-prune.
@@ -895,7 +930,7 @@ impl HoeffdingTreeClassifier {
         let on = |b: bool| if b { 1.0 } else { 0.0 };
         match self.cfg.leaf_prediction {
             LeafPrediction::MajorityClass => 0.0,
-            LeafPrediction::NaiveBayes => on(leaf.total() >= self.cfg.nb_threshold),
+            LeafPrediction::NaiveBayes => on(self.reaches_nb_threshold(leaf)),
             // Under the pre-prune the lean that minimises the leaf's
             // prequential Brier score, clamped to [0, 1]; a leaf with no
             // evidence (`B == 0`) predicts its shares (hard rule 9: the
@@ -1348,6 +1383,25 @@ impl HoeffdingTreeClassifier {
         let nc = self.cfg.n_classes;
         {
             let scored = Self::nb_scored(&self.cfg, leaf);
+            // Under `merit_preprune`, when no feature contributes a likelihood
+            // term (absent observers, or no mixed features and no feature with
+            // positive variance across all seen classes), naive Bayes equals
+            // the class shares `counts[c] / tot`. Writing shares directly
+            // avoids `exp(log(p))` roundoff feeding `±1e-16` noise into the
+            // adaptive Brier lean `mix_cov / mix_var`.
+            if self.cfg.merit_preprune && leaf.mixed.is_empty() {
+                let any_scored = match (leaf.obs.as_deref(), scored) {
+                    (None, _) => false,
+                    (Some(_), Some(mask)) => mask != 0,
+                    (Some(obs), None) => {
+                        (0..self.cfg.n_features).any(|f| Self::nb_scores_feature(leaf, obs, nc, f))
+                    }
+                };
+                if !any_scored {
+                    Self::write_majority_into(leaf, nc, tot, out);
+                    return Some(out.pred[0] as usize);
+                }
+            }
             let mut best = 0usize;
             let mut mx = f64::NEG_INFINITY;
             match leaf.obs.as_deref() {
@@ -1649,7 +1703,11 @@ impl HoeffdingTreeClassifier {
                 // A reactivated leaf has no evidence yet: it gathers a grace
                 // period before it is tested (review 584 M20-1: tested on
                 // its first row, with observers of one row, it was killed).
-                lf.last_split_attempt = lf.total();
+                lf.last_split_attempt = if self.cfg.merit_preprune {
+                    0.0
+                } else {
+                    lf.total()
+                };
             }
         }
     }
@@ -1752,8 +1810,8 @@ impl HoeffdingTreeClassifier {
             return false;
         }
         let next_depth = self.leaves[li].depth.saturating_add(1);
-        let new_l = ClfLeaf::new(next_depth, best.left);
-        let new_r = ClfLeaf::new(next_depth, best.right);
+        let new_l = ClfLeaf::new(next_depth, best.left, self.cfg.merit_preprune);
+        let new_r = ClfLeaf::new(next_depth, best.right, self.cfg.merit_preprune);
         let right_idx = self.leaves.len();
         self.leaves[li] = new_l;
         self.leaves.push(new_r);
@@ -2066,13 +2124,23 @@ impl OnlineModel for HoeffdingTreeClassifier {
             self.enforce_cap();
         }
         let max_d = self.cfg.effective_max_depth();
-        if self.leaves[li].active
-            && (self.leaves[li].depth as usize) < max_d
-            && (self.leaves[li].total() - self.leaves[li].last_split_attempt)
+        if self.leaves[li].active && (self.leaves[li].depth as usize) < max_d {
+            if self.cfg.merit_preprune {
+                let n_obs = self.leaves[li].obs_kish_n(nc);
+                if n_obs < self.leaves[li].last_split_attempt {
+                    self.leaves[li].last_split_attempt = n_obs;
+                }
+                if (n_obs - self.leaves[li].last_split_attempt) >= self.cfg.grace_period
+                    && !self.attempt_split(li, parent, went_right)
+                {
+                    self.leaves[li].last_split_attempt = n_obs;
+                }
+            } else if (self.leaves[li].total() - self.leaves[li].last_split_attempt)
                 >= self.cfg.grace_period
-            && !self.attempt_split(li, parent, went_right)
-        {
-            self.leaves[li].last_split_attempt = self.leaves[li].total();
+                && !self.attempt_split(li, parent, went_right)
+            {
+                self.leaves[li].last_split_attempt = self.leaves[li].total();
+            }
         }
     }
 
@@ -2149,6 +2217,14 @@ impl OnlineModel for HoeffdingTreeClassifier {
                         if preprune {
                             lf.mc_correct = 0.0;
                             lf.nb_correct = 0.0;
+                            lf.last_split_attempt = match lf.obs.as_deref() {
+                                Some(obs) if obs.len() >= nc => {
+                                    let w_obs: f64 = obs[..nc].iter().map(|o| o.n).sum();
+                                    let inherited = (lf.total() - w_obs).max(0.0);
+                                    (lf.last_split_attempt - inherited).clamp(0.0, w_obs)
+                                }
+                                _ => 0.0,
+                            };
                         }
                         // A kept leaf's observers did not record where a
                         // feature's rows mixed zeros and nonzeros. Where each
@@ -2204,3 +2280,7 @@ impl OnlineModel for HoeffdingTreeClassifier {
 #[cfg(test)]
 #[path = "hoeffding_tree_classifier/tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "hoeffding_tree_classifier/kish_leftovers_tests.rs"]
+mod kish_leftovers_tests;

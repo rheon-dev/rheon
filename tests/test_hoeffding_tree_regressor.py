@@ -241,12 +241,22 @@ class _RefHTRegressor:
             leaf["obs"] = [_RefQO(self.radius, self.max_slots) for _ in range(self.k)]
         for f in range(self.k):
             leaf["obs"][f].update(x[f], y, w)
-        if (
-            leaf["stats"][0] - leaf["last"] >= self.grace
-            and leaf["depth"] < self.max_depth
-            and not self._attempt_split(li, parent, right)
-        ):
-            leaf["last"] = leaf["stats"][0]
+        if leaf["depth"] < self.max_depth:
+            if self.preprune:
+                slots = leaf["obs"][0].slots
+                w_obs = sum(slots[k][2][0] for k in sorted(slots))
+                w2_obs = sum(slots[k][2][3] for k in sorted(slots))
+                n_obs = (w_obs * (w_obs / w2_obs)) if (w_obs > 0.0 and w2_obs > 0.0) else 0.0
+                if n_obs < leaf["last"]:
+                    leaf["last"] = n_obs
+                if n_obs - leaf["last"] >= self.grace and not self._attempt_split(
+                    li, parent, right
+                ):
+                    leaf["last"] = n_obs
+            elif leaf["stats"][0] - leaf["last"] >= self.grace and not self._attempt_split(
+                li, parent, right
+            ):
+                leaf["last"] = leaf["stats"][0]
 
     def _attempt_split(self, li: int, parent: int, right: bool) -> bool:
         leaf = self.leaves[li]
@@ -289,14 +299,14 @@ class _RefHTRegressor:
         nd = leaf["depth"] + 1
         new_l = {
             "stats": ls,
-            "last": ls[0],
+            "last": 0.0 if self.preprune else ls[0],
             "depth": nd,
             "active": nd < self.max_depth,
             "obs": None,
         }
         new_r = {
             "stats": rs,
-            "last": rs[0],
+            "last": 0.0 if self.preprune else rs[0],
             "depth": nd,
             "active": nd < self.max_depth,
             "obs": None,
@@ -666,9 +676,9 @@ def test_regressor_refusals() -> None:
     with pytest.raises(ValueError, match="max_state_bytes"):
         rp.spec.hoeffding_tree_regressor("m", **base, max_state_bytes=64 * 1024 * 1024 + 1)
     # Multi-target splits the group cap equally across targets: cap that fits
-    # 1 target (40 header + 35 leaf + 2 * (2 + 48 * 32) QO reserve = 3,151 B)
+    # 1 target (40 header + 43 leaf + 2 * (2 + 48 * 32) QO reserve = 3,159 B)
     # is too small for 2 targets.
-    one_leaf_1t = 40 + 35 + 2 * (2 + 48 * 32)
+    one_leaf_1t = 40 + 43 + 2 * (2 + 48 * 32)
     rp.spec.hoeffding_tree_regressor("m", **base, max_state_bytes=one_leaf_1t)
     with pytest.raises(ValueError, match="max_state_bytes"):
         rp.spec.hoeffding_tree_regressor(
@@ -909,9 +919,9 @@ class TestLeafModelsAndIntervals:
             self._spec(**kw)
 
     def test_the_cap_counts_the_leaf_models(self) -> None:
-        # One root leaf: 40 + 35 B of tree, 4 * (2 + 48 * 16) B of observers,
-        # and the ridge leaf's 64 + 32 k + 4 k (k + 1) B at k = 4.
-        need = 40 + 35 + 4 * (2 + 48 * 16) + (64 + 32 * 4 + 4 * 4 * 5)
+        # One root leaf: 40 + 43 B of tree, 4 * (2 + 48 * 16) B of observers,
+        # and the ridge leaf's 72 + 32 k + 4 k (k + 1) B at k = 4.
+        need = 40 + 43 + 4 * (2 + 48 * 16) + (72 + 32 * 4 + 4 * 4 * 5)
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", ReadinessWarning)
             self._spec(leaf_prediction="model", leaf_model="ridge", max_state_bytes=need)

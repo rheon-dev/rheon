@@ -26,7 +26,10 @@ use crate::arf::{
 };
 use crate::clock_span::{DEFAULT_STATE_BYTES, STATE_BYTES_CEILING, check_max_state_bytes};
 use crate::drift::{Adwin, AdwinRange};
-use crate::hoeffding_tree_regressor::qo::{QO_HEADER_BYTES, QO_SLOT_BYTES, QoObserver, TargetVar};
+use crate::hoeffding_tree_classifier::repeated_weights;
+use crate::hoeffding_tree_regressor::qo::{
+    QO_HEADER_BYTES, QO_SLOT_BYTES, QoObserver, TargetVar, kish_n,
+};
 use crate::hoeffding_tree_regressor::{ceil_rows, means_differ};
 use crate::leaf_linear::{LeafLinear, LeafLinearCfg, RegLeafPrediction};
 use crate::model::{Reason, StateError, Step, all_usable, check_dims, check_min_weight, usable};
@@ -43,8 +46,8 @@ const ARF_REG_MEMBER_FIXED_BYTES: u64 = 48;
 const ARF_REG_TREE_HEADER_BYTES: u64 = 24;
 /// Packed branch bytes (`feature: u32`, `threshold: f64`, `left: i32`, `right: i32`).
 const ARF_REG_BRANCH_BYTES: u64 = 20;
-/// Packed fixed leaf bytes (`n`, `mean`, `s`, `last` = 32, `depth: u16` = 2, `flags: u8` = 1).
-const ARF_REG_LEAF_FIXED_BYTES: u64 = 35;
+/// Packed fixed leaf bytes (`n`, `mean`, `s`, `stats_w2`, `last` = 40, `depth: u16` = 2, `flags: u8` = 1).
+const ARF_REG_LEAF_FIXED_BYTES: u64 = 43;
 /// Default effective depth ceiling when `max_depth` is `None`.
 const DEFAULT_MAX_DEPTH: usize = u16::MAX as usize;
 
@@ -359,6 +362,8 @@ struct ArfRegBranch {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct ArfRegLeaf {
     stats: TargetVar,
+    #[serde(default)]
+    stats_w2: f64,
     last_split_attempt: f64,
     depth: u16,
     active: bool,
@@ -374,13 +379,16 @@ impl ArfRegLeaf {
     fn new(
         depth: u16,
         stats: TargetVar,
+        stats_w2: f64,
         max_depth: usize,
         subspace: Vec<u32>,
         linear: Option<LeafLinear>,
+        merit_preprune: bool,
     ) -> Self {
         Self {
-            last_split_attempt: stats.n,
+            last_split_attempt: if merit_preprune { 0.0 } else { stats.n },
             stats,
+            stats_w2,
             depth,
             active: (depth as usize) < max_depth,
             capped: false,
@@ -415,6 +423,8 @@ struct RegSplitCand {
     threshold: f64,
     left: TargetVar,
     right: TargetVar,
+    left_w2: f64,
+    right_w2: f64,
 }
 
 /// One subspace FIMT-DD regression tree inside [`ArfRegressor`].
@@ -440,9 +450,11 @@ impl ArfRegTree {
             leaves: vec![ArfRegLeaf::new(
                 0,
                 TargetVar::default(),
+                0.0,
                 cfg.effective_max_depth(),
                 subspace,
                 linear,
+                cfg.merit_preprune,
             )],
             target_weight: 0.0,
             rows_learned: 0,
@@ -545,7 +557,7 @@ impl ArfRegTree {
                 lf.active = true;
                 lf.capped = false;
                 lf.obs = None;
-                lf.last_split_attempt = lf.stats.n;
+                lf.last_split_attempt = if cfg.merit_preprune { 0.0 } else { lf.stats.n };
             }
         }
     }
@@ -571,7 +583,7 @@ impl ArfRegTree {
         let mut tried = 0usize;
         if let Some(obs) = self.leaves[li].obs.as_deref() {
             for (si, ob) in obs.iter().enumerate() {
-                if let Some(c) = ob.best_split(cfg.min_child_weight, false) {
+                if let Some(c) = ob.best_split(cfg.min_child_weight, cfg.merit_preprune) {
                     tried += ob.slots.len().saturating_sub(1);
                     sugg.push((
                         c.merit,
@@ -580,6 +592,8 @@ impl ArfRegTree {
                             threshold: c.threshold,
                             left: c.left,
                             right: c.right,
+                            left_w2: c.left_w2,
+                            right_w2: c.right_w2,
                         },
                     ));
                 }
@@ -590,7 +604,11 @@ impl ArfRegTree {
         }
         sugg.sort_by(|a, b| a.0.total_cmp(&b.0));
         let (best_m, best) = &sugg[sugg.len() - 1];
-        let n_obs = best.left.n + best.right.n;
+        let n_obs = if cfg.merit_preprune {
+            kish_n(best.left.n + best.right.n, best.left_w2 + best.right_w2)
+        } else {
+            best.left.n + best.right.n
+        };
         let eps = (libm::log(1.0 / cfg.delta) / (2.0 * n_obs)).sqrt();
         let chosen = if sugg.len() < 2 {
             *best_m > 0.0
@@ -601,9 +619,9 @@ impl ArfRegTree {
         let differs = !cfg.merit_preprune
             || means_differ(
                 &best.left,
-                best.left.n,
+                best.left_w2,
                 &best.right,
-                best.right.n,
+                best.right_w2,
                 cfg.delta,
                 tried,
             );
@@ -622,8 +640,24 @@ impl ArfRegTree {
         };
         let sub_l = draw_subspace(cfg, stream, stream_id, seq);
         let sub_r = draw_subspace(cfg, stream, stream_id, seq);
-        let new_l = ArfRegLeaf::new(next_depth, best.left, max_d, sub_l, lin_l);
-        let new_r = ArfRegLeaf::new(next_depth, best.right, max_d, sub_r, lin_r);
+        let new_l = ArfRegLeaf::new(
+            next_depth,
+            best.left,
+            best.left_w2,
+            max_d,
+            sub_l,
+            lin_l,
+            cfg.merit_preprune,
+        );
+        let new_r = ArfRegLeaf::new(
+            next_depth,
+            best.right,
+            best.right_w2,
+            max_d,
+            sub_r,
+            lin_r,
+            cfg.merit_preprune,
+        );
         let right_idx = self.leaves.len();
         self.leaves[li] = new_l;
         self.leaves.push(new_r);
@@ -649,6 +683,7 @@ impl ArfRegTree {
         x: &[f64],
         y: f64,
         w_eff: f64,
+        w2_eff: f64,
         tree_cap: u64,
         cfg: &ArfRegressorCfg,
         stream: DrawStream,
@@ -689,10 +724,11 @@ impl ArfRegTree {
         let has_mean = self.leaves[li].stats.n > 0.0;
         let mean_pred = self.leaves[li].stats.mean;
         if let Some(lm) = &mut self.leaves[li].linear {
-            lm.update(
+            lm.update_w2(
                 x,
                 y,
                 w_eff,
+                w2_eff,
                 mean_pred,
                 has_mean,
                 cfg.leaf_prediction,
@@ -701,6 +737,8 @@ impl ArfRegTree {
         }
         let leaf = &mut self.leaves[li];
         leaf.stats.update(y, w_eff);
+        let nw2 = leaf.stats_w2 + w2_eff;
+        leaf.stats_w2 = if nw2.is_finite() { nw2 } else { f64::MAX };
         if !leaf.active {
             return;
         }
@@ -714,9 +752,29 @@ impl ArfRegTree {
             .obs
             .get_or_insert_with(|| vec![QoObserver::default(); m]);
         for (si, &f_u32) in leaf.subspace.iter().enumerate() {
-            obs[si].update(x[f_u32 as usize], y, w_eff, cfg.radius, cfg.max_slots);
+            obs[si].update_w2(
+                x[f_u32 as usize],
+                y,
+                w_eff,
+                w2_eff,
+                cfg.radius,
+                cfg.max_slots,
+            );
         }
-        if (leaf.stats.n - leaf.last_split_attempt) >= cfg.grace_period
+        if cfg.merit_preprune {
+            let (w_obs, w2_obs) = obs[0].total_w_w2();
+            let n_obs = kish_n(w_obs, w2_obs);
+            if n_obs < leaf.last_split_attempt {
+                leaf.last_split_attempt = n_obs;
+            }
+            if (n_obs - leaf.last_split_attempt) >= cfg.grace_period
+                && !self.try_split(
+                    li, parent, went_right, tree_cap, cfg, stream, stream_id, seq,
+                )
+            {
+                self.leaves[li].last_split_attempt = n_obs;
+            }
+        } else if (leaf.stats.n - leaf.last_split_attempt) >= cfg.grace_period
             && !self.try_split(
                 li, parent, went_right, tree_cap, cfg, stream, stream_id, seq,
             )
@@ -777,6 +835,12 @@ impl ArfRegTree {
         }
         for lf in &self.leaves {
             if !lf.stats.is_valid()
+                || !(lf.stats_w2.is_finite()
+                    && if lf.stats.n > 0.0 {
+                        lf.stats_w2 > 0.0
+                    } else {
+                        lf.stats_w2 == 0.0
+                    })
                 || !(lf.last_split_attempt.is_finite() && lf.last_split_attempt >= 0.0)
                 || (lf.active && lf.capped)
                 || lf.subspace.len() != m
@@ -1414,15 +1478,19 @@ impl ArfRegressor {
                 if k_draw == 0 {
                     continue;
                 }
-                let w_eff = (k_draw as f64) * weight;
-                if !(w_eff.is_finite() && w_eff > 0.0) {
+                let raw_w = (k_draw as f64) * weight;
+                if !(raw_w.is_finite() && raw_w > 0.0) {
                     continue;
                 }
+                // Ensemble resampling `k_draw` is a frequency, row weight `weight`
+                // is an importance (`repeated_weights`: `(k * w, k * w^2)`).
+                let (w_eff, w2_eff) = repeated_weights(weight, k_draw);
                 let (active_cap, bg_cap) = member.split_caps(&self.cfg, member_budget);
                 member.tree.learn(
                     x,
                     yv,
                     w_eff,
+                    w2_eff,
                     active_cap,
                     &self.cfg,
                     stream,
@@ -1434,6 +1502,7 @@ impl ArfRegressor {
                         x,
                         yv,
                         w_eff,
+                        w2_eff,
                         bg_cap,
                         &self.cfg,
                         stream,

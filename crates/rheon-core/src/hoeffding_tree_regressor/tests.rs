@@ -1140,17 +1140,16 @@ fn kish_reads_unit_weights_as_counts_to_the_bit() {
 }
 
 /// A weight's scale is no evidence: every weight times 64 (a power of two,
-/// so every sum scales exactly) and `grace_period` times 64 (so the
-/// attempts fall on the same rows) give the same tree and predictions to
-/// the bit under `merit_preprune`, where frequency weights (`false`) split
-/// differently. Rule 9 at the edge: Kish's forms of rows without weight are
-/// 0, never a NaN.
+/// so every sum scales exactly) with `grace_period` unchanged gives the same
+/// tree, predictions, and `predict_scales` to the bit under `merit_preprune`,
+/// where frequency weights (`false`) split differently. Rule 9 at the edge:
+/// Kish's forms of rows without weight are 0, never a NaN.
 #[test]
 fn a_weights_scale_moves_no_split_under_kish() {
     let run = |scale: f64, preprune: bool| {
         let cfg = HoeffdingTreeRegressorCfg {
             n_features: 3,
-            grace_period: 50.0 * scale,
+            grace_period: if preprune { 50.0 } else { 50.0 * scale },
             delta: 1e-4,
             merit_preprune: preprune,
             ..Default::default()
@@ -1158,6 +1157,7 @@ fn a_weights_scale_moves_no_split_under_kish() {
         let mut m = HoeffdingTreeRegressor::new(cfg).unwrap();
         let mut s = 21u64;
         let mut preds = Vec::new();
+        let mut scales = Vec::new();
         for i in 0..4000 {
             let x: Vec<f64> = (0..3).map(|_| lcg(&mut s)).collect();
             let w = scale * (0.25 + 1.75 * (lcg(&mut s) + 1.0) / 2.0);
@@ -1166,18 +1166,23 @@ fn a_weights_scale_moves_no_split_under_kish() {
             } else {
                 f64::from(u8::from(x[1] > 0.2)) + normal(&mut s)
             };
+            scales.push(m.predict_scales(&x)[0].to_bits());
             preds.push(m.step(&x, &[Some(y)], 1.0, w).pred[0].to_bits());
         }
-        (m.n_leaves(0), preds)
+        (m.n_leaves(0), preds, scales)
     };
-    let (l1, p1) = run(1.0, true);
-    let (l64, p64) = run(64.0, true);
+    let (l1, p1, s1) = run(1.0, true);
+    let (l64, p64, s64) = run(64.0, true);
     assert!(l1 > 1, "the signal half splits");
     assert_eq!(l1, l64);
     assert_eq!(p1, p64, "predictions are means of y: they do not scale");
+    assert_eq!(
+        s1, s64,
+        "predict_scales is reliability variance: scale-invariant to the bit"
+    );
     // Frequency weights at the larger scale: 64 times the evidence.
-    let (lf1, _) = run(1.0, false);
-    let (lf64, _) = run(64.0, false);
+    let (lf1, _, _) = run(1.0, false);
+    let (lf64, _, _) = run(64.0, false);
     assert!(
         lf64 > lf1,
         "frequency weights: {lf64} leaves at 64x against {lf1}"

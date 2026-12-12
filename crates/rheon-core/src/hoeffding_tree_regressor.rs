@@ -3,11 +3,13 @@
 //! (QO, Mastelini and de Carvalho 2021) and an exact per-group byte cap.
 //!
 //! Each target owns one tree. Each leaf keeps the target's weighted running
-//! statistics `(W, mean, S)` (variance `S / (W - 1)`) and, while active, one
-//! bounded QO observer per feature (`radius`, at most `max_slots` buckets;
-//! excess buckets fold into the nearest existing bucket). Every `grace_period`
-//! of learned weight the leaf scores the midpoint between each pair of
-//! consecutive sorted QO slots by variance reduction:
+//! statistics `(W, mean, S, W2)` (reliability-weights variance
+//! `S / (W - W2 / W)`) and, while active, one bounded QO observer per feature
+//! (`radius`, at most `max_slots` buckets; excess buckets fold into the nearest
+//! existing bucket). Every `grace_period` of Kish effective sample size
+//! (`W^2 / W2` of observed rows under `merit_preprune`; learned weight without
+//! it) the leaf scores the midpoint between each pair of consecutive sorted QO
+//! slots by variance reduction:
 //!
 //! ```text
 //! VR = var(S) - (W_l / W) * var(S_l) - (W_r / W) * var(S_r)
@@ -42,7 +44,7 @@
 //! **Per-group memory cap (`max_state_bytes`).** Default 256 KB, ceiling
 //! 64 MiB (1 MB recommended for `n_features >= 20`). Multi-target specs split
 //! the group cap equally across targets (`cap / n_targets` per tree). Packed
-//! bytes per tree are `40 + 20B + 35L + sum(2 + 48 * slots)` (`<= struct +
+//! bytes per tree are `40 + 20B + 43L + sum(2 + 48 * slots)` (`<= struct +
 //! k * (2 + 48 * max_slots) * A`). Splits stop once `struct_bytes(L + 1,
 //! B + 1)` would pass the tree's cap; after every split and, while any leaf
 //! is capped, every `ceil(grace_period) * max(1, active_leaves)` learned rows,
@@ -55,10 +57,13 @@
 //!
 //! **Portability and contracts.** All transcendentals (`log`) go through the
 //! pure-Rust `libm` crate, so trees and saved states are bit-identical across
-//! macOS, Linux and Windows. `grace_period` reads weights as weight; the
-//! split's bound, variances and `min_child_weight` as above. Zero-weight rows
-//! predict out-of-sample and touch no state, observer or counter. No decay
-//! and no rolling window.
+//! macOS, Linux and Windows. Under `merit_preprune`, `grace_period`, the split
+//! bound, variances, `min_child_weight`, and `predict_scales` read Kish
+//! effective sample size (`W^2 / W2`) and reliability-weights variance
+//! (`S / (W - W2 / W)`), so multiplying every weight by a constant moves
+//! neither mean-leaf predictions nor scales. Zero-weight rows predict
+//! out-of-sample and touch no state, observer or counter. No decay and no
+//! rolling window.
 
 use serde::{Deserialize, Serialize};
 
@@ -72,14 +77,14 @@ use crate::model::{
 };
 
 pub(crate) mod qo;
-use qo::{QO_HEADER_BYTES, QO_SLOT_BYTES, QoObserver, TargetVar, kish_n};
+use qo::{QO_HEADER_BYTES, QO_SLOT_BYTES, QoObserver, TargetVar, kish_n, reliability_var};
 
 /// Packed tree header bytes.
 const REG_HEADER_BYTES: u64 = 40;
 /// Packed branch bytes (`feature: u32`, `threshold: f64`, `left: i32`, `right: i32`).
 const REG_BRANCH_BYTES: u64 = 20;
-/// Packed leaf bytes (`n`, `mean`, `s`, `last` = 32, `depth: u16` = 2, `flags: u8` = 1).
-const REG_LEAF_BYTES: u64 = 35;
+/// Packed leaf bytes (`n`, `mean`, `s`, `stats_w2`, `last` = 40, `depth: u16` = 2, `flags: u8` = 1).
+const REG_LEAF_BYTES: u64 = 43;
 /// Default effective depth ceiling when `max_depth` is `None`.
 const DEFAULT_MAX_DEPTH: usize = u16::MAX as usize;
 
@@ -336,20 +341,32 @@ struct RegLeaf {
     last_split_attempt: f64,
     active: bool,
     capped: bool,
+    /// Sum of squared weights of the observations in `stats` (Kish's `W2`).
+    /// Inherited from the split side on child creation; seeded to `stats.n`
+    /// when restoring schema 72 states.
+    #[serde(default)]
+    stats_w2: f64,
 }
 
 impl RegLeaf {
     /// A leaf at `depth`, active only below `max_depth`: one created at it
     /// never splits, and active it could outrank a shallower leaf for an
     /// observer slot under the cap (review 584 M20-16).
-    fn new(depth: u16, stats: TargetVar, max_depth: usize) -> Self {
+    fn new(
+        depth: u16,
+        stats: TargetVar,
+        stats_w2: f64,
+        max_depth: usize,
+        merit_preprune: bool,
+    ) -> Self {
         Self {
-            last_split_attempt: stats.n,
+            last_split_attempt: if merit_preprune { 0.0 } else { stats.n },
             stats,
             obs: None,
             depth,
             active: (depth as usize) < max_depth,
             capped: false,
+            stats_w2,
         }
     }
 }
@@ -482,7 +499,13 @@ impl RegTree {
         Self {
             // The root is active; at `max_depth = 0` its first row drops its
             // observers.
-            leaves: vec![RegLeaf::new(0, TargetVar::default(), usize::MAX)],
+            leaves: vec![RegLeaf::new(
+                0,
+                TargetVar::default(),
+                0.0,
+                usize::MAX,
+                cfg.merit_preprune,
+            )],
             branches: Vec::new(),
             root: NodeRef::Leaf(0),
             target_weight: 0.0,
@@ -608,6 +631,7 @@ impl RegTree {
                 lf.active = true;
                 lf.capped = false;
                 lf.obs = None;
+                lf.last_split_attempt = if cfg.merit_preprune { 0.0 } else { lf.stats.n };
             }
         }
     }
@@ -666,10 +690,11 @@ impl RegTree {
             }
         }
         if !self.leaf_models.is_empty() {
-            self.leaf_models[li].update(
+            self.leaf_models[li].update_w2(
                 x,
                 y,
                 w,
+                w2_row,
                 mean_pred,
                 has_mean,
                 cfg.leaf_prediction,
@@ -678,6 +703,8 @@ impl RegTree {
         }
         let leaf = &mut self.leaves[li];
         leaf.stats.update(y, w);
+        let nw2 = leaf.stats_w2 + w2_row;
+        leaf.stats_w2 = if nw2.is_finite() { nw2 } else { f64::MAX };
         if !leaf.active {
             return;
         }
@@ -694,7 +721,18 @@ impl RegTree {
         for (f, &xf) in x.iter().enumerate().take(k) {
             obs[f].update_w2(xf, y, w, w2_row, cfg.radius, cfg.max_slots);
         }
-        if (leaf.stats.n - leaf.last_split_attempt) >= cfg.grace_period
+        if cfg.merit_preprune {
+            let (w_obs, w2_obs) = obs[0].total_w_w2();
+            let n_obs = kish_n(w_obs, w2_obs);
+            if n_obs < leaf.last_split_attempt {
+                leaf.last_split_attempt = n_obs;
+            }
+            if (n_obs - leaf.last_split_attempt) >= cfg.grace_period
+                && !self.attempt_split(li, parent, went_right, cfg, tree_cap)
+            {
+                self.leaves[li].last_split_attempt = n_obs;
+            }
+        } else if (leaf.stats.n - leaf.last_split_attempt) >= cfg.grace_period
             && !self.attempt_split(li, parent, went_right, cfg, tree_cap)
         {
             self.leaves[li].last_split_attempt = self.leaves[li].stats.n;
@@ -783,8 +821,20 @@ impl RegTree {
         }
         let next_depth = self.leaves[li].depth.saturating_add(1);
         let max_d = cfg.effective_max_depth();
-        let new_l = RegLeaf::new(next_depth, best.left, max_d);
-        let new_r = RegLeaf::new(next_depth, best.right, max_d);
+        let new_l = RegLeaf::new(
+            next_depth,
+            best.left,
+            best.left_w2,
+            max_d,
+            cfg.merit_preprune,
+        );
+        let new_r = RegLeaf::new(
+            next_depth,
+            best.right,
+            best.right_w2,
+            max_d,
+            cfg.merit_preprune,
+        );
         let right_idx = self.leaves.len();
         self.leaves[li] = new_l;
         self.leaves.push(new_r);
@@ -882,6 +932,12 @@ impl RegTree {
         }
         for lf in &self.leaves {
             if !lf.stats.is_valid()
+                || !(lf.stats_w2.is_finite()
+                    && if lf.stats.n > 0.0 {
+                        lf.stats_w2 > 0.0
+                    } else {
+                        lf.stats_w2 == 0.0
+                    })
                 || !(lf.last_split_attempt.is_finite() && lf.last_split_attempt >= 0.0)
                 || (lf.active && lf.capped)
             {
@@ -1014,14 +1070,15 @@ impl HoeffdingTreeRegressor {
                 continue;
             }
             let li = tree.leaf_of(x);
-            let scale = if !tree.leaf_models.is_empty() {
-                tree.leaf_models[li].residual_scale().or_else(|| {
-                    let v = tree.leaves[li].stats.var();
-                    (v > 0.0 && v.is_finite()).then(|| v.sqrt())
-                })
-            } else {
-                let v = tree.leaves[li].stats.var();
+            let leaf_scale = || {
+                let lf = &tree.leaves[li];
+                let v = reliability_var(&lf.stats, lf.stats_w2);
                 (v > 0.0 && v.is_finite()).then(|| v.sqrt())
+            };
+            let scale = if !tree.leaf_models.is_empty() {
+                tree.leaf_models[li].residual_scale().or_else(leaf_scale)
+            } else {
+                leaf_scale()
             };
             scales.push(scale.unwrap_or(f64::NAN));
         }
@@ -1191,13 +1248,32 @@ impl OnlineModel for HoeffdingTreeRegressor {
             ModelState::HoeffdingTreeRegressor(m) => {
                 let mut m = (**m).clone();
                 crate::model::check_cfg("hoeffding_tree_regressor", m.cfg.validate())?;
-                // Schema 72's loader (PLAN 606): its slots keep no squared
-                // weights, and load with `w2 = W`, each row's weight taken as
-                // one count, which is exact for a stream of unit weights.
+                // Schema 72's loader (PLAN 606): its slots and leaf stats keep
+                // no squared weights, and load with `w2 = W`, each row's weight
+                // taken as one count, which is exact for a stream of unit
+                // weights. Under `merit_preprune`, `last_split_attempt` moves
+                // from total leaf weight onto the observed-row Kish `n` scale.
                 if s.schema_version < 73 {
-                    for lf in m.trees.iter_mut().flat_map(|t| t.leaves.iter_mut()) {
-                        for ob in lf.obs.iter_mut().flatten() {
-                            ob.seed_w2();
+                    let preprune = m.cfg.merit_preprune;
+                    for tree in &mut m.trees {
+                        for lf in &mut tree.leaves {
+                            for ob in lf.obs.iter_mut().flatten() {
+                                ob.seed_w2();
+                            }
+                            lf.stats_w2 = lf.stats.n;
+                            if preprune {
+                                lf.last_split_attempt = match lf.obs.as_deref() {
+                                    Some(obs) if !obs.is_empty() => {
+                                        let w_obs = obs[0].total_w_w2().0;
+                                        let inherited = (lf.stats.n - w_obs).max(0.0);
+                                        (lf.last_split_attempt - inherited).clamp(0.0, w_obs)
+                                    }
+                                    _ => 0.0,
+                                };
+                            }
+                        }
+                        for lm in &mut tree.leaf_models {
+                            lm.seed_resid_w2();
                         }
                     }
                 }
@@ -1239,3 +1315,7 @@ impl OnlineModel for HoeffdingTreeRegressor {
 #[cfg(test)]
 #[path = "hoeffding_tree_regressor/tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "hoeffding_tree_regressor/kish_leftovers_tests.rs"]
+mod kish_leftovers_tests;

@@ -1016,11 +1016,11 @@ fn kish_reads_unit_weights_as_counts_to_the_bit() {
     }
 }
 
-/// Pure noise at weight 100 with an attempt every row (`grace_period` 50),
-/// the record's case: river's frequency weights (`merit_preprune = false`)
-/// read each row as 100 and split; Kish's `n` splits none. And a weight's
-/// scale is no evidence: weights and `grace_period` times 64 grow the same
-/// tree as at 1 under the pre-prune.
+/// Pure noise at weight 100 (`grace_period` 50): river's frequency weights
+/// (`merit_preprune = false`) read each row as 100 and split; Kish's `n`
+/// splits none. And a weight's scale is no evidence: weights times 64 with
+/// `grace_period` unchanged grow the exact same tree as at 1 under the
+/// pre-prune.
 #[test]
 fn heavy_weights_split_no_noise_under_kish() {
     let grow = |seed: u64, w: f64, gp: f64, preprune: bool, signal: bool| {
@@ -1056,7 +1056,7 @@ fn heavy_weights_split_no_noise_under_kish() {
         "frequency weights split noise: {river_split} of 5"
     );
     let (l1, c1) = grow(9, 1.0, 50.0, true, true);
-    let (l64, c64) = grow(9, 64.0, 50.0 * 64.0, true, true);
+    let (l64, c64) = grow(9, 64.0, 50.0, true, true);
     assert!(l1 > 1, "the signal splits");
     assert_eq!(l1, l64);
     assert_eq!(c1, c64);

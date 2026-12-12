@@ -68,13 +68,10 @@ EXCEPTIONS = {
     "power_variation": "a weight counts its terms that many times: the terms are sums",
     "krls": "sum-scale ridge penalty r (matching sklearn KernelRidge(alpha=ridge)), "
     "which a heavier stream outweighs sooner",
-    "hoeffding_tree_classifier": (
-        "grace_period and nb_threshold count weight; the Hoeffding bound and the variances "
-        "read Kish's W^2 / sum w^2, which a weight's scale does not move"
-    ),
     "hoeffding_tree_regressor": (
-        "grace_period counts weight; the Hoeffding bound, the t test, min_child_weight and "
-        "the variances read Kish's W^2 / sum w^2, which a weight's scale does not move"
+        "default leaf_prediction='adaptive' uses the perceptron leaf whose proximal step "
+        "scales with weight; mean-leaf trees, grace_period, the Hoeffding bound, the t test, "
+        "min_child_weight, and variances read Kish's W^2 / sum w^2 and do not move with scale"
     ),
     "amf_classifier": "a node's log-weight sums step * w * loss, and its class counts meet "
     "the Dirichlet prior's fixed alpha: a heavier stream trusts deep nodes and its counts sooner",

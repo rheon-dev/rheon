@@ -56,10 +56,10 @@
 //!
 //! ## Local prediction intervals
 //!
-//! - **Zero-byte local scale:** every leaf exposes its local out-of-sample
-//!   residual standard deviation (`stats.var().sqrt()` for mean leaves; online
-//!   `resid_stats.var().sqrt()` inside [`LeafLinear`] for model/adaptive
-//!   leaves), composable with [`LocalConformalInterval`] (wrapping
+//! - **Local scale:** every leaf exposes its local out-of-sample reliability-weighted
+//!   residual standard deviation (`S / (W - W2 / W)` square root: target spread for
+//!   mean leaves; online out-of-sample residual spread inside [`LeafLinear`] for
+//!   model/adaptive leaves), composable with [`LocalConformalInterval`] (wrapping
 //!   [`crate::ConformalSlot`]) for distribution-free, heteroscedastic
 //!   conformal intervals `[pred - m_lo * sigma_leaf, pred + m_hi * sigma_leaf]`.
 //! - **Bounded quantile leaves ([`LeafQuantiles`]):** opt-in per-leaf
@@ -74,22 +74,22 @@ use crate::ddsketch::{
     DDSKETCH_MIN_RELATIVE_ACCURACY, DDSKETCH_RELATIVE_ACCURACY, DdSketch,
     Mapping as DdSketchMapping, Slot as DdSketchSlot,
 };
-use crate::hoeffding_tree_regressor::qo::TargetVar;
+use crate::hoeffding_tree_regressor::qo::{TargetVar, reliability_var};
 
 /// Gradient clip matching `river.linear_model.LinearRegression(clip_gradient=1e12)`.
 const RAW_GRAD_CLIP: f64 = 1e12;
 
 /// Packed base bytes of a [`PerceptronLeaf`] with standardization enabled
-/// (`w_sum`, `bias`, `y_mean`, `y_s`, `fmse_mean`, `fmse_model`, `resid_stats`).
-const PERCEPTRON_STD_HEADER_BYTES: u64 = 72;
+/// (`w_sum`, `bias`, `y_mean`, `y_s`, `fmse_mean`, `fmse_model`, `resid_stats`, `resid_w2`).
+const PERCEPTRON_STD_HEADER_BYTES: u64 = 80;
 
 /// Packed base bytes of an unstandardized [`PerceptronLeaf`]
-/// (`w_sum`, `bias`, `fmse_mean`, `fmse_model`, `resid_stats`).
-const PERCEPTRON_RAW_HEADER_BYTES: u64 = 56;
+/// (`w_sum`, `bias`, `fmse_mean`, `fmse_model`, `resid_stats`, `resid_w2`).
+const PERCEPTRON_RAW_HEADER_BYTES: u64 = 64;
 
 /// Packed base bytes of a [`RidgeLeaf`]
-/// (`w_sum`, `y_mean`, `intercept`, `fmse_mean`, `fmse_model`, `resid_stats`).
-const RIDGE_HEADER_BYTES: u64 = 64;
+/// (`w_sum`, `y_mean`, `intercept`, `fmse_mean`, `fmse_model`, `resid_stats`, `resid_w2`).
+const RIDGE_HEADER_BYTES: u64 = 72;
 
 /// Packed base bytes of a [`LeafQuantiles`] sketch header.
 const LEAF_QUANTILE_HEADER_BYTES: u64 = 64;
@@ -1003,6 +1003,10 @@ pub struct LeafLinear {
     fmse_model: f64,
     /// Running out-of-sample residual statistics for local scale estimation.
     resid_stats: TargetVar,
+    /// Sum of squared weights of the out-of-sample residuals in `resid_stats`
+    /// (Kish's `W2`). Seeded to `resid_stats.n` when restoring older states.
+    #[serde(default)]
+    resid_w2: f64,
 }
 
 impl LeafLinear {
@@ -1019,6 +1023,7 @@ impl LeafLinear {
             fmse_mean: 0.0,
             fmse_model: 0.0,
             resid_stats: TargetVar::default(),
+            resid_w2: 0.0,
         }
     }
 
@@ -1035,7 +1040,14 @@ impl LeafLinear {
             fmse_mean: self.fmse_mean,
             fmse_model: self.fmse_model,
             resid_stats: TargetVar::default(),
+            resid_w2: 0.0,
         }
+    }
+
+    /// Seed `resid_w2` from `resid_stats.n` when restoring a state saved before
+    /// `resid_w2` existed (exact at unit weights).
+    pub(crate) fn seed_resid_w2(&mut self) {
+        self.resid_w2 = self.resid_stats.n;
     }
 
     /// Raw prediction from the linear model, or `None` before it has learned
@@ -1075,11 +1087,12 @@ impl LeafLinear {
         (self.fmse_mean, self.fmse_model)
     }
 
-    /// Local out-of-sample residual standard deviation at this leaf (`None`
-    /// until `n > 1` with positive spread).
+    /// Local out-of-sample reliability-weighted residual standard deviation at
+    /// this leaf (`sqrt(S / (W - W2 / W))`; `None` until effective sample size
+    /// exceeds 1 with positive spread).
     #[inline]
     pub fn residual_scale(&self) -> Option<f64> {
-        let v = self.resid_stats.var();
+        let v = reliability_var(&self.resid_stats, self.resid_w2);
         (v > 0.0 && v.is_finite()).then(|| v.sqrt())
     }
 
@@ -1093,7 +1106,8 @@ impl LeafLinear {
     }
 
     /// Update the faded-MSE selector, out-of-sample residual scale, and linear
-    /// model with `(x, y, w)`.
+    /// model with `(x, y, w)` where one observation contributes squared weight
+    /// `w * w`.
     ///
     /// `mean_pred` and `has_mean` must come from the leaf's target statistics
     /// *before* this row is folded in (out-of-sample by construction).
@@ -1108,6 +1122,23 @@ impl LeafLinear {
         mode: RegLeafPrediction,
         cfg: &LeafLinearCfg,
     ) {
+        self.update_w2(x, y, w, w * w, mean_pred, has_mean, mode, cfg);
+    }
+
+    /// [`Self::update`] with an explicit squared-weight increment `w2_row`
+    /// (`w^2` for a single row, `k * u^2` for `k` resampled copies of weight `u`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn update_w2(
+        &mut self,
+        x: &[f64],
+        y: f64,
+        w: f64,
+        w2_row: f64,
+        mean_pred: f64,
+        has_mean: bool,
+        mode: RegLeafPrediction,
+        cfg: &LeafLinearCfg,
+    ) {
         if w < f64::MIN_POSITIVE {
             return;
         }
@@ -1117,6 +1148,8 @@ impl LeafLinear {
                 let r = y - chosen;
                 if r.is_finite() {
                     self.resid_stats.update(r, w);
+                    let nw2 = self.resid_w2 + w2_row;
+                    self.resid_w2 = if nw2.is_finite() { nw2 } else { f64::MAX };
                 }
             }
             if mode == RegLeafPrediction::Adaptive {
@@ -1149,7 +1182,13 @@ impl LeafLinear {
             && self.fmse_mean >= 0.0
             && self.fmse_model.is_finite()
             && self.fmse_model >= 0.0
-            && self.resid_stats.is_valid())
+            && self.resid_stats.is_valid()
+            && self.resid_w2.is_finite()
+            && if self.resid_stats.n > 0.0 {
+                self.resid_w2 > 0.0
+            } else {
+                self.resid_w2 == 0.0
+            })
         {
             return false;
         }

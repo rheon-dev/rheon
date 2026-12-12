@@ -10,8 +10,9 @@
 //!
 //! Each target maintains an ordered or unordered list of conjunctive rules plus
 //! a default rule covering unmatched regions:
-//! 1. **Anomaly filter:** once a rule has accumulated weight `> m_min`, each
-//!    feature with positive variance `v_j` and `(x_j - mu_j)^2 > v_j` (beyond
+//! 1. **Anomaly filter:** once a rule has accumulated Kish effective sample
+//!    size `> m_min`, each feature with positive reliability-weights variance
+//!    `v_j = S_j / (W_j - W2_j / W_j)` and `(x_j - mu_j)^2 > v_j` (beyond
 //!    one standard deviation) contributes `ln p_j`, where `p_j = 2 v_j / (v_j +
 //!    (x_j - mu_j)^2)` is Cantelli's one-sided bound on that deviation's
 //!    probability; the score is the mean over those features, 0 when there
@@ -27,14 +28,16 @@
 //!    absolute error `|y - y_hat|` to a bounded scale-free ADWIN detector
 //!    (`AdwinRange::Window`); rules that detect drift are deleted and their
 //!    packed byte budget is reclaimed immediately.
-//! 3. **Hoeffding rule expansion:** every `n_min` learned weight, each active
-//!    rule scores its per-feature bounded quantization observers by the
-//!    variance-ratio criterion `VR = 1 - (W_L/W)(v_L/v) - (W_R/W)(v_R/v)`
-//!    (range `R = 1`). When `best_vr > 0` and either `best_vr - second_vr >
-//!    eps` or `eps < tau` with `eps = sqrt(ln(1 / delta) / (2 W))`, the rule
-//!    appends (or tightens) the lower-weighted-variance literal `x_f <= t` or
-//!    `x_f > t`. When the default rule expands, it spawns a new rule carrying
-//!    its consequent and resets the default rule.
+//! 3. **Hoeffding rule expansion:** every `n_min` of Kish effective sample
+//!    size `n = W^2 / W2`, each active rule scores its per-feature bounded
+//!    quantization observers by the reliability-weighted variance-ratio
+//!    criterion `VR = 1 - (W_L/W)(v_L/v) - (W_R/W)(v_R/v)` (range `R = 1`),
+//!    with each side gated by Kish `n >= min_samples_split`. When `best_vr > 0`
+//!    and either `best_vr - second_vr > eps` or `eps < tau` with
+//!    `eps = sqrt(ln(1 / delta) / (2 n))`, the rule appends (or tightens) the
+//!    lower-weighted-variance literal `x_f <= t` or `x_f > t`. When the
+//!    default rule expands, it spawns a new rule carrying its consequent and
+//!    resets the default rule.
 //!
 //! **Portability and contracts.** Hoeffding expansion bounds and Cantelli
 //! anomaly scores call pure-Rust `libm::log` because both decide discrete
@@ -47,7 +50,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::clock_span::{DEFAULT_STATE_BYTES, check_max_state_bytes};
 use crate::drift::{Adwin, AdwinCfg, AdwinRange};
-use crate::hoeffding_tree_regressor::qo::{QO_HEADER_BYTES, QO_SLOT_BYTES, QoObserver, TargetVar};
+use crate::hoeffding_tree_regressor::qo::{
+    QO_HEADER_BYTES, QO_SLOT_BYTES, QoObserver, TargetVar, kish_n, reliability_var,
+};
 use crate::leaf_linear::{LeafLinear, LeafLinearCfg, RegLeafPrediction};
 use crate::model::{Reason, StateError, Step, all_usable, check_min_weight, usable};
 
@@ -70,14 +75,14 @@ const AMRULES_HEADER_BYTES: u64 = 64;
 /// Packed per-target fixed metadata (`labeled_weight`, `fallback_mean`,
 /// `fallback_weight`, `n_drifts`, `n_anomalies`).
 const AMRULES_TARGET_HEADER_BYTES: u64 = 40;
-/// Packed fixed bytes per rule (`total_weight`, `last_expansion_at`,
+/// Packed fixed bytes per rule (`total_weight`, `total_w2`, `last_expansion_at`,
 /// `TargetVar` 24 B, flags).
-const AMRULES_RULE_FIXED_BYTES: u64 = 48;
+const AMRULES_RULE_FIXED_BYTES: u64 = 56;
 /// Packed bytes per conjunctive literal (`feature: u32`, `threshold: f64`,
 /// `upper_bound: bool`).
 const AMRULES_LITERAL_BYTES: u64 = 16;
-/// Packed bytes per feature anomaly moment (`TargetVar`: 24 B).
-const AMRULES_FEAT_STATS_BYTES: u64 = 24;
+/// Packed bytes per feature anomaly moment (`TargetVar`: 24 B + `feat_w2`: 8 B).
+const AMRULES_FEAT_STATS_BYTES: u64 = 32;
 /// The `ln p` a feature scores where `(x - mean)^2` overflows or `p`
 /// underflows to 0.
 const EXTREME_ANOMALY_LOG: f64 = -700.0;
@@ -383,9 +388,13 @@ impl AmRulesCfg {
 struct AmRule {
     literals: Vec<RuleLiteral>,
     total_weight: f64,
+    #[serde(default)]
+    total_w2: f64,
     last_expansion_at: f64,
     target_stats: TargetVar,
     feat_stats: Vec<TargetVar>,
+    #[serde(default)]
+    feat_w2: Vec<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     linear: Option<LeafLinear>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -409,9 +418,11 @@ impl AmRule {
         Self {
             literals: Vec::new(),
             total_weight: 0.0,
+            total_w2: 0.0,
             last_expansion_at: 0.0,
             target_stats: TargetVar::default(),
             feat_stats: vec![TargetVar::default(); cfg.n_features],
+            feat_w2: vec![0.0; cfg.n_features],
             linear,
             drift_detector: if with_drift { cfg.new_adwin() } else { None },
             splitters,
@@ -450,11 +461,11 @@ impl AmRule {
     fn anomaly_score_with_min(&self, x: &[f64], min_feat_weight: f64) -> f64 {
         let mut score = 0.0;
         let mut beyond = 0usize;
-        for (fs, &xj) in self.feat_stats.iter().zip(x) {
-            if fs.n <= min_feat_weight {
+        for ((fs, &fw2), &xj) in self.feat_stats.iter().zip(&self.feat_w2).zip(x) {
+            if kish_n(fs.n, fw2) <= min_feat_weight {
                 continue;
             }
-            let var = fs.var();
+            let var = reliability_var(fs, fw2);
             if !(var > 0.0 && var.is_finite()) {
                 continue;
             }
@@ -493,22 +504,39 @@ impl AmRule {
     }
 
     fn learn(&mut self, x: &[f64], y: f64, w: f64, cfg: &AmRulesCfg) {
+        let w2_row = {
+            let p = w * w;
+            if p.is_finite() { p } else { f64::MAX }
+        };
         let nw = self.total_weight + w;
         if nw.is_finite() {
             self.total_weight = nw;
         }
+        let nw2 = self.total_w2 + w2_row;
+        self.total_w2 = if nw2.is_finite() { nw2 } else { f64::MAX };
         let pre_mean = self.target_stats.mean;
         let has_mean = self.target_stats.n > 0.0;
         if let Some(lin) = &mut self.linear {
-            lin.update(x, y, w, pre_mean, has_mean, cfg.pred_type, &cfg.pred_model);
+            lin.update_w2(
+                x,
+                y,
+                w,
+                w2_row,
+                pre_mean,
+                has_mean,
+                cfg.pred_type,
+                &cfg.pred_model,
+            );
         }
         self.target_stats.update(y, w);
-        for (fs, &xj) in self.feat_stats.iter_mut().zip(x) {
+        for ((fs, fw2), &xj) in self.feat_stats.iter_mut().zip(&mut self.feat_w2).zip(x) {
             fs.update(xj, w);
+            let next = *fw2 + w2_row;
+            *fw2 = if next.is_finite() { next } else { f64::MAX };
         }
         if self.active_splitter {
             for (obs, &xj) in self.splitters.iter_mut().zip(x) {
-                obs.update(xj, y, w, cfg.radius, cfg.max_slots);
+                obs.update_w2(xj, y, w, w2_row, cfg.radius, cfg.max_slots);
             }
         }
     }
@@ -520,23 +548,31 @@ impl AmRule {
         &mut self,
         cfg: &AmRulesCfg,
     ) -> Option<(RuleLiteral, TargetVar, TargetVar)> {
-        if !self.active_splitter || self.total_weight - self.last_expansion_at < cfg.n_min {
+        if !self.active_splitter {
             return None;
         }
-        self.last_expansion_at = self.total_weight;
-        if !(self.total_weight.is_finite() && self.total_weight > 0.0) {
+        let n_exp = kish_n(self.total_weight, self.total_w2);
+        if n_exp < self.last_expansion_at {
+            self.last_expansion_at = n_exp;
+        }
+        if n_exp - self.last_expansion_at < cfg.n_min {
+            return None;
+        }
+        self.last_expansion_at = n_exp;
+        if !(n_exp.is_finite() && n_exp > 0.0) {
             return None;
         }
 
-        let mut best: Option<(usize, f64, f64, TargetVar, TargetVar)> = None;
+        let mut best: Option<(usize, f64, f64, TargetVar, f64, TargetVar, f64)> = None;
         let mut second_vr = 0.0_f64;
 
         for (fi, obs) in self.splitters.iter().enumerate() {
-            let Some(cand) = obs.best_split(cfg.min_samples_split, false) else {
+            let Some(cand) = obs.best_split(cfg.min_samples_split, true) else {
                 continue;
             };
             let pre = cand.left.add(cand.right);
-            let pre_var = pre.var();
+            let pre_w2 = cand.left_w2 + cand.right_w2;
+            let pre_var = reliability_var(&pre, pre_w2);
             if !(pre_var > 0.0 && pre_var.is_finite()) {
                 continue;
             }
@@ -545,10 +581,28 @@ impl AmRule {
                 continue;
             }
             match best {
-                None => best = Some((fi, vr, cand.threshold, cand.left, cand.right)),
-                Some((_, b_vr, _, _, _)) if vr > b_vr => {
+                None => {
+                    best = Some((
+                        fi,
+                        vr,
+                        cand.threshold,
+                        cand.left,
+                        cand.left_w2,
+                        cand.right,
+                        cand.right_w2,
+                    ))
+                }
+                Some((_, b_vr, _, _, _, _, _)) if vr > b_vr => {
                     second_vr = b_vr.max(0.0);
-                    best = Some((fi, vr, cand.threshold, cand.left, cand.right));
+                    best = Some((
+                        fi,
+                        vr,
+                        cand.threshold,
+                        cand.left,
+                        cand.left_w2,
+                        cand.right,
+                        cand.right_w2,
+                    ));
                 }
                 Some(_) => {
                     if vr > second_vr {
@@ -558,20 +612,22 @@ impl AmRule {
             }
         }
 
-        let (feat, best_vr, thr, left, right) = best?;
+        let (feat, best_vr, thr, left, left_w2, right, right_w2) = best?;
         if best_vr <= 0.0 {
             return None;
         }
-        // Hoeffding bound for variance ratio (range R = 1.0).
-        let eps = (libm::log(1.0 / cfg.delta) / (2.0 * self.total_weight)).sqrt();
+        // Hoeffding bound for variance ratio (range R = 1.0) at Kish effective
+        // sample size of the observed rows.
+        let n_obs = kish_n(left.n + right.n, left_w2 + right_w2);
+        let eps = (libm::log(1.0 / cfg.delta) / (2.0 * n_obs)).sqrt();
         if !(eps.is_finite() && (best_vr - second_vr > eps || eps < cfg.tau)) {
             return None;
         }
 
         // Select the child branch with smaller weighted variance (Duarte et al. 2016).
         let tot = left.n + right.n;
-        let vr0 = (left.n / tot) * left.var();
-        let vr1 = (right.n / tot) * right.var();
+        let vr0 = (left.n / tot) * reliability_var(&left, left_w2);
+        let vr1 = (right.n / tot) * reliability_var(&right, right_w2);
         let upper_bound = vr0 <= vr1;
         let (chosen, complement) = if upper_bound {
             (left, right)
@@ -614,9 +670,13 @@ impl AmRule {
     /// detection on untouched features stays continuous without a blind spot.
     fn reset_after_expansion(&mut self, cfg: &AmRulesCfg, keep_active: bool, split_feature: usize) {
         self.total_weight = 0.0;
+        self.total_w2 = 0.0;
         self.last_expansion_at = 0.0;
         if let Some(fs) = self.feat_stats.get_mut(split_feature) {
             *fs = TargetVar::default();
+        }
+        if let Some(fw2) = self.feat_w2.get_mut(split_feature) {
+            *fw2 = 0.0;
         }
         if let Some(lin) = &mut self.linear {
             *lin = lin.inherit();
@@ -674,6 +734,12 @@ impl AmRule {
     fn sound(&self, cfg: &AmRulesCfg, is_default: bool) -> bool {
         if !(self.total_weight.is_finite()
             && self.total_weight >= 0.0
+            && self.total_w2.is_finite()
+            && if self.total_weight > 0.0 {
+                self.total_w2 > 0.0
+            } else {
+                self.total_w2 == 0.0
+            }
             && self.last_expansion_at.is_finite()
             && self.last_expansion_at >= 0.0
             && self.target_stats.is_valid())
@@ -687,7 +753,10 @@ impl AmRule {
             return false;
         }
         if self.feat_stats.len() != cfg.n_features
-            || !self.feat_stats.iter().all(TargetVar::is_valid)
+            || self.feat_w2.len() != cfg.n_features
+            || !self.feat_stats.iter().zip(&self.feat_w2).all(|(fs, &fw2)| {
+                fs.is_valid() && fw2.is_finite() && if fs.n > 0.0 { fw2 > 0.0 } else { fw2 == 0.0 }
+            })
         {
             return false;
         }

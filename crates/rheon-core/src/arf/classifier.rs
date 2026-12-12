@@ -25,8 +25,9 @@ use crate::arf::{
 use crate::clock_span::{DEFAULT_STATE_BYTES, STATE_BYTES_CEILING, check_max_state_bytes};
 use crate::drift::{Adwin, AdwinRange};
 use crate::hoeffding_tree_classifier::observer::{GAUSSIAN_OBS_BYTES, GaussianObs, split_merit};
-use crate::hoeffding_tree_classifier::{LeafPrediction, SplitCriterion};
+use crate::hoeffding_tree_classifier::{LeafPrediction, SplitCriterion, repeated_weights};
 use crate::hoeffding_tree_regressor::ceil_rows;
+use crate::hoeffding_tree_regressor::qo::kish_n;
 use crate::model::{Reason, StateError, Step, all_usable, check_min_weight, usable};
 use crate::philox::{DrawStream, LANE_ARF_POISSON, LANE_ARF_SUBSPACE};
 
@@ -42,6 +43,8 @@ const ARF_CLF_TREE_HEADER_BYTES: u64 = 24;
 const ARF_CLF_BRANCH_BYTES: u64 = 20;
 /// Packed fixed leaf bytes (`last`, `mc`, `nb` = 24, `depth: u16` = 2, `flags: u8` = 1).
 const ARF_CLF_LEAF_FIXED_BYTES: u64 = 27;
+/// Packed bytes of one class's squared-weight sum at an active leaf.
+const ARF_CLF_W2_BYTES: u64 = 8;
 /// Default effective depth ceiling when `max_depth` is `None`.
 const DEFAULT_MAX_DEPTH: usize = u16::MAX as usize;
 
@@ -154,11 +157,12 @@ pub fn arf_clf_struct_bytes(
         .saturating_add(leaf_bytes.saturating_mul(l))
 }
 
-/// Packed observer reserve for one active ARF classifier leaf (`40 * m * C`).
+/// Packed observer reserve for one active ARF classifier leaf (`40 * m * C + 8 * C`).
 pub fn arf_clf_obs_reserve(subspace_len: usize, n_classes: usize) -> u64 {
     GAUSSIAN_OBS_BYTES
         .saturating_mul(subspace_len as u64)
         .saturating_mul(n_classes as u64)
+        .saturating_add(ARF_CLF_W2_BYTES.saturating_mul(n_classes as u64))
 }
 
 impl ArfClassifierCfg {
@@ -376,14 +380,22 @@ struct ArfClfLeaf {
     /// Row-major `(subspace_len x n_classes)` Gaussian observers while active.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     obs: Option<Vec<GaussianObs>>,
+    /// Per-class sum of squared weights seen by `obs` (Kish's `W2`; `len == n_classes`
+    /// while `obs` lives, empty otherwise).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    w2: Vec<f64>,
 }
 
 impl ArfClfLeaf {
-    fn new(depth: u16, counts: Vec<f64>, subspace: Vec<u32>) -> Self {
-        let tot = sum_slice(&counts);
+    fn new(depth: u16, counts: Vec<f64>, subspace: Vec<u32>, merit_preprune: bool) -> Self {
+        let last = if merit_preprune {
+            0.0
+        } else {
+            sum_slice(&counts)
+        };
         Self {
             counts,
-            last_split_attempt: tot,
+            last_split_attempt: last,
             mc_correct: 0.0,
             nb_correct: 0.0,
             depth,
@@ -391,6 +403,34 @@ impl ArfClfLeaf {
             capped: false,
             subspace,
             obs: None,
+            w2: Vec::new(),
+        }
+    }
+
+    #[inline]
+    fn drop_obs(&mut self) {
+        self.obs = None;
+        self.w2.clear();
+    }
+
+    #[inline]
+    fn w2_of(&self, c: usize, o_n: f64, merit_preprune: bool) -> f64 {
+        if merit_preprune {
+            self.w2.get(c).copied().unwrap_or(o_n)
+        } else {
+            o_n
+        }
+    }
+
+    #[inline]
+    fn obs_kish_n(&self, nc: usize) -> f64 {
+        match self.obs.as_deref() {
+            Some(obs) if obs.len() >= nc && self.w2.len() == nc => {
+                let w: f64 = obs[..nc].iter().map(|o| o.n).sum();
+                let w2 = sum_slice(&self.w2);
+                kish_n(w, w2)
+            }
+            _ => 0.0,
         }
     }
 
@@ -440,7 +480,12 @@ impl ArfClfTree {
         Self {
             root: NodeRef::Leaf(0),
             branches: Vec::new(),
-            leaves: vec![ArfClfLeaf::new(0, vec![0.0; cfg.n_classes], subspace)],
+            leaves: vec![ArfClfLeaf::new(
+                0,
+                vec![0.0; cfg.n_classes],
+                subspace,
+                cfg.merit_preprune,
+            )],
             labeled_weight: 0.0,
             rows_learned: 0,
         }
@@ -487,8 +532,17 @@ impl ArfClfTree {
     }
 
     #[inline]
+    fn reaches_nb_threshold(cfg: &ArfClassifierCfg, leaf: &ArfClfLeaf) -> bool {
+        if cfg.merit_preprune {
+            leaf.obs_kish_n(cfg.n_classes) >= cfg.nb_threshold
+        } else {
+            leaf.total() >= cfg.nb_threshold
+        }
+    }
+
+    #[inline]
     fn use_nb(cfg: &ArfClassifierCfg, leaf: &ArfClfLeaf) -> bool {
-        if !leaf.active || leaf.obs.is_none() || leaf.total() < cfg.nb_threshold {
+        if !leaf.active || leaf.obs.is_none() || !Self::reaches_nb_threshold(cfg, leaf) {
             return false;
         }
         match cfg.leaf_prediction {
@@ -499,8 +553,19 @@ impl ArfClfTree {
     }
 
     #[inline]
-    fn nb_scores_sub_feature(leaf: &ArfClfLeaf, obs: &[GaussianObs], nc: usize, si: usize) -> bool {
-        (0..nc).all(|cc| leaf.counts[cc] <= 0.0 || obs[si * nc + cc].var() > 0.0)
+    fn nb_scores_sub_feature(
+        leaf: &ArfClfLeaf,
+        obs: &[GaussianObs],
+        nc: usize,
+        si: usize,
+        merit_preprune: bool,
+    ) -> bool {
+        (0..nc).all(|cc| {
+            leaf.counts[cc] <= 0.0 || {
+                let o = &obs[si * nc + cc];
+                o.var_w2(leaf.w2_of(cc, o.n, merit_preprune)) > 0.0
+            }
+        })
     }
 
     fn nb_log_score(
@@ -511,17 +576,20 @@ impl ArfClfTree {
         tot: f64,
     ) -> f64 {
         let nc = cfg.n_classes;
+        let preprune = cfg.merit_preprune;
         let mut v = libm::log(leaf.counts[c] / tot);
         if let Some(obs) = leaf.obs.as_deref() {
             for (si, &f_u32) in leaf.subspace.iter().enumerate() {
                 let f = f_u32 as usize;
                 let xf = x[f];
-                if cfg.merit_preprune {
-                    if Self::nb_scores_sub_feature(leaf, obs, nc, si) {
-                        v += obs[si * nc + c].log_pdf(xf);
+                let o = &obs[si * nc + c];
+                let w2 = leaf.w2_of(c, o.n, preprune);
+                if preprune {
+                    if Self::nb_scores_sub_feature(leaf, obs, nc, si, true) {
+                        v += o.log_pdf_w2(xf, w2);
                     }
-                } else if obs[si * nc + c].var() > 0.0 {
-                    v += obs[si * nc + c].log_pdf(xf);
+                } else if o.var_w2(w2) > 0.0 {
+                    v += o.log_pdf_w2(xf, w2);
                 }
             }
         }
@@ -542,12 +610,16 @@ impl ArfClfTree {
         if let Some(obs) = leaf.obs.as_deref() {
             for (si, &f_u32) in leaf.subspace.iter().enumerate() {
                 let f = f_u32 as usize;
-                if Self::nb_scores_sub_feature(leaf, obs, nc, si) {
+                if Self::nb_scores_sub_feature(leaf, obs, nc, si, true) {
                     let xf = x[f];
                     if (0..nc).any(|cc| {
-                        leaf.counts[cc] > 0.0 && obs[si * nc + cc].log_pdf(xf).is_finite()
+                        leaf.counts[cc] > 0.0 && {
+                            let oc = &obs[si * nc + cc];
+                            oc.log_pdf_w2(xf, leaf.w2_of(cc, oc.n, true)).is_finite()
+                        }
                     }) {
-                        v += obs[si * nc + c].log_pdf(xf);
+                        let o = &obs[si * nc + c];
+                        v += o.log_pdf_w2(xf, leaf.w2_of(c, o.n, true));
                     }
                 }
             }
@@ -558,7 +630,7 @@ impl ArfClfTree {
     fn nb_class(cfg: &ArfClassifierCfg, leaf: &ArfClfLeaf, x: &[f64]) -> Option<usize> {
         let nc = cfg.n_classes;
         let tot = leaf.total();
-        if tot <= 0.0 || leaf.obs.is_none() || tot < cfg.nb_threshold {
+        if tot <= 0.0 || leaf.obs.is_none() || !Self::reaches_nb_threshold(cfg, leaf) {
             return None;
         }
         let mut best: Option<usize> = None;
@@ -692,7 +764,7 @@ impl ArfClfTree {
             if lf.active {
                 lf.active = false;
                 lf.capped = true;
-                lf.obs = None;
+                lf.drop_obs();
             }
         }
         for &i in &elig[cutoff..] {
@@ -700,8 +772,8 @@ impl ArfClfTree {
             if lf.capped {
                 lf.active = true;
                 lf.capped = false;
-                lf.obs = None;
-                lf.last_split_attempt = lf.total();
+                lf.drop_obs();
+                lf.last_split_attempt = if cfg.merit_preprune { 0.0 } else { lf.total() };
             }
         }
     }
@@ -767,7 +839,7 @@ impl ArfClfTree {
                 } else if t >= o.max {
                     left[ci] = wt;
                 } else {
-                    let lw_c = o.cdf(t) * wt;
+                    let lw_c = o.cdf_w2(t, leaf.w2_of(ci, wt, cfg.merit_preprune)) * wt;
                     left[ci] = lw_c;
                     right[ci] = wt - lw_c;
                 }
@@ -817,7 +889,7 @@ impl ArfClfTree {
             let lf = &mut self.leaves[li];
             lf.active = false;
             lf.capped = false;
-            lf.obs = None;
+            lf.drop_obs();
             return;
         }
         let obs_classes = leaf.counts.iter().filter(|&&c| c > 0.0).count();
@@ -837,6 +909,14 @@ impl ArfClfTree {
         if obs_tot <= 0.0 {
             return;
         }
+        let n_obs = if cfg.merit_preprune {
+            kish_n(obs_tot, sum_slice(&leaf.w2))
+        } else {
+            tot
+        };
+        if n_obs <= 0.0 {
+            return;
+        }
         let mut scored: Vec<SplitCand> = Vec::with_capacity(m);
         for si in 0..m {
             if let Some(cand) = self.best_candidate_of(cfg, leaf, si, &parent_counts) {
@@ -853,7 +933,7 @@ impl ArfClfTree {
             }
             SplitCriterion::Gini => 1.0,
         };
-        let eps = (range * range * libm::log(1.0 / cfg.delta) / (2.0 * tot)).sqrt();
+        let eps = (range * range * libm::log(1.0 / cfg.delta) / (2.0 * n_obs)).sqrt();
         let best_m = scored[scored.len() - 1].merit;
         let second = (scored.len() >= 2).then(|| scored[scored.len() - 2].merit);
         let should = match second {
@@ -868,8 +948,8 @@ impl ArfClfTree {
         let next_depth = self.leaves[li].depth.saturating_add(1);
         let sub_l = draw_subspace(cfg, stream, tree_idx, seq);
         let sub_r = draw_subspace(cfg, stream, tree_idx, seq);
-        let new_l = ArfClfLeaf::new(next_depth, best.left, sub_l);
-        let new_r = ArfClfLeaf::new(next_depth, best.right, sub_r);
+        let new_l = ArfClfLeaf::new(next_depth, best.left, sub_l, cfg.merit_preprune);
+        let new_r = ArfClfLeaf::new(next_depth, best.right, sub_r, cfg.merit_preprune);
         let right_idx = self.leaves.len();
         self.leaves[li] = new_l;
         self.leaves.push(new_r);
@@ -894,6 +974,7 @@ impl ArfClfTree {
         x: &[f64],
         c: usize,
         w_eff: f64,
+        w2_eff: f64,
         tree_cap: u64,
         cfg: &ArfClassifierCfg,
         stream: DrawStream,
@@ -954,16 +1035,31 @@ impl ArfClfTree {
             return;
         }
         let m = leaf.subspace.len();
-        let obs = leaf
-            .obs
-            .get_or_insert_with(|| vec![GaussianObs::default(); m * nc]);
+        if leaf.obs.is_none() {
+            leaf.obs = Some(vec![GaussianObs::default(); m * nc]);
+            leaf.w2 = vec![0.0; nc];
+        }
+        let obs = leaf.obs.as_mut().expect("allocated above");
         for (si, &f_u32) in leaf.subspace.iter().enumerate() {
             obs[si * nc + c].update(x[f_u32 as usize], w_eff);
         }
-        let tot = leaf.total();
-        if tot - leaf.last_split_attempt >= cfg.grace_period {
-            leaf.last_split_attempt = tot;
-            self.try_split(li, parent, went_right, tree_cap, cfg, stream, tree_idx, seq);
+        let nw2 = leaf.w2[c] + w2_eff;
+        leaf.w2[c] = if nw2.is_finite() { nw2 } else { f64::MAX };
+        if cfg.merit_preprune {
+            let n_obs = leaf.obs_kish_n(nc);
+            if n_obs < leaf.last_split_attempt {
+                leaf.last_split_attempt = n_obs;
+            }
+            if n_obs - leaf.last_split_attempt >= cfg.grace_period {
+                leaf.last_split_attempt = n_obs;
+                self.try_split(li, parent, went_right, tree_cap, cfg, stream, tree_idx, seq);
+            }
+        } else {
+            let tot = leaf.total();
+            if tot - leaf.last_split_attempt >= cfg.grace_period {
+                leaf.last_split_attempt = tot;
+                self.try_split(li, parent, went_right, tree_cap, cfg, stream, tree_idx, seq);
+            }
         }
     }
 
@@ -1040,8 +1136,17 @@ impl ArfClfTree {
                 return false;
             }
             if let Some(obs) = &lf.obs
-                && (obs.len() != m * nc || !obs.iter().all(GaussianObs::is_valid))
+                && (obs.len() != m * nc
+                    || !obs.iter().all(GaussianObs::is_valid)
+                    || lf.w2.len() != nc
+                    || !(0..nc).all(|c| {
+                        let (w, w2) = (obs[c].n, lf.w2[c]);
+                        w2.is_finite() && if w > 0.0 { w2 > 0.0 } else { w2 == 0.0 }
+                    }))
             {
+                return false;
+            }
+            if lf.obs.is_none() && !lf.w2.is_empty() {
                 return false;
             }
         }
@@ -1632,15 +1737,19 @@ impl ArfClassifier {
             if k_draw == 0 {
                 continue;
             }
-            let w_eff = (k_draw as f64) * weight;
-            if !(w_eff.is_finite() && w_eff > 0.0) {
+            let raw_w = (k_draw as f64) * weight;
+            if !(raw_w.is_finite() && raw_w > 0.0) {
                 continue;
             }
+            // Ensemble resampling `k_draw` is a frequency, row weight `weight`
+            // is an importance (`repeated_weights`: `(k * w, k * w^2)`).
+            let (w_eff, w2_eff) = repeated_weights(weight, k_draw);
             let (active_cap, bg_cap) = member.split_caps(&self.cfg, member_budget);
             member.tree.learn(
                 x,
                 c,
                 w_eff,
+                w2_eff,
                 active_cap,
                 &self.cfg,
                 stream,
@@ -1652,6 +1761,7 @@ impl ArfClassifier {
                     x,
                     c,
                     w_eff,
+                    w2_eff,
                     bg_cap,
                     &self.cfg,
                     stream,

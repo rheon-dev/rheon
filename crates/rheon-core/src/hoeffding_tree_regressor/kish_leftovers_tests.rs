@@ -1,0 +1,322 @@
+//! Tests for Kish effective sample size `grace_period` and reliability-weighted
+//! `predict_scales` / `LeafLinear::residual_scale` on [`HoeffdingTreeRegressor`].
+
+use super::*;
+
+fn lcg(s: &mut u64) -> f64 {
+    *s = s
+        .wrapping_mul(6364136223846793005)
+        .wrapping_add(1442695040888963407);
+    let u = ((*s >> 11) as f64) / ((1u64 << 53) as f64);
+    2.0 * u - 1.0
+}
+
+/// Reliability-weighted sample variance `sum w (y - mean)^2 / (W - W2 / W)`
+/// computed longhand (identical to `numpy.cov(y, aweights=w)`).
+fn reliability_var_longhand(ys: &[f64], ws: &[f64]) -> f64 {
+    let w_sum: f64 = ws.iter().sum();
+    let w2_sum: f64 = ws.iter().map(|w| w * w).sum();
+    let d = w_sum - w2_sum / w_sum;
+    if !(w_sum > 0.0 && w2_sum > 0.0 && d > 0.0) {
+        return 0.0;
+    }
+    let mean: f64 = ys.iter().zip(ws).map(|(y, w)| y * w).sum::<f64>() / w_sum;
+    let s: f64 = ys
+        .iter()
+        .zip(ws)
+        .map(|(y, w)| w * (y - mean) * (y - mean))
+        .sum();
+    s / d
+}
+
+/// `predict_scales` matches exact reliability-weighted variance
+/// `sqrt(S / (W - W2 / W))` on unequal weights (both fractional `w < 1` where
+/// `S / (W - 1)` is NaN/zero and heavy skewed weights where `S / (W - 1)` is
+/// badly biased), is bit-identical to `sqrt(S / (W - 1))` at unit weights,
+/// handles degenerate single-row / zero-spread leaves cleanly as `NaN`, and is
+/// invariant under multiplying weights by any constant `c > 0`.
+#[test]
+fn predict_scales_matches_reliability_variance_and_degenerate_edges() {
+    // 1. Fractional unequal weights with total W < 1 (old `S / (W - 1)` returned NaN!).
+    let ys_frac = [1.0, 4.0, -2.0, 3.5, 0.5];
+    let ws_frac = [0.05, 0.12, 0.08, 0.20, 0.10]; // sum W = 0.55 < 1.0
+    let mut m_frac = HoeffdingTreeRegressor::new(HoeffdingTreeRegressorCfg {
+        n_features: 2,
+        grace_period: 1e9,
+        ..Default::default()
+    })
+    .unwrap();
+    // Before any row: NaN.
+    assert!(m_frac.predict_scales(&[0.0, 0.0])[0].is_nan());
+    // After 1 row (W == sqrt(W2), so W - W2 / W == 0): NaN.
+    m_frac.step(&[0.1, 0.2], &[Some(ys_frac[0])], 1.0, ws_frac[0]);
+    assert!(m_frac.predict_scales(&[0.0, 0.0])[0].is_nan());
+    for (&y, &w) in ys_frac[1..].iter().zip(&ws_frac[1..]) {
+        m_frac.step(&[0.1, 0.2], &[Some(y)], 1.0, w);
+    }
+    let got_frac = m_frac.predict_scales(&[0.0, 0.0])[0];
+    let want_frac = reliability_var_longhand(&ys_frac, &ws_frac).sqrt();
+    assert!(got_frac.is_finite() && got_frac > 0.0);
+    assert!(
+        (got_frac - want_frac).abs() <= 1e-13 * want_frac,
+        "fractional weights: got {got_frac}, want {want_frac}"
+    );
+
+    // 2. Heavily skewed weights: 1 row of w=100 + 4 rows of w=1.
+    // Old `S / (W - 1)` divides by 103 instead of `W - W2/W ≈ 7.81` (~3.6x off in sd).
+    let ys_skew = [10.0, 0.0, 2.0, -1.0, 1.0];
+    let ws_skew = [100.0, 1.0, 1.0, 1.0, 1.0];
+    let mut m_skew = HoeffdingTreeRegressor::new(HoeffdingTreeRegressorCfg {
+        n_features: 2,
+        grace_period: 1e9,
+        ..Default::default()
+    })
+    .unwrap();
+    for (&y, &w) in ys_skew.iter().zip(&ws_skew) {
+        m_skew.step(&[0.0, 0.0], &[Some(y)], 1.0, w);
+    }
+    let got_skew = m_skew.predict_scales(&[0.0, 0.0])[0];
+    let want_skew = reliability_var_longhand(&ys_skew, &ws_skew).sqrt();
+    let old_freq_sd = m_skew.trees[0].leaves[0].stats.var().sqrt();
+    assert!(
+        (got_skew - want_skew).abs() <= 1e-13 * want_skew,
+        "skewed weights: got {got_skew}, want {want_skew}"
+    );
+    assert!(
+        (got_skew - old_freq_sd).abs() / want_skew > 0.5,
+        "skewed weights should differ strongly from S/(W-1): got {got_skew}, freq {old_freq_sd}"
+    );
+
+    // 3. Scale invariance: multiplying weights by 10.0 and 64.0 leaves predict_scales unchanged.
+    for scale in [10.0, 64.0, 0.01] {
+        let mut m_sc = HoeffdingTreeRegressor::new(HoeffdingTreeRegressorCfg {
+            n_features: 2,
+            grace_period: 1e9,
+            ..Default::default()
+        })
+        .unwrap();
+        for (&y, &w) in ys_skew.iter().zip(&ws_skew) {
+            m_sc.step(&[0.0, 0.0], &[Some(y)], 1.0, w * scale);
+        }
+        let got_sc = m_sc.predict_scales(&[0.0, 0.0])[0];
+        assert!(
+            (got_sc - want_skew).abs() <= 1e-13 * want_skew,
+            "scale {scale}: got {got_sc}, want {want_skew}"
+        );
+    }
+
+    // 4. Unit weights: bit-identical to `S / (W - 1)`.
+    let mut m_unit = HoeffdingTreeRegressor::new(HoeffdingTreeRegressorCfg {
+        n_features: 2,
+        grace_period: 1e9,
+        ..Default::default()
+    })
+    .unwrap();
+    for &y in &ys_skew {
+        m_unit.step(&[0.0, 0.0], &[Some(y)], 1.0, 1.0);
+    }
+    assert_eq!(
+        m_unit.predict_scales(&[0.0, 0.0])[0].to_bits(),
+        m_unit.trees[0].leaves[0].stats.var().sqrt().to_bits(),
+    );
+
+    // 5. Constant target (S == 0): NaN even with many unequal-weight rows.
+    let mut m_const = HoeffdingTreeRegressor::new(HoeffdingTreeRegressorCfg {
+        n_features: 2,
+        grace_period: 1e9,
+        ..Default::default()
+    })
+    .unwrap();
+    for &w in &ws_skew {
+        m_const.step(&[0.0, 0.0], &[Some(7.0)], 1.0, w);
+    }
+    assert!(m_const.predict_scales(&[0.0, 0.0])[0].is_nan());
+}
+
+/// `LeafLinear::residual_scale` (used by `predict_scales` on `Model`/`Adaptive`
+/// leaves) also uses reliability-weighted variance `S / (W - W2 / W)`, handles
+/// fractional weights (`W < 1`) and single-row leaves cleanly, and matches
+/// `S / (W - 1)` to the bit at unit weights.
+#[test]
+fn leaf_linear_residual_scale_uses_reliability_variance() {
+    let cfg = HoeffdingTreeRegressorCfg {
+        n_features: 2,
+        grace_period: 1e9,
+        leaf_prediction: RegLeafPrediction::Model,
+        leaf_model: LeafLinearCfg {
+            kind: crate::LeafLinearKind::Ridge,
+            ridge: 1.0,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let mut m = HoeffdingTreeRegressor::new(cfg).unwrap();
+    let xs = [
+        [0.1, -0.2],
+        [0.5, 0.3],
+        [-0.4, 0.8],
+        [0.9, -0.5],
+        [-0.2, -0.7],
+    ];
+    let ys = [1.2, 2.7, -0.5, 3.1, -1.8];
+    let ws = [0.05, 0.15, 0.08, 0.12, 0.10]; // W = 0.50 < 1.0
+    let mut resids = Vec::new();
+    let mut rws = Vec::new();
+    for i in 0..xs.len() {
+        let st = m.step(&xs[i], &[Some(ys[i])], 1.0, ws[i]);
+        if i >= 1 {
+            // `has_mean` is true from row 1 onward, so residual is recorded out-of-sample.
+            resids.push(ys[i] - st.pred[0]);
+            rws.push(ws[i]);
+        }
+        if i < 2 {
+            // Row 0 has no residual; row 1 has only 1 residual (`W - W2/W == 0`),
+            // so `residual_scale()` is `None` (falls back to leaf target scale on row 1).
+            assert!(m.trees[0].leaf_models[0].residual_scale().is_none());
+        }
+    }
+    let got = m.trees[0].leaf_models[0]
+        .residual_scale()
+        .expect("positive reliability residual scale with W < 1");
+    let want = reliability_var_longhand(&resids, &rws).sqrt();
+    assert!(
+        (got - want).abs() <= 1e-12 * want,
+        "LeafLinear residual_scale: got {got}, want {want}"
+    );
+    assert_eq!(m.predict_scales(&xs[0])[0].to_bits(), got.to_bits());
+}
+
+/// Both sides of `grace_period` on unequal weights for `HoeffdingTreeRegressor`:
+/// - Below Kish `grace_period` with huge raw weight (`W >> grace_period`,
+///   `n_kish < grace_period`): NO split occurs under `merit_preprune = true`,
+///   while frequency weights (`merit_preprune = false`) split immediately.
+/// - Above Kish `grace_period` with tiny raw weight (`W << grace_period`,
+///   `n_kish >= grace_period`): splits cleanly under `merit_preprune = true`,
+///   while frequency weights (`merit_preprune = false`) never even attempt a split.
+#[test]
+fn grace_period_both_sides_on_unequal_weights() {
+    let run_skewed_below = |merit_preprune: bool| {
+        let mut m = HoeffdingTreeRegressor::new(HoeffdingTreeRegressorCfg {
+            n_features: 2,
+            grace_period: 30.0,
+            delta: 0.05,
+            min_child_weight: 2.0,
+            merit_preprune,
+            ..Default::default()
+        })
+        .unwrap();
+        // 10 light rows (w=1) on both sides + 1 heavy row (w=200) on a clean step:
+        // raw weight W = 210 >> 30 (splits under frequency weights on row 10!),
+        // yet Kish n = 210^2 / (40000 + 10) ≈ 1.10 << 30 (must not split under Kish!).
+        for i in 0..10 {
+            let x0 = if i % 2 == 0 { -1.0 } else { 1.0 };
+            let y = if x0 < 0.0 { -5.0 } else { 5.0 };
+            m.step(&[x0, 0.1 * (i as f64)], &[Some(y)], 1.0, 1.0);
+        }
+        m.step(&[-1.0, 0.0], &[Some(-5.0)], 1.0, 200.0);
+        m.n_leaves(0)
+    };
+    assert_eq!(
+        run_skewed_below(true),
+        1,
+        "raw W=210 >> grace_period=30, but Kish n≈1.10 < 30 must not split"
+    );
+    assert!(
+        run_skewed_below(false) > 1,
+        "frequency weights split when raw W=210 >= grace_period=30"
+    );
+
+    let run_tiny_above = |merit_preprune: bool| {
+        let mut m = HoeffdingTreeRegressor::new(HoeffdingTreeRegressorCfg {
+            n_features: 2,
+            grace_period: 25.0,
+            delta: 0.05,
+            min_child_weight: 5.0,
+            merit_preprune,
+            ..Default::default()
+        })
+        .unwrap();
+        // 30 rows with unequal tiny weights in [0.008, 0.012]:
+        // raw weight W ≈ 0.30 << 25, yet Kish n ≈ 29.4 >= 25!
+        let mut s = 91u64;
+        for i in 0..30 {
+            let x0 = if i % 2 == 0 { -1.0 } else { 1.0 };
+            let y = if x0 < 0.0 { -5.0 } else { 5.0 };
+            let w = 0.01 + 0.002 * lcg(&mut s);
+            m.step(&[x0, lcg(&mut s)], &[Some(y)], 1.0, w);
+        }
+        m.n_leaves(0)
+    };
+    assert!(
+        run_tiny_above(true) > 1,
+        "raw W≈0.30 << grace_period=25, but Kish n≈29.4 >= 25 must split"
+    );
+    assert_eq!(
+        run_tiny_above(false),
+        1,
+        "frequency weights cannot split when raw W≈0.30 < grace_period=25"
+    );
+}
+
+/// Child leaves inherit exact `stats_w2` across a split, and a heavy outlier
+/// that drops `n_obs` below `last_split_attempt` clamps `last_split_attempt`
+/// so a subsequent scale shift still triggers split attempts after `grace_period`
+/// effective observations (never stalling).
+#[test]
+fn child_inherits_stats_w2_and_outlier_drop_does_not_stall_splits() {
+    let mut m = HoeffdingTreeRegressor::new(HoeffdingTreeRegressorCfg {
+        n_features: 2,
+        grace_period: 20.0,
+        delta: 0.05,
+        min_child_weight: 5.0,
+        ..Default::default()
+    })
+    .unwrap();
+    // 1. 40 pure-noise rows at w = 1 -> two failed split attempts (`last_split_attempt = 40`).
+    let mut s = 77u64;
+    for _ in 0..40 {
+        m.step(&[lcg(&mut s), lcg(&mut s)], &[Some(0.0)], 1.0, 1.0);
+    }
+    assert_eq!(m.n_leaves(0), 1);
+    assert!(m.trees[0].leaves[0].last_split_attempt >= 39.0);
+
+    // 2. Regime shifts to weight 10_000 with clean step signal.
+    // On row 1 of the new regime, `n_obs` drops from 40 to ~1.01, clamping
+    // `last_split_attempt`. Within 25 rows of the new regime (Kish n ≈ 25),
+    // it MUST split (without clamping it would wait until Kish n >= 60).
+    for i in 0..25 {
+        let x0 = if i % 2 == 0 { -1.0 } else { 1.0 };
+        let y = if x0 < 0.0 { -4.0 } else { 4.0 } + 0.1 * lcg(&mut s);
+        m.step(&[x0, lcg(&mut s)], &[Some(y)], 1.0, 10_000.0);
+    }
+    assert!(
+        m.n_leaves(0) > 1,
+        "outlier clamp must let new regime split within grace_period rows"
+    );
+    // Child leaves must have inherited positive `stats_w2` and valid `predict_scales`.
+    for lf in &m.trees[0].leaves {
+        assert!(lf.stats_w2 > 0.0 && lf.stats_w2.is_finite());
+    }
+    assert!(m.predict_scales(&[-1.0, 0.0])[0].is_finite());
+    assert!(m.predict_scales(&[1.0, 0.0])[0].is_finite());
+    // Save/restore roundtrip preserves `stats_w2` and `predict_scales` to the bit.
+    let restored = HoeffdingTreeRegressor::restore(&m.state()).unwrap();
+    assert_eq!(
+        m.predict_scales(&[-1.0, 0.0])[0].to_bits(),
+        restored.predict_scales(&[-1.0, 0.0])[0].to_bits()
+    );
+    // Missing `stats_w2` at schema 73 is refused; schema 72 seeds `stats_w2 = stats.n`.
+    let mut damaged = m.clone();
+    damaged.trees[0].leaves[0].stats_w2 = 0.0;
+    let s73 = damaged.state();
+    assert!(HoeffdingTreeRegressor::restore(&s73).is_err());
+    let s72 = State {
+        schema_version: 72,
+        model: s73.model,
+    };
+    let seeded = HoeffdingTreeRegressor::restore(&s72).unwrap();
+    assert_eq!(
+        seeded.trees[0].leaves[0].stats_w2.to_bits(),
+        seeded.trees[0].leaves[0].stats.n.to_bits()
+    );
+}

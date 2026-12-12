@@ -34,6 +34,32 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Changed
 
+- **`hoeffding_tree_classifier`, `hoeffding_tree_regressor`, HAT, ARF, and AMRules finish importance-weight unification: Kish `grace_period`/`nb_threshold`, reliability `predict_scales`, and HAT/ARF/AMRules `w2`**
+  (PLAN 695; continuation of PLAN 606). Under `merit_preprune=True`, `grace_period` across
+  `hoeffding_tree_classifier`, `hoeffding_tree_regressor`, HAT, and ARF, `nb_threshold` across
+  `hoeffding_tree_classifier`, HAT, and ARF, and `n_min`/`m_min` in AMRules now read Kish's
+  effective sample size `W² / Σw²` of each leaf's observed rows rather than raw weight `W`
+  (with `last_split_attempt` clamped on non-monotone Kish drops, zero extra bytes on
+  `ClfLeaf`, and `merit_preprune=False` keeping river's frequency-weight counts).
+  `hoeffding_tree_regressor::predict_scales` and `LeafLinear::residual_scale` now use exact
+  reliability-weighted variance `S / (W - W2 / W)` (matching `numpy.cov(..., aweights=...)`
+  and returning `NaN`/`None` when `W <= W2 / W`, bit-identical to `S / (W - 1)` at unit
+  weights; adds `stats_w2: f64` (+8 B) on `RegLeaf` and `resid_w2: f64` (+8 B) on
+  `LeafLinear`, seeded from `n` when upgrading `v72` states). Previously unused `QoSlot.w2`
+  in HAT regressor, ARF regressor, and AMRules is now wired into Kish split/variance/`means_differ`
+  logic, and per-class `w2` is wired into HAT/ARF classifiers (using `repeated_weights(w, k)`
+  for Poisson bootstrap resampling so resampling `k` acts as frequency while row weight `w`
+  acts as importance). Also fixes a 1-ULP `exp(log(p))` roundoff in
+  `hoeffding_tree_classifier::write_nb_into` when zero features are scored, removing
+  `hoeffding_tree_classifier` from `test_weight_scale.py::EXCEPTIONS` (now bit-identical
+  under arbitrary constant weight scaling). Unit-weight outputs and `river` oracles are
+  bit-identical; unequal-weight outputs move where `grace_period`/`nb_threshold` previously
+  scaled with raw weight. `v72` and released `2.1.0` states load cleanly with zero Rule 5
+  exceptions (`SCHEMA_VERSION` remains `73`); only the 7 moved unreleased `v73` core tree
+  fixtures, 2 moved `v73` polars bank tree fixtures, and 2 tree goldens were regenerated.
+  Moves: `hoeffding_tree_classifier.class`, `hoeffding_tree_classifier.p_*`,
+  `hoeffding_tree_regressor.pred_*`, `hoeffding_tree_regressor.resid_*`.
+
 - **`amf_regressor` and `amf_classifier` refuse loads past `max_state_bytes`, emit a one-time notice at the cap, and order explicit pruning by split time**
   (PLAN 694; Appendix A Q9). Loading a saved AMF forest under a smaller `max_state_bytes`
   than its held bytes previously pruned every tree breadth-first and silently. Both kinds now

@@ -1419,7 +1419,13 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
         .and_then(rmpv::Value::as_array)
         .expect("regressor leaves");
         let mut moved = false;
+        let mut leaf_stats_w2_moved = false;
         for l in leaves {
+            let (sw2, sn) = (
+                num(l, &["stats_w2"]).unwrap(),
+                num(l, &["stats", "n"]).unwrap(),
+            );
+            leaf_stats_w2_moved |= sw2 != sn;
             for ob in at(l, &["obs"])
                 .and_then(rmpv::Value::as_array)
                 .into_iter()
@@ -1435,6 +1441,39 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
             moved,
             "hoeffding_tree_regressor: a slot's w2, other than its W"
         );
+        assert!(
+            leaf_stats_w2_moved,
+            "hoeffding_tree_regressor: a leaf's stats_w2, other than its W"
+        );
+        // Linear/perceptron leaf residual squared-weight sum (`resid_w2`, PLAN 695).
+        for name in [
+            "hoeffding_tree_regressor_linear",
+            "hoeffding_tree_regressor_perceptron",
+        ] {
+            let v = model(name);
+            let lms = at(
+                &v,
+                &[
+                    "model",
+                    "HoeffdingTreeRegressor",
+                    "trees",
+                    "0",
+                    "leaf_models",
+                ],
+            )
+            .and_then(rmpv::Value::as_array)
+            .expect("leaf_models");
+            let mut resid_w2_moved = false;
+            for lm in lms {
+                let rw2 = num(lm, &["resid_w2"]).unwrap();
+                let rn = num(lm, &["resid_stats", "n"]).unwrap();
+                resid_w2_moved |= rw2 != rn;
+            }
+            assert!(
+                resid_w2_moved,
+                "{name}: a leaf model's resid_w2, other than its W"
+            );
+        }
     }
     // The adaptive leaf's lean sums and the hurdle's nonzero statistics
     // (PLAN 608 and its follow-up): a classifier under the pre-prune writes

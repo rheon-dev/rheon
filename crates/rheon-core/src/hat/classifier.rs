@@ -26,8 +26,9 @@ use crate::clock_span::{DEFAULT_STATE_BYTES, STATE_BYTES_CEILING, check_max_stat
 use crate::drift::{Adwin, AdwinRange};
 use crate::hat::{DEFAULT_HAT_ADWIN_MAX_WIDTH, hat_adwin_bytes, hat_adwin_cfg, validate_hat_drift};
 use crate::hoeffding_tree_classifier::observer::{GAUSSIAN_OBS_BYTES, GaussianObs, split_merit};
-use crate::hoeffding_tree_classifier::{LeafPrediction, SplitCriterion};
+use crate::hoeffding_tree_classifier::{LeafPrediction, SplitCriterion, repeated_weights};
 use crate::hoeffding_tree_regressor::ceil_rows;
+use crate::hoeffding_tree_regressor::qo::kish_n;
 use crate::model::{Reason, StateError, Step, all_usable, check_min_weight, usable};
 use crate::philox::{DrawStream, LANE_HAT_BOOTSTRAP};
 
@@ -39,6 +40,8 @@ const HAT_CLF_BRANCH_FIXED_BYTES: u64 = 48;
 /// Packed leaf bytes excluding class counts, observers, and ADWIN detector
 /// (`last`, `mc`, `nb`, `err_n`, `err_sum`, `depth`, `flags`).
 const HAT_CLF_LEAF_FIXED_BYTES: u64 = 43;
+/// Packed bytes of one class's squared-weight sum at an active leaf.
+const HAT_CLF_W2_BYTES: u64 = 8;
 /// Default effective depth ceiling when `max_depth` is `None`.
 const DEFAULT_MAX_DEPTH: usize = u16::MAX as usize;
 
@@ -147,11 +150,12 @@ pub fn hat_clf_struct_bytes(
         .saturating_add(leaf_bytes.saturating_mul(l))
 }
 
-/// Packed observer reserve for one active [`HatClassifier`] leaf (`40 * k * C`).
+/// Packed observer reserve for one active [`HatClassifier`] leaf (`40 * k * C + 8 * C`).
 pub fn hat_clf_obs_reserve(n_features: usize, n_classes: usize) -> u64 {
     GAUSSIAN_OBS_BYTES
         .saturating_mul(n_features as u64)
         .saturating_mul(n_classes as u64)
+        .saturating_add(HAT_CLF_W2_BYTES.saturating_mul(n_classes as u64))
 }
 
 impl HatClassifierCfg {
@@ -360,26 +364,62 @@ struct HatClfLeaf {
     capped: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     obs: Option<Vec<GaussianObs>>,
+    /// Per-class sum of squared weights seen by `obs` (Kish's `W2`; `len == n_classes`
+    /// while `obs` lives, empty otherwise).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    w2: Vec<f64>,
     drift_detector: Adwin,
     err_n: u64,
     err_sum: f64,
 }
 
 impl HatClfLeaf {
-    fn new(depth: u16, counts: Vec<f64>, drift_detector: Adwin) -> Self {
-        let tot = sum_slice(&counts);
+    fn new(depth: u16, counts: Vec<f64>, drift_detector: Adwin, merit_preprune: bool) -> Self {
+        let last = if merit_preprune {
+            0.0
+        } else {
+            sum_slice(&counts)
+        };
         Self {
             counts,
-            last_split_attempt: tot,
+            last_split_attempt: last,
             mc_correct: 0.0,
             nb_correct: 0.0,
             depth,
             active: true,
             capped: false,
             obs: None,
+            w2: Vec::new(),
             drift_detector,
             err_n: 0,
             err_sum: 0.0,
+        }
+    }
+
+    #[inline]
+    fn drop_obs(&mut self) {
+        self.obs = None;
+        self.w2.clear();
+    }
+
+    #[inline]
+    fn w2_of(&self, c: usize, o_n: f64, merit_preprune: bool) -> f64 {
+        if merit_preprune {
+            self.w2.get(c).copied().unwrap_or(o_n)
+        } else {
+            o_n
+        }
+    }
+
+    #[inline]
+    fn obs_kish_n(&self, nc: usize) -> f64 {
+        match self.obs.as_deref() {
+            Some(obs) if obs.len() >= nc && self.w2.len() == nc => {
+                let w: f64 = obs[..nc].iter().map(|o| o.n).sum();
+                let w2 = sum_slice(&self.w2);
+                kish_n(w, w2)
+            }
+            _ => 0.0,
         }
     }
 
@@ -459,7 +499,12 @@ pub struct HatClassifier {
 impl HatClassifier {
     pub fn new(cfg: HatClassifierCfg) -> Result<Self, String> {
         cfg.validate()?;
-        let root_leaf = HatClfLeaf::new(0, vec![0.0; cfg.n_classes], cfg.new_adwin());
+        let root_leaf = HatClfLeaf::new(
+            0,
+            vec![0.0; cfg.n_classes],
+            cfg.new_adwin(),
+            cfg.merit_preprune,
+        );
         Ok(Self {
             cfg,
             root: NodeRef::Leaf(0),
@@ -689,8 +734,17 @@ impl HatClassifier {
                 return false;
             }
             if let Some(obs) = &lf.obs
-                && (obs.len() != k * nc || !obs.iter().all(GaussianObs::is_valid))
+                && (obs.len() != k * nc
+                    || !obs.iter().all(GaussianObs::is_valid)
+                    || lf.w2.len() != nc
+                    || !(0..nc).all(|c| {
+                        let (w, w2) = (obs[c].n, lf.w2[c]);
+                        w2.is_finite() && if w > 0.0 { w2 > 0.0 } else { w2 == 0.0 }
+                    }))
             {
+                return false;
+            }
+            if lf.obs.is_none() && !lf.w2.is_empty() {
                 return false;
             }
         }
@@ -770,8 +824,17 @@ impl HatClassifier {
     }
 
     #[inline]
+    fn reaches_nb_threshold(&self, leaf: &HatClfLeaf) -> bool {
+        if self.cfg.merit_preprune {
+            leaf.obs_kish_n(self.cfg.n_classes) >= self.cfg.nb_threshold
+        } else {
+            leaf.total() >= self.cfg.nb_threshold
+        }
+    }
+
+    #[inline]
     fn use_nb(&self, leaf: &HatClfLeaf) -> bool {
-        if !leaf.active || leaf.obs.is_none() || leaf.total() < self.cfg.nb_threshold {
+        if !leaf.active || leaf.obs.is_none() || !self.reaches_nb_threshold(leaf) {
             return false;
         }
         match self.cfg.leaf_prediction {
@@ -782,21 +845,35 @@ impl HatClassifier {
     }
 
     #[inline]
-    fn nb_scores_feature(leaf: &HatClfLeaf, obs: &[GaussianObs], nc: usize, f: usize) -> bool {
-        (0..nc).all(|cc| leaf.counts[cc] <= 0.0 || obs[f * nc + cc].var() > 0.0)
+    fn nb_scores_feature(
+        leaf: &HatClfLeaf,
+        obs: &[GaussianObs],
+        nc: usize,
+        f: usize,
+        merit_preprune: bool,
+    ) -> bool {
+        (0..nc).all(|cc| {
+            leaf.counts[cc] <= 0.0 || {
+                let o = &obs[f * nc + cc];
+                o.var_w2(leaf.w2_of(cc, o.n, merit_preprune)) > 0.0
+            }
+        })
     }
 
     fn nb_log_score(&self, leaf: &HatClfLeaf, x: &[f64], c: usize, tot: f64) -> f64 {
         let (nc, k) = (self.cfg.n_classes, self.cfg.n_features);
+        let preprune = self.cfg.merit_preprune;
         let mut v = libm::log(leaf.counts[c] / tot);
         if let Some(obs) = leaf.obs.as_deref() {
             for (f, &xf) in x.iter().enumerate().take(k) {
-                if self.cfg.merit_preprune {
-                    if Self::nb_scores_feature(leaf, obs, nc, f) {
-                        v += obs[f * nc + c].log_pdf(xf);
+                let o = &obs[f * nc + c];
+                let w2 = leaf.w2_of(c, o.n, preprune);
+                if preprune {
+                    if Self::nb_scores_feature(leaf, obs, nc, f, true) {
+                        v += o.log_pdf_w2(xf, w2);
                     }
-                } else if obs[f * nc + c].var() > 0.0 {
-                    v += obs[f * nc + c].log_pdf(xf);
+                } else if o.var_w2(w2) > 0.0 {
+                    v += o.log_pdf_w2(xf, w2);
                 }
             }
         }
@@ -810,11 +887,16 @@ impl HatClassifier {
         let mut v = libm::log(leaf.counts[c] / tot);
         if let Some(obs) = leaf.obs.as_deref() {
             for (f, &xf) in x.iter().enumerate().take(k) {
-                if Self::nb_scores_feature(leaf, obs, nc, f)
-                    && (0..nc)
-                        .any(|cc| leaf.counts[cc] > 0.0 && obs[f * nc + cc].log_pdf(xf).is_finite())
+                if Self::nb_scores_feature(leaf, obs, nc, f, true)
+                    && (0..nc).any(|cc| {
+                        leaf.counts[cc] > 0.0 && {
+                            let oc = &obs[f * nc + cc];
+                            oc.log_pdf_w2(xf, leaf.w2_of(cc, oc.n, true)).is_finite()
+                        }
+                    })
                 {
-                    v += obs[f * nc + c].log_pdf(xf);
+                    let o = &obs[f * nc + c];
+                    v += o.log_pdf_w2(xf, leaf.w2_of(c, o.n, true));
                 }
             }
         }
@@ -824,7 +906,7 @@ impl HatClassifier {
     fn nb_class(&self, leaf: &HatClfLeaf, x: &[f64]) -> Option<usize> {
         let nc = self.cfg.n_classes;
         let tot = leaf.total();
-        if tot <= 0.0 || leaf.obs.is_none() || tot < self.cfg.nb_threshold {
+        if tot <= 0.0 || leaf.obs.is_none() || !self.reaches_nb_threshold(leaf) {
             return None;
         }
         let mut best: Option<usize> = None;
@@ -1052,7 +1134,7 @@ impl HatClassifier {
             if lf.active {
                 lf.active = false;
                 lf.capped = true;
-                lf.obs = None;
+                lf.drop_obs();
             }
         }
         for &i in &elig[cutoff..] {
@@ -1060,8 +1142,12 @@ impl HatClassifier {
             if lf.capped {
                 lf.active = true;
                 lf.capped = false;
-                lf.obs = None;
-                lf.last_split_attempt = lf.total();
+                lf.drop_obs();
+                lf.last_split_attempt = if self.cfg.merit_preprune {
+                    0.0
+                } else {
+                    lf.total()
+                };
             }
         }
     }
@@ -1178,7 +1264,7 @@ impl HatClassifier {
                 } else if t >= o.max {
                     left[ci] = wt;
                 } else {
-                    let lw_c = o.cdf(t) * wt;
+                    let lw_c = o.cdf_w2(t, leaf.w2_of(ci, wt, self.cfg.merit_preprune)) * wt;
                     left[ci] = lw_c;
                     right[ci] = wt - lw_c;
                 }
@@ -1217,7 +1303,7 @@ impl HatClassifier {
             let lf = &mut self.leaves[li];
             lf.active = false;
             lf.capped = false;
-            lf.obs = None;
+            lf.drop_obs();
             return;
         }
         let obs_classes = leaf.counts.iter().filter(|&&c| c > 0.0).count();
@@ -1233,7 +1319,16 @@ impl HatClassifier {
         for (c, slot) in parent_counts.iter_mut().enumerate().take(nc) {
             *slot = obs_all[c].n;
         }
-        if sum_slice(&parent_counts) <= 0.0 {
+        let obs_tot = sum_slice(&parent_counts);
+        if obs_tot <= 0.0 {
+            return;
+        }
+        let n_obs = if self.cfg.merit_preprune {
+            kish_n(obs_tot, sum_slice(&leaf.w2))
+        } else {
+            tot
+        };
+        if n_obs <= 0.0 {
             return;
         }
         let mut scored: Vec<SplitCand> = Vec::with_capacity(k);
@@ -1252,7 +1347,7 @@ impl HatClassifier {
             }
             SplitCriterion::Gini => 1.0,
         };
-        let eps = (range * range * libm::log(1.0 / self.cfg.delta) / (2.0 * tot)).sqrt();
+        let eps = (range * range * libm::log(1.0 / self.cfg.delta) / (2.0 * n_obs)).sqrt();
         let best_m = scored[scored.len() - 1].merit;
         let second = (scored.len() >= 2).then(|| scored[scored.len() - 2].merit);
         let should = match second {
@@ -1268,8 +1363,18 @@ impl HatClassifier {
         let best = scored.pop().expect("non-empty scored candidates");
         let cur_depth = self.leaves[li].depth;
         let next_depth = cur_depth.saturating_add(1);
-        let new_l = HatClfLeaf::new(next_depth, best.left, self.cfg.new_adwin());
-        let new_r = HatClfLeaf::new(next_depth, best.right, self.cfg.new_adwin());
+        let new_l = HatClfLeaf::new(
+            next_depth,
+            best.left,
+            self.cfg.new_adwin(),
+            self.cfg.merit_preprune,
+        );
+        let new_r = HatClfLeaf::new(
+            next_depth,
+            best.right,
+            self.cfg.new_adwin(),
+            self.cfg.merit_preprune,
+        );
         let right_idx = self.leaves.len();
         self.leaves[li] = new_l;
         self.leaves.push(new_r);
@@ -1320,8 +1425,9 @@ impl HatClassifier {
                 }
 
                 // MOA / Bifet & Gavalda (2009) Poisson(1) leaf bootstrap:
-                // when k > 0 multiply weight by k; k == 0 keeps original weight.
-                let w_eff = if self.cfg.bootstrap_sampling {
+                // resampling count `k` is a frequency while row weight `weight`
+                // is an importance (`repeated_weights`: `(k * w, k * w^2)`).
+                let (w_eff, w2_eff) = if self.cfg.bootstrap_sampling {
                     let seq = self.bootstrap_seq;
                     self.bootstrap_seq = seq.saturating_add(1);
                     let k_draw = self
@@ -1329,14 +1435,10 @@ impl HatClassifier {
                         .draw_stream()
                         .reader(LANE_HAT_BOOTSTRAP, seq, 0)
                         .next_poisson(1.0);
-                    if k_draw > 0 {
-                        let prod = (k_draw as f64) * weight;
-                        if prod.is_finite() { prod } else { weight }
-                    } else {
-                        weight
-                    }
+                    repeated_weights(weight, k_draw.max(1))
                 } else {
-                    weight
+                    let w2 = weight * weight;
+                    (weight, if w2.is_finite() { w2 } else { f64::MAX })
                 };
 
                 if self.leaves[li].active
@@ -1366,19 +1468,34 @@ impl HatClassifier {
                 }
                 if (lf.depth as usize) >= self.cfg.effective_max_depth() {
                     lf.active = false;
-                    lf.obs = None;
+                    lf.drop_obs();
                     return;
                 }
-                let obs = lf
-                    .obs
-                    .get_or_insert_with(|| vec![GaussianObs::default(); k * nc]);
+                if lf.obs.is_none() {
+                    lf.obs = Some(vec![GaussianObs::default(); k * nc]);
+                    lf.w2 = vec![0.0; nc];
+                }
+                let obs = lf.obs.as_mut().expect("allocated above");
                 for (f, &xf) in x.iter().enumerate().take(k) {
                     obs[f * nc + c].update(xf, w_eff);
                 }
-                let tot = lf.total();
-                if tot - lf.last_split_attempt >= self.cfg.grace_period {
-                    lf.last_split_attempt = tot;
-                    self.try_split(li, parent);
+                let nw2 = lf.w2[c] + w2_eff;
+                lf.w2[c] = if nw2.is_finite() { nw2 } else { f64::MAX };
+                if self.cfg.merit_preprune {
+                    let n_obs = lf.obs_kish_n(nc);
+                    if n_obs < lf.last_split_attempt {
+                        lf.last_split_attempt = n_obs;
+                    }
+                    if n_obs - lf.last_split_attempt >= self.cfg.grace_period {
+                        lf.last_split_attempt = n_obs;
+                        self.try_split(li, parent);
+                    }
+                } else {
+                    let tot = lf.total();
+                    if tot - lf.last_split_attempt >= self.cfg.grace_period {
+                        lf.last_split_attempt = tot;
+                        self.try_split(li, parent);
+                    }
                 }
             }
             NodeRef::Branch(bi_u32) => {
@@ -1410,6 +1527,7 @@ impl HatClassifier {
                             depth,
                             vec![0.0; self.cfg.n_classes],
                             self.cfg.new_adwin(),
+                            self.cfg.merit_preprune,
                         );
                         let alt_idx = self.leaves.len() as u32;
                         self.leaves.push(alt_leaf);

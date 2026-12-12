@@ -24,7 +24,10 @@ use serde::{Deserialize, Serialize};
 use crate::clock_span::{DEFAULT_STATE_BYTES, STATE_BYTES_CEILING, check_max_state_bytes};
 use crate::drift::{Adwin, AdwinRange};
 use crate::hat::{DEFAULT_HAT_ADWIN_MAX_WIDTH, hat_adwin_bytes, hat_adwin_cfg, validate_hat_drift};
-use crate::hoeffding_tree_regressor::qo::{QO_HEADER_BYTES, QO_SLOT_BYTES, QoObserver, TargetVar};
+use crate::hoeffding_tree_classifier::repeated_weights;
+use crate::hoeffding_tree_regressor::qo::{
+    QO_HEADER_BYTES, QO_SLOT_BYTES, QoObserver, TargetVar, kish_n,
+};
 use crate::hoeffding_tree_regressor::{ceil_rows, means_differ};
 use crate::leaf_linear::{LeafLinear, LeafLinearCfg, RegLeafPrediction};
 use crate::model::{Reason, StateError, Step, all_usable, check_dims, check_min_weight, usable};
@@ -39,8 +42,8 @@ const HAT_REG_TREE_HEADER_BYTES: u64 = 56;
 /// `threshold: f64`, `left/right/alternate`, `depth`, `err_stats: TargetVar`).
 const HAT_REG_BRANCH_FIXED_BYTES: u64 = 56;
 /// Packed leaf bytes excluding observers, linear leaf, and ADWIN detector
-/// (`stats: TargetVar`, `last`, `depth`, `flags`, `err_stats: TargetVar`).
-const HAT_REG_LEAF_FIXED_BYTES: u64 = 59;
+/// (`stats: TargetVar`, `stats_w2`, `last`, `depth`, `flags`, `err_stats: TargetVar`).
+const HAT_REG_LEAF_FIXED_BYTES: u64 = 67;
 /// Default effective depth ceiling when `max_depth` is `None`.
 const DEFAULT_MAX_DEPTH: usize = u16::MAX as usize;
 
@@ -334,6 +337,8 @@ struct HatRegBranch {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct HatRegLeaf {
     stats: TargetVar,
+    #[serde(default)]
+    stats_w2: f64,
     last_split_attempt: f64,
     depth: u16,
     active: bool,
@@ -350,13 +355,16 @@ impl HatRegLeaf {
     fn new(
         depth: u16,
         stats: TargetVar,
+        stats_w2: f64,
         max_depth: usize,
         linear: Option<LeafLinear>,
         drift_detector: Adwin,
+        merit_preprune: bool,
     ) -> Self {
         Self {
-            last_split_attempt: stats.n,
+            last_split_attempt: if merit_preprune { 0.0 } else { stats.n },
             stats,
+            stats_w2,
             depth,
             active: (depth as usize) < max_depth,
             capped: false,
@@ -392,6 +400,8 @@ struct RegSplitCand {
     threshold: f64,
     left: TargetVar,
     right: TargetVar,
+    left_w2: f64,
+    right_w2: f64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -416,9 +426,11 @@ impl HatRegTree {
         let root_leaf = HatRegLeaf::new(
             0,
             TargetVar::default(),
+            0.0,
             cfg.effective_max_depth(),
             linear,
             cfg.new_adwin(),
+            cfg.merit_preprune,
         );
         Self {
             root: NodeRef::Leaf(0),
@@ -589,7 +601,7 @@ impl HatRegTree {
                 lf.active = true;
                 lf.capped = false;
                 lf.obs = None;
-                lf.last_split_attempt = lf.stats.n;
+                lf.last_split_attempt = if cfg.merit_preprune { 0.0 } else { lf.stats.n };
             }
         }
     }
@@ -672,7 +684,7 @@ impl HatRegTree {
         let mut tried = 0usize;
         if let Some(obs) = self.leaves[li].obs.as_deref() {
             for (f, ob) in obs.iter().enumerate() {
-                if let Some(c) = ob.best_split(cfg.min_child_weight, false) {
+                if let Some(c) = ob.best_split(cfg.min_child_weight, cfg.merit_preprune) {
                     tried += ob.slots.len().saturating_sub(1);
                     sugg.push((
                         c.merit,
@@ -681,6 +693,8 @@ impl HatRegTree {
                             threshold: c.threshold,
                             left: c.left,
                             right: c.right,
+                            left_w2: c.left_w2,
+                            right_w2: c.right_w2,
                         },
                     ));
                 }
@@ -691,7 +705,11 @@ impl HatRegTree {
         }
         sugg.sort_by(|a, b| a.0.total_cmp(&b.0));
         let (best_m, best) = &sugg[sugg.len() - 1];
-        let n_obs = best.left.n + best.right.n;
+        let n_obs = if cfg.merit_preprune {
+            kish_n(best.left.n + best.right.n, best.left_w2 + best.right_w2)
+        } else {
+            best.left.n + best.right.n
+        };
         let eps = (libm::log(1.0 / cfg.delta) / (2.0 * n_obs)).sqrt();
         let chosen = if sugg.len() < 2 {
             *best_m > 0.0
@@ -702,9 +720,9 @@ impl HatRegTree {
         let differs = !cfg.merit_preprune
             || means_differ(
                 &best.left,
-                best.left.n,
+                best.left_w2,
                 &best.right,
-                best.right.n,
+                best.right_w2,
                 cfg.delta,
                 tried,
             );
@@ -722,8 +740,24 @@ impl HatRegTree {
             }
             None => (None, None),
         };
-        let new_l = HatRegLeaf::new(next_depth, best.left, max_d, lin_l, cfg.new_adwin());
-        let new_r = HatRegLeaf::new(next_depth, best.right, max_d, lin_r, cfg.new_adwin());
+        let new_l = HatRegLeaf::new(
+            next_depth,
+            best.left,
+            best.left_w2,
+            max_d,
+            lin_l,
+            cfg.new_adwin(),
+            cfg.merit_preprune,
+        );
+        let new_r = HatRegLeaf::new(
+            next_depth,
+            best.right,
+            best.right_w2,
+            max_d,
+            lin_r,
+            cfg.new_adwin(),
+            cfg.merit_preprune,
+        );
         let right_idx = self.leaves.len();
         self.leaves[li] = new_l;
         self.leaves.push(new_r);
@@ -775,21 +809,19 @@ impl HatRegTree {
                     }
                 }
 
-                let w_eff = if cfg.bootstrap_sampling {
+                // Ensemble resampling `k` is a frequency, row weight `weight` is
+                // an importance (`repeated_weights`: `(k * w, k * w^2)`).
+                let (w_eff, w2_eff) = if cfg.bootstrap_sampling {
                     let seq = self.bootstrap_seq;
                     self.bootstrap_seq = seq.saturating_add(1);
                     let k_draw = cfg
                         .draw_stream()
                         .reader(LANE_HAT_BOOTSTRAP, seq, (target_idx as u64) << 32)
                         .next_poisson(1.0);
-                    if k_draw > 0 {
-                        let prod = (k_draw as f64) * weight;
-                        if prod.is_finite() { prod } else { weight }
-                    } else {
-                        weight
-                    }
+                    repeated_weights(weight, k_draw.max(1))
                 } else {
-                    weight
+                    let w2 = weight * weight;
+                    (weight, if w2.is_finite() { w2 } else { f64::MAX })
                 };
 
                 let max_d = cfg.effective_max_depth();
@@ -797,10 +829,11 @@ impl HatRegTree {
                 let has_mean = self.leaves[li].stats.n > 0.0;
                 let mean_pred = self.leaves[li].stats.mean;
                 if let Some(lm) = &mut self.leaves[li].linear {
-                    lm.update(
+                    lm.update_w2(
                         x,
                         y,
                         w_eff,
+                        w2_eff,
                         mean_pred,
                         has_mean,
                         cfg.leaf_prediction,
@@ -809,6 +842,8 @@ impl HatRegTree {
                 }
                 let lf = &mut self.leaves[li];
                 lf.stats.update(y, w_eff);
+                let nw2 = lf.stats_w2 + w2_eff;
+                lf.stats_w2 = if nw2.is_finite() { nw2 } else { f64::MAX };
                 if !lf.active {
                     return;
                 }
@@ -819,9 +854,20 @@ impl HatRegTree {
                 }
                 let obs = lf.obs.get_or_insert_with(|| vec![QoObserver::default(); k]);
                 for (f, &xf) in x.iter().enumerate().take(k) {
-                    obs[f].update(xf, y, w_eff, cfg.radius, cfg.max_slots);
+                    obs[f].update_w2(xf, y, w_eff, w2_eff, cfg.radius, cfg.max_slots);
                 }
-                if (lf.stats.n - lf.last_split_attempt) >= cfg.grace_period
+                if cfg.merit_preprune {
+                    let (w_obs, w2_obs) = obs[0].total_w_w2();
+                    let n_obs = kish_n(w_obs, w2_obs);
+                    if n_obs < lf.last_split_attempt {
+                        lf.last_split_attempt = n_obs;
+                    }
+                    if (n_obs - lf.last_split_attempt) >= cfg.grace_period
+                        && !self.try_split(li, parent, cfg, tree_cap)
+                    {
+                        self.leaves[li].last_split_attempt = n_obs;
+                    }
+                } else if (lf.stats.n - lf.last_split_attempt) >= cfg.grace_period
                     && !self.try_split(li, parent, cfg, tree_cap)
                 {
                     self.leaves[li].last_split_attempt = self.leaves[li].stats.n;
@@ -866,9 +912,11 @@ impl HatRegTree {
                         let alt_leaf = HatRegLeaf::new(
                             depth,
                             TargetVar::default(),
+                            0.0,
                             cfg.effective_max_depth(),
                             linear,
                             cfg.new_adwin(),
+                            cfg.merit_preprune,
                         );
                         let alt_idx = self.leaves.len() as u32;
                         self.leaves.push(alt_leaf);
@@ -1042,6 +1090,12 @@ impl HatRegTree {
         }
         for lf in &self.leaves {
             if !lf.stats.is_valid()
+                || !(lf.stats_w2.is_finite()
+                    && if lf.stats.n > 0.0 {
+                        lf.stats_w2 > 0.0
+                    } else {
+                        lf.stats_w2 == 0.0
+                    })
                 || !(lf.last_split_attempt.is_finite() && lf.last_split_attempt >= 0.0)
                 || (lf.active && lf.capped)
                 || !lf.drift_detector.sound()
