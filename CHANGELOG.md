@@ -3079,7 +3079,18 @@ functions or window operators, outside the `Moves:` grammar.
   `0.42x` at `k = 256`; end-to-end `pa` `0.75-0.77x` at `k = 200` and
   `0.70-0.74x` at `k = 256`, 20-slot `ewridge` grid `0.89-0.94x` at `k = 100`
   and `0.92-0.94x` at `k = 200`, 10-penalty `lasso` `0.93-0.95x` at `k = 100`
-  and `k = 200`, with no slowdown at any `k`. Arm64 timing owed at merge.
+  and `k = 200`, with no slowdown at any `k`. On arm64 the four-slope loop
+  was vectorized by LLVM across iterations, each accumulator reduced in
+  strict order a lane at a time, which from 32 slopes ran slower than the
+  serial sum and made end-to-end `pa` `1.03-1.06x` slower in both layouts;
+  the loop now takes eight slopes an iteration, the same sums to the bit,
+  and is vectorized within it (`2.4-3x` faster than the four-slope loop at
+  32-256 slopes). Speed on arm64 (Apple, release, 9-round ABBA with
+  identical-binary control, default and 64-byte-aligned layouts, load
+  5-8), against 2.1.0's serial sum: end-to-end `pa` `0.99-1.01x` at
+  `k = 20`, `0.97-0.99x` at `k = 100`, `0.99-1.00x` at `k = 200`;
+  `Pa::predict` `0.68-0.69x` at `k = 100` and `0.47x` at `k = 200`;
+  `ewridge` and `lasso` level (`0.98-1.01x`).
   Moves: `ar.pred_*`, `ar.resid_*`, `ewridge.pred_*`, `ewridge.resid_*`,
   `rls.pred_*`, `rls.resid_*`, `lasso.pred_*`, `lasso.resid_*`, `glm.*`,
   `huber.*`, `quantile.*`, `expectile.*`, `pa.*`, `vector_ar.*` at four or

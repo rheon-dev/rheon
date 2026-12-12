@@ -2682,11 +2682,21 @@ pub fn quad_forms_logdet(a: &[f64], d: &[f64], k: usize, m: usize) -> Option<(Ve
 /// `beta · [1, x]` when `fit_intercept`, else `beta · x`.
 ///
 /// For `n < 4` slopes this sums left to right (identical to `v2.1.0`); for
-/// `n >= 4` slopes it uses four independent accumulators over `as_chunks::<4>()`
-/// folded pairwise (`rem + ((s0 + s1) + (s2 + s3))`), breaking the serial
+/// `n >= 4` slopes it uses four independent accumulators, slope `i` into
+/// accumulator `i mod 4` in order, folded pairwise (`rem + ((s0 + s1) + (s2 + s3))`), breaking the serial
 /// floating-point dependency chain while keeping one fixed IEEE-754 order on
 /// every platform. Both `step` and `predict` call this so they match to the
 /// bit.
+///
+/// The main loop takes eight slopes an iteration, each accumulator adding
+/// its two products in chunk order, so the sums are the four-chunk loop's to
+/// the bit. Written four slopes an iteration, the loop is vectorized by LLVM
+/// across iterations with each accumulator reduced in strict order, lane by
+/// lane (on arm64, `ld4` deinterleaves and a scalar add per product): from
+/// 32 slopes up that ran slower than the serial sum, and it made `pa` 2-6%
+/// slower end to end on arm64 (PLAN 666 pa arm64). Eight a time it is
+/// vectorized within the iteration instead: 2.4-3x faster than the
+/// four-slope loop at 32-256 slopes, and faster than the serial sum from 4.
 pub(crate) fn dot_aug(beta: &[f64], x: &[f64], fit_intercept: bool) -> f64 {
     let (acc0, slopes) = if fit_intercept {
         (beta[0], &beta[1..])
@@ -2703,8 +2713,20 @@ pub(crate) fn dot_aug(beta: &[f64], x: &[f64], fit_intercept: bool) -> f64 {
         return acc;
     }
     let (mut s0, mut s1, mut s2, mut s3) = (0.0, 0.0, 0.0, 0.0);
-    let (b_chunks, b_rem) = slopes.as_chunks::<4>();
-    let (x_chunks, x_rem) = x.as_chunks::<4>();
+    let (b_eights, b_r) = slopes.as_chunks::<8>();
+    let (x_eights, x_r) = x.as_chunks::<8>();
+    for (bc, xc) in b_eights.iter().zip(x_eights) {
+        s0 += xc[0] * bc[0];
+        s1 += xc[1] * bc[1];
+        s2 += xc[2] * bc[2];
+        s3 += xc[3] * bc[3];
+        s0 += xc[4] * bc[4];
+        s1 += xc[5] * bc[5];
+        s2 += xc[6] * bc[6];
+        s3 += xc[7] * bc[7];
+    }
+    let (b_chunks, b_rem) = b_r.as_chunks::<4>();
+    let (x_chunks, x_rem) = x_r.as_chunks::<4>();
     for (bc, xc) in b_chunks.iter().zip(x_chunks) {
         s0 += xc[0] * bc[0];
         s1 += xc[1] * bc[1];
@@ -3305,9 +3327,31 @@ mod tests {
             }
             acc
         };
+        // The order the sum is defined by: slope `i` into accumulator
+        // `i mod 4`, chunk by chunk, the tail after the intercept, then
+        // `rem + ((s0 + s1) + (s2 + s3))`. The kernel takes eight slopes an
+        // iteration for speed (PLAN 666 pa arm64) and must keep these bits.
+        let four_lane = |beta: &[f64], x: &[f64], intercept: bool| -> f64 {
+            let (acc0, slopes) = if intercept {
+                (beta[0], &beta[1..])
+            } else {
+                (0.0, beta)
+            };
+            let full = slopes.len() / 4 * 4;
+            let mut s = [0.0f64; 4];
+            for i in 0..full {
+                s[i % 4] += x[i] * slopes[i];
+            }
+            let mut rem = acc0;
+            for i in full..slopes.len() {
+                rem += x[i] * slopes[i];
+            }
+            rem + ((s[0] + s[1]) + (s[2] + s[3]))
+        };
         for &intercept in &[false, true] {
             for k in [
-                0usize, 1, 2, 3, 4, 5, 6, 7, 8, 15, 16, 17, 20, 64, 100, 200, 256,
+                0usize, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 15, 16, 17, 20, 23, 24, 31, 32, 33,
+                64, 100, 200, 256,
             ] {
                 let beta: Vec<f64> = (0..k + usize::from(intercept))
                     .map(|_| lcg() * 3.0)
@@ -3315,6 +3359,13 @@ mod tests {
                 let x: Vec<f64> = (0..k).map(|_| lcg() * 2.0).collect();
                 let got = dot_aug(&beta, &x, intercept);
                 let ser = serial(&beta, &x, intercept);
+                if k >= 4 {
+                    assert_eq!(
+                        got.to_bits(),
+                        four_lane(&beta, &x, intercept).to_bits(),
+                        "k={k} intercept={intercept} must keep the four-lane order"
+                    );
+                }
                 if k < 4 {
                     assert_eq!(
                         got.to_bits(),
