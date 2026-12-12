@@ -2768,3 +2768,40 @@ fn the_undo_log_restores_what_a_chunk_changed_and_added() {
     undo.restore(&mut state, &mut index, &mut null, &mut clock);
     assert_eq!(state, before.0);
 }
+
+/// An operator's `max_state_bytes` is bounded by the run's
+/// `max_total_bytes`, not by a fixed 64 MiB (PLAN 700): past 64 MiB it is
+/// taken under the default total, past the default total refused in the
+/// total's words, and taken under a total that holds it or `inf`.
+#[test]
+fn an_operators_cap_is_bounded_by_the_runs_total() {
+    let call = |cap: u64| {
+        format!(
+            r#"{{"formulas": [{{"name": "m", "tree": ["rolling_max", ["col", "x"],
+            {{"window_size": 1000, "max_state_bytes": {cap}}}]}}], "clock": "t",
+            "gap_cap": 100}}"#
+        )
+    };
+    let t: Vec<f64> = (0..20).map(f64::from).collect();
+    let df = frame(&t);
+    let run = |cap: u64, total: Option<f64>| {
+        WindowsRun::new(config(&call(cap)), df.schema())
+            .unwrap()
+            .with_max_total_bytes(total)
+    };
+    let gib = rheon_core::DEFAULT_TOTAL_BYTES;
+    run((64 << 20) + 1, None).unwrap().feed(&df, None).unwrap();
+    assert!(run(gib, None).is_ok());
+    let e = run(gib + 1, None).err().unwrap();
+    assert!(
+        e.contains("an operator's max_state_bytes is 1073741825 bytes"),
+        "{e}"
+    );
+    assert!(e.contains("Raise max_total_bytes"), "{e}");
+    assert!(run(gib + 1, Some((gib + 1) as f64)).is_ok());
+    assert!(run(gib + 1, Some(gib as f64)).is_err());
+    run(gib + 1, Some(f64::INFINITY))
+        .unwrap()
+        .feed(&df, None)
+        .unwrap();
+}

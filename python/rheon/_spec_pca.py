@@ -65,8 +65,8 @@ def pca(
         the total variance, passes 1/2 (the Notes), so a wide stream needs
         a larger gain.
     ``max_state_bytes``
-        The bytes a group's state may hold, above 0 and at most 64 MiB.
-        Default 262,144 (256 KB). The state is
+        The bytes a group's state may hold, above 0 and at most the bank's
+        ``max_total_bytes``. Default 262,144 (256 KB). The state is
         ``8 * (2 + 3k + q*k + 2q)`` bytes for ``k`` features and ``q`` kept
         directions, fixed by the spec, so it is checked as the spec is
         built: 2,000 features and 12 components hold 256,224 bytes.
@@ -115,7 +115,7 @@ def pca(
     - a ``method`` other than the three;
     - a ``learning_rate`` not finite or not above 0, or one given to a
       method other than ``"oja"``;
-    - a ``max_state_bytes`` of 0 or above 64 MiB, or one the state's size
+    - a ``max_state_bytes`` of 0, or one the state's size
       passes;
     - a switch that reads residuals, such as ``emit_sigma``, and
       ``coef_every``.

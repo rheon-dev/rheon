@@ -120,10 +120,10 @@ fn validation_refuses_bad_settings() {
     );
     assert!(
         HoeffdingTreeClassifier::new(HoeffdingTreeClassifierCfg {
-            max_state_bytes: Some(crate::clock_span::STATE_BYTES_CEILING + 1),
+            max_state_bytes: Some((64 << 20) + 1),
             ..default_cfg(2, 2)
         })
-        .is_err()
+        .is_ok()
     );
     // Below one active leaf's packed bytes: refused.
     let min_b = default_cfg(2, 2).min_state_bytes();

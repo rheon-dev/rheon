@@ -30,9 +30,6 @@ pub use boosting::{OnlineBoostingClassifier, OnlineBoostingClassifierCfg};
 /// Default ensemble size (number of base learners).
 pub const DEFAULT_ENSEMBLE_N_MODELS: usize = 10;
 
-/// Maximum ensemble size accepted by bagging and boosting wrappers.
-pub const MAX_ENSEMBLE_N_MODELS: usize = 256;
-
 /// Default bounded ADWIN window width per ensemble member.
 pub const DEFAULT_ENSEMBLE_ADWIN_MAX_WIDTH: u64 = 2048;
 
@@ -676,10 +673,14 @@ pub(crate) fn validate_shared_ensemble_cfg(
     max_state_bytes: Option<u64>,
     no: &mut crate::Refusals,
 ) {
-    if n_models == 0 || n_models > MAX_ENSEMBLE_N_MODELS {
+    // No most: every member's bytes are held to `max_state_bytes` when the
+    // wrapper is built (`min_needed`), so the cap bounds the count, and
+    // raising it raises the members a group may hold (a fixed 256 was the
+    // most until every memory bound became the user's, PLAN 700).
+    if n_models == 0 {
         no.refuse(format!(
-            "{owner}: n_models must be at least 1 and at most {MAX_ENSEMBLE_N_MODELS}, but it \
-             is {n_models}. Set n_models to a positive count such as {DEFAULT_ENSEMBLE_N_MODELS}."
+            "{owner}: n_models must be at least 1, but it is {n_models}. Set n_models to a \
+             positive count such as {DEFAULT_ENSEMBLE_N_MODELS}."
         ));
     }
     if adwin_max_width < MIN_ENSEMBLE_ADWIN_MAX_WIDTH {
@@ -795,4 +796,26 @@ pub(crate) fn step_member_k<M: EnsembleMember>(
     };
     *pending_d_clock = 0.0;
     member.member_step_repeated_into(row.x, row.y, first_d, row.weight, k as u64, scratch);
+}
+
+#[cfg(test)]
+mod n_models_tests {
+    use super::validate_shared_ensemble_cfg;
+
+    fn check(n: usize) -> Result<(), String> {
+        let mut no = crate::Refusals::new();
+        validate_shared_ensemble_cfg("bag", n, 2048, 5, 0.0, None, &mut no);
+        no.finish()
+    }
+
+    /// `n_models` has a least and no most of its own: 256 and 257 (the
+    /// most it once was) are both taken here, the members' bytes being
+    /// held to `max_state_bytes` where the wrapper is built (PLAN 700).
+    #[test]
+    fn n_models_is_bounded_by_the_cap_alone() {
+        assert!(check(0).unwrap_err().contains("at least 1"));
+        assert_eq!(check(1), Ok(()));
+        assert_eq!(check(256), Ok(()));
+        assert_eq!(check(257), Ok(()));
+    }
 }

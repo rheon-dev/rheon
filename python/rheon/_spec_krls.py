@@ -146,7 +146,8 @@ def krls(
         ``False`` (field omitted).
     ``max_state_bytes``
         Maximum bytes a group's state may hold. Default 256 KB (``262144``);
-        ceiling 64 MiB (``67108864``). Checked at build time for ALD mode and
+        at most the bank's ``max_total_bytes``. Checked at build time for ALD
+        mode and
         ``window_rows``; checked per row under ``window_size``, raising one
         notice past half the cap and stopping with an error before exceeding
         the cap.
@@ -194,7 +195,7 @@ def krls(
     ``ald_threshold`` outside ``[0, 1)``, ``window_rows < 1``, non-positive or
     non-finite ``window_size``, both windows together, ``closed="both"``
     without ``window_size``, ALD parameters or finite decay beside a window,
-    ``max_state_bytes`` of 0 or above 64 MiB, or a fixed configuration whose
+    ``max_state_bytes`` of 0, or a fixed configuration whose
     state exceeds ``max_state_bytes``.
 
     .. rubric:: The update

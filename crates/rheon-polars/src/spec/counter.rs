@@ -94,7 +94,7 @@ impl Spec {
             return None;
         }
         let cap = self.state_cap_given()?;
-        if cap == 0 || cap > rheon_core::STATE_BYTES_CEILING {
+        if cap == 0 {
             return None;
         }
         let instances = self.decays().map_or(1, |d| d.len()).max(1) as u64;

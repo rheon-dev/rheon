@@ -421,8 +421,8 @@ fn the_settings_are_checked() {
     c.max_state_bytes = Some(0);
     refuse(c, "must be above 0");
     let mut c = cfg(2, 0.5);
-    c.max_state_bytes = Some(EXPECTILE_STATE_BYTES_CEILING + 1);
-    refuse(c, "at most 67108864 (64 MiB)");
+    c.max_state_bytes = Some((64 << 20) + 1);
+    assert!(Expectile::new(c).is_ok(), "a cap past 64 MiB is the user's");
     let mut c = cfg(2, 0.5);
     c.window_rows = Some(100_000);
     refuse(c, "past max_state_bytes of 262144");

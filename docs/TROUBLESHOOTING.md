@@ -86,7 +86,7 @@ rheon bounds logical state at per-group and whole-bank levels, while process RSS
 
 | symptom or verbatim message | cause | fix |
 |---|---|---|
-| `"above max_state_bytes"` / `"above the default max_state_bytes of 262144"` | one group's clock window, embargo buffer, grid instances, or startup buffer exceeded its byte share | increase `max_state_bytes` (up to `64 MiB` ceiling), shorten the clock window or embargo, or pass `max_held_rows` so embargo rows reserve their own slice instead of halving the model's share |
+| `"above max_state_bytes"` / `"above the default max_state_bytes of 262144"` | one group's clock window, embargo buffer, grid instances, or startup buffer exceeded its byte share | increase `max_state_bytes` (at most `max_total_bytes`, which can be increased too), shorten the clock window or embargo, or pass `max_held_rows` so embargo rows reserve their own slice instead of halving the model's share |
 | `"above max_total_bytes"` | total logical bytes across all active specs and groups crossed `max_total_bytes` (often due to unbounded group keys like dates or order IDs) | enable `group_close="monotone"` or `"session"`, call `bank.drop_groups(...)`, or increase `max_total_bytes` (`float("inf")` disables the cap) |
 | `"above window_budget"` / `"above the default window_budget of 256 MiB"` | stored hard-window snapshots exceeded `window_budget` | increase `window_budget={"refuse": MiB}`, switch to `window_budget={"thin": MiB}`, or widen `snapshot_every` and `max_rows_between_snapshots` ([Forget rows past a window](how-to/forget-rows-past-a-window.md)) |
 | `"above max_held_rows"` | rows awaiting an `embargo` or `label_clock` exceeded `max_held_rows` | shorten `embargo`, increase `max_held_rows` alongside `max_state_bytes`, or use `held_overflow="drop_oldest"` (supported under `label_clock`, never `embargo`) |
@@ -130,7 +130,7 @@ Every `withheld_reason` value appears below in exact gate precedence order, foll
 | `feature_negative` | `garch` (GARCH / GJR) | exogenous feature was negative where variance equation requires non-negative input | make volatility features non-negative or switch to `vol="egarch"` |
 | `target_not_positive` | `holt` (multiplicative season) | target or updated level/seasonal factor was `<= 0` (prediction still emitted; row not learned) | shift series strictly positive or switch to additive season |
 | `not_converged` | `gmm`, `garch`, `dcc`, `sarima`, `dist_fit` (`withheld_reason_<t>`) | startup optimizer did not reach its optimum yet, so model keeps buffering | feed more rows, verify input scaling, or pick a simpler family/order |
-| `above_max_state_bytes` | `gmm`, `sarima` | startup buffer hit its `max_state_bytes` share before fitting succeeded | increase `max_state_bytes` (up to `64 MiB`) or lower startup window |
+| `above_max_state_bytes` | `gmm`, `sarima` | startup buffer hit its `max_state_bytes` share before fitting succeeded | increase `max_state_bytes` (at most `max_total_bytes`) or lower startup window |
 | `outside_link_range` | `glm` | linear index left valid domain (for example, `<= 0` on inverse/power link, or beyond `±30` on log link) | rescale target by a power of ten or add regularization/clipping |
 | `on_bound` | `sarima` | startup estimate hit a stationarity or invertibility boundary (unit root) | increase differencing order `d` / `D`, or add a constant feature for the mean |
 | `level_collapsed` | `ddsketch` | queried quantile fell inside the collapsed smallest-magnitude bucket at `max_state_bytes` | increase `max_state_bytes` or `relative_accuracy` |

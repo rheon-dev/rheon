@@ -36,18 +36,16 @@ use crate::Stamp;
 /// process may spend on state is the machine owner's to say -- and every
 /// other default is derived from it (review 584, X3, rule 2): a group's
 /// [`DEFAULT_STATE_BYTES`] is a 4,096th of it, so the default total holds
-/// four thousand groups each at its cap, and the [`STATE_BYTES_CEILING`] a
-/// sixteenth.
+/// four thousand groups each at its cap. It is also the most a group's cap
+/// may be where the caller sets no total: no group may hold more than the
+/// whole, and a caller who sets `max_total_bytes` (or `inf`) raises both
+/// (the user, 2026-12-12; PLAN 700).
 pub const DEFAULT_TOTAL_BYTES: u64 = 1 << 30;
 
 /// A group's `max_state_bytes` where a spec sets none: 256 KiB, a 4,096th
 /// of [`DEFAULT_TOTAL_BYTES`], every model's default cap on a state the
 /// data sizes (docs/PLAN.md task 537).
 pub const DEFAULT_STATE_BYTES: u64 = DEFAULT_TOTAL_BYTES / 4096;
-
-/// The most `max_state_bytes` may be set to: 64 MiB a group, a sixteenth of
-/// [`DEFAULT_TOTAL_BYTES`], as every model's.
-pub const STATE_BYTES_CEILING: u64 = DEFAULT_TOTAL_BYTES / 16;
 
 /// A state whose size its settings fix (class S of the bounded-state
 /// policy), held where no cap is written: to the larger of the group's
@@ -59,20 +57,74 @@ pub fn settings_cap(given: Option<u64>, default_bytes: u64) -> u64 {
     given.unwrap_or_else(|| DEFAULT_STATE_BYTES.max(default_bytes))
 }
 
-/// `kind`'s `max_state_bytes`, as every model words it: above 0 and at most
-/// [`STATE_BYTES_CEILING`].
+/// `kind`'s `max_state_bytes`, as every model words it: above 0. Its most
+/// is no model's to say: a group's cap is bounded by what the whole run may
+/// hold, the bank's or the operator's `max_total_bytes`, which the caller
+/// sets and checks against every group's cap ([`check_cap_within_total`]).
 pub fn check_max_state_bytes(kind: &str, cap: Option<u64>) -> Result<(), String> {
     match cap {
         Some(0) => Err(format!(
             "{kind}: max_state_bytes must be above 0, but it is 0. Give the bytes a group's \
              state may hold, or leave it out for 256 KB."
         )),
-        Some(c) if c > STATE_BYTES_CEILING => Err(format!(
-            "{kind}: max_state_bytes may be at most {STATE_BYTES_CEILING} (64 MiB) a group, but \
-             it is {c}. Lower it: a group's state is held in memory beside every other \
-             group's."
-        )),
         _ => Ok(()),
+    }
+}
+
+/// The most a group's cap may be under a `max_total_bytes` of `total`:
+/// the total itself, [`DEFAULT_TOTAL_BYTES`] where none is set, and no
+/// bound under `inf`.
+#[must_use]
+pub fn group_cap_bound(total: Option<f64>) -> Option<u64> {
+    match total {
+        None => Some(DEFAULT_TOTAL_BYTES),
+        Some(t) if t.is_finite() => Some(t as u64),
+        Some(_) => None,
+    }
+}
+
+/// `who`'s `what` (a group's cap, `cap` bytes) held to the run's
+/// `max_total_bytes` (`total`, `None` for the default): one group may not
+/// hold more than every group together, so a cap above the total is
+/// refused in the total's words.
+///
+/// # Errors
+///
+/// The refusal, where `cap` is above the total.
+pub fn check_cap_within_total(
+    who: &str,
+    what: &str,
+    cap: u64,
+    total: Option<f64>,
+) -> Result<(), String> {
+    let Some(most) = group_cap_bound(total) else {
+        return Ok(());
+    };
+    if cap <= most {
+        return Ok(());
+    }
+    let set = if total.is_some() {
+        format!("of {most}")
+    } else {
+        format!("of {most} (1 GiB) where none is set")
+    };
+    Err(format!(
+        "{who}: {what} is {cap} bytes a group, above max_total_bytes {set}: one group cannot \
+         hold more than every group together. Raise max_total_bytes to at least {cap} (inf \
+         for no bound), or lower {what}."
+    ))
+}
+
+/// The words a raise of a group's cap to `need` bytes adds where `need` is
+/// above the default total: the total must come up with it. Empty below.
+#[must_use]
+pub fn total_too(need: u64) -> String {
+    if need > DEFAULT_TOTAL_BYTES {
+        format!(
+            ", with max_total_bytes at least {need} (1 GiB where none is set; inf for no bound)"
+        )
+    } else {
+        String::new()
     }
 }
 
@@ -347,28 +399,54 @@ mod tests {
         assert_eq!(*cap.over, Some(101));
     }
 
-    /// `max_state_bytes` is above 0 and at most 64 MiB: both ends, and each
-    /// refusal in its own words.
+    /// `max_state_bytes` is above 0, and no model bounds it above: the
+    /// 64 MiB a group was once held to is the user's to pass (PLAN 700).
     #[test]
     fn max_state_bytes_is_held_to_its_range() {
         assert_eq!(check_max_state_bytes("glm", None), Ok(()));
         assert_eq!(check_max_state_bytes("glm", Some(1)), Ok(()));
-        assert_eq!(
-            check_max_state_bytes("glm", Some(STATE_BYTES_CEILING)),
-            Ok(())
-        );
+        assert_eq!(check_max_state_bytes("glm", Some(64 << 20)), Ok(()));
+        assert_eq!(check_max_state_bytes("sgd", Some((64 << 20) + 1)), Ok(()));
+        assert_eq!(check_max_state_bytes("sgd", Some(u64::MAX)), Ok(()));
         let zero = check_max_state_bytes("glm", Some(0)).unwrap_err();
         assert!(
             zero.starts_with("glm: max_state_bytes must be above 0"),
             "{zero}"
         );
-        let over = check_max_state_bytes("sgd", Some(STATE_BYTES_CEILING + 1)).unwrap_err();
+    }
+
+    /// A group's cap is held to the total: at it and below it is taken,
+    /// above it is refused in the total's words, and `inf` lifts it. Both
+    /// sides of the default total and of a total set.
+    #[test]
+    fn a_groups_cap_is_held_to_the_total() {
+        let g = DEFAULT_TOTAL_BYTES;
+        assert_eq!(
+            check_cap_within_total("bank", "max_state_bytes", g, None),
+            Ok(())
+        );
+        let over = check_cap_within_total("bank", "max_state_bytes", g + 1, None).unwrap_err();
         assert!(
-            over.starts_with("sgd: max_state_bytes may be at most 67108864 (64 MiB)"),
+            over.contains("above max_total_bytes of 1073741824 (1 GiB) where none is set"),
             "{over}"
         );
-        assert!(over.contains("but it is 67108865"), "{over}");
-        assert!(check_max_state_bytes("sgd", Some(u64::MAX)).is_err());
+        assert!(
+            over.contains("Raise max_total_bytes to at least 1073741825"),
+            "{over}"
+        );
+        assert_eq!(
+            check_cap_within_total("bank", "max_state_bytes", 1000, Some(1000.0)),
+            Ok(())
+        );
+        let set =
+            check_cap_within_total("bank", "max_state_bytes", 1001, Some(1000.0)).unwrap_err();
+        assert!(set.contains("above max_total_bytes of 1000:"), "{set}");
+        assert_eq!(
+            check_cap_within_total("bank", "max_state_bytes", u64::MAX, Some(f64::INFINITY)),
+            Ok(())
+        );
+        assert_eq!(total_too(g), "");
+        assert!(total_too(g + 1).contains("max_total_bytes at least 1073741825"));
     }
 
     #[test]

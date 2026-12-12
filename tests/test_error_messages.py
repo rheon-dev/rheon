@@ -1599,27 +1599,34 @@ def test_a_count_that_sizes_memory_has_a_ceiling(builder, kw, msg):
 def test_hmm_k_has_a_ceiling():
     """``hmm(k=2**62, warm_rows=2**62)`` was accepted and grew memory without
     bound: ``k`` sizes the transition matrix, ``k^2`` cells, and the states
-    before the first row. 2^10 is its ceiling, refused by the builder and,
-    from a dict, by the Rust side in its own words (review 2026-10-06, CF2's
-    sibling). At the ceiling it builds."""
+    before the first row. Their bytes are held to ``max_state_bytes``; the
+    count's own ceiling, 2^28, only keeps ``k^2`` in 64 bits, refused by the
+    builder and, from a dict, by the Rust side in its own words (review
+    2026-10-06, CF2's sibling). It was 2^10 until every memory bound became
+    the user's to raise (PLAN 700): 1,025 states build under a cap that
+    holds them."""
     kw = dict(features=["x0", "y"], half_life=10.0, precision_prior=0.1)
+    over = 2**28 + 1
     with pytest.raises(
-        ValueError, match=re.escape('spec "m": n_components must be at most 1024, but it is 1025')
+        ValueError,
+        match=re.escape(f'spec "m": n_components must be at most {2**28}, but it is {over}'),
     ):
-        rp.spec.hmm("m", n_components=1025, warm_rows=1025, **kw)
+        rp.spec.hmm("m", n_components=over, warm_rows=over, **kw)
     spec = rp.spec.hmm("m", n_components=2, **kw)
     spec["model"]["n_components"] = spec["model"]["warm_rows"] = 2**62
     with pytest.raises(
         ValueError,
-        match=re.escape(f'spec "m": n_components must be at most 1024, but it is {2**62}'),
+        match=re.escape(f'spec "m": n_components must be at most {2**28}, but it is {2**62}'),
     ):
         rp.ModelBank([spec])
-    # At the ceiling its states take 24 MiB, held to a cap that takes them.
-    rp.ModelBank(
-        [rp.spec.hmm("m", n_components=1024, warm_rows=1024, max_state_bytes=64 << 20, **kw)]
-    )
-    with pytest.raises(ValueError, match="transition matrices"):
-        rp.ModelBank([rp.spec.hmm("m", n_components=1024, warm_rows=1024, **kw)])
+    # Its states take 24 MiB at 1,024, held to a cap that takes them, on
+    # both sides of the 1,024 once a ceiling.
+    for k in (1024, 1025):
+        rp.ModelBank(
+            [rp.spec.hmm("m", n_components=k, warm_rows=k, max_state_bytes=64 << 20, **kw)]
+        )
+        with pytest.raises(ValueError, match="transition matrices"):
+            rp.ModelBank([rp.spec.hmm("m", n_components=k, warm_rows=k, **kw)])
 
 
 def test_kmeans_k_and_buffer_have_ceilings_and_micro_needs_none():

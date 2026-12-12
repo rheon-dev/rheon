@@ -637,10 +637,11 @@ _CEILING_WHY = {
 }
 
 #: A ceiling one builder's count has that its width does not say:
-#: ``hmm``'s ``n_components`` sizes its transition matrix, its square in
-#: cells, and its states before the first row (``rheon_core::Hmm::MAX_K``),
-#: where ``kmeans``' ``n_clusters`` is held to 2^16 by the Rust side.
-_CEILING_OF = {"hmm": {"n_components": 2**10}}
+#: ``hmm``'s ``n_components`` counts its transition matrix's ``k**2`` cells
+#: in 64 bits (``rheon_core::Hmm::MAX_K``); the matrix's memory is held to
+#: ``max_state_bytes``. ``kmeans``' ``n_clusters`` is held to 2^16 by the
+#: Rust side, for its work a row.
+_CEILING_OF = {"hmm": {"n_components": 2**28}}
 
 
 def _int_ceiling(key: str, builder: str = "") -> int:

@@ -65,7 +65,7 @@
 //!
 //! **Bounded state:** ALD mode and `window_rows` fix their maximum bytes at
 //! creation and refuse configurations past `max_state_bytes` (default 256 KB,
-//! ceiling 64 MiB). `window_size` checks post-trim bytes atomically via
+//! at most the run's max_total_bytes). `window_size` checks post-trim bytes atomically via
 //! [`HeldCap`] before mutating state.
 
 use serde::{Deserialize, Serialize};
@@ -138,7 +138,7 @@ pub struct KrlsCfg {
     /// Emit `n_atoms` (`Int64`, pre-row dictionary or window size) in
     /// [`Extra::Krls`].
     pub emit_n_atoms: bool,
-    /// Per-group state cap in bytes (`None` -> 256 KB, ceiling 64 MiB).
+    /// Per-group state cap in bytes (`None` -> 256 KB, at most the run's max_total_bytes).
     pub max_state_bytes: Option<u64>,
 }
 

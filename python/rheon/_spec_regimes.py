@@ -116,10 +116,11 @@ def hmm(
         and ``smoothed_for`` becomes ``List(<clock>)``, holding one element
         per emitting release in release order (null when zero releases
         emitted). ``max_state_bytes`` caps a group's smoother bytes
-        (default 262,144, ceiling 64 MiB), which are ``8 * k * (2 * lag +
-        2) + 16 * lag``, and ``8 * k**2 * lag`` more under ``tvtp_coef``,
-        whose ring keeps each row's matrix. It caps a ``warm_span``'s rows
-        as well: one cap for every part of a group's state.
+        (default 262,144, at most the bank's ``max_total_bytes``), which are
+        ``8 * k * (2 * lag + 2) + 16 * lag``, and ``8 * k**2 * lag`` more under
+        ``tvtp_coef``, whose ring keeps each row's matrix. It caps a
+        ``warm_span``'s rows as well: one cap for every part of a group's
+        state.
     ``smooth_span``
         Fixed-lag smoothing on the clock, a span ``D`` of clock units (a
         duration on a temporal clock) in place of ``smooth_lag``: each

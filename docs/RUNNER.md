@@ -119,7 +119,7 @@ Command-line flags always take precedence over matching keys in the TOML file:
 | `-q`, `--quiet` | | disable the interactive terminal progress line on standard error |
 | `-h`, `--help` | | print flag help and exit without running |
 | `-V`, `--version` | | print version info and exit (`-V` prints the package version; `--version` prints three lines — see [Versioning](#versioning)) |
-| | `max_total_bytes` | total byte cap across the bank (`"inf"` disables the cap; defaults to 1 GiB when omitted). Not saved in state |
+| | `max_total_bytes` | total byte cap across the bank (`"inf"` disables the cap; defaults to 1 GiB when omitted), which also bounds each spec's `max_state_bytes`. Not saved in state |
 | | `keep_columns` | input columns copied to the output (keeps all columns when empty) |
 | | `[[specs]]` | array of spec tables |
 

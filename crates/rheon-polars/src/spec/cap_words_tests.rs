@@ -57,7 +57,7 @@ fn a_line_is_reworded_under_a_share_only_where_it_names_the_share() {
 }
 
 #[test]
-fn a_raise_is_named_only_where_it_is_within_the_ceiling() {
+fn a_raise_is_named_past_64_mib_too() {
     let said = |s: &Spec| {
         problems(s)
             .into_iter()
@@ -66,20 +66,18 @@ fn a_raise_is_named_only_where_it_is_within_the_ceiling() {
     };
     // Two instances, each ring's 64 fixed bytes past the share of a cap of
     // 100: the group's fixed bytes are a few hundred, a raise within the
-    // ceiling, which the refusal names.
+    // total, which the refusal names.
     let small = said(&conformal_spec(2, 1, 100));
     assert!(small.contains("grid points, or "), "{small}");
     assert!(small.contains("max_state_bytes"), "{small}");
-    // Past 2^20 rings the fixed bytes pass the 64 MiB ceiling: no raise
-    // is a remedy, and none is named.
-    let need = (rheon_core::STATE_BYTES_CEILING / rheon_core::CONFORMAL_P_FIXED_BYTES) as usize + 1;
+    // Past 2^20 rings the fixed bytes pass the 64 MiB a cap was once held
+    // to: the raise is still a remedy (PLAN 700), and named.
+    let ceiling: u64 = 64 << 20;
+    let need = (ceiling / rheon_core::CONFORMAL_P_FIXED_BYTES) as usize + 1;
     let (hl, ridges) = (1 << 10, need / (1 << 10) + 1);
-    let spec = conformal_spec(hl, ridges, rheon_core::STATE_BYTES_CEILING);
+    let spec = conformal_spec(hl, ridges, ceiling);
     assert!(spec.conformal_p_ring_count() >= need as u64);
     let big = said(&spec);
-    assert!(!big.contains("grid points, or "), "{big}");
-    assert!(
-        big.contains("Give fewer targets, half-lives or grid points"),
-        "{big}"
-    );
+    assert!(big.contains("grid points, or "), "{big}");
+    assert!(big.contains("max_state_bytes to at least"), "{big}");
 }

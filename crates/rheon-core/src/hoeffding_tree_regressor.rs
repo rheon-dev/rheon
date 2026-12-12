@@ -39,8 +39,8 @@
 //! documented against `river`'s `QOSplitter` (off-by-one partition and aliased
 //! left-child accumulator) are fixed here.
 //!
-//! **Per-group memory cap (`max_state_bytes`).** Default 256 KB, ceiling
-//! 64 MiB (1 MB recommended for `n_features >= 20`). Multi-target specs split
+//! **Per-group memory cap (`max_state_bytes`).** Default 256 KB, at most
+//! the run's `max_total_bytes` (1 MB recommended for `n_features >= 20`). Multi-target specs split
 //! the group cap equally across targets (`cap / n_targets` per tree). Packed
 //! bytes per tree are `40 + 20B + 35L + sum(2 + 48 * slots)` (`<= struct +
 //! k * (2 + 48 * max_slots) * A`). Splits stop once `struct_bytes(L + 1,
@@ -116,7 +116,7 @@ pub struct HoeffdingTreeRegressorCfg {
     pub max_depth: Option<usize>,
     /// Minimum accumulated target weight before predicting (`>= 0`; default `0.0`).
     pub min_weight: f64,
-    /// Per-group packed state cap in bytes (`None` = 256 KB; max 64 MiB).
+    /// Per-group packed state cap in bytes (`None` = 256 KB; at most the run's max_total_bytes).
     pub max_state_bytes: Option<u64>,
     /// Leaf prediction mode (`Mean` default, `Model`, or `Adaptive`).
     #[serde(default, skip_serializing_if = "is_default_leaf_pred")]
@@ -302,7 +302,7 @@ impl HoeffdingTreeRegressorCfg {
             let cap = self.cap();
             let one_tree = reg_struct_bytes_with(1, 0, self.leaf_extra_bytes())
                 .saturating_add(reg_obs_reserve(self.n_features, self.max_slots));
-            if cap <= crate::clock_span::STATE_BYTES_CEILING && one_tree > self.per_tree_cap() {
+            if one_tree > self.per_tree_cap() {
                 let need = one_tree.saturating_mul(self.n_targets as u64);
                 no.refuse(format!(
                     "{k_name}: one active leaf per target ({} targets, {} features, max_slots {}) \

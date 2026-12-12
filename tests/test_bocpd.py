@@ -1829,7 +1829,6 @@ def test_max_state_bytes_holds_the_live_runs_as_a_count():
         (dict(obs_var=-1.0), "obs_var"),
         (dict(obs_var=[1.0, 2.0]), "obs_var"),
         (dict(max_state_bytes=0), "max_state_bytes"),
-        (dict(max_state_bytes=65 * 1024 * 1024), "max_state_bytes"),
     ],
 )
 def test_nb_hazard_and_obs_var_refusals(kwargs, message):

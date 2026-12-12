@@ -257,8 +257,6 @@ use series::{Series, bound};
 /// The bytes a group's state may hold by default, a spec's
 /// `max_state_bytes`: 256 KB.
 pub const GARCH_MAX_STATE_BYTES: u64 = crate::clock_span::DEFAULT_STATE_BYTES;
-/// The most `max_state_bytes` may be set to: 64 MiB.
-pub const GARCH_STATE_BYTES_CEILING: u64 = crate::clock_span::STATE_BYTES_CEILING;
 /// The fewest rows any GARCH start accepts (`warm_rows >= 1`): short starts
 /// that do not identify the process withhold as `not_identified` by the
 /// likelihood-ratio test and the parameters' localization, not by a floor
@@ -292,7 +290,7 @@ pub const FIGARCH_TRUNCATION: usize = 1000;
 /// evaluation of its likelihood costs `O(rows × M)` and a fit takes a few
 /// hundred, so a try at this bound took 2.7 s (16,000 rows at `M = 1000`,
 /// one Apple M-series core, release build), and its time is linear in
-/// both; without it a try at the 64 MiB ceiling's four million rows would
+/// both; without it a try at a 64 MiB cap's four million rows would
 /// take about eleven minutes on the row that triggers it. At the default
 /// cap and lags the bytes bind first (about 15,800 rows).
 pub const FIGARCH_TRY_WORK: u64 = 1 << 24;
@@ -620,21 +618,12 @@ impl GarchCfg {
         }
         horizons::check(self)?;
         crate::model::check_min_weight("garch", self.min_weight)?;
-        if let Some(cap) = self.max_state_bytes {
-            if cap == 0 {
-                return Err(
-                    "garch: max_state_bytes must be above 0, but it is 0. Give the \
-                            bytes a group's state may hold, or leave it out for 256 KB."
-                        .into(),
-                );
-            }
-            if cap > GARCH_STATE_BYTES_CEILING {
-                return Err(format!(
-                    "garch: max_state_bytes may be at most {GARCH_STATE_BYTES_CEILING} (64 MiB), \
-                     but it is {cap}. A group's state is held in memory for every group of the \
-                     bank at once. Set max_state_bytes to 64 MiB or less."
-                ));
-            }
+        if self.max_state_bytes == Some(0) {
+            return Err(
+                "garch: max_state_bytes must be above 0, but it is 0. Give the \
+                        bytes a group's state may hold, or leave it out for 256 KB."
+                    .into(),
+            );
         }
         if self.vol == GarchVol::Figarch
             && self.warm_span.is_none()

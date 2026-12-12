@@ -36,14 +36,21 @@ use super::digits::{
 };
 use super::kernel::KernelEval;
 
-/// The most rows a `window_size` window can hold: its state's `L_W` alone
-/// takes `4 w (w + 1)` bytes, and no cap is above the ceiling, so `w` is at
-/// most `√(ceiling / 4)`. The certificate reads it as the most drops a held
-/// row has seen ([`super::digits`]).
+/// The least bound on the rows a `window_size` window can hold: its
+/// state's `L_W` alone takes `4 w (w + 1)` bytes, so under a cap of `c`
+/// bytes `w` is at most `√(c / 4)`, which at any cap to 64 MiB is at most
+/// this. The certificate reads the bound as the most drops a held row has
+/// seen ([`super::digits`]); a larger cap raises it ([`clock_rows_max`]).
 const CLOCK_ROWS_MAX: usize = 1 << 12;
-const _: () = assert!(
-    4 * (CLOCK_ROWS_MAX as u64) * (CLOCK_ROWS_MAX as u64) >= crate::clock_span::STATE_BYTES_CEILING
-);
+
+/// The most rows a `window_size` window holds under a cap of `cap` bytes:
+/// `⌊√(cap / 4)⌋`, and never below [`CLOCK_ROWS_MAX`], so every
+/// cap to 64 MiB reads the bound it always read (the verdict is the long
+/// way's either way; the bound decides only which way runs).
+pub(super) fn clock_rows_max(cap: u64) -> usize {
+    let w = (cap / 4).isqrt();
+    usize::try_from(w).unwrap_or(usize::MAX).max(CLOCK_ROWS_MAX)
+}
 
 /// A lower bound on the certificate's `ρ` over the rows held: the least
 /// row ratio pushed since it was last made exact ([`WindowState::solve`]),
@@ -399,7 +406,7 @@ impl WindowState {
         let m = self.len();
         let k = cfg.n_features;
         let kern = cfg.kernel_eval();
-        let rows_max = cfg.window_rows.unwrap_or(CLOCK_ROWS_MAX);
+        let rows_max = cfg.window_rows.unwrap_or_else(|| clock_rows_max(cfg.cap()));
         let c_k = kernel_rounding(kern, k);
         if ridge_certifies(self.ratio.0, m, rows_max, c_k) {
             count(Counter::Certified);
@@ -453,5 +460,27 @@ impl WindowState {
             }
         }
         true
+    }
+}
+
+#[cfg(test)]
+mod clock_rows_tests {
+    use super::{CLOCK_ROWS_MAX, clock_rows_max};
+
+    /// The bound is the old constant at every cap to 64 MiB, and past it
+    /// covers every window the cap can hold: `4 w (w + 1) <= cap` gives
+    /// `w <= bound` (PLAN 700).
+    #[test]
+    fn the_clock_windows_row_bound_follows_the_cap() {
+        assert_eq!(clock_rows_max(256 << 10), CLOCK_ROWS_MAX);
+        assert_eq!(clock_rows_max(64 << 20), CLOCK_ROWS_MAX);
+        assert!(clock_rows_max((64 << 20) + 4 * 8193) > CLOCK_ROWS_MAX);
+        for cap in [(64u64 << 20) + 1, 1 << 30, 1 << 40, u64::MAX] {
+            let w = clock_rows_max(cap) as u64;
+            assert!(w >= CLOCK_ROWS_MAX as u64);
+            // One more row than the bound would pass the cap.
+            let next = u128::from(w) + 1;
+            assert!(4 * next * (next + 1) > u128::from(cap), "{cap}");
+        }
     }
 }

@@ -237,7 +237,7 @@ def test_a_burst_in_a_clock_window_is_warned_of_once_and_refused_at_the_cap():
         (dict(window_rows=40, window_size=3.0, half_life=INF), "two windows"),
         (dict(closed="both"), "there is no clock window"),
         (dict(max_state_bytes=0), "must be above 0"),
-        (dict(max_state_bytes=(64 << 20) + 1), "at most 67108864 (64 MiB)"),
+        (dict(max_state_bytes=(1 << 30) + 1), "above max_total_bytes of 1073741824 (1 GiB)"),
         (dict(window_rows=100_000, half_life=INF), "past max_state_bytes of 262144"),
         (dict(refit_rows=100_000), "past max_state_bytes of 262144"),
         (dict(refit_budget=0.0), "refit_budget"),

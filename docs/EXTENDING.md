@@ -144,8 +144,8 @@ bound such a part does not ship without an explicit cap design.
 - **Fixed-size parts sized by the settings** (lags, clusters, sketch
   compression, forest sizes, fixed rings, penalty paths): check the exact
   or conservative packed byte total in `<Model>Cfg::validate()` against
-  `max_state_bytes` (default `256 KiB` = `DEFAULT_STATE_BYTES`, ceiling
-  `64 MiB` = `STATE_BYTES_CEILING`). Refuse configurations that exceed
+  `max_state_bytes` (default `256 KiB` = `DEFAULT_STATE_BYTES`; no
+  ceiling of its own: the bank holds it to `max_total_bytes`). Refuse configurations that exceed
   the cap at the call, naming the bytes and the setting to lower.
 - **Data-sized parts whose row or event count is unknown at the call**
   (clock-span windows, event queues, warm-up or refit spans): bound them

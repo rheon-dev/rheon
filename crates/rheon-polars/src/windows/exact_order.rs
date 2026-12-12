@@ -34,7 +34,6 @@ use std::cmp::Ordering;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use super::extrema::STATE_BYTES_CEILING;
 use super::{Direction, Interp, KernelDef, OpDef, RankMethod, Stat};
 
 /// Approximate per-row heap footprint of one exact-order operator's AVL node
@@ -72,20 +71,11 @@ pub(super) fn check_op(o: usize, op: &OpDef, k: &KernelDef) -> Result<(), String
              clock units or a duration."
         ));
     }
-    if let Some(c) = op.max_state_bytes {
-        if c == 0 {
-            return Err(format!(
-                "operator {o}: max_state_bytes must be above 0, but it is 0. Give the bytes a \
-                 group's window may hold, or leave it out for 256 KB."
-            ));
-        }
-        if c > STATE_BYTES_CEILING {
-            return Err(format!(
-                "operator {o}: max_state_bytes may be at most {STATE_BYTES_CEILING} (64 MiB) a \
-                 group, but it is {c}. Lower it: a group's window is held in memory beside every \
-                 other group's."
-            ));
-        }
+    if op.max_state_bytes == Some(0) {
+        return Err(format!(
+            "operator {o}: max_state_bytes must be above 0, but it is 0. Give the bytes a \
+             group's window may hold, or leave it out for 256 KB."
+        ));
     }
     match op.stat {
         Stat::ExactQuantile => {

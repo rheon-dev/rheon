@@ -18,7 +18,7 @@ use super::smooth::HmmSmoother;
 use super::spherical::EwCovSpherical;
 use super::{Hmm, HmmCfg};
 use crate::Covariance;
-use crate::clock_span::{DEFAULT_STATE_BYTES, STATE_BYTES_CEILING};
+use crate::clock_span::DEFAULT_STATE_BYTES;
 
 /// The shape of each hidden state's covariance matrix in [`Hmm`].
 ///
@@ -150,7 +150,7 @@ impl HmmParams {
 pub struct HmmCfgExtras {
     /// Fixed-lag smoothing lag `L >= 1` in seeded learned rows.
     pub smooth_lag: Option<usize>,
-    /// Per-group byte cap for the smoother (default 256 KiB, ceiling 64 MiB).
+    /// Per-group byte cap for the smoother (default 256 KiB, at most the run's max_total_bytes).
     pub max_state_bytes: Option<u64>,
     /// Subset of `"tmc"` naming which parameters learn; `None` follows `learn`.
     pub params: Option<String>,
@@ -406,23 +406,22 @@ impl HmmCfg {
             }
         }
         if let Some(cap) = ex.max_state_bytes
-            && (cap == 0 || cap > STATE_BYTES_CEILING)
+            && cap == 0
         {
             no.refuse(format!(
-                "hmm: max_state_bytes must be above 0 and at most {STATE_BYTES_CEILING} (64 MiB), \
-                 but it is {cap}. Give the bytes a group may hold, or leave it out for \
-                 {DEFAULT_STATE_BYTES} (256 KB)."
+                "hmm: max_state_bytes must be above 0, but it is {cap}. Give the bytes a group \
+                 may hold, or leave it out for {DEFAULT_STATE_BYTES} (256 KB)."
             ));
         }
         if let Some(lag) = ex.smooth_lag.filter(|&l| l > 0) {
             let cap = ex.max_state_bytes.unwrap_or(DEFAULT_STATE_BYTES);
-            if cap > 0 && cap <= STATE_BYTES_CEILING {
+            if cap > 0 {
                 let bytes = HmmSmoother::bytes(k, lag, self.tvtp.is_some());
                 if bytes > cap {
                     no.refuse(format!(
                         "hmm: smooth_lag = {lag} with n_components = {k} holds {bytes} bytes a \
                          group, past {cap_w0}. Shorten smooth_lag, or raise \
-                         max_state_bytes (at most 64 MiB).",
+                         max_state_bytes.",
                         cap_w0 = crate::cap_words::cap_of(cap)
                     ));
                 }

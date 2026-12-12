@@ -320,22 +320,24 @@ fn what_an_extremum_cannot_run_is_refused_by_name() {
         e.contains("only rolling_max and rolling_min take since"),
         "{e}"
     );
-    for (cap, says) in [(0, "above 0"), ((64 << 20) + 1, "at most")] {
-        let e = Windows::new(
+    let e = Windows::new(
+        vec![kernel(Some(2.0), Closed::Right, None)],
+        vec![op(Stat::Max, Partial::Keep, Some(0))],
+        cfg(),
+    )
+    .unwrap_err();
+    assert!(e.contains("above 0"), "{e}");
+    // 64 MiB and past it are taken: the run's max_total_bytes bounds an
+    // operator's cap (PLAN 700), and the core reports the largest.
+    for cap in [64 << 20, (64 << 20) + 1, 1 << 40] {
+        let w = Windows::new(
             vec![kernel(Some(2.0), Closed::Right, None)],
             vec![op(Stat::Max, Partial::Keep, Some(cap))],
             cfg(),
         )
-        .unwrap_err();
-        assert!(e.contains(says), "{e}");
+        .unwrap();
+        assert_eq!(w.largest_cap(), cap);
     }
-    // 64 MiB itself is taken.
-    Windows::new(
-        vec![kernel(Some(2.0), Closed::Right, None)],
-        vec![op(Stat::Max, Partial::Keep, Some(64 << 20))],
-        cfg(),
-    )
-    .unwrap();
 }
 
 /// The flush's completeness test gated on `since` (`complete_at`, W13

@@ -663,8 +663,7 @@ def test_regressor_refusals() -> None:
         rp.spec.hoeffding_tree_regressor("m", **base, max_slots=1)
     with pytest.raises(ValueError, match="max_state_bytes"):
         rp.spec.hoeffding_tree_regressor("m", **base, max_state_bytes=100)
-    with pytest.raises(ValueError, match="max_state_bytes"):
-        rp.spec.hoeffding_tree_regressor("m", **base, max_state_bytes=64 * 1024 * 1024 + 1)
+    rp.spec.hoeffding_tree_regressor("m", **base, max_state_bytes=64 * 1024 * 1024 + 1)
     # Multi-target splits the group cap equally across targets: cap that fits
     # 1 target (40 header + 35 leaf + 2 * (2 + 48 * 32) QO reserve = 3,151 B)
     # is too small for 2 targets.

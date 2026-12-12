@@ -1569,7 +1569,7 @@ pub enum ModelKind {
         monitor_span: Option<Span>,
         /// Under `window_size`, the bytes a group's state may hold: the rows
         /// a span of the clock holds are the data's to number. Default 256
-        /// KB, at most 64 MiB. Skipped when absent.
+        /// KB, at most the run's max_total_bytes. Skipped when absent.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         max_state_bytes: Option<u64>,
         /// Emit `n_flagged`, the count of pairs flagged at the adjusted level.
@@ -1631,7 +1631,7 @@ pub enum ModelKind {
         /// Known observation variance per feature (`> 0`), scalar or length `d`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         obs_var: Option<FloatOrList>,
-        /// Per-group byte cap for live runs (default 256 KB, ceiling 64 MiB).
+        /// Per-group byte cap for live runs (default 256 KB, at most the run's max_total_bytes).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         max_state_bytes: Option<u64>,
     },
@@ -1834,7 +1834,7 @@ pub enum ModelKind {
         /// The bytes a group's state may hold: the sums, a refit buffer and
         /// a window's rows, checked at the call where the settings fix their
         /// size, and as the rows go in under `window_size`. Default 256 KB,
-        /// at most 64 MiB. Skipped when absent.
+        /// at most the run's max_total_bytes. Skipped when absent.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         max_state_bytes: Option<u64>,
         /// The MiB the refit buffers of all this spec's groups may reserve:
@@ -1906,7 +1906,7 @@ pub enum ModelKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         max_forecast_work: Option<u64>,
         /// The bytes a group's state may hold, the start's buffer included.
-        /// Default 256 KB, at most 64 MiB.
+        /// Default 256 KB, at most the run's max_total_bytes.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         max_state_bytes: Option<u64>,
     },
@@ -1964,7 +1964,7 @@ pub enum ModelKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         warm_span: Option<Span>,
         /// The bytes a group's state may hold, the starts' buffers
-        /// included. Default 256 KB, at most 64 MiB.
+        /// included. Default 256 KB, at most the run's max_total_bytes.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         max_state_bytes: Option<u64>,
     },
@@ -2006,7 +2006,7 @@ pub enum ModelKind {
         lm_alpha: Option<f64>,
         /// The bytes a group's state may hold, a window's rows included:
         /// `window_rows` is checked against it here, `window_size` as the
-        /// rows go in. Default 256 KB, at most 64 MiB. Skipped when absent.
+        /// rows go in. Default 256 KB, at most the run's max_total_bytes. Skipped when absent.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         max_state_bytes: Option<u64>,
     },
@@ -2031,7 +2031,7 @@ pub enum ModelKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         learning_rate: Option<f64>,
         /// The bytes a group's state may hold, checked at the call: the
-        /// state's size is the shape's. Default 256 KB, at most 64 MiB.
+        /// state's size is the shape's. Default 256 KB, at most the run's max_total_bytes.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         max_state_bytes: Option<u64>,
     },
@@ -2058,7 +2058,7 @@ pub enum ModelKind {
         #[serde(default, skip_serializing_if = "ModelClosed::is_right")]
         closed: ModelClosed,
         /// The bytes a group's state may hold, a window's rows included.
-        /// Default 256 KB, at most 64 MiB. Skipped when absent.
+        /// Default 256 KB, at most the run's max_total_bytes. Skipped when absent.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         max_state_bytes: Option<u64>,
     },
@@ -2110,7 +2110,7 @@ pub enum ModelKind {
         closed: ModelClosed,
         /// The bytes a group's state may hold: checked at the call for what
         /// the settings fix, and as the rows go in for the buckets and a
-        /// clock window's rows. Default 256 KB, at most 64 MiB.
+        /// clock window's rows. Default 256 KB, at most the run's max_total_bytes.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         max_state_bytes: Option<u64>,
     },
@@ -2181,7 +2181,7 @@ pub enum ModelKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         ridge: Option<f64>,
         /// The bytes a group's state may hold, its lags and fits. Default
-        /// 256 KB, at most 64 MiB.
+        /// 256 KB, at most the run's max_total_bytes.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         max_state_bytes: Option<u64>,
         /// Choose the order, lags `1..=q`, by `"aic"` or `"bic"` after every
@@ -2253,7 +2253,7 @@ pub enum ModelKind {
         closed: ModelClosed,
         /// The bytes a group's state may hold: checked at the call for what
         /// the settings fix, and as the rows go in for the distinct features
-        /// and a clock window's rows. Default 256 KB, at most 64 MiB.
+        /// and a clock window's rows. Default 256 KB, at most the run's max_total_bytes.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         max_state_bytes: Option<u64>,
     },
@@ -2342,7 +2342,7 @@ pub enum ModelKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         spacing: Option<Span>,
         /// The bytes a group's state may hold, the start's buffer included.
-        /// Default 256 KB, at most 64 MiB.
+        /// Default 256 KB, at most the run's max_total_bytes.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         max_state_bytes: Option<u64>,
         /// Each target's parameters, statsmodels' flat vector
@@ -2834,7 +2834,7 @@ pub struct Spec {
     /// `conformal_p_window_rows`). Skipped when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conformal_p_window_size: Option<Span>,
-    /// Per-group state byte cap (default 256 KiB, ceiling 64 MiB). Skipped
+    /// Per-group state byte cap (default 256 KiB, at most the run's max_total_bytes). Skipped
     /// when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_state_bytes: Option<u64>,
@@ -4207,13 +4207,6 @@ impl Spec {
                 no.refuse(format!(
                     "spec {name:?}: max_state_bytes must be above 0, but it is 0. Give the \
                      bytes a group's state may hold, or leave it out for 256 KB."
-                ));
-            } else if cap > rheon_core::HAWKES_STATE_BYTES_CEILING {
-                no.refuse(format!(
-                    "spec {name:?}: max_state_bytes may be at most {} (64 MiB) a group, but \
-                     it is {cap}. Lower it: a group's state is held in memory beside every \
-                     other group's.",
-                    rheon_core::HAWKES_STATE_BYTES_CEILING
                 ));
             } else if let Some(u) = Some(self.model.hawkes_kernels().len()).filter(|&u| u > 0) {
                 let (nodes, row) = (self.targets.len(), 8 * (2 + self.targets.len() * (1 + u)));

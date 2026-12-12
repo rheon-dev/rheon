@@ -197,10 +197,11 @@ def dependence(
         fresh exact ranks from the current window. Mutually exclusive, and
         refused when neither ``"spearman"`` nor ``"xi"`` is in ``measures``.
     ``max_state_bytes``
-        Maximum state bytes per group (default 256 KB, ``262144``; ceiling
-        64 MiB). Fixed state sizes are checked when the spec is built; dynamic
-        sizes (``window_size`` or ``bin_warm_span``) are checked as rows arrive,
-        raising a notice once past half and stopping before exceeding the cap.
+        Maximum state bytes per group (default 256 KB, ``262144``; at most
+        the bank's ``max_total_bytes``). Fixed state sizes are checked when the
+        spec is built; dynamic sizes (``window_size`` or ``bin_warm_span``) are
+        checked as rows arrive, raising a notice once past half and stopping
+        before exceeding the cap.
 
     .. rubric:: Output
 

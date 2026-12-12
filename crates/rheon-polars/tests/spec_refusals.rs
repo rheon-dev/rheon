@@ -124,23 +124,26 @@ fn kmeans_sizes_have_ceilings_and_micro_needs_none() {
 /// `k = 2^62` grew memory without bound (review 2026-10-06, CF2's sibling).
 #[test]
 fn hmm_k_has_a_ceiling() {
-    // At the ceiling the states' matrices take 24 MiB, held to a cap that
-    // takes them (review 584, X3-3).
-    let hmm = |k: u64| {
+    // The states' matrices are held to the cap (review 584, X3-3): the
+    // count's own ceiling only keeps `k²` in 64 bits, so 1,025 states, past
+    // the 1,024 it once was, build under a cap that takes them (PLAN 700).
+    let hmm = |k: u64, cap: u64| {
         unsup(
             &format!(
                 r#"{{"type": "hmm", "n_components": {k}, "warm_rows": {k}, "precision_prior": 0.1}}"#
             ),
-            r#", "half_life": 10.0, "max_state_bytes": 67108864"#,
+            &format!(r#", "half_life": 10.0, "max_state_bytes": {cap}"#),
         )
     };
-    for k in [1025u64, 1 << 62] {
+    for k in [(1u64 << 28) + 1, 1 << 62] {
         refused(
-            &hmm(k),
-            &[format!("n_components must be at most 1024, but it is {k}").as_str()],
+            &hmm(k, 64 << 20),
+            &[format!("n_components must be at most 268435456, but it is {k}").as_str()],
         );
     }
-    accepted(&hmm(1024));
+    accepted(&hmm(1024, 64 << 20));
+    accepted(&hmm(1025, 64 << 20));
+    refused(&hmm(1025, 1 << 20), &["transition matrices"]);
 }
 
 /// CE9: rcov's lagged products, `(ring + 1)·k²` doubles, are held to 256
@@ -1210,18 +1213,13 @@ fn a_hawkes_window_past_its_state_cap_is_refused() {
         &spec(r#"{"type": "hawkes", "kernel_decays": [1.0, 5.0], "max_state_bytes": 0}"#),
         &["max_state_bytes must be above 0"],
     );
-    // Held to every model's ceiling, 64 MiB a group (review 2026-11-23,
-    // HAWKES-3): `u64::MAX` was taken.
-    accepted(&spec(
-        r#"{"type": "hawkes", "kernel_decays": [1.0, 5.0], "max_state_bytes": 67108864}"#,
-    ));
-    for cap in [67108865u64, u64::MAX] {
-        refused(
-            &spec(&format!(
-                r#"{{"type": "hawkes", "kernel_decays": [1.0, 5.0], "max_state_bytes": {cap}}}"#
-            )),
-            &["max_state_bytes may be at most 67108864"],
-        );
+    // No model bounds the cap above (review 2026-11-23, HAWKES-3, held it
+    // to 64 MiB; PLAN 700 made it the user's): the bank's total does, at
+    // `set_max_total_bytes` (`tests/raisable_caps.rs`).
+    for cap in [67108864u64, 67108865, u64::MAX] {
+        accepted(&spec(&format!(
+            r#"{{"type": "hawkes", "kernel_decays": [1.0, 5.0], "max_state_bytes": {cap}}}"#
+        )));
     }
     refused(&spec(r#"{"type": "hawkes"}"#), &["needs its kernels"]);
     // A window whose bytes pass what a `u64` holds is refused, not wrapped
@@ -1343,10 +1341,7 @@ fn a_garch_past_its_state_cap_or_its_forms_is_refused() {
     accepted(&spec(
         r#"{"type": "garch", "vol": "figarch", "truncation": 17000, "max_state_bytes": 300000}"#,
     ));
-    refused(
-        &spec(r#"{"type": "garch", "max_state_bytes": 67108865}"#),
-        &["at most 67108864"],
-    );
+    accepted(&spec(r#"{"type": "garch", "max_state_bytes": 67108865}"#));
     refused(
         &spec(r#"{"type": "garch", "vol": "arch"}"#),
         &["vol must be"],
@@ -1564,10 +1559,9 @@ fn a_tdigest_spec_builds_or_is_refused_by_name() {
         &spec(r#"{"type": "tdigest", "quantiles": [0.25], "max_state_bytes": 20000}"#),
         &["past max_state_bytes 20000"],
     );
-    refused(
-        &spec(r#"{"type": "tdigest", "quantiles": [0.25], "max_state_bytes": 67108865}"#),
-        &["at most 67108864"],
-    );
+    accepted(&spec(
+        r#"{"type": "tdigest", "quantiles": [0.25], "max_state_bytes": 67108865}"#,
+    ));
 }
 
 /// `ddsketch` (task 544, part 7): the defaults build, a coarse and a fine

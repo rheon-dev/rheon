@@ -218,8 +218,8 @@ def hoeffding_tree_classifier(
         (default) leaves depth unbounded up to the memory cap.
     ``max_state_bytes``
         Per-group packed state cap in bytes. Default ``262144`` (256 KB),
-        ceiling ``67108864`` (64 MiB), refused below the bytes needed for
-        one active root leaf. When splitting would exceed the cap, the tree
+        at most the bank's ``max_total_bytes``, refused below the bytes needed
+        for one active root leaf. When splitting would exceed the cap, the tree
         stops growing and deactivates the lowest-promise leaves (dropping
         their Gaussian observers while continuing to update their class
         counts and predict from them), re-ranking leaves while capped every
@@ -257,8 +257,8 @@ def hoeffding_tree_classifier(
     two ``classes``, duplicate or empty class names, ``split_criterion=
     "hellinger"`` with more than two classes, ``half_life``, ``lam`` or
     ``min_settled_frac``, out-of-range hyperparameters, ``label`` listed in
-    ``features``, or ``max_state_bytes`` below one active root leaf or
-    above 64 MiB.
+    ``features``, or ``max_state_bytes`` below one active root leaf or above
+    the bank's ``max_total_bytes``.
 
     .. rubric:: The update
 
@@ -445,10 +445,10 @@ def hoeffding_tree_regressor(
     ``max_state_bytes``
         Per-group packed state cap in bytes, shared equally across targets
         when multiple targets are named. Default ``262144`` (256 KB),
-        ceiling ``67108864`` (64 MiB), refused below the bytes required for
-        one active root leaf per target. A leaf's observers take up to ``k
-        (2 + 48 max_slots)`` bytes for ``k`` features; where the cap a
-        target leaves holds fewer than four leaves' observers at once, a
+        at most the bank's ``max_total_bytes``, refused below the bytes
+        required for one active root leaf per target. A leaf's observers take
+        up to ``k (2 + 48 max_slots)`` bytes for ``k`` features; where the cap
+        a target leaves holds fewer than four leaves' observers at once, a
         :class:`~rheon.ReadinessWarning` names how many it holds and the
         ``max_state_bytes`` or ``max_slots`` that holds four.
         At the cap, the tree stops growing and deactivates the
@@ -547,7 +547,7 @@ def hoeffding_tree_regressor(
     ``half_life``, ``lam`` or ``min_settled_frac``, out-of-range
     hyperparameters (including ``max_slots < 2`` or ``radius <= 0``),
     linear-only diagnostics, or ``max_state_bytes`` below one active root
-    leaf per target or above 64 MiB.
+    leaf per target or above the bank's ``max_total_bytes``.
 
     .. rubric:: The update
 

@@ -40,7 +40,7 @@ fn window_cfg(kernel: KernelKind, k: usize, ridge: f64, rows: usize, intercept: 
         decay: Decay::Halflife(f64::INFINITY),
         min_weight: 0.0,
         emit_n_atoms: true,
-        max_state_bytes: Some(crate::clock_span::STATE_BYTES_CEILING),
+        max_state_bytes: Some(64 << 20),
     }
 }
 

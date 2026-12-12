@@ -26,7 +26,7 @@ pub struct VectorArSpec {
     /// squares.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ridge: Option<f64>,
-    /// The bytes a group's state may hold. Default 256 KB, at most 64 MiB.
+    /// The bytes a group's state may hold. Default 256 KB, at most the run's max_total_bytes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_state_bytes: Option<u64>,
     /// Choose the order `q` in `0..=lags` by `"aic"`, `"bic"`, `"hqic"` or

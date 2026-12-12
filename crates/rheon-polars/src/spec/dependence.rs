@@ -56,7 +56,7 @@ pub struct DependenceSpec {
     /// Learned rows between refreshes of `"spearman"` and `"xi"` (default 1).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rank_every_rows: Option<usize>,
-    /// Maximum state bytes per group (default 256 KB, ceiling 64 MiB).
+    /// Maximum state bytes per group (default 256 KB, at most the run's max_total_bytes).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_state_bytes: Option<u64>,
 }

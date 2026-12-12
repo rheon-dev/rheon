@@ -141,7 +141,7 @@ def dcc(
         A spec whose state is past it is refused; a first span is checked as
         the rows go in, warned of once past half of it, and stopped at it.
         A start that waits after a try keeps at most the rows it holds.
-        Default 256 KB, ``262144``; at most 64 MiB.
+        Default 256 KB, ``262144``; at most the bank's ``max_total_bytes``.
 
     .. rubric:: Output
 

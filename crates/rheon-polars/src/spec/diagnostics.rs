@@ -13,9 +13,6 @@ pub const ROBUST_SE_TYPES: [&str; 3] = ["hc0", "hc2", "cluster"];
 /// Default group state cap for robust standard-error accumulators (256 KB).
 pub const ROBUST_SE_MAX_STATE_BYTES: u64 = rheon_core::DEFAULT_STATE_BYTES;
 
-/// Ceiling on `max_state_bytes` for robust standard-error accumulators (64 MiB).
-pub const ROBUST_SE_STATE_BYTES_CEILING: u64 = rheon_core::STATE_BYTES_CEILING;
-
 impl ModelKind {
     /// Any `max_state_bytes` set directly inside the `model` block.
     pub fn model_max_state_bytes(&self) -> Option<u64> {
@@ -897,9 +894,9 @@ impl Spec {
     /// rheon 2.0.0's parts kept theirs, and the bank's total bounds them.
     pub fn part_cap(&self) -> Option<u64> {
         let cap = self.state_cap_given()?;
-        // A cap outside its range is handed on whole, for each part's own
-        // check to refuse in the words of the cap the spec gives.
-        if cap == 0 || cap > rheon_core::STATE_BYTES_CEILING {
+        // A cap of 0 is handed on whole, for each part's own check to
+        // refuse in the words of the cap the spec gives.
+        if cap == 0 {
             return Some(cap);
         }
         let settings = self
@@ -976,7 +973,7 @@ impl Spec {
     pub fn cap_share(&self) -> Option<CapShare> {
         let words = self.cap_share_words()?;
         let cap = self.state_cap_given()?;
-        if cap == 0 || cap > rheon_core::STATE_BYTES_CEILING {
+        if cap == 0 {
             return None;
         }
         let (part, shares, rest) = self.model_share_terms()?;
@@ -1120,13 +1117,13 @@ impl Spec {
             };
         }
         let cap = self.state_cap();
-        if cap == 0 || cap > ROBUST_SE_STATE_BYTES_CEILING {
+        if cap == 0 {
             return Vec::new();
         }
         if bytes > cap / 2 && bytes <= cap {
             vec![format!(
                 "emit_robust_se holds {bytes} bytes in each group, past half of max_state_bytes \
-                 of {cap}. Raise max_state_bytes (at most 64 MiB) if you add features, lags or \
+                 of {cap}. Raise max_state_bytes if you add features, lags or \
                  robust_se_types."
             )]
         } else {
@@ -1256,11 +1253,10 @@ impl Spec {
         }
         if self.enforces_robust_se_cap() {
             let cap = self.state_cap();
-            if cap == 0 || cap > ROBUST_SE_STATE_BYTES_CEILING {
+            if cap == 0 {
                 no.refuse(format!(
-                    "spec {name:?}: max_state_bytes must be above 0 and at most \
-                     {ROBUST_SE_STATE_BYTES_CEILING} (64 MiB), but it is {cap}. Give the bytes a \
-                     group's robust standard errors may hold, or leave it out."
+                    "spec {name:?}: max_state_bytes must be above 0, but it is {cap}. Give the \
+                     bytes a group's robust standard errors may hold, or leave it out."
                 ));
             } else if types_ok {
                 let lags = self.robust_se_lags_or_default();
@@ -1271,7 +1267,7 @@ impl Spec {
                             "spec {name:?}: emit_robust_se holds {bytes} bytes in each group, \
                              past max_state_bytes of {cap} (with {} features and {lags} lags). \
                              Lower robust_se_lags, request fewer robust_se_types, or raise \
-                             max_state_bytes (at most 64 MiB).",
+                             max_state_bytes.",
                             self.k()
                         ));
                     }
@@ -1287,7 +1283,7 @@ impl Spec {
             return;
         }
         let cap = self.calibration_clock_cap_bytes();
-        if cap > 0 && cap <= rheon_core::STATE_BYTES_CEILING {
+        if cap > 0 {
             let n_slots = self.clock_ring_count().max(1);
             let fixed = self.clock_ring_fixed_bytes();
             if fixed > cap {
@@ -1307,7 +1303,7 @@ impl Spec {
                 no.refuse(format!(
                     "spec {:?}: {what} {holds} {fixed} fixed bytes a group across {n_slots} \
                      {unit}, past max_state_bytes of {cap}. Give horizon_rows, or raise \
-                     max_state_bytes (at most 64 MiB).",
+                     max_state_bytes.",
                     self.name
                 ));
             }
@@ -1331,7 +1327,7 @@ impl Spec {
             no.refuse(format!(
                 "spec {:?}: the parts its settings size hold {total} bytes in each group ({}), \
                  past max_state_bytes of {cap}, which is the group's in all. Turn one of them \
-                 off, lower its lags, window or rows, or raise max_state_bytes (at most 64 MiB).",
+                 off, lower its lags, window or rows, or raise max_state_bytes.",
                 self.name,
                 each.join(", ")
             ));
@@ -1348,7 +1344,8 @@ impl Spec {
         let (Some(rows), Some(bytes)) = (self.max_held_rows, self.held_rows_part()) else {
             return;
         };
-        // The bound is read from a model built for the spec at the ceiling:
+        // The bound is read from a model built for the spec at the probe's
+        // cap (`stream::probe_cap`):
         // one that does not build gives no bound to hold the rows to
         // (review 2026-12-05, IMP-03). One that does not build under the
         // spec's own cap either is the model's own check's to name.
@@ -1357,10 +1354,11 @@ impl Spec {
         {
             no.refuse(format!(
                 "spec {:?}: max_held_rows sizes the held rows by the width of a model's \
-                 prediction, but no model of this spec builds at the 64 MiB ceiling to read it \
+                 prediction, but no model of this spec builds under a cap of {} to read it \
                  ({e}). Change the model's settings so that it builds, or leave out \
                  max_held_rows.",
-                self.name
+                self.name,
+                crate::stream::probe_cap(self)
             ));
             return;
         }
@@ -1369,7 +1367,7 @@ impl Spec {
         else {
             return;
         };
-        if cap == 0 || cap > rheon_core::STATE_BYTES_CEILING || bytes <= cap {
+        if cap == 0 || bytes <= cap {
             return;
         }
         let what = if given.is_some() {
@@ -1380,7 +1378,7 @@ impl Spec {
         no.refuse(format!(
             "spec {:?}: max_held_rows = {rows} holds up to {bytes} bytes of rows in each group \
              until their labels are known, {} a row, past {what}, which is the group's in all. \
-             Lower max_held_rows, or raise max_state_bytes (at most 64 MiB) to hold the rows \
+             Lower max_held_rows, or raise max_state_bytes to hold the rows \
              beside the model's state.",
             self.name,
             self.held_row_bytes_bound()

@@ -127,7 +127,7 @@ pub struct DriftOptions {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub restart: Option<bool>,
     /// The bytes ADWIN's or KSWIN's detectors may hold in a group, every slot
-    /// together; above 0 and at most 64 MiB. Default 256 KB.
+    /// together; above 0 and at most the run's max_total_bytes. Default 256 KB.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_state_bytes: Option<u64>,
     /// DDM's and EDDM's error: a residual whose size is past this, in the
@@ -188,9 +188,6 @@ pub enum RangeOption {
 /// The default cap on a group's ADWIN or KSWIN detectors, every slot
 /// together: the per-group 256 KB every bounded state is held to.
 pub const DRIFT_MAX_STATE_BYTES: u64 = rheon_core::DEFAULT_STATE_BYTES;
-
-/// The most `max_state_bytes` may be set to: 64 MiB, as every model's cap.
-pub const DRIFT_STATE_BYTES_CEILING: u64 = rheon_core::STATE_BYTES_CEILING;
 
 impl DriftOptions {
     /// River's three spellings, read from a state file written before the
@@ -588,11 +585,11 @@ impl Spec {
     fn check_drift_bytes(&self, no: &mut Refusals, o: &DriftOptions) {
         let name = &self.name;
         let cap = o.max_state_bytes.unwrap_or(DRIFT_MAX_STATE_BYTES);
-        if cap == 0 || cap > DRIFT_STATE_BYTES_CEILING {
+        if cap == 0 {
             no.refuse(format!(
-                "spec {name:?}: drift_options' max_state_bytes must be above 0 and at most \
-                 {DRIFT_STATE_BYTES_CEILING} (64 MiB), but it is {cap}. Give the bytes a \
-                 group's drift detectors may hold, or leave it out for 256 KB."
+                "spec {name:?}: drift_options' max_state_bytes must be above 0, but it is \
+                 {cap}. Give the bytes a group's drift detectors may hold, or leave it out \
+                 for 256 KB."
             ));
             return;
         }

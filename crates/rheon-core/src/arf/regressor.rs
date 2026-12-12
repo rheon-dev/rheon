@@ -24,7 +24,7 @@ use crate::arf::{
     ArfAggregation, ArfMaxFeatures, DEFAULT_ARF_ADWIN_MAX_WIDTH, arf_adwin_bytes, arf_adwin_cfg,
     validate_detectors,
 };
-use crate::clock_span::{DEFAULT_STATE_BYTES, STATE_BYTES_CEILING, check_max_state_bytes};
+use crate::clock_span::{DEFAULT_STATE_BYTES, check_max_state_bytes};
 use crate::drift::{Adwin, AdwinRange};
 use crate::hoeffding_tree_regressor::qo::{QO_HEADER_BYTES, QO_SLOT_BYTES, QoObserver, TargetVar};
 use crate::hoeffding_tree_regressor::{ceil_rows, means_differ};
@@ -96,7 +96,7 @@ pub struct ArfRegressorCfg {
     pub max_depth: Option<usize>,
     /// Minimum accumulated target weight before predicting (`>= 0`; default `0.0`).
     pub min_weight: f64,
-    /// Per-group packed state cap in bytes (`None` = 256 KiB; max 64 MiB).
+    /// Per-group packed state cap in bytes (`None` = 256 KiB; at most the run's max_total_bytes).
     pub max_state_bytes: Option<u64>,
     /// Philox RNG seed (default `0`).
     pub seed: u64,
@@ -329,7 +329,7 @@ impl ArfRegressorCfg {
         {
             let need = self.min_state_bytes();
             let cap = self.cap();
-            if cap <= STATE_BYTES_CEILING && need > cap {
+            if need > cap {
                 no.refuse(format!(
                     "{k_name}: {} trees across {} target(s) need {need} bytes, past \
                      max_state_bytes ({cap}). Raise max_state_bytes to at least {need} or lower \

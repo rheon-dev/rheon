@@ -304,7 +304,7 @@ fn compression_and_cap_are_checked_on_both_sides() {
     assert!(TDigest::check_cap(100.0, most).is_ok());
     assert!(TDigest::check_cap(100.0, most - 1).is_err());
     assert!(TDigest::check_cap(200.0, crate::clock_span::DEFAULT_STATE_BYTES).is_ok());
-    assert!(TDigest::check_cap(100_000.0, crate::clock_span::STATE_BYTES_CEILING).is_ok());
+    assert!(TDigest::check_cap(100_000.0, 64 << 20).is_ok());
 }
 
 /// A restored state that a digest could not hold is refused.

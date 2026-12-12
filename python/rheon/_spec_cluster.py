@@ -467,13 +467,13 @@ def gmm(
         parameters and the start's two kept fits (``24 * (3 K + K k + c)``
         bytes for ``K`` components of ``k`` features and ``c`` covariance
         numbers), then the buffer, ``8 * (k + 1)`` bytes a row. Default
-        262,144 (256 KB), at most 64 MiB. A cap whose buffer cannot hold the
-        rows condition 1 needs (``K`` times one more than ``k + c / K``) is
-        refused, naming the cap that can. A full buffer keeps its newest
-        rows (under a decay, first letting go of those whose weight is under
-        the rounding of the buffer's total) and goes on trying the start
-        each time as many rows have come as it holds, so it is never forced
-        to start and never stops trying.
+        262,144 (256 KB), at most the bank's ``max_total_bytes``. A cap whose
+        buffer cannot hold the rows condition 1 needs (``K`` times one more
+        than ``k + c / K``) is refused, naming the cap that can. A full buffer
+        keeps its newest rows (under a decay, first letting go of those whose
+        weight is under the rounding of the buffer's total) and goes on trying
+        the start each time as many rows have come as it holds, so it is never
+        forced to start and never stops trying.
 
     .. rubric:: Output
 
@@ -519,7 +519,8 @@ def gmm(
     - a ``reg_covar`` or ``tol`` not finite or not above 0, or a
       ``delta_bic`` not finite or below 0;
     - an ``n_init`` or ``max_iter`` of 0;
-    - a ``max_state_bytes`` past 64 MiB, or one whose buffer could never
+    - a ``max_state_bytes`` above the bank's ``max_total_bytes``, or one whose
+      buffer could never
       hold the rows the start needs;
     - a switch that reads residuals, such as ``emit_sigma``.
 

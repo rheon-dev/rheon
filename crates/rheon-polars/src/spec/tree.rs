@@ -52,7 +52,7 @@ pub struct HoeffdingTreeClassifierSpec {
     /// Optional maximum tree depth (`>= 1`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_depth: Option<usize>,
-    /// Per-group packed state cap in bytes (default 256 KB, ceiling 64 MiB).
+    /// Per-group packed state cap in bytes (default 256 KB, at most the run's max_total_bytes).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_state_bytes: Option<u64>,
 }
@@ -86,7 +86,7 @@ pub struct HoeffdingTreeRegressorSpec {
     /// Optional maximum tree depth (`>= 1`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_depth: Option<usize>,
-    /// Per-group packed state cap in bytes (default 256 KB, ceiling 64 MiB).
+    /// Per-group packed state cap in bytes (default 256 KB, at most the run's max_total_bytes).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_state_bytes: Option<u64>,
     /// What a leaf predicts: `"mean"` (default), `"model"` (its linear

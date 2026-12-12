@@ -121,8 +121,8 @@ impl Spec {
                     no.refuse(format!(
                         "spec {name:?}: emit_arch_lm at arch_lm_lags={lags} would hold {bytes} \
                          bytes in each group across {} slots, past max_state_bytes of {cap}. \
-                         Lower arch_lm_lags, reduce the grid size, or raise max_state_bytes \
-                         (at most 64 MiB).",
+                         Lower arch_lm_lags, reduce the grid size, or raise \
+                         max_state_bytes.",
                         n_slots_all(),
                     ));
                 }

@@ -140,7 +140,7 @@ Enforce hard byte limits at two levels: `max_total_bytes` bounds the whole bank 
 
 1. **Set `max_total_bytes=` on the bank or query call** (`rp.ModelBank(specs, max_total_bytes=...)`, `rp.ModelBank.load(path, max_total_bytes=...)`, or `lf.rheon.fit_predict(specs, max_total_bytes=...)`; in Rust, `bank.set_max_total_bytes(Some(cap))`). Left as `None` (the default), a soft `1 GiB` threshold warns once at `512 MiB` and once at `1 GiB` without refusing; `float("inf")` turns the bound off. When set explicitly, any chunk that would open groups past the cap — or arrive after a chunk that crossed it — is refused whole, leaving the bank unchanged. Because `max_total_bytes` is a run setting not stored in state files, pass it again on `ModelBank.load`.
 2. **Monitor live footprint with `bank.total_bytes()`.** It reports the exact byte count enforced by `max_total_bytes`: every group's fixed settings-sized state, unread closed groups, and pending readiness warnings. It also includes row-grown state such as held rows, windows, formula-target windows, tree leaves, forest points, sketch centroids, live runs, and start or refit buffers.
-3. **Set `max_state_bytes=` (up to the `64 MiB` per-group ceiling; `256 KiB` default where enforced)** on bounded-state specs, diagnostics (`robust_se_types`, lag/grid diagnostics), and `rp.ops` window operators to cap any single group's state.
+3. **Set `max_state_bytes=` (`256 KiB` default where enforced)** on bounded-state specs, diagnostics (`robust_se_types`, lag/grid diagnostics), and `rp.ops` window operators to cap any single group's state. It has no fixed ceiling: the most it may be is the run's `max_total_bytes`, since one group cannot hold more than every group together. See [Lift a cap](#lift-a-cap).
 4. **Set `max_held_rows=` under `embargo` or `label_clock`** to cap delayed rows buffered per group. Alongside `max_state_bytes`, `max_held_rows` carves out its own dedicated slice of `max_state_bytes` (sized by the worst-case byte size per held row) so the model keeps the rest for itself instead of sharing it with the held rows as they come. Under `embargo`, exceeding `max_held_rows` refuses the chunk whole (`held_overflow="drop_oldest"` works only with `label_clock`, not `embargo`). On `ModelBank.load(..., specs=...)`, the bank immediately enforces your `max_held_rows` and `max_state_bytes` against rows already held in the state file.
 
 Match every memory growth source in a streaming pipeline to its exact cap, overflow behavior, and inspection API:
@@ -152,7 +152,7 @@ Match every memory growth source in a streaming pipeline to its exact cap, overf
 | Unbounded group keys | distinct `group=` values such as dates or order IDs | `group_close` (`"monotone"` or `"session"`), `bank.drop_groups(...)`, `max_total_bytes` | closes or drops completed groups; explicit `max_total_bytes` refuses chunks past the cap | `bank.groups()`, `bank.closed_groups()`, `bank.total_bytes()` |
 | Fixed state across many groups | active group count times per-spec fixed arrays (features, lags, grids, states) | `max_total_bytes` (`1 GiB` soft default; explicit cap refuses; `float("inf")` unbounded) | warns at half and `1 GiB` under default; refuses whole chunk when set explicitly | `bank.total_bytes()`, `len(bank.save_bytes())` |
 | Held `embargo`/`label_clock` rows | delayed rows buffered per group awaiting target release | `max_held_rows`, `held_overflow` (`"drop_oldest"` on `label_clock` only), `max_state_bytes` | refuses whole chunk (`embargo` or default); drops oldest held rows under `label_clock` + `"drop_oldest"` | `bank.summary()`, `bank.total_bytes()` |
-| Hard window, formula-target, sketch, or tree state | snapshots, clock-window rows, tree leaves, forest points, centroids, or buckets | `max_state_bytes` (`256 KiB` default, `64 MiB` ceiling), `window_budget` (`256 MiB`), `max_run` (`bocpd`) | warns once past half; window buffers refuse whole chunk while sketches and trees merge, thin, or stop splitting | `bank.total_bytes()`, `bank.check()` |
+| Hard window, formula-target, sketch, or tree state | snapshots, clock-window rows, tree leaves, forest points, centroids, or buckets | `max_state_bytes` (`256 KiB` default, at most `max_total_bytes`), `window_budget` (`256 MiB`), `max_run` (`bocpd`) | warns once past half; window buffers refuse whole chunk while sketches and trees merge, thin, or stop splitting | `bank.total_bytes()`, `bank.check()` |
 | Robust model refit buffers | initial rows buffered per group and target in `huber`, `quantile`, `sgd(loss="huber")`, `glm`, `expectile`, `marginal` | `refit_budget` (`320 MiB` default), or `huber_refit_rows=0` / `quantile_refit_rows=0` / `bin_refit_rows=0` | warns once; newer groups skip refitting and keep their one-pass fit | `bank.summary()["refit_given_up"]` |
 | Stream operators: `with_windows`, `bars`, `refresh_time`, `merge` | active group queues, open bars, cross-section stamps, and bounded window rows | `max_total_bytes` (`1 GiB` soft default), `max_state_bytes` (per operator or bar), `group_close="monotone"` (`bars`, `refresh_time`) | warns at half; refuses chunk or offending row when an explicit cap binds | `RheonWarning` logs and OS peak RSS |
 
@@ -182,6 +182,51 @@ merged = rp.stream.merge(days.filter(pl.col("s") == "a"), days.filter(pl.col("s"
 live state within 1 MiB cap: True
 ```
 
+## Lift a cap
+
+**Every memory cap is yours to lift; none is a fixed ceiling.** The defaults are sized for the common case, and a stream that needs more says so in its refusal, naming the setting and the value that would take it.
+
+- **`max_total_bytes`**, the whole run's bound, takes any number of bytes, or `float("inf")` for no bound. Left as `None`, it is `1 GiB`, said at half and at the bound but never refused. It is a setting of the run, not of the saved state, so pass it again on each `ModelBank.load`.
+- **`max_state_bytes`**, one group's bound, takes any whole number of bytes from `1` up to the run's `max_total_bytes`: `1 GiB` where no total is set, no bound under `float("inf")`. A cap above the total is refused when the bank, query or operator is built, naming both and the two ways out: increase `max_total_bytes` to at least the cap, or lower the cap. So to give one group more than `1 GiB`, set both.
+- **A cap a spec gives in its model block, in `drift_options`, or on an `rp.ops` operator** is held to the same total, as is `rp.stream.bars`' `max_state_bytes` to its own `max_total_bytes`.
+- **Limits on a count that the bytes bound anyway** follow the byte cap rather than a number of their own:
+  - `hmm`'s `n_components` is bounded by the transition matrix's `k²` cells fitting the cap, and only past `2^28`, where `k²` would not fit in 64 bits, by a fixed number.
+  - `audit`'s `distinct_cap`, `corrchange`'s row form, `krls`'s clock window and `random_cut_forest`'s default forest keep their default bound where no `max_state_bytes` is given, and grow with the `max_state_bytes` you write.
+- **Limits that are not memory** stay as they are: a sketch's precision, a spectrum's frequencies or a mixture's components (one output column each), a forecast horizon, and a search's work.
+
+In the TOML file the command-line runner reads, `max_total_bytes` is a top-level key (`max_total_bytes = "inf"` lifts it) and `max_state_bytes` sits in each `[[specs]]` table, as in Python ([The `rheon` command line](../RUNNER.md)). The runner checks each spec's cap against the total before it reads a row.
+
+This example gives one group `2 GiB` of embargo room, past the `1 GiB` a run allows where no total is set, first refused, then taken under a total that holds it (using `ticks.parquet` from [Example data](../EXAMPLE-DATA.md)):
+
+```python
+import textwrap
+
+import polars as pl
+from rheon import polars as rp
+
+# A spec whose one group may hold 2 GiB of embargoed rows.
+big = rp.spec.ewridge(
+    "big", targets=["y"], features=["x0", "x1"], clock="t",
+    half_life=600.0, gap_cap=300.0, group="stock_id",
+    embargo=10.0, max_state_bytes=2 << 30,             # 2 GiB for one group
+)
+# Refused where no total is set, then taken under a total that holds it.
+try:
+    rp.ModelBank([big])                                # no total set: at most 1 GiB a group
+except ValueError as e:
+    print(textwrap.fill(str(e).split(": one group")[0], 100))
+bank = rp.ModelBank([big], max_total_bytes=4 << 30)    # a total that holds the cap
+bank.fit(pl.scan_parquet("ticks.parquet"))
+rp.ModelBank([big], max_total_bytes=float("inf"))     # or no bound at all
+print(f"fitted under a 4 GiB total: {bank.total_bytes() < (4 << 30)}")
+```
+
+```text
+bank: spec "big": max_state_bytes is 2147483648 bytes a group, above max_total_bytes of 1073741824
+(1 GiB) where none is set
+fitted under a 4 GiB total: True
+```
+
 ## Bound the other parts
 
 **Every remaining memory consumer — active groups, hard-window snapshots, chunks in flight, and stream operators — has its own control:**
@@ -193,7 +238,7 @@ live state within 1 MiB cap: True
 | hard-window snapshots | `window_budget` | [Cap the snapshots' memory](forget-rows-past-a-window.md#cap-the-snapshots-memory) |
 | rows buffered by `embargo` or `label_clock` | `max_held_rows` (carves out its own share of `max_state_bytes` so the model keeps the rest) and `held_overflow` (`"drop_oldest"` on `label_clock` only) | [Learn targets known late](learn-targets-known-late.md) |
 | chunks in flight | `chunk_size` | [Set the chunk size](set-the-chunk-size.md) |
-| `rp.stream.with_windows` groups and queues | `max_total_bytes` across groups (`1 GiB` soft warning by default; explicit cap refuses) and per-operator `max_state_bytes` (up to `64 MiB`) on `rp.ops` expressions | docstring of `rp.stream.with_windows` |
+| `rp.stream.with_windows` groups and queues | `max_total_bytes` across groups (`1 GiB` soft warning by default; explicit cap refuses) and per-operator `max_state_bytes` (at most `max_total_bytes`) on `rp.ops` expressions | docstring of `rp.stream.with_windows` |
 | open bars in `rp.stream.bars` | `max_state_bytes` (`256 KiB` default per open bar), `max_total_bytes` (`1 GiB` default across groups, warns at half), and `group_close="monotone"` for ascending keys like trading days | docstring of `rp.stream.bars` |
 | groups in `rp.stream.refresh_time` | `max_total_bytes` (`1 GiB` soft warning by default; explicit cap refuses; `float("inf")` unbounded) and `group_close="monotone"` to drop completed ascending keys (such as trading days) automatically | docstring of `rp.stream.refresh_time` |
 | groups in `rp.stream.merge` | `max_total_bytes` (`1 GiB` soft warning by default; explicit cap refuses; `float("inf")` unbounded) | docstring of `rp.stream.merge` |
@@ -205,7 +250,7 @@ Seven runtime and spec settings bound Polars read-ahead, bank state, per-group b
 | parameter | default | effect |
 |---|---|---|
 | `max_total_bytes` | `None` (`1 GiB` soft warning) | caps total logical state bytes across every spec and group in a bank or stream operator (`float("inf")` turns it off) |
-| `max_state_bytes` | `None` (`256 KiB` per bounded part, `64 MiB` max) | caps one group's combined state within a spec, diagnostic, or `rp.ops` window operator |
+| `max_state_bytes` | `None` (`256 KiB` per bounded part) | caps one group's combined state within a spec, diagnostic, or `rp.ops` window operator; at most `max_total_bytes` |
 | `max_held_rows` | `None` | caps rows held per group under `embargo` or `label_clock` and reserves their share of `max_state_bytes` |
 | `refit_budget` | `320` MiB (`float("inf")` unbounded) | bounds total memory reserved across initial refit buffers on robust specs |
 | `window_budget` | `256` MiB per instance | bounds stored snapshot copies on subtraction-based hard windows (`{"thin": ...}` or `{"refuse": ...}`) |
@@ -224,7 +269,7 @@ Diagnose persistent RAM spikes or cap refusals with these checks:
 |---|---|---|
 | OS peak RSS stays high while `bank.total_bytes()` is tiny | Polars read-ahead or an upstream `filter`/`with_columns` is buffering Parquet blocks | set `POLARS_ROW_GROUP_PREFETCH_SIZE=1`, cap `POLARS_MAX_THREADS`, and move `filter`/`with_columns` after `.rheon.fit_predict` |
 | chunk refused with `max_total_bytes` exceeded | active groups (or unread closed groups) crossed the explicit bank-wide cap | enable `group_close="monotone"` / `"session"`, call `bank.drop_groups(...)`, or increase `max_total_bytes` |
-| chunk refused with `max_state_bytes` or `max_held_rows` exceeded | a burst of rows inside a clock window or `embargo` filled one group's per-group budget | increase `max_state_bytes` (up to `64 MiB`), set `max_held_rows`, or use `held_overflow="drop_oldest"` with `label_clock` |
+| chunk refused with `max_state_bytes` or `max_held_rows` exceeded | a burst of rows inside a clock window or `embargo` filled one group's per-group budget | increase `max_state_bytes` (past `1 GiB`, increase `max_total_bytes` with it), set `max_held_rows`, or use `held_overflow="drop_oldest"` with `label_clock` |
 | `refit_given_up` is nonzero in `bank.summary()` | simultaneous short groups exhausted `refit_budget` and kept their one-pass fit | increase `refit_budget`, close completed groups earlier, or set `huber_refit_rows=0` if one-pass fits suffice |
 | `ModelBank.load` refuses immediately on a saved state | loaded state exceeds the caller's `max_total_bytes`, `max_state_bytes`, or `max_held_rows` | pass higher caps on `ModelBank.load(...)` matching the saved state's peak footprint |
 

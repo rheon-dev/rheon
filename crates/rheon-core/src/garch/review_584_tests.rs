@@ -742,7 +742,7 @@ fn m3_11_a_figarch_try_reads_at_most_its_work_over_its_lags() {
     use super::series::bound;
     let big = GarchCfg {
         truncation: Some(1000),
-        max_state_bytes: Some(GARCH_STATE_BYTES_CEILING),
+        max_state_bytes: Some(64 << 20),
         ..one(GarchVol::Figarch, GarchDist::Normal)
     };
     assert_eq!(bound(&big), FIGARCH_TRY_WORK / 1000);

@@ -740,11 +740,7 @@ fn the_state_is_a_few_numbers_a_series_and_the_settings_are_checked() {
     let mut c = cfg(1, 10.0);
     c.min_weight = -1.0;
     refuse(c, "min_weight must be at least 0");
-    for (cap, says) in [
-        (0, "must be above 0"),
-        ((64 << 20) + 1, "at most"),
-        (167, "would hold 168 bytes"),
-    ] {
+    for (cap, says) in [(0, "must be above 0"), (167, "would hold 168 bytes")] {
         let mut c = cfg(1, 10.0);
         c.max_state_bytes = Some(cap);
         refuse(c, says);
@@ -752,6 +748,9 @@ fn the_state_is_a_few_numbers_a_series_and_the_settings_are_checked() {
     let mut c = cfg(1, 10.0);
     c.max_state_bytes = Some(168);
     assert!(Realized::new(c).is_ok(), "the cap itself holds");
+    let mut c = cfg(1, 10.0);
+    c.max_state_bytes = Some((64 << 20) + 1);
+    assert!(Realized::new(c).is_ok(), "a cap past 64 MiB is the user's");
 }
 
 /// A restored state of the wrong shape is refused as damaged.

@@ -587,8 +587,7 @@ def test_classifier_refusals() -> None:
         rp.spec.hoeffding_tree_classifier("m", **base, leaf_prediction="mean")  # type: ignore[arg-type]
     with pytest.raises(ValueError, match="max_state_bytes"):
         rp.spec.hoeffding_tree_classifier("m", **base, max_state_bytes=10)
-    with pytest.raises(ValueError, match="max_state_bytes"):
-        rp.spec.hoeffding_tree_classifier("m", **base, max_state_bytes=64 * 1024 * 1024 + 1)
+    rp.spec.hoeffding_tree_classifier("m", **base, max_state_bytes=64 * 1024 * 1024 + 1)
     with pytest.raises(ValueError, match="grace_period"):
         rp.spec.hoeffding_tree_classifier("m", **base, grace_period=0.0)
     with pytest.raises(ValueError, match="delta"):

@@ -2427,10 +2427,7 @@ mod seasonal;
 mod span_tests;
 mod step_back;
 
-pub use cross::{
-    CROSS_STATE_BYTES, CROSS_STATE_BYTES_CEILING, Cross, CrossClosed, CrossDef, CrossStat, Interp,
-    RankMethod,
-};
+pub use cross::{CROSS_STATE_BYTES, Cross, CrossClosed, CrossDef, CrossStat, Interp, RankMethod};
 use keys::IntGroups;
 pub(crate) use keys::{ChunkKeys, session_hashes};
 pub use moments::MomentsDef;
@@ -2438,8 +2435,8 @@ use moments::{MomentsRun, check_moments, learn_moments, read_moments};
 pub(crate) use plain::PlainRows;
 use plain::{Derived, Parts};
 pub use profile::{
-    BUCKET_BYTES as PROFILE_BUCKET_BYTES, PROFILE_STATE_BYTES, PROFILE_STATE_BYTES_CEILING,
-    PhaseSpan, ProfileDef, ProfileStat, canonical_zone,
+    BUCKET_BYTES as PROFILE_BUCKET_BYTES, PROFILE_STATE_BYTES, PhaseSpan, ProfileDef, ProfileStat,
+    canonical_zone,
 };
 pub use query::ZeroRowIn;
 pub use seasonal::{StlComponent, StlDef};

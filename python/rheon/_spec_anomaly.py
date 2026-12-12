@@ -90,10 +90,11 @@ def half_space_trees(
         the same trees every time.
     ``max_state_bytes``
         Maximum state bytes per group, a nominal count by formula (the
-        saved file and the memory are larger), at most 64 MiB. Default 256 KB
-        (``262_144``), every model's: the default forest of 10 trees of
-        height 8 counts 81,785 bytes; a taller forest names its cap.
-        Enforced eagerly from ``n_trees * (2 ** (height + 1) - 1)``.
+        saved file and the memory are larger), at most the bank's
+        ``max_total_bytes``. Default 256 KB (``262_144``), every model's: the
+        default forest of 10 trees of height 8 counts 81,785 bytes; a taller
+        forest names its cap. Enforced eagerly from
+        ``n_trees * (2 ** (height + 1) - 1)``.
 
     .. rubric:: Output
 
@@ -264,11 +265,12 @@ def random_cut_forest(
         the same cuts every time.
     ``max_state_bytes``
         Maximum state bytes per group, a nominal count by formula (the saved
-        file and the memory are larger), at most 64 MiB. Default: the larger
-        of 256 KiB and the default forest's bytes at this width, so the
-        default forest always builds and one raised past it names its bytes;
-        the default forest of 40 trees of 256 points counts 0.58 MB at one
-        feature and 1.1 MB at four. Checked eagerly from ``n_trees``,
+        file and the memory are larger), at most the bank's
+        ``max_total_bytes``. Default: the larger of 256 KiB and the default
+        forest's bytes at this width, so the default forest always builds and
+        one raised past it names its bytes; the default forest of 40 trees of
+        256 points counts 0.58 MB at one feature and 1.1 MB at four. Checked
+        eagerly from ``n_trees``,
         ``tree_size`` and the shingled dimension
         ``len(features) * shingle_size``.
 

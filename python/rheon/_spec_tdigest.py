@@ -70,7 +70,7 @@ def tdigest(
     ``max_state_bytes``
         The bytes a group's state may hold: each target's fullest digest
         and buffer. A spec past it is refused. Default 256 KB, ``262144``;
-        at most 64 MiB.
+        at most the bank's ``max_total_bytes``.
 
     .. rubric:: Output
 
@@ -104,7 +104,7 @@ def tdigest(
     1, listed twice or nearer 0 or 1 than the compression resolves, a
     ``compression`` under 10,
     ``half_life`` or ``lam``, and a state past ``max_state_bytes``, or a
-    ``max_state_bytes`` of 0 or past 64 MiB.
+    ``max_state_bytes`` of 0.
 
     .. rubric:: The update
 

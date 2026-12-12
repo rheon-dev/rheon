@@ -121,8 +121,16 @@ class TestTheBuilder:
                 {"group": "g", "session": "s", "group_close": "session"},
                 "group_close does not apply to audit",
             ),
-            ({"distinct_cap": 0}, "distinct_cap must be from 1 to 65536, but it is 0"),
-            ({"distinct_cap": 70_000}, "distinct_cap must be from 1 to 65536, but it is 70000"),
+            (
+                {"distinct_cap": 0},
+                "distinct_cap must be from 1 to 65536, or above it under a "
+                "max_state_bytes that holds it, but it is 0",
+            ),
+            (
+                {"distinct_cap": 70_000},
+                "distinct_cap must be from 1 to 65536, or above it under a "
+                "max_state_bytes that holds it, but it is 70000",
+            ),
         ],
     )
     def test_what_does_not_apply_is_refused(self, kw, says):

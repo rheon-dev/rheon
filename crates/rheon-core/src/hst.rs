@@ -206,7 +206,7 @@ impl HalfSpaceTreesCfg {
         if self.n_trees > 0 && self.height >= 1 && self.height <= HST_MAX_HEIGHT {
             let cap = self.cap_bytes();
             let bytes = self.state_bytes();
-            if cap > 0 && cap <= crate::clock_span::STATE_BYTES_CEILING && bytes > cap {
+            if cap > 0 && bytes > cap {
                 no.refuse(format!(
                     "half_space_trees: state holds {bytes} bytes for {} trees of height {}, past \
                      {cap_w0}. Lower n_trees or height, or raise max_state_bytes.",

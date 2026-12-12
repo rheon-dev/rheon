@@ -638,6 +638,9 @@ impl RunConfig {
         } else {
             Bank::new(self.specs.clone())?
         };
+        // And each group's cap against the run's total, as the run holds
+        // them when it opens the bank (`Bank::set_max_total_bytes`).
+        bank.check_caps_within(self.max_total_bytes)?;
         // And what the bank refuses at the first chunk of a run that keeps
         // its predictions, a formula target's embargo short of its window:
         // the dry run passed it and the run then refused it (task 154).

@@ -110,8 +110,9 @@ def test_refusals():
         _spec(n_estimators=0)
     with pytest.raises(ValueError, match="max_nodes"):
         _spec(max_nodes=0)
-    with pytest.raises(ValueError, match="max_state_bytes"):
-        _spec(max_state_bytes=64 * 1024 * 1024 + 1)
+    _spec(max_state_bytes=64 * 1024 * 1024 + 1)
+    with pytest.raises(ValueError, match="Raise max_total_bytes"):
+        rp.ModelBank([_spec(max_state_bytes=(1 << 30) + 1)])
     with pytest.raises(ValueError, match="emit_se_coef"):
         _spec(emit_se_coef=True)
 

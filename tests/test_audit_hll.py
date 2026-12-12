@@ -430,10 +430,6 @@ class TestInvariantsMergeSaveAndCaps:
                 "max_state_bytes must be above 0",
             ),
             (
-                {"distinct_precision": 8, "max_state_bytes": (64 << 20) + 1},
-                "max_state_bytes may be at most",
-            ),
-            (
                 {"distinct_precision": 12, "max_state_bytes": 10_000},
                 "max_state_bytes of 10000",
             ),
@@ -446,6 +442,15 @@ class TestInvariantsMergeSaveAndCaps:
     def test_spec_refusals(self, kw: dict, match: str):
         with pytest.raises(ValueError, match=match):
             rp.spec.audit("au", columns=["x"], **kw)
+
+    def test_a_cap_is_held_to_the_banks_total(self):
+        # Past 64 MiB a cap is taken; past the total, 1 GiB where none is
+        # set, the bank refuses it in the total's words, and inf lifts it.
+        rp.ModelBank([rp.spec.audit("au", columns=["x"], max_state_bytes=(64 << 20) + 1)])
+        big = rp.spec.audit("au", columns=["x"], max_state_bytes=(1 << 30) + 1)
+        with pytest.raises(ValueError, match="Raise max_total_bytes to at least 1073741825"):
+            rp.ModelBank([big])
+        rp.ModelBank([big], max_total_bytes=float("inf"))
 
     def test_runtime_max_state_bytes_warns_and_refuses_cleanly(self):
         # 1 col, distinct_cap=16 (base 5,760) + p=8 sliding clock (registers

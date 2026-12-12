@@ -292,14 +292,6 @@ pub(super) fn stl_def(
     let cap = params
         .max_state_bytes
         .unwrap_or(crate::windows::PROFILE_STATE_BYTES);
-    let ceiling = crate::windows::PROFILE_STATE_BYTES_CEILING;
-    if cap > ceiling {
-        return Err(format!(
-            "{WHO}: {f}: {name}'s max_state_bytes is {cap}, past the most a window operator \
-             may hold, {ceiling}. Give max_state_bytes of at most {ceiling}."
-        )
-        .into());
-    }
     let def = StlDef {
         seasons: params.seasons.clone(),
         iterate: params.iterate,

@@ -429,7 +429,7 @@ classed right, out-of-sample: 0.994
 
 #### Notes
 
-**Memory cap and leaf observer management.** `max_state_bytes` defaults to `256 KB` (ceiling `64 MiB`). Splits pause whenever the tree structure alone would exceed the cap. After every split—and every `ceil(grace_period) * max(1, active_leaves)` learned rows while capped—eligible leaves rank by majority-class error weight (`total - max(counts)`). Only the highest-promise leaves keep Gaussian observers within the remaining budget. Leaves stopped by `max_share_to_split` or a winning null split stay permanently inactive. Cap-deactivated leaves keep stepping class counts and reactivate with fresh observers if their promise rises back into budget.
+**Memory cap and leaf observer management.** `max_state_bytes` defaults to `256 KB` (at most `max_total_bytes`). Splits pause whenever the tree structure alone would exceed the cap. After every split—and every `ceil(grace_period) * max(1, active_leaves)` learned rows while capped—eligible leaves rank by majority-class error weight (`total - max(counts)`). Only the highest-promise leaves keep Gaussian observers within the remaining budget. Leaves stopped by `max_share_to_split` or a winning null split stay permanently inactive. Cap-deactivated leaves keep stepping class counts and reactivate with fresh observers if their promise rises back into budget.
 
 ### `amf_classifier` — aggregated Mondrian forest classification
 
@@ -494,7 +494,7 @@ log-loss: 0.262
 
 #### Notes
 
-**The cap.** A tree at its node budget stops cutting and goes on learning in the nodes it has; a bank loaded under a smaller cap prunes each tree to the nodes nearest its root that fit. At the 64 MiB ceiling, over 30 seeds of 1,500 rows, its accuracy and log-loss were river's `AMFClassifier`'s to 0.001 (0.824 against 0.823, 0.410 against 0.409). The cuts' rate is the features' raw extent, so give features of comparable spread.
+**The cap.** A tree at its node budget stops cutting and goes on learning in the nodes it has; a bank loaded under a smaller cap prunes each tree to the nodes nearest its root that fit. At a cap of 64 MiB, over 30 seeds of 1,500 rows, its accuracy and log-loss were river's `AMFClassifier`'s to 0.001 (0.824 against 0.823, 0.410 against 0.409). The cuts' rate is the features' raw extent, so give features of comparable spread.
 
 ## Where to go next
 

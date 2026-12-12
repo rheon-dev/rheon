@@ -157,3 +157,61 @@ def test_a_copy_keeps_max_total_bytes() -> None:
     free = rp.ModelBank([_spec()], max_total_bytes=float("inf"))
     for twin in (copy.deepcopy(free), pickle.loads(pickle.dumps(free))):
         assert twin.fit_predict(_groups(3)).height == 3
+
+
+_GIB = 1 << 30
+
+
+def _capped(cap: int) -> dict:
+    return rp.spec.ewridge(
+        "r",
+        targets=["y"],
+        features=["x"],
+        half_life=50.0,
+        group="g",
+        emit_robust_se=True,
+        max_state_bytes=cap,
+    )
+
+
+def test_a_groups_cap_is_bounded_by_the_total_alone() -> None:
+    """A group's ``max_state_bytes`` has no ceiling of its own: one group
+    cannot hold more than every group together, so the run's
+    ``max_total_bytes`` bounds it -- 1 GiB where none is set, none under
+    ``inf`` -- and a caller who raises the total raises it. Each side of
+    each bound, on the bank, its load, and the query."""
+    rp.ModelBank([_capped((64 << 20) + 1)]).fit_predict(_groups(3))
+    rp.ModelBank([_capped(_GIB)])
+    with pytest.raises(ValueError, match=r"above max_total_bytes of 1073741824 \(1 GiB\)"):
+        rp.ModelBank([_capped(_GIB + 1)])
+    rp.ModelBank([_capped(_GIB + 1)], max_total_bytes=_GIB + 1)
+    with pytest.raises(ValueError, match="Raise max_total_bytes to at least 1073741825"):
+        rp.ModelBank([_capped(_GIB + 1)], max_total_bytes=_GIB)
+    bank = rp.ModelBank([_capped(_GIB + 1)], max_total_bytes=float("inf"))
+    assert bank.fit_predict(_groups(3)).height == 3
+    saved = bank.save_bytes()
+    with pytest.raises(ValueError, match="Raise max_total_bytes"):
+        rp.ModelBank.load_bytes(saved)
+    rp.ModelBank.load_bytes(saved, max_total_bytes=float("inf"))
+    lf = _groups(3).lazy()
+    with pytest.raises(_REFUSAL, match="Raise max_total_bytes"):
+        lf.rheon.fit_predict([_capped(_GIB + 1)]).collect()
+    out = lf.rheon.fit_predict([_capped(_GIB + 1)], max_total_bytes=float("inf")).collect()
+    assert out.height == 3
+
+
+def test_an_operators_cap_is_bounded_by_the_runs_total() -> None:
+    """``with_windows``' operators take a ``max_state_bytes`` past 64 MiB, and
+    past the run's total only where ``max_total_bytes`` holds it."""
+    df = pl.DataFrame({"t": [0.0, 1.0, 2.0], "x": [1.0, 2.0, 3.0]})
+
+    def run(cap: int, total: float | None) -> pl.DataFrame:
+        op = rp.ops.rolling_max("x", window_size=2.0, max_state_bytes=cap)
+        return rp.stream.with_windows(
+            df.lazy(), m=op, clock="t", gap_cap=10.0, max_total_bytes=total
+        ).collect()
+
+    assert run((64 << 20) + 1, None).height == 3
+    with pytest.raises(_REFUSAL, match="Raise max_total_bytes"):
+        run(_GIB + 1, None)
+    assert run(_GIB + 1, float("inf")).height == 3

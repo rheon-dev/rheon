@@ -22,7 +22,7 @@ use serde::{Deserialize, Serialize};
 use crate::arf::{
     ArfMaxFeatures, DEFAULT_ARF_ADWIN_MAX_WIDTH, arf_adwin_bytes, arf_adwin_cfg, validate_detectors,
 };
-use crate::clock_span::{DEFAULT_STATE_BYTES, STATE_BYTES_CEILING, check_max_state_bytes};
+use crate::clock_span::{DEFAULT_STATE_BYTES, check_max_state_bytes};
 use crate::drift::{Adwin, AdwinRange};
 use crate::hoeffding_tree_classifier::observer::{GAUSSIAN_OBS_BYTES, GaussianObs, split_merit};
 use crate::hoeffding_tree_classifier::{LeafPrediction, SplitCriterion};
@@ -92,7 +92,7 @@ pub struct ArfClassifierCfg {
     pub max_depth: Option<usize>,
     /// Minimum accumulated labeled weight before predicting (`>= 0`; default `0.0`).
     pub min_weight: f64,
-    /// Per-group packed state cap in bytes (`None` = 256 KiB; max 64 MiB).
+    /// Per-group packed state cap in bytes (`None` = 256 KiB; at most the run's max_total_bytes).
     pub max_state_bytes: Option<u64>,
     /// Philox RNG seed (default `0`).
     pub seed: u64,
@@ -335,7 +335,7 @@ impl ArfClassifierCfg {
         {
             let need = self.min_state_bytes();
             let cap = self.cap();
-            if cap <= STATE_BYTES_CEILING && need > cap {
+            if need > cap {
                 no.refuse(format!(
                     "{k_name}: {} trees with {} features and {} classes need {need} bytes, past \
                      max_state_bytes ({cap}). Raise max_state_bytes to at least {need} or use \

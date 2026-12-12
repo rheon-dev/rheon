@@ -801,7 +801,7 @@ fn the_state_is_bounded_by_its_settings() {
     f.max_state_bytes = Some(1 << 20);
     assert!(Garch::new(f.clone()).is_ok());
     f.max_state_bytes = Some((64 << 20) + 1);
-    assert!(Garch::new(f).unwrap_err().contains("at most 67108864"));
+    assert!(Garch::new(f).is_ok(), "a cap past 64 MiB is the user's");
     // the state holds what the formula says, after the start and before
     let ys = gjr_series([0.05, 0.08, 0.0, 0.9], 9000, 19, 1.0);
     let mut m = Garch::new(cfg(GarchVol::Figarch, GarchDist::Normal)).unwrap();

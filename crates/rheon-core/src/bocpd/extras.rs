@@ -3,7 +3,7 @@
 //! - Negative-binomial run-length hazard (`nb_hazard: Option<(usize, f64)>`).
 //! - Known-variance normal emission (`obs_var: Option<Vec<f64>>`).
 //! - Runtime per-group state byte cap (`max_state_bytes: Option<u64>`, default
-//!   256 KiB, ceiling 64 MiB).
+//!   256 KiB, at most the run's max_total_bytes).
 //! - Known-variance predictive log-density and posterior mean helpers.
 //! - Suffix-trimmed `Serialize` for [`super::BocpdCfg`] and [`super::Bocpd`]
 //!   preserving pre-existing fixture bytes. Its no-holes rule once kept the
@@ -27,7 +27,7 @@ pub struct BocpdCfgExtras {
     /// Known observation variance per feature (`len == 1` or `len == d`),
     /// positive and finite; active under `BocpdEmission::KnownVariance`.
     pub obs_var: Option<Vec<f64>>,
-    /// Per-group byte cap for live runs (default 256 KiB, ceiling 64 MiB).
+    /// Per-group byte cap for live runs (default 256 KiB, at most the run's max_total_bytes).
     pub max_state_bytes: Option<u64>,
 }
 

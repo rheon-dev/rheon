@@ -1573,9 +1573,12 @@ class LazyFrameRheonNamespace:
             spec, whose count is the data's. ``None``, the default, is 1 GiB,
             said in a warning at half of it and at it and not refused;
             ``float("inf")`` is no bound. Set, the chunk that would take the
-            bank past it is refused, and the run stops with that error. A
-            bank given as ``load_state`` takes the one given here, since the
-            total is not saved with the state.
+            bank past it is refused, and the run stops with that error. It
+            bounds each spec's ``max_state_bytes`` too: a cap above it, or
+            above 1 GiB where it is ``None``, is refused before a row is
+            read, so a group given more than 1 GiB needs a total that holds
+            it. A bank given as ``load_state`` takes the one given here,
+            since the total is not saved with the state.
 
         .. rubric:: Returns
 

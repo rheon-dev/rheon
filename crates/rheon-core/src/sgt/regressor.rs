@@ -62,7 +62,7 @@ pub struct SgtRegressorCfg {
     /// Minimum accumulated labeled weight per target before predicting (`>= 0`;
     /// default `0.0`).
     pub min_weight: f64,
-    /// Per-group packed state cap in bytes (`None` = 256 KiB; max 64 MiB).
+    /// Per-group packed state cap in bytes (`None` = 256 KiB; at most the run's max_total_bytes).
     pub max_state_bytes: Option<u64>,
 }
 

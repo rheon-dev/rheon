@@ -18,7 +18,7 @@
 
 use std::cell::Cell;
 
-use crate::STATE_BYTES_CEILING;
+use crate::clock_span::total_too;
 
 /// Before the first word of a phrase written under a share. A private-use
 /// character no refusal otherwise holds.
@@ -110,29 +110,22 @@ enum Lead {
 }
 
 fn raise(lead: Lead, need: u64) -> String {
-    let plain = |n: u64| match lead {
-        Lead::Sentence => format!("Raise max_state_bytes to at least {n}"),
-        Lead::Clause => format!("raise max_state_bytes to at least {n}"),
-        Lead::OrMore => format!("Raise max_state_bytes to {n} or more"),
+    // A raise is always a remedy: a group's cap is bounded only by the
+    // run's max_total_bytes, which the caller may raise too (named where
+    // the floor is past the default total).
+    let plain = |n: u64| {
+        let too = total_too(n);
+        match lead {
+            Lead::Sentence => format!("Raise max_state_bytes to at least {n}{too}"),
+            Lead::Clause => format!("raise max_state_bytes to at least {n}{too}"),
+            Lead::OrMore => format!("Raise max_state_bytes to {n} or more{too}"),
+        }
     };
     let Some(s) = share() else {
         return plain(need);
     };
     let total = need.saturating_mul(s.shares).saturating_add(s.settings);
-    if total <= STATE_BYTES_CEILING {
-        return format!("{MARK}{}", plain(total));
-    }
-    // A raise above the ceiling is no remedy: the part is to shrink.
-    match lead {
-        Lead::Clause => format!(
-            "{MARK}reduce this part's size (raising max_state_bytes would need at least \
-             {total} bytes, above the {STATE_BYTES_CEILING} (64 MiB) limit)"
-        ),
-        Lead::Sentence | Lead::OrMore => format!(
-            "{MARK}This layout needs at least {total} bytes of max_state_bytes in all (above \
-             the {STATE_BYTES_CEILING} (64 MiB) limit); reduce this part's size"
-        ),
-    }
+    format!("{MARK}{}", plain(total))
 }
 
 /// `Raise max_state_bytes to at least {need}`, the group's total under a share.
@@ -182,9 +175,25 @@ mod tests {
             raise_or_more(40),
             format!("{MARK}Raise max_state_bytes to 180 or more")
         );
-        let big = STATE_BYTES_CEILING;
-        assert!(raise_at_least_clause(big).starts_with(&format!("{MARK}reduce this part's size")));
-        assert!(raise_at_least(big).starts_with(&format!("{MARK}This layout needs at least")));
+        // Past the 64 MiB a group was once held to, the raise is still
+        // named; past the default total, the total is named with it.
+        let big = 64 << 20;
+        assert_eq!(
+            raise_at_least_clause(big),
+            format!("{MARK}raise max_state_bytes to at least 134217828")
+        );
+        let huge = crate::DEFAULT_TOTAL_BYTES;
+        let words = raise_at_least(huge);
+        assert!(
+            words.starts_with(&format!(
+                "{MARK}Raise max_state_bytes to at least 2147483748"
+            )),
+            "{words}"
+        );
+        assert!(
+            words.contains("with max_total_bytes at least 2147483748"),
+            "{words}"
+        );
         drop(g);
         assert_eq!(cap_of(13), "max_state_bytes of 13");
     }

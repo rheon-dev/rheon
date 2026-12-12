@@ -653,3 +653,27 @@ fn the_row_forms_state_is_held_to_the_ceiling() {
         assert!(CorrChange::new(small).is_ok(), "{kind:?}");
     }
 }
+
+/// Both sides of the row form's 64 MiB, and a `max_state_bytes` written
+/// above it raises it (PLAN 700): `8 * 10` bytes a row, so 838,860 rows
+/// are under 64 MiB and 838,861 over.
+#[test]
+fn the_row_forms_bound_is_raised_by_a_written_cap() {
+    let at = |rows: usize, cap: Option<u64>| CorrChangeCfg {
+        n_features: 10,
+        span_rows: rows,
+        monitor_rows: 100,
+        max_state_bytes: cap,
+        ..cfg(CorrChangeKind::Monitor)
+    };
+    assert!(super::check_new(&at(838_860, None)).is_ok());
+    let e = super::check_new(&at(838_861, None)).unwrap_err();
+    assert!(
+        e.contains("raise max_state_bytes to at least 67108880"),
+        "{e}"
+    );
+    assert!(super::check_new(&at(838_861, Some(67_108_880))).is_ok());
+    assert!(super::check_new(&at(838_861, Some(67_108_879))).is_err());
+    // A cap written below 64 MiB leaves the row form as it was.
+    assert!(super::check_new(&at(838_860, Some(1 << 10))).is_ok());
+}

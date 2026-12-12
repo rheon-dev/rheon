@@ -97,7 +97,7 @@ def vector_ar(
         refused when it is built, the refusal giving the bytes it needs.
         Default 256 KB, ``262144``, which takes up to 41 lags of 2 targets,
         15 of 5 and 7 of 10 (ten targets at ten lags need 462,088 bytes);
-        at most 64 MiB.
+        at most the bank's ``max_total_bytes``.
     ``select``
         Choose the order at every solve: ``"aic"``, ``"bic"``, ``"hqic"`` or
         ``"fpe"`` picks the ``q`` in ``0, ..., p`` whose lags ``1, ..., q``

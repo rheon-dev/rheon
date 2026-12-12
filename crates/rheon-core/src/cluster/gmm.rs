@@ -239,16 +239,10 @@ impl GmmCfg {
         let fixed = self.fixed_bytes();
         let need = self.rows_to_identify();
         let min_bytes = fixed.saturating_add(need.saturating_mul(self.row_bytes()));
-        // A cap above the ceiling is no remedy: the raise is named only
-        // where it is legal.
-        let raise = if min_bytes <= crate::STATE_BYTES_CEILING {
-            format!(
-                ", or {}",
-                crate::cap_words::raise_at_least_clause(min_bytes)
-            )
-        } else {
-            String::new()
-        };
+        let raise = format!(
+            ", or {}",
+            crate::cap_words::raise_at_least_clause(min_bytes)
+        );
         if fixed.saturating_add(self.row_bytes()) > self.max_state_bytes {
             return Err(format!(
                 "gmm: {} components of {} features hold {fixed} bytes in their parameters and \

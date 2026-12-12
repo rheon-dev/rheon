@@ -1670,7 +1670,7 @@ impl WindowsRun {
                         "{WHO}: a rolling window of {w} rows holds up to \
                          {rows} rows of {row} bytes each a group, {bytes} bytes, past \
                          max_state_bytes of {cap}. Shorten window_size, or raise \
-                         max_state_bytes (at most 64 MiB)."
+                         max_state_bytes."
                     )
                     .into());
                 }
@@ -1785,9 +1785,18 @@ impl WindowsRun {
     ///
     /// # Errors
     ///
-    /// A cap not above 0, or the groups a loaded state holds already past
-    /// it.
+    /// A cap not above 0, an operator's `max_state_bytes` above it (1 GiB
+    /// where it is not set), or the groups a loaded state holds already
+    /// past it.
     pub fn with_max_total_bytes(mut self, cap: Option<f64>) -> Result<Self, String> {
+        // A group's cap is bounded by the whole's (PLAN 700): no operator's
+        // max_state_bytes may be above the run's max_total_bytes.
+        rheon_core::check_cap_within_total(
+            WHO,
+            "an operator's max_state_bytes",
+            self.core.largest_cap(),
+            cap,
+        )?;
         let (groups, key_bytes) = self.core.group_keys_len();
         let bytes = (groups as u64)
             .saturating_mul(self.group_bytes(0))
@@ -3190,7 +3199,7 @@ impl WindowsRun {
             StateOf::Window => (
                 "the rows of one group's window",
                 "a window that holds twice as many rows will be refused",
-                "Raise max_state_bytes (at most 64 MiB), or shorten window_size.",
+                "Raise max_state_bytes, or shorten window_size.",
             ),
         };
         Some(format!(
@@ -3228,7 +3237,7 @@ impl WindowsRun {
                         polars_err!(ComputeError:
                             "{WHO}: {name} would hold {bytes} bytes for one group's window at row \
                              {} (counting from 0), past its max_state_bytes of {cap}. Shorten \
-                             window_size, or raise max_state_bytes (at most 64 MiB).",
+                             window_size, or raise max_state_bytes.",
                             row(seq)
                         )
                     }
@@ -3332,7 +3341,7 @@ impl WindowsRun {
                 "{WHO}: at row {} (counting from 0) a group's rolling window \
                  would hold {rows} rows of {row_bytes} bytes each, {} bytes, past max_state_bytes of \
                  {cap}. A window on a clock holds every row inside its span, so a burst of rows \
-                 fills it. Shorten window_size, or raise max_state_bytes (at most 64 MiB).",
+                 fills it. Shorten window_size, or raise max_state_bytes.",
                 row(seq),
                 rows * row_bytes
             ),

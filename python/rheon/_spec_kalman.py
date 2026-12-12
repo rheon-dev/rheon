@@ -241,7 +241,7 @@ def kalman(
         observation of one target, standardized, takes 345 bytes at 3
         coefficients, 1,649 at 11 (2,243 with ``emit_smoothed_se``) and
         25,449 at 51, its stamp included, so the default cap holds 759, 158
-        (116) and 10 observations in a span, and 64 MiB about 194,500,
+        (116) and 10 observations in a span, and a cap of 64 MiB about 194,500,
         40,700 (29,900) and 2,640.
         Refused under ``covariance_form="square_root"``.
     ``emit_smoothed_se``
@@ -250,12 +250,12 @@ def kalman(
         ``smooth_span``.
     ``max_state_bytes``
         The bytes a group's smoothers may hold in a state file, for every
-        target and every ``half_life`` of a grid: default 262144 (256 KB), at most 67108864
-        (64 MiB). The ring holds ``L`` slots of ``k ** 2`` numbers and more a
-        covariance, ``k`` the coefficients, so its size is known from the
-        settings, and a spec past the cap is refused before a row is read,
-        naming the bytes. One target with 21 coefficients and ``L = 100``
-        takes about 600 KB with the standard errors. Only with
+        target and every ``half_life`` of a grid: default 262144 (256 KB), at
+        most the bank's ``max_total_bytes``. The ring holds ``L`` slots of
+        ``k ** 2`` numbers and more a covariance, ``k`` the coefficients, so
+        its size is known from the settings, and a spec past the cap is refused
+        before a row is read, naming the bytes. One target with 21 coefficients
+        and ``L = 100`` takes about 600 KB with the standard errors. Only with
         ``smooth_lag``.
     ``family``
         The observation distribution: ``"gaussian"`` (the default),
@@ -480,8 +480,8 @@ def kalman(
       which ``emit_se_coef`` reports;
     - a ``smooth_lag`` of 0, ``emit_smoothed_se`` or ``max_state_bytes``
       without ``smooth_lag``, ``smooth_lag`` under
-      ``covariance_form="square_root"``, a ``max_state_bytes`` not above 0 or
-      above 64 MiB, and a smoother whose bytes pass ``max_state_bytes``;
+      ``covariance_form="square_root"``, a ``max_state_bytes`` not above 0, and
+      a smoother whose bytes pass ``max_state_bytes``;
     - an unsupported ``(family, link)`` pair, ``filter="linear"`` on a
       nonlinear observation, ``coef_half_life``, ``share_p`` or
       ``forecast_spans`` on a nonlinear observation, missing ``obs_var`` on

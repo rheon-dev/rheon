@@ -126,7 +126,7 @@ Control timestamp causality, peer weighting, peer subsets, and per-stamp memory 
 | `weight` | `None` (unit weight) | Column or element-wise expression weighting each row in `cross_mean`, `cross_std`, or `cross_quantile` (`0` excludes a row from the aggregate while still emitting to it). |
 | `where` (`cross_ref`) | required | Boolean predicate selecting the single reference group at each timestamp whose value is broadcast across all rows. |
 | `neighbors` | `None` (all groups) | List column naming each row's allowed peer group keys (for example, a stock's sector) to restrict the cross-section. |
-| `max_state_bytes` | `262144` (256 KiB) | Per-operator memory cap on buffered rows of an open `"right"` stamp (up to 64 MiB). |
+| `max_state_bytes` | `262144` (256 KiB) | Per-operator memory cap on buffered rows of an open `"right"` stamp (at most `max_total_bytes`). |
 | `group` (`.rheon.with_windows`) | `None` | Identifies each entity in the cross-section; required whenever a query includes any `cross_*` operator. |
 
 ## Check the result

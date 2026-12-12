@@ -482,7 +482,7 @@ fn the_buckets_collapse_at_the_cap_as_the_rows_go_in() {
     };
     let mut m = DdSketchModel::new(c.clone()).unwrap();
     let mut free = DdSketchModel::new(DdSketchModelCfg {
-        max_state_bytes: Some(crate::STATE_BYTES_CEILING),
+        max_state_bytes: Some(64 << 20),
         ..c
     })
     .unwrap();

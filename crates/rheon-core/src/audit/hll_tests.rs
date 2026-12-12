@@ -3,7 +3,7 @@
 
 use super::hll::{Hll, MAX_DISTINCT_PRECISION, MIN_DISTINCT_PRECISION, SlidingHll, splitmix64};
 use super::*;
-use crate::clock_span::{DEFAULT_STATE_BYTES, STATE_BYTES_CEILING};
+use crate::clock_span::DEFAULT_STATE_BYTES;
 
 fn hll_cfg(
     k: usize,
@@ -634,16 +634,18 @@ fn cfg_validation_refuses_bad_hll_options_and_over_cap_fixed_state() {
     ))
     .unwrap_err();
     assert!(err.contains("max_state_bytes"), "{err}");
-    let err = Audit::new(hll_cfg(
-        1,
-        Some(8),
-        None,
-        None,
-        WindowClosed::Right,
-        Some(STATE_BYTES_CEILING + 1),
-    ))
-    .unwrap_err();
-    assert!(err.contains("max_state_bytes"), "{err}");
+    // Past the 64 MiB a cap was once held to: taken (PLAN 700).
+    assert!(
+        Audit::new(hll_cfg(
+            1,
+            Some(8),
+            None,
+            None,
+            WindowClosed::Right,
+            Some((64 << 20) + 1),
+        ))
+        .is_ok()
+    );
     // Fixed bytes exceed cap (1 column at p=12 plain takes 13,696 B > 10,000 B).
     let err = Audit::new(hll_cfg(
         1,
@@ -1435,4 +1437,22 @@ fn clock_windows_on_one_temporal_clock_pool_to_the_union() {
     a.merge_pooled(&b).unwrap();
     assert_eq!(a.column(0).approx_distinct, None);
     assert_eq!(a.column(0).rows, 60);
+}
+
+/// `distinct_cap` is held to its own most, 2^16, where no `max_state_bytes`
+/// is written, and to the cap where one is (PLAN 700): past 2^16 under a
+/// cap that holds its 16 bytes a value, and refused one byte below.
+#[test]
+fn distinct_cap_past_its_most_is_held_to_a_written_cap() {
+    let at = |n: usize, cap: Option<u64>| AuditCfg {
+        distinct_cap: n,
+        ..hll_cfg(1, None, None, None, WindowClosed::Right, cap)
+    };
+    assert!(Audit::new(at(MAX_DISTINCT_CAP, None)).is_ok());
+    let e = Audit::new(at(MAX_DISTINCT_CAP + 1, None)).unwrap_err();
+    assert!(e.contains("distinct_cap must be from 1 to 65536"), "{e}");
+    let need = at(MAX_DISTINCT_CAP + 1, None).fixed_state_bytes();
+    assert!(Audit::new(at(MAX_DISTINCT_CAP + 1, Some(need))).is_ok());
+    let e = Audit::new(at(MAX_DISTINCT_CAP + 1, Some(need - 1))).unwrap_err();
+    assert!(e.contains("raise max_state_bytes"), "{e}");
 }

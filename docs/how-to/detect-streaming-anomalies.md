@@ -190,7 +190,7 @@ Both detectors forget through fixed-size windows rather than exponential decay, 
 | `n_trees` | `10` (`half_space_trees`), `40` (`random_cut_forest`) | Ensemble size. More trees reduce score variance across random splits while scaling work and state linearly. |
 | `tree_size` (`random_cut_forest`) | `256` (at least `2`) | Points held in each tree's FIFO sliding ring before evicting the oldest point. Larger rings retain longer history at higher memory cost. |
 | `shingle_size` (`random_cut_forest`) | `1` | Consecutive learned rows concatenated into each point vector. Values above `1` catch sequence anomalies and reset across `gap_cap` or session changes. |
-| `max_state_bytes` | `262144` (256 KiB; larger if default RCF needs it) | Per-group nominal state cap (up to 64 MiB). Increase it when requesting taller `half_space_trees` or wider shingled `random_cut_forest` ensembles. |
+| `max_state_bytes` | `262144` (256 KiB; larger if default RCF needs it) | Per-group nominal state cap (at most `max_total_bytes`). Increase it when requesting taller `half_space_trees` or wider shingled `random_cut_forest` ensembles. |
 | `min_weight` | `0.0` | Minimum `weight_sum` required before emitting scores. Set `min_weight` on `random_cut_forest` to withhold noisy scores while trees fill. |
 
 ## Check the result
@@ -203,7 +203,7 @@ Plant synthetic anomalies inside an empty region of your feature space (or a fla
 | `half_space_trees` `score` is null on the first rows (`below_warm_rows`) | No reference profile exists until the first `window_rows` positive-weight rows tumble | Wait past `window_rows` rows, or shorten `window_rows` |
 | `random_cut_forest` refuses a row weight | Trees count discrete points and accept only `0` or `1` weights | Drop fractional weights, binarize them to `0`/`1`, or switch to `half_space_trees` |
 | `random_cut_forest` emits nulls mid-stream (`below_warm_rows`) | With `shingle_size > 1`, a clock gap past `gap_cap` or a session change cleared the shingle buffer | Wait `shingle_size - 1` rows after breaks, or widen `gap_cap` if the gap was normal |
-| `ValueError` naming `max_state_bytes` | Chosen `n_trees`, `height`, `tree_size`, or `shingle_size` exceeds the per-group state budget | Increase `max_state_bytes` (up to 64 MiB) or trim tree depth, size, or count |
+| `ValueError` naming `max_state_bytes` | Chosen `n_trees`, `height`, `tree_size`, or `shingle_size` exceeds the per-group state budget | Increase `max_state_bytes` (at most `max_total_bytes`) or trim tree depth, size, or count |
 
 For a correlated Gaussian cloud where parametric Mahalanobis distance and `loglik` tuning fit best, switch to `ew_cov` in [Flag joint outliers](flag-joint-outliers.md) or `gmm` in [Cluster rows with a Gaussian mixture](cluster-with-a-gaussian-mixture.md).
 

@@ -240,8 +240,8 @@ fn the_total_cap_refuses_a_group_and_warns_at_half() {
 
 /// The caps are the caller's (review 584, P4b-15): a state saved under
 /// larger ones loads under smaller ones only where it fits them, refused in
-/// the caps' words, and a group's cap has the 64 MiB ceiling every group's
-/// has.
+/// the caps' words, and a group's cap is bounded by the total, which the
+/// caller raises (PLAN 700: a fixed 64 MiB went).
 #[test]
 fn a_loaded_state_is_held_to_the_caller_s_caps() {
     let df = frame(30, 2);
@@ -260,10 +260,28 @@ fn a_loaded_state_is_held_to_the_caller_s_caps() {
     tiny.max_state_bytes = 8;
     let e = Bars::load_bytes(&bytes, tiny, df.schema()).err().unwrap();
     assert!(e.contains("past max_state_bytes of 8"), "{e}");
+    // Past 64 MiB and at the total: taken; one byte past the total:
+    // refused in the total's words.
     let mut huge = c;
-    huge.max_state_bytes = rheon_core::STATE_BYTES_CEILING + 1;
+    huge.max_state_bytes = (64 << 20) + 1;
+    huge.max_total_bytes = 1 << 30;
+    assert!(Bars::new(huge.clone(), df.schema()).is_ok());
+    huge.max_state_bytes = 1 << 30;
+    assert!(Bars::new(huge.clone(), df.schema()).is_ok());
+    huge.max_state_bytes = (1 << 30) + 1;
+    let e = Bars::new(huge.clone(), df.schema()).err().unwrap();
+    assert!(e.contains("above max_total_bytes of 1073741824"), "{e}");
+    assert!(e.contains("Raise max_total_bytes"), "{e}");
+    huge.max_total_bytes = u64::MAX;
+    assert!(Bars::new(huge.clone(), df.schema()).is_ok());
+    // The default cap, always given, beside a total below it: taken, as it
+    // ran before; one byte past the default is held to the total.
+    huge.max_total_bytes = 100_000;
+    huge.max_state_bytes = rheon_core::DEFAULT_STATE_BYTES;
+    assert!(Bars::new(huge.clone(), df.schema()).is_ok());
+    huge.max_state_bytes = rheon_core::DEFAULT_STATE_BYTES + 1;
     let e = Bars::new(huge, df.schema()).err().unwrap();
-    assert!(e.contains("at most"), "{e}");
+    assert!(e.contains("above max_total_bytes of 100000"), "{e}");
 }
 
 #[test]

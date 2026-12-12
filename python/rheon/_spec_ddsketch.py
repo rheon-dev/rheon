@@ -99,7 +99,7 @@ def ddsketch(
         ``window_size`` the window's rows are its answer: a row whose ring
         would pass the cap with every sketch collapsed as far as it goes
         stops the run with an error naming the group. Default 256 KB,
-        ``262144``; at most 64 MiB.
+        ``262144``; at most the bank's ``max_total_bytes``.
 
     .. rubric:: Output
 
@@ -138,7 +138,7 @@ def ddsketch(
     windows together, ``closed="both"`` without ``window_size``, a finite
     ``half_life`` or a ``lam`` below 1 beside a window, a ``window_rows``
     ring past
-    ``max_state_bytes``, or a ``max_state_bytes`` of 0 or past 64 MiB.
+    ``max_state_bytes``, or a ``max_state_bytes`` of 0.
     ``fit_predict`` raises when a group's ``window_size`` ring would pass
     ``max_state_bytes``.
 
