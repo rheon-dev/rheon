@@ -366,8 +366,15 @@ def nearest(
 
     **The result is positive semidefinite only to** ``tol``. The iteration
     converges to the boundary of the cone, so the smallest eigenvalue can
-    be a small negative number of the order of ``tol``. Tighten ``tol`` if
-    that matters: clipping it here would break the unit diagonal again.
+    be a small negative number of the order of ``tol``: on 8 x 8 matrices at
+    ``tol=1e-10`` it was between -2e-11 and -3e-10, and a Cholesky
+    factorization of the result failed on every one of 50. A smaller ``tol``
+    shrinks the number but leaves it negative. Clipping the eigenvalues of the
+    result at 0 and rescaling it by its diagonal, ``D^-1/2 V (L)_+ V' D^-1/2``
+    for ``V L V' = Y`` and ``D`` the diagonal of ``V (L)_+ V'``, gives a unit
+    diagonal and a smallest eigenvalue of rounding's size (no lower than -6e-16
+    on those 50), and a ridge of 1e-12 on that makes it factor, as a
+    semidefinite matrix on the cone's boundary is singular.
     """
     np = _np()
     # A Gram is read without its intercept, and a constant feature refused
@@ -469,8 +476,8 @@ def nearest(
     # It is PSD only to `tol` -- the iteration converges to the boundary of
     # the cone, and how close is what `tol` buys -- so its smallest
     # eigenvalue can be a small negative number of that order. The
-    # docstring says so; clipping it here would break the unit diagonal
-    # again, and the caller who needs strict PSD wants a smaller `tol`.
+    # docstring says so, with the clip and rescale a caller who needs a
+    # factorization applies; a smaller `tol` does not give one.
     out = y
     diff = root[:, None] * (x - out) * root[None, :]
     return out, float(np.linalg.norm(diff, "fro")), iters

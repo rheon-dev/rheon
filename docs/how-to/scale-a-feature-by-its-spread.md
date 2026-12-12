@@ -14,7 +14,7 @@ Make sure you have the library and a clocked stream ready:
 
 **Fit on streaming z-scores whenever the target tracks a feature relative to its current volatility.** A raw-feature slope stays in raw units across calm and volatile stretches alike, whereas a z-score slope measures the target's change per standard deviation of the feature at that point in the stream.
 
-1. **Compute each feature's z-score with `rp.ops.ewm_mean` and `rp.ops.ewm_std` inside `.rheon.with_windows`** ([`rp.stream.with_windows`](https://rheon-dev.github.io/rheon/stream.html#rheon.polars.stream.with_windows)) before the [model bank](../GLOSSARY.md#the-model-bank-and-what-it-reads): `(x − rp.ops.ewm_mean(x)) / rp.ops.ewm_std(x)`. Give both [window operators](../GLOSSARY.md#fitting-a-model) the same `half_life` in clock units ([Make features that look back over the stream](make-window-features.md)).
+1. **Compute each feature's z-score with `rp.ops.ewm_mean` and `rp.ops.ewm_std` inside `.rheon.with_windows`** ([`rp.stream.with_windows`](https://rheon-dev.github.io/rheon/stream.html#rheon.polars.stream.with_windows)) before the [model bank](../GLOSSARY.md#the-model-bank-and-what-it-reads): `(x − rp.ops.ewm_mean(x, closed="left")) / rp.ops.ewm_std(x, closed="left")`. `closed="left"` compares each row with the rows before it, as a prediction is, so a row that is far out reads as far out. With the default `closed="right"` the row is in its own mean and spread, which caps its score. On one-second rows with a half-life of 30 minutes, a row 10 units from the mean of earlier rows whose spread is 1 reads 2.7 after a 299-second pause. Give both [window operators](../GLOSSARY.md#fitting-a-model) the same `half_life` in clock units ([Make features that look back over the stream](make-window-features.md)).
 2. **Pass the z-score columns in `features`** using the same clock settings as `.rheon.with_windows`.
 3. **Run the query.** Every fitted slope is now expressed per current standard deviation of its feature.
 
@@ -24,9 +24,10 @@ Because the true relationship in `ticks.parquet` ([Example data](../EXAMPLE-DATA
 # Compute streaming z-scores and spreads, then fit a ridge regression on the z-scores.
 row_clock = dict(clock="t", gap_cap=10.0)                # shared clock (t steps by 1 per row)
 spread = dict(half_life=100.0)                           # decay half-life for both mean and spread
+before = dict(spread, closed="left")                     # read the rows before this one, as a prediction does
 zscored = pl.scan_parquet("ticks.parquet").rheon.with_windows(
-    z_x0=(pl.col("x0") - rp.ops.ewm_mean("x0", **spread)) / rp.ops.ewm_std("x0", **spread),   # x0 z-score
-    z_x1=(pl.col("x1") - rp.ops.ewm_mean("x1", **spread)) / rp.ops.ewm_std("x1", **spread),
+    z_x0=(pl.col("x0") - rp.ops.ewm_mean("x0", **before)) / rp.ops.ewm_std("x0", **before),   # x0 z-score
+    z_x1=(pl.col("x1") - rp.ops.ewm_mean("x1", **before)) / rp.ops.ewm_std("x1", **before),
     sd_x0=rp.ops.ewm_std("x0", **spread), sd_x1=rp.ops.ewm_std("x1", **spread),
     **row_clock,
 )
@@ -44,7 +45,7 @@ print(f"per standard deviation: z_x0 {b0:.2f} (truth 2 x {last['sd_x0']:.2f} = {
 
 ```text
 rp.ops.ewm_std against Polars' ewm_std: largest difference 0.000000000000
-per standard deviation: z_x0 1.81 (truth 2 x 0.95 = 1.90), z_x1 -0.92 (truth -1 x 0.98 = -0.98)
+per standard deviation: z_x0 1.76 (truth 2 x 0.95 = 1.90), z_x1 -0.90 (truth -1 x 0.98 = -0.98)
 ```
 
 ## Key parameters
@@ -85,10 +86,10 @@ When you want raw-unit slopes with a scale-invariant ridge penalty rather than v
 
 | model | next minute, raw | next minute, z-scores | next five minutes, raw | next five minutes, z-scores |
 |---|---|---|---|---|
-| `ewridge`, at its default solve cadence | -0.0148 | -0.0096 | -0.0521 | -0.0262 |
-| `ewridge`, solved every row | -0.0647 | -0.0412 | -0.1113 | -0.0474 |
-| `rls` | -0.0644 | -0.0412 | -0.1108 | -0.0475 |
-| `kalman` | -0.0699 | -0.0455 | -0.1005 | -0.0427 |
+| `ewridge`, at its default solve cadence | -0.0148 | -0.0111 | -0.0521 | -0.0390 |
+| `ewridge`, solved every row | -0.0647 | -0.0503 | -0.1113 | -0.0531 |
+| `rls` | -0.0644 | -0.0503 | -0.1108 | -0.0531 |
+| `kalman` | -0.0699 | -0.0556 | -0.1005 | -0.0479 |
 
 ## Next steps
 

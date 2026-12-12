@@ -41,12 +41,14 @@ def ahead(k: int) -> pl.Expr:
 
 
 def zscores(df: pl.DataFrame, feats: list[str]) -> pl.DataFrame:
-    """Each feature in units of its current spread, ``(x - ewm_mean(x)) /
-    ewm_std(x)`` at the models' half-life, as columns ``z_<name>``: the
+    """Each feature in units of its current spread,
+    ``(x - ewm_mean(x, closed="left")) / ewm_std(x, closed="left")`` at the
+    models' half-life, as columns ``z_<name>``: the
     per-standard-deviation recipe (README, *Features in units of their
     spread*). Streaming window operators, so nothing looks ahead."""
     z = {
-        f"z_{f}": (pl.col(f) - rp.ops.ewm_mean(f, half_life=HL)) / rp.ops.ewm_std(f, half_life=HL)
+        f"z_{f}": (pl.col(f) - rp.ops.ewm_mean(f, half_life=HL, closed="left"))
+        / rp.ops.ewm_std(f, half_life=HL, closed="left")
         for f in feats
     }
     return rp.stream.with_windows(df, **z)
@@ -65,7 +67,7 @@ def load(rows: int) -> tuple[pl.DataFrame, str, list[str], list[str], dict[str, 
             seed=1234, n_groups=1, n_rows=rows or 5000, k=4, n_targets=2, null_frac=0.0
         )
         feats = ["x0", "x1", "x2", "x3"]
-        df = zscores(df, feats).drop_nulls([f"z_{f}" for f in feats])
+        df = zscores(df, feats).slice(1)
         # The synthetic targets are of their own row: nothing to wait for.
         return df, "synthetic (offline fallback)", feats, ["y0", "y1"], {"y0": None, "y1": None}
 
@@ -93,9 +95,11 @@ def load(rows: int) -> tuple[pl.DataFrame, str, list[str], list[str], dict[str, 
         .drop_nulls([*feats, *HORIZONS])
         .with_columns(group=pl.lit("BTCUSDT"))
     )
-    # The z-scores' first row has one value and no spread: null, dropped,
-    # so every section reads the same rows.
-    df = zscores(df, feats).drop_nulls([f"z_{f}" for f in feats])
+    # The z-scores' first row has no row before it: null, dropped, so every
+    # section reads the same rows. The second has one row before it, and no
+    # spread: its z-scores are null, and the z-scored models learn nothing
+    # from it, as for any row with a null feature.
+    df = zscores(df, feats).slice(1)
     embargo: dict[str, float | None] = {t: float(k) for t, k in HORIZONS.items()}
     return df, source, feats, list(HORIZONS), embargo
 
@@ -222,7 +226,8 @@ def main() -> None:
         "with `standardize=True`, so section 1's default schedule is section 2's `std` row |\n"
         "| **the features** | `x0` the row's log return, `x1` the last five's sum, `x2` and `x3` "
         "volume and trade count against their last 60 rows' mean and spread; section 6 also "
-        "runs each as a z-score, `(x - rp.ops.ewm_mean(x)) / rp.ops.ewm_std(x)` at the same "
+        'runs each as a z-score, `(x - rp.ops.ewm_mean(x, closed="left")) / '
+        'rp.ops.ewm_std(x, closed="left")` at the same '
         "half-life |\n"
         "| **the scores** | from `rp.eval.compare_specs`: `n` the rows scored, `r2` the "
         "out-of-sample R² against the target's mean over those rows, `ic` the correlation of "
@@ -474,12 +479,14 @@ def main() -> None:
         "The models of section 5 on the raw features and on each feature in units of its "
         "current spread, as [Scale a feature by its spread]"
         "(how-to/scale-a-feature-by-its-spread.md) makes it,"
-        f" `(x - rp.ops.ewm_mean(x, half_life={HL:g})) / "
-        f"rp.ops.ewm_std(x, half_life={HL:g})`, computed as columns by "
+        f' `(x - rp.ops.ewm_mean(x, half_life={HL:g}, closed="left")) / '
+        f'rp.ops.ewm_std(x, half_life={HL:g}, closed="left")`, computed as columns by '
         "`rp.stream.with_windows`. A z-scored feature's coefficient is a response per "
         "standard deviation of the feature as it is now, where a raw one is per unit. "
         "A z-scored feature fits better where the target moves with the feature relative "
-        "to its volatility. The same rows, embargoes and memory as section 5.\n\n"
+        "to its volatility. Each row is scored against the rows before it, so the second row has "
+        "no spread yet and the z-scored models learn nothing from it: one row fewer than the raw "
+        "ones. The same embargoes and memory as section 5.\n\n"
         + table(res, ["spec", "target", "features", "n", "r2", "ic", "mse"])
         + f"\n\n**Result:** the z-scored features score a lower MSE than the raw ones in "
         f"{better} of {paired.height} pairs of a model and a target. No default rides on "

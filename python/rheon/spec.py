@@ -1286,14 +1286,15 @@ The diagnostics add, per slot:
        is times the studentized residuals': ``f = (1 + 2 B / G) / phi``,
        Bartlett's weights on the lag products over twice the horizon in
        lags, ``B``, over the same terms' lag 0, ``G``, of the terms less
-       their projection on the CUSUM's weights, kept at four times the
+       their least squares on a level and the CUSUM's weights, kept at four times the
        breaks' memory and divided by its exact mean on independent terms,
-       ``phi``. It cannot fall to 0, and a level shift does not raise it.
+       ``phi``. It cannot fall to 0, lies in ``(0, (L + 1) / phi]`` for ``L`` lags,
+       and a level shift does not raise it.
        The CUSUMs are then read through Student's t, and ``break_wald``
        through ``F(k, nu)`` onto ``chi2(k)``'s scale, at the factor's Kish
        size ``nu = phi N**2 / (2 Q)``, so a young factor reads as little
-       evidence. On quiet streams ``|cusum| > 1.96`` held 4.0-5.5% with no
-       overlap and 4.1-6.9% under one; on a five-row look-ahead target
+       evidence. On quiet streams ``|cusum| > 1.96`` held 4.6-5.5% with no
+       overlap and 4.7-6.9% under one; on a five-row look-ahead target
        against persistent features the CUSUMs passed their 5% values on 8%
        of rows and ``break_wald`` on 2.5-6.2%, where the plain forms passed
        on 33-65%.

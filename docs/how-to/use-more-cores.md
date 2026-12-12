@@ -76,6 +76,8 @@ the same output either way: True
 1. **Pass an explicit integer `threads=n`** to use a pool of `n` threads. Banks requesting the same count share one pool (freed when the last bank drops), and matching the default pool size reuses the shared default pool.
 2. **Leave `threads=None` (default)** to use the process-wide shared pool: one thread per core unless `RHEON_MAX_THREADS` overrides it.
 
+On a machine with many cores, cap the threads where memory is committed when it is reserved. Each thread that runs a large matrix product keeps a packing buffer of twice the processor's last-level cache (its L3) for as long as the thread lives. That is `threads x 2 x L3` in all: with a 260 MiB L3 it is 520 MiB a thread, 33 GiB at 64 threads. Linux and macOS back only the pages a product touches, so resident memory is unaffected. Windows commits the buffer whole, as does Linux under strict overcommit (`vm.overcommit_memory = 2`) or an address-space limit. There, set `RHEON_MAX_THREADS` or pass `threads=n` so that `n x 2 x L3` fits the memory you can commit, and note that each distinct `threads=` count alive at once is another pool with its own buffers.
+
 Thread count is not saved in state files, and neither outputs nor saved state bytes depend on it. Values below `1`, above `1024` (or the host core count if larger), floats, and bools are refused (`None` — not `0` — requests the default pool).
 
 **Two environment variables configure the default pools independently:**

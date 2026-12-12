@@ -151,7 +151,7 @@ Measured on this Mac against scikit-learn 1.9.1 and scipy 1.18.1:
    times slower a refit. *Recommendation*: unfused, as built.
 5. **The bound past the cap.** Built: the refusal every data-sized state
    keeps. A continuous score under a decay with no window grows one point a
-   row until the cap (about 8,000 distinct scores at 256 KB), so such a
+   row until the cap (about 6,553 distinct scores at 256 KB, 40 bytes a point), so such a
    stream must round the score in the query (`pl.col("score").round(3)`
    bounds it at 1,001 points, and the fit is then exactly scikit-learn's on
    the rounded score) or take a window. The alternative is a **block-merge
@@ -172,7 +172,7 @@ Measured on this Mac against scikit-learn 1.9.1 and scipy 1.18.1:
 ## Since: the fit repaired by blocks (PLAN 586 C4, 2026-12-07)
 
 Question 3 reopened by 586's profile (P13: `O(m)` a row, 1.67 ns a distinct
-value, 10 us at the cap's 6,000 values, `pava` 69% and `memmove` 25% of the
+value, 10 us at 6,000 values, near the cap's 6,553, `pava` 69% and `memmove` 25% of the
 row) and the user's approval of C4. Built in `crates/rheon-core/src/isotonic/blocks.rs`:
 
 - **The repair.** The fit is kept as its blocks (first row, `W`, `S`),

@@ -5168,8 +5168,20 @@ def diebold_mariano(
         ``lags=2h`` rejected at 5% on 6% of streams of 20,000 rows, 7% of
         streams of 2,000 and 9% to 15% of streams of 200, where ``h - 1``
         rejected on 8% to 9%, 9% to 10% and 10% to 13%. On short keys no
-        number of lags holds 5%: read a p-value near 0.05 there as weaker
-        evidence than it says.
+        number of lags holds 5% against the normal law, which is the law of
+        a variance known exactly: read a p-value near 0.05 there as weaker
+        evidence than it says. A variance over ``L`` lags is itself random,
+        so the statistic has heavier tails than the normal's, the more so
+        the larger ``L`` is against the rows ``n``. Kiefer and Vogelsang's
+        fixed-b critical value for a two-sided test at 5%, ``1.96 + 2.9694 b
+        + 0.4160 b² - 0.5324 b³`` at ``b = (lags + 1) / n``, holds the level
+        of this statistic on independent differentials (4.6% to 4.9% on 500
+        rows at ``lags`` of 9, 49 and 99, where 1.96 rejected 5.5%, 8.0% and
+        11.7%). On simulated differentials of an ``h``-step forecast (250 to
+        2,000 rows, ``h`` of 5 and 20) it read 5.2% to 8.3% at ``lags=2h``,
+        against 7.0% to 15.1% for the normal. The p-value here is the
+        normal's or the ``t``'s: compare ``dm`` with that critical value
+        where the key is short.
 
         A key with at most ``4 (lags + 1)`` rows with a differential reads
         a null statistic, whatever ``min_samples`` is. The deviations from
@@ -5194,7 +5206,10 @@ def diebold_mariano(
         at ``n = 100, h = 5`` the paper's test rejects 6.6%; Bartlett's
         variance at ``h - 1`` lags with the factor at ``h``, 11.6%; at
         ``lags = 2h``, which ``lags`` advises, with the factor at ``2h +
-        1``, 8.3%, and with no factor 11.5%.
+        1``, 8.3%, and with no factor 11.5%. Under ``half_life`` the ``n`` of
+        the factor is the size of the variance's weights, ``(Σ ω²)² / Σ ω⁴``
+        (the row count where every weight is 1), which is about half of
+        Kish's size of the mean, ``(Σ ω)² / Σ ω²``, for a slow decay.
     ``group``
         :func:`seqtest`'s: the key columns to test each group apart.
     ``half_life``

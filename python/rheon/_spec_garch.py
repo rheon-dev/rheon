@@ -360,7 +360,17 @@ def garch(
     share of a level of 0.001 spent over all the tries: ``0.001 / (j (j +
     1))`` at try ``j``, so the chance a start ever opens on a series with no
     process is at most 0.001 however long it waits, where a level read
-    afresh at each try would tend to 1. The restrictions are two for
+    afresh at each try would tend to 1. That level holds for returns whose
+    fourth moment is the normal's. Fatter tails make the statistic larger
+    than its χ² law: it is about ``(κ - 1) / 2`` times as large, with ``κ``
+    the kurtosis of the returns (3 for a normal), so under ``dist="normal"``
+    independent Student's t returns open a start more often than the level
+    says. On 1,000 independent series of 4,096 rows, 3 degrees of freedom
+    started 56 and 5 degrees of freedom 3 or 4 at the defaults, against 1
+    stated, and 5 degrees of freedom started about 30 with ``warm_rows=512``
+    or ``1024``; a normal series started none. A start on such a series
+    fits noise, so for returns with heavy tails read a start's report with
+    that in mind. The restrictions are two for
     ``garch`` and the variance-targeted GARCH (``α = β = 0``), three for
     ``gjr`` and ``egarch`` (``α = γ = β = 0``) and ``figarch`` (``d = 0``
     and ``φ = β`` leave its four parameters one variance, ``ω/(1 − β)``,
