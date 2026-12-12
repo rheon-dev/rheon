@@ -1424,6 +1424,26 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
+- **A state saved by 2.1.0 or earlier from a clocked spec with an `embargo`
+  and the breaks, specification or robust-SE diagnostics loads again**
+  (review 2026-12-11, HSP-01). Since the diagnostics read a clocked
+  `embargo` as the target's horizon (`horizon_span`, above), such a spec
+  builds its accumulators in their form on the clock, and a file saved
+  before, whose accumulators read no horizon there, was refused as
+  damaged; one with `emit_arch_lm` or `emit_white`, which a horizon on the
+  clock refuses, was refused by the spec check. The load now pins the
+  horizon the file was saved under, `horizon_span=0`, on each spec with a
+  clock, an `embargo`, no `horizon_rows` or `horizon_span`, and
+  `emit_breaks`, `emit_specification`, `emit_robust_se` (without
+  `robust_se_lags`), `emit_arch_lm`, `emit_white` or `emit_spiegelhalter`,
+  where the file is of a release, or of an unreleased build before
+  `horizon_span` (told by its accumulators holding no form on the clock).
+  A notice says so once a spec. The state goes on to the bit as it would
+  have, and saves the pin, so it loads again under the spec it was written
+  with. To read the horizon, build a new bank and fit it on the input. A
+  file whose accumulators hold the clock forms, or whose spec has none of
+  those readers, loads as before. No output moves.
+
 - **`check_lookahead` compares a spec without a clock in row order.** Such
   a spec's clock counts each group's rows, so its `scored_clock` is a row's
   index in its group, and the check compared a moved row of one group with

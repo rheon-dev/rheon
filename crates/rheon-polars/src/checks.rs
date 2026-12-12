@@ -635,6 +635,23 @@ impl Checks {
         self.breaks.iter_mut().for_each(Breaks::restart_factor);
     }
 
+    /// Whether the set holds an accumulator of a reader that takes the
+    /// horizon on the clock: the breaks', the specification tests' or a
+    /// robust sandwich.
+    pub fn holds_horizon_readers(&self) -> bool {
+        !(self.breaks.is_empty() && self.specification.is_empty() && self.sandwich.is_empty())
+    }
+
+    /// Whether any of those accumulators holds its form on the clock: a
+    /// breaks' clock ring, RESET's ring, or a sandwich's lags on the clock.
+    /// A state saved before the diagnostics read a clocked `embargo` as the
+    /// target's horizon holds none, at any schema.
+    pub fn holds_clock_forms(&self) -> bool {
+        self.breaks.iter().any(|b| b.clock().is_some())
+            || self.specification.iter().any(|s| s.clock_ring().is_some())
+            || self.sandwich.iter().any(|s| s.clock().is_some())
+    }
+
     /// The rows behind this one are no longer adjacent to it -- a capped gap
     /// or a session change -- so none is a lag of the next.
     pub fn clear_lags(&mut self) {

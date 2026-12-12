@@ -42,6 +42,7 @@ import json
 import subprocess
 import urllib.error
 import urllib.request
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -146,6 +147,10 @@ PARAMETER_INTRODUCED = {
     "kalman_square_root": "2.1.0",
     "hmm_factor": "2.1.0",
     "huber_refit_span": "2.1.0",
+    # The diagnostics of a clocked `embargo` (HSP-01) as 1.0 named them.
+    "ridge_delay_checks": "1.0.0",
+    # `emit_arch_lm` and `emit_white` came in 2.1.0.
+    "ridge_delay_independence": "2.1.0",
     "ridge_label_window": "1.5.0",
     "ridge_label_window_sigma": "1.5.0",
 }
@@ -765,14 +770,46 @@ for _name in PIT_SEEDED:
 #: factor is the ratio of a Bartlett kernel over its own lag 0, of the terms
 #: less their projection on the CUSUM's weights, kept at four times the
 #: breaks' memory and read through its Kish size; a kept factor restarts at
-#: the load. No spec of the workload has `emit_breaks` under a horizon, so no
-#: released file reaches it (`test_no_released_file_reaches_the_factor`), and
-#: the fields it would move are `PIT_SEEDED`'s anyway.
+#: the load. A release read the horizon of a clocked `embargo` as 0, and its
+#: file goes on under that horizon (`HORIZON_PINNED`), so only a horizon of
+#: rows (`horizon_rows`, or an `embargo` with no clock) reaches the factor.
+#: No spec of the workload has `emit_breaks` under one, so no released file
+#: reaches it (`test_no_released_file_reaches_the_factor`), and the fields
+#: it would move are `PIT_SEEDED`'s anyway.
 FACTOR_RESTARTED: frozenset[str] = frozenset(
     name
     for name, _, kw, _ in probe.WORKLOAD
-    if kw.get("emit_breaks") and (kw.get("horizon_rows") or kw.get("embargo"))
+    if kw.get("emit_breaks")
+    and (kw.get("horizon_rows") or (kw.get("embargo") and not kw.get("clock")))
 )
+
+#: A spec with a clock, an `embargo`, no horizon given, and a reader whose
+#: form the horizon on the clock moved (`emit_breaks`, `emit_specification`,
+#: `emit_robust_se`, `emit_arch_lm`, `emit_white`): every release read its
+#: horizon as 0, so its file loads with `horizon_span = 0`, says so, and goes
+#: on as it was saved (review 2026-12-11, HSP-01; no exception of rule 5:
+#: nothing is read under another meaning). This build's own file holds the
+#: horizon on the clock, or `horizon_span` as given, and is not pinned.
+HORIZON_PINNED: frozenset[str] = frozenset(
+    name
+    for name, _, kw, _ in probe.WORKLOAD
+    if kw.get("clock")
+    and kw.get("embargo")
+    and not kw.get("horizon_rows")
+    and not kw.get("emit_calibration")
+    and any(
+        kw.get(k)
+        for k in (
+            "emit_breaks",
+            "emit_specification",
+            "emit_robust_se",
+            "emit_arch_lm",
+            "emit_white",
+        )
+    )
+)
+#: What the pin says, once a spec.
+PINNED_NOTICE = "the state goes on with horizon_span=0"
 
 
 def _pit_seeded(
@@ -1904,6 +1941,48 @@ def test_a_young_field_parts_only_as_the_same_sum_at_a_younger_share():
     explained, bad = _young_rows(got, rel, 0.5)
     assert explained.tolist() == [False, True, True, False, False, False, False, False]
     assert bad.tolist() == [False, False, False, True, True, True, True, True]
+
+
+def test_a_released_file_without_the_clock_horizon_goes_on_with_none(loaded):
+    """A release's file of a `HORIZON_PINNED` spec loads under the caller's
+    spec, which leaves the horizon to the embargo; says once that it goes on
+    with `horizon_span=0`; holds the pin in what it saves, which loads back
+    under the same spec to the same bytes; and goes on as a bank built with
+    `horizon_span=0` from both halves (the release's own continuation, where
+    a CHANGELOG entry moved the spec since, is
+    `test_a_moved_spec_goes_on_as_its_release_did`'s). This build's own file
+    holds the horizon on the clock and says nothing."""
+    version, manifest, states = loaded
+    names = sorted(HORIZON_PINNED & set(manifest["saved"]))
+    if version == THIS_BUILD or _version(version) >= _version("2.1.0"):
+        assert names == sorted(HORIZON_PINNED), (version, names)
+    else:
+        assert names == ["ridge_delay_checks"], (version, names)
+    df = probe.stream()
+    first, second = df.head(probe.HALF), df.slice(probe.HALF)
+    built = _built(version)
+    moved = _moved(version)
+    for name in names:
+        bank = rp.ModelBank.load(states / f"{name}.state", specs=[built[name]])
+        with warnings.catch_warnings(record=True) as said:
+            warnings.simplefilter("always")
+            got = bank.fit_predict(second).select(name)
+        pinned = [str(w.message) for w in said if PINNED_NOTICE in str(w.message)]
+        saved = bank.save_bytes()
+        again = rp.ModelBank.load_bytes(saved, specs=[built[name]])
+        assert again.save_bytes() == saved, (version, name)
+        if version == THIS_BUILD:
+            assert not pinned, (name, pinned)
+            continue
+        assert len(pinned) == 1 and f'spec "{name}"' in pinned[0], (version, name, pinned)
+        pin = {**built[name], "horizon_span": 0.0}
+        own = rp.ModelBank([pin])
+        own.fit_predict(first)
+        want = own.fit_predict(second).select(name)
+        if name in moved:
+            assert got.height == want.height, (version, name)
+            continue
+        assert _worst_gap(got, want) == 0.0, (version, name)
 
 
 def test_no_released_file_reaches_the_factor():

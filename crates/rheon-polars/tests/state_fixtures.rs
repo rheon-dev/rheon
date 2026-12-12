@@ -5867,6 +5867,8 @@ mod label_window_bits;
 mod like_weight;
 #[path = "state_fixtures_extra/moments_seeded.rs"]
 mod moments_seeded;
+#[path = "state_fixtures_extra/old_horizon.rs"]
+mod old_horizon;
 #[path = "state_fixtures_extra/pit_seeded.rs"]
 mod pit_seeded;
 #[path = "state_fixtures_extra/robust_cover.rs"]

@@ -1695,9 +1695,18 @@ its ring `fring` (on a clock, the clock ring) empty, and a quantile fit's
 squares', the twin fits and the studentized residual's spread. Which
 states: a state with `emit_breaks` under a horizon of schema 61 to 73 (the
 kept sets' `bank_diagnosed`, both its specs, the rows form, and
-`bank_horizon_span` at 73, the clock form). No released file has
-`emit_breaks` under a horizon (`tests/test_released_state.py`,
-`FACTOR_RESTARTED`, held empty). What moves after the load, on every row
+`bank_horizon_span` at 73, the clock form). No released file reaches it
+(`tests/test_released_state.py`, `FACTOR_RESTARTED`, held empty): a
+release could save `emit_breaks` under `horizon_rows`, or under an
+`embargo` with no clock, but the workload has neither; and a clocked
+`embargo` was no horizon in any release (nor at 73 before
+`horizon_span`), so a file with `emit_breaks` there holds no factor on the
+clock and loads under `horizon_span = 0`, the horizon it was saved with
+(review 2026-12-11, HSP-01; no exception: `crates/rheon-polars/src/bank/old_horizon.rs`,
+`tests/test_released_state.py`'s `HORIZON_PINNED`). Correction of
+2026-12-12: this paragraph said until then that no released file had
+`emit_breaks` under a horizon, counting the clocked `embargo` as one,
+which it was not in any release. What moves after the load, on every row
 and with no bound: `cusum_*`, `cusum_sq_*` and `break_wald_*`; the first
 rows after the load read null where the restarted factor has no centred
 lag 0 yet, as a fresh stream's do. In the kept sets `cusum` moved by up to
