@@ -238,6 +238,66 @@ functions or window operators, outside the `Moves:` grammar.
   `ljung_box` is null; the three tests are refused. Elsewhere nothing
   moves. Moves: `*.cusum_*`, `*.cusum_sq_*`, `*.break_wald_*`,
   `*.breusch_pagan_*`, `*.ramsey_reset_*`, `*.ljung_box_*`, `*.se_coef_hac`.
+- **`amf_regressor` and `amf_classifier` default `max_state_bytes` to 64 MiB a group, up from
+  256 KiB, so a forest keeps deepening on a long stream as river's does**
+  (PLAN 694; the user, 2026-12-12: "Raise the amf default to match river"). At 256 KiB ten
+  trees of two features stopped cutting after about 136 rows, and of ten features after 58,
+  leaving the tail error 18 to 60% above river 0.26.1's unbounded `AMFRegressor` and
+  `AMFClassifier` after 20,000 rows. 64 MiB is the smallest of 4, 8, 16, 32 and 64 MiB at
+  which the tail error came within the seeds' spread of river's on every stream whose trees
+  reached the cap; 32 MiB left the 10-feature classifier 4.7% above river at 200,000 rows.
+  `n_estimators` stays 10, river's. Every other model's default stays 256 KiB. The cap is a
+  ceiling, not an allocation: a forest holds only the nodes its rows cut, about 1.9 KB a
+  distinct row for ten trees of two features and 4.5 KB for ten features (so 1,500 rows
+  hold about 2.9 MB where they held 256 KiB), and a bank of `G` groups whose streams all run
+  long holds up to `G` x 64 MiB (16 such groups reach the default 1 GiB `max_total_bytes`,
+  past whose half the bank warns). The one-time notice at the cap now says what a forest
+  does there, stops cutting and goes on learning in its nodes, where it said the bank
+  would refuse the run, which a forest never does. **State:** a forest saved with no cap
+  given wrote none, so it loads under the new default and goes on deepening past 256 KiB;
+  no released state holds a forest (both kinds are unreleased), no fixture or golden moved
+  (each fixture sets its cap; the Rust `amf_regressor` golden, frozen at 256 KiB where its
+  trees reach the cap, now gives that cap), and a load under a cap below the forest's bytes is refused as
+  before. Outputs move only for a forest given no cap on a stream that reached 256 KiB.
+  Moves: `amf_regressor.pred_*`, `amf_regressor.resid_*`, `amf_classifier.class`,
+  `amf_classifier.p_*` (where no `max_state_bytes` is given). A new how-to,
+  `docs/how-to/choose-a-forests-memory-cap.md`, and each builder's Notes give the
+  measurement below and how to choose the cap and `n_estimators`.
+
+  Measured on this Mac (Apple M4 Pro, arm64, dev-wheel build, one process at a time
+  beside other workers at a load of 4 to 15), 10 trees, tail = last quarter of the rows,
+  mean over 3 seeds (river at 200,000 rows of the 10-feature classifier: 2 seeds); streams
+  as DELEGATION-2026-12-11 §6.2 (regressor: smooth standardized target plus noise 0.1;
+  classifier: disc or ball with 5% labels flipped). Tail error, then rheon minus river
+  paired by seed:
+
+  | stream | rows | river | 256 KiB | 4 MiB | 16 MiB | 32 MiB | 64 MiB |
+  |---|---:|---:|---:|---:|---:|---:|---:|
+  | regressor k=2, RMSE | 20k | 0.1059 | 0.1294 (+22%) | 0.1030 (-2.7%) | 0.1043 (-1.4%) | 0.1089 (+2.9%) | 0.1094 (+3.3%) * |
+  | regressor k=2, RMSE | 200k | not run (3.7 GB) | 0.1295 | 0.1020 | 0.1010 | 0.1011 | 0.1013 |
+  | regressor k=10, RMSE | 20k | 0.4604 | 0.7376 (+60%) | 0.5562 (+21%) | 0.4978 (+8.1%) | 0.4697 (+2.0%) | 0.4469 (-2.9%) |
+  | regressor k=10, RMSE | 200k | not run (>5 GB) | 0.7338 | 0.5427 | 0.4734 | 0.4410 | 0.4136 |
+  | classifier k=2, log-loss | 20k | 0.2462 | 0.2685 (+9.1%) | 0.2449 (-0.5%) | 0.2449 | 0.2449 | 0.2449 |
+  | classifier k=2, log-loss | 200k | 0.2611 | 0.2941 (+12.6%) | 0.2621 (+0.4%) | 0.2606 (-0.2%) | 0.2606 | 0.2606 |
+  | classifier k=10, log-loss | 20k | 0.5155 | 0.6102 (+18%) | 0.5528 (+7.2%) | 0.5256 (+2.0%) | 0.5214 (+1.2%) | 0.5220 (+1.3%) |
+  | classifier k=10, log-loss | 200k | 0.4750 | 0.6127 (+29%) | 0.5385 (+13.5%) | 0.5083 (+7.1%) | 0.4966 (+4.7%) | 0.4856 (+2.3%) |
+
+  \* The k=2 regressor's forest holds 38 MB at 20,000 rows and never reaches 64 MiB, so its
+  3% gap to river is not the cap's: it is the default `step_scale="residual"`. At 8 MiB the
+  k=10 rows read 0.5243 (+14%) and 0.5371 (+4.2%). Within the seeds' spread (paired mean at
+  most twice its standard error): every cell from 4 MiB on k=2, 32 and 64 MiB at k=10 and
+  20,000 rows, and only 64 MiB for the classifier at 200,000. **Memory and speed:** a group
+  holds up to 64 MiB where it held 256 KiB, reached only by a long stream (the bytes reached
+  per group at 200,000 rows: 67 MB for both regressors and the 10-feature classifier,
+  15 MB for the 2-feature classifier, whose pure nodes are not cut); river's
+  nodes took 755 to 1,191 bytes each in a Python process (resident growth over node count)
+  against 96 to 232 here, its peak RSS 330 MiB to 2.4 GiB against 0.15 to 0.33 GiB. A
+  deeper forest costs more a row: at 200,000 rows 1.9 to 4.6 us at 256 KiB against 16.8
+  to 22.1 us at 64 MiB (river 107 to 526 us). At 4 MiB 5 trees beat 10 at equal bytes
+  (k=10 at 20,000 rows: RMSE 0.545 against 0.556, log-loss 0.545 against 0.553, in 55 to
+  65% of the time a row); at 32 MiB 10 trees beat 5 (0.470 against 0.492, 0.521 against
+  0.538).
+
 - **`hoeffding_tree_classifier`, `hoeffding_tree_regressor`, HAT, ARF, and AMRules finish importance-weight unification: Kish `grace_period`/`nb_threshold`, reliability `predict_scales`, and HAT/ARF/AMRules `w2`**
   (PLAN 695; continuation of PLAN 606). Under `merit_preprune=True`, `grace_period` across
   `hoeffding_tree_classifier`, `hoeffding_tree_regressor`, HAT, and ARF, `nb_threshold` across

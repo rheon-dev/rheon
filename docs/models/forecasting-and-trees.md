@@ -585,7 +585,7 @@ A forest of Mondrian trees for each target (Mourtada, Gaïffas and Scornet, 2021
 |---|---|
 | **Use when** | The target is a smooth or interacting nonlinear function of a few features and you want no grace period or split threshold to tune; use [`hoeffding_tree_regressor`](#hoeffding_tree_regressor--incremental-regression-tree) for linear leaves or leaf intervals, [`krls`](#krls--online-kernel-regression) for a kernel fit. |
 | **Inputs & outputs** | `targets`, `features` → `pred_<t>`, `resid_<t>` (one forest per target; no `coef`). |
-| **Cost & state** | $O(T \cdot \text{depth} \cdot k)$ a row for $T$ trees; $64 + m(48 + T(16 + N(64 + 16k)))$ bytes for $m$ targets and $N$ nodes a tree, $N$ set by `max_state_bytes` (default 256 KB). |
+| **Cost & state** | $O(T \cdot \text{depth} \cdot k)$ a row for $T$ trees; $64 + m(48 + T(16 + N(64 + 16k)))$ bytes for $m$ targets and $N$ nodes a tree, $N$ set by `max_state_bytes` (default 64 MiB, a ceiling the nodes its rows cut fill). |
 | **Decay & window** | Refuses `half_life`, `lam`, and `window_size`: the trees and their weights accumulate every row alike. |
 | **Warm-up & gates** | Default `min_weight=0`; no node's weight moves until the step's scale is above 0. |
 
@@ -630,13 +630,13 @@ for name in ("forest", "tree"):
 ```
 
 ```text
-forest tail MAE: 0.096
+forest tail MAE: 0.087
 tree   tail MAE: 0.160
 ```
 
 #### Notes
 
-**The cap.** Each distinct row outside a leaf's box adds two nodes, so a tree reaches its node budget `N` after roughly `N / 2` rows of deepening. At the default 256 KB with 10 trees and 1 target, each tree holds 272 nodes at 2 features (136 rows), 116 at 10 features (58 rows), and 30 at 50 features (15 rows). With 10 features, 4 targets hold 29 nodes a tree (15 rows), and 100 trees hold 11 nodes (6 rows). The budget is shared equally across targets and trees. When a tree first reaches its budget, the bank emits a one-time notice, stops cutting, and goes on learning in the nodes it has. Loading a saved forest under a smaller `max_state_bytes` than its held bytes is refused in the cap's words; pass `max_state_bytes` at least as large as the saved forest to resume. river's trees grow without bound. At the 64 MiB ceiling this forest's error matched river's `AMFRegressor` in river's form to 1.6% (aggregated) and 0.1% (not) over 20 seeds of 1,500 rows. At the default 256 KB, it ended 8% above river's at 1,500 rows. Give a larger `max_state_bytes` on a long stream where the forest should keep deepening. The cuts' rate is the features' raw extent, so give features of comparable spread.
+**The cap.** Each distinct row outside a leaf's box adds two nodes, so a tree reaches its node budget `N` after roughly `N / 2` rows of deepening. The default `max_state_bytes` is 64 MiB a group, where every other model's is 256 KiB, because a forest's accuracy on a long stream is set by how deep its trees may grow. At the default with 10 trees and 1 target, each tree holds 69,904 nodes at 2 features (about 35,000 rows of deepening), 29,959 at 10 features, and 7,767 at 50. With 10 features, 4 targets hold 7,489 nodes a tree, and 100 trees hold 2,995. The budget is shared equally across targets and trees. The cap is a ceiling, not an allocation: a forest holds only the nodes its rows have cut, so a bank of `G` groups that each reach it holds `G` times it. When a tree first reaches its budget, the bank emits a one-time notice, stops cutting, and goes on learning in the nodes it has. Loading a saved forest under a smaller `max_state_bytes` than its held bytes is refused in the cap's words; pass `max_state_bytes` at least as large as the saved forest to resume. River's trees grow without bound, at 870 to 1,190 bytes a node in a Python process against 96 to 224 here. On a smooth target of 10 features, after 20,000 rows the tail RMSE was 60% above river's at 256 KiB, 8% above at 16 MiB and 3% below at 64 MiB; at 2 features every cap from 4 MiB up was within 3.5%. [Choose a forest's memory cap](../how-to/choose-a-forests-memory-cap.md) gives the measurement and how to pick the cap and `n_estimators` for a stream. The cuts' rate is the features' raw extent, so give features of comparable spread.
 
 ## Where to go next
 

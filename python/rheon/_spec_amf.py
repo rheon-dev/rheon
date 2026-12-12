@@ -114,18 +114,18 @@ def amf_classifier(
         group, so the same rows give the same forest in any chunking, on
         any platform, and two groups draw apart.
     ``max_state_bytes``
-        Per-group packed state cap in bytes. Default ``262144`` (256 KB),
-        ceiling ``67108864`` (64 MiB), refused below one root node a tree.
-        A node takes ``56 + 16 k + 8 C`` bytes for ``k`` features and ``C``
-        classes, and the cap sets each tree's node budget: at the default
-        cap with 10 trees and 2 classes, a tree holds 251 nodes at 2
-        features (125 cuts, roughly 126 impure rows of deepening), 112
-        nodes at 10 features (55 cuts), and 30 nodes at 50 features (14
-        cuts); with 10 classes and 10 features, 88 nodes (43 cuts). When a
-        tree first reaches its budget, the bank emits a one-time warning,
-        stops cutting, and goes on learning in the nodes it has. Loading a
-        saved forest under a smaller cap than its held bytes is refused:
-        pass ``max_state_bytes`` at least as large as the saved forest.
+        The most bytes one group's forest may hold. Default ``67108864``
+        (64 MiB), where every other model's is 256 KiB: a forest's accuracy
+        on a long stream is set by how deep its trees may grow (see the
+        notes). At least one root node a tree, at most 64 MiB. A node takes
+        ``56 + 16 k + 8 C`` bytes for ``k`` features and ``C`` classes, and
+        the cap, shared equally by the trees, sets each tree's node budget.
+        The cap is a ceiling, not an allocation: a forest holds only the
+        nodes its rows have cut, so in a grouped bank each group holds what
+        its own rows grew, up to the cap, and ``G`` groups that all reach it
+        hold ``G`` times it. Loading a saved forest under a smaller cap than
+        its held bytes is refused: pass ``max_state_bytes`` at least as
+        large as the saved forest.
 
     .. rubric:: Output
 
@@ -220,6 +220,45 @@ def amf_classifier(
     - :func:`amf_regressor`, the regression forest counterpart.
     - :func:`hoeffding_tree_classifier`, one tree whose splits a Hoeffding
       bound decides.
+    - `Choose a forest's memory cap
+      <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/choose-a-forests-memory-cap.md>`_,
+      ``max_state_bytes`` and ``n_estimators`` for a stream's length and
+      width.
+
+    .. rubric:: Notes
+
+    **What the cap does.** Each cut adds two nodes to a tree, so a tree of
+    budget ``N`` nodes makes ``(N - 1) / 2`` cuts, about one for each impure
+    row that lands outside a leaf's box (a pure node is not cut unless
+    ``split_pure=True``). When a tree first reaches its budget, the bank
+    emits a one-time warning; the tree stops cutting and goes on learning
+    in the nodes it has, its class counts and weights over the prunings
+    still updated by every row, so its predictions stay sound but stop
+    growing finer. At the default 64 MiB with 10 trees and 2 classes, a
+    tree holds 64,527 nodes at 2 features (32,263 cuts), 28,926 at 10
+    features, and 7,695 at 50; with 10 classes at 10 features, 22,671.
+
+    **How accuracy depends on the cap.** Measured against river 0.26.1's
+    ``AMFClassifier``, whose trees grow without bound, at its defaults
+    (``dirichlet=0.5``, ``step=1``, 10 trees), on a ball in three of ten
+    uniform features with 5% of labels flipped, scored on the last quarter
+    of the rows over three seeds: the tail log-loss was 18% above river's
+    at 256 KiB after 20,000 rows and 29% above after 200,000, then 13.5%
+    at 4 MiB, 4.7% at 32 MiB and 2.3% at 64 MiB after 200,000 rows,
+    within the seeds' spread. A short stream hides the penalty, because
+    the trees have not yet grown past the cap: on two features, where
+    river's trees stay small, every cap from 4 MiB up matched river. On
+    the same 20,000 rows at equal bytes, 5 trees beat 10 at 4 MiB (log-loss
+    0.545 against 0.553), each tree growing deeper, and 10 beat 5 at 32
+    MiB (0.521 against 0.538), where the trees have room.
+
+    **Memory and time.** A node here is ``56 + 16 k + 8 C`` bytes, 104 at
+    2 features and 2 classes; river's took 760 to 1,180 bytes in a Python
+    process (the growth of its resident memory over its node count), so a
+    forest as deep as river's takes a fifth to a ninth of its memory. A
+    deeper tree costs more a row: at 200,000 rows of 10 features the
+    forest took 4.4 us a row at 256 KiB and 22 us at 64 MiB, against
+    river's 530 us (Apple M4 Pro, one core, under a shared load).
     """
     if "targets" in common:
         msg = (
@@ -325,18 +364,18 @@ def amf_regressor(
         group, so the same rows give the same forest in any chunking, on
         any platform, and two groups draw apart.
     ``max_state_bytes``
-        Per-group packed state cap in bytes, shared equally across targets.
-        Default ``262144`` (256 KB), ceiling ``67108864`` (64 MiB), refused
-        below one root node a tree. A node takes ``64 + 16 k`` bytes for
-        ``k`` features, and the cap sets each tree's node budget: at the
-        default cap with 10 trees and 1 target, each tree holds 272 nodes
-        at 2 features (136 rows of deepening), 116 nodes at 10 features (58
-        rows), and 30 nodes at 50 features (15 rows); 4 targets at 10
-        features hold 29 nodes a tree (15 rows). When a tree first reaches
-        its budget, the bank emits a one-time warning, stops cutting, and
-        goes on learning in the nodes it has. Loading a saved forest under
-        a smaller cap than its held bytes is refused: pass
-        ``max_state_bytes`` at least as large as the saved forest.
+        The most bytes one group's forest may hold, shared equally across
+        targets. Default ``67108864`` (64 MiB), where every other model's is
+        256 KiB: a forest's accuracy on a long stream is set by how deep its
+        trees may grow (see the notes). At least one root node a tree, at
+        most 64 MiB. A node takes ``64 + 16 k`` bytes for ``k`` features,
+        and the cap, shared equally by the trees, sets each tree's node
+        budget. The cap is a ceiling, not an allocation: a forest holds only
+        the nodes its rows have cut, so in a grouped bank each group holds
+        what its own rows grew, up to the cap, and ``G`` groups that all
+        reach it hold ``G`` times it. Loading a saved forest under a smaller
+        cap than its held bytes is refused: pass ``max_state_bytes`` at
+        least as large as the saved forest.
 
     .. rubric:: Output
 
@@ -410,13 +449,54 @@ def amf_regressor(
 
     .. code-block:: text
 
-        tail MAE: 0.38
+        tail MAE: 0.12
 
     .. rubric:: See also
 
     - :func:`amf_classifier`, the classification forest counterpart.
     - :func:`hoeffding_tree_regressor`, one tree whose splits a Hoeffding
       bound decides, with linear leaves.
+    - `Choose a forest's memory cap
+      <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/choose-a-forests-memory-cap.md>`_,
+      ``max_state_bytes`` and ``n_estimators`` for a stream's length and
+      width.
+
+    .. rubric:: Notes
+
+    **What the cap does.** Each distinct row outside a leaf's box adds two
+    nodes to a tree, so a tree of budget ``N`` nodes deepens for about
+    ``N / 2`` such rows. When a tree first reaches its budget, the bank
+    emits a one-time warning; the tree stops cutting and goes on learning
+    in the nodes it has, its means and weights over the prunings still
+    updated by every row, so its predictions stay sound but stop growing
+    finer. At the default 64 MiB with 10 trees and 1 target, a tree holds
+    69,904 nodes at 2 features (about 35,000 rows of deepening), 29,959 at
+    10 features, and 7,767 at 50; 4 targets at 10 features hold 7,489 a
+    tree, and 100 trees 2,995.
+
+    **How accuracy depends on the cap.** Measured against river 0.26.1's
+    ``AMFRegressor``, whose trees grow without bound, with 10 trees, on a
+    smooth unit-variance target of five of ten uniform features plus noise
+    of standard deviation 0.1, scored on the last quarter of the rows over
+    three seeds: after 20,000 rows the tail RMSE was 60% above river's at
+    256 KiB, 21% at 4 MiB, 8% at 16 MiB, 2% at 32 MiB and 3% below it at
+    64 MiB. After 200,000 rows it went on falling with the cap, from 0.734
+    at 256 KiB to 0.414 at 64 MiB; river's forest needed over 5 GB there.
+    A short stream hides the penalty, because the trees have not yet grown
+    past the cap: on two features every cap from 4 MiB up was within 3.5%
+    of river at 20,000 rows, and 256 KiB was 22% above. At equal bytes, 5
+    trees beat 10 under a tight cap, each tree growing deeper (at 4 MiB,
+    RMSE 0.545 against 0.556 after 20,000 rows of 10 features), and 10
+    beat 5 where the trees have room (0.470 against 0.492 at 32 MiB).
+
+    **Memory and time.** A node here is ``64 + 16 k`` bytes, 96 at 2
+    features and 224 at 10; river's took 870 to 1,190 bytes in a Python
+    process (the growth of its resident memory over its node count), so a
+    forest as deep as river's takes a fifth to a ninth of its memory. A
+    deeper tree costs more a row: at 200,000 rows of 10 features the
+    forest took 2.9 us a row at 256 KiB and 18 us at 64 MiB, against
+    river's 390 us at 20,000 rows (Apple M4 Pro, one core, under a shared
+    load).
     """
     model: dict[str, Any] = {
         "type": "amf_regressor",

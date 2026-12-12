@@ -115,6 +115,7 @@ FILES: list[str] = [
     "docs/how-to/bound-memory.md",
     "docs/how-to/bound-the-coefficients.md",
     "docs/how-to/check-data-quality.md",
+    "docs/how-to/choose-a-forests-memory-cap.md",
     "docs/how-to/choose-a-kalman-drift-speed.md",
     "docs/how-to/choose-a-learning-rate.md",
     "docs/how-to/choose-columns-on-the-lasso-path.md",

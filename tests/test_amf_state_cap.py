@@ -1,7 +1,8 @@
 """Acceptance tests for AMF forests' state-cap contract through ``ModelBank``.
 
-- Loading a 16 MiB-grown forest under the default 256 KiB cap (without
-  ``max_state_bytes``) is refused in the cap's own words, never pruned silently.
+- Loading a 16 MiB-grown forest under a 256 KiB ``max_state_bytes`` is refused
+  in the cap's own words, never pruned silently; without the key it loads under
+  a forest's 64 MiB default and goes on to the bit.
 - Loading at ``state_bytes() - 1`` is refused with ``above max_state_bytes of``.
 - Loading at exact ``state_bytes()`` (or larger) succeeds and continues to the
   bit.
@@ -75,15 +76,19 @@ def test_amf_refuses_load_past_cap_and_continues_to_the_bit_at_or_above_size(kin
     bank.fit_predict(first)
     saved = bank.save_bytes()
 
-    # 1. Loaded without max_state_bytes (default 256 KiB): refused, not damaged.
-    with pytest.raises(ValueError, match="above the default max_state_bytes of 262144") as exc_def:
-        rp.ModelBank.load_bytes(saved, specs=[mk()])
-    err_def = str(exc_def.value)
-    assert "its forest" in err_def
-    assert "damaged" not in err_def
-    held = _extract_forest_bytes(err_def)
+    # 1. Loaded under 256 KiB, every other model's default: refused, not damaged.
+    # Without the key a forest's default is 64 MiB, so it loads and goes on to the bit.
+    with pytest.raises(ValueError, match="above max_state_bytes of 262144") as exc_small:
+        rp.ModelBank.load_bytes(saved, specs=[mk(max_state_bytes=262_144)])
+    err_small = str(exc_small.value)
+    assert "its forest" in err_small
+    assert "damaged" not in err_small
+    held = _extract_forest_bytes(err_small)
     assert held > 262_144
     assert bank.save_bytes() == saved
+    no_key = rp.ModelBank.load_bytes(saved, specs=[mk()])
+    grown = rp.ModelBank.load_bytes(saved, specs=[mk(max_state_bytes=cap_16m)])
+    assert no_key.fit_predict(tail)[col].equals(grown.fit_predict(tail)[col], null_equal=True)
 
     # 2. Loaded at state_bytes() - 1: refused with "above max_state_bytes of".
     under = held - 1
@@ -179,3 +184,19 @@ def test_amf_cap_notice_fires_once_on_the_cap_row_and_not_before_or_after(kind: 
         warnings.simplefilter("always")
         reloaded.fit_predict(df.slice(12, 8))
     assert not after_reload, [str(w.message) for w in after_reload]
+
+
+@pytest.mark.parametrize("kind", ["regressor", "classifier"])
+def test_a_forest_without_a_cap_grows_past_256_kib_to_its_own_default(kind: str) -> None:
+    """A forest's default ``max_state_bytes`` is 64 MiB, not every other model's
+    256 KiB (PLAN 694; the user, 2026-12-12: "Raise the amf default to match
+    river"): with no cap given, ten trees of two features go on cutting past
+    256 KiB without a notice."""
+    first = _reg_frame(0, 1_500) if kind == "regressor" else _clf_frame(0, 1_500)
+    mk = _reg_spec if kind == "regressor" else _clf_spec
+    bank = rp.ModelBank([mk()])
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        bank.fit_predict(first)
+    assert not [w for w in caught if "max_state_bytes" in str(w.message)]
+    assert 262_144 < bank.total_bytes() < 64 << 20

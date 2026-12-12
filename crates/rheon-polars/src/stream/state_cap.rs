@@ -274,6 +274,20 @@ pub(super) fn state_cap_notice(spec: &Spec, bytes: u64, cap: u64) -> String {
              {shorten}{raise}, to keep every level."
         );
     }
+    // A forest is not refused at its cap: a tree at its node budget stops
+    // cutting and goes on learning in the nodes it has (PLAN 694). The
+    // notice is raised once, when the first tree reaches its budget.
+    if matches!(
+        spec.model,
+        ModelKind::AmfClassifier(_) | ModelKind::AmfRegressor(_)
+    ) {
+        return format!(
+            "a tree of the forest reached its node budget, with the forest at {bytes} of the \
+             {cap} bytes {called} allows, and stops cutting: it goes on learning in the nodes \
+             it has, but grows no deeper. Raise {called}, or lower n_estimators, to let the \
+             trees deepen on a long stream."
+        );
+    }
     format!(
         "the state holds {bytes} bytes, past half of {called} ({cap}), and it grows with the \
          {what} inside {window}. At {cap} bytes the bank stops and refuses the run. \

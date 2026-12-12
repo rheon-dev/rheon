@@ -441,7 +441,7 @@ A forest of Mondrian trees (Mourtada, Gaïffas and Scornet, 2021) grown online w
 |---|---|
 | **Use when** | Class boundaries are nonlinear and you want calibrated probabilities from the first rows, with no grace period or split threshold to tune; use [`hoeffding_tree_classifier`](#hoeffding_tree_classifier--incremental-classification-tree) for one tree with a Hoeffding test, [`ew_class`](#ew_class--gaussian-classification-on-ew_cov-moments) for Gaussian classes or forgetting. |
 | **Inputs & outputs** | `features`, `label`, `classes` → `class`, `p_<label>` (no `coef`). |
-| **Cost & state** | $O(T \cdot \text{depth} \cdot (k + C))$ a row for $T$ trees and $C$ classes; $64 + T(16 + N(56 + 16k + 8C))$ bytes for $N$ nodes a tree, $N$ set by `max_state_bytes` (default 256 KB). |
+| **Cost & state** | $O(T \cdot \text{depth} \cdot (k + C))$ a row for $T$ trees and $C$ classes; $64 + T(16 + N(56 + 16k + 8C))$ bytes for $N$ nodes a tree, $N$ set by `max_state_bytes` (default 64 MiB, a ceiling the nodes its rows cut fill). |
 | **Decay & window** | Refuses `half_life`, `lam`, and `window_size`: the trees and their weights accumulate every row alike. |
 | **Warm-up & gates** | Default `min_weight=0`; the first labeled row gives the prior's probabilities. |
 
@@ -488,13 +488,13 @@ print(f"log-loss: {-np.log(p).mean():.3f}")
 ```
 
 ```text
-classed right, out-of-sample: 0.926
-log-loss: 0.262
+classed right, out-of-sample: 0.933
+log-loss: 0.256
 ```
 
 #### Notes
 
-**The cap.** Each cut adds two nodes, so a tree reaches its node budget `N` after `(N - 1) / 2` cuts (roughly `N / 2` impure rows; pure nodes are not cut unless `split_pure=True`). At the default 256 KB with 10 trees and 2 classes, each tree holds 251 nodes at 2 features (125 cuts), 112 at 10 features (55 cuts), and 30 at 50 features (14 cuts). With 10 classes at 10 features, each tree holds 88 nodes (43 cuts). When a tree first reaches its budget, the bank emits a one-time notice, stops cutting, and goes on learning in the nodes it has. Loading a saved forest under a smaller `max_state_bytes` than its held bytes is refused in the cap's words; pass `max_state_bytes` at least as large as the saved forest to resume. At the 64 MiB ceiling, over 30 seeds of 1,500 rows, its accuracy and log-loss were river's `AMFClassifier`'s to 0.001 (0.824 against 0.823, 0.410 against 0.409). Give a larger `max_state_bytes` on a long stream where the forest should keep deepening. The cuts' rate is the features' raw extent, so give features of comparable spread.
+**The cap.** Each cut adds two nodes, so a tree reaches its node budget `N` after `(N - 1) / 2` cuts (roughly `N / 2` impure rows; pure nodes are not cut unless `split_pure=True`). The default `max_state_bytes` is 64 MiB a group, where every other model's is 256 KiB, because a forest's accuracy on a long stream is set by how deep its trees may grow. At the default with 10 trees and 2 classes, each tree holds 64,527 nodes at 2 features (32,263 cuts), 28,926 at 10 features, and 7,695 at 50. With 10 classes at 10 features, each tree holds 22,671 nodes. The cap is a ceiling, not an allocation: a forest holds only the nodes its rows have cut, so a bank of `G` groups that each reach it holds `G` times it. When a tree first reaches its budget, the bank emits a one-time notice, stops cutting, and goes on learning in the nodes it has. Loading a saved forest under a smaller `max_state_bytes` than its held bytes is refused in the cap's words; pass `max_state_bytes` at least as large as the saved forest to resume. At the 64 MiB cap, over 30 seeds of 1,500 rows, its accuracy and log-loss were river's `AMFClassifier`'s to 0.001 (0.824 against 0.823, 0.410 against 0.409). On a ball in 3 of 10 features after 200,000 rows, its tail log-loss was 29% above river's at 256 KiB, 4.7% above at 32 MiB and 2.3% above at 64 MiB, within the seeds' spread. A node here takes 104 to 232 bytes, against river's 760 to 1,180. [Choose a forest's memory cap](../how-to/choose-a-forests-memory-cap.md) gives the measurement and how to pick the cap and `n_estimators` for a stream. The cuts' rate is the features' raw extent, so give features of comparable spread.
 
 ## Where to go next
 
