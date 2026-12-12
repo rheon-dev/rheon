@@ -624,12 +624,12 @@ fn online_model_set_state_cap_never_prunes_and_held_state_reports_exact_bytes() 
     // Lowering cap via OnlineModel::set_state_cap does NOT prune nodes and
     // exposes `held > cap` through `held_state()`.
     let mut reg_small = reg.clone();
-    OnlineModel::set_state_cap(&mut reg_small, None);
+    OnlineModel::set_state_cap(&mut reg_small, Some(DEFAULT_STATE_BYTES));
     assert_eq!(reg_small.total_nodes(), reg_nodes);
     assert_eq!(reg_small.held_state(), Some((reg_b, DEFAULT_STATE_BYTES)));
 
     let mut clf_small = clf.clone();
-    OnlineModel::set_state_cap(&mut clf_small, None);
+    OnlineModel::set_state_cap(&mut clf_small, Some(DEFAULT_STATE_BYTES));
     assert_eq!(clf_small.total_nodes(), clf_nodes);
     assert_eq!(clf_small.held_state(), Some((clf_b, DEFAULT_STATE_BYTES)));
 
@@ -646,4 +646,49 @@ fn online_model_set_state_cap_never_prunes_and_held_state_reports_exact_bytes() 
     }
     let back = AmfClassifier::restore(&clf.state()).unwrap();
     assert_eq!(back, clf);
+}
+
+/// PLAN 694 (the user, 2026-12-12: "Raise the amf default to match river"),
+/// 64 MiB:
+/// a forest with no `max_state_bytes` is held to `AMF_DEFAULT_STATE_BYTES`,
+/// not every other model's 256 KiB, in its config, in the cap a run sets
+/// with none given, and in the node budget the cap gives each tree.
+#[test]
+fn a_forest_without_a_cap_is_held_to_the_amf_default() {
+    use super::AMF_DEFAULT_STATE_BYTES;
+    const {
+        assert!(AMF_DEFAULT_STATE_BYTES == 64 << 20);
+        assert!(AMF_DEFAULT_STATE_BYTES > DEFAULT_STATE_BYTES);
+        assert!(AMF_DEFAULT_STATE_BYTES <= crate::STATE_BYTES_CEILING);
+    }
+    let reg_cfg = AmfRegressorCfg {
+        n_features: 2,
+        ..Default::default()
+    };
+    let clf_cfg = AmfClassifierCfg {
+        n_features: 2,
+        ..Default::default()
+    };
+    assert_eq!(reg_cfg.cap(), AMF_DEFAULT_STATE_BYTES);
+    assert_eq!(clf_cfg.cap(), AMF_DEFAULT_STATE_BYTES);
+    let explicit = AmfRegressorCfg {
+        max_state_bytes: Some(AMF_DEFAULT_STATE_BYTES),
+        ..reg_cfg.clone()
+    };
+    assert_eq!(
+        reg_cfg.effective_max_nodes(),
+        explicit.effective_max_nodes()
+    );
+    // 10 trees of 2 features: the budget a tree gets at the default.
+    let per_tree = (AMF_DEFAULT_STATE_BYTES - 64 - 48 - 10 * 16) / 10;
+    assert_eq!(
+        reg_cfg.effective_max_nodes() as u64,
+        per_tree / amf_reg_node_bytes(2)
+    );
+    let mut reg = AmfRegressor::new(reg_cfg).unwrap();
+    let mut clf = AmfClassifier::new(clf_cfg).unwrap();
+    OnlineModel::set_state_cap(&mut reg, None);
+    OnlineModel::set_state_cap(&mut clf, None);
+    assert_eq!(reg.held_state().map(|h| h.1), Some(AMF_DEFAULT_STATE_BYTES));
+    assert_eq!(clf.held_state().map(|h| h.1), Some(AMF_DEFAULT_STATE_BYTES));
 }

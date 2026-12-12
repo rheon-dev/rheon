@@ -1,6 +1,7 @@
 //! Acceptance tests for AMF forests' state-cap contract through `Bank`:
-//! - loading a 16 MiB-grown forest without `max_state_bytes` (default 256 KiB)
-//!   is refused in the cap's own words, never pruned silently or marked damaged;
+//! - loading a 16 MiB-grown forest under a 256 KiB `max_state_bytes` is refused
+//!   in the cap's own words, never pruned silently or marked damaged; without
+//!   the key it loads under a forest's 64 MiB default and goes on to the bit;
 //! - loading at `state_bytes() - 1` is refused with `"above max_state_bytes of"`;
 //! - loading at exact `state_bytes()` succeeds, stays bounded, and continues
 //!   bit-for-bit;
@@ -88,23 +89,28 @@ fn amf_regressor_refuses_load_past_cap_and_continues_to_the_bit_at_or_above_size
     bank.fit_predict(&first).unwrap();
     let saved = bank.save_bytes().unwrap();
 
-    // 1. Loaded without `max_state_bytes` (default 256 KiB): refused, not damaged.
-    let err_default = Bank::load_bytes(&saved, Some(&[reg_spec("")]))
+    // 1. Loaded under 256 KiB, every other model's default: refused, not
+    // damaged. Without the key, a forest's default is 64 MiB (PLAN 694), so
+    // the forest loads and goes on to the bit with the bank that grew it.
+    let err_small = Bank::load_bytes(&saved, Some(&[reg_spec_cap(Some(262_144), "")]))
         .err()
-        .expect("default cap load must refuse 16 MiB forest");
+        .expect("a 256 KiB load must refuse a forest past it");
     assert!(
-        err_default.contains("above the default max_state_bytes of 262144"),
-        "{err_default}"
+        err_small.contains("above max_state_bytes of 262144"),
+        "{err_small}"
     );
-    assert!(err_default.contains("its forest"), "{err_default}");
-    assert!(!err_default.contains("damaged"), "{err_default}");
-    let held = extract_forest_bytes(&err_default);
-    assert!(
-        held > 262_144,
-        "16 MiB forest should exceed default 256 KiB cap: {held}"
-    );
+    assert!(err_small.contains("its forest"), "{err_small}");
+    assert!(!err_small.contains("damaged"), "{err_small}");
+    let held = extract_forest_bytes(&err_small);
+    assert!(held > 262_144, "the forest should exceed 256 KiB: {held}");
     // Saved bytes are unchanged by the refused load.
     assert_eq!(bank.save_bytes().unwrap(), saved);
+    let mut no_key = Bank::load_bytes(&saved, Some(&[reg_spec("")])).unwrap();
+    let mut grown = Bank::load_bytes(&saved, Some(&[reg_spec_cap(Some(cap_16m), "")])).unwrap();
+    assert_eq!(
+        no_key.fit_predict(&tail).unwrap(),
+        grown.fit_predict(&tail).unwrap()
+    );
 
     // 2. Loaded at `state_bytes() - 1`: refused with `"above max_state_bytes of"`.
     let under = held - 1;
@@ -179,22 +185,26 @@ fn amf_classifier_refuses_load_past_cap_and_continues_to_the_bit_at_or_above_siz
     bank.fit_predict(&first).unwrap();
     let saved = bank.save_bytes().unwrap();
 
-    // 1. Default cap (omitted) refuses.
-    let err_default = Bank::load_bytes(&saved, Some(&[clf_spec_cap(None, "")]))
+    // 1. Under 256 KiB refused; without the key, loaded under the 64 MiB
+    // default and continued to the bit.
+    let err_small = Bank::load_bytes(&saved, Some(&[clf_spec_cap(Some(262_144), "")]))
         .err()
-        .expect("default cap load must refuse 16 MiB classifier");
+        .expect("a 256 KiB load must refuse a forest past it");
     assert!(
-        err_default.contains("above the default max_state_bytes of 262144"),
-        "{err_default}"
+        err_small.contains("above max_state_bytes of 262144"),
+        "{err_small}"
     );
-    assert!(err_default.contains("its forest"), "{err_default}");
-    assert!(!err_default.contains("damaged"), "{err_default}");
-    let held = extract_forest_bytes(&err_default);
-    assert!(
-        held > 262_144,
-        "16 MiB classifier should exceed default 256 KiB cap: {held}"
-    );
+    assert!(err_small.contains("its forest"), "{err_small}");
+    assert!(!err_small.contains("damaged"), "{err_small}");
+    let held = extract_forest_bytes(&err_small);
+    assert!(held > 262_144, "the forest should exceed 256 KiB: {held}");
     assert_eq!(bank.save_bytes().unwrap(), saved);
+    let mut no_key = Bank::load_bytes(&saved, Some(&[clf_spec_cap(None, "")])).unwrap();
+    let mut grown = Bank::load_bytes(&saved, Some(&[clf_spec_cap(Some(cap_16m), "")])).unwrap();
+    assert_eq!(
+        no_key.fit_predict(&tail).unwrap(),
+        grown.fit_predict(&tail).unwrap()
+    );
 
     // 2. `state_bytes() - 1` refuses.
     let under = held - 1;
@@ -284,6 +294,15 @@ fn bank_emits_cap_notice_once_on_the_cap_row_for_both_amf_kinds() {
             );
             assert!(notices[0].contains("max_state_bytes"), "{notices:?}");
             assert!(notices[0].contains(&cap_reg.to_string()), "{notices:?}");
+            // A forest is not refused at its cap: the notice says it stops
+            // cutting and goes on learning (PLAN 694), never the window
+            // models' "refuses the run".
+            assert!(
+                notices[0].contains("reached its node budget"),
+                "{notices:?}"
+            );
+            assert!(notices[0].contains("stops cutting"), "{notices:?}");
+            assert!(!notices[0].contains("refuses"), "{notices:?}");
         } else {
             assert!(notices.is_empty(), "reg row {i}: duplicate {notices:?}");
         }
@@ -318,6 +337,15 @@ fn bank_emits_cap_notice_once_on_the_cap_row_for_both_amf_kinds() {
             );
             assert!(notices[0].contains("max_state_bytes"), "{notices:?}");
             assert!(notices[0].contains(&cap_clf.to_string()), "{notices:?}");
+            // A forest is not refused at its cap: the notice says it stops
+            // cutting and goes on learning (PLAN 694), never the window
+            // models' "refuses the run".
+            assert!(
+                notices[0].contains("reached its node budget"),
+                "{notices:?}"
+            );
+            assert!(notices[0].contains("stops cutting"), "{notices:?}");
+            assert!(!notices[0].contains("refuses"), "{notices:?}");
         } else {
             assert!(notices.is_empty(), "clf row {i}: duplicate {notices:?}");
         }

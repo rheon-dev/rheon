@@ -18,11 +18,10 @@
 use serde::{Deserialize, Serialize};
 
 use crate::amf::{
-    AMF_FOREST_HEADER_BYTES, AMF_NODE_FIXED_BYTES, AMF_TREE_HEADER_BYTES, CapNotice,
-    LOG_WEIGHT_FLOOR, NO_NODE, ctw_stop_prob, extend_box, log_avg_exp, range_extension,
+    AMF_DEFAULT_STATE_BYTES, AMF_FOREST_HEADER_BYTES, AMF_NODE_FIXED_BYTES, AMF_TREE_HEADER_BYTES,
+    CapNotice, LOG_WEIGHT_FLOOR, NO_NODE, ctw_stop_prob, extend_box, log_avg_exp, range_extension,
     sample_cut_feature, time_prune_order, validate_amf_common,
 };
-use crate::clock_span::DEFAULT_STATE_BYTES;
 use crate::model::{
     ModelState, OnlineModel, Reason, State, StateError, Step, all_usable, check_schema, usable,
 };
@@ -50,7 +49,7 @@ pub struct AmfClassifierCfg {
     pub max_nodes: Option<usize>,
     /// Minimum accumulated labeled weight before predicting (`>= 0`; default `0.0`).
     pub min_weight: f64,
-    /// Per-group packed state cap in bytes (`None` = 256 KiB; max 64 MiB).
+    /// Per-group packed state cap in bytes (`None` = [`AMF_DEFAULT_STATE_BYTES`]; max 64 MiB).
     pub max_state_bytes: Option<u64>,
     /// Philox RNG seed (default `0`).
     pub seed: u64,
@@ -94,10 +93,10 @@ pub fn amf_clf_tree_bytes(n_features: usize, n_classes: usize, n_nodes: usize) -
 }
 
 impl AmfClassifierCfg {
-    /// Active per-group cap in bytes (`DEFAULT_STATE_BYTES` when unset).
+    /// Active per-group cap in bytes ([`AMF_DEFAULT_STATE_BYTES`] when unset).
     #[inline]
     pub fn cap(&self) -> u64 {
-        self.max_state_bytes.unwrap_or(DEFAULT_STATE_BYTES)
+        self.max_state_bytes.unwrap_or(AMF_DEFAULT_STATE_BYTES)
     }
 
     /// Minimum bytes needed for one root node in each of the `n_estimators` trees.
@@ -705,7 +704,7 @@ impl AmfClassifier {
         } else {
             Err(crate::cap_shrink::cap_refusal(
                 "amf_classifier",
-                cap.unwrap_or(crate::clock_span::DEFAULT_STATE_BYTES),
+                cap.unwrap_or(AMF_DEFAULT_STATE_BYTES),
                 self.min_cap_now(),
             ))
         }

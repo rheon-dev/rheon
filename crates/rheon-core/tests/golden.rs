@@ -1739,6 +1739,10 @@ fn amf_regressor_golden() {
             n_targets: 2,
             n_estimators: 4,
             step_scale,
+            // The forest's default rose to 64 MiB (PLAN 694); the golden
+            // was frozen at 256 KiB, where its trees reach the cap, and
+            // keeps it so the capped path stays held to the bit.
+            max_state_bytes: Some(262_144),
             seed: 11,
             ..Default::default()
         })

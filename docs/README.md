@@ -44,6 +44,7 @@ User-facing guides are grouped into four kinds. A **tutorial** walks from scratc
 | [how-to/use-more-cores.md](how-to/use-more-cores.md) | your bank uses fewer CPU cores than available and you want to expose more parallel work across specs, groups, and threads |
 | [how-to/fit-hundreds-of-features.md](how-to/fit-hundreds-of-features.md) | your `ewridge` or `ew_cov` reads hundreds or thousands of features — group rows into Gram blocks with `gram_block_rows` and parallelize them with `gram_threads` |
 | [how-to/bound-memory.md](how-to/bound-memory.md) | you need strict RAM limits — limit Polars read-ahead and threads, enforce bank-wide `max_total_bytes` (monitored via `total_bytes()`), cap per-group `max_state_bytes` and `max_held_rows`, bound robust-model `refit_budget`, and cap stream operators (`with_windows`, `bars`, `refresh_time`, `merge`) |
+| [how-to/choose-a-forests-memory-cap.md](how-to/choose-a-forests-memory-cap.md) | you fit `amf_regressor` or `amf_classifier` on a long stream — size `max_state_bytes` and `n_estimators` to the stream's length and width, see when a forest has reached its cap, and bound a bank of many groups' forests |
 | **How-tos: choosing a model and what it reads** | |
 | [how-to/choose-a-model.md](how-to/choose-a-model.md) | you are starting a new spec and want to select the right family and model for your target, features, or change-detection task |
 | [how-to/fit-one-model-per-group.md](how-to/fit-one-model-per-group.md) | you want an independent model per group key (such as one per stock) fitted together in one pass |

@@ -59,6 +59,24 @@ pub use regressor::{
     AmfRegressor, AmfRegressorCfg, AmfStepScale, amf_reg_node_bytes, amf_reg_tree_bytes,
 };
 
+/// A forest's `max_state_bytes` where a spec sets none: 64 MiB a group.
+///
+/// Larger than every other model's [`crate::DEFAULT_STATE_BYTES`] (256 KiB)
+/// because a forest's accuracy on a long stream is set by how deep its trees
+/// may grow, and each distinct row outside a leaf's box adds two nodes to a
+/// tree: at 256 KiB, ten trees of two features stop cutting after about 136
+/// rows. 64 MiB is the smallest power of two at which ten trees' tail error
+/// came within seed noise of river's unbounded `AMFRegressor` and
+/// `AMFClassifier` on every stream measured whose forest reached its cap, up
+/// to 200,000 rows of 10 features; at 32 MiB the 10-feature classifier ended 4.7% above river's
+/// log-loss at 200,000 rows. It is a ceiling, not an allocation: a forest
+/// holds only the nodes its rows have cut, so a group of few rows holds few
+/// bytes, and a bank of `G` groups that each reach it holds `G` times it.
+// PLAN 694; the user, 2026-12-12: "Raise the amf default to match river".
+// The measurement: CHANGELOG, Unreleased, Changed, and
+// docs/records/DELEGATION-2026-12-11.md §6.2.
+pub const AMF_DEFAULT_STATE_BYTES: u64 = 64 << 20;
+
 /// Packed forest-level header bytes (`w_sum`, `labeled_weight`/`rows_learned`,
 /// plus settings metadata).
 pub(crate) const AMF_FOREST_HEADER_BYTES: u64 = 64;
