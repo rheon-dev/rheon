@@ -720,10 +720,10 @@ impl Checks {
             }
         }));
         let n = v.len();
-        for slot in 0..self.breaks.len() {
+        for (slot, b) in self.breaks.iter().enumerate() {
             let z = v
                 .get(slot)
-                .and_then(|&r| self.breaks[slot].studentized(r))
+                .and_then(|&r| b.studentized(r))
                 .unwrap_or(f64::NAN);
             v.push(z);
         }

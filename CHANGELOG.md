@@ -87,7 +87,11 @@ functions or window operators, outside the `Moves:` grammar.
   terms, which fade at the breaks' memory, and take the new `z` from the
   next row. Fifteen numbers of the oracle ledger's `online_diagnostics`
   grids move past it: new draws of the same sizes and delays, the young
-  `cusum` beside `rls`, `kalman` and `quantile` now 4.4-5.8%. Moves:
+  `cusum` beside `rls`, `kalman` and `quantile` now 4.4-5.8%. Six more
+  move past it on Linux, where the ledger is kept, inside the wider
+  tolerance a run on the Mac is held to: the young `cusum_sq` beside
+  `ewridge`, `lasso` and `sgd`, now 3.6-3.7% where it read 6.2-6.4%, as
+  beside every other model but the window. Moves:
   `*.studentized_*`, `*.cusum_*`, `*.cusum_sq_*`, `*.break_wald_*` (under a
   horizon or a clock ring, through the long-run factor: on a row where
   that factor's estimate is near 0 it can move by an order of magnitude).
@@ -2582,6 +2586,17 @@ functions or window operators, outside the `Moves:` grammar.
   refit).
 
 ### Performance
+
+- **The smoother on the clock costs a bank's row without it about 0.5%**
+  (PLAN 538, `smooth_span`). Each learned row asks whether its spec closes
+  spans of the clock before the step, before a row it only scores and
+  after it, with the work itself out of line. Counted on arm64 (retired
+  instructions of the budget case's block, the least of fifteen runs, the
+  median of four processes, the merge before against it): the bank's
+  `seqtest` +0.49% (2,385,309 to 2,396,947). On CI's x86 under Valgrind
+  the push that carried it read +0.30% (2,406,332 to 2,413,358), beside
+  the PIT's change to the breaks, which reads -0.19% on arm64 there.
+  Every output the same to the bit.
 
 - **A grouped bank's lighter groups cost each group's run about 230
   instructions** (PLAN 665, the bank's part). The row scratch a group once

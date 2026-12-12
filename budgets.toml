@@ -219,7 +219,7 @@ budget = 218029
 
 [instructions.bank_seqtest]
 what = "Bank::fit_predict of one frame, seqtest: every per-row step of the bank around the cheapest model"
-budget = 2366033
+budget = 2373059
 
 [instructions.bank_ewridge_k5]
 what = "Bank::fit_predict of one frame, ewridge with 5 features"
@@ -2323,7 +2323,7 @@ known_clock = { budget = 8.0 }
 
 [rss.bars_5m]
 linux = { budget = 118.5469 }
-windows = { budget = 106.8594 }
+windows = { budget = 94.3243 }
 
 [memory.amf_classifier]
 class = { budget = 1.125 }
@@ -4340,3 +4340,11 @@ to = 12065984
 date = 2026-12-11
 reason = "PLAN 665's bank part, which cut a group's live heap from 11,923 to 6,477 bytes and 100,000 groups' resident memory by about 35%: the row scratch a group kept for life is lent by its thread for each run and cleared after it, and the configuration its spec's groups share is read through one shared pointer, so each group's run pays about 230 instructions, once a run, which this case, 1,000 groups of one row, pays once a row. CI's Linux count 11,865,934 at 47f024631 (run 48807626500, already +1.00% over the budget, within its tolerance), 12,065,984 at ecf36f0a4 (run 48865554409). Bisected on arm64 as for bank_ewridge_k5_groups: 665's merge e09dd5699 +1.93% (11,506,628 -> 11,728,176); the other merges flat within the hashing seed's noise; this branch 11,809,030. Raised to the count at ecf36f0a4"
 changelog = "A grouped bank's lighter groups cost each group's run about 230 instructions"
+
+[[raised]]
+key = "instructions.bank_seqtest"
+from = 2366033
+to = 2373059
+date = 2026-12-11
+reason = "PLAN 538's smooth_span, the smoother on the clock: each learned row of every spec tests whether it closes spans before the step, before a row only scored and after it, the work out of line. Raised by this push's own move only: CI's Linux count 2,406,332 at ecf36f0a4 (run 48865554409) and 2,413,358 at 889d81209 (run 48897671159), +7,026 (+0.29%). Traced on arm64 (retired instructions of the case's block, least of 15 runs, median of four processes) over the merges of ecf36f0a4..889d81209: 596's PIT f4cf6f3aa -0.20% (2,390,030 -> 2,385,422), small-fixes 4e09c88a3 flat (2,385,309), smooth-span bc9aafe69 +0.49% (2,396,947), 2031262f8 and the ci-fix merge flat (2,396,876, 2,397,209). Passing the instance whole to an out-of-line span write was tried and does not compile beside the row loop's borrow of its scratch; the three tests are the feature's price. Not raised: the earlier +1.7% since b64ac4f90 (2,366,033; 2,383,037 at 73ea0d613, 2,406,613 at 47f024631), which rode inside the tolerance and is not traced here"
+changelog = "The smoother on the clock costs a bank's row without it about 0.5%"

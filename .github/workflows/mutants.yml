@@ -181,6 +181,16 @@ env:
   # The memory every run's scope may hold, of a 16 GiB runner: what the
   # runner's agent and the system need is outside it (scripts/memory_scope.sh).
   MUTANTS_MEMORY_MAX: 12G
+  # The listing's own scope (cargo-mutants' `--list`, which builds nothing):
+  # it lists rheon-core in about 0.2 GB, so a listing past this is a runaway.
+  # cargo-mutants replaces a function's return value with every combination
+  # of its element types' stand-ins, and a function returning a tuple of
+  # twelve (`Marginal::merge_parts`, since a struct) made millions of mutants:
+  # the listing took the runner's 16 GiB within a minute, and the runner's
+  # agent with it ("The runner has received a shutdown signal", the pushes of
+  # 13dacf055 to 889d81209, seven in a row). In the scope the kernel kills the
+  # listing alone and the step fails saying so.
+  MUTANTS_LIST_MEMORY_MAX: 4G
   # The changed lines' mutants, in one place: the listing that sizes their
   # pass and every shard it deals read these, so the count and the deal
   # cannot drift apart. Each job reads them with `read -ra`, which splits on
@@ -257,7 +267,9 @@ jobs:
         id: size
         run: |
           read -ra scope <<< "$CHANGED_SCOPE"
-          cargo mutants --list "${scope[@]}" > listed.txt
+          bash scripts/memory_scope.sh "$MUTANTS_LIST_MEMORY_MAX" -- \
+            timeout 10m cargo mutants --list "${scope[@]}" > listed.txt \
+            || { echo "::error::the listing failed or passed $MUTANTS_LIST_MEMORY_MAX (137: killed for memory, 124: timed out); a function returning a wide tuple makes a combinatorial number of mutants"; exit 1; }
           python3 scripts/mutants_shards.py listed.txt --per-shard 30 >> "$GITHUB_OUTPUT"
 
   changed:
@@ -340,7 +352,8 @@ jobs:
           export TMPDIR="$RUNNER_TEMP/mutants-tmp"
           mkdir -p "$TMPDIR"
           df -h / "$TMPDIR"; findmnt /tmp || true
-          cargo mutants --list "${args[@]}" > listed.txt
+          bash scripts/memory_scope.sh "$MUTANTS_LIST_MEMORY_MAX" -- \
+            timeout 10m cargo mutants --list "${args[@]}" > listed.txt
           code=$?
           # A listing that failed would read as a shard dealt nothing.
           if [ "$code" -ne 0 ]; then exit "$code"; fi
@@ -477,7 +490,8 @@ jobs:
           export TMPDIR="$RUNNER_TEMP/mutants-tmp"
           mkdir -p "$TMPDIR"
           df -h / "$TMPDIR"; findmnt /tmp || true
-          cargo mutants --list "${args[@]}" > listed.txt
+          bash scripts/memory_scope.sh "$MUTANTS_LIST_MEMORY_MAX" -- \
+            timeout 10m cargo mutants --list "${args[@]}" > listed.txt
           code=$?
           # A listing that failed would read as a shard dealt nothing.
           if [ "$code" -ne 0 ]; then exit "$code"; fi

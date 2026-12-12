@@ -1772,11 +1772,11 @@ pub fn merge_marginals(shards: &[&Marginal]) -> Result<Marginal, String> {
     let cfg = first.cfg();
     let m = cfg.n_targets;
     let p = cfg.n_features;
-    let n_feat_slots = parts[0].6.len();
+    let n_feat_slots = parts[0].mx.len();
 
     let mut w_exp = Expansion::new();
     for part in &parts {
-        w_exp.add(part.0);
+        w_exp.add(part.w_sum);
     }
 
     let mut wt = vec![0.0; m];
@@ -1791,9 +1791,9 @@ pub fn merge_marginals(shards: &[&Marginal]) -> Result<Marginal, String> {
         buf.clear();
         let mut q_exp = Expansion::new();
         for part in &parts {
-            buf.push((part.1[t], part.3[t], part.4[t]));
-            q_exp.add(part.2[t]);
-            rows_t[t] = rows_t[t].saturating_add(part.10[t]);
+            buf.push((part.wt[t], part.my[t], part.my_lo[t]));
+            q_exp.add(part.qt[t]);
+            rows_t[t] = rows_t[t].saturating_add(part.rows_t[t]);
         }
         let (w, y_hi, y_lo) = exact_weighted_mean(&buf);
         wt[t] = w;
@@ -1803,8 +1803,8 @@ pub fn merge_marginals(shards: &[&Marginal]) -> Result<Marginal, String> {
         syy[t] = exact_comoment_pairs(
             w,
             parts.iter().map(|part| {
-                let dy = diff_pair(part.3[t], part.4[t], y_hi, y_lo);
-                (part.1[t], part.5[t], dy, dy)
+                let dy = diff_pair(part.my[t], part.my_lo[t], y_hi, y_lo);
+                (part.wt[t], part.syy[t], dy, dy)
             }),
         );
     }
@@ -1819,7 +1819,7 @@ pub fn merge_marginals(shards: &[&Marginal]) -> Result<Marginal, String> {
         for j in 0..p {
             buf.clear();
             for part in &parts {
-                buf.push((part.0, part.6[j], part.7[j]));
+                buf.push((part.w_sum, part.mx[j], part.mx_lo[j]));
             }
             let (w, x_hi, x_lo) = exact_weighted_mean(&buf);
             mx[j] = x_hi;
@@ -1827,8 +1827,8 @@ pub fn merge_marginals(shards: &[&Marginal]) -> Result<Marginal, String> {
             sxx[j] = exact_comoment_pairs(
                 w,
                 parts.iter().map(|part| {
-                    let dx = diff_pair(part.6[j], part.7[j], x_hi, x_lo);
-                    (part.0, part.8[j], dx, dx)
+                    let dx = diff_pair(part.mx[j], part.mx_lo[j], x_hi, x_lo);
+                    (part.w_sum, part.sxx[j], dx, dx)
                 }),
             );
         }
@@ -1838,9 +1838,9 @@ pub fn merge_marginals(shards: &[&Marginal]) -> Result<Marginal, String> {
                 sxy[idx] = exact_comoment_pairs(
                     wt[t],
                     parts.iter().map(|part| {
-                        let dx = diff_pair(part.6[j], part.7[j], mx[j], mx_lo[j]);
-                        let dy = diff_pair(part.3[t], part.4[t], my[t], my_lo[t]);
-                        (part.1[t], part.9[idx], dx, dy)
+                        let dx = diff_pair(part.mx[j], part.mx_lo[j], mx[j], mx_lo[j]);
+                        let dy = diff_pair(part.my[t], part.my_lo[t], my[t], my_lo[t]);
+                        (part.wt[t], part.sxy[idx], dx, dy)
                     }),
                 );
             }
@@ -1851,7 +1851,7 @@ pub fn merge_marginals(shards: &[&Marginal]) -> Result<Marginal, String> {
                 let idx = t * p + j;
                 buf.clear();
                 for part in &parts {
-                    buf.push((part.1[t], part.6[idx], part.7[idx]));
+                    buf.push((part.wt[t], part.mx[idx], part.mx_lo[idx]));
                 }
                 let (w, x_hi, x_lo) = exact_weighted_mean(&buf);
                 mx[idx] = x_hi;
@@ -1859,28 +1859,28 @@ pub fn merge_marginals(shards: &[&Marginal]) -> Result<Marginal, String> {
                 sxx[idx] = exact_comoment_pairs(
                     w,
                     parts.iter().map(|part| {
-                        let dx = diff_pair(part.6[idx], part.7[idx], x_hi, x_lo);
-                        (part.1[t], part.8[idx], dx, dx)
+                        let dx = diff_pair(part.mx[idx], part.mx_lo[idx], x_hi, x_lo);
+                        (part.wt[t], part.sxx[idx], dx, dx)
                     }),
                 );
                 sxy[idx] = exact_comoment_pairs(
                     w,
                     parts.iter().map(|part| {
-                        let dx = diff_pair(part.6[idx], part.7[idx], x_hi, x_lo);
-                        let dy = diff_pair(part.3[t], part.4[t], my[t], my_lo[t]);
-                        (part.1[t], part.9[idx], dx, dy)
+                        let dx = diff_pair(part.mx[idx], part.mx_lo[idx], x_hi, x_lo);
+                        let dy = diff_pair(part.my[t], part.my_lo[t], my[t], my_lo[t]);
+                        (part.wt[t], part.sxy[idx], dx, dy)
                     }),
                 );
             }
         }
     }
 
-    let hist = if let Some(first_h) = parts[0].11 {
+    let hist = if let Some(first_h) = parts[0].hist {
         let (first_edges, first_w, _, _, _, _) = first_h.merge_parts()?;
         let n_cells = first_w.len();
         let mut h_parts = Vec::with_capacity(parts.len());
         for part in &parts {
-            let h = part.11.ok_or_else(|| {
+            let h = part.hist.ok_or_else(|| {
                 "marginal: shards do not all have bin histograms. Pass shards built with matching \
                  bin settings."
                     .to_string()

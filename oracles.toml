@@ -754,14 +754,14 @@ tolerance = 0.0
 [case."online_diagnostics.breaks_memory.delay_at_inf"]
 ideal = 0.0
 worst = 335
-p95 = 277.0
+p95 = 267.0
 n = 200
 tolerance = 0.0
 
 [case."online_diagnostics.cusum_size.ewridge_cusum_sq_y_300_to_600"]
 ideal = 0.05
-worst = 0.0619778
-p95 = 0.0619778
+worst = 0.05646667
+p95 = 0.05646667
 n = 12
 
 [case."online_diagnostics.cusum_size.ewridge_cusum_sq_y_steady"]
@@ -772,32 +772,32 @@ n = 12
 
 [case."online_diagnostics.cusum_size.ewridge_cusum_sq_y_young"]
 ideal = 0.05
-worst = 0.0639388
-p95 = 0.0639388
+worst = 0.0357333
+p95 = 0.0357333
 n = 12
 
 [case."online_diagnostics.cusum_size.ewridge_cusum_y_300_to_600"]
 ideal = 0.05
-worst = 0.05898889
-p95 = 0.05898889
+worst = 0.04327778
+p95 = 0.04327778
 n = 12
 
 [case."online_diagnostics.cusum_size.ewridge_cusum_y_steady"]
 ideal = 0.05
-worst = 0.05455833
-p95 = 0.05455833
+worst = 0.04715833
+p95 = 0.04715833
 n = 12
 
 [case."online_diagnostics.cusum_size.ewridge_cusum_y_young"]
 ideal = 0.05
-worst = 0.05653333
-p95 = 0.05653333
+worst = 0.04462222
+p95 = 0.04462222
 n = 12
 
 [case."online_diagnostics.cusum_size.kalman_cusum_sq_y_300_to_600"]
 ideal = 0.05
-worst = 0.0621222
-p95 = 0.0621222
+worst = 0.05665556
+p95 = 0.05665556
 n = 12
 
 [case."online_diagnostics.cusum_size.kalman_cusum_sq_y_steady"]
@@ -832,8 +832,8 @@ n = 12
 
 [case."online_diagnostics.cusum_size.lasso_cusum_sq_y_300_to_600"]
 ideal = 0.05
-worst = 0.0617778
-p95 = 0.0617778
+worst = 0.05634444
+p95 = 0.05634444
 n = 12
 
 [case."online_diagnostics.cusum_size.lasso_cusum_sq_y_steady"]
@@ -844,32 +844,32 @@ n = 12
 
 [case."online_diagnostics.cusum_size.lasso_cusum_sq_y_young"]
 ideal = 0.05
-worst = 0.0639614
-p95 = 0.0639614
+worst = 0.0357111
+p95 = 0.0357111
 n = 12
 
 [case."online_diagnostics.cusum_size.lasso_cusum_y_300_to_600"]
 ideal = 0.05
-worst = 0.05898889
-p95 = 0.05898889
+worst = 0.04337778
+p95 = 0.04337778
 n = 12
 
 [case."online_diagnostics.cusum_size.lasso_cusum_y_steady"]
 ideal = 0.05
-worst = 0.05457708
-p95 = 0.05457708
+worst = 0.04714375
+p95 = 0.04714375
 n = 12
 
 [case."online_diagnostics.cusum_size.lasso_cusum_y_young"]
 ideal = 0.05
-worst = 0.05666667
-p95 = 0.05666667
+worst = 0.04457778
+p95 = 0.04457778
 n = 12
 
 [case."online_diagnostics.cusum_size.quantile_cusum_sq_y_300_to_600"]
 ideal = 0.05
-worst = 0.0601667
-p95 = 0.0601667
+worst = 0.05526667
+p95 = 0.05526667
 n = 12
 
 [case."online_diagnostics.cusum_size.quantile_cusum_sq_y_steady"]
@@ -904,8 +904,8 @@ n = 12
 
 [case."online_diagnostics.cusum_size.rls_cusum_sq_y_300_to_600"]
 ideal = 0.05
-worst = 0.0617556
-p95 = 0.0617556
+worst = 0.05654444
+p95 = 0.05654444
 n = 12
 
 [case."online_diagnostics.cusum_size.rls_cusum_sq_y_steady"]
@@ -940,8 +940,8 @@ n = 12
 
 [case."online_diagnostics.cusum_size.sgd_cusum_sq_y_300_to_600"]
 ideal = 0.05
-worst = 0.05932222
-p95 = 0.05932222
+worst = 0.05541111
+p95 = 0.05541111
 n = 12
 
 [case."online_diagnostics.cusum_size.sgd_cusum_sq_y_steady"]
@@ -952,8 +952,8 @@ n = 12
 
 [case."online_diagnostics.cusum_size.sgd_cusum_sq_y_young"]
 ideal = 0.05
-worst = 0.0624929
-p95 = 0.0624929
+worst = 0.0368889
+p95 = 0.0368889
 n = 12
 
 [case."online_diagnostics.cusum_size.window_cusum_sq_y_300_to_600"]
@@ -970,26 +970,26 @@ n = 12
 
 [case."online_diagnostics.cusum_size.window_cusum_sq_y_young"]
 ideal = 0.05
-worst = 0.065573
-p95 = 0.065573
+worst = 0.05393333
+p95 = 0.05393333
 n = 12
 
 [case."online_diagnostics.cusum_size.window_cusum_y_300_to_600"]
 ideal = 0.05
-worst = 0.0644778
-p95 = 0.0644778
+worst = 0.0613333
+p95 = 0.0613333
 n = 12
 
 [case."online_diagnostics.cusum_size.window_cusum_y_steady"]
 ideal = 0.05
-worst = 0.0540875
-p95 = 0.0540875
+worst = 0.0539875
+p95 = 0.0539875
 n = 12
 
 [case."online_diagnostics.cusum_size.window_cusum_y_young"]
 ideal = 0.05
-worst = 0.0608667
-p95 = 0.0608667
+worst = 0.04348889
+p95 = 0.04348889
 n = 12
 
 [case."second_opinion_gram.lasso_weights.error"]
@@ -9083,10 +9083,14 @@ dataset = ""
 [case."amf_classifier.river_parity.tail_log_loss_minus_rivers"]
 ideal = 0.0
 n = 50
+worst = 0.0344018
+p95 = 0.0227831
 
 [case."amf_regressor.river_parity.tail_mae_relative_to_rivers"]
 ideal = 0.0
 n = 50
+worst = 0.0680325
+p95 = 0.0617048
 
 # --- raises
 
@@ -12508,3 +12512,51 @@ to = 0.0436444
 date = 2026-12-11
 reason = "PLAN 596's change of definition (the user's, 2026-12-11, on Fable's ANSWERS-4, candidate H): the studentized residual is read through Student's t at its spread's Kish size from the first row with a spread, and `cusum_sq` divides by the shrunk scale-free kurtosis. Every z of these grids moves, so their sizes and delays are new draws of the same statistics: the young `cusum` beside `rls`, `kalman` and `quantile` reads 4.4-5.8% where it read 5.5-5.7%, as the transform pulls a young spread's tail in, and the break delays move by one or two rows; the window and `ewridge` cases move toward 5% (the window's young `cusum_sq` from 6.6% to 5.4%). Measured on darwin-arm64; the studentized residual's special functions are the pure-Rust `libm` copies, so Linux should read the same numbers"
 changelog = "Fifteen numbers of the oracle ledger's `online_diagnostics` grids move past it"
+
+[[raised]]
+key = "online_diagnostics.cusum_size.ewridge_cusum_sq_y_young.worst"
+from = 0.0639388
+to = 0.0357333
+date = 2026-12-11
+reason = "PLAN 596's change of definition (the studentized residual read through Student's t, `cusum_sq` over the shrunk scale-free kurtosis), measured on Linux by CI's Oracles run on 889d81209: the young `cusum_sq` beside `ewridge`, `lasso` and `sgd` reads 3.6-3.7% where it read 6.2-6.4% on ecf36f0a4, the push before 596, as `rls`, `kalman` and `quantile` read 3.6% beside them; no other change in ecf36f0a4..889d81209 touches the breaks, the checks or this grid. 596's own rerun on the Mac read these within the 5% tolerance a run off the ledger's platform is held to, so it raised only `quantile`'s; the gap from 5% is the same size as before, on the conservative side"
+changelog = "Six more move past it on Linux, where the ledger is kept"
+
+[[raised]]
+key = "online_diagnostics.cusum_size.ewridge_cusum_sq_y_young.p95"
+from = 0.0639388
+to = 0.0357333
+date = 2026-12-11
+reason = "PLAN 596's change of definition (the studentized residual read through Student's t, `cusum_sq` over the shrunk scale-free kurtosis), measured on Linux by CI's Oracles run on 889d81209: the young `cusum_sq` beside `ewridge`, `lasso` and `sgd` reads 3.6-3.7% where it read 6.2-6.4% on ecf36f0a4, the push before 596, as `rls`, `kalman` and `quantile` read 3.6% beside them; no other change in ecf36f0a4..889d81209 touches the breaks, the checks or this grid. 596's own rerun on the Mac read these within the 5% tolerance a run off the ledger's platform is held to, so it raised only `quantile`'s; the gap from 5% is the same size as before, on the conservative side"
+changelog = "Six more move past it on Linux, where the ledger is kept"
+
+[[raised]]
+key = "online_diagnostics.cusum_size.lasso_cusum_sq_y_young.worst"
+from = 0.0639614
+to = 0.0357111
+date = 2026-12-11
+reason = "PLAN 596's change of definition (the studentized residual read through Student's t, `cusum_sq` over the shrunk scale-free kurtosis), measured on Linux by CI's Oracles run on 889d81209: the young `cusum_sq` beside `ewridge`, `lasso` and `sgd` reads 3.6-3.7% where it read 6.2-6.4% on ecf36f0a4, the push before 596, as `rls`, `kalman` and `quantile` read 3.6% beside them; no other change in ecf36f0a4..889d81209 touches the breaks, the checks or this grid. 596's own rerun on the Mac read these within the 5% tolerance a run off the ledger's platform is held to, so it raised only `quantile`'s; the gap from 5% is the same size as before, on the conservative side"
+changelog = "Six more move past it on Linux, where the ledger is kept"
+
+[[raised]]
+key = "online_diagnostics.cusum_size.lasso_cusum_sq_y_young.p95"
+from = 0.0639614
+to = 0.0357111
+date = 2026-12-11
+reason = "PLAN 596's change of definition (the studentized residual read through Student's t, `cusum_sq` over the shrunk scale-free kurtosis), measured on Linux by CI's Oracles run on 889d81209: the young `cusum_sq` beside `ewridge`, `lasso` and `sgd` reads 3.6-3.7% where it read 6.2-6.4% on ecf36f0a4, the push before 596, as `rls`, `kalman` and `quantile` read 3.6% beside them; no other change in ecf36f0a4..889d81209 touches the breaks, the checks or this grid. 596's own rerun on the Mac read these within the 5% tolerance a run off the ledger's platform is held to, so it raised only `quantile`'s; the gap from 5% is the same size as before, on the conservative side"
+changelog = "Six more move past it on Linux, where the ledger is kept"
+
+[[raised]]
+key = "online_diagnostics.cusum_size.sgd_cusum_sq_y_young.worst"
+from = 0.0624929
+to = 0.0368889
+date = 2026-12-11
+reason = "PLAN 596's change of definition (the studentized residual read through Student's t, `cusum_sq` over the shrunk scale-free kurtosis), measured on Linux by CI's Oracles run on 889d81209: the young `cusum_sq` beside `ewridge`, `lasso` and `sgd` reads 3.6-3.7% where it read 6.2-6.4% on ecf36f0a4, the push before 596, as `rls`, `kalman` and `quantile` read 3.6% beside them; no other change in ecf36f0a4..889d81209 touches the breaks, the checks or this grid. 596's own rerun on the Mac read these within the 5% tolerance a run off the ledger's platform is held to, so it raised only `quantile`'s; the gap from 5% is the same size as before, on the conservative side"
+changelog = "Six more move past it on Linux, where the ledger is kept"
+
+[[raised]]
+key = "online_diagnostics.cusum_size.sgd_cusum_sq_y_young.p95"
+from = 0.0624929
+to = 0.0368889
+date = 2026-12-11
+reason = "PLAN 596's change of definition (the studentized residual read through Student's t, `cusum_sq` over the shrunk scale-free kurtosis), measured on Linux by CI's Oracles run on 889d81209: the young `cusum_sq` beside `ewridge`, `lasso` and `sgd` reads 3.6-3.7% where it read 6.2-6.4% on ecf36f0a4, the push before 596, as `rls`, `kalman` and `quantile` read 3.6% beside them; no other change in ecf36f0a4..889d81209 touches the breaks, the checks or this grid. 596's own rerun on the Mac read these within the 5% tolerance a run off the ledger's platform is held to, so it raised only `quantile`'s; the gap from 5% is the same size as before, on the conservative side"
+changelog = "Six more move past it on Linux, where the ledger is kept"

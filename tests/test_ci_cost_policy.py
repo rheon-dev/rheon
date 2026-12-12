@@ -859,6 +859,28 @@ class TestMutationTesting:
         assert at < lines.index(self.SCOPE), script
         assert "disk_peak" in script, script
 
+    #: The listing's scope: what `cargo mutants --list` of rheon-core takes
+    #: (about 0.2 GB on 2026-12-11), with room, and far inside the runner.
+    LIST_SCOPE = 'bash scripts/memory_scope.sh "$MUTANTS_LIST_MEMORY_MAX" -- \\'
+
+    @pytest.mark.parametrize("job", ["changed-list", "changed", "weekly"])
+    def test_every_listing_is_capped_in_a_memory_scope(self, job):
+        """Every `cargo mutants --list` runs in a memory scope under a
+        timeout. cargo-mutants replaces a function's return value with every
+        combination of its element types' stand-ins, and a function that
+        returned a tuple of twelve made millions of mutants: the uncapped
+        listing took the runner's 16 GiB within a minute, its agent with it,
+        and seven pushes in a row lost the changed lines' pass to "The runner
+        has received a shutdown signal" (13dacf055 to 889d81209). In the scope
+        the kernel kills the listing alone and the step fails saying so."""
+        run = self._runs(self.MUT["jobs"][job])
+        lines = [line.strip() for line in run.splitlines()]
+        at = lines.index(self.LIST_SCOPE)
+        assert re.match(r"timeout \d+m cargo mutants --list ", lines[at + 1]), lines[at + 1]
+        assert run.count("cargo mutants --list") == 1, job
+        cap = self._bytes(self.MUT["env"]["MUTANTS_LIST_MEMORY_MAX"])
+        assert 2**30 <= cap <= self.RUNNER_MEMORY - self.RUNNER_KEEPS, cap
+
     def test_the_memory_scope_is_proven_on_every_run(self):
         """A job with no condition plants a runaway in a scope of the
         shards' own cap and holds it killed near the cap with its parent
@@ -1012,7 +1034,7 @@ class TestMutationTesting:
         counts as untested."""
         listing = self.MUT["jobs"][self.LISTING]
         run = self._runs(listing)
-        assert 'cargo mutants --list "${scope[@]}" > listed.txt' in run
+        assert 'timeout 10m cargo mutants --list "${scope[@]}" > listed.txt' in run
         assert "--shard" not in run, "the listing lists the whole pass"
         size = re.search(
             r"python3 scripts/mutants_shards\.py listed\.txt --per-shard (\d+)"

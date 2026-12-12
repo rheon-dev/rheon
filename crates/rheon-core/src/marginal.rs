@@ -1104,6 +1104,26 @@ impl Binned {
     }
 }
 
+/// A shard's additive sums, borrowed for an exact merge
+/// ([`Marginal::merge_parts`]). A struct, not a tuple: cargo-mutants replaces
+/// a function's return value with every combination of its element types'
+/// stand-ins, and twelve elements made millions of mutants, which took a CI
+/// runner's memory before the listing finished.
+pub(crate) struct MergeParts<'a> {
+    pub w_sum: f64,
+    pub wt: &'a [f64],
+    pub qt: &'a [f64],
+    pub my: &'a [f64],
+    pub my_lo: &'a [f64],
+    pub syy: &'a [f64],
+    pub mx: &'a [f64],
+    pub mx_lo: &'a [f64],
+    pub sxx: &'a [f64],
+    pub sxy: &'a [f64],
+    pub rows_t: &'a [u64],
+    pub hist: Option<&'a crate::MarginalBins>,
+}
+
 impl Marginal {
     /// The snapshot the window's ring would take of the model as it
     /// stands, undecayed: what its shadow sizes the next snapshot by.
@@ -1461,26 +1481,7 @@ impl Marginal {
         &self.cfg
     }
 
-    #[allow(clippy::type_complexity)]
-    pub(crate) fn merge_parts(
-        &self,
-    ) -> Result<
-        (
-            f64,
-            &[f64],
-            &[f64],
-            &[f64],
-            &[f64],
-            &[f64],
-            &[f64],
-            &[f64],
-            &[f64],
-            &[f64],
-            &[u64],
-            Option<&crate::MarginalBins>,
-        ),
-        String,
-    > {
+    pub(crate) fn merge_parts(&self) -> Result<MergeParts<'_>, String> {
         if !crate::shard_merge::is_undecayed(self.cfg.decay) {
             return Err(
                 "marginal: cannot shard-merge states with decay. Set half_life to inf.".into(),
@@ -1533,20 +1534,20 @@ impl Marginal {
                 }
             }
         };
-        Ok((
-            self.w_sum,
-            &self.wt,
-            &self.qt,
-            &self.my,
-            &self.my_lo,
-            &self.syy,
-            &self.mx,
-            &self.mx_lo,
-            &self.sxx,
-            &self.sxy,
-            &self.rows_t,
+        Ok(MergeParts {
+            w_sum: self.w_sum,
+            wt: &self.wt,
+            qt: &self.qt,
+            my: &self.my,
+            my_lo: &self.my_lo,
+            syy: &self.syy,
+            mx: &self.mx,
+            mx_lo: &self.mx_lo,
+            sxx: &self.sxx,
+            sxy: &self.sxy,
+            rows_t: &self.rows_t,
             hist,
-        ))
+        })
     }
 
     #[allow(clippy::too_many_arguments)]
