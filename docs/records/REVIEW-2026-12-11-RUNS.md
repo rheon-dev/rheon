@@ -1,9 +1,9 @@
 <!-- kind: record -->
 # Runs Behind the 2026-12-11 Review
 
-*Scope:* What was run on a built copy of `rheon` for [REVIEW-2026-12-11.md](REVIEW-2026-12-11.md), and what each run showed: the build, the lead's three checks with their scripts in full, and the five verifiers' reports, one section per finding run.
+*Scope:* What was run on a built copy of `rheon` for [REVIEW-2026-12-11.md](REVIEW-2026-12-11.md), and what each run showed: the build, the lead's three checks with their scripts in full, and the five verifiers' reports, one section per finding run. From [Update of 2026-12-12](#update-of-2026-12-12) on, it holds the runs behind [REVIEW-2026-12-11-UPDATE.md](REVIEW-2026-12-11-UPDATE.md): a second build at `52bab89`, the lead's four checks with their scripts in full, the old build against the new one, the hard rules on the new options, the review's scripts run again under both builds, and each change's own claims put to the test.
 
-*Status:* As written on 2026-12-11. The verifiers' sections are their own reports. Only their headings, anchors and file paths were changed to fit this record, so a verifier's "I" is that verifier. Nothing here has been acted on.
+*Status:* As written on 2026-12-11; the sections from "Update of 2026-12-12" on were added on 2026-12-12, and nothing above them was changed but these two lines. The verifiers' sections are their own reports. Only their headings, anchors and file paths were changed to fit this record, so a verifier's "I" is that verifier. Nothing here has been acted on.
 
 ## The build and the machine
 
@@ -2411,3 +2411,1117 @@ two-spellings point is independent of that and stands. Severity Low is right.
 - PY-06 / CEN-03: the weighted (`w=`) path of `corr.nearest` was not exercised.
 - TREE-01: only the plain classifier was run; the finding says HAT and ARF carry the same rule
   (`hat/classifier.rs:1257-1264`, `arf/classifier.rs:858-862`), which I did not read or run.
+
+## Update of 2026-12-12
+
+Everything from here on was added on 2026-12-12 for [REVIEW-2026-12-11-UPDATE.md](REVIEW-2026-12-11-UPDATE.md), which reviews the 29 commits `main` gained after `47f0246`. The update's reviewers wrote their own reports, as the verifiers above did. Only headings, anchors and file paths were changed to fit this record.
+
+### The second build
+
+- **Commit:** `52bab89570d8f8b5399bb826113c24dac3834b95` on `main`, built beside the build at `47f0246` that the sections above used. Below, "the old build" is the one at `47f0246` and "the new build" the one at `52bab89`. Both report version 2.1.0; a saved state carries schema 73 from the old build and 74 from the new.
+- **Build:** the same `maturin develop --profile dev-wheel`, from the lock files at `52bab89`. Against the lock files at `47f0246`, `Cargo.lock` gains only the workspace's own `rheon-testkit` crate and `uv.lock` does not change, so the build ran offline and nothing was fetched.
+- **Machine:** the same 4 shared cores, with a load average between 8 and 25 while the reviewers ran. Seeded numbers do not depend on that. Timings and memory peaks do, and each report says where that matters.
+- **How the runs were made:** as before, through the public Python API with fixed seeds, from scripts kept outside the checkout. A comparison of the two builds runs one script unchanged under each build's interpreter on the same data.
+- **Working files:** `scratch/upd-<area>/`. As with the review's, they are not in the repository.
+
+## Update: the lead's four checks
+
+The lead ran the four new findings listed first in the update with scripts of its own, written without the reviewers' scripts, so that each rests on two independent runs. Each script is printed in full with its output.
+
+<a id="upd-lead-hsp-01"></a>
+### HSP-01: a state saved before the upgrade is refused as damaged
+
+`scratch/upd-lead/lead_state.py`. Run with `save` under the old build, then with `load` under the new build.
+
+```python
+"""Lead's own check of HSP-01. A state saved by the build at 47f0246 and loaded by the build at
+52bab89.   older build: python lead_state.py save      newer build: python lead_state.py load"""
+import sys, pickle, warnings
+import numpy as np, polars as pl
+from rheon import polars as rp
+
+rng = np.random.default_rng(20261212)
+n = 500
+t = np.cumsum(rng.uniform(0.5, 1.5, n))
+df = pl.DataFrame({"t": t, "a": rng.standard_normal(n), "b": rng.standard_normal(n)})
+df = df.with_columns(y=0.3 * pl.col("a") - 0.2 * pl.col("b") + pl.Series(rng.standard_normal(n)))
+base = dict(targets=["y"], features=["a", "b"], clock="t", half_life=80.0, gap_cap=20.0)
+CASES = {
+    "clock + embargo + emit_specification": dict(embargo=3.0, emit_specification=True),
+    "clock + embargo + emit_breaks": dict(embargo=3.0, emit_breaks=True),
+    "clock + embargo + emit_robust_se": dict(embargo=3.0, emit_robust_se=True),
+    "control: clock + embargo + emit_calibration": dict(embargo=3.0, emit_calibration=True),
+    "control: clock + embargo, no diagnostics": dict(embargo=3.0),
+    "control: clock, no embargo, emit_specification": dict(emit_specification=True),
+    "control: clock + embargo + horizon_rows=3 + emit_breaks": dict(embargo=3.0, horizon_rows=3, emit_breaks=True),
+}
+mode = sys.argv[1]
+if mode == "save":
+    saved = {}
+    for name, kw in CASES.items():
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            bank = rp.ModelBank([rp.spec.ewridge("m", **base, **kw)])
+            bank.fit_predict(df.head(300))
+            blob = bank.save_bytes()
+            # the saving build loads its own state and goes on
+            again = rp.ModelBank.load_bytes(blob).fit_predict(df.tail(200))
+        saved[name] = blob
+        print(f"saved   {name}: {len(blob)} bytes; the saving build reloads it and runs {again.height} more rows")
+    pickle.dump(saved, open("lead_states.pkl", "wb"))
+else:
+    saved = pickle.load(open("lead_states.pkl", "rb"))
+    for name, blob in saved.items():
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                out = rp.ModelBank.load_bytes(blob).fit_predict(df.tail(200))
+            print(f"LOADS   {name}: runs {out.height} more rows")
+        except Exception as e:
+            print(f"REFUSED {name}: {type(e).__name__}: {' '.join(str(e).split())[:420]}")
+        # does any spec given at the load take it?
+        if "control" not in name:
+            for extra in (dict(), dict(horizon_span=0), dict(horizon_span=3.0)):
+                try:
+                    with warnings.catch_warnings():
+                        warnings.simplefilter("ignore")
+                        sp = rp.spec.ewridge("m", **base, **CASES[name], **extra)
+                        rp.ModelBank.load_bytes(blob, specs=[sp]).fit_predict(df.tail(200))
+                    print(f"          with the spec given at the load{' and ' + str(extra) if extra else ''}: loads")
+                except TypeError as e:
+                    print(f"          (load_bytes takes no spec argument here: {str(e)[:120]})"); break
+                except Exception as e:
+                    print(f"          with the spec given at the load{' and ' + str(extra) if extra else ''}: refused: {' '.join(str(e).split())[:260]}")
+```
+
+Under the old build (`save`):
+
+```text
+saved   clock + embargo + emit_specification: 5603 bytes; the saving build reloads it and runs 200 more rows
+saved   clock + embargo + emit_breaks: 5618 bytes; the saving build reloads it and runs 200 more rows
+saved   clock + embargo + emit_robust_se: 4705 bytes; the saving build reloads it and runs 200 more rows
+saved   control: clock + embargo + emit_calibration: 4887 bytes; the saving build reloads it and runs 200 more rows
+saved   control: clock + embargo, no diagnostics: 4402 bytes; the saving build reloads it and runs 200 more rows
+saved   control: clock, no embargo, emit_specification: 4940 bytes; the saving build reloads it and runs 200 more rows
+saved   control: clock + embargo + horizon_rows=3 + emit_breaks: 5752 bytes; the saving build reloads it and runs 200 more rows
+```
+
+Under the new build (`load`):
+
+```text
+REFUSED clock + embargo + emit_specification: ValueError: state file: spec "m": it is damaged, since its residual diagnostics (the calibration, breaks, robust standard errors, specification tests, tails, influence and feature health this spec switches on) are shaped for other features, lags or levels. Load an undamaged copy of the state file, or rebuild it from its input.
+          with the spec given at the load: refused: state file: spec "m": it is damaged, since its residual diagnostics (the calibration, breaks, robust standard errors, specification tests, tails, influence and feature health this spec switches on) are shaped for other features, lags or levels. Load an undamag
+          with the spec given at the load and {'horizon_span': 0}: refused: state file: its specs do not match the bank's specs: spec "m" (1 of 1) differs at horizon_span: nothing in the file, 0.0 in the bank. Load the state with the specs it was saved with.
+          with the spec given at the load and {'horizon_span': 3.0}: refused: state file: its specs do not match the bank's specs: spec "m" (1 of 1) differs at horizon_span: nothing in the file, 3.0 in the bank. Load the state with the specs it was saved with.
+REFUSED clock + embargo + emit_breaks: ValueError: state file: spec "m": it is damaged, since its residual diagnostics (the calibration, breaks, robust standard errors, specification tests, tails, influence and feature health this spec switches on) are shaped for other features, lags or levels. Load an undamaged copy of the state file, or rebuild it from its input.
+          with the spec given at the load: refused: state file: spec "m": it is damaged, since its residual diagnostics (the calibration, breaks, robust standard errors, specification tests, tails, influence and feature health this spec switches on) are shaped for other features, lags or levels. Load an undamag
+          with the spec given at the load and {'horizon_span': 0}: refused: state file: its specs do not match the bank's specs: spec "m" (1 of 1) differs at horizon_span: nothing in the file, 0.0 in the bank. Load the state with the specs it was saved with.
+          with the spec given at the load and {'horizon_span': 3.0}: refused: state file: its specs do not match the bank's specs: spec "m" (1 of 1) differs at horizon_span: nothing in the file, 3.0 in the bank. Load the state with the specs it was saved with.
+REFUSED clock + embargo + emit_robust_se: ValueError: state file: spec "m": it is damaged, since its residual diagnostics (the calibration, breaks, robust standard errors, specification tests, tails, influence and feature health this spec switches on) are shaped for other features, lags or levels. Load an undamaged copy of the state file, or rebuild it from its input.
+          with the spec given at the load: refused: state file: spec "m": it is damaged, since its residual diagnostics (the calibration, breaks, robust standard errors, specification tests, tails, influence and feature health this spec switches on) are shaped for other features, lags or levels. Load an undamag
+          with the spec given at the load and {'horizon_span': 0}: refused: state file: its specs do not match the bank's specs: spec "m" (1 of 1) differs at horizon_span: nothing in the file, 0.0 in the bank. Load the state with the specs it was saved with.
+          with the spec given at the load and {'horizon_span': 3.0}: refused: state file: its specs do not match the bank's specs: spec "m" (1 of 1) differs at horizon_span: nothing in the file, 3.0 in the bank. Load the state with the specs it was saved with.
+LOADS   control: clock + embargo + emit_calibration: runs 200 more rows
+LOADS   control: clock + embargo, no diagnostics: runs 200 more rows
+LOADS   control: clock, no embargo, emit_specification: runs 200 more rows
+LOADS   control: clock + embargo + horizon_rows=3 + emit_breaks: runs 200 more rows
+```
+
+**Reading.** The old build saves seven states, reloads each and runs 200 rows further. The new build refuses the three states of a clocked spec with an `embargo` and one of `emit_specification`, `emit_breaks` and `emit_robust_se`, and calls each damaged. Giving the spec at the load does not help: the same spec is refused in the same words, and the spec with `horizon_span=0` or `horizon_span=3.0` written out is refused because the file holds no `horizon_span`. The four controls load and run on: a diagnostic that keeps no long-run variance (`emit_calibration`), no diagnostics, no `embargo`, and `horizon_rows` given beside the `embargo`. This is HSP-01 as filed.
+
+<a id="upd-lead-hsp-03"></a>
+### HSP-03: the clock horizon under a `gap_cap` below twice the horizon
+
+`scratch/upd-lead/lead_gap.py`, new build, run three times: `5 2000`, `10 2000` and `21 2000`.
+
+```python
+"""Lead's own check of HSP-03 (newer build). One row a weekday, stamped in days. The target sums
+noise over the next H days, so its errors overlap for H days; embargo = H, and horizon_span takes
+its default (the embargo). Only gap_cap is varied: 50 (never binds), 3.5 (a weekend is not capped)
+and 1.5 (every weekend is capped). Nothing in the stream changes, so each test should reject at
+about 5%.   usage: python lead_gap.py H streams"""
+import sys, warnings, time
+import numpy as np, polars as pl
+from rheon import polars as rp
+
+H = int(sys.argv[1]); S = int(sys.argv[2])
+days = np.arange(0, 3500); days = days[(days % 7) < 5].astype(float)      # 2,500 weekdays
+n = len(days)
+
+def one(seed):
+    rng = np.random.default_rng(900_000 + seed)
+    daily = rng.standard_normal(int(days[-1]) + H + 2)                    # noise on every calendar day
+    c = np.concatenate([[0.0], np.cumsum(daily)])
+    d = days.astype(int)
+    e = (c[d + H] - c[d]) / np.sqrt(H)                                    # sum of the next H days
+    x = np.empty(n); x[0] = rng.standard_normal()
+    for i in range(1, n):                                                 # a persistent feature
+        rho = 0.97 ** (days[i] - days[i - 1])
+        x[i] = rho * x[i - 1] + np.sqrt(1 - rho * rho) * rng.standard_normal()
+    return pl.DataFrame({"t": days, "x": x, "y": 1.0 + 2.0 * x + e})
+
+for cap in (50.0, 3.5, 1.5):
+    kw = dict(targets=["y"], features=["x"], clock="t", half_life=400.0, gap_cap=cap,
+              embargo=float(H), emit_breaks=True, emit_robust_se=True)
+    cus, wald, tt, ses, slopes = [], [], [], [], []
+    t0 = time.perf_counter()
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        for s in range(S):
+            out = rp.ModelBank([rp.spec.ewridge("m", **kw)], threads=1).fit_predict(one(s)).unnest("m")
+            last = out.tail(1).to_dicts()[0]
+            cus.append(abs(last["cusum_y"]) > 1.96)
+            wald.append(last["break_wald_y"] > 5.991)
+            slopes.append(last["coef"][1]); ses.append(last["se_coef_hac"][1])
+    slopes = np.array(slopes); ses = np.array(ses)
+    tt = np.abs(slopes - 2.0) / ses > 1.96
+    print(f"H {H:2d} days, gap_cap {cap:4.1f}: |cusum|>1.96 {100*np.mean(cus):5.1f}%   break_wald past its 5% value {100*np.mean(wald):5.1f}%   "
+          f"|t| of the slope by se_coef_hac >1.96 {100*np.mean(tt):5.1f}%   mean se over the slope's spread {ses.mean()/slopes.std():.2f}   "
+          f"({S} streams, {time.perf_counter()-t0:.0f} s)", flush=True)
+print(f"Monte Carlo standard error at 5%: {100*np.sqrt(0.05*0.95/S):.1f} points")
+```
+
+```text
+H  5 days, gap_cap 50.0: |cusum|>1.96   8.0%   break_wald past its 5% value   7.2%   |t| of the slope by se_coef_hac >1.96   6.5%   mean se over the slope's spread 0.94   (2000 streams, 33 s)
+H  5 days, gap_cap  3.5: |cusum|>1.96   8.0%   break_wald past its 5% value   7.2%   |t| of the slope by se_coef_hac >1.96   6.5%   mean se over the slope's spread 0.94   (2000 streams, 32 s)
+H  5 days, gap_cap  1.5: |cusum|>1.96   8.8%   break_wald past its 5% value   8.9%   |t| of the slope by se_coef_hac >1.96   8.2%   mean se over the slope's spread 0.90   (2000 streams, 29 s)
+Monte Carlo standard error at 5%: 0.5 points
+```
+
+```text
+H 10 days, gap_cap 50.0: |cusum|>1.96   8.1%   break_wald past its 5% value   6.2%   |t| of the slope by se_coef_hac >1.96   6.3%   mean se over the slope's spread 0.95   (2000 streams, 33 s)
+H 10 days, gap_cap  3.5: |cusum|>1.96   8.1%   break_wald past its 5% value   6.2%   |t| of the slope by se_coef_hac >1.96   6.3%   mean se over the slope's spread 0.95   (2000 streams, 34 s)
+H 10 days, gap_cap  1.5: |cusum|>1.96  15.2%   break_wald past its 5% value  17.5%   |t| of the slope by se_coef_hac >1.96  12.8%   mean se over the slope's spread 0.78   (2000 streams, 30 s)
+Monte Carlo standard error at 5%: 0.5 points
+```
+
+```text
+H 21 days, gap_cap 50.0: |cusum|>1.96   7.8%   break_wald past its 5% value   5.3%   |t| of the slope by se_coef_hac >1.96   7.4%   mean se over the slope's spread 0.94   (2000 streams, 33 s)
+H 21 days, gap_cap  3.5: |cusum|>1.96   7.8%   break_wald past its 5% value   5.3%   |t| of the slope by se_coef_hac >1.96   7.4%   mean se over the slope's spread 0.94   (2000 streams, 33 s)
+H 21 days, gap_cap  1.5: |cusum|>1.96  29.7%   break_wald past its 5% value  37.6%   |t| of the slope by se_coef_hac >1.96  23.7%   mean se over the slope's spread 0.61   (2000 streams, 31 s)
+Monte Carlo standard error at 5%: 0.5 points
+```
+
+**Reading.** Nothing in these streams changes, so each test should reject on about 5% of them. With no gap capped (`gap_cap` of 50 or 3.5) the three rates are 5.3 to 8.1% at every horizon, which is the taper's shortfall that HSP-04 and FAC-01 describe. With every weekend capped (`gap_cap=1.5`) the rates grow with the horizon: 8.8, 8.9 and 8.2% at 5 days, 15.2, 17.5 and 12.8% at 10 days, and 29.7, 37.6 and 23.7% at 21 days, while the mean `se_coef_hac` falls to 0.90, 0.78 and 0.61 of the slope's true spread. The gap_cap of 3.5 and of 50 give the same streams the same numbers, so the loss comes with the cap and not with the weekend. This is HSP-03 as filed.
+
+<a id="upd-lead-ssp-01"></a>
+### SSP-01: `hmm` writes smoothed values twice
+
+`scratch/upd-lead/lead_hmm.py`, new build only, because `smooth_span` does not exist in the old one.
+
+```python
+"""Lead's own check of SSP-01 (newer build only: smooth_span does not exist in the older one).
+hmm and kalman with smooth_span on a unit clock with one long gap; the first row after the gap
+has weight 0 or weight 1. Counts how often each observation's smoothed value is written."""
+import warnings, collections
+import numpy as np, polars as pl
+from rheon import polars as rp
+
+rng = np.random.default_rng(77)
+n = 80
+t = np.arange(n, dtype=float); t[50:] += 40.0            # one gap of 41 before row 50
+x = np.where(rng.random(n) < 0.5, -1.0, 1.0) + 0.3 * rng.standard_normal(n)
+y = 0.5 * x + rng.standard_normal(n)
+
+def run(kind, w50, gap_cap, chunk=None):
+    w = np.ones(n); w[50] = w50
+    df = pl.DataFrame({"t": t, "x": x, "y": y, "w": w})
+    if kind == "hmm":
+        sp = rp.spec.hmm("s", features=["x"], n_components=2, clock="t", weight="w",
+                         gap_cap=gap_cap, smooth_span=4.0, warm_rows=10, precision_prior=1.0, half_life=150.0)
+    else:
+        sp = rp.spec.kalman("s", targets=["y"], features=["x"], clock="t", weight="w",
+                            gap_cap=gap_cap, smooth_span=4.0, half_life=150.0, coef_half_life=50.0)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        bank = rp.ModelBank([sp], threads=1)
+        if chunk:
+            out = pl.concat([bank.fit_predict(df.slice(i, chunk)) for i in range(0, n, chunk)])
+        else:
+            out = bank.fit_predict(df)
+    out = out.unnest("s")
+    col = [c for c in out.columns if c.startswith("smoothed_for")][0]
+    lists = out[col].to_list()
+    times = collections.Counter(v for l in lists for v in (l or []))
+    on_zero = [i for i, l in enumerate(lists) if l and w[i] == 0]
+    twice = sorted(k for k, c in times.items() if c > 1)
+    return sum(times.values()), len(times), twice, on_zero
+
+for kind in ("hmm", "kalman"):
+    for w50 in (1.0, 0.0):
+        for cap in (5.0, 1000.0):
+            tot, obs, twice, on_zero = run(kind, w50, cap)
+            tot7, obs7, twice7, on_zero7 = run(kind, w50, cap, chunk=7)
+            same = (tot, obs, twice, on_zero) == (tot7, obs7, twice7, on_zero7)
+            print(f"{kind:6s} row 50 weight {w50:.0f}, gap_cap {cap:6.0f}: {tot} values written for {obs} observations; "
+                  f"written twice: {twice}; rows of weight 0 carrying values: {on_zero}; chunks of 7 the same: {same}")
+```
+
+```text
+hmm    row 50 weight 1, gap_cap      5: 66 values written for 66 observations; written twice: []; rows of weight 0 carrying values: []; chunks of 7 the same: True
+hmm    row 50 weight 1, gap_cap   1000: 66 values written for 66 observations; written twice: []; rows of weight 0 carrying values: []; chunks of 7 the same: True
+hmm    row 50 weight 0, gap_cap      5: 69 values written for 65 observations; written twice: [46.0, 47.0, 48.0, 49.0]; rows of weight 0 carrying values: [50]; chunks of 7 the same: True
+hmm    row 50 weight 0, gap_cap   1000: 65 values written for 65 observations; written twice: []; rows of weight 0 carrying values: []; chunks of 7 the same: True
+kalman row 50 weight 1, gap_cap      5: 76 values written for 76 observations; written twice: []; rows of weight 0 carrying values: []; chunks of 7 the same: True
+kalman row 50 weight 1, gap_cap   1000: 76 values written for 76 observations; written twice: []; rows of weight 0 carrying values: []; chunks of 7 the same: True
+kalman row 50 weight 0, gap_cap      5: 75 values written for 75 observations; written twice: []; rows of weight 0 carrying values: []; chunks of 7 the same: True
+kalman row 50 weight 0, gap_cap   1000: 75 values written for 75 observations; written twice: []; rows of weight 0 carrying values: []; chunks of 7 the same: True
+```
+
+**Reading.** Under `hmm`, when row 50 has weight 0 and follows a gap past `gap_cap`, 69 values are written for 65 observations: the observations stamped 46 to 49 are written twice, and row 50, which has weight 0, carries values. With the gap not capped, or with row 50 at weight 1, each observation is written once. `kalman` writes each observation once in all four settings. The count is the same in chunks of 7, so chunk invariance holds and the doubling is in the values themselves. This is SSP-01 as filed.
+
+<a id="upd-lead-fac-02"></a>
+### FAC-02: `break_wald` on a slope under a declared horizon
+
+`scratch/upd-lead/lead_wald.py 600`, under both builds. The first two lines of each output are over 600 streams with no break, the last two over 400 streams with a slope break of 0.5.
+
+```python
+"""Lead's own check of FAC-02 (both builds). break_wald on a slope alone (no intercept), on a
+feature with no memory, while the target's errors overlap for 5 rows. Share of settled rows past
+chi2(1)'s 5% value (3.841), with horizon_rows=5 declared and not declared.
+Then a slope break of 0.5 at a known row: share of streams where break_wald passes chi2(1)'s 0.1%
+value (10.83) within 200 rows.   usage: python lead_wald.py streams"""
+import sys, warnings
+import numpy as np, polars as pl
+from rheon import polars as rp
+
+S = int(sys.argv[1]); L = 5; HL = 50
+n = 26 * HL + 200; settled = slice(20 * HL, n)
+
+def errors(rng, s, n):
+    z = rng.standard_normal((s, n + L))
+    c = np.cumsum(z, axis=1)
+    return (c[:, L:] - c[:, :-L]) / np.sqrt(L)                           # each row sums 5 draws: overlap of 5 rows
+
+def wald(v, x, declared, beta=None, t0=None):
+    res = []
+    for lo in range(0, v.shape[0], 200):
+        names = [f"y{i}" for i in range(lo, min(v.shape[0], lo + 200))]
+        cols = {"x": x}
+        for i, nm in enumerate(names):
+            y = v[lo + i].copy()
+            if beta is not None:
+                y[t0:] += beta * x[t0:]
+            cols[nm] = y
+        kw = dict(horizon_rows=L) if declared else {}
+        sp = rp.spec.ewridge("m", targets=names, features=["x"], half_life=float("inf"),
+                             breaks_half_life=float(HL), min_weight=0.0, emit_breaks=True,
+                             fit_intercept=False, **kw)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            out = rp.ModelBank([sp]).fit_predict(pl.DataFrame(cols)).unnest("m")
+        res.append(np.stack([out[f"break_wald_{nm}"].cast(pl.Float64).to_numpy() for nm in names]).astype(float))
+    return np.concatenate(res)
+
+rng = np.random.default_rng(4242)
+x = rng.standard_normal(n); v = errors(rng, S, n)
+for declared in (True, False):
+    w = wald(v, x, declared)[:, settled]; ok = np.isfinite(w)
+    print(f"no break, horizon_rows={'5' if declared else 'not given'}: break_wald past 3.841 on {100*np.mean(w[ok] > 3.841):6.2f}% of settled rows (nominal 5%)", flush=True)
+t0 = 20 * HL; n2 = t0 + 200
+x2 = rng.standard_normal(n2); v2 = errors(rng, min(S, 400), n2)
+for declared in (True, False):
+    w = np.nan_to_num(wald(v2, x2, declared, beta=0.5, t0=t0)[:, t0:], nan=0.0)
+    print(f"slope break of 0.5, horizon_rows={'5' if declared else 'not given'}: found (past 10.83 within 200 rows) in {100*np.mean((w > 10.83).any(axis=1)):5.1f}% of streams", flush=True)
+```
+
+Old build:
+
+```text
+no break, horizon_rows=5: break_wald past 3.841 on   0.03% of settled rows (nominal 5%)
+no break, horizon_rows=not given: break_wald past 3.841 on   3.83% of settled rows (nominal 5%)
+slope break of 0.5, horizon_rows=5: found (past 10.83 within 200 rows) in  40.5% of streams
+slope break of 0.5, horizon_rows=not given: found (past 10.83 within 200 rows) in 100.0% of streams
+```
+
+New build:
+
+```text
+no break, horizon_rows=5: break_wald past 3.841 on   0.00% of settled rows (nominal 5%)
+no break, horizon_rows=not given: break_wald past 3.841 on   3.83% of settled rows (nominal 5%)
+slope break of 0.5, horizon_rows=5: found (past 10.83 within 200 rows) in   5.8% of streams
+slope break of 0.5, horizon_rows=not given: found (past 10.83 within 200 rows) in 100.0% of streams
+```
+
+**Reading.** The feature has no memory, so the overlap in the errors does not inflate the slope's variance, and the test without a declared horizon is close to its level (3.83% where 5% is nominal). With `horizon_rows=5` declared, the test passes its 5% value on 0.00% of settled rows on the new build and 0.03% on the old, and a slope break of 0.5 that the undeclared test finds in every stream is found in 5.8% of streams on the new build and 40.5% on the old. This is FAC-02 as filed, and it is worse at `52bab89` than at `47f0246`.
+
+<a id="upd-invariants"></a>
+## Update: the old build against the new, and the hard rules on the new options
+
+The report of the update's sixth reviewer. Its three findings are in the update's record under [INV](REVIEW-2026-12-11-UPDATE.md#area-inv).
+
+This part of the update reads no code for its own sake. It runs the build at `47f0246` ("old") and
+the build at `52bab89` ("new") side by side on the same data and compares every output field bit
+for bit, then holds the new build to the repository's hard rules on the options the 29 commits
+added. Both builds are the `dev-wheel` profile on 4 shared cores. Every script named below is in
+the scratch folder `scratch/upd-invariants/`; outputs of the runs are under its `out/`.
+
+### Part A. Old build against new build
+
+Scripts: `catalog.py`, `newopts.py`, `mkdata.py`, `mkdata2.py`, `dump.py`, `diffbuilds.py`,
+`statediff.py`, `mp.py`, `vutil.py`, `a_cap.py`, `a_cap2.py`, `a_cap3.py`.
+
+**Outputs.** 947 cases ran under both builds on the same frames in the same chunks of 257 rows:
+15,081 leaf fields, 2,272,800 rows, every field compared bit for bit (`out/diffbuilds_all.txt`).
+
+| what differs | case x field pairs | sorted as |
+|---|---:|---|
+| `studentized_*`, `cusum_*`, `cusum_sq_*` under `emit_breaks` | 1,120 | the changelog says it moves |
+| `break_wald_*`, only under a horizon (`horizon_rows`, a row or clocked `embargo`) | 220 | the changelog says it moves |
+| `breusch_pagan_*`, `ramsey_reset_*`, `ljung_box_*` on a clocked spec with `embargo` and no `horizon_rows` | 239 | the changelog says it moves |
+| `se_coef_hac`, a field only the new build writes, same class of spec | 42 | the changelog says it appears |
+| anything else | 0 | unannounced |
+
+- No unannounced difference in any field of any case. `break_wald` did not move in any case
+  without a horizon; the calibration fields did not move anywhere; no field of a spec without
+  `emit_breaks` and without a clocked `embargo` moved.
+- Eight cases look different only because the new build refuses `emit_arch_lm` and `emit_white`
+  under a clocked `embargo` (announced), so the test's builder left the two keys out there.
+- Refusals: no other spec is refused by one build and built by the other. Warnings: the old
+  build's warnings that a diagnostic cannot read the horizon from a clocked `embargo` are gone
+  (`emit_breaks` in 90 cases, `emit_specification` in 70, `emit_robust_se` in 40, `emit_white`
+  and `emit_arch_lm` in 8 each); the new build adds a notice that `ljung_box` is null under a
+  horizon on the clock (70 cases) and a warning that the diagnostics have no horizon under
+  `label_clock` without an `embargo` (31 cases).
+
+**Saved states** (`out/statediff_all.txt`; 1,878 state files, one mid-stream and one at the end
+of each of the 939 cases whose spec dictionary is the same in both builds).
+
+- Schema: `version` 73 in the old build's files, 74 in the new build's, and the same step in
+  every model's own `schema_version`.
+- Specs with no `emit_breaks` and no horizon reader on a clocked `embargo`: 1,002 files, every
+  one the same length, differing only in those schema numbers and the checksum. "No state byte
+  moves" holds for them apart from the numbers.
+- `emit_breaks`, no clocked `embargo`: 518 files, 502 differ beyond the schema numbers: the
+  sums' values (`z1`, `z2`, `z4`, `w4`, `s1`, `s2`), one more number a slot (`z2s`), and under
+  `horizon_rows` the old lag products and rings (`p1`, `p2`, `g1`, `ring1`, `ring2`, `pz`,
+  `ringz`, `gz`) replaced by the factor's (`fw`, `fs`, `fring`, `zz`). 0 to 1,504 bytes larger.
+  The other 16 are `kalman` and `lasso` cases whose breaks fields are still null at that row.
+- Clocked `embargo` with `emit_breaks`: 180 files, all differ (423 to 65,859 bytes larger: the
+  factor's sums, the clock rings, the specification's two new sums, the sandwich's buckets, and
+  the calibration ring's share of the cap, 87,381 down to 29,127 bytes).
+- Clocked `embargo`, no `emit_breaks`, with another diagnostic that reads the horizon: 178
+  files, 96 differ beyond the schema numbers (the specification's sums and the sandwich's
+  buckets, up to 33,309 bytes larger), the other 82 only in the numbers.
+
+**One change in behaviour the changelog states in a clause, measured** (`a_cap.py`, `a_cap2.py`):
+the new clock rings share `max_state_bytes`. On a unit clock with two features and the four
+diagnostics on (calibration, breaks, specification, robust standard errors), the old build ran
+an `embargo` of 800 rows (state 259,907 bytes) and refused nothing up to 1,600. The new build
+warns at an `embargo` of 400 (state 243,322 bytes) and refuses the chunk at 800 at the default
+cap; with `max_state_bytes` of 1 MiB it runs (474,543 bytes). With calibration alone the two
+builds behave alike. The texts of the new warning and refusal carry two wrong figures (INV-02).
+
+### Part B. The invariants at the new build
+
+Scripts: `dump.py`, `cmpdumps.py`, `b_causal.py`, `b_zero.py`, `b_groups.py`, `b_extra.py`,
+`b_grow.py`, `b_once.py` to `b_once6.py`, `g_glm.py` to `g_glm6.py`.
+
+**Chunk invariance** (reference: chunks of 257 rows, one thread). Coefficient-carrying fields
+are compared only on the specs that pin them to every row (`coef_every=0`), since without a
+schedule they ride on a chunk's last row by design.
+
+| against | cases | rows | leaf fields | differences | end-state bytes |
+|---|---:|---:|---:|---:|---|
+| chunks of 7 | 999 | 2,350,800 | 14,778 | 0 | identical in 999 |
+| one chunk | 999 | 2,350,800 | 14,778 | 0 | identical in 999 |
+| one row per chunk (the new-option and touched-model cases, and the matrix cases with breaks, specification, robust standard errors or every diagnostic under a clocked `embargo`, `horizon_rows` or a label clock) | 310 | 697,200 | 5,612 | 0 | identical in 310, mid-stream too |
+| 3 threads, chunks of 61 | 181 | 387,600 | 2,227 | 0 | identical in 181 |
+| lazy frame, `chunk_size=97` | 146 | 303,600 | 2,008 | 0 | not saved |
+| save and load at every 13-row chunk | 310 | 697,200 | 5,612 | 0 | identical in 310 |
+
+The 13-row save-and-load run cuts inside every horizon ring, every `robust_se_span` bucket and
+every `smooth_span` span of the 52 new-option cases; the smoothed list fields are among the
+fields compared.
+
+**No look-ahead** (`b_causal.py`, 52 new-option specs on 1,500 rows, `out/b_causal.txt`). A
+single target shifted on 6 rows moves no field before the first row that may have learned it
+(the learn row is worked out from the clock, the `embargo` and the group);
+every target not yet known at rows 500, 950 and 1,250 replaced moves no field at or before the
+cut; under `smooth_span`, changing the carrier row's own features and weight leaves every
+`smoothed_*` value at or before it unmoved (456 field checks on 6 to 18 carriers a spec, 15
+specs). All 52 pass. Three controls that state a longer embargo, or a group, than the spec has
+fail as they must.
+
+**Rows of weight 0** (`b_zero.py`). The same stream with and without its rows of weight 0,
+every field on the rows of weight above 0 bit for bit: 52 new-option specs (66,300 rows, 553
+fields, the smoothed lists included) and 209 weighted specs of the catalogue (475,794 rows,
+2,999 fields). No difference. The new long-run factor and the clock rings hold this to the
+bit, not only to the `1e-12` the owner's own tests ask.
+
+**Smoothed fields written once** (`b_once.py`, `b_once6.py`; the 15 `smooth_span` specs, 17
+stamp fields, 1,500 rows). Under `kalman` (10 specs, 12 fields, 1,266 to 1,499 values each) no
+stamp is written more often than it has rows of weight above 0 in its group, no row of weight 0
+carries a value, every carrier is at least the span past the row it is for, and each group's
+stamps come in order. Under `hmm` the same holds in four of the five specs, where a carrier
+closer than the span is the documented write at a break; the fifth, with a weight column and
+groups, fails after a gap past `gap_cap` (INV-03).
+
+**fit, predict and the smoother's pending values** (`b_extra.py`, `b_grow.py`; 37 specs with a
+ring or a span). `predict()` leaves the saved state byte-identical and writes no smoothed
+value (15 `smooth_span` specs, 200 scored rows each); `fit()` and `fit_predict()` of the same
+rows leave the same state bytes and the same next chunk, so no closed value waits in the model
+for an output row. The state stays bounded: over 300, 600 and 1,200 rows 34 specs do not grow
+by half, and the three grouped ones that do level off (the largest, a grouped `quantile` with
+`emit_breaks` under `horizon_span`, peaks near 90,000 bytes while its groups warm up and holds
+at 37,052 bytes from 6,000 to 9,000 rows).
+
+**Many small groups on several threads** (`b_groups.py`; 1,500 groups of 3 to 40 rows, 33,205
+rows, 27 specs; then 4,000 groups, 86,888 rows, 7 specs with `emit_breaks` under a horizon, all
+diagnostics, `kalman` and `hmm` under `smooth_span`, two specs in one bank). Groups differ in
+level by tens, in scale by `exp(N(0, 2))`, in NaN pattern and in weights, so one group's value
+in another's output would show. For every spec: 2, 3, 4 and 8 threads against 1; the same call
+five times at 4 threads; chunks of 1,000 at 4 threads and of 137 at 3; the saved state at 1 and
+at 4 threads; the groups fed in another order; 60 groups each run alone. All bit for bit, state
+bytes identical, under the new build, and under the old build for the specs it can build (for
+the spec with a pooled parent the other group order is refused, since the shared clock then
+steps back, and the lone-group run does not apply). One spec, a `glm`, differs between group
+orders in both builds, by a documented rule, not a leak (see "Leads not confirmed").
+
+### Part C. Saved state across the two builds
+
+Scripts: `crossload.py`, `c_refused.py`, `c_refused_models.py`, `c_old_clocked.py`,
+`c_old_clocked2.py`, `c_cross_detail.py`, `c_corrupt.py`, `xxh3.py`.
+
+**Old state, new build** (`out/crossload_old_new.txt`): 947 states saved by the old build at
+row 1,285 (771 on the shorter frame), loaded by the new build with no spec given, continued in
+the same chunks, compared with the new build's own uninterrupted stream.
+
+| class | states | result |
+|---|---:|---|
+| no `emit_breaks`, loads | 542 | all 542 continue bit for bit (893,115 rows continued in all classes, 11,880 fields) |
+| `emit_breaks`, no horizon, loads | 126 | 114 differ, in `cusum_*` and `cusum_sq_*` only; `studentized_*` and `break_wald_*` are bit for bit from the first row; no null appears. The other 12 had no breaks value yet at the save |
+| `emit_breaks` under `horizon_rows` or a row `embargo`, loads | 133 | 113 differ, in `cusum_*`, `cusum_sq_*`, `break_wald_*`; `studentized_*` bit for bit; nulls only in the resumed run on the first rows (below). The other 20 continue bit for bit |
+| clocked `embargo`, no `horizon_rows`, with `emit_breaks`, `emit_specification` or `emit_robust_se` | 138 | **refused as "damaged"** (INV-01) |
+| clocked `embargo` with `emit_arch_lm` or `emit_white` | 8 | refused by the spec rule, with a remedy the load does not take (INV-01) |
+
+How large and how long, where the changelog says "nothing restarts ... the old terms fade at
+the breaks' memory" (`out/c_cross_detail.txt`; the model's half-life is 60 in most
+cases; "default" is the breaks memory a spec gets when it sets none):
+
+| class, field | breaks memory | largest difference | median of the cases' largest | last row after the load still off by more than 0.05 (median, largest) |
+|---|---|---:|---:|---|
+| no horizon, `cusum` | 20 | 0.875 | 0.011 | none, 336 |
+| no horizon, `cusum` | default | 1.19 | 0.013 | none, 1,114 |
+| no horizon, `cusum_sq` | default | 10.6 | 0.16 | 106, 1,114 |
+| no horizon, `cusum_sq` | 20 | 1.86 | 0.30 | 177, 818 |
+| no horizon, `cusum`, `cusum_sq` | `inf` | 1.25, 2.13 | 0.14, 0.23 | never fades in 1,115 rows |
+| horizon, `cusum` | default | 2.57 | 0.63 | 315, 1,060 |
+| horizon, `cusum_sq` | default | 2.56 | 0.67 | 188, 980 |
+| horizon, `break_wald` | default | 3.67 | 1.03 | 426, 1,114 |
+
+The stream ends 1,115 rows after the load, so "1,114" means "to the end". The 10.6 is a `holt`
+fit whose `cusum_sq` reads -6.7 in the new build's stream and -17.4 in the resumed run on a row
+within ten of the load. On a count target under a horizon `break_wald` differs by up to 4.79.
+Under a breaks memory of `inf` the old terms never fade, which follows from the entry's own
+words and is worth a sentence in it. Rows where exactly one of the two runs is past 3 in size:
+up to 189 for `cusum_sq` with no horizon (median 0), up to 90 for `cusum_sq` and 70 for
+`break_wald` under one (medians 0 and 8).
+
+Under a horizon the three fields read null in the resumed run only on the first rows after the
+load: `cusum_sq` and `break_wald` on up to 8 rows (the last 9 rows after the load), `cusum` on
+up to 14 (the last 16 rows after). Never null where the stream has a value later than that.
+
+**New state, old build** (`out/crossload_new_old.txt`): all 947 refused, one message: "state
+file: it was written by a newer version of rheon than this one reads. Upgrade rheon to load it."
+
+**New state, new build** (`out/crossload_new_new.txt`): 999 states resumed mid-stream (the 52
+new-option cases among them, the cut inside their rings and spans), 1,067,085 rows continued,
+15,745 fields, all bit for bit; and the save-and-load-every-13-rows run of Part B.
+
+**Corrupted new-build states** (`c_corrupt.py`; six specs: `emit_breaks` under `horizon_rows`,
+under a clocked `embargo` on `ewridge` and on `quantile`, all ring diagnostics under
+`horizon_span` and `robust_se_span`, `kalman` and `hmm` under `smooth_span`; states of 4,963
+to 25,526 bytes). With the checksum left as written: every truncation (67,022) and three flips of every byte (201,066), one byte
+appended, an empty file, zeros and a doubled file: all refused, with the checksum's or the
+file-kind message. With the checksum computed again over the changed bytes, so the decoders
+under it are reached: 200,922 single-byte changes, each in a child process with a memory cap
+and an alarm, each load followed by a chunk. No child died, none hung (slowest attempt
+0.011 s), no panic text: 73,228 refused with a "state file ... damaged" message that names the
+part, 361 refused by the spec's own rule (the byte was in the saved spec), 127,276 loaded and
+continued (a changed number cannot be told from a real one), and 57 loaded and then refused
+the next chunk with an ordinary message (25 a column name, 30 a clock stamp that steps back,
+2 the observations the `hmm` smoother holds).
+
+### Part D. Memory and speed
+
+Scripts: `d_mem.py`, `d_time.py`. Dev-wheel build, 4 shared cores, load average 1.0 to 1.3
+during these runs.
+
+**Resident memory, 100,000 groups of a five-feature grouped `ewridge`, 20 rows each** (resident
+set after the fit less before the bank was made; repeated runs a build, at 1 and 2 threads):
+
+| build | bank's share of resident memory | bytes a group | peak |
+|---|---:|---:|---:|
+| old | 1,437 to 1,499 MiB | 15,071 to 15,723 | 1,968 to 2,018 MiB |
+| new | 925 to 933 MiB | 9,696 to 9,784 | 1,415 to 1,419 MiB |
+
+35 to 38% less. The claim of about 35% holds. `total_bytes()` reads 132,600,000 and the state
+file is 302 MiB under both builds: neither number sees the change.
+
+**Rows per second, 200,000 rows, one thread** (two sessions, 9 and 20 timed runs a build, the
+builds alternated; each session's median, the range over both in brackets):
+
+| spec | old | new | new / old |
+|---|---:|---:|---:|
+| `ewridge`, 5 features, row clock | 1,224k to 1,253k (899k-1,350k) | 1,170k to 1,334k (750k-1,415k) | 0.93 to 1.09: not resolved |
+| `ewridge`, 5 features, clock, `embargo` 5 | 719k to 730k (562k-838k) | 666k to 749k (477k-852k) | 0.93 to 1.03: not resolved |
+| `ewridge`, 5 features, 1,000 groups | 556k to 579k (417k-642k) | 533k to 628k (383k-668k) | 0.96 to 1.08: not resolved |
+| `kalman`, 5 features | 1,354k (1,040k-1,479k) | 1,458k (1,142k-1,520k) | 1.08: not resolved |
+| `rls`, 5 features | 1,985k (1,714k-2,166k) | 2,026k (1,307k-2,179k) | 1.02 |
+| `ewridge`, 2 features, `emit_breaks` | 382k (296k-431k) | 316k (263k-354k) | 0.83 |
+| `ewridge`, 2 features, `emit_breaks`, `horizon_rows=5` | 402k to 417k (301k-441k) | 239k to 240k (208k-265k) | 0.57 to 0.60 |
+
+The specs whose outputs did not move show no change in speed that these runs can resolve. With
+`emit_breaks` a row costs about 0.54 microseconds more (2.62 to 3.16), 0.83 times the rows a
+second where the entry's 840 to 1,050 ns gives 0.80. Under `horizon_rows=5` it costs about 1.7
+microseconds more (2.40 to 2.49, then 4.16 to 4.18), a larger step in proportion than the
+entry's 952 to 1,315 ns (0.72) on another machine and profile.
+
+<a id="upd-status"></a>
+## Update: the review's findings re-run under both builds
+
+The reports of the two reviewers who took the review's 99 findings and 10 run items. Each row of their tables is now the "At `52bab89`" line of its finding in [REVIEW-2026-12-11.md](REVIEW-2026-12-11.md), so the tables are not repeated here. What follows is the rest of the two reports.
+
+### First half: EWR, LIN, GAP, STR, BANK, GAP2, TIME, TS and RUN-01 to RUN-10
+
+Areas EWR, LIN, GAP, STR, BANK, GAP2, TIME, TS and RUN-01 to RUN-10: 50 items.
+Reviewed commit `47f0246` (the old build) against the newest main `52bab89` (the new build),
+29 commits later. Checked on 2026-12-12.
+
+#### Result
+
+| status | count |
+|---|---|
+| stands | 50 |
+| stands, changed in size | 0 |
+| partly fixed | 0 |
+| fixed | 0 |
+| worse | 0 |
+| cannot tell | 0 |
+
+Every script that carries one of these findings prints the same numbers on both builds. Of 73
+pairs of outputs compared, 49 are identical byte for byte. The other 24 differ only in wall
+times, load averages, the order of an unordered list of counts, a printed object address, the
+column a Polars error message names, or (four scripts) quantities that depend on the machine's
+load: peak memory, CPU share by thread, and seconds. None of the 29 commits changed a number a
+finding rests on. Four findings in this half now also cover code that did not exist at the
+reviewed commit; they are listed under "Stands, and the new code has the same property".
+
+#### How this was checked
+
+- Each earlier verification script was run unchanged, by its full path, under both
+  interpreters, from a working folder of this check (`scratch/upd-status-a/old/` and
+  `scratch/upd-status-a/new/`). Outputs are `scratch/upd-status-a/<tag>.old.out` and `<tag>.new.out`; the
+  runner is `scratch/upd-status-a/run.sh`, the batches `batch1.sh` to `batch7.sh`, and `runs.log`
+  holds every return code and duration. Most scripts ran with two Polars and two Rayon
+  threads; the BANK-01 and BANK-03 scripts ran without that limit, as in the earlier record.
+- Both builds use the same profile and the same locked packages. The machine has 4 shared
+  cores and its load average was 8 to 25 throughout, so times are not comparable with the
+  earlier record's and only roughly comparable between the two builds.
+- For findings that were read and not run, the cited code was read at `52bab89` and compared
+  with `git diff 47f0246 52bab89 -- <path>`. "Unchanged" below means that diff is empty.
+- Line numbers were mapped with `scratch/upd-status-a/linemap.py` (the hunks of `git diff -U0`), and the
+  mapped anchors were read at `52bab89`.
+- Four small scripts were added where no earlier script existed or new code sat beside a
+  finding: `scratch/upd-status-a/run07_gate.py`, `lin03_span.py`, `gap205_new_fields.py`, and a trace
+  of `save_steps.py` (`gap2_save_strace.old.txt`, `gap2_save_strace.new.txt`).
+
+#### Items whose status is not plain `stands`
+
+None.
+
+#### Stands, and the new code has the same property
+
+These four keep the status `stands`. The commits after `47f0246` added a second path beside
+each, and the finding holds on the new path too.
+
+##### LIN-03, on the clock horizon
+
+With a clock column the horizon is now a span of the clock, `horizon_span`, which defaults to
+`embargo`, and the robust standard error reads a Bartlett kernel in time at a bandwidth of
+twice that span (`docs/DIAGNOSTICS.md:442`, and the section at `:473`). The lag form the finding measured is
+unchanged (`sandwich.rs:1358`) and still used under `horizon_rows`. On the finding's own case
+(4,000 rows, horizon 10, feature AR(1) 0.98, 200 streams, `scratch/upd-status-a/lin03_span.py`, new
+build only):
+
+| setting | `se_coef_hac` over the true spread |
+|---|---|
+| `horizon_rows=10` (lags) | 0.916 |
+| `horizon_span=10` (kernel in time, bandwidth 20) | 0.912 |
+| `horizon_span=20` | 0.955 |
+
+The under-read of 8 to 9% is the same on both forms, as it should be: both are Bartlett
+weights that end at twice the horizon.
+
+##### LIN-02, with the clock-lag part of the meat
+
+`covariance_with_meat` gained an additive part for the kernel in time
+(`sandwich.rs:1316-1397`, nine lines inserted at `:1371-1379`). The bread is still the Gram
+without the ridge (`fold_bread`, `:1178`), so the finding applies to `se_coef_hac` on the
+clock as it does to the lag form. Read, not run on the clock path.
+
+##### TS-03, in the span form of the smoother
+
+`smooth_span` adds a second form of the smoother (`kalman/smooth/span.rs`). When a row closes
+a span it walks every open slot once (`span.rs:284-304`, `pass_one` over
+`ring.slots.iter().enumerate().rev()`), so its cost per closing row grows with the number of
+observations inside the span, the same shape the finding describes for the lag. The lag form
+is untouched apart from one guard (`kalman/smooth.rs:1026-1029`). Read, not timed.
+
+##### GAP2-05, in the three new duration fields
+
+`scratch/upd-status-a/gap205_new_fields.py`, new build only. Zero where it has no meaning, negatives,
+NaN and infinity are refused with worded messages. Magnitude is not tested, as in the finding:
+
+| accepted | result |
+|---|---|
+| `horizon_span` or `robust_se_span` of 1e-300 or 1e300 | no message |
+| `horizon_span="1ns"` on a `Datetime("us")` clock | no message; `gap_cap="1ns"` on the same clock is refused as below the clock's resolution |
+| `kalman(smooth_span=1e-300)` | no message; a smoothed value on 599 of 600 rows, each from a span that can hold no later row |
+| `kalman(smooth_span=1e300)` | no smoothed value is ever emitted; the only word is the state-size warning once the held rows pass half of `max_state_bytes` |
+
+#### Other things seen while checking
+
+- STR-04 cites `Breaks::studentized` as the place that already holds the recursive residual's
+  spread. That function changed meaning: it now returns a normal score through Student's t at
+  the spread's Kish size, from the first row with a spread (`breaks.rs:386-397`), where it
+  returned `v / s` after 10 Kish rows. The spread itself (`vq / v1`) is still there, the fold
+  that feeds `sigma` (`stream.rs:5085-5122`) is unchanged, and the script's numbers are
+  identical, so the finding and its proposed source for the fix both stand.
+- STR-05: the specification tests still take `row.resid` and the tails still take the
+  recursive residual (`checks.rs:1290-1313` against `:1283-1288`), and the guide's sentence at
+  `docs/DIAGNOSTICS.md:113` is unchanged.
+- BANK-04: `fill_defaults` still makes the same three settings canonical
+  (`spec.rs:3214-3241`). The new commits add defaults that are resolved from the code
+  (`horizon_span` from `embargo`, for one), which is the second half of the finding; that
+  half is still untested by run, as it needs a state file written by one build and read by
+  another.
+- LIN-06: the mechanical comparison of line ranges marked this finding as touched because
+  `:1087-1094` was read as a range of `stream.rs`. It is a range of `rls.rs`, which is
+  unchanged.
+- BANK-03: peak memory moves by several hundred MiB from run to run on one build (797 to
+  1,019 MiB at `chunk_size=10000`), so the earlier record's single figures (1,413 and 654 MiB)
+  are within the spread seen here and not a difference between builds.
+- BANK-01, GAP2-02, RUN-06: the time or share figures depend on the machine's load. They
+  agree between builds within that noise; none is a like-for-like timing.
+
+#### Scripts not run, or run in part
+
+- `time02_read_infl.py` (TIME-02): stopped at 240 s on both builds after the first of its six
+  cases, as in the earlier record, where it also ran past two minutes. The lines it printed
+  are identical on both builds. `time02_fwer.py` and `time02_pair_mc.py` ran in full.
+- `bank03_run.py` at 1,000 columns (BANK-03): not run. It peaks near 3 GiB and needs 2.4 GiB
+  of input on a machine that other reviewers were using. The 500-column case was run three times a
+  build. The input was written with the earlier `bank03_make.py 500 300000` and removed
+  afterwards; the same command recreates it.
+- `bank01_par.py` (BANK-01): not run. It only asks whether the pool runs in parallel on this
+  machine, which `bank01_gram.py`'s per-thread shares already show.
+- `gil_test.py` (GAP2-02): ends with a script error on both builds, at its last step, where it
+  feeds one bank the same rows a second time and the bank refuses the clock stepping back. All
+  five measurement lines are printed before that, on both builds.
+- `save_steps.py` (GAP2-03): its evidence is the order of system calls, not its output, so it
+  was run under a trace filtered to `fsync`, `fdatasync`, `rename` and `write`.
+- The first reviewers' own scripts for these areas (the models and derivations in numpy that
+  do not import the library, and their first runs on the library) were not run again. The
+  verifiers' scripts used here test the same claims on the built library, and a script that
+  does not import the library cannot differ between builds.
+- The second half of BANK-04 and the lost time of BANK-01 remain untested, for the reasons the
+  earlier record gives.
+
+### Second half: GLM, VOL, COV, REG, TREE, WIN, PY, PERF and CEN
+
+Scope: GLM-01..05, VOL-01..06, COV-01..05, REG-01..06, TREE-01..13, WIN-01..03, PY-01..10,
+PERF-01..06, CEN-01..05 (59 items). Reviewed revision 47f0246 ("old"), newest main 52bab89
+("new"), 29 commits apart. Both were built with the same profile and both report version 2.1.0.
+
+#### Result in one paragraph
+
+58 of the 59 stand unchanged and one stands with a changed size (CEN-05: one more copy of a
+constant spelled 1 ulp low). None is fixed, partly fixed or worse. The scripts of the first
+review's verifiers that belong to these items and call the library were run unchanged under both
+builds (all but one wall-time script; one more was stopped at nine minutes; four were run at a
+smaller size, listed at the end): 63 output pairs, in which every number that carries a finding is the same to the last
+printed digit. The only differences between the two builds' outputs are elapsed-time text, the
+wall-time columns of the two timing scripts, the saved state's version number (73 against 74), and
+two builder signatures outside this half (`hmm` and `kalman` gained `smooth_span`). This is what
+the code says too: of the files these 59 findings cite, the 29 commits changed only
+`hoeffding_tree_regressor.rs` (a read-path refactor, cited lines untouched), `ewridge.rs`,
+`checks.rs`, `stream.rs`, `spec.rs`, `stream/build.rs`, `stream/model_cfgs.rs`, `lib.rs`,
+`special.rs`, `_spec.py`, `_spec_regimes.py`, `budgets.toml`, the manifests and
+`docs/DIAGNOSTICS.md` (besides the change log, the plan record and the API listing, which grow
+with every commit), and in each the cited code moved without changing.
+
+#### How this was checked
+
+- Run: each script was started by its full path, unchanged, once under each build, from an empty
+  working folder, with two threads. A script named below without a folder is in the scratch folder
+  `scratch/upd-status-b/`; outputs are `<name>.old.out` and `<name>.new.out` there, the list of runs with
+  exit codes and seconds is `runs.log`, the list of scripts and arguments is `manifest.txt`,
+  and `cmp.sh` compares every pair after removing elapsed-time text. "identical" below means equal
+  byte for byte after that.
+- Read: for a finding the first review derived or re-implemented without the library, the cited
+  files were compared between the two revisions (`git diff 47f0246 52bab89 -- <path>`). "file
+  unchanged" means the diff is empty.
+- The machine was shared and heavily loaded for the first half of the runs (load average 10 to 24
+  on 4 cores). Seeded numbers do not depend on that. The two timing scripts were run again on both
+  builds back to back once the load had fallen to 2 to 3, and those are the figures quoted.
+
+#### Items whose status is not plain `stands`
+
+<a id="upd-cen-05"></a>
+##### CEN-05: stands, changed in size (3 low copies of one constant, now 4)
+
+- What the finding says: thirteen constants are not the nearest double to the value they name,
+  and two constants are written as two different doubles in different files. One of the two is
+  half the log of two pi, 0.918938533204672741...; the nearest double prints as
+  `0.918_938_533_204_672_8`, and `0.918_938_533_204_672_7` is the next double below it (error
+  7.2e-17 against 3.9e-17).
+- At 47f0246 the low spelling was in three places outside tests:
+  `crates/rheon-core/src/special.rs:36`, `hoeffding_tree_classifier/observer.rs:13`,
+  `dist_fit/johnson_su.rs:50`. The nearest spelling was in three: `dist_fit.rs:616`,
+  `dist_fit/student_t.rs:74`, `dist_fit/lattice.rs:35`.
+- At 52bab89 all six are as they were (`special.rs:36` is now `special.rs:38`), and a fourth
+  low copy is new: `crates/rheon-core/src/special/normal.rs:163`,
+  `const LN_SQRT_2PI: f64 = 0.918_938_533_204_672_7;`, local to the new function `ndtri_ln`
+  (the normal quantile of a log-probability, used by the break detector's new tail transform at
+  `breaks/pit.rs:123` and `breaks/read.rs:145`).
+- Numbers side by side: low copies 3 old, 4 new; nearest copies 3 old, 3 new; the other twelve
+  constants and the second double-spelled constant (the log of two pi: low in
+  `kalman/innovation.rs:14` and `cluster/gmm.rs:605`, nearest in `garch/fit.rs:27`) unchanged. No
+  other long numeric literal was added to non-test source in the 29 commits.
+- Effect: none a user could see. In `ndtri_ln` the constant enters a sum of size several hundred,
+  where 7e-17 is far below one rounding step. The finding was about consistency and still is; the
+  new copy is one more place to correct when the constant is given a single definition.
+- The first review's `scratch/verify-v5-python-windows-trees/cen05_consts.py` checks literals typed
+  into the script, not either build, so it was not re-run as a comparison.
+
+#### Notes on items that stand
+
+- REG-02, neighbouring text changed. The cited sentence and table are word for word the same,
+  but two lines next to them changed: the CUSUM figure in the line above the Page-Hinkley
+  sentence reads `6.4%` where it read `6.5%` (`docs/DIAGNOSTICS.md:390`), and the sentence under
+  the kurtosis table now says `cusum_sq` adapts to tail weight "though not fully" and names a
+  shrunk kurtosis (`:558`, was 508). Neither touches Page-Hinkley's defaults or its measured
+  power.
+- TREE-03, TREE-05, TREE-07. The regression tree's file changed in one place (`:1059-1085`): a
+  prediction without leaf intervals now takes a short path and the interval path was moved out of
+  line. The observer radius, the threshold grid and the grace-period count are untouched, and the
+  radius script gives the same numbers.
+- PERF-01, CEN-04. These are timings on a test build on a shared machine. The first pass of both
+  ran at load 17 and is kept (`PERF-01.perf01_cpu.*.out`, `CEN-04.cen04_inf.*.out`) but should
+  not be quoted; the second pass (`*_r2.*.out`) ran at load 2 to 3 with the two builds back to
+  back. Differences between builds are inside the scatter between two passes of one build.
+- Saved state. The state written by the new build carries version 74 where the old wrote 73
+  (seen in `tree01_probe.py`). It does not bear on any finding here.
+- Signatures. `sig_all.py` (new here) prints the signature of every public builder and toolkit
+  function. The only differences between builds are `hmm` and `kalman`, which gained
+  `smooth_span`. No option used by any script in this half was renamed or refused.
+
+#### Scripts not run, run in part, or run smaller
+
+- `scratch/verify-v3-statespace-regimes-time/time02_read_infl.py` (REG-04): did not finish in 170 s
+  under load, nor in nine minutes on a quiet machine with two threads (its exact-law integrals
+  are the slow part, not the library). The 30 lines both builds printed before the stop are
+  identical; the library's part was printed for all six cases by `reg04_ratios.py`.
+- `scratch/verify-v3-statespace-regimes-time/time02_pair_mc.py` (REG-04): run at 20,000 streams
+  (`12 20000 gauss 40`) in place of the first review's 60,000; the Student-t and m = 12 cases
+  were not run.
+- `scratch/verify-v5-python-windows-trees/tree01_noise.py` (TREE-01): 40 streams in place of 200.
+- `scratch/verify-v5-python-windows-trees/tree02_bandit_alpha.py` (TREE-02): 6 runs of 3,000 rounds
+  in place of 16 runs of 20,000. Pull-by-pull agreement with the script's own copy is 1.0000 on
+  both builds.
+- `scratch/verify-v1-ewridge-linear/perf01_cpu.py` (PERF-01): 3 repeats in place of 7.
+- `scratch/verify-v1-ewridge-linear/perf01_cadence.py` (PERF-01): not run; wall time only, and
+  `perf01_cpu.py` measures the same thing by CPU time.
+- `scratch/perf/measure.py` (PERF-01 to PERF-04, first review's own timing script): fails at once on
+  both builds with the same error (it calls the bank through the top-level module, which has no
+  such name on either build). This is a fault in the script, not a change between builds; cases
+  `clock` and `targets` were tried (`PERF-04.measure_clock.*.err`, `PERF-02.measure_targets.*.err`).
+- The first review's scripts in `scratch/glm/`, `scratch/volatility/`, `scratch/covariance/`, `scratch/regimes/`,
+  `scratch/trees/`, `scratch/python/`, `scratch/census/`, `scratch/time/` and all but one in `scratch/windows/`, and
+  `cen05_consts.py`, `py02_fixedb_cv.py`, `tree02_numpy_copy.py` among the verifiers': these are
+  plain numerical re-implementations that import neither build, so running them twice compares
+  nothing. For the findings they support, the cited code was read instead.
+- Core-only findings (TREE-06, TREE-11, TREE-12, TREE-13) and the other derived ones (GLM-04,
+  GLM-05, VOL-04, VOL-05, VOL-06, COV-04, COV-05, REG-06, TREE-04, TREE-05, TREE-07, TREE-09,
+  TREE-10, PY-05, PY-08, PY-09, PY-10, PERF-02 to PERF-06, CEN-05): no script reaches them
+  through the built library; status is by reading.
+
+<a id="upd-claims"></a>
+## Update: each change's own claims, tested
+
+What the changelog, the plan and the code's own comments say the 29 commits do, put to the test by the reviewer of each area.
+
+### The horizon on a clock: `horizon_span` and `robust_se_span` (HSP)
+
+- **"On 1,600 clean streams ... the kernel in time holds across the change" (the guide's
+  table)**: holds within Monte-Carlo error. On 400 streams of the same design the built library
+  gave, at the two regime ends, `cusum` 9.2% / 8.2% (the guide: 6.9 / 8.8), `cusum_sq` 7.8 / 5.0
+  (7.4 / 7.3), `breusch_pagan` 3.5 / 5.0 (4.2 / 4.6), `ramsey_reset` 7.2 / 5.8 (6.2 / 6.5), the
+  `t` of `se_coef_hac` 7.0 / 10.2 (10.1 / 7.6). The CHANGELOG's 7.5 to 10.3% for the CUSUMs is
+  consistent.
+- **What moved for a clocked spec with an `embargo` and no `horizon_rows`** (the same 400
+  streams under both builds, old to new):
+
+  | field | end of rate 1 | end of rate 10 |
+  |---|---|---|
+  | `cusum` | 46.0% to 9.2% | 78.0% to 8.2% |
+  | `cusum_sq` | 29.0% to 7.8% | 76.5% to 5.0% |
+  | `break_wald` | 59.2% to 3.8% | 93.2% to 4.5% |
+  | `breusch_pagan` | 30.5% to 3.5% | 68.0% to 5.0% |
+  | `ramsey_reset` | 45.2% to 7.2% | 86.8% to 5.8% |
+  | `ljung_box` | 100% to null | 100% to null |
+  | `t` of the slope | `se_coef_hc0` 38.2%; `se_coef_hac` absent to 7.0% | 78.2%; absent to 10.2% |
+
+  The change does what it says for these streams. The same run cost about five times as much a
+  row after as before (HSP-05, HSP-06).
+- **"the three tests are refused ... Elsewhere nothing moves"**: the refusals are as stated. A
+  saved state is elsewhere, and it moves (HSP-01).
+- **"a chunk whose row would pass it is refused whole, before any row is learned"**: holds for
+  one ring on an `ewridge`, state equal to the byte; fails with two rings under a given cap and
+  on a `quantile` fit (HSP-02).
+- **"each pair's weight is off from the exact triangle by under `1 / M`" and "the variance
+  stays positive semi-definite"**: both hold (`buckets.py`, a line-for-line re-implementation of
+  the fold): the largest pair error is 0.0156, the mean error over pairs inside `B` is -1.5e-5
+  (same-bucket and edge pairs included, so there is no net bias), the sum of weights is 0.99997
+  of the exact one, and the weight matrix's smallest eigenvalue is -3e-15.
+- **"On a unit clock `horizon_span = H` ... Newey and West's weight at `2H - 1` lags"**: holds,
+  to 2e-16 where the bucket width divides the step and 6e-4 otherwise (HSP-08).
+- **"what remains above 5% is the HAC's few effective blocks of `B` inside a half-life of
+  50"**: incomplete. The taper leaves about 7% at any memory (HSP-04).
+- **Rules 3 and 9 for the clock forms** (the project's test, and `chunk_inv.py`,
+  `small_checks.py` part 2 on a clock with tied stamps, gaps past `gap_cap`, a burst and
+  weight-0 rows): chunks of 1, 13 and 500 give the one-chunk fields to the bit, and dropping the
+  weight-0 rows changes nothing after them.
+
+### The breaks' normal score and the shrunk kurtosis (BRK)
+
+- The raw ratio against 1.96 passed on 5.5%, 6.3% and 10.7% of null rows at Kish sizes 58, 21
+  and 5: `e11_changelog_table.py` gives 5.48, 6.34, 10.73%. Held.
+- The table of `z` by `v/s` and `nu` (15 entries), and `z` = 8.1676 at `v/s` = 8.526, `nu` =
+  400: `e11_changelog_table.py` (mpmath). Held, every entry.
+- "A threshold on `|z|` keeps its size at every age": `lib_null_rates.py gauss`, new build.
+  Held at breaks half-lives of 20 and more (4.85 to 5.02% from the first row); 4.86% at 5;
+  4.35% at 2. Held with the exception in BRK-04.
+- "The 10-row wait only kept it from the Cauchy rows": replicas and `lib_null_rates.py`. Held
+  for continuous noise, heavy tails included; did not hold for a target on a grid (BRK-02).
+- `beta = b2 (K + 2) / K` has mean exactly 3 and variance `24 (K - 1) / ((K + 4)(K + 6))`:
+  `e4_b2_constants.py`, exact fractions, `K` = 1 to 400. Held at equal weights. Under filled
+  exponential weights the mean is 3.07 and the variance 0.94 of the formula at `K` = 20, and
+  3.004 and 0.91 at 100; the slow sums' filled Kish size is about 11.5 half-lives, so `K` is
+  20 or more at any half-life above 1.7 rows. First-order right where it is used.
+- `cusum_sq` past 1.96 on 4.8% / 5.0% of Gaussian rows (young / late, half-life 200):
+  `lib_null_rates.py gauss`, new build, breaks half-life 200: 5.1% (rows 1-5), 4.0% (5-20),
+  4.3% (20-150), 5.4% (300 on). Held to within a point.
+- A noise doubled at row 30 reads past +3 twenty rows on in 39% of streams:
+  `e9_kurtosis_rules.py` (replica), 39.0%, and 62.1% fifty rows on. Held (replica only).
+- Past 3 on 0.28% of Gaussian rows on long streams: `lib_null_rates.py gauss`. Held late at the
+  default memory and at 200 (0.33% and 0.31%, two-sided); did not hold young or at breaks
+  half-lives of 5 and 2 (0.71% and 1.15%) (BRK-01).
+- Heavy tails cost about a point more young false alarms on `cusum_sq`: `lib_null_rates.py t5`,
+  both builds, default memory: past 1.96 on 5.9 to 8.5% of rows new against 5.1 to 6.8% old
+  after row 5. Held. Past +3 it is 1.0 to 2.0% of t(5) rows at every age (2.2 to 2.6% at a
+  half-life of 5), against 0.44% either side late on the old build.
+- The transform costs about 200 ns a scored row and slot (840 to 1,050 ns a row):
+  `lib_timing.py`, both builds. Could not test: at a load of 16 to 25 on a dev-wheel build the
+  rows cost 5,000 to 7,000 ns and the gap is inside the spread. `e14_beta_cost.py` confirms
+  the incomplete beta is nine tenths of the transform.
+- "What is lost: a single row's unbounded weight"; sustained shifts read the same in both
+  forms: `lib_power.py`, both builds, 1,500 streams. One row at +8 sd reads `z` of 4.95, 6.53,
+  7.31 at breaks half-lives 5, 20, 200 (old 8.26, 7.99, 7.92). A level shift of 0.5, 1, 2, 5 sd
+  passes `|cusum| > 3` within 30 rows in 16.7 / 77.2 / 100 / 100% of streams at a half-life of
+  200 (old 17.7 / 77.9 / 100 / 100%) with the same median delays, and the same at 20 to
+  within 2.4 points. At 5 the new form reads 29.8 / 81.5% against 43.3 / 90.7%, with a
+  no-shift rate of 3.7% against 7.3%. Held; the two forms differ by up to a point at 200, not
+  0.1.
+- "Nothing restarts"; a saved state loads with the new sum seeded: `lib_state.py`. A state
+  saved by the old build at row 1,200 loads; no column is null on the next row; `cusum` on that
+  row equals the old build's continuation to four decimals; the loaded and the from-scratch
+  `cusum_sq` differ by 0.44, 0.05, 0.09 and 2e-12 at rows 1, 10, 50 and 200 at a half-life of
+  5, and by 0.01 to 0.04 throughout at 200. Held.
+- "Against 60-digit mpmath ... the worst relative error in `z` went from 1.6e-3 to 4.4e-13":
+  `e6b_transform_accuracy.py`, `e12_side_switch.py`, `e8_far_tail_port.py`. Did not hold in
+  two bands (BRK-05). Elsewhere it held: `nu` from 1 to 150 with planted rows from 3 to 1e100
+  spreads agree with mpmath to 12 digits or better, and to 2e-15 on rows whose `v/s` is
+  recomputed exactly.
+- The inverted expansion from `nu = 5e5` is within `0.1 (x^2 / nu)^3` of `z`:
+  `e6b_transform_accuracy.py`, 90 ordinary rows at `nu` from 5e5 to 1.2e6, worst 2.3e-16. Held.
+- The oracle ledger's young `cusum_sq` sizes (3.6 to 3.7%): could not test (the ledger's grids
+  were not rerun).
+
+### The breaks' long-run factor under a horizon (FAC)
+
+| Claim (CHANGELOG.md:37-127) | Result | Evidence |
+|---|---|---|
+| "now" sizes of `\|cusum\| > 1.96`: 4.7, 5.1, 4.6, 4.9 with no overlap; 6.1, 5.4, 4.7, 6.7, 6.9 under one | held, but for 200/4/2 (FAC-07) | new build: 4.58, 5.07, 4.50, 5.04; 6.09, 6.08, 4.61, 6.31, 6.34 (`lab_size.py`; 200/20/1 not run) |
+| "before (a replica)": 1.9, 3.2, 1.1, 2.9, 4.3, 3.7, 6.0, 0.3, 4.4, 6.8 | held in kind | the old build itself: 2.71, 3.56, 1.49, 3.33, 3.83, 3.93, 5.94, 0.35, 4.24, 5.43 |
+| `cusum_sq` 4.8-6.3% | held, top a little higher | 5.04 to 6.56% over nine cells |
+| `break_wald` (two coefficients) 2.1-5.3% | held | 2.08 to 4.82% |
+| shift passes 3 within 100 rows, memory 20 under 20 lags: 62% 69 / 83% 28 / 89% 19 / 97% 14; before 3, 2, 2, 8% | held | new: 66.8% 63 / 82.8% 29 / 85.8% 20 / 96.0% 15; old: 3.2, 2.5, 2.5, 6.2% (`lab_shift.py`) |
+| memory 20 under 4 lags: 93% 43 / 100% 21 / 100% 12 / 100% 8; before 32% 126 / 99% 59 / 100% 45 / 100% 40 | held | new: 91.2% 43 / 100% 21 / 100% 13 / 100% 7; old: 33.8% 130 / 96.2% 62 / 100% 46 / 100% 39 |
+| memory 200 under 20 lags: 46% 105 / 98% 60 / 100% 42 / 100% 28 | held | new: 45.5% 104 / 97.8% 65 / 100% 43 / 100% 28 |
+| a single row at 1,000 spreads holds `cusum` past 1.96 for 180 rows | failed as worded; holds for a shift that stands | FAC-07 (3) |
+| "It lies in `(0, L + 1]`" | not exact | FAC-07 (2) |
+| `phi` is the exact null mean | held | dense forms: mean ratio over `phi` 1.000 in every no-overlap cell; replica: mean `f` 1.000 at every age |
+| the centred terms are uncorrelated with the CUSUM by construction | held on independent terms | the fit's residual-maker annihilates the weights exactly, for any weights; under an overlap it is approximate (edge rows) |
+| null only where `phi`, the centred lag 0 or `nu` is not above 0; no row-count gate | held, with two riders | first `cusum` at row 6; FAC-04 (the fields are there and cannot pass) and FAC-05 (a refused fold is a fourth case) |
+| Hill's transform within 1.5e-10 relative, 5.1e-10 absolute, `nu` 20 to 1e6 | held | against scipy's t tail and normal quantile: worst 1.41e-10 relative (at `nu = 25`), 5.15e-10 absolute; the step at the switch `w^2 = nu / 2` is 3.5e-10 or less (`hill_check.py`) |
+| Halley's steps: two on most rows | held | 70 of 96 ordinary cases take two steps, 25 three, 1 four; worst relative error 3.1e-11 for tails at least 1e-6 from 1; 159 of 1,354 extreme cases hand over to the general route as designed (`halley_check.py`) |
+| cost 952 to 1,315 ns a row | could not test | machine at a load of 15 to 18 (dev-wheel build, 4 cores) |
+| state `8 (3L + 30)` bytes, `8 (5L + 53)` on a quantile fit; 336, 720, 1,776 bytes | held by the layout | 14 sums a group and 8 a channel: 1 group and 2 channels, ring of width 3; 2 groups, 3 channels and one more sum, ring of width 5 |
+| schema 74: a saved state under a horizon loads with its factor restarted | held for the rows form; see FAC-03 for a clocked state | old-build state, `horizon_rows=3`: loads; fields from the third row after; `cusum` differs from a never-saved run by 0.17 at 50 rows and 0.001 at 600 (`lab_state.py`) |
+| chunk invariance, zero-weight rows, a save in mid-stream | held | the project's three tests in `tests/test_breaks_factor.py`, 16 cases, pass on the new build |
+| clock sizes 4.5-4.9% and 4.8-6.7% | not reproduced at their cells | only boundary cases were run on a clock (below) |
+
+### The smoother on a clock: `smooth_span` (SSP)
+
+- "the whole-prefix smoother over the rows learned before the clock reached `p(n) + D`"
+  (CHANGELOG, builders): `kal_oracle.py` part B, an independent numpy filter and RTS smoother on
+  an irregular clock with bursts, long gaps, rows of weight 0 and null targets, 18 runs:
+  coefficients to 2.0e-15, the standard errors' ratio to the filter's to 1.3e-13.
+  `hmm_oracle.py`, numpy forward-backward on each prefix with fixed parameters, ties and rows of
+  weight 0, 8 runs: 5.0e-16. Held.
+- "written once, on the first row of weight above 0 at least `D` past `p(n)`": `kal_oracle.py`
+  parts A and B, 33 runs with ties, decimal stamps, weights 0, 0.5, 1 and 2 and null targets: 0
+  wrong carriers, 0 written twice, 0 missing, order kept, no value on a row of weight 0. Held
+  for `kalman`. Did not hold for `hmm` after a break followed by a row of weight 0 (SSP-01);
+  held for `hmm` otherwise.
+- "(the difference checked exactly)": `kal_break.py`, millisecond `Datetime` grid, 7,020 rows:
+  held without an embargo. Did not hold under `embargo` (SSP-04). On a float clock it is one
+  double subtraction, as the library's float clocks are everywhere (`embargo_tie.out`: `D`=0.3
+  on a 0.1 grid closes one row later on the float clock than on the temporal one).
+- "read before that row, so the fields are pre-target and the carrier never changes the value":
+  `causal.py`, the targets of a row and all later rows moved, 8 settings (ties, weights,
+  `embargo`, `hmm` learning), 960 comparisons of everything written up to that row: 0 moved,
+  bit for bit. `groups.py`: another group's rows move nothing. Held.
+- "On a row clock `smooth_span = D` gives `smooth_lag = D - 1`'s values one row later, to the
+  bit": `rowclock.py`: 0 of up to 498 values differ for one target, weights with zeros, two
+  targets under `share_p`, and `hmm` while learning. Held where every row observes the target;
+  not with null targets (SSP-09, item 2).
+- "Under `embargo = E` the value holds the rows known before `p(n) + D`": `kal_embargo.py`,
+  stamps, `D` and `E` in eighths so no rounding is in play, 11 runs: every value is that prefix
+  to 7.9e-16 and sits on the first row at `p(n) + D`. Held, the tie aside (SSP-04).
+- "`D <= E` is refused; `label_clock` and formula targets are refused": `bounds.py`, numbers and
+  durations. Held. `D` just above `E` is accepted and sound (the lag is `D − E`).
+- "Nothing is fed back: every prediction is the filter's, to the bit": `invariance.py`, every
+  field other than the smoothed ones with and without `smooth_span` (`kalman`, `kalman` under
+  `embargo`, `hmm`): none differs. A spec without `smooth_span` gives the same bytes at
+  `47f0246` and `52bab89` (the same three hashes; `filt_check.py` likewise). Held, both builds.
+- Chunks and save/load (the test file's header): `invariance.py`, 12 settings (two targets,
+  `share_p`, no standardizing, `embargo`, a half-life grid, a tiny span, groups, `hmm`), chunks
+  of 1, 13 and 97 and a save and load after rows 1, 250 and 699: all bit-equal. Held.
+- "a warning past half and the call refused past it", "the bank refused the chunk and learned
+  none of it": `cap.py`, `reset_cap.py`: the saved state is byte-equal before and after a refused
+  call (`kalman` one and two targets, `hmm`); a later row that closes spans is accepted; a
+  loaded bank keeps the cap. Held.
+- The bytes an observation (345, 1,649, 2,243, 25,449; 759 observations by default; `hmm` about
+  2,977 rows of three states): `bytes_claim.py`, `cap.py`. Held. The saved state grows by 273
+  bytes an observation at 3 coefficients, so the count is on the safe side.
+- "A row costs one backward pass over the open observations ... `O(n k^2)`": `cost.py`, linear
+  in the open observations. Held (and is SSP-02).
+- "A break that clears the smoother writes the rows still open with the rows learned so far"
+  (`hmm`): `hmm_clear2.py`. Held, SSP-01's case aside.
+- "a scoring pass learns nothing, so its lists stay empty" (`2031262`): `scoring.py`, `predict`
+  over a capped gap, a session change, rows of weight 0, groups and `embargo`: runs, writes no
+  value, leaves the state byte-equal, and learning afterwards equals a bank that never
+  predicted. Held; no other path to the scoring instance's model was found.
+- "the correction a later row still brings shrinks about as `2 ** (-D / coef_half_life)`"
+  (how-to): held at regular spacing, did not hold on an irregular clock (SSP-05).
+- The cost to a spec without `smooth_span` ("+0.49%" retired instructions): could not test (it
+  needs the Rust bench). Its outputs are unchanged.
+- The oracles named (statsmodels, hmmlearn): the project's `tests/test_smooth_span.py` run
+  against the new build, 28 passed. Its `kalman` oracle uses stamps with no ties; ties and
+  weights other than 0 and 1 are covered here by `tail_consistency.py` (each value equals
+  `smoothed_tail` read just before its carrier, to the bit, 736 values) and by the carrier and
+  causality checks above.
+
+### Bank memory, the build and test cycle, budgets and CI (MEM)
+
+- "No output bit and no state byte moves" (PLAN 665, bank part): `xbuild.py` on both builds, then
+  `xbuild_cmp.py`: 48 grouped specs (14 hand-built `ewridge` and `huber` settings, and 34 kinds
+  from a generic builder; 15 kinds that builder could not make are not covered), 37 uneven
+  groups, chunks of 3,000, 500, 7 and 1 rows, and 500 at one thread. Outputs: 235 of 240
+  comparisons bit for bit; the 5 that differ are the `cusum`, `cusum_sq` and `studentized`
+  columns of the one spec with break diagnostics, which PLAN 596 redefines. State (saved after chunks
+  of 3,000 and of 7): 94 of 96 files have the same length and the same bytes but the schema
+  version (73 to 74) and the 8-byte checksum; the two of the break-diagnostics spec differ in
+  length. `par_bits.py` (four specs, 60 groups, 120,000 rows, large
+  enough to run on the pool with nested parallel instances): outputs and state identical across
+  builds at 4 threads and 1 thread and at three chunkings. Held.
+- "100,000 groups' resident memory by about 35%" (CHANGELOG, measured on arm64 macOS):
+  `mem_groups.py`, 100,000 groups, 5 features, 20 rows a group: 13,788 bytes a group old, 7,913
+  new, -43%; at 25,000 groups 15,167 and 9,538, -37%. Other specs at 25,000 groups: `seqtest`
+  10,980 to 6,685 (-39%), a grid of four half-lives 33,164 to 19,441 (-41%), a windowed fit
+  29,802 to 24,471 (-18%: the ring dominates). Held, and larger on Linux x86.
+- "Live heap 11,923 to 6,477 bytes and 75 to 59 allocations a group": could not test (the
+  counting allocator lives in a Rust test); the resident figures above are consistent with it.
+- "Stream 3,008 to 2,368 bytes; `EwRidge` 1,792 to 912": could not test (compile-time sizes).
+- "Each group's run pays about 230 instructions ... +1.3% and +1.9%": could not test (no
+  instruction counter here). CPU time, old and new in turn (`time_ab.sh`): one row a group,
+  `ewridge`: new 5 to 8% faster, the two sets of four not overlapping; `seqtest`: old 1.94 to
+  2.03, new 1.98 to 2.13, no difference resolved; 100 rows a group: old 0.87 to 0.92, new 0.85
+  to 0.97, none resolved; 20,000 groups, a grid on four threads, two specs of different widths:
+  none resolved inside a spread of 20 to 50%. Opening a group did not get dearer (least of three
+  banks: `ewridge` 9.4 to 13.7 microseconds old, 8.4 to 13.4 new; `seqtest` 7.4 to 9.8 old, 4.4
+  to 7.0 new).
+- "Budgets only tighten": ten instruction budgets rose, each with its entry; see MEM-02. Held as
+  the rule is written.
+- "Raised to the count at 47f024631; the fix's count tightens it on the next run" (seven entries
+  of e9551a3): the seven budgets are unchanged at `52bab89` after two further rounds. Did not
+  hold in the ledger.
+- "Oracle raise" (2b3c8ec; `oracles.toml`): no `tolerance` and no `floor` was widened. Twenty-one
+  recorded numbers moved away from their ideal, all sizes or delays of the break diagnostics
+  after PLAN 596's change of definition; the six of 2b3c8ec are the young `cusum_sq` beside
+  `ewridge`, `lasso` and `sgd`, whose size at a nominal 5% went from 6.2 to 6.4% to 3.6 to 3.7%.
+  The ledger counts the distance from 5%, which grew from 0.0139 to 0.0143 (and by up to 10% on
+  the `quantile` case), so a test that turned from liberal to conservative reads as a small
+  raise. Nothing is hidden by it; whether 3.6% is the right size is the breaks review's question.
+- "Nothing in the wheel or the command line links it" (`rheon-testkit`): the crate is a
+  dev-dependency of the core only, used only by the core's integration tests (never its unit
+  tests, so one copy of the core's types is in play), `publish = false`. Held by reading.
+- "Nothing built drops or weakens a check" (PLAN 592): the gate runs the same steps in another
+  order with the extension built beside the Rust tests and its failure recorded; CI runs each
+  shard's tests minus `serial` in processes, then `serial` alone, the two marker expressions
+  partitioning what the single run selected; no timing test without the `serial` mark was found.
+  Held by reading.
+- "Reads 4.3 to 5.7 at load 30 ... a quadratic cost injected still fails" (b304e0d): the changed
+  case, five runs of the project's test on the new build at load 17 to 24: 4.67, 4.75, 4.95,
+  5.16, 6.86 against an allowed 8; the whole file passes (16 tests, 90 s). Held, with one reading
+  in five within 15% of the limit.
+- The arm64 timings of 6662b7a: could not test (records of release builds on another machine).
+
+### Invariants and "nothing else moved", tested by run (INV)
+
+- "Every output the same to the bit" outside the named fields (changelog, each entry's *Moves*):
+  947 cases, 15,081 fields, both builds: **held**.
+- `break_wald_*` moves "under a horizon only" (breaks-factor entry): **held** (0 of the cases
+  without a horizon).
+- On a clocked spec with `embargo` and no `horizon_rows`, `breusch_pagan`, `ramsey_reset`,
+  `ljung_box` move, `se_coef_hac` appears, the three tests are refused, "elsewhere nothing
+  moves" (`horizon_span` entry): **held**.
+- "With no horizon, not a bit moves" of the state (breaks-factor entry), read as the state of a
+  spec without `emit_breaks`: **held** apart from the schema numbers (1,002 files).
+- Schema 74 (breaks-factor entry): **held**; an old build refuses a new state with a clear
+  message (947 of 947).
+- "A saved state (every release's with `emit_breaks`, 2.1.0's included) loads ... Nothing
+  restarts" (breaks entry): **held** with no horizon and under `horizon_rows` (259 states);
+  **did not hold** under a clocked `embargo` (INV-01).
+- "The sums keep their old terms, which fade at the breaks' memory" (breaks entry): **held**;
+  sizes in Part C; under `breaks_half_life=inf` they do not fade.
+- Under a horizon a loaded state's "three fields read null on the first rows after it ... Every
+  other sum continues" (breaks-factor entry): **held** (nulls on at most the first 16 rows,
+  `studentized_*` bit for bit).
+- Smoothed fields "written once, on the first row of weight above 0 at least `D` past `p(n)`
+  ... so the carrier never changes the value" (`smooth_span` entry): the carrier never changes
+  the value: **held** (456 checks). Written once on a row of weight above 0: **held** for
+  `kalman` (12 fields), **did not hold** for `hmm` (INV-03).
+- Clock rings "held to `max_state_bytes` ... warning past half, refusing the chunk at it"
+  (`horizon_span` entry): **held** as behaviour; the warning's figure is wrong (INV-02).
+- About 35% less resident memory at 100,000 small groups (bank-memory entry): **held**, 35 to
+  38%.
+- `emit_breaks` at about 840 to 1,050 ns a row (breaks entry): **held** in proportion on this
+  machine (0.83 times the rows a second, +0.54 microseconds a row).
+- 952 to 1,315 ns a row under a horizon in the rows form (breaks-factor entry): **could not
+  test** as stated (another machine and profile); here +1.7 microseconds a row at
+  `horizon_rows=5`, 0.57 to 0.60 times the rows a second.

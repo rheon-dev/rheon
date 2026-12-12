@@ -1,9 +1,9 @@
 <!-- kind: record -->
 # Coverage of the 2026-12-11 Review
 
-*Scope:* For each of the seventeen areas of [REVIEW-2026-12-11.md](REVIEW-2026-12-11.md): what was read and what was not reached, what was checked and found sound, and the leads that were not followed to an end. The runs that are cited here are in [REVIEW-2026-12-11-RUNS.md](REVIEW-2026-12-11-RUNS.md).
+*Scope:* For each of the seventeen areas of [REVIEW-2026-12-11.md](REVIEW-2026-12-11.md): what was read and what was not reached, what was checked and found sound, and the leads that were not followed to an end. The runs that are cited here are in [REVIEW-2026-12-11-RUNS.md](REVIEW-2026-12-11-RUNS.md). From [Update of 2026-12-12](#update-of-2026-12-12) on, the same three lists for the six areas of [REVIEW-2026-12-11-UPDATE.md](REVIEW-2026-12-11-UPDATE.md), which reviews the 29 commits `main` gained after `47f0246`.
 
-*Status:* As the reviewers wrote it on 2026-12-11, at commit `47f0246` of `main`. Nothing here has been acted on.
+*Status:* As the reviewers wrote it on 2026-12-11, at commit `47f0246` of `main`; the sections from "Update of 2026-12-12" on were added on 2026-12-12, at commit `52bab89`, and nothing above them was changed but these two lines. Nothing here has been acted on.
 
 ## How to read this record
 
@@ -1443,3 +1443,522 @@ the default cadence under a finite half-life (PERF-01), `ewm_quantile`'s accurac
 - `nearest` at `k = 200` and above, and the actual gain from Anderson acceleration on these
   matrices: not run.
 - [Closed by a later run: CEN-01 and CEN-02 were run through the Python API by verifier v5 and confirmed.]
+
+## Update of 2026-12-12
+
+The six areas of [REVIEW-2026-12-11-UPDATE.md](REVIEW-2026-12-11-UPDATE.md), each with the same three lists as the areas above, as its reviewer wrote them on 2026-12-12. Paths and line numbers in these sections are those of `52bab89`. "Old build" and "new build" are the builds at `47f0246` and at `52bab89`. The two reviewers who re-ran the review's own scripts list what they did not run in the runs record.
+
+<a id="upd-area-hsp"></a>
+## Update: The horizon on a clock: `horizon_span` and `robust_se_span` (HSP)
+
+Findings: [HSP-01 to HSP-09](REVIEW-2026-12-11-UPDATE.md#area-hsp).
+
+### What was read
+
+Read in full at 52bab89: `crates/rheon-core/src/clock_kernel.rs` (the exact ring, the 64
+buckets, the enum over the two), `crates/rheon-polars/src/spec/horizon_span.rs` (defaults,
+bandwidths, refusals, notices), and the diffs of 47f0246..52bab89 in `sandwich.rs`,
+`specification.rs`, `breaks.rs` (only where it builds, ages, weighs and pushes the ring; the
+long-run factor itself is another reviewer's), `calibration/clock_hac.rs`, `clock_span.rs`,
+`clock.rs` (`Stamp`), `checks.rs`, `spec/diagnostics.rs`, `spec/diagnostics_ext.rs`,
+`spec/count_caps.rs`, `spec/counter.rs`, `stream/counter.rs`, `stream/state_cap.rs`,
+`bank/cap_prepass.rs`, the Python spec layer, `docs/DIAGNOSTICS.md` ("The horizon on a clock"),
+the CHANGELOG entries, PLAN 538 part 8, `docs/records/STATE-CONTINUATION.md` (exceptions 61 to
+63) and `tests/test_horizon_span.py`.
+
+Derived from first principles before running: the autocovariance of an `H`-span forward sum
+and what a triangle at `cH` reads of its long-run variance; the bucket form's weights; an
+`O(d)`-a-row form of the ring.
+
+Run on the built library (new build, and both builds where a comparison is the point):
+levels on clean look-ahead streams under three arrival patterns, the taper's bias by bandwidth,
+gaps past `gap_cap`, states saved by the old build and loaded by the new, the ring at its cap,
+cost a row, the two settings at the Python boundary, the unit-clock claim, chunk invariance and
+weight-0 rows on an awkward clock, and the earlier findings' own scripts. Three of the project's
+tests in `tests/test_horizon_span.py` were run on the new build and pass.
+
+Scripts, all in the scratch folder `scratch/upd-horizon-span/`: `taper_bias.py`, `level_sim.py`,
+`buckets.py`, `incremental.py` (own re-implementations, no library); `level_lib.py` with `gen.py`,
+`taper_lib.py`, `gap_clear.py`, `migrate.py`, `cap_atomic.py`, `cap_atomic2.py`, `cap_live.py`,
+`timing.py`, `timing3.py`, `timing4.py`, `ring_rss.py`, `boundaries.py`, `small_checks.py`,
+`chunk_inv.py`, `delay_only.py` (the built library).
+
+Not done: the breaks' long-run factor and its reads (another reviewer's); a state saved by a
+released wheel (only the old build at 47f0246 was available to save with); `label_clock`
+with delays that vary by row (a lead below); Windows.
+
+### Checked and found sound
+
+- **The bucket form** (`buckets.py`): equals `u'Wu - u'u` with `W` the triangle on bucket
+  indices to 1e-10; all rows on one stamp give `(sum u)^2 - sum u^2` exactly; a gap of exactly
+  `B` weighs 0; on a regular clock it is exact when the bucket width divides the step. 64 is
+  tied to nothing but the error bound and the state (`8 (64 d + d^2)` bytes); the measured error
+  does not ask for more. A step back in the stamps would move the grid back
+  (`clock_kernel.rs:530-545` sets `newest` unconditionally), but the stamps handed to the checks
+  do not step back.
+- **Eviction and the weight at the edge**: a row exactly `B` old leaves (`cmp_span_ns`), and
+  `1 - dt / B` for `dt` one unit in the last place under `B` is positive at `B` of 1e-300, 1 and
+  1e100. A negative `dt` is clamped to 0 (`dt_ratio`).
+- **Refusal leaves the core sums alone**: `Sandwich::fold`, `Specification::update` and
+  `Breaks::update_studentized` return before ageing when the ring does not admit a row
+  (`sandwich.rs:1093`, `specification.rs:363`, `breaks.rs:458`), which is right as long as the
+  chunk is then refused; where it is not, the bank stops (HSP-02) and does not go on half
+  updated.
+- **The Python boundary** (`boundaries.py`): negative, NaN and infinite spans, a bool, a
+  string without a unit, a duration on a number clock and a number on a datetime clock,
+  `horizon_span` beside `horizon_rows`, with no reader, with no clock, `robust_se_span` of 0,
+  beside `robust_se_lags`, without `emit_robust_se`: each is refused with a message that names
+  the setting. `horizon_span=0` and `-0.0` read no horizon; a duration on a datetime clock and
+  the same number of seconds on a number clock give the same figures. The two soft spots are
+  HSP-07.
+- **The default `horizon_span = embargo` when the embargo is only a label delay**
+  (`delay_only.py`, 400 streams, independent residuals, `embargo=5`; default against
+  `horizon_span=0`): the level is not harmed (`cusum` 4.8% against 6.0%, `break_wald` 4.2 / 5.5,
+  `breusch_pagan` 5.0 / 6.8, `ramsey_reset` 1.0 / 5.2) and the break tests keep their power
+  (a 1 sd shift: `cusum` 100% / 100%, `break_wald` 98.8 / 99.8; a doubled spread: `cusum_sq`
+  99.8 / 99.8). What the default costs such a user is Breusch-Pagan's power (a missing
+  quadratic term: 1.2% against 29.2%), a conservative RESET, `ljung_box`, the three refused
+  tests, and the cost a row. That is the recorded choice (the owner's, PLAN 538 part 8) and
+  the refusal's message names the way out; it is not reopened here.
+- **Refusing ARCH LM, White and Spiegelhalter, and withholding `ljung_box`**: right in
+  substance. Each reads its terms as independent in the order scored; under an overlap its
+  null variance is a long-run variance no built form supplies, and skipping pairs closer than
+  `H` on an irregular clock does not leave the rest uncorrelated through shared neighbours. The
+  defect is only what happens to a saved state (HSP-01).
+- **`robust_se_span`'s default**: twice the horizon on the clock unless `robust_se_lags` is
+  given, in which case the standard error stays in rows while the other readers use the clock
+  (`horizon_span.rs:56-70`); given, it is the bandwidth itself. Consistent with the guide.
+
+### Leads not confirmed
+
+- **Resident memory a ring row**: by layout an entry is a 32-byte stamp and a vector header
+  (64 bytes with alignment) plus a heap block for 3 to 5 doubles, so 90 to 110 bytes against
+  the 56 to 72 accounted. `ring_rss.py` measured resident growth of 91 to 94 bytes a row with a
+  ring against 31 without, about 60 net, on 40,000 rows; too noisy to separate the two figures.
+  The saved state grows 61 bytes a row.
+- **`label_clock` with `horizon_span`**: the checks are handed the learn-order stamp
+  (`stream.rs:5425`), so under `label_clock` the kernel weighs separations between label times.
+  With one delay for every row these equal the rows' own separations. With delays that vary by
+  row neither clock gives the overlap, which is the intersection of the two label windows. Not
+  run.
+- **RESET at 1.0% on clean independent residuals under the default** (`delay_only.py`):
+  conservative where 5% is nominal. Not traced; it may be the reading of the Wald statistic at
+  the kernel's degrees of freedom.
+- **The `t` of `se_coef_hac` by regime**: 7.0% then 10.2% here against the guide's 10.1% then
+  7.6%, two standard errors each way on 400 streams with a generator written from the guide's
+  description. Not pursued.
+- **A session change** empties the clock forms as a capped gap does. Whether a session should
+  cut a look-ahead overlap depends on what the target is; not examined beyond HSP-03.
+
+<a id="upd-area-brk"></a>
+## Update: The breaks' normal score and the shrunk kurtosis (BRK)
+
+Findings: [BRK-01 to BRK-05](REVIEW-2026-12-11-UPDATE.md#area-brk).
+
+### What was read
+
+Area: PLAN 596's first part. The studentized residual read through Student's t as a normal score
+(`z = Phi^-1(F_nu(v/s))`), `cusum_sq` over the shrunk scale-free kurtosis, and the special
+functions behind them. Commits 6954825, c789cb2, d173832, 2bfd8cc, 52bab89.
+
+Read in full at 52bab89: `crates/rheon-core/src/breaks.rs` (lines 1-720), `breaks/pit.rs`,
+`special.rs:1-200`, `special/beta.rs:1-300`, `special/normal.rs` (`ndtri_ln`),
+`crates/rheon-polars/src/checks.rs` (the recursive residual, the read and the update of the
+breaks), the `special_function` export in `crates/rheon-py/src/lib.rs`, the two CHANGELOG entries,
+the PLAN 596 record, `STATE-CONTINUATION.md` on the sixty-second exception, the `emit_breaks`
+text in `python/rheon/spec.py`, `docs/how-to/detect-a-break.md` and the break tables of
+`docs/DIAGNOSTICS.md`. The old `breaks.rs` was read from 47f0246.
+
+Read only as far as the boundary: `breaks/read.rs` (`through_t`, `hill`). Not reviewed:
+`breaks/factor.rs`, the rest of `breaks/read.rs`, and every branch taken under a horizon or a
+clock ring (another reviewer's). Not read: `breaks/pit_tests.rs`, the project's Python tests of
+the diagnostics, `crates/rheon-polars/tests/young_cusum.rs`.
+
+Run, all under `scratch/upd-breaks-pit/`:
+
+- On the built library, both builds: `lib_null_rates.py` (null rates by breaks memory and age;
+  Gaussian, Student's t(5), a target on a grid of 1 and of 2 standard deviations a tick),
+  `lib_young_streams.py` (share of clean streams flagged), `lib_power.py` (level shifts, one
+  outlier), `lib_state.py` (a state saved by the old build, loaded by the new),
+  `lib_invariance.py` (chunks, scale of the target and of the weights, zero-weight rows),
+  `lib_timing.py`, `e13_huge_row.py`, `e12_side_switch.py`.
+- On the built library, new build only: `e6b_transform_accuracy.py` (the transform against
+  mpmath at 40 digits, read through `studentized_y` with the breaks run once, so `nu` is a row
+  count and `v/s` is recomputed from the outputs; the old build confirms the recomputation to
+  the bit on 2,902 of 2,902 rows, `e6_transform_lib.py`), `lib_var_fall.py`, `e14_beta_cost.py`.
+- Replicas and ports in numpy, scipy and mpmath: `e1_pit_law.py`, `e1b_pit_moments_heavy.py`,
+  `e3_rounded_replica.py`, `e4_b2_constants.py`, `e5_score_power.py`, `e7_cf_terms.py`,
+  `e7b_cf_terms_large_nu.py`, `e8_far_tail_port.py`, `e9_kurtosis_rules.py`,
+  `e10_cusum_sq_skew.py`, `e10b_skew_memory.py`, `e11_changelog_table.py`.
+
+Limits. `t_as_normal`, `ndtri_ln` and `ln_student_t_sf` are not exported to Python, so the far
+tail's log branch was tested by a port, not on the library. The machine was under a load of 9 to
+25 throughout, so the timings resolve a factor, not 200 ns. The old state came from the build
+at 47f0246 only, not from each release.
+
+### Checked and found sound
+
+- The normal score loses no power on small shifts. Efficacy for a small mean shift, raw ratio
+  against normal score (`e5_score_power.py`): 0.635 / 0.861 at `nu` = 3, 0.849 / 0.911 at 5,
+  0.939 / 0.952 at 10, equal from 58. What it gives up is a far row's unbounded weight (drift
+  a row at a 5 sd shift: 2.97 against 4.61 at `nu` = 5, 4.55 against 4.98 at 58), which is the
+  recorded trade.
+- The shrink rule is not dominated by any alternative tried (`e9_kurtosis_rules.py`, 40,000
+  streams): no kurtosis at all reads t(5) past 1.96 on 7 to 15% of rows; the unshrunk estimate
+  reads Gaussian rows at 5.5 to 6.4%; a one-sided `max(3, beta)` is more conservative (4.0%
+  Gaussian, 5.7 to 6.5% t(5)) and gives up four points of power (35.0 / 57.9% against 39.0 /
+  62.1%). The code's rule reads 4.5 to 4.7% and 6.5 to 7.7%.
+- The transform's branches tile every `(x, nu)` with no gap, and each hand-off is continuous to
+  rounding: expansion to incomplete beta at `x^2 = 2e-5 nu`, three-term normal form to
+  incomplete beta at `128 x^4 = nu`, tail to log tail at the smallest normal double
+  (`e6b_transform_accuracy.py` planted rows on each side; `ndtri_ln`'s Newton step and its
+  hand-off at -708 by reading). Planted rows up to 1e100 spreads keep their order and read
+  finite `z` (21.4 at `nu` = 1, 261 at 150).
+- A huge row no longer poisons the sums (`e13_huge_row.py`, both builds). One target of 1e100:
+  the old build read `z` = 1.1e100 and `cusum_sq` was NaN 300 rows later; the new build reads
+  162 and every later value is finite. Targets from 1e150 up are dropped by the bank before
+  the breaks see them, in both builds.
+- Invariance (`lib_invariance.py`, both builds): 7 and 131 chunks against one, bit-equal;
+  target times 2^20 and weights times 2^30, bit-equal; target times 1e6 and 1e-6, within
+  6.3e-15; 200 zero-weight rows interleaved at the same clock leave every other row bit-equal
+  and read a finite `studentized` themselves.
+- The new sum's ageing and seeding order is consistent with the fourth moment's
+  (`breaks.rs:479`, `:615-623`), and a state without it reads `m2 = 1` until its first scored
+  row. The old sums hold raw ratios whose second moment is `nu / (nu - 2)`, so the first
+  kurtosis after a load is a little high (4.8 for 3.6 at a half-life of 5): conservative, and
+  gone within a few slow half-lives (the 0.44 above).
+- The continued fraction's term count does not grow with `nu` (`e7_cf_terms.py`,
+  `e7b_cf_terms_large_nu.py`): a lead I expected to confirm and did not.
+- Heavy tails read no worse than before on `studentized`: t(5) past 1.96 on 5.3 to 6.3% of rows
+  new against 5.6 to 9.8% old; past 3 on at most 1.2% against 1.3 to 2.7%
+  (`lib_null_rates.py t5`, both builds).
+
+### Leads not confirmed
+
+- The spread's `sum(w^2)` after several hundred idle half-lives becomes subnormal before
+  `sum(w)` does, which would make `nu` unreliable; not built into a test.
+- Weights multiplied by 1e-6 change which rows are null in both builds (the bank's weight
+  floor, not the breaks); `lib_invariance.py` prints `nan` for that case. Not followed.
+- `student_t_sf` itself (exported to Python) still returns the three-term form beyond
+  `x^4 > nu / 128` at `df >= 5e5` and 0 for `t^2 > 1400`; the transform routes round it, other
+  callers were not checked.
+- Whether the chi-square score of BRK-01 keeps its size under a horizon, where the factor's
+  Student's t read follows it, was not examined.
+
+<a id="upd-area-fac"></a>
+## Update: The breaks' long-run factor under a horizon (FAC)
+
+Findings: [FAC-01 to FAC-07](REVIEW-2026-12-11-UPDATE.md#area-fac).
+
+### What was read
+
+Read closely (at 52bab89):
+- `crates/rheon-core/src/breaks/factor.rs` (whole file), `crates/rheon-core/src/breaks/read.rs`
+  (whole file), `crates/rheon-core/src/breaks.rs` lines 1-720, 1040-1155, 1500-1660 and the test
+  at 4874-4907.
+- `crates/rheon-polars/src/checks.rs` 351-356, 543-640, 786-830, 1280-1298;
+  `crates/rheon-polars/src/bank.rs` 5340-5395; `crates/rheon-polars/src/stream.rs` 1985-2015;
+  `crates/rheon-polars/src/spec/diagnostics.rs` 393-400, 636-648;
+  `crates/rheon-polars/src/spec/horizon_span.rs` 73-101.
+- `CHANGELOG.md` 37-124 (the entry) and 213-240 (the clocked horizon's entry);
+  `docs/DIAGNOSTICS.md` 113, 289, 461-471, 505-511; `python/rheon/spec.py` 1270-1290;
+  `tests/test_breaks_factor.py`.
+- Commits 334868e, e996bda, a488f1b in full for the files above; 2bfd8cc and 52bab89 for the
+  parts that touch the reads.
+
+Skimmed: `crates/rheon-core/src/breaks/pit.rs`, the `special/beta.rs` diff (`BetaPair`),
+`crates/rheon-core/src/clock_kernel.rs` (the ring; another reviewer's area), the Rust unit tests
+of the factor.
+
+Not reached: the mutation and budget listings, the frozen state fixtures (they need `cargo`), the
+arm64 timing records.
+
+Could not test: the per-row cost. The machine ran at a load of 15 to 18 throughout; the same
+script gave 4,000 to 8,000 ns a row on the new build and 3,800 on the old one where the entry
+reports about 1,000 (`lab_time.py`, dev-wheel build, 4 cores), so no ratio from here is worth
+printing.
+
+### Checked and found sound
+
+- **The ratio cannot cross 0.** The pair weights form a matrix that is a diagonal congruence of
+  the entrywise product of two positive semi-definite kernels (the exponential in `|i - j|`
+  from the two memories and Bartlett's triangle), so `G + 2B >= 0` for any terms, and
+  `1 + 2 Be / Ge <= L + 1`. No steady row of the nine cells run on the new build was null.
+- **`nu` is the right number on steady rows.** The delta-method degrees of freedom of the
+  centred ratio on independent terms, from the dense forms, against the code's `nu`: 24.9 and
+  25.4 (memory 9, 4 lags), 51.3 and 50.7 (20, 4), 10.5 and 11.0 (20, 20), 47.6 and 46.4 (50, 10),
+  90.1 and 88.4 (200, 20).
+- **Four times the memory is about the largest multiple at which that stays true.** With the
+  level in the centring, the ratio's real degrees of freedom stop growing with the multiple
+  while `nu` goes on: at 20/20, multiples 4, 8, 16 give `nu` 11.0, 27.9, 64.7 against a real 10.5,
+  10.6, 9.9; at 9/4, 25.5, 57.6, 124.7 against 24.9, 31.0, 31.7; at 50/10, 46.7, 99.6, 208.6
+  against 47.8, 71.4, 81.4 (`dense_memory.py`). On the replica the size at 20/20 rises to 6.1 to
+  6.3% at multiples of 8 and 16. So the level costs the factor the gain a longer memory would
+  have bought, and "four" is where the two meet. This is what the level centring loses; the
+  entry's 0.1 to 0.6 point is the visible part.
+- **Student's t at the Kish size is the standard answer.** It is the fixed-bandwidth
+  approximation for a Bartlett variance (degrees of freedom about `1.5 n / (L + 1)`), with `phi`
+  in the place of its mean correction. With no overlap the new build holds 4.5 to 5.1% where
+  the old held 1.5 to 3.8%.
+- **Boundaries on the new build.** The target's scale (`x 1e6`, `x 1e-6`, `x 1e-150`) moves the
+  fields by under 7e-12; `x 1e150` gives nulls on both builds (`studentized` included, so not the
+  factor's doing). A constant
+  target and a target of zeros give nulls, an exactly linear one finite values; no NaN and no
+  infinity in any field (`lab_misc.py`). On a clock with gaps 25 times the bandwidth, where no
+  pair is inside it, the three fields equal the no-horizon run's; tied stamps give finite
+  fields, null where `studentized` is null (`lab_clock.py`).
+- **The old and new builds agree where they should.** With no horizon nothing in these fields
+  moves between the builds in the runs made here.
+
+### Leads not confirmed
+
+- **A `quantile` fit with a long run of equal indicators.** The centred lag 0 of the indicators
+  falls under `RESIDUAL * G` (`factor.rs:140, 371`) once the level fit absorbs a run of one
+  sign, and `cusum` goes null at the moment the break is largest. Derived from the cut; needs a
+  run of about 66 half-lives of one sign to reach 1e-10, so it may never bite. Not run.
+- **Under the overlap `nu` is conservative** (the real degrees of freedom are 1.4 to 2.1 times
+  it; FAC-01). A `nu` that used the estimated factor would give a little power back. Not tried.
+- **The clock form of FAC-01.** The inversion needs the rows inside one bandwidth for `M`. Not
+  tried on a clock.
+- **A closed form for the `F` to `chi2` map at large `nu`** (a shrinking-factor form from the
+  literature on the `F` tail) is within 2e-4 of a `chi2` standard deviation at `nu = 480` and
+  off by 0.01 to 1 at `nu` of 11 to 47 in the far tail (`li_martin.py`). Not a replacement for
+  Halley's steps as it stands.
+- **The factor weighs the newest rows most**, which are the rows a break is in. Lagging the
+  pairs' weights behind the CUSUM's would separate them further than centring does. Not tried.
+- **`update_studentized` returns before ageing where the clock's ring does not admit a row**
+  (`breaks.rs:428-495`), and the ring's `push` copies the row's terms into a new vector each row
+  (`clock_kernel.rs`). Read only; the ring is another reviewer's area.
+- **The per-row cost.** Not measured (see Coverage). The entry's figures are the only ones.
+
+<a id="upd-area-ssp"></a>
+## Update: The smoother on a clock: `smooth_span` (SSP)
+
+Findings: [SSP-01 to SSP-09](REVIEW-2026-12-11-UPDATE.md#area-ssp).
+
+### What was read
+
+Commits: `2a547b7` (the feature), `6ea8a8a` (CLI cases), `2031262` (scoring instances), and the
+parts of `1d2a5b2` and `2b3c8ec` that touch the smoother's files.
+
+Read closely at `52bab89`:
+`crates/rheon-core/src/kalman/smooth/span.rs` (whole), `kalman/smooth.rs` (whole),
+`kalman.rs` (the trait additions, `step_as`, `gap_noise`, the weight scale),
+`hmm/smooth.rs` (whole), `hmm.rs` (step entry, `smooth_advance`, `smooth_close`, `clear_lags`,
+state-cap hooks), `hmm/options.rs`, `model.rs:1806-1820`, `clock.rs:316-420`,
+`clock_span.rs:199-235`; `crates/rheon-polars/src/stream/span_smooth.rs` (whole),
+`spec/smooth.rs` (whole), `stream.rs` (every site that names `span_sm`, `clear_lags`, the
+weightless copy and its restore, the reset), `stream/state_cap.rs`, `bank/cap_prepass.rs`
+(header and `at_risk`), `bank/refusals.rs` (the cap's words), `bank/smoothed.rs`,
+`stream/build.rs:544-556`, `stream/weightless.rs`; the two builders' docstrings,
+`python/rheon/_times.py`, `docs/OUTPUTS.md`, the two how-to pages' new paragraphs,
+`docs/records/SPAN-INVENTORY.md`, PLAN task 538, the CHANGELOG entries, and
+`tests/test_smooth_span.py`.
+
+Skimmed: `kalman/tests/smooth/span.rs` (doc comments only), `stream/label_delay.rs`,
+`spec/counter.rs`, the state fixtures (names only).
+
+Not reached: the Rust tests and fixtures were not run (no build tool allowed);
+`tests/test_cli_every_kind.py` (excluded by the brief); `hmm` under `tvtp_coef` with
+`smooth_span` (read, not run); the non-Gaussian `kalman` filters with `smooth_span` (not run);
+`Date` and `Duration` clock dtypes (only `Datetime` in ms and µs was run); a grid of half-lives
+beyond the chunk and save/load checks.
+
+Run on the built library at `52bab89` unless a line says "both builds". All scripts are in the
+scratch folder `scratch/upd-smooth-span/`; each `.py` has its output beside it as `.out`. Timings are
+from a dev-wheel build on one thread and are for comparing rows of one table, not absolute.
+The project's own `tests/test_smooth_span.py` was run against the new build without its
+conftest: 28 passed.
+
+### Checked and found sound
+
+- The slot algebra: `G_n = P_n Fᵀ (P⁻_{n+1})⁻¹` uses the prior the filter itself formed, so the
+  smoother is exact for whatever the filter charged a gap, a weight or a tie. The independent
+  oracle confirms it wherever the oracle models the filter (no ties, weights 0 or 1).
+- Equal stamps: rows at the carrier's own stamp that come before it are in the value, the
+  carrier and later ties are not; a tie never closes an observation at the same stamp.
+- A row of weight 0 closes nothing and carries nothing (`kalman` always; `hmm` outside SSP-01).
+  A row with a null target and positive weight does close spans, with and without `embargo`.
+- Why `D <= E` is refused: at `D = E` no row is released inside a span before it closes, so the
+  value would be the filter's. `D` slightly above `E` gives a real lag of `D − E`.
+- Under `embargo` the value is read from rows already released, before the carrier is scored,
+  so no ordering of releases can put an unknown label into it.
+- `hmm` applies the transition once a learned row whatever the gap; the smoother matches the
+  filter in this (the oracle agrees at irregular stamps). This is the recorded decision of PLAN
+  task 146 and is not reopened here.
+- The cap: a refused call leaves the state as it was; the bank is not stuck (rows that close
+  spans are taken); a burst of more rows inside `D` than the cap holds is refused until the cap
+  is raised, which is PLAN 537's recorded rule and is not reopened here. What the user sees is a
+  warning past half and then a refusal that names the bytes and the three ways out.
+- Refusals at the boundary: 0, negative, NaN, infinite, a bool, a string with no unit, both
+  smoothers at once, a number on a temporal clock, a duration on a numeric one,
+  `covariance_form="square_root"`, a cap below one observation. Each names the setting and the
+  fix.
+- Save and load inside an open span, and any chunking, to the bit.
+
+### Leads not confirmed
+
+- `hmm` while learning reads the newest transition matrix for every backward step
+  (`hmm/smooth.rs:254-258`), not each row's own. It is the same in the rows form (the two agree
+  to the bit on a row clock) and older than this change; whether it is the better estimate was
+  not examined.
+- `hmm`'s `smooth_advance` learns a row before the ring admits it, and once the cap is passed
+  later rows are rejected (`hmm.rs:839`, `:2730`). Through the bank the pre-pass refuses the
+  chunk first, so no half-updated state was reached; a direct user of the core crate might
+  reach it. Not run (no Rust build).
+- `write` returns early when its row index is past the frame (`span_smooth.rs`), leaving closed
+  values in the model. No input was found that reaches it with values pending.
+- `D` on the capped clock beside `E` on the elapsed clock under both `embargo` and a small
+  `gap_cap`: reasoned to be causal (values come only from released rows), not run as its own
+  case.
+- The ring's memory in the process (heap blocks a slot) against the counted bytes: only the
+  saved state's growth was measured.
+
+<a id="upd-area-mem"></a>
+## Update: Bank memory, the build and test cycle, budgets and CI (MEM)
+
+Findings: [MEM-01 to MEM-03](REVIEW-2026-12-11-UPDATE.md#area-mem).
+
+### What was read
+
+Read closely at `52bab89`: `crates/rheon-polars/src/stream/scratch_pool.rs`, `stream/shared.rs`,
+the changed parts of `stream.rs`, `stream/build.rs`, `stream/instance.rs`, `stream/drain.rs`,
+`stream/label_delay.rs`, `stream/known_clock.rs`, `stream/weightless.rs`, `stream/counter.rs`,
+`bank.rs` (group creation, resets, load), `bank/total.rs`, `bank/inline.rs`; in the core
+`ewridge.rs` (the boxed window ring, the shared configuration, the out-of-line rule reads, the
+stack row), `ewridge/identify.rs`, `ewridge/settle.rs`, `ewridge/footprint_tests.rs`,
+`hoeffding_tree_regressor.rs` (the read path), `marginal.rs`, `gramfit/shard_merge.rs`,
+`tests/golden.rs`; `crates/rheon-testkit/`; `crates/rheon-bench/tests/group_footprint.rs`,
+`stream/footprint_tests.rs`; `budgets.toml` (every changed number and every new `[[raised]]`
+entry), `oracles.toml` (every new `[[raised]]` entry), `scripts/budgets.py` (the raise checks),
+`scripts/gate.sh`, `.config/nextest.toml`, `.github/workflows/ci.yml` (diff),
+`tests/cargo_build.py`, `tests/test_scaling.py`, the CHANGELOG entries for these commits.
+
+Commits: f5b1c59 (PLAN 665, bank part), 8e2e496 and 871cb30 (PLAN 592), e9551a3, 1d2a5b2,
+2b3c8ec (fixes to main and CI), b304e0d (scaling tests), 6662b7a (arm64 timings: records only).
+
+Skimmed: `scripts/quick.py`, `mutants.yml`, `oracle_hashes.toml`, the 48 new oracle cases and 33
+tightenings (belong to the breaks diagnostics).
+
+Not reached: nothing could be compiled, so the Rust tests that hold the sizes
+(`size_of::<Stream>() <= 2368`, `size_of::<EwRidge>() <= 912`, 59 allocations a group) were read,
+not run; the arm64 timings of 6662b7a; the source distribution (see Leads).
+
+### Checked and found sound
+
+- The scratch pool. A lent set is cleared to the state of a fresh one with its capacity kept,
+  and the clearing destructures every field, so a new field cannot be forgotten. Scratch was
+  never state, so a restored stream already began with fresh scratch at `47f0246`: any read
+  before write would have been a save/load defect then. A run nested on the same thread (a group
+  task stolen while the outer run waits on its instances) finds the thread's list empty, makes
+  its own sets, and the outer run's sets replace them when it ends: allocation, never shared
+  data. The lease returns its sets on drop, so a panic or an early return loses only a read copy
+  that is cut again. What a thread keeps is its last run's sets at their high-water size:
+  bounded by threads times the widest run, and smaller than what every group kept before.
+  Confirmed by the bit comparisons above, including nested runs on four threads.
+- The shared configuration. Everything behind the shared pointer is a pure function of the spec;
+  at `47f0246` nothing mutated it per group. A model adopts the shared copy only when its own
+  compares equal and encodes to the same bytes (so a NaN or a signed zero keeps its own), and
+  every later write goes through copy-on-write. Bit for bit under both builds as above.
+- `ewridge`'s stack row. The buffer is 32 numbers, zeroed each row; a wider row takes the heap
+  buffer. `stack_row.py`: 29 to 35 and 40 features, pooled and grouped: predictions match a
+  noise-free target to 8e-14 on both sides of the boundary and are bit-equal across chunkings.
+- The identification rule moved out of line (`ewridge.rs:5223-5244`, `identify.rs`): the same
+  conditions and arithmetic behind one test; EWR-01's and EWR-04's scripts give identical output
+  under both builds.
+- `hoeffding_tree_regressor.rs` (a fast read when no leaf interval is asked), `marginal.rs` (a
+  named struct in place of a twelve-part tuple; the span work out of line) and
+  `gramfit/shard_merge.rs` (field names for tuple indices, mapped one to one): no behaviour
+  change; the generic sweep's tree and `marginal` cases are bit-equal across builds.
+- `stream/label_delay.rs`, `stream/drain.rs`: renames and boxes only.
+- The dev-dependency cycle (core, test kit, core): sound for integration tests, which link the
+  one compiled core.
+- The scaling check's stopping rule. `scaling_sim.py`: with least-of-rounds times, stopping at
+  the first passing round after the minimum lets a cost just past the limit (a true reading of
+  9.1 to 10 against the allowed 8) through in at most 16% of runs under very heavy disturbance
+  (90% of readings inflated) and under 3% otherwise, a true reading of 12.6 or more in at most
+  0.3%, and a linear cost passed every time. The order of the rounds matters little
+  to a least-of-rounds estimator; the short runs are what help.
+- The `known_clock`, `sarima` and resident-memory budgets: new cases and two tightenings.
+
+### Leads not confirmed
+
+- The source distribution. `rheon-testkit` is the first path dev-dependency in the closure of the
+  crates the wheel is built from, and it depends back on the core. The source distribution is
+  built and installed only in the release workflow, and PLAN 592's record does not mention it.
+  Either the packer includes the crate (then test-only source ships in the sdist, against the
+  manifest's "ships in nothing") or it leaves it out (then the workspace names a member that is
+  absent and the build from source may not resolve). Not tested: nothing may build here. A CI
+  step that builds and installs the sdist would settle it before a release does.
+- The shared configuration is found the long way: each new group builds and validates a private
+  copy for every instance, both copies are encoded to compare, and the private one is dropped
+  (`stream/shared.rs:59-83`, `stream/build.rs:226`), though the core has a constructor that takes
+  the shared pointer (`ewridge.rs:1227`). An instance rebuilt by a drift reset or a restart
+  (`stream/instance.rs:243-256`) gets a private copy that is not shared again. Opening a group
+  did not measure dearer than before, so the cost is small; the reset case was not measured.
+- The read-only path (`stream.rs:3454`) still builds a fresh scratch set for every group on
+  every call; it could borrow the same lease. Older, not measured.
+- After the change a group still costs about 6 KB of fixed memory beyond its numbers (a
+  `seqtest` group's 249 bytes ride on 6.7 KB). One allocation a group sized from the spec, in
+  place of about 59, is the next step in the same direction; the gain was not estimated.
+
+<a id="upd-area-inv"></a>
+## Update: Invariants and "nothing else moved", tested by run (INV)
+
+Findings: [INV-01 to INV-03](REVIEW-2026-12-11-UPDATE.md#area-inv).
+
+### What was read
+
+Run under both builds (Part A, C, D) or under the new build (Part B):
+
+- All 49 spec builders at their smallest call, 35 fuller specs, the first review's 111 chunking
+  and resume specs, a matrix over 19 model variants, 9 diagnostic sets and 11 time settings
+  (rows, row embargo, `horizon_rows`, clock, clocked `embargo`, both, `label_clock`, groups and
+  weights; 846 cases), 55 specs for models whose source the update touched or with rarer
+  options, and 52 specs that only the new build can build (`horizon_span`, `robust_se_span`,
+  `smooth_span`, `emit_breaks` under each horizon). 1,148 cases in all; 149 are refused at build
+  by both builds with the same message (a diagnostic a model does not take) and are not counted
+  below.
+- Data: five frames of 1,500 to 2,400 rows with tied clock values, gaps past `gap_cap`, steps
+  back, NaN targets and features, rows of weight 0, a label clock, groups, and a look-ahead
+  target.
+- Source read only to place a finding: `crates/rheon-polars/src/checks.rs`,
+  `crates/rheon-polars/src/stream.rs` (the load check), `crates/rheon-polars/src/stream/state_cap.rs`,
+  `crates/rheon-polars/src/bank/refusals.rs`, `crates/rheon-polars/src/stream/span_smooth.rs`,
+  the top of `CHANGELOG.md`, `docs/records/STATE-CONTINUATION.md` (the sixty-third
+  exception), `python/rheon/_spec_glm.py` (`refit_budget`).
+- Not reached: the released wheels (no network), so "a release's state" below means a state
+  written at `47f0246`, which writes schema 73 as the newest release does; the lazy path at one
+  row per chunk; thread counts above 8; `drain_to`.
+
+### Checked and found sound
+
+- Chunk invariance of every new option, down to one row per chunk and across a save and load
+  inside a ring, a bucket or a span: no field differs.
+- No look-ahead through `emit_breaks` under `horizon_rows`, a clocked `embargo` or
+  `horizon_span`, through `emit_specification` and `emit_robust_se` under `horizon_span` and
+  `robust_se_span`, or through the smoothed fields of `kalman` and `hmm`.
+- Rows of weight 0 change nothing on the other rows, to the bit, under every new option.
+- The per-group row scratch lent by the thread: no value of one group reaches another at 1 to 8
+  threads, in repeated calls, in chunks, in another group order or against a group run alone,
+  at 1,500 and 4,000 groups.
+- `predict()` and `fit()` under `smooth_span` and the rings: the state is untouched by a
+  predict, equal after a fit and a fit-predict, and bounded.
+- Damaged new-build states are refused or load as ordinary states; none crashes or hangs.
+- The new build's own resume, and the old build's refusal of a newer file.
+
+### Leads not confirmed
+
+- `glm` in a grouped bank gave different `coef` lists on 59 of 33,205 rows when 1,500 groups
+  were fed in another order, under both builds (`g_glm.py` to `g_glm6.py`). It is the
+  documented `refit_budget`: past about 1,400 groups waiting on their refit at once, a new
+  group gives its refit up, and which groups do depends on the order of the rows. With
+  `refit_budget=inf` the orders agree to the bit. A recorded decision, not a leak.
+- `total_bytes()` reads 1,326 bytes a group where the process holds about 9,700 (new) or
+  15,100 to 15,700 (old). Seen in passing in `d_mem.py`; the bank-memory part covers it
+  (MEM-01).
+- `seqtest` timed 1.41 times faster under the new build in one session (2,885k against 4,079k
+  rows a second), with ranges that overlap; not pursued.
+- `kalman` with `emit_breaks` wrote its first `studentized` value near row 1,300 of the 2,400
+  in the matrix frame under both builds, which is why its cross-build resumes at row 1,285
+  match to the bit. Not looked into.
