@@ -933,6 +933,88 @@ Peak RSS (isolated single-shot processes, `20` rows/group, `50k` chunks) and liv
 
 - **Verdict (Item 5):** **CI's exact `bank_seqtest` block is wall-clock level across the 2-layout rule (`1.026x` default, `0.997x` aligned64, `SAME_BITS`, controls `1.000–1.002x`)**, while the continuous `200k`-row `bank_seqtest` stream shows a tiny `+1.4–2.8%` (`+2.4–4.4 ns/row`) cost consistent with `smooth_span`'s per-row branch checks and `665`'s shared config indirection. On `bank_seqtest_groups`, wall-clock time is **`7.4–12.2%` faster** in both layouts (`SAME_BITS`) even though Callgrind instruction count rose `+1.7%` (`+230` instructions/group-run), because `665`'s smaller per-group memory footprint cuts cache misses across the `1,000` groups.
 
+#### 6.7.2 `bank_seqtest` untraced +1.7% instructions (`b64ac4f90` -> `47f024631`)
+
+- **Environment & CI Callgrind reproduction:** Linux x86-64 (AMD EPYC 9B14, Ubuntu 24.04.5 LTS, `glibc 2.39`), `rustc 1.99.1 (58cf8f9c3 2026-10-13)` (`budgets.toml` pin), `ld.lld` (`RUSTFLAGS="-C link-arg=-fuse-ld=lld"`, `CARGO_INCREMENTAL=0`), `valgrind-3.22.0`, `libfaketime.so.1` (`FAKETIME="2026-01-01 00:00:00"`, `FAKETIME_DONT_FAKE_MONOTONIC=1`, `NO_FAKE_STAT=1`), `setarch x86_64 -R`, pinned to core 2 (`taskset -c 2 nice -n 10`, all thread counts `1`).
+- **Exact command:** `cargo +1.99.1 bench -p rheon-bench --bench instructions --locked --no-run`, then `valgrind --tool=callgrind --I1=32768,8,64 --D1=32768,8,64 --LL=8388608,16,64 --cache-sim=yes --compress-strings=no --compress-pos=no --dump-line=yes --dump-instr=no --combine-dumps=no --separate-threads=yes --fair-sched=try --collect-atstart=no --toggle-collect=rheon_budget_bank_rows "$BIN" --gungraun-run d:d:000000 0 2 0`. Every `bank_seqtest` commit was run twice with `diff = 0` (`run1 == run2`). Local counts track CI within `+221` to `+252` instructions (`0.01%`) and match the `73ea0d613 -> 47f024631` CI delta (`+23,576`) to the single instruction.
+
+**1. Commit-by-commit `bank_seqtest` instruction trajectory (`b64ac4f90` -> `47f024631` and current `origin/main`)**
+
+| Commit | Subject / Merge | Local `Ir` (`diff=0`) | Step `Δ Ir` | Step `Δ%` | CI Ref `Ir` | Main moving function (`self Ir Δ`) |
+|---|---|---:|---:|---:|---:|---|
+| `b64ac4f90` | Base before range | `2,366,254` | `—` | `—` | `2,366,033` | Baseline |
+| `47029fd7d` | Merge `task-670` (windows under `label_clock`) | `2,365,255` | `-999` | `-0.042%` | `—` | `run_instance` `-994` |
+| **`a7c15dd2c`** | **PLAN 670 follow-up: inherited label-time windows withheld** | **`2,384,291`** | **`+19,036`** | **`+0.805%`** | `—` | **`run_instance` `+19,002`** (`727,434 -> 746,436`) |
+| `73ea0d613` | `ewridge, lasso` cold late-row snapshot path | `2,383,289` | `-1,002` | `-0.042%` | `2,383,037` | `run_instance` `-1,000` (CI `b64 -> 73e`: `+17,004`, local `+17,035`) |
+| **`5e7e19f05`** | **Merge `task-538`: `marginal`'s bin spans (`a7420baf2`)** | **`2,389,289`** | **`+6,000`** | **`+0.252%`** | `—` | **`AnyModel::take_state_warning` `+7,000`** (`9k -> 16k`), `process_chunk` `-1,002` |
+| `a2670a9c5` | Merge `task-617`: AMF forests | `2,389,290` | `+1` | `+0.000%` | `—` | `take_state_warning` `-1,000` (`16k -> 15k`), `run_instance` `+1,000` |
+| **`64dc3812c`** | **Merge `fable-sigma-lasso` (Q2, `072d42253`)** | **`2,391,290`** | **`+2,000`** | **`+0.084%`** | `—` | **`run_instance` `+2,000`** (`746,436 -> 748,436`) |
+| **`16caacd63`** | **Merge `fable-ks-clock` (`a67da9525`)** | **`2,391,850`** | **`+560`** | **`+0.023%`** | `—` | **`Instance::record_parts` `+1,000`** (`31k -> 32k`), `process_chunk` `+3,001`, `run_instance` `-4,002` |
+| **`61090ad30`** | **Merge `fable-sigma-rowtime` (Q3, `6eb911610`)** | **`2,406,865`** | **`+15,015`** | **`+0.628%`** | `—` | **`run_instance` `+15,005`** (`744,434 -> 759,439`) |
+| `47f024631` | Merge `mutants-old` (range end) | `2,406,865` | `0` | `0.000%` | `2,406,613` | Total `b64 -> 47f`: local **`+40,611` (`+1.716%`)**, CI **`+40,580` (`+1.715%`)** |
+| `2bfd8cc2a` | Post-range (`smooth_span` + `665` + `596`) | `2,413,610` | `+6,745` | `+0.280%` | `2,413,358` | `run_instance` `+5,022`, `take_state_warning` `+1,000`, `schedule` `+7,992`, `process_chunk` `-7,810` |
+| `52bab8957` | After `breaks-factor` merge | `2,413,608` | `-2` | `0.000%` | `—` | Flat |
+| `2e11f3983` | `origin/main` (after 693–698, `pa-666-probe`, PLAN 700) | `2,413,722` | `+114` | `+0.005%` | `—` | Flat |
+| **`3724fbb63`** | **`origin/delegate/seqtest-icount` (unmerged fix)** | **`2,334,602`** | **`-79,120`** | **`-3.278%`** | `~2,334,350` | **`run_instance` `-31,981`**, **`record_parts` `-31,000`**, **`take_state_warning` `-16,000`** |
+
+**2. Function-level attribution (`b64ac4f90 -> 47f024631`, total `+40,611` Ir)**
+
+| Function | `b64ac4f90` self `Ir` | `47f024631` self `Ir` | Self `Δ Ir` | Inclusive `Δ Ir` | Culprit commit(s) & mechanism |
+|---|---:|---:|---:|---:|---|
+| `rheon_polars::stream::run_instance` | `728,428` | `759,439` | **`+31,011`** | `+38,011` | `a7c15dd2c` (`+19,002`), `61090ad30` (`+15,005`), `64dc3812c` (`+2,000`), offset by `16caacd63` (`-4,002`) and `47029fd7d`/`73ea0d613` (`-1,994`) |
+| `AnyModel::take_state_warning` | `9,000` | `15,000` | **`+6,000`** | `+6,000` | `5e7e19f05` (`+7,000`, `a2670a9c5` `-1,000`): adding `Marginal::take_state_warning` forced LLVM to spill `r15`/`r14`/`rbx` in the function prologue (`objdump` verified) |
+| `Stream::process_chunk_with_prior` | `330,292` | `332,335` | **`+2,043`** | `+40,066` | `16caacd63` (`+3,001`) minus `5e7e19f05` (`-1,002`) |
+| `Instance::record_parts` | `31,000` | `32,000` | **`+1,000`** | `+1,000` | `16caacd63`: `record_parts()` computed `counter_parts()` unconditionally before checking `counter.trace` (wasting `31–32k` Ir even without a trace) |
+| `Spec::clock_spans` + allocator/misc | `—` | `—` | `+557` | `—` | `16caacd63` (`clock_spans` `+160`, allocator/setup `+397`) |
+
+- **Root-cause summary:** The `+1.72%` (`+40,611` Ir) rise is not one bug but **four compounding per-row costs on models that do not use those features**, dominated by register-pressure stack spills inside the `72.4 KB` `run_instance` function:
+  1. **`a7c15dd2c` (`+19,036` Ir) + `61090ad30` (`+15,015` Ir) = `+34,007` Ir in `run_instance` (`83.7%` of the jump):** Added `inst.inherited: Option<Inherited>` (`~56 B` `Copy`), evaluated `is_some_and(...)` by value twice per row, held `inherited_hold` and `spread_hold` live across ~950 lines, and kept a 24-byte `own_stamp` live across 1,265 lines of `run_instance`. Instruction-level Callgrind (`--dump-instr=yes` on `61090ad30`) counted **388 stack spill/reload PCs (`248,142` Ir, `32.7%` of `run_instance`'s self Ir)**; each live flag added spill/reload traffic across the hot loop.
+  2. **`5e7e19f05` (`+6,000` Ir; `take_state_warning` `9,000 -> 16,000`, `16,000` on `2e11f3983`):** Adding `Marginal::take_state_warning` (calling `span_held(0)`) gave `AnyModel::take_state_warning` a non-leaf callee-saved prologue (`push r15/r14/rbx`), charging `16` instructions per row even for fixed-state models like `SeqTest` that always return `None`.
+  3. **`64dc3812c` (`+2,000` Ir in `run_instance`):** Checked `!plan.direct() && is_lasso` with inline `mp`/`parts` arithmetic instead of keeping the slot count inside the cold `score_rows::hand_served` call.
+  4. **`16caacd63` (`+560` Ir; `record_parts` `+1,000`):** `Instance::record_parts()` built `self.counter_parts()` before checking `counter.trace`, charging `31–32` instructions per row on every untraced bank run.
+
+**3. Standalone bit-identical fix: `origin/delegate/seqtest-icount` (`3724fbb63`, unmerged, based on `origin/main` `2e11f3983`)**
+
+- **Changes (`7` files: `stream.rs`, `any_model.rs`, `counter.rs`, `label_delay.rs`, `score_rows.rs`, `state_cap_contract.rs`, `CHANGELOG.md`; `stream.rs` `259,247 B < 260,000 B` cap):**
+  1. Moved inherited-window withholding into two `#[cold] #[inline(never)]` helpers in `label_delay.rs` (`withhold_inherited_pred` before residuals and `withhold_inherited_emit` right after `if plan.want_coef` under `if let Some(inh) = inherited_ref && emit`), and localized `own_stamp` to the `resid_win` and `conformal_p` blocks.
+  2. Short-circuited `Instance::record_parts()` when `counter.trace` is `None` and hoisted `trace_parts` once per instance in `run_instance`.
+  3. Added `#[inline] AnyModel::may_warn_state_cap(&self) -> bool` covering all 24 data-sized variants (including `AmfClassifier`, `AmfRegressor`, and `DistFit`), pinned by `state_cap_contract.rs` assertions against every `held_state().is_some()` model, and hoisted `may_warn_state = !counter_models && model.may_warn_state_cap() && model.held_state().is_some()` once per instance (recomputed after both `inst.reset()` paths). All 24 `held_state()` implementations were audited: every one is either config-constant or monotonically `Some -> None` until `reset()`.
+  4. Moved lasso's served-prediction `mp`/`parts` arithmetic into cold `score_rows::hand_served` and checked loop-invariant `is_lasso` before `!plan.direct()`.
+
+**4. Callgrind verification on `origin/main` (`2e11f3983`) vs `delegate/seqtest-icount` (`3724fbb63`) — 8/8 cases improved**
+
+| Budget Case | `2e11f3983` `Ir` | `3724fbb63` `Ir` | `Δ Ir` | `Δ%` | Notes |
+|---|---:|---:|---:|---:|---|
+| `bank_seqtest` | `2,413,722` | `2,334,602` | **`-79,120`** | **`-3.278%`** | **`-31,652` (`-1.338%`) below `b64ac4f90`**; `run_instance` `-31,981`, `record_parts` `-31,000`, `take_state_warning` `-16,000` (`diff=0`) |
+| `bank_ewridge_k5` | `6,028,645` | `5,952,719` | **`-75,926`** | **`-1.259%`** | Same three per-row eliminations |
+| `bank_seqtest_groups` | `12,094,429` | `12,034,438` | **`-59,991`** | **`-0.496%`** | `diff=0` |
+| `bank_ewridge_k5_groups` | `17,971,308` | `17,914,978` | **`-56,330`** | **`-0.313%`** | `diff=0` on fix |
+| `formula_target_held1k` | `12,672,176` | `12,547,870` | **`-124,306`** | **`-0.981%`** | Recovers ~half of §3.8.0's noted `+2.00%` drift |
+| `bank_ew_cov_wide_t1` | `95,415,167` | `94,768,076` | **`-647,091`** | **`-0.678%`** | `-79.0` Ir/row across `8,192` rows |
+| `poll_plain_12` | `61,789,650` | `61,417,474` | **`-372,176`** | **`-0.602%`** | All 12 polled banks benefit |
+| `poll_arrow_12` | `58,662,077` | `58,249,081` | **`-412,996`** | **`-0.704%`** | Recovers ~one-third of §3.8.0's noted `+2.10%` |
+
+**5. 2-layout x86-64 release ABBA wall-clock timing & `SAME_BITS` (`52bab8957` base vs fix)**
+
+- **Alignment (`nm` on `rheon_core::seqtest|rheon_polars::(bank|stream)|rheon_budget_bank_rows`):** default `base 791/1040`, `fix 791/1042` misaligned; aligned64 (`-C llvm-args=-align-all-functions=6`) **`base 0/1040`, `fix 0/1042` misaligned**.
+- **Host load (`12×3` ABBA, core 2, single-threaded):** default `1.76, 1.98, 2.53 -> 3.02, 2.29, 2.60`; aligned64 `1.79, 1.96, 2.12 -> 2.26, 2.06, 2.14`. (Measured before the 1-line `want_coef` brace fix, which added one untaken `test` / `+1,000` Ir per 1,000 rows in `run_instance`.)
+
+| Case (`52bab8957` base -> fix) | Default `A -> B` (ns/row) | Default `B/A` (IQR; ctl) | Aligned-64 `A -> B` (ns/row) | Aligned-64 `B/A` (IQR; ctl) | Bits | Verdict |
+|---|---:|---|---:|---|---|---|
+| `bank_seqtest_ci` (`1k` CI exact) | `220.24 -> 213.31` | **`0.965x`** (`0.078`; ctl `0.992x`) | `219.07 -> 214.25` | **`0.982x`** (`0.040`; ctl `1.001x`) | `SAME_BITS` | **FASTER both** (`-1.8–3.5%`) |
+| `bank_seqtest_200k` (`200×1k` cont.) | `206.53 -> 200.69` | **`0.971x`** (`0.018`; ctl `1.001x`) | `207.44 -> 202.21` | **`0.984x`** (`0.049`; ctl `0.989x`) | `SAME_BITS` | **FASTER both** (`-1.6–2.9%`) |
+| `bank_ewridge_k5_ci` (`1k` CI exact) | `539.20 -> 524.74` | **`0.973x`** (`0.059`; ctl `0.988x`) | `537.70 -> 532.79` | **`0.991x`** (`0.038`; ctl `0.997x`) | `SAME_BITS` | **FASTER both** (`-0.9–2.7%`) |
+| `bank_seqtest_groups_ci` (`1k` grps) | `2,628.97 -> 2,699.73` | `1.021x` (`0.070`; ctl `1.016x`) | `2,646.36 -> 2,661.90` | `1.009x` (`0.093`; ctl `0.993x`) | `SAME_BITS` | **Level** (within control) |
+| `bank_ewridge_k5_groups_ci` (`1k` grps) | `4,410.82 -> 4,417.28` | `0.998x` (`0.072`; ctl `1.010x`) | `4,360.11 -> 4,326.99` | `0.985x` (`0.151`; ctl `0.995x`) | `SAME_BITS` | **Level / faster** |
+| `formula_target_held1k_ci` (`1k` CI) | `1,195.80 -> 1,157.98` | **`0.971x`** (`0.015`; ctl `1.003x`) | `1,212.33 -> 1,175.01` | **`0.971x`** (`0.026`; ctl `0.996x`) | `SAME_BITS` | **FASTER both** (`-2.9%` exact) |
+| `bank_ew_cov_wide_t1_ci` (`8,192`r CI) | `1,084.31 -> 1,060.41` | **`0.981x`** (`0.077`; ctl `1.054x`) | `1,055.24 -> 1,041.74` | **`0.989x`** (`0.054`; ctl `0.994x`) | `SAME_BITS` | **FASTER both** (`-1.1–1.9%`) |
+
+- **Verification on `delegate/seqtest-icount` (`3724fbb63`, on `2e11f3983`):**
+  - `cargo fmt --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings` (`0` warnings), `ruff format --check` (`611` files), `ruff check`, `mypy` (`69` files), `scripts/doc_structure.py` (`288` files), `scripts/writing_checks.py check` (`the ratchet holds`): **all PASS**.
+  - `cargo test -p rheon-polars --locked` on `2e11f3983` (including `state_cap_contract` over AMF, `label_clock`, `state_fixtures`, `group_counter`, `notice_paths`): **`1,323 passed, 0 failed`** (plus `rheon-bench` `workloads`/`allocations`/`bank_allocations` passed on `52bab8957`).
+  - Python `quick.py --extended` (`69` targets) on `52bab8957` ran `10,653 + 3` passing tests and caught a brace-placement bug (`withhold_inherited_emit` accidentally inside `if plan.want_coef`) on `tests/test_released_state.py` (`1.5.0`/`1.6.0`/`2.0.0`/`2.1.0`). After fixing the brace and rebasing onto `2e11f3983`, re-verification of `test_released_state.py` (all 4 versions), `test_label_delay.py`, `test_withheld_reason_every_kind.py`, `test_bank.py`, `test_state_frames.py`, `test_changelog_shape.py`, `test_repo_hygiene.py`, and the `classification_metrics.continuous_stream` oracle hash guard passed **`609 passed, 0 failed`**, plus `231 + 13` changelog/plan/hygiene tests after adding the `CHANGELOG.md` entry.
+  - **Status:** Pushed to standalone unmerged branch **`origin/delegate/seqtest-icount`** (`3724fbb63`); NOT merged into `main` or `delegate/2026-12-11`. Ready for coordinator arm64 timing and merge review.
+
 
 ## Appendix A: Fable's first-principles answers Q8 (glm's gate) and Q9 (AMF caps), 2026-12-11
 
