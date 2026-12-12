@@ -11,6 +11,8 @@ import pytest
 
 from rheon import polars as rp
 
+TIER = "essential"
+
 
 class TestABoundedFitScalesWithItsTarget:
     """Review LIN-01. Least squares under bounds that scale with the target is
