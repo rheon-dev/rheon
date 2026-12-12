@@ -467,7 +467,7 @@
 //! ```text
 //! s² = ρ q + (1 − ρ) Σ_i P_i a_i²,    a = (G + P)⁻¹x̃,  q = x̃'a
 //! reading = φ s²                       (the Poisson, the binomial: φ = 1)
-//!         = φ̂ s² ν/(ν − 2)             (the Gamma, the Tweedie; withheld while ν ≤ 2)
+//!         = max(φ̃ ν/χ²_(ν,0.05), φ̂_P) s²   (the Gamma, the Tweedie)
 //!         = ∞                          where x departs from a feature of no spread
 //! ```
 //!
@@ -498,36 +498,77 @@
 //! coefficient of variation 2 has `φ = 4`, and a Tweedie's `q` scales with
 //! the target's units (`W = μ^(2−p)`), so that only `φ q` is free of them
 //! (amounts in cents read 10 times smaller than in dollars at `p = 1.5`).
-//! Pearson's statistic estimates `E (y − μ)²/V(μ)` under the mean-variance
-//! assumption alone (the mean deviance does so only where the family is
-//! exactly right), and is the one the level and the refit already read.
-//! Each row's residual is taken at the fit before it, out of sample, so its
-//! variance carries the fit's error, `φ V (1 + h)`, `h = W s²`:
+//!
+//! *The estimate* is the family's own, from the unit deviance, which
+//! carries what the rows say about `φ` (for the Gamma, `Σ (ln(y/μ) − y/μ)`
+//! is its shape's sufficient statistic given the mean): at a coefficient of
+//! variation of 2 one row tells the likelihood as much as 22 tell Pearson's
+//! second moment, whose few early squares, of a law of excess kurtosis
+//! `6φ` for the Gamma, mostly fall far below their mean. Each row's
+//! deviance is taken at the fit before it, out of sample, so it carries
+//! the fit's error once, `(1 + h)`, `h = W s²`:
+//!
+//! ```text
+//! d̃ = d(y, μ̂) / (1 + h)
+//! S_D ← λ S_D + w d̃,   W ← λ W + w,   D = S_D / W,   ν = W / ρ
+//! φ̃ = D                                          (the Tweedie: its saddlepoint estimate)
+//! φ̃ = 1/a,  a = (3 − h_D + √((h_D − 3)² + 24 h_D)) / (12 h_D),  h_D = D/2   (the Gamma)
+//! ```
+//!
+//! (the Gamma's `a` solves `ln a − ψ(a) = D/2`, its shape's likelihood
+//! equation at the means, in a closed form within 1.4% of the root from
+//! `φ = 0.01` to 50, so no special function is called on a row).
+//!
+//! *The bound, not the mean.* The gate decides on the estimate, so the
+//! rows it serves are those where the estimate came out low: a mean is the
+//! number to report and the wrong one to decide on, as the level decides
+//! on a bound. The gate reads `φ̃`'s one-sided 95% upper bound, `φ̃
+//! ν/χ²_(ν, 0.05)`, exact for a variance under normal theory, where a row
+//! carries 1/2 of information on `ln φ`; the Gamma's and the Tweedie's
+//! likelihood carries between 1/2 and 1 (the Gamma's `a²ψ′(a) − a`), so
+//! the bound is conservative for their estimate whatever `φ`. In Wilson
+//! and Hilferty's cube, `ν/χ² = (1 − c − z√c)⁻³`, `c = 2/(9ν)`, `z =
+//! 1.645`, it is one square root a row; the factor is 8.5 at `ν = 3`, 2.5
+//! at 10, 1.44 at 50, unbounded as `ν` falls, with no cut on the count.
+//!
+//! *Pearson's estimate as a floor.* Its variance depends on the second
+//! moment alone, so where the family's shape is wrong (log-normal amounts
+//! fit as a Gamma) it is the consistent one, where the likelihood's
+//! converges to the wrong number (0.34 of `φ` at a coefficient of
+//! variation of 2); and it is what sees one far target, whose damage to
+//! the fit the deviance, linear in it, does not. The gate reads `max(φ_U,
+//! φ̂_P)`, `φ̂_P = S_P/W_P` from sums of their own over the rows whose fit
+//! was precise, `φ_U s² ≤ 1/16` (a condition known before the row's target,
+//! so it does not select the residual):
 //!
 //! ```text
 //! r̃² = (y − μ̂)² / (V(μ̂) (1 + h)),   V = μ̂²/W
-//! S ← λ S + w r̃²,   W_S ← λ W_S + w,   φ̂ = S / W_S,   ν = W_S / ρ
+//! S_P ← λ S_P + w r̃²,   W_P ← λ W_P + w      (on the precise rows; aged on every row)
 //! ```
 //!
-//! (the recursive residuals, whose squares sum to the residual sum of
-//! squares in the linear model; under these links first order). They
-//! decay on the fit's own clock, as `w_target` does, and a row of weight 0
-//! or a null target only ages them. They start from the level's Pearson
-//! statistic when the level is identified, and from the refit's at its
-//! commit, on that fit's degrees of freedom, as `G` and `β` are handed
-//! over. Until they say much, the estimate's own uncertainty is carried
-//! rather than a count of rows waited for: with `φ` integrated out the
-//! error of `η̂` is Student's `t` on `ν` degrees of freedom (the rows' Kish
-//! count, the weights counting rows as the fit's do), whose variance is
-//! `φ̂ s² ν/(ν − 2)`, not finite at `ν ≤ 2`. Its known limit: `ν/(ν − 2)`
-//! corrects `φ̂`'s mean, but a few squared residuals of a heavy-tailed
-//! family mostly fall below their mean, and the gate serves the rows where
-//! they did. Over 1,000 streams of 120 rows the rows served at a count
-//! under 10 erred 3 to 5 times their reading at a coefficient of variation
-//! of 2 (1.0 to 1.5 at 1), where the same rows read at the true `φ` were
-//! honest; past a count of 20 the read was honest or high. Reading the
-//! count through the family's kurtosis (`ν/(1 + 3φ)` for the Gamma)
-//! withheld half the Gamma's rows there and repaired none of it. The limit stays 1:
+//! On the other rows the fit's error enters a squared residual `1 + 2φ`
+//! times as strongly as `h` says, so a residual against a fit of a handful
+//! of rows reads it many times over and, with no decay, stays in the sum.
+//!
+//! The sums decay on the fit's own clock, as `w_target` does, and a row of
+//! weight 0, a null target or a departure from a feature of no spread only
+//! ages them. They start from the refit's deviance and Pearson statistic at
+//! its commit, on that fit's degrees of freedom, as `G` and `β` are handed
+//! over; with no refit, from the level's Pearson statistic, the deviance's
+//! sum at the mean deviance whose estimate is that same `φ̂` (the level
+//! keeps no sum the deviance could be read from).
+//!
+//! Over 1,000 streams of 120 rows on the refit path, the rows served erred
+//! at most 1.21 times their reading past a count of 5 and up to 1.6 times
+//! at a count in (2, 5], where no estimate from five rows removes the
+//! selection; under a count of 20 the read is not calibrated row by row.
+//! Pearson's estimate through Student's `ν/(ν − 2)`, the first form, erred
+//! up to 4 times its reading there and withheld a third of the rows the
+//! gate at the true `φ` serves. One far target (1000 times its mean) shuts
+//! the gate on the rows after it, whose fit it damaged: its reading is
+//! well past the fit's error there, since a variance summary can say that
+//! something is wrong but not how much, and with no decay it thins as the
+//! damage does. The limit stays 1:
 //! the gate withholds a prediction that carries no information, not one
 //! short of a precision the user has not asked for, and a served row leaves
 //! nothing behind (it is learned either way).
@@ -543,7 +584,7 @@
 //!
 //! **The state** is `k(k+1)/2 + k + 1` numbers a target (`G` packed, `β`,
 //! the target's weight) and `n_features + 1` more (each feature's mean
-//! square over the target's rows, and their weight), 2 more a target for
+//! square over the target's rows, and their weight), 4 more a target for
 //! the Gamma's and the Tweedie's dispersion under the gate, the shared weight,
 //! with no refit `k + 2` more a target while its level waits,
 //! and until each target's refit runs its buffer of `n_features + 2`
@@ -825,6 +866,49 @@ pub struct GlmCfg {
     /// least 1; `None` is no cap.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_rows_between_solves: Option<u32>,
+    /// The one-sided confidence of the upper bound the gate reads the
+    /// Gamma's and the Tweedie's dispersion at (the module docs, *The
+    /// gate*), strictly between 0 and 1; [`DEFAULT_GLM_DISPERSION_CONFIDENCE`]
+    /// by default, absent from the file at it, so a configuration or a
+    /// state written before the setting reads the same.
+    #[serde(
+        default = "default_glm_dispersion_confidence",
+        skip_serializing_if = "is_default_glm_dispersion_confidence"
+    )]
+    pub dispersion_confidence: f64,
+    /// The gate's limit on the standard error of the linear predictor at a
+    /// row, on `η`'s own scale (the module docs, *The gate*): above 0,
+    /// `inf` no limit; [`DEFAULT_GLM_MAX_SE`] by default, absent from the
+    /// file at it.
+    #[serde(
+        default = "default_glm_max_se",
+        skip_serializing_if = "is_default_glm_max_se",
+        with = "crate::humanfloat::f64_or_tag"
+    )]
+    pub max_se: f64,
+    /// Emit each target's `se_eta`, the standard error of the linear
+    /// predictor the gate reads ([`crate::Extra::Glm`]). Absent when off.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub emit_se_eta: bool,
+}
+
+fn default_glm_max_se() -> f64 {
+    DEFAULT_GLM_MAX_SE
+}
+
+fn is_default_glm_max_se(c: &f64) -> bool {
+    c.to_bits() == DEFAULT_GLM_MAX_SE.to_bits()
+}
+
+/// The default of [`GlmCfg::dispersion_confidence`]: the level's own 95%.
+pub const DEFAULT_GLM_DISPERSION_CONFIDENCE: f64 = 0.95;
+
+fn default_glm_dispersion_confidence() -> f64 {
+    DEFAULT_GLM_DISPERSION_CONFIDENCE
+}
+
+fn is_default_glm_dispersion_confidence(c: &f64) -> bool {
+    c.to_bits() == DEFAULT_GLM_DISPERSION_CONFIDENCE.to_bits()
 }
 
 impl GlmCfg {
@@ -839,6 +923,12 @@ impl GlmCfg {
     /// intercept).
     pub fn keeps_means(&self) -> bool {
         self.standardize == Some(true) && self.fit_intercept
+    }
+
+    /// Whether the gate reads the error of the linear predictor: under
+    /// `standardize = true` beside an intercept, with the log or logit link.
+    pub fn uses_gate(&self) -> bool {
+        self.keeps_means() && self.link.defined_at_zero()
     }
 
     pub fn k_total(&self) -> usize {
@@ -916,6 +1006,29 @@ impl GlmCfg {
                  coefficients are determined.",
                 self.ridge
             ));
+        }
+        let c = self.dispersion_confidence;
+        if !(c > 0.0 && c < 1.0) {
+            no.refuse(format!(
+                "glm: dispersion_confidence must be strictly between 0 and 1, but it is {c}. \
+                 Set it to the confidence of the bound the gate reads the dispersion at, such \
+                 as the default 0.95."
+            ));
+        }
+        if self.max_se.is_nan() || self.max_se <= 0.0 {
+            no.refuse(format!(
+                "glm: max_se must be above 0, but it is {}. Set it to the largest standard \
+                 error of the linear predictor a prediction is served at, such as the default \
+                 1, or to inf for no limit.",
+                self.max_se
+            ));
+        }
+        if self.emit_se_eta && !self.uses_gate() {
+            no.refuse(
+                "glm: emit_se_eta reads the gate's standard error, which is read only under \
+                 standardize=True beside an intercept with the log or logit link. Set those, \
+                 or leave emit_se_eta out.",
+            );
         }
         if self.max_step.is_nan() || self.max_step <= 0.0 {
             no.refuse(format!(
@@ -1139,12 +1252,18 @@ pub struct Glm {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     x_mean: Vec<f64>,
     /// Per target, under the gate of a family whose dispersion is estimated
-    /// ([`Glm::tracks_dispersion`]), `[S, W_S]` target by target: the
-    /// decayed sum of the rows' weighted recursive Pearson residuals and
-    /// its weight, `φ̂ = S/W_S` ([`Glm::age_dispersion`]). Empty otherwise,
-    /// so such a state writes none.
+    /// ([`Glm::tracks_dispersion`]), `[S_D, W, S_P, W_P]` target by target:
+    /// the decayed sum of the rows' weighted recursive unit deviances and
+    /// its weight, from which the family's estimate is read, and Pearson's
+    /// sums over the rows whose fit was precise, the floor under it
+    /// ([`Glm::age_dispersion`]). Empty otherwise, so such a state writes
+    /// none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     dispersion: Vec<f64>,
+    /// The normal quantile of [`GlmCfg::dispersion_confidence`], computed
+    /// as the model is built or loaded ([`dispersion_z`]), not on a row.
+    #[serde(skip)]
+    bound_z: f64,
     /// Under a refit over a span of the clock: the clock summed from the
     /// rows' steps, a row's place where no stamp is handed.
     #[serde(default, skip_serializing_if = "is_zero")]
@@ -1448,14 +1567,101 @@ struct GlmBufs {
     a: Vec<f64>,
 }
 
-/// The gate's limit on the error of the linear predictor at a row
-/// (the module docs, *The gate*): `SE(η̂(x)) ≤ 1` on the link scale. Under
+/// The gate's default limit on the error of the linear predictor at a row
+/// (the module docs, *The gate*; [`GlmCfg::max_se`] squared):
+/// `SE(η̂(x)) ≤ 1` on the link scale. Under
 /// the log link, past `s² = 1` the predicted mean's own expectation
 /// `E[μ̂/μ] = exp(s²/2)` exceeds `1.65` and
 /// its RMS relative error exceeds `2.3`. Under `standardize = true` beside an
 /// intercept with a log or logit link, rows past this ceiling are withheld as
 /// `not_identified` while still being learned.
-const LINEAR_PRED_VAR_CUT: f64 = 1.0;
+#[cfg(test)]
+const LINEAR_PRED_VAR_CUT: f64 = DEFAULT_GLM_MAX_SE * DEFAULT_GLM_MAX_SE;
+
+/// The default of [`GlmCfg::max_se`]: the square root of
+/// [`LINEAR_PRED_VAR_CUT`].
+pub const DEFAULT_GLM_MAX_SE: f64 = 1.0;
+
+/// The numbers a target's dispersion keeps under the gate: `[S_D, W, S_P,
+/// W_P]` ([`Glm::age_dispersion`]).
+const DISPERSION_SUMS: usize = 4;
+
+/// The family's dispersion estimate from a mean unit deviance `D`: the
+/// Tweedie's saddlepoint estimate is `D` itself; the Gamma's is `1/a`, `a`
+/// its shape's likelihood estimate at the means, the root of `ln a − ψ(a) =
+/// D/2`, here in its closed form `a = (3 − h + √((h − 3)² + 24h))/(12h)`,
+/// `h = D/2`, within 1.4% of the root from `φ = 0.01` to 50, so no special
+/// function is called on a row. 0 at `D ≤ 0`.
+fn dispersion_at(family: GlmFamily, d: f64) -> f64 {
+    // NaN included.
+    if d.is_nan() || d <= 0.0 {
+        return 0.0;
+    }
+    match family {
+        GlmFamily::Gamma => {
+            let h = 0.5 * d;
+            12.0 * h / (3.0 - h + ((h - 3.0) * (h - 3.0) + 24.0 * h).sqrt())
+        }
+        _ => d,
+    }
+}
+
+/// The normal quantile of the dispersion bound's confidence `c`, computed
+/// once as the model is built or loaded: `Φ⁻¹(c)`, 1.6449 at the default.
+fn dispersion_z(c: f64) -> f64 {
+    crate::special::ndtri(c)
+}
+
+/// The mean unit deviance whose estimate is `phi` ([`dispersion_at`]'s
+/// inverse): `2φ(φ + 3)/(φ + 6)` for the Gamma (the closed form solved for
+/// `h`), `φ` for the Tweedie.
+fn deviance_at(family: GlmFamily, phi: f64) -> f64 {
+    match family {
+        GlmFamily::Gamma => 2.0 * phi * (phi + 3.0) / (phi + 6.0),
+        _ => phi,
+    }
+}
+
+/// What the dispersion estimate on a Kish count `ν` is multiplied by for
+/// the gate, `z` the normal quantile of [`GlmCfg::dispersion_confidence`]
+/// ([`dispersion_z`]): its one-sided upper bound, `ν/χ²_(ν, 1 − c)` (95%
+/// by default), the bound
+/// exact for a variance under normal theory, where a row carries 1/2 of
+/// information on `ln φ`; the Gamma's and the Tweedie's likelihood carries
+/// between 1/2 and 1, so the bound is conservative for their estimate at
+/// any `φ`. In Wilson and Hilferty's cube, `(1 − c − z√c)⁻³`, `c = 2/(9ν)`,
+/// `z` the normal's 95% point: one square root a row. 8.5 at `ν = 3`, 2.5
+/// at 10, 1.44 at 50; infinite where the cube's base is not positive (`ν`
+/// under about 1.4), with no cut on the count.
+fn upper_bound_factor(nu: f64, z: f64) -> f64 {
+    let c = 2.0 / (9.0 * nu);
+    let b = 1.0 - c - z * c.sqrt();
+    if nu > 0.0 && b > 0.0 {
+        1.0 / (b * b * b)
+    } else {
+        f64::INFINITY
+    }
+}
+
+/// The unit deviance `d(y, μ)` of a family under the log link with its
+/// Fisher weight `w = W(η)` in hand: the Gamma's `2(−ln(y/μ) + (y − μ)/μ)`
+/// ([`Family::unit_deviance`]); the Tweedie's from `μ^(2−p) = w` and
+/// `μ^(1−p) = w/μ`, so only `y^(2−p)` is a power. Any other family's
+/// through [`Family::unit_deviance`].
+fn log_link_unit_deviance(fam: &crate::Family, y: f64, mu: f64, w: f64) -> f64 {
+    match (fam.family, fam.link) {
+        (GlmFamily::Tweedie, GlmLink::Log) => {
+            let p = fam.power;
+            let a = if y > 0.0 {
+                y.powf(2.0 - p) / ((1.0 - p) * (2.0 - p))
+            } else {
+                0.0
+            };
+            2.0 * (a - y * (w / mu) / (1.0 - p) + w / (2.0 - p))
+        }
+        _ => fam.unit_deviance(y, mu),
+    }
+}
 
 /// `(q, s²)` at a row from the factor `l` of `G + P` and `u = L⁻¹x̃`
 /// (`q = ‖u‖²`): `s² = ρ q + (1 − ρ) Σ_i P_i a_i²`, `a = L⁻ᵀu = (G + P)⁻¹x̃`,
@@ -1697,10 +1903,11 @@ impl Glm {
                 && cfg.link.defined_at_zero()
                 && matches!(cfg.family, GlmFamily::Gamma | GlmFamily::Tweedie)
             {
-                vec![0.0; 2 * m]
+                vec![0.0; DISPERSION_SUMS * m]
             } else {
                 Vec::new()
             },
+            bound_z: dispersion_z(cfg.dispersion_confidence),
             own: 0.0,
             over: None,
             warned: false,
@@ -1919,14 +2126,16 @@ impl Glm {
         let ybar = lv.xy[0] / g[0];
         // The dispersion's sums start from the level's own Pearson
         // statistic, `Σ w (y − ȳ)²/V(ȳ)` on `Σw − Σw²/Σw` degrees of freedom,
-        // as `G` and `β` start from its rows.
-        if let Some(d) = dispersion.get_mut(2 * j..2 * j + 2) {
+        // as `G` and `β` start from its rows. The level keeps no sum the
+        // deviance could be read from, so the deviance's sum starts at the
+        // mean deviance whose family estimate is that same `φ̂`.
+        if let Some(d) = dispersion.get_mut(DISPERSION_SUMS * j..DISPERSION_SUMS * (j + 1)) {
             let (sw, swy) = (g[0], lv.xy[0]);
             let pearson = (lv.wy2 - swy * ybar).max(0.0) / fam.variance(ybar);
             let df = sw - lv.w2 / sw;
             if pearson.is_finite() && df.is_finite() && df > 0.0 {
-                d[0] = pearson;
-                d[1] = df;
+                let dev = df * deviance_at(fam.family, pearson / df);
+                d.copy_from_slice(&[dev, df, pearson, df]);
             }
         }
         let eta0 = fam.start_eta(ybar);
@@ -2060,7 +2269,7 @@ impl Glm {
     /// outside the spread seen so far.
     #[inline]
     fn uses_se_gate(&self) -> bool {
-        self.cfg.keeps_means() && self.cfg.link.defined_at_zero()
+        self.cfg.uses_gate()
     }
 
     /// `(q(x), s²)` for target `j` using mutable `self.work` scratch (assumes
@@ -2182,17 +2391,41 @@ impl Glm {
         self.uses_se_gate() && matches!(self.cfg.family, GlmFamily::Gamma | GlmFamily::Tweedie)
     }
 
-    /// Target `j`'s dispersion estimate and its count, `(φ̂, ν)`: `φ̂ = S /
-    /// W_S` from [`Self::dispersion`]'s sums and `ν = W_S / ρ`, the Kish
-    /// count of the rows in them (the weights counting rows, as the fit's
-    /// do). `None` where the family's dispersion is 1.
+    /// Target `j`'s dispersion estimate and its count, `(φ̃, ν)`: `φ̃` the
+    /// family's estimate from the mean unit deviance `D = S_D / W`
+    /// ([`dispersion_at`]) and `ν = W / ρ`, the Kish count of the rows in
+    /// the sums (the weights counting rows, as the fit's do). `None` where
+    /// the family's dispersion is 1.
     fn dispersion_of(&self, j: usize) -> Option<(f64, f64)> {
         if !self.tracks_dispersion() {
             return None;
         }
-        let (s, w) = (self.dispersion[2 * j], self.dispersion[2 * j + 1]);
-        let phi = if w > 0.0 { s / w } else { 0.0 };
-        Some((phi, w / self.decay_share_now(j)))
+        let d = &self.dispersion[DISPERSION_SUMS * j..DISPERSION_SUMS * (j + 1)];
+        let phi = if d[1] > 0.0 {
+            dispersion_at(self.cfg.family, d[0] / d[1])
+        } else {
+            0.0
+        };
+        Some((phi, d[1] / self.decay_share_now(j)))
+    }
+
+    /// Target `j`'s dispersion as the gate reads it: the family's estimate
+    /// at its upper bound, `φ̃ ν/χ²_(ν, 1 − c)` at the confidence `c`
+    /// ([`GlmCfg::dispersion_confidence`], [`upper_bound_factor`]),
+    /// with Pearson's estimate from the precise rows, `S_P / W_P`, as its
+    /// floor; infinite while the bound is not finite or the estimate is 0.
+    /// The bound alone, without the floor, is the second value: the one a
+    /// row's precision is judged by.
+    fn dispersion_read(&self, j: usize) -> Option<(f64, f64)> {
+        let (phi, nu) = self.dispersion_of(j)?;
+        let f = upper_bound_factor(nu, self.bound_z);
+        if !(f.is_finite() && phi > 0.0) {
+            return Some((f64::INFINITY, f64::INFINITY));
+        }
+        let d = &self.dispersion[DISPERSION_SUMS * j..DISPERSION_SUMS * (j + 1)];
+        let floor = if d[3] > 0.0 { d[2] / d[3] } else { 0.0 };
+        let bound = phi * f;
+        Some((bound.max(floor), bound))
     }
 
     /// Whether `x` departs, on a feature of no spread over target `j`'s rows,
@@ -2220,14 +2453,20 @@ impl Glm {
     /// The gate's reading at `x` for target `j` from the estimator's error
     /// without its dispersion, `s²` ([`read_of`]): infinite where `x`
     /// departs from a feature of no spread ([`Self::departs_flat`]);
-    /// `φ̂ s² ν/(ν − 2)` where the dispersion is estimated, Student's `t`
-    /// variance of the error with `φ` integrated out, and infinite while
-    /// `ν ≤ 2` ([`Self::dispersion_of`]); `s²` itself otherwise.
+    /// `max(φ̃ ν/χ²_(ν, 0.05), φ̂_P) s²` where the dispersion is estimated
+    /// ([`Self::dispersion_read`]); `s²` itself otherwise.
     fn reading_of(&self, j: usize, x: &[f64], s2: f64) -> f64 {
+        self.reading_with(j, x, s2, self.dispersion_read(j))
+    }
+
+    /// [`Self::reading_of`] with target `j`'s [`Self::dispersion_read`]
+    /// given, `dr`, so a learned row reads it once for its gate and its
+    /// Pearson sums.
+    fn reading_with(&self, j: usize, x: &[f64], s2: f64, dr: Option<(f64, f64)>) -> f64 {
         if self.departs_flat(j, x) {
             return f64::INFINITY;
         }
-        let Some((phi, nu)) = self.dispersion_of(j) else {
+        let Some((phi, _)) = dr else {
             return s2;
         };
         // A row the fit gives no mean (past the log link's clip) is withheld
@@ -2239,11 +2478,14 @@ impl Glm {
         if !self.has_mean(j, x) {
             return s2;
         }
-        if nu > 2.0 {
-            phi * s2 * (nu / (nu - 2.0))
-        } else {
-            f64::INFINITY
-        }
+        phi * s2
+    }
+
+    /// The gate's limit on the reading, [`GlmCfg::max_se`] squared: 1 by
+    /// default ([`LINEAR_PRED_VAR_CUT`]).
+    #[inline]
+    fn gate_cut(&self) -> f64 {
+        self.cfg.max_se * self.cfg.max_se
     }
 
     /// Whether target `j`'s fit gives a prediction at `x` ([`predicted_mean`]).
@@ -2255,12 +2497,20 @@ impl Glm {
     /// Mutable-scratch gate `reading ≤ c²` for [`Self::step_row_into`]
     /// (assumes `self.work.x` holds `x̃` and `ensure_work` has run), and the
     /// estimator's error `s²` it read, where it read one.
-    fn identified_at_mut(&mut self, j: usize, x: &[f64]) -> (bool, Option<f64>) {
+    fn identified_at_mut(
+        &mut self,
+        j: usize,
+        x: &[f64],
+        dr: Option<(f64, f64)>,
+    ) -> (bool, Option<(f64, f64)>) {
         if !self.uses_se_gate() || self.waits(j) || self.w_target[j] <= 0.0 {
             return (true, None);
         }
         match self.row_quad_and_rho_mut(j) {
-            Some((_, s2)) => (self.reading_of(j, x, s2) <= LINEAR_PRED_VAR_CUT, Some(s2)),
+            Some((_, s2)) => {
+                let r = self.reading_with(j, x, s2, dr);
+                (r <= self.gate_cut(), Some((s2, r)))
+            }
             None => (false, None),
         }
     }
@@ -2268,50 +2518,82 @@ impl Glm {
     /// Immutable version of [`Self::identified_at_mut`] for [`Self::predict`]
     /// and cap-rejected reads: bit-identical to [`Self::identified_at_mut`].
     fn identified_at_ref(&self, j: usize, x: &[f64]) -> bool {
+        self.reading_at_ref(j, x)
+            .is_none_or(|r| r <= self.gate_cut())
+    }
+
+    /// The gate's reading at `x` for target `j` ([`Self::reading_of`]), from
+    /// an immutable read: `None` where the gate does not read the row (no
+    /// gate, a level that waits, no weight), NaN where no factor gives one.
+    fn reading_at_ref(&self, j: usize, x: &[f64]) -> Option<f64> {
         if !self.uses_se_gate() || self.waits(j) || self.w_target[j] <= 0.0 {
-            return true;
+            return None;
         }
-        crate::scratch::lend(&GLM_BUFS, |b| {
+        Some(crate::scratch::lend(&GLM_BUFS, |b| {
             fill_aug(x, self.cfg.fit_intercept, &mut b.x);
             match self.row_quad_and_rho_in(j, b) {
-                Some((_, s2)) => self.reading_of(j, x, s2) <= LINEAR_PRED_VAR_CUT,
-                None => false,
+                Some((_, s2)) => self.reading_of(j, x, s2),
+                None => f64::NAN,
             }
+        }))
+    }
+
+    /// Each target's `se_eta` at `x` beside its prediction `pred`: the square
+    /// root of the gate's reading where the prediction is served under the
+    /// gate, NaN elsewhere ([`crate::Extra::Glm`]).
+    fn se_eta_ref(&self, x: &[f64], pred: &[f64]) -> Option<crate::Extra> {
+        self.cfg.emit_se_eta.then(|| crate::Extra::Glm {
+            se_eta: pred
+                .iter()
+                .enumerate()
+                .map(|(j, p)| match self.reading_at_ref(j, x) {
+                    Some(r) if p.is_finite() => r.sqrt(),
+                    _ => f64::NAN,
+                })
+                .collect(),
         })
     }
 
     /// Target `j`'s row in its dispersion's sums (the module docs, *The
-    /// gate*): `S ← λ S + w r̃²`, `W_S ← λ W_S + w`, `r̃² = (y − μ̂)² / (V(μ̂)
-    /// (1 + h))` the row's recursive residual at the fit before it, `h = W
-    /// s²` its fit's share of its variance, `V = μ̂²/W` under the log link.
-    /// A row with no residual (`r2` `None`: weight 0, a null target, a fit
-    /// that gives no mean) only ages them.
-    fn age_dispersion(&mut self, j: usize, lam: f64, add: Option<(f64, f64)>) {
-        let d = &mut self.dispersion[2 * j..2 * j + 2];
+    /// gate*): `S_D ← λ S_D + w d̃`, `W ← λ W + w`, `d̃ = d(y, μ̂)/(1 + h)`
+    /// the row's recursive unit deviance at the fit before it, `h = W s²`
+    /// its fit's share of its variance; and, where the fit at the row was
+    /// precise, `S_P ← λ S_P + w r̃²`, `W_P ← λ W_P + w`, `r̃² = (y − μ̂)² /
+    /// (V(μ̂)(1 + h))`. `add` is `(w, d̃, r̃², precise)`; a row with none
+    /// (weight 0, a null target, a fit that gives no mean) only ages them.
+    fn age_dispersion(&mut self, j: usize, lam: f64, add: Option<(f64, f64, f64, bool)>) {
+        let d = &mut self.dispersion[DISPERSION_SUMS * j..DISPERSION_SUMS * (j + 1)];
         if lam != 1.0 {
-            d[0] *= lam;
-            d[1] *= lam;
+            d.iter_mut().for_each(|v| *v *= lam);
         }
-        if let Some((w, r2)) = add {
-            d[0] += w * r2;
+        if let Some((w, dev, r2, precise)) = add {
+            d[0] += w * dev;
             d[1] += w;
+            if precise {
+                d[2] += w * r2;
+                d[3] += w;
+            }
         }
     }
 
-    /// Target `j`'s dispersion sums from its refit's committed fit: Pearson's
-    /// statistic `Σ v (y − μ)²/V(μ)` over the buffer's rows on `Σ v − edf`
-    /// degrees of freedom, as `G` and `β` are handed over. Not where the
-    /// family's dispersion is 1, nor where the fit leaves no degree of
-    /// freedom (the sums then keep the rows' recursive residuals).
-    fn seed_dispersion(&mut self, j: usize, pearson: f64, df: f64) {
-        if let Some(d) = self.dispersion.get_mut(2 * j..2 * j + 2)
+    /// Target `j`'s dispersion sums from its refit's committed fit: the
+    /// deviance `Σ v d(y, μ)` and Pearson's statistic `Σ v (y − μ)²/V(μ)`
+    /// over the buffer's rows, each on `Σ v − edf` degrees of freedom, as
+    /// `G` and `β` are handed over. Not where the family's dispersion is 1,
+    /// nor where the fit leaves no degree of freedom (the sums then keep the
+    /// rows' recursive residuals).
+    fn seed_dispersion(&mut self, j: usize, deviance: f64, pearson: f64, df: f64) {
+        if let Some(d) = self
+            .dispersion
+            .get_mut(DISPERSION_SUMS * j..DISPERSION_SUMS * (j + 1))
+            && deviance.is_finite()
+            && deviance >= 0.0
             && pearson.is_finite()
             && pearson >= 0.0
             && df.is_finite()
             && df > 0.0
         {
-            d[0] = pearson;
-            d[1] = df;
+            d.copy_from_slice(&[deviance, df, pearson, df]);
         }
     }
 
@@ -2349,7 +2631,7 @@ impl Glm {
                 let Some((_, s2)) = self.row_quad_and_rho_in(j, b) else {
                     continue;
                 };
-                let passes = !se_gated || self.reading_of(j, x, s2) <= LINEAR_PRED_VAR_CUT;
+                let passes = !se_gated || self.reading_of(j, x, s2) <= self.gate_cut();
                 if !passes {
                     *slot = f64::NAN;
                     continue;
@@ -2862,6 +3144,8 @@ impl Glm {
             // Pearson's sum, `Σ v (y − μ)²/V(μ)`, and whether a row sits on
             // the link's clip, where the fit has not found its mean.
             let (mut pearson, mut clipped) = (0.0_f64, false);
+            // The deviance's sum, `Σ v d(y, μ)`, where the gate reads it.
+            let (tracked, mut deviance) = (self.tracks_dispersion(), 0.0_f64);
             let rows = &self.refit[j].rows;
             let n_rows = rows.len() / (nf + 2);
             let x = &mut self.work.x;
@@ -2880,6 +3164,9 @@ impl Glm {
                 }
                 let r = row[nf] - wk.mu;
                 pearson += v * r * r / fam.variance(wk.mu);
+                if tracked {
+                    deviance += v * fam.unit_deviance(row[nf], wk.mu);
+                }
                 let c = v * wk.w;
                 for i in 0..k {
                     for m in 0..=i {
@@ -3034,7 +3321,7 @@ impl Glm {
                 r.rows = Vec::new();
                 r.done = true;
                 r.passes = passes;
-                self.seed_dispersion(j, pearson, w_sum - edf);
+                self.seed_dispersion(j, deviance, pearson, w_sum - edf);
             }
             return;
         }
@@ -3049,10 +3336,12 @@ impl Glm {
                 }
                 let fam = self.cfg.family();
                 let off = usize::from(self.cfg.fit_intercept);
+                let tracked = self.tracks_dispersion();
                 let g = &mut self.gram[j];
                 g.fill(0.0);
                 let x = &mut self.work.x;
                 let (mut pearson, mut w_sum) = (0.0_f64, 0.0_f64);
+                let mut deviance = 0.0_f64;
                 for row in rows.chunks_exact(nf + 2) {
                     x[off..].copy_from_slice(&row[..nf]);
                     let eta = dot_aug(&b, &row[..nf], self.cfg.fit_intercept);
@@ -3070,6 +3359,9 @@ impl Glm {
                     }
                     let r = row[nf] - wk.mu;
                     pearson += row[nf + 1] * r * r / fam.variance(wk.mu);
+                    if tracked {
+                        deviance += row[nf + 1] * fam.unit_deviance(row[nf], wk.mu);
+                    }
                     let c = row[nf + 1] * wk.w;
                     for i in 0..k {
                         for m in 0..=i {
@@ -3078,11 +3370,11 @@ impl Glm {
                     }
                 }
                 self.beta[j] = b;
-                if self.tracks_dispersion() {
+                if tracked {
                     let pen = buffer_penalties(&self.cfg, &rows, nf);
                     let w = &mut self.work;
                     if let Some(edf) = edf_of(&self.gram[j], &pen, k, &mut w.l, &mut w.d) {
-                        self.seed_dispersion(j, pearson, w_sum - edf);
+                        self.seed_dispersion(j, deviance, pearson, w_sum - edf);
                     }
                 }
                 if let Some(valid) = self.work.l_valid.get_mut(j) {
@@ -3873,7 +4165,7 @@ impl OnlineModel for Glm {
                 out.withhold(crate::Reason::NotIdentified);
             }
             out.n_eff = n_eff;
-            out.extra = None;
+            out.extra = self.se_eta_ref(x, &out.pred);
             return;
         }
         self.ensure_work();
@@ -3896,18 +4188,39 @@ impl OnlineModel for Glm {
         let p = self.cfg.k_total();
         let log_power = variance_power(&fam);
         let adaptive = self.cfg.adaptive_refit;
+        // `se_eta`'s slots, the last row's buffer reused.
+        let emit_se = self.cfg.emit_se_eta;
+        let mut se_eta = match out.extra.take() {
+            Some(crate::Extra::Glm { se_eta }) if emit_se => se_eta,
+            _ => Vec::new(),
+        };
+        se_eta.clear();
+        if emit_se {
+            se_eta.resize(m, f64::NAN);
+        }
         for (j, &yj) in y.iter().enumerate().take(m) {
             let eta = dot_aug(&self.beta[j], x, self.cfg.fit_intercept);
             let mean = fam.mean(eta).map(|(_, mu)| mu);
             let mut s2 = None;
+            // The dispersion as the gate reads it, once for the row's gate and
+            // its Pearson sums (`None` where it is not kept).
+            let dr = self.dispersion_read(j);
             if self.w_target[j] >= self.cfg.min_weight {
+                let mut reading = None;
                 let served = self.waits(j) || {
-                    let (ok, read) = self.identified_at_mut(j, x);
-                    s2 = read;
+                    let (ok, read) = self.identified_at_mut(j, x, dr);
+                    s2 = read.map(|r| r.0);
+                    reading = read.map(|r| r.1);
                     ok
                 };
                 if served {
                     out.pred[j] = predicted_mean(&fam, eta).unwrap_or(f64::NAN);
+                    if emit_se
+                        && out.pred[j].is_finite()
+                        && let Some(r) = reading
+                    {
+                        se_eta[j] = r.sqrt();
+                    }
                 } else {
                     out.pred[j] = f64::NAN;
                     out.withhold(crate::Reason::NotIdentified);
@@ -3929,10 +4242,15 @@ impl OnlineModel for Glm {
                     && let Some(mu) = predicted_mean(&fam, eta)
                     && let Some(w_f) = fam.fisher_weight(eta)
                 {
+                    let one_h = 1.0 + w_f * s2;
                     let r = t - mu;
-                    let r2 = r * r * w_f / (mu * mu * (1.0 + w_f * s2));
-                    if r2.is_finite() {
-                        add = Some((weight, r2));
+                    let r2 = r * r * w_f / (mu * mu * one_h);
+                    let dev = log_link_unit_deviance(&fam, t, mu, w_f) / one_h;
+                    // Pearson's sums take the row only where the fit at it
+                    // was precise, a condition known before its target.
+                    let precise = dr.is_some_and(|(_, bound)| bound * s2 <= ADAPTIVE_H_CUT);
+                    if r2.is_finite() && dev.is_finite() {
+                        add = Some((weight, dev.max(0.0), r2, precise));
                     }
                 }
                 self.age_dispersion(j, lam, add);
@@ -4081,7 +4399,7 @@ impl OnlineModel for Glm {
             self.run_cadence();
         }
         out.n_eff = n_eff;
-        out.extra = None;
+        out.extra = emit_se.then_some(crate::Extra::Glm { se_eta });
         if now.is_some() {
             let with = self.refit_held_bytes(0);
             let cap = self.cfg.cap();
@@ -4185,13 +4503,14 @@ impl OnlineModel for Glm {
                     f64::NAN
                 }
             })
-            .collect();
+            .collect::<Vec<f64>>();
+        let extra = self.se_eta_ref(x, &pred);
         Step {
             withheld,
             target_n_eff: Vec::new(),
             pred,
             n_eff: self.w_sum,
-            extra: None,
+            extra,
         }
     }
 
@@ -4219,13 +4538,14 @@ impl OnlineModel for Glm {
                 }
                 // A state written before the gate estimated the Gamma's and
                 // the Tweedie's dispersion: its sums start from none, and the
-                // gate withholds until they hold more than two rows.
+                // gate withholds until their count bounds the estimate.
+                m.bound_z = dispersion_z(m.cfg.dispersion_confidence);
                 let tracked = m.tracks_dispersion();
                 if tracked && m.dispersion.is_empty() {
-                    m.dispersion = vec![0.0; 2 * n];
+                    m.dispersion = vec![0.0; DISPERSION_SUMS * n];
                 }
                 let width = m.cfg.n_features + 2;
-                let shaped = m.dispersion.len() == if tracked { 2 * n } else { 0 }
+                let shaped = m.dispersion.len() == if tracked { DISPERSION_SUMS * n } else { 0 }
                     && m.w_target.len() == n
                     && m.w_target_d2.len() == n
                     && m.gram.len() == n

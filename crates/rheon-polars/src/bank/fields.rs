@@ -2507,6 +2507,22 @@ fn output_index_base(spec: &Spec) -> Vec<FieldMeta> {
                     .src(Source::ExtraId(mi)),
             );
         }
+        // `glm`'s standard error of the linear predictor, per target, in the
+        // extras buffer: shown only beside a served prediction.
+        if let crate::ModelKind::Glm {
+            emit_se_eta: true, ..
+        } = &spec.model
+        {
+            let w = extra_width(spec);
+            for (t_i, t) in spec.targets.iter().enumerate() {
+                fields.push(
+                    FieldMeta::new(format!("se_eta_{t}{suffix}"), "se_eta")
+                        .decay(suffix, d)
+                        .target(t)
+                        .src(Source::LamSelected(mi * w + t_i)),
+                );
+            }
+        }
         if let crate::ModelKind::Kalman {
             emit_loglik,
             emit_mahal,
@@ -2666,6 +2682,9 @@ pub fn extra_width(spec: &Spec) -> usize {
             2 * v.causality.as_ref().map_or(0, Vec::len) + usize::from(v.select.is_some())
         }
         crate::ModelKind::Krls(k) if k.emit_n_atoms => 1,
+        crate::ModelKind::Glm {
+            emit_se_eta: true, ..
+        } => spec.m(),
         crate::ModelKind::HoeffdingTreeRegressor(t) => {
             2 * spec.m() * t.leaf_interval.as_ref().map_or(0, |l| l.levels().len())
         }

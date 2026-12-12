@@ -2,8 +2,9 @@
 //! 2026-12-12): the estimator's error under decay, `ρ q + (1 − ρ) Σ P_i a_i²`
 //! (not `ρ q`); a feature with no spread over the target's rows, whose
 //! departures no `R` identifies; and the Gamma's and the Tweedie's
-//! dispersion, a running Pearson estimate from recursive residuals carried
-//! through Student's `ν/(ν − 2)`.
+//! dispersion, the family's estimate from recursive unit deviances read at
+//! its 95% upper bound, over a floor of Pearson's estimate from the rows
+//! whose fit was precise (Fable's answer of 2026-12-12, Q6).
 
 use super::tests::{cfg_of, stream_of};
 use super::*;
@@ -68,6 +69,11 @@ impl Rng {
         let scale = phi * (p - 1.0) * mu.powf(p - 1.0);
         let n = self.poisson(lam) as usize;
         (0..n).map(|_| self.gamma(shape) * scale).sum()
+    }
+    /// A log-normal amount of mean 1 and coefficient of variation `cv`.
+    fn lognormal(&mut self, cv: f64) -> f64 {
+        let s2 = (1.0 + cv * cv).ln();
+        (s2.sqrt() * self.normal() - 0.5 * s2).exp()
     }
 }
 
@@ -267,43 +273,109 @@ fn a_tweedies_gate_is_free_of_the_targets_units() {
     );
 }
 
-/// The gate's `ν/(ν − 2)` on both sides of `ν = 2`: at `ν = 2` and below
-/// the estimate's own uncertainty has no finite variance and the row is
-/// withheld whatever `φ̂`; just above it, with `φ̂` small enough, served.
+/// The bound's factor, `ν/χ²_(ν, 0.05)` in Wilson and Hilferty's cube,
+/// against the exact quantile: within 1% from a count of 7 up (the cube's
+/// error is in its third order) and above it below, falling in `ν`, and infinite as the count
+/// falls toward 0, with no cut on the count.
 #[test]
-fn the_dispersions_count_on_both_sides_of_two() {
-    let mut m = Glm::new(GlmCfg {
-        decay: Decay::Halflife(f64::INFINITY),
-        ridge: 1.0,
-        min_weight: 0.0,
-        standardize: Some(true),
-        ..cfg_of(GlmFamily::Gamma, 2, 0)
-    })
-    .unwrap()
-    .unlevelled();
-    for (t, (x, y)) in stream_of(GlmFamily::Gamma, 3, 60, 7).iter().enumerate() {
-        m.step(&x[..2], &[Some(*y)], if t == 0 { 0.0 } else { 1.0 }, 1.0);
+fn the_bounds_factor_is_the_chi_square_quantiles_and_has_no_cut() {
+    let mut last = f64::INFINITY;
+    for nu in [1.5, 2.0, 3.0, 5.0, 10.0, 20.0, 50.0, 300.0, 1e4] {
+        let f = upper_bound_factor(nu, dispersion_z(0.95));
+        let exact = nu / crate::special::chi2_isf(0.95, nu);
+        // Under a count of 7 the cube errs high (7% at 3, 95 against 45 at
+        // 1.5): the safe side, where few rows are served anyway.
+        if nu >= 7.0 {
+            assert!((f / exact - 1.0).abs() < 0.01, "nu {nu}: {f} vs {exact}");
+        } else {
+            assert!(f >= exact, "nu {nu}: {f} vs {exact}");
+        }
+        assert!(f < last && f > 1.0, "nu {nu}: {f}");
+        last = f;
     }
-    let q = [0.1, -0.2];
-    let bracket = m.read_bracket(0, &q).unwrap();
-    assert!(bracket > 0.0 && bracket < 0.5, "setup: {bracket}");
-    // `ν = W_S` without decay; `φ̂ = S/W_S`.
-    let set = |m: &mut Glm, nu: f64, phi: f64| {
-        m.dispersion[0] = phi * nu;
-        m.dispersion[1] = nu;
-    };
-    set(&mut m, 2.0, 1e-12);
-    assert!(withheld(&m.predict_reported(&q, &[None], 1.0)));
-    set(&mut m, 1.5, 1e-12);
-    assert!(withheld(&m.predict_reported(&q, &[None], 1.0)));
-    set(&mut m, 0.0, 0.0);
-    assert!(withheld(&m.predict_reported(&q, &[None], 1.0)));
-    let nu = 2.0 + 1e-3;
-    let t = nu / (nu - 2.0);
-    set(&mut m, nu, 0.5 / (t * bracket));
-    assert!(!withheld(&m.predict_reported(&q, &[None], 1.0)));
-    set(&mut m, nu, 2.0 / (t * bracket));
-    assert!(withheld(&m.predict_reported(&q, &[None], 1.0)));
+    // Past the cube's root (a count near 0.95 at this confidence) the
+    // factor is infinite; just above it, unbounded.
+    assert!(upper_bound_factor(1.0, dispersion_z(0.95)) > 1e6);
+    assert!(upper_bound_factor(0.5, dispersion_z(0.95)).is_infinite());
+    assert!(upper_bound_factor(0.0, dispersion_z(0.95)).is_infinite());
+    // The table Fable's answer reads, the exact quantiles: 8.5 at 3, 2.5 at
+    // 10, 1.44 at 50. The cube reads 9.14 at 3, 7% above.
+    for (nu, want, tol) in [(3.0, 8.5, 0.08), (10.0, 2.5, 0.02), (50.0, 1.44, 0.02)] {
+        let f = upper_bound_factor(nu, dispersion_z(0.95));
+        assert!(
+            (f / want - 1.0).abs() < tol && f >= want * 0.995,
+            "nu {nu}: {f}"
+        );
+    }
+}
+
+/// The Gamma's closed form and its inverse: `deviance_at` undoes
+/// `dispersion_at` to rounding at every `φ`, so the level's seed reads its
+/// own Pearson `φ̂` back; and the Tweedie's deviance from its Fisher weight
+/// is [`Family::unit_deviance`]'s.
+#[test]
+fn the_estimates_closed_form_is_undone_by_its_seed() {
+    for phi in [0.01, 0.25, 1.0, 4.0, 50.0] {
+        let back = dispersion_at(GlmFamily::Gamma, deviance_at(GlmFamily::Gamma, phi));
+        assert!((back / phi - 1.0).abs() < 1e-12, "phi {phi}: {back}");
+        assert_eq!(dispersion_at(GlmFamily::Tweedie, phi), phi);
+    }
+    let fam = crate::Family::new("glm", GlmFamily::Tweedie, GlmLink::Log, 1.5).unwrap();
+    for (y, mu) in [(0.0_f64, 2.0_f64), (0.3, 2.0), (2.0, 2.0), (40.0, 0.7)] {
+        let w = fam.fisher_weight(mu.ln()).unwrap();
+        let got = log_link_unit_deviance(&fam, y, mu, w);
+        let want = fam.unit_deviance(y, mu);
+        assert!(
+            (got - want).abs() <= 1e-12 * (1.0 + want.abs()),
+            "{y} {mu}: {got} vs {want}"
+        );
+    }
+}
+
+/// Both sides of the precise cut: a row read at `φ_U s²` just under 1/16
+/// joins Pearson's sums, one just over it does not; the deviance's sums
+/// take both.
+#[test]
+fn pearsons_sums_take_a_row_only_where_its_fit_was_precise() {
+    for (side, joins) in [(1.0 - 1e-6, true), (1.0 + 1e-6, false)] {
+        let mut m = Glm::new(GlmCfg {
+            decay: Decay::Halflife(f64::INFINITY),
+            ridge: 1.0,
+            min_weight: 0.0,
+            standardize: Some(true),
+            ..cfg_of(GlmFamily::Gamma, 2, 0)
+        })
+        .unwrap()
+        .unlevelled();
+        for (t, (x, y)) in stream_of(GlmFamily::Gamma, 3, 80, 7).iter().enumerate() {
+            m.step(&x[..2], &[Some(*y)], if t == 0 { 0.0 } else { 1.0 }, 1.0);
+        }
+        let q = [0.2, -0.1];
+        let s2 = m.read_bracket(0, &q).unwrap();
+        let (_, nu) = m.dispersion_of(0).unwrap();
+        // Place the bound at `side / (16 s²)`.
+        let phi = side * ADAPTIVE_H_CUT / (s2 * upper_bound_factor(nu, dispersion_z(0.95)));
+        let w = m.dispersion[1];
+        m.dispersion[0] = w * deviance_at(GlmFamily::Gamma, phi);
+        let (_, bound) = m.dispersion_read(0).unwrap();
+        assert!(
+            (bound * s2 / ADAPTIVE_H_CUT - side).abs() < 1e-9,
+            "setup {}",
+            bound * s2
+        );
+        let before = m.dispersion.clone();
+        m.step(&q, &[Some(1.3)], 1.0, 1.0);
+        assert_eq!(m.dispersion[1], before[1] + 1.0, "the deviance's weight");
+        let added = m.dispersion[3] - before[3];
+        assert_eq!(
+            added == 1.0,
+            joins,
+            "side {side}: W_P {} -> {}",
+            before[3],
+            m.dispersion[3]
+        );
+        assert_eq!(m.dispersion[2] != before[2], joins);
+    }
 }
 
 /// The dispersion's sums decay on the fit's own clock and take nothing from
@@ -394,8 +466,16 @@ fn prior_drawn_calibration_under_a_half_life() {
 
 /// A stream of a family with a dispersion to learn: `η = 0.3 + 0.4 x₀ −
 /// 0.3 x₁`, Gamma amounts at a coefficient of variation `cv` (`φ = cv²`),
-/// or Tweedie amounts at `p = 1.5`, `φ = cv²`.
-fn amounts(rng: &mut Rng, fam: GlmFamily, cv: f64, n: usize) -> Vec<([f64; 2], f64, f64)> {
+/// or Tweedie amounts at `p = 1.5`, `φ = cv²`; with `lognormal`,
+/// log-normal amounts of the Gamma's mean and `cv` (its variance function
+/// right, its shape wrong).
+fn amounts(
+    rng: &mut Rng,
+    fam: GlmFamily,
+    cv: f64,
+    n: usize,
+    lognormal: bool,
+) -> Vec<([f64; 2], f64, f64)> {
     let phi = cv * cv;
     (0..n)
         .map(|_| {
@@ -403,6 +483,7 @@ fn amounts(rng: &mut Rng, fam: GlmFamily, cv: f64, n: usize) -> Vec<([f64; 2], f
             let eta = 0.3 + 0.4 * x[0] - 0.3 * x[1];
             let mu = eta.exp();
             let y = match fam {
+                GlmFamily::Gamma if lognormal => rng.lognormal(cv) * mu,
                 GlmFamily::Gamma => rng.gamma(1.0 / phi) * mu * phi,
                 _ => rng.tweedie(mu, phi, 1.5),
             };
@@ -411,24 +492,157 @@ fn amounts(rng: &mut Rng, fam: GlmFamily, cv: f64, n: usize) -> Vec<([f64; 2], f
         .collect()
 }
 
-/// Calibration at the start (Fable's check): over 1,000 streams each of
-/// the Gamma at coefficients of variation 0.5, 1 and 2 (`φ = cv²`) and the
-/// Tweedie at 1 and 2, the realised mean square error of `η̂` on the rows
-/// the gate serves against the mean reading on them, binned by `ν`, and
-/// against the reading at the true `φ`. Past a count of 20 the read is
-/// honest or high (the prior's whole variance in it: the slopes drawn here
-/// are smaller than the penalty's prior says). Under it, at `cv ≥ 1`, the
-/// served rows erred up to 4 to 5 times the reading (measured 2026-12-12,
-/// the task's log), while at the true `φ` the same rows read 0.55 to 0.94:
-/// `s²` is honest, and the shortfall is `φ̂`'s, a few heavy-tailed squared
-/// residuals mostly falling below their mean, and the gate serving the
-/// rows where they did. `ν/(ν − 2)` corrects the mean, not that. The count
-/// read through the residuals' kurtosis, `ν' = ν / (1 + γ₂/2)` (`γ₂ = 6 φ`
-/// for the Gamma), withheld half the Gamma's rows at `cv = 2` and repaired
-/// none of it, so it is not taken. The bins under 20 are printed, not
-/// held. And over the rows read in `[0.5, 1]`, the band the earlier
-/// calibrations never reached: were the error there well above the reading
-/// (twice), the limit of 1 would be nominal only; it is 0.34 to 0.53.
+/// The configuration the calibrations read: the default adaptive refit,
+/// standardized, `ridge = 1`, no floor on the weight.
+fn calibrated(fam: GlmFamily, hl: f64) -> Glm {
+    calibrated_at(fam, hl, DEFAULT_GLM_DISPERSION_CONFIDENCE)
+}
+
+/// [`calibrated`] with the dispersion's bound at confidence `conf`.
+fn calibrated_at(fam: GlmFamily, hl: f64, conf: f64) -> Glm {
+    Glm::new(GlmCfg {
+        dispersion_confidence: conf,
+        decay: Decay::Halflife(hl),
+        ridge: 1.0,
+        min_weight: 0.0,
+        standardize: Some(true),
+        adaptive_refit: true,
+        ..cfg_of(fam, 2, 0)
+    })
+    .unwrap()
+}
+
+/// What a calibration run gathers: by bins of the rows' Kish count, the
+/// squared errors of `η̂` on the rows served, their readings and their
+/// readings at the true `φ`, and the rows; the rows read in `[0.5, 1]`;
+/// and against the gate at the true `φ` (the same `s²`), the rows it
+/// serves and those of them served here, the rows it withholds and those
+/// of them served here.
+struct Calibration {
+    confidence: f64,
+    served: usize,
+    edges: Vec<f64>,
+    bins: Vec<(f64, f64, f64, usize)>,
+    high: (f64, f64, f64, usize),
+    oracle_serves: (usize, usize),
+    oracle_withholds: (usize, usize),
+}
+
+impl Calibration {
+    fn new(edges: &[f64]) -> Self {
+        Self {
+            confidence: DEFAULT_GLM_DISPERSION_CONFIDENCE,
+            served: 0,
+            edges: edges.to_vec(),
+            bins: vec![(0.0, 0.0, 0.0, 0); edges.len() - 1],
+            high: (0.0, 0.0, 0.0, 0),
+            oracle_serves: (0, 0),
+            oracle_withholds: (0, 0),
+        }
+    }
+
+    /// Runs `streams` streams of `n` rows through a fresh model each.
+    #[allow(clippy::too_many_arguments)]
+    fn run(
+        &mut self,
+        rng: &mut Rng,
+        fam: GlmFamily,
+        cv: f64,
+        n: usize,
+        streams: usize,
+        hl: f64,
+        lognormal: bool,
+    ) {
+        for _ in 0..streams {
+            let mut m = calibrated_at(fam, hl, self.confidence);
+            for (t, (x, y, eta)) in amounts(rng, fam, cv, n, lognormal).into_iter().enumerate() {
+                let read = m.linear_predictor_var(0, &x);
+                let at_phi = m.read_bracket(0, &x).map(|s2| cv * cv * s2);
+                let nu = m.dispersion_of(0).map(|(_, nu)| nu);
+                let s = m.step(&x, &[Some(y)], if t == 0 { 0.0 } else { 1.0 }, 1.0);
+                let (Some(read), Some(at_phi), Some(nu)) = (read, at_phi, nu) else {
+                    continue;
+                };
+                let served = s.pred[0].is_finite();
+                let cell = if at_phi <= LINEAR_PRED_VAR_CUT {
+                    &mut self.oracle_serves
+                } else {
+                    &mut self.oracle_withholds
+                };
+                cell.0 += 1;
+                cell.1 += usize::from(served);
+                if !served {
+                    continue;
+                }
+                self.served += 1;
+                let e2 = (s.pred[0].ln() - eta).powi(2);
+                let add = |b: &mut (f64, f64, f64, usize)| {
+                    b.0 += e2;
+                    b.1 += read;
+                    b.2 += at_phi;
+                    b.3 += 1;
+                };
+                let last = self.edges.len() - 1;
+                if let Some(b) = (0..last).find(|&b| nu > self.edges[b] && nu <= self.edges[b + 1])
+                {
+                    add(&mut self.bins[b]);
+                }
+                if (0.5..=1.0).contains(&read) {
+                    add(&mut self.high);
+                }
+            }
+        }
+    }
+
+    /// Realised over read in bin `b`, and its rows.
+    fn ratio(&self, b: usize) -> (f64, usize) {
+        let v = self.bins[b];
+        (v.0 / v.1, v.3)
+    }
+
+    fn print(&self, tag: &str) {
+        let show = |what: String, b: &(f64, f64, f64, usize)| {
+            eprintln!(
+                "{tag}: {what}: rows {}, mse {:.4}, reading {:.4}, mse/reading {:.3}, mse/reading at the true phi {:.3}",
+                b.3,
+                b.0 / b.3.max(1) as f64,
+                b.1 / b.3.max(1) as f64,
+                b.0 / b.1,
+                b.0 / b.2
+            );
+        };
+        for (i, b) in self.bins.iter().enumerate() {
+            show(
+                format!("nu in ({}, {}]", self.edges[i], self.edges[i + 1]),
+                b,
+            );
+        }
+        show("readings in [0.5, 1]".to_string(), &self.high);
+        eprintln!(
+            "{tag}: the gate at the true phi serves {} (served here {}), withholds {} (served here {})",
+            self.oracle_serves.0,
+            self.oracle_serves.1,
+            self.oracle_withholds.0,
+            self.oracle_withholds.1
+        );
+    }
+}
+
+/// Calibration at the start (Fable's check, Q2 and Q6): over 1,000 streams
+/// of 120 rows each of the Gamma at coefficients of variation 0.5, 1 and 2
+/// (`φ = cv²`) and the Tweedie at 1 and 2, the realised mean square error
+/// of `η̂` on the rows the gate serves against the mean reading on them,
+/// binned by the count `ν`, and the rows served against the gate at the
+/// true `φ`. Held: past a count of 5 at most 1.3 (Fable measured at most
+/// 1.21), in (2, 5] at most 1.75 (1.56 for the Gamma at cv 2, 1.37 for the
+/// Tweedie); of the rows the true-`φ` gate withholds at most 5% served
+/// (1.7% to 3.4%), of those it serves at least 88% (91% to 96%); and the
+/// rows read in `[0.5, 1]` under twice their reading. Pearson's estimate
+/// through `ν/(ν − 2)` failed the first (3.76 at cv 2) and the last but
+/// one (65%): a mean of a few squared residuals of a heavy-tailed family
+/// mostly falls below its mean, and the gate served the rows where it did.
+/// The family's estimate through `ν/(ν − 2)` failed the first too (1.91):
+/// the gate decides on an estimate, so it needs a bound, not a mean.
 #[test]
 #[ignore = "extended: 5,000-stream calibration of the gate's read at the start"]
 fn calibration_at_the_start_by_count_and_by_reading() {
@@ -441,80 +655,298 @@ fn calibration_at_the_start_by_count_and_by_reading() {
         (GlmFamily::Tweedie, 1.0),
         (GlmFamily::Tweedie, 2.0),
     ] {
-        // Bins of the rows' Kish count `ν`: (2, 5], (5, 10], (10, 20],
-        // (20, 50], (50, ∞); and the readings in `[0.5, 1]`. Each holds the
-        // squared errors, the readings, the readings at the true `φ` and
-        // the rows.
-        let edges = [2.0, 5.0, 10.0, 20.0, 50.0, f64::INFINITY];
-        let mut bins = [(0.0, 0.0, 0.0, 0usize); 5];
-        let mut high = (0.0, 0.0, 0.0, 0usize);
-        let (mut rows, mut served) = (0usize, 0usize);
-        for _ in 0..1000 {
-            let mut m = Glm::new(GlmCfg {
-                decay: Decay::Halflife(f64::INFINITY),
-                ridge: 1.0,
-                min_weight: 0.0,
-                standardize: Some(true),
-                adaptive_refit: true,
-                ..cfg_of(fam, 2, 0)
-            })
-            .unwrap();
-            for (t, (x, y, eta)) in amounts(&mut rng, fam, cv, 120).into_iter().enumerate() {
-                let read = m.linear_predictor_var(0, &x);
-                let at_phi = m.read_bracket(0, &x).map(|s2| cv * cv * s2);
-                let nu = m.dispersion_of(0).map(|(_, nu)| nu);
-                let s = m.step(&x, &[Some(y)], if t == 0 { 0.0 } else { 1.0 }, 1.0);
-                rows += 1;
-                let (Some(read), Some(at_phi), Some(nu)) = (read, at_phi, nu) else {
-                    continue;
-                };
-                if !s.pred[0].is_finite() {
-                    continue;
-                }
-                served += 1;
-                let e2 = (s.pred[0].ln() - eta).powi(2);
-                let add = |b: &mut (f64, f64, f64, usize)| {
-                    b.0 += e2;
-                    b.1 += read;
-                    b.2 += at_phi;
-                    b.3 += 1;
-                };
-                if let Some(b) = (0..5).find(|&b| nu > edges[b] && nu <= edges[b + 1]) {
-                    add(&mut bins[b]);
-                }
-                if (0.5..=1.0).contains(&read) {
-                    add(&mut high);
-                }
-            }
-        }
+        let mut c = Calibration::new(&[2.0, 5.0, 10.0, 20.0, 50.0, f64::INFINITY]);
+        c.run(&mut rng, fam, cv, 120, 1000, f64::INFINITY, false);
         let tag = format!("{fam:?} cv {cv}");
-        eprintln!("{tag}: served {served} of {rows}");
-        let show = |what: String, b: &(f64, f64, f64, usize)| {
-            eprintln!(
-                "{tag}: {what}: rows {}, mse {:.4}, reading {:.4}, mse/reading {:.3}, mse/reading at the true phi {:.3}",
-                b.3,
-                b.0 / b.3.max(1) as f64,
-                b.1 / b.3.max(1) as f64,
-                b.0 / b.1,
-                b.0 / b.2
-            );
-        };
-        for (i, b) in bins.iter().enumerate() {
-            show(format!("nu in ({}, {}]", edges[i], edges[i + 1]), b);
-            if i >= 3 && b.3 >= 200 && b.0 / b.1 > 1.5 {
-                failed.push(format!(
-                    "{tag}, nu bin {i}: error {:.3} times the reading",
-                    b.0 / b.1
-                ));
+        c.print(&tag);
+        for b in 0..5 {
+            let (r, rows) = c.ratio(b);
+            let limit = if b == 0 { 1.75 } else { 1.3 };
+            if rows >= 100 && r > limit {
+                failed.push(format!("{tag}, nu bin {b}: error {r:.3} times the reading"));
             }
         }
-        show("readings in [0.5, 1]".to_string(), &high);
-        if high.3 >= 100 && high.0 / high.1 >= 2.0 {
+        let (h, hr) = (c.high.0 / c.high.1, c.high.3);
+        if hr >= 100 && h >= 2.0 {
+            failed.push(format!("{tag}: readings in [0.5, 1] under-read {h:.3}"));
+        }
+        let over = c.oracle_withholds.1 as f64 / c.oracle_withholds.0.max(1) as f64;
+        let kept = c.oracle_serves.1 as f64 / c.oracle_serves.0.max(1) as f64;
+        if over > 0.05 {
             failed.push(format!(
-                "{tag}: readings in [0.5, 1] under-read {:.3}",
-                high.0 / high.1
+                "{tag}: {over:.3} of the true-phi gate's withheld rows served"
+            ));
+        }
+        if kept < 0.88 {
+            failed.push(format!(
+                "{tag}: {kept:.3} of the true-phi gate's served rows served"
             ));
         }
     }
     assert!(failed.is_empty(), "{failed:#?}");
+}
+
+/// Later, over 200 streams of 3,000 rows with no decay: under the family
+/// (the Gamma at cv 2) the floor costs little, the rows at a count in (120,
+/// 300] realising at least 0.6 of their reading (Fable measured 0.71;
+/// Pearson's estimate from every row read 0.37, its early residuals taken
+/// against a fit of a handful of rows, whose error enters a squared
+/// residual `1 + 2φ` times as strongly as the leverage says); and under
+/// the wrong shape (log-normal amounts of the same cv, fit as a Gamma),
+/// where the family's estimate converges to the wrong number (0.34 of `φ`)
+/// and Pearson's floor holds the read: past a count of 300 at most 1.1
+/// (0.83 to 0.92; the family's estimate alone 2.4 to 2.8).
+#[test]
+#[ignore = "extended: 400 streams of 3,000 rows, the family and the wrong shape"]
+fn later_the_floor_is_cheap_under_the_family_and_holds_the_wrong_shape() {
+    let edges = [2.0, 50.0, 120.0, 300.0, 1000.0, f64::INFINITY];
+    let mut rng = Rng(69_314);
+    let mut gamma = Calibration::new(&edges);
+    gamma.run(
+        &mut rng,
+        GlmFamily::Gamma,
+        2.0,
+        3000,
+        200,
+        f64::INFINITY,
+        false,
+    );
+    gamma.print("Gamma cv 2, 3,000 rows");
+    let mut wrong = Calibration::new(&edges);
+    wrong.run(
+        &mut rng,
+        GlmFamily::Gamma,
+        2.0,
+        3000,
+        200,
+        f64::INFINITY,
+        true,
+    );
+    wrong.print("log-normal cv 2 under a Gamma fit, 3,000 rows");
+    let (r, rows) = gamma.ratio(2);
+    assert!(
+        rows >= 1000 && r >= 0.6,
+        "Gamma cv 2, nu in (120, 300]: {r:.3} on {rows} rows"
+    );
+    for b in [3, 4] {
+        let (r, rows) = wrong.ratio(b);
+        assert!(
+            rows >= 1000 && r <= 1.1,
+            "log-normal, nu bin {b}: {r:.3} on {rows} rows"
+        );
+    }
+}
+
+/// One target at 1000 times its mean damages the fit (its squared error of
+/// `η̂` rose from 0.009 to 1.15 over the next 50 rows in Fable's run), and
+/// Pearson's floor is what sees it: the next 50 rows are withheld, where
+/// the clean run of the same streams withholds none of them. The gate at
+/// `φ = 1` and the family's estimate alone (a deviance is linear where
+/// Pearson's statistic is quadratic) served every one.
+#[test]
+fn a_far_target_shuts_the_gate_on_the_rows_after_it() {
+    let mut rng = Rng(69_400);
+    let at = 300;
+    for stream in 0..20 {
+        let rows = amounts(&mut rng, GlmFamily::Gamma, 1.0, at + 51, false);
+        for dirty in [false, true] {
+            let mut m = calibrated(GlmFamily::Gamma, f64::INFINITY);
+            for (t, (x, y, eta)) in rows.iter().enumerate() {
+                let y = if dirty && t == at {
+                    1000.0 * y.max(eta.exp())
+                } else {
+                    *y
+                };
+                let s = m.step(x, &[Some(y)], if t == 0 { 0.0 } else { 1.0 }, 1.0);
+                if t > at {
+                    assert_eq!(
+                        s.pred[0].is_nan(),
+                        dirty,
+                        "stream {stream}, row {t}, {}",
+                        if dirty {
+                            "after the far target"
+                        } else {
+                            "clean"
+                        }
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// The bound's confidence is the user's (`dispersion_confidence`): what it
+/// trades is rows served at the start against the honesty of the reading
+/// there. At 0.90, over the start's streams of the Gamma at cv 2, the gate
+/// serves more rows and the bins (2, 5], (5, 10] and (10, 20] realise about
+/// 1.55, 1.25 and 1.02 times their reading (Fable's run; the (2, 5] bin
+/// holds a few hundred rows; over 4,000 streams it reads 2.03 at 0.90 and
+/// 2.01 at 0.95, so Fable's 1.55 there is not held), each above the
+/// default's on the same streams.
+#[test]
+#[ignore = "extended: 8,000 streams of the start at two confidences"]
+fn a_lower_confidence_serves_more_rows_and_reads_lower_at_the_start() {
+    let edges = [2.0, 5.0, 10.0, 20.0, 50.0, f64::INFINITY];
+    let mut at = Vec::new();
+    for conf in [0.95, 0.90] {
+        let mut rng = Rng(69_313);
+        let mut c = Calibration::new(&edges);
+        c.confidence = conf;
+        c.run(
+            &mut rng,
+            GlmFamily::Gamma,
+            2.0,
+            120,
+            4000,
+            f64::INFINITY,
+            false,
+        );
+        c.print(&format!("Gamma cv 2 at confidence {conf}"));
+        at.push(c);
+    }
+    assert!(
+        at[1].served > at[0].served,
+        "{} vs {}",
+        at[1].served,
+        at[0].served
+    );
+    for (b, want, tol) in [(0, 1.55, f64::INFINITY), (1, 1.25, 0.1), (2, 1.02, 0.1)] {
+        let (r, _) = at[1].ratio(b);
+        assert!(
+            (r / want - 1.0).abs() < tol,
+            "bin {b}: {r:.3} against Fable's {want}"
+        );
+        assert!(r > at[0].ratio(b).0, "bin {b}: {r:.3} at 0.90");
+    }
+}
+
+/// The default confidence's normal quantile is the constant the bound was
+/// first built with, to the bit, so a model at the default reads as it did;
+/// a confidence of 0 or 1 (or past them) is refused, naming the keyword.
+#[test]
+fn the_dispersion_confidence_defaults_to_the_bit_and_refuses_its_ends() {
+    assert_eq!(
+        dispersion_z(DEFAULT_GLM_DISPERSION_CONFIDENCE).to_bits(),
+        1.644_853_626_951_472_2_f64.to_bits()
+    );
+    for bad in [0.0, 1.0, -0.5, 1.5, f64::NAN] {
+        let err = Glm::new(GlmCfg {
+            dispersion_confidence: bad,
+            standardize: Some(true),
+            ..cfg_of(GlmFamily::Gamma, 2, 0)
+        })
+        .err()
+        .unwrap_or_else(|| panic!("{bad} was taken"));
+        assert!(err.contains("dispersion_confidence"), "{err}");
+    }
+}
+
+/// `max_se` is the gate's limit on the standard error of `η̂` at the row:
+/// a row whose reading sits just under `max_se²` is served and one just
+/// over it withheld, on both sides of the default; 0 and below are refused.
+#[test]
+fn max_se_is_the_gates_limit_on_both_sides() {
+    let make = |max_se: f64| {
+        let mut m = Glm::new(GlmCfg {
+            decay: Decay::Halflife(f64::INFINITY),
+            ridge: 1.0,
+            min_weight: 0.0,
+            standardize: Some(true),
+            max_se,
+            ..cfg_of(GlmFamily::Poisson, 2, 0)
+        })
+        .unwrap()
+        .unlevelled();
+        for (t, (x, y)) in stream_of(GlmFamily::Poisson, 3, 40, 7).iter().enumerate() {
+            m.step(&x[..2], &[Some(*y)], if t == 0 { 0.0 } else { 1.0 }, 1.0);
+        }
+        m
+    };
+    for max_se in [0.5, DEFAULT_GLM_MAX_SE, 2.0] {
+        let m = make(max_se);
+        // Along a ray from the features' means the reading grows without
+        // bound: bisect for the point it crosses `max_se²`.
+        let read = |t: f64| m.linear_predictor_var(0, &[t, -t]).unwrap();
+        let (mut lo, mut hi) = (0.0, 1.0);
+        while read(hi) <= max_se * max_se {
+            hi *= 2.0;
+        }
+        for _ in 0..200 {
+            let mid = 0.5 * (lo + hi);
+            if read(mid) <= max_se * max_se {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        assert!(read(lo) <= max_se * max_se && read(hi) > max_se * max_se);
+        assert!(
+            !withheld(&m.predict_reported(&[lo, -lo], &[None], 1.0)),
+            "{max_se}"
+        );
+        assert!(
+            withheld(&m.predict_reported(&[hi, -hi], &[None], 1.0)),
+            "{max_se}"
+        );
+    }
+    for bad in [0.0, -1.0, f64::NAN] {
+        let err = Glm::new(GlmCfg {
+            max_se: bad,
+            ..cfg_of(GlmFamily::Poisson, 2, 0)
+        })
+        .err()
+        .unwrap_or_else(|| panic!("{bad} was taken"));
+        assert!(err.contains("max_se"), "{err}");
+    }
+}
+
+/// `se_eta` is the square root of the gate's reading where the prediction
+/// is served under the gate and NaN where it is withheld, the same from a
+/// step and from a prediction; `emit_se_eta` is refused where there is no
+/// gate.
+#[test]
+fn se_eta_is_the_gates_reading_beside_each_served_prediction() {
+    let mut m = Glm::new(GlmCfg {
+        decay: Decay::Halflife(30.0),
+        ridge: 1.0,
+        min_weight: 0.0,
+        standardize: Some(true),
+        emit_se_eta: true,
+        ..cfg_of(GlmFamily::Gamma, 2, 0)
+    })
+    .unwrap();
+    let (mut served, mut withheld_rows) = (0, 0);
+    for (t, (x, y)) in stream_of(GlmFamily::Gamma, 3, 200, 7).iter().enumerate() {
+        let read = m.linear_predictor_var(0, &x[..2]);
+        let p = m.predict(&x[..2], 1.0);
+        let s = m.step(&x[..2], &[Some(*y)], if t == 0 { 0.0 } else { 1.0 }, 1.0);
+        let Some(crate::Extra::Glm { se_eta }) = &s.extra else {
+            panic!("row {t}: {:?}", s.extra)
+        };
+        let Some(crate::Extra::Glm { se_eta: se_p }) = &p.extra else {
+            panic!("row {t}: {:?}", p.extra)
+        };
+        assert_eq!(se_eta[0].to_bits(), se_p[0].to_bits(), "row {t}");
+        if s.pred[0].is_finite() && !m.waits(0) {
+            if let Some(r) = read {
+                assert_eq!(se_eta[0].to_bits(), r.sqrt().to_bits(), "row {t}");
+                served += 1;
+            }
+        } else {
+            assert!(se_eta[0].is_nan(), "row {t}");
+            withheld_rows += usize::from(s.pred[0].is_nan());
+        }
+    }
+    assert!(
+        served > 100 && withheld_rows > 0,
+        "{served} {withheld_rows}"
+    );
+    let err = Glm::new(GlmCfg {
+        emit_se_eta: true,
+        standardize: Some(false),
+        ..cfg_of(GlmFamily::Gamma, 2, 0)
+    })
+    .err()
+    .unwrap();
+    assert!(err.contains("emit_se_eta"), "{err}");
 }

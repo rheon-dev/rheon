@@ -18,6 +18,8 @@ import numpy as np
 import polars as pl
 import pytest
 import statsmodels.api as sm
+from scipy.optimize import brentq
+from scipy.special import digamma
 
 from rheon import polars as rp
 
@@ -372,9 +374,12 @@ def test_sparse_target_se_gate_unlocks_on_own_weight_and_own_support():
     every tenth row (``min_weight=[5.0, 5.0]``), ``y1`` passes from
     ``below_min_weight`` at row 40 to the gate's own decision. Between ``y1``'s
     rows its estimated dispersion stands still, so the gate's reading
-    ``φ̂ s² ν/(ν − 2)`` is ``s²`` times one constant there: each row is
-    withheld exactly when its ``s²`` from ``y1``'s own five observations
-    passes one threshold, a far query withheld and a near one served. The
+    ``φ_read s²`` is ``s²`` times one constant there: each row is withheld
+    exactly when its ``s²`` from ``y1``'s own five observations passes one
+    threshold, a far query withheld and a near one served. At a count of 5
+    the dispersion's bound is about 4.4 times its estimate, so every row
+    there is withheld at the default ``max_se`` of 1; ``max_se=2`` puts the
+    threshold among the rows. The
     factor matches exact numpy ``sqrt(1 + x~'(G + P)^-1 x~)`` to rounding,
     and every output agrees bit-for-bit with a single-target ``glm`` trained
     only on ``y1``."""
@@ -397,6 +402,7 @@ def test_sparse_target_se_gate_unlocks_on_own_weight_and_own_support():
         family="gamma",
         half_life=INF,
         min_weight=[5.0, 5.0],
+        max_se=2.0,
         emit_error_inflation=True,
     )
     out = rp.ModelBank([spec]).fit_predict(df)["m"].struct.unnest()
@@ -432,6 +438,7 @@ def test_sparse_target_se_gate_unlocks_on_own_weight_and_own_support():
         family="gamma",
         half_life=INF,
         min_weight=5.0,
+        max_se=2.0,
         emit_error_inflation=True,
     )
     solo = rp.ModelBank([solo_spec]).fit_predict(df)["m"].struct.unnest()
@@ -454,12 +461,18 @@ def _find_key(node: object, key: str) -> list[object]:
 
 
 @pytest.mark.parametrize(("family", "phi"), [("gamma", 0.25), ("gamma", 2.0), ("tweedie", 1.5)])
-def test_gate_dispersion_matches_statsmodels_pearson_scale(family: str, phi: float):
-    """The gate's dispersion for the Gamma and the Tweedie, ``φ̂ = S / W_S``
-    from the running sums of the rows' recursive Pearson residuals
-    ``(y - μ̂)² / (V(μ̂) (1 + h))``, against statsmodels' ``GLM`` Pearson
-    scale (``scale="X2"``, ``Σ (y - μ)² / V(μ) / (n - p)``) on the same rows
-    at no decay: two estimators of one dispersion, which agree to the
+def test_gate_dispersion_matches_statsmodels(family: str, phi: float):
+    """The gate's dispersion for the Gamma and the Tweedie at no decay,
+    against statsmodels' fit of the same rows. Its sums are ``[S_D, W, S_P,
+    W_P]``: the rows' recursive unit deviances ``d(y, μ̂)/(1 + h)`` and
+    their weight, from which the family's estimate is read, and Pearson's
+    recursive residuals over the rows whose fit was precise, the floor.
+    The Gamma's estimate is ``1/a``, ``a`` the shape's likelihood root of
+    ``ln a - ψ(a) = D/2`` (read in a closed form within 1.4% of it), with
+    ``D`` the mean deviance: against the root by ``scipy.optimize.brentq``
+    over ``scipy.special.digamma`` at statsmodels' deviance over ``n``. The
+    Tweedie's is the mean deviance, statsmodels' ``scale="dev"``. The floor
+    against ``scale="X2"``. Two estimators of each, which agree to the
     sampling noise of their difference."""
     import json
 
@@ -495,8 +508,117 @@ def test_gate_dispersion_matches_statsmodels_pearson_scale(family: str, phi: flo
     bank = rp.ModelBank([s])
     bank.fit(df)
     (sums,) = _find_key(json.loads(bank.write_json()), "dispersion")
-    assert isinstance(sums, list) and len(sums) == 2
-    got = float(sums[0]) / float(sums[1])
+    assert isinstance(sums, list) and len(sums) == 4
+    s_d, w, s_p, w_p = (float(v) for v in sums)
     X = np.column_stack([np.ones(n), x0, x1])
-    want = float(sm.GLM(y, X, family=sm_fam).fit(scale="X2").scale)
+    fit = sm.GLM(y, X, family=sm_fam).fit()
+    d = s_d / w
+    if family == "gamma":
+        h = d / 2.0
+        got = 12.0 * h / (3.0 - h + math.sqrt((h - 3.0) ** 2 + 24.0 * h))
+        target = float(fit.deviance) / (2.0 * n)
+        want = 1.0 / brentq(lambda a: math.log(a) - float(digamma(a)) - target, 1e-6, 1e6)
+    else:
+        got = d
+        want = float(sm.GLM(y, X, family=sm_fam).fit(scale="dev").scale)
     assert got == pytest.approx(want, rel=0.03), (family, phi, got, want)
+    floor = s_p / w_p
+    x2 = float(sm.GLM(y, X, family=sm_fam).fit(scale="X2").scale)
+    assert floor == pytest.approx(x2, rel=0.03), (family, phi, floor, x2)
+    # Past the start every row's fit is precise: the floor holds nearly all.
+    assert w_p > 0.95 * w, (w_p, w)
+
+
+@pytest.mark.parametrize("family", ["poisson", "binomial", "gamma"])
+def test_se_eta_matches_statsmodels_linear_se_after_refit(family: str):
+    """``se_eta_<t>`` is the standard error of ``η̂`` the gate reads: right after
+    ``refit_rows`` commits at near-zero ridge and no decay, it is
+    ``statsmodels.GLM.fit(scale=1).get_prediction(x, which="linear").se`` times
+    ``sqrt(φ)``, ``φ`` 1 for the Poisson and the binomial and, for the Gamma, the
+    one dispersion the gate reads at every query; ``max_se`` withholds the
+    queries above it and keeps those below."""
+    n = 120
+    df = _make_stream(family, n, seed=694)
+    common = dict(
+        targets=["y"],
+        features=["x0", "x1"],
+        family=family,
+        ridge=1e-12,
+        half_life=INF,
+        weight="w",
+        refit_rows=n,
+        min_weight=0.0,
+        standardize=True,
+    )
+    s = rp.spec.glm("m", emit_se_eta=True, **common)
+    bank = rp.ModelBank([s])
+    bank.fit(df)
+    X = np.column_stack([np.ones(n), df["x0"].to_numpy(), df["x1"].to_numpy()])
+    res = sm.GLM(
+        df["y"].to_numpy(), X, family=_sm_family(family), freq_weights=df["w"].to_numpy()
+    ).fit(scale=1.0)
+    queries = pl.DataFrame(
+        {
+            "x0": [0.0, 1.5, -2.0, 0.4],
+            "x1": [3.0, 2.2, 4.1, 3.8],
+            "y": [1.0] * 4,
+            "w": [1.0] * 4,
+        }
+    )
+    out = bank.predict(queries)["m"].struct.unnest()
+    se = out["se_eta_y"].to_numpy()
+    X_q = np.column_stack([np.ones(4), queries["x0"].to_numpy(), queries["x1"].to_numpy()])
+    sm_se = np.asarray(res.get_prediction(X_q, which="linear").se, dtype=float)
+    phi = (se / sm_se) ** 2
+    if family == "gamma":
+        assert np.all(phi > 0.0)
+        assert phi == pytest.approx(np.full(4, phi[0]), rel=1e-6)
+    else:
+        assert phi == pytest.approx(np.ones(4), rel=1e-6), phi
+    assert out["pred_y"].is_not_null().all()
+
+    # `max_se` between the queries' errors: those above it are withheld.
+    cut = float(np.median(se))
+    capped = rp.ModelBank([rp.spec.glm("m", emit_se_eta=True, max_se=cut, **common)])
+    capped.fit(df)
+    got = capped.predict(queries)["m"].struct.unnest()
+    for i in range(4):
+        if se[i] <= cut:
+            assert got["pred_y"][i] is not None and got["se_eta_y"][i] == se[i]
+        else:
+            assert got["pred_y"][i] is None and got["se_eta_y"][i] is None
+            assert got["withheld_reason"][i] == "not_identified"
+
+
+@pytest.mark.parametrize(
+    ("kw", "word"),
+    [
+        ({"max_se": 0.0}, "max_se"),
+        ({"max_se": -1.0}, "max_se"),
+        ({"dispersion_confidence": 0.0}, "dispersion_confidence"),
+        ({"dispersion_confidence": 1.0}, "dispersion_confidence"),
+        ({"emit_se_eta": True, "standardize": False}, "emit_se_eta"),
+    ],
+)
+def test_gate_settings_refuse_naming_their_keyword(kw: dict, word: str):
+    with pytest.raises(ValueError, match=word):
+        rp.spec.glm("m", targets=["y"], features=["x0", "x1"], family="gamma", half_life=INF, **kw)
+
+
+def test_gate_settings_at_their_defaults_write_the_spec_as_before():
+    """At their defaults the three settings write nothing into the spec, so a
+    spec (and a bank's file) is the one written before they existed."""
+    base = rp.spec.glm("m", targets=["y"], features=["x0", "x1"], family="gamma", half_life=INF)
+    same = rp.spec.glm(
+        "m",
+        targets=["y"],
+        features=["x0", "x1"],
+        family="gamma",
+        half_life=INF,
+        max_se=1.0,
+        dispersion_confidence=0.95,
+        emit_se_eta=False,
+    )
+    assert base == same
+    for key in ("max_se", "dispersion_confidence", "emit_se_eta"):
+        assert key not in base["model"]

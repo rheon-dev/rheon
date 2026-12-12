@@ -60,6 +60,9 @@ fn gamma_intercept_only_preserves_exact_curvature_invariant_without_lag() {
         standardize: None,
         solve_every: None,
         max_rows_between_solves: None,
+        dispersion_confidence: 0.95,
+        max_se: 1.0,
+        emit_se_eta: false,
     };
     let mut s = 12345u64;
     let mut rows: Vec<(Vec<f64>, f64)> = (0..3000)

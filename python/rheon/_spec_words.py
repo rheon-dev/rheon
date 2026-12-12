@@ -238,7 +238,7 @@ _INF_OK: dict[str, frozenset[str]] = {
     "pa": frozenset({"c", "coef_min", "coef_max"}),
     "holt": frozenset({"trend_half_life", "seasonal_half_life", "damping_half_life"}),
     # No cap on a row's step; no bound on the refit buffers.
-    "glm": frozenset({"max_step", "refit_budget"}),
+    "glm": frozenset({"max_step", "refit_budget", "max_se"}),
     # No bound on the refit buffers.
     "expectile": frozenset({"refit_budget"}),
     # No bound on the bins' memory (docs/PLAN.md task 131).
@@ -487,6 +487,9 @@ _SKIPPED_WHEN_ABSENT: dict[str, frozenset[str]] = {
             "standardize",
             "solve_every",
             "max_rows_between_solves",
+            "max_se",
+            "dispersion_confidence",
+            "emit_se_eta",
         }
     ),
     "kmeans": frozenset(

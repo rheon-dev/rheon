@@ -1251,6 +1251,9 @@ fn glm_cfg(refit_rows: u32) -> GlmCfg {
         standardize: None,
         solve_every: None,
         max_rows_between_solves: None,
+        dispersion_confidence: 0.95,
+        max_se: 1.0,
+        emit_se_eta: false,
     }
 }
 

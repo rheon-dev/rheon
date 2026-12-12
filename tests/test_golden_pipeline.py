@@ -1042,6 +1042,12 @@ def switched_signature() -> dict[str, float | str | None]:
 #: moves these three predictions by at most ``6.1e-10``) and moving rows 60
 #: and 119 closer to both statsmodels' unpenalized Gamma ``GLM`` and the
 #: exact penalized Gamma batch fit.
+#: PLAN 693 withholds ``glm``'s row 25 (``not_identified``): the Gamma's gate
+#: reads its estimated dispersion, at a weight of 8 before the refit, at the
+#: bound's factor (about 3 there), where it read a dispersion of 1. Row 119,
+#: withheld by the step that read Pearson's estimate through ``ν/(ν - 2)``, is
+#: served again at its old numbers under the deviance's bound with Pearson's
+#: floor.
 GOLDEN: dict[str, float | str | None] = {
     "ridge.pred_y0__r0.000001@25": -4.684371132566456,
     "ridge.pred_y0__r0.000001@60": -0.25563207972202284,
@@ -1210,10 +1216,10 @@ GOLDEN: dict[str, float | str | None] = {
     "pa.withheld_reason@119": None,
     "glm.pred_y0_sq@25": None,
     "glm.pred_y0_sq@60": 1.8073001286144827,
-    "glm.pred_y0_sq@119": None,
+    "glm.pred_y0_sq@119": 3.9416529191765686,
     "glm.resid_y0_sq@25": None,
     "glm.resid_y0_sq@60": -1.4844773013195816,
-    "glm.resid_y0_sq@119": None,
+    "glm.resid_y0_sq@119": -3.839082553799894,
     "glm.weight_sum@25": 7.999488060097996,
     "glm.weight_sum@60": 12.473100285951407,
     "glm.weight_sum@119": 15.110060335371337,
@@ -1222,7 +1228,7 @@ GOLDEN: dict[str, float | str | None] = {
     "glm.settled_frac@119": 0.9782071302132749,
     "glm.withheld_reason@25": "not_identified",
     "glm.withheld_reason@60": None,
-    "glm.withheld_reason@119": "not_identified",
+    "glm.withheld_reason@119": None,
     "expectile.pred_y0@25": -4.673577795010804,
     "expectile.pred_y0@60": -0.23565253987395396,
     "expectile.pred_y0@119": -0.09977944454055918,

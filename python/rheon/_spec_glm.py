@@ -30,6 +30,9 @@ def glm(
     standardize: bool | None = True,
     solve_every: float | Duration | None = None,
     max_rows_between_solves: int | None = None,
+    max_se: float = 1.0,
+    dispersion_confidence: float = 0.95,
+    emit_se_eta: bool = False,
     **common: Unpack[CommonKwargs],
 ) -> dict[str, Any]:
     """A generalized linear model, fitted one row at a time by reweighted least squares.
@@ -129,9 +132,9 @@ def glm(
         prediction is withheld with ``withheld_reason`` ``not_identified``,
         the row still learned, where the fit does not determine it: where
         the error of its linear predictor ``η̂`` at the row, on ``η``'s own
-        scale, exceeds 1 standard error (past that, under the log link, the
-        predicted mean's own expectation is off by a factor above 1.65). The
-        error is read as ``φ s²``, with
+        scale, has a standard error above ``max_se``, 1 by default (past
+        that, under the log link, the predicted mean's own expectation is off
+        by a factor above 1.65). The error is read as ``φ s²``, with
 
         ``s² = ρ x̃'A x̃ + (1 - ρ) x̃'A P A x̃``, ``A = (G + P)⁻¹``,
 
@@ -147,15 +150,28 @@ def glm(
         whatever ``R``, and a row at it is not. ``φ`` is 1 for the Poisson
         and the binomial. For the Gamma and the Tweedie it is estimated, since
         a limit at ``φ = 1`` would mean another thing on every stream (and
-        under the Tweedie depend on the target's units): Pearson's estimate
-        from each row's residual at the fit before it, ``(y - μ̂)² / (V(μ̂)
-        (1 + W s²))``, decayed as ``weight_sum`` is, started from the level's
-        or the refit's own Pearson statistic. While it rests on few rows its
-        uncertainty is carried, not waited out: the read is ``φ̂ s² ν / (ν -
-        2)``, Student's ``t`` variance on ``ν`` degrees of freedom (the rows'
-        Kish count), and a row is withheld while ``ν ≤ 2``.
+        under the Tweedie depend on the target's units). The estimate is the
+        family's own, from each row's unit deviance at the fit before it,
+        ``d(y, μ̂) / (1 + W s²)``, decayed as ``weight_sum`` is and started
+        from the refit's (or the level's) own statistic: the Tweedie's mean
+        deviance, and the Gamma's ``1/a``, ``a`` its shape's likelihood
+        estimate (``ln a - ψ(a) = D/2``, in a closed form). The deviance
+        carries what the rows say about ``φ``; a mean of a few squared
+        residuals of a heavy-tailed family mostly falls far below its mean.
+        Since the gate decides on the estimate, the rows it serves are those
+        where the estimate came out low, so it reads the estimate's one-sided
+        upper bound, ``φ̃ ν / χ²(ν, 1 - c)`` on the rows' Kish count ``ν``
+        at the confidence ``c = dispersion_confidence``, 0.95 by default,
+        which grows without limit as ``ν`` falls: no count of rows is waited
+        for. Pearson's estimate, ``(y - μ̂)² / (V(μ̂) (1 + W s²))`` over the
+        rows whose fit was precise (``φ_U s² ≤ 1/16``), is a floor
+        under it: it is consistent where the family's shape is wrong, and it
+        sees one far target's damage to the fit, which the deviance does not.
+        Under a count of about 20 on the refit path the read is not
+        calibrated row by row.
         ``max_error_inflation`` and ``emit_error_inflation`` read the per-row
-        factor ``sqrt(1 + W(η̂(x)) s²)`` (off by default).
+        factor ``sqrt(1 + W(η̂(x)) s²)`` (off by default); ``max_se``,
+        ``dispersion_confidence`` and ``emit_se_eta`` set and show the gate.
     ``solve_every``, ``max_rows_between_solves``
         How often the fit is solved, as :func:`ewridge`'s: ``solve_every``
         in clock units, or a duration on a temporal clock, at least 0,
@@ -260,6 +276,38 @@ def glm(
         1 (or ``max_step``, where smaller) for good; under the inverse and
         power links the exact step learns them from every coefficient at 0,
         held to ``max_step`` alone.
+    ``max_se``
+        The gate's limit (under ``standardize=True`` beside an intercept,
+        with the log or logit link): the largest standard error of the
+        linear predictor ``η̂`` at the row, on ``η``'s own scale, at which a
+        prediction is served; above it the row is withheld as
+        ``not_identified`` and still learned. Above 0, or ``inf`` for no
+        limit. Default 1. It bounds the prediction's own error, where the
+        common ``max_error_inflation`` bounds the error's share of the
+        prediction error, ``sqrt(1 + W s²)`` (off by default): a standard
+        error of 1 on the log scale puts the predicted mean's expectation
+        off by a factor of ``e^½ = 1.65``. A smaller limit serves fewer
+        rows, each better determined; a larger one serves rows whose mean
+        is barely known. ``emit_se_eta`` shows what it reads.
+    ``dispersion_confidence``
+        The one-sided confidence, strictly between 0 and 1, of the upper
+        bound the gate reads the Gamma's and the Tweedie's dispersion at
+        (``φ_U`` in ``standardize``'s account). Default 0.95. The gate
+        decides on an estimate, so the rows it serves are those where the
+        estimate came out low; a bound at a higher confidence undoes more of
+        that selection, so the first rows' readings stay honest, at the
+        price of withholding more of them until their count grows. On Gamma
+        amounts at a coefficient of variation of 2 (4,000 streams of 120
+        rows), the rows served at a count in (5, 10] realised 1.20 times
+        their reading at 0.95 and 1.33 at 0.90, and in (10, 20] 0.94 and
+        1.06, while 0.90 served 2% more rows; at a count of 5 or under,
+        about 2 at either. Past a few hundred rows the bound's factor is
+        near 1 at any confidence.
+    ``emit_se_eta``
+        Emit ``se_eta_<t>``, the standard error of ``η̂`` the gate reads at
+        the row, ``sqrt(φ s²)`` (``standardize``'s account), beside each
+        prediction served under the gate. Refused without the gate. Default
+        ``False``.
 
     .. rubric:: Output
 
@@ -279,6 +327,12 @@ def glm(
         before the row.
     ``withheld_reason``
         Why the row's predictions were withheld, null where they were not.
+    ``se_eta_<t>``
+        Under ``emit_se_eta``, per target: the standard error of the linear
+        predictor ``η̂`` at the row, read before the row is learned, on
+        ``η``'s own scale; null where ``pred_<t>`` is, and where the
+        prediction is served before the gate reads the row (while the
+        target's level waits).
     ``coef``
         Per target, the intercept (unless ``fit_intercept=False``) then one
         entry per feature (:func:`coef_index`), on the link's scale: under
@@ -297,7 +351,11 @@ def glm(
       family does not take;
     - a ``var_power`` not above 1, or of 2, and one given for a family other
       than the Tweedie;
-    - a ``ridge`` not above 0 or not finite, and a ``max_step`` not above 0;
+    - a ``ridge`` not above 0 or not finite, and a ``max_step`` or
+      ``max_se`` not above 0;
+    - a ``dispersion_confidence`` not strictly between 0 and 1, and
+      ``emit_se_eta`` without the gate (``standardize=True`` beside an
+      intercept, the log or logit link);
     - a ``refit_rows`` whose buffers would pass ``max_state_bytes``, and the
       inverse or power link with
       ``refit_rows=0`` (and no ``refit_span``) or ``fit_intercept=False``;
@@ -636,4 +694,12 @@ def glm(
         model["solve_every"] = solve_every
     if max_rows_between_solves is not None:
         model["max_rows_between_solves"] = max_rows_between_solves
+    # The gate's settings, written only away from their defaults, so a spec
+    # (and a bank file) at them is the one written before they existed.
+    if max_se != 1.0:
+        model["max_se"] = max_se
+    if dispersion_confidence != 0.95:
+        model["dispersion_confidence"] = dispersion_confidence
+    if emit_se_eta:
+        model["emit_se_eta"] = True
     return _common(name, model, targets=targets, features=features, **common)
