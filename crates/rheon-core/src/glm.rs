@@ -506,11 +506,19 @@
 //! second moment, whose few early squares, of a law of excess kurtosis
 //! `6φ` for the Gamma, mostly fall far below their mean. Each row's
 //! deviance is taken at the fit before it, out of sample, so it carries
-//! the fit's error once, `(1 + h)`, `h = W s²`:
+//! the fit's error once, `(1 + h)`, `h = W s²`. That normalisation is
+//! exact for a linear Gaussian model whose prior is true, and first order
+//! here, worst where `h` is large: the first rows, whose predictive
+//! variance is mostly the fit's own error, and whose deviance's lower tail
+//! then reads the noise low. So a row counts by the noise's share of its
+//! predictive variance, `k = 1/(1 + h)` (the smooth form of Pearson's
+//! precise-rows rule below and of the level's wait; it needs no `φ`), and
+//! the count is rows of noise information, which widens the bound exactly
+//! where the estimate is thin:
 //!
 //! ```text
-//! d̃ = d(y, μ̂) / (1 + h)
-//! S_D ← λ S_D + w d̃,   W ← λ W + w,   D = S_D / W,   ν = W / ρ
+//! d̃ = d(y, μ̂) / (1 + h),   k = 1 / (1 + h)
+//! S_D ← λ S_D + w k d̃,   W ← λ W + w k,   D = S_D / W,   ν = W / ρ
 //! φ̃ = D                                          (the Tweedie: its saddlepoint estimate)
 //! φ̃ = 1/a,  a = (3 − h_D + √((h_D − 3)² + 24 h_D)) / (12 h_D),  h_D = D/2   (the Gamma)
 //! ```
@@ -518,17 +526,38 @@
 //! (the Gamma's `a` solves `ln a − ψ(a) = D/2`, its shape's likelihood
 //! equation at the means, in a closed form within 1.4% of the root from
 //! `φ = 0.01` to 50, so no special function is called on a row).
+//! Counted whole, the rows under a count of 10 left the bound under the
+//! true `φ` at twice its rate (12.2% of rows at a count of 2 to 5 for the
+//! Gamma at a coefficient of variation of 2, at 95%); weighted, at most
+//! 1.4% at any count (4.5% at 90%), and the rows served at a count of 2 to
+//! 5 realise 1.03 times their reading where they realised 2.01.
+//!
+//! *The Tweedie's start.* Its dispersion is not identified before its first
+//! positive target: zeros alone fix `μ^(2−p)/φ`, not `φ`, and as the fit
+//! follows them down their deviance `2μ^(2−p)/(2−p)` goes to 0 with it.
+//! So while its sums are empty a zero target does not start them (and the
+//! gate withholds, reading an empty sum as unbounded), and a refit whose
+//! buffer holds no positive target does not seed them. At `p = 1.1`, `φ = 4`
+//! (70% of targets 0), 511 rows over 4,000 streams were served before any
+//! positive target, and the rows under a count of 10 realised 2.25 and
+//! 1.82 times their reading; started at the first positive target and
+//! weighted, none, and at most 0.77. Its bound alone still falls under `φ`
+//! on 7.5% of rows past a count of 50 (the mean deviance reads a sparse,
+//! nearly Poisson Tweedie low, as the Poisson's does at small means); the
+//! Pearson floor carries the reading there.
 //!
 //! *The bound, not the mean.* The gate decides on the estimate, so the
 //! rows it serves are those where the estimate came out low: a mean is the
 //! number to report and the wrong one to decide on, as the level decides
-//! on a bound. The gate reads `φ̃`'s one-sided 95% upper bound, `φ̃
-//! ν/χ²_(ν, 0.05)`, exact for a variance under normal theory, where a row
+//! on a bound. The gate reads `φ̃`'s one-sided upper bound at the
+//! confidence `c` (`dispersion_confidence`, 0.95 by default), `φ̃
+//! ν/χ²_(ν, 1 − c)`, exact for a variance under normal theory, where a row
 //! carries 1/2 of information on `ln φ`; the Gamma's and the Tweedie's
 //! likelihood carries between 1/2 and 1 (the Gamma's `a²ψ′(a) − a`), so
 //! the bound is conservative for their estimate whatever `φ`. In Wilson
-//! and Hilferty's cube, `ν/χ² = (1 − c − z√c)⁻³`, `c = 2/(9ν)`, `z =
-//! 1.645`, it is one square root a row; the factor is 8.5 at `ν = 3`, 2.5
+//! and Hilferty's cube, `ν/χ² = (1 − c − z√c)⁻³`, `c = 2/(9ν)`, `z` the
+//! normal quantile at the confidence (1.645 at 0.95, computed once), it
+//! is one square root a row; at 0.95 the factor is 8.5 at `ν = 3`, 2.5
 //! at 10, 1.44 at 50, unbounded as `ν` falls, with no cut on the count.
 //!
 //! *Pearson's estimate as a floor.* Its variance depends on the second
@@ -1582,6 +1611,16 @@ const LINEAR_PRED_VAR_CUT: f64 = DEFAULT_GLM_MAX_SE * DEFAULT_GLM_MAX_SE;
 /// [`LINEAR_PRED_VAR_CUT`].
 pub const DEFAULT_GLM_MAX_SE: f64 = 1.0;
 
+/// Whether a refit's buffer (rows of `nf` features, the target and its
+/// weight) holds a positive target of positive weight, as a Tweedie's
+/// dispersion needs to start; any buffer of another family.
+fn holds_positive(cfg: &GlmCfg, rows: &[f64], nf: usize) -> bool {
+    cfg.family != GlmFamily::Tweedie
+        || rows
+            .chunks_exact(nf + 2)
+            .any(|r| r[nf] > 0.0 && r[nf + 1] > 0.0)
+}
+
 /// The numbers a target's dispersion keeps under the gate: `[S_D, W, S_P,
 /// W_P]` ([`Glm::age_dispersion`]).
 const DISPERSION_SUMS: usize = 4;
@@ -2561,14 +2600,17 @@ impl Glm {
     /// precise, `S_P ← λ S_P + w r̃²`, `W_P ← λ W_P + w`, `r̃² = (y − μ̂)² /
     /// (V(μ̂)(1 + h))`. `add` is `(w, d̃, r̃², precise)`; a row with none
     /// (weight 0, a null target, a fit that gives no mean) only ages them.
-    fn age_dispersion(&mut self, j: usize, lam: f64, add: Option<(f64, f64, f64, bool)>) {
+    fn age_dispersion(&mut self, j: usize, lam: f64, add: Option<(f64, f64, f64, bool, f64)>) {
         let d = &mut self.dispersion[DISPERSION_SUMS * j..DISPERSION_SUMS * (j + 1)];
         if lam != 1.0 {
             d.iter_mut().for_each(|v| *v *= lam);
         }
-        if let Some((w, dev, r2, precise)) = add {
-            d[0] += w * dev;
-            d[1] += w;
+        // The family's sums weigh the row by the noise's share of its
+        // predictive variance, `k = 1/(1 + h)`: a row whose variance is
+        // mostly the fit's own error says that little about the noise.
+        if let Some((w, dev, r2, precise, k)) = add {
+            d[0] += w * k * dev;
+            d[1] += w * k;
             if precise {
                 d[2] += w * r2;
                 d[3] += w;
@@ -2582,7 +2624,10 @@ impl Glm {
     /// `G` and `β` are handed over. Not where the family's dispersion is 1,
     /// nor where the fit leaves no degree of freedom (the sums then keep the
     /// rows' recursive residuals).
-    fn seed_dispersion(&mut self, j: usize, deviance: f64, pearson: f64, df: f64) {
+    fn seed_dispersion(&mut self, j: usize, deviance: f64, pearson: f64, df: f64, positive: bool) {
+        if !positive {
+            return;
+        }
         if let Some(d) = self
             .dispersion
             .get_mut(DISPERSION_SUMS * j..DISPERSION_SUMS * (j + 1))
@@ -3308,6 +3353,7 @@ impl Glm {
             #[cfg(test)]
             let owned = owned && !self.work.unowned_commit;
             let installed = commit || 2.0 * edf_alone >= edf;
+            let positive = holds_positive(&self.cfg, &self.refit[j].rows, nf);
             let commit = commit && !owned;
             if installed {
                 self.gram[j] = g;
@@ -3321,7 +3367,7 @@ impl Glm {
                 r.rows = Vec::new();
                 r.done = true;
                 r.passes = passes;
-                self.seed_dispersion(j, deviance, pearson, w_sum - edf);
+                self.seed_dispersion(j, deviance, pearson, w_sum - edf, positive);
             }
             return;
         }
@@ -3374,7 +3420,8 @@ impl Glm {
                     let pen = buffer_penalties(&self.cfg, &rows, nf);
                     let w = &mut self.work;
                     if let Some(edf) = edf_of(&self.gram[j], &pen, k, &mut w.l, &mut w.d) {
-                        self.seed_dispersion(j, deviance, pearson, w_sum - edf);
+                        let positive = holds_positive(&self.cfg, &rows, nf);
+                        self.seed_dispersion(j, deviance, pearson, w_sum - edf, positive);
                     }
                 }
                 if let Some(valid) = self.work.l_valid.get_mut(j) {
@@ -4249,8 +4296,15 @@ impl OnlineModel for Glm {
                     // Pearson's sums take the row only where the fit at it
                     // was precise, a condition known before its target.
                     let precise = dr.is_some_and(|(_, bound)| bound * s2 <= ADAPTIVE_H_CUT);
-                    if r2.is_finite() && dev.is_finite() {
-                        add = Some((weight, dev.max(0.0), r2, precise));
+                    // A Tweedie's dispersion is not identified by zeros
+                    // alone: they fix `μ^(2−p)/φ`, not `φ`, and their
+                    // deviance falls to 0 as the fit follows them down. Its
+                    // sums start at its first positive target.
+                    let starts = !(fam.family == GlmFamily::Tweedie
+                        && t <= 0.0
+                        && self.dispersion[DISPERSION_SUMS * j + 1] == 0.0);
+                    if r2.is_finite() && dev.is_finite() && starts {
+                        add = Some((weight, dev.max(0.0), r2, precise, one_h.recip()));
                     }
                 }
                 self.age_dispersion(j, lam, add);
