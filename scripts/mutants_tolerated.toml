@@ -1183,3 +1183,23 @@ mutation = "replace > with >="
 line_has = ".is_some_and(|age| age > STALE_AFTER);"
 kind = "tie"
 why = """the two part only for a file whose age is exactly a week, read against `now` taken inside the call: no file can be made exactly that old to the nanosecond at the moment of the read"""
+
+# t_as_normal's far-tail survivors (CI mutants pass at 2bfd8cc2a, PLAN 596).
+
+[[tolerated]]
+file = "crates/rheon-core/src/breaks/pit.rs"
+function = "t_as_normal"
+mutation = "replace < with <="
+line_has = "let tail = if x2 < nu && nu < 5e5 {"
+columns = [22]
+kind = "tie"
+why = """the two part only where `x² == ν` exactly, which sends the row to the Student's `t` tail instead of the central-mass pair; both arms are the same function there (`y = ½`), and the eight exact ties `x = √ν` for `ν` from 4 to 250,000 read the same bits under either"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/breaks/pit.rs"
+function = "t_as_normal"
+mutation = "replace > with >="
+line_has = "} else if nu >= 5e5 && 128.0 * x2 * x2 > nu && x2.is_finite() {"
+columns = [44]
+kind = "tie"
+why = """the two part only where `128 x⁴ == ν` exactly, as at `ν = 524288`, `x = 8`, where the Student's `t` tail and the incomplete beta each hold `z` to the rounding (6e-15 and 1.4e-15 of it against mpmath): a tie of two continuous statistics, whose arms agree to the computation's own error"""

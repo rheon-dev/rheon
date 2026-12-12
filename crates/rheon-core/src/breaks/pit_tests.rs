@@ -783,3 +783,40 @@ fn the_transform_is_mpmaths_on_both_sides_of_each_cut() {
         }
     }
 }
+
+/// The three arms of `t_as_normal` at and beyond `ν = 5·10⁵`, each held to
+/// 60-digit mpmath (`Φ⁻¹` of the incomplete beta's tail, `erfinv` at 400
+/// digits) to 1e-14 of `z`, at points where the neighbouring arm is worse by
+/// 1e-13 or more: the `1 / ν` expansion's third term (a sign flip moves
+/// `z` by 6e-14 to 2.5e-13), the incomplete beta's central form against
+/// the Student's `t` tail just below `ν = 5·10⁵` and at it, and the
+/// `x⁴ ≤ ν / 128` switch, whose neighbour (the beta over `ν` too small)
+/// reads `(1e6, 5)` 8e-13 off.
+#[test]
+fn the_far_tail_arms_hold_to_mpmath_each_side_of_their_switches() {
+    // (nu, x, z): mpmath 1.3.0 `betainc` regularized, `erfinv`, dps 400.
+    const REF: &[(f64, f64, f64)] = &[
+        // The expansion (`x² ≤ 2e-5 ν`, `ν ≥ 5e5`): its `3 / (96 ν²)` term.
+        (500000.0, 1.0, 0.999999000001),
+        (500000.0, 3.0, 2.9999850001409984),
+        (1000000.0, 1.0, 0.99999950000025),
+        (1000000.0, 3.0, 2.99999250003525),
+        // Just past it, `x² > 10` at `ν = 5e5`: the Student's `t` tail.
+        (500000.0, 3.4, 3.399978648259631),
+        (500000.0, 4.0, 3.9999660005764874),
+        (500000.0, 5.0, 4.999935001734942),
+        // `x⁴ ≤ ν / 128` beyond the expansion: not the incomplete beta.
+        (1000000.0, 5.0, 4.999967500433743),
+    ];
+    for &(nu, x, want) in REF {
+        for sign in [1.0, -1.0] {
+            let got = t_as_normal(sign * x, nu);
+            let err = (got - sign * want).abs() / want;
+            assert!(
+                err <= 1e-14,
+                "nu {nu} x {}: {got} vs {want}, {err:e}",
+                sign * x
+            );
+        }
+    }
+}
