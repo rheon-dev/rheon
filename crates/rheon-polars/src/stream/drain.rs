@@ -270,6 +270,7 @@ impl Stream {
             rows: &[],
             pre: &[],
             post: &[],
+            stale: &[],
         });
 
         let inherited = self.inherited(spec);

@@ -4377,7 +4377,7 @@ fn run_instance(
         // that row's to learn with once it is scored.
         let post_row = prior_in.and_then(|pv| {
             if learn && held_prior > 0 && !plan.direct() {
-                return Some(released[plan.pending].own_prior(held_prior));
+                return released[plan.pending].own_prior(held_prior);
             }
             let pri = if emit { ri } else { plan.drift_ri };
             if learn && pri != usize::MAX {

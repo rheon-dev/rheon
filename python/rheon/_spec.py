@@ -1710,9 +1710,11 @@ def ewridge(
           would change with where the chunks break. Under ``embargo``,
           ``label_clock`` or a formula target, a row held until its label is
           known keeps its own value, and is learned with it at its release,
-          not with the releasing row's. So a value that holds a row's target
-          reaches no prediction before that target is known. A held row
-          keeps 8 bytes for each of the value's floats.
+          not with the releasing row's. It holds earlier rows' targets
+          too, so under a ``label_clock`` it is applied only where no
+          earlier row of any group has a later label time; other rows keep
+          the prior in place. No value reaches a prediction before its
+          targets are known. A held row keeps 8 bytes a float of it.
 
         Default none, which shrinks toward zero.
     ``session_shrink``
