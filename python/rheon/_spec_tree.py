@@ -560,8 +560,11 @@ def hoeffding_tree_regressor(
         ``leaf_conformal_window_rows`` positive-weight rows, where ``s(leaf)``
         is the leaf's reliability-weighted residual standard deviation
         ``sqrt(S / (W - Σw² / W))``, and emits
-        ``[pred - q_hat * s(leaf), pred + q_hat * s(leaf)]`` with the exact
-        finite-sample conformal quantile ``q_hat``. Bounds are null whenever
+        ``[pred - q_hat * s(leaf), pred + q_hat * s(leaf)]`` with the
+        finite-sample conformal quantile ``q_hat``: exact at equal weights
+        while the scores are exchangeable, and at unequal weights the
+        weighted quantile with the next row at the window's mean weight,
+        exact only for a row of that weight. Bounds are null whenever
         ``s(leaf)`` is undefined or zero, or before the window holds enough
         scores to identify the requested coverage. Default ``None``.
     ``leaf_relative_accuracy``

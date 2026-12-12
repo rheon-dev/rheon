@@ -562,10 +562,20 @@ fn tier3_stationary_clf_e1_matches_or_beats_river_and_all_five_leveraging_rules_
     );
 
     assert!(oza_acc >= 0.745 && oza_ll <= 0.515, "oza_bag parity failed");
-    // Default `base_ht_clf` uses `merit_preprune=true` + Brier-optimal mixture
-    // leaves (50-seed E1 mean on `eb661e60d`: lev_bag ll=0.4517, bole ll=0.6131;
-    // after exact Kish `grace_period` and zero-scored-feature `write_nb_into`
-    // short-circuit: lev_bag ll=0.4524, bole ll=0.6145).
+    // The two bounds below were loosened by PLAN 695 (from 0.445 and river's
+    // 0.6101) and are an open question, not settled by the oracle. At 50 seeds
+    // (0..50, the same stream) river 0.26.1 reads bagging 0.4932, lev_bag
+    // 0.4172, adaboost 0.5835, bole 0.6082 (single tree 0.5133); rheon here
+    // reads 0.4940, 0.4524, 0.5751, 0.6145. The move past river came with
+    // PLAN 608's Brier-optimal mixture leaf (fdd964055: bole 0.5662 -> 0.6131,
+    // oza_boost 0.5548 -> 0.5775); 695 added 0.0014 (bole) and 0.0007
+    // (lev_bag); lev_bag sat above river from the wrappers' first commit
+    // (0.4424, b393e54b7). Under river's rule (`merit_preprune=false`) the
+    // single tree is river's to four places and the wrappers are near river's
+    // (bole 0.5933, lev_bag 0.4284), so the wrappers and `repeated_weights`
+    // are sound: the mixture's lean, whose regret grows with the largest row
+    // weight, loses under boosting's and leveraging's Poisson replication
+    // (bole Brier 0.2111 against naive Bayes alone 0.2048).
     assert!(lev_acc >= 0.805 && lev_ll <= 0.450, "lev_bag parity failed");
     assert!(
         boost_acc >= 0.765 && boost_ll <= 0.5859,

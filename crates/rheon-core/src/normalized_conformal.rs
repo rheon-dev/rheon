@@ -10,11 +10,21 @@
 //!   `k = ceil((n + 1) * coverage)`, returning `R_{(k)}` when `k <= n` and
 //!   withholding (`None`) when `k > n` (the exact finite-sample validity
 //!   condition `coverage * (n + 1) <= n`).
-//! - At unequal weights (Tibshirani et al. 2019 weighted conformal quantile
-//!   with test-point mass `w_bar = W / n`, the window's mean weight): withholds
-//!   when `coverage * (n + 1) > n`, otherwise returns the smallest sorted score
-//!   `R_{(j)}` whose cumulative weight satisfies
+//! - At unequal weights (Tibshirani et al. 2019's weighted conformal quantile,
+//!   with the next row given the window's mean weight `w_bar = W / n` in place
+//!   of its own): withholds when `coverage * (n + 1) > n`, otherwise returns
+//!   the smallest sorted score `R_{(j)}` whose cumulative weight satisfies
 //!   `n * sum_{i <= j} w_{(i)} >= coverage * (n + 1) * W`.
+//!
+//! The guarantee. At equal weights the coverage is at least `coverage` in
+//! finite samples, exactly, whenever the window's scores and the next row's
+//! are exchangeable (an online model's residuals are so only approximately,
+//! as it learns between them). At unequal weights it is the weighted
+//! empirical quantile with the next row's mass set to the mean: Tibshirani
+//! et al.'s form for a row of the mean weight, and no exact finite-sample
+//! guarantee for others. The mean is chosen so that the interval does not
+//! depend on the row's own weight, which a prediction does not read, and so
+//! that multiplying every weight by a constant moves no bound.
 //!
 //! The prediction interval at a query row with prediction `pred` and local scale
 //! `s > 0` is `[pred - q_hat * s, pred + q_hat * s]`.
@@ -320,9 +330,10 @@ impl NormalizedConformal {
         self.push(score, weight);
     }
 
-    /// Exact finite-sample conformal quantile `q_hat(coverage)` of the stored
-    /// normalized scores, or `None` when the window holds too few scores to
-    /// identify `coverage` (`coverage * (n + 1) > n`).
+    /// Finite-sample conformal quantile `q_hat(coverage)` of the stored
+    /// normalized scores (exact at equal weights; the next row at the mean
+    /// weight otherwise, as the module docs state), or `None` when the window
+    /// holds too few scores to identify `coverage` (`coverage * (n + 1) > n`).
     pub fn quantile(&self, coverage: f64) -> Option<f64> {
         if !(coverage.is_finite() && coverage > 0.0 && coverage < 1.0) || self.sorted.is_empty() {
             return None;
