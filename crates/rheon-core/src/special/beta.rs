@@ -104,29 +104,36 @@ fn ln_front(a: f64, b: f64, x: f64, y: f64) -> f64 {
 /// `exp(b ln(1 − x))` below `x = ½`, where `1 − x` is not exact). The log
 /// form's sum carries an absolute rounding of `a |ln x| · ε`, which `exp`
 /// turns into a relative error of that many ulps.
-fn front(a: f64, b: f64, x: f64, y: f64) -> f64 {
+fn front(a: f64, b: f64, x: f64, y: f64, inv_b: f64) -> f64 {
     let px = libm::pow(x, a);
     let py = if x >= 0.5 {
         libm::pow(y, b)
     } else {
         exp(b * libm::log1p(-x))
     };
-    // 1/B from the `libm` crate's Γ for small arguments, else from
-    // [`ln_beta`], which is accurate to an ε or two there while the ratio
-    // of two large Γ values is not.
-    let mut inv_b = if a + b <= 20.0 {
-        libm::tgamma(a + b) / libm::tgamma(a) / libm::tgamma(b)
-    } else {
-        0.0
-    };
-    if !inv_b.is_normal() {
-        inv_b = exp(-ln_beta(a, b));
-    }
     let v = px * py * inv_b;
     if px.is_normal() && py.is_normal() && v.is_normal() {
         return v;
     }
     exp(ln_front(a, b, x, y))
+}
+
+/// `1 / B(a, b)` as [`front`] reads it: from the `libm` crate's `Γ` for
+/// small arguments, else from [`ln_beta`], which is accurate to an ε or two
+/// there while the ratio of two large `Γ` values is not. It depends on `a`
+/// and `b` alone, so a caller that reads many `x` at one pair forms it once
+/// ([`BetaPair`]).
+fn inv_beta(a: f64, b: f64) -> f64 {
+    let inv_b = if a + b <= 20.0 {
+        libm::tgamma(a + b) / libm::tgamma(a) / libm::tgamma(b)
+    } else {
+        0.0
+    };
+    if inv_b.is_normal() {
+        inv_b
+    } else {
+        exp(-ln_beta(a, b))
+    }
 }
 
 /// The continued fraction of `I_x(a, b)`, used where
@@ -192,6 +199,11 @@ pub(crate) fn ln_beta_inc_far(a: f64, b: f64, ln_x: f64, ln_y: f64) -> f64 {
 
 /// `(I_x(a, b), 1 − I_x(a, b))`, with `y = 1 − x`.
 fn beta_pair(a: f64, b: f64, x: f64, y: f64) -> (f64, f64) {
+    beta_pair_at(a, b, x, y, || inv_beta(a, b))
+}
+
+/// [`beta_pair`] with `1 / B(a, b)` from `inv_b`, called at most once.
+fn beta_pair_at(a: f64, b: f64, x: f64, y: f64, inv_b: impl FnOnce() -> f64) -> (f64, f64) {
     if a.is_nan() || b.is_nan() || x.is_nan() || a < 0.0 || b < 0.0 || !(0.0..=1.0).contains(&x) {
         return (f64::NAN, f64::NAN);
     }
@@ -215,7 +227,7 @@ fn beta_pair(a: f64, b: f64, x: f64, y: f64) -> (f64, f64) {
     if y == 0.0 {
         return (1.0, 0.0);
     }
-    let front = front(a, b, x, y);
+    let front = front(a, b, x, y, inv_b());
     if x * (a + b + 2.0) < a + 1.0 {
         let i = front * beta_cf(a, b, x) / a;
         (i, 1.0 - i)
@@ -237,6 +249,48 @@ pub fn betainc(a: f64, b: f64, x: f64) -> f64 {
 /// `x` near 1, `I_{1−x}(b, a)` read with `1 − x` exact is the better call.
 pub fn beta_inc_c(a: f64, b: f64, x: f64) -> f64 {
     beta_pair(a, b, x, 1.0 - x).1
+}
+
+/// The regularized incomplete beta function at one pair `(a, b)` and many
+/// `x`: [`betainc`] and [`beta_inc_c`] to the bit, with `1 / B(a, b)`
+/// formed once, at the first read that needs it, rather than at each read.
+#[derive(Debug, Clone, Copy)]
+pub struct BetaPair {
+    a: f64,
+    b: f64,
+    inv_b: Option<f64>,
+}
+
+impl BetaPair {
+    /// The pair `(a, b)`; nothing is formed yet.
+    pub fn new(a: f64, b: f64) -> Self {
+        Self { a, b, inv_b: None }
+    }
+
+    /// The pair `(a, b)` with `1 / B(a, b)` given, formed by the caller.
+    pub fn with_inv(a: f64, b: f64, inv_b: f64) -> Self {
+        Self {
+            a,
+            b,
+            inv_b: Some(inv_b),
+        }
+    }
+
+    /// `1 / B(a, b)`, formed once.
+    pub fn inv(&mut self) -> f64 {
+        let (a, b) = (self.a, self.b);
+        *self.inv_b.get_or_insert_with(|| inv_beta(a, b))
+    }
+
+    /// `(I_x(a, b), 1 − I_x(a, b))`, [`betainc`]'s and [`beta_inc_c`]'s
+    /// values to the bit.
+    pub fn pair(&mut self, x: f64) -> (f64, f64) {
+        let (a, b) = (self.a, self.b);
+        let cached = &mut self.inv_b;
+        beta_pair_at(a, b, x, 1.0 - x, || {
+            *cached.get_or_insert_with(|| inv_beta(a, b))
+        })
+    }
 }
 
 /// The inverse of [`betainc`] in `x`: the `x` in `[0, 1]` with

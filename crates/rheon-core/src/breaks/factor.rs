@@ -1,7 +1,8 @@
 //! The long-run factor the breaks read under a horizon: the ratio of the
 //! CUSUM's terms' long-run variance to their short-run one, kept at four
-//! times the breaks' memory, of the terms less their projection on the
-//! CUSUM's own weights, and read through its own degrees of freedom.
+//! times the breaks' memory, of the terms less their least squares on a
+//! level and the CUSUM's own weights, and read through its own degrees of
+//! freedom.
 //!
 //! **Why each part.** A target that looks ahead shares its shocks between
 //! rows, so a sum of the residuals' terms has the long-run variance, `f`
@@ -22,10 +23,15 @@
 //! 2. *The pair sums kept at four times the memory* ([`super::slow_factor`]),
 //!    the ring aged at the breaks' own: the factor has four times the
 //!    degrees of freedom, and a break's rows weigh a quarter as much in it.
-//! 3. *The terms less their projection on the CUSUM's weights*, `e = t − ω
-//!    Z / S2`: uncorrelated with the CUSUM under the null, so the factor is
-//!    independent of the statistic it divides, and a shift no longer counts
-//!    as autocorrelation. Its exact null mean `φ` is divided out.
+//! 3. *The terms less their least squares on `(1, ω)` at the weights `ω`*,
+//!    `ω` the CUSUM's present weights: `e = t − b0 − b1 ω`. Uncorrelated
+//!    with the CUSUM under the null (`Cov(e, Σ ω t) = 0`), so the factor is
+//!    independent of the statistic it divides, and neither a level nor the
+//!    CUSUM's own profile counts as autocorrelation: a shift that stands
+//!    stops reading as one once the fit has seen it (at a memory of 20 rows
+//!    and 20 lags, a 1-sd shift was held past 3 on 68% of the rows 100 to
+//!    300 after it, against none with the weights alone). Its exact null
+//!    mean `φ` is divided out.
 //! 4. *The statistic read through the factor's own degrees of freedom*, `ν`
 //!    the Kish size of the kernel's pair sum (the fixed-`b` correction with
 //!    bounded state): `cusum` through Student's `t` at `ν`, `break_wald`
@@ -38,40 +44,63 @@
 //! t_s` and present weight `ω_s`, both aged at the step's decay `λ`. `K_s` is
 //! Bartlett's weight, `1 − l / (L + 1)` at lag `l` or `max(0, 1 − dt / B)`
 //! on the clock. A row of weight `w` and term `t` folds, after the step's
-//! decay:
+//! decay (each sum's decay a step in brackets):
 //!
 //! ```text
-//! v = Σ_s K_s u_s     c = Σ_s K_s ω_s²     q = Σ_s K_s² ω_s²     u = w t
+//! v = Σ K u_s   c1 = Σ K ω_s   c = Σ K ω_s²   c3 = Σ K ω_s³   q = Σ K² ω_s²   u = w t
 //!
-//! sum           a step's decay        sum               a step's decay
-//! G += u²       λ^(1/2)               H += w² u         λ^(3/2)
-//! B += u v      λ^(1/2)               X += w² v + u c   λ^(3/2)
-//! N += w²       λ^(1/2)               D += w⁴           λ^(5/2)
-//! Q += w² q     λ                     Y += w² c         λ^(5/2)
+//! a group's                                   a channel's
+//! N   += w²              (λ^½)                G  += u²            (λ^½)
+//! Q   += w² q            (λ)                  B  += u v           (λ^½)
+//! D   += w⁴              (λ^(5/2))            H  += w² u          (λ^(3/2))
+//! Y   += w² c            (λ^(5/2))            X  += w² v + u c    (λ^(3/2))
+//! S1  += w, S2 += w², S3 += w³, S4 += w⁴      Z  += u             (λ)
+//!                        (λ, λ², λ³, λ⁴)      U  += w u           (λ²)
+//! N1  += w³              (λ^(3/2))            H0 += w u           (λ^½)
+//! D3  += w⁵              (λ^(7/2))            X0 += u c1 + w v    (λ^½)
+//! Y00 += w c1            (λ^½)
+//! Y01 += w² c1 + w c     (λ^(3/2))
+//! Y02 += w³ c1 + w c3    (λ^(5/2))
+//! Y12 += w³ c + w² c3    (λ^(7/2))
 //! ```
 //!
-//! and is read, with `Z = Σ ω t` and `S2 = Σ ω²` the CUSUM's own sums:
+//! and is read:
 //!
 //! ```text
-//! β  = Z / S2
-//! Ge = G − 2 β H + β² D              (the centred terms' lag 0)
-//! Be = B − β X + β² Y                (their kernel-weighted pairs)
-//! φ  = 1 − 2 Y / (S2 N − D)          (the centred ratio's exact null mean)
+//! Δ  = S1 S3 − S2²
+//! b0 = (S3 Z − S2 U) / Δ             b1 = (S1 U − S2 Z) / Δ
+//! Ge = G − 2 (b0 H0 + b1 H) + b0² N + 2 b0 b1 N1 + b1² D     (the centred lag 0)
+//! Be = B − (b0 X0 + b1 X) + b0² Y00 + b0 b1 Y01 + b1² Y      (their pairs)
+//! C  = [S3 −S2; −S2 S1] / Δ          W = C [S2 S3; S3 S4] C
+//! tr2(K) = (S3 K00 − S2 (K01 + K10) + S1 K11) / Δ            (the trace of C K)
+//! EG = N − 2 tr2([N1 D; D D3])        + W00 N     + 2 W01 N1  + W11 D
+//! EB =   − 2 tr2([Y01 2Y; Y02 Y12])   + 2 W00 Y00 + 2 W01 Y01 + 2 W11 Y
+//! φ  = 1 + EB / EG                   (the centred ratio's exact null mean)
 //! f  = (1 + 2 Be / Ge) / φ           ν = φ N² / (2 Q)
 //! ```
 //!
-//! `E[e_τ e_s] = δ_τs − ω_τ ω_s / S2` for independent unit terms gives `φ`;
-//! at equal weights and no lags `ν` is the classical `n − 1`. The decays
-//! are square roots and products of `λ`, which every platform rounds
-//! alike. Nothing is read where the factor has nothing to be read from: `φ`
-//! not above 0, the centred lag 0 at 0 (one scored term), or `ν` not above
-//! 0. A kernel with no pair in it (`Q = 0`) reads `f = 1` with `ν = ∞`.
+//! With `e = M t`, `M = I − X C X'Ω`, `X = [1, ω]`, `Ω = diag(ω)`, `E0[e'Ae]
+//! = tr A − 2 tr(C X'ΩAX) + tr(C X'AX C X'Ω²X)` for independent unit terms
+//! of any law, which the sums give for the lag 0's weights and the
+//! kernel's: `EG` and `EB`. `W` is `(b0, b1)`'s null covariance. The fit
+//! keeps its own `S1` to `S4`, `Z` and `U`, so it is of the rows its normal
+//! matrix is of after a restart. Where every present weight is equal (one
+//! row, or equal weights with no decay) `Δ` is 0, the two columns are one,
+//! and the projection on `ω` alone is the fit: there, below `Δ = 10⁻¹⁰ S1
+//! S3` ([`COLLINEAR`]), the factor reads `e = t − ω Z / S2` with `φ = 1 − 2
+//! Y / (S2 N − D)`, its own exact null mean; at equal weights and no lags
+//! `ν` is the classical `n − 1`. The decays are square roots and products
+//! of `λ`, which every platform rounds alike. Nothing is read where the
+//! factor has nothing to be read from: `φ` or `EG` not above 0, the centred
+//! lag 0 at 0 (the terms in the fit's span, read below `10⁻¹⁰ G`,
+//! [`RESIDUAL`]), or `ν` not above 0. A kernel with no pair in it (`Q = 0`)
+//! reads `f = 1` with `ν = ∞`.
 //!
 //! **Channels and groups.** The CUSUM's terms `t` (the studentized residual
 //! `z`, or a quantile fit's standardized indicator), the CUSUM of squares'
 //! `z² − 1`, and on a quantile fit `z` again for `break_wald`, each centred
-//! on its own sum (`Z1`, `Z2 − S1`, `Σ ω z`) over its own `S2`. The weight
-//! sums `N`, `Q`, `D`, `Y` are a group's: the rows that carry its terms. One
+//! by its own fit. The weight sums are a group's: the rows that carry its
+//! terms. One
 //! group off a quantile fit (`z` and `z² − 1` fold on the same rows); on
 //! one, the indicators' and the studentized residuals', whose rows can
 //! differ (the first row has an indicator but no spread to studentize by).
@@ -80,10 +109,6 @@
 
 use std::collections::VecDeque;
 
-use crate::special::{chi2_isf, f_sf};
-
-use super::t_as_normal;
-
 /// The CUSUM's terms' channel.
 pub(super) const CH_T: usize = 0;
 /// The CUSUM of squares' `z² − 1`.
@@ -91,10 +116,28 @@ pub(super) const CH_SQ: usize = 1;
 /// On a quantile fit, the studentized residuals' `z`, for `break_wald`.
 pub(super) const CH_Z: usize = 2;
 
-/// The numbers a group keeps: `N`, `Q`, `D`, `Y`.
-pub(super) const GROUP_SUMS: usize = 4;
-/// The numbers a channel keeps: `G`, `B`, `H`, `X`.
-pub(super) const CHANNEL_SUMS: usize = 4;
+/// The numbers a group keeps: `N`, `Q`, `D`, `Y`, then `S1` to `S4`, `N1`,
+/// `D3`, `Y00`, `Y01`, `Y02`, `Y12`.
+pub(super) const GROUP_SUMS: usize = 14;
+/// The numbers a channel keeps: `G`, `B`, `H`, `X`, then `Z`, `U`, `H0`,
+/// `X0`.
+pub(super) const CHANNEL_SUMS: usize = 8;
+
+/// Each group sum's decay a step, as a power of `√λ` (module docs).
+const GROUP_DECAY: [usize; GROUP_SUMS] = [1, 2, 5, 5, 2, 4, 6, 8, 3, 7, 1, 3, 5, 7];
+/// Each channel sum's.
+const CHANNEL_DECAY: [usize; CHANNEL_SUMS] = [1, 1, 3, 3, 2, 4, 1, 1];
+
+/// The cut on `Δ / (S1 S3)` below which the present weights are read as
+/// all equal (module docs): the level-and-weights fit's rounding error is
+/// near `ε` over that ratio, so at `10⁻¹⁰` it is within about `10⁻⁶` of
+/// its value.
+pub(super) const COLLINEAR: f64 = 1e-10;
+
+/// The share of the terms' lag 0 `G` at or below which the centred lag 0
+/// is read as 0: its rounding is a few `ε G`, so `10⁻¹⁰` leaves the
+/// centred terms' ratio good to about `10⁻⁵` at the cut.
+pub(super) const RESIDUAL: f64 = 1e-10;
 
 /// Where each group's weight and each channel's score sit in a ring entry,
 /// and each channel's group.
@@ -137,7 +180,9 @@ pub fn factor_width(indicator: bool) -> usize {
 /// `q` per group.
 pub(super) struct Pass {
     pub v: [f64; 3],
+    pub c1: [f64; 2],
     pub c: [f64; 2],
+    pub c3: [f64; 2],
     pub q: [f64; 2],
 }
 
@@ -145,7 +190,9 @@ impl Pass {
     pub fn new() -> Self {
         Self {
             v: [0.0; 3],
+            c1: [0.0; 2],
             c: [0.0; 2],
+            c3: [0.0; 2],
             q: [0.0; 2],
         }
     }
@@ -154,8 +201,11 @@ impl Pass {
     pub fn add(&mut self, lay: &Layout, k: f64, e: &[f64]) {
         for (g, &at) in lay.groups.iter().enumerate() {
             let om = e[at];
-            self.c[g] += k * om * om;
-            self.q[g] += k * k * om * om;
+            let ko = k * om;
+            self.c1[g] += ko;
+            self.c[g] += ko * om;
+            self.c3[g] += ko * om * om;
+            self.q[g] += k * ko * om;
         }
         for (ch, &at) in lay.channels.iter().enumerate() {
             self.v[ch] += k * e[at];
@@ -165,19 +215,29 @@ impl Pass {
 
 /// Every sum aged by a step of decay `lam`.
 pub(super) fn age(fw: &mut [f64], fs: &mut [f64], lam: f64) {
+    // λ^(j/2) for j = 0..8, from products of λ and its square root.
     let r = lam.sqrt();
-    let (r3, r5) = (lam * r, lam * lam * r);
+    let l2 = lam * lam;
+    let pow = [
+        1.0,
+        r,
+        lam,
+        lam * r,
+        l2,
+        l2 * r,
+        l2 * lam,
+        l2 * lam * r,
+        l2 * l2,
+    ];
     for g in fw.as_chunks_mut::<GROUP_SUMS>().0 {
-        g[0] *= r;
-        g[1] *= lam;
-        g[2] *= r5;
-        g[3] *= r5;
+        for (x, &e) in g.iter_mut().zip(&GROUP_DECAY) {
+            *x *= pow[e];
+        }
     }
     for s in fs.as_chunks_mut::<CHANNEL_SUMS>().0 {
-        s[0] *= r;
-        s[1] *= r;
-        s[2] *= r3;
-        s[3] *= r3;
+        for (x, &e) in s.iter_mut().zip(&CHANNEL_DECAY) {
+            *x *= pow[e];
+        }
     }
 }
 
@@ -188,6 +248,7 @@ pub(super) fn age(fw: &mut [f64], fs: &mut [f64], lam: f64) {
 /// the factor.
 pub(super) fn fold(lay: &Layout, fw: &mut [f64], fs: &mut [f64], e: &[f64], p: &Pass) -> bool {
     let mut w2 = [0.0; 2];
+    let mut w1 = [0.0; 2];
     let mut nw = [0.0; 2 * GROUP_SUMS];
     let nw = &mut nw[..fw.len()];
     nw.copy_from_slice(fw);
@@ -197,12 +258,24 @@ pub(super) fn fold(lay: &Layout, fw: &mut [f64], fs: &mut [f64], e: &[f64], p: &
             continue;
         }
         let ww = w * w;
+        let w3 = ww * w;
         w2[g] = ww;
         let s = &mut nw[g * GROUP_SUMS..(g + 1) * GROUP_SUMS];
         s[0] += ww;
         s[1] += ww * p.q[g];
         s[2] += ww * ww;
         s[3] += ww * p.c[g];
+        s[4] += w;
+        s[5] += ww;
+        s[6] += w3;
+        s[7] += ww * ww;
+        s[8] += w3;
+        s[9] += w3 * ww;
+        s[10] += w * p.c1[g];
+        s[11] += ww * p.c1[g] + w * p.c[g];
+        s[12] += w3 * p.c1[g] + w * p.c3[g];
+        s[13] += w3 * p.c[g] + ww * p.c3[g];
+        w1[g] = w;
     }
     let mut ns = [0.0; 3 * CHANNEL_SUMS];
     let ns = &mut ns[..fs.len()];
@@ -213,11 +286,16 @@ pub(super) fn fold(lay: &Layout, fw: &mut [f64], fs: &mut [f64], e: &[f64], p: &
             continue;
         }
         let u = e[at];
+        let w = w1[g];
         let s = &mut ns[ch * CHANNEL_SUMS..(ch + 1) * CHANNEL_SUMS];
         s[0] += u * u;
         s[1] += u * p.v[ch];
         s[2] += w2[g] * u;
         s[3] += w2[g] * p.v[ch] + u * p.c[g];
+        s[4] += u;
+        s[5] += w * u;
+        s[6] += w * u;
+        s[7] += u * p.c1[g] + w * p.v[ch];
     }
     if !nw.iter().chain(ns.iter()).all(|v| v.is_finite()) {
         return false;
@@ -227,79 +305,76 @@ pub(super) fn fold(lay: &Layout, fw: &mut [f64], fs: &mut [f64], e: &[f64], p: &
     true
 }
 
-/// `(f, ν)` of channel `ch`, its terms' sum `z` and the CUSUM's `S2` of its
-/// rows `s2` (module docs): `None` where the factor has nothing to be read
-/// from.
-pub(super) fn read(
-    lay: &Layout,
-    fw: &[f64],
-    fs: &[f64],
-    ch: usize,
-    z: f64,
-    s2: f64,
-) -> Option<(f64, f64)> {
-    let g = lay.group_of[ch];
-    let (n, q, d, y) = (
-        fw[g * GROUP_SUMS],
-        fw[g * GROUP_SUMS + 1],
-        fw[g * GROUP_SUMS + 2],
-        fw[g * GROUP_SUMS + 3],
-    );
-    let (gg, b, h, x) = (
-        fs[ch * CHANNEL_SUMS],
-        fs[ch * CHANNEL_SUMS + 1],
-        fs[ch * CHANNEL_SUMS + 2],
-        fs[ch * CHANNEL_SUMS + 3],
-    );
-    // Not above 0, or not a number.
-    if s2.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) {
-        return None;
-    }
-    let beta = z / s2;
-    let ge = gg - 2.0 * beta * h + beta * beta * d;
-    let be = b - beta * x + beta * beta * y;
-    let phi = 1.0 - 2.0 * y / (s2 * n - d);
-    let nu = phi * n * n / (2.0 * q);
-    if !(phi > 0.0 && ge > 0.0 && nu > 0.0) {
-        return None;
-    }
-    let f = (1.0 + 2.0 * be / ge) / phi;
+/// `(f, ν)` of channel `ch` (module docs): the terms less their least
+/// squares on `(1, ω)` at the weights `ω`, or, where the present weights
+/// are all equal to within [`COLLINEAR`], less their projection on `ω`
+/// alone. `None` where the factor has nothing to be read from.
+pub(super) fn read(lay: &Layout, fw: &[f64], fs: &[f64], ch: usize) -> Option<(f64, f64)> {
+    let (ratio, phi, nu) = centred(lay, fw, fs, ch)?;
+    let f = ratio / phi;
     // `1 + 2 Be / Ge` is at or above 0 for any terms; a value under 0 is
     // the rounding of one at 0, which has no factor to divide by.
     (f > 0.0 && f.is_finite()).then_some((f, nu))
 }
 
-/// A statistic `x`, `N(0, 1)` given its variance, read through Student's
-/// `t` at the factor's `ν` as a standard normal: `x` itself at `ν = ∞`.
-pub(super) fn through_t(x: f64, nu: f64) -> f64 {
-    if nu == f64::INFINITY {
-        x
-    } else {
-        t_as_normal(x, nu)
+/// `(1 + 2 Be / Ge, φ, ν)` of channel `ch`, [`read`]'s parts.
+pub(super) fn centred(lay: &Layout, fw: &[f64], fs: &[f64], ch: usize) -> Option<(f64, f64, f64)> {
+    let g = lay.group_of[ch];
+    let w: &[f64; GROUP_SUMS] = fw[g * GROUP_SUMS..(g + 1) * GROUP_SUMS].try_into().ok()?;
+    let c: &[f64; CHANNEL_SUMS] = fs[ch * CHANNEL_SUMS..(ch + 1) * CHANNEL_SUMS]
+        .try_into()
+        .ok()?;
+    let [n, q, d, y, s1, s2, s3, s4, n1, d3, y00, y01, y02, y12] = *w;
+    let [gg, b, h, x, z, u, h0, x0] = *c;
+    // Not above 0, or not a number.
+    if s2.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) {
+        return None;
     }
+    let delta = s1 * s3 - s2 * s2;
+    let (ge, be, phi) = if delta > COLLINEAR * (s1 * s3) {
+        // Least squares of the terms on (1, ω) at the weights ω.
+        let b0 = (s3 * z - s2 * u) / delta;
+        let b1 = (s1 * u - s2 * z) / delta;
+        let ge = gg - 2.0 * (b0 * h0 + b1 * h) + b0 * b0 * n + 2.0 * b0 * b1 * n1 + b1 * b1 * d;
+        let be = b - (b0 * x0 + b1 * x) + b0 * b0 * y00 + b0 * b1 * y01 + b1 * b1 * y;
+        // C = [S3 −S2; −S2 S1] / Δ, W = C V C with V = [S2 S3; S3 S4]:
+        // the null covariance of (b0, b1). tr2(K) is the trace of C K.
+        let (c00, c01, c11) = (s3 / delta, -s2 / delta, s1 / delta);
+        let (cv00, cv01) = (c00 * s2 + c01 * s3, c00 * s3 + c01 * s4);
+        let (cv10, cv11) = (c01 * s2 + c11 * s3, c01 * s3 + c11 * s4);
+        let w00 = cv00 * c00 + cv01 * c01;
+        let w01 = cv00 * c01 + cv01 * c11;
+        let w11 = cv10 * c01 + cv11 * c11;
+        let tr2 = |k00: f64, k01: f64, k10: f64, k11: f64| {
+            (s3 * k00 - s2 * (k01 + k10) + s1 * k11) / delta
+        };
+        let eg = n - 2.0 * tr2(n1, d, d, d3) + w00 * n + 2.0 * w01 * n1 + w11 * d;
+        let eb =
+            -2.0 * tr2(y01, 2.0 * y, y02, y12) + 2.0 * w00 * y00 + 2.0 * w01 * y01 + 2.0 * w11 * y;
+        if eg.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) {
+            return None;
+        }
+        (ge, be, 1.0 + eb / eg)
+    } else {
+        // Every present weight equal: the two columns are one, and the
+        // projection on ω alone is the fit.
+        let beta = z / s2;
+        let ge = gg - 2.0 * beta * h + beta * beta * d;
+        let be = b - beta * x + beta * beta * y;
+        (ge, be, 1.0 - 2.0 * y / (s2 * n - d))
+    };
+    let nu = phi * n * n / (2.0 * q);
+    // The centred lag 0 is `G` less the fitted part's; where the terms lie
+    // in the fit's span (a run of equal indicators) it is 0 but for the
+    // rounding of that difference, about `ε G`, and is read as 0.
+    if !(phi > 0.0 && ge > RESIDUAL * gg && nu > 0.0) {
+        return None;
+    }
+    Some((1.0 + 2.0 * be / ge, phi, nu))
 }
 
-/// A Wald statistic `w` over `k` coefficients, `chi2(k)` given its
-/// long-run factor, read through `F(k, ν)` at the factor's degrees of
-/// freedom `ν` and mapped onto `chi2(k)`'s scale, so its null and its
-/// thresholds stay `chi2(k)`'s: `chi2_k⁻¹(F_{k,ν}(w / k))` by the upper
-/// tails. `w` itself at `ν = ∞`. A tail below the smallest normal double
-/// reads as that tail, `chi2(k)`'s value past every threshold (about 1,400
-/// at `k = 1`). `None` for a `w` that is not a number or a `k` of 0.
-pub fn wald_on_chi2(w: f64, k: usize, nu: f64) -> Option<f64> {
-    if w.is_nan() || k == 0 || nu.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) {
-        return None;
-    }
-    if nu == f64::INFINITY {
-        return Some(w);
-    }
-    let kf = k as f64;
-    let sf = f_sf(w / kf, kf, nu);
-    if sf.is_nan() {
-        return None;
-    }
-    Some(chi2_isf(sf.max(f64::MIN_POSITIVE), kf))
-}
+pub(super) use super::read::through_t;
+pub use super::read::wald_on_chi2;
 
 /// The rows form's ring: `L` entries of `width`, newest first, flattened.
 pub(super) fn rows_pass(lay: &Layout, ring: &VecDeque<f64>, lags: usize) -> Pass {

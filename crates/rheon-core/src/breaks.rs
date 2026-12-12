@@ -108,6 +108,7 @@ mod factor_tests;
 mod pit;
 #[cfg(test)]
 mod pit_tests;
+mod read;
 
 pub use factor::{factor_width, wald_on_chi2};
 pub use pit::{shrunk_excess, slow_kish, t_as_normal};
@@ -540,7 +541,7 @@ impl Breaks {
     /// the indicators'. `None` without a horizon, and where the factor has
     /// nothing to be read from.
     pub fn long_run(&self) -> Option<(f64, f64)> {
-        self.factor_of(factor::CH_T, self.z1, self.cusum_s2())
+        self.factor_of(factor::CH_T)
     }
 
     /// The studentized residuals' long-run factor and its degrees of
@@ -557,15 +558,15 @@ impl Breaks {
         if !self.indicator {
             return self.long_run();
         }
-        self.factor_of(factor::CH_Z, self.zz?, self.s2)
+        self.factor_of(factor::CH_Z)
     }
 
-    fn factor_of(&self, ch: usize, z: f64, s2: f64) -> Option<(f64, f64)> {
+    fn factor_of(&self, ch: usize) -> Option<(f64, f64)> {
         if self.fw.is_empty() {
             return None;
         }
         let lay = factor::layout(self.indicator);
-        factor::read(&lay, &self.fw, &self.fs, ch, z, s2)
+        factor::read(&lay, &self.fw, &self.fs, ch)
     }
 
     /// `Z1 / sqrt(r · S2)`, `r` the windowed null's share of the plain
@@ -602,7 +603,7 @@ impl Breaks {
             let var = r * (excess * self.s2);
             return (excess > 0.0 && var > 0.0).then(|| (self.z2 - self.s1) / var.sqrt());
         }
-        let (f, nu) = self.factor_of(factor::CH_SQ, self.z2 - self.s1, self.s2)?;
+        let (f, nu) = self.factor_of(factor::CH_SQ)?;
         let var = r * excess * self.s2 * f;
         (excess > 0.0 && var > 0.0).then(|| factor::through_t((self.z2 - self.s1) / var.sqrt(), nu))
     }
@@ -3350,8 +3351,8 @@ mod tests {
             fed.push(b);
         }
         let quantile = fed.pop().unwrap();
-        assert_eq!(quantile.fw.len(), 8);
-        assert_eq!(quantile.fs.len(), 12);
+        assert_eq!(quantile.fw.len(), 28);
+        assert_eq!(quantile.fs.len(), 24);
         assert_eq!(quantile.fring.len(), 15);
         let bad = |edit: fn(&mut Breaks)| {
             let mut c = quantile.clone();

@@ -233,13 +233,15 @@ def _size(cusum: np.ndarray, rows: slice) -> tuple[float, float]:
 
 
 #: Fable's rows-form cells, memory / lags / true factor, and the recommended
-#: form's share of steady rows past 1.96 (``size.log``; ANSWERS-6's table).
+#: form's share of steady rows past 1.96 (``size.log``; ANSWERS-6's table),
+#: the cells with no overlap at ANSWERS-7's level-centred figures (100,000 to
+#: 400,000 independent streams).
 ROWS_SIZE = [
-    (9, 4, 1, 4.4),
-    (20, 4, 1, 5.0),
-    (20, 20, 1, 3.8),
-    (50, 10, 1, 4.8),
-    (200, 20, 1, 5.3),
+    (9, 4, 1, 4.87),
+    (20, 4, 1, 4.96),
+    (20, 20, 1, 4.56),
+    (50, 10, 1, 5.00),
+    (200, 20, 1, 4.93),
     (20, 4, 2, 6.0),
     (200, 4, 2, 6.3),
     (20, 20, 2, 4.2),
@@ -248,10 +250,14 @@ ROWS_SIZE = [
 ]
 
 #: The clock form's cells, half-life / look-ahead declared / true, and the
-#: recommended form's share past 1.96 (``clock_size.log``).
+#: recommended form's share past 1.96 (``clock_size.log``). Fable's replica
+#: centred on the weights alone; centred on the level as well the short
+#: memory under many lags reads nearer 5%, as on the rows form (20/20/1:
+#: 3.8% to 4.56%), so 20/10/0 is held at the bank's level-form figure (4.5%,
+#: 1,500 streams; 3.4% before).
 CLOCK_SIZE = [
     (20, 2, 0, 4.6),
-    (20, 10, 0, 3.4),
+    (20, 10, 0, 4.5),
     (200, 10, 0, 5.5),
     (20, 2, 1, 4.9),
     (200, 2, 2, 6.5),
@@ -324,8 +330,8 @@ def first_passage(
 #: cell read 7.6% and 6.7%), and the engine's own streams carry as much
 #: again, so a cell may part from it by 1 point at the short memories and 1.5
 #: at 200.
-HELD_ROWS = [(20, 4, 1, 5.0), (20, 20, 1, 3.8), (20, 4, 2, 6.0), (200, 4, 2, 6.3)]
-HELD_CLOCK = [(20, 2, 0, 4.6), (20, 10, 0, 3.4), (20, 2, 1, 4.9)]
+HELD_ROWS = [(20, 4, 1, 4.96), (20, 20, 1, 4.56), (20, 4, 2, 6.0), (200, 4, 2, 6.3)]
+HELD_CLOCK = [(20, 2, 0, 4.6), (20, 10, 0, 4.5), (20, 2, 1, 4.9)]
 
 
 @pytest.mark.extended(reason="2,000 simulated streams a cell through the bank")
@@ -348,12 +354,14 @@ def test_the_clock_forms_size_is_fables(h, declared, true, fable):
 @pytest.mark.extended(reason="400 simulated streams a shift through the bank")
 def test_a_shift_passes_3_as_in_fables_replica():
     """Memory 20 under 20 lags, where the old factor never passed: a 1 sd
-    shift passes 3 within 100 rows in 74% of Fable's streams (median row
-    34), a 2 sd one in 79% (22); the old form, 2 to 3%."""
+    shift passes 3 within 100 rows in 86% of Fable's streams (median row
+    29) with the terms centred on the level and the weights (74%, 34 on
+    the weights alone), and here in 84% (27) and a 2 sd one in 87% (20);
+    the old form, 2 to 3%."""
     share, median = first_passage(20, 20, 1, 1.0, seed=6892)
-    assert 0.64 <= share <= 0.84 and 24 <= median <= 46, (share, median)
+    assert 0.76 <= share <= 0.96 and 19 <= median <= 39, (share, median)
     share, median = first_passage(20, 20, 1, 2.0, seed=6893)
-    assert 0.69 <= share <= 0.89 and 14 <= median <= 30, (share, median)
+    assert 0.77 <= share <= 0.97 and 12 <= median <= 28, (share, median)
 
 
 def _guard_outputs() -> list[dict[str, np.ndarray]]:

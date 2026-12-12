@@ -23,44 +23,121 @@ pub(super) struct Row {
     pub stamp: f64,
 }
 
-/// The rows a channel's group folds.
-fn group_of(indicator: bool, ch: usize) -> usize {
-    usize::from(indicator && ch != CH_T)
+/// `E0[e' A e]` for independent unit terms, `e = M t` with `M = I − X C
+/// X' diag(m)` and `C = (X' diag(m) X)⁻¹`, `X` the columns `cols`: `tr A −
+/// 2 tr(C X' diag(m) A X) + tr(C X' A X C X' diag(m²) X)`, each matrix
+/// formed by loops over the rows and the pairs, `A` given by its diagonal
+/// `diag` and its pairs `(τ, s, a)` (at both `(τ, s)` and `(s, τ)`).
+fn null_mean(diag: &[f64], pairs: &[(usize, usize, f64)], cols: &[Vec<f64>], m: &[f64]) -> f64 {
+    let quad = |x: &[f64], y: &[f64]| -> f64 {
+        let mut s: f64 = diag.iter().zip(x).zip(y).map(|((g, a), b)| g * a * b).sum();
+        for &(t, u, a) in pairs {
+            s += a * (x[t] * y[u] + x[u] * y[t]);
+        }
+        s
+    };
+    let k = cols.len();
+    let mx: Vec<Vec<f64>> = cols
+        .iter()
+        .map(|c| c.iter().zip(m).map(|(x, w)| x * w).collect())
+        .collect();
+    let mut xmx = [[0.0; 2]; 2];
+    let mut j = [[0.0; 2]; 2];
+    let mut p = [[0.0; 2]; 2];
+    let mut v = [[0.0; 2]; 2];
+    for a in 0..k {
+        for b in 0..k {
+            xmx[a][b] = cols[a].iter().zip(&mx[b]).map(|(x, y)| x * y).sum();
+            j[a][b] = quad(&mx[a], &cols[b]);
+            p[a][b] = quad(&cols[a], &cols[b]);
+            v[a][b] = mx[a].iter().zip(&mx[b]).map(|(x, y)| x * y).sum();
+        }
+    }
+    let c = if k == 1 {
+        [[1.0 / xmx[0][0], 0.0], [0.0, 0.0]]
+    } else {
+        let det = xmx[0][0] * xmx[1][1] - xmx[0][1] * xmx[1][0];
+        [
+            [xmx[1][1] / det, -xmx[0][1] / det],
+            [-xmx[1][0] / det, xmx[0][0] / det],
+        ]
+    };
+    let mul = |a: &[[f64; 2]; 2], b: &[[f64; 2]; 2]| {
+        let mut o = [[0.0; 2]; 2];
+        for r in 0..k {
+            for q in 0..k {
+                o[r][q] = (0..k).map(|i| a[r][i] * b[i][q]).sum();
+            }
+        }
+        o
+    };
+    let tr = |a: &[[f64; 2]; 2]| (0..k).map(|i| a[i][i]).sum::<f64>();
+    let tr_a: f64 = diag.iter().sum();
+    tr_a - 2.0 * tr(&mul(&c, &j)) + tr(&mul(&mul(&mul(&c, &p), &c), &v))
 }
 
 /// `(f, ν)` of channel `ch` by the definition (the module docs of
-/// [`super::factor`]): `z` and `s2` are the channel's sum and its group's
-/// `Σ ω²` as the accumulator holds them.
+/// [`super::factor`]), from the list of rows: the terms less their least
+/// squares on `(1, ω)` at the weights `ω` (or on `ω` alone where the
+/// present weights are all equal), the lag 0's and the kernel's quadratic
+/// forms in them, and the null mean of each by its trace.
 pub(super) fn brute(rows: &[Row], indicator: bool, ch: usize) -> Option<(f64, f64)> {
-    let g = group_of(indicator, ch);
-    let inn = |r: &Row| r.terms[ch].is_some();
-    let om = |r: &Row| r.w * r.since;
-    let (mut z, mut s2) = (0.0, 0.0);
-    for r in rows.iter().filter(|r| inn(r)) {
-        z += om(r) * r.terms[ch].unwrap();
-        s2 += om(r) * om(r);
-    }
-    let beta = z / s2;
-    let e = |r: &Row| r.terms[ch].unwrap() - beta * om(r);
-    let (mut ge, mut be, mut n, mut q, mut d, mut y) = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
-    for r in rows.iter().filter(|r| inn(r)) {
-        let sl = r.since.sqrt();
-        ge += sl * r.w * r.w * e(r) * e(r);
-        n += sl * r.w * r.w;
-        d += r.since * r.since * sl * r.w.powi(4);
+    let _ = indicator;
+    let idx: Vec<usize> = (0..rows.len())
+        .filter(|&i| rows[i].terms[ch].is_some())
+        .collect();
+    let at: std::collections::HashMap<usize, usize> =
+        idx.iter().enumerate().map(|(k, &i)| (i, k)).collect();
+    let om: Vec<f64> = idx.iter().map(|&i| rows[i].w * rows[i].since).collect();
+    let t: Vec<f64> = idx.iter().map(|&i| rows[i].terms[ch].unwrap()).collect();
+    let g: Vec<f64> = idx
+        .iter()
+        .map(|&i| rows[i].since.sqrt() * rows[i].w * rows[i].w)
+        .collect();
+    let mut pairs = Vec::new();
+    for &i in &idx {
+        let r = &rows[i];
         for &(s, k, oms) in &r.pairs {
-            if !inn(&rows[s]) {
-                continue;
+            if let Some(&ks) = at.get(&s) {
+                pairs.push((at[&i], ks, r.since.sqrt() * k * r.w * oms));
             }
-            be += sl * k * r.w * oms * e(r) * e(&rows[s]);
-            q += r.since * r.w * r.w * k * k * oms * oms;
-            y += r.since * r.since * sl * r.w * r.w * k * oms * oms;
         }
     }
-    let _ = g;
-    let phi = 1.0 - 2.0 * y / (s2 * n - d);
+    let (s1, s2, s3): (f64, f64, f64) = (
+        om.iter().sum(),
+        om.iter().map(|o| o * o).sum(),
+        om.iter().map(|o| o * o * o).sum(),
+    );
+    if s2.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) {
+        return None;
+    }
+    let ones = vec![1.0; om.len()];
+    let level = s1 * s3 - s2 * s2 > factor::COLLINEAR * s1 * s3;
+    let e: Vec<f64> = if level {
+        let z: f64 = om.iter().zip(&t).map(|(o, x)| o * x).sum();
+        let u: f64 = om.iter().zip(&t).map(|(o, x)| o * o * x).sum();
+        let det = s1 * s3 - s2 * s2;
+        let (b0, b1) = ((s3 * z - s2 * u) / det, (s1 * u - s2 * z) / det);
+        om.iter().zip(&t).map(|(o, x)| x - b0 - b1 * o).collect()
+    } else {
+        let z: f64 = om.iter().zip(&t).map(|(o, x)| o * x).sum();
+        om.iter().zip(&t).map(|(o, x)| x - z / s2 * o).collect()
+    };
+    let ge: f64 = g.iter().zip(&e).map(|(g, e)| g * e * e).sum();
+    let be: f64 = pairs.iter().map(|&(a, b, w)| w * e[a] * e[b]).sum();
+    let (cols, metric) = if level {
+        (vec![ones.clone(), om.clone()], om.clone())
+    } else {
+        (vec![om.clone()], ones.clone())
+    };
+    let eg = null_mean(&g, &[], &cols, &metric);
+    let en = null_mean(&g, &pairs, &cols, &metric);
+    let phi = en / eg;
+    let n: f64 = g.iter().sum();
+    let q: f64 = pairs.iter().map(|p| p.2 * p.2).sum();
     let nu = phi * n * n / (2.0 * q);
-    if !(phi > 0.0 && ge > 0.0 && nu > 0.0) {
+    let gg: f64 = g.iter().zip(&t).map(|(g, t)| g * t * t).sum();
+    if !(eg > 0.0 && phi > 0.0 && ge > factor::RESIDUAL * gg && nu > 0.0) {
         return None;
     }
     Some(((1.0 + 2.0 * be / ge) / phi, nu))
@@ -151,12 +228,7 @@ fn run(lags: usize, bandwidth: Option<f64>, indicator: bool, seed: u64) -> usize
         for &ch in chans {
             let want = brute(&rows, indicator, ch);
             let lay = factor::layout(indicator);
-            let (zsum, s2) = match ch {
-                CH_T => (b.z1, b.cusum_s2()),
-                CH_SQ => (b.z2 - b.s1, b.s2),
-                _ => (b.zz.unwrap(), b.s2),
-            };
-            let got = factor::read(&lay, &b.fw, &b.fs, ch, zsum, s2);
+            let got = factor::read(&lay, &b.fw, &b.fs, ch);
             match (got, want) {
                 (Some((fg, ng)), Some((fw, nw))) => {
                     assert!(
@@ -187,14 +259,7 @@ fn run(lags: usize, bandwidth: Option<f64>, indicator: bool, seed: u64) -> usize
         if indicator {
             assert_eq!(
                 b.long_run_residuals(),
-                factor::read(
-                    &factor::layout(true),
-                    &b.fw,
-                    &b.fs,
-                    CH_Z,
-                    b.zz.unwrap(),
-                    b.s2
-                )
+                factor::read(&factor::layout(true), &b.fw, &b.fs, CH_Z)
             );
         } else {
             assert_eq!(b.long_run_residuals(), b.long_run());
@@ -248,11 +313,9 @@ fn the_factor_cannot_cross_0_and_is_bounded_by_the_lags() {
                 _ => normal(&mut g) * if i % 3 == 0 { 30.0 } else { 0.1 },
             };
             b.update(v, 0.5f64.powf(1.0 / 20.0), 1.0, None);
-            if let Some((f, nu)) = b.long_run() {
-                let lay = factor::layout(false);
-                let phi = 1.0 - 2.0 * b.fw[3] / (b.s2 * b.fw[0] - b.fw[2]);
-                let ratio = f * phi;
-                let _ = lay;
+            if let Some((_, nu)) = b.long_run() {
+                let (ratio, _, _) =
+                    factor::centred(&factor::layout(false), &b.fw, &b.fs, CH_T).unwrap();
                 assert!(
                     ratio >= 0.0 && ratio <= lags as f64 + 1.0 + 1e-9,
                     "{lags} {i}: {ratio}"
@@ -349,4 +412,115 @@ fn a_restart_empties_the_factor_alone() {
     let before = plain.clone();
     plain.restart_factor();
     assert_eq!(plain, before);
+}
+
+/// Where every present weight is equal the fit's two columns are one
+/// (`Δ = S1 S3 − S2² = 0`) and the factor reads the projection on `ω`
+/// alone, to the bit; on either side of the cut `Δ = 10⁻¹⁰ S1 S3` it
+/// reads the projection below and the level form above.
+#[test]
+fn equal_weights_read_the_projection_and_the_cut_holds_on_both_sides() {
+    let lay = factor::layout(false);
+    let projection = |fw: &[f64], fs: &[f64]| {
+        let [n, q, d, y, _, s2, ..] = fw[..14] else {
+            unreachable!()
+        };
+        let [gg, b, h, x, z, ..] = fs[..8] else {
+            unreachable!()
+        };
+        let beta = z / s2;
+        let ge = gg - 2.0 * beta * h + beta * beta * d;
+        let be = b - beta * x + beta * beta * y;
+        let phi = 1.0 - 2.0 * y / (s2 * n - d);
+        ((1.0 + 2.0 * be / ge) / phi, phi * n * n / (2.0 * q))
+    };
+    // Unit weights and no decay: Δ is 0 on every row.
+    let mut g = crate::SplitMix64::new(21);
+    let mut b = Breaks::with_lags(4);
+    let mut read = 0;
+    for _ in 0..300 {
+        b.update(normal(&mut g), 1.0, 1.0, None);
+        if let Some((f, nu)) = b.long_run() {
+            let (pf, pn) = projection(&b.fw, &b.fs);
+            assert_eq!((f.to_bits(), nu.to_bits()), (pf.to_bits(), pn.to_bits()));
+            read += 1;
+        }
+    }
+    assert!(read > 250, "{read}");
+    // Uneven weights, then S3 moved so that Δ sits at 0.5 and 2 times the cut.
+    let mut b = Breaks::with_lags(4);
+    for i in 0..200 {
+        b.update(normal(&mut g), 0.97, 0.5 + (i % 7) as f64 / 6.0, None);
+    }
+    let (s1, s2) = (b.fw[4], b.fw[5]);
+    for (scale, level) in [(0.5, false), (2.0, true)] {
+        let mut fw = b.fw.clone();
+        // Δ / (S1 S3) = scale · cut, with S3 solving S1 S3 (1 − scale · cut) = S2².
+        fw[6] = s2 * s2 / (s1 * (1.0 - scale * factor::COLLINEAR));
+        let delta = fw[4] * fw[6] - s2 * s2;
+        assert_eq!(delta > factor::COLLINEAR * fw[4] * fw[6], level, "{scale}");
+        let got = factor::read(&lay, &fw, &b.fs, CH_T).unwrap();
+        let proj = projection(&fw, &b.fs);
+        if level {
+            assert_ne!(got, proj, "above the cut the level form is read");
+        } else {
+            assert_eq!(got, proj, "below the cut the projection is read");
+        }
+    }
+}
+
+/// `t`'s read is Hill's transform inside `ν ≥ 20` and `w² ≤ ν / 2`, within
+/// `10⁻⁹` of the exact read relative, and the exact read to the bit on
+/// the other side of either edge. The exact read keeps a far tail inside
+/// `x² < ν` (mpmath's `z` at 60 digits).
+#[test]
+fn t_reads_hills_transform_inside_its_domain_and_the_exact_read_outside() {
+    use super::read::{HILL_NU, HILL_W2, t_exact};
+    let mut inside = 0;
+    let mut outside = 0;
+    for nu in [HILL_NU * (1.0 - 1e-12), HILL_NU, 37.5, 400.0] {
+        for i in 0..400 {
+            let x = (i as f64 - 200.0) * 0.06 * (1.0 + (i as f64 - 200.0).abs() / 40.0);
+            let got = through_t(x, nu);
+            let exact = t_exact(x, nu);
+            let a = nu - 0.5;
+            let w2 = a * libm::log1p(x * x / nu);
+            if nu >= HILL_NU && w2 <= HILL_W2 * nu {
+                assert!(close(got, exact, 1e-9), "{x} {nu}: {got} against {exact}");
+                inside += 1;
+            } else {
+                assert_eq!(got.to_bits(), exact.to_bits(), "{x} {nu}");
+                outside += 1;
+            }
+        }
+        if nu >= HILL_NU {
+            let a = nu - 0.5;
+            let edge = (nu * libm::expm1(HILL_W2 * nu / a)).sqrt();
+            let (below, above) = (edge * (1.0 - 1e-9), edge * (1.0 + 1e-9));
+            assert!(close(through_t(below, nu), t_exact(below, nu), 1e-9));
+            assert_eq!(through_t(above, nu).to_bits(), t_exact(above, nu).to_bits());
+        }
+    }
+    assert!(inside > 300 && outside > 400, "{inside} {outside}");
+    // Far past ν = 5·10⁵ Hill's transform against mpmath's z.
+    for (x, want) in [
+        (37.3215, 37.30850424348711),
+        (30.0, 29.993245790882714),
+        (10.0, 9.999747513624396),
+    ] {
+        let got = through_t(x, 1e6);
+        assert!(close(got, want, 1e-13), "{x}: {got} against {want}");
+    }
+    // A far tail inside x² < ν (mpmath's z), and the central mass near 0,
+    // read as ½ less it: within the rounding of a tail near ½, about 10⁻¹⁶
+    // of z.
+    for (x, nu, want) in [
+        (8.526, 400.0, 8.167624006589456),
+        (5.0, 400.0, 4.921352305759516),
+    ] {
+        let got = t_exact(x, nu);
+        assert!(close(got, want, 1e-13), "{x} {nu}: {got} against {want}");
+    }
+    let got = t_exact(1e-6, 1.0);
+    assert!((got - 7.978_845_608_026_84e-7).abs() < 1e-15, "{got}");
 }

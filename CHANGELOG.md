@@ -47,9 +47,10 @@ functions or window operators, outside the `Moves:` grammar.
   shift entered its lag products as fast as the CUSUM, so under 20 lags at
   a memory of 20 a sustained shift never passed 1.96. The factor is now
   `f = (1 + 2 Be / Ge) / phi`: Bartlett's lag products over the same
-  terms' own lag 0, of the terms less their projection on the CUSUM's
-  weights (`e = t - w Z1 / S2`, uncorrelated with the CUSUM by
-  construction), kept at four times the breaks' memory with each pair aged
+  terms' own lag 0, of the terms less their weighted least squares on a
+  level and the CUSUM's weights (`e = t - b0 - b1 w` at the weights `w`,
+  uncorrelated with the CUSUM by construction; where every weight is
+  equal, the projection on `w` alone), kept at four times the breaks' memory with each pair aged
   at the breaks' own, and divided by `phi`, its exact mean on independent
   terms. It lies in `(0, L + 1]`. `cusum` and `cusum_sq` are read through
   Student's t, and `break_wald` through `F(k, nu)` mapped onto `chi2(k)`,
@@ -64,38 +65,56 @@ functions or window operators, outside the `Moves:` grammar.
   | | 9/4/1 | 20/4/1 | 20/20/1 | 50/10/1 | 200/20/1 | 20/4/2 | 200/4/2 | 20/20/2 | 50/10/5 | 200/20/10 |
   |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
   | before (a replica) | 1.9 | 3.2 | 1.1 | 2.9 | 4.3 | 3.7 | 6.0 | 0.3 | 4.4 | 6.8 |
-  | now | 4.5 | 5.0 | 4.0 | 4.9 | 5.5 | 6.1 | 5.4 | 4.1 | 6.6 | 6.9 |
+  | now | 4.7 | 5.1 | 4.6 | 4.9 | 5.5 | 6.1 | 5.4 | 4.7 | 6.7 | 6.9 |
 
   On a clock (exponential gaps, weights on 0.5 to 1.5; half-life /
-  look-ahead declared / true): 20/2/0 4.8%, 20/10/0 4.0%, 200/10/0 4.6%,
-  20/2/1 4.7%, 200/2/2 6.2%, 200/10/10 6.6%, where the earlier form read
-  3.2, 1.3, 4.6, 2.7, 6.0 and 6.7%. `cusum_sq` reads 4.9-6.3%, and
-  `break_wald` (two coefficients, `chi2(2)`'s 5% value) 1.5-5.2%,
+  look-ahead declared / true): 20/2/0 4.9%, 20/10/0 4.5%, 200/10/0 4.6%,
+  20/2/1 4.8%, 200/2/2 6.3%, 200/10/10 6.7%, where the earlier form read
+  3.2, 1.3, 4.6, 2.7, 6.0 and 6.7%. `cusum_sq` reads 4.8-6.3%, and
+  `break_wald` (two coefficients, `chi2(2)`'s 5% value) 2.1-5.3%,
   conservative under an overlap whose factor its slope does not share. A
   shift passes 3 within 100 rows (0.5 / 1 / 2 / 5 sd, share of 400
   streams and median first row): memory 200 under 20 lags 46% 105 / 98%
-  58 / 100% 40 / 100% 26 (before 1% 226 / 0% 190 / 0% 178 / 0% 175);
-  memory 20 under 4 lags 93% 43 / 100% 21 / 100% 12 / 100% 7 (before 32%
-  126 / 99% 59 / 100% 45 / 100% 40); memory 20 under 20 lags 47% 124 /
-  72% 35 / 75% 23 / 86% 16 (before 3%, 2%, 2% and 8%, the median never).
+  60 / 100% 42 / 100% 28 (before 1% 226 / 0% 190 / 0% 178 / 0% 175);
+  memory 20 under 4 lags 93% 43 / 100% 21 / 100% 12 / 100% 8 (before 32%
+  126 / 99% 59 / 100% 45 / 100% 40); memory 20 under 20 lags 62% 69 /
+  83% 28 / 89% 19 / 97% 14 (before 3%, 2%, 2% and 8%, the median never).
   A single row at 1,000 spreads now holds `cusum` past 1.96 for the 180
-  rows after it at a memory of 20 under 20 lags. Centring on the level as
-  well as the weights (least squares on `(1, w)`, 8 sums more) was
-  measured by brute force and not taken: it reads the same size and first
-  passage within a point and a row except at a short memory under many
-  lags (memory 20, 20 lags: 1 sd passes 3 within 100 rows in 86% against
-  76%), where it keeps the flag up long after the shift (68% of rows 100
-  to 300 past 3, against 0%), and its null mean has no exact form for
-  the sums. *Cost*: under a horizon each scored row now reads two
-  Student's t transforms (about 270 ns each on arm64) and one `F` tail
-  mapped onto `chi2`'s scale (about 830 ns): on a two-feature `ewridge`
-  under `horizon_rows=5`, 200,000 rows, one thread, alternating runs of
-  each build at a load near 7, 985 -> 2,190 ns a row in the rows form and
-  3,180 -> 5,540 on a clock under an `embargo` of 5 (`quantile` alike);
-  with no horizon 960 ns either way. No budget case reads the breaks under
-  a horizon. A slot under a horizon keeps `8 (3L + 12)` bytes in
-  the rows form (`8 (4L + 1)` before) and `8 (5L + 21)` on a `quantile`
-  fit (`8 (6L + 2)`), whatever the stream's length; on a clock a ring
+  rows after it at a memory of 20 under 20 lags. The level in the
+  centring is what lets a shift that stands stop reading as
+  autocorrelation once the fit has seen it: at a memory of 20 under 20
+  lags, centred on the weights alone, a 1 sd shift's factor climbed to
+  about 7 and stayed, and no row 100 to 300 rows after it held `cusum`
+  past 3; centred on the level as well, the factor falls back to about 1,
+  68% of those rows hold it, and the shift passes 3 within 100 rows in
+  83% of streams (median row 28) against 72% (35) (0.5 / 2 / 5 sd: 62% 69
+  / 89% 19 / 97% 14 against 47% 124 / 75% 23 / 86% 16). Its null mean is exact
+  from 14 sums a group and 8 a channel (`phi = 1 + EB / EG`, the two
+  quadratic forms' traces under the fit's projection), which the dense
+  matrices and `statsmodels`' `WLS` with `S_hac_simple` confirm. The sizes
+  above are the level form's; the weights-alone form read 0.1 to 0.6
+  point lower at the short memories under many lags (20/20/1 3.99%,
+  20/20/2 4.12%, clock 20/10/0 3.98%). *Cost*: under a horizon each scored
+  row reads two Student's t transforms and one `F` tail mapped onto
+  `chi2`'s scale. The t read is Hill's closed-form normalizing transform
+  where `nu >= 20` and `w^2 = (nu - 1/2) ln(1 + x^2 / nu) <= nu / 2`,
+  within 1.5e-10 of `z` relative (5.1e-10 absolute) against mpmath at 60
+  digits over `nu` from 20 to 1e6, about 5.5 ns a call against 165 to
+  210 for the incomplete beta function and `Phi^-1`, which it takes
+  everywhere else. The `chi2(k)` quantile is solved in closed form (`k`
+  of 1 and 2) or by Halley's steps on `chi2`'s closed-form tails from the
+  map's first order in `1 / nu`, two steps on most rows, with `1 / B`
+  kept for each `nu`: 260 to 400 ns a Wald (`k = 3`) against 700 to 790.
+  Against mpmath on the same doubles the Wald's error is the `F` tail's,
+  the same in both forms to four digits. On a two-feature `ewridge` under
+  `horizon_rows=5`, 200,000 rows, one thread, three alternating runs of
+  each build at a load of 3 to 7: 952 -> 1,315 ns a row in the rows form
+  (1,287 without the level), `quantile` 929 -> 1,316, and 3,058 -> 3,750
+  on a clock under an `embargo` of 5; with no horizon 920 ns either way.
+  No budget case reads the breaks under a horizon. A slot under a horizon
+  keeps `8 (3L + 30)` bytes in the rows form (`8 (4L + 1)` before) and
+  `8 (5L + 53)` on a `quantile` fit (`8 (6L + 2)`), whatever the stream's
+  length: at 4, 20 and 64 lags 336, 720 and 1,776 bytes; on a clock a ring
   entry is `32 + 8 * 3` bytes as before, `32 + 8 * 5` on a `quantile` fit
   (`32 + 8 * 3`). With no horizon, not a bit moves. *State*: rule 5's
   sixty-third exception, schema 74. A saved state with `emit_breaks`

@@ -315,18 +315,21 @@ class TestBreaksAreBrownDurbinAndEvans:
         the indicators' (the CUSUM's terms there), which is smaller under an
         overlap, and the statistic passed ``chi2(3)``'s 5% value on 10.8% of
         quiet rows against ``ewridge``'s 5.9% (review round 7, A-2). The
-        factor (PLAN 596, the long-run factor) is the ratio of the terms less their projection on
-        the CUSUM's weights, ``e = z − ω Σωz / Σω²``, kept at four times the
-        memory: ``statsmodels``' ``S_hac_simple`` over the scores
-        ``λ^(age/4) e`` at the weights ``k_l λ^(3l/4)`` (Bartlett's at ``2h``
-        lags, the ring aged at the breaks' own memory), over their own lag
-        0, divided by its exact null mean ``φ``. The statistic is then read
+        factor (PLAN 596, the long-run factor) is the ratio of the terms less their least squares
+        on ``(1, ω)`` at the weights ``ω`` (``statsmodels``' ``WLS``
+        residuals), kept at four times the memory: ``statsmodels``'
+        ``S_hac_simple`` over the scores ``λ^(age/4) e`` at the weights ``k_l
+        λ^(3l/4)`` (Bartlett's at ``2h`` lags, the ring aged at the breaks'
+        own memory), over their own lag 0, divided by its exact null mean
+        ``φ``, the ratio of the two quadratic forms' traces under ``M = I −
+        X (X'ΩX)⁻¹ X'Ω`` by dense matrices. The statistic is then read
         through ``F(3, ν)`` at the factor's Kish size ``ν`` and mapped onto
         ``chi2(3)``'s scale by scipy. The distance it scales is the two
         ``WLS`` fits' with the exact variance, as above. The horizon is
         ``horizon_rows``, with no embargo, so each row folds at its arrival
         after its read, as the fits above do. The indicators' factor, the
         same kernel over the indicators, is not the residuals' here."""
+        import statsmodels.api as sm
         from scipy import stats
         from statsmodels.stats.sandwich_covariance import S_hac_simple
 
@@ -370,7 +373,9 @@ class TestBreaksAreBrownDurbinAndEvans:
             age = (t - 1 - rows).astype(float)
             om = np.where(inn, lam**age, 0.0)
             v = np.where(inn, term[rows], 0.0)
-            e = np.where(inn, v - (om @ v) / (om @ om) * om, 0.0)
+            e = np.zeros(len(rows))
+            Xo = sm.add_constant(om[inn])
+            e[inn] = sm.WLS(v[inn], Xo, weights=om[inn]).fit().resid
             sc = lam ** (age / 4) * e
 
             def weights(nlags: int) -> np.ndarray:
@@ -378,18 +383,22 @@ class TestBreaksAreBrownDurbinAndEvans:
                 return np.concatenate([[1.0], (1 - lags / (nlags + 1.0)) * lam ** (0.75 * lags)])
 
             ratio = S_hac_simple(sc[:, None], nlags=L, weights_func=weights)[0, 0] / (sc @ sc)
-            # The exact null mean and the Kish size of the kernel's pairs, by
-            # their definitions: each row's pairs with the `L` rows before it.
-            s2, n_ = om @ om, (inn * lam ** (age / 2)).sum()
-            d = (inn * lam ** (2.5 * age)).sum()
-            yk = qk = 0.0
-            for i in np.flatnonzero(inn):
-                ls = np.arange(1, min(L, i) + 1)
-                ls = ls[inn[i - ls]]
-                if len(ls):
-                    yk += lam ** (2.5 * age[i]) * (k[ls - 1] * lam ** (2.0 * ls)).sum()
-                    qk += lam ** age[i] * (k[ls - 1] ** 2 * lam ** (2.0 * ls)).sum()
-            phi = 1 - 2 * yk / (s2 * n_ - d)
+            # The exact null mean by its definition, dense: the lag 0's
+            # weights and each row's pairs with the `L` rows before it, over
+            # the rows that carry `term`.
+            at = np.flatnonzero(inn)
+            m = len(at)
+            a0 = np.diag(lam ** (age[at] / 2))
+            a1 = np.zeros((m, m))
+            pos = {r: j for j, r in enumerate(at)}
+            for j, i in enumerate(at):
+                for ell in range(1, min(L, i) + 1):
+                    if inn[i - ell]:
+                        a = k[ell - 1] * lam ** (age[i] / 2 + ell)
+                        a1[j, pos[i - ell]] = a1[pos[i - ell], j] = a
+            mm = np.eye(m) - Xo @ np.linalg.solve(Xo.T @ (Xo * om[at, None]), (Xo * om[at, None]).T)
+            phi = np.trace(mm.T @ (a0 + a1) @ mm) / np.trace(mm.T @ a0 @ mm)
+            n_, qk = np.trace(a0), (np.triu(a1) ** 2).sum()
             return float(ratio / phi), float(phi * n_ * n_ / (2 * qk))
 
         checked = 0
@@ -834,9 +843,11 @@ class TestTheCusumsLongRunFactorIsStatsmodelsHac:
     """Under a horizon the CUSUM is read over its terms' long-run factor
     (PLAN 596, the long-run factor): the ratio of Newey and West's estimate over its own lag 0,
     ``statsmodels``' ``S_hac_simple`` at the same lags over the studentized
-    residuals less their projection on the CUSUM's weights (run once, at
-    unit weights, their mean), divided by its exact null mean ``φ = 1 − 2 Y
-    / (n² − n)``, ``Y = Σ_l k_l (n − l)``; the CUSUM is then read through
+    residuals less their least squares on ``(1, ω)`` at the weights ``ω``.
+    Run once at unit weights every present weight is equal, the two
+    columns are one, and the fit is the projection on the CUSUM's weights,
+    their mean, divided by its exact null mean ``φ = 1 − 2 Y / (n² − n)``,
+    ``Y = Σ_l k_l (n − l)``; the CUSUM is then read through
     Student's ``t`` at ``ν = φ n² / (2 Q)``, ``Q = Σ_l k_l² (n − l)``, by
     scipy. Residuals alternating at ±30 after a quiet spell drove the null's
     lag 0 beside the lag products to 0 and below, where the CUSUM read
@@ -879,6 +890,61 @@ class TestTheCusumsLongRunFactorIsStatsmodelsHac:
             np.testing.assert_allclose(cusum[t], want, rtol=1e-9, err_msg=f"row {t}")
             checked += 1
         assert checked == n - 30
+
+    def test_at_uneven_weights_the_terms_are_statsmodels_wls_residuals(self):
+        """Run once at uneven row weights the present weights ``ω`` are the
+        row weights, and the terms are centred by ``statsmodels``' ``WLS`` of
+        ``z`` on ``(1, ω)`` at the weights ``ω``: the factor is
+        ``S_hac_simple`` over the scores ``w e`` over their own lag 0,
+        divided by its exact null mean, the ratio of the two quadratic forms'
+        traces under ``M = I − X (X'ΩX)⁻¹ X'Ω`` by dense matrices, and the
+        CUSUM ``Σ w z / sqrt(Σ w² f)`` is read through ``t`` at ``ν = φ (Σ
+        w²)² / (2 Σ (k_l w_τ w_s)²)`` by scipy."""
+        import statsmodels.api as sm
+        from scipy import stats
+        from statsmodels.stats.sandwich_covariance import S_hac_simple
+
+        rng = np.random.default_rng(5)
+        n, lags = 260, 4
+        u = rng.normal(size=n + 2)
+        y = u[2:] + 0.7 * u[1:-1] + np.where(np.arange(n) > 180, 1.5, 0.0)
+        w = rng.uniform(0.3, 2.0, size=n)
+        df = pl.DataFrame({"x": np.zeros(n), "y": y, "w": w})
+        spec = rp.spec.ewridge(
+            "m",
+            targets=["y"],
+            features=["x"],
+            half_life=float("inf"),
+            emit_breaks=True,
+            horizon_rows=2,
+            breaks_half_life=float("inf"),
+            weight="w",
+        )
+        out = rp.ModelBank([spec]).fit_predict(df)["m"].struct.unnest()
+        z, cusum = out["studentized_y"].to_numpy(), out["cusum_y"].to_numpy()
+        k = 1 - np.arange(1, lags + 1) / (lags + 1.0)
+        checked = 0
+        for t in (40, 120, 200, 259):
+            keep = np.isfinite(z[:t])
+            x, om = z[:t][keep], w[:t][keep]
+            m = len(x)
+            X = sm.add_constant(om)
+            e = sm.WLS(x, X, weights=om).fit().resid
+            sc = om * e
+            ratio = S_hac_simple(sc[:, None], nlags=lags)[0, 0] / (sc @ sc)
+            a0 = np.diag(om * om)
+            a1 = np.zeros((m, m))
+            for ell in range(1, lags + 1):
+                i = np.arange(ell, m)
+                a1[i, i - ell] = a1[i - ell, i] = k[ell - 1] * om[i] * om[i - ell]
+            mm = np.eye(m) - X @ np.linalg.solve(X.T @ (X * om[:, None]), (X * om[:, None]).T)
+            phi = np.trace(mm.T @ (a0 + a1) @ mm) / np.trace(mm.T @ a0 @ mm)
+            nu = phi * np.trace(a0) ** 2 / (2 * (np.triu(a1) ** 2).sum())
+            r = (om @ x) / np.sqrt((om @ om) * ratio / phi)
+            want = np.sign(r) * stats.norm.isf(stats.t.sf(abs(r), nu))
+            np.testing.assert_allclose(cusum[t], want, rtol=1e-9, err_msg=f"row {t}")
+            checked += 1
+        assert checked == 4
 
 
 class TestTailsAreScipyAndJarqueBera:

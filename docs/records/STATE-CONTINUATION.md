@@ -1677,8 +1677,11 @@ A sixty-third, the user's (granted 2026-12-11; PLAN 596, the long-run factor, br
 `breaks-factor`; Fable's `ANSWERS-6`): under a horizon (`horizon_rows`, or
 an `embargo` or `horizon_span` on a clock) the breaks' long-run factor is
 `f = (1 + 2 Be / Ge) / phi`, the ratio of a Bartlett kernel's lag products
-over its own lag 0, of the terms less their projection on the CUSUM's
-weights (`e = t - omega Z1 / S2`), the pair sums kept at four times the
+over its own lag 0, of the terms less their weighted least squares on
+`(1, omega)` at the CUSUM's weights `omega` (`e = t - b0 - b1 omega`, from
+the factor's own `S1` to `S4`, `Z` and `U`; the projection on `omega`
+alone where every present weight is equal; level centring folded in from
+Fable's `ANSWERS-7`, 2026-12-11), the pair sums kept at four times the
 breaks' memory over a ring aged at the breaks' own, divided by its exact
 null mean `phi`; `cusum` and `cusum_sq` are read through Student's t and
 `break_wald` through `F(k, nu)` mapped onto `chi2(k)`, at the kernel's Kish
@@ -1698,8 +1701,8 @@ kept sets' `bank_diagnosed`, both its specs, the rows form, and
 and with no bound: `cusum_*`, `cusum_sq_*` and `break_wald_*`; the first
 rows after the load read null where the restarted factor has no centred
 lag 0 yet, as a fresh stream's do. In the kept sets `cusum` moved by up to
-0.29, `cusum_sq` by up to 0.22 and `break_wald` by up to 1.48 of
-`1 + |frozen|` (macOS arm64, 2026-12-11), with no other cell parting past
+0.12, `cusum_sq` by up to 0.05 and `break_wald` by up to 1.45 of
+`1 + |frozen|` (macOS arm64, 2026-12-11, with the level centring), with no other cell parting past
 those leading nulls. With no horizon, not a bit moves. Bytes: a re-saved
 state is not the current fixture's of the same case, holds a factor
 wherever the current fixture does, and re-saves bytes that load back the
