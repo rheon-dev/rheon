@@ -207,8 +207,17 @@ def test_studentized_and_cusum_are_brown_durbin_and_evans_with_no_leverage(kind)
         if ratio * ratio < nu:
             # Phi^-1(1/2 + c) = sqrt(2) erfinv(2c), 2c the central mass
             # I_y(1/2, nu/2), y = x^2 / (nu + x^2): no digits lost to 1/2 - c.
-            central = betainc(0.5, nu / 2.0, ratio * ratio / (nu + ratio * ratio))
-            want = np.sign(ratio) * np.sqrt(2.0) * erfinv(central)
+            # Past a central mass of 1/2, erfinv near 1 loses the tail's digits
+            # (6e-9 relative at x = 6.59, nu = 853, against mpmath at 60
+            # digits), so read the tail there as half the complement,
+            # I_{1-y}(nu/2, 1/2), whose digits are its own.
+            y_c = ratio * ratio / (nu + ratio * ratio)
+            central = betainc(0.5, nu / 2.0, y_c)
+            if central <= 0.5:
+                want = np.sign(ratio) * np.sqrt(2.0) * erfinv(central)
+            else:
+                tail = 0.5 * betainc(nu / 2.0, 0.5, nu / (nu + ratio * ratio))
+                want = np.sign(ratio) * norm.isf(tail)
         else:
             want = np.sign(ratio) * norm.isf(student_t.sf(abs(ratio), nu))
         # The transform reads the tail as 1/2 less the central mass, whose
