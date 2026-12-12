@@ -3073,6 +3073,34 @@ functions or window operators, outside the `Moves:` grammar.
   target's units, and a dispersion that does not under-read on a stream's
   first rows.
 
+- **Keeping inherited-window checks, counter traces, and state-cap warnings
+  out of `run_instance`'s per-row loop cuts `bank_seqtest` by 3.28% in
+  instructions** (PLAN 698, `bank_seqtest` trace from `b64ac4f90` to
+  `47f024631`). Across that range, `bank_seqtest` rose +1.72% (+40,611
+  instructions) from per-row work on models without those features.
+  Inherited-window flags and `own_stamp` held live across `run_instance`
+  added +34,007 instructions (`a7c15dd2c`, `61090ad30`),
+  `AnyModel::take_state_warning`'s prologue added +6,000 (`5e7e19f05`),
+  inline lasso-served math added +2,000 (`64dc3812c`), and
+  `Instance::record_parts` added +1,000 (`16caacd63`). Inherited-window
+  holds now live in two cold out-of-line helpers, `own_stamp` stays local
+  to its two blocks, and `hand_served` computes its own slot count.
+  Per-instance `trace_parts` and `may_warn_state` flags (recomputed on
+  `reset()`) skip `record_parts()` and `take_state_warning()` when
+  inactive. Counted on x86-64 under CI's Valgrind Callgrind recipe against
+  `2e11f3983`: `bank_seqtest` -3.28% (2,413,722 to 2,334,602, -1.34% below
+  `b64ac4f90`), `bank_ewridge_k5` -1.26%, `formula_target_held1k` -0.98%,
+  `poll_arrow_12` -0.70%, `bank_ew_cov_wide_t1` -0.68%, `poll_plain_12`
+  -0.60%, `bank_seqtest_groups` -0.50%, and `bank_ewridge_k5_groups`
+  -0.31%. Speed on Linux x86-64 (EPYC 9B14, release, 12-round ABBA with
+  identical-binary control, default and 64-byte-aligned layouts, load
+  1.8-3.0, measured on `52bab8957`): `bank_seqtest` 0.965-0.982x (219-220
+  to 213-214 ns/row) and continuous 200k `bank_seqtest` 0.971-0.984x.
+  Companion bank cases read 0.971x on `formula_target_held1k` in both
+  layouts, 0.981-0.989x on `bank_ew_cov_wide_t1`, 0.973-0.991x on
+  `bank_ewridge_k5`, and level (0.985-1.021x) on grouped banks. Arm64
+  timing owed at merge. Every output the same to the bit.
+
 - **The smoother on the clock costs a bank's row without it about 0.5%**
   (PLAN 538, `smooth_span`). Each learned row asks whether its spec closes
   spans of the clock before the step, before a row it only scores and
