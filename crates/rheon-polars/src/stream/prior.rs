@@ -26,6 +26,16 @@ pub struct PriorRows {
     pub pre: Vec<f64>,
     /// Post-row coefficients (`n * width`, or empty in scoring-only mode).
     pub post: Vec<f64>,
+    /// Under a column `coef_prior` and `label_clock`, per row in the
+    /// chunk's order: whether a row before it in the bank has a later label
+    /// time (review 2026-12-11, GAP-01). Its value is the prior after the
+    /// row, and fed from a fit that learns with no delay it holds the
+    /// target of every row before it, that one's too, which is not known
+    /// when this row is learned: a row learned with a short delay before
+    /// an earlier one with a long delay would hand the fit that label
+    /// early. Such a row is learned with the prior already in place
+    /// ([`PriorView::post_at`] gives none). Empty where no row is.
+    pub stale: Vec<bool>,
 }
 
 impl PriorRows {
@@ -38,6 +48,7 @@ impl PriorRows {
             rows,
             pre: &self.pre,
             post: &self.post,
+            stale: &self.stale,
         }
     }
 }
@@ -50,6 +61,8 @@ pub struct PriorView<'a> {
     pub rows: &'a [usize],
     pub pre: &'a [f64],
     pub post: &'a [f64],
+    /// [`PriorRows::stale`], by row in the chunk.
+    pub stale: &'a [bool],
 }
 
 impl<'a> PriorView<'a> {
@@ -69,10 +82,25 @@ impl<'a> PriorView<'a> {
         self.at(self.pre, ri)
     }
 
-    /// Post-row slice for run-local row `ri`, if available.
+    /// Post-row slice for run-local row `ri`, if available: none for a
+    /// row whose value may hold a label not yet known ([`Self::is_stale`]).
     #[inline]
     pub fn post_at(&self, ri: usize) -> Option<&'a [f64]> {
+        if self.is_stale(ri) {
+            return None;
+        }
         self.at(self.post, ri)
+    }
+
+    /// Whether run-local row `ri`'s value is applied nowhere
+    /// ([`PriorRows::stale`]).
+    #[inline]
+    pub fn is_stale(&self, ri: usize) -> bool {
+        !self.stale.is_empty()
+            && self
+                .rows
+                .get(ri)
+                .is_some_and(|&r| self.stale.get(r).copied().unwrap_or(false))
     }
 }
 

@@ -1424,6 +1424,65 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
+- **A column `coef_prior` under a label time that differs by row no longer
+  hands the fit labels that are not yet known** (review 2026-12-11, GAP-01;
+  hard rule 2). A row's value in the column is the prior after that row: fed
+  from an upstream fit that learns with no delay, as the docstring
+  suggests, it holds the target of that row and of every row before it. A
+  held row was learned with its own value at its release, which is enough
+  under one delay for every row, but under a per-row `label_clock` a row
+  whose label comes soon is learned before an earlier row whose label comes
+  late, and its value already held that label. In the review's run (600
+  rows, delays of 0, 1, 5 or 40 clock units), adding 1,000 to one label at
+  a time moved 102 of the child's predictions at rows before the label was
+  known, the first 40 units early; this build's tests reproduce it (62
+  cells over six labels; 66 with the child grouped and the upstream
+  pooled) and now move none. The fix keeps the newest label time of every
+  row the bank has seen, over all groups, and applies a row's value only
+  where its own label time is at least that newest one (a tie counts): then
+  every target the value can hold is known when the row is learned. Any
+  other row is learned with the prior already in place, which a row before
+  it applied when all it held was known; so the prior trails by up to the
+  longest delay, which is when those values become known. A row whose label
+  never arrives is never learned and changes nothing. Under one delay for
+  every row on a clock that does not step back (an `embargo`, or a
+  `label_clock` a constant after the clock), every row's label time is the
+  newest yet and nothing moves; nor does any spec without a column prior.
+  State: a held row flagged so keeps `stale_prior` (written only when set;
+  the held row's size is unchanged, 192 bytes on arm64 before its floats),
+  and the bank file keeps each such spec's newest label time,
+  `latest_label` (one clock value a spec, written only when set). A file
+  without it, schema 73's, is completed at load from the label times of
+  the rows its spec holds: a row already learned had its label by the clock
+  of the row that released it, so a later row whose label time comes before
+  it is learned in place, after it, and its value holds nothing unknown
+  then. Every kept fixture converts to the current bytes exactly; a new
+  current fixture, `bank_stale_prior`, freezes both forms. Only an
+  `ewridge` with a column `coef_prior` under a per-row `label_clock`
+  moves, at the rows its value would have reached early; the release
+  workload has no such spec.
+
+- **A `prior_from` parent, or a `seqtest`, whose embargo is counted on a
+  delay clock that runs another way than its reader's is refused for a new
+  bank** (review 2026-12-11, GAP-03). Two embargoes were compared by length,
+  clock column and units, but not by everything the delay clock is counted
+  on: on a clock, a session change where the clock restarts steps it by
+  `session_gap`, and a step back that `restart_after_step_back` or
+  `on_step_back` resets on starts it over; without a clock, it counts the
+  group's rows of weight above 0, so the weight column is part of it. A
+  parent with `session_gap = 50` under a child with `session_gap = 1`
+  (both `embargo = 10` on a clock restarting each session) handed the child
+  a label from the end of a session at the next open, 3 units early on the
+  child's own clock; a parent with no weight under a child whose weight
+  column holds zeros, both with a row embargo of 5, moved 3 of the child's
+  predictions before its row clock had counted 5. Such a pair is now
+  refused, each difference named (`session_gap is 50 on "p" and 1 on "c"`),
+  and a `seqtest` side likewise; on a clock the weight is not compared,
+  since a row of weight 0 there only waits for the next row to release a
+  label known by then. 2.1.0 took these, so a state saved with one still
+  loads, saves the same bytes and is told, as the other refusals a load
+  spares. No output of a bank that is built moves.
+
 - **`check_lookahead` compares a spec without a clock in row order.** Such
   a spec's clock counts each group's rows, so its `scored_clock` is a row's
   index in its group, and the check compared a moved row of one group with

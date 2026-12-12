@@ -5,12 +5,14 @@
 use polars::prelude::*;
 use polars_arrow::array::Float64Array;
 
-use crate::arrow::ArrowChunk;
+use rheon_core::ClockValue;
+
+use crate::arrow::{ArrowChunk, LabelTimes};
 use crate::span::Span;
 use crate::spec::Spec;
 use crate::stream::{ParentCapture, PriorRows, write_ready_coefs};
 
-use super::{Groups, SpecDerived, Streams, place_of};
+use super::{Groups, Layout, SpecDerived, Streams, place_of};
 
 #[cfg(test)]
 mod compare_causality_tests;
@@ -217,6 +219,117 @@ fn known_no_earlier(later: &Spec, earlier: &Spec) -> Result<(), Earlier> {
         return Err(Earlier::RowsPassSooner);
     }
     Ok(())
+}
+
+/// Where two specs with an `embargo` on one clock count it on delay
+/// clocks that run differently (review 2026-12-11, GAP-03), each
+/// difference as `"{key} is {later's} on {later} and {earlier's} on
+/// {earlier}"`. Comparing the two delays says nothing unless they are
+/// counted on the same clock, the same function of the rows. On a clock
+/// column the delay is counted on the elapsed clock: a session change
+/// where the clock restarts steps it by `session_gap`, and a step back
+/// that `restart_after_step_back` or `on_step_back` resets on starts it
+/// over. Without one it counts the group's rows, and a row of weight 0
+/// counts in no clock, so the weight column is part of it too. On a clock
+/// a row of weight 0 only waits for the next row to release a label known
+/// by then, so there the weight does not move the time a label is known.
+fn delay_clocks_differ(later: &Spec, earlier: &Spec) -> Vec<String> {
+    use super::new_bank::{shown, shown_gap, shown_span};
+    let mut keys = vec![
+        ("session", shown(&later.session), shown(&earlier.session)),
+        (
+            "session_gap",
+            shown_gap(&later.session_gap),
+            shown_gap(&earlier.session_gap),
+        ),
+        (
+            "restart_after_step_back",
+            shown_span(later.restart_after_step_back.as_ref()),
+            shown_span(earlier.restart_after_step_back.as_ref()),
+        ),
+        (
+            "on_step_back",
+            shown(&later.on_step_back),
+            shown(&earlier.on_step_back),
+        ),
+    ];
+    if later.clock.is_none() {
+        keys.push(("weight", shown(&later.weight), shown(&earlier.weight)));
+    }
+    keys.into_iter()
+        .filter(|(_, l, e)| l != e)
+        .map(|(key, l, e)| {
+            format!(
+                "{key} is {l} on {:?} and {e} on {:?}",
+                later.name, earlier.name
+            )
+        })
+        .collect()
+}
+
+/// A `prior_from` child whose `embargo` its parent counts on a delay clock
+/// that runs another way (review 2026-12-11, GAP-03): the parent learns a
+/// label at another time than the child may use it, sooner on some rows,
+/// and passes it on in its coefficients. 2.1.0 took it, so a new bank
+/// refuses it and a load is spared (`new_bank::refusals`).
+pub(super) fn parent_counts_another_delay_clock(child: &Spec, parent: &Spec) -> Option<String> {
+    let differ = delays_on_other_clocks(parent, child)?;
+    let (c, p) = (&child.name, &parent.name);
+    Some(format!(
+        "spec {c:?}: child sets embargo={}, but prior_from={p:?} counts its embargo on a delay \
+         clock that runs another way: {differ}. The two delays then pass at different times, \
+         and the parent would learn a target before the child may and pass it on in its \
+         coefficients. Give {p:?} the same {} as {c:?}.",
+        shown_span(&child.embargo),
+        delay_clock_keys(child)
+    ))
+}
+
+/// A `seqtest` that counts its `embargo` on a delay clock that runs
+/// another way than side `name`'s (review 2026-12-11, GAP-03): it would
+/// count a trial before the side's label is released. Refused for a new
+/// bank, spared by a load, as [`parent_counts_another_delay_clock`].
+pub(super) fn test_counts_another_delay_clock(
+    test: &Spec,
+    role: &str,
+    name: &str,
+    side: &Spec,
+) -> Option<String> {
+    let differ = delays_on_other_clocks(test, side)?;
+    let t = &test.name;
+    Some(format!(
+        "spec {t:?}: seqtest {role} = {name:?} sets embargo={}, but {t:?} counts its embargo \
+         on a delay clock that runs another way: {differ}. The two delays then pass at \
+         different times, and {t:?} would count a trial before its label is released. Give \
+         {t:?} the same {} as {name:?}.",
+        shown_span(&side.embargo),
+        delay_clock_keys(side)
+    ))
+}
+
+/// The differences [`delay_clocks_differ`] finds, joined, where `earlier`
+/// has an `embargo` that `later` counts on one clock beside its own (every
+/// other mismatch [`known_no_earlier`] refuses first). `None` where
+/// `earlier` has no `embargo`: it learns no later than at the known time
+/// its `label_clock` or its row gives, on the raw clock.
+fn delays_on_other_clocks(later: &Spec, earlier: &Spec) -> Option<String> {
+    if earlier.embargo.is_none()
+        || later.embargo.is_none()
+        || known_no_earlier(later, earlier).is_err()
+    {
+        return None;
+    }
+    let differ = delay_clocks_differ(later, earlier);
+    (!differ.is_empty()).then(|| differ.join("; "))
+}
+
+/// The settings [`delay_clocks_differ`] compares, for a message's remedy.
+fn delay_clock_keys(spec: &Spec) -> &'static str {
+    if spec.clock.is_none() {
+        "session, session_gap, restart_after_step_back, on_step_back and weight"
+    } else {
+        "session, session_gap, restart_after_step_back and on_step_back"
+    }
 }
 
 /// Whether delay `a` is shorter than delay `b`, two of one kind: two
@@ -461,7 +574,101 @@ pub(super) fn extract_prior_column(
         width,
         pre: Vec::new(),
         post: post_chunk,
+        stale: Vec::new(),
     }))
+}
+
+/// Mark the rows of a chunk whose column `coef_prior` is applied nowhere,
+/// under `label_clock` (review 2026-12-11, GAP-01), and return the newest
+/// label time through the chunk. `labels` are in `layout` order, `prior`'s
+/// rows in the chunk's; `latest` is the newest label time of the rows
+/// before the chunk.
+///
+/// A row's value is the prior after that row. Fed from a fit that learns
+/// with no delay, it holds the target of that row and of every row before
+/// it in the bank, of any group, and so is known only once all of their
+/// labels are: at the latest of their label times. The row is learned at
+/// its own label time or after, so its value is known then exactly when
+/// no row before it has a later label time; a tie is known at once, as
+/// two labels of one time are learned together. Any other row is learned
+/// with the prior already in place, which a row learned before it applied
+/// when all it held was known. A row whose label never arrives is never
+/// learned, and moves nothing.
+///
+/// Under one delay for every row on a clock that does not step back, each
+/// row's label time is the latest yet, so every value is applied as
+/// before; the rows marked are only those a label time per row lets a
+/// later row's label overtake.
+pub(super) fn mark_stale_priors(
+    prior: &mut PriorRows,
+    labels: &LabelTimes,
+    layout: Layout<'_>,
+    mut latest: Option<ClockValue>,
+) -> Option<ClockValue> {
+    let n = prior.post.len() / prior.width.max(1);
+    let place: Option<Vec<usize>> = layout.map(|perm| {
+        let mut inv = vec![0; perm.len()];
+        for (j, &r) in perm.iter().enumerate() {
+            inv[r] = j;
+        }
+        inv
+    });
+    let mut stale = Vec::new();
+    for r in 0..n {
+        let Some(l) = labels.at(place.as_ref().map_or(r, |p| p[r])) else {
+            continue;
+        };
+        if latest.is_some_and(|m| l.is_before(m)) {
+            if stale.is_empty() {
+                stale.resize(n, false);
+            }
+            stale[r] = true;
+        } else {
+            latest = Some(l);
+        }
+    }
+    prior.stale = stale;
+    latest
+}
+
+impl super::Bank {
+    /// [`super::Bank::latest_label`] from a file: its own figure, or, from a
+    /// file written before it (schema 73 and earlier), the newest label
+    /// time its spec's held rows keep (review 2026-12-11, F6). A row
+    /// already learned had its label by the clock of the row that released
+    /// it, so a later row whose label time is before that row's is learned
+    /// in place, after it, and its value then holds no label that is not
+    /// known: only the rows still held can make a later value early.
+    pub(super) fn restore_latest_label(
+        &mut self,
+        saved: &[(usize, ClockValue)],
+    ) -> Result<(), String> {
+        for &(si, l) in saved {
+            let Some(slot) = self.latest_label.get_mut(si) else {
+                return Err(format!(
+                    "state file: it is damaged, since the newest label time it keeps names spec \
+                     {si} (counting from 0), and it has {} specs. Load an undamaged copy of the \
+                     state file, or rebuild it from its input.",
+                    self.specs.len()
+                ));
+            };
+            *slot = Some(l);
+        }
+        for (si, spec) in self.specs.iter().enumerate() {
+            if self.latest_label[si].is_some()
+                || spec.label_clock.is_none()
+                || spec.model.coef_prior_column().is_none()
+            {
+                continue;
+            }
+            self.latest_label[si] = self.states[si]
+                .values()
+                .flat_map(|s| s.persisted.pending.iter())
+                .filter_map(|r| r.label)
+                .reduce(|a, b| if a.is_before(b) { b } else { a });
+        }
+        Ok(())
+    }
 }
 
 /// Scatter a parent spec's per-task [`ParentCapture`] buffers into its
@@ -483,7 +690,12 @@ pub(super) fn scatter_parent_captures(
             post[dst_off..dst_off + width].copy_from_slice(&cap.post[src_off..src_off + width]);
         }
     }
-    PriorRows { width, pre, post }
+    PriorRows {
+        width,
+        pre,
+        post,
+        stale: Vec::new(),
+    }
 }
 
 /// For `&self` scoring (`Bank::predict`), collect a parent spec's live ready
@@ -563,5 +775,6 @@ pub(super) fn collect_live_parent_prior(
         width,
         pre,
         post: Vec::new(),
+        stale: Vec::new(),
     }
 }

@@ -3679,6 +3679,11 @@ fn kinds() -> Vec<Kind> {
             run: held_prior::run,
         },
         Kind {
+            name: "bank_stale_prior",
+            first: held_prior::stale_first,
+            run: held_prior::stale_run,
+        },
+        Kind {
             name: "bank_conformal_scores",
             first: conformal_scores_first,
             run: conformal_scores_run,

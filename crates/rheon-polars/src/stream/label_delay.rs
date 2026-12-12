@@ -89,6 +89,15 @@ pub struct PendingRow {
     /// apart.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<ClockValue>,
+    /// Under `label_clock` and a column `coef_prior`, whether a row before
+    /// this one in the bank had a later label time when this row arrived
+    /// (review 2026-12-11, GAP-01; schema 74). Its own value may then hold
+    /// that row's target, which is not known when this row is learned, so
+    /// the row is learned with the prior already in place and its own is
+    /// applied nowhere ([`PriorRows::stale`]). Written only when set, so no
+    /// other state's bytes move.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub stale_prior: bool,
 }
 
 impl PendingRow {
@@ -99,10 +108,12 @@ impl PendingRow {
     }
 
     /// The row's own column `coef_prior`, `prior` floats wide: what it is
-    /// learned with at its release.
+    /// learned with at its release. `None` for a row whose value may hold
+    /// a label not yet known when it is learned ([`Self::stale_prior`]),
+    /// which is learned with the prior already in place.
     #[inline]
-    pub fn own_prior(&self, prior: usize) -> &[f64] {
-        &self.xs[self.xs.len() - prior..]
+    pub fn own_prior(&self, prior: usize) -> Option<&[f64]> {
+        (!self.stale_prior).then(|| &self.xs[self.xs.len() - prior..])
     }
 }
 
@@ -598,6 +609,11 @@ fn yes() -> bool {
     true
 }
 
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_false(v: &bool) -> bool {
+    !*v
+}
+
 fn is_zero(v: &f64) -> bool {
     *v == 0.0
 }
@@ -901,6 +917,7 @@ impl Stream {
                 seq: formulas.map_or(0, |f| f.seqs[i]),
                 resolved: formulas.is_none(),
                 label: None,
+                stale_prior: false,
             });
             *held_break = HeldBreak::default();
             out.push(RowPlan {
@@ -1208,6 +1225,9 @@ impl Stream {
                 seq: 0,
                 resolved: true,
                 label: Some(label),
+                stale_prior: prior
+                    .and_then(|p| p.view)
+                    .is_some_and(|v| v.is_stale(plan.ri)),
             },
         );
         let mut drop_at = u32::MAX;
@@ -1383,6 +1403,7 @@ mod prior_tests {
             rows: &[1, 2, 3],
             pre: &[],
             post: &post,
+            stale: &[],
         };
         let prior = Some(HeldPrior {
             view: Some(view),
