@@ -3083,6 +3083,22 @@ pub fn all() -> Vec<Case> {
             Targets::Positive(2),
             40
         ),
+        // `standardize` under the Gamma (PLAN 693): the gate's dispersion,
+        // each target's sums of recursive Pearson residuals and their
+        // weight, started from its refit's Pearson statistic.
+        case!(
+            "glm_standardized_gamma",
+            "Glm",
+            Glm,
+            Glm::new(GlmCfg {
+                standardize: Some(true),
+                ..glm_cfg(15)
+            })
+            .unwrap(),
+            K,
+            Targets::GammaDraw(2),
+            40
+        ),
         // A solve cadence (docs/PLAN.md task 607): each target past its
         // refit on the cadence, saved mid-period with a block of rows held;
         // and inside the first period.

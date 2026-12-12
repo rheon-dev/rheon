@@ -359,6 +359,48 @@ functions or window operators, outside the `Moves:` grammar.
   IRLS `s² = 4.98` and `2.15`, and the first jump of a previously constant feature) are now
   withheld as `not_identified`. Moves: `glm.pred_*`, `glm.resid_*`, `glm.withheld_reason`.
 
+- **`glm`'s gate reads the estimator's whole error under decay, takes no
+  scale from a flat feature, and estimates the Gamma's and the Tweedie's
+  dispersion** (PLAN 693, Fable's answers of 2026-12-12). Under
+  `standardize=True` beside an intercept with the log link (and the logit):
+  (1) under a half-life the read was `ρ q`, which scaled the prior's share
+  of the error by `ρ` as well, so it fell as the rows were forgotten and a
+  stretch of null targets opened the gate; it is now `ρ q + (1 - ρ) x̃'APAx̃`
+  (`A = (G + P)^-1`), the error averaged over the prior the penalty states,
+  one backward substitution and only where `ρ < 1`. On prior-drawn slopes
+  under a half-life of 20 rows the realised error over the read went from
+  1.28 to 0.96. `error_inflation` reads the same `s²`. (2) A row off the one
+  value of a feature with no spread over the target's rows is withheld
+  whatever `ridge` (the read had been `(dx)²/R` in the feature's raw units:
+  3 -> 3.5 served, and withheld with the feature times 10; an indicator's
+  first sighting served and its second withheld). (3) The Gamma's and the
+  Tweedie's read is `phi s² nu/(nu - 2)`, `phi` Pearson's estimate from each
+  row's residual at the fit before it, `(y - mu)^2 / (V(mu) (1 + W s²))`,
+  decayed as `weight_sum` is, started from the level's or the refit's own
+  Pearson statistic; `nu` its Kish count, withheld while `nu <= 2`. It
+  agrees with statsmodels' `GLM(...).fit(scale="X2").scale` within 3% on
+  6,000 rows, and the Tweedie's decisions no longer depend on the target's
+  units (cents and dollars withhold the same rows from the refit on). A row
+  off a flat feature adds nothing to the sums, and a row past the log
+  link's clip is still `outside_link_range`. The limit stays 1: readings in
+  [0.5, 1] realise 0.34-0.53 of their read. Known limit: at a start with few
+  rows of a heavy-tailed target (`nu` under 10, Gamma cv 2), `phi`'s own
+  spread lets through the rows where it fell short, which realise up to 4-5
+  times their read; the read is honest at the true `phi`, and a correction
+  of `nu` for the family's kurtosis repaired none of it while withholding
+  half the rows, so it was not taken. Pearson's estimate is not robust: one
+  target 1000 times its mean raises it for the rows after (with no decay,
+  about a third of the next 200 rows of a 4,000-row stream withheld). *State:* 16 bytes a target (`dispersion`, `[S, W_S]`) for
+  a Gamma or Tweedie `glm` under the gate, schema 74 (unreleased); none
+  elsewhere. A schema-74 state saved before it loads with the sums at 0 and
+  withholds until they hold more than two rows of residuals; everything
+  else continues. *Cost:* per row on arm64, 10 features, 180,000 rows, medians of six
+  ABBA runs at a load of 23-27: no decay, Gamma +0.3% and Poisson +1.1%
+  (noise); a half-life of 200 rows, Poisson +5.7% (the backward
+  substitution), Gamma +7.8% and Tweedie +12.8% (it and the residual's
+  mean and variance), 70-170 ns a row on 1.2-1.3 µs. Moves: `glm.pred_*`, `glm.resid_*`,
+  `glm.withheld_reason`, `glm.error_inflation_*`.
+
 - **`ewridge` under `window_size` serves a row only where its rows identify
   it** (Fable's answer of 2026-12-11, Q6; PLAN 538). The model's own floor,
   a weight of one per coefficient, let a row through whose prediction its
@@ -2854,6 +2896,18 @@ functions or window operators, outside the `Moves:` grammar.
   refit).
 
 ### Performance
+
+- **`glm`'s gate under decay costs up to 13% of a row** (PLAN 693). Under
+  `standardize=True` with a half-life, the gate's read takes one more
+  backward substitution through the held factor (the prior's share of the
+  error), and the Gamma and the Tweedie keep their dispersion: a residual,
+  its mean and its variance function, each learned row. Timed on arm64
+  (10 features, 180,000 rows after a 20,000-row warm-up, medians of six
+  ABBA runs at a load of 23-27): half-life 200, Poisson 1,196 to 1,264 ns
+  (+5.7%), Gamma 1,250 to 1,348 (+7.8%), Tweedie 1,289 to 1,455 (+12.8%);
+  with no decay the Gamma and the Poisson within noise (+0.3%, +1.1%). It
+  buys a read that does not fall as rows are forgotten, and a Gamma or
+  Tweedie gate free of the target's units.
 
 - **The smoother on the clock costs a bank's row without it about 0.5%**
   (PLAN 538, `smooth_span`). Each learned row asks whether its spec closes

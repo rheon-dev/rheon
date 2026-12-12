@@ -123,16 +123,39 @@ def glm(
         over 3,000 rows, matching ``False`` (4e-8, the uncentered Gram's
         digits): each row solves the fit again at the penalty its features
         moved, leaving the intercept unheld whenever the Gram's intercept
-        curvature keeps normal precision. Under ``True`` beside an
-        intercept with the log or logit link, a prediction whose
-        linear-index variance ``s²(x) = ρ · x̃'(G + P)⁻¹ x̃``
-        (``ρ = d / weight_sum`` the Kish decay variance share) exceeds 1 --
-        such as an early query row far outside a tight initial feature
-        cluster, or a first move of a previously constant feature -- is
-        withheld with ``withheld_reason`` ``not_identified`` while the row
-        is still learned. ``max_error_inflation`` and
-        ``emit_error_inflation`` read the per-row leverage factor
-        ``sqrt(1 + W(η̂(x)) · ρ · x̃'(G + P)⁻¹ x̃)`` (off by default).
+        curvature keeps normal precision.
+
+        Under ``True`` beside an intercept with the log or logit link, a
+        prediction is withheld with ``withheld_reason`` ``not_identified``,
+        the row still learned, where the fit does not determine it: where
+        the error of its linear predictor ``η̂`` at the row, on ``η``'s own
+        scale, exceeds 1 standard error (past that, under the log link, the
+        predicted mean's own expectation is off by a factor above 1.65). The
+        error is read as ``φ s²``, with
+
+        ``s² = ρ x̃'A x̃ + (1 - ρ) x̃'A P A x̃``, ``A = (G + P)⁻¹``,
+
+        ``G`` the rows' information, ``P`` the penalty and ``ρ = d /
+        weight_sum`` the share of ``A`` that is sampling variance under decay
+        (``d`` the weights' sum with their decay squared; 1 without decay).
+        The second term is the penalty's own prior, which answers the
+        directions no row has moved: a feature at 3 for 25 rows queried at
+        100 reads about ``97² / R``, a guess and not an estimate. Decay does
+        not shrink that term, so rows with a null target, which teach
+        nothing, never open the gate. A feature with no spread over the
+        target's rows has no scale, so a row off its one value is withheld
+        whatever ``R``, and a row at it is not. ``φ`` is 1 for the Poisson
+        and the binomial. For the Gamma and the Tweedie it is estimated, since
+        a limit at ``φ = 1`` would mean another thing on every stream (and
+        under the Tweedie depend on the target's units): Pearson's estimate
+        from each row's residual at the fit before it, ``(y - μ̂)² / (V(μ̂)
+        (1 + W s²))``, decayed as ``weight_sum`` is, started from the level's
+        or the refit's own Pearson statistic. While it rests on few rows its
+        uncertainty is carried, not waited out: the read is ``φ̂ s² ν / (ν -
+        2)``, Student's ``t`` variance on ``ν`` degrees of freedom (the rows'
+        Kish count), and a row is withheld while ``ν ≤ 2``.
+        ``max_error_inflation`` and ``emit_error_inflation`` read the per-row
+        factor ``sqrt(1 + W(η̂(x)) s²)`` (off by default).
     ``solve_every``, ``max_rows_between_solves``
         How often the fit is solved, as :func:`ewridge`'s: ``solve_every``
         in clock units, or a duration on a temporal clock, at least 0,

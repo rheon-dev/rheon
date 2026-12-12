@@ -53,7 +53,7 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
     if regenerating() {
         return;
     }
-    const FORMS: [(&str, &[&str]); 412] = [
+    const FORMS: [(&str, &[&str]); 413] = [
         // `pca`'s fourth moments along its directions, the kurtosis its gap
         // test is scaled by (PLAN 584 M19-6).
         ("pca", &["model", "StreamPca", "fourth"]),
@@ -363,6 +363,9 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
         // The second-order term's decayed squared weights, under a Poisson
         // and a binomial fit after their refits (review 584).
         ("glm_poisson", &["model", "Glm", "w_target_d2"]),
+        // The gate's dispersion under the Gamma (PLAN 693): `[S, W_S]` a
+        // target.
+        ("glm_standardized_gamma", &["model", "Glm", "dispersion"]),
         ("glm_binomial", &["model", "Glm", "w_target_d2"]),
         // A `hawkes` window in both of its blocks (task 498): the older's
         // forward sums, the newer's sum `B`.
