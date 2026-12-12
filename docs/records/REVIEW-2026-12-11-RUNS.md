@@ -1,7 +1,7 @@
 <!-- kind: record -->
 # Runs Behind the 2026-12-11 Review
 
-*Scope:* What was run on a built copy of `rheon` for [REVIEW-2026-12-11.md](REVIEW-2026-12-11.md), and what each run showed: the build, the lead's three checks with their scripts in full, and the five verifiers' reports, one section per finding run. From [Update of 2026-12-12](#update-of-2026-12-12) on, it holds the runs behind [REVIEW-2026-12-11-UPDATE.md](REVIEW-2026-12-11-UPDATE.md): a second build at `52bab89`, the lead's four checks with their scripts in full, the old build against the new one, the hard rules on the new options, the review's scripts run again under both builds, and each change's own claims put to the test. Its last section, [Update: the cited lines at `2e11f39`](#update-the-cited-lines-at-2e11f39), says that nothing was run on the library at the 26 commits after `52bab89`, and holds the one script that compared the cited lines.
+*Scope:* What was run on a built copy of `rheon` for [REVIEW-2026-12-11.md](REVIEW-2026-12-11.md), and what each run showed: the build, the lead's three checks with their scripts in full, and the five verifiers' reports, one section per finding run. From [Update of 2026-12-12](#update-of-2026-12-12) on, it holds the runs behind [REVIEW-2026-12-11-UPDATE.md](REVIEW-2026-12-11-UPDATE.md): a second build at `52bab89`, the lead's four checks with their scripts in full, the old build against the new one, the hard rules on the new options, the review's scripts run again under both builds, and each change's own claims put to the test. Its last section, [Update: the cited lines at `2e11f39`](#update-the-cited-lines-at-2e11f39), says that nothing was run on the library at the 26 commits after `52bab89`, and holds the one script that compared the cited lines. The runs at `2e11f39` were made afterwards and are in [REVIEW-2026-12-11-EXTENSION.md](REVIEW-2026-12-11-EXTENSION.md).
 
 *Status:* As written on 2026-12-11; the sections from "Update of 2026-12-12" on were added on 2026-12-12, and nothing above them was changed but these two lines; the last section was added later that day. The verifiers' sections are their own reports. Only their headings, anchors and file paths were changed to fit this record, so a verifier's "I" is that verifier. Nothing here has been acted on.
 
@@ -3527,6 +3527,8 @@ What the changelog, the plan and the code's own comments say the 29 commits do, 
   `horizon_rows=5`, 0.57 to 0.60 times the rows a second.
 
 ## Update: the cited lines at `2e11f39`
+
+*Added later on 2026-12-12: after this section was written a build was made at `2e11f39` and every finding's script was run on it. Those runs are in [REVIEW-2026-12-11-EXTENSION.md](REVIEW-2026-12-11-EXTENSION.md). The sentence below that nothing was run at `2e11f39` speaks for the time this section was written.*
 
 This section was added after the rest of the update. `main` gained 26 commits, `52bab89` to `2e11f39`, while the update was being written. **Nothing was built and nothing was run on the library at `2e11f39`.** No finding's script was run there, and no number in this record or in the other three speaks for that commit. What was done is a reading, and it is in the update record under [Main moved during the update](REVIEW-2026-12-11-UPDATE.md#main-moved-during-the-update), with a line for every finding in the [coverage record](REVIEW-2026-12-11-COVERAGE.md#update-the-26-commits-after-52bab89-read-against-the-findings).
 

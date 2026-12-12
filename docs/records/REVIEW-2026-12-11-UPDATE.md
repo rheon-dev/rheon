@@ -1,15 +1,15 @@
 <!-- kind: record -->
 # Update of the 2026-12-11 Review for the Commits After It (2026-12-12)
 
-*Scope:* The 29 commits `main` gained after the commit that [REVIEW-2026-12-11.md](REVIEW-2026-12-11.md) read and ran, from `47f0246` to `52bab89570` (2026-12-12). Two questions were put to them. What do they do to each of the review's 99 findings and 10 run items? And does the new code itself hold up when read and run the way the review read and ran the old? This record holds the answer to the second: 33 new findings in six areas. The answer to the first is a line under every finding of the review, and is summarised here. No code was changed. While this record was being written `main` gained 26 more commits, to `2e11f39`. Those are outside the deep look: they were read against every finding, and nothing was built or run at them. That reading is the section [Main moved during the update](#main-moved-during-the-update).
+*Scope:* The 29 commits `main` gained after the commit that [REVIEW-2026-12-11.md](REVIEW-2026-12-11.md) read and ran, from `47f0246` to `52bab89570` (2026-12-12). Two questions were put to them. What do they do to each of the review's 99 findings and 10 run items? And does the new code itself hold up when read and run the way the review read and ran the old? This record holds the answer to the second: 33 new findings in six areas. The answer to the first is a line under every finding of the review, and is summarised here. No code was changed. While this record was being written `main` gained 26 more commits, to `2e11f39`. Those were outside this record's deep look: they were first read against every finding, which is the section [Main moved during the update](#main-moved-during-the-update), and then built and run as one combined change, which is [REVIEW-2026-12-11-EXTENSION.md](REVIEW-2026-12-11-EXTENSION.md).
 
-*Status:* As the reviewers wrote it on 2026-12-12. Nothing here has been acted on and no finding has been put to the owner.
+*Status:* As the reviewers wrote it on 2026-12-12, with pointers to the extension added later that day. Nothing here has been acted on and no finding has been put to the owner.
 
 ## What was asked and what was done
 
 The owner asked for the review to be updated from a deep look at the commits made since it was completed. The review was completed against `47f0246`. "Since" was taken to mean every commit after that one up to the tip of `main` on 2026-12-12, `52bab89`. That is 29 commits, and it includes the nine that the review's first version listed as arrived during the review and not reviewed.
 
-**`main` moved again while this was written.** The owner asked on the morning of 2026-12-12, when the tip of `main` was `52bab89`. By the time these records were pushed `main` was at `2e11f39`, 26 commits further on. Everything in this record that was run, was run at `52bab89` or before. The 26 commits were then read against every finding, old and new, without a build: see [Main moved during the update](#main-moved-during-the-update). They have not had the deep look that the 29 had.
+**`main` moved again while this was written.** The owner asked on the morning of 2026-12-12, when the tip of `main` was `52bab89`. By the time these records were pushed `main` was at `2e11f39`, 26 commits further on. Everything in this record that was run, was run at `52bab89` or before. The 26 commits were then read against every finding, old and new, without a build: see [Main moved during the update](#main-moved-during-the-update). They had not had the deep look that the 29 had when this was written; they have since, in [REVIEW-2026-12-11-EXTENSION.md](REVIEW-2026-12-11-EXTENSION.md).
 
 **What the 29 commits are.** 64 Rust source files changed (7,098 lines added and 822 removed, tests inside those files included), nine Python files, 24 test files and 17 documents, beside about 900 files of fixtures and kept outputs. They fall into five themes:
 
@@ -73,7 +73,7 @@ The owner asked for the review to be updated from a deep look at the commits mad
 
 **What the commits got right** is under [What held when run](#what-held-when-run): no unannounced change in any output, the hard rules on every new option, and the memory saving.
 
-**After `52bab89`.** `main` gained 26 more commits while this record was written, to `2e11f39`. By reading only: none of the 145 filed findings is fixed there. Three of the review's findings on the trees are fixed in part ([TREE-06](REVIEW-2026-12-11.md#tree-06), [TREE-07](REVIEW-2026-12-11.md#tree-07), [TREE-09](REVIEW-2026-12-11.md#tree-09)), three findings had their cited code rewritten and hold in full, and the refusal of a saved state ([HSP-01](#hsp-01)) reads the same. The code that is new in those commits was not reviewed, and nothing was run. See [Main moved during the update](#main-moved-during-the-update).
+**After `52bab89`.** `main` gained 26 more commits while this record was written, to `2e11f39`. By reading only: none of the 145 filed findings is fixed there. Three of the review's findings on the trees are fixed in part ([TREE-06](REVIEW-2026-12-11.md#tree-06), [TREE-07](REVIEW-2026-12-11.md#tree-07), [TREE-09](REVIEW-2026-12-11.md#tree-09)), three findings had their cited code rewritten and hold in full, and the refusal of a saved state ([HSP-01](#hsp-01)) reads the same. The code that is new in those commits was not reviewed for this record, and nothing was run. Both have since been done: [REVIEW-2026-12-11-EXTENSION.md](REVIEW-2026-12-11-EXTENSION.md) holds the runs at `2e11f39`, which bear this paragraph out, and 42 new findings in the new code. See [Main moved during the update](#main-moved-during-the-update).
 
 ## The new findings that matter most
 
@@ -135,7 +135,7 @@ Run by the sixth reviewer, on both builds or on the new one. The detail is in th
 
 ## Limits
 
-- **`main` moved again, and the last 26 commits were only read.** Everything said about `2e11f39` in [Main moved during the update](#main-moved-during-the-update) is from the text of the code. Nothing was built or run there, and the new code in those commits was not reviewed.
+- **`main` moved again, and the last 26 commits were only read.** Everything said about `2e11f39` in [Main moved during the update](#main-moved-during-the-update) is from the text of the code. Nothing was built or run there, and the new code in those commits was not reviewed. That was done afterwards, in [REVIEW-2026-12-11-EXTENSION.md](REVIEW-2026-12-11-EXTENSION.md).
 - **One commit range, one day.** The reviewers had one pass at the new code. Each area's "Not reached" list is in the coverage record.
 - **The branch is behind `main`.** This branch is still cut from `ecf36f0`, 20 commits behind `52bab89` and 46 behind `2e11f39`, and `main` was not merged into it, by the repository's rule for branches pushed from outside. So the tree this record sits in is older than the code it describes. A merge of `main` is the owner's to make or ask for.
 - **Timings are relative,** as in the review: a `dev-wheel` build on four shared cores under load.
@@ -145,6 +145,8 @@ Run by the sixth reviewer, on both builds or on the new one. The detail is in th
 - **Severity is the reviewers' and the lead's judgment,** not the owner's.
 
 ## Main moved during the update
+
+*Added later on 2026-12-12: this section is the reading-only pass. The same commits were then built and run, and [REVIEW-2026-12-11-EXTENSION.md](REVIEW-2026-12-11-EXTENSION.md) replaces it wherever the two differ. That record has each of the 145 at `2e11f39` by run, or by reading at both commits, and 42 findings in the new code, which this section did not look for.*
 
 The deep look in this record stops at `52bab89`, the tip of `main` when the owner asked. While the record was being written `main` gained 26 more commits, to `2e11f39` (2026-12-12). They were given a narrower look, by reading only, and this section is the whole of it. The first version of the review did the same for the nine commits that arrived while it ran.
 

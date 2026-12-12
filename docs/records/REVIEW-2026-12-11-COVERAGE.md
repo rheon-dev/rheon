@@ -1,7 +1,7 @@
 <!-- kind: record -->
 # Coverage of the 2026-12-11 Review
 
-*Scope:* For each of the seventeen areas of [REVIEW-2026-12-11.md](REVIEW-2026-12-11.md): what was read and what was not reached, what was checked and found sound, and the leads that were not followed to an end. The runs that are cited here are in [REVIEW-2026-12-11-RUNS.md](REVIEW-2026-12-11-RUNS.md). From [Update of 2026-12-12](#update-of-2026-12-12) on, the same three lists for the six areas of [REVIEW-2026-12-11-UPDATE.md](REVIEW-2026-12-11-UPDATE.md), which reviews the 29 commits `main` gained after `47f0246`. Its last section, [Update: the 26 commits after `52bab89`, read against the findings](#update-the-26-commits-after-52bab89-read-against-the-findings), holds the line for each finding at `2e11f39`, by reading only.
+*Scope:* For each of the seventeen areas of [REVIEW-2026-12-11.md](REVIEW-2026-12-11.md): what was read and what was not reached, what was checked and found sound, and the leads that were not followed to an end. The runs that are cited here are in [REVIEW-2026-12-11-RUNS.md](REVIEW-2026-12-11-RUNS.md). From [Update of 2026-12-12](#update-of-2026-12-12) on, the same three lists for the six areas of [REVIEW-2026-12-11-UPDATE.md](REVIEW-2026-12-11-UPDATE.md), which reviews the 29 commits `main` gained after `47f0246`. Its last section, [Update: the 26 commits after `52bab89`, read against the findings](#update-the-26-commits-after-52bab89-read-against-the-findings), holds the line for each finding at `2e11f39`, by reading only. The same commits were then built and run; what was read, run and found sound there is in [REVIEW-2026-12-11-EXTENSION.md](REVIEW-2026-12-11-EXTENSION.md).
 
 *Status:* As the reviewers wrote it on 2026-12-11, at commit `47f0246` of `main`; the sections from "Update of 2026-12-12" on were added on 2026-12-12, at commit `52bab89`, and nothing above them was changed but these two lines. The last section was added later that day, for the 26 commits `main` gained after `52bab89`. Nothing here has been acted on.
 
@@ -1964,6 +1964,8 @@ Run under both builds (Part A, C, D) or under the new build (Part B):
   match to the bit. Not looked into.
 
 ## Update: the 26 commits after `52bab89`, read against the findings
+
+*Added later on 2026-12-12: the same commits were then built and run. The line for each finding at `2e11f39` by run is in [REVIEW-2026-12-11-EXTENSION.md](REVIEW-2026-12-11-EXTENSION.md), which replaces the tables below wherever the two differ.*
 
 This section was added after the rest of the update. While the update was being written `main` gained 26 commits, from `52bab89` to `2e11f39`. They were read against the review's 99 findings and 10 run items and the update's 36 filed findings, 145 in all. Nothing was built or run at `2e11f39`. What the reading comes to is in the update record, under [Main moved during the update](REVIEW-2026-12-11-UPDATE.md#main-moved-during-the-update). This section holds the line for each of the 145, the new code that was seen and not reviewed, and what was not read.
 
