@@ -5847,6 +5847,8 @@ fn leaves(v: &rmpv::Value, path: &str, out: &mut Vec<(String, rmpv::Value)>) {
     }
 }
 
+#[path = "state_fixtures_extra/calibration_kept.rs"]
+mod calibration_kept;
 #[path = "state_fixtures_extra/conformal_rate_kept.rs"]
 mod conformal_rate_kept;
 #[path = "state_fixtures_extra/cut_at_read.rs"]

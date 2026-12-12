@@ -377,6 +377,22 @@ WORKLOAD: list[tuple[str, str, dict, list[str]]] = [
         dict(FIT, embargo=3.0, emit_breaks=True, emit_specification=True, emit_robust_se=True),
         [],
     ),
+    # And beside a calibration, which read the embargo on the clock before
+    # as since: its file keeps that horizon, and the readers it moved start
+    # their forms on the clock at the load.
+    (
+        "ridge_delay_calibrated",
+        "ewridge",
+        dict(
+            FIT,
+            embargo=3.0,
+            emit_calibration=True,
+            emit_breaks=True,
+            emit_specification=True,
+            emit_robust_se=True,
+        ),
+        [],
+    ),
     # And under the tests a horizon on the clock refuses, which a release
     # took there (`WHERE_TAKEN` gives this build the horizon of 0 they read).
     (

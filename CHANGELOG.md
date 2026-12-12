@@ -1442,7 +1442,22 @@ functions or window operators, outside the `Moves:` grammar.
   have, and saves the pin, so it loads again under the spec it was written
   with. To read the horizon, build a new bank and fit it on the input. A
   file whose accumulators hold the clock forms, or whose spec has none of
-  those readers, loads as before. No output moves.
+  those readers, loads as before. No output moves, but for one
+  combination: a 2.1.0 file (or an unreleased schema-73 one) of such a spec
+  with `emit_calibration` on, whose calibration read the `embargo` as a
+  horizon on the clock in 2.1.0 already, is not pinned, since the pin
+  would take that horizon from the calibration. It keeps the horizon; the
+  calibration, the fit and every other sum go on as saved, and the readers
+  the horizon moved restart at the load, empty, on the clock, as a new
+  group's: the breaks' long-run factor (`cusum_*`, `cusum_sq_*`,
+  `break_wald_*`), Breusch and Pagan's and RESET's variances and Ljung and
+  Box's lags (`breusch_pagan_*`, `ramsey_reset_*`, `ljung_box_*`), and the
+  robust sandwich's lags on the clock (`se_coef_hac`). A notice names
+  them. Such a file that also has `emit_arch_lm`, `emit_white` or
+  `emit_spiegelhalter`, which no horizon carries, is refused with the
+  cause and the remedy (build again without them, or with
+  `horizon_span=0`). A file from a release before 2.1.0, whose calibration
+  read no horizon, is pinned as above.
 
 - **`check_lookahead` compares a spec without a clock in row order.** Such
   a spec's clock counts each group's rows, so its `scored_clock` is a row's

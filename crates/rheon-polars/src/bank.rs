@@ -5174,6 +5174,9 @@ impl Bank {
         // the target's horizon goes on without one (review 2026-12-11,
         // HSP-01): the file's spec, and the caller's, take its pin.
         let mut held_no_horizon = old_horizon::pin(&mut file.specs, &file.states, found);
+        // One whose calibration read the embargo keeps it, and its moved
+        // readers restart on the clock (rule 5's exception NN).
+        let restarted = old_horizon::restarted(&file.specs, &file.states, found)?;
         let aligned = expected_specs.map(|e| old_horizon::align(e, &file.specs));
         if let Some((_, given)) = &aligned {
             for (held, given) in held_no_horizon.iter_mut().zip(given) {
@@ -5326,6 +5329,13 @@ impl Bank {
                 .filter(|(_, held)| **held)
                 .map(|(s, _)| old_horizon::notice(s)),
         );
+        bank.notices.extend(
+            bank.specs
+                .iter()
+                .zip(&restarted)
+                .filter(|(_, r)| **r)
+                .map(|(s, _)| old_horizon::restart_notice(s)),
+        );
         // What a new bank refuses, said once and carried on with: the state
         // loads and re-saves as it was written (rule 5, tier (a)).
         let spared: Vec<String> = new_bank::refusals(&bank.specs, &bank.derived)
@@ -5372,6 +5382,12 @@ impl Bank {
         let states = std::mem::take(&mut file.states);
         for (si, groups) in states.into_iter().enumerate() {
             for (key, mut st) in groups {
+                if restarted[si] {
+                    st.persisted
+                        .checks
+                        .iter_mut()
+                        .for_each(|c| c.adopt_clock_forms(&bank.specs[si]));
+                }
                 // Before 73 a held row kept no column `coef_prior` of its
                 // own: it is given none (task 626).
                 if found < crate::stream::HELD_PRIOR_FROM_SCHEMA {

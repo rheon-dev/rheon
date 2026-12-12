@@ -1703,7 +1703,9 @@ release could save `emit_breaks` under `horizon_rows`, or under an
 `horizon_span`), so a file with `emit_breaks` there holds no factor on the
 clock and loads under `horizon_span = 0`, the horizon it was saved with
 (review 2026-12-11, HSP-01; no exception: `crates/rheon-polars/src/bank/old_horizon.rs`,
-`tests/test_released_state.py`'s `HORIZON_PINNED`). Correction of
+`tests/test_released_state.py`'s `HORIZON_PINNED`), except a 2.1.0 file
+whose `emit_calibration` read the embargo on the clock, whose factor
+starts on the clock at the load (exception NN below). Correction of
 2026-12-12: this paragraph said until then that no released file had
 `emit_breaks` under a horizon, counting the clocked `embargo` as one,
 which it was not in any release. What moves after the load, on every row
@@ -1759,3 +1761,68 @@ load. `crates/rheon-core/tests/state_fixtures_parts/kish.rs` (`KISH_73`,
 `tier_a`) and `crates/rheon-polars/tests/state_fixtures_extra/w2_seeded.rs`
 (`kept_73`, `tier_a_73`, `WITHIN_73`) hold it, called from
 `every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes`.
+
+Exception NN, the user's (granted 2026-12-12, for every fix adopting the
+review of 2026-12-11: "You can grant an exception for all"; review
+2026-12-11, HSP-01 with FAC-03, INV-01 and HSP-07; branch
+`rv-old-horizon`). On a spec with a clock, an `embargo` and no
+`horizon_rows` or `horizon_span`, 2.1.0 (schema 72), and schema 73 before
+`horizon_span`, read the embargo as the target's horizon on the clock in
+`emit_calibration` alone (its clock-duration Bartlett HAC over
+`2 * embargo`), and as no horizon in the breaks, the specification tests
+and the robust sandwich. This build reads it in every diagnostic. Pinning
+`horizon_span = 0` at the load (as for a file without the calibration,
+above) would take the horizon from the calibration and read its clock
+accumulator under no horizon; a per-reader pin field would live in the
+spec for good; refusing an ordinary 2.1.0 file is worse than either (the
+coordinator, 2026-12-12). So such a file, with `emit_breaks`,
+`emit_specification` or `emit_robust_se` on, keeps the horizon, and the
+readers it moved start their forms on the clock at the load, empty: a
+change of definition (tier (c)), no layout change, no schema bump. Which
+states: a file of schema 72 or 73 of such a spec whose calibration holds
+its clock accumulator (`Checks::holds_calibration_clock`; with no group, a
+schema of 72 or 73) and whose readers hold no form on the clock. A file of
+a release before 2.1.0 (schema 67 and older) read no horizon in the
+calibration either, holds no clock accumulator, and is pinned like the
+rest, under no exception. One that also has `emit_arch_lm`, `emit_white`
+or `emit_spiegelhalter`, which no horizon carries, is refused with the
+cause and the remedy (build again without them, or with
+`horizon_span=0`), not as damage. No kept fixture reaches it: no `v72/` or
+`v73/` set has this combination. What restarts, at the load, empty, on the
+clock, in each group: the breaks' long-run factor and clock ring
+(`Breaks::adopt_clock`, then `restart_factor`), so `cusum_*`,
+`cusum_sq_*` and `break_wald_*`; Breusch and Pagan's and RESET's
+sandwiches and Ljung and Box's lag sums at the horizon's lags
+(`Specification::adopt_clock`), so `breusch_pagan_*`, `ramsey_reset_*`
+and `ljung_box_*`; and the robust sandwich's lags on the clock
+(`Sandwich::adopt_clock`), so `se_coef_hac`. What continues: the fit, the
+calibration (its moments and clock accumulator), the breaks' CUSUM sums
+and variances, the specification tests' moments and the scored residuals'
+sums, the robust sandwich's sums, and every other accumulator. The
+per-slot cap of the calibration's clock ring is now shared with the
+diagnostics' rings (`calibration_clock_per_slot_cap`), as in a fresh
+bank. A notice names the readers that restarted and why, once a spec.
+Bytes: the re-saved state holds the forms on the clock and loads back,
+under its spec and under none, to the same bytes (tier (a)). Continuation,
+measured on macOS arm64 (2026-12-12) on the released workload's
+`ridge_delay_calibrated` (`scripts/release_probe.py`; clock, `gap_cap`,
+`embargo = 3`, calibration, breaks, specification, robust SE), 2.1.0's
+file continued by this build against 2.1.0's own continuation: `pred`,
+`resid`, `calibration_slope`, `calibration_intercept`,
+`calibration_wald`, `coef`, `se_coef_hc0` and every field but those below
+to the bit; `cusum`, `cusum_sq`, `break_wald`, `ljung_box`,
+`breusch_pagan` and `ramsey_reset` move with no bound (restarted), and
+`studentized` as the sixty-second exception moves it. Which restarted
+form each group takes is held exactly: the forms a saved set takes are a
+fresh set's of the spec, accumulator by accumulator, the calibration
+kept (`bank::old_horizon`'s `the_adopted_forms_are_a_fresh_sets`). No
+bank built here reproduces the restarted readers' values, since they
+fold the continuing fit's residuals, which a fresh bank's differ from;
+`test_a_released_calibration_on_the_clock_keeps_its_horizon` holds that
+they read again (`break_wald` a number after the load).
+`crates/rheon-polars/tests/state_fixtures_extra/calibration_kept.rs`
+holds a schema-73 file of this shape built from this build's own (the
+calibration and every field but the restarted readers' to the bit, the
+re-save stable, the ARCH LM refusal), and `tests/test_released_state.py`
+(`CALIBRATION_KEPT`, `RESTARTED_READERS`, `_restarts`, `_pinned`) every
+release's file: 2.1.0's restarts, 1.0.0 to 2.0.0's are pinned.
