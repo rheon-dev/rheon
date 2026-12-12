@@ -50,8 +50,12 @@
 //!   over the window's finite rows, refreshed every `rank_every_rows` learned
 //!   rows (default `1`) or `rank_every` clock units and held between reads.
 //! - **Chatterjee's xi (`xi`)**: Chatterjee (2021) eq. 1.2 (which reduces to
-//!   eq. 1.1 with no ties in `y`), sorting pairs stably by `x` so ties in `x`
-//!   break deterministically by arrival order (oldest first):
+//!   eq. 1.1 with no ties in `y`), with ties in `x` taken at their exact
+//!   expectation over random tie breaks, as `scipy.stats.chatterjeexi`
+//!   averaged over them: a tie group of `m` rows contributes `(2/m)` of its
+//!   pairwise sum of `|r_a - r_b|`, and consecutive groups the mean over
+//!   their cross pairs. Breaking ties by arrival order would read a serially
+//!   dependent target as dependence on a tied feature:
 //!
 //!   ```text
 //!   xi_n = 1 - n * sum |r_{i+1} - r_i| / (2 * sum l_i * (n - l_i))

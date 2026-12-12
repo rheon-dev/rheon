@@ -231,8 +231,18 @@ def kalman(
         observation's span or many, so ``smoothed_coef``,
         ``smoothed_se_coef`` and ``smoothed_for_<target>`` are lists on every
         row, one element a value in the order the spans closed, null where
-        none closed. On a row clock ``smooth_span = D`` gives the values of
-        ``smooth_lag = D - 1``, each one row later. Under ``embargo = E`` a
+        none closed. ``D`` counts the clock the model ages by, not the clock
+        column's: each step counts at most ``gap_cap``, and a session change
+        counts ``session_gap``. A gap past ``gap_cap`` does not close the open
+        observations, so the value of an observation before such a gap is
+        written ``D`` of the model's clock later, at a stamp that may be much
+        more than ``D`` past ``p(n)`` on the column: with a gap of 1,000 on a
+        unit clock after clock 49, ``gap_cap = 10`` and ``smooth_span = 50``,
+        the value of clock 49 is written on the 41st row past the gap, at clock
+        1,089. On a row clock ``smooth_span = D`` gives the values of
+        ``smooth_lag = D - 1``, each one row later, where every row of weight
+        above 0 has its target: ``smooth_lag`` counts observations and the
+        row clock counts rows, so beside null targets the two differ. Under ``embargo = E`` a
         value holds the rows known before ``p(n) + D``, so ``D`` must be
         longer than ``E``; ``label_clock`` and formula targets are refused.
         The ring holds the observations of the last ``D``, a number the data
@@ -256,7 +266,9 @@ def kalman(
         its size is known from the settings, and a spec past the cap is refused
         before a row is read, naming the bytes. One target with 21 coefficients
         and ``L = 100`` takes about 600 KB with the standard errors. Only with
-        ``smooth_lag``.
+        ``smooth_lag`` or ``smooth_span``; under ``smooth_span`` the ring's
+        size is not known from the settings, and is checked against it as the
+        rows go in (``smooth_span``).
     ``family``
         The observation distribution: ``"gaussian"`` (the default),
         ``"poisson"`` (counts, ``y >= 0``), ``"binomial"`` (proportions or

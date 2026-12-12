@@ -35,14 +35,14 @@ The clock is the row count: a row is a minute, and every number in clock units o
 | **no target is learned before it is known** | `y0` is the next row's log return and `y1` the sum of the next five, so each is known 1 and 5 rows after its own row; each spec takes that as its `embargo`, and a spec with both targets (section 4) the longer, 5 |
 | **the models are compared at matched memory** | every model at `half_life` = 500 rows, and `kalman`'s `coef_half_life` = 500 too; `ewridge` and `lasso` solve at their default cadence, once the weight learned since the last solve reaches `ln 2 / 50` of the fit's (every 10 rows at this half-life), so their coefficients lag a row-by-row fit; section 5 runs `ewridge` solved every row beside it |
 | **`ewridge` is standardized in sections 1, 5 and 6** | each `ewridge` there runs with `standardize=True`, so section 1's default schedule is section 2's `std` row |
-| **the features** | `x0` the row's log return, `x1` the last five's sum, `x2` and `x3` volume and trade count against their last 60 rows' mean and spread; section 6 also runs each as a z-score, `(x - rp.ops.ewm_mean(x)) / rp.ops.ewm_std(x)` at the same half-life |
+| **the features** | `x0` the row's log return, `x1` the last five's sum, `x2` and `x3` volume and trade count against their last 60 rows' mean and spread; section 6 also runs each as a z-score, `(x - rp.ops.ewm_mean(x, closed="left")) / rp.ops.ewm_std(x, closed="left")` at the same half-life |
 | **the scores** | from `rp.eval.compare_specs`: `n` the rows scored, `r2` the out-of-sample R² against the target's mean over those rows, `ic` the correlation of the prediction with the target, `hit_rate` the share of rows whose sign it got right, `mse` the mean squared residual |
 
 Every prediction is out-of-sample: each row is predicted before the model learns its target. A negative `r2` on financial data is normal. It means the model does worse than the target's mean over the rows scored, a mean no model could know in advance, not that anything is broken.
 
 ## 1. Solve schedule (`solve_every` default = by weight, half_life/50 in steady state)
 
-Solving every `half_life/d` clock units, half_life = 500.0, on `y0`. The 7 schedules run as 7 specs in one pass over the rows (0.04s).
+Solving every `half_life/d` clock units, half_life = 500.0, on `y0`. The 7 schedules run as 7 specs in one pass over the rows (0.07s).
 
 | divisor | n | r2 | ic | hit_rate | mse |
 |---|---|---|---|---|---|
@@ -84,7 +84,7 @@ Lasso path [0.01, 0.001, 0.0001, 0.0]. `l1_ratio` = 1 is pure lasso; below 1 the
 
 ## 4. Kalman `share_p` approximation
 
-Two targets (`y0` and `y1`) with very different noise levels. One spec holds both, so both wait the longer embargo. `P` is held in units of the noise, so with both targets on every row the shared `P` is each target's own and the two specs score the same: sharing saves work and changes no prediction. Both specs run in 0.02s total.
+Two targets (`y0` and `y1`) with very different noise levels. One spec holds both, so both wait the longer embargo. `P` is held in units of the noise, so with both targets on every row the shared `P` is each target's own and the two specs score the same: sharing saves work and changes no prediction. Both specs run in 0.03s total.
 
 | spec | slot | target | n | r2 | ic | mse |
 |---|---|---|---|---|---|---|
@@ -120,25 +120,25 @@ Each target under its own embargo, every model at the same memory ([How the runs
 
 ## 6. Features as z-scores (the per-standard-deviation recipe)
 
-The models of section 5 on the raw features and on each feature in units of its current spread, as [Scale a feature by its spread](how-to/scale-a-feature-by-its-spread.md) makes it, `(x - rp.ops.ewm_mean(x, half_life=500)) / rp.ops.ewm_std(x, half_life=500)`, computed as columns by `rp.stream.with_windows`. A z-scored feature's coefficient is a response per standard deviation of the feature as it is now, where a raw one is per unit. A z-scored feature fits better where the target moves with the feature relative to its volatility. The same rows, embargoes and memory as section 5.
+The models of section 5 on the raw features and on each feature in units of its current spread, as [Scale a feature by its spread](how-to/scale-a-feature-by-its-spread.md) makes it, `(x - rp.ops.ewm_mean(x, half_life=500, closed="left")) / rp.ops.ewm_std(x, half_life=500, closed="left")`, computed as columns by `rp.stream.with_windows`. A z-scored feature's coefficient is a response per standard deviation of the feature as it is now, where a raw one is per unit. A z-scored feature fits better where the target moves with the feature relative to its volatility. Each row is scored against the rows before it, so the second row has no spread yet and the z-scored models learn nothing from it: one row fewer than the raw ones. The same embargoes and memory as section 5.
 
 | spec | target | features | n | r2 | ic | mse |
 |---|---|---|---|---|---|---|
-| ewridge | y0 | z-scores | 14283 | -0.00957055 | 0.00255103 | 1.16246e-06 |
+| ewridge | y0 | z-scores | 14282 | -0.0110684 | -0.002777 | 1.16427e-06 |
 | ewridge | y0 | raw | 14283 | -0.0147959 | -0.00132871 | 1.16848e-06 |
-| ewridge_every_row | y0 | z-scores | 14283 | -0.0411778 | -0.112844 | 1.19886e-06 |
+| ewridge_every_row | y0 | z-scores | 14282 | -0.0503423 | -0.125776 | 1.20949e-06 |
 | ewridge_every_row | y0 | raw | 14283 | -0.0646675 | -0.120803 | 1.2259e-06 |
-| kalman | y0 | z-scores | 14283 | -0.0455391 | -0.120269 | 1.20388e-06 |
+| kalman | y0 | z-scores | 14282 | -0.0556154 | -0.133192 | 1.21556e-06 |
 | kalman | y0 | raw | 14283 | -0.0699008 | -0.127431 | 1.23193e-06 |
-| rls | y0 | z-scores | 14283 | -0.041183 | -0.11284 | 1.19886e-06 |
+| rls | y0 | z-scores | 14282 | -0.0503489 | -0.125772 | 1.2095e-06 |
 | rls | y0 | raw | 14283 | -0.0644381 | -0.120948 | 1.22564e-06 |
-| ewridge | y1 | z-scores | 14279 | -0.0261524 | 0.0159958 | 5.08871e-06 |
+| ewridge | y1 | z-scores | 14278 | -0.0390449 | -0.00407214 | 5.15298e-06 |
 | ewridge | y1 | raw | 14279 | -0.052132 | -0.00735021 | 5.21755e-06 |
-| ewridge_every_row | y1 | z-scores | 14279 | -0.0474414 | -0.00240756 | 5.19429e-06 |
+| ewridge_every_row | y1 | z-scores | 14278 | -0.0530974 | -0.00725888 | 5.22268e-06 |
 | ewridge_every_row | y1 | raw | 14279 | -0.111272 | -0.0398077 | 5.51082e-06 |
-| kalman | y1 | z-scores | 14279 | -0.0426645 | 0.00246861 | 5.1706e-06 |
+| kalman | y1 | z-scores | 14278 | -0.0478969 | -0.00213315 | 5.19688e-06 |
 | kalman | y1 | raw | 14279 | -0.100501 | -0.0370161 | 5.45741e-06 |
-| rls | y1 | z-scores | 14279 | -0.047455 | -0.00241081 | 5.19435e-06 |
+| rls | y1 | z-scores | 14278 | -0.0531129 | -0.00726301 | 5.22275e-06 |
 | rls | y1 | raw | 14279 | -0.110781 | -0.0400024 | 5.50839e-06 |
 
 **Result:** the z-scored features score a lower MSE than the raw ones in 8 of 8 pairs of a model and a target. No default rides on this: the recipe is one you apply to the features yourself.

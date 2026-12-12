@@ -117,7 +117,8 @@ functions or window operators, outside the `Moves:` grammar.
   uncorrelated with the CUSUM by construction; where every weight is
   equal, the projection on `w` alone), kept at four times the breaks' memory with each pair aged
   at the breaks' own, and divided by `phi`, its exact mean on independent
-  terms. It lies in `(0, L + 1]`. `cusum` and `cusum_sq` are read through
+  terms. It lies in `(0, (L + 1) / phi]`, `phi` below 1 (0.87 at a memory of
+  20 under 20 lags). `cusum` and `cusum_sq` are read through
   Student's t, and `break_wald` through `F(k, nu)` mapped onto `chi2(k)`,
   at the kernel's Kish size `nu = phi N^2 / (2 Q)`. The fields are null
   only where `phi`, the centred lag 0 or `nu` is not above 0; there is no
@@ -130,7 +131,7 @@ functions or window operators, outside the `Moves:` grammar.
   | | 9/4/1 | 20/4/1 | 20/20/1 | 50/10/1 | 200/20/1 | 20/4/2 | 200/4/2 | 20/20/2 | 50/10/5 | 200/20/10 |
   |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
   | before (a replica) | 1.9 | 3.2 | 1.1 | 2.9 | 4.3 | 3.7 | 6.0 | 0.3 | 4.4 | 6.8 |
-  | now | 4.7 | 5.1 | 4.6 | 4.9 | 5.5 | 6.1 | 5.4 | 4.7 | 6.7 | 6.9 |
+  | now | 4.7 | 5.1 | 4.6 | 4.9 | 5.5 | 6.1 | 6.1 | 4.7 | 6.7 | 6.9 |
 
   On a clock (exponential gaps, weights on 0.5 to 1.5; half-life /
   look-ahead declared / true): 20/2/0 4.9%, 20/10/0 4.5%, 200/10/0 4.6%,
@@ -144,8 +145,10 @@ functions or window operators, outside the `Moves:` grammar.
   memory 20 under 4 lags 93% 43 / 100% 21 / 100% 12 / 100% 8 (before 32%
   126 / 99% 59 / 100% 45 / 100% 40); memory 20 under 20 lags 62% 69 /
   83% 28 / 89% 19 / 97% 14 (before 3%, 2%, 2% and 8%, the median never).
-  A single row at 1,000 spreads now holds `cusum` past 1.96 for the 180
-  rows after it at a memory of 20 under 20 lags. The level in the
+  A shift that stands at 1,000 spreads now holds `cusum` past 1.96 for the 180
+  rows after it at a memory of 20 under 20 lags (99.5% of 200 streams); a
+  single row at 1,000 spreads does not, and its weight after 180 rows is
+  2^-9. The level in the
   centring is what lets a shift that stands stop reading as
   autocorrelation once the fit has seen it: at a memory of 20 under 20
   lags, centred on the weights alone, a 1 sd shift's factor climbed to
@@ -231,7 +234,10 @@ functions or window operators, outside the `Moves:` grammar.
   the normal score `z = Phi^-1(F_nu(v / s))`, `nu` the spread's Kish size,
   from the first row with a spread: the one increasing map of the ratio that
   is `N(0, 1)` under the null, so rows keep their order by surprise and a
-  threshold on `|z|` keeps its size at every age. It is evidence on the
+  threshold on `|z|` keeps its size at every age at equal weights, and is
+  conservative under a short memory (4.45% at 5% at a breaks half-life of 2,
+  4.92% at 5; the Kish size matches the spread's first two moments only). It
+  is evidence on the
   normal scale, not a multiple of the spread: up to about 3 it agrees with
   the ratio to 1.3% at the default memory (`nu` near 577), and further out
   it reads less, more so at short memories:
@@ -3762,6 +3768,24 @@ functions or window operators, outside the `Moves:` grammar.
   `bocpd` warm-up and `hoeffding_tree_classifier`'s null condition (it has
   no class covariance); the 2.1.0 ADWIN entry's `range` default and OAS
   form; `audit`'s note on a data NaN with `NULL`'s payload. No output moves.
+
+- **Documents corrected after the review of 2026-12-11.** The 2.1.0 entry
+  that gave `garch`'s start gates their level by the sandwich standard errors
+  applies to `dcc` alone: `garch`'s gates hold their level for returns with
+  the normal's fourth moment, and heavy tails inflate the statistic by about
+  `(kurtosis - 1) / 2` (t with 3 degrees of freedom: 56 of 1,000 streams
+  started within 4,096 rows). The `ewm_mean` and `ewm_std` guides state which
+  interval a backward value credits and that a forward window at
+  `closed="right"` leaves out the row's own stretch, and the z-score recipes
+  use `closed="left"`. `ewm_quantile` states that a bucket is relative to
+  the value. `total_bytes` states the fixed cost of a group that it leaves
+  out (5 to 30 times the count for small groups). The Windows packing buffer
+  of the default threads, an eager `fit_predict`'s atomicity under Ctrl-C,
+  the order of tied streams in `merge`, the rates of the `cusum`, `studentized`
+  and `ks` tests under persistent data, `corr.nearest`'s tolerance on
+  positive semi-definiteness, and several formulas and ranges in comments
+  (`holt`, the conformal p-value, Chatterjee's xi ties, the breaks factor's
+  range) say what the code does. No output moves.
 
 ## [2.1.0] — 2026-12-02
 

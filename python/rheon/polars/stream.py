@@ -2169,7 +2169,17 @@ def merge(
     stream is no value, so the value before it goes on. It is what a
     backward ``join_asof`` of each merged row onto the rows with a value
     gives, matched on the row's place in the merge, so a tie on the clock
-    goes as the merge orders it. Its age is a clock difference, so how stale
+    goes as the merge orders it. So the order the streams are listed in
+    decides whether a value stamped at a row's own clock is carried to it.
+    With quotes listed before trades, a trade at ``t`` carries the last quote
+    stamped ``t`` (``bid_age`` 0), as ``join_asof`` does by default. With
+    trades listed first, it carries the last quote stamped strictly before
+    ``t``, as ``join_asof(allow_exact_matches=False)`` does. Whether a quote
+    stamped at a trade's own time was known when the trade happened depends
+    on the feed: where stamps are coarse, a quote at the same stamp is often
+    the quote after the trade. To read only what was known, list the stream
+    that is read from after the stream that reads it, or filter on the age
+    (``pl.col("bid_age") > 0``). Its age is a clock difference, so how stale
     a value may be is a filter in Polars, such as ``pl.col("bid_age") <=
     pl.duration(seconds=1)``. Before a group's first value the column and
     its age are null. Under ``restart_after_step_back`` a value is carried

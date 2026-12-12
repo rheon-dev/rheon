@@ -56,9 +56,11 @@ half_life)``:
      - Polars' ``ewm_mean_by`` (default) and ``ewm_mean(adjust=True)`` (under
        ``adjust=True`` on a row-count clock)
    * - :func:`ewm_mean` with ``reverse=True``
-     - the mirror: value *j* is held over ``[t_j, t_{j+1})``, until the next
-       row, and weighed by ``integral lam**(s - tau_t) ds`` inside ``(tau_t,
-       tau_t + w]``
+     - value *j* is held over ``[t_j, t_{j+1})``, until the next row, and
+       weighed by ``integral lam**(s - tau_t) ds`` inside ``(tau_t,
+       tau_t + w]``. At the default ``closed="right"`` that leaves out the
+       stretch from the row to the next one, where the row's own value stands;
+       ``closed="left"`` or ``"both"`` keeps it
      - the reversed stream's :func:`ewm_mean`
    * - :func:`ewm_sum`, and with ``reverse=True``
      - ``sum lam**|t_j - tau_t| * x_j`` over the rows of the window, each
@@ -264,19 +266,26 @@ This code reads ``trades`` from `Example data
     )
 
 **A feature in units of its spread is a deviation over an operator.**
-``(x - ewm_mean(x)) / ewm_std(x)`` is the feature's z-score. A model fitted
-on it has a coefficient per standard deviation of the feature, as the
-spread stands on each row, where a model on ``x`` has one per unit. Where a
-target responds to a feature relative to its volatility, fit on the
-z-score. Every model reads it as a column. `Scale a feature by its spread
-<https://github.com/rheon-dev/rheon/blob/main/docs/how-to/scale-a-feature-by-its-spread.md>`_
+``(x - ewm_mean(x, closed="left")) / ewm_std(x, closed="left")`` is the
+feature's z-score. A model fitted on it has a coefficient per standard
+deviation of the feature, as the spread stands on each row, where a model on
+``x`` has one per unit. Where a target responds to a feature relative to its
+volatility, fit on the z-score. Both operators read the rows before this one
+(``closed="left"``), so a row is compared with the history it arrives after,
+as a prediction is. With the default window, the row is in its own mean and
+spread, which caps its score: on one-second rows with a half-life of 30
+minutes, a row that arrives after a pause of 299 seconds and stands 10
+units from the mean of earlier rows whose spread is 1 reads 2.7, and
+``closed="left"`` reads it about 10. Every model reads it as a column. `Scale a feature by its
+spread <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/scale-a-feature-by-its-spread.md>`_
 gives the measured gain. This code reads ``trades.parquet`` from
 `Example data <https://github.com/rheon-dev/rheon/blob/main/docs/EXAMPLE-DATA.md>`_:
 
 .. code-block:: python
 
     spread = {"half_life": "30m"}
-    z_mid = (pl.col("mid") - rp.ops.ewm_mean("mid", **spread)) / rp.ops.ewm_std("mid", **spread)
+    left = {**spread, "closed": "left"}
+    z_mid = (pl.col("mid") - rp.ops.ewm_mean("mid", **left)) / rp.ops.ewm_std("mid", **left)
     zscored = pl.scan_parquet("trades.parquet").rheon.with_windows(
         z_mid=z_mid, clock="ts", gap_cap="5m", group="symbol"
     ).collect()
@@ -619,8 +628,23 @@ def ewm_mean(
     ending at its row. Under a ``window_size`` only the part of each interval
     inside the window counts.
 
-    Looking ahead, it is the mirror: each value is held until the next row, and
-    weighed by the decayed time from the row the window is read at.
+    Looking ahead, each value is held until the next row, and weighed by the
+    decayed time from the row the window is read at. The window ``(tau_t,
+    tau_t + w]`` of the default ``closed="right"`` does not hold the stretch
+    from the row to the next one, where its own value stands, so on sparse
+    rows it starts at the next row's value; ``closed="left"`` or ``"both"``
+    starts it at the row.
+
+    **Looking back is not the average of a quote's path.** Each value is
+    weighed for the interval *ending* at its row, which is right for a value
+    that describes the time before it, such as a return or an interval total.
+    A quote stands from its own row until the next one, so the interval ending
+    at a row is held by the *previous* value, and the mean of the path is
+    ``ewm_mean(x - increment(x))``, the mean of each row's previous value. For
+    a quote that stood at 100 for 59 seconds of each minute and at 101 for the
+    last, read at a row where it returns to 100 with a half-life of 60
+    seconds, ``ewm_mean(x)`` reads 100.977, and the path's decayed average,
+    which the recipe reproduces to 3e-8 on 20 minutes of rows, is 100.023.
     """
     return _window(
         "ewm_mean",
@@ -1127,6 +1151,16 @@ def ewm_quantile(
     the exact quantile, relatively, at any scale and either sign. A magnitude
     below the smallest normal double counts as 0. A row whose value is missing
     counts for nothing and gives the window as it stands, as the sums do.
+
+    **A level far from zero.** The 0.78% is of the value, so it is a bound in
+    the data's own units only near 0. A bucket at 100 is 1 wide, so a median
+    of 100 with a spread of 0.05 reads as 99.4975 or 100.4975, ten spreads
+    from the exact one. Where a series sits far from 0 compared with its
+    spread, such as a price, an index or a yield, subtract a constant ``c``
+    near its level and add it back: ``c + ewm_quantile(x - c)``. A quantile
+    moves with a shift exactly, so the result is the same quantile, now read
+    at the error of the centered values. On that series, with ``c = 100``, the
+    median read within 0.002 spreads of the exact one.
 
     **A robust scale.** The median of ``|r|`` is the median absolute
     deviation of ``r`` about 0. Divided by ``Φ⁻¹(3/4) = 0.6744897501960817``,
@@ -2063,8 +2097,10 @@ def ewm_std(
     """The EW standard deviation of a column, the square root of :func:`ewm_var`.
 
     Use it to put a feature in units of its current spread:
-    ``(x - ewm_mean(x)) / ewm_std(x)`` is a z-score. For the variance itself,
-    use :func:`ewm_var`.
+    ``(x - ewm_mean(x, closed="left")) / ewm_std(x, closed="left")`` is a
+    z-score of the row against the rows before it. With the default
+    ``closed="right"`` the row is in its own mean and spread, which caps its
+    score. For the variance itself, use :func:`ewm_var`.
 
     .. rubric:: Parameters
 
@@ -2161,17 +2197,19 @@ def ewm_std(
     .. code-block:: python
 
         rows = pl.DataFrame({"t": [0.0, 1.0, 2.0, 3.0, 4.0], "x": [1.0, 2.0, 3.0, 4.0, 5.0]})
-        z = (pl.col("x") - rp.ops.ewm_mean("x", half_life=1.0)) / rp.ops.ewm_std("x", half_life=1.0)
+        z = (pl.col("x") - rp.ops.ewm_mean("x", half_life=1.0, closed="left")) / rp.ops.ewm_std(
+            "x", half_life=1.0, closed="left"
+        )
         sd = rp.ops.ewm_std("x", half_life=1.0)
         out = rp.stream.with_windows(rows, sd=sd, z=z, clock="t", gap_cap=10.0)
         polars = rows.select(pl.col("x").ewm_std(half_life=1.0, adjust=False))   # 1 a row
         print(out["sd"].round(4).to_list(), polars["x"].round(4).to_list())   # the same as Polars'
-        print(out["z"].round(4).to_list())   # x in units of its spread
+        print(out["z"].round(4).to_list())   # x in units of the spread of the rows before it
 
     .. code-block:: text
 
         [None, 0.7071, 1.0488, 1.3002, 1.4693] [None, 0.7071, 1.0488, 1.3002, 1.4693]
-        [None, 0.7071, 0.7151, 0.673, 0.6381]
+        [None, None, 2.1213, 1.6686, 1.4421]
 
     .. rubric:: See also
 

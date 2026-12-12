@@ -52,8 +52,9 @@ every `(feature, target)` pair:
   exact integer counts `(n, n_c, n_d, ties_x, ties_y, ties_xy)` in `O(W)` per
   entering/leaving row per pair. Spearman and Chatterjee xi compute average
   ranks and upper/lower tie ranks over `O(W log W)` scratch buffers (zero steady-state
-  allocations per row), with ties in `x` broken deterministically by arrival
-  order (oldest first). Periodic cadence (`rank_every_rows` / `rank_every`)
+  allocations per row), with ties in `x` taken at their exact expectation over
+  random tie breaks, not broken by arrival order (arrival order read 0.89 for
+  a random walk against a constant). Periodic cadence (`rank_every_rows` / `rank_every`)
   performs its first refresh as soon as 2 positive-weight rows exist and restarts
   both row and clock cadences from that row, so `rank_every = D` and
   `rank_every_rows = D` agree to the bit on every unit clock.

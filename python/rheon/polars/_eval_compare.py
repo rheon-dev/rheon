@@ -342,9 +342,13 @@ def apply_hln_and_pvalue(
 
 
 def hln_ew_factor_expr(w1: pl.Expr, w2: pl.Expr, lags: int) -> pl.Expr:
-    """Polars expression for the HLN multiplier using Kish effective sample size
-    ``n = w1² / w2`` and horizon ``h = lags + 1``, null when the radicand is
-    non-positive."""
+    """Polars expression for the HLN multiplier, with ``n = w1² / w2`` and
+    horizon ``h = lags + 1``, null when the radicand is non-positive.
+
+    The caller passes ``w1 = Σ ω²`` and ``w2 = Σ ω⁴`` of the rows' weights
+    ``ω``, so ``n`` is the Kish size of the *squared* weights, ``(Σ ω²)² /
+    Σ ω⁴``, not the Kish size ``(Σ ω)² / Σ ω²`` of the weights. The two agree
+    where every weight is 1."""
     n = (w1 * w1) / w2
     h = float(lags + 1)
     rad = (n + 1.0 - 2.0 * h + h * (h - 1.0) / n) / n

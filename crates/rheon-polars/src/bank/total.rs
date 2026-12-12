@@ -15,7 +15,13 @@
 //! the groups it touched and kept as a running sum per spec, so a chunk
 //! pays for its own groups and no other. These are the numbers' bytes, not
 //! the heap's nor the file's (task 624: the file ran 0.7-2.5 times them on
-//! the kinds whose rows grow their state, the heap 1.1-2.2 times).
+//! the kinds whose rows grow their state, the heap 1.1-2.2 times). The fixed
+//! part of a group the numbers do not hold, its stream's own inline struct,
+//! its map slot and the allocations of its parts with their rounding, is
+//! about 6-8 KB whatever the model, and is not counted: where the state is
+//! small and the groups many, the heap ran 5.5 times the count for a grouped
+//! `ewridge` on five features (1,326 counted bytes a group) and 27 times for
+//! a `seqtest` (249), at 20 rows a group.
 //!
 //! A new group is admitted against the total before any row is learned, so
 //! a chunk that would pass it is refused whole and the bank is left as it
