@@ -334,7 +334,8 @@ fn the_estimates_closed_form_is_undone_by_its_seed() {
 
 /// Both sides of the precise cut: a row read at `φ_U s²` just under 1/16
 /// joins Pearson's sums, one just over it does not; the deviance's sums
-/// take both.
+/// take both, at the noise's share of the row's variance, `1/(1 + W s²)`
+/// (`W = 1` for the Gamma's log link).
 #[test]
 fn pearsons_sums_take_a_row_only_where_its_fit_was_precise() {
     for (side, joins) in [(1.0 - 1e-6, true), (1.0 + 1e-6, false)] {
@@ -365,7 +366,12 @@ fn pearsons_sums_take_a_row_only_where_its_fit_was_precise() {
         );
         let before = m.dispersion.clone();
         m.step(&q, &[Some(1.3)], 1.0, 1.0);
-        assert_eq!(m.dispersion[1], before[1] + 1.0, "the deviance's weight");
+        let k = 1.0 / (1.0 + s2);
+        assert!(
+            (m.dispersion[1] - before[1] - k).abs() < 1e-12,
+            "the deviance's weight: {} against {k}",
+            m.dispersion[1] - before[1]
+        );
         let added = m.dispersion[3] - before[3];
         assert_eq!(
             added == 1.0,
@@ -776,13 +782,11 @@ fn a_far_target_shuts_the_gate_on_the_rows_after_it() {
 }
 
 /// The bound's confidence is the user's (`dispersion_confidence`): what it
-/// trades is rows served at the start against the honesty of the reading
-/// there. At 0.90, over the start's streams of the Gamma at cv 2, the gate
-/// serves more rows and the bins (2, 5], (5, 10] and (10, 20] realise about
-/// 1.55, 1.25 and 1.02 times their reading (Fable's run; the (2, 5] bin
-/// holds a few hundred rows; over 4,000 streams it reads 2.03 at 0.90 and
-/// 2.01 at 0.95, so Fable's 1.55 there is not held), each above the
-/// default's on the same streams.
+/// trades is rows served at the start against how true their reading is
+/// there. At 0.90, over 4,000 streams of the Gamma at cv 2, the gate
+/// serves more rows and the bins (2, 5], (5, 10] and (10, 20] realise
+/// 1.20, 0.97 and 0.86 times their reading (Fable's Q7 run), each above the
+/// default's on the same streams (1.03, 0.85, 0.75).
 #[test]
 #[ignore = "extended: 8,000 streams of the start at two confidences"]
 fn a_lower_confidence_serves_more_rows_and_reads_lower_at_the_start() {
@@ -810,7 +814,7 @@ fn a_lower_confidence_serves_more_rows_and_reads_lower_at_the_start() {
         at[1].served,
         at[0].served
     );
-    for (b, want, tol) in [(0, 1.55, f64::INFINITY), (1, 1.25, 0.1), (2, 1.02, 0.1)] {
+    for (b, want, tol) in [(0, 1.20, 0.1), (1, 0.97, 0.1), (2, 0.86, 0.1)] {
         let (r, _) = at[1].ratio(b);
         assert!(
             (r / want - 1.0).abs() < tol,
@@ -949,4 +953,267 @@ fn se_eta_is_the_gates_reading_beside_each_served_prediction() {
     .err()
     .unwrap();
     assert!(err.contains("emit_se_eta"), "{err}");
+}
+
+/// One design of Fable's Q7 runs: 120-row streams of the Gamma
+/// (`gamma(1/φ) μ φ`) or the Tweedie (`φ`, `p`) at `η = 0.3 + b'x`, two
+/// standard normal features, `b = (0.4, −0.3)` or drawn from the penalty's
+/// own prior, N(0, 1); the gate at confidence `conf`, a half-life `hl`.
+#[derive(Clone, Copy)]
+struct Design {
+    fam: GlmFamily,
+    phi: f64,
+    p: f64,
+    conf: f64,
+    prior: bool,
+    hl: f64,
+}
+
+impl Design {
+    fn gamma(cv: f64, conf: f64) -> Self {
+        Self {
+            fam: GlmFamily::Gamma,
+            phi: cv * cv,
+            p: 1.5,
+            conf,
+            prior: false,
+            hl: f64::INFINITY,
+        }
+    }
+
+    fn tweedie(p: f64, phi: f64) -> Self {
+        Self {
+            fam: GlmFamily::Tweedie,
+            phi,
+            p,
+            ..Self::gamma(1.0, DEFAULT_GLM_DISPERSION_CONFIDENCE)
+        }
+    }
+}
+
+/// What a Q7 run gathers, by bin of the count `ν` (edges 0, 2, 5, 10, 20,
+/// 50, ∞): the rows; those whose bound alone is under the true `φ` (the
+/// bound's coverage, directly); the rows the gate at the true `φ` withholds
+/// (`φ s² > 1`) and serves, how many of each were served here, and the
+/// squared error of `η̂` and the reading on the rows served; and the rows
+/// served before the stream's first positive target.
+#[derive(Default, Clone, Copy)]
+struct Bin {
+    rows: usize,
+    under: usize,
+    withholds: (usize, usize),
+    serves: (usize, usize),
+    e2: f64,
+    read: f64,
+    before_positive: usize,
+}
+
+const COUNT_EDGES: [f64; 7] = [0.0, 2.0, 5.0, 10.0, 20.0, 50.0, f64::INFINITY];
+
+fn coverage_run(d: Design, streams: usize) -> [Bin; 6] {
+    let mut bins = [Bin::default(); 6];
+    let mut rng = Rng(69_313);
+    for _ in 0..streams {
+        let mut m = Glm::new(GlmCfg {
+            var_power: d.p,
+            dispersion_confidence: d.conf,
+            decay: Decay::Halflife(d.hl),
+            ridge: 1.0,
+            min_weight: 0.0,
+            standardize: Some(true),
+            adaptive_refit: true,
+            ..cfg_of(d.fam, 2, 0)
+        })
+        .unwrap();
+        let mut positive = false;
+        let (b0, b1) = if d.prior {
+            (rng.normal(), rng.normal())
+        } else {
+            (0.4, -0.3)
+        };
+        for t in 0..120 {
+            let x = [rng.normal(), rng.normal()];
+            let eta = 0.3 + b0 * x[0] + b1 * x[1];
+            let mu = eta.exp();
+            let y = match d.fam {
+                GlmFamily::Gamma => rng.gamma(1.0 / d.phi) * mu * d.phi,
+                _ => rng.tweedie(mu, d.phi, d.p),
+            };
+            let read = m.linear_predictor_var(0, &x);
+            let s2 = m.read_bracket(0, &x);
+            let nu = m.dispersion_of(0).map(|(_, nu)| nu);
+            let dr = m.dispersion_read(0);
+            let s = m.step(&x, &[Some(y)], if t == 0 { 0.0 } else { 1.0 }, 1.0);
+            let served = s.pred[0].is_finite();
+            let had_positive = positive;
+            positive |= y > 0.0;
+            // A row the gate reads (a stream's first row, with no weight
+            // yet, is served without a reading).
+            if served && !had_positive && read.is_some() {
+                bins[0].before_positive += 1;
+            }
+            let (Some(read), Some(s2), Some(nu), Some((_, bound))) = (read, s2, nu, dr) else {
+                continue;
+            };
+            let Some(b) = (0..6).find(|&b| nu > COUNT_EDGES[b] && nu <= COUNT_EDGES[b + 1]) else {
+                continue;
+            };
+            let b = &mut bins[b];
+            b.rows += 1;
+            b.under += usize::from(bound < d.phi);
+            let cell = if d.phi * s2 > LINEAR_PRED_VAR_CUT {
+                &mut b.withholds
+            } else {
+                &mut b.serves
+            };
+            cell.0 += 1;
+            if served {
+                cell.1 += 1;
+                b.e2 += (s.pred[0].ln() - eta).powi(2);
+                b.read += read;
+            }
+        }
+    }
+    eprintln!(
+        "served under the gate before a positive target: {}",
+        bins[0].before_positive
+    );
+    for (i, b) in bins.iter().enumerate() {
+        eprintln!(
+            "{:?} phi {} p {} conf {} prior {} hl {}: nu ({}, {}]: rows {}, bound under phi {:.4}, \
+             true-phi gate withholds {} (served {}), serves {} (served {}), realised/read {:.3}",
+            d.fam,
+            d.phi,
+            d.p,
+            d.conf,
+            d.prior,
+            d.hl,
+            COUNT_EDGES[i],
+            COUNT_EDGES[i + 1],
+            b.rows,
+            b.under as f64 / b.rows.max(1) as f64,
+            b.withholds.0,
+            b.withholds.1,
+            b.serves.0,
+            b.serves.1,
+            b.e2 / b.read
+        );
+    }
+    bins
+}
+
+/// Q7's first bound: the dispersion's bound holds its stated confidence at
+/// every count. In each bin of the count holding 2,000 rows, the share of
+/// rows whose bound (without the floor) is under the true `φ` is at most
+/// `1 − c`. A row whose predictive variance is mostly the fit's own error
+/// says little about the noise, and counted whole it read the noise low:
+/// unweighted, the Gamma at cv 2 missed on 12.2% of the rows at a count of
+/// 2 to 5 at 0.95; weighted by the noise's share of the row's variance,
+/// `1/(1 + h)`, at most 1.4% (4.5% at 0.90; Fable's runs).
+#[test]
+#[ignore = "extended: 16,000 streams of the start"]
+fn the_bound_holds_its_confidence_at_every_count() {
+    let mut failed = Vec::new();
+    for d in [
+        Design::gamma(2.0, 0.95),
+        Design::gamma(2.0, 0.90),
+        Design::gamma(1.0, 0.95),
+        Design::gamma(0.5, 0.95),
+    ] {
+        for (i, b) in coverage_run(d, 4000).iter().enumerate() {
+            let share = b.under as f64 / b.rows.max(1) as f64;
+            if b.rows >= 2000 && share > 1.0 - d.conf {
+                failed.push(format!("phi {} conf {} bin {i}: {share:.4}", d.phi, d.conf));
+            }
+        }
+    }
+    assert!(failed.is_empty(), "{failed:?}");
+}
+
+/// Q7's second to fourth bounds, on the Gamma at cv 2 (as built at 0.95
+/// and 0.90, with slopes drawn from the prior, and under a half-life of 20):
+/// of the rows the gate at the true `φ` withholds, at most `1 − c` are
+/// served in every bin holding 500 of them; the rows served at a count of
+/// 2 to 5 realise at most 1.5 times their reading and those past it at
+/// most 1.3; and at least 85% of the rows the true-`φ` gate serves are
+/// served. Unweighted the first bin read 2.01 (663 rows; 2.43 from the
+/// prior, 2.44 under the half-life); weighted, 1.03, 1.25 and 1.15
+/// (Fable's runs), at 88.4% of the servable rows.
+#[test]
+#[ignore = "extended: 16,000 streams of the start"]
+fn the_gate_serves_few_rows_it_should_withhold_and_reads_them_honestly() {
+    let mut failed = Vec::new();
+    let prior = Design {
+        prior: true,
+        ..Design::gamma(2.0, 0.95)
+    };
+    let decayed = Design {
+        hl: 20.0,
+        ..Design::gamma(2.0, 0.95)
+    };
+    for (k, d) in [
+        Design::gamma(2.0, 0.95),
+        Design::gamma(2.0, 0.90),
+        prior,
+        decayed,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let bins = coverage_run(d, 4000);
+        let tag = format!("design {k}");
+        for (i, b) in bins.iter().enumerate() {
+            let missed = b.withholds.1 as f64 / b.withholds.0.max(1) as f64;
+            if b.withholds.0 >= 500 && missed > 1.0 - d.conf {
+                failed.push(format!("{tag} bin {i}: served {missed:.4} of its withheld"));
+            }
+            let served = b.withholds.1 + b.serves.1;
+            let limit = if i == 1 { 1.5 } else { 1.3 };
+            if i >= 1 && served >= 100 && b.e2 / b.read > limit {
+                failed.push(format!("{tag} bin {i}: realised {:.3}", b.e2 / b.read));
+            }
+        }
+        if k == 0 {
+            let (all, served) = bins
+                .iter()
+                .fold((0, 0), |a, b| (a.0 + b.serves.0, a.1 + b.serves.1));
+            let share = served as f64 / all as f64;
+            if share < 0.85 {
+                failed.push(format!("{tag}: served {share:.3} of the servable"));
+            }
+        }
+    }
+    assert!(failed.is_empty(), "{failed:?}");
+}
+
+/// Q7's fifth bound. Before a Tweedie's first positive target its
+/// dispersion is not identified: zeros alone fix `μ^(2−p)/φ`, not `φ`, and
+/// as the fit follows them down their deviance goes to 0 with it. So no
+/// row is served before a positive target; and at `p = 1.1`, `φ = 4`
+/// (70% of targets 0), every bin past a count of 2 realises at most its
+/// reading. Unweighted and started on zeros, 511 rows were served before a
+/// positive target and the bins under a count of 10 read 2.25 and 1.82;
+/// weighted and started at the first positive target, at most 0.77
+/// (Fable's runs).
+#[test]
+#[ignore = "extended: 8,000 streams of the Tweedie's start"]
+fn a_tweedies_dispersion_starts_at_its_first_positive_target() {
+    let mut failed = Vec::new();
+    for d in [Design::tweedie(1.1, 4.0), Design::tweedie(1.5, 4.0)] {
+        let bins = coverage_run(d, 4000);
+        if bins[0].before_positive > 0 {
+            failed.push(format!(
+                "p {}: {} rows served before a positive target",
+                d.p, bins[0].before_positive
+            ));
+        }
+        if d.p == 1.1 {
+            for (i, b) in bins.iter().enumerate().skip(1) {
+                if b.withholds.1 + b.serves.1 >= 100 && b.e2 / b.read > 1.0 {
+                    failed.push(format!("p 1.1 bin {i}: realised {:.3}", b.e2 / b.read));
+                }
+            }
+        }
+    }
+    assert!(failed.is_empty(), "{failed:?}");
 }

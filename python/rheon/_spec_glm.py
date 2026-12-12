@@ -152,8 +152,12 @@ def glm(
         a limit at ``φ = 1`` would mean another thing on every stream (and
         under the Tweedie depend on the target's units). The estimate is the
         family's own, from each row's unit deviance at the fit before it,
-        ``d(y, μ̂) / (1 + W s²)``, decayed as ``weight_sum`` is and started
-        from the refit's (or the level's) own statistic: the Tweedie's mean
+        ``d(y, μ̂) / (1 + W s²)``, each row weighed by the noise's share of
+        its predictive variance, ``1 / (1 + W s²)``: a row whose variance is
+        mostly the fit's own error, as at the start, says little about the
+        noise, and counted whole its low draws read the noise low. The sums
+        decay as ``weight_sum`` does and start from the refit's (or the
+        level's) own statistic: the Tweedie's mean
         deviance, and the Gamma's ``1/a``, ``a`` its shape's likelihood
         estimate (``ln a - ψ(a) = D/2``, in a closed form). The deviance
         carries what the rows say about ``φ``; a mean of a few squared
@@ -167,8 +171,19 @@ def glm(
         rows whose fit was precise (``φ_U s² ≤ 1/16``), is a floor
         under it: it is consistent where the family's shape is wrong, and it
         sees one far target's damage to the fit, which the deviance does not.
-        Under a count of about 20 on the refit path the read is not
-        calibrated row by row.
+        Measured over 4,000 streams of 120 rows, the bound alone fell under
+        the true ``φ`` on at most 1.4% of the rows at any count for the
+        Gamma at a coefficient of variation of 2, 2.6% at 1 and 3.6% at 0.5
+        (4.5% at 0.90 against its 10%), so it holds its stated confidence
+        from the first rows on. On a sparse Tweedie (``p = 1.1``, ``φ = 4``,
+        70% of targets 0) the mean deviance reads low, as the Poisson's
+        does at small means: the bound alone fell under ``φ`` on 7.5% of
+        the rows past a count of 50, and the Pearson floor carries the
+        reading there. A Tweedie's dispersion starts at its first positive
+        target: zeros alone fix ``μ^(2 - p) / φ``, not ``φ``, and their
+        deviance falls to 0 as the fit follows them down. Until a positive
+        target its rows are withheld, and a refit whose rows hold none does
+        not start the sums.
         ``max_error_inflation`` and ``emit_error_inflation`` read the per-row
         factor ``sqrt(1 + W(η̂(x)) s²)`` (off by default); ``max_se``,
         ``dispersion_confidence`` and ``emit_se_eta`` set and show the gate.
@@ -297,13 +312,13 @@ def glm(
         estimate came out low; a bound at a higher confidence undoes more of
         that selection, so the first rows' readings stay true to their
         error, at the price of withholding more of them until their count
-        grows. On Gamma
-        amounts at a coefficient of variation of 2 (4,000 streams of 120
-        rows), the rows served at a count in (5, 10] realized 1.20 times
-        their reading at 0.95 and 1.33 at 0.90, and in (10, 20] 0.94 and
-        1.06, while 0.90 served 2% more rows; at a count of 5 or under,
-        about 2 at either. Past a few hundred rows the bound's factor is
-        near 1 at any confidence.
+        grows. On Gamma amounts at a coefficient of variation of 2 (4,000
+        streams of 120 rows), the rows served at a count of 2 to 5 realized
+        1.03 times their reading at 0.95 and 1.20 at 0.90, and those at 5
+        to 10 0.85 and 0.97, while 0.90 served 2% more of the rows a gate
+        knowing ``φ`` serves (90.5% against 88.4%) and served 324 of the
+        53,433 rows it withholds, against 85. Past a few hundred rows the
+        bound's factor is near 1 at any confidence.
     ``emit_se_eta``
         Emit ``se_eta_<t>``, the standard error of ``η̂`` the gate reads at
         the row, ``sqrt(φ s²)`` (``standardize``'s account), beside each
