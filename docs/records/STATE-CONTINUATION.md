@@ -1711,3 +1711,42 @@ holds it on every kept set from `v61/` to `v73/` (`WITHIN`, the three
 prefixes in every spec with a horizon, with no bound; `leading_nulls`;
 `tier_a`), called from
 `every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes`.
+
+A sixty-fourth, the user's (granted 2026-12-12; PLAN 695, the second tree
+wave, branch `delegate/2026-12-11`, merged on `wave-1212`): under
+`merit_preprune` both Hoeffding trees read `grace_period` (and the
+classifier its `nb_threshold`) at Kish's effective size of a leaf's
+observed rows, `W^2 / sum w^2`, not their weight `W`, and the regressor's
+leaf variances (`predict_scales`, a linear leaf's residual scale) at the
+reliability form `S / (W - sum w^2 / W)`. A change of definition (tier
+(c)), with a layout change landing in schema 74: a regressor leaf keeps
+its squared-weight sum `stats_w2` and a linear leaf `resid_w2`. A state of
+schema 73 has neither and its rows are gone: the loader seeds each with
+its weight `W`, every row read as one count, exact for a stream of unit
+weights, and moves `last_split_attempt` from the leaf's total weight onto
+its observed rows' weight (both trees). Schema 73 was never released, so
+no user's file is of it; the kept `v73/` sets were frozen when schema 74
+landed for the breaks' factor (the sixty-third), before 695 merged. Their
+trees' rows weigh 2.5, 1, 0.5 and 0, so they were split under the
+weight's reading, and the current fixtures' states, under Kish's from the
+first row, are others. Which states: the core `v73/` cases
+`hoeffding_tree_classifier`, `_capped`, `_sparse`,
+`hoeffding_tree_regressor`, `_capped`, `_linear` and `_perceptron`, and
+the bank's `bank_hoeffding_tree` and `bank_hoeffding_tree_leaves`. Bytes:
+each loads, re-saves bytes that load back the same, and is not the
+current fixture's state (tier (a)). Continuations, measured on macOS
+arm64 (2026-12-12): the seven core cases and `bank_hoeffding_tree_leaves`
+continue to the bit, every output of their rows; in
+`bank_hoeffding_tree` the classifier's probabilities `p_*` move under the
+new definition with no bound, by up to 0.33 of `1 + |p|` (`p_a`, row 18),
+as a leaf turns on naive Bayes and attempts a split at Kish's size, which
+these rows reach at other rows than their weight did (with Kish's size
+read as the weight they agree to the last bits); its classes, its
+regressor and every other field continue to the bit. What continues: the
+trees, their leaves' class weights and observers, `weight_sum` and every
+output above but those `p_*`. What restarts: nothing; the seeded sums and
+the moved `last_split_attempt` are read under the new definition from the
+load. `crates/rheon-core/tests/state_fixtures_parts/kish.rs` (`KISH_73`,
+`tier_a`) and `crates/rheon-polars/tests/state_fixtures_extra/w2_seeded.rs`
+(`kept_73`, `tier_a_73`, `WITHIN_73`) hold it, called from
+`every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes`.

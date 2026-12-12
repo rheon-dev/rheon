@@ -318,9 +318,14 @@ functions or window operators, outside the `Moves:` grammar.
   `hoeffding_tree_classifier` from `test_weight_scale.py::EXCEPTIONS` (now bit-identical
   under arbitrary constant weight scaling). Unit-weight outputs and `river` oracles are
   bit-identical; unequal-weight outputs move where `grace_period`/`nb_threshold` previously
-  scaled with raw weight. `v72` and released `2.1.0` states load cleanly with zero Rule 5
-  exceptions (`SCHEMA_VERSION` remains `73`); only the 7 moved unreleased `v73` core tree
-  fixtures, 2 moved `v73` polars bank tree fixtures, and 2 tree goldens were regenerated.
+  scaled with raw weight. Released `2.1.0` states load as before. The layout lands in
+  schema 74: a state of 73 or before loads with `stats_w2` and `resid_w2` seeded to their
+  weight `W` (exact for unit weights) and `last_split_attempt` moved onto the leaf's observed
+  rows' weight (rule 5's sixty-fourth exception, the user's, 2026-12-12, for the kept `v73`
+  trees; schema 73 was never released). What continues: the trees, their leaves' class
+  weights and observers, `weight_sum`, and every output but a classifier's `p_*`, which read
+  the new definition from the load (up to 0.33 in the kept bank fixture). Nothing restarts.
+  The 7 core and 2 bank tree fixtures and 2 tree goldens were regenerated as schema 74.
   Moves: `hoeffding_tree_classifier.class`, `hoeffding_tree_classifier.p_*`,
   `hoeffding_tree_regressor.pred_*`, `hoeffding_tree_regressor.resid_*`.
 

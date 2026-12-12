@@ -93,8 +93,8 @@ pub(super) fn holds_observers(v: &rmpv::Value) -> bool {
     }
 }
 
-/// The Hoeffding trees' cases of schema 73 (PLAN 695; PENDING the user's
-/// grant as rule 5's sixty-fourth exception, raised 2026-12-12): from schema
+/// The Hoeffding trees' cases of schema 73 (PLAN 695; rule 5's sixty-fourth
+/// exception, the user's, 2026-12-12): from schema
 /// 74 under `merit_preprune` the trees read `grace_period` (and the
 /// classifier's `nb_threshold`) at Kish's effective size of each leaf's
 /// observed rows, `W^2 / sum w^2`, not their weight `W`; the regressor's

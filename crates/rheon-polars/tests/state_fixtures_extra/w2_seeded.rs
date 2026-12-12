@@ -136,8 +136,8 @@ pub(crate) fn brier_restarted(
 }
 
 /// The kept bank fixtures of schema 73 with the Hoeffding trees (PLAN 695;
-/// PENDING the user's grant as rule 5's sixty-fourth exception, raised
-/// 2026-12-12): from schema 74 under the pre-prune the trees read
+/// rule 5's sixty-fourth exception, the user's, 2026-12-12): from schema 74
+/// under the pre-prune the trees read
 /// `grace_period` and `nb_threshold` at Kish's effective size of a leaf's
 /// observed rows, and the regressor's leaf variances at `S / (W - W2 / W)`,
 /// which needs a leaf's and a linear leaf's squared-weight sums. A kept
