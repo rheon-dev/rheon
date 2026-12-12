@@ -5,8 +5,8 @@
 use std::collections::HashSet;
 
 use rheon_core::{
-    HoeffdingTreeClassifierCfg, HoeffdingTreeRegressorCfg, LeafLinearCfg, LeafLinearKind,
-    LeafPrediction, LeafQuantileCfg, Refusals, RegLeafPrediction, SplitCriterion,
+    HoeffdingTreeClassifierCfg, HoeffdingTreeRegressorCfg, LeafIntervalKind, LeafLinearCfg,
+    LeafLinearKind, LeafPrediction, LeafQuantileCfg, Refusals, RegLeafPrediction, SplitCriterion,
 };
 use serde::{Deserialize, Serialize};
 
@@ -124,6 +124,15 @@ pub struct HoeffdingTreeRegressorSpec {
     /// The most buckets each leaf's sketch keeps (default `128`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub leaf_max_bins: Option<usize>,
+    /// How `leaf_interval` builds its bounds: `"quantile"` (default, per-leaf
+    /// residual sketch) or `"conformal"` (locally scaled normalized conformal
+    /// over a sliding window of `|resid| / s(leaf)`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub leaf_interval_kind: Option<String>,
+    /// Calibration window size in positive-weight scored rows for
+    /// `leaf_interval_kind = "conformal"` (default `1000`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub leaf_conformal_window_rows: Option<usize>,
 }
 
 impl HoeffdingTreeRegressorSpec {
@@ -221,19 +230,32 @@ pub fn hoeffding_tree_regressor_cfg(spec: &Spec) -> Result<HoeffdingTreeRegresso
         model_selector_decay: t.model_selector_decay.unwrap_or(dm.model_selector_decay),
     };
     let leaf_interval = t.leaf_interval_levels();
-    let leaf_quantiles = (!leaf_interval.is_empty()).then(|| {
+    let leaf_interval_kind = match t.leaf_interval_kind.as_deref() {
+        None => d.leaf_interval_kind,
+        Some(w) => LeafIntervalKind::parse(w)?,
+    };
+    let uses_quantile_sketch =
+        !leaf_interval.is_empty() && leaf_interval_kind == LeafIntervalKind::Quantile;
+    let leaf_quantiles = uses_quantile_sketch.then(|| {
         let dq = LeafQuantileCfg::default();
         LeafQuantileCfg {
             relative_accuracy: t.leaf_relative_accuracy.unwrap_or(dq.relative_accuracy),
             max_bins: t.leaf_max_bins.unwrap_or(dq.max_bins),
         }
     });
-    if leaf_quantiles.is_none() && (t.leaf_relative_accuracy.is_some() || t.leaf_max_bins.is_some())
-    {
+    if !uses_quantile_sketch && (t.leaf_relative_accuracy.is_some() || t.leaf_max_bins.is_some()) {
+        if leaf_interval.is_empty() {
+            return Err(
+                "hoeffding_tree_regressor: leaf_relative_accuracy and leaf_max_bins set the leaf \
+                 sketches leaf_interval reads, but leaf_interval is not set. Set leaf_interval, \
+                 or leave them out."
+                    .into(),
+            );
+        }
         return Err(
-            "hoeffding_tree_regressor: leaf_relative_accuracy and leaf_max_bins set the leaf \
-             sketches leaf_interval reads, but leaf_interval is not set. Set leaf_interval, or \
-             leave them out."
+            "hoeffding_tree_regressor: leaf_relative_accuracy and leaf_max_bins apply only when \
+             leaf_interval_kind is \"quantile\", not \"conformal\". Leave them out, or set \
+             leaf_interval_kind=\"quantile\"."
                 .into(),
         );
     }
@@ -254,6 +276,8 @@ pub fn hoeffding_tree_regressor_cfg(spec: &Spec) -> Result<HoeffdingTreeRegresso
         leaf_model,
         leaf_quantiles,
         leaf_interval,
+        leaf_interval_kind,
+        leaf_conformal_window_rows: t.leaf_conformal_window_rows,
     };
     cfg.validate()?;
     Ok(cfg)

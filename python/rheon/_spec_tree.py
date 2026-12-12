@@ -57,6 +57,8 @@ _SKIPPED_WHEN_ABSENT["hoeffding_tree_regressor"] = frozenset(
         "leaf_interval",
         "leaf_relative_accuracy",
         "leaf_max_bins",
+        "leaf_interval_kind",
+        "leaf_conformal_window_rows",
     }
 )
 
@@ -373,6 +375,8 @@ def hoeffding_tree_regressor(
     leaf_interval: float | list[float] | None = None,
     leaf_relative_accuracy: float = DDSKETCH_RELATIVE_ACCURACY,
     leaf_max_bins: int = 128,
+    leaf_interval_kind: Literal["quantile", "conformal"] = "quantile",
+    leaf_conformal_window_rows: int | None = None,
     **common: Unpack[CommonKwargs],
 ) -> dict[str, Any]:
     """Online Hoeffding tree for regression.
@@ -469,7 +473,10 @@ def hoeffding_tree_regressor(
         A leaf model and a leaf sketch are counted in the cap: each leaf
         carries ``80 + 24 k`` bytes for the standardized perceptron, ``64 +
         8 k`` unstandardized, ``72 + 32 k + 4 k (k + 1)`` for ridge, and up to
-        ``64 + 20 leaf_max_bins`` for its sketch.
+        ``64 + 20 leaf_max_bins`` for its sketch. Under
+        ``leaf_interval_kind="conformal"``, each target tree instead reserves
+        ``48 + 16 leaf_conformal_window_rows`` bytes for its normalized score
+        window (zero bytes per leaf).
     ``leaf_prediction``
         What a leaf predicts, river's names: ``"mean"``, the weighted mean
         of the leaf's targets; ``"model"``, its linear model (the mean until
@@ -505,25 +512,43 @@ def hoeffding_tree_regressor(
         ``"adaptive"``'s fading factor ``rho`` in ``(0, 1]`` for the squared
         error of the mean and of the model. Default ``0.95``, river's.
     ``leaf_interval``
-        A coverage in ``(0, 1)``, or an ascending list of them: each leaf
-        keeps a sketch of its rows' out-of-sample residuals (a DDSketch of
-        at most ``leaf_max_bins`` buckets, each value within
-        ``leaf_relative_accuracy`` of its own size), and each row reads the
-        interval ``[pred + q(alpha / 2), pred + q(1 - alpha / 2)]`` from the
-        leaf it routes to, ``alpha = 1 - coverage``. Its width is the
-        leaf's own, so it widens where the noise is large and narrows where
-        it is small. A leaf's sketch starts empty at its split. It is the
-        leaf's residual distribution, not a coverage guarantee: for one,
-        ``conformal`` gives the interval whose long-run coverage is held to
-        its level whatever the residuals. Default ``None``, no sketch.
+        A coverage in ``(0, 1)``, or an ascending list of them, emitted as
+        ``leaf_lo_<t>`` and ``leaf_hi_<t>`` (``leaf_lo_c<lvl>_<t>`` and
+        ``leaf_hi_c<lvl>_<t>`` for a list). Under the default
+        ``leaf_interval_kind="quantile"``, each leaf keeps a DDSketch of at
+        most ``leaf_max_bins`` buckets of its out-of-sample residuals and
+        reads ``[pred + q(alpha / 2), pred + q(1 - alpha / 2)]`` where
+        ``alpha = 1 - coverage``; a leaf's sketch starts empty at its split
+        and describes the leaf's residual distribution without a coverage
+        guarantee. Under ``leaf_interval_kind="conformal"``, each target
+        calibrates locally scaled normalized conformal scores
+        ``|y - pred| / s(leaf)`` over a sliding window of
+        ``leaf_conformal_window_rows`` positive-weight rows, where ``s(leaf)``
+        is the leaf's reliability-weighted residual standard deviation
+        ``sqrt(S / (W - Σw² / W))``, and emits
+        ``[pred - q_hat * s(leaf), pred + q_hat * s(leaf)]`` with the exact
+        finite-sample conformal quantile ``q_hat``. Bounds are null whenever
+        ``s(leaf)`` is undefined or zero, or before the window holds enough
+        scores to identify the requested coverage. Default ``None``.
     ``leaf_relative_accuracy``
         The sketch's relative accuracy, at least ``1e-6`` and below 1.
         Default ``tanh(1/128)``, about ``0.0078``. Only with
-        ``leaf_interval``.
+        ``leaf_interval`` under ``leaf_interval_kind="quantile"``.
     ``leaf_max_bins``
         The most buckets a leaf's sketch keeps, at least 4; past it the
         buckets nearest zero merge. Default ``128``. Only with
-        ``leaf_interval``.
+        ``leaf_interval`` under ``leaf_interval_kind="quantile"``.
+    ``leaf_interval_kind``
+        How ``leaf_interval`` constructs its bounds: ``"quantile"`` (default,
+        per-leaf residual sketch) or ``"conformal"`` (locally scaled
+        normalized conformal intervals). Only with ``leaf_interval``.
+    ``leaf_conformal_window_rows``
+        Number of recent positive-weight scored rows retained by each
+        target's normalized conformal window under
+        ``leaf_interval_kind="conformal"``. Default ``None`` (``1000`` rows);
+        must be large enough to identify every requested coverage
+        (``coverage * (window + 1) <= window``). Only with
+        ``leaf_interval_kind="conformal"``.
 
     .. rubric:: Output
 
@@ -544,7 +569,9 @@ def hoeffding_tree_regressor(
         With ``leaf_interval``, the bounds of the leaf's interval about
         ``pred_<t>``; ``leaf_lo_c<lvl>_<t>`` and ``leaf_hi_c<lvl>_<t>``,
         one pair per level, when ``leaf_interval`` is a list. Null where
-        ``pred_<t>`` is, and while the leaf's sketch is empty.
+        ``pred_<t>`` is, while the leaf's sketch is empty under
+        ``"quantile"``, or while the leaf scale is undefined or the window is
+        too short to identify the level under ``"conformal"``.
     ``weight_sum``
         Total weight accepted by the model before the row.
     ``settled_frac``
@@ -669,6 +696,8 @@ def hoeffding_tree_regressor(
             None if leaf_relative_accuracy == DDSKETCH_RELATIVE_ACCURACY else leaf_relative_accuracy
         ),
         "leaf_max_bins": None if leaf_max_bins == 128 else leaf_max_bins,
+        "leaf_interval_kind": None if leaf_interval_kind == "quantile" else leaf_interval_kind,
+        "leaf_conformal_window_rows": leaf_conformal_window_rows,
     }
     model = {k: v for k, v in model.items() if v is not None}
     spec = _common(name, model, targets=targets, features=list(features), **common)

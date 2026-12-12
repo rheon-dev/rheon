@@ -16,6 +16,7 @@ use rheon_core::*;
 
 #[path = "../garch_series/mod.rs"]
 mod garch_series;
+mod tree_local_conformal;
 
 /// One row: features, targets, clock step, weight.
 #[derive(Debug, Clone)]
@@ -6592,6 +6593,7 @@ pub fn all() -> Vec<Case> {
             Targets::Linear(2),
             200
         ),
+        tree_local_conformal::case(),
         // Contextual bandit (LinUCB, LinTS, eps-greedy): per-arm decayed data
         // information, its decay since the last pull, and the draw counter
         // `n_scored`.

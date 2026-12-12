@@ -426,6 +426,50 @@ Streams:
      - `PLAN 695` (50 seeds): `oza_bag=(0.7626, ll=0.4940)`, `lev_bag=(0.8006, ll=0.4524)`, `oza_boost=(0.7674, ll=0.5751)`, `bole=(0.7586, ll=0.6145)`.
    - Relaxed those two log-loss tolerances on `base_ht_clf` (`merit_preprune=true` + Brier mixture) to `lev_ll <= 0.450` and `bole_ll <= 0.620` (all accuracy ceilings and `oza_bag`/`oza_boost` unchanged).
 
+### 6.4 Task 3.4 (`PLAN 696`): 621 locally scaled normalized conformal intervals on `hoeffding_tree_regressor`
+
+**Implemented (opt-in behind `leaf_interval_kind="conformal"` and `leaf_conformal_window_rows`, zero edits to `stream.rs`/`stream/`):**
+- **Exact normalized conformal engine (`crates/rheon-core/src/normalized_conformal.rs`):** Added `LeafIntervalKind::{Quantile, Conformal}` (default `Quantile`), `NormalizedScore`, and `NormalizedConformal` (bounded sliding window of `(score, weight)` entries, default `DEFAULT_LEAF_CONFORMAL_WINDOW_ROWS = 1000`, `48 + 16 * W` B per target tree, zero bytes per leaf, zero `libm`, zero `unsafe`). On each taught row where `pred` is finite and the leaf's reliability-weighted residual SD `s(leaf) = sqrt(S / (W - W2 / W))` (shared `leaf_scale_at`, bit-identical to `predict_scales`) is finite and `> 0`, records `R_i = |y_i - pred_i| / s(leaf_i)`. Unready or zero-variance leaves (`W <= W2 / W` or `S == 0`) and overflowed ratios withhold cleanly (`NaN` -> `null`) without entering the calibration ring. Emits `[pred - q_hat * s(leaf), pred + q_hat * s(leaf)]` via `Extra::LeafInterval` (`leaf_lo_<t>` / `leaf_hi_<t>`, `leaf_lo_c<lvl>_<t>` / `leaf_hi_c<lvl>_<t>`), where `q_hat` is the exact finite-sample quantile (Lei et al. 2018 §5.2: `ceil((n + 1) * coverage)` in `O(1)` at equal weights and Neumaier-summed weighted conformal quantile at unequal weights, withholding whenever `coverage * (n + 1) > n`). Multi-level bounds are non-crossing by monotonicity. `NormalizedConformal::push_decayed` also supports exponential decay with underflow-safe pruning.
+- **State & spec compatibility (`SCHEMA_VERSION` stays `73`):** New config fields (`leaf_interval_kind`, `leaf_conformal_window_rows`) and `RegTree::leaf_conformal` skip serialization when default/absent, leaving all `345` existing `v72`/`v73` core fixtures and all polars bank fixtures 100% byte-identical. Added new `v73` fixture `hoeffding_tree_regressor_local_conformal` (`cases/tree_local_conformal.rs`, pinned in `tree_leaves.rs` and `layouts.rs`), `config_defaults.rs` pins, `tests/test_cli_every_kind.py` case, `tests/api_surface.txt`, `scripts/outputs_doc.py` + `docs/OUTPUTS.md`, and `docs/models/forecasting-and-trees.md`.
+- **Hand-computed Lei et al. 2018 §5.2 oracle (`hoeffding_tree_regressor/local_conformal_tests.rs`, `tests/test_tree_local_conformal.py`):** Exact `< 1e-12` match on normalized scores `|r_i| / s(leaf_i)`, finite-sample quantile `q_hat`, sliding-window eviction, sample-size withholding (`n = 8` withheld vs `n = 9` emitted at `0.9`), and emitted bounds on fixed 1-leaf and 2-leaf partitions under both unit and unequal weights.
+
+**Per-side coverage and mean width on the two-noise-level stream (`docs/models/forecasting-and-trees.md`: `n = 6,000`, tail `2,000`, quiet left `sigma = 0.05` vs noisy right `sigma = 0.50`, nominal `90%`; 20 seeds `0..19` mean / median, plus exact doc seed `21`):**
+
+| leaf mode & method | quiet left cov (20s mean / med; s21) | noisy right cov (20s mean / med; s21) | overall cov (20s; s21) | quiet width (20s mean / med; s21) | noisy width (20s mean / med; s21) |
+|---|---|---|---|---|---|
+| `mean` global `conformal=0.9` | 0.993 / 0.995; 1.000 | 0.806 / 0.805; 0.795 | 0.899; 0.899 | 1.470 / 1.463; 1.456 | 1.467 / 1.464; 1.454 |
+| `mean` `leaf_interval` `"quantile"` | 0.880 / 0.879; 0.875 | 0.889 / 0.890; 0.887 | 0.885; 0.881 | 0.526 / 0.498; 0.543 | 1.831 / 1.801; 1.774 |
+| `mean` `leaf_interval` `"conformal"` | **0.908 / 0.897**; 0.964 | **0.893 / 0.901**; 0.844 | **0.900**; 0.904 | 0.635 / 0.504; 0.885 | 1.871 / 1.852; 1.588 |
+| `adaptive` (perc) global `conformal` | 0.994 / 0.995; 1.000 | 0.803 / 0.803; 0.798 | 0.899; 0.900 | 1.342 / 1.349; 1.357 | 1.341 / 1.344; 1.352 |
+| `adaptive` (perc) `"quantile"` | 0.891 / 0.891; 0.922 | 0.886 / 0.885; 0.875 | 0.888; 0.899 | 0.233 / 0.196; 0.279 | 1.703 / 1.688; 1.675 |
+| `adaptive` (perc) `"conformal"` | **0.910 / 0.899**; 0.962 | **0.898 / 0.904**; 0.851 | **0.904**; 0.907 | 0.356 / 0.196; 0.628 | 1.785 / 1.812; 1.546 |
+| `adaptive` (ridge) global `conformal` | 0.992 / 0.995; 0.999 | 0.807 / 0.805; 0.798 | 0.899; 0.900 | 1.421 / 1.371; 1.372 | 1.419 / 1.365; 1.370 |
+| `adaptive` (ridge) `"quantile"` | 0.904 / 0.906; 0.916 | 0.905 / 0.903; 0.891 | 0.905; 0.904 | 0.242 / 0.210; 0.290 | 1.866 / 1.783; 1.752 |
+| `adaptive` (ridge) `"conformal"` | **0.910 / 0.903**; 0.953 | **0.884 / 0.887**; 0.848 | **0.897**; 0.901 | 0.354 / 0.240; 0.594 | 1.867 / 1.695; 1.536 |
+
+- **Diagnostic note on boundary-straddling seeds (e.g., seed 21):** Across 20 seeds, `leaf_interval_kind="conformal"` hits dead-on nominal coverage on both sides (median `0.899` quiet / `0.904` noisy on default `adaptive` perceptron, `9.2×` median width ratio, vs global conformal's `0.995` / `0.803`). On the occasional seed (such as seed 21) where QO's `radius = 0.25` places a split slightly past the `x0 = 0` jump (`x0 ≈ +0.015`), ~1.5% of right-side rows (`+6.5` jump) enter a quiet leaf and inflate its L2 reliability SD `sqrt(S / (W - W2 / W))` while leaving the other quiet leaves tight, shifting seed 21's per-side split to `0.962` / `0.851` (still `+5.3 pp` above global's `0.798`, `2.2×` narrower on quiet side, and `0.907` overall). A future robust local scale (per-leaf MAD) would resist boundary straddling at the cost of extra per-leaf state.
+
+**User-owned decisions & escalations for `PLAN 696`:**
+1. **Opt-in vs default for `leaf_interval_kind` (currently `"quantile"` default):** `"conformal"` gives exact finite-sample distribution-free coverage (`0.900–0.904` overall vs `"quantile"`'s `0.885–0.888` under-coverage on mean/perceptron leaves) and uses `O(1)` per-tree memory (`16 KB` at default `1000` rows, zero per-leaf bytes, vs `2.6 KB * L` per-leaf sketches), while `"quantile"` captures asymmetric residual skew directly per leaf. Confirm keeping `"quantile"` as the default (opt-in `"conformal"`) or flipping `leaf_interval_kind` to `"conformal"` by default (which would move `hoeffding_tree_regressor_linear` / `bank_hoeffding_tree_leaves` `v73` fixtures and `forecasting-and-trees.md`'s example output).
+2. **Public names (`leaf_interval_kind`, `leaf_conformal_window_rows`):** Following existing `drift_kind`/`hazard_kind`/`causality_kind` and `conformal_p_window_rows` conventions. Confirm these names (and default window `1000`), or pick alternatives (e.g., `leaf_interval_scale="local"` or bank-level `conformal_scale="local"` below).
+3. **Optional bank-level `conformal_scale="local"` proposal in forbidden `stream.rs` / `stream/conformal_rows.rs` (§5):** Today `leaf_interval_kind="conformal"` routes through `Extra::LeafInterval` (`leaf_lo_*`/`leaf_hi_*`) without touching `stream.rs`. If the user also wants bank-level `conformal=` (`lo_*`/`hi_*`/`coverage_*`, `width_*`/`winkler_*`, `conformal_symmetric=False`, `embargo`, and `label_clock`) to scale by a model's local scale `predict_scales` (driving `Conformal` / `ConformalSlot` with local ACI multipliers), wire `OnlineModel::local_scale_into(&self, x: &[f64], out: &mut Vec<f64>) -> bool` (implemented on `HoeffdingTreeRegressor` via `predict_scales`, default `false`) and pass it to `step_conformal` / `step_conformal_multi` / `shown_radii` in `stream.rs` when `spec.conformal_scale == Some("local")`:
+```diff
+--- a/crates/rheon-polars/src/stream.rs
++++ b/crates/rheon-polars/src/stream.rs
+@@ -5120,6 +5120,12 @@
+         // When `conformal_scale == "local"`, feed the model's pre-row local
+         // scale (e.g. `HoeffdingTreeRegressor::predict_scales`) into the
+         // conformal tracker instead of the tree-wide EW `sig`.
++        let conf_sig: &[f64] = if inst.spec.conformal_uses_local_scale()
++            && inst.model.get().local_scale_into(x, &mut sc.local_sig)
++        {
++            &sc.local_sig[..n_slots]
++        } else {
++            &sc.sig[..n_slots]
++        };
+         // Pass `conf_sig` to `shown_radii`, `step_conformal`, and `step_conformal_multi`.
+```
+
 
 ## Appendix A: Fable's first-principles answers Q8 (glm's gate) and Q9 (AMF caps), 2026-12-11
 

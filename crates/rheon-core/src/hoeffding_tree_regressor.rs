@@ -75,6 +75,9 @@ use crate::leaf_linear::{
 use crate::model::{
     ModelState, OnlineModel, State, StateError, Step, check_dims, check_min_weight, check_schema,
 };
+use crate::normalized_conformal::{
+    DEFAULT_LEAF_CONFORMAL_WINDOW_ROWS, LeafIntervalKind, NormalizedConformal,
+};
 
 pub(crate) mod qo;
 use qo::{QO_HEADER_BYTES, QO_SLOT_BYTES, QoObserver, TargetVar, kish_n, reliability_var};
@@ -94,6 +97,10 @@ fn is_default_leaf_pred(p: &RegLeafPrediction) -> bool {
 
 fn is_default_leaf_model(m: &LeafLinearCfg) -> bool {
     *m == LeafLinearCfg::default()
+}
+
+fn is_default_leaf_interval_kind(k: &LeafIntervalKind) -> bool {
+    *k == LeafIntervalKind::Quantile
 }
 
 /// Configuration for [`HoeffdingTreeRegressor`].
@@ -134,9 +141,19 @@ pub struct HoeffdingTreeRegressorCfg {
     pub leaf_quantiles: Option<LeafQuantileCfg>,
     /// Nominal coverages, ascending in `(0, 1)`, of the per-leaf intervals
     /// each row reads before it is learned ([`crate::Extra::LeafInterval`]);
-    /// empty (the default) reads none. Needs `leaf_quantiles`.
+    /// empty (the default) reads none. Needs `leaf_quantiles` under
+    /// `LeafIntervalKind::Quantile` or local scale calibration under
+    /// `LeafIntervalKind::Conformal`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub leaf_interval: Vec<f64>,
+    /// Method used by `leaf_interval`: `Quantile` (per-leaf DDSketch, default)
+    /// or `Conformal` (locally scaled normalized conformal, Lei et al. 2018 §5.2).
+    #[serde(default, skip_serializing_if = "is_default_leaf_interval_kind")]
+    pub leaf_interval_kind: LeafIntervalKind,
+    /// Calibration window size in positive-weight scored rows when
+    /// `leaf_interval_kind == LeafIntervalKind::Conformal` (`None` = 1000).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub leaf_conformal_window_rows: Option<usize>,
 }
 
 impl Default for HoeffdingTreeRegressorCfg {
@@ -158,6 +175,8 @@ impl Default for HoeffdingTreeRegressorCfg {
             leaf_model: LeafLinearCfg::default(),
             leaf_quantiles: None,
             leaf_interval: Vec::new(),
+            leaf_interval_kind: LeafIntervalKind::Quantile,
+            leaf_conformal_window_rows: None,
         }
     }
 }
@@ -204,9 +223,34 @@ impl HoeffdingTreeRegressorCfg {
         lin.saturating_add(quant)
     }
 
+    /// Whether locally scaled normalized conformal intervals are active.
+    #[inline]
+    pub fn uses_leaf_conformal(&self) -> bool {
+        !self.leaf_interval.is_empty() && self.leaf_interval_kind == LeafIntervalKind::Conformal
+    }
+
+    /// Resolved sliding-window length for locally scaled conformal calibration.
+    #[inline]
+    pub fn effective_leaf_conformal_window_rows(&self) -> usize {
+        self.leaf_conformal_window_rows
+            .unwrap_or(DEFAULT_LEAF_CONFORMAL_WINDOW_ROWS)
+    }
+
+    /// Extra worst-case bytes reserved per target tree (outside per-leaf state),
+    /// for the normalized conformal score ring when enabled.
+    #[inline]
+    pub fn tree_extra_bytes(&self) -> u64 {
+        if self.uses_leaf_conformal() {
+            NormalizedConformal::reserve_bytes(self.effective_leaf_conformal_window_rows())
+        } else {
+            0
+        }
+    }
+
     /// Minimum bytes needed for one active root leaf with observers per target.
     pub fn min_state_bytes(&self) -> u64 {
         let one_tree = reg_struct_bytes_with(1, 0, self.leaf_extra_bytes())
+            .saturating_add(self.tree_extra_bytes())
             .saturating_add(reg_obs_reserve(self.n_features, self.max_slots));
         one_tree.saturating_mul(self.n_targets as u64)
     }
@@ -273,28 +317,92 @@ impl HoeffdingTreeRegressorCfg {
         if let Some(qcfg) = &self.leaf_quantiles {
             no.take(qcfg.validate_as(k_name, "leaf_"));
         }
-        if !self.leaf_interval.is_empty() {
-            if self.leaf_quantiles.is_none() {
+        if self.leaf_interval.is_empty() {
+            if self.leaf_interval_kind != LeafIntervalKind::Quantile {
                 no.refuse(format!(
-                    "{k_name}: leaf_interval reads each leaf's sketch of its residuals, but \
-                     leaf_quantiles is not set. Set leaf_quantiles, or leave leaf_interval out."
+                    "{k_name}: leaf_interval_kind chooses how leaf_interval builds its bounds, \
+                     but leaf_interval is not set. Set leaf_interval, or leave leaf_interval_kind \
+                     out."
                 ));
             }
+            if self.leaf_conformal_window_rows.is_some() {
+                no.refuse(format!(
+                    "{k_name}: leaf_conformal_window_rows sizes the normalized conformal window \
+                     for leaf_interval, but leaf_interval is not set. Set leaf_interval with \
+                     leaf_interval_kind=\"conformal\", or leave leaf_conformal_window_rows out."
+                ));
+            }
+        } else {
+            let mut levels_ok = true;
             if let Some(&bad) = self
                 .leaf_interval
                 .iter()
                 .find(|c| !(c.is_finite() && **c > 0.0 && **c < 1.0))
             {
+                levels_ok = false;
                 no.refuse(format!(
                     "{k_name}: each leaf_interval coverage must be above 0 and below 1, but \
                      one is {bad}. Give coverages such as 0.9."
                 ));
             } else if self.leaf_interval.windows(2).any(|p| p[0] >= p[1]) {
+                levels_ok = false;
                 no.refuse(format!(
                     "{k_name}: leaf_interval must list its coverages once each, in ascending \
                      order, but it is {:?}. Sort them and remove the repeats.",
                     self.leaf_interval
                 ));
+            }
+            match self.leaf_interval_kind {
+                LeafIntervalKind::Quantile => {
+                    if self.leaf_quantiles.is_none() {
+                        no.refuse(format!(
+                            "{k_name}: leaf_interval reads each leaf's sketch of its residuals, \
+                             but leaf_quantiles is not set. Set leaf_quantiles, or leave \
+                             leaf_interval out."
+                        ));
+                    }
+                    if self.leaf_conformal_window_rows.is_some() {
+                        no.refuse(format!(
+                            "{k_name}: leaf_conformal_window_rows applies only when \
+                             leaf_interval_kind is \"conformal\", not \"quantile\". Set \
+                             leaf_interval_kind=\"conformal\", or leave \
+                             leaf_conformal_window_rows out."
+                        ));
+                    }
+                }
+                LeafIntervalKind::Conformal => {
+                    if self.leaf_quantiles.is_some() {
+                        no.refuse(format!(
+                            "{k_name}: leaf_quantiles applies only when leaf_interval_kind is \
+                             \"quantile\", not \"conformal\". Leave leaf_quantiles out, or set \
+                             leaf_interval_kind=\"quantile\"."
+                        ));
+                    }
+                    let w = self.effective_leaf_conformal_window_rows();
+                    if w == 0 {
+                        no.refuse(format!(
+                            "{k_name}: leaf_conformal_window_rows must be at least 1, but it is \
+                             0. Set leaf_conformal_window_rows to 1 or more."
+                        ));
+                    } else if levels_ok && let Some(&max_c) = self.leaf_interval.last() {
+                        match NormalizedConformal::min_window_for_coverage(max_c) {
+                            Some(need) if w < need => {
+                                no.refuse(format!(
+                                    "{k_name}: leaf_conformal_window_rows ({w}) is too short to \
+                                     identify coverage {max_c}. Raise leaf_conformal_window_rows \
+                                     to at least {need}, or lower the coverage."
+                                ));
+                            }
+                            None => {
+                                no.refuse(format!(
+                                    "{k_name}: coverage {max_c} cannot be identified within a \
+                                     finite window. Lower the coverage."
+                                ));
+                            }
+                            _ => {}
+                        }
+                    }
+                }
             }
         }
         no.take(check_min_weight(k_name, self.min_weight));
@@ -306,6 +414,7 @@ impl HoeffdingTreeRegressorCfg {
         {
             let cap = self.cap();
             let one_tree = reg_struct_bytes_with(1, 0, self.leaf_extra_bytes())
+                .saturating_add(self.tree_extra_bytes())
                 .saturating_add(reg_obs_reserve(self.n_features, self.max_slots));
             if cap <= crate::clock_span::STATE_BYTES_CEILING && one_tree > self.per_tree_cap() {
                 let need = one_tree.saturating_mul(self.n_targets as u64);
@@ -482,6 +591,10 @@ struct RegTree {
     /// when `cfg.leaf_quantiles.is_some()`, empty otherwise).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     leaf_quantiles: Vec<LeafQuantiles>,
+    /// Optional tree-wide locally scaled normalized conformal calibrator
+    /// (`Some` when `cfg.uses_leaf_conformal()`, `None` otherwise).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    leaf_conformal: Option<NormalizedConformal>,
 }
 
 impl RegTree {
@@ -496,6 +609,9 @@ impl RegTree {
         } else {
             Vec::new()
         };
+        let leaf_conformal = cfg
+            .uses_leaf_conformal()
+            .then(|| NormalizedConformal::new(cfg.effective_leaf_conformal_window_rows()));
         Self {
             // The root is active; at `max_depth = 0` its first row drops its
             // observers.
@@ -512,6 +628,7 @@ impl RegTree {
             rows_learned: 0,
             leaf_models,
             leaf_quantiles,
+            leaf_conformal,
         }
     }
 
@@ -551,6 +668,20 @@ impl RegTree {
         }
     }
 
+    #[inline]
+    fn leaf_scale_at(&self, li: usize) -> Option<f64> {
+        let leaf_scale = || {
+            let lf = &self.leaves[li];
+            let v = reliability_var(&lf.stats, lf.stats_w2);
+            (v > 0.0 && v.is_finite()).then(|| v.sqrt())
+        };
+        if !self.leaf_models.is_empty() {
+            self.leaf_models[li].residual_scale().or_else(leaf_scale)
+        } else {
+            leaf_scale()
+        }
+    }
+
     fn state_bytes(&self, cfg: &HoeffdingTreeRegressorCfg) -> u64 {
         let mut b = reg_struct_bytes(self.leaves.len(), self.branches.len());
         for lm in &self.leaf_models {
@@ -558,6 +689,9 @@ impl RegTree {
         }
         for lq in &self.leaf_quantiles {
             b = b.saturating_add(lq.bytes());
+        }
+        if let Some(lc) = &self.leaf_conformal {
+            b = b.saturating_add(lc.bytes());
         }
         for lf in &self.leaves {
             if let Some(obs) = &lf.obs {
@@ -576,6 +710,7 @@ impl RegTree {
             self.branches.len(),
             cfg.leaf_extra_bytes(),
         )
+        .saturating_add(cfg.tree_extra_bytes())
         .saturating_add(active.saturating_mul(reg_obs_reserve(cfg.n_features, cfg.max_slots)))
     }
 
@@ -584,7 +719,9 @@ impl RegTree {
             self.leaves.len() + 1,
             self.branches.len() + 1,
             cfg.leaf_extra_bytes(),
-        ) <= tree_cap
+        )
+        .saturating_add(cfg.tree_extra_bytes())
+            <= tree_cap
     }
 
     /// `ceil(grace_period)` as a row count, at least 1: the factor every
@@ -604,7 +741,8 @@ impl RegTree {
             self.leaves.len(),
             self.branches.len(),
             cfg.leaf_extra_bytes(),
-        );
+        )
+        .saturating_add(cfg.tree_extra_bytes());
         let reserve = reg_obs_reserve(cfg.n_features, cfg.max_slots);
         let budget = tree_cap.saturating_sub(sb);
         let max_active = (budget / reserve) as usize;
@@ -687,6 +825,19 @@ impl RegTree {
             let pred_pre = self.predict_leaf(li, x, cfg);
             if pred_pre.is_finite() {
                 self.leaf_quantiles[li].update(y - pred_pre, w, map, qcfg.max_bins);
+            }
+        }
+        if self.leaf_conformal.is_some() && has_mean {
+            let pred_pre = self.predict_leaf(li, x, cfg);
+            if pred_pre.is_finite()
+                && let Some(scale_pre) = self.leaf_scale_at(li)
+            {
+                let norm = (y - pred_pre).abs() / scale_pre;
+                if norm.is_finite()
+                    && let Some(conf) = self.leaf_conformal.as_mut()
+                {
+                    conf.push(norm, w);
+                }
             }
         }
         if !self.leaf_models.is_empty() {
@@ -892,6 +1043,14 @@ impl RegTree {
         } else if !self.leaf_quantiles.is_empty() {
             return false;
         }
+        if cfg.uses_leaf_conformal() {
+            let exp_w = cfg.effective_leaf_conformal_window_rows();
+            if !self.leaf_conformal.as_ref().is_some_and(|c| c.sound(exp_w)) {
+                return false;
+            }
+        } else if self.leaf_conformal.is_some() {
+            return false;
+        }
         let max_d = cfg.effective_max_depth();
         let mut seen_branch = vec![false; n_branches];
         let mut seen_leaf = vec![false; n_leaves];
@@ -1070,24 +1229,26 @@ impl HoeffdingTreeRegressor {
                 continue;
             }
             let li = tree.leaf_of(x);
-            let leaf_scale = || {
-                let lf = &tree.leaves[li];
-                let v = reliability_var(&lf.stats, lf.stats_w2);
-                (v > 0.0 && v.is_finite()).then(|| v.sqrt())
-            };
-            let scale = if !tree.leaf_models.is_empty() {
-                tree.leaf_models[li].residual_scale().or_else(leaf_scale)
-            } else {
-                leaf_scale()
-            };
-            scales.push(scale.unwrap_or(f64::NAN));
+            scales.push(tree.leaf_scale_at(li).unwrap_or(f64::NAN));
         }
         scales
     }
 
+    /// Current finite-sample normalized conformal quantile `q_hat(coverage)`
+    /// for target `target` when `leaf_interval_kind == LeafIntervalKind::Conformal`,
+    /// or `None` when disabled or not yet identified.
+    pub fn leaf_conformal_quantile(&self, target: usize, coverage: f64) -> Option<f64> {
+        self.trees
+            .get(target)?
+            .leaf_conformal
+            .as_ref()?
+            .quantile(coverage)
+    }
+
     /// Per-target local `(pred, lo, hi)` prediction interval at nominal
-    /// `coverage` in `(0, 1)` when `leaf_quantiles` is configured (`lo`/`hi`
-    /// are `NaN` when leaf quantiles are disabled, empty, or collapsed).
+    /// `coverage` in `(0, 1)` when `leaf_quantiles` or normalized conformal
+    /// (`leaf_interval_kind == LeafIntervalKind::Conformal`) is configured
+    /// (`lo`/`hi` are `NaN` when disabled, unready, empty, or collapsed).
     pub fn predict_interval(&self, x: &[f64], coverage: f64) -> Vec<(f64, f64, f64)> {
         if !crate::all_usable(x)
             || x.len() < self.cfg.n_features
@@ -1103,9 +1264,19 @@ impl HoeffdingTreeRegressor {
             }
             let li = tree.leaf_of(x);
             let pred = tree.predict_leaf(li, x, &self.cfg);
-            if !pred.is_finite() || tree.leaf_quantiles.is_empty() {
+            if !pred.is_finite() {
                 out.push((pred, f64::NAN, f64::NAN));
-            } else if let Some((lo, hi)) = tree.leaf_quantiles[li].interval(pred, coverage) {
+            } else if let Some(conf) = &tree.leaf_conformal {
+                let (lo, hi) = tree
+                    .leaf_scale_at(li)
+                    .and_then(|sc| conf.interval(pred, sc, coverage))
+                    .unwrap_or((f64::NAN, f64::NAN));
+                out.push((pred, lo, hi));
+            } else if let Some((lo, hi)) = tree
+                .leaf_quantiles
+                .get(li)
+                .and_then(|q| q.interval(pred, coverage))
+            {
                 out.push((pred, lo, hi));
             } else {
                 out.push((pred, f64::NAN, f64::NAN));
@@ -1130,13 +1301,24 @@ impl HoeffdingTreeRegressor {
                 let pred = tree.predict_leaf(li, x, &self.cfg);
                 out.pred.push(pred);
                 if let Some(b) = bounds.as_mut() {
-                    let sketch = tree.leaf_quantiles.get(li);
-                    for &c in levels {
-                        let (lo, hi) = sketch
-                            .and_then(|q| q.interval(pred, c))
-                            .unwrap_or((f64::NAN, f64::NAN));
-                        b.push(lo);
-                        b.push(hi);
+                    if let Some(conf) = &tree.leaf_conformal {
+                        let sc = tree.leaf_scale_at(li);
+                        for &c in levels {
+                            let (lo, hi) = sc
+                                .and_then(|s| conf.interval(pred, s, c))
+                                .unwrap_or((f64::NAN, f64::NAN));
+                            b.push(lo);
+                            b.push(hi);
+                        }
+                    } else {
+                        let sketch = tree.leaf_quantiles.get(li);
+                        for &c in levels {
+                            let (lo, hi) = sketch
+                                .and_then(|q| q.interval(pred, c))
+                                .unwrap_or((f64::NAN, f64::NAN));
+                            b.push(lo);
+                            b.push(hi);
+                        }
                     }
                 }
             }
@@ -1319,3 +1501,7 @@ mod tests;
 #[cfg(test)]
 #[path = "hoeffding_tree_regressor/kish_leftovers_tests.rs"]
 mod kish_leftovers_tests;
+
+#[cfg(test)]
+#[path = "hoeffding_tree_regressor/local_conformal_tests.rs"]
+mod local_conformal_tests;

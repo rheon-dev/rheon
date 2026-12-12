@@ -1474,6 +1474,37 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
                 "{name}: a leaf model's resid_w2, other than its W"
             );
         }
+        // Locally scaled normalized conformal state (`leaf_conformal`, PLAN 696).
+        let lc = model("hoeffding_tree_regressor_local_conformal");
+        assert_eq!(
+            at(
+                &lc,
+                &[
+                    "model",
+                    "HoeffdingTreeRegressor",
+                    "cfg",
+                    "leaf_interval_kind"
+                ]
+            )
+            .and_then(rmpv::Value::as_str),
+            Some("conformal")
+        );
+        assert!(
+            held(
+                at(
+                    &lc,
+                    &[
+                        "model",
+                        "HoeffdingTreeRegressor",
+                        "trees",
+                        "0",
+                        "leaf_conformal",
+                        "entries",
+                    ]
+                )
+                .expect("leaf_conformal.entries")
+            ) > 0
+        );
     }
     // The adaptive leaf's lean sums and the hurdle's nonzero statistics
     // (PLAN 608 and its follow-up): a classifier under the pre-prune writes

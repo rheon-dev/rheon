@@ -141,6 +141,7 @@ mod margbins;
 mod marginal;
 mod marglag;
 mod model;
+mod normalized_conformal;
 /// Test oracles' dense linear algebra, on faer's LU and eigensolver: never
 /// `solve.rs` (docs/PLAN.md task 169).
 #[cfg(test)]
@@ -389,6 +390,10 @@ pub(crate) use marglag::{LagMoments, MarginalLags, PairMix, TargetLag};
 pub use model::{
     CoefVariance, DAMAGED, Extra, INPUT_BOUND, ModelState, OnlineModel, Reason, State, StateError,
     Step, WEIGHT_FLOOR, all_usable, check_schema, usable, usable_clock, usable_weight,
+};
+pub use normalized_conformal::{
+    DEFAULT_LEAF_CONFORMAL_WINDOW_ROWS, LeafIntervalKind, NORMALIZED_CONFORMAL_ENTRY_BYTES,
+    NORMALIZED_CONFORMAL_HEADER_BYTES, NormalizedConformal, NormalizedScore,
 };
 pub use pa::{Pa, PaCfg, PaMode};
 pub use philox::{

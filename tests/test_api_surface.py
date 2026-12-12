@@ -1145,6 +1145,13 @@ ENUM_PROBES: list[
         "model.leaf_model",
         "word",
     ),
+    (
+        "hoeffding_tree_regressor.leaf_interval_kind",
+        "hoeffding_tree_regressor",
+        {"leaf_interval": 0.9},
+        "model.leaf_interval_kind",
+        "word",
+    ),
     ("amf_regressor.step_scale", "amf_regressor", {}, "model.step_scale", "word"),
     ("ew_cov.gram_threads", "ew_cov", {}, "model.gram_threads", "word"),
     # `mahal` and `partial_corr` need the prior, `lag_corr` the lags,

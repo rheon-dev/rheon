@@ -1778,6 +1778,18 @@ CASES: list[Case] = [
         },
     ),
     Case(
+        "hoeffding_tree_regressor_local_conformal",
+        "hoeffding_tree_regressor",
+        {
+            **without(full2(), ("lam", "min_settled_frac", "coef_every")),
+            "grace_period": 25.0,
+            "leaf_prediction": "adaptive",
+            "leaf_interval": [0.5, 0.9],
+            "leaf_interval_kind": "conformal",
+            "leaf_conformal_window_rows": 64,
+        },
+    ),
+    Case(
         "hoeffding_tree_regressor_close",
         "hoeffding_tree_regressor",
         {

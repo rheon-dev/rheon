@@ -22,11 +22,11 @@ use rheon_core::{
     EwClassOpts, HatClassifier, HatClassifierCfg, HatRegressor, HatRegressorCfg, HmmCfgExtras,
     HoeffdingTreeClassifier, HoeffdingTreeClassifierCfg, HoeffdingTreeRegressor,
     HoeffdingTreeRegressorCfg, Holt, HoltCfg, HoltSeason, HoltStart, KalmanFilter, KalmanObs,
-    Kswin, KswinCfg, LeafLinearCfg, LeafLinearKind, LeafPrediction, LeafQuantileCfg, OnClockReset,
-    OnlineBaggingClassifier, OnlineBaggingClassifierCfg, OnlineBaggingRegressor,
-    OnlineBaggingRegressorCfg, OnlineBoostingClassifier, OnlineBoostingClassifierCfg,
-    RegLeafPrediction, SarimaEstimate, SgtClassifier, SgtClassifierCfg, SgtRegressor,
-    SgtRegressorCfg, SplitCriterion, WindowClosed,
+    Kswin, KswinCfg, LeafIntervalKind, LeafLinearCfg, LeafLinearKind, LeafPrediction,
+    LeafQuantileCfg, OnClockReset, OnlineBaggingClassifier, OnlineBaggingClassifierCfg,
+    OnlineBaggingRegressor, OnlineBaggingRegressorCfg, OnlineBoostingClassifier,
+    OnlineBoostingClassifierCfg, RegLeafPrediction, SarimaEstimate, SgtClassifier,
+    SgtClassifierCfg, SgtRegressor, SgtRegressorCfg, SplitCriterion, WindowClosed,
 };
 
 /// Every `pub struct *Cfg` in `crates/rheon-core/src/`, sorted: a new config
@@ -346,6 +346,9 @@ fn every_default_core_config_matches_its_documented_defaults_and_validates() {
     assert_eq!(htr.leaf_prediction, RegLeafPrediction::Mean);
     assert_eq!(htr.leaf_model, LeafLinearCfg::default());
     assert_eq!(htr.leaf_quantiles, None);
+    assert!(htr.leaf_interval.is_empty());
+    assert_eq!(htr.leaf_interval_kind, LeafIntervalKind::Quantile);
+    assert_eq!(htr.leaf_conformal_window_rows, None);
     HoeffdingTreeRegressor::new(htr.clone()).unwrap();
     roundtrip_named(&htr, "HoeffdingTreeRegressorCfg::default()");
 

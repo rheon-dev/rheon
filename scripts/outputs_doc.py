@@ -1015,8 +1015,10 @@ OPTIONAL: list[tuple[str, str]] = [
     (
         "`leaf_interval`, `hoeffding_tree_regressor`'s: `leaf_lo_<t>` and `leaf_hi_<t>` "
         "(`leaf_lo_c<lvl>_<t>`, `leaf_hi_c<lvl>_<t>` for a list of levels), the interval about "
-        "the prediction its leaf's sketch of out-of-sample residuals gives, null beside a null "
-        "prediction and while the leaf's sketch is empty",
+        'the prediction from each leaf\'s residual sketch (`leaf_interval_kind="quantile"`, the '
+        "default) or locally scaled normalized conformal calibration "
+        '(`leaf_interval_kind="conformal"`), null beside a null prediction, while a leaf sketch '
+        "is empty, or while the leaf scale is undefined or the conformal window is too short",
         "its [entry](models/forecasting-and-trees.md#leaf-intervals)",
     ),
     (

@@ -670,6 +670,23 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Added
 
+- **`hoeffding_tree_regressor` gains opt-in locally scaled normalized conformal intervals (`leaf_interval_kind="conformal"`, `leaf_conformal_window_rows`)**
+  (PLAN 696; continuation of PLAN 621). Setting `leaf_interval_kind="conformal"` alongside
+  `leaf_interval` calibrates scale-normalized out-of-sample residuals
+  `R_i = |y_i - pred_i| / s(leaf_i)` over a bounded sliding window of
+  `leaf_conformal_window_rows` positive-weight rows (default `1000`, `48 + 16 * W` B per target
+  tree, zero bytes per leaf, accounted in `max_state_bytes`), where `s(leaf)` is the leaf's
+  reliability-weighted residual standard deviation `sqrt(S / (W - W2 / W))`. Each row reads
+  `[pred - q_hat * s(leaf), pred + q_hat * s(leaf)]` via `leaf_lo_<t>` / `leaf_hi_<t>`
+  (`leaf_lo_c<lvl>_<t>` / `leaf_hi_c<lvl>_<t>` for lists), where `q_hat` is the exact
+  finite-sample weighted conformal quantile (Lei et al. 2018, section 5.2; exact order statistic
+  `ceil((n + 1) * coverage)` at equal weights and Tibshirani et al. 2019 weighted quantile at
+  unequal weights, with `O(1)` equal-weight lookup and `O(W)` Neumaier-summed weighted lookup).
+  Bounds withhold cleanly as null when `s(leaf)` is undefined or zero or before the window
+  satisfies `coverage * (n + 1) <= n`. Default `leaf_interval_kind="quantile"` is unchanged,
+  zero existing outputs or `v72`/`v73` fixtures move, `SCHEMA_VERSION` remains `73`, and a new
+  `v73` fixture (`hoeffding_tree_regressor_local_conformal`) freezes the new state fields.
+
 - **`half_space_trees` swaps its mass profiles on the clock** (PLAN 538):
   `window_size` beside `window_rows`, which stays as it was. It is a number
   of clock units (rows without a clock) or, on a temporal clock, a duration
