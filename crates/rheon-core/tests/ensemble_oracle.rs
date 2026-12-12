@@ -569,6 +569,12 @@ fn tier3_stationary_clf_e1_matches_or_beats_river_and_all_five_leveraging_rules_
     // river 0.26.1 reads bagging 0.4932, adaboost 0.5835, bole 0.6082 and
     // rheon 0.4875, 0.5555, 0.5746 (each member leaning on its own rows, as
     // before: 0.4940, 0.5751, 0.6145). Here, 10 seeds: 0.4871, 0.5591, 0.5741.
+    // The pool is calibrated by default since PLAN 608's follow-up 3
+    // (`PoolCalibrator`; `ensemble_calibration.rs`): at 50 seeds bagging
+    // 0.4884, leveraging 0.4403, adaboost 0.4994, bole 0.5060 (with its
+    // detector; 0.5028 without); here, 10 seeds, 0.4874, 0.4349, 0.4981,
+    // 0.5057. The boosted bounds below are regression bounds on that, well
+    // inside river's 0.5859 and 0.6101.
     assert!(
         oza_acc >= 0.745 && oza_ll <= 0.4921,
         "oza_bag ({oza_acc:.4}, ll={oza_ll:.4}) should match/beat river (0.7661, ll=0.4921)"
@@ -589,12 +595,12 @@ fn tier3_stationary_clf_e1_matches_or_beats_river_and_all_five_leveraging_rules_
         "lev_bag ({lev_acc:.4}, ll={lev_ll:.4}) regression bound (0.805, ll=0.445)"
     );
     assert!(
-        boost_acc >= 0.765 && boost_ll <= 0.5859,
-        "oza_boost ({boost_acc:.4}, ll={boost_ll:.4}) should match/beat river (0.7679, ll=0.5859)"
+        boost_acc >= 0.765 && boost_ll <= 0.51,
+        "oza_boost ({boost_acc:.4}, ll={boost_ll:.4}) regression bound (0.765, ll=0.51; river 0.5859)"
     );
     assert!(
-        bole_acc >= 0.755 && bole_ll <= 0.6101,
-        "bole ({bole_acc:.4}, ll={bole_ll:.4}) should match/beat river (0.7591, ll=0.6101)"
+        bole_acc >= 0.755 && bole_ll <= 0.52,
+        "bole ({bole_acc:.4}, ll={bole_ll:.4}) regression bound (0.755, ll=0.52; river 0.6101)"
     );
 
     // Verify all 5 Leveraging Bagging rules (including `me` and `half`, which crash in river 0.26.1!).

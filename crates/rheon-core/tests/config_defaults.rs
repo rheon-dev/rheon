@@ -600,6 +600,7 @@ fn every_default_core_config_matches_its_documented_defaults_and_validates() {
     assert_eq!(obc.slot_id, 0);
     assert_eq!(obc.min_weight, 0.0);
     assert_eq!(obc.max_state_bytes, None);
+    assert!(obc.calibration);
     OnlineBaggingClassifier::new(
         obc.clone(),
         HoeffdingTreeClassifier::new(HoeffdingTreeClassifierCfg::default()).unwrap(),
@@ -643,6 +644,7 @@ fn every_default_core_config_matches_its_documented_defaults_and_validates() {
     assert_eq!(boost.slot_id, 0);
     assert_eq!(boost.min_weight, 0.0);
     assert_eq!(boost.max_state_bytes, None);
+    assert!(boost.calibration);
     OnlineBoostingClassifier::new(
         boost.clone(),
         HoeffdingTreeClassifier::new(HoeffdingTreeClassifierCfg::default()).unwrap(),

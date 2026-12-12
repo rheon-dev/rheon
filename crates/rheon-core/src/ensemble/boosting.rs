@@ -13,10 +13,11 @@ use crate::drift::Adwin;
 use crate::ensemble::{
     BoostingMethod, DEFAULT_ENSEMBLE_ADWIN_MAX_BUCKETS, DEFAULT_ENSEMBLE_ADWIN_MAX_WIDTH,
     DEFAULT_ENSEMBLE_N_MODELS, ENSEMBLE_BOOST_MEMBER_META_BYTES, ENSEMBLE_HEADER_BYTES,
-    ENSEMBLE_POOL_LEAN_BYTES, EnsembleMember, MAX_POISSON_LAMBDA, MIN_BOOST_LAMBDA, MemberRow,
-    PoolLean, carry_d_clock, ensemble_adwin_bytes, extract_clf_probs, new_clf_adwin,
-    parse_class_label, read_member, step_member_k, validate_clf_template,
-    validate_shared_ensemble_cfg, worst_adwin_idx,
+    ENSEMBLE_POOL_CALIBRATOR_BYTES, ENSEMBLE_POOL_LEAN_BYTES, EnsembleMember, MAX_POISSON_LAMBDA,
+    MIN_BOOST_LAMBDA, MemberRow, PoolCalibrator, PoolLean, Pooled, carry_d_clock,
+    ensemble_adwin_bytes, extract_clf_probs, finish_pool, new_clf_adwin, parse_class_label,
+    read_member, step_member_k, validate_clf_template, validate_shared_ensemble_cfg,
+    worst_adwin_idx,
 };
 use crate::model::{Reason, Step, all_usable, usable};
 use crate::philox::{DrawStream, LANE_ENSEMBLE_DRAW};
@@ -59,6 +60,16 @@ pub struct OnlineBoostingClassifierCfg {
     pub min_weight: f64,
     /// Per-group packed state byte cap (`None` uses the crate default of 256 KiB).
     pub max_state_bytes: Option<u64>,
+    /// Whether the pooled class probabilities are calibrated before they
+    /// are emitted ([`PoolCalibrator`]; default `true`). Off, the wrapper
+    /// emits the members' pool as it is. The class is the pool's either way.
+    #[serde(default = "calibrate_by_default")]
+    pub calibration: bool,
+}
+
+/// A configuration saved without `calibration` calibrates, as a new one does.
+fn calibrate_by_default() -> bool {
+    true
 }
 
 impl Default for OnlineBoostingClassifierCfg {
@@ -76,6 +87,7 @@ impl Default for OnlineBoostingClassifierCfg {
             slot_id: 0,
             min_weight: 0.0,
             max_state_bytes: None,
+            calibration: true,
         }
     }
 }
@@ -187,8 +199,9 @@ impl OnlineBoostingClassifierCfg {
 /// their class shares and their naive Bayes apart and emits one lean
 /// between the two pools, fitted on the stream's rows ([`PoolLean`]).
 ///
-/// Its probabilities are a vote share, not a calibrated forecast (the
-/// [module docs](crate::ensemble) say why).
+/// The pool is a vote share, not a calibrated forecast, so it is
+/// calibrated before it is emitted ([`PoolCalibrator`]; the
+/// [module docs](crate::ensemble) say why), unless `cfg.calibration` is off.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct OnlineBoostingClassifier<M> {
     cfg: OnlineBoostingClassifierCfg,
@@ -208,6 +221,11 @@ pub struct OnlineBoostingClassifier<M> {
     /// saved without it loads with no evidence (`a = 0`).
     #[serde(default)]
     pool_lean: PoolLean,
+    /// The calibration of the emitted pool ([`PoolCalibrator`]), learned
+    /// only where `cfg.calibration` is on. Last, so a state saved without
+    /// it loads with the uniform prior.
+    #[serde(default)]
+    pool_calibrator: PoolCalibrator,
 }
 
 impl<M: EnsembleMember> OnlineBoostingClassifier<M> {
@@ -225,6 +243,7 @@ impl<M: EnsembleMember> OnlineBoostingClassifier<M> {
         let init_member_res = template.member_reserved_bytes();
         let overhead = ENSEMBLE_HEADER_BYTES
             .saturating_add(ENSEMBLE_POOL_LEAN_BYTES)
+            .saturating_add(ENSEMBLE_POOL_CALIBRATOR_BYTES)
             .saturating_add(template_b)
             .saturating_add(n_m.saturating_mul(meta_per_member));
         let min_needed = overhead.saturating_add(n_m.saturating_mul(init_member_res));
@@ -264,6 +283,7 @@ impl<M: EnsembleMember> OnlineBoostingClassifier<M> {
             draw_row: 0,
             n_drifts: 0,
             pool_lean: PoolLean::default(),
+            pool_calibrator: PoolCalibrator::default(),
         })
     }
 
@@ -274,6 +294,20 @@ impl<M: EnsembleMember> OnlineBoostingClassifier<M> {
     #[inline]
     pub fn pool_lean(&self) -> f64 {
         self.pool_lean.lean()
+    }
+
+    /// The posterior means of the calibration's temperature `b` and
+    /// ceiling `g` ([`PoolCalibrator`]), the map being
+    /// `q_k = (1 - g) p_k^b / sum_c p_c^b + g / K` on the pool `p`. They
+    /// move only while `cfg.calibration` is on.
+    pub fn pool_calibration(&self) -> (f64, f64) {
+        self.pool_calibrator.means()
+    }
+
+    /// The calibration of the emitted pool.
+    #[inline]
+    pub fn pool_calibrator(&self) -> &PoolCalibrator {
+        &self.pool_calibrator
     }
 
     /// The members' two forecasts of `x`, each pooled as the wrapper pools
@@ -289,8 +323,10 @@ impl<M: EnsembleMember> OnlineBoostingClassifier<M> {
         nb: &mut Vec<f64>,
     ) -> bool {
         let mut out = Step::default();
-        let mut pools = Vec::new();
-        let ok = self.score_into(x, d_clock, &mut out, None, &mut pools);
+        let (mut pools, mut tempered) = (Vec::new(), Vec::new());
+        let ok = self
+            .score_into(x, d_clock, &mut out, None, &mut pools, &mut tempered)
+            .pairs;
         shares.clear();
         nb.clear();
         if ok {
@@ -409,6 +445,7 @@ impl<M: EnsembleMember> OnlineBoostingClassifier<M> {
             .fold(0u64, |acc, m| acc.saturating_add(m.member_state_bytes()));
         ENSEMBLE_HEADER_BYTES
             .saturating_add(ENSEMBLE_POOL_LEAN_BYTES)
+            .saturating_add(ENSEMBLE_POOL_CALIBRATOR_BYTES)
             .saturating_add(self.template.member_state_bytes())
             .saturating_add(meta)
             .saturating_add(members_b)
@@ -426,6 +463,7 @@ impl<M: EnsembleMember> OnlineBoostingClassifier<M> {
             .fold(0u64, |acc, m| acc.saturating_add(m.member_reserved_bytes()));
         ENSEMBLE_HEADER_BYTES
             .saturating_add(ENSEMBLE_POOL_LEAN_BYTES)
+            .saturating_add(ENSEMBLE_POOL_CALIBRATOR_BYTES)
             .saturating_add(self.template.member_state_bytes())
             .saturating_add(meta)
             .saturating_add(members_b)
@@ -436,6 +474,7 @@ impl<M: EnsembleMember> OnlineBoostingClassifier<M> {
         let adwin_b = self.cfg.member_adwin_bytes();
         let overhead = ENSEMBLE_HEADER_BYTES
             .saturating_add(ENSEMBLE_POOL_LEAN_BYTES)
+            .saturating_add(ENSEMBLE_POOL_CALIBRATOR_BYTES)
             .saturating_add(self.template.member_state_bytes())
             .saturating_add(
                 n_m.saturating_mul(ENSEMBLE_BOOST_MEMBER_META_BYTES.saturating_add(adwin_b)),
@@ -501,6 +540,7 @@ impl<M: EnsembleMember> OnlineBoostingClassifier<M> {
         }
         let nm = self.cfg.n_models;
         if !(self.pool_lean.sound()
+            && self.pool_calibrator.sound()
             && self.w_sum.is_finite()
             && self.w_sum >= 0.0
             && self.labeled_weight.is_finite()
@@ -562,15 +602,17 @@ impl<M: EnsembleMember> OnlineBoostingClassifier<M> {
     /// The pooled read of `x` into `out`. Where every member that reads
     /// also reads two forecasts, `pools` holds their pools (the class
     /// shares then naive Bayes, `2 C` numbers, weighted as the reads are),
-    /// `out` the lean between them ([`PoolLean`]), and it returns `true`,
-    /// whatever `min_weight` withholds, so the lean learns from every
-    /// labelled row.
+    /// and the pool is the lean between them ([`PoolLean`]). `out` holds
+    /// the pool's class and its calibrated forecast ([`PoolCalibrator`]),
+    /// or the pool itself where `cfg.calibration` is off, and `tempered`
+    /// the calibration's tempered pools. What it returns says which of the
+    /// two the row's learning has, whatever `min_weight` withholds, so the
+    /// lean and the calibration learn from every labelled row.
     ///
-    /// The pool of a boosting chain's members is a vote share (members
-    /// fitted in turn to rows the earlier ones missed, weighted by
-    /// `ln((1 - eps) / eps)`), not a calibrated forecast; the lean picks
-    /// between its two forms and does not calibrate it. A calibration of
-    /// the pooled vote would act on `out` after the lean, here.
+    /// The calibration is of a single source, the emitted pool. The
+    /// wrapper forms another at no cost, the vote-weighted pool of the
+    /// members' own reads (`weighted_sum / total_w`), which a mixture over
+    /// two sources could weigh against it.
     fn score_into(
         &self,
         x: &[f64],
@@ -578,7 +620,8 @@ impl<M: EnsembleMember> OnlineBoostingClassifier<M> {
         out: &mut Step,
         mut oos_preds: Option<&mut Vec<Option<usize>>>,
         pools: &mut Vec<f64>,
-    ) -> bool {
+        tempered: &mut Vec<f64>,
+    ) -> Pooled {
         let nc = self.cfg.n_classes;
         out.pred.clear();
         out.extra = None;
@@ -590,6 +633,7 @@ impl<M: EnsembleMember> OnlineBoostingClassifier<M> {
         out.target_n_eff.push(self.labeled_weight);
         out.share_weights();
         pools.clear();
+        tempered.clear();
 
         if let Some(ref mut v) = oos_preds {
             v.clear();
@@ -601,7 +645,7 @@ impl<M: EnsembleMember> OnlineBoostingClassifier<M> {
             || !(d_clock.is_finite() && d_clock >= 0.0)
         {
             out.pred.resize(1 + nc, f64::NAN);
-            return false;
+            return Pooled::default();
         }
 
         let mut weighted_sum = vec![0.0; nc];
@@ -657,7 +701,7 @@ impl<M: EnsembleMember> OnlineBoostingClassifier<M> {
             pools.clear();
             out.pred.resize(1 + nc, f64::NAN);
             out.withhold(Reason::WarmRows);
-            return false;
+            return Pooled::default();
         }
 
         let weighted = total_w > 0.0 && total_w.is_finite();
@@ -676,34 +720,28 @@ impl<M: EnsembleMember> OnlineBoostingClassifier<M> {
         } else {
             pools.clear();
         }
-        if self.labeled_weight < self.cfg.min_weight {
-            out.pred.resize(1 + nc, f64::NAN);
-            return all_pairs;
-        }
-        if all_pairs {
-            self.pool_lean.mix_into(pools, out);
-            return true;
-        }
-
-        let mut best_c = 0usize;
-        let mut best_p = -1.0;
         out.pred.push(0.0);
-        for (c, &v) in src.iter().enumerate() {
-            let p = v / denom;
-            if p > best_p {
-                best_p = p;
-                best_c = c;
-            }
-            out.pred.push(p);
+        if all_pairs {
+            self.pool_lean.mix_onto(pools, &mut out.pred);
+        } else {
+            out.pred.extend(src.iter().map(|v| v / denom));
         }
-        out.pred[0] = best_c as f64;
-        all_pairs
+        let calibrated = finish_pool(
+            self.cfg.calibration.then_some(&self.pool_calibrator),
+            self.labeled_weight < self.cfg.min_weight,
+            out,
+            tempered,
+        );
+        Pooled {
+            pairs: all_pairs,
+            calibrated,
+        }
     }
 
     /// Out-of-sample prediction into `out` without mutating state.
     pub fn predict_into(&self, x: &[f64], d_clock: f64, out: &mut Step) {
-        let mut pools = Vec::new();
-        self.score_into(x, d_clock, out, None, &mut pools);
+        let (mut pools, mut tempered) = (Vec::new(), Vec::new());
+        self.score_into(x, d_clock, out, None, &mut pools, &mut tempered);
     }
 
     /// Out-of-sample prediction without mutating state.
@@ -755,11 +793,18 @@ impl<M: EnsembleMember> OnlineBoostingClassifier<M> {
     ) {
         let need_oos = self.cfg.uses_adwin();
         let mut oos_preds = Vec::new();
-        let mut pools = Vec::new();
+        let (mut pools, mut tempered) = (Vec::new(), Vec::new());
         let pooled = if need_oos {
-            self.score_into(x, d_clock, out, Some(&mut oos_preds), &mut pools)
+            self.score_into(
+                x,
+                d_clock,
+                out,
+                Some(&mut oos_preds),
+                &mut pools,
+                &mut tempered,
+            )
         } else {
-            self.score_into(x, d_clock, out, None, &mut pools)
+            self.score_into(x, d_clock, out, None, &mut pools, &mut tempered)
         };
 
         if !(d_clock.is_finite() && d_clock >= 0.0) {
@@ -784,8 +829,14 @@ impl<M: EnsembleMember> OnlineBoostingClassifier<M> {
         self.labeled_weight += weight;
         // The pool's lean learns the row at its own weight, from the pools
         // read before any member learns it.
-        if pooled {
+        if pooled.pairs {
             self.pool_lean.learn(&pools, c, weight);
+        }
+        // The calibration learns the row at its own weight, from the
+        // tempered pools of the forecast it read, before any member learns.
+        if pooled.calibrated {
+            self.pool_calibrator
+                .learn(&tempered, self.cfg.n_classes, c, weight);
         }
 
         // Feed out-of-sample 0/1 error into ADWIN before updating members.

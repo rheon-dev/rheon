@@ -61,6 +61,44 @@ functions or window operators, outside the `Moves:` grammar.
   leveraging, BOLE) and +6% (Oza boosting), where a member whose leaf leans
   to its shares now also reads naive Bayes.
 
+- **A tree ensemble's pooled probabilities are calibrated before they are
+  emitted** (PLAN 608, follow-up 3; `rheon-core`'s
+  `OnlineBaggingClassifier` and `OnlineBoostingClassifier`, any member, on
+  by default; `calibration: false` in the configuration emits the pool as
+  before, bit for bit). A pool keeps the order of the classes and not
+  their scale: a boosting chain's pool is a vote share (boosting's sum is
+  on the log-odds scale, and later members read near uniform on the scored
+  stream), and a bag is a mean of calibrated forecasts, under-confident by
+  their disagreement. On E1 the boosted pools' mean confidence sat 14 to 16
+  points under their accuracy on all 50 streams. The wrapper now maps its
+  pool `p` (after the lean) through a Bayes mixture over 105 maps `q_k =
+  (1 - g) p_k^b / sum_c p_c^b + g / K` (15 temperatures `b` from 1/4 to 32,
+  7 ceilings `g` from 0 to 1/2), each weighted by the likelihood it gave
+  the stream's labels, each row read before it is learned, its likelihood
+  raised to `eta = min(1, w W1 / W2)`, with a share `eta / (1 + N)`
+  returned to the uniform prior after each labelled row (`PoolCalibrator`,
+  108 `f64`, 864 packed bytes a wrapper whatever the class count). Its log
+  loss is never more than `ln 105 + ln T` above the best of the 105 maps
+  over `T` rows, the identity among them. The class is decided on the pool
+  before the map and never moves; a zero-weight, unlabelled or unread row
+  teaches it nothing; `min_weight` withholds the read and not the
+  learning. At unit weights it calls no math library (every temperature is
+  `2^m` or `3 * 2^m`, so powers are square roots and products), so its
+  state is the same bits on every platform; a lighter row's likelihood is
+  raised by the platform's `powf`. E1 (50 streams, rows 500 to 1999, ten
+  adaptive trees), log loss as before -> calibrated, and the largest
+  per-stream distance of confidence from accuracy in standard errors:
+  `oza_bag` 0.4875 -> 0.4884 (1.9), leveraging 0.4434 -> 0.4403 (2.4; 13
+  streams were over 3), Oza boosting 0.5555 -> 0.4994 (1.9; all 50 were
+  over 3), ADWIN boosting 0.5582 -> 0.5030 (1.9), BOLE 0.5739 -> 0.5028
+  (2.3), BOLE with its detector 0.5746 -> 0.5060 (2.7). On river's
+  Phishing (whole stream, 3 seeds) boosting 0.31-0.36 -> 0.25-0.30, its
+  confidence from 9 points under its accuracy to 1, and the bags 0.25-0.27
+  -> 0.23-0.24; on ImageSegments (seven classes) every wrapper gains 0.08
+  to 0.14. A state saved without the calibration loads with the uniform
+  prior; a configuration saved without `calibration` calibrates. The
+  ensembles are not in the model bank, so no bank output moves.
+
 - **Under a horizon, the breaks read their long-run factor as a ratio
   that cannot cross 0, centred, at four times their memory, and through
   its own degrees of freedom** (PLAN 596, the long-run factor). Under `horizon_rows`, or an
@@ -2911,6 +2949,13 @@ functions or window operators, outside the `Moves:` grammar.
   refit).
 
 ### Performance
+
+- **The tree ensembles' calibration costs 0.18 to 0.24 us a row** on arm64
+  (10 E1 streams of 2,000 rows a wrapper, ten trees, two classes, A-B-B-A
+  medians of 6, 1-minute load 6 to 15): `oza_bag` 3.49 -> 3.68 us (+5%),
+  leveraging 8.30 -> 8.53 (+3%), Oza boosting 4.66 -> 4.90 (+5%), BOLE 5.06
+  -> 5.29 (+5%). The calibration alone is 0.14 us a row at two classes and
+  linear in the class count. No budget covers the ensembles.
 
 - **The smoother on the clock costs a bank's row without it about 0.5%**
   (PLAN 538, `smooth_span`). Each learned row asks whether its spec closes

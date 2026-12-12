@@ -7,11 +7,13 @@
 //! drawn by SplitMix64 from `618_001 + seed`; each row is predicted before
 //! it is learned, and rows 500 to 1999 are scored. The same generator, in Python, draws the same rows.
 //!
-//! Each stdin line is `wrapper leaf preprune delta drift seeds`: `wrapper` one
+//! Each stdin line is `wrapper leaf preprune delta drift seeds [calibration]`: `wrapper` one
 //! of `single`, `oza_bag`, `lev_bag`, `oza_boost`, `bole`; `leaf` one of `mc`,
 //! `nb`, `nba`; `preprune` `0` or `1`; `delta` the trees' split confidence;
 //! `drift` `0` or `1`, whether a boosting wrapper runs its drift detector;
-//! `seeds` the count of streams (seeds `0..seeds`). Each output line is the
+//! `seeds` the count of streams (seeds `0..seeds`); `calibration` `0` (the
+//! default: river does not calibrate, so parity reads the members' pool as
+//! it is) or `1`, whether a wrapper calibrates its pool. Each output line is the
 //! input line, a tab, then each seed's mean log loss over the scored rows
 //! (the class's probability clipped to `[1e-15, 1 - 1e-15]`, a withheld
 //! row read as 1/2), in Rust's shortest form that reads back to the same
@@ -64,6 +66,7 @@ fn build(
     preprune: bool,
     delta: f64,
     drift: bool,
+    calibration: bool,
     seed: u64,
 ) -> Model {
     let tree = HoeffdingTreeClassifier::new(HoeffdingTreeClassifierCfg {
@@ -83,6 +86,7 @@ fn build(
             method,
             lambda,
             seed,
+            calibration,
             ..Default::default()
         };
         Model::Bag(OnlineBaggingClassifier::new(cfg, tree.clone()).expect("a valid bag"))
@@ -94,6 +98,7 @@ fn build(
             method,
             seed,
             drift_delta: drift.then_some(0.002),
+            calibration,
             ..Default::default()
         };
         Model::Boost(OnlineBoostingClassifier::new(cfg, tree.clone()).expect("a valid boost"))
@@ -141,11 +146,11 @@ fn main() {
         if f.is_empty() {
             continue;
         }
-        assert_eq!(
-            f.len(),
-            6,
-            "a line is `wrapper leaf preprune delta drift seeds`: {line:?}"
+        assert!(
+            f.len() == 6 || f.len() == 7,
+            "a line is `wrapper leaf preprune delta drift seeds [calibration]`: {line:?}"
         );
+        let calibration = f.get(6).is_some_and(|c| *c == "1");
         let leaf = match f[1] {
             "mc" => LeafPrediction::MajorityClass,
             "nb" => LeafPrediction::NaiveBayes,
@@ -156,7 +161,7 @@ fn main() {
         let seeds: u64 = f[5].parse().expect("seeds is a count");
         let lls: Vec<String> = (0..seeds)
             .map(|s| {
-                let m = build(f[0], leaf, f[2] == "1", delta, f[4] == "1", s);
+                let m = build(f[0], leaf, f[2] == "1", delta, f[4] == "1", calibration, s);
                 format!("{}", log_loss(m, s))
             })
             .collect();

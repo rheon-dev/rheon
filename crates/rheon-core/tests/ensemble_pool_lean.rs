@@ -4,7 +4,9 @@
 //! and naive Bayes, and mixes them by a lean fitted on its own rows. In an
 //! ensemble the stream scores the pool, so the wrapper pools each forecast
 //! over its members and fits one lean between the two pools on the stream's
-//! rows at their own weights (`PoolLean`). These tests hold what that buys:
+//! rows at their own weights (`PoolLean`). These tests hold what that buys,
+//! on the pool as it is (`calibration: false`; its calibration, which acts
+//! after the lean, is `ensemble_calibration.rs`'s):
 //!
 //! - the pool's Brier bound: the emitted forecast is no worse than the
 //!   better of the two pooled forecasts, up to the follow-the-leader regret
@@ -79,6 +81,7 @@ impl Wrapper {
                 method,
                 lambda,
                 seed,
+                calibration: false,
                 ..Default::default()
             };
             Self::Bag(OnlineBaggingClassifier::new(cfg, tree(delta)).unwrap())
@@ -89,6 +92,7 @@ impl Wrapper {
                 n_models: 10,
                 method,
                 seed,
+                calibration: false,
                 ..Default::default()
             };
             Self::Boost(OnlineBoostingClassifier::new(cfg, tree(delta)).unwrap())
@@ -395,6 +399,7 @@ fn members_without_two_forecasts_are_pooled_as_they_read() {
         let mut m = OnlineBaggingClassifier::new(
             OnlineBaggingClassifierCfg {
                 n_models: 3,
+                calibration: false,
                 ..Default::default()
             },
             HoeffdingTreeClassifier::new(cfg.clone()).unwrap(),

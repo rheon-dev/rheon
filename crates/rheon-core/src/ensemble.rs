@@ -30,12 +30,27 @@
 //! weight. Each member still reads with its own lean where the wrapper
 //! reads a member alone (a drift detector's error, boosting's rate).
 //!
-//! A boosting chain's pool is a vote share, not a calibrated forecast: each
-//! later member is fitted to a distribution tilted toward the rows the
-//! earlier ones missed, the vote weights are not fitted to the stream's
-//! labels, and on a stationary stream the pool's mean confidence can sit well
-//! below its accuracy. Read its probabilities as the members' weighted
-//! agreement, and its class as the ensemble's prediction.
+//! **The pool is calibrated before it is emitted.** A pool keeps the order
+//! of the classes and not their scale. A boosting chain's pool is a vote
+//! share: boosting's sum lives on the log-odds scale and dividing by the
+//! summed votes discards that scale, each later member is fitted to rows the
+//! earlier ones missed and so reads near uniform on the scored stream, and
+//! on a stationary stream (ten trees, 1,500 scored rows of a two-class
+//! stream with 5% of labels flipped) its mean confidence sat 14 to 16 points
+//! below its accuracy on every one of 50 streams. A bag is a mean of
+//! calibrated forecasts and under-confident by their disagreement. So both
+//! classifiers map the pool `p` (after the lean) through a calibration
+//! fitted on the stream's own rows, each read before it is learned
+//! ([`PoolCalibrator`]): a Bayes mixture over 105 maps `q_k = (1 - g)
+//! p_k^b / sum_c p_c^b + g / K` (temperature `b`, ceiling `g`), whose log
+//! loss is never more than `ln 105 + ln T` above the best of the maps over
+//! `T` rows, the identity among them. On those 50 streams it took the
+//! boosted pools' log loss from 0.556 to 0.574 down to 0.499 to 0.506 with
+//! no stream's confidence more than 3 standard errors from its accuracy,
+//! leveraging bagging's from 0.443 to 0.440, and cost Oza's bagging, whose
+//! pool was near calibrated, 0.001. The class is decided on the pool before
+//! the map, which keeps the order, so the class never moves; the
+//! configuration's `calibration: false` emits the pool as it is.
 //!
 //! **Resampling counts are rows of evidence.** A member that counts rows
 //! (the Hoeffding trees' Kish count) takes a resampling count `k` as `k`
@@ -66,12 +81,16 @@ use crate::{
 
 pub mod bagging;
 pub mod boosting;
+mod pool_calibrator;
 
 pub use bagging::{
     OnlineBaggingClassifier, OnlineBaggingClassifierCfg, OnlineBaggingRegressor,
     OnlineBaggingRegressorCfg,
 };
 pub use boosting::{OnlineBoostingClassifier, OnlineBoostingClassifierCfg};
+pub use pool_calibrator::{
+    CALIBRATION_CEILINGS, CALIBRATION_TEMPERATURES, ENSEMBLE_POOL_CALIBRATOR_BYTES, PoolCalibrator,
+};
 
 /// Default ensemble size (number of base learners).
 pub const DEFAULT_ENSEMBLE_N_MODELS: usize = 10;
@@ -708,24 +727,13 @@ impl PoolLean {
         self.cov.is_finite() && self.var.is_finite() && self.var >= 0.0
     }
 
-    /// Write `[class, p_0, ..., p_{C-1}]`, `p = s + a (b - s)` and its
-    /// argmax (the first of a tie), into `out.pred` (cleared first);
+    /// Append the mixed pool `p = s + a (b - s)` to `out` (`C` numbers);
     /// `pools` holds `s` then `b`.
-    pub(crate) fn mix_into(&self, pools: &[f64], out: &mut Step) {
+    pub(crate) fn mix_onto(&self, pools: &[f64], out: &mut Vec<f64>) {
         let nc = pools.len() / 2;
         let (s, b) = pools.split_at(nc);
         let a = self.lean();
-        out.pred.clear();
-        out.pred.push(0.0);
-        let mut best = 0usize;
-        for c in 0..nc {
-            let p = s[c] + a * (b[c] - s[c]);
-            out.pred.push(p);
-            if p > out.pred[1 + best] {
-                best = c;
-            }
-        }
-        out.pred[0] = best as f64;
+        out.extend((0..nc).map(|c| s[c] + a * (b[c] - s[c])));
     }
 
     /// Add a row of class `y` and weight `w` to the sums, its pools (`s`
@@ -747,6 +755,56 @@ impl PoolLean {
             self.var = v;
         }
     }
+}
+
+/// What a classification wrapper's pooled read left for the row's
+/// learning.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Pooled {
+    /// The pools of the members' two forecasts (the lean's input).
+    pub(crate) pairs: bool,
+    /// The calibration's tempered pools.
+    pub(crate) calibrated: bool,
+}
+
+/// Finish a classification wrapper's read whose pool `p` is in
+/// `out.pred[1..]` (`out.pred[0]` a placeholder): the class is `p`'s argmax
+/// (the first of a tie), decided before any calibration, and the
+/// probabilities are `p` itself or, where `calibrator` is given, its
+/// calibrated forecast ([`PoolCalibrator`]), whose tempered pools are left
+/// in `tempered` for the row's learning. `withhold` (the wrapper's
+/// `min_weight`) writes NaN in place of the read and still leaves the
+/// tempered pools, so the calibration learns from every labelled row the
+/// pool reads. Returns whether `tempered` holds them.
+pub(crate) fn finish_pool(
+    calibrator: Option<&PoolCalibrator>,
+    withhold: bool,
+    out: &mut Step,
+    tempered: &mut Vec<f64>,
+) -> bool {
+    let calibrated = match calibrator {
+        Some(_) => PoolCalibrator::tempered_into(&out.pred[1..], tempered),
+        None => {
+            tempered.clear();
+            false
+        }
+    };
+    if withhold {
+        out.pred.fill(f64::NAN);
+        return calibrated;
+    }
+    let p = &out.pred[1..];
+    let mut best = 0usize;
+    for (c, &v) in p.iter().enumerate() {
+        if v > p[best] {
+            best = c;
+        }
+    }
+    out.pred[0] = best as f64;
+    if let (true, Some(cal)) = (calibrated, calibrator) {
+        cal.read_into(tempered, &mut out.pred[1..]);
+    }
+    calibrated
 }
 
 /// Read `member`'s probabilities, and its pair where it has one, adding
