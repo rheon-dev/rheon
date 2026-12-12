@@ -857,9 +857,22 @@ pub fn solve_qp(
         }
     };
 
+    // The problem's own scales. `min 1/2 y'Hy - c'y` over a box is
+    // homogeneous in the target: `c -> s c` (with the bounds) takes the
+    // solution to `s y*` and every multiplier and gradient to `s` times its
+    // own. Each stopping rule is therefore relative to a scale the problem
+    // carries, never to an absolute number, which would be in the target's
+    // units: a floor of `1.0` once made every multiplier of a target of
+    // standard deviation about `1e-11` read as zero, so a start on the bounds
+    // was declared optimal. With a unit diagonal, `max |c_i|` bounds each
+    // one-dimensional solution, so it is the coefficients' scale where the
+    // iterate itself is still small (a cold start on zero bounds).
+    let c_norm = work.c.iter().map(|v| v.abs()).fold(0.0f64, f64::max);
+
     // 2. Initialize working set from feasible `y`.
     work.state.clear();
     work.state.resize(d, BoundState::Free);
+    let x_scale0 = work.y.iter().map(|v| v.abs()).fold(c_norm, f64::max);
     for i in 0..d {
         let lo = work.lo[i];
         let hi = work.hi[i];
@@ -867,7 +880,7 @@ pub fn solve_qp(
             work.y[i] = lo;
             work.state[i] = BoundState::Fixed;
         } else {
-            let tol_b = 1e-12 * (1.0 + work.y[i].abs());
+            let tol_b = 1e-12 * x_scale0;
             if lo.is_finite() && work.y[i] <= lo + tol_b {
                 work.y[i] = lo;
                 work.state[i] = BoundState::Lower;
@@ -892,8 +905,9 @@ pub fn solve_qp(
         iters = iter + 1;
         let bland = zero_steps >= 3 || iter >= 4 * d;
 
-        // Gradient `g = H y - c` and scale for dimensionless tolerances.
-        let mut g_scale = 1.0f64;
+        // Gradient `g = H y - c` and its scale, for tolerances relative to it
+        // (0 only where `c` and `g` are both 0: the start is optimal).
+        let mut g_scale = 0.0f64;
         for i in 0..d {
             let mut acc = -work.c[i];
             let row = &work.h[i * d..(i + 1) * d];
@@ -940,8 +954,8 @@ pub fn solve_qp(
                         ..
                     } => {
                         let p_norm = work.p.iter().map(|v| v.abs()).fold(0.0f64, f64::max);
-                        let y_norm = work.y.iter().map(|v| v.abs()).fold(0.0f64, f64::max);
-                        if p_norm > 1e-12 * (1.0 + y_norm) {
+                        let x_scale = work.y.iter().map(|v| v.abs()).fold(c_norm, f64::max);
+                        if p_norm > 1e-12 * x_scale {
                             let step_ok = apply_step(
                                 work,
                                 d,
@@ -1042,7 +1056,7 @@ pub fn solve_qp(
             .iter()
             .map(|&i| work.p[i].abs())
             .fold(0.0f64, f64::max);
-        let y_norm = work.y.iter().map(|v| v.abs()).fold(0.0f64, f64::max);
+        let x_scale = work.y.iter().map(|v| v.abs()).fold(c_norm, f64::max);
         // Stationarity on the free set, `g_i = μ a_i` (`g_i = 0` with no
         // sum): where it holds to the duals' tolerance the point is the
         // subproblem's minimiser whatever the step reads. On a nearly
@@ -1057,13 +1071,13 @@ pub fn solve_qp(
             .fold(0.0f64, f64::max)
             <= tol_dual;
 
-        if (p_norm <= 1e-12 * (1.0 + y_norm) || stationary) && !is_ray {
+        if (p_norm <= 1e-12 * x_scale || stationary) && !is_ray {
             // Take the tiny polish step if it stays feasible.
             if direct_target {
                 let feasible = work.free.iter().all(|&i| {
                     let v = work.y_target[i];
-                    v >= work.lo[i] - 1e-12 * (1.0 + work.lo[i].abs().min(1e100))
-                        && v <= work.hi[i] + 1e-12 * (1.0 + work.hi[i].abs().min(1e100))
+                    v >= work.lo[i] - 1e-12 * x_scale.max(work.lo[i].abs().min(1e100))
+                        && v <= work.hi[i] + 1e-12 * x_scale.max(work.hi[i].abs().min(1e100))
                 });
                 if feasible {
                     for &i in &work.free {
@@ -1096,9 +1110,7 @@ pub fn solve_qp(
         if let Some((b_idx, b_side)) = blocker {
             // Guard against numerical re-blocking of the exact variable just
             // dropped at `alpha == 0` with a tiny step.
-            if alpha == 0.0
-                && last_dropped == Some(b_idx)
-                && work.p[b_idx].abs() <= 1e-10 * (1.0 + y_norm)
+            if alpha == 0.0 && last_dropped == Some(b_idx) && work.p[b_idx].abs() <= 1e-10 * x_scale
             {
                 work.state[b_idx] = b_side;
                 work.y[b_idx] = match b_side {
@@ -1142,7 +1154,7 @@ pub fn solve_qp(
             // a redundant second Cholesky factorization on the same working set.
             if direct_target {
                 recompute_grad(work, d);
-                let mut g_scale2 = 1.0f64;
+                let mut g_scale2 = 0.0f64;
                 for i in 0..d {
                     g_scale2 = g_scale2.max(work.c[i].abs()).max(work.g[i].abs());
                 }
