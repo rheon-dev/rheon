@@ -250,6 +250,16 @@ code and never merged. Timing only otherwise: no layout or default change.
 The user: "Anything with more instructions or time should be profiled before the release by you or
 the x86 worker." This comes **before the rest of 3.7** (3.7.2's `bank_seqtest` trace is part of it).
 
+**3.8.0 First, before the list below (added 2026-12-12, evening).** CI's Budgets on `3ab546532`
+(the wave that merged your 693-698) and again on `2e11f3983`: `instructions.hoeffding_tree_regressor`
+2,216,582 -> 2,339,572, **+5.55% in one wave** (+13.25% since 2.1.0, past the 10% sign-off). It
+passed on `52bab8957`, so the cause is in `52bab8957..3ab546532`; the tree commits there are 695
+(`22a4e70ff`, Kish grace_period/nb_threshold, reliability predict_scales), 696 (`3746ad294`, local
+conformal on the regressor -- check it costs nothing when off) and the merge `6aa6ffb2a`. Callgrind
+both sides on x86, name the lines, and either fix it (bit-identical preferred) or state what it buys
+for a `[[raised]]` entry and the sign-off. Two smaller ones on the same runs, probably drift but
+check: `formula_target_held1k` +2.00% and `poll_arrow_12` +2.10% (it was +2.01% on `2bfd8cc2a`).
+
 You own the **instruction counts** (Linux x86-64 is where CI counts them; callgrind is exact). The
 coordinator profiles arm64 wall time on the Mac. Baseline: the v2.1.0 release (`143eb1f23`, its
 `budgets-baseline.json` asset); head: `rheon/main` (`52bab8957` or newer). These 47 budget cases
