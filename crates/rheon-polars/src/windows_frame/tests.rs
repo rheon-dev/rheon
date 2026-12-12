@@ -1346,8 +1346,10 @@ fn a_windows_state_version_moves_the_banks_schema_with_it() {
     // every other 9..=14 state unchanged, while a released build refuses a
     // 72 bank by number. 73 for task 626's held rows that keep their own
     // column `coef_prior`, whose loader reads 72, and task 633's `kalman`
-    // count of rows: the windows state unchanged.
-    assert_eq!((WINDOWS_VERSION, rheon_core::SCHEMA_VERSION), (15, 73));
+    // count of rows: the windows state unchanged. 74 for task 596's breaks'
+    // long-run factor, whose loader restarts it: the windows state
+    // unchanged.
+    assert_eq!((WINDOWS_VERSION, rheon_core::SCHEMA_VERSION), (15, 74));
     assert_eq!(MIN_WINDOWS_VERSION, 9);
 }
 

@@ -396,8 +396,8 @@ the diagnostics
     null there, with one notice. ``horizon_rows`` on a clocked spec reads the
     horizon in rows instead, and ``horizon_span=0`` reads none. Under it the
     calibration's, Breusch and Pagan's and RESET's tests take Newey and West's
-    variance at twice it in lags, the CUSUMs and ``break_wald`` the long-run
-    variance, and Ljung and Box skip the lags inside it. ``se_coef_hac``'s lags
+    variance at twice it in lags, the CUSUMs and ``break_wald`` their terms'
+    long-run factor, and Ljung and Box skip the lags inside it. ``se_coef_hac``'s lags
     default to twice the horizon too: an ``embargo`` of 2.5 is a horizon of 3
     rows, and 6 lags. A horizon read from ``embargo`` gives at most 64 lags,
     and a :class:`rheon.ReadinessWarning` says so past it.
@@ -1271,12 +1271,21 @@ The diagnostics add, per slot:
        every variance break in 20, each passing 3 on 0.3% of the rows of
        streams with no break. ``drift`` found 1.5% of the variance breaks
        there and none of the others. Under a horizon each of the CUSUMs is
-       over its long-run variance, Bartlett's weights on its terms'
-       products over twice the horizon in lags, and ``break_wald``'s noise
-       variance is times the studentized residuals' long-run over short-run
-       variance: on a five-row look-ahead target the CUSUMs passed their 5%
-       values on 6-9% of rows and ``break_wald`` on 2.5-4.7%, where the
-       plain forms passed on 13-63%.
+       over its terms' long-run factor, and ``break_wald``'s noise variance
+       is times the studentized residuals': ``f = (1 + 2 B / G) / phi``,
+       Bartlett's weights on the lag products over twice the horizon in
+       lags, ``B``, over the same terms' lag 0, ``G``, of the terms less
+       their projection on the CUSUM's weights, kept at four times the
+       breaks' memory and divided by its exact mean on independent terms,
+       ``phi``. It cannot fall to 0, and a level shift does not raise it.
+       The CUSUMs are then read through Student's t, and ``break_wald``
+       through ``F(k, nu)`` onto ``chi2(k)``'s scale, at the factor's Kish
+       size ``nu = phi N**2 / (2 Q)``, so a young factor reads as little
+       evidence. On quiet streams ``|cusum| > 1.96`` held 4.0-5.5% with no
+       overlap and 4.1-6.9% under one; on a five-row look-ahead target
+       against persistent features the CUSUMs passed their 5% values on 8%
+       of rows and ``break_wald`` on 2.5-6.2%, where the plain forms passed
+       on 33-65%.
    * - ``emit_specification``
      - ``ljung_box_<slot>``, ``breusch_pagan_<slot>``, ``ramsey_reset_<slot>``
      - What the fit is missing, each at ``specification_half_life`` and

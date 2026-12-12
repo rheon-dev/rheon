@@ -1901,15 +1901,6 @@ and reads no value of the row, so both leave the same moments"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/breaks.rs"
-function = "Breaks::update"
-mutation = "replace > with >="
-line_has = "if self.lags > 0 {"
-why = """both lines: at `lags = 0` the mutant pushes the row's term onto its \
-ring and truncates the ring to 0 at once; the ring is empty before the \
-loop over it, so no product is added and the ring stays empty"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/breaks.rs"
 function = "TwinFit::gram"
 mutation = "replace * with +"
 line_has = "g[a + 1] = w * dev[a];"

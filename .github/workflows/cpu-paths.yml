@@ -101,7 +101,7 @@ jobs:
         kalman:: krls:: lasso:: margbins:: oracle:: pieces:: power_variation:: rcov:: realized:: rls:: robust:: sandwich:: sarima::
         seqtest:: sgd:: shrink:: solve:: spectral::
         spec_ext:: specification:: streampca:: vector_ar:: window_moments::
-        clock_span:: ewlagcov:: ftrl:: health:: held_median_tests:: lincon:: marginal:: pa:: scratch::
+        clock_kernel:: clock_span:: ewlagcov:: ftrl:: health:: held_median_tests:: lincon:: marginal:: pa:: scratch::
         warmup:: window::
       # A release build, ten or more times faster than the debug build CI
       # tests, which matters under an emulator; with the debug build's

@@ -131,6 +131,32 @@ impl ClockKernel {
         out
     }
 
+    /// An empty ring over `dim` channels that keeps no lag sum of its own:
+    /// its caller folds its sums from the kernel's weights
+    /// ([`Self::weigh`], [`Self::push`]). Accounted as [`Self::new`]'s
+    /// diagonal form, so its cap holds as many rows.
+    pub fn ring_only(
+        bandwidth: f64,
+        bandwidth_ns: Option<i128>,
+        dim: usize,
+        cap_bytes: u64,
+    ) -> Self {
+        let mut out = Self::new(bandwidth, bandwidth_ns, dim, false, cap_bytes);
+        out.lagged.clear();
+        out
+    }
+
+    /// The ring emptied and made [`Self::ring_only`] over `dim` channels,
+    /// at the same place on the clock and under the same cap: its held rows
+    /// start again.
+    pub fn restart_ring(&mut self, dim: usize) {
+        self.ring.clear();
+        self.lagged.clear();
+        self.dim = dim;
+        self.full = false;
+        self.set_cap(self.cap_bytes);
+    }
+
     /// The bytes a ring of `n` rows over `dim` channels is accounted at.
     pub fn bytes_for(n: usize, dim: usize, full: bool) -> u64 {
         let lag = if full { dim * dim } else { dim } as u64;
@@ -196,13 +222,29 @@ impl ClockKernel {
         full: bool,
     ) -> bool {
         let n = if full { dim * dim } else { dim };
+        self.lagged.len() == n && self.ring_shape(bandwidth, bandwidth_ns, dim, full)
+    }
+
+    /// Whether a restored ring with no lag sum of its own
+    /// ([`Self::ring_only`]) is shaped for these settings, as
+    /// [`Self::has_shape`].
+    pub fn has_shape_ring(&self, bandwidth: f64, bandwidth_ns: Option<i128>, dim: usize) -> bool {
+        self.lagged.is_empty() && self.ring_shape(bandwidth, bandwidth_ns, dim, false)
+    }
+
+    fn ring_shape(
+        &self,
+        bandwidth: f64,
+        bandwidth_ns: Option<i128>,
+        dim: usize,
+        full: bool,
+    ) -> bool {
         self.bandwidth.is_finite()
             && self.bandwidth > 0.0
             && self.bandwidth == bandwidth
             && self.bandwidth_ns == bandwidth_ns
             && self.dim == dim
             && self.full == full
-            && self.lagged.len() == n
             && self.lagged.iter().all(|v| v.is_finite())
             && self.state_bytes() <= self.cap_bytes
             && self.over.is_none_or(|b| b > self.cap_bytes)
@@ -270,6 +312,45 @@ impl ClockKernel {
     /// gap or a session change -- so none is a lag of the next.
     pub fn clear_lags(&mut self) {
         self.ring.clear();
+    }
+
+    /// The handed row's kernel weights: the rows past the bandwidth leave
+    /// the ring, and `each` is given every held row's weight `K((p_t −
+    /// p_s) / B)` above 0 and its scores, oldest first.
+    pub fn weigh(&mut self, mut each: impl FnMut(f64, &[f64])) {
+        let now = self.now();
+        while self
+            .ring
+            .front()
+            .is_some_and(|front| self.expired(now, front.stamp))
+        {
+            self.ring.pop_front();
+        }
+        for e in &self.ring {
+            let k = (1.0 - dt_ratio(now, e.stamp, self.bandwidth, self.bandwidth_ns)).max(0.0);
+            if k > 0.0 {
+                each(k, &e.u);
+            }
+        }
+    }
+
+    /// Hold the handed row's scores `u` at its place, after [`Self::weigh`]
+    /// (the caller asked [`Self::admits`] first).
+    pub fn push(&mut self, u: &[f64]) {
+        debug_assert_eq!(u.len(), self.dim);
+        let now = self.now();
+        self.now = None;
+        self.ring.push_back(KernelEntry {
+            stamp: now,
+            u: u.to_vec(),
+        });
+        let (bytes, cap) = (self.state_bytes(), self.cap_bytes);
+        HeldCap {
+            over: &mut self.over,
+            warned: &mut self.warned,
+            warning: &mut self.warning,
+        }
+        .note(bytes, cap);
     }
 
     /// Fold the handed row's score `u`, the sums already aged by its step:

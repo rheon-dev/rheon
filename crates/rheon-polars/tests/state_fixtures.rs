@@ -4816,6 +4816,7 @@ const KEPT_COUNTS: &[(u32, usize)] = &[
     (70, 18),
     (71, 19),
     (72, 72),
+    (73, 81),
 ];
 
 /// The one place a set lacks a case of the set before it: the window
@@ -5079,6 +5080,9 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 // Rule 5's sixty-second exception: tier (a) alone for the
                 // bytes.
                 pit_seeded::tier_a(&kind, &again, current, f, &what);
+            } else if factor_restarted::kept(schema, f.name) {
+                // Rule 5's sixty-third exception.
+                factor_restarted::tier_a(&kind, &again, current, f, &what);
             } else if !windowed {
                 assert!(
                     again == unhex(current.state),
@@ -5140,6 +5144,9 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 } else if pit_seeded::kept(schema, f.name) {
                     centred = [CONTINUES_WITHIN, pit_seeded::WITHIN].concat();
                     &centred[..]
+                } else if factor_restarted::kept(schema, f.name) {
+                    centred = [CONTINUES_WITHIN, factor_restarted::WITHIN].concat();
+                    &centred[..]
                 } else {
                     CONTINUES_WITHIN
                 };
@@ -5149,9 +5156,11 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 } else {
                     (got.clone(), want)
                 };
+                let want = factor_restarted::leading_nulls(schema, f.name, &got, want);
                 // Exceptions 61 and 57 of rule 5.
-                let (got, want) =
-                    &cut_at_read::split_identified(f.name, name, &got, want, now, f.input, &what);
+                let (got, want) = &cut_at_read::split_identified(
+                    schema, f.name, name, &got, want, now, f.input, &what,
+                );
                 if windowed {
                     same_within(
                         &format!("{what}: {name}, the first row"),
@@ -5841,6 +5850,8 @@ mod cut_at_read;
 mod envelope;
 #[path = "state_fixtures_extra/mod.rs"]
 mod extra;
+#[path = "state_fixtures_extra/factor_restarted.rs"]
+mod factor_restarted;
 #[path = "state_fixtures_extra/held_prior.rs"]
 mod held_prior;
 #[path = "state_fixtures_extra/kept_as_stored.rs"]

@@ -145,6 +145,12 @@ const AUDIT: &[Entry] = &[
         note: "mixture boundary interpolation decides discrete sequential alarm threshold",
     },
     Entry {
+        path: "rheon-core/src/breaks/read.rs",
+        case: Case::NoPlatformCounterpart,
+        fns: &["erfc", "exp", "log", "log1p", "pow"],
+        note: "the breaks' reads under a horizon: chi2's closed-form tails, Hill's t transform and the F tail, special functions with no platform counterpart",
+    },
+    Entry {
         path: "rheon-core/src/clock.rs",
         case: Case::BytesCompared,
         fns: &["exp2", "pow"],

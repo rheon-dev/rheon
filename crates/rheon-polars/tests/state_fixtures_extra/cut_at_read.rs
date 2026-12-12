@@ -12,7 +12,9 @@ pub(super) mod identified;
 
 /// [`identified::of`], then [`split`]: the frame `name` of a kept fixture,
 /// `now` and `input` its IPC text.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn split_identified(
+    schema: u32,
     fixture: &str,
     name: &str,
     got: &DataFrame,
@@ -21,7 +23,13 @@ pub(super) fn split_identified(
     input: &str,
     what: &str,
 ) -> (DataFrame, DataFrame) {
-    let want = identified::of(fixture, name, got, want, now, input, what);
+    // The sixty-first exception is of the states saved before the rule,
+    // schema 72 and earlier; a later kept set took it from its first row.
+    let want = if schema <= 72 {
+        identified::of(fixture, name, got, want, now, input, what)
+    } else {
+        want
+    };
     split(fixture, got, &want, &format!("{what}: {name}"))
 }
 

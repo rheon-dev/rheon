@@ -34,6 +34,98 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Changed
 
+- **Under a horizon, the breaks read their long-run factor as a ratio
+  that cannot cross 0, centred, at four times their memory, and through
+  its own degrees of freedom** (PLAN 596, the long-run factor). Under `horizon_rows`, or an
+  `embargo` or `horizon_span` on a clock, `cusum` and `cusum_sq` were
+  divided by `1 + 2 B / S2`, Bartlett's lag products of the raw terms at
+  the breaks' memory over the null's lag 0, and `break_wald`'s noise
+  variance multiplied by the same form of the studentized residuals'. That
+  estimate crossed 0 on quiet streams (a pole: the statistic ran to
+  infinity on a row, then fell back to another form), its noise at a short
+  memory or many lags was of the order of the factor itself, and a level
+  shift entered its lag products as fast as the CUSUM, so under 20 lags at
+  a memory of 20 a sustained shift never passed 1.96. The factor is now
+  `f = (1 + 2 Be / Ge) / phi`: Bartlett's lag products over the same
+  terms' own lag 0, of the terms less their weighted least squares on a
+  level and the CUSUM's weights (`e = t - b0 - b1 w` at the weights `w`,
+  uncorrelated with the CUSUM by construction; where every weight is
+  equal, the projection on `w` alone), kept at four times the breaks' memory with each pair aged
+  at the breaks' own, and divided by `phi`, its exact mean on independent
+  terms. It lies in `(0, L + 1]`. `cusum` and `cusum_sq` are read through
+  Student's t, and `break_wald` through `F(k, nu)` mapped onto `chi2(k)`,
+  at the kernel's Kish size `nu = phi N^2 / (2 Q)`. The fields are null
+  only where `phi`, the centred lag 0 or `nu` is not above 0; there is no
+  row-count gate. The bandwidth stays twice the horizon. Measured on the
+  bank (steady rows 24 to 26 half-lives in, 1,000 to 2,000 streams a
+  setting; memory / lags / true factor), `|cusum| > 1.96`, beside the
+  earlier form on a numpy replica of its recursion over the same kind of
+  streams:
+
+  | | 9/4/1 | 20/4/1 | 20/20/1 | 50/10/1 | 200/20/1 | 20/4/2 | 200/4/2 | 20/20/2 | 50/10/5 | 200/20/10 |
+  |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+  | before (a replica) | 1.9 | 3.2 | 1.1 | 2.9 | 4.3 | 3.7 | 6.0 | 0.3 | 4.4 | 6.8 |
+  | now | 4.7 | 5.1 | 4.6 | 4.9 | 5.5 | 6.1 | 5.4 | 4.7 | 6.7 | 6.9 |
+
+  On a clock (exponential gaps, weights on 0.5 to 1.5; half-life /
+  look-ahead declared / true): 20/2/0 4.9%, 20/10/0 4.5%, 200/10/0 4.6%,
+  20/2/1 4.8%, 200/2/2 6.3%, 200/10/10 6.7%, where the earlier form read
+  3.2, 1.3, 4.6, 2.7, 6.0 and 6.7%. `cusum_sq` reads 4.8-6.3%, and
+  `break_wald` (two coefficients, `chi2(2)`'s 5% value) 2.1-5.3%,
+  conservative under an overlap whose factor its slope does not share. A
+  shift passes 3 within 100 rows (0.5 / 1 / 2 / 5 sd, share of 400
+  streams and median first row): memory 200 under 20 lags 46% 105 / 98%
+  60 / 100% 42 / 100% 28 (before 1% 226 / 0% 190 / 0% 178 / 0% 175);
+  memory 20 under 4 lags 93% 43 / 100% 21 / 100% 12 / 100% 8 (before 32%
+  126 / 99% 59 / 100% 45 / 100% 40); memory 20 under 20 lags 62% 69 /
+  83% 28 / 89% 19 / 97% 14 (before 3%, 2%, 2% and 8%, the median never).
+  A single row at 1,000 spreads now holds `cusum` past 1.96 for the 180
+  rows after it at a memory of 20 under 20 lags. The level in the
+  centring is what lets a shift that stands stop reading as
+  autocorrelation once the fit has seen it: at a memory of 20 under 20
+  lags, centred on the weights alone, a 1 sd shift's factor climbed to
+  about 7 and stayed, and no row 100 to 300 rows after it held `cusum`
+  past 3; centred on the level as well, the factor falls back to about 1,
+  68% of those rows hold it, and the shift passes 3 within 100 rows in
+  83% of streams (median row 28) against 72% (35) (0.5 / 2 / 5 sd: 62% 69
+  / 89% 19 / 97% 14 against 47% 124 / 75% 23 / 86% 16). Its null mean is exact
+  from 14 sums a group and 8 a channel (`phi = 1 + EB / EG`, the two
+  quadratic forms' traces under the fit's projection), which the dense
+  matrices and `statsmodels`' `WLS` with `S_hac_simple` confirm. The sizes
+  above are the level form's; the weights-alone form read 0.1 to 0.6
+  point lower at the short memories under many lags (20/20/1 3.99%,
+  20/20/2 4.12%, clock 20/10/0 3.98%). *Cost*: under a horizon each scored
+  row reads two Student's t transforms and one `F` tail mapped onto
+  `chi2`'s scale. The t read is Hill's closed-form normalizing transform
+  where `nu >= 20` and `w^2 = (nu - 1/2) ln(1 + x^2 / nu) <= nu / 2`,
+  within 1.5e-10 of `z` relative (5.1e-10 absolute) against mpmath at 60
+  digits over `nu` from 20 to 1e6, about 5.5 ns a call against 165 to
+  210 for the incomplete beta function and `Phi^-1`, which it takes
+  everywhere else. The `chi2(k)` quantile is solved in closed form (`k`
+  of 1 and 2) or by Halley's steps on `chi2`'s closed-form tails from the
+  map's first order in `1 / nu`, two steps on most rows, with `1 / B`
+  kept for each `nu`: 260 to 400 ns a Wald (`k = 3`) against 700 to 790.
+  Against mpmath on the same doubles the Wald's error is the `F` tail's,
+  the same in both forms to four digits. On a two-feature `ewridge` under
+  `horizon_rows=5`, 200,000 rows, one thread, three alternating runs of
+  each build at a load of 3 to 7: 952 -> 1,315 ns a row in the rows form
+  (1,287 without the level), `quantile` 929 -> 1,316, and 3,058 -> 3,750
+  on a clock under an `embargo` of 5; with no horizon 920 ns either way.
+  No budget case reads the breaks under a horizon. A slot under a horizon
+  keeps `8 (3L + 30)` bytes in the rows form (`8 (4L + 1)` before) and
+  `8 (5L + 53)` on a `quantile` fit (`8 (6L + 2)`), whatever the stream's
+  length: at 4, 20 and 64 lags 336, 720 and 1,776 bytes; on a clock a ring
+  entry is `32 + 8 * 3` bytes as before, `32 + 8 * 5` on a `quantile` fit
+  (`32 + 8 * 3`). With no horizon, not a bit moves. *State*: rule 5's
+  sixty-third exception, schema 74. A saved state with `emit_breaks`
+  under a horizon loads with its factor restarted: its old lag products
+  and rings have no reading under the new form, so the factor's sums,
+  ring and a quantile fit's residual sum start empty at the load, and the
+  three fields read null on the first rows after it, as a fresh stream's
+  do. Every other sum continues: the CUSUMs' sums, their weights, the
+  scale, the twin fits. No release's workload has `emit_breaks` under a
+  horizon. Moves: `*.cusum_*`, `*.cusum_sq_*`, `*.break_wald_*` (under a
+  horizon only).
 - **`emit_breaks` reads the studentized residual through Student's t, and
   `cusum_sq` over a shrunk scale-free kurtosis** (PLAN 596). `studentized`
   was the ratio `v / s` of the row's recursive residual to the spread before

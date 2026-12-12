@@ -5369,6 +5369,15 @@ impl Bank {
                         .iter_mut()
                         .for_each(crate::checks::Checks::seed_cover);
                 }
+                // Before 74 the breaks' long-run factor was kept as lag
+                // products of other terms: it restarts (PLAN 596, the long-run factor; rule 5's
+                // sixty-third exception).
+                if found < crate::checks::FACTOR_FROM_SCHEMA {
+                    st.persisted
+                        .checks
+                        .iter_mut()
+                        .for_each(crate::checks::Checks::restart_factor);
+                }
                 let gh = crate::stream::draw_group_hash(&bank.specs[si], &key);
                 // The where of every refusal a stream's restore says.
                 let at = |e: String| {
