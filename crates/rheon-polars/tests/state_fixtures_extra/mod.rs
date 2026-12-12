@@ -29,7 +29,46 @@ pub(super) fn kinds() -> Vec<Kind> {
             first: super::factor_restarted::first,
             run: super::factor_restarted::run,
         },
+        Kind {
+            name: "bank_pinned",
+            first: pinned_first,
+            run: pinned_run,
+        },
     ]
+}
+
+/// Specs of `bank_pinned` (schema 74, review 2026-12-11, BANK-04): each
+/// leaves out a setting whose default no other fixture's spec pins -- the
+/// drift threshold, the lags of `emit_autocorr` and `emit_arch_lm`,
+/// `emit_conformal_p`'s window in rows and on the clock, `ew_cov`'s
+/// shrinkage target, `gmm`'s `reg_covar`, the bandit's `alpha` and a
+/// feature's range in `half_space_trees` -- so the spec saves it pinned.
+pub(super) fn pinned_specs() -> Vec<Spec> {
+    [
+        r#"{"name": "rows", "model": {"type": "ewridge"}, "targets": ["y"], "features": ["x0", "x1"], "half_life": 20.0, "emit_drift": true, "emit_autocorr": true, "emit_arch_lm": true, "conformal": 0.9, "emit_conformal_p": true}"#,
+        r#"{"name": "clocked", "model": {"type": "rls"}, "targets": ["y"], "features": ["x0", "x1"], "clock": "t", "gap_cap": 50.0, "half_life": 20.0, "conformal": 0.9, "emit_conformal_p": true}"#,
+        r#"{"name": "cov", "model": {"type": "ew_cov", "stats": ["cov", "shrinkage"], "shrinkage": "ledoit_wolf"}, "features": ["x0", "x1"], "half_life": 20.0}"#,
+        r#"{"name": "gmm", "model": {"type": "gmm", "n_components": 2, "seed": 3}, "features": ["x0", "x1"], "half_life": 50.0}"#,
+        r#"{"name": "ucb", "model": {"type": "bandit", "arms": ["a", "b"], "policy": "linucb", "seed": 7}, "targets": ["y", "arm"], "features": ["x0", "x1"], "half_life": 20.0}"#,
+        r#"{"name": "hst", "model": {"type": "half_space_trees", "n_trees": 3, "height": 3, "window_rows": 10, "limits": {"x0": [0.0, 1.0]}, "seed": 5}, "targets": ["x0"], "features": ["x0", "x1"]}"#,
+    ]
+    .iter()
+    .map(|text| serde_json::from_str(text).unwrap_or_else(|e| panic!("{text}: {e}")))
+    .collect()
+}
+
+pub(super) fn pinned_first() -> (Vec<u8>, DataFrame) {
+    let df = bandit_anomaly_frame();
+    let mut bank = Bank::new(pinned_specs()).unwrap();
+    bank.fit_predict(&df.slice(0, SPLIT)).unwrap();
+    (
+        bank.save_bytes().unwrap(),
+        df.slice(SPLIT as i64, N - SPLIT),
+    )
+}
+
+pub(super) fn pinned_run(bytes: &[u8], input: &DataFrame) -> Ran {
+    bank_run_of(&pinned_specs(), bytes, input)
 }
 
 /// The forms a schema moved in the bank's states are each written by a
@@ -1283,6 +1322,43 @@ fn every_form_a_schema_moved_is_written_by_a_fixture() {
             "{kind}: no leaf of the state holds {form}, so the fixture freezes nothing of it"
         );
     }
+}
+
+/// Schema 74 (review 2026-12-11, BANK-04): a spec holds the defaults it
+/// resolved, `pinned`. Every key of it is frozen non-empty by some current
+/// bank fixture, so each key's form is loaded, continued and re-saved.
+#[test]
+fn every_pinned_default_is_frozen_by_a_fixture() {
+    if regenerating() {
+        return;
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    for f in frozen::ALL.iter().filter(|f| f.name.starts_with("bank")) {
+        let v = rmpv::decode::read_value(&mut unhex(f.state).as_slice()).unwrap();
+        let mut all = Vec::new();
+        leaves(&v, "", &mut all);
+        for (p, v) in &all {
+            if v.is_nil() {
+                continue;
+            }
+            if let Some(i) = p.find(".pinned.") {
+                let key = p[i + ".pinned.".len()..]
+                    .split('.')
+                    .next()
+                    .unwrap_or_default();
+                seen.insert(key.to_string());
+            }
+        }
+    }
+    let missing: Vec<&str> = rheon_polars::PINNED_KEYS
+        .iter()
+        .copied()
+        .filter(|k| !seen.contains(*k))
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "no current bank fixture pins {missing:?}; add a spec that leaves each out and regenerate"
+    );
 }
 
 /// Windows state 15 (task 78): the `with_windows_row_only` fixture freezes

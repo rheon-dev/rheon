@@ -147,7 +147,10 @@ pub fn bandit_cfg(
         fit_intercept: spec.fit_intercept,
         decay,
         policy,
-        alpha: b.alpha.unwrap_or(1.0),
+        alpha: b
+            .alpha
+            .or_else(|| spec.pinned_num(|p| p.alpha))
+            .unwrap_or(1.0),
         epsilon: b.epsilon.unwrap_or(0.1),
         ridge: b.ridge.unwrap_or(1.0),
         min_weight: spec.min_periods_or_default(),

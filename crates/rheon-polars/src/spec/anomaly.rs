@@ -80,6 +80,7 @@ fn resolve_limits(spec: &Spec, h: &HalfSpaceTreesSpec) -> Result<Vec<(f64, f64)>
             h.limits
                 .as_ref()
                 .and_then(|m| m.get(f))
+                .or_else(|| spec.pins()?.limits.as_ref()?.get(f))
                 .map_or((0.0, 1.0), |[lo, hi]| (*lo, *hi))
         })
         .collect();

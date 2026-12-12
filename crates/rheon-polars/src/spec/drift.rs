@@ -187,6 +187,13 @@ pub enum RangeOption {
 
 /// The default cap on a group's ADWIN or KSWIN detectors, every slot
 /// together: the per-group 256 KB every bounded state is held to.
+/// DDM's and EDDM's rows before a detection may be read, river's default.
+pub(crate) const WARM_START: u64 = 30;
+/// DDM's drift level in standard deviations, river's default.
+pub(crate) const DDM_SIGMAS: f64 = 3.0;
+/// EDDM's drift ratio, river's default.
+pub(crate) const EDDM_BETA: f64 = 0.9;
+
 pub const DRIFT_MAX_STATE_BYTES: u64 = rheon_core::DEFAULT_STATE_BYTES;
 
 impl DriftOptions {
@@ -285,11 +292,18 @@ impl Spec {
     pub fn drift_kind_or_default(&self) -> Option<DriftKind> {
         self.drift_kind
             .as_deref()
+            .or_else(|| self.pins().and_then(|p| p.drift_kind.as_deref()))
             .map_or(Some(DriftKind::PageHinkley), DriftKind::of)
     }
 
+    /// The settings given, each left out taken from the pins
+    /// (`spec/pinned.rs`).
     fn drift_options_or_default(&self) -> DriftOptions {
-        self.drift_options.clone().unwrap_or_default()
+        let mut o = self.drift_options.clone().unwrap_or_default();
+        if let Some(p) = self.pins().and_then(|p| p.drift_options.as_ref()) {
+            super::pinned::merge_options(&mut o, p);
+        }
+        o
     }
 
     /// One slot's detector, fresh, as the spec sets it; `None` without
@@ -312,12 +326,18 @@ impl Spec {
             DriftKind::Kswin => DriftDetector::Kswin(Kswin::new(o.kswin())),
             DriftKind::Ddm => DriftDetector::Ddm(ErrorRate {
                 error_above: o.error_cut(),
-                detector: Ddm::new(o.warm_start.unwrap_or(30), o.drift_sigmas.unwrap_or(3.0)),
+                detector: Ddm::new(
+                    o.warm_start.unwrap_or(WARM_START),
+                    o.drift_sigmas.unwrap_or(DDM_SIGMAS),
+                ),
                 in_sigma: o.error_above_sigma.is_some(),
             }),
             DriftKind::Eddm => DriftDetector::Eddm(ErrorRate {
                 error_above: o.error_cut(),
-                detector: Eddm::new(o.warm_start.unwrap_or(30), o.beta.unwrap_or(0.9)),
+                detector: Eddm::new(
+                    o.warm_start.unwrap_or(WARM_START),
+                    o.beta.unwrap_or(EDDM_BETA),
+                ),
                 in_sigma: o.error_above_sigma.is_some(),
             }),
         })

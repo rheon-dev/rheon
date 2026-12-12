@@ -1,0 +1,393 @@
+//! A saved bank keeps the defaults it was built under (review 2026-12-11,
+//! BANK-04): a default the code later moves moves new banks only, and the
+//! load accepts a spec that spells a default out, or leaves out what the
+//! file gave, while one that gives another value is refused.
+use crate::spec::pinned::with_code_defaults;
+use crate::{Bank, Spec};
+use polars::prelude::*;
+
+fn spec(text: &str) -> Spec {
+    serde_json::from_str(text).unwrap_or_else(|e| panic!("{text}: {e}"))
+}
+
+/// Rows `from..from + n` of one stream: two features, a target that breaks
+/// its relation at row 150 (so a drift detector has something to see), a
+/// 0/1 target, an arm and features in `[0, 1)`.
+fn rows(from: usize, n: usize) -> DataFrame {
+    let u = |i: usize, k: u64| {
+        let mut z = (i as u64)
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(k.wrapping_mul(1_442_695_040_888_963_407));
+        z ^= z >> 33;
+        z = z.wrapping_mul(0xff51_afd7_ed55_8ccd);
+        z ^= z >> 33;
+        (z >> 11) as f64 / (1u64 << 53) as f64
+    };
+    let idx: Vec<usize> = (from..from + n).collect();
+    let x0: Vec<f64> = idx.iter().map(|&i| 2.0 * u(i, 1) - 1.0).collect();
+    let x1: Vec<f64> = idx.iter().map(|&i| 2.0 * u(i, 2) - 1.0).collect();
+    let y: Vec<f64> = idx
+        .iter()
+        .zip(x0.iter().zip(&x1))
+        .map(|(&i, (a, b))| {
+            let slope = if i < 150 { 1.0 } else { -2.0 };
+            slope * a + 0.5 * b + 0.3 * (u(i, 3) - 0.5)
+        })
+        .collect();
+    let yb: Vec<f64> = idx
+        .iter()
+        .zip(&x0)
+        .map(|(&i, a)| f64::from(u(i, 4) < 0.5 + 0.4 * a))
+        .collect();
+    let arm: Vec<&str> = idx
+        .iter()
+        .map(|&i| if u(i, 5) < 0.5 { "a" } else { "b" })
+        .collect();
+    let p0: Vec<f64> = idx.iter().map(|&i| u(i, 6)).collect();
+    let p1: Vec<f64> = idx.iter().map(|&i| u(i, 7)).collect();
+    let t: Vec<f64> = idx.iter().map(|&i| i as f64).collect();
+    // A second group from the save on, which the saved bank builds fresh.
+    let g: Vec<i64> = idx
+        .iter()
+        .map(|&i| if i >= SAVED_AT && i % 3 == 0 { 2 } else { 1 })
+        .collect();
+    df!("g" => &g, "t" => &t, "x0" => &x0, "x1" => &x1, "y" => &y, "yb" => &yb, "arm" => &arm,
+        "p0" => &p0, "p1" => &p1)
+    .unwrap()
+}
+
+const SAVED_AT: usize = 120;
+const MORE: usize = 120;
+
+fn fit(bank: &mut Bank, df: &DataFrame) -> DataFrame {
+    let cols = bank.fit_predict(df).unwrap();
+    DataFrame::new(df.height(), cols).unwrap()
+}
+
+/// `a`'s bytes saved at [`SAVED_AT`], and what a bank that never stopped
+/// gives on the rows after.
+fn saved(specs: &[Spec]) -> (Vec<u8>, DataFrame) {
+    let mut bank = Bank::new(specs.to_vec()).unwrap();
+    fit(&mut bank, &rows(0, SAVED_AT));
+    let bytes = bank.save_bytes().unwrap();
+    (bytes, fit(&mut bank, &rows(SAVED_AT, MORE)))
+}
+
+fn same(a: &DataFrame, b: &DataFrame) -> bool {
+    a.equals_missing(b)
+}
+
+const RIDGE_DRIFT: &str = r#"{"name": "p", "model": {"type": "ewridge"}, "targets": ["y"], "features": ["x0", "x1"], "half_life": 40.0, "emit_drift": true, "emit_sigma": true, "coef_every": 1}"#;
+
+/// Test (1): the code's defaults move -- the ridge `ewridge` takes, the
+/// drift detector's tolerance and the noise gate -- as a later release
+/// might move them. A bank saved before goes on to the bit under the values
+/// it was built with, in the group it held and in one it meets after the
+/// load; a bank built after takes the new ones, as one given them outright
+/// does.
+#[test]
+fn a_saved_bank_goes_on_under_the_defaults_it_was_built_with() {
+    let grouped = RIDGE_DRIFT.replace(r#""coef_every": 1"#, r#""coef_every": 1, "group": "g""#);
+    let specs = vec![spec(&grouped)];
+    let (bytes, went_on) = saved(&specs);
+    let moved = [
+        ("ridge", 10.0),
+        ("drift_delta", 0.05),
+        ("max_error_inflation", 1.02),
+    ];
+    let (resumed, fresh) = with_code_defaults(&moved, || {
+        let mut loaded = Bank::load_bytes(&bytes, Some(&specs)).unwrap();
+        let resumed = fit(&mut loaded, &rows(SAVED_AT, MORE));
+        let mut fresh = Bank::new(specs.clone()).unwrap();
+        fit(&mut fresh, &rows(0, SAVED_AT));
+        (resumed, fit(&mut fresh, &rows(SAVED_AT, MORE)))
+    });
+    assert!(
+        same(&resumed, &went_on),
+        "the saved bank moved with the code"
+    );
+    let given = spec(
+        &grouped
+            .replace(r#""ewridge"}"#, r#""ewridge", "ridge": 10.0}"#)
+            .replace(
+                r#""emit_drift": true"#,
+                r#""emit_drift": true, "drift_delta": 0.05, "max_error_inflation": 1.02"#,
+            ),
+    );
+    let mut outright = Bank::new(vec![given]).unwrap();
+    fit(&mut outright, &rows(0, SAVED_AT));
+    let outright = fit(&mut outright, &rows(SAVED_AT, MORE));
+    assert!(same(&fresh, &outright), "a new bank takes the new defaults");
+    assert!(
+        !same(&fresh, &went_on),
+        "the moved defaults move the output"
+    );
+}
+
+/// One default of a spec, its value spelled out, and another value.
+struct Case {
+    base: &'static str,
+    /// The spec with the default spelled out.
+    spelled: (&'static str, &'static str),
+    /// The spec with another value, and the key the refusal names.
+    other: (&'static str, &'static str),
+    key: &'static str,
+}
+
+fn cases() -> Vec<Case> {
+    let ew = RIDGE_DRIFT;
+    vec![
+        Case {
+            base: ew,
+            spelled: (r#""ewridge"}"#, r#""ewridge", "ridge": 1e-6}"#),
+            other: (r#""ewridge"}"#, r#""ewridge", "ridge": 1e-3}"#),
+            key: "ridge",
+        },
+        Case {
+            base: ew,
+            spelled: (
+                r#""coef_every": 1"#,
+                r#""coef_every": 1, "min_settled_frac": 0.0"#,
+            ),
+            other: (
+                r#""coef_every": 1"#,
+                r#""coef_every": 1, "min_settled_frac": 0.5"#,
+            ),
+            key: "min_settled_frac",
+        },
+        Case {
+            base: ew,
+            spelled: (
+                r#""coef_every": 1"#,
+                r#""coef_every": 1, "drift_delta": 0.5"#,
+            ),
+            other: (
+                r#""coef_every": 1"#,
+                r#""coef_every": 1, "drift_delta": 0.6"#,
+            ),
+            key: "drift_delta",
+        },
+        Case {
+            base: ew,
+            spelled: (
+                r#""coef_every": 1"#,
+                r#""coef_every": 1, "drift_threshold": 20.0"#,
+            ),
+            other: (
+                r#""coef_every": 1"#,
+                r#""coef_every": 1, "drift_threshold": 10.0"#,
+            ),
+            key: "drift_threshold",
+        },
+        Case {
+            base: ew,
+            spelled: (
+                r#""coef_every": 1"#,
+                r#""coef_every": 1, "max_error_inflation": 1.4142135623730951"#,
+            ),
+            other: (
+                r#""coef_every": 1"#,
+                r#""coef_every": 1, "max_error_inflation": 2.0"#,
+            ),
+            key: "max_error_inflation",
+        },
+        Case {
+            base: r#"{"name": "a", "model": {"type": "rls"}, "targets": ["y"], "features": ["x0", "x1"], "half_life": 40.0, "emit_autocorr": true, "conformal": 0.9, "emit_specification": true, "emit_arch_lm": true, "emit_white": true}"#,
+            spelled: (
+                r#""emit_white": true"#,
+                r#""emit_white": true, "resid_autocorr_lag": 1, "conformal_rate": 0.05, "ljung_box_lags": 10, "arch_lm_lags": 10, "white_interaction_terms": true"#,
+            ),
+            other: (
+                r#""emit_white": true"#,
+                r#""emit_white": true, "resid_autocorr_lag": 2"#,
+            ),
+            key: "resid_autocorr_lag",
+        },
+        Case {
+            base: r#"{"name": "grid", "model": {"type": "ewridge", "ridge": [0.1, 1.0]}, "targets": ["y"], "features": ["x0", "x1"], "half_life": 40.0, "emit_averaged": true}"#,
+            spelled: (
+                r#""emit_averaged": true"#,
+                r#""emit_averaged": true, "average_eta": 1.0"#,
+            ),
+            other: (
+                r#""emit_averaged": true"#,
+                r#""emit_averaged": true, "average_eta": 2.0"#,
+            ),
+            key: "average_eta",
+        },
+        Case {
+            base: r#"{"name": "f", "model": {"type": "ftrl"}, "targets": ["yb"], "features": ["x0", "x1"], "half_life": 40.0}"#,
+            spelled: (r#""ftrl"}"#, r#""ftrl", "l2": 1.0, "standardize": false}"#),
+            other: (r#""ftrl"}"#, r#""ftrl", "l2": 0.5}"#),
+            key: "l2",
+        },
+        Case {
+            base: r#"{"name": "k", "model": {"type": "krls", "max_atoms": 20}, "targets": ["y"], "features": ["x0", "x1"]}"#,
+            spelled: (r#""max_atoms": 20}"#, r#""max_atoms": 20, "gamma": 0.5}"#),
+            other: (r#""max_atoms": 20}"#, r#""max_atoms": 20, "gamma": 0.25}"#),
+            key: "gamma",
+        },
+        Case {
+            base: r#"{"name": "m", "model": {"type": "gmm", "n_components": 2}, "features": ["x0", "x1"], "half_life": 100.0}"#,
+            spelled: (
+                r#""n_components": 2}"#,
+                r#""n_components": 2, "reg_covar": 1e-6}"#,
+            ),
+            other: (
+                r#""n_components": 2}"#,
+                r#""n_components": 2, "reg_covar": 1e-3}"#,
+            ),
+            key: "reg_covar",
+        },
+        Case {
+            base: r#"{"name": "b", "model": {"type": "bandit", "arms": ["a", "b"], "policy": "linucb", "seed": 7}, "targets": ["y", "arm"], "features": ["x0", "x1"], "half_life": 20.0}"#,
+            spelled: (r#""seed": 7}"#, r#""seed": 7, "alpha": 1.0}"#),
+            other: (r#""seed": 7}"#, r#""seed": 7, "alpha": 2.0}"#),
+            key: "alpha",
+        },
+        Case {
+            base: r#"{"name": "h", "model": {"type": "half_space_trees", "n_trees": 3, "height": 3, "window_rows": 10, "seed": 5}, "targets": ["p0"], "features": ["p0", "p1"]}"#,
+            spelled: (
+                r#""seed": 5}"#,
+                r#""seed": 5, "limits": {"p0": [0.0, 1.0], "p1": [0.0, 1.0]}}"#,
+            ),
+            other: (
+                r#""seed": 5}"#,
+                r#""seed": 5, "limits": {"p0": [0.0, 2.0]}}"#,
+            ),
+            key: "limits",
+        },
+        Case {
+            base: r#"{"name": "c", "model": {"type": "bocpd", "max_run": 40}, "targets": ["x0"], "features": ["x0", "x1"]}"#,
+            spelled: (
+                r#""max_run": 40}"#,
+                r#""max_run": 40, "mean_precision_prior": 1.0}"#,
+            ),
+            other: (
+                r#""max_run": 40}"#,
+                r#""max_run": 40, "mean_precision_prior": 0.01}"#,
+            ),
+            key: "mean_precision_prior",
+        },
+    ]
+}
+
+/// Test (4), both sides: a state saved under a spec at its defaults loads
+/// under the same spec with the defaults spelled out and goes on to the
+/// bit; under another value it is refused, naming the setting.
+#[test]
+fn a_default_spelled_out_loads_and_another_value_is_refused() {
+    for c in cases() {
+        let specs = vec![spec(c.base)];
+        let (bytes, went_on) = saved(&specs);
+        let spelled = vec![spec(&c.base.replacen(c.spelled.0, c.spelled.1, 1))];
+        assert_ne!(spelled, specs, "{}: the case spells nothing out", c.key);
+        let mut loaded = Bank::load_bytes(&bytes, Some(&spelled))
+            .unwrap_or_else(|e| panic!("{}: spelled out, refused: {e}", c.key));
+        let resumed = fit(&mut loaded, &rows(SAVED_AT, MORE));
+        assert!(same(&resumed, &went_on), "{}: spelled out, it moved", c.key);
+        let other = vec![spec(&c.base.replacen(c.other.0, c.other.1, 1))];
+        let err = match Bank::load_bytes(&bytes, Some(&other)) {
+            Ok(_) => panic!("{}: another value, accepted", c.key),
+            Err(e) => e,
+        };
+        assert!(
+            err.contains("do not match") && err.contains(c.key),
+            "{}: {err}",
+            c.key
+        );
+    }
+}
+
+/// The other side of test (4): a spec that leaves out what the file gave
+/// goes on with the file's value -- what a bank saved before a default
+/// moved holds -- and says so; a new bank of that spec takes the code's.
+#[test]
+fn a_spec_that_leaves_out_what_the_file_gave_takes_the_files_value() {
+    let given = vec![spec(&RIDGE_DRIFT.replace(
+        r#""emit_drift": true"#,
+        r#""emit_drift": true, "drift_delta": 3.0"#,
+    ))];
+    let (bytes, went_on) = saved(&given);
+    let left_out = vec![spec(RIDGE_DRIFT)];
+    let mut loaded = Bank::load_bytes(&bytes, Some(&left_out)).unwrap();
+    let said = loaded.take_notices();
+    assert!(
+        said.iter()
+            .any(|n| n.contains("drift_delta") && n.contains("3.0") && n.contains("0.5")),
+        "{said:#?}"
+    );
+    let resumed = fit(&mut loaded, &rows(SAVED_AT, MORE));
+    assert!(same(&resumed, &went_on));
+    // Re-saved and loaded again under the same spec, it goes on alike.
+    let again = loaded.save_bytes().unwrap();
+    assert!(Bank::load_bytes(&again, Some(&left_out)).is_ok());
+    let (_, plain) = saved(&left_out);
+    assert!(
+        !same(&plain, &went_on),
+        "the file's value is not the code's"
+    );
+}
+
+/// `bytes`, a current bank file, as a schema-73 build wrote it: the same
+/// layout, with no pins in its specs.
+fn as_schema_73(bytes: &[u8]) -> Vec<u8> {
+    let mut v = rmpv::decode::read_value(&mut &bytes[..]).unwrap();
+    let rmpv::Value::Map(m) = &mut v else {
+        panic!("a state file is a map")
+    };
+    let mut unpinned = 0;
+    for (k, val) in m.iter_mut() {
+        match k.as_str() {
+            Some("version") => *val = 73.into(),
+            Some("specs") => {
+                let rmpv::Value::Array(all) = val else {
+                    panic!("specs are a list")
+                };
+                for s in all {
+                    let rmpv::Value::Map(s) = s else {
+                        panic!("a spec is a map")
+                    };
+                    let before = s.len();
+                    s.retain(|(k, _)| k.as_str() != Some("pinned"));
+                    unpinned += before - s.len();
+                }
+            }
+            _ => {}
+        }
+    }
+    assert!(unpinned > 0, "the current file pins its defaults");
+    let mut out = Vec::new();
+    rmpv::encode::write_value(&mut out, &v).unwrap();
+    crate::reseal(&out)
+}
+
+/// Test (2)'s loader: a state saved before schema 74 holds no pins, and is
+/// given 2.1.0's defaults at its load, so it goes on as it was saved -- in
+/// a group met after the load too -- whatever the code's defaults have
+/// become; and it re-saves with them pinned, as the current file does.
+#[test]
+fn a_state_saved_before_its_specs_held_defaults_goes_on_under_2_1_0s() {
+    let grouped = RIDGE_DRIFT.replace(r#""coef_every": 1"#, r#""coef_every": 1, "group": "g""#);
+    let specs = vec![spec(&grouped)];
+    let (bytes, went_on) = saved(&specs);
+    let old = as_schema_73(&bytes);
+    let moved = [
+        ("ridge", 10.0),
+        ("drift_delta", 0.05),
+        ("max_error_inflation", 1.02),
+    ];
+    let (resumed, resaved) = with_code_defaults(&moved, || {
+        let mut loaded = Bank::load_bytes(&old, Some(&specs)).unwrap();
+        let resaved = loaded.save_bytes().unwrap();
+        (fit(&mut loaded, &rows(SAVED_AT, MORE)), resaved)
+    });
+    assert!(
+        same(&resumed, &went_on),
+        "a schema-73 state moved with the code"
+    );
+    assert_eq!(
+        resaved, bytes,
+        "it re-saves as the current file of the same bank"
+    );
+}

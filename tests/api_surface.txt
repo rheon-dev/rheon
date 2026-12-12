@@ -4469,6 +4469,7 @@
     model
     name
     on_step_back
+    pinned
     resid_autocorr_lag
     resid_quantiles
     restart_after_step_back

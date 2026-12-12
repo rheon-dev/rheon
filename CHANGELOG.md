@@ -34,6 +34,50 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Changed
 
+- **A saved bank keeps the defaults it was built under** (review
+  2026-12-11, BANK-04; the user, 2026-12-12). A setting a spec leaves out
+  takes a default chosen in the library. A saved spec held only what its
+  writer gave, so a load resolved each default it left out again from the
+  code: a release that moved a default moved a saved bank with it -- not in
+  a group's own model, whose configuration its state holds, but in the
+  gates, the drift detector, the conformal step and window, the residual
+  diagnostics' lags and memories, and in every group met after the load.
+  The bank now writes each default it resolves into the spec it saves, as
+  `pinned` (schema 74), and reads it back from there, so a default a later
+  release moves moves new banks only. Pinned: `min_settled_frac`,
+  `max_error_inflation`, `drift_kind`, `drift_delta`, `drift_threshold`, the
+  detector's own `drift_options`, `conformal_rate`, `emit_conformal_p`'s
+  window in rows or on the clock, `resid_autocorr_lag`, `average_eta`,
+  `arch_lm_lags`, `white_interaction_terms`, `ljung_box_lags`, each
+  diagnostic memory's multiple of the fit's, and of the models' own the
+  defaults this release's reviews change: `ridge` (`ewridge`, `huber`,
+  `quantile`, `expectile`), `ftrl`'s `l2` and `standardize`, `krls`'s
+  `gamma`, `gmm`'s `reg_covar`, the bandit's `alpha`, `half_space_trees`'
+  `limits`, `bocpd`'s `mean_precision_prior`, and three choices with no
+  keyword yet (`ew_cov`'s and `ew_class`'s shrinkage target, the Hoeffding
+  tree classifier's split test, `bocpd`'s prior level). Left to the code: the
+  run's settings (`max_state_bytes`, the window and refit budgets, `shards`,
+  `gram_threads`, `max_held_rows`), which a load already takes from the
+  caller; settings whose absence is a form of its own (`min_weight`, whose
+  explicit value withholds only the output where the default leaves a
+  model its own floor; `robust_se_types`, `on_step_back`, `session_gap`,
+  `coef_every`, the feature KS windows, `conformal_symmetric`); the target's
+  horizon and the lags read from it, which define the target; and the
+  models' other defaults, which each group's saved model holds already. A
+  state of schema 73 or earlier loads with 2.1.0's values pinned, and goes
+  on as it was saved whatever the code's defaults have become. At a load
+  the specs are compared with every pin spelled out: a spec that writes a
+  default out matches a file that pinned it, and one that gives another
+  value is refused, as before; a spec that leaves out a setting the file
+  holds, given or pinned, goes on with the file's value, and the load says
+  so where the code's default is now another. `ModelBank.specs` shows the
+  specs as given, without the pins; `rheon.spec.ftrl` writes `standardize`
+  only when it is on. Cost, measured on arm64: 58 to 358 bytes a spec in
+  the state file and none a group (`rls` 2,407 -> 2,465 bytes; `ewridge`
+  with drift, conformal and five diagnostics 11,827 -> 12,185); a
+  1,000-group bank of that spec, 8.05 MB, loads in 18.0 ms against 19.2 ms
+  before (median of 25, load 10 to 18), within the noise. No output moves.
+
 - **A tree ensemble leans between its members' pooled shares and pooled
   naive Bayes, fitted on the stream** (PLAN 608, follow-up of
   2026-12-12; `rheon-core`'s `OnlineBaggingClassifier` and

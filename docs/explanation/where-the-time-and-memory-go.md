@@ -140,7 +140,7 @@ for group in (None, "g"):
 ```
 
 ```text
-one group, after    10,000 rows: state 10 KB
+one group, after    10,000 rows: state 11 KB
 one group, after 1,000,000 rows: state 11 KB
 64 groups, after    10,000 rows: state 586 KB
 64 groups, after 1,000,000 rows: state 588 KB

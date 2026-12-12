@@ -381,10 +381,7 @@ fn build_bare(spec: &Spec, decay: Decay, group_hash: u64) -> Result<AnyModel, St
                 ridge: if *evidence {
                     vec![0.0]
                 } else {
-                    ridge
-                        .as_ref()
-                        .map(FloatOrList::to_vec)
-                        .unwrap_or_else(|| vec![1e-6])
+                    spec.ridge_or_default(ridge.as_ref())
                 },
                 feature_sets: fs,
                 standardize: *standardize,
@@ -610,11 +607,15 @@ fn build_bare(spec: &Spec, decay: Decay, group_hash: u64) -> Result<AnyModel, St
                 alpha: alpha.unwrap_or(0.1),
                 beta: beta.unwrap_or(1.0),
                 l1: l1.unwrap_or(0.0),
-                l2: l2.unwrap_or(1.0),
+                l2: l2
+                    .or_else(|| spec.pinned_num(|p| p.l2))
+                    .unwrap_or_else(|| crate::spec::pinned::code("l2", 1.0)),
                 min_weight: spec.min_periods_or_default(),
                 strict_binary: *strict_binary,
                 loss,
-                standardize: *standardize,
+                standardize: standardize
+                    .or_else(|| spec.pins().and_then(|p| p.standardize))
+                    .unwrap_or(false),
             };
             Ok(AnyModel::Ftrl(Box::new(Ftrl::new(cfg)?)))
         }

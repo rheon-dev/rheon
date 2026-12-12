@@ -83,7 +83,13 @@ pub fn krls_cfg(spec: &Spec, decay: rheon_core::Decay) -> Result<rheon_core::Krl
         n_targets: spec.m(),
         fit_intercept: spec.fit_intercept,
         kernel: kernel_of(k.kernel.as_deref())?,
-        gamma: k.gamma,
+        // Left out, the pin, the model's own rule (`1 / k`) as it was when
+        // the bank was built -- handed over only where the model's rule now
+        // says otherwise, so a configuration's bytes stay those it had.
+        gamma: k.gamma.or_else(|| {
+            spec.pinned_num(|p| p.gamma)
+                .filter(|g| *g != 1.0 / spec.k().max(1) as f64)
+        }),
         degree: k.degree,
         coef0: k.coef0,
         ridge: k.ridge.unwrap_or(rheon_core::KRLS_DEFAULT_RIDGE),

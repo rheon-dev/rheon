@@ -355,13 +355,16 @@ impl Spec {
     /// Engle's ARCH LM lag order: `arch_lm_lags` when set, else 10.
     pub fn arch_lm_lags_or_default(&self) -> usize {
         self.arch_lm_lags
+            .or_else(|| self.pins().and_then(|p| p.arch_lm_lags))
             .unwrap_or(rheon_core::DEFAULT_ARCH_LM_LAGS)
     }
 
     /// Whether White's test includes linear and cross-product terms alongside
     /// squared features (`true` by default).
     pub fn white_interaction_terms_or_default(&self) -> bool {
-        self.white_interaction_terms.unwrap_or(true)
+        self.white_interaction_terms
+            .or_else(|| self.pins().and_then(|p| p.white_interaction_terms))
+            .unwrap_or(true)
     }
 
     /// The target's horizon in rows, `h`: the rows a look-ahead target's
@@ -600,7 +603,9 @@ impl Spec {
 
     /// Ljung and Box's lags past the skipped ones: 10 unless set.
     pub fn ljung_box_lags_or_default(&self) -> usize {
-        self.ljung_box_lags.unwrap_or(10)
+        self.ljung_box_lags
+            .or_else(|| self.pins().and_then(|p| p.ljung_box_lags))
+            .unwrap_or(10)
     }
 
     /// Whether this spec's model takes `emit_robust_se`: the least-squares
@@ -1480,7 +1485,14 @@ impl Spec {
     /// 0.5 2.9 half-lives in at 1x and 14 at 4x, where `rls`'s slope passed
     /// 1 at 52.6; and a one-spread move read `|mean_shift| > 0.3` within 190
     /// rows at 1x (half-life 200) and never at 4x.
-    pub fn memory_multiple(key: &str) -> u32 {
+    pub fn memory_multiple(&self, key: &str) -> u32 {
+        self.pins()
+            .and_then(|p| p.memory_multiples.as_ref()?.get(key).copied())
+            .unwrap_or_else(|| Self::memory_multiple_rule(key))
+    }
+
+    /// [`Self::memory_multiple`] where nothing is pinned.
+    pub(crate) fn memory_multiple_rule(key: &str) -> u32 {
         if key == "calibration_half_life" { 4 } else { 1 }
     }
 

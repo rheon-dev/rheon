@@ -1,0 +1,1188 @@
+//! The defaults a spec resolved to when its bank was built, kept in the
+//! saved spec (review 2026-12-11, BANK-04; the user, 2026-12-12).
+//!
+//! A setting a spec leaves out takes a default chosen on this side. Before
+//! schema 74 a saved spec held only what its writer gave, so the load
+//! resolved every default left out again from the code: a default a later
+//! release moved moved a saved bank with it, in some settings and not in
+//! others (a model's own configuration is in its saved state; a gate, a
+//! diagnostic's setting and every group met after the load were read from
+//! the code). Now the bank writes each default it resolves into the spec it
+//! saves, as [`Pinned`], and reads it back from there: a default the code
+//! later moves moves new banks only.
+//!
+//! **What is pinned, and what is not.** Every default of the stream around
+//! the model -- the gates, the drift detector's settings, the conformal
+//! step and window, the residual diagnostics' lags and memories -- and the
+//! models' own defaults that this release changes (`ridge`, `ftrl`'s `l2`
+//! and `standardize`, `krls`'s `gamma`, `gmm`'s `reg_covar`, the bandit's
+//! `alpha`, `half_space_trees`' `limits`, `bocpd`'s `mean_precision_prior`),
+//! and three choices that have no keyword yet, held so the keyword's
+//! later default moves new banks only: `ew_cov`'s and `ew_class`'s shrinkage
+//! target, the Hoeffding tree classifier's split test and `bocpd`'s prior
+//! level. Left to the code, each for its reason: a setting of the run, not
+//! of the fit (`max_state_bytes`, the window and refit budgets, `shards`,
+//! `gram_threads`, `max_held_rows`), which the load already takes from the
+//! caller; a setting whose absence is a form of its own, not a value
+//! (`min_weight`, whose value given withholds the output alone where its
+//! default leaves the model its own floor; `robust_se_types`,
+//! `on_step_back`, `session_gap`, `coef_every`, the feature KS windows,
+//! `conformal_symmetric`); the target's horizon and the
+//! lags read from it (`horizon_rows`, `horizon_span`, `robust_se_lags`),
+//! which define the target rather than tune a reader; and the model
+//! defaults no change of this release touches, which each group's saved
+//! model holds already.
+//!
+//! **A new default.** A key here has four parts: its field of [`Pinned`]
+//! and [`PINNED_KEYS`], the spec's own value (`ex_*`, `None` where it
+//! leaves it out), where it goes when a comparison spells it out (`put_*`),
+//! and its value in each [`Era`] (`d_*`): the code's now, and 2.1.0's,
+//! which a state saved before schema 74 is given at its load
+//! ([`pin_released`]). A default that moves changes its [`Era::Current`]
+//! value alone; `released_defaults_are_frozen` holds the other. Its reader
+//! takes the spec's value, else the pin, else the code's. A pin the model
+//! hands its own configuration is handed only where the model's own rule
+//! now says otherwise (`krls`'s `gamma`), so a configuration saved before
+//! keeps its bytes. The fixture `bank_pinned` and
+//! `every_pinned_default_is_frozen_by_a_fixture` hold each key frozen.
+//!
+//! **At a load** the file's spec carries its pins, and the caller's spec is
+//! given them ([`Spec::aligned`]) wherever it leaves the setting out: a
+//! spec that leaves out what the file gave, outright or as a pin, goes on
+//! with the file's value, and says so where the code's is now another.
+//! Specs are compared with every pin spelled out on both sides
+//! ([`canonical`]): a default written out is the default, and another value
+//! is refused as before.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+use super::{
+    ConformalRate, DriftKind, DriftOptions, FloatOrList, ModelKind, Num, RangeOption, Spec,
+};
+use crate::span::Span;
+
+/// Which defaults a spec is given: the code's, or those of the last
+/// release whose saved specs held none (2.1.0, schema 72; 73 was never
+/// released and resolved the same).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Era {
+    Current,
+    Released,
+}
+
+impl Era {
+    fn num(self, key: &str, v: f64) -> f64 {
+        match self {
+            Era::Current => code(key, v),
+            Era::Released => v,
+        }
+    }
+}
+
+/// The defaults a spec resolved to, by the spec's own names; each `None`
+/// where the spec gives the setting, or it does not apply.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Pinned {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_settled_frac: Option<Num>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_error_inflation: Option<Num>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drift_kind: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drift_delta: Option<Num>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drift_threshold: Option<Span>,
+    /// The settings of `drift_kind`'s detector that `drift_options` leaves
+    /// out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drift_options: Option<DriftOptions>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conformal_rate: Option<ConformalRate>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conformal_p_window_rows: Option<usize>,
+    /// `emit_conformal_p`'s window on a clock column, in clock units.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conformal_p_window_span: Option<Num>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resid_autocorr_lag: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub average_eta: Option<Num>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arch_lm_lags: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub white_interaction_terms: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ljung_box_lags: Option<usize>,
+    /// Each diagnostic memory left out, as the multiple of the fit's own
+    /// memory it takes ([`Spec::memory_multiple`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory_multiples: Option<BTreeMap<String, u32>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ridge: Option<FloatOrList>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub l2: Option<Num>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub standardize: Option<bool>,
+    /// `ew_cov`'s and `ew_class`'s shrinkage target where none is given:
+    /// `"identity"`, `mu I`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shrinkage_target: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gamma: Option<Num>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reg_covar: Option<Num>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alpha: Option<Num>,
+    /// `half_space_trees`' range of each feature `limits` leaves out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limits: Option<BTreeMap<String, [f64; 2]>>,
+    /// The Hoeffding tree classifier's split test: `"hoeffding"`, the
+    /// Hoeffding bound on the information gain.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub split_test: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mean_precision_prior: Option<Num>,
+    /// `bocpd`'s prior mean for a run: `"fixed"`, one mean for every run
+    /// (`mean_prior`, or the warm-up rows').
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prior_level: Option<String>,
+}
+
+/// Every key of [`Pinned`], as it is written.
+pub const PINNED_KEYS: [&str; 26] = [
+    "min_settled_frac",
+    "max_error_inflation",
+    "drift_kind",
+    "drift_delta",
+    "drift_threshold",
+    "drift_options",
+    "conformal_rate",
+    "conformal_p_window_rows",
+    "conformal_p_window_span",
+    "resid_autocorr_lag",
+    "average_eta",
+    "arch_lm_lags",
+    "white_interaction_terms",
+    "ljung_box_lags",
+    "memory_multiples",
+    "ridge",
+    "l2",
+    "standardize",
+    "shrinkage_target",
+    "gamma",
+    "reg_covar",
+    "alpha",
+    "limits",
+    "split_test",
+    "mean_precision_prior",
+    "prior_level",
+];
+
+/// Every key but the two a spec can give in part (`drift_options` and
+/// `limits`, merged setting by setting): its name, the spec's own value and
+/// where a comparison writes the pin, and its default.
+macro_rules! plain_keys {
+    ($m:ident) => {
+        $m!(
+            min_settled_frac,
+            ex_min_settled_frac,
+            put_min_settled_frac,
+            d_min_settled_frac
+        );
+        $m!(
+            max_error_inflation,
+            ex_max_error_inflation,
+            put_max_error_inflation,
+            d_max_error_inflation
+        );
+        $m!(drift_kind, ex_drift_kind, put_drift_kind, d_drift_kind);
+        $m!(drift_delta, ex_drift_delta, put_drift_delta, d_drift_delta);
+        $m!(
+            drift_threshold,
+            ex_drift_threshold,
+            put_drift_threshold,
+            d_drift_threshold
+        );
+        $m!(
+            conformal_rate,
+            ex_conformal_rate,
+            put_conformal_rate,
+            d_conformal_rate
+        );
+        $m!(
+            conformal_p_window_rows,
+            ex_conformal_p_window_rows,
+            put_conformal_p_window_rows,
+            d_conformal_p_window_rows
+        );
+        $m!(
+            conformal_p_window_span,
+            ex_none,
+            put_none,
+            d_conformal_p_window_span
+        );
+        $m!(
+            resid_autocorr_lag,
+            ex_resid_autocorr_lag,
+            put_resid_autocorr_lag,
+            d_resid_autocorr_lag
+        );
+        $m!(average_eta, ex_average_eta, put_average_eta, d_average_eta);
+        $m!(
+            arch_lm_lags,
+            ex_arch_lm_lags,
+            put_arch_lm_lags,
+            d_arch_lm_lags
+        );
+        $m!(
+            white_interaction_terms,
+            ex_white_interaction_terms,
+            put_white_interaction_terms,
+            d_white_interaction_terms
+        );
+        $m!(
+            ljung_box_lags,
+            ex_ljung_box_lags,
+            put_ljung_box_lags,
+            d_ljung_box_lags
+        );
+        $m!(memory_multiples, ex_none, put_none, d_memory_multiples);
+        $m!(ridge, ex_ridge, put_ridge, d_ridge);
+        $m!(l2, ex_l2, put_l2, d_l2);
+        $m!(standardize, ex_standardize, put_standardize, d_standardize);
+        $m!(shrinkage_target, ex_none, put_none, d_shrinkage_target);
+        $m!(gamma, ex_gamma, put_gamma, d_gamma);
+        $m!(reg_covar, ex_reg_covar, put_reg_covar, d_reg_covar);
+        $m!(alpha, ex_alpha, put_alpha, d_alpha);
+        $m!(split_test, ex_none, put_none, d_split_test);
+        $m!(
+            mean_precision_prior,
+            ex_mean_precision_prior,
+            put_mean_precision_prior,
+            d_mean_precision_prior
+        );
+        $m!(prior_level, ex_none, put_none, d_prior_level);
+    };
+}
+
+/// A default as the code sets it: `v`, or under `cfg(test)` the value a
+/// test put in its place ([`with_code_defaults`]), so a test can move a
+/// default the way a later release would and watch what a saved bank does.
+pub(crate) fn code(key: &str, v: f64) -> f64 {
+    #[cfg(test)]
+    if let Some(x) = CODE.with(|c| c.borrow().iter().find(|(k, _)| *k == key).map(|e| e.1)) {
+        return x;
+    }
+    let _ = key;
+    v
+}
+
+#[cfg(test)]
+thread_local! {
+    static CODE: std::cell::RefCell<Vec<(&'static str, f64)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Run `f` with the code's defaults at `moved` in place of their own.
+#[cfg(test)]
+pub(crate) fn with_code_defaults<R>(moved: &[(&'static str, f64)], f: impl FnOnce() -> R) -> R {
+    CODE.with(|c| *c.borrow_mut() = moved.to_vec());
+    let out = f();
+    CODE.with(|c| c.borrow_mut().clear());
+    out
+}
+
+/// `spec` with each pin spelled out as the setting it stands for, and no
+/// pins: what two specs are compared as at a load.
+pub(crate) fn canonical(mut spec: Spec) -> Spec {
+    let Some(p) = spec.pinned.take() else {
+        return spec;
+    };
+    let p = *p;
+    macro_rules! spell {
+        ($k:ident, $ex:ident, $put:ident, $d:ident) => {
+            if typed(|p| &p.$k, spec.$ex()).is_none()
+                && let Some(v) = p.$k
+            {
+                spec.$put(v);
+            }
+        };
+    }
+    plain_keys!(spell);
+    if let Some(o) = p.drift_options {
+        merge_options(spec.drift_options.get_or_insert_default(), &o);
+    }
+    if let (ModelKind::HalfSpaceTrees(h), Some(given)) = (&mut spec.model, p.limits) {
+        let limits = h.limits.get_or_insert_default();
+        for (f, v) in given {
+            limits.entry(f).or_insert(v);
+        }
+    }
+    spec
+}
+
+/// `v`, its type read off the pin it stands for (a key with no setting of
+/// the spec's own gives `None` of any type).
+fn typed<T>(_: fn(&Pinned) -> &Option<T>, v: Option<T>) -> Option<T> {
+    v
+}
+
+/// Every field of [`DriftOptions`], named once: `$m!(a, b, ..)`.
+/// [`every_drift_option_is_listed`] fails to compile when a field is added
+/// and not listed here.
+macro_rules! drift_option_fields {
+    ($m:ident) => {
+        $m!(
+            delta,
+            scan_every_rows,
+            max_buckets,
+            min_window_length,
+            grace_period,
+            max_width,
+            range,
+            restart,
+            max_state_bytes,
+            error_above,
+            error_above_sigma,
+            warm_start,
+            drift_sigmas,
+            beta,
+            alpha,
+            window_rows,
+            stat_size,
+            seed,
+            river_clock,
+            river_window_size,
+            river_drift_threshold
+        )
+    };
+}
+
+#[cfg(test)]
+#[allow(dead_code)]
+fn every_drift_option_is_listed(o: DriftOptions) {
+    macro_rules! all {
+        ($($f:ident),*) => { let DriftOptions { $($f: _),* } = o; };
+    }
+    drift_option_fields!(all);
+}
+
+/// Fill each setting of `o` left out from `from`.
+pub(super) fn merge_options(o: &mut DriftOptions, from: &DriftOptions) {
+    macro_rules! fill {
+        ($($f:ident),*) => { $( if o.$f.is_none() { o.$f.clone_from(&from.$f); } )* };
+    }
+    drift_option_fields!(fill);
+}
+
+/// Drop from `o` each setting `given` gives.
+fn without(mut o: DriftOptions, given: Option<&DriftOptions>) -> Option<DriftOptions> {
+    if let Some(g) = given {
+        macro_rules! drop_given {
+            ($($f:ident),*) => { $( if g.$f.is_some() { o.$f = None; } )* };
+        }
+        drift_option_fields!(drop_given);
+    }
+    (o != DriftOptions::default()).then_some(o)
+}
+
+/// Pin the defaults 2.1.0 resolved on each spec of a state saved before
+/// schema 74, which holds none: the state goes on as it was saved whatever
+/// the code's defaults have become. A spec of `ftrl` then wrote its
+/// `standardize` at its default, `false`, as if given; it is read as left
+/// out, as the spec that wrote it left it.
+pub(crate) fn pin_released(specs: &mut [Spec], schema: u32) {
+    if schema >= PINNED_FROM_SCHEMA {
+        return;
+    }
+    for s in specs {
+        if let ModelKind::Ftrl { standardize, .. } = &mut s.model
+            && *standardize == Some(false)
+        {
+            *standardize = None;
+        }
+        s.pin(Era::Released);
+    }
+}
+
+/// The schema from which a saved spec holds its pins.
+pub(crate) const PINNED_FROM_SCHEMA: u32 = 74;
+
+const _: () = assert!(rheon_core::SCHEMA_VERSION >= PINNED_FROM_SCHEMA);
+
+impl Spec {
+    /// The pins, where the spec holds any.
+    pub(crate) fn pins(&self) -> Option<&Pinned> {
+        self.pinned.as_deref()
+    }
+
+    /// Pin each default this spec leaves out at the code's value, keeping
+    /// any pin it holds already. Part of [`Spec::fill_defaults`].
+    pub fn pin_defaults(&mut self) {
+        self.pin(Era::Current);
+    }
+
+    pub(crate) fn pin(&mut self, era: Era) {
+        // Key by key, so a default read off another (a threshold off the
+        // detector) reads that one's pin.
+        macro_rules! pin_one {
+            ($k:ident, $ex:ident, $put:ident, $d:ident) => {
+                if typed(|p| &p.$k, self.$ex()).is_none()
+                    && self.pins().is_none_or(|p| p.$k.is_none())
+                    && let Some(v) = self.$d(era)
+                {
+                    self.pinned.get_or_insert_default().$k = Some(v);
+                }
+            };
+        }
+        plain_keys!(pin_one);
+        if self.pins().is_none_or(|p| p.drift_options.is_none())
+            && let Some(o) = self.d_drift_options()
+            && let Some(o) = without(o, self.drift_options.as_ref())
+        {
+            self.pinned.get_or_insert_default().drift_options = Some(o);
+        }
+        if self.pins().is_none_or(|p| p.limits.is_none())
+            && let Some(l) = self.d_limits()
+        {
+            self.pinned.get_or_insert_default().limits = Some(l);
+        }
+        if self.pins().is_some_and(|p| *p == Pinned::default()) {
+            self.pinned = None;
+        }
+    }
+
+    /// This spec, given as a caller's for a state saved under `file`, with
+    /// the file's pins, and the file's own value of each setting this spec
+    /// leaves out: what it runs with.
+    pub(crate) fn aligned(&self, file: &Spec) -> Spec {
+        let mut s = self.clone();
+        let mut p = file.pins().cloned().unwrap_or_default();
+        macro_rules! take {
+            ($k:ident, $ex:ident, $put:ident, $d:ident) => {
+                if typed(|p| &p.$k, s.$ex()).is_some() {
+                    p.$k = None;
+                } else if let Some(v) = file.$ex() {
+                    p.$k = Some(v);
+                }
+            };
+        }
+        plain_keys!(take);
+        let mut o = file.drift_options.clone().unwrap_or_default();
+        if let Some(from) = &p.drift_options {
+            merge_options(&mut o, from);
+        }
+        p.drift_options = without(o, s.drift_options.as_ref());
+        if let (ModelKind::HalfSpaceTrees(mine), ModelKind::HalfSpaceTrees(theirs)) =
+            (&s.model, &file.model)
+        {
+            let mut l = theirs.limits.clone().unwrap_or_default();
+            for (f, v) in p.limits.take().unwrap_or_default() {
+                l.entry(f).or_insert(v);
+            }
+            if let Some(given) = &mine.limits {
+                l.retain(|f, _| !given.contains_key(f));
+            }
+            p.limits = (!l.is_empty()).then_some(l);
+        }
+        s.pinned = (p != Pinned::default()).then(|| Box::new(p));
+        s
+    }
+
+    /// Each setting this spec takes from a pin where the code's default is
+    /// now another: what a load says.
+    pub(crate) fn moved_defaults(&self) -> Vec<String> {
+        let Some(held) = self.pins() else {
+            return Vec::new();
+        };
+        let mut now = self.clone();
+        now.pinned = None;
+        now.pin_defaults();
+        let (held, now) = (
+            serde_json::to_value(held).unwrap_or_default(),
+            serde_json::to_value(now.pins().cloned().unwrap_or_default()).unwrap_or_default(),
+        );
+        let (Some(held), Some(now)) = (held.as_object(), now.as_object()) else {
+            return Vec::new();
+        };
+        held.iter()
+            .filter_map(|(k, v)| {
+                let n = now.get(k)?;
+                (n != v).then(|| {
+                    format!(
+                        "spec {:?}: {k} goes on at {v}, the value its state was saved with; a \
+                         new bank of this spec takes {n}. Give {k} in the spec to choose.",
+                        self.name
+                    )
+                })
+            })
+            .collect()
+    }
+
+    // The spec's own value of each key, where it gives one.
+
+    fn ex_none<T>(&self) -> Option<T> {
+        None
+    }
+
+    fn put_none<T>(&mut self, _: T) {}
+
+    fn ex_min_settled_frac(&self) -> Option<Num> {
+        self.min_settled_frac
+    }
+
+    fn put_min_settled_frac(&mut self, v: Num) {
+        self.min_settled_frac = Some(v);
+    }
+
+    fn ex_max_error_inflation(&self) -> Option<Num> {
+        self.max_error_inflation
+    }
+
+    fn put_max_error_inflation(&mut self, v: Num) {
+        self.max_error_inflation = Some(v);
+    }
+
+    fn ex_drift_kind(&self) -> Option<String> {
+        self.drift_kind.clone()
+    }
+
+    fn put_drift_kind(&mut self, v: String) {
+        self.drift_kind = Some(v);
+    }
+
+    fn ex_drift_delta(&self) -> Option<Num> {
+        self.drift_delta.map(Num)
+    }
+
+    fn put_drift_delta(&mut self, v: Num) {
+        self.drift_delta = Some(v.0);
+    }
+
+    fn ex_drift_threshold(&self) -> Option<Span> {
+        self.drift_threshold.clone()
+    }
+
+    fn put_drift_threshold(&mut self, v: Span) {
+        self.drift_threshold = Some(v);
+    }
+
+    fn ex_conformal_rate(&self) -> Option<ConformalRate> {
+        self.conformal_rate
+    }
+
+    fn put_conformal_rate(&mut self, v: ConformalRate) {
+        self.conformal_rate = Some(v);
+    }
+
+    fn ex_conformal_p_window_rows(&self) -> Option<usize> {
+        self.conformal_p_window_rows
+    }
+
+    fn put_conformal_p_window_rows(&mut self, v: usize) {
+        self.conformal_p_window_rows = Some(v);
+    }
+
+    fn ex_resid_autocorr_lag(&self) -> Option<usize> {
+        self.resid_autocorr_lag
+    }
+
+    fn put_resid_autocorr_lag(&mut self, v: usize) {
+        self.resid_autocorr_lag = Some(v);
+    }
+
+    fn ex_average_eta(&self) -> Option<Num> {
+        self.average_eta
+    }
+
+    fn put_average_eta(&mut self, v: Num) {
+        self.average_eta = Some(v);
+    }
+
+    fn ex_arch_lm_lags(&self) -> Option<usize> {
+        self.arch_lm_lags
+    }
+
+    fn put_arch_lm_lags(&mut self, v: usize) {
+        self.arch_lm_lags = Some(v);
+    }
+
+    fn ex_white_interaction_terms(&self) -> Option<bool> {
+        self.white_interaction_terms
+    }
+
+    fn put_white_interaction_terms(&mut self, v: bool) {
+        self.white_interaction_terms = Some(v);
+    }
+
+    fn ex_ljung_box_lags(&self) -> Option<usize> {
+        self.ljung_box_lags
+    }
+
+    fn put_ljung_box_lags(&mut self, v: usize) {
+        self.ljung_box_lags = Some(v);
+    }
+
+    fn ex_ridge(&self) -> Option<FloatOrList> {
+        match &self.model {
+            ModelKind::EwRidge { ridge, .. } => ridge.clone(),
+            ModelKind::Huber { ridge, .. }
+            | ModelKind::Quantile { ridge, .. }
+            | ModelKind::Expectile { ridge, .. } => ridge.map(|r| FloatOrList::Float(Num(r))),
+            _ => None,
+        }
+    }
+
+    fn put_ridge(&mut self, v: FloatOrList) {
+        match &mut self.model {
+            ModelKind::EwRidge { ridge, .. } => *ridge = Some(v),
+            ModelKind::Huber { ridge, .. }
+            | ModelKind::Quantile { ridge, .. }
+            | ModelKind::Expectile { ridge, .. } => {
+                if let FloatOrList::Float(r) = v {
+                    *ridge = Some(r.0);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn ex_l2(&self) -> Option<Num> {
+        match &self.model {
+            ModelKind::Ftrl { l2, .. } => l2.map(Num),
+            _ => None,
+        }
+    }
+
+    fn put_l2(&mut self, v: Num) {
+        if let ModelKind::Ftrl { l2, .. } = &mut self.model {
+            *l2 = Some(v.0);
+        }
+    }
+
+    fn ex_standardize(&self) -> Option<bool> {
+        match &self.model {
+            ModelKind::Ftrl { standardize, .. } => *standardize,
+            _ => None,
+        }
+    }
+
+    fn put_standardize(&mut self, v: bool) {
+        if let ModelKind::Ftrl { standardize, .. } = &mut self.model {
+            *standardize = Some(v);
+        }
+    }
+
+    fn ex_gamma(&self) -> Option<Num> {
+        match &self.model {
+            ModelKind::Krls(k) => k.gamma.map(Num),
+            _ => None,
+        }
+    }
+
+    fn put_gamma(&mut self, v: Num) {
+        if let ModelKind::Krls(k) = &mut self.model {
+            k.gamma = Some(v.0);
+        }
+    }
+
+    fn ex_reg_covar(&self) -> Option<Num> {
+        match &self.model {
+            ModelKind::Gmm(g) => g.reg_covar.map(Num),
+            _ => None,
+        }
+    }
+
+    fn put_reg_covar(&mut self, v: Num) {
+        if let ModelKind::Gmm(g) = &mut self.model {
+            g.reg_covar = Some(v.0);
+        }
+    }
+
+    fn ex_alpha(&self) -> Option<Num> {
+        match &self.model {
+            ModelKind::Bandit(b) => b.alpha.map(Num),
+            _ => None,
+        }
+    }
+
+    fn put_alpha(&mut self, v: Num) {
+        if let ModelKind::Bandit(b) = &mut self.model {
+            b.alpha = Some(v.0);
+        }
+    }
+
+    fn ex_mean_precision_prior(&self) -> Option<Num> {
+        match &self.model {
+            ModelKind::Bocpd {
+                mean_precision_prior,
+                ..
+            } => mean_precision_prior.map(Num),
+            _ => None,
+        }
+    }
+
+    fn put_mean_precision_prior(&mut self, v: Num) {
+        if let ModelKind::Bocpd {
+            mean_precision_prior,
+            ..
+        } = &mut self.model
+        {
+            *mean_precision_prior = Some(v.0);
+        }
+    }
+
+    // Each key's default in an era, `None` where it does not apply. A
+    // default read off a rule of the spec's other settings shares the rule
+    // between the eras; `released_defaults_are_frozen` holds the released
+    // values, so a rule that moves is seen to move them.
+
+    fn d_min_settled_frac(&self, era: Era) -> Option<Num> {
+        Some(Num(era.num("min_settled_frac", 0.0)))
+    }
+
+    fn d_max_error_inflation(&self, era: Era) -> Option<Num> {
+        Some(Num(match self.model {
+            // `hawkes` likewise: its fit is a least-squares solve, and the
+            // events it rests on, against its parameters, are the gate.
+            ModelKind::EwRidge { .. }
+            | ModelKind::Ar { .. }
+            | ModelKind::VectorAr(_)
+            | ModelKind::Hawkes { .. } => era.num("max_error_inflation", 2f64.sqrt()),
+            _ => f64::INFINITY,
+        }))
+    }
+
+    fn d_drift_kind(&self, _: Era) -> Option<String> {
+        self.emit_drift.then(|| "page_hinkley".into())
+    }
+
+    /// Page-Hinkley's and CUSUM's; the other detectors take theirs in
+    /// `drift_options`.
+    fn clocked_drift(&self) -> bool {
+        self.emit_drift && self.drift_kind_or_default().is_some_and(DriftKind::clocked)
+    }
+
+    fn d_drift_delta(&self, era: Era) -> Option<Num> {
+        self.clocked_drift()
+            .then(|| Num(era.num("drift_delta", 0.5)))
+    }
+
+    fn d_drift_threshold(&self, era: Era) -> Option<Span> {
+        // Required on a clock column: no number is the same evidence on
+        // every clock.
+        (self.clocked_drift() && self.clock.is_none()).then(|| {
+            Span::Units(if self.drift_kind_or_default() == Some(DriftKind::Cusum) {
+                era.num("cusum_threshold", 5.0)
+            } else {
+                era.num("drift_threshold", 20.0)
+            })
+        })
+    }
+
+    /// River's defaults for the detector `drift_kind` keeps, where it takes
+    /// settings of its own.
+    fn d_drift_options(&self) -> Option<DriftOptions> {
+        if !self.emit_drift {
+            return None;
+        }
+        let adwin = rheon_core::AdwinCfg::default();
+        let kswin = rheon_core::KswinCfg::default();
+        let o = match self.drift_kind_or_default()? {
+            DriftKind::PageHinkley | DriftKind::Cusum => return None,
+            DriftKind::Adwin => DriftOptions {
+                delta: Some(adwin.delta),
+                scan_every_rows: Some(adwin.clock),
+                max_buckets: Some(adwin.max_buckets as u64),
+                min_window_length: Some(adwin.min_window_length),
+                grace_period: Some(adwin.grace_period),
+                max_width: Some(adwin.max_width),
+                range: Some(RangeOption::Named("window".into())),
+                restart: Some(adwin.restart),
+                ..DriftOptions::default()
+            },
+            DriftKind::Kswin => DriftOptions {
+                alpha: Some(kswin.alpha),
+                window_rows: Some(kswin.window_size as u64),
+                stat_size: Some(kswin.stat_size as u64),
+                seed: Some(kswin.seed),
+                restart: Some(kswin.restart),
+                ..DriftOptions::default()
+            },
+            DriftKind::Ddm => DriftOptions {
+                warm_start: Some(super::drift::WARM_START),
+                drift_sigmas: Some(super::drift::DDM_SIGMAS),
+                ..DriftOptions::default()
+            },
+            DriftKind::Eddm => DriftOptions {
+                warm_start: Some(super::drift::WARM_START),
+                beta: Some(super::drift::EDDM_BETA),
+                ..DriftOptions::default()
+            },
+        };
+        Some(o)
+    }
+
+    fn d_conformal_rate(&self, era: Era) -> Option<ConformalRate> {
+        self.conformal
+            .is_some()
+            .then(|| ConformalRate::Fixed(era.num("conformal_rate", ConformalRate::DEFAULT)))
+    }
+
+    fn d_conformal_p_window_rows(&self, _: Era) -> Option<usize> {
+        (self.emit_conformal_p
+            && self.conformal_p_window_size.is_none()
+            && self.conformal_p_span_rule().is_none())
+        .then(|| self.conformal_p_window_rows_rule())
+    }
+
+    fn d_conformal_p_window_span(&self, _: Era) -> Option<Num> {
+        self.conformal_p_span_rule().map(Num)
+    }
+
+    fn d_resid_autocorr_lag(&self, _: Era) -> Option<usize> {
+        self.emit_autocorr.then_some(1)
+    }
+
+    fn d_average_eta(&self, era: Era) -> Option<Num> {
+        self.emit_averaged.then(|| Num(era.num("average_eta", 1.0)))
+    }
+
+    fn d_arch_lm_lags(&self, era: Era) -> Option<usize> {
+        self.emit_arch_lm.then_some(match era {
+            Era::Current => rheon_core::DEFAULT_ARCH_LM_LAGS,
+            Era::Released => 10,
+        })
+    }
+
+    fn d_white_interaction_terms(&self, _: Era) -> Option<bool> {
+        self.emit_white.then_some(true)
+    }
+
+    fn d_ljung_box_lags(&self, _: Era) -> Option<usize> {
+        self.emit_specification.then_some(10)
+    }
+
+    fn d_memory_multiples(&self, _: Era) -> Option<BTreeMap<String, u32>> {
+        let m: BTreeMap<String, u32> = self
+            .diagnostic_memories()
+            .into_iter()
+            .filter(|(_, _, on, given)| *on && given.is_none())
+            .map(|(key, _, _, _)| (key.to_string(), Self::memory_multiple_rule(key)))
+            .collect();
+        (!m.is_empty()).then_some(m)
+    }
+
+    fn d_ridge(&self, era: Era) -> Option<FloatOrList> {
+        let r = || FloatOrList::Float(Num(era.num("ridge", 1e-6)));
+        match &self.model {
+            ModelKind::EwRidge { evidence, .. } => (!evidence).then(r),
+            ModelKind::Huber { .. } | ModelKind::Quantile { .. } | ModelKind::Expectile { .. } => {
+                Some(r())
+            }
+            _ => None,
+        }
+    }
+
+    fn d_l2(&self, era: Era) -> Option<Num> {
+        matches!(self.model, ModelKind::Ftrl { .. }).then(|| Num(era.num("l2", 1.0)))
+    }
+
+    fn d_standardize(&self, _: Era) -> Option<bool> {
+        matches!(self.model, ModelKind::Ftrl { .. }).then_some(false)
+    }
+
+    fn d_shrinkage_target(&self, _: Era) -> Option<String> {
+        match &self.model {
+            ModelKind::EwCov {
+                shrinkage: Some(_),
+                shrinkage_target: None,
+                ..
+            }
+            | ModelKind::EwClass {
+                shrinkage: Some(_),
+                shrinkage_target: None,
+                ..
+            } => Some("identity".into()),
+            _ => None,
+        }
+    }
+
+    /// `1 / k` for a kernel other than the linear one, which takes none.
+    fn d_gamma(&self, _: Era) -> Option<Num> {
+        match &self.model {
+            ModelKind::Krls(k) if k.kernel.as_deref() != Some("linear") => {
+                Some(Num(1.0 / self.k().max(1) as f64))
+            }
+            _ => None,
+        }
+    }
+
+    fn d_reg_covar(&self, era: Era) -> Option<Num> {
+        matches!(self.model, ModelKind::Gmm(_)).then(|| Num(era.num("reg_covar", 1e-6)))
+    }
+
+    /// The UCB and Thompson policies' exploration; epsilon-greedy takes
+    /// none.
+    fn d_alpha(&self, era: Era) -> Option<Num> {
+        match &self.model {
+            ModelKind::Bandit(b) if !super::is_epsilon_greedy(b) => {
+                Some(Num(era.num("alpha", 1.0)))
+            }
+            _ => None,
+        }
+    }
+
+    fn d_limits(&self) -> Option<BTreeMap<String, [f64; 2]>> {
+        let ModelKind::HalfSpaceTrees(h) = &self.model else {
+            return None;
+        };
+        let given = h.limits.as_ref();
+        let l: BTreeMap<String, [f64; 2]> = self
+            .features
+            .iter()
+            .filter(|f| given.is_none_or(|g| !g.contains_key(*f)))
+            .map(|f| (f.clone(), [0.0, 1.0]))
+            .collect();
+        (!l.is_empty()).then_some(l)
+    }
+
+    fn d_split_test(&self, _: Era) -> Option<String> {
+        matches!(self.model, ModelKind::HoeffdingTreeClassifier(_)).then(|| "hoeffding".into())
+    }
+
+    fn d_mean_precision_prior(&self, era: Era) -> Option<Num> {
+        matches!(self.model, ModelKind::Bocpd { .. })
+            .then(|| Num(era.num("mean_precision_prior", 1.0)))
+    }
+
+    fn d_prior_level(&self, _: Era) -> Option<String> {
+        matches!(self.model, ModelKind::Bocpd { .. }).then(|| "fixed".into())
+    }
+
+    // The readers: the spec's value, else its pin, else the code's default.
+
+    /// The settled-fraction gate, `0` (off) unless set
+    /// (docs/WARMUP-AND-CONVERGENCE.md §4.1.1).
+    pub fn min_settled_frac_or_default(&self) -> f64 {
+        self.min_settled_frac
+            .or_else(|| self.pins().and_then(|p| p.min_settled_frac))
+            .or_else(|| self.d_min_settled_frac(Era::Current))
+            .map_or(0.0, |v| v.0)
+    }
+
+    /// The noise gate: on `ewridge`, `sqrt(2)` unless set -- the estimation
+    /// variance no larger than the noise (§2), the gate that replaced its
+    /// `k + 1` floor -- and so on `ar` and `vector_ar`, whose fits are
+    /// `ewridge`'s and whose only other guard on the early rows is that the
+    /// fit is unique (PLAN 584, M12-5 and M13-14: a 3-row `ar` with three
+    /// coefficients predicted at an rmse of 242 against a noise of 1); on
+    /// every other model off, infinite, unless set: those keep their
+    /// `min_weight` defaults, and no default moves (docs/PLAN.md task 116,
+    /// D8).
+    pub fn max_error_inflation_or_default(&self) -> f64 {
+        self.max_error_inflation
+            .or_else(|| self.pins().and_then(|p| p.max_error_inflation))
+            .or_else(|| self.d_max_error_inflation(Era::Current))
+            .map_or(f64::INFINITY, |v| v.0)
+    }
+
+    // The diagnostics' defaults, each read here and nowhere else, so the
+    // stream that builds a diagnostic and `crate::defaults`, which the API
+    // snapshot pins them through, read one value (review 2026-10-06, AP1,
+    // DB4).
+
+    /// The drift detector's tolerance, `0.5` of the slot's residual std
+    /// unless set.
+    pub fn drift_delta_or_default(&self) -> f64 {
+        self.drift_delta
+            .or_else(|| self.pins().and_then(|p| p.drift_delta).map(|n| n.0))
+            .unwrap_or_else(|| code("drift_delta", 0.5))
+    }
+
+    /// The drift detector's threshold in `sigma` times clock units: `20`
+    /// unless set, which only a spec without a clock column can leave it
+    /// (task 168); under `drift_kind = "cusum"` Page's decision interval
+    /// `h`, `5` unless set (task 508).
+    pub fn drift_threshold_or_default(&self) -> f64 {
+        if let Some(t) = self
+            .drift_threshold
+            .as_ref()
+            .or_else(|| self.pins().and_then(|p| p.drift_threshold.as_ref()))
+        {
+            return t.value();
+        }
+        if self.drift_kind_or_default() == Some(DriftKind::Cusum) {
+            code("cusum_threshold", 5.0)
+        } else {
+            code("drift_threshold", 20.0)
+        }
+    }
+
+    /// The conformal step as given, or as pinned.
+    fn conformal_rate_given(&self) -> Option<ConformalRate> {
+        self.conformal_rate
+            .or_else(|| self.pins().and_then(|p| p.conformal_rate))
+    }
+
+    /// The conformal multiplier's step with nothing waiting, `0.05` unless
+    /// set (and under `"auto"`).
+    pub fn conformal_rate_or_default(&self) -> f64 {
+        self.conformal_rate_given().map_or_else(
+            || code("conformal_rate", ConformalRate::DEFAULT),
+            |r| r.base(),
+        )
+    }
+
+    /// Whether the conformal step reads the rows waiting for their labels
+    /// (`conformal_rate = "auto"`). Absent is the fixed 0.05, which a spec
+    /// saved before the builders wrote `"auto"` has (docs/PLAN.md task 603):
+    /// with nothing waiting the two are the same to the bit.
+    pub fn conformal_rate_auto(&self) -> bool {
+        self.conformal_rate_given().is_some_and(|r| r.is_auto())
+    }
+
+    /// The lag of `emit_autocorr`, `1` unless set.
+    pub fn resid_autocorr_lag_or_default(&self) -> usize {
+        self.resid_autocorr_lag
+            .or_else(|| self.pins().and_then(|p| p.resid_autocorr_lag))
+            .unwrap_or(1)
+    }
+
+    /// The sharpness of `emit_averaged`'s weights, `1` unless set.
+    pub fn average_eta_or_default(&self) -> f64 {
+        self.average_eta
+            .or_else(|| self.pins().and_then(|p| p.average_eta))
+            .map_or_else(|| code("average_eta", 1.0), |n| n.0)
+    }
+
+    /// The ridge of a model whose default is `1e-6`, as a grid.
+    pub(crate) fn ridge_or_default(&self, given: Option<&FloatOrList>) -> Vec<f64> {
+        given
+            .or_else(|| self.pins().and_then(|p| p.ridge.as_ref()))
+            .map_or_else(|| vec![code("ridge", 1e-6)], FloatOrList::to_vec)
+    }
+
+    /// The first of [`Self::ridge_or_default`], for a model of one ridge.
+    pub(crate) fn one_ridge_or_default(&self, given: Option<f64>) -> f64 {
+        given.unwrap_or_else(|| self.ridge_or_default(None)[0])
+    }
+
+    /// A pinned model default, by its reader: `ftrl`'s `l2`, `krls`'s
+    /// `gamma`, `gmm`'s `reg_covar`, the bandit's `alpha` and `bocpd`'s
+    /// `mean_precision_prior`.
+    pub(crate) fn pinned_num(&self, read: impl Fn(&Pinned) -> Option<Num>) -> Option<f64> {
+        self.pins().and_then(read).map(|n| n.0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Specs that between them reach every key.
+    const SPECS: [&str; 13] = [
+        r#"{"name": "a", "model": {"type": "ewridge"}, "targets": ["y"], "features": ["x0", "x1"], "half_life": 40.0, "emit_drift": true, "emit_autocorr": true, "conformal": 0.9, "emit_conformal_p": true, "emit_specification": true, "emit_arch_lm": true, "emit_white": true, "emit_calibration": true, "emit_breaks": true}"#,
+        r#"{"name": "b", "model": {"type": "rls"}, "targets": ["y"], "features": ["x0"], "clock": "t", "gap_cap": 5.0, "half_life": 40.0, "emit_drift": true, "drift_threshold": 9.0, "drift_kind": "cusum", "emit_conformal_p": true}"#,
+        r#"{"name": "c", "model": {"type": "rls"}, "targets": ["y"], "features": ["x0"], "emit_drift": true, "drift_kind": "adwin", "drift_options": {"delta": 0.01}}"#,
+        r#"{"name": "d", "model": {"type": "rls"}, "targets": ["y"], "features": ["x0"], "emit_drift": true, "drift_kind": "kswin"}"#,
+        r#"{"name": "e", "model": {"type": "ewridge", "ridge": [0.1, 1.0]}, "targets": ["y"], "features": ["x0", "x1"], "half_life": 40.0, "emit_averaged": true, "emit_drift": true, "drift_kind": "eddm"}"#,
+        r#"{"name": "f", "model": {"type": "ftrl"}, "targets": ["y"], "features": ["x0", "x1"], "half_life": 40.0, "emit_drift": true, "drift_kind": "cusum"}"#,
+        r#"{"name": "g", "model": {"type": "krls"}, "targets": ["y"], "features": ["x0", "x1", "x2"]}"#,
+        r#"{"name": "h", "model": {"type": "gmm", "n_components": 2}, "features": ["x0", "x1"], "half_life": 100.0, "emit_drift": true, "drift_kind": "ddm"}"#,
+        r#"{"name": "i", "model": {"type": "bandit", "arms": ["a", "b"], "policy": "linucb"}, "targets": ["y", "arm"], "features": ["x0"], "half_life": 20.0}"#,
+        r#"{"name": "j", "model": {"type": "half_space_trees", "limits": {"x0": [-1.0, 1.0]}}, "targets": ["x0"], "features": ["x0", "x1"]}"#,
+        r#"{"name": "k", "model": {"type": "bocpd"}, "targets": ["x0"], "features": ["x0", "x1"]}"#,
+        r#"{"name": "l", "model": {"type": "hoeffding_tree_classifier", "classes": ["a", "b"]}, "targets": ["y"], "features": ["x0"], "half_life": 50.0}"#,
+        r#"{"name": "m", "model": {"type": "ew_cov", "stats": ["cov", "shrinkage"], "shrinkage": "ledoit_wolf"}, "features": ["x0", "x1"], "half_life": 50.0}"#,
+    ];
+
+    /// The values a state saved before schema 74 is given at its load are
+    /// 2.1.0's, frozen: a default whose rule a later change moves must keep
+    /// its old rule for [`Era::Released`].
+    #[test]
+    fn released_defaults_are_frozen() {
+        let mut seen = std::collections::BTreeSet::new();
+        let got: Vec<String> = SPECS
+            .iter()
+            .map(|text| {
+                let mut s: Spec = serde_json::from_str(text).unwrap();
+                s.pin(Era::Released);
+                let v = serde_json::to_value(s.pins().cloned().unwrap_or_default()).unwrap();
+                seen.extend(v.as_object().unwrap().keys().cloned());
+                format!("{}: {v}", s.name)
+            })
+            .collect();
+        if std::env::var_os("PRINT_RELEASED_DEFAULTS").is_some() {
+            println!("{}", got.join("\n"));
+        }
+        assert_eq!(got.join("\n"), RELEASED.trim());
+        let all: std::collections::BTreeSet<String> =
+            PINNED_KEYS.iter().map(ToString::to_string).collect();
+        assert_eq!(seen, all, "a key no spec here reaches");
+        // And today's code resolves the same.
+        for text in SPECS {
+            let mut a: Spec = serde_json::from_str(text).unwrap();
+            let mut b = a.clone();
+            a.pin(Era::Released);
+            b.pin(Era::Current);
+            assert_eq!(a.pinned, b.pinned, "{text}");
+        }
+    }
+
+    const RELEASED: &str = r#"
+a: {"arch_lm_lags":10,"conformal_p_window_rows":400,"conformal_rate":0.05,"drift_delta":0.5,"drift_kind":"page_hinkley","drift_threshold":20.0,"ljung_box_lags":10,"max_error_inflation":1.4142135623730951,"memory_multiples":{"breaks_half_life":1,"calibration_half_life":4,"specification_half_life":1},"min_settled_frac":0.0,"resid_autocorr_lag":1,"ridge":1e-6,"white_interaction_terms":true}
+b: {"conformal_p_window_span":400.0,"drift_delta":0.5,"max_error_inflation":"inf","min_settled_frac":0.0}
+c: {"drift_options":{"grace_period":10,"max_buckets":5,"max_width":1000000,"min_window_length":5,"range":"window","restart":true,"scan_every_rows":32},"max_error_inflation":"inf","min_settled_frac":0.0}
+d: {"drift_options":{"alpha":0.005,"restart":true,"seed":0,"stat_size":30,"window_rows":100},"max_error_inflation":"inf","min_settled_frac":0.0}
+e: {"average_eta":1.0,"drift_options":{"beta":0.9,"warm_start":30},"max_error_inflation":1.4142135623730951,"min_settled_frac":0.0}
+f: {"drift_delta":0.5,"drift_threshold":5.0,"l2":1.0,"max_error_inflation":"inf","min_settled_frac":0.0,"standardize":false}
+g: {"gamma":0.3333333333333333,"max_error_inflation":"inf","min_settled_frac":0.0}
+h: {"drift_options":{"drift_sigmas":3.0,"warm_start":30},"max_error_inflation":"inf","min_settled_frac":0.0,"reg_covar":1e-6}
+i: {"alpha":1.0,"max_error_inflation":"inf","min_settled_frac":0.0}
+j: {"limits":{"x1":[0.0,1.0]},"max_error_inflation":"inf","min_settled_frac":0.0}
+k: {"max_error_inflation":"inf","mean_precision_prior":1.0,"min_settled_frac":0.0,"prior_level":"fixed"}
+l: {"max_error_inflation":"inf","min_settled_frac":0.0,"split_test":"hoeffding"}
+m: {"max_error_inflation":"inf","min_settled_frac":0.0,"shrinkage_target":"identity"}
+"#;
+
+    #[test]
+    fn every_key_is_listed() {
+        let all = Pinned {
+            min_settled_frac: Some(Num(0.0)),
+            max_error_inflation: Some(Num(2.0)),
+            drift_kind: Some(String::new()),
+            drift_delta: Some(Num(0.5)),
+            drift_threshold: Some(Span::Units(1.0)),
+            drift_options: Some(DriftOptions::default()),
+            conformal_rate: Some(ConformalRate::Auto),
+            conformal_p_window_rows: Some(1),
+            conformal_p_window_span: Some(Num(1.0)),
+            resid_autocorr_lag: Some(1),
+            average_eta: Some(Num(1.0)),
+            arch_lm_lags: Some(1),
+            white_interaction_terms: Some(true),
+            ljung_box_lags: Some(1),
+            memory_multiples: Some(BTreeMap::new()),
+            ridge: Some(FloatOrList::Float(Num(1.0))),
+            l2: Some(Num(1.0)),
+            standardize: Some(false),
+            shrinkage_target: Some(String::new()),
+            gamma: Some(Num(1.0)),
+            reg_covar: Some(Num(1.0)),
+            alpha: Some(Num(1.0)),
+            limits: Some(BTreeMap::new()),
+            split_test: Some(String::new()),
+            mean_precision_prior: Some(Num(1.0)),
+            prior_level: Some(String::new()),
+        };
+        let v = serde_json::to_value(&all).unwrap();
+        let keys: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();
+        let mut listed = PINNED_KEYS.to_vec();
+        listed.sort_unstable();
+        assert_eq!(keys, listed);
+    }
+}

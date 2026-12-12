@@ -177,7 +177,7 @@ pub fn expectile_cfg(
             *expectile,
             // The ridge the features' moments are kept for: none in raw units.
             if standardize.unwrap_or(true) {
-                ridge.unwrap_or(1e-6)
+                spec.one_ridge_or_default(*ridge)
             } else {
                 0.0
             },
@@ -188,7 +188,7 @@ pub fn expectile_cfg(
         fit_intercept: spec.fit_intercept,
         decay,
         expectile: *expectile,
-        ridge: ridge.unwrap_or(1e-6),
+        ridge: spec.one_ridge_or_default(*ridge),
         min_weight: spec.min_periods_or_default(),
         refit_rows: refit_rows.unwrap_or(0),
         refit_clock: refit_span.as_ref().map(Span::value),
@@ -1099,7 +1099,9 @@ pub fn bocpd_cfg(spec: &Spec) -> Result<BocpdCfg, String> {
         hazard_from_row: hazard_col.is_some(),
         emission,
         prior_mean: mean_prior.clone(),
-        prior_kappa: mean_precision_prior.unwrap_or(1.0),
+        prior_kappa: mean_precision_prior
+            .or_else(|| spec.pinned_num(|p| p.mean_precision_prior))
+            .unwrap_or(1.0),
         prior_nu: *degrees_of_freedom_prior,
         prior_scale: covariance_prior.clone(),
         robust_beta: robust_beta.unwrap_or(0.0),
@@ -1848,7 +1850,7 @@ pub fn huber_model(spec: &Spec, decay: Decay) -> Result<AnyModel, String> {
         loss: RobustLoss::Huber {
             delta: huber_delta.map_or(norm.default_delta(), |n| n.0),
         },
-        ridge: ridge.unwrap_or(1e-6),
+        ridge: spec.one_ridge_or_default(*ridge),
         standardize: *standardize,
         min_weight: spec.min_periods_or_default(),
         solve_every: solve_every
@@ -1956,7 +1958,7 @@ pub fn quantile_model(spec: &Spec, decay: Decay) -> Result<AnyModel, String> {
         fit_intercept: spec.fit_intercept,
         decay,
         loss: RobustLoss::Quantile { tau: *quantile },
-        ridge: ridge.unwrap_or(1e-6),
+        ridge: spec.one_ridge_or_default(*ridge),
         standardize: *standardize,
         min_weight: spec.min_periods_or_default(),
         solve_every: solve_every
@@ -2341,7 +2343,10 @@ pub fn gmm_cfg(spec: &Spec, decay: Decay) -> Result<rheon_core::GmmCfg, String> 
         }
     };
     let mut cfg = rheon_core::GmmCfg::new(spec.k(), g.n_components, covariance);
-    cfg.reg_covar = g.reg_covar.unwrap_or(cfg.reg_covar);
+    cfg.reg_covar = g
+        .reg_covar
+        .or_else(|| spec.pinned_num(|p| p.reg_covar))
+        .unwrap_or(cfg.reg_covar);
     cfg.delta_bic = g.delta_bic.unwrap_or(cfg.delta_bic);
     cfg.n_init = g.n_init.unwrap_or(cfg.n_init);
     cfg.seed = g.seed.unwrap_or(cfg.seed);

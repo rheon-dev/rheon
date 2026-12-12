@@ -45,6 +45,8 @@ mod clock;
 pub use clock::*;
 mod drift;
 pub use drift::*;
+pub(crate) mod pinned;
+pub use pinned::{PINNED_KEYS, Pinned};
 mod label_clock;
 pub(crate) use clock::{ClockPolicy, clock_cfg_of};
 pub use label_clock::*;
@@ -603,9 +605,9 @@ pub enum ModelKind {
         /// Run FTRL on the features standardized against their running
         /// moments, so that `l1` zeroes a coefficient in units of its
         /// feature's spread (docs/PLAN.md task 569). Default false: the
-        /// features as they stand, as `ewridge`'s.
+        /// features as they stand, as `ewridge`'s (pinned, `spec/pinned.rs`).
         #[serde(default)]
-        standardize: bool,
+        standardize: Option<bool>,
     },
     /// EW moments of the feature columns, no regression (docs/PLAN.md §4.7).
     /// `targets` is ignored; every column of interest goes in `features`.
@@ -3199,6 +3201,11 @@ pub struct Spec {
     /// at the same point -- which is the one thing the closed row promises.
     #[serde(default)]
     pub group_close: Option<String>,
+    /// The defaults this spec resolved to when its bank was built, written
+    /// by the bank and saved with it, so that a default a later release
+    /// moves moves new banks only ([`Pinned`]). Skipped when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pinned: Option<Box<Pinned>>,
 }
 
 impl Spec {
@@ -3248,6 +3255,7 @@ impl Spec {
         if self.held_overflow.as_deref() == Some("refuse") {
             self.held_overflow = None;
         }
+        self.pin_defaults();
     }
 
     /// Does this spec close a group when its `session` value changes
@@ -3688,83 +3696,6 @@ impl Spec {
         self.min_periods_per_target()
             .into_iter()
             .fold(f64::INFINITY, f64::min)
-    }
-
-    /// The settled-fraction gate, `0` (off) unless set
-    /// (docs/WARMUP-AND-CONVERGENCE.md §4.1.1).
-    pub fn min_settled_frac_or_default(&self) -> f64 {
-        self.min_settled_frac.map_or(0.0, |v| v.0)
-    }
-
-    /// The noise gate: on `ewridge`, `sqrt(2)` unless set -- the estimation
-    /// variance no larger than the noise (§2), the gate that replaced its
-    /// `k + 1` floor -- and so on `ar` and `vector_ar`, whose fits are
-    /// `ewridge`'s and whose only other guard on the early rows is that the
-    /// fit is unique (PLAN 584, M12-5 and M13-14: a 3-row `ar` with three
-    /// coefficients predicted at an rmse of 242 against a noise of 1); on
-    /// every other model off, infinite, unless set: those keep their
-    /// `min_weight` defaults, and no default moves (docs/PLAN.md task 116,
-    /// D8).
-    pub fn max_error_inflation_or_default(&self) -> f64 {
-        let default = match self.model {
-            // `hawkes` likewise: its fit is a least-squares solve, and the
-            // events it rests on, against its parameters, are the gate.
-            ModelKind::EwRidge { .. }
-            | ModelKind::Ar { .. }
-            | ModelKind::VectorAr(_)
-            | ModelKind::Hawkes { .. } => 2f64.sqrt(),
-            _ => f64::INFINITY,
-        };
-        self.max_error_inflation.map_or(default, |v| v.0)
-    }
-
-    // The diagnostics' defaults, each read here and nowhere else, so the
-    // stream that builds a diagnostic and `crate::defaults`, which the API
-    // snapshot pins them through, read one value (review 2026-10-06, AP1,
-    // DB4).
-
-    /// The drift detector's tolerance, `0.5` of the slot's residual std
-    /// unless set.
-    pub fn drift_delta_or_default(&self) -> f64 {
-        self.drift_delta.unwrap_or(0.5)
-    }
-
-    /// The drift detector's threshold in `sigma` times clock units: `20`
-    /// unless set, which only a spec without a clock column can leave it
-    /// (task 168); under `drift_kind = "cusum"` Page's decision interval
-    /// `h`, `5` unless set (task 508).
-    pub fn drift_threshold_or_default(&self) -> f64 {
-        let default = if self.drift_kind_or_default() == Some(DriftKind::Cusum) {
-            5.0
-        } else {
-            20.0
-        };
-        self.drift_threshold.as_ref().map_or(default, Span::value)
-    }
-
-    /// The conformal multiplier's step with nothing waiting, `0.05` unless
-    /// set (and under `"auto"`).
-    pub fn conformal_rate_or_default(&self) -> f64 {
-        self.conformal_rate
-            .map_or(ConformalRate::DEFAULT, |r| r.base())
-    }
-
-    /// Whether the conformal step reads the rows waiting for their labels
-    /// (`conformal_rate = "auto"`). Absent is the fixed 0.05, which a spec
-    /// saved before the builders wrote `"auto"` has (docs/PLAN.md task 603):
-    /// with nothing waiting the two are the same to the bit.
-    pub fn conformal_rate_auto(&self) -> bool {
-        self.conformal_rate.is_some_and(|r| r.is_auto())
-    }
-
-    /// The lag of `emit_autocorr`, `1` unless set.
-    pub fn resid_autocorr_lag_or_default(&self) -> usize {
-        self.resid_autocorr_lag.unwrap_or(1)
-    }
-
-    /// The sharpness of `emit_averaged`'s weights, `1` unless set.
-    pub fn average_eta_or_default(&self) -> f64 {
-        self.average_eta.map_or(1.0, |n| n.0)
     }
 
     /// Whether any of this spec's model instances forgets: a finite

@@ -3418,7 +3418,7 @@ def ftrl(
         "l2": l2,
         "strict_binary": strict_binary,
         "loss": loss,
-        "standardize": standardize,
+        "standardize": standardize or None,
     }
     return _common(name, model, targets=targets, features=features, **common)
 

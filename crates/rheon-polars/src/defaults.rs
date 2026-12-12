@@ -233,7 +233,7 @@ fn stream_settings(spec: &Spec, stream: &Stream, model: &AnyModel) -> Value {
         .and_then(|d| d.first().map(|(_, d)| *d))
         .unwrap_or(rheon_core::Decay::Halflife(f64::INFINITY));
     for (key, _, _, memory) in spec.diagnostic_memories() {
-        let shown = match spec.diagnostic_decay_of(memory, decay, Spec::memory_multiple(key)) {
+        let shown = match spec.diagnostic_decay_of(memory, decay, spec.memory_multiple(key)) {
             rheon_core::Decay::Halflife(h) => number(h),
             rheon_core::Decay::Lam(l) => json!({ "lam": number(l) }),
         };

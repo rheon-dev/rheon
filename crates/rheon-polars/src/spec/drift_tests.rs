@@ -341,6 +341,13 @@ fn each_kind_builds_its_detector() {
 fn a_spec_without_a_kind_writes_neither_key() {
     let mut s = spec("");
     s.check().unwrap();
+    // The detector the bank resolved is pinned beside the spec's own keys
+    // (`spec/pinned.rs`), not among them.
+    assert_eq!(
+        s.pinned.as_ref().and_then(|p| p.drift_kind.as_deref()),
+        Some("page_hinkley")
+    );
+    s.pinned = None;
     let text = serde_json::to_string(&s).unwrap();
     assert!(
         !text.contains("drift_kind") && !text.contains("drift_options"),

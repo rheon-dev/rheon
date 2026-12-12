@@ -1102,10 +1102,22 @@ impl PyModelBank {
         Ok(this.inner.specs().iter().map(|s| s.name.clone()).collect())
     }
 
-    /// The specs as JSON, so a loaded bank can show them as dicts again.
+    /// The specs as JSON, so a loaded bank can show them as dicts again: as
+    /// their writer gave them, without the defaults the bank pinned beside
+    /// them (`Spec::pinned`), which the state file keeps.
     fn specs_json(slf: &Bound<'_, Self>) -> PyResult<String> {
         let this = slf.try_borrow().map_err(|_| busy("specs_json"))?;
-        serde_json::to_string(this.inner.specs()).map_err(|e| PyValueError::new_err(e.to_string()))
+        let given: Vec<Spec> = this
+            .inner
+            .specs()
+            .iter()
+            .map(|s| {
+                let mut s = s.clone();
+                s.pinned = None;
+                s
+            })
+            .collect();
+        serde_json::to_string(&given).map_err(|e| PyValueError::new_err(e.to_string()))
     }
 
     /// The groups these specs hold state for (`Bank::groups_table`), one row

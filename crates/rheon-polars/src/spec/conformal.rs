@@ -148,9 +148,17 @@ impl Spec {
     /// decay the default is a clock window instead
     /// ([`Self::conformal_p_default_span`]).
     pub fn conformal_p_window_rows_or_default(&self) -> usize {
-        if let Some(w) = self.conformal_p_window_rows {
+        if let Some(w) = self
+            .conformal_p_window_rows
+            .or_else(|| self.pins().and_then(|p| p.conformal_p_window_rows))
+        {
             return w;
         }
+        self.conformal_p_window_rows_rule()
+    }
+
+    /// [`Self::conformal_p_window_rows_or_default`]'s rule, given nothing.
+    pub(crate) fn conformal_p_window_rows_rule(&self) -> usize {
         let cap = self.conformal_p_per_ring_cap();
         if self.clock.is_some() {
             return default_conformal_p_window_rows_for_grid(None, cap);
@@ -170,6 +178,16 @@ impl Spec {
     /// hour of scores at one row rate and a month at another. `None`
     /// elsewhere.
     pub fn conformal_p_default_span(&self) -> Option<f64> {
+        let rule = self.conformal_p_span_rule()?;
+        Some(
+            self.pins()
+                .and_then(|p| p.conformal_p_window_span)
+                .map_or(rule, |n| n.0),
+        )
+    }
+
+    /// [`Self::conformal_p_default_span`]'s rule.
+    pub(crate) fn conformal_p_span_rule(&self) -> Option<f64> {
         if !self.emit_conformal_p
             || self.clock.is_none()
             || self.conformal_p_window_size.is_some()

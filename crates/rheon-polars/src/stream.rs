@@ -147,12 +147,9 @@ pub fn combos(spec: &Spec) -> Vec<Combo> {
             evidence,
             ..
         } => {
-            let nr = ridge.as_ref().map(|r| r.to_vec().len()).unwrap_or(1);
             let nf = feature_sets.as_ref().map(|f| f.len()).unwrap_or(0).max(1);
-            let ridges = ridge
-                .as_ref()
-                .map(FloatOrList::to_vec)
-                .unwrap_or(vec![1e-6]);
+            let ridges = spec.ridge_or_default(ridge.as_ref());
+            let nr = ridges.len();
             let fs_names: Vec<String> = feature_sets
                 .as_ref()
                 .map(|f| f.iter().map(|(n, _)| n.clone()).collect())

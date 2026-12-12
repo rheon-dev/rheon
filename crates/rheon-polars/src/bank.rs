@@ -5170,6 +5170,21 @@ impl Bank {
             check_format(file.format_version)?;
         }
         hazard_in_rows(&mut file.specs, found);
+        // A state saved before its specs held their defaults holds 2.1.0's
+        // (review 2026-12-11, BANK-04), and the caller's specs take the
+        // file's wherever they leave a setting out.
+        crate::spec::pinned::pin_released(&mut file.specs, found);
+        let aligned: Option<Vec<Spec>> = expected_specs.map(|e| {
+            if e.len() == file.specs.len() {
+                e.iter()
+                    .zip(&file.specs)
+                    .map(|(e, f)| e.aligned(f))
+                    .collect()
+            } else {
+                e.to_vec()
+            }
+        });
+        let expected_specs = aligned.as_deref();
         if let Some(exp) = expected_specs {
             // Both sides filled, since filling is what a bank does to its
             // specs before it runs them: a caller who wrote the spec in TOML
@@ -5177,10 +5192,12 @@ impl Bank {
             // `drift_action`, is handing over the same spec (E53) -- and a
             // file written before the filling existed carries the unfilled
             // form.
+            // And each pin spelled out, so a default written out is the
+            // default.
             let fill = |s: &Spec| {
                 let mut s = s.clone();
                 s.fill_defaults();
-                s
+                crate::spec::pinned::canonical(s)
             };
             // `shards` is a setting, not state (docs/PLAN.md task 126): the
             // count given here is the one the bank runs with, whatever the
@@ -5308,6 +5325,8 @@ impl Bank {
             .collect();
         let mut bank = Bank::built(specs)?;
         bank.notices.extend(kept_unused_budget);
+        bank.notices
+            .extend(bank.specs.iter().flat_map(Spec::moved_defaults));
         // What a new bank refuses, said once and carried on with: the state
         // loads and re-saves as it was written (rule 5, tier (a)).
         let spared: Vec<String> = new_bank::refusals(&bank.specs, &bank.derived)
@@ -5570,6 +5589,8 @@ use groups::{Groups, KeyRef, group_indices};
 
 #[cfg(test)]
 mod over_budget_tests;
+#[cfg(test)]
+mod pinned_tests;
 
 #[cfg(test)]
 mod envelope_tests;
