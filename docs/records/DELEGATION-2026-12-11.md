@@ -206,6 +206,45 @@ A slowdown counts only if it persists in both layouts.
   tables are in the branch's CHANGELOG entry for 666 and in the commit message. Report here; do
   not merge it.
 
+### 3.7 Overnight x86-64 performance work (added by the coordinator, 2026-12-11, late)
+
+The user: the x86 machine has all night, so give it all the x86 timing and performance analysis
+there is. Work down this list in order after 3.6; each item stands alone, so report each in §6 as
+it finishes. Method throughout: your 688 ABBA harness, default and 64-byte-aligned layouts, an
+identical-binary control, the load logged; a slowdown counts only if it persists in both layouts.
+Base for "before" is `c9c190be0` (your branch's base) unless an item says otherwise; "after" is
+`rheon/main` `2a57817cc`.
+
+1. **The wave merged since your base, against `c9c190be0`:**
+   - 596: `breaks`/`studentized` diagnostics on (`ewridge`, `rls`, `lasso` at k = 5, 20), the
+     new `z2s` path;
+   - `horizon_span` / `robust_se_span`: the diagnostics under a clock horizon (CUSUMs,
+     `break_wald`, RESET on the exact rings; `se_coef_hac` and BP on the 64 buckets), at k = 5, 20;
+   - `smooth_span` against `smooth_lag` on `kalman` and `hmm` (arm64: about 2x);
+   - 665: grouped banks at 100 and 1,000 groups, time and peak RSS (arm64: memory -45.7%);
+   - the bank with `seqtest` (CI's `bank_seqtest` case).
+2. **`bank_seqtest`'s untraced +1.7% instructions**, between `b64ac4f90` (2,383,037 at
+   `73ea0d613`) and `47f024631` (2,406,613). You are on Linux x86-64, where the budget is counted:
+   run the case under callgrind (`cargo test -p rheon-bench`, the Valgrind recipe in
+   `.github/workflows/budgets.yml`) at each merge in that range, find the commit, and name the
+   function. If the fix is clear, make it on its own branch `delegate/seqtest-icount` from
+   `rheon/main` (bit-identical outputs, `quick.sh --extended` and the lints); do not merge it.
+3. **x86 timings the CHANGELOG still owes** (each entry says "x86-64 is not timed yet" or
+   "x86-64/aligned timings owed"): the six entries from "A grouped bank takes a group's last row
+   with each empty output field" to "`holt` takes 4% fewer instructions a row"; `kalman`'s GLM
+   observation family (EKF, and UKF `scalar_index` against `merwe`, k = 20); row-only
+   `with_windows` calls; 639 `spectral` Lomb-Scargle anchored sums (windowed); `gmm` tied per-row
+   path; 602's `ewridge` update (arm64 +5.5%). For each, the entry's own before/after commits.
+4. **Profile `smooth_span`** (about 2x `smooth_lag` on arm64; its span lists are written every
+   row) with `perf` on x86: where the time goes, and a proposed speed-up with its expected gain.
+   A proposal only, written in §6; if you build it, on `delegate/smooth-span-speed`, unmerged.
+5. **If the coordinator pushes `delegate/breaks-factor`** (the breaks long-run factor fix,
+   schema 74) before you reach here: time it against `rheon/main` with breaks on, k = 5, 20,
+   with and without a clock horizon.
+
+Any fix you make goes on its own branch named above, from `rheon/main`, never on this branch's
+code and never merged. Timing only otherwise: no layout or default change.
+
 ## 4. What is not yours to decide
 
 As in the 2026-12-06 record, section 4:
