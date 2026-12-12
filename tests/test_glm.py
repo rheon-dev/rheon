@@ -403,10 +403,13 @@ def test_a_cap_of_1_after_the_refit_is_free_on_calm_rows_and_bounds_a_far_target
         assert np.array_equal(pred(frame), pred(frame, max_step=1.0), equal_nan=True), seed
         y[2000] = max(y[2000], mu[2000]) * 1000.0
         frame = frame.with_columns(pl.Series("y", y))
-        err = [
-            np.mean(np.abs(np.log(p[2001:2201] / mu[2001:2201])))
-            for p in (pred(frame), pred(frame, max_step=1.0))
-        ]
+        free, capped = pred(frame), pred(frame, max_step=1.0)
+        # The far target's Pearson residual raises the Gamma's dispersion,
+        # so the gate withholds some rows after it, the same rows whichever
+        # the step: under the Gamma's log link the information does not
+        # depend on the fit. The error is read over the rows served.
+        assert np.array_equal(np.isnan(free), np.isnan(capped)), seed
+        err = [np.nanmean(np.abs(np.log(p[2001:2201] / mu[2001:2201]))) for p in (free, capped)]
         # Under the Gamma the exact step (review 584, M8-10) already keeps the
         # far row's move under 1, so the cap has nothing to hold there.
         if family == "gamma":

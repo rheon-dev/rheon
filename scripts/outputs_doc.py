@@ -184,6 +184,10 @@ MEANING: dict[str, str] = {
         "the predictive standard deviation for `<t>` from empirical-Bayes evidence maximization, "
         "computed from the state **before** this row"
     ),
+    "se_eta_<t>": (
+        "the standard error of the linear predictor for `<t>` that `glm`'s gate reads at the "
+        "row, on the link's scale, computed from the state **before** this row"
+    ),
     "pred_<f>": "the predictive mean for feature `<f>` under the fitted model",
     "resid_<t>": "`y - pred` for `<t>`",
     "weight_sum": (
@@ -470,6 +474,7 @@ ALSO_NULL: dict[str, str] = {
     "smoothed_for_<t>": "on every row that completes no lag of `<t>`",
     "pred_<t>": WITHHELD,
     "pred_std_<t>": "where `pred_<t>` is",
+    "se_eta_<t>": "where `pred_<t>` is, and while the target's level waits",
     "pred_<f>": WITHHELD,
     "resid_<t>": (
         "while withheld; where the target is null; and on every row of a target that is a "
@@ -781,6 +786,7 @@ SWITCHED: dict[str, tuple[str, dict[str, object]]] = {
         {"smooth_lag": 5, "emit_smoothed_se": True, "emit_loglik": True, "emit_mahal": True},
     ),
     "krls": ("emit_n_atoms=True", {"emit_n_atoms": True}),
+    "glm": ("emit_se_eta=True", {"emit_se_eta": True}),
     "dependence": (
         'measures=["mi", "mi_mm", "spearman", "kendall", "xi"], window_rows=50',
         {
@@ -905,9 +911,13 @@ SHARED_FIELDS: list[tuple[str, str, str]] = [
         "`glm` with no refit whose target's level its rows do not yet identify: the targets' "
         "mean, on the log scale (the log-odds for the binomial), has a standard error above "
         "1/4, as while every target so far is 0; or a standardized `glm` under the log or logit "
-        "link at a row whose linear-index variance `ρ · x̃'(G + P)⁻¹ x̃` exceeds 1 (such as an "
-        "early row far outside the feature spread seen so far or a first move of a constant "
-        "feature; the row still teaches it). "
+        "link at a row where the error of its linear predictor, read as `φ s²` with `s² = ρ "
+        "x̃'A x̃ + (1 − ρ) x̃'APA x̃` (`A = (G + P)⁻¹`, the penalty's prior whole under decay; `φ` "
+        "1 for the Poisson and the binomial; for the Gamma and the Tweedie the family's estimate "
+        "from the rows' unit deviances at its 95% upper bound, over a floor of Pearson's), "
+        "exceeds 1, or that moves a "
+        "feature with no spread over the target's rows (such as an early row far outside the "
+        "feature spread seen so far; the row still teaches it). "
         "`scale_ratio_moved` is a `corrchange` span past its critical value whose two columns' "
         "scale ratio moved inside it, so its `flag` is null. `not_separated` is a `pca` component "
         "the data does not yet tell apart from a neighbor: the test of the equality of their two "
@@ -1010,6 +1020,12 @@ OPTIONAL: list[tuple[str, str]] = [
         "`emit_target_weight`, every model's with a target: `weight_sum_<t>`, the weight `<t>`'s"
         " `min_weight` reads, beside `weight_sum`",
         "[Warm-up gates](MODELS.md#warm-up-gates)",
+    ),
+    (
+        "`emit_se_eta`, `glm`'s: `se_eta_<t>`, the standard error of the linear predictor its "
+        "gate reads at the row and holds to `max_se`",
+        "[`glm`'s table](#glm), and its "
+        "[entry](models/regression.md#glm--generalized-linear-models-poisson-gamma-binomial-tweedie)",
     ),
     (
         "`emit_huber_scale`, `huber`'s: `huber_scale_<t>`, the scale each row's cut is drawn in",
@@ -1423,6 +1439,7 @@ def stem(
     for t in targets:
         for pre in (
             "pred_std",
+            "se_eta",
             "pred",
             "resid",
             "huber_scale",

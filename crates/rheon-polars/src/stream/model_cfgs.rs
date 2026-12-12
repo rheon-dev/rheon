@@ -2215,6 +2215,9 @@ pub fn glm_cfg(spec: &Spec) -> Result<rheon_core::GlmCfg, String> {
         standardize,
         solve_every,
         max_rows_between_solves,
+        dispersion_confidence,
+        max_se,
+        emit_se_eta,
         ..
     } = &spec.model
     else {
@@ -2280,6 +2283,10 @@ pub fn glm_cfg(spec: &Spec) -> Result<rheon_core::GlmCfg, String> {
         standardize: *standardize,
         solve_every: solve_every.as_ref().map(solve_every_of),
         max_rows_between_solves: *max_rows_between_solves,
+        dispersion_confidence: dispersion_confidence
+            .unwrap_or(rheon_core::DEFAULT_GLM_DISPERSION_CONFIDENCE),
+        max_se: max_se.map_or(rheon_core::DEFAULT_GLM_MAX_SE, |n| n.0),
+        emit_se_eta: *emit_se_eta,
     })
 }
 

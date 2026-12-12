@@ -5495,7 +5495,8 @@ fn run_instance(
                         inst.o_lam[i * n_rows + ri] = if shown { b } else { f64::NAN };
                     }
                 }
-                Some(rheon_core::Extra::EwRidge { pred_std: v }) => {
+                Some(rheon_core::Extra::EwRidge { pred_std: v })
+                | Some(rheon_core::Extra::Glm { se_eta: v }) => {
                     for (slot, &s) in v.iter().enumerate() {
                         let shown = step.pred.get(slot).is_some_and(|p| p.is_finite());
                         inst.o_lam[slot * n_rows + ri] = if shown { s } else { f64::NAN };

@@ -173,9 +173,14 @@ def test_a_feature_with_no_spread_yet_takes_the_unit_penalty(varies_from):
     late = design("poisson", 600, 4).with_columns(
         x1=pl.Series(np.concatenate([np.full(300, 3.0), 3.0 + np.linspace(-1, 1, 300)]))
     )
-    out = rp.ModelBank([spec("poisson", True, refit_rows=0)]).fit_predict(late)
-    pred = out.select("m").unnest("m")["pred_y"].to_numpy()
-    assert np.isfinite(pred[50:]).all()
+    out = rp.ModelBank([spec("poisson", True, refit_rows=0)]).fit_predict(late).select("m")
+    got = out.unnest("m")
+    pred = got["pred_y"].to_numpy()
+    # The feature's first move off its one value is withheld: with no spread
+    # it has no scale, so no ridge identifies a departure from it. The next
+    # row it has a spread, and the one pass serves from there on.
+    assert got["withheld_reason"][300] == "not_identified"
+    assert np.isfinite(np.delete(pred[50:], 250)).all()
 
 
 def test_the_builders_default_is_true_and_none_leaves_the_key_out():

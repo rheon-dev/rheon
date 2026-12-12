@@ -568,7 +568,17 @@ fn error_inflation_matches_oracle_across_families_and_edge_cases() {
             && let Some(wf) = fam_obj.fisher_weight(eta)
         {
             let rho = m.decay_share_now(0);
-            let want_row = (1.0 + wf * rho * oracle_q(&m, 0, &qx)).sqrt();
+            // `s² = ρ q + (1 − ρ) a'P a`, `a = (G + P)⁻¹x̃`, by the oracle's LU.
+            let (a_mat, _, p_eff) = oracle_matrix_and_pen(&m, 0);
+            let a_vec = crate::oracle::solve(&a_mat, &[1.0, qx[0], qx[1]]);
+            let prior: f64 = p_eff
+                .iter()
+                .zip(&a_vec)
+                .skip(1)
+                .map(|(p, a)| p * a * a)
+                .sum();
+            let q = oracle_q(&m, 0, &qx);
+            let want_row = (1.0 + wf * (rho * q + (1.0 - rho) * prior)).sqrt();
             assert!(
                 (buf[0] - want_row).abs() / want_row < 1e-11,
                 "{fam:?}/{link:?}/hl={hl}: row got={} want={want_row}",
@@ -678,10 +688,20 @@ fn multi_target_sparse_target_se_gate_and_l_cache_are_independent() {
                 assert_eq!(im[1].to_bits(), is[0].to_bits());
             }
         }
-        // Out-of-support `x = 1.8` is withheld for sparse `y1` while in-support
-        // `x = 0.85` is served; dense `y0` serves both.
-        let out_step = multi.predict_reported(&[1.8], &[None, None], 1.0);
-        assert!(out_step.pred[0].is_finite());
+        // Far out of `y1`'s support (`x = 100`) is withheld for sparse `y1` while
+        // in-support `x = 0.85` is served; dense `y0` serves both near ones. The read is
+        // the estimated dispersion times `s²`, which a nearer query (1.8)
+        // passes where `y1`'s rows lie close to their fit; the solo twin
+        // decides each alike.
+        for far in [1.8, 3.0, 100.0] {
+            let gated = multi.linear_predictor_var(1, &[far]).unwrap() > LINEAR_PRED_VAR_CUT;
+            let out_step = multi.predict_reported(&[far], &[None, None], 1.0);
+            let solo_step = solo.predict_reported(&[far], &[None], 1.0);
+            assert!(far > 10.0 || out_step.pred[0].is_finite());
+            assert_eq!(out_step.pred[1].is_nan(), gated, "hl={hl} x={far}");
+            assert_eq!(solo_step.pred[0].is_nan(), gated, "hl={hl} x={far}");
+        }
+        let out_step = multi.predict_reported(&[100.0], &[None, None], 1.0);
         assert!(out_step.pred[1].is_nan());
         assert_eq!(out_step.withheld, crate::Reason::NotIdentified);
         let in_step = multi.predict_reported(&[0.85], &[None, None], 1.0);

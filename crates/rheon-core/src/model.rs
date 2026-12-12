@@ -166,6 +166,11 @@ pub enum Extra {
     /// prediction, read before the row; NaN where the prediction is withheld
     /// or the leaf's sketch is still empty.
     LeafInterval { values: Vec<f64> },
+    /// `glm` with `emit_se_eta`: per target, the standard error of the
+    /// linear predictor the gate reads at the row, before the row is
+    /// learned; NaN where the prediction is withheld or not served under the
+    /// gate.
+    Glm { se_eta: Vec<f64> },
 }
 
 /// The coefficients' sampling variances ([`OnlineModel::coef_variance`]),
@@ -866,6 +871,7 @@ fn reports_nothing(mut s: Step) -> Step {
         | Some(Extra::LeafInterval { values }) => values.fill(f64::NAN),
         Some(Extra::Krls { n_atoms }) => *n_atoms = f64::NAN,
         Some(Extra::EwRidge { pred_std }) => pred_std.fill(f64::NAN),
+        Some(Extra::Glm { se_eta }) => se_eta.fill(f64::NAN),
         None => {}
     }
     s
