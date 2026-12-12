@@ -196,6 +196,16 @@ and against `c9c190be0`'s parent of each change, using your 688 harness method:
 
 A slowdown counts only if it persists in both layouts.
 
+**Added by the coordinator, 2026-12-11 (evening): one more x86 item, before it merges.**
+- `dot_aug`'s eight-slope main loop, branch `delegate/pa-666-probe` (commit 9b2624ade, on
+  rheon/main 889d81209). On arm64, 666's four-slope loop made `pa` 3-6% slower (in both layouts
+  and a native probe); this rewrite makes it level or faster there, with outputs bit-identical.
+  `dot_aug` is shared by `ewridge`, `ar`, `rls`, `glm`, `lasso`, `huber`, `quantile`,
+  `expectile`, `vector_ar` and `pa`, so time it on x86-64 against 889d81209, both layouts:
+  `pa` k = 20/100/200, `ewridge` k = 20/100, `lasso` p10 k100. The arm64 method, harness and
+  tables are in the branch's CHANGELOG entry for 666 and in the commit message. Report here; do
+  not merge it.
+
 ## 4. What is not yours to decide
 
 As in the 2026-12-06 record, section 4:
