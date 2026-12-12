@@ -298,10 +298,12 @@ def regimes(
         boundary, rising to 1 across it.
     ``truth_blocks``
         Per block: ``block``, ``state``, ``n_rows``, and ``corr``, the block's
-        true correlation matrix as ``vech``, its upper triangle with the
-        diagonal, row by row. That matrix is the mean over the block's rows of
-        the states' matrices, before ``cycle_profile`` mixes them toward the
-        identity.
+        innovation correlation matrix as ``vech``, its upper triangle with the
+        diagonal, row by row: the correlation of the shocks ``eps`` that
+        drive the series, which is the return correlation only where the
+        series' ``phi`` are equal (Notes). That matrix is the mean over the
+        block's rows of the states' matrices, before ``cycle_profile`` mixes
+        them toward the identity.
 
     .. rubric:: Raises
 

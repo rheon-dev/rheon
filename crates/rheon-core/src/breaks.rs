@@ -16,7 +16,9 @@
 //! Run once with no ridge, `v` is Brown, Durbin and Evans' (1975) recursive
 //! residual, `N(0, σ²)` under a constant relationship, and `s` is their
 //! spread so far, so `v / s` is Student's `t` at the spread's Kish size `ν`
-//! and `z` is exactly `N(0, 1)` from the first row with a spread
+//! and `z` is `N(0, 1)` from the first row with a spread where the weights
+//! are equal, as while the memory fills, and conservative under a short
+//! memory, by up to 0.7 points at 5% at a half-life of 2
 //! ([`t_as_normal`]; `v / s` read as a normal has variance `ν / (ν − 2)`,
 //! which under a memory never reaches 1). A model with no per-row
 //! estimation variance (every one but `ewridge`, `rls` and `kalman`) stands
@@ -66,35 +68,27 @@
 //!
 //! **Under a horizon** (task 232 (3); review round 6, A-4) a target that
 //! looks ahead `h` rows leaves residuals that share their shocks over `h − 1`
-//! rows, and the sums' variance is the long-run one. Each denominator takes
-//! Newey and West's (1987) Bartlett-weighted lag products of the terms it
-//! sums, over `L = 2h` lags of the studentized residuals scored before the
-//! row:
+//! rows, and the sums' variance is the long-run one, `f` times the plain one.
+//! `f` is read over `L = 2h` lags of the studentized residuals scored before
+//! the row, as a ratio of Bartlett-weighted lag products to the same terms'
+//! own lag 0, of the terms less their least squares on a level and the
+//! CUSUM's weights, divided by the exact mean `φ` of that ratio on
+//! independent terms, and kept at four times the memory (the [`factor`]
+//! module has the recursion and its reasons):
 //!
 //! ```text
-//! P1_l = Σ ω_t ω_{t−l} z_t z_{t−l}             P2_l = the same of z² − 1
-//! G1   = Σ (ω_t z_t)²                         the empirical lag 0
-//! cusum    = Z1 / sqrt(r (S2 + 2 Σ_l (1 − l/(L+1)) P1_l))
-//! cusum_sq = (Z2 − S1) / sqrt(r₂ ((m4 − 1) S2 + 2 Σ_l (1 − l/(L+1)) P2_l))
+//! f        = (1 + 2 Be / Ge) / φ
+//! cusum    = Z1 / sqrt(r · f · S2),   read through Student's t at ν
+//! cusum_sq = (Z2 − S1) / sqrt(r₂ · f₂ · (β* − 1) · S2),   f₂ the factor of z² − 1
 //! ```
 //!
-//! The CUSUM's lag 0 is the null's `S2` (a studentized residual has
-//! variance 1) wherever that leaves the variance above 0, and the terms'
-//! own `G1`, Newey and West's, only where it does not. The null's lag 0
-//! beside empirical lag products can fall to 0 or below: under shocks
-//! alternating in sign `cusum` and `break_wald` read `None` from the first
-//! of them (review 2026-11-23, DIAG-1). `G1` in its place keeps the variance
-//! at or above 0 for any terms, but it holds a break's own rows, so a break
-//! divides itself out: a 1000-sd break read 1.0 on its row, where the
-//! null's lag 0 reads 36. So `G1` is the fallback alone.
-//!
-//! and the same long-run factor, `1 + 2 Σ_l (1 − l/(L+1)) P1_l / S2` or its
-//! fallback `(G1 + 2 Σ_l (1 − l/(L+1)) P1_l) / S2`, scales
-//! `break_wald`'s noise variance ([`TwinFit::wald`]). With no horizon `L` is
-//! 0 and they are the forms above. On a quantile fit the CUSUM's terms are
-//! the indicators (task 232 (6)), so `P1_l` is theirs; the residuals'
-//! `P1_l` are kept beside them for `break_wald`, whose twin fits' noise is
-//! the residuals' ([`Breaks::long_run_residuals`]; review round 7, A-2).
+//! The same factor scales `break_wald`'s noise variance ([`TwinFit::wald`]),
+//! which is read through `F(k, ν)` mapped onto `χ²(k)`'s scale. With no
+//! horizon `L` is 0 and they are the forms above. On a quantile fit the
+//! CUSUM's terms are the indicators (task 232 (6)), so the lag products are
+//! theirs; the residuals' are kept beside them for `break_wald`, whose twin
+//! fits' noise is the residuals' ([`Breaks::long_run_residuals`]; review
+//! round 7, A-2).
 
 use std::collections::VecDeque;
 
@@ -209,6 +203,15 @@ impl Breaks {
         };
         out.restart_factor();
         out
+    }
+
+    /// Take `fresh`'s empty clock ring, a set built under a horizon on the
+    /// clock, where this one, saved before that horizon was read, has none:
+    /// the long-run factor restarts on it, and every other sum goes on.
+    pub fn adopt_clock(&mut self, fresh: &Self) {
+        self.lags = fresh.lags;
+        self.clock = fresh.clock.clone();
+        self.restart_factor();
     }
 
     /// The clock ring, under a horizon on the clock.

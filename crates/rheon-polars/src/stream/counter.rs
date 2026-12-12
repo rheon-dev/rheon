@@ -83,6 +83,14 @@ impl Instance<'_> {
 
     /// Record the parts after a plan, where the run follows the count.
     pub(super) fn record_parts(&mut self) {
+        if self
+            .counter
+            .as_ref()
+            .and_then(|c| c.trace.as_ref())
+            .is_none()
+        {
+            return;
+        }
         let parts = self.counter_parts();
         if let Some(t) = self.counter.as_mut().and_then(|c| c.trace.as_mut()) {
             t.push(parts);

@@ -42,6 +42,7 @@ import json
 import subprocess
 import urllib.error
 import urllib.request
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -146,6 +147,11 @@ PARAMETER_INTRODUCED = {
     "kalman_square_root": "2.1.0",
     "hmm_factor": "2.1.0",
     "huber_refit_span": "2.1.0",
+    # The diagnostics of a clocked `embargo` (HSP-01) as 1.0 named them.
+    "ridge_delay_checks": "1.0.0",
+    "ridge_delay_calibrated": "1.0.0",
+    # `emit_arch_lm` and `emit_white` came in 2.1.0.
+    "ridge_delay_independence": "2.1.0",
     "ridge_label_window": "1.5.0",
     "ridge_label_window_sigma": "1.5.0",
 }
@@ -765,14 +771,93 @@ for _name in PIT_SEEDED:
 #: factor is the ratio of a Bartlett kernel over its own lag 0, of the terms
 #: less their projection on the CUSUM's weights, kept at four times the
 #: breaks' memory and read through its Kish size; a kept factor restarts at
-#: the load. No spec of the workload has `emit_breaks` under a horizon, so no
-#: released file reaches it (`test_no_released_file_reaches_the_factor`), and
-#: the fields it would move are `PIT_SEEDED`'s anyway.
+#: the load. A release read the horizon of a clocked `embargo` as 0, and its
+#: file goes on under that horizon (`HORIZON_PINNED`), so only a horizon of
+#: rows (`horizon_rows`, or an `embargo` with no clock) reaches the factor.
+#: No spec of the workload has `emit_breaks` under one, so no released file
+#: reaches it (`test_no_released_file_reaches_the_factor`), and the fields
+#: it would move are `PIT_SEEDED`'s anyway.
 FACTOR_RESTARTED: frozenset[str] = frozenset(
     name
     for name, _, kw, _ in probe.WORKLOAD
-    if kw.get("emit_breaks") and (kw.get("horizon_rows") or kw.get("embargo"))
+    if kw.get("emit_breaks")
+    and (kw.get("horizon_rows") or (kw.get("embargo") and not kw.get("clock")))
 )
+
+#: A spec with a clock, an `embargo`, no horizon given, and a reader whose
+#: form the horizon on the clock moved (`emit_breaks`, `emit_specification`,
+#: `emit_robust_se`, `emit_arch_lm`, `emit_white`): every release read its
+#: horizon as 0, so its file loads with `horizon_span = 0`, says so, and goes
+#: on as it was saved (review 2026-12-11, HSP-01; no exception of rule 5:
+#: nothing is read under another meaning). This build's own file holds the
+#: horizon on the clock, or `horizon_span` as given, and is not pinned.
+HORIZON_PINNED: frozenset[str] = frozenset(
+    name
+    for name, _, kw, _ in probe.WORKLOAD
+    if kw.get("clock")
+    and kw.get("embargo")
+    and not kw.get("horizon_rows")
+    and not kw.get("emit_calibration")
+    and any(
+        kw.get(k)
+        for k in (
+            "emit_breaks",
+            "emit_specification",
+            "emit_robust_se",
+            "emit_arch_lm",
+            "emit_white",
+        )
+    )
+)
+#: What the pin says, once a spec.
+PINNED_NOTICE = "the state goes on with horizon_span=0"
+
+#: Rule 5's exception NN (the user's grant of 2026-12-12 for the review's
+#: fixes): a spec of `HORIZON_PINNED`'s shape but with `emit_calibration`,
+#: which read the embargo as a horizon on the clock from 2.1.0 on. 2.1.0's
+#: file keeps that horizon, so its calibration goes on as saved;
+#: the readers the horizon moved start their forms on the clock empty at the
+#: load (`RESTARTED_READERS`), every other sum going on, and it says so.
+CALIBRATION_KEPT: frozenset[str] = frozenset(
+    name
+    for name, _, kw, _ in probe.WORKLOAD
+    if kw.get("clock")
+    and kw.get("embargo")
+    and not kw.get("horizon_rows")
+    and kw.get("emit_calibration")
+    and any(kw.get(k) for k in ("emit_breaks", "emit_specification", "emit_robust_se"))
+)
+#: The fields of the readers a `CALIBRATION_KEPT` file restarts, by prefix:
+#: the CUSUMs and `break_wald` (the long-run factor), Breusch and Pagan's,
+#: RESET's and Ljung and Box's tests, and `se_coef_hac`.
+RESTARTED_READERS = (
+    "cusum_",
+    "break_wald_",
+    "breusch_pagan_",
+    "ramsey_reset_",
+    "ljung_box_",
+    "se_coef_hac",
+)
+#: What the restart says, once a spec.
+RESTARTED_NOTICE = "start from the load, empty, on the clock"
+
+#: The first release whose calibration read a clocked embargo as a horizon
+#: on the clock; a file from one before read none anywhere, and is pinned.
+CALIBRATION_ON_CLOCK = "2.1.0"
+
+
+def _restarts(version: str) -> frozenset[str]:
+    """The `CALIBRATION_KEPT` specs whose readers restart in `version`'s file."""
+    if version == THIS_BUILD or _version(version) != _version(CALIBRATION_ON_CLOCK):
+        return frozenset()
+    return CALIBRATION_KEPT
+
+
+def _pinned(version: str) -> frozenset[str]:
+    """The specs `version`'s file is pinned at `horizon_span=0` for."""
+    if version != THIS_BUILD and _version(version) < _version(CALIBRATION_ON_CLOCK):
+        return HORIZON_PINNED | CALIBRATION_KEPT
+    return HORIZON_PINNED
 
 
 def _pit_seeded(
@@ -1526,6 +1611,7 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
         "label_window": 0,
         "identified": 0,
         "pit": 0,
+        "restarted_readers": 0,
     }
     for name in names:
         specs = [built[r] for r in work[name]] + [built[name]]
@@ -1690,6 +1776,19 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
                 wrong[f"{name}.rows' class"] = _class_from_probabilities(mine, name)
                 mine = _plain(mine).drop(f"{name}.class")
                 want = _plain(want).drop(f"{name}.class")
+            if table == "rows" and name in _restarts(version):
+                # Rule 5's exception NN: the moved readers restarted on the
+                # clock at the load (`CALIBRATION_KEPT`).
+                used["restarted_readers"] += 1
+                mine, want = _plain(mine), _plain(want)
+                gone = [
+                    c for c in want.columns if c.split(".", 1)[-1].startswith(RESTARTED_READERS)
+                ]
+                assert gone, (name, want.columns)
+                mine = mine.drop(
+                    [c for c in mine.columns if c.split(".", 1)[-1].startswith(RESTARTED_READERS)]
+                )
+                want = want.drop(gone)
             if (
                 table == "rows"
                 and name in PIT_SEEDED
@@ -1760,6 +1859,8 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
         and not _read_at_the_row(n, version)
     ]
     assert used["pit"] == len(pit), used
+    kept = [n for n in names if n in _restarts(version)]
+    assert used["restarted_readers"] == len(kept), used
     reread = [n for n in names if _read_at_the_row(n, version)]
     assert used["row_weight"] == len(reread), used
     wrong = {k: v for k, v in wrong.items() if v}
@@ -1904,6 +2005,90 @@ def test_a_young_field_parts_only_as_the_same_sum_at_a_younger_share():
     explained, bad = _young_rows(got, rel, 0.5)
     assert explained.tolist() == [False, True, True, False, False, False, False, False]
     assert bad.tolist() == [False, False, False, True, True, True, True, True]
+
+
+def test_a_released_file_without_the_clock_horizon_goes_on_with_none(loaded):
+    """A release's file of a `HORIZON_PINNED` spec loads under the caller's
+    spec, which leaves the horizon to the embargo; says once that it goes on
+    with `horizon_span=0`; holds the pin in what it saves, which loads back
+    under the same spec to the same bytes; and goes on as a bank built with
+    `horizon_span=0` from both halves (the release's own continuation, where
+    a CHANGELOG entry moved the spec since, is
+    `test_a_moved_spec_goes_on_as_its_release_did`'s). This build's own file
+    holds the horizon on the clock and says nothing."""
+    version, manifest, states = loaded
+    names = sorted(_pinned(version) & set(manifest["saved"]))
+    if version == THIS_BUILD or _version(version) >= _version("2.1.0"):
+        assert names == sorted(HORIZON_PINNED), (version, names)
+    else:
+        assert names == ["ridge_delay_calibrated", "ridge_delay_checks"], (version, names)
+    df = probe.stream()
+    first, second = df.head(probe.HALF), df.slice(probe.HALF)
+    built = _built(version)
+    moved = _moved(version)
+    for name in names:
+        bank = rp.ModelBank.load(states / f"{name}.state", specs=[built[name]])
+        with warnings.catch_warnings(record=True) as said:
+            warnings.simplefilter("always")
+            got = bank.fit_predict(second).select(name)
+        pinned = [str(w.message) for w in said if PINNED_NOTICE in str(w.message)]
+        saved = bank.save_bytes()
+        again = rp.ModelBank.load_bytes(saved, specs=[built[name]])
+        assert again.save_bytes() == saved, (version, name)
+        if version == THIS_BUILD:
+            assert not pinned, (name, pinned)
+            continue
+        assert len(pinned) == 1 and f'spec "{name}"' in pinned[0], (version, name, pinned)
+        pin = {**built[name], "horizon_span": 0.0}
+        own = rp.ModelBank([pin])
+        own.fit_predict(first)
+        want = own.fit_predict(second).select(name)
+        if name in moved:
+            assert got.height == want.height, (version, name)
+            continue
+        assert _worst_gap(got, want) == 0.0, (version, name)
+
+
+def test_a_released_calibration_on_the_clock_keeps_its_horizon(loaded):
+    """A release's file of a `CALIBRATION_KEPT` spec loads under its spec,
+    says once that the moved readers restarted on the clock, holds their
+    forms on the clock in what it saves, which loads back to the same bytes,
+    and reads them again after the load (`break_wald_*` a number on some row
+    of the second half). Every field but the restarted readers' goes on as
+    the release's own continuation does, calibration included
+    (`test_a_moved_spec_goes_on_as_its_release_did`, by `RESTARTED_READERS`).
+    The restarted readers are held to no release: they fold the continuing
+    fit's residuals from forms a new group starts with, which no bank built
+    here reproduces (a fresh bank fits afresh, so its residuals differ);
+    that the forms are exactly a fresh group's at the load is held in Rust
+    (`bank::old_horizon`'s `the_adopted_forms_are_a_fresh_sets`). This
+    build's own file says nothing. A release before 2.1.0's calibration
+    read no horizon on the clock, so its file is pinned
+    (`test_a_released_file_without_the_clock_horizon_goes_on_with_none`)."""
+    version, manifest, states = loaded
+    names = sorted(CALIBRATION_KEPT & set(manifest["saved"]))
+    assert names == sorted(CALIBRATION_KEPT), (version, names)
+    if version != THIS_BUILD and not _restarts(version):
+        return
+    second = probe.stream().slice(probe.HALF)
+    built = _built(version)
+    for name in names:
+        bank = rp.ModelBank.load(states / f"{name}.state", specs=[built[name]])
+        with warnings.catch_warnings(record=True) as said:
+            warnings.simplefilter("always")
+            got = _plain(bank.fit_predict(second).select(name))
+        restarted = [str(w.message) for w in said if RESTARTED_NOTICE in str(w.message)]
+        saved = bank.save_bytes()
+        again = rp.ModelBank.load_bytes(saved, specs=[built[name]])
+        assert again.save_bytes() == saved, (version, name)
+        if version == THIS_BUILD:
+            assert not restarted, (name, restarted)
+            continue
+        assert len(restarted) == 1 and f'spec "{name}"' in restarted[0], (version, restarted)
+        walds = [c for c in got.columns if c.split(".", 1)[-1].startswith("break_wald_")]
+        assert walds, got.columns
+        for c in walds:
+            assert got[c].is_not_nan().fill_null(False).any(), (version, c)
 
 
 def test_no_released_file_reaches_the_factor():

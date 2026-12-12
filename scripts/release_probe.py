@@ -368,6 +368,39 @@ WORKLOAD: list[tuple[str, str, dict, list[str]]] = [
         [],
     ),
     ("ridge_delay", "ewridge", dict(FIT, embargo=3.0), []),
+    # A clocked `embargo` under the readers whose form its horizon on the
+    # clock moved: every release to 2.1.0 read no horizon there, and its file
+    # goes on under `horizon_span = 0` (review 2026-12-11, HSP-01).
+    (
+        "ridge_delay_checks",
+        "ewridge",
+        dict(FIT, embargo=3.0, emit_breaks=True, emit_specification=True, emit_robust_se=True),
+        [],
+    ),
+    # And beside a calibration, which read the embargo on the clock before
+    # as since: its file keeps that horizon, and the readers it moved start
+    # their forms on the clock at the load.
+    (
+        "ridge_delay_calibrated",
+        "ewridge",
+        dict(
+            FIT,
+            embargo=3.0,
+            emit_calibration=True,
+            emit_breaks=True,
+            emit_specification=True,
+            emit_robust_se=True,
+        ),
+        [],
+    ),
+    # And under the tests a horizon on the clock refuses, which a release
+    # took there (`WHERE_TAKEN` gives this build the horizon of 0 they read).
+    (
+        "ridge_delay_independence",
+        "ewridge",
+        dict(FIT, embargo=3.0, emit_arch_lm=True, emit_white=True),
+        [],
+    ),
     ("rls", "rls", dict(FIT), []),
     ("lasso", "lasso", dict(FIT, penalties=[0.2, 0.05, 0.0]), []),
     ("enet", "lasso", dict(FIT, penalties=[0.1, 0.0], l1_ratio=0.5), []),
@@ -1371,14 +1404,29 @@ def _speak(builder: str, kw: dict) -> dict:
     return out
 
 
+#: Keywords a spec takes where the installed build has them, and goes
+#: without where it has not: `horizon_span = 0`, the horizon every release
+#: to 2.1.0 read on a clocked `embargo`, which this build must be told to
+#: run `emit_arch_lm` and `emit_white` there. A release refuses the keyword
+#: (a `TypeError`) and builds the spec as it read it.
+WHERE_TAKEN: dict[str, dict] = {"ridge_delay_independence": {"horizon_span": 0.0}}
+
+
 def build(builder: str, name: str, kw: dict) -> dict:
     """The spec ``builder`` makes of ``kw`` in the installed package's names,
-    a formula target built only now (`_Formula`)."""
+    a formula target built only now (`_Formula`), with `WHERE_TAKEN`'s
+    keywords where the build takes them."""
     kw = {
         k: [t.build() if isinstance(t, _Formula) else t for t in v] if k == "targets" else v
         for k, v in kw.items()
     }
-    return getattr(po.spec, builder)(name, **_speak(builder, kw))
+    make = getattr(po.spec, builder)
+    if name in WHERE_TAKEN:
+        try:
+            return make(name, **_speak(builder, {**kw, **WHERE_TAKEN[name]}))
+        except TypeError:
+            pass
+    return make(name, **_speak(builder, kw))
 
 
 #: The paths `activations` counts, each a number of rows, runs, values,

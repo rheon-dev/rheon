@@ -106,11 +106,14 @@
 //! ```text
 //! pred  = L + S[p]  |  L·S[p]  |  L
 //! l'    = g·y − g·S[p] + (1 − g)·L  |  g·y/S[p] + (1 − g)·L  |  g·y + (1 − g)·L
-//! b'    = h·(l' − l)/s + (1 − h)·φ^s·b
+//! b'    = h·(l' − l)·φ^s/φ_s + (1 − h)·φ^s·b
 //! S'[p] = γ·y − γ·L + (1 − γ)·S[p]  |  γ·y/L + (1 − γ)·S[p]
 //! ```
 //!
-//! `γ` the phase's gain over the clock since it was last learned.
+//! `γ` the phase's gain over the clock since it was last learned, and `h` the
+//! trend's gain. The slope the level moved at, `(l' − l)·φ^s/φ_s`, is
+//! `(l' − l)/s` for an undamped trend, and for a damped one it is the carried
+//! trend `φ^s·b` when the row was forecast exactly.
 //!
 //! **A row the model cannot learn from is transparent.** A null target, or a
 //! zero weight -- and a weight below the smallest normal double, `2⁻¹⁰²²`,

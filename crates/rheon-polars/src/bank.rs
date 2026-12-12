@@ -325,6 +325,9 @@ struct SpecColumns {
     /// Per-row dynamic priors in layout order (from a `coef_prior` column or
     /// populated between topological layers from a `prior_from` parent spec).
     prior: Option<Arc<PriorRows>>,
+    /// Under `label_clock` and a column `coef_prior`, the newest label time
+    /// of the bank's rows through this chunk ([`Bank::latest_label`]).
+    latest_label: Option<ClockValue>,
 }
 
 /// Values as `f64`, null as NaN, in the order `layout` gives (see
@@ -491,6 +494,7 @@ fn extract(
     par_transpose: bool,
     shared: &SharedCols,
     part: usize,
+    latest: Option<ClockValue>,
 ) -> PolarsResult<SpecColumns> {
     let optional = |name: &str| scoring && !chunk.has(name);
     let par =
@@ -703,16 +707,25 @@ fn extract(
     if !scoring {
         refusals::check_dist_fit_support(spec, &targets, weight.as_deref(), chunk, layout)?;
     }
-    let prior = prior::extract_prior_column(chunk, spec, scoring)?.map(Arc::new);
+    let label = label()?;
+    let mut prior = prior::extract_prior_column(chunk, spec, scoring)?;
+    // Under `label_clock`, a row's column value is applied only where no
+    // row before it in the bank has a later label time (review 2026-12-11,
+    // GAP-01): the newest label time is carried from chunk to chunk.
+    let latest = match (&mut prior, &label) {
+        (Some(p), Some(l)) if !scoring => prior::mark_stale_priors(p, l, layout, latest),
+        _ => latest,
+    };
     Ok(SpecColumns {
         features: features?,
         targets,
         clock: clock?,
-        label: label()?,
+        label,
         session,
         weight,
         session_str,
-        prior,
+        prior: prior.map(Arc::new),
+        latest_label: latest,
     })
 }
 
@@ -2102,6 +2115,12 @@ struct BankFile<S = FileStates> {
     /// bytes move.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     refit_reserved: Vec<(usize, f64)>,
+    /// `(spec index, label time)`: [`Bank::latest_label`] for the specs
+    /// that have one (schema 74). A file without it gives each such spec
+    /// the newest label its held rows keep. Skipped when empty, so no
+    /// other file's bytes move.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    latest_label: Vec<(usize, ClockValue)>,
     /// The xxh3-64 of every byte before it, from schema 71
     /// ([`SEALED_FROM_SCHEMA`]; `checksum.rs` has the layout). The last
     /// field, so a file written a group at a time is hashed as it goes. Read
@@ -2121,6 +2140,13 @@ pub struct Bank {
     /// Rows fed so far. Kept at the bank level because a stream's `rows_seen`
     /// goes with it when its group is dropped.
     rows_fed: u64,
+    /// Per spec under `label_clock` and a column `coef_prior`, the newest
+    /// label time of every row the bank has been fed, of every group
+    /// (review 2026-12-11, GAP-01): a row's column value is applied only
+    /// where its own label time is at least this, since otherwise it may
+    /// hold the target of an earlier row not yet known. `None` before the
+    /// first label and for every other spec.
+    latest_label: Vec<Option<ClockValue>>,
     /// Rows of groups that have closed and not yet been read, oldest first
     /// (docs/ENHANCEMENTS.md E54). Saved with the bank: a driver that saves
     /// between chunks without draining would otherwise lose them silently.
@@ -2543,6 +2569,7 @@ impl Bank {
         let specs_fixed = specs.iter().map(total::fresh_group_bytes).collect();
         Ok(Self {
             resolvers: specs.iter().map(|_| TargetWindows::default()).collect(),
+            latest_label: vec![None; specs.len()],
             short_embargo,
             specs,
             clock_cfgs,
@@ -3790,9 +3817,11 @@ impl Bank {
                     par_transpose,
                     &shared,
                     part_of[i],
+                    self.latest_label[i],
                 )
             })?;
         let t_extract = t1.elapsed();
+        let latest_label: Vec<Option<ClockValue>> = cols.iter().map(|c| c.latest_label).collect();
         let t2 = std::time::Instant::now();
 
         // Materialize missing streams, then fan out over (spec x group).
@@ -4603,6 +4632,7 @@ impl Bank {
         // Saturating: a count a state file carries at the top of its range
         // wrapped to the chunk's size in a release build (task 160, PA2).
         self.rows_fed = self.rows_fed.saturating_add(n as u64);
+        self.latest_label = latest_label;
         Ok(out
             .into_iter()
             .map(|c| c.expect("every spec is assembled in one of the two phases"))
@@ -4692,6 +4722,7 @@ impl Bank {
                     par_transpose,
                     &shared,
                     part_of[i],
+                    None,
                 )
             })?;
 
@@ -4926,6 +4957,12 @@ impl Bank {
                 .enumerate()
                 .filter(|(_, b)| **b > 0.0)
                 .map(|(si, b)| (si, *b))
+                .collect(),
+            latest_label: self
+                .latest_label
+                .iter()
+                .enumerate()
+                .filter_map(|(si, l)| l.map(|l| (si, l)))
                 .collect(),
             magic: crate::envelope::MAGIC.to_string(),
             kind: crate::envelope::Kind::Bank.tag().to_string(),
@@ -5170,20 +5207,22 @@ impl Bank {
             check_format(file.format_version)?;
         }
         hazard_in_rows(&mut file.specs, found);
-        // A state saved before its specs held their defaults holds 2.1.0's
-        // (review 2026-12-11, BANK-04), and the caller's specs take the
-        // file's wherever they leave a setting out.
+        // A state saved before the diagnostics read a clocked `embargo` as
+        // the target's horizon goes on without one (review 2026-12-11,
+        // HSP-01): the file's spec, and the caller's, take its pin.
+        let mut held_no_horizon = old_horizon::pin(&mut file.specs, &file.states, found);
+        // One whose calibration read the embargo keeps it, and its moved
+        // readers restart on the clock (rule 5's exception NN).
+        let restarted = old_horizon::restarted(&file.specs, &file.states, found)?;
+        // Defaults: 2.1.0's before 74, the file's for the caller (BANK-04).
         crate::spec::pinned::pin_released(&mut file.specs, found);
-        let aligned: Option<Vec<Spec>> = expected_specs.map(|e| {
-            if e.len() == file.specs.len() {
-                e.iter()
-                    .zip(&file.specs)
-                    .map(|(e, f)| e.aligned(f))
-                    .collect()
-            } else {
-                e.to_vec()
+        let aligned = expected_specs.map(|e| old_horizon::align(e, &file.specs));
+        if let Some((_, given)) = &aligned {
+            for (held, given) in held_no_horizon.iter_mut().zip(given) {
+                *held |= *given;
             }
-        });
+        }
+        let aligned = aligned.map(|(e, _)| crate::spec::pinned::aligned(e, &file.specs));
         let expected_specs = aligned.as_deref();
         if let Some(exp) = expected_specs {
             // Both sides filled, since filling is what a bank does to its
@@ -5192,8 +5231,7 @@ impl Bank {
             // `drift_action`, is handing over the same spec (E53) -- and a
             // file written before the filling existed carries the unfilled
             // form.
-            // And each pin spelled out, so a default written out is the
-            // default.
+            // And pins spelled out: a default written out is the default.
             let fill = |s: &Spec| {
                 let mut s = s.clone();
                 s.fill_defaults();
@@ -5325,6 +5363,20 @@ impl Bank {
             .collect();
         let mut bank = Bank::built(specs)?;
         bank.notices.extend(kept_unused_budget);
+        bank.notices.extend(
+            bank.specs
+                .iter()
+                .zip(&held_no_horizon)
+                .filter(|(_, held)| **held)
+                .map(|(s, _)| old_horizon::notice(s)),
+        );
+        bank.notices.extend(
+            bank.specs
+                .iter()
+                .zip(&restarted)
+                .filter(|(_, r)| **r)
+                .map(|(s, _)| old_horizon::restart_notice(s)),
+        );
         bank.notices
             .extend(bank.specs.iter().flat_map(Spec::moved_defaults));
         // What a new bank refuses, said once and carried on with: the state
@@ -5373,6 +5425,12 @@ impl Bank {
         let states = std::mem::take(&mut file.states);
         for (si, groups) in states.into_iter().enumerate() {
             for (key, mut st) in groups {
+                if restarted[si] {
+                    st.persisted
+                        .checks
+                        .iter_mut()
+                        .for_each(|c| c.adopt_clock_forms(&bank.specs[si]));
+                }
                 // Before 73 a held row kept no column `coef_prior` of its
                 // own: it is given none (task 626).
                 if found < crate::stream::HELD_PRIOR_FROM_SCHEMA {
@@ -5500,6 +5558,7 @@ impl Bank {
         // and less the rows the null policy skipped. Saturating, as every
         // count the bank keeps is (task 160, PA2).
         bank.count_total();
+        bank.restore_latest_label(&file.latest_label)?;
         bank.rows_fed = if file.rows_fed > 0 {
             file.rows_fed
         } else {
@@ -5581,6 +5640,7 @@ mod assembly;
 mod columns;
 mod groups;
 mod new_bank;
+mod old_horizon;
 mod prior;
 mod refit_release;
 use assembly::{Sink, assemble};

@@ -18,8 +18,11 @@
 //! candidate measured beside them):
 //!
 //! 1. *A ratio over the terms' own lag 0*, `f = 1 + 2 B / G`, a positive
-//!    semi-definite form over a positive one: `0 ≤ f ≤ L + 1`, so it cannot
-//!    cross 0, and a break moves it by at most `L + 1`.
+//!    semi-definite form over a positive one: `0 ≤ 1 + 2 B / G ≤ L + 1`, so it
+//!    cannot cross 0, and a break moves it by at most `L + 1`. The factor is
+//!    that form over `φ` (part 3), `φ` below 1 (0.87 at a memory of 20 under
+//!    20 lags, 0.97 at 200 under 20), so it lies in `(0, (L + 1) / φ]`, 24.1
+//!    where `L + 1` is 21 at the first.
 //! 2. *The pair sums kept at four times the memory* ([`super::slow_factor`]),
 //!    the ring aged at the breaks' own: the factor has four times the
 //!    degrees of freedom, and a break's rows weigh a quarter as much in it.

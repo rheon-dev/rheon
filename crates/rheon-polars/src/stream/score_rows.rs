@@ -521,7 +521,23 @@ pub(super) fn step_conformal_p(
 /// step scores its own.
 #[cold]
 #[inline(never)]
-pub(super) fn hand_served(score_pred: &HeldPreds, n: usize, parts: usize, model: &mut AnyModel) {
+pub(super) fn hand_served(
+    score_pred: &HeldPreds,
+    n: usize,
+    has_conformal: bool,
+    conformal_multi: Option<&[ConformalSlot]>,
+    has_conformal_p: bool,
+    has_row_infl: bool,
+    model: &mut AnyModel,
+) {
+    let mp = conformal_multi
+        .and_then(|cs| cs.first())
+        .map_or(0, |c| 2 * c.len());
+    let parts = 1
+        + usize::from(has_conformal)
+        + mp
+        + usize::from(has_conformal_p)
+        + usize::from(has_row_infl);
     let Some(record) = score_pred.front() else {
         return;
     };

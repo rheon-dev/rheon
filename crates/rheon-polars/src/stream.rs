@@ -4082,31 +4082,40 @@ fn run_instance(
     .flatten();
     let empties_edge = inst.spec.model.window_edge();
     let row_keyed = inst.spec.label_clock.is_some() && inst.spec.reads_at_stamp();
+    // Counter trace, inherited transition, and model state-cap warnings, each
+    // decided once per instance: a run without them pays no per-row work.
+    let trace_parts = inst.counter.as_ref().is_some_and(|c| c.trace.is_some());
+    let counter_models = inst.counter.as_ref().is_some_and(|c| c.models);
+    let mut may_warn_state = !counter_models
+        && inst.model.get().may_warn_state_cap()
+        && inst.model.get().held_state().is_some();
+    let inherited = inst.inherited;
+    let inherited_ref = inherited.as_ref();
     for (pi, plan) in plans.iter().enumerate() {
         // The parts after the plan before, and the last after the loop.
-        if pi > 0 {
+        if trace_parts && pi > 0 {
             inst.record_parts();
         }
         // An audit decays nothing and records the clock as fed: its window
         // is keyed by the row's own clock, not the decayed one every model's
         // window ages with (review 584 M17-1), so a gap past `gap_cap`, a
         // session step and a reset leave its window on the clock's values.
-        // Under `label_clock` a released row enters the model's window, the
-        // spread's and `conformal_p`'s ring at its own time (PLAN 670; Q3);
-        // `plan.stamp` stamps the reads and the learn-order recursions.
-        let own_stamp = if row_keyed && plan.ri == usize::MAX && plan.pending != usize::MAX {
+        // Under `label_clock` a released row enters the model's window at its
+        // own time (PLAN 670); `plan.stamp` stamps the reads and the
+        // learn-order recursions.
+        let stamp = if is_audit {
+            plan.stamp.and(raw_stamp(plan.clock))
+        } else if row_keyed && plan.ri == usize::MAX && plan.pending != usize::MAX {
             released[plan.pending].stamp
         } else {
             plan.stamp
         };
-        let stamp = if is_audit {
-            plan.stamp.and(raw_stamp(plan.clock))
-        } else {
-            own_stamp
-        };
         if plan.reset {
             inst.scratch.read_copy = None;
             inst.reset();
+            may_warn_state = !counter_models
+                && inst.model.get().may_warn_state_cap()
+                && inst.model.get().held_state().is_some();
             // The stream dropped its waiting rows at this row, skipped or
             // not (C5); the record of what they were scored with goes too,
             // and so does the clock they covered (E47).
@@ -4365,7 +4374,7 @@ fn run_instance(
         // that row's to learn with once it is scored.
         let post_row = prior_in.and_then(|pv| {
             if learn && held_prior > 0 && !plan.direct() {
-                return Some(released[plan.pending].own_prior(held_prior));
+                return released[plan.pending].own_prior(held_prior);
             }
             let pri = if emit { ri } else { plan.drift_ri };
             if learn && pri != usize::MAX {
@@ -4548,21 +4557,14 @@ fn run_instance(
                 // own predictions scores the ones it was served, which its
                 // record keeps (Fable 2026-12-10, Q2). Out of line, so a row
                 // learned in place pays the one test.
-                if !plan.direct() && is_lasso {
-                    let mp = inst
-                        .conformal_multi
-                        .as_deref()
-                        .and_then(|cs| cs.first())
-                        .map_or(0, |c| 2 * c.len());
-                    let parts = 1
-                        + usize::from(inst.conformal.is_some())
-                        + mp
-                        + usize::from(inst.conformal_p.is_some())
-                        + usize::from(has_row_infl);
+                if is_lasso && !plan.direct() {
                     score_rows::hand_served(
                         inst.score_pred,
                         inst.n_slots,
-                        parts,
+                        inst.conformal.is_some(),
+                        inst.conformal_multi.as_deref().map(Vec::as_slice),
+                        inst.conformal_p.is_some(),
+                        has_row_infl,
                         inst.model.get_mut(),
                     );
                 }
@@ -4573,8 +4575,7 @@ fn run_instance(
             // A state the data sizes passed half of its cap on this row:
             // said once, with the group, by the bank.
             // On the group's counter the group says it, at half the line.
-            if let Some((bytes, cap)) = inst.model.get_mut().take_state_warning()
-                && !inst.counter.as_ref().is_some_and(|c| c.models)
+            if may_warn_state && let Some((bytes, cap)) = inst.model.get_mut().take_state_warning()
             {
                 inst.notified.raise(state_cap_notice(inst.spec, bytes, cap));
             }
@@ -4686,24 +4687,20 @@ fn run_instance(
             reason = REASON_SETTLED;
         }
         // A window a file of an earlier version keyed by label time, still
-        // inside it at this read (PLAN 670's transition): every output that
-        // reads the window is withheld, its reason named before the others,
-        // and the window's weight with it (below). The model has learned
-        // the row as ever.
-        let inherited_hold = inst.inherited.is_some_and(|i| i.holds_at(plan.stamp));
-        // The spread holds errors served off such a fit a window longer:
-        // `sigma` and its readers are withheld while it can (2026-12-11).
-        let spread_hold = inherited_hold
-            || inst
-                .inherited
-                .is_some_and(|i| i.holds_spread_at(plan.stamp));
-        if inherited_hold {
-            keep_ungated(keep, &mut kept, &mut sc.ungated, &step.pred);
-            step.pred.fill(f64::NAN);
-            if is_kalman {
-                run_parts::withhold_kalman_all(&mut step.extra);
-            }
-            reason = REASON_INHERITED;
+        // inside it at this read (PLAN 670's transition): withhold the row's
+        // predictions before residuals read them, out of line so non-transition
+        // runs keep no live flags across the row loop.
+        if let Some(inh) = inherited_ref {
+            label_delay::withhold_inherited_pred(
+                inh,
+                plan.stamp,
+                keep,
+                &mut kept,
+                &mut sc.ungated,
+                step,
+                is_kalman,
+                &mut reason,
+            );
         }
         // Whether a "not met" notice may judge the stream yet, and the wait
         // each asks for: a half-life of the learned rows' clock during which
@@ -5095,6 +5092,12 @@ fn run_instance(
                     &sc.r
                 };
                 if let Some(ring) = inst.resid_win.as_mut() {
+                    let own_stamp =
+                        if row_keyed && plan.ri == usize::MAX && plan.pending != usize::MAX {
+                            released[plan.pending].stamp
+                        } else {
+                            plan.stamp
+                        };
                     // And counts the slots whose residual the row folds at
                     // a positive weight (task 217).
                     ring.get_mut().learn(
@@ -5139,14 +5142,8 @@ fn run_instance(
                 }
             }
             if !inst.o_sigma.is_empty() {
-                // Withheld in the spread's transition (exception 58).
                 for (slot, (&s, &z)) in sc.sig.iter().zip(sc.zs.iter()).enumerate() {
                     let at = slot * n_rows + ri;
-                    let (s, z) = if spread_hold {
-                        (f64::NAN, f64::NAN)
-                    } else {
-                        (s, z)
-                    };
                     inst.o_sigma[at] = s;
                     inst.o_resid_z[at] = z;
                 }
@@ -5346,6 +5343,11 @@ fn run_instance(
             );
         }
         if let Some(rings) = inst.conformal_p.as_deref_mut() {
+            let own_stamp = if row_keyed && plan.ri == usize::MAX && plan.pending != usize::MAX {
+                released[plan.pending].stamp
+            } else {
+                plan.stamp
+            };
             score_rows::step_conformal_p(
                 rings,
                 inst.o_conformal_p,
@@ -5361,15 +5363,6 @@ fn run_instance(
                 // Under `label_clock`, at the row's own time and weight.
                 row_keyed.then_some((own_stamp, w_own)),
                 inst.notified,
-            );
-        }
-        if emit && spread_hold {
-            label_delay::withhold_spread_reads(
-                inst.o_conformal,
-                inst.o_conformal_p,
-                ri,
-                n_rows,
-                block,
             );
         }
 
@@ -5444,7 +5437,7 @@ fn run_instance(
         }
 
         if emit {
-            inst.o_n_eff[ri] = if inherited_hold { f64::NAN } else { step.n_eff };
+            inst.o_n_eff[ri] = step.n_eff;
             // The weight each target's `min_weight` gate read above, under
             // `emit_target_weight`: its own where the model keeps one, else
             // the shared (docs/PLAN.md task 568). An empty slice, and no
@@ -5455,17 +5448,12 @@ fn run_instance(
                 .enumerate()
             {
                 o[ri] = match step.target_n_eff.get(t_i) {
-                    _ if inherited_hold => f64::NAN,
                     Some(&w) => w,
                     None => step.n_eff,
                 };
             }
             inst.o_settled[ri] = settled;
-            inst.o_reason[ri] = if spread_hold {
-                REASON_INHERITED
-            } else {
-                reason
-            };
+            inst.o_reason[ri] = reason;
             if has_row_infl && inst.spec.emit_error_inflation {
                 for (slot, r) in sc.row_infl.iter().enumerate().take(n_slots) {
                     inst.o_inflation[slot * n_rows + ri] = *r;
@@ -5492,7 +5480,8 @@ fn run_instance(
                         inst.o_lam[i * n_rows + ri] = if shown { b } else { f64::NAN };
                     }
                 }
-                Some(rheon_core::Extra::EwRidge { pred_std: v }) => {
+                Some(rheon_core::Extra::EwRidge { pred_std: v })
+                | Some(rheon_core::Extra::Glm { se_eta: v }) => {
                     for (slot, &s) in v.iter().enumerate() {
                         let shown = step.pred.get(slot).is_some_and(|p| p.is_finite());
                         inst.o_lam[slot * n_rows + ri] = if shown { s } else { f64::NAN };
@@ -5640,8 +5629,7 @@ fn run_instance(
                 }
             }
             if inst.spec.emit_se_coef {
-                // Scaled by `sigma`: withheld with it.
-                inst.o_se_coef[ri] = fit.coef_variance().filter(|_| !spread_hold).map(|v| {
+                inst.o_se_coef[ri] = fit.coef_variance().map(|v| {
                     let (per, over_noise) = match v {
                         CoefVariance::PerNoise(per) => (per, true),
                         CoefVariance::Absolute(per) => (per, false),
@@ -5666,6 +5654,11 @@ fn run_instance(
                 });
             }
         }
+        if let Some(inh) = inherited_ref
+            && emit
+        {
+            label_delay::withhold_inherited_emit(inh, plan.stamp, inst, ri, n_rows, block);
+        }
         if cuts {
             cuts::end_row(&mut inst.model, &mut inst.scratch.read_copy, row_cut.key);
         }
@@ -5677,6 +5670,9 @@ fn run_instance(
         if reset_on_drift && row_drift {
             inst.scratch.read_copy = None;
             inst.reset();
+            may_warn_state = !counter_models
+                && inst.model.get().may_warn_state_cap()
+                && inst.model.get().held_state().is_some();
             if let Some(f) = fired.as_deref_mut() {
                 f.push(pi);
             }
@@ -5711,7 +5707,7 @@ fn run_instance(
     if inst.model.is_learn() {
         inst.model.get_mut().flush(inst.shards);
     }
-    if !plans.is_empty() {
+    if trace_parts && !plans.is_empty() {
         inst.record_parts();
     }
     line.keep();

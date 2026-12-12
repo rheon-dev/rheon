@@ -245,6 +245,21 @@ impl Specification {
         self
     }
 
+    /// Take `fresh`'s forms under a horizon on the clock, where this set,
+    /// saved before that horizon was read, has none: Breusch and Pagan's and
+    /// RESET's sandwiches start empty, and so do Ljung and Box's lag sums
+    /// at `fresh`'s lags (none where the horizon withholds the test). The
+    /// moments both regressions are read from, and the scored residuals'
+    /// sums, go on.
+    pub fn adopt_clock(&mut self, fresh: &Self) {
+        self.het_hac.clone_from(&fresh.het_hac);
+        self.reset_hac.clone_from(&fresh.reset_hac);
+        self.skip = fresh.skip;
+        self.lags = fresh.lags;
+        self.pairs.clone_from(&fresh.pairs);
+        self.ring.clone_from(&fresh.ring);
+    }
+
     /// The next row's place on the clock, for a row of weight above 0.
     pub fn hand_clock(&mut self, d_clock: f64, stamp: Option<crate::Stamp>) {
         for h in [&mut self.het_hac, &mut self.reset_hac]

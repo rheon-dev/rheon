@@ -635,6 +635,55 @@ impl Checks {
         self.breaks.iter_mut().for_each(Breaks::restart_factor);
     }
 
+    /// Give the readers of the horizon on the clock -- each breaks slot,
+    /// each specification set and each robust sandwich -- this spec's
+    /// forms on the clock, empty ([`Breaks::adopt_clock`],
+    /// [`Specification::adopt_clock`], [`Sandwich::adopt_clock`]), where the
+    /// set was saved before the horizon was read and its calibration keeps
+    /// the clock it read then. Every other accumulator and sum goes on.
+    pub fn adopt_clock_forms(&mut self, spec: &Spec) {
+        let n = self
+            .breaks
+            .len()
+            .max(self.specification.len())
+            .max(self.sandwich.len());
+        let fresh = Self::new(spec, n);
+        for (b, f) in self.breaks.iter_mut().zip(&fresh.breaks) {
+            b.adopt_clock(f);
+        }
+        for (s, f) in self.specification.iter_mut().zip(&fresh.specification) {
+            s.adopt_clock(f);
+        }
+        for (s, f) in self.sandwich.iter_mut().zip(&fresh.sandwich) {
+            s.adopt_clock(f);
+        }
+    }
+
+    /// Whether the set holds an accumulator of a reader that takes the
+    /// horizon on the clock: the breaks', the specification tests' or a
+    /// robust sandwich.
+    pub fn holds_horizon_readers(&self) -> bool {
+        !(self.breaks.is_empty() && self.specification.is_empty() && self.sandwich.is_empty())
+    }
+
+    /// Whether the calibration (or a quantile fit's coverage) holds its
+    /// clock-duration accumulator: a state of a clocked `embargo` saved by
+    /// 2.1.0 or later. A release before read no horizon in it.
+    pub fn holds_calibration_clock(&self) -> bool {
+        self.calibration.iter().any(Calibration::holds_clock)
+            || self.coverage.iter().any(Coverage::holds_clock)
+    }
+
+    /// Whether any of those accumulators holds its form on the clock: a
+    /// breaks' clock ring, RESET's ring, or a sandwich's lags on the clock.
+    /// A state saved before the diagnostics read a clocked `embargo` as the
+    /// target's horizon holds none, at any schema.
+    pub fn holds_clock_forms(&self) -> bool {
+        self.breaks.iter().any(|b| b.clock().is_some())
+            || self.specification.iter().any(|s| s.clock_ring().is_some())
+            || self.sandwich.iter().any(|s| s.clock().is_some())
+    }
+
     /// The rows behind this one are no longer adjacent to it -- a capped gap
     /// or a session change -- so none is a lag of the next.
     pub fn clear_lags(&mut self) {

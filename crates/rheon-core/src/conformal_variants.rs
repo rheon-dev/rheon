@@ -32,11 +32,14 @@
 //! `smoothing=False`), read **before** the row enters the ring:
 //!
 //! ```text
-//! p_t = (Σ_i ω_i 1{a_i ≥ a_t} + 1) / (Σ_i ω_i + 1),   a = |resid| / σ
+//! p_t = (Σ_i ω_i 1{a_i ≥ a_t} + w_t) / (Σ_i ω_i + w_t),   a = |resid| / σ
 //! ```
 //!
 //! where `ω_i = w_i · decay.factor(age_i)` over the active window of past
-//! positive-weight scores. Zero-weight rows never enter the ring (hard rule 9).
+//! positive-weight scores, and `w_t` is the test row's own weight (the
+//! entries' mean weight for a weightless row, 1 with no weights held), which
+//! makes the p-value invariant to the weights' scale. Zero-weight rows never
+//! enter the ring (hard rule 9).
 //!
 //! **Math library.** Default window sizing converts `Decay::Lam` via
 //! `libm::log2` before `ceil()` so a last-bit difference cannot shift the

@@ -140,3 +140,17 @@ fn a_row_embargo_pooled_over_a_sides_groups_is_refused() {
     let clocked = r#", "clock": "c", "gap_cap": 10, "embargo": 5"#;
     build(&format!(r#"{clocked}, "group": "g""#), "", clocked).unwrap();
 }
+
+/// Review 2026-12-11, GAP-03: a side's embargo counted under another
+/// `session_gap` than the test's is refused, the difference named.
+#[test]
+fn a_test_counting_its_embargo_under_another_session_gap_is_refused() {
+    let clocked = r#", "clock": "t", "gap_cap": 100, "embargo": 10, "session": "s""#;
+    let side = format!(r#"{clocked}, "session_gap": 1"#);
+    let e = refused(&side, "", &format!(r#"{clocked}, "session_gap": 50"#));
+    assert!(
+        e.contains(r#"session_gap is 50 on "t" and 1 on "a""#),
+        "{e}"
+    );
+    build(&side, "", &side).unwrap();
+}

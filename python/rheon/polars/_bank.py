@@ -493,7 +493,14 @@ class ModelBank:
         ran 0.7 to 2.5 times the count on the kinds whose rows grow their
         state, and the live heap, which adds the allocator's slack and each
         vector's spare room, 1.1 to 2.2 times it (measured on arm64 at each
-        kind's fullest state).
+        kind's fullest state). A group whose state is small has a fixed part
+        the numbers leave out, its own struct and the allocations of its
+        parts, of about 6 to 8 KB whatever the model (and about 3 KB more for
+        each further instance of a grid), so with many such groups the heap
+        is many times the count: 5.5 times for a grouped ``ewridge`` on five
+        features, 27 times for a grouped ``seqtest``, at 20 rows a group. Size
+        a cap for many small groups by the groups' count times that
+        constant, not by the count alone.
 
         .. rubric:: Returns
 
@@ -1374,6 +1381,17 @@ class ModelBank:
         refused after some of it has been learned, and the bank refuses
         every later call that learns, predicts or saves: load its last saved
         state with :meth:`load` and feed it the rows since that save.
+
+        The call does not look for Ctrl-C while it runs. It releases the
+        GIL, but Python raises ``KeyboardInterrupt`` only once the call has
+        returned, so an interrupt during a large frame waits for the whole
+        frame, the bank learns every row, and the exception then replaces the
+        frame it would have returned: the predictions are lost and the bank
+        has moved on (on a clocked spec, feeding the frame again is a step
+        back). To be able to stop a long run, feed it as a ``LazyFrame``
+        through ``lf.rheon.fit_predict`` or :meth:`fit_predict_batches`,
+        which return to Python between chunks, or cut the frame into chunks
+        yourself.
         """
         return self._fit_predict_from(df, 0)
 

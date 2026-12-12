@@ -72,7 +72,9 @@ functions or window operators, outside the `Moves:` grammar.
   holds, given or pinned, goes on with the file's value, and the load says
   so where the code's default is now another. `ModelBank.specs` shows the
   specs as given, without the pins; `rheon.spec.ftrl` writes `standardize`
-  only when it is on. Cost, measured on arm64: 58 to 358 bytes a spec in
+  only when it is on. A later change to a default that is not pinned
+  adds its key to `Pinned` in the same change, with 2.1.0's value for the
+  states saved before. Cost, measured on arm64: 58 to 358 bytes a spec in
   the state file and none a group (`rls` 2,407 -> 2,465 bytes; `ewridge`
   with drift, conformal and five diagnostics 11,827 -> 12,185); a
   1,000-group bank of that spec, 8.05 MB, loads in 18.0 ms against 19.2 ms
@@ -161,7 +163,8 @@ functions or window operators, outside the `Moves:` grammar.
   uncorrelated with the CUSUM by construction; where every weight is
   equal, the projection on `w` alone), kept at four times the breaks' memory with each pair aged
   at the breaks' own, and divided by `phi`, its exact mean on independent
-  terms. It lies in `(0, L + 1]`. `cusum` and `cusum_sq` are read through
+  terms. It lies in `(0, (L + 1) / phi]`, `phi` below 1 (0.87 at a memory of
+  20 under 20 lags). `cusum` and `cusum_sq` are read through
   Student's t, and `break_wald` through `F(k, nu)` mapped onto `chi2(k)`,
   at the kernel's Kish size `nu = phi N^2 / (2 Q)`. The fields are null
   only where `phi`, the centred lag 0 or `nu` is not above 0; there is no
@@ -174,7 +177,7 @@ functions or window operators, outside the `Moves:` grammar.
   | | 9/4/1 | 20/4/1 | 20/20/1 | 50/10/1 | 200/20/1 | 20/4/2 | 200/4/2 | 20/20/2 | 50/10/5 | 200/20/10 |
   |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
   | before (a replica) | 1.9 | 3.2 | 1.1 | 2.9 | 4.3 | 3.7 | 6.0 | 0.3 | 4.4 | 6.8 |
-  | now | 4.7 | 5.1 | 4.6 | 4.9 | 5.5 | 6.1 | 5.4 | 4.7 | 6.7 | 6.9 |
+  | now | 4.7 | 5.1 | 4.6 | 4.9 | 5.5 | 6.1 | 6.1 | 4.7 | 6.7 | 6.9 |
 
   On a clock (exponential gaps, weights on 0.5 to 1.5; half-life /
   look-ahead declared / true): 20/2/0 4.9%, 20/10/0 4.5%, 200/10/0 4.6%,
@@ -188,8 +191,10 @@ functions or window operators, outside the `Moves:` grammar.
   memory 20 under 4 lags 93% 43 / 100% 21 / 100% 12 / 100% 8 (before 32%
   126 / 99% 59 / 100% 45 / 100% 40); memory 20 under 20 lags 62% 69 /
   83% 28 / 89% 19 / 97% 14 (before 3%, 2%, 2% and 8%, the median never).
-  A single row at 1,000 spreads now holds `cusum` past 1.96 for the 180
-  rows after it at a memory of 20 under 20 lags. The level in the
+  A shift that stands at 1,000 spreads now holds `cusum` past 1.96 for the 180
+  rows after it at a memory of 20 under 20 lags (99.5% of 200 streams); a
+  single row at 1,000 spreads does not, and its weight after 180 rows is
+  2^-9. The level in the
   centring is what lets a shift that stands stop reading as
   autocorrelation once the fit has seen it: at a memory of 20 under 20
   lags, centred on the weights alone, a 1 sd shift's factor climbed to
@@ -275,7 +280,10 @@ functions or window operators, outside the `Moves:` grammar.
   the normal score `z = Phi^-1(F_nu(v / s))`, `nu` the spread's Kish size,
   from the first row with a spread: the one increasing map of the ratio that
   is `N(0, 1)` under the null, so rows keep their order by surprise and a
-  threshold on `|z|` keeps its size at every age. It is evidence on the
+  threshold on `|z|` keeps its size at every age at equal weights, and is
+  conservative under a short memory (4.45% at 5% at a breaks half-life of 2,
+  4.92% at 5; the Kish size matches the spread's first two moments only). It
+  is evidence on the
   normal scale, not a multiple of the spread: up to about 3 it agrees with
   the ratio to 1.3% at the default memory (`nu` near 577), and further out
   it reads less, more so at short memories:
@@ -497,6 +505,72 @@ functions or window operators, outside the `Moves:` grammar.
   early extrapolated rows with `s² > 1` (including seed 41's rows 4 and 5, exact penalized
   IRLS `s² = 4.98` and `2.15`, and the first jump of a previously constant feature) are now
   withheld as `not_identified`. Moves: `glm.pred_*`, `glm.resid_*`, `glm.withheld_reason`.
+
+- **`glm`'s gate reads the estimator's whole error under decay, takes no
+  scale from a flat feature, and estimates the Gamma's and the Tweedie's
+  dispersion** (PLAN 693, Fable's answers of 2026-12-12). Under
+  `standardize=True` beside an intercept with the log link (and the logit):
+  (1) under a half-life the read was `ρ q`, which scaled the prior's share
+  of the error by `ρ` as well, so it fell as the rows were forgotten and a
+  stretch of null targets opened the gate; it is now `ρ q + (1 - ρ) x̃'APAx̃`
+  (`A = (G + P)^-1`), the error averaged over the prior the penalty states,
+  one backward substitution and only where `ρ < 1`. On prior-drawn slopes
+  under a half-life of 20 rows the realised error over the read went from
+  1.28 to 0.96. `error_inflation` reads the same `s²`. (2) A row off the one
+  value of a feature with no spread over the target's rows is withheld
+  whatever `ridge` (the read had been `(dx)²/R` in the feature's raw units:
+  3 -> 3.5 served, and withheld with the feature times 10; an indicator's
+  first sighting served and its second withheld). (3) The Gamma's and the
+  Tweedie's read is `max(phi_U, phi_P) s²` (Fable's answer of 2026-12-12,
+  Q6, revising Q2's Pearson estimate through `nu/(nu - 2)`, which the
+  calibration showed wrong at the start). `phi_U` is the family's own
+  estimate from each row's unit deviance at the fit before it,
+  `d(y, mu)/(1 + W s²)` (the Tweedie's mean deviance; the Gamma's `1/a`,
+  `a` its shape's likelihood root of `ln a - psi(a) = D/2` in a closed form
+  within 1.4%), at its one-sided upper bound `phi nu/chi2_(nu, 1 - c)`
+  (`c = dispersion_confidence`, 0.95 by default) on the Kish count `nu`
+  (Wilson and Hilferty's cube, one square root; no cut on the count). `phi_P` is Pearson's estimate from the rows whose fit
+  was precise (`phi_U s² <= 1/16`), the floor: consistent where the
+  family's shape is wrong, and what sees one far target's damage to the
+  fit. The family's sums weigh each row by the noise's share of its
+  predictive variance, `1/(1 + W s²)` (Fable's Q7): a row whose variance
+  is mostly the fit's own error says little about the noise, and counted
+  whole the first rows' deviances read it low. The sums decay as
+  `weight_sum` does, start from the refit's deviance and Pearson
+  statistic at its commit (with no refit, the level's Pearson statistic),
+  and a row of weight 0, a null target or a departure from a flat feature
+  only ages them. A Tweedie's sums start at its first positive target
+  (zeros fix `mu^(2-p)/phi`, not `phi`), and a refit whose rows hold none
+  does not seed them; its rows are withheld until then. Over 4,000 streams
+  of 120 rows of the Gamma at cv 2, the bound alone falls under the true
+  `phi` on at most 1.4% of the rows at any count (12.2% counted whole; at
+  cv 1 and 0.5, 2.6% and 3.6%; at 0.90, 4.5%); the rows served at a count
+  of 2 to 5 realise 1.03 times their read (2.01 counted whole; 1.25 with
+  slopes drawn from the prior, 1.15 under a half-life of 20), every later
+  bin at most 0.97; of the rows the gate at the true `phi` withholds, 85
+  of 53,433 are served (1,009 counted whole), and of those it serves,
+  88.4% (90.5%). On a sparse Tweedie (`p = 1.1`, `phi = 4`) none is served
+  before a positive target (511 were) and every bin past a count of 2
+  realises at most 0.77 (2.25 under a count of 5). Past a count of 300 on
+  log-normal amounts fit as a Gamma, 0.91 to 1.06. A target 1000 times its
+  mean shuts the gate on the next 50 rows, whose fit it damaged. Against
+  statsmodels on 6,000 rows: the Gamma's estimate against the likelihood
+  root at its deviance and the Tweedie's against `scale="dev"`, the floor
+  against `scale="X2"`, each within 3%. The Tweedie's decisions no longer
+  depend on the target's units (cents and dollars withhold the same rows
+  from the refit on). A row past the log link's clip is still
+  `outside_link_range`. The limit stays 1: readings in [0.5, 1] realise
+  0.27-0.84 of their read. *State:* 32 bytes a target (`dispersion`,
+  `[S_D, W, S_P, W_P]`) for a Gamma or Tweedie `glm` under the gate,
+  schema 74 (unreleased); none elsewhere. A state saved before it loads
+  with the sums at 0 and withholds until its count bounds the estimate;
+  everything else continues. *Cost:* one logarithm (the Gamma's deviance) or power (the Tweedie's)
+  and the bound's square root a learned row: against the Pearson form
+  before it (arm64, medians of 12 ABBA runs at a load of 5.5-7.2), Gamma
+  +4.1% with no decay and +2.7% at a half-life of 200 rows, Tweedie +2.4%,
+  Poisson within 0.4%; the rows' weights, one multiply, within noise
+  (-0.5% to +1.1%, load 4.3-5.2). Moves: `glm.pred_*`, `glm.resid_*`,
+  `glm.withheld_reason`, `glm.error_inflation_*`.
 
 - **`ewridge` under `window_size` serves a row only where its rows identify
   it** (Fable's answer of 2026-12-11, Q6; PLAN 538). The model's own floor,
@@ -1096,6 +1170,21 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Added
 
+- **`glm`'s gate takes three settings** (PLAN 693). `max_se` is its limit on
+  the standard error of the linear predictor at the row, on `eta`'s own
+  scale (default 1, `inf` no limit; sarima's `max_se` bounds its
+  coefficients' errors instead, a different quantity under the same
+  rule: the largest standard error served). `dispersion_confidence` is the
+  one-sided confidence of the Gamma's and the Tweedie's dispersion bound
+  (default 0.95, strictly between 0 and 1): over 4,000 streams of 120
+  rows of a Gamma at cv 2, 0.90 serves 90.5% of the rows a gate knowing
+  `phi` serves against 88.4%, and 324 of the 53,433 it withholds against
+  85; the rows served at a count in (2, 5] and (5, 10] realise 1.20 and
+  0.97 times their read, against 1.03 and 0.85 at 0.95. `emit_se_eta` emits `se_eta_<t>`, the standard error the gate
+  reads, beside each prediction served under the gate (null where
+  `pred_<t>` is). At their defaults a spec, its file and every output are
+  as before, to the bit.
+
 - **`horizon_span` and `robust_se_span`**: the target's horizon on a clock
   and `se_coef_hac`'s bandwidth in clock units, beside `horizon_rows` and
   `robust_se_lags` (PLAN 538/536).
@@ -1532,6 +1621,133 @@ functions or window operators, outside the `Moves:` grammar.
   extra state bytes.
 
 ### Fixed
+
+- **A bounded fit on a target of very small scale is solved, not left on
+  its bounds** (review 2026-12-11, LIN-01). Least squares over a box that
+  scales with the target is homogeneous in it: multiplying the target by
+  `s` multiplies every coefficient, gradient and bound multiplier by `s`.
+  The bounded solver behind `ewridge`'s `coef_min`, `coef_max`, `coef_sum`
+  and `constraints` (and `rheon.gram.solve` under bounds) floored its
+  stopping tolerances at an absolute 1 in the target's units: a bound was
+  released only where its multiplier passed `1e-11 * max(1, |c|, |g|)`. On
+  a target whose standard deviation times its correlation with a feature
+  was under about `1e-11` (squared one-second returns, a weak signal on a
+  target of standard deviation `1e-9`), every multiplier read as 0, so a
+  start on the bounds was reported `Converged`, with no warning and no
+  solve failure: against scipy's `lsq_linear`, non-negative least squares
+  at a target scale of `1e-12` left all six slopes at 0, a box left all
+  six on its lower bound, and in the solver alone a scale of `1e-10`
+  already left one of four free coefficients at 0. Every tolerance is now
+  relative to a scale the problem carries: the gradient's
+  (`max |c_i|, |g_i|`) for the multipliers and stationarity, and the
+  coefficients' (`max |c_i|, |y_i|` on the unit-diagonal problem) for the
+  step, the bound snap and the feasibility of a polish step. The fit now
+  matches `lsq_linear` to `1e-9` of the scale at every scale from `1e-14`
+  to `1e8`. At ordinary target scales the decisions are unchanged (the
+  floor bound only where `max |c|` was under 1, and there only a
+  multiplier within `1e-11` of 0 could be decided differently). Measured:
+  bounded `ewridge` (`coef_min = 0`, a box, a simplex, `standardize`, a
+  window, a ridge grid, a prior under a box) over three streams of 20,000
+  rows (4 to 8 features, groups, two targets, a save and load, a shift in
+  the coefficients) moves no output bit and no state byte against the build
+  before, and every frozen state fixture continues to the bit, so no
+  output field of the release comparison moves. Outputs move only on
+  targets of the scales above, where they were wrong; `rheon.gram.solve`
+  under bounds moves the same way and only there.
+
+- **A column `coef_prior` under a label time that differs by row no longer
+  hands the fit labels that are not yet known** (review 2026-12-11, GAP-01;
+  hard rule 2). A row's value in the column is the prior after that row: fed
+  from an upstream fit that learns with no delay, as the docstring
+  suggests, it holds the target of that row and of every row before it. A
+  held row was learned with its own value at its release, which is enough
+  under one delay for every row, but under a per-row `label_clock` a row
+  whose label comes soon is learned before an earlier row whose label comes
+  late, and its value already held that label. In the review's run (600
+  rows, delays of 0, 1, 5 or 40 clock units), adding 1,000 to one label at
+  a time moved 102 of the child's predictions at rows before the label was
+  known, the first 40 units early; this build's tests reproduce it (62
+  cells over six labels; 66 with the child grouped and the upstream
+  pooled) and now move none. The fix keeps the newest label time of every
+  row the bank has seen, over all groups, and applies a row's value only
+  where its own label time is at least that newest one (a tie counts): then
+  every target the value can hold is known when the row is learned. Any
+  other row is learned with the prior already in place, which a row before
+  it applied when all it held was known; so the prior trails by up to the
+  longest delay, which is when those values become known. A row whose label
+  never arrives is never learned and changes nothing. Under one delay for
+  every row on a clock that does not step back (an `embargo`, or a
+  `label_clock` a constant after the clock), every row's label time is the
+  newest yet and nothing moves; nor does any spec without a column prior.
+  State: a held row flagged so keeps `stale_prior` (written only when set;
+  the held row's size is unchanged, 192 bytes on arm64 before its floats),
+  and the bank file keeps each such spec's newest label time,
+  `latest_label` (one clock value a spec, written only when set). A file
+  without it, schema 73's, is completed at load from the label times of
+  the rows its spec holds: a row already learned had its label by the clock
+  of the row that released it, so a later row whose label time comes before
+  it is learned in place, after it, and its value holds nothing unknown
+  then. Every kept fixture converts to the current bytes exactly; a new
+  current fixture, `bank_stale_prior`, freezes both forms. Only an
+  `ewridge` with a column `coef_prior` under a per-row `label_clock`
+  moves, at the rows its value would have reached early; the release
+  workload has no such spec.
+
+- **A `prior_from` parent, or a `seqtest`, whose embargo is counted on a
+  delay clock that runs another way than its reader's is refused for a new
+  bank** (review 2026-12-11, GAP-03). Two embargoes were compared by length,
+  clock column and units, but not by everything the delay clock is counted
+  on: on a clock, a session change where the clock restarts steps it by
+  `session_gap`, and a step back that `restart_after_step_back` or
+  `on_step_back` resets on starts it over; without a clock, it counts the
+  group's rows of weight above 0, so the weight column is part of it. A
+  parent with `session_gap = 50` under a child with `session_gap = 1`
+  (both `embargo = 10` on a clock restarting each session) handed the child
+  a label from the end of a session at the next open, 3 units early on the
+  child's own clock; a parent with no weight under a child whose weight
+  column holds zeros, both with a row embargo of 5, moved 3 of the child's
+  predictions before its row clock had counted 5. Such a pair is now
+  refused, each difference named (`session_gap is 50 on "p" and 1 on "c"`),
+  and a `seqtest` side likewise; on a clock the weight is not compared,
+  since a row of weight 0 there only waits for the next row to release a
+  label known by then. 2.1.0 took these, so a state saved with one still
+  loads, saves the same bytes and is told, as the other refusals a load
+  spares. No output of a bank that is built moves.
+
+- **A state saved by 2.1.0 or earlier from a clocked spec with an `embargo`
+  and the breaks, specification or robust-SE diagnostics loads again**
+  (review 2026-12-11, HSP-01). Since the diagnostics read a clocked
+  `embargo` as the target's horizon (`horizon_span`, above), such a spec
+  builds its accumulators in their form on the clock, and a file saved
+  before, whose accumulators read no horizon there, was refused as
+  damaged; one with `emit_arch_lm` or `emit_white`, which a horizon on the
+  clock refuses, was refused by the spec check. The load now pins the
+  horizon the file was saved under, `horizon_span=0`, on each spec with a
+  clock, an `embargo`, no `horizon_rows` or `horizon_span`, and
+  `emit_breaks`, `emit_specification`, `emit_robust_se` (without
+  `robust_se_lags`), `emit_arch_lm`, `emit_white` or `emit_spiegelhalter`,
+  where the file is of a release, or of an unreleased build before
+  `horizon_span` (told by its accumulators holding no form on the clock).
+  A notice says so once a spec. The state goes on to the bit as it would
+  have, and saves the pin, so it loads again under the spec it was written
+  with. To read the horizon, build a new bank and fit it on the input. A
+  file whose accumulators hold the clock forms, or whose spec has none of
+  those readers, loads as before. No output moves, but for one
+  combination: a 2.1.0 file (or an unreleased schema-73 one) of such a spec
+  with `emit_calibration` on, whose calibration read the `embargo` as a
+  horizon on the clock in 2.1.0 already, is not pinned, since the pin
+  would take that horizon from the calibration. It keeps the horizon; the
+  calibration, the fit and every other sum go on as saved, and the readers
+  the horizon moved restart at the load, empty, on the clock, as a new
+  group's: the breaks' long-run factor (`cusum_*`, `cusum_sq_*`,
+  `break_wald_*`), Breusch and Pagan's and RESET's variances and Ljung and
+  Box's lags (`breusch_pagan_*`, `ramsey_reset_*`, `ljung_box_*`), and the
+  robust sandwich's lags on the clock (`se_coef_hac`). A notice names
+  them. Such a file that also has `emit_arch_lm`, `emit_white` or
+  `emit_spiegelhalter`, which no horizon carries, is refused with the
+  cause and the remedy (build again without them, or with
+  `horizon_span=0`). A file from a release before 2.1.0, whose calibration
+  read no horizon, is pinned as above.
 
 - **`check_lookahead` compares a spec without a clock in row order.** Such
   a spec's clock counts each group's rows, so its `scored_clock` is a row's
@@ -3001,6 +3217,48 @@ functions or window operators, outside the `Moves:` grammar.
   -> 5.29 (+5%). The calibration alone is 0.14 us a row at two classes and
   linear in the class count. No budget covers the ensembles.
 
+- **`glm`'s gate under decay costs up to 13% of a row** (PLAN 693). Under
+  `standardize=True` with a half-life, the gate's read takes one more
+  backward substitution through the held factor (the prior's share of the
+  error), and the Gamma and the Tweedie keep their dispersion: a unit
+  deviance, a residual and the bound on the estimate, each learned row.
+  Timed on arm64 against the release's gate (10 features, 180,000 rows
+  after a 20,000-row warm-up, medians of 12 ABBA runs at a load of
+  4.3-5.2): half-life 200, Poisson 1,059 to 1,126 ns (+6.3%), Gamma 1,046
+  to 1,158 (+10.8%), Tweedie 1,066 to 1,203 (+12.8%); with no decay the
+  Gamma +5.9% and the Poisson within noise (-1.0%). It buys a read that
+  does not fall as rows are forgotten, a Gamma or Tweedie gate free of the
+  target's units, and a dispersion bound that holds its confidence from a
+  stream's first rows.
+
+- **Keeping inherited-window checks, counter traces, and state-cap warnings
+  out of `run_instance`'s per-row loop cuts `bank_seqtest` by 3.28% in
+  instructions** (PLAN 698, `bank_seqtest` trace from `b64ac4f90` to
+  `47f024631`). Across that range, `bank_seqtest` rose +1.72% (+40,611
+  instructions) from per-row work on models without those features.
+  Inherited-window flags and `own_stamp` held live across `run_instance`
+  added +34,007 instructions (`a7c15dd2c`, `61090ad30`),
+  `AnyModel::take_state_warning`'s prologue added +6,000 (`5e7e19f05`),
+  inline lasso-served math added +2,000 (`64dc3812c`), and
+  `Instance::record_parts` added +1,000 (`16caacd63`). Inherited-window
+  holds now live in two cold out-of-line helpers, `own_stamp` stays local
+  to its two blocks, and `hand_served` computes its own slot count.
+  Per-instance `trace_parts` and `may_warn_state` flags (recomputed on
+  `reset()`) skip `record_parts()` and `take_state_warning()` when
+  inactive. Counted on x86-64 under CI's Valgrind Callgrind recipe against
+  `2e11f3983`: `bank_seqtest` -3.28% (2,413,722 to 2,334,602, -1.34% below
+  `b64ac4f90`), `bank_ewridge_k5` -1.26%, `formula_target_held1k` -0.98%,
+  `poll_arrow_12` -0.70%, `bank_ew_cov_wide_t1` -0.68%, `poll_plain_12`
+  -0.60%, `bank_seqtest_groups` -0.50%, and `bank_ewridge_k5_groups`
+  -0.31%. Speed on Linux x86-64 (EPYC 9B14, release, 12-round ABBA with
+  identical-binary control, default and 64-byte-aligned layouts, load
+  1.8-3.0, measured on `52bab8957`): `bank_seqtest` 0.965-0.982x (219-220
+  to 213-214 ns/row) and continuous 200k `bank_seqtest` 0.971-0.984x.
+  Companion bank cases read 0.971x on `formula_target_held1k` in both
+  layouts, 0.981-0.989x on `bank_ew_cov_wide_t1`, 0.973-0.991x on
+  `bank_ewridge_k5`, and level (0.985-1.021x) on grouped banks. Arm64
+  timing owed at merge. Every output the same to the bit.
+
 - **The smoother on the clock costs a bank's row without it about 0.5%**
   (PLAN 538, `smooth_span`). Each learned row asks whether its spec closes
   spans of the clock before the step, before a row it only scores and
@@ -3568,6 +3826,24 @@ functions or window operators, outside the `Moves:` grammar.
   `bocpd` warm-up and `hoeffding_tree_classifier`'s null condition (it has
   no class covariance); the 2.1.0 ADWIN entry's `range` default and OAS
   form; `audit`'s note on a data NaN with `NULL`'s payload. No output moves.
+
+- **Documents corrected after the review of 2026-12-11.** The 2.1.0 entry
+  that gave `garch`'s start gates their level by the sandwich standard errors
+  applies to `dcc` alone: `garch`'s gates hold their level for returns with
+  the normal's fourth moment, and heavy tails inflate the statistic by about
+  `(kurtosis - 1) / 2` (t with 3 degrees of freedom: 56 of 1,000 streams
+  started within 4,096 rows). The `ewm_mean` and `ewm_std` guides state which
+  interval a backward value credits and that a forward window at
+  `closed="right"` leaves out the row's own stretch, and the z-score recipes
+  use `closed="left"`. `ewm_quantile` states that a bucket is relative to
+  the value. `total_bytes` states the fixed cost of a group that it leaves
+  out (5 to 30 times the count for small groups). The Windows packing buffer
+  of the default threads, an eager `fit_predict`'s atomicity under Ctrl-C,
+  the order of tied streams in `merge`, the rates of the `cusum`, `studentized`
+  and `ks` tests under persistent data, `corr.nearest`'s tolerance on
+  positive semi-definiteness, and several formulas and ranges in comments
+  (`holt`, the conformal p-value, Chatterjee's xi ties, the breaks factor's
+  range) say what the code does. No output moves.
 
 ## [2.1.0] — 2026-12-02
 

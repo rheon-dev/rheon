@@ -89,6 +89,15 @@ pub struct PendingRow {
     /// apart.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<ClockValue>,
+    /// Under `label_clock` and a column `coef_prior`, whether a row before
+    /// this one in the bank had a later label time when this row arrived
+    /// (review 2026-12-11, GAP-01; schema 74). Its own value may then hold
+    /// that row's target, which is not known when this row is learned, so
+    /// the row is learned with the prior already in place and its own is
+    /// applied nowhere ([`PriorRows::stale`]). Written only when set, so no
+    /// other state's bytes move.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub stale_prior: bool,
 }
 
 impl PendingRow {
@@ -99,10 +108,12 @@ impl PendingRow {
     }
 
     /// The row's own column `coef_prior`, `prior` floats wide: what it is
-    /// learned with at its release.
+    /// learned with at its release. `None` for a row whose value may hold
+    /// a label not yet known when it is learned ([`Self::stale_prior`]),
+    /// which is learned with the prior already in place.
     #[inline]
-    pub fn own_prior(&self, prior: usize) -> &[f64] {
-        &self.xs[self.xs.len() - prior..]
+    pub fn own_prior(&self, prior: usize) -> Option<&[f64]> {
+        (!self.stale_prior).then(|| &self.xs[self.xs.len() - prior..])
     }
 }
 
@@ -328,6 +339,74 @@ impl Inherited {
         };
         !self.edge.has_left(now, self.newest, 2.0 * self.window)
             || !self.edge.has_left(now, served, self.window)
+    }
+}
+
+/// A window a file of an earlier version keyed by label time, still inside
+/// it at `stamp` (PLAN 670's transition): withhold the row's predictions
+/// before residuals read them, keeping the ungated copy where requested.
+/// Cold: only a transition reaches it.
+#[allow(clippy::too_many_arguments)]
+#[cold]
+#[inline(never)]
+pub(super) fn withhold_inherited_pred(
+    inh: &Inherited,
+    stamp: Option<Stamp>,
+    keep: bool,
+    kept: &mut bool,
+    ungated: &mut Vec<f64>,
+    step: &mut rheon_core::Step,
+    is_kalman: bool,
+    reason: &mut u8,
+) {
+    if !inh.holds_at(stamp) {
+        return;
+    }
+    super::keep_ungated(keep, kept, ungated, &step.pred);
+    step.pred.fill(f64::NAN);
+    if is_kalman {
+        super::run_parts::withhold_kalman_all(&mut step.extra);
+    }
+    *reason = super::REASON_INHERITED;
+}
+
+/// Withhold the emitted outputs of a row inside an inherited label-time
+/// window or its spread transition (PLAN 670; Fable 2026-12-10, Q3):
+/// `sigma`, `resid_z`, conformal intervals, `conformal_p`, `se_coef`,
+/// `withheld_reason`, and (while the fit itself holds inherited entries)
+/// `weight_sum` and `target_weight`. Cold: only a transition reaches it.
+#[cold]
+#[inline(never)]
+pub(super) fn withhold_inherited_emit(
+    inh: &Inherited,
+    stamp: Option<Stamp>,
+    inst: &mut Instance<'_>,
+    ri: usize,
+    n_rows: usize,
+    block: usize,
+) {
+    let fit_hold = inh.holds_at(stamp);
+    let spread_hold = fit_hold || inh.holds_spread_at(stamp);
+    if !spread_hold {
+        return;
+    }
+    if !inst.o_sigma.is_empty() {
+        for slot in 0..inst.n_slots {
+            let at = slot * n_rows + ri;
+            inst.o_sigma[at] = f64::NAN;
+            inst.o_resid_z[at] = f64::NAN;
+        }
+    }
+    withhold_spread_reads(inst.o_conformal, inst.o_conformal_p, ri, n_rows, block);
+    if fit_hold {
+        inst.o_n_eff[ri] = f64::NAN;
+        for o in inst.o_target_weight.chunks_exact_mut(n_rows.max(1)) {
+            o[ri] = f64::NAN;
+        }
+    }
+    inst.o_reason[ri] = super::REASON_INHERITED;
+    if let Some(slot) = inst.o_se_coef.get_mut(ri) {
+        *slot = None;
     }
 }
 
@@ -596,6 +675,11 @@ pub(super) fn held_peak(before: usize, plans: &[RowPlan]) -> usize {
 
 fn yes() -> bool {
     true
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_false(v: &bool) -> bool {
+    !*v
 }
 
 fn is_zero(v: &f64) -> bool {
@@ -901,6 +985,7 @@ impl Stream {
                 seq: formulas.map_or(0, |f| f.seqs[i]),
                 resolved: formulas.is_none(),
                 label: None,
+                stale_prior: false,
             });
             *held_break = HeldBreak::default();
             out.push(RowPlan {
@@ -1208,6 +1293,9 @@ impl Stream {
                 seq: 0,
                 resolved: true,
                 label: Some(label),
+                stale_prior: prior
+                    .and_then(|p| p.view)
+                    .is_some_and(|v| v.is_stale(plan.ri)),
             },
         );
         let mut drop_at = u32::MAX;
@@ -1383,6 +1471,7 @@ mod prior_tests {
             rows: &[1, 2, 3],
             pre: &[],
             post: &post,
+            stale: &[],
         };
         let prior = Some(HeldPrior {
             view: Some(view),

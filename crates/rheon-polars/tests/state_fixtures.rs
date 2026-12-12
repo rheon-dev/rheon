@@ -3679,6 +3679,11 @@ fn kinds() -> Vec<Kind> {
             run: held_prior::run,
         },
         Kind {
+            name: "bank_stale_prior",
+            first: held_prior::stale_first,
+            run: held_prior::stale_run,
+        },
+        Kind {
             name: "bank_conformal_scores",
             first: conformal_scores_first,
             run: conformal_scores_run,
@@ -5847,6 +5852,8 @@ fn leaves(v: &rmpv::Value, path: &str, out: &mut Vec<(String, rmpv::Value)>) {
     }
 }
 
+#[path = "state_fixtures_extra/calibration_kept.rs"]
+mod calibration_kept;
 #[path = "state_fixtures_extra/conformal_rate_kept.rs"]
 mod conformal_rate_kept;
 #[path = "state_fixtures_extra/cut_at_read.rs"]
@@ -5867,6 +5874,8 @@ mod label_window_bits;
 mod like_weight;
 #[path = "state_fixtures_extra/moments_seeded.rs"]
 mod moments_seeded;
+#[path = "state_fixtures_extra/old_horizon.rs"]
+mod old_horizon;
 #[path = "state_fixtures_extra/pit_seeded.rs"]
 mod pit_seeded;
 #[path = "state_fixtures_extra/robust_cover.rs"]

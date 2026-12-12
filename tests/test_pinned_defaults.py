@@ -24,6 +24,8 @@ import pytest
 import rheon
 from rheon import polars as rp
 
+TIER = "essential"
+
 SAVED_AT = 150
 
 

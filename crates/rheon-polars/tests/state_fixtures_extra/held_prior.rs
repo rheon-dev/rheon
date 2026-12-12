@@ -8,7 +8,9 @@
 //! each NaN, what a null in the column gives, and the file is held to rule
 //! 5's forty-fifth exception ([`kept_rows_given_no_prior`]).
 //! `tests/held_prior_loader.rs` holds the same loader on a 72 file made
-//! from this build's.
+//! from this build's. `bank_stale_prior` (schema 74) is `labelled` under
+//! a label time per row, whose held rows include ones learned with the
+//! prior in place (review 2026-12-11, GAP-01).
 use super::*;
 
 pub(crate) fn specs() -> Vec<Spec> {
@@ -79,6 +81,93 @@ pub(crate) fn first() -> (Vec<u8>, DataFrame) {
 
 pub(crate) fn run(bytes: &[u8], input: &DataFrame) -> Ran {
     bank_run_of(&specs(), bytes, input)
+}
+
+/// `bank_stale_prior` (review 2026-12-11, GAP-01; new at 74, so no kept
+/// file): `labelled` under a label time that differs by row, 6 units
+/// after every fifth row and 0.5 after the rest. The rows after a row of
+/// the long delay have earlier labels than its own, so each is held
+/// flagged `stale_prior` and learned with the prior in place; the bank
+/// keeps the newest label time it has seen (`latest_label`).
+fn stale_specs() -> Vec<Spec> {
+    specs()
+        .into_iter()
+        .filter(|s| s.name == "labelled")
+        .collect()
+}
+
+fn frame_with_label_per_row() -> DataFrame {
+    let mut df = frame_with_prior();
+    let t: Vec<f64> = df
+        .column("t")
+        .unwrap()
+        .f64()
+        .unwrap()
+        .into_no_null_iter()
+        .collect();
+    let lt: Vec<f64> = t
+        .iter()
+        .enumerate()
+        .map(|(i, t)| t + if i % 5 == 0 { 6.0 } else { 0.5 })
+        .collect();
+    df.with_column(Series::new("lt".into(), lt).into()).unwrap();
+    df
+}
+
+pub(crate) fn stale_first() -> (Vec<u8>, DataFrame) {
+    let df = frame_with_label_per_row();
+    let mut bank = Bank::new(stale_specs()).unwrap();
+    bank.fit_predict(&df.slice(0, SPLIT)).unwrap();
+    (
+        bank.save_bytes().unwrap(),
+        df.slice(SPLIT as i64, N - SPLIT),
+    )
+}
+
+pub(crate) fn stale_run(bytes: &[u8], input: &DataFrame) -> Ran {
+    bank_run_of(&stale_specs(), bytes, input)
+}
+
+/// The current `bank_stale_prior` freezes both new forms non-empty: held
+/// rows flagged `stale_prior` beside ones that are not, and the bank's
+/// `latest_label` (rule 5; review 5, B1 and D3).
+#[test]
+fn the_stale_prior_fixture_freezes_its_forms() {
+    if regenerating() {
+        return;
+    }
+    let f = frozen::ALL
+        .iter()
+        .find(|f| f.name == "bank_stale_prior")
+        .expect("the bank_stale_prior fixture");
+    let v = rmpv::decode::read_value(&mut &unhex(f.state)[..]).unwrap();
+    fn flags(v: &rmpv::Value, out: &mut Vec<bool>) {
+        match v {
+            rmpv::Value::Map(m) => {
+                if m.iter().any(|(k, _)| k.as_str() == Some("arrived")) {
+                    out.push(m.iter().any(|(k, v)| {
+                        k.as_str() == Some("stale_prior") && v.as_bool() == Some(true)
+                    }));
+                    return;
+                }
+                m.iter().for_each(|(_, v)| flags(v, out));
+            }
+            rmpv::Value::Array(a) => a.iter().for_each(|v| flags(v, out)),
+            _ => {}
+        }
+    }
+    let mut held = Vec::new();
+    flags(&v, &mut held);
+    assert!(held.iter().any(|s| *s), "no held row is stale: {held:?}");
+    assert!(
+        held.iter().any(|s| !*s),
+        "every held row is stale: {held:?}"
+    );
+    let latest = v
+        .as_map()
+        .and_then(|m| m.iter().find(|(k, _)| k.as_str() == Some("latest_label")))
+        .map(|(_, l)| l.as_array().map_or(0, Vec::len));
+    assert_eq!(latest, Some(1), "the bank keeps no latest_label");
 }
 
 /// Each held row's `xs` in a state file, by its spec's index: every map

@@ -1750,6 +1750,20 @@ pub enum ModelKind {
         /// Skipped when absent.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         max_rows_between_solves: Option<u32>,
+        /// The one-sided confidence of the bound the gate reads the Gamma's
+        /// and the Tweedie's dispersion at, strictly between 0 and 1; absent
+        /// is 0.95. Skipped when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        dispersion_confidence: Option<f64>,
+        /// The gate's limit on the standard error of the linear predictor
+        /// at a row, above 0, `"inf"` no limit; absent is 1. Skipped when
+        /// absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        max_se: Option<Num>,
+        /// Emit `se_eta_<t>`, the standard error of the linear predictor the
+        /// gate reads. Skipped when false.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        emit_se_eta: bool,
     },
     /// A self-exciting point process (Hawkes) fitted online by least
     /// squares, exactly: each target is a node, and a value above 0 on a row

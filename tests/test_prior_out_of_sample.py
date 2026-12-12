@@ -352,3 +352,89 @@ def test_a_prior_from_pair_with_windowed_targets_resolves_them_alike() -> None:
     rp.ModelBank(pair("g"))
     with pytest.raises(ValueError, match='group is none on "p" and "g" on "c"'):
         rp.ModelBank(pair(None))
+
+
+def _upstream_fed_child(lab: np.ndarray, y: np.ndarray, rng_seed: int = 7) -> pl.DataFrame:
+    """The review's frame (2026-12-11, GAP-01): an irregular clock, an
+    upstream ``ewridge`` that learns with no delay writing its ``coef`` on
+    every row, and that column as the child's ``coef_prior``."""
+    rng = np.random.default_rng(rng_seed)
+    n = len(y)
+    t = np.cumsum(rng.integers(1, 4, n)).astype(np.float64)
+    x1, x2 = rng.standard_normal(n), rng.standard_normal(n)
+    df = pl.DataFrame({"t": t, "x1": x1, "x2": x2, "y": y, "lab": t + lab})
+    up = rp.spec.ewridge(
+        "u",
+        targets=["y"],
+        features=["x1", "x2"],
+        clock="t",
+        half_life=50.0,
+        gap_cap=10.0,
+        coef_every=0,
+    )
+    coef = rp.ModelBank([up]).fit_predict(df).unnest("u")["coef"]
+    return df.with_columns(coef.alias("upc"))
+
+
+def _child(**kw: object) -> dict:
+    return rp.spec.ewridge(
+        "c",
+        targets=["y"],
+        features=["x1", "x2"],
+        clock="t",
+        half_life=50.0,
+        gap_cap=10.0,
+        coef_prior="upc",
+        prior_weight=5.0,
+        label_clock="lab",
+        coef_every=0,
+        **kw,  # type: ignore[arg-type]
+    )
+
+
+@pytest.mark.parametrize("group", [None, "g"])
+def test_a_column_prior_under_label_times_per_row_moves_no_prediction_early(
+    group: str | None, tmp_path: Path
+) -> None:
+    """Review 2026-12-11, GAP-01: under a label time that differs by row, an
+    undelayed upstream's ``coef`` at a row holds the label of an earlier row
+    whose delay is longer. Adding 1,000 to one label at a time moves no
+    prediction of the child at a row whose clock is before that label's
+    time (before the fix, 102 cells over eight labels in the review's run).
+    A pooled upstream reaches a child grouped by ``g`` the same way. The
+    fit carries the label once it is known, it is chunk invariant, and a
+    bank saved mid-stream continues to the bit."""
+    rng = np.random.default_rng(11)
+    n = 300
+    delay = rng.choice([0.0, 1.0, 5.0, 40.0], n)
+    y0 = rng.standard_normal(n)
+    g = rng.choice(["a", "b"], n)
+    spec = _child(group=group) if group else _child()
+
+    def preds(y: np.ndarray) -> pl.DataFrame:
+        df = _upstream_fed_child(delay, y).with_columns(g=pl.Series(g))
+        return rp.ModelBank([spec]).fit_predict(df)
+
+    base_df = preds(y0)
+    base = base_df.unnest("c")["pred_y"].to_list()
+    t, lab = base_df["t"].to_numpy(), base_df["lab"].to_numpy()
+    late = 0
+    for j in [j for j in range(40, n - 60) if delay[j] == 40.0][:4]:
+        y1 = y0.copy()
+        y1[j] += 1000.0
+        p = preds(y1).unnest("c")["pred_y"].to_list()
+        moved = [r for r in range(j + 1, n) if p[r] != base[r]]
+        assert all(t[r] >= lab[j] for r in moved), (j, [r for r in moved if t[r] < lab[j]])
+        late += len(moved)
+    assert late > 0
+    df = _upstream_fed_child(delay, y0).with_columns(g=pl.Series(g))
+    whole = rp.ModelBank([spec]).fit_predict(df)["c"]
+    for chunk in (1, 7):
+        bank = rp.ModelBank([spec])
+        parts = [bank.fit_predict(df.slice(i, chunk))["c"] for i in range(0, n, chunk)]
+        assert pl.concat(parts).equals(whole), chunk
+    part = rp.ModelBank([spec])
+    first = part.fit_predict(df.slice(0, 137))["c"]
+    part.save(tmp_path / "b.state")
+    rest = rp.ModelBank.load(tmp_path / "b.state").fit_predict(df.slice(137))["c"]
+    assert pl.concat([first, rest]).equals(whole)

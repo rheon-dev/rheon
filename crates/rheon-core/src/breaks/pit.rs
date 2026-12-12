@@ -16,8 +16,15 @@
 //! z = Φ⁻¹(F_ν(v / s))
 //! ```
 //!
-//! is exactly `N(0, 1)` at every `ν > 0`, so the sums take it from the
-//! first row with a spread. The tail is read directly, so neither end loses
+//! is exactly `N(0, 1)` at every `ν > 0` where the weights are equal, since
+//! then `ν` is the spread's exact degrees of freedom, so the sums take it
+//! from the first row with a spread. Under exponential weights `ν` is
+//! Satterthwaite's match of the first two moments only, and the third
+//! cumulant of the spread is 4/3 of the matched chi-square's: small spreads
+//! are rarer than `F_ν` assumes, and `z` is conservative. At a breaks
+//! half-life of 2 (`ν` near 5.8), Gaussian rows from the 300th read
+//! `|z| > 1.96` on 4.45%, 4.92% at a half-life
+//! of 5 and 5.02% at 50, and `E z²` is 0.959, 0.991 and 1.000. The tail is read directly, so neither end loses
 //! its digits to `1 − p`, and in logs where it is below the doubles' range
 //! ([`crate::special::ln_student_t_sf`], [`crate::special::ndtri_ln`]): a
 //! residual 1,000 spreads out at `ν = 577` is `z ≈ 65.6`, where the normal

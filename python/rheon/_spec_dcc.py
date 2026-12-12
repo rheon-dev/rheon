@@ -276,6 +276,20 @@ def dcc(
     the margins and their residuals fixed, ``Q̄`` and ``N̄`` the sample
     means, maximized by a general optimizer.
 
+    **The long-run target is Engle's.** ``Q̄`` is the mean of ``z zᵀ``, and
+    ``N̄`` of ``n nᵀ``, over the rows learned. Under the recursion that mean
+    is the average of the correlation ``R_t``, not of ``Q_t``, and ``R_t`` is
+    ``Q_t`` rescaled to a unit diagonal, so the mean is not the long-run
+    ``Q̄`` the recursion itself is built on (Aielli's corrected form
+    rescales each ``z zᵀ`` by the diagonal of ``Q`` to close that gap, and
+    this model does not). The gap grows with ``α`` and with persistence. On
+    simulated pairs with a long-run correlation of 0.7, the mean of
+    ``z₁ z₂`` was about 0.69 at ``(α, β) = (0.02, 0.97)``, 0.66 at ``(0.05,
+    0.94)`` and 0.58 at ``(0.10, 0.89)``. A reported correlation moves by
+    only ``(1 - α - β) / (1 - β)`` of the gap, since the row's own product
+    dominates the recursion, but the fitted ``α`` and ``β`` and any
+    long-run level read from ``Q̄`` carry it.
+
     **Two stages.** As in the batch method, the margins' estimation error
     is not carried into the correlation's: the quasi-likelihood is the
     second stage's alone.

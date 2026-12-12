@@ -17,7 +17,7 @@ Prepare the library and clock-ordered input streams:
 
 1. **Call `rp.stream.merge` with your streams and `clock=`.** Pass a `dict` mapping stream names to frames (tagging each row's `source` column), or pass frames positionally (tagged `"0"`, `"1"`, and so on). Lazy inputs return a lazy query that streams straight into a window or model stage.
 2. **Pass `group=` when a bank groups rows** so `merge` validates per-group clock ordering ([Check that it worked](#check-that-it-worked)) and scopes `carry` per group.
-3. **Read the merged columns.** Output includes the union of all input columns (null where absent from a row's stream) followed by `source`. On tied timestamps, streams appear in the order passed, preserving within-stream row order.
+3. **Read the merged columns.** Output includes the union of all input columns (null where absent from a row's stream) followed by `source`. On tied timestamps, streams appear in the order passed, preserving within-stream row order. That order decides what `carry` hands a row at a tie: with quotes passed before trades, a trade carries the quote stamped at its own time (age `0`), and with trades passed first it carries the last quote before it. Where stamps are coarse, a quote at a trade's stamp is often the quote after the trade, so pass the stream being read from after the stream that reads it, or keep rows with `<column>_age > 0`.
 
 This recipe writes separate quote and trade Parquet files for two symbols and merges them lazily:
 

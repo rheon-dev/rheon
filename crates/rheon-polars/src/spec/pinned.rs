@@ -33,6 +33,11 @@
 //! defaults no change of this release touches, which each group's saved
 //! model holds already.
 //!
+//! **A default that moves.** A change to a default that is not pinned yet
+//! adds its key here in the same change, with 2.1.0's value as its
+//! [`Era::Released`] value, so the states saved before it go on as they
+//! were; the review batches that move defaults do so.
+//!
 //! **A new default.** A key here has four parts: its field of [`Pinned`]
 //! and [`PINNED_KEYS`], the spec's own value (`ex_*`, `None` where it
 //! leaves it out), where it goes when a comparison spells it out (`put_*`),
@@ -406,6 +411,16 @@ pub(crate) fn pin_released(specs: &mut [Spec], schema: u32) {
         }
         s.pin(Era::Released);
     }
+}
+
+/// The caller's specs `given` for a state saved under `file`, each
+/// [`Spec::aligned`] to its own; a list of another length is left as it
+/// is, for the comparison to refuse.
+pub(crate) fn aligned(given: Vec<Spec>, file: &[Spec]) -> Vec<Spec> {
+    if given.len() != file.len() {
+        return given;
+    }
+    given.iter().zip(file).map(|(g, f)| g.aligned(f)).collect()
 }
 
 /// The schema from which a saved spec holds its pins.

@@ -218,7 +218,7 @@ Supplying known noise variance avoids spending observations estimating spread in
 Without tempering, a single extreme outlier triggers a spurious changepoint and contaminates the new regime's mean. Setting `robust_beta` down-weights unlikely rows so isolated spikes pass harmlessly. Because genuine regime shifts initially look surprising, higher `robust_beta` delays detection of true shifts.
 
 1. **Keep the default `covariance_type="diag"`.** `robust_beta` is refused with `"full"`.
-2. **Standardize features before the bank.** Because the tempered predictive density depends on feature scale, compute z-scores `(pl.col("x") - rp.ops.ewm_mean("x", half_life=h)) / rp.ops.ewm_std("x", half_life=h)` with `lf.rheon.with_windows` (Polars' `with_columns` cannot evaluate window operators).
+2. **Standardize features before the bank.** Because the tempered predictive density depends on feature scale, compute z-scores `(pl.col("x") - rp.ops.ewm_mean("x", half_life=h, closed="left")) / rp.ops.ewm_std("x", half_life=h, closed="left")` with `lf.rheon.with_windows` (Polars' `with_columns` cannot evaluate window operators).
 3. **Start at `robust_beta=0.1` and stay below `0.2`.** Larger values delay or miss genuine shifts. Across 50 streams with a 4-sigma shift, `0.1` detected every shift (at most 6 rows late, dated within 5 rows) while ignoring a 20-sigma spike. See *Tempering* in `bocpd`'s Notes for benchmarks from `0.15` to `0.5`.
 
 Test standardized data containing a 20-sigma spike at row 200 and a true 4-sigma shift at row 400 across three tempering powers:

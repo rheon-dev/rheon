@@ -1605,7 +1605,7 @@ darwin = { budget = 146.7969 }
 linux = { budget = 161.3399 }
 
 [rss.ewridge_window]
-windows = { budget = 128.8321 }
+windows = { budget = 103.8204 }
 darwin = { budget = 127.3907 }
 linux = { budget = 179.6329 }
 

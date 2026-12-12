@@ -1,13 +1,15 @@
 //! What a new bank refuses and a loaded state is spared (tasks 625 (3)
 //! and (4); review 2026-12-05, IMP-02 and THY-01). Each is a combination
-//! 2.1.0 took and ran, giving a test that counted nothing or a prior of
-//! another quantity. (625 (1), a column `coef_prior` beside a delay, was
+//! 2.1.0 took and ran, giving a test that counted nothing, a prior of
+//! another quantity, or (review 2026-12-11, GAP-03) a prior or a trial
+//! whose embargo passed on another delay clock than its reader's. (625 (1), a column `coef_prior` beside a delay, was
 //! refused here until task 626 kept each held row's own prior.) A state
 //! saved with one must still load and re-save (rule 5, tier (a)), so
 //! [`super::Bank::new`] refuses it and a load is told by a notice, as
 //! [`crate::spec::Spec::refit_budget_runs_nothing`]'s refusal is.
 
 use super::SpecDerived;
+use super::prior::{parent_counts_another_delay_clock, test_counts_another_delay_clock};
 use crate::span::Span;
 use crate::spec::{SessionGapSpec, Spec};
 
@@ -20,9 +22,12 @@ pub(super) fn refusals(specs: &[Spec], derived: &[SpecDerived]) -> Vec<String> {
         if let (Some((a, b)), Some(cmp)) = (derived[si].compare, spec.model.compares()) {
             out.extend(side_with_a_formula_target(spec, "a", cmp.a, &specs[a]));
             out.extend(side_with_a_formula_target(spec, "b", cmp.b, &specs[b]));
+            out.extend(test_counts_another_delay_clock(spec, "a", cmp.a, &specs[a]));
+            out.extend(test_counts_another_delay_clock(spec, "b", cmp.b, &specs[b]));
         }
         if let Some(pi) = derived[si].prior_parent {
             out.extend(windowed_targets_resolved_apart(spec, &specs[pi]));
+            out.extend(parent_counts_another_delay_clock(spec, &specs[pi]));
         }
     }
     out
@@ -77,14 +82,14 @@ fn negative_ukf_beta(spec: &Spec) -> Option<String> {
 }
 
 /// A setting as a message shows it: none, or a name or a word in quotes.
-fn shown(v: &Option<String>) -> String {
+pub(super) fn shown(v: &Option<String>) -> String {
     v.as_ref()
         .map_or_else(|| "none".to_string(), |v| format!("{v:?}"))
 }
 
 /// A clock amount as a message shows it: none, a number as a field name
 /// renders it, or a duration in quotes, as Python writes it.
-fn shown_span(v: Option<&Span>) -> String {
+pub(super) fn shown_span(v: Option<&Span>) -> String {
     match v {
         None => "none".to_string(),
         Some(s) if s.is_duration() => format!("{:?}", s.label()),
@@ -93,7 +98,7 @@ fn shown_span(v: Option<&Span>) -> String {
 }
 
 /// `session_gap` as a message shows it: a clock amount or a word.
-fn shown_gap(v: &Option<SessionGapSpec>) -> String {
+pub(super) fn shown_gap(v: &Option<SessionGapSpec>) -> String {
     match v {
         Some(SessionGapSpec::Gap(s)) => shown_span(Some(s)),
         Some(SessionGapSpec::Word(w)) => format!("{w:?}"),
