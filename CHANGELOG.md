@@ -3171,8 +3171,6 @@ functions or window operators, outside the `Moves:` grammar.
   -> 5.29 (+5%). The calibration alone is 0.14 us a row at two classes and
   linear in the class count. No budget covers the ensembles.
 
-- **`glm`'s gate under decay costs up to 14% of a row** (PLAN 693). Under
-
 - **`glm`'s gate under decay costs up to 13% of a row** (PLAN 693). Under
   `standardize=True` with a half-life, the gate's read takes one more
   backward substitution through the held factor (the prior's share of the
