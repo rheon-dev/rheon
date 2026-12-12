@@ -1424,6 +1424,39 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
+- **A bounded fit on a target of very small scale is solved, not left on
+  its bounds** (review 2026-12-11, LIN-01). Least squares over a box that
+  scales with the target is homogeneous in it: multiplying the target by
+  `s` multiplies every coefficient, gradient and bound multiplier by `s`.
+  The bounded solver behind `ewridge`'s `coef_min`, `coef_max`, `coef_sum`
+  and `constraints` (and `rheon.gram.solve` under bounds) floored its
+  stopping tolerances at an absolute 1 in the target's units: a bound was
+  released only where its multiplier passed `1e-11 * max(1, |c|, |g|)`. On
+  a target whose standard deviation times its correlation with a feature
+  was under about `1e-11` (squared one-second returns, a weak signal on a
+  target of standard deviation `1e-9`), every multiplier read as 0, so a
+  start on the bounds was reported `Converged`, with no warning and no
+  solve failure: against scipy's `lsq_linear`, non-negative least squares
+  at a target scale of `1e-12` left all six slopes at 0, a box left all
+  six on its lower bound, and in the solver alone a scale of `1e-10`
+  already left one of four free coefficients at 0. Every tolerance is now
+  relative to a scale the problem carries: the gradient's
+  (`max |c_i|, |g_i|`) for the multipliers and stationarity, and the
+  coefficients' (`max |c_i|, |y_i|` on the unit-diagonal problem) for the
+  step, the bound snap and the feasibility of a polish step. The fit now
+  matches `lsq_linear` to `1e-9` of the scale at every scale from `1e-14`
+  to `1e8`. At ordinary target scales the decisions are unchanged (the
+  floor bound only where `max |c|` was under 1, and there only a
+  multiplier within `1e-11` of 0 could be decided differently). Measured:
+  bounded `ewridge` (`coef_min = 0`, a box, a simplex, `standardize`, a
+  window, a ridge grid, a prior under a box) over three streams of 20,000
+  rows (4 to 8 features, groups, two targets, a save and load, a shift in
+  the coefficients) moves no output bit and no state byte against the build
+  before, and every frozen state fixture continues to the bit, so no
+  output field of the release comparison moves. Outputs move only on
+  targets of the scales above, where they were wrong; `rheon.gram.solve`
+  under bounds moves the same way and only there.
+
 - **`check_lookahead` compares a spec without a clock in row order.** Such
   a spec's clock counts each group's rows, so its `scored_clock` is a row's
   index in its group, and the check compared a moved row of one group with

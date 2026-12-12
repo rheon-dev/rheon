@@ -573,3 +573,90 @@ fn a_nearly_singular_problem_stops_at_its_optimum() {
     }
     assert_eq!(capped, 0);
 }
+
+/// Review LIN-01. `min 1/2 x'Hx - c'x` over a box is homogeneous in the
+/// target: with the bounds, `c -> s c` takes the solution to `s x*` and every
+/// multiplier to `s` times its own. The stopping rules once floored their
+/// tolerances at an absolute `1.0` in the target's units, so where
+/// `|c| * s` fell under about `1e-11` a cold start on the bounds was read as
+/// optimal: `Converged`, every coefficient left at zero. The problem is built
+/// with a known solution and active set: free coordinates have zero gradient,
+/// bound ones a gradient of the sign that holds them. faer's partial-pivot LU
+/// (`crate::oracle::solve`) solves the free block independently of the
+/// solver's Cholesky. Scales on both sides of where the floor bound (about
+/// `1e-11`): `1e-8` and above solved before the fix, `1e-10` and below did not.
+#[test]
+fn the_solution_scales_with_the_target_at_every_scale() {
+    let d = 6;
+    let mut seed = 31u64;
+    let h = spd_matrix(&mut seed, d, 0.1);
+    // 0: free, 1: on the lower bound, 2: on the upper bound.
+    let kinds = [0usize, 1, 0, 2, 0, 1];
+    for (case, boxed) in [(0, false), (1, true)] {
+        for exp in [8, 4, 0, -4, -8, -9, -10, -11, -12, -14, -20, -40] {
+            let s = 10f64.powi(exp);
+            let lo: Vec<f64> = (0..d).map(|_| if boxed { -0.5 * s } else { 0.0 }).collect();
+            let hi: Vec<f64> = (0..d)
+                .map(|_| if boxed { 0.5 * s } else { f64::INFINITY })
+                .collect();
+            let x_true: Vec<f64> = (0..d)
+                .map(|i| match kinds[i] {
+                    0 => (0.1 + 0.3 * (lcg(&mut seed) + 1.0) / 2.0) * s,
+                    1 => lo[i],
+                    _ if boxed => hi[i],
+                    _ => 0.2 * s,
+                })
+                .collect();
+            // Without a box the third kind is free too.
+            let free: Vec<usize> = (0..d)
+                .filter(|&i| kinds[i] == 0 || (kinds[i] == 2 && !boxed))
+                .collect();
+            let g: Vec<f64> = (0..d)
+                .map(|i| match kinds[i] {
+                    1 => (0.05 + 0.1 * (lcg(&mut seed) + 1.0) / 2.0) * s,
+                    2 if boxed => -(0.05 + 0.1 * (lcg(&mut seed) + 1.0) / 2.0) * s,
+                    _ => 0.0,
+                })
+                .collect();
+            let c: Vec<f64> = (0..d)
+                .map(|i| (0..d).map(|j| h[i * d + j] * x_true[j]).sum::<f64>() - g[i])
+                .collect();
+            // The oracle: the free block solved by faer's LU with the bound
+            // coordinates moved to the right-hand side.
+            let nf = free.len();
+            let mut h_ff = Vec::with_capacity(nf * nf);
+            for &i in &free {
+                for &j in &free {
+                    h_ff.push(h[i * d + j]);
+                }
+            }
+            let rhs: Vec<f64> = free
+                .iter()
+                .map(|&i| {
+                    c[i] - (0..d)
+                        .filter(|j| !free.contains(j))
+                        .map(|j| h[i * d + j] * x_true[j])
+                        .sum::<f64>()
+                })
+                .collect();
+            let x_free = crate::oracle::solve(&h_ff, &rhs);
+            let mut want = x_true.clone();
+            for r in 0..nf {
+                want[free[r]] = x_free[r];
+            }
+            let mut work = QpWork::default();
+            let mut out = vec![0.0; d];
+            let x0 = vec![if boxed { -0.5 * s } else { 0.0 }; d];
+            let got = solve_qp(&h, &c, d, &lo, &hi, None, &x0, &mut work, &mut out);
+            assert_eq!(got.status, QpStatus::Converged, "case {case}, s = {s:e}");
+            for i in 0..d {
+                assert!(
+                    (out[i] - want[i]).abs() <= 1e-10 * s,
+                    "case {case}, s = {s:e}: coef {i} is {:e}, the oracle {:e} (got {out:?})",
+                    out[i],
+                    want[i]
+                );
+            }
+        }
+    }
+}
