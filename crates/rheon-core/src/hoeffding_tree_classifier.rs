@@ -78,7 +78,14 @@
 //! ```
 //!
 //! At unit weights `p` is Laplace's `(n+ + 1) / (n + 2)` and the variance is
-//! the class's own with `nu0` rows of `vbar` added. A class with no nonzero
+//! the class's own with `nu0` rows of `vbar` added. Opting into
+//! [`NbPrior::TwoPart`] (`nb_prior = "two_part"`, `nb_prior_odds`, default
+//! `1.0`) replaces Laplace's Bernoulli rate with a spike-and-slab prior mixing
+//! the leaf's pooled nonzero rate `q_hat = (N+ + d_leaf) / (W + 2 d_leaf)`
+//! (`H_0`) against the class's own `Beta(1, 1)` rate (`H_1`) by exact marginal
+//! likelihood ratio (using effective counts `n+ / d` and `(n - n+) / d`),
+//! keeping sparse noise columns near-invariant without adding leaf state. A
+//! class with no nonzero
 //! value reads the pooled mean; where `vbar` is 0 (the leaf's nonzero values
 //! are one constant, as a 0/1 indicator's, or one row) the Gaussian factor,
 //! the same for every class, is dropped. The plain Gaussian reads a sparse
@@ -126,7 +133,10 @@ use crate::model::{
     ModelState, OnlineModel, State, StateError, Step, check_min_weight, check_schema,
 };
 
+mod nb_prior;
 pub(crate) mod observer;
+use nb_prior::TwoPartPool;
+pub use nb_prior::{DEFAULT_NB_PRIOR_ODDS, NbPrior};
 use observer::{
     GAUSSIAN_OBS_BYTES, GaussianObs, HALF_LOG_TAU, NZ_OBS_BYTES, NzObs, log_pdf_at, split_merit,
 };
@@ -229,6 +239,11 @@ impl LeafPrediction {
     }
 }
 
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_default_nb_prior(p: &NbPrior) -> bool {
+    *p == NbPrior::Laplace
+}
+
 /// Configuration for [`HoeffdingTreeClassifier`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct HoeffdingTreeClassifierCfg {
@@ -262,6 +277,15 @@ pub struct HoeffdingTreeClassifierCfg {
     pub min_weight: f64,
     /// Per-group packed state cap in bytes (`None` = 256 KB; max 64 MiB).
     pub max_state_bytes: Option<u64>,
+    /// Bernoulli prior for mixed (zero-inflated) features in the hurdle naive
+    /// Bayes leaf (`Laplace` default, or `TwoPart` spike-and-slab).
+    #[serde(default, skip_serializing_if = "is_default_nb_prior")]
+    pub nb_prior: NbPrior,
+    /// Prior odds `P(H_0) / P(H_1)` of the pooled-rate spike against the
+    /// class-specific `Beta(1, 1)` slab under [`NbPrior::TwoPart`] (`None` =
+    /// `1.0`, finite and above `0.0`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nb_prior_odds: Option<f64>,
 }
 
 impl Default for HoeffdingTreeClassifierCfg {
@@ -282,6 +306,8 @@ impl Default for HoeffdingTreeClassifierCfg {
             max_depth: None,
             min_weight: 0.0,
             max_state_bytes: None,
+            nb_prior: NbPrior::Laplace,
+            nb_prior_odds: None,
         }
     }
 }
@@ -332,6 +358,13 @@ impl HoeffdingTreeClassifierCfg {
     pub fn min_state_bytes(&self) -> u64 {
         clf_struct_bytes(self.n_classes, 1, 0)
             .saturating_add(clf_obs_reserve(self.n_features, self.n_classes))
+    }
+
+    /// Effective prior odds `P(H_0) / P(H_1)` under [`NbPrior::TwoPart`]
+    /// ([`DEFAULT_NB_PRIOR_ODDS`] when unset).
+    #[inline]
+    pub fn effective_nb_prior_odds(&self) -> f64 {
+        self.nb_prior_odds.unwrap_or(DEFAULT_NB_PRIOR_ODDS)
     }
 
     fn effective_max_depth(&self) -> usize {
@@ -424,6 +457,41 @@ impl HoeffdingTreeClassifierCfg {
                 "{k_name}: max_depth may be at most {DEFAULT_MAX_DEPTH}, but it is {d}. Lower \
                  max_depth or leave it out."
             ));
+        }
+        match self.nb_prior {
+            NbPrior::Laplace => {
+                if self.nb_prior_odds.is_some() {
+                    no.refuse(format!(
+                        "{k_name}: nb_prior_odds applies only when nb_prior is \"two_part\", not \
+                         \"laplace\". Set nb_prior=\"two_part\", or leave nb_prior_odds out."
+                    ));
+                }
+            }
+            NbPrior::TwoPart => {
+                if !self.merit_preprune {
+                    no.refuse(format!(
+                        "{k_name}: nb_prior = \"two_part\" applies only with merit_preprune = \
+                         true, since the hurdle naive Bayes leaf is inactive without it. Set \
+                         merit_preprune = true, or leave nb_prior at \"laplace\"."
+                    ));
+                }
+                if self.leaf_prediction == LeafPrediction::MajorityClass {
+                    no.refuse(format!(
+                        "{k_name}: nb_prior = \"two_part\" applies only when leaf_prediction is \
+                         \"adaptive\" or \"naive_bayes\", not \"majority\". Choose a naive Bayes \
+                         leaf prediction, or leave nb_prior at \"laplace\"."
+                    ));
+                }
+                if let Some(odds) = self.nb_prior_odds
+                    && !(odds.is_finite() && odds > 0.0)
+                {
+                    no.refuse(format!(
+                        "{k_name}: nb_prior_odds must be finite and above 0, but it is {odds}. \
+                         Set nb_prior_odds to the positive prior odds of the pooled rate, such as \
+                         1.0."
+                    ));
+                }
+            }
         }
         no.take(check_min_weight(k_name, self.min_weight));
         no.take(check_max_state_bytes(k_name, self.max_state_bytes));
@@ -634,17 +702,28 @@ pub(crate) fn repeated_weights(weight: f64, k: u64) -> (f64, f64) {
 
 /// What every class's hurdle factor on one mixed feature shares
 /// ([`HoeffdingTreeClassifier::hurdle_term`]): the leaf's mean row weight,
-/// and, for a nonzero value, the pooled nonzero mean and variance (`vbar`,
-/// 0 where the Gaussian factor is dropped).
+/// for a nonzero value the pooled nonzero mean and variance (`vbar`,
+/// 0 where the Gaussian factor is dropped), and under [`NbPrior::TwoPart`]
+/// the leaf's pooled firing-rate quantities.
 struct HurdlePool {
     d_leaf: f64,
     pm: f64,
     vbar: f64,
+    two_part: Option<TwoPartPool>,
 }
 
 impl HurdlePool {
     #[inline]
-    fn of(leaf: &ClfLeaf, obs: &[GaussianObs], nc: usize, j: usize, f: usize, xf: f64) -> Self {
+    #[allow(clippy::too_many_arguments)]
+    fn of(
+        cfg: &HoeffdingTreeClassifierCfg,
+        leaf: &ClfLeaf,
+        obs: &[GaussianObs],
+        nc: usize,
+        j: usize,
+        f: usize,
+        xf: f64,
+    ) -> Self {
         let col = &obs[f * nc..(f + 1) * nc];
         let (mut w, mut w2) = (0.0, 0.0);
         for (o, &w2c) in col.iter().zip(&leaf.w2[..nc]) {
@@ -652,14 +731,25 @@ impl HurdlePool {
             w2 += w2c;
         }
         let d_leaf = if w > 0.0 { w2 / w } else { 1.0 };
+        let use_two_part = cfg.nb_prior == NbPrior::TwoPart;
         if xf == 0.0 {
+            let two_part = use_two_part.then(|| {
+                let mut w_nz = 0.0;
+                for z in &leaf.nz[j * nc..(j + 1) * nc] {
+                    w_nz += z.n;
+                }
+                TwoPartPool::new(w, w_nz, d_leaf, cfg.effective_nb_prior_odds())
+            });
             return Self {
                 d_leaf,
                 pm: 0.0,
                 vbar: 0.0,
+                two_part,
             };
         }
         let (pn, pm, ps) = pooled(&leaf.nz[j * nc..(j + 1) * nc]);
+        let two_part =
+            use_two_part.then(|| TwoPartPool::new(w, pn, d_leaf, cfg.effective_nb_prior_odds()));
         let pden = pn - d_leaf;
         let vbar = if pden > 0.0 && ps > 0.0 {
             ps / pden
@@ -667,7 +757,12 @@ impl HurdlePool {
             0.0
         };
         let vbar = if vbar.is_finite() { vbar } else { 0.0 };
-        Self { d_leaf, pm, vbar }
+        Self {
+            d_leaf,
+            pm,
+            vbar,
+            two_part,
+        }
     }
 
     #[inline]
@@ -689,11 +784,19 @@ impl HurdlePool {
             self.d_leaf
         };
         let z = leaf.nz[j * nc + c];
-        let den = o.n + HURDLE_M * d;
-        if xf == 0.0 {
-            return libm::log((o.n - z.n + HURDLE_M * (1.0 - HURDLE_Q) * d) / den);
-        }
-        let p = (z.n + HURDLE_M * HURDLE_Q * d) / den;
+        let p = if let Some(tp) = self.two_part {
+            let (p_nz, p_zero) = tp.predictive(o.n, z.n, d);
+            if xf == 0.0 {
+                return libm::log(p_zero);
+            }
+            p_nz
+        } else {
+            let den = o.n + HURDLE_M * d;
+            if xf == 0.0 {
+                return libm::log((o.n - z.n + HURDLE_M * (1.0 - HURDLE_Q) * d) / den);
+            }
+            (z.n + HURDLE_M * HURDLE_Q * d) / den
+        };
         if self.vbar <= 0.0 {
             return libm::log(p);
         }
@@ -1026,7 +1129,7 @@ impl HoeffdingTreeClassifier {
         let mut v = libm::log(leaf.counts[c] / tot);
         if let Some(obs) = leaf.obs.as_deref() {
             if !leaf.mixed.is_empty() {
-                return v + Self::nb_hurdle_sum(leaf, obs, nc, x, c, scored, false);
+                return v + Self::nb_hurdle_sum(cfg, leaf, obs, nc, x, c, scored, false);
             }
             for (f, &xf) in x.iter().enumerate().take(k) {
                 if !cfg.merit_preprune {
@@ -1068,7 +1171,7 @@ impl HoeffdingTreeClassifier {
         let mut v = libm::log(leaf.counts[c] / tot);
         if let Some(obs) = leaf.obs.as_deref() {
             if !leaf.mixed.is_empty() {
-                return v + Self::nb_hurdle_sum(leaf, obs, nc, x, c, scored, true);
+                return v + Self::nb_hurdle_sum(cfg, leaf, obs, nc, x, c, scored, true);
             }
             for (f, &xf) in x.iter().enumerate().take(k) {
                 let takes = match scored {
@@ -1093,7 +1196,9 @@ impl HoeffdingTreeClassifier {
     /// other feature's Gaussian density as [`Self::nb_log_score`] takes it.
     /// With `finite`, a feature whose factor is `-inf` for every class with
     /// weight is left out, as [`Self::nb_log_score_finite_terms`] does.
+    #[allow(clippy::too_many_arguments)]
     fn nb_hurdle_sum(
+        cfg: &HoeffdingTreeClassifierCfg,
         leaf: &ClfLeaf,
         obs: &[GaussianObs],
         nc: usize,
@@ -1110,10 +1215,10 @@ impl HoeffdingTreeClassifier {
                 if !finite
                     || (0..nc).any(|cc| {
                         leaf.counts[cc] > 0.0
-                            && Self::hurdle_term(leaf, obs, nc, j, f, cc, xf).is_finite()
+                            && Self::hurdle_term(cfg, leaf, obs, nc, j, f, cc, xf).is_finite()
                     })
                 {
-                    v += Self::hurdle_term(leaf, obs, nc, j, f, c, xf);
+                    v += Self::hurdle_term(cfg, leaf, obs, nc, j, f, c, xf);
                 }
                 j += 1;
                 continue;
@@ -1148,12 +1253,15 @@ impl HoeffdingTreeClassifier {
     ///
     /// with `vbar = S / (N - W2 / W)` the variance of every class's nonzero
     /// values pooled (Chan's merge, `S` and `N` their pooled sum of squares
-    /// and weight) and `mean+` the pooled mean for a class with none. At
-    /// unit weights `p` is Laplace's `(n+ + 1) / (n + 2)` and the variance
-    /// `nu0` rows of `vbar` added to the class's own. Where `vbar` is 0 (the
+    /// and weight) and `mean+` the pooled mean for a class with none. Under
+    /// [`NbPrior::TwoPart`], `p` and `1 - p` instead mix the leaf's pooled
+    /// nonzero rate `q_hat` against the `Beta(1, 1)` rate by exact marginal
+    /// likelihood ratio weighted by `nb_prior_odds`. Where `vbar` is 0 (the
     /// leaf's nonzero values are one constant, a 0/1 indicator, or one row)
     /// the Gaussian factor is the same for every class and is dropped.
+    #[allow(clippy::too_many_arguments)]
     fn hurdle_term(
+        cfg: &HoeffdingTreeClassifierCfg,
         leaf: &ClfLeaf,
         obs: &[GaussianObs],
         nc: usize,
@@ -1162,7 +1270,7 @@ impl HoeffdingTreeClassifier {
         c: usize,
         xf: f64,
     ) -> f64 {
-        HurdlePool::of(leaf, obs, nc, j, f, xf).term(leaf, obs, nc, j, f, c, xf)
+        HurdlePool::of(cfg, leaf, obs, nc, j, f, xf).term(leaf, obs, nc, j, f, c, xf)
     }
 
     /// Every class's naive Bayes log score at a leaf with mixed features,
@@ -1183,7 +1291,7 @@ impl HoeffdingTreeClassifier {
         let mut j = 0usize;
         for (f, &xf) in x.iter().enumerate().take(k) {
             if j < leaf.mixed.len() && leaf.mixed[j] as usize == f {
-                let pool = HurdlePool::of(leaf, obs, nc, j, f, xf);
+                let pool = HurdlePool::of(cfg, leaf, obs, nc, j, f, xf);
                 for (c, (o, &n)) in out.iter_mut().zip(&leaf.counts[..nc]).enumerate() {
                     if n > 0.0 {
                         *o += pool.term(leaf, obs, nc, j, f, c, xf);
@@ -2284,3 +2392,7 @@ mod tests;
 #[cfg(test)]
 #[path = "hoeffding_tree_classifier/kish_leftovers_tests.rs"]
 mod kish_leftovers_tests;
+
+#[cfg(test)]
+#[path = "hoeffding_tree_classifier/nb_prior_tests.rs"]
+mod nb_prior_tests;

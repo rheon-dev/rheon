@@ -17,6 +17,7 @@ use rheon_core::*;
 #[path = "../garch_series/mod.rs"]
 mod garch_series;
 mod tree_local_conformal;
+mod tree_nb_prior;
 
 /// One row: features, targets, clock step, weight.
 #[derive(Debug, Clone)]
@@ -6456,6 +6457,7 @@ pub fn all() -> Vec<Case> {
             targets: Targets::Class(3),
             before: 200,
         },
+        tree_nb_prior::case(),
         // Aggregated Mondrian forest classifier: three trees grown past their
         // roots, CTW weights moved.
         case!(
@@ -7327,6 +7329,7 @@ fn hoeffding_tree_classifier_cfg(max_state_bytes: Option<u64>) -> HoeffdingTreeC
         max_depth: None,
         min_weight: 2.0,
         max_state_bytes,
+        ..HoeffdingTreeClassifierCfg::default()
     }
 }
 

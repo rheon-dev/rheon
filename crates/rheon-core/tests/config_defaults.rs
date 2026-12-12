@@ -23,7 +23,7 @@ use rheon_core::{
     HoeffdingTreeClassifier, HoeffdingTreeClassifierCfg, HoeffdingTreeRegressor,
     HoeffdingTreeRegressorCfg, Holt, HoltCfg, HoltSeason, HoltStart, KalmanFilter, KalmanObs,
     Kswin, KswinCfg, LeafIntervalKind, LeafLinearCfg, LeafLinearKind, LeafPrediction,
-    LeafQuantileCfg, OnClockReset, OnlineBaggingClassifier, OnlineBaggingClassifierCfg,
+    LeafQuantileCfg, NbPrior, OnClockReset, OnlineBaggingClassifier, OnlineBaggingClassifierCfg,
     OnlineBaggingRegressor, OnlineBaggingRegressorCfg, OnlineBoostingClassifier,
     OnlineBoostingClassifierCfg, RegLeafPrediction, SarimaEstimate, SgtClassifier,
     SgtClassifierCfg, SgtRegressor, SgtRegressorCfg, SplitCriterion, WindowClosed,
@@ -326,6 +326,8 @@ fn every_default_core_config_matches_its_documented_defaults_and_validates() {
     assert_eq!(htc.max_depth, None);
     assert_eq!(htc.min_weight, 0.0);
     assert_eq!(htc.max_state_bytes, None);
+    assert_eq!(htc.nb_prior, NbPrior::Laplace);
+    assert_eq!(htc.nb_prior_odds, None);
     HoeffdingTreeClassifier::new(htc.clone()).unwrap();
     roundtrip_named(&htc, "HoeffdingTreeClassifierCfg::default()");
 

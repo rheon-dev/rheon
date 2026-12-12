@@ -1725,6 +1725,20 @@ CASES: list[Case] = [
         },
     ),
     Case(
+        "hoeffding_tree_classifier_two_part",
+        "hoeffding_tree_classifier",
+        {
+            **NODECAY,
+            "features": ["x0", "x1", "hit"],
+            "label": "lab",
+            "classes": ["down", "up"],
+            "grace_period": 25.0,
+            "leaf_prediction": "adaptive",
+            "nb_prior": "two_part",
+            "nb_prior_odds": 1.5,
+        },
+    ),
+    Case(
         "hoeffding_tree_classifier_close",
         "hoeffding_tree_classifier",
         {

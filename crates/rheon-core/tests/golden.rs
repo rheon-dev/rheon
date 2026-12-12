@@ -1598,6 +1598,7 @@ fn hoeffding_tree_classifier_golden() {
             max_depth: None,
             min_weight: 0.0,
             max_state_bytes: None,
+            ..HoeffdingTreeClassifierCfg::default()
         })
         .unwrap();
         let mut s = 20261127u64;

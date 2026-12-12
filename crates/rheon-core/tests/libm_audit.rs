@@ -353,6 +353,12 @@ const AUDIT: &[Entry] = &[
         note: "Hoeffding bound and info-gain split tests decide discrete tree structure",
     },
     Entry {
+        path: "rheon-core/src/hoeffding_tree_classifier/nb_prior.rs",
+        case: Case::DiscreteOutcome,
+        fns: &["exp", "log", "log1p"],
+        note: "two-part hurdle prior log-odds and Beta marginal likelihoods drive discrete class predictions and adaptive Brier lean",
+    },
+    Entry {
         path: "rheon-core/src/hoeffding_tree_classifier/observer.rs",
         case: Case::DiscreteOutcome,
         fns: &["erf", "log", "log2"],

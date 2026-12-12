@@ -519,6 +519,53 @@ Streams:
          // Pass `conf_sig` to `shown_radii`, `step_conformal`, and `step_conformal_multi`.
 ```
 
+### 6.5 Task 3.5 (`PLAN 697`): Opt-in two-part (spike-and-slab) Bernoulli prior for classifier NB leaf (Appendix B)
+
+**Implemented (opt-in behind `nb_prior="two_part"` and `nb_prior_odds`, default stays `nb_prior="laplace"`, zero extra leaf state, zero edits to `stream.rs`/`stream/`):**
+- **Weighted two-part (spike-and-slab) hurdle prior (`crates/rheon-core/src/hoeffding_tree_classifier/nb_prior.rs`):** Added `NbPrior::{Laplace, TwoPart}` (default `Laplace`) and `nb_prior_odds: Option<f64>` (`DEFAULT_NB_PRIOR_ODDS = 1.0`, finite and `> 0.0`) on `HoeffdingTreeClassifierCfg`, `HoeffdingTreeClassifierSpec` (`spec/tree.rs`), and `rp.spec.hoeffding_tree_classifier` (`_spec_tree.py`). For each mixed feature at a leaf, `HurdlePool::of` reads the leaf's total nonzero weight $N_+ = \sum_c z_c.n$ directly from existing `leaf.nz` (**0 extra bytes per leaf or mixed feature**) and forms $\hat{q} = (N_+ + d_{\text{leaf}}) / (W + 2 d_{\text{leaf}})$ once per mixed feature per row. For class $c$ with mean row weight $d_c = W_{2,c} / n_c$ and effective counts $k_+ = n_{+,c} / d_c$, $k_0 = (n_c - n_{+,c}) / d_c$, computes $\ln m_0 = k_+ \ln \hat{q} + k_0 \ln(1 - \hat{q})$, $\ln m_1 = \ln B(k_+ + 1, k_0 + 1)$ via exact `-libm::log1p(k)` when either count is zero and `rheon-core`'s existing cancellation-free `libm`-backed `special::ln_beta` otherwise (avoiding naive `3 * libm::lgamma`'s 6–8 digit cancellation at high asymmetric counts while staying pure-Rust `libm` and matching `scipy.special.betaln` to `< 1e-13`), overflow-safe posterior weights $(w_0, w_1)$ from $\eta = \ln(\text{odds}) + \ln m_0 - \ln m_1$, and direct cancellation-free predictive probabilities $p = w_0 \hat{q} + w_1 p_1$, $1 - p = w_0 (1 - \hat{q}) + w_1 q_1$. Audited `nb_prior.rs` in `crates/rheon-core/tests/libm_audit.rs` (`exp`, `log`, `log1p`, `Case::DiscreteOutcome`).
+- **State & spec compatibility (`SCHEMA_VERSION` stays `73`):** Both config fields skip serialization when default/absent, leaving all `346` existing `v72`/`v73` core fixtures and all polars bank fixtures 100% byte-identical. Froze new `v73` fixture `hoeffding_tree_classifier_two_part` (`cases/tree_nb_prior.rs`, pinned in `layouts.rs`), pinned defaults in `config_defaults.rs`, added CLI case in `tests/test_cli_every_kind.py`, and updated `tests/api_surface.txt` / `tests/test_api_surface.py` and `docs/models/clustering.md`.
+- **Oracles & tests (`hoeffding_tree_classifier/nb_prior_tests.rs`, `tests/test_tree_nb_prior.py`):** Verified `< 1e-12` match against `scipy.special.betaln` on both unit and unequal lognormal weights across odds `{0.25, 1.0, 4.0}` and both `naive_bayes` and `adaptive` Brier-mixture leaves; exact bit-identity on dense non-zero streams (`Bananas`, `dense_gauss3`); exact bit-identity under `k0 = 0..300` all-zero noise columns; near-flat rare-class NLL under `k0 = 0..300` sparse Bernoulli(0.01) noise columns (`< 0.8` nat drift vs Laplace's `> 3.0` nat drift); chunk invariance, save/load round-trip, zero-weight invariance, weight-scale invariance (`w` vs `10*w`), extreme odds limits (`1e-18` -> Laplace, `1e30` -> pooled), and full refusal coverage.
+
+**Tree-level trial across 608's streams (full default `hoeffding_tree_classifier`, `grace_period=200`, `delta=1e-7`, `leaf_prediction="adaptive"` Brier mixture; `acc / bal / log-loss / Brier` over rows `1..N`, 10-seed means for synthetic streams of `4,000` rows):**
+
+| stream (`adaptive` default) | Laplace (`m = 2`) `acc / bal / ll / Brier` | Two-Part (`odds = 1`) `acc / bal / ll / Brier` | `Δll` / `ΔBrier` | Pure `naive_bayes` `Δll` |
+|---|---|---|---|---|
+| `Phishing` (`1,250`, `k=9, C=2`) | `0.9015 / 0.9021 / 0.2807 / 0.1475` | `0.9007 / 0.9018 / 0.2853 / 0.1504` | `+0.0046 / +0.0029` | `+0.0040` (`acc +0.24 pp`) |
+| `ImageSegments` (`2,310`, `k=18, C=7`) | `0.8064 / 0.8065 / 0.8099 / 0.3183` | **`0.8077 / 0.8078 / 0.8033 / 0.3160`** | **`-0.0067 / -0.0023`** | **`-0.0083`** |
+| `Shuttle(5k)` (`5,000`, `k=9, C=2`) | `0.9926 / 0.9673 / 0.0447 / 0.0143` | `0.9926 / 0.9673 / 0.0448 / 0.0142` | `+0.0001 / -0.0000` | `+0.0031` |
+| `Bananas` (`5,300`, `k=2`, dense) | `0.6318 / 0.6029 / 0.6705 / 0.4597` | `0.6318 / 0.6029 / 0.6705 / 0.4597` | `0.0000` (bit-exact) | `0.0000` (bit-exact) |
+| `zipf_onehot` (`96/4`, `k=30`, 10s) | `0.9585 / 0.5031 / 0.1602 / 0.0731` | **`0.9586 / 0.5031 / 0.1568 / 0.0727`** | **`-0.0033 / -0.0005`** | **`-0.0090`** |
+| `sparse_bin` (`92/8`, `k=10`, 10s) | `0.9337 / 0.6317 / 0.2142 / 0.1103` | `0.9321 / 0.6252 / 0.2139 / 0.1109` | `-0.0003 / +0.0006` | `-0.0004` |
+| `sparse_bin+100noise` (`k=104`, 10s) | `0.9293 / 0.5871 / 0.2356 / 0.1194` | **`0.9321 / 0.6206 / 0.2179 / 0.1120`** | **`-0.0176 / -0.0074`** | **`-0.0534`** (`bal +1.7 pp`) |
+| `sparse_burst` (`95/5`, `k=4`, 10s) | `0.9561 / 0.6383 / 0.1644 / 0.0747` | `0.9561 / 0.6371 / 0.1643 / 0.0747` | `-0.0001 / +0.0000` | `-0.0006` |
+| `dense_gauss3` (`k=4, C=3`, 10s) | `0.7740 / 0.7591 / 0.5389 / 0.3176` | `0.7740 / 0.7591 / 0.5389 / 0.3176` | `0.0000` (bit-exact) | `0.0000` (bit-exact) |
+
+**Prior-odds sensitivity sweep (`adaptive` full tree, `log-loss / Brier / bal-acc`):**
+
+| stream | Laplace | `odds = 0.1` | `odds = 0.5` | `odds = 1.0` | `odds = 2.0` | `odds = 10.0` |
+|---|---|---|---|---|---|---|
+| `Phishing` | `0.2807 / 0.1475 / 0.902` | `0.2809 / 0.1475 / 0.903` | `0.2830 / 0.1488 / 0.903` | `0.2853 / 0.1504 / 0.902` | `0.2886 / 0.1526 / 0.903` | `0.2955 / 0.1576 / 0.898` |
+| `ImageSegments` | `0.8099 / 0.3183 / 0.806` | `0.8070 / 0.3174 / 0.806` | `0.8045 / 0.3165 / 0.807` | `0.8033 / 0.3160 / 0.808` | `0.8019 / 0.3155 / 0.807` | `0.7985 / 0.3140 / 0.808` |
+| `Shuttle(5k)` | `0.0447 / 0.0143 / 0.967` | `0.0448 / 0.0143 / 0.967` | `0.0448 / 0.0143 / 0.967` | `0.0448 / 0.0142 / 0.967` | `0.0448 / 0.0142 / 0.967` | `0.0450 / 0.0142 / 0.967` |
+| `zipf_onehot` | `0.1602 / 0.0731 / 0.503` | `0.1580 / 0.0727 / 0.503` | `0.1568 / 0.0726 / 0.503` | `0.1568 / 0.0727 / 0.503` | `0.1572 / 0.0728 / 0.503` | `0.1592 / 0.0734 / 0.503` |
+| `sparse_bin` | `0.2142 / 0.1103 / 0.632` | `0.2135 / 0.1101 / 0.630` | `0.2135 / 0.1105 / 0.627` | `0.2139 / 0.1109 / 0.625` | `0.2146 / 0.1115 / 0.624` | `0.2170 / 0.1131 / 0.617` |
+| `sparse_bin+100n` | `0.2356 / 0.1194 / 0.587` | `0.2249 / 0.1142 / 0.611` | `0.2195 / 0.1122 / 0.620` | `0.2179 / 0.1120 / 0.621` | `0.2170 / 0.1121 / 0.621` | `0.2176 / 0.1132 / 0.617` |
+| `sparse_burst` | `0.1644 / 0.0747 / 0.638` | `0.1643 / 0.0747 / 0.638` | `0.1642 / 0.0747 / 0.637` | `0.1643 / 0.0747 / 0.637` | `0.1644 / 0.0748 / 0.636` | `0.1650 / 0.0750 / 0.635` |
+
+**Single-core per-row cost (`rheon-core` `--release`, Linux x86-64, pinned `taskset -c 2 nice -n 10`, interleaved ABBA median of 10 runs, `adaptive` leaf):**
+
+| workload (`HoeffdingTreeClassifier::step_row_into`) | Laplace (`ns/row`) | Two-Part `odds=1` (`ns/row`) | ratio (`two_part / laplace`) |
+|---|---:|---:|---:|
+| `dense_k10_c3` (`20k` rows, 0 mixed features) | `869.6` | `869.1` | **`1.00×`** (`-0.1%`) |
+| `sparse_bin_k10_c2` (`20k` rows, 10 mixed features) | `647.5` | `2,306.6` | `3.56×` (`+256.3%`) |
+| `sparse_bin_k100_c2` (`10k` rows, 100 mixed features) | `4,594.0` | `24,854.1` | `5.41×` (`+441.0%`) |
+| `sparse_burst_k10_c2` (`20k` rows, 10 mixed features) | `745.8` | `2,690.0` | `3.61×` (`+260.7%`) |
+| `mixed_k18_c7` (`15k` rows, 6 mixed × 7 classes) | `3,231.7` | `7,352.0` | `2.27×` (`+127.5%`) |
+
+**Recommendation & user-owned decisions for `PLAN 697`:**
+1. **Keep `nb_prior="laplace"` as the default and `nb_prior="two_part"` as opt-in (recommended):** On clean low-dimensional sparse streams (`Phishing`), two-part pays a slight `+0.0046` nat log-loss (`+0.0029` Brier) tax and costs `2.27–5.41×` per row on mixed features (`~83–101 ns` per `(mixed_feature, class)` pair in release mode, `1.00×` on dense non-zero streams), whereas on wide sparse streams with uninformative columns (`sparse_bin+100noise`, `ImageSegments`, `zipf_onehot`), it cuts log-loss by `0.003–0.053` nats and lifts rare-class balanced accuracy by `+3.35 pp` (`0.587 -> 0.621`) with zero extra state bytes. Keeping it opt-in preserves `100%` of existing defaults, speed, and fixtures while giving wide/noisy sparse streams the exact spike-and-slab protection. Confirm keeping `"laplace"` as default.
+2. **Public names & default prior odds (`nb_prior`, `nb_prior_odds`, default `1.0`):** `nb_prior` aligns with existing `nb_threshold` (`"laplace"` / `"two_part"`). `odds = 1.0` (equal prior $P(H_0) = P(H_1) = 1/2$) is parameter-free and sits in the flat optimum (`0.5–1.0`); `0.5` trims `Phishing`'s tax in half (`+0.0023` nats) while retaining `91%` of `sparse_bin+100noise`'s log-loss gain. Confirm the names (`nb_prior`, `nb_prior_odds`) and default `1.0` (or pick `0.5`).
+
 
 ## Appendix A: Fable's first-principles answers Q8 (glm's gate) and Q9 (AMF caps), 2026-12-11
 

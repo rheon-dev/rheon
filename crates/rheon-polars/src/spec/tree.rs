@@ -6,7 +6,8 @@ use std::collections::HashSet;
 
 use rheon_core::{
     HoeffdingTreeClassifierCfg, HoeffdingTreeRegressorCfg, LeafIntervalKind, LeafLinearCfg,
-    LeafLinearKind, LeafPrediction, LeafQuantileCfg, Refusals, RegLeafPrediction, SplitCriterion,
+    LeafLinearKind, LeafPrediction, LeafQuantileCfg, NbPrior, Refusals, RegLeafPrediction,
+    SplitCriterion,
 };
 use serde::{Deserialize, Serialize};
 
@@ -55,6 +56,15 @@ pub struct HoeffdingTreeClassifierSpec {
     /// Per-group packed state cap in bytes (default 256 KB, ceiling 64 MiB).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_state_bytes: Option<u64>,
+    /// Bernoulli prior on mixed (zero-inflated) features in the hurdle naive
+    /// Bayes leaf: `"laplace"` (default) or `"two_part"` (spike-and-slab).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nb_prior: Option<String>,
+    /// Prior odds `P(H_0) / P(H_1)` of the pooled-rate spike against the
+    /// class-specific `Beta(1, 1)` slab when `nb_prior = "two_part"`
+    /// (default `1.0`, finite and above `0.0`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nb_prior_odds: Option<f64>,
 }
 
 /// Settings for an online Hoeffding tree regressor
@@ -170,6 +180,18 @@ pub fn leaf_prediction_of(word: Option<&str>) -> Result<LeafPrediction, String> 
     }
 }
 
+/// Parse `nb_prior` word.
+pub fn nb_prior_of(word: Option<&str>) -> Result<NbPrior, String> {
+    match word {
+        None | Some("laplace") => Ok(NbPrior::Laplace),
+        Some("two_part") => Ok(NbPrior::TwoPart),
+        Some(other) => Err(format!(
+            "hoeffding_tree_classifier: nb_prior must be \"laplace\" or \"two_part\", but it is \
+             {other:?}. Use one of those words."
+        )),
+    }
+}
+
 /// Build and validate a [`HoeffdingTreeClassifierCfg`] from a spec.
 pub fn hoeffding_tree_classifier_cfg(spec: &Spec) -> Result<HoeffdingTreeClassifierCfg, String> {
     let ModelKind::HoeffdingTreeClassifier(t) = &spec.model else {
@@ -197,6 +219,8 @@ pub fn hoeffding_tree_classifier_cfg(spec: &Spec) -> Result<HoeffdingTreeClassif
         max_depth: t.max_depth,
         min_weight: spec.min_periods_or_default(),
         max_state_bytes: spec.model_state_cap(),
+        nb_prior: nb_prior_of(t.nb_prior.as_deref())?,
+        nb_prior_odds: t.nb_prior_odds,
     };
     cfg.validate()?;
     Ok(cfg)
@@ -359,7 +383,18 @@ pub(super) fn validate_hoeffding_tree_classifier(
             ));
         }
     }
-    if !bad_classes && split_criterion.is_ok() && leaf_prediction.is_ok() {
+    let mut nb_prior = Ok(NbPrior::Laplace);
+    if t.nb_prior.is_some() {
+        nb_prior = nb_prior_of(t.nb_prior.as_deref());
+        if let Err(e) = &nb_prior {
+            no.refuse(prefix_lines(
+                &spec.name,
+                "hoeffding_tree_classifier: ",
+                e.clone(),
+            ));
+        }
+    }
+    if !bad_classes && split_criterion.is_ok() && leaf_prediction.is_ok() && nb_prior.is_ok() {
         // The configuration the stream builds, so the check is of it.
         no.take(
             hoeffding_tree_classifier_cfg(spec)

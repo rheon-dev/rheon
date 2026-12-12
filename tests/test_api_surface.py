@@ -1132,6 +1132,13 @@ ENUM_PROBES: list[
         "word",
     ),
     (
+        "hoeffding_tree_classifier.nb_prior",
+        "hoeffding_tree_classifier",
+        {},
+        "model.nb_prior",
+        "word",
+    ),
+    (
         "hoeffding_tree_regressor.leaf_prediction",
         "hoeffding_tree_regressor",
         {},

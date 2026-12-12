@@ -25,6 +25,7 @@ fn no_platform_math_library_is_called() {
             "hoeffding_tree_classifier.rs",
             include_str!("../hoeffding_tree_classifier.rs"),
         ),
+        ("nb_prior.rs", include_str!("nb_prior.rs")),
         ("observer.rs", include_str!("observer.rs")),
     ];
     let platform = [

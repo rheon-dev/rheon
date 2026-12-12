@@ -1523,6 +1523,15 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
             "hoeffding_tree_classifier_sparse",
         ] {
             let v = model(name);
+            let cfg = at(&v, &["model", "HoeffdingTreeClassifier", "cfg"]).expect("classifier cfg");
+            assert!(
+                at(cfg, &["nb_prior"]).is_none(),
+                "{name}: default nb_prior omitted"
+            );
+            assert!(
+                at(cfg, &["nb_prior_odds"]).is_none(),
+                "{name}: default nb_prior_odds omitted"
+            );
             let leaves = at(&v, &["model", "HoeffdingTreeClassifier", "leaves"])
                 .and_then(rmpv::Value::as_array)
                 .expect("classifier leaves");
@@ -1537,6 +1546,29 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
                     .iter()
                     .all(|l| at(l, &["mc_correct"]).is_none() && at(l, &["nb_correct"]).is_none()),
                 "{name}: no correct weights under the pre-prune"
+            );
+        }
+        // Opt-in two-part (spike-and-slab) Bernoulli prior fixture (PLAN 697):
+        // persists nb_prior and nb_prior_odds, and carries mixed/nz hurdle stats.
+        {
+            let v = model("hoeffding_tree_classifier_two_part");
+            let cfg = at(&v, &["model", "HoeffdingTreeClassifier", "cfg"]).expect("two_part cfg");
+            assert_eq!(
+                at(cfg, &["nb_prior"]).and_then(rmpv::Value::as_str),
+                Some("two_part")
+            );
+            assert_eq!(
+                at(cfg, &["nb_prior_odds"]).and_then(rmpv::Value::as_f64),
+                Some(1.5)
+            );
+            let leaves = at(&v, &["model", "HoeffdingTreeClassifier", "leaves"])
+                .and_then(rmpv::Value::as_array)
+                .expect("two_part leaves");
+            assert!(
+                leaves
+                    .iter()
+                    .any(|l| at(l, &["mixed"]).is_some() && at(l, &["nz"]).is_some()),
+                "hoeffding_tree_classifier_two_part: expected mixed/nz hurdle stats"
             );
         }
         let v = model("hoeffding_tree_classifier_sparse");

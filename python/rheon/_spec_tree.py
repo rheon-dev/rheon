@@ -33,6 +33,8 @@ _SKIPPED_WHEN_ABSENT["hoeffding_tree_classifier"] = frozenset(
         "merit_preprune",
         "max_depth",
         "max_state_bytes",
+        "nb_prior",
+        "nb_prior_odds",
     }
 )
 
@@ -81,6 +83,8 @@ def hoeffding_tree_classifier(
     max_share_to_split: float = 0.99,
     merit_preprune: bool = True,
     max_depth: int | None = None,
+    nb_prior: Literal["laplace", "two_part"] = "laplace",
+    nb_prior_odds: float | None = None,
     **common: Unpack[CommonKwargs],
 ) -> dict[str, Any]:
     """Online Hoeffding tree classifier.
@@ -225,6 +229,34 @@ def hoeffding_tree_classifier(
     ``max_depth``
         Optional maximum tree depth (``>= 0``; 0 never splits). ``None``
         (default) leaves depth unbounded up to the memory cap.
+    ``nb_prior``
+        Bernoulli prior on a mixed (zero-inflated) feature's nonzero firing
+        rate in the hurdle naive Bayes leaf (active under
+        ``merit_preprune=True`` with ``leaf_prediction`` in ``"adaptive"``
+        or ``"naive_bayes"``):
+
+        - ``"laplace"`` (default): Laplace smoothing ``(n₊ + d) / (n + 2d)``
+          (``(n₊ + 1) / (n + 2)`` at unit weights, matching
+          ``BernoulliNB(alpha=1)``).
+        - ``"two_part"``: spike-and-slab prior mixing the leaf's pooled
+          nonzero rate ``q̂ = (N₊ + d_leaf) / (W + 2 d_leaf)`` (``H₀``)
+          against a class-specific ``Beta(1, 1)`` rate (``H₁``) by their
+          exact marginal likelihood ratio weighted by ``nb_prior_odds``,
+          using effective class counts ``k₊ = n₊ / d`` and
+          ``k₀ = (n − n₊) / d`` in rows of the class's mean weight
+          ``d = Σw² / n``. Keeps predictions near-invariant to sparse
+          uninformative columns on unbalanced streams without adding per-leaf
+          state; dense streams with no exact zero are bit-identical to plain
+          Gaussian Naive Bayes.
+
+        Refused when ``merit_preprune=False`` or
+        ``leaf_prediction="majority"``.
+    ``nb_prior_odds``
+        Prior odds ``P(H₀) / P(H₁)`` of the pooled-rate spike against the
+        class-specific ``Beta(1, 1)`` slab when ``nb_prior="two_part"``.
+        Default ``None`` (``1.0``); finite and above 0. Larger values shrink
+        class rates more strongly toward the leaf pool; smaller values move
+        toward Laplace. Refused when ``nb_prior="laplace"``.
     ``max_state_bytes``
         Per-group packed state cap in bytes. Default ``262144`` (256 KB),
         ceiling ``67108864`` (64 MiB), refused below the bytes needed for
@@ -346,6 +378,8 @@ def hoeffding_tree_classifier(
         "max_share_to_split": None if max_share_to_split == 0.99 else max_share_to_split,
         "merit_preprune": None if merit_preprune else False,
         "max_depth": max_depth,
+        "nb_prior": None if nb_prior == "laplace" else nb_prior,
+        "nb_prior_odds": nb_prior_odds,
     }
     model = {k: v for k, v in model.items() if v is not None}
     return _common(name, model, targets=[label], features=list(features), **common)

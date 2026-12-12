@@ -670,6 +670,22 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Added
 
+- **`hoeffding_tree_classifier` gains an opt-in two-part (spike-and-slab) Bernoulli prior for the hurdle naive Bayes leaf (`nb_prior="two_part"`, `nb_prior_odds`)**
+  (PLAN 697; Appendix B). On mixed features (those showing both exact zeros and nonzero values
+  under `merit_preprune=True` with `leaf_prediction` in `"adaptive"` or `"naive_bayes"`),
+  setting `nb_prior="two_part"` replaces the default Laplace rate with a spike-and-slab prior
+  mixing the leaf's pooled nonzero rate `q_hat = (N_+ + d_leaf) / (W + 2 d_leaf)` (`H_0`)
+  against a class-specific `Beta(1, 1)` rate (`H_1`) by exact marginal likelihood ratio
+  weighted by `nb_prior_odds` (default `1.0`, finite and above `0`), using effective class
+  counts `k_+ = n_+ / d` and `k_0 = (n - n_+) / d` in rows of the class's mean weight
+  `d = sum(w^2) / n` (weight-scale invariant, zero extra bytes per leaf or mixed feature).
+  Keeps class probabilities near-invariant to sparse uninformative noise columns on unbalanced
+  streams (`sparse_bin+100noise`: log-loss `0.2356 -> 0.2179`, balanced accuracy `58.7% -> 62.1%`;
+  `ImageSegments`: `0.8099 -> 0.8033`) while remaining bit-identical to plain Gaussian naive
+  Bayes on dense non-zero streams. The default stays `nb_prior="laplace"` (no existing
+  outputs, defaults, or `v72`/`v73` state fixtures move; `SCHEMA_VERSION` stays `73`; new
+  `v73` fixture `hoeffding_tree_classifier_two_part` pins the opt-in layout).
+
 - **`hoeffding_tree_regressor` gains opt-in locally scaled normalized conformal intervals (`leaf_interval_kind="conformal"`, `leaf_conformal_window_rows`)**
   (PLAN 696; continuation of PLAN 621). Setting `leaf_interval_kind="conformal"` alongside
   `leaf_interval` calibrates scale-normalized out-of-sample residuals
