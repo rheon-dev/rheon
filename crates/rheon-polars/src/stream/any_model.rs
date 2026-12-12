@@ -680,6 +680,40 @@ impl AnyModel {
         dispatch!(self, m => m.window_over_budget())
     }
 
+    /// Whether this model kind implements a data-sized state-cap warning
+    /// ([`OnlineModel::take_state_warning`]). Checked once per instance in
+    /// `run_instance` so fixed-state models skip the per-row dispatch.
+    #[inline]
+    pub fn may_warn_state_cap(&self) -> bool {
+        matches!(
+            self,
+            AnyModel::Audit(_)
+                | AnyModel::Bocpd(_)
+                | AnyModel::KMeans(_)
+                | AnyModel::CorrChange(_)
+                | AnyModel::Dcc(_)
+                | AnyModel::DdSketch(_)
+                | AnyModel::Dependence(_)
+                | AnyModel::DistFit(_)
+                | AnyModel::EwmMoments(_)
+                | AnyModel::Expectile(_)
+                | AnyModel::Garch(_)
+                | AnyModel::Glm(_)
+                | AnyModel::Hawkes(_)
+                | AnyModel::Hmm(_)
+                | AnyModel::Isotonic(_)
+                | AnyModel::Kalman(_)
+                | AnyModel::Krls(_)
+                | AnyModel::Marginal(_)
+                | AnyModel::PowerVariation(_)
+                | AnyModel::Realized(_)
+                | AnyModel::Robust(_)
+                | AnyModel::Sgd(_)
+                | AnyModel::AmfClassifier(_)
+                | AnyModel::AmfRegressor(_)
+        )
+    }
+
     /// The state's bytes past half of the cap, taken
     /// ([`OnlineModel::take_state_warning`]).
     pub fn take_state_warning(&mut self) -> Option<(u64, u64)> {

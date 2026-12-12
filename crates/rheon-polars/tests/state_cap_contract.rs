@@ -173,6 +173,10 @@ fn every_kind_takes_the_cap_exactly_where_its_spec_says() {
             let stream = Stream::new_for(&given, 0).unwrap();
             for (_, m) in &stream.models {
                 if let Some((_, c)) = m.held_state() {
+                    assert!(
+                        m.may_warn_state_cap(),
+                        "{model}: held_state without may_warn_state_cap"
+                    );
                     assert_eq!(c, cap, "{model}: the model holds its state to {c}");
                 }
             }
@@ -226,6 +230,10 @@ fn every_data_sized_state_is_held_to_the_spec_s_cap() {
             let (_, c) = m
                 .held_state()
                 .unwrap_or_else(|| panic!("{model}: no state the data sizes"));
+            assert!(
+                m.may_warn_state_cap(),
+                "{model}: held_state without may_warn_state_cap"
+            );
             assert_eq!(c, cap, "{model}");
             // A load sets the caller's cap again.
             m.set_state_cap(Some(cap / 2));

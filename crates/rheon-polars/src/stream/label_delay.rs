@@ -331,6 +331,74 @@ impl Inherited {
     }
 }
 
+/// A window a file of an earlier version keyed by label time, still inside
+/// it at `stamp` (PLAN 670's transition): withhold the row's predictions
+/// before residuals read them, keeping the ungated copy where requested.
+/// Cold: only a transition reaches it.
+#[allow(clippy::too_many_arguments)]
+#[cold]
+#[inline(never)]
+pub(super) fn withhold_inherited_pred(
+    inh: &Inherited,
+    stamp: Option<Stamp>,
+    keep: bool,
+    kept: &mut bool,
+    ungated: &mut Vec<f64>,
+    step: &mut rheon_core::Step,
+    is_kalman: bool,
+    reason: &mut u8,
+) {
+    if !inh.holds_at(stamp) {
+        return;
+    }
+    super::keep_ungated(keep, kept, ungated, &step.pred);
+    step.pred.fill(f64::NAN);
+    if is_kalman {
+        super::run_parts::withhold_kalman_all(&mut step.extra);
+    }
+    *reason = super::REASON_INHERITED;
+}
+
+/// Withhold the emitted outputs of a row inside an inherited label-time
+/// window or its spread transition (PLAN 670; Fable 2026-12-10, Q3):
+/// `sigma`, `resid_z`, conformal intervals, `conformal_p`, `se_coef`,
+/// `withheld_reason`, and (while the fit itself holds inherited entries)
+/// `weight_sum` and `target_weight`. Cold: only a transition reaches it.
+#[cold]
+#[inline(never)]
+pub(super) fn withhold_inherited_emit(
+    inh: &Inherited,
+    stamp: Option<Stamp>,
+    inst: &mut Instance<'_>,
+    ri: usize,
+    n_rows: usize,
+    block: usize,
+) {
+    let fit_hold = inh.holds_at(stamp);
+    let spread_hold = fit_hold || inh.holds_spread_at(stamp);
+    if !spread_hold {
+        return;
+    }
+    if !inst.o_sigma.is_empty() {
+        for slot in 0..inst.n_slots {
+            let at = slot * n_rows + ri;
+            inst.o_sigma[at] = f64::NAN;
+            inst.o_resid_z[at] = f64::NAN;
+        }
+    }
+    withhold_spread_reads(inst.o_conformal, inst.o_conformal_p, ri, n_rows, block);
+    if fit_hold {
+        inst.o_n_eff[ri] = f64::NAN;
+        for o in inst.o_target_weight.chunks_exact_mut(n_rows.max(1)) {
+            o[ri] = f64::NAN;
+        }
+    }
+    inst.o_reason[ri] = super::REASON_INHERITED;
+    if let Some(slot) = inst.o_se_coef.get_mut(ri) {
+        *slot = None;
+    }
+}
+
 /// A row whose residual spread's window still holds an inherited entry
 /// ([`Inherited::holds_spread_at`]): its conformal interval
 /// (`pred ± m · sigma`, every level's bounds, `block` rows of slots each,
