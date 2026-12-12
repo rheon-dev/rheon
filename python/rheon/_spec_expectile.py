@@ -169,8 +169,8 @@ def expectile(
         row that would take it past the cap stops the run with an error
         naming the group and the bytes, the bank having learned part of the
         chunk. Each row of such a window takes a stamp of 32 bytes beside
-        its numbers. Default 256 KB, ``262144``; at most 64 MiB,
-        ``67108864``.
+        its numbers. Default 256 KB, ``262144``; at most the bank's
+        ``max_total_bytes``.
     ``refit_budget``
         A bound in MiB on the refit buffers of all the spec's groups
         together, above 0, or ``inf`` for none. Default 320. Each new group
@@ -231,7 +231,7 @@ def expectile(
       ``refit_rows`` above 0 or a ``refit_span``;
     - a ``refit_span`` not finite and above 0, and one beside
       ``refit_rows``;
-    - a ``max_state_bytes`` of 0 or above 64 MiB, and a refit buffer or a
+    - a ``max_state_bytes`` of 0, and a refit buffer or a
       ``window_rows`` window that would hold more than it;
     - a ``refit_budget`` not above 0;
     - a ``solve_every`` below 0 and a ``max_rows_between_solves`` below 1;

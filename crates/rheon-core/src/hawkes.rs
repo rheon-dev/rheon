@@ -204,10 +204,6 @@ const PIVOT_FLOOR: f64 = 1e-10;
 /// `max_state_bytes`: 256 KB.
 pub const MAX_STATE_BYTES: u64 = crate::clock_span::DEFAULT_STATE_BYTES;
 
-/// The most `max_state_bytes` may be set to: 64 MiB a group, as every
-/// model's.
-pub const STATE_BYTES_CEILING: u64 = crate::clock_span::STATE_BYTES_CEILING;
-
 /// How near the forgetting rate may come to a kernel decay, or to a sum of
 /// two, relative to it: the read divides by `β − γ` and `β_u + β_v − γ`.
 const RATE_MARGIN: f64 = 1e-3;

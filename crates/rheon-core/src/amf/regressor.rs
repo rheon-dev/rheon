@@ -115,7 +115,8 @@ pub struct AmfRegressorCfg {
     pub max_nodes: Option<usize>,
     /// Minimum accumulated labeled weight per target before predicting (`>= 0`; default `0.0`).
     pub min_weight: f64,
-    /// Per-group packed state cap in bytes (`None` = [`AMF_DEFAULT_STATE_BYTES`]; max 64 MiB).
+    /// Per-group packed state cap in bytes (`None` = [`AMF_DEFAULT_STATE_BYTES`];
+    /// at most the run's `max_total_bytes`).
     pub max_state_bytes: Option<u64>,
     /// Philox RNG seed (default `0`).
     pub seed: u64,

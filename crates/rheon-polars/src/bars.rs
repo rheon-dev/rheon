@@ -676,15 +676,19 @@ impl Bars {
                  of bytes, or leave it out for the default."
             ));
         }
-        // A group's cap means what it means on a spec: at most 64 MiB (review
-        // 584, P4b-15).
-        if bars.cfg.max_state_bytes > rheon_core::STATE_BYTES_CEILING {
-            return Err(format!(
-                "{WHO}: max_state_bytes may be at most {} (64 MiB) a group, but it is {}. Lower \
-                 it: a group's state is held in memory beside every other group's.",
-                rheon_core::STATE_BYTES_CEILING,
-                bars.cfg.max_state_bytes
-            ));
+        // A group's cap means what it means on a spec: bounded by the run's
+        // total, as one group cannot hold more than every group together
+        // (review 584, P4b-15; PLAN 700, where a fixed 64 MiB went). The
+        // default cap is always given here, so it is held to the total only
+        // once raised past the default: a small total beside the default
+        // cap ran before, and runs the same.
+        if bars.cfg.max_state_bytes > rheon_core::DEFAULT_STATE_BYTES {
+            rheon_core::check_cap_within_total(
+                WHO,
+                "max_state_bytes",
+                bars.cfg.max_state_bytes,
+                Some(bars.cfg.max_total_bytes as f64),
+            )?;
         }
         let worst = bars.group_bytes(0);
         if worst > bars.cfg.max_state_bytes {

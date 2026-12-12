@@ -46,7 +46,7 @@ pub struct KrlsSpec {
     /// Emit `n_atoms` (`Int64`, pre-row atom or window count). Default `false`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub emit_n_atoms: bool,
-    /// Per-group state cap in bytes (default 256 KB, ceiling 64 MiB).
+    /// Per-group state cap in bytes (default 256 KB, at most the run's max_total_bytes).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_state_bytes: Option<u64>,
 }

@@ -154,8 +154,8 @@ fn rows_of_weight_zero_leave_the_weighted_rows_as_they_were() {
 }
 
 /// A state the settings size past `max_state_bytes` is refused as the bank
-/// is built, naming the bytes: a refit buffer, a window of rows, and a cap
-/// above the 64 MiB a group may set.
+/// is built, naming the bytes: a refit buffer and a window of rows. A cap
+/// above 64 MiB is the user's (the bank's total bounds it).
 #[test]
 fn a_state_past_its_cap_is_refused_at_the_call() {
     let refused = |model: &str, half_life: &str, words: &[&str]| {
@@ -185,11 +185,7 @@ fn a_state_past_its_cap_is_refused_at_the_call() {
         "30.0",
         &["past max_state_bytes of 262144", "refit_rows"],
     );
-    refused(
-        r#", "max_state_bytes": 67108865"#,
-        "30.0",
-        &["at most 67108864 (64 MiB)"],
-    );
+    assert!(Bank::new(vec![spec(r#", "max_state_bytes": 67108865"#, "", "30.0")]).is_ok());
     refused(r#", "window_rows": 40"#, "30.0", &["takes no decay"]);
     // At its cap's edge: a window that fits is built.
     let fits = r#", "window_rows": 40, "max_state_bytes": 100000"#;

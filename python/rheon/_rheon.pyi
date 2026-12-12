@@ -565,6 +565,7 @@ class GwRunner:
         instrument_lags: int,
         horizon: int,
         lam: float,
+        max_state_bytes: int | None = None,
     ) -> None: ...
     def step_per_row(
         self,

@@ -10,7 +10,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{HOLT_MAX_STATE_BYTES, HOLT_STATE_BYTES_CEILING, Holt, HoltCfg, HoltSeason, HoltStart};
+use super::{HOLT_MAX_STATE_BYTES, Holt, HoltCfg, HoltSeason, HoltStart};
 use crate::ClockValue;
 
 /// The buckets the heuristic start holds for a target, until it has the
@@ -318,32 +318,16 @@ impl HoltCfg {
             );
         }
         self.validate_initial(no);
-        if let Some(cap) = self.max_state_bytes {
-            if cap == 0 {
-                no.refuse(
-                    "holt: max_state_bytes must be above 0, but it is 0. Give the bytes the \
-                     state may hold, or leave it out for 256 KB.",
-                );
-                return;
-            }
-            if cap > HOLT_STATE_BYTES_CEILING {
-                no.refuse(format!(
-                    "holt: max_state_bytes may be at most {HOLT_STATE_BYTES_CEILING} (64 MiB), \
-                     but it is {cap}. A group's state is held in memory for every group of the \
-                     bank at once. Set max_state_bytes to 64 MiB or less."
-                ));
-                return;
-            }
+        if self.max_state_bytes == Some(0) {
+            no.refuse(
+                "holt: max_state_bytes must be above 0, but it is 0. Give the bytes the \
+                 state may hold, or leave it out for 256 KB.",
+            );
+            return;
         }
         let bytes = self.state_bytes();
         if bytes > self.cap() {
-            // A cap above the ceiling is no remedy: the raise is named only
-            // where it is legal.
-            let raise = if bytes <= HOLT_STATE_BYTES_CEILING {
-                format!(", or {}", crate::cap_words::raise_at_least_clause(bytes))
-            } else {
-                String::new()
-            };
+            let raise = format!(", or {}", crate::cap_words::raise_at_least_clause(bytes));
             no.refuse(format!(
                 "holt: its state would hold {bytes} bytes, past {}, with {} \
                  targets, seasonal_periods {}{}. Lower seasonal_periods{raise}.",

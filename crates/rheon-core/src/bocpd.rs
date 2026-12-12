@@ -687,16 +687,21 @@ impl BocpdCfg {
         // ceiling, as `kmeans`' has (review 2026-10-06, CD10).
         // A warm-up held to its condition is held to the same ceiling as it
         // runs ([`Bocpd::hold`]).
+        // The budget is the default's bound: a written max_state_bytes past
+        // it is the budget (PLAN 700).
         let rows = self.warm_rows_or_default();
         let row_bytes = (self.n_features as f64 + 4.0) * 8.0;
         let mib = rows as f64 * row_bytes / f64::from(1 << 20);
-        if self.warms_up() && !self.warms_by_condition() && mib > WARM_BUDGET_MIB {
-            let most = (WARM_BUDGET_MIB * f64::from(1 << 20) / row_bytes).floor();
+        let cap = self.extras.as_ref().and_then(|e| e.max_state_bytes);
+        let budget = crate::budget::mib_within(WARM_BUDGET_MIB, cap);
+        if self.warms_up() && !self.warms_by_condition() && mib > budget {
+            let most = (budget * f64::from(1 << 20) / row_bytes).floor();
             no.refuse(format!(
                 "bocpd: the first {rows} rows, which set the prior, would take {} MiB at {d} \
-                 features, over the {WARM_BUDGET_MIB} MiB limit. Set warm_rows to {most} or \
-                 below, or use fewer features.",
-                crate::budget::mib_over(mib, WARM_BUDGET_MIB),
+                 features, over the {budget} MiB limit. Set warm_rows to {most} or below, or \
+                 use fewer features{}.",
+                crate::budget::mib_over(mib, budget),
+                crate::budget::lift(cap),
             ));
         }
         no.finish()
@@ -5692,7 +5697,24 @@ mod tests {
             with((1 << 22) + 1).validate().unwrap_err(),
             "bocpd: the first 4194305 rows, which set the prior, would take 256.0001 MiB at 4 \
              features, over the 256 MiB limit. Set warm_rows to 4194304 or below, or use fewer \
-             features."
+             features, or write max_state_bytes to hold more."
+        );
+        // A written max_state_bytes past the limit is the limit (PLAN 700):
+        // 512 MiB holds twice the rows, and one more is refused naming it.
+        let capped = |warm_rows| BocpdCfg {
+            extras: Some(Box::new(crate::bocpd::BocpdCfgExtras {
+                max_state_bytes: Some(512 << 20),
+                ..Default::default()
+            })),
+            ..with(warm_rows)
+        };
+        capped((1 << 22) + 1).validate().unwrap();
+        capped(1 << 23).validate().unwrap();
+        let e = capped((1 << 23) + 1).validate().unwrap_err();
+        assert!(
+            e.contains("over the 512 MiB limit. Set warm_rows to 8388608 or below")
+                && e.ends_with("or raise max_state_bytes."),
+            "{e}"
         );
     }
 

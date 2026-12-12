@@ -712,7 +712,7 @@ pub struct GlmCfg {
     pub refit_clock: Option<f64>,
     /// The bytes a group's refit buffers may hold, a count's checked as the
     /// model is built and a span's as they fill: `None` is
-    /// [`GLM_GROUP_REFIT_CAP`], at most 64 MiB (docs/PLAN.md task 538).
+    /// [`GLM_GROUP_REFIT_CAP`], at most the run's max_total_bytes (docs/PLAN.md task 538).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_state_bytes: Option<u64>,
     /// Adaptive doubling refit gated on leverage (`h_max ≤ 1/16`, or ≥95% of

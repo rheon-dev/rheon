@@ -390,6 +390,11 @@ pub struct RcovCfg {
 /// "capacity overflow", and `theta = 1e15` aborted the process asking for
 /// 8.7e17 bytes (review 2026-10-05, CE4). BNHLS's automatic bandwidth
 /// reaches it at a block of over a billion returns.
+///
+/// The default's bound, not a ceiling (PLAN 700): a written
+/// `max_state_bytes` lifts it to as many returns as the cap holds at eight
+/// bytes each ([`ring_most`]), and the cap's byte count, which
+/// `settings_bytes` reads, holds the rings themselves.
 const MAX_RING: usize = 1 << 20;
 
 /// The most MiB the lagged products `Γ̂_h` may take, `(ring + 1)·k²`
@@ -397,11 +402,39 @@ const MAX_RING: usize = 1 << 20;
 /// 2^20 over 100 features ask for 84 GB (review 2026-10-06, CE9). The
 /// library's 256 MiB, as a marginal's bins, a window's snapshots and a held
 /// Gram block are held to.
+///
+/// The default's bound: a written `max_state_bytes` past it is the budget
+/// ([`gamma_budget_mib`]).
 const GAMMA_BUDGET_MIB: f64 = 256.0;
 
+/// The most returns a ring may hold under `cap`, the spec's written
+/// `max_state_bytes`: [`MAX_RING`] where none is written.
+fn ring_most(cap: Option<u64>) -> usize {
+    crate::count_most(MAX_RING, 8, cap)
+}
+
+/// The most a size can be at all, past any cap: what a 64-bit count of
+/// bytes holds. A configuration's sizes are read up to it, and its
+/// [`RcovCfg::validate_within`] holds them to [`ring_most`].
+fn ring_guard() -> usize {
+    ring_most(crate::COUNT_GUARD)
+}
+
+/// The MiB the lagged products may take under `cap`: [`GAMMA_BUDGET_MIB`],
+/// or the written cap where that is more.
+fn gamma_budget_mib(cap: Option<u64>) -> f64 {
+    crate::budget::mib_within(GAMMA_BUDGET_MIB, cap)
+}
+
 /// `value`, a size in returns that `Rcov::new` allocates from, at most
-/// `block_rows` where that is given and at most [`MAX_RING`] in any case.
-fn within_block(name: &str, value: usize, block_rows: Option<usize>) -> Result<(), String> {
+/// `block_rows` where that is given and at most [`ring_most`] under `cap`
+/// in any case.
+fn within_block(
+    name: &str,
+    value: usize,
+    block_rows: Option<usize>,
+    cap: Option<u64>,
+) -> Result<(), String> {
     if let Some(b) = block_rows
         && value > b
     {
@@ -411,11 +444,13 @@ fn within_block(name: &str, value: usize, block_rows: Option<usize>) -> Result<(
              increase block_rows."
         ));
     }
-    if value > MAX_RING {
+    let most = ring_most(cap);
+    if value > most {
         return Err(format!(
-            "rcov: {name} must be at most {MAX_RING}, but it is {value}: the model sets aside \
-             room for that many returns before the first row. Lower {name} to {MAX_RING} or \
-             below."
+            "rcov: {name} must be at most {most}, but it is {value}: the model sets aside \
+             room for that many returns before the first row. Lower {name} to {most} or \
+             below{}.",
+            crate::lift_clause(cap, "8 bytes a return")
         ));
     }
     Ok(())
@@ -465,7 +500,7 @@ impl RcovCfg {
     /// to fit, so no `theta` saturates the count.
     pub fn window_for(&self) -> Option<usize> {
         self.window_rows()
-            .and_then(|w| (w <= MAX_RING as f64).then_some(w as usize))
+            .and_then(|w| (w <= ring_guard() as f64).then_some(w as usize))
     }
 
     /// [`Self::window_for`] as a double, before it is a count.
@@ -497,7 +532,7 @@ impl RcovCfg {
     /// [`Self::validate`] refuses, as [`Self::window_for`] does.
     pub fn ring_for(&self) -> Option<usize> {
         self.ring_rows()
-            .and_then(|h| (h <= MAX_RING as f64).then_some(h as usize))
+            .and_then(|h| (h <= ring_guard() as f64).then_some(h as usize))
     }
 
     /// [`Self::ring_for`] as a double, before it is a count.
@@ -515,7 +550,16 @@ impl RcovCfg {
         }
     }
 
+    /// [`Self::validate_within`] at the default bounds, no cap written.
     pub fn validate(&self) -> Result<(), String> {
+        self.validate_within(None)
+    }
+
+    /// The configuration's checks, its sizes held to [`ring_most`] and its
+    /// lagged products to [`gamma_budget_mib`] under `cap`, the spec's
+    /// written `max_state_bytes` ([`crate::COUNT_GUARD`] for a state being
+    /// loaded, which the spec that loads it holds to its own cap).
+    pub fn validate_within(&self, cap: Option<u64>) -> Result<(), String> {
         let mut no = crate::Refusals::new();
         if self.n_features == 0 {
             no.refuse(
@@ -627,30 +671,32 @@ impl RcovCfg {
         // a caller sets, at most `block_rows` where it is given, and every
         // size at most `MAX_RING` (review 2026-10-05, CE4).
         if let Some(h) = self.bandwidth {
-            no.take(within_block("bandwidth", h, self.block_rows));
+            no.take(within_block("bandwidth", h, self.block_rows, cap));
         }
         if let Some(h) = self.max_bandwidth {
-            no.take(within_block("max_bandwidth", h, self.block_rows));
+            no.take(within_block("max_bandwidth", h, self.block_rows, cap));
         }
         if let Some(w) = self.preavg_rows {
-            no.take(within_block("preavg_rows", w, self.block_rows));
+            no.take(within_block("preavg_rows", w, self.block_rows, cap));
         }
-        no.take(within_block("jitter", self.jitter, None));
-        no.take(within_block("noise_stride", self.noise_stride, None));
-        no.take(within_block("iv_stride", self.iv_stride, None));
+        no.take(within_block("jitter", self.jitter, None, cap));
+        no.take(within_block("noise_stride", self.noise_stride, None, cap));
+        no.take(within_block("iv_stride", self.iv_stride, None, cap));
         // Only an automatic bandwidth's ring can be past the ceiling here: a
         // given `bandwidth` or `max_bandwidth` is the ring, held to it above.
         if let (Some(h), Some(b)) = (self.ring_rows(), self.block_rows)
             && self.kind == RcovKind::Kernel
             && self.bandwidth.is_none()
             && self.max_bandwidth.is_none()
-            && h > MAX_RING as f64
+            && h > ring_most(cap) as f64
         {
+            let most = ring_most(cap);
             no.refuse(format!(
                 "rcov: block_rows = {b} gives an automatic bandwidth of {} lags, over the \
-                 {MAX_RING} this model can keep. Give bandwidth, or max_bandwidth at {MAX_RING} or \
-                 below.",
-                count_text(h)
+                 {most} this model can keep. Give bandwidth, or max_bandwidth at {most} or \
+                 below{}.",
+                count_text(h),
+                crate::lift_clause(cap, "8 bytes a lag")
             ));
         }
         if let (RcovKind::Preavg, None, Some(b)) = (self.kind, self.preavg_rows, self.block_rows) {
@@ -665,26 +711,30 @@ impl RcovCfg {
                     self.theta,
                     count_text(w)
                 ));
-            } else if w > MAX_RING as f64 {
+            } else if w > ring_most(cap) as f64 {
                 no.refuse(format!(
-                    "rcov: theta = {} gives a pre-averaging span of {} returns, more than \
-                     {MAX_RING}, the most this model can keep. Lower theta, or give preavg_rows.",
+                    "rcov: theta = {} gives a pre-averaging span of {} returns, more than {}, \
+                     the most this model can keep. Lower theta, or give preavg_rows{}.",
                     self.theta,
-                    count_text(w)
+                    count_text(w),
+                    ring_most(cap),
+                    crate::lift_clause(cap, "8 bytes a return")
                 ));
             }
         }
         // The lagged products, `(ring + 1)·k²` doubles, in bytes: the ring
-        // is at most `MAX_RING` here, so the count is a double read exactly
+        // is at most `ring_most(cap)` here, so the count is a double read exactly
         // enough to compare (review 2026-10-06, CE9).
         if let Some(ring) = self.ring_for() {
+            let budget = gamma_budget_mib(cap);
+            let lift = crate::budget::lift(cap);
             let k = self.n_features as f64;
             let mib = (ring as f64 + 1.0) * k * k * 8.0 / f64::from(1 << 20);
-            if mib > GAMMA_BUDGET_MIB {
+            if mib > budget {
                 // The most lags whose covariances fit, rounded down so the
                 // remedy holds.
-                let most = (GAMMA_BUDGET_MIB * f64::from(1 << 20) / (8.0 * k * k)).floor() - 1.0;
-                let mib = crate::budget::mib_over(mib, GAMMA_BUDGET_MIB);
+                let most = (budget * f64::from(1 << 20) / (8.0 * k * k)).floor() - 1.0;
+                let mib = crate::budget::mib_over(mib, budget);
                 let n = self.n_features;
                 // Lags are kept only under kind="kernel", and only a
                 // bandwidth of 1 or more is one to lower to.
@@ -695,25 +745,26 @@ impl RcovCfg {
                 if ring > 0 && most >= 1.0 && some_max {
                     no.refuse(format!(
                         "rcov: the lagged covariances the model keeps would take {mib} MiB at \
-                         {ring} lags of {n} features, over the {GAMMA_BUDGET_MIB} MiB limit. Set \
-                         max_bandwidth to {most} or below, or use fewer features."
+                         {ring} lags of {n} features, over the {budget} MiB limit. Set \
+                         max_bandwidth to {most} or below, or use fewer features{lift}."
                     ));
                 } else if ring > 0 && most >= 1.0 && some_bandwidth {
                     no.refuse(format!(
                         "rcov: the lagged covariances the model keeps would take {mib} MiB at \
-                         {ring} lags of {n} features, over the {GAMMA_BUDGET_MIB} MiB limit. Set \
-                         bandwidth to {most} or below, or use fewer features."
+                         {ring} lags of {n} features, over the {budget} MiB limit. Set \
+                         bandwidth to {most} or below, or use fewer features{lift}."
                     ));
                 } else if ring > 0 && most >= 1.0 {
                     no.refuse(format!(
                         "rcov: the lagged covariances the model keeps would take {mib} MiB at \
-                         {ring} lags of {n} features, over the {GAMMA_BUDGET_MIB} MiB limit. Set \
-                         bandwidth or max_bandwidth to {most} or below, or use fewer features."
+                         {ring} lags of {n} features, over the {budget} MiB limit. Set \
+                         bandwidth or max_bandwidth to {most} or below, or use fewer \
+                         features{lift}."
                     ));
                 } else {
                     no.refuse(format!(
                         "rcov: the covariances the model keeps would take {mib} MiB at {n} \
-                         features, over the {GAMMA_BUDGET_MIB} MiB limit. Use fewer features."
+                         features, over the {budget} MiB limit. Use fewer features{lift}."
                     ));
                 }
             }
@@ -848,8 +899,15 @@ pub struct Rcov {
 }
 
 impl Rcov {
+    /// [`Self::new_within`], no cap written.
     pub fn new(cfg: RcovCfg) -> Result<Self, String> {
-        cfg.validate()?;
+        Self::new_within(cfg, None)
+    }
+
+    /// The model under `cap`, the spec's written `max_state_bytes`, which
+    /// lifts the default bounds on its rings ([`RcovCfg::validate_within`]).
+    pub fn new_within(cfg: RcovCfg, cap: Option<u64>) -> Result<Self, String> {
+        cfg.validate_within(cap)?;
         let k = cfg.n_features;
         let max_bandwidth = cfg.ring_for().unwrap_or(0);
         let kn = cfg.window_for().unwrap_or(0);
@@ -1426,7 +1484,7 @@ impl crate::OnlineModel for Rcov {
         match &s.model {
             crate::ModelState::Rcov(m) => {
                 let mut m = (**m).clone();
-                crate::model::check_cfg("rcov", m.cfg.validate())?;
+                crate::model::check_cfg("rcov", m.cfg.validate_within(crate::COUNT_GUARD))?;
                 // A state written before the stretch rewrite kept `m + 1`
                 // returns in the tail, its front already emitted. The tail
                 // now holds exactly the unemitted `m`, and a longer one
@@ -1540,17 +1598,17 @@ mod tests {
             (
                 Some(40),
                 None,
-                "Set bandwidth to 32 or below, or use fewer features.",
+                "Set bandwidth to 32 or below, or use fewer features, or write max_state_bytes to hold more.",
             ),
             (
                 None,
                 Some(40),
-                "Set max_bandwidth to 32 or below, or use fewer features.",
+                "Set max_bandwidth to 32 or below, or use fewer features, or write max_state_bytes to hold more.",
             ),
             (
                 None,
                 None,
-                "Set bandwidth or max_bandwidth to 32 or below, or use fewer features.",
+                "Set bandwidth or max_bandwidth to 32 or below, or use fewer features, or write max_state_bytes to hold more.",
             ),
         ] {
             let e = with(1000, bandwidth, max_bandwidth).validate().unwrap_err();
@@ -1566,11 +1624,29 @@ mod tests {
             assert!(
                 e.starts_with("rcov: the covariances the model keeps would take ")
                     && e.ends_with(
-                        "MiB at 5000 features, over the 256 MiB limit. Use fewer features."
+                        "MiB at 5000 features, over the 256 MiB limit. Use fewer features, or write \
+                         max_state_bytes to hold more."
                     ),
                 "{bandwidth:?} {max_bandwidth:?}: {e}"
             );
         }
+        // A written max_state_bytes past the budget is the budget (PLAN 700):
+        // at 1,024 features, 512 MiB holds twice the 32 lags, and one past
+        // the lags it holds is refused naming the cap to raise.
+        let k = 1024.0f64;
+        let most = |mib: f64| (mib * f64::from(1 << 20) / (8.0 * k * k)).floor() as usize - 1;
+        assert_eq!(most(256.0), 31);
+        let cap = Some(512u64 << 20);
+        with(1024, Some(most(512.0)), None)
+            .validate_within(cap)
+            .unwrap();
+        let e = with(1024, Some(most(512.0) + 1), None)
+            .validate_within(cap)
+            .unwrap_err();
+        assert!(
+            e.contains("over the 512 MiB limit") && e.ends_with(", or raise max_state_bytes."),
+            "{e}"
+        );
     }
 
     /// A state whose vectors are not the cfg's is refused, where it loaded
@@ -2818,6 +2894,24 @@ mod tests {
         ] {
             bad(c, msg);
         }
+        // A written max_state_bytes lifts the ring's bound to what it holds
+        // at 8 bytes a return (PLAN 700): one past 2^20 is taken under a cap
+        // of its bytes and refused a byte under it, naming the cap to raise.
+        let past = (1usize << 20) + 1;
+        let stride = RcovCfg {
+            iv_stride: past,
+            ..cfg(2, RcovKind::Plain)
+        };
+        stride.validate_within(Some(8 * past as u64)).unwrap();
+        let e = stride
+            .validate_within(Some(8 * past as u64 - 1))
+            .unwrap_err();
+        assert!(
+            e.contains("iv_stride must be at most 1048576") && e.contains("raise max_state_bytes"),
+            "{e}"
+        );
+        let e = stride.validate().unwrap_err();
+        assert!(e.contains("write max_state_bytes"), "{e}");
         // `theta` sizes the window from `block_rows`, and the window is read
         // in a double before it is a count, so no `theta` saturates it. At
         // 100 the window is past the block and under the ceiling; above, past

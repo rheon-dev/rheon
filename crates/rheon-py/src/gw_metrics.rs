@@ -72,15 +72,18 @@ pub struct PyGwRunner {
 #[pymethods]
 impl PyGwRunner {
     #[new]
+    #[pyo3(signature = (n_exog, lags, instrument_lags, horizon, lam, max_state_bytes = None))]
     fn new(
         n_exog: usize,
         lags: usize,
         instrument_lags: usize,
         horizon: usize,
         lam: f64,
+        max_state_bytes: Option<u64>,
     ) -> PyResult<Self> {
-        let inner = GwRunner::new(n_exog, lags, instrument_lags, horizon, lam)
-            .map_err(PyValueError::new_err)?;
+        let inner =
+            GwRunner::with_cap(n_exog, lags, instrument_lags, horizon, lam, max_state_bytes)
+                .map_err(PyValueError::new_err)?;
         Ok(Self {
             inner,
             n_exog,

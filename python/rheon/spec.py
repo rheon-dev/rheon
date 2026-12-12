@@ -416,7 +416,12 @@ the diagnostics
     models like ``hawkes``, ``corrchange`` and ``audit``). When a model or
     diagnostic exceeds half its budget, a :class:`rheon.ReadinessWarning`
     notes the footprint; past the budget, the spec is refused. Refused on
-    models and specs without a bounded state cap.
+    models and specs without a bounded state cap. It has no fixed ceiling:
+    the bank holds it to its ``max_total_bytes``, since one group cannot
+    hold more than every group together. A cap above the total, 1 GiB where
+    none is set, is refused when the bank is built, naming the total that
+    would hold it; to give a group more, raise ``max_total_bytes`` with it,
+    or pass ``float("inf")`` there for no bound.
 
 ``standardize``, which eleven models take, defaults to ``False`` in ``ewridge``,
 ``huber``, ``quantile`` and ``ftrl``, and to ``True`` in ``kalman``, ``sgd``, ``pa``,
@@ -800,9 +805,9 @@ The diagnostics add, per slot:
        factor: statsmodels' ``cov_type="cluster"`` with
        ``use_correction=False`` on sorted clusters.
        ``robust_se_types`` enforces
-       ``max_state_bytes`` (256 KB per group by default, ceiling
-       64 MiB; warns past half, refuses past the cap). ``e`` is the row's
-       out-of-sample residual, which carries its
+       ``max_state_bytes`` (256 KB per group by default, at most
+       the bank's ``max_total_bytes``; warns past half, refuses past the cap).
+       ``e`` is the row's out-of-sample residual, which carries its
        estimation error where the classical sandwich's in-sample residual
        does not, so it tends to read above statsmodels' ``cov_type="HC0"``
        and ``"HAC"``, though not always: run once on 1,500 rows over 50
@@ -1120,7 +1125,8 @@ The diagnostics add, per slot:
        the papers' form, where ADWIN flags a change again as the old rows
        left in its window are found. ADWIN's window and KSWIN's ring are
        held at the call to ``max_state_bytes`` (default 256 KB a group,
-       every slot together, at most 64 MiB): ADWIN's at its ``max_width``,
+       every slot together, at most the bank's ``max_total_bytes``): ADWIN's at
+       its ``max_width``,
        ``104 * levels + 104`` bytes at ``max_buckets = 5``, under 2 KB at a
        million rows; KSWIN's ``8 * window_rows + 48``.
    * - ``emit_calibration``
@@ -1472,10 +1478,13 @@ value the model refuses:
   the Rust side holds it in (``2^32 - 1`` for the ``max_rows_between_*`` caps,
   ``max_iter``, ``update_every_rows`` and ``split_merge_every_rows``;
   ``2^64 - 1`` for the other counts), or ``NaN`` anywhere;
-- a count that sizes memory before the first row past its ceiling: a lag or
-  ``n_perm`` past 2^20, ``horizon_rows`` past 2^19, ``kmeans``' ``k`` past
-  2^16, ``hmm``'s ``k`` past 2^10, a ``kmeans`` or ``bocpd`` warm-up buffer
-  past 256 MiB, ``rcov``'s lagged products past 256 MiB;
+- a count that sizes memory before the first row past its ceiling:
+  ``n_perm`` past 2^20, ``kmeans``' ``k`` past 2^16 and ``hmm``'s past
+  2^28; and where no
+  ``max_state_bytes`` is written, a lag or a refit's rows past 2^20,
+  ``horizon_rows`` past 2^19, a ``kmeans``, ``hmm`` or ``bocpd`` warm-up
+  buffer past 256 MiB, ``rcov``'s lagged products past 256 MiB. A written
+  ``max_state_bytes`` lifts each of the latter to what it holds;
 - ``inf`` where it means nothing (it is allowed where it does -- ``half_life``,
   ``average_eta``, ``max_error_inflation``, ``window_budget``,
   each diagnostic's ``*_half_life`` and the model parameters that say so);

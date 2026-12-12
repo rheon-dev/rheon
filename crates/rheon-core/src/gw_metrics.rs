@@ -9,7 +9,10 @@
 //! Pure `f64`, zero `unsafe`, zero `libm::` calls (`f64::sqrt` and `f64::powi`
 //! only), and zero per-row heap allocations once a group's state is initialized.
 
-/// Per-group byte cap for Giacomini-White HAC state (256 KiB).
+/// Per-group byte cap for Giacomini-White HAC state where the caller writes
+/// none (256 KiB): the default's bound, which a written `max_state_bytes`
+/// replaces (PLAN 700). The test runs over a frame, with no run total, so
+/// the caller's cap is bounded only by their own number.
 pub const GW_CAP_BYTES: usize = 256 * 1024;
 
 /// Estimated state footprint in bytes for one group at `(q, lags, instrument_lags, horizon)`.
@@ -163,7 +166,7 @@ impl GwState {
         horizon: usize,
         lam: f64,
     ) -> Result<Self, String> {
-        validate_gw_params(q, lags, instrument_lags, horizon, lam)?;
+        validate_gw_params(q, lags, instrument_lags, horizon, lam, None)?;
         Ok(Self::new_unchecked(q, lags, instrument_lags, horizon, lam))
     }
 
@@ -353,6 +356,7 @@ fn validate_gw_params(
     instrument_lags: usize,
     horizon: usize,
     lam: f64,
+    cap: Option<u64>,
 ) -> Result<(), String> {
     if horizon < 1 {
         return Err(format!(
@@ -370,12 +374,15 @@ fn validate_gw_params(
             "giacomini_white: decay factor must be finite and in (0, 1], but it is {lam}. Set half_life to a positive finite number or None."
         ));
     }
-    let state_bytes = gw_state_bytes(q, lags, instrument_lags, horizon);
-    if state_bytes > GW_CAP_BYTES {
+    let state_bytes = gw_state_bytes(q, lags, instrument_lags, horizon) as u64;
+    let most = cap.unwrap_or(GW_CAP_BYTES as u64);
+    if state_bytes > most {
         return Err(format!(
             "giacomini_white: state per group at q={q} instruments and lags={lags} would hold \
-             {state_bytes} bytes, past the {GW_CAP_BYTES} byte cap. Lower lags, \
-             instrument_lags, or the number of instruments."
+             {state_bytes} bytes, past max_state_bytes of {most}. Lower lags, \
+             instrument_lags, or the number of instruments, or {} max_state_bytes to at least \
+             {state_bytes}.",
+            if cap.is_none() { "set" } else { "raise" }
         ));
     }
     Ok(())
@@ -404,10 +411,23 @@ impl GwRunner {
         horizon: usize,
         lam: f64,
     ) -> Result<Self, String> {
+        Self::with_cap(n_exog, lags, instrument_lags, horizon, lam, None)
+    }
+
+    /// [`Self::new`] under `cap`, the caller's `max_state_bytes` a group,
+    /// in place of [`GW_CAP_BYTES`].
+    pub fn with_cap(
+        n_exog: usize,
+        lags: usize,
+        instrument_lags: usize,
+        horizon: usize,
+        lam: f64,
+        cap: Option<u64>,
+    ) -> Result<Self, String> {
         let q = 1usize
             .saturating_add(instrument_lags)
             .saturating_add(n_exog);
-        validate_gw_params(q, lags, instrument_lags, horizon, lam)?;
+        validate_gw_params(q, lags, instrument_lags, horizon, lam, cap)?;
         Ok(Self {
             q,
             lags,
@@ -707,8 +727,25 @@ mod tests {
         let sum = zero.summary(5);
         assert_eq!(sum, vec![(0, 49, None)]);
 
-        // Cap enforcement (256 KiB): q = 30, lags = 40 exceeds cap.
+        // Cap enforcement (256 KiB): q = 30, lags = 40 exceeds cap; a
+        // written cap holding its bytes takes it, one byte under refuses
+        // (PLAN 700).
         assert!(GwRunner::new(0, 40, 29, 1, 1.0).is_err());
+        let need = gw_state_bytes(30, 40, 29, 1) as u64;
+        assert!(need > GW_CAP_BYTES as u64);
+        assert!(GwRunner::with_cap(0, 40, 29, 1, 1.0, Some(need)).is_ok());
+        let e = GwRunner::with_cap(0, 40, 29, 1, 1.0, Some(need - 1))
+            .err()
+            .unwrap();
+        assert!(
+            e.contains(&format!("raise max_state_bytes to at least {need}")),
+            "{e}"
+        );
+        let e = GwRunner::new(0, 40, 29, 1, 1.0).err().unwrap();
+        assert!(
+            e.contains(&format!("set max_state_bytes to at least {need}")),
+            "{e}"
+        );
         assert!(GwRunner::new(0, 0, 0, 0, 1.0).is_err());
         assert!(GwRunner::new(0, 0, 0, 1, 0.0).is_err());
         assert!(GwRunner::new(0, 0, 0, 1, 1.5).is_err());

@@ -89,7 +89,7 @@ def isotonic(
         the run with an error naming the group. Round the feature in the
         query to bound its distinct values (``pl.col("score").round(3)``
         holds at most 1,001 between 0 and 1), or give a window. Default
-        256 KB, ``262144``; at most 64 MiB.
+        256 KB, ``262144``; at most the bank's ``max_total_bytes``.
 
     .. rubric:: Output
 
@@ -122,8 +122,8 @@ def isotonic(
     ``out_of_bounds`` other than ``"nan"`` or ``"clip"``, a ``window_rows``
     of 0, a ``window_size`` not above 0 and finite, the two windows
     together, ``closed="both"`` without ``window_size``, a ``window_rows``
-    window past ``max_state_bytes``, or a ``max_state_bytes`` of 0 or past
-    64 MiB. ``fit_predict`` raises when a group's state would pass
+    window past ``max_state_bytes``, or a ``max_state_bytes`` of 0.
+    ``fit_predict`` raises when a group's state would pass
     ``max_state_bytes``.
 
     .. rubric:: The update

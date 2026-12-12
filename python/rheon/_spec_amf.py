@@ -117,10 +117,11 @@ def amf_classifier(
         The most bytes one group's forest may hold. Default ``67108864``
         (64 MiB), where every other model's is 256 KiB: a forest's accuracy
         on a long stream is set by how deep its trees may grow (see the
-        notes). At least one root node a tree, at most 64 MiB. A node takes
+        notes). At least one root node a tree, and at most the bank's
+        ``max_total_bytes`` (1 GiB unless set; ``inf`` lifts it). A node takes
         ``56 + 16 k + 8 C`` bytes for ``k`` features and ``C`` classes, and
         the cap, shared equally by the trees, sets each tree's node budget.
-        The cap is a ceiling, not an allocation: a forest holds only the
+        The cap is a bound, not an allocation: a forest holds only the
         nodes its rows have cut, so in a grouped bank each group holds what
         its own rows grew, up to the cap, and ``G`` groups that all reach it
         hold ``G`` times it. Loading a saved forest under a smaller cap than
@@ -155,8 +156,9 @@ def amf_classifier(
     ``targets`` (pass ``label`` instead), and ``ValueError`` for fewer than
     two ``classes``, duplicate or empty class names, ``half_life``, ``lam``
     or ``min_settled_frac``, out-of-range hyperparameters, ``label`` listed
-    in ``features``, or ``max_state_bytes`` below one root node a tree or
-    above 64 MiB.
+    in ``features``, or ``max_state_bytes`` below one root node a tree; a
+    cap above the bank's ``max_total_bytes`` is refused when the bank is
+    built.
 
     .. rubric:: The update
 
@@ -367,10 +369,11 @@ def amf_regressor(
         The most bytes one group's forest may hold, shared equally across
         targets. Default ``67108864`` (64 MiB), where every other model's is
         256 KiB: a forest's accuracy on a long stream is set by how deep its
-        trees may grow (see the notes). At least one root node a tree, at
-        most 64 MiB. A node takes ``64 + 16 k`` bytes for ``k`` features,
+        trees may grow (see the notes). At least one root node a tree, and
+        at most the bank's ``max_total_bytes`` (1 GiB unless set; ``inf``
+        lifts it). A node takes ``64 + 16 k`` bytes for ``k`` features,
         and the cap, shared equally by the trees, sets each tree's node
-        budget. The cap is a ceiling, not an allocation: a forest holds only
+        budget. The cap is a bound, not an allocation: a forest holds only
         the nodes its rows have cut, so in a grouped bank each group holds
         what its own rows grew, up to the cap, and ``G`` groups that all
         reach it hold ``G`` times it. Loading a saved forest under a smaller
@@ -404,7 +407,8 @@ def amf_regressor(
     As every builder does (:mod:`rheon.spec`), and ``ValueError`` for
     ``half_life``, ``lam`` or ``min_settled_frac``, out-of-range
     hyperparameters, linear-only diagnostics, or ``max_state_bytes`` below
-    one root node a tree or above 64 MiB.
+    one root node a tree; a cap above the bank's ``max_total_bytes`` is
+    refused when the bank is built.
 
     .. rubric:: The update
 

@@ -106,10 +106,10 @@ fn validation_refuses_bad_settings() {
     );
     assert!(
         HoeffdingTreeRegressor::new(HoeffdingTreeRegressorCfg {
-            max_state_bytes: Some(crate::clock_span::STATE_BYTES_CEILING + 1),
+            max_state_bytes: Some((64 << 20) + 1),
             ..default_cfg(2, 1)
         })
-        .is_err()
+        .is_ok()
     );
     let min_b = default_cfg(4, 2).min_state_bytes();
     assert!(

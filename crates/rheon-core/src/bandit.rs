@@ -204,7 +204,7 @@ impl BanditCfg {
         if self.n_features > 0 && self.n_arms >= 2 {
             let cap = self.cap_bytes();
             let bytes = self.state_bytes();
-            if cap > 0 && cap <= crate::clock_span::STATE_BYTES_CEILING && bytes > cap {
+            if cap > 0 && bytes > cap {
                 no.refuse(format!(
                     "bandit: state holds {bytes} bytes for {} arms and {} terms, past \
                      {cap_w0}. Lower the number of arms or features, or raise \

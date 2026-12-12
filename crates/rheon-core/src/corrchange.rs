@@ -1199,12 +1199,18 @@ fn below(rng: &mut SplitMix64, n: u64) -> u64 {
 /// from the first). Not in `validate`, which `restore` runs: 2.0.0 took
 /// `monitor_rows` of 2 and up, and a state of that release with 2 or 3
 /// loads and reports nothing, as it did.
+/// The bytes the row form's rows may hold where no larger
+/// `max_state_bytes` is written: 64 MiB.
+const ROW_FORM_BYTES: u64 = 64 << 20;
+
 fn check_new(cfg: &CorrChangeCfg) -> Result<(), String> {
     // The row form's rows are capped by `window_rows`, not by
-    // `max_state_bytes`, which a clock form's are: held to the same ceiling
-    // a group's state has under every clock form, `8 d` bytes a row over
-    // the span (`monitor`), both windows (`window`), or the history and the
-    // period (`sequential`).
+    // `max_state_bytes`, which a clock form's are: held to 64 MiB a group,
+    // `8 d` bytes a row over the span (`monitor`), both windows (`window`),
+    // or the history and the period (`sequential`). A `max_state_bytes`
+    // written above 64 MiB raises it (the user, 2026-12-12: every memory
+    // bound is the user's to raise; PLAN 700); one below leaves the row
+    // form as 2.0.0 took it.
     if cfg.span_clock.is_none() {
         let width = if cfg.scalar { 1 } else { cfg.n_features } as u64;
         let rows = match cfg.kind {
@@ -1215,14 +1221,14 @@ fn check_new(cfg: &CorrChangeCfg) -> Result<(), String> {
             }
         };
         let bytes = rows.saturating_mul(8 * width);
-        if bytes > crate::clock_span::STATE_BYTES_CEILING {
+        let most = cfg.max_state_bytes.unwrap_or(0).max(ROW_FORM_BYTES);
+        if bytes > most {
             return Err(format!(
                 "corrchange: window_rows of {} over {} features holds {bytes} bytes a group, past \
-                 the {} (64 MiB) a group's state may hold, beside every other group's. Shorten \
-                 window_rows (or monitor_rows), or use fewer features.",
-                cfg.span_rows,
-                cfg.n_features,
-                crate::clock_span::STATE_BYTES_CEILING
+                 the {most} a group's row window may hold ({ROW_FORM_BYTES}, 64 MiB, unless \
+                 max_state_bytes is written above it). Shorten window_rows (or monitor_rows), \
+                 use fewer features, or raise max_state_bytes to at least {bytes}.",
+                cfg.span_rows, cfg.n_features,
             ));
         }
     }

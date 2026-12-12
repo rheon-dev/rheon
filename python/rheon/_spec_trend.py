@@ -160,10 +160,10 @@ def holt(
         group; without one it is the first row's.
     ``max_state_bytes``
         The bytes the model's state may hold, the heuristic start's held
-        rows included: 256 KB by default, at most 64 MiB. As written, a
-        season takes 27 bytes a value a target, the heuristic start 41
-        bytes a held bucket a target until it is fitted, and the field
-        names 2 KiB.
+        rows included: 256 KB by default, at most the bank's
+        ``max_total_bytes``. As written, a season takes 27 bytes a value a
+        target, the heuristic start 41 bytes a held bucket a target until it is
+        fitted, and the field names 2 KiB.
 
     .. rubric:: Output
 

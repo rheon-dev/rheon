@@ -15,7 +15,7 @@ pub struct HalfSpaceTreesSpec {
     /// Number of half-space trees; default `10`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub n_trees: Option<usize>,
-    /// Depth of every full binary tree (`1..=16`); default `8`.
+    /// Depth of every full binary tree (`1..=58`, as `max_state_bytes` holds); default `8`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub height: Option<usize>,
     /// Positive-weight rows per tumbling mass window; default `250` where
@@ -34,7 +34,7 @@ pub struct HalfSpaceTreesSpec {
     /// Philox4x64-10 draw stream seed; default `0`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seed: Option<u64>,
-    /// State budget in bytes per group; default 2 MiB, ceiling 64 MiB.
+    /// State budget in bytes per group; default 2 MiB, at most the run's max_total_bytes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_state_bytes: Option<u64>,
 }
@@ -55,7 +55,7 @@ pub struct RandomCutForestSpec {
     /// Philox4x64-10 draw stream seed; default `0`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seed: Option<u64>,
-    /// State budget in bytes per group; default 9 MiB, ceiling 64 MiB.
+    /// State budget in bytes per group; default 9 MiB, at most the run's max_total_bytes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_state_bytes: Option<u64>,
 }

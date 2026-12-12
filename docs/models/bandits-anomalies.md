@@ -64,7 +64,7 @@ $$
 
 **Outputs.** Emits `arm` (`Enum` of `arms`), `score`, per-arm `score_<arm>` in `arms` order, `p_arm` (only for `policy="epsilon_greedy"`), `weight_sum`, `settled_frac`, `withheld_reason`, and flattened per-arm `coef` (`[intercept] + features`, indexed by `(arm, term)` in `rp.spec.coef_index`).
 
-**State budget.** `max_state_bytes` (`256 KiB` default, `64 MiB` ceiling) is checked upfront against per-group state, storing each arm's upper triangle of `D_a`, `d_a`, `g_a`, plus its cached factor upper triangle, `R⁻ᵀ g_a d_a`, and cached `g_a`.
+**State budget.** `max_state_bytes` (`256 KiB` default, at most `max_total_bytes`) is checked upfront against per-group state, storing each arm's upper triangle of `D_a`, `d_a`, `g_a`, plus its cached factor upper triangle, `R⁻ᵀ g_a d_a`, and cached `g_a`.
 
 ### `half_space_trees` — streaming Half-Space Trees anomaly detection
 
@@ -98,7 +98,7 @@ Positive-weight rows add `w` to `l` along every root-to-leaf path. Every `window
 
 **Weight-scale invariance and River parity.** Because both the threshold `0.1 · r_root` and denominator `n_trees · r_root · (2^{height+1} - 1)` scale with `r_root`, uniform weight scaling leaves `score` invariant. At unit weights, scores match River's `HalfSpaceTrees` bit-for-bit on identical trees.
 
-**Compact saved state.** Split features and thresholds reconstruct deterministically from `(seed, group, spec name, limits)` on restore, storing only mass arrays `l`/`r` and counters. `max_state_bytes` defaults to `256 KiB` (ceiling `64 MiB`). The default `10`-tree, height-`8` forest takes `81,785` bytes, while taller forests need a larger cap.
+**Compact saved state.** Split features and thresholds reconstruct deterministically from `(seed, group, spec name, limits)` on restore, storing only mass arrays `l`/`r` and counters. `max_state_bytes` defaults to `256 KiB` (at most `max_total_bytes`). The default `10`-tree, height-`8` forest takes `81,785` bytes, while taller forests need a larger cap.
 
 #### See also
 
@@ -139,7 +139,7 @@ On rows of weight `1`, each tree then inserts `x` via counter-based Philox cuts 
 
 **Evict-after-score and 0/1 weights.** Evaluating CoDisp prior to eviction guarantees `ModelBank.predict` matches the next `fit_predict` row identically and zero-weight rows leave forest state byte-identical. Because trees count discrete points rather than continuous weights, usable row weights must be `0` or `1`, and any other weight is refused naming the row.
 
-**Shingling and memory cap.** Setting `shingle_size > 1` concatenates the last `shingle_size` consecutive rows into a `(k · shingle_size)`-dimensional vector. Session boundaries and gaps past `gap_cap` clear the shingle buffer and withhold scores with `withheld_reason = "below_warm_rows"` until `shingle_size` consecutive rows accumulate. `max_state_bytes` defaults to the larger of `256 KiB` and the default forest footprint at the spec's width (ceiling `64 MiB`), so the default forest always builds.
+**Shingling and memory cap.** Setting `shingle_size > 1` concatenates the last `shingle_size` consecutive rows into a `(k · shingle_size)`-dimensional vector. Session boundaries and gaps past `gap_cap` clear the shingle buffer and withhold scores with `withheld_reason = "below_warm_rows"` until `shingle_size` consecutive rows accumulate. `max_state_bytes` defaults to the larger of `256 KiB` and the default forest footprint at the spec's width (at most `max_total_bytes`), so the default forest always builds.
 
 #### See also
 

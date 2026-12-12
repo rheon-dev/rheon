@@ -83,8 +83,8 @@ use crate::{Decay, EwRidge, EwRidgeCfg, TargetGaps};
 
 /// The lags an [`Ar`] takes: at least one, each at least 1, strictly
 /// increasing (their order is the coefficients' order), none past
-/// [`crate::MAX_LAG`].
-pub fn check_lags(lags: &[usize]) -> Result<(), String> {
+/// [`crate::lag_most`] under `cap`, the model's `max_state_bytes`.
+pub fn check_lags(lags: &[usize], cap: Option<u64>) -> Result<(), String> {
     let mut no = crate::Refusals::new();
     if lags.is_empty() {
         no.refuse(
@@ -105,7 +105,7 @@ pub fn check_lags(lags: &[usize]) -> Result<(), String> {
         ));
     }
     if let Some(&max) = lags.iter().max() {
-        no.take(crate::check_lag_ceiling("lags", max).map_err(|e| format!("ar: {e}")));
+        no.take(crate::check_lag_ceiling("lags", max, cap).map_err(|e| format!("ar: {e}")));
     }
     no.finish()
 }
@@ -211,7 +211,7 @@ impl ArCfg {
                  lags, but it has none. Name at least one column in targets.",
             );
         }
-        no.take(check_lags(&self.lags));
+        no.take(check_lags(&self.lags, self.max_state_bytes));
         if !(self.ridge.is_finite() && self.ridge >= 0.0) {
             no.refuse(format!(
                 "ar: ridge must be finite and at least 0, but it is {}. Set ridge to 0 for \

@@ -69,9 +69,11 @@ pub use regressor::{
 /// came within seed noise of river's unbounded `AMFRegressor` and
 /// `AMFClassifier` on every stream measured whose forest reached its cap, up
 /// to 200,000 rows of 10 features; at 32 MiB the 10-feature classifier ended 4.7% above river's
-/// log-loss at 200,000 rows. It is a ceiling, not an allocation: a forest
-/// holds only the nodes its rows have cut, so a group of few rows holds few
-/// bytes, and a bank of `G` groups that each reach it holds `G` times it.
+/// log-loss at 200,000 rows. It is a default, not a limit: a larger cap may
+/// be written, up to the run's `max_total_bytes`. Nor is it an allocation: a
+/// forest holds only the nodes its rows have cut, so a group of few rows
+/// holds few bytes, and a bank of `G` groups that each reach it holds `G`
+/// times it.
 // PLAN 694; the user, 2026-12-12: "Raise the amf default to match river".
 // The measurement: CHANGELOG, Unreleased, Changed, and
 // docs/records/DELEGATION-2026-12-11.md §6.2.

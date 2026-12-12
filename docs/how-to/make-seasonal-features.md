@@ -221,7 +221,7 @@ Choose cycle spans, basis resolution, leakage boundaries, and state caps across 
 | `bins` / `half_life` (`ewm_profile`) | `None` / required | Cuts each period into `bins` phase buckets (such as `168` hours per week) and decays older cycles by `half_life`. |
 | `closed` (`ewm_profile`, `stl`, `mstl`) | `"right"` (`ewm_profile`), `"left"` (`stl`/`mstl`) | Pass `closed="left"` on `ewm_profile` when profiling the target column itself so each row excludes its own value. |
 | `component` / `seasonal` (`stl`, `mstl`) | `"trend"` / `7` | Selects `"trend"`, `"seasonal"`, or `"resid"` and sets the odd LOESS seasonal smoother span (controlling trailing lag). |
-| `max_state_bytes` (`ewm_profile`, `stl`, `mstl`) | `262144` (256 KiB) | Per-group ring or bin budget (up to 64 MiB); increase it for long STL/MSTL seasonal periods. |
+| `max_state_bytes` (`ewm_profile`, `stl`, `mstl`) | `262144` (256 KiB) | Per-group ring or bin budget (at most `max_total_bytes`); increase it for long STL/MSTL seasonal periods. |
 
 ## Check the result
 

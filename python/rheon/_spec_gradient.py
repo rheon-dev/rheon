@@ -135,7 +135,7 @@ def sgd(
         bytes, and the row that would take it past the cap stops the run
         with an error naming the group and the bytes, the bank having
         learned part of the chunk. Default 256 KB, ``262144``; at most
-        64 MiB, ``67108864``.
+        the bank's ``max_total_bytes``.
         ``loss = "huber"`` only, and refused beside another loss.
     ``refit_budget``
         A bound in MiB on the refit buffers of all the spec's groups

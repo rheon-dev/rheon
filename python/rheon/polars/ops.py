@@ -1275,11 +1275,11 @@ def rolling_max(
         The bytes a group's window may hold under a ``window_size``: each row
         inside the window costs a few dozen bytes (the module's Notes), and a
         window on a clock holds every row inside its span, so a burst fills
-        it. Default 256 KB; at most 64 MiB. Without a clock column the window
-        holds a known number of rows, and one past the cap is refused when the
-        query is built; on a clock the row that takes a group's window past it
-        is refused. With no ``window_size`` the state is a few doubles a
-        group, whatever the stream's length.
+        it. Default 256 KB; at most the run's ``max_total_bytes``. Without a
+        clock column the window holds a known number of rows, and one past the
+        cap is refused when the query is built; on a clock the row that takes a
+        group's window past it is refused. With no ``window_size`` the state is
+        a few doubles a group, whatever the stream's length.
 
     .. rubric:: Returns
 
@@ -1312,7 +1312,7 @@ def rolling_max(
         - ``closed`` or ``partial`` is a word it does not know, or ``partial``
           is given without ``window_size``;
         - ``min_samples`` is below 1 or above ``2**32 - 1``;
-        - ``max_state_bytes`` is not above 0 or is above 64 MiB;
+        - ``max_state_bytes`` is not above 0;
         - ``input`` or ``since`` holds a window operator, a part that is not
           element-wise, or a column whose name starts with ``@po:``.
     :class:`~rheon.RefusedValueError`
@@ -1479,11 +1479,11 @@ def rolling_min(
         The bytes a group's window may hold under a ``window_size``: each row
         inside the window costs a few dozen bytes (the module's Notes), and a
         window on a clock holds every row inside its span, so a burst fills
-        it. Default 256 KB; at most 64 MiB. Without a clock column the window
-        holds a known number of rows, and one past the cap is refused when the
-        query is built; on a clock the row that takes a group's window past it
-        is refused. With no ``window_size`` the state is a few doubles a
-        group, whatever the stream's length.
+        it. Default 256 KB; at most the run's ``max_total_bytes``. Without a
+        clock column the window holds a known number of rows, and one past the
+        cap is refused when the query is built; on a clock the row that takes a
+        group's window past it is refused. With no ``window_size`` the state is
+        a few doubles a group, whatever the stream's length.
 
     .. rubric:: Returns
 
@@ -1516,7 +1516,7 @@ def rolling_min(
         - ``closed`` or ``partial`` is a word it does not know, or ``partial``
           is given without ``window_size``;
         - ``min_samples`` is below 1 or above ``2**32 - 1``;
-        - ``max_state_bytes`` is not above 0 or is above 64 MiB;
+        - ``max_state_bytes`` is not above 0;
         - ``input`` or ``since`` holds a window operator, a part that is not
           element-wise, or a column whose name starts with ``@po:``.
     :class:`~rheon.RefusedValueError`
@@ -1658,7 +1658,7 @@ def rolling_quantile(
         Default ``False``.
     ``max_state_bytes``
         Per-group memory cap in bytes for the window's queue and order tree.
-        Default ``None`` (256 KB); at most 64 MiB.
+        Default ``None`` (256 KB); at most the run's ``max_total_bytes``.
 
     .. rubric:: Returns
 
@@ -1680,7 +1680,7 @@ def rolling_quantile(
         When ``quantile`` is outside ``[0.0, 1.0]``, ``window_size`` is not
         finite and positive, ``interpolation``, ``closed`` or ``partial`` is
         unknown, ``min_samples`` is below 1, or ``max_state_bytes`` is
-        outside ``[1, 64 MiB]``.
+        below 1.
     :class:`~rheon.RefusedValueError`
         ``window_size`` is not given: without one the window holds every row
         of the stretch, so its state has no bound. It is a ``ValueError``.
@@ -1793,7 +1793,7 @@ def rolling_rank(
         Default ``False``.
     ``max_state_bytes``
         Per-group memory cap in bytes for the window's queue and order tree.
-        Default ``None`` (256 KB); at most 64 MiB.
+        Default ``None`` (256 KB); at most the run's ``max_total_bytes``.
 
     .. rubric:: Returns
 
@@ -1811,8 +1811,8 @@ def rolling_rank(
         not an integer.
     ``ValueError``
         When ``window_size`` is not finite and positive, ``partial`` is
-        unknown, ``min_samples`` is below 1, ``max_state_bytes`` is outside
-        ``[1, 64 MiB]``, or ``method`` is not one of the four, such as
+        unknown, ``min_samples`` is below 1, ``max_state_bytes`` is below
+        1, or ``method`` is not one of the four, such as
         ``"ordinal"`` or ``"random"``, which rank tied rows by their order or
         by chance, so a row's rank would not be a function of its window's
         values.
@@ -2631,14 +2631,14 @@ def cross_mean(
         of the stamp before with a value and a weight, 32 bytes, within
         ``max_state_bytes``.
     ``max_state_bytes``
-        The most bytes the operator's state may hold, a whole number from 1
-        to 64 MiB. Default ``None``, 262,144 (256 KB). Under ``"right"`` each
-        row of a stamp is held until the stamp closes, ``8 * (outputs + 1)``
-        bytes a row for the call's ``outputs`` operator columns, so the state
-        grows with the rows of one stamp: the run warns once, as a
-        :class:`~rheon.RheonWarning`, when a stamp takes it past half of the
-        cap, and refuses the row that would take it past the cap, naming the
-        row. Under ``"left"`` no row is held.
+        The most bytes the operator's state may hold, a whole number of 1
+        or more, at most the run's ``max_total_bytes``. Default ``None``,
+        262,144 (256 KB). Under ``"right"`` each row of a stamp is held until
+        the stamp closes, ``8 * (outputs + 1)`` bytes a row for the call's
+        ``outputs`` operator columns, so the state grows with the rows of one
+        stamp: the run warns once, as a :class:`~rheon.RheonWarning`, when a
+        stamp takes it past half of the cap, and refuses the row that would
+        take it past the cap, naming the row. Under ``"left"`` no row is held.
 
     .. rubric:: Returns
 
@@ -2659,7 +2659,7 @@ def cross_mean(
     ``ValueError``
         When ``closed`` is neither ``"right"`` nor ``"left"``, ``input`` or
         ``weight`` holds a window or cross operator, or ``max_state_bytes``
-        is below 1 or above 64 MiB.
+        is below 1.
 
     .. rubric:: Examples
 
@@ -3209,15 +3209,15 @@ def ewm_profile(
         the noise the fit leaves (Notes), which is a bin's own correction on
         a bin's basis.
     ``max_state_bytes``
-        The most bytes one group's profile may hold, a whole number from 1
-        to 64 MiB. Default ``None``, 262,144 (256 KB). A profile holds 56
-        bytes a bin, so the default holds 4,681 bins, and a call whose
-        bins pass its cap is refused before it reads a row, naming their
-        bytes. Under a ``window_size`` each row in a phase's window adds 80
-        bytes (104 for a quantile), and a quantile's sketches 8 bytes a
-        sketch bucket. Under a window a bin's rows that have left the window
-        are dropped when a row next reaches the bin, and are counted until
-        then. The harmonic form's fit holds ``8 · (10 · harmonics + 6)``
+        The most bytes one group's profile may hold, a whole number of 1 or
+        more, at most the run's ``max_total_bytes``. Default ``None``, 262,144
+        (256 KB). A profile holds 56 bytes a bin, so the default holds 4,681
+        bins, and a call whose bins pass its cap is refused before it reads a
+        row, naming their bytes. Under a ``window_size`` each row in a phase's
+        window adds 80 bytes (104 for a quantile), and a quantile's sketches 8
+        bytes a sketch bucket. Under a window a bin's rows that have left the
+        window are dropped when a row next reaches the bin, and are counted
+        until then. The harmonic form's fit holds ``8 · (10 · harmonics + 6)``
         bytes for a mean (208 at two harmonics) and ``8 · (18 · harmonics +
         7)`` for a variance or a standard deviation (344 at two harmonics);
         under a ``window_size`` each row in the window adds the fit's bytes
@@ -3257,7 +3257,7 @@ def ewm_profile(
         given, ``harmonics`` is given with ``stat="quantile"``, ``stat`` or
         ``closed`` is not one of its words, ``quantile`` is not above 0 and
         below 1, ``min_samples`` is below 1, or ``max_state_bytes`` is below
-        1 or above 64 MiB. The run raises an error naming the row that would
+        1. The run raises an error naming the row that would
         take a group's state past ``max_state_bytes``.
 
     .. rubric:: Examples
@@ -4124,8 +4124,8 @@ def stl(
         fit costs about 7 times a plain one.
     ``max_state_bytes``
         The most bytes a group's ring may hold, ``8 W + 24``: 262144 (256
-        KB) by default, at most 64 MiB. A window past it is refused when
-        the run is built.
+        KB) by default, at most the run's ``max_total_bytes``. A window past it
+        is refused when the run is built.
 
     .. rubric:: Returns
 
@@ -4270,8 +4270,8 @@ def mstl(
         fit costs about 7 times a plain one.
     ``max_state_bytes``
         The most bytes a group's ring may hold, ``8 W + 24``: 262144 (256
-        KB) by default, at most 64 MiB. A window past it is refused when
-        the run is built.
+        KB) by default, at most the run's ``max_total_bytes``. A window past it
+        is refused when the run is built.
 
     .. rubric:: Returns
 

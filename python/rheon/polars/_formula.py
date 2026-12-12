@@ -824,8 +824,12 @@ def _number(who: str, key: str, x: float, shown: Any, *, inf_ok: bool) -> float 
 #: in a ``u32``.
 MAX_MIN_SAMPLES = 2**32 - 1
 
-#: The most an extremum's ``max_state_bytes`` may be: 64 MiB a group.
-MAX_STATE_BYTES = 64 << 20
+#: The most an operator's ``max_state_bytes`` may be written as: the width
+#: of the Rust side's count. What bounds it is the run's
+#: ``max_total_bytes`` (1 GiB where it is not set, ``inf`` for no bound),
+#: checked when the run starts: no group may hold more than every group
+#: together.
+MAX_STATE_BYTES = 2**64 - 1
 
 
 def _ties(who: str, ties: Any, params: dict[str, Any]) -> None:
@@ -1076,7 +1080,7 @@ def operator(
         if wrong or not 0 < max_state_bytes <= MAX_STATE_BYTES:
             msg = (
                 f"{who}: max_state_bytes must be an integer above 0 and at most "
-                f"{MAX_STATE_BYTES} (64 MiB), but it is {max_state_bytes!r}. Set it to the "
+                f"{MAX_STATE_BYTES}, but it is {max_state_bytes!r}. Set it to the "
                 f"bytes a group's window may hold."
             )
             raise WrongTypeError(msg) if wrong else ValueError(msg)
@@ -1084,8 +1088,9 @@ def operator(
     return operator_column([name, tree, params])
 
 
-#: A cross-group operator's ``max_state_bytes`` at most: 64 MiB.
-CROSS_STATE_BYTES_CEILING = 64 << 20
+#: A cross-group operator's ``max_state_bytes`` at most, as written: the
+#: width of the Rust side's count (the run's ``max_total_bytes`` bounds it).
+CROSS_STATE_BYTES_CEILING = MAX_STATE_BYTES
 
 
 #: A cross rank's tie rules: Polars' ``rank(method=)`` less ``"random"``.
@@ -1190,7 +1195,7 @@ def _cross(
         if wrong or not 1 <= max_state_bytes <= CROSS_STATE_BYTES_CEILING:
             msg = (
                 f"{who}: max_state_bytes must be a whole number from 1 to "
-                f"{CROSS_STATE_BYTES_CEILING} (64 MiB), but it is {max_state_bytes!r}. Set it "
+                f"{CROSS_STATE_BYTES_CEILING}, but it is {max_state_bytes!r}. Set it "
                 f"within that range, or leave it out for 262144 (256 KB)."
             )
             raise WrongTypeError(msg) if wrong else ValueError(msg)
@@ -1379,8 +1384,9 @@ def moments_operator(
     return operator_column(["ewm_moments", ["legs", *trees], params])
 
 
-#: A profile's ``max_state_bytes`` at most: 64 MiB.
-PROFILE_STATE_BYTES_CEILING = 64 << 20
+#: A profile's ``max_state_bytes`` at most, as written: the width of the
+#: Rust side's count (the run's ``max_total_bytes`` bounds it).
+PROFILE_STATE_BYTES_CEILING = MAX_STATE_BYTES
 
 #: The most harmonics a profile takes.
 MAX_HARMONICS = 64
@@ -1521,7 +1527,7 @@ def profile(
         if wrong or not 1 <= max_state_bytes <= PROFILE_STATE_BYTES_CEILING:
             msg = (
                 f"{who}: max_state_bytes must be a whole number from 1 to "
-                f"{PROFILE_STATE_BYTES_CEILING} (64 MiB), but it is {max_state_bytes!r}. Set it "
+                f"{PROFILE_STATE_BYTES_CEILING}, but it is {max_state_bytes!r}. Set it "
                 f"within that range, or leave it out for 262144 (256 KB)."
             )
             raise WrongTypeError(msg) if wrong else ValueError(msg)
@@ -1665,7 +1671,7 @@ def seasonal_decomposition(
         if wrong or not 1 <= max_state_bytes <= PROFILE_STATE_BYTES_CEILING:
             msg = (
                 f"{who}: max_state_bytes must be a whole number from 1 to "
-                f"{PROFILE_STATE_BYTES_CEILING} (64 MiB), but it is {max_state_bytes!r}. Set it "
+                f"{PROFILE_STATE_BYTES_CEILING}, but it is {max_state_bytes!r}. Set it "
                 f"within that range, or leave it out for 262144 (256 KB)."
             )
             raise WrongTypeError(msg) if wrong else ValueError(msg)

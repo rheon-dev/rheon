@@ -280,7 +280,7 @@ impl HmmCfg {
             no.refuse(format!(
                 "hmm: n_components = {} over {} features holds {chain} bytes a group in its \
                  transition matrices and its states' moments, past {cap_w0}. \
-                 Lower n_components, or raise max_state_bytes (at most 64 MiB).",
+                 Lower n_components, or raise max_state_bytes.",
                 self.k,
                 self.n_features,
                 cap_w0 = crate::cap_words::cap_of(cap)
@@ -495,8 +495,14 @@ impl HmmCfg {
                 // the seeding copies it once more: held to `kmeans`' budget,
                 // in its words, where it grew until memory ran out (review
                 // 584, M2-5). A warm-up over a span is held as rows come.
+                // The budget is the default's bound: a written
+                // max_state_bytes past it is the budget (PLAN 700).
                 let mib = crate::KMeans::warm_mib(self.warm_rows, d);
-                let limit = crate::KMeans::WARM_BUDGET_MIB;
+                let limit = crate::budget::mib_within(
+                    crate::KMeans::WARM_BUDGET_MIB,
+                    self.max_state_bytes(),
+                );
+                let lift = crate::budget::lift(self.max_state_bytes());
                 if self.warm_clock.is_none() && mib > limit {
                     let most = (limit / crate::KMeans::warm_mib(1, d)).floor();
                     let (rows, over) = (self.warm_rows, crate::budget::mib_over(mib, limit));
@@ -504,13 +510,14 @@ impl HmmCfg {
                         format!(
                             "hmm: the first {rows} rows, which seed the states, would take {over} \
                              MiB at {d} features, over the {limit} MiB limit. Set warm_rows to \
-                             {most} or below, and at least n_components, or use fewer features."
+                             {most} or below, and at least n_components, or use fewer \
+                             features{lift}."
                         )
                     } else {
                         format!(
                             "hmm: the first {rows} rows, which seed the states, would take {over} \
                              MiB at {d} features, over the {limit} MiB limit. Use fewer features, \
-                             or lower n_components and warm_rows to {most} or below."
+                             or lower n_components and warm_rows to {most} or below{lift}."
                         )
                     });
                 }
@@ -850,13 +857,17 @@ impl Hmm {
         }
     }
 
-    /// The most hidden states. `k` sizes what is built before the first
-    /// row -- the transition matrix and its counts, `k²` cells each, and a
-    /// state's accumulators `k` times -- so a `k` past this is a spec's
-    /// mistake: `k = 2^62` with `warm_rows = 2^62` was accepted and grew
-    /// memory without bound, a state at a time (review 2026-10-06, CF2's
-    /// sibling, the ceiling kmeans' `k` has). At it the matrix is 8 MiB.
-    pub const MAX_K: usize = 1 << 10;
+    /// The most hidden states: `k²`, the transition matrix's cells, and
+    /// its bytes, `24 k²`, are counted in 64 bits. `k` sizes what is built
+    /// before the first row -- the transition matrix and its counts, `k²`
+    /// cells each, and a state's accumulators `k` times -- and those bytes
+    /// are held to the group's `max_state_bytes` ([`Self::chain_bytes`]),
+    /// which bounds memory at every `k` below this (`k = 2^62` with
+    /// `warm_rows = 2^62` was once accepted and grew memory without bound,
+    /// review 2026-10-06, CF2's sibling). This bound was 1,024 until every
+    /// memory bound became the user's to raise (PLAN 700): the cap is the
+    /// memory bound, and this one only keeps the count in its integers.
+    pub const MAX_K: usize = 1 << 28;
 
     /// The fewest features at which a `full` state keeps the Cholesky
     /// factor of its matrix as its state and moves it by each learned row
@@ -873,9 +884,8 @@ impl Hmm {
     pub fn check_k(k: usize) -> Result<(), String> {
         if k > Self::MAX_K {
             return Err(format!(
-                "hmm: n_components must be at most {}, but it is {k}: the transition matrix and \
-                 each state's moments are set aside before the first row. Lower n_components to \
-                 {} or below.",
+                "hmm: n_components must be at most {}, but it is {k}: the transition matrix's \
+                 k² cells are counted in 64 bits. Lower n_components to {} or below.",
                 Self::MAX_K,
                 Self::MAX_K
             ));
@@ -4155,7 +4165,7 @@ mod tests {
                 warm_rows: 1025,
                 ..cfg(2, 1025)
             },
-            "n_components must be at most 1024, but it is 1025",
+            "past max_state_bytes of 262144",
         );
         bad(
             HmmCfg {
@@ -4248,11 +4258,13 @@ mod tests {
     /// states' accumulators before the first row, so it has a ceiling, 2^10,
     /// refused by name with its value before anything is built: `k = 2^62`
     /// with `warm_rows = 2^62` grew memory without bound, and a transition
-    /// beside it would have overflowed `k * k`. At the ceiling it builds, and
-    /// a state that carries a `k` past it is refused at load.
+    /// beside it would have overflowed `k * k`. Below the ceiling the cap
+    /// holds the memory: 1,025 states, past the 1,024 the count was once
+    /// held to, build under a cap that takes them (PLAN 700), and a state
+    /// that carries a `k` past the ceiling is refused at load.
     #[test]
     fn k_past_the_ceiling_is_refused_by_name() {
-        for k in [Hmm::MAX_K + 1, 1 << 20, 1 << 62] {
+        for k in [Hmm::MAX_K + 1, 1 << 40, 1 << 62] {
             for transition in [None, Some(vec![0.5; 4])] {
                 let Err(e) = Hmm::new(HmmCfg {
                     warm_rows: k,
@@ -4263,31 +4275,38 @@ mod tests {
                 };
                 assert!(
                     e.contains(&format!(
-                        "hmm: n_components must be at most 1024, but it is {k}"
+                        "hmm: n_components must be at most 268435456, but it is {k}"
                     )),
                     "{e}"
                 );
             }
         }
-        // At the ceiling the states' matrices are 24 MiB, held to a cap that
-        // takes them (review 584, X3-3), and refused under the default.
-        assert!(
-            Hmm::new(HmmCfg {
-                warm_rows: Hmm::MAX_K,
-                ..cfg(2, Hmm::MAX_K)
-            })
-            .is_err_and(|e| e.contains("transition matrices"))
-        );
-        let at = Hmm::new(HmmCfg {
-            warm_rows: Hmm::MAX_K,
-            extras: Some(Box::new(HmmCfgExtras {
-                max_state_bytes: Some(crate::clock_span::STATE_BYTES_CEILING),
-                ..Default::default()
-            })),
-            ..cfg(2, Hmm::MAX_K)
-        })
-        .unwrap();
-        assert_eq!(at.transition().len(), Hmm::MAX_K * Hmm::MAX_K);
+        // The states' matrices are held to the cap (review 584, X3-3): past
+        // the default at 1,024 states, and taken under a cap that holds
+        // them on both sides of the 1,024 once a ceiling; one byte below
+        // their bytes is refused.
+        for k in [1024usize, 1025] {
+            assert!(
+                Hmm::new(HmmCfg {
+                    warm_rows: k,
+                    ..cfg(2, k)
+                })
+                .is_err_and(|e| e.contains("transition matrices"))
+            );
+            let need = Hmm::chain_bytes(k, 2);
+            let at = |cap: u64| {
+                Hmm::new(HmmCfg {
+                    warm_rows: k,
+                    extras: Some(Box::new(HmmCfgExtras {
+                        max_state_bytes: Some(cap),
+                        ..Default::default()
+                    })),
+                    ..cfg(2, k)
+                })
+            };
+            assert_eq!(at(need).unwrap().transition().len(), k * k);
+            assert!(at(need - 1).is_err_and(|e| e.contains("transition matrices")));
+        }
         let mut state = Hmm::new(cfg(2, 2)).unwrap().state();
         let crate::ModelState::Hmm(inner) = &mut state.model else {
             unreachable!()
@@ -4296,7 +4315,7 @@ mod tests {
         let Err(crate::StateError::Invalid(e)) = Hmm::restore(&state) else {
             panic!("a state with k past the ceiling loaded")
         };
-        assert!(e.contains("n_components must be at most 1024"), "{e}");
+        assert!(e.contains("n_components must be at most 268435456"), "{e}");
     }
 
     /// Under `tvtp` the matrix is `softmax(A + B·z)` and the counts are not

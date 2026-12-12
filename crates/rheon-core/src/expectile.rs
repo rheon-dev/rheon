@@ -260,9 +260,6 @@ const DECAY_PLATEAU_KEPT: f64 = 0.075;
 /// `max_state_bytes`: 256 KB.
 pub const EXPECTILE_MAX_STATE_BYTES: u64 = crate::clock_span::DEFAULT_STATE_BYTES;
 
-/// The most `max_state_bytes` may be set to: 64 MiB a group.
-pub const EXPECTILE_STATE_BYTES_CEILING: u64 = crate::clock_span::STATE_BYTES_CEILING;
-
 /// A pivot of `G` below this share of its largest diagonal is no fit.
 const PIVOT_FLOOR: f64 = 1e-12;
 
@@ -645,11 +642,6 @@ impl ExpectileCfg {
                 "expectile: max_state_bytes must be above 0, but it is 0. Give the bytes a \
                  group's state may hold, or leave it out for 256 KB.",
             ),
-            Some(c) if c > EXPECTILE_STATE_BYTES_CEILING => no.refuse(format!(
-                "expectile: max_state_bytes may be at most {EXPECTILE_STATE_BYTES_CEILING} (64 \
-                 MiB) a group, but it is {c}. Lower it, or keep fewer rows: a group's state is \
-                 held in memory beside every other group's."
-            )),
             _ => {
                 let (bytes, cap) = (self.fixed_bytes(), self.cap());
                 if self.n_targets > 0 && bytes > cap {

@@ -311,8 +311,7 @@ def test_the_parameters_are_checked_by_name() -> None:
         rp.ops.rolling_min("x", reverse=True)
     with pytest.raises(ValueError, match="max_state_bytes must be an integer above 0"):
         rp.ops.rolling_max("x", window_size=2.0, max_state_bytes=0)
-    with pytest.raises(ValueError, match="at most 67108864"):
-        rp.ops.rolling_max("x", window_size=2.0, max_state_bytes=(64 << 20) + 1)
+    rp.ops.rolling_max("x", window_size=2.0, max_state_bytes=(64 << 20) + 1)
     with pytest.raises(TypeError):
         rp.ops.rolling_max("x", window_size=2.0, max_state_bytes=1.5)  # type: ignore[arg-type]
     with pytest.raises(ValueError, match="partial needs window_size"):

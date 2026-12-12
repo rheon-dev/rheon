@@ -146,7 +146,7 @@ def garch(
         the cap stops the run with an error naming the group and the bytes.
         A start that waits after a try keeps at most each target's share
         of it.
-        Default 256 KB, ``262144``; at most 64 MiB.
+        Default 256 KB, ``262144``; at most the bank's ``max_total_bytes``.
 
     .. rubric:: Output
 
@@ -196,7 +196,7 @@ def garch(
     1, given twice, more than 64 of them or a name beginning with ``"sum"``,
     forecasts past ``max_forecast_work``, a ``max_forecast_work`` of 0 or past
     2^30, ``half_life`` or ``lam``, and a state
-    past ``max_state_bytes``, or a ``max_state_bytes`` of 0 or past 64 MiB.
+    past ``max_state_bytes``, or a ``max_state_bytes`` of 0.
 
     .. rubric:: The update
 

@@ -2832,16 +2832,6 @@ finite width, so `x - x1` is finite); `x - x1` is below 0 and not 0, so \
 infinity (the slope NaN gives NaN either way)"""
 
 [[equivalent]]
-file = "crates/rheon-polars/src/spec/diagnostics.rs"
-function = "Spec::cap_share"
-mutation = "replace || with &&"
-line_has = "if cap == 0 || cap > rheon_core::STATE_BYTES_CEILING {"
-why = """`part_cap` hands a cap outside its range on whole, `Some(cap)`, for \
-exactly these two (0, and past the ceiling), so with the guard gone the \
-next check, `part >= cap`, returns `None` for the same caps; within the \
-range neither side is true"""
-
-[[equivalent]]
 file = "crates/rheon-polars/src/windows_frame.rs"
 function = "<impl Clone for IncrUndo>::clone"
 mutation = "replace <impl Clone for IncrUndo>::clone -> Self with Default::default()"

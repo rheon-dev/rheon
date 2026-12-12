@@ -537,15 +537,18 @@ class TestStandaloneConformalP:
 
 class TestTopLevelMaxStateBytes:
     def test_static_refusal_and_runtime_warn_and_atomic_cap(self):
-        # Ceiling > 64 MiB refused
-        with pytest.raises(ValueError, match="max_state_bytes"):
-            rp.spec.ewridge(
-                "m",
-                targets=["y"],
-                features=["x0"],
-                half_life=50.0,
-                max_state_bytes=64 * 1024 * 1024 + 1,
-            )
+        # A cap past the bank's total, 1 GiB where none is set, is refused
+        # by the bank in the total's words.
+        big = rp.spec.ewridge(
+            "m",
+            targets=["y"],
+            features=["x0"],
+            half_life=50.0,
+            emit_conformal_p=True,
+            max_state_bytes=(1 << 30) + 1,
+        )
+        with pytest.raises(ValueError, match="Raise max_total_bytes"):
+            rp.ModelBank([big])
         # Floor <= 0 refused
         for bad in (0, -10):
             with pytest.raises(ValueError, match="max_state_bytes"):

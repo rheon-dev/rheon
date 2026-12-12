@@ -406,11 +406,11 @@ fn cfg_validation_refuses_every_invalid_combination() {
     );
     assert!(
         DependenceCfg {
-            max_state_bytes: Some(crate::clock_span::STATE_BYTES_CEILING + 1),
+            max_state_bytes: Some((64 << 20) + 1),
             ..base.clone()
         }
         .validate()
-        .is_err()
+        .is_ok()
     );
     assert!(
         DependenceCfg {

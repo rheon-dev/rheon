@@ -216,8 +216,8 @@ fn a_buffer_that_could_never_start_is_refused_at_the_call() {
         e.contains("could never start") && e.contains("at least 672"),
         "{e}"
     );
-    // Past the 64 MiB every model is held to.
-    assert!(at((64 << 20) + 1).is_err());
+    // Past the 64 MiB a cap was once held to: the user's (PLAN 700).
+    assert!(at((64 << 20) + 1).is_ok());
 }
 
 /// A buffer at its bound keeps its newest rows and goes on trying, so a

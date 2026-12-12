@@ -373,29 +373,32 @@ impl KMeansCfg {
                     self.k, self.warm_rows, self.k
                 ));
             }
+            // The budget is the default's bound: a written max_state_bytes
+            // past it is the budget (PLAN 700).
+            let limit = crate::budget::mib_within(KMeans::WARM_BUDGET_MIB, self.max_state_bytes);
+            let lift = crate::budget::lift(self.max_state_bytes);
             let mib = KMeans::warm_mib(self.warm_rows, self.n_features);
-            if mib > KMeans::WARM_BUDGET_MIB {
+            if mib > limit {
                 let row = KMeans::warm_mib(1, self.n_features);
-                let most = (KMeans::WARM_BUDGET_MIB / row).floor();
+                let most = (limit / row).floor();
                 // Where the rows that fit are fewer than the centers, warm_rows
                 // cannot be lowered enough: only the features or the clusters can.
-                let (rows, over, p, limit) = (
+                let (rows, over, p) = (
                     self.warm_rows,
-                    crate::budget::mib_over(mib, KMeans::WARM_BUDGET_MIB),
+                    crate::budget::mib_over(mib, limit),
                     self.n_features,
-                    KMeans::WARM_BUDGET_MIB,
                 );
                 no.refuse(if most >= self.k as f64 {
                     format!(
                         "kmeans: the first {rows} rows, which seed the centers, would take {over} \
                          MiB at {p} features, over the {limit} MiB limit. Set warm_rows to {most} \
-                         or below, and at least n_clusters, or use fewer features."
+                         or below, and at least n_clusters, or use fewer features{lift}."
                     )
                 } else {
                     format!(
                         "kmeans: the first {rows} rows, which seed the centers, would take {over} \
                          MiB at {p} features, over the {limit} MiB limit. Use fewer features, or \
-                         lower n_clusters and warm_rows to {most} or below."
+                         lower n_clusters and warm_rows to {most} or below{lift}."
                     )
                 });
             }
@@ -3376,7 +3379,24 @@ mod tests {
             e.contains(
                 "kmeans: the first 5592406 rows, which seed the centers, would take 256.00003 MiB at 2 features"
             ) && e.contains("over the 256 MiB limit")
-                && e.contains("Set warm_rows to 5592405 or below"),
+                && e.contains("Set warm_rows to 5592405 or below")
+                && e.contains("or write max_state_bytes to hold more"),
+            "{e}"
+        );
+        // A written max_state_bytes past the limit is the limit (PLAN 700):
+        // 512 MiB takes the row past 256, and refuses past its own.
+        let capped = |warm_rows| KMeansCfg {
+            warm_rows,
+            max_state_bytes: Some(512 << 20),
+            ..cfg(3)
+        };
+        assert!(KMeans::new(capped(5_592_406)).is_ok());
+        assert!(KMeans::new(capped(11_184_810)).is_ok());
+        let Err(e) = KMeans::new(capped(11_184_811)) else {
+            panic!("accepted past a written cap")
+        };
+        assert!(
+            e.contains("over the 512 MiB limit") && e.contains("or raise max_state_bytes"),
             "{e}"
         );
         for c in [

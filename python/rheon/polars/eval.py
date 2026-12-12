@@ -1684,7 +1684,8 @@ def classification_metrics(
         documentation measures), because the digests rank every score to
         give ROC-AUC and PR-AUC, for twice the state.
     ``max_state_bytes``
-        Optional per-key byte budget (default 262,144; ceiling 64 MiB).
+        Optional per-key byte budget (default 262,144), above 0: each key's
+        sums are held to it.
     ``chunk_size``
         Optional batch height when streaming chunks.
 

@@ -99,8 +99,8 @@
 //! no exact zero never allocates them and its naive Bayes is the plain
 //! Gaussian, to the bit.
 //!
-//! **Per-group memory cap (`max_state_bytes`).** Default 256 KB, ceiling
-//! 64 MiB. Packed state bytes are
+//! **Per-group memory cap (`max_state_bytes`).** Default 256 KB, at most
+//! the run's `max_total_bytes`. Packed state bytes are
 //! `40 + 8C + 20B + (8C + 27)L + (40 k C + 8C) A + (24 C + 4) M`
 //! (`L` leaves, `B = L - 1` branches, `A` active leaves with
 //! observers, `M` mixed features summed over them, `k` features, `C`
@@ -275,7 +275,7 @@ pub struct HoeffdingTreeClassifierCfg {
     pub max_depth: Option<usize>,
     /// Minimum accumulated labeled weight before predicting (`>= 0`; default `0.0`).
     pub min_weight: f64,
-    /// Per-group packed state cap in bytes (`None` = 256 KB; max 64 MiB).
+    /// Per-group packed state cap in bytes (`None` = 256 KB; at most the run's max_total_bytes).
     pub max_state_bytes: Option<u64>,
     /// Bernoulli prior for mixed (zero-inflated) features in the hurdle naive
     /// Bayes leaf (`Laplace` default, or `TwoPart` spike-and-slab).
@@ -498,7 +498,7 @@ impl HoeffdingTreeClassifierCfg {
         if self.n_features >= 1 && self.n_classes >= 2 && self.max_state_bytes != Some(0) {
             let need = self.min_state_bytes();
             let cap = self.cap();
-            if cap <= crate::clock_span::STATE_BYTES_CEILING && need > cap {
+            if need > cap {
                 no.refuse(format!(
                     "{k_name}: one active leaf with {} features and {} classes needs {need} \
                      bytes, past {cap_w0}. {raise_w} or use fewer features or classes.",

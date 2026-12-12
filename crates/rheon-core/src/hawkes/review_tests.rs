@@ -109,18 +109,20 @@ fn an_empty_clock_window_counts_no_clock() {
     assert_eq!(time, [0.0, 0.25, 0.25, 0.25], "times {time:?}");
 }
 
-/// HAWKES-3 (1) and (2): `max_state_bytes` is held to the ceiling every
-/// model's is, 64 MiB a group, and the default cap of 256 KB is checked
-/// against a window of events as a given cap is.
+/// HAWKES-3 (1) and (2): `max_state_bytes` is the user's to raise past
+/// the 64 MiB a group was once held to (the bank's total bounds it, PLAN
+/// 700), and the default cap of 256 KB is checked against a window of
+/// events as a given cap is.
 #[test]
-fn the_state_cap_is_held_to_the_ceiling_and_the_default_is_checked() {
+fn the_state_cap_is_raisable_and_the_default_is_checked() {
     let mut c = cfg(2, &[1.0, 5.0]);
-    c.max_state_bytes = Some(crate::clock_span::STATE_BYTES_CEILING);
+    c.max_state_bytes = Some(64 << 20);
     assert!(Hawkes::new(c.clone()).is_ok());
-    c.max_state_bytes = Some(crate::clock_span::STATE_BYTES_CEILING + 1);
-    let e = Hawkes::new(c.clone()).unwrap_err();
-    assert!(e.contains("may be at most 67108864"), "{e}");
+    c.max_state_bytes = Some((64 << 20) + 1);
+    assert!(Hawkes::new(c.clone()).is_ok());
     c.max_state_bytes = Some(u64::MAX);
+    assert!(Hawkes::new(c.clone()).is_ok());
+    c.max_state_bytes = Some(0);
     assert!(Hawkes::new(c.clone()).is_err());
     // The default: 2 nodes and 2 decays keep 64 bytes a row.
     c.max_state_bytes = None;

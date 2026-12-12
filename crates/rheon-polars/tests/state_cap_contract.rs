@@ -666,8 +666,11 @@ fn a_count_ceiling_is_not_the_only_bound() {
             "max_state_bytes": 1099511627776}, "features": ["x0"], "half_life": 10.0}"#,
     )
     .unwrap();
-    let e = s.check().unwrap_err();
-    assert!(e.contains("at most"), "{e}");
+    // A byte cap has no ceiling of its own: the bank's total bounds it.
+    s.check().unwrap();
+    let mut bank = Bank::new(vec![s]).unwrap();
+    let e = bank.set_max_total_bytes(None).unwrap_err();
+    assert!(e.contains("Raise max_total_bytes"), "{e}");
 }
 
 /// A `prior_from` child that would exceed its state cap (via held rows or a
@@ -1194,7 +1197,9 @@ fn shared_cap_floor_errors_prescribe_true_total_max_state_bytes() {
     ok.check().unwrap();
     Bank::new(vec![ok]).unwrap();
 
-    // 6. Ceiling overflow never prescribes an illegal value above 64 MiB.
+    // 6. Past the 64 MiB a cap was once held to, the raise is still named
+    // (PLAN 700: the bank's total bounds a group's cap, and the caller sets
+    // it).
     let huge_iso: Spec = serde_json::from_str(
         r#"{"name": "big", "model": {"type": "isotonic", "window_rows": 700000},
             "targets": ["y"], "features": ["x0"], "clock": "t",
@@ -1203,8 +1208,9 @@ fn shared_cap_floor_errors_prescribe_true_total_max_state_bytes() {
     .unwrap();
     let mut huge_iso = huge_iso;
     let herr = huge_iso.check().unwrap_err();
-    assert!(herr.contains("above the 67108864 (64 MiB) limit"), "{herr}");
-    assert!(!herr.contains("to at least"), "{herr}");
+    let need = extract_at_least(&herr);
+    assert!(need > 64 << 20, "{herr}");
+    assert!(!herr.contains("64 MiB"), "{herr}");
 
     // 7. `CapFound::AtLoad` under shared cap prescribes total `max_state_bytes`.
     let load_spec = |cap: u64| -> Spec {
@@ -1262,12 +1268,12 @@ fn prescribed_caps(e: &str) -> Vec<u64> {
 /// group's `max_state_bytes`: outside the share's own words it never calls
 /// the share `max_state_bytes`, and every number it prescribes is a total
 /// that clears the problem when followed -- each larger than the cap it
-/// was refused under, never above the 64 MiB ceiling -- with one byte below
+/// was refused under, and naming `max_total_bytes` where it is past the
+/// default total (no ceiling bounds a group's cap but the total) -- with one byte below
 /// the last refused. Two shares come from a half-life grid where the kind
 /// decays, else from `emit_conformal_p` or an `embargo`, whichever it takes.
 #[test]
 fn every_kind_s_refusal_under_a_shared_cap_prescribes_a_total() {
-    let ceiling = rheon_core::STATE_BYTES_CEILING;
     let mut followed = Vec::new();
     let mut silent = Vec::new();
     let mut unshared = Vec::new();
@@ -1330,7 +1336,10 @@ fn every_kind_s_refusal_under_a_shared_cap_prescribes_a_total() {
                 break;
             };
             assert!(want > cap, "{model}: prescribes {want} under {cap}: {e}");
-            assert!(want <= ceiling, "{model}: prescribes {want}: {e}");
+            assert!(
+                want <= rheon_core::DEFAULT_TOTAL_BYTES || e.contains("max_total_bytes"),
+                "{model}: prescribes {want} past the default total: {e}"
+            );
             last = Some(want);
             cap = want;
         }
@@ -1386,12 +1395,13 @@ fn a_share_words_only_the_cap_that_is_the_share() {
     assert!(!got.contains('\u{E000}'), "{got}");
 }
 
-/// A refusal never prescribes a `max_state_bytes` above the 64 MiB
-/// ceiling, an illegal value: below it the raise is named with its number,
-/// above it the raise is left out. Unshared, so nothing rewrites the text.
+/// A refusal names the raise of `max_state_bytes` on both sides of the
+/// 64 MiB a group's cap was once held to (PLAN 700), and past the default
+/// total names `max_total_bytes` with it. Unshared, so nothing rewrites the
+/// text.
 #[test]
-fn a_refusal_names_a_raise_only_below_the_ceiling() {
-    let ceiling = rheon_core::STATE_BYTES_CEILING;
+fn a_refusal_names_the_raise_on_both_sides_of_64_mib() {
+    let ceiling: u64 = 64 << 20;
     let gmm_features = |d: usize| {
         let f: Vec<String> = (0..d).map(|i| format!("\"x{i}\"")).collect();
         format!(
@@ -1435,9 +1445,15 @@ fn a_refusal_names_a_raise_only_below_the_ceiling() {
         );
         let mut s: Spec = serde_json::from_str(&above).unwrap();
         let e = s.check().unwrap_err();
-        assert!(e.contains("max_state_bytes"), "{what}: {e}");
-        assert!(prescribed_caps(&e).is_empty(), "{what}: {e}");
-        assert!(!e.contains("at most 64 MiB"), "{what}: {e}");
+        let named = prescribed_caps(&e);
+        assert!(
+            !named.is_empty() && named.iter().all(|&n| n > ceiling),
+            "{what}: {e}"
+        );
+        if named.iter().any(|&n| n > rheon_core::DEFAULT_TOTAL_BYTES) {
+            assert!(e.contains("max_total_bytes at least"), "{what}: {e}");
+        }
+        assert!(!e.contains("64 MiB"), "{what}: {e}");
     }
 }
 
@@ -2159,7 +2175,7 @@ fn the_total_s_refusal_names_the_spec_that_holds_the_most() {
 /// eighteen.
 #[test]
 fn the_held_row_bound_reads_a_model_built_at_the_ceiling() {
-    let ceiling = rheon_core::STATE_BYTES_CEILING;
+    let ceiling: u64 = 64 << 20;
     let levels = r#"[0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9]"#;
     for rows in [2_000_000u64, 4_000_000] {
         let mut s = spec(

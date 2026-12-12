@@ -817,19 +817,19 @@ fn over_cap_weight_and_clock_window_drop_bytes() {
 }
 
 /// A window whose fixed bytes pass the cap names a raise of
-/// `max_state_bytes` only where the bytes are within the 64 MiB ceiling a
-/// cap may be: on both sides of it, the window one row under and one row
-/// over (CI mutants of 143eb1f23, `isotonic.rs` `<=` to `>`).
+/// `max_state_bytes` on both sides of the 64 MiB a cap was once held to:
+/// the window one row under and one row over (CI mutants of 143eb1f23;
+/// PLAN 700 made every cap raisable).
 #[test]
-fn the_window_s_refusal_names_a_raise_only_within_the_ceiling() {
+fn the_window_s_refusal_names_a_raise_past_64_mib_too() {
     let at = |rows: usize| IsotonicCfg {
         window_rows: Some(rows),
         ..cfg()
     };
     let row = at(1).fixed_bytes() - at(0).fixed_bytes();
-    let under = ((crate::STATE_BYTES_CEILING - at(0).fixed_bytes()) / row) as usize;
-    assert!(at(under).fixed_bytes() <= crate::STATE_BYTES_CEILING);
-    assert!(at(under + 1).fixed_bytes() > crate::STATE_BYTES_CEILING);
+    let under = (((64 << 20) - at(0).fixed_bytes()) / row) as usize;
+    assert!(at(under).fixed_bytes() <= 64 << 20);
+    assert!(at(under + 1).fixed_bytes() > 64 << 20);
     let e = at(under).validate().unwrap_err();
     assert!(
         e.contains(&format!(
@@ -840,7 +840,10 @@ fn the_window_s_refusal_names_a_raise_only_within_the_ceiling() {
     );
     let e = at(under + 1).validate().unwrap_err();
     assert!(
-        e.contains("past max_state_bytes") && !e.contains("raise"),
+        e.contains(&format!(
+            "or raise max_state_bytes to at least {}",
+            at(under + 1).fixed_bytes()
+        )),
         "{e}"
     );
 }

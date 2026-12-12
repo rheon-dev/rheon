@@ -778,7 +778,12 @@ fn a_bad_cross_lags_is_refused_by_name() {
 /// CD10). At the ceiling it builds.
 #[test]
 fn a_lag_past_the_ceiling_is_refused_by_name() {
-    for lag in [(1usize << 20) + 1, 100_000_000_000, 1 << 62] {
+    // PLAN 700: the 2^20 is the default's bound, which the spec layer holds
+    // where no max_state_bytes is written and lifts to a written one's; the
+    // type itself refuses only what no count of bytes holds, and reserves
+    // at most 2^20 rows up front.
+    let guard = crate::lag_most(crate::COUNT_GUARD);
+    for lag in [1usize << 62, usize::MAX] {
         let mut c = cfg(1, 1);
         c.lags = vec![1, lag];
         let Err(err) = Marginal::new(c) else {
@@ -786,13 +791,13 @@ fn a_lag_past_the_ceiling_is_refused_by_name() {
         };
         assert!(
             err.contains(&format!(
-                "marginal: lags must list lags of at most 1048576, but it lists {lag}"
+                "marginal: lags must list lags of at most {guard}, but it lists {lag}"
             )),
             "{err}"
         );
     }
     let mut c = cfg(1, 1);
-    c.lags = vec![1, 1 << 20];
+    c.lags = vec![1, (1 << 20) + 1];
     assert!(Marginal::new(c).is_ok());
 }
 

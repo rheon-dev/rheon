@@ -2728,7 +2728,9 @@ def with_windows(
         id, adds a group for each. ``None``, the default, is 1 GiB, said in a
         warning at half of it and at it, and not refused. Set, a chunk that
         would open groups past it is refused before any of its rows is
-        learned. Not saved with the state.
+        learned. It bounds each operator's ``max_state_bytes`` too: a cap
+        above it, or above 1 GiB where it is ``None``, is refused before a
+        row is read. Not saved with the state.
     ``**named``
         Formulas by keyword, each named by its keyword. The seven clock keywords
         (``clock`` to ``group``) are the call's clock settings, not output

@@ -40,6 +40,10 @@ use crate::philox::{DrawStream, LANE_RCF_CUT, LaneReader};
 
 /// The default forest: [`RCF_DEFAULT_TREES`] trees of [`RCF_DEFAULT_TREE_SIZE`]
 /// points each, of single rows (`shingle_size` 1).
+/// The most the cap derived from the default forest is, where no
+/// `max_state_bytes` is written: 64 MiB. Writing a cap lifts it.
+const RCF_DEFAULT_CAP_MOST: u64 = 64 << 20;
+
 pub const RCF_DEFAULT_TREES: usize = 40;
 /// Points a tree of the default forest holds.
 pub const RCF_DEFAULT_TREE_SIZE: usize = 256;
@@ -154,12 +158,15 @@ impl RandomCutForestCfg {
             self.max_state_bytes,
         ));
         if self.n_features > 0 && self.n_trees > 0 && self.tree_size >= 2 && self.shingle_size > 0 {
-            // A cap past the ceiling is refused above where it is given;
-            // derived from the default forest, the ceiling holds it.
-            let given_ok = self
-                .max_state_bytes
-                .is_none_or(|c| c > 0 && c <= crate::clock_span::STATE_BYTES_CEILING);
-            let cap = self.cap_bytes().min(crate::clock_span::STATE_BYTES_CEILING);
+            // A cap of 0 is refused above where it is given. Where none is
+            // written, the cap derived from the default forest is held to
+            // 64 MiB, as it always was (a default, not a ceiling: a cap
+            // written is the cap, whatever its size; PLAN 700).
+            let given_ok = self.max_state_bytes.is_none_or(|c| c > 0);
+            let cap = match self.max_state_bytes {
+                Some(c) => c,
+                None => self.cap_bytes().min(RCF_DEFAULT_CAP_MOST),
+            };
             let bytes = self.state_bytes();
             if given_ok && bytes > cap {
                 no.refuse(format!(

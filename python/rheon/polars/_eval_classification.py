@@ -59,7 +59,9 @@ RELIABILITY_BIN_COLS = (
 CLASS_PRODUCED = ("slot", "target", "pred", "y", *CLASS_METRIC_COLS)
 BINS_PRODUCED = ("slot", "target", "pred", "y", *RELIABILITY_BIN_COLS)
 
-_STATE_BYTES_CEILING = 64 * 1024 * 1024
+#: The most ``max_state_bytes`` may be written as: the width of the Rust
+#: side's count. Each group's sums are held to it.
+_STATE_BYTES_CEILING = 2**64 - 1
 
 
 def _check_positive_int(who: str, name: str, value: object, floor: int = 1) -> int:
@@ -105,8 +107,8 @@ def _check_max_state_bytes(who: str, max_state_bytes: object) -> int | None:
     iv = int(max_state_bytes)
     if iv <= 0 or iv > _STATE_BYTES_CEILING:
         msg = (
-            f"{who}: max_state_bytes must be above 0 and at most {_STATE_BYTES_CEILING} "
-            f"(64 MiB), but it is {iv}. Set max_state_bytes between 1 and 64 MiB, or None."
+            f"{who}: max_state_bytes must be above 0 and at most {_STATE_BYTES_CEILING}, "
+            f"but it is {iv}. Give the bytes a group's sums may hold, or None."
         )
         raise ValueError(msg)
     return iv

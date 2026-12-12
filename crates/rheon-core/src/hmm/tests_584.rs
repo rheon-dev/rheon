@@ -100,6 +100,26 @@ fn warm_rows_past_the_warm_up_budget_is_refused() {
         })
         .is_ok()
     );
+    // A written max_state_bytes past the budget is the budget (PLAN 700):
+    // twice it takes twice the rows, and one row more is refused naming it.
+    let cap = (2 * (crate::KMeans::WARM_BUDGET_MIB as u64)) << 20;
+    let twice = ((2.0 * crate::KMeans::WARM_BUDGET_MIB) / row).floor() as usize;
+    let capped = |warm_rows| HmmCfg {
+        warm_rows,
+        extras: Some(Box::new(HmmCfgExtras {
+            max_state_bytes: Some(cap),
+            ..Default::default()
+        })),
+        ..cfg(d)
+    };
+    assert!(Hmm::new(capped(most + 1)).is_ok());
+    assert!(Hmm::new(capped(twice)).is_ok());
+    let e = Hmm::new(capped(twice + 1)).unwrap_err();
+    assert!(e.contains("or raise max_state_bytes"), "{e}");
+    assert!(
+        e.contains(&format!("Set warm_rows to {twice} or below")),
+        "{e}"
+    );
     // A warm-up over a span is held as the rows come, not here.
     assert!(
         Hmm::new(HmmCfg {
@@ -261,8 +281,8 @@ fn a_row_near_a_state_the_chain_cannot_reach_is_smoothed() {
 }
 
 /// M2-9: one `max_state_bytes` capped both the smoother (256 KB by default)
-/// and a warm-up over a span (256 MiB by default, above the option's 64 MiB
-/// ceiling), so a cap sized for a smoother cut the warm-up a
+/// and a warm-up over a span (256 MiB by default, above the 64 MiB the option
+/// was then held to), so a cap sized for a smoother cut the warm-up a
 /// thousandfold. It caps the smoother alone; the warm-up is held to
 /// `kmeans`' budget, as `kmeans` holds its own, and a cap without a
 /// smoother is refused, saying so.

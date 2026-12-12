@@ -129,9 +129,10 @@ def audit(
         ``"both"`` (keeps it). Applies only when ``distinct_window_size`` is
         set.
     ``max_state_bytes``
-        Maximum state bytes per group (default 256 KB, ceiling 64 MiB). Left
-        out, the default cap holds what the sketch adds: its registers, at
-        spec creation, and as rows go in its window's entries, so setting
+        Maximum state bytes per group (default 256 KB, at most the bank's
+        ``max_total_bytes``). Left out, the default cap holds what the sketch
+        adds: its registers, at spec creation, and as rows go in its window's
+        entries, so setting
         ``distinct_precision`` refuses no audit that ran without it; set, it
         holds the whole state. It warns once past half of the cap and
         refuses a row atomically before it is passed. A plain sketch takes
@@ -176,7 +177,7 @@ def audit(
       ``distinct_precision``, both set together, ``distinct_window_rows``
       below 1, or ``distinct_window_size`` non-positive or non-finite;
     - ``closed="both"`` without ``distinct_window_size``;
-    - ``max_state_bytes`` of 0, above 64 MiB, or smaller than the fixed state.
+    - ``max_state_bytes`` of 0, or smaller than the fixed state.
 
     .. rubric:: The update
 

@@ -116,10 +116,11 @@ def hmm(
         and ``smoothed_for`` becomes ``List(<clock>)``, holding one element
         per emitting release in release order (null when zero releases
         emitted). ``max_state_bytes`` caps a group's smoother bytes
-        (default 262,144, ceiling 64 MiB), which are ``8 * k * (2 * lag +
-        2) + 16 * lag``, and ``8 * k**2 * lag`` more under ``tvtp_coef``,
-        whose ring keeps each row's matrix. It caps a ``warm_span``'s rows
-        as well: one cap for every part of a group's state.
+        (default 262,144, at most the bank's ``max_total_bytes``), which are
+        ``8 * k * (2 * lag + 2) + 16 * lag``, and ``8 * k**2 * lag`` more under
+        ``tvtp_coef``, whose ring keeps each row's matrix. It caps a
+        ``warm_span``'s rows as well: one cap for every part of a group's
+        state.
     ``smooth_span``
         Fixed-lag smoothing on the clock, a span ``D`` of clock units (a
         duration on a temporal clock) in place of ``smooth_lag``: each
@@ -663,7 +664,8 @@ def rcov(
         bandwidth, the depth at which the noise equals the block's integrated
         variance), and must not cap the ring below a fixed ``bandwidth``. The
         ring's lagged products, ``(ring + 1) * k^2`` doubles for ``k``
-        features, are held to 256 MiB before the first row. ``bandwidth`` and
+        features, are held to 256 MiB before the first row, or to
+        ``max_state_bytes`` where that is more. ``bandwidth`` and
         ``max_bandwidth`` apply under ``"kernel"`` alone, and are refused
         under the other kinds. ``block_rows`` also sizes ``"preavg"``'s window.
     ``jitter``
@@ -754,7 +756,9 @@ def rcov(
       ``block_rows``, and a ``theta`` whose window is longer than
       ``block_rows``;
     - a ring, window, ``jitter`` or stride above 2^20 (1,048,576), the most
-      this model sizes a ring, and lagged products past 256 MiB;
+      this model sizes a ring where no ``max_state_bytes`` is written (8
+      bytes a return under one), and lagged products past 256 MiB or the
+      written cap where that is more;
     - ``bandwidth``, ``max_bandwidth`` or ``jitter`` under a kind other
       than ``"kernel"``, and ``theta`` or ``preavg_rows`` under one other
       than ``"preavg"``;

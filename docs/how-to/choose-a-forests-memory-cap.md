@@ -15,7 +15,7 @@ Before you start, make sure you have:
 
 A forest's trees grow with the data: each distinct row that lands outside a leaf's box adds two nodes to a tree. `max_state_bytes` is the most bytes one group's forest may hold, shared equally by its trees, so it sets each tree's node budget. When a tree reaches its budget, it stops cutting and goes on learning in the nodes it has: its predictions stay sound, but stop growing finer. A forest's error on a long stream therefore falls as the cap rises, until the trees stop reaching it.
 
-The default is 64 MiB a group, where every other model's is 256 KiB. It is a ceiling, not an allocation: a group holds only the nodes its rows have cut.
+The default is 64 MiB a group, where every other model's is 256 KiB. It is a default, not a limit: you may write a larger cap, up to the bank's `max_total_bytes`. Nor is it an allocation: a group holds only the nodes its rows have cut.
 
 1. **Find each tree's node budget at the cap.** An `amf_regressor` node takes `64 + 16k` bytes for `k` features, and an `amf_classifier` node `56 + 16k + 8C` for `C` classes. Divide the cap by `n_estimators` (and by the number of targets) and then by the node's bytes. A tree deepens for about half its budget in rows:
 
@@ -35,6 +35,8 @@ The default is 64 MiB a group, where every other model's is 256 KiB. It is a cei
    | `amf_classifier` (log-loss), 200,000 rows | 29% | 13.5% | 7.1% | 4.7% | 2.3% |
 
    On 2 features every cap from 4 MiB up came within 3.5% of river at 20,000 rows, because the trees there need fewer nodes. The rows were a smooth target or a ball in a few of the features with noise, scored on their last quarter over three seeds.
+
+   Where a group's stream runs well past the rows of deepening above, write a cap above the default. Any cap up to the bank's `max_total_bytes` is taken: 1 GiB where no total is set. To give one group more than that, increase `max_total_bytes` with it, or pass `float("inf")` to lift the total ([Lift a cap](bound-memory.md#lift-a-cap)). A cap above the total is refused when the bank is built, naming both.
 
 3. **Lower the cap where memory is short, and lower `n_estimators` with it.** Under a tight cap, fewer trees each get a larger budget and grow deeper. At 4 MiB after 20,000 rows of 10 features, 5 trees beat 10 (`amf_regressor` RMSE 0.545 against 0.556, `amf_classifier` log-loss 0.545 against 0.553) and took 55 to 65% of the time a row. Where the trees have room, 10 beat 5 (at 32 MiB, 0.470 against 0.492, and 0.521 against 0.538).
 
@@ -120,7 +122,7 @@ A forest that reaches its cap says so once, and the bank's byte count shows whet
 
 ## Bound a bank of many groups
 
-Each group grows its own forest, so a bank of `G` groups whose streams all run long holds up to `G` times `max_state_bytes`. At the default, 16 such groups hold 1 GiB.
+Each group grows its own forest, so a bank of `G` groups whose streams all run long holds up to `G` times `max_state_bytes`. At the default, 16 such groups fill the 1 GiB a bank allows where no `max_total_bytes` is set.
 
 1. **Set `max_state_bytes` from the longest group's stream and the memory you have.** A group whose stream is short never reaches a large cap, so it costs only what its rows cut. Give the cap at which the longest groups stop deepening, from the table above, or the memory you have divided by the number of long groups.
 2. **Set `max_total_bytes` on the bank.** `rp.ModelBank(specs, max_total_bytes=...)` bounds what all groups hold together, and the bank refuses a chunk that would pass it. Where it is not set, the bank warns once its groups pass half of 1 GiB. [Bound a run's memory](bound-memory.md) shows the mechanism and how to drop groups whose stream has ended.
@@ -129,14 +131,20 @@ Each group grows its own forest, so a bank of `G` groups whose streams all run l
 # One forest per symbol: each group holds at most 8 MiB, and all of them at most 2 GiB.
 forest = rp.spec.amf_regressor("forest", targets=["y"], features=features, group="symbol", max_state_bytes=8 << 20)
 bank = rp.ModelBank([forest], max_total_bytes=2 << 30)
+
+# A few long streams, each forest allowed 2 GiB: past the 1 GiB a bank allows
+# where no total is set, so the total is increased with it.
+deep = rp.spec.amf_regressor("deep", targets=["y"], features=features, group="symbol", max_state_bytes=2 << 30)
+bank = rp.ModelBank([deep], max_total_bytes=8 << 30)
 ```
 
 ## Check the result
 
 | what you see | what it means | what to do |
 |---|---|---|
-| the cap warning early in a long stream | the trees stopped deepening long before the stream ended | increase `max_state_bytes`, or lower `n_estimators` under a cap you cannot increase |
+| the cap warning early in a long stream | the trees stopped deepening long before the stream ended | increase `max_state_bytes` (and `max_total_bytes` with it past the total), or lower `n_estimators` under a cap you cannot increase |
 | no cap warning, error still falling | the trees have room and are still deepening | nothing: the forest holds only what it has cut |
+| a bank refused at build, naming `max_state_bytes` above `max_total_bytes` | one group's cap is larger than the whole bank's bound | increase `max_total_bytes` to at least the cap, pass `float("inf")`, or lower the cap |
 | a loaded forest refused, naming its bytes | a saved forest holds more than the `max_state_bytes` given at the load | pass `max_state_bytes` at least as large as the bytes named, or leave it out for the default |
 | a warning that the bank's groups passed half of `max_total_bytes` | many groups' forests have grown deep | lower `max_state_bytes`, close the groups whose stream has ended, or increase `max_total_bytes` |
 

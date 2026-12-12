@@ -28,7 +28,7 @@ pub struct BanditSpec {
     /// Philox4x64-10 draw stream seed; default `0`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seed: Option<u64>,
-    /// State budget in bytes per group; default 256 KiB, ceiling 64 MiB.
+    /// State budget in bytes per group; default 256 KiB, at most the run's max_total_bytes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_state_bytes: Option<u64>,
 }

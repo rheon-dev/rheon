@@ -231,7 +231,7 @@ impl Spec {
                 format!(
                     "{} sizes {} bytes of each group's state before its first row, past the {g} \
                      (256 KiB) a group's state is held to by default. It runs, as it did in \
-                     rheon 2.0.0; give max_state_bytes (at most 64 MiB) to hold it to a cap, \
+                     rheon 2.0.0; give max_state_bytes to hold it to a cap, \
                      which then refuses a setting past it, or lower the setting.",
                     p.setting, p.bytes
                 )
@@ -249,8 +249,7 @@ impl Spec {
             if p.bytes > cap && p.bytes > p.default {
                 no.refuse(format!(
                     "spec {:?}: {} sizes {} bytes of each group's state before its first row, \
-                     past max_state_bytes of {cap}. Lower it, or raise max_state_bytes (at most \
-                     64 MiB).",
+                     past max_state_bytes of {cap}. Lower it, or raise max_state_bytes.",
                     self.name, p.setting, p.bytes
                 ));
             }

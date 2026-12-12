@@ -241,8 +241,8 @@ pub use clock_kernel::{
     ClockKernel, ClockLags, KernelEntry,
 };
 pub use clock_span::{
-    DEFAULT_STATE_BYTES, DEFAULT_TOTAL_BYTES, STATE_BYTES_CEILING, check_max_state_bytes,
-    settings_cap,
+    DEFAULT_STATE_BYTES, DEFAULT_TOTAL_BYTES, check_cap_within_total, check_max_state_bytes,
+    group_cap_bound, settings_cap, total_too,
 };
 pub use clock_steps::{ClockSteps, StepStat};
 pub use cluster::{
@@ -284,7 +284,7 @@ pub use ensemble::{
     BaggingMethod, BoostingMethod, DEFAULT_ENSEMBLE_ADWIN_MAX_BUCKETS,
     DEFAULT_ENSEMBLE_ADWIN_MAX_WIDTH, DEFAULT_ENSEMBLE_N_MODELS, ENSEMBLE_BAG_MEMBER_META_BYTES,
     ENSEMBLE_BOOST_MEMBER_META_BYTES, ENSEMBLE_HEADER_BYTES, EnsembleAggregation, EnsembleMember,
-    LeveragingRule, MAX_ENSEMBLE_N_MODELS, MIN_ENSEMBLE_ADWIN_MAX_WIDTH, OnlineBaggingClassifier,
+    LeveragingRule, MIN_ENSEMBLE_ADWIN_MAX_WIDTH, OnlineBaggingClassifier,
     OnlineBaggingClassifierCfg, OnlineBaggingRegressor, OnlineBaggingRegressorCfg,
     OnlineBoostingClassifier, OnlineBoostingClassifierCfg, OnlineModelMember,
 };
@@ -294,23 +294,25 @@ pub use ewcov::{
     partial_corr, variance_is_usable,
 };
 pub use ewdiag::{EwDiag, Including};
-pub use ewlagcov::{EwLagCov, MAX_LAG, check_lag_ceiling};
+pub use ewlagcov::{
+    COUNT_GUARD, EwLagCov, MAX_LAG, check_lag_ceiling, count_most, lag_most, lift_clause,
+};
 pub use ewm_moments::{
     EWM_MOMENTS_CLOCK_BLOCK_ROWS, EWM_MOMENTS_MAX_STATE_BYTES, EwmMoments, EwmMomentsCfg,
     Leg as MomentLeg, MAX_UNBIASED_MOMENT_ORDER, MomentKind, MomentTerm, Withheld,
 };
 pub use ewridge::{EvidenceCfg, EwRidge, EwRidgeCfg};
 pub use expectile::{
-    DEFAULT_EXPECTILE_REFIT_ROWS, EXPECTILE_MAX_STATE_BYTES, EXPECTILE_REFIT_PASSES,
-    EXPECTILE_STATE_BYTES_CEILING, Expectile, ExpectileCfg, adaptive_expectile_refit_cap_rows,
-    default_expectile_adaptive_refit, default_expectile_refit_rows,
+    DEFAULT_EXPECTILE_REFIT_ROWS, EXPECTILE_MAX_STATE_BYTES, EXPECTILE_REFIT_PASSES, Expectile,
+    ExpectileCfg, adaptive_expectile_refit_cap_rows, default_expectile_adaptive_refit,
+    default_expectile_refit_rows,
 };
 pub use family::{ETA_CLIP, Family, FamilyMath, GlmFamily, GlmLink, LibmMath, StdMath, Working};
 pub use ftrl::{Ftrl, FtrlCfg, FtrlLoss};
 pub use gaps::{GramPart, TargetGaps};
 pub use garch::{
-    FIGARCH_TRUNCATION, FIGARCH_TRY_WORK, GARCH_MAX_STATE_BYTES, GARCH_STATE_BYTES_CEILING, Garch,
-    GarchCfg, GarchDist, GarchVol, HORIZON_WORK as GARCH_HORIZON_WORK,
+    FIGARCH_TRUNCATION, FIGARCH_TRY_WORK, GARCH_MAX_STATE_BYTES, Garch, GarchCfg, GarchDist,
+    GarchVol, HORIZON_WORK as GARCH_HORIZON_WORK,
     HORIZON_WORK_CEILING as GARCH_HORIZON_WORK_CEILING, LIBM_CALL_COST as GARCH_LIBM_CALL_COST,
     MAX_HORIZONS as GARCH_MAX_HORIZONS, MIN_START_ROWS as GARCH_MIN_START_ROWS,
     default_garch_warm_rows,
@@ -330,10 +332,7 @@ pub use hat::{
     HatRegressor, HatRegressorCfg, MIN_HAT_ADWIN_MAX_WIDTH, hat_clf_obs_reserve,
     hat_clf_struct_bytes, hat_reg_obs_reserve, hat_reg_struct_bytes,
 };
-pub use hawkes::{
-    Hawkes, HawkesCfg, MAX_STATE_BYTES as HAWKES_MAX_STATE_BYTES,
-    STATE_BYTES_CEILING as HAWKES_STATE_BYTES_CEILING,
-};
+pub use hawkes::{Hawkes, HawkesCfg, MAX_STATE_BYTES as HAWKES_MAX_STATE_BYTES};
 pub use health::FeatureHealth;
 pub use health_ks::{
     FEATURE_KS_MAX_STATE_BYTES, FeatureHealthKs, KsBounds, KsSpan, feature_ks_clock_row_bytes,
@@ -350,10 +349,7 @@ pub use hoeffding_tree_regressor::{
     HoeffdingTreeRegressor, HoeffdingTreeRegressorCfg, reg_obs_reserve, reg_struct_bytes,
     reg_struct_bytes_with,
 };
-pub use holt::{
-    HOLT_MAX_HORIZONS, HOLT_MAX_STATE_BYTES, HOLT_STATE_BYTES_CEILING, Holt, HoltCfg, HoltSeason,
-    HoltStart,
-};
+pub use holt::{HOLT_MAX_HORIZONS, HOLT_MAX_STATE_BYTES, Holt, HoltCfg, HoltSeason, HoltStart};
 pub use hst::{HST_MAX_HEIGHT, HST_MAX_STATE_BYTES, HalfSpaceTrees, HalfSpaceTreesCfg};
 pub use huber_refit::{
     BIN_REFIT_ROWS_PER_BIN, DEFAULT_REFIT_MAX_FEATURES, DEFAULT_REFIT_ROWS, MAX_REFIT_ROWS,

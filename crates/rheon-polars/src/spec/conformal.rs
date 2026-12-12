@@ -10,7 +10,7 @@
 
 use rheon_core::{
     CONFORMAL_P_FIXED_BYTES, ConformalPRing, ConformalPWindow, DEFAULT_CONFORMAL_P_WINDOW_ROWS,
-    STATE_BYTES_CEILING, check_max_state_bytes, default_conformal_p_window_rows_for_grid,
+    check_max_state_bytes, default_conformal_p_window_rows_for_grid,
 };
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -408,7 +408,7 @@ impl Spec {
         let share = self.cap_share();
         if self.emit_conformal_p && !self.model.predicts_no_target() {
             let cap = self.conformal_p_cap_bytes();
-            if cap > 0 && cap <= STATE_BYTES_CEILING {
+            if cap > 0 {
                 let n_rings = self.conformal_p_ring_count().max(1);
                 let clocked = self.conformal_p_window_size.is_some()
                     || self.conformal_p_default_span().is_some();
@@ -418,16 +418,10 @@ impl Spec {
                 {
                     let bytes = n_rings.saturating_mul(ConformalPRing::bytes_for(w));
                     if bytes > cap {
-                        // A cap above the ceiling is no remedy: the raise is
-                        // named only where it is legal.
-                        let raise = if bytes <= STATE_BYTES_CEILING {
-                            format!(
-                                ", or {}",
-                                rheon_core::cap_words::raise_at_least_clause(bytes)
-                            )
-                        } else {
-                            String::new()
-                        };
+                        let raise = format!(
+                            ", or {}",
+                            rheon_core::cap_words::raise_at_least_clause(bytes)
+                        );
                         let msg = format!(
                             "spec {name:?}: emit_conformal_p with conformal_p_window_rows = {w} \
                              holds up to {bytes} bytes a group across {n_rings} slot(s), past \
@@ -439,14 +433,10 @@ impl Spec {
                 } else if clocked {
                     let fixed = n_rings.saturating_mul(CONFORMAL_P_FIXED_BYTES);
                     if fixed > cap {
-                        let raise = if fixed <= STATE_BYTES_CEILING {
-                            format!(
-                                ", or {}",
-                                rheon_core::cap_words::raise_at_least_clause(fixed)
-                            )
-                        } else {
-                            String::new()
-                        };
+                        let raise = format!(
+                            ", or {}",
+                            rheon_core::cap_words::raise_at_least_clause(fixed)
+                        );
                         let msg = format!(
                             "spec {name:?}: emit_conformal_p holds {fixed} fixed bytes a group \
                              across {n_rings} slot(s), past {cap_w1}. Give fewer targets, half-lives or grid \

@@ -90,7 +90,8 @@ def ar(
         its lags and at most ``8 (4k² + 17k + 64)`` for its fit, ``k`` the
         coefficients a target has. The state's size is fixed by these
         settings, never by the stream's length, so a spec past it is
-        refused when it is built. Default 256 KB, ``262144``; at most 64 MiB.
+        refused when it is built. Default 256 KB, ``262144``; at most the
+        bank's ``max_total_bytes``.
     ``select``
         Choose each target's order after every learned row: ``"aic"``,
         ``"bic"`` or ``"hqic"`` picks the ``q`` in ``0, ..., p`` whose lags ``1, ..., q``
@@ -160,10 +161,11 @@ def ar(
     .. rubric:: Raises
 
     As every builder does (:mod:`rheon.spec`); and ``ValueError`` naming the
-    problem for ``lags`` empty, holding a 0, not strictly increasing or past
-    ``2**20``, a ``ridge`` below 0 or not finite, ``select`` beside lags that
+    problem for ``lags`` empty, holding a 0, not strictly increasing, an
+    order past ``2**20`` or a listed lag past it where no
+    ``max_state_bytes`` is written, a ``ridge`` below 0 or not finite, ``select`` beside lags that
     are not ``1`` to an order or beside a ridge, and a state past
-    ``max_state_bytes``, or a ``max_state_bytes`` of 0 or past 64 MiB.
+    ``max_state_bytes``, or a ``max_state_bytes`` of 0.
 
     .. rubric:: The update
 
@@ -354,7 +356,7 @@ def spectral(
         The bytes a group's state may hold: ``8 (4F + 3)`` a target for
         ``F`` periods, ``8 (6F + 4)`` under ``method="lomb_scargle"``, and
         ``8 (6F + 5)`` with ``detrend``, its anchor. Default 256 KB; at most
-        64 MiB.
+        the bank's ``max_total_bytes``.
     ``window_size``
         Clock units of history the transform holds, a hard cutoff: the
         sliding-window transform of the rows less than this old, a number of

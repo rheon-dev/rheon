@@ -37,9 +37,6 @@ use super::{ROW, ROW_VAR, SUM, SUM_VAR};
 /// 256 KB, every model's default for a state the data sizes.
 pub const DEFAULT_STATE_BYTES: u64 = rheon_core::DEFAULT_STATE_BYTES;
 
-/// The most `max_state_bytes` may be: 64 MiB a group, as every model's.
-pub const STATE_BYTES_CEILING: u64 = rheon_core::STATE_BYTES_CEILING;
-
 /// What an extremum asks of its kernel and of its own fields.
 pub(super) fn check_op(o: usize, op: &OpDef, k: &KernelDef) -> Result<(), String> {
     if op.stat.is_extremum() && !k.half_life.is_infinite() {
@@ -63,10 +60,6 @@ pub(super) fn check_op(o: usize, op: &OpDef, k: &KernelDef) -> Result<(), String
         (true, Some(0)) => Err(format!(
             "operator {o}: max_state_bytes must be above 0, but it is 0. Give the bytes a \
              group's window may hold, or leave it out for 256 KB."
-        )),
-        (true, Some(c)) if c > STATE_BYTES_CEILING => Err(format!(
-            "operator {o}: max_state_bytes may be at most {STATE_BYTES_CEILING} (64 MiB) a group, but it is \
-             {c}. Lower it: a group's window is held in memory beside every other group's."
         )),
         _ => Ok(()),
     }
@@ -224,6 +217,28 @@ pub(super) fn rows_after(
 }
 
 impl super::Windows {
+    /// The largest cap any operator of the call gives a group: its
+    /// extrema's and exact-order operators' `max_state_bytes`, its cross
+    /// operators', profiles' and seasonal rings'. What the run's
+    /// `max_total_bytes` holds every group's cap to: no group may hold more
+    /// than every group together.
+    pub fn largest_cap(&self) -> u64 {
+        let ops = self
+            .ops
+            .iter()
+            .filter_map(|o| o.max_state_bytes)
+            .max()
+            .unwrap_or(0);
+        let cross = self
+            .cross
+            .as_ref()
+            .and_then(|c| c.defs.iter().map(|d| d.cap).max())
+            .unwrap_or(0);
+        let profiles = self.profiles.iter().map(|p| p.cap).max().unwrap_or(0);
+        let seasonals = self.seasonals.iter().map(|p| p.cap).max().unwrap_or(0);
+        ops.max(cross).max(profiles).max(seasonals)
+    }
+
     /// Per kernel whose queue an extremum or exact-order operator bounds: its
     /// index, a row's bytes in its queue and the cap on a group's queue. On the
     /// row clock the rows a window holds are known from its size, so a caller

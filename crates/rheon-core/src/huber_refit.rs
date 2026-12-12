@@ -86,8 +86,10 @@ pub const REFIT_PASSES: usize = 200;
 /// bytes a row and 48 more under the MAD, so the count sizes an allocation
 /// before any row is seen: with `refit_budget = inf`, which bounds nothing,
 /// `2^32 − 1` rows of one feature reserved 172 GB and aborted the process.
-/// 2^20 rows are 40 MiB a target at one feature (88 under the MAD), the ceiling the spec layer's other counts that
-/// size an allocation keep (a lag, `n_perm`); it refuses more by name.
+/// 2^20 rows are 40 MiB a target at one feature (88 under the MAD): the
+/// default's bound, which the spec layer refuses more than by name where no
+/// `max_state_bytes` is written, and lifts to what a written one holds
+/// (PLAN 700).
 pub const MAX_REFIT_ROWS: u32 = 1 << 20;
 
 /// A refit has converged when no buffered row's fitted value moved by more

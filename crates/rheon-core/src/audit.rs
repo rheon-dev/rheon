@@ -203,7 +203,7 @@ pub struct AuditDistinctCfg {
     /// `Right` (default) or `Both`.
     #[serde(default)]
     pub closed: WindowClosed,
-    /// Per-group byte cap for the audit's state (default 256 KB, ceiling 64 MiB).
+    /// Per-group byte cap for the audit's state (default 256 KB, at most the run's max_total_bytes).
     #[serde(default)]
     pub max_state_bytes: Option<u64>,
 }
@@ -345,11 +345,21 @@ impl AuditCfg {
                  columns to audit in columns.",
             );
         }
-        if !(1..=MAX_DISTINCT_CAP).contains(&self.distinct_cap) {
+        // Where `max_state_bytes` is written the whole state, `distinct_cap`'s
+        // 16 bytes a value included, is held to it (`capped_fixed_bytes`),
+        // so the cap is the count's bound and raising it raises the count;
+        // where none is written the count is held to its own most, as
+        // rheon 2.0.0 held it (PLAN 700).
+        let cap_written = self
+            .distinct
+            .as_ref()
+            .is_some_and(|d| d.max_state_bytes.is_some());
+        if self.distinct_cap == 0 || (!cap_written && self.distinct_cap > MAX_DISTINCT_CAP) {
             no.refuse(format!(
-                "audit: distinct_cap must be from 1 to {MAX_DISTINCT_CAP}, but it is {}. Set \
-                 distinct_cap to how many distinct values to count exactly in each column, such \
-                 as the default {DISTINCT_CAP}.",
+                "audit: distinct_cap must be from 1 to {MAX_DISTINCT_CAP}, or above it under a \
+                 max_state_bytes that holds it, but it is {}. Set distinct_cap to how many \
+                 distinct values to count exactly in each column, such as the default \
+                 {DISTINCT_CAP}, or write max_state_bytes to hold more.",
                 self.distinct_cap
             ));
         }

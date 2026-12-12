@@ -66,15 +66,10 @@ pub(crate) fn over_counter_message(
         format!(" ({parts})")
     };
     let need = top.saturating_add(over.bytes);
-    let ceiling = rheon_core::STATE_BYTES_CEILING;
-    let raise = if need <= ceiling {
-        format!("raise max_state_bytes to at least {need}, which takes this row")
-    } else {
-        format!(
-            "no max_state_bytes within the {ceiling} (64 MiB) limit takes this row, which needs \
-             {need}"
-        )
-    };
+    let raise = format!(
+        "raise max_state_bytes to at least {need}{}, which takes this row",
+        rheon_core::total_too(need)
+    );
     let held = format!(
         "its parts that refuse at the cap would hold {} bytes together{parts}, past the {} \
          bytes max_state_bytes of {cap} leaves them beside {top} bytes of the parts its \
@@ -95,25 +90,15 @@ pub(crate) fn over_counter_message(
              it. {shorten} {raise}: the cap is a setting of the run, not of the fit, so the \
              bank saved now loads under a larger one and takes the chunk."
         ),
-        CapFound::AtLoad => {
-            if need <= ceiling {
-                format!(
-                    "its parts that refuse at the cap hold {} bytes together in the state file\
-                     {parts}, past the {} bytes max_state_bytes of {cap} leaves them. Load it \
-                     with max_state_bytes of at least {need}: the cap is a setting of the run, \
-                     not of the fit, so the state goes on under it.",
-                    over.bytes, over.cap
-                )
-            } else {
-                format!(
-                    "its parts that refuse at the cap hold {} bytes together in the state file\
-                     {parts}, which need max_state_bytes of {need} in all, past the \
-                     {ceiling} (64 MiB) a group's cap may be, so no max_state_bytes within the \
-                     limit holds this state.",
-                    over.bytes
-                )
-            }
-        }
+        CapFound::AtLoad => format!(
+            "its parts that refuse at the cap hold {} bytes together in the state file\
+             {parts}, past the {} bytes max_state_bytes of {cap} leaves them. Load it with \
+             max_state_bytes of at least {need}{}: the cap is a setting of the run, not of the \
+             fit, so the state goes on under it.",
+            over.bytes,
+            over.cap,
+            rheon_core::total_too(need)
+        ),
     }
 }
 
@@ -499,31 +484,12 @@ pub(crate) fn over_state_cap_message(
         // The load prefixes the spec and the group.
         CapFound::AtLoad => {
             let need = spec.total_cap_for_part(bytes);
-            if need <= rheon_core::STATE_BYTES_CEILING {
-                format!(
-                    "{window} holds {bytes} bytes in the state file, above {given}. \
-                     Load it with max_state_bytes of at least {need}: the cap is a setting of the \
-                     run, not of the fit, so the state goes on under it."
-                )
-            } else {
-                // Where the cap is split, the total a share of `bytes`
-                // needs is above the ceiling; where it is not, `bytes` is.
-                let ceiling = rheon_core::STATE_BYTES_CEILING;
-                if spec.cap_share_words().is_some() {
-                    format!(
-                        "{window} holds {bytes} bytes in the state file, above {given}. A share \
-                         of {bytes} needs max_state_bytes of {need} in all, past the {ceiling} \
-                         (64 MiB) a group's cap may be, so no max_state_bytes within the limit \
-                         holds this state."
-                    )
-                } else {
-                    format!(
-                        "{window} holds {bytes} bytes in the state file, above {given} and past \
-                         the {ceiling} (64 MiB) a group's cap may be, so no max_state_bytes \
-                         within the limit holds this state."
-                    )
-                }
-            }
+            format!(
+                "{window} holds {bytes} bytes in the state file, above {given}. Load it with \
+                 max_state_bytes of at least {need}{}: the cap is a setting of the run, not of \
+                 the fit, so the state goes on under it.",
+                rheon_core::total_too(need)
+            )
         }
     }
 }

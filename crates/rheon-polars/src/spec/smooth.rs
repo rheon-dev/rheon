@@ -24,9 +24,6 @@ use super::{ModelKind, Spec};
 /// The default bytes a group's smoother may hold, as every model's cap.
 pub const SMOOTH_MAX_STATE_BYTES: u64 = rheon_core::DEFAULT_STATE_BYTES;
 
-/// The most `max_state_bytes` may be set to: 64 MiB, as every model's cap.
-pub const SMOOTH_STATE_BYTES_CEILING: u64 = rheon_core::STATE_BYTES_CEILING;
-
 impl Spec {
     /// Fixed-lag smoother lag (`kalman` or `hmm`); `None` for no smoother.
     pub fn smooth_lag(&self) -> Option<usize> {
@@ -165,14 +162,14 @@ impl Spec {
                 // key alone was read here, so a cap on the spec never
                 // reached a grid's smoother).
                 let cap = self.state_cap();
-                if cap > 0 && cap <= SMOOTH_STATE_BYTES_CEILING {
+                if cap > 0 {
                     let bytes = self.smoother_bytes();
                     if bytes > cap {
                         no.refuse(format!(
                             "spec {name:?}: smooth_lag = {lag} with n_components = {k} across \
                              {instances} instances holds {bytes} bytes a group, past \
                              max_state_bytes of {cap}. Shorten smooth_lag, or raise \
-                             max_state_bytes (at most 64 MiB)."
+                             max_state_bytes."
                         ));
                     }
                 }
@@ -229,11 +226,10 @@ impl Spec {
             ));
         }
         let cap = cap_opt.unwrap_or(SMOOTH_MAX_STATE_BYTES);
-        if cap == 0 || cap > SMOOTH_STATE_BYTES_CEILING {
+        if cap == 0 {
             no.refuse(format!(
-                "spec {name:?}: max_state_bytes must be above 0 and at most \
-                 {SMOOTH_STATE_BYTES_CEILING} (64 MiB), but it is {cap}. Give the bytes a \
-                 group's smoother may hold, or leave it out for 262144 (256 KB)."
+                "spec {name:?}: max_state_bytes must be above 0, but it is {cap}. Give the \
+                 bytes a group's smoother may hold, or leave it out for 262144 (256 KB)."
             ));
         } else if let Some(lag) = smooth_lag.filter(|l| *l > 0) {
             let bytes = self.smoother_bytes();
@@ -243,7 +239,7 @@ impl Spec {
                     "spec {name:?}: smooth_lag = {lag} holds up to {bytes} bytes a group, past \
                      max_state_bytes of {cap}: {lag} slots of {k} coefficients' gains for each \
                      of the model's covariances and instances. Shorten smooth_lag, or raise \
-                     max_state_bytes (at most 64 MiB)."
+                     max_state_bytes."
                 ));
             }
         }
@@ -295,11 +291,10 @@ impl Spec {
             .map_or(SMOOTH_MAX_STATE_BYTES, |share| {
                 share.saturating_mul(instances)
             });
-        if cap == 0 || cap > SMOOTH_STATE_BYTES_CEILING {
+        if cap == 0 {
             no.refuse(format!(
-                "spec {name:?}: max_state_bytes must be above 0 and at most \
-                 {SMOOTH_STATE_BYTES_CEILING} (64 MiB), but it is {cap}. Give the bytes a \
-                 group's smoother may hold, or leave it out for 262144 (256 KB)."
+                "spec {name:?}: max_state_bytes must be above 0, but it is {cap}. Give the \
+                 bytes a group's smoother may hold, or leave it out for 262144 (256 KB)."
             ));
         } else if let ModelKind::Kalman {
             share_p,
@@ -324,7 +319,7 @@ impl Spec {
                 no.refuse(format!(
                     "spec {name:?}: one observation of each target under smooth_span holds \
                      {one} bytes a group, past max_state_bytes of {cap}, so no span could be \
-                     held. Raise max_state_bytes (at most 64 MiB), or leave out smooth_span."
+                     held. Raise max_state_bytes, or leave out smooth_span."
                 ));
             }
         }

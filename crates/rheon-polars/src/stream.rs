@@ -106,6 +106,7 @@ pub use build::{build_models, build_models_for, draw_group_hash};
 use build::{build_one_for, constraint, huber_scale_of, resid_window};
 pub(crate) use build::{
     default_bin_warm, first_model_builds, init_rule, model_holds_data_part, outputs_per_instance,
+    probe_cap,
 };
 mod model_cfgs;
 use model_cfgs::read_floor;

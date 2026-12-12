@@ -97,16 +97,33 @@ impl Spec {
             ModelKind::Marginal { bin_refit_rows, .. } => Some(("bin_refit_rows", *bin_refit_rows)),
             _ => None,
         };
-        if let Some((key, Some(rows))) = refit_rows
-            && rows > rheon_core::MAX_REFIT_ROWS
-        {
-            no.refuse(format!(
-                "spec {:?}: {key} must be at most {max}, but it is {rows}: the refit reserves \
-                 memory for all its rows from a target's first learned row. Lower {key} to {max} \
-                 or below.",
-                self.name,
-                max = rheon_core::MAX_REFIT_ROWS
-            ));
+        // That count is the default's bound, not a ceiling (PLAN 700): a
+        // written `max_state_bytes` lifts it to as many rows as the cap holds
+        // in every buffer the spec keeps, at `(features + 10) · 8` bytes a
+        // row (the MAD's 48 bytes counted whatever the scale), so the
+        // reservation stays within the cap; a `u32` counts them in any case.
+        if let Some((key, Some(rows))) = refit_rows {
+            let cap = self.state_cap_given();
+            let buffers = (self.m() as u64)
+                .saturating_mul(self.decays().map_or(1, |d| d.len()) as u64)
+                .saturating_mul(if key == "bin_refit_rows" { 3 } else { 1 })
+                .max(1);
+            let row = (self.k() as u64).saturating_add(10).saturating_mul(8);
+            let max = rheon_core::count_most(
+                rheon_core::MAX_REFIT_ROWS as usize,
+                row.saturating_mul(buffers),
+                cap,
+            )
+            .min(u32::MAX as usize);
+            if rows as usize > max {
+                no.refuse(format!(
+                    "spec {:?}: {key} must be at most {max}, but it is {rows}: the refit \
+                     reserves memory for all its rows from a target's first learned row. Lower \
+                     {key} to {max} or below{}.",
+                    self.name,
+                    rheon_core::lift_clause(cap, &format!("{} bytes a row", row * buffers))
+                ));
+            }
         }
         match &self.model {
             // The dead rule halves the source cluster and gives the freed

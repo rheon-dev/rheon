@@ -210,14 +210,15 @@ pub struct PvTerm {
 impl PvTerm {
     /// The returns a term ending at a return reaches back over, the return
     /// itself not counted: `mK − 1` for `m` powers, `(H + 1)K − 1` for a
-    /// kernel of bandwidth `H`. `None` past [`crate::MAX_LAG`].
-    pub fn reach(&self) -> Option<usize> {
+    /// kernel of bandwidth `H`. `None` past [`crate::lag_most`] under
+    /// `cap`, the model's `max_state_bytes`.
+    pub fn reach(&self, cap: Option<u64>) -> Option<usize> {
         let lags = match &self.kind {
             PvTermKind::Multipower { powers, .. } => powers.len().max(1),
             PvTermKind::Kernel { bandwidth, .. } => bandwidth.checked_add(1)?,
         };
         let r = lags.checked_mul(self.scale)?.checked_sub(1)?;
-        (r <= crate::MAX_LAG).then_some(r)
+        (r <= crate::lag_most(cap)).then_some(r)
     }
 }
 
@@ -321,12 +322,18 @@ impl PowerVariationCfg {
                     }
                 }
             }
-            if t.scale > 0 && t.reach().is_none() {
+            if t.scale > 0 && t.reach(self.max_state_bytes).is_none() {
                 shaped = false;
                 no.refuse(format!(
                     "power_variation: term {at} reaches back more than {} returns (its powers or \
-                     bandwidth times its scale). Lower its scale, powers or bandwidth.",
-                    crate::MAX_LAG
+                     bandwidth times its scale). Lower its scale, powers or bandwidth{}.",
+                    crate::lag_most(self.max_state_bytes),
+                    if self.max_state_bytes.is_none() {
+                        ", or write max_state_bytes to hold a longer reach, at least 8 bytes a \
+                         return"
+                    } else {
+                        ", or raise max_state_bytes"
+                    }
                 ));
             }
         }

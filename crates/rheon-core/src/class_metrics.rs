@@ -82,7 +82,7 @@ fn is_usable(v: f64) -> bool {
 
 impl ReliabilityBins {
     /// Construct a fresh uniform reliability-bin accumulator with `n_bins >= 1`
-    /// bounded by `max_state_bytes` (default 256 KB, ceiling 64 MiB).
+    /// bounded by `max_state_bytes` (default 256 KB, at most the run's max_total_bytes).
     pub fn new(n_bins: usize, max_state_bytes: Option<u64>) -> Result<Self, String> {
         if n_bins == 0 {
             return Err("ReliabilityBins: bins must be at least 1, but it is 0. \
@@ -331,7 +331,7 @@ impl ClassMetrics {
     /// Create a fresh streaming classification metrics accumulator.
     ///
     /// Validates `n_bins >= 1`, `compression >= MIN_COMPRESSION`, and
-    /// `max_state_bytes` (default 256 KB, ceiling 64 MiB) against the worst-case
+    /// `max_state_bytes` (default 256 KB, at most the run's max_total_bytes) against the worst-case
     /// footprint of both t-digests plus the bin table.
     pub fn new(
         n_bins: usize,

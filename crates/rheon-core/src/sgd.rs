@@ -487,7 +487,7 @@ pub struct SgdCfg {
     #[serde(default)]
     pub refit_clock: Option<f64>,
     /// The bytes a group's refit buffers may hold under a span of the
-    /// clock: `None` is 256 KB, at most 64 MiB (docs/PLAN.md task 538).
+    /// clock: `None` is 256 KB, at most the run's max_total_bytes (docs/PLAN.md task 538).
     #[serde(default)]
     pub max_state_bytes: Option<u64>,
     /// L1 (lasso / elastic-net) penalty applied to slopes via Tsuruoka et al.

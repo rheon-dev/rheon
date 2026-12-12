@@ -293,8 +293,19 @@ def test_giacomini_white_matches_statsmodels_and_streams(instrument_lags, lags):
     assert ew_df.equals(ew_lf)
 
     # Cap refusal (256 KiB): q = 30, lags = 40 -> 8 * (41 * 900 + ...) > 262_144
-    with pytest.raises(ValueError, match="262144"):
+    with pytest.raises(ValueError, match="262144.*set max_state_bytes to at least"):
         rp.eval.giacomini_white(df, a="a", b="b", lags=40, instrument_lags=29)
+    # A written max_state_bytes holding the state takes it, one byte under
+    # refuses naming the cap to raise (PLAN 700).
+    from rheon.polars._eval_compare import _gw_state_bytes
+
+    need = _gw_state_bytes(30, 40, 29, 1)
+    kw = dict(a="a", b="b", lags=40, instrument_lags=29)
+    assert rp.eval.giacomini_white(df, **kw, max_state_bytes=need).height > 0
+    with pytest.raises(ValueError, match=f"raise max_state_bytes to at least {need}"):
+        rp.eval.giacomini_white(df, **kw, max_state_bytes=need - 1)
+    with pytest.raises(ValueError, match="max_state_bytes must be above 0"):
+        rp.eval.giacomini_white(df, **kw, max_state_bytes=0)
 
 
 def test_mean_seqtest_cm_eb_matches_mapie_and_betting_and_clip_refusal():

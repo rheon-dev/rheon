@@ -399,8 +399,8 @@ class TestClockedEmbargoCalibration:
     def test_max_state_bytes_half_cap_warning_and_atomic_refusal(self) -> None:
         """Clocked-embargo calibration respects ``max_state_bytes``: refuses invalid
         build-time caps, warns once past half the cap, and refuses atomically past cap."""
-        # Build-time refusals: 0, > 64 MiB, and below fixed bytes (160).
-        for bad_cap in (0, 64 * 1024 * 1024 + 1, 100):
+        # Build-time refusals: 0 and below fixed bytes (160); no fixed ceiling.
+        for bad_cap in (0, 100):
             with pytest.raises(ValueError, match="max_state_bytes"):
                 rp.spec.ewridge(
                     "m",

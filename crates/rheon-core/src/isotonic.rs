@@ -247,13 +247,7 @@ impl IsotonicCfg {
         check_max_state_bytes("isotonic", self.max_state_bytes)?;
         let (most, cap) = (self.fixed_bytes(), self.cap());
         if most > cap {
-            // A cap above the ceiling is no remedy: the raise is named only
-            // where it is legal.
-            let raise = if most <= crate::STATE_BYTES_CEILING {
-                format!(", or {}", crate::cap_words::raise_at_least_clause(most))
-            } else {
-                String::new()
-            };
+            let raise = format!(", or {}", crate::cap_words::raise_at_least_clause(most));
             return Err(format!(
                 "isotonic: a group's {} fits and their window may hold {most} bytes, past \
                  {cap_w0}. Shorten window_rows, or fit fewer targets in this \

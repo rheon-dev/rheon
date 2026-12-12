@@ -45,8 +45,7 @@ use serde_json::{Map, Value, json};
 
 use crate::span::Span;
 use crate::windows::{
-    Closed, CrossStat, Direction, Interp, OpKind, PROFILE_STATE_BYTES_CEILING, Partial,
-    ProfileStat, RankMethod, Stat, Ties,
+    Closed, CrossStat, Direction, Interp, OpKind, Partial, ProfileStat, RankMethod, Stat, Ties,
 };
 
 /// A literal, as JSON carries it.
@@ -1094,18 +1093,15 @@ impl Node {
                                 })?);
                         }
                         "max_state_bytes" => {
-                            let ceiling = crate::windows::CROSS_STATE_BYTES_CEILING;
                             op.max_state_bytes =
-                                Some(v.as_u64().filter(|&b| b >= 1 && b <= ceiling).ok_or_else(
-                                    || {
-                                        format!(
-                                            "{name}: max_state_bytes must be a whole number from 1 \
-                                         to {ceiling} (64 MiB), but it is {}. Set it within \
-                                         that range, or leave it out for 262144 (256 KB).",
-                                            short(v)
-                                        )
-                                    },
-                                )?);
+                                Some(v.as_u64().filter(|&b| b >= 1).ok_or_else(|| {
+                                    format!(
+                                        "{name}: max_state_bytes must be a whole number of 1 or \
+                                         more, but it is {}. Give the bytes a group may hold, \
+                                         or leave it out for 262144 (256 KB).",
+                                        short(v)
+                                    )
+                                })?);
                         }
                         other => {
                             return Err(format!(
@@ -2507,17 +2503,14 @@ fn profile_of(input: Node, params: &Map<String, Value>) -> Result<OpNode, String
                 weight = Some(w);
             }
             "max_state_bytes" => {
-                let ceiling = PROFILE_STATE_BYTES_CEILING;
-                max_state_bytes = Some(v.as_u64().filter(|&b| b >= 1 && b <= ceiling).ok_or_else(
-                    || {
-                        format!(
-                            "{name}: max_state_bytes must be a whole number from 1 to {ceiling} \
-                             (64 MiB), but it is {}. Set it within that range, or leave it out \
-                             for 262144 (256 KB).",
-                            short(v)
-                        )
-                    },
-                )?);
+                max_state_bytes = Some(v.as_u64().filter(|&b| b >= 1).ok_or_else(|| {
+                    format!(
+                        "{name}: max_state_bytes must be a whole number of 1 or more, but it is \
+                         {}. Give the bytes a group may hold, or leave it out for 262144 (256 \
+                         KB).",
+                        short(v)
+                    )
+                })?);
             }
             other => {
                 return Err(format!(

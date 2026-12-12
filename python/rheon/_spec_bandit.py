@@ -98,11 +98,11 @@ def bandit(
         stream used by ``"lints"`` and ``"epsilon_greedy"``. Default ``None``, which is 0, so a run
         draws the same stream every time.
     ``max_state_bytes``
-        The most bytes a group may hold, at most 64 MiB: per arm the data's
-        information matrix, right-hand side and decay, and the
-        Cholesky factor read from them, all fixed by the number of arms and
-        features. Default 256 KiB (``262_144``). Checked when the spec is
-        built.
+        The most bytes a group may hold, at most the bank's
+        ``max_total_bytes``: per arm the data's information matrix, right-hand
+        side and decay, and the Cholesky factor read from them, all fixed by
+        the number of arms and features. Default 256 KiB (``262_144``). Checked
+        when the spec is built.
 
     .. rubric:: Output
 

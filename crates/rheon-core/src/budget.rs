@@ -23,6 +23,24 @@ pub(crate) fn mib_over(mib: f64, budget: f64) -> String {
     format!("{mib}")
 }
 
+/// A budget in MiB whose default is `default`, under `cap`, a written
+/// `max_state_bytes`: the default where none is written, else the cap where
+/// it is more (PLAN 700: a budget that sizes a group's memory is the
+/// default's bound, and a written cap lifts it, as the run's
+/// `max_total_bytes` bounds the cap).
+pub(crate) fn mib_within(default: f64, cap: Option<u64>) -> f64 {
+    cap.map_or(default, |c| default.max(c as f64 / f64::from(1 << 20)))
+}
+
+/// The way out a budget refusal names beside lowering its count: write
+/// `max_state_bytes` where none is, or raise the one written.
+pub(crate) fn lift(cap: Option<u64>) -> &'static str {
+    match cap {
+        None => ", or write max_state_bytes to hold more",
+        Some(_) => ", or raise max_state_bytes",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::mib_over;

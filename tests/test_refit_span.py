@@ -202,7 +202,9 @@ def test_a_spans_buffers_are_held_to_a_max_state_bytes_given(builder, kw):
 
 
 @pytest.mark.parametrize("builder", ["glm", "huber", "quantile", "sgd"])
-@pytest.mark.parametrize(("cap", "words"), [(0, "must be above 0"), ((64 << 20) + 1, "64 MiB")])
+@pytest.mark.parametrize(
+    ("cap", "words"), [(0, "must be above 0"), ((1 << 30) + 1, "Raise max_total_bytes")]
+)
 def test_max_state_bytes_is_checked(builder, cap, words):
     kw: dict = dict(targets=["y"], features=["x0", "x1"], half_life=INF, max_state_bytes=cap)
     kw |= {"quantile": dict(quantile=0.5), "sgd": dict(loss="huber")}.get(builder, {})

@@ -282,7 +282,8 @@ impl VectorArCfg {
             );
         } else {
             no.take(
-                crate::check_lag_ceiling("lags", self.lags).map_err(|e| format!("vector_ar: {e}")),
+                crate::check_lag_ceiling("lags", self.lags, self.max_state_bytes)
+                    .map_err(|e| format!("vector_ar: {e}")),
             );
         }
         if !(self.ridge.is_finite() && self.ridge >= 0.0) {

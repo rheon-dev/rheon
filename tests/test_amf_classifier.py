@@ -15,8 +15,8 @@ against river's ``AMFClassifier`` in ``test_second_opinion_amf.py``. Here:
 - refusals;
 - a 50-seed grid against river's ``AMFClassifier`` in the oracle ledger:
   river's draws are not ours, so the grid holds the per-seed difference of
-  the tail log-loss (ours minus river's) on the same rows, at the 64 MiB
-  ceiling where neither forest's trees are capped.
+  the tail log-loss (ours minus river's) on the same rows, at a 64 MiB
+  cap, where neither forest's trees are capped.
 """
 
 from __future__ import annotations
@@ -121,6 +121,11 @@ def test_refusals():
         _spec(step=float("nan"))
     with pytest.raises(ValueError, match="max_state_bytes"):
         _spec(n_estimators=10, max_state_bytes=500)
+    # Past the 64 MiB default a cap is taken; past the bank's total, refused.
+    rp.ModelBank([_spec(max_state_bytes=64 * 1024 * 1024 + 1)])
+    with pytest.raises(ValueError, match="Raise max_total_bytes"):
+        rp.ModelBank([_spec(max_state_bytes=(1 << 30) + 1)])
+    rp.ModelBank([_spec(max_state_bytes=(1 << 30) + 1)], max_total_bytes=2 << 30)
     df = _xor(5, n=20).with_columns(lab=pl.lit("other"))
     with pytest.raises(ValueError, match="other"):
         rp.ModelBank([_spec()]).fit_predict(df)

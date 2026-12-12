@@ -733,7 +733,7 @@ fn m3_14_the_largest_forms_exact_projection_is_the_minimizer() {
 }
 
 /// M3-11: a FIGARCH try reads at most `FIGARCH_TRY_WORK / M` rows: the
-/// buffer's bound at the 64 MiB ceiling is that, not the four million rows
+/// buffer's bound at a 64 MiB cap is that, not the four million rows
 /// the bytes allow; a `warm_rows` past it is refused; and a first span of
 /// the clock that buffered more fits its latest rows alone, the oldest let
 /// go with their weight.
@@ -742,7 +742,7 @@ fn m3_11_a_figarch_try_reads_at_most_its_work_over_its_lags() {
     use super::series::bound;
     let big = GarchCfg {
         truncation: Some(1000),
-        max_state_bytes: Some(GARCH_STATE_BYTES_CEILING),
+        max_state_bytes: Some(64 << 20),
         ..one(GarchVol::Figarch, GarchDist::Normal)
     };
     assert_eq!(bound(&big), FIGARCH_TRY_WORK / 1000);

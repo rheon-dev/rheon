@@ -353,8 +353,12 @@ class ModelBank:
         after one that took the bank past it, is refused whole and the bank
         is left as it was. A group's own state is held to its spec's
         ``max_state_bytes``; this bounds the groups together, whose count is
-        the data's. Not saved with the state, so :meth:`load` takes its own.
-        :meth:`total_bytes` reads what the bank holds.
+        the data's. It also bounds each spec's ``max_state_bytes``, since one
+        group cannot hold more than every group together: a cap above it,
+        1 GiB where none is set, is refused when the bank is built, so a
+        group given more than 1 GiB needs a total that holds it, or
+        ``float("inf")``. Not saved with the state, so :meth:`load` takes
+        its own. :meth:`total_bytes` reads what the bank holds.
 
     .. rubric:: Raises
 
@@ -371,7 +375,9 @@ class ModelBank:
         - from the bank's first call that runs, with ``threads=None``:
           ``RHEON_MAX_THREADS`` is not a whole number, or is past
           the same bound;
-        - ``max_total_bytes`` is not above 0.
+        - ``max_total_bytes`` is not above 0, or a spec's ``max_state_bytes``
+          is above it (above 1 GiB where it is ``None``); the message names
+          the total that would hold the cap.
     :class:`~rheon.WrongTypeError`
         ``specs`` is one spec, a string or bytes, in place of a list of specs. It
         is a ``TypeError``.

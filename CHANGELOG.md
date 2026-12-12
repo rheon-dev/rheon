@@ -126,6 +126,36 @@ functions or window operators, outside the `Moves:` grammar.
   scale, the twin fits. No release's workload has `emit_breaks` under a
   horizon. Moves: `*.cusum_*`, `*.cusum_sq_*`, `*.break_wald_*` (under a
   horizon only).
+
+- **Every memory cap is the caller's to raise** (PLAN 700, the user,
+  2026-12-12). A group's `max_state_bytes` had a fixed ceiling of 64 MiB,
+  on every model, diagnostic, `rp.ops` operator, `bars` and the profile and
+  cross operators. It now has none of its own: it is bounded by the run's
+  `max_total_bytes` alone, since one group cannot hold more than every
+  group together. Where no total is set that is 1 GiB; `inf` lifts it. A
+  cap above the total is refused when the bank, the query, the CLI's run or
+  the operator's run is built, naming both and the total that would hold
+  it, and a refusal that names a raise now names it past 64 MiB too, with
+  the total it needs where that is past 1 GiB. Limits on a count that the
+  bytes bound anyway follow the byte cap: `hmm`'s `n_components` (1,024)
+  is held only to the cap, and to 2^28 where `k²` stops fitting in 64 bits;
+  `audit`'s `distinct_cap`, `corrchange`'s row form and `krls`'s clock
+  window keep their bound where no `max_state_bytes` is written and take
+  the written cap's; `random_cut_forest`'s 64 MiB applies to its derived
+  default only. The counts that set memory aside before the first row work
+  the same way: a lag ring's 2^20 (`lags`, `ljung_box_lags`,
+  `robust_se_lags`, `resid_autocorr_lag`), `horizon_rows`' 2^19, a refit's
+  2^20 rows, `rcov`'s ring sizes and its lagged products' 256 MiB, and the
+  256 MiB warm-ups of `bocpd`, `kmeans` and `hmm` are each the bound where no
+  `max_state_bytes` is written, and a written one lifts it to what it
+  holds. `half_space_trees`' `height` (16) is held only to the byte cap,
+  and to 58 where the bytes stop fitting in 64 bits.
+  `rp.eval.giacomini_white` takes a `max_state_bytes` of its own in place of
+  its fixed 256 KiB a group. `ar`'s order stays at 2^20: it is an output
+  width, one coefficient and one field a lag. The defaults, the outputs
+  and the saved states are as they were: each cap that ran before runs the
+  same.
+
 - **`emit_breaks` reads the studentized residual through Student's t, and
   `cusum_sq` over a shrunk scale-free kurtosis** (PLAN 596). `studentized`
   was the ratio `v / s` of the row's recursive residual to the spread before

@@ -648,10 +648,10 @@ fn online_model_set_state_cap_never_prunes_and_held_state_reports_exact_bytes() 
     assert_eq!(back, clf);
 }
 
-/// PLAN 694 (the user, 2026-12-12: "Raise the amf default to match river"),
-/// 64 MiB:
-/// a forest with no `max_state_bytes` is held to `AMF_DEFAULT_STATE_BYTES`,
-/// not every other model's 256 KiB, in its config, in the cap a run sets
+/// PLAN 694 (the user, 2026-12-12: "Raise the amf default to match river"):
+/// a default of 64 MiB, not a ceiling (PLAN 700: a larger cap is the
+/// caller's, up to the run's `max_total_bytes`). A forest with no
+/// `max_state_bytes` is held to `AMF_DEFAULT_STATE_BYTES`, not every other model's 256 KiB, in its config, in the cap a run sets
 /// with none given, and in the node budget the cap gives each tree.
 #[test]
 fn a_forest_without_a_cap_is_held_to_the_amf_default() {
@@ -659,7 +659,7 @@ fn a_forest_without_a_cap_is_held_to_the_amf_default() {
     const {
         assert!(AMF_DEFAULT_STATE_BYTES == 64 << 20);
         assert!(AMF_DEFAULT_STATE_BYTES > DEFAULT_STATE_BYTES);
-        assert!(AMF_DEFAULT_STATE_BYTES <= crate::STATE_BYTES_CEILING);
+        assert!(AMF_DEFAULT_STATE_BYTES <= crate::DEFAULT_TOTAL_BYTES);
     }
     let reg_cfg = AmfRegressorCfg {
         n_features: 2,

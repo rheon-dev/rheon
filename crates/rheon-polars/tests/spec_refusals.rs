@@ -70,15 +70,21 @@ fn a_lag_or_n_perm_past_the_ceiling_is_refused_by_name() {
                     .as_str(),
             ],
         );
+        // Past what any count of bytes holds, the type refuses it in its
+        // own words, with the count's own bound (PLAN 700).
+        let most = if lag as usize
+            > rheon_polars::rheon_core::lag_most(rheon_polars::rheon_core::COUNT_GUARD)
+        {
+            rheon_polars::rheon_core::lag_most(rheon_polars::rheon_core::COUNT_GUARD)
+        } else {
+            1_048_576
+        };
         refused(
             &unsup(
                 &format!(r#"{{"type": "ew_cov", "lags": [{lag}]}}"#),
                 r#", "half_life": 10.0"#,
             ),
-            &[
-                format!("spec \"m\": lags must list lags of at most 1048576, but it lists {lag}")
-                    .as_str(),
-            ],
+            &[format!("lags must list lags of at most {most}, but it lists {lag}").as_str()],
         );
         refused(
             &sup(
@@ -124,23 +130,26 @@ fn kmeans_sizes_have_ceilings_and_micro_needs_none() {
 /// `k = 2^62` grew memory without bound (review 2026-10-06, CF2's sibling).
 #[test]
 fn hmm_k_has_a_ceiling() {
-    // At the ceiling the states' matrices take 24 MiB, held to a cap that
-    // takes them (review 584, X3-3).
-    let hmm = |k: u64| {
+    // The states' matrices are held to the cap (review 584, X3-3): the
+    // count's own ceiling only keeps `k²` in 64 bits, so 1,025 states, past
+    // the 1,024 it once was, build under a cap that takes them (PLAN 700).
+    let hmm = |k: u64, cap: u64| {
         unsup(
             &format!(
                 r#"{{"type": "hmm", "n_components": {k}, "warm_rows": {k}, "precision_prior": 0.1}}"#
             ),
-            r#", "half_life": 10.0, "max_state_bytes": 67108864"#,
+            &format!(r#", "half_life": 10.0, "max_state_bytes": {cap}"#),
         )
     };
-    for k in [1025u64, 1 << 62] {
+    for k in [(1u64 << 28) + 1, 1 << 62] {
         refused(
-            &hmm(k),
-            &[format!("n_components must be at most 1024, but it is {k}").as_str()],
+            &hmm(k, 64 << 20),
+            &[format!("n_components must be at most 268435456, but it is {k}").as_str()],
         );
     }
-    accepted(&hmm(1024));
+    accepted(&hmm(1024, 64 << 20));
+    accepted(&hmm(1025, 64 << 20));
+    refused(&hmm(1025, 1 << 20), &["transition matrices"]);
 }
 
 /// CE9: rcov's lagged products, `(ring + 1)·k²` doubles, are held to 256
@@ -867,7 +876,7 @@ fn a_refit_row_count_past_the_ceiling_is_refused_by_name() {
             &[
                 &format!("{key} must be at most 1048576, but it is 1048577"),
                 "reserves memory for all its rows from a target's first learned row",
-                &format!("Lower {key} to 1048576 or below."),
+                &format!("Lower {key} to 1048576 or below, or write max_state_bytes"),
             ],
         );
         refused(
@@ -1210,18 +1219,13 @@ fn a_hawkes_window_past_its_state_cap_is_refused() {
         &spec(r#"{"type": "hawkes", "kernel_decays": [1.0, 5.0], "max_state_bytes": 0}"#),
         &["max_state_bytes must be above 0"],
     );
-    // Held to every model's ceiling, 64 MiB a group (review 2026-11-23,
-    // HAWKES-3): `u64::MAX` was taken.
-    accepted(&spec(
-        r#"{"type": "hawkes", "kernel_decays": [1.0, 5.0], "max_state_bytes": 67108864}"#,
-    ));
-    for cap in [67108865u64, u64::MAX] {
-        refused(
-            &spec(&format!(
-                r#"{{"type": "hawkes", "kernel_decays": [1.0, 5.0], "max_state_bytes": {cap}}}"#
-            )),
-            &["max_state_bytes may be at most 67108864"],
-        );
+    // No model bounds the cap above (review 2026-11-23, HAWKES-3, held it
+    // to 64 MiB; PLAN 700 made it the user's): the bank's total does, at
+    // `set_max_total_bytes` (`tests/raisable_caps.rs`).
+    for cap in [67108864u64, 67108865, u64::MAX] {
+        accepted(&spec(&format!(
+            r#"{{"type": "hawkes", "kernel_decays": [1.0, 5.0], "max_state_bytes": {cap}}}"#
+        )));
     }
     refused(&spec(r#"{"type": "hawkes"}"#), &["needs its kernels"]);
     // A window whose bytes pass what a `u64` holds is refused, not wrapped
@@ -1343,10 +1347,7 @@ fn a_garch_past_its_state_cap_or_its_forms_is_refused() {
     accepted(&spec(
         r#"{"type": "garch", "vol": "figarch", "truncation": 17000, "max_state_bytes": 300000}"#,
     ));
-    refused(
-        &spec(r#"{"type": "garch", "max_state_bytes": 67108865}"#),
-        &["at most 67108864"],
-    );
+    accepted(&spec(r#"{"type": "garch", "max_state_bytes": 67108865}"#));
     refused(
         &spec(r#"{"type": "garch", "vol": "arch"}"#),
         &["vol must be"],
@@ -1564,10 +1565,9 @@ fn a_tdigest_spec_builds_or_is_refused_by_name() {
         &spec(r#"{"type": "tdigest", "quantiles": [0.25], "max_state_bytes": 20000}"#),
         &["past max_state_bytes 20000"],
     );
-    refused(
-        &spec(r#"{"type": "tdigest", "quantiles": [0.25], "max_state_bytes": 67108865}"#),
-        &["at most 67108864"],
-    );
+    accepted(&spec(
+        r#"{"type": "tdigest", "quantiles": [0.25], "max_state_bytes": 67108865}"#,
+    ));
 }
 
 /// `ddsketch` (task 544, part 7): the defaults build, a coarse and a fine
@@ -2095,4 +2095,65 @@ fn a_count_held_setting_is_said_at_the_default_and_refused_past_a_cap_given() {
     };
     assert_eq!(notices(&micro(20_000)).len(), 1);
     assert!(notices(&micro(200)).is_empty());
+}
+
+/// PLAN 700: a count that sizes memory before the first row keeps its
+/// default's bound where no `max_state_bytes` is written, and a written cap
+/// lifts it to what the cap holds. Both sides of each: a count one past the
+/// default's bound is taken under a cap that holds it, and one past what a
+/// written cap holds is refused naming the cap to raise.
+#[test]
+fn a_written_cap_lifts_each_count_that_sizes_memory() {
+    let max = rheon_polars::rheon_core::MAX_LAG;
+    let past = max + 1;
+    let big = r#", "max_state_bytes": 536870912"#;
+    let big_u = r#", "half_life": 10.0, "max_state_bytes": 536870912"#;
+    // A lag ring: marginal's lags and ew_cov's.
+    accepted(&sup(
+        &format!(r#"{{"type": "marginal", "lags": [1, {past}]}}"#),
+        big,
+    ));
+    accepted(&unsup(
+        &format!(r#"{{"type": "ew_cov", "lags": [{past}]}}"#),
+        big_u,
+    ));
+    // Under a written cap the ring cannot hold, the cap is named.
+    let small = r#", "half_life": 10.0, "max_state_bytes": 8388608"#;
+    let e = check(&unsup(
+        &format!(r#"{{"type": "ew_cov", "lags": [{past}]}}"#),
+        small,
+    ))
+    .expect_err("a ring past a written cap");
+    assert!(e.contains("max_state_bytes"), "{e}");
+    // Where none is written, the default's bound and the way to lift it.
+    let e = check(&unsup(
+        &format!(r#"{{"type": "ew_cov", "lags": [{past}]}}"#),
+        "",
+    ))
+    .expect_err("a ring past the default's bound");
+    assert!(e.contains("write max_state_bytes"), "{e}");
+    // A horizon: Newey and West's ring is twice it.
+    let h = max / 2 + 1;
+    let at = |cap: &str| {
+        sup(
+            r#"{"type": "ewridge"}"#,
+            &format!(r#", "emit_calibration": true, "horizon_rows": {h}{cap}"#),
+        )
+    };
+    accepted(&at(big));
+    let e = check(&at("")).expect_err("a horizon past the default's bound");
+    assert!(e.contains("write max_state_bytes"), "{e}");
+    // A refit's rows.
+    let refit = |cap: &str| {
+        sup(
+            &format!(r#"{{"type": "huber", "huber_refit_rows": {past}}}"#),
+            cap,
+        )
+    };
+    accepted(&refit(big));
+    let e = check(&refit("")).expect_err("refit rows past the default's bound");
+    assert!(e.contains("write max_state_bytes"), "{e}");
+    let e = check(&refit(r#", "max_state_bytes": 1048576"#))
+        .expect_err("refit rows past a written cap");
+    assert!(e.contains("raise max_state_bytes"), "{e}");
 }

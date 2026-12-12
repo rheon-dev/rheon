@@ -754,12 +754,17 @@ impl EwmMomentsCfg {
                      whole number. Give a whole number of rows, or a clock.",
                     leg.lag
                 ));
-            } else if !self.clocked && leg.lag > crate::MAX_LAG as f64 {
+            } else if !self.clocked && leg.lag > crate::lag_most(self.max_state_bytes) as f64 {
                 no.refuse(format!(
                     "ewm_moments: the term {name:?} lags a leg by {} rows, past the most a lag \
-                     of rows may be, {}. Give a shorter lag, or a clock and a lag of its units.",
+                     of rows may be, {}. Give a shorter lag, or a clock and a lag of its units{}.",
                     leg.lag,
-                    crate::MAX_LAG
+                    crate::lag_most(self.max_state_bytes),
+                    if self.max_state_bytes.is_none() {
+                        ", or write max_state_bytes to hold a deeper ring, at least 8 bytes a row"
+                    } else {
+                        ", or raise max_state_bytes"
+                    }
                 ));
             }
         }

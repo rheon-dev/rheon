@@ -5,8 +5,8 @@ The cuts are random, and river's draws are not ours, so the two forests
 agree in distribution, not row by row: over a set of seeds, the paired
 difference of their tail errors on the same rows is held to a small band.
 river's trees grow without bound; ours stop cutting at ``max_state_bytes``,
-so the parity runs at the 64 MiB ceiling, where no tree here reaches its
-budget (at the default 256 KB, ten trees of two features hold about 270
+so the parity runs at a 64 MiB cap, where no tree here reaches its
+budget (at 256 KB, ten trees of two features hold about 270
 nodes each, and 1500 rows of a smooth target ended 8% above river's error).
 
 - The classifier at river's defaults (``dirichlet=0.5``, ``step=1``) on a

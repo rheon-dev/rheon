@@ -36,7 +36,7 @@ pub struct AmfClassifierSpec {
     /// Seed of the cuts' draws (default `0`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seed: Option<u64>,
-    /// Per-group packed state cap in bytes (default 256 KB, ceiling 64 MiB).
+    /// Per-group packed state cap in bytes (default 256 KB, at most the run's max_total_bytes).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_state_bytes: Option<u64>,
 }
@@ -65,7 +65,7 @@ pub struct AmfRegressorSpec {
     /// Seed of the cuts' draws (default `0`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seed: Option<u64>,
-    /// Per-group packed state cap in bytes (default 256 KB, ceiling 64 MiB).
+    /// Per-group packed state cap in bytes (default 256 KB, at most the run's max_total_bytes).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_state_bytes: Option<u64>,
 }

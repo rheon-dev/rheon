@@ -168,20 +168,30 @@ pub(super) fn build_one(spec: &Spec, decay: Decay) -> Result<AnyModel, String> {
     build_one_for(spec, decay, 0)
 }
 
+/// The cap a probe model is built under: the most a group may hold where
+/// the caller sets no total (1 GiB), or the spec's own cap where it is
+/// larger -- no cap the spec may be run under is above both but one a
+/// larger total allows, which the spec's own cap then names.
+pub(crate) fn probe_cap(spec: &Spec) -> u64 {
+    spec.state_cap_given()
+        .unwrap_or(0)
+        .max(rheon_core::DEFAULT_TOTAL_BYTES)
+}
+
 /// The width of one model instance's prediction, read from a model built
-/// for `spec` with no held-row bound and the model given the ceiling
-/// itself, so the probe needs no bound of its own and no model built under
+/// for `spec` with no held-row bound and the model given [`probe_cap`], so the probe needs no bound of its own and no model built under
 /// the spec's own cap refuses where it is built (review 584, task H). It was
 /// given the group's share of the ceiling, half of it or less beside the
 /// held rows, and a model whose settings-sized state was past that refused,
 /// the width falling back to one slot and the held rows' bound with it
 /// (review 2026-12-05, IMP-03). An error where the spec builds no model at
-/// the ceiling, which the spec's check then refuses with the model's words.
+/// that cap, which the spec's check then refuses with the model's words.
 pub(crate) fn outputs_per_instance(spec: &Spec) -> Result<usize, String> {
     let mut probe = spec.clone();
     probe.max_held_rows = None;
-    probe.max_state_bytes = Some(rheon_core::STATE_BYTES_CEILING);
-    probe.probe_model_cap = Some(rheon_core::STATE_BYTES_CEILING);
+    let most = probe_cap(spec);
+    probe.max_state_bytes = Some(most);
+    probe.probe_model_cap = Some(most);
     if let Some(cap) = probe.model.model_max_state_bytes_mut() {
         *cap = None;
     }
@@ -197,13 +207,14 @@ pub(crate) fn outputs_per_instance(spec: &Spec) -> Result<usize, String> {
 
 /// Whether a model built for `spec` holds a state the data sizes, which
 /// its run-time check holds to a cap ([`rheon_core::OnlineModel::held_state`]):
-/// read from one model built as [`outputs_per_instance`] builds it, at the
-/// ceiling, so the probe reads the spec's settings and no cap of its own.
+/// read from one model built as [`outputs_per_instance`] builds it, at
+/// [`probe_cap`], so the probe reads the spec's settings and no cap of its own.
 pub(crate) fn model_holds_data_part(spec: &Spec) -> Result<bool, String> {
     let mut probe = spec.clone();
     probe.max_held_rows = None;
-    probe.max_state_bytes = Some(rheon_core::STATE_BYTES_CEILING);
-    probe.probe_model_cap = Some(rheon_core::STATE_BYTES_CEILING);
+    let most = probe_cap(spec);
+    probe.max_state_bytes = Some(most);
+    probe.probe_model_cap = Some(most);
     if let Some(cap) = probe.model.model_max_state_bytes_mut() {
         *cap = None;
     }
@@ -1086,7 +1097,10 @@ fn build_bare(spec: &Spec, decay: Decay, group_hash: u64) -> Result<AnyModel, St
         }
         // No decay to build with, so the one undecayed instance `decays()`
         // gives is the only one.
-        ModelKind::Rcov { .. } => Ok(AnyModel::Rcov(Box::new(Rcov::new(rcov_cfg(spec)?)?))),
+        ModelKind::Rcov { .. } => Ok(AnyModel::Rcov(Box::new(Rcov::new_within(
+            rcov_cfg(spec)?,
+            spec.state_cap_given(),
+        )?))),
         ModelKind::Hmm { .. } => {
             let mut cfg = hmm_cfg(spec)?;
             cfg.decay = decay;

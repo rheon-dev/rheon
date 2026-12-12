@@ -136,10 +136,6 @@ fn each_setting_is_held_to_its_range_on_both_sides() {
             adwin(r#""max_state_bytes": 0"#),
             adwin(r#""max_state_bytes": 4000"#),
         ),
-        (
-            adwin(r#""max_state_bytes": 67108865"#),
-            adwin(r#""max_state_bytes": 67108864"#),
-        ),
         (kswin(r#""alpha": 0"#), kswin(r#""alpha": 0.5"#)),
         (kswin(r#""alpha": 1"#), kswin(r#""alpha": 0.999"#)),
         (kswin(r#""stat_size": 0"#), kswin(r#""stat_size": 1"#)),

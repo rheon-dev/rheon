@@ -845,10 +845,11 @@ impl EwAutoCorr {
         }
         // The buffer holds `lag + 1` values and is sized here, so the lag
         // has the models' lag ceiling (review 2026-10-06, CD10).
-        crate::ewlagcov::check_lag_ceiling("lag", lag).map_err(|e| format!("EwAutoCorr: {e}"))?;
+        crate::ewlagcov::check_lag_ceiling("lag", lag, crate::ewlagcov::COUNT_GUARD)
+            .map_err(|e| format!("EwAutoCorr: {e}"))?;
         Ok(Self {
             lag,
-            buf: VecDeque::with_capacity(lag + 1),
+            buf: VecDeque::with_capacity(lag.min(crate::MAX_LAG) + 1),
             w: 0.0,
             mean: 0.0,
             var: 0.0,
@@ -1550,18 +1551,23 @@ mod tests {
     /// 2026-10-06, CD10).
     #[test]
     fn autocorr_refuses_a_lag_past_the_ceiling() {
-        for lag in [(1usize << 20) + 1, 1 << 62, usize::MAX] {
+        // PLAN 700: the 2^20 is the default's bound, which the spec layer holds
+        // where no max_state_bytes is written and lifts to a written one's; the
+        // type itself refuses only what no count of bytes holds, and reserves
+        // at most 2^20 rows up front.
+        let guard = crate::lag_most(crate::COUNT_GUARD);
+        for lag in [1usize << 62, usize::MAX] {
             let Err(e) = EwAutoCorr::new(lag) else {
                 panic!("accepted")
             };
             assert!(
                 e.contains(&format!(
-                    "lag must be at most 1048576, but it asks for a lag of {lag}"
+                    "lag must be at most {guard}, but it asks for a lag of {lag}"
                 )),
                 "{e}"
             );
         }
-        assert!(EwAutoCorr::new(1 << 20).is_ok());
+        assert!(EwAutoCorr::new((1 << 20) + 1).is_ok());
     }
 
     #[test]

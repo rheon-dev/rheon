@@ -208,7 +208,7 @@ def glm(
         bytes, and the row that would take it past the cap stops the run
         with an error naming the group and the bytes, the bank having
         learned part of the chunk. Default 256 KB, ``262144``; at most
-        64 MiB, ``67108864``.
+        the bank's ``max_total_bytes``.
     ``max_step``
         The most one learned row may move its own ``η``, above
         0, or ``inf`` for no cap. Default: none where the refit runs, and 1
@@ -279,7 +279,7 @@ def glm(
       inverse or power link with
       ``refit_rows=0`` (and no ``refit_span``) or ``fit_intercept=False``;
     - a ``refit_span`` not finite and above 0, and one beside ``refit_rows``;
-    - a ``max_state_bytes`` of 0 or above 64 MiB, and a ``refit_span``
+    - a ``max_state_bytes`` of 0, and a ``refit_span``
       whose rows pass it, as the rows go in;
     - a ``refit_budget`` not above 0;
     - a ``solve_every`` below 0, a ``max_rows_between_solves`` below 1, and

@@ -118,7 +118,7 @@ Balance quantile accuracy, window forgetting, and per-group state size across `t
 | `relative_accuracy` (`ddsketch`) | `tanh(1/128)` (`≈ 0.0078`) | Relative error guarantee on positive values; tightening it (such as `0.001`) increases bucket count. |
 | `window_rows` / `window_size` (`ddsketch`) | `None` | Restricts buckets to a trailing row count or clock span, evicting expired rows cleanly; mutually exclusive. |
 | `half_life` (`ddsketch`) | `None` | Exponentially decays older bucket counts on `ddsketch` (refused on `tdigest`). |
-| `max_state_bytes` | `262144` (256 KiB) | Per-group cap on centroids, buckets, and hard-window rings (up to 64 MiB); `ddsketch` collapses lowest buckets if exceeded. |
+| `max_state_bytes` | `262144` (256 KiB) | Per-group cap on centroids, buckets, and hard-window rings (at most `max_total_bytes`); `ddsketch` collapses lowest buckets if exceeded. |
 
 ## Check the result
 

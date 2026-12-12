@@ -50,7 +50,8 @@ def half_space_trees(
     ``n_trees``
         Number of random half-space trees in the ensemble. Default ``10``.
     ``height``
-        Depth of every full binary tree (``1`` to ``16``). Default ``8``.
+        Depth of every full binary tree, ``1`` or more. Default ``8``. Each
+        level doubles a tree's nodes, so ``max_state_bytes`` bounds it.
     ``window_rows``
         Number of positive-weight rows in each tumbling window. After every
         ``window_rows`` learned rows, the latest-window mass profile becomes
@@ -90,10 +91,11 @@ def half_space_trees(
         the same trees every time.
     ``max_state_bytes``
         Maximum state bytes per group, a nominal count by formula (the
-        saved file and the memory are larger), at most 64 MiB. Default 256 KB
-        (``262_144``), every model's: the default forest of 10 trees of
-        height 8 counts 81,785 bytes; a taller forest names its cap.
-        Enforced eagerly from ``n_trees * (2 ** (height + 1) - 1)``.
+        saved file and the memory are larger), at most the bank's
+        ``max_total_bytes``. Default 256 KB (``262_144``), every model's: the
+        default forest of 10 trees of height 8 counts 81,785 bytes; a taller
+        forest names its cap. Enforced eagerly from
+        ``n_trees * (2 ** (height + 1) - 1)``.
 
     .. rubric:: Output
 
@@ -122,7 +124,7 @@ def half_space_trees(
     and ``ValueError`` naming the problem for:
 
     - ``half_life`` or ``lam`` given;
-    - ``n_trees < 1``, ``height`` outside ``1..=16``, ``window_rows < 1``, or
+    - ``n_trees < 1``, ``height`` below 1 or past 58, ``window_rows < 1``, or
       ``window_size`` that is not finite and above 0;
     - ``window_rows`` and ``window_size`` together;
     - a ``limits`` key not in ``features``, an entry that is not a pair
@@ -264,11 +266,12 @@ def random_cut_forest(
         the same cuts every time.
     ``max_state_bytes``
         Maximum state bytes per group, a nominal count by formula (the saved
-        file and the memory are larger), at most 64 MiB. Default: the larger
-        of 256 KiB and the default forest's bytes at this width, so the
-        default forest always builds and one raised past it names its bytes;
-        the default forest of 40 trees of 256 points counts 0.58 MB at one
-        feature and 1.1 MB at four. Checked eagerly from ``n_trees``,
+        file and the memory are larger), at most the bank's
+        ``max_total_bytes``. Default: the larger of 256 KiB and the default
+        forest's bytes at this width, so the default forest always builds and
+        one raised past it names its bytes; the default forest of 40 trees of
+        256 points counts 0.58 MB at one feature and 1.1 MB at four. Checked
+        eagerly from ``n_trees``,
         ``tree_size`` and the shingled dimension
         ``len(features) * shingle_size``.
 

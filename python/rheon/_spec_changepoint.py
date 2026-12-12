@@ -219,11 +219,12 @@ def bocpd(
         ``covariance_type = "full"``, ``degrees_of_freedom_prior`` and
         ``robust_beta``.
     ``max_state_bytes``
-        The bytes a group's live runs may hold (default 262,144, ceiling
-        64 MiB), taken as a count of runs, ``⌊max_state_bytes /
-        run_bytes⌋`` (``8 (3 + 3d)`` a run under ``"diag"``): past it after
-        a row's prune and fold, the runs of least mass are dropped, never
-        the empty run and never the heaviest, the approximation
+        The bytes a group's live runs may hold (default 262,144, at most
+        the bank's ``max_total_bytes``), taken as a count of runs,
+        ``⌊max_state_bytes / run_bytes⌋`` (``8 (3 + 3d)`` a run under
+        ``"diag"``): past it after a row's prune and fold, the runs of least
+        mass are dropped, never the empty run and never the heaviest, the
+        approximation
         ``prune_below`` already is. A stream with no break spreads its mass
         over thousands of run lengths, so this holds the state where
         ``max_run`` alone would let a quiet stream pass it; nothing stops
@@ -331,7 +332,7 @@ def bocpd(
       below it or not finite;
     - a ``prune_below`` outside ``[0, 1)``, a ``max_run`` below 2, a
       ``warm_rows`` below 2 or beside both priors, and held rows past
-      256 MiB;
+      256 MiB, or past ``max_state_bytes`` where that is more;
     - a switch of a diagnostic that reads residuals;
 
     and, from a call that learns or predicts, ``ValueError`` for a
@@ -659,8 +660,9 @@ def corrchange(
     ``max_state_bytes``
         Under ``window_size``: the bytes a group's state may hold, since how
         many rows a span of the clock holds is the data's to say. Default 256
-        KB, at most 64 MiB. Past half of it the bank warns once; a row that
-        would pass it is not learned, and the bank refuses the run.
+        KB, at most the bank's ``max_total_bytes``. Past half of it the bank
+        warns once; a row that would pass it is not learned, and the bank
+        refuses the run.
     ``alpha``, ``alpha_adjust``
         The level, in ``(0, 1)`` (default 0.05), and, under ``"monitor"`` and
         ``"sequential"``, how it is spread over the pairs: ``"bonferroni"``,
@@ -822,7 +824,7 @@ def corrchange(
       ``window_rows`` below the kind's minimum, a ``window_size`` or
       ``monitor_span`` not above 0, and a ``monitor_span`` without
       ``window_size`` or beside ``monitor_rows``;
-    - a ``max_state_bytes`` without ``window_size``, of 0 or above 64 MiB;
+    - a ``max_state_bytes`` without ``window_size``, or of 0;
     - a parameter of another kind, and ``half_life`` or ``lam`` without
       ``scalar``;
     - under ``"sequential"`` without ``crit``, a share of ``alpha`` below

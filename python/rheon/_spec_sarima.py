@@ -129,7 +129,7 @@ def sarima(
         window turns over. After the start a target holds
         ``9 (n + 2 + n² + L (6 + 2k))`` bytes, ``n = k + p + q + P + Q``
         and ``L = max(p + sP, q + sQ, 1)``. Default 256 KB, ``262144``; at
-        most 64 MiB.
+        most the bank's ``max_total_bytes``.
 
     .. rubric:: Output
 

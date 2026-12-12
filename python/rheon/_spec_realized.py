@@ -107,7 +107,7 @@ def realized(
         of it raises a warning, once for the group, and the row that would
         take it past the cap stops the run with an error naming the group
         and the bytes. Without a window a group holds ``8 + 160 m`` bytes.
-        Default 256 KB, ``262144``; at most 64 MiB.
+        Default 256 KB, ``262144``; at most the bank's ``max_total_bytes``.
 
     .. rubric:: Output
 
@@ -156,8 +156,7 @@ def realized(
     the problem for a window beside a decay, ``window_rows`` of 0 or past
     ``max_state_bytes``, ``window_size`` not finite or not above 0, both
     windows, ``closed="both"`` without ``window_size``, ``lm_window_rows`` below
-    3, ``lm_alpha`` not in ``(0, 1)``, and a ``max_state_bytes`` of 0 or past
-    64 MiB.
+    3, ``lm_alpha`` not in ``(0, 1)``, and a ``max_state_bytes`` of 0.
 
     .. rubric:: The update
 

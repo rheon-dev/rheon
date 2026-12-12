@@ -105,7 +105,8 @@ impl Bank {
     ///
     /// # Errors
     ///
-    /// A cap that is not a number above 0.
+    /// A cap that is not a number above 0, or one below a group's cap a
+    /// spec gives ([`Self::check_caps_within`]).
     pub fn set_max_total_bytes(&mut self, cap: Option<f64>) -> Result<(), String> {
         if let Some(c) = cap
             && (c.is_nan() || c <= 0.0)
@@ -116,7 +117,44 @@ impl Bank {
                  GiB."
             ));
         }
+        self.check_caps_within(cap)?;
         self.total.cap = cap;
+        Ok(())
+    }
+
+    /// Every byte cap a spec gives a group -- `max_state_bytes`, at the spec
+    /// or in its model block, and `drift_options`' -- held to the bank's
+    /// `max_total_bytes` (`total`, 1 GiB where none is set, no bound under
+    /// `inf`): no group may hold more than every group together, so the
+    /// total is what bounds a group's cap, and raising it raises the most a
+    /// group's cap may be (the user, 2026-12-12; PLAN 700).
+    ///
+    /// # Errors
+    ///
+    /// The first spec whose cap is above the total, in the total's words.
+    pub(crate) fn check_caps_within(&self, total: Option<f64>) -> Result<(), String> {
+        for spec in &self.specs {
+            let caps = [
+                spec.max_state_bytes,
+                spec.model.model_max_state_bytes(),
+                spec.drift_options.as_ref().and_then(|d| d.max_state_bytes),
+            ];
+            let words = [
+                "max_state_bytes",
+                "max_state_bytes",
+                "drift_options' max_state_bytes",
+            ];
+            for (cap, what) in caps.into_iter().zip(words) {
+                if let Some(c) = cap {
+                    rheon_core::check_cap_within_total(
+                        &format!("bank: spec {:?}", spec.name),
+                        what,
+                        c,
+                        total,
+                    )?;
+                }
+            }
+        }
         Ok(())
     }
 
