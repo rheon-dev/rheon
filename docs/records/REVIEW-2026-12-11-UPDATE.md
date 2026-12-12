@@ -1,13 +1,15 @@
 <!-- kind: record -->
 # Update of the 2026-12-11 Review for the Commits After It (2026-12-12)
 
-*Scope:* The 29 commits `main` gained after the commit that [REVIEW-2026-12-11.md](REVIEW-2026-12-11.md) read and ran, from `47f0246` to `52bab89570` (2026-12-12). Two questions were put to them. What do they do to each of the review's 99 findings and 10 run items? And does the new code itself hold up when read and run the way the review read and ran the old? This record holds the answer to the second: 33 new findings in six areas. The answer to the first is a line under every finding of the review, and is summarised here. No code was changed.
+*Scope:* The 29 commits `main` gained after the commit that [REVIEW-2026-12-11.md](REVIEW-2026-12-11.md) read and ran, from `47f0246` to `52bab89570` (2026-12-12). Two questions were put to them. What do they do to each of the review's 99 findings and 10 run items? And does the new code itself hold up when read and run the way the review read and ran the old? This record holds the answer to the second: 33 new findings in six areas. The answer to the first is a line under every finding of the review, and is summarised here. No code was changed. While this record was being written `main` gained 26 more commits, to `2e11f39`. Those are outside the deep look: they were read against every finding, and nothing was built or run at them. That reading is the section [Main moved during the update](#main-moved-during-the-update).
 
 *Status:* As the reviewers wrote it on 2026-12-12. Nothing here has been acted on and no finding has been put to the owner.
 
 ## What was asked and what was done
 
 The owner asked for the review to be updated from a deep look at the commits made since it was completed. The review was completed against `47f0246`. "Since" was taken to mean every commit after that one up to the tip of `main` on 2026-12-12, `52bab89`. That is 29 commits, and it includes the nine that the review's first version listed as arrived during the review and not reviewed.
+
+**`main` moved again while this was written.** The owner asked on the morning of 2026-12-12, when the tip of `main` was `52bab89`. By the time these records were pushed `main` was at `2e11f39`, 26 commits further on. Everything in this record that was run, was run at `52bab89` or before. The 26 commits were then read against every finding, old and new, without a build: see [Main moved during the update](#main-moved-during-the-update). They have not had the deep look that the 29 had.
 
 **What the 29 commits are.** 64 Rust source files changed (7,098 lines added and 822 removed, tests inside those files included), nine Python files, 24 test files and 17 documents, beside about 900 files of fixtures and kept outputs. They fall into five themes:
 
@@ -71,6 +73,8 @@ The owner asked for the review to be updated from a deep look at the commits mad
 
 **What the commits got right** is under [What held when run](#what-held-when-run): no unannounced change in any output, the hard rules on every new option, and the memory saving.
 
+**After `52bab89`.** `main` gained 26 more commits while this record was written, to `2e11f39`. By reading only: none of the 145 filed findings is fixed there. Three of the review's findings on the trees are fixed in part ([TREE-06](REVIEW-2026-12-11.md#tree-06), [TREE-07](REVIEW-2026-12-11.md#tree-07), [TREE-09](REVIEW-2026-12-11.md#tree-09)), three findings had their cited code rewritten and hold in full, and the refusal of a saved state ([HSP-01](#hsp-01)) reads the same. The code that is new in those commits was not reviewed, and nothing was run. See [Main moved during the update](#main-moved-during-the-update).
+
 ## The new findings that matter most
 
 In the order a user would feel them. Every number is from a run of the built library.
@@ -131,13 +135,117 @@ Run by the sixth reviewer, on both builds or on the new one. The detail is in th
 
 ## Limits
 
+- **`main` moved again, and the last 26 commits were only read.** Everything said about `2e11f39` in [Main moved during the update](#main-moved-during-the-update) is from the text of the code. Nothing was built or run there, and the new code in those commits was not reviewed.
 - **One commit range, one day.** The reviewers had one pass at the new code. Each area's "Not reached" list is in the coverage record.
-- **The branch is behind `main`.** This branch is still cut from `ecf36f0`, 20 commits behind `52bab89`, and `main` was not merged into it, by the repository's rule for branches pushed from outside. So the tree this record sits in is older than the code it describes. A merge of `main` is the owner's to make or ask for.
+- **The branch is behind `main`.** This branch is still cut from `ecf36f0`, 20 commits behind `52bab89` and 46 behind `2e11f39`, and `main` was not merged into it, by the repository's rule for branches pushed from outside. So the tree this record sits in is older than the code it describes. A merge of `main` is the owner's to make or ask for.
 - **Timings are relative,** as in the review: a `dev-wheel` build on four shared cores under load.
 - **Whether a released state file is refused as HSP-01 describes was not run.** The states tried were written by a build of `main` at `47f0246`. The reviewers read the same check on the release's schema and found no loader that would take it, and that is by reading.
 - **Three of the 33 new findings were not run on the library** ([FAC-06](#fac-06), [MEM-02](#mem-02) and [MEM-03](#mem-03)); their "Checked" lines say read, derived or reproduced.
 - **No proposed fix was implemented.** Where a better answer could be tried from outside, on a numpy replica that was first matched to the library, the finding says so and gives the numbers.
 - **Severity is the reviewers' and the lead's judgment,** not the owner's.
+
+## Main moved during the update
+
+The deep look in this record stops at `52bab89`, the tip of `main` when the owner asked. While the record was being written `main` gained 26 more commits, to `2e11f39` (2026-12-12). They were given a narrower look, by reading only, and this section is the whole of it. The first version of the review did the same for the nine commits that arrived while it ran.
+
+**What was done.** The 99 findings and 10 run items of the review and the 36 findings filed for this record make 145. Four readers took a share each. For every one of the 145 a reader set the code the finding cites at `52bab89` beside the same code at `2e11f39`, and read the commits' diffs, the changelog and the plan around it. The lead then read again the code behind every verdict other than "untouched" and "moved", and ran a script over every `path:line` that the two records cite. The script, its output and its limits are in the [runs record](REVIEW-2026-12-11-RUNS.md#update-the-cited-lines-at-2e11f39).
+
+**What was not done.** Nothing was built and nothing was run at `2e11f39`: no finding's script, no comparison of builds, no test. The code that is new in these commits was not reviewed for defects of its own. So "holds" below means that the code a finding rests on reads the same, and "fixed in part" means that the code reads as fixed in part. No number was reproduced. `Cargo.lock` and `uv.lock` are the same at both commits, so a build at `2e11f39` would need no new package.
+
+**What the 26 commits are.** 21 commits and five merges. 122 Rust source files changed (7,444 lines added and 1,327 removed, tests inside those files included) and 39 Python files, among 268 files in all. By the plan's own entries:
+
+| Plan entry | What it does |
+|---|---|
+| 693 | `glm` can gate its predictions on the standard error of the linear predictor, and gains `max_error_inflation` and `emit_error_inflation` |
+| 694 | the Mondrian forests: the default `max_state_bytes` goes from 256 KiB to 64 MiB; a load under a cap below the forest's held bytes is refused; a one-time notice when a tree reaches its node budget; pruning by split time where a cap is set by hand |
+| 695 | the trees: `grace_period` and `nb_threshold` count Kish rows; a reliability-weighted variance in the regression leaf's scale; squared weights kept in the adaptive tree, the adaptive forest and the rule learner; a new tree layout in state schema 74 |
+| 696 | opt-in locally scaled conformal intervals on the regression tree's leaves |
+| 697 | an opt-in two-part prior for the classifier tree's naive Bayes leaf |
+| 700 | every memory cap is the caller's to raise: the fixed 64 MiB ceiling on a written `max_state_bytes` is removed, a group's cap is bounded by the run's `max_total_bytes` (1 GiB where none is set), and several count limits rise with a written cap |
+| 666 | `dot_aug` sums eight slopes an iteration |
+| 701 | a study of kriging is entered in the plan; no code |
+
+Beside these, the owner's delegation record of 2026-12-11 gained x86-64 timings of `horizon_span` and `smooth_span`. No code for the findings on their speed ([HSP-05](#hsp-05), [HSP-06](#hsp-06), [SSP-02](#ssp-02)) came with it. Entries 693 to 701 are not in this branch's copy of the plan, which is older, so they are written "plan entry N" here.
+
+### How the 145 stand at `2e11f39`, by reading
+
+| Verdict | Count | What it means |
+|---|---|---|
+| untouched | 76 | no place on the finding's "Where" or "At `52bab89`" line changed |
+| moved | 63 | a place the finding cites sits at other lines, with the same text |
+| changed | 3 | the cited code was rewritten, and the finding holds in full |
+| fixed in part | 3 | the commits address part of the finding |
+| fixed | 0 | |
+| cannot tell by reading | 0 | |
+
+The line for each of the 145, with its places at `2e11f39`, is in the [coverage record](REVIEW-2026-12-11-COVERAGE.md#update-the-26-commits-after-52bab89-read-against-the-findings). No finding is fixed. All 33 new findings of this record are untouched, moved, or changed and holding.
+
+### Three findings of the review are fixed in part
+
+All three are in the trees, and all three are by reading.
+
+**[TREE-07](REVIEW-2026-12-11.md#tree-07): `grace_period` counts raw weight while the bound counts Kish rows.** Under `merit_preprune=true`, the default, the split schedule now counts Kish rows as the bound does: `hoeffding_tree_classifier.rs:2235-2251` (`obs_kish_n`) and `hoeffding_tree_regressor.rs:875-890` (`kish_n(obs[0].total_w_w2())`), with `nb_threshold` at `hoeffding_tree_classifier.rs:1017-1023`. The adaptive tree, the adaptive forest of both kinds and the rule learner (`amrules.rs:551-561`) do the same. Under `merit_preprune=False` the schedule and the bound both read raw weight, so the two agree there as well. The builder text is rewritten to say so (`python/rheon/_spec_tree.py:106-108`, `:123-128`). What is left: `sgt.rs` has no diff, and its line `:671` still holds `grace_period` against the raw `n`.
+
+**[TREE-06](REVIEW-2026-12-11.md#tree-06): the HAT and ARF classifiers lack three rules.** One rule of the three is addressed, and that one not in full. The bound's row count now reads `kish_n(obs_tot, sum_slice(&leaf.w2))` under `merit_preprune` (`hat/classifier.rs:1326-1330`, `:1350`; `arf/classifier.rs:912-916`, `:936`). But a bootstrap draw of `k` is still carried as a frequency: `repeated_weights(weight, k)` returns `(k w, k w^2)` (`hoeffding_tree_classifier.rs:692`), so at unit weights the count is still the sum of the draws. The owner's delegation record says the other form was tried and made the comparisons with the reference worse. The other two rules read as before. A leaf is still switched off for good past a class share of 0.99 (`hat/classifier.rs:1301-1307`, `arf/classifier.rs:887-894`), and the Hellinger range is still `log2(classes)` (`hat/classifier.rs:1344-1349`, `arf/classifier.rs:930-935`).
+
+**[TREE-09](REVIEW-2026-12-11.md#tree-09): at the default cap the Mondrian forest's partition is fixed by roughly the first 90 rows.** The default case is addressed. The forests' default `max_state_bytes` is now 64 MiB (`amf.rs:80`, read at `amf/regressor.rs:164-166` and `amf/classifier.rs:99-101`). By the finding's own arithmetic a regression tree now fills after about 23,300 rows at 5 features, where it filled after about 91 (about 34,950 at 2 features and 14,980 at 10, against 136 and 58). The builder text now states the fill point, which the finding asked for. What is left is the mechanism. A tree at its budget still simply stops cutting (`let can_grow = self.nodes.len() + 2 <= max_nodes;`, `amf/regressor.rs:337`), so the partition is still fixed by the rows that arrive before the budget fills, and a run with a small written cap behaves as the finding describes. The splits with the smallest split times are kept only where a cap is set by hand (`prune_to`, reached through `try_set_state_cap`), not on the learning path, which is where the finding's better answer put it.
+
+### Three are changed, and hold in full
+
+- **[LIN-03](REVIEW-2026-12-11.md#lin-03) and [FAC-01](#fac-01)** cite the same clamp, and plan entry 700 rewrote it: `(2 * self.horizon()).min(rheon_core::MAX_LAG)` is now `self.horizon().saturating_mul(2).min(rheon_core::lag_most(self.state_cap_given()))` (`crates/rheon-polars/src/spec/diagnostics.rs:376-386`, `:393-403`). The rule of twice the horizon and the Bartlett weights are the same, so both findings hold as filed. Only the ceiling moved: it is no longer fixed at 2^20, and a written `max_state_bytes` lifts it.
+- **[SSP-09](#ssp-09)**, item 1: the docstring was wrapped again and its ceiling reworded, from "at most 67108864 (64 MiB)" to "at most the bank's `max_total_bytes`" (`python/rheon/_spec_kalman.py:251-259`). The sentence the item is about, "Only with `smooth_lag`.", is still there at `:258-259`.
+
+### The two High findings of this record at `2e11f39`
+
+- **[HSP-01](#hsp-01)** ([FAC-03](#fac-03) and [INV-01](#inv-01) are the same matter): the refusal reads the same. The check is at `crates/rheon-polars/src/stream.rs:1995-2012`, one line lower, and `spec/diagnostics_ext.rs:189-202`, two lines lower. `checks.rs`, `spec/horizon_span.rs` and `clock_kernel.rs` have no diff. The state schema is 74 at both commits (`crates/rheon-core/src/lib.rs:1348`). So a state saved at `47f0246` by a clocked spec with `embargo` and one of the three diagnostics would still be refused as damaged. That is by reading: no state was loaded at `2e11f39`.
+- **[HSP-03](#hsp-03)**: the cited code is one line lower in `stream.rs` and otherwise the same.
+
+[SSP-01](#ssp-01), the Medium finding that `hmm` under `smooth_span` writes values twice, also reads the same: the smoother's write path is ten lines lower in `hmm.rs`, whose changes are to its checks of a configuration.
+
+### Findings that also bear on the newest code
+
+Read, not reviewed and not run:
+
+- **[EWR-01](REVIEW-2026-12-11.md#ewr-01).** The new gate on `glm` reads the same in-sample form as the gate the finding is about (`crates/rheon-core/src/glm.rs:3407-3484`, `:3490-3510`). It is off unless asked for.
+- **[BANK-04](REVIEW-2026-12-11.md#bank-04).** A default that a saved state does not pin changed value (the forests' `max_state_bytes`, read again at load), and four new tree options are stored as `Option` without a canonical form (`crates/rheon-polars/src/spec/tree.rs:62`, `:67`, `:141`, `:145`).
+- **[MEM-01](#mem-01).** Plan entry 700 gives `max_total_bytes` a second job, the bound on one group's cap, in the same counted bytes the finding is about (`crates/rheon-polars/src/bank/total.rs:135`).
+- **[HSP-09](#hsp-09), [FAC-01](#fac-01) and [LIN-03](REVIEW-2026-12-11.md#lin-03).** The lag ceiling of 2^20 is now a default that a written cap lifts (`crates/rheon-core/src/ewlagcov.rs:72-105`), so the rows form can be asked for more lags.
+- **[TREE-06](REVIEW-2026-12-11.md#tree-06).** The new squared-weight sums sit beside the two rules that did not change.
+- **[GLM-04](REVIEW-2026-12-11.md#glm-04) and [RUN-06](REVIEW-2026-12-11.md#run-06).** Both give a cost that grows with the cap. A written cap above 64 MiB is now taken, so the largest conformal ring a caller can ask for went from about 2.8 million entries to about 44.7 million at the 1 GiB default total, and a waiting `garch` start can hold more rows.
+
+### Limits these commits moved
+
+The review looked for boundaries with a better answer from first principles. Plan entry 700 moved several boundaries the findings name. None of the findings is about a boundary that is now gone.
+
+| Limit | At `52bab89` | At `2e11f39` |
+|---|---|---|
+| a written `max_state_bytes` | at most 64 MiB | at most the run's `max_total_bytes`: 1 GiB where none is set, no bound under `inf` |
+| the forests' default `max_state_bytes` | 256 KiB | 64 MiB (`amf.rs:80`); every other model's default is still 256 KiB |
+| `hmm`'s state count | at most 2^10 | at most 2^28 (`hmm.rs:870`) |
+| `half_space_trees`' `height` | at most 16 | at most 58 (`hst.rs:79`) |
+| a lag in rows (`horizon_rows`, `ljung_box_lags`, `robust_se_lags`, `resid_autocorr_lag`, the AR lags) | at most 2^20 | 2^20 where no cap is written, else as many as the cap holds at eight bytes a lagged row (`ewlagcov.rs:86`) |
+
+### New code that was not reviewed
+
+- **`glm`'s gate and error inflation** (plan entry 693), with the new `Spec::has_linear_leverage` that now decides which models' breaks, tails, HC2 and influence outputs read a row's inflation.
+- **The forests' cap** (694): the refusal of a load past the cap, the notice, pruning by split time, and the new default.
+- **The trees' Kish schedule, reliability-weighted variance and squared weights** (695), with the loaders that read a tree state of schema 73.
+- **The locally scaled conformal intervals** (696) and **the two-part prior** (697).
+- **The cap arithmetic** (700): `group_cap_bound`, `check_cap_within_total`, `count_most`, `lag_most`, `Bank::check_caps_within`, and the removal of each model's own ceiling.
+- **`dot_aug`'s eight-slope loop** (666). The changelog says its results are the same bits as before; that was not checked.
+
+The places are listed in the coverage record.
+
+### Seen in passing, not judged
+
+- **Two doc comments still give the forests' default as 256 KB** (`crates/rheon-polars/src/spec/amf.rs:39`, `:68`).
+- **The changelog disagrees with itself on the state schema.** Its entries for plan entries 696 and 697 say the schema stays 73. Its entry for 695 and `docs/records/STATE-CONTINUATION.md` say the new tree layout is schema 74. The code says 74.
+- **A forest loaded under a cap below its held bytes is now refused, where it was pruned before.** The repository's rule 5 says a saved state always loads. The state-cap contract, in the header of `crates/rheon-polars/tests/state_cap_contract.rs`, says a state past the caller's cap is refused in the cap's own words. `docs/records/STATE-CONTINUATION.md` records no exception for this refusal, and the changelog says both forest kinds are unreleased. Whether the two texts agree is the owner's to say.
+- **DFBETAS is tested two ways.** `crates/rheon-polars/src/stream/chunk_out.rs:427` still tests `has_row_error_inflation()` where `crates/rheon-polars/src/bank/fields.rs:979` now tests `has_linear_leverage()`. The two differ for `glm`, which the spec check refuses for DFBETAS (`crates/rheon-polars/src/spec/diagnostics_ext.rs:23`), so it may never matter.
+
+### What a deep look at these 26 commits would take
+
+A third build, each finding's script run again under it, the three findings that read as fixed in part measured, and the new code listed above reviewed and run as the 29 commits' was. None of that is in this update.
 
 ## All new findings
 

@@ -1,9 +1,9 @@
 <!-- kind: record -->
 # Runs Behind the 2026-12-11 Review
 
-*Scope:* What was run on a built copy of `rheon` for [REVIEW-2026-12-11.md](REVIEW-2026-12-11.md), and what each run showed: the build, the lead's three checks with their scripts in full, and the five verifiers' reports, one section per finding run. From [Update of 2026-12-12](#update-of-2026-12-12) on, it holds the runs behind [REVIEW-2026-12-11-UPDATE.md](REVIEW-2026-12-11-UPDATE.md): a second build at `52bab89`, the lead's four checks with their scripts in full, the old build against the new one, the hard rules on the new options, the review's scripts run again under both builds, and each change's own claims put to the test.
+*Scope:* What was run on a built copy of `rheon` for [REVIEW-2026-12-11.md](REVIEW-2026-12-11.md), and what each run showed: the build, the lead's three checks with their scripts in full, and the five verifiers' reports, one section per finding run. From [Update of 2026-12-12](#update-of-2026-12-12) on, it holds the runs behind [REVIEW-2026-12-11-UPDATE.md](REVIEW-2026-12-11-UPDATE.md): a second build at `52bab89`, the lead's four checks with their scripts in full, the old build against the new one, the hard rules on the new options, the review's scripts run again under both builds, and each change's own claims put to the test. Its last section, [Update: the cited lines at `2e11f39`](#update-the-cited-lines-at-2e11f39), says that nothing was run on the library at the 26 commits after `52bab89`, and holds the one script that compared the cited lines.
 
-*Status:* As written on 2026-12-11; the sections from "Update of 2026-12-12" on were added on 2026-12-12, and nothing above them was changed but these two lines. The verifiers' sections are their own reports. Only their headings, anchors and file paths were changed to fit this record, so a verifier's "I" is that verifier. Nothing here has been acted on.
+*Status:* As written on 2026-12-11; the sections from "Update of 2026-12-12" on were added on 2026-12-12, and nothing above them was changed but these two lines; the last section was added later that day. The verifiers' sections are their own reports. Only their headings, anchors and file paths were changed to fit this record, so a verifier's "I" is that verifier. Nothing here has been acted on.
 
 ## The build and the machine
 
@@ -3525,3 +3525,185 @@ What the changelog, the plan and the code's own comments say the 29 commits do, 
 - 952 to 1,315 ns a row under a horizon in the rows form (breaks-factor entry): **could not
   test** as stated (another machine and profile); here +1.7 microseconds a row at
   `horizon_rows=5`, 0.57 to 0.60 times the rows a second.
+
+## Update: the cited lines at `2e11f39`
+
+This section was added after the rest of the update. `main` gained 26 commits, `52bab89` to `2e11f39`, while the update was being written. **Nothing was built and nothing was run on the library at `2e11f39`.** No finding's script was run there, and no number in this record or in the other three speaks for that commit. What was done is a reading, and it is in the update record under [Main moved during the update](REVIEW-2026-12-11-UPDATE.md#main-moved-during-the-update), with a line for every finding in the [coverage record](REVIEW-2026-12-11-COVERAGE.md#update-the-26-commits-after-52bab89-read-against-the-findings).
+
+The one thing that was run is a script over the two records' own citations, as a check on the readers. It reads git objects only.
+
+**What it does.** For each finding block of the review (whose line numbers are of `47f0246`) and of the update record (line numbers of `52bab89`), it takes every `path:line` and `path:line-line` in code spans, reads those lines at the commit they belong to, and looks for the same run of lines, word for word, in the same file at `52bab89` and at `2e11f39`. A range that is there at `52bab89` and not at `2e11f39` was changed by the 26 commits. The places on a finding's "At `52bab89`" line are read at `52bab89`.
+
+**Its limits.**
+
+- It sees only what a finding cites by line. Code a finding names by function, or describes without a place, is not compared.
+- A range that had already changed between `47f0246` and `52bab89` is not followed further, unless the finding's "At `52bab89`" line gives its new place.
+- It compares text. A comment wrapped again counts as changed, and it cannot say whether a finding still holds. That is the readers' judgment.
+- A bare file name is resolved to a path by the full paths in the same block, and failing that to the largest source file of that name. One citation was not resolved: PERF-06's place in a crate outside the repository.
+- Ranges longer than 400 lines are skipped.
+
+**What it printed,** run from the root of a clone holding this branch's second commit, as `python3 cited.py 2e11f39`. A range printed twice is cited both in the finding's own lines and on its "At `52bab89`" line.
+
+```text
+== main: 109 blocks, 660 cited ranges, 4 blocks with a range changed after 52bab89
+LIN-03 | diagnostics.rs:393-400; diagnostics.rs:393-400
+TREE-06 | classifier.rs:856-856; classifier.rs:1255-1255; classifier.rs:816-856; classifier.rs:1216-1255
+TREE-07 | hoeffding_tree_classifier.rs:2070-2072; hoeffding_tree_regressor.rs:58-58; hoeffding_tree_regressor.rs:697-697; _spec_tree.py:101-101; hoeffding_tree_classifier.rs:2070-2072; hoeffding_tree_regressor.rs:58-58; hoeffding_tree_regressor.rs:697-697; _spec_tree.py:101-101
+TREE-09 | regressor.rs:185-197; regressor.rs:185-197
+unresolved tokens: 1 in 1 blocks
+== update: 36 blocks, 152 cited ranges, 2 blocks with a range changed after 52bab89
+FAC-01 | diagnostics.rs:393-400
+SSP-09 | _spec_kalman.py:252-259
+unresolved tokens: 0 in 0 blocks
+```
+
+**Against the readers.** The six blocks it names are the six that the readers called "changed" or "fixed in part": [TREE-06](REVIEW-2026-12-11.md#tree-06), [TREE-07](REVIEW-2026-12-11.md#tree-07), [TREE-09](REVIEW-2026-12-11.md#tree-09) and [LIN-03](REVIEW-2026-12-11.md#lin-03) in the review, [FAC-01](REVIEW-2026-12-11-UPDATE.md#fac-01) and [SSP-09](REVIEW-2026-12-11-UPDATE.md#ssp-09) in the update. In the other 139 blocks, every cited range that is present at `52bab89` is present word for word at `2e11f39`, at the same lines or moved.
+
+`scratch/upd-moved/cited.py`:
+
+```python
+"""Which cited line ranges of the review's findings did the commits after 52bab89 change?
+
+For each finding block of the main record (line numbers of 47f0246) and of the update record
+(line numbers of 52bab89), take every `path:line` or `path:line-line` it cites, read those lines
+at the commit they belong to, and look for the same run of lines, verbatim, in the same file at
+52bab89 and at the newer main. A range that is present at 52bab89 and absent at the newer main
+was changed by the newer commits.
+"""
+import re, subprocess, sys, json, functools
+REPO = "."  # run from the root of a checkout that has all three commits
+OLD, MID, NEW = "47f0246", "52bab89", sys.argv[1]
+OUT2 = "docs/records/"  # the review's records, as on the review's branch
+
+def git(*a):
+    return subprocess.run(["git", "-C", REPO, *a], capture_output=True, text=True).stdout
+
+@functools.lru_cache(None)
+def tree(c):
+    return [l for l in git("ls-tree", "-r", "--name-only", c).split("\n") if l]
+
+@functools.lru_cache(None)
+def show(c, path):
+    r = subprocess.run(["git", "-C", REPO, "show", f"{c}:{path}"], capture_output=True, text=True)
+    return None if r.returncode else r.stdout.split("\n")
+
+def resolve(name, c, last):
+    """A cited name to a path at commit c. `last` is the last full path seen in the block."""
+    files = tree(c)
+    if name in files:
+        return name
+    cands = [f for f in files if f.endswith("/" + name)]
+    src = [f for f in cands if "/src/" in f or f.startswith("python/") or f.startswith("docs/")]
+    if len(src) == 1:
+        return src[0]
+    if len(cands) == 1:
+        return cands[0]
+    if HINT.get(name):
+        return HINT[name]
+    if last and last.endswith("/" + name):
+        return last
+    if src:
+        AMBIG.append((name, src))
+        # the largest source file of that name: the one a bare name most likely means
+        return max(src, key=lambda f: len(show(c, f) or []))
+    return None
+
+HINT = {}
+AMBIG = []
+
+def blocks(path):
+    cur, out = None, {}
+    for ln in open(path).read().split("\n"):
+        m = re.match(r"^###+ ([A-Z0-9]+-\d+)[:.]", ln)
+        if m:
+            cur = m.group(1); out[cur] = []
+        elif re.match(r"^#{2,6} ", ln) or ln.startswith("<a id="):
+            cur = None
+        if cur:
+            out[cur].append(ln)
+    return out
+
+def cites(lines, c):
+    text = "\n".join(lines)
+    last, res, unresolved = None, [], []
+    HINT.clear()
+    for m in re.finditer(r"`((?:crates|python|docs|scripts|tests)/[A-Za-z0-9_./-]+\.(?:rs|py|md|toml|pyi|yml))(?::[0-9-]+)?`", text):
+        HINT.setdefault(m.group(1).split("/")[-1], m.group(1))
+        parts = m.group(1).split("/")
+        if len(parts) >= 2:
+            HINT.setdefault("/".join(parts[-2:]), m.group(1))
+    for m in re.finditer(r"`([^`\n]+)`", text):
+        tok = m.group(1)
+        mm = re.match(r"^([A-Za-z0-9_./-]+\.(?:rs|py|md|toml|pyi|yml))?:(\d+(?:-\d+)?(?:,\d+(?:-\d+)?)*)$", tok)
+        if not mm:
+            m2 = re.match(r"^([A-Za-z0-9_./-]+\.(?:rs|py|md|toml|pyi|yml))$", tok)
+            if m2:
+                p = resolve(m2.group(1), c, last)
+                if p: last = p
+            continue
+        name = mm.group(1)
+        if name:
+            p = resolve(name, c, last)
+            if p is None:
+                unresolved.append(tok); continue
+            last = p
+        elif last is None:
+            unresolved.append(tok); continue
+        for part in mm.group(2).split(","):
+            a = int(part.split("-")[0]); b = int(part.split("-")[-1])
+            if b < a or b - a > 400:
+                continue
+            res.append((last, a, b))
+    return sorted(set(res)), unresolved
+
+def present(block, lines):
+    if lines is None:
+        return False
+    n = len(block)
+    first = block[0]
+    for i, l in enumerate(lines):
+        if l == first and lines[i:i + n] == block:
+            return i + 1
+    return False
+
+def run(record, base):
+    rows = {}
+    for fid, lines in blocks(record).items():
+        # the line the update added gives places at 52bab89, not at the block's own commit
+        # (a line "At `2e11f39`", added after this script first ran, is left out altogether)
+        at = [l for l in lines if l.startswith("- **At `52bab89`")]
+        lines = [l for l in lines if not l.startswith("- **At `")]
+        cs, unres = cites(lines, base)
+        cs = [(p, a, b, base) for (p, a, b) in cs]
+        if base != MID and at:
+            cs2, unres2 = cites(at, MID)
+            cs += [(p, a, b, MID) for (p, a, b) in cs2]
+            unres += unres2
+        hit = []
+        for (p, a, b, c) in cs:
+            src = show(c, p)
+            if src is None or b > len(src):
+                continue
+            blk = src[a - 1:b]
+            if not any(x.strip() for x in blk):
+                continue
+            at_mid = present(blk, show(MID, p)) if c != MID else a
+            at_new = present(blk, show(NEW, p))
+            if at_mid and not at_new:
+                hit.append((p, a, b, at_mid))
+        rows[fid] = {"cited": len(cs), "changed": hit, "unresolved": unres}
+    return rows
+
+if __name__ == "__main__":
+    res = {"main": run(OUT2 + "REVIEW-2026-12-11.md", OLD), "update": run(OUT2 + "REVIEW-2026-12-11-UPDATE.md", MID)}
+    if len(sys.argv) > 2:
+        json.dump(res, open(sys.argv[2], "w"), indent=1)
+    for k, rows in res.items():
+        tot = sum(r["cited"] for r in rows.values())
+        ch = {f: r for f, r in rows.items() if r["changed"]}
+        print(f"== {k}: {len(rows)} blocks, {tot} cited ranges, {len(ch)} blocks with a range changed after {MID}")
+        for f, r in ch.items():
+            print(f, "|", "; ".join(f"{p.split('/')[-1]}:{a}-{b}" + (f" (at {MID}: {m})" if m != a else "") for p, a, b, m in r["changed"]))
+        un = {f: r["unresolved"] for f, r in rows.items() if r["unresolved"]}
+        print("unresolved tokens:", sum(len(v) for v in un.values()), "in", len(un), "blocks")
+```

@@ -1,9 +1,9 @@
 <!-- kind: record -->
 # Coverage of the 2026-12-11 Review
 
-*Scope:* For each of the seventeen areas of [REVIEW-2026-12-11.md](REVIEW-2026-12-11.md): what was read and what was not reached, what was checked and found sound, and the leads that were not followed to an end. The runs that are cited here are in [REVIEW-2026-12-11-RUNS.md](REVIEW-2026-12-11-RUNS.md). From [Update of 2026-12-12](#update-of-2026-12-12) on, the same three lists for the six areas of [REVIEW-2026-12-11-UPDATE.md](REVIEW-2026-12-11-UPDATE.md), which reviews the 29 commits `main` gained after `47f0246`.
+*Scope:* For each of the seventeen areas of [REVIEW-2026-12-11.md](REVIEW-2026-12-11.md): what was read and what was not reached, what was checked and found sound, and the leads that were not followed to an end. The runs that are cited here are in [REVIEW-2026-12-11-RUNS.md](REVIEW-2026-12-11-RUNS.md). From [Update of 2026-12-12](#update-of-2026-12-12) on, the same three lists for the six areas of [REVIEW-2026-12-11-UPDATE.md](REVIEW-2026-12-11-UPDATE.md), which reviews the 29 commits `main` gained after `47f0246`. Its last section, [Update: the 26 commits after `52bab89`, read against the findings](#update-the-26-commits-after-52bab89-read-against-the-findings), holds the line for each finding at `2e11f39`, by reading only.
 
-*Status:* As the reviewers wrote it on 2026-12-11, at commit `47f0246` of `main`; the sections from "Update of 2026-12-12" on were added on 2026-12-12, at commit `52bab89`, and nothing above them was changed but these two lines. Nothing here has been acted on.
+*Status:* As the reviewers wrote it on 2026-12-11, at commit `47f0246` of `main`; the sections from "Update of 2026-12-12" on were added on 2026-12-12, at commit `52bab89`, and nothing above them was changed but these two lines. The last section was added later that day, for the 26 commits `main` gained after `52bab89`. Nothing here has been acted on.
 
 ## How to read this record
 
@@ -1962,3 +1962,214 @@ Run under both builds (Part A, C, D) or under the new build (Part B):
 - `kalman` with `emit_breaks` wrote its first `studentized` value near row 1,300 of the 2,400
   in the matrix frame under both builds, which is why its cross-build resumes at row 1,285
   match to the bit. Not looked into.
+
+## Update: the 26 commits after `52bab89`, read against the findings
+
+This section was added after the rest of the update. While the update was being written `main` gained 26 commits, from `52bab89` to `2e11f39`. They were read against the review's 99 findings and 10 run items and the update's 36 filed findings, 145 in all. Nothing was built or run at `2e11f39`. What the reading comes to is in the update record, under [Main moved during the update](REVIEW-2026-12-11-UPDATE.md#main-moved-during-the-update). This section holds the line for each of the 145, the new code that was seen and not reviewed, and what was not read.
+
+**How to read the tables.**
+
+- **Verdict.** "untouched": no place on the finding's "Where" line or its "At `52bab89`" line changed. "moved": such a place sits at other lines with the same text. "changed": the cited code was rewritten, and the cell says whether the finding holds. "fixed in part": the commits address part of the finding. No finding got "fixed" or "cannot tell by reading". "also bears on new code" marks a finding that says something about code that is new in these commits.
+- **Places** are at `2e11f39` unless a cell says "was". A short path is under `crates/rheon-core/src/` unless the cell gives it in full, as in the review.
+- **Confidence** is the reader's own, in the reader's words.
+- **Four readers wrote one table each,** so the wording differs a little from table to table. The lead read again the code behind every "changed" and "fixed in part", and the cited lines of all 145 were also compared by a script, which is in the [runs record](REVIEW-2026-12-11-RUNS.md#update-the-cited-lines-at-2e11f39).
+- **"plan entry N"** names an entry of the owner's plan at `2e11f39`. Entries 693 to 701 are not in this branch's older copy of the plan.
+
+Tally: 76 untouched, 63 moved, 3 changed, 3 fixed in part.
+
+### Trees, forests, bandits, anomalies and regimes: 22 findings
+
+TREE-01 to TREE-13, REG-01 to REG-06, CEN-01, RUN-09 and the update's MEM-03.
+
+| ID | Verdict | What the 26 commits did, with places at `2e11f39` | Confidence |
+|---|---|---|---|
+| [TREE-01](REVIEW-2026-12-11.md#tree-01) | moved | The `should` rule is the same text. `hoeffding_tree_classifier.rs:1906-1912` (was `:1755-1761`); same rule in `hat/classifier.rs:1353-1359` and `arf/classifier.rs:939-943`. Builder text unchanged: `_spec_tree.py:196` (was `:184`), pseudo-code `:321` (was `:280`). | high  |
+| [TREE-02](REVIEW-2026-12-11.md#tree-02) | untouched | `bandit.rs`, `spec/bandit.rs`, `_spec_bandit.py` changed only in the cap's ceiling wording and one condition at `bandit.rs:207`. `bandit.rs:524`, `:538` and `spec/bandit.rs:150` are at the same lines with the same text. | high  |
+| [TREE-03](REVIEW-2026-12-11.md#tree-03) | moved | Default `radius: 0.25` unchanged: `hoeffding_tree_regressor.rs:168` (was `:146`), `amrules.rs:175` (was `:170`); bucket `qo.rs:243` same place; builder `_spec_tree.py:397` (was `:354`), text `:456-464` (was `:408-416`). `sgt.rs` has no diff. | high  |
+| [TREE-04](REVIEW-2026-12-11.md#tree-04) | moved | Classifier range and bound `hoeffding_tree_classifier.rs:1890-1898` (was `:1724-1732`), `best_m > eps` at `:1910` (was `:1744`). Regressor `means_differ` at `hoeffding_tree_regressor.rs:497` (was `:371`), `chosen && differs` at `:966` (was `:777`). Same text. | high  |
+| [TREE-05](REVIEW-2026-12-11.md#tree-05) | moved | Cut grid `hoeffding_tree_classifier.rs:1687-1698` (was `:1524-1538`); same text. | high  |
+| [TREE-06](REVIEW-2026-12-11.md#tree-06) | fixed in part | HAT and ARF alike. Rule 1 (permanent deactivation past share 0.99): not changed, `hat/classifier.rs:1301-1307`, `arf/classifier.rs:887-894`. Rule 2 (Hellinger range `log2(classes)`): not changed, `hat/classifier.rs:1344-1349`, `arf/classifier.rs:930-935`. Rule 3 (bound's n): now Kish under `merit_preprune` (default true), `hat/classifier.rs:1326-1330`, `:1350`; `arf/classifier.rs:912-916`, `:936`. A bootstrap draw `k` is still counted as a frequency (`repeated_weights`, `hoeffding_tree_classifier.rs:692`), so at unit weights n is still the sum of draws. plan entry 695. | high  |
+| [TREE-07](REVIEW-2026-12-11.md#tree-07) | fixed in part | Classifier and regressor schedules read Kish under `merit_preprune` (default true): `hoeffding_tree_classifier.rs:2235-2251`, `hoeffding_tree_regressor.rs:875-890`. `nb_threshold` too (`hoeffding_tree_classifier.rs:1017-1023`). Also HAT, ARF (both kinds) and AMRules. Under `merit_preprune=False` both schedule and bound read raw weight. `sgt.rs:671` not changed (`sgt.rs` has no diff). Docs rewritten. plan entry 695. | high  |
+| [TREE-08](REVIEW-2026-12-11.md#tree-08) | moved | Score function same text, `hst.rs:472-509` (was `:467-504`); `_spec_anomaly.py:79-87` (was `:78-85`), `:144-149` (was `:142-147`); `docs/models/bandits-anomalies.md:85-88` same place. Nearby: `HST_MAX_HEIGHT` 16 to 58 at `hst.rs:79` (plan entry 700). | high  |
+| [TREE-09](REVIEW-2026-12-11.md#tree-09) | fixed in part | Default cap of both AMF kinds 262,144 to 67,108,864 bytes (`amf.rs:80`, read at `amf/regressor.rs:164-166`, `amf/classifier.rs:99-101`). By the finding's arithmetic a tree at `k = 5` now fills after about 23,300 rows, not about 90. Builder text and a how-to now state the node counts; a one-time notice when a tree first reaches its budget. Run-time rule is still first-come: `amf/regressor.rs:337` (was `:333`). Split-time pruning exists only in `try_set_state_cap`. A load under a cap below the held bytes is refused. plan entry 694, 700. | high  |
+| [TREE-10](REVIEW-2026-12-11.md#tree-10) | untouched | `bandit.rs:104` and the state the finding cites are at the same lines with the same text. | high  |
+| [TREE-11](REVIEW-2026-12-11.md#tree-11) | untouched | `ensemble/boosting.rs` has no diff. | high  |
+| [TREE-12](REVIEW-2026-12-11.md#tree-12) | untouched | `sgt.rs` has no diff; `sgt/classifier.rs` and `sgt/regressor.rs` changed in one doc comment on the cap. | high  |
+| [TREE-13](REVIEW-2026-12-11.md#tree-13) | moved | Per-row `vec![0.0; nc]` same text: `hat/classifier.rs:1411` (was `:1306`), `:1030-1031` (was `:948-949`). `ensemble/bagging.rs` has no diff. | high  |
+| [RUN-09](REVIEW-2026-12-11.md#run-09) | moved | Limits text `_spec_anomaly.py:79-87` (was `:78-85`); same words apart from the height bound's sentence. | medium  |
+| [MEM-03](REVIEW-2026-12-11-UPDATE.md#mem-03) | untouched | `tests/test_scaling.py` has no diff (cited `:204-246`, `:343-356`). | high  |
+| [CEN-01](REVIEW-2026-12-11.md#cen-01) | untouched | `spec/bandit.rs:150`, `:152` and `_spec_bandit.py:27` at the same lines with the same text. | high  |
+| [REG-01](REVIEW-2026-12-11.md#reg-01) | moved | Prior set once at `bocpd.rs:1532` (was `:1527`); `scatter`/`psin` at `:1032-1035` (was `:1027-1030`); `_spec_changepoint.py:515-523` (was `:514-522`). Only the warm-budget check changed (`bocpd.rs:687-707`, plan entry 700). | high  |
+| [REG-02](REVIEW-2026-12-11.md#reg-02) | moved | Defaults `spec.rs:3728-3729` and `:3736-3743` (were `:3718-3732`). `drift.rs`, `drift/` have no diff; `docs/DIAGNOSTICS.md` and `docs/how-to/detect-a-break.md` cited lines same place. | high  |
+| [REG-03](REVIEW-2026-12-11.md#reg-03) | moved | Same `spec.rs` shift as REG-02; `drift/kswin.rs`, `drift/cusum.rs` no diff. | high  |
+| [REG-04](REVIEW-2026-12-11.md#reg-04) | moved | `corrchange.rs` `scale_dof` at `:2020` (was `:2014`); `pair_alpha` `:815` and the `sup_inflation` call `:989` same place; `boundary.rs` no diff. | high  |
+| [REG-05](REVIEW-2026-12-11.md#reg-05) | moved | `cluster/gmm.rs` `identified` at `:1359` (was `:1365`); `reg_covar: 1e-6` at `:176` same place; `_spec_cluster.py:451` (was `:449`). Only the cap-refusal clause changed (`gmm.rs:239-246`). | high  |
+| [REG-06](REVIEW-2026-12-11.md#reg-06) | moved | `cluster/gmm.rs` `read_checked` `:747` (was `:753`), `SpdFactor::of(&m, k)` `:794` (was `:800`), `moments()` `:675` (was `:681`), `Scorer::all` `:494` (was `:500`). Same text. | high  |
+
+### GLMs, volatility, covariance, time series, time and the census: 33 findings
+
+GLM, VOL, COV, TS and TIME, with RUN-01, RUN-04, RUN-06, RUN-10 and CEN-02 to CEN-05.
+
+| ID | Verdict | What the 26 commits did, with places at `2e11f39` | Confidence |
+|---|---|---|---|
+| [GLM-01](REVIEW-2026-12-11.md#glm-01) | moved | Doc text only. `crates/rheon-core/src/ftrl.rs` is unchanged. Builder text `python/rheon/_spec.py:3265-3275` is now `:3283-3293`; `python/rheon/_spec_glm.py:440-447` is now `:442-449`; both identical. `glm.rs:43-49` unchanged. Not about glm's gate. | high  |
+| [GLM-02](REVIEW-2026-12-11.md#glm-02) | untouched | `crates/rheon-core/src/robust.rs:2514`, `:2655`, `:2714-2716`, `:2721-2722` same lines, same text (the file's one change is a doc comment at `:453`). `expectile.rs:48-51` same. Defaults `ridge=1e-6`, `standardize=False` unchanged. Not about glm's gate. | high  |
+| [GLM-03](REVIEW-2026-12-11.md#glm-03) | untouched | `crates/rheon-core/src/sgd.rs:2327-2333`, `:3749-3753` same (one doc comment changed at `:490`). `python/rheon/_spec_gradient.py:161-207`, `:681-694` same. Defaults unchanged. Not about glm's gate. | high  |
+| [GLM-04](REVIEW-2026-12-11.md#glm-04) | untouched | `conformal_variants.rs` and `clock.rs` unchanged; entry size 24 bytes (`conformal_variants.rs:68`) and default window 1000 rows (`:57`) unchanged. Nearby: `crates/rheon-polars/src/spec/conformal.rs:411` now takes any written cap above 0 (was: above 0 and at most 64 MiB), so the largest ring a caller can ask for rose from about 2.8 million entries to about 44.7 million at the 1 GiB default total. The scan is linear in that. The new `normalized_conformal.rs` does not copy the scan. Not about glm's gate. | high  |
+| [GLM-05](REVIEW-2026-12-11.md#glm-05) | untouched | (a) `conformal_variants.rs:30-36` unchanged. (b) `docs/records/ISOTONIC-DESIGN.md:154` and `:175` unchanged; `isotonic.rs:99` (`ISOTONIC_POINT_BYTES = 40`) unchanged. `isotonic.rs` lost only a conditional in an error message (see Detail note below the moved findings). Not about glm's gate. | high  |
+| [VOL-01](REVIEW-2026-12-11.md#vol-01) | moved | `fn bandwidth` moved from `crates/rheon-core/src/rcov.rs:1210-1233` to `:1268-1291`, text identical. The bandwidth's input did not change: still `self.dense.noise()` and `self.sparse.mean_rv()`, no noise correction. `:277-301` and `:379-382` (`iv_stride` default 20) same lines. Builder text `python/rheon/_spec_regimes.py:690-697` is now `:692-699`. All other changes in `rcov.rs` are plan entry 700 limits. | high  |
+| [VOL-02](REVIEW-2026-12-11.md#vol-02) | untouched | `garch/fit.rs`, `garch/series.rs`, `dcc/fit.rs` unchanged. Nearby: `garch.rs` lost `GARCH_STATE_BYTES_CEILING` and its refusal of a cap above 64 MiB. The changelog line cited under "On record" is now `CHANGELOG.md:4067` (was `:3873`). | high  |
+| [VOL-03](REVIEW-2026-12-11.md#vol-03) | untouched | `realized/series.rs`, `realized.rs` unchanged; `power_variation.rs:45` same. | high  |
+| [VOL-04](REVIEW-2026-12-11.md#vol-04) | untouched | No cited file changed. | high  |
+| [VOL-05](REVIEW-2026-12-11.md#vol-05) | untouched | No cited file changed. | high  |
+| [VOL-06](REVIEW-2026-12-11.md#vol-06) | untouched | No cited file changed. | high  |
+| [COV-01](REVIEW-2026-12-11.md#cov-01) | moved | Doc text only. `shrink.rs`, `ewcov.rs`, `ewclass.rs` unchanged. `python/rheon/_spec.py:3585-3597` is now `:3604-3616`; `:3799-3836` is now `:3818-3855`; both identical. | high  |
+| [COV-02](REVIEW-2026-12-11.md#cov-02) | untouched | `dependence.rs`, `dependence/mi.rs` unchanged; `crates/rheon-polars/src/spec/dependence.rs:112` same; `python/rheon/_spec_dependence.py:124-131` same. | high  |
+| [COV-03](REVIEW-2026-12-11.md#cov-03) | untouched | `python/rheon/corr.py` unchanged. | high  |
+| [COV-04](REVIEW-2026-12-11.md#cov-04) | moved | Doc text only. `ewcov.rs` unchanged. The `pca_every` text `python/rheon/_spec.py:3537-3545` is now `:3555-3563`, identical. `docs/models/covariance-and-moments.md:28` same. | high  |
+| [COV-05](REVIEW-2026-12-11.md#cov-05) | untouched | `dependence.rs:52-56`, `docs/records/DEPENDENCE-DESIGN.md:56`, `dependence/ranks.rs` unchanged. A supporting place, `python/rheon/_spec_dependence.py:268-273`, is now `:269-274` (identical). | high  |
+| [TS-01](REVIEW-2026-12-11.md#ts-01) | untouched | `kalman.rs`, `kalman/horizons.rs` unchanged; `python/rheon/_spec_kalman.py:71-79`, `:684-697` same lines, same text. | high  |
+| [TS-02](REVIEW-2026-12-11.md#ts-02) | moved | Doc text only. `crates/rheon-core/src/ar.rs:507-643` same lines, same text (criterion at `:590-604`). `vector_ar/fit.rs` unchanged. `python/rheon/_spec_ar.py:97-107` is now `:98-108`, identical. `_spec_vector_ar.py:27`, `:102` same. | high  |
+| [TS-03](REVIEW-2026-12-11.md#ts-03) | untouched | Cited files unchanged. | high  |
+| [TS-04](REVIEW-2026-12-11.md#ts-04) | untouched | Cited files unchanged. | high  |
+| [TS-05](REVIEW-2026-12-11.md#ts-05) | moved | The header line the finding quotes is still there: `crates/rheon-core/src/holt.rs:109`. The code moved from `holt/ets.rs:806-836` to `:790-820`, identical. The finding stands as filed. | high  |
+| [TIME-01](REVIEW-2026-12-11.md#time-01) | untouched | `window.rs`, `window_moments.rs` unchanged; no change to `WindowBudget` or `window_budget` anywhere in the diff; `docs/MODELS.md:211` same. | high  |
+| [TIME-02](REVIEW-2026-12-11.md#time-02) | untouched | `boundary.rs` unchanged; `corrchange.rs:984-990` same lines, same text. | high  |
+| [TIME-03](REVIEW-2026-12-11.md#time-03) | untouched | `health_ks.rs` unchanged; `docs/DIAGNOSTICS.md:600-606` same. | high  |
+| [TIME-04](REVIEW-2026-12-11.md#time-04) | untouched | `health_ks.rs` unchanged. | high  |
+| [RUN-01](REVIEW-2026-12-11.md#run-01) | untouched | `ewridge.rs` unchanged. | high  |
+| [RUN-04](REVIEW-2026-12-11.md#run-04) | moved | `crates/rheon-core/src/corrchange.rs:2014-2030` is now `:2020-2036` (`fn scale_dof` at `:2020`); `:2059-2122` is now `:2065-2128`; both identical. Six lines were added above by plan entry 700 (`ROW_FORM_BYTES`). | high  |
+| [RUN-06](REVIEW-2026-12-11.md#run-06) | untouched | `garch/series.rs`, `garch/fit.rs` unchanged; default cap 256 KiB unchanged. Nearby: a written cap above 64 MiB is now accepted (`garch.rs:621`), so a waiting start can hold more rows where the caller writes one. | high  |
+| [RUN-10](REVIEW-2026-12-11.md#run-10) | untouched | `kalman.rs` unchanged. | high  |
+| [CEN-02](REVIEW-2026-12-11.md#cen-02) | untouched | `python/rheon/_spec_krls.py:22` (`gamma: float \| None = None`) and its docstring at `:89`, `:95` same at both commits; `krls/kernel.rs` unchanged. | high  |
+| [CEN-03](REVIEW-2026-12-11.md#cen-03) | untouched | `python/rheon/corr.py` unchanged. | high  |
+| [CEN-04](REVIEW-2026-12-11.md#cen-04) | moved | `crates/rheon-polars/src/spec.rs:3777-3794` is now `:3787-3804`, identical. `stream/build.rs:404`, `:495` are now `:415`, `:506`. `python/rheon/_spec.py:1720-1724` is now `:1738-1742`; `:1739-1741` is now `:1757-1759`. `ewridge.rs:6117`, `stream/model_cfgs.rs:1858`, `:1966`, `spec/vector_ar.rs:165` same. | high  |
+| [CEN-05](REVIEW-2026-12-11.md#cen-05) | moved | One copy moved: `crates/rheon-core/src/cluster/gmm.rs:605` is now `:599`. No copy of a constant was added, removed or corrected. The added lines in `crates/` and `python/` hold no new literal of a mathematical constant outside test data (see Detail). | high  |
+
+### EW-ridge, the linear models, priors, the streaming layer, the bank, the data layer and performance: 40 findings
+
+EWR, LIN, GAP, STR, BANK, GAP2 and PERF, with three of the RUN items.
+
+| ID | Verdict | What the 26 commits did, with places at `2e11f39` | Confidence |
+|---|---|---|---|
+| [EWR-01](REVIEW-2026-12-11.md#ewr-01) | moved; also bears on new code | Default gate same text at `crates/rheon-polars/src/spec.rs:3708-3724` (was 3698-3714); own floor at `crates/rheon-polars/src/stream/build.rs:404-409` (was 393-398); `ewridge.rs` not changed. Defaults unchanged (square root of 2 for `ewridge`, `ar`, `vector_ar`, `hawkes`; infinity for the rest, `glm` included). New: `glm` now takes the gate on request and reads the same in-sample form, `crates/rheon-core/src/glm.rs:3407-3484` and `:3490-3510`. | high for the places; medium for the new-code note  |
+| [EWR-02](REVIEW-2026-12-11.md#ewr-02) | moved | Default ridge literal still `1e-6`: `stream/build.rs:387` (was 376), `stream.rs:155` (was 154); docstring same text at `python/rheon/_spec.py:1580-1585`, `:1630-1638`, `:2211-2214` (were 1562-1567, 1612-1620, 2193-2196); the warning inside `if plan.want_coef` at `stream.rs:5524-5611` (was 5523-5610). `ewridge.rs:3390` not changed. | high  |
+| [EWR-03](REVIEW-2026-12-11.md#ewr-03) | moved | Jitter ladder not touched: `crates/rheon-core/src/solve.rs:31`, `:290-298`, `:306`, `:317-319`, `:337-345` are the same lines with the same text. The file's +56/-5 lines are all in `dot_aug` (from `:2685`) and its tests (about `:3330-3368`). Docstring same text at `_spec.py:2145-2169` (was 2127-2151). `ewridge.rs:2918-2951` not changed. | high  |
+| [EWR-04](REVIEW-2026-12-11.md#ewr-04) | moved | Own floor same text at `stream/build.rs:404-409` (was 393-398); `ewridge.rs` not changed; `tests/test_weight_scale.py:1-60` same text (the file's change is lower, tree entries of its exceptions list). The trees' raw-weight counts were changed in these commits (plan entry 695); `ewridge`'s were not. | high  |
+| [EWR-05](REVIEW-2026-12-11.md#ewr-05) | moved | Docstring sentence same text at `_spec.py:1871-1872` (was 1853-1854); `ewridge/evidence.rs` not changed. | high  |
+| [LIN-01](REVIEW-2026-12-11.md#lin-01) | untouched | `qp.rs`, `ewridge/bounded.rs`, `gramfit/qp.rs` not changed. | high  |
+| [LIN-02](REVIEW-2026-12-11.md#lin-02) | untouched | `sandwich.rs` not changed; `docs/DIAGNOSTICS.md:422` and `:440` are the same lines with the same text. The script's flag is line 436, another bullet of the same section, where only the cap's wording changed (see Detail). | high  |
+| [LIN-03](REVIEW-2026-12-11.md#lin-03) | changed | `nw_lags` and `horizon` now clamp to `rheon_core::lag_most(self.state_cap_given())` instead of `rheon_core::MAX_LAG`: `crates/rheon-polars/src/spec/diagnostics.rs:376-386` and `:393-403`. The `2h` rule, the 64-lag cap for a horizon read from `embargo` and the Bartlett weight (`sandwich.rs:1358`, file not changed) are as they were, so the finding holds in full. The measurement comment moved to `:645-648` (was 644-646). | high  |
+| [LIN-04](REVIEW-2026-12-11.md#lin-04) | untouched | `gramfit/cd.rs`, `lasso.rs` not changed. | high  |
+| [LIN-05](REVIEW-2026-12-11.md#lin-05) | untouched | `gramfit/cd.rs`, `lasso.rs` not changed. | high  |
+| [LIN-06](REVIEW-2026-12-11.md#lin-06) | moved | `rls.rs` not changed; the stream's call same text at `stream.rs:4423-4426` (was 4422-4425). Nearby: the DFBETAS field is now gated on `has_linear_leverage()` instead of `has_row_error_inflation()` at `crates/rheon-polars/src/bank/fields.rs:979`; `rls` is true under both. | high  |
+| [LIN-07](REVIEW-2026-12-11.md#lin-07) | untouched | `qp.rs` not changed. | high  |
+| [STR-01](REVIEW-2026-12-11.md#str-01) | moved | Same text at `stream.rs:5111-5123` (was 5110-5122); `spec.rs:306-308`, `bank/assembly.rs:476-500` and `docs/DIAGNOSTICS.md:636-640` same lines, same text. | high  |
+| [STR-02](REVIEW-2026-12-11.md#str-02) | moved | `average_eta_or_default` same text at `spec.rs:3766-3768` (was 3756-3758); default still 1. `docs/DIAGNOSTICS.md:638` same. | high  |
+| [STR-03](REVIEW-2026-12-11.md#str-03) | moved | Same text at `stream.rs:588-597` (was 587-596); `bank/assembly.rs` not changed. | high  |
+| [STR-04](REVIEW-2026-12-11.md#str-04) | moved | Same text at `stream.rs:5086-5123` (was 5085-5122); `stream/model_cfgs.rs`, `checks.rs`, `breaks.rs` not changed. | high  |
+| [STR-05](REVIEW-2026-12-11.md#str-05) | untouched | `checks.rs`, `specification.rs` not changed; `docs/DIAGNOSTICS.md:113`, `:528-530` same lines, same text. | high  |
+| [BANK-01](REVIEW-2026-12-11.md#bank-01) | untouched | `bank.rs`, `pool.rs`, `spec/kind.rs` not changed. | high  |
+| [BANK-02](REVIEW-2026-12-11.md#bank-02) | untouched | `python/rheon/gram.py`, `rheon-polars/src/gramfit.rs`, `rheon-core/src/gramfit/merge.rs` not changed. | high  |
+| [BANK-03](REVIEW-2026-12-11.md#bank-03) | moved | Default chunk still 100,000: `crates/rheon-polars/src/runner.rs:433` (same line); the Python read of it same text at `python/rheon/polars/_bank.py:1963` (was 1957); the how-to not changed. `max_total_bytes` gained a second meaning (it now also bounds each group's `max_state_bytes`, `runner.rs:641-643`) but still counts state, not rows in flight. | high  |
+| [BANK-04](REVIEW-2026-12-11.md#bank-04) | moved; also bears on new code | `fill_defaults` same text at `spec.rs:3224-3251` (was 3214-3241), the defaults block at `:3684-3759` (was 3674-3749); literals at `stream.rs:155`, `stream/build.rs:387`; `bank.rs:5173-5239`, `stream/model_cfgs.rs:180`, `:191`, `defaults.rs` not changed. New: a default the state does not pin changed value (AMF `max_state_bytes` where none is given: 256 KiB to 64 MiB, `crates/rheon-core/src/amf.rs:80`), and four new options are stored as `Option` and not made canonical (`crates/rheon-polars/src/spec/tree.rs:62`, `:67`, `:141`, `:145`). | high for the places; medium for the new-code note (read, not run)  |
+| [BANK-05](REVIEW-2026-12-11.md#bank-05) | untouched | `bank.rs`, `bank/groups.rs` not changed. | high  |
+| [GAP-01](REVIEW-2026-12-11.md#gap-01) | moved | Docstring same text at `_spec.py:1698-1714` (was 1680-1696); `bank/prior.rs`, `stream/held_rows.rs` not changed. | high  |
+| [GAP-02](REVIEW-2026-12-11.md#gap-02) | untouched | `ewridge/settle.rs`, `ewridge/prior.rs`, `docs/records/TIME-RULES.md` not changed. | high  |
+| [GAP-03](REVIEW-2026-12-11.md#gap-03) | untouched | `bank/prior.rs` not changed. | high  |
+| [GAP2-01](REVIEW-2026-12-11.md#gap2-01) | untouched | `defaults.rs`, `constraint.rs`, `python/rheon/polars/_check.py`, `crates/rheon-py/src/lib.rs` not changed. | high  |
+| [GAP2-02](REVIEW-2026-12-11.md#gap2-02) | untouched | `crates/rheon-py/src/lib.rs` not changed; the binding crate changed only in `gw_metrics.rs` (one new constructor argument); `check_signals` still appears 0 times in `crates/rheon-py`. | high  |
+| [GAP2-03](REVIEW-2026-12-11.md#gap2-03) | moved | `write_frames` path same text at `runner.rs:2249-2255` (was 2246-2252) and `:1084-1181` (was 1081-1178); docstring same text at `_bank.py:4643` (was 4637); `bank.rs`, `atomic.rs`, `checkpoint.rs`, the explanation page not changed. | high  |
+| [GAP2-04](REVIEW-2026-12-11.md#gap2-04) | moved | `check_lookahead` same text at `_bank.py:630` (was 624); `crates/rheon-py/src/lib.rs` not changed; `stream.py` and `_bank.py` changed in docstrings only. None of the table's rows was addressed. Nearby wording of two byte-cap refusals changed (see Detail). | high  |
+| [GAP2-05](REVIEW-2026-12-11.md#gap2-05) | moved | None of the table's rows was addressed: `arrow.rs`, `kalman.rs`, `docs/OUTPUTS.md:37` not changed. The `ew_cov` floor text is at `_spec.py:3654-3658` (3635-3639 at `52bab89`; the review's 3629-3633 is its `47f0246` place). The library's own limits changed value under plan entry 700 (see Detail). | high for the rows; low on whether the wider limits add rows  |
+| [GAP2-06](REVIEW-2026-12-11.md#gap2-06) | untouched | `python/rheon/polars/stream.py:1952-2218` same lines, same text; the how-to not changed. | high  |
+| [PERF-01](REVIEW-2026-12-11.md#perf-01) | moved | `DEFAULT_SOLVE_SHARE` still `LN_2 / 50.0`, now `crates/rheon-core/src/lib.rs:1354` (was 1353); the expectile's use at `expectile.rs:2336` (was 2344); `ewridge.rs:6123`, `robust.rs:3319`, `lasso.rs:2085`, `glm/cadence.rs:405` same lines. | high  |
+| [PERF-02](REVIEW-2026-12-11.md#perf-02) | untouched | `gaps.rs`, `ewcov.rs` not changed. | high  |
+| [PERF-03](REVIEW-2026-12-11.md#perf-03) | untouched | `ewridge.rs`, `ewcov/held.rs` not changed. | high  |
+| [PERF-04](REVIEW-2026-12-11.md#perf-04) | moved | `inst.decay.factor(d_clock)` at `stream.rs:5051` (was 5050); `checks.rs`, `ewridge.rs`, `clock.rs` not changed. | high  |
+| [PERF-05](REVIEW-2026-12-11.md#perf-05) | untouched | `budgets.toml`, `crates/rheon-bench/src/lib.rs`, `docs/PERFORMANCE.md` not changed: no budget case was added, so no budget now covers a path the finding names. The new timing records and `crates/rheon-core/src/budget.rs` are something else (see the note under Detail). | high  |
+| [PERF-06](REVIEW-2026-12-11.md#perf-06) | untouched | `Cargo.toml`, `Cargo.lock`, `crates/rheon-core/Cargo.toml`, `pool.rs` not changed. The cited `private-gemm-x86` source is an outside crate, not in the repository. | high  |
+| [RUN-02](REVIEW-2026-12-11.md#run-02) | untouched | `ewridge.rs` not changed. | high  |
+| [RUN-03](REVIEW-2026-12-11.md#run-03) | moved | Message same text at `stream.rs:5601-5608` (was 5600-5607); `ewridge.rs:3923-3925` not changed. | high  |
+| [RUN-05](REVIEW-2026-12-11.md#run-05) | moved | Same text at `stream.rs:5559-5567` (was 5558-5566) and `:831-843` (was 830-842). | high  |
+
+### The update's findings, the Python statistics and the windows: 50 findings
+
+HSP, BRK, FAC, SSP, INV, MEM-01 and MEM-02 of the update, with PY-01 to PY-10, WIN-01 to WIN-03 and two of the RUN items.
+
+| ID | Verdict | What the 26 commits did, with places at `2e11f39` | Confidence |
+|---|---|---|---|
+| [HSP-01](REVIEW-2026-12-11-UPDATE.md#hsp-01) | moved | The refusal is still there by reading. `crates/rheon-polars/src/stream.rs:1995-2012` (was 1994-2011; one `use` line added above), `crates/rheon-polars/src/spec/diagnostics_ext.rs:189-202` (was 187-200), both identical in text. `checks.rs:543-585` and `spec/horizon_span.rs:38-46`: files not changed. No load branch, no fixture and no record entry for a clocked spec with an embargo was added. | high  |
+| [HSP-02](REVIEW-2026-12-11-UPDATE.md#hsp-02) | untouched | `stream/counter.rs`, `checks.rs`, `bank/cap_prepass.rs`, `bank.rs` not changed. Nearby: plan entry 700 removed the 64 MiB ceiling on `max_state_bytes` (`bank/refusals.rs`, `spec/counter.rs`); the order of refusal against learning is as it was. | high  |
+| [HSP-03](REVIEW-2026-12-11-UPDATE.md#hsp-03) | moved | `stream.rs:4138-4148` (was 4137-4147) and `stream.rs:5426` (was 5425), identical. `checks.rs`, `clock_kernel.rs`, `clock.rs`, `stream/label_delay.rs` not changed. | high  |
+| [HSP-04](REVIEW-2026-12-11-UPDATE.md#hsp-04) | untouched | `clock_kernel.rs`, `spec/horizon_span.rs` not changed; `docs/DIAGNOSTICS.md` changed only in the wording of caps on other lines. | high  |
+| [HSP-05](REVIEW-2026-12-11-UPDATE.md#hsp-05) | moved | `stream/state_cap.rs:441-460` (was 427-446), identical; 14 lines were added above it for a forest notice. `checks.rs:1096-1105`, `bank/cap_prepass.rs`, `horizon_span.rs:117-124` not changed. The default `max_state_bytes` of 262,144 is unchanged for these specs. | high  |
+| [HSP-06](REVIEW-2026-12-11-UPDATE.md#hsp-06) | untouched | `clock_kernel.rs` not changed. | high  |
+| [HSP-07](REVIEW-2026-12-11-UPDATE.md#hsp-07) | untouched | `spec/horizon_span.rs` and `clock_kernel.rs` not changed. Nearby: the rows form's `nw_lags` now uses `saturating_mul(2)` (`spec/diagnostics.rs:393-403`); that is not the clock form the finding names. | high  |
+| [HSP-08](REVIEW-2026-12-11-UPDATE.md#hsp-08) | untouched | Cited files not changed; the rows form's `L = 2 * horizon` is unchanged in value (see FAC-01). | high  |
+| [HSP-09](REVIEW-2026-12-11-UPDATE.md#hsp-09) | untouched; also bears on new code | `sandwich.rs` not changed. Nearby: the lag ceiling of 2^20 is now a default that a written `max_state_bytes` lifts (`rheon_core::lag_most`, `crates/rheon-core/src/ewlagcov.rs:66-97`), so the rows form may now be asked for more lags, each still one `d x d` matrix. | medium  |
+| [BRK-01](REVIEW-2026-12-11-UPDATE.md#brk-01) | untouched | `breaks.rs`, `breaks/*.rs` not changed; `docs/DIAGNOSTICS.md:38`, `:275`, `:373` and `docs/how-to/detect-a-break.md:20` identical at the same lines. | high  |
+| [BRK-02](REVIEW-2026-12-11-UPDATE.md#brk-02) | untouched | `breaks/pit.rs`, `breaks/read.rs` not changed. | high  |
+| [BRK-03](REVIEW-2026-12-11-UPDATE.md#brk-03) | untouched | `breaks/*.rs`, `special*.rs` not changed. | high  |
+| [BRK-04](REVIEW-2026-12-11-UPDATE.md#brk-04) | untouched | `breaks/pit.rs` not changed. | high  |
+| [BRK-05](REVIEW-2026-12-11-UPDATE.md#brk-05) | untouched | `special*.rs`, `breaks/pit.rs` not changed. | high  |
+| [FAC-01](REVIEW-2026-12-11-UPDATE.md#fac-01) | changed; also bears on new code | The cited `nw_lags` was rewritten at `spec/diagnostics.rs:393-403` (was 393-400): `(2 * self.horizon()).min(MAX_LAG)` became `self.horizon().saturating_mul(2).min(lag_most(self.state_cap_given()))`. `L = 2 * horizon` is the same; only the ceiling moved from a fixed 2^20 to one a written cap lifts. `breaks/factor.rs` (Bartlett weights, `f = ratio / phi`) not changed; `CHANGELOG.md:59`, `:68`, `docs/DIAGNOSTICS.md:471`, `:509` identical. The finding holds in full. | high  |
+| [FAC-02](REVIEW-2026-12-11-UPDATE.md#fac-02) | untouched | `breaks/factor.rs`, `breaks/read.rs` not changed; `CHANGELOG.md:74-75` identical. | high  |
+| [FAC-03](REVIEW-2026-12-11-UPDATE.md#fac-03) | moved | Same matter as HSP-01, same verdict: the refusal is still there by reading. `stream.rs:1998-2012` (was 1997-2011); `CHANGELOG.md:243-270` (was 213-240; a plan entry 700 entry was inserted above), `CHANGELOG.md:120-125` same lines; `bank.rs`, `checks.rs` not changed. | high  |
+| [FAC-04](REVIEW-2026-12-11-UPDATE.md#fac-04) | untouched | `breaks/factor.rs` not changed; `CHANGELOG.md:58-59`, `docs/DIAGNOSTICS.md:465-471` identical. | high  |
+| [FAC-05](REVIEW-2026-12-11-UPDATE.md#fac-05) | untouched | `breaks/factor.rs` not changed. | high  |
+| [FAC-06](REVIEW-2026-12-11-UPDATE.md#fac-06) | untouched | `breaks/read.rs`, `breaks/factor.rs`, `special*.rs` not changed. | high  |
+| [FAC-07](REVIEW-2026-12-11-UPDATE.md#fac-07) | moved | Item 4's docstring is at `python/rheon/spec.py:1288-1296` (was 1277-1285), identical; the other four items' places (`CHANGELOG.md:55`, `:68`, `:82-83`, `docs/DIAGNOSTICS.md:289`, `breaks/factor.rs`) are at the same lines. | high  |
+| [SSP-01](REVIEW-2026-12-11-UPDATE.md#ssp-01) | moved | The smoother's write path did not change. `stream.rs:4192-4207`, `:4810-4820`, `:5675-5679` (each +1); `crates/rheon-core/src/hmm.rs:2821-2825` (was 2811-2815), identical. `hmm/smooth.rs`, `stream/span_smooth.rs` not changed. The 58 added and 39 removed lines of `hmm.rs` are in the configuration checks and their tests. | high  |
+| [SSP-02](REVIEW-2026-12-11-UPDATE.md#ssp-02) | untouched | `kalman/smooth/span.rs`, `hmm/smooth.rs` not changed. Nearby: the 64 MiB ceiling on the smoother's cap is gone (`spec/smooth.rs`), so the open observations a row walks are no longer bounded at 64 MiB. | high  |
+| [SSP-03](REVIEW-2026-12-11-UPDATE.md#ssp-03) | moved | `stream.rs:4110-4112` (was 4109-4111), identical; `bank/smoothed.rs` not changed. | high  |
+| [SSP-04](REVIEW-2026-12-11-UPDATE.md#ssp-04) | moved | `hmm.rs:2801-2807` (was 2791-2797), `stream.rs:4032` (was 4031), `stream.rs:4526-4528` (was 4525-4527), identical; `kalman/smooth/span.rs`, `clock.rs` not changed. | high  |
+| [SSP-05](REVIEW-2026-12-11-UPDATE.md#ssp-05) | untouched | `docs/how-to/choose-a-kalman-drift-speed.md`, `kalman.rs` not changed. | high  |
+| [SSP-06](REVIEW-2026-12-11-UPDATE.md#ssp-06) | moved | `stream/state_cap.rs:441-460` (was 427-446), identical; `bank/cap_prepass.rs` not changed. | high  |
+| [SSP-07](REVIEW-2026-12-11-UPDATE.md#ssp-07) | untouched | `stream/span_smooth.rs` not changed; `docs/OUTPUTS.md:271` identical. | high  |
+| [SSP-08](REVIEW-2026-12-11-UPDATE.md#ssp-08) | moved | `hmm.rs:2740-2776` (was 2730-2766), identical; `kalman/smooth/span.rs:227-237` not changed; `python/rheon/_spec_kalman.py:220-237` identical at the same lines. | high  |
+| [SSP-09](REVIEW-2026-12-11-UPDATE.md#ssp-09) | changed | Item 1 only. The `max_state_bytes` paragraph of the kalman docstring was re-wrapped at `python/rheon/_spec_kalman.py:251-259`: "at most 67108864 (64 MiB)" became "at most the bank's ``max_total_bytes``"; the sentence the finding rests on, "Only with ``smooth_lag``.", is still there at `:258-259`. The refusal it is set against is identical at `spec/smooth.rs:212-214` (was 215-217). Items 2 to 5: places unchanged. | high  |
+| [MEM-01](REVIEW-2026-12-11-UPDATE.md#mem-01) | moved; also bears on new code | What it describes did not change. `bank/total.rs:66-76` same lines; the "1.1 to 2.2 times it" docstring is at `python/rheon/polars/_bank.py:491-496` (was 485-490), identical; `docs/how-to/bound-memory.md:141-142`, `:153` same, `:219` now `:268`; `CHANGELOG.md:455` now `:606`. plan entry 700 gives `max_total_bytes` a second job, bounding each group's cap, in the same counted bytes (`bank/total.rs:135`). | high  |
+| [MEM-02](REVIEW-2026-12-11-UPDATE.md#mem-02) | untouched | `budgets.toml`, `scripts/budgets.py` have no diff. | high  |
+| [INV-01](REVIEW-2026-12-11-UPDATE.md#inv-01) | moved | Same matter as HSP-01, same verdict: the refusal is still there by reading, at `stream.rs:1997-2012` (was 1996-2011). | high  |
+| [INV-02](REVIEW-2026-12-11-UPDATE.md#inv-02) | moved | The notice is at `stream/state_cap.rs:343-353` (was 329-339) and the refusal's words at `bank/refusals.rs:243-251` (was 258-266), both identical. Nearby: the ceiling branches of the same two message functions were removed. | high  |
+| [INV-03](REVIEW-2026-12-11-UPDATE.md#inv-03) | moved | Same matter as SSP-01, same verdict. `hmm.rs:2809` (was 2799), identical; `stream/span_smooth.rs:41-47` not changed. | high  |
+| [PY-01](REVIEW-2026-12-11.md#py-01) | moved | The defaults did not change: `lags: int = 0`, `instrument_lags: int = 1`, `horizon: int = 1` at `python/rheon/polars/_eval_compare.py:586-588` (was 561-563); the `lags` text at `:620-635` (was 594-609); the chi-square reading at `:859` (was 819); `crates/rheon-core/src/gw_metrics.rs:300-350` (was 297-347). All identical. New beside it: `giacomini_white(max_state_bytes=None)`. | high  |
+| [PY-02](REVIEW-2026-12-11.md#py-02) | moved | The reference laws and critical values did not change. `_eval_compare.py:278-341` (was 256-319), `:322` (was 300), `:859` (was 819); `python/rheon/polars/eval.py:4361-4405`, `:5099-5101`, `:5147-5171`, `:5182-5197`, `:5645-5647` (each +1). All identical. | high  |
+| [PY-03](REVIEW-2026-12-11.md#py-03) | moved | `eval.py:4241-4276` (was 4240-4275), `:2017-2141` (was 2016-2140), `:2106-2121` (was 2105-2120); `:844-1062` same lines. All identical; one docstring line was added at `eval.py:1684-1688`. | high  |
+| [PY-04](REVIEW-2026-12-11.md#py-04) | untouched | `eval.py:1508-1509`, `:1569-1572` same lines; `_eval_intervals.py` not changed. | high  |
+| [PY-05](REVIEW-2026-12-11.md#py-05) | untouched | `python/rheon/corr.py` not changed. | high  |
+| [PY-06](REVIEW-2026-12-11.md#py-06) | untouched | `python/rheon/corr.py` not changed. | high  |
+| [PY-07](REVIEW-2026-12-11.md#py-07) | untouched | `python/rheon/gram.py` not changed. | high  |
+| [PY-08](REVIEW-2026-12-11.md#py-08) | moved | `eval.py:4942-4945` (was 4941-4944), `_eval_compare.py:344-351` (was 322-329), identical. | high  |
+| [PY-09](REVIEW-2026-12-11.md#py-09) | moved | `_eval_compare.py:979-997` (was 939-957), `:1051-1088` (was 1011-1048), identical. | high  |
+| [PY-10](REVIEW-2026-12-11.md#py-10) | untouched | `python/rheon/polars/sim.py` not changed. | high  |
+| [WIN-01](REVIEW-2026-12-11.md#win-01) | moved | `crates/rheon-polars/src/windows/profile.rs:497-511` (was 500-514), identical; a ceiling constant was removed above it. `python/rheon/polars/ops.py:990`, `:1125-1137`, `crates/rheon-core/src/stats.rs:394-456`, `docs/WINDOWS.md:229-235` same lines. | high  |
+| [WIN-02](REVIEW-2026-12-11.md#win-02) | untouched | `ops.py:266-283`, `:2064-2066`, `:2160-2175`, `windows.rs:99-151`, `docs/WINDOWS.md:344-362` identical at the same lines. Nearby: `ops.py` changed only in the wording of caps from `:1275` on, with no line shift. | high  |
+| [WIN-03](REVIEW-2026-12-11.md#win-03) | untouched | `ops.py:614-624`, `windows.rs:14-22`, `docs/WINDOWS.md:6`, `:18`, `:46` identical at the same lines. | high  |
+| [RUN-07](REVIEW-2026-12-11.md#run-07) | moved | `eval.py:4355-4358` (was 4354-4357), identical. | high  |
+| [RUN-08](REVIEW-2026-12-11.md#run-08) | untouched | The cited `ops.py` lines are identical at the same lines; `stats.rs:26-28` unchanged. | high  |
+
+### New code in the 26 commits that was seen and not reviewed
+
+Listed so that a later review knows where to start. Names are as at `2e11f39`.
+
+- **`glm` (plan entry 693).** The gate on the linear predictor's standard error in `crates/rheon-core/src/glm.rs` (`LINEAR_PRED_VAR_CUT`, `quad_from_factor`, `uses_se_gate`, `decay_share_now`, `decay_share_held`, the thread-local `GLM_BUFS`); `max_error_inflation`, `emit_error_inflation` and their row forms; `Family::fisher_weight` (`family.rs:404`); `glm/se_gate_tests.rs`. `Spec::has_linear_leverage` (`crates/rheon-polars/src/spec/readiness.rs:157`) now gates `reads_row_inflation` (`crates/rheon-polars/src/spec/diagnostics.rs:305-314`), the influence refusals and the DFBETAS field.
+- **The Mondrian forests (694).** `AMF_DEFAULT_STATE_BYTES` (`amf.rs:80`), `time_prune_order` (`amf.rs:154`), `prune_to` by split time, `try_set_state_cap` and `apply_state_cap`, `held_state`, `take_state_warning`, `budget_max_nodes`, the relaxed `has_shape` check, the forest's notice and the refusal of a held forest in `crates/rheon-polars/src/stream/state_cap.rs`, the forest arm of `over_state_cap_message` (`crates/rheon-polars/src/bank/refusals.rs:454-457`), `amf/cap_tests.rs`, and `docs/how-to/choose-a-forests-memory-cap.md` with its figures of error against the cap.
+- **The trees (695).** `kish_n` (`hoeffding_tree_regressor/qo.rs:115`), `reliability_var` (`qo.rs:130`), `total_w_w2` (`qo.rs:321`), `ClfLeaf::obs_kish_n`, `reaches_nb_threshold`, `repeated_weights` (`hoeffding_tree_classifier.rs:692`) and its use in the adaptive tree and forest, `stats_w2` on the regression leaf and `leaf_scale_at`, the per-class squared weights in the HAT and ARF classifiers, `total_w2` and `feat_w2` in the rule learner, the loaders for a tree state of schema 73 (`hoeffding_tree_classifier.rs:2352-2366`, `hoeffding_tree_regressor.rs:1467-1490`), and `write_nb_into`'s fall back to the majority class where no feature scored (`hoeffding_tree_classifier.rs:1494-1512`).
+- **Local conformal intervals (696).** `normalized_conformal.rs`, `leaf_interval_kind="conformal"` and `leaf_conformal_window_rows` (default 1000).
+- **The two-part prior (697).** `hoeffding_tree_classifier/nb_prior.rs`, `nb_prior` and `nb_prior_odds` (default 1.0).
+- **The caps (700).** `group_cap_bound`, `check_cap_within_total` and `total_too` (`clock_span.rs:78-130`), with `STATE_BYTES_CEILING` and each model's own ceiling removed; `COUNT_GUARD`, `count_most`, `lag_most`, `lift_clause` and `check_lag_ceiling` with a cap (`ewlagcov.rs:72-105`); `mib_within` and `lift` (`budget.rs:31-37`); `Bank::check_caps_within` (`crates/rheon-polars/src/bank/total.rs:135`); `with_max_total_bytes` on the windows, merge and refresh runs; `probe_cap` (`crates/rheon-polars/src/stream/build.rs:175`), which builds probes at the larger of the written cap and 1 GiB; `Rcov::new_within` (`rcov.rs:909`), `ring_most` and `ring_guard`; `Hmm::MAX_K` (`hmm.rs:870`); `HST_MAX_HEIGHT` (`hst.rs:79`); `ROW_FORM_BYTES` (`corrchange.rs:1204`); `clock_rows_max(cap)` in `krls/window.rs`; `distinct_cap` in `audit.rs`; the refit rows lifted by a written cap (`crates/rheon-polars/src/spec/limits.rs:83-113`); the upper bound on `n_models` removed in `ensemble.rs`; `ArLags::order_past_its_bound` (`crates/rheon-polars/src/spec.rs:2583`); `Windows::largest_cap` (`crates/rheon-polars/src/windows/extrema.rs:225`). In Python: `_LIFTED_BY_CAP`, `_LIFT`, `_int_ceiling` and `_CEILING_OF` in `python/rheon/_spec.py`, the byte ceilings of `_formula.py` and `polars/_eval_classification.py` at 2^64 - 1, and `giacomini_white(max_state_bytes=)` with `GwRunner::with_cap`. In the docs: "Lift a cap" in `docs/how-to/bound-memory.md`.
+- **`dot_aug` (666).** The eight-slope loop (`solve.rs:2685-2729`).
+- **Records.** `docs/records/DELEGATION-2026-12-11.md` (1,359 lines, the owner's order for this work and its timings) and the sixty-fourth exception in `docs/records/STATE-CONTINUATION.md`.
+- **Tests and fixtures.** Every new test file and state fixture.
+
+### Not read in this pass
+
+- **Nothing was built or run,** so every verdict is from the text of the code. "Holds" means that the code a finding rests on reads the same. No number was reproduced, at this commit or again at the older ones.
+- **The new code listed above,** beyond the lines a finding's verdict needed: most of `glm.rs`'s diff, `normalized_conformal.rs`, `nb_prior.rs`, `leaf_linear.rs`, `crates/rheon-polars/src/spec/tree.rs`, `budget.rs`, `cap_words.rs`, and every test file and fixture.
+- **The delegation record** beyond its sections on the trees, the forests and the timings; the plan's archive; the kriging entry.
+- **The changelog** beyond its entries for plan entries 666, 693 to 697 and 700.
+- **Docs** under `docs/models/` and `docs/how-to/` beyond the pages a finding cites.
+- **TREE-11 and TREE-12** were settled by their cited files having no diff, not by reading the findings' reasoning again.
+- **The outside crate** that PERF-06 cites, which is not in the repository.
