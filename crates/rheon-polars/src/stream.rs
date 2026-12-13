@@ -5416,7 +5416,7 @@ fn run_instance(
                     c.learn(inst.check_cfg, d_clock, plan.stamp, &row, &sc.z, diag_ready)
                 && inst.counter.is_none()
             {
-                let n_slots_total = inst.spec.calibration_clock_slot_count().max(1);
+                let n_slots_total = inst.spec.clock_ring_count().max(1);
                 let group_cap = inst.spec.calibration_clock_cap_bytes();
                 let group_bytes = bytes.saturating_mul(n_slots_total);
                 inst.notified

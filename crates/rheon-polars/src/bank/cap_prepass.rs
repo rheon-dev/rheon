@@ -408,7 +408,7 @@ fn first_refusal(
                     &o,
                     refusals::CapFound::BeforeLearning,
                 ))
-            } else if let Some((bytes, cap, owner)) = copy.state_over_cap() {
+            } else if let Some((bytes, cap, owner)) = copy.state_over_cap(spec) {
                 Some(over_state_cap_before(spec, key, bytes, cap, owner))
             } else if let Some((held, max)) = copy.held_rows_past_bound(spec) {
                 Some(refusals::over_held_rows(spec, key, held, max, true))

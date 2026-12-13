@@ -3009,3 +3009,143 @@ fn clock_rings_refuse_whole_at_every_width_with_and_without_counter() {
         }
     }
 }
+
+/// INV-02: The clock-ring half-cap notice must report bytes > cap / 2 against
+/// the true cap (`262144` by default) and fire once per group even with 2 or 3
+/// rings of differing widths; and refusals must report the true cap (`262144`
+/// or the user's `max_state_bytes`, never floor-truncated `262143` or `99999`).
+#[test]
+fn clock_ring_notices_and_refusals_report_group_bytes_and_true_cap() {
+    let make_frame = |n: usize| {
+        let t: Vec<f64> = (0..n).map(|i| i as f64).collect();
+        let x0: Vec<f64> = t.iter().map(|&v| (v * 0.13 + 0.1).sin()).collect();
+        let x1: Vec<f64> = t.iter().map(|&v| (v * 0.29 - 0.3).cos()).collect();
+        let y: Vec<f64> = x0
+            .iter()
+            .zip(&x1)
+            .enumerate()
+            .map(|(i, (&a, &b))| 0.5 + 1.2 * a - 0.7 * b + 0.2 * (i as f64 * 0.71).sin())
+            .collect();
+        df!("t" => t, "x0" => x0, "x1" => x1, "y" => y).unwrap()
+    };
+
+    // 1. Notices at embargo = 400 (3 rings), 600 (2 rings), 1600 (1 ring)
+    let notice_cases: &[(&str, f64, &str, usize)] = &[
+        (
+            "3_rings_embargo_400",
+            400.0,
+            r#""emit_calibration": true, "emit_breaks": true, "emit_specification": true"#,
+            2_500,
+        ),
+        (
+            "2_rings_embargo_600",
+            600.0,
+            r#""emit_calibration": true, "emit_breaks": true"#,
+            3_000,
+        ),
+        (
+            "1_ring_embargo_1600",
+            1600.0,
+            r#""emit_breaks": true"#,
+            6_500,
+        ),
+    ];
+
+    for &(label, embargo, extra, n) in notice_cases {
+        let mut s: Spec = serde_json::from_str(&format!(
+            r#"{{"name": "m", "model": {{"type": "ewridge", "ridge": 1e-6}},
+                "targets": ["y"], "features": ["x0", "x1"],
+                "clock": "t", "gap_cap": 1e9, "half_life": "inf", "min_weight": 2.0,
+                "embargo": {embargo}, {extra}}}"#
+        ))
+        .unwrap();
+        s.check().unwrap();
+        let mut bank = Bank::new(vec![s]).unwrap();
+        bank.fit_predict(&make_frame(n)).unwrap();
+        let notices: Vec<String> = bank
+            .take_notices()
+            .into_iter()
+            .filter(|msg| msg.contains("past half of max_state_bytes"))
+            .collect();
+        assert_eq!(
+            notices.len(),
+            1,
+            "{label}: expected exactly one half-cap notice, got {notices:#?}"
+        );
+        let msg = &notices[0];
+        assert!(
+            msg.contains("past half of max_state_bytes (262144)"),
+            "{label}: expected cap 262144 in notice, got: {msg}"
+        );
+        // Extract `<bytes>` right before `" bytes, past half of max_state_bytes"`
+        let before_suffix = msg
+            .split(" bytes, past half of max_state_bytes")
+            .next()
+            .unwrap_or_else(|| panic!("{label}: unexpected notice format: {msg}"));
+        let bytes: u64 = before_suffix
+            .split_whitespace()
+            .last()
+            .and_then(|tok| tok.parse().ok())
+            .unwrap_or_else(|| panic!("{label}: could not parse bytes from: {msg}"));
+        assert!(
+            bytes > 262_144 / 2,
+            "{label}: printed bytes ({bytes}) must exceed cap / 2 (131072): {msg}"
+        );
+    }
+
+    // 2. Default-cap refusal at embargo = 800 (3 rings): must name 262144, NOT 262143
+    let mut s_def: Spec = serde_json::from_str(
+        r#"{"name": "m", "model": {"type": "ewridge", "ridge": 1e-6},
+            "targets": ["y"], "features": ["x0", "x1"],
+            "clock": "t", "gap_cap": 1e9, "half_life": "inf", "min_weight": 2.0,
+            "embargo": 800.0,
+            "emit_calibration": true, "emit_breaks": true, "emit_specification": true}"#,
+    )
+    .unwrap();
+    s_def.check().unwrap();
+    let mut bank_def = Bank::new(vec![s_def.clone()]).unwrap();
+    let err_def = bank_def
+        .fit_predict(&make_frame(3_500))
+        .expect_err("embargo=800 with 3 rings must refuse at default cap")
+        .to_string();
+    assert!(
+        err_def.contains("262144") && !err_def.contains("262143"),
+        "default-cap 3-ring refusal must name 262144 (not 262143), got: {err_def}"
+    );
+
+    // 3. Reloading a state above default cap (3 rings) must also name 262144, NOT 262143
+    let mut s_big = s_def.clone();
+    s_big.max_state_bytes = Some(1_000_000);
+    s_big.check().unwrap();
+    let mut bank_big = Bank::new(vec![s_big]).unwrap();
+    bank_big.fit_predict(&make_frame(3_500)).unwrap();
+    let saved = bank_big.save_bytes().unwrap();
+    let err_load = Bank::load_bytes(&saved, Some(&[s_def]))
+        .err()
+        .expect("reloading 3-ring state under default cap must refuse")
+        .to_string();
+    assert!(
+        err_load.contains("262144") && !err_load.contains("262143"),
+        "load 3-ring refusal must name 262144 (not 262143), got: {err_load}"
+    );
+
+    // 4. Custom max_state_bytes = 100000 (3 rings): must name 100000, NOT 99999
+    let mut s_custom: Spec = serde_json::from_str(
+        r#"{"name": "m", "model": {"type": "ewridge", "ridge": 1e-6},
+            "targets": ["y"], "features": ["x0", "x1"],
+            "clock": "t", "gap_cap": 1e9, "half_life": "inf", "min_weight": 2.0,
+            "embargo": 800.0, "max_state_bytes": 100000,
+            "emit_calibration": true, "emit_breaks": true, "emit_specification": true}"#,
+    )
+    .unwrap();
+    s_custom.check().unwrap();
+    let mut bank_custom = Bank::new(vec![s_custom]).unwrap();
+    let err_custom = bank_custom
+        .fit_predict(&make_frame(2_500))
+        .expect_err("embargo=800 with 3 rings must refuse at max_state_bytes=100000")
+        .to_string();
+    assert!(
+        err_custom.contains("100000") && !err_custom.contains("99999"),
+        "custom cap 3-ring refusal must name 100000 (not 99999), got: {err_custom}"
+    );
+}

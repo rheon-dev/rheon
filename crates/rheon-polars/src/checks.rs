@@ -1225,10 +1225,12 @@ impl Checks {
         // instance is ready, which only ages them.
         let wd = |decay: Decay| if ready { row.weight_at(decay) } else { 0.0 };
         let mut cal_warn: Option<(u64, u64)> = None;
+        let mut had_clock_warn = false;
         if !self.calibration.is_empty() {
             let lam = cfg.calibration.factor(d_clock);
             let wd = wd(cfg.calibration);
             for (slot, c) in self.calibration.iter_mut().enumerate() {
+                had_clock_warn |= c.clock_warned() == Some(true);
                 let y = row.ys.get(slot / nc).copied().flatten().unwrap_or(f64::NAN);
                 c.update_at(row.preds[slot], y, lam, wd, d_clock, stamp);
                 if let Some(warn) = c.take_state_warning()
@@ -1242,6 +1244,7 @@ impl Checks {
             let lam = cfg.calibration.factor(d_clock);
             let wd = wd(cfg.calibration);
             for (slot, c) in self.coverage.iter_mut().enumerate() {
+                had_clock_warn |= c.clock_warned() == Some(true);
                 let y = row.ys.get(slot / nc).copied().flatten().unwrap_or(f64::NAN);
                 c.update_at(row.preds[slot], y, lam, wd, d_clock, stamp);
                 if let Some(warn) = c.take_state_warning()
@@ -1282,6 +1285,7 @@ impl Checks {
             };
             let n_breaks = self.breaks.len();
             for (slot, b) in self.breaks.iter_mut().enumerate() {
+                had_clock_warn |= b.clock().is_some_and(ClockKernel::warned);
                 // A quantile fit's CUSUM sums its standardized indicator.
                 let c = cfg.quantile.and_then(|q| {
                     let y = row.ys.get(slot / nc).copied().flatten()?;
@@ -1359,6 +1363,7 @@ impl Checks {
             let lam = cfg.specification.factor(d_clock);
             let wd = wd(cfg.specification);
             for (slot, s) in self.specification.iter_mut().enumerate() {
+                had_clock_warn |= s.clock_ring().is_some_and(ClockKernel::warned);
                 let e = row.resid.get(slot).copied().unwrap_or(f64::NAN);
                 s.update(row.xs, row.preds[slot], e, lam, wd);
             }
@@ -1444,10 +1449,14 @@ impl Checks {
                 }
             }
         }
-        if cal_warn.is_none() {
-            cal_warn = self.rings_mut().find_map(ClockKernel::take_state_warning);
+        for r in self.rings_mut() {
+            if let Some(warn) = r.take_state_warning()
+                && cal_warn.is_none()
+            {
+                cal_warn = Some(warn);
+            }
         }
-        cal_warn
+        if had_clock_warn { None } else { cal_warn }
     }
 }
 
