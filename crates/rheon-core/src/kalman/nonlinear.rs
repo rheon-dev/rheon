@@ -669,17 +669,15 @@ impl KalmanObs {
                 self.ukf_kappa
             ));
         } else if self.filter == KalmanFilter::Ukf && self.ukf_rule == UkfRule::Merwe {
-            let k = cfg.k_total() as f64;
+            let k_int = cfg.checked_k_total().unwrap_or(usize::MAX);
+            let k = k_int as f64;
             let c = self.ukf_alpha * self.ukf_alpha * (k + self.ukf_kappa);
             if !(k + self.ukf_kappa > 0.0 && c > 0.0 && c.is_finite()) {
                 no.refuse(format!(
                     "kalman: the Merwe sigma-point scale must be finite and above 0, but with \
                      k = {}, ukf_alpha = {} and ukf_kappa = {} it is {c}. Raise ukf_kappa above \
                      -{} or adjust ukf_alpha.",
-                    cfg.k_total(),
-                    self.ukf_alpha,
-                    self.ukf_kappa,
-                    cfg.k_total()
+                    k_int, self.ukf_alpha, self.ukf_kappa, k_int
                 ));
             }
         }
