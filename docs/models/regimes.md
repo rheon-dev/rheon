@@ -129,17 +129,17 @@ $$
 
 `crit` reads a pre-simulated Gaussian finite-sample table (correlation-invariant): the asymptotic Kolmogorov quantile minus `0.5826/√T` failed at `T ≤ 200` (flagging `20%` of stable spans when bandwidth reached half the span). Linearized partial sums of `ξ` share the same limit without the paper's raw `max_j (j/√T)·|ρ̂_j − ρ̂_T| / D̂`. That raw form fluctuates near `±1` at two rows and flagged `26%` of stable `100`-row spans at `ρ = 0.9`. A pair flags only if the matching CUSUM of `x̃² − ỹ²` (scale-ratio stability) stays below `crit`. Otherwise the flag is withheld as `scale_ratio_moved`.
 
-`kind="sequential"` implements Wied and Galeano (2013). Each cycle treats `window_rows` rows as stable history (estimating `ρ̂_h` and `D̂`), then monitors up to `monitor_rows` subsequent rows before beginning a new history on a flag or cycle completion. On monitored row `k`, Fisher-transformed deviations use exact finite-sample variances:
+`kind="sequential"` implements Wied and Galeano (2013). Each cycle treats `window_rows` rows as stable history (estimating $\hat{\rho}_h$, its lag-0 influence variance, and its Bartlett autocorrelation ratio), then monitors up to `monitor_rows` subsequent rows before beginning a new history on a flag or cycle completion. On monitored row $k \ge 4$, Fisher-transformed deviations use exact finite-sample information ($I_h = m - 3$, $I_k = k - 3$), finite-sample debiased pooled lag-0 variance scaled by the history's Bartlett autocorrelation ratio, and exact Student-$t$ supremum inflation at the pooled Satterthwaite degrees of freedom $\nu_{\text{pool}}(k)$:
 
 $$
 \begin{aligned}
-V_k &= \frac{k - 3}{\sqrt{m - 3}} \cdot \frac{\lvert \operatorname{atanh} \hat{\rho}_k - \operatorname{atanh} \hat{\rho}_h \rvert \cdot (1 - \hat{\rho}_h^2)}{\hat{D}}, \qquad m = \text{window\_rows} \\
-\text{stat} &= \max_{\text{pairs}} \frac{V_k}{w\!\bigl((k - 3)/(m - 3)\bigr)} \\
+V_k &= \frac{I_k}{\sqrt{I_h}} \cdot \frac{\lvert \operatorname{atanh} \hat{\rho}_k - \operatorname{atanh} \hat{\rho}_h \rvert}{\hat{s}_{\text{pool}}(k)}, \qquad m = \text{window\_rows} \\
+\text{stat} &= \max_{\text{pairs}} \frac{V_k}{w(I_k / I_h) \cdot \operatorname{infl}\!\bigl(\nu_{\text{pool}}(k), \alpha_{\text{pair}}\bigr)} \\
 w(b) &= (1 + b)\left(\frac{b}{1 + b}\right)^\gamma, \qquad \gamma = \text{boundary\_gamma},\quad 0 \le \gamma \le 0.49
 \end{aligned}
 $$
 
-Rows flag when `stat` exceeds `crit`. Whereas the paper's raw detector `(k/√m)·|ρ̂_k − ρ̂_h| / D̂` flagged `25%`–`33%` of null cycles immediately at `γ = 0.45`, this Fisher-scaled form holds empirical size at `0.05`–`0.07` across every `γ`.
+Rows flag when `stat` exceeds `crit`. Whereas the paper's raw detector $(k/\sqrt{m})\cdot|\hat{\rho}_k - \hat{\rho}_h| / \hat{D}$ flagged `25%`–`33%` of null cycles immediately at $\gamma = 0.45$, this Fisher-scaled, pooled-variance form holds empirical family-wise size near or below nominal $\alpha$ across short histories, heavy tails, and wide feature sets.
 
 Every `kind` accepts clock spans via `window_size` (and `monitor_span`) in place of row counts, testing each span at its actual row count and rescaling the window critical value to the current two window sizes.
 

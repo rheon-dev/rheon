@@ -72,7 +72,7 @@ mod audit;
 mod bandit;
 pub mod bars;
 mod bocpd;
-mod boundary;
+pub mod boundary;
 mod breaks;
 mod budget;
 mod calibration;

@@ -34,6 +34,56 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Changed
 
+- **`corrchange(kind="sequential")` replaces its 400-point `sup_inflation`
+  quadrature with exact Student-`t` series inversion and calibrates its
+  finite-sample variance by pooling debiased history and monitoring lag-0
+  variances** (review 2026-12-11, TIME-02 / REG-04 and RUN-04; the user,
+  2026-12-12). Previously, `boundary::sup_inflation` integrated over 400
+  gamma midpoints, interpolated linearly on a 25-point `ln(nu)` table, and
+  silently clamped the upper bracket at `hi < 1e3`; it now inverts the exact
+  alternating Student-`t` tail series
+  `4 sum_{k>=0} (-1)^k P(T_nu > (2k + 1) c)` via 26-term positive-weight
+  Cohen-Villegas-Zagier summation and a cached 5-panel Chebyshev curve,
+  expanding across finite `f64` and returning `NaN` on overflow rather than
+  clamping (matching both `scipy.stats.t.sf` series and
+  `scipy.integrate.quad` over the gamma-normal mixture to `<= 2.33e-13`
+  relative across `alpha in [0.05, 1e-8]` and `nu in [1.5, 200]`; alongside
+  this, `special::student_t_sf` removes large-`df` near-zero `1 - x`
+  cancellation, bounds its Cornish-Fisher shortcut to `|t| <= 10`, and
+  evaluates `|t| > 1.34e154` via `ln_beta_inc_far`, matching
+  `scipy.stats.t.sf` to `<= 7.03e-15` relative across `nu in [1.5, 200]`
+  down to `1e-15`). In `corrchange(kind="sequential")`, history-only Bartlett
+  normalisation suffered finite-sample downward bias and heavy-tailed
+  `sd_hat`/`nu_hat` correlation, inflating null rejection rates 4-5x on
+  short histories and heavy-tailed streams (default 20-feature Bonferroni
+  FWER `16.8%` on Gaussian `m = 12`, `20.8%`-`23.2%` on `t(4)` `m = 40`, and
+  `11.5x` nominal for `scalar=True` Gaussian `m = 12`). Each monitored row
+  `k` now pools the finite-sample debiased lag-0 variance of the history and
+  monitoring rows (tracked online in O(1) per row via Pébay centered fourth
+  co-moments with zero per-row heap allocations and a rescaled fallback for
+  extreme magnitudes or near-collinearity, and falling back to history scale
+  on collinear monitored rows), scales by the history's debiased Bartlett
+  autocorrelation ratio `ac_h = lrv_h / (lrv0_h * c_0(m, gamma))`, and
+  applies `sup_inflation` at the pooled Satterthwaite degrees of freedom
+  `nu_pool(k)`. After the fix, 20-feature default Bonferroni FWER falls to
+  `2.4%`-`4.4%` (`0.44x`-`0.88x` nominal `5%`) across Gaussian and `t(4)` at
+  `m = 12, 40, 200`, `scalar=True` Gaussian `m = 12` at `alpha = 1e-3` falls
+  to `1.00x`, and single-pair power on genuine correlation breaks is
+  preserved (`0.930` for `0.0 -> 0.5` and `0.939` for `0.2 -> 0.7` at
+  `m = 250`; `0.857` for `0.0 -> 0.7` at `m = 40`). *State*: schema 74 adds
+  optional trailing `Monitoring::lrv0` (`#[serde(default, skip_serializing_if
+  = "Vec::is_empty")]`); pre-74 in-progress monitoring states load cleanly
+  with `ac_h = 1` fallback (rule 5 exception #75 in
+  `docs/records/STATE-CONTINUATION.md`: `v72/`/`v73/` core
+  `corrchange_sequential` and `corrchange_sequential_clock` keep `weight_sum`
+  and `crit` bit-identical with bounded stat moves `<= 1.25e-1` and
+  `<= 8.51e-2`; schema-74 `corrchange_sequential`,
+  `corrchange_sequential_clock`, and new
+  `corrchange_sequential_clock_monitoring` written; all other core fixtures,
+  all 86 bank fixtures, and all released PyPI states continue to the bit).
+  Moves: `corrchange.stat`, `corrchange.flag`, `corrchange.since_flag`,
+  `corrchange.since_change`, `corrchange.n_flagged`.
+
 - **`half_space_trees` learns omitted feature `limits` from the first window by
   default, warns once when explicit `limits` are exceeded, and documents its
   path-sum formula** (review 2026-12-11, TREE-08 and RUN-09; the user,

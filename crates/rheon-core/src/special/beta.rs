@@ -118,6 +118,22 @@ fn front(a: f64, b: f64, x: f64, y: f64, inv_b: f64) -> f64 {
     exp(ln_front(a, b, x, y))
 }
 
+/// [`front`] when the caller computed `y = 1 − x` directly without rounding
+/// `1 − x`: above `x = ½`, `xᵃ = exp(a ln(1 − y))` avoids magnifying `x`'s
+/// rounding near 1 by `a`.
+fn front_exact_y(a: f64, b: f64, x: f64, y: f64, inv_b: f64) -> f64 {
+    if x < 0.5 {
+        return front(a, b, x, y, inv_b);
+    }
+    let px = exp(a * libm::log1p(-y));
+    let py = libm::pow(y, b);
+    let v = px * py * inv_b;
+    if px.is_normal() && py.is_normal() && v.is_normal() {
+        return v;
+    }
+    exp(ln_front(a, b, x, y))
+}
+
 /// `1 / B(a, b)` as [`front`] reads it: from the `libm` crate's `Γ` for
 /// small arguments, else from [`ln_beta`], which is accurate to an ε or two
 /// there while the ratio of two large `Γ` values is not. It depends on `a`
@@ -243,6 +259,44 @@ fn beta_pair_at(a: f64, b: f64, x: f64, y: f64, inv_b: impl FnOnce() -> f64) -> 
 /// the mass at 0 and `b = 0` at 1; NaN outside the domain.
 pub fn betainc(a: f64, b: f64, x: f64) -> f64 {
     beta_pair(a, b, x, 1.0 - x).0
+}
+
+/// `I_x(a, b)` when the caller supplies `y = 1 − x` directly so an `x` near 1
+/// keeps its complement's relative digits (and avoids magnifying `x`'s
+/// rounding by `a`).
+pub(crate) fn beta_inc_xy(a: f64, b: f64, x: f64, y: f64) -> f64 {
+    if a.is_nan()
+        || b.is_nan()
+        || x.is_nan()
+        || y.is_nan()
+        || a < 0.0
+        || b < 0.0
+        || !(0.0..=1.0).contains(&x)
+        || !(0.0..=1.0).contains(&y)
+    {
+        return f64::NAN;
+    }
+    if (a == 0.0 && b == 0.0) || a == f64::INFINITY || b == f64::INFINITY {
+        return f64::NAN;
+    }
+    if a == 0.0 {
+        return 1.0;
+    }
+    if b == 0.0 {
+        return if x < 1.0 { 0.0 } else { 1.0 };
+    }
+    if x == 0.0 {
+        return 0.0;
+    }
+    if y == 0.0 {
+        return 1.0;
+    }
+    let f = front_exact_y(a, b, x, y, inv_beta(a, b));
+    if x * (a + b + 2.0) < a + 1.0 {
+        f * beta_cf(a, b, x) / a
+    } else {
+        1.0 - f * beta_cf(b, a, y) / b
+    }
 }
 
 /// `1 − I_x(a, b)`, to full relative accuracy where it is small. For an

@@ -1688,6 +1688,10 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 prior_at_read::check(&case, &mut m, f, current, same_writer, &what);
                 continue;
             }
+            if sequential_level::kept(schema, f.name) {
+                sequential_level::check(&case, &mut m, f, current, same_writer, &what);
+                continue;
+            }
             // A `holt` of 61-63 keeps no line fit (the doc above `previous`).
             if fresh {
                 let saved = named(&m.state());
@@ -2693,6 +2697,8 @@ mod glm_first_rows;
 mod kish;
 #[path = "state_fixtures_parts/prior_at_read.rs"]
 mod prior_at_read;
+#[path = "state_fixtures_parts/sequential_level.rs"]
+mod sequential_level;
 use kish::{holds_observers, w2_seeded_bound, w2_seeded_rule};
 #[path = "state_fixtures_parts/ftrl_aged.rs"]
 mod ftrl_aged;

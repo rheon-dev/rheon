@@ -147,8 +147,8 @@ const AUDIT: &[Entry] = &[
     Entry {
         path: "rheon-core/src/boundary.rs",
         case: Case::DiscreteOutcome,
-        fns: &["log"],
-        note: "mixture boundary interpolation decides discrete sequential alarm threshold",
+        fns: &["cos", "erfc", "exp", "log"],
+        note: "mixture boundary inversion and Chebyshev evaluation decide discrete sequential alarm threshold",
     },
     Entry {
         path: "rheon-core/src/breaks/pit.rs",

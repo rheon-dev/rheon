@@ -19,8 +19,8 @@ mod gamma;
 
 pub use bessel::{bessel_k0e, bessel_k01e, bessel_k1e};
 pub(crate) use beta::beta_inc_pair;
-use beta::ln_beta_inc_far;
 pub use beta::{BetaPair, beta_inc_c, beta_inc_inv, betainc, ln_beta};
+use beta::{beta_inc_xy, ln_beta_inc_far};
 pub use gamma::{
     digamma, gamma_p_inv, gamma_q_inv, gammainc, gammaincc, ln_gamma, ln_gamma_1p, trigamma,
 };
@@ -112,36 +112,42 @@ pub fn student_t_sf(t: f64, df: f64) -> f64 {
         return 0.5;
     }
     let ta = t.abs();
-    // For df >= 5e5, the three-term Cornish-Fisher expansion in 1/df is
-    // accurate to < 5e-13 relative across |t| <= 8 and runs in O(1) time;
-    // below 5e5, `betainc` reads the tail's own (x, 1 − x) pair and converges
-    // well within its iteration cap.
-    let tail = if df >= 5e5 {
+    // For df >= 5e5 and |t| <= 10, the three-term Cornish-Fisher expansion in
+    // 1/df is accurate to < 5e-13 relative and runs in O(1) time; otherwise
+    // `beta_inc_xy` reads the tail's exact (x, 1 − x) pair (keeping full
+    // relative accuracy near x = 1 and in far tails), and if `t²` overflows
+    // `ln_beta_inc_far` keeps normal tails for small `df`.
+    let tail = if df >= 5e5 && ta <= 10.0 {
         let z = 0.5 * libm::erfc(ta * INV_SQRT_2);
         let t2 = ta * ta;
-        if t2 > 1400.0 {
-            0.0
-        } else {
-            let phi = libm::exp(-0.5 * t2 - LN_SQRT_2PI);
-            let c1 = ta * (t2 + 1.0) * 0.25;
-            let t4 = t2 * t2;
-            let t6 = t4 * t2;
-            let c2 = ta * (3.0 * t6 - 7.0 * t4 - 5.0 * t2 - 3.0) / 96.0;
-            let t8 = t4 * t4;
-            let t10 = t8 * t2;
-            let c3 = ta * (t10 - 11.0 * t8 + 14.0 * t6 + 6.0 * t4 - 3.0 * t2 - 15.0) / 384.0;
-            let inv = 1.0 / df;
-            let inv2 = inv * inv;
-            (z + phi * (c1 * inv + c2 * inv2 + c3 * inv2 * inv)).clamp(0.0, 0.5)
-        }
+        let phi = libm::exp(-0.5 * t2 - LN_SQRT_2PI);
+        let c1 = ta * (t2 + 1.0) * 0.25;
+        let t4 = t2 * t2;
+        let t6 = t4 * t2;
+        let c2 = ta * (3.0 * t6 - 7.0 * t4 - 5.0 * t2 - 3.0) / 96.0;
+        let t8 = t4 * t4;
+        let t10 = t8 * t2;
+        let c3 = ta * (t10 - 11.0 * t8 + 14.0 * t6 + 6.0 * t4 - 3.0 * t2 - 15.0) / 384.0;
+        let inv = 1.0 / df;
+        let inv2 = inv * inv;
+        (z + phi * (c1 * inv + c2 * inv2 + c3 * inv2 * inv)).clamp(0.0, 0.5)
     } else {
         let t2 = ta * ta;
         if !t2.is_finite() {
-            0.0
+            let r = df / ta / ta;
+            let ln_x = libm::log(df) - 2.0 * libm::log(ta) - libm::log1p(r);
+            let ln_y = -libm::log1p(r);
+            let far = ln_beta_inc_far(0.5 * df, 0.5, ln_x, ln_y);
+            if far.is_nan() {
+                0.0
+            } else {
+                libm::exp(far - std::f64::consts::LN_2)
+            }
         } else {
             let denom = df + t2;
             let x = df / denom;
-            0.5 * betainc(0.5 * df, 0.5, x)
+            let y = t2 / denom;
+            0.5 * beta_inc_xy(0.5 * df, 0.5, x, y)
         }
     };
     if t > 0.0 { tail } else { 1.0 - tail }
