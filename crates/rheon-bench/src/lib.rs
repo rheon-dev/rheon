@@ -571,6 +571,13 @@ fn case_spec(id: &str) -> (Value, Shape) {
     };
     match id {
         "ewridge_k5" | "bank_ewridge_k5" => (fit(json!({"type": "ewridge"}), 5), Shape::Linear),
+        "bank_ewridge_k5_grid" => {
+            let mut s = fit(json!({"type": "ewridge"}), 5);
+            s["half_life"] = json!([250.0, 1000.0, 4000.0]);
+            s["emit_selected"] = json!(true);
+            s["emit_averaged"] = json!(true);
+            (s, Shape::Linear)
+        }
         // A solve every 4 rows of a group's clock: at the default cadence a
         // fit ten rows old solves on nearly every row, and the case is for
         // the task's constant, not a young fit's solves. The cadence's
