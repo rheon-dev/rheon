@@ -279,8 +279,14 @@ macro_rules! plain_keys {
 /// default the way a later release would and watch what a saved bank does.
 pub(crate) fn code(key: &str, v: f64) -> f64 {
     #[cfg(test)]
-    if let Some(x) = CODE.with(|c| c.borrow().iter().find(|(k, _)| *k == key).map(|e| e.1)) {
-        return x;
+    {
+        // Taken and put back, a `Cell`, so no thread-local is borrowed.
+        let moved = CODE.take();
+        let x = moved.iter().find(|(k, _)| *k == key).map(|e| e.1);
+        CODE.set(moved);
+        if let Some(x) = x {
+            return x;
+        }
     }
     let _ = key;
     v
@@ -288,15 +294,15 @@ pub(crate) fn code(key: &str, v: f64) -> f64 {
 
 #[cfg(test)]
 thread_local! {
-    static CODE: std::cell::RefCell<Vec<(&'static str, f64)>> = const { std::cell::RefCell::new(Vec::new()) };
+    static CODE: std::cell::Cell<Vec<(&'static str, f64)>> = const { std::cell::Cell::new(Vec::new()) };
 }
 
 /// Run `f` with the code's defaults at `moved` in place of their own.
 #[cfg(test)]
 pub(crate) fn with_code_defaults<R>(moved: &[(&'static str, f64)], f: impl FnOnce() -> R) -> R {
-    CODE.with(|c| *c.borrow_mut() = moved.to_vec());
+    CODE.set(moved.to_vec());
     let out = f();
-    CODE.with(|c| c.borrow_mut().clear());
+    CODE.take();
     out
 }
 

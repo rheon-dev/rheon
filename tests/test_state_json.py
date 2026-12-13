@@ -16,6 +16,7 @@ refuses if it does not match the state.
 from __future__ import annotations
 
 import json
+import math
 
 import numpy as np
 import polars as pl
@@ -194,7 +195,15 @@ def test_the_export_is_the_state_and_not_a_summary():
 
     assert (doc["magic"], doc["kind"]) == ("rheon-state", "bank")
     assert doc["version"] == rp.schema_version()
-    assert doc["specs"] == json.loads(json.dumps(bank.specs))
+    # The state's specs are the bank's, as given, each with the defaults it
+    # resolved at build pinned beside it: the file holds them, so the
+    # export does, while ``bank.specs`` shows the specs as given.
+    given = [{k: v for k, v in s.items() if k != "pinned"} for s in doc["specs"]]
+    assert given == json.loads(json.dumps(bank.specs))
+    pinned = [s["pinned"] for s in doc["specs"]]
+    assert pinned[0]["max_error_inflation"] == math.sqrt(2.0), "ewridge's noise gate"
+    assert pinned[0]["ridge"] == 1e-6
+    assert pinned[1]["min_settled_frac"] == 0.0
     assert doc["rows_fed"] == bank.rows_fed
     assert len(doc["states"]) == len(specs), "one block per spec"
     for block, spec in zip(doc["states"], specs, strict=True):
