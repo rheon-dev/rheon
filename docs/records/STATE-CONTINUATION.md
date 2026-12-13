@@ -1840,7 +1840,7 @@ file (schema 72) or a kept one (73): every sum the sandwich held, to the
 bit, and the fit. A least-squares sandwich with an intercept (`ewridge`,
 `quantile`) reads `W` from its bread's `B[0]`, which it held, so its
 standard errors move under the new definition from the first row after
-the load: at the default ridge of 1e-6 by between 3e-7 and 1e-6 of
+the load: at the default ridge of 1e-6 by between 3e-7 and 1.1e-6 of
 `1 + |se|` on the kept fixtures (8e-6 of the error itself, macOS arm64).
 A `huber` sandwich, or one through the origin, has no `Cover.w`, and an
 `rls` no `faded`, neither recoverable from the state (the rows are gone,
@@ -1857,7 +1857,9 @@ row's `se_coef_*` and the checksum (`hac_review.rs`'s `tier_a`; the core
 `bank_robust_se_types`, `bank_robust_se_warming` (`v73/`); the outputs,
 `bank_diagnosed` (`v61/` to `v73/`), `bank_robust_se_types` (`v72/`,
 `v73/`), `bank_horizon_span` and `bank_robust_se_warming` (`v73/`), their
-`se_coef_*` held within 1e-6 of `1 + |se|` (`hac_review::within`). The
+`se_coef_*` held within 2e-6 of `1 + |se|` (`hac_review::within`; a
+`quantile` fit's penalty is read in its check loss's units, `λ w D / (2h)`
+over its band of half-width `h`, which moves its errors the most). The
 released files of every release the probe holds move the same way: the
 probe's `ewridge` specs with `emit_robust_se` (`full_ewridge`,
 `ridge_delay_checks`, `ridge_delay_calibrated`) go on as their release's

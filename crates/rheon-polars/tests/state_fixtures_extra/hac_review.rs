@@ -114,7 +114,7 @@ const MOVED: &[(&str, &str)] = &[
 const SE: &[&str] = &["se_coef_"];
 
 /// What a kept file's continuation may part from its frozen one by: the
-/// `se_coef_*` of the specs [`MOVED`] names, by 1e-6 of `1 + |se|` (a
+/// `se_coef_*` of the specs [`MOVED`] names, by 2e-6 of `1 + |se|` (a
 /// change of definition, bounded to catch any other); every other field as
 /// before.
 pub(crate) fn within(schema: u32, name: &str) -> Vec<Within> {
@@ -124,7 +124,7 @@ pub(crate) fn within(schema: u32, name: &str) -> Vec<Within> {
     MOVED
         .iter()
         .filter(|(n, _)| *n == name)
-        .map(|&(_, spec)| (spec, SE, 1e-6))
+        .map(|&(_, spec)| (spec, SE, 2e-6))
         .collect()
 }
 

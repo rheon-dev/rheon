@@ -89,8 +89,9 @@ functions or window operators, outside the `Moves:` grammar.
   weight `W`: `ewridge`'s ridge times `W` on the slopes about their means
   (times each feature's variance under `standardize`; as given on every
   coefficient under `ridge_scale="sum"`) and its `prior_weight`; `rls`'s
-  `delta` times every decay since its first row; `huber` and `quantile` the
-  same beside their own breads. Held against statsmodels' sandwich at
+  `delta` times every decay since its first row; `huber` the same beside
+  its own bread, and `quantile` it over its band's width `2h`, the units of
+  its check loss, so its errors scale with the target. Held against statsmodels' sandwich at
   scikit-learn's `Ridge(alpha=ridge · W)` coefficients. At the default
   ridge of 1e-6 the errors move in the sixth significant figure. *State*:
   schema 74 (`rls`'s `faded`, a sandwich's own weight where its bread's

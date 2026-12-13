@@ -797,8 +797,9 @@ The diagnostics add, per slot:
        means, and 0 on the intercept, times each feature's variance under
        ``standardize``, as given on every coefficient under ``ridge_scale =
        "sum"``, and its ``prior_weight`` beside it; ``rls``'s ``delta`` times
-       every decay since its first row; ``huber`` and ``quantile`` the same
-       beside their own ``B``. Where the rows leave a direction unidentified,
+       every decay since its first row; ``huber`` the same beside its own
+       ``B``, and ``quantile`` it over its band's width ``2h``, the units of
+       its check loss. Where the rows leave a direction unidentified,
        the penalty still bounds it, so the error reads a number where the
        unpenalized sandwich read none. ``robust_se_types`` lists the members
        to write, from ``"hc0"`` (the default), ``"hc2"`` and ``"cluster"``: ``se_coef_hc2``
