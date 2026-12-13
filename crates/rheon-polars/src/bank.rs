@@ -5212,7 +5212,7 @@ impl Bank {
         // HSP-01): the file's spec, and the caller's, take its pin.
         let mut held_no_horizon = old_horizon::pin(&mut file.specs, &file.states, found);
         // One whose calibration read the embargo keeps it, and its moved
-        // readers restart on the clock (rule 5's exception NN).
+        // readers restart on the clock (rule 5's sixty-fifth exception).
         let restarted = old_horizon::restarted(&file.specs, &file.states, found)?;
         // Defaults: 2.1.0's before 74, the file's for the caller (BANK-04).
         crate::spec::pinned::pin_released(&mut file.specs, found);

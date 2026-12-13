@@ -1705,7 +1705,7 @@ clock and loads under `horizon_span = 0`, the horizon it was saved with
 (review 2026-12-11, HSP-01; no exception: `crates/rheon-polars/src/bank/old_horizon.rs`,
 `tests/test_released_state.py`'s `HORIZON_PINNED`), except a 2.1.0 file
 whose `emit_calibration` read the embargo on the clock, whose factor
-starts on the clock at the load (exception NN below). Correction of
+starts on the clock at the load (sixty-fifth exception below). Correction of
 2026-12-12: this paragraph said until then that no released file had
 `emit_breaks` under a horizon, counting the clocked `embargo` as one,
 which it was not in any release. What moves after the load, on every row
@@ -1762,7 +1762,7 @@ load. `crates/rheon-core/tests/state_fixtures_parts/kish.rs` (`KISH_73`,
 (`kept_73`, `tier_a_73`, `WITHIN_73`) hold it, called from
 `every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes`.
 
-Exception NN, the user's (granted 2026-12-12, for every fix adopting the
+A sixty-fifth, the user's (granted 2026-12-12, for every fix adopting the
 review of 2026-12-11: "You can grant an exception for all"; review
 2026-12-11, HSP-01 with FAC-03, INV-01 and HSP-07; branch
 `rv-old-horizon`). On a spec with a clock, an `embargo` and no

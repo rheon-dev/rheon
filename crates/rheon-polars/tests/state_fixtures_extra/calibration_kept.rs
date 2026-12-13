@@ -1,6 +1,6 @@
 //! A state saved before the diagnostics read a clocked `embargo` as the
 //! target's horizon, whose calibration read it then (review 2026-12-11,
-//! HSP-01; rule 5's exception NN). Such a state keeps the horizon its
+//! HSP-01; rule 5's sixty-fifth exception). Such a state keeps the horizon its
 //! calibration reads, and the readers the horizon moved -- the breaks'
 //! long-run factor, Breusch and Pagan's and RESET's sandwiches with Ljung
 //! and Box's lag sums, the robust sandwich's lags on the clock -- start

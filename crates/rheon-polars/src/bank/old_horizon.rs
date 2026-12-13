@@ -21,7 +21,7 @@
 //! the calibration either, so its state is pinned like any other. A state
 //! whose calibration reads the clock keeps the horizon its
 //! calibration reads, and the readers it moved start their forms on the
-//! clock empty at the load ([`restarted`]; rule 5's exception NN): the
+//! clock empty at the load ([`restarted`]; rule 5's sixty-fifth exception): the
 //! breaks' long-run factor and clock ring, Breusch and Pagan's and RESET's
 //! sandwiches and Ljung and Box's lag sums, and the robust sandwich's lags
 //! on the clock; every other sum goes on. ARCH LM, White and Spiegelhalter

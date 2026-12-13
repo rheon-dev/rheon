@@ -812,7 +812,7 @@ HORIZON_PINNED: frozenset[str] = frozenset(
 #: What the pin says, once a spec.
 PINNED_NOTICE = "the state goes on with horizon_span=0"
 
-#: Rule 5's exception NN (the user's grant of 2026-12-12 for the review's
+#: Rule 5's sixty-fifth exception (the user's grant of 2026-12-12 for the review's
 #: fixes): a spec of `HORIZON_PINNED`'s shape but with `emit_calibration`,
 #: which read the embargo as a horizon on the clock from 2.1.0 on. 2.1.0's
 #: file keeps that horizon, so its calibration goes on as saved;
@@ -1777,7 +1777,7 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
                 mine = _plain(mine).drop(f"{name}.class")
                 want = _plain(want).drop(f"{name}.class")
             if table == "rows" and name in _restarts(version):
-                # Rule 5's exception NN: the moved readers restarted on the
+                # Rule 5's sixty-fifth exception: the moved readers restarted on the
                 # clock at the load (`CALIBRATION_KEPT`).
                 used["restarted_readers"] += 1
                 mine, want = _plain(mine), _plain(want)
