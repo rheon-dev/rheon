@@ -89,7 +89,7 @@ def test_a_default_spelled_out_loads_and_another_value_is_refused() -> None:
     plain = _spec(_builder())
     data, went_on = _saved(plain)
     for key, value, another in [
-        ("ridge", 1e-6, 1e-3),
+        ("ridge_factor", 1e-6, 1e-3),
         ("drift_delta", 0.5, 1.0),
         ("drift_threshold", 20.0, 10.0),
         ("min_settled_frac", 0.0, 0.5),

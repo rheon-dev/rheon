@@ -227,10 +227,10 @@ def test_se_coef_hac_is_statsmodels_newey_west_over_the_bucket_sums():
         scores = X[: r + 1][keep] * resid[: r + 1][keep][:, None]
         sums = np.zeros((bucket[r] + 1, 3))
         np.add.at(sums, bucket[: r + 1][keep], scores)
-        # The bread is every learned row's, beside the default ridge of 1e-6
-        # on the means times its rows; the meat, of the rows with a
-        # residual, is read over its share of them.
-        pen = np.diag([0.0, 1.0, 1.0]) * 1e-6 * (r + 1)
+        # The bread is every learned row's, beside the default variance-relative
+        # ridge of 1e-6 * var(x_j) on the means times its rows; the meat, of the
+        # rows with a residual, is read over its share of them.
+        pen = np.diag([0.0, *X[: r + 1, 1:].var(axis=0)]) * 1e-6 * (r + 1)
         bi = np.linalg.inv(X[: r + 1].T @ X[: r + 1] + pen)
         meat = S_hac_simple(sums, nlags=m - 1) * (r + 1) / keep.sum()
         want = np.sqrt(np.diag(bi @ meat @ bi))

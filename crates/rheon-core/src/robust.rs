@@ -1499,13 +1499,21 @@ impl Robust {
     /// Turn variance-relative ridge scaling on or off: configuration that
     /// travels with the saved state (absent / `false` in states saved before
     /// schema 74, which go on under absolute `ridge` to the bit). Under
-    /// variance-relative ridge (`!standardize`), each feature scales by the
-    /// diagonal of its own weighted covariance `C` (or raw second moment
-    /// without an intercept) already held in `cov`, with no extra `EwDiag`
-    /// per row.
+    /// variance-relative ridge (`!standardize`), each feature scales by its
+    /// variance across all learned rows (`spread`, matching `standardize` so
+    /// features that begin out-of-band are never dropped), falling back to the
+    /// band covariance `cov` when `spread` has not yet yielded a usable scale.
     pub fn set_ridge_relative(&mut self, on: bool) -> Result<(), String> {
         if on {
             self.validate_ridge_relative()?;
+            if self.spread.is_empty() {
+                let m = self.cfg.n_targets;
+                self.spread = vec![crate::EwDiag::new(self.cfg.n_features); m];
+                self.spread_scale = vec![Vec::new(); m];
+            }
+        } else if !self.cfg.standardize {
+            self.spread.clear();
+            self.spread_scale.clear();
         }
         self.ridge_relative = on;
         Ok(())
@@ -3034,13 +3042,24 @@ impl Robust {
             let mut sys = self.systems.slot(n, j).take()?;
             let mut factor = sys.factor.take()?.updated(a, &mut v)?;
             if self.scales_relative() {
-                let (s, keep) = self.band_scales(j);
-                if keep != sys.keep {
+                let mut sc = std::mem::take(&mut self.scratch);
+                self.band_scales_into(j, &mut sc.s, &mut sc.keep);
+                let next_factor = if sc.keep != sys.keep {
+                    None
+                } else {
+                    sc.inv_s.clear();
+                    sc.inv_s.extend(sc.keep.iter().map(|&i| sys.s[i] / sc.s[i]));
+                    factor.congruent(&sc.inv_s)
+                };
+                if let Some(f) = next_factor {
+                    sys.s.clear();
+                    sys.s.extend_from_slice(&sc.s);
+                    self.scratch = sc;
+                    factor = f;
+                } else {
+                    self.scratch = sc;
                     return None;
                 }
-                let e: Vec<f64> = keep.iter().map(|&i| sys.s[i] / s[i]).collect();
-                factor = factor.congruent(&e)?;
-                sys.s = s;
             }
             sys.factor = Some(factor);
             Some(sys)
@@ -3799,7 +3818,7 @@ impl OnlineModel for Robust {
                     m.spread = vec![crate::EwDiag::new(m.cfg.n_features); n];
                     m.spread_scale = vec![Vec::new(); n];
                 }
-                let spread_fits = if m.cfg.standardize {
+                let spread_fits = if m.scales_relative() {
                     m.spread.len() == n
                         && m.spread.iter().all(|d| d.k() == m.cfg.n_features)
                         && m.spread_scale.len() == n

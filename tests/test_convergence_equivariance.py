@@ -699,6 +699,7 @@ UNIFORM_X_SCALE: dict[str, Callable[[float], dict[str, Any]]] = {
         beta=1.0 * a,
         l1=0.01 * a,
         l2=0.1 * a * a,
+        standardize=False,
         fit_intercept=False,
         **_COMMON,
     ),

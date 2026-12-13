@@ -361,7 +361,8 @@ def test_ddm_on_a_classifier_counts_misclassifications():
     ddm = _Ddm()
     seen = []
     for i in range(n):
-        fired = ddm.update(int((pred[i] > 0.5) != (y[i] == 1.0)))
+        # `error_above = 0.5` is strict: `|y - pred| > 0.5` (an exact 0.5 tie is not an error).
+        fired = ddm.update(int(abs(y[i] - pred[i]) > 0.5))
         assert bool(flags[i]) == fired, i
         if fired:
             seen.append(i)

@@ -202,7 +202,7 @@ def test_the_export_is_the_state_and_not_a_summary():
     assert given == json.loads(json.dumps(bank.specs))
     pinned = [s["pinned"] for s in doc["specs"]]
     assert pinned[0]["max_error_inflation"] == math.sqrt(2.0), "ewridge's noise gate"
-    assert pinned[0]["ridge"] == 1e-6
+    assert pinned[0]["ridge"] == {"relative": 1e-6}
     assert pinned[1]["min_settled_frac"] == 0.0
     assert doc["rows_fed"] == bank.rows_fed
     assert len(doc["states"]) == len(specs), "one block per spec"

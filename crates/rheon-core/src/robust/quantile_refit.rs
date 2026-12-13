@@ -554,15 +554,17 @@ impl Robust {
         h: f64,
         tau: f64,
     ) -> Option<Vec<f64>> {
-        self.damped_step(j, rows, v, r, b, next, h, tau)
+        let (mut s, mut keep, mut step) = (Vec::new(), Vec::new(), Vec::new());
+        self.damped_step_with(j, rows, v, r, b, next, h, tau, &mut s, &mut keep, &mut step)
             .map(|(c, _)| c)
     }
 
     /// Line search along `b -> next` on `F_h` returning `(accepted, halved)`.
-    /// See [`Self::damped`] for the rounding-free `ΔF` formulation.
+    /// Reuses `self.scratch` buffers so damped passes allocate no scale or step
+    /// vectors.
     #[allow(clippy::too_many_arguments)]
     fn damped_step(
-        &self,
+        &mut self,
         j: usize,
         rows: &Rows<'_>,
         v: &[f64],
@@ -572,11 +574,46 @@ impl Robust {
         h: f64,
         tau: f64,
     ) -> Option<(Vec<f64>, bool)> {
+        let mut sc = std::mem::take(&mut self.scratch);
+        let res = self.damped_step_with(
+            j,
+            rows,
+            v,
+            r,
+            b,
+            next,
+            h,
+            tau,
+            &mut sc.s,
+            &mut sc.keep,
+            &mut sc.inv_s,
+        );
+        self.scratch = sc;
+        res
+    }
+
+    /// Line search along `b -> next` on `F_h` returning `(accepted, halved)`.
+    /// See [`Self::damped`] for the rounding-free `ΔF` formulation.
+    #[allow(clippy::too_many_arguments)]
+    fn damped_step_with(
+        &self,
+        j: usize,
+        rows: &Rows<'_>,
+        v: &[f64],
+        r: &[f64],
+        b: &[f64],
+        next: Vec<f64>,
+        h: f64,
+        tau: f64,
+        s: &mut Vec<f64>,
+        keep: &mut Vec<usize>,
+        step: &mut Vec<f64>,
+    ) -> Option<(Vec<f64>, bool)> {
         let intercept = self.cfg.fit_intercept;
-        let (s, keep) = self.band_scales(j);
+        self.band_scales_into(j, s, keep);
         let pen_weight = self.wj[j] * self.cfg.ridge / (4.0 * h);
         let off = usize::from(intercept);
-        let mut step = vec![0.0; b.len()];
+        step.resize(b.len(), 0.0);
         // `ΔF` from `b` to `c`, and the size of its terms (its slack's unit).
         let mut change = |c: &[f64]| -> (f64, f64) {
             for ((d, &q), &p) in step.iter_mut().zip(c).zip(b) {
@@ -586,7 +623,7 @@ impl Robust {
             for (i, &vi) in v.iter().enumerate() {
                 let (t, m) = check_change(
                     r[i],
-                    crate::solve::dot_aug_inline(&step, rows.x(i), intercept),
+                    crate::solve::dot_aug_inline(step, rows.x(i), intercept),
                     h,
                     tau,
                 );
@@ -595,7 +632,7 @@ impl Robust {
             }
             // `Σ s² (c² − b²) = Σ s² (c − b)(c + b)`, in the slopes' units.
             let (mut pen, mut pen_size) = (0.0, 0.0);
-            for &i in &keep {
+            for &i in keep.iter() {
                 let t = s[i] * s[i] * step[i + off] * (c[i + off] + b[i + off]);
                 pen += t;
                 pen_size += t.abs();

@@ -316,11 +316,11 @@ fn a_shift_of_the_feature_moves_the_quantile_refits_slope_by_rounding() {
 }
 
 /// Variance-relative default ridge (`ridge_relative = true`) on `Huber` and
-/// `Quantile` scales each feature's diagonal penalty by `factor * c_ii` from
-/// its own weighted covariance `C`, stays scale-equivariant across mixed
-/// feature scales (`1e-4..1e4`), keeps `bread_penalty_into` equal to
-/// `factor * c_ii * W`, and round-trips through saved state with zero extra
-/// `spread` state.
+/// `Quantile` scales each feature's diagonal penalty by `factor * var_i` from
+/// all learned rows (`spread`, matching `standardize` so binary features that
+/// begin out-of-band stay kept), stays scale-equivariant across mixed feature
+/// scales (`1e-4..1e4`), keeps `bread_penalty_into` equal to `factor * var_i * W`,
+/// and round-trips through saved state cleanly.
 #[test]
 fn relative_ridge_huber_and_quantile_match_standardize_and_roundtrip() {
     let scales = [1e-4, 1.0, 1e4];
@@ -373,7 +373,7 @@ fn relative_ridge_huber_and_quantile_match_standardize_and_roundtrip() {
                 pm_pen[idx + 1]
             );
         }
-        assert!(rel_mixed.spread.is_empty());
+        assert_eq!(rel_mixed.spread.len(), 1);
         let bytes = rmp_serde::to_vec_named(&rel_mixed.state()).unwrap();
         let back = Robust::restore(&rmp_serde::from_slice(&bytes).unwrap()).unwrap();
         assert!(back.ridge_relative());
