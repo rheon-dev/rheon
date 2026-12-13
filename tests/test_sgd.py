@@ -1126,7 +1126,7 @@ def test_a_fall_in_the_weights_slows_the_fit_as_scikit_learn_s_sample_weight_doe
     """Review 2026-11-23, REG-3, not reproduced as stated. The review reads
     the slope that stays near 0 after the weights fall a million-fold as the
     frozen unit of weight ``ŵ = Σw² / Σw`` freezing the scaler. It is the
-    step's weight: under the default constant rate a row's gradient is
+    step's weight: under a constant rate a row's gradient is
     multiplied by its weight, as scikit-learn's ``SGDRegressor`` multiplies
     it by ``sample_weight``, so a row of weight 1e-6 moves the fit a
     millionth of a row's step. Weights of 1e-6 on every row, with no fall
@@ -1148,6 +1148,8 @@ def test_a_fall_in_the_weights_slows_the_fit_as_scikit_learn_s_sample_weight_doe
             features=["x"],
             weight="w",
             half_life=20.0,
+            schedule="constant",
+            learning_rate=0.01,
             min_weight=0.0,
             standardize=standardize,
         )
