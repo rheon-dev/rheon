@@ -781,3 +781,5 @@ dispatch mutants changed-lines base=143eb1f23 again, read per-mutant times.
 - 23:19 HANDOFF written: .claude/coord/584/HANDOFF-2026-12-13.md (user: hand off to another agent after current work).
 - 23:22 Load 36 with 4 builders: paused test-impact and ewridge-warmup until load <20; HAC (slot 2) and fix-main-1213 (slot 6, blocks the push) keep building.
 - 23:24 USER: stop all and hand off. All 5 agents + 4 watchers stopped; slot 7 gate run killed; WIP committed: slot5 1c201ab58, slot6 586f4c7c2, slot7 90524d168; HAC f6ed7b6a7 (one-pass: robust -6.8%, lags -19.5% vs base). HANDOFF §2 rewritten.
+- 23:27 Pushed 8 handoff/* branches to rheon (no workflows on non-main). Notes branch 19ad98d02 (orphan, notes only). HANDOFF §7 has the map.
+- 23:45 Disk: removed old coord scratch/builds/clones (94G->1.5G), slot5 nested 583 worktrees, slot 1 given (perf-586 saved as handoff/perf-586), scratchpad cleared. 237G free.
