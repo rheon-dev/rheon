@@ -79,13 +79,13 @@ for spec in specs:
 ```
 
 ```text
-default   predicts from row  12 (above_max_error_inflation on 12 rows); its mse before row 600: 1.12
-strict    predicts from row 108 (above_max_error_inflation on 108 rows); its mse before row 600: 1.01
+default   predicts from row  24 (above_max_error_inflation on 24 rows); its mse before row 600: 1.09
+strict    predicts from row 121 (above_max_error_inflation on 121 rows); its mse before row 600: 1.02
 settled   predicts from row 301 (below_min_settled_frac on 301 rows); its mse before row 600: 0.99
 weighted  predicts from row 114 (below_min_weight on 114 rows); its mse before row 600: 1.02
 ```
 
-The default gate holds back the first 12 rows so 11 coefficients are never fitted on fewer rows than unknowns. Its early MSE before row 600 is 1.12 against a noise floor of 1 because early predictions still carry substantial estimation noise. Tightening `max_error_inflation` to `1.05` waits until row 108 and cuts early MSE to 1.01, matching the early accuracy of waiting one half-life (`min_settled_frac=0.5`) or 100 units of weight (`min_weight=100.0`).
+The default gate holds back the first 24 rows. With 11 coefficients, a new row's expected squared error is at most twice the noise once the rows' effective number passes `2 × 11 + 1 = 23`, and the decay puts that one row later. Its early MSE before row 600 is 1.09 against a noise floor of 1 because early predictions still carry estimation noise. Tightening `max_error_inflation` to `1.05` waits until row 121 and cuts early MSE to 1.02, matching the early accuracy of waiting one half-life (`min_settled_frac=0.5`) or 100 units of weight (`min_weight=100.0`).
 
 ## Act on a readiness warning
 
@@ -142,7 +142,7 @@ Configure readiness thresholds and inspect per-row estimation-error inflation wi
 |---|---|---|
 | `min_weight` | model default (see [`MODELS.md`](../MODELS.md#warm-up-gates)) | Minimum `weight_sum` required before predictions emit; applies to every predictive model. |
 | `min_settled_frac` | `0.0` (off) | Minimum fraction of steady state (`settled_frac`) required before emitting; applies under finite `half_life` or `lam < 1`. |
-| `max_error_inflation` | `sqrt(2)` on `ewridge`, `ar`, `vector_ar`, `hawkes`; off on `rls`, `kalman`, `lasso` | Maximum allowed `sqrt(1 + edf / n_kish)` inflation over the noise floor; lowers toward `1.0` for stricter warm-up. |
+| `max_error_inflation` | `sqrt(2)` on `ewridge`, `ar`, `vector_ar`, `hawkes`; off on `rls`, `kalman`, `lasso` | Maximum allowed inflation of a fresh row's error over the noise floor, `sqrt(1 + edf / (n_kish - edf - 1))` on the first four (`sqrt(1 + edf / n_kish)` under `error_inflation_form="in_sample"` and on `rls` and `lasso`); lowers toward `1.0` for stricter warm-up. |
 | `emit_error_inflation` | `False` | Add per-row `error_inflation_<t>` on `ewridge`, `rls`, and `kalman` to inspect leverage and estimation noise directly. |
 
 ## Check that it worked

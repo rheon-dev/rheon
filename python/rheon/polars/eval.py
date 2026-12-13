@@ -988,10 +988,10 @@ def metrics(
 
     .. code-block:: text
 
-        b0: 99 rows, r2 0.939, hit rate 0.899
-        b1: 99 rows, r2 0.938, hit rate 0.939
-        b2: 99 rows, r2 0.947, hit rate 0.949
-        b3: 99 rows, r2 0.948, hit rate 0.929
+        b0: 98 rows, r2 0.947, hit rate 0.898
+        b1: 98 rows, r2 0.938, hit rate 0.939
+        b2: 98 rows, r2 0.948, hit rate 0.949
+        b3: 98 rows, r2 0.948, hit rate 0.929
 
     .. rubric:: See also
 
@@ -1289,7 +1289,7 @@ def window_metrics(
 
     .. code-block:: text
 
-        from t = 0: 96 rows, r2 0.940
+        from t = 0: 92 rows, r2 0.949
         from t = 100: 100 rows, r2 0.941
         from t = 200: 100 rows, r2 0.956
         from t = 300: 100 rows, r2 0.926
@@ -2080,8 +2080,8 @@ def compare_specs(
 
     .. code-block:: text
 
-        ridge: 396 rows, r2 0.944, mse 0.273
-        x0_only: 397 rows, r2 0.728, mse 1.330
+        ridge: 392 rows, r2 0.946, mse 0.264
+        x0_only: 394 rows, r2 0.737, mse 1.291
 
     .. rubric:: See also
 
@@ -3160,8 +3160,8 @@ def seqtest(
 
     .. code-block:: text
 
-        ridge closer on 290 rows, x0_only on 105
-        log evidence for ridge 41.8, past ln 20: True
+        ridge closer on 287 rows, x0_only on 104
+        log evidence for ridge 42.0, past ln 20: True
 
     .. rubric:: See also
 
@@ -3644,7 +3644,7 @@ def sums(
 
     .. code-block:: text
 
-        r2 from sums 0.944014, from the frame 0.944014
+        r2 from sums 0.946186, from the frame 0.946186
 
     .. rubric:: See also
 
@@ -4016,7 +4016,7 @@ def merge_sums(first: pl.DataFrame, *rest: pl.DataFrame) -> pl.DataFrame:
 
     .. code-block:: text
 
-        m2_y 1932.454328 merged, 1932.454328 whole
+        m2_y 1922.470276 merged, 1922.470276 whole
 
     .. rubric:: See also
 
@@ -4225,10 +4225,10 @@ def from_sums(s: pl.DataFrame, *, min_samples: int = 30, binary: bool = False) -
 
     .. code-block:: text
 
-        b0: 99 rows, r2 0.939
-        b1: 99 rows, r2 0.938
-        b2: 99 rows, r2 0.947
-        b3: 99 rows, r2 0.948
+        b0: 98 rows, r2 0.947
+        b1: 98 rows, r2 0.938
+        b2: 98 rows, r2 0.948
+        b3: 98 rows, r2 0.948
 
     .. rubric:: See also
 
@@ -5301,7 +5301,7 @@ def diebold_mariano(
 
     .. code-block:: text
 
-        397 rows, dm 8.62, p 6.7e-18
+        394 rows, dm 8.73, p 2.5e-18
 
     .. rubric:: See also
 
@@ -5599,7 +5599,7 @@ def clark_west(
 
     .. code-block:: text
 
-        396 rows, cw 12.24, p 9.3e-35
+        392 rows, cw 12.93, p 1.6e-38
 
     .. rubric:: See also
 

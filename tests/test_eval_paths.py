@@ -329,13 +329,13 @@ def test_a_name_or_a_column_like_the_working_ones_is_kept(grid):
 
 
 def test_clark_west_min_samples_nulls_a_thin_key_and_moves_no_other_value(grid):
-    """The thin key has 54 scored rows, the wide one 540: a ``min_samples``
+    """The thin key has 52 scored rows, the wide one 540: a ``min_samples``
     between keeps the thin key's row with ``n`` and nulls its scores, and
     leaves the wide key's row as it was. No test bound CW's before."""
     nested = dict(big="big", small="small", big_suffix="@h50", small_suffix="@h50", group="g")
     loose = rp.eval.clark_west(grid, **nested, min_samples=1)
     strict = rp.eval.clark_west(grid, **nested, min_samples=100)
-    assert loose["n"].to_list() == strict["n"].to_list() == [54, 540]
+    assert loose["n"].to_list() == strict["n"].to_list() == [52, 540]
     thin = strict.row(0, named=True)
     assert thin["mean"] is None and thin["cw"] is None and thin["p_value"] is None
     assert loose.row(0, named=True)["cw"] is not None

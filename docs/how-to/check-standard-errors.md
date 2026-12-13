@@ -80,11 +80,11 @@ for se in ["se", "hc0", "hac"]:
 ```text
 the slope's spread over the 100 streams: 0.0546
 se   median 0.0188, |t| > 1.96 on 44% of the streams
-hc0  median 0.0188, |t| > 1.96 on 42% of the streams
-hac  median 0.0550, |t| > 1.96 on 5% of the streams
+hc0  median 0.0187, |t| > 1.96 on 43% of the streams
+hac  median 0.0542, |t| > 1.96 on 5% of the streams
 ```
 
-Across the 100 streams, the estimated slope has an empirical standard deviation of `0.0546`. `se_coef` estimates `0.0188` — `2.9×` too small (near `sqrt(10) = 3.2`) — causing false rejections on 44% of streams. `se_coef_hc0` performs identically (`42%`) because error variance does not depend on `x`. The bias comes purely from serial correlation. `se_coef_hac` recovers `0.0550` and cuts rejections to 5%: it reads the 10 lags the overlap spans at full weight, where Newey-West's triangle at 20 lags read `0.0504` and 8%.
+Across the 100 streams, the estimated slope has an empirical standard deviation of `0.0546`. `se_coef` estimates `0.0188` — `2.9×` too small (near `sqrt(10) = 3.2`) — causing false rejections on 44% of streams. `se_coef_hc0` performs identically (`43%`) because error variance does not depend on `x`. The bias comes purely from serial correlation. `se_coef_hac` recovers `0.0542` and cuts rejections to 5%: it reads the 10 lags the overlap spans at full weight, where Newey-West's triangle at 20 lags read `0.0503` and 8%.
 
 ## Read a session's errors as one cluster
 
@@ -148,12 +148,12 @@ for se in ["se", "hc0", "cluster"]:
 
 ```text
 the slope's spread over the 100 streams: 0.1283
-se      median 0.0290, |t| > 1.96 on 66% of the streams
-hc0     median 0.0286, |t| > 1.96 on 67% of the streams
-cluster median 0.1195, |t| > 1.96 on 9% of the streams
+se      median 0.0289, |t| > 1.96 on 67% of the streams
+hc0     median 0.0286, |t| > 1.96 on 68% of the streams
+cluster median 0.1196, |t| > 1.96 on 9% of the streams
 ```
 
-Plain `se_coef` and `se_coef_hc0` both read near `0.029` against the true `0.128` spread, falsely rejecting on two-thirds of streams (`66%` and `67%`). `se_coef_cluster` reads `0.1195` and drops rejections to `9%`. Because it applies no small-sample finite-cluster inflation, 40 sessions still read slightly small. Use clustered SEs on streams with many sessions.
+Plain `se_coef` and `se_coef_hc0` both read near `0.029` against the true `0.128` spread, falsely rejecting on two-thirds of streams (`67%` and `68%`). `se_coef_cluster` reads `0.1196` and drops rejections to `9%`. Because it applies no small-sample finite-cluster inflation, 40 sessions still read slightly small. Use clustered SEs on streams with many sessions.
 
 ## Choose the standard error to read
 

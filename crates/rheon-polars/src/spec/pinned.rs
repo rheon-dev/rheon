@@ -63,6 +63,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use super::warmup_rules::{AverageEtaPin, SelectionMemory};
 use super::{
     ConformalRate, DriftKind, DriftOptions, FloatOrList, ModelKind, Num, RangeOption, Spec,
 };
@@ -115,7 +116,7 @@ pub struct Pinned {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resid_autocorr_lag: Option<usize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub average_eta: Option<Num>,
+    pub average_eta: Option<AverageEtaPin>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub arch_lm_lags: Option<usize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -159,10 +160,18 @@ pub struct Pinned {
     /// `"truncated"`; 2.1.0 read `"bartlett"`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hac_kernel: Option<String>,
+    /// The noise gate's statistic and warm-up rule: `"bound"`; 2.1.0 read
+    /// `"in_sample"`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error_inflation_form: Option<String>,
+    /// The memory `emit_selected` and `emit_averaged` rank a grid's slots
+    /// on: the grid's geometric-mean half-life; 2.1.0 read `"own"`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selection_half_life: Option<SelectionMemory>,
 }
 
 /// Every key of [`Pinned`], as it is written.
-pub const PINNED_KEYS: [&str; 27] = [
+pub const PINNED_KEYS: [&str; 29] = [
     "min_settled_frac",
     "max_error_inflation",
     "drift_kind",
@@ -190,6 +199,8 @@ pub const PINNED_KEYS: [&str; 27] = [
     "mean_precision_prior",
     "prior_level",
     "hac_kernel",
+    "error_inflation_form",
+    "selection_half_life",
 ];
 
 /// Every key but the two a spec can give in part (`drift_options` and
@@ -241,6 +252,12 @@ macro_rules! plain_keys {
             put_resid_autocorr_lag,
             d_resid_autocorr_lag
         );
+        $m!(
+            selection_half_life,
+            ex_selection_half_life,
+            put_selection_half_life,
+            d_selection_half_life
+        );
         $m!(average_eta, ex_average_eta, put_average_eta, d_average_eta);
         $m!(
             arch_lm_lags,
@@ -277,6 +294,12 @@ macro_rules! plain_keys {
         );
         $m!(prior_level, ex_none, put_none, d_prior_level);
         $m!(hac_kernel, ex_hac_kernel, put_hac_kernel, d_hac_kernel);
+        $m!(
+            error_inflation_form,
+            ex_error_inflation_form,
+            put_error_inflation_form,
+            d_error_inflation_form
+        );
     };
 }
 
@@ -621,12 +644,14 @@ impl Spec {
         self.resid_autocorr_lag = Some(v);
     }
 
-    fn ex_average_eta(&self) -> Option<Num> {
-        self.average_eta
+    fn ex_average_eta(&self) -> Option<AverageEtaPin> {
+        self.average_eta.map(AverageEtaPin::Fixed)
     }
 
-    fn put_average_eta(&mut self, v: Num) {
-        self.average_eta = Some(v);
+    fn put_average_eta(&mut self, v: AverageEtaPin) {
+        if let AverageEtaPin::Fixed(n) = v {
+            self.average_eta = Some(n);
+        }
     }
 
     fn ex_arch_lm_lags(&self) -> Option<usize> {
@@ -874,8 +899,12 @@ impl Spec {
         self.emit_autocorr.then_some(1)
     }
 
-    fn d_average_eta(&self, era: Era) -> Option<Num> {
-        self.emit_averaged.then(|| Num(era.num("average_eta", 1.0)))
+    fn d_average_eta(&self, era: Era) -> Option<AverageEtaPin> {
+        self.emit_averaged.then(|| match era {
+            Era::Released => AverageEtaPin::Fixed(Num(1.0)),
+            Era::Current if self.ranks_on_score() => AverageEtaPin::Auto,
+            Era::Current => AverageEtaPin::Fixed(Num(era.num("average_eta", 1.0))),
+        })
     }
 
     fn d_arch_lm_lags(&self, era: Era) -> Option<usize> {
@@ -1079,11 +1108,10 @@ impl Spec {
             .unwrap_or(1)
     }
 
-    /// The sharpness of `emit_averaged`'s weights, `1` unless set.
+    /// The sharpness of `emit_averaged`'s weights when fixed, `1` unless set.
     pub fn average_eta_or_default(&self) -> f64 {
-        self.average_eta
-            .or_else(|| self.pins().and_then(|p| p.average_eta))
-            .map_or_else(|| code("average_eta", 1.0), |n| n.0)
+        self.average_eta_given()
+            .unwrap_or_else(|| code("average_eta", 1.0))
     }
 
     /// The ridge of a model whose default is `1e-6`, as a grid.
@@ -1176,17 +1204,24 @@ mod tests {
         assert_eq!(moved.into_iter().collect::<Vec<_>>(), MOVED);
     }
 
-    /// The defaults that have moved since 2.1.0: `hac_kernel`, from
-    /// Bartlett's window to the truncated one under a declared horizon
-    /// (review 1211, HSP-04).
-    const MOVED: [&str; 1] = ["hac_kernel"];
+    /// The defaults that have moved since 2.1.0:
+    /// - `average_eta`: from `1.0` to `"auto"` (`R / 2`) on score-ranked grids (review 1211, STR-02);
+    /// - `error_inflation_form`: from `"in_sample"` to `"bound"` (review 1211, EWR-01);
+    /// - `hac_kernel`: from Bartlett's window to the truncated one under a declared horizon (review 1211, HSP-04);
+    /// - `selection_half_life`: from `"own"` to the grid's geometric-mean half-life (review 1211, STR-01).
+    const MOVED: [&str; 4] = [
+        "average_eta",
+        "error_inflation_form",
+        "hac_kernel",
+        "selection_half_life",
+    ];
 
     const RELEASED: &str = r#"
-a: {"arch_lm_lags":10,"conformal_p_window_rows":400,"conformal_rate":0.05,"drift_delta":0.5,"drift_kind":"page_hinkley","drift_threshold":20.0,"hac_kernel":"bartlett","ljung_box_lags":10,"max_error_inflation":1.4142135623730951,"memory_multiples":{"breaks_half_life":1,"calibration_half_life":4,"robust_se_half_life":1,"specification_half_life":1},"min_settled_frac":0.0,"resid_autocorr_lag":1,"ridge":1e-6,"white_interaction_terms":true}
+a: {"arch_lm_lags":10,"conformal_p_window_rows":400,"conformal_rate":0.05,"drift_delta":0.5,"drift_kind":"page_hinkley","drift_threshold":20.0,"error_inflation_form":"in_sample","hac_kernel":"bartlett","ljung_box_lags":10,"max_error_inflation":1.4142135623730951,"memory_multiples":{"breaks_half_life":1,"calibration_half_life":4,"robust_se_half_life":1,"specification_half_life":1},"min_settled_frac":0.0,"resid_autocorr_lag":1,"ridge":1e-6,"white_interaction_terms":true}
 b: {"conformal_p_window_span":400.0,"drift_delta":0.5,"max_error_inflation":"inf","min_settled_frac":0.0}
 c: {"drift_options":{"grace_period":10,"max_buckets":5,"max_width":1000000,"min_window_length":5,"range":"window","restart":true,"scan_every_rows":32},"max_error_inflation":"inf","min_settled_frac":0.0}
 d: {"drift_options":{"alpha":0.005,"restart":true,"seed":0,"stat_size":30,"window_rows":100},"max_error_inflation":"inf","min_settled_frac":0.0}
-e: {"average_eta":1.0,"drift_options":{"beta":0.9,"warm_start":30},"max_error_inflation":1.4142135623730951,"min_settled_frac":0.0}
+e: {"average_eta":1.0,"drift_options":{"beta":0.9,"warm_start":30},"error_inflation_form":"in_sample","max_error_inflation":1.4142135623730951,"min_settled_frac":0.0,"selection_half_life":"own"}
 f: {"drift_delta":0.5,"drift_threshold":5.0,"l2":1.0,"max_error_inflation":"inf","min_settled_frac":0.0,"standardize":false}
 g: {"gamma":0.3333333333333333,"max_error_inflation":"inf","min_settled_frac":0.0}
 h: {"drift_options":{"drift_sigmas":3.0,"warm_start":30},"max_error_inflation":"inf","min_settled_frac":0.0,"reg_covar":1e-6}
@@ -1210,7 +1245,7 @@ m: {"max_error_inflation":"inf","min_settled_frac":0.0,"shrinkage_target":"ident
             conformal_p_window_rows: Some(1),
             conformal_p_window_span: Some(Num(1.0)),
             resid_autocorr_lag: Some(1),
-            average_eta: Some(Num(1.0)),
+            average_eta: Some(AverageEtaPin::Fixed(Num(1.0))),
             arch_lm_lags: Some(1),
             white_interaction_terms: Some(true),
             ljung_box_lags: Some(1),
@@ -1227,6 +1262,8 @@ m: {"max_error_inflation":"inf","min_settled_frac":0.0,"shrinkage_target":"ident
             mean_precision_prior: Some(Num(1.0)),
             prior_level: Some(String::new()),
             hac_kernel: Some(String::new()),
+            error_inflation_form: Some(String::new()),
+            selection_half_life: Some(SelectionMemory::Own),
         };
         let v = serde_json::to_value(&all).unwrap();
         let keys: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();

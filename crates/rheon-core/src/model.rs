@@ -1706,6 +1706,28 @@ pub trait OnlineModel: Sized {
         self.error_inflation_into(out)
     }
 
+    /// Per output slot, the inflation `eps` a residual's spread is folded
+    /// by, read from the state before the row ([`crate::inflation`]): the
+    /// stream folds `resid² / eps²`, an estimate of the noise's variance
+    /// from every row, and reports `sigma = eps · sqrt(fold)`, the error
+    /// scale of the row it is shown on. `eps = sqrt(1 + p / (n_kish - p -
+    /// 1))` with `p` the coefficients the slot's solve determines, not the
+    /// exact `edf`, which is read lazily and only where a gate needs it, so
+    /// `sigma` would move with which outputs a spec asks for. Infinite where
+    /// it is not finite: the row is folded nowhere. `false`, and no row
+    /// deflated, for a model with no such inflation or under
+    /// [`crate::InflationForm::InSample`] -- hence the default.
+    fn spread_inflation_into(&self, _out: &mut Vec<f64>) -> bool {
+        false
+    }
+
+    /// Which statistic the noise gate reads and whether the spread is
+    /// deflated ([`crate::InflationForm`]): set by a spec on every model it
+    /// builds. Configuration a state keeps, so a state written before it
+    /// goes on as it was fitted; a model with no gate ignores it -- hence
+    /// the default.
+    fn set_inflation_form(&mut self, _form: crate::InflationForm) {}
+
     /// The same for *this* row's features, `x` at `d_clock` after the last
     /// row: `sqrt(1 + h(x))` per slot, `h(x)` the estimation variance of
     /// the row's prediction over the noise, so a row whose `x` leans on a

@@ -45,15 +45,21 @@ fn bank_step_back_frame() -> DataFrame {
 
 pub(super) fn bank_step_back_skip_first() -> (Vec<u8>, DataFrame) {
     let df = bank_step_back_frame();
-    let mut bank = Bank::new(bank_step_back_specs()).unwrap();
+    let mut bank = crate::kept_bank(bank_step_back_specs()).unwrap();
     bank.fit_predict(&df.slice(0, 10)).unwrap();
     let _ = bank.take_notices();
-    (bank.save_bytes().unwrap(), df.slice(10, 10))
+    (
+        crate::kept_warmup(bank.save_bytes().unwrap()),
+        df.slice(10, 10),
+    )
 }
 
 pub(super) fn bank_step_back_skip_run(bytes: &[u8], input: &DataFrame) -> Ran {
     let specs = bank_step_back_specs();
     let mut bank = Bank::load_bytes(bytes, Some(&specs))?;
+    // Drain load-time moved-default notices (BANK-04); this fixture freezes
+    // the step-back notices emitted by `fit_predict`.
+    let _ = bank.take_notices();
     let again = bank.save_bytes()?;
     let summary0_before = bank.summary(0, None).map_err(|e| e.to_string())?;
     let summary1_before = bank.summary(1, None).map_err(|e| e.to_string())?;

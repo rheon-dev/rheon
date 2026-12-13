@@ -129,7 +129,7 @@ def lre(coef: np.ndarray, want: np.ndarray) -> float:
 # NIST StRD
 
 
-def _strd_specs(k: int, intercept: bool) -> dict[str, dict[str, Any]]:
+def _strd_specs(k: int, intercept: bool, **extra: Any) -> dict[str, dict[str, Any]]:
     common: dict[str, Any] = dict(
         targets=["y"],
         features=[f"x{i}" for i in range(k)],
@@ -138,7 +138,7 @@ def _strd_specs(k: int, intercept: bool) -> dict[str, dict[str, Any]]:
         fit_intercept=intercept,
     )
     return {
-        "ewridge": rp.spec.ewridge("m", ridge=0.0, **common),
+        "ewridge": rp.spec.ewridge("m", ridge=0.0, **common, **extra),
         "ewridge_standardized": rp.spec.ewridge("m", ridge=0.0, standardize=True, **common),
         # A prior of 1e-30 next to sums of order 1 to 1e20: no digit of it
         # reaches a coefficient.
@@ -600,7 +600,11 @@ class TestIllConditioned:
         # reported, and its solve counted nowhere.
         d = nist_strd_linear_or_skip(name)
         x, y, icpt = d["x"], d["y"], d["intercept"]
-        out, bank, before = _last_row(_strd_specs(x.shape[1], icpt)["ewridge"], x, y)
+        # The noise gate off: NoInt2's three rows for one coefficient leave
+        # `sqrt(1 + p / (n - p - 1))` at exactly its limit, which withholds
+        # them for their estimation noise, not their condition.
+        spec = _strd_specs(x.shape[1], icpt, max_error_inflation=float("inf"))["ewridge"]
+        out, bank, before = _last_row(spec, x, y)
         assert "ill_conditioned" not in out["withheld_reason"].cast(pl.String).to_list()
         assert solve_failures(bank) == before
         assert np.all(np.isfinite(last_coef(out)))

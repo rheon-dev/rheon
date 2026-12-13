@@ -93,7 +93,9 @@ def test_coef_does_not_wait_for_min_periods_but_says_so():
         "m", targets=["y"], features=["x1", "x2"], half_life=30, min_weight=5, solve_every=0
     )
     bank = rp.ModelBank([early])
-    out = bank.fit_predict(df.head(2))["m"].struct.unnest()
+    # Four rows: the first solve waits for a row per coefficient by Kish's
+    # size, three decayed rows reading a hair under 3, not for `min_weight`.
+    out = bank.fit_predict(df.head(4))["m"].struct.unnest()
     assert out["pred_y"].is_null().all() and out["coef"][-1] is not None
     c = bank.coef("m")
     assert c["coef"].null_count() == 0 and c["weight_sum"][0] < 5

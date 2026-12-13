@@ -752,12 +752,14 @@ fn coef_is_the_output_s_last_coef_per_group() {
     let restored = Bank::load_bytes(&bank.save_bytes().unwrap(), None).unwrap();
     assert_eq!(restored.coef(0, None).unwrap(), rows);
 
-    // `coef` does not wait for `min_weight` (5 here): a spec whose explicit
-    // cadence solves every row (`solve_every = 0`) runs every solve, so
-    // after one row per group there is a fit, and `n_eff` is what says how
-    // little is behind it. Under the default schedule a row cap of 1
-    // brings every row due too, but below the floor no row can read those
-    // solves, so none is run and there is no fit to report (task 364).
+    // `coef` does not wait for `min_weight` (5 here), but a fresh model's
+    // first solve waits for Kish's size of a row per unknown (review 1211,
+    // EWR-04): a spec whose explicit cadence solves every row
+    // (`solve_every = 0`) runs no solve on fewer rows than unknowns, so
+    // after one row per group there is no fit, where it was a fit of one
+    // row. Under the default schedule a row cap of 1 brings every row due
+    // too, and below the floor no row can read those solves, so none is
+    // run and there is no fit to report (task 364).
     let every_row: Spec = serde_json::from_str(
         &serde_json::to_string(&spec_json("m", true))
             .unwrap()
@@ -776,7 +778,7 @@ fn coef_is_the_output_s_last_coef_per_group() {
             .coef(0, None)
             .unwrap()
             .iter()
-            .all(|r| r.coef.is_some() && r.n_eff < 5.0)
+            .all(|r| r.coef.is_none() && r.n_eff < 3.0)
     );
     let mut capped = Bank::new(vec![spec_json("m", true)]).unwrap();
     capped.fit_predict(&df.slice(0, 2)).unwrap();
@@ -799,13 +801,13 @@ fn coef_is_the_output_s_last_coef_per_group() {
     // `(1 - ln 2 / 50)(1 - 2^-16)` of the floor (here a row per unknown, 3,
     // the least of it and `min_weight`, 5) is not run, since no row can
     // read it before the next comes due (task 311). So its first rows have
-    // no fit to report, where the explicit cadence of every row runs every
-    // solve: the same weight, and `coef` null.
+    // no fit to report, as the explicit cadence of every row has none below
+    // Kish's floor: the same weight, and `coef` null on both.
     let (lazy_two, fresh_two) = (lazy.coef(0, None).unwrap(), fresh.coef(0, None).unwrap());
     assert_eq!(lazy_two.len(), fresh_two.len());
     for (l, f) in lazy_two.iter().zip(&fresh_two) {
         assert_eq!((&l.group, l.n_eff.to_bits()), (&f.group, f.n_eff.to_bits()));
-        assert!(l.coef.is_none() && f.coef.is_some(), "{l:?} against {f:?}");
+        assert!(l.coef.is_none() && f.coef.is_none(), "{l:?} against {f:?}");
     }
     // Past the floor, the first period's weight share brings every row with
     // weight due (each learns more than `ln 2 / 50` of a weight of a few

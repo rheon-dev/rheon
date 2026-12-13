@@ -195,7 +195,7 @@ def output_index(spec: dict[str, Any]) -> pl.DataFrame:
 
     .. code-block:: text
 
-        pred_y__r0.5@h500 396
+        pred_y__r0.5@h500 394
 
     .. rubric:: See also
 

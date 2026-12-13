@@ -723,6 +723,7 @@ impl Spec {
             + multi
             + u64::from(self.emit_conformal_p)
             + u64::from(self.reads_row_inflation())
+            + u64::from(self.holds_spread_deflator())
             + u64::from(!self.model.predicts_no_target());
         let record = (std::mem::size_of::<Vec<f64>>() as u64)
             .saturating_add((width as u64).saturating_mul(parts).saturating_mul(8));

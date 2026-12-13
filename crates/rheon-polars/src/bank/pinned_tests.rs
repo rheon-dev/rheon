@@ -204,7 +204,31 @@ fn cases() -> Vec<Case> {
             key: "resid_autocorr_lag",
         },
         Case {
+            base: ew,
+            spelled: (
+                r#""coef_every": 1"#,
+                r#""coef_every": 1, "error_inflation_form": "bound""#,
+            ),
+            other: (
+                r#""coef_every": 1"#,
+                r#""coef_every": 1, "error_inflation_form": "in_sample""#,
+            ),
+            key: "error_inflation_form",
+        },
+        Case {
             base: r#"{"name": "grid", "model": {"type": "ewridge", "ridge": [0.1, 1.0]}, "targets": ["y"], "features": ["x0", "x1"], "half_life": 40.0, "emit_averaged": true}"#,
+            spelled: (
+                r#""emit_averaged": true"#,
+                r#""emit_averaged": true, "selection_half_life": 40.0"#,
+            ),
+            other: (
+                r#""emit_averaged": true"#,
+                r#""emit_averaged": true, "selection_half_life": "own""#,
+            ),
+            key: "selection_half_life",
+        },
+        Case {
+            base: r#"{"name": "grid", "model": {"type": "ewridge", "ridge": [0.1, 1.0]}, "targets": ["y"], "features": ["x0", "x1"], "half_life": 40.0, "emit_averaged": true, "selection_half_life": "own"}"#,
             spelled: (
                 r#""emit_averaged": true"#,
                 r#""emit_averaged": true, "average_eta": 1.0"#,
@@ -368,7 +392,13 @@ fn as_schema_73(bytes: &[u8]) -> Vec<u8> {
 /// become; and it re-saves with them pinned, as the current file does.
 #[test]
 fn a_state_saved_before_its_specs_held_defaults_goes_on_under_2_1_0s() {
-    let grouped = RIDGE_DRIFT.replace(r#""coef_every": 1"#, r#""coef_every": 1, "group": "g""#);
+    // Give `error_inflation_form: "in_sample"` explicitly so the baseline
+    // bank matches 2.1.0's warm-up rule while leaving `ridge`, `drift_delta`
+    // and `max_error_inflation` unset for `pin_released` to pin.
+    let grouped = RIDGE_DRIFT.replace(
+        r#""coef_every": 1"#,
+        r#""coef_every": 1, "group": "g", "error_inflation_form": "in_sample""#,
+    );
     let specs = vec![spec(&grouped)];
     let (bytes, went_on) = saved(&specs);
     let old = as_schema_73(&bytes);
@@ -389,5 +419,34 @@ fn a_state_saved_before_its_specs_held_defaults_goes_on_under_2_1_0s() {
     assert_eq!(
         resaved, bytes,
         "it re-saves as the current file of the same bank"
+    );
+    // Leaving `error_inflation_form` out on a schema-73 file pins 2.1.0's
+    // `"in_sample"`, so a group new after the load stays in-sample too.
+    let unset = vec![spec(
+        &RIDGE_DRIFT.replace(r#""coef_every": 1"#, r#""coef_every": 1, "group": "g""#),
+    )];
+    let mut old_unset = as_schema_73(&bytes);
+    let mut v = rmpv::decode::read_value(&mut &old_unset[..]).unwrap();
+    if let rmpv::Value::Map(m) = &mut v {
+        for (k, val) in m.iter_mut() {
+            if k.as_str() == Some("specs")
+                && let rmpv::Value::Array(all) = val
+            {
+                for s in all {
+                    if let rmpv::Value::Map(sm) = s {
+                        sm.retain(|(sk, _)| sk.as_str() != Some("error_inflation_form"));
+                    }
+                }
+            }
+        }
+    }
+    old_unset.clear();
+    rmpv::encode::write_value(&mut old_unset, &v).unwrap();
+    let old_unset = crate::reseal(&old_unset);
+    let mut loaded_unset = Bank::load_bytes(&old_unset, Some(&unset)).unwrap();
+    let resumed_unset = fit(&mut loaded_unset, &rows(SAVED_AT, MORE));
+    assert!(
+        same(&resumed_unset, &went_on),
+        "a schema-73 ewridge without error_inflation_form did not stay in-sample"
     );
 }

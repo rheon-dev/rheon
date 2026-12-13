@@ -34,6 +34,87 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Changed
 
+- **The noise gate of `ewridge`, `ar`, `vector_ar` and `hawkes` reads a
+  row the fit has not seen, their first solve waits on Kish's size, and
+  their `sigma` folds each residual over its row's deflator** (review
+  1211: EWR-01, RUN-01, EWR-04, RUN-02, RUN-03's reason). The gate read
+  `sqrt(1 + edf / n_kish)`, the mean leverage of the rows already fitted,
+  where the variance of a fresh row's error over the noise is `1 + p /
+  (n - p - 1)` at equal weights and Gaussian features (the mean of an
+  inverse Wishart matrix), and equal weights are the worst case at a given
+  Kish size; at the defaults with 10 features the first rows served read
+  7.5, 3.4, 1.9 and 1.4 times the noise, and under `half_life=inf` with
+  any ridge the first served row was an exactly determined fit, 25 to 123
+  times. It now reads `sqrt(1 + edf / (n_kish - edf - 1))`, infinite
+  where the denominator is not positive, and serves its first row near
+  `sqrt(2)`. The first solve compared a sum of weights with a count of
+  unknowns, so weights of `1e-3` never solved and weights of 100 solved on
+  the first row: it now waits for Kish's size to reach a row per
+  coefficient, and a given `min_weight` stays a weight; a cadence
+  (`solve_every`, `max_rows_between_solves`) runs no solve below that
+  floor either. Under a `prior_weight` the gate reads `sqrt(1 + edf /
+  n_kish)` and `sigma` folds raw: the fit is read given its prior, whose
+  rows `p / (n - p - 1)` does not count. `sigma` was the
+  EW mean of raw residuals, which carry a young fit's estimation error, and
+  read high for hundreds of rows whatever the gates said: it now folds
+  each squared residual over `eps^2 = 1 + p / (n_kish - p - 1)`, read
+  before the row (none where `eps` is infinite), and reports `eps *
+  sqrt(S)`, so `zscore`, `se_coef`, the drift scale and the conformal
+  band read the row's scale; where `eps` is steady it cancels, and a
+  settled stream reads as before. The robust meat is not deflated (the
+  mean form bounds the inflation under decay, so deflating would read the
+  standard errors low). The ReadinessWarning of a gate never met names
+  Kish's ceiling at the decay and the size the gate needs. Held to:
+  scipy's inverse Wishart mean for the statistic, statsmodels `WLS` for
+  `sigma`'s residuals, a Monte-Carlo of each served row's error against
+  `sqrt(2)` times the noise, and `sigma` and `zscore` on scale from the
+  first fit (`tests/test_second_opinion_warmup_gate.py`); the first solve
+  at Kish's size at weights from `1e-3` to 100
+  (`crates/rheon-core/src/ewridge/warmup_tests.rs`).
+  `error_inflation_form="in_sample"` keeps the old form. On `hawkes` under
+  `bound` and exponential decay `γ > 0`, the model also tracks
+  `Q_{2,i} = Σ w² m_i²` (`8 D` bytes; omitted under no decay, windows, and
+  `in_sample` states) and reads each node's effective event count as
+  `min(b_i[0]² / Q_{2,i}, (2 / (2 - γ G₀₀)) · b_i[0]² / Q_ii)`, fixing the
+  steady-state factor-of-2 undercount of `b_i[0]² / Q_ii` while still
+  decaying during silence and never overstating a burst after silence;
+  `vector_ar` under `select` applies the bound gate and `sigma` deflator at
+  the selected order `q`; and `ReadinessWarning` reports the full per-equation
+  parameter count (`k + lags + intercept` for `ar`, `k + m * lags + intercept`
+  for `vector_ar`, `1 + m * kernels` for `hawkes`). A state saved
+  before goes on under the old form, to the bit (a flag in the state, as
+  the spread's gating was kept, and its spec pinned to `"in_sample"`, so a
+  group that first appears after its load keeps it too). Its cost: see *Performance*. Moves: `ewridge.*`, `ar.*`,
+  `vector_ar.*`, `hawkes.*`.
+- **A grid's `emit_selected` and `emit_averaged` rank every slot on one
+  memory, and read among the slots that predict** (review 1211: STR-01,
+  STR-02, STR-03, STR-04). Each slot's error was its `sigma²` at its own
+  half-life, so across a half-life grid the shortest was ranked on the
+  fewest rows and won by noise: on a stationary stream 41% of rows were
+  served from it. Each slot now keeps a score, the EW mean of its raw
+  squared out-of-sample errors at one memory for the spec,
+  `selection_half_life`, by default the geometric mean of the grid's
+  finite half-lives (the center of the grid on the log scale; a ridge or
+  feature-set grid's is the model's half-life), so the noise two slots
+  share on a row cancels from their difference. `average_eta` defaults to
+  `R / 2`, half the rows the least counted slot has scored, the posterior
+  weight's own `eta` under forgetting, where it was 1 (worse than hard
+  selection, 233 against 194 in the review's excess error). On 10 seeds of
+  40,000 rows, half-lives 25 to 6,400: excess squared error over the best
+  fixed slot `153e-4` to `2.8e-4` on steady drift, and `+259e-4` to
+  `-93e-4` where the best half-life alternates. A slot a gate withheld
+  could hold the least error, and the selection was then null (2,768 of
+  4,890 rows under `min_weight=100`): both now read among the slots that
+  predict. `selection_half_life="own"` keeps the old ranking, `eta` 1
+  unless given. Held to the definition, computed from the bank's own
+  columns (`crates/rheon-polars/tests/grid_score.rs`) and in numpy
+  (`tests/test_grid_selection_memory.py`). A state saved before keeps the
+  old ranking (no selection state in it, and its spec pinned to `"own"` and
+  `average_eta = 1`); the read among predicting slots
+  applies to it from the load (rule 5's sixty-ninth exception).
+  Its cost: see *Performance*. Moves: `*.selected_*`, `*.pred_*__selected`,
+  `*.pred_*__averaged`.
+
 - **Under a declared horizon every long-run variance reads the overlap
   whole** (review 2026-12-11, HSP-04 with FAC-01, LIN-03 and HSP-08; the
   user, 2026-12-12). A target `h` ahead overlaps its neighbours for `h`
@@ -3359,6 +3440,35 @@ functions or window operators, outside the `Moves:` grammar.
   left out: its fold and reads cost 28 to 732 ns a row (1 to 20 features,
   4 to 40 lags), 2.4% to 3.9% of a bank row at up to 10 lags and 5.1% to
   5.9% at 40.
+
+- **The bound noise gate and the deflated `sigma` cost `ewridge` about 14
+  to 18 ns a row at one target (43 ns at ten targets)** on arm64 (review
+  1211, EWR-01): each row reads the Kish size and deflator
+  `sqrt(1 + p / (n - p - 1))` once for a single shared Gram or uniform
+  pairwise targets (stack fast path for up to four Grams; `all_fit` skips
+  scanning `beta` past warm-up), and divides each target's residual over
+  it. On arm64 (`dev-wheel`, 6 interleaved ABBA rounds of 3 fresh passes
+  over 50k-100k rows through `ModelBank.fit_predict`, 1-minute load 6.1 to
+  7.4, 2026-12-13; ns a row, merge base `6f4b9bb49` -> `a39b55d04` -> now,
+  with identical-binary control spread): `ewridge_k5` 198.0 -> 233.0 ->
+  215.6 (+8.9% vs base, -7.5% vs pre-cut; control 0.990, 0.968-1.009),
+  `ewridge_k20` 327.0 -> 364.3 -> 340.8 (+4.2% vs base, -6.4% vs pre-cut;
+  control 1.000, 0.970-1.066), `ewridge_gram_t10` (ten pairwise targets)
+  935.4 -> 1048.0 -> 978.4 (+4.6% vs base, -6.6% vs pre-cut; control
+  1.001, 0.981-1.028). A saved `ewridge` state grows by about 45 bytes a
+  model; a decayed `hawkes` state under `bound` adds `8 D` bytes for `q2`
+  (0 bytes without decay, under windows, or on `in_sample` states), which
+  fixes the factor-of-2 undercount so the `hawkes` memory workload serves
+  rows again (restoring `memory.hawkes.withheld_reason` from 4.0 to 4.125
+  bytes/row for the validity bitmap). Not timed on x86-64.
+
+- **A grid's one scoring memory adds a score a slot**: each slot keeps the
+  EW mean of its squared errors at `selection_half_life`, two numbers and
+  their decay a row. On arm64 (`dev-wheel`, same 6-round ABBA at load 6.1
+  to 7.4, 50k rows): `ewridge_k5_grid` (5 features, 3 half-lives, both
+  combiners) 429.3 -> 482.6 -> 461.6 ns a row (+7.5% vs base, -4.4% vs
+  pre-cut; identical-binary control 0.995, 0.975-1.036). Not timed on
+  x86-64.
 
 - **The tree ensembles' calibration costs 0.18 to 0.24 us a row** on arm64
   (10 E1 streams of 2,000 rows a wrapper, ten trees, two classes, A-B-B-A

@@ -103,7 +103,7 @@ pub use any_model::AnyModel;
 
 mod build;
 pub use build::{build_models, build_models_for, draw_group_hash};
-use build::{build_one_for, constraint, huber_scale_of, resid_window};
+use build::{constraint, huber_scale_of, resid_window};
 pub(crate) use build::{
     default_bin_warm, first_model_builds, init_rule, model_holds_data_part, outputs_per_instance,
     probe_cap,
@@ -610,6 +610,28 @@ pub struct Persisted {
     /// not written while `false`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub ungated_drift: bool,
+    /// Whether the stream's models read the bound noise statistic and the
+    /// warm-up with it (`rheon_core::InflationForm::Bound`): their first
+    /// solve at Kish's size of a row per coefficient, and the spread folding
+    /// each residual over its row's deflator `eps`, `sigma = eps·sqrt(S)`
+    /// (`OnlineModel::spread_inflation_into`). A stream a spec builds sets
+    /// it where the spec's model reads `error_inflation_form` and it is
+    /// `"bound"`; a model a reset rebuilds reads it, so the models and the
+    /// spread keep one rule. `false` in a file written before it, which
+    /// goes on under the in-sample statistic, to the bit; not written while
+    /// `false`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub bound_warmup: bool,
+    /// Per model instance, each slot's selection score under
+    /// `emit_selected` or `emit_averaged`: the EW mean of its raw squared
+    /// out-of-sample residuals at the grid's one `selection_half_life`, its
+    /// weight, and its decayed count of rows (`stream/selection.rs`).
+    /// None, and not written, where the slots are ranked on their own
+    /// `sigma` -- `"own"`, or a file written before it, which goes on so.
+    /// Boxed: a group's stream pays one pointer where no grid ranks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[allow(clippy::box_collection)]
+    pub selection: Option<Box<Vec<Vec<selection::Score>>>>,
     /// Per model instance, the clock the rows held under `embargo` have
     /// covered and the model has not decayed by yet, which `settled_frac`
     /// adds (`Instance::pending_clock`). Kept, not rebuilt at each chunk:
@@ -857,43 +879,6 @@ pub struct Readiness {
     pub n_coef: u64,
 }
 
-/// Where the noise gate's notice reads the stream: the gate's largest ratio,
-/// its limit, the fraction the learned rows have settled -- the rows held
-/// under an embargo left out, as the weight has them (review round 5, C1)
-/// -- the weight before the row and the row's own (docs/PLAN.md task 198,
-/// D8).
-struct Unmet {
-    worst: f64,
-    max: f64,
-    settled: f64,
-    weight: f64,
-    row_weight: f64,
-    /// The decay steps `weight` has been carried through, at most
-    /// ([`settled_weight`]).
-    steps: f64,
-}
-
-impl Unmet {
-    /// Whether the gate stays shut at steady state at the rows' spacing so
-    /// far, which the notice says: the ratio's projection there -- `1 +
-    /// (worst² − 1)·s/(2 − s)`, Kish's size growing from `s/(2 − s)` of its
-    /// ceiling to all of it -- at or above the limit, or, where the model
-    /// has not solved, its weight's ceiling below the floor it needs. The
-    /// notice said so of the ratio read at 95% settled, which is still
-    /// falling there: a gate a little above the limit then opened later,
-    /// after a notice that it never would (docs/PLAN.md task 198, found by
-    /// its half-life figure's test).
-    fn stays_shut(&self, spec: &Spec) -> bool {
-        if self.worst.is_finite() {
-            let s = self.settled;
-            1.0 + (self.worst * self.worst - 1.0) * s / (2.0 - s) >= self.max * self.max
-        } else {
-            settled_weight(self.weight, self.row_weight, self.settled, self.steps)
-                < solve_floor(spec)
-        }
-    }
-}
-
 /// The floor each target's outputs are gated at: the spec's `min_weight`,
 /// or its kind's default, with `ew_cov`'s raised to 2. A variance needs two
 /// rows, so a lower one, 0 included, is raised rather than refused, and the
@@ -908,55 +893,6 @@ fn gate_floors(spec: &Spec) -> Vec<f64> {
         }
     }
     floors
-}
-
-/// The weight a model with a noise gate needs before it solves at all: a
-/// row per coefficient, or the spec's own `min_weight` (`build_bare`). Below
-/// it the ratio is infinite.
-fn solve_floor(spec: &Spec) -> f64 {
-    match spec.min_weight {
-        Some(_) => spec.min_periods_or_default(),
-        None => (spec.k() + usize::from(spec.fit_intercept)) as f64,
-    }
-}
-
-/// What the noise gate's warning asks of the decay, in clock units: the
-/// half-life above which the gate opens at steady state on a regular stream (docs/PLAN.md task
-/// 198, D8; WARMUP-AND-CONVERGENCE §7).
-///
-/// The gate reads `sqrt(1 + edf/n)`, `n` Kish's effective sample size, and
-/// opens below `max`. Where it reads `worst`, finite, `n` must grow by
-/// `r = (worst² − 1)/(max² − 1)`. At steady state `n` is `(1 + λ)/(1 − λ)`,
-/// in proportion to the half-life where it is many rows, and at a settled
-/// fraction `s` it is `s/(2 − s)` of that -- `(1 − λᵐ)/(1 + λᵐ)` of the
-/// ceiling with `λᵐ = 1 − s` -- so the half-life must pass `h·r·s/(2 − s)`.
-///
-/// Where the ratio is infinite the model never solved: its weight tops out
-/// at `C = w/(1 − 2^(−d/h))` ([`settled_weight`]) below its floor `N`
-/// ([`solve_floor`]). From `C` the spacing is `d/h = −log2(1 − w/C)`, and
-/// the half-life must pass both `d/−log2(1 − w/N)`, for the weight to reach
-/// `N`, and `d/−log2((n − 1)/(n + 1))` with `n = k/(max² − 1)`, for Kish's
-/// size to carry `k` degrees of freedom, the most a ridge leaves.
-///
-/// "Above", since the gate withholds at equality; `unmet_floor::decay_above`
-/// puts it in the spec's own terms.
-///
-/// NaN or not positive where none opens the gate on the rows so far.
-fn half_life_need(spec: &Spec, decay: Decay, at: &Unmet) -> f64 {
-    let h = half_life_of(decay);
-    let (max, s, w) = (at.max, at.settled, at.row_weight);
-    if at.worst.is_finite() {
-        h * (at.worst * at.worst - 1.0) / (max * max - 1.0) * s / (2.0 - s)
-    } else {
-        let d = h * -(1.0 - w / settled_weight(at.weight, w, s, at.steps)).log2();
-        let k = (spec.k() + usize::from(spec.fit_intercept)) as f64;
-        let n = k / (max * max - 1.0);
-        let floor = d / -(1.0 - w / solve_floor(spec)).log2();
-        let kish = d / -((n - 1.0) / (n + 1.0)).log2();
-        // A bound that cannot bind -- a floor of one row, a Kish size of
-        // one -- is NaN, and `max` takes the other.
-        floor.max(kish)
-    }
 }
 
 /// [`Persisted::resid_win`] holds no ring.
@@ -1387,101 +1323,6 @@ fn accepts(features: &FeatureRows, weight: Option<&[f64]>, i: usize) -> bool {
     all_usable(features.row(i)) && weight.map(|w| usable_weight(w[i])).unwrap_or(true)
 }
 
-/// The last of a group's input rows `base..base + n` in the chunk that the
-/// stream accepts and learns at a weight other than 0: where `coef` is
-/// written without a cadence (review round 4, PB2). `None` when every one
-/// is skipped or weighs 0, and the chunk writes no `coef` for the group: a
-/// row of weight 0 counts in nothing (hard rule 9).
-///
-/// Read from the columns, a row at a time from the last: [`accepts`]'s test
-/// on the same values, before any run has copied them into rows.
-pub fn last_accepted(
-    features: &FeatureCols,
-    weight: Option<&[f64]>,
-    base: usize,
-    n: usize,
-) -> Option<usize> {
-    (base..base + n)
-        .rev()
-        .find(|&i| features.usable_at(i) && weight.map(|w| counts(w[i])).unwrap_or(true))
-}
-
-/// [`last_accepted`] aware of `on_step_back = "skip"`: skips stale rows whose
-/// clock stepped backward so `coef` still lands on the true last accepted row
-/// of the chunk. Delegates directly to [`last_accepted`] under `"error"`.
-#[inline]
-#[allow(clippy::too_many_arguments)]
-pub fn last_accepted_for_chunk(
-    stream: &Stream,
-    cfg: &rheon_core::ClockCfg,
-    features: &FeatureCols,
-    clock: Option<&ClockCol>,
-    session: Option<&[u64]>,
-    weight: Option<&[f64]>,
-    session_bounds: &[usize],
-    base: usize,
-    n: usize,
-) -> Option<usize> {
-    if !cfg.on_clock_reset.skips() {
-        return last_accepted(features, weight, base, n);
-    }
-    last_accepted_for_chunk_skip(
-        stream,
-        cfg,
-        features,
-        clock,
-        session,
-        weight,
-        session_bounds,
-        base,
-        n,
-    )
-}
-
-#[cold]
-#[inline(never)]
-#[allow(clippy::too_many_arguments)]
-fn last_accepted_for_chunk_skip(
-    stream: &Stream,
-    cfg: &rheon_core::ClockCfg,
-    features: &FeatureCols,
-    clock: Option<&ClockCol>,
-    session: Option<&[u64]>,
-    weight: Option<&[f64]>,
-    session_bounds: &[usize],
-    base: usize,
-    n: usize,
-) -> Option<usize> {
-    let mut state = stream.persisted.clock.clone();
-    let mut next_bound = 0usize;
-    let mut last = None;
-    for ri in 0..n {
-        if session_bounds.get(next_bound) == Some(&ri) {
-            state = ClockState::new();
-            next_bound += 1;
-        }
-        let i = base + ri;
-        if weight.is_some_and(|w| w[i] == 0.0) {
-            continue;
-        }
-        let adv = state.advance(cfg, clock.map(|c| c.at(i)), session.map(|s| s[i]), true);
-        if !adv.skipped_step_back
-            && features.usable_at(i)
-            && weight.map(|w| counts(w[i])).unwrap_or(true)
-        {
-            last = Some(i);
-        }
-    }
-    last
-}
-
-/// A usable weight other than 0: a row of weight 0 is scored and counts in
-/// nothing (hard rule 9), so it carries no `coef` either.
-#[inline]
-fn counts(w: f64) -> bool {
-    usable_weight(w) && w != 0.0
-}
-
 /// True when this target has not reached its own warmup threshold yet.
 #[inline]
 fn step_n_eff_below(n_eff: f64, min_weight: &[f64], target: usize) -> bool {
@@ -1508,7 +1349,9 @@ use chunk_out::Buffers;
 pub use chunk_out::{ChunkOut, ClockListRow, NestedListRow};
 use run_parts::{build_instances, joined, keep_plans, plan_buffer};
 
+mod last_accepted;
 mod last_row;
+pub use last_accepted::last_accepted_for_chunk;
 pub use last_row::LastRow;
 
 mod conformal_rows;
@@ -1526,7 +1369,10 @@ mod state_cap;
 pub use counter::{CounterOver, CounterRun};
 mod cuts;
 mod instance;
+mod selection;
+mod unmet;
 mod unmet_floor;
+use unmet::{Unmet, half_life_need, solve_floor};
 mod weightless;
 use instance::{Kept, ModelRef, SpreadRef};
 use notified::span_name;
@@ -1618,6 +1464,8 @@ impl Stream {
                 ungated_spread: !spec.model.predicts_no_target(),
                 weighted_autocorr: spec.emit_autocorr,
                 ungated_drift: spec.emit_drift && !spec.model.predicts_no_target(),
+                bound_warmup: spec.reads_inflation_form() && spec.inflation_form().is_bound(),
+                selection: Some(Box::new(selection::fresh(spec, &slots))).filter(|s| !s.is_empty()),
                 // Only a delay ever holds rows: without one there is no
                 // clock to keep, and none is written.
                 pending_clock: if embargo.is_some() || spec.label_clock.is_some() {
@@ -2959,6 +2807,9 @@ impl Stream {
             ungated_spread: self.persisted.ungated_spread,
             weighted_autocorr: self.persisted.weighted_autocorr,
             ungated_drift: self.persisted.ungated_drift,
+            bound_warmup: self.persisted.bound_warmup,
+            selection: selection::slots(&mut self.persisted.selection),
+            selection_decay: self.shared.selection_decay,
             group_hash: self.group_hash,
             held_rows: 0,
             inherited,
@@ -3462,6 +3313,7 @@ impl Stream {
         let mut restarted = self.persisted.restarted.clone();
         let mut pending_clock = self.persisted.pending_clock.clone();
         let mut notified = self.persisted.notified.clone();
+        let mut selection = self.persisted.selection.clone();
         let inherited = self.inherited(spec);
         let diag = Diagnostics {
             resid_var: &mut resid_var,
@@ -3486,6 +3338,9 @@ impl Stream {
             ungated_spread: self.persisted.ungated_spread,
             weighted_autocorr: self.persisted.weighted_autocorr,
             ungated_drift: self.persisted.ungated_drift,
+            bound_warmup: self.persisted.bound_warmup,
+            selection: selection::slots(&mut selection),
+            selection_decay: self.shared.selection_decay,
             group_hash: self.group_hash,
             held_rows: self.persisted.pending.len(),
             inherited,
@@ -3588,6 +3443,10 @@ struct Diagnostics<'a> {
     ungated_spread: bool,
     weighted_autocorr: bool,
     ungated_drift: bool,
+    /// [`Persisted::bound_warmup`] and [`Persisted::selection`].
+    bound_warmup: bool,
+    selection: &'a mut [Vec<selection::Score>],
+    selection_decay: Option<Decay>,
     group_hash: u64,
     /// The rows the stream holds unlearned (`embargo`, `label_clock`) as a
     /// `predict` call scores: the draws of a model that draws per decision
@@ -3775,6 +3634,12 @@ pub struct Scratch {
     /// has one, and the row's own (docs/WARMUP-AND-CONVERGENCE.md §2.1).
     infl: Vec<f64>,
     row_infl: Vec<f64>,
+    /// Each slot's spread deflator before the row
+    /// ([`Persisted::bound_warmup`]); empty where the spread folds the
+    /// residuals as they are.
+    eps: Vec<f64>,
+    /// Each slot's residual over its deflator, which the spread folds.
+    r_defl: Vec<f64>,
     /// A `huber` fit's cut `δ s_j` per target as the row was scored, NaN
     /// where it has no scale yet, for its M-estimator's sandwich (review
     /// 584, M10-3).
@@ -3907,6 +3772,14 @@ struct Instance<'a> {
     ungated_spread: bool,
     weighted_autocorr: bool,
     ungated_drift: bool,
+    /// [`Persisted::bound_warmup`], and this instance's slots' selection
+    /// scores ([`Persisted::selection`]; `None` where the slots are ranked
+    /// on `sigma`).
+    bound_warmup: bool,
+    selection: Option<&'a mut Vec<selection::Score>>,
+    selection_decay: Option<Decay>,
+    o_sel_score: &'a mut [f64],
+    o_sel_rows: &'a mut [f64],
     /// Clock the rows held under `embargo` have covered and the models
     /// have not yet decayed by: added as a row is buffered, taken back as it
     /// is released. `settled_frac` counts it, so a scored row reads what the
@@ -4067,6 +3940,10 @@ fn run_instance(
     let is_bandit = matches!(inst.spec.model, ModelKind::Bandit(_));
     let has_conformal_delay =
         inst.conformal.is_some() || inst.conformal_multi.is_some() || inst.conformal_p.is_some();
+    // The spread folds each residual over its row's deflator
+    // ([`Persisted::bound_warmup`]); a held row's record keeps the scoring
+    // fit's.
+    let deflates = inst.bound_warmup && inst.residuals;
     let need_sigma = !inst.o_sigma.is_empty()
         || !inst.o_resid_z.is_empty()
         || inst.drift.is_some()
@@ -4411,6 +4288,11 @@ fn run_instance(
         {
             m.set_step_priors_flat(pre_row, post_row);
         }
+        // Each slot's spread deflator, read where the gate reads its
+        // statistic: on the fit that predicts the row.
+        if !deflates || !inst.model.get().spread_inflation_into(&mut sc.eps) {
+            sc.eps.clear();
+        }
         let has_infl = max_infl.is_finite()
             && inst.model.get().error_inflation_gate_with_prior_into(
                 xs,
@@ -4502,7 +4384,7 @@ fn run_instance(
                         inst.model.get().n_eff() < top
                     };
                 if short {
-                    let floor = read_floor(inst.spec, min_weight);
+                    let floor = read_floor(inst.spec, min_weight, inst.bound_warmup);
                     if let Some(m) = inst.model.learning() {
                         let past = m.predict_with_floor_at(xs, &sc.ys, d, plan.stamp, floor);
                         sc.ungated.clear();
@@ -4920,6 +4802,11 @@ fn run_instance(
                     weight: step.n_eff,
                     row_weight: w,
                     steps: rounding_steps(inst.steps, inst.notified),
+                    // Under a prior the gate reads `edf / n` (the fit given
+                    // the prior), the in-sample form's notice.
+                    bound: (inst.bound_warmup && !inst.spec.model.has_dynamic_prior())
+                        .then(|| inst.spec.gate_params() as f64),
+                    row_lam: inst.spec.clock.is_none().then(|| inst.decay.factor(1.0)),
                 })
                 .filter(|u| u.stays_shut(inst.spec));
         if let Some(unmet) = unmet {
@@ -4960,7 +4847,7 @@ fn run_instance(
         // under an embargo of 50 (review round 6, A-6; schema 57).
         let mut shown_delay: Option<Box<score_rows::UnpackedDelay>> = None;
         if plan.buffered {
-            if !has_conformal_delay && !has_row_infl && !kept {
+            if !has_conformal_delay && !has_row_infl && !kept && !deflates {
                 let mut record = inst.score_pred.take(step.pred.len());
                 record.extend_from_slice(&step.pred);
                 if places.is_empty() {
@@ -4982,9 +4869,10 @@ fn run_instance(
                     resid_ring,
                     inst.decay,
                     inst.residuals
-                        .then_some((&inst.resid_w[..], &inst.resid_var[..])),
+                        .then_some((&inst.resid_w[..], &inst.resid_var[..], &sc.eps[..])),
                     &step.pred,
                     &sc.row_infl,
+                    deflates.then_some(sc.eps.as_slice()),
                     &sc.ungated,
                     has_row_infl,
                     kept,
@@ -4992,7 +4880,7 @@ fn run_instance(
                 );
             }
         } else if !plan.direct() {
-            if !has_conformal_delay && !has_row_infl {
+            if !has_conformal_delay && !has_row_infl && !deflates {
                 let n = step.pred.len();
                 let record = inst.score_pred.pop_front();
                 match &record {
@@ -5022,6 +4910,7 @@ fn run_instance(
                     inst.ungated_spread || inst.ungated_drift,
                     &mut step.pred,
                     &mut sc.row_infl,
+                    deflates.then_some(&mut sc.eps),
                     &mut sc.ungated,
                     has_row_infl,
                 );
@@ -5067,12 +4956,24 @@ fn run_instance(
                     if inst.resid_w[slot] <= 0.0 {
                         continue;
                     }
-                    let sd = pre_row_sigma(ring, inst.decay, (inst.resid_w, inst.resid_var), slot);
+                    let sd = pre_row_sigma(
+                        ring,
+                        inst.decay,
+                        (inst.resid_w, inst.resid_var, &sc.eps),
+                        slot,
+                    );
                     sc.sig[slot] = sd;
                     if rv.is_finite() && sd > 0.0 {
                         sc.zs[slot] = rv / sd;
                     }
                 }
+            }
+            // The selection score as the row finds it.
+            if emit
+                && !inst.o_sel_score.is_empty()
+                && let Some(scores) = inst.selection.as_deref()
+            {
+                selection::emit(scores, inst.o_sel_score, inst.o_sel_rows, n_rows, ri);
             }
             if learn {
                 // The spread as the row finds it, before its own residual,
@@ -5090,10 +4991,33 @@ fn run_instance(
                         }));
                     }
                 }
-                let spread_r = if kept && inst.ungated_spread {
+                let raw_r = if kept && inst.ungated_spread {
                     &sc.r_spread
                 } else {
                     &sc.r
+                };
+                // The grid's selection score, of the raw residuals, before
+                // the spread's deflators (`stream/selection.rs`).
+                if let (Some(scores), Some(memory)) =
+                    (inst.selection.as_deref_mut(), inst.selection_decay)
+                {
+                    selection::fold(scores, memory, d_clock, raw_r, w);
+                }
+                // Each residual over its row's deflator, where the spread
+                // deflates; NaN, unfolded, where the deflator is infinite.
+                let spread_r = if sc.eps.is_empty() {
+                    raw_r
+                } else {
+                    sc.r_defl.clear();
+                    sc.r_defl
+                        .extend(raw_r.iter().enumerate().map(
+                            |(slot, &rv)| match sc.eps.get(slot) {
+                                Some(&e) if e.is_finite() => rv / e,
+                                Some(_) => f64::NAN,
+                                None => rv,
+                            },
+                        ));
+                    &sc.r_defl
                 };
                 if let Some(ring) = inst.resid_win.as_mut() {
                     let own_stamp =

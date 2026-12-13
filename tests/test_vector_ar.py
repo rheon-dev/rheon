@@ -130,8 +130,9 @@ def test_a_prediction_is_the_var_fitted_on_the_rows_before():
         assert _rel(pred[t], want) < 1e-10, t
     # Nothing before the ring is full and the fit identified: seven
     # coefficients an equation need seven learned rows after the two lags,
-    # and the noise gate withholds the row that fit interpolates.
-    assert np.isnan(pred[:10]).all() and np.isfinite(pred[10:]).all()
+    # and the noise gate, ``sqrt(1 + 7 / (n - 8))``, withholds the rows to
+    # ``n = 15`` learned, where it reads ``sqrt(2)``: row 17.
+    assert np.isnan(pred[:18]).all() and np.isfinite(pred[18:]).all()
     assert out["withheld_reason"][3] == "not_identified"
 
 
@@ -627,13 +628,15 @@ def test_a_ridge_fit_is_sklearns_ridge_and_its_least_squares_reads_are_refused()
 def test_the_noise_gate_withholds_an_interpolating_fit():
     """PLAN 584 M13-14: the identification gate opens at as many rows as an
     equation has coefficients, where the fit interpolates; the default noise
-    gate, ``sqrt(2)``, withholds those rows and names why."""
+    gate, ``sqrt(2)``, withholds those rows and the next, to ``2p + 1``
+    learned rows, and names why."""
     df = _var(200, 2, 1, 9)
     out = _out(rp.spec.vector_ar("v", targets=_names(2), lags=1, half_life=INF), df)
     reasons = out["withheld_reason"].cast(pl.Utf8).to_list()
     pred = out["pred_y0"].to_list()
     first = next(i for i, p in enumerate(pred) if p is not None)
     # 3 coefficients an equation, identified at 3 learned rows (rows 1 to
-    # 3): row 4 interpolates, ``sqrt(1 + 3/3)``, and is withheld.
-    assert reasons[4] == "above_max_error_inflation"
-    assert first == 5
+    # 3): ``sqrt(1 + 3 / (n - 4))`` is infinite to ``n = 4`` and ``sqrt(2)``
+    # at ``n = 7``, so rows 4 to 8 are withheld and row 9 is not.
+    assert reasons[4:9] == ["above_max_error_inflation"] * 5
+    assert first == 9

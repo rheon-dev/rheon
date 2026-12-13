@@ -124,10 +124,13 @@ ahead_out = pl.scan_parquet("prices.parquet").rheon.fit_predict([ahead]).rheon.u
 | 09:30:00 | -0.10 | null | null | 0 | above_max_error_inflation |
 | 09:30:03 | 0.21 | null | null | 1 | above_max_error_inflation |
 | 09:30:06 | 0.52 | null | null | 2 | above_max_error_inflation |
-| 09:30:09 | 1.22 | -0.47 | 1.69 | 3 | null |
-| 09:30:12 | -1.18 | 1.64 | -2.81 | 4 | null |
+| 09:30:09 | 1.22 | null | null | 3 | above_max_error_inflation |
+| 09:30:12 | -1.18 | null | null | 4 | above_max_error_inflation |
+| 09:30:15 | -1.02 | null | null | 5 | above_max_error_inflation |
+| 09:30:18 | 0.13 | null | null | 6 | above_max_error_inflation |
+| 09:30:21 | 0.36 | 0.36 | -0.00 | 7 | null |
 
-Each row's `pred_ret` uses only prior rows of that stock, `resid_ret` is `ret` minus `pred_ret`, and `weight_sum` is the weight backing the prediction (here, prior rows learned). On each stock's first three rows, rheon leaves `pred_ret` null and records `above_max_error_inflation` in `withheld_reason`. That code means the feature matrix is still too ill-conditioned for a reliable prediction ([Warm-up gates](docs/MODELS.md#warm-up-gates)).
+Each row's `pred_ret` uses only prior rows of that stock, `resid_ret` is `ret` minus `pred_ret`, and `weight_sum` is the weight backing the prediction (here, prior rows learned). On each stock's first seven rows, rheon leaves `pred_ret` null and records `above_max_error_inflation` in `withheld_reason`. A fit of three coefficients from fewer than seven rows adds more error to a new row's prediction than the noise itself, so the default gate waits ([Warm-up gates](docs/MODELS.md#warm-up-gates)).
 
 **Step 3 — Saved state (`saved`) and frozen serving (`served`).** At 15:30, the saved coefficients sit near the average true betas up to that point: `0.48` on `signal_a` (whose true beta ramps from `0.2` to `0.75` by 15:30) and `-0.2` on `signal_b`:
 

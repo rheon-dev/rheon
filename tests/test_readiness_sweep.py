@@ -519,20 +519,13 @@ def test_min_weight_withholds_exactly_the_rows_below_it_and_they_nest(kind: str,
 )
 def test_min_weight_zero_is_the_default_where_the_default_is_zero(kind: str):
     base, zero = run(kind, "rows", {}), run(kind, "rows", {"min_weight": 0.0})
-    # `ewridge`'s own floor is a row per unknown without `min_weight`, and 0
-    # at `min_weight = 0`, whose fit any row past its first may read. Below
-    # `1 - ln 2 / 50` of its floor no row reads a solve before the next comes
-    # due, so none is run (task 311): without `min_weight` its first rows
-    # report no fit, where at 0 they report the solves it runs. Every other
-    # number is the same, and the fit from the first row it reports.
-    fits = {"coef", "support_coef"} if kind == "ewridge" else set()
+    # `ewridge`'s first solve waits for Kish's size of a row per unknown
+    # whatever `min_weight` says (review 1211, EWR-04): its own floor was a
+    # weight of a row per unknown without `min_weight` and 0 at
+    # `min_weight = 0`, where its first rows reported the solves it ran.
+    # Every number is the same, the fit included.
     for n in base.columns:
-        if n in fits:
-            first = base[n].is_not_null().arg_true()[0]
-            assert 0 < first <= 3 and zero[n][:first].is_not_null().all(), (n, first)
-            assert _bits(base[n][first:]) == _bits(zero[n][first:]), f"{kind}: {n} moved"
-        else:
-            assert _bits(base[n]) == _bits(zero[n]), f"{kind}: {n} moved"
+        assert _bits(base[n]) == _bits(zero[n]), f"{kind}: {n} moved"
 
 
 # ---------------------------------------------------------------------------
@@ -1022,16 +1015,28 @@ def test_ewridge_min_weight_moves_neither_its_noise_nor_its_first_solve(variant:
         return
     # The definition, on the row clock: every row decays by `λ`, the first
     # row's step being 0, and a row of weight 0 is no row of it (hard rule
-    # 9), so the ages count the rows of positive weight.
+    # 9), so the ages count the rows of positive weight. Each residual is
+    # folded over its row's deflator (review 1211, RUN-02), `eps² = 1 + p /
+    # (n − p − 1)` at Kish's size `n` of the rows before it and the fit's
+    # `p` coefficients, and a row whose `eps` is infinite is left out.
     df = _frame("ewridge")
     w = df["w"].to_numpy()
     resid = base["resid_y"].to_numpy(allow_copy=True).astype(float)
-    use = np.isfinite(resid) & (w > 0)
     lam = 0.5 ** (1.0 / HALF_LIFE)
+    p = 1 + len([c for c in df.columns if c.startswith("x")])
+    kish = np.full(len(w), np.nan)
+    s1 = s2 = 0.0
+    for i, wi in enumerate(w):
+        kish[i] = s1 * s1 / s2 if s2 > 0 else np.nan
+        if wi > 0:
+            s1, s2 = lam * s1 + wi, lam * lam * s2 + wi * wi
+    d = kish - p - 1.0
+    eps2 = np.where(d > 0, 1.0 + p / np.where(d > 0, d, 1.0), np.inf)
+    use = np.isfinite(resid) & (w > 0) & np.isfinite(eps2)
     c = np.cumsum(w != 0.0)
     v = np.where(use, w, 0.0) * lam ** (c[-1] - c).astype(float)
     wsig = float(v.sum())
-    sig2 = float((v * np.where(use, resid, 0.0) ** 2).sum() / wsig)
+    sig2 = float((v * np.where(use, resid**2 / np.where(use, eps2, 1.0), 0.0)).sum() / wsig)
     got_sig2, got_wsig = _ewridge_noise(state("ewridge", variant, free | {"min_weight": 30.0}))
     print(f"ewridge, {cadence}: sig2 {got_sig2[0]!r} vs {sig2!r}, wsig {got_wsig[0]!r} vs {wsig!r}")
     assert abs(got_wsig[0] - wsig) <= 1e-12 * wsig

@@ -22,7 +22,7 @@ fn the_label_window_fixture_does_not_hang_on_the_math_librarys_last_bits() {
     );
     let run = |h: f64| {
         let df = label_frame();
-        let mut bank = Bank::new(label_window_specs_at(h)).unwrap();
+        let mut bank = crate::kept_bank(label_window_specs_at(h)).unwrap();
         let cols = bank.fit_predict(&df).unwrap();
         let out = DataFrame::new(df.height(), cols).unwrap();
         (out, bank.summary(0, None).unwrap())
@@ -67,7 +67,7 @@ fn the_label_window_at_a_small_ridge_does_not_hang_on_the_last_bits() {
         );
         let run = |h: f64| {
             let df = label_frame();
-            let mut bank = Bank::new(label_window_specs_ridge(h, ridge)).unwrap();
+            let mut bank = crate::kept_bank(label_window_specs_ridge(h, ridge)).unwrap();
             let cols = bank.fit_predict(&df).unwrap();
             let out = DataFrame::new(df.height(), cols).unwrap();
             (out, bank.summary(0, None).unwrap())

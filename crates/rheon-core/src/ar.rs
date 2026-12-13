@@ -850,7 +850,7 @@ impl Ar {
                 match (self.orders[j], fit.target_kish()[0]) {
                     (Some(q), Some(n)) if n > 0.0 && !self.chosen[j].is_empty() => {
                         let edf = (self.cfg.n_features + q + i0) as f64;
-                        (1.0 + edf / n).sqrt()
+                        fit.inflation_form().ratio(edf, n).unwrap_or(f64::NAN)
                     }
                     _ => f64::NAN,
                 }
@@ -1182,6 +1182,46 @@ impl OnlineModel for Ar {
     ) -> bool {
         self.inflation(out, limit);
         true
+    }
+
+    /// Each target's fit's deflator, or under `select` the chosen order's
+    /// coefficients over its Kish size, as the gate reads it; infinite for
+    /// a fit that is not defined.
+    fn spread_inflation_into(&self, out: &mut Vec<f64>) -> bool {
+        if !self
+            .fits
+            .first()
+            .is_some_and(|f| f.inflation_form().is_bound())
+        {
+            return false;
+        }
+        out.clear();
+        let mut one = Vec::with_capacity(1);
+        let i0 = usize::from(self.cfg.fit_intercept);
+        for (j, fit) in self.fits.iter().enumerate() {
+            let v = if !self.defined[j] {
+                f64::INFINITY
+            } else if self.cfg.select.is_some() {
+                match (self.orders[j], fit.target_kish()[0]) {
+                    (Some(q), Some(n)) if !self.chosen[j].is_empty() => {
+                        crate::bound_ratio((self.cfg.n_features + q + i0) as f64, n)
+                    }
+                    _ => f64::INFINITY,
+                }
+            } else if OnlineModel::spread_inflation_into(fit, &mut one) {
+                one.first().copied().unwrap_or(f64::INFINITY)
+            } else {
+                f64::INFINITY
+            };
+            out.push(v);
+        }
+        true
+    }
+
+    fn set_inflation_form(&mut self, form: crate::InflationForm) {
+        for fit in &mut self.fits {
+            fit.set_inflation_form(form);
+        }
     }
 
     fn target_n_eff_into(&self, out: &mut Vec<f64>) -> bool {

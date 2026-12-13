@@ -151,10 +151,12 @@ class TestValues:
         assert s[301] > s[300] * 2, "the shock should raise sigma from the next row on"
 
     def test_sigma_is_null_before_the_first_residual(self):
-        """Null until the slot has a residual of its own: on and before the
-        row of its first prediction. A gate withholds output only, so the
-        spread folds the predictions ``min_weight`` withholds, and the first
-        row the gate lets out reads them (task 278, batch 17)."""
+        """Null until the slot has a residual of its own that the spread
+        folds: one on a row whose deflator ``eps = sqrt(1 + p / (n_kish - p -
+        1))`` is finite, Kish's size of the rows before it past ``p + 1``
+        (review 1211, RUN-02). A gate withholds output only, so the spread
+        folds the predictions ``min_weight`` withholds, and the first row the
+        gate lets out reads them (task 278, batch 17)."""
         out = rp.ModelBank([_spec(min_weight=20.0)]).fit_predict(_df())
         # The same model with no gate: ``min_weight`` unset, ``ewridge``'s
         # own floor a row per unknown, and the noise gate off.
@@ -167,8 +169,13 @@ class TestValues:
         )
         own, shown = first(free), first(out)
         assert own < shown, (own, shown)
-        assert all(v is None for v in s[: own + 1]), "no residual has been seen yet"
-        assert s[own + 1] is not None, "the first residual, which the gate withheld"
+        lam, p = 0.5 ** (1 / 100), 2
+        kish = [
+            (1 - lam**t) ** 2 / (1 - lam ** (2 * t)) * (1 + lam) / (1 - lam) for t in range(1, 50)
+        ]
+        folded = max(own, 1 + next(t for t, n in enumerate(kish) if n > p + 1))
+        assert all(v is None for v in s[: folded + 1]), "no residual has been folded yet"
+        assert s[folded + 1] is not None, "the first folded residual, which the gate withheld"
         assert s[shown] == free["m"].struct.field("sigma_y0").to_list()[shown]
 
 
@@ -205,6 +212,20 @@ class TestAllModels:
         b = rp.ModelBank.load(p, specs=[spec])
         rest = df.slice(100, 100)
         assert a.fit_predict(rest).equals(b.fit_predict(rest), null_equal=True)
+
+
+#: The ranking on each slot's ``sigma`` at its own half-life, raw: what a
+#: test reading ``sigma`` as the score asks for. The default ranks on a score
+#: at one memory, held in ``tests/test_grid_selection_memory.py``.
+OWN_RANKING = dict(selection_half_life="own", error_inflation_form="in_sample")
+
+
+def _own_ranking(kind: str) -> dict:
+    """:data:`OWN_RANKING` for ``kind``: the warm-up form only where it reads one."""
+    own: dict = {"selection_half_life": "own"}
+    if kind in ("ewridge", "ar", "vector_ar", "hawkes"):
+        own["error_inflation_form"] = "in_sample"
+    return own
 
 
 class TestOnlineSelection:
@@ -284,18 +305,21 @@ class TestOnlineSelection:
         assert sel <= {"@h20", "@h2000"}
         assert sel, "nothing was ever selected"
 
-    def test_a_halflife_grid_ranks_each_slot_at_its_own_halflife(self):
-        """Task 148: each slot's error is the EW mean of its own squared
-        residuals at its own instance's half-life, so across a half-life grid
-        the slots are ranked over windows of different lengths, as the docs
-        now say. Held against that recursion from the residuals -- each
-        slot's own, which the same spec reports with no gate: the gates
-        withhold output only (task 278, batch 17)."""
+    def test_own_ranks_each_slot_at_its_own_halflife(self):
+        """Task 148: under ``selection_half_life="own"`` each slot's error is
+        the EW mean of its own squared residuals at its own instance's
+        half-life, so across a half-life grid the slots are ranked over
+        windows of different lengths. Held against that recursion from the
+        residuals -- each slot's own, which the same spec reports with no
+        gate: the gates withhold output only (task 278, batch 17). The raw
+        fold is the in-sample form's; the default ranks at one memory
+        (``tests/test_grid_selection_memory.py``)."""
         rng = np.random.default_rng(5)
         n = 600
         x = rng.standard_normal(n)
         hs = (20.0, 2000.0)
-        spec = self._grid_spec(ridge=1e-6, half_life=list(hs), emit_sigma=True)
+        own = dict(selection_half_life="own", error_inflation_form="in_sample")
+        spec = self._grid_spec(ridge=1e-6, half_life=list(hs), emit_sigma=True, **own)
         df = pl.DataFrame({"x0": x, "y0": 2 * x + 0.5 * rng.standard_normal(n)})
         out = rp.ModelBank([spec]).fit_predict(df)
         free = rp.ModelBank(
@@ -306,6 +330,7 @@ class TestOnlineSelection:
                     emit_sigma=True,
                     min_weight=None,
                     max_error_inflation=float("inf"),
+                    **own,
                 )
             ]
         ).fit_predict(df)
@@ -558,7 +583,9 @@ class TestModelAveraging:
         weighs ``exp(0) = 1`` and every other ``exp(-inf) = 0``, a tie shared
         (review 2026-09-12, S27). The builder refused it, and at the best slot
         the formula's ``-inf * 0`` is NaN."""
-        out, _ = self._run(average_eta=float("inf"), emit_sigma=True)
+        # The ranking on `sigma`, which the spec reports; the default ranks
+        # on a score at one memory (`tests/test_grid_selection_memory.py`).
+        out, _ = self._run(average_eta=float("inf"), emit_sigma=True, **OWN_RANKING)
         preds = np.array([self._f(out, s) for s in self.SLOTS])
         sig = np.array([self._f(out, s.replace("pred_", "sigma_", 1)) for s in self.SLOTS])
         avg, sel = self._f(out, "pred_y0__averaged"), self._f(out, "pred_y0__selected")
@@ -599,9 +626,11 @@ class TestModelAveraging:
     def test_the_weights_are_each_error_over_the_best(self):
         """The formula, from the bank's own columns: each slot with a
         prediction and a sigma on the row weighs ``exp(-eta * (sigma² /
-        sigma²_best - 1))``, normalized."""
+        sigma²_best - 1))``, normalized, under ``selection_half_life="own"``,
+        which ranks on ``sigma``. The default's score is held in
+        ``tests/test_grid_selection_memory.py``."""
         eta = 0.7
-        out, _ = self._run(average_eta=eta, emit_sigma=True)
+        out, _ = self._run(average_eta=eta, emit_sigma=True, **OWN_RANKING)
         preds = np.array([self._f(out, s) for s in self.SLOTS])
         sig = np.array([self._f(out, s.replace("pred_", "sigma_", 1)) for s in self.SLOTS])
         avg = self._f(out, "pred_y0__averaged")
@@ -1422,8 +1451,9 @@ class TestSelectionAndAveragingAcrossKinds:
     kinds beyond ``ewridge``: the selected slot is the argmin of the slots'
     ``sigma`` on the row, its prediction that slot's, and the average the
     documented weights ``exp(-eta (sigma² / sigma²_best - 1))`` over the
-    slots with a prediction and a ``sigma``. Read from the bank's own
-    columns, so no model's fit is pinned."""
+    slots with a prediction and a ``sigma``, under
+    ``selection_half_life="own"``, which ranks on ``sigma``. Read from the
+    bank's own columns, so no model's fit is pinned."""
 
     @pytest.mark.parametrize("kind", list(GRIDS))
     def test_the_selection_is_the_argmin_and_the_average_its_formula(self, kind):
@@ -1436,6 +1466,7 @@ class TestSelectionAndAveragingAcrossKinds:
             emit_averaged=True,
             average_eta=eta,
             **GRIDS[kind],
+            **_own_ranking(kind),
         )
         out = rp.ModelBank([spec]).fit_predict(df)["m"].struct.unnest()
         tags = [f"@h{h:g}" for h in GRIDS[kind]["half_life"]]
@@ -1463,10 +1494,13 @@ class TestSelectionAndAveragingAcrossKinds:
         with ``w_other = 1 / (1 + exp(eta (r - 1)))``, ``r >= 1`` the other's
         error over the best's, which cannot rise with ``eta``. So on every
         row ``|averaged - selected|`` is non-increasing in ``eta``
-        (derived), here on a ``kalman`` grid of two half-lives."""
+        (derived), here on a ``kalman`` grid of two half-lives. At one memory
+        for both slots their errors' ratio stays near 1 (the noise they
+        share cancels from it), so ``eta`` runs to ``1e6`` before the average
+        reaches the selection."""
         df = _layer_frame(seed=26)
         gaps = []
-        for eta in (1e-3, 0.1, 1.0, 10.0, 100.0):
+        for eta in (1e-3, 0.1, 1.0, 10.0, 100.0, 1e4, 1e6):
             spec = _layer_spec(
                 "kalman",
                 half_life=[15.0, 400.0],

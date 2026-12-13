@@ -1263,3 +1263,41 @@ fn the_noise_gate_reads_the_wrapped_fits_statistic() {
         "{infl:?} vs {want}"
     );
 }
+
+/// Under `InflationForm::Bound` with `select`, both the noise gate and
+/// `spread_inflation_into` read `bound_ratio(params(q), n)` at the selected
+/// order `q` (not `(1 + edf / n).sqrt()` and not the full max-lag order `p`).
+#[test]
+fn select_bound_gate_and_spread_deflator_use_chosen_order() {
+    let (_x, y) = series(40, 79);
+    let mut c = VectorAr::new(VectorArCfg {
+        select: Some(VectorArSelect::Bic),
+        ..cfg(3, 4, 0, INF)
+    })
+    .unwrap();
+    c.set_inflation_form(crate::InflationForm::Bound);
+    // Before the model is defined, spread_inflation_into returns infinite.
+    let mut infl = Vec::new();
+    let mut spr = Vec::new();
+    assert!(c.spread_inflation_into(&mut spr));
+    assert_eq!(spr.len(), 3);
+    assert!(spr.iter().all(|v| v.is_infinite()), "{spr:?}");
+    for t in 0..y.len() {
+        c.step(&[], &row(&y[t], 3), 1.0, 1.0);
+    }
+    let q = c.order().unwrap();
+    assert!(q < 4, "expected BIC to select q < max lag 4, got {q}");
+    let edf = (3 * q + 1) as f64;
+    let n = (y.len() - 4) as f64;
+    let want = crate::bound_ratio(edf, n);
+    let full = crate::bound_ratio((3 * 4 + 1) as f64, n);
+    let in_sample = (1.0 + edf / n).sqrt();
+    assert!(c.error_inflation_into(&mut infl));
+    assert!(c.spread_inflation_into(&mut spr));
+    for (&g, &s) in infl.iter().zip(&spr) {
+        assert!((g - want).abs() < 1e-12, "gate {g} vs {want}");
+        assert!((s - want).abs() < 1e-12, "spread {s} vs {want}");
+        assert!(g > in_sample + 1e-4, "gate {g} vs in_sample {in_sample}");
+        assert!(full - s > 1e-2, "spread {s} vs full {full}");
+    }
+}

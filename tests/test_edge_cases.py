@@ -35,6 +35,10 @@ _NO_SOLVE_SCHEDULE = {
 
 #: Every regression model, with the least it needs to be constructible.
 #: `tests/test_model_registry.py` holds this list complete.
+#: The kinds whose noise gate reads ``sqrt(1 + p / (n_kish - p - 1))`` by
+#: default.
+NOISE_GATED = frozenset({"ewridge", "ar", "vector_ar"})
+
 MODELS = [
     ("ewridge", {}),
     ("rls", {}),
@@ -118,7 +122,10 @@ class TestWeights:
             y = [float(v > 2.5) for v in y]
         x[at], y[at], w[at] = 99.0, (1.0 if binary else -500.0), 0.0
         df = pl.DataFrame({"x0": x, "y0": y, "w": w})
-        spec = _spec(model, **{"weight": "w", "half_life": 5.0, "min_weight": 0.0, **extra})
+        # The noise gate off: under a half-life of 5 rows Kish's size stays
+        # under the `2p + 1` it opens at for most of these rows.
+        gate = {"max_error_inflation": float("inf")} if model in NOISE_GATED else {}
+        spec = _spec(model, **{"weight": "w", "half_life": 5.0, "min_weight": 0.0, **extra, **gate})
         out = _run(df, spec)
         nulled = _run(df.with_columns(y0=pl.when(pl.int_range(n) == at).then(None)
                                       .otherwise(pl.col("y0"))), spec)  # fmt: skip
@@ -134,6 +141,14 @@ class TestWeights:
                 "not_identified",
             ]
             assert all(p is not None for p in preds[at + 3 :]), f"{model}: {preds}"
+        elif model in ("ar", "vector_ar"):
+            # They learn a row once its lag is there, and solve first at
+            # Kish's size of a row per coefficient: three rows of a half-life
+            # of 5 read under 3, so the fit comes after the zero-weight row,
+            # on the same row in both streams.
+            first = next(i for i, p in enumerate(preds) if p is not None)
+            assert at < first <= at + 3, f"{model}: {preds}"
+            assert all(p is not None for p in preds[first:]), f"{model}: {preds}"
         else:
             assert all(p is not None for p in preds[at + 1 :]), f"{model}: {preds}"
         assert preds[at + 1 :] == _f(nulled, "pred_y0")[at + 1 :], model
@@ -442,7 +457,7 @@ class TestDegenerateSolves:
     @pytest.mark.parametrize(
         ("model", "extra"),
         [
-            ("ewridge", {}),
+            ("ewridge", {"max_error_inflation": float("inf")}),
             ("lasso", {"penalties": [0.0]}),
             ("huber", {}),
             ("quantile", {"quantile": 0.5}),
@@ -458,7 +473,9 @@ class TestDegenerateSolves:
         model has: on the row its own weight first reaches its ``min_weight``.
         It joins at row 20, and four rows of a half-life of 1000 are the
         first past 3, so the solve at the end of row 23 fits it and it is
-        predicted from row 24, where the bank's gate opens for it."""
+        predicted from row 24, where the bank's gate opens for it.
+        ``ewridge``'s noise gate is off: it holds the target until Kish's
+        size of its rows passes ``2p + 1``, four rows more."""
         n = 80
         rng = np.random.default_rng(0)
         x0, x1 = rng.normal(size=n), rng.normal(size=n)

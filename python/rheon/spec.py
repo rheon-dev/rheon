@@ -199,13 +199,26 @@ shows them at work.
 
     .. code-block:: text
 
-        ewridge   sqrt(1 + edf / n_kish)          default sqrt(2)
-                  sqrt(1 + max(edf / n_kish, h(x)))   under window_size
+        ewridge   sqrt(1 + edf / (n_kish - edf - 1))   default sqrt(2)
+                  sqrt(1 + max(edf / (n_kish - edf - 1), h(x)))
+                                                  under window_size
         rls       sqrt(1 + k_total / n_kish)      off unless set
         lasso     sqrt(1 + df / n_kish)           off unless set, per path point
         kalman    sqrt(1 + z' P⁻ z / R)           off unless set, per row
         glm       sqrt(1 + W(η̂(x)) ρ x̃'(G+P)⁻¹x̃)  off unless set, per row
 
+    ``ewridge``'s, and ``ar``'s, ``vector_ar``'s and ``hawkes``' (each a
+    least-squares fit read the same way), is the error of a row the fit has
+    not seen: at equal weights and Gaussian features the variance of that
+    row's error over the noise is ``1 + p / (n - p - 1)`` exactly (the mean
+    of an inverse Wishart matrix), and at a given Kish size equal weights
+    are the worst case, so the form bounds every weight profile. It is
+    infinite where ``n_kish <= edf + 1``: at ``p + 1`` rows of equal weight
+    the fit passes through every row it has seen, and the next row's error
+    has no finite variance. ``edf / n_kish``, the mean leverage of the rows
+    already fitted, read 0.33 where an unseen row's is 0.53 (ten
+    coefficients, 30 rows) and 0.83 where it is 13.5 (12 rows).
+    ``error_inflation_form="in_sample"`` reads that form instead.
     ``edf`` is the effective degrees of freedom the last solve used, at most
     ``k_total`` (``rls``'s fading prior makes its bound conservative);
     ``df`` the active coefficients plus the intercept (Zou, Hastie and
@@ -223,6 +236,24 @@ shows them at work.
     above 1; ``inf`` switches it off. It reads Kish's count, so uneven
     weights withhold for longer, and adding a feature moves the gate with
     the model.
+``error_inflation_form``
+    ``ewridge``, ``ar``, ``vector_ar`` and ``hawkes``: which statistic the
+    noise gate reads, and how the first solve and the residual spread start.
+    ``"bound"`` (the default) is the form above. Its first solve waits for
+    Kish's size to reach a row per coefficient, whatever the weights' scale
+    (a sum of weights compared with a count of unknowns made a row's weight
+    a count: weights of ``1e-3`` never solved, weights of 100 solved on the
+    first row); a given ``min_weight`` is still a weight. Its ``sigma``
+    folds each residual over the row's deflator ``eps = sqrt(1 + p / (n_kish
+    - p - 1))``, read before the row, and reports ``eps * sqrt(S)``, ``S``
+    the fold: a young fit's residuals carry its estimation error, so a raw
+    fold reads the noise high until they wash out, and the deflator, steady
+    once the fit is, cancels there. ``"in_sample"`` reads ``sqrt(1 + edf /
+    n_kish)``, the first solve at a weight of a row per coefficient, and the
+    raw fold: a state saved before ``"bound"`` existed goes on that way.
+    Under ``prior_weight`` the gate reads ``sqrt(1 + edf / n_kish)`` and
+    ``sigma`` folds raw under either: the fit is read given its prior, whose
+    rows ``p / (n - p - 1)`` does not count.
 ``emit_error_inflation``
     ``ewridge``, ``rls``, ``kalman`` and ``glm``: write
     ``error_inflation_<slot>``, the same factor for the row's own features
@@ -335,7 +366,8 @@ shows them at work.
     in memory.
 the diagnostics
     ``emit_sigma``, ``emit_zscore``, ``emit_se_coef``, ``emit_selected``,
-    ``emit_averaged`` with ``average_eta``, ``emit_metrics`` with
+    ``emit_averaged`` with ``average_eta`` (both with
+    ``selection_half_life``), ``emit_metrics`` with
     ``metric_quantiles``, ``conformal`` with ``conformal_rate`` (default ``"auto"``,
     or a number such as 0.05) and ``conformal_symmetric``, ``emit_conformal_p`` with
     ``conformal_p_window_rows`` or ``conformal_p_window_size``,
@@ -742,11 +774,21 @@ The diagnostics add, per slot:
        ``emit_averaged`` and the conformal interval ``m * sigma`` -- is the same
        whatever ``min_weight``, ``min_settled_frac`` or
        ``max_error_inflation`` says, and can be a number on a row whose
-       prediction is withheld. On ``ewridge`` it reads none below the
-       model's own floor of a row per unknown (a weight, as ``min_weight``
-       is), where its system has fewer rows than unknowns, unless
-       ``min_weight`` sets the floor lower. Under ``embargo`` each row's
-       is the residual of the prediction it was scored with.
+       prediction is withheld. On ``ewridge``, ``ar``, ``vector_ar`` and
+       ``hawkes`` under ``error_inflation_form="bound"`` (the default) it
+       is ``eps * sqrt(S)``: ``S`` the EW mean of each residual squared over
+       its row's ``eps^2 = 1 + p / (n_kish - p - 1)``, ``p`` the slot's
+       coefficients and ``n_kish`` Kish's size before the row, a residual
+       with ``eps`` infinite left out, and ``eps`` the row's own. A young
+       fit's residual carries its estimation error, ``eps`` times the
+       noise's on average, so the raw mean read high in the warm-up; where
+       ``eps`` is steady the deflator cancels and ``sigma`` is the raw
+       mean's. Before the first solve, at Kish's size of a row per
+       coefficient, there is no fit and so no residual. Under
+       ``"in_sample"`` it is the raw mean, and reads none below a weight of
+       a row per unknown unless ``min_weight`` sets the floor lower. Under
+       ``embargo`` each row's is the residual of the prediction it was
+       scored with.
    * - ``emit_zscore``
      - ``zscore_<slot>``
      - ``resid / sigma``: how surprising the row was, in units of the
@@ -772,9 +814,12 @@ The diagnostics add, per slot:
        read out by; it leaves out the ridge's sandwich, so it errs large.
        ``rls``: ``sigma * sqrt(s2 / s1 * diag(A^-1))``, the same in sum form.
        ``kalman``: ``sqrt(diag(T P T'))``, its posterior, exact. ``sigma`` is
-       the row's EW out-of-sample residual std, which during warm-up still
-       carries the estimation error, ``sqrt(1 + h)`` too large, so the error
-       errs large there too; null until there is one. A report, not a gate.
+       the row's, ``emit_sigma``'s: under the bound ``eps * sqrt(S)``, which
+       reads above the noise by the row's ``eps``, 1% at a half-life of 200
+       rows, 3% at 50 and 10% at 20 (ten features), the safe side for a
+       standard error; ``sqrt(S)`` alone under a decay reads low, since the
+       bound deflates by more than the inflation there. Null until there is
+       one. A report, not a gate.
        Refused for ``lasso`` (post-selection), ``huber`` and ``quantile``
        (an M-estimator's covariance is a sandwich), ``holt`` (no covariance
        of its coefficients) and the gradient models (no second moment).
@@ -877,28 +922,42 @@ The diagnostics add, per slot:
        as ``resid``, may be used from ``known_clock`` on.
    * - ``emit_selected``
      - ``selected_<t>``, ``pred_<t>__selected``
-     - The grid slot with the lowest EW out-of-sample squared error so
-       far, an ``Enum`` of the slots' labels in grid order (``@h50``,
-       ``r0.5``, ``a_r0.5``), and its prediction. Needs more than one slot
-       per target, as ``emit_averaged`` does. Each
-       slot's error decays at its own instance's half-life: like for like
-       within a ridge or feature-set grid. Across a half-life grid a short
-       half-life is ranked on fewer, more recent rows than a long one.
+     - The grid slot with the lowest score among the slots that predict
+       on the row, an ``Enum`` of the slots' labels in grid order
+       (``@h50``, ``r0.5``, ``a_r0.5``), and its prediction. Needs more
+       than one slot per target, as ``emit_averaged`` does. A slot's score
+       ``S`` is the EW mean of its raw squared out-of-sample errors, every
+       slot's at one memory, ``selection_half_life``: ``S <- (lam W S + w
+       e^2) / (lam W + w)``, ``W <- lam W + w``, read before the row, a row
+       with no error ageing ``W`` alone. Two slots' errors on a row share
+       its noise, which cancels from their difference when both are
+       averaged over the same rows at the same weights; at each slot's own
+       half-life it does not, and a short half-life's score is noisier
+       than the differences being ranked. The default memory is the
+       geometric mean of the grid's finite half-lives (infinite where
+       there are none), the centre of the grid on the log scale, where its
+       worst mismatch to any member, in ratio, is least; on a ridge or
+       feature-set grid it is the model's half-life. Raw errors: a slot
+       pays for its own estimation error. ``selection_half_life="own"``
+       ranks each slot on its ``sigma`` at its own half-life instead.
        ``lasso``'s ``select_half_life`` ranks its path on one half-life.
    * - ``emit_averaged``
      - ``pred_<t>__averaged``
-     - Every slot's prediction averaged with weights
-       ``exp(-eta * (sigma2 / sigma2_best - 1))``: each slot's EW squared
-       error as a ratio to the best slot's, each at its own half-life, as
-       ``emit_selected``'s are. So ``average_eta`` (default 1) means the
-       same thing whatever the target's units. ``inf`` is
-       ``emit_selected``'s argmin, a tie shared. Hedges where selection
-       commits. The weights come from each slot's EW *mean* error, so
-       they stay bounded and do not sharpen as rows accumulate, as a
-       weighting by summed losses (river's ``EWARegressor``) does. A slot
-       with no prediction or no ``sigma`` on the row is left out of that
-       row's average; the field is null only when every slot is. Needs
-       more than one slot per target: one slot leaves nothing to average.
+     - Every predicting slot's prediction averaged with weights
+       ``exp(-eta * (S / S_best - 1))``, ``S`` ``emit_selected``'s score,
+       so ``average_eta`` means the same thing whatever the target's
+       units. ``inf`` is ``emit_selected``'s argmin, a tie shared. Hedges
+       where selection commits. Its default is half the score's weight in
+       rows, ``eta = R / 2``, ``R <- lam R + 1`` over the rows the least
+       counted slot has scored, read at the row: with forgetting, a slot's
+       log-likelihood is ``-(R / 2 sigma^2)`` times its mean squared error,
+       so ``R / 2`` is the posterior weight's own ``eta``, and it stays
+       bounded, near ``h / (2 ln 2)`` at a memory of ``h`` rows, as a
+       weighting by summed losses (river's ``EWARegressor``) does not.
+       Under ``selection_half_life="own"`` the score is each slot's
+       ``sigma2`` at its own half-life and ``eta`` defaults to 1. The field
+       is null only when no slot predicts. Needs more than one slot per
+       target: one slot leaves nothing to average.
    * - ``emit_metrics``
      - ``ic_<slot>``, ``r2_<slot>``, ``hit_rate_<slot>``
      - Exponentially weighted correlation of prediction with target,
@@ -1527,7 +1586,7 @@ value the model refuses:
   buffer past 256 MiB, ``rcov``'s lagged products past 256 MiB. A written
   ``max_state_bytes`` lifts each of the latter to what it holds;
 - ``inf`` where it means nothing (it is allowed where it does -- ``half_life``,
-  ``average_eta``, ``max_error_inflation``, ``window_budget``,
+  ``average_eta``, ``selection_half_life``, ``max_error_inflation``, ``window_budget``,
   each diagnostic's ``*_half_life`` and the model parameters that say so);
 - neither ``half_life`` nor ``lam`` on a model that decays (all but
   ``seqtest``, ``audit``, ``rcov``, ``corrchange`` and ``bocpd``), or both; a
@@ -1558,7 +1617,10 @@ A parameter whose switch is off is refused rather than ignored:
 
 - ``drift_delta``, ``drift_threshold``, ``drift_kind``, ``drift_options``
   or ``drift_action = "reset"`` without ``emit_drift``;
-- ``average_eta`` without ``emit_averaged``;
+- ``average_eta`` without ``emit_averaged``, and ``selection_half_life``
+  without ``emit_selected`` or ``emit_averaged``;
+- ``error_inflation_form`` on a model whose noise gate does not read it
+  (all but ``ewridge``, ``ar``, ``vector_ar`` and ``hawkes``);
 - ``resid_autocorr_lag`` without ``emit_autocorr``;
 - a diagnostic's ``*_half_life``, its lags (``robust_se_lags``,
   ``ljung_box_lags``, ``arch_lm_lags``), or ``white_interaction_terms``,

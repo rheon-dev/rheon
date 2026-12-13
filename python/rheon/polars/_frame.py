@@ -846,6 +846,8 @@ _ORDER_FREE_ONLY_WHEN: dict[str, tuple[Any, ...]] = {
     "conformal_p_window_rows": (None,),
     "conformal_p_window_size": (None,),
     "average_eta": (None,),
+    "selection_half_life": (None,),
+    "error_inflation_form": (None,),
     "emit_averaged": (False,),
     "group_close": (None,),
     "weight": (None,),
@@ -2107,7 +2109,7 @@ class DataFrameRheonNamespace:
 
         .. code-block:: text
 
-            396 of 400 rows predicted
+            392 of 400 rows predicted
 
         .. rubric:: See also
 
@@ -2446,7 +2448,7 @@ def fit_predict(
 
     .. code-block:: text
 
-        396
+        392
 
     .. rubric:: See also
 

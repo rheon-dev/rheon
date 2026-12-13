@@ -38,6 +38,9 @@ def _spec(k=3, targets=("y0",), **kw):
         ridge=1e-6,
         max_rows_between_solves=1,
         min_weight=5.0,
+        # The reference serves at `min_weight` alone; the noise gate is held
+        # to its own definition in `tests/test_second_opinion_warmup_gate.py`.
+        max_error_inflation=float("inf"),
     )
     defaults.update(kw)
     return rp.spec.ewridge("m", **defaults)
@@ -74,6 +77,14 @@ def _close(a: np.ndarray, b: np.ndarray, tol=1e-9):
     both_nan = np.isnan(a) & np.isnan(b)
     ok = both_nan | (np.abs(a - b) < tol * (1.0 + np.abs(a)))
     assert ok.all(), f"max diff {np.nanmax(np.abs(a - b))}, mismatches {np.sum(~ok)}"
+
+
+def _coef_rows(coef: pl.Series) -> np.ndarray:
+    """``coef`` as a matrix, a row of NaN where it is null: before the first
+    solve, which waits for Kish's size of a row per coefficient."""
+    rows = coef.to_list()
+    k = len(next(c for c in rows if c is not None))
+    return np.array([c if c is not None else [np.nan] * k for c in rows], dtype=float)
 
 
 def _np(df, col):
@@ -159,10 +170,9 @@ class TestWarmPriors:
             coef_every=0,
             **kw,
         )
-        coefs = np.array(
-            rp.ModelBank([spec]).fit_predict(df)["m"].struct.field("coef").to_list(),
-            dtype=float,
-        )
+        # The first solve waits for Kish's size of a row per coefficient, so
+        # the first row has no fit to read.
+        coefs = rp.ModelBank([spec]).fit_predict(df)["m"].struct.field("coef").to_list()
         return coefs[10][1], coefs[-1][1]
 
     def test_no_prior_shrinks_toward_zero(self):
@@ -254,7 +264,7 @@ class TestSessionShrink:
             **kw,
         )
         out = rp.ModelBank([spec]).fit_predict(self._df())
-        return np.array(out["m"].struct.field("coef").to_list(), dtype=float)
+        return _coef_rows(out["m"].struct.field("coef"))
 
     def _jump(self, **kw):
         """How far the slope moves across the session boundary, against a
@@ -320,7 +330,7 @@ class TestSessionShrink:
             )
             bank = rp.ModelBank([spec])
             res = bank.fit_predict(df).unnest("m")
-            coef = np.array(res["coef"].to_list(), dtype=float)[:, 1]
+            coef = _coef_rows(res["coef"])[:, 1]
             open_ = self.N1 + self.N2
             changes = np.flatnonzero(np.diff(coef[open_:]) != 0)
             out[f] = (res["weight_sum"].to_numpy(), int(changes[0]), bank.gram("m")[0]["n_kish"])
@@ -688,20 +698,25 @@ class TestRidgeDecayPenalisesTheIntercept:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", rp.ReadinessWarning)
             out = rp.ModelBank([spec]).fit_predict(df).unnest("m")
-        return np.array([c[0] for c in out["coef"].to_list()])
+        got = _coef_rows(out["coef"])[:, 0]
+        # The first solve waits for Kish's size of a row per coefficient.
+        assert np.isnan(got[:2]).all() and not np.isnan(got[3:]).any(), got[:4]
+        return got
 
     def test_a_plain_ridge_leaves_the_intercept_alone(self):
-        assert self._intercepts() == pytest.approx(5.0, abs=1e-9)
+        got = self._intercepts()
+        assert got[~np.isnan(got)] == pytest.approx(5.0, abs=1e-9)
 
     def test_ridge_decay_shrinks_it_until_the_prior_fades(self):
         got = self._intercepts(ridge_scale="sum")
         assert got[20] == pytest.approx(3.504, abs=1e-3)
         assert got[199] == pytest.approx(4.954, abs=1e-3)
-        assert np.all(np.diff(got[1:]) > 0.0)
+        fit = got[~np.isnan(got)]
+        assert np.all(np.diff(fit) > 0.0)
 
     def test_it_shrinks_toward_the_prior_intercept(self):
         got = self._intercepts(ridge_scale="sum", coef_prior=[[5.0, 0.0]])
-        assert got == pytest.approx(5.0, abs=1e-9)
+        assert got[~np.isnan(got)] == pytest.approx(5.0, abs=1e-9)
 
 
 class TestTheRowClockSolveCadence:
@@ -821,9 +836,17 @@ class TestGroupsThatNeverReachTheFloor:
         assert out["coef"].is_null().all()
 
     @pytest.mark.parametrize("opt_out", [{"min_weight": 0.0}, {"solve_every": 0.0}])
-    def test_each_opt_out_keeps_every_solve(self, opt_out):
-        got = self.fits(*self.run(**opt_out))
+    def test_each_opt_out_keeps_every_solve_under_the_in_sample_form(self, opt_out):
+        """Under ``error_inflation_form="bound"``, the default, the first
+        solve waits for Kish's size of a row per unknown whatever
+        ``min_weight`` or the cadence says (review 1211, EWR-04): no solve on
+        fewer rows than unknowns, so neither opt-out runs one here. The
+        in-sample form, a saved state's, keeps both."""
+        got = self.fits(*self.run(**opt_out, error_inflation_form="in_sample"))
         assert len(got) == 12 and all(got), got
+        out, coef, closed = self.run(**opt_out)
+        assert not any(self.fits(out, coef, closed))
+        assert out["coef"].is_null().all()
 
 
 def _relation_frame(seed: int, n: int = 2000, gaps: bool = True) -> pl.DataFrame:

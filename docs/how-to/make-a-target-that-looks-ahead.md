@@ -52,7 +52,7 @@ except ValueError as e:
 ```
 
 ```text
-rows 3000, of which predicted 2761
+rows 3000, of which predicted 2758
 resid_fwd_edge null on 3000 rows
 spec "short": fit_predict needs an embargo of at least 1m, the longest window_size among the look-ahead window operators of its formula targets, but it is 30s
 ```
@@ -126,8 +126,8 @@ print(f"residuals: {moves['resid_fwd_move'].count()} from the expression, {colum
 ```
 
 ```text
-rows predicted: 733 by the expression, 733 by the column, 733 equal
-residuals: 0 from the expression, 556 from the column
+rows predicted: 728 by the expression, 728 by the column, 728 equal
+residuals: 0 from the expression, 551 from the column
 ```
 
 **Choose the column form for throughput or the formula form for lower peak RAM.** Polars pipelines the column form's window and bank stages concurrently, whereas the formula form resolves windows sequentially inside the bank. On 16M rows, the column form ran in `5.87 s` at `1.23 GB` peak memory versus `9.37 s` at `1.09 GB` for the formula form ([What a window operator costs](../PERFORMANCE.md#what-a-window-operator-costs)).
@@ -181,7 +181,7 @@ print(f"quotes predicted: {printed.filter(~is_trade)['pred_edge'].count()} of {(
 ```
 
 ```text
-trades predicted: 893 of 899
+trades predicted: 887 of 899
 quotes predicted: 0 of 2101
 ```
 

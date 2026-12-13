@@ -29,6 +29,9 @@ pub struct StreamShared {
     /// The spec's `gap_cap` and `session_gap` in integer nanoseconds, where
     /// they are durations, for the rows' stamps (docs/PLAN.md task 175).
     pub(super) exact_caps: ExactCaps,
+    /// The memory `emit_selected` and `emit_averaged` rank the slots on
+    /// (`Spec::selection_decay`); `None` where they rank on `sigma`.
+    pub(super) selection_decay: Option<Decay>,
     /// Each instance's `ewridge` configuration, as the first stream built
     /// on this part holds it: a later stream's model whose own is the same
     /// to the bit holds this one in its place ([`Self::share_model_cfgs`]).
@@ -45,6 +48,10 @@ impl StreamShared {
             check_cfgs,
             embargo: spec.embargo.as_ref().map(Embargo::of),
             exact_caps: spec.exact_caps(),
+            selection_decay: spec
+                .ranks_on_score()
+                .then(|| spec.selection_decay())
+                .flatten(),
             decays,
             model_cfgs: OnceLock::new(),
         }))

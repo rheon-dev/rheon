@@ -33,6 +33,15 @@ pub struct ChunkOut {
     pub resid: Vec<f64>,
     pub sigma: Vec<f64>,
     pub zscore: Vec<f64>,
+    /// Under `emit_selected` or `emit_averaged` ranked at one memory, each
+    /// slot's selection score before the row and its decayed count of rows
+    /// (`stream/selection.rs`), laid out like `sigma`; empty otherwise.
+    pub sel_score: Vec<f64>,
+    pub sel_rows: Vec<f64>,
+    /// Whether the run's stream ranks its slots on `sel_score`: `false` for
+    /// a stream restored from a file written before it, which ranks on
+    /// `sigma`, as one under `selection_half_life = "own"` does.
+    pub score_ranked: bool,
     pub autocorr: Vec<f64>,
     /// `(ic, r2, hit_rate)`, model-major: `n_models * 3 * n_slots * n_rows`.
     pub metrics: Vec<f64>,
@@ -133,6 +142,8 @@ pub struct ChunkOut {
 pub(super) struct Buffers {
     pub(super) residuals: bool,
     pub(super) extras: bool,
+    /// The selection score's two buffers ([`ChunkOut::sel_score`]).
+    pub(super) selection: bool,
     n_levels: usize,
     /// Values per row from the model's step extras: one per target for
     /// lasso's selected penalty or `huber`'s scale under
@@ -153,6 +164,7 @@ impl Buffers {
             // error), so it has to be materialized for them even when it is
             // not itself an output field.
             extras: spec.emit_sigma || spec.emit_zscore || spec.emit_selected || spec.emit_averaged,
+            selection: spec.ranks_on_score(),
             n_levels: spec.resid_quantiles.as_ref().map_or(0, Vec::len),
             extra_width: crate::bank::extra_width(spec),
         }
@@ -177,6 +189,7 @@ impl Buffers {
         let n_scores = spec.score_block_count();
         per + on(self.residuals)
             + 2 * on(self.extras)
+            + 2 * on(self.selection)
             + on(spec.emit_autocorr)
             + 3 * on(spec.emit_metrics.has_legacy())
             + n_scores * per
@@ -224,6 +237,9 @@ impl ChunkOut {
             resid: Vec::new(),
             sigma: Vec::new(),
             zscore: Vec::new(),
+            sel_score: Vec::new(),
+            sel_rows: Vec::new(),
+            score_ranked: false,
             autocorr: Vec::new(),
             metrics: Vec::new(),
             scores: Vec::new(),
@@ -343,6 +359,7 @@ impl ChunkOut {
         let Buffers {
             residuals,
             extras,
+            selection,
             n_levels,
             extra_width,
         } = Buffers::of(spec);
@@ -354,6 +371,9 @@ impl ChunkOut {
         written(dense, &mut self.resid, on(residuals), f64::NAN);
         written(dense, &mut self.sigma, on(extras), f64::NAN);
         written(dense, &mut self.zscore, on(extras), f64::NAN);
+        written(dense, &mut self.sel_score, on(selection), f64::NAN);
+        written(dense, &mut self.sel_rows, on(selection), f64::NAN);
+        self.score_ranked = false;
         fill(&mut self.autocorr, on(spec.emit_autocorr), f64::NAN);
         let n_conf_levels = spec.conformal_level_count();
         let n_scores = spec.score_block_count();
@@ -533,6 +553,8 @@ impl ChunkOut {
                 &self.resid,
                 &self.sigma,
                 &self.zscore,
+                &self.sel_score,
+                &self.sel_rows,
                 &self.autocorr,
                 &self.metrics,
                 &self.scores,

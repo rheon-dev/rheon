@@ -102,7 +102,7 @@ for name in ("searched", "evidence", "evidence_tenfold"):
 ```
 
 ```text
-        searched: mse 1.0631
+        searched: mse 1.0627
         evidence: mse 1.0630; inside the 90% interval 90.0%
 evidence_tenfold: mse 1.0630; inside the 90% interval 90.0%
 ```

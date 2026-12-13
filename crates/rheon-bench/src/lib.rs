@@ -578,8 +578,16 @@ fn case_spec(id: &str) -> (Value, Shape) {
         // "Default cadence first"), ends on a group's 5th row, and its
         // solves fall on the 5th, 9th and 13th: the measured 11th solves
         // none, as the old cadence of 20 from the first solve did not.
+        // Every 5 since the first solve waits for Kish's size of a row per
+        // coefficient (review 1211, EWR-01), which moved a solve of the
+        // cadence of 4 onto the 11th; at 3, 5 and 6 none falls there (3.36
+        // allocations a row at each, the 11th's without a solve, measured).
+        // No noise gate: at ten rows Kish's size reads the 11th row's
+        // `error_inflation` at `sqrt(1 + 6/3)`, withheld at the default
+        // `sqrt(2)`, and the case is of a served row.
         "bank_ewridge_k5_groups" => {
-            let mut s = fit(json!({"type": "ewridge", "solve_every": 4.0}), 5);
+            let mut s = fit(json!({"type": "ewridge", "solve_every": 5.0}), 5);
+            s["max_error_inflation"] = json!("inf");
             s["group"] = json!("g");
             (s, Shape::Linear)
         }

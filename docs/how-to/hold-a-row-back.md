@@ -98,7 +98,7 @@ print(f"rows predicted: {predicted} of {fitted.height}; weight_sum on the last r
 ```
 
 ```text
-rows predicted: 395 of 400; weight_sum on the last row: 200
+rows predicted: 387 of 400; weight_sum on the last row: 200
 ```
 
 ## Know what a null skips

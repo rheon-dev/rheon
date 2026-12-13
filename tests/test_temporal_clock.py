@@ -577,6 +577,8 @@ class TestEveryClockParameterTakesADuration:
         "smooth_span": ("30m", {}),
         "quantile_refit_span": ("30m", {}),
         "select_half_life": ("1h", {}),
+        # The grid's one scoring memory, which only a grid of half-lives reads.
+        "selection_half_life": ("20m", {"half_life": ["5m", "1h"], "emit_selected": True}),
         "coef_half_life": ("2m", {}),
         "revert_half_life": ("1h", {}),
         "trend_half_life": ("20m", {}),

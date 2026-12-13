@@ -24,6 +24,9 @@ row sits exactly one window back on every row, and shows that the two
 oracles part by far more than the tolerance, so the edge is what it reads.
 A row is scored with the state the rows before it left, its window cut at
 its own clock: the rows before row ``i`` whose age at row ``i`` is inside.
+
+``TestWindowedSpread`` holds ``sigma`` and ``zscore`` under a window to
+numpy over the residuals the bank emitted.
 """
 
 from __future__ import annotations
@@ -34,6 +37,7 @@ import pytest
 from scipy.stats import multivariate_normal
 from statsmodels.regression.rolling import RollingWLS
 
+from reference_leverage import judge
 from rheon import polars as rp
 
 TIER = "mixed"
@@ -485,7 +489,9 @@ class TestEwRidgeServesTheEstimableRows:
     space stays where it is. ``ewridge`` serves exactly those rows, with
     ``lstsq``'s prediction, and withholds the rest with the noise gate's
     reason: the row's own leverage, which an open direction makes as large
-    as one over the ridge, decides it, with no count of rows or weight.
+    as one over the ridge, decides it, with no count of rows or weight;
+    and the rows too young for any fit to read the noise from, Kish's size
+    of the rows before them not past ``p + 1``.
 
     The gate is set at 50, past every estimable row's ``error_inflation``
     here (at most 16, measured) and short of every other's (at least 130 at
@@ -544,7 +550,19 @@ class TestEwRidgeServesTheEstimableRows:
         assert all(
             reason[i] in ("above_max_error_inflation", whole) for i in np.flatnonzero(~agree)
         )
-        held = np.flatnonzero(agree & ~served).tolist()
+        # An estimable row is withheld by the noise gate where Kish's size
+        # of the rows before it is not past ``p + 1 = 4``, at which a row
+        # the fit has not seen has no finite error variance: rows 3 and 4.
+        w, rows = df["w"].to_numpy(), _rows_inside(self.WINDOW, "right")
+        kish = np.array(
+            [w[max(0, i - rows) : i].sum() ** 2 / (w[max(0, i - rows) : i] ** 2).sum() for i in
+             range(1, df.height)]
+        )  # fmt: skip
+        young = np.flatnonzero(np.concatenate([[True], kish <= 4.0]) & agree).tolist()
+        assert young == [3, 4], young
+        assert not served[young].any()
+        assert all(reason[i] == "above_max_error_inflation" for i in young)
+        held = sorted(set(np.flatnonzero(agree & ~served).tolist()) - set(young))
         assert all(reason[i] == whole for i in held), held
         # The ridge's own pull on an estimable row: measured 2026-12-11 at
         # most 4e-5 at 1e-6 and 3e-11 at 0, relative to 1 + |pred|.
@@ -586,10 +604,12 @@ class TestEwRidgeWithholdsARowItsRowsDoNotIdentify:
         out = self._run(pl.DataFrame({"x0": x0, "x1": x1, "y": y}))
         assert out["pred_y"][-1] is None
         assert out["withheld_reason"].cast(pl.Utf8)[-1] == "above_max_error_inflation"
-        # Rows on the pattern are served once their own leverage is under
-        # the gate: here rows 4 and 6 (rows 3 and 5 lie far out on the
-        # line, and read above it).
-        assert out["pred_y"].gather([4, 6]).null_count() == 0
+        # Rows on the pattern are served once their own leverage and the
+        # fit's `edf / (n_kish - edf - 1)`, `edf` 2 on the pattern, are under
+        # the gate: here row 6 (row 4's four rows read 2, past it; rows 3
+        # and 5 lie far out on the line).
+        assert out["pred_y"][6] is not None
+        assert out["pred_y"][4] is None
 
     def test_two_rows_of_weight_two_do_not_identify_three_coefficients(self):
         df = pl.DataFrame(
@@ -600,3 +620,147 @@ class TestEwRidgeWithholdsARowItsRowsDoNotIdentify:
         assert out["withheld_reason"].cast(pl.Utf8)[2] == "above_max_error_inflation"
         # Nothing was learned from it: the spread has no residual yet.
         assert out["sigma_y"][3] is None
+
+
+class TestWindowedSpread:
+    """S1: under a ``window`` the bank's ``sigma`` and ``zscore`` are the
+    window's -- the EW root mean square of the out-of-sample residuals
+    inside it, ``sqrt(Σ λ^age r² / Σ λ^age)``, over the rows the fit is read
+    from. They were the stream's own EW mean over the whole history, so a
+    burst of errors the window had dropped still widened ``sigma`` for as
+    long as the half-life remembered it -- the spread of a history the fit no
+    longer sees. ``numpy`` over the residuals the bank itself emitted is the
+    second opinion (review 2026-09-12, S1; the user's decision of
+    2026-09-15)."""
+
+    H, W = 40.0, 60.0
+
+    def _frame(self, n=500, seed=21):
+        rng = np.random.default_rng(seed)
+        x = rng.normal(0.0, 1.0, (n, 2))
+        y = 1.0 + 2.0 * x[:, 0] - x[:, 1] + rng.normal(0.0, 0.1, n)
+        # A burst of large errors: the window drops it at row 320 + W, long
+        # before a half-life of 40 forgets it.
+        y[300:320] += rng.normal(0.0, 5.0, 20)
+        return pl.DataFrame({"x0": x[:, 0], "x1": x[:, 1], "y": y})
+
+    def _spec(self, kind, **kw):
+        common = dict(targets=["y"], features=["x0", "x1"], half_life=self.H, **kw)
+        common |= dict(window_size=self.W, emit_sigma=True, emit_zscore=True)
+        if kind == "ar":
+            return rp.spec.ar("m", lags=1, **common)
+        if kind == "vector_ar":
+            return rp.spec.vector_ar("m", lags=1, max_rows_between_solves=1, **common)
+        if kind == "lasso":
+            return rp.spec.lasso("m", penalties=[0.01], solve_every=1e-9, **common)
+        return rp.spec.ewridge("m", solve_every=1e-9, **common)
+
+    @staticmethod
+    def _field(out, spec, prefix):
+        name = next(n for n in rp.spec.output_fields(spec) if n.startswith(prefix))
+        return out["m"].struct.field(name).to_numpy().astype(float)
+
+    @pytest.mark.parametrize("kind", ["ewridge", "lasso", "ar", "vector_ar"])
+    def test_sigma_is_the_spread_of_the_residuals_inside_the_window(self, kind):
+        df = self._frame()
+        spec = self._spec(kind)
+        out = rp.ModelBank([spec]).fit_predict(df)
+        resid = self._field(out, spec, "resid_y")
+        sigma = self._field(out, spec, "sigma_y")
+        z = self._field(out, spec, "zscore_y")
+        # The spread folds each slot's own residuals, the ones a readiness
+        # gate withholds included (task 278, batch 17): those the same spec
+        # reports with no gate.
+        free_spec = self._spec(kind, **({"min_weight": 0.0} if kind == "lasso" else {}))
+        if kind in ("ewridge", "ar", "vector_ar"):
+            free_spec = self._spec(kind, max_error_inflation=float("inf"))
+        own = self._field(rp.ModelBank([free_spec]).fit_predict(df), free_spec, "resid_y")
+        ok = np.isfinite(own)
+        if kind == "ewridge":
+            # No residual of a row the model withholds (PLAN 538 Q6).
+            xs = df.select("x0", "x1").to_numpy()
+            for i in range(1, len(own)):
+                ins = i - np.arange(i) < self.W
+                est, h, _ = judge(xs[:i][ins], 0.5 ** ((i - 1 - np.arange(i)[ins]) / self.H), xs[i])
+                ok[i] &= est and h < 1.0
+        # Each residual is folded over its row's deflator `eps² = 1 + p /
+        # (n - p - 1)`, `n` Kish's size of the rows learned before it in the
+        # window (`ar`'s from row 1, its lag's first), left out where `n <=
+        # p + 1`, and `sigma` is the row's own `eps` times the root of the
+        # fold. `lasso` folds raw.
+        p, learned = {"ewridge": (3, 0), "ar": (4, 1), "vector_ar": (4, 1)}.get(kind, (0, 0))
+        e2 = np.ones(len(resid))
+        for i in range(len(resid)):
+            if p == 0:
+                break
+            j = np.arange(learned, i)
+            a = 0.5 ** (((i - 1) - j[i - j < self.W]) / self.H)
+            n = a.sum() ** 2 / (a**2).sum() if a.size else 0.0
+            e2[i] = 1.0 + p / (n - p - 1.0) if n > (p + 1.0) * (1 + 1e-12) else np.inf
+        checked = 0
+        for i in range(1, len(resid)):
+            # Row i is scored against the rows learned before it, inside the
+            # window cut at row i (PLAN 688): the fit's own boundary.
+            ages = (i - 1) - np.arange(i)
+            keep = (i - np.arange(i) < self.W) & ok[:i] & np.isfinite(e2[:i])
+            if not keep.any() or not np.isfinite(e2[i]):
+                assert not np.isfinite(sigma[i]), i
+                continue
+            w = 0.5 ** (ages[keep] / self.H)
+            want = np.sqrt(e2[i] * np.sum(w * own[:i][keep] ** 2 / e2[:i][keep]) / np.sum(w))
+            assert sigma[i] == pytest.approx(want, rel=1e-9), (kind, i)
+            if np.isfinite(resid[i]):
+                assert z[i] == pytest.approx(resid[i] / want, rel=1e-9), (kind, i)
+            checked += 1
+        assert checked > 400
+        # The review's reading: once the burst is older than the window, the
+        # spread is back where it was before it -- from row 320 + 2W, since
+        # the fit keeps the burst until its own window drops it at 380, and
+        # the residuals of the fit it bent stay in the spread's window one
+        # window more.
+        assert np.mean(sigma[460:]) < 1.5 * np.mean(sigma[200:300])
+
+    def test_the_window_survives_chunks_a_save_and_scoring(self, tmp_path):
+        # The spread's ring is state like the fit's: chunked, saved and
+        # scored, it gives the numbers one pass gives -- every field but
+        # `coef`, which each chunk's last row reports. E31: scoring a row
+        # against the bank fitted to the row before is that row's
+        # fit_predict value.
+        df = self._frame()
+        spec = self._spec("ewridge")
+        cols = ["pred_y", "resid_y", "sigma_y", "zscore_y", "weight_sum"]
+        whole = rp.ModelBank([spec]).fit_predict(df)
+        bank = rp.ModelBank([spec])
+        parts = [bank.fit_predict(df[:97]), bank.fit_predict(df[97:180])]
+        path = tmp_path / "bank.bin"
+        bank.save(path)
+        parts.append(rp.ModelBank.load(path, specs=[spec]).fit_predict(df[180:]))
+        got = pl.concat(parts)["m"].struct.unnest().select(cols)
+        assert got.equals(whole["m"].struct.unnest().select(cols), null_equal=True)
+        scorer = rp.ModelBank([spec])
+        scorer.fit_predict(df[:250])
+        scored = scorer.predict(df[250:251])["m"].struct.field("sigma_y")[0]
+        assert scored == whole["m"].struct.field("sigma_y")[250]
+
+    def test_the_spread_s_ring_is_held_to_the_window_budget(self):
+        """The spread's snapshots are a ring like the fit's, a pair of floats
+        a slot, so a grid of many slots over one feature outgrows the fit's
+        own ring: the window's budget bounds it too (review 2026-09-12, P4).
+        Two hundred ridges over a window of 2000 rows is about 6 MB of
+        spread, where the fit's ring holds a few hundred KB."""
+        rng = np.random.default_rng(4)
+        n = 3000
+        x = rng.normal(0.0, 1.0, n)
+        df = pl.DataFrame({"x0": x, "y": x + rng.normal(0.0, 0.1, n)})
+        spec = rp.spec.ewridge(
+            "m",
+            targets=["y"],
+            features=["x0"],
+            half_life=500.0,
+            window_size=2000.0,
+            ridge=[10.0 ** (-k / 20) for k in range(200)],
+            emit_sigma=True,
+            window_budget={"refuse": 1.0},
+        )
+        with pytest.raises(ValueError, match="window_budget"):
+            rp.ModelBank([spec]).fit_predict(df)

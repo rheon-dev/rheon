@@ -1049,7 +1049,6 @@ for row in shown.iter_rows():
 
 ```text
 warning few_rows 36
-warning low_support 36
 warning withheld 36
 info group_sizes 1
 the small stocks' rows predicted: 0%
@@ -1061,7 +1060,7 @@ warning withheld short None None
 warning never_settled long 0.13 0.5
 ```
 
-Grouped individually, all 36 thin stocks learn only 2 rows for 3 parameters, triggering `few_rows`, `low_support`, and `withheld` on every one (plus `group_sizes` for the `2,500×` imbalance) and leaving 0% of their rows predicted. Pooling them into one `"rest"` group clears every warning and predicts 86% of their rows (withholding only the first 10 warm-up rows). In the second test, `half_life=2` caps steady-state weight at `3.41` — permanently below `min_weight=10` — while `half_life=100_000` over `20,072` rows reaches only `settled_frac = 0.13`.
+Grouped individually, all 36 thin stocks learn only 2 rows for 3 parameters, so none of them is ever solved, triggering `few_rows` and `withheld` on every one (plus `group_sizes` for the `2,500×` imbalance) and leaving 0% of their rows predicted. Pooling them into one `"rest"` group clears every warning and predicts 86% of their rows (withholding only the first 10 warm-up rows). In the second test, `half_life=2` caps steady-state weight at `3.41` — permanently below `min_weight=10` — while `half_life=100_000` over `20,072` rows reaches only `settled_frac = 0.13`.
 
 **What to do.** Pool thin groups with `pl.when` before the bank (or reduce feature count for sparse groups). Choose a `half_life` long enough to clear `min_weight` at your stream's arrival rate, or lower `min_weight`. When a stream is shorter than one half-life, supply more history or shorten `half_life`.
 
@@ -1135,13 +1134,13 @@ run("auto", "auto")
 
 ```text
 warning conformal_delay ridge t 3.09
-fixed 0.05   covered 89.4%, mean half-width 3.19
+fixed 0.05   covered 89.2%, mean half-width 3.60
 auto         covered 89.7%, mean half-width 1.62
 ```
 
 With 300 rows waiting, a fixed rate of `0.05` gives a loop gain of `3.09`,
-past the stability edge: `check()` warns, and the mean half-width doubles to
-`3.19` against the true Gaussian half-width of `1.64`. `"auto"`, the default
+past the stability edge: `check()` warns, and the mean half-width more than
+doubles to `3.60` against the true Gaussian half-width of `1.64`. `"auto"`, the default
 on a delayed spec, scales the step by the waiting count, clears the
 warning, and holds `89.7%` coverage at a half-width of `1.62`.
 

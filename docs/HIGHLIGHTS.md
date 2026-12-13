@@ -118,24 +118,24 @@ for (spec, target), rows in scores.group_by("spec", "target", maintain_order=Tru
 ```
 
 ```text
-ret_a 2024-01-02: f0@h2h on 2,002 trades; no break
-ret_a 2024-01-03: f0@h30m on 2,104 trades; no break
-ret_a 2024-01-04: f0+f1@h30m on 3,914 trades; flagged from 09:31:57
-ret_a 2024-01-05: f0+f1@h30m on 4,276 trades; flagged from 09:30:02
-ret_b 2024-01-02: f3+f4@h2h on 3,419 trades; no break
-ret_b 2024-01-03: f3+f4@h2h on 2,051 trades; no break
-ret_b 2024-01-04: f3+f4@h2h on 2,754 trades; no break
-ret_b 2024-01-05: f3+f4@h2h on 3,111 trades; no break
+ret_a 2024-01-02: f0@h2h on 2,774 trades; no break
+ret_a 2024-01-03: f0@h2h on 2,883 trades; no break
+ret_a 2024-01-04: f0+f1@h30m on 4,980 trades; flagged from 09:31:57
+ret_a 2024-01-05: f0+f1@h30m on 4,132 trades; flagged from 09:30:02
+ret_b 2024-01-02: f3+f4@h2h on 4,696 trades; no break
+ret_b 2024-01-03: f3+f4@h2h on 3,474 trades; no break
+ret_b 2024-01-04: f3+f4@h2h on 4,984 trades; no break
+ret_b 2024-01-05: f3+f4@h2h on 4,902 trades; no break
 a new regime from 2024-01-03 12:00:07
-by_time, ret_a: best pred_ret_a__f0+f1@h30m at mse 1.043, the selection made as it ran 1.087
-by_time, ret_b: best pred_ret_b__f3+f4@h2h at mse 1.007, the selection made as it ran 1.008
-by_volume, ret_a: best pred_ret_a__f0+f1@h200000 at mse 1.040, the selection made as it ran 1.082
-by_volume, ret_b: best pred_ret_b__f3+f4@h800000 at mse 1.007, the selection made as it ran 1.008
+by_time, ret_a: best pred_ret_a__f0+f1@h30m at mse 1.043, the selection made as it ran 1.044
+by_time, ret_b: best pred_ret_b__f3+f4@h2h at mse 1.007, the selection made as it ran 1.007
+by_volume, ret_a: best pred_ret_a__f0+f1@h200000 at mse 1.040, the selection made as it ran 1.041
+by_volume, ret_b: best pred_ret_b__f3+f4@h800000 at mse 1.007, the selection made as it ran 1.007
 ```
 
 **Every planted change shows up right where expected.** On `ret_a`, online selection picks `f0` alone on the first two days, then switches to `f0+f1` on `2024-01-04` when `f1` activates, while `ret_b` stays on `f3+f4` throughout. The coefficient-break test stays quiet on days 1 and 2, flags `ret_a` at `09:31:57` on `2024-01-04`, and never false-alarms on `ret_b`. Meanwhile, `bocpd` detects the 3× volatility shift 7 seconds after noon on `2024-01-03` and nowhere else.
 
-**Report the online selection's MSE rather than the hindsight-best grid point.** Online selection has slightly higher error than the single best grid point, because the best grid point is known only after the entire stream ends ([Why the best error over a grid is optimistic](explanation/grids-and-instances.md#why-the-best-error-over-a-grid-is-optimistic)). By contrast, `pred_ret_a__selected` picks a grid point on each trade using strictly prior trades, giving a realistic measure of live performance. Each grid spec writes 22 slots in total: 20 grid-point predictions (10 points × 2 targets) plus 2 online selections.
+**Report the online selection's MSE rather than the hindsight-best grid point.** Online selection's error sits at or just above the best grid point's (within `0.001` here). The comparison favors the grid point, because the best grid point is known only after the entire stream ends ([Why the best error over a grid is optimistic](explanation/grids-and-instances.md#why-the-best-error-over-a-grid-is-optimistic)). By contrast, `pred_ret_a__selected` picks a grid point on each trade using strictly prior trades, giving a realistic measure of live performance. Each grid spec writes 22 slots in total: 20 grid-point predictions (10 points × 2 targets) plus 2 online selections.
 
 **Individual pieces exist in other libraries, but rheon runs them together in one streaming pass.** scikit-learn evaluates feature subsets in memory (`SequentialFeatureSelector`), statsmodels runs break tests on in-memory arrays (`breaks_cusumolsresid` and `RecursiveLS` CUSUM), and river selects among online models by error (`GreedyRegressor`). Here, all 20 grid points across two targets, online selection, break testing, and regime detection run inside one lazy query over Parquet files on both time and volume clocks in bounded memory.
 
@@ -339,8 +339,8 @@ for block, start, flagged, flags in blocks.sort("block").collect(engine="streami
 ```
 
 ```text
-model: covered 0.904 of the targets, half-width 1.56
-fixed: covered 0.889 of the targets, half-width 3.50
+model: covered 0.904 of the targets, half-width 1.57
+fixed: covered 0.902 of the targets, half-width 2.78
 break test: 0 flags before row 10000, the first after it at row 10474
 flags before any change: 0
 correlation changed at row 5000: flagged at row 5110

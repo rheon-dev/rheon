@@ -245,8 +245,8 @@ def ar(
     through every row, and the first prediction of the example's series
     then had an error of 242 against a noise of 1. So the prediction is
     also held by :func:`ewridge`'s noise gate, the fit's own ``sqrt(1 +
-    edf / n_kish)`` against ``max_error_inflation``, by default ``sqrt(2)``
-    (the estimation variance no larger than the noise; under ``select``,
+    edf / (n_kish - edf - 1))`` against ``max_error_inflation``, by default
+    ``sqrt(2)`` (the estimation variance no larger than the noise; under ``select``,
     ``edf`` is the chosen order's coefficients). Both guards are
     conditions, not counts of rows. ``min_weight`` defaults to 0, with
     these gates in its place.

@@ -52,17 +52,6 @@ EXCEPTIONS = {
     "glm": "a freq weight against a sum-scale ridge, which a heavier stream outweighs sooner",
     "glm_tweedie_cap": "glm's: a freq weight against a sum-scale ridge",
     "hmm": "A <- decay A + w xi against the Dirichlet pseudo-count tau",
-    # Its `sigma` (and `zscore`, which reads it) folds the predictions
-    # `min_weight` withholds, down to ewridge's own floor of a row per
-    # unknown -- a weight, 3 here, which a stream a hundred times heavier
-    # crosses on its first row instead of its third (task 278, batch 17;
-    # the `spec` diagnostics table says so). Its fit does not move.
-    "ridge_diag": "sigma reads down to ewridge's own floor of a row per unknown, a weight",
-    # Not `ridge_label_window_sigma`, its windowed twin: under `window_size`
-    # the identification rule replaces that floor (a row is served where the
-    # window's rows identify it, judged by its leverage, no weight), and a
-    # row the rule withholds teaches `sigma` nothing, so the spread no longer
-    # moves with the weights' scale (PLAN 538 Q6 over PLAN 670 Q3).
     # Its measures are sums of the returns at their weights, and the tests'
     # count of returns is the returns' weight: a weight counts its return
     # that many times (the builder's docs say so).
@@ -127,7 +116,15 @@ def _moved(a: pl.DataFrame, b: pl.DataFrame, name: str) -> list[str]:
             out.append(f.name)
             continue
         ok = ~np.isnan(x)
-        if ok.any() and np.max(np.abs(x[ok] - y[ok]) / (1.0 + np.abs(x[ok]))) > 1e-8:
+        # `calibration_wald` divides by the spread `c_yy - c_py² / c_pp`, a
+        # difference whose relative rounding is `ε c_yy / s²`: about `ε`
+        # times the statistic itself where the distance it reads is of the
+        # spread's order. On rows whose scored predictions lie within 1e-9
+        # of a line (`full_ewridge`'s target `z` after its gap reads 1.9e9),
+        # the weights' rounding moves it by that much, and no more.
+        wald = f.name.startswith("calibration_wald")
+        room = 64.0 * np.finfo(float).eps * x[ok] ** 2 if wald else 0.0
+        if ok.any() and np.max((np.abs(x[ok] - y[ok]) - room) / (1.0 + np.abs(x[ok]))) > 1e-8:
             out.append(f.name)
     return out
 

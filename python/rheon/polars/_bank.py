@@ -1351,7 +1351,7 @@ class ModelBank:
 
         .. code-block:: text
 
-            396 of 400 rows predicted, the first at row 4
+            393 of 400 rows predicted, the first at row 7
 
         .. rubric:: See also
 
@@ -1596,7 +1596,7 @@ class ModelBank:
 
         .. code-block:: text
 
-            396
+            392
 
         .. rubric:: See also
 
@@ -1800,7 +1800,7 @@ class ModelBank:
 
         .. code-block:: text
 
-            100 96
+            100 92
             100 100
             100 100
             100 100
@@ -2632,7 +2632,9 @@ class ModelBank:
         diagnostic
         <https://github.com/rheon-dev/rheon/blob/main/docs/DIAGNOSTICS.md#one-memory-per-diagnostic-run-once-or-windowed>`__).
 
-        ``error_inflation`` is ``ewridge``'s ``sqrt(1 + edf / n_kish)``,
+        ``error_inflation`` is ``ewridge``'s ``sqrt(1 + edf / (n_kish - edf -
+        1))`` (``sqrt(1 + edf / n_kish)`` under
+        ``error_inflation_form="in_sample"``),
         ``rls``'s ``sqrt(1 + k_total / n_kish)`` and ``lasso``'s
         ``sqrt(1 + df / n_kish)``. ``kalman``'s gate reads each row's own
         value, so its reading here is the gate's mean over the design,

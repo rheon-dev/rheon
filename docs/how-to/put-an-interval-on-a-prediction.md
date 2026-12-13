@@ -226,11 +226,11 @@ for delay, embargo in (("at once", {}), ("300 units later", {"embargo": 300.0}))
 targets           rate  covered  half-width
 at once           0.05    0.900       1.377
 at once           auto    0.900       1.377
-300 units later   0.05    0.900       2.384
+300 units later   0.05    0.900       2.355
 300 units later   auto    0.900       1.363
 ```
 
-With immediate feedback, both settings produce identical results (`1.377`). Under a 300-row embargo, both hold `90.0%` coverage, but fixed `0.05` swells to a `2.38` mean half-width while `"auto"` stays tight at `1.36`, matching the zero-delay benchmark.
+With immediate feedback, both settings produce identical results (`1.377`). Under a 300-row embargo, both hold `90.0%` coverage, but fixed `0.05` swells to a `2.355` mean half-width while `"auto"` stays tight at `1.36`, matching the zero-delay benchmark.
 
 ## Key parameters
 

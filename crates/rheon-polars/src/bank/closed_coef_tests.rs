@@ -44,11 +44,12 @@ fn closed(bank: &mut Bank) -> Closed {
     (0..f.height())
         .map(|i| {
             let t = targets.list().unwrap().get_as_series(i).unwrap();
-            let c = coef.list().unwrap().get_as_series(i).unwrap();
+            // A Gram no solve has run on has no fit: `coef` is null.
+            let c = coef.list().unwrap().get_as_series(i);
             (
                 strings(group.clone())[i].clone(),
                 strings(t),
-                c.f64().unwrap().iter().collect(),
+                c.map_or_else(Vec::new, |c| c.f64().unwrap().iter().collect()),
             )
         })
         .collect()
@@ -69,8 +70,9 @@ fn feed(bank: &mut Bank, skips: [(i64, bool, bool); 5], n: [usize; 5]) {
 /// Two targets under `own_rows`: a group's Grams are the target sets its
 /// rows have, each with the coefficients of its targets, the `k + 1` of each
 /// in a run in the Gram's order. A group with only `y0` has one Gram of
-/// `[y0]` carrying that target's slice and one of `[y1]` that has no fit; a
-/// group with both has `[y0, y1]` and both slices. Each fit is the
+/// `[y0]` carrying that target's slice and one of `[y1]` whose slice is
+/// null; a group with both has `[y0, y1]` and both slices; a group with
+/// neither, a Gram that never solved and no `coef`. Each fit is the
 /// single-target bank's on the same rows, which does not slice anything.
 #[test]
 fn a_closed_rows_coefficients_are_its_gram_targets_slices() {
@@ -120,7 +122,9 @@ fn a_closed_rows_coefficients_are_its_gram_targets_slices() {
     let c1 = ref_of(&r1, "2").unwrap();
     close(&find("2", &["y1"]), &c1);
     assert_eq!(find("2", &["y0"]), vec![None; 6]);
-    assert_eq!(find("3", &["y0", "y1"]), vec![None; 12]);
+    // No row of group 3 carries a target, so its Gram never reaches the
+    // first solve's floor of a row per coefficient: no fit.
+    assert_eq!(find("3", &["y0", "y1"]), Vec::<Option<f64>>::new());
     let mut want = ref_of(&r0, "4").unwrap();
     want.extend(ref_of(&r1, "4").unwrap());
     close(&find("4", &["y0", "y1"]), &want);

@@ -911,8 +911,9 @@ def test_predict_reads_no_coefficient_cadence():
     # Learning reads it: every row from the first solve run. The solves due
     # on the first rows, below a row per coefficient, are not run, since no
     # row could read them before the next comes due, so those rows carry no
-    # fit yet.
+    # fit yet: three under the decay, whose three rows read a hair under
+    # Kish's size 3.
     learned = rp.ModelBank([spec]).fit_predict(rows).unnest("m")
     none = learned["coef"].is_null().arg_true().to_list()
-    assert none == list(range(len(none))) and 0 < len(none) < 3
+    assert none == list(range(len(none))) and 0 < len(none) <= 3
     assert (learned["weight_sum"].gather(none) < 3.0).all()

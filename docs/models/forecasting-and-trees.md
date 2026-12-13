@@ -71,7 +71,7 @@ Phase index `⌊m·(c − c₀)/P⌋ mod m` reads raw clock values `c` relative 
 
 #### Example
 
-**Verify that a feature-based model beats the feature-free `holt` baseline.** Here a drifting trend rides under `2·x`. `ewridge` halves residual spread compared to `holt`, and `seqtest` confirms the improvement at the 5% level by row 15:
+**Verify that a feature-based model beats the feature-free `holt` baseline.** Here a drifting trend rides under `2·x`. `ewridge` halves residual spread compared to `holt`, and `seqtest` confirms the improvement at the 5% level by row 18:
 
 ```python
 import math
@@ -107,7 +107,7 @@ print(f"with_x predicts closer at the 5% level from row {passed.arg_true()[0]}")
 ```text
 with_x: sigma_y at the last row 1.14
 naive: sigma_y at the last row 2.21
-with_x predicts closer at the 5% level from row 15
+with_x predicts closer at the 5% level from row 18
 ```
 
 Adding `x` cuts residual spread roughly in half (`1.14` vs `2.21`), and `seqtest` confirms the gain by row `15`.

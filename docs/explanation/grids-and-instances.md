@@ -137,13 +137,13 @@ print(f"rank on the rows after: {(second['mse'] < later).sum() + 1} of 20")
 ```
 
 ```text
-pred_y__z18 on the rows it was chosen on: mse 0.9933, the average 0.9953
+pred_y__z18 on the rows it was chosen on: mse 0.9946, the average 0.9964
 pred_y__z18 on the rows after: mse 1.0298, the average 1.0302
 rank on the rows after: 5 of 20
 ```
 
-On the selection half, `z18` beats the 20-set average by 0.0020; on the subsequent half, that margin vanishes to 0.0004 (pure noise). On real data, this selection optimism blends invisibly with true model differences.
+On the selection half, `z18` beats the 20-set average by 0.0018; on the subsequent half, that margin vanishes to 0.0004 (pure noise). On real data, this selection optimism blends invisibly with true model differences.
 
 **Always separate selection from reporting.** Select a grid point on one span of rows and report its error on the following span. `rp.eval.grid_search` automates this walk-forward protocol by splitting the stream into spans, picking the winner from prior rows, and scoring that pick on the next span ([Calibrating a model](../CALIBRATION.md)).
 
-**Online selection (`emit_selected`) carries this bias plus a half-life skew.** Because `emit_selected` ranks each grid point by exponentially weighted prior error at that point's own half-life, short-half-life points have noisier error estimates and capture lucky streaks more often. On a stream with drifting coefficients, online selection across five half-lives picked the shortest half-life on 41% of rows even though a longer one achieved lower full-stream error. Use `emit_selected` when the optimal configuration shifts over time, and `rp.eval.grid_search` when picking one fixed configuration to deploy ([Choose among a grid's settings as the stream runs](../how-to/choose-among-a-grid-online.md)).
+**Online selection (`emit_selected`) carries this bias too.** It ranks every grid point by its exponentially weighted prior error, all at one memory (`selection_half_life`), so the noise two points share on a row cancels from their difference. What is left is each point's own luck, which a longer memory averages down and a shorter one lets through. Scored at each point's own half-life instead (`selection_half_life="own"`), the shortest is ranked on the fewest rows: on a stationary stream it was served on 41% of rows though a longer half-life had the lower error. Use `emit_selected` when the optimal configuration shifts over time, and `rp.eval.grid_search` when picking one fixed configuration to deploy ([Choose among a grid's settings as the stream runs](../how-to/choose-among-a-grid-online.md)).

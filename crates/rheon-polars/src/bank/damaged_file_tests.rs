@@ -653,8 +653,13 @@ fn a_held_row_without_its_score_folds_nothing_when_it_matures() {
         r#"{"name": "m", "model": {"type": "ewridge"}, "targets": ["y"],
             "features": ["x"], "half_life": 10.0, "embargo": 2, "emit_sigma": true}"#,
     );
-    let first = df!("x" => [1.0, 2.0, 3.0, 4.0, 5.0], "y" => [2.1, 3.9, 6.2, 7.8, 10.1]).unwrap();
-    let rest = df!("x" => [6.0, 7.0, 8.0, 9.0], "y" => [12.2, 13.8, 16.1, 18.0]).unwrap();
+    // Eight rows: the held rows' noise is read at Kish's size of the rows
+    // learned before them, which must pass `p + 1 = 3` for a residual to
+    // fold at all (`sigma`'s deflator is infinite until then).
+    let first = df!("x" => [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0],
+        "y" => [2.1, 3.9, 6.2, 7.8, 10.1, 12.2, 13.8, 16.1])
+    .unwrap();
+    let rest = df!("x" => [9.0, 10.0, 11.0, 12.0], "y" => [18.0, 19.9, 22.1, 24.2]).unwrap();
     let mut whole = Bank::new(vec![s]).unwrap();
     whole.fit_predict(&first).unwrap();
     let bytes = whole.save_bytes().unwrap();

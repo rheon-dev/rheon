@@ -67,8 +67,8 @@ for spec in ("ar", "ar_day", "sarima"):
 ```
 
 ```text
-ar: first prediction at row 6, mean squared error 1.524
-ar_day: first prediction at row 29, mean squared error 1.337
+ar: first prediction at row 10, mean squared error 1.524
+ar_day: first prediction at row 34, mean squared error 1.337
 sarima: first prediction at row 132, mean squared error 1.062
 ```
 

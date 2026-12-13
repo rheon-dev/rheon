@@ -39,6 +39,7 @@ pub const CLOCK_FIELDS: &[(&str, &[&str])] = &[
             "feature_ks_recent_span",
             "horizon_span",
             "robust_se_span",
+            "selection_half_life",
         ],
     ),
     (
@@ -419,6 +420,13 @@ impl Spec {
         put(&mut out, "embargo", self.embargo.as_ref());
         put(&mut out, "horizon_span", self.horizon_span.as_ref());
         put(&mut out, "robust_se_span", self.robust_se_span.as_ref());
+        put(
+            &mut out,
+            "selection_half_life",
+            self.selection_half_life
+                .as_ref()
+                .and_then(super::warmup_rules::SelectionMemory::span),
+        );
         put(
             &mut out,
             "conformal_p_window_size",

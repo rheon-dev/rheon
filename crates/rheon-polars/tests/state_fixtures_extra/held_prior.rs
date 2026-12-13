@@ -71,10 +71,10 @@ fn frame_with_prior() -> DataFrame {
 
 pub(crate) fn first() -> (Vec<u8>, DataFrame) {
     let df = frame_with_prior();
-    let mut bank = Bank::new(specs()).unwrap();
+    let mut bank = crate::kept_bank(specs()).unwrap();
     bank.fit_predict(&df.slice(0, SPLIT)).unwrap();
     (
-        bank.save_bytes().unwrap(),
+        crate::kept_warmup(bank.save_bytes().unwrap()),
         df.slice(SPLIT as i64, N - SPLIT),
     )
 }

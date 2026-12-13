@@ -135,6 +135,7 @@ impl EwRidge {
             target_min_weight: self.target_min_weight.clone(),
             min_weight_output_only: self.min_weight_output_only,
             first_period_by_share: self.first_period_by_share,
+            inflation_form: self.inflation_form,
             win: Some(Box::new(Windowed { clock, snaps })),
             evidence: self.evidence.clone(),
             dynamic_prior: self.dynamic_prior.clone(),
@@ -148,6 +149,7 @@ impl EwRidge {
             residual_held: ResidualHeld::default(),
             step_prior: StepPrior::default(),
             settle_held: SettleHeld::default(),
+            all_fit: self.all_fit,
         }
     }
 
@@ -237,6 +239,7 @@ impl EwRidge {
             dynamic_prior,
             fit_age,
             identify_limit,
+            inflation_form,
             zbuf,
             factors,
             view: _,
@@ -245,6 +248,7 @@ impl EwRidge {
             residual_held,
             step_prior,
             settle_held,
+            all_fit,
         } = into;
         cfg.clone_from(&self.cfg);
         acc.clone_from(&self.acc);
@@ -261,6 +265,7 @@ impl EwRidge {
         target_min_weight.clone_from(&self.target_min_weight);
         *min_weight_output_only = self.min_weight_output_only;
         *identify_limit = self.identify_limit;
+        *inflation_form = self.inflation_form;
         *first_period_by_share = self.first_period_by_share;
         evidence.clone_from(&self.evidence);
         dynamic_prior.clone_from(&self.dynamic_prior);
@@ -271,6 +276,7 @@ impl EwRidge {
         *residual_held = ResidualHeld::default();
         *step_prior = StepPrior::default();
         *settle_held = SettleHeld::default();
+        *all_fit = self.all_fit;
         if let (Some(src), Some(dst)) = (self.win.as_ref(), win.as_mut()) {
             dst.clock = src.clock;
             src.snaps

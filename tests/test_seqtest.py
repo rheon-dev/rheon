@@ -1106,7 +1106,10 @@ class TestRefusals:
         released = np.concatenate([[0], np.cumsum(decided.to_numpy())])
         for r in range(4, 400):
             assert trials[r] == released[r - 4], r
-        assert trials[200] == 188  # the review's measurement at row 200
+        # The review measured 188 at row 200; the noise gate's bound form
+        # withholds side "a" four rows longer (until Kish's size passes
+        # 2p + 1 = 7), so four fewer trials are decided.
+        assert trials[200] == 184
         # With no delay anywhere a label is known at its own row, and the
         # trial is in the test from the row after it.
         out = rp.ModelBank([*sides(), test()]).fit_predict(df)

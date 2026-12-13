@@ -75,6 +75,11 @@ def ridge(threads: int | str | None, block: int | None, k: int = K, **kw) -> dic
         weight="w",
         ridge=1e-3,
         min_weight=50.0,
+        # The first solve at a weight of 50, as the in-sample form takes it:
+        # the bound's waits for Kish's size of a row per coefficient, which
+        # 240 rows of 730 features never reach. What is held here is the
+        # bits of every field, which needs a fit.
+        error_inflation_form="in_sample",
         solve_every=50.0,
         max_rows_between_solves=100,
         coef_every=0,

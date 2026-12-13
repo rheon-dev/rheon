@@ -198,7 +198,36 @@ fn stream_settings(spec: &Spec, stream: &Stream, model: &AnyModel) -> Value {
         "resid_autocorr_lag".into(),
         json!(spec.resid_autocorr_lag_or_default()),
     );
-    s.insert("average_eta".into(), number(spec.average_eta_or_default()));
+    // Half the selection score's rows, read at the row, where the grid is
+    // ranked at one memory; 1 where it is ranked on `sigma`.
+    s.insert(
+        "average_eta".into(),
+        match spec.average_eta_given() {
+            Some(eta) => number(eta),
+            None if spec.ranks_on_score() => json!("auto"),
+            None => number(1.0),
+        },
+    );
+    s.insert(
+        "selection_half_life".into(),
+        match spec.selection_decay() {
+            Some(rheon_core::Decay::Halflife(h)) => number(h),
+            Some(rheon_core::Decay::Lam(l)) => json!({ "lam": number(l) }),
+            None => json!("own"),
+        },
+    );
+    s.insert(
+        "error_inflation_form".into(),
+        if spec.reads_inflation_form() {
+            json!(if spec.inflation_form().is_bound() {
+                "bound"
+            } else {
+                "in_sample"
+            })
+        } else {
+            Value::Null
+        },
+    );
     // The target's horizon in rows, and the lags the diagnostics read under
     // it (task 232 (3)).
     s.insert("horizon_rows".into(), json!(spec.horizon()));

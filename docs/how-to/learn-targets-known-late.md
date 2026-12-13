@@ -119,7 +119,7 @@ print(f"{given.height} intervals given, {covered:.3f} of them held the delay tha
 ```
 
 ```text
-19957 intervals given, 0.900 of them held the delay that landed, half-width 23.7 minutes
+19946 intervals given, 0.900 of them held the delay that landed, half-width 23.7 minutes
 ```
 
 Key `label_clock` semantics and constraints:
@@ -201,7 +201,7 @@ for field in ["pred_y", "weight_sum"]:
 ```
 
 ```text
-pred_y: 393 rows, 393 equal to the bit
+pred_y: 390 rows, 390 equal to the bit
 weight_sum: 400 rows, 400 equal to the bit
 ```
 

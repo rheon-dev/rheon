@@ -874,6 +874,14 @@ ENUM_PROBES: list[
         {"pinball": {"metric_quantiles": [0.5]}},
     ),
     ("spec.drift_action", "ewridge", {"emit_drift": True}, "drift_action", "word"),
+    ("spec.error_inflation_form", "ewridge", {}, "error_inflation_form", "word"),
+    (
+        "spec.selection_half_life",
+        "ewridge",
+        {"half_life": [10.0, 100.0], "emit_selected": True},
+        "selection_half_life",
+        "word",
+    ),
     # `"ddm"` and `"eddm"` count errors, and need what an error is.
     (
         "spec.drift_kind",

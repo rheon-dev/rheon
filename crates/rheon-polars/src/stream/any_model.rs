@@ -665,6 +665,19 @@ impl AnyModel {
         dispatch!(self, m => m.set_first_period_by_share(on))
     }
 
+    /// The noise gate's statistic and the warm-up rule with it
+    /// ([`OnlineModel::set_inflation_form`]).
+    pub fn set_inflation_form(&mut self, form: rheon_core::InflationForm) {
+        dispatch!(self, m => m.set_inflation_form(form))
+    }
+
+    /// Each slot's spread deflator before the row
+    /// ([`OnlineModel::spread_inflation_into`]); `false` where the residuals
+    /// are folded as they are.
+    pub fn spread_inflation_into(&self, out: &mut Vec<f64>) -> bool {
+        dispatch!(self, m => m.spread_inflation_into(out))
+    }
+
     /// The weight-share cadence ([`OnlineModel::set_solve_share`]).
     pub fn set_solve_share(&mut self, share: Option<f64>) {
         dispatch!(self, m => m.set_solve_share(share))

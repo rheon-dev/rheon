@@ -251,7 +251,30 @@ pub(super) fn build_one_for(
     // with no explicit cadence leaves the mark off. It travels with the
     // state, so a state written before it goes on as it was fitted.
     m.set_first_period_by_share(true);
+    // The noise gate's statistic and the warm-up with it, which travel
+    // with the state: a state written before them goes on in-sample.
+    if spec.reads_inflation_form() {
+        m.set_inflation_form(spec.inflation_form());
+    }
     Ok(m)
+}
+
+/// [`build_one_for`] under a stream's own warm-up rule
+/// ([`Persisted::bound_warmup`]): a model a reset rebuilds in a stream
+/// restored from a file written before the bound keeps the in-sample rule
+/// its stream's spread folds by, whatever the spec now says.
+pub(super) fn rebuild_one_for(
+    spec: &Spec,
+    decay: Decay,
+    group_hash: u64,
+    bound_warmup: bool,
+) -> Result<AnyModel, String> {
+    if !spec.reads_inflation_form() || bound_warmup == spec.inflation_form().is_bound() {
+        return build_one_for(spec, decay, group_hash);
+    }
+    let mut kept = spec.clone();
+    kept.error_inflation_form = Some(if bound_warmup { "bound" } else { "in_sample" }.to_owned());
+    build_one_for(&kept, decay, group_hash)
 }
 
 /// Each model instance's spread ring ([`resid_window`]), or no list at all
@@ -400,6 +423,11 @@ fn build_bare(spec: &Spec, decay: Decay, group_hash: u64) -> Result<AnyModel, St
                 // row 0). An explicit value is the user's, above or below that.
                 min_weight: match spec.min_weight {
                     Some(_) => spec.min_periods_or_default(),
+                    // Under the bound statistic the first solve's floor is
+                    // Kish's size, a row per coefficient, the model's own
+                    // (`rheon_core`'s `ewridge/warmup.rs`), and serving is
+                    // the noise gate's: no weight floor of its own.
+                    None if spec.inflation_form().is_bound() => 0.0,
                     None if identify.is_some() => 0.0,
                     None if prior_weight.is_some() && !has_bounds => 0.0,
                     None => (spec.k() + usize::from(spec.fit_intercept)) as f64,
