@@ -3498,6 +3498,26 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Performance
 
+- **Inlining `IncrUndo::save`'s fast path, cold-splitting zero-weight row
+  evaluation, and resolving ungrouped increment slots once cuts
+  `window_clock_step_running` by 15.45% in instructions** (PLAN 698). After
+  PLAN 661 and PLAN 594, `IncrUndo::save` kept its `resize`/`clone`/`push`
+  miss path inline and stopped inlining into `step_increments` (+27,054
+  instructions), inline zero-weight handling expanded `step_increments`
+  (+30,996 instructions), and ungrouped increment passes built a per-row
+  `Vec<Option<&str>>` of empty keys and hashed `""` on every row. `IncrUndo::begin`
+  now sizes `seen` once and `save` splits its miss path into a cold
+  out-of-line helper, zero-weight row evaluation lives in a cold out-of-line
+  helper, and ungrouped calls pass `keys = None` so `step_increments` looks up
+  the lone group slot once per chunk. Counted on x86-64 under CI's Valgrind
+  Callgrind recipe against `2e11f3983`: `window_clock_step_running` -15.45%
+  (1,818,935 to 1,537,920, -11.97% below 2.1.0), with every sibling `window_*`
+  and `bank_*` case flat or faster. Speed on Linux x86-64 (release, 12-round
+  ABBA with identical-binary control, default and 64-byte-aligned layouts):
+  `window_clock_step_running` 0.527x / 0.519x (227 to 119 ns/row, -47.3 to
+  -48.1%). Arm64 timing measured below at merge. Every output the same to the
+  bit.
+
 - **`cusum_sq`'s chi-square probability integral transform adds 70 to 182 ns a
   row on `emit_breaks`** (review 2026-12-11, BRK-01). Timed on arm64, dev
   wheels before (`7b2b788ac`) and after, alternated A-B-B-A, medians of 12

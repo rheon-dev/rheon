@@ -139,16 +139,131 @@ pub(super) struct IncrPolicy {
     pub(super) grouped: bool,
 }
 
+/// Zero-weight read-only row evaluation kept out of [`step_increments`]'s hot
+/// loop so non-zero-weight runs avoid its register pressure.
+#[cold]
+#[inline(never)]
+#[allow(clippy::too_many_arguments)]
+fn step_zero_weight_row(
+    found: Option<usize>,
+    state: &[IncrState],
+    stream_clock: Option<ClockValue>,
+    (ops, carry): (&[RowOp], &[Option<usize>]),
+    policy: IncrPolicy,
+    inputs: &IncrInputs,
+    clock: &Option<Vec<ClockValue>>,
+    session: Option<&[u64]>,
+    r: usize,
+    out: &mut [Vec<Option<f64>>],
+) {
+    let Some(gi) = found else {
+        for col in out.iter_mut() {
+            col.push(None);
+        }
+        return;
+    };
+    let IncrInputs {
+        integer,
+        numeric,
+        temporal,
+        ..
+    } = inputs;
+    let st = &state[gi];
+    let now_clock = clock.as_ref().map(|c| c[r]);
+    let now_session = session.map(|s| s[r]);
+    let new_start = st.session != now_session && st.session.is_some();
+    let gap = match (now_clock, st.clock) {
+        (Some(now), Some(prev)) => crate::windows::past_cap(now, prev, policy.gap_cap),
+        _ => false,
+    } || match (now_clock, stream_clock) {
+        (Some(now), Some(prev)) if !policy.grouped => {
+            crate::windows::past_cap(now, prev, policy.gap_cap)
+        }
+        _ => false,
+    };
+    for (j, op) in ops.iter().enumerate() {
+        let i = op.input;
+        if !op.kind.is_step() {
+            let value = match &st.rows[j] {
+                RowState::Run(run) => {
+                    if new_start {
+                        None
+                    } else {
+                        run.current().map(|c| c as f64)
+                    }
+                }
+                RowState::Drift { sums, .. } => {
+                    if new_start || gap {
+                        None
+                    } else if op.kind == OpKind::ClockLag {
+                        sums.lag()
+                    } else {
+                        sums.slope()
+                    }
+                }
+                RowState::Steps { stats, .. } => {
+                    if new_start || gap {
+                        None
+                    } else {
+                        stats.value()
+                    }
+                }
+                RowState::Step => unreachable!("a row operator keeps its own state"),
+            };
+            out[j].push(value);
+            continue;
+        }
+        if new_start {
+            out[j].push(None);
+            continue;
+        }
+        let step = if let Some(vals) = &integer[i] {
+            match (vals[r], st.prev_int[j]) {
+                (Some(c), Some(p)) => Some(integer_step(c, p)),
+                (Some(c), None) if !st.prev[j].is_nan() => Some(c as f64 - st.prev[j]),
+                _ => None,
+            }
+        } else if let Some(vals) = &numeric[i] {
+            let v = match vals[r] {
+                Some(x) if usable(x) => x,
+                _ => f64::NAN,
+            };
+            if v.is_nan() || st.prev[j].is_nan() {
+                None
+            } else {
+                Some(v - st.prev[j])
+            }
+        } else if let Some(vals) = &temporal[i] {
+            match (vals[r], st.prev_ns[j]) {
+                (Some(c), Some(p)) => {
+                    Some(rheon_core::seconds_of_ns(i128::from(c) - i128::from(p)))
+                }
+                _ => None,
+            }
+        } else {
+            None
+        };
+        out[j].push(match carry[j] {
+            None => step,
+            Some(c) => {
+                let mut carried_sign = st.prev[c];
+                tick_sign(step, &mut carried_sign)
+            }
+        });
+    }
+}
+
 /// One value a row operator gives, per row of `keys`: an increment's
 /// `x_i - x_{i-1}` within each key's session, a run length's run and a
 /// clock drift's lag or slope (task 564), moving `track` as it goes.
+/// `keys == None` denotes an ungrouped stream whose rows all share key `""`.
 #[allow(clippy::too_many_lines, clippy::too_many_arguments)]
 pub(super) fn step_increments(
     track: IncrTrack<'_>,
     (ops, slots): (&[RowOp], &[(Node, bool)]),
     policy: IncrPolicy,
     inputs: &IncrInputs,
-    keys: &[Option<&str>],
+    keys: Option<&[Option<&str>]>,
     clock: &Option<Vec<ClockValue>>,
     session: Option<&[u64]>,
     zero_weight: Option<&[bool]>,
@@ -189,107 +304,43 @@ pub(super) fn step_increments(
         .collect();
     let carried = carry.iter().flatten().count();
     let mut out: Vec<Vec<Option<f64>>> = vec![Vec::with_capacity(*n); width];
+    // Ungrouped streams share the single empty-string group key: resolve its
+    // slot once instead of hashing `""` into `index` on every row.
+    let mut ungrouped_gi = if keys.is_none() {
+        index.get("").copied()
+    } else {
+        None
+    };
     for r in 0..*n {
-        let found = match keys[r] {
-            Some(k) => index.get(k).copied(),
-            None => *null,
+        let found = match keys {
+            None => ungrouped_gi,
+            Some(ks) => match ks[r] {
+                Some(k) => index.get(k).copied(),
+                None => *null,
+            },
         };
         if zero_weight.is_some_and(|zw| zw[r]) {
-            let Some(gi) = found else {
-                for col in &mut out {
-                    col.push(None);
-                }
-                continue;
-            };
-            let st = &state[gi];
-            let now_clock = clock.as_ref().map(|c| c[r]);
-            let now_session = session.map(|s| s[r]);
-            let new_start = st.session != now_session && st.session.is_some();
-            let gap = match (now_clock, st.clock) {
-                (Some(now), Some(prev)) => crate::windows::past_cap(now, prev, gap_cap),
-                _ => false,
-            } || match (now_clock, *stream_clock) {
-                (Some(now), Some(prev)) if !grouped => crate::windows::past_cap(now, prev, gap_cap),
-                _ => false,
-            };
-            for (j, op) in ops.iter().enumerate() {
-                let i = op.input;
-                if !op.kind.is_step() {
-                    let value = match &st.rows[j] {
-                        RowState::Run(run) => {
-                            if new_start {
-                                None
-                            } else {
-                                run.current().map(|c| c as f64)
-                            }
-                        }
-                        RowState::Drift { sums, .. } => {
-                            if new_start || gap {
-                                None
-                            } else if op.kind == OpKind::ClockLag {
-                                sums.lag()
-                            } else {
-                                sums.slope()
-                            }
-                        }
-                        RowState::Steps { stats, .. } => {
-                            if new_start || gap {
-                                None
-                            } else {
-                                stats.value()
-                            }
-                        }
-                        RowState::Step => unreachable!("a row operator keeps its own state"),
-                    };
-                    out[j].push(value);
-                    continue;
-                }
-                if new_start {
-                    out[j].push(None);
-                    continue;
-                }
-                let step = if let Some(vals) = &integer[i] {
-                    match (vals[r], st.prev_int[j]) {
-                        (Some(c), Some(p)) => Some(integer_step(c, p)),
-                        (Some(c), None) if !st.prev[j].is_nan() => Some(c as f64 - st.prev[j]),
-                        _ => None,
-                    }
-                } else if let Some(vals) = &numeric[i] {
-                    let v = match vals[r] {
-                        Some(x) if usable(x) => x,
-                        _ => f64::NAN,
-                    };
-                    if v.is_nan() || st.prev[j].is_nan() {
-                        None
-                    } else {
-                        Some(v - st.prev[j])
-                    }
-                } else if let Some(vals) = &temporal[i] {
-                    match (vals[r], st.prev_ns[j]) {
-                        (Some(c), Some(p)) => {
-                            Some(rheon_core::seconds_of_ns(i128::from(c) - i128::from(p)))
-                        }
-                        _ => None,
-                    }
-                } else {
-                    None
-                };
-                out[j].push(match carry[j] {
-                    None => step,
-                    Some(c) => {
-                        let mut carried_sign = st.prev[c];
-                        tick_sign(step, &mut carried_sign)
-                    }
-                });
-            }
+            step_zero_weight_row(
+                found,
+                state,
+                *stream_clock,
+                (ops, &carry),
+                policy,
+                inputs,
+                clock,
+                session,
+                r,
+                &mut out,
+            );
             continue;
         }
         let gi = match found {
             Some(gi) => gi,
             None => {
                 let gi = state.len();
+                let key = keys.map_or(Some(""), |ks| ks[r]);
                 state.push(IncrState {
-                    key: keys[r].map(str::to_string),
+                    key: key.map(str::to_string),
                     prev: vec![f64::NAN; width + carried],
                     prev_ns: vec![None; width],
                     prev_int: vec![None; width],
@@ -301,9 +352,12 @@ pub(super) fn step_increments(
                         Vec::new()
                     },
                 });
-                match keys[r] {
+                match key {
                     Some(k) => {
                         index.insert(k.to_string(), gi);
+                        if keys.is_none() {
+                            ungrouped_gi = Some(gi);
+                        }
                     }
                     None => *null = Some(gi),
                 }
