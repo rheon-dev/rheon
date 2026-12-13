@@ -344,6 +344,10 @@ class TestTheWorkflow:
         assert not any("strategy" in j for j in jobs.values())
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="test_impact_runner.sh is a POSIX shell runner for Linux CI; Windows has no POSIX sh",
+)
 def test_the_runner_passes_through_outside_a_test_run(tmp_path):
     env = {k: v for k, v in os.environ.items() if not k.startswith("NEXTEST")}
     out = subprocess.run(
