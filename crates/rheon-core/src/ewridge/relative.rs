@@ -10,6 +10,49 @@
 
 use super::*;
 
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+struct FillRelativeFullLanes<'a> {
+    packed: &'a [f64],
+    inv_s: &'a [f64],
+    asub: &'a mut [f64],
+    kf: usize,
+    diag: f64,
+}
+
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+impl pulp::WithSimd for FillRelativeFullLanes<'_> {
+    type Output = ();
+
+    #[inline(always)]
+    fn with_simd<S: pulp::Simd>(self, simd: S) -> Self::Output {
+        let Self {
+            packed,
+            inv_s,
+            asub,
+            kf,
+            diag,
+        } = self;
+        let mut base = 1usize; // row 1 starts at 1*(2)/2 = 1
+        for i in 0..kf {
+            let row = &packed[base + 1..base + i + 1];
+            let dst = &mut asub[i * kf..i * kf + i];
+            let inv_si = inv_s[i];
+            let v_si = simd.splat_f64s(inv_si);
+            let (cv, ct) = S::as_simd_f64s(row);
+            let (sv, st) = S::as_simd_f64s(&inv_s[..i]);
+            let (dv, dt) = S::as_mut_simd_f64s(dst);
+            for ((d, &c), &s) in dv.iter_mut().zip(cv).zip(sv) {
+                *d = simd.mul_f64s(simd.mul_f64s(c, v_si), s);
+            }
+            for ((d, &c), &s) in dt.iter_mut().zip(ct).zip(st) {
+                *d = (c * inv_si) * s;
+            }
+            asub[i * kf + i] = diag;
+            base += i + 2;
+        }
+    }
+}
+
 impl EwRidge {
     /// Whether `ridge` is scaled by each feature's diagonal variance `c_ii`
     /// (raw second moment without an intercept).
@@ -65,9 +108,39 @@ impl EwRidge {
         Ok(())
     }
 
+    /// Fused diagonal scan for the common relative-ridge full-feature solve:
+    /// reads each feature's centred variance once from the packed triangle,
+    /// fills `s` (`sqrt(max(v, 0))`), `keep` (`variance_is_usable(v)`), and
+    /// `inv_s` (`1 / s[i]` for kept columns).
+    pub(super) fn prepare_relative_centred_full(
+        cov: &EwCov,
+        kf: usize,
+        s: &mut Vec<f64>,
+        keep: &mut Vec<usize>,
+        inv_s: &mut Vec<f64>,
+    ) {
+        let packed = cov.comoments().packed();
+        s.clear();
+        s.reserve(kf);
+        keep.clear();
+        inv_s.clear();
+        let mut diag_idx = 2usize; // row 1, col 1: (1 * 2 / 2) + 1 = 2
+        for i in 0..kf {
+            let v = packed[diag_idx];
+            let sd = v.max(0.0).sqrt();
+            s.push(sd);
+            if v > 0.0 && v.is_finite() {
+                keep.push(i);
+                inv_s.push(1.0 / sd);
+            }
+            diag_idx += i + 3; // next row is (i + 2): diag offset advances by (i + 2) + 1
+        }
+    }
+
     /// Fast lower-triangle correlation assembly for the common relative-ridge
     /// case (`full_features && kk == kf`): reads sequentially from the packed
-    /// co-moments triangle with precomputed `inv_s[i] = 1 / s[i]`.
+    /// co-moments triangle with precomputed `inv_s[i] = 1 / s[i]`, using
+    /// unfused SIMD lanes (`(c * inv_si) * inv_sj`) when wide enough.
     pub(super) fn fill_relative_centred_full(
         cov: &EwCov,
         inv_s: &[f64],
@@ -76,6 +149,27 @@ impl EwRidge {
         ridge: f64,
     ) {
         let packed = cov.comoments().packed();
+        #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+        if kf >= 8 {
+            let lanes = FillRelativeFullLanes {
+                packed,
+                inv_s: &inv_s[..kf],
+                asub: &mut asub[..kf * kf],
+                kf,
+                diag: 1.0 + ridge,
+            };
+            #[cfg(target_arch = "x86_64")]
+            if let Some(simd) = crate::sgd::x86_v3() {
+                pulp::Simd::vectorize(simd, lanes);
+                return;
+            }
+            #[cfg(target_arch = "aarch64")]
+            if let Some(simd) = crate::shrink::aarch64_neon() {
+                pulp::Simd::vectorize(simd, lanes);
+                return;
+            }
+        }
+        let diag = 1.0 + ridge;
         for i in 0..kf {
             let base = (i + 1) * (i + 2) / 2;
             let row = &packed[base + 1..base + i + 1];
@@ -84,7 +178,7 @@ impl EwRidge {
             for ((d, &c), &inv_sj) in dst.iter_mut().zip(row).zip(&inv_s[..i]) {
                 *d = (c * inv_si) * inv_sj;
             }
-            asub[i * kf + i] = 1.0 + ridge;
+            asub[i * kf + i] = diag;
         }
     }
 

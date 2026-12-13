@@ -293,6 +293,10 @@ pub struct Ftrl {
     /// Default, and not written, without a scaler.
     #[serde(default, skip_serializing_if = "no_warmup")]
     warmup: Warmup,
+    /// Transient 4-slot branchless cache for `cfg.decay.factor(d_clock)`:
+    /// skipped in state and ignored in `PartialEq`.
+    #[serde(skip)]
+    decay_cache: crate::shrink::ExpCache,
 }
 
 fn no_warmup(w: &Warmup) -> bool {
@@ -341,6 +345,7 @@ impl Ftrl {
             rawbuf: vec![0.0; k],
             scaler: cfg.standardize.then(|| EwDiag::new(k)),
             warmup: Warmup::default(),
+            decay_cache: crate::shrink::ExpCache::default(),
             cfg,
         })
     }
@@ -552,23 +557,200 @@ impl Ftrl {
         // squared gradients, so it ages by `owed²` to keep `√n` scaling by
         // `owed` alongside `zz` and `prox` (`prox_t = p_t·β/α + √n_t/α`,
         // ensuring `|Δb| ≤ α` even after gaps or extreme rows).
-        if owed != 1.0 {
-            for i in 0..k {
-                self.n[j][i] *= owed_sq;
-                self.zz[j][i] *= owed;
-                self.prox[j][i] *= owed;
-            }
+        let zbuf = &self.zbuf[..k];
+        let coef = &self.coef[..k];
+        let n_j = &mut self.n[j][..k];
+        let zz_j = &mut self.zz[j][..k];
+        let prox_j = &mut self.prox[j][..k];
+        let alpha = self.cfg.alpha;
+        let apply_owed = owed != 1.0;
+        if apply_owed {
             self.pending[j] = 1.0;
         }
-        for i in 0..k {
-            let g = err * self.zbuf[i] * weight;
-            let n_new = self.n[j][i] + g * g;
-            let s = (n_new.sqrt() - self.n[j][i].sqrt()) / self.cfg.alpha;
-            self.zz[j][i] += g - s * self.coef[i];
-            self.n[j][i] = n_new;
-            self.prox[j][i] += s;
+        let lanes = FtrlTeachLanes {
+            err,
+            weight,
+            alpha,
+            owed,
+            owed_sq,
+            apply_owed,
+            zbuf,
+            coef,
+            n: n_j,
+            zz: zz_j,
+            prox: prox_j,
+        };
+        #[cfg(target_arch = "x86_64")]
+        if k >= 8
+            && let Some(simd) = crate::sgd::x86_v3()
+        {
+            pulp::Simd::vectorize(simd, lanes);
+            return true;
         }
+        #[cfg(target_arch = "aarch64")]
+        if k >= 8
+            && let Some(simd) = crate::shrink::aarch64_neon()
+        {
+            pulp::Simd::vectorize(simd, lanes);
+            return true;
+        }
+        pulp::Simd::vectorize(pulp::Scalar::new(), lanes);
         true
+    }
+}
+
+/// Fused owed-decay + FTRL-Proximal coordinate update kernel, executing every
+/// IEEE-754 operation (`mul`, `add`, `sub`, `sqrt`, `div`) strictly unfused
+/// in exact scalar order.
+struct FtrlTeachLanes<'a> {
+    err: f64,
+    weight: f64,
+    alpha: f64,
+    owed: f64,
+    owed_sq: f64,
+    apply_owed: bool,
+    zbuf: &'a [f64],
+    coef: &'a [f64],
+    n: &'a mut [f64],
+    zz: &'a mut [f64],
+    prox: &'a mut [f64],
+}
+
+impl pulp::WithSimd for FtrlTeachLanes<'_> {
+    type Output = ();
+
+    #[inline(always)]
+    fn with_simd<S: pulp::Simd>(self, simd: S) -> Self::Output {
+        let Self {
+            err,
+            weight,
+            alpha,
+            owed,
+            owed_sq,
+            apply_owed,
+            zbuf,
+            coef,
+            n,
+            zz,
+            prox,
+        } = self;
+        let (zv, zt) = S::as_simd_f64s(zbuf);
+        let (cv, ct) = S::as_simd_f64s(coef);
+        let (nv, nt) = S::as_mut_simd_f64s(n);
+        let (zzv, zzt) = S::as_mut_simd_f64s(zz);
+        let (pv, pt) = S::as_mut_simd_f64s(prox);
+        let verr = simd.splat_f64s(err);
+        let vw = simd.splat_f64s(weight);
+        let valpha = simd.splat_f64s(alpha);
+        if apply_owed {
+            let v_owed = simd.splat_f64s(owed);
+            let v_owed_sq = simd.splat_f64s(owed_sq);
+            for i in 0..zv.len() {
+                let n_old = simd.mul_f64s(nv[i], v_owed_sq);
+                let zz_old = simd.mul_f64s(zzv[i], v_owed);
+                let pr_old = simd.mul_f64s(pv[i], v_owed);
+                let g = simd.mul_f64s(simd.mul_f64s(verr, zv[i]), vw);
+                let n_new = simd.add_f64s(n_old, simd.mul_f64s(g, g));
+                let s = simd.div_f64s(
+                    simd.sub_f64s(simd.sqrt_f64s(n_new), simd.sqrt_f64s(n_old)),
+                    valpha,
+                );
+                zzv[i] = simd.add_f64s(zz_old, simd.sub_f64s(g, simd.mul_f64s(s, cv[i])));
+                nv[i] = n_new;
+                pv[i] = simd.add_f64s(pr_old, s);
+            }
+            for i in 0..zt.len() {
+                let n_old = nt[i] * owed_sq;
+                let zz_old = zzt[i] * owed;
+                let pr_old = pt[i] * owed;
+                let g = err * zt[i] * weight;
+                let n_new = n_old + g * g;
+                let s = (n_new.sqrt() - n_old.sqrt()) / alpha;
+                zzt[i] = zz_old + (g - s * ct[i]);
+                nt[i] = n_new;
+                pt[i] = pr_old + s;
+            }
+        } else {
+            for i in 0..zv.len() {
+                let n_old = nv[i];
+                let g = simd.mul_f64s(simd.mul_f64s(verr, zv[i]), vw);
+                let n_new = simd.add_f64s(n_old, simd.mul_f64s(g, g));
+                let s = simd.div_f64s(
+                    simd.sub_f64s(simd.sqrt_f64s(n_new), simd.sqrt_f64s(n_old)),
+                    valpha,
+                );
+                zzv[i] = simd.add_f64s(zzv[i], simd.sub_f64s(g, simd.mul_f64s(s, cv[i])));
+                nv[i] = n_new;
+                pv[i] = simd.add_f64s(pv[i], s);
+            }
+            for i in 0..zt.len() {
+                let n_old = nt[i];
+                let g = err * zt[i] * weight;
+                let n_new = n_old + g * g;
+                let s = (n_new.sqrt() - n_old.sqrt()) / alpha;
+                zzt[i] += g - s * ct[i];
+                nt[i] = n_new;
+                pt[i] += s;
+            }
+        }
+    }
+}
+
+/// Vectorized FTRL-Proximal slope weight evaluation for forgetting models
+/// (`pen.forgets == true`), matching `Ftrl::weight_of` bit-for-bit.
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+struct FtrlWeightsForgetsLanes<'a> {
+    l1: f64,
+    l2: f64,
+    zz: &'a [f64],
+    prox: &'a [f64],
+    coef: &'a mut [f64],
+}
+
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+impl pulp::WithSimd for FtrlWeightsForgetsLanes<'_> {
+    type Output = ();
+
+    #[inline(always)]
+    fn with_simd<S: pulp::Simd>(self, simd: S) -> Self::Output {
+        let Self {
+            l1,
+            l2,
+            zz,
+            prox,
+            coef,
+        } = self;
+        let (zzv, zzt) = S::as_simd_f64s(zz);
+        let (pv, pt) = S::as_simd_f64s(prox);
+        let (cv, ct) = S::as_mut_simd_f64s(coef);
+        let vl1 = simd.splat_f64s(l1);
+        let vl2 = simd.splat_f64s(l2);
+        let zero = simd.splat_f64s(0.0);
+        let one = simd.splat_f64s(1.0);
+        let neg_one = simd.splat_f64s(-1.0);
+        for i in 0..zzv.len() {
+            let z = zzv[i];
+            let active = simd.greater_than_f64s(simd.abs_f64s(z), vl1);
+            let sgn = simd.select_f64s(simd.less_than_f64s(z, zero), neg_one, one);
+            let rate = simd.add_f64s(pv[i], vl2);
+            let ok = simd.and_m64s(active, simd.greater_than_f64s(rate, zero));
+            let num = simd.mul_f64s(neg_one, simd.sub_f64s(z, simd.mul_f64s(sgn, vl1)));
+            cv[i] = simd.select_f64s(ok, simd.div_f64s(num, rate), zero);
+        }
+        for i in 0..zzt.len() {
+            let z = zzt[i];
+            if z.abs() <= l1 {
+                ct[i] = 0.0;
+            } else {
+                let sgn = if z < 0.0 { -1.0 } else { 1.0 };
+                let rate = pt[i] + l2;
+                ct[i] = if rate > 0.0 {
+                    -(z - sgn * l1) / rate
+                } else {
+                    0.0
+                };
+            }
+        }
     }
 }
 
@@ -599,7 +781,9 @@ impl OnlineModel for Ftrl {
         self.ensure_buffers();
         let k = self.cfg.k_total();
         let m = self.cfg.n_targets;
-        let lam = self.cfg.decay.factor(d_clock);
+        let lam = self
+            .decay_cache
+            .get_or(d_clock, |d| self.cfg.decay.factor(d));
 
         let off = usize::from(self.cfg.fit_intercept);
         if off == 1 {
@@ -609,28 +793,46 @@ impl OnlineModel for Ftrl {
         // moments with the row admitted at one row's weight of the stream
         // (`Warmup::read_in_moments`), and the raw row `[1, x]` updates the
         // scaler after the targets learn, at the row's own weight.
-        // Read only beside a scaler: Kish's count and one row's weight are
-        // sums of squares kept at a power of two of their own, work a model
-        // without `standardize` never uses (task 583).
-        let read = self
-            .scaler
-            .as_ref()
-            .map(|sc| self.warmup.read_in_moments(sc.n_eff()));
-        match (&self.scaler, read) {
-            (Some(sc), Some((admit, floor))) => {
-                for (z, v) in self.zbuf[off..]
-                    .iter_mut()
-                    .zip(standardized(sc, off, x, lam, admit, floor))
-                {
-                    *z = v;
-                }
+        // Once warm-up has switched and the admitted weight equals the row's
+        // own weight, `standardize_z_learning` updates the scaler in place in
+        // a single SIMD pass (nothing reads `scaler` during `teach`).
+        let mut learned_scaler = false;
+        let read = if let Some(sc) = self.scaler.as_mut() {
+            let (admit, floor) = self.warmup.read_in_moments(sc.n_eff());
+            if self.warmup.is_switched()
+                && admit == weight
+                && let Some(factor) = crate::sgd::standardize_z_learning(
+                    sc,
+                    off,
+                    x,
+                    lam,
+                    weight,
+                    floor,
+                    &mut self.zbuf[off..k],
+                )
+            {
+                self.warmup.count_row(factor, weight);
+                learned_scaler = true;
+            } else {
+                crate::sgd::standardize_z_into(
+                    sc,
+                    off,
+                    x,
+                    lam,
+                    admit,
+                    floor,
+                    &mut self.zbuf[off..k],
+                );
                 if off == 1 {
                     self.rawbuf[0] = 1.0;
                 }
-                self.rawbuf[off..].copy_from_slice(x);
+                self.rawbuf[off..k].copy_from_slice(x);
             }
-            _ => self.zbuf[off..].copy_from_slice(x),
-        }
+            Some((admit, floor))
+        } else {
+            self.zbuf[off..k].copy_from_slice(x);
+            None
+        };
 
         // The accumulators forget on the model's clock. Each target's decay
         // waits in `pending` until a row teaches it, so every row until
@@ -652,12 +854,86 @@ impl OnlineModel for Ftrl {
         pred.clear();
         pred.resize(m, f64::NAN);
         let pen = self.penalties();
+        let alpha = self.cfg.alpha;
         for j in 0..m {
             // Proximal weights from the state before this row's update.
-            for i in 0..k {
-                self.coef[i] = self.weight(pen, j, i);
+            let intercept_w = if off == 1 {
+                self.weight_of(pen, self.zz[j][0], self.n[j][0], self.prox[j][0], true)
+            } else {
+                0.0
+            };
+            {
+                let zz_j = &self.zz[j][..k];
+                let n_j = &self.n[j][..k];
+                let prox_j = &self.prox[j][..k];
+                let coef = &mut self.coef[..k];
+                if off == 1 {
+                    coef[0] = intercept_w;
+                }
+                let n_slopes = k - off;
+                if pen.forgets {
+                    let mut done = false;
+                    #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+                    if n_slopes >= 8 {
+                        let lanes = FtrlWeightsForgetsLanes {
+                            l1: pen.l1,
+                            l2: pen.l2,
+                            zz: &zz_j[off..],
+                            prox: &prox_j[off..],
+                            coef: &mut coef[off..],
+                        };
+                        #[cfg(target_arch = "x86_64")]
+                        if let Some(simd) = crate::sgd::x86_v3() {
+                            pulp::Simd::vectorize(simd, lanes);
+                            done = true;
+                        }
+                        #[cfg(target_arch = "aarch64")]
+                        if let Some(simd) = crate::shrink::aarch64_neon() {
+                            pulp::Simd::vectorize(simd, lanes);
+                            done = true;
+                        }
+                    }
+                    if !done {
+                        let (l1, l2) = (pen.l1, pen.l2);
+                        for ((c, &z), &pr) in
+                            coef[off..].iter_mut().zip(&zz_j[off..]).zip(&prox_j[off..])
+                        {
+                            if z.abs() <= l1 {
+                                *c = 0.0;
+                            } else {
+                                let sgn = if z < 0.0 { -1.0 } else { 1.0 };
+                                let rate = pr + l2;
+                                *c = if rate > 0.0 {
+                                    -(z - sgn * l1) / rate
+                                } else {
+                                    0.0
+                                };
+                            }
+                        }
+                    }
+                } else {
+                    let (l1, l2, beta) = (pen.l1, pen.l2, pen.beta);
+                    for ((c, &z), &ni) in coef[off..].iter_mut().zip(&zz_j[off..]).zip(&n_j[off..])
+                    {
+                        if z.abs() <= l1 {
+                            *c = 0.0;
+                        } else {
+                            let sgn = if z < 0.0 { -1.0 } else { 1.0 };
+                            let rate = (beta + ni.sqrt()) / alpha + l2;
+                            *c = if rate > 0.0 {
+                                -(z - sgn * l1) / rate
+                            } else {
+                                0.0
+                            };
+                        }
+                    }
+                }
             }
-            let raw: f64 = self.zbuf.iter().zip(&self.coef).map(|(z, b)| z * b).sum();
+            let raw: f64 = self.zbuf[..k]
+                .iter()
+                .zip(&self.coef[..k])
+                .map(|(z, b)| z * b)
+                .sum();
             // The two losses share everything but the link; the gradient is
             // `(p - y) * z` either way.
             let p = match self.cfg.loss {
@@ -674,7 +950,7 @@ impl OnlineModel for Ftrl {
             // the row, and by no other target.
             self.w_target[j] = lam * self.w_target[j] + if taught { weight } else { 0.0 };
         }
-        if let (Some(sc), Some((_, floor))) = (&mut self.scaler, read) {
+        if !learned_scaler && let (Some(sc), Some((_, floor))) = (&mut self.scaler, read) {
             self.warmup
                 .learn_row(sc, &self.rawbuf, off, lam, weight, floor);
         }

@@ -2655,7 +2655,150 @@ pub(crate) fn standardize_row(
         );
         return;
     }
+    #[cfg(target_arch = "aarch64")]
+    if n >= LANES_FROM
+        && inc.weights().0 >= crate::comp::FORGOTTEN
+        && let Some(simd) = crate::shrink::aarch64_neon()
+    {
+        let (a, b) = inc.weights();
+        pulp::Simd::vectorize(
+            simd,
+            StandardizeLanes {
+                off,
+                a,
+                b,
+                x,
+                hi,
+                lo,
+                c,
+                z,
+                mean,
+                scale,
+            },
+        );
+        return;
+    }
     standardize_scalar(&inc, off, x, hi, lo, c, z, mean, scale);
+}
+
+/// [`standardized`] written directly into `z[..x.len()]` with pre-sliced
+/// buffers and SIMD lanes (AVX2 on x86-64, NEON on arm64), producing the
+/// exact same bits without unused `mean`/`scale` writes.
+#[inline]
+pub(crate) fn standardize_z_into(
+    sc: &EwDiag,
+    off: usize,
+    x: &[f64],
+    lam: f64,
+    admit: f64,
+    floor: f64,
+    z: &mut [f64],
+) {
+    let inc = sc.including_at(scaler_decay(sc, lam, admit, floor), admit);
+    let n = x.len();
+    let (hi, lo, c) = sc.parts();
+    let (hi, lo, c) = (&hi[off..off + n], &lo[off..off + n], &c[off..off + n]);
+    let z = &mut z[..n];
+    #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+    if n >= LANES_FROM && inc.weights().0 >= crate::comp::FORGOTTEN {
+        let (a, b) = inc.weights();
+        let lanes = StandardizeZLanes {
+            off,
+            a,
+            b,
+            x,
+            hi,
+            lo,
+            c,
+            z,
+        };
+        #[cfg(target_arch = "x86_64")]
+        if let Some(simd) = x86_v3() {
+            pulp::Simd::vectorize(simd, lanes);
+            return;
+        }
+        #[cfg(target_arch = "aarch64")]
+        if let Some(simd) = crate::shrink::aarch64_neon() {
+            pulp::Simd::vectorize(simd, lanes);
+            return;
+        }
+    }
+    for i in 0..n {
+        let xi = x[i];
+        let (m, v, dev) = inc.moments_of(hi[i], lo[i], c[i], xi);
+        if off == 0 {
+            let raw = v + m * m;
+            z[i] = if raw > 0.0 { xi / raw.sqrt() } else { xi };
+        } else {
+            z[i] = if crate::variance_is_usable(v, v + m * m) {
+                dev / v.sqrt()
+            } else {
+                0.0
+            };
+        }
+    }
+}
+
+/// Fused [`standardize_z_into`] + in-place [`EwDiag::update`] for callers
+/// (like `ftrl`) whose row is admitted and learned at the same weight `w`:
+/// updates `sc` (including intercept slot `0` when `off == 1`) and writes
+/// `z[..x.len()]` in a single SIMD pass, returning `Some(factor)`. Returns
+/// `None` without touching `sc` or `z` when `w <= 0`, `b <= 0`, or the
+/// carried history share is below [`crate::comp::FORGOTTEN`].
+#[inline]
+pub(crate) fn standardize_z_learning(
+    sc: &mut EwDiag,
+    off: usize,
+    x: &[f64],
+    lam: f64,
+    w: f64,
+    floor: f64,
+    z: &mut [f64],
+) -> Option<f64> {
+    let factor = scaler_decay(sc, lam, w, floor);
+    let carried = factor * sc.n_eff();
+    let w_new = carried + w;
+    let (a, b) = (carried / w_new, w / w_new);
+    if !(w > 0.0 && b > 0.0 && a >= crate::comp::FORGOTTEN) {
+        return None;
+    }
+    let n = x.len();
+    let (hi, lo, c) = sc.parts_mut();
+    if off == 1 {
+        let d = crate::comp::dev(1.0, hi[0], lo[0]);
+        let r = crate::comp::resolved(d, 1.0, hi[0]);
+        c[0] = a * c[0] + a * b * r * r;
+        crate::comp::add(&mut hi[0], &mut lo[0], b * d);
+    }
+    let lanes = LearnZLanes {
+        off,
+        a,
+        b,
+        x,
+        hi: &mut hi[off..off + n],
+        lo: &mut lo[off..off + n],
+        c: &mut c[off..off + n],
+        z: &mut z[..n],
+    };
+    #[cfg(target_arch = "x86_64")]
+    if n >= LANES_FROM
+        && let Some(simd) = x86_v3()
+    {
+        pulp::Simd::vectorize(simd, lanes);
+        sc.set_n_eff(w_new);
+        return Some(factor);
+    }
+    #[cfg(target_arch = "aarch64")]
+    if n >= LANES_FROM
+        && let Some(simd) = crate::shrink::aarch64_neon()
+    {
+        pulp::Simd::vectorize(simd, lanes);
+        sc.set_n_eff(w_new);
+        return Some(factor);
+    }
+    pulp::Simd::vectorize(pulp::Scalar::new(), lanes);
+    sc.set_n_eff(w_new);
+    Some(factor)
 }
 
 /// [`standardize_row`] where the row is admitted at its own weight `w`,
@@ -2713,6 +2856,14 @@ pub(crate) fn standardize_row_learning(
     #[cfg(target_arch = "x86_64")]
     if n >= LANES_FROM
         && let Some(simd) = x86_v3()
+    {
+        pulp::Simd::vectorize(simd, lanes);
+        sc.set_n_eff(w_new);
+        return Some(factor);
+    }
+    #[cfg(target_arch = "aarch64")]
+    if n >= LANES_FROM
+        && let Some(simd) = crate::shrink::aarch64_neon()
     {
         pulp::Simd::vectorize(simd, lanes);
         sc.set_n_eff(w_new);
@@ -2885,6 +3036,9 @@ pub(crate) fn standardize_scalar(
 #[cfg(target_arch = "x86_64")]
 const LANES_FROM: usize = 12;
 
+#[cfg(target_arch = "aarch64")]
+const LANES_FROM: usize = 8;
+
 /// AVX2 (with the rest of x86-64-v3) where this CPU has it, looked up once:
 /// pulp's own check of the CPU's feature flags, safe to call, its answer
 /// kept for every later row.
@@ -2896,7 +3050,7 @@ pub(crate) fn x86_v3() -> Option<pulp::x86::V3> {
 
 /// [`standardize_row`] across vector lanes: [`crate::ewdiag::Including::moments_of`]
 /// and the scale's choice, operation for operation, a lane a feature.
-#[cfg(target_arch = "x86_64")]
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 struct StandardizeLanes<'a> {
     off: usize,
     a: f64,
@@ -2910,7 +3064,7 @@ struct StandardizeLanes<'a> {
     scale: &'a mut [f64],
 }
 
-#[cfg(target_arch = "x86_64")]
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 impl pulp::WithSimd for StandardizeLanes<'_> {
     type Output = ();
 
@@ -3007,6 +3161,198 @@ impl pulp::WithSimd for StandardizeLanes<'_> {
                 zt[i] = if usable { dev / s } else { 0.0 };
                 mt[i] = h2;
                 st[i] = s;
+            }
+        }
+    }
+}
+
+/// [`standardize_z_into`] across vector lanes without unused `mean`/`scale`
+/// outputs.
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+struct StandardizeZLanes<'a> {
+    off: usize,
+    a: f64,
+    b: f64,
+    x: &'a [f64],
+    hi: &'a [f64],
+    lo: &'a [f64],
+    c: &'a [f64],
+    z: &'a mut [f64],
+}
+
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+impl pulp::WithSimd for StandardizeZLanes<'_> {
+    type Output = ();
+
+    #[inline(always)]
+    fn with_simd<S: pulp::Simd>(self, simd: S) -> Self::Output {
+        let Self {
+            off,
+            a,
+            b,
+            x,
+            hi,
+            lo,
+            c,
+            z,
+        } = self;
+        let ab = a * b;
+        let (xv, xt) = S::as_simd_f64s(x);
+        let (hv, ht) = S::as_simd_f64s(hi);
+        let (lv, lt) = S::as_simd_f64s(lo);
+        let (cv, ct) = S::as_simd_f64s(c);
+        let (zv, zt) = S::as_mut_simd_f64s(z);
+        let (va, vb, vab) = (simd.splat_f64s(a), simd.splat_f64s(b), simd.splat_f64s(ab));
+        let zero = simd.splat_f64s(0.0);
+        let inf = simd.splat_f64s(f64::INFINITY);
+        let small = a < crate::ewdiag::SMALL_SHARE && a > 0.0;
+        for i in 0..xv.len() {
+            let xi = xv[i];
+            let d = simd.sub_f64s(simd.sub_f64s(xi, hv[i]), lv[i]);
+            let r = crate::ewdiag::resolved_lanes(simd, d, xi, hv[i]);
+            let c2 = simd.add_f64s(
+                simd.mul_f64s(va, cv[i]),
+                simd.mul_f64s(simd.mul_f64s(vab, r), r),
+            );
+            let y = simd.add_f64s(simd.mul_f64s(vb, d), lv[i]);
+            let t = simd.add_f64s(hv[i], y);
+            let lo2 = simd.sub_f64s(y, simd.sub_f64s(t, hv[i]));
+            let v = simd.select_f64s(simd.less_than_or_equal_f64s(c2, zero), zero, c2);
+            let dev = if small {
+                simd.mul_f64s(va, d)
+            } else {
+                simd.sub_f64s(simd.sub_f64s(xi, t), lo2)
+            };
+            if off == 0 {
+                let raw = simd.add_f64s(v, simd.mul_f64s(t, t));
+                let pos = simd.greater_than_f64s(raw, zero);
+                zv[i] = simd.select_f64s(pos, simd.div_f64s(xi, simd.sqrt_f64s(raw)), xi);
+            } else {
+                let usable = simd.and_m64s(
+                    simd.greater_than_f64s(v, zero),
+                    simd.less_than_f64s(simd.abs_f64s(v), inf),
+                );
+                zv[i] = simd.select_f64s(usable, simd.div_f64s(dev, simd.sqrt_f64s(v)), zero);
+            }
+        }
+        for i in 0..xt.len() {
+            let xi = xt[i];
+            let d = crate::comp::dev(xi, ht[i], lt[i]);
+            let r = crate::comp::resolved(d, xi, ht[i]);
+            let c2 = a * ct[i] + ab * r * r;
+            let (mut h2, mut l2) = (ht[i], lt[i]);
+            crate::comp::add(&mut h2, &mut l2, b * d);
+            let v = crate::solve::clamp_rounding(c2);
+            let dev = if small {
+                a * d
+            } else {
+                crate::comp::dev(xi, h2, l2)
+            };
+            if off == 0 {
+                let raw = v + h2 * h2;
+                zt[i] = if raw > 0.0 { xi / raw.sqrt() } else { xi };
+            } else {
+                zt[i] = if crate::variance_is_usable(v, v + h2 * h2) {
+                    dev / v.sqrt()
+                } else {
+                    0.0
+                };
+            }
+        }
+    }
+}
+
+/// [`standardize_z_learning`] kernel: fused standardize + in-place `EwDiag`
+/// update writing only `z`.
+struct LearnZLanes<'a> {
+    off: usize,
+    a: f64,
+    b: f64,
+    x: &'a [f64],
+    hi: &'a mut [f64],
+    lo: &'a mut [f64],
+    c: &'a mut [f64],
+    z: &'a mut [f64],
+}
+
+impl pulp::WithSimd for LearnZLanes<'_> {
+    type Output = ();
+
+    #[inline(always)]
+    fn with_simd<S: pulp::Simd>(self, simd: S) -> Self::Output {
+        let Self {
+            off,
+            a,
+            b,
+            x,
+            hi,
+            lo,
+            c,
+            z,
+        } = self;
+        let ab = a * b;
+        let (xv, xt) = S::as_simd_f64s(x);
+        let (hv, ht) = S::as_mut_simd_f64s(hi);
+        let (lv, lt) = S::as_mut_simd_f64s(lo);
+        let (cv, ct) = S::as_mut_simd_f64s(c);
+        let (zv, zt) = S::as_mut_simd_f64s(z);
+        let (va, vb, vab) = (simd.splat_f64s(a), simd.splat_f64s(b), simd.splat_f64s(ab));
+        let zero = simd.splat_f64s(0.0);
+        let inf = simd.splat_f64s(f64::INFINITY);
+        let small = a < crate::ewdiag::SMALL_SHARE && a > 0.0;
+        for i in 0..xv.len() {
+            let (xi, h, l) = (xv[i], hv[i], lv[i]);
+            let d = simd.sub_f64s(simd.sub_f64s(xi, h), l);
+            let r = crate::ewdiag::resolved_lanes(simd, d, xi, h);
+            let c2 = simd.add_f64s(
+                simd.mul_f64s(va, cv[i]),
+                simd.mul_f64s(simd.mul_f64s(vab, r), r),
+            );
+            let y = simd.add_f64s(simd.mul_f64s(vb, d), l);
+            let t = simd.add_f64s(h, y);
+            let lo2 = simd.sub_f64s(y, simd.sub_f64s(t, h));
+            (hv[i], lv[i], cv[i]) = (t, lo2, c2);
+            let v = simd.select_f64s(simd.less_than_or_equal_f64s(c2, zero), zero, c2);
+            let dev = if small {
+                simd.mul_f64s(va, d)
+            } else {
+                simd.sub_f64s(simd.sub_f64s(xi, t), lo2)
+            };
+            if off == 0 {
+                let raw = simd.add_f64s(v, simd.mul_f64s(t, t));
+                let pos = simd.greater_than_f64s(raw, zero);
+                zv[i] = simd.select_f64s(pos, simd.div_f64s(xi, simd.sqrt_f64s(raw)), xi);
+            } else {
+                let usable = simd.and_m64s(
+                    simd.greater_than_f64s(v, zero),
+                    simd.less_than_f64s(simd.abs_f64s(v), inf),
+                );
+                zv[i] = simd.select_f64s(usable, simd.div_f64s(dev, simd.sqrt_f64s(v)), zero);
+            }
+        }
+        for i in 0..xt.len() {
+            let xi = xt[i];
+            let d = crate::comp::dev(xi, ht[i], lt[i]);
+            let r = crate::comp::resolved(d, xi, ht[i]);
+            let c2 = a * ct[i] + ab * r * r;
+            crate::comp::add(&mut ht[i], &mut lt[i], b * d);
+            ct[i] = c2;
+            let (h2, l2) = (ht[i], lt[i]);
+            let v = crate::solve::clamp_rounding(c2);
+            let dev = if small {
+                a * d
+            } else {
+                crate::comp::dev(xi, h2, l2)
+            };
+            if off == 0 {
+                let raw = v + h2 * h2;
+                zt[i] = if raw > 0.0 { xi / raw.sqrt() } else { xi };
+            } else {
+                zt[i] = if crate::variance_is_usable(v, v + h2 * h2) {
+                    dev / v.sqrt()
+                } else {
+                    0.0
+                };
             }
         }
     }

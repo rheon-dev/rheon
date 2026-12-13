@@ -3275,18 +3275,20 @@ impl EwRidge {
         let scaled = standardize || self.ridge_relative;
         let full_features = self.cfg.feature_sets.is_empty();
         let var = |i: usize| cov.cov(zidx[i + 1], zidx[i + 1]);
+        let rel_mode = self.ridge_relative && !standardize;
         keep.clear();
-        if scaled {
+        if rel_mode && full_features {
+            Self::prepare_relative_centred_full(cov, kf, s, keep, inv_s);
+        } else if scaled {
             s.clear();
             s.extend((0..kf).map(|i| var(i).max(0.0).sqrt()));
             // A genuinely constant feature is dropped (coefficient 0) rather
             // than blowing up; with centered accumulators its variance is
             // exactly zero.
-            keep.extend(
-                (0..kf).filter(|&i| {
-                    crate::variance_is_usable(var(i), cov.raw(zidx[i + 1], zidx[i + 1]))
-                }),
-            );
+            keep.extend((0..kf).filter(|&i| {
+                let v = var(i);
+                v > 0.0 && v.is_finite()
+            }));
         } else {
             if keep_factor {
                 s.clear();
@@ -3295,7 +3297,6 @@ impl EwRidge {
             keep.extend(0..kf);
         }
         let kk = keep.len();
-        let rel_mode = self.ridge_relative && !standardize;
         let rel_fast = rel_mode && full_features && kk == kf;
         if out.len() != kc * mr {
             out.clear();
@@ -3315,7 +3316,7 @@ impl EwRidge {
                 asub.clear();
                 asub.resize(kk * kk, 0.0);
             }
-            if rel_mode {
+            if rel_mode && !full_features {
                 inv_s.clear();
                 inv_s.extend(keep.iter().map(|&i| 1.0 / s[i]));
             }
@@ -5209,38 +5210,55 @@ impl EwRidge {
         prior_pre: Option<&[f64]>,
         out: &mut Step,
     ) {
-        let cfg = &*self.cfg;
-        debug_assert_eq!(x.len(), cfg.n_features);
         if let Some(refused) = crate::model::refused_predict(self, x, d_clock) {
             *out = refused;
             return;
         }
+        self.predict_checked_at_floor_into(x, min_weight, prior_pre, out);
+    }
+
+    #[inline]
+    fn predict_checked_at_floor_into(
+        &self,
+        x: &[f64],
+        min_weight: f64,
+        prior_pre: Option<&[f64]>,
+        out: &mut Step,
+    ) {
+        let cfg = &*self.cfg;
+        debug_assert_eq!(x.len(), cfg.n_features);
         let (m, nc, k_total) = (cfg.n_targets, cfg.n_combos(), cfg.k_total());
         let weights = self.window_weights();
         let (n_eff, wj) = match weights.as_ref() {
             Some((w, wj)) => (*w, wj.as_slice()),
             None => (self.acc.cross.w, self.acc.wj.as_slice()),
         };
-        if out.pred.len() != m * nc {
-            out.pred.clear();
-            out.pred.resize(m * nc, f64::NAN);
-        } else {
-            fill_nan(&mut out.pred);
-        }
         let pred = &mut out.pred;
-        if n_eff >= min_weight {
-            if cfg.prior_weight.is_none() {
-                if let Some(beta) = &self.beta {
-                    let fit_intercept = cfg.fit_intercept;
-                    for j in 0..m {
-                        if wj[j] > 0.0 {
-                            for c in 0..nc {
-                                pred[j * nc + c] = dot_aug(&beta[j * nc + c], x, fit_intercept);
-                            }
-                        }
+        if n_eff >= min_weight
+            && cfg.prior_weight.is_none()
+            && let Some(beta) = &self.beta
+        {
+            if pred.len() != m * nc {
+                pred.resize(m * nc, f64::NAN);
+            }
+            let fit_intercept = cfg.fit_intercept;
+            for j in 0..m {
+                if wj[j] > 0.0 {
+                    for c in 0..nc {
+                        pred[j * nc + c] = dot_aug(&beta[j * nc + c], x, fit_intercept);
                     }
+                } else {
+                    pred[j * nc..(j + 1) * nc].fill(f64::NAN);
                 }
+            }
+        } else {
+            if pred.len() != m * nc {
+                pred.clear();
+                pred.resize(m * nc, f64::NAN);
             } else {
+                fill_nan(pred);
+            }
+            if n_eff >= min_weight && cfg.prior_weight.is_some() {
                 self.predict_with_cold_prior(x, prior_pre, wj, m, nc, k_total, pred);
             }
         }
@@ -6018,10 +6036,9 @@ impl OnlineModel for EwRidge {
         let solve_every = cfg.solve_every;
         let max_rows_between_solves = cfg.max_rows_between_solves;
 
-        // Build `z = [1, x]` ahead of `predict_at_floor_into` so stack stores
-        // drain before `acc.learn` reads `z` (avoids store-to-load forwarding
-        // stalls on narrow models) while keeping `zbuf` unallocated for
-        // `k_total <= STACK_Z` and for `!fit_intercept`.
+        // Build `z = [1, x]` ahead of `predict_checked_at_floor_into` so stack
+        // stores drain before `acc.learn` reads `z` while keeping `zbuf`
+        // unallocated for `k_total <= STACK_Z` and for `!fit_intercept`.
         let mut stack_z = [0.0; STACK_Z];
         if fit_intercept {
             if k_total <= STACK_Z {
@@ -6035,7 +6052,7 @@ impl OnlineModel for EwRidge {
         }
 
         // ---- predict (state before this row's update) ----
-        self.predict_at_floor_into(x, d_clock, min_weight, None, out);
+        self.predict_checked_at_floor_into(x, min_weight, None, out);
         // Where `min_weight` withholds the row's prediction and the model's
         // own floor is lower ([`Self::set_min_weight_output_only`]), the
         // variance folds the prediction at that floor: the one the model

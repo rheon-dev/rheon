@@ -622,6 +622,10 @@ pub struct EwClass {
     /// ([`crate::OnlineModel::hold_settle`]): not state.
     #[serde(skip)]
     settle_held: bool,
+    /// Transient 4-slot branchless cache for `cfg.decay.factor(d_clock)`:
+    /// skipped in state and ignored in `PartialEq`.
+    #[serde(skip)]
+    decay_cache: crate::shrink::ExpCache,
 }
 
 impl Serialize for EwClass {
@@ -844,6 +848,7 @@ impl EwClass {
             factors: Factors::default(),
             work: ScoreWork::default(),
             settle_held: false,
+            decay_cache: crate::shrink::ExpCache::default(),
         })
     }
 
@@ -1352,8 +1357,9 @@ impl EwClass {
                         continue;
                     }
                     let cov = &classes[c];
-                    for (i, (d, &xi)) in delta.iter_mut().zip(x).enumerate() {
-                        *d = cov.deviation(i, xi);
+                    let (hi, lo) = (cov.means(), cov.means_lo());
+                    for (((d, &xi), &h), &l) in delta.iter_mut().zip(x).zip(hi).zip(lo) {
+                        *d = crate::comp::dev(xi, h, l);
                     }
                     let fresh;
                     let ridge = self.class_ridge(cov);
@@ -1724,7 +1730,9 @@ impl OnlineModel for EwClass {
         if !std::mem::take(&mut self.settle_held) {
             self.settle_for_step(d_clock);
         }
-        let lam = self.cfg.decay.factor(d_clock);
+        let lam = self
+            .decay_cache
+            .get_or(d_clock, |d| self.cfg.decay.factor(d));
         let n_before = self.n_eff();
         let valid = x.iter().all(|v| v.is_finite());
         let mut failed = false;
@@ -1820,7 +1828,13 @@ impl OnlineModel for EwClass {
                     {
                         let ScoreWork { dev, cu, .. } = &mut self.work;
                         dev.clear();
-                        dev.extend(x.iter().enumerate().map(|(i, &xi)| cov.deviation(i, xi)));
+                        let (hi, lo) = (cov.means(), cov.means_lo());
+                        dev.extend(
+                            x.iter()
+                                .zip(hi)
+                                .zip(lo)
+                                .map(|((&xi, &h), &l)| crate::comp::dev(xi, h, l)),
+                        );
                         st.learn(cov.comoments().packed(), dev, a, b, cu);
                     }
                     cov.update(x, lam, weight);
