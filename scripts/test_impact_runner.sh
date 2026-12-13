@@ -29,7 +29,7 @@ end=$(now)
         # carries no build id on macOS).
         total=$("$TEST_IMPACT_PROFDATA" show "$f" 2>/dev/null | sed -n 's/^Total functions: //p')
         bid=$(printf '%s~%s' "$NEXTEST_BINARY_ID" "$total" | tr -c 'A-Za-z0-9_.~-' '~')
-        if mkdir "$TEST_IMPACT_DIR/keep/$bid" 2>/dev/null; then
+        if [ -n "$total" ] && mkdir "$TEST_IMPACT_DIR/keep/$bid" 2>/dev/null; then
             mv "$f" "$TEST_IMPACT_DIR/keep/$bid/"
         else
             rm -f "$f"

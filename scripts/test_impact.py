@@ -481,7 +481,7 @@ def _host() -> str:
 
 def build_rust(out: Path, jobs: int, extended: bool = True) -> None:
     """Every Rust test once, each one's functions kept under `out/rust`."""
-    d = out / "rust"
+    d = out.resolve() / "rust"
     for sub in ("raw", "hits", "keep"):
         shutil.rmtree(d / sub, ignore_errors=True)
         (d / sub).mkdir(parents=True)
@@ -518,6 +518,7 @@ def build_python(out: Path, jobs: int) -> None:
     """Every Python test file in a process of its own, on an instrumented
     `dev-wheel` build in a venv of its own: each test's lines under its own
     context, each file's Rust in its own counters."""
+    out = out.resolve()
     d = out / "python"
     shutil.rmtree(d, ignore_errors=True)
     for sub in ("raw", "res", "hits", "keep"):
@@ -580,7 +581,11 @@ def build_python(out: Path, jobs: int) -> None:
                 check=False,
             ).stdout
             names.update(ln.strip() for ln in shown.splitlines() if ln.strip())
-            keep = d / "keep" / _binary_id(profdata, raw)
+            bid = _binary_id(profdata, raw)
+            if bid == "unknown":
+                raw.unlink()
+                continue
+            keep = d / "keep" / bid
             try:
                 keep.mkdir()
                 shutil.move(str(raw), keep / raw.name)
@@ -633,11 +638,17 @@ def _rust_spans(
     repository's files only."""
     merged = workdir / "spans.profdata"
     lst = workdir / "profiles.txt"
+    if not profiles:
+        raise RuntimeError(f"test_impact: no .profraw profiles found under {workdir / 'keep'}")
     lst.write_text("".join(f"{p}\n" for p in profiles), encoding="utf-8")
-    subprocess.run(
+    res = subprocess.run(
         [_profdata(), "merge", "--failure-mode=all", "-f", str(lst), "-o", str(merged)],
-        check=True, capture_output=True,
+        capture_output=True, text=True, encoding="utf-8", check=False,
     )  # fmt: skip
+    if res.returncode != 0:
+        raise RuntimeError(
+            f"test_impact: llvm-profdata merge failed ({res.returncode}): {res.stderr[-500:]}"
+        )
     root = str(REPO) + os.sep
     spans: dict[str, tuple[str, int, int]] = {}
     for obj in objects:
@@ -703,6 +714,7 @@ def part(out: Path, kind: str) -> Path:
     """One half of the map, from what `build-rust` or `build-python` left in
     `out`: each test and the spans of the functions it ran, written to
     `out/part-<kind>.json.gz`. Spans are read here, beside the binaries."""
+    out = out.resolve()
     hits: dict[str, set[tuple[str, int, int]]] = defaultdict(set)
     tests: list[dict] = []
     meta: dict = {}
