@@ -1942,6 +1942,8 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                     "{what}: a w2 seeded wherever observers are kept"
                 );
                 assert!(saved != current.bytes(), "{what}: now converts exactly");
+            } else if faded::kept(schema, f.name) {
+                faded::tier_a(&case, &named(&m.state()), &current.bytes(), &what);
             } else if renumbered.is_some() {
                 assert_eq!(schema, 65, "{what}: RENUMBERED is for schema 65's windows");
                 renumbered_rule(&case, &named(&m.state()), &current.bytes(), &|_| 0.0, &what);
@@ -2634,6 +2636,8 @@ mod tree_leaves;
 
 #[path = "state_fixtures_parts/brier.rs"]
 mod brier;
+#[path = "state_fixtures_parts/faded.rs"]
+mod faded;
 #[path = "state_fixtures_parts/kish.rs"]
 mod kish;
 use kish::{holds_observers, w2_seeded_bound, w2_seeded_rule};

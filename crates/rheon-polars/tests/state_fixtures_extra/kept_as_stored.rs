@@ -13,7 +13,8 @@
 /// back the same, and goes on to its frozen continuation to the bit; it is
 /// not held to the current fixture's bytes ([`rest`]).
 pub(super) const CASES: &[(&str, &[&str])] = &[
-    ("bank_label_clock", &["last_learned", "checksum"]),
+    // `faded`: review 1211, LIN-02 (`hac_review.rs`).
+    ("bank_label_clock", &["last_learned", "checksum", "faded"]),
     ("bank_conformal_auto", &["last_learned", "checksum"]),
 ];
 

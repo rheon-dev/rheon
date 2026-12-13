@@ -9,14 +9,18 @@
 //! `bank_breaks_factor` freezes the one form no other fixture writes: a
 //! quantile fit's factor on the clock, whose ring entries are five wide
 //! (the indicators' weight and score, the studentized residuals' weight,
-//! `ω (z² − 1)` and `ω z`).
+//! `ω (z² − 1)` and `ω z`). And a robust sandwich under `horizon_rows`
+//! with no lags written, the one fixture whose sandwich keeps the window
+//! truncated at the horizon (`kernel`; review 1211, HSP-04, schema 74).
 use super::*;
 
 /// The specs of `bank_breaks_factor`: a quantile fit's breaks under a
-/// horizon on the clock (the embargo's), with uneven weights.
+/// horizon on the clock (the embargo's), with uneven weights, and an
+/// `ewridge`'s robust sandwich under a horizon of rows.
 fn specs() -> Vec<Spec> {
     [
         r#"{"name": "qs_clock", "model": {"type": "quantile", "quantile": 0.8}, "targets": ["y"], "features": ["x0", "x1"], "clock": "t", "half_life": 6.0, "gap_cap": 50.0, "weight": "w", "min_weight": 0.0, "min_settled_frac": 0.0, "embargo": 1.5, "emit_breaks": true, "coef_every": 0}"#,
+        r#"{"name": "rows_sandwich", "model": {"type": "ewridge"}, "targets": ["y"], "features": ["x0", "x1"], "half_life": 30.0, "weight": "w", "min_weight": 0.0, "horizon_rows": 3, "emit_robust_se": true, "coef_every": 0}"#,
     ]
     .iter()
     .map(|text| serde_json::from_str(text).unwrap_or_else(|e| panic!("{text}: {e}")))
