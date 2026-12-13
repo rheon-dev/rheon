@@ -64,7 +64,7 @@ fn clock_window_warns_once_and_refuses_at_cap() {
         n_targets: 1,
         fit_intercept: true,
         kernel: KernelKind::Rbf,
-        gamma: None,
+        gamma: Some(0.5),
         degree: None,
         coef0: None,
         ridge: 1.0,
@@ -77,10 +77,13 @@ fn clock_window_warns_once_and_refuses_at_cap() {
         min_weight: 0.0,
         emit_n_atoms: true,
         max_state_bytes: None,
+        scale_precision: None,
     };
     let cap = probe.window_bytes(30);
     let sp = spec(
-        &format!(r#", "window_size": 1000.0, "emit_n_atoms": true, "max_state_bytes": {cap}"#),
+        &format!(
+            r#", "gamma": 0.5, "window_size": 1000.0, "emit_n_atoms": true, "max_state_bytes": {cap}"#
+        ),
         r#""clock": "t", "group": "g", "gap_cap": 1e9,"#,
     );
     let burst = |group: &str, start: usize, n: usize| {
@@ -131,7 +134,7 @@ fn clock_window_warns_once_and_refuses_at_cap() {
 #[test]
 fn clock_window_predict_reads_at_stamp_without_mutating_state() {
     let sp = spec(
-        r#", "window_size": 5.0, "closed": "right", "emit_n_atoms": true"#,
+        r#", "gamma": 0.5, "window_size": 5.0, "closed": "right", "emit_n_atoms": true"#,
         r#""clock": "t", "gap_cap": 100.0,"#,
     );
     let mut r = lcg(99);
@@ -174,7 +177,7 @@ fn clock_window_predict_reads_at_stamp_without_mutating_state() {
         n_targets: 1,
         fit_intercept: true,
         kernel: KernelKind::Rbf,
-        gamma: None,
+        gamma: Some(0.5),
         degree: None,
         coef0: None,
         ridge: 1.0,
@@ -187,6 +190,7 @@ fn clock_window_predict_reads_at_stamp_without_mutating_state() {
         min_weight: 0.0,
         emit_n_atoms: true,
         max_state_bytes: None,
+        scale_precision: None,
     })
     .unwrap();
     let tc = train.column("t").unwrap().f64().unwrap();

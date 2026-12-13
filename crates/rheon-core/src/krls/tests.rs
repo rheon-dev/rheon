@@ -14,6 +14,7 @@ fn base_cfg() -> KrlsCfg {
         fit_intercept: true,
         kernel: KernelKind::Rbf,
         gamma: None,
+        scale_precision: None,
         degree: None,
         coef0: None,
         ridge: 0.25,
@@ -32,7 +33,7 @@ fn base_cfg() -> KrlsCfg {
 /// Independent batch kernel ridge oracle using `crate::oracle::solve_columns`
 /// (faer's partial-pivot LU — shares zero arithmetic with `krls`'s Cholesky).
 pub(super) fn batch_kernel_ridge(
-    kern: KernelEval,
+    kern: KernelEval<'_>,
     x_rows: &[Vec<f64>],
     y_rows: &[Vec<f64>],
     weights: &[f64],
@@ -84,7 +85,7 @@ pub(super) fn batch_kernel_ridge(
 /// intercept via weighted centering) through `crate::oracle::solve_columns`.
 #[allow(clippy::too_many_arguments)]
 fn batch_sor(
-    kern: KernelEval,
+    kern: KernelEval<'_>,
     atoms: &[Vec<f64>],
     x_rows: &[Vec<f64>],
     y_rows: &[Vec<f64>],

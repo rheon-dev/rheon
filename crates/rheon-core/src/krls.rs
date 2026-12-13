@@ -77,13 +77,16 @@ use crate::{Decay, Stamp, WindowClosed};
 mod ald;
 mod digits;
 mod kernel;
+mod scale;
 mod window;
 
 pub use ald::ALD_PIVOT_FLOOR;
 pub use kernel::{DEFAULT_POLY_COEF0, DEFAULT_POLY_DEGREE, KernelKind};
+pub use scale::DEFAULT_SCALE_PRECISION;
 
 use ald::{AldScratch, AldState, tri_len};
 use kernel::KernelEval;
+use scale::ScaleState;
 use window::{WinScratch, WindowState};
 
 /// Default dictionary budget in ALD mode: fits comfortably under the 256 KB
@@ -107,8 +110,10 @@ pub struct KrlsCfg {
     pub fit_intercept: bool,
     /// Kernel family: `"rbf"` (default), `"laplacian"`, `"poly"`, or `"linear"`.
     pub kernel: KernelKind,
-    /// Kernel scale `gamma`; `None` resolves to `1 / n_features` for non-linear
-    /// kernels. Refused when `kernel == KernelKind::Linear`.
+    /// Kernel scale `gamma`; `None` resolves to `1 / n_features` (absolute
+    /// when `scale_precision` is `None`, or on per-feature standardized
+    /// coordinates when `scale_precision` is `Some`). Refused when
+    /// `kernel == KernelKind::Linear`.
     pub gamma: Option<f64>,
     /// Polynomial degree (default `3`); refused unless `kernel == KernelKind::Poly`.
     pub degree: Option<u32>,
@@ -140,6 +145,13 @@ pub struct KrlsCfg {
     pub emit_n_atoms: bool,
     /// Per-group state cap in bytes (`None` -> 256 KB, at most the run's max_total_bytes).
     pub max_state_bytes: Option<u64>,
+    /// Target standard error of `ln v_j` at which per-feature scales freeze
+    /// when `gamma` is unset (`None` uses absolute `gamma`; `Some(0.25)` is the
+    /// default automatic standardized distance). Refused beside explicit
+    /// `gamma` or `kernel == KernelKind::Linear`. Must stay the last field
+    /// so positional msgpack encodings skip it cleanly when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scale_precision: Option<f64>,
 }
 
 impl KrlsCfg {
@@ -171,13 +183,30 @@ impl KrlsCfg {
         self.ald_threshold.unwrap_or(DEFAULT_ALD_THRESHOLD)
     }
 
-    /// Resolved kernel evaluator.
-    fn kernel_eval(&self) -> KernelEval {
+    /// Resolved kernel evaluator with optional frozen per-feature inverse scales.
+    fn kernel_eval_with<'a>(&self, inv_sd: Option<&'a [f64]>) -> KernelEval<'a> {
         KernelEval {
             kind: self.kernel,
             gamma: self.gamma.unwrap_or(1.0 / self.n_features.max(1) as f64),
             degree: self.degree.unwrap_or(DEFAULT_POLY_DEGREE),
             coef0: self.coef0.unwrap_or(DEFAULT_POLY_COEF0),
+            inv_sd,
+        }
+    }
+
+    /// Resolved kernel evaluator without per-feature scaling (tests & helpers).
+    #[cfg(test)]
+    fn kernel_eval(&self) -> KernelEval<'static> {
+        self.kernel_eval_with(None)
+    }
+
+    /// State bytes reserved for the automatic per-feature scale tracker (`0`
+    /// when `scale_precision` is `None`).
+    pub fn scale_bytes(&self) -> u64 {
+        if self.scale_precision.is_some() {
+            ScaleState::max_bytes(self.n_features)
+        } else {
+            0
         }
     }
 
@@ -205,7 +234,9 @@ impl KrlsCfg {
             .saturating_add(2u64.saturating_mul(m).saturating_mul(t))
             .saturating_add(2u64.saturating_mul(m).saturating_mul(int))
             .saturating_add(t.saturating_mul(1 + 3 * int));
-        self.header_bytes().saturating_add(floats.saturating_mul(8))
+        self.header_bytes()
+            .saturating_add(self.scale_bytes())
+            .saturating_add(floats.saturating_mul(8))
     }
 
     /// State bytes in sliding-window mode holding `w` rows (including packed
@@ -230,6 +261,7 @@ impl KrlsCfg {
             .saturating_add(8)
             .saturating_add(stamp);
         self.header_bytes()
+            .saturating_add(self.scale_bytes())
             .saturating_add(tri_bytes)
             .saturating_add(w.saturating_mul(per_row))
             .saturating_add(16u64.saturating_mul(t))
@@ -241,7 +273,7 @@ impl KrlsCfg {
         if let Some(w) = self.window_rows {
             self.window_bytes(w)
         } else if self.window_clock.is_some() {
-            self.header_bytes()
+            self.header_bytes().saturating_add(self.scale_bytes())
         } else {
             self.ald_bytes(self.max_atoms_or_default())
         }
@@ -306,6 +338,13 @@ impl KrlsCfg {
                          \"poly\".",
                     );
                 }
+                if self.scale_precision.is_some() {
+                    no.refuse(
+                        "krls: scale_precision does not apply to kernel = \"linear\", which takes \
+                         the plain inner product x'y. Leave scale_precision out, or choose \
+                         \"rbf\", \"laplacian\" or \"poly\".",
+                    );
+                }
                 if self.degree.is_some() {
                     no.refuse(
                         "krls: degree only applies to kernel = \"poly\", not \"linear\". Leave \
@@ -325,8 +364,25 @@ impl KrlsCfg {
                 {
                     no.refuse(format!(
                         "krls: gamma must be finite and above 0, but it is {g}. Set gamma to a \
-                         positive inverse length scale, or leave it out for 1 / len(features)."
+                         positive inverse length scale, or leave it out for automatic \
+                         per-feature standardization."
                     ));
+                }
+                if let Some(p) = self.scale_precision {
+                    if self.gamma.is_some() {
+                        no.refuse(
+                            "krls: scale_precision cannot be combined with gamma, because an \
+                             explicit gamma fixes an absolute kernel scale. Leave scale_precision \
+                             out, or leave gamma out to standardize features automatically.",
+                        );
+                    }
+                    if !(p.is_finite() && p > 0.0) {
+                        no.refuse(format!(
+                            "krls: scale_precision must be finite and above 0, but it is {p}. Set \
+                             scale_precision to a positive target standard error such as the \
+                             default 0.25."
+                        ));
+                    }
                 }
                 if self.degree.is_some() {
                     no.refuse(format!(
@@ -348,8 +404,25 @@ impl KrlsCfg {
                 {
                     no.refuse(format!(
                         "krls: gamma must be finite and above 0, but it is {g}. Set gamma to a \
-                         positive scale, or leave it out for 1 / len(features)."
+                         positive scale, or leave it out for automatic per-feature \
+                         standardization."
                     ));
+                }
+                if let Some(p) = self.scale_precision {
+                    if self.gamma.is_some() {
+                        no.refuse(
+                            "krls: scale_precision cannot be combined with gamma, because an \
+                             explicit gamma fixes an absolute kernel scale. Leave scale_precision \
+                             out, or leave gamma out to standardize features automatically.",
+                        );
+                    }
+                    if !(p.is_finite() && p > 0.0) {
+                        no.refuse(format!(
+                            "krls: scale_precision must be finite and above 0, but it is {p}. Set \
+                             scale_precision to a positive target standard error such as the \
+                             default 0.25."
+                        ));
+                    }
                 }
                 if let Some(d) = self.degree
                     && d == 0
@@ -509,6 +582,11 @@ pub struct Krls {
     over: Option<u64>,
     /// Whether the half-cap warning has already been emitted for this group.
     warned: bool,
+    /// Per-feature scale tracker when `cfg.scale_precision` is set (`None` and
+    /// omitted from state when `gamma` is explicit, `kernel == Linear`, or in
+    /// pre-74 states).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    scale: Option<Box<ScaleState>>,
     /// Pending half-cap warning waiting for the caller to drain. Never state.
     #[serde(skip)]
     warning: Option<u64>,
@@ -525,6 +603,9 @@ impl Krls {
         } else {
             Mode::Ald(AldState::new(&cfg))
         };
+        let scale = cfg
+            .scale_precision
+            .map(|_| Box::new(ScaleState::new(cfg.n_features)));
         Ok(Self {
             cfg,
             mode,
@@ -533,6 +614,7 @@ impl Krls {
             clock: Place::default(),
             over: None,
             warned: false,
+            scale,
             warning: None,
             scratch: Scratch::default(),
         })
@@ -540,6 +622,26 @@ impl Krls {
 
     pub fn cfg(&self) -> &KrlsCfg {
         &self.cfg
+    }
+
+    /// True when automatic per-feature scales are frozen, or when explicit /
+    /// absolute scaling is in use.
+    #[inline]
+    pub fn scale_frozen(&self) -> bool {
+        self.scale.as_deref().is_none_or(ScaleState::is_frozen)
+    }
+
+    /// Frozen per-feature inverse standard deviations `1 / sqrt(v_j)` when
+    /// automatic standardization is active and frozen; `None` while warming or
+    /// under explicit `gamma`.
+    pub fn frozen_inv_scales(&self) -> Option<&[f64]> {
+        self.scale.as_deref().and_then(ScaleState::inv_sd)
+    }
+
+    #[inline]
+    fn kernel_eval(&self) -> KernelEval<'_> {
+        self.cfg
+            .kernel_eval_with(self.scale.as_deref().and_then(ScaleState::inv_sd))
     }
 
     /// Accumulated weight before the next row's update (`n_eff`), or window
@@ -621,7 +723,7 @@ impl Krls {
     /// Read prediction from current state into `out` (allocates nothing when
     /// scratch is supplied).
     fn read_current_into(&self, x: &[f64], kv: &mut Vec<f64>, z: &mut Vec<f64>, out: &mut Step) {
-        let kern = self.cfg.kernel_eval();
+        let kern = self.kernel_eval();
         let k = self.cfg.n_features;
         let t = self.cfg.n_targets;
         match &self.mode {
@@ -670,6 +772,9 @@ impl Krls {
             let expired = w.expired_count(&self.cfg, key);
             if expired > 0 {
                 let mut at = self.clone();
+                let kern = at
+                    .cfg
+                    .kernel_eval_with(at.scale.as_deref().and_then(ScaleState::inv_sd));
                 if let Mode::Window(aw) = &mut at.mode {
                     let mut sc = WinScratch::default();
                     aw.drop_expired(
@@ -679,7 +784,7 @@ impl Krls {
                         at.cfg.n_targets,
                         &mut sc.drop_v,
                     );
-                    aw.solve(&at.cfg, &mut sc);
+                    aw.solve(&at.cfg, kern, &mut sc);
                     at.w_sum = aw.weight_sum();
                     at.w_target.fill(at.w_sum);
                     at.read_current_into(x, &mut sc.kv, &mut sc.z, out);
@@ -736,6 +841,16 @@ impl Krls {
         if !weights_ok || !self.clock.own().is_finite() {
             return false;
         }
+        let scale_ok = match (&self.scale, self.cfg.scale_precision.is_some()) {
+            (None, false) => true,
+            (Some(sc), true) => {
+                sc.has_shape(self.cfg.n_features) && (sc.is_frozen() || self.n_atoms() == 0)
+            }
+            _ => false,
+        };
+        if !scale_ok {
+            return false;
+        }
         let mode_ok = match (&self.mode, self.cfg.windowed()) {
             (Mode::Ald(a), false) => a.has_shape(&self.cfg),
             (Mode::Window(w), true) => w.has_shape(&self.cfg),
@@ -774,7 +889,6 @@ impl OnlineModel for Krls {
             *out = refused;
             return;
         }
-        let kern = self.cfg.kernel_eval();
         let k = self.cfg.n_features;
         let t_cnt = self.cfg.n_targets;
 
@@ -844,6 +958,19 @@ impl OnlineModel for Krls {
                     scratch.ald.z.clear();
                 }
                 self.w_sum = lam * self.w_sum + weight;
+                if let Some(sc) = self.scale.as_deref_mut()
+                    && !sc.is_frozen()
+                {
+                    let precision = self.cfg.scale_precision.unwrap_or(DEFAULT_SCALE_PRECISION);
+                    if !sc.observe_and_maybe_freeze(x, weight, precision) {
+                        crate::model::age_target_weights(&mut self.w_target, |_| false, lam, 0.0);
+                        self.scratch = scratch;
+                        return;
+                    }
+                }
+                let kern = self
+                    .cfg
+                    .kernel_eval_with(self.scale.as_deref().and_then(ScaleState::inv_sd));
                 if learns {
                     let ok = if let Mode::Ald(a) = &mut self.mode {
                         a.learn(
@@ -878,8 +1005,59 @@ impl OnlineModel for Krls {
             }
             Mode::Window(w_ro) => {
                 let key = self.clock.peek(d_clock);
-                let expired = w_ro.expired_count(&self.cfg, key);
                 let cap = self.cfg.cap();
+                if !self.scale_frozen() {
+                    let precision = self.cfg.scale_precision.unwrap_or(DEFAULT_SCALE_PRECISION);
+                    let bytes_one = self.cfg.window_bytes(1);
+                    let over_on_freeze = learns
+                        && self.cfg.window_clock.is_some()
+                        && bytes_one > cap
+                        && matches!(
+                            self.scale.as_deref(),
+                            Some(ScaleState::Warming(m)) if m.would_freeze_after(x, weight, precision)
+                        );
+                    if self.over.is_some() || over_on_freeze {
+                        self.clock.discard_next();
+                        self.read_at_key_into(key, x, out);
+                        if self.over.is_none() {
+                            let _ = self.held_cap().admit(bytes_one, cap);
+                        }
+                        return;
+                    }
+                    if self.cfg.window_clock.is_some() {
+                        self.clock.step(d_clock);
+                    }
+                    let mut scratch = std::mem::take(&mut self.scratch);
+                    self.read_current_into(x, &mut scratch.win.kv, &mut scratch.win.z, out);
+                    let froze = self
+                        .scale
+                        .as_deref_mut()
+                        .is_some_and(|sc| sc.observe_and_maybe_freeze(x, weight, precision));
+                    if froze && learns {
+                        let kern = self
+                            .cfg
+                            .kernel_eval_with(self.scale.as_deref().and_then(ScaleState::inv_sd));
+                        if kern.eval_self(x).is_finite() && (self.cfg.ridge / weight).is_finite() {
+                            let mut pushed = false;
+                            if let Mode::Window(w) = &mut self.mode {
+                                let st = self.cfg.window_clock.map(|_| key);
+                                pushed =
+                                    w.push_row(&self.cfg, kern, x, y, weight, st, &mut scratch.win);
+                                w.solve(&self.cfg, kern, &mut scratch.win);
+                                self.w_sum = w.weight_sum();
+                                self.w_target.fill(self.w_sum);
+                            }
+                            if pushed && self.cfg.window_clock.is_some() {
+                                let now_bytes = self.bytes();
+                                self.held_cap().note(now_bytes, cap);
+                            }
+                        }
+                    }
+                    self.scratch = scratch;
+                    return;
+                }
+
+                let expired = w_ro.expired_count(&self.cfg, key);
                 let post_len = w_ro.len() - expired + usize::from(learns);
                 let bytes_after = self.cfg.window_bytes(post_len);
 
@@ -900,11 +1078,14 @@ impl OnlineModel for Krls {
                     self.clock.step(d_clock);
                 }
                 let mut scratch = std::mem::take(&mut self.scratch);
+                let kern = self
+                    .cfg
+                    .kernel_eval_with(self.scale.as_deref().and_then(ScaleState::inv_sd));
                 if expired > 0
                     && let Mode::Window(w) = &mut self.mode
                 {
                     w.drop_expired(&self.cfg, key, k, t_cnt, &mut scratch.win.drop_v);
-                    w.solve(&self.cfg, &mut scratch.win);
+                    w.solve(&self.cfg, kern, &mut scratch.win);
                     self.w_sum = w.weight_sum();
                     self.w_target.fill(self.w_sum);
                 }
@@ -925,7 +1106,7 @@ impl OnlineModel for Krls {
                         }
                         let st = self.cfg.window_clock.map(|_| key);
                         pushed = w.push_row(&self.cfg, kern, x, y, weight, st, &mut scratch.win);
-                        w.solve(&self.cfg, &mut scratch.win);
+                        w.solve(&self.cfg, kern, &mut scratch.win);
                         self.w_sum = w.weight_sum();
                         self.w_target.fill(self.w_sum);
                     }
@@ -1038,6 +1219,9 @@ impl OnlineModel for Krls {
                         "its running sums have the wrong shape",
                     ));
                 }
+                let kern = m
+                    .cfg
+                    .kernel_eval_with(m.scale.as_deref().and_then(ScaleState::inv_sd));
                 match &mut m.mode {
                     Mode::Ald(a) => {
                         let n = a.n_atoms(m.cfg.n_features);
@@ -1047,7 +1231,7 @@ impl OnlineModel for Krls {
                     }
                     Mode::Window(w) => {
                         let mut sc = WinScratch::default();
-                        w.solve(&m.cfg, &mut sc);
+                        w.solve(&m.cfg, kern, &mut sc);
                     }
                 }
                 Ok(m)

@@ -185,7 +185,7 @@ impl WindowState {
     #[allow(clippy::too_many_arguments)]
     pub fn predict_into(
         &self,
-        kern: KernelEval,
+        kern: KernelEval<'_>,
         x: &[f64],
         w_target: &[f64],
         min_weight: f64,
@@ -294,7 +294,7 @@ impl WindowState {
     pub fn push_row(
         &mut self,
         cfg: &KrlsCfg,
-        kern: KernelEval,
+        kern: KernelEval<'_>,
         x: &[f64],
         y: &[Option<f64>],
         w: f64,
@@ -351,7 +351,7 @@ impl WindowState {
     }
 
     /// Recompute cached dual weights `alpha` and `intercept` from `(L_W, y)`.
-    pub fn solve(&mut self, cfg: &KrlsCfg, sc: &mut WinScratch) {
+    pub fn solve(&mut self, cfg: &KrlsCfg, kern: KernelEval<'_>, sc: &mut WinScratch) {
         let m = self.len();
         let t_cnt = cfg.n_targets;
         self.alpha.clear();
@@ -362,7 +362,7 @@ impl WindowState {
         if m == 0 {
             return;
         }
-        self.past = self.judge(cfg, sc);
+        self.past = self.judge(cfg, kern, sc);
         if self.past {
             return;
         }
@@ -402,10 +402,9 @@ impl WindowState {
     /// decides only where the long way would decide the same, and a kept
     /// bound is at most the exact one, so the verdict is a function of the
     /// rows held whichever ran.
-    fn judge(&mut self, cfg: &KrlsCfg, sc: &mut WinScratch) -> bool {
+    fn judge(&mut self, cfg: &KrlsCfg, kern: KernelEval<'_>, sc: &mut WinScratch) -> bool {
         let m = self.len();
         let k = cfg.n_features;
-        let kern = cfg.kernel_eval();
         let rows_max = cfg.window_rows.unwrap_or_else(|| clock_rows_max(cfg.cap()));
         let c_k = kernel_rounding(kern, k);
         if ridge_certifies(self.ratio.0, m, rows_max, c_k) {

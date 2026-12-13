@@ -20,6 +20,7 @@ def krls(
     features: list[str],
     kernel: Literal["rbf", "laplacian", "poly", "linear"] = "rbf",
     gamma: float | None = None,
+    scale_precision: float | None = None,
     degree: int | None = None,
     coef0: float | None = None,
     ridge: float = 1.0,
@@ -73,9 +74,10 @@ def krls(
     This model's own parameters:
 
     ``features``
-        One or more feature columns. A kernel's length scale is a statement
-        in the features' units, and nothing here learns it: put the features
-        on comparable scales beforehand, and set ``gamma`` for them (below).
+        One or more feature columns. When ``gamma`` is left unset on a
+        non-linear kernel, each feature is standardized by its own frozen
+        spread so mixed feature units do not collapse the kernel; an explicit
+        ``gamma`` acts in the features' raw units.
     ``kernel``
         Kernel family:
 
@@ -85,16 +87,30 @@ def krls(
         - ``"linear"``: ``x'y``
     ``gamma``
         Inverse length scale for ``"rbf"`` and ``"laplacian"``, or inner
-        product scale for ``"poly"``; finite and above 0. Unset, defaults to
-        ``1 / len(features)``, scikit-learn's, which presumes features of
-        unit spread; for features of variance ``var`` it should be about ``1
-        / (len(features) · var)``. At the default on features a thousandth
-        of that spread every kernel value is about 1 and no row after the
-        first passes ``ald_threshold`` (one atom); a thousand times it every
-        kernel value is about 0 and every row is an atom until
-        ``max_atoms``. Either fits the mean with no reason given: ``n_atoms``
-        at 1, or at ``max_atoms`` beside a flat fit, is this. Refused when
-        ``kernel="linear"``.
+        product scale for ``"poly"``; finite and above 0. An explicit
+        ``gamma`` acts in the features' raw units (matching scikit-learn's
+        ``KernelRidge(gamma=gamma)``). Left unset, ``krls`` uses
+        ``gamma = 1 / len(features)`` on per-feature standardized coordinates
+        ``x_j / sqrt(v_j)`` (for ``"rbf"``, ``exp(-(1/k) sum_j (x_j - y_j)² /
+        v_j)``; for ``"laplacian"``, ``exp(-(1/k) sum_j |x_j - y_j| /
+        sqrt(v_j))``; for ``"poly"``, ``((1/k) sum_j (x_j y_j / v_j) + coef0)
+        ** degree``). Each feature variance ``v_j`` is learned from the opening
+        positive-weight rows and frozen permanently once every feature meets
+        ``scale_precision``, keeping the dictionary's kernel matrix consistent
+        over the rest of the stream. Refused when ``kernel="linear"`` or beside
+        ``scale_precision``.
+    ``scale_precision``
+        Target standard error of ``ln v_j`` at which per-feature scales freeze
+        when ``gamma`` is unset; finite and above 0, default ``0.25``. The
+        scale freezes once every feature has positive variance and satisfies
+        ``sqrt((beta*_j - 1) / n_kish) <= scale_precision``, where ``n_kish``
+        is Kish's effective count of positive-weight rows and ``beta*_j - 1``
+        is the feature's finite-sample shrunk fourth-moment excess. Trades
+        opening rows withheld (``not_identified``, zero atoms admitted) against
+        frozen length-scale error: ``0.25`` freezes near 32 Gaussian Kish rows
+        (or 128 rows at kurtosis 9); ``0.125`` waits roughly 4 times longer for
+        about 3% tighter scale error. Refused beside an explicit ``gamma`` or
+        when ``kernel="linear"``.
     ``degree``
         Polynomial degree for ``kernel="poly"``; integer at least 1, default
         ``3``. Refused for any other kernel.
@@ -162,16 +178,18 @@ def krls(
     ``pred_<t>``, ``resid_<t>``
         Per target: the kernel ridge prediction from the rows before this one,
         and ``y - pred_<t>`` where the target is present. Null before the
-        first learned row, under ``window_size`` when every learned row
-        has aged out of the window, and where the solve keeps no digit.
+        first learned row (including opening rows teaching feature scales when
+        ``gamma`` is unset), under ``window_size`` when every learned row has
+        aged out of the window, and where the solve keeps no digit.
     ``weight_sum``
         Accumulated weight before the row (decayed in ALD mode, or the sum of
         weights inside the window).
     ``settled_frac``, ``withheld_reason``
         As every model reports them (:mod:`rheon.spec`); ``withheld_reason``
-        is ``"not_identified"`` before the first learned row or when a clock
-        window is empty, and ``"ill_conditioned"`` where the solve is past
-        the digit limit (below).
+        is ``"not_identified"`` while feature scales are warming up (unset
+        ``gamma``), before the first learned row, or when a clock window is
+        empty, and ``"ill_conditioned"`` where the solve is past the digit
+        limit (below).
     ``n_atoms``
         Added when ``emit_n_atoms=True`` (``Int64``): number of dictionary
         atoms or window rows before the row is learned; null on skipped rows.
@@ -189,14 +207,15 @@ def krls(
     .. rubric:: Raises
 
     As every builder does (:mod:`rheon.spec`); and ``ValueError`` naming the
-    problem for an unknown ``kernel``, ``gamma`` / ``degree`` / ``coef0`` on
-    a kernel that does not take them, non-positive or non-finite ``ridge`` or
-    ``gamma``, ``degree < 1``, ``coef0 < 0``, ``max_atoms < 1``,
-    ``ald_threshold`` outside ``[0, 1)``, ``window_rows < 1``, non-positive or
-    non-finite ``window_size``, both windows together, ``closed="both"``
-    without ``window_size``, ALD parameters or finite decay beside a window,
-    ``max_state_bytes`` of 0, or a fixed configuration whose
-    state exceeds ``max_state_bytes``.
+    problem for an unknown ``kernel``, ``gamma`` / ``scale_precision`` /
+    ``degree`` / ``coef0`` on a kernel that does not take them,
+    ``scale_precision`` beside an explicit ``gamma``, non-positive or
+    non-finite ``ridge``, ``gamma``, or ``scale_precision``, ``degree < 1``,
+    ``coef0 < 0``, ``max_atoms < 1``, ``ald_threshold`` outside ``[0, 1)``,
+    ``window_rows < 1``, non-positive or non-finite ``window_size``, both
+    windows together, ``closed="both"`` without ``window_size``, ALD
+    parameters or finite decay beside a window, ``max_state_bytes`` of 0, or a
+    fixed configuration whose state exceeds ``max_state_bytes``.
 
     .. rubric:: The update
 
@@ -303,6 +322,7 @@ def krls(
         "type": "krls",
         "kernel": None if kernel == "rbf" else kernel,
         "gamma": gamma,
+        "scale_precision": scale_precision,
         "degree": degree,
         "coef0": coef0,
         "ridge": None if ridge == 1.0 else ridge,

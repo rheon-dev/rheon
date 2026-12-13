@@ -1537,6 +1537,14 @@ def _in_sample(specs: list[dict]) -> list[dict]:
             elif kind == "kswin" and "alpha" not in opts:
                 opts["alpha"] = 0.005
                 extra["drift_options"] = opts
+        if (
+            model.get("type") == "krls"
+            and model.get("kernel") != "linear"
+            and model.get("gamma") is None
+            and model.get("scale_precision") is None
+        ):
+            k = max(len(s.get("features", [])), 1)
+            extra["model"] = {**model, "gamma": 1.0 / k}
         out.append(s | extra if extra else s)
     return out
 

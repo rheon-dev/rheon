@@ -1,0 +1,455 @@
+"""Scale-free default kernel width and condition-based scale freeze for ``krls``.
+
+Tests default ``krls`` (``gamma=None``) across arbitrary feature scales
+(``1e-3``, ``1.0``, ``1e3``, and mixed ``[1e-3, 1.0, 1e3]``), condition-based
+freeze timing on Gaussian, heavy-tailed, binary, and constant features, the
+``scale_precision`` parameter and its refusals, third-party oracle parity with
+``sklearn.kernel_ridge.KernelRidge`` on columns standardized by the frozen
+scales, chunk invariance and save/load across both sides of the freeze, and
+zero-weight invariance.
+"""
+
+from __future__ import annotations
+
+import hashlib
+from typing import Any
+
+import numpy as np
+import polars as pl
+import pytest
+from sklearn.kernel_ridge import KernelRidge
+
+from rheon import polars as rp
+
+TIER = "essential"
+
+
+def _friedman_scaled(
+    n: int,
+    scales: tuple[float, ...],
+    seed: int = 101,
+    *,
+    shift: float = 0.0,
+) -> pl.DataFrame:
+    """Smooth nonlinear target on Gaussian features scaled by ``scales``."""
+    rng = np.random.default_rng(seed)
+    k = len(scales)
+    z = rng.standard_normal((n, k))
+    y = (
+        np.sin(z[:, 0])
+        + 0.5 * z[:, 1 % k] ** 2
+        - 0.4 * np.cos(z[:, 0] * z[:, -1])
+        + 0.05 * rng.standard_normal(n)
+    )
+    data: dict[str, Any] = {
+        "t": np.arange(n, dtype=float),
+        "w": np.ones(n, dtype=float),
+        "y": y,
+    }
+    for j, s in enumerate(scales):
+        data[f"x{j}"] = z[:, j] * s + shift
+    return pl.DataFrame(data)
+
+
+def _first_served_row(out: pl.DataFrame) -> int | None:
+    preds = out["pred_y"].to_list()
+    for i, v in enumerate(preds):
+        if v is not None:
+            return i
+    return None
+
+
+class TestKrlsScaleInvariance:
+    @pytest.mark.parametrize("kernel", ["rbf", "laplacian"])
+    def test_atoms_and_tail_rmse_equal_across_scales_and_mixed_units(self, kernel: str) -> None:
+        """Default ``krls`` gives matching atom counts and tail RMSE across
+        ``1e-3``, ``1.0``, ``1e3``, and mixed ``[1e-3, 1.0, 1e3]`` scales
+        instead of collapsing to the target mean."""
+        n = 350
+        feats = ["x0", "x1", "x2"]
+        configs = [
+            (1.0, 1.0, 1.0),
+            (1e-3, 1e-3, 1e-3),
+            (1e3, 1e3, 1e3),
+            (1e-3, 1.0, 1e3),
+        ]
+        results: list[tuple[int, float, int]] = []
+        for scales in configs:
+            df = _friedman_scaled(n, scales, seed=77)
+            spec = rp.spec.krls(
+                "k",
+                targets=["y"],
+                features=feats,
+                kernel=kernel,
+                ridge=0.05,
+                max_atoms=80,
+                emit_n_atoms=True,
+            )
+            out = rp.ModelBank([spec]).fit_predict(df).unnest("k")
+            y = df["y"].to_numpy()
+            mean_rmse = float(np.sqrt(np.mean((y[-100:] - np.mean(y[:-100])) ** 2)))
+            resid = out["resid_y"].tail(100).to_numpy()
+            assert np.all(np.isfinite(resid)), (kernel, scales)
+            rmse = float(np.sqrt(np.mean(resid**2)))
+            n_atoms = int(out["n_atoms"][-1])
+            first = _first_served_row(out)
+            assert first is not None
+            # Must substantially beat predicting the mean at every scale.
+            assert rmse < 0.35 * mean_rmse, (kernel, scales, rmse, mean_rmse)
+            results.append((n_atoms, rmse, first))
+
+        ref_atoms, ref_rmse, ref_first = results[0]
+        for scales, (atoms, rmse, first) in zip(configs[1:], results[1:], strict=True):
+            assert first == ref_first, (kernel, scales, first, ref_first)
+            assert atoms == ref_atoms, (kernel, scales, atoms, ref_atoms)
+            assert rmse == pytest.approx(ref_rmse, rel=1e-9, abs=1e-12), (
+                kernel,
+                scales,
+                rmse,
+                ref_rmse,
+            )
+
+    def test_shift_invariance_for_rbf(self) -> None:
+        df0 = _friedman_scaled(350, (1e-2, 1e2), seed=88, shift=0.0)
+        df1 = _friedman_scaled(350, (1e-2, 1e2), seed=88, shift=1e4)
+        spec = rp.spec.krls(
+            "k",
+            targets=["y"],
+            features=["x0", "x1"],
+            ridge=0.05,
+            max_atoms=80,
+            emit_n_atoms=True,
+        )
+        o0 = rp.ModelBank([spec]).fit_predict(df0).unnest("k")
+        o1 = rp.ModelBank([spec]).fit_predict(df1).unnest("k")
+        y = df0["y"].to_numpy()
+        mean_rmse = float(np.sqrt(np.mean((y[-100:] - np.mean(y[:-100])) ** 2)))
+        rmse0 = float(np.sqrt(np.mean(o0["resid_y"].tail(100).to_numpy() ** 2)))
+        assert rmse0 < 0.35 * mean_rmse, (rmse0, mean_rmse)
+        assert _first_served_row(o0) == _first_served_row(o1)
+        assert o0["n_atoms"].to_list() == o1["n_atoms"].to_list()
+        p0 = o0["pred_y"].drop_nulls().to_numpy()
+        p1 = o1["pred_y"].drop_nulls().to_numpy()
+        assert np.max(np.abs(p0 - p1)) < 1e-8
+
+    def test_poly_kernel_scale_invariance(self) -> None:
+        n = 250
+        feats = ["x0", "x1"]
+        outs = []
+        for scales in [(1.0, 1.0), (1e-3, 1e3)]:
+            df = _friedman_scaled(n, scales, seed=91)
+            spec = rp.spec.krls(
+                "k",
+                targets=["y"],
+                features=feats,
+                kernel="poly",
+                degree=2,
+                coef0=1.0,
+                ridge=0.2,
+                window_rows=20,
+                emit_n_atoms=True,
+            )
+            outs.append(rp.ModelBank([spec]).fit_predict(df).unnest("k"))
+        assert _first_served_row(outs[0]) == _first_served_row(outs[1])
+        assert outs[0]["n_atoms"].to_list() == outs[1]["n_atoms"].to_list()
+        p0 = outs[0]["pred_y"].drop_nulls().to_numpy()
+        p1 = outs[1]["pred_y"].drop_nulls().to_numpy()
+        assert np.max(np.abs(p0 - p1)) < 1e-9
+
+
+class TestKrlsScaleFreezeCondition:
+    def test_gaussian_heavy_tailed_and_precision_freeze_timing(self) -> None:
+        """Gaussian freezes near n_kish ~ 32, kurtosis ~ 9 waits far longer
+        (~128), and ``scale_precision=0.125`` waits ~4x longer than ``0.25``."""
+        gauss_025: list[int] = []
+        gauss_0125: list[int] = []
+        heavy_025: list[int] = []
+        for seed in range(25):
+            rng = np.random.default_rng(300 + seed)
+            n = 800
+            xg = rng.standard_normal(n)
+            # Symmetric two-scale sequence with exact kurtosis 9.00
+            # (5% at +/- 3.08, 95% at +/- 0.5 => E[X^2]=0.7118, E[X^4]=4.5590, kappa=9.00).
+            xh = np.where((np.arange(n) + seed) % 20 == 0, 3.08, 0.5) * rng.choice([-1.0, 1.0], n)
+            yg = np.sin(xg)
+            yh = np.sin(xh)
+
+            df_g = pl.DataFrame({"x0": xg, "y": yg})
+            df_h = pl.DataFrame({"x0": xh, "y": yh})
+
+            out_g25 = (
+                rp.ModelBank(
+                    [
+                        rp.spec.krls(
+                            "k",
+                            targets=["y"],
+                            features=["x0"],
+                            scale_precision=0.25,
+                            emit_n_atoms=True,
+                        )
+                    ]
+                )
+                .fit_predict(df_g)
+                .unnest("k")
+            )
+            out_g125 = (
+                rp.ModelBank(
+                    [
+                        rp.spec.krls(
+                            "k",
+                            targets=["y"],
+                            features=["x0"],
+                            scale_precision=0.125,
+                            emit_n_atoms=True,
+                        )
+                    ]
+                )
+                .fit_predict(df_g)
+                .unnest("k")
+            )
+            out_h25 = (
+                rp.ModelBank(
+                    [
+                        rp.spec.krls(
+                            "k",
+                            targets=["y"],
+                            features=["x0"],
+                            scale_precision=0.25,
+                            emit_n_atoms=True,
+                        )
+                    ]
+                )
+                .fit_predict(df_h)
+                .unnest("k")
+            )
+
+            f_g25 = _first_served_row(out_g25)
+            f_g125 = _first_served_row(out_g125)
+            f_h25 = _first_served_row(out_h25)
+            assert f_g25 is not None and f_g125 is not None and f_h25 is not None
+
+            # Every row before freeze admits 0 atoms and withholds `not_identified`.
+            assert all(a == 0 for a in out_g25["n_atoms"].to_list()[:f_g25])
+            assert all(
+                r == "not_identified"
+                for r in out_g25["withheld_reason"].cast(pl.String).to_list()[:f_g25]
+            )
+            assert out_g25["n_atoms"][f_g25] == 1
+
+            gauss_025.append(f_g25)
+            gauss_0125.append(f_g125)
+            heavy_025.append(f_h25)
+
+        med_g25 = float(np.median(gauss_025))
+        med_g125 = float(np.median(gauss_0125))
+        med_h25 = float(np.median(heavy_025))
+        # First served row is one after the freeze row (n_kish ~ 32 => row 31 => served 32).
+        assert 28 <= med_g25 <= 40, med_g25
+        assert 110 <= med_g125 <= 155, med_g125
+        assert 3.2 <= med_g125 / med_g25 <= 4.8, (med_g125, med_g25)
+        assert 95 <= med_h25 <= 165, med_h25
+
+    def test_constant_and_binary_features_handled_cleanly(self) -> None:
+        """Constant feature stays ``not_identified`` with 0 atoms; clean 2-point
+        binary feature does not collapse at row 2 or divide by zero."""
+        n = 100
+        df_const = pl.DataFrame(
+            {"x0": np.full(n, 5.0), "x1": np.linspace(-1.0, 1.0, n), "y": np.zeros(n)}
+        )
+        spec = rp.spec.krls("k", targets=["y"], features=["x0", "x1"], emit_n_atoms=True)
+        out_c = rp.ModelBank([spec]).fit_predict(df_const).unnest("k")
+        assert _first_served_row(out_c) is None
+        assert all(a == 0 for a in out_c["n_atoms"].to_list())
+        assert all(
+            r == "not_identified" for r in out_c["withheld_reason"].cast(pl.String).to_list()
+        )
+
+        # Clean alternating binary feature {0, 1}: b2 = 1.0, must not freeze at row 2.
+        df_bin = pl.DataFrame(
+            {
+                "x0": np.array([float(i % 2) for i in range(n)]),
+                "y": np.array([float(i % 2) for i in range(n)]),
+            }
+        )
+        out_b = (
+            rp.ModelBank([rp.spec.krls("k", targets=["y"], features=["x0"], emit_n_atoms=True)])
+            .fit_predict(df_bin)
+            .unnest("k")
+        )
+        first_b = _first_served_row(out_b)
+        assert first_b is not None and first_b >= 10, first_b
+        assert np.all(np.isfinite(out_b["pred_y"].slice(first_b).to_numpy()))
+
+
+class TestKrlsStandardizedOracle:
+    @pytest.mark.parametrize("kernel", ["rbf", "laplacian", "poly"])
+    def test_window_matches_sklearn_kernel_ridge_on_frozen_standardized_columns(
+        self, kernel: str
+    ) -> None:
+        """In sliding-window mode with unset ``gamma``, predictions after the
+        scale freeze match ``sklearn.kernel_ridge.KernelRidge(gamma=1/k)`` on
+        the columns divided by the frozen standard deviations."""
+        scales = (1e-3, 1.0, 1e3)
+        df = _friedman_scaled(90, scales, seed=404)
+        rng = np.random.default_rng(405)
+        w = rng.uniform(0.4, 2.0, df.height)
+        df = df.with_columns(pl.Series("w", w))
+        win = 15
+        ridge = 0.25
+        kw: dict[str, Any] = {"degree": 2, "coef0": 1.0} if kernel == "poly" else {}
+        spec = rp.spec.krls(
+            "k",
+            targets=["y"],
+            features=["x0", "x1", "x2"],
+            kernel=kernel,
+            ridge=ridge,
+            window_rows=win,
+            fit_intercept=False,
+            emit_n_atoms=True,
+            weight="w",
+            **kw,
+        )
+        out = rp.ModelBank([spec]).fit_predict(df).unnest("k")
+        first = _first_served_row(out)
+        assert first is not None and first >= 20, first
+        # Freeze occurred on row `freeze = first - 1` (using rows `0..=freeze`).
+        freeze = first - 1
+        assert out["n_atoms"][freeze] == 0
+        assert out["n_atoms"][first] == 1
+
+        x = df.select(["x0", "x1", "x2"]).to_numpy()
+        y = df["y"].to_numpy()
+        # Weighted variance over rows 0..=freeze (same rows that froze the scales).
+        wf = w[: freeze + 1]
+        xf = x[: freeze + 1]
+        mu = np.sum(xf * wf[:, None], axis=0) / np.sum(wf)
+        var = np.sum(((xf - mu) ** 2) * wf[:, None], axis=0) / np.sum(wf)
+        xs = x / np.sqrt(var)
+
+        worst = 0.0
+        for i in range(first, df.height):
+            lo = max(freeze, i - win)
+            assert out["n_atoms"][i] == i - lo
+            kr_kw: dict[str, Any] = {"alpha": ridge, "kernel": kernel, "gamma": 1.0 / 3.0}
+            if kernel == "poly":
+                kr_kw.update(kw)
+            kr = KernelRidge(**kr_kw).fit(xs[lo:i], y[lo:i], sample_weight=w[lo:i])
+            want = float(kr.predict(xs[i : i + 1])[0])
+            got = float(out["pred_y"][i])
+            worst = max(worst, abs(got - want) / (1.0 + abs(want)))
+        assert worst < 1e-10, (kernel, worst)
+
+
+class TestKrlsScaleContractsAndRefusals:
+    @pytest.mark.parametrize(
+        "kw",
+        [
+            {"max_atoms": 25, "emit_n_atoms": True},
+            {"kernel": "laplacian", "max_atoms": 25, "half_life": 15.0, "emit_n_atoms": True},
+            {"window_rows": 15, "emit_n_atoms": True},
+            {"window_size": 20.0, "closed": "both", "emit_n_atoms": True},
+        ],
+        ids=["ald", "ald_decayed", "window_rows", "window_clock"],
+    )
+    def test_chunk_invariance_save_load_both_sides_and_zero_weight(
+        self, kw: dict[str, Any]
+    ) -> None:
+        df = _friedman_scaled(120, (1e-3, 1e3), seed=505)
+        w = np.ones(df.height, dtype=float)
+        w[[0, 5, 15, 31, 32, 60, 119]] = 0.0
+        df = df.with_columns(pl.Series("w", w))
+        spec = rp.spec.krls(
+            "k",
+            targets=["y"],
+            features=["x0", "x1"],
+            clock="t",
+            gap_cap=50.0,
+            weight="w",
+            **kw,
+        )
+        whole = rp.ModelBank([spec]).fit_predict(df)
+        u = whole.unnest("k")
+        first = _first_served_row(u)
+        assert first is not None and first > 20, first
+
+        # Chunk invariance straddling the freeze boundary.
+        bank_c = rp.ModelBank([spec])
+        parts = [bank_c.fit_predict(df.slice(i, 7)) for i in range(0, df.height, 7)]
+        assert pl.concat(parts).equals(whole, null_equal=True)
+
+        # Save/load BEFORE freeze and AFTER freeze both continue to the bit.
+        for split in (15, first + 15):
+            b1 = rp.ModelBank([spec])
+            b1.fit_predict(df.head(split))
+            b2 = rp.ModelBank.load_bytes(b1.save_bytes(), specs=[spec])
+            tail = df.tail(df.height - split)
+            assert b1.fit_predict(tail).equals(b2.fit_predict(tail), null_equal=True)
+
+        # Zero-weight rows do not move scale moments or freeze row.
+        pos = df.filter(pl.col("w") > 0)
+        out_pos = rp.ModelBank([spec]).fit_predict(pos)
+        assert whole.filter(pl.col("w") > 0).equals(out_pos, null_equal=True)
+
+    def test_scale_precision_refusals(self) -> None:
+        base: dict[str, Any] = {"targets": ["y"], "features": ["x0", "x1"]}
+        for bad in (0.0, -0.25, float("inf"), float("-inf"), float("nan")):
+            with pytest.raises(ValueError, match="scale_precision"):
+                rp.spec.krls("m", **base, scale_precision=bad)
+        for bad_bool in (True, False):
+            with pytest.raises((TypeError, ValueError), match="scale_precision"):
+                rp.spec.krls("m", **base, scale_precision=bad_bool)  # type: ignore[arg-type]
+        with pytest.raises(ValueError, match="scale_precision"):
+            rp.spec.krls("m", **base, gamma=0.5, scale_precision=0.25)
+        with pytest.raises(ValueError, match="scale_precision"):
+            rp.spec.krls("m", **base, kernel="linear", scale_precision=0.25)
+
+    def test_pinned_default_spelled_out_and_moved(self) -> None:
+        df = _friedman_scaled(80, (1e-2, 1e2), seed=606)
+        plain = rp.spec.krls("k", targets=["y"], features=["x0", "x1"], max_atoms=20)
+        spelled = rp.spec.krls(
+            "k", targets=["y"], features=["x0", "x1"], max_atoms=20, scale_precision=0.25
+        )
+        other_p = rp.spec.krls(
+            "k", targets=["y"], features=["x0", "x1"], max_atoms=20, scale_precision=0.125
+        )
+        other_g = rp.spec.krls("k", targets=["y"], features=["x0", "x1"], max_atoms=20, gamma=0.5)
+        b = rp.ModelBank([plain])
+        b.fit_predict(df.head(50))
+        saved = b.save_bytes()
+        went_on = b.fit_predict(df.tail(30))
+
+        loaded = rp.ModelBank.load_bytes(saved, specs=[spelled])
+        assert loaded.fit_predict(df.tail(30)).equals(went_on, null_equal=True)
+        with pytest.raises(ValueError, match="scale_precision"):
+            rp.ModelBank.load_bytes(saved, specs=[other_p])
+        with pytest.raises(ValueError, match="gamma"):
+            rp.ModelBank.load_bytes(saved, specs=[other_g])
+
+    def test_explicit_gamma_is_bit_identical_to_released_behavior(self) -> None:
+        """Explicit ``gamma`` (and ``kernel="linear"``) keeps absolute feature
+        coordinates and stays bit-identical across every kernel."""
+        df = _friedman_scaled(120, (1.0, 1.0, 1.0), seed=77)
+        feats = ["x0", "x1", "x2"]
+        expected = [
+            ("rbf", {"gamma": 1.0 / 3.0}, "cc1e895014fdf242"),
+            ("laplacian", {"gamma": 1.0 / 3.0}, "aa89fc07d70a88c0"),
+            ("poly", {"gamma": 1.0 / 3.0, "degree": 2, "coef0": 1.0}, "641fd73a40889a2e"),
+            ("linear", {}, "5f94e44fc0fbd7e7"),
+        ]
+        for kernel, extra, digest in expected:
+            spec = rp.spec.krls(
+                "k",
+                targets=["y"],
+                features=feats,
+                kernel=kernel,
+                ridge=0.25,
+                max_atoms=30,
+                **extra,
+            )
+            out = rp.ModelBank([spec]).fit_predict(df).unnest("k")
+            arr = np.asarray(
+                [float("nan") if v is None else v for v in out["pred_y"].to_list()],
+                dtype="<f8",
+            )
+            got = hashlib.sha256(arr.tobytes()).hexdigest()[:16]
+            assert got == digest, (kernel, got, digest)

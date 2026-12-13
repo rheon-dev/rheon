@@ -358,6 +358,7 @@ _SKIPPED_WHEN_ABSENT: dict[str, frozenset[str]] = {
         {
             "kernel",
             "gamma",
+            "scale_precision",
             "degree",
             "coef0",
             "ridge",

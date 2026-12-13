@@ -274,8 +274,23 @@ fn cases() -> Vec<Case> {
         },
         Case {
             base: r#"{"name": "k", "model": {"type": "krls", "max_atoms": 20}, "targets": ["y"], "features": ["x0", "x1"]}"#,
-            spelled: (r#""max_atoms": 20}"#, r#""max_atoms": 20, "gamma": 0.5}"#),
-            other: (r#""max_atoms": 20}"#, r#""max_atoms": 20, "gamma": 0.25}"#),
+            spelled: (
+                r#""max_atoms": 20}"#,
+                r#""max_atoms": 20, "scale_precision": 0.25}"#,
+            ),
+            other: (
+                r#""max_atoms": 20}"#,
+                r#""max_atoms": 20, "scale_precision": 0.125}"#,
+            ),
+            key: "scale_precision",
+        },
+        Case {
+            base: r#"{"name": "k", "model": {"type": "krls", "max_atoms": 20}, "targets": ["y"], "features": ["x0", "x1"]}"#,
+            spelled: (
+                r#""max_atoms": 20}"#,
+                r#""max_atoms": 20, "scale_precision": 0.25}"#,
+            ),
+            other: (r#""max_atoms": 20}"#, r#""max_atoms": 20, "gamma": 0.5}"#),
             key: "gamma",
         },
         Case {
@@ -621,6 +636,53 @@ fn schema_73_sgd_and_ftrl_keep_released_defaults_on_load() {
     assert!(
         !same(&fresh_ftrl, &fwent_210),
         "fresh ftrl should use l2=0.0/standardize=true, not 2.1.0 defaults"
+    );
+
+    // 3. KRLS with unset gamma keeps 2.1.0's absolute 1/k on load, while a fresh
+    // bank uses automatic per-feature standardized scaling (`scale_precision=0.25`).
+    let krls_unset = spec(
+        r#"{"name": "k", "model": {"type": "krls", "max_atoms": 20}, "targets": ["y"], "features": ["x0", "x1"], "group": "g"}"#,
+    );
+    let krls_210 = spec(
+        r#"{"name": "k", "model": {"type": "krls", "max_atoms": 20, "gamma": 0.5}, "targets": ["y"], "features": ["x0", "x1"], "group": "g"}"#,
+    );
+    let (kbytes_210, kwent_210) = saved(&[krls_210]);
+    let old_krls = {
+        let mut v = rmpv::decode::read_value(&mut &as_schema_73(&kbytes_210)[..]).unwrap();
+        let rmpv::Value::Map(m) = &mut v else {
+            panic!()
+        };
+        for (k, val) in m.iter_mut() {
+            if k.as_str() == Some("specs") {
+                let rmpv::Value::Array(all) = val else {
+                    panic!()
+                };
+                let rmpv::Value::Map(sm) = &mut all[0] else {
+                    panic!()
+                };
+                for (sk, sv) in sm.iter_mut() {
+                    if sk.as_str() == Some("model") {
+                        let rmpv::Value::Map(mm) = sv else { panic!() };
+                        mm.retain(|(mk, _)| mk.as_str() != Some("gamma"));
+                    }
+                }
+            }
+        }
+        let mut out = Vec::new();
+        rmpv::encode::write_value(&mut out, &v).unwrap();
+        crate::reseal(&out)
+    };
+    let mut loaded_krls =
+        Bank::load_bytes(&old_krls, Some(std::slice::from_ref(&krls_unset))).unwrap();
+    let resumed_krls = fit(&mut loaded_krls, &rows(SAVED_AT, MORE));
+    assert!(
+        same(&resumed_krls, &kwent_210),
+        "schema-73 krls moved off 2.1.0 absolute gamma=1/k pin"
+    );
+    let (_, fresh_krls) = saved(&[krls_unset]);
+    assert!(
+        !same(&fresh_krls, &kwent_210),
+        "fresh krls should use per-feature standardized scaling, not 2.1.0 absolute gamma"
     );
 }
 

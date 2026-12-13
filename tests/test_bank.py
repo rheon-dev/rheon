@@ -318,7 +318,7 @@ class TestPerTargetMinPeriods:
             "isotonic": lambda: rp.spec.isotonic(
                 "m", features=["x0"], out_of_bounds="clip", **common
             ),
-            "krls": lambda: rp.spec.krls("m", features=["x0"], max_atoms=25, **common),
+            "krls": lambda: rp.spec.krls("m", features=["x0"], gamma=1.0, max_atoms=25, **common),
             "hoeffding_tree_regressor": lambda: rp.spec.hoeffding_tree_regressor(
                 "m",
                 features=["x0"],

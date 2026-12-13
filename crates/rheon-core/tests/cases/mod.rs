@@ -18,6 +18,7 @@ mod bandit;
 #[path = "../garch_series/mod.rs"]
 mod garch_series;
 mod hst_learned;
+mod krls_scale;
 mod tree_local_conformal;
 mod tree_nb_prior;
 
@@ -6129,6 +6130,8 @@ pub fn all() -> Vec<Case> {
             Targets::Linear(2),
             60
         ),
+        krls_scale::warming(),
+        krls_scale::frozen(),
         // Saved two rows in: rings still filling, no fit yet.
         case!(
             "ar_filling",
@@ -7507,6 +7510,7 @@ fn krls_cfg() -> KrlsCfg {
         fit_intercept: true,
         kernel: KernelKind::Rbf,
         gamma: None,
+        scale_precision: None,
         degree: None,
         coef0: None,
         ridge: 0.5,
