@@ -183,7 +183,7 @@ pub fn positive_definite(m: &[f64], p: usize, work: &mut Vec<f64>) -> bool {
 /// 1`, where the discriminant is negative, the width at its top is read,
 /// `1 + (3M − 2κ) / 2`.
 pub fn invert_ratio(f_hat: f64, m: f64, kappa: f64) -> f64 {
-    if !(f_hat > 1.0) || !(m > 0.0 && m.is_finite()) {
+    if f_hat.partial_cmp(&1.0) != Some(std::cmp::Ordering::Greater) || !(m.is_finite() && m > 0.0) {
         return f_hat;
     }
     let a = 3.0 * m - 2.0 * kappa;

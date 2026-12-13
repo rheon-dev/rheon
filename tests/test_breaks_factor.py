@@ -303,9 +303,7 @@ def clock_size(
     n = int(26 * h) + 200
     p, v = _clock_streams(rng, s, n, float(true))
     w = rng.uniform(0.5, 1.5, n)
-    out = _read(
-        v, float(h), clock=p, embargo=float(declared), weights=w, hac_kernel=hac_kernel
-    )
+    out = _read(v, float(h), clock=p, embargo=float(declared), weights=w, hac_kernel=hac_kernel)
     rows = slice(int(24 * h), n)
     size, null = _size(out["cusum"], rows)
     wd = out["break_wald"][:, rows]

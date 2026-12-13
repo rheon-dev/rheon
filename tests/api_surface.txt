@@ -98,6 +98,7 @@
   horizon_rows = None
   horizon_span = None
   robust_se_span = None
+  hac_kernel = None
   emit_tails = False
   tails_half_life = None
   emit_influence = False
@@ -4256,6 +4257,7 @@
   spec.drift_action: flag, reset
   spec.drift_kind: adwin, cusum, ddm, eddm, kswin, page_hinkley
   spec.group_close: monotone, session
+  spec.hac_kernel: bartlett, trapezoid, truncated
   spec.held_overflow: drop_oldest, refuse
   spec.on_step_back: error, skip
   spec.robust_se_types: cluster, hc0, hc2
@@ -4454,6 +4456,7 @@
     gap_cap
     group
     group_close
+    hac_kernel
     half_life
     held_overflow
     horizon_rows

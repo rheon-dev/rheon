@@ -34,6 +34,71 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Changed
 
+- **Under a declared horizon every long-run variance reads the overlap
+  whole** (review 2026-12-11, HSP-04 with FAC-01, LIN-03 and HSP-08; the
+  user, 2026-12-12). A target `h` ahead overlaps its neighbours for `h`
+  rows and no further; Bartlett's triangle at `2h` lags shrinks every lag
+  inside that and reads the overlap's part about a sixth short however long
+  the stream, so a 5% test rejected 6% to 8% of quiet rows. The new
+  `hac_kernel` keyword sets the window: `"truncated"` (the default, every
+  lag below the horizon at 1 and none from it on), `"bartlett"` (2.1.0's)
+  or `"trapezoid"`; any other name is refused, and so is the keyword where
+  no horizon is read. The truncated window can read a variance that is not
+  positive definite, so Bartlett's at `2h` stays the floor: each
+  coefficient's `se_coef_hac` is the larger of the two, the calibration's,
+  Breusch and Pagan's and RESET's Wald forms read Bartlett's variance where
+  the window's is not positive definite, and the breaks' factor is
+  Bartlett's ratio inverted onto the window in closed form. Lags or a span
+  the spec writes (`robust_se_lags`, `robust_se_span`) stay Bartlett's. On
+  800 streams of a 10-row look-ahead target against an AR(0.98) feature,
+  the slope's `|t| > 1.96` read 5.1% (6.4% under Bartlett's) and
+  `calibration_wald` 3.8% (6.5%); on the breaks' overlap cells
+  `|cusum| > 1.96` held 4.5% to 5.0% (4.6% to 6.9%). A spec saved without
+  the keyword keeps 2.1.0's Bartlett (`pinned`), so a saved bank's outputs
+  do not move through it. `break_wald` still scales every coefficient by
+  the residuals' one factor, so it is conservative for a slope whose feature
+  has little memory: the guide and the builder say so. *State*: schema 74;
+  rule 5's exception NN. Moves: `*.se_coef_hac`, `*.calibration_wald_*`,
+  `*.breusch_pagan_*`, `*.ramsey_reset_*`, `*.cusum_*`,
+  `*.cusum_sq_*`, `*.break_wald_*` (under a declared horizon only).
+
+- **A capped gap or a session change no longer empties a long-run
+  variance** (review 2026-12-11, HSP-03). They cut the models' memory,
+  not the overlap: two residuals of a look-ahead target across a weekend
+  share the shocks they shared before it. 2.1.0 emptied the robust
+  sandwich's lags, the calibration's and the specification tests' at each,
+  so on a weekday clock with every weekend capped the slope's test rejected
+  28% where the same stream uncapped rejected 13%. The lags are kept, the
+  pairs on the clock are weighed by the time that passed, and only a reset
+  empties them; the two now agree within Monte-Carlo error. Ljung and Box's
+  lags and ARCH LM's still start over, since each test's null is about the
+  order scored. *State*: rule 5's
+  exception NN: a saved ring on the capped clock moves onto the elapsed
+  clock at its next row, exactly. Moves: `*.se_coef_hac`,
+  `*.calibration_wald_*`, `*.breusch_pagan_*`,
+  `*.ramsey_reset_*`, `*.cusum_*`, `*.cusum_sq_*`, `*.break_wald_*` (after a
+  capped gap or a session change, under a horizon).
+
+- **The robust sandwich's bread is the matrix the fit inverts** (review
+  2026-12-11, LIN-02). `se_coef_*` read `B⁻¹ M B⁻¹` with `B` the rows' Gram
+  alone, the spread of an unpenalized fit, beside coefficients a ridge or
+  prior had shrunk: 1.3 to 13 times their spread at ridges of 0.03 to 3,
+  and no error at all where `B` alone does not factor (a duplicated
+  column). It is now `(B + P)⁻¹ M (B + P)⁻¹`, `P` at the sandwich's own
+  weight `W`: `ewridge`'s ridge times `W` on the slopes about their means
+  (times each feature's variance under `standardize`; as given on every
+  coefficient under `ridge_scale="sum"`) and its `prior_weight`; `rls`'s
+  `delta` times every decay since its first row; `huber` and `quantile` the
+  same beside their own breads. Held against statsmodels' sandwich at
+  scikit-learn's `Ridge(alpha=ridge · W)` coefficients. At the default
+  ridge of 1e-6 the errors move in the sixth significant figure. *State*:
+  schema 74 (`rls`'s `faded`, a sandwich's own weight where its bread's
+  first entry is not it); rule 5's exception NN: a saved least-squares
+  sandwich with an intercept takes the penalty from the load, a saved
+  `rls`, `huber` or through-the-origin one keeps reading none. Moves:
+  `ewridge.se_coef_*`, `rls.se_coef_*`, `huber.se_coef_*`,
+  `quantile.se_coef_*`.
+
 - **A saved bank keeps the defaults it was built under** (review
   2026-12-11, BANK-04; the user, 2026-12-12). A setting a spec leaves out
   takes a default chosen in the library. A saved spec held only what its
@@ -3209,6 +3274,25 @@ functions or window operators, outside the `Moves:` grammar.
   refit).
 
 ### Performance
+
+- **The window under a horizon reads a second sandwich, and the bread
+  its penalty** (review 2026-12-11, HSP-04 and LIN-02). Timed on arm64,
+  base and branch dev wheels alternated A-B-B-A, medians of 12 runs of
+  200,000 rows (`ewridge`, 5 features, `half_life=200`, `coef_every=0`, so
+  every row reads its errors; 1-minute load 5.6 to 8.4): with no
+  diagnostic 348 -> 344 ns a row (the row plan's 32 more bytes a row cost
+  nothing measurable); `emit_robust_se` with no lags 946 -> 1,024 (+8%, the
+  penalty asked of the model and added to the bread each read), with
+  `robust_se_lags=6` 1,703 -> 1,823 (+7%), under `horizon_rows=3` 1,686 ->
+  2,363 (+40%; 1,790, +6%, under `hac_kernel="bartlett"`): the window's
+  covariance read beside Bartlett's floor, a second solve of the sandwich
+  each row it is read; and calibration, specification tests and breaks
+  under the same horizon 5,220 -> 5,525 (+6%). A spec that reads its errors
+  on fewer rows (`coef_every`) pays the read on those rows alone. The
+  breaks' per-coefficient factor, one channel a tested feature, was
+  measured and left out: its fold and reads cost 28 to 732 ns a row (1 to
+  20 features, 4 to 40 lags), 2.4% to 3.9% of a bank row at up to 10 lags
+  and 5.1% to 5.9% at 40.
 
 - **The tree ensembles' calibration costs 0.18 to 0.24 us a row** on arm64
   (10 E1 streams of 2,000 rows a wrapper, ten trees, two classes, A-B-B-A

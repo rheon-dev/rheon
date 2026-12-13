@@ -219,9 +219,7 @@ def _rates(h: int, streams: int, n: int, kernel: str | None, cap: float, seed: i
     each Wald test past chi2's 5% point."""
     from scipy import stats
 
-    frames = [
-        _weekdays(n, h, seed + s).with_columns(pl.lit(s).alias("g")) for s in range(streams)
-    ]
+    frames = [_weekdays(n, h, seed + s).with_columns(pl.lit(s).alias("g")) for s in range(streams)]
     df = pl.concat(frames)
     kw = dict(
         targets=["y"],

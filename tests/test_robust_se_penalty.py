@@ -102,9 +102,7 @@ def test_the_mean_ridge_is_ridge_times_the_breads_weight_on_the_slopes(ridge, ha
 def test_standardize_penalizes_each_slope_at_its_variance():
     ridge, half_life = 0.3, 150.0
     df = _rows(900, 1212)
-    out = _run(
-        rp.spec.ewridge("m", ridge=ridge, standardize=True, half_life=half_life, **_KW), df
-    )
+    out = _run(rp.spec.ewridge("m", ridge=ridge, standardize=True, half_life=half_life, **_KW), df)
     X = sm.add_constant(df.select("x0", "x1").to_numpy())
     om = _omega(df["w"].to_numpy(), half_life)
     W = om.sum()
@@ -129,9 +127,7 @@ def test_through_the_origin_the_weight_is_the_sandwichs_own():
     X = df.select("x0", "x1").to_numpy()
     om = _omega(df["w"].to_numpy(), half_life)
     W = om.sum()
-    fit = Ridge(alpha=ridge * W, fit_intercept=False).fit(
-        X, df["y"].to_numpy(), sample_weight=om
-    )
+    fit = Ridge(alpha=ridge * W, fit_intercept=False).fit(X, df["y"].to_numpy(), sample_weight=om)
     np.testing.assert_allclose(_last(out["coef"]), fit.coef_, rtol=1e-7)
     want = _sandwich(X, out["resid_y"].to_numpy(), om, _ready(out), ridge * W * np.eye(2))
     np.testing.assert_allclose(_last(out["se_coef_hc0"]), want, rtol=1e-8)
@@ -200,9 +196,7 @@ def test_huber_reads_the_ridge_beside_its_own_bread():
     ridge = 0.3
     df = _rows(900, 1217)
     out = _run(
-        rp.spec.huber(
-            "m", ridge=ridge, huber_delta=float("inf"), half_life=float("inf"), **_KW
-        ),
+        rp.spec.huber("m", ridge=ridge, huber_delta=float("inf"), half_life=float("inf"), **_KW),
         df,
     )
     X = sm.add_constant(df.select("x0", "x1").to_numpy())

@@ -898,6 +898,13 @@ ENUM_PROBES: list[
         {"session": {"session_gap": None}},
     ),
     (
+        "spec.hac_kernel",
+        "ewridge",
+        {"horizon_rows": 3, "emit_robust_se": True},
+        "hac_kernel",
+        "word",
+    ),
+    (
         "spec.held_overflow",
         "ewridge",
         {"clock": "t", "gap_cap": 10.0, "label_clock": "avail", "max_held_rows": 5},
