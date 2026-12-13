@@ -2122,11 +2122,12 @@ fn ftrl_at_a_level_of_either_sign_is_the_others_mirror() {
     }
 }
 
-/// The number the README, the builder and `ftrl.rs` give for a feature
-/// `ftrl` does not centre (docs/PLAN.md task 215): the squared loss's error
-/// over the rows after the stop, with the stream's third feature at a
-/// level `L`, is `0.0183 L` to 2% at either sign of 1e3 and at 1e8 (18.27,
-/// 18.26 and 1.830e6 measured), against 0.75 at 0.5 (0.755).
+/// The number `ftrl.rs` gives for a feature `ftrl(standardize = false)` does
+/// not centre (docs/PLAN.md task 215; updated for GLM-01's aged prior, `n <-
+/// lam²·n`, and unpenalized intercept): the squared loss's error over the rows
+/// after the stop, with the stream's third feature at a level `L`, is
+/// `0.01294 L` to 2% at either sign of 1e3 and at 1e8 (12.94, 12.93 and
+/// 1.294e6 measured), against 0.23 at 0.5 (0.232).
 #[test]
 fn ftrl_does_not_centre_a_feature_at_a_level() {
     let error = |level: f64| {
@@ -2140,11 +2141,11 @@ fn ftrl_does_not_centre_a_feature_at_a_level() {
         rmse_from(&pred, &rows, MOVING)
     };
     let at_half = error(0.5);
-    assert!((at_half - 0.75).abs() <= 0.02, "at 0.5: {at_half}");
+    assert!((at_half - 0.232).abs() <= 0.02, "at 0.5: {at_half}");
     for level in [1e3, -1e3, 1e8] {
         let ratio = error(level) / f64::abs(level);
         assert!(
-            (ratio / 0.0183 - 1.0).abs() <= 0.02,
+            (ratio / 0.01294 - 1.0).abs() <= 0.02,
             "at {level}: the error is {ratio:.5} of the level"
         );
     }

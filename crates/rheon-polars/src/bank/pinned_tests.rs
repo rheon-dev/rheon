@@ -217,9 +217,18 @@ fn cases() -> Vec<Case> {
         },
         Case {
             base: r#"{"name": "f", "model": {"type": "ftrl"}, "targets": ["yb"], "features": ["x0", "x1"], "half_life": 40.0}"#,
-            spelled: (r#""ftrl"}"#, r#""ftrl", "l2": 1.0, "standardize": false}"#),
+            spelled: (r#""ftrl"}"#, r#""ftrl", "l2": 0.0, "standardize": true}"#),
             other: (r#""ftrl"}"#, r#""ftrl", "l2": 0.5}"#),
             key: "l2",
+        },
+        Case {
+            base: r#"{"name": "s", "model": {"type": "sgd"}, "targets": ["y"], "features": ["x0", "x1"], "half_life": 40.0}"#,
+            spelled: (
+                r#""sgd"}"#,
+                r#""sgd", "schedule": "inv_scaling", "learning_rate": 1.0, "power": 1.0}"#,
+            ),
+            other: (r#""sgd"}"#, r#""sgd", "schedule": "constant"}"#),
+            key: "schedule",
         },
         Case {
             base: r#"{"name": "k", "model": {"type": "krls", "max_atoms": 20}, "targets": ["y"], "features": ["x0", "x1"]}"#,
@@ -389,5 +398,110 @@ fn a_state_saved_before_its_specs_held_defaults_goes_on_under_2_1_0s() {
     assert_eq!(
         resaved, bytes,
         "it re-saves as the current file of the same bank"
+    );
+}
+
+/// Review 2026-12-11 (GLM-01, GLM-03): schema-73 `sgd` and `ftrl` files
+/// saved with unset defaults take 2.1.0's defaults (`schedule="constant"`,
+/// `learning_rate=0.01` for `sgd`; `l2=1.0`, `standardize=false` for `ftrl`)
+/// on load, while a fresh bank of the same spec takes the new defaults.
+#[test]
+fn schema_73_sgd_and_ftrl_keep_released_defaults_on_load() {
+    // 1. SGD with finite half-life and unset schedule/learning_rate.
+    let sgd_unset = spec(
+        r#"{"name": "s", "model": {"type": "sgd"}, "targets": ["y"], "features": ["x0", "x1"], "half_life": 40.0, "group": "g"}"#,
+    );
+    let sgd_210 = spec(
+        r#"{"name": "s", "model": {"type": "sgd", "schedule": "constant", "learning_rate": 0.01}, "targets": ["y"], "features": ["x0", "x1"], "half_life": 40.0, "group": "g"}"#,
+    );
+    let (bytes_210, went_on_210) = saved(&[sgd_210]);
+    // Strip pins & set version=73, and drop explicit `schedule`/`learning_rate`
+    // from the saved spec so it looks like a 2.1.0 file that left them unset.
+    let old_sgd = {
+        let mut v = rmpv::decode::read_value(&mut &as_schema_73(&bytes_210)[..]).unwrap();
+        let rmpv::Value::Map(m) = &mut v else {
+            panic!()
+        };
+        for (k, val) in m.iter_mut() {
+            if k.as_str() == Some("specs") {
+                let rmpv::Value::Array(all) = val else {
+                    panic!()
+                };
+                let rmpv::Value::Map(sm) = &mut all[0] else {
+                    panic!()
+                };
+                for (sk, sv) in sm.iter_mut() {
+                    if sk.as_str() == Some("model") {
+                        let rmpv::Value::Map(mm) = sv else { panic!() };
+                        mm.retain(|(mk, _)| {
+                            !matches!(mk.as_str(), Some("schedule") | Some("learning_rate"))
+                        });
+                    }
+                }
+            }
+        }
+        let mut out = Vec::new();
+        rmpv::encode::write_value(&mut out, &v).unwrap();
+        crate::reseal(&out)
+    };
+    let mut loaded_sgd =
+        Bank::load_bytes(&old_sgd, Some(std::slice::from_ref(&sgd_unset))).unwrap();
+    let resumed_sgd = fit(&mut loaded_sgd, &rows(SAVED_AT, MORE));
+    assert!(
+        same(&resumed_sgd, &went_on_210),
+        "schema-73 sgd moved off 2.1.0 defaults"
+    );
+    let (_, fresh_sgd) = saved(&[sgd_unset]);
+    assert!(
+        !same(&fresh_sgd, &went_on_210),
+        "fresh sgd should use decay-matched inv_scaling, not 2.1.0 constant"
+    );
+
+    // 2. FTRL with finite half-life and unset l2/standardize.
+    let ftrl_unset = spec(
+        r#"{"name": "f", "model": {"type": "ftrl"}, "targets": ["yb"], "features": ["x0", "x1"], "half_life": 40.0, "group": "g"}"#,
+    );
+    let ftrl_210 = spec(
+        r#"{"name": "f", "model": {"type": "ftrl", "l2": 1.0, "standardize": false}, "targets": ["yb"], "features": ["x0", "x1"], "half_life": 40.0, "group": "g"}"#,
+    );
+    let (fbytes_210, fwent_210) = saved(&[ftrl_210]);
+    let old_ftrl = {
+        let mut v = rmpv::decode::read_value(&mut &as_schema_73(&fbytes_210)[..]).unwrap();
+        let rmpv::Value::Map(m) = &mut v else {
+            panic!()
+        };
+        for (k, val) in m.iter_mut() {
+            if k.as_str() == Some("specs") {
+                let rmpv::Value::Array(all) = val else {
+                    panic!()
+                };
+                let rmpv::Value::Map(sm) = &mut all[0] else {
+                    panic!()
+                };
+                for (sk, sv) in sm.iter_mut() {
+                    if sk.as_str() == Some("model") {
+                        let rmpv::Value::Map(mm) = sv else { panic!() };
+                        mm.retain(|(mk, _)| {
+                            !matches!(mk.as_str(), Some("l2") | Some("standardize"))
+                        });
+                    }
+                }
+            }
+        }
+        let mut out = Vec::new();
+        rmpv::encode::write_value(&mut out, &v).unwrap();
+        crate::reseal(&out)
+    };
+    let mut loaded_ftrl =
+        Bank::load_bytes(&old_ftrl, Some(std::slice::from_ref(&ftrl_unset))).unwrap();
+    let resumed_ftrl = fit(&mut loaded_ftrl, &rows(SAVED_AT, MORE));
+    assert!(
+        same(&resumed_ftrl, &fwent_210),
+        "schema-73 ftrl moved off 2.1.0 l2=1.0/standardize=false pins"
+    );
+    let (_, fresh_ftrl) = saved(&[ftrl_unset]);
+    assert!(
+        !same(&fresh_ftrl, &fwent_210),
+        "fresh ftrl should use l2=0.0/standardize=true, not 2.1.0 defaults"
     );
 }

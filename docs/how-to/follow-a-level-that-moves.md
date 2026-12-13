@@ -114,7 +114,7 @@ y[10_000:] += 20.0
 pl.DataFrame({"t": np.arange(14_000.0), "x": x, "y": y}).write_parquet("shift.parquet")
 
 # Compare squared loss, Huber rms, and Huber mad with scale half-lives of 500, 100, and 20.
-common = dict(targets=["y"], features=["x"], clock="t", gap_cap=10.0, half_life=500.0)
+common = dict(targets=["y"], features=["x"], clock="t", gap_cap=10.0, half_life=500.0, learning_rate=0.01)
 specs = [rp.spec.sgd("squared", loss="squared", **common),
          rp.spec.sgd("rms", loss="huber", huber_scale="rms", **common),
          rp.spec.sgd("mad", loss="huber", **common),                                  # default scale half-life = 500

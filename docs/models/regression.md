@@ -30,7 +30,7 @@ Several parameters are shared across regression models:
 | `solve_every`, `max_rows_between_solves` | `ewridge`, `lasso`, `huber`, `quantile`; `expectile` and `glm`, which solve on every row by default (`glm` refuses a schedule under the inverse and power links) | [`ewridge`](#ewridge--exponentially-weighted-ridge-regression) |
 | `target_gaps` | `ewridge`, `lasso` | [`ewridge`'s docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ewridge) |
 | `window_size` | `ewridge`, `lasso`, `expectile`, `isotonic` | [A hard window](../MODELS.md#a-hard-window) and [Forget rows past a window](../how-to/forget-rows-past-a-window.md) |
-| `standardize` | `ewridge`, `huber`, `quantile`, and `ftrl` (off by default); `kalman`, `sgd`, `pa`, `expectile`, and `glm` (on by default). `lasso` always standardizes. On a ridge, `True` measures each slope's penalty in its feature's spread about its mean and `False` in raw units. `glm` also takes `None`, its first release's penalty: each feature's mean square about 0, free of scale but not of level. `rls` refuses `standardize`, since its prior (`delta`, `coef_prior`) is in the features' own units | [`ewridge`](#ewridge--exponentially-weighted-ridge-regression), [`kalman`](#kalman--random-walk-β-dynamic-linear-model), and [`ftrl`](#ftrl--online-logistic-regression) |
+| `standardize` | `ewridge`, `huber`, and `quantile` (off by default); `kalman`, `sgd`, `pa`, `ftrl`, `expectile`, and `glm` (on by default). `lasso` always standardizes. On a ridge, `True` measures each slope's penalty in its feature's spread about its mean and `False` in raw units. `glm` also takes `None`, its first release's penalty: each feature's mean square about 0, free of scale but not of level. `rls` refuses `standardize`, since its prior (`delta`, `coef_prior`) is in the features' own units | [`ewridge`](#ewridge--exponentially-weighted-ridge-regression), [`kalman`](#kalman--random-walk-β-dynamic-linear-model), and [`ftrl`](#ftrl--online-logistic-regression) |
 | `coef_min`, `coef_max`, `coef_sum` | `ewridge` (and `rheon.gram.solve`), `sgd`, `pa` | [`ewridge`](#ewridge--exponentially-weighted-ridge-regression) and [`sgd`](#sgd--stochastic-gradient-descent) |
 | `constraints` | `ewridge`, `rls` (and `rheon.gram.solve`) | [`ewridge`](#ewridge--exponentially-weighted-ridge-regression) and [`rls`](#rls--recursive-least-squares) |
 | `weight` | every model (`rls`, `kalman`, `sgd`, `pa`, `ftrl`, and `glm` scale sums or steps rather than weighted means) | [Weights](../how-to/weight-rows.md) |
@@ -759,7 +759,7 @@ Online stochastic gradient descent taking one gradient step per row across six l
 | **Use when** | Wide feature sets require $O(k)$ per-row updates across squared, Huber, quantile, epsilon-insensitive, Poisson, or logistic losses; use [`ewridge`](#ewridge--exponentially-weighted-ridge-regression) for exact $O(k^2)$ fits. |
 | **Inputs & outputs** | `targets`, `features` → `pred_<t>`, `resid_<t>`, `coef`. |
 | **Cost & state** | $O(k)$ per-row gradient step ($O(k \log k)$ with simplex bounds); $O(k)$ state per target. |
-| **Decay & window** | `half_life` decays `weight_sum`, scaler, loss scales, and AdaGrad sums (coefficients stay intact); refuses `window_size`. |
+| **Decay & window** | `half_life` decays `weight_sum`, scaler, loss scales, and AdaGrad sums, and sets the default `inv_scaling` rate `1/(1 + λW)` when neither `schedule` nor `learning_rate` is given (coefficients themselves do not shrink on gaps); refuses `window_size`. |
 | **Warm-up & gates** | Default `min_weight` equals unknowns (`k + fit_intercept`); automatic per-row step cap guards overshoot. |
 
 Use `sgd` when per-row learning must stay `O(k)` for `k` features without solving linear systems. With `loss="poisson"`, it fits count targets in `O(k)` per row (compared to `O(k³)` Newton steps in [`glm`](#glm--generalized-linear-models-poisson-gamma-binomial-tweedie)), and it supports slope bounds and sum constraints (`coef_min`, `coef_max`, `coef_sum`) for problems like portfolio weights. Prefer [`ewridge`](#ewridge--exponentially-weighted-ridge-regression) for exact `O(k²)` ridge regression, [`huber`](#huber--robust-regression) or [`quantile`](#quantile--robust-regression) for moment-based robust or quantile regression, and [`pa`](#pa--passive-aggressive-regression) when you want closed-form steps with no learning rate.
@@ -785,7 +785,7 @@ $$
 
 With `l1 > 0`, `sgd` applies Tsuruoka et al.'s cumulative L1 penalty alongside `l2` (matching scikit-learn's `SGDRegressor(penalty="l1"/"elasticnet")`). With `invariant=True` (squared loss on non-AdaGrad schedules), each row takes Karampatziakis and Langford's importance-weight-invariant step `−expm1(−lr·w·‖z‖²) / ‖z‖²`. With `average=True`, predictions use a decay-weighted Polyak-Ruppert running average of the live iterates.
 
-Because `λ·W` is the pre-row weight decayed to the current clock and `Gᵢ` decays by `λ` identically, an intervening zero-weight row leaves subsequent learning rates unchanged.
+Because `λ·W` is the pre-row weight decayed to the current clock and `Gᵢ` decays by `λ` identically, an intervening zero-weight row leaves subsequent learning rates unchanged. Under a finite `half_life` (or `lam < 1`), omitting both `schedule` and `learning_rate` selects `schedule="inv_scaling"`, `power=1.0`, `learning_rate=1.0`. Its step gain `1 / (1 + λW)` starts at `1 / t` and approaches `1 − λ`, matching the stream's half-life. Without decay (`half_life=inf`), omitting them keeps `schedule="constant"` with `learning_rate=0.01`. Setting `learning_rate` explicitly without `schedule` keeps `schedule="constant"`, and setting `schedule="inv_scaling"` explicitly keeps `learning_rate=0.01` and `power=0.5`. On strongly correlated features under a long half-life, first-order convergence along weak eigenvectors scales as `1 / ((1 − λ)·λ_min)`; prefer [`ewridge`](#ewridge--exponentially-weighted-ridge-regression) when features are strongly correlated.
 
 The unit factor `u` makes gradient clipping and AdaGrad's epsilon scale-invariant. Under `squared` and `huber` losses (whose gradients share target units), `u` equals the target spread `s_y`, and clipping waits until `s_y` is defined. Under the other four losses (whose gradients are signs, counts, or probability errors), `u = 1`.
 
@@ -981,7 +981,7 @@ Online logistic regression (or sparse linear regression) using Follow-The-Regula
 | **Use when** | You fit sparse $0/1$ logistic or high-dimensional linear streams in $O(k)$ per row with exact L1 zeroing; use [`lasso`](#lasso--lasso-path-its-penalty-chosen-as-it-runs) for mean-scale penalties. |
 | **Inputs & outputs** | `targets`, `features` → `pred_<t>`, `resid_<t>`, `coef`. |
 | **Cost & state** | $O(k)$ per-row coordinate update; $O(k)$ per-coordinate running sums per target. |
-| **Decay & window** | `half_life` decays per-coordinate sums `zz`, `n`, `d` (penalties stay fixed); refuses `window_size`. |
+| **Decay & window** | `half_life` decays per-coordinate sums `zz`, `d` (seeded at `beta/alpha`), and `n` (by `λ²`); `l1` and `l2` act on slopes only (default `l2=0`); refuses `window_size`. |
 | **Warm-up & gates** | Default `min_weight` equals unknowns (`k + fit_intercept`); `strict_binary=True` refuses targets outside `{0, 1}`. |
 
 Use `ftrl` for `0/1` targets or high-dimensional sparse regression updated in `O(k)` per row. FTRL-Proximal (McMahan et al. 2013) drives weak coefficients to exact zero via `l1` while adapting per-feature step sizes to gradient history. Use [`lasso`](#lasso--lasso-path-its-penalty-chosen-as-it-runs) for a mean-scale L1 penalty that stays invariant to sample size, and [`sgd`](#sgd--stochastic-gradient-descent) for other loss functions.
@@ -990,24 +990,25 @@ Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-
 
 #### The update
 
-Let `β` be the coefficient vector, `zz`, `n`, and `d` be per-coordinate sums, and `λ_t` be the decay since the target's previous learned row (equal to `λ` when every row has a positive-weight target). Parameters `alpha`, `beta`, `l1`, and `l2` control step rate and regularization:
+Let `β` be the coefficient vector, `zz`, `n`, and `d` be per-coordinate sums (with `d` seeded at `beta / alpha` under decay), and `λ_t` be the decay since the target's previous learned row (equal to `λ` when every row has a positive-weight target). Parameters `alpha`, `beta`, `l1`, and `l2` control step rate and slope regularization (`l1` and `l2` leave the intercept unpenalized at every half-life, and `l2` defaults to `0.0`):
 
 $$
 \begin{aligned}
+\beta_0 &= -\dfrac{zz_0}{d_0} \qquad \text{(intercept, or } -\dfrac{zz_0}{(\beta + \sqrt{n_0})/\alpha} \text{ without decay)} \\
 \beta_i &= \begin{cases}
 0, & \lvert zz_i \rvert \le l_1 \\
--\dfrac{zz_i - \operatorname{sign}(zz_i)\, l_1}{\beta / \alpha + d_i + l_2}, & \lvert zz_i \rvert > l_1
-\end{cases} \\
+-\dfrac{zz_i - \operatorname{sign}(zz_i)\, l_1}{d_i + l_2}, & \lvert zz_i \rvert > l_1
+\end{cases} \qquad \text{(slopes)} \\
 p &= \operatorname{sigmoid}(z^\top \beta) \qquad \bigl(\text{or } z^\top \beta \text{ under } \texttt{loss="squared"}\bigr) \\
-zz_i &\leftarrow \lambda_t zz_i, \qquad n_i \leftarrow \lambda_t n_i, \qquad d_i \leftarrow \lambda_t d_i \qquad \text{(on each learned row)} \\
+zz_i &\leftarrow \lambda_t zz_i, \qquad n_i \leftarrow \lambda_t^2 n_i, \qquad d_i \leftarrow \lambda_t d_i \qquad \text{(on each learned row)} \\
 g_i &= (p - y)\, z_i\, w, \qquad s_i = \frac{\sqrt{n_i + g_i^2} - \sqrt{n_i}}{\alpha} \\
 zz_i &\leftarrow zz_i + g_i - s_i \beta_i, \qquad n_i \leftarrow n_i + g_i^2, \qquad d_i \leftarrow d_i + s_i
 \end{aligned}
 $$
 
-With decay off, `d_i` collapses to `√n_i/alpha`, yielding `(beta + √n_i)/alpha + l2` in the denominator—the exact closed form of river's `FTRLProximal`.
+Because round 0's `beta / alpha` starts in `d` and `n` (squared gradients) decays by `λ_t²`, `d_i` telescopes at every step to `p_t·(beta / alpha) + √n_i / alpha`, where `p_t` is the cumulative decay since the target's first learned row. Without decay (`λ_t = 1`), `d_i` equals `(beta + √n_i) / alpha`—matching river's `FTRLProximal` on every slope (and every coordinate when `fit_intercept=False` or `l1 = l2 = 0`).
 
-Under `standardize=True`, updates run on features standardized by their running moments (including the admitted row, matching `sgd`), so `l1` thresholds evidence in units of each feature's spread rather than raw units. Internal state stays standardized, while `coef` maps back into raw feature units using current moments.
+Under the default `standardize=True`, updates run on features standardized by their running moments (including the admitted row, matching `sgd`), so `l1`, `l2`, `alpha`, and `beta` act in units of each feature's spread rather than raw units. Internal state stays standardized, while `coef` maps back into raw feature units using current moments. Pass `standardize=False` to operate in raw feature units.
 
 #### Example
 
@@ -1064,7 +1065,7 @@ Related models and tuning guides:
 
 #### Notes
 
-**Reference parity.** With decay off, `ftrl` matches river's `FTRLProximal` row by row to `1e-12`, and matches Vowpal Wabbit's `--ftrl` within single precision.
+**Reference parity.** With decay off and `standardize=False`, `ftrl` matches river's `FTRLProximal` row by row to `1e-12` when `fit_intercept=False` or `l1 = l2 = 0`. Under those same conditions it matches Vowpal Wabbit's `--ftrl` within single precision. Vowpal Wabbit applies `--l1` and `--l2` to its constant feature, whereas `ftrl` leaves the intercept unpenalized.
 
 ### `glm` — generalized linear models: Poisson, Gamma, binomial, Tweedie
 

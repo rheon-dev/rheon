@@ -201,12 +201,11 @@ class TestNullPolicy:
         zero-weight stream's plus the row's weight, decayed. To rounding: the
         null target's row is a step of the clock and the zero-weight row is
         none (hard rule 9), so the next row's decay is one factor over two
-        unit steps against two, ``2^(-2/h)`` against ``2^(-1/h)^2``. `kalman`, `sgd` and `pa`
-        run unstandardized here: their standardizer takes every processed
-        row's features, a null target's included, as `kalman.rs` and
-        `sgd.rs` document (`standardize` is their default since docs/PLAN.md
-        task 195)."""
-        if model in ("kalman", "sgd", "pa"):
+        unit steps against two, ``2^(-2/h)`` against ``2^(-1/h)^2``. `kalman`, `sgd`,
+        `pa` and `ftrl` run unstandardized here: their standardizer takes every processed
+        row's features, a null target's included, as `kalman.rs`, `sgd.rs` and
+        `ftrl.rs` document (`standardize` is their default)."""
+        if model in ("kalman", "sgd", "pa", "ftrl"):
             extra = {**extra, "standardize": False}
         # `sarima` at estimated parameters: a null target is a slot whose
         # features are known (SARIMAX's endog NaN beside its exog), a

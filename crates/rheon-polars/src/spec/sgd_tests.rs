@@ -33,7 +33,11 @@ fn a_parameter_its_loss_or_schedule_does_not_read_is_refused() {
             r#"eps applies only under loss="epsilon_insensitive", but loss is "huber", which does not use it"#,
         ),
         (
-            r#", "power": 0.9"#,
+            r#", "learning_rate": 0.01, "power": 0.9"#,
+            r#"power applies only under schedule="inv_scaling", but schedule is "constant", which does not use it"#,
+        ),
+        (
+            r#", "schedule": "constant", "power": 0.9"#,
             r#"power applies only under schedule="inv_scaling", but schedule is "constant", which does not use it"#,
         ),
         (
@@ -47,11 +51,27 @@ fn a_parameter_its_loss_or_schedule_does_not_read_is_refused() {
             "{model}: {err}"
         );
     }
-    // Each beside what reads it, and every one null, is a spec.
+    // Under `half_life: "inf"` with no schedule or rate, default schedule is
+    // `"constant"`, so `power` is refused there too.
+    let mut inf_power: Spec = serde_json::from_str(
+        r#"{"name": "m", "model": {"type": "sgd", "power": 0.9}, "targets": ["y"],
+            "features": ["x"], "half_life": "inf"}"#,
+    )
+    .unwrap();
+    let err = inf_power.check().unwrap_err();
+    assert!(
+        err.contains(
+            r#"power applies only under schedule="inv_scaling", but schedule is "constant""#
+        ),
+        "{err}"
+    );
+    // Each beside what reads it (including `power` under finite half-life
+    // where schedule defaults to `"inv_scaling"`), and every one null, is a spec.
     for model in [
         r#", "loss": "huber", "huber_delta": 0.5"#,
         r#", "loss": "quantile", "quantile": 0.3"#,
         r#", "loss": "epsilon_insensitive", "eps": 0.2"#,
+        r#", "power": 0.9"#,
         r#", "schedule": "inv_scaling", "power": 0.9"#,
         r#", "huber_delta": null, "quantile": null, "eps": null, "power": null"#,
     ] {

@@ -4105,12 +4105,17 @@ const GOLDEN_QUANTILE: &[f64] = &[
 // logistic loss, -0.17% and +0.18% for the squared). `ftrl_ref`, rewritten
 // from the module docs, gives them to 1.2e-15 (and the old ones, under the
 // old scale, to 1.6e-15).
+// Both moved again on 2026-12-13 (review 2026-12-11, GLM-01): round 0's
+// proximal prior `beta/alpha` starts in `prox` and ages with the sums, `n`
+// ages by `owed^2` so `sqrt(n)` ages alongside `prox`, and the intercept is
+// outside `l1`/`l2` at every half-life. `ftrl_ref`, rewritten from the module
+// docs, matches both to 1e-12.
 const GOLDEN_FTRL_SQUARED: &[f64] = &[
-    0.31755217793601365,
-    1.8418686598361362,
-    -0.059195743763157324,
+    0.30033934813632857,
+    2.1737716010750496,
+    -0.05003225711626444,
 ];
-const GOLDEN_FTRL: &[f64] = &[0.4937166166955374, 0.5893822512193234, 0.45266254275109397];
+const GOLDEN_FTRL: &[f64] = &[0.49084693407846514, 0.6403325836180325, 0.4257231784739717];
 // Regenerated for docs/PLAN.md task 74 (2026-09-08): `standardize`
 // standardises against the moments with the row admitted, so every
 // prediction of this scaled fit moved. Again for task 195 (2026-10-07):

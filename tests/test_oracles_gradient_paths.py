@@ -168,6 +168,7 @@ class TestFtrl:
             gap_cap=MAX_DCLOCK,
             weight="w",
             min_weight=8.0,
+            standardize=False,
             **kw,
         )
         out = rp.ModelBank([spec]).fit_predict(df).filter(counts())["m"]
@@ -192,6 +193,7 @@ class TestFtrl:
             weight="w",
             half_life=float("inf"),
             l1=1.0,
+            standardize=False,
             coef_every=0,
         )
         out = rp.ModelBank([spec]).fit_predict(df).filter(counts())["m"]

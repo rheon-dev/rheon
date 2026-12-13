@@ -424,8 +424,8 @@ the diagnostics
     or pass ``float("inf")`` there for no bound.
 
 ``standardize``, which eleven models take, defaults to ``False`` in ``ewridge``,
-``huber``, ``quantile`` and ``ftrl``, and to ``True`` in ``kalman``, ``sgd``, ``pa``,
-``kmeans``, ``micro``, ``expectile`` and ``glm``. Each builder says what it scales;
+``huber`` and ``quantile``, and to ``True`` in ``kalman``, ``sgd``, ``pa``,
+``ftrl``, ``kmeans``, ``micro``, ``expectile`` and ``glm``. Each builder says what it scales;
 ``glm`` also takes ``None``, its first release's penalty.
 
 .. rubric:: Clock units

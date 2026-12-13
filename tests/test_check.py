@@ -632,10 +632,10 @@ class TestValues:
 
     def test_no_intercept_standardized_models_are_told_of_a_level_and_not_spreads(self):
         """With ``fit_intercept=False`` and ``standardize=True``, ``kalman``,
-        ``sgd`` and ``pa`` scale by raw RMS without centring: spreads apart
-        cost them nothing, while elevated features lose accuracy past their
-        measured limits (15, 2 and 15). The message does not tell them to set
-        ``standardize=True`` (which is already on)."""
+        ``sgd``, ``pa`` and ``ftrl`` scale by raw RMS without centring: spreads
+        apart cost them nothing, while elevated features lose accuracy past
+        their measured limits (15, 2, 15 and 1). The message does not tell them
+        to set ``standardize=True`` (which is already on)."""
         rng = np.random.default_rng(14)
         n = 1000
         z0, z1 = rng.normal(size=n), rng.normal(size=n)
@@ -645,11 +645,12 @@ class TestValues:
             rp.spec.kalman("kalman", coef_half_life=1e6, **c),
             rp.spec.sgd("sgd", **c),
             rp.spec.pa("pa", **c),
+            rp.spec.ftrl("ftrl", loss="squared", **c),
         ]
-        # Elevated features at L = 50 fire level_over_spread warnings for all three.
+        # Elevated features at L = 50 fire level_over_spread warnings for all four.
         f_lvl = cs.findings(pl.DataFrame({"x0": z0 + 50.0, "x1": z1 + 50.0, "y": y}), specs)
         lvl = f_lvl.filter(code="level_over_spread")
-        assert set(lvl["spec"]) == {"kalman", "sgd", "pa"}, f_lvl
+        assert set(lvl["spec"]) == {"kalman", "sgd", "pa", "ftrl"}, f_lvl
         for row in lvl.iter_rows(named=True):
             assert row["severity"] == "warning"
             assert row["threshold"] == _check._NO_INTERCEPT_STANDARDIZED_LEVEL[row["spec"]]
@@ -659,6 +660,34 @@ class TestValues:
         # Centered features 50x apart in spread stay quiet on scales_apart.
         f_sp = cs.findings(pl.DataFrame({"x0": z0, "x1": z1 / 50.0, "y": y}), specs)
         assert f_sp.filter(code="scales_apart").is_empty(), f_sp
+
+        # Default standardize=True with an intercept on ftrl stays quiet on
+        # elevated levels and wide spreads; standardize=False warns and suggests it.
+        f_std = cs.findings(
+            pl.DataFrame({"x0": z0 + 50.0, "x1": z1 / 50.0, "y": y}),
+            [
+                rp.spec.ftrl(
+                    "std", targets=["y"], features=["x0", "x1"], half_life=200.0, loss="squared"
+                ),
+                rp.spec.ftrl(
+                    "raw",
+                    targets=["y"],
+                    features=["x0", "x1"],
+                    half_life=200.0,
+                    loss="squared",
+                    standardize=False,
+                ),
+            ],
+        )
+        assert f_std.filter(
+            pl.col("spec") == "std", pl.col("code").is_in(["level_over_spread", "scales_apart"])
+        ).is_empty()
+        raw_codes = set(f_std.filter(pl.col("spec") == "raw")["code"])
+        assert {"level_over_spread", "scales_apart"} <= raw_codes
+        for row in f_std.filter(
+            pl.col("spec") == "raw", pl.col("code").is_in(["level_over_spread", "scales_apart"])
+        ).iter_rows(named=True):
+            assert "standardize=True" in row["message"]
 
         # Through-origin ewridge past 1e6 does not claim it centres the column.
         ew = rp.spec.ewridge("ew", **c)

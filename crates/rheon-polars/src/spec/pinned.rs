@@ -15,8 +15,9 @@
 //! the model -- the gates, the drift detector's settings, the conformal
 //! step and window, the residual diagnostics' lags and memories -- and the
 //! models' own defaults that this release changes (`ridge`, `ftrl`'s `l2`
-//! and `standardize`, `krls`'s `gamma`, `gmm`'s `reg_covar`, the bandit's
-//! `alpha`, `half_space_trees`' `limits`, `bocpd`'s `mean_precision_prior`),
+//! and `standardize`, `sgd`'s `schedule`, `learning_rate` and `power`,
+//! `krls`'s `gamma`, `gmm`'s `reg_covar`, the bandit's `alpha`,
+//! `half_space_trees`' `limits`, `bocpd`'s `mean_precision_prior`),
 //! and three choices that have no keyword yet, held so the keyword's
 //! later default moves new banks only: `ew_cov`'s and `ew_class`'s shrinkage
 //! target, the Hoeffding tree classifier's split test and `bocpd`'s prior
@@ -132,6 +133,12 @@ pub struct Pinned {
     pub l2: Option<Num>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub standardize: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schedule: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub learning_rate: Option<Num>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub power: Option<Num>,
     /// `ew_cov`'s and `ew_class`'s shrinkage target where none is given:
     /// `"identity"`, `mu I`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -158,7 +165,7 @@ pub struct Pinned {
 }
 
 /// Every key of [`Pinned`], as it is written.
-pub const PINNED_KEYS: [&str; 26] = [
+pub const PINNED_KEYS: [&str; 29] = [
     "min_settled_frac",
     "max_error_inflation",
     "drift_kind",
@@ -177,6 +184,9 @@ pub const PINNED_KEYS: [&str; 26] = [
     "ridge",
     "l2",
     "standardize",
+    "schedule",
+    "learning_rate",
+    "power",
     "shrinkage_target",
     "gamma",
     "reg_covar",
@@ -259,6 +269,15 @@ macro_rules! plain_keys {
         $m!(ridge, ex_ridge, put_ridge, d_ridge);
         $m!(l2, ex_l2, put_l2, d_l2);
         $m!(standardize, ex_standardize, put_standardize, d_standardize);
+        // `schedule` before `learning_rate` and `power`, which read it.
+        $m!(schedule, ex_schedule, put_schedule, d_schedule);
+        $m!(
+            learning_rate,
+            ex_learning_rate,
+            put_learning_rate,
+            d_learning_rate
+        );
+        $m!(power, ex_power, put_power, d_power);
         $m!(shrinkage_target, ex_none, put_none, d_shrinkage_target);
         $m!(gamma, ex_gamma, put_gamma, d_gamma);
         $m!(reg_covar, ex_reg_covar, put_reg_covar, d_reg_covar);
@@ -403,17 +422,22 @@ fn without(mut o: DriftOptions, given: Option<&DriftOptions>) -> Option<DriftOpt
 /// Pin the defaults 2.1.0 resolved on each spec of a state saved before
 /// schema 74, which holds none: the state goes on as it was saved whatever
 /// the code's defaults have become. A spec of `ftrl` then wrote its
-/// `standardize` at its default, `false`, as if given; it is read as left
-/// out, as the spec that wrote it left it.
+/// `standardize` at its default, `false`, and a spec of `sgd` wrote its
+/// `schedule` at its default, `"constant"`, as if given; each is read as
+/// left out, as the spec that wrote it left it.
 pub(crate) fn pin_released(specs: &mut [Spec], schema: u32) {
     if schema >= PINNED_FROM_SCHEMA {
         return;
     }
     for s in specs {
-        if let ModelKind::Ftrl { standardize, .. } = &mut s.model
-            && *standardize == Some(false)
-        {
-            *standardize = None;
+        match &mut s.model {
+            ModelKind::Ftrl { standardize, .. } if *standardize == Some(false) => {
+                *standardize = None;
+            }
+            ModelKind::Sgd { schedule, .. } if schedule.as_deref() == Some("constant") => {
+                *schedule = None;
+            }
+            _ => {}
         }
         s.pin(Era::Released);
     }
@@ -697,6 +721,45 @@ impl Spec {
         }
     }
 
+    fn ex_schedule(&self) -> Option<String> {
+        match &self.model {
+            ModelKind::Sgd { schedule, .. } => schedule.clone(),
+            _ => None,
+        }
+    }
+
+    fn put_schedule(&mut self, v: String) {
+        if let ModelKind::Sgd { schedule, .. } = &mut self.model {
+            *schedule = Some(v);
+        }
+    }
+
+    fn ex_learning_rate(&self) -> Option<Num> {
+        match &self.model {
+            ModelKind::Sgd { learning_rate, .. } => learning_rate.map(Num),
+            _ => None,
+        }
+    }
+
+    fn put_learning_rate(&mut self, v: Num) {
+        if let ModelKind::Sgd { learning_rate, .. } = &mut self.model {
+            *learning_rate = Some(v.0);
+        }
+    }
+
+    fn ex_power(&self) -> Option<Num> {
+        match &self.model {
+            ModelKind::Sgd { power, .. } => power.map(Num),
+            _ => None,
+        }
+    }
+
+    fn put_power(&mut self, v: Num) {
+        if let ModelKind::Sgd { power, .. } = &mut self.model {
+            *power = Some(v.0);
+        }
+    }
+
     fn ex_gamma(&self) -> Option<Num> {
         match &self.model {
             ModelKind::Krls(k) => k.gamma.map(Num),
@@ -909,11 +972,85 @@ impl Spec {
     }
 
     fn d_l2(&self, era: Era) -> Option<Num> {
-        matches!(self.model, ModelKind::Ftrl { .. }).then(|| Num(era.num("l2", 1.0)))
+        matches!(self.model, ModelKind::Ftrl { .. }).then(|| {
+            Num(match era {
+                Era::Current => code("l2", 0.0),
+                Era::Released => 1.0,
+            })
+        })
     }
 
-    fn d_standardize(&self, _: Era) -> Option<bool> {
-        matches!(self.model, ModelKind::Ftrl { .. }).then_some(false)
+    fn d_standardize(&self, era: Era) -> Option<bool> {
+        matches!(self.model, ModelKind::Ftrl { .. }).then_some(match era {
+            Era::Current => true,
+            Era::Released => false,
+        })
+    }
+
+    /// Whether this spec carries at least one finite decay (`half_life < inf`
+    /// or `lam != 1`).
+    pub(crate) fn has_finite_decay(&self) -> bool {
+        self.decays().is_ok_and(|ds| {
+            ds.iter().any(|(_, d)| match d {
+                rheon_core::Decay::Halflife(h) => h.is_finite(),
+                rheon_core::Decay::Lam(l) => *l != 1.0,
+            })
+        })
+    }
+
+    /// Whether an `sgd` spec takes the decay-matched default rate
+    /// (`inv_scaling`, `power = 1`, `learning_rate = 1`; review 2026-12-11,
+    /// GLM-03): neither `schedule` nor `learning_rate` given and a finite
+    /// decay.
+    fn sgd_decay_default(&self, era: Era) -> bool {
+        matches!(era, Era::Current)
+            && matches!(
+                &self.model,
+                ModelKind::Sgd {
+                    schedule: None,
+                    learning_rate: None,
+                    ..
+                }
+            )
+            && self.has_finite_decay()
+    }
+
+    fn d_schedule(&self, era: Era) -> Option<String> {
+        matches!(self.model, ModelKind::Sgd { .. }).then(|| {
+            if self.sgd_decay_default(era) {
+                "inv_scaling".into()
+            } else {
+                "constant".into()
+            }
+        })
+    }
+
+    fn d_learning_rate(&self, era: Era) -> Option<Num> {
+        if !matches!(self.model, ModelKind::Sgd { .. }) {
+            return None;
+        }
+        if self.sgd_schedule_or_default() == Some("optimal") {
+            return None;
+        }
+        Some(Num(if self.sgd_decay_default(era) {
+            code("sgd_decay_learning_rate", 1.0)
+        } else {
+            era.num("learning_rate", 0.01)
+        }))
+    }
+
+    fn d_power(&self, era: Era) -> Option<Num> {
+        if !matches!(self.model, ModelKind::Sgd { .. }) {
+            return None;
+        }
+        if self.sgd_schedule_or_default() != Some("inv_scaling") {
+            return None;
+        }
+        Some(Num(if self.sgd_decay_default(era) {
+            code("sgd_decay_power", 1.0)
+        } else {
+            era.num("power", 0.5)
+        }))
     }
 
     fn d_shrinkage_target(&self, _: Era) -> Option<String> {
@@ -1098,6 +1235,62 @@ impl Spec {
     pub(crate) fn pinned_num(&self, read: impl Fn(&Pinned) -> Option<Num>) -> Option<f64> {
         self.pins().and_then(read).map(|n| n.0)
     }
+
+    /// `sgd`'s schedule: given, pinned, or resolved from the decay
+    /// (`"inv_scaling"` when neither `schedule` nor `learning_rate` is given
+    /// under a finite decay, else `"constant"`).
+    pub(crate) fn sgd_schedule_or_default(&self) -> Option<&str> {
+        let ModelKind::Sgd { schedule, .. } = &self.model else {
+            return None;
+        };
+        if let Some(s) = schedule.as_deref() {
+            return Some(s);
+        }
+        if let Some(s) = self.pins().and_then(|p| p.schedule.as_deref()) {
+            return Some(s);
+        }
+        Some(if self.sgd_decay_default(Era::Current) {
+            "inv_scaling"
+        } else {
+            "constant"
+        })
+    }
+
+    /// `sgd`'s learning rate: given, pinned, or resolved from the decay
+    /// (`1.0` under the decay-matched default, else `0.01`).
+    pub(crate) fn sgd_learning_rate_or_default(&self) -> f64 {
+        let given = match &self.model {
+            ModelKind::Sgd { learning_rate, .. } => *learning_rate,
+            _ => None,
+        };
+        given
+            .or_else(|| self.pinned_num(|p| p.learning_rate))
+            .unwrap_or_else(|| {
+                if self.sgd_decay_default(Era::Current) {
+                    code("sgd_decay_learning_rate", 1.0)
+                } else {
+                    code("learning_rate", 0.01)
+                }
+            })
+    }
+
+    /// `sgd`'s `inv_scaling` power: given, pinned, or resolved from the decay
+    /// (`1.0` under the decay-matched default, else `0.5`).
+    pub(crate) fn sgd_power_or_default(&self) -> f64 {
+        let given = match &self.model {
+            ModelKind::Sgd { power, .. } => *power,
+            _ => None,
+        };
+        given
+            .or_else(|| self.pinned_num(|p| p.power))
+            .unwrap_or_else(|| {
+                if self.sgd_decay_default(Era::Current) {
+                    code("sgd_decay_power", 1.0)
+                } else {
+                    code("power", 0.5)
+                }
+            })
+    }
 }
 
 #[cfg(test)]
@@ -1105,7 +1298,7 @@ mod tests {
     use super::*;
 
     /// Specs that between them reach every key.
-    const SPECS: [&str; 13] = [
+    const SPECS: [&str; 15] = [
         r#"{"name": "a", "model": {"type": "ewridge"}, "targets": ["y"], "features": ["x0", "x1"], "half_life": 40.0, "emit_drift": true, "emit_autocorr": true, "conformal": 0.9, "emit_conformal_p": true, "emit_specification": true, "emit_arch_lm": true, "emit_white": true, "emit_calibration": true, "emit_breaks": true}"#,
         r#"{"name": "b", "model": {"type": "rls"}, "targets": ["y"], "features": ["x0"], "clock": "t", "gap_cap": 5.0, "half_life": 40.0, "emit_drift": true, "drift_threshold": 9.0, "drift_kind": "cusum", "emit_conformal_p": true}"#,
         r#"{"name": "c", "model": {"type": "rls"}, "targets": ["y"], "features": ["x0"], "emit_drift": true, "drift_kind": "adwin", "drift_options": {"delta": 0.01}}"#,
@@ -1119,6 +1312,8 @@ mod tests {
         r#"{"name": "k", "model": {"type": "bocpd"}, "targets": ["x0"], "features": ["x0", "x1"]}"#,
         r#"{"name": "l", "model": {"type": "hoeffding_tree_classifier", "classes": ["a", "b"]}, "targets": ["y"], "features": ["x0"], "half_life": 50.0}"#,
         r#"{"name": "m", "model": {"type": "ew_cov", "stats": ["cov", "shrinkage"], "shrinkage": "ledoit_wolf"}, "features": ["x0", "x1"], "half_life": 50.0}"#,
+        r#"{"name": "n", "model": {"type": "sgd"}, "targets": ["y"], "features": ["x0", "x1"], "half_life": 40.0}"#,
+        r#"{"name": "o", "model": {"type": "sgd", "schedule": "inv_scaling"}, "targets": ["y"], "features": ["x0", "x1"], "half_life": 40.0}"#,
     ];
 
     /// The values a state saved before schema 74 is given at its load are
@@ -1144,13 +1339,30 @@ mod tests {
         let all: std::collections::BTreeSet<String> =
             PINNED_KEYS.iter().map(ToString::to_string).collect();
         assert_eq!(seen, all, "a key no spec here reaches");
-        // And today's code resolves the same.
+        // Specs whose defaults moved since 2.1.0 (`f`: ftrl l2/standardize;
+        // `n`: sgd decay-matched schedule/learning_rate/power); the rest
+        // resolve the same.
         for text in SPECS {
             let mut a: Spec = serde_json::from_str(text).unwrap();
             let mut b = a.clone();
             a.pin(Era::Released);
             b.pin(Era::Current);
-            assert_eq!(a.pinned, b.pinned, "{text}");
+            match a.name.as_str() {
+                "f" => {
+                    let p = b.pins().unwrap();
+                    assert_eq!(p.l2, Some(Num(0.0)));
+                    assert_eq!(p.standardize, Some(true));
+                    assert_ne!(a.pinned, b.pinned);
+                }
+                "n" => {
+                    let p = b.pins().unwrap();
+                    assert_eq!(p.schedule.as_deref(), Some("inv_scaling"));
+                    assert_eq!(p.learning_rate, Some(Num(1.0)));
+                    assert_eq!(p.power, Some(Num(1.0)));
+                    assert_ne!(a.pinned, b.pinned);
+                }
+                _ => assert_eq!(a.pinned, b.pinned, "{text}"),
+            }
         }
     }
 
@@ -1168,6 +1380,8 @@ j: {"limits":{"x1":[0.0,1.0]},"max_error_inflation":"inf","min_settled_frac":0.0
 k: {"max_error_inflation":"inf","mean_precision_prior":1.0,"min_settled_frac":0.0,"prior_level":"fixed"}
 l: {"max_error_inflation":"inf","min_settled_frac":0.0,"split_test":"hoeffding"}
 m: {"max_error_inflation":"inf","min_settled_frac":0.0,"shrinkage_target":"identity"}
+n: {"learning_rate":0.01,"max_error_inflation":"inf","min_settled_frac":0.0,"schedule":"constant"}
+o: {"learning_rate":0.01,"max_error_inflation":"inf","min_settled_frac":0.0,"power":0.5}
 "#;
 
     #[test]
@@ -1191,6 +1405,9 @@ m: {"max_error_inflation":"inf","min_settled_frac":0.0,"shrinkage_target":"ident
             ridge: Some(FloatOrList::Float(Num(1.0))),
             l2: Some(Num(1.0)),
             standardize: Some(false),
+            schedule: Some(String::new()),
+            learning_rate: Some(Num(1.0)),
+            power: Some(Num(1.0)),
             shrinkage_target: Some(String::new()),
             gamma: Some(Num(1.0)),
             reg_covar: Some(Num(1.0)),

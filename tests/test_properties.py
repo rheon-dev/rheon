@@ -867,6 +867,11 @@ def _takes(model: str, extra: dict, switch: dict) -> bool:
     switch that builds the plain spec again is not taken: ``standardize=True``
     on a model that standardizes by default ran the plain spec under another
     name (task 278, batch 13)."""
+    if model == "ftrl" and switch == {"standardize": True}:
+        # `ftrl` leaves `standardize` unset (`None`) when omitted so saved banks
+        # pin their release default; unset resolves to `True`, so `standardize=True`
+        # is the plain spec and `"no standardize"` (`False`) is its switch.
+        return False
     try:
         spec = build(model, extra, **switch)
     except (TypeError, ValueError):

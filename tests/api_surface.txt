@@ -394,7 +394,7 @@
     l2 = None
     strict_binary = False
     loss = 'logistic'
-    standardize = False
+    standardize = None
     common
   garch:
     name
@@ -820,7 +820,7 @@
     quantile = None
     eps = None
     learning_rate = None
-    schedule = 'constant'
+    schedule = None
     power = None
     l1 = None
     l2 = None
@@ -1299,12 +1299,12 @@
     model.decay.Halflife = 50.0
     model.fit_intercept = true
     model.l1 = 0.0
-    model.l2 = 1.0
+    model.l2 = 0.0
     model.loss = "logistic"
     model.min_weight = 2.0
     model.n_features = 1
     model.n_targets = 1
-    model.standardize = false
+    model.standardize = true
     model.strict_binary = false
     stream.breaks_half_life = 50.0
     stream.calibration_half_life = 200.0
@@ -1962,7 +1962,7 @@
     model.huber_scale = "rms"
     model.huber_scale_decay = null
     model.l2 = 0.0
-    model.learning_rate = 0.01
+    model.learning_rate = 1.0
     model.loss = "squared"
     model.mad_anchor = true
     model.min_weight = 2.0
@@ -1970,7 +1970,7 @@
     model.n_features = 1
     model.n_targets = 1
     model.refit_rows = 0
-    model.schedule = "constant"
+    model.schedule.inv_scaling.power = 1.0
     model.standardize = true
     model.strict_binary = false
     model.target_spread = true
@@ -2077,6 +2077,7 @@
   sgd(features=['x0'], half_life=50.0, loss='epsilon_insensitive', targets=['y']), the lines that differ from sgd's:
     model.loss.epsilon_insensitive.eps = 0.01
   sgd(features=['x0'], half_life=50.0, schedule='inv_scaling', targets=['y']), the lines that differ from sgd's:
+    model.learning_rate = 0.01
     model.schedule.inv_scaling.power = 0.5
   ew_cov(features=['x0', 'x1'], half_life=50.0, max_rows_between_pcas=10, pca=2), the lines that differ from ew_cov's:
     model.max_rows_between_pca = 10

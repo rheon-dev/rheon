@@ -12,11 +12,11 @@ Prepare the following before tuning per-row step sizes:
 
 ## Choose `sgd`'s learning rate
 
-**Set `learning_rate` to control how many recent rows `sgd`'s coefficients remember.** Because `half_life` never decays `sgd`'s coefficients directly, a constant rate remembers roughly `1 / (learning_rate · E[z²])` rows regardless of clock spacing. Here `z` is the feature vector entering each step.
+**Under a finite `half_life`, leaving `schedule` and `learning_rate` unset matches `sgd`'s step size to the half-life automatically (`schedule="inv_scaling"`, `power=1.0`, `learning_rate=1.0`), remembering roughly `1 / (1 − f)` rows.** Without decay (`half_life=float("inf")`), or whenever you pass an explicit `learning_rate` without `schedule`, `sgd` uses `schedule="constant"` (default `learning_rate=0.01`), where each constant step remembers roughly `1 / (learning_rate · E[z²])` rows regardless of clock spacing. Here `z` is the feature vector entering each step and `f = 0.5 ** (1 / half_life)`.
 
-1. **Pick a target memory in rows.** With `standardize` enabled (the default), features have unit variance (`E[z²]` near `1`), so memory is roughly `1 / learning_rate` rows. The default `learning_rate=0.01` remembers about 100 rows.
-2. **Pass `learning_rate` to `rp.spec.sgd`.** Under the default `schedule="constant"`, every row takes that exact step scale.
-3. **Set `half_life` for the auxiliary state.** `half_life` decays [`weight_sum`](../GLOSSARY.md#warm-up-and-readiness), the feature scaler, and (under `schedule="adagrad"`) the running squared gradients so step sizes open back up after long gaps.
+1. **Leave `schedule` and `learning_rate` unset on decaying streams when you want memory tied to `half_life`.** The default step gain `1 / (1 + f · W)` starts near `1` on row 1 and levels off at `1 − f` in steady state, matching exponentially weighted least squares without a separate rate to tune.
+2. **Pass an explicit `learning_rate` to fix a constant memory in rows.** With `standardize` enabled (the default), features have unit variance (`E[z²]` near `1`), so a constant step remembers roughly `1 / learning_rate` rows (`100` rows at `0.01`).
+3. **Set `half_life` for the auxiliary state even under constant rates.** `half_life` decays [`weight_sum`](../GLOSSARY.md#warm-up-and-readiness), the feature scaler, the effective step count of `"inv_scaling"`, and (under `schedule="adagrad"`) the running squared gradients so step sizes open back up after long gaps.
 
 Plant a slope jump from `1` to `3` and count how many rows each rate needs to cover 63% (`1 − 1/e`) of the jump beside `1 / learning_rate`:
 
@@ -225,18 +225,18 @@ Importance-invariant steps cut error by 5% at `0.01` and by roughly 10% at `0.1`
 
 ## Choose `ftrl`'s `alpha`
 
-`alpha` sets `ftrl`'s learning-rate scale in coefficient units — target units (log-odds for logistic loss) per feature unit, defaulting to `0.1`.
+`alpha` sets `ftrl`'s learning-rate scale in coefficient units — target units (log-odds for logistic loss) per unit of standardized feature (or raw feature when `standardize=False`), defaulting to `0.1`.
 
-**Under a finite half-life, `ftrl` closes on a break at the speed of `alpha` rather than `half_life`.** Because each coordinate scales its gradient by the root of recent squared gradients, once large post-break gradients accumulate, the coefficient moves by roughly `2·alpha·√(1 − f)` per row regardless of residual size. Here `f` is the per-row decay factor (`0.5 ** (1 / half_life)` when rows are one clock unit apart). Right after the break, before those squared gradients grow, steps can move up to `alpha` in one row. See *Breaks* in [`ftrl`'s docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ftrl) for benchmarks against decayed least squares.
+**Under a finite half-life, `ftrl` closes on a break at the speed of `alpha` rather than `half_life`.** Each coordinate scales its gradient by the root of recent squared gradients, whose squared sum decays by `f²` each row so the root decays by `f` alongside `z`. Once large post-break gradients accumulate, the coefficient moves by roughly `alpha·√(2·(1 − f))` per row regardless of residual size. Here `f` is the per-row decay factor (`0.5 ** (1 / half_life)` when rows are one clock unit apart). Right after the break, before those squared gradients grow, steps move by at most `alpha` in one row. See *Breaks* in [`ftrl`'s docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ftrl) for benchmarks against decayed least squares.
 
 1. **Estimate the largest jump `D` you need to track**, in coefficient units.
 2. **Decide how many rows you can afford to wait for convergence.**
-3. **Start from `D / (2 · rows · √(1 − f))` for `alpha`.** At `half_life=200` and unit row spacing, `√(1 − f)` is `0.059`, putting the default `alpha` at roughly `1,700` rows for a jump of `20`.
-4. **Verify on a planted break and increase `alpha` if recovery is slow.** The formula is a guide rather than a strict bound. Across intercept jumps of `2` and `20`, half-lives of `200` and `1,000`, and `alpha` from `0.1` to `1`, covering 90% of a break took `0.37` to `1.54` times that estimate.
+3. **Start from `D / (alpha · √(2 · (1 − f)))` for `alpha`.** At `half_life=200` and unit row spacing, `√(2 · (1 − f))` is `0.083`, putting the default `alpha` at roughly `2,400` rows for a jump of `20`.
+4. **Verify on a planted break and increase `alpha` if recovery is slow.** The formula is a guide rather than a strict bound. Across intercept jumps of `2` and `20`, half-lives of `200` and `1,000`, and `alpha` from `0.1` to `1`, covering 90% of a break took `0.37` to `0.96` times that estimate.
 
 Higher `alpha` tracks breaks sooner while adding steady-state jitter.
 
-Plant a level jump of `20` and compare actual rows to cover 90% of the jump against `D / (2·alpha·√(1 − f))` and pre-jump steady-state spread (over 2,000 stationary rows):
+Plant a level jump of `20` and compare actual rows to cover 90% of the jump against `D / (alpha·√(2·(1 − f)))` and pre-jump steady-state spread (over 2,000 stationary rows):
 
 ```python
 # Simulate y = level + x + noise where the level jumps from 0 to 20 at row 4,000.
@@ -253,21 +253,21 @@ specs = [rp.spec.ftrl(f"alpha_{a:g}", targets=["y"], features=["x"], loss="squar
 out = pl.scan_parquet("level.parquet").rheon.fit_predict(specs).collect()
 
 # Measure rows to cover 90% of the jump vs. the pace formula, plus pre-jump intercept spread.
-root = math.sqrt(1 - 0.5 ** (1 / 200))                 # sqrt(1 - f), where f is one-row decay
+root = math.sqrt(2 * (1 - 0.5 ** (1 / 200)))           # sqrt(2 * (1 - f)), where f is one-row decay
 for a in alphas:
     intercept = out[f"alpha_{a:g}"].struct.field("coef").list.get(0).to_numpy()
     rows = int(np.argmax(intercept[4_000:] >= 18.0))
-    print(f"alpha {a:<3g}: {rows:>4} rows to cover 90% of the jump (D / (2·alpha·√(1 − f)) = {20 / (2 * a * root):.0f}), "
+    print(f"alpha {a:<3g}: {rows:>4} rows to cover 90% of the jump (D / (alpha·√(2·(1 − f))) = {20 / (a * root):.0f}), "
           f"steady-state spread {intercept[2_000:4_000].std():.3f}")
 ```
 
 ```text
-alpha 0.1: 1895 rows to cover 90% of the jump (D / (2·alpha·√(1 − f)) = 1700), steady-state spread 0.037
-alpha 0.3:  716 rows to cover 90% of the jump (D / (2·alpha·√(1 − f)) = 567), steady-state spread 0.060
-alpha 1  :  165 rows to cover 90% of the jump (D / (2·alpha·√(1 − f)) = 170), steady-state spread 0.109
+alpha 0.1: 2276 rows to cover 90% of the jump (D / (alpha·√(2·(1 − f))) = 2404), steady-state spread 0.037
+alpha 0.3:  760 rows to cover 90% of the jump (D / (alpha·√(2·(1 − f))) = 801), steady-state spread 0.062
+alpha 1  :  166 rows to cover 90% of the jump (D / (alpha·√(2·(1 − f))) = 240), steady-state spread 0.121
 ```
 
-At `alpha=0.1`, covering 90% of the jump takes `1,895` rows against the `1,700`-row estimate, and steady-state spread scales smoothly with `alpha`. For tuning `ftrl`'s regularization terms alongside `alpha`, see [Choose `ftrl`'s penalties](choose-ftrl-penalties.md).
+At `alpha=0.1`, covering 90% of the jump takes `2,276` rows against the `2,404`-row estimate, and steady-state spread scales smoothly with `alpha`. For tuning `ftrl`'s regularization terms alongside `alpha`, see [Choose `ftrl`'s penalties](choose-ftrl-penalties.md).
 
 ## Choose `pa`'s `mode`
 
@@ -329,8 +329,8 @@ Control per-row step sizes, iterate averaging, weight scaling, and outlier caps 
 
 | parameter | default | effect |
 |---|---|---|
-| `learning_rate` (`sgd`) | `0.01` | Base gradient step scale; under `standardize=True` and `schedule="constant"`, memory is roughly `1 / learning_rate` rows. |
-| `schedule` (`sgd`) | `"constant"` | Step schedule: `"constant"`, `"inv_scaling"` (`power=0.5`), `"adagrad"`, or Bottou's `"optimal"` (requires `l1 + l2 > 0` and omits `learning_rate`). |
+| `learning_rate` (`sgd`) | `None` (`1.0` under decay; `0.01` otherwise) | Base gradient step scale; when both `schedule` and `learning_rate` are omitted under finite `half_life`, resolves to `1.0` with `schedule="inv_scaling"`, `power=1.0`; otherwise defaults to `0.01` (memory ~`1 / learning_rate` rows under `standardize=True` and `schedule="constant"`). |
+| `schedule` (`sgd`) | `None` (`"inv_scaling"` under decay; `"constant"` otherwise) | Step schedule: `"constant"`, `"inv_scaling"` (`power=1.0` under the decay-matched default, `0.5` when set explicitly), `"adagrad"`, or Bottou's `"optimal"` (requires `l1 + l2 > 0` and omits `learning_rate`). |
 | `average` (`sgd`, `pa`) | `False` | Serve an exponentially weighted Polyak-Ruppert average of iterates controlled by `half_life`, cutting step-size sensitivity. |
 | `invariant` (`sgd`) | `False` | Apply importance-invariant steps on weighted squared-loss streams (refused with `"adagrad"`). |
 | `alpha` (`ftrl`) | `0.1` | Per-coordinate learning-rate scale in target-per-feature units; governs post-break convergence speed under finite `half_life`. |

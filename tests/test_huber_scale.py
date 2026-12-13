@@ -110,10 +110,21 @@ def test_a_scale_with_a_shorter_memory_follows_a_level_shift():
     short = late_error(rp.spec.huber("m", huber_scale_half_life=100.0, **c))
     assert short < 1.10 * least_squares, (short, least_squares)
     assert fit_memory > 1.3 * least_squares, (fit_memory, least_squares)
-    # The same lever on sgd's Huber loss.
-    sgd_fit = late_error(rp.spec.sgd("m", loss="huber", **c))
-    sgd_short = late_error(rp.spec.sgd("m", loss="huber", huber_scale_half_life=100.0, **c))
+    # The same lever on sgd's Huber loss (at a constant step faster than the
+    # scale half-life, and under the decay-matched default over rows 1000-1400).
+    sgd_fit = late_error(rp.spec.sgd("m", loss="huber", learning_rate=0.01, **c))
+    sgd_short = late_error(
+        rp.spec.sgd("m", loss="huber", learning_rate=0.01, huber_scale_half_life=100.0, **c)
+    )
     assert sgd_short < 0.5 * sgd_fit, (sgd_short, sgd_fit)
+
+    def post_error(spec):
+        pred = rp.ModelBank([spec]).fit_predict(df)["m"].struct.field("pred_y").to_numpy()
+        return float(np.abs(y - pred)[11_000:11_400].mean())
+
+    def_fit = post_error(rp.spec.sgd("m", loss="huber", **c))
+    def_short = post_error(rp.spec.sgd("m", loss="huber", huber_scale_half_life=100.0, **c))
+    assert def_short < 0.65 * def_fit, (def_short, def_fit)
 
 
 def test_sgd_follows_a_level_shift_with_a_fifth_of_the_fits_memory():
@@ -131,7 +142,14 @@ def test_sgd_follows_a_level_shift_with_a_fifth_of_the_fits_memory():
     y = 2.0 * x + 0.5 * rng.standard_normal(n)
     y[10_000:] += 20.0
     df = pl.DataFrame({"x": x, "y": y, "t": np.arange(n, dtype=float)})
-    c = dict(targets=["y"], features=["x"], clock="t", gap_cap=10.0, half_life=500.0)
+    c = dict(
+        targets=["y"],
+        features=["x"],
+        clock="t",
+        gap_cap=10.0,
+        half_life=500.0,
+        learning_rate=0.01,
+    )
 
     def late_error(spec):
         pred = rp.ModelBank([spec]).fit_predict(df)["m"].struct.field("pred_y").to_numpy()

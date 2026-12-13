@@ -443,7 +443,7 @@ pub(super) fn unstable_rate_notice(spec: &Spec, target: &str) -> String {
     let bound = crate::figures::three_figures(bound, crate::figures::Round::Down);
     // Only the schedules not in force are offered.
     let schedule = match &spec.model {
-        ModelKind::Sgd { schedule, .. } => schedule.as_deref().unwrap_or("constant"),
+        ModelKind::Sgd { .. } => spec.sgd_schedule_or_default().unwrap_or("constant"),
         _ => "constant",
     };
     let others = match schedule {

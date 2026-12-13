@@ -36,7 +36,7 @@ MODELS = [
     ("lasso", {"penalties": [0.0], "max_rows_between_solves": 1}),
     ("huber", {"max_rows_between_solves": 1}),
     ("quantile", {"quantile": 0.5, "max_rows_between_solves": 1}),
-    ("ftrl", {"loss": "squared"}),
+    ("ftrl", {"loss": "squared", "alpha": 10.0}),
     ("sgd", {}),
     ("pa", {}),
     ("expectile", {"expectile": 0.5}),
@@ -144,8 +144,8 @@ def test_the_hit_rate_is_right_on_both_sides_of_zero(model, extra):
     sides differ, by each model's start from zero rather than by the sign:
     `pa` and `sgd` travel to the level over the first side (`pa` 1,800 off
     at row 800 and 3 at row 1,600, its steps pushed along the level
-    feature's lag behind its mean), and `ftrl`'s error grows with the level
-    it does not centre."""
+    feature's lag behind its mean), and `ftrl` standardizes `x2` by default
+    so it takes `alpha=10` to traverse the 2,000-unit intercept swing."""
     df = crossing()
     pred, got = _fit(model, extra, df)
     y = df["y"].to_numpy()

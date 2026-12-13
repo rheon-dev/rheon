@@ -34,6 +34,61 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Changed
 
+- **`ftrl` ages its opening proximal prior, leaves the intercept unpenalized,
+  and defaults to `standardize=True` and `l2=0.0`; `sgd` matches its default
+  learning rate to `half_life`** (review 2026-12-11, GLM-01 and GLM-03; the
+  user, 2026-12-12). In `ftrl`, under a finite `half_life` (or `lam < 1`),
+  round 0's proximal prior `beta / alpha` is now seeded into the decaying
+  proximal sum `d` and aged by `lam` rather than held un-aged in the
+  denominator, removing the `(1 - lam) * beta / alpha` steady-state shrinkage
+  bias. Each coordinate's squared-gradient sum `n` now decays by `lam^2` so
+  `sqrt(n)` decays at the same rate `lam` as `zz` and `d`, keeping the
+  telescoping identity `d_t = p_t * (beta / alpha) + sqrt(n_t) / alpha`,
+  bounding every single-row step by `|Δb_i| <= alpha` across gaps and bounded
+  extremes, and shifting the post-break ramp pace from
+  `2 * alpha * sqrt(1 - lam)` to `alpha * sqrt(2 * (1 - lam))`. Leading null
+  targets no longer age round 0's `beta / alpha` before the first observation.
+  At every half-life, the intercept (`fit_intercept=True`) is excluded from
+  `l1` and `l2`, and `ftrl`'s defaults flip to `standardize=True` (was `False`)
+  and `l2=0.0` (was `1.0`); `rp.ModelBank.check` now treats default `ftrl` as
+  centered alongside `kalman`, `sgd`, and `pa`. In `sgd`, under a finite
+  `half_life` (or `lam < 1`), omitting both `schedule` and `learning_rate` now
+  selects `schedule="inv_scaling"`, `power=1.0`, `learning_rate=1.0` so the
+  step gain `1 / (1 + lam * W)` starts at `1 / t` and approaches `1 - lam`,
+  tracking the stream's half-life (matching exponentially weighted OLS
+  misadjustment on isotropic streams) without a separate rate to tune. Without
+  decay (`half_life=inf` or `lam=1.0`), omitting both keeps
+  `schedule="constant"` with `learning_rate=0.01`; passing `learning_rate`
+  explicitly without `schedule` still selects `schedule="constant"`, and
+  passing `schedule="inv_scaling"` explicitly keeps `learning_rate=0.01` and
+  `power=0.5`. Explicit `l2=1.0, standardize=False` on `ftrl` or
+  `learning_rate=0.01` on `sgd` restores the former defaults on new banks;
+  states saved at schema 73 or earlier load with 2.1.0's defaults pinned
+  (`spec/pinned.rs`), so every saved `sgd` bank continues to the bit, while
+  decayed `ftrl` states continue under the aged prior and unpenalized intercept
+  (rule 5's NN-th exception, `docs/records/STATE-CONTINUATION.md`). Oracles:
+  with `standardize=False` and `half_life=inf`, `ftrl` matches river's
+  `FTRLProximal` to `1e-12` and Vowpal Wabbit's `--ftrl` to `1e-5` whenever
+  `fit_intercept=False` or `l1 = l2 = 0`, matches `ftrl_ref` to `1e-12` at
+  finite half-lives, and eliminates rare-event logistic intercept shrinkage;
+  `sgd` under finite `half_life` tracks `ewridge`'s misadjustment
+  `((1 - lam) / 2) * (k + 1) / (1 - (1 - lam) * (k + 3) / 2)` across
+  half-lives `100..1000` and dimensions `5..50`. Thirty-one numbers of the
+  oracle ledger's `ftrl` and `sgd` grids move past it (27 `ftrl` entries from
+  the `1/sqrt(2)` break-ramp factor and early-horizon `standardize=True, l2=0`
+  warmup, offset by 38 tightened `ftrl` entries including 2.4x-4.0x lower error
+  on `abalone` passes 2-4 and 2.4x-3.8x lower error at 10k-100k rows; 4 `sgd`
+  `cusum_size` entries where `300_to_600` moves from 5.54% to 5.63% and `young`
+  from 3.69% to 3.56% while `steady` improves from 6.08% to 6.02%). Cost,
+  measured on arm64 (ABBA median of 15, `k = 20`, `H = 1,000`, `n = 100,000`;
+  untouched `ewridge` control `332.8 -> 332.8` ns/row, `-0.01%`, load
+  28.5-30.0): `ftrl` `standardize=False` `249.1 -> 265.4` ns/row (`+16.3`
+  ns/row, `+6.5%`), `standardize=True` `333.2 -> 345.7` ns/row (`+12.6`
+  ns/row, `+3.8%`), default (`standardize=False -> True`) `245.3 -> 344.0`
+  ns/row (`+98.7` ns/row, `+40%`); `sgd` explicit `learning_rate=0.01`
+  `220.4 -> 220.6` ns/row (`+0.3` ns/row, `+0.1%`), default (`constant 0.01`
+  -> `inv_scaling 1.0, 1.0`) `220.8 -> 226.6` ns/row (`+5.8` ns/row,
+  `+2.6%`). Moves: `ftrl.*`, `sgd.*`.
 - **A saved bank keeps the defaults it was built under** (review
   2026-12-11, BANK-04; the user, 2026-12-12). A setting a spec leaves out
   takes a default chosen in the library. A saved spec held only what its

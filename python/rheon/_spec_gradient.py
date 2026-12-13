@@ -1,11 +1,12 @@
-"""The stochastic gradient builder, :func:`sgd`: a part of
-:mod:`rheon._spec` in a file of its own, keeping that one under
+"""The gradient builders, :func:`sgd` and :func:`ftrl`: parts of
+:mod:`rheon._spec` in a file of their own, keeping that one under
 ``tests/test_repo_hygiene.py``'s 250 KB cap for a source file.
-:mod:`rheon.spec` documents it with the rest.
+:mod:`rheon.spec` documents them with the rest.
 """
 
 from __future__ import annotations
 
+import math
 from typing import Any, Literal, Unpack
 
 from rheon._duration import Duration
@@ -32,7 +33,7 @@ def sgd(
     quantile: float | None = None,
     eps: float | None = None,
     learning_rate: float | None = None,
-    schedule: Literal["constant", "inv_scaling", "adagrad", "optimal"] = "constant",
+    schedule: Literal["constant", "inv_scaling", "adagrad", "optimal"] | None = None,
     power: float | None = None,
     l1: float | None = None,
     l2: float | None = None,
@@ -167,10 +168,32 @@ def sgd(
         a probability's), and the target over the
         feature squared for the sign-valued quantile and epsilon-insensitive
         ones. Under ``"adagrad"``, which divides the gradient by the root of
-        its summed squares, ``lr`` is in the coefficient's units. The rate's
-        default is 0.01, the same starting rate as
-        scikit-learn's ``SGDRegressor`` (``eta0``), and it must be finite and
-        above 0.
+        its summed squares, ``lr`` is in the coefficient's units.
+        ``learning_rate`` must be finite and above 0.
+
+        When both ``schedule`` and ``learning_rate`` are left out:
+
+        - Under a finite ``half_life`` (or ``lam < 1``), the defaults are
+          ``schedule = "inv_scaling"``, ``power = 1.0``, and
+          ``learning_rate = 1.0``, giving the step gain
+          ``1 / (1 + lam * weight_sum)``: ``1 / t`` over the first rows and
+          ``1 - lam`` in steady state, matching the decay's memory on
+          uncorrelated standardized features. On strongly correlated
+          features with a long half-life, first-order steps converge slowly
+          along weak directions (``1 / ((1 - lam) * eigenvalue)`` rows);
+          use :func:`ewridge` when correlated features need fast
+          convergence.
+        - Without decay (``half_life = inf`` or ``lam = 1``), the defaults
+          are ``schedule = "constant"`` and ``learning_rate = 0.01``
+          (scikit-learn's ``SGDRegressor`` ``eta0``).
+        - Giving ``learning_rate`` without ``schedule`` keeps
+          ``schedule = "constant"`` at that rate, so an explicit rate keeps
+          its step-size units. Giving ``schedule = "inv_scaling"``
+          explicitly defaults ``learning_rate = 0.01`` and ``power = 0.5``.
+
+        A larger ``learning_rate`` or smaller ``power`` tracks shifts
+        sooner at the cost of higher steady-state variance; a smaller rate
+        or larger ``power`` reduces noise at the cost of slower adaptation.
         The schedule is one of these:
 
         .. list-table::
@@ -178,12 +201,16 @@ def sgd(
 
            * - ``schedule``
              - the rate a row
-           * - ``"constant"`` (the default)
-             - ``lr``
+           * - ``"constant"``
+             - ``lr`` (default without decay or when ``learning_rate`` is
+               given; ``lr = 0.01`` when unset)
            * - ``"inv_scaling"``
              - ``lr / (1 + lam * weight_sum) ** power``, ``lam`` the row's
-               decay factor and ``power`` at least 0, by default 0.5, and
-               refused beside another schedule
+               decay factor and ``power`` at least 0 (default under a finite
+               decay when both ``schedule`` and ``learning_rate`` are unset,
+               with ``lr = 1.0`` and ``power = 1.0``; when ``schedule`` is
+               given explicitly, ``lr = 0.01`` and ``power = 0.5``; ``power``
+               is refused beside any other schedule)
            * - ``"adagrad"``
              - ``lr / (sqrt(G_i) + 1e-8 * s_y)`` under the squared and
                Huber losses and ``lr / (sqrt(G_i) + 1e-8)`` under the
@@ -858,6 +885,21 @@ def sgd(
     # A parameter of a loss or a schedule the spec does not use is refused, as
     # a switch that is off is; each was taken and ignored (review 2026-10-05,
     # YA8). After the Rust side's checks, so an unknown loss is named first.
+    resolved_schedule = schedule
+    if resolved_schedule is None:
+        hl = common.get("half_life")
+        lam = common.get("lam")
+        has_finite = False
+        if lam is not None:
+            has_finite = lam != 1.0
+        elif hl is not None:
+            vals = hl if isinstance(hl, list) else [hl]
+            has_finite = any(
+                (isinstance(v, str) and v != "inf")
+                or (isinstance(v, (int, float)) and math.isfinite(v))
+                for v in vals
+            )
+        resolved_schedule = "inv_scaling" if (learning_rate is None and has_finite) else "constant"
     problems: list[Exception] = []
     for key, value, what, owner, chosen in (
         ("huber_delta", huber_delta, "loss", "huber", loss),
@@ -875,7 +917,7 @@ def sgd(
         ("refit_budget", refit_budget, "loss", "huber", loss),
         ("quantile", quantile, "loss", "quantile", loss),
         ("eps", eps, "loss", "epsilon_insensitive", loss),
-        ("power", power, "schedule", "inv_scaling", schedule),
+        ("power", power, "schedule", "inv_scaling", resolved_schedule),
     ):
         if value is not None and chosen != owner:
             problems.append(
@@ -888,3 +930,316 @@ def sgd(
     if problems:
         raise refusal(f"spec {quoted(name)}", problems)
     return spec
+
+
+@_checked
+def ftrl(
+    name: str,
+    *,
+    targets: TargetList,
+    features: list[str],
+    alpha: float | None = None,
+    beta: float | None = None,
+    l1: float | None = None,
+    l2: float | None = None,
+    strict_binary: bool = False,
+    loss: Literal["logistic", "squared"] = "logistic",
+    standardize: bool | None = None,
+    **common: Unpack[CommonKwargs],
+) -> dict[str, Any]:
+    """Logistic regression for a 0/1 target, or a sparse linear regression, by FTRL-proximal.
+
+    Use it for a 0/1 target, or where an L1 penalty should zero the
+    coefficients of features with too little evidence: it is McMahan et
+    al.'s (2013) algorithm, the standard for click prediction, with a
+    learning rate per coefficient. Use :func:`lasso` for an L1 penalty on
+    the mean scale, which more rows or heavier ones do not outweigh, and
+    :func:`sgd` for other losses.
+
+    .. rubric:: Parameters
+
+    The stream parameters every builder takes, such as ``clock``,
+    ``half_life``, ``gap_cap``, ``min_weight``, ``group`` and the
+    diagnostics, are in :mod:`rheon.spec`. Under ``standardize = True`` (the
+    default), ``alpha``, ``beta``, ``l1`` and ``l2`` act in each feature's
+    units of spread; under ``standardize = False`` they act in raw feature
+    units (*Units* in Notes). This model's own:
+
+    ``alpha``
+        The learning-rate scale, in a coefficient's units: the target
+        (log-odds, under the logistic loss) per unit of the feature
+        (standardized when ``standardize = True``). Default 0.1, which keeps
+        a coefficient's first step under 0.1 in those units. Finite and
+        above 0. A larger ``alpha`` follows a break sooner, and moves more
+        from row to row once the fit has reached its steady state (*Breaks*
+        in Notes).
+    ``beta``
+        The learning rate's smoothing, which damps early steps toward zero
+        by seeding the proximal sum at ``beta / alpha`` before the first
+        learned row, in a gradient's units: the target times the feature.
+        Default 1.0, the value McMahan et al. suggest. Finite and at least 0.
+        A larger ``beta`` damps early steps more strongly; under a finite
+        ``half_life``, ``beta / alpha`` ages with the sums so it leaves no
+        permanent bias in steady state.
+    ``l1``
+        The L1 penalty on the slopes, which zeroes a slope whose summed
+        evidence is below it, in the summed gradient's units. The intercept
+        is not penalized. Default 0.0, no L1 penalty. Finite and at least 0.
+        A larger ``l1`` yields sparser slopes at the cost of stronger
+        shrinkage on weak signals; it weighs against the rows' summed
+        evidence, not a mean (*Weights and the penalties* in Notes).
+    ``l2``
+        The L2 penalty on the slopes, which shrinks each slope toward zero
+        as a ridge does, in the feature's squared units (dimensionless under
+        ``standardize = True``). The intercept is not penalized. Default
+        0.0: the proximal terms already keep the fit determined, and a
+        non-zero fixed-mass ``l2`` under decay acts as a permanent ridge
+        that biases slopes toward zero (especially on rare binary events).
+        Finite and at least 0. A larger ``l2`` trades stronger slope
+        shrinkage for lower variance on noisy or wide feature sets.
+    ``strict_binary``
+        Under ``loss = "logistic"``, make a call that reads the target (a call that
+        learns, or ``predict``) refuse a chunk whose target is not 0 or 1, naming
+        the row, before any model learns from it. Default ``False``: such a target
+        is clamped into ``[0, 1]``. Refused beside ``"squared"``, which reads the
+        target as it stands.
+    ``loss``
+        ``"logistic"`` (the default) for a 0/1 target: ``pred`` is a
+        probability. ``"squared"`` for a continuous target: ``pred`` is the
+        linear prediction, and the model is a sparse linear regression with
+        no solves and the L1 support :func:`ewridge` does not have. The two
+        differ in the link, and in how the target is read: ``"logistic"``
+        clamps it into ``[0, 1]``, takes ``strict_binary`` and refuses a
+        formula target. The gradient is ``(p - y) * z`` either way.
+    ``standardize``
+        Run the update on the features standardized against their running
+        moments, so that ``l1``, ``l2``, ``alpha`` and ``beta`` act on every
+        feature in units of its spread, and ``l1`` zeroes a slope whose
+        evidence in those units is below it. Each row is standardized
+        against the exponentially weighted (EW) moments with the row
+        admitted at one row's weight of the stream, as for :func:`sgd`:
+        ``z_i = (x_i - m_i) / s_i``, ``s_i = 1`` for a feature with no
+        spread yet, and without an intercept ``z_i = x_i / s_i``, ``s_i``
+        the column's root mean square. ``coef`` is read out in the
+        features' own units with the moments as they stand. Default
+        ``True``: predictions are equivariant to feature scale and shift,
+        matching :func:`sgd` and :func:`pa`. Set ``standardize = False`` to
+        operate on raw features (required for exact parity with unscaled
+        implementations or to avoid moment wander on ultra-high-R² streams
+        under short half-lives; *Standardizing* in Notes).
+
+    ``min_weight`` counts the rows the target was present on, at their
+    weights, decayed, where ``weight_sum`` counts every row. So rows with a
+    null target do not warm up coefficients they never moved, and neither
+    does a row the model does not learn from because its squared gradient
+    would overflow.
+
+    .. rubric:: Output
+
+    One output column, named after the spec, whose value in each row is a
+    record of these fields. `docs/OUTPUTS.md#ftrl
+    <https://github.com/rheon-dev/rheon/blob/main/docs/OUTPUTS.md#ftrl>`_
+    gives each field's type and when it is null:
+
+    ``pred_<t>``, ``resid_<t>``
+        Per target: the prediction, a probability under ``"logistic"``, and
+        ``y - pred`` where the target is not null.
+    ``weight_sum``
+        The weight the model has accumulated before the row and before the
+        row's own decay.
+    ``settled_frac``
+        How far the model had come toward its steady state under decay
+        before the row.
+    ``withheld_reason``
+        Why the row's predictions were withheld, null where they were not:
+        a reason of the shared gates (:mod:`rheon.spec`), such as
+        ``below_min_weight`` on the first rows under the default
+        ``min_weight``.
+    ``coef``
+        Per target, the intercept (unless ``fit_intercept=False``) then one
+        entry per feature, after the row is learned (:func:`coef_index`).
+
+    plus the fields of the diagnostics switched on, as
+    :mod:`rheon.spec` describes them. Under ``"logistic"``,
+    ``emit_metrics`` reads the fit as probabilities against the 0/1 targets,
+    in its own fields: ``hit_rate_<slot>`` is the accuracy at 0.5,
+    ``r2_<slot>`` the Brier skill score and ``ic_<slot>`` the
+    point-biserial correlation.
+
+    .. rubric:: Raises
+
+    As every builder does (:mod:`rheon.spec`), and ``ValueError``
+    naming the problem for:
+
+    - a ``loss`` other than ``"logistic"`` or ``"squared"``;
+    - an ``alpha`` not finite or not above 0, and a ``beta``, ``l1`` or
+      ``l2`` not finite or below 0;
+    - ``strict_binary`` beside ``"squared"``;
+    - under ``"logistic"``, a formula target: the model fits a probability
+      to a 0/1 target.
+
+    And, from a call that learns or ``predict``, ``ValueError`` for a chunk
+    with a target other than 0 or 1 under ``strict_binary``, naming the
+    row.
+
+    .. rubric:: The update
+
+    Here ``z`` is the row's features (standardized when ``standardize`` is
+    on), with the intercept's 1 in front under ``fit_intercept``, ``w`` its
+    weight, ``y`` the target, and ``zz``, ``n`` and ``d`` the sums kept per
+    coefficient ``i`` (with ``d`` seeded at ``beta / alpha`` under a
+    half-life). ``λ = 0.5 ** (Δclock / half_life)`` (``lam ** Δclock``
+    under ``lam``) is the decay since the last row the target was learned
+    from, ``Δclock`` the clock's step since then, each step capped at
+    ``gap_cap`` (or ``session_gap`` at a session change):
+
+    .. code-block:: text
+
+        b_0   = -zz_0 / r_0                                    (intercept, unpenalized)
+        b_i   = 0 if |zz_i| <= l1 else -(zz_i - sign(zz_i) l1) / (r_i + l2)   (slopes)
+        r_i   = d_i                           (under a half-life; d_i starts at beta / alpha)
+              = (beta + sqrt(n_i)) / alpha    (without one: river's closed form)
+        p     = sigmoid(z . b)                                 (z . b itself under loss="squared")
+        n_i   <- λ^2 * n_i ;  zz_i <- λ * zz_i ;  d_i <- λ * d_i
+                                                               (on a row the target is learned from)
+        g_i   = (p - y) * z_i * w
+        s_i   = (sqrt(n_i + g_i^2) - sqrt(n_i)) / alpha
+        zz_i += g_i - s_i * b_i ;  n_i += g_i^2 ;  d_i += s_i
+
+    ``b`` holds the coefficients, ``p`` is the prediction made before the
+    row is learned, and ``r_i`` is coefficient ``i``'s rate.
+
+    .. rubric:: Example
+
+    This code fits a logistic regression to 0/1 targets drawn with an
+    intercept of 0.5, a slope of 1.5 on ``x0`` and none on ``x1``, and
+    prints the coefficients found. The L1 penalty zeroes ``x1``'s:
+
+    .. code-block:: python
+
+        import numpy as np
+
+        rng = np.random.default_rng(4)
+        x0, x1 = rng.standard_normal(20_000), rng.standard_normal(20_000)
+        p = 1.0 / (1.0 + np.exp(-(0.5 + 1.5 * x0)))  # x1 plays no part
+        y = (rng.random(20_000) < p).astype(float)
+        pl.DataFrame({"x0": x0, "x1": x1, "y": y}).write_parquet("clicks.parquet")
+
+        click = rp.spec.ftrl(
+            "click", targets=["y"], features=["x0", "x1"], half_life=float("inf"),
+            l1=50.0,                              # zeroes a coefficient whose evidence is below it
+        )
+        bank = rp.ModelBank([click])
+        bank.fit(pl.scan_parquet("clicks.parquet"))  # learn every row, keep no output
+        coef = {r["term"]: r["coef"] for r in bank.coef().iter_rows(named=True)}
+        print(f"intercept {coef['intercept']:.2f}, x0 {coef['x0']:.2f}")
+        print(f"x1 is exactly 0: {coef['x1'] == 0.0}")
+
+    .. code-block:: text
+
+        intercept 0.49, x0 1.52
+        x1 is exactly 0: True
+
+    .. rubric:: See also
+
+    - :func:`lasso`, an L1 penalty on the mean scale, solved on running
+      sums.
+    - :func:`sgd`, gradient steps under other losses.
+
+    .. rubric:: Notes
+
+    **Under a half-life.** The sums decay on the model's clock like every
+    other model's. The fit after a row the target is learned from minimizes
+    FTRL's discounted objective: round 0's proximal term ``(beta / alpha) |b|^2 / 2``
+    and every row's linearized loss and proximal step are each weighted by
+    their age on the clock, while ``l1`` and ``l2`` act at fixed mass on the
+    slopes alone. Because ``beta / alpha`` ages out and the intercept is not
+    penalized, rare-event rates and non-zero levels do not suffer permanent
+    shrinkage toward 0.5 or 0. An explicit ``l2 > 0`` acts on the slopes as
+    a steady-state mean-scale ridge of ``(1 - f) * l2``, ``f`` the decay
+    factor over one row's clock. Without a half-life, with
+    ``fit_intercept = False`` and ``standardize = False`` (or ``l1 = l2 = 0``
+    and ``standardize = False``), the fit is the ``FTRLProximal`` of the
+    Python library river, to 1e-12 row for row.
+
+    **Breaks.** Under a half-life the fit follows a break at the pace of its
+    steps, not of its half-life. A coefficient steps by its gradient over
+    the root of its recent squared gradients. Because ``n`` decays by ``f²``
+    alongside ``d`` decaying by ``f``, once those sums hold the break's large
+    gradients a coefficient closes on the break at about
+    ``alpha * sqrt(2 * (1 - f))`` a row, ``f`` the decay factor over one row's
+    clock, however large the error. Just after the break, before the sums
+    have grown, it moves faster, by up to ``alpha`` in one row. So
+    ``D / (alpha * sqrt(2 * (1 - f)))`` estimates the rows a break that moves
+    a coefficient by ``D`` takes to follow, and is not a bound. The large
+    gradients just after a break increase the sums that divide every step for
+    about a half-life; a larger ``alpha`` follows a break sooner and moves
+    more from row to row at its steady state.
+
+    **Rows the target is not learned from.** The model learns nothing
+    about the target from some rows: a row where it is absent, a row of
+    weight 0, and a row whose squared gradient would overflow. Each
+    leaves the sums as the last row the target was learned from left them.
+    So the fit does not move, as :func:`ewridge`'s does not, and a row of
+    weight 0 leaves the clock where it was, as in every model. The next row the
+    target is learned from is predicted with that fit, then ages the sums by
+    the whole clock since and learns. Because ``zz`` and ``d`` age together,
+    the intercept and any unpenalized slope stand across a gap rather than
+    collapsing toward zero, and after a gap that empties the sums the next
+    step is at most ``alpha`` a coordinate.
+
+    **Weights and the penalties.** A row's weight is an importance weight,
+    as in the learner Vowpal Wabbit: the gradient carries it, against
+    penalties in absolute weight. So a heavier stream overcomes ``l1`` and
+    ``l2`` sooner. On the slopes, ``l1`` and ``l2`` are a prior of fixed
+    mass against evidence that grows with weight and density, which FTRL's
+    regret bound rests on. So under a half-life the effective slope penalty
+    is ``l1 / W`` for the weight ``W`` the half-life holds, and more rows in
+    a half-life, or heavier ones, outweigh it sooner. For a penalty on the
+    mean scale, invariant to both, use :func:`lasso`.
+
+    **Units.** A slope is ``zz_i`` over ``r_i + l2``, and ``g_i`` is the
+    target (a probability, under the logistic loss) times the feature, at
+    the row's weight. With ``standardize = False``, ``beta`` is in the units
+    of ``sqrt(n_i)``, a gradient, ``alpha`` in the coefficient's, the target
+    per unit of the feature, ``l1`` in the summed gradient's, and ``l2`` in
+    ``r_i``'s, the feature squared; with ``fit_intercept = False``, every
+    feature scaled by ``c`` fits the same model at ``alpha / c``,
+    ``beta * c``, ``l1 * c`` and ``l2 * c**2``. With ``standardize = True``
+    (the default), every feature enters in units of its running spread, so
+    predictions are equivariant to per-feature scaling and shifts.
+
+    **Standardizing.** ``l1`` zeroes a slope in the units it is learned in,
+    and the per-coefficient rate does not make the fit invariant to a
+    feature's scale. On raw features (``standardize = False``), the scale
+    decides which coefficients survive: a feature measured in thousandths
+    has gradients a thousandth the size of the same feature measured in
+    units, and a feature at a level ``L`` carries its coefficient error at
+    ``L`` times its size. Under ``standardize = True`` (the default), the
+    update of *The update* runs unchanged on ``z = [1, z_1, ...]``, the row
+    standardized, and the fit stays in those coordinates, where ``l1`` and
+    ``l2`` act on the slopes. ``coef`` reads it out in the features' own
+    units with the moments as they stand: ``b_i = beta_i / s_i`` and the
+    intercept ``beta_0 - sum_i m_i b_i``, so a slope ``l1`` zeroes is 0 in
+    either. The fit is not moved to the features' own units once the moments
+    settle, as :func:`sgd`'s is: FTRL's coefficients are a closed form of its
+    running sums, recomputed every row, with no coefficients of their own to
+    carry into those units. The trade-off is that under a finite half-life
+    the moments keep moving, and a prediction moves with them though no row
+    was learned (248 noise variances of out-of-sample error at R² 0.99998
+    and a half-life of 50 in :func:`sgd` before its fit was held); set
+    ``standardize = False`` and scale features upstream when that matters.
+    Without a half-life the moments settle, and the fit is FTRL on the
+    standardized features.
+    """
+    model: dict[str, Any] = {
+        "type": "ftrl",
+        "alpha": alpha,
+        "beta": beta,
+        "l1": l1,
+        "l2": l2,
+        "strict_binary": strict_binary,
+        "loss": loss,
+        "standardize": standardize,
+    }
+    return _common(name, model, targets=targets, features=features, **common)

@@ -299,14 +299,13 @@ _GRAMMED = frozenset(["ewridge", "lasso", "ew_cov"])
 #: Per model that can run uncentred: the ``|mean| / std`` and the ratio of
 #: feature spreads at which its out-of-sample R^2 (or expectile skill) had lost
 #: no more than 0.05 at half-lives 20, 200 and infinite (docs/PLAN.md task
-#: 223's measurement). ``kalman``, ``sgd`` and ``pa`` centre unless
+#: 223's measurement). ``kalman``, ``sgd``, ``pa`` and ``ftrl`` centre unless
 #: ``standardize = False`` or ``fit_intercept = False``; ``expectile`` centres
 #: whenever ``fit_intercept = True`` (its default); ``glm`` centres its slope
 #: penalty under ``standardize = True`` with an intercept (scale-free, keeping
 #: an uncentred Gram up to L = 1e6), penalizes raw slopes under
 #: ``standardize = False``, and penalizes raw mean squares under legacy
-#: ``standardize = None`` or ``fit_intercept = False``; ``rls`` and ``ftrl``
-#: never centre.
+#: ``standardize = None`` or ``fit_intercept = False``; ``rls`` never centres.
 _UNCENTRED_LIMITS: dict[str, tuple[float, float]] = {
     "ftrl": (0.5, 1.5),
     "kalman": (2.0, 2.0),
@@ -342,13 +341,14 @@ _UNCENTRED_LIMITS: dict[str, tuple[float, float]] = {
 #: Models with ``standardize = True`` and ``fit_intercept = False`` scale or
 #: penalize by raw second moments without subtracting the mean:
 #:
-#: - ``kalman``, ``sgd`` and ``pa`` scale by raw RMS: spreads apart cost them
+#: - ``kalman``, ``sgd``, ``pa`` and ``ftrl`` scale by raw RMS: spreads apart cost them
 #:   nothing (0.000 loss to ratio 100), while two elevated features on
 #:   ``y = x0 - x1 + eps`` (N = 2,000, last half, 5 seeds, half-lives 20, 200
 #:   and infinite) stay within 0.05 R^2 loss up to L = 2 for ``sgd`` (+0.004
-#:   at 2, +0.058 at 3) and L = 15 for ``kalman`` (+0.018, max +0.021 at 15;
-#:   max +0.052 at 20) and ``pa`` (-0.023 at 15; +0.051 mean, +0.070 max at
-#:   20) (2026-11-27).
+#:   at 2, +0.058 at 3), L = 1 for ``ftrl`` (+0.0007 squared / +0.017 logistic
+#:   at 1; +0.095 / +0.076 at 2, 2026-12-13), and L = 15 for ``kalman`` (+0.018,
+#:   max +0.021 at 15; max +0.052 at 20) and ``pa`` (-0.023 at 15; +0.051 mean,
+#:   +0.070 max at 20) (2026-11-27).
 #: - ``glm`` with ``standardize = True`` (or legacy ``None``) and
 #:   ``fit_intercept = False`` penalizes slope ``i`` by ``R E[x_i^2]``:
 #:   spreads apart cost nothing (0.000 loss to ratio 1e8), while two elevated
@@ -368,6 +368,7 @@ _NO_INTERCEPT_STANDARDIZED_LEVEL: dict[str, float] = {
     "kalman": 15.0,
     "sgd": 2.0,
     "pa": 15.0,
+    "ftrl": 1.0,
     "glm": 8.0,
     "expectile": 250.0,
 }
@@ -411,7 +412,7 @@ def _uncentred(spec: dict[str, Any]) -> tuple[float, float] | None:
     if kind not in _UNCENTRED_LIMITS:
         return None
     no_int = spec.get("fit_intercept", True) is False
-    if kind in ("kalman", "sgd", "pa") and model.get("standardize", True) is not False:
+    if kind in ("kalman", "sgd", "pa", "ftrl") and model.get("standardize", True) is not False:
         if no_int:
             return (_NO_INTERCEPT_STANDARDIZED_LEVEL[kind], math.inf)
         return None
@@ -659,9 +660,9 @@ def _spec_findings(
                     no_int = spec.get("fit_intercept", True) is False
                     std = spec["model"].get("standardize")
                     can_standardize = (
-                        kind in ("kalman", "sgd", "pa") and std is False and not no_int
+                        kind in ("kalman", "sgd", "pa", "ftrl") and std is False and not no_int
                     ) or (kind == "glm" and std is None and not no_int)
-                    if kind in ("kalman", "sgd", "pa") and std is not False:
+                    if kind in ("kalman", "sgd", "pa", "ftrl") and std is not False:
                         reason = (
                             f"and {kind} without an intercept scales by raw RMS rather than "
                             "centring it"
@@ -732,7 +733,7 @@ def _spec_findings(
             n = min(big["count"], small["count"])
             limit = uncentred[1]
             if ratio > limit and n > 1 and math.log(ratio) * math.sqrt(n - 1) >= SIGMAS:
-                can_standardize = kind in ("kalman", "sgd", "pa", "glm")
+                can_standardize = kind in ("kalman", "sgd", "pa", "ftrl", "glm")
                 why = (
                     "and glm without standardize penalizes every slope in raw units"
                     if kind == "glm"

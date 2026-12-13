@@ -245,7 +245,7 @@ impl Spec {
                 // a dict or a TOML file is refused here, in its words (YA8b).
                 // A null is the default, not a value given.
                 let loss = loss.as_deref().unwrap_or("squared");
-                let schedule = schedule.as_deref().unwrap_or("constant");
+                let schedule = self.sgd_schedule_or_default().unwrap_or("constant");
                 if schedule_known && schedule == "optimal" {
                     if learning_rate.is_some() {
                         no.refuse(format!(

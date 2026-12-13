@@ -813,6 +813,27 @@ HORIZON_PINNED: frozenset[str] = frozenset(
 PINNED_NOTICE = "the state goes on with horizon_span=0"
 
 #: Rule 5's exception NN (the user's grant of 2026-12-12 for the review's
+#: fixes; review 2026-12-11, GLM-01): `ftrl` under a half-life ages round 0's
+#: `beta / alpha` in `prox` (and `n` by `owed ** 2`) and leaves the intercept
+#: outside `l1` and `l2` at every half-life, while new specs default to
+#: `standardize=True` and `l2=0`. Every released file loads with 2.1.0's
+#: `l2=1.0, standardize=false` pinned (`pin_released`), and continues with
+#: `weight_sum` to the bit and predictions/coefficients/derived diagnostics
+#: moving under the aged prior and unpenalized intercept (measured on macOS
+#: arm64, 2026-12-13, across 1.0.0..2.1.0: `ftrl` pred up to 2.2e-1, coef
+#: 6.9e-1; `ftrl_squared` pred 9.3e-1, coef 3.2e-1; `full_ftrl` diagnostics
+#: up to 7.1e-1).
+FTRL_AGED: dict[str, str] = {
+    name: "2.1.0" for name, builder, _, _ in probe.WORKLOAD if builder == "ftrl"
+}
+for _name in FTRL_AGED:
+    DECLARED.setdefault(
+        (_name, "2.1.0"),
+        "the next release, Changed: `ftrl` ages `beta/alpha` under decay, excludes "
+        "the intercept from `l1`/`l2`, and defaults to `standardize=True` and `l2=0`",
+    )
+
+#: Rule 5's exception NN (the user's grant of 2026-12-12 for the review's
 #: fixes): a spec of `HORIZON_PINNED`'s shape but with `emit_calibration`,
 #: which read the embargo as a horizon on the clock from 2.1.0 on. 2.1.0's
 #: file keeps that horizon, so its calibration goes on as saved;
@@ -1612,6 +1633,7 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
         "identified": 0,
         "pit": 0,
         "restarted_readers": 0,
+        "ftrl_aged": 0,
     }
     for name in names:
         specs = [built[r] for r in work[name]] + [built[name]]
@@ -1655,6 +1677,7 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
         prior = _version(version) <= _version(UNDER_THE_PRIOR.get(name, "0.0.0"))
         restart = _version(version) <= _version(RESTARTED_LEVEL.get(name, "0.0.0"))
         kish = _version(version) <= _version(KISH_FROM_LOAD.get(name, "0.0.0"))
+        ftrl_aged = _version(version) <= _version(FTRL_AGED.get(name, "0.0.0"))
         own_rows: dict[str, pl.DataFrame] | None = None
         for table in sorted(p.name.split(".")[-2] for p in out.glob(f"{name}.*.parquet")):
             want = pl.read_parquet(out / f"{name}.{table}.parquet")
@@ -1664,6 +1687,13 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
             mine = got[table]
             if prior:
                 used["prior"] += 1
+                wrong[f"{name}.{table}"] = _under_the_prior(mine, want)
+                continue
+            if ftrl_aged:
+                used["ftrl_aged"] += 1
+                if table == "rows" and name in PIT_SEEDED and not _read_at_the_row(name, version):
+                    used["pit"] += 1
+                    mine, want, wrong[f"{name}.rows' breaks"] = _pit_seeded(mine, want)
                 wrong[f"{name}.{table}"] = _under_the_prior(mine, want)
                 continue
             if restart:
@@ -1859,6 +1889,8 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
         and not _read_at_the_row(n, version)
     ]
     assert used["pit"] == len(pit), used
+    ftrl_specs = [n for n in names if _version(version) <= _version(FTRL_AGED.get(n, "0.0.0"))]
+    assert bool(used["ftrl_aged"]) == bool(ftrl_specs), used
     kept = [n for n in names if n in _restarts(version)]
     assert used["restarted_readers"] == len(kept), used
     reread = [n for n in names if _read_at_the_row(n, version)]

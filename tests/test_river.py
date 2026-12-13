@@ -70,6 +70,7 @@ class TestFtrlRecursion:
             beta=self.BETA,
             l1=self.L1,
             l2=self.L2,
+            standardize=False,
             min_weight=0.0,
             coef_every=1,
             **kw,

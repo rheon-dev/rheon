@@ -1345,7 +1345,9 @@ def test_a_quantile_fits_calibration_is_its_coverage(q, build):
     if build == "quantile":
         spec = rp.spec.quantile("m", quantile=q, **common)
     else:
-        spec = rp.spec.sgd("m", loss="quantile", quantile=q, **common)
+        # Quantile subgradients are bounded by 1, so fix learning_rate=0.01 so
+        # q = 0.9 reaches steady state well before row 2,000.
+        spec = rp.spec.sgd("m", loss="quantile", quantile=q, learning_rate=0.01, **common)
     out = _run(df, spec)
     assert "calibration_slope_y" not in out.columns
     late = out.filter(pl.int_range(pl.len()).over("g") >= 2_000)

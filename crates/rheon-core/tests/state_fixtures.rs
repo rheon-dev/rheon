@@ -1926,6 +1926,8 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 );
             } else if kish::kept_73(schema, f.name) {
                 kish::tier_a(&case, &named(&m.state()), &current.bytes(), &what);
+            } else if ftrl_aged::kept(schema, f.name) {
+                ftrl_aged::tier_a(&case, &named(&m.state()), &current.bytes(), &what);
             } else if schema == 72 && w2_seeded_bound(f.name).is_some() {
                 let saved = named(&m.state());
                 let again = load(&case, &saved).unwrap_or_else(|e| panic!("{what}: {e}"));
@@ -1985,7 +1987,20 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 current.outs()
             };
             let mut brier = brier::Kept::of(schema, f, &case, &what);
+            let ftrl_moved = ftrl_aged::kept(schema, f.name);
+            let mut ftrl_worst = 0.0f64;
             for (i, (row, want)) in f.rows().iter().zip(f.outs()).enumerate() {
+                if ftrl_moved {
+                    let got = m.step(row);
+                    ftrl_aged::check_row(
+                        &got,
+                        &want,
+                        tol,
+                        &mut ftrl_worst,
+                        &format!("{what}, row {i} after the save"),
+                    );
+                    continue;
+                }
                 if let Some(b) = brier.as_mut() {
                     b.row(&m.step(row), row, &want, &format!("{what}, row {i}"));
                     continue;
@@ -2148,6 +2163,12 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                             _ => tol,
                         }
                     },
+                );
+            }
+            if ftrl_moved {
+                assert!(
+                    ftrl_worst > 0.0 && ftrl_worst <= 0.25,
+                    "{what}: ftrl max relative move {ftrl_worst:.6e}"
                 );
             }
             if let Some(b) = brier {
@@ -2637,6 +2658,8 @@ mod brier;
 #[path = "state_fixtures_parts/kish.rs"]
 mod kish;
 use kish::{holds_observers, w2_seeded_bound, w2_seeded_rule};
+#[path = "state_fixtures_parts/ftrl_aged.rs"]
+mod ftrl_aged;
 #[path = "state_fixtures_parts/smooth_span.rs"]
 mod smooth_span;
 
