@@ -194,6 +194,7 @@ impl Cross {
     /// deviation -- the steps `EwCov::update` takes for a Gram over the same
     /// rows. A row the target is absent on touches none of this; the
     /// all-row mean takes every row in [`Cross::advance`].
+    #[inline(always)]
     pub(crate) fn learn(&mut self, j: usize, z: &[f64], y: f64, aj: f64, bj: f64) {
         use crate::comp::{add, dev};
         let k = self.m.len();
