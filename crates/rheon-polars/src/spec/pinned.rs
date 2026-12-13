@@ -253,10 +253,14 @@ pub struct Pinned {
     /// on: the grid's geometric-mean half-life; 2.1.0 read `"own"`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub selection_half_life: Option<SelectionMemory>,
+    /// `rcov`'s automatic-bandwidth two-scale IV floor: `0.05`; 2.1.0 read
+    /// raw `iv_sparse` (`1.0`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub iv_floor: Option<Num>,
 }
 
 /// Every key of [`Pinned`], as it is written.
-pub const PINNED_KEYS: [&str; 32] = [
+pub const PINNED_KEYS: [&str; 33] = [
     "min_settled_frac",
     "max_error_inflation",
     "drift_kind",
@@ -289,6 +293,7 @@ pub const PINNED_KEYS: [&str; 32] = [
     "hac_kernel",
     "error_inflation_form",
     "selection_half_life",
+    "iv_floor",
 ];
 
 /// Every key but the two a spec can give in part (`drift_options` and
@@ -397,6 +402,7 @@ macro_rules! plain_keys {
             put_error_inflation_form,
             d_error_inflation_form
         );
+        $m!(iv_floor, ex_iv_floor, put_iv_floor, d_iv_floor);
     };
 }
 
@@ -960,6 +966,19 @@ impl Spec {
         }
     }
 
+    fn ex_iv_floor(&self) -> Option<Num> {
+        match &self.model {
+            ModelKind::Rcov { iv_floor, .. } => iv_floor.map(Num),
+            _ => None,
+        }
+    }
+
+    fn put_iv_floor(&mut self, v: Num) {
+        if let ModelKind::Rcov { iv_floor, .. } = &mut self.model {
+            *iv_floor = Some(v.0);
+        }
+    }
+
     // Each key's default in an era, `None` where it does not apply. A
     // default read off a rule of the spec's other settings shares the rule
     // between the eras; `released_defaults_are_frozen` holds the released
@@ -1295,6 +1314,23 @@ impl Spec {
         matches!(self.model, ModelKind::Bocpd { .. }).then(|| "fixed".into())
     }
 
+    /// `rcov`'s two-scale IV positivity floor under automatic kernel bandwidth:
+    /// `0.05` in [`Era::Current`] (review 2026-12-11, VOL-01); `1.0` (raw
+    /// `iv_sparse`) in [`Era::Released`].
+    fn d_iv_floor(&self, era: Era) -> Option<Num> {
+        match &self.model {
+            ModelKind::Rcov {
+                kind, bandwidth, ..
+            } if matches!(kind.as_deref(), None | Some("kernel")) && bandwidth.is_none() => {
+                Some(Num(match era {
+                    Era::Current => code("iv_floor", rheon_core::RCOV_IV_FLOOR),
+                    Era::Released => 1.0,
+                }))
+            }
+            _ => None,
+        }
+    }
+
     // The readers: the spec's value, else its pin, else the code's default.
 
     /// The settled-fraction gate, `0` (off) unless set
@@ -1484,6 +1520,17 @@ impl Spec {
                 }
             })
     }
+    /// `rcov`'s two-scale IV positivity floor under automatic kernel bandwidth:
+    /// given, pinned, or `0.05` ([`rheon_core::RCOV_IV_FLOOR`]).
+    pub(crate) fn rcov_iv_floor_or_default(&self) -> f64 {
+        let given = match &self.model {
+            ModelKind::Rcov { iv_floor, .. } => *iv_floor,
+            _ => None,
+        };
+        given
+            .or_else(|| self.pinned_num(|p| p.iv_floor))
+            .unwrap_or_else(|| code("iv_floor", rheon_core::RCOV_IV_FLOOR))
+    }
 }
 
 #[cfg(test)]
@@ -1491,7 +1538,7 @@ mod tests {
     use super::*;
 
     /// Specs that between them reach every key.
-    const SPECS: [&str; 15] = [
+    const SPECS: [&str; 16] = [
         r#"{"name": "a", "model": {"type": "ewridge"}, "targets": ["y"], "features": ["x0", "x1"], "half_life": 40.0, "emit_drift": true, "emit_autocorr": true, "conformal": 0.9, "emit_conformal_p": true, "emit_specification": true, "emit_arch_lm": true, "emit_white": true, "emit_calibration": true, "emit_breaks": true, "horizon_rows": 3, "emit_robust_se": true}"#,
         r#"{"name": "b", "model": {"type": "rls"}, "targets": ["y"], "features": ["x0"], "clock": "t", "gap_cap": 5.0, "half_life": 40.0, "emit_drift": true, "drift_threshold": 9.0, "drift_kind": "cusum", "emit_conformal_p": true}"#,
         r#"{"name": "c", "model": {"type": "rls"}, "targets": ["y"], "features": ["x0"], "emit_drift": true, "drift_kind": "adwin", "drift_options": {"delta": 0.01}}"#,
@@ -1507,6 +1554,7 @@ mod tests {
         r#"{"name": "m", "model": {"type": "ew_cov", "stats": ["cov", "shrinkage"], "shrinkage": "ledoit_wolf"}, "features": ["x0", "x1"], "half_life": 50.0}"#,
         r#"{"name": "n", "model": {"type": "sgd"}, "targets": ["y"], "features": ["x0", "x1"], "half_life": 40.0}"#,
         r#"{"name": "o", "model": {"type": "sgd", "schedule": "inv_scaling"}, "targets": ["y"], "features": ["x0", "x1"], "half_life": 40.0}"#,
+        r#"{"name": "p", "model": {"type": "rcov", "block_rows": 40}, "features": ["x0", "x1"], "group": "g", "group_close": "monotone"}"#,
     ];
 
     /// The values a state saved before schema 74 is given at its load are
@@ -1561,14 +1609,16 @@ mod tests {
     /// - `average_eta`: from `1.0` to `"auto"` (`R / 2`) on score-ranked grids (review 1211, STR-02);
     /// - `error_inflation_form`: from `"in_sample"` to `"bound"` (review 1211, EWR-01);
     /// - `hac_kernel`: from Bartlett's window to the truncated one under a declared horizon (review 1211, HSP-04);
+    /// - `iv_floor`: from raw `iv_sparse` (`1.0`) to two-scale de-biasing with floor `0.05` on automatic-bandwidth `rcov` (review 1211, VOL-01);
     /// - `l2` and `standardize`: `ftrl` defaults `0.0` and `true` (review 1211, GLM-01);
     /// - `learning_rate`, `power`, `schedule`: `sgd` decay-matched default under finite decay (review 1211, GLM-03);
     /// - `ridge`: from absolute `1e-6` to variance-relative `{"relative": 1e-6}` on unstandardized mean-scale `ewridge`, `huber`, and `quantile` (review 1211, EWR-02/GLM-02);
     /// - `selection_half_life`: from `"own"` to the grid's geometric-mean half-life (review 1211, STR-01).
-    const MOVED: [&str; 10] = [
+    const MOVED: [&str; 11] = [
         "average_eta",
         "error_inflation_form",
         "hac_kernel",
+        "iv_floor",
         "l2",
         "learning_rate",
         "power",
@@ -1594,6 +1644,7 @@ l: {"max_error_inflation":"inf","min_settled_frac":0.0,"split_test":"hoeffding"}
 m: {"max_error_inflation":"inf","min_settled_frac":0.0,"shrinkage_target":"identity"}
 n: {"learning_rate":0.01,"max_error_inflation":"inf","min_settled_frac":0.0,"schedule":"constant"}
 o: {"learning_rate":0.01,"max_error_inflation":"inf","min_settled_frac":0.0,"power":0.5}
+p: {"iv_floor":1.0,"max_error_inflation":"inf","min_settled_frac":0.0}
 "#;
 
     #[test]
@@ -1631,6 +1682,7 @@ o: {"learning_rate":0.01,"max_error_inflation":"inf","min_settled_frac":0.0,"pow
             hac_kernel: Some(String::new()),
             error_inflation_form: Some(String::new()),
             selection_half_life: Some(SelectionMemory::Own),
+            iv_floor: Some(Num(0.05)),
         };
         let v = serde_json::to_value(&all).unwrap();
         let keys: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();

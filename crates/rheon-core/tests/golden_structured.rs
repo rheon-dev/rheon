@@ -464,6 +464,7 @@ fn rcov_returns_golden() {
         preavg_rows: preavg,
         noise_stride: 1,
         iv_stride: 20,
+        iv_floor: None,
     };
     let mut got = Vec::new();
     for c in [

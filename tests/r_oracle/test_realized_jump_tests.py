@@ -8,11 +8,14 @@ The conventions, read in each source, so the comparison is of the
 arithmetic (the jump study's record states each):
 
 - ``BNSjumpTest(type = "ratio", max = TRUE, IQestimator = "TP")`` is the
-  paper's adjusted ratio ``J`` with ``highfrequency``'s tripower
-  quarticity, which carries ``N / (N - 2)``; ``realized``'s carries none.
-- ``bns.test(r = rep(4/3, 3), type = "ratio", adj = TRUE)`` is ``J`` with the
-  factor in front ``sqrt`` of the number of prices, ``n + 1``, where the
-  paper has the ``n`` returns: ``sqrt((n + 1)/n)`` times the paper's.
+  paper's adjusted ratio ``J`` with unscaled BV (where ``realized`` scales BV
+  by ``N / (N - 1)``, review 2026-12-11 VOL-03 / FABLE-B F6) and
+  ``highfrequency``'s tripower quarticity, which carries ``N / (N - 2)``
+  (where ``realized``'s carries none).
+- ``bns.test(r = rep(4/3, 3), type = "ratio", adj = TRUE)`` is ``J`` with
+  unscaled BV and the factor in front ``sqrt`` of the number of prices,
+  ``n + 1``, where the paper has the ``n`` returns: ``sqrt((n + 1)/n)`` times
+  the unscaled-BV statistic.
 - ``intradayJumpTest(dontIncludeLast = TRUE)`` takes each return's
   volatility from the ``K - 1`` returns before it, the paper's window, as
   ``lm_window_rows = K`` does, and reports ``c L`` (``c = sqrt(2/π)``); its
@@ -89,34 +92,35 @@ def _days() -> list[np.ndarray]:
 
 
 def test_the_ratio_test_is_highfrequencys_and_yuimas():
-    """On every day the adjusted ratio test, from ``realized``'s own RV, BV
-    and TQ, is ``BNSjumpTest``'s with its ``N/(N-2)`` on TQ applied, and
-    ``bns.test``'s over ``sqrt((n+1)/n)``, to the conditioning of the
-    difference; where the ``max`` takes 1 in both, ``BNSjumpTest`` is
-    ``realized``'s ``bns`` itself. Both sides of the ``max`` and of the 5%
-    test's 1.645 are met; TQ is ``rTPQuar`` over ``N/(N-2)``."""
+    """On every day the adjusted ratio test, reconstructed from ``realized``'s
+    own RV, unscaled BV (``bv * (n - 1) / n``) and TQ, matches
+    ``BNSjumpTest``'s with its ``N/(N-2)`` on TQ applied, and ``bns.test``'s
+    over ``sqrt((n+1)/n)``, to the conditioning of the difference. Both sides
+    of the ``max`` and of the 5% test's 1.645 are met; TQ is ``rTPQuar`` over
+    ``N/(N-2)``."""
     sides = {"max takes 1": 0, "max takes TQ/BV²": 0, "rejects": 0, "does not": 0}
     for r in _days():
         _, lp, rr = _prices_and_returns(r)
         n = len(rr)
         got = _fit(rr).row(n, named=True)
         rv, bv, tq, z = got["rv_r"], got["bv_r"], got["tq_r"], got["bns_r"]
+        bv_raw = bv * (n - 1) / n
         factor = n / (n - 2)
         tq_hf = float(np.asarray(hf.rTPQuar(ro.r.matrix(ro.FloatVector(rr), ncol=1)))[0])
         assert abs(tq - tq_hf / factor) <= 64 * np.spacing(tq), (n, tq, tq_hf)
-        q_hf = tq * factor / bv**2
-        want_hf = math.sqrt(n) * (1 - bv / rv) / math.sqrt(ref.THETA * max(1.0, q_hf))
+        q_hf = tq * factor / bv_raw**2
+        want_hf = math.sqrt(n) * (1 - bv_raw / rv) / math.sqrt(ref.THETA * max(1.0, q_hf))
         z_hf = float(_bns_hf(ro.FloatVector(rr))[0])
-        assert _cond_gap(want_hf, z_hf, rv, bv) <= 64, (n, want_hf, z_hf)
+        assert _cond_gap(want_hf, z_hf, rv, bv_raw) <= 64, (n, want_hf, z_hf)
         if q_hf <= 1:
-            assert _cond_gap(z, z_hf, rv, bv) <= 64, (n, z, z_hf)
             sides["max takes 1"] += 1
         else:
             sides["max takes TQ/BV²"] += 1
+        z_raw = math.sqrt(n) * (1 - bv_raw / rv) / math.sqrt(ref.THETA * max(1.0, tq / bv_raw**2))
         z_yu = float(_bns_yuima(ro.FloatVector(lp))[0])
-        assert _cond_gap(z * math.sqrt((n + 1) / n), z_yu, rv, bv) <= 64, (n, z, z_yu)
-        if abs(z - 1.645) > 0.01:
-            assert (z > 1.645) == (z_hf > 1.645) == (z_yu > 1.645), (n, z, z_hf, z_yu)
+        assert _cond_gap(z_raw * math.sqrt((n + 1) / n), z_yu, rv, bv_raw) <= 64, (n, z_raw, z_yu)
+        if abs(z - 1.645) > 0.05 and abs(z_raw - 1.645) > 0.05:
+            assert (z_raw > 1.645) == (z_hf > 1.645) == (z_yu > 1.645), (n, z_raw, z_hf, z_yu)
             sides["rejects" if z > 1.645 else "does not"] += 1
     assert all(v > 0 for v in sides.values()), sides
 

@@ -833,6 +833,16 @@ for _name in FTRL_AGED:
         "the intercept from `l1`/`l2`, and defaults to `standardize=True` and `l2=0`",
     )
 
+# Review 2026-12-11, VOL-03 (FABLE-B F6): `realized` multiplies bipower
+# variation by `NW / PW` in both `bv` and `bns`. A state saved at schema 73
+# or earlier (including 2.1.0's schema 72) loads with `unscaled_bv = true`
+# and continues to the bit as 2.1.0 did (no rule-5 exception).
+DECLARED.setdefault(
+    ("realized", "2.1.0"),
+    "the next release, Changed: `realized` scales bipower variation by `NW / PW` "
+    "in both `bv` and `bns`",
+)
+
 #: Rule 5's sixty-fifth exception (the user's grant of 2026-12-12 for the review's
 #: fixes): a spec of `HORIZON_PINNED`'s shape but with `emit_calibration`,
 #: which read the embargo as a horizon on the clock from 2.1.0 on. 2.1.0's
@@ -1489,6 +1499,13 @@ def _in_sample(specs: list[dict]) -> list[dict]:
             and model.get("ridge_scale", "mean") != "sum"
         ):
             extra["model"] = {**model, "ridge": 1e-6}
+        if (
+            model.get("type") == "rcov"
+            and model.get("kind", "kernel") == "kernel"
+            and model.get("bandwidth") is None
+            and model.get("iv_floor") is None
+        ):
+            extra["model"] = {**model, "iv_floor": 1.0}
         out.append(s | extra if extra else s)
     return out
 

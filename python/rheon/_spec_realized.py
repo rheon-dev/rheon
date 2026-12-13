@@ -167,14 +167,19 @@ def realized(
     .. code-block:: text
 
         RV  = Σ r_j²
-        BV  = μ_1^-2 Σ_{j≥2} a_j a_{j-1}                      μ_1^-2 = π/2
+        BV  = μ_1^-2 (n / (n - 1)) Σ_{j≥2} a_j a_{j-1}        μ_1^-2 = π/2
         TV  = μ_{2/3}^-3 Σ_{j≥3} (a_j a_{j-1} a_{j-2})^(2/3)
         TQ  = n μ_{4/3}^-3 Σ_{j≥3} (a_j a_{j-1} a_{j-2})^(4/3)
         bns = sqrt(n) (1 - BV/RV) / sqrt(ϑ max(1, TQ/BV²))      ϑ = π²/4 + π - 5
         lm  = r_i / σ_i,   σ_i² = the mean of a_j a_{j-1} over the products before row i
 
     Online, each sum decays by ``0.5 ** (Δclock / half_life)`` a row and
-    then takes the row's terms at the weight of the latest row in each. ``n``
+    then takes the row's terms at the weight of the latest row in each.
+    Bipower variation is multiplied by the weight ratio ``Σ w_j / Σ_{j≥2} w_j``
+    (``W / (W - 1)`` in a window of ``W`` returns, Huang and Tauchen 2005;
+    approaching 1 after many half-lives) in both the emitted ``bv`` and
+    ``bns``, removing the ``1.28 / sqrt(W)`` upward finite-sample bias in
+    windows and early rows; tripower terms carry no factor. ``n``
     is Kish's effective count of the target's returns' weights ``w_j``,
     decayed or in a window, ``(Σ w_j)² / Σ w_j²``, which is the count itself
     at equal weights without a decay; ``bns`` and the flag read it.
@@ -182,8 +187,7 @@ def realized(
     period the sums are of, so ``TQ/BV²`` is 1 at a constant volatility
     whatever the weights: with unequal weights ``1 - BV/RV`` has the
     variance ``ϑ Σ w_j² / (Σ w_j)² = ϑ / n``, so ``bns`` is a standard
-    normal without jumps under a decay too. No factor such as ``n/(n-1)`` is
-    applied: the papers have none. The flag is Lee and Mykland's test of
+    normal without jumps under a decay too. The flag is Lee and Mykland's test of
     the largest ``|lm|`` among ``n`` returns, with ``c = sqrt(2/π)``:
 
     .. code-block:: text

@@ -420,12 +420,24 @@ fn normalized_terms_are_realized_measures() {
                 worst[k - 2] = worst[k - 2].max(share);
             }
         }
-        for (i, (x, z)) in xs.iter().zip(&zs).enumerate() {
-            assert_eq!(
-                (x[0].to_bits(), x[1].to_bits()),
-                (z[0].to_bits(), z[1].to_bits()),
-                "h {h}, row {i}"
-            );
+        // `realized` multiplies BV by `NW / PW` (review 2026-12-11, VOL-03 /
+        // FABLE-B F6), whereas `power_variation` emits the unscaled sum.
+        let (mut nw, mut pw) = (0.0f64, 0.0f64);
+        for (i, ((d, _, w), (x, z))) in rows.iter().zip(xs.iter().zip(&zs)).enumerate() {
+            assert_eq!(x[0].to_bits(), z[0].to_bits(), "h {h}, row {i} rv");
+            if pw > 0.0 && x[1] != 0.0 {
+                let want = x[1] * (nw / pw);
+                assert!(
+                    gap(want, z[1], 0.0) <= 4.0,
+                    "h {h}, row {i} bv: {want} against {}",
+                    z[1]
+                );
+            } else {
+                assert_eq!(x[1].to_bits(), z[1].to_bits(), "h {h}, row {i} bv");
+            }
+            let f = Decay::Halflife(h).factor(*d);
+            nw = f * nw + *w;
+            pw = f * pw + if i >= 1 { *w } else { 0.0 };
         }
         eprintln!("against realized, half-life {h}: shares of the bounds {worst:?}");
     }

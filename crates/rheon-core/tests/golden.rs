@@ -957,6 +957,7 @@ fn rcov_golden() {
         preavg_rows: None,
         noise_stride: 1,
         iv_stride: 20,
+        iv_floor: None,
     })
     .unwrap();
     for (x, y, d, w) in stream() {
@@ -2350,6 +2351,7 @@ fn rcov_preavg_golden() {
         preavg_rows: Some(6),
         noise_stride: 1,
         iv_stride: 20,
+        iv_floor: None,
     })
     .unwrap();
     for (x, y, d, w) in stream() {
@@ -3018,6 +3020,7 @@ fn rcov_psd_golden() {
         preavg_rows,
         noise_stride: 1,
         iv_stride: 20,
+        iv_floor: None,
     };
     for (name, c, want) in [(
         "rcov_preavg_psd",
@@ -3694,47 +3697,47 @@ const GOLDEN_VECTOR_AR: &[f64] = &[
 ];
 const GOLDEN_REALIZED: &[f64] = &[
     20.301763088150093,
-    14.524981482223351,
+    14.759940068702221,
     15.210767597581253,
     152.5427122837151,
-    1.4617729663448074,
+    1.402318388804083,
     0.26175973848626405,
     0.0,
     10.459155766645733,
-    10.642877740344339,
+    10.666641708919796,
     11.845985890132823,
     97.82724355929129,
-    -0.08494201272143055,
+    -0.0959290453578188,
     2.354413313024124,
     0.0,
     15.904128496397625,
-    18.06313225979898,
+    18.076509676161184,
     19.541166883965733,
     266.2749803565534,
-    -0.8091849003222343,
+    -0.814198695809355,
     -0.18028949568691144,
     0.0,
 ];
 const GOLDEN_REALIZED_WINDOW: &[f64] = &[
     23.20165621168584,
-    13.363161652229811,
+    15.272184745405498,
     14.77767677736757,
     146.95773760815013,
-    1.7426913336195444,
+    1.404546307462129,
     0.2768024645607887,
     0.0,
     12.833685109912663,
-    13.473997818648956,
+    14.059823810764128,
     13.546309083923113,
     188.87998695368736,
-    -0.20102730581128775,
+    -0.3926440586734898,
     2.6349174735544527,
     0.0,
     11.7484856053016,
-    13.10735007891979,
+    14.979828661622616,
     12.579384454213699,
     131.7993766981005,
-    -0.47534076903068045,
+    -1.1303475241381273,
     -0.1662952885840179,
     0.0,
 ];
@@ -6061,14 +6064,16 @@ fn moments_and_variations_below_the_bound_did_not_move() {
     // row's own stamp, the rows that have left by then out (review 584, CC1).
     // Every one moved with schema 73 (tasks 626 and 633), the version each state
     // carries; no byte of a model's own state moved. And again with schema 74
-    // (PLAN 596, the long-run factor), as with 73.
+    // (PLAN 596, the long-run factor), as with 73. The three `realized`
+    // digests moved again with `BV * NW / PW` (review 2026-12-11, VOL-03 /
+    // FABLE-B F6); `ewm_moments` and `power_variation` stayed to the bit.
     let want: [u64; 9] = [
         0x6f44_6f2a_54d9_dcf7,
         0x436c_83c2_1867_6b82,
         0xe208_1dbb_fb71_22ef,
-        0xb508_5bd2_9133_be2a,
-        0xf0cb_fd9d_4f45_236f,
-        0x5673_b194_e462_5c69,
+        0xb726_41ac_416a_fe28,
+        0x235b_5d93_d043_e8c9,
+        0x29b6_94ac_f692_c68d,
         0x83ac_6779_d9c3_cc32,
         0x93e2_139b_b938_36d5,
         0x3cf7_68b7_7714_61e1,

@@ -780,6 +780,7 @@ fn rcov_cfg() -> RcovCfg {
         preavg_rows: None,
         noise_stride: 1,
         iv_stride: 20,
+        iv_floor: None,
     }
 }
 

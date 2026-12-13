@@ -15,15 +15,22 @@ the study they follow is `docs/records/STUDY-499-JUMPS.md` on the branch
   the volatility of the returns before it, and `lm_jump`, its flag. No
   features, no `coef`. The kind name and the one-kind layout are the
   coordinator's (answers of 2026-11-22).
-- **The papers' estimators, no small-sample factor** (Barndorff-Nielsen and
-  Shephard 2004, 2006; Lee and Mykland 2008). The study found the
-  libraries' factors (`n/(n-1)` on BV in `realized-library`'s default and
-  `hf.econometrics`' `adjust`; `n/(n-2)` on TQ in `highfrequency` and
-  `realized-library`; `(n-1)/(n-2)` in `mfe-toolbox`'s debiased BV) and
-  that the papers have none; a factor of `n` has no meaning on a decayed
-  window of weights. `mfe-toolbox`'s TQ is wrong by `n - 2` and
-  `realized-library`'s ratio test and Lee and Mykland statistic depart by a
-  factor of order `n` or with the returns' scale: neither is an oracle.
+- **Bipower variation carries the weight-ratio factor `NW / PW`; tripower
+  terms carry none** (Barndorff-Nielsen and Shephard 2004, 2006; Huang and
+  Tauchen 2005; Lee and Mykland 2008; reopened in review 2026-12-11, VOL-03 /
+  FABLE-B F6). The initial study omitted finite-sample factors because a count
+  factor `n/(n - 1)` has no meaning on a decayed stream of weights. The weight
+  ratio `NW / PW` (the returns' weight over the products' weight, already kept
+  in state for Lee and Mykland's local variance `s_bv / PW`) resolves that
+  objection: it equals `W / (W - 1)` in an equal-weight window of `W` returns
+  (Huang and Tauchen 2005) and converges to `1` on a settled decay (`<= 1e-12`
+  relative after 60 half-lives), eliminating the `+1.28 / sqrt(W)` upward null
+  bias in `bns` (where `P(Z > z_0.99)` reached `0.022` at `W = 20`) while
+  making emitted `bv` consistent with `bns` and `rv - bv`. Tripower variation
+  and tripower quarticity keep no factor (`TQ / BV^2` moves by `1 / (W - 1)^2`).
+  `mfe-toolbox`'s TQ is wrong by `n - 2` and `realized-library`'s ratio test
+  and Lee and Mykland statistic depart by a factor of order `n` or with the
+  returns' scale: neither is an oracle.
 - **The BNS test is the adjusted ratio `J` with the tripower quarticity**,
   as the study's engine, positive under jumps (the sign of
   `highfrequency`, `yuima` and the study).
@@ -133,11 +140,12 @@ session and cap tests hold every kind to, and was dropped.)
 
 | quantity | oracle | convention divided out | gap measured |
 |---|---|---|---|
-| RV, BV | `highfrequency` `rRVar`, `rBPCov`; `hfvol` | none | ≤ 4 and 8 ulps (bounds) |
+| RV | `highfrequency` `rRVar`; `hfvol` | none | ≤ 4 ulps (bound) |
+| BV | `highfrequency` `rBPCov`; `hfvol` | `N / (N − 1)` (applied by `realized`, not by `rBPCov`/`hfvol`) | ≤ 8 ulps (bound) |
 | TV | `highfrequency` `rMPVar(m = 3, p = 2)` | `N / (N − 2)` | ≤ 64 ulps (bound) |
 | TQ | `highfrequency` `rTPQuar` | `N / (N − 2)` | ≤ 64 ulps (bound) |
-| `bns` | `highfrequency` `BNSjumpTest(ratio, max = TRUE, TP)` | `N / (N − 2)` on TQ | ≤ 64 units of `cond · ε` |
-| `bns` | `yuima` `bns.test(r = 4/3 ×3, ratio, adj = TRUE)` | `sqrt((n + 1) / n)` | to about 1e-14, relative |
+| `bns` | `highfrequency` `BNSjumpTest(ratio, max = TRUE, TP)` | `N / (N − 1)` on BV; `N / (N − 2)` on TQ | ≤ 64 units of `cond · ε` |
+| `bns` | `yuima` `bns.test(r = 4/3 ×3, ratio, adj = TRUE)` | `N / (N − 1)` on BV; `sqrt((n + 1) / n)` | to about 1e-14, relative |
 | `lm` | `highfrequency` `intradayJumpTest(dontIncludeLast = TRUE)` | `c = sqrt(2/π)` | 3 ulps (bound 8) |
 | every field | the papers in numpy, `math.fsum` | none | as the core tests above |
 

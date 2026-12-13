@@ -34,6 +34,46 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Changed
 
+- **`rcov` de-biases its sparse integrated variance when sizing automatic
+  kernel bandwidths and exposes `iv_floor`** (review 2026-12-11, VOL-01).
+  Barndorff-Nielsen, Hansen, Lunde & Shephard's (2011) automatic Parzen
+  bandwidth reads `xi^2 = omega^2 / IV`; previously raw `iv_sparse` entered
+  the denominator, inflating it by `2 * n_sparse * omega^2` under heavy
+  microstructure noise (`xi^2 >= 1e-3`) so bandwidths under-shot (`H = 45`
+  vs BNHLS `89` at `n = 4,680, xi^2 = 1e-2` and `H = 65` vs `233` at
+  `n = 23,400, xi^2 = 1e-2`, biasing the realized kernel upward by `26%` to
+  `65%`). `rcov` now applies two-scale de-biasing
+  `IV = max(RV_sparse - 2 * n_sparse * omega^2, iv_floor * RV_sparse)` using
+  the model's own `omega^2` and live sparse step count `n_sparse`, leaving
+  the reported `rcov_iv_sparse` field unchanged. New keyword `iv_floor`
+  (default `0.05`, domain `(0, 1]`, accepted only under automatic-bandwidth
+  `kind="kernel"`) trades bandwidth stability when `RV_sparse <= 2 * n_sparse *
+  omega^2` against residual noise bias; passing `iv_floor=1.0` restores raw
+  `iv_sparse`. *State*: schema 74; `iv_floor` is pinned in `spec/pinned.rs`
+  (`Era::Released => 1.0`, `Era::Current => 0.05`) and `Rcov::restore` pins
+  schema `<= 73` automatic-bandwidth kernel states to `iv_floor=1.0`, so
+  saved states continue to the bit (no rule-5 exception). Moves:
+  `rcov.closed.rcov`, `rcov.closed.rcorr`, `rcov.closed.rcov_bandwidth_used`,
+  `rcov.closed.rcov_psd_repaired`.
+
+- **`realized` multiplies bipower variation by `NW / PW` in both `bv` and
+  `bns`** (review 2026-12-11, VOL-03; FABLE-B F6). Bipower variation sums
+  one fewer adjacent-return pair (`PW`) than realized variance (`NW`),
+  producing a finite-sample `BV` bias of `(W - 1) / W` and a positive BNS
+  null mean of `+0.29` at `window_rows=20` (`+0.15` at `78`, `+0.06` at
+  `390`). `realized` now scales bipower variation by `NW / PW` (matching
+  Huang & Tauchen 2005's `M / (M - 1)` under uniform windows) in both the
+  emitted `bv_*` field and the `bns_*` jump statistic while leaving tripower
+  variation (`tv_*`, `tq_*`) unscaled. On iid normal streams, mean `bns` now
+  holds within `±0.02` of `0` at `W = 20, 78, 390`, and under exponential
+  decay settled `bv` and `bns` match the unscaled form to `<= 1e-12`
+  relative after 60 half-lives. The `second_opinion_grids.realized_decay`
+  oracle grid passes all 20 checks under its existing `oracles.toml` floors
+  (`oracle_hashes.toml` refreshed). *State*: schema 74 (`unscaled_bv` flag
+  on `Realized`, omitted when false); states saved at schema `<= 73` load
+  with `unscaled_bv=true` and continue to the bit (no rule-5 exception).
+  Moves: `realized.bv_*`, `realized.bns_*`.
+
 - **`kalman` under `smooth_span` writes per-target `smoothed_coef_<t>` and
   `smoothed_se_coef_<t>` lists without cross-target null padding** (review
   2026-12-11, SSP-07; the user, 2026-12-12). Rather than interleaving targets

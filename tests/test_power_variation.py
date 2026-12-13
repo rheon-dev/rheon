@@ -220,7 +220,20 @@ def test_normalized_terms_are_realizeds_measures():
         )
         b = _fit(rp.spec.realized("v", targets=["r"], half_life=half_life), _frame(r))
         assert a["rv_r"].to_list() == b["rv_r"].to_list()
-        assert a["bv_r"].to_list() == b["bv_r"].to_list()
+        # `realized` multiplies BV by `NW / PW` (review 2026-12-11, VOL-03 /
+        # FABLE-B F6), whereas `power_variation` emits the unscaled sum.
+        f = 1.0 if math.isinf(half_life) else 0.5 ** (1.0 / half_life)
+        nw = 0.0
+        pw = 0.0
+        bv_gaps = []
+        for i, (x, y) in enumerate(zip(a["bv_r"], b["bv_r"], strict=True)):
+            if pw > 0.0 and x:
+                bv_gaps.append(_gap(x * (nw / pw), y, 0.0))
+            else:
+                assert x == y, (half_life, i, x, y)
+            nw = f * nw + 1.0
+            pw = f * pw + (1.0 if i >= 1 else 0.0)
+        assert max(bv_gaps) <= 8, max(bv_gaps)
         gaps = [_gap(x, y, 0.0) for x, y in zip(a["tq_r"], b["tq_r"], strict=True) if y]
         assert max(gaps) <= 32, max(gaps)
 

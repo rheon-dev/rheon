@@ -1525,6 +1525,7 @@ pub fn rcov_cfg(spec: &Spec) -> Result<RcovCfg, String> {
         preavg_rows,
         noise_stride,
         iv_stride,
+        iv_floor,
     } = &spec.model
     else {
         return Err(not_a(spec, "rcov_cfg", "rcov"));
@@ -1573,6 +1574,13 @@ pub fn rcov_cfg(spec: &Spec) -> Result<RcovCfg, String> {
         ));
     }
     no.finish()?;
+    let resolved_iv_floor = if iv_floor.is_some() {
+        *iv_floor
+    } else if kind == RcovKind::Kernel && bandwidth.is_none() {
+        Some(spec.rcov_iv_floor_or_default())
+    } else {
+        None
+    };
     Ok(RcovCfg {
         n_features: spec.k(),
         kind,
@@ -1586,6 +1594,7 @@ pub fn rcov_cfg(spec: &Spec) -> Result<RcovCfg, String> {
         preavg_rows: *preavg_rows,
         noise_stride: noise_stride.unwrap_or(1),
         iv_stride: iv_stride.unwrap_or(20),
+        iv_floor: resolved_iv_floor,
     })
 }
 

@@ -8,7 +8,7 @@
 //!
 //! ```text
 //! RV = Σ_j r_j²                                        realized variance
-//! BV = μ_1^-2 Σ_{j≥2} a_j a_{j−1}                      bipower variation, μ_1^-2 = π/2
+//! BV = μ_1^-2 (n/(n − 1)) Σ_{j≥2} a_j a_{j−1}          bipower variation, μ_1^-2 = π/2
 //! TV = μ_{2/3}^-3 Σ_{j≥3} (a_j a_{j−1} a_{j−2})^(2/3)  tripower variation
 //! TQ = n μ_{4/3}^-3 Σ_{j≥3} (a_j a_{j−1} a_{j−2})^(4/3) tripower quarticity
 //! Z  = √n (1 − BV/RV) / √(ϑ max(1, TQ/BV²))           the adjusted ratio test, ϑ = π²/4 + π − 5
@@ -19,8 +19,11 @@
 //! the jumps left out; `TQ` the integrated quarticity. `Z` is N(0, 1) without
 //! jumps, and large and positive with them. `L_i` is Lee and Mykland's
 //! statistic of the row's own return against the volatility of the returns
-//! before it: under no jump `c L_i` is N(0, 1), `c = √(2/π)`. None carries a
-//! small-sample factor such as `n/(n − 1)`: the papers' estimators have none.
+//! before it: under no jump `c L_i` is N(0, 1), `c = √(2/π)`. Bipower
+//! variation carries the weight-ratio factor `W / p` (`n/(n − 1)` at equal
+//! weights, Huang and Tauchen 2005; review 2026-12-11, VOL-03 / FABLE-B F6)
+//! so `BV` and `Z` are unbiased in windows and early rows while converging to
+//! `1` at a settled decay; tripower terms carry no factor.
 //! A window of `W` returns holds the `W − 1` products of its consecutive
 //! returns, and the `W − 2` triples, as the papers' sums over `W` returns do.
 //!
@@ -38,7 +41,8 @@
 //! s_tq ← f s_tq + w (c_j c_{j−1} c_{j−2})⁴            (from the third return on)
 //! ```
 //!
-//! and a row reads `RV = s_rv`, `BV = (π/2) s_bv`, `TV = μ_{2/3}^-3 s_tv`,
+//! and a row reads `RV = s_rv`, `BV = (π/2) (W / p) s_bv` (`0` before the
+//! second return), `TV = μ_{2/3}^-3 s_tv`,
 //! `TQ = W μ_{4/3}^-3 s_tq`, `Z` with `n` for the papers' count, and `σ_i² =
 //! s_bv / p`, the weighted mean of the products before the row. `n`, the
 //! count of returns the statistics are of, is Kish's effective count `W² /
@@ -431,6 +435,10 @@ impl Window {
     }
 }
 
+fn is_false(v: &bool) -> bool {
+    !*v
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Realized {
     cfg: RealizedCfg,
@@ -445,6 +453,12 @@ pub struct Realized {
     /// The half-of-the-cap warning has been raised (once a group).
     #[serde(default)]
     warned: bool,
+    /// Pre-schema-74 continuation pin (review 2026-12-11, VOL-03 / FABLE-B F6):
+    /// states saved at schema 73 or earlier omitted the `NW / PW` factor on
+    /// bipower variation, so restoring one sets this flag to continue to the
+    /// bit. Always `false` for fresh models (and omitted from serialization).
+    #[serde(default, skip_serializing_if = "is_false")]
+    unscaled_bv: bool,
     /// The warning raised and not yet taken. Never state.
     #[serde(skip)]
     warning: Option<u64>,
@@ -461,6 +475,7 @@ impl Realized {
                 .then(|| Window::new(cfg.window_clock.is_some())),
             over: None,
             warned: false,
+            unscaled_bv: false,
             warning: None,
             cfg,
         })
@@ -623,12 +638,14 @@ impl Realized {
     /// a row whose returns are `y`.
     fn read_into(&self, y: &[Option<f64>], pred: &mut Vec<f64>) {
         pred.clear();
+        let scale_bv = !self.unscaled_bv;
         for (j, s) in self.series.iter().enumerate() {
             s.read(
                 y.get(j).copied().flatten(),
                 self.cfg.min_weight,
                 self.target_weight(s),
                 1.0 - self.cfg.lm_alpha,
+                scale_bv,
                 pred,
             );
         }
@@ -886,7 +903,10 @@ impl OnlineModel for Realized {
         check_schema(s)?;
         match &s.model {
             ModelState::Realized(m) => {
-                let m = (**m).clone();
+                let mut m = (**m).clone();
+                if s.schema_version <= 73 {
+                    m.unscaled_bv = true;
+                }
                 crate::model::check_cfg("realized", m.cfg.validate())?;
                 let rows = m.window.as_ref().map(|w| &w.rows);
                 let shaped = m.series.len() == m.cfg.n_targets
@@ -938,5 +958,7 @@ impl OnlineModel for Realized {
 mod paper;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod vol03_tests;
 #[cfg(test)]
 mod window_tests;

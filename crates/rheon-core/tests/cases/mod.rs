@@ -4034,6 +4034,7 @@ pub fn all() -> Vec<Case> {
                 preavg_rows: None,
                 noise_stride: 1,
                 iv_stride: 20,
+                iv_floor: None,
             })
             .unwrap(),
             K,
@@ -7247,6 +7248,7 @@ pub fn all() -> Vec<Case> {
     ]
     .into_iter()
     .chain(smooth_span::cases())
+    .chain(rcov_auto::cases())
     .collect()
 }
 
@@ -7947,4 +7949,5 @@ fn pca_cfg(method: PcaMethod) -> StreamPcaCfg {
 }
 
 // After `case!`, which the part uses.
+mod rcov_auto;
 mod smooth_span;

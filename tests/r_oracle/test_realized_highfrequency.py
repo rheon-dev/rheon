@@ -5,9 +5,11 @@ which the ``r-oracles`` job of ``.github/workflows/oracles.yml`` runs with R
 and its packages installed (pyproject.toml's ``r-oracles`` group).
 
 Its conventions, read in its source and stated here so the comparison is of
-the arithmetic: ``rRVar`` and ``rBPCov`` apply no factor; ``rMPVar(m=3,
-p=2)``, the tripower variation, and ``rTPQuar``, the tripower quarticity,
-apply ``N / (N - 2)``, which the papers do not, so it is divided out.
+the arithmetic: ``rRVar`` and ``rBPCov`` apply no factor (while ``realized``
+scales BV by ``N / (N - 1)``, review 2026-12-11 VOL-03 / FABLE-B F6);
+``rMPVar(m=3, p=2)``, the tripower variation, and ``rTPQuar``, the tripower
+quarticity, apply ``N / (N - 2)``, which ``realized`` does not, so it is
+divided out.
 """
 
 from __future__ import annotations
@@ -52,7 +54,8 @@ def test_the_measures_are_highfrequencys(n, jumps):
     r = ref.sv_returns(n, 5 + n, jumps)
     got = _whole_day(r)
     factor = n / (n - 2)
+    bv_factor = n / (n - 1)
     assert _ulps(got["rv_r"], _r(hf.rRVar, r)) <= 4
-    assert _ulps(got["bv_r"], _r(hf.rBPCov, r)) <= 8
+    assert _ulps(got["bv_r"], _r(hf.rBPCov, r) * bv_factor) <= 8
     assert _ulps(got["tv_r"], _r(hf.rMPVar, r, m=3, p=2) / factor) <= 64
     assert _ulps(got["tq_r"], _r(hf.rTPQuar, r) / factor) <= 64
