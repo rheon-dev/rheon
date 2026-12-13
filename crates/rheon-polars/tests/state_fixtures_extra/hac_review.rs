@@ -210,6 +210,12 @@ pub(crate) const FORMS: &[(&str, &str, Holds)] = &[
     ("bank_diagnosed", "the pinned kernel", |p, v| {
         p.ends_with(".pinned.hac_kernel") && v.as_str() == Some("truncated")
     }),
+    ("bank_pinned", "Page-Hinkley's Huber cap", |p, v| {
+        p.contains(".drift.") && p.ends_with(".cap") && v.as_f64() == Some(4.0)
+    }),
+    ("bank_pinned", "Page-Hinkley's pinned cap", |p, v| {
+        p.ends_with(".pinned.drift_options.cap") && v.as_f64() == Some(4.0)
+    }),
 ];
 
 /// Each of [`FORMS`] in its fixture.

@@ -357,27 +357,54 @@ pub(crate) fn with_code_defaults<R>(moved: &[(&'static str, f64)], f: impl FnOnc
 /// `spec` with each pin spelled out as the setting it stands for, and no
 /// pins: what two specs are compared as at a load.
 pub(crate) fn canonical(mut spec: Spec) -> Spec {
-    let Some(p) = spec.pinned.take() else {
-        return spec;
-    };
-    let p = *p;
-    macro_rules! spell {
-        ($k:ident, $ex:ident, $put:ident, $d:ident) => {
-            if typed(|p| &p.$k, spec.$ex()).is_none()
-                && let Some(v) = p.$k
-            {
-                spec.$put(v);
+    if let Some(p) = spec.pinned.take() {
+        let p = *p;
+        macro_rules! spell {
+            ($k:ident, $ex:ident, $put:ident, $d:ident) => {
+                if typed(|p| &p.$k, spec.$ex()).is_none()
+                    && let Some(v) = p.$k
+                {
+                    spec.$put(v);
+                }
+            };
+        }
+        plain_keys!(spell);
+        if let Some(o) = p.drift_options {
+            merge_options(spec.drift_options.get_or_insert_default(), &o);
+        }
+        if let (ModelKind::HalfSpaceTrees(h), Some(given)) = (&mut spec.model, p.limits) {
+            let limits = h.limits.get_or_insert_default();
+            for (f, v) in given {
+                limits.entry(f).or_insert(v);
             }
-        };
+        }
     }
-    plain_keys!(spell);
-    if let Some(o) = p.drift_options {
-        merge_options(spec.drift_options.get_or_insert_default(), &o);
-    }
-    if let (ModelKind::HalfSpaceTrees(h), Some(given)) = (&mut spec.model, p.limits) {
-        let limits = h.limits.get_or_insert_default();
-        for (f, v) in given {
-            limits.entry(f).or_insert(v);
+    // `false_alarm_rate` is an equivalent way to set the concrete threshold,
+    // `alpha` or `delta`; expand it so spelling either form compares equal.
+    let kind = spec.drift_kind_or_default();
+    if let Some(ref mut o) = spec.drift_options
+        && let Some(r) = o.false_alarm_rate.take()
+    {
+        match kind {
+            Some(DriftKind::PageHinkley) if spec.drift_threshold.is_none() => {
+                let delta = spec.drift_delta.unwrap_or(0.5);
+                let cap = o.cap.map_or(rheon_core::DEFAULT_PAGE_HINKLEY_CAP, |n| n.0);
+                if let Some(h) = rheon_core::page_hinkley_threshold(r, delta, cap) {
+                    spec.drift_threshold = Some(Span::Units(h));
+                }
+            }
+            Some(DriftKind::Cusum) if spec.drift_threshold.is_none() => {
+                let delta = spec.drift_delta.unwrap_or(0.5);
+                if let Some(h) = rheon_core::cusum_threshold(r, delta) {
+                    spec.drift_threshold = Some(Span::Units(h));
+                }
+            }
+            Some(DriftKind::Kswin) if o.alpha.is_none() => o.alpha = Some(r),
+            Some(DriftKind::Adwin) if o.delta.is_none() => o.delta = Some(r),
+            _ => {}
+        }
+        if *o == DriftOptions::default() {
+            spec.drift_options = None;
         }
     }
     spec
@@ -395,6 +422,8 @@ fn typed<T>(_: fn(&Pinned) -> &Option<T>, v: Option<T>) -> Option<T> {
 macro_rules! drift_option_fields {
     ($m:ident) => {
         $m!(
+            cap,
+            false_alarm_rate,
             delta,
             scan_every_rows,
             max_buckets,
@@ -514,7 +543,7 @@ impl Spec {
         }
         plain_keys!(pin_one);
         if self.pins().is_none_or(|p| p.drift_options.is_none())
-            && let Some(o) = self.d_drift_options()
+            && let Some(o) = self.d_drift_options(era)
             && let Some(o) = without(o, self.drift_options.as_ref())
         {
             self.pinned.get_or_insert_default().drift_options = Some(o);
@@ -545,9 +574,28 @@ impl Spec {
             };
         }
         plain_keys!(take);
+        let s_far = s.drift_options.as_ref().and_then(|o| o.false_alarm_rate);
+        let kind = s.drift_kind_or_default();
+        if s_far.is_some() && kind.is_some_and(DriftKind::clocked) {
+            p.drift_threshold = None;
+        }
         let mut o = file.drift_options.clone().unwrap_or_default();
         if let Some(from) = &p.drift_options {
             merge_options(&mut o, from);
+        }
+        if let Some(r) = o.false_alarm_rate.take() {
+            match kind {
+                Some(DriftKind::Kswin) if o.alpha.is_none() => o.alpha = Some(r),
+                Some(DriftKind::Adwin) if o.delta.is_none() => o.delta = Some(r),
+                _ => {}
+            }
+        }
+        if s_far.is_some() {
+            match kind {
+                Some(DriftKind::Kswin) => o.alpha = None,
+                Some(DriftKind::Adwin) => o.delta = None,
+                _ => {}
+            }
         }
         p.drift_options = without(o, s.drift_options.as_ref());
         if let (ModelKind::HalfSpaceTrees(mine), ModelKind::HalfSpaceTrees(theirs)) =
@@ -886,30 +934,87 @@ impl Spec {
             .then(|| Num(era.num("drift_delta", 0.5)))
     }
 
+    fn drift_cap_for(&self, era: Era) -> f64 {
+        self.drift_options
+            .as_ref()
+            .and_then(|o| o.cap)
+            .or_else(|| {
+                self.pins()
+                    .and_then(|p| p.drift_options.as_ref())
+                    .and_then(|o| o.cap)
+            })
+            .map_or_else(
+                || match era {
+                    Era::Current => code("drift_cap", rheon_core::DEFAULT_PAGE_HINKLEY_CAP),
+                    Era::Released => f64::INFINITY,
+                },
+                |n| n.0,
+            )
+    }
+
     fn d_drift_threshold(&self, era: Era) -> Option<Span> {
         // Required on a clock column: no number is the same evidence on
         // every clock.
-        (self.clocked_drift() && self.clock.is_none()).then(|| {
-            Span::Units(if self.drift_kind_or_default() == Some(DriftKind::Cusum) {
-                era.num("cusum_threshold", 5.0)
-            } else {
-                era.num("drift_threshold", 20.0)
-            })
-        })
+        if !(self.clocked_drift() && self.clock.is_none()) {
+            return None;
+        }
+        let far = self.drift_options.as_ref().and_then(|o| o.false_alarm_rate);
+        let v = match (self.drift_kind_or_default(), era) {
+            (Some(DriftKind::Cusum), Era::Released) => 5.0,
+            (Some(DriftKind::Cusum), Era::Current) => {
+                let delta = self.drift_delta_or_default();
+                if let Some(r) = far {
+                    rheon_core::cusum_threshold(r, delta)?
+                } else {
+                    let h = rheon_core::cusum_threshold(
+                        rheon_core::DEFAULT_DRIFT_FALSE_ALARM_RATE,
+                        delta,
+                    )?;
+                    code("cusum_threshold", h)
+                }
+            }
+            (_, Era::Released) => 20.0,
+            (_, Era::Current) => {
+                if let Some(r) = far {
+                    rheon_core::page_hinkley_threshold(
+                        r,
+                        self.drift_delta_or_default(),
+                        self.drift_cap_for(era),
+                    )?
+                } else {
+                    code(
+                        "drift_threshold",
+                        rheon_core::DEFAULT_PAGE_HINKLEY_THRESHOLD,
+                    )
+                }
+            }
+        };
+        Some(Span::Units(v))
     }
 
-    /// River's defaults for the detector `drift_kind` keeps, where it takes
-    /// settings of its own.
-    fn d_drift_options(&self) -> Option<DriftOptions> {
+    /// Defaults for the detector `drift_kind` keeps, where it takes
+    /// `drift_options` settings of its own.
+    fn d_drift_options(&self, era: Era) -> Option<DriftOptions> {
         if !self.emit_drift {
             return None;
         }
         let adwin = rheon_core::AdwinCfg::default();
         let kswin = rheon_core::KswinCfg::default();
+        let has_far = self
+            .drift_options
+            .as_ref()
+            .is_some_and(|o| o.false_alarm_rate.is_some());
         let o = match self.drift_kind_or_default()? {
-            DriftKind::PageHinkley | DriftKind::Cusum => return None,
+            DriftKind::PageHinkley => DriftOptions {
+                cap: Some(Num(match era {
+                    Era::Current => code("drift_cap", rheon_core::DEFAULT_PAGE_HINKLEY_CAP),
+                    Era::Released => f64::INFINITY,
+                })),
+                ..DriftOptions::default()
+            },
+            DriftKind::Cusum => return None,
             DriftKind::Adwin => DriftOptions {
-                delta: Some(adwin.delta),
+                delta: (!has_far).then_some(adwin.delta),
                 scan_every_rows: Some(adwin.clock),
                 max_buckets: Some(adwin.max_buckets as u64),
                 min_window_length: Some(adwin.min_window_length),
@@ -920,7 +1025,10 @@ impl Spec {
                 ..DriftOptions::default()
             },
             DriftKind::Kswin => DriftOptions {
-                alpha: Some(kswin.alpha),
+                alpha: (!has_far).then_some(match era {
+                    Era::Current => kswin.alpha,
+                    Era::Released => 0.005,
+                }),
                 window_rows: Some(kswin.window_size as u64),
                 stat_size: Some(kswin.stat_size as u64),
                 seed: Some(kswin.seed),
@@ -1196,10 +1304,12 @@ impl Spec {
             .unwrap_or_else(|| code("drift_delta", 0.5))
     }
 
-    /// The drift detector's threshold in `sigma` times clock units: `20`
-    /// unless set, which only a spec without a clock column can leave it
-    /// (task 168); under `drift_kind = "cusum"` Page's decision interval
-    /// `h`, `5` unless set (task 508).
+    /// The drift detector's threshold in `sigma` times clock units: for
+    /// Page-Hinkley, `8.0` unless set (paired with `cap = 4.0`) or derived
+    /// from `drift_options.false_alarm_rate` via the capped half-normal Wald
+    /// exponent; for CUSUM, derived from `false_alarm_rate` (default `1e-4`,
+    /// `h ≈ 8.05` at `drift_delta = 0.5`) via Siegmund's two-sided Gaussian
+    /// ARL inversion.
     pub fn drift_threshold_or_default(&self) -> f64 {
         if let Some(t) = self
             .drift_threshold
@@ -1208,10 +1318,31 @@ impl Spec {
         {
             return t.value();
         }
+        let far = self.drift_options.as_ref().and_then(|o| o.false_alarm_rate);
         if self.drift_kind_or_default() == Some(DriftKind::Cusum) {
-            code("cusum_threshold", 5.0)
+            let delta = self.drift_delta_or_default();
+            if let Some(r) = far
+                && let Some(h) = rheon_core::cusum_threshold(r, delta)
+            {
+                return h;
+            }
+            let h = rheon_core::cusum_threshold(rheon_core::DEFAULT_DRIFT_FALSE_ALARM_RATE, delta)
+                .unwrap_or(5.0);
+            code("cusum_threshold", h)
         } else {
-            code("drift_threshold", 20.0)
+            if let Some(r) = far
+                && let Some(h) = rheon_core::page_hinkley_threshold(
+                    r,
+                    self.drift_delta_or_default(),
+                    self.drift_cap_or_default(),
+                )
+            {
+                return h;
+            }
+            code(
+                "drift_threshold",
+                rheon_core::DEFAULT_PAGE_HINKLEY_THRESHOLD,
+            )
         }
     }
 
@@ -1400,13 +1531,17 @@ mod tests {
 
     /// The defaults that have moved since 2.1.0:
     /// - `average_eta`: from `1.0` to `"auto"` (`R / 2`) on score-ranked grids (review 1211, STR-02);
+    /// - `drift_options`: Page-Hinkley `cap` from `"inf"` to `4.0` (REG-02), KSWIN `alpha` from `0.005` to `1e-4` (REG-03);
+    /// - `drift_threshold`: Page-Hinkley from `20.0` to `8.0` (REG-02), CUSUM from `5.0` to Siegmund `1e-4` (~`8.05`, REG-03);
     /// - `error_inflation_form`: from `"in_sample"` to `"bound"` (review 1211, EWR-01);
     /// - `hac_kernel`: from Bartlett's window to the truncated one under a declared horizon (review 1211, HSP-04);
     /// - `l2` and `standardize`: `ftrl` defaults `0.0` and `true` (review 1211, GLM-01);
     /// - `learning_rate`, `power`, `schedule`: `sgd` decay-matched default under finite decay (review 1211, GLM-03);
     /// - `selection_half_life`: from `"own"` to the grid's geometric-mean half-life (review 1211, STR-01).
-    const MOVED: [&str; 9] = [
+    const MOVED: [&str; 11] = [
         "average_eta",
+        "drift_options",
+        "drift_threshold",
         "error_inflation_form",
         "hac_kernel",
         "l2",
@@ -1418,7 +1553,7 @@ mod tests {
     ];
 
     const RELEASED: &str = r#"
-a: {"arch_lm_lags":10,"conformal_p_window_rows":400,"conformal_rate":0.05,"drift_delta":0.5,"drift_kind":"page_hinkley","drift_threshold":20.0,"error_inflation_form":"in_sample","hac_kernel":"bartlett","ljung_box_lags":10,"max_error_inflation":1.4142135623730951,"memory_multiples":{"breaks_half_life":1,"calibration_half_life":4,"robust_se_half_life":1,"specification_half_life":1},"min_settled_frac":0.0,"resid_autocorr_lag":1,"ridge":1e-6,"white_interaction_terms":true}
+a: {"arch_lm_lags":10,"conformal_p_window_rows":400,"conformal_rate":0.05,"drift_delta":0.5,"drift_kind":"page_hinkley","drift_options":{"cap":"inf"},"drift_threshold":20.0,"error_inflation_form":"in_sample","hac_kernel":"bartlett","ljung_box_lags":10,"max_error_inflation":1.4142135623730951,"memory_multiples":{"breaks_half_life":1,"calibration_half_life":4,"robust_se_half_life":1,"specification_half_life":1},"min_settled_frac":0.0,"resid_autocorr_lag":1,"ridge":1e-6,"white_interaction_terms":true}
 b: {"conformal_p_window_span":400.0,"drift_delta":0.5,"max_error_inflation":"inf","min_settled_frac":0.0}
 c: {"drift_options":{"grace_period":10,"max_buckets":5,"max_width":1000000,"min_window_length":5,"range":"window","restart":true,"scan_every_rows":32},"max_error_inflation":"inf","min_settled_frac":0.0}
 d: {"drift_options":{"alpha":0.005,"restart":true,"seed":0,"stat_size":30,"window_rows":100},"max_error_inflation":"inf","min_settled_frac":0.0}

@@ -4698,7 +4698,7 @@ impl Spec {
         {
             no.refuse(format!(
                 "spec {name:?}: drift_threshold must be finite and above 0, but it is {v}. Set \
-                 drift_threshold to the summed excess that flags a drift, such as 20 without a \
+                 drift_threshold to the summed excess that flags a drift, such as 8 without a \
                  clock, or a duration such as \"20m\" on a clock that holds times."
             ));
         }

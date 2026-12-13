@@ -55,7 +55,7 @@ specs = [
     rp.spec.ewridge(
         kind, targets=[f"y_{kind}"], features=["x0", "x1"], half_life=200.0,
         emit_breaks=True,  # break memory defaults to the model's 200-row half-life
-        emit_drift=True,  # defaults: drift_delta=0.5, drift_threshold=20
+        emit_drift=True,  # defaults: drift_delta=0.5, drift_threshold=8.0, cap=4.0
     )
     for kind in streams
 ]
@@ -84,13 +84,13 @@ print(f"flags on rows 1,000-2,999, before any break: {flagged_before}")
 
 ```text
 break            |cusum| > 3     |cusum_sq| > 3  break_wald > 21.1              drift
-mean                    3063                  -               3135                  -
-variance                   -               3024               3313                  -
-slope                      -               3087               3072                  -
+mean                    3084                  -               3146                  -
+variance                3156               3022               3124               3021
+slope                      -                  -               3074                  -
 flags on rows 1,000-2,999, before any break: 0
 ```
 
-Each cell shows the first row flagged after row 3,000. Across all 24,000 pre-break flag-rows (four flags over 2,000 rows in three streams), no flag fired — at or below the stable rates in step 3. Default Page-Hinkley `drift` stayed silent on all three breaks.
+Each cell shows the first row flagged after row 3,000. Across all 24,000 pre-break flag-rows (four flags over 2,000 rows in three streams), no flag fired — at or below the stable rates in step 3. Default Page-Hinkley `drift` (`cap=4.0`, `drift_threshold=8.0`) caught the variance break first at row 3,021.
 
 Across a planted regime shift (slope flip, level jump, and 1.5× wider noise at row 2,000), `ewridge`'s `break_wald` crosses its threshold, adaptive 90% conformal intervals widen, and `bocpd`'s `run_mode` resets:
 
@@ -110,19 +110,19 @@ See [Has it broken?](../DIAGNOSTICS.md#has-it-broken) for 200-stream latency mea
 
 ## Choose a drift detector
 
-`emit_drift=True` emits one boolean flag (`drift_<t>`) per target from a residual drift detector. The default Page-Hinkley detector monitors `|resid| / sigma` for upward level shifts and missed all three breaks above. Set `drift_kind` to swap in any of six built-in detectors, passing detector-specific parameters in `drift_options` (matching river's parameter names):
+`emit_drift=True` emits one boolean flag (`drift_<t>`) per target from a residual drift detector. The default Page-Hinkley detector monitors `min(|resid| / sigma, cap)` (default `cap=4.0`, `drift_threshold=8.0`) for upward shifts in residual magnitude. Set `drift_kind` to swap in any of six built-in detectors, passing detector-specific parameters (or the shared `false_alarm_rate`) in `drift_options`:
 
 | `drift_kind` | input read | change detected |
 |---|---|---|
-| `"page_hinkley"` (default) | `\|resid\| / sigma` | sustained rise in residual magnitude |
+| `"page_hinkley"` (default) | `min(\|resid\| / sigma, cap)` | sustained rise in residual magnitude |
 | `"cusum"` | `resid / sigma` (Page's two-sided CUSUM) | shift in either direction |
 | `"adwin"` | `\|resid\|` (Bifet and Gavaldà adaptive window) | change in mean absolute error |
 | `"kswin"` | `\|resid\|` (Kolmogorov-Smirnov test of recent vs. older rows) | change in error distribution |
 | `"ddm"`, `"eddm"` | rate of errors exceeding `error_above` or `error_above_sigma` | rise in error rate (such as classifier errors) |
 
 1. **Set `drift_kind` alongside `emit_drift=True`.**
-2. **Pass detector parameters in `drift_options`** — for example, `{"delta": 0.002}` for `"adwin"` or `{"alpha": 0.005}` for `"kswin"`. Unrecognized keys are refused. `"cusum"` uses `drift_delta` and `drift_threshold` just like `"page_hinkley"`, while `"ddm"` and `"eddm"` require `error_above` or `error_above_sigma` in `drift_options`.
-3. **Measure pre-break false alarms on a stable stretch** because default false-alarm rates vary widely across detectors.
+2. **Pass detector parameters in `drift_options`** — for example, `{"false_alarm_rate": 1e-4}` (supported by `"page_hinkley"`, `"cusum"`, `"adwin"`, and `"kswin"`), `{"cap": 4.0}` for `"page_hinkley"`, `{"delta": 0.002}` for `"adwin"`, or `{"alpha": 1e-4}` for `"kswin"`. Unrecognized keys are refused. `"cusum"` uses `drift_delta` and `drift_threshold` just like `"page_hinkley"`, while `"ddm"` and `"eddm"` require `error_above` or `error_above_sigma` in `drift_options`.
+3. **Measure pre-break false alarms on a stable stretch** to verify that the realized false-alarm rate matches your stream's residual distribution.
 
 This script evaluates four detectors at their defaults on the three streams from `breaks.parquet`, counting flags on the 2,000 rows before the break and the 1,000 rows after it:
 
@@ -155,12 +155,12 @@ for kind in streams:
 
 ```text
 break        page_hinkley           cusum           adwin           kswin
-mean                0 | 0     5 | 5 @3024           0 | 0           3 | 0
-variance            0 | 0     5 | 6 @3023     0 | 1 @3107     3 | 1 @3027
-slope               0 | 0     5 | 3 @3024           0 | 0           3 | 0
+mean                0 | 0     0 | 2 @3249           0 | 0           0 | 0
+variance      0 | 1 @3021     0 | 4 @3022     0 | 1 @3075     0 | 1 @3027
+slope               0 | 0     0 | 1 @3534           0 | 0           0 | 0
 ```
 
-Each cell shows `pre-break | post-break` flag counts plus the earliest post-break row. Because a 200-row ridge quickly adapts to the mean and slope shifts, residual magnitudes spike only briefly and no detector separates them cleanly from noise. By contrast, doubled noise persists permanently. `"adwin"` catches it 107 rows after the break with zero prior false alarms. `"kswin"` catches it in 27 rows, but triggers 9 false alarms across 6,000 pre-break rows because its `alpha` governs a single row's test run repeatedly. At its default threshold of 5, `"cusum"` fires just as often before the break as after. Increase `drift_threshold` for `"cusum"`, or lower `alpha` in `drift_options` for `"kswin"`, and re-check the pre-break count.
+Each cell shows `pre-break | post-break` flag counts plus the earliest post-break row. Across all 24,000 pre-break detector-rows, every detector holds zero false alarms at its calibrated default (`cap=4.0, drift_threshold=8.0` for `"page_hinkley"`, `1e-4` per-row Gaussian target for `"cusum"` and `"kswin"`, and `delta=0.002` with `range="window"` for `"adwin"`). On the permanent doubled-noise break, `"page_hinkley"` catches it first in 21 rows, followed by `"cusum"` (22 rows), `"kswin"` (27 rows), and `"adwin"` (75 rows). Pass `drift_options={"false_alarm_rate": ...}` to tune sensitivity and false-alarm tolerance together.
 
 ## Date a break with a test run once
 

@@ -886,9 +886,10 @@
     stream.average_eta = 1.0
     stream.conformal_rate = 0.05
     stream.drift_action = "flag"
+    stream.drift_cap = 4.0
     stream.drift_delta = 0.5
     stream.drift_kind = "page_hinkley"
-    stream.drift_threshold = 20.0
+    stream.drift_threshold = 8.0
     stream.horizon_rows = 0
     stream.horizon_span = null
     stream.ljung_box_lags = 10
@@ -4606,12 +4607,12 @@
     weight
     white_interaction_terms
   drift_options, by drift_kind:
-    adwin: delta, grace_period, max_buckets, max_state_bytes, max_width, min_window_length, range, restart, scan_every_rows
-    cusum: none
+    adwin: delta, false_alarm_rate, grace_period, max_buckets, max_state_bytes, max_width, min_window_length, range, restart, scan_every_rows
+    cusum: false_alarm_rate
     ddm: drift_sigmas, error_above, error_above_sigma, warm_start
     eddm: beta, error_above, error_above_sigma, warm_start
-    kswin: alpha, max_state_bytes, restart, seed, stat_size, window_rows
-    page_hinkley: none
+    kswin: alpha, false_alarm_rate, max_state_bytes, restart, seed, stat_size, window_rows
+    page_hinkley: cap, false_alarm_rate
   [specs.model], by type:
     amf_classifier: classes, dirichlet, max_nodes, max_state_bytes, n_estimators, seed, split_pure, step, use_aggregation
     amf_regressor: max_nodes, max_state_bytes, n_estimators, seed, step, step_scale, use_aggregation

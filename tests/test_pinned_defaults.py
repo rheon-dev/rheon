@@ -64,15 +64,15 @@ def _saved(spec: dict) -> tuple[bytes, pl.DataFrame]:
 
 
 def test_a_flipped_builder_default_moves_new_banks_only() -> None:
-    """A bank saved while its builder's default was 3.0 goes on at 3.0 under
+    """A bank saved while its builder's default was 0.01 goes on at 0.01 under
     the builder that leaves it out, and says so; a new bank of that builder
     takes the library's 0.5."""
-    old = _spec(_builder(drift_delta=3.0))
+    old = _spec(_builder(drift_delta=0.01))
     new = _spec(_builder())
     assert "drift_delta" not in {k for k, v in new.items() if v is not None}
     data, went_on = _saved(old)
     loaded = rp.ModelBank.load_bytes(data, [new])
-    with pytest.warns(rheon.ReadinessWarning, match=r"drift_delta goes on at 3\.0"):
+    with pytest.warns(rheon.ReadinessWarning, match=r"drift_delta goes on at 0\.01"):
         resumed = loaded.fit_predict(_frame(400).slice(SAVED_AT))
     plt.assert_frame_equal(resumed, went_on)
     # The bank shows the spec as the caller gave it; the file keeps the pin.
@@ -91,7 +91,8 @@ def test_a_default_spelled_out_loads_and_another_value_is_refused() -> None:
     for key, value, another in [
         ("ridge", 1e-6, 1e-3),
         ("drift_delta", 0.5, 1.0),
-        ("drift_threshold", 20.0, 10.0),
+        ("drift_threshold", 8.0, 20.0),
+        ("drift_options", {"cap": 4.0}, {"cap": float("inf")}),
         ("min_settled_frac", 0.0, 0.5),
         ("max_error_inflation", math.sqrt(2.0), 2.0),
     ]:

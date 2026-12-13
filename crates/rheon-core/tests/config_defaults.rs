@@ -278,7 +278,7 @@ fn every_default_core_config_matches_its_documented_defaults_and_validates() {
 
     // KswinCfg
     let kswin = KswinCfg::default();
-    assert_eq!(kswin.alpha, 0.005);
+    assert_eq!(kswin.alpha, rheon_core::DEFAULT_DRIFT_FALSE_ALARM_RATE);
     assert_eq!(kswin.window_size, 100);
     assert_eq!(kswin.stat_size, 30);
     assert_eq!(kswin.seed, 0);

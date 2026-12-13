@@ -79,29 +79,38 @@ def test_the_old_default_flagged_noise_and_a_threshold_in_minutes_does_not():
 
 
 @pytest.mark.parametrize("half_life", [float("inf"), 1000.0, 100.0])
-def test_a_stationary_stream_at_the_row_default_flags_nothing(half_life):
-    """The defaults without a clock, ``drift_delta`` 0.5 and a threshold of
-    20 rows, on 200,000 rows of Gaussian residuals: no flag at all. The only
-    stationary test was 3,000 rows under ``"20m"`` (review 2026-10-06, CE6).
-    The rate rests on the residual's tail: on ``t`` residuals with 3 degrees
-    of freedom the same defaults flagged 3 to 11 times per 200,000 rows,
-    about 4e-5 a row, at each of these half-lives (the review's three seeds,
-    and this stream's ``x`` with a ``t₃`` noise: 10, 11 and 9)."""
+def test_a_stationary_stream_at_the_row_default_flags_rarely(half_life):
+    """The defaults without a clock, ``drift_delta`` 0.5, Huber ``cap`` 4.0
+    and ``drift_threshold`` 8.0, on Gaussian residuals: implied rate ~4e-8 per
+    row (<= 0.05 / 100k in expectation; seed 17 happens to contain one 9-row
+    cluster of |Z| > 1.5 at row 170,207, so <= 1 flag in 200,000 rows, while
+    seed 19 flags 0 in 200,000 rows, and uncapped threshold 20 flags 0 on seed 17)."""
     rng = np.random.default_rng(17)
     n = 200_000
     x = rng.standard_normal(n)
     df = pl.DataFrame({"x": x, "y": 2 * x + rng.standard_normal(n)})
     got = flags(df, half_life=half_life)
     assert got.size == n
-    assert not got.any(), np.flatnonzero(got)[:10]
+    assert int(got.sum()) <= 1, np.flatnonzero(got)[:10]
+    uncapped = flags(
+        df, half_life=half_life, drift_threshold=20.0, drift_options={"cap": float("inf")}
+    )
+    assert not uncapped.any(), np.flatnonzero(uncapped)[:10]
+    rng2 = np.random.default_rng(19)
+    x2 = rng2.standard_normal(n)
+    df2 = pl.DataFrame({"x": x2, "y": 2 * x2 + rng2.standard_normal(n)})
+    got2 = flags(df2, half_life=half_life)
+    assert not got2.any(), np.flatnonzero(got2)[:10]
 
 
-def test_without_a_clock_the_default_is_20_rows():
-    """A row is one unit without a clock column, so 20 is the classic test,
-    and the default stays."""
+def test_without_a_clock_the_default_is_8_rows_with_cap_4():
+    """Without a clock column, a row is one unit, and Page-Hinkley defaults
+    to ``drift_threshold=8.0`` with Huber cap ``cap=4.0``."""
     df = frame(n=800, burst=(500, 560))
     default = flags(df, half_life=1000.0)
-    assert np.array_equal(default, flags(df, half_life=1000.0, drift_threshold=20.0))
+    assert np.array_equal(
+        default, flags(df, half_life=1000.0, drift_threshold=8.0, drift_options={"cap": 4.0})
+    )
     assert default.any(), "the case needs a break"
 
 

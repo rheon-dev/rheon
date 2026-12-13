@@ -8,12 +8,12 @@
 //! refused, as every switch's knob is.
 
 use rheon_core::{
-    Adwin, AdwinCfg, AdwinRange, Cusum, Ddm, DriftDetector, Eddm, ErrorRate, Kswin, KswinCfg,
-    PageHinkley, Refusals,
+    Adwin, AdwinCfg, AdwinRange, Cusum, DEFAULT_PAGE_HINKLEY_CAP, Ddm, DriftDetector, Eddm,
+    ErrorRate, Kswin, KswinCfg, PageHinkley, Refusals,
 };
 use serde::{Deserialize, Serialize};
 
-use super::{Spec, num_label};
+use super::{Num, Spec, num_label};
 
 /// The detectors `drift_kind` names.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -55,9 +55,11 @@ impl DriftKind {
     /// The `drift_options` keys it reads.
     pub fn options(self) -> &'static [&'static str] {
         match self {
-            Self::PageHinkley | Self::Cusum => &[],
+            Self::PageHinkley => &["cap", "false_alarm_rate"],
+            Self::Cusum => &["false_alarm_rate"],
             Self::Adwin => &[
                 "delta",
+                "false_alarm_rate",
                 "scan_every_rows",
                 "max_buckets",
                 "min_window_length",
@@ -76,6 +78,7 @@ impl DriftKind {
             Self::Eddm => &["error_above", "error_above_sigma", "warm_start", "beta"],
             Self::Kswin => &[
                 "alpha",
+                "false_alarm_rate",
                 "window_rows",
                 "stat_size",
                 "seed",
@@ -86,18 +89,28 @@ impl DriftKind {
     }
 }
 
-/// `drift_options`: every setting a detector other than `page_hinkley` and
-/// `cusum` takes, by river's names but where one of river's is a word the
-/// spec uses for another thing: river's `clock` is `scan_every_rows` (the
-/// spec's `clock` is its clock column), KSWIN's `window_size` is
-/// `window_rows` (a `window_size` is a span of the clock, a count of rows
-/// `window_rows`), and DDM's `drift_threshold` is `drift_sigmas` (the
-/// spec's `drift_threshold` is Page-Hinkley's summed excess). River's three
-/// spellings are refused naming the new one. A key the spec's `drift_kind`
-/// does not read is refused. Written only where given.
+/// `drift_options`: per-detector settings (and `false_alarm_rate`, the shared
+/// per-row Gaussian target false-alarm rate) in a single map. Non-clocked
+/// detectors keep river's names except where one of river's collides with a
+/// top-level spec word: river's `clock` is `scan_every_rows`, KSWIN's
+/// `window_size` is `window_rows`, and DDM's `drift_threshold` is
+/// `drift_sigmas`. River's three spellings are refused naming the new one. A
+/// key the spec's `drift_kind` does not read is refused. Written only where
+/// given.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DriftOptions {
+    /// Page-Hinkley's Huber increment cap: each standardized error is censored
+    /// to `min(|r| / sigma, cap)`, bounding one outlier's leverage. Positive
+    /// finite number, or `inf` for the uncapped form. Default 4.0.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cap: Option<Num>,
+    /// Shared per-row Gaussian false-alarm target in `(0, 1)`: derives
+    /// `drift_threshold` for Page-Hinkley and CUSUM, sets `alpha` for KSWIN,
+    /// and sets `delta` for ADWIN. Cannot be combined with the concrete
+    /// parameter it replaces.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub false_alarm_rate: Option<f64>,
     /// ADWIN's confidence, in `(0, 1)`. Default 0.002.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub delta: Option<f64>,
@@ -150,7 +163,7 @@ pub struct DriftOptions {
     /// `(0, 1]`. Default 0.9.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub beta: Option<f64>,
-    /// KSWIN's test level, in `(0, 1)`. Default 0.005.
+    /// KSWIN's test level, in `(0, 1)`. Default 0.0001.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub alpha: Option<f64>,
     /// KSWIN's ring of rows, at least twice `stat_size`, river's
@@ -216,6 +229,8 @@ impl DriftOptions {
     /// The keys given, by name.
     fn given(&self) -> Vec<&'static str> {
         [
+            ("cap", self.cap.is_some()),
+            ("false_alarm_rate", self.false_alarm_rate.is_some()),
             ("delta", self.delta.is_some()),
             ("scan_every_rows", self.scan_every_rows.is_some()),
             ("max_buckets", self.max_buckets.is_some()),
@@ -253,7 +268,7 @@ impl DriftOptions {
     fn adwin(&self) -> AdwinCfg {
         let d = AdwinCfg::default();
         AdwinCfg {
-            delta: self.delta.unwrap_or(d.delta),
+            delta: self.delta.or(self.false_alarm_rate).unwrap_or(d.delta),
             clock: self.scan_every_rows.unwrap_or(d.clock),
             max_buckets: self
                 .max_buckets
@@ -273,7 +288,7 @@ impl DriftOptions {
     fn kswin(&self) -> KswinCfg {
         let d = KswinCfg::default();
         KswinCfg {
-            alpha: self.alpha.unwrap_or(d.alpha),
+            alpha: self.alpha.or(self.false_alarm_rate).unwrap_or(d.alpha),
             window_size: self
                 .window_rows
                 .map_or(d.window_size, |w| usize::try_from(w).unwrap_or(usize::MAX)),
@@ -294,6 +309,23 @@ impl Spec {
             .as_deref()
             .or_else(|| self.pins().and_then(|p| p.drift_kind.as_deref()))
             .map_or(Some(DriftKind::PageHinkley), DriftKind::of)
+    }
+
+    /// Page-Hinkley's Huber increment cap: given in `drift_options`, else
+    /// pinned, else the code's default (`4.0`).
+    pub fn drift_cap_or_default(&self) -> f64 {
+        self.drift_options
+            .as_ref()
+            .and_then(|o| o.cap)
+            .or_else(|| {
+                self.pins()
+                    .and_then(|p| p.drift_options.as_ref())
+                    .and_then(|o| o.cap)
+            })
+            .map_or_else(
+                || super::pinned::code("drift_cap", DEFAULT_PAGE_HINKLEY_CAP),
+                |n| n.0,
+            )
     }
 
     /// The settings given, each left out taken from the pins
@@ -318,9 +350,11 @@ impl Spec {
             self.drift_threshold_or_default(),
         );
         Some(match self.drift_kind_or_default()? {
-            DriftKind::PageHinkley => {
-                DriftDetector::PageHinkley(PageHinkley::new(delta, threshold))
-            }
+            DriftKind::PageHinkley => DriftDetector::PageHinkley(PageHinkley::with_cap(
+                delta,
+                threshold,
+                self.drift_cap_or_default(),
+            )),
             DriftKind::Cusum => DriftDetector::Cusum(Cusum::new(delta, threshold)),
             DriftKind::Adwin => DriftDetector::Adwin(Adwin::new(o.adwin())),
             DriftKind::Kswin => DriftDetector::Kswin(Kswin::new(o.kswin())),
@@ -399,6 +433,7 @@ impl Spec {
                 }
             }
         }
+        let explicit = self.drift_options.as_ref();
         let o = self.drift_options_or_default();
         for (river, ours, given) in [
             ("clock", "scan_every_rows", o.river_clock.is_some()),
@@ -416,31 +451,48 @@ impl Spec {
                 ));
             }
         }
-        let foreign: Vec<&str> = o
-            .given()
+        let foreign: Vec<&str> = explicit
+            .map(DriftOptions::given)
+            .unwrap_or_default()
             .into_iter()
             .filter(|k| !kind.options().contains(k))
             .collect();
         if !foreign.is_empty() {
-            let reads = if kind.options().is_empty() {
-                format!(
-                    "{:?} reads none, taking drift_delta and drift_threshold instead",
-                    kind.name()
-                )
-            } else {
-                format!("{:?} reads {}", kind.name(), kind.options().join(", "))
-            };
-            no.refuse(format!(
-                "spec {name:?}: drift_options gives {}, which drift_kind {:?} does not read: \
-                 {reads}. Leave out {}.",
-                foreign.join(", "),
-                kind.name(),
-                if foreign.len() == 1 {
-                    "that key"
+            if foreign.as_slice() == ["false_alarm_rate"]
+                && matches!(kind, DriftKind::Ddm | DriftKind::Eddm)
+            {
+                let knob = if kind == DriftKind::Ddm {
+                    "drift_sigmas"
                 } else {
-                    "those keys"
-                }
-            ));
+                    "beta"
+                };
+                no.refuse(format!(
+                    "spec {name:?}: drift_options' false_alarm_rate does not apply to drift_kind \
+                     {:?}, which counts errors without a per-row false-alarm rate. Leave out \
+                     false_alarm_rate, and tune {knob} instead.",
+                    kind.name()
+                ));
+            } else {
+                let reads = if kind.options().is_empty() {
+                    format!(
+                        "{:?} reads none, taking drift_delta and drift_threshold instead",
+                        kind.name()
+                    )
+                } else {
+                    format!("{:?} reads {}", kind.name(), kind.options().join(", "))
+                };
+                no.refuse(format!(
+                    "spec {name:?}: drift_options gives {}, which drift_kind {:?} does not read: \
+                     {reads}. Leave out {}.",
+                    foreign.join(", "),
+                    kind.name(),
+                    if foreign.len() == 1 {
+                        "that key"
+                    } else {
+                        "those keys"
+                    }
+                ));
+            }
         }
         let at_least = |no: &mut Refusals, key: &str, v: Option<u64>, least: u64, what: &str| {
             if let Some(v) = v.filter(|v| *v < least) {
@@ -459,13 +511,117 @@ impl Spec {
                 ));
             }
         };
+        let explicit_far = explicit.and_then(|e| e.false_alarm_rate);
+        if kind.options().contains(&"false_alarm_rate") {
+            open_unit(
+                no,
+                "false_alarm_rate",
+                explicit_far,
+                "a per-row target false-alarm rate, such as 0.0001",
+            );
+        }
         match kind {
-            DriftKind::PageHinkley | DriftKind::Cusum => {}
+            DriftKind::PageHinkley => {
+                if let Some(v) = o.cap.map(|n| n.0).filter(|v| v.is_nan() || *v <= 0.0) {
+                    no.refuse(format!(
+                        "spec {name:?}: drift_options' cap must be above 0 (finite or inf), but \
+                         it is {}. Set cap to the upper bound on each standardized error, such \
+                         as 4, or inf for uncapped.",
+                        num_label(v)
+                    ));
+                }
+                if let Some(far) = explicit_far {
+                    if self.drift_threshold.is_some() {
+                        no.refuse(format!(
+                            "spec {name:?}: drift_options' false_alarm_rate cannot be set \
+                             alongside drift_threshold, since false_alarm_rate derives the \
+                             threshold. Leave out one of them."
+                        ));
+                    }
+                    if self.clock.is_some() {
+                        no.refuse(format!(
+                            "spec {name:?}: drift_options' false_alarm_rate applies only without \
+                             a clock column, because a clock column integrates excess in clock \
+                             units rather than per row. Leave out false_alarm_rate, and set \
+                             drift_threshold in clock units."
+                        ));
+                    } else if self.drift_threshold.is_none() && far > 0.0 && far < 1.0 {
+                        let delta = self.drift_delta_or_default();
+                        let cap = self.drift_cap_or_default();
+                        if delta.is_finite() && delta >= 0.0 && !cap.is_nan() && cap > 0.0 {
+                            if delta == 0.0 {
+                                no.refuse(format!(
+                                    "spec {name:?}: drift_options' false_alarm_rate needs a \
+                                     positive drift_delta, but drift_delta is 0. Raise \
+                                     drift_delta above 0, or set drift_threshold directly."
+                                ));
+                            } else if cap.is_finite()
+                                && cap <= rheon_core::page_hinkley_capped_mean(cap) + delta
+                            {
+                                no.refuse(format!(
+                                    "spec {name:?}: drift_options' false_alarm_rate has no \
+                                     finite threshold when cap ({}) is not above the expected \
+                                     capped error plus drift_delta ({}). Raise cap, lower \
+                                     drift_delta, or set drift_threshold directly.",
+                                    num_label(cap),
+                                    num_label(delta)
+                                ));
+                            } else if rheon_core::page_hinkley_threshold(far, delta, cap).is_none()
+                            {
+                                no.refuse(format!(
+                                    "spec {name:?}: drift_options' false_alarm_rate ({}) is too \
+                                     large to yield a positive threshold. Lower \
+                                     false_alarm_rate, or set drift_threshold directly.",
+                                    num_label(far)
+                                ));
+                            }
+                        }
+                    }
+                }
+            }
+            DriftKind::Cusum => {
+                if let Some(far) = explicit_far {
+                    if self.drift_threshold.is_some() {
+                        no.refuse(format!(
+                            "spec {name:?}: drift_options' false_alarm_rate cannot be set \
+                             alongside drift_threshold, since false_alarm_rate derives the \
+                             threshold. Leave out one of them."
+                        ));
+                    }
+                    if self.clock.is_some() {
+                        no.refuse(format!(
+                            "spec {name:?}: drift_options' false_alarm_rate applies only without \
+                             a clock column, because a clock column integrates excess in clock \
+                             units rather than per row. Leave out false_alarm_rate, and set \
+                             drift_threshold in clock units."
+                        ));
+                    } else if self.drift_threshold.is_none() && far > 0.0 && far < 1.0 {
+                        let delta = self.drift_delta_or_default();
+                        if delta.is_finite()
+                            && delta >= 0.0
+                            && rheon_core::cusum_threshold(far, delta).is_none()
+                        {
+                            no.refuse(format!(
+                                "spec {name:?}: drift_options' false_alarm_rate ({}) is too \
+                                 large to yield a positive threshold. Lower false_alarm_rate, or \
+                                 set drift_threshold directly.",
+                                num_label(far)
+                            ));
+                        }
+                    }
+                }
+            }
             DriftKind::Adwin => {
+                if explicit_far.is_some() && explicit.and_then(|e| e.delta).is_some() {
+                    no.refuse(format!(
+                        "spec {name:?}: drift_options sets both false_alarm_rate and delta, \
+                         which control the same cut confidence. Leave one out."
+                    ));
+                }
                 open_unit(
                     no,
                     "delta",
-                    o.delta,
+                    explicit.and_then(|e| e.delta),
                     "the confidence of a cut, such as 0.002",
                 );
                 at_least(
@@ -526,7 +682,18 @@ impl Spec {
                 }
             }
             DriftKind::Kswin => {
-                open_unit(no, "alpha", o.alpha, "the test's level, such as 0.005");
+                if explicit_far.is_some() && explicit.and_then(|e| e.alpha).is_some() {
+                    no.refuse(format!(
+                        "spec {name:?}: drift_options sets both false_alarm_rate and alpha, \
+                         which control the same test level. Leave one out."
+                    ));
+                }
+                open_unit(
+                    no,
+                    "alpha",
+                    explicit.and_then(|e| e.alpha),
+                    "the test's level, such as 0.0001",
+                );
                 let c = o.kswin();
                 at_least(
                     no,

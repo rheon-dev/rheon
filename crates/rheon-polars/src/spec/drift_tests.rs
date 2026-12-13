@@ -91,9 +91,12 @@ fn a_knob_without_its_switch_or_its_kind_is_refused() {
         "{err}"
     );
     let err = refused(r#", "drift_kind": "cusum", "drift_options": {"delta": 0.1}"#);
-    assert!(err.contains("\"cusum\" reads none"), "{err}");
+    assert!(err.contains("\"cusum\" reads false_alarm_rate"), "{err}");
     let err = refused(r#", "drift_options": {"delta": 0.1}"#);
-    assert!(err.contains("\"page_hinkley\" reads none"), "{err}");
+    assert!(
+        err.contains("\"page_hinkley\" reads cap, false_alarm_rate"),
+        "{err}"
+    );
     assert!(
         serde_json::from_str::<Spec>(
             r#"{"name": "m", "model": {"type": "ewridge"}, "targets": ["y"], "features": ["x"],
@@ -230,8 +233,9 @@ fn a_clock_needs_a_threshold_only_for_the_clocked_kinds() {
     clocked(r#", "drift_kind": "eddm", "drift_options": {"error_above": 1}"#).unwrap();
 }
 
-/// What each kind builds, its defaults among them: a CUSUM's `h` is 5
-/// unless set, a Page-Hinkley's threshold 20.
+/// What each kind builds, its defaults among them: a Page-Hinkley's cap is 4
+/// and threshold 8 unless set; a CUSUM's `h` targets `false_alarm_rate = 1e-4`
+/// (~8.05 at `drift_delta = 0.5`).
 #[test]
 fn each_kind_builds_its_detector() {
     let built = |rest: &str| {
@@ -241,11 +245,16 @@ fn each_kind_builds_its_detector() {
     };
     assert_eq!(
         built(""),
-        DriftDetector::PageHinkley(rheon_core::PageHinkley::new(0.5, 20.0))
+        DriftDetector::PageHinkley(rheon_core::PageHinkley::with_cap(0.5, 8.0, 4.0))
     );
     assert_eq!(
+        built(r#", "drift_threshold": 20, "drift_options": {"cap": "inf"}"#),
+        DriftDetector::PageHinkley(rheon_core::PageHinkley::new(0.5, 20.0))
+    );
+    let expected_cusum_h = rheon_core::cusum_threshold(1e-4, 0.5).unwrap();
+    assert_eq!(
         built(r#", "drift_kind": "cusum""#),
-        DriftDetector::Cusum(rheon_core::Cusum::new(0.5, 5.0))
+        DriftDetector::Cusum(rheon_core::Cusum::new(0.5, expected_cusum_h))
     );
     assert_eq!(
         built(r#", "drift_kind": "cusum", "drift_delta": 1, "drift_threshold": 4"#),

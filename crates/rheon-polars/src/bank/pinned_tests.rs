@@ -171,13 +171,25 @@ fn cases() -> Vec<Case> {
             base: ew,
             spelled: (
                 r#""coef_every": 1"#,
-                r#""coef_every": 1, "drift_threshold": 20.0"#,
+                r#""coef_every": 1, "drift_threshold": 8.0, "drift_options": {"cap": 4.0}"#,
             ),
             other: (
                 r#""coef_every": 1"#,
-                r#""coef_every": 1, "drift_threshold": 10.0"#,
+                r#""coef_every": 1, "drift_threshold": 20.0"#,
             ),
             key: "drift_threshold",
+        },
+        Case {
+            base: ew,
+            spelled: (
+                r#""coef_every": 1"#,
+                r#""coef_every": 1, "drift_options": {"cap": 4.0}"#,
+            ),
+            other: (
+                r#""coef_every": 1"#,
+                r#""coef_every": 1, "drift_options": {"cap": "inf"}"#,
+            ),
+            key: "drift_options",
         },
         Case {
             base: ew,
@@ -401,12 +413,13 @@ fn as_schema_73(bytes: &[u8]) -> Vec<u8> {
 /// become; and it re-saves with them pinned, as the current file does.
 #[test]
 fn a_state_saved_before_its_specs_held_defaults_goes_on_under_2_1_0s() {
-    // Give `error_inflation_form: "in_sample"` explicitly so the baseline
-    // bank matches 2.1.0's warm-up rule while leaving `ridge`, `drift_delta`
-    // and `max_error_inflation` unset for `pin_released` to pin.
+    // Give `error_inflation_form: "in_sample"`, `drift_threshold: 20.0` and
+    // `drift_options: {"cap": "inf"}` explicitly so the baseline bank matches
+    // 2.1.0's moved rules while leaving `ridge`, `drift_delta` and
+    // `max_error_inflation` unset for `pin_released` to pin.
     let grouped = RIDGE_DRIFT.replace(
         r#""coef_every": 1"#,
-        r#""coef_every": 1, "group": "g", "error_inflation_form": "in_sample""#,
+        r#""coef_every": 1, "group": "g", "error_inflation_form": "in_sample", "drift_threshold": 20.0, "drift_options": {"cap": "inf"}"#,
     );
     let specs = vec![spec(&grouped)];
     let (bytes, went_on) = saved(&specs);
@@ -429,8 +442,9 @@ fn a_state_saved_before_its_specs_held_defaults_goes_on_under_2_1_0s() {
         resaved, bytes,
         "it re-saves as the current file of the same bank"
     );
-    // Leaving `error_inflation_form` out on a schema-73 file pins 2.1.0's
-    // `"in_sample"`, so a group new after the load stays in-sample too.
+    // Leaving `error_inflation_form`, `drift_threshold` and `drift_options`
+    // out on a schema-73 file pins 2.1.0's `"in_sample"`, `threshold = 20.0`
+    // and uncapped `cap = "inf"`, so a group new after the load stays on 2.1.0.
     let unset = vec![spec(
         &RIDGE_DRIFT.replace(r#""coef_every": 1"#, r#""coef_every": 1, "group": "g""#),
     )];
@@ -443,7 +457,12 @@ fn a_state_saved_before_its_specs_held_defaults_goes_on_under_2_1_0s() {
             {
                 for s in all {
                     if let rmpv::Value::Map(sm) = s {
-                        sm.retain(|(sk, _)| sk.as_str() != Some("error_inflation_form"));
+                        sm.retain(|(sk, _)| {
+                            !matches!(
+                                sk.as_str(),
+                                Some("error_inflation_form" | "drift_threshold" | "drift_options")
+                            )
+                        });
                     }
                 }
             }
@@ -456,7 +475,7 @@ fn a_state_saved_before_its_specs_held_defaults_goes_on_under_2_1_0s() {
     let resumed_unset = fit(&mut loaded_unset, &rows(SAVED_AT, MORE));
     assert!(
         same(&resumed_unset, &went_on),
-        "a schema-73 ewridge without error_inflation_form did not stay in-sample"
+        "a schema-73 ewridge without error_inflation_form/drift defaults did not stay on 2.1.0"
     );
 }
 

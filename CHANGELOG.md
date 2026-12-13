@@ -34,6 +34,39 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Changed
 
+- **Page-Hinkley caps its increment score (`cap=4.0`, `drift_threshold=8.0`),
+  and drift detectors share one `false_alarm_rate` calibration target**
+  (review 2026-12-11, REG-02 and REG-03; the user, 2026-12-12). Page-Hinkley
+  (`drift_kind="page_hinkley"`) now censors each standardized error to
+  `min(|resid| / sigma, cap)` (Huber's capped increment, `drift_options["cap"]`,
+  default `4.0`; `float("inf")` leaves scores uncapped and matches
+  `river.drift.PageHinkley` when `drift_threshold` is set explicitly) with
+  default `drift_threshold=8.0` and `drift_delta=0.5`. Bounding single-spike
+  leverage holds null Gaussian rates near `4e-8` per row (`<= 0.05 / 100k`)
+  and Student's `t(3)` rates to `0.1–1.2 / 100k` across half-lives 50 to 200,
+  while improving break detection power over the uncapped `threshold=20`
+  default across doubled spread, tripled spread, and `+2 sigma` mean shifts.
+  `drift_options["false_alarm_rate"]` calibrates detectors to one per-row
+  Gaussian target (`1e-4` default for CUSUM and KSWIN): `"cusum"` now derives
+  its default `drift_threshold` (`h ≈ 8.05` at `drift_delta=0.5`, vs. old
+  `5.0`, cutting Gaussian false alarms from ~`215 / 100k` to ~`10 / 100k`) via
+  Siegmund's two-sided Gaussian ARL inversion; `"kswin"` defaults to
+  `alpha=1e-4` (was `0.005`, cutting distribution-free false alarms from
+  ~`130 / 100k` to ~`6–8 / 100k`); `"page_hinkley"` accepts explicit
+  `false_alarm_rate` via the capped half-normal Wald exponent while keeping
+  heavy-tail-safe `cap=4.0, drift_threshold=8.0` as its default; `"adwin"`
+  wires explicit `false_alarm_rate` to `delta` (keeping `delta=0.002`,
+  `range="window"`, already `~0 / 100k`); `"ddm"` and `"eddm"` refuse
+  `false_alarm_rate` pointing to `drift_sigmas` and `beta`. *State*:
+  `PageHinkley` adds `cap` with `#[serde(default = "uncapped",
+  skip_serializing_if = "is_uncapped")]`, and `spec/pinned.rs` pins 2.1.0's
+  defaults (`cap="inf"`, Page-Hinkley `drift_threshold=20.0`, CUSUM
+  `drift_threshold=5.0`, KSWIN `alpha=0.005`) on pre-schema-74 files, so
+  saved v2.1.0 and schema 61–73 drift states continue to the bit with zero
+  rule 5 exception (`bank_reset`, `bank_reset_held`, `bank_pinned`
+  regenerated at schema 74; `v73/` and older untouched). Moves: `*.drift_*`,
+  `ewridge.*`.
+
 - **`kalman` under `smooth_span` writes per-target `smoothed_coef_<t>` and
   `smoothed_se_coef_<t>` lists without cross-target null padding** (review
   2026-12-11, SSP-07; the user, 2026-12-12). Rather than interleaving targets

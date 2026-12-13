@@ -627,6 +627,7 @@ class TestAZeroWeightRowIsNotSeen:
             emit_drift=True,
             drift_delta=0.05,
             drift_threshold=20.0,
+            drift_options={"cap": float("inf")},
             drift_action=drift_action,
             emit_metrics=True,
         )

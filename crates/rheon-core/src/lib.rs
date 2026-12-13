@@ -279,8 +279,10 @@ pub use dependence::{
 };
 pub use dist_fit::{DistFamily, DistFit, DistFitCfg, DistWithheld};
 pub use drift::{
-    Adwin, AdwinCfg, AdwinRange, Cusum, Ddm, DriftDetector, Eddm, ErrorRate, Kswin, KswinCfg,
-    PageHinkley, ks_critical_h, ks_equal_tail,
+    Adwin, AdwinCfg, AdwinRange, Cusum, DEFAULT_DRIFT_FALSE_ALARM_RATE, DEFAULT_PAGE_HINKLEY_CAP,
+    DEFAULT_PAGE_HINKLEY_THRESHOLD, Ddm, DriftDetector, Eddm, ErrorRate, Kswin, KswinCfg,
+    PAGE_HINKLEY_NO_DECAY_C0, PageHinkley, cusum_threshold, ks_critical_h, ks_equal_tail,
+    page_hinkley_capped_mean, page_hinkley_threshold, page_hinkley_wald_exponent,
 };
 pub use ensemble::{
     BaggingMethod, BoostingMethod, CALIBRATION_CEILINGS, CALIBRATION_TEMPERATURES,

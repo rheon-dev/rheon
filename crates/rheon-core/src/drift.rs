@@ -34,6 +34,7 @@
 use serde::{Deserialize, Serialize};
 
 mod adwin;
+mod calibrate;
 mod cusum;
 mod ddm;
 mod detector;
@@ -41,11 +42,24 @@ mod eddm;
 mod kswin;
 
 pub use adwin::{Adwin, AdwinCfg, AdwinRange};
+pub use calibrate::{
+    DEFAULT_DRIFT_FALSE_ALARM_RATE, DEFAULT_PAGE_HINKLEY_CAP, DEFAULT_PAGE_HINKLEY_THRESHOLD,
+    PAGE_HINKLEY_NO_DECAY_C0, cusum_threshold, page_hinkley_capped_mean, page_hinkley_threshold,
+    page_hinkley_wald_exponent,
+};
 pub use cusum::Cusum;
 pub use ddm::Ddm;
 pub use detector::{DriftDetector, ErrorRate};
 pub use eddm::Eddm;
 pub use kswin::{Kswin, KswinCfg, ks_critical_h, ks_equal_tail};
+
+fn uncapped() -> f64 {
+    f64::INFINITY
+}
+
+fn is_uncapped(v: &f64) -> bool {
+    *v == f64::INFINITY
+}
 
 /// Page-Hinkley state for one monitored signal.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -55,6 +69,15 @@ pub struct PageHinkley {
     /// Accumulated excess that counts as drift, in error units times clock
     /// units.
     pub threshold: f64,
+    /// Upper bound on each scored error `min(e, cap)`; `f64::INFINITY` leaves
+    /// scores uncapped. Omitted when infinite so uncapped states keep the
+    /// seven-field wire form, and pre-cap states deserialize as uncapped.
+    #[serde(
+        default = "uncapped",
+        skip_serializing_if = "is_uncapped",
+        with = "crate::humanfloat::f64_or_tag"
+    )]
+    pub cap: f64,
     n: f64,
     /// The weight behind `mean`, decayed on the clock.
     w: f64,
@@ -64,10 +87,19 @@ pub struct PageHinkley {
 }
 
 impl PageHinkley {
+    /// An uncapped Page-Hinkley detector (`cap = f64::INFINITY`).
     pub fn new(delta: f64, threshold: f64) -> Self {
+        Self::with_cap(delta, threshold, f64::INFINITY)
+    }
+
+    /// A Page-Hinkley detector whose increment score is censored at `cap`
+    /// (`min(e, cap)`), limiting any single outlier's leverage on the running
+    /// excess. Pass `f64::INFINITY` for the uncapped form.
+    pub fn with_cap(delta: f64, threshold: f64, cap: f64) -> Self {
         Self {
             delta,
             threshold,
+            cap,
             n: 0.0,
             w: 0.0,
             mean: 0.0,
@@ -101,6 +133,7 @@ impl PageHinkley {
             self.age(lam);
             return false;
         }
+        let e = e.min(self.cap);
         self.n += 1.0;
         self.w = lam * self.w + 1.0;
         self.mean += (e - self.mean) / self.w;
@@ -125,14 +158,16 @@ impl PageHinkley {
 
     /// Whether a restored state keeps the shape every row relies on: the
     /// settings a spec takes (`delta` finite and at least 0, `threshold`
-    /// finite and above 0), counts and a weight that are finite and at
-    /// least 0, a finite mean, and a low-water mark at or below both 0 and
-    /// the excess it marks.
+    /// finite and above 0, `cap` above 0 and not NaN — finite or `+inf`),
+    /// counts and a weight that are finite and at least 0, a finite mean, and
+    /// a low-water mark at or below both 0 and the excess it marks.
     pub fn sound(&self) -> bool {
         self.delta.is_finite()
             && self.delta >= 0.0
             && self.threshold.is_finite()
             && self.threshold > 0.0
+            && !self.cap.is_nan()
+            && self.cap > 0.0
             && self.n.is_finite()
             && self.n >= 0.0
             && self.w.is_finite()
@@ -428,5 +463,47 @@ mod tests {
         assert_eq!(ph.statistic(), 1.0);
         assert_eq!(ph.n(), 2.0, "not reset");
         assert!(ph.update(5.0, 1.0, 1.0), "past it");
+    }
+
+    /// Capping censors each score to `min(e, cap)`, so one 50-sigma outlier
+    /// cannot trip a threshold of 8 at `cap = 4`, while uncapped trips on the
+    /// single spike.
+    #[test]
+    fn cap_censors_single_outliers_and_roundtrips_cleanly() {
+        let mut capped = PageHinkley::with_cap(0.5, 8.0, 4.0);
+        let mut uncapped = PageHinkley::new(0.5, 20.0);
+        for _ in 0..200 {
+            assert!(!capped.update(0.8, 1.0, 1.0));
+            assert!(!uncapped.update(0.8, 1.0, 1.0));
+        }
+        assert!(!capped.update(50.0, 1.0, 1.0), "capped ignores one spike");
+        assert!(
+            uncapped.update(50.0, 1.0, 1.0),
+            "uncapped trips on one spike"
+        );
+
+        // Capped state round-trips through msgpack and JSON preserving `cap`.
+        let mp = rmp_serde::to_vec_named(&capped).unwrap();
+        let back: PageHinkley = rmp_serde::from_slice(&mp).unwrap();
+        assert_eq!(back, capped);
+        let js = serde_json::to_string(&capped).unwrap();
+        assert!(js.contains("\"cap\":4.0"), "{js}");
+        let back_js: PageHinkley = serde_json::from_str(&js).unwrap();
+        assert_eq!(back_js, capped);
+
+        // Uncapped omits `cap`, and a legacy 7-field state deserializes as
+        // uncapped (`f64::INFINITY`).
+        let legacy_js = serde_json::to_string(&uncapped).unwrap();
+        assert!(!legacy_js.contains("cap"), "{legacy_js}");
+        let restored: PageHinkley = serde_json::from_str(&legacy_js).unwrap();
+        assert_eq!(restored.cap, f64::INFINITY);
+        assert!(restored.sound());
+
+        // `sound` checks `cap`: +inf and finite positive pass; <=0, -inf, NaN fail.
+        for bad in [0.0, -1.0, f64::NEG_INFINITY, f64::NAN] {
+            let mut d = capped.clone();
+            d.cap = bad;
+            assert!(!d.sound(), "cap={bad}");
+        }
     }
 }

@@ -532,7 +532,17 @@ _FLOOR = {
 #: the Rust parser and its raw error (review 2026-11-23, PY-13).
 _DRIFT_OPTION_TYPES: dict[str, Any] = {
     **dict.fromkeys(
-        ("delta", "error_above", "error_above_sigma", "drift_sigmas", "beta", "alpha"), float
+        (
+            "cap",
+            "false_alarm_rate",
+            "delta",
+            "error_above",
+            "error_above_sigma",
+            "drift_sigmas",
+            "beta",
+            "alpha",
+        ),
+        float,
     ),
     **dict.fromkeys(
         (
@@ -555,8 +565,8 @@ _DRIFT_OPTION_TYPES: dict[str, Any] = {
 
 
 def _drift_option_problem(who: str, options: Mapping[str, Any]) -> Exception | None:
-    """The first ``drift_options`` value of the wrong type, or a count below
-    0, as its refusal."""
+    """The first ``drift_options`` value of the wrong type, a count below 0,
+    or a non-finite number (other than ``cap = inf``), as its refusal."""
     for k, v in options.items():
         hint = _DRIFT_OPTION_TYPES.get(k)
         if hint is None:
@@ -571,6 +581,18 @@ def _drift_option_problem(who: str, options: Mapping[str, Any]) -> Exception | N
                 f"{who}: drift_options[{k!r}] must be at least 0, but it is {v}. "
                 f"Set drift_options[{k!r}] to 0 or more."
             )
+        if isinstance(v, numbers.Real) and not isinstance(v, bool):
+            fv = float(v)
+            if math.isnan(fv):
+                return ValueError(
+                    f"{who}: drift_options[{k!r}] must be a finite number, but it is NaN. "
+                    f"Set drift_options[{k!r}] to a valid number."
+                )
+            if k != "cap" and not math.isfinite(fv):
+                return ValueError(
+                    f"{who}: drift_options[{k!r}] must be finite, but it is {_shown(v)}. "
+                    f"Set drift_options[{k!r}] to a finite number."
+                )
     return None
 
 

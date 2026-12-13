@@ -176,9 +176,9 @@ every = rp.spec.ewridge(
     emit_metrics=True,            # ic_y, r2_y, hit_rate_y: running accuracy metrics
     emit_autocorr=True,           # autocorr_y: lag correlation of residuals
     resid_autocorr_lag=1,         #   lag in predicted rows
-    emit_drift=True,              # drift_y: Page-Hinkley detector on |resid| / sigma
+    emit_drift=True,              # drift_y: Page-Hinkley detector on min(|resid| / sigma, cap)
     drift_delta=0.5,              #   allowance in sigma units
-    drift_threshold=20.0,         #   alarm threshold in sigma * clock units
+    drift_threshold=8.0,          #   alarm threshold in sigma * clock units (default cap=4.0)
     emit_calibration=True,        # calibration_slope_y, _intercept_y, _wald_y
     calibration_half_life=800.0,  #   default: 4x fit memory (here 4 * 200)
     emit_breaks=True,             # studentized_y, cusum_y, cusum_sq_y, break_wald_y
@@ -276,7 +276,7 @@ Across 30 clean streams, median coverage sat between `0.499` and `0.500` at `q =
 | `cusum_<t>` | standardized weighted sum of prior studentized residuals: $\sum \omega z / \sqrt{r \sum \omega^2}$ | nonzero residual mean (intercept shifts) | $\mathcal{N}(0, 1)$ |
 | `cusum_sq_<t>` | chi-square normal score of $Z_2 / S_1 = \sum \omega z^2 / \sum \omega$: $\Phi^{-1}\!\bigl(G_{K'}(K' Z_2 / S_1)\bigr)$ with Satterthwaite degrees of freedom $K' = 2 S_1^2 / \bigl(r_2 (\beta^* - 1) S_2\bigr)$, where $\beta^*$ is the kurtosis of $z$ at 4× memory, shrunk toward 3 | changes in residual spread (volatility rises and drops) | $\mathcal{N}(0, 1)$ for Gaussian residuals; somewhat wider under heavy tails (below) |
 | `break_wald_<t>` | Wald distance between two internal regressions at `breaks_half_life` and 4× `breaks_half_life`, using the exact variance of their difference (null when run once) | any shifted coefficient (slopes or intercept) | `chi2(k)` for `k` coefficients |
-| `drift_<t>` | `True` when Page-Hinkley (Page 1954; Hinkley 1971) on `\|resid\| / sigma` rises `drift_threshold` above its running minimum; or, via `drift_kind` and `drift_options`, two-sided CUSUM on `resid / sigma`, ADWIN (Bifet and Gavaldà 2007) or KSWIN (Raab et al. 2020) on `\|resid\|`, or DDM (Gama et al. 2004) / EDDM (Baena-García et al. 2006) on error rates above `error_above` | sustained rise in error magnitude past `drift_delta` sigmas (or two-sided shift, mean/distribution shift, or error-rate jump depending on `drift_kind`) | `False` |
+| `drift_<t>` | `True` when Page-Hinkley (Page 1954; Hinkley 1971) on `min(\|resid\| / sigma, cap)` rises `drift_threshold` above its running minimum; or, via `drift_kind` and `drift_options`, two-sided CUSUM on `resid / sigma`, ADWIN (Bifet and Gavaldà 2007) or KSWIN (Raab et al. 2020) on `\|resid\|`, or DDM (Gama et al. 2004) / EDDM (Baena-García et al. 2006) on error rates above `error_above` | sustained rise in error magnitude past `drift_delta` sigmas (or two-sided shift, mean/distribution shift, or error-rate jump depending on `drift_kind`) | `False` |
 
 Here `ω` is each row's weight decayed at `breaks_half_life` (defaulting to the fit's memory). The null variance factors `r` and `r₂` equal `1` when run once (`inf`) and adjust for fit absorption under finite memory.
 
@@ -393,7 +393,19 @@ Using the exact variance also avoids false alarms when feature volatility change
 
 **CUSUM cannot see a slope break on a zero-mean feature.** Under a new slope, old-model residuals equal `(b_new − b_old) · x + noise`, which still has mean zero whenever `x` is centered. On 1,000 run-once streams where `x0`'s slope jumped by `0.5` at row 1,500, CUSUM crossed on `6.4%` of streams — within one standard error of its `6.0%` clean rate. Use `break_wald` for slope shifts on decaying fits (it is null when run once).
 
-**`drift` (Page-Hinkley) detects sustained increases in error level, not slope shifts.** Because it scales by adaptive `sigma`, a variance shift gets absorbed within one half-life: at `half_life=200` it caught only `1.5%` of variance breaks across 200 streams and zero slope breaks. False-alarm rates depend strongly on residual kurtosis ([Are its tails heavy?](#are-its-tails-heavy)). Like `sigma`, `drift` folds residuals even on rows withheld by readiness gates so that `drift_action="reset"` never hides a break immediately after a reset.
+**`drift` (Page-Hinkley) detects sustained increases in residual magnitude while bounding isolated outliers.** Each standardized error is censored to `min(|resid| / sigma, cap)` (Huber's capped increment, `cap=4.0` by default in `drift_options`; set `cap=float("inf")` for the uncapped detector). Capping prevents a single extreme spike from tripping the detector, allowing a much lower default threshold (`drift_threshold=8.0` at `drift_delta=0.5`) that catches sustained variance and level breaks far more reliably than an uncapped threshold of `20` while keeping heavy-tailed streams quiet ([Are its tails heavy?](#are-its-tails-heavy)). Like `sigma`, `drift` folds residuals even on rows withheld by readiness gates so that `drift_action="reset"` never hides a break immediately after a reset.
+
+**One `false_alarm_rate` knob calibrates detectors to a shared Gaussian null rate (`1e-4` per row).** Without a clock column, `drift_options={"false_alarm_rate": r}` sets the per-row Gaussian target directly across detectors that carry a rate parameter (and is refused alongside the concrete threshold, `alpha`, or `delta` it replaces):
+
+| `drift_kind` | default settings | `false_alarm_rate` mapping | Gaussian null (flags / 100k rows) | Student-t(3) null (flags / 100k rows) |
+|---|---|---|---|---|
+| `"page_hinkley"` | `cap=4.0`, `drift_delta=0.5`, `drift_threshold=8.0` | Wald exponent inversion for capped half-normal (`3.93` at `1e-4`, `5.14` at `1e-5`, `6.34` at `1e-6`) | `~0.004` (`~4e-8` / row; 0 in 200k) | `0.1–1.2` (`~1e-5` / row) |
+| `"cusum"` | `drift_delta=0.5`, `drift_threshold ≈ 8.05` (`1e-4`) | Siegmund two-sided Gaussian ARL inversion | `~10` (`1e-4` / row) | `~100` |
+| `"kswin"` | `alpha=1e-4`, `window_rows=100`, `stat_size=30` | sets `alpha` directly | `~6–8` (rank-based) | `~6–8` (distribution-free) |
+| `"adwin"` | `delta=0.002`, `range="window"` | sets `delta` directly | `~0` | `~0` |
+| `"ddm"` / `"eddm"` | `drift_sigmas=3.0` / `beta=0.9` | not applicable (refused; tune `drift_sigmas` or `beta`) | depends on `error_above` | depends on `error_above` |
+
+Page-Hinkley keeps `cap=4.0` and `drift_threshold=8.0` as its default rather than `3.93` so heavy-tailed `t(3)` streams stay near `1e-5` per row rather than spiking under fat tails; pass `drift_options={"false_alarm_rate": 1e-4}` when Gaussian residuals are guaranteed and faster detection is preferred. Lowering `false_alarm_rate` or `cap`, or increasing `drift_threshold`, trades slower detection for fewer false alarms.
 
 **On irregular clocks, `drift_kind="cusum"` triggers false alarms much faster.** Its increments `d (z − k)` scale by clock step `d`, inflating noise variance alongside drift. Across 2,000 standard-normal runs (`h = 5`, `k = 0.5`, mean step `1`), average rows to false alarm dropped from `469` at constant unit steps to `79` under `Exp(1)` steps. When steps were `0.1` (90%) and `9.1` (10%), average rows dropped to `30`. Use a regular or row-count clock whenever `drift_kind="cusum"` requires a predictable false-alarm rate.
 
@@ -403,7 +415,7 @@ Using the exact variance also avoids false alarms when feature volatility change
 - KSWIN's `window_size` → `window_rows`
 - DDM's `drift_threshold` → `drift_sigmas`
 
-DDM and EDDM require `error_above` (the `|resid|` cutoff defining an error, in target units). Unused keys in `drift_options` — as well as `drift_delta` or `drift_threshold` on detectors that do not read them — are refused upfront. See [`rheon.spec`](https://rheon-dev.github.io/rheon/spec.html) under `emit_drift` for every key and default.
+DDM and EDDM require `error_above` (the `|resid|` cutoff defining an error, in target units) or `error_above_sigma` (in multiples of `sigma`). Unused keys in `drift_options` — as well as `drift_delta` or `drift_threshold` on detectors that do not read them — are refused upfront. See [`rheon.spec`](https://rheon-dev.github.io/rheon/spec.html) under `emit_drift` for every key and default.
 
 **Reading break flags together tells the three break types apart.** See [Detect a break](how-to/detect-a-break.md) for runnable examples and remedies. In short: `cusum` flags intercept shifts, `cusum_sq` flags noise shifts fastest, and `break_wald` flags any shifted coefficient (slopes or intercept). (`cusum_sq` also fires temporarily after a slope flip while the fit adapts.) Across 200 streams per break type (`scripts/diagnostics_rates.py breaks`):
 
@@ -560,7 +572,7 @@ On an `h`-row forward target against a persistent feature, true coefficient spre
 | threshold | `jarque_bera > 5.99` (triggered on `4.7%` to `5.0%` of Gaussian rows across 200 streams, and 100% of Student-t(5) rows) |
 | cost & models | 157 ns per row at 5 features; all linear models |
 
-**Choosing `drift_threshold` from residual kurtosis.** Across 200 clean streams of 25,000 rows (`half_life=200`, `y = 0.5 + x0 − x1` plus noise, via `scripts/diagnostics_rates.py windowed`), average `kurtosis` maps directly to `drift` false alarms per 100,000 rows:
+**Choosing `drift_threshold` from residual kurtosis (uncapped vs. capped Page-Hinkley).** With the default Huber cap (`drift_options={"cap": 4.0}`, `drift_threshold=8.0`), isolated extreme residuals cannot exceed `4` sigmas, holding Gaussian null rates near `0` and Student-t(3) rates to `0.1–1.2` per 100,000 rows across half-lives 50 to 200. When running uncapped (`drift_options={"cap": float("inf")}`), average `kurtosis` across 200 clean streams of 25,000 rows (`half_life=200`, `y = 0.5 + x0 − x1` plus noise, via `scripts/diagnostics_rates.py windowed`) maps directly to `drift` false alarms per 100,000 rows:
 
 | noise | mean `kurtosis` | flags / 100,000 rows at 20 | at 30 | at 50 | at 80 |
 |---|---:|---:|---:|---:|---:|

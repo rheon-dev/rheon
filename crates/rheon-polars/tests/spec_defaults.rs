@@ -193,7 +193,8 @@ fn the_stream_settings_resolve_as_documented() {
     let s = &r["stream"];
     assert_eq!(s["drift_action"], "flag");
     assert_eq!(s["drift_delta"], 0.5);
-    assert_eq!(s["drift_threshold"], 20.0);
+    assert_eq!(s["drift_threshold"], 8.0);
+    assert_eq!(s["drift_cap"], 4.0);
     // Absent is the fixed step a spec saved before `"auto"` has; the Python
     // builders write `"auto"` (tests/test_label_clock.py holds both sides).
     assert_eq!(s["conformal_rate"], 0.05);
