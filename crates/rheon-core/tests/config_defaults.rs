@@ -328,6 +328,7 @@ fn every_default_core_config_matches_its_documented_defaults_and_validates() {
     assert_eq!(htc.max_state_bytes, None);
     assert_eq!(htc.nb_prior, NbPrior::Laplace);
     assert_eq!(htc.nb_prior_odds, None);
+    assert_eq!(htc.split_test, rheon_core::SplitTest::ClassMeans);
     HoeffdingTreeClassifier::new(htc.clone()).unwrap();
     roundtrip_named(&htc, "HoeffdingTreeClassifierCfg::default()");
 

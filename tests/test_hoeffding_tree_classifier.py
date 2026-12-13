@@ -283,7 +283,7 @@ def test_hellinger_learns_imbalanced_binary_stream_without_river_keyerror() -> N
     assert math.isclose(got_h, want_h, rel_tol=1e-15)
 
     # End-to-end binary stream with string labels.
-    df, _, _, _ = _tree_stream(17, n=1200, k=5, n_classes=2, noise=0.05)
+    df, _, _, _ = _tree_stream(17, n=2000, k=5, n_classes=2, noise=0.05)
     got_p, got_c = _rheon_clf_probs(
         df,
         5,
@@ -295,9 +295,8 @@ def test_hellinger_learns_imbalanced_binary_stream_without_river_keyerror() -> N
     )
     tail_labels = df["label"].to_list()[-400:]
     tail_acc = np.mean([a == b for a, b in zip(got_c[-400:], tail_labels, strict=True)])
-    # 0.84 here: Hellinger's bound at its range, sqrt(2), where it was 1, and
-    # a split held against not splitting, split later on 1,200 rows (review
-    # 584 M20-6, M20-11).
+    # Hellinger's bound at range sqrt(2) with pooled mean ± 3 sd cuts
+    # (review 584 M20-6, M20-11; review 2026-12-11 TREE-05).
     assert float(tail_acc) > 0.8
     assert np.isfinite(got_p[1:]).all()
 
@@ -545,7 +544,7 @@ def test_a_pure_region_skips_its_attempts_and_the_tree_learns() -> None:
     # Half of the feature space (x0 <= 0) is 100% pure class c0; x0 > 0 is
     # noisy 50/50 separated by x1.
     rng = np.random.default_rng(77)
-    n = 1200
+    n = 2400
     x0 = rng.standard_normal(n)
     x1 = rng.standard_normal(n)
     labels = []

@@ -1,0 +1,352 @@
+//! Unit tests for `hoeffding_tree_classifier::split` (review 2026-12-11,
+//! TREE-01, TREE-04, TREE-05).
+
+use super::observer::GaussianObs;
+use super::split::{anova_passes, class_means_f_stat, cut_bounds, should_split, split_range};
+use super::{HoeffdingTreeClassifier, HoeffdingTreeClassifierCfg, SplitCriterion, SplitTest};
+use crate::OnlineModel;
+
+fn next_u64(state: &mut u64) -> u64 {
+    *state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
+    let mut z = *state;
+    z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    z ^ (z >> 31)
+}
+
+fn next_u01(state: &mut u64) -> f64 {
+    ((next_u64(state) >> 11) as f64 + 0.5) / ((1u64 << 53) as f64)
+}
+
+fn next_norm(state: &mut u64) -> f64 {
+    let u1 = next_u01(state);
+    let u2 = next_u01(state);
+    (-2.0 * libm::log(u1)).sqrt() * libm::cos(2.0 * std::f64::consts::PI * u2)
+}
+
+fn next_t3(state: &mut u64) -> f64 {
+    let z = next_norm(state);
+    let g1 = next_norm(state);
+    let g2 = next_norm(state);
+    let g3 = next_norm(state);
+    let chi2_3 = g1 * g1 + g2 * g2 + g3 * g3;
+    z / (chi2_3 / 3.0).sqrt()
+}
+
+/// `class_means_f_stat` matches the direct two-pass ANOVA F-statistic on unit
+/// weights and is invariant to scaling all weights by any positive constant.
+#[test]
+fn class_means_f_stat_matches_definition_and_is_weight_scale_invariant() {
+    let groups: [&[f64]; 3] = [
+        &[1.0, 2.0, 1.5, 2.5, 1.8],
+        &[3.0, 3.5, 2.8, 4.1, 3.2, 3.6],
+        &[0.5, 0.9, 1.2, 0.7],
+    ];
+    let n_tot: f64 = groups.iter().map(|g| g.len() as f64).sum();
+    let grand: f64 = groups.iter().flat_map(|g| g.iter()).sum::<f64>() / n_tot;
+    let mut ss_b = 0.0;
+    let mut ss_w = 0.0;
+    let mut obs = Vec::new();
+    let mut w2 = Vec::new();
+    for g in groups {
+        let m = g.iter().sum::<f64>() / g.len() as f64;
+        ss_b += (g.len() as f64) * (m - grand).powi(2);
+        ss_w += g.iter().map(|&x| (x - m).powi(2)).sum::<f64>();
+        let mut o = GaussianObs::default();
+        for &x in g {
+            o.update(x, 1.0);
+        }
+        obs.push(o);
+        w2.push(g.len() as f64);
+    }
+    let expected_f = (ss_b / 2.0) / (ss_w / (n_tot - 3.0));
+    let (f_stat, d1, d2) = class_means_f_stat(&obs, &w2).expect("valid ANOVA");
+    assert_eq!(d1, 2.0);
+    assert_eq!(d2, n_tot - 3.0);
+    assert!(
+        (f_stat - expected_f).abs() <= 1e-12 * expected_f,
+        "f_stat={f_stat} expected={expected_f}"
+    );
+
+    // Rescale weights by non-power-of-two constants: F, d1, d2 stay identical.
+    for scale in [0.03, 7.3, 1e-6, 1e6] {
+        let mut obs_s = Vec::new();
+        let mut w2_s = Vec::new();
+        for (gi, g) in groups.iter().enumerate() {
+            let mut o = GaussianObs::default();
+            let mut s2 = 0.0;
+            for (i, &x) in g.iter().enumerate() {
+                let w = scale * (1.0 + 0.3 * ((gi + i) % 4) as f64);
+                o.update(x, w);
+                s2 += w * w;
+            }
+            obs_s.push(o);
+            w2_s.push(s2);
+        }
+        let (fs, d1s, d2s) = class_means_f_stat(&obs_s, &w2_s).unwrap();
+        let mut obs_1 = Vec::new();
+        let mut w2_1 = Vec::new();
+        for (gi, g) in groups.iter().enumerate() {
+            let mut o = GaussianObs::default();
+            let mut s2 = 0.0;
+            for (i, &x) in g.iter().enumerate() {
+                let w = 1.0 + 0.3 * ((gi + i) % 4) as f64;
+                o.update(x, w);
+                s2 += w * w;
+            }
+            obs_1.push(o);
+            w2_1.push(s2);
+        }
+        let (f1, d1_1, d2_1) = class_means_f_stat(&obs_1, &w2_1).unwrap();
+        assert_eq!(d1s, d1_1);
+        assert!((d2s - d2_1).abs() <= 1e-12 * d2_1);
+        assert!(
+            (fs - f1).abs() <= 1e-12 * f1,
+            "scale {scale}: fs={fs} vs f1={f1}"
+        );
+    }
+}
+
+/// Edge cases of `class_means_f_stat`: single-row classes give `None` (no
+/// 1-ULP spurious `d2 > 0`), zero within-spread with distinct means gives
+/// `+inf`, and identical constant classes give `0`.
+#[test]
+fn class_means_f_stat_edge_cases() {
+    // 1 row per class with non-dyadic weights: d2 must be 0 -> None.
+    let mut o0 = GaussianObs::default();
+    let mut o1 = GaussianObs::default();
+    let w = 1.0 / 49.0;
+    o0.update(0.0, w);
+    o1.update(10.0, w);
+    assert!(class_means_f_stat(&[o0, o1], &[w * w, w * w]).is_none());
+
+    // Constant per class with distinct means and > 1 row: F = +inf.
+    o0.update(0.0, w);
+    let (f_inf, d1, d2) = class_means_f_stat(&[o0, o1], &[2.0 * w * w, w * w]).unwrap();
+    assert!(f_inf.is_infinite() && f_inf.is_sign_positive());
+    assert_eq!(d1, 1.0);
+    assert!((d2 - 1.0).abs() <= 1e-12);
+    assert!(anova_passes(&[o0, o1], &[2.0 * w * w, w * w], 1e-7, 5));
+
+    // Constant identical value across classes: F = 0 -> does not pass.
+    let mut c0 = GaussianObs::default();
+    let mut c1 = GaussianObs::default();
+    for _ in 0..10 {
+        c0.update(5.0, 1.0);
+        c1.update(5.0, 1.0);
+    }
+    let (f0, _, _) = class_means_f_stat(&[c0, c1], &[10.0, 10.0]).unwrap();
+    assert_eq!(f0, 0.0);
+    assert!(!anova_passes(&[c0, c1], &[10.0, 10.0], 0.5, 1));
+}
+
+/// TREE-01 & TREE-04: pure noise streams (1, 2, 5 features; normal and t(3);
+/// 20,000 rows) produce zero false splits even past `eps < tau`.
+#[test]
+fn pure_noise_never_splits_for_1_2_5_features_normal_and_t3() {
+    for &heavy in &[false, true] {
+        for &k in &[1usize, 2, 5] {
+            let mut rng = 7000 + (k as u64) * 31 + u64::from(heavy) * 997;
+            let mut m = HoeffdingTreeClassifier::new(HoeffdingTreeClassifierCfg {
+                n_features: k,
+                n_classes: 2,
+                grace_period: 200.0,
+                delta: 1e-7,
+                tau: 0.05,
+                ..Default::default()
+            })
+            .unwrap();
+            let mut x = vec![0.0; k];
+            for _ in 0..20_000 {
+                for xi in &mut x {
+                    *xi = if heavy {
+                        next_t3(&mut rng)
+                    } else {
+                        next_norm(&mut rng)
+                    };
+                }
+                let y = (next_u64(&mut rng) & 1) as f64;
+                m.step(&x, &[Some(y)], 1.0, 1.0);
+            }
+            assert_eq!(
+                m.n_leaves(),
+                1,
+                "noise split on heavy={heavy} k={k}: {} leaves",
+                m.n_leaves()
+            );
+        }
+    }
+}
+
+/// Class-skewed weights (class 1 weighted 10x class 0) still hold the null on
+/// pure noise under per-class Kish ANOVA.
+#[test]
+fn class_skewed_weights_hold_null_on_noise() {
+    let mut rng = 8123u64;
+    let mut m = HoeffdingTreeClassifier::new(HoeffdingTreeClassifierCfg {
+        n_features: 2,
+        n_classes: 2,
+        grace_period: 200.0,
+        delta: 1e-7,
+        tau: 0.05,
+        ..Default::default()
+    })
+    .unwrap();
+    for _ in 0..10_000 {
+        let x = [next_norm(&mut rng), next_norm(&mut rng)];
+        let cls = next_u64(&mut rng) & 1;
+        let w = if cls == 1 { 10.0 } else { 1.0 };
+        m.step(&x, &[Some(cls as f64)], 1.0, w);
+    }
+    assert_eq!(m.n_leaves(), 1, "class-skewed noise split");
+}
+
+/// TREE-04 power: a 0.032-bit location split (`N(0,1)` vs `N(0.53,1)`) is
+/// found by 1,000 rows under `SplitTest::ClassMeans`, whereas
+/// `SplitTest::Hoeffding` has not split by 1,000 rows (both sides).
+#[test]
+fn weak_location_split_found_under_class_means_and_not_yet_under_hoeffding() {
+    let mut rng = 4242u64;
+    let mut cm = HoeffdingTreeClassifier::new(HoeffdingTreeClassifierCfg {
+        n_features: 1,
+        n_classes: 2,
+        grace_period: 100.0,
+        delta: 1e-7,
+        split_test: SplitTest::ClassMeans,
+        ..Default::default()
+    })
+    .unwrap();
+    let mut hf = HoeffdingTreeClassifier::new(HoeffdingTreeClassifierCfg {
+        n_features: 1,
+        n_classes: 2,
+        grace_period: 100.0,
+        delta: 1e-7,
+        split_test: SplitTest::Hoeffding,
+        ..Default::default()
+    })
+    .unwrap();
+    let mut cm_first = None;
+    for i in 1..=1_000 {
+        let cls = next_u64(&mut rng) & 1;
+        let x = [next_norm(&mut rng) + if cls == 1 { 0.53 } else { 0.0 }];
+        cm.step(&x, &[Some(cls as f64)], 1.0, 1.0);
+        hf.step(&x, &[Some(cls as f64)], 1.0, 1.0);
+        if cm_first.is_none() && cm.n_leaves() > 1 {
+            cm_first = Some(i);
+        }
+    }
+    assert!(
+        cm_first.is_some(),
+        "ClassMeans should split 0.032-bit location signal by 1,000 rows"
+    );
+    assert_eq!(
+        hf.n_leaves(),
+        1,
+        "Hoeffding alone should not split 0.032-bit signal by 1,000 rows"
+    );
+}
+
+/// TREE-04 fallback: a spread-only split (identical means `0.0`, sd `1` vs
+/// `3`) is still found via the Hoeffding fallback.
+#[test]
+fn spread_only_split_is_found_via_hoeffding_fallback() {
+    let mut rng = 5555u64;
+    let mut m = HoeffdingTreeClassifier::new(HoeffdingTreeClassifierCfg {
+        n_features: 1,
+        n_classes: 2,
+        grace_period: 200.0,
+        delta: 1e-7,
+        split_test: SplitTest::ClassMeans,
+        ..Default::default()
+    })
+    .unwrap();
+    for _ in 0..4_000 {
+        let cls = next_u64(&mut rng) & 1;
+        let sd = if cls == 1 { 3.0 } else { 1.0 };
+        let x = [next_norm(&mut rng) * sd];
+        m.step(&x, &[Some(cls as f64)], 1.0, 1.0);
+    }
+    assert!(
+        m.n_leaves() >= 2,
+        "spread-only split must still fire via Hoeffding fallback"
+    );
+}
+
+/// TREE-04 Gini range: under `merit_preprune`, Gini's range is `1 - 1/C`
+/// (0.5 for binary, 2/3 for 3-class); river mode keeps `1.0`.
+#[test]
+fn gini_range_is_one_minus_inv_c_under_merit_preprune_and_one_in_river_mode() {
+    assert_eq!(split_range(SplitCriterion::Gini, 2, false), 0.5);
+    assert!((split_range(SplitCriterion::Gini, 3, false) - 2.0 / 3.0).abs() < 1e-15);
+    assert_eq!(split_range(SplitCriterion::Gini, 2, true), 1.0);
+    assert_eq!(split_range(SplitCriterion::Gini, 3, true), 1.0);
+    assert_eq!(
+        split_range(SplitCriterion::Hellinger, 2, false),
+        std::f64::consts::SQRT_2
+    );
+    assert_eq!(split_range(SplitCriterion::Hellinger, 2, true), 1.0);
+}
+
+/// TREE-01 both sides of `tau`: tied informative features split when
+/// `eps < tau` and wait when `tau == 0`; tied noise features never split
+/// even when `eps < tau`.
+#[test]
+fn should_split_respects_both_sides_of_tau_and_beats_null() {
+    // Noise tie past eps < tau: must NOT split under merit_preprune.
+    assert!(!should_split(0.002, Some(0.001), 0.04, 0.05, true, false));
+    // River mode splits the same tie.
+    assert!(should_split(0.002, Some(0.001), 0.04, 0.05, false, false));
+    // Signal tie (ANOVA passes) past eps < tau: splits when tau > eps, waits when tau < eps.
+    assert!(should_split(0.03, Some(0.029), 0.04, 0.05, true, true));
+    assert!(!should_split(0.03, Some(0.029), 0.04, 0.02, true, true));
+    // Zero-merit cut never splits even if ANOVA passed.
+    assert!(!should_split(0.0, None, 0.04, 0.05, true, true));
+}
+
+/// TREE-05: under `merit_preprune`, `cut_bounds` restricts candidate thresholds
+/// to pooled `mean ± 3 sd` clipped to `[min, max]`, preserving usable cuts
+/// after an outlier, while river mode keeps raw `[min, max]`.
+#[test]
+fn cut_bounds_clips_outlier_under_merit_preprune_and_keeps_minmax_in_river_mode() {
+    let mut rng = 9001u64;
+    let mut obs = [GaussianObs::default(), GaussianObs::default()];
+    let mut w2 = [0.0, 0.0];
+    for i in 0..1_000 {
+        let c = i % 2;
+        let x = next_norm(&mut rng) + if c == 1 { 0.8 } else { 0.0 };
+        obs[c].update(x, 1.0);
+        w2[c] += 1.0;
+    }
+    // Inject a 50-sd outlier.
+    obs[1].update(50.0, 1.0);
+    w2[1] += 1.0;
+    let lo = obs[0].min.min(obs[1].min);
+    let hi = obs[0].max.max(obs[1].max);
+    assert_eq!(hi, 50.0);
+
+    let (r_lo, r_hi) = cut_bounds(&obs, &w2, lo, hi, false);
+    assert_eq!((r_lo, r_hi), (lo, hi));
+
+    let (p_lo, p_hi) = cut_bounds(&obs, &w2, lo, hi, true);
+    assert!(
+        p_lo >= lo && p_hi <= hi && p_hi < 10.0,
+        "p=({p_lo}, {p_hi})"
+    );
+    // Count cuts inside the bulk [-2, 3]: min-max has almost none, mean±3sd has >= 4.
+    let count_bulk = |a: f64, b: f64| {
+        (1..=10)
+            .map(|i| a + (b - a) * (i as f64) / 11.0)
+            .filter(|&t| (-2.0..=3.0).contains(&t))
+            .count()
+    };
+    assert!(
+        count_bulk(p_lo, p_hi) >= 4,
+        "pooled mean ± 3 sd should leave >= 4 cuts in bulk, got {}",
+        count_bulk(p_lo, p_hi)
+    );
+    assert!(
+        count_bulk(r_lo, r_hi) <= 1,
+        "min-max should have <= 1 cut in bulk, got {}",
+        count_bulk(r_lo, r_hi)
+    );
+}

@@ -10,16 +10,19 @@
 //! form `S / (W - W2_c / W)`; without it, river's `S / (W - 1)`. Every
 //! `grace_period` of Kish effective sample size (`W^2 / W2` of observed rows
 //! under `merit_preprune`; learned weight without it) the leaf scores `n_splits`
-//! equally spaced thresholds strictly between each
-//! feature's observed min and max using the Gaussian CDF to partition each
+//! equally spaced thresholds over pooled `mean ± 3 sd` clipped to each
+//! feature's observed `[min, max]` under `merit_preprune` (strictly between
+//! observed min and max without it) using the Gaussian CDF to partition each
 //! class's weight left and right, skips candidates leaving either branch at or
 //! below `min_branch_fraction`, and evaluates `split_criterion` (`info_gain`,
 //! `gini` or `hellinger`). The leaf splits on the best feature when:
 //!
 //! ```text
-//! G(best) - G(second) > eps   or   eps < tau
+//! beats_null  &&  (G(best) - G(second) > eps  ||  eps < tau)
 //! eps = sqrt(R^2 * ln(1 / delta) / (2 * n)),   n = W^2 / W2
-//! R   = log2(max(observed_classes, 2))   (info_gain, hellinger);  1   (gini)
+//! R   = log2(max(observed_classes, 2))   (info_gain)
+//!       1 - 1 / max(observed_classes, 2) (gini under merit_preprune; 1 without it)
+//!       sqrt(2)                          (hellinger under merit_preprune; 1 without it)
 //! ```
 //!
 //! with `W = sum_c W_c` and `W2 = sum_c W2_c` the observed rows' weight and
@@ -28,14 +31,19 @@
 //! `2 eps^2 (sum a_i)^2 / (R^2 sum a_i^2)`, which is `2 n eps^2 / R^2` at
 //! exactly that `n`; so multiplying every weight by a constant moves no
 //! bound, and at unit weights `n` is the row count to the bit. Without
-//! `merit_preprune` the bound reads river's frequency weights, `n = sum_c n_c`.
+//! `merit_preprune` the bound reads river's frequency weights, `n = sum_c n_c`,
+//! and `beats_null` is omitted (river parity).
 //!
-//! With `merit_preprune = true`, the null split ("do not split") enters the
-//! candidate list at merit `0.0` (Domingos and Hulten's `X_0`), preventing a
-//! single noisy feature from splitting on every attempt. A leaf whose majority
-//! share exceeds `max_share_to_split` or where the null split wins is
-//! permanently deactivated (it drops its observers and predicts its majority
-//! class).
+//! With `merit_preprune = true`, the null split ("do not split") competes on
+//! every attempt (even once `eps < tau`), so ties on pure noise never split.
+//! Under `split_test = ClassMeans` (default), `beats_null` passes when either
+//! the one-way ANOVA F-test across observed class means (`F(m - 1, d2)` with
+//! per-class Kish effective sizes `n_c = W_c^2 / W2_c`, Bonferroni-adjusted
+//! to `delta / n_features`) rejects equality of class means or `G(best) > eps`
+//! (Hoeffding fallback for spread-only splits). Under `split_test = Hoeffding`,
+//! `beats_null` is `G(best) > eps` alone. A leaf whose majority share exceeds
+//! `max_share_to_split` skips the attempt and retries after its next grace
+//! period.
 //!
 //! **Leaf prediction (`leaf_prediction`).**
 //! - `majority`: class proportions `n_c / sum n`.
@@ -135,11 +143,13 @@ use crate::model::{
 
 mod nb_prior;
 pub(crate) mod observer;
+pub(crate) mod split;
 use nb_prior::TwoPartPool;
 pub use nb_prior::{DEFAULT_NB_PRIOR_ODDS, NbPrior};
 use observer::{
     GAUSSIAN_OBS_BYTES, GaussianObs, HALF_LOG_TAU, NZ_OBS_BYTES, NzObs, log_pdf_at, split_merit,
 };
+pub use split::SplitTest;
 
 /// Packed header bytes (fixed fields excluding per-class metadata).
 const CLF_HEADER_BYTES: u64 = 40;
@@ -286,6 +296,10 @@ pub struct HoeffdingTreeClassifierCfg {
     /// `1.0`, finite and above `0.0`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub nb_prior_odds: Option<f64>,
+    /// Null-split test under `merit_preprune = true` (`ClassMeans` default, or
+    /// `Hoeffding`). Ignored when `merit_preprune = false`.
+    #[serde(default)]
+    pub split_test: SplitTest,
 }
 
 impl Default for HoeffdingTreeClassifierCfg {
@@ -308,6 +322,7 @@ impl Default for HoeffdingTreeClassifierCfg {
             max_state_bytes: None,
             nb_prior: NbPrior::Laplace,
             nb_prior_odds: None,
+            split_test: SplitTest::ClassMeans,
         }
     }
 }
@@ -1754,17 +1769,18 @@ impl HoeffdingTreeClassifier {
             return None;
         }
         let kish = self.cfg.merit_preprune;
+        let (cut_lo, cut_hi) = split::cut_bounds(obs, &leaf.w2, lo, hi, kish);
         let denom = (self.cfg.n_splits + 1) as f64;
-        let bin_size = (hi - lo) / denom;
+        let bin_size = (cut_hi - cut_lo) / denom;
         let mut best: Option<SplitCand> = None;
         let mut left = vec![0.0; nc];
         let mut right = vec![0.0; nc];
         for i in 1..=self.cfg.n_splits {
             let t = if bin_size.is_finite() {
-                lo + bin_size * (i as f64)
+                cut_lo + bin_size * (i as f64)
             } else {
                 let r = (i as f64) / denom;
-                lo * (1.0 - r) + hi * r
+                cut_lo * (1.0 - r) + cut_hi * r
             };
             if !t.is_finite() {
                 continue;
@@ -1956,29 +1972,40 @@ impl HoeffdingTreeClassifier {
             return false;
         }
         scored.sort_by(|a, b| a.merit.total_cmp(&b.merit));
-        let range = match self.cfg.split_criterion {
-            SplitCriterion::Gini => 1.0,
-            SplitCriterion::InfoGain => libm::log2(classes.max(2) as f64),
-            // `sqrt(a² + b²)` with `a, b` in `[-1, 1]`: a perfect split is
-            // `sqrt 2` (review 584 M20-11).
-            SplitCriterion::Hellinger if river => 1.0,
-            SplitCriterion::Hellinger => std::f64::consts::SQRT_2,
-        };
+        let range = split::split_range(self.cfg.split_criterion, classes, river);
         let eps = ((range * range * libm::log(1.0 / self.cfg.delta)) / (2.0 * n_obs)).sqrt();
-        let best_m = scored[scored.len() - 1].merit;
+        let best_cand = &scored[scored.len() - 1];
+        let best_m = best_cand.merit;
         let second = (scored.len() >= 2).then(|| scored[scored.len() - 2].merit);
-        // Domingos and Hulten's null split `X_0`, merit 0. A tie between two
-        // features is a reason to take either (`eps < tau`); a tie between
-        // the best feature and not splitting is no evidence for the split,
-        // which cannot be undone, so against the null the split needs `best
-        // − 0 > eps` (EFDT's rule; review 584 M20-6).
-        let should = match second {
-            Some(s) if !self.cfg.merit_preprune || s > 0.0 => {
-                (best_m - s) > eps || eps < self.cfg.tau
-            }
-            _ if self.cfg.merit_preprune => best_m > eps,
-            _ => true,
+        // Under `merit_preprune`, the null split competes on every attempt
+        // (review 2026-12-11, TREE-01, TREE-04): even when `eps < tau` breaks
+        // a tie between the top two features, the winner must still beat the
+        // null split (`anova_passes || best_m > eps` under `ClassMeans`, or
+        // `best_m > eps` under `Hoeffding`).
+        let anova_ok = if self.cfg.merit_preprune
+            && self.cfg.split_test == SplitTest::ClassMeans
+            && best_m > 0.0
+            && best_m <= eps
+        {
+            let obs_all = self.leaves[li].obs.as_deref().expect("active observers");
+            let f = best_cand.feature;
+            split::anova_passes(
+                &obs_all[f * nc..(f + 1) * nc],
+                &self.leaves[li].w2,
+                self.cfg.delta,
+                self.cfg.n_features,
+            )
+        } else {
+            false
         };
+        let should = split::should_split(
+            best_m,
+            second,
+            eps,
+            self.cfg.tau,
+            self.cfg.merit_preprune,
+            anova_ok,
+        );
         if !should {
             return false;
         }
@@ -2418,10 +2445,12 @@ impl OnlineModel for HoeffdingTreeClassifier {
                         }
                     }
                 }
-                // Schema 73's loader (PLAN 695): under `merit_preprune`,
-                // `last_split_attempt` moves from total leaf weight onto the
-                // observed rows' scale, which the grace period now reads.
+                // Schema 73's loader (PLAN 695 & review 2026-12-11 TREE-04):
+                // under `merit_preprune`, `last_split_attempt` moves from total
+                // leaf weight onto the observed rows' scale, and `split_test`
+                // pins to 2.1.0's `Hoeffding` null test.
                 if s.schema_version < 74 && m.cfg.merit_preprune {
+                    m.cfg.split_test = SplitTest::Hoeffding;
                     for lf in &mut m.leaves {
                         lf.last_split_attempt = match lf.obs.as_deref() {
                             Some(obs) if obs.len() >= nc => {
@@ -2472,3 +2501,7 @@ mod kish_leftovers_tests;
 #[cfg(test)]
 #[path = "hoeffding_tree_classifier/nb_prior_tests.rs"]
 mod nb_prior_tests;
+
+#[cfg(test)]
+#[path = "hoeffding_tree_classifier/split_tests.rs"]
+mod split_tests;

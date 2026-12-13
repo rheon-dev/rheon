@@ -307,6 +307,41 @@ functions or window operators, outside the `Moves:` grammar.
   `hoeffding_tree_regressor.pred_*`, `hoeffding_tree_regressor.resid_*`,
   `hoeffding_tree_regressor.leaf_lo_*`, `hoeffding_tree_regressor.leaf_hi_*`.
 
+- **`hoeffding_tree_classifier` enforces the null split on every attempt, adds
+  the one-way ANOVA class-means null test (`split_test="class_means"`), fixes
+  Gini's range to `1 - 1/C`, and clips candidate cuts to pooled `mean ± 3 sd`**
+  (review 2026-12-11, TREE-01, TREE-04, TREE-05; FABLE-B §F10; the user,
+  2026-12-12). Under `merit_preprune=True`, the tie-breaking arm `eps < tau`
+  previously bypassed the null split whenever two features had positive
+  empirical merit, splitting 100% of multi-feature pure-noise streams at row
+  `3,400` (`delta=1e-7`, `tau=0.05`, `grace_period=200`). Now `beats_null` is
+  required on every split attempt:
+  `should = beats_null && ((best - second) > eps || eps < tau)`. A new keyword
+  `split_test` (`"class_means"` default, or `"hoeffding"`; refused when
+  `merit_preprune=False`) selects the null test: `"class_means"` tests equal
+  class means by one-way ANOVA `F(m - 1, sum_c (n_c - 1))` computed from the
+  existing per-class Gaussian observers with per-class Kish effective sizes
+  `n_c = W_c² / W2_c` at Bonferroni-adjusted level `delta / n_features` (via
+  pure-Rust `special::f_sf`), keeping `best > eps` as the Hoeffding fallback
+  for spread-only splits; `"hoeffding"` uses `best > eps` alone. Under
+  `merit_preprune=True`, Gini's Hoeffding range is now `1 - 1 / max(C_seen, 2)`
+  (instead of `1.0`) and candidate cut thresholds are evenly spaced over pooled
+  `mean ± 3 sd` clipped to observed `[min, max]` so a single outlier no longer
+  empties the bulk of the cut grid. River mode (`merit_preprune=False`) is
+  untouched and remains bit-identical to `river`. Measured against the base
+  build: 0/5 splits by 20,000 rows on 1-, 2-, and 5-feature normal and `t(3)`
+  noise streams (vs 5/5 splitting at row 3,400 for 2 and 5 features before); a
+  0.032-bit location split (`N(0, 1)` vs `N(0.53, 1)`, `delta=1e-7`) splits in
+  a median of 500 rows (`grace_period=100`, vs 8,600 before); spread-only
+  splits still fire via the Hoeffding fallback; and an outlier at `x = 50`
+  splits on 5/5 seeds by 400 rows (vs 1/5 before). *State*: schema stays 74;
+  `spec::pinned` pins `split_test` to `"hoeffding"` for schema ≤ 73 / 2.1.0
+  saved banks and `"class_means"` for schema 74, and
+  `HoeffdingTreeClassifier::restore` pins schema < 74 states to
+  `SplitTest::Hoeffding`; 0 new Rule 5 exceptions across all `v61..v73` core
+  and bank fixtures and `1.0.0..2.1.0` released states. Moves:
+  `hoeffding_tree_classifier.class`, `hoeffding_tree_classifier.p_*`.
+
 - **`kalman` under `smooth_span` writes per-target `smoothed_coef_<t>` and
   `smoothed_se_coef_<t>` lists without cross-target null padding** (review
   2026-12-11, SSP-07; the user, 2026-12-12). Rather than interleaving targets

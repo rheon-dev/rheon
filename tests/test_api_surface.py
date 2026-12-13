@@ -1154,6 +1154,13 @@ ENUM_PROBES: list[
         "word",
     ),
     (
+        "hoeffding_tree_classifier.split_test",
+        "hoeffding_tree_classifier",
+        {},
+        "model.split_test",
+        "word",
+    ),
+    (
         "hoeffding_tree_regressor.leaf_prediction",
         "hoeffding_tree_regressor",
         {},

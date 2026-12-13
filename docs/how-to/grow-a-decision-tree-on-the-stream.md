@@ -20,7 +20,7 @@ Each leaf accumulates per-feature statistics for at least `grace_period` weight,
 3. **Increase `delta` above its default `1e-7` (for example, `1e-3`) to split sooner.** Smaller `delta` demands stronger statistical separation before splitting, while `grace_period` (default `200`) sets how often each leaf evaluates potential splits.
 4. **Run the query and read `class` and `p_<class>`.**
 
-This example generates a two-feature checkerboard where class `"a"` holds whenever `x0` and `x1` share a sign (with 10% noise flips, giving a 0.9 ceiling). No linear boundary separates the quadrants. It compares linear `ew_class` against trees at `delta=1e-7` and `delta=1e-3`:
+This example generates a two-feature checkerboard where class `"a"` holds whenever `x0` and `x1` sit on the same side of `0.25` (with 10% noise flips, giving a 0.9 ceiling). No linear boundary separates the four quadrants. It compares linear `ew_class` against trees at `delta=1e-7` and `delta=1e-3`:
 
 <details>
 <summary>Generate synthetic input data (<code>quadrants.parquet</code>)</summary>
@@ -29,13 +29,13 @@ This example generates a two-feature checkerboard where class `"a"` holds whenev
 import numpy as np
 import polars as pl
 
-# Simulate 20,000 checkerboard rows: class "a" when x0 and x1 share a sign, with 10% class flips.
+# Simulate 20,000 checkerboard rows: class "a" when x0 and x1 sit on the same side of 0.25, with 10% class flips.
 rng = np.random.default_rng(31)
 n = 20_000
 x0 = rng.uniform(-1, 1, n)
 x1 = rng.uniform(-1, 1, n)
 flip = rng.random(n) < 0.1
-cls = np.where((x0 * x1 > 0) ^ flip, "a", "b")
+cls = np.where(((x0 > 0.25) == (x1 > 0.25)) ^ flip, "a", "b")
 pl.DataFrame({"x0": x0, "x1": x1, "cls": cls}).write_parquet("quadrants.parquet")
 ```
 
@@ -63,12 +63,12 @@ for name in ("linear", "tree", "tree_soon"):
 ```
 
 ```text
-linear: rows 0-1,999 0.530, 2,000-4,999 0.503, 5,000 on 0.454
-tree: rows 0-1,999 0.504, 2,000-4,999 0.669, 5,000 on 0.846
-tree_soon: rows 0-1,999 0.599, 2,000-4,999 0.843, 5,000 on 0.881
+linear: rows 0-1,999 0.574, 2,000-4,999 0.602, 5,000 on 0.610
+tree: rows 0-1,999 0.556, 2,000-4,999 0.743, 5,000 on 0.891
+tree_soon: rows 0-1,999 0.634, 2,000-4,999 0.889, 5,000 on 0.896
 ```
 
-Because 10% of classes are flipped, `0.9` is the theoretical ceiling. `ew_class` stays near chance (`0.5`), whereas `delta=1e-3` reaches ~0.85 (`0.846`) by its 2,000th row while the default `delta` waits past its 5,000th row.
+Because 10% of classes are flipped, `0.9` is the theoretical ceiling. `ew_class` plateaus near `0.61`, whereas `delta=1e-3` reaches `0.889` by rows 2,000–4,999 while the default `delta` catches up past row 5,000.
 
 ## Predict a number with a tree
 
@@ -128,6 +128,7 @@ Control split confidence, evaluation cadence, numeric bucketing, and tree memory
 | `tau` | `0.05` | Tie-breaking threshold splitting a leaf once the Hoeffding bound drops below `tau` even when two features are close. |
 | `radius` (`hoeffding_tree_regressor`) | `None` | Quantization bucket width per feature: `None` adapts each feature to `(8 / max_slots) * sd_f`; a positive number fixes an absolute width in raw feature units. |
 | `split_criterion` / `leaf_prediction` (`hoeffding_tree_classifier`) | `"info_gain"` / `"adaptive"` | Split score (`"info_gain"`, `"gini"`, `"hellinger"`) and leaf probability rule (`"adaptive"`, `"naive_bayes"`, `"majority"`). |
+| `split_test` (`hoeffding_tree_classifier`) | `"class_means"` | Null-split test under `merit_preprune=True`: `"class_means"` (one-way ANOVA F-test across class means with Hoeffding fallback for spread-only splits) or `"hoeffding"` (Hoeffding bound alone). |
 | `max_depth` / `max_state_bytes` | `None` / `262144` (256 KiB) | Caps tree depth and per-group state bytes; leaves past the memory cap deactivate lowest-merit branches. |
 
 ## Check the result

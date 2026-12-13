@@ -6483,6 +6483,7 @@ pub fn all() -> Vec<Case> {
             before: 200,
         },
         tree_nb_prior::case(),
+        tree_nb_prior::hoeffding_case(),
         // Aggregated Mondrian forest classifier: three trees grown past their
         // roots, CTW weights moved.
         case!(

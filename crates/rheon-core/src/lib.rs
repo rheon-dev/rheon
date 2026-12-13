@@ -351,7 +351,7 @@ pub use hmm::{
 };
 pub use hoeffding_tree_classifier::{
     DEFAULT_NB_PRIOR_ODDS, HoeffdingTreeClassifier, HoeffdingTreeClassifierCfg, LeafPrediction,
-    NbPrior, SplitCriterion, clf_obs_reserve, clf_struct_bytes, hurdle_feature_bytes,
+    NbPrior, SplitCriterion, SplitTest, clf_obs_reserve, clf_struct_bytes, hurdle_feature_bytes,
 };
 pub use hoeffding_tree_regressor::{
     HoeffdingTreeRegressor, HoeffdingTreeRegressorCfg, reg_obs_reserve, reg_struct_bytes,

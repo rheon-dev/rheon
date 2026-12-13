@@ -486,7 +486,7 @@ fn every_clock_cap_bank_case_emits_its_full_block() {
                 );
             }
         } else {
-            for sm in ["smoothed_coef", "smoothed_se_coef", "smoothed_for_y0"] {
+            for sm in ["smoothed_coef_y0", "smoothed_se_coef_y0", "smoothed_for_y0"] {
                 let s = fields
                     .iter()
                     .find(|f| f.name() == sm)

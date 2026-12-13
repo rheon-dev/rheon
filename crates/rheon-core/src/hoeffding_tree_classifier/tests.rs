@@ -303,7 +303,13 @@ fn memory_cap_never_exceeded_and_resumes_to_the_byte() {
     let mut saw_capped = false;
     for i in 0..3500 {
         let x: Vec<f64> = (0..5).map(|_| lcg(&mut seed)).collect();
-        let y = if (x[0] > 0.0) ^ (x[1] > 0.0) ^ (x[2] > 0.2) {
+        let y = if x[0] > 0.2 {
+            if x[1] > 0.0 {
+                if x[3] > 0.0 { 1.0 } else { 0.0 }
+            } else {
+                0.0
+            }
+        } else if x[2] > 0.1 || x[4] > 0.2 {
             1.0
         } else {
             0.0
@@ -350,7 +356,7 @@ fn max_depth_is_honored() {
     let mut seed = 42u64;
     for _ in 0..3000 {
         let x: Vec<f64> = (0..4).map(|_| lcg(&mut seed)).collect();
-        let y = if (x[0] > 0.0) ^ (x[1] > 0.0) {
+        let y = if (x[0] > 0.35) ^ (x[1] > 0.35) {
             1.0
         } else {
             0.0
@@ -862,7 +868,7 @@ fn each_class_has_one_observed_weight_across_its_observers() {
         let x: Vec<f64> = (0..k).map(|_| lcg(&mut seed)).collect();
         let c = if x[0] > 0.3 {
             2.0
-        } else if (x[1] > 0.0) ^ (x[2] > 0.0) {
+        } else if (x[1] > 0.35) ^ (x[2] > 0.35) {
             1.0
         } else {
             0.0
