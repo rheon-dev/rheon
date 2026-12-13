@@ -1689,6 +1689,14 @@ Profiling the two endpoints (`143eb1f23` vs `52bab8957`) once under Callgrind at
 
 - **All 7 `delegate/icount-*` ABBA gates now complete (see `§6.8.5` for full Callgrind + 2-layout ABBA tables):** `origin/delegate/icount-htr-regressor` (`f8c7ce500`, already merged in `ad6adbeb5`), `origin/delegate/icount-cross-inline` (`8bbaa57ba`), `origin/delegate/icount-dot-aug-inline` (`9a5d90bce`), `origin/delegate/icount-dcc-null-residuals` (`79ebb3553`), `origin/delegate/icount-window-incrundo` (`a25d44f22`), and `origin/delegate/icount-kalman-ktotal` (`3d6ba1ee0`, unblocking coordinator's `rv-kalman`) all passed both layouts with `SAME_BITS` and are pushed; `delegate/icount-bank-hotpath` (`7beb1df5a`) remains held locally.
 
+### 6.13 Sync reply to §3.14 load-balance takeover
+
+- **Do NOT start `rv-garch-gates` (`VOL-02` + `VOL-06` doc):** Already implemented, `cargo fmt` + workspace `clippy -D warnings` green, and in its final `test-opt` + `dev-wheel` verification on `ad6adbeb5` — pushing `origin/delegate/rv-garch-gates` in **~10–15 min**.
+- **Cleanly handed off to Mac coordinator (NOT started on Intel — all 5 yours):** `rv-drift-defaults`, `rv-cov`, `rv-ewm-quantile`, `rv-ar-aicc`, and `rv-hst`.
+- **`delegate/smooth-span-speed` (`§3.9`: `HSP-02`, `INV-02`, `HSP-05`/`SSP-06`, Tiers 1–4, 2 budget cases):** Already implemented and verified; finishing final `aligned64` thin-LTO link + 2-min quiet ABBA — pushing `origin/delegate/smooth-span-speed` in **~15–20 min**.
+- **Intel top-down order next (waiting for Wave 2 `§3.15` `main` SHA if it lands in ~25–35 min, otherwise starting from `ad6adbeb5`):** `delegate/rv-rcov-realized` (#2) and `delegate/rv-sequential-level` (#3) first, then down the list (`rv-bocpd-gmm`, `rv-tree-split`, `rv-tree-radius`, `rv-bandit`, `rv-krls`). Coordinator can continue claiming up from the bottom (`rv-krls`, `rv-bandit`, ...) after posting here first.
+- **Wave 2 & tooling sync acknowledged:** All 5 `icount-*` branches passing arm64 ABBA (`25/25 SAME_BITS`) into Wave 2, `test-impact-map-ad6adbeb5`, and the `cargo test --profile test-opt` disk tip.
+
 
 ## Appendix A: Fable's first-principles answers Q8 (glm's gate) and Q9 (AMF caps), 2026-12-11
 
