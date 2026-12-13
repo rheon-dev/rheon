@@ -298,13 +298,10 @@ fn cases() -> Vec<Case> {
         },
         Case {
             base: r#"{"name": "h", "model": {"type": "half_space_trees", "n_trees": 3, "height": 3, "window_rows": 10, "seed": 5}, "targets": ["p0"], "features": ["p0", "p1"]}"#,
-            spelled: (
-                r#""seed": 5}"#,
-                r#""seed": 5, "limits": {"p0": [0.0, 1.0], "p1": [0.0, 1.0]}}"#,
-            ),
+            spelled: (r#""seed": 5}"#, r#""seed": 5, "limits": {}}"#),
             other: (
                 r#""seed": 5}"#,
-                r#""seed": 5, "limits": {"p0": [0.0, 2.0]}}"#,
+                r#""seed": 5, "limits": {"p0": [0.0, 1.0]}}"#,
             ),
             key: "limits",
         },
@@ -749,5 +746,64 @@ fn schema_73_shrinkage_target_and_dependence_measures_keep_released_defaults_on_
     assert!(
         !same(&fresh_dep, &dwent_210),
         "fresh dependence should use [\"mi_mm\"], not 2.1.0 [\"mi\"]"
+    );
+}
+
+/// Review 2026-12-11 (TREE-08/RUN-09): a schema-73 `half_space_trees` file
+/// saved with unset `limits` pins 2.1.0's `[0.0, 1.0]` per feature on load and
+/// continues to the bit (including on a group new after load), while a fresh
+/// bank of the same spec learns limits from the first window.
+#[test]
+fn schema_73_hst_keeps_released_limits_on_load() {
+    let hst_unset = spec(
+        r#"{"name": "h", "model": {"type": "half_space_trees", "n_trees": 4, "height": 4, "window_rows": 10, "seed": 5}, "targets": ["x0"], "features": ["x0", "x1"], "group": "g"}"#,
+    );
+    let hst_210 = spec(
+        r#"{"name": "h", "model": {"type": "half_space_trees", "n_trees": 4, "height": 4, "window_rows": 10, "limits": {"x0": [0.0, 1.0], "x1": [0.0, 1.0]}, "seed": 5}, "targets": ["x0"], "features": ["x0", "x1"], "group": "g"}"#,
+    );
+    let (bytes_210, went_on_210) = saved(&[hst_210]);
+    // Strip pins, downgrade version to 73, and remove explicit `limits` from
+    // the saved spec so it matches a 2.1.0 file built with unset `limits`.
+    let old_hst = {
+        let mut v = rmpv::decode::read_value(&mut &as_schema_73(&bytes_210)[..]).unwrap();
+        let rmpv::Value::Map(m) = &mut v else {
+            panic!()
+        };
+        for (k, val) in m.iter_mut() {
+            if k.as_str() == Some("specs") {
+                let rmpv::Value::Array(all) = val else {
+                    panic!()
+                };
+                let rmpv::Value::Map(sm) = &mut all[0] else {
+                    panic!()
+                };
+                for (sk, sv) in sm.iter_mut() {
+                    if sk.as_str() == Some("model") {
+                        let rmpv::Value::Map(mm) = sv else { panic!() };
+                        mm.retain(|(mk, _)| mk.as_str() != Some("limits"));
+                    }
+                }
+            }
+        }
+        let mut out = Vec::new();
+        rmpv::encode::write_value(&mut out, &v).unwrap();
+        crate::reseal(&out)
+    };
+    let mut loaded = Bank::load_bytes(&old_hst, Some(std::slice::from_ref(&hst_unset))).unwrap();
+    let said = loaded.take_notices();
+    assert!(
+        said.iter()
+            .any(|n| n.contains("limits") && n.contains("learned")),
+        "{said:#?}"
+    );
+    let resumed = fit(&mut loaded, &rows(SAVED_AT, MORE));
+    assert!(
+        same(&resumed, &went_on_210),
+        "schema-73 hst moved off 2.1.0 [0.0, 1.0] limits"
+    );
+    let (_, fresh) = saved(&[hst_unset]);
+    assert!(
+        !same(&fresh, &went_on_210),
+        "fresh hst should use learned limits, not 2.1.0 [0.0, 1.0]"
     );
 }

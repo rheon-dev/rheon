@@ -1374,6 +1374,20 @@ fn every_pinned_default_is_frozen_by_a_fixture() {
         missing.is_empty(),
         "no current bank fixture pins {missing:?}; add a spec that leaves each out and regenerate"
     );
+    // Schema 74 (TREE-08/RUN-09): `bank_pinned` freezes `half_space_trees`'s
+    // learned-limits pin form (`"learned"`) alongside its explicit `x0` bound.
+    let bp = frozen::ALL
+        .iter()
+        .find(|f| f.name == "bank_pinned")
+        .expect("bank_pinned fixture");
+    let v = rmpv::decode::read_value(&mut unhex(bp.state).as_slice()).unwrap();
+    let mut all = Vec::new();
+    leaves(&v, "", &mut all);
+    assert!(
+        all.iter()
+            .any(|(p, v)| p.ends_with(".pinned.limits.x1") && v.as_str() == Some("learned")),
+        "bank_pinned must freeze .pinned.limits.x1 = \"learned\""
+    );
 }
 
 /// Windows state 15 (task 78): the `with_windows_row_only` fixture freezes

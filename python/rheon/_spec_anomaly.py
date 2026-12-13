@@ -30,11 +30,12 @@ def half_space_trees(
 ) -> dict[str, Any]:
     """Streaming Half-Space Trees unsupervised anomaly detector.
 
-    Use it for fast, constant-memory anomaly scoring over bounded numeric
-    streams where each row's score is read from the previous tumbling
-    reference window before the row is recorded in the latest window. Use
-    :func:`random_cut_forest` when feature ranges are unknown in advance or
-    when multi-step shingled subsequences matter.
+    Use it for fast, constant-memory anomaly scoring over numeric streams
+    where each row's score is read from the previous tumbling reference window
+    before the row is recorded in the latest window. Feature bounds are
+    learned from the withheld first window by default; use
+    :func:`random_cut_forest` when feature ranges drift continuously after the
+    first window or when multi-step shingled subsequences matter.
 
     .. rubric:: Parameters
 
@@ -78,13 +79,24 @@ def half_space_trees(
         if not finite and above 0.
     ``limits``
         Optional mapping from feature column name to a ``(lo, hi)`` workspace
-        interval with ``lo < hi``. Features omitted from ``limits`` default
-        to ``(0.0, 1.0)``, right only for features already scaled to it: a
-        feature outside its limits falls on one side of every split, and on
-        four features of spread 0.01 with outliers at −0.5 every row after
-        the first window scored the same 0.0, outliers included. Give
-        ``limits`` that cover each feature's range. Keys not present in
-        ``features`` are refused.
+        interval with ``lo < hi``. Default ``None``: every omitted feature
+        learns its ``(min, max)`` range from the positive-weight rows of the
+        withheld first window and expands it symmetrically by half its span
+        (``[min - 0.5 * span, max + 0.5 * span]``, or a scale-equivariant
+        symmetric box where ``min == max``) so the observed support sits in
+        the middle half of the workspace and splits cover both interior
+        structure and exterior outliers. When the first window closes, trees
+        are built on the unit hypercube ``[0, 1]^k`` and mapped linearly onto
+        each feature's resolved bounds, giving per-feature shift and
+        positive-scale equivariance, and the bounded first-window buffer is
+        replayed into the reference profile and freed so scores begin from the
+        second window onward. Passing explicit ``limits`` fixes domain bounds
+        immediately with no first-window row buffer and preserves exact
+        ``river.anomaly.HalfSpaceTrees`` parity at unit weights, at the trade
+        of inverted or collapsed scores if feature values fall outside those
+        bounds; when any explicit feature's first-window values fall outside
+        its configured ``limits``, a one-time :class:`~rheon.ReadinessWarning`
+        is emitted. Keys not present in ``features`` are refused.
     ``seed``
         Non-negative integer seed for the counter-based Philox4x64-10 draw
         stream that builds the trees. Default ``None``, which is 0, so a run draws
@@ -134,23 +146,27 @@ def half_space_trees(
 
     .. rubric:: The update
 
-    Each tree partitions a random workspace box around ``limits`` into a full
+    Each tree partitions a random workspace box over ``limits`` into a full
     binary tree of depth ``height``. For each node ``v``, ``r[v]`` holds the
     reference-window mass and ``l[v]`` holds the latest-window mass. Before
-    updating on row ``x`` (once the first window has tumbled):
+    updating on row ``x`` (once the first window has tumbled), each tree
+    starts at the root (depth ``0``) and sums ``r[v] * 2^depth(v)`` over every
+    visited node along ``x``'s path, stopping after visiting the first node
+    with ``r[v] < 0.1 * ref_mass`` or upon reaching depth ``height``:
 
     .. code-block:: text
 
         ref_mass   = r[tree 0, root]
         size_limit = 0.1 * ref_mass
-        raw_score  = sum_t r[t, stop_node(t, x)] * 2^depth(stop_node)
-        score      = 1 - raw_score / (n_trees * ref_mass * (2^(height + 1) - 1))
+        S_t(x)     = sum_{d=0}^{d_t(x)} r[t, node_d(t, x)] * 2^d
+        score      = 1 - (sum_t S_t(x)) / (n_trees * ref_mass * (2^(height + 1) - 1))
 
-    where traversal descends until a leaf or a node with ``r[v] < size_limit``.
-    Then for every tree ``t``, ``l[v] += w`` along the root-to-leaf path of
-    ``x``; every ``window_rows`` positive-weight rows (or, under
-    ``window_size``, when the row's stamp is at least ``window_size`` past the
-    window's start, before the row is scored), ``r <- l`` and ``l <- 0``.
+    where ``d_t(x)`` is the stopping depth (the first visited node with
+    ``r[v] < size_limit``, or ``height``). Then for every tree ``t``,
+    ``l[v] += w`` along the root-to-leaf path of ``x``; every ``window_rows``
+    positive-weight rows (or, under ``window_size``, when the row's stamp is
+    at least ``window_size`` past the window's start, before the row is
+    scored), ``r <- l`` and ``l <- 0``.
 
     .. rubric:: Example
 

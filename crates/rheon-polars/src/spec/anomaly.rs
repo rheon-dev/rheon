@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use super::pinned::LimitPin;
 use super::{ModelKind, Span, Spec};
 
 /// Half-Space Trees (`rheon_core::HalfSpaceTrees`) settings.
@@ -28,7 +29,7 @@ pub struct HalfSpaceTreesSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub window_size: Option<Span>,
     /// Optional per-feature workspace bounds `(lo, hi)`. Unspecified features
-    /// default to `(0.0, 1.0)`.
+    /// learn their bounds from the withheld first tumbling window.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limits: Option<BTreeMap<String, [f64; 2]>>,
     /// Philox4x64-10 draw stream seed; default `0`.
@@ -61,7 +62,9 @@ pub struct RandomCutForestSpec {
 }
 
 /// Resolve `limits` against `spec.features`, refusing any key not in `features`.
-fn resolve_limits(spec: &Spec, h: &HalfSpaceTreesSpec) -> Result<Vec<(f64, f64)>, String> {
+/// Features omitted from `limits` resolve from `spec.pins()` (`Fixed` for pre-74
+/// released states, `Learned` -> `None` for schema 74 onward).
+fn resolve_limits(spec: &Spec, h: &HalfSpaceTreesSpec) -> Result<Vec<Option<(f64, f64)>>, String> {
     if let Some(map) = &h.limits {
         for col in map.keys() {
             if !spec.features.iter().any(|f| f == col) {
@@ -77,11 +80,13 @@ fn resolve_limits(spec: &Spec, h: &HalfSpaceTreesSpec) -> Result<Vec<(f64, f64)>
         .features
         .iter()
         .map(|f| {
-            h.limits
-                .as_ref()
-                .and_then(|m| m.get(f))
-                .or_else(|| spec.pins()?.limits.as_ref()?.get(f))
-                .map_or((0.0, 1.0), |[lo, hi]| (*lo, *hi))
+            if let Some(&[lo, hi]) = h.limits.as_ref().and_then(|m| m.get(f)) {
+                return Some((lo, hi));
+            }
+            match spec.pins().and_then(|p| p.limits.as_ref()?.get(f)) {
+                Some(LimitPin::Fixed([lo, hi])) => Some((*lo, *hi)),
+                Some(LimitPin::Learned) | None => None,
+            }
         })
         .collect();
     Ok(limits)

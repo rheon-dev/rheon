@@ -30,6 +30,7 @@ from __future__ import annotations
 import io
 import random
 import re
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -38,6 +39,7 @@ import pytest
 from river.anomaly import HalfSpaceTrees as RiverHST
 
 import ledger
+import rheon
 from rheon import polars as rp
 
 TIER = "mixed"
@@ -320,6 +322,200 @@ class TestBehaviorAndInvariants:
             rp.ModelBank([rp.spec.half_space_trees("h", features=["x0"], coef_every=1)])
         with pytest.raises(ValueError, match="emit_sigma"):
             rp.ModelBank([rp.spec.half_space_trees("h", features=["x0"], emit_sigma=True)])
+
+
+class TestLearnedLimitsAndWarnings:
+    """Learned default limits, scale equivariance, edge cases, and explicit-limits
+    out-of-range warnings (review 2026-12-11, TREE-08 and RUN-09)."""
+
+    @pytest.mark.parametrize("k", [1, 2, 4])
+    def test_zscored_gaussian_outliers_score_above_inliers_at_default_limits(self, k: int) -> None:
+        rng = np.random.default_rng(1211 + k)
+        n, w = 2000, 250
+        X = rng.standard_normal((n, k))
+        is_anom = np.zeros(n, dtype=bool)
+        anom_idx = rng.choice(np.arange(w, n), size=int((n - w) * 0.01), replace=False)
+        is_anom[anom_idx] = True
+        X[anom_idx] = -6.0
+        df = pl.DataFrame({f"x{j}": X[:, j] for j in range(k)})
+        spec = rp.spec.half_space_trees(
+            "h", features=[f"x{j}" for j in range(k)], window_rows=w, seed=7
+        )
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            scores = rp.ModelBank([spec]).fit_predict(df).unnest("h")["score"].to_numpy()
+        assert not [m for m in caught if issubclass(m.category, rheon.ReadinessWarning)]
+        inlier_med = float(np.median(scores[w:][~is_anom[w:]]))
+        outlier_med = float(np.median(scores[w:][is_anom[w:]]))
+        assert outlier_med > inlier_med, (k, outlier_med, inlier_med)
+        assert _roc_auc(is_anom[w:], scores[w:]) >= 0.98
+
+    def test_per_feature_scale_and_shift_equivariance_under_default_limits(self) -> None:
+        rng = np.random.default_rng(2026_12)
+        n, w = 800, 100
+        X = rng.standard_normal((n, 3))
+        df_base = pl.DataFrame({"x0": X[:, 0], "x1": X[:, 1], "x2": X[:, 2]})
+        df_scaled = pl.DataFrame(
+            {
+                "x0": 1e-4 * X[:, 0] - 50.0,
+                "x1": 1.0 * X[:, 1] + 0.3,
+                "x2": 1e4 * X[:, 2] + 25_000.0,
+            }
+        )
+        spec = rp.spec.half_space_trees("h", features=["x0", "x1", "x2"], window_rows=w, seed=11)
+        s_base = rp.ModelBank([spec]).fit_predict(df_base).unnest("h")["score"].slice(w).to_numpy()
+        s_scaled = (
+            rp.ModelBank([spec]).fit_predict(df_scaled).unnest("h")["score"].slice(w).to_numpy()
+        )
+        assert np.max(np.abs(s_base - s_scaled)) <= 1e-12
+
+    def test_explicit_limits_preserve_river_parity(self) -> None:
+        w = 60
+        df, is_anom = _anomaly_frame(300, seed=17, k=3, window_rows=w, scale=(0.0, 1.0))
+        explicit = {"x0": (0.0, 1.0), "x1": (0.0, 1.0), "x2": (0.0, 1.0)}
+        spec = rp.spec.half_space_trees(
+            "h",
+            features=["x0", "x1", "x2"],
+            n_trees=20,
+            height=6,
+            window_rows=w,
+            limits=explicit,
+            seed=17,
+        )
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            rheon_scores = (
+                rp.ModelBank([spec]).fit_predict(df).unnest("h")["score"].slice(w).to_numpy()
+            )
+        assert not [m for m in caught if issubclass(m.category, rheon.ReadinessWarning)]
+        river_scores = _river_scores(
+            df,
+            features=["x0", "x1", "x2"],
+            n_trees=20,
+            height=6,
+            window_rows=w,
+            limits=explicit,
+            seed=17,
+        )[w:]
+        assert (
+            abs(_roc_auc(is_anom[w:], rheon_scores) - _roc_auc(is_anom[w:], river_scores)) <= 0.01
+        )
+
+    def test_explicit_limits_warn_once_when_out_of_range_and_not_in_range(self) -> None:
+        rng = np.random.default_rng(702)
+        n, w = 200, 50
+        df_z = pl.DataFrame({"x0": rng.standard_normal(n), "x1": rng.standard_normal(n)})
+        df_u = pl.DataFrame({"x0": rng.uniform(0.0, 1.0, n), "x1": rng.uniform(0.0, 1.0, n)})
+        spec_exp = rp.spec.half_space_trees(
+            "h",
+            features=["x0", "x1"],
+            window_rows=w,
+            limits={"x0": (0.0, 1.0), "x1": (0.0, 1.0)},
+            seed=3,
+        )
+        # Out-of-range z-scored stream emits exactly one ReadinessWarning across chunks + save/load.
+        bank = rp.ModelBank([spec_exp])
+        with warnings.catch_warnings(record=True) as w1:
+            warnings.simplefilter("always")
+            bank.fit_predict(df_z.slice(0, 25))
+        assert not [m for m in w1 if issubclass(m.category, rheon.ReadinessWarning)]
+        buf = io.BytesIO()
+        bank.save(buf)
+        buf.seek(0)
+        bank = rp.ModelBank.load(buf)
+        with warnings.catch_warnings(record=True) as w2:
+            warnings.simplefilter("always")
+            bank.fit_predict(df_z.slice(25, 50))
+        readiness = [m for m in w2 if issubclass(m.category, rheon.ReadinessWarning)]
+        assert len(readiness) == 1, readiness
+        msg = str(readiness[0].message)
+        assert "limits" in msg and "x0" in msg, msg
+        # No repeat warning on later windows.
+        with warnings.catch_warnings(record=True) as w3:
+            warnings.simplefilter("always")
+            bank.fit_predict(df_z.slice(75))
+        assert not [m for m in w3 if issubclass(m.category, rheon.ReadinessWarning)]
+
+        # In-range [0, 1] stream emits zero warnings.
+        with warnings.catch_warnings(record=True) as w_in:
+            warnings.simplefilter("always")
+            rp.ModelBank([spec_exp]).fit_predict(df_u)
+        assert not [m for m in w_in if issubclass(m.category, rheon.ReadinessWarning)]
+
+        # Partial limits: warns on out-of-range explicit x0 while learning x1.
+        spec_partial = rp.spec.half_space_trees(
+            "h", features=["x0", "x1"], window_rows=w, limits={"x0": (0.0, 1.0)}, seed=3
+        )
+        with warnings.catch_warnings(record=True) as w_part:
+            warnings.simplefilter("always")
+            rp.ModelBank([spec_partial]).fit_predict(df_z)
+        part_warns = [m for m in w_part if issubclass(m.category, rheon.ReadinessWarning)]
+        assert len(part_warns) == 1 and "x0" in str(part_warns[0].message)
+
+        # Multi-group: only the out-of-range group warns.
+        df_g = pl.concat(
+            [
+                df_z.with_columns(pl.lit("z").alias("g")),
+                df_u.with_columns(pl.lit("u").alias("g")),
+            ]
+        )
+        spec_g = rp.spec.half_space_trees(
+            "h",
+            features=["x0", "x1"],
+            group="g",
+            window_rows=w,
+            limits={"x0": (0.0, 1.0), "x1": (0.0, 1.0)},
+            seed=3,
+        )
+        with warnings.catch_warnings(record=True) as w_grp:
+            warnings.simplefilter("always")
+            rp.ModelBank([spec_g]).fit_predict(df_g)
+        grp_warns = [m for m in w_grp if issubclass(m.category, rheon.ReadinessWarning)]
+        assert len(grp_warns) == 1
+        assert '"z"' in str(grp_warns[0].message) and '"u"' not in str(grp_warns[0].message)
+
+    def test_constant_feature_leading_zero_weights_and_chunk_restore_across_window_1(self) -> None:
+        # Constant feature across first window: finite scores and departure stands out.
+        for c, spike in [(0.0, 1.0), (0.5, 0.99), (1e4, 2e4)]:
+            df_c = pl.DataFrame({"x0": [c] * 30 + [spike]})
+            spec_c = rp.spec.half_space_trees(
+                "h", features=["x0"], n_trees=5, height=4, window_rows=20, seed=7
+            )
+            sc = rp.ModelBank([spec_c]).fit_predict(df_c).unnest("h")["score"].to_list()
+            assert sc[0] is None and sc[-1] is not None and sc[-2] is not None
+            assert sc[-1] > sc[-2], (c, sc[-1], sc[-2])
+
+        # Leading zero-weight rows with extreme values leave learned limits untouched.
+        rng = np.random.default_rng(909)
+        n, w = 100, 25
+        base_df = pl.DataFrame(
+            {
+                "x0": rng.standard_normal(n) * 50.0 + 100.0,
+                "x1": rng.standard_normal(n) * 0.01 - 2.0,
+                "w": np.ones(n),
+            }
+        )
+        lead_zeros = pl.DataFrame({"x0": [-1e9, 1e9, 0.0], "x1": [1e9, -1e9, 0.0], "w": [0.0] * 3})
+        df_with_zeros = pl.concat([lead_zeros, base_df])
+        spec = rp.spec.half_space_trees(
+            "h", features=["x0", "x1"], weight="w", n_trees=8, height=5, window_rows=w, seed=5
+        )
+        plain = rp.ModelBank([spec]).fit_predict(base_df).unnest("h")["score"].to_list()
+        with_z = rp.ModelBank([spec]).fit_predict(df_with_zeros).unnest("h")["score"].to_list()
+        assert with_z[:3] == [None, None, None]
+        assert with_z[3:] == plain
+
+        # Chunking and save/load right inside Window 1 and across the boundary match whole frame.
+        bank = rp.ModelBank([spec])
+        parts = []
+        for start in range(0, len(df_with_zeros), 9):
+            parts.append(bank.fit_predict(df_with_zeros.slice(start, 9)).unnest("h"))
+            if start in (9, 18, 27):
+                buf = io.BytesIO()
+                bank.save(buf)
+                buf.seek(0)
+                bank = rp.ModelBank.load(buf)
+        assert pl.concat(parts)["score"].to_list() == with_z
 
 
 # --- fifty-seed oracle grid (oracles.toml: half_space_trees.river) ----------

@@ -1357,6 +1357,7 @@ pub use last_row::LastRow;
 mod conformal_rows;
 mod counter;
 mod heavy_tail;
+mod hst_limits;
 mod notified;
 mod pre_row_sigma;
 mod prior;
@@ -3896,7 +3897,10 @@ fn run_instance(
     // every other kind pays a branch on each, where reading the kind from the
     // model each row cost it a dispatch apiece (about 30 instructions a row,
     // PLAN 548 to 505).
-    let is_dcc = matches!(inst.model.get(), AnyModel::Dcc(_));
+    let has_model_notice = matches!(
+        inst.model.get(),
+        AnyModel::Dcc(_) | AnyModel::HalfSpaceTrees(_)
+    );
     let is_list_sm = !inst.o_smoothed_for_list.is_empty();
     let has_smoother = !inst.o_smoothed_for.is_empty() || is_list_sm;
     let is_kalman_sm = inst.o_smoothed.is_some() || !inst.o_smoothed_list.is_empty();
@@ -4473,13 +4477,24 @@ fn run_instance(
             {
                 inst.notified.raise(state_cap_notice(inst.spec, bytes, cap));
             }
-            // A dcc margin with no fourth moment: said once, by the bank.
-            if is_dcc
-                && let AnyModel::Dcc(m) = inst.model.get_mut()
-                && let Some((j, nu)) = m.take_heavy_tail()
-            {
-                inst.notified
-                    .raise(heavy_tail::heavy_tail_notice(inst.spec, j, nu));
+            // Per-model one-time notices (`dcc` heavy-tail margin, `half_space_trees`
+            // explicit limits exceeded in the first window): said once, by the bank.
+            if has_model_notice {
+                match inst.model.get_mut() {
+                    AnyModel::Dcc(m) => {
+                        if let Some((j, nu)) = m.take_heavy_tail() {
+                            inst.notified
+                                .raise(heavy_tail::heavy_tail_notice(inst.spec, j, nu));
+                        }
+                    }
+                    AnyModel::HalfSpaceTrees(m) => {
+                        if let Some(oob) = m.take_limits_notice() {
+                            inst.notified
+                                .raise(hst_limits::hst_limits_notice(inst.spec, &oob));
+                        }
+                    }
+                    _ => {}
+                }
             }
         } else {
             // A row only scored, of weight 0 or held for its label, read at

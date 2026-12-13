@@ -12,7 +12,7 @@ fn cfg_with(clock: Option<f64>, rows: Option<usize>) -> HalfSpaceTreesCfg {
         n_trees: 6,
         height: 5,
         window_rows: rows,
-        limits: vec![(0.0, 1.0), (0.0, 1.0)],
+        limits: vec![Some((0.0, 1.0)), Some((0.0, 1.0))],
         min_weight: 0.0,
         seed: 9,
         group_hash: 3,
@@ -276,4 +276,39 @@ fn a_clock_state_that_does_not_match_its_setting_is_refused() {
     let mut bad = HalfSpaceTrees::new(cfg_with(None, Some(8))).unwrap();
     bad.clock = Some(SwapClock::default());
     assert!(HalfSpaceTrees::restore(&bad.state()).is_err());
+}
+
+#[test]
+fn learned_limits_row_clock_matches_window_rows_and_predict_at_boundary_to_the_bit() {
+    for w in [1usize, 5, 16] {
+        let mut rows_form = HalfSpaceTrees::new(HalfSpaceTreesCfg {
+            limits: vec![None, None],
+            ..cfg_with(None, Some(w))
+        })
+        .unwrap();
+        let mut clock_form = HalfSpaceTrees::new(HalfSpaceTreesCfg {
+            limits: vec![None, None],
+            ..cfg_with(Some(w as f64), None)
+        })
+        .unwrap();
+        for i in 0..60 {
+            let x = [row(i)[0] * 100.0 - 40.0, row(i)[1] * 0.01 + 5.0];
+            let wt = if i % 4 == 0 { 2.0 } else { 1.0 };
+            let stamp = Stamp::Raw((i + 1) as f64, 0.0);
+            if i == w / 2 {
+                let bytes = rmp_serde::to_vec_named(&clock_form.state()).unwrap();
+                clock_form =
+                    HalfSpaceTrees::restore(&rmp_serde::from_slice(&bytes).unwrap()).unwrap();
+            }
+            // Read-only predict_at and weight-0 step on the exact boundary closing period 0
+            // must match the positive-weight step to the bit.
+            let pre = clock_form.predict_at(&x, 1.0, stamp).pred[0];
+            let want = rows_form.step(&x, &[], 1.0, wt);
+            clock_form.stamp_next_on_rows(stamp);
+            let got = clock_form.step(&x, &[], 1.0, wt);
+            same(pre, got.pred[0], &format!("w={w} row={i} predict_at"));
+            same(want.pred[0], got.pred[0], &format!("w={w} row={i}"));
+            same(want.n_eff, got.n_eff, &format!("w={w} row={i} n_eff"));
+        }
+    }
 }

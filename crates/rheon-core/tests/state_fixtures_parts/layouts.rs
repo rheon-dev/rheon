@@ -53,7 +53,7 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
     if regenerating() {
         return;
     }
-    const FORMS: [(&str, &[&str]); 413] = [
+    const FORMS: [(&str, &[&str]); 418] = [
         // `pca`'s fourth moments along its directions, the kurtosis its gap
         // test is scaled by (PLAN 584 M19-6).
         ("pca", &["model", "StreamPca", "fourth"]),
@@ -1059,6 +1059,28 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
         (
             "half_space_trees_clock",
             &["model", "HalfSpaceTrees", "cfg", "window_clock"],
+        ),
+        // Learned limits (schema 74, TREE-08/RUN-09): resolved `learned_limits`
+        // after window 1, and `warm_buf` + `explicit_oob` during window 1.
+        (
+            "half_space_trees_learned",
+            &["model", "HalfSpaceTrees", "learned_limits"],
+        ),
+        (
+            "half_space_trees_learned",
+            &["model", "HalfSpaceTrees", "r"],
+        ),
+        (
+            "half_space_trees_learned_warming",
+            &["model", "HalfSpaceTrees", "learned_limits"],
+        ),
+        (
+            "half_space_trees_learned_warming",
+            &["model", "HalfSpaceTrees", "warm_buf"],
+        ),
+        (
+            "half_space_trees_learned_warming",
+            &["model", "HalfSpaceTrees", "explicit_oob"],
         ),
         // `random_cut_forest`: trees, bounding boxes, ring, FIFO, and shingle lag ring.
         ("random_cut_forest", &["model", "RandomCutForest", "ring"]),

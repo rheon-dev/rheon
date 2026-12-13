@@ -358,7 +358,9 @@ pub use hoeffding_tree_regressor::{
     reg_struct_bytes_with,
 };
 pub use holt::{HOLT_MAX_HORIZONS, HOLT_MAX_STATE_BYTES, Holt, HoltCfg, HoltSeason, HoltStart};
-pub use hst::{HST_MAX_HEIGHT, HST_MAX_STATE_BYTES, HalfSpaceTrees, HalfSpaceTreesCfg};
+pub use hst::{
+    HST_MAX_HEIGHT, HST_MAX_STATE_BYTES, HalfSpaceTrees, HalfSpaceTreesCfg, LimitsOutOfRange,
+};
 pub use huber_refit::{
     BIN_REFIT_ROWS_PER_BIN, DEFAULT_REFIT_MAX_FEATURES, DEFAULT_REFIT_ROWS, MAX_REFIT_ROWS,
     REFIT_PASSES, REFIT_RUNS_PER_ROW, RefitStatus, default_bin_refit_rows, default_refit_rows,
