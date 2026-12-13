@@ -1369,10 +1369,52 @@ fn the_lr_statistic_is_twice_the_gain_at_kish_scale() {
             }
             f
         };
-        let f = at(&got.theta);
+        let (f, kappa_z) = {
+            let (mut f, mut filter) = (0.0, Filter::new(vol, k, 0, bc));
+            let mut dl = [0.0; 4];
+            let (mut z2_sum, mut z4_sum) = (0.0, 0.0);
+            for &e in &ys {
+                let s = filter.predict(vol, &got.theta[..k], &[], &mut dl[..k], 0.0);
+                let z2 = e * e / s;
+                z2_sum += z2;
+                z4_sum += z2 * z2;
+                f += match m {
+                    0 => -0.5 * (libm::log(std::f64::consts::TAU) + libm::log(s) + z2),
+                    _ => {
+                        super::dist::log_density(e / s.sqrt(), got.theta[k], 0.0)
+                            - 0.5 * libm::log(s)
+                    }
+                };
+                filter.push(vol, e, s, &dl[..k]);
+            }
+            let n = ys.len() as f64;
+            let m2 = z2_sum / n;
+            let m4 = z4_sum / n;
+            (f, (m4 / m2) / m2)
+        };
         let mut null = vec![v, 0.0, 0.0];
         if vol == GarchVol::Gjr {
             null.push(0.0);
+        }
+        let expected_cz = if m == 0 {
+            (0.5 * (kappa_z - 1.0)).max(1.0)
+        } else {
+            1.0
+        };
+        assert!(
+            (got.qml_scale - expected_cz).abs() <= 1e-12 * expected_cz,
+            "{vol:?} {dist:?}: {} vs {expected_cz}",
+            got.qml_scale
+        );
+        if m == 0 {
+            assert!(
+                got.lr_scale >= got.qml_scale && got.lr_scale.is_finite(),
+                "{vol:?} {dist:?}: lr_scale {} < qml_scale {}",
+                got.lr_scale,
+                got.qml_scale
+            );
+        } else {
+            assert_eq!(got.lr_scale, 1.0, "{vol:?} {dist:?}");
         }
         let f0 = if m == 0 {
             at(&null)
@@ -1389,9 +1431,11 @@ fn the_lr_statistic_is_twice_the_gain_at_kish_scale() {
             assert!(f - 0.5 * got.lr >= best - 1e-9, "{vol:?} {dist:?}");
             f - 0.5 * got.lr
         };
+        let want_lr = 2.0 * (f - f0) / got.lr_scale;
         assert!(
-            (got.lr - 2.0 * (f - f0)).abs() < 1e-8 * (1.0 + got.lr),
-            "{vol:?} {dist:?}"
+            (got.lr - want_lr).abs() < 1e-8 * (1.0 + got.lr),
+            "{vol:?} {dist:?}: {} vs {want_lr}",
+            got.lr
         );
         assert!(
             got.lr > 2.0 * lr_cut(vol, 0, 1),

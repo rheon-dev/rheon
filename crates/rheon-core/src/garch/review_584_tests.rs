@@ -351,6 +351,7 @@ fn gate(adaptive: bool, theta: [f64; 3], se: [f64; 3]) -> bool {
         &theta,
         &h,
         1.0,
+        1.0,
         1e-6,
     )
 }

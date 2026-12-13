@@ -605,12 +605,18 @@ def kind_frame(case: str) -> pl.DataFrame:
         df = df.with_columns(arm=pl.when(pl.col("x0") > 0).then(pl.lit("a")).otherwise(pl.lit("b")))
     if builder == "garch":
         grng = np.random.default_rng([31, 587])
+        groups = df["g"].to_list()
         cols = {}
         for col in ("y", "z"):
-            s, e, ret = 0.25, 0.0, np.empty(N_KINDS)
-            for idx, draw in enumerate(grng.standard_normal(N_KINDS)):
+            state: dict[str, tuple[float, float]] = {}
+            ret = np.empty(N_KINDS)
+            for idx, (grp, draw) in enumerate(
+                zip(groups, grng.standard_normal(N_KINDS), strict=True)
+            ):
+                s, e = state.get(grp, (0.25, 0.0))
                 s = 0.05 + 0.35 * e * e + 0.45 * s
                 e = float(np.sqrt(s)) * draw
+                state[grp] = (s, e)
                 ret[idx] = e
             cols[col] = ret
         df = df.with_columns(**cols)

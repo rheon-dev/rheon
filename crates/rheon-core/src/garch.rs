@@ -117,19 +117,31 @@
 //! - its likelihood-ratio statistic against constant variance, `2 (f − f₀)
 //!   Σw/Σw²` (`f₀` the normal's at the mean square, or the t's with its
 //!   shape fitted and held to the same optimum rule as the fit; the
-//!   weights at Kish's count, so scaling them changes nothing), reaches χ²
+//!   weights at Kish's count, so scaling them changes nothing), divided under
+//!   Gaussian QML (`dist = "normal"`) by `max(c_z, c_satt)` where
+//!   `c_z = max(1, (κ̂_z − 1) / 2)` is the kurtosis factor of the fitted
+//!   standardized residuals `ẑ² = y² / s` and `c_satt = max(1, tr(M²) / tr(M))`
+//!   is the Kent (1982) / Satterthwaite (1946) QML factor on the tested
+//!   dynamics parameters (`M = (H⁻¹)_{ψψ}⁻¹ (H⁻¹ J H⁻¹)_{ψψ}`; Bollerslev
+//!   and Wooldridge 1992; `dist = "t"` and `"skewt"` carry the tail in their
+//!   likelihood and keep the factor `1`), reaches χ²
 //!   for the degrees of freedom the process adds to one constant variance
 //!   (2 for GARCH(1,1), free or targeted, `α = β = 0`; 3 for GJR and EGARCH,
 //!   `α = γ = β = 0`, and FIGARCH, whose `d = 0` and `φ = β` are two
 //!   equations but leave its four parameters one variance, `ω/(1 − β)`;
 //!   and one more for each input, `π = 0`) at the try's share of the level
 //!   0.001 spent over all the start's tries: `0.001 / (j (j + 1))` at the
-//!   `j`-th, so the chance a stream with no process ever starts is at most
-//!   0.001 however long it waits, where a fixed level a try would make it
-//!   near certain. For GARCH(1,1) the cut is 15.2 at the first try, 17.4
-//!   at the second, 23.2 at the tenth;
+//!   `j`-th, so the chance a stream with no process ever starts stays near
+//!   0.001 even under heavy tails (at most three times the stated level down
+//!   to Student's t with 3 degrees of freedom), where a fixed level a try
+//!   would make it near certain. For GARCH(1,1) the cut is 15.2 at the first
+//!   try, 17.4 at the second, 23.2 at the tenth;
 //! - its parameters are localized by the asymptotic standard errors of
-//!   the start's expected information at Kish's count (for a t, the
+//!   the start's expected information at Kish's count, multiplied under
+//!   Gaussian QML (`dist = "normal"`) by `√c_z` with `c_z = max(1,
+//!   (κ̂_z − 1) / 2)` from the fitted standardized residuals `ẑ² = y² / s`
+//!   (matching `arch`'s robust covariance asymptotically under conditionally
+//!   i.i.d. innovations; for a t, the
 //!   t's exact block; for a skewed t's `λ`, the outer product of its
 //!   scores): each dimensionless dynamics parameter within `1 / (2
 //!   Φ⁻¹(0.9995)) ≈ 0.152` times its domain's width, so a two-sided 99.9%
@@ -1258,3 +1270,5 @@ mod review_tests;
 mod tests;
 #[cfg(test)]
 mod tests_x;
+#[cfg(test)]
+mod vol02_tests;

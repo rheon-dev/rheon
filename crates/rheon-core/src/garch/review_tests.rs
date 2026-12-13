@@ -461,7 +461,7 @@ fn garch_7_a_targets_weight_is_the_weight_its_fit_rests_on() {
     c.max_state_bytes = Some(Garch::state_bytes(&c, 500));
     let mut s = 3;
     let mut ys: Vec<f64> = (0..500).map(|_| normal(&mut s)).collect();
-    ys.extend(gjr_series([0.05, 0.08, 0.0, 0.9], 700, 12, 1.0));
+    ys.extend(gjr_series([0.05, 0.15, 0.0, 0.80], 700, 12, 1.0));
     let mut m = Garch::new(c).unwrap();
     for (t, y) in ys.iter().enumerate() {
         let out = m.step(&[], &[Some(*y)], 1.0, 1.0);

@@ -34,6 +34,32 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Changed
 
+- **`garch` Gaussian QML start gates scale for innovation kurtosis, and
+  `dcc` records Engle's correlation targeting** (review 2026-12-11, VOL-02,
+  VOL-06). Under `dist="normal"` (all volatility forms, free and targeted),
+  the start computes the fitted standardized-residual kurtosis factor
+  `c_z = max(1, (kappa_z - 1) / 2)` from `y / sqrt(s)`, divides the
+  likelihood-ratio statistic against constant variance by `max(c_z, c_satt)`
+  where `c_satt = max(1, tr(M^2) / tr(M))` is the Kent (1982) /
+  Satterthwaite (1946) QML factor on the tested dynamics parameters
+  `M = (H^-1)_{dd}^-1 (H^-1 J H^-1)_{dd}`, and multiplies expected-Fisher
+  localization standard errors by `sqrt(c_z)` (matching Bollerslev-Wooldridge
+  QML covariance without adding persistent state or steady-state per-row
+  cost). `dist="t"` and `dist="skewt"` carry the tail in their likelihood
+  and are bit-identical. Over 1,000 i.i.d. 4,096-row series at
+  `START_LEVEL = 0.001`, false starts drop from 9.8% / 28.8% / 28.4%
+  (`t(3)` at default / `warm_rows=512` / `1024`) to 0.0% / 0.1% / 0.1%,
+  from 0.4% / 5.6% / 5.0% (`t(5)`) to 0.0% / 0.0% / 0.0%, and from 0.0% /
+  0.2% / 0.2% (`t(8)`) to 0.0% across all three, while normal-innovation
+  GARCH(0.05, 0.08, 0.90) power stays 100.0% (150/150, mean start row
+  unchanged at default and `warm_rows=1024`). Also records the choice of
+  Engle's (2002) correlation targeting over Aielli's (2013) cDCC (planned as
+  an opt-in later) in `dcc/rows.rs` and the `dcc` model guide.
+  Moves: `garch.var_*`, `garch.zscore_*`, `garch.var_*_*`,
+  `garch.withheld_reason`, `garch.coef`, `dcc.corr_*`, `dcc.loglik`,
+  `dcc.var_*`, `dcc.withheld_reason`, `dcc.coef` (later starts on
+  heavy-tailed returns under `dist="normal"`).
+
 - **A saved bank keeps the defaults it was built under** (review
   2026-12-11, BANK-04; the user, 2026-12-12). A setting a spec leaves out
   takes a default chosen in the library. A saved spec held only what its
@@ -3886,11 +3912,9 @@ functions or window operators, outside the `Moves:` grammar.
   form; `audit`'s note on a data NaN with `NULL`'s payload. No output moves.
 
 - **Documents corrected after the review of 2026-12-11.** The 2.1.0 entry
-  that gave `garch`'s start gates their level by the sandwich standard errors
-  applies to `dcc` alone: `garch`'s gates hold their level for returns with
-  the normal's fourth moment, and heavy tails inflate the statistic by about
-  `(kurtosis - 1) / 2` (t with 3 degrees of freedom: 56 of 1,000 streams
-  started within 4,096 rows). The `ewm_mean` and `ewm_std` guides state which
+  that claimed Bollerslev-Wooldridge sandwich standard errors for `garch`
+  and `dcc` together applied to `dcc` alone in 2.1.0 (fixed for `garch` in
+  the VOL-02 entry above). The `ewm_mean` and `ewm_std` guides state which
   interval a backward value credits and that a forward window at
   `closed="right"` leaves out the row's own stretch, and the z-score recipes
   use `closed="left"`. `ewm_quantile` states that a bucket is relative to

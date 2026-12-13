@@ -16,6 +16,15 @@
 //! ```
 //!
 //! with the targets held in the derivative, as the estimator holds them.
+//!
+//! **Correlation targeting (Engle vs. cDCC).** This recursion uses Engle's
+//! (2002) correlation targeting, setting `Q̄` to the weighted mean of
+//! `z zᵀ`. Under DCC that sample mean estimates `E[R_t]` rather than the
+//! recursion's long-run `E[Q_t]`, because `R_t = D^{-1/2} Q_t D^{-1/2}`
+//! rescales `Q_t` to a unit diagonal (Aielli 2013). The gap shifts
+//! one-step correlations by less than 0.01 even at high persistence, while
+//! affecting `Q̄` and fitted `(a, b)`; Aielli's corrected form (cDCC,
+//! driving `Q` with `D^{1/2} z zᵀ D^{1/2}`) is planned as an opt-in later.
 
 use std::cell::RefCell;
 
