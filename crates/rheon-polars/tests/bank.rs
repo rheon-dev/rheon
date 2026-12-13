@@ -1284,15 +1284,15 @@ fn runs_through_a_wide_model_are_invisible() {
 fn coef_is_reported_at_the_chunk_s_end_across_runs() {
     // The last row of a *chunk* reports the coefficients, not the last row
     // of every run inside it: `process_chunk`'s `last` flag is what tells the
-    // two apart. A narrow `ewridge` gets runs of 10 896 rows (four values
-    // a row -- pred, resid, n_eff, settled_frac -- the plan's eighteen and
+    // two apart. A narrow `ewridge` gets runs of 9 360 rows (four values
+    // a row -- pred, resid, n_eff, settled_frac -- the plan's twenty-two and
     // the two features, against a 2 MiB budget),
     // so a chunk of twice that plus a hundred is three runs with two
     // boundaries inside it, and exactly one `coef`.
     let spec = ridge_spec("");
     let stream = Stream::new(&spec).unwrap();
     let run_rows = ChunkOut::run_rows(&spec, stream.n_models(), stream.n_slots());
-    assert_eq!(run_rows, 10_896);
+    assert_eq!(run_rows, 9_360);
     let n = 2 * run_rows + 100;
     let df = make_wide_df(n, 2);
 
