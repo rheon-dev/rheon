@@ -814,6 +814,8 @@ impl Dcc {
     /// before the margins step, so that the row's own learning does not
     /// decide how it is standardized, and the step reads what the
     /// prediction did (hard rule 2 on the row a margin reaches its bound).
+    #[cold]
+    #[inline(never)]
     fn null_residuals(&self, y: Option<&[Option<f64>]>, zs: &mut Vec<f64>) {
         zs.clear();
         if let Some(g) = &self.margins {
@@ -823,24 +825,46 @@ impl Dcc {
 
     /// The margins' variances and residuals for the row into `vars` and
     /// `zs` from their report `m`, a margin with no residual read by the
-    /// null [`Self::null_residuals`] left in `zs`; or the targets
-    /// themselves as `z`.
+    /// null [`Self::null_residuals`] left in `zs` when `has_null` holds; or
+    /// the targets themselves as `z`.
     fn residuals(
         &self,
         m: &Step,
         y: Option<&[Option<f64>]>,
+        has_null: bool,
         vars: &mut Vec<f64>,
         zs: &mut Vec<f64>,
     ) {
         let k = self.cfg.n_targets;
         vars.clear();
         if self.margins.is_some() {
-            zs.resize(k, f64::NAN);
-            for (j, z) in zs.iter_mut().enumerate() {
-                vars.push(m.pred.get(2 * j).copied().unwrap_or(f64::NAN));
-                let own = m.pred.get(2 * j + 1).copied().unwrap_or(f64::NAN);
-                if own.is_finite() {
-                    *z = own;
+            if !has_null {
+                // No margin is at its bound, so `null_residuals` would have
+                // written `f64::NAN` for every target; clear `zs` (which is a
+                // reused thread-local scratch buffer) and write each slot
+                // directly so stale rows never leak.
+                zs.clear();
+                if let Some(pairs) = m.pred.get(..2 * k) {
+                    for pair in pairs.as_chunks::<2>().0 {
+                        vars.push(pair[0]);
+                        let own = pair[1];
+                        zs.push(if own.is_finite() { own } else { f64::NAN });
+                    }
+                } else {
+                    for j in 0..k {
+                        vars.push(m.pred.get(2 * j).copied().unwrap_or(f64::NAN));
+                        let own = m.pred.get(2 * j + 1).copied().unwrap_or(f64::NAN);
+                        zs.push(if own.is_finite() { own } else { f64::NAN });
+                    }
+                }
+            } else {
+                zs.resize(k, f64::NAN);
+                for (j, z) in zs.iter_mut().enumerate() {
+                    vars.push(m.pred.get(2 * j).copied().unwrap_or(f64::NAN));
+                    let own = m.pred.get(2 * j + 1).copied().unwrap_or(f64::NAN);
+                    if own.is_finite() {
+                        *z = own;
+                    }
                 }
             }
         } else {
@@ -892,6 +916,7 @@ impl Dcc {
     /// gave no residual) is marked. A stage loaded with a series so marked
     /// whose margin now gives its residual -- the reset below not yet run,
     /// as a state saved before it was can hold -- starts afresh first.
+    #[cold]
     fn hold_one_way(&mut self, k: usize, m: &Step) {
         if self.margins.is_none() || self.nulled.is_empty() {
             return;
@@ -912,18 +937,24 @@ impl Dcc {
     /// itself was read, and learned, by the null, as it was predicted. A
     /// margin whose later try at its bound does not converge reads neither
     /// way, so the stage learns nothing until that margin's next try.
+    #[inline]
     fn restart_on_a_margins_start(&mut self, k: usize) {
         let Some(g) = &self.margins else { return };
-        if self.nulled.is_empty() {
-            return;
-        }
-        if (0..k).any(|j| self.nulled[j] && g.started_at(j)) {
+        if self
+            .nulled
+            .iter()
+            .take(k)
+            .enumerate()
+            .any(|(j, &h)| h && g.started_at(j))
+        {
             self.start_afresh();
         }
     }
 
     /// The stage started afresh, its buffer and any start dropped, its
     /// tries, rows let go and repairs still counted, and no series marked.
+    #[cold]
+    #[inline(never)]
     fn start_afresh(&mut self) {
         let s = &self.stage;
         let (refits, dropped, repairs) = (s.refits, s.dropped, s.repairs);
@@ -988,8 +1019,15 @@ impl Dcc {
                 };
                 *m = got;
             }
-            self.null_residuals(y, zs);
-            self.residuals(m, y, vars, zs);
+            let has_null = y.is_some()
+                && self
+                    .margins
+                    .as_ref()
+                    .is_some_and(Garch::any_no_effect_at_bound);
+            if has_null {
+                self.null_residuals(y, zs);
+            }
+            self.residuals(m, y, has_null, vars, zs);
             self.report(vars, zs, out);
         });
     }
@@ -1391,15 +1429,22 @@ impl OnlineModel for Dcc {
         let now = self.place.as_mut().map(|p| p.step(d_clock));
         crate::scratch::with_borrow_mut(&ROW, |(m, vars, zs)| {
             // the nulls as the row finds the margins, as `predict_with`
-            // reads them
-            self.null_residuals(Some(y), zs);
+            // reads them (only needed when at least one margin waits at its
+            // bound, otherwise every null residual is NaN)
+            let has_null = self
+                .margins
+                .as_ref()
+                .is_some_and(Garch::any_no_effect_at_bound);
+            if has_null {
+                self.null_residuals(Some(y), zs);
+            }
             if let Some(g) = self.margins.as_mut() {
                 g.step_into(&[], y, d_clock, weight, m);
                 // the margins' own warning is the model's, said at half of
                 // the whole state's cap below
                 g.take_state_warning();
             }
-            self.residuals(m, Some(y), vars, zs);
+            self.residuals(m, Some(y), has_null, vars, zs);
             let done = self.report(vars, zs, out);
             out.n_eff = self.w_sum;
             self.w_sum = f * self.w_sum + if learns { weight } else { 0.0 };
@@ -1408,7 +1453,15 @@ impl OnlineModel for Dcc {
                 self.learn_nulls(y, weight);
             }
             if learns && usable {
-                self.hold_one_way(k, m);
+                if !has_null {
+                    // Every finite `zs[j]` came from a finite margin residual
+                    // when no margin waits at its bound (`own(j)` holds for all `j`).
+                    if self.nulled.iter().take(k).any(|&h| h) {
+                        self.start_afresh();
+                    }
+                } else {
+                    self.hold_one_way(k, m);
+                }
                 let done = if self.stage.started { done } else { Read::None };
                 self.learn(zs, weight, f, now, done);
             } else {
