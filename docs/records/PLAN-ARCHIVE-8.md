@@ -9,6 +9,7 @@ finished task, linking the entry here (`#task-N`), and every section heading wit
 a line saying where its text went (`#sNN`).
 
 Earlier text is in [part 7](PLAN-ARCHIVE-7.md).
+Later text is in [part 9](PLAN-ARCHIVE-9.md).
 
 <a id="s26"></a>
 ## 26. Performance plan, from the VM analyses (2026-10-31)
