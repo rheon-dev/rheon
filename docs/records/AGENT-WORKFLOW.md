@@ -61,7 +61,19 @@ worktree slot, not a fresh worktree (task 248; docs/TESTING.md, "Worktree
 slots"): the coordinator runs `scripts/slot.sh take <branch> main`, starts
 the worker without `isolation`, told to work only in that path, and runs
 `scripts/slot.sh give <n>` after merging; a warm slot rebuilds the tests in
-23 s and the dev wheel in 6 s where a fresh worktree takes 79 s and 145 s. Nobody runs a full
+23 s and the dev wheel in 6 s where a fresh worktree takes 79 s and 145 s. **Keep slots warm, and give
+each worker the nearest one** (the user, 2026-12-12: "Make sure that this is a
+repo rule"). A given-back slot's `target/` is deleted only when free disk is
+under 100 GB; at 100 GB or more it stays, because the next worker's build is
+then incremental. And the coordinator gives a new worker the free slot whose
+last branch is closest to its work, in area and base, not the lowest free
+number: cargo rebuilds by file timestamp, so a checkout far from the slot's
+last tree rewrites many timestamps and our crates recompile even where the
+content is the same. Measured on 2026-12-12, when every given-back slot had
+been cleared at 174 GB free: six workers' logs held 69 builds and 183
+minutes of compiling, about a third of their time, with 22 builds over two
+minutes (a cold slot's wheel took 4 min 20 s, a warm one 8 s to 1.5 min),
+while dependencies stayed cached and only our own crates rebuilt. Nobody runs a full
 `cargo mutants` pass locally (the user, 2026-10-11: "Every task seems to
 spend a lot of time waiting for mutants", then "we need a thorough mutants
 check to run the smallest number of times"): the one thorough check is CI's

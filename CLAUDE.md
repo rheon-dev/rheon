@@ -75,7 +75,9 @@ Workflow (the detail and each rule's reason: `docs/records/AGENT-WORKFLOW.md`):
 - No local full `cargo mutants`: CI's changed-lines pass is the one check; a survivor fix
   is checked locally only by `--in-diff`, alone, under `.claude/coord/mutants.lock`.
 - Coordination files live in `.claude/coord/`, never `/tmp`. Workers get a slot
-  (`scripts/slot.sh take <branch> main`, `give <n>` after the merge), not a fresh worktree.
+  (`scripts/slot.sh take <branch> main`, `give <n>` after the merge), not a fresh worktree:
+  the free slot nearest the work in area and base, its `target/` kept warm unless disk is
+  under 100 GB (the user, 2026-12-12; `docs/records/AGENT-WORKFLOW.md` has the measurement).
 - After each push wave, `scripts/clear_caches.sh --worktrees` (or under 100 GB free). sccache off.
 
 Two tiers of tests (docs/TESTING.md, "Two tiers"; PLAN task 210). The
