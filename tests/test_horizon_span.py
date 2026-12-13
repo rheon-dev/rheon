@@ -178,7 +178,15 @@ def test_the_cusums_ring_is_the_double_sum_over_stamps():
         beta = np.mean(zz**4) / np.mean(zz**2) ** 2 * (n + 2) / n
         v = 24.0 * (n - 1) / ((n + 4) * (n + 6))
         excess = 2.0 + (1.0 - min(1.0, v / (beta - 3.0) ** 2)) * (beta - 3.0)
-        cusum_sq = through_t(u.sum() / np.sqrt(excess * n * factor(u)), nu)
+        k_eff = 2.0 * n / (excess * factor(u))
+        x_chi2 = k_eff * float(np.mean(zz**2))
+        p_lo = float(stats.chi2.cdf(x_chi2, df=k_eff))
+        z_sq = (
+            float(stats.norm.ppf(p_lo))
+            if p_lo <= 0.5
+            else float(stats.norm.isf(stats.chi2.sf(x_chi2, df=k_eff)))
+        )
+        cusum_sq = through_t(z_sq, nu)
         np.testing.assert_allclose(out["cusum_y"][r], cusum, rtol=1e-9)
         np.testing.assert_allclose(out["cusum_sq_y"][r], cusum_sq, rtol=1e-9)
 

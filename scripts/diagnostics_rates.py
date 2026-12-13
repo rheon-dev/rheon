@@ -152,6 +152,7 @@ def _over_two(z: np.ndarray, half_life: float) -> tuple[np.ndarray, np.ndarray]:
     (``_young_sq_share``). The scale the residuals are studentized by
     folded one row before the first ``z``. The first is checked against the
     bank's field; the second is the column the bank does not write."""
+    from scipy import stats
     from scipy.signal import lfilter
 
     lam = 0.5 ** (1.0 / half_life)
@@ -177,8 +178,17 @@ def _over_two(z: np.ndarray, half_life: float) -> tuple[np.ndarray, np.ndarray]:
         m4 = ew(w * zz**4, slow) / w4
         m2 = ew(w * zz * zz, slow) / w4
         excess = _shrunk_excess(m4, m2, s1 * s1 / s2, x)
-        measured = (z2 - s1) / np.sqrt(share * excess * s2)
-        gaussian = (z2 - s1) / np.sqrt(share * 2.0 * s2)
+        ratio = z2 / s1
+
+        def _chi2_pit(k_eff: np.ndarray) -> np.ndarray:
+            xc = k_eff * ratio
+            p_lo = stats.chi2.cdf(xc, df=k_eff)
+            p_hi = stats.chi2.sf(xc, df=k_eff)
+            out = np.where(p_lo <= 0.5, stats.norm.ppf(p_lo), stats.norm.isf(p_hi))
+            return np.where((s1 > 0.0) & (s2 > 0.0) & (z2 > 0.0) & (k_eff > 0.0), out, np.nan)
+
+        measured = _chi2_pit(2.0 * s1 * s1 / (share * excess * s2))
+        gaussian = _chi2_pit(2.0 * s1 * s1 / (share * 2.0 * s2))
     return measured, gaussian
 
 

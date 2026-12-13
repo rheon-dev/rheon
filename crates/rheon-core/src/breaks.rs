@@ -38,32 +38,37 @@
 //! m4 = Σ ω_s z⁴ / Σ ω_s    m2 = Σ ω_s z² / Σ ω_s    (at four times the memory)
 //! β* = 3 + (1 − δ)(β̂ − 3),   β̂ = (m4 / m2²)(K + 2) / K   (shrunk_excess)
 //! cusum    = Z1 / sqrt(r · S2)
-//! cusum_sq = (Z2 − S1) / sqrt(r₂ · (β* − 1) · S2)
+//! cusum_sq = Φ⁻¹(G_{K'}(K' · Z2 / S1)),    K' = 2 S1² / (r₂ · (β* − 1) · S2)
 //! ```
 //!
 //! Under a constant relationship both are about `N(0, 1)` on every row:
 //! `Z1` is a weighted sum of near-independent `N(0, 1)` with variance `S2`,
-//! and `Z2 − S1` a weighted sum of `z² − 1`, whose variance is `E[z⁴] − 1`
-//! -- 2 for Gaussian errors, `2 + κ` under an excess kurtosis `κ` -- so the
-//! measured fourth moment stands where a Gaussian's 2 stood (task 232 (4);
-//! task 222's F2: over 2, Student's t with 3 to 5 degrees of freedom passed
-//! 1.96 on 11-33% of rows at a memory of 200 and 28-53% of streams' last
-//! rows run once; over `m4 − 1`, on 4.7-5.5% and 2.5-7.5%). It is read at
-//! four times the memory, as the scale-free kurtosis `m4 / m2²`, so that a
-//! change of spread does not hide itself in it, corrected to its exact mean
-//! for Gaussian `z` at the slow sums' Kish size `K` and shrunk to 3 at its
-//! own null variance while it cannot be told from 3 (the [`pit`] module's
-//! docs): a raw `m4` read young is low exactly where the numerator is, and
-//! passed 1.96 on 9.3% of young rows. `r` and `r₂` are the windowed nulls' shares of the plain
-//! variance ([`cusum_null`]), 1 run once. Run once (no decay, unit weights)
-//! `S2` is the row count `r`, so `cusum · sqrt(r)` is the CUSUM path `W_r`
-//! of Brown, Durbin and Evans, read against their boundary `±a (sqrt(T) + 2
-//! r / sqrt(T))` over a run of `T` rows (`a` = 0.948 at 5%). `cusum_sq` is
-//! not their CUSUM of squares (review round 6, A-7), the share `s_r` of a
-//! whole run's squares in its first `r` rows: it is the sum of `z² − 1`
-//! over its own standard deviation, the spread the residuals have drifted
-//! to from the one their studentizing scale held. With a
-//! memory, `cusum` is a moving sum (Chu, Hornik and Kuan 1995) with an
+//! and `Z2 / S1` is a weighted mean of `z²` with mean 1 and variance
+//! `r₂ · (β* − 1) · S2 / S1²` -- `2` for Gaussian errors, `2 + κ` under an
+//! excess kurtosis `κ` -- so the measured fourth moment stands where a
+//! Gaussian's 2 stood (task 232 (4); task 222's F2). Matching the first two
+//! moments of `Z2 / S1` to `χ²(K') / K'` gives Satterthwaite degrees of
+//! freedom `K' = 2 S1² / (r₂ · (β* − 1) · S2)`, and mapping `K' · Z2 / S1`
+//! through `Φ⁻¹(G_{K'}(·))` ([`chi2_as_normal`]) keeps both tails calibrated
+//! from the first row (at equal Gaussian weights with no decay `K' = n` and
+//! the transform is exact on both sides) while restoring sensitivity to drops
+//! in spread at short memories; as `K' → ∞` it converges smoothly to the
+//! standardized linear form `(Z2 − S1) / sqrt(r₂ · (β* − 1) · S2)`. The fourth
+//! moment is read at four times the memory, as the scale-free kurtosis
+//! `m4 / m2²`, so that a change of spread does not hide itself in it,
+//! corrected to its exact mean for Gaussian `z` at the slow sums' Kish size
+//! `K` and shrunk to 3 at its own null variance while it cannot be told from 3
+//! (the [`pit`] module's docs): a raw `m4` read young is low exactly where
+//! the numerator is, and passed 1.96 on 9.3% of young rows. `r` and `r₂` are
+//! the windowed nulls' shares of the plain variance ([`cusum_null`]), 1 run
+//! once. Run once (no decay, unit weights) `S2` is the row count `r`, so
+//! `cusum · sqrt(r)` is the CUSUM path `W_r` of Brown, Durbin and Evans, read
+//! against their boundary `±a (sqrt(T) + 2 r / sqrt(T))` over a run of `T`
+//! rows (`a` = 0.948 at 5%). `cusum_sq` is not their CUSUM of squares (review
+//! round 6, A-7), the share `s_r` of a whole run's squares in its first `r`
+//! rows: it is the chi-square normal score of `Z2 / S1`, the spread the
+//! residuals have drifted to from the one their studentizing scale held. With
+//! a memory, `cusum` is a moving sum (Chu, Hornik and Kuan 1995) with an
 //! exponential window in place of a rectangular one.
 //!
 //! **Under a horizon** (task 232 (3); review round 6, A-4) a target that
@@ -79,7 +84,8 @@
 //! ```text
 //! f        = (1 + 2 Be / Ge) / φ
 //! cusum    = Z1 / sqrt(r · f · S2),   read through Student's t at ν
-//! cusum_sq = (Z2 − S1) / sqrt(r₂ · f₂ · (β* − 1) · S2),   f₂ the factor of z² − 1
+//! cusum_sq = Φ⁻¹(G_{K'}(K' · Z2 / S1)),   K' = 2 S1² / (r₂ · f₂ · (β* − 1) · S2),
+//!            read through Student's t at ν,   f₂ the factor of z² − 1
 //! ```
 //!
 //! The same factor scales `break_wald`'s noise variance ([`TwinFit::wald`]),
@@ -105,7 +111,7 @@ mod pit_tests;
 mod read;
 
 pub use factor::{factor_width, wald_on_chi2};
-pub use pit::{shrunk_excess, slow_kish, t_as_normal};
+pub use pit::{chi2_as_normal, shrunk_excess, slow_kish, t_as_normal};
 
 /// The CUSUM and CUSUM of squares of one slot's studentized residuals, and
 /// the spread they are studentized by. See the module docs.
@@ -653,29 +659,57 @@ impl Breaks {
         (r > 0.0).then(|| factor::through_t(self.z1 / (r * s2 * f).sqrt(), nu))
     }
 
-    /// `(Z2 − S1) / sqrt(r · (β* − 1) · S2)`, `β*` the studentized
-    /// residuals' scale-free kurtosis at four times the memory, corrected
-    /// and shrunk to the Gaussian's 3 ([`Self::fourth_excess`]), `r` the
-    /// windowed null's share (1/2 under a memory, where the scale shares
-    /// the sums' memory; 1 run once): `None` before the first studentized
-    /// residual. Under a horizon the variance takes the long-run factor of
-    /// the terms `z² − 1`, and the statistic is read through Student's `t`
-    /// at its `ν`, as `cusum` is.
+    /// `Φ⁻¹(G_{K'}(K' · Z2 / S1))`, with `K' = 2 S1² / (r · (β* − 1) · S2)`
+    /// (Satterthwaite's chi-square degrees of freedom for `Z2 / S1`, whose
+    /// mean is 1 and variance `r · (β* − 1) · S2 / S1²`), `β*` the studentized
+    /// residuals' scale-free kurtosis at four times the memory, corrected and
+    /// shrunk to the Gaussian's 3 ([`Self::fourth_excess`]), `r` the windowed
+    /// null's share (1/2 under a memory, where the scale shares the sums'
+    /// memory; 1 run once): `None` before the first nonzero studentized
+    /// residual (`Z2 > 0`). Under a horizon `K'` carries the long-run factor
+    /// `f` of `z² − 1` in its denominator, and the score is read through
+    /// Student's `t` at its `ν`, as `cusum` is.
     pub fn cusum_sq(&self, r: f64) -> Option<f64> {
-        if self.s1 <= 0.0 || self.s2 <= 0.0 || r <= 0.0 {
-            return None;
-        }
-        if self.w4 <= 0.0 {
+        if self.s1 <= 0.0 || self.s2 <= 0.0 || self.z2 <= 0.0 || r <= 0.0 || self.w4 <= 0.0 {
             return None;
         }
         let excess = self.fourth_excess();
-        if !self.keeps_lags() {
-            let var = r * (excess * self.s2);
-            return (excess > 0.0 && var > 0.0).then(|| (self.z2 - self.s1) / var.sqrt());
+        if !(excess > 0.0 && excess.is_finite()) {
+            return None;
         }
-        let (f, nu) = self.factor_of(factor::CH_SQ)?;
-        let var = r * excess * self.s2 * f;
-        (excess > 0.0 && var > 0.0).then(|| factor::through_t((self.z2 - self.s1) / var.sqrt(), nu))
+        let (f, nu) = if self.keeps_lags() {
+            self.factor_of(factor::CH_SQ)?
+        } else {
+            (1.0, f64::INFINITY)
+        };
+        let denom = r * f * excess;
+        if !(denom > 0.0 && denom.is_finite()) {
+            return None;
+        }
+        // `S1 / sqrt(S2)` avoids squaring `S1` (which would overflow past
+        // `1e154` even at moderate Kish sizes).
+        let q = self.s1 / self.s2.sqrt();
+        let k_eff = 2.0 * (q * q) / denom;
+        let z = if k_eff.is_finite() && k_eff > 0.0 {
+            let ratio = self.z2 / self.s1;
+            let s = (self.z2 - self.s1) / self.s1;
+            pit::chi2_ratio_as_normal(ratio, s, k_eff)
+        } else if k_eff.is_infinite() {
+            // `K' → ∞`: the chi-square transform converges to the linear
+            // normal form `(Z2 − S1) / sqrt(r · f · (β* − 1) · S2)`.
+            (self.z2 - self.s1) / (denom * self.s2).sqrt()
+        } else {
+            return None;
+        };
+        if !z.is_finite() {
+            return None;
+        }
+        let out = if self.keeps_lags() {
+            factor::through_t(z, nu)
+        } else {
+            z
+        };
+        out.is_finite().then_some(out)
     }
 
     /// `β* − 1`, the variance of `z² − 1` the CUSUM of squares reads: the
@@ -2002,13 +2036,17 @@ mod tests {
             let got = b.cusum(0.5).unwrap();
             assert!((got - z1 / (0.5 * s2).sqrt()).abs() < tol, "row {i}");
             // The scale-free kurtosis, corrected and shrunk, in place of a
-            // Gaussian's 3, at the slow sums' Kish size read off the fast.
+            // Gaussian's 3, at the slow sums' Kish size read off the fast,
+            // mapped through the chi-square PIT at Satterthwaite df `K'`.
             let k = slow_kish(s1 * s1 / s2, b.elapsed());
             let excess = shrunk_excess(z4 / w4, zz / w4, k);
-            let want = (z2 - s1) / (excess * s2).sqrt();
+            let k1 = 2.0 * s1 * s1 / (excess * s2);
+            let want = chi2_as_normal(k1 * (z2 / s1), k1);
             assert!((b.cusum_sq(1.0).unwrap() - want).abs() < tol, "row {i}");
+            let k_half = 2.0 * s1 * s1 / (0.5 * excess * s2);
+            let want_half = chi2_as_normal(k_half * (z2 / s1), k_half);
             let got = b.cusum_sq(0.5).unwrap();
-            assert!((got - want * 2f64.sqrt()).abs() < tol, "row {i}");
+            assert!((got - want_half).abs() < tol, "row {i}");
         }
         assert!(b.has_shape(0));
     }
@@ -2084,7 +2122,8 @@ mod tests {
             let excess = shrunk_excess(z4 / w4, zz / w4, k);
             let (f2, nu2) = brute(&rows, false, factor::CH_SQ).unwrap();
             assert_eq!(nu.to_bits(), nu2.to_bits(), "one group, one nu");
-            let want = factor::through_t((z2 - s1) / (excess * s2 * f2).sqrt(), nu);
+            let k_eff = 2.0 * s1 * s1 / (excess * s2 * f2);
+            let want = factor::through_t(chi2_as_normal(k_eff * (z2 / s1), k_eff), nu);
             assert!((b.cusum_sq(1.0).unwrap() - want).abs() < tol, "row {i}");
             let (got, got_nu) = b.long_run().unwrap();
             assert!(
@@ -3501,7 +3540,14 @@ mod tests {
         assert_eq!(base.fourth_excess(), 8.0);
         assert!(base.has_shape(0));
         let got = base.cusum_sq(1.0).unwrap();
-        assert!((got - 1.0 / 8f64.sqrt()).abs() < 1e-15);
+        let want = chi2_as_normal(0.5, 0.25);
+        assert!((got - want).abs() < 1e-14, "{got} vs {want}");
+        // Exact zero sum of squares reads nothing (no spurious `-inf`).
+        let zero_z2 = Breaks {
+            z2: 0.0,
+            ..base.clone()
+        };
+        assert!(zero_z2.cusum_sq(1.0).is_none());
         // No weight, though a sum of squared weights is restored beside it.
         let no_weight = Breaks {
             s1: 0.0,

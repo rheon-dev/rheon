@@ -354,7 +354,7 @@ const TEMME: [[f64; 16]; 4] = [
 /// first's size above it, the series in `s² <= 1/9` falling by a ninth a
 /// term. From `|t| = ½` it is `ln(1 + t) − t` as written, which loses at
 /// most two bits there.
-pub(super) fn log1pmx(t: f64) -> f64 {
+pub(crate) fn log1pmx(t: f64) -> f64 {
     if t.is_nan() || t.abs() >= 0.5 {
         return libm::log1p(t) - t;
     }
@@ -374,6 +374,91 @@ pub(super) fn log1pmx(t: f64) -> f64 {
         k += 2.0;
     }
     -t * t / (2.0 + t) + 2.0 * s * acc
+}
+
+/// `Σ_{k<4} c_k(η) a⁻ᵏ`, Temme's uniform expansion's polynomial part in
+/// `|η| ≤ 0.3` (module docs).
+pub(crate) fn temme_eval(a: f64, eta: f64) -> f64 {
+    let (mut sum, mut inv_ak) = (0.0, 1.0);
+    for row in &TEMME {
+        let mut c = 0.0;
+        for &v in row.iter().rev() {
+            c = c * eta + v;
+        }
+        sum += c * inv_ak;
+        inv_ak /= a;
+    }
+    sum
+}
+
+/// `ln P(a, x)` by the lower series, for finite `a > 0`, `x > 0` where
+/// `P(a, x)` underflows the normal doubles (below `x = a + 1`):
+/// `ln(xᵃ e⁻ˣ / Γ(a + 1)) + ln(1 + Σ_{n≥1} xⁿ / ((a+1)⋯(a+n)))`.
+/// NaN if the series does not converge within its cap.
+pub(crate) fn ln_gamma_p(a: f64, x: f64) -> f64 {
+    if !(a > 0.0 && a.is_finite() && x > 0.0 && x.is_finite()) {
+        return f64::NAN;
+    }
+    let mut ap = a;
+    let mut del = 1.0;
+    let mut sum = 1.0;
+    let mut converged = false;
+    for _ in 0..MAX_TERMS {
+        ap += 1.0;
+        del *= x / ap;
+        sum += del;
+        if del <= sum * EPS * 0.5 {
+            converged = true;
+            break;
+        }
+    }
+    if !converged {
+        return f64::NAN;
+    }
+    let lp = if a < 1.0 {
+        a * ln(x) - x - ln_gamma_1p(a)
+    } else {
+        ln_prefix(a, x) - ln(a)
+    };
+    lp + ln(sum)
+}
+
+/// `ln Q(a, x)` by Lentz's continued fraction, for finite `a > 0`, `x > 0`
+/// where `Q(a, x)` underflows the normal doubles (above `x = a`):
+/// `ln(xᵃ e⁻ˣ / Γ(a)) + ln h`. NaN if the fraction does not converge within
+/// its cap.
+pub(crate) fn ln_gamma_q(a: f64, x: f64) -> f64 {
+    if !(a > 0.0 && a.is_finite() && x > 0.0 && x.is_finite()) {
+        return f64::NAN;
+    }
+    let mut b = (x - a) + 1.0;
+    let mut c = 1.0 / TINY;
+    let mut d = 1.0 / b;
+    let mut h = d;
+    let mut converged = false;
+    for i in 1..MAX_TERMS {
+        let an = -(i as f64) * (i as f64 - a);
+        b += 2.0;
+        d = an * d + b;
+        if d.abs() < TINY {
+            d = TINY;
+        }
+        c = b + an / c;
+        if c.abs() < TINY {
+            c = TINY;
+        }
+        d = 1.0 / d;
+        let del = d * c;
+        h *= del;
+        if (del - 1.0).abs() <= EPS * 0.5 {
+            converged = true;
+            break;
+        }
+    }
+    if !converged || h.is_nan() || h <= 0.0 {
+        return f64::NAN;
+    }
+    ln_prefix(a, x) + ln(h)
 }
 
 /// `(P(a, x), Q(a, x))` by Temme's uniform expansion (the module docs),

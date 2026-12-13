@@ -34,6 +34,32 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Changed
 
+- **`cusum_sq` (`emit_breaks`) maps onto the standard normal through an exact
+  chi-square transform** (review 2026-12-11, BRK-01; with BRK-04 doc wording).
+  Standardizing the weighted sum of squared studentized residuals linearly,
+  `(Z2 − S1) / √(r f (β* − 1) S2)`, treated a right-skewed gamma/chi-square
+  sum as symmetric normal: on clean young streams (`rows 1–5` after readiness)
+  `cusum_sq > +3` fired on `1.5%` to `1.9%` of rows (11× to 14× the `0.135%`
+  normal tail) while `cusum_sq < −3` was unreachable (`0.00%`), and at short
+  memory (`breaks_half_life = 5` or `2`) a fourfold variance drop (`sd * 0.25`)
+  almost never crossed `−3` (`2.7%` at `hl = 5`, `0.0%` at `hl = 2`).
+  `cusum_sq` now evaluates `Φ⁻¹(G_{K'}(K' Z2 / S1))` at Satterthwaite degrees
+  of freedom `K' = 2 S1² / (r f (β* − 1) S2)` via pure-Rust regularized
+  incomplete gamma, Temme's uniform expansion for `K' ≥ 400`, and log-tail
+  normal quantiles so finite positive sums never overflow or underflow to
+  `±∞` or `NaN`; under a declared horizon the score is then read through
+  Student's t at the factor's degrees of freedom `ν`. On clean streams across
+  `breaks_half_life = 2, 5, 20, 50`, both 3-sigma tails hold near `0.135%`
+  from the first rows (with the documented short-memory residual at
+  `breaks_half_life ≤ 5`), and a `0.25×` variance fall now crosses `cusum_sq < −3`
+  on `87.5%` of streams at `breaks_half_life = 5` (`19.3%` at `hl = 2`). Two
+  numbers of the oracle ledger's `online_diagnostics.cusum_size` grid move
+  past it (`window_cusum_sq_y_young` worst and p95 from `0.0539` to `0.0559`,
+  replacing a 3.2:1 upper/lower skew of `4.11%` vs `1.28%` with a symmetric
+  `3.13%` vs `2.46%` split while every other `cusum_sq` cell moves closer to
+  `5%`). *State*: no layout change and no schema bump (schema 74); rule 5's
+  NNth exception. Moves: `*.cusum_sq_*`.
+
 - **Under a declared horizon every long-run variance reads the overlap
   whole** (review 2026-12-11, HSP-04 with FAC-01, LIN-03 and HSP-08; the
   user, 2026-12-12). A target `h` ahead overlaps its neighbours for `h`
@@ -3334,6 +3360,19 @@ functions or window operators, outside the `Moves:` grammar.
   refit).
 
 ### Performance
+
+- **`cusum_sq`'s chi-square probability integral transform adds 70 to 182 ns a
+  row on `emit_breaks`** (review 2026-12-11, BRK-01). Timed on arm64, dev
+  wheels before (`7b2b788ac`) and after, alternated A-B-B-A, medians of 12
+  runs of 200,000 rows (`ewridge`, `half_life=200`, `coef_every=0`; 1-minute
+  load 5.85 to 6.06; identical-binary control `2,016` vs `2,012` ns/row,
+  `-0.23%`): at 5 features with no breaks `366 -> 370` ns/row (`+1.1%`);
+  `emit_breaks` at `breaks_half_life=200` (Temme uniform expansion) `2,062 ->
+  2,176` ns/row (`+114` ns, `+5.5%`); at `breaks_half_life=5` (incomplete
+  gamma series/fraction) `2,085 -> 2,267` ns/row (`+182` ns, `+8.7%`); under
+  `horizon_rows=5` at `breaks_half_life=200` `2,516 -> 2,612` ns/row (`+96`
+  ns, `+3.8%`); and at 20 features (`breaks_half_life=200`) `13,629 -> 13,699`
+  ns/row (`+70` ns, `+0.5%`). x86 timing owed.
 
 - **The window under a horizon reads its floor from the same lag sums,
   and every robust read factors its bread once a row** (review

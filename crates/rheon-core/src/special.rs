@@ -21,10 +21,10 @@ pub use bessel::{bessel_k0e, bessel_k01e, bessel_k1e};
 pub(crate) use beta::beta_inc_pair;
 use beta::ln_beta_inc_far;
 pub use beta::{BetaPair, beta_inc_c, beta_inc_inv, betainc, ln_beta};
-pub(crate) use gamma::gamma_pq;
 pub use gamma::{
     digamma, gamma_p_inv, gamma_q_inv, gammainc, gammaincc, ln_gamma, ln_gamma_1p, trigamma,
 };
+pub(crate) use gamma::{gamma_pq, ln_gamma_p, ln_gamma_q, log1pmx, temme_eval};
 #[cfg(test)]
 mod f_tests;
 mod lanczos;
