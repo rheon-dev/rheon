@@ -201,6 +201,50 @@ functions or window operators, outside the `Moves:` grammar.
   regenerated at schema 74; `v73/` and older untouched). Moves: `*.drift_*`,
   `ewridge.*`.
 
+- **Contextual bandits (`bandit`) are equivariant to reward scale, reward
+  level, and per-feature scaling or shifting, with `alpha` in posterior
+  standard deviations and `linucb` defaulting to `alpha="auto"`** (review
+  2026-12-11: TREE-02, TREE-10, CEN-01, FABLE-A F11, FABLE-B F11). Previously,
+  `bandit` applied an unscaled `ridge * I` prior in raw context coordinates
+  centred on reward `0` and added an unscaled bonus `alpha * sqrt(z' A^-1 z)`
+  at default `alpha = 1.0`: on a 2-arm closed-loop test (`T = 400`, 20 seeds),
+  shifting rewards by `+100 sd` caused 100% permanent lock-in to whichever arm
+  was pulled first (20/20 seeds), shrinking rewards by `1e-3` caused 100%
+  over-exploration (mean worse-arm rate `0.498`, 20/20 seeds), and scaling a
+  context feature to `1e-4` collapsed contextual selection to chance (`0.507`).
+  `bandit` now tracks pooled exponentially decayed context moments `(m, v)`
+  (or raw second moments without an intercept), pooled running mean reward
+  `m_r`, and pooled recursive-residual noise variance `sigma_hat^2` from
+  `e^2 / (1 + u' A^-1 u)` (read strictly before each row; zero-weight rows
+  leave all pooled moments unchanged). The undecayed prior is `ridge * I` in
+  standardized context coordinates (equivalently
+  `A_0 = ridge * [[1, m'], [m, m m' + diag(v)]]` in raw coordinates, with
+  constant zero-spread features taking no prior and slope `0` until they vary),
+  the intercept prior centres on `m_r` so unlogged arms revert to an average
+  arm rather than `0`, and widths scale by `sigma_hat`:
+  `m_r + u' theta_a + alpha * sigma_hat * sqrt(u' A_a^-1 u)` for `linucb` and
+  posterior covariance `(alpha * sigma_hat)^2 A_a^-1` for `lints`. Before
+  `sigma_hat` is identified, exploratory policies pull arms in turn (least
+  decayed learned weight first). `linucb` defaults to `alpha="auto"`
+  (`sqrt(2 ln(1 + W))` via portable `libm::log1p`, accepting any non-negative
+  finite float or `"auto"`, with fixed `alpha=2.0` noted for finite
+  `half_life`); `lints` defaults to `alpha=1.0` (refusing `"auto"`). Under
+  decay, `bandit` keeps the discount-model covariance `sigma_hat^2 A_a^-1`
+  rather than the sandwich so neglected arms widen back toward the prior, and
+  docs accurately state the relation to Russac, Vernade, and Cappé (2019).
+  After the change, the same 2-arm closed-loop test has 0/20 lock-in and
+  identical worse-arm rate (`0.169`) across reward scales `1e-3`, `1`, `1e3`
+  and `+100 sd` shift, and identical contextual rate (`0.046`, 0/20 lock-in)
+  at feature scale `1` and `1e-4`. Held against `mabwiser` (standardized,
+  50-seed oracle grid `bandit.mabwiser` to `<= 1.7e-13`, 0 raises to
+  `oracles.toml`) and `sklearn.linear_model.Ridge`
+  (`tests/test_bandit_equivariance.py`), with 0 heap allocations/row verified
+  by `rheon-bench`. *State*: `scale_free` and `alpha_auto` flags on
+  `BanditCfg` (omitted when `false`), `EquiState` pooled moments on `Bandit`,
+  and `bandit_scale` + `AlphaPin` in `spec.pinned` (`Era::Released` keeps
+  `"absolute"` and `alpha = 1.0`); every v72/v73 and 2.1.0 saved state loads
+  and continues to the bit with zero rule-5 exceptions. Moves: `bandit.*`.
+
 - **`kalman` under `smooth_span` writes per-target `smoothed_coef_<t>` and
   `smoothed_se_coef_<t>` lists without cross-target null padding** (review
   2026-12-11, SSP-07; the user, 2026-12-12). Rather than interleaving targets

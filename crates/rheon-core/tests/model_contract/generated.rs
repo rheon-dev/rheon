@@ -2831,6 +2831,8 @@ fn bandit_cfg() -> BanditCfg {
         group_hash: 0,
         slot: 0,
         max_state_bytes: None,
+        alpha_auto: false,
+        scale_free: true,
     }
 }
 

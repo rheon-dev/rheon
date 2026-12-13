@@ -69,12 +69,12 @@ for s in specs:
 
 ```text
 the log: 0.100; the best arm every row: 0.993
-linucb: 10037 rows matched, replayed reward 1.002
-lints: 10060 rows matched, replayed reward 0.999
-greedy: 10002 rows matched, replayed reward 0.918
+linucb: 10029 rows matched, replayed reward 1.002
+lints: 10057 rows matched, replayed reward 0.999
+greedy: 10002 rows matched, replayed reward 0.917
 ```
 
-Random logging earns `0.100` per decision, whereas LinUCB and Thompson sampling match the optimal baseline near `1.0`. Epsilon-greedy forfeits roughly a tenth of that gain to uniform `epsilon=0.1` exploration (`0.918`).
+Random logging earns `0.100` per decision, whereas LinUCB and Thompson sampling match the optimal baseline near `1.0`. Epsilon-greedy forfeits roughly a tenth of that gain to uniform `epsilon=0.1` exploration (`0.917`).
 
 ## Choose an arm for a new row
 
@@ -120,9 +120,9 @@ Control arm exploration, regularization, and reward forgetting with these core `
 | parameter | default | effect |
 |---|---|---|
 | `policy` | `"linucb"` | Arm-selection rule: `"linucb"` (upper confidence bound), `"lints"` (Thompson sampling), or `"epsilon_greedy"`. |
-| `alpha` | `1.0` | Exploration scale for `"linucb"` and `"lints"`; `0.0` recovers greedy scoring. Refused with `"epsilon_greedy"`. |
+| `alpha` | `"auto"` (`"linucb"`) / `1.0` (`"lints"`) | Exploration scale in posterior standard deviations (`0.0` recovers greedy scoring). `"auto"` sets $\sqrt{2 \ln(1 + W)}$ for `"linucb"`; under a finite `half_life`, a fixed `alpha=2.0` is a reasonable setting. Refused with `"epsilon_greedy"`; `"auto"` refused with `"lints"`. |
 | `epsilon` | `0.1` | Uniform random exploration probability under `policy="epsilon_greedy"`. Refused with `"linucb"` or `"lints"`. |
-| `ridge` | `1.0` | Undecayed per-arm ridge prior precision (`A_a = ridge * I`), keeping early matrix solves well-conditioned. |
+| `ridge` | `1.0` | Undecayed per-arm ridge prior precision in pseudo-rows of information, applied in standardized context coordinates. |
 | `half_life` | required | Decay memory for arm rewards; pass `float("inf")` for stationary rewards or a finite span for drifting rewards. |
 | `seed` | `None` (`0`) | Deterministic Philox seed governing random draws under `"lints"` and `"epsilon_greedy"`. |
 
@@ -157,7 +157,7 @@ Every recovered slope sits within `0.01` of the true parameter planted for that 
 | error reporting missing `half_life` | `bandit` requires an explicit `half_life` | pass `half_life=float("inf")` for no decay, or a finite duration |
 | error refusing `targets` | `bandit` takes `arm` and `reward` instead of `targets` | specify `arm`, `arms`, and `reward` |
 | noisy replay reward from very few matched rows | logging policy rarely picked the recommended arm | collect exploratory logs covering all arms across contexts |
-| neglected arm drifts back toward score 0 | under finite `half_life`, observations decay while the `ridge` prior stays fixed | set `half_life=float("inf")` when arm rewards are stationary |
+| neglected arm drifts back toward the pooled average reward | under finite `half_life`, an unlogged arm decays back to the pooled mean reward with full prior width so exploration revisits it | set `half_life=float("inf")` when arm rewards are stationary |
 
 When you observe the target on every row without partial arm feedback, fit a supervised regression or classifier with [`ewridge`](../models/regression.md#ewridge--exponentially-weighted-ridge-regression) or [`ftrl`](../models/regression.md#ftrl--online-logistic-regression) instead of `bandit`.
 

@@ -3,7 +3,58 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{ModelKind, Spec};
+use super::{ModelKind, Num, Spec};
+
+/// A `bandit` exploration scale: a non-negative finite number of posterior
+/// standard deviations (`Fixed`), or `"auto"` (`sqrt(2 ln(1 + W))`,
+/// `linucb`'s default).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum AlphaPin {
+    Fixed(Num),
+    Auto,
+}
+
+impl Serialize for AlphaPin {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        match *self {
+            Self::Fixed(n) => n.serialize(s),
+            Self::Auto => s.serialize_str("auto"),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for AlphaPin {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct V;
+        impl serde::de::Visitor<'_> for V {
+            type Value = AlphaPin;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("alpha as a non-negative finite number, or \"auto\"")
+            }
+            fn visit_f64<E: serde::de::Error>(self, v: f64) -> Result<AlphaPin, E> {
+                Ok(AlphaPin::Fixed(Num(v)))
+            }
+            fn visit_i64<E: serde::de::Error>(self, v: i64) -> Result<AlphaPin, E> {
+                Ok(AlphaPin::Fixed(Num(v as f64)))
+            }
+            fn visit_u64<E: serde::de::Error>(self, v: u64) -> Result<AlphaPin, E> {
+                Ok(AlphaPin::Fixed(Num(v as f64)))
+            }
+            fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<AlphaPin, E> {
+                if v == "auto" {
+                    return Ok(AlphaPin::Auto);
+                }
+                Num::from_word(v).map(AlphaPin::Fixed).ok_or_else(|| {
+                    E::custom(format!(
+                        "alpha must be a non-negative finite number or \"auto\", but it is {v:?}. \
+                         Set alpha to \"auto\" or a non-negative finite number."
+                    ))
+                })
+            }
+        }
+        d.deserialize_any(V)
+    }
+}
 
 /// Contextual bandit (`rheon_core::Bandit`) settings.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -14,15 +65,17 @@ pub struct BanditSpec {
     /// Policy word: `"linucb"` (default), `"lints"`, or `"epsilon_greedy"`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub policy: Option<String>,
-    /// Exploration multiplier (`>= 0`) for `"linucb"` and `"lints"`; default `1.0`.
-    /// Refused when `policy = "epsilon_greedy"`.
+    /// Exploration scale in posterior standard deviations (`>= 0` or `"auto"`
+    /// for `"linucb"`): defaults to `"auto"` (`sqrt(2 ln(1 + W))`) for
+    /// `"linucb"` and `1.0` for `"lints"`. Refused when
+    /// `policy = "epsilon_greedy"`, and `"auto"` is refused for `"lints"`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub alpha: Option<f64>,
+    pub alpha: Option<AlphaPin>,
     /// Uniform exploration probability in `[0, 1]` for `"epsilon_greedy"`; default `0.1`.
     /// Refused when `policy` is `"linucb"` or `"lints"`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub epsilon: Option<f64>,
-    /// Per-arm ridge prior `ridge > 0`; default `1.0`.
+    /// Per-arm ridge prior in pseudo-rows of information (`ridge > 0`); default `1.0`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ridge: Option<f64>,
     /// Philox4x64-10 draw stream seed; default `0`.
@@ -98,12 +151,26 @@ pub(super) fn validate_bandit(spec: &Spec, b: &BanditSpec, no: &mut rheon_core::
                 ));
             }
         }
-        Ok(rheon_core::BanditPolicy::Linucb | rheon_core::BanditPolicy::Lints) => {
+        Ok(rheon_core::BanditPolicy::Lints) => {
             if b.epsilon.is_some() {
-                let p = b.policy.as_deref().unwrap_or("linucb");
                 no.refuse(format!(
-                    "spec {name:?}: epsilon does not apply to policy={p:?}, which explores using \
-                     alpha. Leave epsilon out, or use policy=\"epsilon_greedy\"."
+                    "spec {name:?}: epsilon does not apply to policy=\"lints\", which explores \
+                     using alpha. Leave epsilon out, or use policy=\"epsilon_greedy\"."
+                ));
+            }
+            if matches!(b.alpha, Some(AlphaPin::Auto)) {
+                no.refuse(format!(
+                    "spec {name:?}: alpha=\"auto\" applies only to policy=\"linucb\", not \
+                     policy=\"lints\". Set alpha to a non-negative finite number, or leave it out \
+                     for the default 1."
+                ));
+            }
+        }
+        Ok(rheon_core::BanditPolicy::Linucb) => {
+            if b.epsilon.is_some() {
+                no.refuse(format!(
+                    "spec {name:?}: epsilon does not apply to policy=\"linucb\", which explores \
+                     using alpha. Leave epsilon out, or use policy=\"epsilon_greedy\"."
                 ));
             }
         }
@@ -141,16 +208,29 @@ pub fn bandit_cfg(
         ));
     };
     let policy = policy_of(b.policy.as_deref())?;
+    let scale_free = spec.bandit_scale_free();
+    let resolved_alpha = b.alpha.or_else(|| spec.pins().and_then(|p| p.alpha));
+    let (alpha, alpha_auto) = match policy {
+        rheon_core::BanditPolicy::EpsilonGreedy => (1.0, false),
+        rheon_core::BanditPolicy::Lints => match resolved_alpha {
+            Some(AlphaPin::Fixed(n)) => (n.0, false),
+            Some(AlphaPin::Auto) => (0.0, true),
+            None => (1.0, false),
+        },
+        rheon_core::BanditPolicy::Linucb => match resolved_alpha {
+            Some(AlphaPin::Fixed(n)) => (n.0, false),
+            Some(AlphaPin::Auto) => (0.0, true),
+            None if scale_free => (0.0, true),
+            None => (1.0, false),
+        },
+    };
     let cfg = rheon_core::BanditCfg {
         n_features: spec.k(),
         n_arms: b.arms.len(),
         fit_intercept: spec.fit_intercept,
         decay,
         policy,
-        alpha: b
-            .alpha
-            .or_else(|| spec.pinned_num(|p| p.alpha))
-            .unwrap_or(1.0),
+        alpha,
         epsilon: b.epsilon.unwrap_or(0.1),
         ridge: b.ridge.unwrap_or(1.0),
         min_weight: spec.min_periods_or_default(),
@@ -158,6 +238,8 @@ pub fn bandit_cfg(
         group_hash,
         slot,
         max_state_bytes: spec.model_state_cap(),
+        alpha_auto,
+        scale_free,
     };
     cfg.validate()?;
     Ok(cfg)

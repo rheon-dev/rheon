@@ -53,7 +53,7 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
     if regenerating() {
         return;
     }
-    const FORMS: [(&str, &[&str]); 418] = [
+    const FORMS: [(&str, &[&str]); 422] = [
         // `pca`'s fourth moments along its directions, the kurtosis its gap
         // test is scaled by (PLAN 584 M19-6).
         ("pca", &["model", "StreamPca", "fourth"]),
@@ -1031,7 +1031,8 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
             "amf_regressor_absolute",
             &["model", "AmfRegressor", "cfg", "max_nodes"],
         ),
-        // `bandit`: per-arm decayed data information and right-hand side.
+        // `bandit`: per-arm decayed data information and right-hand side, and
+        // schema-74 scale-free pooled context/reward/noise state.
         ("bandit", &["model", "Bandit", "arms", "0", "d_info"]),
         ("bandit", &["model", "Bandit", "arms", "0", "d_rhs"]),
         ("bandit_lints", &["model", "Bandit", "arms", "1", "d_rhs"]),
@@ -1039,6 +1040,19 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
             "bandit_eps_greedy",
             &["model", "Bandit", "arms", "2", "d_info"],
         ),
+        (
+            "bandit_scale_free",
+            &["model", "Bandit", "equi", "ctx", "c"],
+        ),
+        (
+            "bandit_scale_free",
+            &["model", "Bandit", "equi", "reward_mean"],
+        ),
+        (
+            "bandit_scale_free",
+            &["model", "Bandit", "equi", "sigma_var"],
+        ),
+        ("bandit_scale_free", &["model", "Bandit", "equi", "arm_w"]),
         // `half_space_trees`: latest and reference tumbling mass arrays.
         ("half_space_trees", &["model", "HalfSpaceTrees", "l"]),
         ("half_space_trees", &["model", "HalfSpaceTrees", "r"]),
@@ -1817,6 +1831,27 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
         let v = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
         let got = at(&v, &["model", variant, "cap_warned"]).and_then(rmpv::Value::as_bool);
         assert_eq!(got, want, "{name}: its cap_warned latch");
+    }
+    // Bandit scale-free / alpha_auto flags: persisted (`true`) on schema-74
+    // scale-free states, omitted (`None`) on legacy states.
+    for (name, want_sf, want_auto) in [
+        ("bandit_scale_free", Some(true), Some(true)),
+        ("bandit", None, None),
+        ("bandit_lints", None, None),
+        ("bandit_eps_greedy", None, None),
+    ] {
+        let f = frozen::ALL.iter().find(|f| f.name == name).expect(name);
+        let v = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
+        assert_eq!(
+            at(&v, &["model", "Bandit", "cfg", "scale_free"]).and_then(rmpv::Value::as_bool),
+            want_sf,
+            "{name}: scale_free flag"
+        );
+        assert_eq!(
+            at(&v, &["model", "Bandit", "cfg", "alpha_auto"]).and_then(rmpv::Value::as_bool),
+            want_auto,
+            "{name}: alpha_auto flag"
+        );
     }
     for (name, path) in FORMS {
         let f = frozen::ALL

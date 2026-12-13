@@ -997,7 +997,8 @@
     stream.specification_half_life = "inf"
     stream.tails_half_life = "inf"
   bandit(arm='arm', arms=['a', 'b'], features=['x0'], half_life=50.0, reward='y'):
-    model.alpha = 1.0
+    model.alpha = 0.0
+    model.alpha_auto = true
     model.decay.Halflife = 50.0
     model.epsilon = 0.1
     model.fit_intercept = true
@@ -1007,6 +1008,7 @@
     model.n_features = 1
     model.policy = "linucb"
     model.ridge = 1.0
+    model.scale_free = true
     model.seed = 0
     model.slot = 16520866656637732840
     stream.breaks_half_life = 50.0
@@ -2407,8 +2409,10 @@
     model.emit_se = true
     model.window_rows = 50
   bandit(arm='arm', arms=['a', 'b'], features=['x0'], half_life=50.0, policy='lints', reward='y'), the lines that differ from bandit's:
+    model.alpha = 1.0
     model.policy = "lints"
   bandit(arm='arm', arms=['a', 'b'], features=['x0'], half_life=50.0, policy='epsilon_greedy', reward='y'), the lines that differ from bandit's:
+    model.alpha = 1.0
     model.policy = "epsilon_greedy"
   random_cut_forest(features=['x0'], shingle_size=4), the lines that differ from random_cut_forest's:
     model.shingle_size = 4
@@ -4480,6 +4484,7 @@
   sgd.loss: epsilon_insensitive, huber, logistic, poisson, quantile, squared
   sgd.schedule: adagrad, constant, inv_scaling, optimal
   bandit.policy: epsilon_greedy, lints, linucb
+  bandit.alpha: auto
   rp.ops.ewm_mean.closed: both, left, none, right
   rp.ops.ewm_mean.partial: drop, keep, null
   rp.ops.ewm_quantile.closed: both, left, none, right

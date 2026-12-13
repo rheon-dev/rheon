@@ -64,6 +64,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use super::bandit::AlphaPin;
 use super::warmup_rules::{AverageEtaPin, SelectionMemory};
 use super::{
     ConformalRate, DriftKind, DriftOptions, FloatOrList, ModelKind, Num, RangeOption, Spec,
@@ -284,7 +285,12 @@ pub struct Pinned {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reg_covar: Option<Num>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub alpha: Option<Num>,
+    pub alpha: Option<AlphaPin>,
+    /// `bandit`'s prior and width scale: `"standardized"` (pooled standardized
+    /// context prior, pooled reward-mean centring, and `sigma_hat`-scaled
+    /// width); 2.1.0 read `"absolute"`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bandit_scale: Option<String>,
     /// `half_space_trees`' range of each feature `limits` leaves out:
     /// `"learned"` in schema 74; `[0.0, 1.0]` in 2.1.0.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -341,6 +347,7 @@ pub const PINNED_KEYS: [&str; 33] = [
     "gamma",
     "reg_covar",
     "alpha",
+    "bandit_scale",
     "limits",
     "split_test",
     "mean_precision_prior",
@@ -447,6 +454,7 @@ macro_rules! plain_keys {
         $m!(gamma, ex_gamma, put_gamma, d_gamma);
         $m!(reg_covar, ex_reg_covar, put_reg_covar, d_reg_covar);
         $m!(alpha, ex_alpha, put_alpha, d_alpha);
+        $m!(bandit_scale, ex_none, put_none, d_bandit_scale);
         $m!(split_test, ex_none, put_none, d_split_test);
         $m!(
             mean_precision_prior,
@@ -1054,16 +1062,16 @@ impl Spec {
         }
     }
 
-    fn ex_alpha(&self) -> Option<Num> {
+    fn ex_alpha(&self) -> Option<AlphaPin> {
         match &self.model {
-            ModelKind::Bandit(b) => b.alpha.map(Num),
+            ModelKind::Bandit(b) => b.alpha,
             _ => None,
         }
     }
 
-    fn put_alpha(&mut self, v: Num) {
+    fn put_alpha(&mut self, v: AlphaPin) {
         if let ModelKind::Bandit(b) = &mut self.model {
-            b.alpha = Some(v.0);
+            b.alpha = Some(v);
         }
     }
 
@@ -1429,14 +1437,32 @@ impl Spec {
     }
 
     /// The UCB and Thompson policies' exploration; epsilon-greedy takes
-    /// none.
-    fn d_alpha(&self, era: Era) -> Option<Num> {
+    /// none. `linucb` defaults to `"auto"` (`sqrt(2 ln(1 + W))`) in the
+    /// current era and `1.0` in 2.1.0; `lints` defaults to `1.0` in both.
+    fn d_alpha(&self, era: Era) -> Option<AlphaPin> {
         match &self.model {
-            ModelKind::Bandit(b) if !super::is_epsilon_greedy(b) => {
-                Some(Num(era.num("alpha", 1.0)))
+            ModelKind::Bandit(b) if super::is_epsilon_greedy(b) => None,
+            ModelKind::Bandit(b) if b.policy.as_deref() == Some("lints") => {
+                Some(AlphaPin::Fixed(Num(era.num("alpha", 1.0))))
             }
+            ModelKind::Bandit(_) => Some(match era {
+                Era::Current => AlphaPin::Auto,
+                Era::Released => AlphaPin::Fixed(Num(1.0)),
+            }),
             _ => None,
         }
+    }
+
+    /// `bandit`'s prior and width scale: `"standardized"` now, `"absolute"`
+    /// in 2.1.0.
+    fn d_bandit_scale(&self, era: Era) -> Option<String> {
+        matches!(self.model, ModelKind::Bandit(_)).then(|| {
+            match era {
+                Era::Current => "standardized",
+                Era::Released => "absolute",
+            }
+            .into()
+        })
     }
 
     fn d_limits(&self, era: Era) -> Option<BTreeMap<String, LimitPin>> {
@@ -1620,9 +1646,15 @@ impl Spec {
         given.unwrap_or_else(|| self.resolved_ridge().0[0])
     }
 
+    /// Whether a `bandit` spec runs the schema-74 standardized prior,
+    /// reward-centred intercept, and `sigma_hat`-scaled width (`true`) or
+    /// 2.1.0's legacy absolute ridge and unscaled width (`false`).
+    pub(crate) fn bandit_scale_free(&self) -> bool {
+        self.pins().and_then(|p| p.bandit_scale.as_deref()) != Some("absolute")
+    }
+
     /// A pinned model default, by its reader: `ftrl`'s `l2`, `krls`'s
-    /// `gamma`, `gmm`'s `reg_covar`, the bandit's `alpha` and `bocpd`'s
-    /// `mean_precision_prior`.
+    /// `gamma`, `gmm`'s `reg_covar`, and `bocpd`'s `mean_precision_prior`.
     pub(crate) fn pinned_num(&self, read: impl Fn(&Pinned) -> Option<Num>) -> Option<f64> {
         self.pins().and_then(read).map(|n| n.0)
     }
@@ -1757,7 +1789,9 @@ mod tests {
     }
 
     /// The defaults that have moved since 2.1.0:
+    /// - `alpha`: `linucb` from fixed `1.0` to `"auto"` (`sqrt(2 ln(1 + W))`) (review 1211, TREE-02);
     /// - `average_eta`: from `1.0` to `"auto"` (`R / 2`) on score-ranked grids (review 1211, STR-02);
+    /// - `bandit_scale`: from `"absolute"` (absolute ridge, zero reward centre, unscaled width) to `"standardized"` (standardized context prior, pooled reward-mean centring, `sigma_hat`-scaled width) (review 1211, CEN-01/TREE-02);
     /// - `drift_options`: Page-Hinkley `cap` from `"inf"` to `4.0` (REG-02), KSWIN `alpha` from `0.005` to `1e-4` (REG-03);
     /// - `drift_threshold`: Page-Hinkley from `20.0` to `8.0` (REG-02), CUSUM from `5.0` to Siegmund `1e-4` (~`8.05`, REG-03);
     /// - `error_inflation_form`: from `"in_sample"` to `"bound"` (review 1211, EWR-01);
@@ -1769,8 +1803,10 @@ mod tests {
     /// - `ridge`: from absolute `1e-6` to variance-relative `{"relative": 1e-6}` on unstandardized mean-scale `ewridge`, `huber`, and `quantile` (review 1211, EWR-02/GLM-02);
     /// - `selection_half_life`: from `"own"` to the grid's geometric-mean half-life (review 1211, STR-01);
     /// - `shrinkage_target`: `ew_cov` and `ew_class` default from `"identity"` to `"diagonal"` (review 1211, COV-01).
-    const MOVED: [&str; 15] = [
+    const MOVED: [&str; 17] = [
+        "alpha",
         "average_eta",
+        "bandit_scale",
         "drift_options",
         "drift_threshold",
         "error_inflation_form",
@@ -1796,7 +1832,7 @@ e: {"average_eta":1.0,"drift_options":{"beta":0.9,"warm_start":30},"error_inflat
 f: {"drift_delta":0.5,"drift_threshold":5.0,"l2":1.0,"max_error_inflation":"inf","min_settled_frac":0.0,"standardize":false}
 g: {"gamma":0.3333333333333333,"max_error_inflation":"inf","min_settled_frac":0.0}
 h: {"drift_options":{"drift_sigmas":3.0,"warm_start":30},"max_error_inflation":"inf","min_settled_frac":0.0,"reg_covar":1e-6}
-i: {"alpha":1.0,"max_error_inflation":"inf","min_settled_frac":0.0}
+i: {"alpha":1.0,"bandit_scale":"absolute","max_error_inflation":"inf","min_settled_frac":0.0}
 j: {"limits":{"x1":[0.0,1.0]},"max_error_inflation":"inf","min_settled_frac":0.0}
 k: {"max_error_inflation":"inf","mean_precision_prior":1.0,"min_settled_frac":0.0,"prior_level":"fixed"}
 l: {"max_error_inflation":"inf","min_settled_frac":0.0,"split_test":"hoeffding"}
@@ -1834,7 +1870,8 @@ p: {"max_error_inflation":"inf","measures":["mi"],"min_settled_frac":0.0}
             measures: Some(Vec::new()),
             gamma: Some(Num(1.0)),
             reg_covar: Some(Num(1.0)),
-            alpha: Some(Num(1.0)),
+            alpha: Some(AlphaPin::Auto),
+            bandit_scale: Some(String::new()),
             limits: Some(BTreeMap::new()),
             split_test: Some(String::new()),
             mean_precision_prior: Some(Num(1.0)),

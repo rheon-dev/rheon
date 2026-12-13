@@ -22,7 +22,7 @@ def bandit(
     arms: list[str],
     reward: str,
     policy: Literal["linucb", "lints", "epsilon_greedy"] = "linucb",
-    alpha: float | None = None,
+    alpha: float | Literal["auto"] | None = None,
     epsilon: float | None = None,
     ridge: float = 1.0,
     seed: int | None = None,
@@ -33,10 +33,13 @@ def bandit(
     Use it to recommend an arm from context features and evaluate linear
     bandit policies online over logged bandit feedback: LinUCB
     (``policy="linucb"``), linear Thompson sampling (``policy="lints"``), or
-    linear epsilon-greedy (``policy="epsilon_greedy"``). Each arm keeps its own
-    exponentially weighted ridge regression whose data decays and whose ridge
-    prior does not, so an arm that stops being logged returns to the prior.
-    Every row's recommendation is read strictly before the row is learned.
+    linear epsilon-greedy (``policy="epsilon_greedy"``). Each arm keeps an
+    exponentially weighted ridge regression with an undecayed prior in pooled
+    standardized context coordinates (centered on the pooled running mean
+    reward when ``fit_intercept=True``) and ``sigma_hat``-scaled exploration
+    widths, making arm choices equivariant to reward scale, reward level, and
+    per-feature scaling or shifting. Every row's recommendation is read
+    strictly before the row is learned.
 
     .. rubric:: Parameters
 
@@ -71,38 +74,48 @@ def bandit(
            * - ``policy``
              - selection rule
            * - ``"linucb"`` (default)
-             - upper confidence bound ``x' theta_a + alpha * sqrt(x' A_a^-1 x)``;
+             - upper confidence bound
+               ``m_r + u' theta_a + alpha * sigma_hat * sqrt(u' A_a^-1 u)``;
                deterministic given the state
            * - ``"lints"``
              - linear Thompson sampling drawing ``theta_tilde_a ~ N(theta_a,
-               alpha^2 A_a^-1)`` from the counter-based Philox draw stream
-               and choosing ``argmax_a x' theta_tilde_a``
+               (alpha * sigma_hat)^2 A_a^-1)`` from the counter-based Philox
+               draw stream and choosing ``argmax_a (m_r + u' theta_tilde_a)``
            * - ``"epsilon_greedy"``
              - chooses a uniformly random arm with probability ``epsilon``
-               and the greedy arm ``argmax_a x' theta_a`` with probability
-               ``1 - epsilon``; emits the exact selection probability in
-               ``p_arm``
+               and the greedy arm ``argmax_a (m_r + u' theta_a)`` with
+               probability ``1 - epsilon``; emits the exact selection
+               probability in ``p_arm``
     ``alpha``
-        Exploration multiplier (at least 0) for ``"linucb"`` and ``"lints"``.
-        Default ``1.0`` for those policies; ``0.0`` recovers pure greedy
-        scoring. Refused under ``policy="epsilon_greedy"``.
+        Exploration scale in units of posterior standard deviations (a
+        non-negative finite number, or ``"auto"`` for ``"linucb"``).
+        Defaults to ``"auto"`` for ``"linucb"``, which computes
+        ``sqrt(2 * ln(1 + W))`` from the total decayed learned weight ``W``
+        across all arms; under a finite ``half_life``, a fixed ``alpha=2.0``
+        is a reasonable setting for a steady exploration width rather than one
+        that tracks ``W``. Defaults to ``1.0`` for ``"lints"``
+        (exact posterior sampling; ``"auto"`` is refused under ``"lints"``).
+        ``0.0`` recovers pure greedy scoring. Refused under
+        ``policy="epsilon_greedy"``.
     ``epsilon``
         Uniform exploration probability in ``[0, 1]`` for
         ``policy="epsilon_greedy"``. Default ``0.1``. Refused under
         ``policy="linucb"`` and ``policy="lints"``.
     ``ridge``
-        Per-arm ridge prior precision ``ridge > 0``: ``A_a = ridge * I`` before
-        any data, never decayed. Default ``1.0``.
+        Per-arm ridge prior precision in pseudo-rows of information
+        (``ridge > 0``), applied in standardized context coordinates
+        (``A_a = ridge * I + D_a``) and never decayed. Default ``1.0``.
     ``seed``
         Non-negative integer seed for the counter-based Philox4x64-10 draw
         stream used by ``"lints"`` and ``"epsilon_greedy"``. Default ``None``, which is 0, so a run
         draws the same stream every time.
     ``max_state_bytes``
         The most bytes a group may hold, at most the bank's
-        ``max_total_bytes``: per arm the data's information matrix, right-hand
-        side and decay, and the Cholesky factor read from them, all fixed by
-        the number of arms and features. Default 256 KiB (``262_144``). Checked
-        when the spec is built.
+        ``max_total_bytes``: per arm the data's centered information matrix,
+        right-hand side and decay, the pooled context, reward and noise
+        moments, and each arm's Cholesky factor, all fixed by the number of
+        arms and features. Default 256 KiB (``262_144``). Checked when the
+        spec is built.
 
     .. rubric:: Output
 
@@ -137,10 +150,12 @@ def bandit(
     ``withheld_reason``
         Why the row's fields were withheld, null where they were not.
     ``coef``
-        Per-arm linear coefficients after the row is learned, flattened in
-        ``arms`` order, each holding ``[intercept] + features`` (or
-        ``features`` when ``fit_intercept=False``). :func:`coef_index` maps
-        each position to ``(arm, term)``.
+        Per-arm linear coefficients in raw feature coordinates after the row
+        is learned, flattened in ``arms`` order, each holding
+        ``[intercept] + features`` (or ``features`` when
+        ``fit_intercept=False``). Features with no observed spread yet carry
+        slope ``0.0``. :func:`coef_index` maps each position to
+        ``(arm, term)``.
 
     .. rubric:: Raises
 
@@ -150,9 +165,11 @@ def bandit(
 
     - fewer than two ``arms``, a duplicate arm, or an empty arm name;
     - a ``policy`` other than ``"linucb"``, ``"lints"`` or ``"epsilon_greedy"``;
-    - ``alpha`` given with ``policy="epsilon_greedy"``, or ``epsilon`` given with
-      ``policy="linucb"`` or ``"lints"``;
-    - ``alpha < 0``, ``epsilon`` outside ``[0, 1]``, or ``ridge <= 0``;
+    - ``alpha`` given with ``policy="epsilon_greedy"``, ``alpha="auto"`` given
+      with ``policy="lints"``, or ``epsilon`` given with ``policy="linucb"``
+      or ``"lints"``;
+    - ``alpha < 0``, a non-finite or unrecognized ``alpha``, ``epsilon``
+      outside ``[0, 1]``, or ``ridge <= 0``;
     - ``reward`` or ``arm`` also listed in ``features``, or equal to each
       other;
     - a list-valued ``min_weight``, ``emit_target_weight=True``, or a
@@ -161,31 +178,45 @@ def bandit(
 
     .. rubric:: The update
 
-    Each arm ``a`` keeps its data's information ``D_a`` and right-hand side
-    ``d_a``, decayed, apart from its ridge prior, and ``g_a``, the decay since
-    the arm was last logged. With ``z = [1, x]`` (when ``fit_intercept=True``)
-    and decay ``λ`` from ``half_life`` or ``lam``:
+    The model tracks pooled exponentially decayed context moments ``(m, v)``
+    (or raw second moments ``raw`` when ``fit_intercept=False``), pooled mean
+    reward ``m_r`` (``0`` when ``fit_intercept=False``), and pooled
+    recursive-residual variance ``sigma_hat^2`` across all logged arms, read
+    strictly before each row. Active coordinates are those with positive
+    spread (``v_j > 0``, or ``raw_j > 0`` without an intercept); constant
+    features take no prior and no slope until they vary. With standardized
+    context ``u = [1, (x_j - m_j) / sqrt(v_j)]`` over active coordinates (or
+    ``[x_j / sqrt(raw_j)]`` without an intercept), undecayed prior
+    ``ridge * I`` in standardized coordinates (equivalently
+    ``A_0 = ridge * [[1, m'], [m, m m' + diag(v)]]`` in raw coordinates),
+    decay ``λ`` from ``half_life`` or ``lam``, and per-arm decayed data
+    moments ``(D_a, d_a)`` centered on ``m_r``:
 
     .. code-block:: text
 
-        A_a = ridge I + g_a D_a,       theta_a = A_a^-1 (g_a d_a)
-        width_a = sqrt(z' A_a^-1 z)                 (at most ||z|| / sqrt(ridge))
-        LinUCB:          score_a = z' theta_a + alpha * width_a
-        LinTS:           score_a = z' theta_tilde_a,  theta_tilde_a ~ N(theta_a, alpha^2 A_a^-1)
-        epsilon_greedy:  score_a = z' theta_a
+        A_a = ridge I + D_a,           theta_a = A_a^-1 d_a
+        width_a = sigma_hat * sqrt(u' A_a^-1 u)
+        LinUCB:          score_a = m_r + u' theta_a + alpha * width_a
+        LinTS:           score_a = m_r + u' theta_tilde_a,
+                         theta_tilde_a ~ N(theta_a, (alpha * sigma_hat)^2 A_a^-1)
+        epsilon_greedy:  score_a = m_r + u' theta_a
 
-    A row is read at ``g_a`` decayed over its own step, so a clock gap widens
-    that row's exploration. Then, on every row, ``g_a <- λ g_a`` for every
-    arm, and on a row of weight ``w > 0`` with non-null
-    ``(reward, arm) = (r, a*)``:
+    Before ``sigma_hat`` is positive (or while no feature has spread when
+    ``fit_intercept=False``), exploratory policies (``"linucb"`` with
+    ``alpha > 0`` and ``"lints"``) pull arms in turn, picking the arm with the
+    least decayed learned weight first. After scoring a row of positive weight
+    ``w > 0`` with logged ``(arm, reward) = (a*, r)``, the model updates the
+    pooled recursive-residual variance with
+    ``e^2 / (1 + u' A_{a*}^-1 u)`` (skipping the first learned row when
+    ``fit_intercept=True`` so shifting all rewards by a constant never alters
+    ``sigma_hat``), folds ``(x, r)`` into the pooled moments and into arm
+    ``a*``'s decayed sums, and decays unpulled arms.
 
-    .. code-block:: text
-
-        D_a* <- g_a* D_a* + w z z',   d_a* <- g_a* d_a* + w r z,   g_a* <- 1
-        weight_sum <- λ weight_sum + w
-
-    An arm no longer logged loses its data at the decay's pace and reads, in
-    the limit, as a fresh arm: mean 0 and width ``||z|| / sqrt(ridge)``.
+    An arm no longer logged loses its data at the decay's pace and returns, in
+    the limit, to an average arm: posterior mean ``m_r`` (``0`` without an
+    intercept) and full prior width ``sigma_hat * ||u|| / sqrt(ridge)``, so
+    discounted LinUCB and LinTS revisit abandoned arms instead of locking
+    them out.
 
     .. rubric:: Example
 

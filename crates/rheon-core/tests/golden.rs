@@ -3311,6 +3311,8 @@ fn bandit_signature(policy: BanditPolicy) -> Vec<f64> {
         group_hash: 0,
         slot: 0,
         max_state_bytes: None,
+        alpha_auto: false,
+        scale_free: false,
     })
     .unwrap();
     let mut got = Vec::new();

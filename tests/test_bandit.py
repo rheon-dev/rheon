@@ -4,20 +4,25 @@ What is held, and why:
 
 - **LinUCB and epsilon-greedy linear expectations against ``mabwiser``** at
   ``half_life=float("inf")`` (both with and without an intercept): exact per-arm
-  scores to round-off (``<= 1e-12``) and identical greedy arm choices.
+  scores to round-off (``<= 1e-12``) under the pooled-standardized context
+  prior, pooled reward-mean centring, and ``sigma_hat``-scaled exploration
+  bonus, and identical greedy arm choices.
 - **Exact epsilon-greedy choice probabilities** (``1 - epsilon + epsilon / K``
   on the greedy arm, ``epsilon / K`` otherwise) and empirical exploration rate.
 - **LinTS posterior moments**: across 400 independent Philox seeds at a fixed
-  learned state, the sampled arm scores recover the exact ridge posterior mean
-  ``z' beta_a`` and variance ``alpha^2 z' A_a^-1 z``.
+  learned state, the sampled arm scores recover the exact standardized ridge
+  posterior mean ``m_r + u' beta_a`` and variance
+  ``(alpha * sigma_hat)^2 u' A_a^-1 u``.
 - **Philox4x64-10 draw stream guarantees**: ``predict == step`` to the bit for
   all three policies, zero-weight rows leave state byte-identical and draw
   with the next row of weight, every other decision draws afresh (a
   ``predict`` batch, a run of rows with no reward), chunk and save/restore
   invariance, and distinct draws across seeds, groups and spec names.
-- **Decay and weights against the explicit inverse**: ``A_a = ridge I +
-  sum lam^(t-s) w z z'`` with the prior never decayed, by numpy; an arm that
-  stops being logged returns to its prior.
+- **Decay and weights against the explicit inverse**: standardized
+  ``A_a = ridge I + sum lam^(t-s) w u_s u_s'`` with undecayed prior, pooled
+  reward centring ``m_r``, and pooled recursive-residual ``sigma_hat``, by
+  numpy; an arm that stops being logged returns to an average arm (``m_r``)
+  with full prior width so exploration revisits it.
 - **Bank contract**: learning convergence, exponential decay forgetting,
   ``predict`` without logged ``action``/``reward``, null reward/action handling,
   ``embargo``, ``coef`` / ``coef_index`` (``arm`` and ``term``), ``describe``,
@@ -91,31 +96,86 @@ def _mabwiser_scores(
     ridge: float = 1.0,
     fit_intercept: bool = True,
 ) -> dict[str, np.ndarray]:
-    """Row-by-row out-of-sample per-arm scores from ``mabwiser.mab.MAB``."""
+    """Row-by-row out-of-sample per-arm scores from ``mabwiser.mab.MAB``
+    fed the pooled-standardized context, pooled-centred reward (with
+    intercept), and ``alpha * sigma_hat`` exploration scale."""
     X = np.column_stack([df[f].to_numpy() for f in features])
-    Z = np.column_stack([np.ones(len(df)), X]) if fit_intercept else X
-    lp = (
-        LearningPolicy.LinUCB(alpha=alpha, l2_lambda=ridge)
-        if policy == "linucb"
-        else LearningPolicy.LinGreedy(epsilon=0.0, l2_lambda=ridge)
-    )
-    mab = MAB(arms=arms, learning_policy=lp, seed=0)
-    # Initialize per-arm models before row 0 so predict_expectations works
-    # out-of-sample from the very first row.
-    mab._imp.num_features = Z.shape[1]
-    for arm in arms:
-        mab._imp.arm_to_model[arm].init(num_features=Z.shape[1])
-    mab._is_initial_fit = True
-
-    scores = {arm: np.empty(len(df), dtype=float) for arm in arms}
     logged_arms = df["action"].to_list()
     rewards = df["r"].to_numpy()
-    for i in range(len(df)):
-        ctx = Z[i : i + 1]
-        exp = mab.predict_expectations(ctx)
+    n = len(df)
+    scores = {arm: np.zeros(n, dtype=float) for arm in arms}
+    s2_sum = 0.0
+    s2_n = 0
+    for i in range(n):
+        if i == 0:
+            if not fit_intercept:
+                s2_sum += float(rewards[0]) ** 2
+                s2_n += 1
+            continue
+        Xh = X[:i]
+        rh = rewards[:i]
+        ah = logged_arms[:i]
+        if fit_intercept:
+            m = Xh.mean(axis=0)
+            v = ((Xh - m) ** 2).mean(axis=0)
+            active = np.flatnonzero(v > 0.0)
+            s = np.sqrt(v[active])
+            Uh = (
+                np.column_stack([np.ones(i), (Xh[:, active] - m[active]) / s])
+                if active.size
+                else np.ones((i, 1))
+            )
+            ut = (
+                np.concatenate([[1.0], (X[i, active] - m[active]) / s])
+                if active.size
+                else np.ones(1)
+            )
+            mr = float(rh.mean())
+            yh = rh - mr
+        else:
+            raw = (Xh**2).mean(axis=0)
+            active = np.flatnonzero(raw > 0.0)
+            if not active.size:
+                s2_sum += float(rewards[i]) ** 2
+                s2_n += 1
+                continue
+            s = np.sqrt(raw[active])
+            Uh = Xh[:, active] / s
+            ut = X[i, active] / s
+            mr = 0.0
+            yh = rh
+
+        sigma = math.sqrt(s2_sum / s2_n) if s2_n > 0 else 0.0
+        eff_alpha = alpha * sigma if policy == "linucb" else 0.0
+        lp = (
+            LearningPolicy.LinUCB(alpha=eff_alpha, l2_lambda=ridge)
+            if policy == "linucb"
+            else LearningPolicy.LinGreedy(epsilon=0.0, l2_lambda=ridge)
+        )
+        mab = MAB(arms=arms, learning_policy=lp, seed=0)
+        d = Uh.shape[1]
+        mab._imp.num_features = d
         for arm in arms:
-            scores[arm][i] = float(exp[arm])
-        mab.partial_fit(decisions=[logged_arms[i]], rewards=[rewards[i]], contexts=ctx)
+            mab._imp.arm_to_model[arm].init(num_features=d)
+        mab._is_initial_fit = True
+        mab.partial_fit(decisions=ah, rewards=yh, contexts=Uh)
+        exp = mab.predict_expectations(ut.reshape(1, -1))
+        for arm in arms:
+            scores[arm][i] = float(exp[arm]) + mr
+
+        la = logged_arms[i]
+        arm_model = mab._imp.arm_to_model[la]
+        mean_la = float(ut @ arm_model.beta) + mr
+        # At ridge != 1.0 on an unseen arm, mabwiser's init sets A_inv = ridge*I
+        # instead of (1/ridge)*I; read exact prior leverage for sigma_hat.
+        h_la = (
+            float((ut @ ut) / ridge)
+            if (la not in ah and ridge != 1.0)
+            else float(ut @ (arm_model.A_inv @ ut))
+        )
+        e = float(rewards[i]) - mean_la
+        s2_sum += (e * e) / (1.0 + h_la)
+        s2_n += 1
     return scores
 
 
@@ -149,12 +209,17 @@ class TestAgainstMabwiser:
         for a in ARMS:
             diff = np.max(np.abs(out[f"score_{a}"].to_numpy() - ref[a]))
             assert diff <= 1e-12, (fit_intercept, alpha, a, diff)
-        # Chosen arm matches argmax of per-arm scores (ties pick lowest arm).
+        # Chosen arm achieves the maximum score on every row; once scores are
+        # strictly distinct it matches argmax uniquely, and while tied before
+        # sigma_hat is identified (alpha > 0) it pulls the least-seen arm.
         score_mat = np.column_stack([out[f"score_{a}"].to_numpy() for a in ARMS])
-        want_idx = np.argmax(score_mat, axis=1)
-        want_arm = [ARMS[i] for i in want_idx]
-        assert out["arm"].to_list() == want_arm
-        assert np.allclose(out["score"].to_numpy(), score_mat[np.arange(len(df)), want_idx], atol=0)
+        chosen_idx = [ARMS.index(a) for a in out["arm"].to_list()]
+        chosen_scores = score_mat[np.arange(len(df)), chosen_idx]
+        max_scores = score_mat.max(axis=1)
+        assert np.allclose(out["score"].to_numpy(), chosen_scores, atol=0)
+        assert np.allclose(chosen_scores, max_scores, atol=0)
+        if alpha == 0.0:
+            assert chosen_idx == np.argmax(score_mat, axis=1).tolist()
 
     def test_linucb_l2_matches_mabwiser_after_every_arm_seen(self) -> None:
         """At ``ridge != 1.0``, mabwiser's ``_RidgeRegression.init`` sets
@@ -395,30 +460,66 @@ class TestPoliciesAndPhilox:
 
     def test_lints_posterior_mean_and_variance_match_ridge_posterior(self) -> None:
         """Over 400 independent Philox seeds at a fixed learned state, LinTS
-        draws have mean ``z' beta_a`` and variance ``alpha^2 * z' A_a^-1 z``."""
+        draws have mean ``m_r + u' beta_a`` and variance
+        ``(alpha * sigma_hat)^2 * u' A_a^-1 u``."""
         df = _frame(90, seed=8)
         alpha = 1.3
         ridge = 1.5
         query = df.slice(89, 1).drop("action", "r")
         train = df.slice(0, 89)
 
-        # Exact ridge posterior at `train` via numpy.
+        # Exact standardized ridge posterior and pooled recursive-residual
+        # sigma_hat at `train` via numpy.
         X = np.column_stack([train[f].to_numpy() for f in ("x0", "x1", "x2")])
-        Z = np.column_stack([np.ones(len(train)), X])
-        z_q = np.array([1.0, query["x0"][0], query["x1"][0], query["x2"][0]])
+        x_q = np.array([query["x0"][0], query["x1"][0], query["x2"][0]])
         arm_arr = np.array(train["action"].to_list())
         r_arr = train["r"].to_numpy()
+
+        # Replicate pooled recursive-residual sigma_hat over rows 0..88.
+        s2_sum = 0.0
+        s2_n = 0
+        for i in range(1, len(train)):
+            Xh = X[:i]
+            m = Xh.mean(axis=0)
+            v = ((Xh - m) ** 2).mean(axis=0)
+            act = np.flatnonzero(v > 0.0)
+            s = np.sqrt(v[act])
+            Uh = (
+                np.column_stack([np.ones(i), (Xh[:, act] - m[act]) / s])
+                if act.size
+                else np.ones((i, 1))
+            )
+            ut = np.concatenate([[1.0], (X[i, act] - m[act]) / s]) if act.size else np.ones(1)
+            mr = float(r_arr[:i].mean())
+            la = arm_arr[i]
+            mask = arm_arr[:i] == la
+            Ua = Uh[mask]
+            ya = r_arr[:i][mask] - mr
+            A = ridge * np.eye(Uh.shape[1]) + Ua.T @ Ua
+            beta = np.linalg.solve(A, Ua.T @ ya)
+            mean_la = mr + float(ut @ beta)
+            h_la = float(ut @ np.linalg.solve(A, ut))
+            e = float(r_arr[i]) - mean_la
+            s2_sum += (e * e) / (1.0 + h_la)
+            s2_n += 1
+        sigma_hat = math.sqrt(s2_sum / s2_n)
+
+        m = X.mean(axis=0)
+        s = np.sqrt(((X - m) ** 2).mean(axis=0))
+        U = np.column_stack([np.ones(len(train)), (X - m) / s])
+        u_q = np.concatenate([[1.0], (x_q - m) / s])
+        mr = float(r_arr.mean())
 
         exact_mean = {}
         exact_var = {}
         for a in ARMS:
             mask = arm_arr == a
-            Za, ra = Z[mask], r_arr[mask]
-            A = ridge * np.eye(Z.shape[1]) + Za.T @ Za
+            Ua, ya = U[mask], r_arr[mask] - mr
+            A = ridge * np.eye(U.shape[1]) + Ua.T @ Ua
             A_inv = np.linalg.inv(A)
-            beta = A_inv @ (Za.T @ ra)
-            exact_mean[a] = float(z_q @ beta)
-            exact_var[a] = float((alpha**2) * (z_q @ A_inv @ z_q))
+            beta = A_inv @ (Ua.T @ ya)
+            exact_mean[a] = float(mr + u_q @ beta)
+            exact_var[a] = float(((alpha * sigma_hat) ** 2) * (u_q @ A_inv @ u_q))
 
         n_seeds = 400
         draws = {a: np.empty(n_seeds) for a in ARMS}
@@ -514,11 +615,16 @@ class TestDecayWeightsAndDraws:
     weights against the explicit inverse, an arm that stops being logged,
     exploration per decision, and the weight ``min_weight`` reads."""
 
-    @pytest.mark.parametrize("policy", ["linucb", "epsilon_greedy"])
+    @pytest.mark.parametrize("policy", ["linucb", "linucb_auto", "epsilon_greedy"])
     def test_scores_match_the_explicit_inverse_under_decay_and_weights(self, policy: str) -> None:
         df = _frame(120, seed=21, weights=True)
         half_life, ridge, alpha = 15.0, 0.8, 0.9
-        extra = {"epsilon": 0.2} if policy == "epsilon_greedy" else {"alpha": alpha}
+        if policy == "epsilon_greedy":
+            extra: dict[str, Any] = {"policy": "epsilon_greedy", "epsilon": 0.2}
+        elif policy == "linucb_auto":
+            extra = {"policy": "linucb", "alpha": "auto"}
+        else:
+            extra = {"policy": "linucb", "alpha": alpha}
         spec = rp.spec.bandit(
             "b",
             arm="action",
@@ -526,7 +632,6 @@ class TestDecayWeightsAndDraws:
             reward="r",
             features=["x0", "x1", "x2"],
             weight="w",
-            policy=policy,
             ridge=ridge,
             half_life=half_life,
             **extra,
@@ -534,31 +639,60 @@ class TestDecayWeightsAndDraws:
         out = rp.ModelBank([spec]).fit_predict(df).unnest("b")
         lam = 2.0 ** (-1.0 / half_life)
         X = np.column_stack([df[f].to_numpy() for f in ("x0", "x1", "x2")])
-        Z = np.column_stack([np.ones(len(df)), X])
         w = df["w"].to_numpy()
         r = df["r"].to_numpy()
         logged = np.array(df["action"].to_list())
-        gram = {a: np.zeros((4, 4)) for a in ARMS}
-        rhs = {a: np.zeros(4) for a in ARMS}
+        s2_num = 0.0
+        s2_den = 0.0
         worst = 0.0
         for t in range(len(df)):
-            step = lam if t > 0 else 1.0
+            if t == 0:
+                for a in ARMS:
+                    assert out[f"score_{a}"][t] == 0.0
+                continue
+            ages = lam ** np.arange(t, 0, -1, dtype=float)
+            wh = w[:t] * ages
+            W = float(wh.sum())
+            Xh = X[:t]
+            rh = r[:t]
+            m = (wh[:, None] * Xh).sum(axis=0) / W
+            v = (wh[:, None] * (Xh - m) ** 2).sum(axis=0) / W
+            act = np.flatnonzero(v > 0.0)
+            s = np.sqrt(v[act])
+            Uh = (
+                np.column_stack([np.ones(t), (Xh[:, act] - m[act]) / s])
+                if act.size
+                else np.ones((t, 1))
+            )
+            ut = np.concatenate([[1.0], (X[t, act] - m[act]) / s]) if act.size else np.ones(1)
+            mr = float((wh * rh).sum() / W)
+            sigma = math.sqrt(s2_num / s2_den) if s2_den > 0.0 else 0.0
+            eff_alpha = (
+                math.sqrt(2.0 * math.log1p(W))
+                if policy == "linucb_auto"
+                else (alpha if policy == "linucb" else 0.0)
+            )
+            mean_la = 0.0
+            h_la = 0.0
             for a in ARMS:
-                # The prior ridge * I never decays; the data decays over the
-                # row's own step before it is read.
-                A = ridge * np.eye(4) + step * gram[a]
-                beta = np.linalg.solve(A, step * rhs[a])
-                want = Z[t] @ beta
-                if policy == "linucb":
-                    want += alpha * math.sqrt(Z[t] @ np.linalg.solve(A, Z[t]))
+                mask = logged[:t] == a
+                Ua = Uh[mask]
+                wa = wh[mask]
+                ya = rh[mask] - mr
+                A = ridge * np.eye(Uh.shape[1]) + (Ua.T * wa) @ Ua
+                beta = np.linalg.solve(A, Ua.T @ (wa * ya))
+                mean_a = mr + float(ut @ beta)
+                h_a = float(ut @ np.linalg.solve(A, ut))
+                want = mean_a + (
+                    eff_alpha * sigma * math.sqrt(h_a) if policy != "epsilon_greedy" else 0.0
+                )
                 got = out[f"score_{a}"][t]
                 worst = max(worst, abs(got - want) / max(1.0, abs(want)))
-            for a in ARMS:
-                gram[a] *= step
-                rhs[a] *= step
-            a = str(logged[t])
-            gram[a] += w[t] * np.outer(Z[t], Z[t])
-            rhs[a] += w[t] * r[t] * Z[t]
+                if a == str(logged[t]):
+                    mean_la, h_la = mean_a, h_a
+            e = float(r[t]) - mean_la
+            s2_num = lam * s2_num + w[t] * (e * e) / (1.0 + h_la)
+            s2_den = lam * s2_den + w[t]
         assert worst < 1e-11, worst
 
     def test_an_arm_no_longer_logged_returns_to_its_prior(self) -> None:
@@ -571,14 +705,23 @@ class TestDecayWeightsAndDraws:
             "b", arm="action", arms=["a", "b"], reward="r", features=["x0"], half_life=25.0
         )
         out = rp.ModelBank([spec]).fit_predict(df).unnest("b")
-        # Arm b's score never passes its prior's width (1 here) by more than
-        # its mean, never goes null, and the logged better arm is chosen.
+        # Arm b never goes null and stays bounded near the pooled mean reward
+        # plus its prior bonus.
         assert out["score_b"].null_count() == 0
-        assert out["score_b"].max() < 1.0 + 0.6
-        assert out["arm"].slice(300).to_list().count("b") == 0
-        # 2,800 rows (112 half-lives) on, arm b reads as a fresh arm: mean 0
-        # and width ||z|| / sqrt(ridge) = 1 at z = [1, 0].
-        assert out["score_b"][-1] == pytest.approx(1.0, abs=1e-12)
+        assert out["score_b"].max() < 2.0
+        # Because the reward prior centres on the pooled mean reward (~1.0)
+        # while the abandoned arm's width grows back to the full prior width
+        # (larger than arm a's narrowed width), LinUCB recommends revisiting
+        # arm b instead of permanently locking it out.
+        assert out["arm"].tail(100).to_list().count("b") == 100
+        # 2,800 rows (112 half-lives) on, arm b's posterior mean equals the
+        # decayed pooled reward mean m_r (~1.0) and its width equals
+        # alpha * sigma_hat / sqrt(ridge) > 0.
+        lam = 2.0 ** (-1.0 / 25.0)
+        weights = lam ** np.arange(n - 1, 0, -1, dtype=float)
+        mr_end = float(np.sum(weights * np.array(r[:-1])) / np.sum(weights))
+        assert out["score_b"][-1] > mr_end
+        assert out["score_b"][-1] - mr_end < 0.5
 
     def test_epsilon_greedy_explores_per_decision(self) -> None:
         df = _frame(60, seed=23)
@@ -695,14 +838,24 @@ class TestBankContractAndRefusals:
         idx = rp.spec.coef_index(spec)
         assert idx["arm"].to_list() == [a for a in ARMS for _ in range(3)]
         assert idx["term"].to_list() == ["intercept", "x0", "x1"] * len(ARMS)
-        # Check final coef vector against direct ridge on all 80 learned rows.
+        # Check final coef vector against direct standardized ridge mapped back
+        # to raw coordinates (with pooled reward-mean prior on the intercept).
         last_coef = np.array(out["coef"][-1])
-        X = np.column_stack([np.ones(80), df["x0"].to_numpy(), df["x1"].to_numpy()])
+        X_raw = np.column_stack([df["x0"].to_numpy(), df["x1"].to_numpy()])
+        m_x = X_raw.mean(axis=0)
+        s_x = np.sqrt(((X_raw - m_x) ** 2).mean(axis=0))
+        U = np.column_stack([np.ones(80), (X_raw - m_x) / s_x])
         a_col = np.array(df["action"].to_list())
         r_col = df["r"].to_numpy()
+        m_r = float(r_col.mean())
         for ai, a in enumerate(ARMS):
-            m = a_col == a
-            beta = np.linalg.solve(np.eye(3) + X[m].T @ X[m], X[m].T @ r_col[m])
+            mask = a_col == a
+            theta_std = np.linalg.solve(
+                np.eye(3) + U[mask].T @ U[mask], U[mask].T @ (r_col[mask] - m_r)
+            )
+            slope_raw = theta_std[1:] / s_x
+            intercept_raw = m_r + theta_std[0] - float(m_x @ slope_raw)
+            beta = np.concatenate([[intercept_raw], slope_raw])
             assert np.allclose(last_coef[ai * 3 : (ai + 1) * 3], beta, atol=1e-12)
 
         desc = bank.describe("b")
@@ -738,6 +891,14 @@ class TestBankContractAndRefusals:
             rp.spec.bandit("b", targets=["r"], **base)  # type: ignore[call-arg]
         with pytest.raises(ValueError, match="alpha"):
             rp.ModelBank([rp.spec.bandit("b", policy="epsilon_greedy", alpha=1.0, **base)])
+        with pytest.raises(ValueError, match="alpha"):
+            rp.ModelBank([rp.spec.bandit("b", policy="epsilon_greedy", alpha="auto", **base)])
+        with pytest.raises(ValueError, match="alpha"):
+            rp.ModelBank([rp.spec.bandit("b", policy="lints", alpha="auto", **base)])
+        with pytest.raises(ValueError, match="alpha"):
+            rp.ModelBank([rp.spec.bandit("b", policy="linucb", alpha="fixed", **base)])  # type: ignore[arg-type]
+        # Explicit alpha="auto" is accepted on linucb.
+        rp.ModelBank([rp.spec.bandit("b", policy="linucb", alpha="auto", **base)])
         with pytest.raises(ValueError, match="epsilon"):
             rp.ModelBank([rp.spec.bandit("b", policy="linucb", epsilon=0.1, **base)])
         with pytest.raises(ValueError, match="epsilon"):

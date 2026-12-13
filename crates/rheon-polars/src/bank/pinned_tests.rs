@@ -292,7 +292,7 @@ fn cases() -> Vec<Case> {
         },
         Case {
             base: r#"{"name": "b", "model": {"type": "bandit", "arms": ["a", "b"], "policy": "linucb", "seed": 7}, "targets": ["y", "arm"], "features": ["x0", "x1"], "half_life": 20.0}"#,
-            spelled: (r#""seed": 7}"#, r#""seed": 7, "alpha": 1.0}"#),
+            spelled: (r#""seed": 7}"#, r#""seed": 7, "alpha": "auto"}"#),
             other: (r#""seed": 7}"#, r#""seed": 7, "alpha": 2.0}"#),
             key: "alpha",
         },
@@ -806,4 +806,47 @@ fn schema_73_hst_keeps_released_limits_on_load() {
         !same(&fresh, &went_on_210),
         "fresh hst should use learned limits, not 2.1.0 [0.0, 1.0]"
     );
+}
+
+/// Review 2026-12-11 (TREE-02, CEN-01): schema-73 `bandit` banks (`linucb`,
+/// `lints`, `epsilon_greedy`) continue under 2.1.0's absolute prior, zero
+/// reward centre, unscaled width, and `alpha = 1.0` on load — both in groups
+/// saved in the file and in new groups met after the load — while fresh banks
+/// take the standardized prior, pooled reward centring, `sigma_hat`-scaled
+/// width, and `alpha = "auto"` for `linucb`.
+#[test]
+fn schema_73_bandit_keeps_released_defaults_on_load() {
+    use crate::spec::pinned::Era;
+
+    for (label, text) in [
+        (
+            "linucb",
+            r#"{"name": "b", "model": {"type": "bandit", "arms": ["a", "b"], "policy": "linucb", "seed": 7}, "targets": ["y", "arm"], "features": ["x0", "x1"], "half_life": 20.0, "group": "g"}"#,
+        ),
+        (
+            "lints",
+            r#"{"name": "b", "model": {"type": "bandit", "arms": ["a", "b"], "policy": "lints", "seed": 7}, "targets": ["y", "arm"], "features": ["x0", "x1"], "half_life": 20.0, "group": "g"}"#,
+        ),
+        (
+            "epsilon_greedy",
+            r#"{"name": "b", "model": {"type": "bandit", "arms": ["a", "b"], "policy": "epsilon_greedy", "seed": 7}, "targets": ["y", "arm"], "features": ["x0", "x1"], "half_life": 20.0, "group": "g"}"#,
+        ),
+    ] {
+        let unset = spec(text);
+        let mut s_210 = unset.clone();
+        s_210.pin(Era::Released);
+        let (bytes_210, went_on_210) = saved(&[s_210]);
+        let old_bytes = as_schema_73(&bytes_210);
+        let mut loaded = Bank::load_bytes(&old_bytes, Some(std::slice::from_ref(&unset))).unwrap();
+        let resumed = fit(&mut loaded, &rows(SAVED_AT, MORE));
+        assert!(
+            same(&resumed, &went_on_210),
+            "schema-73 {label} moved off 2.1.0 defaults"
+        );
+        let (_, fresh) = saved(&[unset]);
+        assert!(
+            !same(&fresh, &went_on_210),
+            "fresh {label} should use scale-free prior/width, not 2.1.0 absolute"
+        );
+    }
 }
