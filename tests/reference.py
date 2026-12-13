@@ -1595,11 +1595,11 @@ def robust_ref(
                 st["wobs"][j] = present
                 st["nobs"][j] = rows
                 st["wsq"][j] *= lam
-                if standardize:
+                if scaled:
                     spread_update(j, X[i], lam, 0.0)
                 continue
             st["wobs"][j] = present + (w[i] if w[i] > 0.0 else 0.0)
-            if standardize:
+            if scaled:
                 spread_update(j, X[i], lam, w[i] if w[i] > 0.0 else 0.0)
             st["nobs"][j] = rows + (1.0 if w[i] > 0.0 else 0.0)
             squares = lam * st["wsq"][j]
@@ -1688,7 +1688,7 @@ def robust_ref(
                 st["W"][j] = W_new
                 st["wj"][j] = aged_wj + ww
                 # The scales move with the band, at the rows that move it.
-                if standardize:
+                if scaled:
                     st["over"][j] = spread_scales(j)
 
             # sigma2 moves on a row with a prediction and a weight, and a row
