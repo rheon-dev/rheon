@@ -3038,12 +3038,12 @@ impl Kalman {
         }
         let mut diag = 0usize;
         for i in 0..k {
-            let v = p[diag];
+            let d = p[diag];
             diag += k + 1;
-            if v > 0.0 && v.is_finite() {
+            if d > 0.0 && d.is_finite() {
                 continue;
             }
-            if v == 0.0 {
+            if d == 0.0 {
                 if p[i * k..(i + 1) * k].iter().any(|&c| c != 0.0) {
                     return true;
                 }

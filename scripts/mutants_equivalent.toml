@@ -70,15 +70,6 @@ agree on every value it takes"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/ewridge.rs"
-function = "EwRidge::solve_centred"
-mutation = "replace + with *"
-line_has = "crate::variance_is_usable(var(i), cov.raw(zidx[i + 1], zidx[i + 1]))"
-why = """both mutants are inside the second argument, and `variance_is_usable` \
-ignores it (it tests the variance alone since the review of 2026-09-12); \
-`zidx[i * 1]` is still in range, so nothing is computed differently"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/ewridge.rs"
 function = "EwRidge::view_into"
 mutation = "replace > with >="
 line_has = "if acc.cross.w > 0.0 {"
@@ -781,7 +772,7 @@ file = "crates/rheon-core/src/robust.rs"
 function = "Robust::band_scales_into"
 mutation = "replace + with *"
 line_has = "let (v, raw) = (cov.cov(i + 1, i + 1), cov.raw(i + 1, i + 1));"
-columns = [70, 77]
+columns = [74, 81]
 why = """as `EwRidge::solve_centred`'s: both mutants are inside `raw`'s \
 indices, and `raw` is read only as `variance_is_usable`'s second argument, \
 which it ignores; `cov.raw(i * 1, ..)` is still in range. The line moved here \
