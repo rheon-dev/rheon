@@ -3515,8 +3515,9 @@ functions or window operators, outside the `Moves:` grammar.
   and `bank_*` case flat or faster. Speed on Linux x86-64 (release, 12-round
   ABBA with identical-binary control, default and 64-byte-aligned layouts):
   `window_clock_step_running` 0.527x / 0.519x (227 to 119 ns/row, -47.3 to
-  -48.1%). Arm64 timing measured below at merge. Every output the same to the
-  bit.
+  -48.1%). On macOS arm64 (release, 6-round ABBA at load 5.7-5.9,
+  identical-binary control 1.015x): 71.10 to 61.98 ns/row (0.869x, -13.1%).
+  Every output the same to the bit.
 
 - **`cusum_sq`'s chi-square probability integral transform adds 70 to 182 ns a
   row on `emit_breaks`** (review 2026-12-11, BRK-01). Timed on arm64, dev
