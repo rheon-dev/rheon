@@ -580,3 +580,116 @@ fn schema_73_sgd_and_ftrl_keep_released_defaults_on_load() {
         "fresh ftrl should use l2=0.0/standardize=true, not 2.1.0 defaults"
     );
 }
+
+/// Review 2026-12-11 (TREE-03): schema-73 `hoeffding_tree_regressor` files
+/// saved with unset `radius` pin 2.1.0's absolute `0.25` on load (in saved
+/// groups and new groups alike), emit a notice naming `radius`, and continue
+/// to the bit; a fresh bank takes the adaptive default and refuses an
+/// explicit fixed `radius` mismatch.
+#[test]
+fn schema_73_hoeffding_tree_regressor_keeps_released_radius_on_load() {
+    let htr_unset = spec(
+        r#"{"name": "htr", "model": {"type": "hoeffding_tree_regressor", "grace_period": 20.0, "delta": 0.01, "max_slots": 16}, "targets": ["y"], "features": ["x0", "x1"], "group": "g"}"#,
+    );
+    let htr_210 = spec(
+        r#"{"name": "htr", "model": {"type": "hoeffding_tree_regressor", "grace_period": 20.0, "delta": 0.01, "max_slots": 16, "radius": 0.25}, "targets": ["y"], "features": ["x0", "x1"], "group": "g"}"#,
+    );
+    // Scale features down by 1e-3 so adaptive and fixed radius=0.25 diverge sharply.
+    let scaled_rows = |from: usize, n: usize| -> DataFrame {
+        let mut df = rows(from, n);
+        for col in ["x0", "x1"] {
+            let s = df.column(col).unwrap().f64().unwrap() * 1e-3;
+            df.replace(col, s.into_series().into()).unwrap();
+        }
+        df
+    };
+    let mut b210 = Bank::new(vec![htr_210.clone()]).unwrap();
+    fit(&mut b210, &scaled_rows(0, SAVED_AT));
+    let bytes_210 = b210.save_bytes().unwrap();
+    let went_on_210 = fit(&mut b210, &scaled_rows(SAVED_AT, MORE));
+
+    // Strip pins, set version=73, and drop explicit `radius` from the saved spec
+    // so it matches a 2.1.0 file saved with default `radius`.
+    let old_htr = {
+        let mut v = rmpv::decode::read_value(&mut &as_schema_73(&bytes_210)[..]).unwrap();
+        let rmpv::Value::Map(m) = &mut v else {
+            panic!()
+        };
+        for (k, val) in m.iter_mut() {
+            if k.as_str() == Some("specs") {
+                let rmpv::Value::Array(all) = val else {
+                    panic!()
+                };
+                let rmpv::Value::Map(sm) = &mut all[0] else {
+                    panic!()
+                };
+                for (sk, sv) in sm.iter_mut() {
+                    if sk.as_str() == Some("model") {
+                        let rmpv::Value::Map(mm) = sv else { panic!() };
+                        mm.retain(|(mk, _)| mk.as_str() != Some("radius"));
+                    }
+                }
+            }
+        }
+        let mut out = Vec::new();
+        rmpv::encode::write_value(&mut out, &v).unwrap();
+        crate::reseal(&out)
+    };
+    let mut loaded_unset =
+        Bank::load_bytes(&old_htr, Some(std::slice::from_ref(&htr_unset))).unwrap();
+    let notices = loaded_unset.take_notices();
+    assert!(
+        notices
+            .iter()
+            .any(|n| n.contains("radius") && n.contains("0.25") && n.contains("\"auto\"")),
+        "expected radius notice on schema-73 load, got {notices:#?}"
+    );
+    let resumed = fit(&mut loaded_unset, &scaled_rows(SAVED_AT, MORE));
+    assert!(
+        same(&resumed, &went_on_210),
+        "schema-73 hoeffding_tree_regressor moved off 2.1.0 radius=0.25"
+    );
+
+    // Explicitly passing `radius=0.25` loads silently; another value is refused.
+    let mut loaded_210 = Bank::load_bytes(&old_htr, Some(&[htr_210])).unwrap();
+    assert!(
+        !loaded_210
+            .take_notices()
+            .iter()
+            .any(|n| n.contains("radius")),
+        "explicit radius=0.25 should not emit a radius notice"
+    );
+    let htr_other = spec(
+        r#"{"name": "htr", "model": {"type": "hoeffding_tree_regressor", "grace_period": 20.0, "delta": 0.01, "max_slots": 16, "radius": 0.5}, "targets": ["y"], "features": ["x0", "x1"], "group": "g"}"#,
+    );
+    let err = match Bank::load_bytes(&old_htr, Some(&[htr_other])) {
+        Ok(_) => panic!("mismatched radius accepted on schema-73 file"),
+        Err(e) => e,
+    };
+    assert!(
+        err.contains("do not match") && err.contains("radius"),
+        "{err}"
+    );
+
+    // A fresh bank takes adaptive radius (distinct from fixed 0.25 on 1e-3 features)
+    // and refuses an explicit `radius=0.25` at reload.
+    let mut b_fresh = Bank::new(vec![htr_unset.clone()]).unwrap();
+    fit(&mut b_fresh, &scaled_rows(0, SAVED_AT));
+    let fresh_bytes = b_fresh.save_bytes().unwrap();
+    let fresh_out = fit(&mut b_fresh, &scaled_rows(SAVED_AT, MORE));
+    assert!(
+        !same(&fresh_out, &went_on_210),
+        "fresh hoeffding_tree_regressor should use adaptive radius, not fixed 0.25"
+    );
+    let htr_fixed = spec(
+        r#"{"name": "htr", "model": {"type": "hoeffding_tree_regressor", "grace_period": 20.0, "delta": 0.01, "max_slots": 16, "radius": 0.25}, "targets": ["y"], "features": ["x0", "x1"], "group": "g"}"#,
+    );
+    let err = match Bank::load_bytes(&fresh_bytes, Some(&[htr_fixed])) {
+        Ok(_) => panic!("explicit fixed radius accepted on adaptive schema-74 file"),
+        Err(e) => e,
+    };
+    assert!(
+        err.contains("do not match") && err.contains("radius"),
+        "{err}"
+    );
+}

@@ -54,6 +54,11 @@ pub(crate) fn kept_bank(specs: Vec<Spec>) -> Result<Bank, String> {
             {
                 pinned.insert("ridge".into(), serde_json::json!(1e-6));
             }
+            if model["type"].as_str() == Some("hoeffding_tree_regressor")
+                && model.get("radius").is_none_or(serde_json::Value::is_null)
+            {
+                pinned.insert("radius".into(), serde_json::json!(0.25));
+            }
             if !pinned.is_empty() {
                 v["pinned"] = serde_json::Value::Object(pinned);
             }

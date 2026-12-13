@@ -72,12 +72,12 @@ Because 10% of classes are flipped, `0.9` is the theoretical ceiling. `ew_class`
 
 ## Predict a number with a tree
 
-`hoeffding_tree_regressor` grows one tree per target. Each leaf predicts its sample mean or a linear model of its rows, whichever has erred less on them. Each leaf tracks numeric features in buckets of width `radius` in raw feature units, so feature scale directly governs split resolution.
+`hoeffding_tree_regressor` grows one tree per target. Each leaf predicts its sample mean or a linear model of its rows, whichever has erred less on them. By default (`radius=None`), each leaf sizes every feature's quantization bucket width to `(8 / max_slots)` times that feature's local standard deviation, so features on very different scales split cleanly without manual rescaling.
 
 1. **Pass the targets in `targets` and features in `features`.**
-2. **Scale features to roughly unit spread, or set `radius` to about one-tenth of their spread.** The default `radius=0.25` works well for features near unit scale. An unscaled return around `±0.02` falls into only two buckets, preventing fine splits.
+2. **Leave `radius=None` for mixed or unknown feature scales, or pass a positive `radius` to fix an absolute bucket width.** A fixed `radius=0.25` works for unit-scale features, but places an unscaled return around `±0.02` into only two buckets; the adaptive default isolates thresholds on both scales at once.
 
-This example creates a step target jumping `+2` above `ret > 0.005` and `+1` above `vol > 0.7`. It compares linear ridge, a tree on raw `ret`, and a tree on `ret` rescaled to `[−1, 1]`:
+This example creates a step target jumping `+2` above `ret > 0.005` and `+1` above `vol > 0.7`. It compares linear ridge, the adaptive default on raw `ret` and `vol`, the same tree with `ret` rescaled to `[−1, 1]`, and a fixed `radius=0.25` override on raw `ret`:
 
 ```python
 # Simulate a two-step target (+2 when ret > 0.005, +1 when vol > 0.7) with noise sd=0.5.
@@ -87,11 +87,12 @@ vol = rng.uniform(0, 1, n)
 truth = np.where(ret > 0.005, 2.0, 0.0) + np.where(vol > 0.7, 1.0, 0.0)
 pl.DataFrame({"ret": ret, "vol": vol, "y": truth + rng.normal(0, 0.5, n), "truth": truth}).write_parquet("steps.parquet")
 
-# 1 & 2. Compare linear ridge, tree on unscaled ret, and tree on ret scaled to [-1, 1].
+# 1 & 2. Compare linear ridge, adaptive default on raw vs scaled ret, and fixed radius=0.25.
 specs = [
     rp.spec.ewridge("linear", targets=["y"], features=["ret", "vol"], half_life=float("inf")),
     rp.spec.hoeffding_tree_regressor("tree_raw", targets=["y"], features=["ret", "vol"]),
     rp.spec.hoeffding_tree_regressor("tree_scaled", targets=["y"], features=["ret_scaled", "vol"]),
+    rp.spec.hoeffding_tree_regressor("tree_fixed", targets=["y"], features=["ret", "vol"], radius=0.25),
 ]
 out = (
     pl.scan_parquet("steps.parquet")
@@ -103,17 +104,18 @@ out = (
 
 # Evaluate RMSE against the noiseless step surface on the second half.
 late = out.filter(pl.col("row") >= 10_000)
-for s in ("linear", "tree_raw", "tree_scaled"):
+for s in ("linear", "tree_raw", "tree_scaled", "tree_fixed"):
     print(f"{s}: {((late[s].struct.field('pred_y') - late['truth']) ** 2).mean() ** 0.5:.3f}")
 ```
 
 ```text
 linear: 0.597
-tree_raw: 0.450
-tree_scaled: 0.159
+tree_raw: 0.146
+tree_scaled: 0.117
+tree_fixed: 0.450
 ```
 
-With unscaled `ret`, `tree_raw` cannot isolate the `0.005` threshold and stays at `0.450`, its leaves' linear models standing in for the split it cannot make. Scaling `ret` cuts RMSE to `0.159`.
+With fixed `radius=0.25`, `tree_fixed` cannot isolate the `0.005` threshold and stays at `0.450`, its leaves' linear models standing in for the split it cannot make. The adaptive default (`tree_raw`) isolates both thresholds directly on the unscaled columns, cutting RMSE to `0.146` (close to `tree_scaled` at `0.117`).
 
 ## Key parameters
 
@@ -124,7 +126,7 @@ Control split confidence, evaluation cadence, numeric bucketing, and tree memory
 | `delta` | `1e-7` | Hoeffding bound confidence level in `(0, 1)`; larger values (such as `1e-3`) split sooner with less evidence. |
 | `grace_period` | `200.0` | Weight accumulated at a leaf between split evaluations; lowering it lets trees check for splits more often. |
 | `tau` | `0.05` | Tie-breaking threshold splitting a leaf once the Hoeffding bound drops below `tau` even when two features are close. |
-| `radius` (`hoeffding_tree_regressor`) | `0.25` | Bucket width in raw feature units for numeric split summaries; set near one-tenth of feature spread or scale features to ~1. |
+| `radius` (`hoeffding_tree_regressor`) | `None` | Quantization bucket width per feature: `None` adapts each feature to `(8 / max_slots) * sd_f`; a positive number fixes an absolute width in raw feature units. |
 | `split_criterion` / `leaf_prediction` (`hoeffding_tree_classifier`) | `"info_gain"` / `"adaptive"` | Split score (`"info_gain"`, `"gini"`, `"hellinger"`) and leaf probability rule (`"adaptive"`, `"naive_bayes"`, `"majority"`). |
 | `max_depth` / `max_state_bytes` | `None` / `262144` (256 KiB) | Caps tree depth and per-group state bytes; leaves past the memory cap deactivate lowest-merit branches. |
 
@@ -135,7 +137,7 @@ Control split confidence, evaluation cadence, numeric bucketing, and tree memory
 | what you see | what it means | what to do |
 |---|---|---|
 | tree predicts a constant for thousands of rows | Hoeffding bound has not triggered a split yet | increase `delta` (such as `1e-3`) or lower `grace_period` |
-| regression tree matches or trails a linear model | feature spread does not match `radius` | rescale features to spread ~1 or set `radius` to ~1/10 of spread |
+| regression tree with an explicit `radius` trails a linear model | fixed `radius` does not match the feature spread | leave `radius=None` so each feature adapts, or set `radius` near `(8 / max_slots) * sd` |
 | error refusing `half_life` | Hoeffding trees learn without decay | omit `half_life` |
 | error refusing `targets` on the classifier | classifier reads classes from `label` | pass `label` and `classes` instead of `targets` |
 | accuracy plateaus early with many features | tree reached `max_state_bytes` and deactivated its weakest leaves | increase `max_state_bytes` or cap `max_depth` |

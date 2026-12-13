@@ -3201,7 +3201,7 @@ fn hoeffding_tree_regressor_cfg() -> HoeffdingTreeRegressorCfg {
         delta: 1e-5,
         tau: 0.05,
         min_child_weight: 5.0,
-        radius: 0.25,
+        radius: Some(0.25),
         max_slots: 16,
         merit_preprune: true,
         max_depth: None,

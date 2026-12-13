@@ -339,7 +339,7 @@ fn every_default_core_config_matches_its_documented_defaults_and_validates() {
     assert_eq!(htr.delta, 1e-7);
     assert_eq!(htr.tau, 0.05);
     assert_eq!(htr.min_child_weight, 5.0);
-    assert_eq!(htr.radius, 0.25);
+    assert_eq!(htr.radius, None);
     assert_eq!(htr.max_slots, 32);
     assert!(htr.merit_preprune);
     assert_eq!(htr.max_depth, None);
@@ -417,7 +417,7 @@ fn every_default_core_config_matches_its_documented_defaults_and_validates() {
     assert_eq!(amr.pred_type, RegLeafPrediction::Adaptive);
     assert_eq!(amr.pred_model, LeafLinearCfg::default());
     assert_eq!(amr.min_samples_split, 5.0);
-    assert_eq!(amr.radius, 0.25);
+    assert_eq!(amr.radius, None);
     assert_eq!(amr.max_slots, 32);
     assert_eq!(amr.drift_delta, Some(0.002));
     assert_eq!(amr.adwin_max_width, DEFAULT_AMRULES_ADWIN_MAX_WIDTH);
@@ -481,7 +481,7 @@ fn every_default_core_config_matches_its_documented_defaults_and_validates() {
     assert_eq!(arfr.delta, 0.01);
     assert_eq!(arfr.tau, 0.05);
     assert_eq!(arfr.min_child_weight, 5.0);
-    assert_eq!(arfr.radius, 0.25);
+    assert_eq!(arfr.radius, None);
     assert_eq!(arfr.max_slots, 32);
     assert!(arfr.merit_preprune);
     assert_eq!(arfr.leaf_prediction, RegLeafPrediction::Adaptive);
@@ -531,7 +531,7 @@ fn every_default_core_config_matches_its_documented_defaults_and_validates() {
     assert_eq!(hatr.delta, 1e-7);
     assert_eq!(hatr.tau, 0.05);
     assert_eq!(hatr.min_child_weight, 5.0);
-    assert_eq!(hatr.radius, 0.25);
+    assert_eq!(hatr.radius, None);
     assert_eq!(hatr.max_slots, 32);
     assert!(hatr.merit_preprune);
     assert_eq!(hatr.leaf_prediction, RegLeafPrediction::Adaptive);
@@ -560,7 +560,7 @@ fn every_default_core_config_matches_its_documented_defaults_and_validates() {
     assert_eq!(sgtc.max_depth, None);
     assert_eq!(sgtc.lambda, 0.1);
     assert_eq!(sgtc.gamma, 1.0);
-    assert_eq!(sgtc.radius, 0.5);
+    assert_eq!(sgtc.radius, None);
     assert_eq!(sgtc.std_prop, 0.25);
     assert_eq!(sgtc.max_bins, 32);
     assert_eq!(sgtc.min_weight, 0.0);
@@ -578,7 +578,7 @@ fn every_default_core_config_matches_its_documented_defaults_and_validates() {
     assert_eq!(sgtr.max_depth, None);
     assert_eq!(sgtr.lambda, 0.1);
     assert_eq!(sgtr.gamma, 1.0);
-    assert_eq!(sgtr.radius, 0.5);
+    assert_eq!(sgtr.radius, None);
     assert_eq!(sgtr.std_prop, 0.25);
     assert_eq!(sgtr.max_bins, 32);
     assert_eq!(sgtr.min_weight, 0.0);

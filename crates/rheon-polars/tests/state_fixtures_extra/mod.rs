@@ -54,6 +54,7 @@ pub(super) fn pinned_specs() -> Vec<Spec> {
         r#"{"name": "ucb", "model": {"type": "bandit", "arms": ["a", "b"], "policy": "linucb", "seed": 7}, "targets": ["y", "arm"], "features": ["x0", "x1"], "half_life": 20.0}"#,
         r#"{"name": "hst", "model": {"type": "half_space_trees", "n_trees": 3, "height": 3, "window_rows": 10, "limits": {"x0": [0.0, 1.0]}, "seed": 5}, "targets": ["x0"], "features": ["x0", "x1"]}"#,
         r#"{"name": "sgd_decay", "model": {"type": "sgd"}, "targets": ["y"], "features": ["x0", "x1"], "half_life": 20.0}"#,
+        r#"{"name": "htr_radius", "model": {"type": "hoeffding_tree_regressor", "grace_period": 15.0, "delta": 0.01, "max_slots": 16}, "targets": ["y"], "features": ["x0", "x1"]}"#,
     ]
     .iter()
     .map(|text| serde_json::from_str(text).unwrap_or_else(|e| panic!("{text}: {e}")))

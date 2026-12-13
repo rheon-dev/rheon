@@ -114,4 +114,66 @@ fn the_tree_regressors_leaf_forms_are_written() {
             at(t, &["leaf_conformal", "entries"]).and_then(|a| a.as_array().map(Vec::len));
         assert_eq!(n_entries, Some(64), "expected full ring of 64 scores: {t}");
     }
+    // Fixed-radius mean-leaf fixture writes an explicit `cfg.radius` and
+    // neither per-observer `adaptive` metadata nor leaf `pending_radii`.
+    assert_eq!(
+        at(&mean, &["cfg", "radius"]).and_then(rmpv::Value::as_f64),
+        Some(0.25),
+        "fixed-radius fixture must keep explicit cfg.radius=0.25"
+    );
+    for t in at(&mean, &["trees"])
+        .and_then(rmpv::Value::as_array)
+        .expect("trees")
+    {
+        for leaf in at(t, &["leaves"])
+            .and_then(rmpv::Value::as_array)
+            .expect("leaves")
+        {
+            assert!(
+                at(leaf, &["pending_radii"]).is_none(),
+                "fixed-radius leaf wrote pending_radii: {leaf}"
+            );
+            if let Some(obs) = at(leaf, &["obs"]).and_then(rmpv::Value::as_array) {
+                for o in obs {
+                    assert!(
+                        at(o, &["adaptive"]).is_none(),
+                        "fixed-radius observer wrote adaptive: {o}"
+                    );
+                }
+            }
+        }
+    }
+    // Adaptive-radius fixture writes `cfg.radius = Nil` and non-empty
+    // per-observer adaptive radii on active leaves.
+    let adaptive = model("hoeffding_tree_regressor_adaptive_radius");
+    assert_eq!(
+        at(&adaptive, &["cfg", "radius"]),
+        Some(&rmpv::Value::Nil),
+        "adaptive fixture must serialize cfg.radius as Nil: {adaptive}"
+    );
+    let mut saw_adaptive_obs = false;
+    for t in at(&adaptive, &["trees"])
+        .and_then(rmpv::Value::as_array)
+        .expect("trees")
+    {
+        for leaf in at(t, &["leaves"])
+            .and_then(rmpv::Value::as_array)
+            .expect("leaves")
+        {
+            if let Some(obs) = at(leaf, &["obs"]).and_then(rmpv::Value::as_array) {
+                for o in obs {
+                    if let Some(r) = at(o, &["adaptive", "radius"]).and_then(rmpv::Value::as_f64) {
+                        assert!(r.is_finite() && r >= 0.0, "bad adaptive radius: {o}");
+                        if r > 0.0 {
+                            saw_adaptive_obs = true;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        saw_adaptive_obs,
+        "adaptive-radius fixture must freeze at least one observer with positive adaptive radius"
+    );
 }

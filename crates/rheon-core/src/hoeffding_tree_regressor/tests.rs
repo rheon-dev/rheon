@@ -85,7 +85,7 @@ fn validation_refuses_bad_settings() {
     );
     assert!(
         HoeffdingTreeRegressor::new(HoeffdingTreeRegressorCfg {
-            radius: 0.0,
+            radius: Some(0.0),
             ..default_cfg(2, 1)
         })
         .is_err()
@@ -137,7 +137,7 @@ fn qo_fixes_partition_and_left_child_stats() {
         n_features: 2,
         n_targets: 1,
         grace_period: 100.0,
-        radius: 0.25,
+        radius: Some(0.25),
         max_slots: 32,
         ..Default::default()
     })

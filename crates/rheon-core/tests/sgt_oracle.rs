@@ -96,7 +96,7 @@ fn sgt_classifier_beats_bugged_river_and_learns_multiclass_softmax() {
             grace_period: 50.0,
             lambda: 0.1,
             gamma: 1.0,
-            radius: 0.25,
+            radius: Some(0.25),
             std_prop: 0.25,
             ..Default::default()
         })
@@ -152,7 +152,7 @@ fn sgt_classifier_beats_bugged_river_and_learns_multiclass_softmax() {
             grace_period: 50.0,
             lambda: 0.1,
             gamma: 0.5,
-            radius: 0.25,
+            radius: Some(0.25),
             std_prop: 0.25,
             ..Default::default()
         })
@@ -206,7 +206,7 @@ fn sgt_regressor_matches_river_and_learns_multitarget_nonlinear() {
             grace_period: 50.0,
             lambda: 0.1,
             gamma: 0.5,
-            radius: 0.25,
+            radius: Some(0.25),
             std_prop: 0.25,
             ..Default::default()
         })
@@ -255,7 +255,7 @@ fn sgt_regressor_matches_river_and_learns_multitarget_nonlinear() {
             grace_period: 40.0,
             lambda: 0.1,
             gamma: 0.1,
-            radius: 0.2,
+            radius: Some(0.2),
             std_prop: 0.25,
             ..Default::default()
         })
@@ -334,7 +334,7 @@ fn sgt_validation_and_tight_memory_cap_deactivation() {
     );
     assert!(
         SgtClassifier::new(SgtClassifierCfg {
-            radius: 0.0,
+            radius: Some(0.0),
             ..Default::default()
         })
         .is_err()
@@ -384,7 +384,7 @@ fn sgt_validation_and_tight_memory_cap_deactivation() {
         grace_period: 20.0,
         delta: 0.05,
         gamma: 0.05,
-        radius: 0.25,
+        radius: Some(0.25),
         max_bins: 16,
         ..Default::default()
     };

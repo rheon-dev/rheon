@@ -34,6 +34,39 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Changed
 
+- **`hoeffding_tree_regressor` (and core `AmRules`, `ArfRegressor`,
+  `HatRegressor`, and `SgtRegressor` / `SgtClassifier` root observers) adapt
+  their quantization observer `radius` per feature to `(8 / max_slots) * sd_f`
+  by default (`radius=None`)** (review 2026-12-11, TREE-03). Previously
+  `radius` defaulted to a fixed absolute `0.25` in raw feature units, so any
+  feature on a smaller scale (for example returns in `[-0.02, 0.02]`) fell
+  into two buckets and produced a stump. With `radius=None` (the new default),
+  each active leaf keeps exact points up to `max_slots` before its first split
+  attempt, coarsens onto nested power-of-two grids on overflow, and freezes
+  each feature's radius to the nearest power of two to `(8 / max_slots) * sd_f`
+  (`0.25 * sd_f` at `max_slots=32`) on its first split attempt; child leaves
+  inherit `(8 / max_slots) * sd` of their side of the parent's buckets, and
+  constant features stay un-scored until they vary (never dividing by zero).
+  Multiplying any feature by any power of two from `2^-14` to `2^14` keeps the
+  grown tree and predictions identical to the bit (`max_abs_diff = 0.0` for
+  both `"mean"` and `"adaptive"` leaves), and on `y = |u0| + 1{u1 > 0.5} +
+  0.1 noise` across `s in [1e-4, 1e4]` tail RMSE drops from `0.699` to `0.135`
+  at `s = 1e-4` (`0.669` to `0.124` with `"adaptive"` leaves) while staying
+  flat across all eight orders of magnitude. Passing an explicit positive float
+  `radius` stays an absolute override (`radius=0.25` reproduces 2.1.0 to the
+  bit). On `hoeffding_tree_regressor.river_accuracy` (50-seed grid vs unbounded
+  river `TEBSTSplitter`), `tail_mae_excess_vs_tebst` drops on darwin-arm64 from
+  `0.1447` to `0.0934` (p95) and `0.2169` to `0.1998` (worst) with zero oracle
+  raises. *State*: schema stays 74 with zero rule 5 exceptions — new observer
+  `adaptive` metadata and `pending_radii` are trailing optional fields skipped
+  under fixed `radius`, and `Bank::load` pins `"radius": 0.25` on schema 61–73
+  states while current specs pin `"radius": "auto"` when unset (`v61..v73`
+  fixtures untouched; schema-74 `bank_hoeffding_tree`,
+  `bank_hoeffding_tree_leaves`, `bank_pinned` regenerated and
+  `hoeffding_tree_regressor_adaptive_radius` added). Moves:
+  `hoeffding_tree_regressor.pred_*`, `hoeffding_tree_regressor.resid_*`,
+  `hoeffding_tree_regressor.leaf_lo_*`, `hoeffding_tree_regressor.leaf_hi_*`.
+
 - **`kalman` under `smooth_span` writes per-target `smoothed_coef_<t>` and
   `smoothed_se_coef_<t>` lists without cross-target null padding** (review
   2026-12-11, SSP-07; the user, 2026-12-12). Rather than interleaving targets

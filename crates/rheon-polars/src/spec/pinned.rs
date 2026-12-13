@@ -17,7 +17,8 @@
 //! models' own defaults that this release changes (`ridge`, `ftrl`'s `l2`
 //! and `standardize`, `sgd`'s `schedule`, `learning_rate` and `power`,
 //! `krls`'s `gamma`, `gmm`'s `reg_covar`, the bandit's `alpha`,
-//! `half_space_trees`' `limits`, `bocpd`'s `mean_precision_prior`),
+//! `half_space_trees`' `limits`, `bocpd`'s `mean_precision_prior`,
+//! `hoeffding_tree_regressor`'s `radius`),
 //! and three choices that have no keyword yet, held so the keyword's
 //! later default moves new banks only: `ew_cov`'s and `ew_class`'s shrinkage
 //! target, the Hoeffding tree classifier's split test and `bocpd`'s prior
@@ -166,6 +167,53 @@ impl<'de> Deserialize<'de> for RidgePin {
     }
 }
 
+/// A pinned `radius` default on `hoeffding_tree_regressor`: a fixed bucket
+/// width (`0.25` in 2.1.0) or `"auto"` (per-feature adaptive `(8 / max_slots) * sd_f`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum RadiusPin {
+    Fixed(Num),
+    Auto,
+}
+
+impl Serialize for RadiusPin {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        match *self {
+            Self::Fixed(n) => n.serialize(s),
+            Self::Auto => s.serialize_str("auto"),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for RadiusPin {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct V;
+        impl serde::de::Visitor<'_> for V {
+            type Value = RadiusPin;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("radius as a number, or \"auto\"")
+            }
+            fn visit_f64<E: serde::de::Error>(self, v: f64) -> Result<RadiusPin, E> {
+                Ok(RadiusPin::Fixed(Num(v)))
+            }
+            fn visit_i64<E: serde::de::Error>(self, v: i64) -> Result<RadiusPin, E> {
+                Ok(RadiusPin::Fixed(Num(v as f64)))
+            }
+            fn visit_u64<E: serde::de::Error>(self, v: u64) -> Result<RadiusPin, E> {
+                Ok(RadiusPin::Fixed(Num(v as f64)))
+            }
+            fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<RadiusPin, E> {
+                if v == "auto" {
+                    return Ok(RadiusPin::Auto);
+                }
+                Num::from_word(v)
+                    .map(RadiusPin::Fixed)
+                    .ok_or_else(|| E::custom(format!("expected a number or \"auto\", got {v:?}")))
+            }
+        }
+        d.deserialize_any(V)
+    }
+}
+
 /// The defaults a spec resolved to, by the spec's own names; each `None`
 /// where the spec gives the setting, or it does not apply.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -253,10 +301,14 @@ pub struct Pinned {
     /// on: the grid's geometric-mean half-life; 2.1.0 read `"own"`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub selection_half_life: Option<SelectionMemory>,
+    /// `hoeffding_tree_regressor`'s quantization observer bucket radius:
+    /// `"auto"` (`(8 / max_slots) * sd_f`); 2.1.0 read `0.25`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub radius: Option<RadiusPin>,
 }
 
 /// Every key of [`Pinned`], as it is written.
-pub const PINNED_KEYS: [&str; 32] = [
+pub const PINNED_KEYS: [&str; 33] = [
     "min_settled_frac",
     "max_error_inflation",
     "drift_kind",
@@ -289,6 +341,7 @@ pub const PINNED_KEYS: [&str; 32] = [
     "hac_kernel",
     "error_inflation_form",
     "selection_half_life",
+    "radius",
 ];
 
 /// Every key but the two a spec can give in part (`drift_options` and
@@ -397,6 +450,7 @@ macro_rules! plain_keys {
             put_error_inflation_form,
             d_error_inflation_form
         );
+        $m!(radius, ex_radius, put_radius, d_radius);
     };
 }
 
@@ -960,6 +1014,19 @@ impl Spec {
         }
     }
 
+    fn ex_radius(&self) -> Option<RadiusPin> {
+        match &self.model {
+            ModelKind::HoeffdingTreeRegressor(t) => t.radius.map(|r| RadiusPin::Fixed(Num(r))),
+            _ => None,
+        }
+    }
+
+    fn put_radius(&mut self, v: RadiusPin) {
+        if let (ModelKind::HoeffdingTreeRegressor(t), RadiusPin::Fixed(n)) = (&mut self.model, v) {
+            t.radius = Some(n.0);
+        }
+    }
+
     // Each key's default in an era, `None` where it does not apply. A
     // default read off a rule of the spec's other settings shares the rule
     // between the eras; `released_defaults_are_frozen` holds the released
@@ -1295,6 +1362,13 @@ impl Spec {
         matches!(self.model, ModelKind::Bocpd { .. }).then(|| "fixed".into())
     }
 
+    fn d_radius(&self, era: Era) -> Option<RadiusPin> {
+        matches!(self.model, ModelKind::HoeffdingTreeRegressor(_)).then(|| match era {
+            Era::Released => RadiusPin::Fixed(Num(0.25)),
+            Era::Current => RadiusPin::Auto,
+        })
+    }
+
     // The readers: the spec's value, else its pin, else the code's default.
 
     /// The settled-fraction gate, `0` (off) unless set
@@ -1484,6 +1558,22 @@ impl Spec {
                 }
             })
     }
+    /// `hoeffding_tree_regressor`'s quantization observer bucket radius:
+    /// `Some(r)` when given explicitly or pinned to a fixed width (2.1.0's
+    /// `0.25`), or `None` for per-feature adaptive `(8 / max_slots) * sd_f`.
+    pub(crate) fn tree_radius_or_default(&self) -> Option<f64> {
+        let given = match &self.model {
+            ModelKind::HoeffdingTreeRegressor(t) => t.radius,
+            _ => None,
+        };
+        if given.is_some() {
+            return given;
+        }
+        match self.pins().and_then(|p| p.radius) {
+            Some(RadiusPin::Fixed(n)) => Some(n.0),
+            Some(RadiusPin::Auto) | None => None,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -1491,7 +1581,7 @@ mod tests {
     use super::*;
 
     /// Specs that between them reach every key.
-    const SPECS: [&str; 15] = [
+    const SPECS: [&str; 16] = [
         r#"{"name": "a", "model": {"type": "ewridge"}, "targets": ["y"], "features": ["x0", "x1"], "half_life": 40.0, "emit_drift": true, "emit_autocorr": true, "conformal": 0.9, "emit_conformal_p": true, "emit_specification": true, "emit_arch_lm": true, "emit_white": true, "emit_calibration": true, "emit_breaks": true, "horizon_rows": 3, "emit_robust_se": true}"#,
         r#"{"name": "b", "model": {"type": "rls"}, "targets": ["y"], "features": ["x0"], "clock": "t", "gap_cap": 5.0, "half_life": 40.0, "emit_drift": true, "drift_threshold": 9.0, "drift_kind": "cusum", "emit_conformal_p": true}"#,
         r#"{"name": "c", "model": {"type": "rls"}, "targets": ["y"], "features": ["x0"], "emit_drift": true, "drift_kind": "adwin", "drift_options": {"delta": 0.01}}"#,
@@ -1507,6 +1597,7 @@ mod tests {
         r#"{"name": "m", "model": {"type": "ew_cov", "stats": ["cov", "shrinkage"], "shrinkage": "ledoit_wolf"}, "features": ["x0", "x1"], "half_life": 50.0}"#,
         r#"{"name": "n", "model": {"type": "sgd"}, "targets": ["y"], "features": ["x0", "x1"], "half_life": 40.0}"#,
         r#"{"name": "o", "model": {"type": "sgd", "schedule": "inv_scaling"}, "targets": ["y"], "features": ["x0", "x1"], "half_life": 40.0}"#,
+        r#"{"name": "p", "model": {"type": "hoeffding_tree_regressor"}, "targets": ["y"], "features": ["x0", "x1"]}"#,
     ];
 
     /// The values a state saved before schema 74 is given at its load are
@@ -1563,15 +1654,17 @@ mod tests {
     /// - `hac_kernel`: from Bartlett's window to the truncated one under a declared horizon (review 1211, HSP-04);
     /// - `l2` and `standardize`: `ftrl` defaults `0.0` and `true` (review 1211, GLM-01);
     /// - `learning_rate`, `power`, `schedule`: `sgd` decay-matched default under finite decay (review 1211, GLM-03);
+    /// - `radius`: `hoeffding_tree_regressor` adaptive `(8 / max_slots) * sd_f` default (`"auto"` vs 2.1.0's `0.25`; review 1211, TREE-03);
     /// - `ridge`: from absolute `1e-6` to variance-relative `{"relative": 1e-6}` on unstandardized mean-scale `ewridge`, `huber`, and `quantile` (review 1211, EWR-02/GLM-02);
     /// - `selection_half_life`: from `"own"` to the grid's geometric-mean half-life (review 1211, STR-01).
-    const MOVED: [&str; 10] = [
+    const MOVED: [&str; 11] = [
         "average_eta",
         "error_inflation_form",
         "hac_kernel",
         "l2",
         "learning_rate",
         "power",
+        "radius",
         "ridge",
         "schedule",
         "selection_half_life",
@@ -1594,6 +1687,7 @@ l: {"max_error_inflation":"inf","min_settled_frac":0.0,"split_test":"hoeffding"}
 m: {"max_error_inflation":"inf","min_settled_frac":0.0,"shrinkage_target":"identity"}
 n: {"learning_rate":0.01,"max_error_inflation":"inf","min_settled_frac":0.0,"schedule":"constant"}
 o: {"learning_rate":0.01,"max_error_inflation":"inf","min_settled_frac":0.0,"power":0.5}
+p: {"max_error_inflation":"inf","min_settled_frac":0.0,"radius":0.25}
 "#;
 
     #[test]
@@ -1631,6 +1725,7 @@ o: {"learning_rate":0.01,"max_error_inflation":"inf","min_settled_frac":0.0,"pow
             hac_kernel: Some(String::new()),
             error_inflation_form: Some(String::new()),
             selection_half_life: Some(SelectionMemory::Own),
+            radius: Some(RadiusPin::Auto),
         };
         let v = serde_json::to_value(&all).unwrap();
         let keys: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();

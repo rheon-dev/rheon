@@ -34,7 +34,10 @@
 use serde::{Deserialize, Serialize};
 
 use crate::clock_span::check_max_state_bytes;
-use crate::hoeffding_tree_regressor::qo::TargetVar;
+use crate::hoeffding_tree_regressor::qo::{
+    DEFAULT_RADIUS_SPAN_SD, TargetVar, abs_diff_finite, pow2_floor, pow2_nearest,
+    safe_radius_floor, slot_index,
+};
 use crate::model::check_min_weight;
 use crate::special::f_sf;
 
@@ -60,9 +63,14 @@ pub(crate) const SGT_OBS_HEADER_BYTES: u64 = 34;
 pub(crate) const SGT_SLOT_BYTES: u64 = 64;
 /// Default effective depth ceiling when `max_depth` is `None`.
 pub(crate) const DEFAULT_MAX_DEPTH: usize = u16::MAX as usize;
-/// Lower floor on adapted child quantization radii to avoid `x / radius`
-/// saturating on near-constant features.
+/// Lower floor on adapted child quantization radii under explicit fixed `radius`
+/// to avoid `x / radius` saturating on near-constant features.
 const MIN_ADAPTED_RADIUS: f64 = 1e-12;
+
+#[inline]
+fn is_false(b: &bool) -> bool {
+    !*b
+}
 
 /// Packed structural bytes of one SGT tree (excluding active feature
 /// observers, including per-leaf `radii` vector of length `k`).
@@ -295,27 +303,70 @@ impl SgtQoSlot {
         }
         self.gh.update(g, h, w);
     }
+
+    #[inline]
+    fn merge(self, b: Self) -> Self {
+        let n_a = self.gh.n;
+        let n_b = b.gh.n;
+        let n = n_a + n_b;
+        let x_mean = if n > 0.0 && n.is_finite() {
+            let raw = (n_a * self.x_mean + n_b * b.x_mean) / n;
+            if raw.is_finite() {
+                raw
+            } else {
+                (n_a / n) * self.x_mean + (n_b / n) * b.x_mean
+            }
+        } else {
+            self.x_mean
+        };
+        Self {
+            idx: self.idx,
+            x_mean,
+            gh: self.gh.merge(b.gh),
+        }
+    }
 }
 
-/// Map `x` to bucket `floor(x / radius)`, saturating cleanly to `i64` bounds.
-#[inline]
-fn slot_index(x: f64, radius: f64) -> i64 {
-    let q = (x / radius).floor();
-    const MAX_F: f64 = 9_223_372_036_854_775_808.0; // 2^63
-    const MIN_F: f64 = -9_223_372_036_854_775_808.0; // -2^63
-    if !q.is_finite() {
-        if q.is_sign_positive() {
-            i64::MAX
-        } else {
-            i64::MIN
-        }
-    } else if q >= MAX_F {
-        i64::MAX
-    } else if q <= MIN_F {
-        i64::MIN
-    } else {
-        q as i64
+fn merge_adjacent_sgt_slots(slots: &mut Vec<SgtQoSlot>) {
+    if slots.len() < 2 {
+        return;
     }
+    let mut write = 0usize;
+    for read in 1..slots.len() {
+        let cur = slots[read];
+        if cur.idx == slots[write].idx {
+            slots[write] = slots[write].merge(cur);
+        } else {
+            write += 1;
+            slots[write] = cur;
+        }
+    }
+    slots.truncate(write + 1);
+}
+
+fn sgt_slots_x_sd(slots: &[SgtQoSlot]) -> Option<f64> {
+    if slots.len() < 2 {
+        return None;
+    }
+    let max_abs = slots.iter().map(|s| s.x_mean.abs()).fold(0.0_f64, f64::max);
+    if !(max_abs.is_finite() && max_abs > 0.0) {
+        return None;
+    }
+    let scale = pow2_floor(max_abs);
+    let mut tv = TargetVar::default();
+    for s in slots {
+        tv.update(s.x_mean / scale, s.gh.n);
+    }
+    let v = tv.var();
+    let sd = (v > 0.0 && v.is_finite()).then(|| v.sqrt() * scale)?;
+    (sd > 0.0 && sd.is_finite()).then_some(sd)
+}
+
+#[inline]
+fn sgt_new_slot(idx: i64, x: f64, g: f64, h: f64, w: f64) -> SgtQoSlot {
+    let mut gh = GradHessStats::default();
+    gh.update(g, h, w);
+    SgtQoSlot { idx, x_mean: x, gh }
 }
 
 /// Best candidate binary split evaluated by one feature's [`SgtQoObserver`].
@@ -331,6 +382,8 @@ struct SgtSplitCandidate {
     left_delta: f64,
     /// Regularized Newton update for the right child.
     right_delta: f64,
+    /// Slot partition index (`slots[..split_pos]` left, `slots[split_pos..]` right).
+    split_pos: usize,
 }
 
 /// Bounded dynamic quantization observer for one feature inside an SGT leaf.
@@ -339,19 +392,53 @@ struct SgtQoObserver {
     radius: f64,
     feat_stats: TargetVar,
     slots: Vec<SgtQoSlot>,
+    /// `true` while awaiting the leaf's first split/update attempt under
+    /// adaptive root sizing (`radius == 0.0`: exact-points phase; `radius > 0`:
+    /// dyadic provisional grid).
+    #[serde(default, skip_serializing_if = "is_false")]
+    provisional: bool,
 }
 
 impl SgtQoObserver {
     fn new(radius: f64) -> Self {
-        Self {
-            radius,
-            feat_stats: TargetVar::default(),
-            slots: Vec::new(),
+        if radius.is_finite() && radius > 0.0 {
+            Self {
+                radius,
+                feat_stats: TargetVar::default(),
+                slots: Vec::new(),
+                provisional: false,
+            }
+        } else {
+            Self {
+                radius: 0.0,
+                feat_stats: TargetVar::default(),
+                slots: Vec::new(),
+                provisional: true,
+            }
         }
+    }
+
+    #[inline]
+    fn merge_nearest(&mut self, pos: usize, idx: i64, x: f64, g: f64, h: f64, w: f64) {
+        let target = match (pos.checked_sub(1), (pos < self.slots.len()).then_some(pos)) {
+            (Some(lo), Some(hi)) => {
+                let d_lo = self.slots[lo].idx.abs_diff(idx);
+                let d_hi = self.slots[hi].idx.abs_diff(idx);
+                if d_lo <= d_hi { lo } else { hi }
+            }
+            (Some(lo), None) => lo,
+            (None, Some(hi)) => hi,
+            (None, None) => return,
+        };
+        self.slots[target].update(x, g, h, w);
     }
 
     fn update(&mut self, x: f64, g: f64, h: f64, w: f64, max_bins: usize) {
         self.feat_stats.update(x, w);
+        if self.provisional {
+            self.update_provisional(x, g, h, w, max_bins);
+            return;
+        }
         let idx = slot_index(x, self.radius);
         let pos = self.slots.partition_point(|s| s.idx < idx);
         if let Some(slot) = self.slots.get_mut(pos)
@@ -361,28 +448,250 @@ impl SgtQoObserver {
             return;
         }
         if self.slots.len() >= max_bins {
-            let target = match (pos.checked_sub(1), (pos < self.slots.len()).then_some(pos)) {
-                (Some(lo), Some(hi)) => {
-                    let d_lo = self.slots[lo].idx.abs_diff(idx);
-                    let d_hi = self.slots[hi].idx.abs_diff(idx);
-                    if d_lo <= d_hi { lo } else { hi }
-                }
-                (Some(lo), None) => lo,
-                (None, Some(hi)) => hi,
-                (None, None) => return,
-            };
-            self.slots[target].update(x, g, h, w);
+            self.merge_nearest(pos, idx, x, g, h, w);
             return;
         }
-        let mut gh = GradHessStats::default();
-        gh.update(g, h, w);
-        self.slots.insert(pos, SgtQoSlot { idx, x_mean: x, gh });
+        self.slots.insert(pos, sgt_new_slot(idx, x, g, h, w));
     }
 
-    /// Adapted quantization radius for child leaves (`std_prop * std(x)` when
-    /// positive and finite, otherwise keeps current `radius`).
+    fn update_provisional(&mut self, x: f64, g: f64, h: f64, w: f64, max_bins: usize) {
+        if self.radius == 0.0 {
+            let pos = self.slots.partition_point(|s| s.x_mean < x);
+            if let Some(slot) = self.slots.get_mut(pos)
+                && slot.x_mean == x
+            {
+                slot.update(x, g, h, w);
+                return;
+            }
+            if self.slots.len() < max_bins {
+                self.slots.insert(pos, sgt_new_slot(0, x, g, h, w));
+                return;
+            }
+            self.promote_exact_to_dyadic(pos, x, g, h, w, max_bins);
+            return;
+        }
+        let r_need = safe_radius_floor(x.abs());
+        if r_need > self.radius {
+            self.coarsen_dyadic_to(r_need);
+        }
+        let idx = slot_index(x, self.radius);
+        let pos = self.slots.partition_point(|s| s.idx < idx);
+        if let Some(slot) = self.slots.get_mut(pos)
+            && slot.idx == idx
+        {
+            slot.update(x, g, h, w);
+            return;
+        }
+        if self.slots.len() < max_bins {
+            self.slots.insert(pos, sgt_new_slot(idx, x, g, h, w));
+            return;
+        }
+        self.coarsen_dyadic_and_insert(x, g, h, w, max_bins);
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn promote_exact_to_dyadic(
+        &mut self,
+        pos: usize,
+        x: f64,
+        g: f64,
+        h: f64,
+        w: f64,
+        max_bins: usize,
+    ) {
+        let mut all = Vec::with_capacity(self.slots.len() + 1);
+        all.extend_from_slice(&self.slots[..pos]);
+        all.push(sgt_new_slot(0, x, g, h, w));
+        all.extend_from_slice(&self.slots[pos..]);
+
+        let mut min_gap = f64::INFINITY;
+        for pair in all.windows(2) {
+            let d = abs_diff_finite(pair[0].x_mean, pair[1].x_mean);
+            if d > 0.0 && d < min_gap {
+                min_gap = d;
+            }
+        }
+        let max_abs = all
+            .first()
+            .unwrap()
+            .x_mean
+            .abs()
+            .max(all.last().unwrap().x_mean.abs());
+        let r_floor = safe_radius_floor(max_abs);
+        let mut r = if min_gap.is_finite() && min_gap > 0.0 {
+            pow2_floor(min_gap).max(r_floor)
+        } else {
+            r_floor
+        };
+        for s in &mut all {
+            s.idx = slot_index(s.x_mean, r);
+        }
+        merge_adjacent_sgt_slots(&mut all);
+
+        while all.len() > max_bins {
+            let next_r = r * 2.0;
+            if !next_r.is_finite() {
+                let mut best_i = 0usize;
+                let mut best_d = u64::MAX;
+                for i in 0..all.len() - 1 {
+                    let d = all[i + 1].idx.abs_diff(all[i].idx);
+                    if d < best_d {
+                        best_d = d;
+                        best_i = i;
+                    }
+                }
+                let merged = all[best_i].merge(all[best_i + 1]);
+                all[best_i] = merged;
+                all.remove(best_i + 1);
+                continue;
+            }
+            r = next_r;
+            for s in &mut all {
+                s.idx >>= 1;
+            }
+            merge_adjacent_sgt_slots(&mut all);
+        }
+        self.slots = all;
+        self.radius = r;
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn coarsen_dyadic_to(&mut self, target_pow2: f64) {
+        while self.radius < target_pow2 {
+            let next_r = self.radius * 2.0;
+            if !next_r.is_finite() {
+                break;
+            }
+            self.radius = next_r;
+            for s in &mut self.slots {
+                s.idx >>= 1;
+            }
+            merge_adjacent_sgt_slots(&mut self.slots);
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn coarsen_dyadic_and_insert(&mut self, x: f64, g: f64, h: f64, w: f64, max_bins: usize) {
+        loop {
+            let next_r = self.radius * 2.0;
+            if !next_r.is_finite() {
+                let idx = slot_index(x, self.radius);
+                let pos = self.slots.partition_point(|s| s.idx < idx);
+                self.merge_nearest(pos, idx, x, g, h, w);
+                return;
+            }
+            self.radius = next_r;
+            for s in &mut self.slots {
+                s.idx >>= 1;
+            }
+            merge_adjacent_sgt_slots(&mut self.slots);
+            let idx = slot_index(x, self.radius);
+            let pos = self.slots.partition_point(|s| s.idx < idx);
+            if let Some(slot) = self.slots.get_mut(pos)
+                && slot.idx == idx
+            {
+                slot.update(x, g, h, w);
+                return;
+            }
+            if self.slots.len() < max_bins {
+                self.slots.insert(pos, sgt_new_slot(idx, x, g, h, w));
+                return;
+            }
+        }
+    }
+
+    fn freeze_if_provisional(&mut self, max_bins: usize, c: f64) {
+        if !self.provisional || self.slots.len() < 2 {
+            return;
+        }
+        if self.radius == 0.0 {
+            let first_x = self.slots.first().unwrap().x_mean;
+            let last_x = self.slots.last().unwrap().x_mean;
+            let r_floor = safe_radius_floor(first_x.abs().max(last_x.abs()));
+            let mut r = match sgt_slots_x_sd(&self.slots) {
+                Some(sd) => {
+                    let raw = c * sd;
+                    if raw.is_finite() && raw > 0.0 {
+                        raw.max(r_floor)
+                    } else {
+                        (abs_diff_finite(first_x, last_x) / (max_bins as f64)).max(r_floor)
+                    }
+                }
+                None => (abs_diff_finite(first_x, last_x) / (max_bins as f64)).max(r_floor),
+            };
+            while r > r_floor && slot_index(first_x, r) == slot_index(last_x, r) {
+                let half = r * 0.5;
+                if !(half >= r_floor && half < r) {
+                    break;
+                }
+                r = half;
+            }
+            for s in &mut self.slots {
+                s.idx = slot_index(s.x_mean, r);
+            }
+            merge_adjacent_sgt_slots(&mut self.slots);
+            self.radius = r;
+            self.provisional = false;
+            return;
+        }
+        if let Some(sd) = sgt_slots_x_sd(&self.slots) {
+            let target = c * sd;
+            if target.is_finite() && target > 0.0 {
+                let r_want = pow2_nearest(target);
+                while self.radius < r_want {
+                    let next_r = self.radius * 2.0;
+                    if !next_r.is_finite() {
+                        break;
+                    }
+                    if (self.slots.first().unwrap().idx >> 1)
+                        == (self.slots.last().unwrap().idx >> 1)
+                    {
+                        break;
+                    }
+                    self.radius = next_r;
+                    for s in &mut self.slots {
+                        s.idx >>= 1;
+                    }
+                    merge_adjacent_sgt_slots(&mut self.slots);
+                }
+            }
+        }
+        self.provisional = false;
+    }
+
+    /// Adaptive child radius `c * sd` computed from a slice of parent bins
+    /// (`0.0` when fewer than 2 bins exist or spread is zero, so the child
+    /// starts provisional).
+    fn child_radius_from_slice(slots: &[SgtQoSlot], c: f64) -> f64 {
+        let Some(sd) = sgt_slots_x_sd(slots) else {
+            return 0.0;
+        };
+        let first_x = slots.first().unwrap().x_mean;
+        let last_x = slots.last().unwrap().x_mean;
+        let r_floor = safe_radius_floor(first_x.abs().max(last_x.abs()));
+        let raw = c * sd;
+        if !(raw.is_finite() && raw > 0.0) {
+            return 0.0;
+        }
+        let mut r = raw.max(r_floor);
+        while r > r_floor && slot_index(first_x, r) == slot_index(last_x, r) {
+            let half = r * 0.5;
+            if !(half >= r_floor && half < r) {
+                break;
+            }
+            r = half;
+        }
+        r
+    }
+
+    /// Adapted quantization radius for child leaves under explicit fixed
+    /// `radius` (`std_prop * std(x)` when positive and finite, otherwise keeps
+    /// current `radius`).
     #[inline]
-    fn child_radius(&self, std_prop: f64) -> f64 {
+    fn child_radius_fixed(&self, std_prop: f64) -> f64 {
         if std_prop > 0.0 {
             let v = self.feat_stats.var();
             if v > 0.0 && v.is_finite() {
@@ -418,7 +727,7 @@ impl SgtQoObserver {
         let mut prev_idx = self.slots[0].idx;
         let mut prev_x = self.slots[0].x_mean;
 
-        for (slot, &right) in self.slots[1..].iter().zip(&suffix[1..]) {
+        for (k, (slot, &right)) in self.slots[1..].iter().zip(&suffix[1..]).enumerate() {
             let x = slot.x_mean;
             // Use the exact DynamicQuantizer upper bin boundary `radius * (prev_idx + 1)`
             // whenever the two consecutive slot means lie cleanly on opposite sides of it
@@ -453,6 +762,7 @@ impl SgtQoObserver {
                         threshold,
                         left_delta: l_delta,
                         right_delta: r_delta,
+                        split_pos: k + 1,
                     });
                 }
             }
@@ -468,24 +778,50 @@ impl SgtQoObserver {
         SGT_OBS_HEADER_BYTES.saturating_add(SGT_SLOT_BYTES.saturating_mul(self.slots.len() as u64))
     }
 
-    fn is_valid(&self, max_bins: usize) -> bool {
-        if !(self.radius.is_finite() && self.radius > 0.0) || !self.feat_stats.is_valid() {
+    fn is_valid_mode(&self, max_bins: usize, adaptive: bool) -> bool {
+        if !self.feat_stats.is_valid() || self.slots.len() > max_bins {
             return false;
         }
-        if self.slots.len() > max_bins {
-            return false;
-        }
-        let mut prev: Option<i64> = None;
-        for s in &self.slots {
-            if let Some(p) = prev
-                && s.idx <= p
+        if !adaptive {
+            if self.provisional || !(self.radius.is_finite() && self.radius > 0.0) {
+                return false;
+            }
+        } else if self.provisional {
+            if self.radius != 0.0
+                && !(self.radius.is_finite()
+                    && self.radius > 0.0
+                    && pow2_floor(self.radius) == self.radius)
             {
                 return false;
             }
+        } else if !(self.radius.is_finite() && self.radius > 0.0) {
+            return false;
+        }
+        let exact_points = adaptive && self.provisional && self.radius == 0.0;
+        let mut prev_idx: Option<i64> = None;
+        let mut prev_x: Option<f64> = None;
+        for s in &self.slots {
             if !(s.x_mean.is_finite() && s.gh.is_valid() && s.gh.n > 0.0) {
                 return false;
             }
-            prev = Some(s.idx);
+            if exact_points {
+                if s.idx != 0 {
+                    return false;
+                }
+                if let Some(px) = prev_x
+                    && s.x_mean <= px
+                {
+                    return false;
+                }
+                prev_x = Some(s.x_mean);
+            } else {
+                if let Some(p) = prev_idx
+                    && s.idx <= p
+                {
+                    return false;
+                }
+                prev_idx = Some(s.idx);
+            }
         }
         true
     }
@@ -501,9 +837,20 @@ pub(crate) struct SgtTreeParams {
     pub max_depth: usize,
     pub lambda: f64,
     pub gamma: f64,
-    pub radius: f64,
+    pub radius: Option<f64>,
     pub std_prop: f64,
     pub max_bins: usize,
+}
+
+impl SgtTreeParams {
+    #[inline]
+    fn adaptive_c(self) -> f64 {
+        if self.std_prop > 0.0 {
+            self.std_prop
+        } else {
+            DEFAULT_RADIUS_SPAN_SD / (self.max_bins as f64)
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -544,10 +891,18 @@ impl SgtLeaf {
         }
     }
 
-    fn reset_after_update(&mut self, std_prop: f64) {
+    fn reset_after_update(&mut self, p: SgtTreeParams) {
         if self.active {
-            for (r, obs) in self.radii.iter_mut().zip(&self.observers) {
-                *r = obs.child_radius(std_prop);
+            if p.radius.is_none() {
+                let c = p.adaptive_c();
+                for (r, obs) in self.radii.iter_mut().zip(&self.observers) {
+                    let next_r = SgtQoObserver::child_radius_from_slice(&obs.slots, c);
+                    *r = if next_r > 0.0 { next_r } else { obs.radius };
+                }
+            } else {
+                for (r, obs) in self.radii.iter_mut().zip(&self.observers) {
+                    *r = obs.child_radius_fixed(p.std_prop);
+                }
             }
             self.observers = self.radii.iter().map(|&r| SgtQoObserver::new(r)).collect();
         }
@@ -590,7 +945,8 @@ pub(crate) struct SgtTree {
 
 impl SgtTree {
     pub fn new(p: SgtTreeParams) -> Self {
-        let radii = vec![p.radius; p.n_features];
+        let init_r = p.radius.unwrap_or(0.0);
+        let radii = vec![init_r; p.n_features];
         Self {
             root: -1,
             branches: Vec::new(),
@@ -694,11 +1050,24 @@ impl SgtTree {
             return;
         }
 
-        // 2. Evaluate binary feature splits if active and under depth & memory cap.
+        // 2. Freeze provisional adaptive root observers, then evaluate binary
+        //    feature splits if active and under depth & memory cap.
+        let adaptive = p.radius.is_none();
+        if adaptive && self.leaves[li].active {
+            let c = p.adaptive_c();
+            let leaf = &mut self.leaves[li];
+            for (r, obs) in leaf.radii.iter_mut().zip(&mut leaf.observers) {
+                obs.freeze_if_provisional(p.max_bins, c);
+                *r = obs.radius;
+            }
+        }
         let mut best_feature_split: Option<(usize, SgtSplitCandidate)> = None;
         if can_split_struct {
             let leaf = &self.leaves[li];
             for (fi, obs) in leaf.observers.iter().enumerate() {
+                if adaptive && obs.provisional {
+                    continue;
+                }
                 if let Some(cand) = obs.best_split(p.lambda, p.gamma)
                     && best_feature_split.is_none_or(|(_, b)| cand.loss_mean < b.loss_mean)
                 {
@@ -741,19 +1110,47 @@ impl SgtTree {
             if new_pred.is_finite() {
                 leaf.prediction = new_pred;
             }
-            leaf.reset_after_update(p.std_prop);
+            leaf.reset_after_update(p);
             self.n_node_updates += 1;
             return;
         };
 
-        let (parent_pred, child_depth, child_radii) = {
+        let (parent_pred, child_depth, left_radii, right_radii) = {
             let leaf = &self.leaves[li];
-            let radii: Vec<f64> = leaf
-                .observers
-                .iter()
-                .map(|o| o.child_radius(p.std_prop))
-                .collect();
-            (leaf.prediction, leaf.depth.saturating_add(1), radii)
+            if adaptive {
+                let c = p.adaptive_c();
+                let mut lr = Vec::with_capacity(p.n_features);
+                let mut rr = Vec::with_capacity(p.n_features);
+                for (fi, o) in leaf.observers.iter().enumerate() {
+                    if fi == feat {
+                        lr.push(SgtQoObserver::child_radius_from_slice(
+                            &o.slots[..cand.split_pos],
+                            c,
+                        ));
+                        rr.push(SgtQoObserver::child_radius_from_slice(
+                            &o.slots[cand.split_pos..],
+                            c,
+                        ));
+                    } else {
+                        let rc = SgtQoObserver::child_radius_from_slice(&o.slots, c);
+                        lr.push(rc);
+                        rr.push(rc);
+                    }
+                }
+                (leaf.prediction, leaf.depth.saturating_add(1), lr, rr)
+            } else {
+                let radii: Vec<f64> = leaf
+                    .observers
+                    .iter()
+                    .map(|o| o.child_radius_fixed(p.std_prop))
+                    .collect();
+                (
+                    leaf.prediction,
+                    leaf.depth.saturating_add(1),
+                    radii.clone(),
+                    radii,
+                )
+            }
         };
         let left_pred = {
             let v = parent_pred + cand.left_delta;
@@ -771,11 +1168,11 @@ impl SgtTree {
                 <= budget;
 
         let right_idx = self.leaves.len();
-        self.leaves[li] = SgtLeaf::new(left_pred, child_depth, child_radii.clone(), child_active);
+        self.leaves[li] = SgtLeaf::new(left_pred, child_depth, left_radii, child_active);
         self.leaves.push(SgtLeaf::new(
             right_pred,
             child_depth,
-            child_radii,
+            right_radii,
             child_active,
         ));
 
@@ -880,6 +1277,7 @@ impl SgtTree {
                 }
                 seen_l[li] = true;
                 vis_l += 1;
+                let adaptive = p.radius.is_none();
                 let leaf = &self.leaves[li];
                 if leaf.depth as usize != depth
                     || !leaf.prediction.is_finite()
@@ -887,13 +1285,19 @@ impl SgtTree {
                         && leaf.last_split_attempt_at >= 0.0)
                     || !leaf.stats.is_valid()
                     || leaf.radii.len() != p.n_features
-                    || !leaf.radii.iter().all(|&r| r.is_finite() && r > 0.0)
+                    || !leaf
+                        .radii
+                        .iter()
+                        .all(|&r| r.is_finite() && if adaptive { r >= 0.0 } else { r > 0.0 })
                 {
                     return false;
                 }
                 if leaf.active {
                     if leaf.observers.len() != p.n_features
-                        || !leaf.observers.iter().all(|o| o.is_valid(p.max_bins))
+                        || !leaf
+                            .observers
+                            .iter()
+                            .all(|o| o.is_valid_mode(p.max_bins, adaptive))
                     {
                         return false;
                     }
@@ -918,7 +1322,7 @@ pub(crate) fn validate_sgt_common(
     max_depth: Option<usize>,
     lambda: f64,
     gamma: f64,
-    radius: f64,
+    radius: Option<f64>,
     std_prop: f64,
     max_bins: usize,
     min_weight: f64,
@@ -971,10 +1375,13 @@ pub(crate) fn validate_sgt_common(
              non-negative split penalty such as 1.0."
         ));
     }
-    if !(radius.is_finite() && radius > 0.0) {
+    if let Some(r) = radius
+        && !(r.is_finite() && r > 0.0)
+    {
         no.refuse(format!(
-            "{k_name}: radius must be finite and above 0, but it is {radius}. Set radius to a \
-             positive initial bin width such as 0.5."
+            "{k_name}: radius must be finite and above 0, but it is {r}. Set radius to a positive \
+             initial bin width such as 0.5, or leave it out to size each feature's bins \
+             automatically."
         ));
     }
     if !(std_prop.is_finite() && std_prop >= 0.0) {

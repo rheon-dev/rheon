@@ -51,7 +51,8 @@ use serde::{Deserialize, Serialize};
 use crate::clock_span::{DEFAULT_STATE_BYTES, check_max_state_bytes};
 use crate::drift::{Adwin, AdwinCfg, AdwinRange};
 use crate::hoeffding_tree_regressor::qo::{
-    QO_HEADER_BYTES, QO_SLOT_BYTES, QoObserver, TargetVar, kish_n, reliability_var,
+    QO_ADAPTIVE_HEADER_BYTES, QO_HEADER_BYTES, QO_SLOT_BYTES, QoObserver, QoSplitCandidate,
+    TargetVar, kish_n, reliability_var,
 };
 use crate::leaf_linear::{LeafLinear, LeafLinearCfg, RegLeafPrediction};
 use crate::model::{Reason, StateError, Step, all_usable, check_min_weight, usable};
@@ -129,8 +130,11 @@ pub struct AmRulesCfg {
     /// Minimum weight on each side of a candidate literal split (`>= 1.0`,
     /// finite; default `5.0`).
     pub min_samples_split: f64,
-    /// Bounded quantization observer bin radius (`> 0`, finite; default `0.25`).
-    pub radius: f64,
+    /// Bounded quantization observer bin radius (`None` = adaptive per-feature
+    /// `(8 / max_slots) * sd_f`; `Some(r)` with finite `r > 0` fixes an
+    /// absolute bin width).
+    #[serde(default)]
+    pub radius: Option<f64>,
     /// Hard slot cap per feature quantization observer (`>= 2`; default `32`).
     pub max_slots: usize,
     /// Per-rule ADWIN drift confidence in `(0, 1)`, or `None` to disable drift
@@ -172,7 +176,7 @@ impl Default for AmRulesCfg {
             pred_type: RegLeafPrediction::Adaptive,
             pred_model: LeafLinearCfg::default(),
             min_samples_split: 5.0,
-            radius: 0.25,
+            radius: None,
             max_slots: 32,
             drift_delta: Some(0.002),
             adwin_max_width: DEFAULT_AMRULES_ADWIN_MAX_WIDTH,
@@ -186,9 +190,19 @@ impl Default for AmRulesCfg {
     }
 }
 
-/// Packed worst-case byte reserve for one rule's feature quantization observers.
+/// Packed worst-case byte reserve for one rule's feature quantization observers
+/// under a fixed `radius`.
 pub fn amrules_splitter_reserve(n_features: usize, max_slots: usize) -> u64 {
     let per_feat = QO_HEADER_BYTES.saturating_add(QO_SLOT_BYTES.saturating_mul(max_slots as u64));
+    per_feat.saturating_mul(n_features as u64)
+}
+
+/// Packed worst-case byte reserve for one rule's feature quantization observers
+/// under adaptive `radius` (`radius = None`).
+pub fn amrules_splitter_reserve_adaptive(n_features: usize, max_slots: usize) -> u64 {
+    let per_feat = QO_HEADER_BYTES
+        .saturating_add(QO_ADAPTIVE_HEADER_BYTES)
+        .saturating_add(QO_SLOT_BYTES.saturating_mul(max_slots as u64));
     per_feat.saturating_mul(n_features as u64)
 }
 
@@ -213,6 +227,22 @@ pub fn amrules_rule_base_bytes(
 }
 
 impl AmRulesCfg {
+    /// Whether rule quantization observers adapt their per-feature radius (`radius.is_none()`).
+    #[inline]
+    pub fn uses_adaptive_radius(&self) -> bool {
+        self.radius.is_none()
+    }
+
+    /// Packed worst-case byte reserve for one rule's feature quantization observers.
+    #[inline]
+    pub fn splitter_reserve(&self) -> u64 {
+        if self.uses_adaptive_radius() {
+            amrules_splitter_reserve_adaptive(self.n_features, self.max_slots)
+        } else {
+            amrules_splitter_reserve(self.n_features, self.max_slots)
+        }
+    }
+
     /// Active per-group cap in bytes (`DEFAULT_STATE_BYTES` when unset).
     #[inline]
     pub fn cap(&self) -> u64 {
@@ -257,7 +287,7 @@ impl AmRulesCfg {
             &self.pred_model,
             self.rule_adwin_bytes(),
         )
-        .saturating_add(amrules_splitter_reserve(self.n_features, self.max_slots));
+        .saturating_add(self.splitter_reserve());
         let per_target = AMRULES_TARGET_HEADER_BYTES.saturating_add(default_rule_b);
         AMRULES_HEADER_BYTES.saturating_add(per_target.saturating_mul(self.n_targets as u64))
     }
@@ -314,11 +344,13 @@ impl AmRulesCfg {
                 self.min_samples_split
             ));
         }
-        if !(self.radius.is_finite() && self.radius > 0.0) {
+        if let Some(r) = self.radius
+            && !(r.is_finite() && r > 0.0)
+        {
             no.refuse(format!(
-                "{k_name}: radius must be finite and above 0, but it is {}. Set radius to a \
-                 positive quantization bin width such as 0.25.",
-                self.radius
+                "{k_name}: radius must be finite and above 0, but it is {r}. Set radius to a \
+                 positive quantization bin width such as 0.25, or leave it out to size each \
+                 feature's buckets automatically."
             ));
         }
         if self.max_slots < 2 {
@@ -404,14 +436,46 @@ struct AmRule {
     active_splitter: bool,
 }
 
+struct ExpansionChoice {
+    literal: RuleLiteral,
+    chosen: TargetVar,
+    complement: TargetVar,
+    chosen_radii: Vec<f64>,
+    complement_radii: Vec<f64>,
+}
+
 impl AmRule {
+    fn new_splitters(cfg: &AmRulesCfg, seeded_radii: Option<&[f64]>) -> Vec<QoObserver> {
+        if !cfg.uses_adaptive_radius() {
+            return vec![QoObserver::default(); cfg.n_features];
+        }
+        if let Some(radii) = seeded_radii
+            && radii.len() == cfg.n_features
+        {
+            return radii
+                .iter()
+                .map(|&r| QoObserver::new_adaptive_seeded(r))
+                .collect();
+        }
+        vec![QoObserver::new_adaptive_provisional(); cfg.n_features]
+    }
+
     fn new(cfg: &AmRulesCfg, with_drift: bool, active_splitter: bool) -> Self {
+        Self::new_with_radii(cfg, with_drift, active_splitter, None)
+    }
+
+    fn new_with_radii(
+        cfg: &AmRulesCfg,
+        with_drift: bool,
+        active_splitter: bool,
+        seeded_radii: Option<&[f64]>,
+    ) -> Self {
         let linear = cfg
             .pred_type
             .uses_linear()
             .then(|| LeafLinear::new(cfg.n_features, &cfg.pred_model));
         let splitters = if active_splitter {
-            vec![QoObserver::default(); cfg.n_features]
+            Self::new_splitters(cfg, seeded_radii)
         } else {
             Vec::new()
         };
@@ -535,19 +599,21 @@ impl AmRule {
             *fw2 = if next.is_finite() { next } else { f64::MAX };
         }
         if self.active_splitter {
-            for (obs, &xj) in self.splitters.iter_mut().zip(x) {
-                obs.update_w2(xj, y, w, w2_row, cfg.radius, cfg.max_slots);
+            if let Some(radius) = cfg.radius {
+                for (obs, &xj) in self.splitters.iter_mut().zip(x) {
+                    obs.update_w2(xj, y, w, w2_row, radius, cfg.max_slots);
+                }
+            } else {
+                for (obs, &xj) in self.splitters.iter_mut().zip(x) {
+                    obs.update_adaptive(xj, y, w, w2_row, cfg.max_slots);
+                }
             }
         }
     }
 
     /// Attempt to find a statistically significant Hoeffding variance-ratio
-    /// literal. Returns `Some((literal, chosen_stats, complement_stats))` if
-    /// the rule should expand.
-    fn find_expansion_literal(
-        &mut self,
-        cfg: &AmRulesCfg,
-    ) -> Option<(RuleLiteral, TargetVar, TargetVar)> {
+    /// literal. Returns `Some(ExpansionChoice)` if the rule should expand.
+    fn find_expansion_literal(&mut self, cfg: &AmRulesCfg) -> Option<ExpansionChoice> {
         if !self.active_splitter {
             return None;
         }
@@ -563,10 +629,20 @@ impl AmRule {
             return None;
         }
 
-        let mut best: Option<(usize, f64, f64, TargetVar, f64, TargetVar, f64)> = None;
+        let adaptive = cfg.uses_adaptive_radius();
+        if adaptive {
+            for obs in &mut self.splitters {
+                obs.freeze_if_provisional(cfg.max_slots);
+            }
+        }
+
+        let mut best: Option<(usize, f64, QoSplitCandidate)> = None;
         let mut second_vr = 0.0_f64;
 
         for (fi, obs) in self.splitters.iter().enumerate() {
+            if adaptive && obs.is_provisional() {
+                continue;
+            }
             let Some(cand) = obs.best_split(cfg.min_samples_split, true) else {
                 continue;
             };
@@ -581,28 +657,10 @@ impl AmRule {
                 continue;
             }
             match best {
-                None => {
-                    best = Some((
-                        fi,
-                        vr,
-                        cand.threshold,
-                        cand.left,
-                        cand.left_w2,
-                        cand.right,
-                        cand.right_w2,
-                    ))
-                }
-                Some((_, b_vr, _, _, _, _, _)) if vr > b_vr => {
+                None => best = Some((fi, vr, cand)),
+                Some((_, b_vr, _)) if vr > b_vr => {
                     second_vr = b_vr.max(0.0);
-                    best = Some((
-                        fi,
-                        vr,
-                        cand.threshold,
-                        cand.left,
-                        cand.left_w2,
-                        cand.right,
-                        cand.right_w2,
-                    ));
+                    best = Some((fi, vr, cand));
                 }
                 Some(_) => {
                     if vr > second_vr {
@@ -612,7 +670,16 @@ impl AmRule {
             }
         }
 
-        let (feat, best_vr, thr, left, left_w2, right, right_w2) = best?;
+        let (feat, best_vr, best_cand) = best?;
+        let QoSplitCandidate {
+            threshold: thr,
+            left,
+            left_w2,
+            right,
+            right_w2,
+            split_pos,
+            ..
+        } = best_cand;
         if best_vr <= 0.0 {
             return None;
         }
@@ -634,15 +701,40 @@ impl AmRule {
         } else {
             (right, left)
         };
-        Some((
-            RuleLiteral {
+        let (chosen_radii, complement_radii) = if adaptive {
+            let mut cr = vec![0.0; cfg.n_features];
+            let mut pr = vec![0.0; cfg.n_features];
+            for (fi, obs) in self.splitters.iter().enumerate() {
+                if fi == feat {
+                    let (rl, rr) = obs.child_radii_split(split_pos, cfg.max_slots);
+                    if upper_bound {
+                        cr[fi] = rl;
+                        pr[fi] = rr;
+                    } else {
+                        cr[fi] = rr;
+                        pr[fi] = rl;
+                    }
+                } else {
+                    let rc = obs.child_radius(cfg.max_slots);
+                    cr[fi] = rc;
+                    pr[fi] = rc;
+                }
+            }
+            (cr, pr)
+        } else {
+            (Vec::new(), Vec::new())
+        };
+        Some(ExpansionChoice {
+            literal: RuleLiteral {
                 feature: feat as u32,
                 threshold: thr,
                 upper_bound,
             },
             chosen,
             complement,
-        ))
+            chosen_radii,
+            complement_radii,
+        })
     }
 
     /// Try to tighten or append `lit`; returns `true` iff the literal list
@@ -668,7 +760,13 @@ impl AmRule {
     /// Reset expansion statistics after appending/tightening a literal on
     /// `split_feature`, resetting only `feat_stats[split_feature]` so anomaly
     /// detection on untouched features stays continuous without a blind spot.
-    fn reset_after_expansion(&mut self, cfg: &AmRulesCfg, keep_active: bool, split_feature: usize) {
+    fn reset_after_expansion(
+        &mut self,
+        cfg: &AmRulesCfg,
+        keep_active: bool,
+        split_feature: usize,
+        seeded_radii: Option<&[f64]>,
+    ) {
         self.total_weight = 0.0;
         self.total_w2 = 0.0;
         self.last_expansion_at = 0.0;
@@ -686,7 +784,7 @@ impl AmRule {
         }
         self.active_splitter = keep_active;
         if keep_active {
-            self.splitters = vec![QoObserver::default(); cfg.n_features];
+            self.splitters = Self::new_splitters(cfg, seeded_radii);
         } else {
             self.splitters.clear();
             self.splitters.shrink_to_fit();
@@ -715,16 +813,17 @@ impl AmRule {
     }
 
     fn state_bytes(&self, cfg: &AmRulesCfg) -> u64 {
+        let adaptive = cfg.uses_adaptive_radius();
         let sp = self
             .splitters
             .iter()
-            .fold(0u64, |acc, o| acc.saturating_add(o.bytes()));
+            .fold(0u64, |acc, o| acc.saturating_add(o.bytes_for(adaptive)));
         self.base_bytes(cfg).saturating_add(sp)
     }
 
     fn reserved_bytes(&self, cfg: &AmRulesCfg) -> u64 {
         let sp = if self.active_splitter {
-            amrules_splitter_reserve(cfg.n_features, cfg.max_slots)
+            cfg.splitter_reserve()
         } else {
             0
         };
@@ -782,9 +881,13 @@ impl AmRule {
         {
             return false;
         }
+        let adaptive = cfg.uses_adaptive_radius();
         if self.active_splitter {
             if self.splitters.len() != cfg.n_features
-                || !self.splitters.iter().all(|o| o.is_valid(cfg.max_slots))
+                || !self
+                    .splitters
+                    .iter()
+                    .all(|o| o.is_valid_mode(cfg.max_slots, adaptive))
             {
                 return false;
             }
@@ -986,7 +1089,8 @@ impl AmRulesTarget {
             any_learned = true;
             self.rules[idx].learn(x, y, w, cfg);
 
-            if let Some((lit, chosen_stats, _)) = self.rules[idx].find_expansion_literal(cfg) {
+            if let Some(exp) = self.rules[idx].find_expansion_literal(cfg) {
+                let lit = exp.literal;
                 let is_new_lit = !self.rules[idx]
                     .literals
                     .iter()
@@ -997,8 +1101,15 @@ impl AmRulesTarget {
                     || self.make_room(cfg, budget, extra);
                 if fits && self.rules[idx].apply_literal(lit) {
                     let keep_active = self.rules[idx].active_splitter;
-                    self.rules[idx].target_stats = chosen_stats;
-                    self.rules[idx].reset_after_expansion(cfg, keep_active, lit.feature as usize);
+                    self.rules[idx].target_stats = exp.chosen;
+                    let seeded =
+                        (!exp.chosen_radii.is_empty()).then_some(exp.chosen_radii.as_slice());
+                    self.rules[idx].reset_after_expansion(
+                        cfg,
+                        keep_active,
+                        lit.feature as usize,
+                        seeded,
+                    );
                 }
             }
 
@@ -1043,10 +1154,8 @@ impl AmRulesTarget {
             }
             self.default_rule.learn(x, y, w, cfg);
             let under_rule_cap = cfg.max_rules.is_none_or(|mr| self.rules.len() < mr);
-            if under_rule_cap
-                && let Some((lit, chosen_stats, comp_stats)) =
-                    self.default_rule.find_expansion_literal(cfg)
-            {
+            if under_rule_cap && let Some(exp) = self.default_rule.find_expansion_literal(cfg) {
+                let lit = exp.literal;
                 let new_rule_base = amrules_rule_base_bytes(
                     cfg.n_features,
                     1,
@@ -1055,21 +1164,32 @@ impl AmRulesTarget {
                     cfg.rule_adwin_bytes(),
                 );
                 if self.make_room(cfg, budget, new_rule_base) {
-                    let sp_res = amrules_splitter_reserve(cfg.n_features, cfg.max_slots);
+                    let sp_res = cfg.splitter_reserve();
                     let give_splitter = self
                         .reserved_bytes(cfg)
                         .saturating_add(new_rule_base)
                         .saturating_add(sp_res)
                         <= budget;
-                    let mut spawned =
-                        std::mem::replace(&mut self.default_rule, AmRule::new(cfg, true, true));
-                    if comp_stats.mean.is_finite() {
-                        self.fallback_mean = comp_stats.mean;
+                    let comp_seed = (!exp.complement_radii.is_empty())
+                        .then_some(exp.complement_radii.as_slice());
+                    let chosen_seed =
+                        (!exp.chosen_radii.is_empty()).then_some(exp.chosen_radii.as_slice());
+                    let mut spawned = std::mem::replace(
+                        &mut self.default_rule,
+                        AmRule::new_with_radii(cfg, true, true, comp_seed),
+                    );
+                    if exp.complement.mean.is_finite() {
+                        self.fallback_mean = exp.complement.mean;
                     }
                     spawned.literals.push(lit);
-                    spawned.target_stats = chosen_stats;
+                    spawned.target_stats = exp.chosen;
                     spawned.drift_detector = cfg.new_adwin();
-                    spawned.reset_after_expansion(cfg, give_splitter, lit.feature as usize);
+                    spawned.reset_after_expansion(
+                        cfg,
+                        give_splitter,
+                        lit.feature as usize,
+                        chosen_seed,
+                    );
                     self.rules.push(spawned);
                 }
             }

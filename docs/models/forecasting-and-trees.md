@@ -457,7 +457,7 @@ Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-
 
 #### The update
 
-Each target maintains its own tree. On arrival, each tree routes the row from the root (`x[f] <= threshold` goes left) to a leaf and emits that leaf's pre-row weighted target mean. When `w > 0` and the target is non-null, the leaf updates target statistics `(W, mean, S, W2)`. If active, the leaf updates one bounded quantization observer per feature: bucket index `floor(x / radius)`, up to `max_slots` buckets per feature. Each bucket keeps `(W, mean, S)` of its targets and $W_2 = \sum w^2$, and an overflow bucket folds into the nearest existing one. Every `grace_period` of observed Kish effective size $n_{\text{obs}} = W_{\text{obs}}^2 / W_{2,\text{obs}}$ at a leaf (or learned weight when `merit_preprune = False`), each observer tests midpoints between adjacent sorted buckets by variance reduction over `{slots <= i - 1} | {slots >= i}`:
+Each target maintains its own tree. On arrival, each tree routes the row from the root (`x[f] <= threshold` goes left) to a leaf and emits that leaf's pre-row weighted target mean. When `w > 0` and the target is non-null, the leaf updates target statistics `(W, mean, S, W2)`. If active, the leaf updates one bounded quantization observer per feature: bucket index `floor(x / radius_f)`, up to `max_slots` buckets per feature. Under the default `radius = None`, each feature's bucket width adapts to the nearest power of two to `(8 / max_slots) * sd_f` (`0.25 * sd_f` at `max_slots = 32`). Before a leaf's first split attempt, each observer keeps exact points up to `max_slots`, coarsens on nested power-of-two grids if exceeded, and freezes `radius_f` at that attempt. Child leaves inherit `(8 / max_slots) * sd` of their side of the parent's buckets, and constant features stay un-scored until they vary. Multiplying any feature by a power of two leaves the grown tree and predictions bit-identical; passing a positive float `radius` fixes an absolute bucket width for every feature. Each bucket keeps `(W, mean, S)` of its targets and $W_2 = \sum w^2$, and an overflow bucket folds into the nearest existing one. Every `grace_period` of observed Kish effective size $n_{\text{obs}} = W_{\text{obs}}^2 / W_{2,\text{obs}}$ at a leaf (or learned weight when `merit_preprune = False`), each observer tests midpoints between adjacent sorted buckets by variance reduction over `{slots <= i - 1} | {slots >= i}`:
 
 $$
 \begin{aligned}
@@ -527,7 +527,7 @@ for name in ("tree", "ridge"):
 ```
 
 ```text
-tree  tail MAE: 0.265
+tree  tail MAE: 0.270
 ridge tail MAE: 1.059
 ```
 
@@ -563,17 +563,17 @@ for mode in ("mean", "adaptive"):
 ```
 
 ```text
-mean     left  MAE 0.143, 90% interval width 0.54, holds 0.87
-mean     right MAE 0.456, 90% interval width 1.77, holds 0.89
-adaptive left  MAE 0.050, 90% interval width 0.28, holds 0.92
-adaptive right MAE 0.423, 90% interval width 1.68, holds 0.88
+mean     left  MAE 0.134, 90% interval width 0.48, holds 0.89
+mean     right MAE 0.508, 90% interval width 2.09, holds 0.90
+adaptive left  MAE 0.042, 90% interval width 0.17, holds 0.90
+adaptive right MAE 0.412, 90% interval width 1.71, holds 0.89
 ```
 
-The adaptive leaves fit each line, so the left side's error falls to its noise; each leaf's interval is as wide as its own residuals, six times wider on the noisy side.
+The adaptive leaves fit each line, so the left side's error falls to its noise; each leaf's interval is as wide as its own residuals, ten times wider on the noisy side.
 
 #### Notes
 
-**Per-group memory cap and dynamic leaf deactivation.** `max_state_bytes` defaults to `256 KB` (at most `max_total_bytes`), divided equally across targets. Each active leaf's observers occupy `features × (2 + 48 × max_slots)` bytes. If a target's share fits fewer than four active leaves, spec construction emits a `ReadinessWarning` suggesting a smaller `max_slots`. Trees never refuse chunks at the cap: splitting pauses once tree structure alone would exceed the budget. After every split—and every `ceil(grace_period) * max(1, active_leaves)` learned rows while capped—leaves are ranked by squared target deviation `S` so only top-ranked leaves keep observers within remaining bytes. Deactivated leaves continue stepping their target means and reactivate with empty observers if their `S` rises back into range.
+**Per-group memory cap and dynamic leaf deactivation.** `max_state_bytes` defaults to `256 KB` (at most `max_total_bytes`), divided equally across targets. Each active leaf's observers occupy `features × (11 + 48 × max_slots)` bytes under the adaptive default `radius=None` (`features × (2 + 48 × max_slots)` with an explicit `radius`). If a target's share fits fewer than four active leaves, spec construction emits a `ReadinessWarning` suggesting a smaller `max_slots`. Trees never refuse chunks at the cap: splitting pauses once tree structure alone would exceed the budget. After every split—and every `ceil(grace_period) * max(1, active_leaves)` learned rows while capped—leaves are ranked by squared target deviation `S` so only top-ranked leaves keep observers within remaining bytes. Deactivated leaves continue stepping their target means and reactivate with empty observers if their `S` rises back into range.
 
 ### `amf_regressor` — aggregated Mondrian forest regression
 
