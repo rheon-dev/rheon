@@ -1169,31 +1169,42 @@ def corrchange(
     0.86 to 0.82 for a jump from 0.5 to 0.7, from 1.00 to 0.95 for 0.5 to
     -0.5).
 
-    The table was measured with the history's scale ``D`` read as known.
-    It is an estimate: the critical value now carries its degrees of
-    freedom, ``nu = 2m / ((kurt(xi) - 1) + 4 Σ_{l>=1} w_l²)`` from the
-    history's own influence series ``xi`` (``w_l`` the Bartlett weights),
-    by Student's argument for a sup law: ``crit`` solves ``E_s[P(sup |W| >
-    crit · s)] = alpha`` over ``s² ~ Gamma(nu/2, 2/nu)``, a pair at a time
-    (the ratio of that to the plain quantile is the sup law's at every
-    ``boundary_gamma``). That is what the excess above was: at ten features
-    and the default Bonferroni share, 24%, 16% and 8% of cycles flagged at
-    ``m = 50``, 100 and 250 with the scale read as known (12% and 3.7%
-    without and with the correction on 300 cycles at ``m = 100`` and a
-    correlation of 0.3); measured on a replica of the detector, the
-    corrected value held 0.045 to 0.049 at
-    ``m = 20`` to 1,000 for one Gaussian pair and 0.057 to 0.062 under
-    multivariate t with 5 df. Below about 20 rows a kurtosis from ``m``
-    rows is bounded by ``m`` and the correction halves the excess rather
-    than removing it (0.067 to 0.094 at ``m = 5`` to 12). A scale that changes
-    between the history and the monitoring moves nothing, since each side's
-    correlation is free of its own scale; a scale that changes inside the
-    monitoring does (the last row), as the paper's stationarity assumption
-    excludes. Power at ``m = 250``, flagged before the break / after it /
-    median delay in rows: from 0.5 to 0.7 at monitored row 12, 0.000 / 0.890
-    / 109 at ``boundary_gamma`` 0 and 0.014 / 0.770 / 93 at 0.45; from 0.9 to
-    0.7 at row 62, 0.002 / 0.998 / 46 and 0.032 / 0.965 / 45; from 0 to 0.5
-    at row 62, 0.001 / 0.982 / 73 and 0.037 / 0.911 / 79.
+    The table above was measured with the history's scale ``D`` read as known.
+    In finite samples ``D`` is itself estimated, with two consequences: a
+    finite-sample downward bias in the Bartlett variance of a centered series
+    (exact factor ``((m - 1)/(m + 1)) * c_0(m, gamma)`` for bivariate Gaussian
+    pairs and ``((m - 1)/m) * c_0(m, gamma)`` under ``scalar``, where
+    ``c_0(m, gamma) = 1 - (2 / (m * (m - 1))) * Σ_{l=1}^{min(gamma, m) - 1}
+    (1 - l/gamma) * (m - l)``) and heavy-tailed sampling noise whenever a calm
+    history meets larger monitoring fluctuations. To control size without
+    sacrificing power, each monitored row ``k`` pools the debiased lag-0
+    variance of the history and the ``k`` monitored rows weighted by their
+    Fisher information (``I_h = m - 3`` and ``I_k = k - 3`` for pairs, or
+    ``m - 1`` and ``k - 1`` under ``scalar``), scaled by the history's
+    debiased Bartlett autocorrelation ratio ``ac_h = lrv_h / (lrv0_h *
+    c_0(m, gamma))``:
+
+    ``s_pool²(k) = ((I_h * s_{h,0}² + I_k * s_{k,0}²) / (I_h + I_k)) * ac_h``.
+
+    The critical value is then inflated for the uncertainty of ``s_pool(k)``
+    at the pooled Satterthwaite degrees of freedom
+    ``nu_pool(k) = 2 / ((kurt(xi_h) - 1) / (I_h + I_k) + 4 Σ_{l>=1} w_l² / I_h)``
+    by Student's argument for a sup law: ``c*(nu_pool)`` solves the exact
+    alternating Student-``t`` tail series
+    ``4 Σ_{j>=0} (-1)^j P(T_{nu_pool} > (2j + 1) c) = alpha`` (the expectation
+    of ``P(sup |W| > c * s)`` over ``s² ~ Gamma(nu_pool/2, 2/nu_pool)``), and
+    the statistic is divided by ``c*(nu_pool) / q_0(1 - alpha)`` so it reads
+    directly against ``crit``. On collinear monitored rows (where ``1 - r_k²``
+    vanishes), the detector falls back to the history's debiased scale so a
+    genuine move to collinearity still flags. A scale that changes between the
+    history and the monitoring moves nothing, since each side's correlation is
+    free of its own scale; a scale that changes inside the monitoring does
+    (the last row), as the paper's stationarity assumption excludes. Power at
+    ``m = 250``, flagged before the break / after it / median delay in rows:
+    from 0.5 to 0.7 at monitored row 12, 0.000 / 0.890 / 109 at
+    ``boundary_gamma`` 0 and 0.014 / 0.770 / 93 at 0.45; from 0.9 to 0.7 at
+    row 62, 0.002 / 0.998 / 46 and 0.032 / 0.965 / 45; from 0 to 0.5 at row
+    62, 0.001 / 0.982 / 73 and 0.037 / 0.911 / 79.
 
     On a flag, ``since_change`` dates the change as the paper's Eq. 8 does:
     ``k_hat = argmax_{j < tau} j * |rho_mon_j - rho_mon_{tau-1}|`` over the

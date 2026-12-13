@@ -360,9 +360,9 @@ def broken():
 @pytest.mark.parametrize("kind", list(CHUNK_KW))
 @pytest.mark.parametrize("size", [1, 7, 13, 300, 600])
 def test_chunk_invariance(kind, size):
-    # One row at a time over half the frame: it holds the same boundaries,
-    # five breaks, at half the essentials' time.
-    df = broken().head(650 if size == 1 else 1300)
+    # One row at a time over roughly half the frame: it holds the same
+    # boundaries, five breaks, at roughly half the essentials' time.
+    df = broken().head(700 if size == 1 else 1300)
     kw = CHUNK_KW[kind]
     want = run(df, **kw)
     # Evidence the paths ran: each kind flags, and a window kind redraws.
@@ -1316,27 +1316,94 @@ def test_one_below_the_smallest_window_rows_is_refused(kw, message):
 # --- task 553: the oracles of the new statistics ------------------------------
 
 
+def _cvz_weights(n=26):
+    cj = [1.0] * (n + 1)
+    for k in range(n):
+        cj[k + 1] = cj[k] * (n + k) * (n - k) / ((k + 0.5) * (k + 1.0))
+    suf = [0.0] * n
+    acc = 0.0
+    for k in range(n - 1, -1, -1):
+        acc += cj[k + 1]
+        suf[k] = acc
+    d = acc + cj[0]
+    return [s / d for s in suf]
+
+
+_CVZ_W = _cvz_weights(26)
+
+
+def _sup_bm_sf_ref(x):
+    if x <= 0.0:
+        return 1.0
+    if x <= 0.8:
+        a = math.pi**2 / (8.0 * x * x)
+        s = sum((-1) ** j * math.exp(-((2 * j + 1) ** 2) * a) / (2 * j + 1) for j in range(100))
+        return max(0.0, min(1.0, 1.0 - 4.0 / math.pi * s))
+    inv_sqrt2 = 1.0 / math.sqrt(2.0)
+    s = 0.0
+    for k in range(200):
+        t = math.erfc((2 * k + 1) * x * inv_sqrt2)
+        if t == 0.0:
+            break
+        s += t if k % 2 == 0 else -t
+        if t <= 0.25 * 2.220446049250313e-16 * abs(s):
+            break
+    return max(0.0, min(1.0, 2.0 * s))
+
+
+def _sup_t_sf_scipy(c, nu):
+    from scipy import stats
+
+    s = 0.0
+    for k, w in enumerate(_CVZ_W):
+        ak = float(stats.t.sf((2 * k + 1) * c, nu))
+        if ak == 0.0:
+            break
+        term = w * ak
+        s += term if k % 2 == 0 else -term
+        if k >= 1 and ak <= 0.25 * 2.220446049250313e-16 * abs(s):
+            break
+    return max(0.0, min(1.0, 4.0 * s))
+
+
+def _sup_inflation_scipy(nu, alpha):
+    from scipy import optimize
+
+    x0 = math.sqrt(max(1.0, -2.0 * math.log(0.25 * alpha)))
+    lo_q, hi_q = 0.5 * x0, 1.5 * x0
+    while _sup_bm_sf_ref(lo_q) < alpha:
+        hi_q, lo_q = lo_q, 0.5 * lo_q
+    while _sup_bm_sf_ref(hi_q) > alpha:
+        lo_q, hi_q = hi_q, 2.0 * hi_q
+    q0 = optimize.brentq(lambda x: _sup_bm_sf_ref(x) - alpha, lo_q, hi_q, xtol=1e-15, rtol=1e-15)
+    lo, hi = q0, 2.0 * q0
+    while _sup_t_sf_scipy(lo, nu) < alpha:
+        hi, lo = lo, 0.5 * lo
+    while _sup_t_sf_scipy(hi, nu) > alpha:
+        lo, hi = hi, 2.0 * hi
+    u_star = optimize.brentq(
+        lambda u: math.log(_sup_t_sf_scipy(math.exp(u), nu)) - math.log(alpha),
+        math.log(lo),
+        math.log(hi),
+        xtol=1e-14,
+        rtol=1e-14,
+    )
+    return math.exp(u_star) / q0
+
+
 @pytest.mark.parametrize("gamma", [0.0, 0.25, 0.45])
 def test_the_sequential_detector_is_fisher_z_by_numpy_and_scipy(gamma):
     """The ``"sequential"`` detector from third-party pieces: numpy's
     ``arctanh`` of scipy's ``pearsonr`` correlations of the history and of
-    the monitored rows so far, each weighted by the information scipy's
-    ``pearsonr(...).confidence_interval()`` puts on its Fisher ``z``
-    (``1/se² = n - 3``, read back from the interval's width), and the
-    history's long-run deviation from statsmodels' ``S_hac_simple``:
-
-    ``V_k = (I_k/sqrt(I_h))·|z_k − z_h|·(1 − r_h²)/σ̂``, against ``w(I_k/I_h)``.
+    the monitored rows so far, weighted by Fisher information ``n - 3``,
+    normalised by the finite-sample debiased pooled lag-0 variance scaled
+    by the history's Bartlett autocorrelation ratio (from statsmodels'
+    ``S_hac_simple``), and divided by the exact Student-``t`` supremum
+    inflation at the pooled Satterthwaite degrees of freedom ``nu_pool(k)``.
 
     On a stream whose correlation moves from 0.4 to 0.7 inside the period,
     with a ``crit`` no row reaches, so the whole period reports; the first
-    three monitored rows report nothing, having no information.
-
-    The statistic is reported over the critical value's inflation for the
-    history's scale estimate, ``c*(ν)/q``, ``ν = 2m / ((κ − 1) + 4 Σ w_l²)``
-    from the history's influence series: ``c*`` solves ``E_s[P(sup|W| >
-    c·s)] = α`` over ``s² ~ Γ(ν/2, 2/ν)``, here by scipy's quadrature on
-    the series of ``sup|W|``'s law, which the model reads off a grid of
-    ``ν`` (so the ratio is held to the grid's interpolation, 1e-3)."""
+    three monitored rows report nothing, having no information."""
     from scipy.stats import norm, pearsonr
     from statsmodels.stats.sandwich_covariance import S_hac_simple
 
@@ -1361,44 +1428,235 @@ def test_the_sequential_detector_is_fisher_z_by_numpy_and_scipy(gamma):
 
     h = X[:m]
     r_h = pearsonr(h[:, 0], h[:, 1]).statistic
-    xi, _ = _span_series(h)
-    sd = math.sqrt(S_hac_simple(xi, nlags=math.floor(math.log(m)) - 1)[0, 0] / m)
+    xi_h, _ = _span_series(h)
+    g = max(math.floor(math.log(m)), 1)
+    lrv_h = float(S_hac_simple(xi_h, nlags=g - 1)[0, 0] / m)
+    lrv0_h = float(np.mean(xi_h**2))
+    c_zero = 1.0 - 2.0 / (m * (m - 1)) * sum((1.0 - lag / g) * (m - lag) for lag in range(1, g))
+    vh0 = lrv0_h / ((1.0 - r_h**2) ** 2 * ((m - 1.0) / (m + 1.0)))
+    ac_h = max(lrv_h / (lrv0_h * c_zero), 0.0)
+    lags_sq = sum((1.0 - lag / g) ** 2 for lag in range(1, g))
+    kurt_m1 = max(float(np.mean(xi_h**4) / np.mean(xi_h**2) ** 2) - 1.0, 0.0)
     i_h = info(h[:, 0], h[:, 1])
     assert i_h == pytest.approx(m - 3, rel=1e-9)
+    alpha = 0.05
     want = np.full(k_rows, np.nan)
     for k in range(4, k_rows + 1):
         mon = X[m : m + k]
-        r_k = pearsonr(mon[:, 0], mon[:, 1]).statistic
+        r_raw = pearsonr(mon[:, 0], mon[:, 1]).statistic
+        cap = 1.0 - 0.5 / k
+        r_k = max(-cap, min(cap, r_raw))
         i_k = info(mon[:, 0], mon[:, 1])
+        xi_k, _ = _span_series(mon)
+        z_var_k0 = float(np.mean(xi_k**2)) / ((1.0 - r_raw**2) ** 2 * ((k - 1.0) / (k + 1.0)))
+        z_var_pool = ((i_h * vh0 + i_k * z_var_k0) / (i_h + i_k)) * ac_h
+        nu_pool = 2.0 / (kurt_m1 / (i_h + i_k) + 4.0 * lags_sq / i_h)
+        infl = _sup_inflation_scipy(nu_pool, alpha)
         b = i_k / i_h
         w = (1 + b) * (b / (1 + b)) ** gamma
-        v = i_k / math.sqrt(i_h) * abs(np.arctanh(r_k) - np.arctanh(r_h)) * (1 - r_h**2) / sd
-        want[k - 1] = v / w
+        v = i_k / math.sqrt(i_h) * abs(np.arctanh(r_k) - np.arctanh(r_h)) / math.sqrt(z_var_pool)
+        want[k - 1] = v / w / infl
     got = stat[m : m + k_rows]
     assert np.isnan(got[:3]).all(), got[:4]
-    ratio = want[3:] / got[3:]
-    np.testing.assert_allclose(ratio, ratio[0], rtol=1e-9)
-    g = max(math.floor(math.log(m)), 1)
-    kurt = np.mean(xi**4) / np.mean(xi**2) ** 2
-    nu = 2 * m / ((kurt - 1) + 4 * sum((1 - lag / g) ** 2 for lag in range(1, g)))
+    np.testing.assert_allclose(got[3:], want[3:], rtol=1e-9)
 
-    def sup_cdf(x):
-        a = math.pi**2 / (8 * x * x)
-        return (
-            4
-            / math.pi
-            * sum((-1) ** j * math.exp(-((2 * j + 1) ** 2) * a) / (2 * j + 1) for j in range(60))
+
+def test_student_t_sf_matches_scipy_to_far_tail():
+    """``special_student_t_sf`` matches ``scipy.stats.t.sf`` to ``<= 1e-12``
+    relative across ``nu in [1.5, 200]`` down to ``1e-15``, near ``t = 0``
+    at large ``df``, and in extreme power-law tails."""
+    from scipy import stats
+
+    from rheon import _rheon as native
+
+    for nu in (1.5, 2.0, 4.0, 10.0, 30.0, 100.0, 200.0):
+        for p in (0.49, 0.25, 0.05, 1e-3, 1e-6, 1e-9, 1e-12, 1e-15):
+            t = float(stats.t.isf(p, nu))
+            got = native.special_student_t_sf(t, nu)
+            want = float(stats.t.sf(t, nu))
+            rel = abs(got - want) / want
+            assert rel <= 1e-12, (nu, p, t, got, want, rel)
+
+    # Large-df near-zero (avoids 1 - x cancellation) and far-tail beyond t = 10.
+    for df, t, tol in (
+        (499_999.0, float(stats.t.isf(0.49, 499_999.0)), 1e-12),
+        (1_000_000.0, 15.0, 1e-11),
+        (1_000_000.0, 20.0, 1e-11),
+    ):
+        got = native.special_student_t_sf(t, df)
+        want = float(stats.t.sf(t, df))
+        rel = abs(got - want) / want
+        assert rel <= tol, (df, t, got, want, rel)
+
+    # Extreme tail where t^2 overflows f64: matches asymptotic power law.
+    for nu in (1.5, 2.0):
+        t = 1e160
+        got = native.special_student_t_sf(t, nu)
+        # Asymptotic: Gamma((nu+1)/2) / (sqrt(pi) * Gamma(nu/2)) * nu^(nu/2 - 1) * t^(-nu)
+        log_want = (
+            math.lgamma(0.5 * (nu + 1.0))
+            - 0.5 * math.log(math.pi)
+            - math.lgamma(0.5 * nu)
+            + (0.5 * nu - 1.0) * math.log(nu)
+            - nu * math.log(t)
         )
+        want = math.exp(log_want)
+        rel = abs(got - want) / want
+        assert rel <= 1e-12, (nu, t, got, want, rel)
 
-    from scipy import optimize, stats
 
-    alpha = 0.05
-    q0 = optimize.brentq(lambda c: 1 - sup_cdf(c) - alpha, 0.5, 10)
-    s_q = np.sqrt(stats.gamma.ppf((np.arange(400) + 0.5) / 400, nu / 2, scale=2 / nu))
-    c_star = optimize.brentq(
-        lambda c: np.mean([1 - sup_cdf(c * s) for s in s_q]) - alpha, q0, 10 * q0
+def test_sup_inflation_matches_scipy_series_and_quad():
+    """``special_sup_inflation`` matches both the ``scipy.stats.t.sf``
+    alternating series and ``scipy.integrate.quad`` over the gamma-normal
+    mixture to ``<= 1e-10`` relative across ``alpha in [0.05, 1e-8]`` and
+    ``nu in [1.5, 200]``, expands past ``c* = 1e3``, and returns ``NaN``
+    rather than clamping when unrepresentable."""
+    from scipy import integrate, optimize
+
+    from rheon import _rheon as native
+
+    def quad_sf(c, nu):
+        a = 0.5 * nu
+        log_norm = a * math.log(a) - math.lgamma(a)
+
+        def integrand(w):
+            ew = math.exp(w)
+            logp = log_norm + a * w - a * ew
+            if logp < -740.0:
+                return 0.0
+            return math.exp(logp) * _sup_bm_sf_ref(c * math.exp(0.5 * w))
+
+        w0 = -2.0 * math.log(max(c, 1e-30))
+        sig = 1.0 / math.sqrt(a)
+        lo = min(w0 - 40.0 / a, -40.0 / a, -15.0 * sig)
+        hi = max(w0 + 20.0, 20.0, 15.0 * sig)
+        pts = sorted({p for p in (0.0, -3 * sig, 3 * sig, w0, w0 - 2.0, w0 + 2.0) if lo < p < hi})
+        val, _ = integrate.quad(integrand, lo, hi, points=pts, epsabs=0.0, epsrel=1e-12, limit=400)
+        return val
+
+    for alpha in (0.05, 1e-2, 1e-4, 1e-6, 1e-8):
+        x0 = math.sqrt(max(1.0, -2.0 * math.log(0.25 * alpha)))
+        q0 = optimize.brentq(
+            lambda x, a=alpha: _sup_bm_sf_ref(x) - a, 0.25 * x0, 2.0 * x0, xtol=1e-15, rtol=1e-15
+        )
+        for nu in (1.5, 2.0, 5.0, 20.0, 50.0, 200.0):
+            got = native.special_sup_inflation(nu, alpha)
+            want_series = _sup_inflation_scipy(nu, alpha)
+            rel_series = abs(got - want_series) / want_series
+            assert rel_series <= 1e-10, (nu, alpha, got, want_series, rel_series)
+            # Cross-check against direct gamma-normal quadrature on representative grid.
+            if nu in (1.5, 5.0, 50.0, 200.0):
+                tail_q = quad_sf(got * q0, nu)
+                assert abs(tail_q - alpha) / alpha <= 1e-10, (nu, alpha, tail_q)
+
+    # Exact values well above the old hi = 1e3 cap.
+    assert native.special_sup_inflation(1.5, 1e-8) > 2e4
+    # Overflow returns NaN cleanly rather than clamping; domain boundaries hold.
+    assert math.isnan(native.special_sup_inflation(0.01, 1e-8))
+    assert native.special_sup_inflation(float("inf"), 0.05) == 1.0
+    assert math.isnan(native.special_sup_inflation(0.0, 0.05))
+    assert math.isnan(native.special_sup_inflation(5.0, 0.0))
+    assert math.isnan(native.special_sup_inflation(5.0, 1.0))
+
+
+def test_sequential_null_calibration_short_history_and_heavy_tails():
+    """Under short histories, heavy tails (``t(4)``), wide Bonferroni grids
+    (20 features, 190 pairs), and ``scalar=True``, null FWER stays near or
+    below nominal ``alpha`` without liberal 4x-5x inflation."""
+    rng = np.random.default_rng(20261213)
+    cols_20 = [f"x{j}" for j in range(20)]
+
+    def fwer_20(dist, m, reps=200):
+        n = 2 * m
+        if dist == "gauss":
+            arr = rng.standard_normal((reps, n, 20))
+        elif dist == "t4_indep":
+            arr = rng.standard_t(4.0, size=(reps, n, 20))
+        else:
+            z = rng.standard_normal((reps, n, 20))
+            s = np.sqrt(4.0 / rng.chisquare(4.0, size=(reps, n, 1)))
+            arr = z * s
+        df = pl.DataFrame(
+            {
+                "g": np.repeat(np.arange(reps), n),
+                **{c: arr[:, :, j].ravel() for j, c in enumerate(cols_20)},
+            }
+        )
+        out = rp.ModelBank(
+            [
+                rp.spec.corrchange(
+                    "cc",
+                    features=cols_20,
+                    group="g",
+                    kind="sequential",
+                    window_rows=m,
+                    monitor_rows=m,
+                )
+            ]
+        ).fit_predict(df)
+        flagged = (
+            pl.DataFrame({"g": df["g"], "flag": out["cc"].struct.field("flag").fill_null(False)})
+            .filter(pl.col("flag"))
+            .select("g")
+            .n_unique()
+        )
+        return flagged / reps
+
+    for dist, m in (("gauss", 12), ("t4_indep", 40), ("t4_shared", 40)):
+        rate = fwer_20(dist, m, reps=200)
+        assert rate <= 0.065, f"{dist} m={m} d=20 FWER={rate:.3f} (> 1.3x nominal 0.05)"
+
+    # Scalar mode on short history (m=12, d=5, alpha=1e-3): previously >11x nominal.
+    reps_sc = 1000
+    m_sc = 12
+    n_sc = 2 * m_sc
+    arr_sc = rng.standard_normal((reps_sc, n_sc, 5))
+    df_sc = pl.DataFrame(
+        {
+            "g": np.repeat(np.arange(reps_sc), n_sc),
+            **{f"x{j}": arr_sc[:, :, j].ravel() for j in range(5)},
+        }
     )
-    assert ratio[0] == pytest.approx(c_star / q0, rel=1e-3)
+    out_sc = rp.ModelBank(
+        [
+            rp.spec.corrchange(
+                "cc",
+                features=[f"x{j}" for j in range(5)],
+                group="g",
+                kind="sequential",
+                scalar=True,
+                window_rows=m_sc,
+                monitor_rows=m_sc,
+                alpha=1e-3,
+            )
+        ]
+    ).fit_predict(df_sc)
+    rate_sc = (
+        pl.DataFrame({"g": df_sc["g"], "flag": out_sc["cc"].struct.field("flag").fill_null(False)})
+        .filter(pl.col("flag"))
+        .select("g")
+        .n_unique()
+        / reps_sc
+    )
+    assert rate_sc <= 0.005, f"scalar m=12 alpha=1e-3 rate={rate_sc:.4f}"
+
+
+def test_sequential_power_preserved_on_genuine_breaks():
+    """Pooled variance calibration preserves strong detection power on real
+    correlation breaks at both standard and short histories."""
+    rng = np.random.default_rng(20261214)
+    for m, r0, r1, at, min_power in (
+        (250, 0.0, 0.5, 62, 0.85),
+        (100, 0.2, 0.7, 25, 0.70),
+        (40, 0.0, 0.7, 0, 0.80),
+    ):
+        reps = 400
+        rho = np.full(2 * m, r0)
+        rho[m + at :] = r1
+        x, y = _streams(rng, reps, 2 * m, rho, "gauss")
+        first = _first_flags(x, y, m, 0.0)
+        power = float((first > at).mean())
+        assert power >= min_power, (m, r0, r1, power, min_power)
 
 
 @pytest.mark.parametrize("alpha", [0.1, 0.2, 0.31, 0.35, 0.4, 0.55, 0.65, 0.69, 0.9])

@@ -2149,3 +2149,51 @@ regenerated: core `ewridge_parent_prior.rs` (1 of 350) and bank
 `crates/rheon-polars/tests/state_fixtures_extra/prior_at_read.rs` (`kept`,
 `tier_a`, `split`) hold it, called from
 `every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes`.
+
+A seventy-fifth, the user's (granted 2026-12-12, for every fix adopting the
+review of 2026-12-11: "You can grant an exception for all"; review
+2026-12-11, TIME-02 / REG-04 and RUN-04; branch `rv-sequential-level`):
+(1) `boundary::sup_inflation` replaces its 400-point midpoint quadrature,
+25-point linear interpolation table, and silent `hi < 1e3` bracket cap with
+exact inversion of the Student-`t` alternating series
+`4 Σ_{k≥0} (−1)^k P(T_ν > (2k + 1)c)` via 26-term positive-weight
+Cohen–Villegas–Zagier summation and a 5-panel Chebyshev curve (expanding
+across finite `f64` and returning `NaN` on overflow rather than clamping),
+and `special::student_t_sf` fixes large-`df` near-zero `1 − x` cancellation,
+bounds the Cornish-Fisher shortcut to `|t| ≤ 10`, and handles `|t| > 1.34e154`
+via `ln_beta_inc_far`; and (2) `corrchange(kind="sequential")` replaces
+history-only Bartlett normalisation with finite-sample debiased pooled lag-0
+variance combining history and monitoring rows (using online Pébay fourth
+co-moments rebuilt from `Monitoring::rows` on load, scaled by the history's
+debiased Bartlett autocorrelation ratio `ac_h = lrv_h / (lrv0_h · c_0(m, γ))`,
+where `c_0(m, γ) = 1 − (2 / (m(m − 1))) Σ_{l=1}^{min(γ, m) − 1} (1 − l/γ)(m − l)`),
+with pooled Satterthwaite degrees of freedom `ν_pool(k) = 2 / ((κ̂ − 1)/(I_h + I_k) + 4 Σ w_l² / I_h)`,
+for both pairwise Fisher-`z` and `scalar=True`. Schema stays 74 (already
+bumped from 73 for 2.2.0), adding optional trailing `Monitoring::lrv0`
+(`#[serde(default, skip_serializing_if = "Vec::is_empty")]`). A change of
+definition (tier (c)) for sequential `corrchange` monitoring states. Which
+states move: only `v72/` and `v73/` core `corrchange_sequential` and
+`corrchange_sequential_clock` (`v61..v71` `corrchange_sequential` remain
+under exception 27, `NEW_STATISTICS`; `corrchange_sequential_realistic` is
+saved between monitoring cycles with `monitoring = None` and continues to the
+bit; all 348 other core fixtures, all 86 bank fixtures in `rheon-polars`, and
+every released PyPI state from 1.0.0 to 2.1.0 continue to the bit). A kept
+`v72`/`v73` in-progress monitoring state loads with empty `lrv0`, falling
+back to `ac_h = 1` with debiased history variance for the remainder of its
+active monitoring period (populating `lrv0` on the next cycle). Bytes: each
+re-saves bytes that load back the same and differ from the current fixture's
+bytes (tier (a)). Continuation, measured on macOS arm64 (2026-12-13): `v72/`
+and `v73/` `corrchange_sequential` and `corrchange_sequential_clock` keep
+`weight_sum` and `crit` bit-identical to their frozen continuations with
+exact finite/NaN parity on every slot (zero flag flips), moving in
+`|Δ| / (1 + |w|)` by at most `1.251605e-1` (`corrchange_sequential`, bound
+`0.13`) and `8.505069e-2` (`corrchange_sequential_clock`, bound `0.09`).
+Current schema-74 core fixtures regenerated: `corrchange_sequential.rs` and
+`corrchange_sequential_clock.rs` (2 of 350), plus new schema-74 fixture
+`corrchange_sequential_clock_monitoring.rs` (saved mid-monitoring at row 30
+so `monitoring.{history, horizon, lrv0}` remain frozen after the calibrated
+detector stopped false-alarming on rows 0..40 of `corrchange_sequential_clock`);
+no `v73/` or older fixture touched.
+`crates/rheon-core/tests/state_fixtures_parts/sequential_level.rs` (`kept`,
+`check`) holds it, called from
+`every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes`.

@@ -137,6 +137,7 @@
 //! decide a discrete change-point alarm.
 
 use std::collections::VecDeque;
+use std::sync::Arc;
 
 use serde::ser::SerializeStruct;
 use serde::{Deserialize, Serialize, Serializer};
@@ -944,6 +945,15 @@ struct Monitoring {
     /// not 0.
     #[serde(default, skip_serializing_if = "is_zero")]
     horizon: u64,
+    /// Per pair (or the one `scalar` series), the history's lag-0 variance
+    /// `(1/m) Σ s_t²` of the influence series (or of `u − ū` for `scalar`),
+    /// separating instantaneous variance from the history's Bartlett
+    /// autocorrelation ratio so the monitoring period's lag-0 variance can be
+    /// pooled cleanly with the history's. Empty in pre-74 saved states, which
+    /// fall back to unit autocorrelation ratio and debiased variance from
+    /// `scale`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    lrv0: Vec<f64>,
     /// `atanh` of each pair's `level`: Fisher's `z` of the history's
     /// correlation, which the detector compares with the period's. Not
     /// state: a function of `level`, rebuilt on load.
@@ -955,11 +965,126 @@ struct Monitoring {
     /// period begins and on load.
     #[serde(skip)]
     crit: f64,
-    /// Per pair, the critical value's inflation for `σ̂`'s own
-    /// uncertainty at `ν̂` ([`crate::boundary::sup_inflation`]). Not state:
-    /// a libm read of `nu`, rebuilt on load.
+    /// Cached inflation curve `ν ↦ sup_inflation(ν, pair_alpha)` for
+    /// evaluating the pooled degrees of freedom at each monitored row with
+    /// zero locking or allocation. Rebuilt on load.
     #[serde(skip)]
-    infl: Vec<f64>,
+    infl_curve: Option<Arc<crate::boundary::SupInflationCurve>>,
+    /// Per pair (or scalar), `(κ̂ − 1)⁺` recovered from `nu` and the history
+    /// bandwidth so `ν_pool(k) = 2 / ((κ̂ − 1)/(I_h + I_k) + 4·Σ w_l²/I_h)`
+    /// can be updated in O(1) as `I_k` grows. Empty when `nu` is empty.
+    #[serde(skip)]
+    kurt_m1: Vec<f64>,
+    /// Sum of squared positive-lag Bartlett weights `Σ_{l=1}^{γ−1} (1 − l/γ)²`
+    /// for the history's bandwidth. Rebuilt on load.
+    #[serde(skip)]
+    lags_sq: f64,
+    /// Per pair (or scalar), the finite-sample debiased lag-0 variance of the
+    /// history's Fisher `z` (or scalar mean). Rebuilt on load.
+    #[serde(skip)]
+    var0_h: Vec<f64>,
+    /// Per pair (or scalar), the history's finite-sample debiased Bartlett
+    /// autocorrelation ratio `lrv_h / (lrv0_h · c_0(m, γ))` (or `1` when
+    /// `lrv0` is absent on pre-74 states). Rebuilt on load.
+    #[serde(skip)]
+    ac_h: Vec<f64>,
+    /// Online Pébay centered 3rd and 4th feature moments and pair co-moments
+    /// over `rows`, for O(1) evaluation of the monitoring period's correlation
+    /// influence variance `mean(ξ_k²)`. Rebuilt from `rows` on load.
+    #[serde(skip)]
+    m3: Vec<f64>,
+    #[serde(skip)]
+    m4: Vec<f64>,
+    #[serde(skip)]
+    m21: Vec<f64>,
+    #[serde(skip)]
+    m12: Vec<f64>,
+    #[serde(skip)]
+    m31: Vec<f64>,
+    #[serde(skip)]
+    m13: Vec<f64>,
+    #[serde(skip)]
+    m22: Vec<f64>,
+}
+
+/// Exact single-row online update of centered moments up to 4th order
+/// (Pébay 2008 / 2016) across `d` features and all `d(d − 1)/2` pairs.
+///
+/// `n` is the number of rows already incorporated (`0` on the first row).
+/// Updating higher orders before lower orders lets the step run in place with
+/// zero heap allocations and leaves `mean`, `m2`, and `cross` bit-identical to
+/// the standard Welford recurrence.
+#[allow(clippy::too_many_arguments)]
+fn pebay_push_pairs(
+    n: usize,
+    row: &[f64],
+    d: usize,
+    mean: &mut [f64],
+    m2: &mut [f64],
+    cross: &mut [f64],
+    m3: &mut [f64],
+    m4: &mut [f64],
+    m21: &mut [f64],
+    m12: &mut [f64],
+    m31: &mut [f64],
+    m13: &mut [f64],
+    m22: &mut [f64],
+) {
+    if n == 0 {
+        mean[..d].copy_from_slice(&row[..d]);
+        return;
+    }
+    let nf = n as f64;
+    let kf = (n + 1) as f64;
+    let c3 = nf * (nf * nf - 1.0);
+    let c4 = nf * (nf * nf * nf + 1.0);
+    let mut idx = 0usize;
+    for a in 0..d {
+        let da = row[a] - mean[a];
+        let ax = da / kf;
+        let ax2 = ax * ax;
+        let m2a = m2[a];
+        let m3a = m3[a];
+        for b in (a + 1)..d {
+            let db = row[b] - mean[b];
+            let ay = db / kf;
+            let ay2 = ay * ay;
+            let m2b = m2[b];
+            let m3b = m3[b];
+            let c = cross[idx];
+            let p21 = m21[idx];
+            let p12 = m12[idx];
+            m31[idx] += -ay * m3a - 3.0 * ax * p21
+                + 3.0 * ax * ay * m2a
+                + 3.0 * ax2 * c
+                + c4 * ax2 * ax * ay;
+            m13[idx] += -ax * m3b - 3.0 * ay * p12
+                + 3.0 * ax * ay * m2b
+                + 3.0 * ay2 * c
+                + c4 * ax * ay * ay2;
+            m22[idx] += -2.0 * ay * p21 - 2.0 * ax * p12
+                + ay2 * m2a
+                + ax2 * m2b
+                + 4.0 * ax * ay * c
+                + c4 * ax2 * ay2;
+            m21[idx] += -ay * m2a - 2.0 * ax * c + c3 * ax2 * ay;
+            m12[idx] += -ax * m2b - 2.0 * ay * c + c3 * ax * ay2;
+            let mb_new = mean[b] + ay;
+            cross[idx] = c + da * (row[b] - mb_new);
+            idx += 1;
+        }
+    }
+    for i in 0..d {
+        let di = row[i] - mean[i];
+        let ai = di / kf;
+        let ai2 = ai * ai;
+        let m2_old = m2[i];
+        let m3_old = m3[i];
+        m4[i] += -4.0 * ai * m3_old + 6.0 * ai2 * m2_old + c4 * ai2 * ai2;
+        m3[i] += -3.0 * ai * m2_old + c3 * ai2 * ai;
+        mean[i] += ai;
+        m2[i] = m2_old + di * (row[i] - mean[i]);
+    }
 }
 
 impl Monitoring {
@@ -973,6 +1098,29 @@ impl Monitoring {
         )
     }
 
+    /// Critical-value inflation factor at pooled information `(i_h, i_k)` for
+    /// pair (or scalar) slot `idx`.
+    #[inline]
+    fn infl_for(&self, idx: usize, i_h: f64, i_k: f64) -> f64 {
+        let Some(&km1) = self.kurt_m1.get(idx) else {
+            // Pre-`nu` saved state: read the scale as known, as before.
+            return 1.0;
+        };
+        if !km1.is_finite() {
+            return f64::NAN;
+        }
+        let denom = km1 / (i_h + i_k) + 4.0 * self.lags_sq / i_h;
+        let nu_pool = if denom <= 0.0 {
+            f64::INFINITY
+        } else {
+            2.0 / denom
+        };
+        match &self.infl_curve {
+            Some(curve) => curve.eval(nu_pool),
+            None => f64::NAN,
+        }
+    }
+
     /// The parts that are not state, from the parts that are.
     fn rebuild(&mut self, cfg: &CorrChangeCfg) {
         self.z_level = if cfg.scalar {
@@ -982,12 +1130,127 @@ impl Monitoring {
         };
         let (m, k) = self.rows_of(cfg);
         self.crit = cfg.sequential_crit(m, k);
-        let alpha = cfg.pair_alpha();
-        self.infl = self
+        self.infl_curve = crate::boundary::sup_inflation_curve(cfg.pair_alpha());
+        let gamma = cfg
+            .bandwidth
+            .unwrap_or_else(|| ((m as f64).ln().floor() as usize).max(1));
+        self.lags_sq = CorrChange::bartlett_lag_sq_sum(gamma);
+        let c_zero = CorrChange::bartlett_zero_sum_factor(m, gamma);
+        self.kurt_m1 = self
             .nu
             .iter()
-            .map(|&nu| crate::boundary::sup_inflation(nu, alpha))
+            .map(|&nu_h| {
+                if nu_h > 0.0 {
+                    (2.0 * m as f64 / nu_h - 4.0 * self.lags_sq).max(0.0)
+                } else {
+                    f64::NAN
+                }
+            })
             .collect();
+        let values = self.level.len();
+        self.var0_h.clear();
+        self.var0_h.reserve(values);
+        self.ac_h.clear();
+        self.ac_h.reserve(values);
+        if cfg.scalar {
+            let fb = if m > 1 {
+                (m as f64 - 1.0) / m as f64
+            } else {
+                f64::NAN
+            };
+            for idx in 0..values {
+                let s = self.scale[idx];
+                let (v0, ac) = if s.is_finite() && s > 0.0 && fb > 0.0 && c_zero > 0.0 {
+                    if let Some(&l0) = self.lrv0.get(idx) {
+                        if l0.is_finite() && l0 > 0.0 {
+                            (l0 / fb, (s * s / (l0 * c_zero)).max(0.0))
+                        } else {
+                            (f64::NAN, f64::NAN)
+                        }
+                    } else {
+                        // Pre-74 saved state without `lrv0`: preserve unit
+                        // autocorrelation ratio with debiased history variance.
+                        ((s * s) / (fb * c_zero), 1.0)
+                    }
+                } else {
+                    (f64::NAN, f64::NAN)
+                };
+                self.var0_h.push(v0);
+                self.ac_h.push(ac);
+            }
+            self.m3.clear();
+            self.m4.clear();
+            self.m21.clear();
+            self.m12.clear();
+            self.m31.clear();
+            self.m13.clear();
+            self.m22.clear();
+        } else {
+            let fb = if m > 3 {
+                (m as f64 - 1.0) / (m as f64 + 1.0)
+            } else {
+                f64::NAN
+            };
+            for idx in 0..values {
+                let r = self.level[idx];
+                let omr2 = 1.0 - r * r;
+                let s = self.scale[idx];
+                let (v0, ac) = if s.is_finite()
+                    && s > 0.0
+                    && omr2 > 64.0 * f64::EPSILON
+                    && fb > 0.0
+                    && c_zero > 0.0
+                {
+                    let denom_z = omr2 * omr2 * fb;
+                    if let Some(&l0) = self.lrv0.get(idx) {
+                        if l0.is_finite() && l0 > 0.0 {
+                            (l0 / denom_z, (s * s / (l0 * c_zero)).max(0.0))
+                        } else {
+                            (f64::NAN, f64::NAN)
+                        }
+                    } else {
+                        ((s * s) / (denom_z * c_zero), 1.0)
+                    }
+                } else {
+                    (f64::NAN, f64::NAN)
+                };
+                self.var0_h.push(v0);
+                self.ac_h.push(ac);
+            }
+            let d = cfg.n_features;
+            let pairs = cfg.npairs();
+            self.m3 = vec![0.0; d];
+            self.m4 = vec![0.0; d];
+            self.m21 = vec![0.0; pairs];
+            self.m12 = vec![0.0; pairs];
+            self.m31 = vec![0.0; pairs];
+            self.m13 = vec![0.0; pairs];
+            self.m22 = vec![0.0; pairs];
+            if !self.rows.is_empty() {
+                // Replay into local mean/m2/cross buffers so serialized
+                // `self.mean`, `self.m2`, and `self.cross` stay bit-unchanged.
+                let mut mean = vec![0.0; d];
+                let mut m2 = vec![0.0; d];
+                let mut cross = vec![0.0; pairs];
+                for (n, r) in self.rows.iter().enumerate() {
+                    pebay_push_pairs(
+                        n,
+                        r,
+                        d,
+                        &mut mean,
+                        &mut m2,
+                        &mut cross,
+                        &mut self.m3,
+                        &mut self.m4,
+                        &mut self.m21,
+                        &mut self.m12,
+                        &mut self.m31,
+                        &mut self.m13,
+                        &mut self.m22,
+                    );
+                }
+            }
+        }
     }
 }
 
@@ -1923,17 +2186,20 @@ impl CorrChange {
             .cfg
             .bandwidth
             .unwrap_or_else(|| ((m as f64).ln().floor() as usize).max(1));
-        let (mut level, mut scale, mut nu) = (Vec::new(), Vec::new(), Vec::new());
+        let (mut level, mut scale, mut nu, mut lrv0) =
+            (Vec::new(), Vec::new(), Vec::new(), Vec::new());
         if self.cfg.scalar {
             let u: Vec<f64> = history.iter().map(|r| r[0]).collect();
             let mean = u.iter().sum::<f64>() / m as f64;
             level.push(mean);
-            scale.push(if gamma <= m {
-                Self::scalar_long_run_sd(&u, gamma)
-            } else {
-                f64::NAN
-            });
             let v: Vec<f64> = u.iter().map(|x| x - mean).collect();
+            let (sd, l0) = if gamma <= m {
+                (Self::scalar_long_run_sd(&u, gamma), Self::lag0_var(&v))
+            } else {
+                (f64::NAN, f64::NAN)
+            };
+            scale.push(if sd > 0.0 { sd } else { f64::NAN });
+            lrv0.push(if sd > 0.0 { l0 } else { f64::NAN });
             nu.push(Self::scale_dof(&v, gamma));
         } else {
             let d = self.cfg.n_features;
@@ -1943,14 +2209,19 @@ impl CorrChange {
                     level.push(Self::corr_of(history, m, a, b));
                     // A bandwidth past the history's rows has no long-run
                     // variance to read ([`Self::monitor_pair`]): no scale.
-                    let (sd, dof) =
+                    let (sd, dof, l0) =
                         if gamma <= m && Self::influence_into(history, a, b, false, &mut buf) {
                             let xi = &buf[..m];
-                            (Self::bartlett_sd(xi, gamma), Self::scale_dof(xi, gamma))
+                            (
+                                Self::bartlett_sd(xi, gamma),
+                                Self::scale_dof(xi, gamma),
+                                Self::lag0_var(xi),
+                            )
                         } else {
-                            (f64::NAN, f64::NAN)
+                            (f64::NAN, f64::NAN, f64::NAN)
                         };
                     scale.push(if sd > 0.0 { sd } else { f64::NAN });
+                    lrv0.push(if sd > 0.0 { l0 } else { f64::NAN });
                     nu.push(dof);
                 }
             }
@@ -1976,10 +2247,22 @@ impl CorrChange {
             cross: vec![0.0; pairs],
             history,
             horizon,
+            lrv0,
             z_level: Vec::new(),
             crit: f64::NAN,
             nu,
-            infl: Vec::new(),
+            infl_curve: None,
+            kurt_m1: Vec::new(),
+            lags_sq: 0.0,
+            var0_h: Vec::new(),
+            ac_h: Vec::new(),
+            m3: Vec::new(),
+            m4: Vec::new(),
+            m21: Vec::new(),
+            m12: Vec::new(),
+            m31: Vec::new(),
+            m13: Vec::new(),
+            m22: Vec::new(),
         };
         mon.rebuild(&self.cfg);
         mon
@@ -2011,6 +2294,52 @@ impl CorrChange {
         })
     }
 
+    /// Sum of squared positive-lag Bartlett weights `Σ_{l=1}^{γ−1} (1 − l/γ)²`.
+    fn bartlett_lag_sq_sum(gamma: usize) -> f64 {
+        let g = gamma.max(1) as f64;
+        (1..gamma.max(1))
+            .map(|l| (1.0 - l as f64 / g).powi(2))
+            .sum()
+    }
+
+    /// Exact finite-sample expectation ratio `E[lrv(s)] / E[lag0_var(s)]` for
+    /// any exchangeable zero-sum series `s` of length `m` under Bartlett
+    /// bandwidth `gamma`:
+    ///
+    /// ```text
+    /// c_0(m, γ) = 1 − (2 / (m(m − 1))) · Σ_{l=1}^{min(γ, m) − 1} (1 − l/γ)(m − l).
+    /// ```
+    ///
+    /// Strictly above `1/3` for all `1 ≤ γ ≤ m`; equals `1` at `γ = 1`.
+    fn bartlett_zero_sum_factor(m: usize, gamma: usize) -> f64 {
+        if m <= 1 {
+            return f64::NAN;
+        }
+        let g = gamma.max(1);
+        let gf = g as f64;
+        let mf = m as f64;
+        let mut s = 0.0;
+        for lag in 1..m.min(g) {
+            let w = 1.0 - lag as f64 / gf;
+            s += w * (m - lag) as f64;
+        }
+        1.0 - 2.0 * s / (mf * (mf - 1.0))
+    }
+
+    /// Lag-0 mean square `(1/T) Σ s_t²` of a zero-mean series; `NaN` if empty
+    /// or not positive.
+    fn lag0_var(s: &[f64]) -> f64 {
+        if s.is_empty() {
+            return f64::NAN;
+        }
+        let v = s.iter().map(|v| v * v).sum::<f64>() / s.len() as f64;
+        if v.is_finite() && v > 0.0 {
+            v
+        } else {
+            f64::NAN
+        }
+    }
+
     /// The degrees of freedom of a Bartlett long-run variance of the
     /// centred series `s` at bandwidth `gamma`: `ν = 2T / ((κ − 1) + 4
     /// Σ_{l=1}^{γ−1} (1 − l/γ)²)`, `κ = mean(s⁴)/mean(s²)²`. The estimate is
@@ -2028,11 +2357,106 @@ impl CorrChange {
             return f64::NAN;
         }
         let kurt = m4 / (m2 * m2);
-        let g = gamma.max(1) as f64;
-        let lags: f64 = (1..gamma.max(1))
-            .map(|l| (1.0 - l as f64 / g).powi(2))
-            .sum();
+        let lags = Self::bartlett_lag_sq_sum(gamma);
         2.0 * t / ((kurt - 1.0) + 4.0 * lags)
+    }
+
+    /// Rescaled, cancellation-free two-pass computation of `mean(ξ_k²)` over
+    /// `rows` plus `row` for pair `(a, b)`. Invoked only when the O(1) Pébay
+    /// formula overflows (`|x| > 1e77`) or approaches collinearity
+    /// (`1 − r² ≤ 1e-3`).
+    #[cold]
+    #[inline(never)]
+    fn mon_xi2_scaled(rows: &[Vec<f64>], row: &[f64], a: usize, b: usize) -> f64 {
+        let k = rows.len() + 1;
+        let kf = k as f64;
+        let mut max_a = row[a].abs();
+        let mut max_b = row[b].abs();
+        for r in rows {
+            max_a = max_a.max(r[a].abs());
+            max_b = max_b.max(r[b].abs());
+        }
+        // For moderate magnitudes, anchor at the first row so a large shared
+        // offset (e.g. `1e8 + N(0, 1)`) loses no digits; for extreme scales
+        // (`≥ 1e70` or `≤ 1e-70`), divide by `max_abs` to prevent overflow or
+        // underflow in squares.
+        let (anchor_a, sa) = if max_a > 1e-70 && max_a < 1e70 {
+            (rows.first().map_or(row[a], |r| r[a]), 1.0)
+        } else if max_a > 0.0 && max_a.is_finite() {
+            (0.0, max_a)
+        } else {
+            return f64::NAN;
+        };
+        let (anchor_b, sb) = if max_b > 1e-70 && max_b < 1e70 {
+            (rows.first().map_or(row[b], |r| r[b]), 1.0)
+        } else if max_b > 0.0 && max_b.is_finite() {
+            (0.0, max_b)
+        } else {
+            return f64::NAN;
+        };
+        let norm = |ra: f64, rb: f64| ((ra - anchor_a) / sa, (rb - anchor_b) / sb);
+        let (mut ma, mut mb) = norm(row[a], row[b]);
+        for r in rows {
+            let (xa, xb) = norm(r[a], r[b]);
+            ma += xa;
+            mb += xb;
+        }
+        ma /= kf;
+        mb /= kf;
+        let (da0, db0) = {
+            let (xa, xb) = norm(row[a], row[b]);
+            ((xa - ma).abs(), (xb - mb).abs())
+        };
+        let (mut da_max, mut db_max) = (da0, db0);
+        for r in rows {
+            let (xa, xb) = norm(r[a], r[b]);
+            da_max = da_max.max((xa - ma).abs());
+            db_max = db_max.max((xb - mb).abs());
+        }
+        if !(da_max > 0.0 && db_max > 0.0) {
+            return f64::NAN;
+        }
+        let dev = |ra: f64, rb: f64| {
+            let (xa, xb) = norm(ra, rb);
+            ((xa - ma) / da_max, (xb - mb) / db_max)
+        };
+        let (mut sx2, mut sy2, mut sxy) = (0.0, 0.0, 0.0);
+        for (ra, rb) in rows
+            .iter()
+            .map(|r| (r[a], r[b]))
+            .chain(std::iter::once((row[a], row[b])))
+        {
+            let (dx, dy) = dev(ra, rb);
+            sx2 += dx * dx;
+            sy2 += dy * dy;
+            sxy += dx * dy;
+        }
+        sx2 /= kf;
+        sy2 /= kf;
+        sxy /= kf;
+        if !(sx2 > 0.0 && sy2 > 0.0) {
+            return f64::NAN;
+        }
+        let (sx, sy) = (sx2.sqrt(), sy2.sqrt());
+        let rho = (sxy / (sx * sy)).clamp(-1.0, 1.0);
+        let mut sum_xi2 = 0.0;
+        for (ra, rb) in rows
+            .iter()
+            .map(|r| (r[a], r[b]))
+            .chain(std::iter::once((row[a], row[b])))
+        {
+            let (dx, dy) = dev(ra, rb);
+            let (u, v) = (dx / sx, dy / sy);
+            let xi = if rho >= 0.0 {
+                let diff = u - v;
+                0.5 * (1.0 - rho) * (u * u + v * v) - 0.5 * diff * diff
+            } else {
+                let sum = u + v;
+                0.5 * sum * sum - 0.5 * (1.0 + rho) * (u * u + v * v)
+            };
+            sum_xi2 += xi * xi;
+        }
+        sum_xi2 / kf
     }
 
     /// `sequential`'s detector on the row that would be the `k`-th
@@ -2077,41 +2501,57 @@ impl CorrChange {
         if !self.informed(mon) {
             return (f64::NAN, 0);
         }
-        let k = mon.rows.len() + 1;
+        let n = mon.rows.len();
+        let k = n + 1;
+        let nf = n as f64;
         let kf = k as f64;
-        let (m, _) = mon.rows_of(&self.cfg);
-        let m = m as f64;
+        let (m_rows, _) = mon.rows_of(&self.cfg);
+        let m = m_rows as f64;
         let gamma = self.cfg.boundary_gamma;
         let boundary = |b: f64| (1.0 + b) * (b / (1.0 + b)).powf(gamma);
-        let width = mon.mean.len();
-        let dev: Vec<f64> = (0..width).map(|i| row[i] - mon.mean[i]).collect();
-        let mean: Vec<f64> = (0..width).map(|i| mon.mean[i] + dev[i] / kf).collect();
-        // The critical value raised for the history's scale estimate's own
-        // uncertainty, a pair at a time (`Monitoring::nu`): the statistic is
-        // read against it as the statistic over its inflation.
-        let infl = |i: usize| {
-            mon.infl
-                .get(i)
-                .copied()
-                .filter(|v| v.is_finite())
-                .unwrap_or(1.0)
-        };
         if self.cfg.scalar {
-            let v = (kf / m.sqrt()) * (mean[0] - mon.level[0]) / mon.scale[0];
-            return (v.abs() / boundary(kf / m) / infl(0), 0);
+            let d0 = row[0] - mon.mean[0];
+            let mean0 = mon.mean[0] + d0 / kf;
+            let m2_k = mon.m2[0] + d0 * (row[0] - mean0);
+            let (i_h, i_k) = (m - 1.0, kf - 1.0);
+            let vh0 = mon.var0_h[0];
+            let ach = mon.ac_h[0];
+            let v_k0 = m2_k / i_k;
+            let v_pool = ((i_h * vh0 + i_k * v_k0) / (i_h + i_k)) * ach;
+            if !(v_pool > 0.0 && v_pool.is_finite()) {
+                return (f64::NAN, 0);
+            }
+            let infl = mon.infl_for(0, i_h, i_k);
+            let v = (kf / m.sqrt()) * (mean0 - mon.level[0]) / v_pool.sqrt();
+            return (v.abs() / boundary(kf / m) / infl, 0);
         }
         // The information each side holds, `n − 3` on Fisher's scale.
         let (info, info_h) = (kf - 3.0, m - 3.0);
         let w = boundary(info / info_h);
         let factor = info / info_h.sqrt();
+        let c4 = nf * (nf * nf * nf + 1.0);
+        let k_bias = (kf - 1.0) / (kf + 1.0);
+        let cap = 1.0 - 0.5 / kf;
         let d = self.cfg.n_features;
         let (mut best, mut at) = (f64::NAN, 0);
         let mut idx = 0;
         for a in 0..d {
-            let m2a = mon.m2[a] + dev[a] * (row[a] - mean[a]);
+            let da = row[a] - mon.mean[a];
+            let ax = da / kf;
+            let ax2 = ax * ax;
+            let ma_new = mon.mean[a] + ax;
+            let m2a_old = mon.m2[a];
+            let m2a = m2a_old + da * (row[a] - ma_new);
+            let m4a = mon.m4[a] - 4.0 * ax * mon.m3[a] + 6.0 * ax2 * m2a_old + c4 * ax2 * ax2;
             for bb in (a + 1)..d {
-                let m2b = mon.m2[bb] + dev[bb] * (row[bb] - mean[bb]);
-                let c = mon.cross[idx] + dev[a] * (row[bb] - mean[bb]);
+                let db = row[bb] - mon.mean[bb];
+                let ay = db / kf;
+                let ay2 = ay * ay;
+                let mb_new = mon.mean[bb] + ay;
+                let m2b_old = mon.m2[bb];
+                let m2b = m2b_old + db * (row[bb] - mb_new);
+                let c_old = mon.cross[idx];
+                let c = c_old + da * (row[bb] - mb_new);
                 // `k` rows cannot evidence a correlation past their sample's
                 // resolution, about `1 − 1/(2k)`: four tied rows such as
                 // `(0,0),(1,1),(0,0),(−1,−1)` read `ρ̂ = 1` exactly, an
@@ -2119,12 +2559,76 @@ impl CorrChange {
                 // ticks, whatever the history. Bounded there, a true move to
                 // collinearity is still flagged, `z = ½ ln(4k − 1)` growing
                 // with the rows that show it.
-                let cap = 1.0 - 0.5 / kf;
-                let rho = crate::window_moments::pair_corr(c, m2a, m2b).clamp(-cap, cap);
-                let level = mon.level[idx];
+                let r_raw = crate::window_moments::pair_corr(c, m2a, m2b);
+                let rho = r_raw.clamp(-cap, cap);
                 let z = libm::atanh(rho) - mon.z_level[idx];
-                let ratio =
-                    (factor * z.abs() * (1.0 - level * level) / mon.scale[idx]) / w / infl(idx);
+                let vh0 = mon.var0_h[idx];
+                let ach = mon.ac_h[idx];
+                let omr2_k = 1.0 - r_raw * r_raw;
+                let ratio = if !(vh0.is_finite()
+                    && vh0 > 0.0
+                    && ach.is_finite()
+                    && ach > 0.0
+                    && r_raw.is_finite())
+                {
+                    f64::NAN
+                } else if omr2_k <= 64.0 * f64::EPSILON {
+                    // Collinear monitored rows have vanishing influence and
+                    // `(1 − r²)²`; keep the history's debiased scale so a
+                    // genuine move to collinearity still flags cleanly.
+                    let z_var_pool = vh0 * ach;
+                    let infl = mon.infl_for(idx, info_h, 0.0);
+                    (factor * z.abs() / z_var_pool.sqrt()) / w / infl
+                } else {
+                    let mean_xi2 = if omr2_k > 1e-3 {
+                        let m4b = mon.m4[bb] - 4.0 * ay * mon.m3[bb]
+                            + 6.0 * ay2 * m2b_old
+                            + c4 * ay2 * ay2;
+                        let m31 = mon.m31[idx] - ay * mon.m3[a] - 3.0 * ax * mon.m21[idx]
+                            + 3.0 * ax * ay * m2a_old
+                            + 3.0 * ax2 * c_old
+                            + c4 * ax2 * ax * ay;
+                        let m13 = mon.m13[idx] - ax * mon.m3[bb] - 3.0 * ay * mon.m12[idx]
+                            + 3.0 * ax * ay * m2b_old
+                            + 3.0 * ay2 * c_old
+                            + c4 * ax * ay * ay2;
+                        let m22 = mon.m22[idx] - 2.0 * ay * mon.m21[idx] - 2.0 * ax * mon.m12[idx]
+                            + ay2 * m2a_old
+                            + ax2 * m2b_old
+                            + 4.0 * ax * ay * c_old
+                            + c4 * ax2 * ay2;
+                        let prod = (m2a * m2b).sqrt();
+                        let mu40 = kf * m4a / (m2a * m2a);
+                        let mu04 = kf * m4b / (m2b * m2b);
+                        let mu22 = kf * m22 / (m2a * m2b);
+                        let mu31 = kf * m31 / (m2a * prod);
+                        let mu13 = kf * m13 / (m2b * prod);
+                        let r2 = r_raw * r_raw;
+                        let fast = (1.0 + 0.5 * r2) * mu22 - r_raw * (mu31 + mu13)
+                            + 0.25 * r2 * (mu40 + mu04);
+                        if fast.is_finite() && fast >= 0.0 {
+                            fast
+                        } else {
+                            Self::mon_xi2_scaled(&mon.rows, row, a, bb)
+                        }
+                    } else {
+                        Self::mon_xi2_scaled(&mon.rows, row, a, bb)
+                    };
+                    if mean_xi2.is_finite() && mean_xi2 >= 0.0 {
+                        // Divide by the uncapped `(1 − r_raw²)²` matching
+                        // `mean_xi2`'s own linearisation point.
+                        let z_var_k0 = mean_xi2 / (omr2_k * omr2_k * k_bias);
+                        let z_var_pool = ((info_h * vh0 + info * z_var_k0) / (info_h + info)) * ach;
+                        if z_var_pool > 0.0 && z_var_pool.is_finite() {
+                            let infl = mon.infl_for(idx, info_h, info);
+                            (factor * z.abs() / z_var_pool.sqrt()) / w / infl
+                        } else {
+                            f64::NAN
+                        }
+                    } else {
+                        f64::NAN
+                    }
+                };
                 if let Some(out) = pair_ratios.as_deref_mut() {
                     out.push(ratio);
                 }
@@ -2250,23 +2754,33 @@ impl CorrChange {
             }
             _ => false,
         };
-        // The same arithmetic as `sequential_stat`'s step, now kept.
-        let kf = (mon.rows.len() + 1) as f64;
-        let width = mon.mean.len();
-        let dev: Vec<f64> = (0..width).map(|i| row[i] - mon.mean[i]).collect();
-        for i in 0..width {
-            mon.mean[i] += dev[i] / kf;
-            mon.m2[i] += dev[i] * (row[i] - mon.mean[i]);
-        }
-        if !scalar {
-            // The pairs in `level`'s order: `a` outer, `b > a` inner.
-            let Monitoring { cross, mean, .. } = &mut *mon;
-            let mut cross = cross.iter_mut();
-            for (a, &da) in dev.iter().enumerate() {
-                for (xb, mb) in row[a + 1..].iter().zip(&mean[a + 1..]) {
-                    *cross.next().expect("one co-moment a pair") += da * (xb - mb);
-                }
+        // The same arithmetic as `sequential_stat`'s step, now kept in place.
+        let n = mon.rows.len();
+        if scalar {
+            if n == 0 {
+                mon.mean[0] = row[0];
+            } else {
+                let kf = (n + 1) as f64;
+                let d0 = row[0] - mon.mean[0];
+                mon.mean[0] += d0 / kf;
+                mon.m2[0] += d0 * (row[0] - mon.mean[0]);
             }
+        } else {
+            let d = self.cfg.n_features;
+            let Monitoring {
+                mean,
+                m2,
+                cross,
+                m3,
+                m4,
+                m21,
+                m12,
+                m31,
+                m13,
+                m22,
+                ..
+            } = &mut *mon;
+            pebay_push_pairs(n, &row, d, mean, m2, cross, m3, m4, m21, m12, m31, m13, m22);
         }
         mon.rows.push(row);
         if flagged || mon.rows.len() >= limit || spanned {
@@ -3405,6 +3919,7 @@ impl crate::OnlineModel for CorrChange {
                     let pairs = if m.cfg.scalar { 0 } else { values };
                     mon.level.len() != values
                         || mon.scale.len() != values
+                        || (!mon.lrv0.is_empty() && mon.lrv0.len() != values)
                         || mon.mean.len() != width
                         || mon.m2.len() != width
                         || mon.cross.len() != pairs

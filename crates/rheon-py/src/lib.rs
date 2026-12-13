@@ -2518,6 +2518,13 @@ fn special_student_t_sf(t: f64, df: f64) -> f64 {
     rheon_polars::rheon_core::special::student_t_sf(t, df)
 }
 
+/// Finite-sample critical-value inflation ``c*(nu, alpha) / q_0(1 - alpha)``
+/// for ``sup_{0<=s<=1} |W(s)| / S_nu`` with ``S_nu^2 ~ chi2_nu / nu``.
+#[pyfunction]
+fn special_sup_inflation(nu: f64, alpha: f64) -> f64 {
+    rheon_polars::rheon_core::boundary::sup_inflation(nu, alpha)
+}
+
 /// Upper tail survival function ``P(X > x)`` of the chi-squared distribution.
 #[pyfunction]
 fn special_chi2_sf(x: f64, df: f64) -> f64 {
@@ -2643,6 +2650,7 @@ fn _rheon(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(special_gammainc, m)?)?;
     m.add_function(wrap_pyfunction!(special_gammaincc, m)?)?;
     m.add_function(wrap_pyfunction!(special_student_t_sf, m)?)?;
+    m.add_function(wrap_pyfunction!(special_sup_inflation, m)?)?;
     m.add_function(wrap_pyfunction!(special_chi2_sf, m)?)?;
     m.add_function(wrap_pyfunction!(special_cm_eb_bound, m)?)?;
     m.add_function(wrap_pyfunction!(special_cm_eb_chunk, m)?)?;

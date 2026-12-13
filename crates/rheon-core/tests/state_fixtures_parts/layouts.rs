@@ -53,7 +53,7 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
     if regenerating() {
         return;
     }
-    const FORMS: [(&str, &[&str]); 418] = [
+    const FORMS: [(&str, &[&str]); 419] = [
         // `pca`'s fourth moments along its directions, the kurtosis its gap
         // test is scaled by (PLAN 584 M19-6).
         ("pca", &["model", "StreamPca", "fourth"]),
@@ -724,12 +724,16 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
             &["model", "CorrChange", "cfg", "monitor_clock"],
         ),
         (
-            "corrchange_sequential_clock",
+            "corrchange_sequential_clock_monitoring",
             &["model", "CorrChange", "monitoring", "history"],
         ),
         (
-            "corrchange_sequential_clock",
+            "corrchange_sequential_clock_monitoring",
             &["model", "CorrChange", "monitoring", "horizon"],
+        ),
+        (
+            "corrchange_sequential",
+            &["model", "CorrChange", "monitoring", "lrv0"],
         ),
         ("corrchange_window_clock", &["model", "CorrChange", "keys"]),
         (

@@ -2041,20 +2041,52 @@ fn the_sequential_detector_is_its_definition() {
                     }
                     let level = CorrChange::corr_of(&hist, m, a, bb);
                     let sd = CorrChange::long_run_sd(&hist, a, bb, bw);
-                    // The critical value raised for `sd`'s own uncertainty:
-                    // the supremum law mixed over its scale at the degrees
-                    // of freedom of the influence series it is read from.
                     let mut xi = Vec::new();
                     assert!(CorrChange::influence_into(&hist, a, bb, false, &mut xi));
-                    let infl =
-                        crate::boundary::sup_inflation(bartlett_dof(&xi[..m], bw), 0.05 / 3.0);
-                    // A correlation of `k` rows bounded by their resolution.
-                    let cap = 1.0 - 0.5 / rows.len() as f64;
-                    let rho = CorrChange::corr_of(&rows, rows.len(), a, bb).clamp(-cap, cap);
-                    let r = (info / (m as f64 - 3.0).sqrt())
-                        * (rho.atanh() - level.atanh()).abs()
-                        * (1.0 - level * level)
-                        / sd
+                    let lrv0_h = CorrChange::lag0_var(&xi[..m]);
+                    let c_zero = CorrChange::bartlett_zero_sum_factor(m, bw);
+                    let omr2_h = 1.0 - level * level;
+                    let vh0 = lrv0_h / (omr2_h * omr2_h * ((m as f64 - 1.0) / (m as f64 + 1.0)));
+                    let ac_h = (sd * sd / (lrv0_h * c_zero)).max(0.0);
+                    let lags_sq = CorrChange::bartlett_lag_sq_sum(bw);
+                    let dof_h = bartlett_dof(&xi[..m], bw);
+                    let km1 = (2.0 * m as f64 / dof_h - 4.0 * lags_sq).max(0.0);
+                    let k_len = rows.len();
+                    let kf = k_len as f64;
+                    let r_raw = CorrChange::corr_of(&rows, k_len, a, bb);
+                    let cap = 1.0 - 0.5 / kf;
+                    let rho = r_raw.clamp(-cap, cap);
+                    let omr2_k = 1.0 - r_raw * r_raw;
+                    let info_h = m as f64 - 3.0;
+                    let (z_var_pool, nu_pool) = if omr2_k <= 64.0 * f64::EPSILON {
+                        let denom = km1 / info_h + 4.0 * lags_sq / info_h;
+                        (
+                            vh0 * ac_h,
+                            if denom <= 0.0 {
+                                f64::INFINITY
+                            } else {
+                                2.0 / denom
+                            },
+                        )
+                    } else {
+                        let mut xi_k = Vec::new();
+                        assert!(CorrChange::influence_into(&rows, a, bb, false, &mut xi_k));
+                        let mean_xi2 = xi_k[..k_len].iter().map(|v| v * v).sum::<f64>() / kf;
+                        let z_var_k0 = mean_xi2 / (omr2_k * omr2_k * ((kf - 1.0) / (kf + 1.0)));
+                        let vp = ((info_h * vh0 + info * z_var_k0) / (info_h + info)) * ac_h;
+                        let denom = km1 / (info_h + info) + 4.0 * lags_sq / info_h;
+                        (
+                            vp,
+                            if denom <= 0.0 {
+                                f64::INFINITY
+                            } else {
+                                2.0 / denom
+                            },
+                        )
+                    };
+                    let infl = crate::boundary::sup_inflation(nu_pool, 0.05 / 3.0);
+                    let r = (info / info_h.sqrt()) * (rho.atanh() - level.atanh()).abs()
+                        / z_var_pool.sqrt()
                         / w
                         / infl;
                     if r.is_finite() && (best.is_nan() || r > best) {
@@ -2223,10 +2255,30 @@ fn the_scalar_sequential_detector_is_its_definition() {
                 let acf: f64 = (lag..m).map(|s| v[s] * v[s - lag]).sum::<f64>() / tf;
                 var += w * acf * if lag == 0 { 1.0 } else { 2.0 };
             }
+            let lrv0_h = v.iter().map(|x| x * x).sum::<f64>() / tf;
+            let c_zero = CorrChange::bartlett_zero_sum_factor(m, bw);
+            let vh0 = lrv0_h * tf / (tf - 1.0);
+            let ac_h = (var / (lrv0_h * c_zero)).max(0.0);
+            let m2_k: f64 = mon
+                .iter()
+                .copied()
+                .chain(std::iter::once(u))
+                .map(|x| (x - mean).powi(2))
+                .sum();
+            let (i_h, i_k) = (tf - 1.0, k - 1.0);
+            let v_pool = ((i_h * vh0 + i_k * (m2_k / i_k)) / (i_h + i_k)) * ac_h;
+            let lags_sq = CorrChange::bartlett_lag_sq_sum(bw);
+            let km1 = (2.0 * tf / bartlett_dof(&v, bw) - 4.0 * lags_sq).max(0.0);
+            let denom = km1 / (i_h + i_k) + 4.0 * lags_sq / i_h;
+            let nu_pool = if denom <= 0.0 {
+                f64::INFINITY
+            } else {
+                2.0 / denom
+            };
             let b = k / tf;
             let w = (1.0 + b) * (b / (1.0 + b)).powf(0.1);
-            let infl = crate::boundary::sup_inflation(bartlett_dof(&v, bw), 0.05);
-            let want = ((k / tf.sqrt()) * (mean - level) / var.sqrt()).abs() / w / infl;
+            let infl = crate::boundary::sup_inflation(nu_pool, 0.05);
+            let want = ((k / tf.sqrt()) * (mean - level) / v_pool.sqrt()).abs() / w / infl;
             assert!(
                 (got[0] - want).abs() <= 1e-9 * (1.0 + want),
                 "row {i}: {} against {want}",
@@ -2785,10 +2837,22 @@ fn the_sequential_detector_reports_the_first_pair_on_a_tie() {
         cross: vec![2.0, -2.0, 0.0],
         history: 0,
         horizon: 0,
+        lrv0: Vec::new(),
         z_level: Vec::new(),
         crit: f64::NAN,
         nu: Vec::new(),
-        infl: Vec::new(),
+        infl_curve: None,
+        kurt_m1: Vec::new(),
+        lags_sq: 0.0,
+        var0_h: Vec::new(),
+        ac_h: Vec::new(),
+        m3: Vec::new(),
+        m4: Vec::new(),
+        m21: Vec::new(),
+        m12: Vec::new(),
+        m31: Vec::new(),
+        m13: Vec::new(),
+        m22: Vec::new(),
     };
     mon.rebuild(&m.cfg);
     let (ratio, at) = m.sequential_stat(&mon, &[0.0, 0.0, 0.0]);
@@ -2807,10 +2871,22 @@ fn scalar_period(us: &[f64]) -> Monitoring {
         cross: vec![],
         history: 0,
         horizon: 0,
+        lrv0: Vec::new(),
         z_level: Vec::new(),
         crit: f64::NAN,
         nu: Vec::new(),
-        infl: Vec::new(),
+        infl_curve: None,
+        kurt_m1: Vec::new(),
+        lags_sq: 0.0,
+        var0_h: Vec::new(),
+        ac_h: Vec::new(),
+        m3: Vec::new(),
+        m4: Vec::new(),
+        m21: Vec::new(),
+        m12: Vec::new(),
+        m31: Vec::new(),
+        m13: Vec::new(),
+        m22: Vec::new(),
     }
 }
 
@@ -4633,4 +4709,96 @@ fn a_history_that_fails_its_own_constancy_test_is_started_again() {
     let mut n = Normals::new(10);
     let first = (0..400).find(|_| m.step(&n.pair(0.5), &[], 1.0, 1.0).pred[0].is_finite());
     assert_eq!(first, Some(m_rows + 3));
+}
+
+#[test]
+fn bartlett_zero_sum_factor_matches_exact_identities() {
+    assert!(CorrChange::bartlett_zero_sum_factor(1, 1).is_nan());
+    for m in 2..=50 {
+        assert_eq!(CorrChange::bartlett_zero_sum_factor(m, 1), 1.0);
+        let at_m = CorrChange::bartlett_zero_sum_factor(m, m);
+        let want_m = (m as f64 + 1.0) / (3.0 * m as f64);
+        assert!((at_m - want_m).abs() <= 1e-14, "m={m}: {at_m} vs {want_m}");
+        for g in 1..=m {
+            let c = CorrChange::bartlett_zero_sum_factor(m, g);
+            assert!(c > 1.0 / 3.0 && c <= 1.0, "m={m}, g={g}: {c}");
+        }
+    }
+    assert!((CorrChange::bartlett_zero_sum_factor(12, 2) - 11.0 / 12.0).abs() <= 1e-15);
+}
+
+#[test]
+fn sequential_pooled_variance_handles_shift_overflow_collinear_and_reload() {
+    let m_rows = 20usize;
+    let k_rows = 30usize;
+    let mut base_cfg = seq_cfg(2, m_rows, k_rows, 0.25);
+    base_cfg.crit = Some(1e9);
+    let mut n = Normals::new(123);
+    let rows: Vec<Vec<f64>> = (0..(m_rows + k_rows)).map(|_| n.pair(0.35)).collect();
+
+    // 1. Shift invariance at level 1e8 and scale invariance at 1e85 (overflows 4th moments).
+    let mut m_plain = CorrChange::new(base_cfg.clone()).unwrap();
+    let mut m_shift = CorrChange::new(base_cfg.clone()).unwrap();
+    let mut m_huge = CorrChange::new(base_cfg.clone()).unwrap();
+    let mut m_split = CorrChange::new(base_cfg.clone()).unwrap();
+    for (i, r) in rows.iter().enumerate() {
+        let p = m_plain.step(r, &[], 1.0, 1.0).pred;
+        let sh = m_shift.step(&[r[0] + 1e8, r[1] - 1e8], &[], 1.0, 1.0).pred;
+        let hg = m_huge.step(&[r[0] * 1e85, r[1] * 1e85], &[], 1.0, 1.0).pred;
+        if i == m_rows + 10 {
+            let bytes = rmp_serde::to_vec_named(&m_split.state()).unwrap();
+            let decoded = rmp_serde::from_slice(&bytes).unwrap();
+            m_split = CorrChange::restore(&decoded).unwrap();
+        }
+        let sp = m_split.step(r, &[], 1.0, 1.0).pred;
+        if p[0].is_finite() {
+            assert!(
+                (p[0] - sh[0]).abs() <= 1e-5 * (1.0 + p[0].abs()),
+                "row {i}: shift {} vs {}",
+                sh[0],
+                p[0]
+            );
+            assert!(
+                (p[0] - hg[0]).abs() <= 1e-12 * (1.0 + p[0].abs()),
+                "row {i}: huge {} vs {}",
+                hg[0],
+                p[0]
+            );
+            assert_eq!(
+                p[0].to_bits(),
+                sp[0].to_bits(),
+                "row {i}: save/load bit drift"
+            );
+        }
+    }
+
+    // 2. Collinear monitored rows fall back to history scale and stay finite.
+    let mut m_col = CorrChange::new(base_cfg.clone()).unwrap();
+    for r in &rows[..m_rows] {
+        m_col.step(r, &[], 1.0, 1.0);
+    }
+    let tied = [[0.0, 0.0], [1.0, 1.0], [0.0, 0.0], [-1.0, -1.0]];
+    let mut last = Vec::new();
+    for r in &tied {
+        last = m_col.step(r, &[], 1.0, 1.0).pred;
+    }
+    assert!(
+        last[0].is_finite() && last[0] > 0.0,
+        "collinear monitored rows should remain finite, got {}",
+        last[0]
+    );
+
+    // 3. Pre-74 in-progress monitoring state without `lrv0` loads and runs cleanly.
+    let mut m_old = CorrChange::new(base_cfg).unwrap();
+    for r in &rows[..m_rows + 8] {
+        m_old.step(r, &[], 1.0, 1.0);
+    }
+    m_old.monitoring.as_mut().unwrap().lrv0.clear();
+    let bytes = rmp_serde::to_vec_named(&m_old.state()).unwrap();
+    let mut restored = CorrChange::restore(&rmp_serde::from_slice(&bytes).unwrap()).unwrap();
+    let out = restored.step(&rows[m_rows + 8], &[], 1.0, 1.0).pred;
+    assert!(
+        out[0].is_finite() && out[0] > 0.0,
+        "pre-74 fallback: {out:?}"
+    );
 }

@@ -64,12 +64,12 @@
 //! last bits too; it is recomputed when a state loads, never stored (docs
 //! "No libm in the state").
 //!
-//! **Math library.** Mixture-boundary log-degree interpolation calls
-//! `libm::log` because the resulting critical threshold decides a discrete
-//! sequential alarm.
+//! **Math library.** Mixture-boundary critical-value inversion and Chebyshev
+//! evaluation call `libm::{cos, erfc, exp, log}` because the resulting
+//! critical threshold decides a discrete sequential alarm.
 
 use std::collections::HashMap;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 /// `P(sup_{0≤s≤1} |W(s)| ≤ x)`, the series above.
 pub fn sup_abs_bm_cdf(x: f64) -> f64 {
@@ -277,97 +277,450 @@ fn solved_quantile(p: f64, gamma: f64, q0: f64) -> f64 {
     mid
 }
 
-/// The critical value of `sup|W|` at level `alpha` when the statistic's
-/// scale is an estimate with `nu` degrees of freedom, over the plain
-/// quantile: `c*(ν)/q(1 − α)`, `c*` solving `E_s[P(sup|W| > c·s)] = α` over
-/// `s² ~ Γ(ν/2, 2/ν)`, Student's argument for a sup law (the plain value
-/// reads the scale as known). At least 1, and 1 at `ν = ∞` or not a
-/// number. The quadrature is over 400 of `s²`'s quantiles at their
-/// midpoints; `c*` is read off a grid of `ν` from 1.5 to 4,096,
-/// logarithmic, kept per `alpha` for the life of the process (a bank of
-/// many groups computes it once), and interpolated in `ln ν`; past the
-/// grid's top the inflation is under `1e-3` and taken as its last value.
-/// Recomputed on load like the quantile, never stored: the series calls
-/// `exp`.
-pub fn sup_inflation(nu: f64, alpha: f64) -> f64 {
-    if nu.is_nan()
-        || nu <= 0.0
-        || nu.is_infinite()
-        || alpha.is_nan()
-        || alpha <= 0.0
-        || alpha >= 1.0
-    {
+/// `P(sup_{0≤s≤1} |W(s)| > x)`, the exact survival function of `Z_0`.
+///
+/// For `x > 0.8` this evaluates the reflection-principle tail series
+/// `2 Σ_{k≥0} (−1)^k erfc((2k + 1)x / √2)`, avoiding cancellation down to
+/// the far tail; for `x ≤ 0.8` it evaluates `1 − P(Z_0 ≤ x)` from the
+/// Jacobi-theta series with `libm::exp`.
+pub fn sup_abs_bm_sf(x: f64) -> f64 {
+    if x.is_nan() {
+        return f64::NAN;
+    }
+    if x <= 0.0 {
         return 1.0;
     }
-    type Tables = HashMap<u64, Vec<(f64, f64)>>;
-    static CACHE: OnceLock<Mutex<Tables>> = OnceLock::new();
-    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
-    let table = {
-        let got = cache
-            .lock()
-            .expect("not poisoned")
-            .get(&alpha.to_bits())
-            .cloned();
-        match got {
-            Some(t) => t,
-            None => {
-                let q0 = sup_abs_bm_quantile(1.0 - alpha);
-                let t: Vec<(f64, f64)> = (0..=24)
-                    .map(|i| {
-                        let nu = 1.5 * (4096.0f64 / 1.5).powf(f64::from(i) / 24.0);
-                        (libm::log(nu), mixture_crit(nu, alpha, q0) / q0)
-                    })
-                    .collect();
-                cache
-                    .lock()
-                    .expect("not poisoned")
-                    .insert(alpha.to_bits(), t.clone());
-                t
+    if x <= 0.8 {
+        let a = std::f64::consts::PI * std::f64::consts::PI / (8.0 * x * x);
+        let mut sum = 0.0;
+        for k in 0..400u32 {
+            let n = f64::from(2 * k + 1);
+            let term = libm::exp(-(n * n) * a) / n;
+            sum += if k % 2 == 0 { term } else { -term };
+            if term < 1e-18 {
+                break;
             }
         }
-    };
-    let x = libm::log(nu);
-    let (first, last) = (table[0], table[table.len() - 1]);
-    if x <= first.0 {
-        return first.1.max(1.0);
+        return (1.0 - (4.0 / std::f64::consts::PI * sum)).clamp(0.0, 1.0);
     }
-    if x >= last.0 {
-        return last.1.max(1.0);
+    let inv_sqrt2 = std::f64::consts::FRAC_1_SQRT_2;
+    let mut sum = 0.0;
+    for k in 0..200u32 {
+        let n = f64::from(2 * k + 1);
+        let term = libm::erfc(n * x * inv_sqrt2);
+        if term == 0.0 {
+            break;
+        }
+        sum += if k % 2 == 0 { term } else { -term };
+        if term <= 0.25 * f64::EPSILON * sum.abs() {
+            break;
+        }
     }
-    let i = table.partition_point(|&(l, _)| l <= x).min(table.len() - 1);
-    let (a, b) = (table[i - 1], table[i]);
-    (a.1 + (b.1 - a.1) * (x - a.0) / (b.0 - a.0)).max(1.0)
+    (2.0 * sum).clamp(0.0, 1.0)
 }
 
-/// `c*` of [`sup_inflation`]: the root of `E_s[1 − F(c·s)] − α` by
-/// bisection, `F` the series' distribution.
-fn mixture_crit(nu: f64, alpha: f64, q0: f64) -> f64 {
-    const POINTS: usize = 400;
-    let s: Vec<f64> = (0..POINTS)
-        .map(|i| {
-            let p = (i as f64 + 0.5) / POINTS as f64;
-            (crate::special::gamma_p_inv(nu / 2.0, p) * 2.0 / nu).sqrt()
-        })
-        .collect();
-    let tail = |c: f64| {
-        s.iter()
-            .map(|&si| 1.0 - sup_abs_bm_cdf(c * si))
-            .sum::<f64>()
-            / POINTS as f64
-    };
-    let (mut lo, mut hi) = (q0 * 0.5, q0 * 2.0);
-    while tail(hi) > alpha && hi < 1e3 {
-        hi *= 2.0;
+/// The exact upper-tail quantile solving `sup_abs_bm_sf(x) = alpha`,
+/// accurate in far tails where `1 − alpha` loses precision.
+fn sup_abs_bm_isf(alpha: f64) -> f64 {
+    if !(alpha > 0.0 && alpha < 1.0) {
+        return f64::NAN;
     }
-    for _ in 0..80 {
+    let (mut lo, mut hi) = if alpha >= 0.5 {
+        (0.0, 2.0)
+    } else {
+        let x0 = (-2.0 * libm::log(0.25 * alpha)).max(1.0).sqrt();
+        let mut l = 0.5 * x0;
+        let mut h = 1.5 * x0;
+        while sup_abs_bm_sf(l) < alpha {
+            h = l;
+            l *= 0.5;
+        }
+        while sup_abs_bm_sf(h) > alpha {
+            if !h.is_finite() {
+                return f64::NAN;
+            }
+            l = h;
+            h *= 2.0;
+        }
+        (l, h)
+    };
+    for _ in 0..64 {
         let mid = 0.5 * (lo + hi);
-        if tail(mid) > alpha {
+        if mid == lo || mid == hi {
+            break;
+        }
+        if sup_abs_bm_sf(mid) > alpha {
             lo = mid;
         } else {
             hi = mid;
         }
     }
     0.5 * (lo + hi)
+}
+
+/// Number of terms in the Cohen–Villegas–Zagier acceleration of [`sup_t_sf`].
+const CVZ_N: usize = 26;
+
+/// Positive suffix-sum weights `w_k = Σ_{j=k+1}^N c_{N,j} / Σ_{j=0}^N c_{N,j}`
+/// for Cohen–Villegas–Zagier (2000) Algorithm 1 acceleration of alternating
+/// series `Σ_{k≥0} (−1)^k a_k`. Accumulating the positive `c_{N,j}` from the
+/// top avoids subtracting small leading terms from `d ≈ 3.8e19` in `f64`.
+const fn cvz_weights() -> [f64; CVZ_N] {
+    let mut cj = [1.0f64; CVZ_N + 1];
+    let mut k = 0usize;
+    while k < CVZ_N {
+        let nf = CVZ_N as f64;
+        let kf = k as f64;
+        cj[k + 1] = cj[k] * (nf + kf) * (nf - kf) / ((kf + 0.5) * (kf + 1.0));
+        k += 1;
+    }
+    let mut suf = [0.0f64; CVZ_N];
+    let mut acc = 0.0f64;
+    let mut i = CVZ_N;
+    while i > 0 {
+        i -= 1;
+        acc += cj[i + 1];
+        suf[i] = acc;
+    }
+    let d = acc + cj[0];
+    let mut w = [0.0f64; CVZ_N];
+    let mut j = 0usize;
+    while j < CVZ_N {
+        w[j] = suf[j] / d;
+        j += 1;
+    }
+    w
+}
+
+const CVZ_W: [f64; CVZ_N] = cvz_weights();
+
+/// Exact survival function `P(sup_{0≤s≤1} |W(s)| / S_ν > c)` where
+/// `S_ν² ~ χ²_ν / ν` is independent of `W`.
+///
+/// Integrating the reflection-principle tail series `4 Σ_{k≥0} (−1)^k
+/// Φ(−(2k + 1)c·S_ν)` term-by-term over `S_ν` yields the exact alternating
+/// Student-`t` tail series
+///
+/// ```text
+/// P(sup_{0≤s≤1} |W(s)| / S_ν > c) = 4 Σ_{k≥0} (−1)^k P(T_ν > (2k + 1)c).
+/// ```
+///
+/// Accelerated with 26-term positive-weight Cohen–Villegas–Zagier summation,
+/// which exits after two terms in far tails where `P(T_ν > 3c) ≤ (ε/4)·P(T_ν > c)`
+/// and matches the gamma–normal mixture integral to ~`1e-14` relative across
+/// `ν ≥ 0.25`.
+pub fn sup_t_sf(c: f64, nu: f64) -> f64 {
+    if c.is_nan() || nu.is_nan() || nu <= 0.0 {
+        return f64::NAN;
+    }
+    if c <= 0.0 {
+        return 1.0;
+    }
+    if c.is_infinite() {
+        return 0.0;
+    }
+    if nu.is_infinite() {
+        return sup_abs_bm_sf(c);
+    }
+    let mut sum = 0.0;
+    for (k, &w) in CVZ_W.iter().enumerate() {
+        let ak = crate::special::student_t_sf((2 * k + 1) as f64 * c, nu);
+        if ak == 0.0 {
+            break;
+        }
+        let term = w * ak;
+        sum += if k % 2 == 0 { term } else { -term };
+        if k >= 1 && ak <= 0.25 * f64::EPSILON * sum.abs() {
+            break;
+        }
+    }
+    (4.0 * sum).clamp(0.0, 1.0)
+}
+
+/// Exact critical value `c*` solving `sup_t_sf(c*, nu) = alpha` for finite
+/// `nu > 0` and `alpha ∈ (0, 1)`. Expands the upper bracket cleanly across the
+/// finite `f64` range and returns `NaN` when the root exceeds representable
+/// precision rather than silently clamping.
+fn mixture_crit_exact(nu: f64, alpha: f64, q0: f64) -> f64 {
+    if !(nu > 0.0 && nu.is_finite() && alpha > 0.0 && alpha < 1.0 && q0 > 0.0 && q0.is_finite()) {
+        return f64::NAN;
+    }
+    // Leave headroom for `(2*CVZ_N - 1) * c` to remain finite inside `sup_t_sf`.
+    let max_c = f64::MAX / 64.0;
+    let mut lo = q0;
+    let mut flo = sup_t_sf(lo, nu);
+    if !flo.is_finite() {
+        return f64::NAN;
+    }
+    if flo == alpha {
+        return lo;
+    }
+    while flo < alpha {
+        lo *= 0.5;
+        if lo == 0.0 {
+            return f64::NAN;
+        }
+        flo = sup_t_sf(lo, nu);
+        if !flo.is_finite() {
+            return f64::NAN;
+        }
+    }
+    let mut hi = (lo * 2.0).min(max_c);
+    let mut fhi = sup_t_sf(hi, nu);
+    if !fhi.is_finite() {
+        return f64::NAN;
+    }
+    while fhi > alpha {
+        if hi >= max_c {
+            return f64::NAN;
+        }
+        lo = hi;
+        flo = fhi;
+        hi = if hi <= max_c * 0.5 { hi * 2.0 } else { max_c };
+        fhi = sup_t_sf(hi, nu);
+        if !fhi.is_finite() {
+            return f64::NAN;
+        }
+    }
+    if fhi == alpha {
+        return hi;
+    }
+    let mut u_lo = libm::log(lo);
+    let mut u_hi = libm::log(hi);
+    let log_a = libm::log(alpha);
+    let mut g_lo = libm::log(flo) - log_a;
+    let mut g_hi = if fhi > 0.0 {
+        libm::log(fhi) - log_a
+    } else {
+        f64::NEG_INFINITY
+    };
+    for _ in 0..100 {
+        let span = u_hi - u_lo;
+        if span <= 4.0 * f64::EPSILON * u_hi.abs().max(1.0) {
+            break;
+        }
+        let u_mid = if g_hi.is_finite() && g_lo > g_hi {
+            let u_sec = u_lo + span * (g_lo / (g_lo - g_hi));
+            let margin = 0.1 * span;
+            if u_sec > u_lo + margin && u_sec < u_hi - margin {
+                u_sec
+            } else {
+                0.5 * (u_lo + u_hi)
+            }
+        } else {
+            0.5 * (u_lo + u_hi)
+        };
+        if u_mid == u_lo || u_mid == u_hi {
+            break;
+        }
+        let fm = sup_t_sf(libm::exp(u_mid), nu);
+        if !fm.is_finite() {
+            return f64::NAN;
+        }
+        if fm > alpha {
+            u_lo = u_mid;
+            g_lo = libm::log(fm) - log_a;
+        } else if fm < alpha {
+            u_hi = u_mid;
+            g_hi = if fm > 0.0 {
+                libm::log(fm) - log_a
+            } else {
+                f64::NEG_INFINITY
+            };
+        } else {
+            return libm::exp(u_mid);
+        }
+    }
+    libm::exp(0.5 * (u_lo + u_hi))
+}
+
+/// Chebyshev order per panel of [`SupInflationCurve`].
+const CHEB_N: usize = 18;
+
+/// Fit an `N`-term Chebyshev approximation of `f` on `[a, b]`. Returns `None`
+/// if any node evaluates non-finite (e.g. an extreme tail where small `ν`
+/// overflows `f64`), in which case evaluation falls back to exact inversion.
+fn fit_cheb(f: impl Fn(f64) -> f64, a: f64, b: f64) -> Option<[f64; CHEB_N]> {
+    let mut vals = [0.0f64; CHEB_N];
+    let mid = 0.5 * (a + b);
+    let half = 0.5 * (b - a);
+    let pi_over_n = std::f64::consts::PI / CHEB_N as f64;
+    for (j, slot) in vals.iter_mut().enumerate() {
+        let theta = (j as f64 + 0.5) * pi_over_n;
+        let x = mid + half * libm::cos(theta);
+        let v = f(x);
+        if !v.is_finite() {
+            return None;
+        }
+        *slot = v;
+    }
+    let mut coeffs = [0.0f64; CHEB_N];
+    let scale = 2.0 / CHEB_N as f64;
+    for (k, c) in coeffs.iter_mut().enumerate() {
+        let mut s = 0.0;
+        for (j, &v) in vals.iter().enumerate() {
+            let theta = (j as f64 + 0.5) * pi_over_n;
+            s += v * libm::cos(k as f64 * theta);
+        }
+        *c = scale * s;
+    }
+    Some(coeffs)
+}
+
+/// Evaluate a Chebyshev expansion on `[a, b]` by Clenshaw recurrence.
+#[inline]
+fn eval_cheb(coeffs: &[f64; CHEB_N], a: f64, b: f64, x: f64) -> f64 {
+    let t = (2.0 * x - (a + b)) / (b - a);
+    let (mut b1, mut b2) = (0.0, 0.0);
+    for k in (1..CHEB_N).rev() {
+        let b0 = 2.0 * t * b1 - b2 + coeffs[k];
+        b2 = b1;
+        b1 = b0;
+    }
+    t * b1 - b2 + 0.5 * coeffs[0]
+}
+
+/// Cached 5-panel Chebyshev approximation of `ν ↦ ln(sup_inflation(ν, α))`
+/// for one tail level `α`.
+///
+/// Four factor-of-4 panels in `ln ν` cover `[0.5, 2, 8, 32, 128]` and a fifth
+/// panel in `1/ν` covers `[128, ∞)`, giving ~`1e-13` relative accuracy across
+/// `α ∈ [1e-10, 0.9]` with zero locking or heap allocation per evaluation.
+/// Degrees of freedom below `0.5` (or any panel whose nodes overflow) fall
+/// back directly to [`mixture_crit_exact`].
+#[derive(Debug)]
+pub(crate) struct SupInflationCurve {
+    alpha: f64,
+    q0: f64,
+    log_panels: [Option<[f64; CHEB_N]>; 4],
+    top_panel: Option<[f64; CHEB_N]>,
+}
+
+impl PartialEq for SupInflationCurve {
+    fn eq(&self, other: &Self) -> bool {
+        self.alpha.to_bits() == other.alpha.to_bits()
+    }
+}
+
+impl SupInflationCurve {
+    const LN2: f64 = std::f64::consts::LN_2;
+    const LOG_EDGES: [f64; 5] = [
+        -Self::LN2,
+        Self::LN2,
+        3.0 * Self::LN2,
+        5.0 * Self::LN2,
+        7.0 * Self::LN2,
+    ];
+    const U_TOP: f64 = 1.0 / 128.0;
+
+    fn build(alpha: f64) -> Option<Self> {
+        if !(alpha > 0.0 && alpha < 1.0) {
+            return None;
+        }
+        let q0 = sup_abs_bm_isf(alpha);
+        if !(q0 > 0.0 && q0.is_finite()) {
+            return None;
+        }
+        let log_infl = |nu: f64| {
+            let c = mixture_crit_exact(nu, alpha, q0);
+            if c.is_finite() && c > 0.0 {
+                libm::log(c / q0)
+            } else {
+                f64::NAN
+            }
+        };
+        let log_panels = std::array::from_fn(|i| {
+            fit_cheb(
+                |ln_nu| log_infl(libm::exp(ln_nu)),
+                Self::LOG_EDGES[i],
+                Self::LOG_EDGES[i + 1],
+            )
+        });
+        let top_panel = fit_cheb(
+            |u| if u == 0.0 { 0.0 } else { log_infl(1.0 / u) },
+            0.0,
+            Self::U_TOP,
+        );
+        Some(Self {
+            alpha,
+            q0,
+            log_panels,
+            top_panel,
+        })
+    }
+
+    /// Evaluate `sup_inflation(nu, self.alpha)` without locking or allocating.
+    #[inline]
+    pub(crate) fn eval(&self, nu: f64) -> f64 {
+        if nu.is_nan() || nu <= 0.0 {
+            return f64::NAN;
+        }
+        if nu.is_infinite() {
+            return 1.0;
+        }
+        if nu >= 128.0 {
+            if let Some(coeffs) = &self.top_panel {
+                return libm::exp(eval_cheb(coeffs, 0.0, Self::U_TOP, 1.0 / nu));
+            }
+        } else if nu >= 0.5 {
+            let idx = if nu >= 32.0 {
+                3
+            } else if nu >= 8.0 {
+                2
+            } else if nu >= 2.0 {
+                1
+            } else {
+                0
+            };
+            if let Some(coeffs) = &self.log_panels[idx] {
+                let ln_nu = libm::log(nu);
+                return libm::exp(eval_cheb(
+                    coeffs,
+                    Self::LOG_EDGES[idx],
+                    Self::LOG_EDGES[idx + 1],
+                    ln_nu,
+                ));
+            }
+        }
+        let c = mixture_crit_exact(nu, self.alpha, self.q0);
+        if c.is_finite() { c / self.q0 } else { f64::NAN }
+    }
+}
+
+/// Process-cached [`SupInflationCurve`] for tail level `alpha`, or `None` if
+/// `alpha` is outside `(0, 1)`.
+pub(crate) fn sup_inflation_curve(alpha: f64) -> Option<Arc<SupInflationCurve>> {
+    if !(alpha > 0.0 && alpha < 1.0) {
+        return None;
+    }
+    type Curves = HashMap<u64, Arc<SupInflationCurve>>;
+    static CACHE: OnceLock<Mutex<Curves>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    let key = alpha.to_bits();
+    if let Some(curve) = cache.lock().expect("not poisoned").get(&key).cloned() {
+        return Some(curve);
+    }
+    let curve = Arc::new(SupInflationCurve::build(alpha)?);
+    let mut guard = cache.lock().expect("not poisoned");
+    Some(Arc::clone(guard.entry(key).or_insert(curve)))
+}
+
+/// The critical value of `sup|W|` at level `alpha` when the statistic's
+/// scale is an estimate with `nu` degrees of freedom, over the plain
+/// quantile: `c*(ν)/q(1 − α)`, `c*` solving
+/// `E_s[P(sup|W| > c·s)] = 4 Σ_{k≥0} (−1)^k P(T_ν > (2k + 1)c) = α` over
+/// `s² ~ Γ(ν/2, 2/ν)`, Student's argument for a sup law (the plain value
+/// reads the scale as known).
+///
+/// Returns `1.0` at `ν = +∞` for valid `α ∈ (0, 1)`, and `NaN` when `α` is
+/// outside `(0, 1)`, `ν` is non-positive or `NaN`, or `c*` overflows the
+/// finite `f64` range. Cached per `α` via a 5-panel Chebyshev curve for the
+/// life of the process and recomputed on load, never stored.
+pub fn sup_inflation(nu: f64, alpha: f64) -> f64 {
+    let Some(curve) = sup_inflation_curve(alpha) else {
+        return f64::NAN;
+    };
+    curve.eval(nu)
 }
 
 /// Wied & Galeano's critical value at level `alpha` for the boundary
@@ -684,5 +1037,73 @@ mod tests {
         let near = solved_quantile(0.95, 0.0, series - 0.7);
         assert!((far - series).abs() < 1e-4, "{far} against {series}");
         assert!((far - near).abs() < 1e-8, "{far} against {near}");
+    }
+
+    #[test]
+    fn sup_abs_bm_sf_matches_cdf_and_far_tail() {
+        assert_eq!(sup_abs_bm_sf(0.0), 1.0);
+        assert_eq!(sup_abs_bm_sf(-2.0), 1.0);
+        assert_eq!(sup_abs_bm_sf(f64::INFINITY), 0.0);
+        assert!(sup_abs_bm_sf(f64::NAN).is_nan());
+        // Continuity across the x = 0.8 switchover and agreement with 1 - cdf.
+        for x in [0.4, 0.75, 0.8, 0.8001, 1.2, 2.2414, 3.0] {
+            let sf = sup_abs_bm_sf(x);
+            let from_cdf = 1.0 - sup_abs_bm_cdf(x);
+            assert!(
+                (sf - from_cdf).abs() <= 32.0 * f64::EPSILON,
+                "x = {x}: sf={sf:e} vs 1-cdf={from_cdf:e}"
+            );
+        }
+        // Far tail: 2 * erfc(x / sqrt(2)) dominates to machine precision.
+        for x in [6.0, 10.0, 20.0] {
+            let sf = sup_abs_bm_sf(x);
+            let lead = 2.0 * libm::erfc(x * std::f64::consts::FRAC_1_SQRT_2);
+            assert!(
+                (sf - lead).abs() <= 4.0 * f64::EPSILON * lead,
+                "x = {x}: sf={sf:e} vs lead={lead:e}"
+            );
+        }
+    }
+
+    #[test]
+    fn sup_inflation_inverts_exact_student_t_series_and_handles_extremes() {
+        for alpha in [0.05, 1e-3, 1e-6, 1e-8] {
+            let q0 = sup_abs_bm_isf(alpha);
+            assert!(
+                (sup_abs_bm_sf(q0) - alpha).abs() <= 1e-13 * alpha,
+                "q0 inversion failed at alpha={alpha:e}"
+            );
+            for nu in [0.3, 1.5, 4.0, 20.0, 200.0, 5000.0] {
+                let infl = sup_inflation(nu, alpha);
+                assert!(
+                    infl.is_finite() && infl >= 1.0,
+                    "nu={nu}, alpha={alpha:e}: {infl}"
+                );
+                let c = infl * q0;
+                let tail = sup_t_sf(c, nu);
+                let rel = (tail - alpha).abs() / alpha;
+                assert!(
+                    rel <= 1e-11,
+                    "nu={nu}, alpha={alpha:e}: infl={infl}, c={c:e}, tail={tail:e}, rel={rel:e}"
+                );
+            }
+        }
+        // Previously clamped silently at hi = 1e3: exact c* exceeds 1e3 here.
+        let c_small_nu = sup_inflation(1.5, 1e-8) * sup_abs_bm_isf(1e-8);
+        assert!(
+            c_small_nu > 1e5,
+            "expected exact c* > 1e5, got {c_small_nu:e}"
+        );
+        // Unrepresentable root overflows cleanly to NaN rather than clamping.
+        assert!(sup_inflation(0.01, 1e-8).is_nan());
+        // Domain boundaries.
+        assert_eq!(sup_inflation(f64::INFINITY, 0.05), 1.0);
+        assert!(sup_inflation(0.0, 0.05).is_nan());
+        assert!(sup_inflation(-3.0, 0.05).is_nan());
+        assert!(sup_inflation(f64::NAN, 0.05).is_nan());
+        assert!(sup_inflation(5.0, 0.0).is_nan());
+        assert!(sup_inflation(5.0, 1.0).is_nan());
+        assert!(sup_inflation(5.0, f64::NAN).is_nan());
+        assert!(sup_inflation(f64::INFINITY, 0.0).is_nan());
     }
 }
