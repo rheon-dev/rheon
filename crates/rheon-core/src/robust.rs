@@ -214,6 +214,7 @@ use crate::since::Since;
 use crate::solve::{CholWork, QuadWork, dot_aug};
 use crate::{Decay, EwCov, EwQuantile, SpdFactor};
 
+mod bread_penalty;
 mod norms;
 pub use norms::HuberNorm;
 
@@ -3159,6 +3160,10 @@ impl OnlineModel for Robust {
 
     /// Each coefficient's data share from the last solve, per target
     /// (docs/WARMUP-AND-CONVERGENCE.md §2.2): `None` before the first solve.
+    fn bread_penalty_into(&self, slot: usize, w: f64, out: &mut Vec<f64>) -> bool {
+        self.bread_penalty(slot, w, out)
+    }
+
     fn support_coef(&self) -> Option<Vec<Vec<f64>>> {
         self.beta.as_ref()?;
         Some(self.support.settled())

@@ -245,6 +245,28 @@ impl Specification {
         self
     }
 
+    /// Breusch and Pagan's and RESET's sandwiches read at a declared
+    /// horizon's window beside Bartlett's ([`crate::Sandwich::with_kernel`]),
+    /// of rows or, after [`Self::with_clock`], on the clock.
+    #[must_use]
+    pub fn with_window(mut self, kernel: crate::LagKernel) -> Self {
+        self.het_hac = self.het_hac.map(|h| h.with_kernel(kernel));
+        self.reset_hac = self.reset_hac.map(|h| h.with_kernel(kernel));
+        self
+    }
+
+    /// The window Breusch and Pagan's and RESET's sandwiches read beside
+    /// Bartlett's, of rows or on the clock (horizon 0 there).
+    pub fn window(&self) -> Option<crate::LagKernel> {
+        let h = self.het_hac.as_ref()?;
+        h.kernel().or_else(|| {
+            Some(crate::LagKernel {
+                kernel: h.clock_window()?,
+                horizon: 0,
+            })
+        })
+    }
+
     /// Take `fresh`'s forms under a horizon on the clock, where this set,
     /// saved before that horizon was read, has none: Breusch and Pagan's and
     /// RESET's sandwiches start empty, and so do Ljung and Box's lag sums
@@ -348,6 +370,14 @@ impl Specification {
         {
             h.clear_lags();
         }
+    }
+
+    /// A capped gap or a session change: Ljung and Box's lags, whose null
+    /// is whiteness in the order scored, start over; Breusch and Pagan's
+    /// and RESET's long-run variances go on, since the pairs across it
+    /// still overlap where the target's horizon spans it.
+    pub fn cut(&mut self) {
+        self.ring.clear();
     }
 
     /// One scored row: its features, prediction and out-of-sample residual,

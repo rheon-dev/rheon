@@ -118,6 +118,7 @@ mod glm;
 /// Fits read off an exported Gram, offline (docs/PLAN.md tasks 226-227).
 pub mod gramfit;
 mod gw_metrics;
+mod hac_kernel;
 mod hasher;
 pub mod hat;
 mod hawkes;
@@ -329,6 +330,7 @@ pub use gw_metrics::{
     GW_CAP_BYTES, GwRunner, GwState, GwWork, cholesky_quad_form, cholesky_quad_form_in,
     gw_state_bytes,
 };
+pub use hac_kernel::{HacKernel, LagKernel, clock_rows, invert_ratio, positive_definite};
 pub use hasher::{FixedHasher, FixedState};
 pub use hat::{
     DEFAULT_HAT_ADWIN_MAX_BUCKETS, DEFAULT_HAT_ADWIN_MAX_WIDTH, HatClassifier, HatClassifierCfg,

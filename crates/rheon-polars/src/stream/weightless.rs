@@ -85,6 +85,7 @@ impl Stream {
             d_fresh,
             elapsed_step: adv.d_clock,
             stamp,
+            elapsed: None,
             clock: c.or(Some(ClockValue::F64(fed as f64))),
             reset: false,
             blend: false,

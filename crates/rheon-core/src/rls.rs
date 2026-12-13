@@ -217,6 +217,14 @@ pub struct Rls {
     zbuf: Vec<f64>,
     #[serde(skip)]
     ybuf: Vec<f64>,
+    /// What is left of the prior `δ I` in `A`, over `δ`: the product of the
+    /// decays the sums have aged by, which a robust sandwich adds to its
+    /// bread as `δ p` ([`OnlineModel::bread_penalty_into`]). `None` in a
+    /// state saved before it, whose sandwich then reads its bread alone.
+    /// Written always, before `s2_scale`, the one field skipped at its
+    /// default, which stays last.
+    #[serde(default)]
+    faded: Option<f64>,
     /// `s2`'s power of two, `s₂ = s2 · 4^s2_scale` ([`crate::sqsum`]): 0,
     /// and not written, while the weights square to doubles; at weights of
     /// `1e-200` the squares were 0 and the Kish ratio absent for good
@@ -640,6 +648,7 @@ impl Rls {
             zbuf: vec![0.0; k],
             ybuf: vec![0.0; cfg.n_targets],
             s2_scale: 0,
+            faded: Some(1.0),
             proj: ProjCache::default(),
             cfg,
         })
@@ -1074,6 +1083,15 @@ impl OnlineModel for Rls {
 
     /// `(s₂ / s₁) diag(A⁻¹)` (or `diag(A_c⁻¹)` under constraints) per target,
     /// over the noise variance (the module doc): `None` before the fit has learned a row.
+    fn bread_penalty_into(&self, slot: usize, _w: f64, out: &mut Vec<f64>) -> bool {
+        let Some(p) = self.faded.filter(|_| slot < self.cfg.n_targets) else {
+            return false;
+        };
+        out.clear();
+        out.resize(self.cfg.k_total(), self.cfg.delta * p);
+        true
+    }
+
     fn coef_variance(&self) -> Option<crate::CoefVariance> {
         let r = self.kish_ratio()?;
         let k = self.cfg.k_total();
@@ -1134,6 +1152,9 @@ impl OnlineModel for Rls {
         let decays = lam != 1.0;
         let root = if decays { lam.sqrt() } else { 1.0 };
         self.w_sum = lam * self.w_sum + weight;
+        if let Some(p) = &mut self.faded {
+            *p *= lam;
+        }
         let learns = weight > 0.0 && y.iter().all(Option::is_some);
         crate::model::age_target_weights(&mut self.w_target, |_| learns, lam, weight);
         // Kish's squared-weight sum, on the rows the fit learns (the module
@@ -1775,6 +1796,9 @@ mod tests {
         crate::model::age_target_weights(&mut m.w_target, |_| learns, lam, weight);
         let w = if learns { weight } else { 0.0 };
         crate::sqsum::add(&mut m.s2, &mut m.s2_scale, lam, w);
+        if let Some(p) = &mut m.faded {
+            *p *= lam;
+        }
         let root = (lam != 1.0).then(|| lam.sqrt());
         let mut r = square::unpack(&m.r, k);
         if learns {

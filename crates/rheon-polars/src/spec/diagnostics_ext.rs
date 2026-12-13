@@ -204,6 +204,7 @@ impl Spec {
             }
         }
         self.check_horizon_span(no);
+        self.check_hac_kernel(no);
         if predicts && self.horizon() > 1 {
             for (on, key) in [
                 (self.emit_arch_lm, "emit_arch_lm"),

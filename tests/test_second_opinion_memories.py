@@ -172,9 +172,17 @@ class TestAnInfiniteMemoryIsTheRunOnceOracle:
         for t in (800, 1_100, 1_499):
             k = ok[: t + 1]
             Xk, ek = X[: t + 1][k], resid[: t + 1][k]
-            # The bread is every learned row's, the first ones too; the
-            # meat, folded from readiness, is read over its share of the rows.
-            bi = np.linalg.inv(X[: t + 1].T @ X[: t + 1])
+            # The bread is every learned row's, the first ones too, with the
+            # penalty the fit inverts beside it (review 1211, LIN-02): the
+            # default ridge of 1e-6 on the means, times the bread's rows, on
+            # the slopes; `rls`'s prior of 1 times the decays it has aged by,
+            # at its own memory, on every coefficient. The meat, folded from
+            # readiness, is read over its share of the rows.
+            if build is rp.spec.ewridge:
+                pen = np.diag([0.0, 1e-6 * (t + 1), 1e-6 * (t + 1)])
+            else:
+                pen = 0.5 ** (t / HALF_LIFE) * np.eye(3)
+            bi = np.linalg.inv(X[: t + 1].T @ X[: t + 1] + pen)
             share = (t + 1) / k.sum()
             for nlags, field in ((0, "se_coef_hc0"), (lags, "se_coef_hac")):
                 meat = S_hac_simple(Xk * ek[:, None], nlags=nlags)

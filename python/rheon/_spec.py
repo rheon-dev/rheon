@@ -26,6 +26,7 @@ from rheon._duration import Duration, _Expr, _is_expr, duration_text, infinity_a
 from rheon._kwargs import CommonKwargs
 from rheon._renamed import removed_keywords, renamed_keywords
 from rheon._rheon import validate_spec
+from rheon._spec_given import put_given
 from rheon._spec_words import (
     _INF_OK,
     _INF_REFUSED_BY_RUST,
@@ -1381,6 +1382,7 @@ def _common(
     horizon_rows: int | None = None,
     horizon_span: float | Duration | None = None,
     robust_se_span: float | Duration | None = None,
+    hac_kernel: Literal["truncated", "bartlett", "trapezoid"] | None = None,
     emit_tails: bool = False,
     tails_half_life: float | Duration | None = None,
     emit_influence: bool = False,
@@ -1485,20 +1487,12 @@ def _common(
         spec["label_clock"] = label_clock if isinstance(label_clock, str) else list(label_clock)
     if on_step_back != "error":
         spec["on_step_back"] = on_step_back
-    if max_held_rows is not None:
-        spec["max_held_rows"] = max_held_rows
-    if held_overflow is not None:
-        spec["held_overflow"] = held_overflow
-    if drift_kind is not None:
-        spec["drift_kind"] = drift_kind
+    put_given(spec, max_held_rows=max_held_rows, held_overflow=held_overflow, drift_kind=drift_kind)
     # Anything but the default goes through, so a value that is not a bool
     # is refused as `emit_clocks=1` is.
     if emit_target_weight is not False:
         spec["emit_target_weight"] = emit_target_weight
-    if horizon_span is not None:
-        spec["horizon_span"] = horizon_span
-    if robust_se_span is not None:
-        spec["robust_se_span"] = robust_se_span
+    put_given(spec, horizon_span=horizon_span, robust_se_span=robust_se_span, hac_kernel=hac_kernel)
     if emit_arch_lm is not False:
         spec["emit_arch_lm"] = emit_arch_lm
     if arch_lm_lags is not None:

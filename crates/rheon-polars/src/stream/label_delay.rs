@@ -798,6 +798,7 @@ impl Stream {
             d_fresh: row.d_fresh,
             elapsed_step: row.d_clock,
             stamp: row.stamp,
+            elapsed: row.arrived,
             clock: row.clock,
             reset: false,
             blend: row.blend,
@@ -1133,7 +1134,7 @@ impl Stream {
             &lr.caps,
             lr.learned,
             lr.newest,
-            (lr.by_row, plan.stamp, lr.outside),
+            (lr.by_row, (plan.stamp, plan.elapsed), lr.outside),
             pending,
             released,
             out,
@@ -1154,7 +1155,11 @@ impl Stream {
         // Under a model keyed by stamps, the row time rule (PLAN 670), the
         // stamp of the row whose prediction the released rows are learned
         // before, and the count of rows too old to enter its window.
-        (by_row, read_at, outside): (Option<RowTime>, Option<Stamp>, &mut u64),
+        (by_row, (read_at, read_elapsed), outside): (
+            Option<RowTime>,
+            (Option<Stamp>, Option<Stamp>),
+            &mut u64,
+        ),
         pending: &mut HeldRows,
         released: &mut Vec<PendingRow>,
         out: &mut Vec<RowPlan>,
@@ -1233,6 +1238,14 @@ impl Stream {
                     read_at.or(row.stamp)
                 } else {
                     adv.stamp
+                },
+                // The same place on the elapsed clock.
+                elapsed: if by_row.is_none() {
+                    adv.elapsed_stamp
+                } else if read_at.is_some() {
+                    read_elapsed
+                } else {
+                    row.arrived
                 },
                 clock: row.clock,
                 reset: false,

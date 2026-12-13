@@ -5798,6 +5798,10 @@ impl OnlineModel for EwRidge {
     /// dropped, whose coefficient no data estimates. `None` unless the
     /// systems are kept ([`EwRidge::set_keep_factor`]), and before the first
     /// solve.
+    fn bread_penalty_into(&self, slot: usize, w: f64, out: &mut Vec<f64>) -> bool {
+        self.bread_penalty(slot, w, out)
+    }
+
     fn coef_variance(&self) -> Option<crate::CoefVariance> {
         if self.cfg.constraint.is_some() {
             return None;
@@ -6371,6 +6375,7 @@ impl OnlineModel for EwRidge {
 }
 
 mod bounded;
+mod bread_penalty;
 mod evidence;
 mod settle;
 pub use evidence::EvidenceCfg;

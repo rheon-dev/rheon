@@ -25,6 +25,7 @@ pub use conformal::*;
 pub use counter::Counter;
 pub(crate) mod diagnostics;
 mod diagnostics_ext;
+mod hac_kernel;
 mod horizon_span;
 mod kalman;
 mod limits;
@@ -3046,6 +3047,11 @@ pub struct Spec {
     /// unless set ([`Spec::robust_se_bandwidth`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub robust_se_span: Option<Span>,
+    /// The window the long-run variances read under a declared horizon:
+    /// `"truncated"`, `"bartlett"` or `"trapezoid"`
+    /// ([`Spec::hac_kernel_or_default`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hac_kernel: Option<String>,
     /// Emit `skew_<slot>`, `kurtosis_<slot>` and `jarque_bera_<slot>`
     /// (docs/PLAN.md task 221 (e); [`rheon_core::Tails`] has the update):
     /// the EW skewness, excess kurtosis and Jarque and Bera's statistic of

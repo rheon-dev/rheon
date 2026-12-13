@@ -184,6 +184,7 @@ def _read(
     clock: np.ndarray | None = None,
     embargo: float | None = None,
     weights: np.ndarray | None = None,
+    hac_kernel: str | None = None,
 ) -> dict[str, np.ndarray]:
     """Each stream of ``v`` as the target of an ``ewridge`` run once on one
     unrelated feature, the breaks at a half-life of ``h``: the fields,
@@ -194,7 +195,7 @@ def _read(
         names = [f"y{i}" for i in range(lo, min(s, lo + _BATCH))]
         cols: dict[str, np.ndarray] = {nm: v[lo + i] for i, nm in enumerate(names)}
         cols["x"] = np.random.default_rng(lo).standard_normal(n)
-        kw: dict = {}
+        kw: dict = {} if hac_kernel is None else {"hac_kernel": hac_kernel}
         if clock is not None:
             cols["t"] = clock
             # Each of the targets keeps its own ring of the rows inside

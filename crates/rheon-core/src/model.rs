@@ -1748,6 +1748,21 @@ pub trait OnlineModel: Sized {
         None
     }
 
+    /// Slot `slot`'s penalty: the diagonal the fit adds to the matrix it
+    /// inverts, one entry a coefficient in `coefficients`' layout
+    /// (`k_total`), in the units of a sum over rows whose weights sum to
+    /// `w`, written over `out`. That is what a robust sandwich over those
+    /// rows adds to its bread `B`, so that `(B + P)⁻¹ M (B + P)⁻¹` is the
+    /// penalized fit's covariance and not an unpenalized one's: a ridge
+    /// `λ` on the means is `λ w` on each slope, `λ w d²` under
+    /// `standardize` (`d²` the fit's scale of the feature), and a ridge on
+    /// the sums is the ridge left after the decays it has aged by, the
+    /// intercept penalized too. `false`, with `out` unread, for a model
+    /// with no penalty, before a fit, or for a slot it does not have.
+    fn bread_penalty_into(&self, _slot: usize, _w: f64, _out: &mut Vec<f64>) -> bool {
+        false
+    }
+
     /// Per output slot, each coefficient's data share
     /// (docs/WARMUP-AND-CONVERGENCE.md §2.2): `1 − λ (Σ̂⁻¹)_jj`, the fraction
     /// of the coefficient the data determined rather than the ridge, in

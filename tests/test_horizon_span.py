@@ -152,6 +152,7 @@ def test_the_cusums_ring_is_the_double_sum_over_stamps():
         clock="t",
         gap_cap=10.0,
         horizon_span=h,
+        hac_kernel="bartlett",
         emit_breaks=True,
         breaks_half_life=float("inf"),
     )
@@ -203,6 +204,7 @@ def test_se_coef_hac_is_statsmodels_newey_west_over_the_bucket_sums():
         clock="t",
         gap_cap=10.0,
         horizon_span=h,
+        hac_kernel="bartlett",
         emit_robust_se=True,
         coef_every=0,
     )
@@ -217,9 +219,11 @@ def test_se_coef_hac_is_statsmodels_newey_west_over_the_bucket_sums():
         scores = X[: r + 1][keep] * resid[: r + 1][keep][:, None]
         sums = np.zeros((bucket[r] + 1, 3))
         np.add.at(sums, bucket[: r + 1][keep], scores)
-        # The bread is every learned row's; the meat, of the rows with a
+        # The bread is every learned row's, beside the default ridge of 1e-6
+        # on the means times its rows; the meat, of the rows with a
         # residual, is read over its share of them.
-        bi = np.linalg.inv(X[: r + 1].T @ X[: r + 1])
+        pen = np.diag([0.0, 1.0, 1.0]) * 1e-6 * (r + 1)
+        bi = np.linalg.inv(X[: r + 1].T @ X[: r + 1] + pen)
         meat = S_hac_simple(sums, nlags=m - 1) * (r + 1) / keep.sum()
         want = np.sqrt(np.diag(bi @ meat @ bi))
         # Measured 2026-12-11: 2e-15 relative at most.
@@ -245,7 +249,7 @@ def test_on_a_unit_clock_the_kernel_in_time_is_newey_west_at_2h_minus_1_lags():
         emit_robust_se=True,
         coef_every=0,
     )
-    clock = _run(df, rp.spec.ewridge("m", horizon_span=4.0, **kw))
+    clock = _run(df, rp.spec.ewridge("m", horizon_span=4.0, hac_kernel="bartlett", **kw))
     rows = _run(df, rp.spec.ewridge("m", horizon_span=0.0, robust_se_lags=7, **kw))
     a = np.array(clock["se_coef_hac"].drop_nulls().to_list())
     b = np.array(rows["se_coef_hac"].drop_nulls().to_list())

@@ -995,7 +995,7 @@ fn a_clocked_embargo_calibration_state_of_wrong_shape_is_refused() {
     let mut bank = Bank::new(vec![s_base.clone()]).unwrap();
     bank.fit_predict(&df).unwrap();
     let bytes = bank.save_bytes().unwrap();
-    assert!(Bank::load_bytes(&bytes, Some(std::slice::from_ref(&s_base))).is_ok());
+    Bank::load_bytes(&bytes, Some(std::slice::from_ref(&s_base))).unwrap();
 
     // A cap is a setting of the run, not of the fit (review 584, P5-1): a
     // larger one loads the state and holds its rings to it.

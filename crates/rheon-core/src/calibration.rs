@@ -117,6 +117,29 @@ impl Calibration {
         }
     }
 
+    /// This calibration's lag part also read at a declared horizon's window
+    /// `kernel` beside Bartlett's ([`crate::HacKernel`]): the Wald test
+    /// reads the window's meat where it is positive definite, Bartlett's
+    /// where not. Nothing for Bartlett's alone or without a horizon.
+    #[must_use]
+    pub fn with_window(mut self, kernel: crate::LagKernel) -> Self {
+        self.hac = self.hac.map(|h| h.with_kernel(kernel));
+        self.clock_hac = self.clock_hac.map(|c| c.with_window(kernel.kernel));
+        self
+    }
+
+    /// The window read beside Bartlett's, where one is (on the clock its
+    /// horizon is 0: the bandwidth holds it).
+    pub fn window(&self) -> Option<crate::LagKernel> {
+        self.hac
+            .as_ref()
+            .and_then(crate::Sandwich::kernel)
+            .or_else(|| {
+                let kernel = self.clock_hac.as_ref()?.window()?;
+                Some(crate::LagKernel { kernel, horizon: 0 })
+            })
+    }
+
     /// A calibration whose Wald statistic reads a clock-duration Newey-West
     /// Bartlett kernel over bandwidth `bandwidth = 2 * embargo` (with optional
     /// exact nanosecond bandwidth `bandwidth_ns`), bounded by `cap_bytes`.
@@ -225,6 +248,24 @@ impl Calibration {
         }
         if let Some(ch) = self.clock_hac.as_mut() {
             ch.clear_lags();
+        }
+    }
+
+    /// A capped gap or a session change. The pairs across it still
+    /// overlap, where the target's horizon spans it, so the lags go on; a
+    /// clock ring saved with its places on the decayed clock is emptied, as
+    /// it was then ([`ClockHac::cut`]).
+    pub fn cut(&mut self) {
+        if let Some(ch) = self.clock_hac.as_mut() {
+            ch.cut();
+        }
+    }
+
+    /// A clock ring saved with its places on the decayed clock moved onto
+    /// the elapsed clock at a row whose places are `at` ([`ClockHac::to_elapsed`]).
+    pub fn to_elapsed(&mut self, at: (Option<crate::Stamp>, Option<crate::Stamp>)) {
+        if let Some(ch) = self.clock_hac.as_mut() {
+            ch.to_elapsed(at);
         }
     }
 
@@ -399,6 +440,11 @@ pub struct Coverage {
     /// under, so it continues to the bit. Written only when set.
     #[serde(default)]
     ratio: bool,
+    /// Under a declared horizon of rows, the window the lag products are
+    /// also read at beside Bartlett's ([`crate::HacKernel`]): the variance
+    /// is the larger of the two. Written only when set.
+    #[serde(default)]
+    window: Option<crate::LagKernel>,
 }
 
 impl Serialize for Coverage {
@@ -416,7 +462,8 @@ impl Serialize for Coverage {
             + usize::from(emit_ring)
             + usize::from(emit_g)
             + usize::from(has_clock)
-            + usize::from(self.ratio);
+            + usize::from(self.ratio)
+            + usize::from(self.window.is_some());
         let mut s = serializer.serialize_struct("Coverage", len)?;
         s.serialize_field("q", &self.q)?;
         s.serialize_field("w", &self.w)?;
@@ -437,6 +484,9 @@ impl Serialize for Coverage {
         }
         if self.ratio {
             s.serialize_field("ratio", &self.ratio)?;
+        }
+        if self.window.is_some() {
+            s.serialize_field("window", &self.window)?;
         }
         s.end()
     }
@@ -462,7 +512,33 @@ impl Coverage {
             g: (lags > 0).then_some(0.0),
             clock_hac: None,
             ratio: true,
+            window: None,
         }
+    }
+
+    /// This coverage's lag part also read at a declared horizon's window
+    /// `kernel` beside Bartlett's ([`crate::HacKernel`]): its variance is
+    /// the larger of the two. Nothing for Bartlett's alone or without a
+    /// horizon.
+    #[must_use]
+    pub fn with_window(mut self, kernel: crate::LagKernel) -> Self {
+        if kernel.kernel == crate::HacKernel::Bartlett {
+            return self;
+        }
+        if self.lags > 0 {
+            self.window = Some(kernel);
+        }
+        self.clock_hac = self.clock_hac.map(|c| c.with_window(kernel.kernel));
+        self
+    }
+
+    /// The window read beside Bartlett's, where one is (on the clock its
+    /// horizon is 0).
+    pub fn window(&self) -> Option<crate::LagKernel> {
+        self.window.or_else(|| {
+            let kernel = self.clock_hac.as_ref()?.window()?;
+            Some(crate::LagKernel { kernel, horizon: 0 })
+        })
     }
 
     /// An empty coverage of the `q`-th quantile using clock-duration Bartlett
@@ -485,6 +561,7 @@ impl Coverage {
             g: None,
             clock_hac: Some(ClockCoverageHac::new(bandwidth, bandwidth_ns, cap_bytes)),
             ratio: true,
+            window: None,
         }
     }
 
@@ -594,6 +671,20 @@ impl Coverage {
         }
     }
 
+    /// As [`Calibration::cut`].
+    pub fn cut(&mut self) {
+        if let Some(ch) = self.clock_hac.as_mut() {
+            ch.cut();
+        }
+    }
+
+    /// As [`Calibration::to_elapsed`].
+    pub fn to_elapsed(&mut self, at: (Option<crate::Stamp>, Option<crate::Stamp>)) {
+        if let Some(ch) = self.clock_hac.as_mut() {
+            ch.to_elapsed(at);
+        }
+    }
+
     /// One scored row: its prediction, its outcome, the step's decay and its
     /// weight. A value that is not finite, or a weight of 0, only ages
     /// (CLAUDE.md hard rule 9).
@@ -695,6 +786,23 @@ impl Coverage {
                 .map(|(l, v)| (1.0 - (l + 1) as f64 / l1) * v)
                 .sum();
             (self.g, lagged)
+        };
+        // A declared horizon's window beside Bartlett's: the variance is
+        // the larger of the two (`hac_kernel`'s module docs).
+        let windowed = match (&self.clock_hac, self.window) {
+            (Some(ch), _) => ch.lagged_window(),
+            (None, Some(k)) => Some(
+                self.p
+                    .iter()
+                    .enumerate()
+                    .map(|(l, v)| k.weight(l + 1, self.lags) * v)
+                    .sum(),
+            ),
+            (None, None) => None,
+        };
+        let lagged = match windowed {
+            Some(w) if self.ratio => w.max(lagged),
+            _ => lagged,
         };
         if !self.ratio {
             // A state saved before the ratio form: the null's lag 0 where it

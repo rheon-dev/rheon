@@ -226,6 +226,19 @@ impl Place {
         self.last
     }
 
+    /// The last row's place moved by `f` onto another clock, `false` where
+    /// `f` cannot (the place is then as it was).
+    pub fn rebase(&mut self, f: impl Fn(Stamp) -> Option<Stamp>) -> bool {
+        match self.last.map(&f) {
+            Some(None) => false,
+            Some(s) => {
+                self.last = s;
+                true
+            }
+            None => true,
+        }
+    }
+
     /// The place of a row `d_clock` after the last, read and not taken (the
     /// type's docs).
     pub fn peek(&self, d_clock: f64) -> Stamp {

@@ -275,6 +275,7 @@ _SKIPPED_WHEN_ABSENT: dict[str, frozenset[str]] = {
             "conformal_p_window_size",
             "horizon_span",
             "robust_se_span",
+            "hac_kernel",
             "feature_ks_window_size",
             "feature_ks_recent_span",
             "max_state_bytes",

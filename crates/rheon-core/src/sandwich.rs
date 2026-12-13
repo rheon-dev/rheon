@@ -75,6 +75,12 @@ struct CovScratch {
     row0: Vec<f64>,
     sub: Vec<f64>,
     x: Vec<f64>,
+    /// The meat's factor where a window's meat is tested for positive
+    /// definiteness ([`crate::positive_definite`]).
+    pd: Vec<f64>,
+    /// Each coefficient's variance under Bartlett's window, the floor of a
+    /// window's ([`Sandwich::standard_errors`]).
+    floor: Vec<f64>,
 }
 
 thread_local! {
@@ -514,6 +520,34 @@ pub struct Sandwich {
     /// Absent otherwise, which writes nothing of it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     clock: Option<Box<crate::ClockLags>>,
+    /// Under a declared horizon of rows, the window the lags are read at
+    /// ([`crate::HacKernel`]) beside Bartlett's, which the lags kept at
+    /// twice the horizon still give as its floor. Absent for Bartlett's
+    /// alone, which writes nothing of it. On the clock the lag part keeps
+    /// the window's sum itself ([`crate::ClockLags::lagged_window`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    kernel: Option<crate::LagKernel>,
+}
+
+/// Which lag part a covariance reads: none (HC0), Bartlett's, or the
+/// declared horizon's window where the sandwich keeps one (Bartlett's
+/// where it does not).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Lag {
+    None,
+    Bartlett,
+    /// The window's meat as it stands: a coefficient's variance, floored
+    /// by Bartlett's after ([`Sandwich::standard_errors`]).
+    Window,
+    /// The window's meat where it is positive definite, else Bartlett's: a
+    /// Wald form's.
+    WindowDefinite,
+}
+
+impl Lag {
+    fn of(hac: bool) -> Self {
+        if hac { Self::Bartlett } else { Self::None }
+    }
 }
 
 /// The squared weights `Σ ω²` a fit's robust sandwich keeps beside its sums
@@ -538,6 +572,12 @@ pub(crate) struct Cover {
     all: f64,
     ready: f64,
     hc2: f64,
+    /// `Σ ω` over the rows the bread folds, at their present weights: the
+    /// weight a fit's penalty on the means is read at in the bread's units
+    /// ([`Sandwich::weight_sum`]), where the bread's first entry is not that
+    /// sum. Absent otherwise, and in a state saved before it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    w: Option<f64>,
 }
 
 impl Cover {
@@ -582,7 +622,47 @@ impl Sandwich {
             variants: None,
             cover: None,
             clock: None,
+            kernel: None,
         }
+    }
+
+    /// This sandwich with its lags read at a declared horizon's window
+    /// `kernel` beside Bartlett's (a [`crate::HacKernel::Bartlett`] window
+    /// is Bartlett's alone, and keeps nothing): of rows, kept here; on the
+    /// clock (after [`Self::with_clock`]), by the lag part
+    /// ([`crate::ClockLags::with_window`]). Nothing without lags.
+    #[must_use]
+    pub fn with_kernel(mut self, kernel: crate::LagKernel) -> Self {
+        if kernel.kernel == crate::HacKernel::Bartlett {
+            return self;
+        }
+        if let Some(c) = self.clock.take() {
+            self.clock = Some(Box::new(c.with_window(kernel.kernel)));
+        } else if self.lags > 0 {
+            self.kernel = Some(kernel);
+        }
+        self
+    }
+
+    /// The window of the lags of rows, where one is kept beside Bartlett's.
+    pub fn kernel(&self) -> Option<crate::LagKernel> {
+        self.kernel
+    }
+
+    /// The window the lag part on the clock is read at beside Bartlett's,
+    /// where one is.
+    pub fn clock_window(&self) -> Option<crate::HacKernel> {
+        self.clock.as_deref()?.window()
+    }
+
+    /// Whether a window other than Bartlett's is read, of rows or on the
+    /// clock: the reads then take Bartlett's as the floor.
+    fn windowed(&self) -> bool {
+        self.kernel.is_some()
+            || self
+                .clock
+                .as_deref()
+                .is_some_and(|c| c.lagged_window().is_some())
     }
 
     /// This sandwich with its lag part on the clock, `lags` (no lags of
@@ -614,6 +694,9 @@ impl Sandwich {
     /// Whether a restored sandwich's lag part on the clock is `fresh`'s
     /// form and settings, shaped to be read and folded: or both have none.
     pub fn clock_fits(&self, fresh: &Self) -> bool {
+        if self.kernel != fresh.kernel {
+            return false;
+        }
         match (&self.clock, &fresh.clock) {
             (None, None) => true,
             (Some(a), Some(b)) => a.fits(b, self.dim()),
@@ -633,6 +716,7 @@ impl Sandwich {
     pub fn emptied(&self) -> Self {
         let mut s = Self::new(self.k, self.intercept, self.lags);
         s.clock = self.clock.as_ref().map(|c| Box::new(c.emptied()));
+        s.kernel = self.kernel;
         s
     }
 
@@ -643,6 +727,35 @@ impl Sandwich {
     pub fn with_cover(mut self) -> Self {
         self.cover = Some(Cover::default());
         self
+    }
+
+    /// This fit's sandwich keeping `Σ ω` over the rows its bread folds
+    /// ([`Self::weight_sum`]), where the bread's first entry is not that
+    /// sum: through the origin, or a bread that weighs a row by its score's
+    /// slope (Huber's). With an intercept and a bread of the weights alone
+    /// it is that entry, to the bit, and nothing is kept. Only beside
+    /// [`Self::with_cover`].
+    #[must_use]
+    pub fn with_weight_sum(mut self) -> Self {
+        if let Some(c) = &mut self.cover {
+            c.w = Some(0.0);
+        }
+        self
+    }
+
+    /// `Σ ω` over the rows the bread folds, at the sandwich's own weights:
+    /// the sum a fit's penalty on the means is read at in the bread's
+    /// units. Kept where [`Self::with_weight_sum`] keeps it; else the
+    /// bread's first entry where that is the sum (a `least_squares` bread
+    /// with an intercept), else `None`: a state saved before the sum was
+    /// kept, whose bread is then read without the penalty.
+    pub fn weight_sum(&self, least_squares: bool) -> Option<f64> {
+        match self.cover.as_ref().and_then(|c| c.w) {
+            Some(w) => Some(w),
+            None => (least_squares && self.intercept)
+                .then(|| self.bread.first().copied())
+                .flatten(),
+        }
     }
 
     /// A robust sandwich restored from a state of schema 72 or earlier,
@@ -801,7 +914,7 @@ impl Sandwich {
             }
         };
         let cover_ok = self.cover.as_ref().is_none_or(|c| {
-            [c.all, c.ready, c.hc2]
+            [c.all, c.ready, c.hc2, c.w.unwrap_or(0.0)]
                 .iter()
                 .all(|v| v.is_finite() && *v >= 0.0)
         });
@@ -834,6 +947,9 @@ impl Sandwich {
         self.bread.iter_mut().for_each(|v| *v *= lam);
         if let Some(c) = &mut self.cover {
             c.all *= lam * lam;
+            if let Some(w) = &mut c.w {
+                *w *= lam;
+            }
         }
         self.age_meat(lam);
         self.age_density(lam);
@@ -1168,6 +1284,9 @@ impl Sandwich {
                 let w2 = w * w;
                 c.all = c.all * lam2 + w2;
                 c.ready = c.ready * lam2 + w2;
+                if let Some(s) = &mut c.w {
+                    *s = *s * lam + w;
+                }
                 c.hc2 = if hc2_read {
                     c.hc2 * lam2 + w2
                 } else {
@@ -1208,6 +1327,9 @@ impl Sandwich {
             }
             if let Some(c) = &mut self.cover {
                 c.all = c.all * (lam * lam) + w * w;
+                if let Some(s) = &mut c.w {
+                    *s = *s * lam + w;
+                }
             }
             self.age_meat(lam);
             Folded::Bread
@@ -1244,8 +1366,9 @@ impl Sandwich {
     /// factorize: fewer rows than coefficients, or a feature with no spread.
     pub fn covariance(&self, idx: &[usize], hac: bool) -> Option<Vec<f64>> {
         let scale = self.ready_scale()?;
+        let lag = if hac { Lag::WindowDefinite } else { Lag::None };
         with_cov(idx.len() + usize::from(self.intercept), |sc| {
-            self.covariance_with_meat(sc, idx, &self.meat, hac, false)?;
+            self.covariance_with_meat(sc, idx, &self.meat, lag, false, None)?;
             if scale != 1.0 {
                 sc.out.iter_mut().for_each(|v| *v *= scale);
             }
@@ -1259,7 +1382,7 @@ impl Sandwich {
         let p = idx.len() + usize::from(self.intercept);
         let (meat, scale) = self.variant_meat_and_scale(kind, p)?;
         with_cov(p, |sc| {
-            self.covariance_with_meat(sc, idx, &meat, false, false)?;
+            self.covariance_with_meat(sc, idx, &meat, Lag::None, false, None)?;
             if scale != 1.0 {
                 for v in &mut sc.out {
                     *v *= scale;
@@ -1317,16 +1440,108 @@ impl Sandwich {
         hac: bool,
         centred: bool,
     ) -> Option<()> {
-        self.covariance_with_meat(sc, idx, &self.meat, hac, centred)
+        let lag = if hac { Lag::WindowDefinite } else { Lag::None };
+        self.covariance_with_meat(sc, idx, &self.meat, lag, centred, None)
     }
 
+    /// The lag part `lag` reads, added to `meat` over the positions `pos`
+    /// (`p` of them): each lag sum at its weight, Bartlett's `1 − l/(L+1)`
+    /// or the window's, or on the clock its one symmetric sum.
+    fn add_lags(&self, pos: &[usize], meat: &mut [f64], p: usize, lag: Lag) {
+        let d = self.dim();
+        let window = match lag {
+            Lag::None => return,
+            Lag::Bartlett => None,
+            Lag::Window | Lag::WindowDefinite => self.kernel,
+        };
+        let lags = self.lags as f64;
+        for (l, g) in self.gammas.iter().enumerate() {
+            let b = match window {
+                None => 1.0 - (l + 1) as f64 / (lags + 1.0),
+                Some(k) => k.weight(l + 1, self.lags),
+            };
+            if b == 0.0 {
+                continue;
+            }
+            // Entries `(i, j)` and `(j, i)` add the one number `b (g_ij +
+            // g_ji)`: a sum of the same two terms either way round.
+            for i in 0..p {
+                for j in 0..=i {
+                    let t = b * (g[pos[i] * d + pos[j]] + g[pos[j] * d + pos[i]]);
+                    meat[i * p + j] += t;
+                    if j != i {
+                        meat[j * p + i] += t;
+                    }
+                }
+            }
+        }
+        // On the clock the lag part is one symmetric sum, kept whole.
+        if let Some(c) = self.clock.as_deref() {
+            let l = match lag {
+                Lag::Window | Lag::WindowDefinite => c.lagged_window().unwrap_or(c.lagged()),
+                _ => c.lagged(),
+            };
+            for i in 0..p {
+                for j in 0..p {
+                    meat[i * p + j] += l[pos[i] * d + pos[j]];
+                }
+            }
+        }
+    }
+
+    /// The penalty `pen` (the layout `coef` reads, the bread's units) added
+    /// to `bread`, the `p × p` bread over `pos`, in the frame the sums are
+    /// kept in. A quantile fit's bread is its Gram, which its covariance
+    /// reads over the density `f` ([`QuantileDensity`]): its Hessian is
+    /// `f B + P`, so the penalty enters as `P / f`. `None` where the density
+    /// is not there or `pen` is not one entry a coefficient.
+    fn add_penalty(&self, bread: &mut [f64], pos: &[usize], pen: &[f64]) -> Option<()> {
+        if pen.len() != self.dim() {
+            return None;
+        }
+        let over = match self.more().and_then(|m| m.density.as_ref()) {
+            Some(q) => 1.0 / q.density()?,
+            None => 1.0,
+        };
+        let p = pos.len();
+        let p0 = if self.intercept { pen[0] * over } else { 0.0 };
+        // The origin of each position's feature, 0 for the intercept's.
+        let c = |i: usize| {
+            if self.intercept && i > 0 {
+                self.origin.get(i - 1).copied().unwrap_or(0.0)
+            } else {
+                0.0
+            }
+        };
+        for (a, &i) in pos.iter().enumerate() {
+            bread[a * p + a] += pen[i] * over;
+            if p0 == 0.0 {
+                continue;
+            }
+            // `p₀ (θ₀ − c'θ)²`: `−p₀ c` against the intercept and `p₀ c c'`
+            // among the slopes, the diagonal's `p₀` added above.
+            for (b, &j) in pos.iter().enumerate() {
+                let t = match (i, j) {
+                    (0, 0) => 0.0,
+                    (0, j) => -p0 * c(j),
+                    (i, 0) => -p0 * c(i),
+                    (i, j) => p0 * c(i) * c(j),
+                };
+                bread[a * p + b] += t;
+            }
+        }
+        Some(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
     fn covariance_with_meat(
         &self,
         sc: &mut CovScratch,
         idx: &[usize],
         meat_src: &[f64],
-        hac: bool,
+        lag: Lag,
         centred: bool,
+        pen: Option<&[f64]>,
     ) -> Option<()> {
         let d = self.dim();
         let off = usize::from(self.intercept);
@@ -1342,6 +1557,7 @@ impl Sandwich {
             out,
             c,
             row0,
+            pd,
             ..
         } = sc;
         pos.clear();
@@ -1358,32 +1574,28 @@ impl Sandwich {
             );
         };
         pick(&self.bread, bread);
+        if let Some(pen) = pen {
+            self.add_penalty(bread, pos, pen)?;
+        }
         pick(meat_src, meat);
-        if hac {
-            let lags = self.lags as f64;
-            for (l, g) in self.gammas.iter().enumerate() {
-                let b = 1.0 - (l + 1) as f64 / (lags + 1.0);
-                // Entries `(i, j)` and `(j, i)` add the one number `b (g_ij +
-                // g_ji)`: a sum of the same two terms either way round.
-                for i in 0..p {
-                    for j in 0..=i {
-                        let t = b * (g[pos[i] * d + pos[j]] + g[pos[j] * d + pos[i]]);
-                        meat[i * p + j] += t;
-                        if j != i {
-                            meat[j * p + i] += t;
-                        }
-                    }
-                }
+        let lag = match lag {
+            Lag::Window | Lag::WindowDefinite if !self.windowed() => Lag::Bartlett,
+            l => l,
+        };
+        if lag == Lag::WindowDefinite {
+            // The window's meat where it is positive definite; Bartlett's
+            // where not, which is by construction (module docs of
+            // `hac_kernel`).
+            col.clear();
+            col.extend_from_slice(meat);
+            self.add_lags(pos, meat, p, Lag::Window);
+            if !crate::positive_definite(meat, p, pd) {
+                meat.clear();
+                meat.extend_from_slice(col);
+                self.add_lags(pos, meat, p, Lag::Bartlett);
             }
-            // On the clock the lag part is one symmetric sum, kept whole.
-            if let Some(c) = self.clock.as_deref() {
-                let l = c.lagged();
-                for i in 0..p {
-                    for j in 0..p {
-                        meat[i * p + j] += l[pos[i] * d + pos[j]];
-                    }
-                }
-            }
+        } else {
+            self.add_lags(pos, meat, p, lag);
         }
         let work = kept_work(solves, p, p);
         if factorize_kept(bread, p, work)? != 0 {
@@ -1442,11 +1654,41 @@ impl Sandwich {
     /// outside `idx` -- with Newey and West's lags (`hac`) or HC0's
     /// diagonal alone. `None` as [`Self::covariance`] is.
     pub fn standard_errors(&self, idx: &[usize], hac: bool) -> Option<Vec<f64>> {
+        self.standard_errors_penalized(idx, hac, None)
+    }
+
+    /// [`Self::standard_errors`] with the fit's penalty `pen` added to the
+    /// bread: `(B + P)⁻¹ M (B + P)⁻¹`, `pen` the diagonal of `P` in the
+    /// layout `coef` reads and the bread's units, a sum over rows at the
+    /// sandwich's own weights ([`Self::weight_sum`]). In the frame the sums
+    /// are kept in, about the features' origin `c`, a penalty `p₀` on the
+    /// intercept is `p₀ (θ₀ − c'θ)²`, so it adds off the diagonal too.
+    pub fn standard_errors_penalized(
+        &self,
+        idx: &[usize],
+        hac: bool,
+        pen: Option<&[f64]>,
+    ) -> Option<Vec<f64>> {
         let off = usize::from(self.intercept);
         let p = idx.len() + off;
         let scale = self.ready_scale()?;
         with_cov(p, |sc| {
-            self.covariance_with_meat(sc, idx, &self.meat, hac, false)?;
+            if hac && self.windowed() {
+                // Each coefficient's variance is the larger of the window's
+                // and Bartlett's (module docs of `hac_kernel`).
+                self.covariance_with_meat(sc, idx, &self.meat, Lag::Bartlett, false, pen)?;
+                sc.floor.clear();
+                sc.floor.extend((0..p).map(|a| sc.out[a * p + a]));
+                self.covariance_with_meat(sc, idx, &self.meat, Lag::Window, false, pen)?;
+                for (a, &b) in sc.floor.iter().enumerate() {
+                    let v = &mut sc.out[a * p + a];
+                    if !(v.is_nan() || b.is_nan()) {
+                        *v = v.max(b);
+                    }
+                }
+            } else {
+                self.covariance_with_meat(sc, idx, &self.meat, Lag::of(hac), false, pen)?;
+            }
             self.diag_se(&sc.out, idx, scale)
         })
     }
@@ -1454,11 +1696,22 @@ impl Sandwich {
     /// Standard errors over `idx` for a specific row-time HC variant
     /// (`HC0*`–`HC3*`), laid out like `coef`.
     pub fn standard_errors_of(&self, idx: &[usize], kind: RobustSeType) -> Option<Vec<f64>> {
+        self.standard_errors_of_penalized(idx, kind, None)
+    }
+
+    /// [`Self::standard_errors_of`] with the fit's penalty `pen`, as
+    /// [`Self::standard_errors_penalized`] reads it.
+    pub fn standard_errors_of_penalized(
+        &self,
+        idx: &[usize],
+        kind: RobustSeType,
+        pen: Option<&[f64]>,
+    ) -> Option<Vec<f64>> {
         let off = usize::from(self.intercept);
         let p = idx.len() + off;
         let (meat, scale) = self.variant_meat_and_scale(kind, p)?;
         with_cov(p, |sc| {
-            self.covariance_with_meat(sc, idx, &meat, false, false)?;
+            self.covariance_with_meat(sc, idx, &meat, Lag::None, false, pen)?;
             self.diag_se(&sc.out, idx, scale)
         })
     }
@@ -1824,6 +2077,7 @@ mod tests {
             all,
             ready,
             hc2: 0.0,
+            w: None,
         };
         assert_eq!(c(2.0, 0.0).scale(0.0), None);
         assert_eq!(c(0.0, 0.0).scale(0.0), Some(1.0));
@@ -2849,3 +3103,9 @@ mod tests {
 
 #[cfg(test)]
 mod cover_tests;
+
+#[cfg(test)]
+mod kernel_tests;
+
+#[cfg(test)]
+mod penalty_tests;

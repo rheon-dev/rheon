@@ -103,7 +103,9 @@ def test_hc0_and_hc2_are_their_definitions(kind: str):
     fit learned, the meats ``M₀ = Σ λ^(2 age) w² e² z z'`` and ``M₂`` the
     same at ``(e / ε)²`` over the rows from readiness with a residual (and
     an inflation), each read times the squared weight of the bread's rows
-    over its own; ``hc2`` below ``hc0`` (every inflation is above 1)."""
+    over its own; ``hc2`` below ``hc0`` (every inflation is above 1). The
+    bread is the matrix the fit inverts: ``rls``'s carries what is left of
+    its prior, ``δ`` times the decays it has aged by (review 1211, LIN-02)."""
     rng = np.random.default_rng(51201)
     n, k = 300, 3
     x = rng.normal(size=(n, k))
@@ -130,6 +132,8 @@ def test_hc0_and_hc2_are_their_definitions(kind: str):
     m0 = np.zeros((p, p))
     m2 = np.zeros((p, p))
     s_all = s0 = s2 = 0.0
+    # The prior's share left: one decay a learned row after the first.
+    faded, seen = 1.0, False
     for i in range(n):
         wi, ei = w[i], resids[i]
         # Every learned row of positive weight folds into the bread; the
@@ -137,6 +141,8 @@ def test_hc0_and_hc2_are_their_definitions(kind: str):
         if wi == 0.0:
             continue
         bread *= lam
+        faded *= lam if seen else 1.0
+        seen = True
         m0 *= lam * lam
         m2 *= lam * lam
         s_all, s0, s2 = (lam * lam * v for v in (s_all, s0, s2))
@@ -151,6 +157,8 @@ def test_hc0_and_hc2_are_their_definitions(kind: str):
                 m2 += (wi * ei / infl[i]) ** 2 * np.outer(z, z)
                 s2 += wi * wi
 
+    if kind == "rls":
+        bread += 1e-6 * faded * np.eye(p)
     binv = np.linalg.inv(bread)
     ref = {
         "hc0": np.sqrt(np.diag(binv @ m0 @ binv) * s_all / s0),

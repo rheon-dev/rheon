@@ -96,6 +96,7 @@ class TestClockedEmbargoCalibration:
             min_weight=10.0,
             embargo=float(emb),
             emit_calibration=True,
+            hac_kernel="bartlett",
             calibration_half_life=float("inf"),
         )
         with warnings.catch_warnings(record=True) as caught:
@@ -158,6 +159,7 @@ class TestClockedEmbargoCalibration:
             min_weight=3.0,
             embargo=emb,
             emit_calibration=True,
+            hac_kernel="bartlett",
             calibration_half_life=h_cal,
         )
         out = rp.ModelBank([spec]).fit_predict(df).unnest("m")
@@ -192,6 +194,7 @@ class TestClockedEmbargoCalibration:
             min_settled_frac=0.0,
             embargo=emb,
             emit_calibration=True,
+            hac_kernel="bartlett",
             calibration_half_life=h_cal,
         )
         out_e = rp.ModelBank([spec_exact]).fit_predict(df).unnest("m")
@@ -236,6 +239,7 @@ class TestClockedEmbargoCalibration:
             min_settled_frac=0.0,
             embargo="3s",
             emit_calibration=True,
+            hac_kernel="bartlett",
             calibration_half_life="20s",
         )
         # 2. Quantile coverage on temporal clock.
@@ -251,6 +255,7 @@ class TestClockedEmbargoCalibration:
             min_settled_frac=0.0,
             embargo="3s",
             emit_calibration=True,
+            hac_kernel="bartlett",
             calibration_half_life="20s",
         )
         out = rp.ModelBank([s_mean, s_q]).fit_predict(df)
