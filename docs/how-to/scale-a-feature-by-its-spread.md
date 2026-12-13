@@ -89,7 +89,7 @@ When you want raw-unit slopes with a scale-invariant ridge penalty rather than v
 | `ewridge`, at its default solve cadence | -0.0148 | -0.0111 | -0.0521 | -0.0390 |
 | `ewridge`, solved every row | -0.0647 | -0.0503 | -0.1113 | -0.0531 |
 | `rls` | -0.0644 | -0.0503 | -0.1108 | -0.0531 |
-| `kalman` | -0.0699 | -0.0556 | -0.1005 | -0.0479 |
+| `kalman` | -0.0647 | -0.0504 | -0.1113 | -0.0536 |
 
 ## Next steps
 
