@@ -237,7 +237,7 @@ impl Robust {
                 None => Pass::LeastSquares,
                 Some(b) => {
                     for (i, ri) in r.iter_mut().enumerate() {
-                        *ri = rows.y(i) - fitted(b, rows.x(i), intercept);
+                        *ri = rows.y(i) - crate::solve::dot_aug_inline(b, rows.x(i), intercept);
                     }
                     let h_opt = if let Some(h) = h_frozen {
                         Some(h)
@@ -584,7 +584,12 @@ impl Robust {
             }
             let (mut f, mut size) = (0.0, 0.0);
             for (i, &vi) in v.iter().enumerate() {
-                let (t, m) = check_change(r[i], fitted(&step, rows.x(i), intercept), h, tau);
+                let (t, m) = check_change(
+                    r[i],
+                    crate::solve::dot_aug_inline(&step, rows.x(i), intercept),
+                    h,
+                    tau,
+                );
                 f += vi * t;
                 size += vi * m;
             }
