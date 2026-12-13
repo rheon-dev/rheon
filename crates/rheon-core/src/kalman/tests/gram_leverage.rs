@@ -247,7 +247,7 @@ fn the_gram_leverage_holds_to_itself_over_every_form() {
 /// (z' P z + R / w)`. `prior` is the `P⁻` a row read at clock step `d` sees.
 struct Recursion {
     p: Vec<f64>,
-    elapsed: f64,
+    cap: f64,
     k: usize,
 }
 
@@ -257,40 +257,39 @@ impl Recursion {
         for i in 0..k {
             p[i * k + i] = p0 * r;
         }
-        Self { p, elapsed: 0.0, k }
+        Self { p, cap: p0 * r, k }
     }
 
-    /// Carry `P` through the step's transition and return `P⁻`.
-    fn carry(&mut self, d: f64, revert: &[f64], q: f64) -> Vec<f64> {
+    /// Age `P` across clock step `d` by the discount congruence capped at `cap`
+    /// and return `P⁻`.
+    fn carry(&mut self, d: f64, coef_hl: f64) -> Vec<f64> {
+        if d == 0.0 {
+            return self.p.clone();
+        }
         let k = self.k;
-        let phi: Vec<f64> = revert
-            .iter()
-            .map(|h| Decay::Halflife(*h).factor(d))
+        let f = (d / (2.0 * coef_hl)).exp2();
+        let sc: Vec<f64> = (0..k)
+            .map(|a| {
+                let da = self.p[a * k + a];
+                if da >= self.cap {
+                    1.0
+                } else {
+                    f.min((self.cap / da).sqrt())
+                }
+            })
             .collect();
         for a in 0..k {
             for e in 0..k {
-                self.p[a * k + e] *= phi[a] * phi[e];
+                self.p[a * k + e] *= sc[a] * sc[e];
             }
         }
-        self.elapsed += d;
-        let mut prior = self.p.clone();
-        for a in 0..k {
-            let gap2 = if revert[a].is_infinite() {
-                self.elapsed * self.elapsed
-            } else {
-                let theta = std::f64::consts::LN_2 / revert[a];
-                ((1.0 - Decay::Halflife(revert[a]).factor(self.elapsed)) / theta).powi(2)
-            };
-            prior[a * k + a] += q * gap2;
-        }
-        prior
+        self.p.clone()
     }
 
     /// The row observed: take `P⁻`, then the gain's step.
     fn observe(&mut self, prior: Vec<f64>, z: &[f64], r: f64, w: f64) {
         let k = self.k;
         self.p = prior;
-        self.elapsed = 0.0;
         let pz: Vec<f64> = (0..k)
             .map(|a| (0..k).map(|e| self.p[a * k + e] * z[e]).sum())
             .collect();
@@ -306,8 +305,8 @@ impl Recursion {
 /// **Unstandardized, every number of the three is the recursion's**, row by
 /// row: three slots reverting at their own half-lives (a random walk for the
 /// intercept), an irregular clock, rows of no weight, and two targets, the
-/// second observed on its own rows, so that its `P⁻` and the clock since it
-/// was observed are its own and each target's slot is `j * k`.
+/// second observed on its own rows, so that its `P⁻` is its own and each
+/// target's slot is `j * k`.
 #[test]
 fn unstandardized_the_three_are_the_recursions() {
     let (r, coef_hl, k) = (0.3, 40.0, 3);
@@ -317,7 +316,6 @@ fn unstandardized_the_three_are_the_recursions() {
     c.half_life = vec![coef_hl];
     c.p0 = 2.0;
     let mut m = Kalman::new(c).unwrap();
-    let q = r * (std::f64::consts::LN_2 / coef_hl).powi(2);
     let mut rec = [Recursion::new(k, 2.0, r), Recursion::new(k, 2.0, r)];
     let mut s = 17u64;
     let mut checked = 0;
@@ -334,7 +332,7 @@ fn unstandardized_the_three_are_the_recursions() {
             (i % 3 == 1 && i > 40).then(|| 1.5 - x[0] + 0.4 * lcg(&mut s)),
         ];
         let z = [1.0, x[0], x[1]];
-        let priors = [rec[0].carry(d, &revert, q), rec[1].carry(d, &revert, q)];
+        let priors = [rec[0].carry(d, coef_hl), rec[1].carry(d, coef_hl)];
         let (h, g, dg) = read(&m, &x, d, true);
         let (h2, _, _) = read(&m, &x, d, false);
         assert_eq!(

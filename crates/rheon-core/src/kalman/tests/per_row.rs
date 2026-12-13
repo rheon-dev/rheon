@@ -84,12 +84,19 @@ fn bits(m: &Kalman) -> (Vec<u64>, Vec<u64>) {
     )
 }
 
+fn q_cfg_with(revert: Vec<f64>, fit_intercept: bool, standardize: bool) -> KalmanCfg {
+    let mut c = cfg_with(revert, fit_intercept, standardize);
+    c.q = Some(vec![1e-3; c.k_total()]);
+    c.obs_var = Some(0.1);
+    c
+}
+
 /// What the cache hands back is the call's value for each slot, to the
 /// bit, on a hit as on a miss, and a hit is taken only on the same bits.
 #[test]
 fn the_gap_factors_are_gap_noise_to_the_bit() {
     for revert in reversions() {
-        let cfg = cfg_with(revert.clone(), true, true);
+        let cfg = q_cfg_with(revert.clone(), true, true);
         let mut f = GapFactors::default();
         let gaps = [1.0, 1.0, 0.7, 0.7, 1.0, 1e-9, 1e4, 1e4, -0.0, 0.0];
         for &d in &gaps {
@@ -98,7 +105,7 @@ fn the_gap_factors_are_gap_noise_to_the_bit() {
             for (i, g) in got.iter().enumerate() {
                 assert_eq!(
                     g.to_bits(),
-                    cfg.gap_noise(i, d).to_bits(),
+                    cfg.ou_factor(i, d).to_bits(),
                     "{revert:?} d={d} slot {i}"
                 );
             }
@@ -118,7 +125,7 @@ fn a_regular_clock_takes_the_kept_gap_factors_and_moves_no_bit() {
         for regular in [true, false] {
             let n = 300;
             let rows = stream(n, regular, 5);
-            let mut kept = Kalman::new(cfg_with(revert.clone(), true, true)).unwrap();
+            let mut kept = Kalman::new(q_cfg_with(revert.clone(), true, true)).unwrap();
             let mut fresh = kept.clone();
             for (i, (x, y, d)) in rows.iter().enumerate() {
                 fresh.gap_factors = GapFactors::default();
@@ -144,13 +151,13 @@ fn a_regular_clock_takes_the_kept_gap_factors_and_moves_no_bit() {
     }
 }
 
-/// A gap that spans rows that observed nothing is charged whole on the
-/// row that observes: its own bits, a miss, and the same numbers as a
-/// filter that kept nothing.
+/// Rows that observe nothing still age by their clock step: on a regular
+/// clock the cache hits across nulls as across observed rows, and matches a
+/// filter that kept nothing to the bit.
 #[test]
 fn a_gap_across_unobserved_rows_misses_and_stays_exact() {
     let rows = stream(200, true, 9);
-    let mut kept = Kalman::new(cfg_with(vec![30.0], true, true)).unwrap();
+    let mut kept = Kalman::new(q_cfg_with(vec![30.0], true, true)).unwrap();
     let mut fresh = kept.clone();
     for (i, (x, y, d)) in rows.iter().enumerate() {
         let y = (i % 5 != 3 && i % 5 != 4).then_some(*y);
@@ -159,9 +166,7 @@ fn a_gap_across_unobserved_rows_misses_and_stays_exact() {
         fresh.step(x, &[y], *d, 1.0);
         assert_eq!(bits(&kept), bits(&fresh), "row {i}");
     }
-    // Per five rows: gaps of 1, 1, 3 (after two nulls); each change of gap
-    // is a miss, so hits are the rows whose gap repeats the last one's.
-    assert!(kept.gap_factors.hits > 0 && kept.gap_factors.hits < 200);
+    assert_eq!(kept.gap_factors.hits, 198);
 }
 
 /// A restored filter starts with nothing kept (the cache is not state),
@@ -170,7 +175,7 @@ fn a_gap_across_unobserved_rows_misses_and_stays_exact() {
 #[test]
 fn a_restored_filter_starts_with_no_gap_factors() {
     let rows = stream(160, true, 13);
-    let mut m1 = Kalman::new(cfg_with(vec![30.0], true, true)).unwrap();
+    let mut m1 = Kalman::new(q_cfg_with(vec![30.0], true, true)).unwrap();
     for (x, y, d) in &rows[..80] {
         m1.step(x, &[Some(*y)], *d, 1.0);
     }

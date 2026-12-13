@@ -334,7 +334,7 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
         ("kalman", &["model", "Kalman", "anchor_lo"]),
         ("kalman", &["model", "Kalman", "anchor_scale"]),
         ("kalman", &["model", "Kalman", "basis"]),
-        ("kalman_gap", &["model", "Kalman", "elapsed"]),
+        ("kalman_gap", &["model", "Kalman", "moments_gap"]),
         ("sgd_huber", &["model", "Sgd", "sig2"]),
         ("sgd_huber", &["model", "Sgd", "wsig"]),
         ("sgd_eps", &["model", "Sgd", "spread"]),

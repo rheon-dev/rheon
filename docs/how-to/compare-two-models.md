@@ -117,8 +117,8 @@ print(f"Giacomini-White: gw {gw['gw']:.1f} on {gw['df']} degrees of freedom, p_v
 ```
 
 ```text
-Diebold-Mariano: dm 4.29, p_value 0.000
-Giacomini-White: gw 18.7 on 2 degrees of freedom, p_value 0.00009
+Diebold-Mariano: dm 4.23, p_value 0.000
+Giacomini-White: gw 18.3 on 2 degrees of freedom, p_value 0.00011
 ```
 
 Both tests favor `kalman`. The 2 degrees of freedom come from the constant plus the lagged differential: once the slope flips, `kalman`'s advantage on one row strongly predicts its advantage on the next.
@@ -201,14 +201,14 @@ print(f"still, default min_weight: ridge closer at the 5% level from t = {first:
 ```
 
 ```text
-moves: kalman closer at the 5% level from t = 15310
+moves: kalman closer at the 5% level from t = 13039
 moves: ridge closer at the 5% level on no row
 still: kalman closer at the 5% level on no row
-still: ridge closer at the 5% level from t = 14248
-still, default min_weight: ridge closer at the 5% level from t = 14999; its log_e_b_y at t = 100: -0.72
+still: ridge closer at the 5% level from t = 14221
+still, default min_weight: ridge closer at the 5% level from t = 14238; its log_e_b_y at t = 100: -0.72
 ```
 
-With `min_weight=50.0`, `seqtest` selects `kalman` on `moves` and `ridge` on `still` with zero wrong crossings. Without a shared warm-up gate, the bets start during `kalman`'s early warm-up. There `ridge`'s evidence on `still` climbs to `2.67` at `t = 26`, close to `ln 20 = 3.00`, then drops to `-0.72` by `t = 100`, and it reaches the 5% level only at `t = 14999`.
+With `min_weight=50.0`, `seqtest` selects `kalman` on `moves` and `ridge` on `still` with zero wrong crossings. Without a shared warm-up gate, the bets start during `kalman`'s early warm-up. There `ridge`'s evidence on `still` climbs to `2.67` at `t = 26`, close to `ln 20 = 3.00`, then drops to `-0.72` by `t = 100`, and it reaches the 5% level only at `t = 14238`.
 
 If both specs' outputs already sit in a frame, `rp.eval.seqtest(out, a=, b=)` computes the exact same betting evidence directly in Polars.
 

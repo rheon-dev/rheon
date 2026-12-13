@@ -389,22 +389,24 @@ def _last_coef(bank: rp.ModelBank) -> np.ndarray:
 
 
 @pytest.mark.parametrize("standardize", [True, False])
-def test_coef_half_life_is_q_spelled_against_a_fixed_noise(standardize):
-    """With ``obs_var=v`` the covariance is absolute, and ``coef_half_life
-    = h`` adds ``v (ln 2 D / h)^2`` a row: the ``q`` of ``v (ln 2 / h)^2`` on
-    every slot, at weights of 1. The two spellings are one filter, to the
-    bit. A half-life is matched at the stream's own weight scale, the drift
-    over the EW mean weight, and ``q`` is absolute, so under a weight column
-    whose mean is not 1 they part. With the noise learned they are not one
-    either: ``q`` is then measured against the noise estimate, which the
-    half-life never reads (0.12 apart here, measured 2026-10-26)."""
+def test_coef_half_life_is_scale_free_discounting_and_distinct_from_q(standardize):
+    """Under ``coef_half_life = h`` the prior variance is multiplied by
+    ``2^(D / h)`` (capped at ``p0``) in units of ``obs_var``: scaling
+    ``obs_var`` scales ``P`` and ``R`` together and leaves predictions
+    unchanged to rounding. Explicit ``q`` is an absolute variance per clock
+    unit (``q * D``), so scaling ``obs_var`` changes the signal-to-noise
+    ratio and moves predictions, and ``coef_half_life`` vs ``q`` part."""
     df = _relations_frame()
     unit = df.with_columns(pl.when(pl.col("w") > 0.0).then(1.0).otherwise(0.0).alias("w"))
     h, v = 100.0, 2.0
-    by_h, _ = _run(unit, coef_half_life=h, obs_var=v, standardize=standardize)
+    by_h_1, _ = _run(unit, coef_half_life=h, obs_var=1.0, standardize=standardize)
+    by_h_v, _ = _run(unit, coef_half_life=h, obs_var=v, standardize=standardize)
+    assert by_h_1["pred_y"].is_not_null().sum() > 1900
+    a = by_h_1["pred_y"].to_numpy().astype(float)
+    b = by_h_v["pred_y"].to_numpy().astype(float)
+    np.testing.assert_allclose(a, b, rtol=1e-12, atol=1e-12, equal_nan=True)
     by_q, _ = _run(unit, q=[v * (math.log(2) / h) ** 2] * 4, obs_var=v, standardize=standardize)
-    assert by_h["pred_y"].is_not_null().sum() > 1900
-    assert by_h.equals(by_q, null_equal=True)
+    assert not by_h_v["pred_y"].equals(by_q["pred_y"])
     weighted_h, _ = _run(df, coef_half_life=h, obs_var=v, standardize=standardize)
     weighted_q, _ = _run(df, q=[v * (math.log(2) / h) ** 2] * 4, obs_var=v, standardize=standardize)
     assert not weighted_h["pred_y"].equals(weighted_q["pred_y"])

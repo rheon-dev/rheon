@@ -833,6 +833,27 @@ for _name in FTRL_AGED:
         "the intercept from `l1`/`l2`, and defaults to `standardize=True` and `l2=0`",
     )
 
+#: Rule 5's exception NN (the user's grant of 2026-12-12 for the review's
+#: fixes; review 2026-12-11, TS-01 / RUN-10): `kalman` switches `coef_half_life`
+#: to multiplicative discounting (`P^- = F P F`, capped at `p0`), explicit `q`
+#: to linear variance per unit of clock (`q * D`) with exact OU reversion
+#: variance, and clock-only ageing (retiring `elapsed`). Every released file
+#: loads cleanly, re-saves without `elapsed`, and continues with `weight_sum`
+#: and `withheld_reason` to the bit while `kalman` predictions, coefficients,
+#: standard errors, derived diagnostics, and `seqtest` (which reads `kalman`'s
+#: predictions) move under the new transition law.
+KALMAN_DISCOUNT: dict[str, str] = {
+    name: "2.1.0"
+    for name, builder, _, reads in probe.WORKLOAD
+    if builder == "kalman" or "kalman" in reads
+}
+for _name in KALMAN_DISCOUNT:
+    DECLARED[(_name, "2.1.0")] = (
+        "the next release, Changed: `kalman` uses discount-factor ageing for "
+        "`coef_half_life`, linear `q * D` with exact OU reversion for explicit `q`, "
+        "and clock-only ageing across null targets"
+    )
+
 #: Rule 5's sixty-fifth exception (the user's grant of 2026-12-12 for the review's
 #: fixes): a spec of `HORIZON_PINNED`'s shape but with `emit_calibration`,
 #: which read the embargo as a horizon on the clock from 2.1.0 on. 2.1.0's
@@ -1727,6 +1748,7 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
         "restarted_readers": 0,
         "penalized": 0,
         "ftrl_aged": 0,
+        "kalman_discount": 0,
     }
     for name in names:
         specs = [built[r] for r in work[name]] + [built[name]]
@@ -1771,6 +1793,7 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
         restart = _version(version) <= _version(RESTARTED_LEVEL.get(name, "0.0.0"))
         kish = _version(version) <= _version(KISH_FROM_LOAD.get(name, "0.0.0"))
         ftrl_aged = _version(version) <= _version(FTRL_AGED.get(name, "0.0.0"))
+        kalman_discount = _version(version) <= _version(KALMAN_DISCOUNT.get(name, "0.0.0"))
         own_rows: dict[str, pl.DataFrame] | None = None
         for table in sorted(p.name.split(".")[-2] for p in out.glob(f"{name}.*.parquet")):
             want = pl.read_parquet(out / f"{name}.{table}.parquet")
@@ -1786,6 +1809,14 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
                 used["ftrl_aged"] += 1
                 if table == "rows" and name in PIT_SEEDED and not _read_at_the_row(name, version):
                     used["pit"] += 1
+                    mine, want, wrong[f"{name}.rows' breaks"] = _pit_seeded(mine, want)
+                wrong[f"{name}.{table}"] = _under_the_prior(mine, want)
+                continue
+            if kalman_discount:
+                used["kalman_discount"] += 1
+                if table == "rows" and name in PIT_SEEDED:
+                    if not _read_at_the_row(name, version):
+                        used["pit"] += 1
                     mine, want, wrong[f"{name}.rows' breaks"] = _pit_seeded(mine, want)
                 wrong[f"{name}.{table}"] = _under_the_prior(mine, want)
                 continue
@@ -1988,9 +2019,18 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
     assert used["pit"] == len(pit), used
     ftrl_specs = [n for n in names if _version(version) <= _version(FTRL_AGED.get(n, "0.0.0"))]
     assert bool(used["ftrl_aged"]) == bool(ftrl_specs), used
+    kalman_specs = [
+        n for n in names if _version(version) <= _version(KALMAN_DISCOUNT.get(n, "0.0.0"))
+    ]
+    assert bool(used["kalman_discount"]) == bool(kalman_specs), used
     kept = [n for n in names if n in _restarts(version)]
     assert used["restarted_readers"] == len(kept), used
-    reread = [n for n in names if _read_at_the_row(n, version)]
+    reread = [
+        n
+        for n in names
+        if _read_at_the_row(n, version)
+        and not (_version(version) <= _version(KALMAN_DISCOUNT.get(n, "0.0.0")))
+    ]
     assert used["row_weight"] == len(reread), used
     wrong = {k: v for k, v in wrong.items() if v}
     assert not wrong, "\n".join(f"{k}: {line}" for k, v in sorted(wrong.items()) for line in v)

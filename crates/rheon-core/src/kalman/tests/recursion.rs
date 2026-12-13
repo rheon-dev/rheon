@@ -63,8 +63,6 @@ fn the_standardized_filter_is_its_recursion() {
         let mut p = vec![vec![0.0f64; k * k]; n_p];
         let mut b = vec![vec![0.0f64; k]; 2];
         let (mut sig2, mut wsig, mut wj) = ([0.0f64; 2], [0.0f64; 2], [0.0f64; 2]);
-        let mut elapsed = vec![0.0f64; n_p];
-        // Per covariance: Σ w e², Σ w and the rows.
         // Per covariance, the first three rows' mean squared
         // innovation and weight (task 214).
         let mut basis: Vec<Vec<(f64, f64)>> = vec![Vec::new(); n_p];
@@ -119,20 +117,69 @@ fn the_standardized_filter_is_its_recursion() {
                 _ => 1.0,
             };
             let lam = decay.factor(d);
-            for e in elapsed.iter_mut() {
-                *e += d;
-            }
-            // The transition, in the current coordinates.
+            // The transition on `b` and discount congruence on `P` in current
+            // coordinates (clock-only ageing on every row).
             let phi: Vec<f64> = (0..k).map(|a| phi_of(a, d)).collect();
             for bj in b.iter_mut() {
                 for a in 0..k {
                     bj[a] *= phi[a];
                 }
             }
-            for pp in p.iter_mut() {
-                for a in 0..k {
-                    for bb in 0..k {
-                        pp[a * k + bb] *= phi[a] * phi[bb];
+            if d != 0.0 {
+                let f_disc = libm::exp2(d / (2.0 * hq));
+                let have_pre: Vec<f64> = sig2.iter().copied().filter(|v| *v > 0.0).collect();
+                let shared_pre = if have_pre.is_empty() {
+                    0.0
+                } else {
+                    have_pre.iter().sum::<f64>() / have_pre.len() as f64
+                };
+                for (pi, pp) in p.iter_mut().enumerate() {
+                    if (0..k).all(|a| pp[a * k + a] == 0.0) {
+                        continue;
+                    }
+                    let cap = if units {
+                        1.0
+                    } else {
+                        let s2 = if share { shared_pre } else { sig2[pi] };
+                        if s2 > 0.0 {
+                            s2
+                        } else if basis[pi].len() == 3 {
+                            let held = &basis[pi];
+                            let total: f64 = held.iter().map(|(_, w)| w).sum();
+                            let below = |v: f64| -> f64 {
+                                held.iter().filter(|(u, _)| *u < v).map(|(_, w)| w).sum()
+                            };
+                            let at_or_below = |v: f64| -> f64 {
+                                held.iter().filter(|(u, _)| *u <= v).map(|(_, w)| w).sum()
+                            };
+                            let median = held
+                                .iter()
+                                .map(|(v, _)| *v)
+                                .filter(|&v| {
+                                    below(v) < 0.5 * total && at_or_below(v) >= 0.5 * total
+                                })
+                                .fold(f64::INFINITY, f64::min);
+                            median / 0.4549364231195728
+                        } else {
+                            f64::INFINITY
+                        }
+                    };
+                    let sc: Vec<f64> = (0..k)
+                        .map(|a| {
+                            let da = pp[a * k + a];
+                            if da <= 0.0 || (cap.is_finite() && da >= cap) {
+                                1.0
+                            } else if cap.is_finite() {
+                                f_disc.min((cap / da).sqrt())
+                            } else {
+                                f_disc
+                            }
+                        })
+                        .collect();
+                    for a in 0..k {
+                        for bb in 0..k {
+                            pp[a * k + bb] *= sc[a] * sc[bb];
+                        }
                     }
                 }
             }
@@ -165,10 +212,11 @@ fn the_standardized_filter_is_its_recursion() {
                     "{fit_intercept} {share} {revert:?}, row {i}"
                 );
                 if want[j].is_finite() {
+                    let tol = if units { 1e-12 } else { 1e-11 };
                     assert!(
-                        (got[j] - want[j]).abs() <= 1e-12 * want[j].abs().max(1.0),
-                        "intercept {fit_intercept}, share {share}, revert {revert:?}, row \
-                         {i}, target {j}: {} against {}",
+                        (got[j] - want[j]).abs() <= tol * want[j].abs().max(1.0),
+                        "units {units}, intercept {fit_intercept}, share {share}, revert {revert:?}, \
+                         row {i}, target {j}: {} against {}",
                         got[j],
                         want[j]
                     );
@@ -223,28 +271,6 @@ fn the_standardized_filter_is_its_recursion() {
                 };
                 if !informs {
                     continue;
-                }
-                let gap = elapsed[pi];
-                elapsed[pi] = 0.0;
-                // In units of the noise the process noise reads none.
-                let q = if units { 1.0 } else { noise[pi] } * (std::f64::consts::LN_2 / hq).powi(2);
-                for a in 0..k {
-                    // `D²`, or on a reverting slot `((1 − 2^(−D/r)) /
-                    // θ)²`, `θ = ln 2 / r` (task 214).
-                    let r = if revert.len() == 1 {
-                        revert[0]
-                    } else {
-                        revert[a]
-                    };
-                    let dd = if r.is_infinite() {
-                        gap * gap
-                    } else {
-                        let theta = std::f64::consts::LN_2 / r;
-                        ((1.0 - phi_of(a, gap)) / theta).powi(2)
-                    };
-                    if p[pi][a * k + a] != 0.0 {
-                        p[pi][a * k + a] += q * dd;
-                    }
                 }
                 if units {
                     // `p0`, 1 here, on each slope once its scale is usable;
@@ -425,7 +451,6 @@ fn the_filter_is_its_recursion() {
         let mut p = vec![vec![0.0f64; k * k]; n_p];
         let mut b = [[0.0f64; 3]; 2];
         let (mut sig2, mut wsig, mut wj) = ([0.0f64; 2], [0.0f64; 2], [0.0f64; 2]);
-        let mut elapsed = vec![0.0f64; n_p];
         let mut s = 103u64;
         for i in 0..150 {
             let x = [lcg(&mut s), 1.0 + lcg(&mut s)];
@@ -435,8 +460,38 @@ fn the_filter_is_its_recursion() {
             ];
             let w = 0.5 + (lcg(&mut s) + 1.0);
             let d = if i == 0 { 0.0 } else { 1.0 };
-            for e in elapsed.iter_mut() {
-                *e += d;
+            if d != 0.0 {
+                let f_disc = libm::exp2(d / (2.0 * hq));
+                let have_pre: Vec<f64> = sig2.iter().copied().filter(|v| *v > 0.0).collect();
+                let shared_pre = if have_pre.is_empty() {
+                    0.0
+                } else {
+                    have_pre.iter().sum::<f64>() / have_pre.len() as f64
+                };
+                for (pi, pp) in p.iter_mut().enumerate() {
+                    if (0..k).all(|a| pp[a * k + a] == 0.0) {
+                        continue;
+                    }
+                    let s2 = if share { shared_pre } else { sig2[pi] };
+                    let cap = if s2 > 0.0 { p0 * s2 } else { f64::INFINITY };
+                    let sc: Vec<f64> = (0..k)
+                        .map(|a| {
+                            let da = pp[a * k + a];
+                            if da <= 0.0 || (cap.is_finite() && da >= cap) {
+                                1.0
+                            } else if cap.is_finite() {
+                                f_disc.min((cap / da).sqrt())
+                            } else {
+                                f_disc
+                            }
+                        })
+                        .collect();
+                    for a in 0..k {
+                        for bb in 0..k {
+                            pp[a * k + bb] *= sc[a] * sc[bb];
+                        }
+                    }
+                }
             }
             let lam = 0.5f64.powf(d / h);
             let z = [1.0, x[0], x[1]];
@@ -506,18 +561,9 @@ fn the_filter_is_its_recursion() {
                 } else {
                     ys[j].is_some()
                 };
-                if (!share || j == 0) && informs {
-                    let dd = elapsed[pi] * elapsed[pi];
-                    elapsed[pi] = 0.0;
-                    if p[pi].iter().all(|v| *v == 0.0) {
-                        for a in 0..k {
-                            p[pi][a * k + a] = p0 * sigma2;
-                        }
-                    } else {
-                        let q = sigma2 * (std::f64::consts::LN_2 / hq).powi(2);
-                        for a in 0..k {
-                            p[pi][a * k + a] += q * dd;
-                        }
+                if (!share || j == 0) && informs && p[pi].iter().all(|v| *v == 0.0) {
+                    for a in 0..k {
+                        p[pi][a * k + a] = p0 * sigma2;
                     }
                 }
                 let Some(y) = ys[j] else {

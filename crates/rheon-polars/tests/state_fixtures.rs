@@ -5068,6 +5068,8 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 factor_restarted::tier_a(&kind, &again, current, f, &what);
             } else if extra::ftrl_sgd_defaults::kept_bytes(schema, f.name) {
                 extra::ftrl_sgd_defaults::tier_a(&kind, &again, current, f, &what);
+            } else if extra::kalman_discount::kept_bytes(schema, f.name) {
+                extra::kalman_discount::tier_a(&kind, &again, current, f, &what);
             } else if hac_review::kept(schema, f.name) {
                 hac_review::tier_a(&kind, &again, current, f, &what);
             } else if glm_first_rows::kept(schema, f.name) {
@@ -5148,6 +5150,9 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                     &centred[..]
                 } else if extra::ftrl_sgd_defaults::kept_ftrl(schema, f.name) {
                     centred = [CONTINUES_WITHIN, extra::ftrl_sgd_defaults::WITHIN].concat();
+                    &centred[..]
+                } else if extra::kalman_discount::kept_kalman(schema, f.name) {
+                    centred = [CONTINUES_WITHIN, extra::kalman_discount::WITHIN].concat();
                     &centred[..]
                 } else {
                     CONTINUES_WITHIN

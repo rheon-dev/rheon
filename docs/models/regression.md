@@ -332,23 +332,25 @@ Use `kalman` when individual coefficients drift at their own speeds—faster tha
 
 Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.kalman), and output fields in [OUTPUTS.md](../OUTPUTS.md#kalman). Shared spec settings live in [What every spec takes](../MODELS.md#what-every-spec-takes). Here `half_life` decays the observation-noise estimate and feature standardization, while `coef_half_life` governs how quickly each coefficient can drift.
 
-**Multi-horizon predictions (`forecast_spans`).** Setting `forecast_spans` emits predictions at each clock horizon `Δ` ahead of the current row, holding the current row's features fixed with no intervening observations. `forecast_<h>_<t>` gives the expected prediction, `forecast_sum_<h>_<t>` gives its integral over `[0, Δ]`, and `forecast_var_<h>_<t>` gives its variance after propagating the posterior covariance across `Δ` plus elapsed drift since the previous observation. At `Δ = 0`, `forecast_<h>_<t>` equals `pred_<t>`. Under a plain random walk, predictions stay flat with `Δ` while variance grows. With `revert_half_life`, predictions decay toward zero while variance widens. Against `filterpy` on identical unstandardized rows with known observation noise, all three fields match to `1.4e-15`.
+**Multi-horizon predictions (`forecast_spans`).** Setting `forecast_spans` emits predictions at each clock horizon `Δ` ahead of the current row, holding the current row's features fixed with no intervening observations. `forecast_<h>_<t>` gives the expected prediction, `forecast_sum_<h>_<t>` gives its integral over `[0, Δ]`, and `forecast_var_<h>_<t>` gives its variance after propagating the posterior covariance across `Δ`. At `Δ = 0`, `forecast_<h>_<t>` equals `pred_<t>`. Under a plain random walk, predictions stay flat with `Δ` while variance grows (under `coef_half_life`, up to the prior cap `p0`). With `revert_half_life`, predictions decay toward zero while variance widens. Against `filterpy` on identical unstandardized rows with known observation noise, all three fields match to `1.4e-15`.
 
 #### The update
 
-For each target `j`, `β_j` holds the coefficients and `R_j·P_j` their posterior covariance. `P_j` is stored in units of the observation noise `R_j` (or fixed `obs_var` when supplied). `R_j` tracks the exponentially weighted mean of each row's normalized squared innovation (`e² / v`, counting one per row) so the predictive variance `R_j·v` stays calibrated across varying leverage and row weights. Let `z̃` denote `z` standardized by prior running means `m` and standard deviations `s`, i.e., `[1, (x − m)/s]` (or `x/r` using root mean square `r` without an intercept), or raw `z` under `standardize=False`. Let `d` be the capped clock step (at `gap_cap`), `κ_i` be coefficient `i`'s `revert_half_life`, and `Q` be the process noise in `P_j`'s units—`(ln 2/h_i)²` from `coef_half_life` `h_i`, or `q_i/R_j` from `q`:
+For each target `j`, `β_j` holds the coefficients and `R_j·P_j` their posterior covariance. `P_j` is stored in units of the observation noise `R_j` (or fixed `obs_var` when supplied). `R_j` tracks the exponentially weighted mean of each row's normalized squared innovation (`e² / v`, counting one per row) so the predictive variance `R_j·v` stays calibrated across varying leverage and row weights. Let `z̃` denote `z` standardized by prior running means `m` and standard deviations `s`, i.e., `[1, (x − m)/s]` (or `x/r` using root mean square `r` without an intercept), or raw `z` under `standardize=False`. Let `d` be the row's capped clock step (at `gap_cap`), `κ_i` be coefficient `i`'s `revert_half_life`, `φ_i = 2^(−1 / κ_i)` (`1` when `κ_i = ∞`), and `Φ = diag(φ_i^d)`.
+
+State ageing runs on every row by `d` alone — observed and null-target rows age `β_j` and `P_j` identically — before the observation update:
 
 $$
 \begin{aligned}
-\beta_j &\leftarrow \Phi \beta_j, & P_j &\leftarrow \Phi P_j \Phi, & \Phi &= \operatorname{diag}\!\bigl(2^{-d / \kappa_i}\bigr) && \text{(reversion, every row)} \\
-D_j &\leftarrow D_j + d &&&&&& \text{(clock since } y_j \text{ last observed)} \\
-P_j &\leftarrow P_j + Q D_j^2, & D_j &\leftarrow 0 &&&& \text{(drift, when } y_j \text{ observed)} \\
-v &= \tilde{z}^\top P_j \tilde{z} + \frac{1}{w}, & K &= \frac{P_j \tilde{z}}{v} &&&& \text{(innovation variance and gain)} \\
-\beta_j &\leftarrow \beta_j + K(y_j - \tilde{z}^\top \beta_j), & P_j &\leftarrow P_j - K \tilde{z}^\top P_j
+\beta_j &\leftarrow \Phi \beta_j && \text{(reversion, every row)} \\
+P_j &\leftarrow S P_j S, \quad S_{ii} = \begin{cases} \min\!\bigl(2^{d / (2 h_i)},\, \sqrt{p_0 / P_{j,ii}}\bigr) & h_i < \infty,\; P_{j,ii} < p_0 \\ 1 & h_i < \infty,\; P_{j,ii} \ge p_0 \\ \varphi_i^d & h_i = \infty \end{cases} && \text{(discount form, } \texttt{coef\_half\_life}\text{)} \\
+P_j &\leftarrow \Phi P_j \Phi + Q \odot \operatorname{ou}(d), \quad \operatorname{ou}_i(d) = \begin{cases} d & \kappa_i = \infty \\ \dfrac{1 - \varphi_i^{2d}}{1 - \varphi_i^2} & \kappa_i < \infty \end{cases} && \text{(explicit } \texttt{q}\text{, with } Q_i = q_i / R_j\text{)} \\
+v &= \tilde{z}^\top P_j \tilde{z} + \frac{1}{w}, \qquad K = \frac{P_j \tilde{z}}{v} && \text{(innovation variance and gain)} \\
+\beta_j &\leftarrow \beta_j + K(y_j - \tilde{z}^\top \beta_j), \qquad P_j &\leftarrow P_j - K \tilde{z}^\top P_j
 \end{aligned}
 $$
 
-A row's weight `w` scales observation precision so its observation variance is `R_j / w`. For a reverting coefficient across gap `D`, drift uses `Q_i·g_i(D)²` in place of `Q_i·D²`, where `g_i(D) = (1 − 2^(−D/κ_i))/θ_i` and `θ_i = ln 2/κ_i`. That matches `Q_i·D²` for short gaps and saturates at `Q_i/θ_i²`, keeping uncertainty bounded across long runs of null targets. See the docstring's update equation for the absolute-covariance form used when `obs_var` is fixed.
+A row's weight `w` scales observation precision so its observation variance is `R_j / w`. Under `coef_half_life`, congruence scaling `S P_j S` discounts prior information about coefficient `i` by `2^(−d / h_i)` over any gap `d`, matching exponentially weighted least squares and `rls(half_life=h)` across regular and irregular clocks. It preserves positive definiteness and caps each diagonal at `p0`, so a long silence stops at the prior without growing past it. Under explicit `q`, each non-reverting slot adds `q_i·d` per clock step `d`, while a reverting slot adds the exact Ornstein–Uhlenbeck variance `q_i·(1 − φ_i^(2d)) / (1 − φ_i²)`, which matches `q_i·d` as `κ_i → ∞` and is additive over any subdivision of a gap. See the docstring's update equation for the absolute-covariance form used when `obs_var` is fixed.
 
 The final covariance subtraction cancels two values of size `P_j` to form the smaller posterior, incurring rounding error around `u·p0` (where `u` is machine unit roundoff). At `p0 = 1e12`, standard covariance updates lose precision to the fourth decimal place. Setting `covariance_form = "square_root"` stores `P_j` as an upper-triangular factor `P_j = C Cᵀ` and updates `C` column by column via Carlson's algorithm (`f = Cᵀz̃`, `a_0 = 1/w`, `a_j = a_{j−1} + f_j²`):
 
@@ -372,7 +374,7 @@ Set `filter = "ekf"` (iterated extended Kalman filter) or `filter = "ukf"` (unsc
 
 Gaussian observations with the identity link are already linear, so `filter = "linear"` is exact and `"ekf"`/`"ukf"` refuse that combination.
 
-State transition `β⁻ = Φβ`, `P⁻ = ΦPΦ + Q·g(D)²` stays identical under nonlinear observations. `P` is kept on the absolute `η` scale with explicit `q` and per-slope prior `p0`. The intercept prior is diffuse: the first target observation `y` initializes `η = g(μ₀)` with variance `φ V(μ₀) / (w m²)`. Here `μ₀` equals `y` inside the link domain, or the Jeffreys posterior mean `1/(2w)` (for zero counts) or `(wy + ½)/(w + 1)` (for `0` or `1` binomial targets). `coef_half_life`, `share_p`, `forecast_spans`, and `covariance_form = "square_root"` are refused under nonlinear filters. Use `dispersion` to set the fixed scale `φ > 0` on non-Gaussian families (where `obs_var` is refused).
+State transition `β⁻ = Φβ`, `P⁻ = ΦPΦ + Q ⊙ ou(d)` stays identical under nonlinear observations, running on every row by the clock step `d` alone. `P` is kept on the absolute `η` scale with explicit `q` and per-slope prior `p0`. The intercept prior is diffuse: the first target observation `y` initializes `η = g(μ₀)` with variance `φ V(μ₀) / (w m²)`. Here `μ₀` equals `y` inside the link domain, or the Jeffreys posterior mean `1/(2w)` (for zero counts) or `(wy + ½)/(w + 1)` (for `0` or `1` binomial targets). `coef_half_life`, `share_p`, `forecast_spans`, and `covariance_form = "square_root"` are refused under nonlinear filters. Use `dispersion` to set the fixed scale `φ > 0` on non-Gaussian families (where `obs_var` is refused).
 
 - **EKF (`filter = "ekf"`):** Each row depends on `β` only through `η = z̃ᵀβ`, so the posterior mode lies along `P⁻z̃`. It minimizes `min_δ δ²/(2v) + w d(y, g⁻¹(η̃ + δ))/(2φ)` (`v = z̃ᵀP⁻z̃`, unit deviance `d`). Newton steps on observed curvature (falling back to Fisher scoring when non-positive) converge from `δ = 0` to machine precision via backtracking line search inside the link domain—yielding the iterated EKF posterior. Its first Fisher step matches plain EKF: `δ = v m (y − μ̃) / s`, `s = m² v + φ V(μ̃) / w`, `m = dμ/dη`. At the mode, `β ← β⁻ + (δ / v) P⁻z̃` and `P ← P⁻ − s K Kᵀ` with `K = (m / s) P⁻z̃` (`O(k²)` per row, `O(1)` per iteration). For `"log"` and `"logit"`, `η` clips to `±30`. Without iterating, a single linearized step sent mean-50 counts to `4.4e10` on the first prediction and pushed `"inverse"` links into `η ≤ 0`, halting learning permanently.
 - **UKF (`filter = "ukf"`):** Propagates sigma points through `g⁻¹(clip(·))` to compute predicted mean `ζ̄`, innovation variance `s`, and cross-covariance `C`. It then sets `β ← β⁻ + K(y − ζ̄)` and `P ← P⁻ − s K Kᵀ` (`K = C / s`). `ukf_noise = "expected"` (default) uses `φ Σ Wm_i V(ζ_i) / w`, while `"plugin"` uses `φ V(g⁻¹(η̃)) / w`.
@@ -443,8 +445,8 @@ for row in (1_999, 2_010, 2_050, 2_200):
 
 ```text
 row 1999: truth 1, kalman 1.00, ewridge 1.01
-row 2010: truth 3, kalman 1.56, ewridge 1.09
-row 2050: truth 3, kalman 2.76, ewridge 1.45
+row 2010: truth 3, kalman 1.52, ewridge 1.09
+row 2050: truth 3, kalman 2.72, ewridge 1.45
 row 2200: truth 3, kalman 3.04, ewridge 2.05
 ```
 

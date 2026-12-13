@@ -70,24 +70,23 @@ def kalman(
 
     ``coef_half_life``
         How fast a coefficient may drift, as a half-life in clock units, on
-        standardized features: an observation ``D`` clock units after the
-        target's last adds the process noise ``(ln 2 * D / h_i) ** 2`` times
-        the noise ``R_j``, with ``h_i`` the coefficient's half-life. The
-        half-life is the same whether rows come every unit or every
-        hundredth, and whether the target is seen on every row or one in ten
-        (*The drift* in Notes). It is each standardized direction's memory
-        with the others held still, and a direction of correlated features
-        is learned more slowly (*Correlated features* in Notes). A scalar,
-        or one value per coefficient with the intercept first where there is
-        one, each above 0.
+        standardized features: over clock step ``d``, the information held
+        about coefficient ``i`` is discounted by ``2 ** (-d / h_i)`` — that
+        is, ``P`` is inflated by congruence ``F P F`` with
+        ``F_ii = 2 ** (d / (2 * h_i))``, capped at the prior variance ``p0``
+        (scaling row and column ``i`` by ``min(1, sqrt(p0 / P_ii))`` so
+        ``P`` stays positive definite and stops at ``p0`` after a long
+        silence). The half-life is exact across irregular spacing, split
+        gaps, and runs of null targets, matching exponentially weighted
+        least squares and :func:`rls` on the same clock (*The drift* in
+        Notes). A scalar, or one value per coefficient with the intercept
+        first where there is one, each above 0.
         ``inf`` gives that coefficient no drift: the filter takes it as
         constant and goes on learning it from every row. Required unless
         ``q`` is
-        given, and refused beside it. Under ``standardize`` the drift is per
-        standard deviation of each feature as the moments stand: a slope's
-        random walk in the caller's units has a variance of
-        ``R_j * (ln 2 * D / h_i) ** 2 / s_i ** 2`` per observation, ``s_i``
-        the feature's standard deviation. The diagnostics' statistics read
+        given, and refused beside it. Under ``standardize`` the discount and
+        prior cap act in standardized coordinates (per standard deviation of
+        each feature). The diagnostics' statistics read
         the fit's memory as the shortest finite entry (the model's
         ``half_life`` where every entry is ``inf``), and their readiness
         waits for the longer of the longest finite entry and ``half_life``.
@@ -95,18 +94,23 @@ def kalman(
         reads the intercept's entry as the memory at which a level in the
         target is absorbed, and ``inf`` there leaves the CUSUM a plain sum.
     ``q``
-        The process noise given outright, ``q_i`` per coefficient, in place
-        of the derivation from ``coef_half_life``, added as ``q_i * D ** 2``
-        on each row that observes the target. One value per coefficient, the
+        The process noise given outright, ``q_i`` per coefficient per unit
+        of clock, in place of the discount form from ``coef_half_life``.
+        Over clock step ``d``, a random-walk coefficient adds ``q_i * d``
+        to its variance, and a reverting coefficient adds the exact
+        Ornstein-Uhlenbeck step variance
+        ``q_i * (1 - phi_i ** (2 * d)) / (1 - phi_i ** 2)`` with
+        ``phi_i = 2 ** (-1 / kappa_i)`` (additive over any split of a gap,
+        equal to ``q_i`` at ``d = 1``). One value per coefficient, the
         intercept first where there is one, each finite and at least 0.
         Exactly one of ``q`` and
         ``coef_half_life`` is given. Its units are a coefficient's squared
-        per clock unit squared. Under ``standardize`` a slope is in the
+        per clock unit. Under ``standardize`` a slope is in the
         target's units per standard deviation of its feature, so ``q_i`` is
-        in the target's squared units per clock unit squared. Without it, a
+        in the target's squared units per clock unit. Without it, a
         slope's ``q_i`` is in the target's units over the feature's, squared,
-        per clock unit squared. The intercept's is the target's squared
-        units per clock unit squared either way. ``q`` is measured against
+        per clock unit. The intercept's is the target's squared
+        units per clock unit either way. ``q`` is measured against
         the noise estimate, ``q_i / R_j``, which is how the estimate reaches
         the gain under ``q`` (*The noise* in Notes).
     ``obs_var``
@@ -537,31 +541,34 @@ def kalman(
 
     .. code-block:: text
 
-        b_j <- Phi b_j                     Phi = diag(2 ** (-d / kappa_i))  the reversion
-        P_j <- Phi P_j Phi                                                  every row
-        D_j <- D_j + d                     the clock since P_j's last observation
-        P_j <- P_j + Q * D_j ** 2, D_j <- 0                                 the drift, on a row
-                                                                            that observes y_j
+        b_j <- Phi b_j                     Phi = diag(2 ** (-d / kappa_i)), every row
+        P_j <- F P_j F                     F_ii = min(2 ** (d / (2 h_i)), sqrt(cap / P_ii))
+                                           under coef_half_life, every row
+        P_j <- Phi P_j Phi + Q * ou(d)     ou_i(d) = d or (1 - phi_i ** (2 d)) / (1 - phi_i ** 2)
+                                           under explicit q, every row
         v    = z' P_j z + 1 / w            the innovation's variance
         g    = P_j z / v                   the gain
         b_j <- b_j + g (y_j - z' b_j)
         P_j <- P_j - g z' P_j
 
     ``P_j`` is the coefficients' covariance in units of the observation
-    noise ``R_j``, so the covariance itself is ``R_j * P_j``. ``Q`` is the
-    process noise in the same units, ``(ln 2 / h_i) ** 2 / w_bar`` from
-    ``coef_half_life`` or ``q_i / R_j`` from ``q``, and the prior is
-    ``p0 / w_bar``, with ``w_bar`` the EW mean weight of the clock instants
-    the target was observed at, the rows of one instant summed (1 without a
-    weight column and with one row an instant), so weight ``k`` is the row
-    repeated ``k`` times at one instant. ``R_j`` is the noise of a
+    noise ``R_j``, so the covariance itself is ``R_j * P_j``. Under
+    ``coef_half_life``, ``F`` discounts each sized coefficient's information
+    by ``2 ** (-d / h_i)`` (taking ``Phi_ii`` on pinned slots where
+    ``h_i = inf``) and caps its variance at ``cap = p0 / w_bar`` (leaving
+    slots already at or above ``cap`` at factor 1), with ``w_bar`` the EW
+    mean weight of the clock instants the target was observed at, the rows
+    of one instant summed (1 without a weight column and with one row an
+    instant), so weight ``k`` is the row repeated ``k`` times at one
+    instant. Under ``q``, ``Q_i = q_i / R_j`` per clock unit (``q_i`` when
+    ``obs_var`` is fixed), and on a reverting slot ``phi_i = 2 ** (-1 / kappa_i)``
+    so ``ou_i(d) = (1 - phi_i ** (2 d)) / (1 - phi_i ** 2)`` (the exact
+    Ornstein-Uhlenbeck discretization, equal to 1 at ``d = 1`` and
+    approaching ``d`` as ``kappa_i -> inf``). ``R_j`` is the noise of a
     row of weight 1, the EW mean of ``(y_j - z' b_j) ** 2 / v`` over the
-    rows the target was predicted on, or ``obs_var``. Under ``obs_var`` the filter runs
-    on the covariance itself: ``P_j`` and ``Q`` are ``R_j`` times the above,
-    and ``v`` is ``z' P_j z + R_j / w``. A reverting coefficient's drift
-    over a gap ``D`` is ``Q_i * r_i(D) ** 2`` in place of ``Q_i * D ** 2``,
-    with ``r_i(D) = (1 - 2 ** (-D / kappa_i)) / theta_i`` and
-    ``theta_i = ln 2 / kappa_i``.
+    rows the target was predicted on, or ``obs_var``. Under ``obs_var`` the
+    filter runs on the covariance itself: ``P_j`` and ``cap`` are ``R_j``
+    times the above, and ``v`` is ``z' P_j z + R_j / w``.
 
     Under ``filter="ekf"`` or ``filter="ukf"`` the transition is the same
     linear step above, with ``P`` held on the absolute ``eta`` scale (prior
@@ -642,7 +649,7 @@ def kalman(
     .. code-block:: text
 
         row 1999: true slope 1, found 0.96
-        row 2010: true slope 3, found 1.55
+        row 2010: true slope 3, found 1.52
         row 2100: true slope 3, found 2.95
 
     .. rubric:: See also
@@ -694,9 +701,9 @@ def kalman(
 
     Under ``coef_half_life`` the noise is a scale, not a weight: the gain
     never reads the noise estimate. The model's noise is one constant per
-    target. The prior (``p0`` times it) and the drift
-    (``(ln 2 * D / h) ** 2`` times it) are multiples of it, so it cancels
-    from the gain. The estimate scales only ``se_coef``: ``error_inflation``
+    target. The prior (``p0`` times it) and the multiplicative discount
+    factor leave the ratio ``P_j / R_j`` independent of ``R_j``, so it
+    cancels from the gain. The estimate scales only ``se_coef``: ``error_inflation``
     and its gate read ``P`` in units of the noise, and wait only until the
     target has a residual variance. Under ``q`` the estimate
     reaches the gain only through ``q_i / R_j``. A filter with the estimate
@@ -716,28 +723,29 @@ def kalman(
     release that put the noise estimate inside the gain goes on as it was
     fitted, with the estimate in the gain.
 
-    **The drift.** The drift is charged once, on the row that next observes
-    the target, for the whole clock since the last one (``D_j``, or under
-    ``share_p`` since any target's row), because ``Q * D ** 2`` is not additive
-    over a split gap. Charged per row, a row inside a gap that does not
-    observe the target would shrink the gap's noise and move every later prediction, by 0.197 in the
-    target's units at ``coef_half_life = 20``. And a target seen on one row
-    in 10 would forget 3.6 times slower on the clock than one seen on every
-    row: 270 clock units against 75, measured at the same
-    ``coef_half_life``. The noise ``(ln 2 * D / h_i) ** 2`` matches the
-    steady-state gain of recursive least squares under a half-life ``h_i``
-    (:func:`rls`) to first order in ``D / h_i``: within 1% for observations
-    closer than half a half-life, and within 4% at one.
+    **The drift.** Ageing depends on the clock step ``d`` alone and runs on
+    every row — observed rows, null-target rows, and zero-weight rows alike
+    — so a gap split into smaller steps gives the exact same state as the
+    gap whole, and a run of null targets ages ``P`` identically to a clock
+    gap of the same length. Under ``coef_half_life = h`` the discount step
+    ``P <- F P F`` multiplies the information held about coefficient ``i``
+    by ``2 ** (-d / h_i)`` across any spacing ``d`` and caps variance at
+    ``p0`` so a long silence stops at the prior instead of growing
+    unboundedly. With a scalar ``coef_half_life = h``, ``standardize=False``
+    and a wide prior ``p0``, the filter matches exponentially weighted least
+    squares (and :func:`rls` at ``half_life = h``) to rounding on arbitrary
+    irregular clocks. Under explicit ``q``, ``q_i * d`` (or its exact
+    Ornstein-Uhlenbeck form when reverting) is likewise additive over any
+    split of a gap.
 
-    **Correlated features.** Under correlated features, a direction of the
-    design's correlation with eigenvalue ``lambda`` is learned with a memory
-    of about ``h / sqrt(lambda)`` (Ljung and Gunnarsson 1990), where
-    recursive least squares under a half-life forgets every direction at
-    ``h``. At a correlation of 0.9 and ``h = 50`` the memories measured 37.5
-    and 160.5 clock units, against 36.3 and 158.1 predicted. Under
-    ``coef_half_life`` the gain reads no noise estimate, so a step in the
-    truth is learned at that memory however much it inflates the residual
-    variance.
+    **Correlated features.** Because multiplicative discounting scales
+    ``P`` uniformly when all slots share one ``coef_half_life = h`` below
+    the ``p0`` cap, every direction of a correlated design forgets at the
+    same half-life ``h``, matching :func:`rls`. When different slots have
+    different half-lives or explicit ``q`` is used, directions forget at
+    rates set by their per-slot speeds. Under ``coef_half_life`` the gain
+    reads no noise estimate, so a step in the truth is learned at that
+    memory however much it inflates the residual variance.
 
     **The prior.** Without ``obs_var`` the intercept's prior is diffuse. The
     first row that observes the target fills the intercept with its whole
@@ -844,22 +852,24 @@ def kalman(
     more than 1024 of the anchor's scale) is not followed, and the state is
     read in the new coordinates.
 
-    **Reversion.** A reverting coefficient's drift ``Q_i * r_i(D) ** 2`` is
-    ``Q_i * D ** 2`` for a gap well under ``kappa_i``, and never more than
-    ``Q_i / theta_i ** 2``. At observations one clock unit apart it is short
-    of ``Q_i`` by about ``ln 2 / kappa_i`` of it. At observations ``D`` apart, a
-    reverting coefficient reaches the stationary prior variance
-    ``Q_i * r_i(D) ** 2 / (1 - phi_i ** 2)`` with
-    ``phi_i = 2 ** (-D / kappa_i)``, a stationary AR(1) instead of an
-    unbounded walk. The reversion runs on every row, a row that observes
-    nothing included, being the same over a gap however it is cut. A
-    prediction propagates the state by the same ``Phi`` over the row's clock
-    gap. :meth:`rheon.polars.ModelBank.predict` moves the coefficients by
-    ``Phi`` over the clock distance from the last learned row, capped by
-    ``gap_cap``. So however far past the data, a coefficient has shrunk by
-    ``2 ** (-gap_cap / kappa_i)`` at most, and the prediction is the
-    intercept alone only where ``gap_cap`` spans several of the slopes'
-    reversion half-lives and the intercept's is ``inf``.
+    **Reversion.** Under explicit ``q``, a reverting coefficient follows an
+    exact Ornstein-Uhlenbeck transition over clock step ``d``: its mean
+    shrinks by ``phi_i ** d`` (with ``phi_i = 2 ** (-1 / kappa_i)``) and its
+    variance adds ``Q_i * (1 - phi_i ** (2 * d)) / (1 - phi_i ** 2)``. That
+    equals ``Q_i`` on a unit clock step ``d = 1``, approaches ``Q_i * d`` as
+    ``kappa_i -> inf``, is exact under any split of a gap, and converges to
+    the stationary variance ``Q_i / (1 - phi_i ** 2)`` across long runs of
+    null targets or long gaps. Under ``coef_half_life``, the mean still
+    shrinks by ``phi_i ** d`` on every row while the discount step keeps
+    ``P`` bounded by the prior ``p0``. The reversion runs on every row, a
+    row that observes nothing included, being the same over a gap however
+    it is cut. A prediction propagates the state by the same ``Phi`` over
+    the row's clock gap. :meth:`rheon.polars.ModelBank.predict` moves the
+    coefficients by ``Phi`` over the clock distance from the last learned
+    row, capped by ``gap_cap``. So however far past the data, a coefficient
+    has shrunk by ``2 ** (-gap_cap / kappa_i)`` at most, and the prediction
+    is the intercept alone only where ``gap_cap`` spans several of the
+    slopes' reversion half-lives and the intercept's is ``inf``.
 
     **A shared P.** ``P``'s recursion reads neither the targets nor the
     noise, since it is held in units of the noise. Every target observed on

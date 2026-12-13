@@ -1814,6 +1814,8 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                     "{what}: saved, loaded, saved"
                 );
                 assert!(saved != current.bytes(), "{what}: now converts exactly");
+            } else if kalman_discount::kept(schema, f.name) {
+                kalman_discount::tier_a(&case, &named(&m.state()), &current.bytes(), &what);
             } else if schema == 72 && ROWS_COUNT_FROM_LOAD.contains(&f.name) {
                 let saved = named(&m.state());
                 let again = load(&case, &saved).unwrap_or_else(|e| panic!("{what}: {e}"));
@@ -1993,6 +1995,8 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
             let mut brier = brier::Kept::of(schema, f, &case, &what);
             let ftrl_moved = ftrl_aged::kept(schema, f.name);
             let mut ftrl_worst = 0.0f64;
+            let kalman_moved = kalman_discount::kept(schema, f.name);
+            let mut kalman_worst = 0.0f64;
             for (i, (row, want)) in f.rows().iter().zip(f.outs()).enumerate() {
                 if ftrl_moved {
                     let got = m.step(row);
@@ -2001,6 +2005,17 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                         &want,
                         tol,
                         &mut ftrl_worst,
+                        &format!("{what}, row {i} after the save"),
+                    );
+                    continue;
+                }
+                if kalman_moved {
+                    let got = m.step(row);
+                    kalman_discount::check_row(
+                        &got,
+                        &want,
+                        tol,
+                        &mut kalman_worst,
                         &format!("{what}, row {i} after the save"),
                     );
                     continue;
@@ -2174,6 +2189,12 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 assert!(
                     ftrl_worst > 0.0 && ftrl_worst <= 0.25,
                     "{what}: ftrl max relative move {ftrl_worst:.6e}"
+                );
+            }
+            if kalman_moved {
+                assert!(
+                    kalman_worst > 0.0 && kalman_worst <= 0.35,
+                    "{what}: kalman max relative move {kalman_worst:.6e}"
                 );
             }
             if let Some(b) = brier {
@@ -2669,6 +2690,8 @@ mod kish;
 use kish::{holds_observers, w2_seeded_bound, w2_seeded_rule};
 #[path = "state_fixtures_parts/ftrl_aged.rs"]
 mod ftrl_aged;
+#[path = "state_fixtures_parts/kalman_discount.rs"]
+mod kalman_discount;
 #[path = "state_fixtures_parts/smooth_span.rs"]
 mod smooth_span;
 
@@ -3380,8 +3403,10 @@ fn kalmans_noise_units_form_is_written_with_its_intercept_open() {
         open.len() == 2 && open.iter().all(|p| *p == 0.0),
         "{open:?}"
     );
-    let elapsed = at(&v, &["model", "Kalman", "elapsed"]).expect("elapsed");
-    assert!(held(elapsed) > 0, "the clock since an observation moved");
+    assert!(
+        at(&v, &["model", "Kalman", "elapsed"]).is_none(),
+        "elapsed is retired (clock-only ageing)"
+    );
     let mut m = load(&case_of(f), &f.bytes()).unwrap();
     for row in f.rows() {
         m.step(&row);
@@ -3575,10 +3600,10 @@ fn kalmans_square_root_is_written_as_its_factor() {
             "{}",
             f.name
         );
-        // The moments' gap (schema 72, rule 5's thirty-fifth exception):
-        // written in the case saved after rows with no target, the clock
-        // since the last row that moved the moments, 0; in no other.
-        let want = (f.name == "kalman_noise_units").then_some(0.0);
+        // The moments' gap (schema 72, updated at schema 74 once `elapsed` was
+        // retired): written only when nonzero (`kalman_gap`, saved after a
+        // zero-weight row with `d_clock = 1.0`), omitted when 0.
+        let want = (f.name == "kalman_gap").then_some(1.0);
         assert_eq!(gap.and_then(rmpv::Value::as_f64), want, "{}", f.name);
     }
 }

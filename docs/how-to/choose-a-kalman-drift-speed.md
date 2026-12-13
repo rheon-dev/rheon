@@ -66,13 +66,13 @@ print(f"chosen from earlier rows: mse {table.filter(kind='choice')['mse'].item()
 ```
 
 ```text
-     all_10: mse 1.0848, rank 6
-     all_30: mse 1.0195, rank 4
-    all_100: mse 1.0130, rank 3
-    all_300: mse 1.0590, rank 5
- x0_only_30: mse 0.9966, rank 1
-x0_only_100: mse 1.0062, rank 2
-chosen from earlier rows: mse 0.9966 (the noise alone: 1.00)
+     all_10: mse 1.0884, rank 6
+     all_30: mse 1.0199, rank 4
+    all_100: mse 1.0131, rank 3
+    all_300: mse 1.0589, rank 5
+ x0_only_30: mse 0.9968, rank 1
+x0_only_100: mse 1.0063, rank 2
+chosen from earlier rows: mse 0.9968 (the noise alone: 1.00)
 ```
 
 Allowing only `x0`'s slope to drift hits the `1.00` noise floor because adding drift to constant coefficients injects estimation noise. To search a single scalar speed shared across every coefficient, pass a builder with `param_grid` ([Choose a setting that takes no list](../CALIBRATION.md#choose-a-setting-that-takes-no-list)).
@@ -96,10 +96,10 @@ for spec, loglik, rank in table.filter(kind="candidate").select("spec", "loglik"
 ```
 
 ```text
-   x0_only_3: loglik -1.4632 a row, rank 3
-  x0_only_30: loglik -1.4173 a row, rank 1
- x0_only_300: loglik -1.4464 a row, rank 2
-x0_only_3000: loglik -1.6585 a row, rank 4
+   x0_only_3: loglik -1.4667 a row, rank 3
+  x0_only_30: loglik -1.4174 a row, rank 1
+ x0_only_300: loglik -1.4465 a row, rank 2
+x0_only_3000: loglik -1.6432 a row, rank 4
 ```
 
 Log-likelihood selects the same rank-1 speed (`30`) as squared error.
@@ -112,7 +112,7 @@ While the filter's `coef` uses only past rows up to each timestamp, historical a
 2. **Read `smoothed_coef` beside `smoothed_for_<t>`**, which gives the clock value of the smoothed row.
 3. **Call `bank.smoothed_tail(spec)` after the stream ends** to retrieve the final `L` observations still waiting in the smoother buffer.
 
-On an irregular clock, `smooth_span=D` counts the hindsight in clock units instead: each observation's coefficients given every row learned before the clock was `D` past it. The value is written on the first row of weight above 0 at least `D` later and read before that row, so its own target never reaches it. A row that ends a long gap closes several observations at once and a row in a dense stretch may close none, so the smoothed fields are lists on every row (`.list.last()` gives one a row). The ring holds the observations of the last `D`, a number the data decides, so it is held to `max_state_bytes` as the rows go in: a warning past half the cap, the call refused past it. One observation of a target with 3 coefficients takes about 345 bytes, so the default cap holds about 750 observations in a span. Where rows come at an even spacing, the correction a later row still brings shrinks about as `2 ** (-D / coef_half_life)`, so a span of a few half-lives keeps most of what a smoother can give. Where they do not, it shrinks faster. The filter charges a gap `g` the drift `q g²`, so one long gap cuts what every later row can bring back across it. The reach depends on how long the gaps are, not on `D` alone. A span of a few half-lives then keeps less than the rule says.
+On an irregular clock, `smooth_span=D` counts the hindsight in clock units instead: each observation's coefficients given every row learned before the clock was `D` past it. The value is written on the first row of weight above 0 at least `D` later and read before that row, so its own target never reaches it. A row that ends a long gap closes several observations at once and a row in a dense stretch may close none, so the smoothed fields are lists on every row (`.list.last()` gives one a row). The ring holds the observations of the last `D`, a number the data decides, so it is held to `max_state_bytes` as the rows go in: a warning past half the cap, the call refused past it. One observation of a target with 3 coefficients takes about 345 bytes, so the default cap holds about 750 observations in a span. Under `coef_half_life`, information across a gap `g` decays by `2 ** (-g / coef_half_life)` regardless of how clock steps split. A later row's correction across span `D` therefore shrinks roughly as `2 ** (-D / coef_half_life)` on regular and irregular clocks alike until silence hits `p0`, so a few half-lives keep most of the smoother's gain. Under explicit `q`, process variance grows linearly as `q · g` across a gap `g` (or along the exact Ornstein–Uhlenbeck variance when `revert_half_life` is finite), so reach also depends on elapsed clock time rather than how a gap is split.
 
 Compare filtered versus 50-step smoothed `x0` slopes on `drift.parquet` against the planted trajectory:
 
@@ -134,12 +134,12 @@ print(f"the last observations, which no later row smoothed: {bank.smoothed_tail(
 ```
 
 ```text
-filtered: mean |slope - truth| 0.1049
-smoothed: mean |slope - truth| 0.0797
+filtered: mean |slope - truth| 0.1051
+smoothed: mean |slope - truth| 0.0799
 the last observations, which no later row smoothed: 50 rows of smoothed_tail
 ```
 
-Incorporating 50 future observations cuts mean absolute slope error by nearly a quarter (`0.1049` to `0.0797`).
+Incorporating 50 future observations cuts mean absolute slope error by nearly a quarter (`0.1051` to `0.0799`).
 
 ## Forget a feature that is active only now and then
 
@@ -181,11 +181,11 @@ for name in ("walk", "revert"):
 ```
 
 ```text
-  walk: carried into a burst 1.93, at a burst's end 1.99 (planted 2)
-revert: carried into a burst 0.12, at a burst's end 1.90 (planted 2)
+  walk: carried into a burst 2.04, at a burst's end 2.00 (planted 2)
+revert: carried into a burst 0.65, at a burst's end 1.83 (planted 2)
 ```
 
-The random-walk filter drags the previous burst's slope (`1.93`) into the next burst, risking the wrong sign. Reversion resets it to `0.12` before each burst and still reaches `1.90` (just shy of the planted `2` from the steady pull toward zero).
+The random-walk filter drags the previous burst's slope (`2.04`) into the next burst, risking the wrong sign. Reversion pulls it back to `0.65` before each burst and still reaches `1.83` (just shy of the planted `2` from the steady pull toward zero).
 
 ## Let a prediction far past the data return to the target's level
 
@@ -221,15 +221,15 @@ for cap, bank in banks.items():
 ```
 
 ```text
-gap_cap     10: slope read 1.8423, 2^(-gap_cap/200) x 1.9073 = 1.8423; prediction at x = 1 2.856, intercept 1.012
-gap_cap   1000: slope read 0.0596, 2^(-gap_cap/200) x 1.9073 = 0.0596; prediction at x = 1 1.123, intercept 1.012
+gap_cap     10: slope read 1.7499, 2^(-gap_cap/200) x 1.8117 = 1.7499; prediction at x = 1 2.766, intercept 1.014
+gap_cap   1000: slope read 0.0566, 2^(-gap_cap/200) x 1.8117 = 0.0566; prediction at x = 1 1.120, intercept 1.014
 ```
 
-With `gap_cap=10`, the slope stays nearly unchanged (`1.8423`) even 1,000 units ahead. With `gap_cap=1000`, it decays to 3% (`0.0596`), pulling the prediction at `x = 1` back toward the intercept (`1.012`).
+With `gap_cap=10`, the slope stays nearly unchanged (`1.7499`) even 1,000 units ahead. With `gap_cap=1000`, it decays to 3% (`0.0566`), pulling the prediction at `x = 1` back toward the intercept (`1.014`).
 
 ## Set the process noise outright
 
-**Pass `q=` instead of `coef_half_life` to specify process-noise variance directly.** On every target observation separated by `D` clock units, each entry `q_i` adds `q_i·D²` to coefficient `i`'s variance. Its units are squared coefficient units per squared clock unit (under `standardize`, target units per feature standard deviation). Because the filter compares `q` against the estimated observation variance, this is the one setting where estimated noise affects Kalman gains.
+**Pass `q=` instead of `coef_half_life` to specify process-noise variance directly.** On every row separated by `D` clock units, each entry `q_i` adds `q_i·D` to coefficient `i`'s variance (or the exact Ornstein–Uhlenbeck variance `q_i·(1 − 2^(−2D/κ_i)) / (1 − 2^(−2/κ_i))` when `revert_half_life = κ_i` is finite). Its units are squared coefficient units per clock unit (under `standardize`, target units per feature standard deviation). Because the filter compares `q` against the estimated observation variance, this is the one setting where estimated noise affects Kalman gains.
 
 1. **Provide one finite non-negative value in `q` per coefficient, intercept leading.** Setting `0` holds a coefficient constant.
 2. **Omit `coef_half_life`.** `kalman` requires either `q` or `coef_half_life`, never both.
@@ -251,7 +251,7 @@ q_0.0004: mse 0.9962, rank 1
  q_0.004: mse 1.0131, rank 3
 ```
 
-The planted process variance (`0.0004`) ranks first. It closely matches `(ln 2 / 30)²` (`≈ 0.0005`), the normalized drift implied by `coef_half_life=30`.
+The planted process variance (`0.0004` per clock unit) ranks first, matching the scale-free discount filter at `coef_half_life=30` (`0.9968`) closely.
 
 ## Start the coefficients from a prior
 
@@ -286,12 +286,12 @@ for spec in specs:
 ```
 
 ```text
-      no_prior: mse 0.934 on the first 50, 0.971 after (noise 1)
-       trusted: mse 0.814 on the first 50, 0.971 after (noise 1)
-barely_trusted: mse 0.945 on the first 50, 0.971 after (noise 1)
+      no_prior: mse 0.942 on the first 50, 0.972 after (noise 1)
+       trusted: mse 0.810 on the first 50, 0.963 after (noise 1)
+barely_trusted: mse 0.951 on the first 50, 0.972 after (noise 1)
 ```
 
-The tight prior (`0.814`) cuts early error sharply over the first 50 rows, after which all three filters converge to `0.971` as data outweighs the prior.
+The tight prior (`0.810`) cuts early error sharply over the first 50 rows, after which all three filters settle near `0.97` as data outweighs the prior.
 
 ## Key parameters
 
@@ -299,8 +299,8 @@ Control per-coefficient drift, mean reversion, fixed-lag smoothing, priors, and 
 
 | parameter | default | effect |
 |---|---|---|
-| `coef_half_life` | `None` | Scalar or per-coefficient list (intercept first) of drift half-lives in clock units (`inf` freezes a coefficient). Mutually exclusive with `q`. |
-| `q` | `None` | Direct process-noise variance per coefficient (intercept first), adding `q_i·D²` over a step of `D` clock units. Mutually exclusive with `coef_half_life`. |
+| `coef_half_life` | `None` | Scalar or per-coefficient list (intercept first) of information half-lives in clock units (`inf` freezes a coefficient); scales covariance by `2^(D/h_i)` up to `p0`. Mutually exclusive with `q`. |
+| `q` | `None` | Direct process-noise variance per coefficient (intercept first), adding `q_i·D` over a step of `D` clock units (or the exact Ornstein–Uhlenbeck step variance under finite `revert_half_life`). Mutually exclusive with `coef_half_life`. |
 | `half_life` | required (or `lam`) | Decays observation-noise estimation and feature standardization rather than coefficient drift. |
 | `revert_half_life` | `inf` | Exponential reversion half-life pulling intermittent slopes toward zero between active rows (keep intercept at `inf` for non-zero targets). |
 | `smooth_lag` | `None` | Fixed-lag Rauch-Tung-Striebel smoother look-ahead count `L` emitting `smoothed_coef` and `smoothed_for_<t>` without altering online predictions. |

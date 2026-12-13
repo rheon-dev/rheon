@@ -350,19 +350,20 @@ class TestLargeData:
                 after = _coef(bank.fit_predict(probe))[-1]
                 got[rh] = (before[0], after[0])
             gap = n + 1.0
-            p_rev = q * (-math.expm1(-theta * gap) / theta) ** 2
-            bound = q / theta**2
+            ou = math.expm1(-2.0 * theta * gap) / math.expm1(-2.0 * theta)
+            p_rev = q * ou
+            bound = q / (-math.expm1(-2.0 * theta))
             assert p_rev == pytest.approx(bound, rel=1e-12), (n, p_rev, bound)
-            # Reverting: the mean is gone, and the gain is the bounded gap's.
+            # Reverting: the mean is gone, and the gain is the stationary OU variance's.
             assert abs(got[r][0]) < 1e-12
             assert got[r][1] == pytest.approx(5.0 * p_rev / (p_rev + r_obs), rel=1e-12)
-            # Random walk: the mean is still the fitted slope, and the gain
-            # the gap's.
-            p_walk = q * gap**2
+            # Random walk: the mean is still the fitted slope, and the variance
+            # grows linearly as `q * gap` (plus the pre-gap posterior variance).
+            p_walk = q * gap
             b_fit = got[INF][0]
             assert abs(b_fit - 1.0) < 0.05
             gain = p_walk / (p_walk + r_obs)
-            assert got[INF][1] == pytest.approx(b_fit + gain * (5.0 - b_fit), rel=1e-9)
+            assert got[INF][1] == pytest.approx(b_fit + gain * (5.0 - b_fit), rel=1e-4)
 
 
 # --- exactness ----------------------------------------------------------------

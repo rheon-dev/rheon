@@ -1023,8 +1023,13 @@ fn a_move_of_the_moments_is_followed_and_one_past_the_limit_is_refused() {
     let (beta, p) = (m.beta[0].clone(), m.p[0].clone());
     m.step(&[1e100], &[None], 1.0, 1.0);
     assert_eq!(m.beta[0], beta, "the re-map was refused");
-    // `P` took nothing: a row with no target adds no process noise.
-    assert_eq!(m.p[0], p);
+    // `P` aged by the discount factor `2^(1/30)` (clock-only ageing) and did
+    // not re-map.
+    let f2 = (1.0 / 30.0_f64).exp2();
+    for (got, was) in m.p[0].iter().zip(&p) {
+        let want = was * f2;
+        assert!((got - want).abs() <= 1e-12 * want.abs().max(1e-300));
+    }
     assert!(m.predict(&[0.5], 1.0).pred[0].is_finite());
     for _ in 0..50 {
         let x = [lcg(&mut s)];
@@ -1288,7 +1293,10 @@ fn an_unsized_prior_predicts_nothing() {
 /// before the row, which never reads the row's target (hard rule 2).
 #[test]
 fn a_target_at_the_input_bound_among_the_first_rows_is_survived() {
-    let mut c = cfg(2, 2, vec![100.0]);
+    // Under exact exponential discounting, forgetting a leverage-1e200 row
+    // takes log2(1e200) ~= 665 half-lives; at half_life = 20 (matching decay),
+    // 20,000 rows is 1,000 half-lives.
+    let mut c = cfg(2, 2, vec![20.0]);
     c.decay = Decay::Halflife(20.0);
     c.min_weight = 3.0;
     let mut m = Kalman::new(c).unwrap();
@@ -1417,7 +1425,6 @@ fn a_covariance_that_loses_its_positive_diagonal_is_sized_again() {
 #[test]
 fn a_reverting_slots_gap_noise_is_bounded() {
     let (q, r) = (1e-3, 25.0);
-    let theta = std::f64::consts::LN_2 / r;
     let mk = |revert: f64| {
         let mut c = plain(1.0, f64::INFINITY, Some(0.04));
         c.decay = Decay::Halflife(f64::INFINITY);
@@ -1446,20 +1453,29 @@ fn a_reverting_slots_gap_noise_is_bounded() {
         var(&m) - phi * phi * before
     };
     let short = r / 1000.0;
-    let got = added(r, short, 1) / (q * short * short);
-    assert!((got - 1.0).abs() < 1e-3, "a short gap: {got} of q D²");
-    let bound = q / (theta * theta);
+    let a = 2.0 * std::f64::consts::LN_2 / r;
+    let want_unit_slope = a / -(-a).exp_m1();
+    let got_unit = added(r, 1.0, 1) / q;
+    assert!((got_unit - 1.0).abs() < 1e-12, "unit step: {got_unit}");
+    let got = added(r, short, 1) / (q * short);
+    assert!(
+        (got - want_unit_slope).abs() < 1e-3,
+        "a short gap: {got} vs {want_unit_slope}"
+    );
+    let phi1 = Decay::Halflife(r).factor(1.0);
+    let bound = q / (1.0 - phi1 * phi1);
     for rows in [1_000, 10_000] {
         let gap = rows as f64;
         let got = added(r, gap, rows);
         assert!(
             (got - bound).abs() <= 1e-9 * bound,
-            "{rows} rows of null targets: {got} against the bound {bound}"
+            "{rows} rows of null targets: {got} against the OU bound {bound}"
         );
         let walk = added(f64::INFINITY, gap, rows);
         assert!(
-            (walk - q * gap * gap).abs() <= 1e-9 * q * gap * gap,
-            "the walk: {walk}"
+            (walk - q * gap).abs() <= 1e-9 * q * gap,
+            "the walk: {walk} vs {}",
+            q * gap
         );
     }
 }
@@ -2206,7 +2222,10 @@ fn an_exact_row_after_the_prior_is_sized_corrects_nothing() {
     assert_eq!(m.sig2, vec![0.0], "no residual variance yet");
     let pred = m.step(&[1.0], &[Some(0.5)], 1.0, 1.0).pred[0];
     assert_eq!(pred, 0.5, "the row is its prediction exactly");
-    assert_eq!((m.p[0][0], m.beta[0][0]), (0.5, 0.5));
+    // Clock step 1 aged P by `2^(1/40)` while the zero-innovation row corrected nothing.
+    let aged_p = 0.5 * (1.0 / 40.0_f64).exp2();
+    assert!((m.p[0][0] - aged_p).abs() <= 1e-15);
+    assert_eq!(m.beta[0][0], 0.5);
     assert_eq!(m.sig2, vec![0.0], "every residual so far exactly 0");
 }
 
@@ -2229,92 +2248,105 @@ fn normal(s: &mut u64) -> f64 {
 #[test]
 fn the_row_statistic_is_the_prior_predictive_variance_over_the_noise() {
     let (r, coef_hl) = (0.3, 40.0);
-    let mut c = plain(2.0, coef_hl, Some(r));
-    c.n_features = 2;
-    c.fit_intercept = true;
-    c.revert_half_life = vec![f64::INFINITY, 25.0, 60.0];
     let k = 3;
-    let mut m = Kalman::new(c).unwrap();
-    let mut b = vec![0.0; k];
-    let mut p = vec![0.0; k * k];
-    for i in 0..k {
-        p[i * k + i] = 2.0 * r;
-    }
-    let q = r * (std::f64::consts::LN_2 / coef_hl).powi(2);
+    let q_val = r * (std::f64::consts::LN_2 / coef_hl).powi(2);
     let revert = [f64::INFINITY, 25.0, 60.0];
-    let mut s = 17u64;
-    let mut checked = 0;
-    // The clock since the last observation (task 211).
-    let mut elapsed = 0.0;
-    for i in 0..300 {
-        let x = [3.0 * lcg(&mut s), 1.0 + lcg(&mut s)];
-        let d = match i {
-            0 => 0.0,
-            _ if i % 7 == 3 => 4.0,
-            _ => 1.0,
-        };
-        let w = if i % 11 == 5 { 0.0 } else { 1.0 };
-        let y = (i % 13 != 8).then(|| 0.5 + x[0] - 2.0 * x[1] + 0.4 * lcg(&mut s));
-        let z = [1.0, x[0], x[1]];
-        let phi: Vec<f64> = revert
-            .iter()
-            .map(|h| Decay::Halflife(*h).factor(d))
-            .collect();
-        for (bi, ph) in b.iter_mut().zip(&phi) {
-            *bi *= ph;
+    // Verify BOTH discount form (`q = None`) and explicit `q` (OU reversion).
+    for use_q in [false, true] {
+        let mut c = plain(2.0, coef_hl, Some(r));
+        c.n_features = 2;
+        c.fit_intercept = true;
+        c.revert_half_life = revert.to_vec();
+        if use_q {
+            c.q = Some(vec![q_val; k]);
         }
-        for a in 0..k {
-            for e in 0..k {
-                p[a * k + e] *= phi[a] * phi[e];
-            }
+        let mut m = Kalman::new(c).unwrap();
+        let mut b = vec![0.0; k];
+        let mut p = vec![0.0; k * k];
+        for i in 0..k {
+            p[i * k + i] = 2.0 * r;
         }
-        // The prior the row's update would start from: `Q (D + d)²` for
-        // the clock since the last observation, this row's included,
-        // charged to `P` only if the row observes the target; on a
-        // reverting slot `(D + d)²` is `((1 − 2^(−(D + d)/r)) / θ)²`,
-        // `θ = ln 2 / r` (task 214).
-        elapsed += d;
-        let mut prior = p.clone();
-        for a in 0..k {
-            let gap2 = if revert[a].is_infinite() {
-                elapsed * elapsed
-            } else {
-                let theta = std::f64::consts::LN_2 / revert[a];
-                ((1.0 - Decay::Halflife(revert[a]).factor(elapsed)) / theta).powi(2)
+        let cap = 2.0 * r;
+        let mut s = 17u64;
+        let mut checked = 0;
+        for i in 0..300 {
+            let x = [3.0 * lcg(&mut s), 1.0 + lcg(&mut s)];
+            let d = match i {
+                0 => 0.0,
+                _ if i % 7 == 3 => 4.0,
+                _ => 1.0,
             };
-            prior[a * k + a] += q * gap2;
-        }
-        let pz: Vec<f64> = (0..k)
-            .map(|a| (0..k).map(|e| prior[a * k + e] * z[e]).sum())
-            .collect();
-        let zpz: f64 = z.iter().zip(&pz).map(|(a, e)| a * e).sum();
-        let want = (1.0 + zpz / r).sqrt();
-        let (mut row, mut gate) = (Vec::new(), Vec::new());
-        assert!(m.row_error_inflation_into(&x, d, &mut row));
-        assert!(m.error_inflation_gate_into(&x, d, &mut gate, 1.1));
-        assert!(
-            (row[0] - want).abs() <= 1e-12 * want,
-            "row {i}: {} vs {want}",
-            row[0]
-        );
-        assert_eq!(row[0].to_bits(), gate[0].to_bits(), "row {i}");
-        checked += 1;
-        m.step(&x, &[y], d, w);
-        if let (Some(y), true) = (y, w > 0.0) {
+            let w = if i % 11 == 5 { 0.0 } else { 1.0 };
+            let y = (i % 13 != 8).then(|| 0.5 + x[0] - 2.0 * x[1] + 0.4 * lcg(&mut s));
+            let z = [1.0, x[0], x[1]];
+            let phi: Vec<f64> = revert
+                .iter()
+                .map(|h| Decay::Halflife(*h).factor(d))
+                .collect();
+            for (bi, ph) in b.iter_mut().zip(&phi) {
+                *bi *= ph;
+            }
+            let mut prior = p.clone();
+            if d != 0.0 {
+                if use_q {
+                    for a in 0..k {
+                        for e in 0..k {
+                            prior[a * k + e] *= phi[a] * phi[e];
+                        }
+                    }
+                    for a in 0..k {
+                        prior[a * k + a] += q_val * m.cfg.ou_factor(a, d);
+                    }
+                } else {
+                    let f = (d / (2.0 * coef_hl)).exp2();
+                    let sc: Vec<f64> = (0..k)
+                        .map(|a| {
+                            let d_a = prior[a * k + a];
+                            if d_a >= cap {
+                                1.0
+                            } else {
+                                f.min((cap / d_a).sqrt())
+                            }
+                        })
+                        .collect();
+                    for a in 0..k {
+                        for e in 0..k {
+                            prior[a * k + e] *= sc[a] * sc[e];
+                        }
+                    }
+                }
+            }
+            let pz: Vec<f64> = (0..k)
+                .map(|a| (0..k).map(|e| prior[a * k + e] * z[e]).sum())
+                .collect();
+            let zpz: f64 = z.iter().zip(&pz).map(|(a, e)| a * e).sum();
+            let want = (1.0 + zpz / r).sqrt();
+            let (mut row, mut gate) = (Vec::new(), Vec::new());
+            assert!(m.row_error_inflation_into(&x, d, &mut row));
+            assert!(m.error_inflation_gate_into(&x, d, &mut gate, 1.1));
+            assert!(
+                (row[0] - want).abs() <= 1e-12 * want,
+                "use_q={use_q} row {i}: {} vs {want}",
+                row[0]
+            );
+            assert_eq!(row[0].to_bits(), gate[0].to_bits(), "row {i}");
+            checked += 1;
+            m.step(&x, &[y], d, w);
             p = prior;
-            elapsed = 0.0;
-            let s_inn = zpz + r / w;
-            let err = y - z.iter().zip(&b).map(|(a, e)| a * e).sum::<f64>();
-            let g: Vec<f64> = pz.iter().map(|v| v / s_inn).collect();
-            for a in 0..k {
-                b[a] += g[a] * err;
-                for e in 0..k {
-                    p[a * k + e] -= g[a] * pz[e];
+            if let (Some(y), true) = (y, w > 0.0) {
+                let s_inn = zpz + r / w;
+                let err = y - z.iter().zip(&b).map(|(a, e)| a * e).sum::<f64>();
+                let g: Vec<f64> = pz.iter().map(|v| v / s_inn).collect();
+                for a in 0..k {
+                    b[a] += g[a] * err;
+                    for e in 0..k {
+                        p[a * k + e] -= g[a] * pz[e];
+                    }
                 }
             }
         }
+        assert_eq!(checked, 300);
     }
-    assert_eq!(checked, 300);
 }
 
 /// The noise is the state's, never the row's own innovation, which
@@ -2464,23 +2496,15 @@ fn settled_readiness(n_feat: usize, coef_hl: f64) -> (f64, f64, f64) {
         }
         m.step(&x, &[Some(y)], d, 1.0);
     }
-    let c = std::f64::consts::LN_2 / coef_hl;
-    let p = (c * c + (c.powi(4) + 4.0 * c * c).sqrt()) / 2.0;
+    let p = (1.0 / coef_hl).exp2() - 1.0;
     (sum_h / rows, sum_field / rows, p)
 }
 
-/// The floor the module doc derives: under process noise `P⁻` never
-/// reaches 0, and per direction `p = P⁻ / R` settles where
-/// `p² / (p + 1) = c²`, `c = ln 2 · d / coef_half_life`, so the average
-/// row reads about `sqrt(1 + k p)` -- 1.0675 at `k = 10`, `d = 1`,
-/// `coef_half_life = 50`. Measured (task 116, 2026-10-07) on
-/// standardized, uncorrelated features: the mean of `h` is 6.0% above
-/// `k p` there (`sqrt(1 + h)` 1.0715), and the summary's mean field
-/// 5.3% above `k p / (p + 1)`, its value at the posterior. The mean
-/// field is a slow-drift reading: at `coef_half_life = 5` the mean of
-/// `h` is 1.60 times `k p` (`sqrt(1 + h)` 1.84 against the formula's
-/// 1.58), each row's rank-one update narrowing one direction where the
-/// mean field spreads it over all of them.
+/// The steady-state floor under the discount form: per direction `p = P⁻ / R`
+/// satisfies `p = 2^(d/h) p / (1 + p) => p = 2^(d/h) - 1`, so the average row
+/// reads about `sqrt(1 + k p)` -- 1.0675 at `k = 10`, `d = 1`, `h = 50`. At
+/// fast drift (`h = 5` with `k = 10`), `n_eff < k` and `mean_h` exceeds `k p`
+/// by more than 2x.
 #[test]
 fn the_average_row_settles_near_the_floor_the_doc_derives() {
     let k = 10.0;
@@ -2498,7 +2522,7 @@ fn the_average_row_settles_near_the_floor_the_doc_derives() {
     );
     let (fast, _, p5) = settled_readiness(9, 5.0);
     let ratio = fast / (k * p5);
-    assert!(ratio > 1.5 && ratio < 1.7, "{ratio}");
+    assert!(ratio > 2.0 && ratio < 2.5, "{ratio}");
 }
 
 /// Review round 5, A1: under `share_p` the noise is the mean `σ²` over
@@ -2598,4 +2622,5 @@ mod tied;
 // a variance.
 mod merwe_guards;
 
+mod discount;
 mod gram_leverage;

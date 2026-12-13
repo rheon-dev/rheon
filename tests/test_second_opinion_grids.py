@@ -372,9 +372,19 @@ def test_each_targets_se_is_its_own_filters_over_fifty_seeds():
             own = np.empty((len(Z), 3))
             noise = np.empty(len(Z))
             m, w = 0.0, 0.0
+            f_step = 2.0 ** (1.0 / (2.0 * SHARED_H))
             for i in range(len(Z)):
-                kf.predict(Q=np.eye(3) * r * (np.log(2.0) / SHARED_H) ** 2)
+                if i > 0:
+                    diag = np.diag(kf.P)
+                    s_vec = np.where(
+                        diag >= r,
+                        1.0,
+                        np.minimum(f_step, np.sqrt(r / np.maximum(diag, 1e-300))),
+                    )
+                    kf.P = kf.P * np.outer(s_vec, s_vec)
+                kf.predict(Q=np.zeros((3, 3)))
                 kf.update(ys[f"y{j}"][i], R=r, H=Z[i][None, :])
+                kf.P = 0.5 * (kf.P + kf.P.T)
                 own[i] = np.sqrt(np.diag(kf.P))
                 w *= SHARED_LAM
                 m = (w * m + float(kf.y[0, 0]) ** 2 * r / float(kf.S[0, 0])) / (w + 1.0)
