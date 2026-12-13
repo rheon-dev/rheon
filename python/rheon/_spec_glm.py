@@ -134,7 +134,8 @@ def glm(
         ``η̂``, its prediction on the link's scale, has a standard error at
         the row above ``max_se``, 1 by default (past
         that, under the log link, the predicted mean's own expectation is off
-        by a factor above 1.65). The error is read as ``φ s²``, with
+        by a factor above 1.6487, and its RMS relative error exceeds
+        2.2565). The error is read as ``φ s²``, with
 
         ``s² = ρ x̃'A x̃ + (1 - ρ) x̃'A P A x̃``, ``A = (G + P)⁻¹``,
 
@@ -301,7 +302,8 @@ def glm(
         common ``max_error_inflation`` bounds the error's share of the
         prediction error, ``sqrt(1 + W s²)`` (off by default): a standard
         error of 1 on the log scale puts the predicted mean's expectation
-        off by a factor of ``e^½ = 1.65``. A smaller limit serves fewer
+        off by a factor of ``e^½ ≈ 1.6487`` and its RMS relative error at
+        ``2.2565``. A smaller limit serves fewer
         rows, each better determined; a larger one serves rows whose mean
         is barely known. ``emit_se_eta`` shows what it reads.
     ``dispersion_confidence``
@@ -554,9 +556,14 @@ def glm(
     each target's first ``refit_rows`` learned rows, fits them to
     convergence by penalized IRLS with step halving from the intercept at
     the link of their mean, and rebuilds ``G`` at that fit. The buffer is
-    then freed. While it fills, each row's step is held to a cap of 1 on its
-    own ``η`` (or ``max_step``, where smaller), so the predictions before
-    the refit are sound; the refit replaces whatever those rows left. The
+    then freed. While it fills under the log and logit links beside an
+    intercept, each target first waits until its rows identify its level
+    ``g(ȳ)`` to within ``max_se`` (1 by default, so a target in large or
+    small units starts at its own scale rather than at ``η = 0``), and then
+    runs held to a step cap of 1 on its own ``η`` (or ``max_step``, where
+    smaller); a row following a step cut by that cap is withheld as
+    ``not_identified`` while the refit is pending. The refit replaces
+    whatever those rows left. The
     step cap needs no buffer and held every seed too, but without decay its
     capped rows' weights stay in ``G``: its largest gap at 100,000 rows was
     2.9 times the refit's for the Poisson family and 1.8 times for the

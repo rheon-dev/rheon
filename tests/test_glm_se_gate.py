@@ -371,19 +371,19 @@ def test_se_gate_preserves_691_invariances():
 
 def test_sparse_target_se_gate_unlocks_on_own_weight_and_own_support():
     """On a multi-target standardized Gamma ``glm`` where ``y1`` is observed
-    every tenth row (``min_weight=[5.0, 5.0]``), ``y1`` passes from
-    ``below_min_weight`` at row 40 to the gate's own decision. Between ``y1``'s
+    every tenth row (``min_weight=[8.0, 8.0]``), ``y1`` passes from
+    ``below_min_weight`` at row 70 to the gate's own decision. Between ``y1``'s
     rows its estimated dispersion stands still, so the gate's reading
     ``φ_read s²`` is ``s²`` times one constant there: each row is withheld
-    exactly when its ``s²`` from ``y1``'s own five observations passes one
-    threshold, a far query withheld and a near one served. At a count of 5
-    the dispersion's bound is about 4.4 times its estimate, so every row
-    there is withheld at the default ``max_se`` of 1; ``max_se=2`` puts the
+    exactly when its ``s²`` from ``y1``'s own eight observations passes one
+    threshold, a far query withheld and a near one served. With the waiting
+    level before the refit, ``y1`` identifies its level first and accumulates
+    its dispersion from the observations after; ``max_se=1.5`` puts the
     threshold among the rows. The
     factor matches exact numpy ``sqrt(1 + x~'(G + P)^-1 x~)`` to rounding,
     and every output agrees bit-for-bit with a single-target ``glm`` trained
     only on ``y1``."""
-    n = 60
+    n = 90
     rng = np.random.default_rng(2)
     x = rng.standard_normal(n)
     noise = rng.gamma(2.0, 0.5, n)
@@ -401,8 +401,8 @@ def test_sparse_target_se_gate_unlocks_on_own_weight_and_own_support():
         targets=["y0", "y1"],
         family="gamma",
         half_life=INF,
-        min_weight=[5.0, 5.0],
-        max_se=2.0,
+        min_weight=[8.0, 8.0],
+        max_se=1.5,
         emit_error_inflation=True,
     )
     out = rp.ModelBank([spec]).fit_predict(df)["m"].struct.unnest()
@@ -410,15 +410,15 @@ def test_sparse_target_se_gate_unlocks_on_own_weight_and_own_support():
     pred_y1 = out["pred_y1"].to_list()
     infl_y1 = out["error_inflation_y1"].to_list()
 
-    assert reasons[40] == "below_min_weight"
-    assert all(p is None for p in pred_y1[:41])
+    assert reasons[70] == "below_min_weight"
+    assert all(p is None for p in pred_y1[:71])
 
-    # Exact Gamma log-link `W = 1` oracle from y1's five observations (rows 0, 10, 20, 30, 40).
-    xs = np.array([x[i] for i in range(0, 50, 10)])
-    X = np.column_stack([np.ones(5), xs])
+    # Exact Gamma log-link `W = 1` oracle from y1's eight observations (rows 0, 10, ..., 70).
+    xs = np.array([x[i] for i in range(0, 80, 10)])
+    X = np.column_stack([np.ones(8), xs])
     A = np.linalg.inv(X.T @ X + np.diag([0.0, float(xs.var())]))
     s2s = []
-    for i in range(41, 50):
+    for i in range(71, 80):
         xv = np.array([1.0, float(x[i])])
         s2 = float(xv @ A @ xv)
         s2s.append((s2, pred_y1[i] is None))
@@ -437,8 +437,8 @@ def test_sparse_target_se_gate_unlocks_on_own_weight_and_own_support():
         targets=["y1"],
         family="gamma",
         half_life=INF,
-        min_weight=5.0,
-        max_se=2.0,
+        min_weight=8.0,
+        max_se=1.5,
         emit_error_inflation=True,
     )
     solo = rp.ModelBank([solo_spec]).fit_predict(df)["m"].struct.unnest()
@@ -622,3 +622,297 @@ def test_gate_settings_at_their_defaults_write_the_spec_as_before():
     assert base == same
     for key in ("max_se", "dispersion_confidence", "emit_se_eta"):
         assert key not in base["model"]
+
+
+@pytest.mark.parametrize("family", ["poisson", "gamma", "binomial", "tweedie"])
+@pytest.mark.parametrize("refit_rows", [None, 40, 0])
+def test_glm_min_weight_zero_withholds_first_row_as_not_identified(
+    family: str, refit_rows: int | None
+):
+    """GATE-05: ``w_target <= 0`` is never identified. At ``min_weight=0``,
+    the first row (and a fresh unfitted ``predict``) must be withheld as
+    ``not_identified`` with ``pred`` and ``se_eta`` null — even when
+    ``max_error_inflation`` is also set."""
+    y0 = 0.5 if family == "binomial" else 2.0
+    df = pl.DataFrame({"x0": [0.1, -0.2, 0.3], "x1": [0.4, 0.5, -0.1], "y": [y0, y0, y0]})
+    kw: dict[str, object] = dict(
+        targets=["y"],
+        features=["x0", "x1"],
+        family=family,
+        half_life=INF,
+        min_weight=0.0,
+        emit_se_eta=True,
+    )
+    if refit_rows is not None:
+        kw["refit_rows"] = refit_rows
+    spec = rp.spec.glm("m", **kw)
+
+    # Predict after a zero-weight row (stream exists with w_target == 0).
+    df_w0 = df[:1].with_columns(w=pl.lit(0.0))
+    spec_w = rp.spec.glm("m", weight="w", **kw)
+    b_zero = rp.ModelBank([spec_w])
+    b_zero.fit(df_w0)
+    fresh = b_zero.predict(df_w0)["m"].struct.unnest()
+    assert fresh["pred_y"][0] is None
+    assert fresh["se_eta_y"][0] is None
+    assert fresh["withheld_reason"][0] == "not_identified"
+
+    # fit_predict row 0.
+    out = rp.ModelBank([spec]).fit_predict(df)["m"].struct.unnest()
+    assert out["pred_y"][0] is None
+    assert out["se_eta_y"][0] is None
+    assert out["withheld_reason"][0] == "not_identified"
+
+    # With max_error_inflation set, not_identified keeps precedence on row 0.
+    gated = rp.spec.glm("m", max_error_inflation=1.5, **kw)
+    out_g = rp.ModelBank([gated]).fit_predict(df)["m"].struct.unnest()
+    assert out_g["pred_y"][0] is None
+    assert out_g["withheld_reason"][0] == "not_identified"
+
+
+@pytest.mark.parametrize("family", ["poisson", "gamma", "binomial"])
+@pytest.mark.parametrize("embargo", [None, 3])
+def test_glm_breaks_identical_with_and_without_emit_error_inflation(
+    family: str, embargo: int | None
+):
+    """GATE-02: ``emit_error_inflation`` on ``glm`` must not feed working-response
+    error inflation into ``emit_breaks`` (which divides by linear least-squares
+    leverage). Every break field must be bit-for-bit identical with and without
+    ``emit_error_inflation``."""
+    df = _make_stream(family, 240, seed=702)
+    common: dict[str, object] = dict(
+        targets=["y"],
+        features=["x0", "x1"],
+        family=family,
+        half_life=40.0,
+        weight="w",
+        min_weight=0.0,
+        emit_breaks=True,
+    )
+    if embargo is not None:
+        common["embargo"] = embargo
+    s_off = rp.spec.glm("m", emit_error_inflation=False, **common)
+    s_on = rp.spec.glm("m", emit_error_inflation=True, **common)
+
+    out_off = rp.ModelBank([s_off]).fit_predict(df)["m"].struct.unnest()
+    out_on = rp.ModelBank([s_on]).fit_predict(df)["m"].struct.unnest()
+
+    # Feature activation: both emit_error_inflation and emit_breaks ran.
+    assert out_on["error_inflation_y"].drop_nulls().len() > 100
+    assert out_off["break_wald_y"].drop_nulls().len() > 20
+
+    break_cols = [
+        "pred_y",
+        "resid_y",
+        "withheld_reason",
+        "cusum_y",
+        "cusum_sq_y",
+        "break_wald_y",
+        "studentized_y",
+    ]
+    for col in break_cols:
+        assert out_on[col].equals(out_off[col], null_equal=True), (family, embargo, col)
+        if out_on[col].dtype == pl.Float64:
+            a = out_on[col].fill_null(np.nan).to_numpy().view(np.uint64)
+            b = out_off[col].fill_null(np.nan).to_numpy().view(np.uint64)
+            np.testing.assert_array_equal(a, b, err_msg=f"{family} embargo={embargo} {col}")
+
+
+@pytest.mark.parametrize("half_life", [INF, 500.0, 20.0])
+def test_glm_first_rows_poisson_means_1_to_1e6_and_statsmodels_oracle(half_life: float):
+    """GATE-01 (F13): across Poisson means ``1..1e6`` and short/long/no decay,
+    waiting on ``g(y_bar)`` until ``SE(g(y_bar)) <= max_se`` plus withholding
+    after a cut step keeps every pre-commit served row within ``|log(pred) - eta|
+    <= 1`` on calm streams, matches ``statsmodels.api.GLM`` fitted on the rows
+    seen so far, and respects both sides of ``max_se`` at the level boundary."""
+    means = [1.0, 20.0, 500.0, 1e4, 1e6]
+    n = 60
+    for idx, mean in enumerate(means):
+        rng = np.random.default_rng(7010 + idx)
+        x0 = rng.standard_normal(n)
+        x1 = rng.standard_normal(n)
+        eta_true = math.log(mean) + 0.2 * x0 - 0.15 * x1
+        y = rng.poisson(np.exp(eta_true)).astype(float)
+        df = pl.DataFrame({"x0": x0, "x1": x1, "y": y})
+        spec = rp.spec.glm(
+            "m",
+            targets=["y"],
+            features=["x0", "x1"],
+            family="poisson",
+            half_life=half_life,
+            refit_rows=n,
+            min_weight=0.0,
+            emit_se_eta=True,
+        )
+        out = rp.ModelBank([spec]).fit_predict(df)["m"].struct.unnest()
+        preds = out["pred_y"].to_list()
+        se_eta = out["se_eta_y"].to_list()
+        served_idx = [i for i, p in enumerate(preds) if p is not None]
+        assert len(served_idx) > 20, (half_life, mean, len(served_idx))
+        errs = [abs(math.log(float(preds[i])) - float(eta_true[i])) for i in served_idx]
+        for i in served_idx:
+            assert se_eta[i] is not None and float(se_eta[i]) <= 1.0
+        if mean >= 20.0:
+            # At means 20..1e6 (where sampling SE << 1), every served row stays
+            # within |log(pred) - eta| <= 1 (before F13, mean=1e6 had 25 rows > 1
+            # up to 14.2).
+            assert max(errs) <= 1.0, (half_life, mean, max(errs))
+        else:
+            # At mean=1, individual Poisson draws have sampling SE ~ 0.5..1.0;
+            # RMS error across served rows stays well under 1.0.
+            rms = math.sqrt(sum(e * e for e in errs) / len(errs))
+            assert rms <= 0.75, (half_life, mean, rms)
+
+        # Oracle check against statsmodels.api.GLM on the rows seen before commit
+        # (no decay, rows 15..55 where the batch MLE on rows 0..t is well-posed).
+        if math.isinf(half_life):
+            X_all = np.column_stack([np.ones(n), x0, x1])
+            checked = 0
+            for t in (15, 25, 40, 55):
+                if preds[t] is None:
+                    continue
+                sm_res = sm.GLM(
+                    y[:t], X_all[:t], family=sm.families.Poisson(link=sm.families.links.Log())
+                ).fit()
+                sm_eta = float(X_all[t] @ sm_res.params)
+                got_eta = math.log(float(preds[t]))
+                # With ridge=1 vs unpenalized MLE, agree well within 1 on eta
+                # (and tightly at large means where ridge << W).
+                tol = 0.25 if mean >= 500.0 else 0.75
+                assert abs(got_eta - sm_eta) <= tol, (mean, t, got_eta, sm_eta)
+                checked += 1
+            assert checked >= 2, (mean, checked)
+
+    # Both sides of max_se at the level identification boundary:
+    # Poisson sum(y) = 1 has SE(ln y_bar) = 1.0; sum(y) = 3 has SE = 1/sqrt(3) ≈ 0.577;
+    # sum(y) = 4 has SE = 0.5.
+    if math.isinf(half_life):
+        df_b = pl.DataFrame(
+            {
+                "x0": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+                "y": [0.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0],
+            }
+        )
+        # At max_se = 1.0: row 1 (y=1, sum=1, SE=1 <= 1.0) identifies level -> row 2 served.
+        s1 = rp.spec.glm(
+            "m",
+            targets=["y"],
+            features=["x0"],
+            family="poisson",
+            half_life=INF,
+            refit_rows=50,
+            min_weight=0.0,
+            max_se=1.0,
+        )
+        o1 = rp.ModelBank([s1]).fit_predict(df_b)["m"].struct.unnest()
+        assert o1["pred_y"][0] is None and o1["pred_y"][1] is None
+        assert o1["pred_y"][2] is not None
+
+        # At max_se = 0.5: sum=1,2,3 stay waiting; row 4 (sum=4, SE=0.5 <= 0.5)
+        # identifies, so row 5 is served.
+        s05 = rp.spec.glm(
+            "m",
+            targets=["y"],
+            features=["x0"],
+            family="poisson",
+            half_life=INF,
+            refit_rows=50,
+            min_weight=0.0,
+            max_se=0.5,
+        )
+        o05 = rp.ModelBank([s05]).fit_predict(df_b)["m"].struct.unnest()
+        assert all(o05["pred_y"][i] is None for i in range(5))
+        assert all(o05["withheld_reason"][i] == "not_identified" for i in range(5))
+        assert o05["pred_y"][5] is not None
+
+
+@pytest.mark.parametrize("refit_rows", [None, 40])
+@pytest.mark.parametrize("half_life", [INF, 30.0])
+def test_glm_gamma_unit_equivariance_before_refit(refit_rows: int | None, half_life: float):
+    """GATE-01 (F13): Gamma + log link is exactly target-unit equivariant from
+    row 0 on (including every row before the refit commits): multiplying ``y``
+    by ``c`` in ``{1e-6, 1, 1e6}`` yields the same served/withheld rows, the
+    same ``log(pred) - log(c)``, and the same ``se_eta``."""
+    df = _make_stream("gamma", 80, seed=7011)
+    kw: dict[str, object] = dict(
+        targets=["y"],
+        features=["x0", "x1"],
+        family="gamma",
+        half_life=half_life,
+        weight="w",
+        min_weight=0.0,
+        emit_se_eta=True,
+    )
+    if refit_rows is not None:
+        kw["refit_rows"] = refit_rows
+    spec = rp.spec.glm("m", **kw)
+
+    base = rp.ModelBank([spec]).fit_predict(df)["m"].struct.unnest()
+    base_reasons = base["withheld_reason"].cast(pl.String).to_list()
+    base_log_pred = np.log(base["pred_y"].fill_null(np.nan).to_numpy())
+    base_se = base["se_eta_y"].fill_null(np.nan).to_numpy()
+
+    # Must have both withheld rows (initial level wait) and served rows before row 40.
+    pre_served = sum(p is not None for p in base["pred_y"].to_list()[:40])
+    pre_withheld = sum(p is None for p in base["pred_y"].to_list()[:40])
+    assert pre_withheld >= 2 and pre_served >= 10, (pre_withheld, pre_served)
+
+    for scale in (1e-6, 1e6):
+        df_s = df.with_columns(y=pl.col("y") * scale)
+        out = rp.ModelBank([spec]).fit_predict(df_s)["m"].struct.unnest()
+        assert out["withheld_reason"].cast(pl.String).to_list() == base_reasons, (
+            refit_rows,
+            half_life,
+            scale,
+        )
+        got_log_pred = np.log(out["pred_y"].fill_null(np.nan).to_numpy()) - math.log(scale)
+        np.testing.assert_allclose(
+            got_log_pred, base_log_pred, rtol=1e-9, atol=1e-9, equal_nan=True
+        )
+        np.testing.assert_allclose(
+            out["se_eta_y"].fill_null(np.nan).to_numpy(),
+            base_se,
+            rtol=1e-9,
+            atol=1e-9,
+            equal_nan=True,
+        )
+
+
+def test_glm_pre_commit_chunk_and_save_invariance_across_level_and_cut_step():
+    """GATE-01 (F13): chunking at 1 row and save/load round-trips across both
+    the waiting level's identification and a cut-step withholding leave every
+    output bit-identical to a single-chunk run."""
+    rng = np.random.default_rng(7012)
+    n = 60
+    x0 = rng.standard_normal(n)
+    x1 = rng.standard_normal(n)
+    # Large slopes so cut steps happen after level identification before commit.
+    eta = 0.0 + 1.5 * x0 - 1.2 * x1
+    y = rng.poisson(np.exp(eta)).astype(float)
+    df = pl.DataFrame({"x0": x0, "x1": x1, "y": y})
+    spec = rp.spec.glm(
+        "m",
+        targets=["y"],
+        features=["x0", "x1"],
+        family="poisson",
+        half_life=50.0,
+        refit_rows=50,
+        min_weight=0.0,
+        emit_se_eta=True,
+    )
+    whole = rp.ModelBank([spec]).fit_predict(df)["m"].struct.unnest().drop("coef")
+
+    # 1-row chunks across the entire pre-commit stretch.
+    b_chunked = rp.ModelBank([spec])
+    parts = [b_chunked.fit_predict(df.slice(i, 1)) for i in range(n)]
+    chunked = pl.concat(parts)["m"].struct.unnest().drop("coef")
+    assert chunked.equals(whole, null_equal=True)
+
+    # Save/load every 3 rows (crossing level wait, level identification, cut steps, commit).
+    bank = rp.ModelBank([spec])
+    reloaded_parts = []
+    for start in range(0, n, 3):
+        reloaded_parts.append(bank.fit_predict(df.slice(start, 3)))
+        bank = rp.ModelBank.load_bytes(bank.save_bytes(), [spec])
+    reloaded = pl.concat(reloaded_parts)["m"].struct.unnest().drop("coef")
+    assert reloaded.equals(whole, null_equal=True)

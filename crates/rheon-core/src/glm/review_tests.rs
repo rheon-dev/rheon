@@ -332,7 +332,13 @@ fn glm_3_a_given_up_refit_keeps_the_starts_cap() {
     m.refit_give_up();
     let worst = rows
         .iter()
-        .map(|(x, y)| moved(&mut m, x, *y))
+        .filter_map(|(x, y)| {
+            let was_waiting = m.waits(0);
+            let step = moved(&mut m, x, *y);
+            // Skip the level-identification jump `0 -> g(ȳ)` itself; every
+            // learned Fisher step thereafter is held to `WAITING_CAP = 1`.
+            (!was_waiting).then_some(step)
+        })
         .fold(0.0_f64, f64::max);
     assert!(worst <= 1.0 + 1e-12, "a row moved its own η by {worst}");
     let mut m = Glm::new(c).unwrap();

@@ -1826,3 +1826,41 @@ calibration and every field but the restarted readers' to the bit, the
 re-save stable, the ARCH LM refusal), and `tests/test_released_state.py`
 (`CALIBRATION_KEPT`, `RESTARTED_READERS`, `_restarts`, `_pinned`) every
 release's file: 2.1.0's restarts, 1.0.0 to 2.0.0's are pinned.
+
+Rule 5's exception NN, the user's (granted 2026-12-12, for every fix
+adopting the review of 2026-12-11: "You can grant an exception for all";
+review 2026-12-11, GATE-01 / FABLE-A F13; branch `rv-glm-gates`): while a
+`glm` refit is pending on a `"log"` or `"logit"` link beside an intercept,
+(1) the waiting recursion now withholds rows as `not_identified` until the
+target's mean identifies the level at `SE(g(ȳ)) <= max_se` (using the
+level's dispersion bound for Gamma and Tweedie; no-refit and given-up
+refits keep `1/4`) and then initializes from the identified buffer fit
+rather than `beta = 0`, and (2) any row immediately following a learned
+step cut by `WAITING_CAP` (`1.0`) before the refit commits is withheld as
+`not_identified` (`GlmRefit::cut_step`, schema 74, unreleased,
+`#[serde(default, skip_serializing_if = "is_false")]`). A change of
+definition (tier (c)) during the pre-commit window. Which states: only
+mid-buffer `glm` states saved before commit on `"log"` or `"logit"` beside
+an intercept (`v72/` and `v73/` kept sets: core `glm_refit`,
+`glm_adaptive`, `glm_refit_clock`; bank `bank_refit_span`). Every
+post-commit `glm` state, every no-refit `glm` state, every other model,
+and the whole released 2.1.0 workload (`tests/test_released_state.py`)
+continue to the bit. A saved `v72`/`v73` mid-buffer state stepped from
+`beta = 0` without a waiting `level`; it loads with `cut_step = false` and
+no waiting level, keeping its saved coefficients, Gram, and refit buffer.
+Bytes: each re-saves bytes that load back the same and differ from the
+current fixture's fresh start (tier (a)). Continuation, measured on macOS
+arm64 (2026-12-13): every saved target continues to the bit in every
+coefficient, weight, and prediction except on rows immediately after a
+`WAITING_CAP`-cut step before commit, where `pred_*` and `resid_*` become
+null (`NaN` in core) and `withheld_reason` becomes `"not_identified"` while
+learning continues to the bit; in `bank_refit_span`, group `"e"` (first
+seen after the load) starts fresh under F13 and matches the current
+fixture's continuation to the bit. Current schema-74 fixtures regenerated:
+core `glm_refit.rs`, `glm_adaptive.rs`, `glm_refit_clock.rs` (3 of 350)
+and bank `bank_refit_span.rs` (1 of 65); no `v73/` or older fixture
+touched. `crates/rheon-core/tests/state_fixtures_parts/glm_first_rows.rs`
+(`kept`, `tier_a`, `cut_withheld`) and
+`crates/rheon-polars/tests/state_fixtures_extra/glm_first_rows.rs`
+(`kept`, `tier_a`, `cut_withheld`) hold it, called from
+`every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes`.

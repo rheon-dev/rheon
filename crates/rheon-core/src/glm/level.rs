@@ -64,7 +64,9 @@ impl Level {
 
     /// Whether the rows identify the level: the standard error of `g(ȳ)`,
     /// `ȳ = Σ w y / Σ w` (`sw` = `Σ w`), on the log scale (the log-odds
-    /// under the binomial) at most [`LEVEL_SE_CUT`]. `ȳ` is the
+    /// under the binomial) at most `se_cut` ([`LEVEL_SE_CUT`] = 1/4 when no
+    /// refit will replace the start, or the gate's own `max_se` while a refit
+    /// is pending). `ȳ` is the
     /// intercept-only fit's MLE under every family and power with the log
     /// or logit link (its score, `Σ w (y − μ) μ^(1−p)` at one `μ`, is 0
     /// there), and by the delta method
@@ -79,7 +81,7 @@ impl Level {
     /// read from the rows, Pearson's `φ̂ = Σ w (y − ȳ)²/V(ȳ) / (Σw − Σw²/Σw)`
     /// (so `φ̂ V(ȳ)` is the rows' unbiased spread at their reliability
     /// weights, and the SE the intercept-only sandwich's), and it is held
-    /// to an upper bound: `ν φ̂/φ` is about `χ²` on `ν = (Σw)²/Σw² − 1`
+    /// to an upper bound at `confidence`: `ν φ̂/φ` is about `χ²` on `ν = (Σw)²/Σw² − 1`
     /// degrees of freedom, and the level waits while `P(χ²_ν ≤ ν φ̂/φ*) >
     /// α_n`, `φ*` the dispersion at which the SE is the cut. The check is
     /// made on every waiting row, and a test at 5% made on each would pass
@@ -89,18 +91,19 @@ impl Level {
     /// a fit 15 standard errors from statsmodels' at 300 rows). The looks
     /// are far from independent, though: the spread at `n` rows and at `2n`
     /// share half their rows, and one at `n + 1` all but one, so a start
-    /// makes about one new look a doubling of its rows. The 5% is spent
-    /// over the doublings, `α = 5% · 6/(π² k²)` at a Kish count of `n`, `k
-    /// = 1 + log₂ n` (`Σ 6/(π² k²) = 1` over `k`): 0.76% at two rows, 0.11%
-    /// at 20, 0.025% at 1,000. A spend of `6/(π² n²)` a row, a union bound
-    /// over every look, never identified a level whose rows' coefficient
-    /// of variation was above about 1.1 under a half-life of 20, where the
-    /// Kish count stops near 58 and each look's share keeps falling.
+    /// makes about one new look a doubling of its rows. The `1 − confidence`
+    /// is spent over the doublings, `α = (1 − confidence) · 6/(π² k²)` at a
+    /// Kish count of `n`, `k = 1 + log₂ n` (`Σ 6/(π² k²) = 1` over `k`):
+    /// 0.76% at two rows, 0.11% at 20, 0.025% at 1,000 (at 0.95). A spend of
+    /// `6/(π² n²)` a row, a union bound over every look, never identified a
+    /// level whose rows' coefficient of variation was above about 1.1 under a
+    /// half-life of 20, where the Kish count stops near 58 and each look's
+    /// share keeps falling.
     ///
     /// The level waits while every target is 0 (the log's MLE is at `−∞`),
     /// every one is 1 under the binomial, or the rows' Kish count is 1 or
     /// less (one row says nothing of its spread).
-    pub(super) fn identified(&self, fam: &Family, sw: f64) -> bool {
+    pub(super) fn identified(&self, fam: &Family, sw: f64, se_cut: f64, confidence: f64) -> bool {
         let swy = self.xy.first().copied().unwrap_or(0.0);
         if !(sw > 0.0 && sw.is_finite() && self.w2 > 0.0) {
             return false;
@@ -111,9 +114,12 @@ impl Level {
             GlmFamily::Binomial => swy * (1.0 - ybar),
             _ => swy,
         };
+        if scaled.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) {
+            return false;
+        }
         // `Var(ȳ) ≤ (cut · scale)²`, `Var(ȳ) = σ² Σw²/(Σw)²`: the most
         // the spread `σ² = φ V(ȳ)` may be.
-        let most = (LEVEL_SE_CUT * scaled).powi(2) / self.w2;
+        let most = (se_cut * scaled).powi(2) / self.w2;
         if most.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) {
             return false;
         }
@@ -125,10 +131,10 @@ impl Level {
                     return false;
                 }
                 let spread = (self.wy2 - swy * ybar).max(0.0) / (sw - self.w2 / sw);
-                // This look's share of the 5%: the `k`th doubling of the
-                // rows' Kish count `n`, `k = 1 + log₂ n`.
+                // This look's share of `1 − confidence`: the `k`th doubling
+                // of the rows' Kish count `n`, `k = 1 + log₂ n`.
                 let k = 1.0 + (nu + 1.0).log2();
-                let alpha = (1.0 - LEVEL_CONFIDENCE) * 6.0 / (std::f64::consts::PI.powi(2) * k * k);
+                let alpha = (1.0 - confidence) * 6.0 / (std::f64::consts::PI.powi(2) * k * k);
                 crate::special::gammainc(0.5 * nu, 0.5 * nu * spread / most) <= alpha
             }
         }

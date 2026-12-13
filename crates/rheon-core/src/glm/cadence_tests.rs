@@ -178,14 +178,19 @@ fn the_cadence_starts_once_the_refit_has_run() {
     let mut m = Glm::new(c).unwrap();
     m.work.no_share_solve = true;
     let mut moved = Vec::new();
+    let mut id_row = None;
     for (t, (x, y)) in data.iter().enumerate() {
         let before = m.beta[0].clone();
         m.step(x, &[Some(*y)], 1.0, 1.0);
+        if id_row.is_none() && !m.waits(0) {
+            id_row = Some(t);
+        }
         moved.push(m.beta[0] != before);
         assert_eq!(m.on_cadence(0), t + 1 >= 40, "row {}", t + 1);
     }
+    let start = id_row.expect("level identifies before the refit");
     assert!(
-        moved[..39].iter().all(|&v| v),
+        moved[start + 1..39].iter().all(|&v| v),
         "the per-row path before the refit"
     );
     assert!(moved[39], "the refit's row");

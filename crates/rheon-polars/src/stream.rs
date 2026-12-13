@@ -4055,6 +4055,7 @@ fn run_instance(
     let cap_min_settled = inst.spec.min_settled_frac_or_default();
     let max_infl = inst.spec.max_error_inflation_or_default();
     let reads_row_infl = inst.spec.reads_row_inflation();
+    let checks_row_infl = reads_row_infl && inst.spec.has_linear_leverage();
     let reads_gram_lev = inst.spec.reads_gram_leverage();
     let per_row_gate = matches!(inst.spec.model, ModelKind::Kalman { .. });
     let is_kalman = matches!(inst.model.get(), AnyModel::Kalman(_));
@@ -5374,7 +5375,7 @@ fn run_instance(
                 preds: &step.pred,
                 resid: &sc.r,
                 huber_cut: has_huber_cut.then_some(sc.huber_cut.as_slice()),
-                inflation: has_row_infl.then_some(sc.row_infl.as_slice()),
+                inflation: (has_row_infl && checks_row_infl).then_some(sc.row_infl.as_slice()),
                 gram_h: has_gram_lev.then_some(sc.gram_h.as_slice()),
                 gram_g_inv_x: (has_gram_lev && inst.spec.emit_dfbetas)
                     .then_some(sc.gram_g_inv_x.as_slice()),

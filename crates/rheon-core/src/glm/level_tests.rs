@@ -243,16 +243,28 @@ fn a_waiting_level_restores_and_is_checked() {
         ..no_refit(GlmFamily::Gamma, 1)
     })
     .unwrap();
+    bad.refit[0].done = true;
     bad.level = vec![Some(Level::new(2))];
     assert!(
         Glm::restore(&bad.state()).is_err(),
-        "a level beside a refit"
+        "a level beside a completed refit"
+    );
+    let mut bad_inv = Glm::new(GlmCfg {
+        link: GlmLink::Inverse,
+        refit_rows: 20,
+        ..no_refit(GlmFamily::Gamma, 1)
+    })
+    .unwrap();
+    bad_inv.level = vec![Some(Level::new(2))];
+    assert!(
+        Glm::restore(&bad_inv.state()).is_err(),
+        "a level under the inverse link"
     );
 }
 
-/// **Only a spec with no refit and an intercept waits**: a refit starts
-/// from `g(ȳ)` itself, and with no intercept there is no level to
-/// identify.
+/// **Every log/logit spec with an intercept waits on its level** (at `1/4`
+/// with no refit, or at `max_se` while a refit is pending); without an
+/// intercept or under the inverse/power links there is no waiting level.
 #[test]
 fn only_the_recursions_own_start_waits() {
     let refit = Glm::new(GlmCfg {
@@ -265,6 +277,13 @@ fn only_the_recursions_own_start_waits() {
         ..no_refit(GlmFamily::Poisson, 1)
     })
     .unwrap();
-    assert!(refit.level.is_empty() && flat.level.is_empty());
+    let inv = Glm::new(GlmCfg {
+        link: GlmLink::Inverse,
+        refit_rows: 20,
+        ..no_refit(GlmFamily::Gamma, 1)
+    })
+    .unwrap();
+    assert!(refit.waits(0));
+    assert!(flat.level.is_empty() && inv.level.is_empty());
     assert!(Glm::new(no_refit(GlmFamily::Poisson, 1)).unwrap().waits(0));
 }
