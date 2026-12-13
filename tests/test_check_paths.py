@@ -73,3 +73,122 @@ def test_an_audit_says_nothing_of_the_clock_of_a_group_with_one_row():
     assert found.filter(pl.col("group") == "b").height == 0
     dup = found.filter(pl.col("code") == "duplicate_stamps")
     assert dup["group"].to_list() == ["a"] and dup["value"].item() == 0.5
+
+
+def test_bank_check_and_resolved_defaults_pass_on_one_sided_bounds_and_infinite_settings():
+    """Review 2026-12-11, GAP2-01: ``resolved_defaults`` and ``bank.check()``
+    must succeed on one-sided bounds (where the missing side is ``±inf`` in
+    ``Constraint``) and on every documented infinite model setting rather than
+    raising a "defect in rheon" error."""
+    import json
+
+    from rheon import _rheon as native
+    from rheon import _spec
+
+    rng = np.random.default_rng(1211)
+    n = 120
+    df = pl.DataFrame(
+        {
+            "t": [float(i) for i in range(n)],
+            "x0": rng.normal(size=n),
+            "x1": rng.normal(size=n),
+            "y": rng.normal(size=n),
+            "s": [i // 40 for i in range(n)],
+        }
+    )
+
+    bound_variants: list[dict[str, object]] = [
+        {},
+        {"coef_min": 0.0},
+        {"coef_max": 1.0},
+        {"coef_min": 0.0, "coef_max": 1.0},
+        {"coef_min": [float("-inf"), 0.0], "coef_max": [1.0, float("inf")]},
+        {"coef_sum": 1.0},
+        {"coef_min": 0.0, "coef_sum": 1.0},
+    ]
+
+    specs: list[dict[str, object]] = []
+    for i, bv in enumerate(bound_variants):
+        specs.append(
+            rp.spec.ewridge(f"ew_{i}", targets=["y"], features=["x0", "x1"], half_life=50.0, **bv)
+        )
+        specs.append(
+            rp.spec.sgd(f"sgd_{i}", targets=["y"], features=["x0", "x1"], half_life=50.0, **bv)
+        )
+        specs.append(
+            rp.spec.pa(f"pa_{i}", targets=["y"], features=["x0", "x1"], half_life=50.0, **bv)
+        )
+
+    specs.extend(
+        [
+            rp.spec.sgd(
+                "sgd_huber_inf",
+                targets=["y"],
+                features=["x0", "x1"],
+                half_life=50.0,
+                loss="huber",
+                huber_delta=float("inf"),
+            ),
+            rp.spec.huber(
+                "huber_inf",
+                targets=["y"],
+                features=["x0", "x1"],
+                half_life=50.0,
+                huber_delta=float("inf"),
+            ),
+            rp.spec.pa(
+                "pa_c_inf",
+                targets=["y"],
+                features=["x0", "x1"],
+                half_life=50.0,
+                c=float("inf"),
+            ),
+            rp.spec.ewridge(
+                "ew_long_inf",
+                targets=["y"],
+                features=["x0", "x1"],
+                half_life=50.0,
+                clock="t",
+                gap_cap=10.0,
+                session="s",
+                session_gap=1.0,
+                session_shrink=0.5,
+                long_half_life=float("inf"),
+            ),
+            rp.spec.lasso(
+                "lasso_sel_inf",
+                targets=["y"],
+                features=["x0", "x1"],
+                half_life=50.0,
+                penalties=[0.1, 0.01],
+                select_half_life=float("inf"),
+            ),
+            rp.spec.marginal(
+                "marg_huber_inf",
+                targets=["y"],
+                features=["x0", "x1"],
+                half_life=50.0,
+                bins=4,
+                bin_stat="huber",
+                bin_huber_delta=float("inf"),
+            ),
+            rp.spec.marginal(
+                "marg_budget_inf",
+                targets=["y"],
+                features=["x0", "x1"],
+                half_life=50.0,
+                bins=4,
+                bin_budget=float("inf"),
+            ),
+        ]
+    )
+
+    for spec in specs:
+        resolved = json.loads(native.resolved_defaults(_spec._json(spec)))
+        assert "model" in resolved, spec["name"]
+    bank = rp.ModelBank(specs)
+    bank.fit_predict(df)
+    checked = bank.check()
+    assert isinstance(checked, pl.DataFrame)
+    exported = bank.write_json()
+    assert isinstance(exported, str) and len(exported) > 0

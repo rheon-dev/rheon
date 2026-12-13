@@ -510,3 +510,52 @@ fn core_default_configs_align_with_resolved_spec_defaults() {
     let ev_cfg: EvidenceCfg = serde_json::from_value(ev["model"]["evidence"].clone()).unwrap();
     assert_eq!(ev_cfg, EvidenceCfg::default());
 }
+
+/// Review 2026-12-11, GAP2-01: `resolved_defaults` must succeed for every
+/// model kind with every optional bound combination (none / one-sided lo /
+/// one-sided hi / mixed / both / sum alone / simplex) and every infinite
+/// model parameter rather than failing `faithful_json` on `±inf`.
+#[test]
+fn resolved_defaults_succeeds_for_every_optional_bound_and_infinite_setting() {
+    let bound_variants = [
+        "",
+        "coef_min = 0.0\n",
+        "coef_max = 1.0\n",
+        "coef_min = 0.0\ncoef_max = 1.0\n",
+        "coef_min = [\"-inf\", 0.0]\ncoef_max = [1.0, \"inf\"]\n",
+        "coef_sum = 1.0\n",
+        "coef_min = 0.0\ncoef_sum = 1.0\n",
+    ];
+    for kind in ["ewridge", "sgd", "pa"] {
+        for bounds in bound_variants {
+            let r = resolved_with("", &format!("type = \"{kind}\"\n{bounds}"));
+            assert!(r["model"].is_object(), "{kind} / {bounds}");
+        }
+    }
+
+    // Every other model-level parameter that accepts `inf`.
+    for (top, model) in [
+        (
+            "",
+            "type = \"sgd\"\nloss = \"huber\"\nhuber_delta = \"inf\"",
+        ),
+        ("", "type = \"huber\"\nhuber_delta = \"inf\""),
+        ("", "type = \"pa\"\nc = \"inf\""),
+        (
+            "clock = \"t\"\ngap_cap = 10.0\nsession = \"s\"\nsession_gap = 1.0",
+            "type = \"ewridge\"\nsession_shrink = 0.5\nlong_half_life = \"inf\"",
+        ),
+        (
+            "",
+            "type = \"lasso\"\npenalties = [0.1, 0.01]\nselect_half_life = \"inf\"",
+        ),
+        (
+            "",
+            "type = \"marginal\"\nbins = 4\nbin_stat = \"huber\"\nbin_huber_delta = \"inf\"",
+        ),
+        ("", "type = \"marginal\"\nbins = 4\nbin_budget = \"inf\""),
+    ] {
+        let r = resolved_with(top, model);
+        assert!(r["model"].is_object(), "{model}");
+    }
+}

@@ -1009,9 +1009,11 @@ impl Default for RunOptions {
 /// path; `keep_columns` naming a column it has not got is `ColumnNotFound`),
 /// `PolarsError::IO` as `writing <output>: ...` for the output, and
 /// [`Bank::fit_predict`]'s for the data. Whatever ends the run leaves the
-/// previous `output` in place and `save_state` unwritten: the state is saved
-/// last, as `PolarsError::IO` `saving state <path>: ...` if that fails, so a
-/// state file always has an output to go with it.
+/// previous `output` in place and `save_state` unwritten: the output (and any
+/// `closed_groups` sidecar) is committed durably before the state is saved and
+/// committed durably, as `PolarsError::IO` `saving state <path>: ...` if that
+/// fails, so a crash or power loss never advances the state without durable
+/// output.
 pub fn run_config(
     cfg: &RunConfig,
     progress: impl FnMut(RunStats) -> PolarsResult<()>,
@@ -1176,7 +1178,8 @@ fn run_config_inner<'a>(
         progress,
     )?;
     if let Some(p) = &cfg.save_state {
-        bank.save(p).map_err(|e| io_err("saving state", p, e))?;
+        bank.save_durable(p)
+            .map_err(|e| io_err("saving state", p, e))?;
     }
     Ok((stats, readiness_lines(&bank, &last)))
 }
@@ -2251,8 +2254,8 @@ fn write_frames_file(
     if complete {
         let t = Instant::now();
         // The output is complete, footer and all, and its handle is closed;
-        // publish it under its own name.
-        pending.commit()?;
+        // publish it durably before any `--save-state` commit runs.
+        pending.commit_durable()?;
         busy += t.elapsed();
     }
     Ok(busy)
@@ -3055,5 +3058,129 @@ mod tests {
                 "{err}"
             );
         }
+    }
+
+    /// Review 2026-12-11, GAP2-03: the runner must commit its output (and any
+    /// `closed_groups` sidecar) durably (`SyncFile` -> durable `Rename` ->
+    /// `SyncDir`) strictly *before* committing `save_state` durably, including
+    /// when output and state sit in different directories.
+    #[test]
+    fn runner_commits_output_durably_before_saving_state_durably() {
+        use super::{Input, RunConfig, run_config_on};
+        use crate::atomic::{CommitEvent, CommitRecorder};
+
+        let root =
+            std::env::temp_dir().join(format!("rheon-runner-commit-order-{}", std::process::id()));
+        let out_dir = root.join("out");
+        let state_dir = root.join("state");
+        let closed_dir = root.join("closed");
+        std::fs::create_dir_all(&out_dir).unwrap();
+        std::fs::create_dir_all(&state_dir).unwrap();
+        std::fs::create_dir_all(&closed_dir).unwrap();
+
+        let out_path = out_dir.join("preds.parquet");
+        let state_path = state_dir.join("bank.state");
+        let closed_path = closed_dir.join("closed.parquet");
+
+        let df = df!(
+            "g" => [1i64, 1, 2, 2, 3, 3],
+            "x0" => [1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
+            "y" => [2.0, 4.0, 6.0, 8.0, 10.0, 12.0],
+        )
+        .unwrap();
+        let spec: crate::Spec = serde_json::from_str(
+            r#"{"name": "m", "model": {"type": "ewridge"}, "targets": ["y"],
+                "features": ["x0"], "half_life": 10.0, "group": "g",
+                "group_close": "monotone"}"#,
+        )
+        .unwrap();
+
+        let cfg = RunConfig {
+            input: PathBuf::from("unused.parquet"),
+            input_format: None,
+            output: out_path.clone(),
+            output_format: None,
+            output_layout: super::OutputLayout::Struct,
+            closed_groups: Some(closed_path.clone()),
+            keep_columns: Vec::new(),
+            chunk_size: 2,
+            threads: None,
+            load_state: None,
+            save_state: Some(state_path.clone()),
+            predict: false,
+            skip_learned: false,
+            clock_runs_on: false,
+            specs: vec![spec],
+            max_total_bytes: None,
+        };
+
+        let rec = CommitRecorder::under(&root);
+        run_config_on(&cfg, Input::Lazy(df.lazy()), |_| Ok(())).unwrap();
+        let events = rec.events();
+        drop(rec);
+
+        let check_durable = |path: &Path, dir: &Path| -> (usize, usize) {
+            let sf = events
+                .iter()
+                .position(|e| e == &CommitEvent::SyncFile(path.to_path_buf()))
+                .unwrap_or_else(|| panic!("missing SyncFile for {}: {events:#?}", path.display()));
+            let rn = events
+                .iter()
+                .position(|e| {
+                    e == &CommitEvent::Rename {
+                        dest: path.to_path_buf(),
+                        durable: true,
+                    }
+                })
+                .unwrap_or_else(|| {
+                    panic!("missing durable Rename for {}: {events:#?}", path.display())
+                });
+            assert!(
+                sf < rn,
+                "expected SyncFile < Rename for {}: ({sf}, {rn}) in {events:#?}",
+                path.display()
+            );
+            #[cfg(unix)]
+            let done = {
+                let sd = events
+                    .iter()
+                    .position(|e| {
+                        e == &CommitEvent::SyncDir {
+                            dir: dir.to_path_buf(),
+                            dest: path.to_path_buf(),
+                        }
+                    })
+                    .unwrap_or_else(|| {
+                        panic!("missing SyncDir for {}: {events:#?}", path.display())
+                    });
+                assert!(
+                    rn < sd,
+                    "expected Rename < SyncDir for {}: ({rn}, {sd}) in {events:#?}",
+                    path.display()
+                );
+                sd
+            };
+            #[cfg(not(unix))]
+            let done = {
+                let _ = dir;
+                rn
+            };
+            (sf, done)
+        };
+
+        let (_, closed_done) = check_durable(&closed_path, &closed_dir);
+        let (_, out_done) = check_durable(&out_path, &out_dir);
+        let (state_start, _) = check_durable(&state_path, &state_dir);
+
+        assert!(
+            out_done < state_start,
+            "output durable commit ({out_done}) must finish strictly before state commit starts ({state_start}): {events:#?}"
+        );
+        assert!(
+            closed_done < state_start,
+            "closed_groups durable commit ({closed_done}) must finish strictly before state commit starts ({state_start}): {events:#?}"
+        );
+
+        std::fs::remove_dir_all(&root).unwrap();
     }
 }

@@ -230,6 +230,15 @@ fn every_form_a_schema_moved_is_written_by_a_fixture() {
                     && v.as_f64().is_some_and(|x| x != 0.0)
             },
         ),
+        (
+            "bank_breaks_factor",
+            "the breaks' factor weight reference",
+            |p, v| {
+                p.contains(".breaks.")
+                    && p.contains(".w_ref.")
+                    && v.as_f64().is_some_and(|x| x > 0.0)
+            },
+        ),
         // The diagnostics' horizon on the clock (schema 73, before any
         // release; PLAN 538/536): the breaks' exact ring, RESET's full ring,
         // and the sandwich's and Breusch-Pagan's bucket sums, on a number

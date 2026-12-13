@@ -5570,45 +5570,6 @@ impl Bank {
         };
         Ok(bank)
     }
-
-    /// Write the state to `path`, atomically: a temporary sibling, then a
-    /// rename over the destination (`crate::atomic`). An interrupted save
-    /// used to leave a truncated file and take the last good state with it,
-    /// which is a resume loop starting the stream over.
-    ///
-    /// The error is the filesystem's, without the path: the caller names it,
-    /// and keeps the kind (the Python side raises `FileNotFoundError` for a
-    /// directory that is not there, `PermissionError` for one it cannot
-    /// write, ... from it).
-    pub fn save(&self, path: &Path) -> std::io::Result<()> {
-        self.save_through(path, |bank, w| bank.write_msgpack_io(w))
-    }
-
-    /// [`Bank::save`] with the encoding written by `encode`, so a test can
-    /// hand it a writer that fails part way.
-    fn save_through(
-        &self,
-        path: &Path,
-        encode: impl FnOnce(&Self, &mut std::io::BufWriter<std::fs::File>) -> std::io::Result<()>,
-    ) -> std::io::Result<()> {
-        self.refuse_if_broken()
-            .map_err(|e| std::io::Error::other(e.to_string()))?;
-        let (file, pending) = crate::atomic::AtomicFile::create(path)?;
-        let mut w = std::io::BufWriter::with_capacity(1 << 20, file);
-        encode(self, &mut w)?;
-        // Flushed, then closed, so `commit` reopens exactly one handle to sync.
-        w.into_inner().map_err(|e| e.into_error())?;
-        pending.commit()
-    }
-
-    /// [`Bank::load_bytes`] over a file. The error is a message, whichever
-    /// step failed; a caller who needs to tell the two apart -- a file that
-    /// could not be read from a file that is not a bank -- does the read
-    /// itself (`RunConfig::open_bank`, the Python `ModelBank.load`).
-    pub fn load(path: &Path, expected_specs: Option<&[Spec]>) -> Result<Self, String> {
-        let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-        Self::load_bytes(&bytes, expected_specs)
-    }
 }
 
 mod fields;

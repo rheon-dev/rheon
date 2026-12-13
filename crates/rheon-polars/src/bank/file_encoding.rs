@@ -226,6 +226,73 @@ impl<W: std::io::Write> std::io::Write for Stash<'_, W> {
     }
 }
 
+impl Bank {
+    /// Write the state to `path`, atomically: a temporary sibling is written,
+    /// synced to disk, and renamed over the destination (`crate::atomic`), so
+    /// an interrupted save never leaves a truncated or empty file.
+    ///
+    /// On Unix, the parent directory is not synced after the rename, so a
+    /// sudden power loss right after return can still leave the previous file
+    /// in place until the directory entry reaches disk; callers that need the
+    /// rename itself to be durable against power loss (such as the CLI runner)
+    /// call [`Bank::save_durable`].
+    ///
+    /// The error is the filesystem's, without the path: the caller names it,
+    /// and keeps the kind (the Python side raises `FileNotFoundError` for a
+    /// directory that is not there, `PermissionError` for one it cannot
+    /// write, ... from it).
+    pub fn save(&self, path: &Path) -> std::io::Result<()> {
+        self.save_through_mode(path, false, |bank, w| bank.write_msgpack_io(w))
+    }
+
+    /// [`Bank::save`], and make the rename itself durable
+    /// (`AtomicFile::commit_durable`): syncs the parent directory after the
+    /// rename on Unix and requests write-through rename on Windows.
+    pub(crate) fn save_durable(&self, path: &Path) -> std::io::Result<()> {
+        self.save_through_mode(path, true, |bank, w| bank.write_msgpack_io(w))
+    }
+
+    /// [`Bank::save`] with the encoding written by `encode`, so a test can
+    /// hand it a writer that fails part way.
+    #[cfg(test)]
+    fn save_through(
+        &self,
+        path: &Path,
+        encode: impl FnOnce(&Self, &mut std::io::BufWriter<std::fs::File>) -> std::io::Result<()>,
+    ) -> std::io::Result<()> {
+        self.save_through_mode(path, false, encode)
+    }
+
+    fn save_through_mode(
+        &self,
+        path: &Path,
+        durable: bool,
+        encode: impl FnOnce(&Self, &mut std::io::BufWriter<std::fs::File>) -> std::io::Result<()>,
+    ) -> std::io::Result<()> {
+        self.refuse_if_broken()
+            .map_err(|e| std::io::Error::other(e.to_string()))?;
+        let (file, pending) = crate::atomic::AtomicFile::create(path)?;
+        let mut w = std::io::BufWriter::with_capacity(1 << 20, file);
+        encode(self, &mut w)?;
+        // Flushed, then closed, so `commit` syncs through its own handle.
+        w.into_inner().map_err(|e| e.into_error())?;
+        if durable {
+            pending.commit_durable()
+        } else {
+            pending.commit()
+        }
+    }
+
+    /// [`Bank::load_bytes`] over a file. The error is a message, whichever
+    /// step failed; a caller who needs to tell the two apart -- a file that
+    /// could not be read from a file that is not a bank -- does the read
+    /// itself (`RunConfig::open_bank`, the Python `ModelBank.load`).
+    pub fn load(path: &Path, expected_specs: Option<&[Spec]>) -> Result<Self, String> {
+        let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        Self::load_bytes(&bytes, expected_specs)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::Bank;

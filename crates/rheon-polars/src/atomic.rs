@@ -24,11 +24,14 @@
 //! is not flushed to its directory, so on POSIX a power loss just after it
 //! can leave the old file: "old or new" holds, and "new" is durable once the
 //! directory is, which `AtomicFile::commit_durable` waits for (a pipeline
-//! checkpoint's save). And a process killed between creating the temporary
-//! and renaming it leaves `.name.tmpPID-TOKEN-seq` beside the destination:
-//! the first save of that destination by a later process removes it once it
-//! has gone unmodified for a week (`AtomicFile::create`), and nothing else
-//! removes it. A pid alone does not name one process across PID namespaces
+//! checkpoint's save, and the CLI runner's output and state saves). And a
+//! process killed between creating the temporary and renaming it leaves
+//! `.name.tmpPID-TOKEN-seq` beside the destination: the first save of a
+//! destination in that directory by a later process removes any stale
+//! `.name.tmp*` of that destination and any stale tokened temporary
+//! `.<any>.tmp<pid>-<16hex>-<seq>` in the same directory once unmodified for a
+//! week (`AtomicFile::create`), so dated state files also sweep older dead
+//! temporaries. A pid alone does not name one process across PID namespaces
 //! (two containers on one volume, both pid 1), so each process's names carry
 //! a random token too, and no process removes or reuses a name another may
 //! be writing (review 2026-12-05, IMP-21 (3)).
@@ -97,8 +100,37 @@ fn temp_name(dest: &Path, seq: u64) -> io::Result<PathBuf> {
     )))
 }
 
-/// Remove the temporaries beside `dest` that a killed writer left: each
-/// `.name.tmp*` sibling unmodified for [`STALE_AFTER`], whoever named it.
+/// Whether `name` has the shape [`temp_name`] writes for some destination:
+/// `.<dest>.tmp<pid>-<16 lowercase hex digits>-<seq>`, with non-empty `<dest>`,
+/// ASCII-digit `<pid>` and `<seq>`, and the 16-hex-digit process token.
+fn is_tokened_temp(name: &str) -> bool {
+    let Some(rest) = name.strip_prefix('.') else {
+        return false;
+    };
+    let Some((dest, suffix)) = rest.rsplit_once(".tmp") else {
+        return false;
+    };
+    if dest.is_empty() {
+        return false;
+    }
+    let mut parts = suffix.split('-');
+    let (Some(pid), Some(tok), Some(seq), None) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
+        return false;
+    };
+    !pid.is_empty()
+        && pid.bytes().all(|b| b.is_ascii_digit())
+        && tok.len() == 16
+        && tok.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+        && !seq.is_empty()
+        && seq.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// Remove the temporaries in `dest`'s directory that a killed writer left:
+/// each `.name.tmp*` sibling of `dest` and each tokened temporary
+/// `.<other>.tmp<pid>-<token>-<seq>` (including from earlier dated files in the
+/// same directory) unmodified for [`STALE_AFTER`], whoever named it.
 /// Once per destination per process, so a process saving often reads its
 /// folder once; errors are passed over, since litter left is no failure of
 /// the save.
@@ -126,7 +158,9 @@ fn clear_stale(dest: &Path) {
     };
     let now = std::time::SystemTime::now();
     for entry in entries.flatten() {
-        if !entry.file_name().to_string_lossy().starts_with(&prefix) {
+        let entry_name = entry.file_name();
+        let entry_name = entry_name.to_string_lossy();
+        if !entry_name.starts_with(&prefix) && !is_tokened_temp(&entry_name) {
             continue;
         }
         let Ok(meta) = entry.path().symlink_metadata() else {
@@ -297,6 +331,8 @@ impl AtomicFile {
             .take()
             .ok_or_else(|| io::Error::other("internal: a temporary committed twice"))?;
         handle.sync_all()?;
+        #[cfg(test)]
+        record_commit(&self.dest, CommitEvent::SyncFile(self.dest.clone()));
         if !still_ours(&handle, &self.tmp)? {
             // Another's file: neither published nor removed.
             self.pending = false;
@@ -310,6 +346,14 @@ impl AtomicFile {
         // the file Windows renames.
         drop(handle);
         rename_over(&self.tmp, &self.dest, durable)?;
+        #[cfg(test)]
+        record_commit(
+            &self.dest,
+            CommitEvent::Rename {
+                dest: self.dest.clone(),
+                durable,
+            },
+        );
         self.pending = false;
         Ok(())
     }
@@ -336,15 +380,31 @@ impl AtomicFile {
     /// other failure of the sync is an error whose message says the new
     /// file is in place and not known to be on the disk.
     pub(crate) fn commit_durable(self) -> io::Result<()> {
+        #[cfg(test)]
+        let dest = self.dest.clone();
         let dir = self
             .dest
             .parent()
             .filter(|p| !p.as_os_str().is_empty())
             .map_or_else(|| PathBuf::from("."), Path::to_path_buf);
         let handle = open_dir(&dir)?;
+        #[cfg(test)]
+        let has_dir_handle = handle.is_some();
         self.commit_with(true)?;
         match sync_dir(handle) {
-            Ok(()) => Ok(()),
+            Ok(()) => {
+                #[cfg(test)]
+                if has_dir_handle {
+                    record_commit(
+                        &dest,
+                        CommitEvent::SyncDir {
+                            dir,
+                            dest: dest.clone(),
+                        },
+                    );
+                }
+                Ok(())
+            }
             Err(e) if cannot_sync_a_dir(&e) => Ok(()),
             Err(e) => Err(io::Error::new(
                 e.kind(),
@@ -571,6 +631,86 @@ fn resolve_symlink(path: &Path) -> PathBuf {
             fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
         }
         _ => path.to_path_buf(),
+    }
+}
+
+#[cfg(test)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum CommitEvent {
+    SyncFile(PathBuf),
+    Rename { dest: PathBuf, durable: bool },
+    SyncDir { dir: PathBuf, dest: PathBuf },
+}
+
+#[cfg(test)]
+struct RecorderSlot {
+    id: u64,
+    root: PathBuf,
+    canon: Option<PathBuf>,
+    events: Vec<CommitEvent>,
+}
+
+#[cfg(test)]
+static COMMIT_RECORDERS: Mutex<Vec<RecorderSlot>> = Mutex::new(Vec::new());
+#[cfg(test)]
+static NEXT_RECORDER_ID: AtomicU64 = AtomicU64::new(1);
+
+#[cfg(test)]
+fn record_commit(dest: &Path, event: CommitEvent) {
+    let mut slots = COMMIT_RECORDERS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    for slot in slots.iter_mut() {
+        let matches = dest.starts_with(&slot.root)
+            || slot.canon.as_ref().is_some_and(|c| dest.starts_with(c));
+        if matches {
+            slot.events.push(event.clone());
+        }
+    }
+}
+
+/// Test-only observer recording file syncs, renames, and directory syncs for
+/// destinations under `root`, across threads.
+#[cfg(test)]
+pub(crate) struct CommitRecorder {
+    id: u64,
+}
+
+#[cfg(test)]
+impl CommitRecorder {
+    pub(crate) fn under(root: &Path) -> Self {
+        let id = NEXT_RECORDER_ID.fetch_add(1, Ordering::Relaxed);
+        let canon = fs::canonicalize(root).ok();
+        let mut slots = COMMIT_RECORDERS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        slots.push(RecorderSlot {
+            id,
+            root: root.to_path_buf(),
+            canon,
+            events: Vec::new(),
+        });
+        Self { id }
+    }
+
+    pub(crate) fn events(&self) -> Vec<CommitEvent> {
+        let slots = COMMIT_RECORDERS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        slots
+            .iter()
+            .find(|s| s.id == self.id)
+            .map_or_else(Vec::new, |s| s.events.clone())
+    }
+}
+
+#[cfg(test)]
+impl Drop for CommitRecorder {
+    fn drop(&mut self) {
+        let mut slots = COMMIT_RECORDERS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        slots.retain(|s| s.id != self.id);
     }
 }
 
@@ -1077,5 +1217,93 @@ mod tests {
         assert_eq!(token(), t);
         let a = temp_name(Path::new("out/state"), 3).unwrap();
         assert!(a.to_string_lossy().contains(&format!("{t:016x}")), "{a:?}");
+    }
+
+    /// Review 2026-12-11, GAP2-03: `commit_durable` syncs the temporary file,
+    /// renames it with `durable = true`, and syncs the parent directory after
+    /// the rename; plain `commit` syncs the file and renames with
+    /// `durable = false` and no directory sync.
+    #[test]
+    fn commit_durable_syncs_file_renames_then_syncs_dir() {
+        let dir = std::env::temp_dir().join(format!("rheon-atomic-hook-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let plain = dir.join("plain.state");
+        let durable = dir.join("durable.state");
+        let rec = CommitRecorder::under(&dir);
+
+        let (mut f, pending) = AtomicFile::create(&plain).unwrap();
+        f.write_all(b"plain").unwrap();
+        drop(f);
+        pending.commit().unwrap();
+
+        let (mut f, pending) = AtomicFile::create(&durable).unwrap();
+        f.write_all(b"durable").unwrap();
+        drop(f);
+        pending.commit_durable().unwrap();
+
+        let events = rec.events();
+        let mut expected = vec![
+            CommitEvent::SyncFile(plain.clone()),
+            CommitEvent::Rename {
+                dest: plain,
+                durable: false,
+            },
+            CommitEvent::SyncFile(durable.clone()),
+            CommitEvent::Rename {
+                dest: durable.clone(),
+                durable: true,
+            },
+        ];
+        #[cfg(unix)]
+        expected.push(CommitEvent::SyncDir {
+            dir: dir.clone(),
+            dest: durable,
+        });
+        assert_eq!(events, expected);
+        drop(rec);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Review 2026-12-11, GAP2-03: writing a new dated state file sweeps stale
+    /// tokened temporaries (` .<name>.tmp<pid>-<16hex>-<seq> `) left by killed
+    /// writers of *other* dated names and PIDs in the same directory once they
+    /// are past `STALE_AFTER`, while leaving younger temporaries, plain files,
+    /// and non-matching dotfiles untouched.
+    #[test]
+    fn stale_temp_of_another_dated_name_and_pid_is_cleared() {
+        let dir = std::env::temp_dir().join(format!("rheon-atomic-dated-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let day = std::time::Duration::from_secs(86_400);
+        let aged = |name: &str, days: u32| {
+            let path = dir.join(name);
+            let f = File::create(&path).unwrap();
+            f.set_modified(std::time::SystemTime::now() - day * days)
+                .unwrap();
+            path
+        };
+        let old_dated = aged(".ridge-2026-01-01.state.tmp99999-0123456789abcdef-0", 8);
+        let old_other_seq = aged(".foo.tmp.state.tmp42-abcdef0123456789-17", 10);
+        let young_dated = aged(".ridge-2026-01-08.state.tmp88888-fedcba9876543210-2", 6);
+        let non_matching = aged(".other.tmp1-0", 8);
+        let plain_dated = aged("ridge-2026-01-01.state", 8);
+        let old_dir = dir.join(".ridge-2026-01-01.state.tmp77777-0123456789abcdef-0");
+        fs::create_dir_all(&old_dir).unwrap();
+
+        let today = dir.join("ridge-2026-01-09.state");
+        write(&today, b"fresh").unwrap();
+
+        assert!(!old_dated.exists(), "stale dated temp should be cleared");
+        assert!(
+            !old_other_seq.exists(),
+            "stale temp with .tmp inside dest name should be cleared"
+        );
+        assert!(young_dated.exists(), "young dated temp must stay");
+        assert!(non_matching.exists(), "non-tokened dotfile must stay");
+        assert!(plain_dated.exists(), "real dated state file must stay");
+        assert!(
+            old_dir.exists(),
+            "directory matching temp pattern must stay"
+        );
+        fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -438,3 +438,40 @@ def test_the_factors_size_on_every_cell_of_fables_grid():
         mean = 100 * float(np.mean([g["cusum"] for g in got]))
         assert abs(mean - fable) <= tol, (h, declared, true, mean, fable)
         assert max(g["null"] for g in got) < 1e-3, (h, declared, true)
+
+
+@pytest.mark.parametrize("form", ["rows", "rows_quantile", "clock"])
+def test_breaks_factor_is_weight_scale_equivariant_across_extreme_scales(form):
+    """Review 2026-12-11, FAC-05: scaling every row's weight by a constant
+    across ``1e-80 .. 1e70`` (well past both the ``w^5..w^6`` underflow and
+    overflow thresholds) must leave ``cusum``, ``cusum_sq``, ``break_wald``,
+    and ``studentized`` equal to the ``c = 1`` run within ``1e-10``."""
+    df = _frame(n=500, seed=1211)
+
+    def run_scaled(c: float) -> pl.DataFrame:
+        spec = dict(SPECS[form]())
+        spec["min_weight"] = 10.0 * c
+        bank = rp.ModelBank([spec])
+        return bank.fit_predict(df.with_columns(pl.col("w") * c)).unnest("m").select(FIELDS)
+
+    ref = run_scaled(1.0)
+    for f in FIELDS:
+        assert ref[f].drop_nulls().len() > 200, f"{form}/{f}: expected non-null values"
+
+    for c in (1e-80, 1e-50, 1e-30, 1e30, 1e50, 1e70):
+        got = run_scaled(c)
+        for f in FIELDS:
+            a = ref[f].cast(pl.Float64).to_numpy()
+            b = got[f].cast(pl.Float64).to_numpy()
+            assert np.array_equal(np.isnan(a), np.isnan(b)), (
+                f"{form}/{f} at c={c:.0e}: null mismatch "
+                f"(ref non-null={(~np.isnan(a)).sum()}, got={(~np.isnan(b)).sum()})"
+            )
+            ok = ~np.isnan(a)
+            np.testing.assert_allclose(
+                b[ok],
+                a[ok],
+                rtol=1e-10,
+                atol=1e-10,
+                err_msg=f"{form}/{f} at c={c:.0e}",
+            )

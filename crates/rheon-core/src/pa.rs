@@ -185,6 +185,7 @@ pub struct PaCfg {
     /// beside `||z||²`, in its units and free of the target's (the module
     /// docs). Ignored by [`PaMode::Pa`]; `inf` caps nothing, so either
     /// bounded mode is [`PaMode::Pa`] exactly.
+    #[serde(with = "crate::humanfloat::f64_or_tag")]
     pub c: f64,
     /// Half-width of the insensitive tube, in units of the target's own EW
     /// standard deviation: rows already this close are passive. The module

@@ -135,7 +135,7 @@ pub struct EwRidgeCfg {
     #[serde(default)]
     pub session_shrink: Option<f64>,
     /// Half-life of the slow twin. Required by `session_shrink`.
-    #[serde(default)]
+    #[serde(default, with = "crate::humanfloat::opt_f64_or_tag")]
     pub long_half_life: Option<f64>,
     /// Outputs are null until `n_eff` (before the row's update) reaches this.
     pub min_weight: f64,
@@ -288,13 +288,8 @@ fn default_true() -> bool {
 
 impl Serialize for EwRidgeCfg {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use crate::humanfloat::{F64 as HumanF64, OptF64 as HumanOptF64};
         use serde::ser::SerializeStruct;
-        struct HumanF64(f64);
-        impl Serialize for HumanF64 {
-            fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-                crate::humanfloat::f64_or_tag::serialize(&self.0, s)
-            }
-        }
         let len = if self.prior_weight.is_some() || !self.prior_include_intercept {
             25
         } else if self.constraint.is_some() {
@@ -319,7 +314,7 @@ impl Serialize for EwRidgeCfg {
         st.serialize_field("ridge_scale", &self.ridge_scale)?;
         st.serialize_field("coef_prior", &self.coef_prior)?;
         st.serialize_field("session_shrink", &self.session_shrink)?;
-        st.serialize_field("long_half_life", &self.long_half_life)?;
+        st.serialize_field("long_half_life", &HumanOptF64(self.long_half_life))?;
         st.serialize_field("min_weight", &self.min_weight)?;
         st.serialize_field("solve_every", &HumanF64(self.solve_every))?;
         st.serialize_field("max_rows_between_solves", &self.max_rows_between_solves)?;

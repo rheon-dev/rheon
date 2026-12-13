@@ -206,7 +206,10 @@ pub enum BinStat {
     /// times the target's robust scale (the module doc's "A robust location
     /// per bin"). `delta` above 0; `inf` clips nothing, which is the mean
     /// to the bit.
-    Huber { delta: f64 },
+    Huber {
+        #[serde(with = "crate::humanfloat::f64_or_tag")]
+        delta: f64,
+    },
 }
 
 impl BinStat {
@@ -1839,7 +1842,11 @@ pub struct BinCfg {
     /// model refuses to build; `None` is [`DEFAULT_BUDGET_MIB`], and
     /// infinity is no bound (docs/PLAN.md task 131). Skipped when absent,
     /// so a spec that does not set it keeps its bytes.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "crate::humanfloat::opt_f64_or_tag"
+    )]
     pub budget_mib: Option<f64>,
     /// The warm-up over a span of the clock in place of `warm_rows`
     /// (`bin_warm_span`): the edges are fixed at the first learned row at

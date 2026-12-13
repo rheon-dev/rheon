@@ -4660,12 +4660,22 @@ class ModelBank:
 
         The state is versioned MessagePack. A path is written to a temporary
         file beside it, synced to the disk, and renamed into place, so a
-        power loss cannot leave an empty file where a good state was. The
-        sync takes about 4 ms on macOS, against about 0.1 ms to write a state
-        of 396 KiB. In the same measurement, on a Mac, a whole save of 500
-        groups (encoding the state, writing it and renaming it) took 5.0 ms
-        with the sync and 0.5 ms without it. A save after every chunk is
-        dominated by the sync, and a save after every hundredth chunk is not.
+        crash or power loss never leaves a truncated or empty file where a
+        good state was: readers see either the previous state or the new one.
+        On Unix, ``ModelBank.save`` does not fsync the parent directory after
+        the rename, so a sudden power loss right after ``save`` returns can
+        still leave the previous file in place until the directory entry
+        reaches disk. When the rename itself must survive an immediate power
+        loss (for example, before committing external offsets or pairing state
+        with output), sync the parent directory as well, use
+        :func:`rheon.stream.save_checkpoint`, or run the ``rheon`` command
+        line, both of which sync the parent directory after each rename. The
+        file sync takes about 4 ms on macOS, against about 0.1 ms to write a
+        state of 396 KiB. In the same measurement, on a Mac, a whole save of
+        500 groups (encoding the state, writing it and renaming it) took
+        5.0 ms with the sync and 0.5 ms without it. A save after every chunk
+        is dominated by the sync, and a save after every hundredth chunk is
+        not.
         """
         if isinstance(file, (str, os.PathLike)):
             self._native.save(os.fspath(file))

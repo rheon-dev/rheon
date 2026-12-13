@@ -57,13 +57,13 @@ the same state as one run's: True
 
 ## One state file, however the bank is run
 
-**Every execution mode reads and writes the exact same state format, and every file save is atomic.** `ModelBank`, lazy Polars queries, and the command-line tool emit identical bytes for identical streams. Each writes to a temporary file beside the destination and renames it atomically, so a crash mid-write never corrupts an existing state file. Only the save trigger differs:
+**Every execution mode reads and writes the exact same state format, and every file save is atomic.** `ModelBank`, lazy Polars queries, and the command-line tool emit identical bytes for identical streams. Each writes to a temporary file beside the destination, syncs the file, and renames it atomically. A crash mid-write never corrupts or truncates an existing state file. On Unix, `ModelBank.save` and lazy queries do not fsync the parent directory, so power loss right after return can leave the prior file in place until the directory entry reaches disk. The `rheon` command line and `rp.stream.save_checkpoint` also sync the parent directory after each rename (or request write-through rename on Windows). Only the save trigger differs:
 
 | execution mode | save | load | when the file is written |
 |---|---|---|---|
 | Python `ModelBank` | `bank.save(path)` | `rp.ModelBank.load` | immediately when `bank.save` is called |
 | lazy Polars query | `save_state=` | `load_state=` | once the bank receives its last row (end of input or `head(n)` limit) |
-| command line (`rheon`) | `--save-state` | `--load-state` | only after the output file finishes writing |
+| command line (`rheon`) | `--save-state` | `--load-state` | only after the output file is committed durably |
 
 The snippet below verifies byte-for-byte identity across `bank.save`, a lazy query's `save_state=`, and `bank.save_bytes()` using `df` and `ticks.parquet` from [Example data](../EXAMPLE-DATA.md):
 
@@ -112,6 +112,6 @@ as bytes too: True
 
 **Polars 2.0 narrows this window, though neither behavior is guaranteed.** Tested with 500-row chunks and a failing downstream cast, Polars 1.44.1 still wrote the state on both 4,000-row and 40,000-row streams. Under the same test, `2.0.0rc1` aborted early enough to skip writing at 40,000 rows, though it still wrote at 4,000 rows. Downstream cancellation timing remains an internal Polars implementation detail.
 
-**Use the command line whenever state and output must commit strictly together.** The `rheon` binary writes `--save-state` only after its output file finishes cleanly.
+**Use the command line when state must not advance ahead of durable output.** Two separate files cannot commit in one atomic filesystem operation, especially across different filesystems. Instead, `rheon` commits them in crash-safe order. First, it writes, syncs, and renames the output file (and any `closed_groups` sidecar) and flushes their parent directories. Only then does it write, sync, rename, and flush the parent directory of `--save-state`. On Windows, where directories cannot be synced directly, it requests write-through renames. If the process crashes or power fails before the final step, either both files keep their prior versions or the new output sits on disk beside the prior state. The prior state can be replayed cleanly, and state never advances without durable output on filesystems that honor directory syncs.
 
 **In Polars queries, write dated state files (such as `ridge-2026-01-02.state`) instead of overwriting in place.** Dating each day's state file preserves the previous day's input state for clean retries and leaves an auditable trail ([Resume from a saved state](../how-to/resume-from-a-saved-state.md#resume-in-a-query)).
