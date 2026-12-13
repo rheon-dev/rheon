@@ -4186,9 +4186,14 @@ functions or window operators, outside the `Moves:` grammar.
   with and without SE (now faster than `smooth_lag`); `hmm` `smooth_span`
   (2,000 rows, Tiers 2-4 alone) 1.08-1.09x; controls level (`bank_seqtest`
   1.01-1.05x, `bank_ewridge_k5` 0.98-0.99x, `bank_ewridge_k5_groups`
-  0.95-1.09x). Added `bank_clock_embargo_breaks_spec_40k` and
-  `bank_kalman_smooth_span` to `crates/rheon-bench` and `budgets.toml`. Every
-  output and saved state is bit-identical (zero schema changes).
+  0.95-1.09x). Arm64 6-round ABBA (`dev-wheel`, threads=1, load 5.3,
+  identical-binary control 0.993-1.001x): 40k clocked embargo+breaks+spec
+  2.005x (437.1 -> 217.9 ms, bit-identical), `kalman` `smooth_span` 2.13-2.19x
+  (8.69 -> 4.07 ms with `coef_half_life`, 8.55 -> 3.90 ms with `q`), control
+  `ewridge` 0.985x (5.93 -> 6.02 ms, bit-identical). Added
+  `bank_clock_embargo_breaks_spec_40k` and `bank_kalman_smooth_span` to
+  `crates/rheon-bench` and `budgets.toml`. Every output and saved state is
+  bit-identical (zero schema changes).
 
 - **The tree ensembles' calibration costs 0.18 to 0.24 us a row** on arm64
   (10 E1 streams of 2,000 rows a wrapper, ten trees, two classes, A-B-B-A
