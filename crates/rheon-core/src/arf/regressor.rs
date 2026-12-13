@@ -28,7 +28,7 @@ use crate::clock_span::{DEFAULT_STATE_BYTES, check_max_state_bytes};
 use crate::drift::{Adwin, AdwinRange};
 use crate::hoeffding_tree_classifier::repeated_weights;
 use crate::hoeffding_tree_regressor::qo::{
-    QO_HEADER_BYTES, QO_SLOT_BYTES, QoObserver, TargetVar, kish_n,
+    ObsKishGuard, QO_HEADER_BYTES, QO_SLOT_BYTES, QoObserver, TargetVar, kish_n,
 };
 use crate::hoeffding_tree_regressor::{ceil_rows, means_differ};
 use crate::leaf_linear::{LeafLinear, LeafLinearCfg, RegLeafPrediction};
@@ -373,6 +373,8 @@ struct ArfRegLeaf {
     obs: Option<Vec<QoObserver>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     linear: Option<LeafLinear>,
+    #[serde(skip)]
+    kish_guard: ObsKishGuard,
 }
 
 impl ArfRegLeaf {
@@ -395,6 +397,7 @@ impl ArfRegLeaf {
             subspace,
             obs: None,
             linear,
+            kish_guard: ObsKishGuard::default(),
         }
     }
 
@@ -549,6 +552,7 @@ impl ArfRegTree {
                 lf.active = false;
                 lf.capped = true;
                 lf.obs = None;
+                lf.kish_guard.reset();
             }
         }
         for &i in &elig[cutoff..] {
@@ -557,8 +561,51 @@ impl ArfRegTree {
                 lf.active = true;
                 lf.capped = false;
                 lf.obs = None;
+                lf.kish_guard.reset();
                 lf.last_split_attempt = if cfg.merit_preprune { 0.0 } else { lf.stats.n };
             }
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    #[allow(clippy::too_many_arguments)]
+    fn check_kish_split(
+        &mut self,
+        li: usize,
+        parent: Option<usize>,
+        went_right: bool,
+        tree_cap: u64,
+        cfg: &ArfRegressorCfg,
+        stream: DrawStream,
+        stream_id: u64,
+        seq: &mut u64,
+    ) {
+        let (w_obs, w2_obs, n_slots) = {
+            let Some(obs) = self.leaves[li].obs.as_deref() else {
+                return;
+            };
+            let (w, w2) = obs[0].total_w_w2();
+            (w, w2, obs[0].slots.len())
+        };
+        let n_obs = kish_n(w_obs, w2_obs);
+        let lf = &mut self.leaves[li];
+        if n_obs < lf.last_split_attempt {
+            lf.last_split_attempt = n_obs;
+        }
+        let last = lf.last_split_attempt;
+        if (n_obs - last) >= cfg.grace_period {
+            if !self.try_split(
+                li, parent, went_right, tree_cap, cfg, stream, stream_id, seq,
+            ) {
+                let lf = &mut self.leaves[li];
+                lf.last_split_attempt = n_obs;
+                lf.kish_guard
+                    .arm(w_obs, w2_obs, n_obs, n_obs, cfg.grace_period, n_slots);
+            }
+        } else {
+            lf.kish_guard
+                .arm(w_obs, w2_obs, n_obs, last, cfg.grace_period, n_slots);
         }
     }
 
@@ -745,6 +792,7 @@ impl ArfRegTree {
         if (leaf.depth as usize) >= max_d {
             leaf.active = false;
             leaf.obs = None;
+            leaf.kish_guard.reset();
             return;
         }
         let m = leaf.subspace.len();
@@ -762,17 +810,10 @@ impl ArfRegTree {
             );
         }
         if cfg.merit_preprune {
-            let (w_obs, w2_obs) = obs[0].total_w_w2();
-            let n_obs = kish_n(w_obs, w2_obs);
-            if n_obs < leaf.last_split_attempt {
-                leaf.last_split_attempt = n_obs;
-            }
-            if (n_obs - leaf.last_split_attempt) >= cfg.grace_period
-                && !self.try_split(
+            if !leaf.kish_guard.consume_safe(w_eff, w2_eff) {
+                self.check_kish_split(
                     li, parent, went_right, tree_cap, cfg, stream, stream_id, seq,
-                )
-            {
-                self.leaves[li].last_split_attempt = n_obs;
+                );
             }
         } else if (leaf.stats.n - leaf.last_split_attempt) >= cfg.grace_period
             && !self.try_split(
