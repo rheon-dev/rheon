@@ -510,6 +510,26 @@ pub mod opt_f64_or_tag {
     }
 }
 
+/// Serializable wrapper for one `f64` using [`f64_or_tag`], for custom
+/// `Serialize` implementations.
+pub struct F64(pub f64);
+
+impl Serialize for F64 {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        f64_or_tag::serialize(&self.0, s)
+    }
+}
+
+/// Serializable wrapper for an `Option<f64>` using [`opt_f64_or_tag`], for
+/// custom `Serialize` implementations.
+pub struct OptF64(pub Option<f64>);
+
+impl Serialize for OptF64 {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        opt_f64_or_tag::serialize(&self.0, s)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

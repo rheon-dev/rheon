@@ -44,7 +44,11 @@
 //!
 //! **The recursion.** A ring holds the last `L` scored rows (on the clock,
 //! the rows inside the bandwidth `B`), each row's present score `u_s = ω_s
-//! t_s` and present weight `ω_s`, both aged at the step's decay `λ`. `K_s` is
+//! t_s` and present weight `ω_s`, both aged at the step's decay `λ`. Each
+//! group divides every incoming weight by the power of two [`pow2_ref`] of its
+//! first positive weight, so scaling all weights by any constant across the
+//! doubles keeps the `w⁵`..`w⁶` sums near `O(1)` without altering a single
+//! significand bit at ordinary weights. `K_s` is
 //! Bartlett's weight, `1 − l / (L + 1)` at lag `l` or `max(0, 1 − dt / B)`
 //! on the clock. A row of weight `w` and term `t` folds, after the step's
 //! decay (each sum's decay a step in brackets):
@@ -111,6 +115,26 @@
 //! the lags count the rows either group folds.
 
 use std::collections::VecDeque;
+
+/// Exact power of two `2^k` such that `w / 2^k` lies in `[1.0, 2.0)` for any
+/// positive finite `w` (normal or subnormal). Because `2^k` shifts only the
+/// IEEE-754 exponent, dividing by it changes no significand bit: ordinary
+/// weights produce bit-identical factor outputs while extreme weight scales
+/// (`1e-80 .. 1e70`) stay `O(1)` in the `w⁵`..`w⁶` factor sums.
+pub(super) fn pow2_ref(w: f64) -> f64 {
+    debug_assert!(w > 0.0 && w.is_finite());
+    let bits = w.to_bits();
+    let exp = (bits >> 52) & 0x7ff;
+    if exp > 0 {
+        f64::from_bits(exp << 52)
+    } else {
+        // Subnormal positive `w`: normalize by `2^54`, recover the exact
+        // subnormal power of two `2^nexp` (`nexp` in `-1074..=-1023`).
+        let norm = (w * (1u64 << 54) as f64).to_bits();
+        let nexp = ((norm >> 52) & 0x7ff) as i32 - 1023 - 54;
+        f64::from_bits(1u64 << (nexp + 1074))
+    }
+}
 
 /// The CUSUM's terms' channel.
 pub(super) const CH_T: usize = 0;

@@ -100,6 +100,7 @@ pub struct LassoCfg {
     pub l1_ratio: f64,
     /// Half-life of the EW squared-error used to pick lambda; defaults to the
     /// model half-life when None.
+    #[serde(default, with = "crate::humanfloat::opt_f64_or_tag")]
     pub select_half_life: Option<f64>,
     /// The weight, over every row, the model reports a prediction from: the
     /// smallest of the targets' thresholds in a bank, which then withholds
@@ -239,7 +240,10 @@ impl Serialize for LassoCfg {
         st.serialize_field("decay", decay)?;
         st.serialize_field("lasso_path", lasso_path)?;
         st.serialize_field("l1_ratio", l1_ratio)?;
-        st.serialize_field("select_half_life", select_half_life)?;
+        st.serialize_field(
+            "select_half_life",
+            &crate::humanfloat::OptF64(*select_half_life),
+        )?;
         st.serialize_field("min_weight", min_weight)?;
         st.serialize_field("target_min_weight", target_min_weight)?;
         st.serialize_field("solve_every", &HumanF64(*solve_every))?;

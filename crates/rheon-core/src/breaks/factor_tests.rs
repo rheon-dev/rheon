@@ -389,8 +389,8 @@ fn a_restart_empties_the_factor_alone() {
         r.restart_factor();
         let fresh = Breaks::with_lags(4).with_indicator(indicator);
         assert_eq!(
-            (&r.fw, &r.fs, &r.fring),
-            (&fresh.fw, &fresh.fs, &fresh.fring)
+            (&r.fw, &r.fs, &r.w_ref, &r.fring),
+            (&fresh.fw, &fresh.fs, &fresh.w_ref, &fresh.fring)
         );
         assert_eq!(r.zz, fresh.zz);
         assert_eq!(
@@ -523,4 +523,144 @@ fn t_reads_hills_transform_inside_its_domain_and_the_exact_read_outside() {
     }
     let got = t_exact(1e-6, 1.0);
     assert!((got - 7.978_845_608_026_84e-7).abs() < 1e-15, "{got}");
+}
+
+/// Review 2026-12-11, FAC-05: scaling every row's weight by any constant `c`
+/// across `1e-80 .. 1e70` (both sides of the `w^5..w^6` underflow and
+/// overflow thresholds) must leave `long_run`, `long_run_residuals`, `cusum`,
+/// `cusum_sq`, and `TwinFit::wald` + `wald_on_chi2` equal to `c = 1` within
+/// `1e-10`.
+#[test]
+fn factor_and_breaks_are_weight_scale_equivariant_across_extreme_scales() {
+    #[derive(Clone)]
+    struct Obs {
+        f: Option<(f64, f64)>,
+        fr: Option<(f64, f64)>,
+        cusum: Option<f64>,
+        cusum_sq: Option<f64>,
+        wald: Option<f64>,
+    }
+
+    let drive = |lags: usize, bandwidth: Option<f64>, indicator: bool, scale: f64| -> Vec<Obs> {
+        let mut g = crate::SplitMix64::new(1211);
+        let mut b = match bandwidth {
+            Some(bw) => Breaks::with_clock(bw, None, u64::MAX),
+            None => Breaks::with_lags(lags),
+        }
+        .with_indicator(indicator);
+        let mut twin = TwinFit::new(2);
+        let lam_row = 0.5f64.powf(1.0 / 20.0);
+        let mut t = 0.0f64;
+        let mut prev = 0.0;
+        let mut out = Vec::new();
+        for i in 0..250 {
+            let x0 = normal(&mut g);
+            let x1 = normal(&mut g);
+            let shock = normal(&mut g);
+            let v = shock + 0.5 * prev + if i >= 160 { 2.0 } else { 0.0 };
+            prev = shock;
+            let y = 0.3 + 1.2 * x0 - 0.6 * x1 + v;
+            let base_w = if i % 17 == 5 { 0.0 } else { 0.5 + g.uniform() };
+            let w = base_w * scale;
+            let gap = if bandwidth.is_some() {
+                0.3 + 1.4 * g.uniform()
+            } else {
+                1.0
+            };
+            let lam = lam_row.powf(gap);
+            if w > 0.0 {
+                t += gap;
+                b.hand_clock(gap, Some(crate::Stamp::from(t)));
+            }
+            let c = indicator.then(|| if v < 0.3 { 0.9 } else { -1.1 });
+            b.update(v, lam, w, c);
+            twin.update(&[x0, x1], y, lam, w);
+            let fr = b.long_run_residuals();
+            let wald = fr.and_then(|(f, nu)| {
+                let raw = twin.wald(&[0, 1], true, f)?;
+                wald_on_chi2(raw, 3, nu)
+            });
+            out.push(Obs {
+                f: b.long_run(),
+                fr,
+                cusum: b.cusum(1.0),
+                cusum_sq: b.cusum_sq(1.0),
+                wald,
+            });
+        }
+        out
+    };
+
+    let check_opt = |a: Option<f64>, b: Option<f64>, label: &str| match (a, b) {
+        (None, None) => {}
+        (Some(x), Some(y)) => {
+            assert!(
+                close(x, y, 1e-10),
+                "{label}: {x} vs {y} (rel {:.3e})",
+                (x - y).abs() / x.abs().max(y.abs()).max(1e-300)
+            );
+        }
+        (x, y) => panic!("{label}: presence mismatch {x:?} vs {y:?}"),
+    };
+
+    for (name, lags, bw, ind) in [
+        ("rows", 4usize, None, false),
+        ("rows_indicator", 4, None, true),
+        ("clock", 0, Some(4.0), false),
+        ("clock_indicator", 0, Some(4.0), true),
+    ] {
+        let base = drive(lags, bw, ind, 1.0);
+        assert!(
+            base.iter().filter(|o| o.cusum.is_some()).count() > 200,
+            "{name}: cusum read"
+        );
+        assert!(
+            base.iter().filter(|o| o.cusum_sq.is_some()).count() > 200,
+            "{name}: cusum_sq read"
+        );
+        assert!(
+            base.iter().filter(|o| o.wald.is_some()).count() > 200,
+            "{name}: wald read"
+        );
+        for scale in [1e-80, 1e-50, 1e-30, 1e30, 1e50, 1e70] {
+            let got = drive(lags, bw, ind, scale);
+            for (i, (a, b)) in base.iter().zip(&got).enumerate() {
+                check_opt(
+                    a.f.map(|p| p.0),
+                    b.f.map(|p| p.0),
+                    &format!("{name} scale={scale:e} row {i} f"),
+                );
+                check_opt(
+                    a.f.map(|p| p.1),
+                    b.f.map(|p| p.1),
+                    &format!("{name} scale={scale:e} row {i} nu"),
+                );
+                check_opt(
+                    a.fr.map(|p| p.0),
+                    b.fr.map(|p| p.0),
+                    &format!("{name} scale={scale:e} row {i} fr.f"),
+                );
+                check_opt(
+                    a.fr.map(|p| p.1),
+                    b.fr.map(|p| p.1),
+                    &format!("{name} scale={scale:e} row {i} fr.nu"),
+                );
+                check_opt(
+                    a.cusum,
+                    b.cusum,
+                    &format!("{name} scale={scale:e} row {i} cusum"),
+                );
+                check_opt(
+                    a.cusum_sq,
+                    b.cusum_sq,
+                    &format!("{name} scale={scale:e} row {i} cusum_sq"),
+                );
+                check_opt(
+                    a.wald,
+                    b.wald,
+                    &format!("{name} scale={scale:e} row {i} wald"),
+                );
+            }
+        }
+    }
 }

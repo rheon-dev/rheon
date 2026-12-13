@@ -156,6 +156,14 @@ pub struct Breaks {
     fw: Vec<f64>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     fs: Vec<f64>,
+    /// Under a horizon, each factor group's reference weight: the exact power
+    /// of two ([`factor::pow2_ref`]) of the first positive weight folded into
+    /// that group, or `0.0` before any row folds into it. Every weight and
+    /// score entering that group's ring and sums is divided by `w_ref[g]`,
+    /// keeping `w⁵`..`w⁶` sums near `O(1)` at any uniform weight scale. Empty
+    /// without a horizon.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    w_ref: Vec<f64>,
     /// Under a horizon of rows, the last `L` folded rows' entries (each
     /// group's weight, then its channels' scores, at their present weights),
     /// newest first; on the clock the clock ring holds them.
@@ -294,6 +302,7 @@ impl Breaks {
         if !self.keeps_lags() {
             self.fw.clear();
             self.fs.clear();
+            self.w_ref.clear();
             self.fring.clear();
             self.zz = None;
             self.geo = None;
@@ -301,6 +310,7 @@ impl Breaks {
         }
         self.fw = vec![0.0; lay.groups.len() * factor::GROUP_SUMS];
         self.fs = vec![0.0; lay.channels.len() * factor::CHANNEL_SUMS];
+        self.w_ref = vec![0.0; lay.groups.len()];
         self.fring.clear();
         self.zz = self.indicator.then_some(0.0);
         self.geo = (self.clock.is_some() && self.window.is_some()).then_some([0.0; 3]);
@@ -313,7 +323,9 @@ impl Breaks {
     /// one: a state saved before the factor was kept does not, and is
     /// given one by [`Self::restart_factor`].
     pub fn has_factor(&self) -> bool {
-        !self.keeps_lags() || !self.fw.is_empty()
+        !self.keeps_lags()
+            || (!self.fw.is_empty()
+                && self.w_ref.len() == factor::layout(self.indicator).groups.len())
     }
 
     /// Whether a restored accumulator can be read and folded at `lags`:
@@ -350,6 +362,18 @@ impl Breaks {
         let factor_shaped = if self.keeps_lags() {
             self.fw.len() == lay.groups.len() * factor::GROUP_SUMS
                 && self.fs.len() == lay.channels.len() * factor::CHANNEL_SUMS
+                && self.w_ref.len() == lay.groups.len()
+                && self.w_ref.iter().all(|v| v.is_finite() && *v >= 0.0)
+                && self
+                    .w_ref
+                    .iter()
+                    .enumerate()
+                    .all(|(g, &r)| {
+                        r > 0.0
+                            || self.fw[g * factor::GROUP_SUMS..(g + 1) * factor::GROUP_SUMS]
+                                .iter()
+                                .all(|v| *v == 0.0)
+                    })
                 && self.zz.is_some() == self.indicator
                 // `N`, `Q`, `D`, `Y` and each channel's `G` are sums of
                 // squares.
@@ -361,7 +385,11 @@ impl Breaks {
                     .iter()
                     .all(|c| c[0] >= 0.0)
         } else {
-            self.fw.is_empty() && self.fs.is_empty() && self.fring.is_empty() && self.zz.is_none()
+            self.fw.is_empty()
+                && self.fs.is_empty()
+                && self.w_ref.is_empty()
+                && self.fring.is_empty()
+                && self.zz.is_none()
         };
         let geo_shaped = match self.geo {
             None => self.clock.is_none() || self.window.is_none(),
@@ -545,28 +573,52 @@ impl Breaks {
     }
 
     /// The row's entry into the long-run factor ([`factor`]): each group's
-    /// weight where it folds the row, each channel's score, the kernel's
-    /// pass over the ring before it, then the entry held.
+    /// weight (scaled into its own reference power of two, `w_ref[g]`) where it
+    /// folds the row, each channel's score, the kernel's pass over the ring
+    /// before it, then the entry held.
     fn fold_factor(&mut self, w: f64, term: Option<f64>, z: Option<f64>) {
         let lay = factor::layout(self.indicator);
+        let mut next_ref = [0.0; 2];
+        for (slot, &r) in next_ref.iter_mut().zip(&self.w_ref) {
+            *slot = r;
+        }
+        let mut scale = |g: usize| -> Option<f64> {
+            let r = if next_ref[g] > 0.0 {
+                next_ref[g]
+            } else {
+                let p = factor::pow2_ref(w);
+                next_ref[g] = p;
+                p
+            };
+            let wn = w / r;
+            (wn > 0.0 && wn.is_finite()).then_some(wn)
+        };
         let mut e = [0.0; 5];
-        let sq = z.map_or(0.0, |z| w * (z * z - 1.0));
         if self.indicator {
-            if let Some(t) = term {
-                e[0] = w;
-                e[1] = w * t;
+            if let Some(t) = term
+                && let Some(wn) = scale(0)
+            {
+                e[0] = wn;
+                e[1] = wn * t;
             }
-            if let Some(z) = z {
-                e[2] = w;
-                e[3] = sq;
-                e[4] = w * z;
+            if let Some(z) = z
+                && let Some(wn) = scale(1)
+            {
+                e[2] = wn;
+                e[3] = wn * (z * z - 1.0);
+                e[4] = wn * z;
             }
-        } else if let Some(t) = term {
-            e[0] = w;
-            e[1] = w * t;
-            e[2] = sq;
+        } else if let Some(t) = term
+            && let Some(wn) = scale(0)
+        {
+            e[0] = wn;
+            e[1] = wn * t;
+            e[2] = z.map_or(0.0, |z| wn * (z * z - 1.0));
         }
         let e = &e[..lay.width];
+        if lay.groups.iter().all(|&at| e[at] == 0.0) {
+            return;
+        }
         let mut mass = 0.0;
         let pass = match self.clock.as_deref_mut() {
             Some(ring) => {
@@ -581,6 +633,9 @@ impl Breaks {
         };
         if !factor::fold(&lay, &mut self.fw, &mut self.fs, e, &pass) {
             return;
+        }
+        for (slot, &r) in self.w_ref.iter_mut().zip(&next_ref) {
+            *slot = r;
         }
         if let (Some(g), Some(ring)) = (self.geo.as_mut(), self.clock.as_deref()) {
             g[0] += 1.0;

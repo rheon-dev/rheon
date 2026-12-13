@@ -303,6 +303,97 @@ fn a_human_readable_float_does_not_move_the_msgpack() {
     }
 }
 
+/// Review 2026-12-11, GAP2-01: `Constraint` and every `humanfloat`-tagged
+/// config enum/field must produce byte-identical named msgpack to bare `f64`
+/// / `Vec<f64>` / `Option<f64>` fields (so no saved state moves) while
+/// round-tripping `±inf` faithfully through `serde_json`.
+#[test]
+fn constraint_and_inf_configs_keep_msgpack_bytes_and_round_trip_json() {
+    use serde::{Deserialize, Serialize};
+
+    #[derive(Serialize, Deserialize)]
+    struct BareConstraint {
+        lo: Vec<f64>,
+        hi: Vec<f64>,
+        sum: Option<f64>,
+    }
+
+    for (lo, hi, sum) in [
+        (
+            vec![f64::NEG_INFINITY, f64::NEG_INFINITY],
+            vec![f64::INFINITY, f64::INFINITY],
+            None,
+        ),
+        (vec![0.0, 0.0], vec![f64::INFINITY, f64::INFINITY], None),
+        (
+            vec![f64::NEG_INFINITY, f64::NEG_INFINITY],
+            vec![1.0, 1.0],
+            None,
+        ),
+        (
+            vec![f64::NEG_INFINITY, 0.0],
+            vec![1.0, f64::INFINITY],
+            Some(0.5),
+        ),
+        (
+            vec![0.0, 0.0],
+            vec![f64::INFINITY, f64::INFINITY],
+            Some(1.0),
+        ),
+    ] {
+        let bare = BareConstraint {
+            lo: lo.clone(),
+            hi: hi.clone(),
+            sum,
+        };
+        let con = rheon_core::Constraint { lo, hi, sum };
+        assert_eq!(
+            rmp_serde::to_vec_named(&bare).unwrap(),
+            rmp_serde::to_vec_named(&con).unwrap(),
+            "Constraint msgpack bytes moved"
+        );
+        let json = serde_json::to_value(&con).unwrap();
+        let back: rheon_core::Constraint = serde_json::from_value(json.clone())
+            .unwrap_or_else(|e| panic!("Constraint JSON did not round-trip ({e}): {json}"));
+        assert_eq!(back, con);
+    }
+
+    // `SgdLoss::Huber`, `RobustLoss::Huber`, and `BinStat::Huber` at `delta = inf`.
+    #[derive(Serialize)]
+    #[serde(rename_all = "snake_case")]
+    enum BareHuber {
+        Huber { delta: f64 },
+    }
+    let bare_bytes = rmp_serde::to_vec_named(&BareHuber::Huber {
+        delta: f64::INFINITY,
+    })
+    .unwrap();
+
+    let sgd_loss = rheon_core::SgdLoss::Huber {
+        delta: f64::INFINITY,
+    };
+    assert_eq!(rmp_serde::to_vec_named(&sgd_loss).unwrap(), bare_bytes);
+    let back: rheon_core::SgdLoss =
+        serde_json::from_value(serde_json::to_value(sgd_loss).unwrap()).unwrap();
+    assert_eq!(back, sgd_loss);
+
+    let robust_loss = rheon_core::RobustLoss::Huber {
+        delta: f64::INFINITY,
+    };
+    assert_eq!(rmp_serde::to_vec_named(&robust_loss).unwrap(), bare_bytes);
+    let back: rheon_core::RobustLoss =
+        serde_json::from_value(serde_json::to_value(robust_loss).unwrap()).unwrap();
+    assert_eq!(back, robust_loss);
+
+    let bin_stat = rheon_core::BinStat::Huber {
+        delta: f64::INFINITY,
+    };
+    assert_eq!(rmp_serde::to_vec_named(&bin_stat).unwrap(), bare_bytes);
+    let back: rheon_core::BinStat =
+        serde_json::from_value(serde_json::to_value(bin_stat).unwrap()).unwrap();
+    assert_eq!(back, bin_stat);
+}
+
 /// A bins budget is the one field of `BinCfg` that skips, so a model with it
 /// set and one without both round-trip by name, and one without writes no
 /// budget (docs/PLAN.md task 131). The bins' statistic is written whatever it

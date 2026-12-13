@@ -223,7 +223,10 @@ pub use norms::HuberNorm;
 pub enum RobustLoss {
     /// Huber with `delta` in units of the residual scale
     /// ([`RobustCfg::huber_scale`]).
-    Huber { delta: f64 },
+    Huber {
+        #[serde(with = "crate::humanfloat::f64_or_tag")]
+        delta: f64,
+    },
     /// Quantile regression at level `tau`.
     Quantile { tau: f64 },
 }

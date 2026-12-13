@@ -1910,6 +1910,45 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
+- **`ModelBank.check` and spec default resolution handle one-sided bounds
+  and infinite settings without raising an internal JSON error** (review
+  2026-12-11, GAP2-01). `Constraint::lo`, `Constraint::hi`, and
+  `Constraint::sum` along with the other infinite-capable config floats
+  (`SgdLoss::Huber`, `RobustLoss::Huber`, `PaCfg::c`,
+  `EwRidgeCfg::long_half_life`, `LassoCfg::select_half_life`,
+  `BinStat::Huber`, and `BinCfg::budget_mib`) now serialize through
+  `humanfloat` on human-readable formats while keeping their binary
+  MessagePack bytes identical, so one-sided bounds (`coef_min` alone or
+  `coef_max` alone) and `inf` settings round-trip cleanly through
+  `resolved_defaults` and `ModelBank.check`. Outputs: unchanged to the bit.
+
+- **The CLI commits outputs durably before state, sweeps cross-name stale
+  temps, and documents the exact durability contract** (review 2026-12-11,
+  GAP2-03). `rheon` now commits output and closed-groups files with
+  `commit_durable` (file fsync, rename, and parent-directory fsync) before
+  committing the updated bank state with `save_durable`, so a power loss
+  cannot advance state past an uncommitted output. Stale-temp cleanup now
+  sweeps any leftover `.<name>.tmp<pid>-<16hex>-<seq>` file in the target
+  directory across dated filenames and dead PIDs, and `ModelBank.save` and
+  `docs/explanation/state-and-resuming.md` now state the exact file-sync,
+  directory-fsync, and two-file crash-order guarantees. Outputs: unchanged
+  to the bit.
+
+- **The `emit_breaks` long-run factor rescales weights per group so extreme
+  weight scales no longer underflow silently or overflow to null** (review
+  2026-12-11, FAC-05). The factor accumulator previously summed powers up
+  to `w^6` raw, causing `cusum`, `cusum_sq`, `break_wald`, and factor reads
+  to underflow silently below weight scales around `1e-50` and overflow to
+  null above `1e50`. Each group now normalizes weights inside the factor by
+  the exact power-of-two reference `w_ref = 2^floor(log2(w_0))` of its
+  first positive weight (`w_ref` stored in schema 74 when horizon tracking
+  is active; omitted otherwise, with `v73` and older fixtures untouched and
+  3 current schema-74 fixtures regenerated). Because dividing by an exact
+  power of two changes only the exponent with zero significand rounding,
+  weight scales across `1e-80..1e70` match `c = 1` within `1e-10` while
+  ordinary weights keep every output bit-identical. Outputs: unchanged to
+  the bit at ordinary weights.
+
 - **A bounded fit on a target of very small scale is solved, not left on
   its bounds** (review 2026-12-11, LIN-01). Least squares over a box that
   scales with the target is homogeneous in it: multiplying the target by

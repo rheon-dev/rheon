@@ -281,6 +281,7 @@ pub enum SgdLoss {
     /// gradient keeps learning, so a cut a fit's first residuals widen does
     /// not stop it (the module docs).
     Huber {
+        #[serde(with = "crate::humanfloat::f64_or_tag")]
         delta: f64,
     },
     Quantile {

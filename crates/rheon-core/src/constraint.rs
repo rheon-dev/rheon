@@ -38,8 +38,11 @@ use serde::{Deserialize, Serialize};
 /// total in the caller's units.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Constraint {
+    #[serde(with = "crate::humanfloat::vec_f64_or_tag")]
     pub lo: Vec<f64>,
+    #[serde(with = "crate::humanfloat::vec_f64_or_tag")]
     pub hi: Vec<f64>,
+    #[serde(with = "crate::humanfloat::opt_f64_or_tag")]
     pub sum: Option<f64>,
 }
 
