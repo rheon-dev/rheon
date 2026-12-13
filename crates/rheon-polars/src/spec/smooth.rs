@@ -40,9 +40,9 @@ impl Spec {
         }
     }
 
-    /// The smoother on the clock's span in clock units (`kalman` or
-    /// `hmm`); `None` for none.
-    pub fn smooth_span(&self) -> Option<f64> {
+    /// The smoother on the clock's span as written (`kalman` or `hmm`);
+    /// `None` for none.
+    pub fn smooth_span_raw(&self) -> Option<&crate::span::Span> {
         match &self.model {
             ModelKind::Kalman {
                 smooth_span: Some(s),
@@ -51,9 +51,36 @@ impl Spec {
             | ModelKind::Hmm {
                 smooth_span: Some(s),
                 ..
-            } => Some(s.value()),
+            } => Some(s),
             _ => None,
         }
+    }
+
+    /// The smoother on the clock's span in clock units (`kalman` or
+    /// `hmm`); `None` for none.
+    pub fn smooth_span(&self) -> Option<f64> {
+        self.smooth_span_raw().map(crate::span::Span::value)
+    }
+
+    /// The smoother on the clock's span in exact integer nanoseconds when
+    /// given as a temporal duration; `None` otherwise.
+    pub fn smooth_span_ns(&self) -> Option<i128> {
+        self.smooth_span_raw().and_then(crate::span::Span::nanos)
+    }
+
+    /// `smooth_span - embargo` in exact integer nanoseconds when on a
+    /// temporal clock; `None` otherwise.
+    pub fn smooth_span_embargo_ns(&self) -> Option<i128> {
+        let sp = self.smooth_span_ns()?;
+        let emb = match &self.embargo {
+            None => 0,
+            Some(e) => match e.nanos() {
+                Some(n) => n,
+                None if e.value() == 0.0 => 0,
+                None => return None,
+            },
+        };
+        Some(sp.saturating_sub(emb))
     }
 
     /// Whether the spec has a fixed-lag smoother, of rows or of the clock.
@@ -75,6 +102,31 @@ impl Spec {
     pub fn smoothed_is_list(&self) -> bool {
         (self.smooth_lag().is_some() && self.learns_late().is_some())
             || self.smooth_span().is_some()
+    }
+
+    /// Number of list-typed `kalman` `smoothed_coef` slots per model instance:
+    /// `m` under `smooth_span` (one per-target field `smoothed_coef_<t>`),
+    /// `1` under `smooth_lag` with delayed learning (one shared `smoothed_coef`
+    /// field), and `0` otherwise.
+    pub fn smoothed_coef_list_slots(&self) -> usize {
+        if !(self.is_kalman_smoother() && self.smoothed_is_list()) {
+            return 0;
+        }
+        if self.smooth_span().is_some() {
+            self.m()
+        } else {
+            1
+        }
+    }
+
+    /// Number of list-typed `kalman` `smoothed_se_coef` slots per model
+    /// instance.
+    pub fn smoothed_se_list_slots(&self) -> usize {
+        if self.emit_smoothed_se() {
+            self.smoothed_coef_list_slots()
+        } else {
+            0
+        }
     }
 
     /// Number of `hmm` smoothed state list slots per model instance (`k` for
@@ -210,8 +262,9 @@ impl Spec {
             ] {
                 if set {
                     no.refuse(format!(
-                        "spec {name:?}: {key} is set, but smooth_lag is not, and {key} is \
-                         about the smoother alone. Set smooth_lag, or leave out {key}."
+                        "spec {name:?}: {key} is set, but neither smooth_lag nor smooth_span is, \
+                         and {key} is about the smoother alone. Set smooth_lag or smooth_span, or \
+                         leave out {key}."
                     ));
                 }
             }
@@ -253,12 +306,14 @@ impl Spec {
     /// it, and the covariance form the smoother reads.
     fn check_span_smoother(&self) -> Result<(), String> {
         let name = &self.name;
-        let span = self.smooth_span().unwrap_or(f64::NAN);
+        let sp_raw = self.smooth_span_raw();
+        let span = sp_raw.map_or(f64::NAN, crate::span::Span::value);
         let mut no = rheon_core::Refusals::new();
         if !(span > 0.0 && span.is_finite()) {
+            let shown = sp_raw.map_or_else(|| span.to_string(), ToString::to_string);
             no.refuse(format!(
                 "spec {name:?}: smooth_span must be a positive span of the clock, but it is \
-                 {span}. Set it to the span after a row to smooth it with, or leave it out for \
+                 {shown}. Set it to the span after a row to smooth it with, or leave it out for \
                  no smoother."
             ));
         }
@@ -275,15 +330,18 @@ impl Spec {
                  embargo, or smooth_lag, or leave out smooth_span."
             ));
         }
-        if let Some(e) = &self.embargo
-            && span.is_finite()
-            && span <= e.value()
-        {
-            no.refuse(format!(
-                "spec {name:?}: smooth_span = {span} is no longer than embargo = {e}, so no row \
-                 is learned inside a span before it closes and the smoother would read only \
-                 the filter. Make smooth_span longer than the embargo, or leave it out."
-            ));
+        if let (Some(sp), Some(e)) = (sp_raw, &self.embargo) {
+            let not_longer = match (sp.nanos(), e.nanos()) {
+                (Some(sn), Some(en)) => sn <= en,
+                _ => span.is_finite() && span <= e.value(),
+            };
+            if not_longer {
+                no.refuse(format!(
+                    "spec {name:?}: smooth_span = {sp} is no longer than embargo = {e}, so no row \
+                     is learned inside a span before it closes and the smoother would read only \
+                     the filter. Make smooth_span longer than the embargo, or leave it out."
+                ));
+            }
         }
         let instances = self.decays().map_or(1, |d| d.len()) as u64;
         let cap = self

@@ -427,4 +427,68 @@ impl LastRow {
         }
         Ok(out)
     }
+
+    /// Convert a schema-73 `kalman` `smooth_span` `LastRow` (one padded
+    /// `m * k` slot per instance, with `None` padding in other targets'
+    /// `smoothed_for_list` slots) to schema 74's per-target layout (`m`
+    /// unpadded `k`-wide slots per instance).
+    pub(crate) fn unpad_v73_smooth_span(&mut self, spec: &Spec) {
+        if !(spec.is_kalman_smoother() && spec.smooth_span().is_some()) {
+            return;
+        }
+        let m = spec.m();
+        let k = spec.k() + usize::from(spec.fit_intercept);
+        let n_models = self.smoothed_coef_list.len();
+        if n_models == 0 || self.smoothed_for_list.len() != n_models * m {
+            return;
+        }
+        let has_se = !self.smoothed_se_list.is_empty();
+        if has_se && self.smoothed_se_list.len() != n_models {
+            return;
+        }
+        let mut new_coef: Vec<NestedListRow> = vec![None; n_models * m];
+        let mut new_se: Vec<NestedListRow> = if has_se {
+            vec![None; n_models * m]
+        } else {
+            Vec::new()
+        };
+        let mut new_for: Vec<ClockListRow> = vec![None; n_models * m];
+        for mi in 0..n_models {
+            let old_c = self.smoothed_coef_list[mi].as_deref().unwrap_or(&[]);
+            let old_s = if has_se {
+                self.smoothed_se_list[mi].as_deref().unwrap_or(&[])
+            } else {
+                &[]
+            };
+            for t in 0..m {
+                let slot = mi * m + t;
+                let Some(labels) = self.smoothed_for_list[slot].as_deref() else {
+                    continue;
+                };
+                for (e, lbl) in labels.iter().enumerate() {
+                    if let Some(clock) = *lbl {
+                        new_for[slot].get_or_insert_with(Vec::new).push(Some(clock));
+                        if let Some(row) = old_c.get(e)
+                            && row.len() >= (t + 1) * k
+                        {
+                            new_coef[slot]
+                                .get_or_insert_with(Vec::new)
+                                .push(row[t * k..(t + 1) * k].to_vec());
+                        }
+                        if has_se
+                            && let Some(row) = old_s.get(e)
+                            && row.len() >= (t + 1) * k
+                        {
+                            new_se[slot]
+                                .get_or_insert_with(Vec::new)
+                                .push(row[t * k..(t + 1) * k].to_vec());
+                        }
+                    }
+                }
+            }
+        }
+        self.smoothed_coef_list = new_coef;
+        self.smoothed_se_list = new_se;
+        self.smoothed_for_list = new_for;
+    }
 }

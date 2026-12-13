@@ -3435,7 +3435,8 @@ class ModelBank:
             ``group`` is not a str, a list of them with ``None`` allowed, or
             ``None``.
         ``ValueError``
-            ``spec`` is not a ``kalman`` spec with ``smooth_lag``.
+            ``spec`` is not a ``kalman`` spec with ``smooth_lag`` or
+            ``smooth_span``.
 
         .. rubric:: Examples
 

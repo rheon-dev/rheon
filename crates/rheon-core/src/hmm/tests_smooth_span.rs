@@ -7,7 +7,7 @@
 
 use super::tests_522::{batch_fb_smoothed, given_cfg};
 use super::*;
-use crate::{ClockValue, OnlineModel, SmoothedRow, State};
+use crate::{ClockValue, OnlineModel, SmoothedRow, Stamp, State};
 
 fn bits(v: &[f64]) -> Vec<u64> {
     v.iter().map(|x| x.to_bits()).collect()
@@ -314,4 +314,53 @@ fn the_span_forms_refusals() {
     .err()
     .unwrap();
     assert!(e.contains("Leave one of them out"), "{e}");
+}
+
+/// Exact nanosecond comparison on temporal clocks closes exact `D - E` ties
+/// while keeping 1 ns before open.
+#[test]
+fn temporal_embargo_tie_uses_exact_nanoseconds() {
+    let xs = regimes(4, 7400);
+    for (span_s, delay_s, diff_ns) in [
+        (1.1_f64, 0.2_f64, 900_000_000_i128),
+        (0.9_f64, 0.3_f64, 600_000_000_i128),
+        (1.2_f64, 0.2_f64, 1_000_000_000_i128),
+    ] {
+        for (delta_ns, expect_closed) in [(-1_i128, false), (0, true), (1, true)] {
+            let mut m = Hmm::new(fixed_cfg(span_extras(span_s))).unwrap();
+            m.stamp_next(Stamp::Ns(0));
+            m.label_next(ClockValue::F64(0.0));
+            m.step(&xs[0], &[], 0.0, 1.0);
+            m.span_close_at_ns(Stamp::Ns(diff_ns + delta_ns), delay_s, Some(diff_ns));
+            let mut got = Vec::new();
+            m.take_span_smoothed(&mut got);
+            assert_eq!(
+                !got.is_empty(),
+                expect_closed,
+                "span={span_s} delay={delay_s} delta_ns={delta_ns}"
+            );
+        }
+    }
+}
+
+/// `span_close_all` closes every open row and `push_span_closed` carries
+/// them onto a fresh model.
+#[test]
+fn span_close_all_drains_and_carries_across_reset() {
+    let xs = regimes(12, 7301);
+    let mut m = Hmm::new(fixed_cfg(span_extras(100.0))).unwrap();
+    for (r, x) in xs.iter().enumerate() {
+        m.stamp_next(Stamp::from(r as f64));
+        m.label_next(ClockValue::F64(r as f64));
+        m.step(x, &[], if r == 0 { 0.0 } else { 1.0 }, 1.0);
+    }
+    m.span_close_all();
+    let mut closed = Vec::new();
+    assert!(m.take_span_smoothed(&mut closed));
+    assert_eq!(closed.len(), 12);
+    let mut fresh = Hmm::new(fixed_cfg(span_extras(100.0))).unwrap();
+    fresh.push_span_closed(closed);
+    let mut carried = Vec::new();
+    fresh.take_span_smoothed(&mut carried);
+    assert_eq!(carried.len(), 12);
 }

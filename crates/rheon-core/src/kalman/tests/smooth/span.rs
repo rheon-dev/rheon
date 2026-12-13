@@ -8,6 +8,7 @@
 //! and load inside a span. Then the ring's cap.
 
 use super::*;
+use crate::Stamp;
 
 /// The values a run closed, by row: the row whose begin took them.
 struct SpanRun {
@@ -439,4 +440,66 @@ fn the_span_forms_refusals() {
     let m = span_model(base(2, 1), 3.0, false);
     assert_eq!(m.smooth_lag(), None);
     assert_eq!(m.smooth_span(), Some(3.0));
+}
+
+/// Exact nanosecond comparison on temporal clocks excludes exact `D - E` ties
+/// (e.g. `1.1s - 0.2s = 0.9s`, where `f64` rounds up to `0.9000000000000001`),
+/// while 1 ns earlier stays open and 1 ns later closes.
+#[test]
+fn temporal_embargo_tie_uses_exact_nanoseconds() {
+    for (span_s, delay_s, diff_ns) in [
+        (1.1_f64, 0.2_f64, 900_000_000_i128),
+        (0.9_f64, 0.3_f64, 600_000_000_i128),
+        (1.2_f64, 0.2_f64, 1_000_000_000_i128),
+    ] {
+        for (delta_ns, expect_closed) in [(-1_i128, false), (0, true), (1, true)] {
+            let mut m = span_model(base(2, 1), span_s, false);
+            m.stamp_next(Stamp::Ns(0));
+            m.label_next(ClockValue::F64(0.0));
+            m.step(&[1.0, -0.5], &[Some(2.0)], 0.0, 1.0);
+            m.span_close_at_ns(Stamp::Ns(diff_ns + delta_ns), delay_s, Some(diff_ns));
+            let mut got = Vec::new();
+            m.take_span_smoothed(&mut got);
+            assert_eq!(
+                !got.is_empty(),
+                expect_closed,
+                "span={span_s} delay={delay_s} delta_ns={delta_ns}"
+            );
+        }
+    }
+}
+
+/// `span_close_all` closes every open observation (matching `smoothed_tail`)
+/// and `push_span_closed` carries them onto a fresh model.
+#[test]
+fn span_close_all_drains_all_open_observations_and_carries_across_reset() {
+    let rows = stream(20, 2, 1, 7300, false);
+    let mut m = span_model(base(2, 1), 100.0, true);
+    for (r, row) in rows.iter().enumerate() {
+        m.stamp_next(Stamp::from(r as f64));
+        m.label_next(ClockValue::F64(r as f64));
+        m.step(&row.x, &row.y, row.d, row.w);
+    }
+    let expected = rows
+        .iter()
+        .filter(|r| r.w > 0.0 && r.y[0].is_some())
+        .count();
+    assert!(expected > 10);
+    let want = m.smoothed_tail().unwrap();
+    assert_eq!(want.len(), expected);
+    m.span_close_all();
+    let mut closed = Vec::new();
+    assert!(m.take_span_smoothed(&mut closed));
+    assert_eq!(closed.len(), expected);
+    assert!(m.smoothed_tail().unwrap().is_empty());
+    for (a, b) in closed.iter().zip(&want) {
+        assert_eq!(a.label, b.label);
+        assert_eq!(a.coef, b.coef);
+        assert_eq!(a.var, b.var);
+    }
+    let mut fresh = span_model(base(2, 1), 100.0, true);
+    fresh.push_span_closed(closed);
+    let mut carried = Vec::new();
+    fresh.take_span_smoothed(&mut carried);
+    assert_eq!(carried.len(), expected);
 }

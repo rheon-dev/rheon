@@ -615,10 +615,42 @@ impl AnyModel {
         dispatch!(self, m => m.hold_smoothed(target))
     }
 
-    /// Close the smoother on the clock's spans `now` reaches
-    /// ([`OnlineModel::smooth_close`]).
-    pub fn smooth_close(&mut self, now: Stamp, delay: f64) {
-        dispatch!(self, m => m.smooth_close(now, delay))
+    /// Close the smoother on the clock's spans `now` reaches, using exact
+    /// nanoseconds `len_ns` on temporal clocks.
+    pub fn smooth_close_ns(&mut self, now: Stamp, delay: f64, len_ns: Option<i128>) {
+        match self {
+            AnyModel::Kalman(m) => m.span_close_at_ns(now, delay, len_ns),
+            AnyModel::Hmm(m) => m.span_close_at_ns(now, delay, len_ns),
+            _ => {}
+        }
+    }
+
+    /// Set `smooth_span`'s exact nanosecond length for temporal clocks.
+    pub fn span_set_ns(&mut self, ns: Option<i128>) {
+        match self {
+            AnyModel::Kalman(m) => m.span_set_ns(ns),
+            AnyModel::Hmm(m) => m.span_set_ns(ns),
+            _ => {}
+        }
+    }
+
+    /// Close every observation still open in the `smooth_span` ring (e.g.
+    /// before a stream reset).
+    pub fn span_close_all(&mut self) {
+        match self {
+            AnyModel::Kalman(m) => m.span_close_all(),
+            AnyModel::Hmm(m) => m.span_close_all(),
+            _ => {}
+        }
+    }
+
+    /// Carry previously closed `smooth_span` rows onto a freshly reset model.
+    pub fn push_span_closed(&mut self, rows: Vec<rheon_core::SmoothedRow>) {
+        match self {
+            AnyModel::Kalman(m) => m.push_span_closed(rows),
+            AnyModel::Hmm(m) => m.push_span_closed(rows),
+            _ => {}
+        }
     }
 
     /// The values the smoother on the clock closed

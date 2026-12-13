@@ -55,7 +55,7 @@ use crate::{ClockValue, SMOOTH_STOOD, SmoothedRow, Stamp};
 /// clock `smooth_span = D` is `smooth_lag = D - 1` to the bit, carried a
 /// row later. A break that clears the ring (`clear_lags`) first closes
 /// every row still open, with what the ring holds: none is dropped.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub(super) struct HmmSpan {
     /// `Δ`, in clock units.
     #[serde(with = "crate::humanfloat::f64_or_tag")]
@@ -67,6 +67,19 @@ pub(super) struct HmmSpan {
     /// Values closed and not yet taken, oldest first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     closed: Vec<SmoothedRow>,
+    /// `Δ` in exact integer nanoseconds on a temporal clock (derived from the
+    /// spec, not persisted).
+    #[serde(skip)]
+    span_ns: Option<i128>,
+}
+
+impl PartialEq for HmmSpan {
+    fn eq(&self, other: &Self) -> bool {
+        self.span.to_bits() == other.span.to_bits()
+            && self.stamps == other.stamps
+            && self.last_pi == other.last_pi
+            && self.closed == other.closed
+    }
 }
 
 /// Persisted state of `hmm`'s fixed-lag smoother.
@@ -175,6 +188,7 @@ impl HmmSmoother {
             stamps: VecDeque::new(),
             last_pi: Vec::new(),
             closed: Vec::new(),
+            span_ns: None,
         }));
         s
     }
@@ -182,6 +196,18 @@ impl HmmSmoother {
     /// `Δ`, under the span form.
     pub(super) fn span(&self) -> Option<f64> {
         self.span.as_ref().map(|s| s.span)
+    }
+
+    /// `Δ` in exact integer nanoseconds on a temporal clock.
+    pub(super) fn span_ns(&self) -> Option<i128> {
+        self.span.as_ref().and_then(|s| s.span_ns)
+    }
+
+    /// Set `Δ` in exact integer nanoseconds for temporal clocks.
+    pub(super) fn set_span_ns(&mut self, ns: Option<i128>) {
+        if let Some(sp) = self.span.as_deref_mut() {
+            sp.span_ns = ns;
+        }
     }
 
     /// The bytes the span form holds with `rows` rows in its ring, for `k`
@@ -204,18 +230,35 @@ impl HmmSmoother {
         self.span.as_ref().map(|s| s.stamps.len())
     }
 
-    /// Close every row whose stamp `now` is at least `len` past, oldest
-    /// first, each with its value from one backward pass.
-    pub(super) fn close(&mut self, now: Stamp, len: f64) {
+    /// Close every row whose stamp `now` is at least `len` (or `len_ns` on a
+    /// temporal clock) past, oldest first, each with its value from one
+    /// backward pass.
+    pub(super) fn close(&mut self, now: Stamp, len: f64, len_ns: Option<i128>) {
         let Some(sp) = self.span.as_ref() else {
             return;
         };
         let count = sp
             .stamps
             .iter()
-            .take_while(|&&st| now.cmp_span(st, len) != std::cmp::Ordering::Less)
+            .take_while(|&&st| now.cmp_span_ns(st, len, len_ns) != std::cmp::Ordering::Less)
             .count();
         self.close_first(count);
+    }
+
+    /// Close every row still open in the span ring (e.g. before a reset).
+    pub(super) fn close_all(&mut self) {
+        self.close_first(self.fring.len());
+    }
+
+    /// Prepend previously closed values ahead of any already waiting.
+    pub(super) fn push_closed(&mut self, mut rows: Vec<SmoothedRow>) {
+        if rows.is_empty() {
+            return;
+        }
+        if let Some(sp) = self.span.as_deref_mut() {
+            rows.append(&mut sp.closed);
+            sp.closed = rows;
+        }
     }
 
     /// Close the ring's oldest `count` rows.

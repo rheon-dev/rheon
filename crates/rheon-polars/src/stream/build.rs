@@ -597,6 +597,7 @@ fn build_bare(spec: &Spec, decay: Decay, group_hash: u64) -> Result<AnyModel, St
             let mut model = Kalman::new(cfg)?.with_covariance_form(*covariance_form)?;
             if let Some(span) = spec.smooth_span() {
                 model = model.with_span_smoother(span, spec.emit_smoothed_se())?;
+                model.span_set_ns(spec.smooth_span_ns());
                 // The span's ring is the data's size, so held to the cap
                 // as it runs.
                 rheon_core::OnlineModel::set_state_cap(&mut model, spec.model_state_cap());
@@ -1133,7 +1134,9 @@ fn build_bare(spec: &Spec, decay: Decay, group_hash: u64) -> Result<AnyModel, St
         ModelKind::Hmm { .. } => {
             let mut cfg = hmm_cfg(spec)?;
             cfg.decay = decay;
-            Ok(AnyModel::Hmm(Box::new(Hmm::new(cfg)?)))
+            let mut m = Hmm::new(cfg)?;
+            m.span_set_ns(spec.smooth_span_ns());
+            Ok(AnyModel::Hmm(Box::new(m)))
         }
         ModelKind::CorrChange { .. } => {
             let mut cfg = corrchange_cfg(spec)?;

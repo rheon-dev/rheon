@@ -1675,14 +1675,14 @@ fn check_clocks(df: &DataFrame, specs: &[Spec]) -> PolarsResult<()> {
             // as the threshold, so every one would start the model over. A
             // threshold of exactly one step does act: the comparison is
             // inclusive (task 120).
-            let tick: f64 = match dtype {
-                DataType::Date => 86_400.0,
+            let tick_ns: i128 = match dtype {
+                DataType::Date => 86_400 * 1_000_000_000,
                 DataType::Datetime(tu, _) | DataType::Duration(tu) => match tu {
-                    TimeUnit::Milliseconds => 1e-3,
-                    TimeUnit::Microseconds => 1e-6,
-                    TimeUnit::Nanoseconds => 1e-9,
+                    TimeUnit::Milliseconds => 1_000_000,
+                    TimeUnit::Microseconds => 1_000,
+                    TimeUnit::Nanoseconds => 1,
                 },
-                _ => 0.0,
+                _ => 0,
             };
             let step = match dtype {
                 DataType::Date => "a day",
@@ -1693,8 +1693,7 @@ fn check_clocks(df: &DataFrame, specs: &[Spec]) -> PolarsResult<()> {
                 _ => "a nanosecond",
             };
             for (param, span) in spec.clock_spans() {
-                let v = span.value();
-                if !(span.is_duration() && v > 0.0 && v < tick) {
+                if !span.nanos().is_some_and(|n| n > 0 && n < tick_ns) {
                     continue;
                 }
                 let (why, or_zero) = match param {
@@ -1706,6 +1705,11 @@ fn check_clocks(df: &DataFrame, specs: &[Spec]) -> PolarsResult<()> {
                     "restart_after_step_back" => (
                         "no step back could be as small and every one would reset the model",
                         ", or to 0 to reset at every step back",
+                    ),
+                    "smooth_span" => (
+                        "every distinct clock step would close every open observation and the \
+                         smoother would read only the filter",
+                        "",
                     ),
                     _ => continue,
                 };

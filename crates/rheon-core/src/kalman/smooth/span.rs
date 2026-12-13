@@ -74,6 +74,10 @@ pub(in crate::kalman) struct Span {
     /// The row's stamp, from its `begin` to its observation.
     #[serde(skip)]
     pub(super) row: Option<Stamp>,
+    /// `Δ` in exact integer nanoseconds on a temporal clock (derived from the
+    /// spec, not persisted).
+    #[serde(skip)]
+    pub(super) span_ns: Option<i128>,
 }
 
 impl PartialEq for Span {
@@ -114,6 +118,7 @@ impl Span {
             cap: None,
             warning: None,
             row: None,
+            span_ns: None,
         }
     }
 
@@ -231,8 +236,16 @@ impl Kalman {
         let now = sp.place.step(d_clock);
         sp.row = Some(now);
         let span = sp.span;
+        let span_ns = sp.span_ns;
         if weight > 0.0 {
-            self.span_close(s, now, span);
+            self.span_close(s, now, span, span_ns);
+        }
+    }
+
+    /// Set the span's exact length in nanoseconds for temporal clocks.
+    pub fn span_set_ns(&mut self, ns: Option<i128>) {
+        if let Some(sp) = self.span_parts_mut() {
+            sp.span_ns = ns;
         }
     }
 
@@ -240,42 +253,81 @@ impl Kalman {
     /// `smooth_span - delay` past: the caller's close before a release under
     /// an `embargo` of `delay`, or before a row only scored (`delay = 0`).
     pub fn span_close_at(&mut self, now: Stamp, delay: f64) {
+        self.span_close_at_ns(now, delay, None);
+    }
+
+    /// [`Self::span_close_at`] with an exact nanosecond threshold `len_ns`
+    /// (`span_ns - delay_ns`) for temporal clocks, avoiding `f64` rounding on
+    /// exact `D - E` ties.
+    pub fn span_close_at_ns(&mut self, now: Stamp, delay: f64, len_ns: Option<i128>) {
         let Some(mut s) = self.smoother.take() else {
             return;
         };
         if let Some(span) = s.span.as_deref().map(|sp| sp.span) {
-            self.span_close(&mut s, now, span - delay);
+            self.span_close(&mut s, now, span - delay, len_ns);
         }
         self.smoother = Some(s);
     }
 
-    /// Close the observations `now` is at least `len` past, oldest first,
-    /// each covariance's in one pass.
-    fn span_close(&self, s: &mut Smoother, now: Stamp, len: f64) {
+    /// Close every observation still open in every covariance's span ring,
+    /// using only rows already learned (e.g. before a stream reset).
+    pub fn span_close_all(&mut self) {
+        let Some(mut s) = self.smoother.take() else {
+            return;
+        };
+        if s.span.is_some() {
+            for pi in 0..s.rings.len() {
+                let count = s.span.as_deref().map_or(0, |sp| sp.stamps[pi].len());
+                self.span_close_count(&mut s, pi, count);
+            }
+        }
+        self.smoother = Some(s);
+    }
+
+    /// Prepend previously closed span values (e.g. closed just before a
+    /// reset) ahead of any values already waiting to be written.
+    pub fn push_span_closed(&mut self, mut rows: Vec<SmoothedRow>) {
+        if rows.is_empty() {
+            return;
+        }
+        if let Some(sp) = self.span_parts_mut() {
+            rows.append(&mut sp.closed);
+            sp.closed = rows;
+        }
+    }
+
+    /// Close the observations `now` is at least `len` (or `len_ns` on a
+    /// temporal clock) past, oldest first, each covariance's in one pass.
+    fn span_close(&self, s: &mut Smoother, now: Stamp, len: f64, len_ns: Option<i128>) {
         for pi in 0..s.rings.len() {
             let count = match s.span.as_deref() {
                 Some(sp) => sp.stamps[pi]
                     .iter()
-                    .take_while(|&&st| now.cmp_span(st, len) != Ordering::Less)
+                    .take_while(|&&st| now.cmp_span_ns(st, len, len_ns) != Ordering::Less)
                     .count(),
                 None => return,
             };
-            if count == 0 || s.rings[pi].pending.is_none() {
-                continue;
-            }
-            let mut w = std::mem::take(&mut s.row);
-            let rows = self.span_values(s, pi, count, &mut w);
-            s.row = w;
-            let ring = &mut s.rings[pi];
-            for _ in 0..count {
-                if ring.slots.pop_front().is_none() {
-                    ring.pending = None;
-                }
-            }
-            let sp = s.span.as_deref_mut().expect("the span form");
-            sp.stamps[pi].drain(..count);
-            sp.closed.extend(rows);
+            self.span_close_count(s, pi, count);
         }
+    }
+
+    /// Close covariance `pi`'s oldest `count` open observations in one pass.
+    fn span_close_count(&self, s: &mut Smoother, pi: usize, count: usize) {
+        if count == 0 || s.rings[pi].pending.is_none() {
+            return;
+        }
+        let mut w = std::mem::take(&mut s.row);
+        let rows = self.span_values(s, pi, count, &mut w);
+        s.row = w;
+        let ring = &mut s.rings[pi];
+        for _ in 0..count {
+            if ring.slots.pop_front().is_none() {
+                ring.pending = None;
+            }
+        }
+        let sp = s.span.as_deref_mut().expect("the span form");
+        sp.stamps[pi].drain(..count);
+        sp.closed.extend(rows);
     }
 
     /// The smoothed values of covariance `pi`'s oldest `count` observations

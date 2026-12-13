@@ -2852,7 +2852,7 @@ impl Stream {
                     );
                 }
                 if coupled && seen {
-                    insts.iter_mut().for_each(Instance::reset);
+                    insts.iter_mut().for_each(span_smooth::reset_with_close);
                     fired.push(pi);
                 }
                 if lockstep && follow.sum_at(insts, pi) > line {
@@ -3748,8 +3748,8 @@ struct Instance<'a> {
     o_smoothed: Option<&'a mut Vec<Option<Vec<f64>>>>,
     o_smoothed_se: Option<&'a mut Vec<Option<Vec<f64>>>>,
     o_smoothed_for: &'a mut [Option<ClockValue>],
-    o_smoothed_list: Option<&'a mut Vec<NestedListRow>>,
-    o_smoothed_se_list: Option<&'a mut Vec<NestedListRow>>,
+    o_smoothed_list: &'a mut [Vec<NestedListRow>],
+    o_smoothed_se_list: &'a mut [Vec<NestedListRow>],
     o_smoothed_state_list: &'a mut [Vec<Option<Vec<f64>>>],
     o_smoothed_for_list: &'a mut [Vec<ClockListRow>],
     /// The decay time this instance has seen (docs/WARMUP-AND-CONVERGENCE.md
@@ -3898,12 +3898,14 @@ fn run_instance(
     let is_dcc = matches!(inst.model.get(), AnyModel::Dcc(_));
     let is_list_sm = !inst.o_smoothed_for_list.is_empty();
     let has_smoother = !inst.o_smoothed_for.is_empty() || is_list_sm;
-    let is_kalman_sm = inst.o_smoothed.is_some() || inst.o_smoothed_list.is_some();
+    let is_kalman_sm = inst.o_smoothed.is_some() || !inst.o_smoothed_list.is_empty();
     // `smooth_span`, and the embargo a release's spans close short by. A
     // scoring instance learns nothing, so no span closes on it: its lists
     // stay empty, as `smooth_lag`'s fields do on a scoring pass.
     let span_sm = inst.spec.smooth_span().is_some() && inst.model.is_learn();
     let span_delay = inst.spec.embargo.as_ref().map_or(0.0, |e| e.value());
+    let span_ns = inst.spec.smooth_span_ns();
+    let span_emb_ns = inst.spec.smooth_span_embargo_ns();
     // A read that decides a window's edge at the row's stamp: its weights
     // before the row are not the ones it reads ([`ModelKind::reads_at_stamp`]).
     let reads_at_stamp = inst.spec.model.reads_at_stamp();
@@ -3994,7 +3996,7 @@ fn run_instance(
         };
         if plan.reset {
             inst.scratch.read_copy = None;
-            inst.reset();
+            span_smooth::reset_with_close(inst);
             may_warn_state = !counter_models
                 && inst.model.get().may_warn_state_cap()
                 && inst.model.get().held_state().is_some();
@@ -4417,7 +4419,7 @@ fn run_instance(
             // On the row clock, the model's start is a row before its
             // first, as `coef_every`'s (`coef_origin`; task 278, D13).
             if span_sm && !plan.direct() {
-                span_smooth::close(inst.model.get_mut(), stamp, span_delay);
+                span_smooth::close(inst.model.get_mut(), stamp, span_delay, span_emb_ns);
             }
             if let Some(stamp) = stamp {
                 if row_clock {
@@ -4481,7 +4483,7 @@ fn run_instance(
             // read into the kept buffer in place leaves the report of why to
             // `report_read` below, so the buffer's last row's goes first.
             if span_sm && plan.buffered && !plan.weightless() {
-                span_smooth::close(inst.model.get_mut(), stamp, 0.0);
+                span_smooth::close(inst.model.get_mut(), stamp, 0.0, span_ns);
             }
             step.withheld = rheon_core::Reason::None;
             step.target_n_eff.clear();
@@ -4688,10 +4690,10 @@ fn run_instance(
             inst.notified.unreachable = true;
             inst.notified.restart_waits();
         }
-        if span_sm {
+        if span_sm && !plan.weightless() {
             let out = span_smooth::SpanOut {
-                coef: inst.o_smoothed_list.as_deref_mut(),
-                se: inst.o_smoothed_se_list.as_deref_mut(),
+                coef: &mut *inst.o_smoothed_list,
+                se: &mut *inst.o_smoothed_se_list,
                 states: &mut *inst.o_smoothed_state_list,
                 labels: &mut *inst.o_smoothed_for_list,
                 n_rows: inst.n_rows,
@@ -4716,8 +4718,8 @@ fn run_instance(
                     }
                 } else if is_kalman_sm {
                     let outs = run_parts::SmoothedListOut {
-                        coef: inst.o_smoothed_list.as_deref_mut(),
-                        se: inst.o_smoothed_se_list.as_deref_mut(),
+                        coef: inst.o_smoothed_list.first_mut(),
+                        se: inst.o_smoothed_se_list.first_mut(),
                         labels: &mut *inst.o_smoothed_for_list,
                         n_rows: inst.n_rows,
                     };
@@ -5591,7 +5593,7 @@ fn run_instance(
         }
         if reset_on_drift && row_drift {
             inst.scratch.read_copy = None;
-            inst.reset();
+            span_smooth::reset_with_close(inst);
             may_warn_state = !counter_models
                 && inst.model.get().may_warn_state_cap()
                 && inst.model.get().held_state().is_some();

@@ -72,8 +72,14 @@ def test_the_smoother_adds_its_fields_and_leaves_every_prediction():
     ("kw", "said"),
     [
         ({"smooth_lag": 0}, "smooth_lag must be at least 1"),
-        ({"emit_smoothed_se": True}, "emit_smoothed_se is set, but smooth_lag is not"),
-        ({"max_state_bytes": 1000}, "max_state_bytes is set, but smooth_lag is not"),
+        (
+            {"emit_smoothed_se": True},
+            "emit_smoothed_se is set, but neither smooth_lag nor smooth_span is",
+        ),
+        (
+            {"max_state_bytes": 1000},
+            "max_state_bytes is set, but neither smooth_lag nor smooth_span is",
+        ),
         (
             {"smooth_lag": 3, "covariance_form": "square_root"},
             'smooth_lag needs covariance_form="covariance"',
