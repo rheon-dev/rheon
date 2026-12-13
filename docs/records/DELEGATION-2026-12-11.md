@@ -397,6 +397,22 @@ The user: "Delegate a significant part of the review adoption to the other agent
   3. **Coverage-based test-impact selection (`PLAN 704`, landing in Wave 1):** Once Wave 1 passes `CI` on `main`, GitHub Actions `Test impact` automatically runs after `CI` and publishes `test-impact-map-<sha>`. Every subsequent `scripts/quick.sh --extended --base <base>` run will: (a) run static checks (`tests/static_checks.py`) first with the extension blocked and zero build, failing fast in seconds; (b) fetch `test-impact-map-<sha>` via `gh` into `.cache/test-impact/` and run ONLY the Rust tests and Python tests that executed the changed functions (unioned with the name-map floor + central/serde/stale fallbacks), skipping the rest of the 21k-test suite. Use `scripts/quick.sh --dry-run --base <base>` to inspect the selection before building; continue never running full `scripts/gate.sh` or `cargo mutants` locally.
   4. **Profile-and-diff before bisecting (`AGENT-WORKFLOW.md`):** Keep using two-endpoint Callgrind profiling (never LTO bisection across commits unless an indirect codegen spill forces a targeted first-parent bisect).
 
+### 3.13 Wave 1 pushed to `origin/main` (`ad6adbeb5`) — `BANK-04` and `PLAN 704` LIVE (2026-12-13, 01:49 EST)
+
+- **Pushed `origin/main` SHA:** **`ad6adbeb526c55d3e1d68e9ebfb9c5812d7081f6`** (`scripts/gate.sh --extended` PASS in `864 s` on arm64; all CI/Budgets/Oracles/CPU paths/Benchmark/Mutants workflows triggered and being watched).
+- **UNBLOCKED now:**
+  - **`BANK-04` (`crates/rheon-polars/src/spec/pinned.rs`) is live on `main` (`ad6adbeb5`)** — **`delegate/rv-drift-defaults` is UNBLOCKED to start**, and every §3.10 branch that moves a default should base on `ad6adbeb5` (or later) and add its key to `Pinned` per §3.10 rule 9.
+  - **`delegate/smooth-span-speed`** can base directly on `ad6adbeb5`.
+- **Build-avoidance & test-minimization live on `main` (`ad6adbeb5`):**
+  - `PLAN 704` (`scripts/main_wheel.sh`, `scripts/quick.py` / `test_impact.py`, `.github/workflows/test-impact.yml`), `workflow-slot-reuse`, `ci-mutants-share` (`max-parallel: 4`), and a critical `--no-sync` fix in `scripts/gate.sh`, `scripts/quick.sh`, and `scripts/quick.py` (preventing `uv run` from triggering a hidden release Rust rebuild during static checks or after a `dev-wheel` build — cut the local extended gate from `1,705 s` to `864 s`).
+  - Once `CI` completes on `ad6adbeb5`, GitHub Actions `Test impact` will publish `test-impact-map-ad6adbeb526c55d3e1d68e9ebfb9c5812d7081f6` automatically for `scripts/quick.sh`.
+- **Merged delegate branches now on `origin/main` (`ad6adbeb5`):**
+  - `origin/delegate/icount-htr-regressor` (`f8c7ce500`, arm64 median `0.0029 s -> 0.0027 s`, not slower on arm64)
+  - `origin/delegate/seqtest-icount` (`3724fbb63`)
+  - `origin/delegate/rv-corr-nearest` (`ab882aac1`, plus `docs/how-to/repair-and-score-a-correlation-matrix.md` update)
+  - `origin/delegate/rv-py-toolkits` (`30893e573`, plus `CEN-03`/`PY-06` reconciliation in `corr.py`/`test_corr.py` and refreshed `oracle_hashes.toml` for `convergence_conditioning.nist_ewridge_rls_gram`)
+- **Queued for Wave 2 (merging while Wave 1 CI runs):** `rv-hac-kernel` (`945460620`, `quick.sh --extended` green), in-flight `rv-ftrl-sgd` and `rv-ewridge-warmup`, plus whichever `delegate/icount-*` (starting with `icount-bank-hotpath`) and §3.10 branches you push next! (We are holding `rv-kalman` until your `delegate/icount-kalman-ktotal` lands so we avoid any conflict in `kalman.rs`.)
+
 ## 4. What is not yours to decide
 
 As in the 2026-12-06 record, section 4:
