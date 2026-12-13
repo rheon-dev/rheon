@@ -387,6 +387,20 @@ fn a_zero_weight_first_row_under_decay_is_finite() {
     assert_eq!(m.beta, b);
 }
 
+fn assert_steps_eq_bits(a: &Step, b: &Step) {
+    assert_eq!(a.withheld, b.withheld);
+    assert_eq!(a.n_eff.to_bits(), b.n_eff.to_bits());
+    assert_eq!(a.pred.len(), b.pred.len());
+    for (pa, pb) in a.pred.iter().zip(&b.pred) {
+        assert_eq!(pa.to_bits(), pb.to_bits(), "{a:?} != {b:?}");
+    }
+    assert_eq!(a.target_n_eff.len(), b.target_n_eff.len());
+    for (ta, tb) in a.target_n_eff.iter().zip(&b.target_n_eff) {
+        assert_eq!(ta.to_bits(), tb.to_bits(), "{a:?} != {b:?}");
+    }
+    assert_eq!(a.extra, b.extra);
+}
+
 /// A target outside the family's support teaches nothing and counts
 /// nothing toward its weight, as an absent one.
 #[test]
@@ -401,7 +415,7 @@ fn a_target_outside_the_support_is_absent() {
         } else {
             (Some(*y), Some(*y))
         };
-        assert_eq!(bad.step(x, &[b], 1.0, 1.0), none.step(x, &[n], 1.0, 1.0));
+        assert_steps_eq_bits(&bad.step(x, &[b], 1.0, 1.0), &none.step(x, &[n], 1.0, 1.0));
     }
     assert_eq!(bad, none);
 }
@@ -592,9 +606,9 @@ fn a_saved_state_goes_on_to_the_bit() {
         let bytes = rmp_serde::to_vec_named(&m.state()).unwrap();
         let mut back = Glm::restore(&rmp_serde::from_slice(&bytes).unwrap()).unwrap();
         for (x, y) in &rows[cut..] {
-            assert_eq!(
-                back.step(x, &[Some(*y)], 1.0, 1.0),
-                m.step(x, &[Some(*y)], 1.0, 1.0)
+            assert_steps_eq_bits(
+                &back.step(x, &[Some(*y)], 1.0, 1.0),
+                &m.step(x, &[Some(*y)], 1.0, 1.0),
             );
         }
         assert_eq!(back, m);

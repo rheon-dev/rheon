@@ -361,8 +361,9 @@ fn the_term_off_is_the_fisher_step_to_the_bit() {
             decay: Decay::Halflife(40.0),
             ..cfg_of(family, 2, 0)
         };
-        let mut m = Glm::new(c).unwrap();
+        let mut m = Glm::new(c).unwrap().unlevelled();
         m.work.first_order = true;
+        m.work.no_cut_gate = true;
         for (i, (x, y)) in stream(family, 400, 5).iter().enumerate() {
             let w = (i % 5) as f64 * 0.5;
             let p = m.step(x, &[Some(*y)], 1.0, w).pred[0];

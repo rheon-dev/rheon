@@ -264,6 +264,52 @@ functions or window operators, outside the `Moves:` grammar.
   `ewridge.se_coef_*`, `rls.se_coef_*`, `huber.se_coef_*`,
   `quantile.se_coef_*`.
 
+- **`glm` gates its pre-refit first rows, fixes `min_weight=0` and
+  `emit_breaks` + `emit_error_inflation` coupling, and corrects the `s² = 1`
+  docstring ratio** (review 2026-12-11, GATE-01 / FABLE-A F13, GATE-02,
+  GATE-05, GATE-07). (1) Under `"log"` or `"logit"` beside an intercept
+  while a refit is pending, `glm` now withholds rows as `not_identified`
+  until the target's mean identifies the level at `SE(g(ȳ)) <= max_se`
+  (using the level's dispersion bound for Gamma and Tweedie; no-refit and
+  given-up refits keep `1/4`), starts the waiting recursion from the
+  identified buffer fit (falling back to the bounded one-pass start if the
+  buffer fit clips or is leverage-dominated) while all waiting rows still
+  enter the refit buffer, and withholds any row immediately after a waiting
+  step cut by `WAITING_CAP` (`1.0`) as `not_identified`
+  (`GlmRefit::cut_step`, schema 74, `#[serde(default)]`, limited to
+  `!refit.done`). On Poisson streams across true means `1` to `1e6` (both
+  sides), served rows stay within `|log(pred) - eta| <= 1` (`mean >= 20`,
+  RMS `<= 0.75` at `mean = 1`) and match `statsmodels.api.GLM` on the rows
+  seen; `scripts/oracles.py rerun convergence.glm` passes 18/18 oracle
+  ledger cases with zero raises (`oracle_hashes.toml` updated for
+  `convergence.glm`). (2) `Spec::reads_row_inflation` and `stream.rs` now
+  gate row-inflation feeds into `emit_breaks` on `has_linear_leverage()`
+  (checking cheap diagnostic flags first), so turning on
+  `emit_error_inflation` on `glm` leaves `emit_breaks` outputs
+  bit-identical. (3) Under `glm`'s SE gate, `w_target <= 0` (`min_weight=0`
+  before a positive-weight row or after decay underflow) is no longer
+  reported identified and is withheld as `not_identified`. (4) Docstrings
+  and module docs for the `s² = 1` cut now state the exact `e^½ ≈ 1.6487`
+  bias factor and `2.2565` RMS relative error instead of `1.65` / `2.3`,
+  and `docs/models/regression.md` / `docs/OUTPUTS.md` document the waiting
+  level and cut-step gate. *State:* `GlmRefit::cut_step` (schema 74,
+  unreleased, `#[serde(default, skip_serializing_if = "is_false")]`);
+  mid-buffer `v72`/`v73` `glm` states are covered by rule 5's seventy-second
+  exception in `docs/records/STATE-CONTINUATION.md`; all released 2.1.0 states
+  (`tests/test_released_state.py`), post-commit `glm` states, and no-refit
+  `glm` states continue bit-identically. *Cost:* measured on arm64 (release
+  wheels, medians of 12 ABBA runs against `ad6adbeb5`, load 5.4-5.7): `glm`
+  Poisson `k = 2` 409.1 -> 411.1 ns/row (`+0.48%`), `k = 20` 4680.6 ->
+  4736.1 ns/row (`+1.19%`), Gamma `k = 4` 576.3 -> 584.3 ns/row (`+1.39%`),
+  `glm` Poisson `k = 4` with `emit_breaks` and `emit_error_inflation`
+  1853.6 -> 1848.2 ns/row (`-0.29%`), `ewridge` `k = 4` with `emit_breaks`
+  1587.0 -> 1559.3 ns/row (`-1.74%`), plain `ewridge` `k = 4` 277.2 ->
+  277.5 ns/row (`+0.11%`). Moves: `glm.pred_*`, `glm.resid_*`, `glm.coef`,
+  `glm.withheld_reason`, `glm.sigma_*`, `glm.zscore_*`, `glm.lo_*`,
+  `glm.hi_*`, `glm.coverage_*`, `glm.abs_resid_q*`, `glm.ic_*`, `glm.r2_*`,
+  `glm.autocorr_*`, `glm.calibration_*`, `glm.cusum_*`, `glm.cusum_sq_*`,
+  `glm.break_wald_*`, `glm.studentized_*`, `glm.error_inflation_*`.
+
 - **A saved bank keeps the defaults it was built under** (review
   2026-12-11, BANK-04; the user, 2026-12-12). A setting a spec leaves out
   takes a default chosen in the library. A saved spec held only what its

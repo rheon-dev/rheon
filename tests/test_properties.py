@@ -391,8 +391,12 @@ def _warmed_until_scored(
             return v
         return side["sign"] * np.abs(v) + side["offset"]
 
-    x0, x1 = signed(rng.standard_normal(n)), signed(rng.standard_normal(n))
-    y0 = 0.5 * (x0 + x1) + rng.standard_normal(n)
+    z0, z1 = rng.standard_normal(n), rng.standard_normal(n)
+    x0, x1 = signed(z0), signed(z1)
+    # Binary/count models sign features only (`_signed_columns`): shifting y0
+    # by -1e3 would binarize every row to 0.0, leaving a Poisson rate
+    # genuinely unidentified forever.
+    y0 = 0.5 * ((z0 + z1) if model in BINARY else (x0 + x1)) + rng.standard_normal(n)
     head = pl.DataFrame(
         {
             "g": ["g0"] * n,

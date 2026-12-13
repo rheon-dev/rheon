@@ -1928,6 +1928,8 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 kish::tier_a(&case, &named(&m.state()), &current.bytes(), &what);
             } else if ftrl_aged::kept(schema, f.name) {
                 ftrl_aged::tier_a(&case, &named(&m.state()), &current.bytes(), &what);
+            } else if glm_first_rows::kept(schema, f.name) {
+                glm_first_rows::tier_a(&case, &named(&m.state()), &current.bytes(), &what);
             } else if schema == 72 && w2_seeded_bound(f.name).is_some() {
                 let saved = named(&m.state());
                 let again = load(&case, &saved).unwrap_or_else(|e| panic!("{what}: {e}"));
@@ -2144,6 +2146,7 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 // ([`moved_584`]): the frozen number is mapped to what the
                 // rule makes of it, and the rest held as before.
                 let want = moved_584(f.name, &got, &want);
+                let (want, _) = glm_first_rows::cut_withheld(schema, f.name, &got, &want);
                 let want = &want;
                 same_out_by(
                     &format!("{what}, row {i} after the save"),
@@ -2659,6 +2662,8 @@ mod tree_leaves;
 mod brier;
 #[path = "state_fixtures_parts/faded.rs"]
 mod faded;
+#[path = "state_fixtures_parts/glm_first_rows.rs"]
+mod glm_first_rows;
 #[path = "state_fixtures_parts/kish.rs"]
 mod kish;
 use kish::{holds_observers, w2_seeded_bound, w2_seeded_rule};

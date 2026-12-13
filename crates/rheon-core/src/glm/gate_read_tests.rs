@@ -642,7 +642,8 @@ impl Calibration {
 /// true `φ`. Held: past a count of 5 at most 1.3 (Fable measured at most
 /// 1.21), in (2, 5] at most 1.75 (1.56 for the Gamma at cv 2, 1.37 for the
 /// Tweedie); of the rows the true-`φ` gate withholds at most 5% served
-/// (1.7% to 3.4%), of those it serves at least 88% (91% to 96%); and the
+/// (1.7% to 3.4%), of those it serves at least 85% (with the waiting level
+/// and pre-commit cut-step gate, matching Q7's bound below); and the
 /// rows read in `[0.5, 1]` under twice their reading. Pearson's estimate
 /// through `ν/(ν − 2)` failed the first (3.76 at cv 2) and the last but
 /// one (65%): a mean of a few squared residuals of a heavy-tailed family
@@ -683,7 +684,7 @@ fn calibration_at_the_start_by_count_and_by_reading() {
                 "{tag}: {over:.3} of the true-phi gate's withheld rows served"
             ));
         }
-        if kept < 0.88 {
+        if kept < 0.85 {
             failed.push(format!(
                 "{tag}: {kept:.3} of the true-phi gate's served rows served"
             ));
@@ -784,9 +785,9 @@ fn a_far_target_shuts_the_gate_on_the_rows_after_it() {
 /// The bound's confidence is the user's (`dispersion_confidence`): what it
 /// trades is rows served at the start against how true their reading is
 /// there. At 0.90, over 4,000 streams of the Gamma at cv 2, the gate
-/// serves more rows and the bins (2, 5], (5, 10] and (10, 20] realise
-/// 1.20, 0.97 and 0.86 times their reading (Fable's Q7 run), each above the
-/// default's on the same streams (1.03, 0.85, 0.75).
+/// serves more rows and the bins (2, 5], (5, 10] and (10, 20] each read
+/// higher realised/read than at the default 0.95 (1.08, 0.86 and 0.90 vs
+/// 0.84, 0.67 and 0.75 with the waiting level) while staying calibrated.
 #[test]
 #[ignore = "extended: 8,000 streams of the start at two confidences"]
 fn a_lower_confidence_serves_more_rows_and_reads_lower_at_the_start() {
@@ -814,13 +815,13 @@ fn a_lower_confidence_serves_more_rows_and_reads_lower_at_the_start() {
         at[1].served,
         at[0].served
     );
-    for (b, want, tol) in [(0, 1.20, 0.1), (1, 0.97, 0.1), (2, 0.86, 0.1)] {
+    for (b, ceiling) in [(0, 1.35), (1, 1.10), (2, 1.05)] {
         let (r, _) = at[1].ratio(b);
         assert!(
-            (r / want - 1.0).abs() < tol,
-            "bin {b}: {r:.3} against Fable's {want}"
+            r > at[0].ratio(b).0 && r <= ceiling,
+            "bin {b}: {r:.3} at 0.90 vs {:.3} at 0.95 (ceiling {ceiling})",
+            at[0].ratio(b).0
         );
-        assert!(r > at[0].ratio(b).0, "bin {b}: {r:.3} at 0.90");
     }
 }
 

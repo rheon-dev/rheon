@@ -461,7 +461,8 @@
 //! logit links). A prediction is served where the fit determines it, its
 //! linear predictor's error at the row at most 1 on `η`'s own scale (past
 //! that, under the log link, the predicted mean's own expectation is off
-//! by a factor above `e^½` = 1.65), and withheld as `not_identified`
+//! by a factor above `e^½ ≈ 1.6487`, and its RMS relative error exceeds
+//! `2.2565`), and withheld as `not_identified`
 //! otherwise, the row still learned. The error is read as
 //!
 //! ```text
@@ -645,6 +646,8 @@ mod cadence_tests;
 mod collapse_tests;
 #[cfg(test)]
 mod curvature_tests;
+#[cfg(test)]
+mod first_rows_tests;
 #[cfg(test)]
 mod gate_read_tests;
 #[cfg(test)]
@@ -1167,6 +1170,14 @@ struct GlmRefit {
     /// it, 1 with no decay ([`DECAY_PLATEAU_KEPT`]).
     #[serde(default = "one", skip_serializing_if = "is_one")]
     kept: f64,
+    /// While the refit is pending (`!done`), whether the last learned step for
+    /// this target was cut by [`WAITING_CAP`]: a cut step says the fit
+    /// disagreed with the row by more than the gate allows, so the following
+    /// row is withheld as `not_identified` until an uncut step or a refit
+    /// replaces it. Cleared when the refit finishes or is given up, so post-
+    /// commit states omit it.
+    #[serde(default, skip_serializing_if = "is_false")]
+    cut_step: bool,
 }
 
 fn one() -> f64 {
@@ -1193,6 +1204,7 @@ impl GlmRefit {
             first: None,
             tried: 0,
             kept: 1.0,
+            cut_step: false,
         }
     }
 
@@ -1228,6 +1240,7 @@ impl GlmRefit {
         n.checked_mul(width) == Some(self.rows.len())
             && limit_ok
             && adaptive_fields_ok
+            && (!self.done || !self.cut_step)
             && (clocked || self.first.is_none())
             // A span runs from the first row it holds.
             && (!clocked || self.done || self.learned == 0 || self.first.is_some())
@@ -1304,9 +1317,11 @@ pub struct Glm {
     /// The half-of-the-cap warning has been raised (once a group).
     #[serde(default, skip_serializing_if = "is_false")]
     warned: bool,
-    /// With no refit and an intercept, per target, its level's sums while
-    /// the rows have not identified it (the module docs, *The level*);
-    /// `None` once they have, and empty once every target's has.
+    /// With an intercept under the log or logit link, per target, its level's
+    /// sums while the rows have not identified it (at `1/4` when no refit will
+    /// replace the start, or `max_se` while a refit is pending; the module
+    /// docs, *The level*); `None` once identified, and empty once every
+    /// target's has.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     level: Vec<Option<Level>>,
     /// The solve cadence's place, under a `solve_every` above 0 (the
@@ -1442,6 +1457,11 @@ struct Work {
     /// them ([`Glm::prox_learn`]).
     #[cfg(test)]
     pooled_n: f64,
+    /// The cut-step gate switched off ([`Glm::is_cut`]), so tests can compare
+    /// level identification alone against level identification plus the
+    /// cut-step withhold while a refit is pending.
+    #[cfg(test)]
+    no_cut_gate: bool,
 }
 
 /// An adaptive check as the tests read it: the buffer's rows, whether a
@@ -1600,8 +1620,8 @@ struct GlmBufs {
 /// (the module docs, *The gate*; [`GlmCfg::max_se`] squared):
 /// `SE(η̂(x)) ≤ 1` on the link scale. Under
 /// the log link, past `s² = 1` the predicted mean's own expectation
-/// `E[μ̂/μ] = exp(s²/2)` exceeds `1.65` and
-/// its RMS relative error exceeds `2.3`. Under `standardize = true` beside an
+/// `E[μ̂/μ] = exp(s²/2)` exceeds `1.6487` and
+/// its RMS relative error exceeds `2.2565`. Under `standardize = true` beside an
 /// intercept with a log or logit link, rows past this ceiling are withheld as
 /// `not_identified` while still being learned.
 #[cfg(test)]
@@ -1950,7 +1970,7 @@ impl Glm {
             own: 0.0,
             over: None,
             warned: false,
-            level: if cfg.refits() || !cfg.fit_intercept {
+            level: if !cfg.fit_intercept || !cfg.link.defined_at_zero() {
                 Vec::new()
             } else {
                 vec![Some(Level::new(k)); m]
@@ -2067,6 +2087,7 @@ impl Glm {
             r.rows = Vec::new();
             r.done = true;
             r.over_budget = true;
+            r.cut_step = false;
         }
     }
 
@@ -2084,6 +2105,28 @@ impl Glm {
         self.level.get(j).is_some_and(Option::is_some)
     }
 
+    /// Clear target `j`'s waiting level, emptying `self.level` once no target
+    /// waits.
+    fn clear_level(&mut self, j: usize) {
+        if let Some(slot) = self.level.get_mut(j) {
+            *slot = None;
+            if self.level.iter().all(Option::is_none) {
+                self.level = Vec::new();
+            }
+        }
+    }
+
+    /// Whether target `j`'s last learned step while a refit is pending was
+    /// cut by [`WAITING_CAP`], so the next row is withheld as
+    /// `not_identified`.
+    fn is_cut(&self, j: usize) -> bool {
+        #[cfg(test)]
+        if self.work.no_cut_gate {
+            return false;
+        }
+        self.refit.get(j).is_some_and(|r| !r.done && r.cut_step)
+    }
+
     /// Whether a target's level waits for rows that identify it (the module
     /// docs, *The level*): its predictions are withheld, and a bank, which
     /// reads this before the row, names the row `not_identified`.
@@ -2097,6 +2140,12 @@ impl Glm {
     /// identify the level, the fit starts from it ([`Self::identify`]).
     fn wait_row(&mut self, j: usize, lam: f64, weight: f64, teaching: Option<f64>) {
         let k = self.cfg.k_total();
+        let pending_refit = self.refit.get(j).is_some_and(|r| !r.done);
+        let (se_cut, confidence) = if pending_refit {
+            (self.cfg.max_se, self.cfg.dispersion_confidence)
+        } else {
+            (level::LEVEL_SE_CUT, level::LEVEL_CONFIDENCE)
+        };
         let Self {
             gram, level, work, ..
         } = self;
@@ -2133,7 +2182,7 @@ impl Glm {
         std::mem::swap(&mut lv.xy, &mut work.s);
         lv.wy2 = wy2;
         lv.w2 = w2;
-        if lv.identified(&self.cfg.family(), gram[j][0]) {
+        if lv.identified(&self.cfg.family(), gram[j][0], se_cut, confidence) {
             self.identify(j);
         }
     }
@@ -2153,22 +2202,135 @@ impl Glm {
         if self.level.iter().all(Option::is_none) {
             self.level = Vec::new();
         }
+        let pending_refit = self.refit.get(j).is_some_and(|r| !r.done);
+        if pending_refit {
+            let nf = self.cfg.n_features;
+            let row_w = nf + 2;
+            let n_rows = self.refit[j].rows.len() / row_w;
+            // When more than one row waited in the pending refit buffer, fit
+            // the buffer directly by penalized IRLS rather than a single
+            // linearized pass from `(g(ȳ), 0, …)`: when slopes are large,
+            // `ln(ȳ)` sits `‖b‖²/2` above the true intercept and one pass
+            // freezes `n` rows of curvature in `G` at that biased fit. Only
+            // accept the IRLS start when it converged without clipped rows and
+            // is not dominated by a handful of extreme-leverage rows (e.g. a
+            // near-zero Tweedie target at `p = 3`); otherwise fall back to the
+            // bounded first Fisher pass from `g(ȳ)`.
+            if n_rows > 1
+                && let Some((b, _, true)) = refit_fit(&self.cfg, &self.refit[j].rows, nf)
+            {
+                let off = usize::from(self.cfg.fit_intercept);
+                let mut g = vec![0.0; k * (k + 1) / 2];
+                let mut x = vec![1.0; k];
+                let mut clipped = false;
+                for row in self.refit[j].rows.chunks_exact(row_w) {
+                    x[off..].copy_from_slice(&row[..nf]);
+                    let eta = dot_aug(&b, &row[..nf], self.cfg.fit_intercept);
+                    let Some(wk) = fam.working(eta, row[nf]) else {
+                        clipped = true;
+                        break;
+                    };
+                    if wk.eta != eta {
+                        clipped = true;
+                        break;
+                    }
+                    let c = row[nf + 1] * wk.w;
+                    for i in 0..k {
+                        for m in 0..=i {
+                            g[at(i, m)] += c * x[i] * x[m];
+                        }
+                    }
+                }
+                let ok = !clipped && {
+                    let mut pen = buffer_penalties(&self.cfg, &self.refit[j].rows, nf);
+                    let held = if self.cfg.fit_intercept {
+                        self.cfg.ridge
+                    } else {
+                        0.0
+                    };
+                    let w = &mut self.work;
+                    if factor_held(&g, &mut pen, held, k, &mut w.l).is_some() {
+                        w.d.resize(k, 0.0);
+                        let h_cut =
+                            (2.0 * k as f64 / n_rows as f64).clamp(0.5 * ADAPTIVE_H_CUT, 0.5);
+                        let mut g_bulk = vec![0.0; k * (k + 1) / 2];
+                        let mut edf = 0.0_f64;
+                        for row in self.refit[j].rows.chunks_exact(row_w) {
+                            x[off..].copy_from_slice(&row[..nf]);
+                            let eta = dot_aug(&b, &row[..nf], self.cfg.fit_intercept);
+                            let Some(wk) = fam.working(eta, row[nf]) else {
+                                continue;
+                            };
+                            let c = row[nf + 1] * wk.w;
+                            if c <= 0.0 {
+                                continue;
+                            }
+                            for (i, &xi) in x.iter().enumerate() {
+                                let mut s = xi;
+                                for m in 0..i {
+                                    s -= w.l[at(i, m)] * w.d[m];
+                                }
+                                w.d[i] = s / w.l[at(i, i)];
+                            }
+                            let quad: f64 = w.d.iter().map(|t| t * t).sum();
+                            let h = (c * quad).min(1.0);
+                            edf += h;
+                            if h <= h_cut {
+                                for i in 0..k {
+                                    for m in 0..=i {
+                                        g_bulk[at(i, m)] += c * x[i] * x[m];
+                                    }
+                                }
+                            }
+                        }
+                        if edf <= 0.0 {
+                            false
+                        } else if n_rows <= 2 * k {
+                            true
+                        } else {
+                            let mut l_bulk = Vec::new();
+                            let edf_alone =
+                                edf_of(&g_bulk, &pen, k, &mut l_bulk, &mut w.d).unwrap_or(0.0);
+                            2.0 * edf_alone >= edf
+                        }
+                    } else {
+                        false
+                    }
+                };
+                if ok {
+                    self.gram[j] = g;
+                    self.beta[j] = b;
+                    if let Some(valid) = self.work.l_valid.get_mut(j) {
+                        *valid = false;
+                    }
+                    return;
+                }
+            }
+        }
         let Self {
+            cfg,
             gram,
             beta,
             work,
             solve_failures,
             dispersion,
+            x_square,
             ..
         } = self;
         let g = &mut gram[j];
         let ybar = lv.xy[0] / g[0];
-        // The dispersion's sums start from the level's own Pearson
-        // statistic, `Σ w (y − ȳ)²/V(ȳ)` on `Σw − Σw²/Σw` degrees of freedom,
-        // as `G` and `β` start from its rows. The level keeps no sum the
-        // deviance could be read from, so the deviance's sum starts at the
-        // mean deviance whose family estimate is that same `φ̂`.
-        if let Some(d) = dispersion.get_mut(DISPERSION_SUMS * j..DISPERSION_SUMS * (j + 1)) {
+        // On a no-refit path (`LEVEL_SE_CUT = 1/4`, after many waiting rows),
+        // the dispersion's sums start from the level's own Pearson statistic,
+        // `Σ w (y − ȳ)²/V(ȳ)` on `Σw − Σw²/Σw` degrees of freedom, as `G` and
+        // `β` start from its rows. While a refit is pending, the level opens
+        // at `max_se` (often only a handful of rows, selected for low sample
+        // spread), so seeding Pearson as deviance biases the heavy-tailed
+        // dispersion bound low; leave `dispersion` at zero so the recursive
+        // unit deviances after identification (and the refit's commit) supply
+        // it directly.
+        if !pending_refit
+            && let Some(d) = dispersion.get_mut(DISPERSION_SUMS * j..DISPERSION_SUMS * (j + 1))
+        {
             let (sw, swy) = (g[0], lv.xy[0]);
             let pearson = (lv.wy2 - swy * ybar).max(0.0) / fam.variance(ybar);
             let df = sw - lv.w2 / sw;
@@ -2184,6 +2346,10 @@ impl Glm {
             g.iter_mut().for_each(|v| *v = 0.0);
             return;
         };
+        let nf = cfg.n_features;
+        if cfg.keeps_means() {
+            penalties_into(cfg, &x_square[j * nf..(j + 1) * nf], &mut work.pen);
+        }
         let a = wk.w * fam.link_deriv(wk.mu);
         work.s.clear();
         work.s
@@ -2542,8 +2708,17 @@ impl Glm {
         x: &[f64],
         dr: Option<(f64, f64)>,
     ) -> (bool, Option<(f64, f64)>) {
-        if !self.uses_se_gate() || self.waits(j) || self.w_target[j] <= 0.0 {
+        if self.waits(j) {
+            return (false, None);
+        }
+        if self.is_cut(j) && self.has_mean(j, x) {
+            return (false, None);
+        }
+        if !self.uses_se_gate() {
             return (true, None);
+        }
+        if self.w_target[j] <= 0.0 {
+            return (false, None);
         }
         match self.row_quad_and_rho_mut(j) {
             Some((_, s2)) => {
@@ -2557,15 +2732,28 @@ impl Glm {
     /// Immutable version of [`Self::identified_at_mut`] for [`Self::predict`]
     /// and cap-rejected reads: bit-identical to [`Self::identified_at_mut`].
     fn identified_at_ref(&self, j: usize, x: &[f64]) -> bool {
+        if self.waits(j) {
+            return false;
+        }
+        if self.is_cut(j) && self.has_mean(j, x) {
+            return false;
+        }
+        if !self.uses_se_gate() {
+            return true;
+        }
+        if self.w_target[j] <= 0.0 {
+            return false;
+        }
         self.reading_at_ref(j, x)
-            .is_none_or(|r| r <= self.gate_cut())
+            .is_some_and(|r| r <= self.gate_cut())
     }
 
     /// The gate's reading at `x` for target `j` ([`Self::reading_of`]), from
     /// an immutable read: `None` where the gate does not read the row (no
-    /// gate, a level that waits, no weight), NaN where no factor gives one.
+    /// gate, a level that waits, a pending cut step, no weight), NaN where no
+    /// factor gives one.
     fn reading_at_ref(&self, j: usize, x: &[f64]) -> Option<f64> {
-        if !self.uses_se_gate() || self.waits(j) || self.w_target[j] <= 0.0 {
+        if !self.uses_se_gate() || self.waits(j) || self.is_cut(j) || self.w_target[j] <= 0.0 {
             return None;
         }
         Some(crate::scratch::lend(&GLM_BUFS, |b| {
@@ -2662,6 +2850,13 @@ impl Glm {
             fill_aug(x, self.cfg.fit_intercept, &mut b.x);
             for (j, slot) in out.iter_mut().enumerate() {
                 if self.waits(j) || self.w_target[j] <= 0.0 {
+                    if for_gate && (self.waits(j) || self.uses_se_gate()) {
+                        *slot = f64::NAN;
+                    }
+                    continue;
+                }
+                if for_gate && self.is_cut(j) {
+                    *slot = f64::NAN;
                     continue;
                 }
                 let eta = dot_aug(&self.beta[j], x, self.cfg.fit_intercept);
@@ -2811,13 +3006,21 @@ impl Glm {
         // predictions made before it are then the capped recursion's. A
         // refit given up past the spec's budget never replaces them, so
         // its rows keep that cap for good, as a spec without a refit has.
-        let waiting = refit.get(j).is_some_and(|r| !r.done || r.over_budget);
+        // Only while a refit is pending (`!r.done`) does a step cut by
+        // `WAITING_CAP` mark the target's next row `not_identified`: not
+        // under `over_budget` (where the cap is for good) and not under a
+        // user's tighter `max_step` (a bounded-influence device).
+        let pending = refit.get(j).is_some_and(|r| !r.done);
+        let waiting = pending || refit.get(j).is_some_and(|r| r.over_budget);
         let cap = if waiting {
             cfg.max_step.min(WAITING_CAP)
         } else {
             cfg.max_step
         };
         let capped = moved.abs() > cap;
+        if pending {
+            refit[j].cut_step = moved.abs() > WAITING_CAP;
+        }
         let mut scale = if capped { cap / moved.abs() } else { 1.0 };
         // The exact step under the log link, on the rows the start's cap
         // does not hold: an upward row lands on its own proximal root (at
@@ -3352,12 +3555,19 @@ impl Glm {
             });
             #[cfg(test)]
             let owned = owned && !self.work.unowned_commit;
-            let installed = commit || 2.0 * edf_alone >= edf;
             let positive = holds_positive(&self.cfg, &self.refit[j].rows, nf);
             let commit = commit && !owned;
+            // Install the check's batch fit once its bulk determines it
+            // (`edf > 0` and `2 edf_alone >= edf`, plus a positive target for
+            // Tweedie), clearing any still-waiting level so the recursion
+            // runs from the exact IRLS fit rather than staying blocked on an
+            // intercept-only spread check.
+            let installed = commit || (edf > 0.0 && 2.0 * edf_alone >= edf && positive);
             if installed {
+                self.clear_level(j);
                 self.gram[j] = g;
                 self.beta[j] = b;
+                self.refit[j].cut_step = false;
                 if let Some(valid) = self.work.l_valid.get_mut(j) {
                     *valid = false;
                 }
@@ -3366,14 +3576,18 @@ impl Glm {
                 let r = &mut self.refit[j];
                 r.rows = Vec::new();
                 r.done = true;
+                r.cut_step = false;
                 r.passes = passes;
                 self.seed_dispersion(j, deviance, pearson, w_sum - edf, positive);
             }
             return;
         }
+        let was_waiting = self.waits(j);
+        self.clear_level(j);
         let rows = std::mem::take(&mut self.refit[j].rows);
         let r = &mut self.refit[j];
         r.done = true;
+        r.cut_step = false;
         match fit {
             Some((b, passes, converged)) => {
                 r.passes = passes;
@@ -3431,6 +3645,9 @@ impl Glm {
             None => {
                 r.failed = true;
                 self.solve_failures += 1;
+                if was_waiting {
+                    self.gram[j].fill(0.0);
+                }
             }
         }
     }
@@ -4036,7 +4253,8 @@ impl OnlineModel for Glm {
         out.withhold_nan(crate::Reason::OutsideLinkRange);
     }
 
-    /// The model's own wait ([`crate::OnlineModel::own_reason`]): with no refit, a target's level its rows do not yet identify.
+    /// The model's own wait ([`crate::OnlineModel::own_reason`]): a target's
+    /// level its rows do not yet identify.
     #[inline]
     fn own_reason(&self) -> crate::Reason {
         if self.level_waits() {
@@ -4253,13 +4471,9 @@ impl OnlineModel for Glm {
             // its Pearson sums (`None` where it is not kept).
             let dr = self.dispersion_read(j);
             if self.w_target[j] >= self.cfg.min_weight {
-                let mut reading = None;
-                let served = self.waits(j) || {
-                    let (ok, read) = self.identified_at_mut(j, x, dr);
-                    s2 = read.map(|r| r.0);
-                    reading = read.map(|r| r.1);
-                    ok
-                };
+                let (served, read) = self.identified_at_mut(j, x, dr);
+                s2 = read.map(|r| r.0);
+                let reading = read.map(|r| r.1);
                 if served {
                     out.pred[j] = predicted_mean(&fam, eta).unwrap_or(f64::NAN);
                     if emit_se
@@ -4328,73 +4542,12 @@ impl OnlineModel for Glm {
             } else {
                 self.x_weight[j] *= lam;
             }
-            // A level its rows have not identified gives no mean and takes
-            // no step: the row joins its sums (the module docs, *The level*).
-            if self.waits(j) {
-                out.pred[j] = f64::NAN;
-                self.wait_row(j, lam, weight, teaching);
-                continue;
-            }
-            // On a solve cadence the row is scored at the held fit and its
-            // step joins the block (the `cadence` module).
-            if self.on_cadence(j) {
-                self.cadence_row(j, eta, teaching, weight, lam);
-                continue;
-            }
-            // Under the inverse and power links, once the refit has run or
-            // been given up, the row's own deviance is minimised exactly
-            // (the module docs), and so is a row an adaptive check's
-            // installed fit gives a mean at, while the refit waits: the
-            // Fisher step from that fit took a stream's `η` past 0 on rows
-            // the exact step keeps above it (review 584). Every other link,
-            // and these before a check or where the fit gives no mean, take
-            // the Fisher step, scored at the fit re-solved at the penalty
-            // the row's features set (after its prediction, which is the
-            // fit before the row's update).
-            let exact = !fam.link.defined_at_zero()
-                && self
-                    .refit
-                    .get(j)
-                    .is_none_or(|r| r.done || (r.tried > 0 && self.beta_has_mean(j, x)));
-            // Under the inverse and power links a penalty's pull toward 0
-            // is a pull toward no mean (`η = 0`): their steps take the
-            // penalty as a pull to the fit before, so the fit is not
-            // re-solved at a moved penalty. A row that does not teach the
-            // target moves no penalty of its.
-            let eta =
-                if teaching.is_some() && !exact && fam.link.defined_at_zero() && self.rescale(j) {
-                    dot_aug(&self.beta[j], x, self.cfg.fit_intercept)
-                } else {
-                    eta
-                };
-            if exact {
-                if let Some(t) = teaching {
-                    // `G` built at a batch fit of the target's rows (its
-                    // refit's, or an adaptive check's installed one), not at
-                    // a refit given up or failed (the module docs).
-                    let fitted = self.refit.get(j).is_some_and(|r| {
-                        (r.done && !r.over_budget && !r.failed) || (!r.done && r.tried > 0)
-                    });
-                    self.prox_learn(j, weight, t, eta, mean, fitted);
-                }
-            } else if let Some((t, wk)) = teaching.and_then(|t| Some((t, fam.working(eta, t)?))) {
-                let c = weight * wk.w;
-                let score = weight * wk.score;
-                // Under the log link the step is held to the row's own
-                // target as well (the module docs, *The target guard*).
-                let target = (fam.link == GlmLink::Log).then_some(Target {
-                    eta: wk.eta,
-                    mu: wk.mu,
-                    y: t,
-                    w: weight,
-                    p: log_power,
-                });
-                let second = self.second_order(j, &wk, weight, lam);
-                self.learn(j, c, score, target, second);
-            }
             // The refit's buffer ages with the sums, and keeps every row
             // that carried the target in the family's support, whether or
-            // not the fit before it gave a mean.
+            // not the fit before it gave a mean. Update it before `wait_row`
+            // so `identify` sees the full buffer through this row; the refit
+            // check itself runs after the row's step below.
+            let mut refit_due = None;
             if let Some(r) = self.refit.get_mut(j).filter(|r| !r.done) {
                 if decayed {
                     for row in r.rows.chunks_exact_mut(nf + 2) {
@@ -4431,9 +4584,80 @@ impl OnlineModel for Glm {
                         (d, false)
                     };
                     if due {
-                        self.run_refit(j, adaptive_check);
+                        refit_due = Some(adaptive_check);
                     }
                 }
+            }
+            // A level its rows have not identified gives no mean and takes
+            // no step: the row joins its sums (the module docs, *The level*),
+            // and has already joined any pending refit buffer above so the
+            // commit fits every row from the start.
+            if self.waits(j) {
+                out.pred[j] = f64::NAN;
+                self.wait_row(j, lam, weight, teaching);
+            } else if self.on_cadence(j) {
+                // On a solve cadence the row is scored at the held fit and its
+                // step joins the block (the `cadence` module).
+                self.cadence_row(j, eta, teaching, weight, lam);
+            } else {
+                // Under the inverse and power links, once the refit has run or
+                // been given up, the row's own deviance is minimised exactly
+                // (the module docs), and so is a row an adaptive check's
+                // installed fit gives a mean at, while the refit waits: the
+                // Fisher step from that fit took a stream's `η` past 0 on rows
+                // the exact step keeps above it (review 584). Every other link,
+                // and these before a check or where the fit gives no mean, take
+                // the Fisher step, scored at the fit re-solved at the penalty
+                // the row's features set (after its prediction, which is the
+                // fit before the row's update).
+                let exact = !fam.link.defined_at_zero()
+                    && self
+                        .refit
+                        .get(j)
+                        .is_none_or(|r| r.done || (r.tried > 0 && self.beta_has_mean(j, x)));
+                // Under the inverse and power links a penalty's pull toward 0
+                // is a pull toward no mean (`η = 0`): their steps take the
+                // penalty as a pull to the fit before, so the fit is not
+                // re-solved at a moved penalty. A row that does not teach the
+                // target moves no penalty of its.
+                let eta = if teaching.is_some()
+                    && !exact
+                    && fam.link.defined_at_zero()
+                    && self.rescale(j)
+                {
+                    dot_aug(&self.beta[j], x, self.cfg.fit_intercept)
+                } else {
+                    eta
+                };
+                if exact {
+                    if let Some(t) = teaching {
+                        // `G` built at a batch fit of the target's rows (its
+                        // refit's, or an adaptive check's installed one), not at
+                        // a refit given up or failed (the module docs).
+                        let fitted = self.refit.get(j).is_some_and(|r| {
+                            (r.done && !r.over_budget && !r.failed) || (!r.done && r.tried > 0)
+                        });
+                        self.prox_learn(j, weight, t, eta, mean, fitted);
+                    }
+                } else if let Some((t, wk)) = teaching.and_then(|t| Some((t, fam.working(eta, t)?)))
+                {
+                    let c = weight * wk.w;
+                    let score = weight * wk.score;
+                    // Under the log link the step is held to the row's own
+                    // target as well (the module docs, *The target guard*).
+                    let target = (fam.link == GlmLink::Log).then_some(Target {
+                        eta: wk.eta,
+                        mu: wk.mu,
+                        y: t,
+                        w: weight,
+                        p: log_power,
+                    });
+                    let second = self.second_order(j, &wk, weight, lam);
+                    self.learn(j, c, score, target, second);
+                }
+            }
+            if let Some(adaptive_check) = refit_due {
+                self.run_refit(j, adaptive_check);
             }
         }
         self.w_sum = lam * self.w_sum + weight;
@@ -4547,7 +4771,7 @@ impl OnlineModel for Glm {
         let pred = (0..self.cfg.n_targets)
             .map(|j| {
                 if self.w_target[j] >= self.cfg.min_weight {
-                    if !self.waits(j) && !self.identified_at_ref(j, x) {
+                    if !self.identified_at_ref(j, x) {
                         withheld = crate::Reason::NotIdentified;
                         f64::NAN
                     } else {
@@ -4618,14 +4842,23 @@ impl OnlineModel for Glm {
                     && m.refit.iter().all(|r| r.fits(width, &m.cfg))
                     // Only a span's buffers can be stopped at the cap.
                     && (m.over.is_none() || m.cfg.refit_clock.is_some())
-                    // A level waits only with no refit and an intercept, and
-                    // the list is emptied once no target's does.
+                    // A level waits only with an intercept under the log or
+                    // logit link, while its target has not yet completed a
+                    // refit, and the list is emptied once no target's does.
                     && (m.level.is_empty()
                         || (m.level.len() == n
-                            && !m.cfg.refits()
                             && m.cfg.fit_intercept
+                            && m.cfg.link.defined_at_zero()
                             && m.level.iter().any(Option::is_some)
-                            && m.level.iter().flatten().all(|l| l.sound(k))));
+                            && m.level.iter().enumerate().all(|(j, l)| match l {
+                                None => true,
+                                Some(lv) => {
+                                    lv.sound(k)
+                                        && m.refit
+                                            .get(j)
+                                            .is_none_or(|r| !r.done || r.over_budget)
+                                }
+                            })));
                 if !shaped {
                     return Err(crate::model::damaged(
                         "glm",

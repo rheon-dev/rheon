@@ -5070,6 +5070,8 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 extra::ftrl_sgd_defaults::tier_a(&kind, &again, current, f, &what);
             } else if hac_review::kept(schema, f.name) {
                 hac_review::tier_a(&kind, &again, current, f, &what);
+            } else if glm_first_rows::kept(schema, f.name) {
+                glm_first_rows::tier_a(&kind, &again, current, f, &what);
             } else if !windowed {
                 assert!(
                     again == unhex(current.state),
@@ -5158,6 +5160,7 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                     (got.clone(), want)
                 };
                 let want = factor_restarted::leading_nulls(schema, f.name, &got, want);
+                let want = glm_first_rows::cut_withheld(schema, f, name, &got, want, now);
                 // Exceptions 61 and 57 of rule 5.
                 let (got, want) = &cut_at_read::split_identified(
                     schema, f.name, name, &got, want, now, f.input, &what,
@@ -5806,6 +5809,8 @@ mod envelope;
 mod extra;
 #[path = "state_fixtures_extra/factor_restarted.rs"]
 mod factor_restarted;
+#[path = "state_fixtures_extra/glm_first_rows.rs"]
+mod glm_first_rows;
 #[path = "state_fixtures_extra/hac_review.rs"]
 mod hac_review;
 #[path = "state_fixtures_extra/held_prior.rs"]

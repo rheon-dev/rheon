@@ -302,15 +302,18 @@ impl Spec {
     /// its field (for any model with row error inflation, including `glm`),
     /// and the recursive residual of the breaks, tails, HC2, and influence
     /// (only for linear least-squares models, [`Self::has_linear_leverage`]).
+    /// Cheap boolean switches are checked before [`Self::has_linear_leverage`]
+    /// so the common off-path stays inline in hot stream loops.
+    #[inline]
     pub fn reads_row_inflation(&self) -> bool {
         self.emit_error_inflation
-            || (self.has_linear_leverage()
-                && (self.emits_robust_se_type(RobustSeType::Hc2)
-                    || self.emit_breaks
-                    || self.emit_tails
-                    || self.emit_influence
-                    || self.emit_cooks_distance
-                    || self.emit_dfbetas))
+            || ((self.emit_breaks
+                || self.emit_tails
+                || self.emit_influence
+                || self.emit_cooks_distance
+                || self.emit_dfbetas
+                || (self.emit_robust_se && self.emits_robust_se_type(RobustSeType::Hc2)))
+                && self.has_linear_leverage())
     }
 
     /// Whether a switch reads the row's unscaled Gram leverage (`emit_cooks_distance`
