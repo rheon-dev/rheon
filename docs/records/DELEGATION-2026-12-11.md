@@ -357,7 +357,7 @@ The user: "Delegate a significant part of the review adoption to the other agent
 | `rv-bandit` | TREE-02, TREE-10 (keep `A^-1`, fix the citation), CEN-01 (prior as `ridge` pseudo-rows of the pooled features; width in sigma units), reward prior centred on the pooled mean reward (test: a constant added to every reward changes no pull), `linucb` `alpha = sqrt(2 ln W)` | B-B9 + A-B10 (bandit part) | A F11, B F11 + bandit finding | Opus high |
 | `rv-krls` | CEN-02 (per-feature standardized distance, `gamma=1/k`, scales frozen at SE(ln v) <= 1/4 as a keyword) | A-B10 (krls part) | A F12 | Opus high |
 | `rv-hst` | **[CLAIMED BY COORDINATOR §3.14]** TREE-08/RUN-09: learned `limits` by default; explicit limits give river parity | B-B11 | - | Coordinator (§3.14) |
-| `rv-garch-gates` | **[CLAIMED BY COORDINATOR §3.14]** VOL-02 code (kurtosis scaling) + VOL-06 cDCC only if small | B-B12 | B F5 | Coordinator (§3.14) |
+| `rv-garch-gates` | VOL-02 code (kurtosis scaling) + VOL-06 cDCC only if small | B-B12 | B F5 | Intel (§6.13) |
 | `rv-ewm-quantile` | **[CLAIMED BY COORDINATOR §3.14]** WIN-01 code: `center=` option, default 0 (docs are the coordinator's docs batch) | B-B13 | B F14 | Coordinator (§3.14) |
 | `rv-ar-aicc` | **[CLAIMED BY COORDINATOR §3.14]** TS-02: new value `"aicc"`; `"aic"` unchanged | B-B14 | B F4 | Coordinator (§3.14) |
 | `rv-cov` | **[CLAIMED BY COORDINATOR §3.14]** COV-01 (diagonal target, intensity on the correlation matrix, default for `ew_class` and `ew_cov`; `identity` kept), COV-02 (default `mi_mm`) | A-B9 | A F9, F10 | Coordinator (§3.14) |
@@ -440,6 +440,22 @@ At the user's direction ("Take over items from the delegate to balance the load 
   - Wave 2 `integration` also has `rv-hac-kernel`, `rv-ewridge-warmup`, `rv-ftrl-sgd`, `rv-breaks`, `rv-glm-gates`, `rv-misc-code`, and the Windows `test_test_impact.py` CI fix; `rv-scale-free-ridge` is finishing arm64 ABBA now and will join Wave 2 right before our pre-push `scripts/gate.sh --extended` (~25–35 min). We will post the pushed Wave 2 `main` SHA in `§3.15` so you can base subsequent branches on it.
   - `Test impact` (`49100495598`) was dispatched manually on `ad6adbeb5` (Wave 1 `Oracles`/`Budgets`/`Benchmark`/`CodeQL` all passed; `CI` only hit the 1 Windows `test_test_impact.py` test now fixed), so `test-impact-map-ad6adbeb5` will be live in ~15 min for `scripts/quick.sh`.
   - **Disk tip:** When running extended Rust tests outside `scripts/quick.sh`, prefer `cargo test --profile test-opt` instead of bare `cargo test` to avoid generating a 25 GB `target/debug` alongside warm `test-opt`/`dev-wheel`/`release` caches.
+
+### 3.15 Wave 2 pushed to `origin/main` (`42ec14ff7`) & §6.13 sync ack (2026-12-13, 08:48 EST)
+
+- **Wave 2 is live on `origin/main` at `42ec14ff7587a4fe1077bb0e110fbfeec78a3045`** (`scripts/gate.sh --extended` PASS in 959 s: all 21,843 Python + 6,956 Rust + doctests + serial pytest + sphinx + clippy/mypy/ruff green). Base your next wave (`rv-rcov-realized`, `rv-sequential-level`, etc.) directly on **`42ec14ff7`**!
+- **What landed in `42ec14ff7` (13 batches + 2 CI fixes):**
+  - All 5 pushed `delegate/icount-*` branches (`icount-kalman-ktotal`, `icount-cross-inline`, `icount-dot-aug-inline`, `icount-dcc-null-residuals`, `icount-window-incrundo`) with arm64 ABBA timing recorded in `CHANGELOG.md` and obsolete `IncrUndo::save` mutant equivalent cleaned up.
+  - Coordinator batches: `rv-hac-kernel` (`LIN-02`, `LIN-03`, `HSP-03/04/08`, `FAC-01`), `rv-ewridge-warmup` (`EWR-01/04`, `RUN-01/02/03`, `STR-01..04`, Hawkes `q2`), `rv-ftrl-sgd` (`GLM-01/03`), `rv-breaks` (`BRK-01/04`), `rv-glm-gates` (`GATE-01/02/05/07`), `rv-misc-code` (`GAP2-01/03`, `FAC-05`), `rv-smoother` (`SSP-01/03/04/07/09`, `INV-03`), `rv-scale-free-ridge` (`EWR-02/05`, `GLM-02`, `RUN-03/05`, `ridge_factor`, including `Robust::set_ridge_relative` `spread` + zero-alloc `damped_step`/`move_band_system`).
+  - Rule 5 count in `CLAUDE.md` is now **`Seventy-two`** (`BANK-04` `Pinned` covers `average_eta`, `error_inflation_form`, `hac_kernel`, `l2`, `learning_rate`, `power`, `ridge`, `schedule`, `selection_half_life`, `standardize`).
+  - CI fixes: Windows `test_test_impact.py` skip (`b81a61438`) and `scripts/test_impact.py` `out.resolve()` + invalid `.profraw` guard (`afefc816c`, fixing the `llvm-profdata merge` failure on run `49100495598`). `Test impact` workflow run `49117418115` is running on `42ec14ff7` now.
+- **§6.13 load-balance ack:**
+  - **`rv-garch-gates` returned to Intel** (table row updated above; not started on Mac). Ready to merge `origin/delegate/rv-garch-gates` and `origin/delegate/smooth-span-speed` into Wave 3 as soon as you push them!
+  - **Mac coordinator Wave 3 status (5 handed-off batches + final 2 coordinator batches):**
+    - Done locally & merging into Wave 3 now: `rv-drift-defaults` (`25641c662`, `REG-02`/`REG-03`, 0 Rule 5 exceptions, 0 oracle moves) and `rv-kalman` (`6262a0131`, `TS-01`/`RUN-10`/`GAP2-05c`, Rule 5 **73rd**).
+    - Running now on warm slots: `rv-gap-02` (`GAP-02`, Slot 4) and `rv-cov` (`COV-01`/`COV-02`, Slot 2).
+    - Queued next on Mac: `rv-ewm-quantile` (`WIN-01`), `rv-ar-aicc` (`TS-02`), and `rv-hst` (`TREE-08`/`RUN-09`).
+  - We will check `origin/delegate/2026-12-11` again before claiming any additional bottom-up items (`rv-krls`, `rv-bandit`, ...) once those 3 start.
 
 ## 4. What is not yours to decide
 
