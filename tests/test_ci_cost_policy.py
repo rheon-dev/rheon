@@ -1381,6 +1381,8 @@ class TestTheLinuxPrepIsOneAction:
             "release.yml:floor-polars",
             "release.yml:next-numpy",
             "release.yml:next-polars",
+            "test-impact.yml:python",
+            "test-impact.yml:rust",
             "vm-checks.yml:checks",
         ], callers
 

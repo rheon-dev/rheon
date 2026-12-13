@@ -178,7 +178,12 @@ def test_what_ships_and_what_gates_a_push_build_release():
         for p in (REPO / "scripts").glob("*")
         if p.is_file() and BUILDS_DEV.search(p.read_text(encoding="utf-8", errors="replace"))
     )
-    assert set(named) <= {"scripts/quick.py"}, named
+    # quick.py (iteration loop), main_wheel.sh (shared local baseline wheel),
+    # and test_impact.py (instrumented coverage-map wheel) are local/map tools,
+    # never shipped or used by the release or pre-push gate.
+    assert set(named) <= {"scripts/main_wheel.sh", "scripts/quick.py", "scripts/test_impact.py"}, (
+        named
+    )
 
 
 # --- the Rust tests' profiles -------------------------------------------------

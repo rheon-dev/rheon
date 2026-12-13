@@ -70,12 +70,18 @@ whose figures a `scripts/*_experiments.py` prints, and `ALSO_CROSS_CUTTING`.
 from __future__ import annotations
 
 import argparse
+import functools
+import json
 import os
 import re
 import subprocess
 import sys
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import test_impact  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent
 TESTS = REPO / "tests"
@@ -134,6 +140,15 @@ PROFILE = ["--profile", "dev-wheel"]
 #: Past this many test files, pytest runs them in several processes.
 PARALLEL_FROM = 8
 
+#: A Rust test binary with more single tests selected than this runs whole:
+#: a command line of thousands of names saves nothing over the binary.
+WHOLE_BINARY_FROM = 400
+
+#: Where each run's selection is logged, one JSON line a run, for the
+#: comparison with CI's failures (`scripts/test_impact_misses.py`); in the
+#: main checkout, whichever worktree runs it.
+LOG = "RHEON_TEST_IMPACT_LOG"
+
 #: The oracle ledger's hash guard, one test a group (`[<group id>]`).
 GUARD = "tests/test_oracle_ledger.py::TestTheHashGuard::test_our_outputs_on_the_cases_inputs_hold"
 
@@ -171,17 +186,37 @@ class Plan:
     tests: set[str] = field(default_factory=set)
     guards: set[str] = field(default_factory=set)
     unmapped: list[str] = field(default_factory=list)
+    #: Single Rust tests, by nextest's binary id (`rheon-polars::bank`,
+    #: `rheon-core` for a crate's own unit tests), of a crate not run whole:
+    #: those the test-impact map says ran a changed function.
+    rust_tests: dict[str, set[str]] = field(default_factory=dict)
+    #: Single Python tests (node ids without parameters) of a file not run
+    #: whole, from the map.
+    nodes: set[str] = field(default_factory=set)
+    #: Why each test file, crate, target or test runs.
+    reasons: dict[str, list[str]] = field(default_factory=dict)
+    #: Every test runs, and why (`test_impact.select`'s fallbacks).
+    everything: list[str] = field(default_factory=list)
+
+    def why(self, unit: str, reason: str) -> None:
+        self.reasons.setdefault(unit, [])
+        if reason not in self.reasons[unit] and len(self.reasons[unit]) < 3:
+            self.reasons[unit].append(reason)
 
     def pytest_args(self) -> list[str]:
-        """The test files, and the guard's groups unless its file runs whole."""
+        """The test files, the single tests of the files not run whole, and
+        the guard's groups unless its file runs whole."""
         guards = [] if GUARD.split("::")[0] in self.tests else sorted(self.guards)
-        return sorted(self.tests) + [f"{GUARD}[{g}]" for g in guards]
+        nodes = sorted(n for n in self.nodes if n.split("::")[0] not in self.tests)
+        return sorted(self.tests) + nodes + [f"{GUARD}[{g}]" for g in guards]
 
 
+@functools.cache
 def _test_files() -> list[str]:
     return sorted(f"tests/{p.name}" for p in TESTS.glob("test_*.py"))
 
 
+@functools.cache
 def _text(rel: str) -> str:
     return (REPO / rel).read_text(encoding="utf-8")
 
@@ -244,6 +279,33 @@ def naming(path: str) -> set[str]:
     if name not in GENERIC and len(Path(name).stem) >= 4:
         needles.append(name)
     return {t for t in _test_files() if t != path and any(n in _text(t) for n in needles)}
+
+
+@functools.cache
+def _rust_targets() -> list[tuple[str, str]]:
+    return sorted(
+        (p.parts[-3], p.stem)
+        for p in (REPO / "crates").glob("*/tests/*.rs")
+        if p.parts[-3] in RUST_TESTED
+    )
+
+
+def rust_naming(path: str) -> set[tuple[str, str]]:
+    """The Rust test targets that name a file that is not Rust, by its repo
+    path or its path in the crate (`include_str!`, a fixture read by path):
+    the coverage map cannot see a test read a file."""
+    if path.endswith(".rs"):
+        return set()
+    parts = Path(path).parts
+    found = set()
+    for crate, target in _rust_targets():
+        rel = f"crates/{crate}/tests/{target}.rs"
+        needles = [path]
+        if parts[:2] == ("crates", crate):
+            needles.append("/".join(parts[2:]))
+        if any(n in _text(rel) for n in needles):
+            found.add((crate, target))
+    return found
 
 
 _GUARD_CALL = re.compile(r"""^ledger\.guard\(\s*["']([a-z0-9_]+)["']""", re.M)
@@ -325,6 +387,7 @@ def _one(path: str) -> Plan:
         out.crates.update(RUST_TESTED)
         out.rebuild = True
     out.tests.update(naming(path))
+    out.targets.update(rust_naming(path))
     return out
 
 
@@ -336,6 +399,8 @@ def plan(paths: list[str]) -> Plan:
         one = _one(path)
         if not (one.crates or one.rebuild or one.tests):
             out.unmapped.append(path)
+        for unit in [*one.crates, *(f"{c} --test {t}" for c, t in one.targets), *one.tests]:
+            out.why(unit, f"the name map of {path}")
         out.crates |= one.crates
         out.targets |= one.targets
         out.rebuild |= one.rebuild
@@ -344,6 +409,88 @@ def plan(paths: list[str]) -> Plan:
     # A crate run whole runs its targets already.
     out.targets = {(c, t) for c, t in out.targets if c not in out.crates}
     return out
+
+
+def _defined(nodeid: str) -> bool:
+    """Whether the test a node id names (without parameters) is still
+    defined in its file, as a `def` of that name."""
+    path, _, rest = nodeid.partition("::")
+    name = rest.rsplit("::", 1)[-1]
+    return (REPO / path).exists() and bool(
+        re.search(rf"^\s*(async )?def {re.escape(name)}\(", _text(path), re.M)
+    )
+
+
+def with_impact(p: Plan, impact: test_impact.Impact) -> Plan:
+    """`p`, the name map's plan, with what the test-impact map adds: never
+    fewer tests. Every test for a fallback; otherwise each test that ran a
+    changed function, unless its crate or file runs whole already."""
+    p.everything = list(impact.everything)
+    if p.everything:
+        p.crates |= RUST_TESTED
+        p.targets.clear()
+        p.rebuild = True
+        p.tests |= set(_test_files())
+        for unit in [*RUST_TESTED, *_test_files()]:
+            p.why(unit, "every test: " + p.everything[0])
+        return p
+    if impact.state:
+        for crate, targets in test_impact.STATE_TESTS.items():
+            for t in targets:
+                if (
+                    crate not in p.crates
+                    and (REPO / "crates" / crate / "tests" / f"{t}.rs").exists()
+                ):
+                    p.targets.add((crate, t))
+                    p.why(f"{crate} --test {t}", "a layout or serde change in the crates")
+        for t in _test_files():
+            if test_impact.STATE_PYTHON.match(t):
+                p.tests.add(t)
+                p.why(t, "a layout or serde change in the crates")
+    for tid, reasons in impact.tests.items():
+        kind, _, rest = tid.partition(":")
+        if kind == "rust":
+            binary, _, name = rest.partition(" ")
+            crate, _, target = binary.partition("::")
+            if crate in p.crates or (crate, target) in p.targets:
+                continue
+            p.rust_tests.setdefault(binary, set()).add(name)
+            p.why(f"{binary} {name}", reasons[0])
+        elif kind == "pyfile":
+            if rest not in p.tests and (REPO / rest).exists():
+                p.tests.add(rest)
+                p.why(rest, "its Rust " + reasons[0])
+        elif kind == "py":
+            if rest.split("::")[0] in p.tests:
+                continue
+            if _defined(rest):
+                p.nodes.add(rest)
+                p.why(rest, reasons[0])
+            elif (REPO / rest.split("::")[0]).exists():
+                p.tests.add(rest.split("::")[0])
+                p.why(rest.split("::")[0], f"{rest} is gone from it; " + reasons[0])
+    return p
+
+
+def rust_steps(p: Plan, *, extended: bool) -> list[list[str]]:
+    """`cargo test` for the single Rust tests, one run a test binary; a
+    binary with more than `WHOLE_BINARY_FROM` of them runs whole."""
+    steps = []
+    for binary in sorted(p.rust_tests):
+        crate, _, target = binary.partition("::")
+        if not target:
+            which = ["--lib"]
+        elif target.startswith("bin/"):
+            which = ["--bin", target.removeprefix("bin/")]
+        elif "/" in target:
+            continue
+        else:
+            which = ["--test", target]
+        names = sorted(p.rust_tests[binary])
+        flags = ["--include-ignored"] if extended else []
+        filters = [] if len(names) > WHOLE_BINARY_FROM else ["--exact", *names]
+        steps.append(["cargo", "test", "-p", crate, *which, "--", *flags, *filters])
+    return steps
 
 
 def changed(base: str) -> list[str]:
@@ -362,8 +509,15 @@ def changed(base: str) -> list[str]:
 
 
 def default_base() -> str:
+    """The merge-base with the branch's upstream when that is a `main`
+    (a slot's branch tracks `rheon/main`), else with `main`."""
+    up = subprocess.run(
+        ["git", "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"],
+        cwd=REPO, capture_output=True, text=True, encoding="utf-8", check=False,
+    ).stdout.strip()  # fmt: skip
+    other = up if up.endswith("/main") else "main"
     res = subprocess.run(
-        ["git", "merge-base", "HEAD", "main"],
+        ["git", "merge-base", "HEAD", other],
         cwd=REPO,
         capture_output=True,
         text=True,
@@ -371,6 +525,29 @@ def default_base() -> str:
         check=True,
     )
     return res.stdout.strip()
+
+
+def log_path() -> Path:
+    """`.claude/coord/test-impact/selections.jsonl` in the main checkout."""
+    if os.environ.get(LOG):
+        return Path(os.environ[LOG])
+    common = subprocess.run(
+        ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
+        cwd=REPO, capture_output=True, text=True, encoding="utf-8", check=True,
+    ).stdout.strip()  # fmt: skip
+    return Path(common).parent / ".claude" / "coord" / "test-impact" / "selections.jsonl"
+
+
+def record(entry: dict) -> None:
+    """Append one run's selection to the log; a log that cannot be written
+    costs the run nothing."""
+    try:
+        path = log_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(json.dumps(entry, sort_keys=True) + "\n")
+    except OSError as e:
+        print(f"quick: could not log the selection: {e}")
 
 
 def _marks(extended: bool) -> str:
@@ -415,13 +592,26 @@ def pytest_steps(p: Plan, *, extended: bool, workers: str) -> list[tuple[list[st
     selects nothing else passes too."""
     marks = f"{_marks(extended)} and not static"
     pytest = ["uv", "run", "pytest", "-q"]
-    if len(p.tests) <= PARALLEL_FROM:
+    if len(p.tests) + len(p.nodes) <= PARALLEL_FROM:
         return [([*pytest, "-m", marks, *p.pytest_args()], {0, 5})]
     parallel = ["-n", workers, "--dist", "worksteal"]
     return [
         ([*pytest, *parallel, "-m", f"{marks} and not serial", *p.pytest_args()], {0, 5}),
         ([*pytest, "-m", f"{marks} and serial", *p.pytest_args()], {0, 5}),
     ]
+
+
+def find_map(args: argparse.Namespace, base: str) -> tuple[test_impact.Map | None, str]:
+    """The test-impact map for `base`, and where it came from."""
+    if args.no_map:
+        return None, "not asked for (--no-map)"
+    path = args.map or test_impact.fetch(base, quiet=True)
+    if path is None:
+        return None, "none reachable for the base: the name map alone"
+    try:
+        return test_impact.Map.load(Path(path)), str(path)
+    except (OSError, ValueError) as e:
+        return None, f"unreadable ({e}): the name map alone"
 
 
 def main() -> int:
@@ -431,30 +621,122 @@ def main() -> int:
     ap.add_argument(
         "--extended", action="store_true", help="the extended tests of the mapped files too"
     )
+    ap.add_argument("--map", type=Path, help="a test-impact map file, in place of the newest one")
+    ap.add_argument("--no-map", action="store_true", help="the name map alone")
     ap.add_argument("paths", nargs="*", help="paths to map instead of the branch's changes")
     args = ap.parse_args()
-    paths = args.paths or changed(args.base or default_base())
+    started = time.time()
+    base = subprocess.run(
+        ["git", "rev-parse", args.base or default_base()],
+        cwd=REPO, capture_output=True, text=True, encoding="utf-8", check=True,
+    ).stdout.strip()  # fmt: skip
+    paths = args.paths or changed(base)
     p = plan(paths)
-    print(f"quick: {len(paths)} changed paths")
+    impact_map, source = find_map(args, base)
+    impact = None
+    if impact_map is not None:
+        impact = test_impact.select(impact_map, base, paths)
+        p = with_impact(p, impact)
+    print(f"quick: {len(paths)} changed paths since {base[:9]}")
+    print(f"quick: the test-impact map: {source}")
+    if impact is not None and impact.stale_commits is not None:
+        print(
+            f"quick: the map is {impact.stale_commits} commits touching these files from the base"
+        )
+    for why in p.everything[:5]:
+        print(f"quick: every test: {why}")
     print(f"quick: the static checks first ({len(static_files())} files; tests/static_checks.py)")
     for crate in sorted(p.crates):
-        print(f"quick: cargo test -p {crate}")
+        print(f"quick: cargo test -p {crate}" + _why(p, crate, args.dry_run))
     for crate, target in sorted(p.targets):
-        print(f"quick: cargo test -p {crate} --test {target}")
+        print(
+            f"quick: cargo test -p {crate} --test {target}"
+            + _why(p, f"{crate} --test {target}", args.dry_run)
+        )
+    for binary in sorted(p.rust_tests):
+        print(f"quick: {len(p.rust_tests[binary])} tests of {binary}")
+        if args.dry_run:
+            for name in sorted(p.rust_tests[binary]):
+                print(f"quick:     {name}" + _why(p, f"{binary} {name}", True))
     if p.rebuild:
         print("quick: rebuild the extension")
-    print(
-        f"quick: {len(p.tests)} test files" + (": " + " ".join(sorted(p.tests)) if p.tests else "")
-    )
+    print(f"quick: {len(p.tests)} test files and {len(p.nodes)} single tests")
+    if args.dry_run:
+        for unit in [*sorted(p.tests), *sorted(p.nodes)]:
+            print(f"quick:     {unit}" + _why(p, unit, True))
     if p.guards:
         print(
             f"quick: the oracle hash guard for {len(p.guards)} groups: {' '.join(sorted(p.guards))}"
         )
     for path in p.unmapped:
         print(f"quick: no test maps to {path}; the essentials before the commit cover it")
+    if impact is not None:
+        for note in impact.notes[:20]:
+            print(f"quick: {note}")
+    entry = {
+        "time": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+        "base": base,
+        "head": _head(),
+        "changed": paths,
+        "extended": args.extended,
+        "dry_run": args.dry_run,
+        "map": impact_map.commit if impact_map else None,
+        "map_source": source,
+        "stale_commits": impact.stale_commits if impact else None,
+        "everything": p.everything,
+        "crates": sorted(p.crates),
+        "targets": sorted(f"{c}::{t}" for c, t in p.targets),
+        "rust_tests": {b: sorted(n) for b, n in sorted(p.rust_tests.items())},
+        "py_files": sorted(p.tests),
+        "py_nodes": sorted(p.nodes),
+        "static": static_files(),
+        "suite": _suite(impact_map),
+    }
     if args.dry_run:
+        record({**entry, "result": "dry run", "secs": round(time.time() - started, 1)})
         return 0
+    rc = run(p, args)
+    record(
+        {**entry, "result": "pass" if rc == 0 else "fail", "secs": round(time.time() - started, 1)}
+    )
+    return rc
 
+
+def _why(p: Plan, unit: str, show: bool) -> str:
+    reasons = p.reasons.get(unit)
+    return f"  ({'; '.join(reasons)})" if show and reasons else ""
+
+
+def _head() -> str:
+    out = subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        cwd=REPO,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=True,
+    ).stdout.strip()
+    dirty = subprocess.run(
+        ["git", "status", "--porcelain", "--untracked-files=no"],
+        cwd=REPO, capture_output=True, text=True, encoding="utf-8", check=True,
+    ).stdout.strip()  # fmt: skip
+    return out + ("+dirty" if dirty else "")
+
+
+def _suite(m: test_impact.Map | None) -> dict[str, int]:
+    """How many tests the full suite has, by the map."""
+    if m is None:
+        return {}
+    kinds: dict[str, int] = {}
+    for t in m.tests:
+        kind = t["id"].split(":", 1)[0]
+        kinds[kind] = kinds.get(kind, 0) + 1
+    return kinds
+
+
+def run(p: Plan, args: argparse.Namespace) -> int:
+    """Run the plan: the static checks, the Rust tests, the extension's
+    build, pytest. 1 on the first failure."""
     env = dict(os.environ)
     if not args.extended:
         env.setdefault("HYPOTHESIS_PROFILE", "essential")
@@ -467,16 +749,17 @@ def main() -> int:
     for crate in sorted({c for c, _ in p.targets}):
         targets = [a for c, t in sorted(p.targets) if c == crate for a in ("--test", t)]
         steps.append(["cargo", "test", "-p", crate, *targets, *tier])
-    if p.rebuild and (p.tests or p.guards):
+    steps += rust_steps(p, extended=args.extended)
+    if p.rebuild and (p.tests or p.guards or p.nodes):
         steps.append(
             ["uv", "run", "maturin", "develop", *PROFILE, "-m", "crates/rheon-py/Cargo.toml"]
         )
     static, static_env = static_step(extended=args.extended)
     runs: list[tuple[list[str], set[int], dict[str, str]]] = [(static, {0}, static_env)]
     runs += [(step, {0}, {}) for step in steps]
-    if p.tests or p.guards:
+    if p.tests or p.guards or p.nodes:
         workers = ""
-        if len(p.tests) > PARALLEL_FROM:
+        if len(p.tests) + len(p.nodes) > PARALLEL_FROM:
             workers = subprocess.run(
                 [sys.executable, str(REPO / "scripts" / "workers.py")],
                 capture_output=True,

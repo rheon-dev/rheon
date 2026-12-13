@@ -62,6 +62,7 @@ FILES = (
     "tests/test_repo_hygiene.py",
     "tests/test_script_output_encoding.py",
     "tests/test_stream_typing.py",
+    "tests/test_test_impact.py",
     "tests/test_tiers.py",
     "tests/test_validation_doc.py",
     "tests/test_vm_checks.py",
