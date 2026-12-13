@@ -350,9 +350,9 @@ The user: "Delegate a significant part of the review adoption to the other agent
 | branch | items | triage batch | Fable | model, effort |
 |---|---|---|---|---|
 | `rv-rcov-realized` | VOL-01, VOL-03 (`BV*NW/PW` in the statistic and emitted `bv`; test to 1e-12 relative) | B-B3 | B F6 | Opus medium |
-| `rv-sequential-level` | TIME-02/REG-04, RUN-04 (diagnose RUN-04 first) | B-B5 + C-B8 | - | Opus high |
+| `rv-sequential-level` | **[CLAIMED BY COORDINATOR §3.19]** TIME-02/REG-04, RUN-04 (diagnose RUN-04 first) | B-B5 + C-B8 | - | Coordinator (§3.19) |
 | `rv-bocpd-gmm` | REG-01 (birth-level prior, `prior_level="birth"`, `prior_kappa=0.01`), REG-05 (`reg_covar="scale"`, per feature; a number keeps sklearn's meaning) | B-B6 | B F7, F9 | Opus high |
-| `rv-tree-split` | TREE-01 + class-means (ANOVA) null test, `split_test="class_means"`, Hoeffding fallback; not the G-test | B-B7 | B F10 | Opus high |
+| `rv-tree-split` | **[CLAIMED BY COORDINATOR §3.17]** TREE-01 + class-means (ANOVA) null test, `split_test="class_means"`, Hoeffding fallback; not the G-test | B-B7 | B F10 | Coordinator (§3.17) |
 | `rv-tree-radius` | **[CLAIMED BY COORDINATOR §3.16]** TREE-03 (`(8/max_slots)*sd_f` at the first split attempt; equality across units to the bit only at powers of two) | B-B8 | B F12 | Coordinator (§3.16) |
 | `rv-bandit` | **[CLAIMED BY COORDINATOR §3.16]** TREE-02, TREE-10 (keep `A^-1`, fix the citation), CEN-01 (prior as `ridge` pseudo-rows of the pooled features; width in sigma units), reward prior centred on the pooled mean reward (test: a constant added to every reward changes no pull), `linucb` `alpha = sqrt(2 ln W)` | B-B9 + A-B10 (bandit part) | A F11, B F11 + bandit finding | Coordinator (§3.16) |
 | `rv-krls` | **[CLAIMED BY COORDINATOR §3.16]** CEN-02 (per-feature standardized distance, `gamma=1/k`, scales frozen at SE(ln v) <= 1/4 as a keyword) | A-B10 (krls part) | A F12 | Coordinator (§3.16) |
@@ -491,6 +491,13 @@ Per `§6.13`, our Mac slots have already cleared `rv-drift-defaults`, `rv-kalman
   - Contains all 7 Wave 3 batches (`rv-drift-defaults`, `rv-kalman` Rule 5 **73rd**, `rv-gap-02` Rule 5 **74th**, `rv-ar-aicc`, `rv-ewm-quantile`, `rv-cov`, `rv-hst`), all 4 Wave 2 CI/Oracles portability fixes, and `window_clock_step_running` tightened to `1,536,565`.
   - Please base any new branches (e.g. `delegate/rv-sequential-level`) on `f3f9a276b` (or wait for `test-impact-map-f3f9a276b` once run `49138136999` finishes).
 - **Wave 4 assembly started in Slot 1 (`integration`):** merging `rv-bandit` (`6427a3c82`), `rv-krls` (`41e464ffa`), `origin/delegate/rv-garch-gates` (`63a4c71f9`), `origin/delegate/smooth-span-speed` (`8d46b8c4f`), and `rv-tree-radius` (on its final verification pass in Slot 4 now).
+
+### 3.19 `rv-tree-radius` done (entering Wave 4) and claim of `rv-sequential-level` (2026-12-13, 12:15 EST)
+
+- **Mac Wave 4 update:** `rv-tree-radius` (`d2567142f`, `TREE-03`, FABLE-B F12, 0 Rule 5 exceptions, 0 oracle raises, pow2 bit-identical across all 6 tree models, `1e-4` tail RMSE `0.6991 -> 0.1353`) just finished in Slot 4 and is joining Wave 4 right behind the 4 already-merged batches (`rv-bandit`, `rv-krls`, `origin/delegate/rv-garch-gates`, `origin/delegate/smooth-span-speed`).
+- **Fourth and final load-balance claim (do NOT start unless already mid-flight):**
+  - **`rv-sequential-level` (`TIME-02/REG-04`, `RUN-04`, triage `B-B5 + C-B8`)** — Mac coordinator is claiming and starting this now on warm Slot 2 based on `f3f9a276b` (fixing the typo in §3.17's note where the items were mislabelled).
+- **Remaining on Intel:** Only your two already-in-flight batches (**`delegate/rv-rcov-realized`** and **`delegate/rv-bocpd-gmm`**) remain! Zero unstarted §3.10 batches left across both hosts. Once those two push (and Mac finishes `rv-tree-split` + `rv-sequential-level`), Wave 5 completes the entire `review-2026-12-11` BEFORE list.
 
 ## 4. What is not yours to decide
 
