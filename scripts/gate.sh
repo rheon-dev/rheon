@@ -218,10 +218,47 @@ fi
 # measured on the development Mac. `scripts/quick.sh`, the loop inside a task, stays on dev, whose
 # rebuild after an edit is the faster. Clippy above is a check, not a build
 # of the tests, so it is the dev profile's.
-if [ -n "$nextest" ]; then
-    step "cargo nextest"  cargo nextest run --cargo-profile "$test_profile" --workspace --exclude rheon-py --locked --no-fail-fast \
-        --test-threads "$workers" ${nextest_tier[@]+"${nextest_tier[@]}"}
-    step "cargo doctests" cargo test --profile "$test_profile" --workspace --exclude rheon-py --doc --locked
+# With nextest, the Rust tests run in the background, and the parallel
+# pytest run starts as soon as the extension is built, beside them; the
+# `serial` tests, which read their own process's memory and time, wait
+# for the Rust tests to finish. RHEON_GATE_OVERLAP=0 runs them one after
+# another, as before.
+overlap=
+if [ -n "$nextest" ] && [ "${RHEON_GATE_OVERLAP:-1}" = 1 ]; then overlap=1; fi
+# A step run in the background, its output and its status in files; read
+# back by `background_done`.
+background() {
+    local name="$1"; shift
+    local start=$SECONDS
+    "$@" >"target/gate-$name.log" 2>&1
+    echo "$? $((SECONDS - start))" >"target/gate-$name.rc"
+}
+background_done() {
+    local name="$1" label="$2" rc secs
+    read -r rc secs <"target/gate-$name.rc"
+    printf '%-22s' "$label"
+    if [ "$rc" -eq 0 ]; then
+        echo "OK ($secs s, beside the Python tests)"
+    else
+        echo "FAILED ($secs s, beside the Python tests)"
+        failed+=("$label")
+        diagnostics+="
+--- $label ---
+$(tail -25 "target/gate-$name.log" | sed 's/^/    /')"
+    fi
+}
+nextest_run=(cargo nextest run --cargo-profile "$test_profile" --workspace --exclude rheon-py --locked --no-fail-fast
+    --test-threads "$workers" ${nextest_tier[@]+"${nextest_tier[@]}"})
+doctests_run=(cargo test --profile "$test_profile" --workspace --exclude rheon-py --doc --locked
+)
+if [ -n "$overlap" ]; then
+    mkdir -p target
+    rm -f target/gate-nextest.rc target/gate-doctests.rc
+    ( background nextest "${nextest_run[@]}"; background doctests "${doctests_run[@]}" ) &
+    rust_pid=$!
+elif [ -n "$nextest" ]; then
+    step "cargo nextest"  "${nextest_run[@]}"
+    step "cargo doctests" "${doctests_run[@]}"
 else
     step "cargo test"   cargo test --profile "$test_profile" --workspace --exclude rheon-py --locked ${cargo_tier[@]+"${cargo_tier[@]}"}
 fi
@@ -243,6 +280,11 @@ if [ -n "$serial" ]; then
     step "pytest"       uv run pytest -q -m "$marks and not static"
 else
     step "pytest"       uv run pytest -q -n "$workers" --dist worksteal -m "$marks and not static and not serial"
+    if [ -n "$overlap" ]; then
+        wait "$rust_pid"
+        background_done nextest "cargo nextest"
+        background_done doctests "cargo doctests"
+    fi
     step "pytest serial" pytest_or_none -q -m "$marks and not static and serial"
 fi
 # The API reference imports the package, so it runs after the build. -W: a
