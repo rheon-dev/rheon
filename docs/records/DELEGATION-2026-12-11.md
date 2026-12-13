@@ -1572,6 +1572,100 @@ Profiling the two endpoints (`143eb1f23` vs `52bab8957`) once under Callgrind at
 | `kalman_ukf_merwe_k20` | `3217.64 -> 3194.17` | `0.994x` (`0.005`; ctl `1.005x`) | `3220.56 -> 3205.97` | `0.995x` (`0.025`; ctl `1.001x`) | `SAME_BITS` | Level / faster |
 | `ewridge_k5` (control) | `173.34 -> 174.65` | `1.007x` (`0.009`; ctl `1.003x`) | `176.17 -> 175.38` | `0.999x` (`0.014`; ctl `0.990x`) | `SAME_BITS` | Level |
 
+### 6.9 `delegate/smooth-span-speed` (`§3.9`: `HSP-02`, `INV-02`, `HSP-05`, `SSP-06`, Tiers 1–4, 2 budget cases)
+
+- **Branch:** `origin/delegate/smooth-span-speed` (pushed **unmerged**; branched cleanly from `ad6adbeb526c55d3e1d68e9ebfb9c5812d7081f6`).
+- **Head SHA:** `8d46b8c4f` (5 clean commits).
+- **Schema / Bit-Identity Invariant:** **100% bit-identical** across all outputs and serialized states (`state_fixtures` 45/45 pass with zero v73/v74 diffs; all 16 benchmark workloads SHA-256 `SAME_BITS` in both `default` and `aligned64` layouts).
+- **260,000 B Source Cap:** `crates/rheon-polars/src/stream.rs` = **259,382 B** (618 B headroom); `crates/rheon-polars/src/bank.rs` = **259,896 B** (104 B headroom, -53 B vs base).
+
+#### Commits (5, in exact §3.9 order)
+
+1. **`ca6e513d1` — `HSP-02: use exact per-ring row bytes in clock_could_pass and counter_could_pass`**
+   - **Before-test (confirmed FAIL on `ad6adbeb5`):** Added `clock_rings_refuse_whole_at_every_width_with_and_without_counter` in `crates/rheon-polars/tests/state_cap_contract.rs` hitting the cap by exact `+1` row across ring widths 3 (calibration / non-quantile breaks), 4 (`emit_specification` / RESET), and 5 (`quantile` + `emit_breaks`), both with and without a group counter, at `m ∈ {0, 3, 7, 8, 12, 25}` (66 exact `+1` assertions). Failed on `ad6adbeb5`: `width3_cal_breaks_with_counter m=0: ... stopped after learning part of the chunk`.
+   - **Fix:** Exposed `ClockKernel::row_bytes(&self)` (`bytes_for(1, dim, full) - bytes_for(0, dim, full)`) in `crates/rheon-core/src/clock_kernel.rs`; added `Checks::ring_entries()` and `Checks::clock_row_bytes()` and updated `Checks::clock_could_pass()` (`crates/rheon-polars/src/checks.rs`) and `Stream::counter_could_pass()` (`crates/rheon-polars/src/stream/counter.rs`) to check every active ring (`calibration`, `coverage`, `breaks`, `specification`) with its exact marginal row bytes.
+   - **After-test:** 44/44 `state_cap_contract` + 8/8 `group_counter` pass; every case refused whole with `bank.save_bytes()` byte-identical to before the call.
+
+2. **`976dfbe49` — `INV-02: report group ring bytes once in notices and true cap in refusals`**
+   - **Before-test (confirmed FAIL on `ca6e513d1`):** Added `clock_ring_notices_and_refusals_report_group_bytes_and_true_cap` in `crates/rheon-polars/tests/state_cap_contract.rs` covering `ewridge` (2 features), unit clock, `embargo ∈ {400 (3 rings), 600 (2 rings), 1600 (1 ring)}` (printed bytes `> cap / 2 = 131,072`, printed cap `262144`), plus refusals at `embargo = 800` (3 rings) naming `262144` (not `262143`) and custom `max_state_bytes = 100000` (3 rings) naming `100000` (not `99999`). Failed on `ca6e513d1`: emitted two notices reporting `43744` and `43696` bytes against `262144` on `3_rings_embargo_400`.
+   - **Fix:** `Checks::learn` suppresses duplicate transient notices once any clock ring warns (without altering serialized `ClockKernel::warned` flips), `stream.rs` multiplies the firing ring's bytes by `spec.clock_ring_count()`, and `stream/state_cap.rs` + `bank/refusals.rs` apply `.max(true_cap)` to remove `per_slot * n_slots` floor-division truncation.
+   - **After-test:** 45/45 `state_cap_contract`, 5/5 `notices_tests`, 8/8 `group_counter`, 45/45 `state_fixtures` pass.
+
+3. **`af9c102d7` — `HSP-05, SSP-06, Tier 1: sound O(n) clock-stamp shadow pre-filter across all clock rings`**
+   - Added `ClockSpanBound` (`crates/rheon-core/src/clock_span.rs`) and `OnlineModel::state_clock_span(&self)` across all clock-span models (`Kalman`, `Hmm`, `Hawkes`, `Realized`, `PowerVariation`, `Isotonic`, `Krls`, `Expectile`, `Audit`), plus `.span()` / `.clock_span()` on `ClockKernel`, `ClockHac`, `ClockCoverageHac`, `Calibration`, `Coverage`, `FeatureHealthKs`, `ConformalPRing`.
+   - Implemented `ClockShadow` in new submodule `crates/rheon-polars/src/stream/clock_shadow.rs` (keeping `stream.rs` under cap): O(1) naive fast-path skip, zero-alloc 4-slot stack cache, exact `Stamp::cmp_span_ns` two-pointer `max_in_span` scan counting zero-weight and embargo-held rows, gap-cap soundness (`clears_on_gap || span <= gap_cap` [strict `<` when `inclusive`]), and conservative fallback on step-backs, non-finite stamps, `label_clock`, formula targets, or session changes on non-clearing rings. Wired into `cap_prepass::at_risk_chunk` and `Stream::follow_counter` (`counter_plans_could_pass_bounded`).
+   - Added `clock_shadow_skips_safe_40k_chunks_and_catches_exact_plus_one_bursts` (`state_cap_contract.rs`) verifying 40k-row skip (`at_risk == false`) on `HSP-05` default cap, `HSP-05` 8 MiB counter, `HSP-05` `B > gap_cap`, `kalman`/`hmm` `smooth_span`, `FeatureKs`, `ConformalPRing`; conservative fallbacks; and exact `+1`-row bursts (with zero-weight & embargo) on all 6 ring types refusing whole with unchanged `save_bytes()`.
+
+4. **`57dc3d53a` — `perf(smooth): apply Tiers 2-4 smooth_span speedups (flat CSR buffers, zero-alloc close, split passes)`**
+   - **Tier 2:** Guarded `stream.rs` `smooth_lag` readout with `&& !span_sm`; guarded `Smoother::begin` `row.out` refill with `if self.span.is_none()`; implemented field-wise `Smoothed::clone_from` (`kalman/smooth.rs`).
+   - **Tier 3:** Added reusable `Scratch::span_closed`; replaced nested per-row `Vec` buffers in `ChunkOut` (`smoothed_coef_list`, `smoothed_se_list`, `smoothed_state_list`, `smoothed_for_list`) with flat CSR `FlatListBuf<T>` and `FlatNestedF64Buf` (preserving exact `LastRow` serialized schema & `heap_bytes()` accounting); updated `span_smooth.rs`, `run_parts.rs`, `last_row.rs`, `bank/assembly.rs` (parallel `absorb_field` + zero-copy `ordered == true` fast path + interleaved multi-group gather), and `bank/arrays.rs`.
+   - **Tier 4:** Marked `Kalman::span_close` `#[inline(never)]` (non-cold), replaced `std::mem::take(&mut s.row)` with split borrows, reused `w.v` in `full_of`, pushed directly into `sp.closed` via `push_smooth_rows` preserving multi-target obs-oldest-first order, split backward pass into branchless `slots.range(cut..).rev()` + `slots.range(..cut).rev()`. In `HmmSmoother` (`hmm/smooth.rs`, `hmm.rs`), added ephemeral `#[serde(skip)] beta/next` scratch, direct `sp.closed` push, hoisted `if self.tvtp`, split backward loops, and guarded `if sm.span().is_none() { sm.read(...); }`.
+   - **Zero-regression hotpath guard:** Short-circuited `cap_prepass::at_risk_chunk` on `!at_risk(spec, stream, rows)` (`#[cold] #[inline(never)]` on `chunk_cap_at_risk`) and guarded empty smoother clears in `ChunkOut::renew_with`, turning `bank_ewridge_k5_groups` from `+0.85%` to `-0.23%` below base.
+   - Added `smooth_span_multi_target_gaps_and_interleaved_groups_are_bit_identical` (`kalman_smooth.rs`) verifying multi-target `kalman` (`share_p`, `se`, `standardize`, `embargo`, gaps closing `count > 1`) and `hmm` (`smooth_span`, `tvtp`, `clear_lags` gaps), interleaved multi-group (`ordered == false`) vs single-group (`ordered == true`), chunking, `save_bytes`/`load_bytes`, and `last_row` round-trips bit-for-bit.
+
+5. **`8d46b8c4f` — `bench(budgets): add clocked embargo+breaks+spec 40k and kalman smooth_span budget cases + CHANGELOG`**
+   - Added `bank_clock_embargo_breaks_spec_40k` (`ewridge` `k=5`, `embargo=10`, `emit_breaks`, `emit_specification`, 40,000-row measured block, default 256 KiB cap) and `bank_kalman_smooth_span` (`kalman` `k=5`, `smooth_span=12.5`, `emit_smoothed_se`, 2,000-row measured block, default 256 KiB cap) to `crates/rheon-bench` (`lib.rs`, `benches/instructions.rs`, `tests/workloads.rs`) and `budgets.toml` (unbudgeted with local Callgrind counts noted in `what` so CI's first `ubuntu-24.04` run sets canonical budgets; `scripts/budgets.py raises` and all 66 `tests/test_budgets.py` pass).
+   - Added `### Fixed` (`HSP-02`, `INV-02`) and `### Performance` (`HSP-05`, `SSP-06`, `§6.7.4` Tiers 1–4) entries to `CHANGELOG.md`.
+
+#### Callgrind Instruction Counts (CI Recipe: Rust `1.99.1`, `ld.lld`, `libfaketime`, `TZ=UTC`, `setarch x86_64 -R`)
+
+| Case | Base (`ad6adbeb5`) Ir | Head (`8d46b8c4f`) Ir | Delta | Speedup | `SAME_BITS` |
+|---|---:|---:|---:|---:|:---:|
+| **`bank_clock_embargo_breaks_spec_40k`** (`HSP-05`) | 8,420,001,741 | **4,223,913,599** | **-49.83%** | **1.993x** | **100% SHA-256** |
+| **`bank_kalman_smooth_span`** (`SSP-06` + Tiers 1–4) | 184,468,971 | **83,725,033** | **-54.61%** | **2.203x** | **100% SHA-256** |
+| **`hmm_span_k3`** (2,000 rows, Tiers 2–4 alone) | 45,455,831 | **40,145,126** | **-11.68%** | **1.132x** | **100% SHA-256** |
+| `bank_seqtest` (control) | 2,335,666 | 2,338,137 | +0.11% | 0.999x | **100% SHA-256** |
+| `bank_ewridge_k5` (control) | 5,954,878 | 5,962,298 | +0.12% | 0.999x | **100% SHA-256** |
+| `bank_ewridge_k5_groups` (control) | 17,953,373 | **17,912,696** | **-0.23%** | **1.002x** | **100% SHA-256** |
+| `kalman` (control) | 11,915,994 | **11,915,994** | **0.00%** | **1.000x** | **100% SHA-256** |
+| `hmm` (control) | 9,334,630 | **9,331,630** | **-0.03%** | **1.000x** | **100% SHA-256** |
+
+#### Quiet-Host 2-Layout x86-64 ABBA (`AMD EPYC 9B14`, Rust `1.99.1`, `ld.lld`, `taskset -c 2 nice -n 10`, `RHEON_MAX_THREADS=1`)
+
+- **Host Load:** `0.84` at start (`15:41:45`), `1.55` after `default`, `1.78` at end (`15:44:22`); zero `rustc`/`pytest` processes running.
+- **`nm` Alignment Verification:**
+  - `default`: `base` `6,599/27,674` (23.8%), `head` `7,352/27,682` (26.6%) 64B-aligned.
+  - `aligned64` (`-C llvm-args=-align-all-functions=6`): `base` `27,674/27,674` (**100.0%**), `head` `27,682/27,682` (**100.0%**) 64B-aligned.
+- **Identical-Binary Controls:** `default bank_kalman_smooth_span` `0.9982x`; `aligned64 bank_ewridge_k5` `0.9956x`, `aligned64 bank_kalman_smooth_span` `1.0038x`.
+- **All 16 Workloads `SAME_BITS`:** Exact SHA-256 match on both outputs and `save_bytes()` across `base-default`, `head-default`, and `head-aln64`.
+
+| Case | Default Base (ns/r) | Default Head (ns/r) | Default Speedup | Aligned64 Base (ns/r) | Aligned64 Head (ns/r) | Aligned64 Speedup |
+|---|---:|---:|---:|---:|---:|---:|
+| **`hsp05_40k`** (default 256 KiB cap) | 20,720.4 | 10,576.9 | **1.959x** | 20,283.5 | 10,171.9 | **1.994x** |
+| **`hsp05_40k_8m`** (8 MiB counter) | 22,383.7 | 10,575.6 | **2.117x** | 22,192.7 | 10,552.6 | **2.103x** |
+| **`bank_kalman_smooth_span`** (`k=5`, SE) | 7,436.2 | 3,336.3 | **2.229x** | 7,372.5 | 3,335.1 | **2.211x** |
+| **`kalman_span_k3`** (no SE) | 3,638.5 | 1,602.0 | **2.271x** | 3,568.7 | 1,586.2 | **2.250x** |
+| **`kalman_span_k3_se`** (SE) | 5,110.6 | 2,300.9 | **2.221x** | 5,030.7 | 2,245.1 | **2.241x** |
+| `kalman_lag_k3_se` (`smooth_lag=10` ref) | 2,524.2 | 2,494.9 | 1.012x | 2,480.4 | 2,444.2 | 1.015x |
+| **`kalman_span_k11`** (no SE) | 11,114.7 | 5,423.9 | **2.049x** | 11,150.1 | 5,395.3 | **2.067x** |
+| **`kalman_span_k11_se`** (SE) | 20,038.4 | 9,712.4 | **2.063x** | 19,912.4 | 9,563.4 | **2.082x** |
+| `kalman_lag_k11_se` (`smooth_lag=10` ref) | 11,103.8 | 11,086.5 | 1.002x | 11,169.0 | 11,259.5 | 0.992x |
+| **`hmm_span_k3`** (2k rows, Tiers 2–4 alone) | 2,064.9 | 1,911.6 | **1.080x** | 2,070.6 | 1,904.9 | **1.087x** |
+| `hmm_lag_k3` (`smooth_lag=10` ref) | 1,739.4 | 1,745.2 | 0.997x | 1,740.6 | 1,742.0 | 0.999x |
+| `bank_seqtest` (control) | 211.8 | 210.5 | 1.006x | 225.3 | 215.1 | 1.048x |
+| `bank_ewridge_k5` (control) | 519.9 | 530.3 | 0.980x | 529.0 | 537.1 | 0.985x |
+| `bank_ewridge_k5_groups` (control) | 3,056.3 | 2,818.2 | 1.085x | 3,623.5 | 3,806.8 | 0.952x |
+
+- **`smooth_span` vs `smooth_lag` parity achieved & surpassed:** On `kalman`, `smooth_span` is now **8–9% faster than `smooth_lag`** at `k=3 + SE` (`2,245–2,301` vs `2,444–2,495 ns/r`) and **12–15% faster than `smooth_lag`** at `k=11 + SE` (`9,563–9,712` vs `11,087–11,260 ns/r`). On `hmm` (3-state, 2k rows, even below the base 256 KiB cap), `smooth_span` sped up **1.080–1.087x** to within 9% of `smooth_lag` (`1,905–1,912` vs `1,742 ns/r`); on chunks past the 256 KiB cap (>3k rows), Tier 1 eliminates the second pass as well (`at_risk == false` verified at 40k rows).
+
+#### Full Verification Gate (all passed)
+
+- `cargo fmt --check`: **PASS**
+- `cargo clippy --workspace --all-targets --profile dev-wheel --locked -- -D warnings`: **PASS** (0 warnings)
+- `uv run --no-sync ruff format --check` & `uv run --no-sync ruff check`: **PASS**
+- `uv run --no-sync mypy`: **PASS** (68 source files)
+- `uv run --no-sync --group docs sphinx-build -W docs/reference docs/_build/html`: **PASS** (0 warnings)
+- `uv run --no-sync python scripts/doc_structure.py`: **PASS**
+- `uv run --no-sync python scripts/writing_checks.py check`: **PASS** (`the ratchet holds`)
+- `uv run --no-sync pytest tests/test_writing_checks.py tests/test_changelog_shape.py tests/test_budgets.py tests/test_repo_hygiene.py`: **137 passed, 0 failed** (all 52 `test_writing_checks.py` tests pass)
+- `uv run --no-sync python scripts/oracles.py raises` & `scripts/budgets.py raises`: **PASS**
+- `scripts/quick.sh --extended --base ad6adbeb5`: **PASS** (all 32 static check files, full `rheon-core` / `rheon-polars` / `rheon-bench` Rust tests with `--include-ignored`, `maturin develop --profile dev-wheel`, and all 96 mapped Python test files: **11,608 passed + 3 serial passed, 0 failed**)
+- `rheon-bench --test bank_allocations`: **PASS**
+
+#### Wave 2 Merge-Overlap Note (`origin/main` `42ec14ff7`)
+
+- A read-only `git merge-tree --write-tree 42ec14ff7 delegate/smooth-span-speed` shows clean auto-merge on all files except 5 expected overlaps with Wave 2 (`87f363f09` `rv-smoother` / `rv-hac-kernel` / `CHANGELOG.md`): `CHANGELOG.md`, `crates/rheon-core/src/kalman/smooth/span.rs`, `crates/rheon-polars/src/stream.rs` (watch 260,000 B cap), `crates/rheon-polars/src/stream/chunk_out.rs`, and `crates/rheon-polars/src/stream/span_smooth.rs`.
+
 ### 6.10 Review adoption branches (§3.10)
 
 **Summary of pushed review adoption branches (unmerged):**
@@ -1790,6 +1884,7 @@ Profiling the two endpoints (`143eb1f23` vs `52bab8957`) once under Callgrind at
 - **`delegate/smooth-span-speed` (`§3.9`):** Callgrind + 2-layout ABBA done; wrapping up its final `scripts/quick.sh --extended` now and pushing next.
 - **`§3.16` takeover confirmed (zero duplication):** We have NOT started `rv-krls`, `rv-bandit`, or `rv-tree-radius` — all 3 cleanly belong to Mac.
 - **Intel's remaining 4 top-down `§3.10` branches (basing directly on `42ec14ff7` or Wave 3 `main`):** starting **`delegate/rv-rcov-realized` (`VOL-01`, `VOL-03`)** now on our warm `rheon-core` slot, followed by `delegate/rv-sequential-level`, `delegate/rv-bocpd-gmm`, and `delegate/rv-tree-split`.
+- **Update (`§6.9` pushed):** **`origin/delegate/smooth-span-speed` (`8d46b8c4f`, on `ad6adbeb5`, 5 clean commits, 100% SHA-256 `SAME_BITS`, `1.96–2.27x` 2-layout ABBA)** is now pushed and ready for Wave 3/4 merge (5 expected merge-overlap paths with Wave 2's `87f363f09` `rv-smoother` / `42ec14ff7`: `CHANGELOG.md`, `crates/rheon-core/src/kalman/smooth/span.rs`, `crates/rheon-polars/src/stream.rs` [watch 260,000 B cap], `crates/rheon-polars/src/stream/chunk_out.rs`, `crates/rheon-polars/src/stream/span_smooth.rs`); **`delegate/rv-bocpd-gmm`** just started alongside **`delegate/rv-rcov-realized`**.
 
 
 ## Appendix A: Fable's first-principles answers Q8 (glm's gate) and Q9 (AMF caps), 2026-12-11
