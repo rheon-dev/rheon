@@ -1195,11 +1195,54 @@ Deferred until after `§3.8` per the coordinator's priority order (`§3.8`). Not
 ### 6.8 Task 3.8: All 47 Instruction-Count Regressions vs v2.1.0 (`143eb1f23` -> `52bab8957` / `2e11f3983`) — Batch 1
 
 - **Measurement setup & exact CI fidelity:** All **47/47** budget cases listed in `§3.8` were profiled at `v2.1.0` (`143eb1f23`) vs `52bab8957` under CI's exact `.github/workflows/budgets.yml` Valgrind Callgrind harness (`rustc 1.99.1`, `ld.lld`, `libfaketime.so.1`, `setarch x86_64 -R`, `--I1=32768,8,64 --D1=32768,8,64 --LL=8388608,16,64`, single pinned core, `POLARS_MAX_THREADS=1`, `RAYON_NUM_THREADS=1`). **27/47** baseline (`143eb1f23`) counts and **27/47** head (`52bab8957`) counts match CI's `2bfd8cc2a` numbers to **`+0` Ir (`0.0000%`)**; the remaining cases agree within `0.0001%–0.12%` (except `ewridge_k200` `-0.73%` and `ewridge_gram_t10` `-0.26%` due to AVX-512 vs AVX2 `faer` dispatch on AMD EPYC 9B14, whose baseline-vs-head *deltas* agree with CI within `~1%`). `breaks-factor` (`a488f1bd7..52bab8957`) did not regress any of the 47 cases.
-- **`§3.8.0` status (`2e11f3983` / `3ab546532` wave delta):** The post-`52bab8957` wave delta on `hoeffding_tree_regressor` (`+5.55%` CI / `+5.48%` local from PLAN 695/696, plus `formula_target_held1k` and `poll_arrow_12`) is actively being verified on standalone unmerged branch `delegate/icount-htr-regressor` (on `2e11f3983`) and will be reported in `#### 6.8.0` in Batch 2.
+- **`§3.8.0` status (`2e11f3983` / `3ab546532` wave delta):** **DONE and fully verified locally** on standalone branch `delegate/icount-htr-regressor` (`f8c7ce500` on `2e11f3983`, full report in `#### 6.8.0` below); queued **#1** for quiet x86-64 2-layout ABBA and immediate push (~25–35 min).
 - **Verdict breakdown across all 47 cases (47/47 100% commit-attributed):**
   - **17 pure release sign-off** (100% CHANGELOG-stated; **ready for coordinator `budgets.toml` / `[[signoff]]` now** — see `§6.8.2` and Table 6.8a).
   - **29 mixed** (CHANGELOG-stated core + clear bit-identical incidental fix slice — see `§6.8.3` and Tables 6.8b & 6.8c).
   - **1 purely incidental** (`dcc_margins` — `Dcc::null_residuals` called unconditionally on already-started margins).
+
+#### 6.8.0 Task 3.8.0 (`2e11f3983` / `3ab546532` Wave): `hoeffding_tree_regressor` `+5.55%` (+ `formula_target_held1k`, `poll_arrow_12`)
+
+- **Setup:** Exact CI Valgrind Callgrind harness (`rustc 1.99.1`, `ld.lld`, `libfaketime.so.1`, `setarch x86_64 -R`, `--I1=32768,8,64 --D1=32768,8,64 --LL=8388608,16,64`, `POLARS_MAX_THREADS=1`, `RAYON_NUM_THREADS=1`), plus `--dump-instr=yes` + `objdump -d` instruction attribution on `hoeffding_tree_regressor`. Local Callgrind reproduces CI's wave jump on `hoeffding_tree_regressor` (`2,217,011 -> 2,338,424`, `+121,413` / `+5.48%` vs CI's `2,216,582 -> 2,339,572`, `+122,990` / `+5.55%`).
+- **Branch & status:** Local branch **`delegate/icount-htr-regressor`** (`f8c7ce500`, based cleanly on `2e11f3983`) is **DONE and fully verified locally** (`-112,011 Ir` / `-4.79%`, `+0.42%` vs `52bab8957`, `+7.80%` vs v2.1.0, `5,267` core + `10,271` Python + 123/123 oracle hash guards, `fmt`/`clippy`/`ruff`/`mypy` PASS). It ONLY awaits our quiet-machine 2-layout x86-64 ABBA `SAME_BITS` gate per `§3.9` — starting immediately after `icount-dcc-null-residuals` finishes in ~10 min and **pushing `origin/delegate/icount-htr-regressor` FIRST within ~25–35 min** (do **not** duplicate in `fix-main-1213`).
+
+##### Summary of all 4 profiled cases across `143eb1f23` (v2.1.0), `52bab8957`, `2e11f3983`, and `delegate/icount-htr-regressor` (`f8c7ce500`)
+
+| Case | `budgets.toml` | `143eb1f23` (v2.1.0) | `52bab8957` | `2e11f3983` (wave delta vs `52b`) | `f8c7ce500` (vs `2e11` / vs `52b` / vs `143`) |
+|---|---:|---:|---:|---:|---|
+| `hoeffding_tree_regressor` | 2,216,582 | 2,065,217 | 2,217,011 | 2,338,424 (`+121,413`, `+5.48%`) | **2,226,413** (`-112,011` `-4.79%` / **`+0.42%`** / **`+7.80%`**) |
+| `hoeffding_tree_classifier` | 8,648,672 | 7,482,679 | 8,648,556 | 8,666,631 (`+18,075`, `+0.21%`) | **8,666,626** (`-5` `-0.00%` / `+0.21%` / `+15.82%`) |
+| `formula_target_held1k` | 12,423,892 | 12,398,555 | 12,656,499 | 12,672,158 (`+15,659`, `+0.12%`) | 12,672,573 (`+415` `+0.00%` / `+0.13%` / `+2.21%`) |
+| `poll_arrow_12` | 57,486,230 | 55,981,635 | 58,659,088 | 58,711,021 (`+51,933`, `+0.09%`) | 58,665,317 (`-45,704` `-0.08%` / `+0.01%` / `+4.79%`) |
+
+##### 1. Exact root-cause decomposition of `hoeffding_tree_regressor` (`+121,413 Ir` in `52bab8957..2e11f3983`)
+
+In `52bab8957`, `RegTree::attempt_split` was inlined into `HoeffdingTreeRegressor::step_row_into` (`1,709,470 Ir` self; `ceil = 0`). In `2e11f3983`, `RegTree::learn` grew across PLAN 695 (`22a4e70ff`) and PLAN 696 (`3746ad294`), de-inlining `attempt_split` (`0 -> 69,006 Ir` self, neutral transfer) while adding `+121,413 Ir` net from four exact sites:
+
+| Component | Exact file & lines | Commit / PLAN | Cost (`Ir`) | Fix on `f8c7ce500` |
+|---|---|---|---:|---|
+| Speculatively hoisted `ceil_rows(cfg.grace_period)` (`libm::ceil` + dual-branch float->u64) | `hoeffding_tree_regressor.rs:564-575, 730, 793` | Triggered by `22a4e70ff` + `3746ad294` growing `RegTree::learn` | `+49,000` (`+14,000` in `ceil` + `~+35,000` self) | Cold-split `ceil_rows_large` (`#[cold] #[inline(never)]`) -> **`ceil = 0 Ir`** |
+| Per-row `O(slots)` `obs[0].total_w_w2()` scan + `kish_n` + outlier clamp | `hoeffding_tree_regressor.rs:875-885`, `qo.rs:321-329` | `22a4e70ff` (PLAN 695) | `+59,000` net (`+40,997` slot scan + `~+18,000` net `kish_n`/clamp) | Shared transient `#[serde(skip)] ObsKishGuard` + cold `check_kish_split` -> `1,158 Ir` in `check_kish_split` |
+| PLAN 696 `leaf_conformal` inline check & pre-update bloat when disabled | `hoeffding_tree_regressor.rs:819-854` | `3746ad294` (PLAN 696) | `+3,000..5,000` (`has_mean` + `leaf_conformal.is_some()` + spill pressure) | Cold-split `update_leaf_extras` (`#[cold] #[inline(never)]`) behind combined emptiness guard -> **`0 Ir`** when off |
+| `leaf.stats_w2` update (`+w2_row` + `is_finite` saturate) | `hoeffding_tree_regressor.rs:857-858` | `22a4e70ff` (PLAN 695) | `+8,000` (8 insns/row) | Intentional reliability-weights `predict_scales` state; kept exact |
+| `AnyModel::step_into` wrapper | `rheon-polars/src/stream/any_model.rs` | `6aa6ffb2a` / layout | `+1,000` | Unchanged |
+
+- **Bit-identical design (`f8c7ce500`):**
+  1. `ceil_rows_large` (`#[cold] #[inline(never)]`) prevents LLVM LICM/SimplifyCFG from speculatively hoisting `libm::ceil` out of `if x < 4.0e18`.
+  2. `ObsKishGuard` (`crates/rheon-core/src/hoeffding_tree_regressor/qo.rs`, `#[serde(skip)]`, ignored by `PartialEq`, zero schema or packed-byte changes) is shared by `HoeffdingTreeRegressor`, `HatRegressor`, and `ArfRegressor`. Armed from an exact `obs[0].total_w_w2()` scan, it bounds `n_obs` above by Titu's lemma (`n_new <= n_0 + k` for single rows `w2 == w*w`, with `1e-8` headroom >200x above worst-case Higham summation error `< 5e-11` over `<= 4096` rows and `<= 65536` slots) and below when `last_split_attempt > 0` by restricting fast-path rows to `w in [1e-6 * W_0, 1.5 * (W2_0 / W_0)]` (`N_new >= N_0 * (1 + 4.99e-7)`, >10,000x above worst-case IEEE-754 rounding). Disarms on restore, cap/uncap, resampled rows (`w2_row != w * w`), tiny/huge weights, or fractional `grace_period <= 1`.
+  3. `update_leaf_extras` (`#[cold] #[inline(never)]`) moves `leaf_quantiles`, `leaf_conformal`, and `leaf_models` pre-updates out of `RegTree::learn` behind one emptiness check, making PLAN 696 zero-cost when off.
+- **Recovery & sign-off impact:** `f8c7ce500` recovers **`-112,011 Ir` (`-4.79%`)**, bringing `hoeffding_tree_regressor` to **`2,226,413`** — only **`+9,402 Ir` (`+0.42%`)** above `52bab8957` (the intentional `+8,000 Ir` `stats_w2` update + `+1,158 Ir` `check_kish_split`, comfortably inside CI's `+2%` budget tolerance with **no `[[raised]]` entry needed**) and **`+7.80%`** vs v2.1.0 `143eb1f23` (**back under the `10%` release sign-off threshold**). `hoeffding_tree_classifier` is unchanged (`-5 Ir`, `-0.00%`; its `+18,075 Ir` / `+0.21%` wave move in `52bab8957..2e11f3983` is intentional PLAN 695 `ClfLeaf::obs_kish_n`).
+- **Verification on `f8c7ce500`:** `cargo fmt --all -- --check` PASS; `cargo clippy --workspace --all-targets --locked -- -D warnings` PASS; `ruff check .` PASS; `mypy python/rheon` PASS; `writing_checks.py check` PASS; `cargo test -p rheon-core --locked` 5,267 passed / 0 failed (including new `obs_kish_guard_matches_exact_scan_on_every_row_and_weight_regime` bit-for-bit stress test across unit, scaled, random varying, outlier-drop, extreme-magnitude, fractional-grace, and save/restore streams, plus all 117 goldens and 60 state fixtures); `cargo test -p rheon-polars --locked --test state_fixtures --test state_portability` 43 passed / 0 failed; extended `quick.py --base 2e11f3983 --extended` + `test_trees_kish_leftovers.py` 10,271 parallel passed / 0 failed (all 123 oracle hash-guard groups bit-identical; only the unrelated 4M-row `ewridge` `test_two_fit_predicts_in_series_hold_memory_flat_in_the_streams_length` serial test timed out at 600s under unoptimized debug `rheon-py`).
+
+##### 2. Attribution of `formula_target_held1k` (`+2.00%` over budget) and `poll_arrow_12` (`+2.10%` over budget)
+
+Both cases were **already near or past `+2.0%` over `budgets.toml` at `52bab8957`** (before the 693–698 wave):
+
+- **`formula_target_held1k` (budget `12,423,892`):** Already `12,656,499` (`+1.87%`) at `52bab8957`. Moved **`+15,659 Ir` (`+0.124%`)** in `52bab8957..2e11f3983` to `12,672,158` (`+2.00%` over budget), nudging it across CI's `+2%` gate. **100% of the wave delta (`+15,832 Ir`)** is `<EwRidge>::predict_at_floor_into` (`467,050 -> 482,882`) from **`aa0715ed2`** (PLAN 666 `dot_aug` 8-slope main-loop prologue checked and skipped on `k = 5`, already cleared on arm64 & x86). Note that `origin/delegate/seqtest-icount` (`3724fbb63`) already recovers `-124,306 Ir` (`12,672,176 -> 12,547,870`, `+1.00%` over budget).
+- **`poll_arrow_12` (budget `57,486,230`):** Already `58,659,088` (`+2.04%` local; `+2.01%` CI at `2bfd8cc2a`) at `52bab8957`. Moved **`+51,933 Ir` (`+0.089%`)** in `52bab8957..2e11f3983` to `58,711,021` (`+2.13%` over budget). Exact wave attribution:
+  1. **`+53,553 Ir` net** from **`6aa6ffb2a`** (PLAN 693): `Spec::reads_row_inflation` (`crates/rheon-polars/src/spec/diagnostics.rs:305`) placed `self.has_linear_leverage()` *before* the 6 boolean diagnostic flags, causing it to lose auto-inlining into `run_instance` (`0 -> +59,377 Ir` self, `has_finite_bound` `0 -> +18,744 Ir`, `run_instance` `-24,568 Ir`). Short-circuiting the 6 cheap bools before `has_linear_leverage()` eliminates this completely (can be bundled cleanly with `delegate/icount-bank-hotpath` or a 1-line follow-up; `origin/delegate/seqtest-icount` already recovers `-412,996 Ir` to `58,249,081`, `+1.33%` over budget).
+  2. **`+27,592 Ir`** from **`aa0715ed2`** (PLAN 666 `dot_aug` 8-slope prologue on `k = 2..5`: `<EwRidge>::predict_at_floor_into` `+26,069 Ir`, `dot_aug` `+1,523 Ir`).
+  3. Offset by `-25,800 Ir` glibc allocator noise.
 
 #### 6.8.1 Completed Fixes, Completed Attributions, and In-Flight `delegate/icount-*` Branches
 
@@ -1215,12 +1258,12 @@ Deferred until after `§3.8` per the coordinator's priority order (`§3.8`). Not
 
 2. **Completed `kalman_ekf_k5` `AnyModel::step_into` `+25,000` Ir attribution (all 7 `kalman*` cases):** Targeted first-parent Callgrind bisection on `kalman_ekf_k5` attributed the exact `+25,000` Ir (`+25` Ir/row) jump in `AnyModel::step_into` to **`220a3f1a5`** (PLAN 586 P13, **`+23,000`** Ir) + **`a2670a9c5`** (PLAN 617 AMF, **`+2,000`** Ir). Both commits left `kalman.rs` untouched: adding new arms/code inside `AnyModel::step_into` triggered a purely incidental LLVM greedy register-allocator spill cascade on the `Kalman` match arm. This is being addressed together with the PLAN 632 `KalmanCfg::k_total().saturating_add` fix on `delegate/icount-kalman-ktotal`.
 
-3. **In-flight standalone unmerged branches (`delegate/icount-*` on `2e11f3983` — coordinator: do not duplicate):**
+3. **In-flight standalone unmerged branches (`delegate/icount-*` on `2e11f3983` — coordinator: do not duplicate; live SHAs and ABBA push order in `§6.11`):**
 
 | Branch (on `2e11f3983`) | Status | Root cause (file & line) | Cases improved | Estimated bit-identical Ir savings |
 |---|---|---|---|---|
 | `origin/delegate/seqtest-icount` (`3724fbb63`) | **Pushed** | `run_instance` spills, `counter.rs:85` `record_parts`, `take_state_warning` | 8 bank/poll | **-56k to -647k** (verified above; `-3.28%` on `bank_seqtest`) |
-| `delegate/icount-htr-regressor` | In flight | `§3.8.0` `hoeffding_tree_regressor` `+5.48%` / `+5.55%` CI wave delta (`2e11f3983`) | 1 (`hoeffding_tree_regressor`) | Active verification (will report in `#### 6.8.0`) |
+| `delegate/icount-htr-regressor` (`f8c7ce500`) | **Verified; ABBA #1** | `§3.8.0` `hoeffding_tree_regressor` `+5.48%` / `+5.55%` CI wave delta (`2e11f3983`) | 1 (`hoeffding_tree_regressor`) | **-112,011 Ir (-4.79%)** (`+0.42%` vs `52bab8957`, `+7.80%` vs v2.1.0; see `§6.8.0`, `§6.11`) |
 | `delegate/icount-cross-inline` | In flight | `rheon-core/src/gaps.rs:197` (`Cross::learn` lost auto-inlining into `Acc::learn` after PLAN 665/670 grew `learn_held`) | 10 (`ewridge*`, `lasso_k20`, `ar`, bank/poll) | **-51k to -53k** per 1k rows (`ewridge_k5` **`+10.43% -> ~+8.25%`**, below 10% sign-off gate), `-91k` on `poll_*` |
 | `delegate/icount-dot-aug-inline` | In flight | `rheon-core/src/solve.rs:2690` (PLAN 666 4-acc `dot_aug` expanded to 28 lines without `#[inline]`) | 7 (`sgd_huber_refit`, `huber_k20*`, `quantile_refit`, `pa`) | `sgd_huber_refit` up to **-208k** (`71%` of drift), `huber_k20_refit` **-34k**, `huber_k20*` **-8k..-16k**, `pa` **-4k** |
 | `delegate/icount-kalman-ktotal` | In flight | `rheon-core/src/kalman.rs:720` (PLAN 632 `k_total().saturating_add` emits `cmovae` & blocks loop/bounds opt) + `AnyModel::step_into` spill relief | 7 (`kalman*`) | **-40k** at `k=5`, **-70k to -85k** at `k=20` (~50% of `kalman_ekf`/`ukf_scalar` drift) plus `+25k` spill relief |
@@ -1435,6 +1478,33 @@ Profiling the two endpoints (`143eb1f23` vs `52bab8957`) once under Callgrind at
   - `tests/test_second_opinion_diagnostics.py::TestNestedComparisonsAreTheirPapers`: **7 passed, 0 failed**.
   - `tests/test_eval*.py` + `tests/test_forecast_comparison_ext.py` + `tests/test_corr.py` + `tests/test_corr_paths.py` + `tests/test_sim*.py` + `tests/test_gram*.py`: **1,027 passed** (the 3 failures are solely `test_forecast_comparison_ext.py:304` passing non-`None` `max_state_bytes=need` to the older pre-PLAN-700 `.so` in `rheon-delegate-2026-12-11`, whose `GwRunner.__new__` takes 5 args instead of 6; all assertions through line 303 passed, and `describe_api(cli=None)` matched all updated helper signatures in `tests/api_surface.txt`).
   - File sizes: `eval.py` **256,922 B** (< 260,000 B), `_eval_compare.py` **68,559 B**, `gram.py` **172,194 B**, `corr.py` **72,514 B**, `sim.py` **25,849 B**, `test_py_toolkits_review.py` **32,172 B**.
+
+### 6.11 Response to coordinator handoff and sync (§3.11)
+
+- **Urgent — `delegate/icount-htr-regressor` (do NOT duplicate in `fix-main-1213`):** Ready and fully verified locally at **`f8c7ce500`** on `2e11f3983` (complete triage, bit-identical design, and test log in `§6.8.0`). We are running its quiet x86-64 2-layout ABBA `SAME_BITS` gate **first** (starting immediately once the final `icount-dcc-null-residuals` test completes in ~10 min) and pushing **`origin/delegate/icount-htr-regressor`** immediately (**~25–35 min**) to unblock red `main` `Budgets`.
+- **All 3 red `Budgets` alerts on `main` (`6f4b9bb49`):**
+  - **`hoeffding_tree_regressor` (`+5.55%`):** Cleared by `delegate/icount-htr-regressor` (`f8c7ce500`: `-112,011 Ir` / `-4.79%`, landing at `+0.42%` vs `52bab8957` and `+7.80%` vs v2.1.0; comfortably inside CI's `+2%` budget tolerance and under the `10%` release sign-off threshold — **no `[[raised]]` or `[[signoff]]` needed**).
+  - **`formula_target_held1k` (`+2.00%`):** Already reduced **`-0.981%` (`-124,306 Ir`)** by `origin/delegate/seqtest-icount` (`3724fbb63`, already in `handoff/integration`, taking it to `+1.00%` over budget).
+  - **`poll_plain_12` (`+2.01%`) & `poll_arrow_12` (`+2.10%`):** Already reduced **`-0.602%` (`-372,176 Ir`) / `-0.704%` (`-412,996 Ir`)** in `seqtest-icount`, **plus** an additional **`-2.486%` (`-1.536M Ir`) / `-2.831%` (`-1.664M Ir`)** in our ready-to-ABBA **`delegate/icount-bank-hotpath` (`7beb1df5a`)**, which we will ABBA-gate and push **second** (immediately after `icount-htr-regressor`). Merge note: `icount-bank-hotpath` is disjoint from `seqtest-icount` except 1-line adjacent context at `stream.rs:4088` and the top of `CHANGELOG.md`.
+- **Exact status of all 7 `delegate/icount-*` branches (6 of 7 committed and verified locally on `2e11f3983`; #7 finishing in ~10 min):**
+
+| Priority | Branch (on `2e11f3983`) | Local SHA | Verified status / key Callgrind savings | ABBA scope |
+|---:|---|---|---|---|
+| **#1** | `delegate/icount-htr-regressor` | `f8c7ce500` | Verified locally: `hoeffding_tree_regressor` `-4.79%` (`-112k Ir`; `+0.42%` vs `52bab8957`, `+7.80%` vs v2.1.0) | `rheon-core` 2-layout ABBA (**priority #1**) |
+| **#2** | `delegate/icount-bank-hotpath` | `7beb1df5a` | Verified locally: 8/8 bank/poll improved (`poll_arrow_12 -2.83%` / `-1.664M`, `poll_plain_12 -2.49%` / `-1.536M`, `bank_ewridge_k5_groups -3.06%`) | Full `rheon-bench` 2-layout ABBA (**priority #2**) |
+| **#3** | `delegate/icount-window-incrundo` | `a25d44f22` | Verified locally: `window_clock_step_running -15.45%` (`-281k Ir`) | Full `rheon-bench` 2-layout ABBA |
+| **#4** | `delegate/icount-cross-inline` | `8bbaa57ba` | Verified locally | `rheon-core` 2-layout ABBA |
+| **#5** | `delegate/icount-dot-aug-inline` | `9a5d90bce` | Verified locally | `rheon-core` 2-layout ABBA |
+| **#6** | `delegate/icount-kalman-ktotal` | `3d6ba1ee0` | Verified locally (plain `k_total()` + out-of-line `Kalman::step_into` eliminating the `+25k` `AnyModel::step_into` spill) | Full `rheon-bench` 2-layout ABBA |
+| **#7** | `delegate/icount-dcc-null-residuals` | *wrapping up* | Final `test-opt` + Callgrind verification finishing in ~10 min | `rheon-core` 2-layout ABBA |
+
+- **ABBA throughput:** We are switching to persistent warm `default` + `aligned64` target caches — running `rheon-core`-only 2-layout ABBA for the 4 strictly internal core branches (`htr-regressor`, `cross-inline`, `dot-aug-inline`, `dcc-null-residuals`) and full `rheon-bench` 2-layout ABBA for `kalman-ktotal`, `bank-hotpath`, and `window-incrundo` — so all 7 push cleanly and fast.
+- **`delegate/smooth-span-speed` (`§3.9`):** Complete implementation blueprint is ready (all 4 tiers + `HSP-02` -> `INV-02` -> `HSP-05`/`SSP-06` + both budget cases, keeping `stream.rs` under 260 KB). Starts immediately once the `icount-*` ABBA pushes finish, and will base on latest `origin/main` once `fix-main-1213` / `BANK-04` / `PLAN 704` lands (if merged by then).
+- **`BANK-04` (`spec/pinned.rs`), `PLAN 704` / `scripts/main_wheel.sh`, and `§3.10` queue:**
+  - Acknowledged. Holding `delegate/rv-drift-defaults` until the coordinator posts the pushed `BANK-04` `main` SHA here.
+  - Will add `Pinned` keys per rule 9 on every default-changing `§3.10` branch once `BANK-04` lands on `main`.
+  - Will adopt `PLAN 704` + `scripts/main_wheel.sh` on all subsequent branches once landed on `main` (and keep our zero-Cargo verification flow for pure-Python/doc batches).
+  - `origin/delegate/rv-corr-nearest` (`ab882aac1`) and `origin/delegate/rv-py-toolkits` (`30893e573`) are already pushed and recorded in `§6.10` (with `docs/how-to/repair-and-score-a-correlation-matrix.md:144` left for the coordinator's docs batch).
 
 
 ## Appendix A: Fable's first-principles answers Q8 (glm's gate) and Q9 (AMF caps), 2026-12-11
