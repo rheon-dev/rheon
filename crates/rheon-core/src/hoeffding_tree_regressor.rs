@@ -695,6 +695,29 @@ impl RegTree {
     }
 
     #[inline]
+    fn leaf_with_parent(&self, x: &[f64]) -> (usize, Option<usize>, bool) {
+        let mut node = self.root;
+        let mut parent: Option<usize> = None;
+        let mut went_right = false;
+        while let NodeRef::Branch(bi) = node {
+            let bi = bi as usize;
+            let b = self.branches[bi];
+            parent = Some(bi);
+            if x[b.feature as usize] <= b.threshold {
+                node = b.left;
+                went_right = false;
+            } else {
+                node = b.right;
+                went_right = true;
+            }
+        }
+        match node {
+            NodeRef::Leaf(li) => (li as usize, parent, went_right),
+            NodeRef::Branch(_) => unreachable!(),
+        }
+    }
+
+    #[inline]
     fn leaf_of(&self, x: &[f64]) -> usize {
         let mut node = self.root;
         while let NodeRef::Branch(bi) = node {
@@ -951,6 +974,26 @@ impl RegTree {
         q_map: Option<&DdSketchMapping>,
         tree_cap: u64,
     ) {
+        let (li, parent, went_right) = self.leaf_with_parent(x);
+        self.learn_at(
+            li, parent, went_right, x, y, w, w2_row, cfg, q_map, tree_cap,
+        );
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn learn_at(
+        &mut self,
+        li: usize,
+        parent: Option<usize>,
+        went_right: bool,
+        x: &[f64],
+        y: f64,
+        w: f64,
+        w2_row: f64,
+        cfg: &HoeffdingTreeRegressorCfg,
+        q_map: Option<&DdSketchMapping>,
+        tree_cap: u64,
+    ) {
         self.target_weight += w;
         self.rows_learned += 1;
         // The interval is `grace * active` (saturating), so a row count it
@@ -962,24 +1005,6 @@ impl RegTree {
         {
             self.enforce_cap(cfg, tree_cap);
         }
-        let mut node = self.root;
-        let mut parent: Option<usize> = None;
-        let mut went_right = false;
-        while let NodeRef::Branch(bi) = node {
-            let b = self.branches[bi as usize];
-            parent = Some(bi as usize);
-            if x[b.feature as usize] <= b.threshold {
-                node = b.left;
-                went_right = false;
-            } else {
-                node = b.right;
-                went_right = true;
-            }
-        }
-        let li = match node {
-            NodeRef::Leaf(i) => i as usize,
-            NodeRef::Branch(_) => unreachable!(),
-        };
         let max_d = cfg.effective_max_depth();
         let k = cfg.n_features;
         if !self.leaf_models.is_empty()
@@ -1020,19 +1045,18 @@ impl RegTree {
                 vec![QoObserver::default(); k]
             }
         });
+        let max_slots = cfg.max_slots;
+        let xk = &x[..k];
         if let Some(radius) = cfg.radius {
-            for (f, &xf) in x.iter().enumerate().take(k) {
-                obs[f].update_w2(xf, y, w, w2_row, radius, cfg.max_slots);
+            for (ob, &xf) in obs.iter_mut().zip(xk) {
+                ob.update_w2(xf, y, w, w2_row, radius, max_slots);
             }
-        } else {
-            let mut obs0_changed = false;
-            for (f, &xf) in x.iter().enumerate().take(k) {
-                if obs[f].update_adaptive(xf, y, w, w2_row, cfg.max_slots) && f == 0 {
-                    obs0_changed = true;
-                }
-            }
-            if obs0_changed {
+        } else if let Some((first, rest)) = obs.split_first_mut() {
+            if first.update_adaptive(xk[0], y, w, w2_row, max_slots) {
                 leaf.kish_guard.reset();
+            }
+            for (ob, &xf) in rest.iter_mut().zip(&xk[1..]) {
+                ob.update_adaptive(xf, y, w, w2_row, max_slots);
             }
         }
         if cfg.merit_preprune {
@@ -1072,7 +1096,11 @@ impl RegTree {
         }
         // Only features that could be scored (two slots or more): one that
         // cannot says nothing either way (review 584 M20-2's rule, here too).
-        let mut sugg: Vec<(f64, RegSplitCand)> = Vec::with_capacity(cfg.n_features);
+        // Track top-2 candidates directly with stable-sort tie-breaking
+        // (later feature wins ties under `total_cmp`), avoiding heap allocation
+        // and sorting on every split attempt.
+        let mut best_entry: Option<(f64, RegSplitCand)> = None;
+        let mut second_m: Option<f64> = None;
         let mut tried = 0usize;
         if let Some(obs) = self.leaves[li].obs.as_deref() {
             for (f, ob) in obs.iter().enumerate() {
@@ -1081,26 +1109,33 @@ impl RegTree {
                 }
                 if let Some(c) = ob.best_split(cfg.min_child_weight, cfg.merit_preprune) {
                     tried += ob.slots.len().saturating_sub(1);
-                    sugg.push((
-                        c.merit,
-                        RegSplitCand {
-                            feature: f,
-                            threshold: c.threshold,
-                            left: c.left,
-                            right: c.right,
-                            left_w2: c.left_w2,
-                            right_w2: c.right_w2,
-                            split_pos: c.split_pos,
-                        },
-                    ));
+                    let cand = RegSplitCand {
+                        feature: f,
+                        threshold: c.threshold,
+                        left: c.left,
+                        right: c.right,
+                        left_w2: c.left_w2,
+                        right_w2: c.right_w2,
+                        split_pos: c.split_pos,
+                    };
+                    match &best_entry {
+                        None => best_entry = Some((c.merit, cand)),
+                        Some((bm, _)) if c.merit.total_cmp(bm).is_ge() => {
+                            second_m = Some(*bm);
+                            best_entry = Some((c.merit, cand));
+                        }
+                        Some(_) => {
+                            if second_m.is_none_or(|sm| c.merit.total_cmp(&sm).is_gt()) {
+                                second_m = Some(c.merit);
+                            }
+                        }
+                    }
                 }
             }
         }
-        if sugg.is_empty() {
+        let Some((best_m, best)) = best_entry else {
             return false;
-        }
-        sugg.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let (best_m, best) = &sugg[sugg.len() - 1];
+        };
         // The bound's `n` is the weight the observers saw, which the merits
         // are of: a child's inherited weight is not evidence of its split
         // (review 584 M20-7). Under the pre-prune it is Kish's `n = W^2 /
@@ -1115,11 +1150,9 @@ impl RegTree {
         };
         let eps = (libm::log(1.0 / cfg.delta) / (2.0 * n_obs)).sqrt();
         // FIMT-DD's ratio test chooses between features.
-        let chosen = if sugg.len() < 2 {
-            *best_m > 0.0
-        } else {
-            let second_m = sugg[sugg.len() - 2].0;
-            *best_m > 0.0 && (second_m / best_m < 1.0 - eps || eps < cfg.tau)
+        let chosen = match second_m {
+            None => best_m > 0.0,
+            Some(sm) => best_m > 0.0 && (sm / best_m < 1.0 - eps || eps < cfg.tau),
         };
         // Whether any split beats none (review 584 M20-5): the two sides'
         // means differ, by the two-sample `t` at the pooled spread, `t² =
@@ -1138,7 +1171,6 @@ impl RegTree {
         if !(chosen && differs) {
             return false;
         }
-        let best = sugg.pop().expect("one scored").1;
         if !self.may_grow(cfg, tree_cap) {
             return false;
         }
@@ -1605,6 +1637,51 @@ impl OnlineModel for HoeffdingTreeRegressor {
             return;
         }
         // Out-of-sample prediction before any update (hard rule 2).
+        // When `leaf_interval` is empty and the row has positive weight,
+        // traverse each target's tree once to predict out-of-sample and then
+        // immediately learn at the same leaf.
+        if self.cfg.leaf_interval.is_empty() && weight >= f64::MIN_POSITIVE {
+            out.pred.clear();
+            out.n_eff = self.w_sum;
+            out.extra = None;
+            self.w_sum += weight;
+            let tree_cap = self.cfg.per_tree_cap();
+            let q_map = self
+                .cfg
+                .leaf_quantiles
+                .and_then(|qcfg| DdSketchMapping::new(qcfg.relative_accuracy).ok());
+            for (tree, yj) in self.trees.iter_mut().zip(y.iter()) {
+                let can_pred =
+                    tree.target_weight >= self.cfg.min_weight && tree.target_weight > 0.0;
+                if let Some(yv) = *yj {
+                    let (li, parent, went_right) = tree.leaf_with_parent(x);
+                    let pred = if can_pred {
+                        tree.predict_leaf(li, x, &self.cfg)
+                    } else {
+                        f64::NAN
+                    };
+                    out.pred.push(pred);
+                    tree.learn_at(
+                        li,
+                        parent,
+                        went_right,
+                        x,
+                        yv,
+                        weight,
+                        w2_row,
+                        &self.cfg,
+                        q_map.as_ref(),
+                        tree_cap,
+                    );
+                } else if can_pred {
+                    let li = tree.leaf_of(x);
+                    out.pred.push(tree.predict_leaf(li, x, &self.cfg));
+                } else {
+                    out.pred.push(f64::NAN);
+                }
+            }
+            return;
+        }
         self.read_into(x, out);
         // Zero-weight (or subnormal) rows learn nothing and touch no counter (hard rule 9).
         if weight < f64::MIN_POSITIVE {

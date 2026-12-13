@@ -136,17 +136,26 @@ impl TargetVar {
     /// Update with one observation `(y, w)` of positive normal weight `w`.
     #[inline]
     pub fn update(&mut self, y: f64, w: f64) {
-        let m_old = self.mean;
         let n = self.n + w;
-        self.n = n;
         let ratio = w / n;
-        let upd = m_old + ratio * (y - m_old);
+        self.update_with(y, w, n, ratio);
+    }
+
+    /// Update with precomputed `n = self.n + w` and `ratio = w / n` so callers
+    /// that share the weight update (like [`QoSlot::update`]) perform one
+    /// division instead of two.
+    #[inline]
+    pub fn update_with(&mut self, y: f64, w: f64, n: f64, ratio: f64) {
+        let m_old = self.mean;
+        self.n = n;
+        let dy = y - m_old;
+        let upd = m_old + ratio * dy;
         self.mean = if upd.is_finite() {
             upd
         } else {
             m_old * (1.0 - ratio) + y * ratio
         };
-        let c = w * (y - m_old) * (y - self.mean);
+        let c = w * dy * (y - self.mean);
         if c.is_finite() {
             if c > 0.0 {
                 let ns = self.s + c;
@@ -245,6 +254,7 @@ pub(crate) fn reliability_var(tv: &TargetVar, w2: f64) -> f64 {
 /// side's Kish `n` ([`kish_n`]). At unit weights it is
 /// [`variance_reduction`] to the bit.
 #[inline]
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn variance_reduction_kish(
     pre: (TargetVar, f64),
     left: (TargetVar, f64),
@@ -266,6 +276,7 @@ pub(crate) fn variance_reduction_kish(
 /// `var(pre) - (W_l / W) var(left) - (W_r / W) var(right)`, or `0.0` when
 /// either side holds less than `min_child_weight` weight.
 #[inline]
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn variance_reduction(
     pre: TargetVar,
     left: TargetVar,
@@ -309,7 +320,7 @@ impl QoSlot {
         } else {
             self.x_mean * (1.0 - ratio) + x * ratio
         };
-        self.y_var.update(y, w);
+        self.y_var.update_with(y, w, n, ratio);
         let w2 = self.w2 + w2_row;
         self.w2 = if w2.is_finite() { w2 } else { f64::MAX };
     }
@@ -445,10 +456,10 @@ pub(crate) struct QoObserver {
     pub adaptive: Option<QoAdaptive>,
 }
 
-/// Map `x` to bucket `floor(x / radius)`, saturating cleanly to `i64` bounds.
-#[inline]
-pub(crate) fn slot_index(x: f64, radius: f64) -> i64 {
-    let q = (x / radius).floor();
+#[cold]
+#[inline(never)]
+fn slot_index_large(q: f64) -> i64 {
+    let q = q.floor();
     // `i64::MAX as f64` rounds up to 2^63; guard with `<` against it so
     // `q as i64` is exact across the full `i64` range.
     const MAX_F: f64 = 9_223_372_036_854_775_808.0; // 2^63
@@ -465,6 +476,30 @@ pub(crate) fn slot_index(x: f64, radius: f64) -> i64 {
         i64::MIN
     } else {
         q as i64
+    }
+}
+
+/// Map `x` to bucket `floor(x / radius)`, saturating cleanly to `i64` bounds.
+///
+/// For `|x / radius| < 2^52`, every value is finite and its floor fits exactly
+/// in `f64` and `i64`, avoiding `libm::floor` calls on baseline x86-64 (no
+/// SSE4.1) while keeping arm64's single-instruction `frintm`.
+#[inline(always)]
+pub(crate) fn slot_index(x: f64, radius: f64) -> i64 {
+    const EXACT_INT_BOUND: f64 = 4_503_599_627_370_496.0; // 2^52
+    let q = x / radius;
+    if q.abs() < EXACT_INT_BOUND {
+        #[cfg(target_arch = "aarch64")]
+        {
+            q.floor() as i64
+        }
+        #[cfg(not(target_arch = "aarch64"))]
+        {
+            let t = q as i64;
+            t - i64::from((t as f64) > q)
+        }
+    } else {
+        slot_index_large(q)
     }
 }
 
@@ -567,18 +602,22 @@ impl QoObserver {
         self.slots[target].update(x, y, w, w2_row);
     }
 
-    /// [`Self::update`] for a row whose squared-weight sum is `w2_row`: `w^2`
-    /// for one row, `k u^2` for `k` copies of a row at weight `u` (`w = k u`).
-    pub fn update_w2(
+    #[cold]
+    #[inline(never)]
+    fn insert_slot(&mut self, pos: usize, idx: i64, x: f64, y: f64, w: f64, w2_row: f64) {
+        self.slots.insert(pos, new_slot(idx, x, y, w, w2_row));
+    }
+
+    #[inline(never)]
+    fn update_w2_search(
         &mut self,
+        idx: i64,
         x: f64,
         y: f64,
         w: f64,
         w2_row: f64,
-        radius: f64,
         max_slots: usize,
     ) {
-        let idx = slot_index(x, radius);
         let pos = self.slots.partition_point(|s| s.idx < idx);
         if let Some(slot) = self.slots.get_mut(pos)
             && slot.idx == idx
@@ -590,7 +629,40 @@ impl QoObserver {
             self.merge_nearest(pos, idx, x, y, w, w2_row);
             return;
         }
-        self.slots.insert(pos, new_slot(idx, x, y, w, w2_row));
+        self.insert_slot(pos, idx, x, y, w, w2_row);
+    }
+
+    /// [`Self::update`] for a row whose squared-weight sum is `w2_row`: `w^2`
+    /// for one row, `k u^2` for `k` copies of a row at weight `u` (`w = k u`).
+    #[inline]
+    pub fn update_w2(
+        &mut self,
+        x: f64,
+        y: f64,
+        w: f64,
+        w2_row: f64,
+        radius: f64,
+        max_slots: usize,
+    ) {
+        let idx = slot_index(x, radius);
+        let slots = self.slots.as_mut_slice();
+        let len = slots.len();
+        // O(1) center-offset direct probe: dense interior buckets have
+        // consecutive integer indices around `slots[len >> 1]`, hitting on
+        // a single load without binary search; gaps or tails fall back to
+        // `partition_point` with identical results.
+        if len > 0 {
+            let mid = len >> 1;
+            let probe = (mid as i64).wrapping_add(idx.wrapping_sub(slots[mid].idx));
+            if (probe as u64) < (len as u64) {
+                let slot = &mut slots[probe as usize];
+                if slot.idx == idx {
+                    slot.update(x, y, w, w2_row);
+                    return;
+                }
+            }
+        }
+        self.update_w2_search(idx, x, y, w, w2_row, max_slots);
     }
 
     /// Insert one observation into an adaptive observer (`cfg.radius == None`).
@@ -615,6 +687,8 @@ impl QoObserver {
         self.update_provisional(x, y, w, w2_row, max_slots)
     }
 
+    #[cold]
+    #[inline(never)]
     fn update_provisional(
         &mut self,
         x: f64,
@@ -1079,7 +1153,14 @@ impl QoObserver {
         if m < 2 {
             return None;
         }
-        let mut suffix = vec![(TargetVar::default(), 0.0); m];
+        let mut suffix_stack = [(TargetVar::default(), 0.0); 64];
+        let mut suffix_heap = Vec::new();
+        let suffix: &mut [(TargetVar, f64)] = if m <= suffix_stack.len() {
+            &mut suffix_stack[..m]
+        } else {
+            suffix_heap.resize(m, (TargetVar::default(), 0.0));
+            &mut suffix_heap
+        };
         let mut acc = TargetVar::default();
         let mut acc_w2 = 0.0;
         for i in (0..m).rev() {
@@ -1088,6 +1169,16 @@ impl QoObserver {
             suffix[i] = (acc, acc_w2);
         }
         let (pre_obs, pre_w2) = suffix[0];
+        let pre_pos = pre_obs.n > 0.0;
+        let pre_var = if pre_pos {
+            if kish {
+                reliability_var(&pre_obs, pre_w2)
+            } else {
+                pre_obs.var()
+            }
+        } else {
+            0.0
+        };
         let mut best: Option<QoSplitCandidate> = None;
         let mut left = self.slots[0].y_var;
         let mut left_w2 = self.slots[0].w2;
@@ -1102,15 +1193,26 @@ impl QoObserver {
                 prev_x * 0.5 + x * 0.5
             };
             if threshold.is_finite() {
-                let merit = if kish {
-                    variance_reduction_kish(
-                        (pre_obs, pre_w2),
-                        (left, left_w2),
-                        (right, right_w2),
-                        min_child_weight,
-                    )
+                let merit = if !pre_pos {
+                    0.0
+                } else if kish {
+                    if kish_n(left.n, left_w2) >= min_child_weight
+                        && kish_n(right.n, right_w2) >= min_child_weight
+                    {
+                        let mut vr = pre_var;
+                        vr -= (left.n / pre_obs.n) * reliability_var(&left, left_w2);
+                        vr -= (right.n / pre_obs.n) * reliability_var(&right, right_w2);
+                        if vr.is_finite() { vr } else { 0.0 }
+                    } else {
+                        0.0
+                    }
+                } else if left.n >= min_child_weight && right.n >= min_child_weight {
+                    let mut vr = pre_var;
+                    vr -= (left.n / pre_obs.n) * left.var();
+                    vr -= (right.n / pre_obs.n) * right.var();
+                    if vr.is_finite() { vr } else { 0.0 }
                 } else {
-                    variance_reduction(pre_obs, left, right, min_child_weight)
+                    0.0
                 };
                 if best.is_none_or(|b| merit > b.merit) {
                     best = Some(QoSplitCandidate {

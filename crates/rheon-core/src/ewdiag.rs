@@ -546,8 +546,8 @@ pub struct Including<'a> {
 impl Including<'_> {
     /// The two weights of the admitted row, `(a, b)`, for a caller that runs
     /// [`Self::moments_of`]'s recursion across lanes of a vector: only
-    /// `sgd`'s AVX2 lanes, on x86-64.
-    #[cfg(target_arch = "x86_64")]
+    /// `sgd`/`ftrl`'s SIMD lanes, on x86-64 and aarch64.
+    #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
     #[inline]
     pub(crate) fn weights(&self) -> (f64, f64) {
         (self.a, self.b)

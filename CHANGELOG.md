@@ -4130,6 +4130,59 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Performance
 
+- **Bit-identical hot-path and SIMD recovery for `hoeffding_tree_regressor`,
+  `ftrl`, `ar`, `ew_class`, and `ewridge`.** All optimizations preserve every
+  output bit and every serialized state byte (`SAME_BITS`, 0 ULP, zero schema
+  or state-format changes, zero `unsafe`, zero added per-row heap allocations):
+  - **`hoeffding_tree_regressor` and quantization observers**: replaced
+    `slot_index`'s per-feature `libm::floor` call on baseline x86-64 (no
+    SSE4.1) with an exact integer-truncation fast path for `|x / radius| <
+    2^52` (keeping arm64's single-instruction `frintm`), added an `O(1)`
+    center-offset direct probe from the median slot before binary search
+    fallback, eliminated the duplicate `w / n` division between `QoSlot::update`
+    and `TargetVar::update`, collapsed `step_row_into` to a single tree
+    traversal when `leaf_interval` is empty, eliminated per-feature bounds and
+    index checks in observer updates while marking `update_provisional` and
+    `insert_slot` cold, used a stack suffix buffer with hoisted pre-split
+    variance in `best_split`, and replaced `attempt_split`'s candidate `Vec`
+    and sort with zero-allocation top-2 tracking.
+  - **`ftrl` and `sgd` standardization**: added fused single-pass SIMD
+    standardize-and-update (`standardize_z_learning`) and `standardize_z_into`
+    (4-wide AVX2 on x86-64, 2-wide NEON on arm64, omitting unused `mean`/`scale`
+    writes), enabled NEON lanes in `standardize_row` and
+    `standardize_row_learning`, bypassed `rawbuf` copies and the redundant
+    second `EwDiag::update` pass once warm-up has switched on equal-weight rows,
+    vectorized forgetting slope-weight evaluation and fused owed-decay +
+    FTRL-Proximal coordinate updates into a single strictly unfused SIMD pass,
+    and cached per-step decay factors in a branchless 4-slot `#[serde(skip)]`
+    lookup table.
+  - **`ar`, `ew_class`, and `ewridge`**: eliminated duplicate `lags_known`
+    checks and redundant `l` zeroing / diagonal recomputation in
+    `Ar::definite` (reading packed rows directly under an intercept), added a
+    branchless 4-slot `#[serde(skip)]` decay cache and slice-zipped mean
+    deviations in `EwClass`, eliminated the duplicate `refused_predict` feature
+    scan and redundant `fill_nan` in `EwRidge::step_row_into`, inlined
+    `settle_for_step`'s fast exit, fused relative-ridge diagonal scans into one
+    pass, and vectorized `fill_relative_centred_full` (AVX2 + NEON, strictly
+    unfused `(c * inv_si) * inv_sj`).
+  - **Measured on macOS arm64** (`release` thin LTO, 6-round interleaved ABBA
+    of 15-rep medians over 1,000-row post-warmup blocks against `82f5bc19c`,
+    1-minute load 6.78 to 5.22, identical-binary control `0.9515x` to `1.0700x`,
+    median `0.9992x`; SHA-256 `SAME_BITS` verified on predictions, output
+    checksums, and serialized state bytes across all 11 cases; ns/row):
+    `hoeffding_tree_regressor` 117.64 -> 79.20 (`0.6682x`, `-33.18%`, control
+    `0.9908x`-`1.0061x`), `ftrl` 202.77 -> 92.95 (`0.4590x`, `-54.10%`,
+    control `0.9989x`-`1.0119x`), `ar` 538.92 -> 514.48 (`0.9560x`, `-4.40%`,
+    control `0.9977x`-`1.0075x`), `ew_class` 1,406.85 -> 1,371.26 (`0.9757x`,
+    `-2.43%`, control `0.9941x`-`1.0101x`), `bank_ewridge_k5` 233.89 -> 231.83
+    (`0.9860x`, inside control `0.9978x`-`1.0700x`), `ewridge_k5` 81.19 -> 80.32
+    (`0.9923x`, inside control `0.9515x`-`1.0104x`), `ewridge_k20` 195.83 ->
+    196.26 (`1.0040x`, inside control `0.9860x`-`1.0445x`), `ewridge_k200`
+    12,572.19 -> 12,562.30 (`1.0021x`, no measurable change on arm64), and
+    `sgd` 87.19 -> 86.37 (`0.9941x`, inside control `0.9907x`-`1.0100x`).
+    Linux x86-64 AVX2 timings and Valgrind Callgrind instruction counts owed on
+    CI.
+
 - **Bit-identical SIMD and hot-path recovery for `ew_cov` diagonal shrinkage,
   `kalman` discount/nonlinear/smoother steps, and `huber`/`quantile`
   variance-relative ridge.** All optimizations preserve every output bit and

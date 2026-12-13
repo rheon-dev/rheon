@@ -398,6 +398,12 @@ impl Warmup {
         self.switched
     }
 
+    /// Whether the scaler warm-up has switched to steady state.
+    #[inline]
+    pub(crate) fn is_switched(&self) -> bool {
+        self.switched
+    }
+
     /// The scaler has learned the row at `weight` after the decay `factor`
     /// itself, in the read that held the row (`sgd.rs`'s
     /// `standardize_row_learning`): its weighted rows take the same factor.

@@ -445,31 +445,59 @@ impl Ar {
         let Some(off) = c.k().checked_sub(n) else {
             return false;
         };
-        // The system solved: the moments plus the ridge on the diagonal.
-        let at = |i: usize, j: usize| {
-            let m = if intercept {
-                c.cov(off + i, off + j)
-            } else {
-                c.raw(off + i, off + j)
-            };
-            if i == j { m + ridge } else { m }
-        };
-        l.clear();
-        l.resize(n * n, 0.0);
-        for i in 0..n {
-            for j in 0..=i {
-                let s: f64 = (0..j).map(|k| l[i * n + k] * l[j * n + k]).sum();
-                let a = at(i, j) - s;
-                if i == j {
-                    let d = at(i, i);
-                    if !(d > 0.0 && a > Self::DEFINITE * d) {
-                        return false;
+        if l.len() < n * n {
+            l.resize(n * n, 0.0);
+        }
+        if intercept {
+            let packed = c.comoments().packed();
+            for i in 0..n {
+                let row_start = crate::ewcov::row_at(off + i) + off;
+                let row = &packed[row_start..row_start + i + 1];
+                let li_off = i * n;
+                for j in 0..i {
+                    let lj_off = j * n;
+                    let mut s = 0.0;
+                    for k in 0..j {
+                        s += l[li_off + k] * l[lj_off + k];
                     }
-                    l[i * n + i] = a.sqrt();
-                } else {
-                    l[i * n + j] = a / l[j * n + j];
+                    l[li_off + j] = (row[j] - s) / l[lj_off + j];
                 }
+                let mut s = 0.0;
+                for k in 0..i {
+                    let v = l[li_off + k];
+                    s += v * v;
+                }
+                let d = row[i] + ridge;
+                let a = d - s;
+                if !(d > 0.0 && a > Self::DEFINITE * d) {
+                    return false;
+                }
+                l[li_off + i] = a.sqrt();
             }
+            return true;
+        }
+        for i in 0..n {
+            let li_off = i * n;
+            for j in 0..i {
+                let lj_off = j * n;
+                let mut s = 0.0;
+                for k in 0..j {
+                    s += l[li_off + k] * l[lj_off + k];
+                }
+                let a = c.raw(off + i, off + j) - s;
+                l[li_off + j] = a / l[lj_off + j];
+            }
+            let mut s = 0.0;
+            for k in 0..i {
+                let v = l[li_off + k];
+                s += v * v;
+            }
+            let d = c.raw(off + i, off + i) + ridge;
+            let a = d - s;
+            if !(d > 0.0 && a > Self::DEFINITE * d) {
+                return false;
+            }
+            l[li_off + i] = a.sqrt();
         }
         true
     }
@@ -836,11 +864,25 @@ impl Ar {
         x: &[f64],
         z: &mut Vec<f64>,
     ) {
+        let known = Self::lags_known(lags, ring, depth, shift);
+        Self::design_into_known(lags, ring, depth, shift, known, x, z);
+    }
+
+    #[inline]
+    fn design_into_known(
+        lags: &[usize],
+        ring: &VecDeque<f64>,
+        depth: usize,
+        shift: usize,
+        known: bool,
+        x: &[f64],
+        z: &mut Vec<f64>,
+    ) {
         let total = lags.len() + x.len();
         if z.len() != total {
             z.resize(total, 0.0);
         }
-        if Self::lags_known(lags, ring, depth, shift) {
+        if known {
             for (dst, &l) in z[..lags.len()].iter_mut().zip(lags) {
                 *dst = ring[depth - (l - shift)];
             }
@@ -1044,7 +1086,15 @@ impl OnlineModel for Ar {
         }
         for (j, target) in y.iter().enumerate() {
             let full = self.full(j);
-            Self::design_into(&self.cfg.lags, &self.rings[j], depth, 0, x, &mut self.z);
+            Self::design_into_known(
+                &self.cfg.lags,
+                &self.rings[j],
+                depth,
+                0,
+                full,
+                x,
+                &mut self.z,
+            );
             let yj = target.filter(|_| learns);
             // Every fit takes every row, so its weight and its clock are the
             // stream's; only a row with its lags and its target teaches it.

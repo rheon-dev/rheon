@@ -645,7 +645,17 @@ impl EwRidge {
     }
 
     /// [`OnlineModel::settle_step`].
+    #[inline]
     pub(super) fn settle_for_step(&mut self, d_clock: f64) {
+        if self.win.is_none() && self.cfg.prior_weight.is_none() {
+            return;
+        }
+        self.settle_for_step_slow(d_clock);
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn settle_for_step_slow(&mut self, d_clock: f64) {
         if let Some(now) = self.next_stamp(d_clock) {
             self.settle_at(now);
         } else if self.prior_decays_at_read() {
