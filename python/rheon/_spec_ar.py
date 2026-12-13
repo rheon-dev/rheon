@@ -20,7 +20,7 @@ def ar(
     lags: int | list[int],
     features: list[str] | None = None,
     ridge: float | None = None,
-    select: Literal["aic", "bic", "hqic"] | None = None,
+    select: Literal["aic", "aicc", "bic", "hqic"] | None = None,
     window_size: float | Duration | None = None,
     closed: Literal["right", "both"] = "right",
     snapshot_every: float | Duration | None = None,
@@ -94,21 +94,29 @@ def ar(
         bank's ``max_total_bytes``.
     ``select``
         Choose each target's order after every learned row: ``"aic"``,
-        ``"bic"`` or ``"hqic"`` picks the ``q`` in ``0, ..., p`` whose lags ``1, ..., q``
-        (with the features) minimize the criterion, and the prediction and
-        ``coef`` are that order's, its lags past ``q`` reported as 0. Every
-        order is fitted on the same rows, those after the first ``p``
-        values, as statsmodels' ``ar_select_order`` fits them. The count
-        in the criterion is Kish's effective number of rows, ``(Σw)² /
-        Σw²`` over the target's learned rows at their decayed weights: the
-        row count with no decay and unit weights; ``"hqic"`` is withheld
-        while that count is 1 or less, where ``ln(ln(n))`` has no value, as
-        :func:`vector_ar`'s is. An order with no residual degree of
-        freedom, that count less its coefficients under 1, is no candidate:
+        ``"aicc"``, ``"bic"`` or ``"hqic"`` picks the ``q`` in ``0, ..., p``
+        whose lags ``1, ..., q`` (with the features) minimize the criterion,
+        and the prediction and ``coef`` are that order's, its lags past ``q``
+        reported as 0. Every order is fitted on the same rows, those after the
+        first ``p`` values, as statsmodels' ``ar_select_order`` fits them. The
+        count in the criterion is Kish's effective number of rows, ``(Σw)² /
+        Σw²`` over the target's learned rows at their decayed weights: the row
+        count with no decay and unit weights. ``"aicc"`` applies the
+        Hurvich–Tsai finite-sample correction ``n ln(RSS) + 2 K n / (n - K - 1)``,
+        where ``K`` counts the mean parameters (lags, features, and intercept if
+        fitted) plus one for the innovation variance, and excludes any candidate
+        with ``n - K - 1 <= 0``. Prefer ``"aicc"`` (or ``"bic"`` when the true
+        order is expected to be low) whenever a finite ``half_life`` is set:
+        under decay Kish's effective count stays bounded rather than growing
+        with the stream, so uncorrected ``"aic"`` under-penalizes higher orders
+        and overfits. ``"hqic"`` is withheld while that count is 1 or less,
+        where ``ln(ln(n))`` has no value, as :func:`vector_ar`'s is. Under
+        ``"aic"``, ``"bic"`` and ``"hqic"``, an order with no residual degree
+        of freedom, that count less its coefficients under 1, is no candidate:
         it passes through every row on any data, and its criterion, the
-        logarithm of a residual that is rounding, says nothing of the
-        series (statsmodels scores it, and at as many rows as order ``p``
-        has coefficients chooses it on white noise). Needs ``lags`` as an order
+        logarithm of a residual that is rounding, says nothing of the series
+        (statsmodels scores it, and at as many rows as order ``p`` has
+        coefficients chooses it on white noise). Needs ``lags`` as an order
         and ``ridge`` 0. Default none, every lag.
     ``window_size``
         Clock units of history each target's fit is read from, a hard

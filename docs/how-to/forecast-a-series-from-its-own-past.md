@@ -17,7 +17,7 @@ Before you start, make sure you have:
 
 1. **List the target series in `targets`.** Each target maintains its own lag buffer and regression fit.
 2. **Set `lags` to the maximum lag order you want to consider**, such as `10`, or pass an explicit list of lags such as `[1, 2, 24]` for an hourly series with a daily cycle.
-3. **Pass `select="bic"` to select the lag order online on every row.** `"aic"` tends to retain more lags, while `"hqic"` sits between the two.
+3. **Pass `select="aicc"` or `select="bic"` to select the lag order online on every row.** Use `"aicc"` (Hurvich–Tsai finite-sample corrected AIC) or `"bic"` whenever a finite `half_life` is set, because decay bounds the effective sample size and uncorrected `"aic"` overfits at small effective sample sizes; `"hqic"` sits between `"aic"` and `"bic"`.
 4. **Choose `half_life`.** Use `float("inf")` to weigh the entire history equally, or set a finite half-life in rows or clock units when dynamics drift over time.
 5. **Pass exogenous `features` known at prediction time** (such as a calendar indicator). Their coefficients appear after the lag coefficients in `coef`.
 6. **Run the query and read `pred_<t>`.** Predictions stay null until the target has accumulated `max(lags)` values and its fit is well-determined.
@@ -93,7 +93,7 @@ Control lag orders, online model selection, clock spacing, and regularization on
 | parameter | default | effect |
 |---|---|---|
 | `lags` | required | Integer maximum lag order (`1..lags`) or explicit list of positive lags (such as `[1, 2, 24]`). |
-| `select` | `None` | Online lag-order selector (`"aic"`, `"bic"`, or `"hqic"`) evaluating orders `0..lags` on every row; requires `ridge=0` (or omitted). |
+| `select` | `None` | Online lag-order selector (`"aic"`, `"aicc"`, `"bic"`, or `"hqic"`) evaluating orders `0..lags` on every row; prefer `"aicc"` (or `"bic"`) under a finite `half_life`; requires `ridge=0` (or omitted). |
 | `half_life` | required (or `lam`) | Decay half-life in rows or clock units (`float("inf")` weighs all history equally). |
 | `features` | `None` | Optional exogenous feature columns known at prediction time, appended after the lag coefficients in `coef`. |
 | `spacing` | `None` | Fixed clock interval per lag step on a clocked stream so missing timestamps leave holes instead of shifting lags. |

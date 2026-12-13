@@ -3790,11 +3790,12 @@ class ModelBank:
             singular. Near a unit root it is a very large number: read it
             beside ``table="stability"``, whose moduli at or near 1 say so.
         ``table="order"``
-            ``order``, ``aic``, ``bic``, ``hqic``, ``fpe``, ``in_force``: each
-            order's criteria on the same rows, statsmodels'
-            ``select_order(lags).ics``, with Kish's count for the rows; null
-            for an order the moments do not identify. ``in_force`` marks the
-            order the fit reads at.
+            ``order``, ``aic``, ``aicc``, ``bic``, ``hqic``, ``fpe``,
+            ``in_force``: each order's criteria on the same rows (statsmodels'
+            ``select_order(lags).ics`` beside Bedrick–Tsai ``aicc`` on the same
+            per-observation scale), with Kish's count for the rows; null for an
+            order the moments do not identify or where a criterion is
+            undefined. ``in_force`` marks the order the fit reads at.
         ``table="causality"``
             One row: ``order``, ``statistic``, ``p_value``, ``df_num``,
             ``df_denom`` (null for a χ² law), as statsmodels'

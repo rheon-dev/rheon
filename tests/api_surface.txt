@@ -4418,13 +4418,13 @@
   gmm.covariance_type: diag, full, spherical, tied
   power_variation.closed: both, right
   ewm_moments.kind: central, cumulant, raw, standardized
-  ar.select: aic, bic, hqic
+  ar.select: aic, aicc, bic, hqic
   spectral.method: dft, lomb_scargle
   spectral.scaling: density, spectrum
   spectral.closed: both, right
   spectral.window_budget: refuse, thin
   ar.closed: both, right
-  vector_ar.select: aic, bic, fpe, hqic
+  vector_ar.select: aic, aicc, bic, fpe, hqic
   vector_ar.causality_kind: f, lr, ssr_chi2, ssr_f, wald
   vector_ar.closed: both, right
   vector_ar.window_budget: refuse, thin

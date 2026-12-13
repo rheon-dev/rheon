@@ -422,12 +422,13 @@ pub fn ar_cfg(spec: &Spec, decay: rheon_core::Decay) -> Result<rheon_core::ArCfg
         select: match select.as_deref() {
             None => None,
             Some("aic") => Some(rheon_core::ArSelect::Aic),
+            Some("aicc") => Some(rheon_core::ArSelect::Aicc),
             Some("bic") => Some(rheon_core::ArSelect::Bic),
             Some("hqic") => Some(rheon_core::ArSelect::Hqic),
             Some(other) => {
                 return Err(format!(
-                    "ar: select must be \"aic\", \"bic\" or \"hqic\", but it is {other:?}. Use \
-                     one of those words."
+                    "ar: select must be \"aic\", \"aicc\", \"bic\" or \"hqic\", but it is \
+                     {other:?}. Use one of those words."
                 ));
             }
         },

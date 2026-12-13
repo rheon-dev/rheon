@@ -24,7 +24,7 @@ def vector_ar(
     lags: int,
     features: list[str] | None = None,
     ridge: float | None = None,
-    select: Literal["aic", "bic", "hqic", "fpe"] | None = None,
+    select: Literal["aic", "aicc", "bic", "hqic", "fpe"] | None = None,
     causality: list[dict[str, Any]] | None = None,
     causality_kind: Literal["f", "wald", "ssr_f", "ssr_chi2", "lr"] | None = None,
     solve_every: float | Duration | None = None,
@@ -99,17 +99,24 @@ def vector_ar(
         15 of 5 and 7 of 10 (ten targets at ten lags need 462,088 bytes);
         at most the bank's ``max_total_bytes``.
     ``select``
-        Choose the order at every solve: ``"aic"``, ``"bic"``, ``"hqic"`` or
-        ``"fpe"`` picks the ``q`` in ``0, ..., p`` whose lags ``1, ..., q``
-        (with the features) minimize the criterion, as statsmodels'
-        ``VAR.select_order(p)`` computes it, every order fitted on the same
-        rows, those after the first ``p``. The predictions, ``coef``, the
-        tests and ``order`` are that order's, its lags past ``q`` reported as
-        0. The count in each criterion is Kish's effective number of rows,
-        ``(Σw)² / Σw²`` at the decayed weights: the row count with no decay
-        and unit weights. Only the orders the moments identify are
-        candidates (*Identification* in Notes). Needs ``ridge`` 0. Default
-        none, every lag.
+        Choose the order at every solve: ``"aic"``, ``"aicc"``, ``"bic"``,
+        ``"hqic"`` or ``"fpe"`` picks the ``q`` in ``0, ..., p`` whose lags
+        ``1, ..., q`` (with the features) minimize the criterion, every order
+        fitted on the same rows, those after the first ``p`` (for ``"aic"``,
+        ``"bic"``, ``"hqic"`` and ``"fpe"``, matching statsmodels'
+        ``VAR.select_order(p)``). The predictions, ``coef``, the tests and
+        ``order`` are that order's, its lags past ``q`` reported as 0. The
+        count in each criterion is Kish's effective number of rows, ``(Σw)² /
+        Σw²`` at the decayed weights: the row count with no decay and unit
+        weights. ``"aicc"`` applies the Bedrick–Tsai finite-sample multivariate
+        correction (which reduces to Hurvich–Tsai for one series) and excludes
+        any candidate with ``n - m - k - 1 <= 0`` (``m`` coefficients per
+        equation, ``k`` targets). Prefer ``"aicc"`` (or ``"bic"`` when the true
+        order is expected to be low) whenever a finite ``half_life`` is set:
+        under decay Kish's effective count stays bounded, so uncorrected
+        ``"aic"`` under-penalizes higher orders and overfits. Only the orders
+        the moments identify are candidates (*Identification* in Notes). Needs
+        ``ridge`` 0. Default none, every lag.
     ``causality``
         The Granger tests to report on every row, each a dict
         ``{"caused": ..., "causing": ...}`` of target columns (a name or a
