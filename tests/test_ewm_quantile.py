@@ -420,3 +420,495 @@ def test_the_quantile_scales_with_its_input_and_mirrors_with_its_sign(
         mirrored = _levels(df, -pl.col("x"), [1 - q for q in qs], **kw)
         for q, a, b in zip(qs, base, mirrored, strict=True):
             assert [None if v is None else -v for v in b] == a, (ahead, q)
+
+
+# --------------------------------------------------------------------------
+# Value-scale anchoring (`center=`): WIN-01 / FABLE-B F14.
+
+
+def _within_centered(
+    got: list[float | None], want: list[float | None], anchor: float
+) -> list[tuple[int, Any, Any]]:
+    """Rows where ``got`` misses ``want`` by more than ``ALPHA * |want - anchor|``."""
+    bad = []
+    for i, (g, w) in enumerate(zip(got, want, strict=True)):
+        if (g is None) != (w is None):
+            bad.append((i, g, w))
+        elif w is not None and g is not None:
+            d = abs(w - anchor)
+            if d < 2.2250738585072014e-308:
+                ok = abs(g - anchor) <= 1e-15 * max(1.0, abs(anchor))
+            else:
+                ok = abs(g - w) <= ALPHA * d * (1 + 1e-12) + 1e-12 * max(1.0, abs(w))
+            if not ok:
+                bad.append((i, g, w))
+    return bad
+
+
+def test_center_repairs_offset_price_series_and_random_walk() -> None:
+    """On an interval-scale series far from zero (price 100, sd 0.05), default
+    ``center=0.0`` quantizes in ~1% of the level (6–10 sd error), whereas
+    ``center=100.0`` and ``center="first"`` keep median error <= 0.01 sd
+    against ``numpy.quantile(..., method="inverted_cdf", weights=...)``.
+    On a random walk from 100 (step 0.01), ``center="first"`` cuts median
+    error below 0.02 sd while respecting the exact ``ALPHA * |x - c|`` bound
+    on every read. Zero-mean returns stay accurate and bit-identical at
+    ``center=0.0``."""
+    rng = np.random.default_rng(3)
+    n = 4_000
+    w_len = 1_000
+    price = 100.0 + 0.05 * rng.standard_normal(n)
+    rw = 100.0 + np.cumsum(0.01 * rng.standard_normal(n))
+    ret = 1e-3 * rng.standard_normal(n)
+    t = np.arange(float(n))
+
+    # 1. Stationary offset price series: running + windowed (unweighted & decayed)
+    df_p = pl.DataFrame({"t": t, "x": price})
+    out_p = rp.stream.with_windows(
+        df_p,
+        q50_zero=rp.ops.ewm_quantile(
+            "x", quantile=0.5, half_life=math.inf, window_size=float(w_len)
+        ),
+        q05_fixed=rp.ops.ewm_quantile(
+            "x", quantile=0.05, half_life=math.inf, window_size=float(w_len), center=100.0
+        ),
+        q50_fixed=rp.ops.ewm_quantile(
+            "x", quantile=0.5, half_life=math.inf, window_size=float(w_len), center=100.0
+        ),
+        q95_fixed=rp.ops.ewm_quantile(
+            "x", quantile=0.95, half_life=math.inf, window_size=float(w_len), center=100.0
+        ),
+        q05_first=rp.ops.ewm_quantile(
+            "x", quantile=0.05, half_life=math.inf, window_size=float(w_len), center="first"
+        ),
+        q50_first=rp.ops.ewm_quantile(
+            "x", quantile=0.5, half_life=math.inf, window_size=float(w_len), center="first"
+        ),
+        q95_first=rp.ops.ewm_quantile(
+            "x", quantile=0.95, half_life=math.inf, window_size=float(w_len), center="first"
+        ),
+        q50_decayed=rp.ops.ewm_quantile("x", quantile=0.5, half_life=200.0, center="first"),
+        **CLOCK,
+    )
+    err_zero, err_fixed, err_first, err_decayed = [], [], [], []
+    first_anchor = float(price[0])
+    for i in range(w_len, n, 100):
+        win = price[i - w_len + 1 : i + 1]
+        sd = float(win.std())
+        ex50 = float(np.quantile(win, 0.5, method="inverted_cdf"))
+        err_zero.append(abs(out_p["q50_zero"][i] - ex50) / sd)
+        for q, cf, cr in (
+            (0.05, "q05_fixed", "q05_first"),
+            (0.5, "q50_fixed", "q50_first"),
+            (0.95, "q95_fixed", "q95_first"),
+        ):
+            ex = float(np.quantile(win, q, method="inverted_cdf"))
+            gf, gr = out_p[cf][i], out_p[cr][i]
+            err_fixed.append(abs(gf - ex) / sd)
+            err_first.append(abs(gr - ex) / sd)
+            assert abs(gf - ex) <= ALPHA * abs(ex - 100.0) * (1 + 1e-12) + 1e-12 * abs(ex)
+            assert abs(gr - ex) <= ALPHA * abs(ex - first_anchor) * (1 + 1e-12) + 1e-12 * abs(ex)
+        # Running decayed oracle at i
+        w_dec = 2.0 ** (-(i - np.arange(i + 1)) / 200.0)
+        ex_dec = float(np.quantile(price[: i + 1], 0.5, weights=w_dec, method="inverted_cdf"))
+        err_decayed.append(abs(out_p["q50_decayed"][i] - ex_dec) / sd)
+        assert abs(out_p["q50_decayed"][i] - ex_dec) <= ALPHA * abs(ex_dec - first_anchor) * (
+            1 + 1e-12
+        ) + 1e-12 * abs(ex_dec)
+
+    assert float(np.median(err_zero)) > 5.0
+    assert float(np.median(err_fixed)) <= 0.01
+    assert float(np.median(err_first)) <= 0.01
+    assert float(np.median(err_decayed)) <= 0.01
+
+    # 2. Price random walk
+    df_rw = pl.DataFrame({"t": t, "x": rw})
+    out_rw = rp.stream.with_windows(
+        df_rw,
+        q50_zero=rp.ops.ewm_quantile(
+            "x", quantile=0.5, half_life=math.inf, window_size=float(w_len)
+        ),
+        q50_first=rp.ops.ewm_quantile(
+            "x", quantile=0.5, half_life=math.inf, window_size=float(w_len), center="first"
+        ),
+        **CLOCK,
+    )
+    rw_zero, rw_first = [], []
+    rw_anchor = float(rw[0])
+    for i in range(w_len, n, 100):
+        win = rw[i - w_len + 1 : i + 1]
+        sd = float(win.std())
+        ex = float(np.quantile(win, 0.5, method="inverted_cdf"))
+        rw_zero.append(abs(out_rw["q50_zero"][i] - ex) / sd)
+        g = out_rw["q50_first"][i]
+        rw_first.append(abs(g - ex) / sd)
+        assert abs(g - ex) <= ALPHA * abs(ex - rw_anchor) * (1 + 1e-12) + 1e-12 * abs(ex)
+    assert float(np.median(rw_zero)) > 1.0
+    assert float(np.median(rw_first)) < 0.02
+
+    # 3. Zero-mean returns: default and explicit center=0.0 match to the bit
+    df_r = pl.DataFrame({"t": t, "x": ret})
+    out_r = rp.stream.with_windows(
+        df_r,
+        dflt=rp.ops.ewm_quantile("x", quantile=0.5, half_life=200.0, window_size=float(w_len)),
+        zero=rp.ops.ewm_quantile(
+            "x", quantile=0.5, half_life=200.0, window_size=float(w_len), center=0.0
+        ),
+        **CLOCK,
+    )
+    assert out_r["dflt"].equals(out_r["zero"])
+
+
+@pytest.mark.parametrize("closed", ["right", "left", "both", "none"])
+@pytest.mark.parametrize("center", [100.0, "first"])
+def test_center_exact_bound_across_closed_and_directions(closed: str, center: float | str) -> None:
+    """Every read of running, windowed, and forward ``ewm_quantile`` with
+    ``center=100.0`` or ``center="first"`` stays within ``ALPHA * |exact - c|``
+    of numpy's weighted ``inverted_cdf`` quantile."""
+    rng = np.random.default_rng(11)
+    n = 300
+    t = np.cumsum(rng.choice([0.0, 0.5, 1.0, 2.0], n))
+    x = 100.0 + 0.05 * rng.standard_normal(n)
+    x[0] = np.nan  # leading null must not anchor "first"
+    x[1] = np.nan
+    x[rng.random(n) < 0.1] = np.nan
+    df = pl.DataFrame({"t": t, "x": x}).with_columns(pl.col("x").fill_nan(None))
+    anchor = 100.0 if center == 100.0 else float(x[np.flatnonzero(~np.isnan(x))[0]])
+
+    out = rp.stream.with_windows(
+        df,
+        run=rp.ops.ewm_quantile("x", quantile=0.5, half_life=5.0, closed=closed, center=center),
+        win=rp.ops.ewm_quantile(
+            "x", quantile=0.3, half_life=5.0, window_size=12.0, closed=closed, center=center
+        ),
+        fwd=rp.ops.ewm_quantile(
+            "x",
+            quantile=0.7,
+            half_life=5.0,
+            window_size=12.0,
+            closed=closed,
+            reverse=True,
+            center=center,
+        ),
+        **CLOCK,
+    )
+    assert (
+        _within_centered(
+            out["run"].to_list(), oracle(df, 0.5, half_life=5.0, closed=closed), anchor
+        )
+        == []
+    )
+    assert (
+        _within_centered(
+            out["win"].to_list(),
+            oracle(df, 0.3, half_life=5.0, window=12.0, closed=closed),
+            anchor,
+        )
+        == []
+    )
+    assert (
+        _within_centered(
+            out["fwd"].to_list(),
+            oracle(df, 0.7, half_life=5.0, window=12.0, closed=closed, forward=True),
+            anchor,
+        )
+        == []
+    )
+
+
+def test_center_first_is_shift_invariant_and_matches_manual_shift() -> None:
+    """Shifting every value by a constant shifts every ``center="first"``
+    quantile by that constant to 1e-12 relative, and ``center=c`` matches
+    ``c + ewm_quantile(x - c)``."""
+    rng = np.random.default_rng(19)
+    n = 400
+    t = np.cumsum(rng.uniform(0.5, 1.5, n))
+    x = rng.standard_normal(n) * 0.25
+    shift = 1024.0  # exact power of two avoids float subtraction drift across bucket edges
+    df = pl.DataFrame({"t": t, "x": x, "xs": x + shift})
+    out = rp.stream.with_windows(
+        df,
+        a=rp.ops.ewm_quantile("x", quantile=0.5, half_life=10.0, window_size=25.0, center="first"),
+        b=rp.ops.ewm_quantile("xs", quantile=0.5, half_life=10.0, window_size=25.0, center="first"),
+        fwd_a=rp.ops.ewm_quantile(
+            "x", quantile=0.7, half_life=10.0, window_size=20.0, reverse=True, center="first"
+        ),
+        fwd_b=rp.ops.ewm_quantile(
+            "xs", quantile=0.7, half_life=10.0, window_size=20.0, reverse=True, center="first"
+        ),
+        fixed=rp.ops.ewm_quantile(
+            "xs", quantile=0.5, half_life=10.0, window_size=25.0, center=shift
+        ),
+        manual=shift
+        + rp.ops.ewm_quantile(pl.col("xs") - shift, quantile=0.5, half_life=10.0, window_size=25.0),
+        **CLOCK,
+    )
+    for ca, cb in (("a", "b"), ("fwd_a", "fwd_b")):
+        for u, v in zip(out[ca].to_list(), out[cb].to_list(), strict=True):
+            assert (u is None) == (v is None)
+            if u is not None and v is not None:
+                assert abs((v - u) - shift) <= 1e-12 * max(1.0, abs(v))
+    assert out["fixed"].equals(out["manual"])
+
+
+def test_center_first_ignores_leading_nulls_and_zero_weight_rows_and_keeps_zero_anchor() -> None:
+    """Leading nulls and leading zero-weight rows (hard rule 9) never set the
+    ``"first"`` anchor; a genuine positive-weight ``0.0`` first row sets the
+    anchor to ``0.0`` and is not overwritten by subsequent rows."""
+    rng = np.random.default_rng(23)
+    n = 120
+    vals = 500.0 + 0.05 * rng.standard_normal(n)
+    # Prepend leading nulls and leading zero-weight poison rows
+    t = np.arange(float(n + 4))
+    x = np.concatenate([[np.nan, np.nan, 1e6, -1e6], vals])
+    w = np.concatenate([[1.0, 1.0, 0.0, 0.0], np.ones(n)])
+    y = np.arange(float(n + 4))
+    df = pl.DataFrame({"t": t, "x": x, "w": w, "y": y}).with_columns(pl.col("x").fill_nan(None))
+    spec = rp.spec.ewridge(
+        "m", targets=["y"], features=["x"], weight="w", half_life=10.0, clock="t", gap_cap=1e9
+    )
+    formulas = {
+        "run": rp.ops.ewm_quantile("x", quantile=0.5, half_life=20.0, center="first"),
+        "win": rp.ops.ewm_quantile(
+            "x", quantile=0.5, half_life=20.0, window_size=30.0, center="first"
+        ),
+    }
+    with_zw = rp.stream.with_windows(df, **formulas, like=spec)
+    pos_only = rp.stream.with_windows(df.filter(pl.col("w") > 0.0), **formulas, like=spec)
+    # Positive-weight rows must be bit-identical to the stripped stream
+    for col in formulas:
+        assert with_zw.filter(pl.col("w") > 0.0)[col].equals(pos_only[col])
+    # First 4 rows (2 nulls + 2 zero-weight before any valid value) must be null
+    assert with_zw["run"][:4].null_count() == 4
+    # Row 4 is the first valid positive-weight value: exact match (0 error)
+    assert with_zw["run"][4] == float(vals[0])
+    # Trailing reads are accurate to spread units (would be ~4000 sd off if anchored at 1e6)
+    ex_last = float(
+        np.quantile(
+            vals[-30:], 0.5, weights=2.0 ** (-np.arange(29, -1, -1) / 20.0), method="inverted_cdf"
+        )
+    )
+    assert abs(with_zw["win"][-1] - ex_last) < 0.01 * float(vals[-30:].std())
+
+    # First valid positive-weight value == 0.0 (and -0.0) anchors at 0.0 and stays at 0.0
+    for z in (0.0, -0.0):
+        df0 = pl.DataFrame({"t": [0.0, 1.0, 2.0], "x": [z, 100.0, 100.0]})
+        out0 = rp.stream.with_windows(
+            df0,
+            f=rp.ops.ewm_quantile(
+                "x", quantile=0.9, half_life=math.inf, window_size=5.0, center="first"
+            ),
+            z=rp.ops.ewm_quantile(
+                "x", quantile=0.9, half_life=math.inf, window_size=5.0, center=0.0
+            ),
+            **CLOCK,
+        )
+        assert out0["f"].equals(out0["z"])
+
+
+@pytest.mark.parametrize("reset_kind", ["session", "gap", "step_back"])
+def test_center_first_reanchors_after_session_gap_and_step_back_resets(reset_kind: str) -> None:
+    """Every stretch boundary (session change, gap past ``gap_cap``, or clock
+    step-back past ``restart_after_step_back``) clears the ``"first"`` anchor
+    so the new stretch at a completely different level re-anchors cleanly."""
+    rng = np.random.default_rng(31)
+    m = 120
+    s1 = 100.0 + 0.05 * rng.standard_normal(m)
+    s2 = 5000.0 + 0.05 * rng.standard_normal(m)
+    x = np.concatenate([s1, s2])
+    t1 = np.arange(float(m))
+    if reset_kind == "session":
+        t = np.concatenate([t1, t1 + m])
+        sess = ["a"] * m + ["b"] * m
+        kw: dict[str, Any] = {"clock": "t", "gap_cap": 1e9, "session": "s"}
+        df = pl.DataFrame({"t": t, "s": sess, "x": x})
+    elif reset_kind == "gap":
+        t = np.concatenate([t1, t1 + m + 1000.0])
+        kw = {"clock": "t", "gap_cap": 50.0}
+        df = pl.DataFrame({"t": t, "x": x})
+    else:
+        t = np.concatenate([t1, t1])  # steps back from 119 to 0 (> restart_after_step_back=10)
+        kw = {"clock": "t", "gap_cap": 1e9, "restart_after_step_back": 10.0}
+        df = pl.DataFrame({"t": t, "x": x})
+
+    out = rp.stream.with_windows(
+        df,
+        run=rp.ops.ewm_quantile("x", quantile=0.5, half_life=20.0, center="first"),
+        win=rp.ops.ewm_quantile(
+            "x", quantile=0.5, half_life=math.inf, window_size=40.0, center="first"
+        ),
+        fwd=rp.ops.ewm_quantile(
+            "x", quantile=0.5, half_life=math.inf, window_size=20.0, reverse=True, center="first"
+        ),
+        **kw,
+    )
+    # First row of stretch 2 must anchor exactly at s2[0]
+    assert out["run"][m] == float(s2[0])
+    assert out["win"][m] == float(s2[0])
+    # Inside stretch 2 (where old anchor 100 would cause ~38 = 760 sd error), error <= 0.01 sd
+    ex2 = float(np.quantile(s2[-40:], 0.5, method="inverted_cdf"))
+    assert abs(out["win"][-1] - ex2) < 0.02 * float(s2[-40:].std())
+    ex_fwd = float(np.quantile(s2[11:31], 0.5, method="inverted_cdf"))
+    assert abs(out["fwd"][m + 10] - ex_fwd) < 0.02 * float(s2[11:31].std())
+
+
+def test_center_first_is_independent_across_groups() -> None:
+    """Each group maintains its own ``"first"`` anchor independently."""
+    rng = np.random.default_rng(41)
+    levels = {"a": 100.0, "b": 5000.0, "c": -250.0}
+    n_per = 150
+    rows_t, rows_g, rows_x = [], [], []
+    per_group: dict[str, list[float]] = {g: [] for g in levels}
+    for i in range(n_per):
+        for g, lvl in levels.items():
+            v = float(lvl + 0.05 * rng.standard_normal())
+            rows_t.append(float(i))
+            rows_g.append(g)
+            rows_x.append(v)
+            per_group[g].append(v)
+    df = pl.DataFrame({"t": rows_t, "g": rows_g, "x": rows_x})
+    out = rp.stream.with_windows(
+        df,
+        med=rp.ops.ewm_quantile(
+            "x", quantile=0.5, half_life=math.inf, window_size=50.0, center="first"
+        ),
+        clock="t",
+        gap_cap=1e9,
+        group="g",
+    )
+    for g in levels:
+        sub = out.filter(pl.col("g") == g)["med"].to_list()
+        xs = np.array(per_group[g])
+        assert sub[0] == xs[0]
+        ex = float(np.quantile(xs[-50:], 0.5, method="inverted_cdf"))
+        assert abs(sub[-1] - ex) < 0.02 * float(xs[-50:].std())
+
+
+@pytest.mark.parametrize("rows", [1, 7, 137])
+def test_center_chunk_and_save_load_invariance_and_formula_target(rows: int, tmp_path: Any) -> None:
+    """Chunking and save/load across leading nulls, anchors, resets, groups,
+    and forward ``rewm_quantile`` (including as a ``ModelBank`` formula target)
+    change no bit."""
+    rng = np.random.default_rng(53)
+    n = 300
+    t = np.cumsum(rng.choice([0.0, 0.5, 1.0, 2.0], n))
+    g = [f"g{k}" for k in rng.integers(0, 3, n)]
+    sess = ["s1" if i < 150 else "s2" for i in range(n)]
+    base = np.where(np.arange(n) < 150, 100.0, 4000.0)
+    x = base + 0.05 * rng.standard_normal(n)
+    x[:5] = np.nan
+    x[150:153] = np.nan
+    df = pl.DataFrame(
+        {"t": t, "g": g, "s": sess, "x": x, "f0": rng.standard_normal(n)}
+    ).with_columns(pl.col("x").fill_nan(None))
+    ops_dict = {
+        "run_first": rp.ops.ewm_quantile("x", quantile=0.5, half_life=5.0, center="first"),
+        "win_first": rp.ops.ewm_quantile(
+            "x", quantile=0.9, half_life=5.0, window_size=12.0, center="first"
+        ),
+        "win_fixed": rp.ops.ewm_quantile(
+            "x", quantile=0.25, half_life=5.0, window_size=12.0, closed="left", center=100.0
+        ),
+        "ahead_first": rp.ops.ewm_quantile(
+            "x", quantile=0.7, half_life=5.0, window_size=8.0, reverse=True, center="first"
+        ),
+    }
+    kw: dict[str, Any] = {"clock": "t", "gap_cap": 50.0, "group": "g", "session": "s"}
+    one = rp.stream.with_windows(df, **ops_dict, **kw, chunk_size=10_000)
+    chunked = rp.stream.with_windows(df, **ops_dict, **kw, chunk_size=rows)
+    assert chunked.equals(one)
+
+    if rows == 7:
+        for at in (3, 12, 148, 152, 220):
+            st = tmp_path / f"qc_{at}.state"
+            p1 = rp.stream.with_windows(df[:at], **ops_dict, **kw, save_state=st)
+            p2 = rp.stream.with_windows(df[at:], **ops_dict, **kw, load_state=st)
+            assert pl.concat([p1, p2]).equals(one), at
+
+        # Forward centered quantile as a ModelBank formula target (with save/load)
+        fwd = rp.ops.ewm_quantile(
+            "x", quantile=0.5, half_life=4.0, window_size=6.0, reverse=True, center="first"
+        )
+        spec = rp.spec.ewridge(
+            "m",
+            targets=[fwd.alias("fq")],
+            features=["f0"],
+            clock="t",
+            gap_cap=50.0,
+            group="g",
+            session="s",
+            session_gap="reset",
+            half_life=30.0,
+            embargo=8.0,
+        )
+        whole = rp.ModelBank([spec]).fit_predict(df)["m"].struct.field("pred_fq")
+        col_df = rp.stream.with_windows(df, fwd.alias("fq"), like=spec)
+        by_col = (
+            rp.ModelBank(
+                [
+                    rp.spec.ewridge(
+                        "c",
+                        targets=["fq"],
+                        features=["f0"],
+                        clock="t",
+                        gap_cap=50.0,
+                        group="g",
+                        session="s",
+                        session_gap="reset",
+                        half_life=30.0,
+                        embargo=8.0,
+                    )
+                ]
+            )
+            .fit_predict(col_df)["c"]
+            .struct.field("pred_fq")
+        )
+        assert whole.equals(by_col)
+        b1 = rp.ModelBank([spec])
+        out1 = b1.fit_predict(df[:140])["m"].struct.field("pred_fq")
+        bst = tmp_path / "bank_qc.state"
+        b1.save(bst)
+        b2 = rp.ModelBank.load(bst)
+        out2 = b2.fit_predict(df[140:])["m"].struct.field("pred_fq")
+        assert pl.concat([out1, out2]).equals(whole)
+
+
+def test_center_default_equals_zero_and_domain_refusals() -> None:
+    """Default, ``center=0.0``, ``center=0``, and ``center=-0.0`` share the
+    exact same expression key and bit-identical outputs; non-finite numbers,
+    booleans, unrecognized strings, and other types are refused naming
+    ``center``."""
+    e_default = rp.ops.ewm_quantile("x", quantile=0.5, half_life=4.0)
+    e_zero = rp.ops.ewm_quantile("x", quantile=0.5, half_life=4.0, center=0.0)
+    e_int0 = rp.ops.ewm_quantile("x", quantile=0.5, half_life=4.0, center=0)
+    e_neg0 = rp.ops.ewm_quantile("x", quantile=0.5, half_life=4.0, center=-0.0)
+    e_fixed = rp.ops.ewm_quantile("x", quantile=0.5, half_life=4.0, center=100.0)
+    e_first = rp.ops.ewm_quantile("x", quantile=0.5, half_life=4.0, center="first")
+    assert (
+        e_default.meta.output_name()
+        == e_zero.meta.output_name()
+        == e_int0.meta.output_name()
+        == e_neg0.meta.output_name()
+    )
+    assert (
+        len({e_default.meta.output_name(), e_fixed.meta.output_name(), e_first.meta.output_name()})
+        == 3
+    )
+
+    for rev_kw in ({}, {"window_size": 5.0, "reverse": True}):
+        for bad, err in [
+            (math.nan, ValueError),
+            (math.inf, ValueError),
+            (-math.inf, ValueError),
+            ("mean", ValueError),
+            ("0", ValueError),
+            ("", ValueError),
+            ("FIRST", ValueError),
+            (True, TypeError),
+            (False, TypeError),
+            (None, TypeError),
+            ([100.0], TypeError),
+            ({"c": 1.0}, TypeError),
+        ]:
+            with pytest.raises(err, match="center"):
+                rp.ops.ewm_quantile("x", quantile=0.5, half_life=1.0, center=bad, **rev_kw)  # type: ignore[arg-type]

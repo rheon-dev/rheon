@@ -45,7 +45,8 @@ use serde_json::{Map, Value, json};
 
 use crate::span::Span;
 use crate::windows::{
-    Closed, CrossStat, Direction, Interp, OpKind, Partial, ProfileStat, RankMethod, Stat, Ties,
+    Closed, CrossStat, Direction, Interp, OpKind, Partial, ProfileStat, QuantileCenter, RankMethod,
+    Stat, Ties,
 };
 
 /// A literal, as JSON carries it.
@@ -138,6 +139,10 @@ pub struct OpNode {
     /// A quantile's level (`ewm_quantile`, `rewm_quantile`), in (0, 1);
     /// `None` for every other operator.
     pub quantile: Option<f64>,
+    /// Where a quantile sketch's buckets are centered (`ewm_quantile`,
+    /// `rewm_quantile`): `Fixed(0.0)` by default (omitted in JSON), a finite
+    /// number, or `First` (`"first"`).
+    pub quantile_center: QuantileCenter,
     /// A cross-group operator's weight, an element-wise formula of the row;
     /// `None` weighs every row 1, and every window operator has none.
     pub weight: Option<Box<Node>>,
@@ -298,6 +303,7 @@ impl OpNode {
             bias: false,
             adjust: false,
             quantile: None,
+            quantile_center: QuantileCenter::default(),
             weight: None,
             max_state_bytes: None,
             order: Order::default(),
@@ -375,6 +381,15 @@ impl OpNode {
         }
         if let Some(q) = self.quantile {
             m.insert("quantile".into(), json!(q));
+        }
+        match self.quantile_center {
+            QuantileCenter::Fixed(0.0) => {}
+            QuantileCenter::Fixed(c) => {
+                m.insert("center".into(), json!(c));
+            }
+            QuantileCenter::First => {
+                m.insert("center".into(), json!("first"));
+            }
         }
         if self.kind.stat() == Some(Stat::ExactQuantile) {
             m.insert(
@@ -971,6 +986,7 @@ impl Node {
                     bias: false,
                     adjust: false,
                     quantile: None,
+                    quantile_center: QuantileCenter::default(),
                     weight: None,
                     max_state_bytes: None,
                     order: Order::default(),
@@ -1212,6 +1228,7 @@ impl Node {
                     bias: false,
                     adjust: false,
                     quantile: None,
+                    quantile_center: QuantileCenter::default(),
                     weight: None,
                     max_state_bytes: None,
                     order: Order::default(),
@@ -1346,6 +1363,32 @@ impl Node {
                                 })?,
                             );
                         }
+                        "center" if quantile => {
+                            op.quantile_center = match v {
+                                Value::String(s) if s == "first" => QuantileCenter::First,
+                                Value::Number(n) => {
+                                    let c =
+                                        n.as_f64().filter(|c| c.is_finite()).ok_or_else(|| {
+                                            format!(
+                                                "{name}: center must be a finite number or \
+                                                 \"first\", but it is {}. Set center to 0.0, a \
+                                                 finite number near the series level, or \
+                                                 \"first\".",
+                                                short(v)
+                                            )
+                                        })?;
+                                    QuantileCenter::Fixed(if c == 0.0 { 0.0 } else { c })
+                                }
+                                _ => {
+                                    return Err(format!(
+                                        "{name}: center must be a finite number or \"first\", \
+                                         but it is {}. Set center to 0.0, a finite number near \
+                                         the series level, or \"first\".",
+                                        short(v)
+                                    ));
+                                }
+                            };
+                        }
                         "quantile" if exact_q => {
                             op.quantile =
                                 Some(v.as_f64().filter(|q| (0.0..=1.0).contains(q)).ok_or_else(
@@ -1419,7 +1462,7 @@ impl Node {
                                 if var {
                                     ", partial and bias"
                                 } else if quantile {
-                                    ", partial and quantile"
+                                    ", partial, quantile and center"
                                 } else if mean {
                                     ", partial and adjust"
                                 } else {
@@ -1930,6 +1973,7 @@ fn moments_from_json(args: &[Value]) -> Result<Node, String> {
         bias: false,
         adjust: false,
         quantile: None,
+        quantile_center: QuantileCenter::default(),
         weight: None,
         max_state_bytes: None,
         order: Order::default(),
@@ -2390,6 +2434,7 @@ fn profile_of(input: Node, params: &Map<String, Value>) -> Result<OpNode, String
         bias: false,
         adjust: false,
         quantile: None,
+        quantile_center: QuantileCenter::default(),
         weight: None,
         max_state_bytes: None,
         order: Order::default(),
@@ -3168,7 +3213,7 @@ mod tests {
             (
                 r#"["ewm_quantile",["col","a"],{"half_life":1,"quantile":0.5,"bias":true}]"#,
                 "\"bias\" is not one of its parameters, which are half_life, window_size, closed, \
-                 ties, min_samples, partial and quantile",
+                 ties, min_samples, partial, quantile and center",
             ),
             (
                 r#"["rewm_quantile",["col","a"],{"half_life":1,"quantile":0.5}]"#,
@@ -3500,5 +3545,85 @@ type = "ewridge"
                 .to_string(),
             r#"["log",["/",["rewm_mean",["col","mid"],{"closed":"right","half_life":"10s","min_samples":1,"partial":"null","window_size":"1m"}],["col","mid"]],["lit",2.718281828459045]]"#
         );
+    }
+
+    #[test]
+    fn ewm_quantile_center_parses_roundtrips_and_refuses_invalid() {
+        use crate::QuantileCenter;
+
+        // Default, 0, 0.0, and -0.0 serialize identically with `"center"` omitted.
+        let default_node = tree(r#"["ewm_quantile",["col","x"],{"half_life":5.0,"quantile":0.5}]"#);
+        for zero_form in ["0", "0.0", "-0.0"] {
+            let n = tree(&format!(
+                r#"["ewm_quantile",["col","x"],{{"half_life":5.0,"quantile":0.5,"center":{zero_form}}}]"#
+            ));
+            assert_eq!(n, default_node);
+            assert_eq!(n.to_json().to_string(), default_node.to_json().to_string());
+            assert!(!n.to_json().to_string().contains("\"center\""));
+        }
+
+        // Fixed nonzero and "first" round-trip for both backward and forward quantile.
+        for (op, extra) in [
+            ("ewm_quantile", ""),
+            ("rewm_quantile", r#","window_size":10.0"#),
+        ] {
+            let fixed = tree(&format!(
+                r#"["{op}",["col","x"],{{"half_life":5.0,"quantile":0.5,"center":100.5{extra}}}]"#
+            ));
+            let Node::Op(ref on) = fixed else {
+                panic!("expected Op");
+            };
+            assert_eq!(on.quantile_center, QuantileCenter::Fixed(100.5));
+            let s = fixed.to_json().to_string();
+            assert!(s.contains(r#""center":100.5"#), "{s}");
+            assert_eq!(Node::parse(&s).unwrap(), fixed);
+
+            let first = tree(&format!(
+                r#"["{op}",["col","x"],{{"half_life":5.0,"quantile":0.5,"center":"first"{extra}}}]"#
+            ));
+            let Node::Op(ref on) = first else {
+                panic!("expected Op");
+            };
+            assert_eq!(on.quantile_center, QuantileCenter::First);
+            let s = first.to_json().to_string();
+            assert!(s.contains(r#""center":"first""#), "{s}");
+            assert_eq!(Node::parse(&s).unwrap(), first);
+        }
+
+        // TOML -> Spec -> JSON -> MessagePack round-trip for forward quantile target.
+        let toml_src = r#"
+name = "q_center"
+targets = [
+  { name = "q_fixed", formula = ["rewm_quantile", ["col", "mid"], { half_life = 5.0, window_size = 10.0, quantile = 0.5, center = 100.0 }] },
+  { name = "q_first", formula = ["rewm_quantile", ["col", "mid"], { half_life = 5.0, window_size = 10.0, quantile = 0.5, center = "first" }] },
+]
+features = ["x0"]
+clock = "t"
+gap_cap = 50.0
+half_life = 40.0
+embargo = 12.0
+[model]
+type = "ewridge"
+"#;
+        let spec: crate::Spec = toml::from_str(toml_src).expect("valid center TOML");
+        let j = serde_json::to_string(&spec).unwrap();
+        assert_eq!(serde_json::from_str::<crate::Spec>(&j).unwrap(), spec);
+        let mp = rmp_serde::to_vec_named(&spec).unwrap();
+        assert_eq!(rmp_serde::from_slice::<crate::Spec>(&mp).unwrap(), spec);
+
+        // Domain refusals all mention `center`.
+        for bad in [
+            r#"["ewm_mean",["col","x"],{"half_life":5.0,"center":10.0}]"#,
+            r#"["ewm_quantile",["col","x"],{"half_life":5.0,"quantile":0.5,"center":true}]"#,
+            r#"["ewm_quantile",["col","x"],{"half_life":5.0,"quantile":0.5,"center":null}]"#,
+            r#"["ewm_quantile",["col","x"],{"half_life":5.0,"quantile":0.5,"center":"mean"}]"#,
+            r#"["ewm_quantile",["col","x"],{"half_life":5.0,"quantile":0.5,"center":[1.0]}]"#,
+        ] {
+            let err = Node::parse(bad).unwrap_err();
+            assert!(
+                err.contains("center"),
+                "expected refusal to name center for {bad}, got: {err}"
+            );
+        }
     }
 }

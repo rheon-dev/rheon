@@ -40,7 +40,7 @@
 use rheon_core::EwQuantile;
 use serde::{Deserialize, Serialize};
 
-use crate::windows::{Direction, KernelDef};
+use crate::windows::{Direction, KernelDef, QuantileCenter};
 
 /// Buckets per octave, as `EwQuantile`'s.
 const BINS: i32 = 64;
@@ -389,6 +389,18 @@ impl Sketch {
     }
 }
 
+/// Shift `x` by anchor `c`, clamping to the finite range so extreme direct
+/// unit inputs never produce an out-of-range bucket key.
+#[inline]
+fn shift(x: f64, c: f64) -> f64 {
+    let d = x - c;
+    if d.is_finite() {
+        d
+    } else {
+        f64::MAX.copysign(d)
+    }
+}
+
 /// One quantile operator's sketches in a queue ([module docs](self)).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct QSide {
@@ -401,17 +413,77 @@ pub(crate) struct QSide {
     prev: Vec<f64>,
     /// A windowed queue's `back` rows, or every row of an unbounded one.
     back: Sketch,
+    /// Value-scale anchor captured from the stretch's first finite
+    /// positive-weight value under `QuantileCenter::First`; `None` before
+    /// that value and always `None` under `QuantileCenter::Fixed(_)`, so a
+    /// state of the default writes nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    origin: Option<f64>,
 }
 
 impl QSide {
+    /// An empty side pre-seeded with an existing stretch anchor, for read-only
+    /// zero-weight queries over a surviving suffix of a queue.
+    pub(crate) fn with_origin(origin: Option<f64>) -> Self {
+        Self {
+            origin,
+            ..Self::default()
+        }
+    }
+
+    /// The captured `"first"` anchor, if any.
+    #[inline]
+    pub(crate) fn origin(&self) -> Option<f64> {
+        self.origin
+    }
+
+    /// Effective value-scale anchor for bucketing and unshifting.
+    #[inline]
+    fn anchor_for(&self, center: QuantileCenter) -> f64 {
+        match center {
+            QuantileCenter::Fixed(c) => c,
+            QuantileCenter::First => self.origin.unwrap_or(0.0),
+        }
+    }
+
+    /// Capture `x` as the stretch's anchor under `QuantileCenter::First` if
+    /// no valid positive-weight value has anchored this stretch yet.
+    #[inline]
+    pub(crate) fn seed_origin(&mut self, center: QuantileCenter, x: f64) {
+        if matches!(center, QuantileCenter::First) && self.origin.is_none() && x.is_finite() {
+            self.origin = Some(if x == 0.0 { 0.0 } else { x });
+        }
+    }
+
+    /// Bucket key of `x` under anchor `c`, skipping arithmetic when `c == 0.0`.
+    #[inline]
+    fn key_at(c: f64, x: f64) -> Key {
+        if c == 0.0 {
+            Key::of(x)
+        } else {
+            Key::of(shift(x, c))
+        }
+    }
+
     /// A row's value `x` (not NaN) at `tau` joins the queue.
-    pub(crate) fn push(&mut self, k: &KernelDef, tau: f64, x: f64) {
-        self.push_weighted(k, tau, x, 1.0);
+    pub(crate) fn push(&mut self, k: &KernelDef, center: QuantileCenter, tau: f64, x: f64) {
+        self.push_weighted(k, center, tau, x, 1.0);
     }
 
     /// [`QSide::push`] for a row of weight `w`, above 0 (`ewm_profile`).
-    pub(crate) fn push_weighted(&mut self, k: &KernelDef, tau: f64, x: f64, w: f64) {
-        let key = Key::of(x);
+    pub(crate) fn push_weighted(
+        &mut self,
+        k: &KernelDef,
+        center: QuantileCenter,
+        tau: f64,
+        x: f64,
+        w: f64,
+    ) {
+        if !x.is_finite() {
+            return;
+        }
+        self.seed_origin(center, x);
+        let key = Self::key_at(self.anchor_for(center), x);
         match (k.window_size, k.direction) {
             (None, _) => self.back.add_newest(k, key, tau, true, w),
             (Some(_), Direction::Backward) => self.back.add_newest(k, key, tau, false, w),
@@ -445,20 +517,28 @@ impl QSide {
     /// oldest first, turn over into `front`, which is empty: `front` is built
     /// newest first, as the queue pushes them, each row keeping what its
     /// bucket, octave and the total held before it.
-    pub(crate) fn turn_over(&mut self, k: &KernelDef, tau: &[f64], x: impl Fn(usize) -> f64) {
-        self.turn_over_weighted(k, tau, x, |_| 1.0);
+    pub(crate) fn turn_over(
+        &mut self,
+        k: &KernelDef,
+        center: QuantileCenter,
+        tau: &[f64],
+        x: impl Fn(usize) -> f64,
+    ) {
+        self.turn_over_weighted(k, center, tau, x, |_| 1.0);
     }
 
     /// [`QSide::turn_over`] for rows of weights `w(i)` (`ewm_profile`).
     pub(crate) fn turn_over_weighted(
         &mut self,
         k: &KernelDef,
+        center: QuantileCenter,
         tau: &[f64],
         x: impl Fn(usize) -> f64,
         weight: impl Fn(usize) -> f64,
     ) {
         self.front.clear();
         self.prev.clear();
+        let c = self.anchor_for(center);
         if let (Some(&first), Some(&last)) = (tau.first(), tau.last()) {
             // Anchored at the row nearest the window's that holds a value:
             // the newest looking back, the oldest looking ahead. A null row
@@ -482,7 +562,7 @@ impl QSide {
                         Direction::Backward => k.discount(anchor - tau[i]),
                         Direction::Forward => k.discount(tau[i] - anchor),
                     };
-                let prev = self.front.add(Key::of(v), w);
+                let prev = self.front.add(Self::key_at(c, v), w);
                 self.prev.extend(prev);
             }
         }
@@ -500,18 +580,25 @@ impl QSide {
 
     /// `front` made again from its rows, `tau` and `x(i)` oldest first as
     /// [`QSide::turn_over`] takes them, `back` kept as it is.
-    pub(crate) fn rebuild_front(&mut self, k: &KernelDef, tau: &[f64], x: impl Fn(usize) -> f64) {
+    pub(crate) fn rebuild_front(
+        &mut self,
+        k: &KernelDef,
+        center: QuantileCenter,
+        tau: &[f64],
+        x: impl Fn(usize) -> f64,
+    ) {
         let back = std::mem::take(&mut self.back);
-        self.turn_over(k, tau, x);
+        self.turn_over(k, center, tau, x);
         self.back = back;
     }
 
     /// `front`'s oldest row, at index `top` with value `x`, leaves: its
     /// bucket, octave and the total are what they were before it.
-    pub(crate) fn pop(&mut self, top: usize, x: f64) {
+    pub(crate) fn pop(&mut self, center: QuantileCenter, top: usize, x: f64) {
         if !x.is_nan() {
+            let c = self.anchor_for(center);
             let p = &self.prev[3 * top..3 * top + 3];
-            self.front.restore(Key::of(x), [p[0], p[1], p[2]]);
+            self.front.restore(Self::key_at(c, x), [p[0], p[1], p[2]]);
         }
         self.prev.truncate(3 * top);
         if top == 0 {
@@ -523,6 +610,7 @@ impl QSide {
         self.front.clear();
         self.prev.clear();
         self.back.clear();
+        self.origin = None;
     }
 
     /// Whether the sketches can be read and added to, `front` holding a row
@@ -530,24 +618,38 @@ impl QSide {
     /// bucket of each that [`QSide::pop`] puts back: a damaged state file
     /// whose row lay outside the arm decoded, passed the shape check and
     /// panicked indexing past the arm at the pop (review P7).
-    pub(crate) fn has_shape(&self, front: impl ExactSizeIterator<Item = f64>) -> bool {
-        Some(self.prev.len()) == front.len().checked_mul(3)
+    pub(crate) fn has_shape(
+        &self,
+        center: QuantileCenter,
+        front: impl ExactSizeIterator<Item = f64>,
+    ) -> bool {
+        let origin_ok = match center {
+            QuantileCenter::Fixed(c) => c.is_finite() && self.origin.is_none(),
+            QuantileCenter::First => {
+                self.origin.is_none_or(f64::is_finite)
+                    && (!(self.front.has_weight() || self.back.has_weight())
+                        || self.origin.is_some())
+            }
+        };
+        origin_ok
+            && Some(self.prev.len()) == front.len().checked_mul(3)
             && self.front.has_shape()
             && self.back.has_shape()
-            && self.holds(front)
+            && self.holds(center, front)
     }
 
     /// Whether `front` holds the bucket of each of `values`, and what a pop
     /// puts back for each: three stored weights, finite and at least 0, for
     /// a row with a value, and NaN for one without (review 2026-11-23,
     /// WIN-7: a damaged weight there was restored into the sketch).
-    fn holds(&self, values: impl Iterator<Item = f64>) -> bool {
+    fn holds(&self, center: QuantileCenter, values: impl Iterator<Item = f64>) -> bool {
+        let c = self.anchor_for(center);
         values.zip(self.prev.as_chunks::<3>().0).all(|(x, p)| {
             if x.is_nan() {
                 return p.iter().all(|v| v.is_nan());
             }
             p.iter().all(|v| v.is_finite() && *v >= 0.0)
-                && match Key::of(x) {
+                && match Self::key_at(c, x) {
                     Key::Zero => true,
                     Key::Neg(k) => self.front.neg.covers(k),
                     Key::Pos(k) => self.front.pos.covers(k),
@@ -563,7 +665,13 @@ impl QSide {
     /// The quantile at `p` of the window the sketches hold, with `open`, a
     /// forward window's open row as its time and value, counted too; `None`
     /// with no weight.
-    pub(crate) fn read(&self, k: &KernelDef, p: f64, open: Option<(f64, f64)>) -> Option<f64> {
+    pub(crate) fn read(
+        &self,
+        k: &KernelDef,
+        center: QuantileCenter,
+        p: f64,
+        open: Option<(f64, f64)>,
+    ) -> Option<f64> {
         let held = [&self.front, &self.back].map(|s| s.has_weight().then_some(s));
         let anchors = held
             .iter()
@@ -591,8 +699,13 @@ impl QSide {
             parts[n] = (s, s.scale * seen(s.anchor));
             n += 1;
         }
-        let extra = open.map(|(t, v)| (Key::of(v), seen(t)));
-        quantile(&parts[..n], extra, p)
+        let c = match center {
+            QuantileCenter::Fixed(c) => c,
+            QuantileCenter::First => self.origin.unwrap_or_else(|| open.map_or(0.0, |(_, v)| v)),
+        };
+        let extra = open.map(|(t, v)| (Self::key_at(c, v), seen(t)));
+        let q = quantile(&parts[..n], extra, p)?;
+        Some(if c == 0.0 { q } else { q + c })
     }
 }
 
@@ -847,20 +960,21 @@ mod tests {
         let tau = [0.0, 1.0, 2.0, 3.0];
         let x = [0.5, -3.0, f64::NAN, 1e-320];
         let mut side = QSide::default();
-        side.turn_over(&k, &tau, |i| x[i]);
+        let c = QuantileCenter::default();
+        side.turn_over(&k, c, &tau, |i| x[i]);
         // `front` is newest first, its row `j` the `tau` row `3 − j`.
         let x = [1e-320, f64::NAN, -3.0, 0.5];
-        assert!(side.has_shape(x.iter().copied()));
-        assert!(side.holds(x.iter().copied()));
+        assert!(side.has_shape(c, x.iter().copied()));
+        assert!(side.holds(c, x.iter().copied()));
         for far in [1e300, -1e300, 4.0e-300] {
             assert!(
-                !side.holds([1e-320, f64::NAN, far, 0.5].into_iter()),
+                !side.holds(c, [1e-320, f64::NAN, far, 0.5].into_iter()),
                 "{far:e}"
             );
         }
         // Each row a real turn-over put there pops without a panic.
         for top in (0..tau.len()).rev() {
-            side.pop(top, x[top]);
+            side.pop(c, top, x[top]);
         }
     }
 
@@ -911,12 +1025,13 @@ mod tests {
         let k = kernel(Direction::Backward, 3.0, None);
         let xs = values(3000, 1);
         let mut q = QSide::default();
+        let c = QuantileCenter::default();
         let mut taus = Vec::new();
         let mut t = 0.0;
         for (i, &x) in xs.iter().enumerate() {
             t += [0.0, 0.5, 1.0, 2.5][i % 4];
             taus.push(t);
-            q.push(&k, t, x);
+            q.push(&k, c, t, x);
             if i % 37 != 0 {
                 continue;
             }
@@ -928,7 +1043,7 @@ mod tests {
                     .filter(|&(_, w)| w > 1e-11)
                     .collect();
                 let want = exact(vw, p);
-                let got = q.read(&k, p, None).unwrap();
+                let got = q.read(&k, c, p, None).unwrap();
                 assert!(within(got, want), "row {i} p {p}: {got} against {want}");
             }
         }
@@ -1075,22 +1190,23 @@ mod tests {
         let xs = values(200, 2);
         let tau: Vec<f64> = (0..xs.len()).map(|i| i as f64 * 0.5).collect();
         let mut a = QSide::default();
-        a.turn_over(&k, &tau, |i| if i % 9 == 4 { f64::NAN } else { xs[i] });
+        let c = QuantileCenter::default();
+        a.turn_over(&k, c, &tau, |i| if i % 9 == 4 { f64::NAN } else { xs[i] });
         for top in (0..xs.len()).rev() {
             // `front` holds rows 0..=top in reverse: front index `f` is row
             // `len - 1 - f`, the oldest on top.
             let rest = xs.len() - top;
             let mut b = QSide::default();
-            b.turn_over(&k, &tau[rest - 1..], |i| {
+            b.turn_over(&k, c, &tau[rest - 1..], |i| {
                 let r = rest - 1 + i;
                 if r % 9 == 4 { f64::NAN } else { xs[r] }
             });
             assert_eq!(a.front.total.to_bits(), b.front.total.to_bits(), "{top}");
             for p in [0.1, 0.5, 0.9] {
-                assert_eq!(a.read(&k, p, None), b.read(&k, p, None), "{top} {p}");
+                assert_eq!(a.read(&k, c, p, None), b.read(&k, c, p, None), "{top} {p}");
             }
             let r = xs.len() - 1 - top;
-            a.pop(top, if r % 9 == 4 { f64::NAN } else { xs[r] });
+            a.pop(c, top, if r % 9 == 4 { f64::NAN } else { xs[r] });
         }
         assert!(a.prev.is_empty() && !a.front.has_weight());
     }
@@ -1100,10 +1216,11 @@ mod tests {
     #[test]
     fn one_value_reads_its_buckets_representative() {
         let k = kernel(Direction::Backward, 2.0, None);
+        let c = QuantileCenter::default();
         for x in [1.0, -1.0, 3.7e-200, -6.1e250, 1e-310, -0.0, 0.0] {
             let mut q = QSide::default();
-            q.push(&k, 0.0, x);
-            let got = q.read(&k, 0.5, None).unwrap();
+            q.push(&k, c, 0.0, x);
+            let got = q.read(&k, c, 0.5, None).unwrap();
             assert!(
                 within(got, if x.abs() < f64::MIN_POSITIVE { 0.0 } else { x }),
                 "{x}: {got}"
@@ -1120,10 +1237,11 @@ mod tests {
     #[test]
     fn an_unbounded_sketch_drops_an_outlier_once_it_is_negligible() {
         let k = kernel(Direction::Backward, 1.0, None);
+        let c = QuantileCenter::default();
         let mut q = QSide::default();
-        q.push(&k, 0.0, 1e200);
+        q.push(&k, c, 0.0, 1e200);
         for i in 1..200 {
-            q.push(&k, f64::from(i), 1.0 + f64::from(i % 7) / 10.0);
+            q.push(&k, c, f64::from(i), 1.0 + f64::from(i % 7) / 10.0);
         }
         assert!(q.buckets() < 200, "{} buckets", q.buckets());
     }
@@ -1160,24 +1278,25 @@ mod tests {
     #[test]
     fn a_damaged_sketch_has_no_shape() {
         let k = kernel(Direction::Backward, 2.0, None);
+        let c = QuantileCenter::default();
         let mut q = QSide::default();
         for (i, x) in values(50, 3).into_iter().enumerate() {
-            q.push(&k, i as f64, x);
+            q.push(&k, c, i as f64, x);
         }
-        assert!(q.has_shape(std::iter::empty()));
-        assert!(!q.has_shape(std::iter::once(1.0)));
+        assert!(q.has_shape(c, std::iter::empty()));
+        assert!(!q.has_shape(c, std::iter::once(1.0)));
         let mut bad = q.clone();
         bad.back.pos.lo += 1;
-        assert!(!bad.has_shape(std::iter::empty()));
+        assert!(!bad.has_shape(c, std::iter::empty()));
         let mut bad = q.clone();
         bad.back.neg.oct.pop();
-        assert!(!bad.has_shape(std::iter::empty()));
+        assert!(!bad.has_shape(c, std::iter::empty()));
         let mut bad = q.clone();
         bad.back.scale = 0.0;
-        assert!(!bad.has_shape(std::iter::empty()));
+        assert!(!bad.has_shape(c, std::iter::empty()));
         let mut bad = q;
         bad.back.total = f64::NAN;
-        assert!(!bad.has_shape(std::iter::empty()));
+        assert!(!bad.has_shape(c, std::iter::empty()));
     }
 
     /// WIN-7 (the 2026-11-23 review, PLAN 578d): what a pop puts back is a
@@ -1191,13 +1310,14 @@ mod tests {
     #[test]
     fn what_a_pop_puts_back_and_a_weights_anchor_are_in_the_shape() {
         let k = kernel(Direction::Backward, 2.0, Some(6.0));
+        let c = QuantileCenter::default();
         let tau = [0.0, 1.0, 2.0];
         let x = [0.5, f64::NAN, 3.0];
         let mut side = QSide::default();
-        side.turn_over(&k, &tau, |i| x[i]);
+        side.turn_over(&k, c, &tau, |i| x[i]);
         // `front` is newest first: its row `j` is the `tau` row `2 − j`.
         let x = [3.0, f64::NAN, 0.5];
-        assert!(side.has_shape(x.iter().copied()));
+        assert!(side.has_shape(c, x.iter().copied()));
         for (at, v) in [
             (0, f64::NAN),
             (1, -1.0),
@@ -1208,20 +1328,166 @@ mod tests {
             let mut bad = side.clone();
             bad.prev[at] = v;
             // Row 1 holds no value: its three are NaN, and 0 there is damage.
-            assert!(!bad.has_shape(x.iter().copied()), "prev[{at}] = {v}");
+            assert!(!bad.has_shape(c, x.iter().copied()), "prev[{at}] = {v}");
         }
         let mut bad = side.clone();
         bad.front.anchor = f64::NAN;
-        assert!(!bad.has_shape(x.iter().copied()), "a total with no anchor");
+        assert!(
+            !bad.has_shape(c, x.iter().copied()),
+            "a total with no anchor"
+        );
         // Popped to empty, oldest first as a window lets its rows go.
         let mut empty = side.clone();
         for top in (0..tau.len()).rev() {
-            empty.pop(top, x[top]);
+            empty.pop(c, top, x[top]);
         }
-        assert!(empty.has_shape(std::iter::empty()));
+        assert!(empty.has_shape(c, std::iter::empty()));
         let mut nulls = QSide::default();
-        nulls.turn_over(&k, &tau, |_| f64::NAN);
-        assert!(nulls.has_shape([f64::NAN; 3].into_iter()));
+        nulls.turn_over(&k, c, &tau, |_| f64::NAN);
+        assert!(nulls.has_shape(c, [f64::NAN; 3].into_iter()));
         assert!(nulls.front.total == 0.0 && !nulls.front.anchor.is_nan());
+    }
+
+    #[test]
+    fn centered_fixed_and_first_bound_error_by_deviation_from_anchor() {
+        let k = kernel(Direction::Backward, 100.0, None);
+        let mut s: u64 = 0x517cc1b727220a95;
+        let mut next = || {
+            s = s.wrapping_mul(6364136223846793005).wrapping_add(1);
+            ((s >> 11) as f64) / ((1u64 << 53) as f64)
+        };
+        let n = 400;
+        let mut xs = Vec::with_capacity(n);
+        for _ in 0..n {
+            let u1 = next().max(1e-12);
+            let u2 = next();
+            let z = (-2.0 * u1.ln()).sqrt() * (std::f64::consts::TAU * u2).cos();
+            xs.push(100.0 + 0.05 * z);
+        }
+        let mut q0 = QSide::default();
+        let mut q100 = QSide::default();
+        let mut qfirst = QSide::default();
+        let c0 = QuantileCenter::Fixed(0.0);
+        let c100 = QuantileCenter::Fixed(100.0);
+        let cf = QuantileCenter::First;
+        for (i, &x) in xs.iter().enumerate() {
+            let t = i as f64;
+            q0.push(&k, c0, t, x);
+            q100.push(&k, c100, t, x);
+            qfirst.push(&k, cf, t, x);
+        }
+        // Compute exact exponentially weighted median on the last row.
+        let half_life = 100.0_f64;
+        let t_last = (n - 1) as f64;
+        let mut weighted: Vec<(f64, f64)> = xs
+            .iter()
+            .enumerate()
+            .map(|(i, &x)| (x, (-((t_last - i as f64) / half_life)).exp2()))
+            .collect();
+        weighted.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let total: f64 = weighted.iter().map(|(_, w)| *w).sum();
+        let mut acc = 0.0;
+        let mut exact = weighted[0].0;
+        for (x, w) in weighted {
+            acc += w;
+            if acc >= 0.5 * total {
+                exact = x;
+                break;
+            }
+        }
+        let e0 = (q0.read(&k, c0, 0.5, None).unwrap() - exact).abs() / 0.05;
+        let e100 = (q100.read(&k, c100, 0.5, None).unwrap() - exact).abs() / 0.05;
+        let ef = (qfirst.read(&k, cf, 0.5, None).unwrap() - exact).abs() / 0.05;
+        assert!(e0 > 4.0, "uncentered error should exceed 4 sd, got {e0}");
+        assert!(e100 <= 0.01, "fixed center=100 error too large: {e100} sd");
+        assert!(ef <= 0.02, "center=first error too large: {ef} sd");
+        assert_eq!(q0.origin(), None);
+        assert_eq!(q100.origin(), None);
+        assert_eq!(qfirst.origin(), Some(xs[0]));
+    }
+
+    #[test]
+    fn first_center_locks_zero_first_value_and_reanchors_after_clear() {
+        let k = kernel(Direction::Backward, 5.0, None);
+        let cf = QuantileCenter::First;
+        let mut q = QSide::default();
+        // Leading NaN does not anchor.
+        q.push(&k, cf, 0.0, f64::NAN);
+        assert_eq!(q.origin(), None);
+        // Positive-weight -0.0 anchors at canonical 0.0 and stays locked.
+        q.push(&k, cf, 1.0, -0.0);
+        assert_eq!(q.origin().map(f64::to_bits), Some(0.0_f64.to_bits()));
+        q.push(&k, cf, 2.0, 50.0);
+        assert_eq!(q.origin(), Some(0.0));
+        // Reset clears the anchor so the next stretch re-anchors.
+        q.clear();
+        assert_eq!(q.origin(), None);
+        q.push(&k, cf, 10.0, 200.0);
+        assert_eq!(q.origin(), Some(200.0));
+        let got = q.read(&k, cf, 0.5, None).unwrap();
+        assert_eq!(got, 200.0);
+    }
+
+    #[test]
+    fn turn_over_and_pop_preserve_exact_bits_with_centered_anchor() {
+        let k = kernel(Direction::Backward, 5.0, Some(100.0));
+        let xs: Vec<f64> = (0..60)
+            .map(|i| 100.0 + 0.05 * ((i as f64 * 1.7).sin()))
+            .collect();
+        let tau: Vec<f64> = (0..xs.len()).map(|i| i as f64 * 0.5).collect();
+        for c in [QuantileCenter::Fixed(100.0), QuantileCenter::First] {
+            let mut a = QSide::default();
+            if matches!(c, QuantileCenter::First) {
+                a.seed_origin(c, xs[0]);
+            }
+            a.turn_over(&k, c, &tau, |i| if i % 7 == 3 { f64::NAN } else { xs[i] });
+            for top in (0..xs.len()).rev() {
+                let rest = xs.len() - top;
+                let mut b = QSide::with_origin(a.origin());
+                b.turn_over(&k, c, &tau[rest - 1..], |i| {
+                    let r = rest - 1 + i;
+                    if r % 7 == 3 { f64::NAN } else { xs[r] }
+                });
+                assert_eq!(a.front.total.to_bits(), b.front.total.to_bits(), "{top}");
+                for p in [0.1, 0.5, 0.9] {
+                    assert_eq!(
+                        a.read(&k, c, p, None).map(f64::to_bits),
+                        b.read(&k, c, p, None).map(f64::to_bits),
+                        "{top} {p}"
+                    );
+                }
+                let r = xs.len() - 1 - top;
+                a.pop(c, top, if r % 7 == 3 { f64::NAN } else { xs[r] });
+            }
+            assert!(a.prev.is_empty() && !a.front.has_weight());
+        }
+    }
+
+    #[test]
+    fn has_shape_rejects_corrupted_origin_state() {
+        let k = kernel(Direction::Backward, 5.0, None);
+        let cf = QuantileCenter::First;
+        let c100 = QuantileCenter::Fixed(100.0);
+        let mut q = QSide::default();
+        q.push(&k, cf, 0.0, 100.0);
+        q.push(&k, cf, 1.0, 100.05);
+        assert!(q.has_shape(cf, std::iter::empty()));
+        // Origin populated under Fixed center is rejected.
+        assert!(!q.has_shape(c100, std::iter::empty()));
+        // Missing origin with weight under First center is rejected.
+        let mut missing = q.clone();
+        missing.origin = None;
+        assert!(!missing.has_shape(cf, std::iter::empty()));
+        // Non-finite origin is rejected.
+        for bad_origin in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            let mut bad = q.clone();
+            bad.origin = Some(bad_origin);
+            assert!(!bad.has_shape(cf, std::iter::empty()));
+        }
+        // Seeded empty QSide (forward open row) is valid under First, invalid under Fixed.
+        let mut open_only = QSide::default();
+        open_only.seed_origin(cf, 100.0);
+        assert!(open_only.has_shape(cf, std::iter::empty()));
+        assert!(!open_only.has_shape(c100, std::iter::empty()));
     }
 }

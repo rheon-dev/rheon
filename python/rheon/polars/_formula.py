@@ -846,6 +846,10 @@ def _ties(who: str, ties: Any, params: dict[str, Any]) -> None:
         params["ties"] = "prefix"
 
 
+#: Sentinel for omitted optional keyword parameters in :func:`operator`.
+_UNSET: Any = object()
+
+
 def operator(
     name: str,
     input: Any,
@@ -859,6 +863,7 @@ def operator(
     bias: Any = None,
     adjust: Any = None,
     quantile: Any = None,
+    center: Any = _UNSET,
     weight: Any = None,
     since: Any = None,
     max_state_bytes: Any = None,
@@ -1019,7 +1024,36 @@ def operator(
                 f"Set quantile to a number above 0 and below 1, such as 0.5 for the median."
             )
         params["quantile"] = float(quantile)
+        if center is not _UNSET:
+            if isinstance(center, str):
+                if center != "first":
+                    raise ValueError(
+                        f'{who}: center must be a finite number or "first", but it is '
+                        f"{center!r}. Set center to 0.0, a finite number near the series "
+                        f'level, or "first".'
+                    )
+                params["center"] = "first"
+            elif isinstance(center, bool) or not isinstance(center, numbers.Real):
+                raise TypeError(
+                    f'{who}: center must be a finite number or "first", but it is of type '
+                    f"{type(center).__name__}. Set center to 0.0, a finite number near the "
+                    f'series level, or "first".'
+                )
+            else:
+                c = float(center)
+                if not math.isfinite(c):
+                    raise ValueError(
+                        f'{who}: center must be finite or "first", but it is {center!r}. '
+                        f"Set center to 0.0, a finite number near the series level, or "
+                        f'"first".'
+                    )
+                if c != 0.0:
+                    params["center"] = c
     elif name in EXACT_QUANTILES:
+        if center is not _UNSET:
+            raise TypeError(
+                f"{who}: center is given, but only ewm_quantile takes it. Leave out center."
+            )
         wrong = isinstance(quantile, bool) or not isinstance(quantile, numbers.Real)
         if wrong or not 0.0 <= float(quantile) <= 1.0:
             msg = (
@@ -1040,6 +1074,10 @@ def operator(
         raise TypeError(
             f"{who}: quantile is given, but only ewm_quantile and rolling_quantile take it. "
             f"Leave out quantile."
+        )
+    elif center is not _UNSET:
+        raise TypeError(
+            f"{who}: center is given, but only ewm_quantile takes it. Leave out center."
         )
     if name in EXACT_RANKS:
         if method not in ROLLING_RANK_METHODS:

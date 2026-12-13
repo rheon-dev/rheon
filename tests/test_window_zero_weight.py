@@ -167,6 +167,11 @@ def test_all_window_families_ignore_zero_weight_rows(temporal: bool) -> None:
         "sd_l": rp.ops.ewm_std("x", half_life=hl, closed="left"),
         "q_r": rp.ops.ewm_quantile("x", half_life=hl, quantile=0.5),
         "qw_r": rp.ops.ewm_quantile("x", half_life=hl, window_size=win, quantile=0.5),
+        "q_c": rp.ops.ewm_quantile("x", half_life=hl, quantile=0.5, center=10.0),
+        "q_f": rp.ops.ewm_quantile("x", half_life=hl, quantile=0.5, center="first"),
+        "qw_f": rp.ops.ewm_quantile(
+            "x", half_life=hl, window_size=win, quantile=0.5, center="first"
+        ),
         "fwd": rp.ops.ewm_mean("x", half_life=hl, window_size=win, reverse=True),
         # Moments
         "mom": rp.ops.ewm_moments({"x": 3}, half_life=hl, kind="central"),

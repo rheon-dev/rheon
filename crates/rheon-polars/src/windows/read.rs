@@ -85,7 +85,7 @@ pub(super) fn read_backward<const W: bool>(
         // everywhere, so a row exactly a window old lands on the same side
         // every time.
         let far = k.closed.far(Direction::Backward);
-        q.evict::<W>(k, scratch, |_, _, t_off| {
+        q.evict::<W>(k, ops, members, scratch, |_, _, t_off| {
             let age = gap(form, t_off, off).cmp_window(k);
             if far {
                 age == Ordering::Greater
@@ -115,7 +115,8 @@ pub(super) fn read_backward<const W: bool>(
                 f64::NAN
             } else {
                 let p = op.quantile.expect("a quantile has a level (`check_op`)");
-                q.quantile(k, j, p, None).unwrap_or(f64::NAN)
+                q.quantile(k, j, p, op.quantile_center, None)
+                    .unwrap_or(f64::NAN)
             };
             continue;
         }

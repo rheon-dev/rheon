@@ -1011,6 +1011,7 @@ fn plan(config: &WindowsConfig, input: &Schema) -> Result<Plan, Refused> {
                 interpolation: (stat == crate::windows::Stat::ExactQuantile)
                     .then_some(op.order.interpolation),
                 rank_method: (stat == crate::windows::Stat::ExactRank).then_some(op.order.rank),
+                quantile_center: op.quantile_center,
             });
             p.columns.push((key, p.ops.len() - 1));
         }

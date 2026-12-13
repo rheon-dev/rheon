@@ -3445,6 +3445,11 @@ fn kinds() -> Vec<Kind> {
             run: windows_quantile_run,
         },
         Kind {
+            name: "with_windows_quantile_center",
+            first: quantile_center::windows_quantile_center_first,
+            run: quantile_center::windows_quantile_center_run,
+        },
+        Kind {
             name: "with_windows_moments",
             first: windows_moments_first,
             run: windows_moments_run,
@@ -5828,6 +5833,8 @@ mod moments_seeded;
 mod old_horizon;
 #[path = "state_fixtures_extra/pit_seeded.rs"]
 mod pit_seeded;
+#[path = "state_fixtures_extra/quantile_center.rs"]
+mod quantile_center;
 #[path = "state_fixtures_extra/robust_cover.rs"]
 mod robust_cover;
 #[path = "state_fixtures_extra/warmup_kept.rs"]

@@ -543,6 +543,7 @@ impl WinBucket {
             && self.q.is_some() == (def.stat == ProfileStat::Quantile)
             && self.q.as_ref().is_none_or(|q| {
                 q.has_shape(
+                    super::QuantileCenter::default(),
                     if def.window.is_some() {
                         front_x.collect::<Vec<_>>()
                     } else {
@@ -570,7 +571,7 @@ impl WinBucket {
             let r = self.rows.pop_front().expect("a row to leave");
             self.suffix.pop_front();
             if let Some(q) = &mut self.q {
-                q.pop(self.front - 1, r.x);
+                q.pop(super::QuantileCenter::default(), self.front - 1, r.x);
             }
             self.front -= 1;
         }
@@ -583,7 +584,13 @@ impl WinBucket {
         if def.stat == ProfileStat::Quantile {
             let tau: Vec<f64> = self.rows.iter().map(|r| r.tau).collect();
             let q = self.q.as_mut().expect("a quantile's sketch");
-            q.turn_over_weighted(k, &tau, |i| self.rows[i].x, |i| self.rows[i].w);
+            q.turn_over_weighted(
+                k,
+                super::QuantileCenter::default(),
+                &tau,
+                |i| self.rows[i].x,
+                |i| self.rows[i].w,
+            );
         } else {
             self.suffix.clear();
             if let Some(newest) = self.rows.back() {
@@ -606,7 +613,7 @@ impl WinBucket {
     /// A row joins the back stack.
     fn push(&mut self, def: &ProfileDef, k: &KernelDef, r: WRow) {
         if let Some(q) = &mut self.q {
-            q.push_weighted(k, r.tau, r.x, r.w);
+            q.push_weighted(k, super::QuantileCenter::default(), r.tau, r.x, r.w);
         } else {
             let mut b = self.back.at(k, r.tau);
             b.add(r.x, r.w);
@@ -806,7 +813,12 @@ fn read_win(def: &ProfileDef, k: &KernelDef, b: &WinBucket) -> f64 {
             return f64::NAN;
         }
         return q
-            .read(k, def.quantile.expect("a quantile's level"), None)
+            .read(
+                k,
+                super::QuantileCenter::default(),
+                def.quantile.expect("a quantile's level"),
+                None,
+            )
             .unwrap_or(f64::NAN);
     }
     let m = b.moments(k);
@@ -1167,13 +1179,18 @@ fn query_win(def: &ProfileDef, k: &KernelDef, wb: &WinBucket, now: ClockValue) -
     if wb.q.is_some() {
         let mut q = QSide::default();
         for r in wb.rows.iter().skip(leave) {
-            q.push_weighted(k, r.tau, r.x, r.w);
+            q.push_weighted(k, super::QuantileCenter::default(), r.tau, r.x, r.w);
         }
         if !q.holds_weight() {
             return f64::NAN;
         }
         return q
-            .read(k, def.quantile.expect("a quantile's level"), None)
+            .read(
+                k,
+                super::QuantileCenter::default(),
+                def.quantile.expect("a quantile's level"),
+                None,
+            )
             .unwrap_or(f64::NAN);
     }
     let m = if leave < wb.front {
@@ -1665,6 +1682,7 @@ mod tests {
             max_state_bytes: None,
             interpolation: None,
             rank_method: None,
+            quantile_center: super::super::QuantileCenter::default(),
         };
         let filler = ProfileDef {
             harmonics: 1,

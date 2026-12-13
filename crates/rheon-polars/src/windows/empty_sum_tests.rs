@@ -28,6 +28,7 @@ fn sums(direction: Direction, closed: Closed, min_samples: u32, rows: &[(f64, f6
         max_state_bytes: None,
         interpolation: None,
         rank_method: None,
+        quantile_center: QuantileCenter::default(),
     };
     let cfg = ClockCfg {
         gap_cap: 100.0,

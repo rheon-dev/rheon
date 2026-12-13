@@ -1072,6 +1072,7 @@ fn all_kernels() -> (Vec<KernelDef>, Vec<OpDef>) {
                 max_state_bytes: None,
                 interpolation: None,
                 rank_method: None,
+                quantile_center: QuantileCenter::default(),
             });
         }
         // A quantile on every kernel, low and high, so its walk runs up
@@ -1095,6 +1096,7 @@ fn all_kernels() -> (Vec<KernelDef>, Vec<OpDef>) {
                 max_state_bytes: None,
                 interpolation: None,
                 rank_method: None,
+                quantile_center: QuantileCenter::default(),
             });
         }
         // A variance and a standard deviation on every backward kernel,
@@ -1115,6 +1117,7 @@ fn all_kernels() -> (Vec<KernelDef>, Vec<OpDef>) {
                     max_state_bytes: None,
                     interpolation: None,
                     rank_method: None,
+                    quantile_center: QuantileCenter::default(),
                 });
             }
         }
@@ -1183,6 +1186,7 @@ fn all_kernels() -> (Vec<KernelDef>, Vec<OpDef>) {
                 ];
                 ops.push(OpDef {
                     rank_method: Some(methods[ki % 4]),
+                    quantile_center: QuantileCenter::default(),
                     ..extremum(ki, Stat::ExactRank, partial, 1)
                 });
             }
@@ -1245,6 +1249,7 @@ fn extremum(kernel: usize, stat: Stat, partial: Partial, min_samples: u32) -> Op
         max_state_bytes: None,
         interpolation: None,
         rank_method: None,
+        quantile_center: QuantileCenter::default(),
     }
 }
 
@@ -1413,6 +1418,7 @@ fn a_mean_with_no_decay_needs_a_window() {
             max_state_bytes: None,
             interpolation: None,
             rank_method: None,
+            quantile_center: QuantileCenter::default(),
         }],
         ClockCfg::default(),
     )
@@ -1536,6 +1542,7 @@ fn assert_mirror(rows: &[Row], c: ClockCfg, ends: impl Fn(&[Row], usize) -> bool
             max_state_bytes: None,
             interpolation: None,
             rank_method: None,
+            quantile_center: QuantileCenter::default(),
         })
         .collect();
         let fwd = run(std::slice::from_ref(&k), &ops, c, rows, 1).unwrap();
@@ -1657,6 +1664,7 @@ fn one_sum(closed: Closed) -> (Vec<KernelDef>, Vec<OpDef>) {
         max_state_bytes: None,
         interpolation: None,
         rank_method: None,
+        quantile_center: QuantileCenter::default(),
     };
     (vec![k], vec![op])
 }
@@ -1782,6 +1790,7 @@ fn rows_at_one_stamp_share_a_backward_window() {
             max_state_bytes: None,
             interpolation: None,
             rank_method: None,
+            quantile_center: QuantileCenter::default(),
         };
         run(&[k], &[op], c, &rows, 1).unwrap().values[0].clone()
     };
@@ -1839,6 +1848,7 @@ fn the_backward_mean_is_the_recursion() {
         max_state_bytes: None,
         interpolation: None,
         rank_method: None,
+        quantile_center: QuantileCenter::default(),
     };
     let got = run(&[k], &[op], cfg(100.0, None, None), &rows, 1)
         .unwrap()
@@ -1945,6 +1955,7 @@ fn the_variance_on_a_unit_clock_is_polars_adjust_false() {
             max_state_bytes: None,
             interpolation: None,
             rank_method: None,
+            quantile_center: QuantileCenter::default(),
         };
         let got = run(
             &[k],
@@ -2055,6 +2066,7 @@ fn a_variance_at_a_level_decays_with_its_history() {
         max_state_bytes: None,
         interpolation: None,
         rank_method: None,
+        quantile_center: QuantileCenter::default(),
     };
     let v = run(&[k], &[op], cfg(100.0, None, None), &rows, 1)
         .unwrap()
@@ -2096,6 +2108,7 @@ fn a_variance_looks_back_only() {
         max_state_bytes: None,
         interpolation: None,
         rank_method: None,
+        quantile_center: QuantileCenter::default(),
     };
     let err = Windows::new(
         vec![k(Direction::Forward)],
@@ -2159,6 +2172,7 @@ fn a_reset_discards_and_a_cut_follows_partial() {
             max_state_bytes: None,
             interpolation: None,
             rank_method: None,
+            quantile_center: QuantileCenter::default(),
         },
         OpDef {
             kernel: 0,
@@ -2171,6 +2185,7 @@ fn a_reset_discards_and_a_cut_follows_partial() {
             max_state_bytes: None,
             interpolation: None,
             rank_method: None,
+            quantile_center: QuantileCenter::default(),
         },
         OpDef {
             kernel: 0,
@@ -2183,6 +2198,7 @@ fn a_reset_discards_and_a_cut_follows_partial() {
             max_state_bytes: None,
             interpolation: None,
             rank_method: None,
+            quantile_center: QuantileCenter::default(),
         },
     ];
     let mk = |ts: &[f64]| -> Vec<Row> {
@@ -2283,6 +2299,7 @@ fn min_samples_counts_rows_with_a_value() {
         max_state_bytes: None,
         interpolation: None,
         rank_method: None,
+        quantile_center: QuantileCenter::default(),
     };
     let got = run(&[k], &[op], cfg(100.0, None, None), &rows, 1)
         .unwrap()
@@ -2353,6 +2370,7 @@ fn a_step_back_is_refused_and_changes_nothing() {
         max_state_bytes: None,
         interpolation: None,
         rank_method: None,
+        quantile_center: QuantileCenter::default(),
     };
     let mut core = Windows::new(vec![k], vec![op], cfg(10.0, None, None)).unwrap();
     let row = |t: f64| Row {
@@ -2387,6 +2405,7 @@ fn an_edge_is_decided_from_the_two_rows_clocks() {
         max_state_bytes: None,
         interpolation: None,
         rank_method: None,
+        quantile_center: QuantileCenter::default(),
     };
     let same = |got: &[f64], want: &[f64]| {
         got.len() == want.len()
@@ -2495,6 +2514,7 @@ fn with_groups_a_session_is_each_groups() {
         max_state_bytes: None,
         interpolation: None,
         rank_method: None,
+        quantile_center: QuantileCenter::default(),
     };
     let row = |t: f64, g: Option<&str>, s: u64, x: f64| Row {
         group: g.map(str::to_string),
@@ -2558,6 +2578,7 @@ fn a_numeric_window_on_a_temporal_clock_decides_the_same_edges() {
         max_state_bytes: None,
         interpolation: None,
         rank_method: None,
+        quantile_center: QuantileCenter::default(),
     };
     let rows: Vec<Row> = [0, 100, 400, 800]
         .iter()
@@ -2645,6 +2666,7 @@ fn a_silent_groups_reset_after_a_capped_gap_is_a_cut() {
         max_state_bytes: None,
         interpolation: None,
         rank_method: None,
+        quantile_center: QuantileCenter::default(),
     };
     let row = |t: f64, g: Option<&str>, s: u64, x: f64| Row {
         group: g.map(str::to_string),
@@ -2713,6 +2735,7 @@ fn a_kernels_window_ns_must_be_its_window_size() {
         max_state_bytes: None,
         interpolation: None,
         rank_method: None,
+        quantile_center: QuantileCenter::default(),
     };
     let k = KernelDef {
         ties: crate::windows::Ties::Instant,
@@ -2784,6 +2807,7 @@ fn the_core_refuses_what_it_cannot_run_by_name() {
         max_state_bytes: None,
         interpolation: None,
         rank_method: None,
+        quantile_center: QuantileCenter::default(),
     };
     let back = || kernel(Direction::Backward, 1.0, Some(2.0));
     let refused = |kernels: Vec<KernelDef>, ops: Vec<OpDef>| {
@@ -2953,6 +2977,7 @@ fn the_core_counts_its_outputs_and_the_rows_its_windows_hold() {
             max_state_bytes: None,
             interpolation: None,
             rank_method: None,
+            quantile_center: QuantileCenter::default(),
         })
         .collect();
     let mut core = Windows::new(vec![k], ops, cfg(10.0, None, None)).unwrap();
@@ -3071,6 +3096,7 @@ fn long_kernels(window: f64, half_life: f64) -> (Vec<KernelDef>, Vec<OpDef>) {
                     max_state_bytes: None,
                     interpolation: None,
                     rank_method: None,
+                    quantile_center: QuantileCenter::default(),
                 });
             }
         }

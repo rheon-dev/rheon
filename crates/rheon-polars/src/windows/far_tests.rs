@@ -33,6 +33,7 @@ fn op(kernel: usize, stat: Stat) -> OpDef {
         max_state_bytes: None,
         interpolation: None,
         rank_method: None,
+        quantile_center: QuantileCenter::default(),
     }
 }
 

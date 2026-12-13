@@ -1633,7 +1633,7 @@ fn run_forward_one_narrow(
         } {
             let t = waiting[closed];
             closed += 1;
-            q.evict::<false>(k, scratch_sum, |_, _, j_off| {
+            q.evict::<false>(k, &[], &[], scratch_sum, |_, _, j_off| {
                 let ahead = gap(form, t.off, j_off).cmp_zero();
                 if near_in {
                     ahead == Ordering::Less
@@ -1776,7 +1776,7 @@ fn run_group_queue_one_narrow(
             } else {
                 (bufs.tau[r - 1], bufs.off[r - 1])
             };
-            q.evict::<false>(k, p.scratch_sum, |_, _, t_off| {
+            q.evict::<false>(k, &[], &[], p.scratch_sum, |_, _, t_off| {
                 let age = gap(form, t_off, poff).cmp_window(k);
                 if far {
                     age == Ordering::Greater
@@ -2027,6 +2027,8 @@ fn run_group_queue<const W: bool>(
         }
         q.push::<W>(
             k,
+            p.ops,
+            m,
             seq,
             tau,
             off,
