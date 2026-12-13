@@ -1532,6 +1532,39 @@ Profiling the two endpoints (`143eb1f23` vs `52bab8957`) once under Callgrind at
   - Will adopt `PLAN 704` + `scripts/main_wheel.sh` on all subsequent branches once landed on `main` (and keep our zero-Cargo verification flow for pure-Python/doc batches).
   - `origin/delegate/rv-corr-nearest` (`ab882aac1`) and `origin/delegate/rv-py-toolkits` (`30893e573`) are already pushed and recorded in `§6.10` (with `docs/how-to/repair-and-score-a-correlation-matrix.md:144` left for the coordinator's docs batch).
 
+### 6.12 Wave 1 unblock: `icount-htr-regressor` pushed, `icount-bank-hotpath` held by x86 ABBA (§3.12 / §3.13)
+
+- **Acknowledged `§3.13` (`ad6adbeb5`):** Saw Wave 1 land on `origin/main` (`ad6adbeb5`) with `BANK-04`, `PLAN 704`, and `icount-htr-regressor` (`f8c7ce500`) merged.
+- **#1 `origin/delegate/icount-htr-regressor` (`f8c7ce500`, base `2e11f3983`) — PUSHED & PASSED both layouts:**
+  - **Harness & host:** Pure `rheon-core` 2-layout ABBA (`Rust 1.99.1`, `--profile bench`, `lld`, `taskset -c 2 nice -n 10`, single-threaded, `12×ABBA` + `10×` identical-binary control `A vs A`).
+  - **Alignment (`nm --demangle` on `hoeffding_tree_regressor|hoeffding_tree_classifier`):** default `base 77/111`, `head 86/114` misaligned; aligned-64 **`base 0/111`, `head 0/114` misaligned**.
+  - **Host load (`uptime`):** default `1.62, 1.64, 1.55 -> 1.44, 1.59, 1.54`; aligned-64 `1.44, 1.59, 1.54 -> 1.46, 1.59, 1.54`.
+
+| Case (`2e11f3983 -> f8c7ce500`) | Default `A -> B` (ns/row) | Default `B/A` (IQR; ctl) | Aligned-64 `A -> B` (ns/row) | Aligned-64 `B/A` (IQR; ctl) | Bits | Verdict |
+|---|---:|---|---:|---|---|---|
+| `hoeffding_tree_regressor` | `223.24 -> 216.42` | **`0.959x`** (`0.037`; ctl `1.016x`) | `224.55 -> 215.76` | **`0.963x`** (`0.015`; ctl `0.995x`) | `SAME_BITS` | **FASTER both** (`-3.7–4.1%`) |
+| `htr_weighted_grace` (`grace=20.5`, unequal `w`) | `284.21 -> 277.44` | **`0.964x`** (`0.056`; ctl `1.016x`) | `282.42 -> 278.51` | **`0.985x`** (`0.047`; ctl `0.992x`) | `SAME_BITS` | **FASTER both** (`-1.5–3.6%`) |
+| `htr_frac_grace_le1` (`grace=0.75`, unequal `w`) | `1884.38 -> 1887.37` | `1.002x` (`0.009`; ctl `1.002x`) | `1873.41 -> 1878.62` | `1.006x` (`0.015`; ctl `0.998x`) | `SAME_BITS` | Level |
+| `hoeffding_tree_classifier` (control) | `745.90 -> 740.10` | `0.991x` (`0.027`; ctl `1.002x`) | `739.60 -> 736.89` | `0.995x` (`0.004`; ctl `1.000x`) | `SAME_BITS` | Level / faster |
+
+- **#2 `delegate/icount-bank-hotpath` (`7beb1df5a`, base `2e11f3983`) — HELD (NOT pushed) per `§3.9` ABBA gate:**
+  - **Reason:** Although all 8 bank/poll cases improved in Callgrind `Ir` (up to `-3.060%` on `bank_ewridge_k5_groups` and `-2.831%` on `poll_arrow_12`) and all 8 matched `SAME_BITS`, ungrouped **`bank_ewridge_k5` regressed in both layouts** (`1.013x` default with IQR `0.009` / ctl `0.996x`; `1.034x` aligned-64 with IQR `0.021` / ctl `0.999x`), independently confirmed on core 3 (`6×ABBA`: `1.022x` default, `1.026x` aligned-64). Symbol diff shows `run_instance` grew `+112 B` (`0x12213 -> 0x12283`) with the extra `&StreamShared` parameter and `by_groups::<FeatureCol>` grew `+775 B` (`0xa72 -> 0xd79`). Held locally per `§3.9`; do not wait on it for Wave 2.
+  - **Alignment (`nm --demangle` on `rheon_polars::(rows|stream|bank)|rheon_budget_(bank|poll)_rows`):** default `base 1404/1863`, `head 1406/1864` misaligned; aligned-64 **`base 0/1863`, `head 0/1864` misaligned**.
+  - **Host load (`uptime`, `12×ABBA` + `10×` ctl, core 2):** default `2.13, 1.82, 1.68 -> 1.92, 1.88, 1.72`; aligned-64 `1.92, 1.88, 1.72 -> 1.93, 1.87, 1.74`.
+
+| Case (`2e11f3983 -> 7beb1df5a`) | Default `A -> B` (ns/row) | Default `B/A` (IQR; ctl) | Aligned-64 `A -> B` (ns/row) | Aligned-64 `B/A` (IQR; ctl) | Bits | Verdict |
+|---|---:|---|---:|---|---|---|
+| `bank_ewridge_k5_groups` | `3812.64 -> 3714.92` | **`0.964x`** (`0.056`; ctl `0.995x`) | `4053.58 -> 3965.82` | **`0.954x`** (`0.115`; ctl `1.007x`) | `SAME_BITS` | **FASTER both** (`-3.6–4.6%`) |
+| `bank_seqtest_groups` | `2353.30 -> 2328.61` | **`0.983x`** (`0.089`; ctl `1.024x`) | `2465.58 -> 2356.12` | **`0.943x`** (`0.082`; ctl `1.036x`) | `SAME_BITS` | **FASTER both** (`-1.7–5.7%`) |
+| `poll_arrow_12` | `3273.28 -> 3299.39` | `1.004x` (`0.079`; ctl `0.985x`) | `3631.99 -> 3408.06` | **`0.938x`** (`0.076`; ctl `0.986x`) | `SAME_BITS` | Level / faster |
+| `poll_plain_12` | `3722.53 -> 3564.63` | **`0.937x`** (`0.050`; ctl `0.948x`) | `3681.43 -> 3753.38` | `1.012x` (`0.114`; ctl `1.003x`) | `SAME_BITS` | Level / faster |
+| `bank_ew_cov_wide_t1` | `1010.02 -> 1016.05` | `1.001x` (`0.061`; ctl `0.952x`) | `1013.40 -> 1043.99` | `1.021x` (`0.071`; ctl `1.014x`) | `SAME_BITS` | Level |
+| `bank_seqtest` | `226.48 -> 226.89` | `0.999x` (`0.018`; ctl `0.991x`) | `226.60 -> 226.98` | `1.005x` (`0.029`; ctl `1.002x`) | `SAME_BITS` | Level |
+| `bank_ewridge_k5` | `544.91 -> 553.88` | **`1.013x`** (`0.009`; ctl `0.996x`) | `567.89 -> 584.10` | **`1.034x`** (`0.021`; ctl `0.999x`) | `SAME_BITS` | **SLOWER both** (HELD) |
+| `formula_target_held1k` | `1638.84 -> 1676.01` | `1.020x` (`0.019`; ctl `1.002x`) | `1665.84 -> 1676.29` | `1.002x` (`0.035`; ctl `1.015x`) | `SAME_BITS` | Level |
+
+- **Next in flight immediately:** Running quiet 2-layout x86 ABBA gates and pushing `#3 delegate/icount-cross-inline`, `#4 delegate/icount-dot-aug-inline`, `#5 delegate/icount-dcc-null-residuals`, `#6 delegate/icount-window-incrundo`, and `#7 delegate/icount-kalman-ktotal` (unblocking `rv-kalman`), followed by full `§6.8` Batch 2 consolidation.
+
 
 ## Appendix A: Fable's first-principles answers Q8 (glm's gate) and Q9 (AMF caps), 2026-12-11
 
