@@ -1988,3 +1988,33 @@ and every `sgd*` spec to the bit.
 `crates/rheon-polars/tests/state_fixtures_extra/ftrl_sgd_defaults.rs`
 (`kept_bytes`, `kept_ftrl`, `WITHIN`, `tier_a`, `new_after_load`), and
 `tests/test_released_state.py` (`FTRL_AGED`, `DECLARED`) hold it.
+
+A seventy-first, the user's (granted 2026-12-12, as above; review 2026-12-11,
+BRK-01; branch `rv-breaks`). `cusum_sq` (`emit_breaks`) maps the
+exponentially weighted sum of squared studentized residuals `Z2 / S1` onto
+a standard normal through the chi-square probability integral transform
+`Phi^-1(G_{K'}(K' Z2 / S1))` at Satterthwaite degrees of freedom
+`K' = 2 S1^2 / (r f (beta* - 1) S2)` (and through Student's t at `nu`
+under a declared horizon) instead of the linear standardization
+`(Z2 - S1) / sqrt(r f (beta* - 1) S2)`. A change of definition (tier (c))
+with no state layout change and no schema bump (schema stays 74): every
+breaks slot already holds `S1`, `S2`, `Z2`, `beta*`, and the horizon
+factor `f` and `nu`, and reads the new transform from them on load. Only
+`cusum_sq_*` moves; every other column, every null mask, and every core
+fixture (`rheon-core`'s 60 `state_fixtures` tests) stay to the bit.
+Measured on macOS arm64 against the base build (`7b2b788ac`): the three
+current schema-74 bank fixtures with `emit_breaks` moved only in
+`cusum_sq_y` (`bank_diagnosed`: `diagnosed.cusum_sq_y` by up to 0.0983
+absolute / 0.0968 of `1 + |v|`, `quantiled.cusum_sq_y` by up to 0.1073 /
+0.1036; `bank_horizon_span`: `hs_num.cusum_sq_y` and `hs_ts.cusum_sq_y` by
+up to 0.1297 / 0.1094, `hs_span.cusum_sq_y` by up to 0.1516 / 0.1369;
+`bank_breaks_factor`: `qs_clock.cusum_sq_y` by up to 0.1262 / 0.1077) and
+in their saved state's last-row `cusum_sq_y` and checksum (15 to 29
+bytes); those three schema-74 fixtures regenerated. The kept files
+(`v61/` to `v73/`) with `emit_breaks` (`bank_diagnosed` and
+`bank_horizon_span`) already allow `cusum_*` under `factor_restarted` and
+`pit_seeded`, and every released state from 1.0.0 to 2.1.0 with
+`emit_breaks` is already in `tests/test_released_state.py`'s `PIT_SEEDED`
+(`PIT_MOVED` matches `"cusum_"`), so no new kept-file or released-state
+relaxation is added and all 47 bank `state_fixtures` tests and all 60
+`test_released_state.py` tests pass.

@@ -2959,10 +2959,12 @@ pub struct Spec {
     /// [`rheon_core::Breaks`]'s and [`rheon_core::TwinFit`]'s): the row's
     /// predictive studentized residual `resid / (sigma · error_inflation)`
     /// -- 1 in place of the inflation on a model without one -- the
-    /// standardized CUSUM and CUSUM of squares of those before it at
-    /// `breaks_half_life` (each over its null: the CUSUM of squares by the
-    /// shrunk kurtosis of `z` less one, `β* − 1`, a windowed one by its
-    /// null's share; tasks 232 (4) and 596), run once the CUSUM the path of Brown, Durbin and Evans (1975)
+    /// standardized CUSUM and chi-square normal-score CUSUM of squares of
+    /// those before it at `breaks_half_life` (each over its null: the CUSUM
+    /// of squares via `Φ⁻¹(G_{K'}(K' · Z2 / S1))` with `K' = 2 S1² / (r₂ ·
+    /// (β* − 1) · S2)` using the shrunk kurtosis less one, `β* − 1`, and a
+    /// windowed one by its null's share; tasks 232 (4) and 596), run once the
+    /// CUSUM the path of Brown, Durbin and Evans (1975)
     /// and with a memory moving sums, and the Wald distance between
     /// two least-squares fits of the target, one at that memory and one at
     /// four times it, null run once, from `2k` learned rows on for `k`

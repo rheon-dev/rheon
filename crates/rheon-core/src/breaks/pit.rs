@@ -1,7 +1,8 @@
-//! The two small-sample pieces of [`super::Breaks`]: the studentized
-//! residual's transform to a standard normal, and the fourth moment the
-//! CUSUM of squares' null reads, shrunk to the Gaussian's while it cannot be
-//! told from it.
+//! The small-sample pieces of [`super::Breaks`]: the studentized residual's
+//! transform to a standard normal, the CUSUM of squares' chi-square
+//! probability integral transform to a standard normal, and the fourth moment
+//! the CUSUM of squares' null reads, shrunk to the Gaussian's while it cannot
+//! be told from it.
 //!
 //! **The transform.** Under a constant relationship a recursive residual
 //! `v` is `N(0, σ²)`, and its spread `s² = Σ ω v² / Σ ω` over the rows
@@ -65,12 +66,16 @@
 //! 0 on the kurtosis' account. `K` is the slow sums' Kish size, read from
 //! the sums' own weights ([`slow_kish`]).
 //!
-//! **Math library.** The transform calls [`crate::special`]'s Student's `t`
-//! tail and normal quantile, special functions with no platform counterpart,
-//! which call the pure-Rust `libm` crate: the `z` the sums hold is the same
-//! bits on every platform.
+//! **Math library.** The transforms call [`crate::special`]'s Student's `t`
+//! tail, regularized incomplete gamma, and normal quantile, special functions
+//! with no platform counterpart, which call the pure-Rust `libm` crate: the
+//! `z` the sums hold and the `cusum_sq` read from them are the same bits on
+//! every platform.
 
-use crate::special::{beta_inc_pair, betainc, ln_student_t_sf, ndtri, ndtri_ln, student_t_sf};
+use crate::special::{
+    beta_inc_pair, betainc, gamma_pq, ln_gamma_p, ln_gamma_q, ln_student_t_sf, log1pmx, ndtri,
+    ndtri_ln, student_t_sf, temme_eval,
+};
 
 /// `Φ⁻¹(F_ν(x))`: Student's `t` at `x` with `ν` degrees of freedom, as a
 /// standard normal (module docs). `±∞` at `±∞`, 0 at 0; NaN for a NaN `x`
@@ -130,6 +135,151 @@ pub fn t_as_normal(x: f64, nu: f64) -> f64 {
         -ndtri_ln(ln_student_t_sf(ax, nu))
     };
     if x < 0.0 { -z } else { z }
+}
+
+/// Shape `a = df / 2` from which [`chi2_ratio_as_normal`] reads Temme's
+/// uniform expansion inside `|η| ≤ 0.3`: at `a = 200` (`df = 400`), four
+/// terms in `1 / a` hold `Φ⁻¹(P(a, y))` within `4·10⁻¹⁴` relative of 60-digit
+/// mpmath in O(1) time, and within `7·10⁻¹⁶` from `a = 500`.
+const TEMME_A: f64 = 200.0;
+const TEMME_ETA: f64 = 0.3;
+const LN_SQRT_2PI: f64 = 0.918_938_533_204_672_7;
+
+/// `Φ⁻¹(G_df(x))`: chi-square at `x ≥ 0` with `df > 0` degrees of freedom, as
+/// a standard normal. `−∞` at `x = 0`, `+∞` at `x = +∞`, NaN outside the
+/// domain.
+pub fn chi2_as_normal(x: f64, df: f64) -> f64 {
+    if x.is_nan() || df.is_nan() || df <= 0.0 || x < 0.0 {
+        return f64::NAN;
+    }
+    if x == 0.0 {
+        return f64::NEG_INFINITY;
+    }
+    if x.is_infinite() {
+        return if df.is_infinite() {
+            f64::NAN
+        } else {
+            f64::INFINITY
+        };
+    }
+    if df.is_infinite() {
+        return f64::NEG_INFINITY;
+    }
+    chi2_ratio_as_normal(x / df, (x - df) / df, df)
+}
+
+/// `Φ⁻¹(G_df(df · ratio))` given both `ratio = x / df` (exact near 0 and away
+/// from 1) and `s = ratio − 1` (exact near 1 when formed as `(Z2 − S1) / S1`
+/// by Sterbenz's lemma, avoiding cancellation at large `df`).
+///
+/// The smaller tail (`P(a, y)` or `Q(a, y)`, `a = df / 2`, `y = a · ratio`) is
+/// always evaluated directly so neither end loses digits to `1 − p`, and in
+/// logs ([`ln_gamma_p`], [`ln_gamma_q`], [`ndtri_ln`]) whenever the tail drops
+/// below `f64::MIN_POSITIVE`, so finite positive `ratio` and finite `df > 0`
+/// never produce spurious `±∞` or `NaN`.
+pub(crate) fn chi2_ratio_as_normal(ratio: f64, s: f64, df: f64) -> f64 {
+    if ratio.is_nan() || s.is_nan() || df.is_nan() || df <= 0.0 || ratio < 0.0 {
+        return f64::NAN;
+    }
+    if ratio == 0.0 {
+        return f64::NEG_INFINITY;
+    }
+    if ratio.is_infinite() {
+        return if df.is_infinite() {
+            f64::NAN
+        } else {
+            f64::INFINITY
+        };
+    }
+    if df.is_infinite() {
+        return if s == 0.0 {
+            0.0
+        } else if s > 0.0 {
+            f64::INFINITY
+        } else {
+            f64::NEG_INFINITY
+        };
+    }
+    let a = 0.5 * df;
+    if a >= TEMME_A {
+        let phi = if s.abs() < 0.5 {
+            -log1pmx(s)
+        } else {
+            (ratio - 1.0) - libm::log(ratio)
+        };
+        let eta = libm::copysign(libm::sqrt(2.0 * phi), s);
+        if eta.abs() <= TEMME_ETA {
+            let tsum = temme_eval(a, eta);
+            let y = a * phi;
+            if y < 685.0 {
+                let r = libm::exp(-y) / libm::sqrt(2.0 * std::f64::consts::PI * a) * tsum;
+                let half = 0.5 * libm::erfc(libm::sqrt(y));
+                return if s < 0.0 {
+                    ndtri(half - r)
+                } else {
+                    -ndtri(half + r)
+                };
+            }
+            let w = libm::sqrt(2.0 * y);
+            if y >= 1e12 || !w.is_finite() {
+                // Far in Temme's tail (`w = √a |η| ≥ 1.4e6`):
+                // `ln(tail) = −w²/2 − ln w − ln √(2π) + ln(1 + η · R_a(η)) + O(1/w²)`,
+                // so `|z| = w − ln(1 + η · R_a(η)) / w` to `O(1/w³) < 1e-18`.
+                let w = if w.is_finite() {
+                    w
+                } else {
+                    libm::sqrt(a) * eta.abs()
+                };
+                let z_abs = w - libm::log1p(eta * tsum) / w;
+                return libm::copysign(z_abs, s);
+            }
+            let inv_w2 = 1.0 / (2.0 * y);
+            let mills = (1.0
+                + inv_w2
+                    * (-1.0
+                        + inv_w2 * (3.0 + inv_w2 * (-15.0 + inv_w2 * (105.0 - 945.0 * inv_w2)))))
+                / w;
+            let corr = tsum / libm::sqrt(a);
+            return if s < 0.0 {
+                let lp = -y - LN_SQRT_2PI + libm::log(mills - corr);
+                ndtri_ln(lp)
+            } else {
+                let lq = -y - LN_SQRT_2PI + libm::log(mills + corr);
+                -ndtri_ln(lq)
+            };
+        }
+        // Outside Temme's `|η| ≤ 0.3` with `a ≥ 200`: when `a φ > 700` the
+        // tail is below `f64::MIN_POSITIVE`, so go straight to the log-tail
+        // without running `gamma_pq`'s series/fraction twice.
+        if a * phi > 700.0 {
+            let y = a * ratio;
+            if !y.is_finite() {
+                return libm::copysign(libm::sqrt(2.0 * a) * libm::sqrt(phi), s);
+            }
+            return if ratio < 1.0 {
+                ndtri_ln(ln_gamma_p(a, y))
+            } else {
+                -ndtri_ln(ln_gamma_q(a, y))
+            };
+        }
+    }
+    let y = a * ratio;
+    if !y.is_finite() {
+        let phi = (ratio - 1.0) - libm::log(ratio);
+        return libm::sqrt(2.0 * a) * libm::sqrt(phi);
+    }
+    let (p, q) = gamma_pq(a, y);
+    if p <= 0.5 {
+        if p >= f64::MIN_POSITIVE {
+            ndtri(p)
+        } else {
+            ndtri_ln(ln_gamma_p(a, y))
+        }
+    } else if q >= f64::MIN_POSITIVE {
+        -ndtri(q)
+    } else {
+        -ndtri_ln(ln_gamma_q(a, y))
+    }
 }
 
 /// `β* − 1`, the variance of `z² − 1` the CUSUM of squares reads, from the

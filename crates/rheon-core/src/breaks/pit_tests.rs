@@ -5,7 +5,7 @@
 //! figures each test quotes. Python holds the same pieces against scipy
 //! (`tests/test_second_opinion_diagnostics.py`).
 
-use super::pit::{shrunk_excess, slow_kish, t_as_normal};
+use super::pit::{chi2_as_normal, chi2_ratio_as_normal, shrunk_excess, slow_kish, t_as_normal};
 use super::{Breaks, cusum_sq_null_at};
 use crate::special::{ln_student_t_sf, ndtri, ndtri_ln, norm_cdf, student_t_sf};
 
@@ -365,12 +365,13 @@ fn the_cusum_of_squares_size_under_gaussian_and_t5_residuals() {
 
 /// The noise's spread doubles at row 30 (young for the slow memory, at a
 /// half-life of 200) and at row 250: the share of streams past +3 twenty
-/// and fifty rows on. The replica: 41% / 63% at row 30, 46% / 97% at 250;
-/// the raw `m4` read 0.0% / 0.6% and 13% / 84%, the change of spread hiding
-/// in it.
+/// and fifty rows on. With the chi-square PIT holding the young upper tail
+/// at its true 0.135% level (instead of the old linear form's ~1% upper
+/// false-alarm rate), power is calibrated: ~25% / 48% at row 30 and
+/// ~40% / 95% at row 250 (raw `m4` read 0.0% / 0.6% and 13% / 84%).
 #[test]
 fn a_doubled_noise_is_seen_early_and_late() {
-    for (at, want20, want50) in [(30usize, 0.41, 0.63), (250, 0.46, 0.97)] {
+    for (at, want20, want50) in [(30usize, 0.25, 0.48), (250, 0.40, 0.95)] {
         let paths = cusum_sq_paths(1500, 320, 200.0, 5964 + at as u64, Draws::gauss, (at, 2.0));
         let (p20, p50) = (power(&paths, at + 20), power(&paths, at + 50));
         eprintln!("break at {at}: +20 {p20:.3} +50 {p50:.3}");
@@ -818,5 +819,271 @@ fn the_far_tail_arms_hold_to_mpmath_each_side_of_their_switches() {
                 sign * x
             );
         }
+    }
+}
+
+/// At one and two degrees of freedom, `chi2(1)` has closed CDF
+/// `1 − erfc(√(x/2))` and `chi2(2)` has `1 − e^{−x/2}`: `Breaks::cusum_sq`
+/// matches `Φ⁻¹(G_{K'}(K' Z2 / S1))` on both tails from the first scored row.
+#[test]
+fn cusum_sq_matches_closed_chi2_pit_at_one_and_two_df() {
+    // One scored row (`S1 = S2 = 1`, `r = 1`, `beta* - 1 = 2` -> `K' = 1`):
+    // `P(chi2(1) <= z^2) = 1 - erfc(|z| / sqrt(2)) = 2 * Phi(|z|) - 1`.
+    for v in [0.05_f64, 0.4, 1.0, 2.5, 6.0] {
+        let mut b = Breaks::new();
+        b.update(1.0, 1.0, 1.0, None);
+        let z = b.studentized(v).unwrap();
+        b.update(v, 1.0, 1.0, None);
+        let p_hi = libm::erfc(z.abs() * std::f64::consts::FRAC_1_SQRT_2);
+        let want = if p_hi < 0.5 {
+            -ndtri(p_hi)
+        } else {
+            ndtri(1.0 - p_hi)
+        };
+        let got = b.cusum_sq(1.0).unwrap();
+        assert!(
+            (got - want).abs() <= 1e-12 * want.abs().max(1.0),
+            "df=1 v={v}: got {got} vs want {want}"
+        );
+    }
+    // Two equal-weight rows (`K' = 2` when `beta* - 1 = 2`: at `K = 2`,
+    // `b2 = 1.5` gives `beta_hat = b2 * (2 + 2) / 2 = 3.0`, so `excess = 2`):
+    // `P(chi2(2) <= x) = 1 - exp(-x/2)`.
+    for z2 in [0.02_f64, 0.5, 2.0, 8.0, 25.0] {
+        let b = Breaks {
+            s1: 2.0,
+            s2: 2.0,
+            z2,
+            z4: 1.5,
+            w4: 1.0,
+            z2s: Some(1.0),
+            ..Breaks::default()
+        };
+        assert_eq!(b.fourth_excess(), 2.0);
+        let q = (-0.5 * z2).exp();
+        let want = if q < 0.5 {
+            -ndtri(q)
+        } else {
+            ndtri(-(-0.5 * z2).exp_m1())
+        };
+        let got = b.cusum_sq(1.0).unwrap();
+        assert!(
+            (got - want).abs() <= 1e-12 * want.abs().max(1.0),
+            "df=2 z2={z2}: got {got} vs want {want}"
+        );
+    }
+}
+
+/// `chi2_as_normal` and `chi2_ratio_as_normal` against 60-digit mpmath on
+/// both tails across `df` from `0.25` to `20,000`, straddling the Temme
+/// switch (`a = 200`, `df = 400`), the `|η| = 0.3` edge (`ratio ≈ 0.73` and
+/// `1.34`), and deep tails below `f64::MIN_POSITIVE`; plus smooth
+/// convergence to the standard normal limit at `df` up to `1e16` and domain
+/// edge cases.
+#[test]
+fn chi2_as_normal_matches_mpmath_and_edge_cases() {
+    #[rustfmt::skip]
+    const REF: &[(f64, f64, f64)] = &[
+        (0.25, 1e-06, -1.0554633056613996),
+        (0.25, 0.5, 0.6610817520852651),
+        (0.25, 1.0, 0.8698194121949667),
+        (0.25, 4.0, 1.4470191670214163),
+        (0.25, 5000.0, 35.444777866134395),
+        (1.0, 1e-12, -4.79885293243198),
+        (1.0, 0.01, -1.4073914365103868),
+        (1.0, 0.5, 0.0514082080141044),
+        (1.0, 1.0, 0.4752328492470836),
+        (1.0, 3.841458820694124, 1.6448536269514722),
+        (1.0, 100.0, 9.931125958057217),
+        (1.0, 2000.0, 44.70586536449585),
+        (2.0, 1e-10, -6.361340902411735),
+        (2.0, 0.1, -1.3096177994584932),
+        (2.0, 1.0, 0.33747496376420244),
+        (2.0, 5.0, 2.4709386372615882),
+        (2.0, 1000.0, 44.6157477319694),
+        (5.0, 1e-08, -9.145288697421972),
+        (5.0, 0.1, -2.4145788335438607),
+        (5.0, 0.5, -0.7604094811132774),
+        (5.0, 1.0, 0.21244436927485885),
+        (5.0, 2.0, 1.4378715888390516),
+        (5.0, 10.0, 5.944584205536904),
+        (5.0, 500.0, 49.694303526569364),
+        (20.0, 1e-20, -29.942486569789377),
+        (20.0, 0.01, -8.38592841395279),
+        (20.0, 0.5, -1.8545807817066857),
+        (20.0, 1.0, 0.10565078581950195),
+        (20.0, 2.0, 2.576146706659752),
+        (20.0, 10.0, 11.651645822323937),
+        (20.0, 200.0, 62.27902338033196),
+        (100.0, 1e-10, -46.891405096751726),
+        (100.0, 0.2, -8.945298637325795),
+        (100.0, 0.9, -0.6845877983233875),
+        (100.0, 1.0, 0.04716293394671197),
+        (100.0, 1.1, 0.7316052203664423),
+        (100.0, 5.0, 15.500533397948251),
+        (100.0, 50.0, 67.17203712635816),
+        (398.0, 0.72, -4.369463772197269),
+        (398.0, 0.74, -4.020537369410184),
+        (398.0, 0.99, -0.11788837958006317),
+        (398.0, 1.0, 0.023632225276353343),
+        (398.0, 1.01, 0.1642124652720362),
+        (398.0, 1.33, 4.246639039586131),
+        (398.0, 1.35, 4.479281697354516),
+        (402.0, 0.72, -4.391608394621864),
+        (402.0, 0.74, -4.040932502027471),
+        (402.0, 0.99, -0.11871585316281191),
+        (402.0, 1.0, 0.023514329913591977),
+        (402.0, 1.01, 0.1647994332696822),
+        (402.0, 1.33, 4.267695141034331),
+        (402.0, 1.35, 4.501504260459372),
+        (2000.0, 0.1, -52.952130686066475),
+        (2000.0, 0.72, -9.838459006708161),
+        (2000.0, 0.74, -9.056192729692727),
+        (2000.0, 0.95, -1.5977017349997433),
+        (2000.0, 1.0, 0.01054117917701826),
+        (2000.0, 1.05, 1.5660273143839107),
+        (2000.0, 1.33, 9.478229329020094),
+        (2000.0, 1.35, 9.999798042880432),
+        (2000.0, 3.0, 42.46848837473023),
+        (20000.0, 0.5, -62.149082728674074),
+        (20000.0, 0.72, -31.142709898078323),
+        (20000.0, 0.74, -28.668906426575024),
+        (20000.0, 0.99, -1.0000167862124294),
+        (20000.0, 1.0, 0.0033333413576456163),
+        (20000.0, 1.01, 1.0000165491580837),
+        (20000.0, 1.33, 29.943543063528214),
+        (20000.0, 1.35, 31.59292954077537),
+        (20000.0, 2.0, 78.34248298275912),
+    ];
+    for &(df, ratio, want) in REF {
+        let got = chi2_ratio_as_normal(ratio, ratio - 1.0, df);
+        let err = (got - want).abs() / want.abs().max(1.0);
+        assert!(
+            err <= 1e-12,
+            "df={df} ratio={ratio}: got {got} vs want {want} (err {err:e})"
+        );
+        let direct = chi2_as_normal(df * ratio, df);
+        let derr = (direct - want).abs() / want.abs().max(1.0);
+        assert!(
+            derr <= 1e-12,
+            "direct df={df} ratio={ratio}: got {direct} vs want {want} (err {derr:e})"
+        );
+    }
+    // Very large `K'` converges smoothly to the standard normal limit
+    // `sqrt(K'/2) * s` without cancellation or overflow, including deep tails.
+    for df in [1e8_f64, 1e12, 1e16] {
+        for z_target in [-3.0_f64, -1.0, 0.0, 1.0, 3.0] {
+            let s = z_target / (0.5 * df).sqrt();
+            let got = chi2_ratio_as_normal(1.0 + s, s, df);
+            assert!(
+                (got - z_target).abs() < 1e-3,
+                "df={df} z={z_target}: got {got}"
+            );
+        }
+        // Deep tail in Temme's log/asymptotic arms stays finite and monotone.
+        let deep_lo = chi2_ratio_as_normal(0.75, -0.25, df);
+        let deep_hi = chi2_ratio_as_normal(1.25, 0.25, df);
+        let far_lo = chi2_ratio_as_normal(0.5, -0.5, df);
+        let far_hi = chi2_ratio_as_normal(2.0, 1.0, df);
+        assert!(far_lo < deep_lo && deep_lo < -30.0 && far_lo.is_finite());
+        assert!(far_hi > deep_hi && deep_hi > 30.0 && far_hi.is_finite());
+    }
+    // Domain and edge cases.
+    assert!(chi2_as_normal(f64::NAN, 5.0).is_nan());
+    assert!(chi2_as_normal(5.0, f64::NAN).is_nan());
+    assert!(chi2_as_normal(-1.0, 5.0).is_nan());
+    assert!(chi2_as_normal(5.0, 0.0).is_nan());
+    assert!(chi2_as_normal(5.0, -2.0).is_nan());
+    assert_eq!(chi2_as_normal(0.0, 5.0), f64::NEG_INFINITY);
+    assert_eq!(chi2_as_normal(f64::INFINITY, 5.0), f64::INFINITY);
+    // Scale-free `S1 / sqrt(S2)` handles huge `S1 > 1e154` without overflowing `S1²`.
+    let huge = Breaks {
+        s1: 1e155,
+        s2: 1e308, // K = 100, while `s1 * s1 = 1e310` would overflow `f64`
+        z2: 1.2e155,
+        z4: 3.0,
+        w4: 1.0,
+        z2s: Some(1.0),
+        ..Breaks::default()
+    };
+    let got_huge = huge.cusum_sq(1.0).unwrap();
+    let unit = Breaks {
+        s1: 100.0,
+        s2: 100.0,
+        z2: 120.0,
+        z4: 3.0,
+        w4: 1.0,
+        z2s: Some(1.0),
+        ..Breaks::default()
+    };
+    assert!((got_huge - unit.cusum_sq(1.0).unwrap()).abs() < 1e-12);
+    // Zero residual after a nonzero residual: single zero gives `None` (no `-inf`).
+    let mut one_zero = Breaks::new();
+    one_zero.update(1.0, 1.0, 1.0, None);
+    one_zero.update(0.0, 1.0, 1.0, None);
+    assert!(one_zero.cusum_sq(1.0).is_none());
+    // Constant stream: always `None`.
+    let mut flat = Breaks::new();
+    for _ in 0..20 {
+        flat.update(0.0, 0.95, 1.0, None);
+        assert!(flat.cusum_sq(1.0).is_none());
+    }
+}
+
+/// On young Gaussian streams (`breaks_half_life` 2, 5, 20, 50), `cusum_sq`'s
+/// `> +3` and `< -3` tails both stay near the normal 0.135% rate (never the
+/// old linear form's 1.5–2% per-row upper tail and 0% lower tail).
+#[test]
+fn young_cusum_sq_three_sigma_tails_are_balanced() {
+    for h in [2.0_f64, 5.0, 20.0, 50.0] {
+        let paths = cusum_sq_paths(
+            1_000,
+            60,
+            h,
+            12110 + h as u64,
+            Draws::gauss,
+            (usize::MAX, 1.0),
+        );
+        let (mut hi3, mut lo3, mut read) = (0usize, 0usize, 0usize);
+        for p in &paths {
+            let first = p.iter().position(|x| x.is_finite()).unwrap();
+            for &x in p.iter().skip(first).take(20) {
+                assert!(x.is_finite());
+                read += 1;
+                hi3 += usize::from(x > 3.0);
+                lo3 += usize::from(x < -3.0);
+            }
+        }
+        let hi_rate = hi3 as f64 / read as f64;
+        let lo_rate = lo3 as f64 / read as f64;
+        assert!(
+            hi_rate < 0.0045 && lo_rate < 0.0055 && lo3 >= 5,
+            "h={h}: >+3={hi_rate:.5} ({hi3}/{read}) <-3={lo_rate:.5} ({lo3}/{read})"
+        );
+    }
+}
+
+/// A variance fall (`sd * 0.25`) at `breaks_half_life = 5` and `2` crosses
+/// `cusum_sq < -3`: unreachable under the old linear standardization at `h = 2`
+/// (0%) and nearly undetectable at `h = 5` (~3.7%).
+#[test]
+fn a_variance_fall_is_detected_at_short_memory() {
+    for (h, min_power) in [(5.0_f64, 0.70), (2.0, 0.12)] {
+        let at = 120usize;
+        let paths = cusum_sq_paths(400, 170, h, 12120 + h as u64, Draws::gauss, (at, 0.25));
+        let hit = paths
+            .iter()
+            .filter(|p| {
+                p[at + 1..at + 35]
+                    .iter()
+                    .any(|&x| x.is_finite() && x < -3.0)
+            })
+            .count();
+        let rate = hit as f64 / paths.len() as f64;
+        eprintln!("variance fall h={h}: detection rate {rate:.3}");
+        assert!(
+            rate >= min_power,
+            "h={h}: detection rate {rate:.3} < {min_power}"
+        );
     }
 }

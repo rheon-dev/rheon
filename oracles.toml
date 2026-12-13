@@ -970,8 +970,8 @@ n = 12
 
 [case."online_diagnostics.cusum_size.window_cusum_sq_y_young"]
 ideal = 0.05
-worst = 0.05393333
-p95 = 0.05393333
+worst = 0.0558889
+p95 = 0.0558889
 n = 12
 
 [case."online_diagnostics.cusum_size.window_cusum_y_300_to_600"]
@@ -13007,3 +13007,19 @@ to = 0.0356
 date = 2026-12-13
 reason = "Review 2026-12-11 (GLM-03): under finite `half_life`, `sgd` with unset `schedule` and `learning_rate` now defaults to `schedule=\"inv_scaling\"`, `power=1.0`, `learning_rate=1.0` instead of constant `0.01`, matching the stream's half-life. On `cusum_size`, the early step-size trajectory moves `sgd_cusum_sq_y_300_to_600` from 5.54% to 5.63% and `sgd_cusum_sq_y_young` from 3.69% to 3.56% (matching `ewridge`, `lasso`, `rls`, and `kalman`'s 3.6% young rate), while `sgd_cusum_sq_y_steady` improves from 6.08% to 6.02%. Measured on darwin-arm64."
 changelog = "Thirty-one numbers of the oracle ledger's `ftrl` and `sgd` grids move past it"
+
+[[raised]]
+key = "online_diagnostics.cusum_size.window_cusum_sq_y_young.worst"
+from = 0.05393333
+to = 0.0558889
+date = 2026-12-13
+reason = "Review 2026-12-11 BRK-01 (chi-square PIT for `cusum_sq`): replacing the linear standardization `(Z2 - S1) / sqrt(r f (beta* - 1) S2)` with `Phi^-1(G_{K'}(K' Z2 / S1))` eliminates the young sum's 3.2:1 tail skew on `window_cusum_sq_y_young` (worst cell `s=2, m=800`: upper `> 1.96` drops from 4.11% to 3.13% and `> +3` from 0.61% to 0.24%, while lower `< -1.96` rises from 1.28% to 2.46% and `< -3` from 0.04% to 0.22%), raising the two-sided sum by 0.20 percentage points (0.05393 -> 0.05589) while every other `cusum_sq` cell in `online_diagnostics.cusum_size` moves closer to 5%. Measured on darwin-arm64 using pure-Rust `libm` special functions."
+changelog = "Two numbers of the oracle ledger's `online_diagnostics.cusum_size` grid move past it"
+
+[[raised]]
+key = "online_diagnostics.cusum_size.window_cusum_sq_y_young.p95"
+from = 0.05393333
+to = 0.0558889
+date = 2026-12-13
+reason = "Review 2026-12-11 BRK-01 (chi-square PIT for `cusum_sq`): replacing the linear standardization `(Z2 - S1) / sqrt(r f (beta* - 1) S2)` with `Phi^-1(G_{K'}(K' Z2 / S1))` eliminates the young sum's 3.2:1 tail skew on `window_cusum_sq_y_young` (worst cell `s=2, m=800`: upper `> 1.96` drops from 4.11% to 3.13% and `> +3` from 0.61% to 0.24%, while lower `< -1.96` rises from 1.28% to 2.46% and `< -3` from 0.04% to 0.22%), raising the two-sided sum by 0.20 percentage points (0.05393 -> 0.05589) while every other `cusum_sq` cell in `online_diagnostics.cusum_size` moves closer to 5%. Measured on darwin-arm64 using pure-Rust `libm` special functions."
+changelog = "Two numbers of the oracle ledger's `online_diagnostics.cusum_size` grid move past it"

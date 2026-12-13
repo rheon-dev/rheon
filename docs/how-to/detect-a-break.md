@@ -17,7 +17,7 @@ A regression can break in three distinct ways: its intercept shifts, its noise l
 
 1. **Enable `emit_breaks=True` and `emit_drift=True` on the spec.** Each row adds `studentized_<t>`, `cusum_<t>`, `cusum_sq_<t>`, `break_wald_<t>`, and `drift_<t>` per target `<t>` ([Has it broken?](../DIAGNOSTICS.md#has-it-broken)).
 2. **Run the query.**
-3. **Compare each diagnostic against its threshold:** `|cusum| > 3`, `|cusum_sq| > 3`, `break_wald` above the 0.01% `chi2(k + 1)` critical value for `k` features (21.1 for two features), and `drift` equal to `True`. On stable streams at `half_life=200.0`, the first three fire on roughly 0.28%, 0.28%, and 0.011% of rows.
+3. **Compare each diagnostic against its threshold:** `|cusum| > 3`, `|cusum_sq| > 3`, `break_wald` above the 0.01% `chi2(k + 1)` critical value for `k` features (21.1 for two features), and `drift` equal to `True`. On stable Gaussian streams at `half_life=200.0`, the first three fire on roughly 0.27%, 0.27%, and 0.011% of rows. Because `cusum_sq` uses a chi-square normal score, both tails stay calibrated and spread drops cross `−3` even at short memories. At `breaks_half_life <= 5`, `studentized` and `cusum_sq` are slightly conservative by up to ~0.7 percentage points at the 5% level.
 4. **Inspect the first flagged row and the pattern of flags** using [Which flags fire on each break](#which-flags-fire-on-each-break).
 
 This script plants one break of each kind at row 3,000 across three streams, then prints each flag's first detection row and total pre-break false alarms:

@@ -1275,43 +1275,49 @@ The diagnostics add, per slot:
        recursive residual, ``resid / error_inflation``, over the spread of
        those before it at ``breaks_half_life``, read as a standard normal
        through Student's t at that spread's Kish size ``nu``:
-       ``z = Phi^-1(F_nu(v / s))``, from the first row with a spread; 1
-       stands in for the inflation on a model without one (all but
-       ``ewridge``, ``rls`` and ``kalman``). ``cusum`` and ``cusum_sq`` are
-       the EW sums of the studentized residuals before the row and of their
-       squares less 1, each standardized, so each is about
-       ``N(0, 1)`` with no break. ``cusum_sq`` is over the variance of a
-       squared residual, ``beta* - 1``, not a Gaussian's 2: ``beta*`` is the
-       scale-free kurtosis of ``z`` at four times the memory, ``b2 = m4 /
-       m2**2`` over ``K`` rows of Kish's size, corrected to ``beta = b2 (K +
-       2) / K`` (mean exactly 3 for Gaussian residuals, variance ``V = 24 (K
-       - 1) / ((K + 4) (K + 6))``) and shrunk toward 3 by ``d = min(1, V /
-       (beta - 3)**2)``, ``beta* = 3 + (1 - d) (beta - 3)``. Past 3 on long
-       streams it read 0.28% of rows on Gaussian noise and 0.65-1.75% on
-       Student's t with 5 to 3 degrees of freedom, where over 2 it read
-       7.5-30%; while the four-times memory is young no estimate learns such
-       a kurtosis, and past 1.96 it read 7.9% of the first 150 rows on t(5)
-       against 4.8% on Gaussian noise. Run
+       ``z = Phi^-1(F_nu(v / s))``, from the first row with a spread (exact
+       at equal weights and conservative by up to about 0.7 percentage points
+       at 5% at ``breaks_half_life <= 5``); 1 stands in for the inflation on
+       a model without one (all but ``ewridge``, ``rls`` and ``kalman``).
+       ``cusum`` is the standardized EW sum of the studentized residuals
+       before the row, about ``N(0, 1)`` with no break. ``cusum_sq`` maps
+       their EW sum of squares ``Z2 / S1`` onto a standard normal through
+       ``Phi^-1(G_{K'}(K' Z2 / S1))``, where ``G_{K'}`` is the chi-square
+       distribution at Satterthwaite degrees of freedom ``K' = 2 S1**2 / (r
+       (beta* - 1) S2)``, so both variance rises and variance falls share
+       the standard normal scale from the first rows at any memory.
+       ``beta* - 1`` is the shrunk variance of a squared residual instead of
+       a Gaussian's 2: ``beta*`` is the scale-free kurtosis of ``z`` at four
+       times the memory, ``b2 = m4 / m2**2`` over ``K`` rows of Kish's size,
+       corrected to ``beta = b2 (K + 2) / K`` (mean exactly 3 for Gaussian
+       residuals, variance ``V = 24 (K - 1) / ((K + 4) (K + 6))``) and
+       shrunk toward 3 by ``d = min(1, V / (beta - 3)**2)``, ``beta* = 3 +
+       (1 - d) (beta - 3)``. Past 3 on long streams it read 0.28% of rows on
+       Gaussian noise and 0.65-1.75% on Student's t with 5 to 3 degrees of
+       freedom, where over 2 it read 7.5-30%; while the four-times memory is
+       young no estimate learns such a kurtosis, and past 1.96 it read 7.7%
+       of the first 150 rows on t(5) against 5.0% on Gaussian noise. Run
        once (``inf``) ``cusum`` is Brown, Durbin and Evans' CUSUM, ``cusum *
        sqrt(r)`` the path over ``r`` rows, read against ``±0.948 * (sqrt(T)
        + 2 r / sqrt(T))`` over a run of ``T`` (5%); ``cusum_sq`` is not
-       their CUSUM of squares but the standardized sum above. With a memory
-       they are moving sums, each over its windowed null: a least-squares
-       fit (``ewridge``, ``rls``, ``lasso``, ``kalman``) with an intercept
-       absorbs a level at its own memory ``h_fit``, so ``cusum``'s variance
-       is ``h_fit / (h_fit + h)`` of a plain sum's at the memory ``h``, and
-       ``cusum_sq``'s scale shares its memory, a half. Each is divided by
-       that share as far as its sums have filled: a sum of a few rows holds
-       little of what the fit's mean spread a level over, so its share runs
-       from 1 at the first row to the filled one, read off the sums' own
-       weights (their ``sum(w)`` at the memory against the fourth moment's
-       at four times it). Over the filled share from the first row they
-       passed 1.96 on 6.5-34% (``cusum``) and 11-16% (``cusum_sq``) of the
-       150 rows after the diagnostics' readiness beside ``ewridge`` at
-       memories of 50 to 800; as filled, on 6.1-6.7%, and 5% once filled.
-       Their spreads read 1.03-1.06 and 0.96-1.09 on clean streams, where
-       undivided they read 0.48-0.94. Under ``window_size`` the fit absorbs a
-       level as a mean over the window, weighted by the decay inside it, and
+       their CUSUM of squares but the chi-square-mapped sum above. With a
+       memory they are moving sums, each over its windowed null: a
+       least-squares fit (``ewridge``, ``rls``, ``lasso``, ``kalman``) with
+       an intercept absorbs a level at its own memory ``h_fit``, so
+       ``cusum``'s variance is ``h_fit / (h_fit + h)`` of a plain sum's at
+       the memory ``h``, and ``cusum_sq``'s scale shares its memory, a half.
+       Each uses that share as far as its sums have filled: a sum of a few
+       rows holds little of what the fit's mean spread a level over, so its
+       share ``r`` runs from 1 at the first row to the filled one, read off
+       the sums' own weights (their ``sum(w)`` at the memory against the
+       fourth moment's at four times it). Over the filled share from the
+       first row they passed 1.96 on 6.5-34% (``cusum``) and 11-16%
+       (``cusum_sq``) of the 150 rows after the diagnostics' readiness
+       beside ``ewridge`` at memories of 50 to 800; as filled, on 6.1-6.7%,
+       and 5% once filled. Their spreads read 1.03-1.06 and 0.96-1.09 on
+       clean streams, where undivided they read 0.48-0.94. Under
+       ``window_size`` the fit absorbs a level as a mean over the window,
+       weighted by the decay inside it, and
        a sum of its residuals cancels less. With no decay, and ``u =
        window_size * ln 2 / h``, ``cusum``'s share is ``1 + 2 exp(-u) / u -
        2 (1 - exp(-u)) / u**2``, 0.703 at the default memory. Beside a decay
@@ -1370,9 +1376,11 @@ The diagnostics add, per slot:
        every intercept break in 66 rows on the median and ``|cusum_sq| > 3``
        every variance break in 20, each passing 3 on 0.3% of the rows of
        streams with no break. ``drift`` found 1.5% of the variance breaks
-       there and none of the others. Under a horizon each of the CUSUMs is
-       over its terms' long-run factor, and ``break_wald``'s noise variance
-       is times the studentized residuals': ``f = (1 + 2 B / G) / phi``,
+       there and none of the others. Under a horizon each of the CUSUMs
+       scales its variance by its terms' long-run factor (dividing ``cusum``
+       by ``sqrt(f)`` and dividing ``cusum_sq``'s ``K'`` by ``f``), and
+       ``break_wald``'s noise variance is times the studentized residuals':
+       ``f = (1 + 2 B / G) / phi``,
        Bartlett's weights on the lag products over twice the horizon in
        lags, ``B``, over the same terms' lag 0, ``G``, of the terms less
        their least squares on a level and the CUSUM's weights, kept at four times the

@@ -1887,6 +1887,8 @@ def _young_cusum(
     shrunk kurtosis' `β* − 1` (`_shrunk_excess`). The scale folded `ahead`
     rows before the first `z`. Written here from the derivation, apart from
     the library's arithmetic."""
+    from scipy import stats
+
     lam = 0.5 ** (1.0 / h)
     slow = np.sqrt(np.sqrt(lam))
     n = z.size
@@ -1925,7 +1927,14 @@ def _young_cusum(
                 r2 = 0.5 + (q - d) / (1.0 + q) + tail
             cusum[t] = z1 / np.sqrt(r * s2)
             excess = _shrunk_excess(z4 / w4, zs / w4, _slow_kish(s1 * s1 / s2, x))
-            cusum_sq[t] = (z2 - s1) / np.sqrt(r2 * excess * s2)
+            k_eff = 2.0 * s1 * s1 / (r2 * excess * s2)
+            x_chi2 = k_eff * (z2 / s1)
+            p_lo = float(stats.chi2.cdf(x_chi2, df=k_eff))
+            cusum_sq[t] = (
+                float(stats.norm.ppf(p_lo))
+                if p_lo <= 0.5
+                else float(stats.norm.isf(stats.chi2.sf(x_chi2, df=k_eff)))
+            )
         v1 = v1 * lam + 1.0
         if t >= first:
             zt = z[t]
