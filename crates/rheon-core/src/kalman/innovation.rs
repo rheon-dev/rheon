@@ -398,6 +398,8 @@ impl Kalman {
             scalebuf: vec![],
             sized_buf: vec![],
             gap_factors: super::GapFactors::default(),
+            decay_cache: super::ExpCache::default(),
+            discount_exp_cache: super::ExpCache::default(),
             form: self.form,
             fbuf: vec![],
             xbuf: vec![],

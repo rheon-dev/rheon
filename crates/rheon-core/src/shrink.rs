@@ -404,6 +404,281 @@ fn corr_frobenius_slow(c: &[f64], k: usize) -> (usize, f64) {
     (q, q as f64 + 2.0 * off)
 }
 
+#[cfg(target_arch = "aarch64")]
+#[inline]
+pub(crate) fn aarch64_neon() -> Option<pulp::aarch64::Neon> {
+    static NEON: std::sync::OnceLock<Option<pulp::aarch64::Neon>> = std::sync::OnceLock::new();
+    *NEON.get_or_init(pulp::aarch64::Neon::try_new)
+}
+
+/// Dispatch a `pulp::WithSimd` kernel using 4-lane AVX2 on x86-64 when
+/// available (matching [`crate::sgd::x86_v3`]), cached 2-lane NEON on aarch64,
+/// and `pulp::Arch::new()` otherwise.
+#[inline(always)]
+pub(crate) fn dispatch_simd<W: pulp::WithSimd>(op: W) -> W::Output {
+    #[cfg(target_arch = "x86_64")]
+    {
+        if let Some(simd) = crate::sgd::x86_v3() {
+            return pulp::Simd::vectorize(simd, op);
+        }
+    }
+    #[cfg(target_arch = "aarch64")]
+    {
+        if let Some(simd) = aarch64_neon() {
+            return pulp::Simd::vectorize(simd, op);
+        }
+    }
+    pulp::Arch::new().dispatch(op)
+}
+
+/// Small 4-slot direct-mapped cache for scalar transcendental factors keyed by
+/// exact `d_clock.to_bits()`. Covers constant-step streams and multi-step
+/// clocks with a small alphabet of steps, eliminating repeated `exp2`/`pow`
+/// calls to the exact bit using a branchless bitwise mask on the hit path so
+/// multi-step streams suffer zero branch mispredictions. Never serialized
+/// (`#[serde(skip)]`); four distinct quiet-NaN sentinels mark empty slots
+/// (never equal to any finite `d_clock`).
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ExpCache {
+    keys: [u64; 4],
+    vals: [u64; 4],
+    next: u8,
+}
+
+impl Default for ExpCache {
+    fn default() -> Self {
+        Self {
+            keys: [u64::MAX, u64::MAX - 1, u64::MAX - 2, u64::MAX - 3],
+            vals: [0; 4],
+            next: 0,
+        }
+    }
+}
+
+impl PartialEq for ExpCache {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl ExpCache {
+    #[inline(always)]
+    pub(crate) fn get_or(&mut self, d_clock: f64, f: impl FnOnce(f64) -> f64) -> f64 {
+        let bits = d_clock.to_bits();
+        let [k0, k1, k2, k3] = self.keys;
+        let m0 = 0u64.wrapping_sub(u64::from(k0 == bits));
+        let m1 = 0u64.wrapping_sub(u64::from(k1 == bits));
+        let m2 = 0u64.wrapping_sub(u64::from(k2 == bits));
+        let m3 = 0u64.wrapping_sub(u64::from(k3 == bits));
+        if ((m0 | m1) | (m2 | m3)) != 0 {
+            let [v0, v1, v2, v3] = self.vals;
+            let out = ((v0 & m0) | (v1 & m1)) | ((v2 & m2) | (v3 & m3));
+            return f64::from_bits(out);
+        }
+        self.insert(bits, d_clock, f)
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn insert(&mut self, bits: u64, d_clock: f64, f: impl FnOnce(f64) -> f64) -> f64 {
+        let v = f(d_clock);
+        if d_clock.is_finite() {
+            let idx = usize::from(self.next & 3);
+            self.keys[idx] = bits;
+            self.vals[idx] = v.to_bits();
+            self.next = self.next.wrapping_add(1);
+        }
+        v
+    }
+}
+
+/// SIMD setup of `sd = √v`, `inv_sd = 1 / sd`, `inv_vc = inv_sd²` followed by
+/// the fused correlation Frobenius + fourth-moment pass for
+/// [`corr_frob2_and_fourth_in`] in a single SIMD dispatch when all variances
+/// are positive normal finite (`v >= f64::MIN_POSITIVE && v < inf`) and
+/// unscaled. Every `isd` (`<= 2^511`) and `ivc` (`<= 2^1022`) is guaranteed
+/// finite, and every lane executes IEEE-754 `sqrt`/`div`/`mul` in exact scalar
+/// order.
+struct CorrFrobFourthFastLanes<'a> {
+    c: &'a [f64],
+    m: &'a [f64],
+    diag_v: &'a [f64],
+    inv_sd: &'a mut [f64],
+    inv_vc: &'a mut [f64],
+    sd_out: Option<&'a mut [f64]>,
+    k: usize,
+}
+
+impl pulp::WithSimd for CorrFrobFourthFastLanes<'_> {
+    type Output = (f64, f64, f64);
+
+    #[inline(always)]
+    fn with_simd<S: pulp::Simd>(self, simd: S) -> Self::Output {
+        let Self {
+            c,
+            m,
+            diag_v,
+            inv_sd,
+            inv_vc,
+            sd_out,
+            k,
+        } = self;
+        assert!(diag_v.len() >= k && inv_sd.len() >= k && inv_vc.len() >= k);
+        let (vv, vt) = S::as_simd_f64s(&diag_v[..k]);
+        let (sv, st) = S::as_mut_simd_f64s(&mut inv_sd[..k]);
+        let (cv, ct) = S::as_mut_simd_f64s(&mut inv_vc[..k]);
+        let n = vv.len();
+        let sv = &mut sv[..n];
+        let cv = &mut cv[..n];
+        let vone = simd.splat_f64s(1.0);
+        if let Some(sd) = sd_out {
+            assert!(sd.len() >= k);
+            let (dv, dt) = S::as_mut_simd_f64s(&mut sd[..k]);
+            let dv = &mut dv[..n];
+            for idx in 0..n {
+                let s = simd.sqrt_f64s(vv[idx]);
+                dv[idx] = s;
+                let isd = simd.div_f64s(vone, s);
+                sv[idx] = isd;
+                cv[idx] = simd.mul_f64s(isd, isd);
+            }
+            for idx in 0..vt.len() {
+                let s = vt[idx].sqrt();
+                dt[idx] = s;
+                let isd = 1.0 / s;
+                st[idx] = isd;
+                ct[idx] = isd * isd;
+            }
+        } else {
+            for idx in 0..n {
+                let s = simd.sqrt_f64s(vv[idx]);
+                let isd = simd.div_f64s(vone, s);
+                sv[idx] = isd;
+                cv[idx] = simd.mul_f64s(isd, isd);
+            }
+            for idx in 0..vt.len() {
+                let s = vt[idx].sqrt();
+                let isd = 1.0 / s;
+                st[idx] = isd;
+                ct[idx] = isd * isd;
+            }
+        }
+        CorrFrobFourthLanes {
+            c,
+            m,
+            inv_sd,
+            inv_vc,
+            k,
+        }
+        .with_simd(simd)
+    }
+}
+
+/// SIMD inner pass of [`corr_frob2_and_fourth_in`]: strictly unfused
+/// `mul_f64s` + exact lane-order summation so every result is bit-identical
+/// to the scalar loop.
+struct CorrFrobFourthLanes<'a> {
+    c: &'a [f64],
+    m: &'a [f64],
+    inv_sd: &'a [f64],
+    inv_vc: &'a [f64],
+    k: usize,
+}
+
+impl pulp::WithSimd for CorrFrobFourthLanes<'_> {
+    type Output = (f64, f64, f64);
+
+    #[inline(always)]
+    fn with_simd<S: pulp::Simd>(self, simd: S) -> Self::Output {
+        let Self {
+            c,
+            m,
+            inv_sd,
+            inv_vc,
+            k,
+        } = self;
+        let tri = row_at(k);
+        assert!(c.len() >= tri && m.len() >= tri && inv_sd.len() >= k && inv_vc.len() >= k);
+        let mut c_rem = &c[..tri];
+        let mut m_rem = &m[..tri];
+        let inv_sd = &inv_sd[..k];
+        let inv_vc = &inv_vc[..k];
+        let mut off_r2 = 0.0;
+        let mut diag_f = 0.0;
+        let mut off_f = 0.0;
+        for i in 0..k {
+            let (crow_all, cr) = c_rem.split_at(i + 1);
+            c_rem = cr;
+            let (mrow_all, mr) = m_rem.split_at(i + 1);
+            m_rem = mr;
+            let isdi = inv_sd[i];
+            let ivci = inv_vc[i];
+            diag_f += (mrow_all[i] * ivci) * ivci;
+            let crow = &crow_all[..i];
+            let mrow = &mrow_all[..i];
+            let srow = &inv_sd[..i];
+            let vrow = &inv_vc[..i];
+            let mut sr = 0.0;
+            let mut sf = 0.0;
+            let (cv, ct) = S::as_simd_f64s(crow);
+            let (mv, mt) = S::as_simd_f64s(mrow);
+            let (sv, st) = S::as_simd_f64s(srow);
+            let (vv, vt) = S::as_simd_f64s(vrow);
+            let n = cv.len();
+            if n > 0 {
+                let mv = &mv[..n];
+                let sv = &sv[..n];
+                let vv = &vv[..n];
+                let visdi = simd.splat_f64s(isdi);
+                let vivci = simd.splat_f64s(ivci);
+                if S::F64_LANES == 4 {
+                    for idx in 0..n {
+                        let r = simd.mul_f64s(simd.mul_f64s(cv[idx], visdi), sv[idx]);
+                        let r2 = simd.mul_f64s(r, r);
+                        let mf = simd.mul_f64s(simd.mul_f64s(mv[idx], vivci), vv[idx]);
+                        let mut rb = [0.0; 4];
+                        let mut fb = [0.0; 4];
+                        S::as_mut_simd_f64s(&mut rb).0[0] = r2;
+                        S::as_mut_simd_f64s(&mut fb).0[0] = mf;
+                        sr = (((sr + rb[0]) + rb[1]) + rb[2]) + rb[3];
+                        sf = (((sf + fb[0]) + fb[1]) + fb[2]) + fb[3];
+                    }
+                } else if S::F64_LANES == 2 {
+                    for idx in 0..n {
+                        let r = simd.mul_f64s(simd.mul_f64s(cv[idx], visdi), sv[idx]);
+                        let r2 = simd.mul_f64s(r, r);
+                        let mf = simd.mul_f64s(simd.mul_f64s(mv[idx], vivci), vv[idx]);
+                        let mut rb = [0.0; 2];
+                        let mut fb = [0.0; 2];
+                        S::as_mut_simd_f64s(&mut rb).0[0] = r2;
+                        S::as_mut_simd_f64s(&mut fb).0[0] = mf;
+                        sr = (sr + rb[0]) + rb[1];
+                        sf = (sf + fb[0]) + fb[1];
+                    }
+                } else {
+                    for (((&cij, &mij), &isdj), &ivcj) in crow.iter().zip(mrow).zip(srow).zip(vrow)
+                    {
+                        let r = (cij * isdi) * isdj;
+                        sr += r * r;
+                        sf += (mij * ivci) * ivcj;
+                    }
+                    off_r2 += sr;
+                    off_f += sf;
+                    continue;
+                }
+            }
+            for (((&cij, &mij), &isdj), &ivcj) in ct.iter().zip(mt).zip(st).zip(vt) {
+                let r = (cij * isdi) * isdj;
+                sr += r * r;
+                sf += (mij * ivci) * ivcj;
+            }
+            off_r2 += sr;
+            off_f += sf;
+        }
+        (off_r2, diag_f, off_f)
+    }
+}
+
 /// Fused computation of `(q, ‖R‖²_F, F_Z)` for Ledoit-Wolf on the correlation
 /// matrix: `q` active (positive-variance) features, `‖R‖²_F`, and the exact
 /// standardized fourth moment `F_Z = Σ_{i,j active} E_w[z_i² z_j²] / (c_ii c_jj)`
@@ -415,24 +690,110 @@ pub(crate) fn corr_frob2_and_fourth(
     scales: &[i32],
     k: usize,
 ) -> (usize, f64, f64) {
-    let mut inv_sd_stack = [0.0_f64; 64];
-    let mut inv_vc_stack = [0.0_f64; 64];
-    let mut inv_sd_heap = Vec::new();
-    let mut inv_vc_heap = Vec::new();
-    let (inv_sd, inv_vc): (&mut [f64], &mut [f64]) = if k <= 64 {
-        (&mut inv_sd_stack[..k], &mut inv_vc_stack[..k])
-    } else {
-        inv_sd_heap.resize(k, 0.0);
-        inv_vc_heap.resize(k, 0.0);
-        (&mut inv_sd_heap, &mut inv_vc_heap)
-    };
+    let mut scratch = Vec::new();
+    let (q, frob2, fourth_z, _) = corr_frob2_and_fourth_in(c, m, scales, k, &mut scratch, None);
+    (q, frob2, fourth_z)
+}
+
+/// [`corr_frob2_and_fourth`] using caller-provided `scratch` (`3k` floats,
+/// reused across rows with zero stack zero-init or heap allocations), and
+/// optionally writing `√c_ii` into `sd_out` when all features are on the fast
+/// path (`returns (_, _, _, all_fast)` so `ew_cov` can skip recomputing `sqrt`
+/// for `EwCovStat::Corr`, bit-identically).
+pub(crate) fn corr_frob2_and_fourth_in(
+    c: &[f64],
+    m: &[f64],
+    scales: &[i32],
+    k: usize,
+    scratch: &mut Vec<f64>,
+    mut sd_out: Option<&mut Vec<f64>>,
+) -> (usize, f64, f64, bool) {
+    if scratch.len() < 3 * k {
+        scratch.resize(3 * k, 0.0);
+    }
+    let (inv_sd, rest) = scratch.split_at_mut(k);
+    let (inv_vc, rest) = rest.split_at_mut(k);
+    let diag_v = &mut rest[..k];
+    if let Some(sd) = sd_out.as_deref_mut()
+        && sd.len() != k
+    {
+        sd.resize(k, 0.0);
+    }
+    if scales.is_empty() && k >= 2 {
+        let mut all_normal_pos = true;
+        let mut diag = 0usize;
+        for (i, dst) in diag_v.iter_mut().enumerate() {
+            let v = c[diag];
+            diag += i + 2;
+            *dst = v;
+            all_normal_pos &= (f64::MIN_POSITIVE..f64::INFINITY).contains(&v);
+        }
+        if all_normal_pos {
+            if k >= 8 {
+                let (off_r2, diag_f, off_f) = dispatch_simd(CorrFrobFourthFastLanes {
+                    c,
+                    m,
+                    diag_v,
+                    inv_sd,
+                    inv_vc,
+                    sd_out: sd_out.as_deref_mut().map(Vec::as_mut_slice),
+                    k,
+                });
+                return (k, k as f64 + 2.0 * off_r2, diag_f + 2.0 * off_f, true);
+            }
+            // Small `k` (2..=7): inline scalar avoids SIMD dispatch overhead.
+            if let Some(sd) = sd_out.as_deref_mut() {
+                for i in 0..k {
+                    let s = diag_v[i].sqrt();
+                    sd[i] = s;
+                    let isd = 1.0 / s;
+                    inv_sd[i] = isd;
+                    inv_vc[i] = isd * isd;
+                }
+            } else {
+                for i in 0..k {
+                    let isd = 1.0 / diag_v[i].sqrt();
+                    inv_sd[i] = isd;
+                    inv_vc[i] = isd * isd;
+                }
+            }
+            let mut off_r2 = 0.0;
+            let mut diag_f = 0.0;
+            let mut off_f = 0.0;
+            let mut at = 0usize;
+            for i in 0..k {
+                let isdi = inv_sd[i];
+                let ivci = inv_vc[i];
+                diag_f += (m[at + i] * ivci) * ivci;
+                let crow = &c[at..at + i];
+                let mrow = &m[at..at + i];
+                let mut sr = 0.0;
+                let mut sf = 0.0;
+                for j in 0..i {
+                    let r = (crow[j] * isdi) * inv_sd[j];
+                    sr += r * r;
+                    sf += (mrow[j] * ivci) * inv_vc[j];
+                }
+                off_r2 += sr;
+                off_f += sf;
+                at += i + 1;
+            }
+            return (k, k as f64 + 2.0 * off_r2, diag_f + 2.0 * off_f, true);
+        }
+    }
     let mut q = 0usize;
     let scaled = !scales.is_empty();
     let mut all_fast = true;
+    let mut diag = 0usize;
     for i in 0..k {
-        let v = c[row_at(i) + i];
+        let v = c[diag];
+        diag += i + 2;
         if v.is_finite() && v > 0.0 {
-            let isd = 1.0 / v.sqrt();
+            let sd_i = v.sqrt();
+            if let Some(sd) = sd_out.as_deref_mut() {
+                sd[i] = sd_i;
+            }
+            let isd = 1.0 / sd_i;
             let ivc = if scaled {
                 let s = i64::from(scales[i]);
                 if s == 0 {
@@ -455,34 +816,20 @@ pub(crate) fn corr_frob2_and_fourth(
         }
     }
     if q <= 1 {
-        return (q, q as f64, q as f64);
+        return (q, q as f64, q as f64, false);
     }
     if all_fast {
-        let mut off_r2 = 0.0;
-        let mut diag_f = 0.0;
-        let mut off_f = 0.0;
-        for i in 0..k {
-            let at = row_at(i);
-            let isdi = inv_sd[i];
-            let ivci = inv_vc[i];
-            diag_f += (m[at + i] * ivci) * ivci;
-            let crow = &c[at..at + i];
-            let mrow = &m[at..at + i];
-            let mut sr = 0.0;
-            let mut sf = 0.0;
-            for (((&cij, &mij), &isdj), &ivcj) in
-                crow.iter().zip(mrow).zip(&inv_sd[..i]).zip(&inv_vc[..i])
-            {
-                let r = (cij * isdi) * isdj;
-                sr += r * r;
-                sf += (mij * ivci) * ivcj;
-            }
-            off_r2 += sr;
-            off_f += sf;
-        }
-        return (q, q as f64 + 2.0 * off_r2, diag_f + 2.0 * off_f);
+        let (off_r2, diag_f, off_f) = dispatch_simd(CorrFrobFourthLanes {
+            c,
+            m,
+            inv_sd,
+            inv_vc,
+            k,
+        });
+        return (q, q as f64 + 2.0 * off_r2, diag_f + 2.0 * off_f, true);
     }
-    corr_frob2_and_fourth_slow(c, m, scales, k)
+    let (q, frob2, fourth_z) = corr_frob2_and_fourth_slow(c, m, scales, k);
+    (q, frob2, fourth_z, false)
 }
 
 #[cold]
@@ -874,53 +1221,72 @@ impl DiagFourth {
         scratch: &mut Vec<f64>,
     ) -> bool {
         let k = d.len();
-        for (i, &di) in d.iter().enumerate() {
+        let nb = 1.0 - b;
+        let nb2 = nb * nb;
+        let b3 = b * nb2 * nb;
+        let b4 = b * nb2 * nb2;
+        // Pack `u`, `u2`, `d2`, `c_u2`, `b3d` into `scratch` (5k floats, zero allocs)
+        // in the same single `0..k` pass as the plain-range check (scratch has no side effects
+        // on `self` if we return `false`).
+        if scratch.len() < 5 * k {
+            scratch.resize(5 * k, 0.0);
+        }
+        let (u, rest) = scratch.split_at_mut(k);
+        let (u2, rest) = rest.split_at_mut(k);
+        let (d2, rest) = rest.split_at_mut(k);
+        let (c_u2, rest) = rest.split_at_mut(k);
+        let b3d = &mut rest[..k];
+        let mut diag = 0usize;
+        for i in 0..k {
+            let di = d[i];
             let ad = di.abs();
-            let diag = row_at(i) + i;
             let cii = c[diag];
             let mii = self.m[diag];
+            diag += i + 2;
             let d_ok = ad == 0.0 || (PLAIN_LO_D..=PLAIN_HI_D).contains(&ad);
             let c_ok = cii == 0.0 || (PLAIN_LO_SQ..=PLAIN_SQ).contains(&cii);
             let m_ok = mii.is_finite() && mii <= PLAIN_F;
             if !(d_ok && c_ok && m_ok) {
                 return false;
             }
-        }
-        let nb = 1.0 - b;
-        let nb2 = nb * nb;
-        let b3 = b * nb2 * nb;
-        let b4 = b * nb2 * nb2;
-        // Pack `u`, `u2`, `d2`, `cdiag`, `b3d` into `scratch` (5k floats, zero allocs).
-        scratch.clear();
-        scratch.resize(5 * k, 0.0);
-        let (u, rest) = scratch.split_at_mut(k);
-        let (u2, rest) = rest.split_at_mut(k);
-        let (d2, rest) = rest.split_at_mut(k);
-        let (cdiag, b3d) = rest.split_at_mut(k);
-        for i in 0..k {
-            let di = d[i];
             let ui = b * di;
+            let u2i = ui * ui;
             u[i] = ui;
-            u2[i] = ui * ui;
+            u2[i] = u2i;
             d2[i] = di * di;
-            cdiag[i] = c[row_at(i) + i];
+            c_u2[i] = cii + u2i;
             b3d[i] = b3 * di;
         }
-        // Single fused contiguous pass over the lower triangle: every slice has
-        // length `i` with disjoint writes to `m`, `t_lo`, and `t_up` so LLVM
-        // vectorizes the inner loop with zero bounds checks or strided accesses.
+        if k >= 6 {
+            dispatch_simd(DiagFourthLanes {
+                m: &mut self.m,
+                t_lo: &mut self.t_lo,
+                t_up: &mut self.t_up,
+                c,
+                u,
+                u2,
+                d2,
+                c_u2,
+                b3d,
+                a,
+                b4,
+                k,
+            });
+            return true;
+        }
+        // Small `k` (1..=5): inline scalar triangle avoids SIMD dispatch overhead.
+        let mut at = 0usize;
+        let mut up = 0usize;
         for i in 0..k {
-            let at = row_at(i);
-            let up = strict_row_at(i);
             let ui = u[i];
             let u2i = u2[i];
             let d2i = d2[i];
-            let cii = cdiag[i];
+            let cii = c[at + i];
             let row_b4 = b4 * d2i;
             let row_b3_i = b3d[i];
             let two_ui = 2.0 * ui;
             let four_ui = 4.0 * ui;
-            let cii_plus_u2i = cii + u2i;
+            let cii_plus_u2i = c_u2[i];
             let m_row = &mut self.m[at..at + i];
             let tl_row = &mut self.t_lo[at..at + i];
             let tu_row = &mut self.t_up[up..up + i];
@@ -928,28 +1294,29 @@ impl DiagFourth {
             for j in 0..i {
                 let cij = c_row[j];
                 let uj = u[j];
+                let two_uj = 2.0 * uj;
                 let u2j = u2[j];
                 let d2j = d2[j];
-                let cjj = cdiag[j];
+                let cjj_u2j = c_u2[j];
                 let tij = tl_row[j];
                 let tji = tu_row[j];
                 let mij = m_row[j];
-                let cjj_plus_u2j = cjj + u2j;
                 m_row[j] = a
-                    * (mij - two_ui * tij - 2.0 * uj * tji
-                        + u2i * cjj_plus_u2j
+                    * (mij - two_ui * tij - two_uj * tji
+                        + u2i * cjj_u2j
                         + u2j * cii
                         + four_ui * uj * cij)
                     + row_b4 * d2j;
-                tl_row[j] = a * (tij - 2.0 * uj * cij - ui * cjj_plus_u2j) + row_b3_i * d2j;
+                tl_row[j] = a * (tij - two_uj * cij - ui * cjj_u2j) + row_b3_i * d2j;
                 tu_row[j] = a * (tji - two_ui * cij - uj * cii_plus_u2i) + b3d[j] * d2i;
             }
-            // Diagonal `j == i`.
             let tii = self.t_lo[at + i];
             let mii = self.m[at + i];
             self.m[at + i] =
                 a * (mii - 4.0 * ui * tii + 6.0 * u2i * cii + u2i * u2i) + row_b4 * d2i;
             self.t_lo[at + i] = a * (tii - 3.0 * ui * cii - ui * u2i) + row_b3_i * d2i;
+            at += i + 1;
+            up += i;
         }
         true
     }
@@ -1087,6 +1454,186 @@ impl DiagFourth {
     }
 }
 
+/// SIMD-accelerated triangular update for [`DiagFourth::learn_plain`]:
+/// strictly unfused `mul_f64s`/`add_f64s`/`sub_f64s` in exact scalar
+/// association order, so every lane is bit-identical to the scalar loop.
+struct DiagFourthLanes<'a> {
+    m: &'a mut [f64],
+    t_lo: &'a mut [f64],
+    t_up: &'a mut [f64],
+    c: &'a [f64],
+    u: &'a [f64],
+    u2: &'a [f64],
+    d2: &'a [f64],
+    c_u2: &'a [f64],
+    b3d: &'a [f64],
+    a: f64,
+    b4: f64,
+    k: usize,
+}
+
+impl pulp::WithSimd for DiagFourthLanes<'_> {
+    type Output = ();
+
+    #[inline(always)]
+    fn with_simd<S: pulp::Simd>(self, simd: S) -> Self::Output {
+        let Self {
+            m,
+            t_lo,
+            t_up,
+            c,
+            u,
+            u2,
+            d2,
+            c_u2,
+            b3d,
+            a,
+            b4,
+            k,
+        } = self;
+        let tri = row_at(k);
+        let strict = strict_row_at(k);
+        assert!(
+            m.len() >= tri
+                && t_lo.len() >= tri
+                && t_up.len() >= strict
+                && c.len() >= tri
+                && u.len() >= k
+                && u2.len() >= k
+                && d2.len() >= k
+                && c_u2.len() >= k
+                && b3d.len() >= k
+        );
+        let mut m_rem = &mut m[..tri];
+        let mut tl_rem = &mut t_lo[..tri];
+        let mut tu_rem = &mut t_up[..strict];
+        let mut c_rem = &c[..tri];
+        let u = &u[..k];
+        let u2 = &u2[..k];
+        let d2 = &d2[..k];
+        let c_u2 = &c_u2[..k];
+        let b3d = &b3d[..k];
+        let va = simd.splat_f64s(a);
+        for i in 0..k {
+            let (m_all, mr) = std::mem::take(&mut m_rem).split_at_mut(i + 1);
+            m_rem = mr;
+            let (tl_all, tlr) = std::mem::take(&mut tl_rem).split_at_mut(i + 1);
+            tl_rem = tlr;
+            let (tu_row, tur) = std::mem::take(&mut tu_rem).split_at_mut(i);
+            tu_rem = tur;
+            let (c_all, cr) = c_rem.split_at(i + 1);
+            c_rem = cr;
+
+            let ui = u[i];
+            let u2i = u2[i];
+            let d2i = d2[i];
+            let cii = c_all[i];
+            let row_b4 = b4 * d2i;
+            let row_b3_i = b3d[i];
+            let two_ui = 2.0 * ui;
+            let four_ui = 4.0 * ui;
+            let cii_plus_u2i = c_u2[i];
+
+            let (mv, mt) = S::as_mut_simd_f64s(&mut m_all[..i]);
+            let (tlv, tlt) = S::as_mut_simd_f64s(&mut tl_all[..i]);
+            let (tuv, tut) = S::as_mut_simd_f64s(tu_row);
+            let (cv, ct) = S::as_simd_f64s(&c_all[..i]);
+            let (uv, ut) = S::as_simd_f64s(&u[..i]);
+            let (u2v, u2t) = S::as_simd_f64s(&u2[..i]);
+            let (d2v, d2t) = S::as_simd_f64s(&d2[..i]);
+            let (cu2v, cu2t) = S::as_simd_f64s(&c_u2[..i]);
+            let (b3v, b3t) = S::as_simd_f64s(&b3d[..i]);
+
+            let n = mv.len();
+            if n > 0 {
+                let tlv = &mut tlv[..n];
+                let tuv = &mut tuv[..n];
+                let cv = &cv[..n];
+                let uv = &uv[..n];
+                let u2v = &u2v[..n];
+                let d2v = &d2v[..n];
+                let cu2v = &cu2v[..n];
+                let b3v = &b3v[..n];
+                let vui = simd.splat_f64s(ui);
+                let vu2i = simd.splat_f64s(u2i);
+                let vd2i = simd.splat_f64s(d2i);
+                let vcii = simd.splat_f64s(cii);
+                let vrow_b4 = simd.splat_f64s(row_b4);
+                let vrow_b3_i = simd.splat_f64s(row_b3_i);
+                let vtwo_ui = simd.splat_f64s(two_ui);
+                let vfour_ui = simd.splat_f64s(four_ui);
+                let vcii_u2i = simd.splat_f64s(cii_plus_u2i);
+                for j in 0..n {
+                    let cij = cv[j];
+                    let uj = uv[j];
+                    let two_uj = simd.add_f64s(uj, uj);
+                    let u2j = u2v[j];
+                    let d2j = d2v[j];
+                    let cjj_u2j = cu2v[j];
+                    let tij = tlv[j];
+                    let tji = tuv[j];
+                    let mij = mv[j];
+
+                    // m_row[j] = a * ((((mij - two_ui*tij) - two_uj*tji) + u2i*cjj_u2j)
+                    //                 + u2j*cii + (four_ui*uj)*cij) + row_b4*d2j
+                    let acc = simd.sub_f64s(mij, simd.mul_f64s(vtwo_ui, tij));
+                    let acc = simd.sub_f64s(acc, simd.mul_f64s(two_uj, tji));
+                    let acc = simd.add_f64s(acc, simd.mul_f64s(vu2i, cjj_u2j));
+                    let acc = simd.add_f64s(acc, simd.mul_f64s(u2j, vcii));
+                    let acc = simd.add_f64s(acc, simd.mul_f64s(simd.mul_f64s(vfour_ui, uj), cij));
+                    mv[j] = simd.add_f64s(simd.mul_f64s(va, acc), simd.mul_f64s(vrow_b4, d2j));
+
+                    // tl_row[j] = a * ((tij - two_uj*cij) - ui*cjj_u2j) + row_b3_i*d2j
+                    let tl_acc = simd.sub_f64s(tij, simd.mul_f64s(two_uj, cij));
+                    let tl_acc = simd.sub_f64s(tl_acc, simd.mul_f64s(vui, cjj_u2j));
+                    tlv[j] =
+                        simd.add_f64s(simd.mul_f64s(va, tl_acc), simd.mul_f64s(vrow_b3_i, d2j));
+
+                    // tu_row[j] = a * ((tji - two_ui*cij) - uj*cii_u2i) + b3d[j]*d2i
+                    let tu_acc = simd.sub_f64s(tji, simd.mul_f64s(vtwo_ui, cij));
+                    let tu_acc = simd.sub_f64s(tu_acc, simd.mul_f64s(uj, vcii_u2i));
+                    tuv[j] = simd.add_f64s(simd.mul_f64s(va, tu_acc), simd.mul_f64s(b3v[j], vd2i));
+                }
+            }
+            let nt = mt.len();
+            if nt > 0 {
+                let tlt = &mut tlt[..nt];
+                let tut = &mut tut[..nt];
+                let ct = &ct[..nt];
+                let ut = &ut[..nt];
+                let u2t = &u2t[..nt];
+                let d2t = &d2t[..nt];
+                let cu2t = &cu2t[..nt];
+                let b3t = &b3t[..nt];
+                for j in 0..nt {
+                    let cij = ct[j];
+                    let uj = ut[j];
+                    let two_uj = 2.0 * uj;
+                    let u2j = u2t[j];
+                    let d2j = d2t[j];
+                    let cjj_u2j = cu2t[j];
+                    let tij = tlt[j];
+                    let tji = tut[j];
+                    let mij = mt[j];
+                    mt[j] = a
+                        * (mij - two_ui * tij - two_uj * tji
+                            + u2i * cjj_u2j
+                            + u2j * cii
+                            + four_ui * uj * cij)
+                        + row_b4 * d2j;
+                    tlt[j] = a * (tij - two_uj * cij - ui * cjj_u2j) + row_b3_i * d2j;
+                    tut[j] = a * (tji - two_ui * cij - uj * cii_plus_u2i) + b3t[j] * d2i;
+                }
+            }
+            // Diagonal `j == i`.
+            let tii = tl_all[i];
+            let mii = m_all[i];
+            m_all[i] = a * (mii - 4.0 * ui * tii + 6.0 * u2i * cii + u2i * u2i) + row_b4 * d2i;
+            tl_all[i] = a * (tii - 3.0 * ui * cii - ui * u2i) + row_b3_i * d2i;
+        }
+    }
+}
+
 /// What a shrunk accumulator keeps beside its moments: the fourth moments
 /// Ledoit and Wolf's intensity reads (absent for the others), and Kish's
 /// size as of the last row that moved the moments.
@@ -1215,6 +1762,37 @@ pub(crate) fn intensity(
             ledoit_wolf(q, q as f64, frob2, fourth_z, n)
         }
     }
+}
+
+/// Like [`intensity`], reusing caller `scratch` (`2k` floats) and optionally
+/// populating `sd_out` with `√c_ii` when `shrinkage` is `LedoitWolfDiag` and
+/// every feature took the fast path (returned as `(intensity, sd_ready)`).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn intensity_in(
+    shrinkage: &Shrinkage,
+    c: &[f64],
+    k: usize,
+    n: Option<f64>,
+    fourth: Option<(f64, i32)>,
+    diag_m: Option<(&[f64], &[i32])>,
+    scratch: &mut Vec<f64>,
+    sd_out: Option<&mut Vec<f64>>,
+) -> (f64, bool) {
+    if let Shrinkage::LedoitWolfDiag = shrinkage {
+        if k <= 1 {
+            return (0.0, false);
+        }
+        if !n.is_some_and(|v| v > 0.0 && v.is_finite()) {
+            return (f64::NAN, false);
+        }
+        let Some((m, scales)) = diag_m else {
+            return (f64::NAN, false);
+        };
+        let (q, frob2, fourth_z, sd_ready) =
+            corr_frob2_and_fourth_in(c, m, scales, k, scratch, sd_out);
+        return (ledoit_wolf(q, q as f64, frob2, fourth_z, n), sd_ready);
+    }
+    (intensity(shrinkage, c, k, n, fourth, diag_m), false)
 }
 
 #[cfg(test)]

@@ -145,9 +145,59 @@ fn rank_one_rows(c: &mut [f64], k: usize, d: &[f64], a: f64, b: f64) {
 /// were two lengths for the loop to reconcile on every row, and each
 /// row's place two bounds to check (task 374: 60 instructions a row more
 /// than a square's rows at 20 features on arm64, with no statistic read).
+struct RankOneLowerLanes<'a> {
+    c: &'a mut [f64],
+    k: usize,
+    d: &'a [f64],
+    a: f64,
+    ab: f64,
+}
+
+impl pulp::WithSimd for RankOneLowerLanes<'_> {
+    type Output = ();
+
+    #[inline(always)]
+    fn with_simd<S: pulp::Simd>(self, simd: S) {
+        let Self { c, k, d, a, ab } = self;
+        let tri = row_at(k);
+        assert!(c.len() >= tri && d.len() >= k);
+        let mut rows = &mut c[..tri];
+        let d = &d[..k];
+        let va = simd.splat_f64s(a);
+        for (i, &di) in d.iter().enumerate() {
+            let ab_di = ab * di;
+            let (row, rest) = std::mem::take(&mut rows).split_at_mut(i + 1);
+            rows = rest;
+            let (cv, ct) = S::as_mut_simd_f64s(row);
+            let (dv, dt) = S::as_simd_f64s(&d[..=i]);
+            let n = cv.len();
+            if n > 0 {
+                let dv = &dv[..n];
+                let vab_di = simd.splat_f64s(ab_di);
+                let (c2, c1) = cv.as_chunks_mut::<2>();
+                let (d2, d1) = dv.as_chunks::<2>();
+                for (cc, dd) in c2.iter_mut().zip(d2) {
+                    cc[0] = simd.add_f64s(simd.mul_f64s(va, cc[0]), simd.mul_f64s(vab_di, dd[0]));
+                    cc[1] = simd.add_f64s(simd.mul_f64s(va, cc[1]), simd.mul_f64s(vab_di, dd[1]));
+                }
+                if let (Some(cc), Some(&dd)) = (c1.first_mut(), d1.first()) {
+                    *cc = simd.add_f64s(simd.mul_f64s(va, *cc), simd.mul_f64s(vab_di, dd));
+                }
+            }
+            for (cj, &dj) in ct.iter_mut().zip(dt) {
+                *cj = a * *cj + ab_di * dj;
+            }
+        }
+    }
+}
+
 #[inline(never)]
 fn rank_one_lower_rows(c: &mut [f64], k: usize, d: &[f64], a: f64, b: f64) {
     let ab = a * b;
+    if k >= 4 {
+        crate::shrink::dispatch_simd(RankOneLowerLanes { c, k, d, a, ab });
+        return;
+    }
     let mut rows = &mut c[..row_at(k)];
     for (i, &di) in d[..k].iter().enumerate() {
         let ab_di = ab * di;
@@ -2963,6 +3013,9 @@ pub struct EwCovModel {
     /// ([`crate::OnlineModel::hold_settle`]): not state.
     #[serde(skip)]
     settle_held: bool,
+    /// Cached `cfg.decay.factor(d_clock)` for up to 4 recent clock steps.
+    #[serde(skip)]
+    decay_cache: crate::shrink::ExpCache,
 }
 
 /// [`EwCovModel`]'s working space for shrinkage: the shrunk copy of the
@@ -3010,6 +3063,7 @@ impl Serialize for EwCovModel {
             stats_mask: _,
             shrunk: _,
             settle_held: _,
+            decay_cache: _,
         } = self;
         Out {
             cfg,
@@ -3029,6 +3083,7 @@ impl Serialize for EwCovModel {
 const STATS_INIT: u8 = 1;
 const STATS_PARTIAL: u8 = 2;
 const STATS_LOGLIK: u8 = 4;
+const STATS_MAHAL: u8 = 8;
 
 #[derive(Debug, Clone, Copy, Default)]
 struct StatsMask(u8);
@@ -3042,7 +3097,23 @@ impl StatsMask {
         if stats.contains(&EwCovStat::Loglik) {
             mask |= STATS_LOGLIK;
         }
+        if stats.contains(&EwCovStat::Mahal) {
+            mask |= STATS_MAHAL;
+        }
         Self(mask)
+    }
+
+    #[inline]
+    fn needs_precision(self) -> bool {
+        (self.0 & (STATS_INIT | STATS_PARTIAL | STATS_LOGLIK)) != STATS_INIT
+    }
+
+    /// True when stats contain no precision, loglik, or mahal reads (only
+    /// elementwise moments/correlations/shrinkage), so diagonal shrinkage can
+    /// scale off-diagonals inline without copying `EwCov`.
+    #[inline]
+    fn diag_inline_ok(self) -> bool {
+        self.0 == STATS_INIT
     }
 }
 
@@ -3185,6 +3256,7 @@ impl EwCovModel {
             stats_mask,
             shrunk: crate::window::Kept::default(),
             settle_held: false,
+            decay_cache: crate::shrink::ExpCache::default(),
         })
     }
 
@@ -3310,6 +3382,34 @@ impl EwCovModel {
         )
     }
 
+    /// [`Self::intensity_of`] reusing `scratch` and optionally writing `√c_ii`
+    /// into `sd_out` (returned as `(intensity, sd_ready)`).
+    fn intensity_of_in(
+        &self,
+        cov: &EwCov,
+        scratch: &mut Vec<f64>,
+        sd_out: Option<&mut Vec<f64>>,
+    ) -> (f64, bool) {
+        let (Some(sh), Some(st)) = (self.cfg.shrinkage.as_ref(), self.shrink.as_ref()) else {
+            return (0.0, false);
+        };
+        let n = if self.win.is_some() {
+            cov.n_kish()
+        } else {
+            st.kish()
+        };
+        crate::shrink::intensity_in(
+            sh,
+            cov.comoments().packed(),
+            cov.k(),
+            n,
+            st.fourth().map(crate::Fourth::scaled),
+            st.diag_fourth().map(|d| (d.m(), d.scales())),
+            scratch,
+            sd_out,
+        )
+    }
+
     /// `cov` with its co-moments shrunk ([`EwCovCfg::shrinkage`]), written
     /// into `work`, and the intensity; `cov` itself and 0 without
     /// shrinkage, so a model without it reads what it always read.
@@ -3320,6 +3420,16 @@ impl EwCovModel {
         let s = self.intensity_of(cov);
         cov.shrunk_into(work, s, sh.target_kind());
         (work.as_ref().unwrap_or(cov), s)
+    }
+
+    /// [`Self::shrunk`] with reusable scratch in [`ShrunkWork`].
+    fn shrunk_with<'a>(&self, cov: &'a EwCov, work: &'a mut ShrunkWork) -> (&'a EwCov, f64) {
+        let Some(sh) = self.cfg.shrinkage.as_ref() else {
+            return (cov, 0.0);
+        };
+        let (s, _) = self.intensity_of_in(cov, &mut work.cu, None);
+        cov.shrunk_into(&mut work.cov, s, sh.target_kind());
+        (work.cov.as_ref().unwrap_or(cov), s)
     }
 
     /// Out-of-sample Gaussian log-density of `x` under the moments kept (or
@@ -3739,7 +3849,7 @@ impl EwCovModel {
         std: &mut Vec<f64>,
         s: f64,
     ) {
-        if self.stats_mask.0 != STATS_INIT {
+        if self.stats_mask.needs_precision() {
             self.read_with_precision_into(cov, raw, x, out, std, s);
             return;
         }
@@ -3753,6 +3863,7 @@ impl EwCovModel {
         }
         let mut rest = out.as_mut_slice();
         let scale = self.second_moment_scale(cov);
+        let mut sd_ready = false;
         for stat in &self.cfg.stats {
             match stat {
                 EwCovStat::Mean => {
@@ -3766,8 +3877,21 @@ impl EwCovModel {
                     }
                 }
                 EwCovStat::Std => {
-                    for (o, v) in slots(&mut rest, k).iter_mut().zip(cov.vars()) {
-                        *o = (scale * v).sqrt();
+                    if scale == 1.0 {
+                        if std.len() != k {
+                            std.resize(k, 0.0);
+                        }
+                        let dst = slots(&mut rest, k);
+                        for ((o, s_dst), v) in dst.iter_mut().zip(std.iter_mut()).zip(cov.vars()) {
+                            let sd = (scale * v).sqrt();
+                            *o = sd;
+                            *s_dst = sd;
+                        }
+                        sd_ready = true;
+                    } else {
+                        for (o, v) in slots(&mut rest, k).iter_mut().zip(cov.vars()) {
+                            *o = (scale * v).sqrt();
+                        }
                     }
                 }
                 EwCovStat::Cov => {
@@ -3776,14 +3900,21 @@ impl EwCovModel {
                         .upper_rows_map(k, dst, cov.means(), |v, _, _| scale * v);
                 }
                 EwCovStat::Corr => {
-                    if std.len() != k {
-                        std.resize(k, 0.0);
-                    }
-                    for (o, v) in std.iter_mut().zip(cov.vars()) {
-                        *o = v.sqrt();
+                    if !sd_ready {
+                        if std.len() != k {
+                            std.resize(k, 0.0);
+                        }
+                        for (o, v) in std.iter_mut().zip(cov.vars()) {
+                            *o = v.sqrt();
+                        }
+                        sd_ready = true;
                     }
                     let dst = slots(&mut rest, k * (k - 1) / 2);
-                    cov.comoments().upper_rows_map(k, dst, std, correlation);
+                    if k >= 9 {
+                        cov.comoments().upper_rows_corr(k, dst, std, None);
+                    } else {
+                        cov.comoments().upper_rows_map(k, dst, std, correlation);
+                    }
                 }
                 EwCovStat::RawCov => {
                     let dst = slots(&mut rest, k * (k + 1) / 2);
@@ -3819,6 +3950,110 @@ impl EwCovModel {
         }
         if self.mahal_q.is_some() || self.cfg.pca > 0 {
             self.read_tail_into(cov, x, k, rest);
+        }
+    }
+
+    /// [`Self::read_into`] for diagonal shrinkage (`Σ̂ = (1 − s) C + s diag(C)`,
+    /// finite `s`) when no precision/mahal/pca stat is requested: scales
+    /// off-diagonals by `keep = 1.0 - s` inline without copying `EwCov`, and
+    /// reuses `std` (`√c_ii`) when `sd_ready` holds — bit-identical to
+    /// `shrunk_into` followed by `read_into`.
+    fn read_into_diag_shrunk(
+        &self,
+        cov: &EwCov,
+        out: &mut Vec<f64>,
+        std: &mut Vec<f64>,
+        s: f64,
+        mut sd_ready: bool,
+    ) {
+        let k = self.cfg.n_features;
+        let n = self.cfg.n_outputs();
+        if out.len() != n {
+            out.resize(n, 0.0);
+        }
+        let mut rest = out.as_mut_slice();
+        let scale = self.second_moment_scale(cov);
+        let keep = 1.0 - s;
+        for stat in &self.cfg.stats {
+            match stat {
+                EwCovStat::Mean => {
+                    for (i, o) in slots(&mut rest, k).iter_mut().enumerate() {
+                        *o = cov.mean(i);
+                    }
+                }
+                EwCovStat::Var => {
+                    for (o, v) in slots(&mut rest, k).iter_mut().zip(cov.vars()) {
+                        *o = scale * v;
+                    }
+                }
+                EwCovStat::Std => {
+                    if sd_ready && scale == 1.0 {
+                        slots(&mut rest, k).copy_from_slice(&std[..k]);
+                    } else {
+                        for (o, v) in slots(&mut rest, k).iter_mut().zip(cov.vars()) {
+                            *o = (scale * v).sqrt();
+                        }
+                    }
+                }
+                EwCovStat::Cov => {
+                    let dst = slots(&mut rest, k * (k - 1) / 2);
+                    if scale == 1.0 {
+                        cov.comoments()
+                            .upper_rows_map(k, dst, cov.means(), |v, _, _| keep * v);
+                    } else {
+                        cov.comoments()
+                            .upper_rows_map(k, dst, cov.means(), |v, _, _| scale * (keep * v));
+                    }
+                }
+                EwCovStat::Corr => {
+                    if !sd_ready {
+                        if std.len() != k {
+                            std.resize(k, 0.0);
+                        }
+                        for (o, v) in std.iter_mut().zip(cov.vars()) {
+                            *o = v.sqrt();
+                        }
+                        sd_ready = true;
+                    }
+                    let dst = slots(&mut rest, k * (k - 1) / 2);
+                    if k >= 9 {
+                        cov.comoments().upper_rows_corr(k, dst, std, Some(keep));
+                    } else {
+                        cov.comoments()
+                            .upper_rows_map(k, dst, std, |v, si, sj| correlation(keep * v, si, sj));
+                    }
+                }
+                EwCovStat::RawCov => {
+                    let dst = slots(&mut rest, k * (k + 1) / 2);
+                    let mut idx = 0;
+                    for i in 0..k {
+                        for j in i..k {
+                            dst[idx] = cov.raw(i, j);
+                            idx += 1;
+                        }
+                    }
+                }
+                EwCovStat::LagCorr => {
+                    if !sd_ready {
+                        if std.len() != k {
+                            std.resize(k, 0.0);
+                        }
+                        for (o, v) in std.iter_mut().zip(cov.vars()) {
+                            *o = v.sqrt();
+                        }
+                        sd_ready = true;
+                    }
+                    let dst = slots(&mut rest, self.cfg.lags.len() * k * k);
+                    match &self.lag {
+                        Some(lag) => lag_corrs_into(lag.comoments(), std, k, dst),
+                        None => dst.fill(f64::NAN),
+                    }
+                }
+                EwCovStat::Shrinkage => slots(&mut rest, 1)[0] = s,
+                EwCovStat::Mahal | EwCovStat::PartialCorr | EwCovStat::Loglik => {
+                    unreachable!("checked by diag_inline_ok")
+                }
+            }
         }
     }
 
@@ -3987,12 +4222,19 @@ impl EwCovModel {
             && let Some((a, b)) = self.cov.mixing(lam, weight)
         {
             let work = self.shrunk.get();
-            work.d.clear();
-            work.d.extend(
-                x.iter()
-                    .enumerate()
-                    .map(|(i, &xi)| self.cov.deviation(i, xi)),
-            );
+            let k = x.len();
+            if work.d.len() != k {
+                work.d.resize(k, 0.0);
+            }
+            for (((di, &xi), &mi), &li) in work
+                .d
+                .iter_mut()
+                .zip(x)
+                .zip(self.cov.means())
+                .zip(self.cov.means_lo())
+            {
+                *di = crate::comp::dev(xi, mi, li);
+            }
             st.learn(self.cov.comoments().packed(), &work.d, a, b, &mut work.cu);
         }
     }
@@ -4027,13 +4269,30 @@ impl EwCovModel {
         } else if n_eff >= self.cfg.min_weight {
             let view = self.view_kept(kept);
             // One call of the read, so it is inlined as it was before
-            // shrinkage.
-            let (cov, s) = if self.cfg.shrinkage.is_some() {
-                self.shrunk(view, &mut shrunk.get().cov)
+            // shrinkage. For diagonal shrinkage with elementwise stats alone,
+            // scale off-diagonals inline without copying `EwCov`.
+            if let Some(sh) = self.cfg.shrinkage.as_ref() {
+                if sh.is_diagonal()
+                    && self.stats_mask.diag_inline_ok()
+                    && self.mahal_q.is_none()
+                    && self.cfg.pca == 0
+                {
+                    let work = shrunk.get();
+                    let (s, sd_ready) = self.intensity_of_in(view, &mut work.cu, Some(std));
+                    if !s.is_nan() {
+                        self.read_into_diag_shrunk(view, &mut out.pred, std, s, sd_ready);
+                    } else {
+                        view.shrunk_into(&mut work.cov, s, sh.target_kind());
+                        let cov = work.cov.as_ref().unwrap_or(view);
+                        self.read_into(cov, view, x, &mut out.pred, std, s);
+                    }
+                } else {
+                    let (cov, s) = self.shrunk_with(view, shrunk.get());
+                    self.read_into(cov, view, x, &mut out.pred, std, s);
+                }
             } else {
-                (view, 0.0)
-            };
-            self.read_into(cov, view, x, &mut out.pred, std, s);
+                self.read_into(view, view, x, &mut out.pred, std, 0.0);
+            }
         } else {
             out.pred.clear();
             out.pred.resize(self.cfg.n_outputs(), f64::NAN);
@@ -4176,7 +4435,8 @@ impl crate::OnlineModel for EwCovModel {
         self.shrunk.put(shrunk);
         self.std.0 = std;
         self.view.put(kept);
-        let lam = self.cfg.decay.factor(d_clock);
+        let decay = self.cfg.decay;
+        let lam = self.decay_cache.get_or(d_clock, |d| decay.factor(d));
         if let Some(q) = self.mahal_q.as_mut() {
             // The row's own out-of-sample score joins the history it will be
             // thresholded against, as `resid_quantiles` does for |resid|.

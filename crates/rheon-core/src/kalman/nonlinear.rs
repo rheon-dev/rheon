@@ -68,7 +68,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{Kalman, KalmanCfg, a_number_or_none, forms, matvec, transit};
+use super::{Kalman, KalmanCfg, a_number_or_none, forms, matvec_sym as matvec, transit};
 use crate::family::{ETA_CLIP, Family, GlmFamily, GlmLink, LibmMath};
 use crate::{Decay, Step};
 
@@ -918,6 +918,69 @@ fn phi_portable(cfg: &KalmanCfg, i: usize, d_clock: f64) -> f64 {
     Decay::Halflife(cfg.revert_of(i)).portable_factor(d_clock)
 }
 
+/// Fast random-walk (`!cfg.reverts()`) process noise addition `Q * d` in
+/// anchor coordinates directly on dense `k x k` matrix `p`, reading `p[diag]
+/// != 0.0` inline without a `sized_before` copy or `ou_factor_portable` calls.
+#[allow(clippy::too_many_arguments)]
+fn add_noise_rw_to(
+    cfg: &KalmanCfg,
+    q: &[f64],
+    d: f64,
+    open: bool,
+    map_a: &[f64],
+    map_c: &[f64],
+    p: &mut [f64],
+) {
+    let k = cfg.k_total();
+    let off = usize::from(cfg.fit_intercept);
+    if !cfg.standardize {
+        let start = if open { off } else { 0 };
+        let mut diag = start * (k + 1);
+        for &qi in &q[start..k] {
+            let qd = qi * d;
+            if qd != 0.0 && p[diag] != 0.0 {
+                p[diag] += qd;
+            }
+            diag += k + 1;
+        }
+        return;
+    }
+    if off == 1 && !open {
+        let qd0 = q[0] * d;
+        if qd0 != 0.0 && p[0] != 0.0 {
+            p[0] += qd0;
+        }
+        let mut corner = 0.0;
+        let mut diag = k + 1;
+        for i in 1..k {
+            let qd = q[i] * d;
+            if qd != 0.0 && p[diag] != 0.0 {
+                let a = map_a[i];
+                let v = map_c[i] / a;
+                corner += v * v * qd;
+                let o = -v * qd / a;
+                p[i] += o;
+                p[i * k] += o;
+                p[diag] += qd / (a * a);
+            }
+            diag += k + 1;
+        }
+        if corner != 0.0 {
+            p[0] += corner;
+        }
+    } else {
+        let mut diag = off * (k + 1);
+        for i in off..k {
+            let qd = q[i] * d;
+            if qd != 0.0 && p[diag] != 0.0 {
+                let a = map_a[i];
+                p[diag] += qd / (a * a);
+            }
+            diag += k + 1;
+        }
+    }
+}
+
 /// Add process noise `Q * ou_factor(r_i, d)` in anchor coordinates to a dense
 /// `k x k` matrix `p`, respecting `open` (unstarted level) and `sized_before`
 /// (slots sized before `transition` ran).
@@ -1414,7 +1477,15 @@ impl Kalman {
     /// start_mean`). Then `b ← b⁻ + (δ / v) P z` and `P ← P⁻ − s K Kᵀ` with
     /// `K = m P z / s`, `s = m² v + φ V / w`, read at the mode. `false`, with
     /// nothing moved, where the row gives no step.
-    pub(super) fn iterated_step(&mut self, j: usize, y: f64, weight: f64, r_scale: f64) -> bool {
+    #[inline(never)]
+    pub(super) fn iterated_step(
+        &mut self,
+        j: usize,
+        y: f64,
+        weight: f64,
+        r_scale: f64,
+        cached_mu0: Option<f64>,
+    ) -> bool {
         let obs = self.cfg.obs.clone();
         matvec(&self.p[j], &self.zs, &mut self.pz);
         let v = crate::solve::clamp_rounding(
@@ -1429,29 +1500,37 @@ impl Kalman {
         }
         let eta = self.zb[j];
         let phi = r_scale;
-        let f_at = |d: f64| -> Option<f64> {
+        let f_at = |d: f64| -> Option<(f64, f64)> {
             let (_, mu) = obs.mean_libm(eta + d)?;
             let f = d * d / (2.0 * v) + weight * obs.deviance_libm(y, mu) / (2.0 * phi);
-            f.is_finite().then_some(f)
+            f.is_finite().then_some((mu, f))
         };
-        let mut delta = if obs.mean_libm(eta).is_some() {
-            0.0
-        } else {
-            let Some(start) = obs.start_mean(y, weight).and_then(|mu| obs.link_libm(mu)) else {
-                return false;
-            };
-            start - eta
-        };
-        let Some(mut f) = f_at(delta) else {
-            return false;
+        let mu0_opt = cached_mu0.or_else(|| obs.mean_libm(eta).map(|(_, mu)| mu));
+        let (mut delta, mut mu, mut f) = match mu0_opt {
+            Some(mu0) => {
+                // `d = 0.0`: `eta + 0.0 == eta`, reusing `mu0` avoids redundant
+                // `mean_libm` (`libm::exp`) evaluations on every row.
+                let f0 = 0.0 / (2.0 * v) + weight * obs.deviance_libm(y, mu0) / (2.0 * phi);
+                if !f0.is_finite() {
+                    return false;
+                }
+                (0.0, mu0, f0)
+            }
+            None => {
+                let Some(start) = obs.start_mean(y, weight).and_then(|mu| obs.link_libm(mu)) else {
+                    return false;
+                };
+                let d0 = start - eta;
+                let Some((mu0, f0)) = f_at(d0) else {
+                    return false;
+                };
+                (d0, mu0, f0)
+            }
         };
         // The rounding `f` is read at: a decrease below it is no decrease
         // the doubles can show, and a step at the index's rounding no step.
         let floor = |f: f64| 4.0 * f64::EPSILON * (1.0 + f.abs());
         for _ in 0..MAX_NEWTON_STEPS {
-            let Some((_, mu)) = obs.mean_libm(eta + delta) else {
-                break;
-            };
             let m = obs.inv_link_deriv_libm(mu);
             let var = obs.variance_libm(mu);
             let grad = delta / v - weight * (y - mu) * m / (phi * var);
@@ -1487,10 +1566,11 @@ impl Kalman {
             let mut moved = false;
             while t * step.abs() > f64::EPSILON * (1.0 + (eta + delta).abs()) {
                 let cand = delta + t * step;
-                if let Some(fc) = f_at(cand)
+                if let Some((muc, fc)) = f_at(cand)
                     && (fc <= f - 1e-4 * t * decrement || near)
                 {
                     delta = cand;
+                    mu = muc;
                     f = fc;
                     moved = true;
                     break;
@@ -1504,9 +1584,6 @@ impl Kalman {
                 break;
             }
         }
-        let Some((_, mu)) = obs.mean_libm(eta + delta) else {
-            return false;
-        };
         let m = obs.inv_link_deriv_libm(mu);
         let r = phi * obs.variance_libm(mu) / weight;
         let s = m * m * v + r;
@@ -1617,6 +1694,25 @@ impl Kalman {
             false
         };
         if self.cfg.q.is_some() {
+            if !reverts && let Some(ref q_vec) = self.cfg.q {
+                for j in 0..m {
+                    if forms::unsized_of::<false>(&self.p[j], k) {
+                        continue;
+                    }
+                    let open = self.level_open(j);
+                    add_noise_rw_to(
+                        &self.cfg,
+                        q_vec,
+                        d_clock,
+                        open,
+                        &self.map_a,
+                        &self.map_c,
+                        &mut self.p[j],
+                    );
+                }
+                self.gbuf = g;
+                return;
+            }
             let g_opt = coupled.then_some(&g[..]);
             let mut sized_before = std::mem::take(&mut self.sized_buf);
             sized_before.resize(k, false);
@@ -1647,6 +1743,7 @@ impl Kalman {
             self.qbuf = q;
             self.sized_buf = sized_before;
         } else {
+            let cached_f = self.cached_scalar_discount_f(d_clock);
             let mut p_all = std::mem::take(&mut self.p);
             let mut diag = std::mem::take(&mut self.diagbuf);
             let mut scale = std::mem::take(&mut self.scalebuf);
@@ -1656,7 +1753,7 @@ impl Kalman {
                 if forms::unsized_of::<false>(p_j, k) {
                     continue;
                 }
-                self.apply_discount_in::<false>(
+                self.apply_discount_with_f::<false>(
                     p_j,
                     d_clock,
                     cap,
@@ -1667,6 +1764,7 @@ impl Kalman {
                     &mut scale,
                     &mut g,
                     &mut v,
+                    cached_f,
                 );
             }
             self.p = p_all;
@@ -1935,7 +2033,10 @@ impl Kalman {
         self.ensure_nl_work();
 
         let m = self.cfg.n_targets;
-        let lam = self.cfg.decay.portable_factor(d_clock);
+        let decay = self.cfg.decay;
+        let lam = self
+            .decay_cache
+            .get_or(d_clock, |d| decay.portable_factor(d));
 
         if self.cfg.fit_intercept {
             self.zbuf[0] = 1.0;
@@ -2004,12 +2105,14 @@ impl Kalman {
             let wants_pred = (ready || !self.cfg.min_weight_holds_learning) && predicts;
             let obs = self.cfg.obs.clone();
             let mut cached_ukf: Option<UkfEval> = None;
+            let mut cached_ekf_mu: Option<f64> = None;
 
             if let Some(yj) = work.y_ok[j] {
                 // Compute `pred` BEFORE sizing any new slots (Rule 2 + predict parity).
                 if obs.filter == KalmanFilter::Ekf {
                     if wants_pred && let Some((_, mu)) = obs.mean_libm(self.zb[j]) {
                         *pred_slot = a_number_or_none(mu);
+                        cached_ekf_mu = Some(mu);
                     }
                 } else if wants_pred {
                     let ev = eval_ukf(
@@ -2038,6 +2141,7 @@ impl Kalman {
                 };
                 if newly_sized {
                     cached_ukf = None;
+                    cached_ekf_mu = None;
                 }
 
                 // Smoother links pending `(b_n, P_n)` to `(b⁻_{n+1}, P⁻_{n+1})`.
@@ -2068,7 +2172,7 @@ impl Kalman {
                         })
                     };
                     if !ukf_done {
-                        self.iterated_step(j, yj, weight, r_scale);
+                        self.iterated_step(j, yj, weight, r_scale, cached_ekf_mu);
                     }
                 }
 

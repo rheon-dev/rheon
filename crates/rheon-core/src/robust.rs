@@ -880,7 +880,7 @@ impl RobustCfg {
     }
 }
 
-#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Deserialize)]
 pub struct Robust {
     cfg: RobustCfg,
     /// One accumulator per target (the robust weights are per target).
@@ -1057,10 +1057,176 @@ pub struct Robust {
     warning: Option<u64>,
     #[serde(skip)]
     cap_for_test: Option<u64>,
+    /// Per-target dirty flag for lazily deferring [`Self::refresh_spread_scale`]
+    /// from `RowUpdate::Fit` until `spread_scale[j]` is actually read (at a
+    /// solve, nudge, rejected fit, refit, save, or debug/equality read).
+    #[serde(skip)]
+    spread_scale_dirty: Vec<bool>,
+    /// Cached `cfg.decay.factor(d_clock)` for up to 4 recent clock steps.
+    #[serde(skip)]
+    decay_cache: crate::shrink::ExpCache,
+    /// Cached `cfg.huber_scale_decay.factor(d_clock)` for up to 4 recent clock steps.
+    #[serde(skip)]
+    scale_decay_cache: crate::shrink::ExpCache,
 }
 
 fn is_false(b: &bool) -> bool {
     !*b
+}
+
+impl Serialize for Robust {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        #[derive(Serialize)]
+        #[serde(rename = "Robust")]
+        struct RobustOut<'a> {
+            cfg: &'a RobustCfg,
+            cov: &'a [EwCov],
+            wj: &'a [f64],
+            wobs: &'a [f64],
+            nobs: &'a [f64],
+            cross: &'a [Vec<f64>],
+            ybar: &'a [f64],
+            sig2: &'a [f64],
+            wsig: &'a [f64],
+            w_raw: f64,
+            beta: &'a Option<Fit<Vec<Vec<f64>>>>,
+            since_solve: &'a Since,
+            rows_since_solve: u32,
+            weight_since_solve: f64,
+            solve_failures: u64,
+            ybar_lo: &'a [f64],
+            systems: &'a BandSystems,
+            target_min_weight: &'a [f64],
+            support: &'a Shares,
+            mad: &'a [EwQuantile],
+            refit: &'a [RefitBuf],
+            seen: &'a [u32],
+            first_period_by_share: bool,
+            spread: &'a [crate::EwDiag],
+            spread_scale: std::borrow::Cow<'a, [Vec<f64>]>,
+            warm_by_variance: bool,
+            wsq: &'a [f64],
+            #[serde(skip_serializing_if = "Option::is_none")]
+            place: &'a Option<crate::clock_span::Place>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            over: &'a Option<u64>,
+            #[serde(skip_serializing_if = "is_false")]
+            warned: bool,
+            #[serde(skip_serializing_if = "is_false")]
+            ridge_relative: bool,
+        }
+        let Self {
+            cfg,
+            cov,
+            wj,
+            wobs,
+            nobs,
+            cross,
+            ybar,
+            sig2,
+            wsig,
+            w_raw,
+            beta,
+            since_solve,
+            rows_since_solve,
+            weight_since_solve,
+            solve_failures,
+            ybar_lo,
+            systems,
+            target_min_weight,
+            support,
+            mad,
+            refit,
+            seen,
+            first_period_by_share,
+            spread,
+            spread_scale: _,
+            warm_by_variance,
+            wsq,
+            zbuf: _,
+            nudge: _,
+            scratch: _,
+            place,
+            over,
+            warned,
+            ridge_relative,
+            warning: _,
+            cap_for_test: _,
+            spread_scale_dirty: _,
+            decay_cache: _,
+            scale_decay_cache: _,
+        } = self;
+        RobustOut {
+            cfg,
+            cov,
+            wj,
+            wobs,
+            nobs,
+            cross,
+            ybar,
+            sig2,
+            wsig,
+            w_raw: *w_raw,
+            beta,
+            since_solve,
+            rows_since_solve: *rows_since_solve,
+            weight_since_solve: *weight_since_solve,
+            solve_failures: *solve_failures,
+            ybar_lo,
+            systems,
+            target_min_weight,
+            support,
+            mad,
+            refit,
+            seen,
+            first_period_by_share: *first_period_by_share,
+            spread,
+            spread_scale: self.effective_spread_scale(),
+            warm_by_variance: *warm_by_variance,
+            wsq,
+            place,
+            over,
+            warned: *warned,
+            ridge_relative: *ridge_relative,
+        }
+        .serialize(serializer)
+    }
+}
+
+impl PartialEq for Robust {
+    fn eq(&self, other: &Self) -> bool {
+        self.cfg == other.cfg
+            && self.cov == other.cov
+            && self.wj == other.wj
+            && self.wobs == other.wobs
+            && self.nobs == other.nobs
+            && self.cross == other.cross
+            && self.ybar == other.ybar
+            && self.sig2 == other.sig2
+            && self.wsig == other.wsig
+            && self.w_raw == other.w_raw
+            && self.beta == other.beta
+            && self.since_solve == other.since_solve
+            && self.rows_since_solve == other.rows_since_solve
+            && self.weight_since_solve == other.weight_since_solve
+            && self.solve_failures == other.solve_failures
+            && self.ybar_lo == other.ybar_lo
+            && self.systems == other.systems
+            && self.target_min_weight == other.target_min_weight
+            && self.support == other.support
+            && self.mad == other.mad
+            && self.refit == other.refit
+            && self.seen == other.seen
+            && self.first_period_by_share == other.first_period_by_share
+            && self.spread == other.spread
+            && self.effective_spread_scale() == other.effective_spread_scale()
+            && self.warm_by_variance == other.warm_by_variance
+            && self.wsq == other.wsq
+            && self.place == other.place
+            && self.over == other.over
+            && self.warned == other.warned
+            && self.ridge_relative == other.ridge_relative
+    }
 }
 
 /// Every field as `derive(Debug)` writes it, but the solves' working space,
@@ -1096,7 +1262,7 @@ impl std::fmt::Debug for Robust {
             seen,
             first_period_by_share,
             spread,
-            spread_scale,
+            spread_scale: _,
             zbuf,
             nudge,
             scratch: _,
@@ -1106,8 +1272,12 @@ impl std::fmt::Debug for Robust {
             ridge_relative,
             warning: _,
             cap_for_test: _,
+            spread_scale_dirty: _,
+            decay_cache: _,
+            scale_decay_cache: _,
             warm_by_variance,
         } = self;
+        let eff_spread_scale = self.effective_spread_scale();
         f.debug_struct("Robust")
             .field("cfg", cfg)
             .field("cov", cov)
@@ -1134,7 +1304,7 @@ impl std::fmt::Debug for Robust {
             .field("seen", seen)
             .field("first_period_by_share", first_period_by_share)
             .field("spread", spread)
-            .field("spread_scale", spread_scale)
+            .field("spread_scale", &eff_spread_scale.as_ref())
             .field("place", place)
             .field("over", over)
             .field("warned", warned)
@@ -1431,6 +1601,9 @@ impl Robust {
             ridge_relative: false,
             warning: None,
             cap_for_test: None,
+            spread_scale_dirty: Vec::new(),
+            decay_cache: crate::shrink::ExpCache::default(),
+            scale_decay_cache: crate::shrink::ExpCache::default(),
             seen: if cfg.min_weight_holds_learning {
                 Vec::new()
             } else {
@@ -1514,6 +1687,7 @@ impl Robust {
         } else if !self.cfg.standardize {
             self.spread.clear();
             self.spread_scale.clear();
+            self.spread_scale_dirty.clear();
         }
         self.ridge_relative = on;
         Ok(())
@@ -1865,6 +2039,7 @@ impl Robust {
     /// keeps waiting for its first, which then reads the rebuilt sums.
     #[inline(never)]
     fn refit_target(&mut self, j: usize) {
+        self.flush_spread_scale_target(j);
         let delta = match self.cfg.loss {
             RobustLoss::Huber { delta } => delta,
             RobustLoss::Quantile { tau } => return self.refit_quantile(j, tau),
@@ -2453,6 +2628,7 @@ impl Robust {
         prev: Option<&[Vec<f64>]>,
         beta: &mut [Vec<f64>],
     ) {
+        self.flush_spread_scale_target(j);
         let k = self.cfg.k_total();
         let nc = self.cfg.n_sets();
         self.support.shape(self.cfg.n_targets * nc, k);
@@ -2719,32 +2895,90 @@ impl Robust {
         let (a, keep, s, inv_s) = (&mut sc.a, &sc.keep, &sc.s, &mut sc.inv_s);
         let kk = keep.len();
         a.resize(kk * kk, 0.0);
+        let ridge = self.cfg.ridge;
+        let contiguous_from = if kk == 0 {
+            Some(0usize)
+        } else if keep[kk - 1] - keep[0] == kk - 1 {
+            Some(keep[0])
+        } else {
+            None
+        };
         if self.ridge_relative && !self.cfg.standardize {
             inv_s.clear();
             inv_s.extend(keep.iter().map(|&i| 1.0 / s[i]));
-            for (i2, &i) in keep.iter().enumerate() {
-                let inv_si = inv_s[i2];
-                for (j2, &jj) in keep[..=i2].iter().enumerate() {
-                    let g = if self.cfg.fit_intercept {
-                        cov.cov(i + 1, jj + 1)
-                    } else {
-                        cov.raw(i, jj)
-                    };
-                    a[i2 * kk + j2] = (g * inv_si) * inv_s[j2];
+            if self.cfg.fit_intercept {
+                let packed = cov.comoments().packed();
+                if let Some(start) = contiguous_from {
+                    let mut at = crate::ewcov::row_at(start + 1);
+                    for i2 in 0..kk {
+                        let inv_si = inv_s[i2];
+                        let row_c = &packed[at + start + 1..at + start + 2 + i2];
+                        let row_a = &mut a[i2 * kk..i2 * kk + i2 + 1];
+                        for ((dst, &g), &inv_sj) in row_a.iter_mut().zip(row_c).zip(&inv_s[..=i2]) {
+                            *dst = (g * inv_si) * inv_sj;
+                        }
+                        row_a[i2] += ridge;
+                        at += start + i2 + 2;
+                    }
+                } else {
+                    for (i2, &i) in keep.iter().enumerate() {
+                        let inv_si = inv_s[i2];
+                        let row_c = &packed[crate::ewcov::row_at(i + 1)..];
+                        let row_a = &mut a[i2 * kk..i2 * kk + i2 + 1];
+                        for ((dst, &jj), &inv_sj) in
+                            row_a.iter_mut().zip(&keep[..=i2]).zip(&inv_s[..=i2])
+                        {
+                            *dst = (row_c[jj + 1] * inv_si) * inv_sj;
+                        }
+                        row_a[i2] += ridge;
+                    }
                 }
-                a[i2 * kk + i2] += self.cfg.ridge;
+            } else {
+                for (i2, &i) in keep.iter().enumerate() {
+                    let inv_si = inv_s[i2];
+                    let row_a = &mut a[i2 * kk..i2 * kk + i2 + 1];
+                    for ((dst, &jj), &inv_sj) in
+                        row_a.iter_mut().zip(&keep[..=i2]).zip(&inv_s[..=i2])
+                    {
+                        *dst = (cov.raw(i, jj) * inv_si) * inv_sj;
+                    }
+                    row_a[i2] += ridge;
+                }
+            }
+        } else if self.cfg.fit_intercept {
+            let packed = cov.comoments().packed();
+            if let Some(start) = contiguous_from {
+                let mut at = crate::ewcov::row_at(start + 1);
+                for i2 in 0..kk {
+                    let si = s[start + i2];
+                    let row_c = &packed[at + start + 1..at + start + 2 + i2];
+                    let row_a = &mut a[i2 * kk..i2 * kk + i2 + 1];
+                    for ((dst, &g), &sj) in row_a.iter_mut().zip(row_c).zip(&s[start..=start + i2])
+                    {
+                        *dst = g / (si * sj);
+                    }
+                    row_a[i2] += ridge;
+                    at += start + i2 + 2;
+                }
+            } else {
+                for (i2, &i) in keep.iter().enumerate() {
+                    let si = s[i];
+                    let row_c = &packed[crate::ewcov::row_at(i + 1)..];
+                    let row_a = &mut a[i2 * kk..i2 * kk + i2 + 1];
+                    for (dst, &jj) in row_a.iter_mut().zip(&keep[..=i2]) {
+                        *dst = row_c[jj + 1] / (si * s[jj]);
+                    }
+                    row_a[i2] += ridge;
+                }
             }
         } else {
             for (i2, &i) in keep.iter().enumerate() {
-                for (j2, &jj) in keep[..=i2].iter().enumerate() {
-                    let g = if self.cfg.fit_intercept {
-                        cov.cov(i + 1, jj + 1)
-                    } else {
-                        cov.raw(i, jj)
-                    };
-                    a[i2 * kk + j2] = g / (s[i] * s[jj]);
+                let si = s[i];
+                let row_a = &mut a[i2 * kk..i2 * kk + i2 + 1];
+                for (dst, &jj) in row_a.iter_mut().zip(&keep[..=i2]) {
+                    *dst = cov.raw(i, jj) / (si * s[jj]);
                 }
-                a[i2 * kk + i2] += self.cfg.ridge;
+                row_a[i2] += ridge;
             }
         }
     }
@@ -2777,32 +3011,50 @@ impl Robust {
         let cov = &self.cov[j];
         s.clear();
         keep.clear();
-        // Under `standardize`, each feature's scale over every row the
-        // target is learned on (`spread`; REG-18) where that is usable, and
-        // its scale in the band's Gram where it is not: the only one a
-        // state of schema 71 or earlier has until its rows since the load
-        // give one, and on a fresh stream no more than the rows give, the
-        // band's rows being among them. A feature with neither is dropped.
-        let over = |i: usize| {
-            self.spread_scale
-                .get(j)
-                .and_then(|v| v.get(i))
-                .copied()
-                .filter(|v| *v > 0.0 && v.is_finite())
+        // Under `standardize` or `ridge_relative`, each feature's scale over
+        // every row the target is learned on (`spread`; REG-18) where that is
+        // usable, and its scale in the band's Gram where it is not: checked
+        // lazily so steady-state solves skip all `k` `cov` + `sqrt` reads.
+        let dirty = self.spread_scale_dirty.get(j).copied().unwrap_or(false);
+        let over_slice = if dirty {
+            &[][..]
+        } else {
+            self.spread_scale.get(j).map(Vec::as_slice).unwrap_or(&[])
+        };
+        let over = |i: usize| -> Option<f64> {
+            let val = if dirty {
+                self.spread
+                    .get(j)
+                    .map(|d| self.spread_scale_of_diag(d, i))?
+            } else {
+                *over_slice.get(i)?
+            };
+            (val > 0.0 && val.is_finite()).then_some(val)
         };
         let scaled = self.scales_relative();
         if self.cfg.fit_intercept {
             let kf = k - 1;
             if scaled {
+                if !dirty
+                    && over_slice.len() == kf
+                    && over_slice.iter().all(|&v| v > 0.0 && v.is_finite())
+                {
+                    s.extend_from_slice(over_slice);
+                    keep.extend(0..kf);
+                    return;
+                }
                 for i in 0..kf {
-                    let (v, raw) = (cov.cov(i + 1, i + 1), cov.raw(i + 1, i + 1));
-                    let band = crate::variance_is_usable(v, raw).then(|| v.sqrt());
-                    match over(i).or(band) {
-                        Some(scale) => {
-                            s.push(scale);
+                    if let Some(scale) = over(i) {
+                        s.push(scale);
+                        keep.push(i);
+                    } else {
+                        let (v, raw) = (cov.cov(i + 1, i + 1), cov.raw(i + 1, i + 1));
+                        if crate::variance_is_usable(v, raw) {
+                            s.push(v.sqrt());
                             keep.push(i);
+                        } else {
+                            s.push(v.max(0.0).sqrt());
                         }
-                        None => s.push(v.max(0.0).sqrt()),
                     }
                 }
             } else {
@@ -2819,6 +3071,80 @@ impl Robust {
             // moment is usable.
             keep.extend((0..k).filter(|&i| s[i] > 0.0));
         }
+    }
+
+    #[inline]
+    fn spread_scale_of_diag(&self, d: &crate::EwDiag, i: usize) -> f64 {
+        if self.cfg.fit_intercept {
+            let v = d.var(i);
+            if crate::variance_is_usable(v, d.raw(i)) {
+                v.sqrt()
+            } else {
+                0.0
+            }
+        } else {
+            let raw = d.raw(i);
+            if raw > 0.0 { raw.sqrt() } else { 0.0 }
+        }
+    }
+
+    /// Read target `j`'s feature `i` spread scale (materialized or pending).
+    #[cfg(test)]
+    pub(crate) fn spread_scale_at(&self, j: usize, i: usize) -> f64 {
+        if self.spread_scale_dirty.get(j).copied().unwrap_or(false) {
+            self.spread_scale_of_diag(&self.spread[j], i)
+        } else {
+            self.spread_scale[j][i]
+        }
+    }
+
+    /// Effective `spread_scale` with any lazily deferred targets materialized,
+    /// borrowing without allocation when nothing is dirty.
+    fn effective_spread_scale(&self) -> std::borrow::Cow<'_, [Vec<f64>]> {
+        if !self.spread_scale_dirty.iter().any(|&d| d) {
+            return std::borrow::Cow::Borrowed(&self.spread_scale);
+        }
+        let mut out = self.spread_scale.clone();
+        for (j, dirty) in self.spread_scale_dirty.iter().enumerate() {
+            if *dirty && let (Some(d), Some(slot)) = (self.spread.get(j), out.get_mut(j)) {
+                slot.clear();
+                slot.extend((0..d.k()).map(|i| self.spread_scale_of_diag(d, i)));
+            }
+        }
+        std::borrow::Cow::Owned(out)
+    }
+
+    /// Materialize target `j`'s deferred `spread_scale` if marked dirty.
+    #[inline]
+    fn flush_spread_scale_target(&mut self, j: usize) {
+        if let Some(flag) = self.spread_scale_dirty.get_mut(j)
+            && *flag
+        {
+            *flag = false;
+            self.refresh_spread_scale(j);
+        }
+    }
+
+    /// Materialize all deferred `spread_scale` vectors.
+    fn flush_spread_scale(&mut self) {
+        for j in 0..self.spread_scale_dirty.len() {
+            if self.spread_scale_dirty[j] {
+                self.spread_scale_dirty[j] = false;
+                self.refresh_spread_scale(j);
+            }
+        }
+    }
+
+    /// Mark target `j`'s `spread_scale` as matching `self.spread[j]` lazily.
+    #[inline]
+    fn mark_spread_scale_dirty(&mut self, j: usize) {
+        if self.spread.is_empty() {
+            return;
+        }
+        if self.spread_scale_dirty.len() < self.spread.len() {
+            self.spread_scale_dirty.resize(self.spread.len(), false);
+        }
+        self.spread_scale_dirty[j] = true;
     }
 
     /// Target `j`'s scales from its moments over every row, as they stand
@@ -2917,6 +3243,7 @@ impl Robust {
     /// as for a system no jitter factorizes, and for a form that is not a
     /// number (task 181).
     fn nudge_movement(&mut self, j: usize) -> f64 {
+        self.flush_spread_scale_target(j);
         let n = self.cfg.n_targets;
         if self.systems.slot(n, j).is_none() {
             // Built in the solves' working space, into the lists of the
@@ -3038,6 +3365,9 @@ impl Robust {
     /// dropped too (`SpdFactor::updated`).
     fn move_band_system(&mut self, j: usize, a: f64, step: Option<Vec<f64>>) {
         let n = self.cfg.n_targets;
+        if step.is_some() && self.scales_relative() {
+            self.flush_spread_scale_target(j);
+        }
         let moved = step.and_then(|mut v| {
             let mut sys = self.systems.slot(n, j).take()?;
             let mut factor = sys.factor.take()?.updated(a, &mut v)?;
@@ -3303,13 +3633,14 @@ impl OnlineModel for Robust {
         }
         let m = self.cfg.n_targets;
         let k = self.cfg.k_total();
-        let lam = self.cfg.decay.factor(d_clock);
+        let decay = self.cfg.decay;
+        let lam = self.decay_cache.get_or(d_clock, |d| decay.factor(d));
         // The scale's own clock (`huber_scale_decay`), the model's unless
         // given: the same factor, to the bit, where it is not.
-        let lam_scale = self
-            .cfg
-            .huber_scale_decay
-            .map_or(lam, |d| d.factor(d_clock));
+        let lam_scale = match self.cfg.huber_scale_decay {
+            Some(d) => self.scale_decay_cache.get_or(d_clock, |dt| d.factor(dt)),
+            None => lam,
+        };
 
         // The slot whose prediction weighs the row, per target: under
         // feature sets the largest set's, since the sets share the target's
@@ -3502,11 +3833,7 @@ impl OnlineModel for Robust {
             // the loss then does with it (hard rule 8), and as one row.
             let counts = weight > 0.0 && weight.is_finite();
             self.wobs[j] = present + if counts { weight } else { 0.0 };
-            // The features' moments over every row the target is learned on,
-            // at the row's weight, decayed as `wobs` is (REG-18).
-            if let Some(d) = self.spread.get_mut(j) {
-                d.update(x, lam_t, if counts { weight } else { 0.0 });
-            }
+            let spread_w = if counts { weight } else { 0.0 };
             self.nobs[j] = rows + if counts { 1.0 } else { 0.0 };
             // Kish's size of the same rows before this one, from the
             // squares of their weights, decayed alike; their count in a
@@ -3564,6 +3891,12 @@ impl OnlineModel for Robust {
                 // It is a usable row that fails, and counted as present above;
                 // a row holding a value that is not usable never gets here.
                 RowUpdate::Fit { w, .. } if w.is_nan() || w <= 0.0 => {
+                    // Snapshot any pending `spread_scale` from the last band row
+                    // before this rejected row moves `spread` (REG-18).
+                    self.flush_spread_scale_target(j);
+                    if let Some(d) = self.spread.get_mut(j) {
+                        d.update(x, lam_t, spread_w);
+                    }
                     self.cov[j].decay(lam_t);
                     self.wj[j] = aged;
                     // A positive-weight row rejected by a redescending norm
@@ -3582,6 +3915,11 @@ impl OnlineModel for Robust {
                     }
                 }
                 RowUpdate::Fit { w, target } => {
+                    // The features' moments over every row the target is learned on,
+                    // at the row's weight, decayed as `wobs` is (REG-18).
+                    if let Some(d) = self.spread.get_mut(j) {
+                        d.update(x, lam_t, spread_w);
+                    }
                     // The same `a`/`b` as `EwCov::update` forms from the same
                     // weights, and the deviations from the means *before* the
                     // row, as it takes them -- so the cross-moment is read
@@ -3612,15 +3950,21 @@ impl OnlineModel for Robust {
                     let step = if due { None } else { self.band_step(j, a, bb) };
                     self.cov[j].update(&self.zbuf, lam_t, w);
                     self.wj[j] = wj_new;
-                    // The scales move with the band, at the rows that move
-                    // it (`spread_scale`).
-                    self.refresh_spread_scale(j);
+                    // Defer `refresh_spread_scale(j)` until a solve, nudge,
+                    // rejected fit, refit, or save reads `spread_scale[j]`.
+                    self.mark_spread_scale_dirty(j);
                     self.move_band_system(j, a, step);
                     if self.buffer_row(j, x, yj, e_abs, weight, lam, lam_scale, now) {
                         refits.push(j);
                     }
                 }
                 RowUpdate::Nudge { nudge } => {
+                    // Snapshot any pending `spread_scale` from the last band row
+                    // before this outside-band row moves `spread` (REG-18).
+                    self.flush_spread_scale_target(j);
+                    if let Some(d) = self.spread.get_mut(j) {
+                        d.update(x, lam_t, spread_w);
+                    }
                     // Outside the band a row is one term of the score and none
                     // of the Hessian: no weight in the Gram, and `2h*psi(r)*z`
                     // into the cross-moment, which is a mean over `wj` -- so a
@@ -3749,7 +4093,9 @@ impl OnlineModel for Robust {
     }
 
     fn state(&self) -> State {
-        State::new(ModelState::Robust(Box::new(self.clone())))
+        let mut copy = self.clone();
+        copy.flush_spread_scale();
+        State::new(ModelState::Robust(Box::new(copy)))
     }
 
     fn restore(s: &State) -> Result<Self, StateError> {

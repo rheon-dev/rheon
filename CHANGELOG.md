@@ -4090,6 +4090,58 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Performance
 
+- **Bit-identical SIMD and hot-path recovery for `ew_cov` diagonal shrinkage,
+  `kalman` discount/nonlinear/smoother steps, and `huber`/`quantile`
+  variance-relative ridge.** All optimizations preserve every output bit and
+  every serialized state byte (`SAME_BITS`, 0 ULP, zero schema or state-format
+  changes, zero added per-row heap allocations):
+  - **`ew_cov` and `EwCov` rank-one updates**: vectorized the packed-triangle
+    diagonal Ledoit-Wolf fourth-moment update, fused `sqrt`/`1/sd` setup with
+    the correlation Frobenius/fourth-moment pass over reusable scratch (feeding
+    `std` straight into `std`/`corr` readouts), added an inline
+    diagonal-shrinkage readout path that scales off-diagonals without copying
+    `EwCov`, vectorized correlation emission (`k >= 9`) and lower-triangle
+    rank-one updates (`k >= 4`) using strictly unfused SIMD lanes (4-wide AVX2
+    on x86-64, cached 2-wide NEON on arm64), and cached per-step decay factors
+    in a branchless 4-slot `#[serde(skip)]` lookup table.
+  - **`kalman` (linear, EKF/UKF, and smoother)**: widened the `O(k)` uniform
+    discount fast path to standardized filters whenever at least one slope is
+    sized and the PSD bound `2(P_00 + b)` sits below the prior cap, cached
+    scalar decay and discount `exp2` factors in the branchless 4-slot cache,
+    vectorized uniform covariance scaling (`4x` unrolled), symmetric
+    matrix-vector products, rank-one covariance downdates, anchor-map scaling,
+    and gain/coefficient updates (`k >= 8`), avoided redundant `1/a` drift
+    divisions inside the anchor-drift margin, bypassed scratch copies and
+    reversion factors on random-walk nonlinear filters, reused `mean_libm`
+    evaluations across EKF predictions and Newton iterations, and lifted
+    fixed-lag smoother SIMD dispatch once per pass over all ring slots.
+  - **`huber` and `quantile`**: deferred `spread_scale` refreshes on band
+    rows until read by a solve, nudge, rejected row, refit, or state save
+    (keeping serialized states, equality, and debug output identical), avoided
+    redundant `cov` variance/`sqrt` reads in `band_scales_into` once feature
+    spreads are usable, extended contiguous packed-row indexing in
+    `band_system_into` to non-zero-offset feature sets, enabled NEON lanes in
+    `EwDiag::update` (`k >= 8`), shared the SIMD lower-triangle rank-one
+    update, and cached decay factors.
+  - **Measured on macOS arm64** (`release` thin LTO, 6-round interleaved ABBA
+    of 15-rep medians over 1,000-row post-warmup blocks against `f3f9a276b`,
+    1-minute load 7.51 to 8.48, identical-binary control `0.996x` to `1.012x`;
+    SHA-256 `SAME_BITS` verified on predictions, checksums, and serialized
+    state bytes across all 16 workloads; ns/row): `ew_cov_lw_k5` 143.9 -> 99.0
+    (`0.688x`, `-31.2%`), `ew_cov_lw` 927.0 -> 762.9 (`0.823x`, `-17.7%`),
+    `ew_cov` 473.6 -> 438.0 (`0.925x`, `-7.5%`), `ew_cov_k5` 54.6 -> 54.1
+    (`0.991x`, `-0.9%`), `kalman` 490.4 -> 299.7 (`0.611x`, `-38.9%`),
+    `kalman_ekf_k5` 297.3 -> 294.5 (`0.990x`, `-1.0%`), `kalman_ekf_k20`
+    588.9 -> 541.5 (`0.920x`, `-8.0%`), `kalman_ukf_scalar_k5` 228.6 -> 204.4
+    (`0.894x`, `-10.6%`), `kalman_ukf_scalar_k20` 546.8 -> 475.0 (`0.869x`,
+    `-13.1%`), `kalman_ukf_merwe_k5` 334.5 -> 310.2 (`0.928x`, `-7.3%`),
+    `kalman_smooth_k5` 1,610.1 -> 1,570.2 (`0.975x`, `-2.5%`),
+    `kalman_smooth_k20` 23,754.8 -> 23,087.3 (`0.972x`, `-2.8%`), `huber_k20`
+    226.6 -> 192.2 (`0.848x`, `-15.2%`), `huber_k20_sets` 287.7 -> 247.8
+    (`0.861x`, `-13.9%`), `huber_k20_sum` 202.8 -> 194.6 (`0.960x`, `-4.0%`),
+    `quantile` 562.3 -> 478.9 (`0.852x`, `-14.8%`). Linux x86-64 AVX2 timings
+    and Valgrind Callgrind instruction counts owed on CI.
+
 - **Inlining `IncrUndo::save`'s fast path, cold-splitting zero-weight row
   evaluation, and resolving ungrouped increment slots once cuts
   `window_clock_step_running` by 15.45% in instructions** (PLAN 698). After

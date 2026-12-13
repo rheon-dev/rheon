@@ -277,7 +277,7 @@ impl Kalman {
             factor_cf(&self.p[pi], &self.fbuf, &mut self.pz);
             return self.fbuf.iter().map(|v| v * v).sum();
         }
-        super::matvec(&self.p[pi], &self.zs, &mut self.pz);
+        super::matvec_sym(&self.p[pi], &self.zs, &mut self.pz);
         self.zs.iter().zip(&self.pz).map(|(z, p)| z * p).sum()
     }
 
@@ -394,17 +394,44 @@ pub(super) fn sized_in<const FACTOR: bool>(p: &[f64], k: usize, i: usize) -> boo
     }
 }
 
-/// Scale an entire covariance `P <- s² P` or factor `L <- s L` uniformly.
+struct ScaleSliceLanes<'a> {
+    p: &'a mut [f64],
+    mult: f64,
+}
+
+impl pulp::WithSimd for ScaleSliceLanes<'_> {
+    type Output = ();
+
+    #[inline(always)]
+    fn with_simd<S: pulp::Simd>(self, simd: S) -> Self::Output {
+        let (pv, pt) = S::as_mut_simd_f64s(self.p);
+        let vm = simd.splat_f64s(self.mult);
+        let (p4, p_rem) = pv.as_chunks_mut::<4>();
+        for ch in p4 {
+            ch[0] = simd.mul_f64s(ch[0], vm);
+            ch[1] = simd.mul_f64s(ch[1], vm);
+            ch[2] = simd.mul_f64s(ch[2], vm);
+            ch[3] = simd.mul_f64s(ch[3], vm);
+        }
+        for v in p_rem {
+            *v = simd.mul_f64s(*v, vm);
+        }
+        for v in pt {
+            *v *= self.mult;
+        }
+    }
+}
+
+/// Scale an entire covariance `P <- s² P` or factor `L <- s L` uniformly,
+/// bit-identical to elementwise multiplication.
 #[inline(always)]
 pub(super) fn scale_cov_uniform<const FACTOR: bool>(p: &mut [f64], s: f64) {
-    if FACTOR {
-        for v in p.iter_mut() {
-            *v *= s;
-        }
+    let mult = if FACTOR { s } else { s * s };
+    if p.len() >= 16 {
+        crate::shrink::dispatch_simd(ScaleSliceLanes { p, mult });
     } else {
-        let s2 = s * s;
         for v in p.iter_mut() {
-            *v *= s2;
+            *v *= mult;
         }
     }
 }

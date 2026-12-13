@@ -259,7 +259,7 @@ impl EwDiag {
         // narrow rows the loop takes paid for a stack frame, three saved
         // registers and the lanes' arguments on every row, 11-14% of the
         // update at 2 and 3 slots on x86-64.
-        #[cfg(target_arch = "x86_64")]
+        #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
         if update_takes_lanes(b, x.len()) {
             self.w_sum = w_new;
             return self.update_in_lanes(x, a, b);
@@ -354,7 +354,7 @@ impl EwDiag {
     /// the weights `a` and `b` it computed for the row: AVX2's four where
     /// this CPU has them (pulp's check, made once), and one at a time where
     /// it has not, which is the loop's arithmetic in the loop's order.
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
     #[inline(never)]
     fn update_in_lanes(&mut self, x: &[f64], a: f64, b: f64) {
         let lanes = UpdateLanes {
@@ -365,7 +365,13 @@ impl EwDiag {
             m: &mut self.m,
             lo: &mut self.m_lo,
         };
+        #[cfg(target_arch = "x86_64")]
         match crate::sgd::x86_v3() {
+            Some(simd) => pulp::Simd::vectorize(simd, lanes),
+            None => pulp::Simd::vectorize(pulp::Scalar::new(), lanes),
+        }
+        #[cfg(target_arch = "aarch64")]
+        match crate::shrink::aarch64_neon() {
             Some(simd) => pulp::Simd::vectorize(simd, lanes),
             None => pulp::Simd::vectorize(pulp::Scalar::new(), lanes),
         }
@@ -442,14 +448,14 @@ impl EwDiag {
 /// against the loop: +6 to +23% at 6 and 7 slots, about even at 4 and 5,
 /// −25% at 8, −7% at 10 (two slots past the last full vector), −25 to −35%
 /// at 12 to 24 and −40 to −45% from 32.
-#[cfg(target_arch = "x86_64")]
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 const UPDATE_LANES_FROM: usize = 8;
 
 /// Whether [`EwDiag::update`] asks for the lanes for a row of `n` slots
 /// whose new point weighs `b`: from [`UPDATE_LANES_FROM`] slots, and only
 /// when there is a step to take. The CPU decides how many
 /// ([`EwDiag::update_in_lanes`]).
-#[cfg(target_arch = "x86_64")]
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 #[inline(always)]
 fn update_takes_lanes(b: f64, n: usize) -> bool {
     b > 0.0 && n >= UPDATE_LANES_FROM
@@ -475,7 +481,7 @@ pub(crate) fn resolved_lanes<S: pulp::Simd>(
 }
 
 /// [`EwDiag::update`]'s loop across vector lanes, a lane a slot.
-#[cfg(target_arch = "x86_64")]
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 struct UpdateLanes<'a> {
     a: f64,
     b: f64,
@@ -485,7 +491,7 @@ struct UpdateLanes<'a> {
     lo: &'a mut [f64],
 }
 
-#[cfg(target_arch = "x86_64")]
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 impl pulp::WithSimd for UpdateLanes<'_> {
     type Output = ();
 

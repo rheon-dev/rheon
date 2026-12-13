@@ -920,6 +920,8 @@ impl KalmanCfg {
     }
 }
 
+pub(super) use crate::shrink::ExpCache;
+
 /// [`KalmanCfg::ou_factor`] of every slot for one clock step, kept beside the
 /// model with the step's exact 64 bits: on a regular clock every row takes the
 /// kept factors rather than an `expm1` per reverting slot. Never saved, so a
@@ -1158,6 +1160,14 @@ pub struct Kalman {
     /// The gap noise's factors for the last gap charged ([`GapFactors`]).
     #[serde(skip)]
     gap_factors: GapFactors,
+    /// Cached per-row `decay.factor(d_clock)` (or `portable_factor` on
+    /// nonlinear filters) for up to 4 recent clock steps.
+    #[serde(skip)]
+    decay_cache: ExpCache,
+    /// Cached scalar `libm::exp2(d_clock / (2 * h))` for up to 4 recent clock
+    /// steps under scalar `coef_half_life`.
+    #[serde(skip)]
+    discount_exp_cache: ExpCache,
     /// The form `p` is held and updated in (`kalman/forms.rs`): `P`, or
     /// its square root's factor. Written only where it is not the default,
     /// so no state of the covariance form moves (schema 68), or where the
@@ -1457,6 +1467,8 @@ impl TryFrom<KalmanV4> for Kalman {
             scalebuf: vec![],
             sized_buf: vec![],
             gap_factors: GapFactors::default(),
+            decay_cache: ExpCache::default(),
+            discount_exp_cache: ExpCache::default(),
             form: v.form,
             fbuf: vec![],
             xbuf: vec![],
@@ -1543,6 +1555,8 @@ impl Kalman {
             scalebuf: vec![],
             sized_buf: vec![],
             gap_factors: GapFactors::default(),
+            decay_cache: ExpCache::default(),
+            discount_exp_cache: ExpCache::default(),
             form: CovarianceForm::Covariance,
             fbuf: vec![],
             xbuf: vec![],
@@ -1971,11 +1985,35 @@ impl Kalman {
     /// The row `z` (the intercept's 1 included) in the anchor's coordinates
     /// into `out`, `live` saying which slots hold anything.
     fn anchored_into(&self, z: &[f64], live: &[bool], out: &mut [f64]) {
+        let k = out.len();
+        if !self.cfg.standardize {
+            out.copy_from_slice(&z[..k]);
+            return;
+        }
         let off = usize::from(self.cfg.fit_intercept);
-        for (i, o) in out.iter_mut().enumerate() {
-            *o = if !self.cfg.standardize || i < off {
-                z[i]
-            } else if live[i] {
+        if off == 1 {
+            out[0] = z[0];
+        }
+        if live[off..k].iter().all(|&l| l) {
+            let z_s = &z[off..k];
+            let sa = &self.anchor_scale[off..k];
+            let out_s = &mut out[off..k];
+            if off == 0 {
+                for ((o, &zi), &s) in out_s.iter_mut().zip(z_s).zip(sa) {
+                    *o = zi / s;
+                }
+            } else {
+                let hi = &self.anchor_hi[1..k];
+                let lo = &self.anchor_lo[1..k];
+                for ((((o, &zi), &h), &l), &s) in out_s.iter_mut().zip(z_s).zip(hi).zip(lo).zip(sa)
+                {
+                    *o = crate::comp::dev(zi, h, l) / s;
+                }
+            }
+            return;
+        }
+        for i in off..k {
+            out[i] = if live[i] {
                 if off == 0 {
                     z[i] / self.anchor_scale[i]
                 } else {
@@ -2017,6 +2055,17 @@ impl Kalman {
     /// and covariance, which cost the covariance form 5% of its row (task
     /// 281 (3)'s budget).
     fn mark_live<const FACTOR: bool>(&mut self) {
+        if !FACTOR && self.p.len() == 1 && self.beta.len() == 1 {
+            let k = self.cfg.k_total();
+            let p0 = &self.p[0];
+            let b0 = &self.beta[0];
+            let mut diag = 0usize;
+            for (l, &bi) in self.live.iter_mut().zip(b0.iter()).take(k) {
+                *l = p0[diag] != 0.0 || bi != 0.0;
+                diag += k + 1;
+            }
+            return;
+        }
         let mut live = std::mem::take(&mut self.live);
         for (i, l) in live.iter_mut().enumerate() {
             *l = self.is_live_as::<FACTOR>(i);
@@ -2039,12 +2088,12 @@ impl Kalman {
     /// same numbers as [`Self::current_scale`] and the divisions by the
     /// anchor's scale, so the same bits: a usable variance there is
     /// `clamp_rounding(v) > 0` and finite, which is `v > 0` and finite.
-    fn map_into(&self, live: &[bool], a: &mut [f64], c: &mut [f64]) -> f64 {
+    fn map_into_values(&self, a: &mut [f64], c: &mut [f64]) {
         let k = a.len();
         if !self.cfg.standardize {
             a.fill(1.0);
             c.fill(0.0);
-            return 0.0;
+            return;
         }
         let off = usize::from(self.cfg.fit_intercept);
         a[..off].fill(1.0);
@@ -2055,7 +2104,12 @@ impl Kalman {
         let (a_s, c_s) = (&mut a[off..k], &mut c[off..k]);
         if off == 1 {
             let (hi, lo) = (&self.anchor_hi[1..k], &self.anchor_lo[1..k]);
-            for j in 0..k - 1 {
+            let n = k - 1;
+            if n >= 8 && var.iter().all(|&v| v > 0.0 && v < f64::INFINITY) {
+                map_off1_simd(var, m, m_lo, hi, lo, sa, a_s, c_s);
+                return;
+            }
+            for j in 0..n {
                 let vj = var[j];
                 let s = if vj > 0.0 && vj.is_finite() {
                     vj.sqrt()
@@ -2077,6 +2131,17 @@ impl Kalman {
                 c_s[j] = 0.0;
             }
         }
+    }
+
+    /// [`Self::map_into_values`] together with the maximum drift over `live`
+    /// slots.
+    fn map_into(&self, live: &[bool], a: &mut [f64], c: &mut [f64]) -> f64 {
+        self.map_into_values(a, c);
+        if !self.cfg.standardize {
+            return 0.0;
+        }
+        let k = a.len();
+        let off = usize::from(self.cfg.fit_intercept);
         let mut drift = 0.0f64;
         for i in off..k {
             if live[i] {
@@ -2086,17 +2151,40 @@ impl Kalman {
         drift
     }
 
-    /// [`Self::map_into`] into the kept map, marked as formed from the
-    /// moments as they stand; returns the drift.
-    fn form_map(&mut self) -> f64 {
+    /// [`Self::map_into_values`] into the kept map, marked as formed from the
+    /// moments as they stand.
+    fn form_map(&mut self) {
         let (mut a, mut c) = (
             std::mem::take(&mut self.map_a),
             std::mem::take(&mut self.map_c),
         );
-        let drift = self.map_into(&self.live, &mut a, &mut c);
+        self.map_into_values(&mut a, &mut c);
         (self.map_a, self.map_c) = (a, c);
         self.map_fresh = true;
-        drift
+    }
+
+    /// Whether any live slot's drift from the anchor exceeds [`ANCHOR_DRIFT`],
+    /// skipping the `1.0 / a[i]` division whenever `a[i] >= 0.55` (where
+    /// `1.0 / a[i] - 1.0 <= 0.82 < ANCHOR_DRIFT`), exact for every bit pattern
+    /// including NaN, ±0, and ±inf.
+    fn exceeds_anchor_drift(&self) -> bool {
+        if !self.cfg.standardize {
+            return false;
+        }
+        let k = self.map_a.len();
+        let off = usize::from(self.cfg.fit_intercept);
+        for i in off..k {
+            if self.live[i] {
+                let ai = self.map_a[i];
+                if ai - 1.0 > ANCHOR_DRIFT
+                    || self.map_c[i].abs() > ANCHOR_DRIFT
+                    || (ai < 0.55 && 1.0 / ai - 1.0 > ANCHOR_DRIFT)
+                {
+                    return true;
+                }
+            }
+        }
+        false
     }
 
     /// Slot `i`'s anchor set to the moments as they stand, and its map to
@@ -2153,8 +2241,8 @@ impl Kalman {
     /// slot that holds nothing is mapped by 1 and 0: its numbers are 0
     /// whatever its anchor.
     fn follow_the_moments(&mut self) {
-        let drift = self.form_map();
-        if drift <= ANCHOR_DRIFT {
+        self.form_map();
+        if !self.exceeds_anchor_drift() {
             return;
         }
         let k = self.cfg.k_total();
@@ -2409,6 +2497,23 @@ impl Kalman {
         scale: &mut [f64],
         g: &mut [f64],
     ) -> DiscountPlan {
+        self.discount_factors_with_f::<FACTOR>(p, d_clock, cap, a, c, phi, diag, scale, g, None)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn discount_factors_with_f<const FACTOR: bool>(
+        &self,
+        p: &[f64],
+        d_clock: f64,
+        cap: f64,
+        a: &[f64],
+        c: &[f64],
+        phi: &[f64],
+        diag: &mut [f64],
+        scale: &mut [f64],
+        g: &mut [f64],
+        cached_f: Option<f64>,
+    ) -> DiscountPlan {
         if d_clock == 0.0 {
             return DiscountPlan::Noop;
         }
@@ -2421,9 +2526,12 @@ impl Kalman {
         } else {
             None
         };
-        let scalar_f = scalar_h
-            .filter(|h| h.is_finite())
-            .map(|h| libm::exp2(d_clock / (2.0 * h)));
+        let scalar_f = match cached_f {
+            Some(f) => Some(f),
+            None => scalar_h
+                .filter(|h| h.is_finite())
+                .map(|h| libm::exp2(d_clock / (2.0 * h))),
+        };
         // O(k) fast path for dense covariance with scalar `coef_half_life`:
         // avoids the O(k²) `eᵀ P e` diagonal read and all per-slot `exp2`/
         // `div`/`sqrt` calls whenever every sized slot sits safely below `cap`.
@@ -2453,7 +2561,7 @@ impl Kalman {
                 let fast_thresh = if !cap.is_finite() {
                     f64::MAX
                 } else if f2.is_finite() && f2 > 0.0 {
-                    (cap / f2) * (1.0 - 1e-12)
+                    (cap / f2) * (1.0 - 2e-12)
                 } else {
                     0.0
                 };
@@ -2464,8 +2572,10 @@ impl Kalman {
                     let mut any_sized = false;
                     let mut sum_p = 0.0;
                     let mut sum_c2 = 0.0;
+                    let mut idx = off * (k + 1);
                     for i in off..k {
-                        let pii = p[i * k + i];
+                        let pii = p[idx];
+                        idx += k + 1;
                         if pii == 0.0 {
                             continue;
                         }
@@ -2490,11 +2600,19 @@ impl Kalman {
                                 all_fast = false;
                             }
                         } else {
-                            // For PSD `P`, `eᵀ P e` lies in `[0.5 p0 - b, 2 p0 + 2 b]`
-                            // with `b = (Σ c_i²) (Σ P_ii)`, verifying `0 < diag[0] <= fast_thresh`
-                            // in O(k) without forming the O(k²) quadratic form.
+                            // For PSD `P`, `0 <= eᵀ P e <= 2 (p0 + b)` with
+                            // `b = (Σ c_i²) (Σ P_ii)`. When at least one slope is
+                            // already sized (`any_sized`), both `diag[0] == 0`
+                            // (skipped) and `0 < diag[0] <= fast_thresh` (scaled
+                            // by `f`) yield the exact same `Uniform(f)` plan as
+                            // the full pass, so only the upper bound is needed.
+                            // When no slope is sized, `sum_p == 0` so `b == 0`
+                            // and `diag[0] == p0`.
                             let b = sum_c2 * sum_p;
-                            if p0 > 0.0 && b < 0.5 * p0 && 2.0 * (p0 + b) <= fast_thresh {
+                            if p0 > 0.0
+                                && 2.0 * (p0 + b) <= fast_thresh
+                                && (any_sized || b < 0.5 * p0)
+                            {
                                 any_sized = true;
                             } else {
                                 all_fast = false;
@@ -2619,7 +2737,27 @@ impl Kalman {
         g: &mut [f64],
         v: &mut [f64],
     ) -> bool {
-        match self.discount_factors::<FACTOR>(p, d_clock, cap, a, c, phi, diag, scale, g) {
+        self.apply_discount_with_f::<FACTOR>(p, d_clock, cap, a, c, phi, diag, scale, g, v, None)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn apply_discount_with_f<const FACTOR: bool>(
+        &self,
+        p: &mut [f64],
+        d_clock: f64,
+        cap: f64,
+        a: &[f64],
+        c: &[f64],
+        phi: &[f64],
+        diag: &mut [f64],
+        scale: &mut [f64],
+        g: &mut [f64],
+        v: &mut [f64],
+        cached_f: Option<f64>,
+    ) -> bool {
+        match self
+            .discount_factors_with_f::<FACTOR>(p, d_clock, cap, a, c, phi, diag, scale, g, cached_f)
+        {
             DiscountPlan::Noop => true,
             DiscountPlan::Uniform(s0) => {
                 forms::scale_cov_uniform::<FACTOR>(p, s0);
@@ -2630,6 +2768,21 @@ impl Kalman {
                 false
             }
         }
+    }
+
+    /// Cached scalar `2^(d_clock / (2 * h))` for scalar finite `coef_half_life`.
+    #[inline]
+    pub(super) fn cached_scalar_discount_f(&mut self, d_clock: f64) -> Option<f64> {
+        if self.cfg.half_life.len() == 1 {
+            let h = self.cfg.half_life[0];
+            if h.is_finite() {
+                return Some(
+                    self.discount_exp_cache
+                        .get_or(d_clock, |d| libm::exp2(d / (2.0 * h))),
+                );
+            }
+        }
+        None
     }
 
     /// Advance `b`, `P`, and any smoother across clock step `d_clock` before
@@ -2690,6 +2843,7 @@ impl Kalman {
             }
             self.sized_buf = sized_before;
         } else {
+            let cached_f = self.cached_scalar_discount_f(d_clock);
             let mut p_all = std::mem::take(&mut self.p);
             let mut diag = std::mem::take(&mut self.diagbuf);
             let mut scale = std::mem::take(&mut self.scalebuf);
@@ -2701,7 +2855,7 @@ impl Kalman {
                 }
                 let noise = self.readiness_noise(pi);
                 let cap = self.prior_cap(pi, noise);
-                let uniform = self.apply_discount_in::<FACTOR>(
+                let uniform = self.apply_discount_with_f::<FACTOR>(
                     p_pi,
                     d_clock,
                     cap,
@@ -2712,6 +2866,7 @@ impl Kalman {
                     &mut scale,
                     &mut g,
                     &mut v,
+                    cached_f,
                 );
                 if (!uniform || nonunif_rev)
                     && let Some(s) = self.smoother.as_deref_mut()
@@ -2815,11 +2970,26 @@ impl Kalman {
         intercept: bool,
         seed_prior: bool,
     ) -> bool {
+        let k = self.cfg.k_total();
+        if !FACTOR {
+            let p = &self.p[pi];
+            let mut diag = 0usize;
+            let mut all_sized = true;
+            for _ in 0..k {
+                if p[diag] == 0.0 {
+                    all_sized = false;
+                    break;
+                }
+                diag += k + 1;
+            }
+            if all_sized {
+                return false;
+            }
+        }
         let v = self.cfg.p0 * noise;
         if !(v > 0.0 && v.is_finite()) {
             return false;
         }
-        let k = self.cfg.k_total();
         let off = usize::from(self.cfg.fit_intercept);
         let mut seeded = false;
         for i in 0..k {
@@ -2866,11 +3036,22 @@ impl Kalman {
             // set of numbers.
             return !p.iter().all(|v| v.is_finite());
         }
-        (0..k).any(|i| {
-            let v = p[i * k + i];
-            !(v >= 0.0 && v.is_finite())
-                || (v == 0.0 && p[i * k..(i + 1) * k].iter().any(|c| *c != 0.0))
-        })
+        let mut diag = 0usize;
+        for i in 0..k {
+            let v = p[diag];
+            diag += k + 1;
+            if v > 0.0 && v.is_finite() {
+                continue;
+            }
+            if v == 0.0 {
+                if p[i * k..(i + 1) * k].iter().any(|&c| c != 0.0) {
+                    return true;
+                }
+            } else {
+                return true;
+            }
+        }
+        false
     }
 
     /// Covariance `pi` emptied and sized again from the noise as the state
@@ -3378,9 +3559,225 @@ fn diffuse_step(p: &mut [f64], pz: &[f64], s: f64) {
 /// the diagonal on. The same subtraction of the same product from each
 /// entry as walking the upper triangle and mirroring each, with no strided
 /// access.
+#[allow(clippy::too_many_arguments)]
+#[inline(never)]
+fn map_off1_simd(
+    var: &[f64],
+    m: &[f64],
+    m_lo: &[f64],
+    hi: &[f64],
+    lo: &[f64],
+    sa: &[f64],
+    a_s: &mut [f64],
+    c_s: &mut [f64],
+) {
+    crate::shrink::dispatch_simd(MapOff1Lanes {
+        var,
+        m,
+        m_lo,
+        hi,
+        lo,
+        sa,
+        a_s,
+        c_s,
+    });
+}
+
+/// SIMD `a_s = √var / sa`, `c_s = ((m - hi) + (m_lo - lo)) / sa` for
+/// [`Kalman::map_into`] (`off == 1`) when every variance is positive finite.
+struct MapOff1Lanes<'a> {
+    var: &'a [f64],
+    m: &'a [f64],
+    m_lo: &'a [f64],
+    hi: &'a [f64],
+    lo: &'a [f64],
+    sa: &'a [f64],
+    a_s: &'a mut [f64],
+    c_s: &'a mut [f64],
+}
+
+impl pulp::WithSimd for MapOff1Lanes<'_> {
+    type Output = ();
+
+    #[inline(always)]
+    fn with_simd<S: pulp::Simd>(self, simd: S) {
+        let Self {
+            var,
+            m,
+            m_lo,
+            hi,
+            lo,
+            sa,
+            a_s,
+            c_s,
+        } = self;
+        let n = var.len();
+        assert!(
+            m.len() >= n
+                && m_lo.len() >= n
+                && hi.len() >= n
+                && lo.len() >= n
+                && sa.len() >= n
+                && a_s.len() >= n
+                && c_s.len() >= n
+        );
+        let (vv, vt) = S::as_simd_f64s(&var[..n]);
+        let (mv, mt) = S::as_simd_f64s(&m[..n]);
+        let (mlv, mlt) = S::as_simd_f64s(&m_lo[..n]);
+        let (hv, ht) = S::as_simd_f64s(&hi[..n]);
+        let (lv, lt) = S::as_simd_f64s(&lo[..n]);
+        let (sav, sat) = S::as_simd_f64s(&sa[..n]);
+        let (av, at) = S::as_mut_simd_f64s(&mut a_s[..n]);
+        let (cv, ct) = S::as_mut_simd_f64s(&mut c_s[..n]);
+        let nv = vv.len();
+        let mv = &mv[..nv];
+        let mlv = &mlv[..nv];
+        let hv = &hv[..nv];
+        let lv = &lv[..nv];
+        let sav = &sav[..nv];
+        let av = &mut av[..nv];
+        let cv = &mut cv[..nv];
+        for j in 0..nv {
+            let s = simd.sqrt_f64s(vv[j]);
+            let saj = sav[j];
+            av[j] = simd.div_f64s(s, saj);
+            let dm = simd.add_f64s(simd.sub_f64s(mv[j], hv[j]), simd.sub_f64s(mlv[j], lv[j]));
+            cv[j] = simd.div_f64s(dm, saj);
+        }
+        let nt = vt.len();
+        for j in 0..nt {
+            let saj = sat[j];
+            at[j] = vt[j].sqrt() / saj;
+            ct[j] = ((mt[j] - ht[j]) + (mlt[j] - lt[j])) / saj;
+        }
+    }
+}
+
+/// SIMD `gain[i] = pz[i] / s_inn` and optional `beta[i] += gain[i] * err`:
+/// strictly unfused IEEE-754 `div_f64s`/`mul_f64s`/`add_f64s`, bit-identical
+/// to the scalar loops.
+struct GainAndBetaLanes<'a> {
+    pz: &'a [f64],
+    gain: &'a mut [f64],
+    beta: Option<&'a mut [f64]>,
+    s_inn: f64,
+    err: f64,
+}
+
+impl pulp::WithSimd for GainAndBetaLanes<'_> {
+    type Output = ();
+
+    #[inline(always)]
+    fn with_simd<S: pulp::Simd>(self, simd: S) {
+        let Self {
+            pz,
+            gain,
+            beta,
+            s_inn,
+            err,
+        } = self;
+        let k = gain.len();
+        assert!(pz.len() >= k);
+        let (pzv, pzt) = S::as_simd_f64s(&pz[..k]);
+        let (gv, gt) = S::as_mut_simd_f64s(&mut gain[..k]);
+        let n = gv.len();
+        let pzv = &pzv[..n];
+        let vs = simd.splat_f64s(s_inn);
+        if let Some(b) = beta {
+            assert!(b.len() >= k);
+            let (bv, bt) = S::as_mut_simd_f64s(&mut b[..k]);
+            let bv = &mut bv[..n];
+            let ve = simd.splat_f64s(err);
+            for j in 0..n {
+                let g = simd.div_f64s(pzv[j], vs);
+                gv[j] = g;
+                bv[j] = simd.add_f64s(bv[j], simd.mul_f64s(g, ve));
+            }
+            for j in 0..gt.len() {
+                let g = pzt[j] / s_inn;
+                gt[j] = g;
+                bt[j] += g * err;
+            }
+        } else {
+            for j in 0..n {
+                gv[j] = simd.div_f64s(pzv[j], vs);
+            }
+            for j in 0..gt.len() {
+                gt[j] = pzt[j] / s_inn;
+            }
+        }
+    }
+}
+
+struct TakeRowLanes<'a> {
+    p: &'a mut [f64],
+    gain: &'a [f64],
+    pz: &'a [f64],
+}
+
+impl pulp::WithSimd for TakeRowLanes<'_> {
+    type Output = ();
+
+    #[inline(always)]
+    fn with_simd<S: pulp::Simd>(self, simd: S) -> Self::Output {
+        let Self { p, gain, pz } = self;
+        let k = gain.len();
+        assert!(p.len() >= k * k && pz.len() >= k);
+        let p = &mut p[..k * k];
+        let pz = &pz[..k];
+        for (i, row) in p.chunks_exact_mut(k).enumerate() {
+            let (below, from) = row.split_at_mut(i);
+            let pi = pz[i];
+            let (bv, bt) = S::as_mut_simd_f64s(below);
+            let (gv, gt) = S::as_simd_f64s(&gain[..i]);
+            let nb = bv.len();
+            if nb > 0 {
+                let gv = &gv[..nb];
+                let vpi = simd.splat_f64s(pi);
+                let (b2, b1) = bv.as_chunks_mut::<2>();
+                let (g2, g1) = gv.as_chunks::<2>();
+                for (bb, gg) in b2.iter_mut().zip(g2) {
+                    bb[0] = simd.sub_f64s(bb[0], simd.mul_f64s(gg[0], vpi));
+                    bb[1] = simd.sub_f64s(bb[1], simd.mul_f64s(gg[1], vpi));
+                }
+                if let (Some(bb), Some(&gg)) = (b1.first_mut(), g1.first()) {
+                    *bb = simd.sub_f64s(*bb, simd.mul_f64s(gg, vpi));
+                }
+            }
+            for (pij, &gj) in bt.iter_mut().zip(gt) {
+                *pij -= gj * pi;
+            }
+            let gi = gain[i];
+            let (fv, ft) = S::as_mut_simd_f64s(from);
+            let (pzv, pzt) = S::as_simd_f64s(&pz[i..]);
+            let nf = fv.len();
+            if nf > 0 {
+                let pzv = &pzv[..nf];
+                let vgi = simd.splat_f64s(gi);
+                let (f2, f1) = fv.as_chunks_mut::<2>();
+                let (p2, p1) = pzv.as_chunks::<2>();
+                for (ff, pp) in f2.iter_mut().zip(p2) {
+                    ff[0] = simd.sub_f64s(ff[0], simd.mul_f64s(vgi, pp[0]));
+                    ff[1] = simd.sub_f64s(ff[1], simd.mul_f64s(vgi, pp[1]));
+                }
+                if let (Some(ff), Some(&pp)) = (f1.first_mut(), p1.first()) {
+                    *ff = simd.sub_f64s(*ff, simd.mul_f64s(vgi, pp));
+                }
+            }
+            for (pij, &pj) in ft.iter_mut().zip(pzt) {
+                *pij -= gi * pj;
+            }
+        }
+    }
+}
+
 fn take_the_row(p: &mut [f64], gain: &[f64], pz: &[f64]) {
     let k = gain.len();
     if k == 0 {
+        return;
+    }
+    if k >= 8 {
+        crate::shrink::dispatch_simd(TakeRowLanes { p, gain, pz });
         return;
     }
     for (i, row) in p.chunks_exact_mut(k).enumerate() {
@@ -3396,8 +3793,102 @@ fn take_the_row(p: &mut [f64], gain: &[f64], pz: &[f64]) {
     }
 }
 
-/// `pz = P z`: each entry the row's products summed in column order from 0,
-/// four rows at a time so four chains of adds overlap.
+/// Register-tiled symmetric matrix-vector product `out = P z` for bit-symmetric
+/// `P`: accumulates `out[j] = (((0 + P[0,j]*z[0]) + P[1,j]*z[1]) + ...)` along
+/// contiguous rows of `P`, strictly unfused `mul_f64s` + `add_f64s`, matching
+/// `out[j] = sum_i P[j,i]*z[i]` in exact left-to-right order to the last bit.
+struct MatvecSymLanes<'a> {
+    p: &'a [f64],
+    z: &'a [f64],
+    out: &'a mut [f64],
+}
+
+impl pulp::WithSimd for MatvecSymLanes<'_> {
+    type Output = ();
+
+    #[inline(always)]
+    fn with_simd<S: pulp::Simd>(self, simd: S) {
+        let Self { p, z, out } = self;
+        let k = z.len();
+        assert!(p.len() >= k * k && out.len() >= k);
+        let p = &p[..k * k];
+        let (ov, ot) = S::as_mut_simd_f64s(&mut out[..k]);
+        let n_vec = ov.len();
+        let mut v_idx = 0usize;
+        while v_idx + 4 <= n_vec {
+            let mut a0 = simd.splat_f64s(0.0);
+            let mut a1 = simd.splat_f64s(0.0);
+            let mut a2 = simd.splat_f64s(0.0);
+            let mut a3 = simd.splat_f64s(0.0);
+            for (&zi, row) in z.iter().zip(p.chunks_exact(k)) {
+                let rv = &S::as_simd_f64s(row).0[v_idx..v_idx + 4];
+                let vzi = simd.splat_f64s(zi);
+                a0 = simd.add_f64s(a0, simd.mul_f64s(rv[0], vzi));
+                a1 = simd.add_f64s(a1, simd.mul_f64s(rv[1], vzi));
+                a2 = simd.add_f64s(a2, simd.mul_f64s(rv[2], vzi));
+                a3 = simd.add_f64s(a3, simd.mul_f64s(rv[3], vzi));
+            }
+            ov[v_idx] = a0;
+            ov[v_idx + 1] = a1;
+            ov[v_idx + 2] = a2;
+            ov[v_idx + 3] = a3;
+            v_idx += 4;
+        }
+        let rem_v = n_vec - v_idx;
+        let tail_base = n_vec * S::F64_LANES;
+        let nt = ot.len();
+        if rem_v > 0 || nt > 0 {
+            let mut r0 = simd.splat_f64s(0.0);
+            let mut r1 = simd.splat_f64s(0.0);
+            let mut r2 = simd.splat_f64s(0.0);
+            let mut t = [0.0f64; 4];
+            for (&zi, row) in z.iter().zip(p.chunks_exact(k)) {
+                let rv = S::as_simd_f64s(row).0;
+                if rem_v > 0 {
+                    let vzi = simd.splat_f64s(zi);
+                    r0 = simd.add_f64s(r0, simd.mul_f64s(rv[v_idx], vzi));
+                    if rem_v > 1 {
+                        r1 = simd.add_f64s(r1, simd.mul_f64s(rv[v_idx + 1], vzi));
+                    }
+                    if rem_v > 2 {
+                        r2 = simd.add_f64s(r2, simd.mul_f64s(rv[v_idx + 2], vzi));
+                    }
+                }
+                for l in 0..nt {
+                    t[l] += row[tail_base + l] * zi;
+                }
+            }
+            if rem_v > 0 {
+                ov[v_idx] = r0;
+            }
+            if rem_v > 1 {
+                ov[v_idx + 1] = r1;
+            }
+            if rem_v > 2 {
+                ov[v_idx + 2] = r2;
+            }
+            ot[..nt].copy_from_slice(&t[..nt]);
+        }
+    }
+}
+
+/// `pz = P z` for a bit-symmetric covariance `P`: dispatched to register-tiled
+/// symmetric SIMD for `k >= 8`, and four-row [`matvec`] otherwise.
+pub(super) fn matvec_sym(p: &[f64], z: &[f64], out: &mut [f64]) {
+    let k = z.len();
+    if k == 0 {
+        return;
+    }
+    if k >= 8 && out.len() == k {
+        crate::shrink::dispatch_simd(MatvecSymLanes { p, z, out });
+        return;
+    }
+    matvec(p, z, out);
+}
+
+/// `pz = P z` for any row-major `k x k` matrix `P`: each entry the row's
+/// products summed in column order from 0, four rows at a time so four chains
+/// of adds overlap.
 fn matvec(p: &[f64], z: &[f64], out: &mut [f64]) {
     let k = z.len();
     if k == 0 {
@@ -4245,7 +4736,8 @@ impl Kalman {
         self.ensure_buffers();
         let k = self.cfg.k_total();
         let m = self.cfg.n_targets;
-        let lam = self.cfg.decay.factor(d_clock);
+        let decay = self.cfg.decay;
+        let lam = self.decay_cache.get_or(d_clock, |d| decay.factor(d));
 
         if self.cfg.fit_intercept {
             self.zbuf[0] = 1.0;
@@ -4549,12 +5041,22 @@ impl Kalman {
                     self.beta[j][0] += err;
                     err = 0.0;
                 }
-                for i in 0..k {
-                    self.gain[i] = self.pz[i] / s_inn;
-                }
-                if !open {
-                    for (b, g) in self.beta[j].iter_mut().zip(&self.gain) {
-                        *b += g * err;
+                if k >= 8 {
+                    crate::shrink::dispatch_simd(GainAndBetaLanes {
+                        pz: &self.pz,
+                        gain: &mut self.gain,
+                        beta: (!open).then_some(self.beta[j].as_mut_slice()),
+                        s_inn,
+                        err,
+                    });
+                } else {
+                    for i in 0..k {
+                        self.gain[i] = self.pz[i] / s_inn;
+                    }
+                    if !open {
+                        for (b, g) in self.beta[j].iter_mut().zip(&self.gain) {
+                            *b += g * err;
+                        }
                     }
                 }
                 if self.cfg.share_p {
