@@ -43,7 +43,9 @@ MODELS = [
     ("isotonic", {"features": ["x0"], "out_of_bounds": "clip"}),
     # Every target's lags in every target's equation, the features beside.
     ("vector_ar", {"lags": 1, "ridge": 1e-3}),
-    ("krls", {"max_atoms": 30}),
+    # Explicit gamma: checks short-frame null/warmup plumbing; automatic scale
+    # calibration is tested in test_krls_scale.py.
+    ("krls", {"max_atoms": 30, "gamma": 0.5}),
     ("hoeffding_tree_regressor", {"half_life": None, "grace_period": 20.0, "delta": 1e-2}),
     ("amf_regressor", {"half_life": None, "n_estimators": 4}),
     # The features as exogenous regressors of an AR(1); no decay.

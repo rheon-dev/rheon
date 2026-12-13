@@ -46,8 +46,7 @@ impl<'de> Deserialize<'de> for AlphaPin {
                 }
                 Num::from_word(v).map(AlphaPin::Fixed).ok_or_else(|| {
                     E::custom(format!(
-                        "alpha must be a non-negative finite number or \"auto\", but it is {v:?}. \
-                         Set alpha to \"auto\" or a non-negative finite number."
+                        "must be a number or \"auto\", but it is {v:?}. Use one of those."
                     ))
                 })
             }

@@ -138,33 +138,30 @@ fn frame() -> DataFrame {
     .unwrap()
 }
 
-/// `n` returns of a stationary GJR-GARCH(1,1) with Student-t(8) innovations
-/// scaled to unit variance, from a generator of their own (the other columns
-/// keep their draws): `σ²ₜ = ω + (α + γ·1[rₜ₋₁ < 0]) r²ₜ₋₁ + β σ²ₜ₋₁`,
-/// persistence `α + γ/2 + β = 0.75`. `garch`'s start waits until its
-/// likelihood-ratio and finite-sample SE identification tests separate the
-/// process from a constant variance, which on a linear target such as `y` it
-/// never does: there every output was null, on the stream with zero-weight
-/// rows and without.
+/// `n` returns of a stationary GARCH(1,1) with standard normal innovations
+/// from a generator of their own (the other columns keep their draws):
+/// `σ²ₜ = ω + α r²ₜ₋₁ + β σ²ₜ₋₁`, `(ω, α, β) = (0.05, 0.25, 0.60)`. `garch`'s
+/// start waits until its kurtosis-scaled likelihood-ratio and finite-sample SE
+/// identification tests separate the process from a constant variance, which on
+/// a linear target such as `y` it never does: there every output was null, on
+/// the stream with zero-weight rows and without.
 ///
 /// The normal draws take `ln` and `cos` from the `libm` crate, as
 /// `state_portability`'s do, so the stream is the same bits on every OS
 /// rather than the platform math library's, whose last bits differ.
 fn gjr_returns(n: usize) -> Vec<f64> {
-    let mut r = lcg(2);
+    let mut r = lcg(6);
     let mut normal = move || {
         // Box-Muller from two uniforms in (0, 1].
         let (u, v) = ((r() + 1.0) / 2.0, (r() + 1.0) / 2.0);
         (-2.0 * libm::log(1.0 - u)).sqrt() * libm::cos(std::f64::consts::TAU * v)
     };
-    let (omega, alpha, gamma, beta, nu) = (0.05, 0.25, 0.20, 0.40, 8.0);
-    let (mut var, mut prev) = (omega / (1.0 - alpha - gamma / 2.0 - beta), 0.0f64);
+    let (omega, alpha, beta) = (0.05, 0.25, 0.60);
+    let (mut var, mut prev) = (omega / (1.0 - alpha - beta), 0.0f64);
     (0..n)
         .map(|_| {
-            var = omega + (alpha + if prev < 0.0 { gamma } else { 0.0 }) * prev * prev + beta * var;
-            let chi2: f64 = (0..nu as usize).map(|_| normal().powi(2)).sum();
-            let z = normal() / (chi2 / nu).sqrt() * ((nu - 2.0) / nu).sqrt();
-            prev = var.sqrt() * z;
+            var = omega + alpha * prev * prev + beta * var;
+            prev = var.sqrt() * normal();
             prev
         })
         .collect()

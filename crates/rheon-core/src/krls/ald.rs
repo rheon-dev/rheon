@@ -220,6 +220,12 @@ pub(super) struct AldState {
     /// until the next learned row arrives (`1.0` otherwise).
     #[serde(default = "default_one", skip_serializing_if = "is_one")]
     pub pending_decay: f64,
+    /// Decayed weight of rows actually learned into this dictionary when
+    /// automatic scale calibration ran before atom admission (`None` for
+    /// explicit `gamma`, linear kernel, and pre-74 states, which read
+    /// `Krls::w_target[0]`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub w_learned: Option<f64>,
     /// Cached whitened solution `theta`, flat `T x m` (target-major). Never state.
     #[serde(skip)]
     pub theta: Vec<f64>,
@@ -256,6 +262,7 @@ impl AldState {
             y_bar,
             y_bar_lo,
             pending_decay: 1.0,
+            w_learned: None,
             theta: Vec::new(),
             intercept: vec![0.0; t],
             unsolved: false,
@@ -648,7 +655,8 @@ impl AldState {
             && self.y_bar_lo.iter().all(|v| v.is_finite())
             && self.pending_decay.is_finite()
             && (0.0..=1.0).contains(&self.pending_decay)
-            && (cfg.decays() || self.pending_decay == 1.0);
+            && (cfg.decays() || self.pending_decay == 1.0)
+            && self.w_learned.is_none_or(|w| w.is_finite() && w >= 0.0);
         if !all_finite {
             return false;
         }

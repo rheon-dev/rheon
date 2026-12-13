@@ -115,6 +115,11 @@ EXTRA: dict[str, dict[str, Any]] = {
     # The bound loose: this checks the plumbing, not the accuracy, which the oracle tests hold at
     # the default max_se.
     "sarima": {"max_se": 1e3},
+    # `krls`'s default automatic feature-scale warm-up (`scale_precision=0.25`)
+    # spans ~48 rows, past the `min_weight=30` and `min_settled_frac=0.5` gates;
+    # a looser precision closes the scale warm-up in a couple of rows while still
+    # exercising automatic standardization under every gate.
+    "krls": {"scale_precision": 2.0},
 }
 #: The kinds that write no row of their own: they report through the state
 #: (``marginal``'s table, ``rcov``'s closed blocks).

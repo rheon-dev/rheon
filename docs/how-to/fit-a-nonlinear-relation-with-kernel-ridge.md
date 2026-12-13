@@ -64,21 +64,21 @@ for s in ("linear", "kernel", "few_atoms", "gamma_50"):
 
 ```text
 linear: error 0.861, atoms -
-kernel: error 0.022, atoms 55
-few_atoms: error 0.094, atoms 20
+kernel: error 0.027, atoms 43
+few_atoms: error 0.091, atoms 20
 gamma_50: error 0.672, atoms 100
 ```
 
-Default `krls` tracks the surface to ~0.02 (`0.022`) using only 55 of its 100 atoms, whereas linear ridge misses by ~0.86 (`0.861`). Capping `max_atoms=20` starves the dictionary (`0.094`), while `gamma=50` fills all 100 atoms early and fails to generalize (`0.672`).
+Default `krls` tracks the surface to ~0.03 (`0.027`) using only 43 of its 100 atoms, whereas linear ridge misses by ~0.86 (`0.861`). Capping `max_atoms=20` starves the dictionary (`0.091`), while `gamma=50` fills all 100 atoms early and fails to generalize (`0.672`).
 
 ## Keep the fit current when the relation moves
 
 Without decay or a window, every past observation carries equal weight, so a shifting nonlinear relation adapts slowly as new rows dilute old ones.
 
 1. **Add `half_life` to decay past observations** while keeping the ALD dictionary intact. Memory stays bounded strictly by `max_atoms`, making exponential decay the faster, lower-memory choice.
-2. **Or set `window_rows` or `window_size` for exact sliding-window kernel ridge**, matching scikit-learn's `KernelRidge` over the active window. Because exact window factors grow quadratically with window rows, the default `max_state_bytes` holds up to 250 rows for two features. Sliding-window mode refuses finite `half_life`, `max_atoms`, and `ald_threshold`.
+2. **Or set `window_rows` or `window_size` for exact sliding-window kernel ridge**, matching scikit-learn's `KernelRidge` over the active window. Because exact window factors grow quadratically with window rows, the default `max_state_bytes` holds up to 249 rows for two features. Sliding-window mode refuses finite `half_life`, `max_atoms`, and `ald_threshold`.
 
-This example flips the sign of `sin(2 x0)` at row 5,000, comparing undecayed `krls`, `half_life=500`, and `window_rows=250`:
+This example flips the sign of `sin(2 x0)` at row 5,000, comparing undecayed `krls`, `half_life=500`, and `window_rows=240`:
 
 ```python
 # Flip the sign of sin(2*x0) halfway through the 10,000-row stream.
@@ -86,11 +86,11 @@ rng = np.random.default_rng(22)
 truth2 = np.where(np.arange(n) < n // 2, np.sin(2 * x0), -np.sin(2 * x0)) + 0.5 * x1 ** 2
 pl.DataFrame({"x0": x0, "x1": x1, "y": truth2 + rng.normal(0, 0.2, n), "truth": truth2}).write_parquet("flip.parquet")
 
-# 1 & 2. Compare undecayed krls, exponential decay (half_life=500), and a 250-row exact window.
+# 1 & 2. Compare undecayed krls, exponential decay (half_life=500), and a 240-row exact window.
 specs = [
     rp.spec.krls("every_row", targets=["y"], features=["x0", "x1"]),
     rp.spec.krls("half_life", targets=["y"], features=["x0", "x1"], half_life=500),
-    rp.spec.krls("window", targets=["y"], features=["x0", "x1"], window_rows=250),
+    rp.spec.krls("window", targets=["y"], features=["x0", "x1"], window_rows=240),
 ]
 o = pl.scan_parquet("flip.parquet").rheon.fit_predict(specs).collect().with_row_index("row")
 
@@ -103,12 +103,12 @@ for s in ("every_row", "half_life", "window"):
 ```
 
 ```text
-every_row: rows 4,000 to 4,999 0.032, rows from 7,000 0.790
-half_life: rows 4,000 to 4,999 0.086, rows from 7,000 0.086
-window: rows 4,000 to 4,999 0.171, rows from 7,000 0.162
+every_row: rows 4,000 to 4,999 0.037, rows from 7,000 0.787
+half_life: rows 4,000 to 4,999 0.109, rows from 7,000 0.108
+window: rows 4,000 to 4,999 0.218, rows from 7,000 0.207
 ```
 
-The undecayed model still blends pre- and post-flip surfaces 2,000 rows after the break (`0.790`). Both `half_life=500` (`0.086`) and `window_rows=250` (`0.162`) adapt cleanly, with the smaller window showing slightly higher variance from fewer active rows.
+The undecayed model still blends pre- and post-flip surfaces 2,000 rows after the break (`0.787`). Both `half_life=500` (`0.108`) and `window_rows=240` (`0.207`) adapt cleanly, with the smaller window showing slightly higher variance from fewer active rows.
 
 ## Key parameters
 
@@ -117,7 +117,7 @@ Control the kernel family, length scale, dictionary budget, and forgetting mode 
 | parameter | default | effect |
 |---|---|---|
 | `kernel` | `"rbf"` | Similarity function: `"rbf"` (Gaussian), `"laplacian"`, `"poly"` (with `degree=3`, `coef0=1.0`), or `"linear"`. |
-| `gamma` | `1 / len(features)` | Inverse length scale for `"rbf"`, `"laplacian"`, and `"poly"`; aim near `1 / (len(features) × feature_variance)`. |
+| `gamma` | `None` (standardized `1 / len(features)`) | Inverse length scale for `"rbf"`, `"laplacian"`, and `"poly"`. When omitted, `krls` learns per-feature scales until their relative standard error falls below `scale_precision` (`0.25` by default) and applies `1 / len(features)` to standardized features; pass a positive float to pin an explicit scale without scale warm-up. |
 | `ridge` | `1.0` | L2 regularization penalty (scikit-learn's `alpha`); increase it on noisier targets. |
 | `max_atoms` | `100` | Maximum ALD dictionary size (refused in sliding-window mode); checked against `max_state_bytes` (`256 KiB` default). |
 | `ald_threshold` | `1e-3` | Relative projection-residual cutoff in `[0, 1)` deciding when a row joins the dictionary (refused in sliding-window mode). |

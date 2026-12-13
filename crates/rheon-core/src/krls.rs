@@ -931,7 +931,12 @@ impl OnlineModel for Krls {
                 // so `learn` reuses it with zero duplicate work!).
                 self.read_current_into(x, &mut scratch.ald.kv, &mut scratch.ald.z, out);
 
-                let mut w_old_learned = self.w_target.first().copied().unwrap_or(0.0);
+                let mut w_old_learned = match &self.mode {
+                    Mode::Ald(a) => a
+                        .w_learned
+                        .unwrap_or_else(|| self.w_target.first().copied().unwrap_or(0.0)),
+                    _ => 0.0,
+                };
                 // A history the decay took to 0, or under the rounding of
                 // the row it meets, is forgotten (`gaps::decay_into`'s
                 // rule), the dictionary with the sums: the atoms are part of
@@ -963,10 +968,26 @@ impl OnlineModel for Krls {
                 {
                     let precision = self.cfg.scale_precision.unwrap_or(DEFAULT_SCALE_PRECISION);
                     if !sc.observe_and_maybe_freeze(x, weight, precision) {
-                        crate::model::age_target_weights(&mut self.w_target, |_| false, lam, 0.0);
+                        // Hard rule 8: `w_target` counts every positive-weight
+                        // row carrying all targets even while automatic scale
+                        // calibration withholds atom admission (`not_identified`,
+                        // never `below_min_weight` past the floor).
+                        crate::model::age_target_weights(
+                            &mut self.w_target,
+                            |_| learns,
+                            lam,
+                            if learns { weight } else { 0.0 },
+                        );
                         self.scratch = scratch;
                         return;
                     }
+                    // Decouple ALD's post-freeze compensated mean weight from
+                    // pre-freeze `self.w_target` so the first admitted atom
+                    // starts cleanly at weight 0.
+                    if let Mode::Ald(a) = &mut self.mode {
+                        a.w_learned = Some(0.0);
+                    }
+                    w_old_learned = 0.0;
                 }
                 let kern = self
                     .cfg
@@ -987,15 +1008,30 @@ impl OnlineModel for Krls {
                         unreachable!()
                     };
                     if ok {
+                        if let Mode::Ald(a) = &mut self.mode
+                            && let Some(wl) = a.w_learned.as_mut()
+                        {
+                            *wl = lam * *wl + weight;
+                        }
                         crate::model::age_target_weights(&mut self.w_target, |_| true, lam, weight);
                     } else {
                         // Overflow guard tripped: decay cleanly without poisoning state.
+                        if let Mode::Ald(a) = &mut self.mode
+                            && let Some(wl) = a.w_learned.as_mut()
+                        {
+                            *wl *= lam;
+                        }
                         crate::model::age_target_weights(&mut self.w_target, |_| false, lam, 0.0);
                         if let Mode::Ald(a) = &mut self.mode {
                             a.decay_only(&self.cfg, lam);
                         }
                     }
                 } else {
+                    if let Mode::Ald(a) = &mut self.mode
+                        && let Some(wl) = a.w_learned.as_mut()
+                    {
+                        *wl *= lam;
+                    }
                     crate::model::age_target_weights(&mut self.w_target, |_| false, lam, 0.0);
                     if let Mode::Ald(a) = &mut self.mode {
                         a.decay_only(&self.cfg, lam);

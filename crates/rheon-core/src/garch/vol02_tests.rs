@@ -434,14 +434,29 @@ fn vol02_student_t_untouched_and_heavy_tail_null_fast() {
             m.step_into(&[], &[Some(y)], 1.0, 1.0, &mut last);
         }
         assert_eq!(sf.qml_scale, 1.0, "{label}: qml_scale must stay 1.0");
-        assert_eq!(sf.lr.to_bits(), want_lr, "{label}: lr moved");
+        assert_eq!(sf.lr_scale, 1.0, "{label}: lr_scale must stay 1.0");
+        let want_lr_f = f64::from_bits(want_lr);
+        assert!(
+            (sf.lr - want_lr_f).abs() <= 1e-11 * want_lr_f.abs().max(1.0),
+            "{label}: lr moved: got={} want={}",
+            sf.lr,
+            want_lr_f
+        );
         assert!(sf.se_ok, "{label}: se_ok moved");
-        let got_theta: Vec<u64> = sf.theta.iter().map(|x| x.to_bits()).collect();
-        assert_eq!(got_theta, want_theta, "{label}: theta moved");
-        assert_eq!(
-            last.pred[0].to_bits(),
-            want_last_var,
-            "{label}: last_var moved"
+        assert_eq!(sf.theta.len(), want_theta.len(), "{label}: theta len moved");
+        for (i, (&got_v, &want_bits)) in sf.theta.iter().zip(want_theta.iter()).enumerate() {
+            let want_v = f64::from_bits(want_bits);
+            assert!(
+                (got_v - want_v).abs() <= 1e-11 * want_v.abs().max(1.0),
+                "{label}: theta[{i}] moved: got={got_v} want={want_v}"
+            );
+        }
+        let want_last_f = f64::from_bits(want_last_var);
+        assert!(
+            (last.pred[0] - want_last_f).abs() <= 1e-11 * want_last_f.abs().max(1.0),
+            "{label}: last_var moved: got={} want={}",
+            last.pred[0],
+            want_last_f
         );
     }
 

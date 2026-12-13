@@ -54,7 +54,9 @@ MODELS = [
     ("holt", {"features": None}),  # no features keyword
     ("ar", {"lags": 1, "ridge": 1e-3}),
     ("isotonic", {"out_of_bounds": "clip"}),
-    ("krls", {"max_atoms": 20}),
+    # Explicit gamma: checks weight plumbing on short frames; automatic scale
+    # calibration is tested in test_krls_scale.py.
+    ("krls", {"max_atoms": 20, "gamma": 0.5}),
     ("vector_ar", {"lags": 1, "ridge": 1e-3}),
     ("hoeffding_tree_regressor", {"grace_period": 20.0, "delta": 1e-2}),
     ("amf_regressor", {"n_estimators": 4}),

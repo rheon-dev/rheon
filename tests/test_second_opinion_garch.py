@@ -1113,15 +1113,18 @@ def test_twenty_default_starts_at_high_persistence(form):
 
 def test_the_default_start_on_btc_one_minute_returns():
     """The repo's cached BTCUSDT one-minute closes (ten days, 14,399 log
-    returns): the default spec starts, and its fit is the best over the
-    bank's set by `arch`'s likelihood within `SHORT_IN_SET`. Their Gaussian
-    GARCH optimum is integrated (`arch`'s `α + β` at 1), so the start sits on
-    the set's persistence margin, `1 - 1e-4`; a Wald test of `1 - P` there
-    withheld it for good as `not_identified`."""
+    returns, raw kurtosis ~119): under Gaussian QML kurtosis scaling, the
+    adaptive default start now agrees with ``dist="t"`` in withholding the
+    integrated heavy-tailed series as ``not_identified`` rather than trusting
+    unscaled Gaussian Fisher SEs; with an explicit ``warm_rows=2048``, the
+    start fits on the set's persistence margin (``1 - 1e-4``) and matches
+    ``arch``'s likelihood within ``SHORT_IN_SET``."""
     import data
 
     close = data.public_intraday_or_skip(data.VALIDATION_DATES)["close"].to_numpy()
     r = np.diff(np.log(close))
-    got = start_against_arch("garch", "normal", r, None, plain_model("garch", "normal"))
+    adaptive = start_against_arch("garch", "normal", r, None, plain_model("garch", "normal"))
+    assert adaptive["short"] is None and adaptive["first"] == "not_identified", adaptive
+    got = start_against_arch("garch", "normal", r, 2048, plain_model("garch", "normal"))
     assert got["short"] is not None, got["first"]
     assert got["short_in_set"] <= SHORT_IN_SET, got

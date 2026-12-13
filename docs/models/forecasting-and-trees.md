@@ -633,7 +633,7 @@ for name in ("forest", "tree"):
 
 ```text
 forest tail MAE: 0.087
-tree   tail MAE: 0.160
+tree   tail MAE: 0.175
 ```
 
 #### Notes

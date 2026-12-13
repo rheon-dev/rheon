@@ -1750,6 +1750,7 @@ CASES: list[Case] = [
             "label": "lab",
             "classes": ["down", "up"],
             "split_criterion": "hellinger",
+            "split_test": "class_means",
             "leaf_prediction": "majority",
         },
     ),
