@@ -713,13 +713,19 @@ fn default_revert() -> Vec<f64> {
 }
 
 impl KalmanCfg {
-    /// The coefficients: the features and the intercept. Saturating: a
-    /// state's settings are read before they are validated, and a crafted
-    /// `n_features` of `usize::MAX` overflowed here (review 2026-12-05,
-    /// IMP-24); at the saturated count no vector of the state fits.
+    /// The coefficients: the features and the intercept. Validated
+    /// configs enforce `n_features.checked_add(usize::from(fit_intercept))`
+    /// in [`Self::validate`] and `TryFrom<KalmanV4>` (`checked_k_total`).
+    #[inline]
     pub fn k_total(&self) -> usize {
-        self.n_features
-            .saturating_add(usize::from(self.fit_intercept))
+        self.n_features + usize::from(self.fit_intercept)
+    }
+
+    /// Checked coefficient count for unvalidated configs (deserialization
+    /// and [`Self::validate`]), refusing a crafted `n_features` of
+    /// `usize::MAX` with an intercept (review 2026-12-05, IMP-24).
+    pub(crate) fn checked_k_total(&self) -> Option<usize> {
+        self.n_features.checked_add(usize::from(self.fit_intercept))
     }
 
     pub fn validate(&self) -> Result<(), String> {
@@ -732,7 +738,16 @@ impl KalmanCfg {
             self.n_features,
             self.n_targets,
         ));
-        let k = self.k_total();
+        let k = match self.checked_k_total() {
+            Some(k) => k,
+            None => {
+                no.refuse(format!(
+                    "kalman: n_features ({}) with fit_intercept overflows the coefficient count.",
+                    self.n_features
+                ));
+                usize::MAX
+            }
+        };
         // `the 3 coefficients, intercept included`, as the model has them.
         let coefs = format!(
             "{}{}",
@@ -1258,7 +1273,13 @@ impl TryFrom<KalmanV4> for Kalman {
 
     fn try_from(v: KalmanV4) -> Result<Self, String> {
         let cfg = v.cfg;
-        let k = cfg.k_total();
+        let Some(k) = cfg.checked_k_total() else {
+            return Err(
+                "kalman: its saved state has the wrong shape. Load an undamaged copy of \
+                        the state file, or rebuild it from its input."
+                    .into(),
+            );
+        };
         let m = cfg.n_targets;
         let n_p = if cfg.share_p { 1 } else { m };
         let anchored = if cfg.standardize { k } else { 0 };
@@ -1266,7 +1287,7 @@ impl TryFrom<KalmanV4> for Kalman {
             || v.beta.len() != m
             || v.beta.iter().any(|b| b.len() != k)
             || v.p.len() != n_p
-            || v.p.iter().any(|p| p.len() != k * k)
+            || v.p.iter().any(|p| Some(p.len()) != k.checked_mul(k))
             || v.elapsed.len() != n_p
             || v.basis.len() != n_p
             || v.sig2.len() != m
@@ -3088,6 +3109,30 @@ struct KalBufs {
 }
 
 impl OnlineModel for Kalman {
+    /// Out of line so `AnyModel::step_into` tail-calls `Kalman::step_into`
+    /// instead of spilling caller arguments around `sizing()` and
+    /// `target_n_eff_into` inside the 40-arm dispatch switch. Bit-identical
+    /// to [`OnlineModel::step_into`]'s default body.
+    #[inline(never)]
+    fn step_into(
+        &mut self,
+        x: &[f64],
+        y: &[Option<f64>],
+        d_clock: f64,
+        weight: f64,
+        out: &mut Step,
+    ) {
+        let own = self.own_reason();
+        out.withheld = crate::Reason::None;
+        out.target_n_eff.clear();
+        self.target_n_eff_into(&mut out.target_n_eff);
+        self.step_row_into(x, y, d_clock, weight, out);
+        if own != crate::Reason::None {
+            out.withheld = own;
+        }
+        out.share_weights();
+    }
+
     /// The model's own wait ([`crate::OnlineModel::own_reason`]): its unsized priors, sized from its first rows.
     #[inline]
     fn own_reason(&self) -> crate::Reason {

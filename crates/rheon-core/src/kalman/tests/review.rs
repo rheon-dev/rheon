@@ -323,3 +323,48 @@ fn the_moments_gap_is_written_where_it_is_not_the_clock_since_a_target() {
         }
     }
 }
+
+/// Crafted configs and saved states whose `n_features + fit_intercept` or
+/// `k * k` would overflow are refused cleanly without panicking (IMP-24).
+#[test]
+fn crafted_k_total_and_k_squared_overflows_are_refused() {
+    let mut overflow_cfg = plain_cfg(1.0, 10.0);
+    overflow_cfg.n_features = usize::MAX;
+    overflow_cfg.fit_intercept = true;
+    assert!(overflow_cfg.validate().is_err());
+
+    let mut merwe_cfg = overflow_cfg.clone();
+    merwe_cfg.obs = KalmanObs {
+        family: KalmanFamily::Poisson,
+        link: KalmanLink::Log,
+        filter: KalmanFilter::Ukf,
+        ukf_rule: UkfRule::Merwe,
+        ..KalmanObs::default()
+    };
+    assert!(merwe_cfg.validate().is_err());
+
+    let mut m = Kalman::new(plain_cfg(1.0, 10.0)).unwrap();
+    let _ = m.step(&[1.0, 2.0], &[Some(3.0)], 1.0, 1.0);
+    let named = rmp_serde::to_vec_named(&m).unwrap();
+    for (fit_intercept, n_features) in [(true, u64::MAX), (false, u64::MAX)] {
+        let mut v = rmpv::decode::read_value(&mut named.as_slice()).unwrap();
+        if let rmpv::Value::Map(fields) = &mut v
+            && let Some((_, rmpv::Value::Map(cfg_fields))) =
+                fields.iter_mut().find(|(k, _)| k.as_str() == Some("cfg"))
+        {
+            for (k, val) in cfg_fields.iter_mut() {
+                if k.as_str() == Some("n_features") {
+                    *val = rmpv::Value::from(n_features);
+                } else if k.as_str() == Some("fit_intercept") {
+                    *val = rmpv::Value::Boolean(fit_intercept);
+                }
+            }
+        }
+        let mut bytes = Vec::new();
+        rmpv::encode::write_value(&mut bytes, &v).unwrap();
+        assert!(
+            rmp_serde::from_slice::<Kalman>(&bytes).is_err(),
+            "fit_intercept={fit_intercept}, n_features={n_features}"
+        );
+    }
+}
