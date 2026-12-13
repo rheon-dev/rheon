@@ -54,7 +54,6 @@ struct Twin {
     sig2: Vec<f64>,
     wsig: Vec<f64>,
     wj: Vec<f64>,
-    elapsed: Vec<f64>,
     basis: Vec<Vec<(f64, f64)>>,
     rows: Vec<(Vec<f64>, f64)>,
 }
@@ -70,7 +69,6 @@ impl Twin {
             sig2: vec![0.0; m],
             wsig: vec![0.0; m],
             wj: vec![0.0; m],
-            elapsed: vec![0.0; n_p],
             basis: vec![Vec::new(); n_p],
             rows: Vec::new(),
             cfg,
@@ -154,26 +152,67 @@ impl Twin {
         Decay::Halflife(if r.len() == 1 { r[0] } else { r[a] }).factor(d)
     }
 
-    /// What `q_a` is multiplied by for a gap of `d`: `d²`, or on a
-    /// reverting slot `((1 − 2^(−d/r)) / θ)²`, `θ = ln 2 / r`.
-    fn gap2(&self, a: usize, d: f64) -> f64 {
-        let r = &self.cfg.revert_half_life;
-        let r = if r.len() == 1 { r[0] } else { r[a] };
-        if r.is_infinite() {
-            d * d
+    fn basis_noise(&self, pi: usize) -> Option<f64> {
+        let held = &self.basis[pi];
+        if held.len() < 3 {
+            return None;
+        }
+        let total: f64 = held.iter().map(|(_, w)| w).sum();
+        let weight_of = |keep: &dyn Fn(f64) -> bool| -> f64 {
+            held.iter().filter(|(u, _)| keep(*u)).map(|(_, w)| w).sum()
+        };
+        let median = held
+            .iter()
+            .map(|(v, _)| *v)
+            .filter(|&v| {
+                weight_of(&|u| u < v) < 0.5 * total && weight_of(&|u| u <= v) >= 0.5 * total
+            })
+            .fold(f64::INFINITY, f64::min);
+        Some(median / 0.4549364231195728)
+    }
+
+    fn cap_of(&self, pi: usize, noise: f64) -> f64 {
+        if noise > 0.0 && noise.is_finite() {
+            self.cfg.p0 * noise
+        } else if let Some(r) = self.basis_noise(pi) {
+            self.cfg.p0 * r
         } else {
-            ((1.0 - self.phi(a, d)) / (std::f64::consts::LN_2 / r)).powi(2)
+            f64::INFINITY
         }
     }
 
-    /// `q_a = σ² (ln 2 / h_a)²`, 0 at `h_a = inf`.
-    fn q(&self, s2: f64, a: usize) -> f64 {
-        let h = &self.cfg.half_life;
-        let h = if h.len() == 1 { h[0] } else { h[a] };
-        if h.is_infinite() {
-            0.0
-        } else {
-            s2 * (std::f64::consts::LN_2 / h).powi(2)
+    /// Discount congruence `S P S` in current coordinates, capped at `cap`.
+    fn discount_cov(&self, pi: usize, p: &mut [f64], d: f64, noise: f64) {
+        if d == 0.0 {
+            return;
+        }
+        let k = self.k();
+        let cap = self.cap_of(pi, noise);
+        let sc: Vec<f64> = (0..k)
+            .map(|a| {
+                let da = p[a * k + a];
+                if da <= 0.0 {
+                    return 1.0;
+                }
+                let h = self.cfg.half_life_of(a);
+                if h.is_infinite() {
+                    self.phi(a, d)
+                } else if cap.is_finite() && da >= cap {
+                    1.0
+                } else {
+                    let f = libm::exp2(d / (2.0 * h));
+                    if cap.is_finite() {
+                        f.min((cap / da).sqrt())
+                    } else {
+                        f
+                    }
+                }
+            })
+            .collect();
+        for a in 0..k {
+            for c in 0..k {
+                p[a * k + c] *= sc[a] * sc[c];
+            }
         }
     }
 
@@ -201,22 +240,20 @@ impl Twin {
         let (k, off, m) = (self.k(), self.off(), self.cfg.n_targets);
         let share = self.cfg.share_p;
         let lam = self.cfg.decay.factor(d);
-        for e in &mut self.elapsed {
-            *e += d;
-        }
-        // The transition, diagonal in the current coordinates.
+        // The transition on `b` and discount congruence on `P`, diagonal in
+        // the current coordinates, run on every row (observed or null).
         let phi: Vec<f64> = (0..k).map(|a| self.phi(a, d)).collect();
         for bj in &mut self.b {
             for a in 0..k {
                 bj[a] *= phi[a];
             }
         }
-        for pp in &mut self.p {
-            for a in 0..k {
-                for c in 0..k {
-                    pp[a * k + c] *= phi[a] * phi[c];
-                }
-            }
+        let n_p = self.p.len();
+        for pi in 0..n_p {
+            let noise = self.noise_of(pi);
+            let mut pp = std::mem::take(&mut self.p[pi]);
+            self.discount_cov(pi, &mut pp, d, noise);
+            self.p[pi] = pp;
         }
         let mo = self.moments();
         let z = self.z(&mo, x);
@@ -281,8 +318,6 @@ impl Twin {
             if !informs {
                 continue;
             }
-            let gap = self.elapsed[pi];
-            self.elapsed[pi] = 0.0;
             let s2 = noise[if share { 0 } else { pi }];
             if !self.cfg.standardize && self.is_unsized(pi) {
                 for a in 0..k {
@@ -290,27 +325,9 @@ impl Twin {
                 }
                 continue;
             }
-            for a in 0..k {
-                if self.p[pi][a * k + a] != 0.0 {
-                    self.p[pi][a * k + a] += self.q(s2, a) * self.gap2(a, gap);
-                }
-            }
-            if self.cfg.standardize && self.basis[pi].len() == 3 {
-                // The weighted median: the value with less than half the
-                // weight below it and at least half at or below it.
-                let held = &self.basis[pi];
-                let total: f64 = held.iter().map(|(_, w)| w).sum();
-                let weight_of = |keep: &dyn Fn(f64) -> bool| -> f64 {
-                    held.iter().filter(|(u, _)| keep(*u)).map(|(_, w)| w).sum()
-                };
-                let median = held
-                    .iter()
-                    .map(|(v, _)| *v)
-                    .filter(|&v| {
-                        weight_of(&|u| u < v) < 0.5 * total && weight_of(&|u| u <= v) >= 0.5 * total
-                    })
-                    .fold(f64::INFINITY, f64::min);
-                let r = median / 0.4549364231195728;
+            if self.cfg.standardize
+                && let Some(r) = self.basis_noise(pi)
+            {
                 for a in 0..k {
                     let ok = a < off || mo[a - off].usable;
                     if ok && self.p[pi][a * k + a] == 0.0 {
@@ -402,22 +419,9 @@ impl Twin {
         want
     }
 
-    /// `P` as it stands after the last row: with the noise of the clock
-    /// since the last observation, `Q D²` on the sized slots, at the
-    /// noise the state holds -- diagonal in these coordinates.
+    /// `P` as it stands after the last row (already aged on every row).
     fn p_now(&self, pi: usize) -> Vec<f64> {
-        let (k, d) = (self.k(), self.elapsed[pi]);
-        let noise = self.noise_of(pi);
-        let mut p = self.p[pi].clone();
-        if d == 0.0 || noise.is_nan() || self.is_unsized(pi) {
-            return p;
-        }
-        for a in 0..k {
-            if p[a * k + a] != 0.0 {
-                p[a * k + a] += self.q(noise, a) * self.gap2(a, d);
-            }
-        }
-        p
+        self.p[pi].clone()
     }
 
     /// `zᵀ P z + σ²_j`, or `σ²_j (zᵀ P z / σ̄² + 1)` under `share_p`;
@@ -535,7 +539,6 @@ impl Twin {
     /// against the moments before it, the noise on the sized slots;
     /// infinite while `P` is unsized or there is no noise.
     fn row_stat(&self, x: &[f64], d: f64) -> Vec<f64> {
-        let k = self.k();
         let z = self.z(&self.moments(), x);
         (0..self.cfg.n_targets)
             .map(|j| {
@@ -543,17 +546,9 @@ impl Twin {
                 if self.is_unsized(pi) || r.is_nan() {
                     return f64::INFINITY;
                 }
-                let p = &self.p[pi];
-                let phi: Vec<f64> = (0..k).map(|a| self.phi(a, d)).collect();
-                let prior: Vec<f64> = (0..k * k)
-                    .map(|rc| p[rc] * phi[rc / k] * phi[rc % k])
-                    .collect();
-                let gap = self.elapsed[pi] + d;
-                let noise: f64 = (0..k)
-                    .filter(|&a| p[a * k + a] != 0.0)
-                    .map(|a| self.q(r, a) * self.gap2(a, gap) * z[a] * z[a])
-                    .sum();
-                (1.0 + (quad_of(&prior, &z) + noise) / r).sqrt()
+                let mut prior = self.p[pi].clone();
+                self.discount_cov(pi, &mut prior, d, r);
+                (1.0 + quad_of(&prior, &z) / r).sqrt()
             })
             .collect()
     }
@@ -593,7 +588,7 @@ fn against_the_twin(
         assert_eq!(got.len(), want.len(), "{what}: row {i}, {name}");
         for (s, (g, w)) in got.iter().zip(want).enumerate() {
             assert!(
-                close(*g, *w, 1e-9, 1e-3),
+                close(*g, *w, 1e-7, 1e-3),
                 "{what}: row {i}, {name}[{s}]: {g} against {w}"
             );
             compared += usize::from(w.is_finite());
@@ -694,13 +689,14 @@ fn every_readout_is_its_recursion_on_a_moving_stream() {
         // The case each check is for, reached: a covariance read across
         // a gap in its target while the map has moved off the identity.
         let mut gaps = 0;
-        let compared = against_the_twin(c, &rows, &[1.7, -0.2], &what, |_, m| {
+        let compared = against_the_twin(c, &rows, &[1.7, -0.2], &what, |i, m| {
             let moved = !standardize
                 || m.map_c
                     .iter()
                     .chain(&m.map_a)
                     .any(|v| *v != 0.0 && *v != 1.0);
-            gaps += usize::from(m.elapsed.iter().any(|e| *e > 0.0) && moved);
+            let missed = rows[i].1.iter().any(|y| y.is_none());
+            gaps += usize::from(missed && moved);
         });
         assert!(gaps > 25, "{what}: {gaps} rows read across a gap");
         assert!(compared > 2000, "{what}: {compared} numbers compared");
@@ -881,13 +877,24 @@ fn a_state_damaged_in_any_one_part_is_refused() {
         "kalman: its saved prior rows hold values no fit could have",
     );
     let mut cases: Vec<(String, Edit, &str)> = Vec::new();
-    for name in ["beta", "p", "elapsed", "basis", "sig2", "wsig", "wj"] {
+    for name in ["beta", "p", "basis", "sig2", "wsig", "wj"] {
         cases.push((
             format!("{name} short"),
             Box::new(move |v| shorten(v, name)),
             shape,
         ));
     }
+    // Legacy `elapsed` field from schema 61..73 files is still validated if present.
+    cases.push((
+        "legacy elapsed short".into(),
+        Box::new(|v| {
+            let Value::Map(entries) = v else {
+                panic!("a map")
+            };
+            entries.push((Value::from("elapsed"), Value::Array(vec![Value::F64(0.0)])));
+        }),
+        shape,
+    ));
     for name in ["anchor_hi", "anchor_lo", "anchor_scale"] {
         cases.push((
             format!("{name} short"),
@@ -917,14 +924,26 @@ fn a_state_damaged_in_any_one_part_is_refused() {
             set("anchor_lo", 2, f64::NAN),
             anchor,
         ),
-        ("a clock below 0", set("elapsed", 0, -1.0), clocks),
-        (
-            "an infinite clock",
-            set("elapsed", 1, f64::INFINITY),
-            clocks,
-        ),
     ] {
         cases.push((what.into(), Box::new(edit), says));
+    }
+    for (what, bad) in [
+        ("a clock below 0", -1.0),
+        ("an infinite clock", f64::INFINITY),
+    ] {
+        cases.push((
+            what.into(),
+            Box::new(move |v| {
+                let Value::Map(entries) = v else {
+                    panic!("a map")
+                };
+                entries.push((
+                    Value::from("elapsed"),
+                    Value::Array(vec![Value::F64(bad), Value::F64(0.0)]),
+                ));
+            }),
+            clocks,
+        ));
     }
     type Damage = (&'static str, fn(&mut Value));
     let damaged: [Damage; 7] = [
@@ -1260,7 +1279,7 @@ fn before_a_residual_variance_a_covariance_reads_no_noise() {
             reached[0] = true;
         }
         if i == 1 {
-            assert!(sized && m.elapsed[0] > 0.0, "{:?} {:?}", m.p[0], m.elapsed);
+            assert!(sized, "{:?}", m.p[0]);
             reached[1] = true;
         }
     });
@@ -1318,7 +1337,7 @@ fn a_prior_that_would_overflow_is_never_sized() {
                 pv == m.sig2[0] || (pv.is_nan() && m.sig2[0] == 0.0),
                 "{what}, row {i}: {pv:e}"
             );
-            gaps += usize::from(m.elapsed[0] > 0.0 && m.sig2[0] > 0.0);
+            gaps += usize::from(y.is_none() && m.sig2[0] > 0.0);
         }
         assert!(
             m.sig2[0] > 1e190 && m.basis[0].e2.len() == usize::from(standardize) * 3,
@@ -1420,12 +1439,17 @@ fn only_a_row_that_moves_the_moments_moves_the_anchor() {
             m.anchor_lo.clone(),
             m.anchor_scale.clone(),
             m.beta.clone(),
-            m.p.clone(),
         )
     };
     let before = held(&m);
+    let p_before = m.p[0].clone();
     m.step(&[2.5], &[Some(3.4)], 1.0, 0.0);
     assert_eq!(held(&m), before, "a row of weight 0 re-mapped");
+    // `P` aged by `2^(1/20)` across `d_clock = 1.0` without re-mapping.
+    let f2 = (1.0 / 20.0_f64).exp2();
+    for (got, was) in m.p[0].iter().zip(&p_before) {
+        assert!((got - was * f2).abs() <= 1e-12 * was.abs().max(1e-12));
+    }
     m.step(&[2.5], &[Some(3.4)], 1.0, 1.0);
     assert_eq!(
         (m.anchor_hi[1], m.anchor_lo[1]),

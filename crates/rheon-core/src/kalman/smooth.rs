@@ -194,6 +194,11 @@ struct Work {
     /// Which rings took a pending pair on this row: what
     /// [`Kalman::hold_smoothed`] may mark.
     fresh: Vec<bool>,
+    /// Per-ring flag set to `true` on `record` and cleared whenever a
+    /// non-uniform discount or per-slot reversion step runs before `link`.
+    /// Skipped by serde (defaults empty -> `false` after load, safely running
+    /// the check once on the first post-load observation).
+    uniform_discount: Vec<bool>,
     out: Smoothed,
     chol: Vec<f64>,
     idx: Vec<usize>,
@@ -604,7 +609,7 @@ impl Smoother {
                         of_ok(&p.of)
                             && p.b.len() == per * k
                             && p.a.len() == k * k
-                            && p.p.len() == tri_len
+                            && (p.p.len() == tri_len || (!self.se && p.p.len() == tri(k)))
                     })
             })
     }
@@ -718,17 +723,263 @@ impl Smoother {
         Some(g)
     }
 
+    /// Re-solve `G_n = A (P_ref)⁻¹` on the sized submatrix `self.row.idx` when
+    /// a non-scalar discount step (`S P S` with unequal `s_i` across correlated
+    /// slots, or an uneven `p0` cap) left `P⁻ - Phi P_n Phiᵀ` indefinite, which
+    /// otherwise produces an indefinite `K_n = P_n - A G_nᵀ` and negative
+    /// smoothed variances. Replaces `P⁻` by `P_phi + (P⁻ - P_phi)_+` (the
+    /// nearest PSD majorizer of both `P⁻` and `P_phi`), leaving `g` untouched
+    /// whenever `K_n` is already positive semi-definite.
+    #[cold]
+    #[inline(never)]
+    fn repair_discount_gain(
+        &mut self,
+        pend: &Pending,
+        prior: &[f64],
+        k: usize,
+        reverts: bool,
+        g: &mut [f64],
+    ) {
+        let have_p = !pend.p.is_empty();
+        if !have_p && reverts {
+            return;
+        }
+        let idx = &self.row.idx;
+        let n = idx.len();
+        if n <= 1 {
+            return;
+        }
+        let pn_at = |r: usize, c: usize| -> f64 {
+            if have_p {
+                let (hi, lo) = if r >= c { (r, c) } else { (c, r) };
+                pend.p[hi * (hi + 1) / 2 + lo]
+            } else {
+                0.5 * (pend.a[r * k + c] + pend.a[c * k + r])
+            }
+        };
+        let live_n: Vec<usize> = (0..k).filter(|&i| pn_at(i, i) > 0.0).collect();
+        let m_n = live_n.len();
+        if m_n == 0 {
+            return;
+        }
+        // Check PSD of K_sub = P_n - A Gᵀ on `live_n` up to rounding.
+        let mut max_diag = 0.0f64;
+        for &i in &live_n {
+            max_diag = max_diag.max(pn_at(i, i));
+        }
+        if max_diag == 0.0 {
+            return;
+        }
+        let tol = 1e-11 * max_diag;
+        let mut k_sub = vec![0.0; m_n * m_n];
+        for (r, &ir) in live_n.iter().enumerate() {
+            let a_row = &pend.a[ir * k..(ir + 1) * k];
+            for (c, &ic) in live_n.iter().enumerate().take(r + 1) {
+                let g_row = &g[ic * k..(ic + 1) * k];
+                let ag: f64 = a_row.iter().zip(g_row).map(|(x, y)| x * y).sum();
+                let mut val = pn_at(ir, ic) - ag;
+                if r == c {
+                    val += tol;
+                }
+                k_sub[r * m_n + c] = val;
+            }
+        }
+        if cholesky(&mut k_sub, m_n) {
+            return;
+        }
+        // Build P_phi_sub = F P_n Fᵀ = Aᵀ P_n⁻¹ A on `idx`, handling both
+        // reversion transitions and coordinate remaps uniformly.
+        let mut pn_chol = vec![0.0; m_n * m_n];
+        for (r, &ir) in live_n.iter().enumerate() {
+            for (c, &ic) in live_n.iter().enumerate().take(r + 1) {
+                pn_chol[r * m_n + c] = pn_at(ir, ic);
+            }
+        }
+        if !cholesky(&mut pn_chol, m_n) {
+            return;
+        }
+        let mut u = vec![0.0; n * m_n];
+        for (c, &ic) in idx.iter().enumerate() {
+            let col = &mut u[c * m_n..(c + 1) * m_n];
+            for (r, &ir) in live_n.iter().enumerate() {
+                let mut s = pend.a[ir * k + ic];
+                for l in 0..r {
+                    s -= pn_chol[r * m_n + l] * col[l];
+                }
+                col[r] = s / pn_chol[r * m_n + r];
+            }
+        }
+        let mut p_phi = vec![0.0; n * n];
+        for r in 0..n {
+            for c in 0..=r {
+                let v: f64 = u[r * m_n..(r + 1) * m_n]
+                    .iter()
+                    .zip(&u[c * m_n..(c + 1) * m_n])
+                    .map(|(a, b)| a * b)
+                    .sum();
+                p_phi[r * n + c] = v;
+                p_phi[c * n + r] = v;
+            }
+        }
+        // Coordinate-invariant PSD majorizer in the P_phi metric:
+        // P_ref = L_phi Q diag(max(lambda, 1)) Qᵀ L_phiᵀ where L_phi L_phiᵀ = P_phi
+        // and L_phi⁻¹ P⁻ L_phi⁻ᵀ = Q diag(lambda) Qᵀ. Invariant to every invertible
+        // change of coordinates (remaps, standardization, caller units), and equals
+        // P⁻ whenever P⁻ >= P_phi. Falls back to Euclidean P_phi + (P⁻ - P_phi)_+
+        // if P_phi is rank-deficient on `idx` (e.g. a newly sized slot).
+        let mut l_phi = vec![0.0; n * n];
+        for r in 0..n {
+            for c in 0..=r {
+                l_phi[r * n + c] = p_phi[r * n + c];
+            }
+        }
+        let mut chol_out = vec![0.0; n * n];
+        let mut built = false;
+        if cholesky(&mut l_phi, n) {
+            // B = L_phi⁻¹ prior_sub (column-by-column forward solve).
+            let mut b = vec![0.0; n * n];
+            for c in 0..n {
+                let ic = idx[c];
+                for r in 0..n {
+                    let ir = idx[r];
+                    let mut s = 0.5 * (prior[ir * k + ic] + prior[ic * k + ir]);
+                    for l in 0..r {
+                        s -= l_phi[r * n + l] * b[l * n + c];
+                    }
+                    b[r * n + c] = s / l_phi[r * n + r];
+                }
+            }
+            // M = B L_phi⁻ᵀ (row-by-row forward solve: L_phi Mᵀ = Bᵀ).
+            let mut m_mat = faer::Mat::<f64>::zeros(n, n);
+            let mut tmp_m = vec![0.0; n * n];
+            for r in 0..n {
+                for c in 0..n {
+                    let mut s = b[r * n + c];
+                    for l in 0..c {
+                        s -= l_phi[c * n + l] * tmp_m[r * n + l];
+                    }
+                    tmp_m[r * n + c] = s / l_phi[c * n + c];
+                }
+            }
+            for r in 0..n {
+                for c in 0..n {
+                    m_mat[(r, c)] = 0.5 * (tmp_m[r * n + c] + tmp_m[c * n + r]);
+                }
+            }
+            if let Some((vals, vecs)) = crate::solve::self_adjoint_eigen(m_mat.as_ref()) {
+                // M_ref = Q diag(max(ev, 1)) Qᵀ; P_ref = L_phi M_ref L_phiᵀ.
+                let mut m_ref = vec![0.0; n * n];
+                for r in 0..n {
+                    for c in 0..=r {
+                        let mut acc = 0.0;
+                        for (l, &ev) in vals.iter().enumerate() {
+                            acc += ev.max(1.0) * vecs[(r, l)] * vecs[(c, l)];
+                        }
+                        m_ref[r * n + c] = acc;
+                        m_ref[c * n + r] = acc;
+                    }
+                }
+                // tmp = L_phi M_ref (L_phi is lower triangular).
+                let mut lm = vec![0.0; n * n];
+                for r in 0..n {
+                    for c in 0..n {
+                        let mut acc = 0.0;
+                        for l in 0..=r {
+                            acc += l_phi[r * n + l] * m_ref[l * n + c];
+                        }
+                        lm[r * n + c] = acc;
+                    }
+                }
+                for r in 0..n {
+                    for c in 0..=r {
+                        let mut acc = 0.0;
+                        for l in 0..=c {
+                            acc += lm[r * n + l] * l_phi[c * n + l];
+                        }
+                        chol_out[r * n + c] = acc;
+                    }
+                }
+                built = true;
+            }
+        }
+        if !built {
+            let mut diff = faer::Mat::<f64>::zeros(n, n);
+            for (r, &ir) in idx.iter().enumerate() {
+                for (c, &ic) in idx.iter().enumerate() {
+                    let d = 0.5 * (prior[ir * k + ic] + prior[ic * k + ir]) - p_phi[r * n + c];
+                    diff[(r, c)] = d;
+                }
+            }
+            let Some((vals, vecs)) = crate::solve::self_adjoint_eigen(diff.as_ref()) else {
+                return;
+            };
+            for r in 0..n {
+                for c in 0..=r {
+                    let mut pos = 0.0;
+                    for (l, &ev) in vals.iter().enumerate() {
+                        if ev > 0.0 {
+                            pos += ev * vecs[(r, l)] * vecs[(c, l)];
+                        }
+                    }
+                    chol_out[r * n + c] = p_phi[r * n + c] + pos;
+                }
+            }
+        }
+        let w = &mut self.row;
+        w.chol = chol_out;
+        if !cholesky(&mut w.chol, n) {
+            return;
+        }
+        let mut g_new = vec![0.0; k * k];
+        for (r, a_row) in pend.a.chunks_exact(k).enumerate() {
+            if a_row.iter().all(|v| *v == 0.0) {
+                continue;
+            }
+            w.y.clear();
+            w.y.extend(w.idx.iter().map(|&s| a_row[s]));
+            solve_factored(&w.chol, n, &mut w.y);
+            for (v, &s) in w.y.iter().zip(&w.idx) {
+                if !v.is_finite() {
+                    return;
+                }
+                g_new[r * k + s] = *v;
+            }
+        }
+        g.copy_from_slice(&g_new);
+    }
+
+    /// Record that covariance `pi` underwent a non-uniform discount or
+    /// per-slot reversion transition since its pending observation, so `link`
+    /// checks whether `P⁻ - P_phi` needs PSD repair.
+    pub(super) fn mark_nonuniform(&mut self, pi: usize) {
+        if let Some(u) = self.row.uniform_discount.get_mut(pi) {
+            *u = false;
+        }
+    }
+
     /// Covariance `pi`'s next observation has its prior, `P⁻` and each
     /// target's `b⁻` (one after another): its pending pair becomes a slot.
     /// Marked `#[inline(never)]` without `#[cold]` so callers marked `#[cold]`
     /// do not force size-optimized codegen on the O(k^3) gain/Cholesky loops.
     #[inline(never)]
-    fn link(&mut self, pi: usize, prior: &[f64], b_prior: &[f64], k: usize) {
+    fn link(
+        &mut self,
+        pi: usize,
+        prior: &[f64],
+        b_prior: &[f64],
+        k: usize,
+        discount: bool,
+        reverts: bool,
+    ) {
         let Some(pend) = self.rings[pi].pending.take() else {
             return;
         };
         let slot = match self.gain(&pend, prior, k) {
-            Some(g) => {
+            Some(mut g) => {
+                let uniform = self.row.uniform_discount.get(pi).copied().unwrap_or(false);
+                if discount && !uniform {
+                    self.repair_discount_gain(&pend, prior, k, reverts, &mut g);
+                }
                 let mut c = pend.b;
                 for (ct, bt) in c.chunks_exact_mut(k).zip(b_prior.chunks_exact(k)) {
                     for (r, cr) in ct.iter_mut().enumerate() {
@@ -742,7 +993,7 @@ impl Smoother {
                 }
                 // K = P_n − G P⁻ Gᵀ = P_n − A Gᵀ, since G P⁻ = A on the
                 // sized slots and both are 0 off them.
-                let mut kk = pend.p;
+                let mut kk = if self.se { pend.p } else { vec![] };
                 if self.se && k > 0 {
                     dispatch_simd(LinkKkSimd {
                         a: &pend.a,
@@ -982,7 +1233,14 @@ impl Kalman {
             anchor: self.smooth_anchor(),
             label: s.row.label.expect("a row's label"),
         });
-        s.link(pi, &self.p[pi], &b_prior, k);
+        s.link(
+            pi,
+            &self.p[pi],
+            &b_prior,
+            k,
+            self.cfg.q.is_none(),
+            self.cfg.reverts(),
+        );
         s.row.tmp = b_prior;
     }
 
@@ -1081,11 +1339,19 @@ impl Kalman {
             anchor,
         };
         s.row.fresh[pi] = true;
+        if s.row.uniform_discount.len() < s.rings.len() {
+            s.row.uniform_discount.resize(s.rings.len(), false);
+        }
+        s.row.uniform_discount[pi] = true;
         s.rings[pi].pending = Some(Pending {
             of,
             b,
             a: p.clone(),
-            p: if se { lower_of(p, k) } else { vec![] },
+            p: if se || self.cfg.q.is_none() {
+                lower_of(p, k)
+            } else {
+                vec![]
+            },
             broken: false,
         });
     }
@@ -1136,11 +1402,12 @@ impl Kalman {
                     if let Some(v) = v {
                         let ratio = self.own_noise_ratio(j);
                         for i in 0..k {
-                            var[i] = if sc.is_empty() || i < off {
+                            let raw = if sc.is_empty() || i < off {
                                 v[i * k + i]
                             } else {
                                 v[i * k + i] / (sc[i] * sc[i])
                             };
+                            var[i] = crate::solve::clamp_rounding(raw);
                         }
                         if off == 1 && !sc.is_empty() {
                             let u: Vec<f64> = (0..k)

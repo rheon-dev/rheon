@@ -379,20 +379,28 @@ fn audit_recovers_from_bounded_extremes() {
     stays_finite_over(&bounded_script(0), || Audit::new(audit_cfg()).unwrap());
 }
 
+/// In square-root form the factor `C` holds `sqrt(P)` and never loses
+/// definiteness at the input bound, so `C Cᵀ` keeps variances past the
+/// smallest normal double (`~1e-463` after the bound's `w = 1e100, x = 1e100`
+/// rows and the standardizer's refused re-map). Under pure exponential
+/// discounting (`P⁻ = F P F`) that takes ~1,540 half-lives to wash out — just
+/// past [`bounded_script`]'s 1,500 — so it runs the fourth-order tail
+/// (`bounded_script_for_order(2, 4)`, 2,179 half-lives), as `dist_fit` and
+/// `ewm_moments` do for moments held past `f64`'s normal range.
 #[test]
 fn kalman_recovers_from_bounded_extremes_in_square_root_form() {
     let cfg = KalmanCfg {
         half_life: vec![HALFLIFE],
         ..kalman_cfg()
     };
-    recovers_from_bounded_extremes(
+    recovers_over(
+        &bounded_script_for_order(2, 4),
         move || {
             Kalman::new(cfg.clone())
                 .unwrap()
                 .with_covariance_form(CovarianceForm::SquareRoot)
                 .unwrap()
         },
-        2,
         Recovery::Twin(1e-9),
     );
 }

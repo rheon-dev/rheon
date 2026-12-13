@@ -3456,9 +3456,9 @@ class ModelBank:
 
         .. code-block:: text
 
-            t = 397.0: slope 1.6773
-            t = 398.0: slope 1.6774
-            t = 399.0: slope 1.6773
+            t = 397.0: slope 1.6815
+            t = 398.0: slope 1.6816
+            t = 399.0: slope 1.6815
 
         .. rubric:: See also
 

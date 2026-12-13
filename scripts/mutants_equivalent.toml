@@ -1293,15 +1293,6 @@ entry names, at `+0` and `-0`"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/kalman.rs"
-function = "KalmanCfg::gap_noise"
-mutation = "delete -"
-line_has = "let g = -(-(theta * d)).exp_m1() / theta;"
-why = """the outer sign only (column 17; the inner one is caught): `g` is \
-read only as `g * g`, and a negation is exact, so the square is the same \
-double either way"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/kalman.rs"
 function = "NoiseBasis::add"
 mutation = "replace > with >="
 line_has = "if self.e2.len() < PRIOR_ROWS && v > 0.0 && v.is_finite() && w > 0.0 && w.is_finite() {"
@@ -1358,7 +1349,8 @@ file = "crates/rheon-core/src/kalman.rs"
 function = "Kalman::add_process_noise"
 mutation = "replace * with /"
 line_has = """if i < off {
-                p[i * k + i] += qd;"""
+                if !open {
+                    p[i * k + i] += qd;"""
 why = """the branch runs for `i < off`, the intercept's slot `i = 0` alone, \
 where `i * k + i` and `i / k + i` are both 0"""
 
@@ -1367,7 +1359,8 @@ file = "crates/rheon-core/src/kalman.rs"
 function = "Kalman::add_process_noise"
 mutation = "replace + with *"
 line_has = """if i < off {
-                p[i * k + i] += qd;"""
+                if !open {
+                    p[i * k + i] += qd;"""
 why = "as `replace * with /` here: at `i = 0`, `i * k * i` is 0"
 
 [[equivalent]]
@@ -1375,7 +1368,8 @@ file = "crates/rheon-core/src/kalman.rs"
 function = "Kalman::add_process_noise"
 mutation = "replace + with -"
 line_has = """if i < off {
-                p[i * k + i] += qd;"""
+                if !open {
+                    p[i * k + i] += qd;"""
 why = "as `replace * with /` here: at `i = 0`, `i * k - i` is 0"
 
 [[equivalent]]

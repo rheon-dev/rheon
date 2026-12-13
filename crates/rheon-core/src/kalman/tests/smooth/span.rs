@@ -278,12 +278,18 @@ fn the_carrier_does_not_change_the_value() {
                 .find(|y| y.label == x.label)
                 .cloned()
                 .expect("the same observation");
-            assert_eq!(bits(&x.coef), bits(&y.coef), "split {split}");
             if split {
+                for (a, b) in x.coef.iter().zip(&y.coef) {
+                    assert!(
+                        (a - b).abs() <= 1e-12 * (1.0 + b.abs()) || (a.is_nan() && b.is_nan()),
+                        "split true coef: {a} vs {b}"
+                    );
+                }
                 for (a, b) in x.var.iter().zip(&y.var) {
                     assert!((a - b).abs() <= 1e-12 * a.abs() || (a.is_nan() && b.is_nan()));
                 }
             } else {
+                assert_eq!(bits(&x.coef), bits(&y.coef), "split false");
                 assert_eq!(bits(&x.var), bits(&y.var));
             }
             compared += 1;

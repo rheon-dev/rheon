@@ -142,9 +142,6 @@ fn the_readouts_follow_a_longhand_recursion_at_tied_instants() {
     let mut p = vec![0.0; k * k];
     let (mut wsum, mut wcount) = (0.0_f64, 0.0_f64);
     let mut sized = false;
-    // The clock since the last row that observed the target: a row of
-    // weight 0 observes nothing, so its step is charged at the next.
-    let mut gap = 0.0;
     let mut infl = Vec::new();
     let (mut checked, mut worst): (usize, f64) = (0, 0.0);
     for t in 0..120 {
@@ -162,13 +159,10 @@ fn the_readouts_follow_a_longhand_recursion_at_tied_instants() {
             let lam = decay.factor(d);
             wsum *= lam;
             wcount *= lam;
-            // `P` as the row finds it: the drift for the clock since the
-            // last observation, once an instant.
-            gap += d;
-            let mut pp = p.clone();
-            if sized && gap > 0.0 {
+            // `P` ages by `q * d` on every row once sized (clock-only ageing).
+            if sized && d > 0.0 {
                 for i in 0..k {
-                    pp[i * k + i] += q * gap * gap;
+                    p[i * k + i] += q * d;
                 }
             }
             let quad = |pp: &[f64]| {
@@ -182,7 +176,7 @@ fn the_readouts_follow_a_longhand_recursion_at_tied_instants() {
             };
             let mean_w = if wcount > 0.0 { wsum / wcount } else { 1.0 };
             if sized {
-                let qd = quad(&pp);
+                let qd = quad(&p);
                 let own = if w > 0.0 { w } else { mean_w };
                 assert!(m.row_error_inflation_at(&x, d, Some(w), &mut infl));
                 let want = (1.0 + qd * own / r_noise).sqrt();
@@ -195,7 +189,7 @@ fn the_readouts_follow_a_longhand_recursion_at_tied_instants() {
                 let read = m.predict(&x, d);
                 let want = qd + r_noise / mean_w;
                 worst = worst.max((read.pred[3] - want).abs() / want);
-                if gap == 0.0 {
+                if d == 0.0 {
                     let pv = m.pred_var(&x)[0];
                     worst = worst.max((pv - want).abs() / want);
                 }
@@ -205,15 +199,12 @@ fn the_readouts_follow_a_longhand_recursion_at_tied_instants() {
             if w == 0.0 {
                 continue;
             }
-            gap = 0.0;
             if !sized {
                 // The prior, sized on the first row at its weight.
                 for i in 0..k {
                     p[i * k + i] = p0 * r_noise / w;
                 }
                 sized = true;
-            } else {
-                p = pp;
             }
             let s = quad(&p) + r_noise / w;
             let pz: Vec<f64> = (0..k)

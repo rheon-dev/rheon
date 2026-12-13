@@ -7,14 +7,14 @@
 //! f(Δ) = zᵀ b(Δ)                                                      f(0) = pred
 //! F(Δ) = ∫_0^Δ f(u) du = zᵀ T̄(Δ) b,   T̄ the transition with each 2^(−u/r_i) integrated:
 //!        r_i/ln 2 · (1 − 2^(−Δ/r_i)),  Δ at r_i = inf
-//! V(Δ) = the prediction's variance from P(Δ) = T(Δ) P T(Δ)ᵀ + Q g(D + Δ)²
+//! V(Δ) = the prediction's variance from P(Δ):
+//!        under coef_half_life:  S_a(Δ) P S_a(Δ)ᵀ, S = diag(min(2^(Δ/(2 h_i)), sqrt(cap / P_ii)))
+//!                               (with Phi on pinned slots h_i = inf)
+//!        under explicit q:      T(Δ) P T(Δ)ᵀ + Q_a(Δ), Q_ii(Δ) = q_i * ou_factor(r_i, Δ)
 //! ```
 //!
-//! with `b` and `P` the row's after its transition, before its noise and its
-//! update, and `D` the clock since the covariance's last observation, this
-//! row's step included: the noise an observation `D + Δ` after the last
-//! would take, carried into the anchor's coordinates as
-//! `Kalman::covariance_now` carries it, and scaled to the prediction's
+//! with `b` and `P` the row's after its transition and ageing, before its
+//! update, carried into the anchor's coordinates and scaled to the prediction's
 //! variance as `pred_var` is. The transition is linear in its factors, so
 //! its integral is the same map at the integrated factors. Under the
 //! default random walk the transition is the identity: the forecast does not
@@ -96,7 +96,7 @@ impl Kalman {
 
     /// The forecasts `step` writes after the predictions `pred` (one a
     /// target): from the state as the prediction reads it, after the row's
-    /// transition, before its noise and update. Empty with no horizons.
+    /// transition and ageing, before its update. Empty with no horizons.
     pub(super) fn ahead_of_the_step(&self, pred: &[f64]) -> Vec<f64> {
         let per = 3 * self.cfg.horizons.len();
         if per == 0 {
@@ -118,7 +118,7 @@ impl Kalman {
             self.forecasts_into(
                 j,
                 &self.zs,
-                (&self.beta[j], &p, self.elapsed[pi], offset),
+                (&self.beta[j], &p, offset),
                 (&live, &a, &c),
                 &mut ahead[j * per..(j + 1) * per],
             );
@@ -127,9 +127,8 @@ impl Kalman {
     }
 
     /// The forecasts `predict` reads after its predictions `pred`, the
-    /// state carried through the row's transition (`phi`, `g`) as `step`
-    /// carries it, and the row's clock step added to each covariance's
-    /// clock since its last observation: the numbers `step` writes.
+    /// state carried through the row's transition and ageing (`after`, `phi`,
+    /// `g`) as `step` carries it: the numbers `step` writes.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn ahead_of_the_read(
         &self,
@@ -139,42 +138,43 @@ impl Kalman {
         reverts: bool,
         phi: &[f64],
         g: Option<&[f64]>,
-        d_clock: f64,
+        after: Option<&[Vec<f64>]>,
     ) -> Vec<f64> {
         let per = 3 * self.cfg.horizons.len();
         let (m, k) = (self.cfg.n_targets, self.cfg.k_total());
         let live: Vec<bool> = (0..k).map(|i| self.is_live(i)).collect();
         let (mut a, mut c) = (vec![1.0; k], vec![0.0; k]);
         self.map_into(&live, &mut a, &mut c);
-        let mut v = vec![0.0; k];
         let mut ahead = vec![f64::NAN; m * per];
         for j in 0..m {
             if !pred[j].is_finite() {
                 continue;
             }
             let pi = if self.cfg.share_p { 0 } else { j };
-            let (b, p, offset) = if reverts {
+            let b = if reverts {
                 let mut b = self.beta[j].clone();
                 transit(&mut b, phi, g);
-                let mut p = self.p[pi].clone();
-                let offset;
+                b
+            } else {
+                self.beta[j].clone()
+            };
+            let (p, offset) = if let Some(after) = after {
+                let src = &after[pi];
                 if self.factor() {
-                    forms::transit_cov::<true>(&mut p, phi, g, &mut v);
-                    offset = self.prior_offset::<true>(j, &p, x);
-                    p = forms::factor_product(&p, k);
+                    let offset = self.prior_offset::<true>(j, src, x);
+                    (forms::factor_product(src, k), offset)
                 } else {
-                    forms::transit_cov::<false>(&mut p, phi, g, &mut v);
-                    offset = self.prior_offset::<false>(j, &p, x);
+                    let offset = self.prior_offset::<false>(j, src, x);
+                    (src.clone(), offset)
                 }
-                (b, p, offset)
             } else {
                 let offset = self.prior_offset_now(j, x);
-                (self.beta[j].clone(), self.cov(pi).into_owned(), offset)
+                (self.cov(pi).into_owned(), offset)
             };
             self.forecasts_into(
                 j,
                 zs,
-                (&b, &p, self.elapsed[pi] + d_clock, offset),
+                (&b, &p, offset),
                 (&live, &a, &c),
                 &mut ahead[j * per..(j + 1) * per],
             );
@@ -184,20 +184,19 @@ impl Kalman {
 
     /// Target `j`'s forecasts at the horizons into `out`, three slots a
     /// horizon (the module doc): `zs` the row in the anchor's coordinates,
-    /// `state` the row's `b` and `P` (dense) after its transition, the
-    /// clock since the covariance's last observation, this row's step
-    /// included, and the prior slopes not yet in the coordinates, an offset
-    /// that neither reverts nor drifts ([`Self::prior_offset`]), and `map`
-    /// the live slots and the map `(a, c)` from the anchor.
+    /// `state` the row's `b` and `P` (dense) after its transition and ageing
+    /// and the prior slopes not yet in the coordinates, an offset that neither
+    /// reverts nor drifts ([`Self::prior_offset`]), and `map` the live slots
+    /// and the map `(a, c)` from the anchor.
     fn forecasts_into(
         &self,
         j: usize,
         zs: &[f64],
-        state: (&[f64], &[f64], f64, f64),
+        state: (&[f64], &[f64], f64),
         map: (&[bool], &[f64], &[f64]),
         out: &mut [f64],
     ) {
-        let (b, p, gap, offset) = state;
+        let (b, p, offset) = state;
         let (live, a, c) = map;
         let k = self.cfg.k_total();
         let pi = if self.cfg.share_p { 0 } else { j };
@@ -208,14 +207,17 @@ impl Kalman {
         let now = dot(b);
         let reverts = self.cfg.reverts();
         let noise = self.readiness_noise(pi);
-        let not_sized = self.is_unsized(pi);
+        let not_sized = forms::unsized_of::<false>(p, k);
+        let off = usize::from(self.cfg.fit_intercept);
+        let open = self.units() && self.cfg.fit_intercept && !forms::sized_in::<false>(p, k, 0);
+        let sized_slots: Vec<bool> = (0..k).map(|i| forms::sized_in::<false>(p, k, i)).collect();
         let mut q = vec![0.0; k];
-        if !noise.is_nan() {
+        if self.cfg.q.is_some() && !noise.is_nan() {
             self.q_scaled_into(noise, pi, &mut q);
         }
-        let off = usize::from(self.cfg.fit_intercept);
+        let cap = self.prior_cap(pi, noise);
         let (mut phi, mut bar, mut g) = (vec![1.0; k], vec![0.0; k], vec![0.0; k]);
-        let mut v = vec![0.0; k];
+        let (mut v, mut diag, mut scale) = (vec![0.0; k], vec![0.0; k], vec![1.0; k]);
         for (h, &dt) in self.cfg.horizons.iter().enumerate() {
             let at = 3 * h;
             let mut pt = p.to_vec();
@@ -234,37 +236,51 @@ impl Kalman {
                 let mut bt = b.to_vec();
                 transit(&mut bt, &phi, coupled.then_some(&g[..]));
                 out[at] = a_number_or_none(with(dot(&bt), 1.0));
-                forms::transit_cov::<false>(&mut pt, &phi, coupled.then_some(&g[..]), &mut v);
                 let coupled = self.coupling(&bar, c, live, &mut g);
                 let mut bi = b.to_vec();
                 transit(&mut bi, &bar, coupled.then_some(&g[..]));
                 out[at + 1] = a_number_or_none(with(dot(&bi), dt));
             } else {
+                phi.fill(1.0);
                 let now = with(now, 1.0);
                 out[at] = a_number_or_none(now);
                 out[at + 1] = a_number_or_none(dt * now);
             }
-            // the process noise an observation `gap + Δ` after the last would
-            // take, carried into the anchor's coordinates
-            let d = gap + dt;
-            if d != 0.0 && !noise.is_nan() && !not_sized {
-                for i in 0..k {
-                    let qd = q[i] * self.cfg.gap_noise(i, d);
-                    if qd == 0.0 || (self.cfg.standardize && pt[i * k + i] == 0.0) {
-                        continue;
+            if dt != 0.0 && !not_sized {
+                if self.cfg.q.is_some() {
+                    if reverts {
+                        let coupled = self.coupling(&phi, c, live, &mut g);
+                        forms::transit_cov::<false>(
+                            &mut pt,
+                            &phi,
+                            coupled.then_some(&g[..]),
+                            &mut v,
+                        );
                     }
-                    if !self.cfg.standardize || i < off {
-                        pt[i * k + i] += qd;
-                        continue;
+                    if !noise.is_nan() {
+                        for i in 0..k {
+                            let qd = q[i] * self.cfg.ou_factor(i, dt);
+                            if qd == 0.0 || !sized_slots[i] || (open && i < off) {
+                                continue;
+                            }
+                            if !self.cfg.standardize || i < off {
+                                pt[i * k + i] += qd;
+                                continue;
+                            }
+                            if off == 1 && !open {
+                                let w = c[i] / a[i];
+                                pt[0] += w * w * qd;
+                                let o = -w * qd / a[i];
+                                pt[i] += o;
+                                pt[i * k] += o;
+                            }
+                            pt[i * k + i] += qd / (a[i] * a[i]);
+                        }
                     }
-                    if off == 1 {
-                        let w = c[i] / a[i];
-                        pt[0] += w * w * qd;
-                        let o = -w * qd / a[i];
-                        pt[i] += o;
-                        pt[i * k] += o;
-                    }
-                    pt[i * k + i] += qd / (a[i] * a[i]);
+                } else {
+                    self.apply_discount_in::<false>(
+                        &mut pt, dt, cap, a, c, &phi, &mut diag, &mut scale, &mut g, &mut v,
+                    );
                 }
             }
             let mut quad = 0.0;
@@ -276,7 +292,7 @@ impl Kalman {
                 }
                 quad += zs[i] * acc;
             }
-            out[at + 2] = self.variance_of(j, quad);
+            out[at + 2] = self.variance_of(j, crate::solve::clamp_rounding(quad));
         }
     }
 }

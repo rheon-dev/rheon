@@ -889,14 +889,28 @@ fn take_rank1_sym(p: &mut [f64], gain: &[f64], s: f64) {
 }
 
 /// Portable gap noise `g_i(d)²` using `libm::expm1`.
-pub(super) fn gap_noise_portable(cfg: &KalmanCfg, i: usize, d: f64) -> f64 {
+/// Portable Ornstein-Uhlenbeck variance factor for slot `i` over clock step `d`
+/// using `libm::expm1` only: `d` for a random walk (`revert_half_life = inf`)
+/// and `(1 - phi^(2 d)) / (1 - phi^2)` with `phi = 2^(-1 / r)` for a reverting
+/// slot (`revert_half_life = r`).
+pub(super) fn ou_factor_portable(cfg: &KalmanCfg, i: usize, d: f64) -> f64 {
+    if d == 0.0 {
+        return 0.0;
+    }
     let r = cfg.revert_of(i);
     if r.is_infinite() {
-        return d * d;
+        return d;
     }
-    let theta = std::f64::consts::LN_2 / r;
-    let g = -libm::expm1(-(theta * d)) / theta;
-    g * g
+    let a = 2.0 * std::f64::consts::LN_2 / r;
+    if a <= 1e-15 && a * d <= 1e-15 {
+        return d;
+    }
+    let denom = -libm::expm1(-a);
+    if denom == 0.0 {
+        return d;
+    }
+    let num = -libm::expm1(-a * d);
+    num / denom
 }
 
 /// Portable transition factor `2^(-d / r_i)` using `Decay::portable_factor`.
@@ -904,12 +918,16 @@ fn phi_portable(cfg: &KalmanCfg, i: usize, d_clock: f64) -> f64 {
     Decay::Halflife(cfg.revert_of(i)).portable_factor(d_clock)
 }
 
-/// Add process noise `Q g(d)²` in anchor coordinates to a dense `k x k` matrix `p`.
+/// Add process noise `Q * ou_factor(r_i, d)` in anchor coordinates to a dense
+/// `k x k` matrix `p`, respecting `open` (unstarted level) and `sized_before`
+/// (slots sized before `transition` ran).
+#[allow(clippy::too_many_arguments)]
 fn add_noise_to(
     cfg: &KalmanCfg,
     q: &[f64],
     d: f64,
     open: bool,
+    sized_before: &[bool],
     map_a: &[f64],
     map_c: &[f64],
     p: &mut [f64],
@@ -921,7 +939,7 @@ fn add_noise_to(
     let off = usize::from(cfg.fit_intercept);
     let single_revert = cfg.revert_half_life.len() == 1;
     let shared_gap = if single_revert {
-        gap_noise_portable(cfg, 0, d)
+        ou_factor_portable(cfg, 0, d)
     } else {
         0.0
     };
@@ -930,24 +948,26 @@ fn add_noise_to(
         let gap = if single_revert {
             shared_gap
         } else {
-            gap_noise_portable(cfg, i, d)
+            ou_factor_portable(cfg, i, d)
         };
         let qd = qi * gap;
+        if qd == 0.0 || !sized_before[i] {
+            continue;
+        }
         if !cfg.standardize {
             if !(open && i < off) {
                 p[i * k + i] += qd;
             }
             continue;
         }
-        if p[i * k + i] == 0.0 || qd == 0.0 {
-            continue;
-        }
         if i < off {
-            p[i * k + i] += qd;
+            if !open {
+                p[i * k + i] += qd;
+            }
             continue;
         }
         let a = map_a[i];
-        if off == 1 {
+        if off == 1 && !open {
             let v = map_c[i] / a;
             corner += v * v * qd;
             let o = -v * qd / a;
@@ -1560,28 +1580,99 @@ impl Kalman {
             .ensure(k, m);
     }
 
-    /// Transition using portable `libm` exponentials.
-    fn transition_portable(&mut self, d_clock: f64) {
-        if !self.cfg.reverts() {
+    /// Advance `b`, `P`, and any smoother across clock step `d_clock` for a
+    /// nonlinear filter using portable `libm` transcendentals only:
+    ///
+    /// - Reversion (`revert_half_life < inf`): `b <- Phi_a b` and smoother
+    ///   pending `A <- Phi_a A`.
+    /// - Explicit `q`: `P <- Phi_a P Phi_aᵀ + Q_a * ou_factor(r, d_clock)`.
+    /// - `coef_half_life` (discount form): `P <- S_a P S_aᵀ` capped at `p0`,
+    ///   taking `phi` on pinned slots (`h_i = inf`).
+    fn age_nonlinear_portable(&mut self, d_clock: f64) {
+        if d_clock == 0.0 {
             return;
         }
-        if self.cfg.revert_half_life.len() == 1 {
-            self.phi.fill(phi_portable(&self.cfg, 0, d_clock));
-        } else {
-            for (i, ph) in self.phi.iter_mut().enumerate() {
-                *ph = phi_portable(&self.cfg, i, d_clock);
-            }
-        }
+        let k = self.cfg.k_total();
+        let m = self.cfg.n_targets;
+        let reverts = self.cfg.reverts();
         let mut g = std::mem::take(&mut self.gbuf);
-        let coupled = self.coupling(&self.phi, &self.map_c, &self.live, &mut g);
-        for b in &mut self.beta {
-            transit(b, &self.phi, coupled.then_some(&g[..]));
-        }
-        for p in &mut self.p {
-            forms::transit_cov::<false>(p, &self.phi, coupled.then_some(&g[..]), &mut self.vbuf);
-        }
-        if let Some(s) = self.smoother.as_deref_mut() {
-            s.transit(&self.phi, coupled.then_some(&g[..]));
+        let coupled = if reverts {
+            if self.cfg.revert_half_life.len() == 1 {
+                self.phi.fill(phi_portable(&self.cfg, 0, d_clock));
+            } else {
+                for (i, ph) in self.phi.iter_mut().enumerate() {
+                    *ph = phi_portable(&self.cfg, i, d_clock);
+                }
+            }
+            let coupled = self.coupling(&self.phi, &self.map_c, &self.live, &mut g);
+            let g_opt = coupled.then_some(&g[..]);
+            for b in &mut self.beta {
+                transit(b, &self.phi, g_opt);
+            }
+            if let Some(s) = self.smoother.as_deref_mut() {
+                s.transit(&self.phi, g_opt);
+            }
+            coupled
+        } else {
+            false
+        };
+        if self.cfg.q.is_some() {
+            let g_opt = coupled.then_some(&g[..]);
+            let mut sized_before = std::mem::take(&mut self.sized_buf);
+            sized_before.resize(k, false);
+            let mut q = std::mem::take(&mut self.qbuf);
+            self.q_held_into(1.0, &mut q);
+            for j in 0..m {
+                if self.is_unsized_as::<false>(j) {
+                    continue;
+                }
+                let open = self.level_open(j);
+                for (i, sb) in sized_before.iter_mut().enumerate() {
+                    *sb = self.sized::<false>(j, i);
+                }
+                if reverts {
+                    forms::transit_cov::<false>(&mut self.p[j], &self.phi, g_opt, &mut self.vbuf);
+                }
+                add_noise_to(
+                    &self.cfg,
+                    &q,
+                    d_clock,
+                    open,
+                    &sized_before,
+                    &self.map_a,
+                    &self.map_c,
+                    &mut self.p[j],
+                );
+            }
+            self.qbuf = q;
+            self.sized_buf = sized_before;
+        } else {
+            let mut p_all = std::mem::take(&mut self.p);
+            let mut diag = std::mem::take(&mut self.diagbuf);
+            let mut scale = std::mem::take(&mut self.scalebuf);
+            let mut v = std::mem::take(&mut self.vbuf);
+            let cap = self.cfg.p0;
+            for p_j in p_all.iter_mut() {
+                if forms::unsized_of::<false>(p_j, k) {
+                    continue;
+                }
+                self.apply_discount_in::<false>(
+                    p_j,
+                    d_clock,
+                    cap,
+                    &self.map_a,
+                    &self.map_c,
+                    &self.phi,
+                    &mut diag,
+                    &mut scale,
+                    &mut g,
+                    &mut v,
+                );
+            }
+            self.p = p_all;
+            self.diagbuf = diag;
+            self.scalebuf = scale;
+            self.vbuf = v;
         }
         self.gbuf = g;
     }
@@ -1701,6 +1792,7 @@ impl Kalman {
         let k = self.cfg.k_total();
         let n_eff = self.stats.n_eff();
         let mut pred = vec![f64::NAN; m];
+        let mut withheld = crate::Reason::None;
         if n_eff >= self.cfg.min_weight {
             let zs = self.anchored(x);
             let reverts = self.cfg.reverts();
@@ -1717,12 +1809,19 @@ impl Kalman {
                 let coupled = self.coupling(&phi, &map_c, &live, &mut g);
                 (phi, g, coupled)
             } else {
-                (vec![], vec![], false)
+                (vec![1.0; k], vec![0.0; k], false)
             };
             let g_opt = coupled.then_some(&g[..]);
             let mut vbuf = vec![0.0; k];
+            let mut diagbuf = vec![0.0; k];
+            let mut scalebuf = vec![1.0; k];
+            let mut g_disc = vec![0.0; k];
             let mut pz = vec![0.0; k];
             let mut qbuf = vec![0.0; k];
+            if self.cfg.q.is_some() {
+                self.q_held_into(1.0, &mut qbuf);
+            }
+            let mut sized_before = vec![false; k];
             let mut work = NonlinearWork::default();
             work.ensure(k, m);
             let obs = &self.cfg.obs;
@@ -1733,13 +1832,49 @@ impl Kalman {
                     continue;
                 }
                 let mut p_now = self.p[pi].clone();
-                if reverts {
-                    forms::transit_cov::<false>(&mut p_now, &phi, g_opt, &mut vbuf);
+                if d_clock != 0.0 && !forms::unsized_of::<false>(&p_now, k) {
+                    if self.cfg.q.is_some() {
+                        let open = self.level_open(pi);
+                        for (i, sb) in sized_before.iter_mut().enumerate() {
+                            *sb = self.sized::<false>(pi, i);
+                        }
+                        if reverts {
+                            forms::transit_cov::<false>(&mut p_now, &phi, g_opt, &mut vbuf);
+                        }
+                        add_noise_to(
+                            &self.cfg,
+                            &qbuf,
+                            d_clock,
+                            open,
+                            &sized_before,
+                            &map_a,
+                            &map_c,
+                            &mut p_now,
+                        );
+                    } else {
+                        self.apply_discount_in::<false>(
+                            &mut p_now,
+                            d_clock,
+                            self.cfg.p0,
+                            &map_a,
+                            &map_c,
+                            &phi,
+                            &mut diagbuf,
+                            &mut scalebuf,
+                            &mut g_disc,
+                            &mut vbuf,
+                        );
+                    }
                 }
-                if forms::unsized_of::<false>(&p_now, k) {
+                if forms::unsized_of::<false>(&p_now, k)
+                    || (!self.cfg.obs.is_gaussian_identity()
+                        && self.cfg.fit_intercept
+                        && !forms::sized_in::<false>(&p_now, k, 0))
+                {
+                    withheld = crate::Reason::WarmRows;
                     continue;
                 }
-                let mut eta0: f64 = if reverts {
+                let mut eta0: f64 = if reverts && d_clock != 0.0 {
                     let mut b = self.beta[j].clone();
                     transit(&mut b, &phi, g_opt);
                     zs.iter().zip(&b).map(|(z, bv)| z * bv).sum()
@@ -1756,12 +1891,6 @@ impl Kalman {
                         }
                     }
                     KalmanFilter::Ukf => {
-                        let gap = self.elapsed[pi] + d_clock;
-                        if gap != 0.0 {
-                            self.q_held_into(1.0, &mut qbuf);
-                            let open = self.level_open(pi);
-                            add_noise_to(&self.cfg, &qbuf, gap, open, &map_a, &map_c, &mut p_now);
-                        }
                         if let Some(ev) = eval_ukf(obs, eta0, &p_now, &zs, &mut pz, &mut work.ukf) {
                             *slot = ev.pred;
                         }
@@ -1770,14 +1899,14 @@ impl Kalman {
                 }
             }
             if !self.cfg.horizons.is_empty() {
-                let ahead = self.ahead_of_the_read(&pred, x, &zs, reverts, &phi, g_opt, d_clock);
+                let ahead = self.ahead_of_the_read(&pred, x, &zs, reverts, &phi, g_opt, None);
                 pred.extend_from_slice(&ahead);
             }
         }
         let per = 3 * self.cfg.horizons.len();
         pred.resize(m * (1 + per), f64::NAN);
         Step {
-            withheld: crate::Reason::None,
+            withheld,
             target_n_eff: Vec::new(),
             pred,
             n_eff,
@@ -1815,9 +1944,6 @@ impl Kalman {
             self.zbuf.copy_from_slice(x);
         }
 
-        for e in &mut self.elapsed {
-            *e += d_clock;
-        }
         self.moments_gap += d_clock;
         let gap_moments = self.moments_gap;
 
@@ -1828,7 +1954,7 @@ impl Kalman {
             }
         }
 
-        self.transition_portable(d_clock);
+        self.age_nonlinear_portable(d_clock);
 
         let mut zs = std::mem::take(&mut self.zs);
         self.anchored_into(&self.zbuf, &self.live, &mut zs);
@@ -1866,34 +1992,20 @@ impl Kalman {
         self.noise.fill(1.0);
         let r_scale = self.cfg.obs.obs_scale(&self.cfg, 1.0);
 
+        let mut post_unsized = false;
         // One covariance a target: a nonlinear observation refuses `share_p`
         // and `forecast_spans`, and a Gaussian one on the identity link is
         // the linear filter's (`KalmanObs::validate`).
         for (j, pred_slot) in pred.iter_mut().enumerate() {
-            let wants_pred =
-                (ready || !self.cfg.min_weight_holds_learning) && self.predicts_as::<false>(j);
+            let predicts = self.predicts_as::<false>(j);
+            if !predicts && self.wj[j] > 0.0 {
+                post_unsized = true;
+            }
+            let wants_pred = (ready || !self.cfg.min_weight_holds_learning) && predicts;
             let obs = self.cfg.obs.clone();
             let mut cached_ukf: Option<UkfEval> = None;
-            let open = self.level_open(j);
 
             if let Some(yj) = work.y_ok[j] {
-                let gap = self.elapsed[j];
-                self.elapsed[j] = 0.0;
-                if gap != 0.0 {
-                    let mut q = std::mem::take(&mut self.qbuf);
-                    self.q_held_into(1.0, &mut q);
-                    add_noise_to(
-                        &self.cfg,
-                        &q,
-                        gap,
-                        open,
-                        &self.map_a,
-                        &self.map_c,
-                        &mut self.p[j],
-                    );
-                    self.qbuf = q;
-                }
-
                 // Compute `pred` BEFORE sizing any new slots (Rule 2 + predict parity).
                 if obs.filter == KalmanFilter::Ekf {
                     if wants_pred && let Some((_, mu)) = obs.mean_libm(self.zb[j]) {
@@ -1978,7 +2090,7 @@ impl Kalman {
                     self.smooth_observe_one(j, ready);
                 }
             } else {
-                // Row does not observe target `j`: emit `pred` without mutating `P` or `elapsed`.
+                // Row does not observe target `j`: `P[j]` already aged by `d_clock`.
                 if wants_pred {
                     match obs.filter {
                         KalmanFilter::Ekf => {
@@ -1987,26 +2099,10 @@ impl Kalman {
                             }
                         }
                         KalmanFilter::Ukf => {
-                            work.p_prior.copy_from_slice(&self.p[j]);
-                            let gap = self.elapsed[j];
-                            if gap != 0.0 {
-                                let mut q = std::mem::take(&mut self.qbuf);
-                                self.q_held_into(1.0, &mut q);
-                                add_noise_to(
-                                    &self.cfg,
-                                    &q,
-                                    gap,
-                                    open,
-                                    &self.map_a,
-                                    &self.map_c,
-                                    &mut work.p_prior,
-                                );
-                                self.qbuf = q;
-                            }
                             if let Some(ev) = eval_ukf(
                                 &obs,
                                 self.zb[j],
-                                &work.p_prior,
+                                &self.p[j],
                                 &self.zs,
                                 &mut self.pz,
                                 &mut work.ukf,
@@ -2020,6 +2116,9 @@ impl Kalman {
                 self.wj[j] *= lam;
                 self.wsig[j] *= lam;
             }
+        }
+        if post_unsized {
+            out.withhold(crate::Reason::WarmRows);
         }
         self.nl_work = Some(work);
         self.finish_nonlinear_row(lam, gap_moments, weight, ready, n_eff, &[], out);

@@ -2018,3 +2018,47 @@ bytes); those three schema-74 fixtures regenerated. The kept files
 (`PIT_MOVED` matches `"cusum_"`), so no new kept-file or released-state
 relaxation is added and all 47 bank `state_fixtures` tests and all 60
 `test_released_state.py` tests pass.
+
+Rule 5's exception NN, the user's (granted 2026-12-12, as above; review
+2026-12-11, TS-01 / RUN-10 and GAP2-05 (c); branch `rv-kalman`). `kalman`
+replaces its quadratic-in-gap additive process noise (`q * D²`,
+`(ln 2 / h)² D²`) and per-covariance `elapsed` clock bookkeeping with:
+(1) a multiplicative discount factor for `coef_half_life = h`, `P⁻ = S_a P S_aᵀ`
+with `S_ii = min(2^(D / (2 h_i)), sqrt(cap / P_ii))` capped at the prior
+`p0` (and `S_ii = phi_i` on pinned slots `h_i = inf`), matching EW-WLS /
+`rls(half_life=h)` across arbitrary irregular clocks and remaining exact over
+any split gap (hard rule 9); (2) linear process noise per clock unit `q * D`
+for explicit `q` on random walks and exact Ornstein-Uhlenbeck discretization
+`q * (1 - phi^(2 D)) / (1 - phi²)` (`phi = 2^(-1 / revert_half_life)`) on
+reverting slots; (3) clock-only ageing across observed and null-target rows
+alike (`RUN-10`), retiring `elapsed` from serialized `Kalman` states while
+keeping `#[serde(default)] elapsed: Vec<f64>` last in `KalmanV4` so every
+schema 61..73 state loads cleanly, drops `elapsed` on save, persists
+`observed_at_instant` alongside `wn`/`wr` under `calibrated_noise`, and
+writes `moments_gap` only when nonzero; and (4) non-null `withheld_reason`
+(`WarmRows` / `NotIdentified`) on every null prediction (`GAP2-05 (c)`).
+Schema stays 74 (already bumped from 73 for 2.2.0). Which states move:
+all 19 `kalman*` core fixtures (`v61..v73`), the 6 `kalman` bank fixtures
+(`bank_since_2_0`, `bank_smoothed`, `bank_smoothed_embargo`,
+`bank_kalman_nonlinear`, `bank_kalman_extras`, `bank_smooth_span`), and
+PyPI releases `1.0.0..2.1.0` specs with `builder == "kalman"` plus `seqtest`
+(which reads `kalman`). What continues to the bit: `weight_sum`,
+`withheld_reason`, `smoothed_for_*`, every non-`kalman` core fixture (331
+of 350), every non-`kalman` bank fixture (80 of 86), every non-`kalman` spec
+inside mixed banks (`vol`, `events`, `hmm_emb`, `hmm_span`), and every frame
+of `bank_since_2_0` (unit row clock, explicit `q`). Bytes: every kept
+schema 61..73 `kalman` core and bank state loads, drops `elapsed`, and
+re-saves its own schema-74 bytes back unchanged (tier (a)). Continuations,
+measured on macOS arm64 (2026-12-13): kept core fixtures (`v61..v73`, 19
+cases) move in `|Δ| / (1 + |w|)` from `7.22e-5` (`kalman_ukf_merwe_binomial`)
+to `2.61e-1` (`kalman_horizons`; `kalman` `4.47e-3`, `kalman_gap` `1.79e-2`,
+`kalman_noise_units` `9.43e-2`, `kalman_square_root` `8.42e-2`,
+`kalman_smooth` `2.38e-2`, `kalman_smooth_early` `1.16e-1`,
+`kalman_smooth_span` `3.90e-2`), with `weight_sum` to the bit; all 19
+current schema-74 core fixtures and all 6 current schema-74 bank fixtures
+regenerated.
+`crates/rheon-core/tests/state_fixtures_parts/kalman_discount.rs` (`kept`,
+`tier_a`, `check_row`),
+`crates/rheon-polars/tests/state_fixtures_extra/kalman_discount.rs`
+(`kept_bytes`, `kept_kalman`, `WITHIN`, `tier_a`), and
+`tests/test_released_state.py` (`KALMAN_DISCOUNT`, `DECLARED`) hold it.

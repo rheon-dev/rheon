@@ -89,10 +89,10 @@ ridge from t =      0: R² 0.6809
 ridge from t =   5000: R² 0.7853
 ridge from t =  10000: R² 0.8200
 ridge from t =  15000: R² 0.8240
-kalman against ridge: dm 11.60; the betting evidence peaked at log_e_a 9.38 (ln 20 = 3.00)
+kalman against ridge: dm 11.55; the betting evidence peaked at log_e_a 9.49 (ln 20 = 3.00)
 ```
 
-`kalman` lowers MSE from `1.0337` to `1.0200`. Over the 59,976 rows both predict, that margin yields `dm = 11.6` and peak `log_e_a = 9.38` (well above `ln 20 = 3.00`). Per-stock `R²` differs because each stock's slope drifted to a different magnitude against fixed unit noise, and the opening window sits lowest (`0.6809`) because it includes warm-up rows.
+`kalman` lowers MSE from `1.0337` to `1.0200`. Over the 59,976 rows both predict, that margin yields `dm = 11.55` and peak `log_e_a = 9.49` (well above `ln 20 = 3.00`). Per-stock `R²` differs because each stock's slope drifted to a different magnitude against fixed unit noise, and the opening window sits lowest (`0.6809`) because it includes warm-up rows.
 
 ## Score each row as the stream runs
 

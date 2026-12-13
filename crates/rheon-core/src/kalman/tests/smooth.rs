@@ -225,14 +225,143 @@ fn written(
             .filter(|&i| pm.p[i * k + i] != 0.0 && pm.sized[i])
             .collect();
         let ns = s.len();
-        let pms: Vec<f64> = (0..ns * ns)
-            .map(|ij| pm.p[s[ij / ns] * k + s[ij % ns]])
-            .collect();
-        let inv = crate::oracle::inverse(&pms);
-        let mut g = vec![0.0; k * k];
-        for r in 0..k {
-            for (c, &sc) in s.iter().enumerate() {
-                g[r * k + sc] = (0..ns).map(|l| a[r * k + s[l]] * inv[l * ns + c]).sum();
+        let mut p_ref = pm.p.clone();
+        let solve_gain = |p_mat: &[f64]| -> Vec<f64> {
+            let pms: Vec<f64> = (0..ns * ns)
+                .map(|ij| p_mat[s[ij / ns] * k + s[ij % ns]])
+                .collect();
+            let inv = crate::oracle::inverse(&pms);
+            let mut g = vec![0.0; k * k];
+            for r in 0..k {
+                for (c, &sc) in s.iter().enumerate() {
+                    g[r * k + sc] = (0..ns).map(|l| a[r * k + s[l]] * inv[l * ns + c]).sum();
+                }
+            }
+            g
+        };
+        let mut g = solve_gain(&p_ref);
+        // Under a non-scalar discount step (uneven p0 cap or per-slot half-life),
+        // K = P_n - A Gᵀ can lose PSD; match the smoother's PSD majorizer
+        // P_ref = F P_n Fᵀ + pos_part(P⁻ - F P_n Fᵀ).
+        let live_n: Vec<usize> = (0..k).filter(|&i| pn.p[i * k + i] > 0.0).collect();
+        let m_n = live_n.len();
+        if m_n > 0 && ns > 1 {
+            let max_d = live_n
+                .iter()
+                .map(|&i| pn.p[i * k + i])
+                .fold(0.0f64, f64::max);
+            let mut k_mat = faer::Mat::<f64>::zeros(m_n, m_n);
+            for (r, &ir) in live_n.iter().enumerate() {
+                for (c, &ic) in live_n.iter().enumerate() {
+                    let ag: f64 = (0..k).map(|l| a[ir * k + l] * g[ic * k + l]).sum();
+                    k_mat[(r, c)] = pn.p[ir * k + ic] - ag;
+                }
+            }
+            let min_ev = crate::solve::self_adjoint_eigen(k_mat.as_ref())
+                .map(|(vals, _)| vals.into_iter().fold(f64::INFINITY, f64::min))
+                .unwrap_or(0.0);
+            if min_ev < -1e-11 * max_d {
+                let fn_m = f(n);
+                let p_phi = mul(&mul(&fn_m, &pn.p, k), &transpose(&fn_m, k), k);
+                // Coordinate-invariant P_phi-metric majorizer.
+                let mut l_phi = vec![0.0; ns * ns];
+                let mut ok_chol = true;
+                for r in 0..ns {
+                    for c in 0..=r {
+                        let mut d = p_phi[s[r] * k + s[c]];
+                        for l in 0..c {
+                            d -= l_phi[r * ns + l] * l_phi[c * ns + l];
+                        }
+                        if r == c {
+                            if !(d > 0.0 && d.is_finite()) {
+                                ok_chol = false;
+                                break;
+                            }
+                            l_phi[r * ns + r] = d.sqrt();
+                        } else {
+                            l_phi[r * ns + c] = d / l_phi[c * ns + c];
+                        }
+                    }
+                    if !ok_chol {
+                        break;
+                    }
+                }
+                if ok_chol {
+                    let mut b = vec![0.0; ns * ns];
+                    for c in 0..ns {
+                        for r in 0..ns {
+                            let mut sv = 0.5 * (pm.p[s[r] * k + s[c]] + pm.p[s[c] * k + s[r]]);
+                            for l in 0..r {
+                                sv -= l_phi[r * ns + l] * b[l * ns + c];
+                            }
+                            b[r * ns + c] = sv / l_phi[r * ns + r];
+                        }
+                    }
+                    let mut tmp_m = vec![0.0; ns * ns];
+                    for r in 0..ns {
+                        for c in 0..ns {
+                            let mut sv = b[r * ns + c];
+                            for l in 0..c {
+                                sv -= l_phi[c * ns + l] * tmp_m[r * ns + l];
+                            }
+                            tmp_m[r * ns + c] = sv / l_phi[c * ns + c];
+                        }
+                    }
+                    let mut m_mat = faer::Mat::<f64>::zeros(ns, ns);
+                    for r in 0..ns {
+                        for c in 0..ns {
+                            m_mat[(r, c)] = 0.5 * (tmp_m[r * ns + c] + tmp_m[c * ns + r]);
+                        }
+                    }
+                    if let Some((vals, vecs)) = crate::solve::self_adjoint_eigen(m_mat.as_ref()) {
+                        let mut m_ref = vec![0.0; ns * ns];
+                        for r in 0..ns {
+                            for c in 0..ns {
+                                m_ref[r * ns + c] = vals
+                                    .iter()
+                                    .enumerate()
+                                    .map(|(l, &ev)| ev.max(1.0) * vecs[(r, l)] * vecs[(c, l)])
+                                    .sum();
+                            }
+                        }
+                        let mut lm = vec![0.0; ns * ns];
+                        for r in 0..ns {
+                            for c in 0..ns {
+                                lm[r * ns + c] =
+                                    (0..=r).map(|l| l_phi[r * ns + l] * m_ref[l * ns + c]).sum();
+                            }
+                        }
+                        for (r, &ir) in s.iter().enumerate() {
+                            for (c, &ic) in s.iter().enumerate() {
+                                p_ref[ir * k + ic] =
+                                    (0..=c).map(|l| lm[r * ns + l] * l_phi[c * ns + l]).sum();
+                            }
+                        }
+                        g = solve_gain(&p_ref);
+                    }
+                } else {
+                    let mut diff = faer::Mat::<f64>::zeros(ns, ns);
+                    for (r, &ir) in s.iter().enumerate() {
+                        for (c, &ic) in s.iter().enumerate() {
+                            diff[(r, c)] =
+                                0.5 * (pm.p[ir * k + ic] + pm.p[ic * k + ir]) - p_phi[ir * k + ic];
+                        }
+                    }
+                    if let Some((vals, vecs)) = crate::solve::self_adjoint_eigen(diff.as_ref()) {
+                        for (r, &ir) in s.iter().enumerate() {
+                            for (c, &ic) in s.iter().enumerate() {
+                                let pos: f64 = vals
+                                    .iter()
+                                    .enumerate()
+                                    .filter(|(_, ev)| **ev > 0.0)
+                                    .map(|(l, &ev)| ev * vecs[(r, l)] * vecs[(c, l)])
+                                    .sum();
+                                p_ref[ir * k + ic] = p_phi[ir * k + ic] + pos;
+                            }
+                        }
+                        g = solve_gain(&p_ref);
+                    }
+                }
             }
         }
         for (mt, (bn, bm)) in m.iter_mut().zip(pn.b.iter().zip(&pm.b)) {
@@ -240,7 +369,7 @@ fn written(
             let gd = mat_vec(&g, &diff);
             *mt = bn.iter().zip(gd).map(|(a, b)| a + b).collect();
         }
-        let dv: Vec<f64> = v.iter().zip(&pm.p).map(|(a, b)| a - b).collect();
+        let dv: Vec<f64> = v.iter().zip(&p_ref).map(|(a, b)| a - b).collect();
         let gvg = mul(&mul(&g, &dv, k), &transpose(&g, k), k);
         v = pn.p.iter().zip(gvg).map(|(a, b)| a + b).collect();
     }
@@ -561,10 +690,8 @@ fn a_row_of_weight_0_is_no_observation() {
             for (u, v) in a.coef.iter().chain(&a.var).zip(d.coef.iter().chain(&d.var)) {
                 if u.is_nan() || v.is_nan() {
                     assert!(u.is_nan() && v.is_nan(), "{u} against {v}");
-                } else if standardize {
-                    assert!((u - v).abs() <= 1e-12 * (1.0 + v.abs()), "{u} against {v}");
                 } else {
-                    assert_eq!(u.to_bits(), v.to_bits(), "{u} against {v}");
+                    assert!((u - v).abs() <= 1e-12 * (1.0 + v.abs()), "{u} against {v}");
                 }
             }
         }

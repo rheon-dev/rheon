@@ -638,6 +638,85 @@ def _weighted_median_over_chi2(rows: list[tuple[float, float]]) -> float:
     return float(min(picks)) / 0.4549364231195728
 
 
+def _kalman_ou_factor(rh: np.ndarray, d: float) -> np.ndarray:
+    """Exact OU process-noise factor over clock step ``d``: ``d`` for a random
+    walk, ``(1 - 2^(-2 d / r)) / (1 - 2^(-2 / r))`` for reverting half-life
+    ``r`` (equals ``1`` at ``d = 1`` and ``-> d`` as ``r -> inf``)."""
+    out = np.empty_like(rh, dtype=float)
+    for idx, r in enumerate(rh):
+        if np.isinf(r):
+            out[idx] = d
+        else:
+            a = 2.0 * np.log(2.0) / r
+            out[idx] = np.expm1(-a * d) / np.expm1(-a)
+    return out
+
+
+def _kalman_discount_step(
+    P: np.ndarray, d: float, hl: np.ndarray, rh: np.ndarray, cap: float, fit_intercept: bool
+) -> np.ndarray:
+    """Discount congruence ``S P S`` over clock step ``d``, capped at ``cap``."""
+    if d == 0.0:
+        return P
+    diag = np.diag(P).copy()
+    if fit_intercept and diag[0] == 0.0:
+        diag[0] = 0.0
+    s = np.ones(len(diag), dtype=float)
+    for i, d_i in enumerate(diag):
+        if not (d_i > 0.0) or np.isnan(d_i):
+            s[i] = 1.0
+        elif np.isinf(hl[i]):
+            s[i] = 1.0 if np.isinf(rh[i]) else float(np.exp2(-d / rh[i]))
+        elif (np.isfinite(cap) and d_i >= cap) or not np.isfinite(d_i):
+            s[i] = 1.0
+        else:
+            f = float(np.exp2(d / (2.0 * hl[i])))
+            s[i] = min(f, float(np.sqrt(cap / d_i))) if np.isfinite(cap) else f
+    return P * np.outer(s, s)
+
+
+def _kalman_readiness_noise(st: dict, pi: int, obs_var: float | None, share_p: bool) -> float:
+    if obs_var is not None:
+        return obs_var
+    if share_p:
+        have = st["sig2"][st["sig2"] > 0.0]
+        return float(have.mean()) if have.size else np.nan
+    s2 = float(st["sig2"][pi])
+    return s2 if s2 > 0.0 else np.nan
+
+
+def _kalman_scale_of(st: dict, pi: int, m: int, share_p: bool, calibrated: bool) -> float:
+    if not calibrated:
+        return 1.0
+    mine = list(range(m)) if share_p else [pi]
+    w_n = sum(st["wn"][j] for j in mine)
+    return sum(st["wj"][j] for j in mine) / w_n if w_n > 0.0 else 1.0
+
+
+def _kalman_prior_cap(
+    st: dict,
+    pi: int,
+    m: int,
+    p0: float,
+    obs_var: float | None,
+    units: bool,
+    calibrated: bool,
+    share_p: bool,
+) -> float:
+    w_bar = _kalman_scale_of(st, pi, m, share_p, calibrated)
+    if units:
+        return p0 / w_bar
+    if obs_var is not None:
+        return p0 * (obs_var / w_bar)
+    noise = _kalman_readiness_noise(st, pi, obs_var, share_p)
+    if noise > 0.0 and np.isfinite(noise):
+        return p0 * (noise / w_bar)
+    basis_r = _weighted_median_over_chi2(st["basis"][pi])
+    if basis_r > 0.0:
+        return p0 * (basis_r / w_bar)
+    return float("inf")
+
+
 def kalman_ref(
     X: np.ndarray,
     Y: np.ndarray,
@@ -832,7 +911,7 @@ def kalman_ref(
             "raw": np.zeros((kt, kt)),
             "beta": np.zeros((m, kt)),
             "P": [np.diag(prior) for _ in range(n_p)],
-            "D": np.zeros(n_p),
+            "observed_at_instant": [False] * n_p,
             # Per covariance: sum w e**2, sum w, rows.
             "basis": [[] for _ in range(n_p)],
             "sig2": np.zeros(m),
@@ -864,13 +943,45 @@ def kalman_ref(
         d = min(dclock[i] + st["pending"], gap_cap)
         st["pending"] = 0.0
         lam = 0.5 ** (d / half_life)
-        st["D"] = st["D"] + d
+        if d > 0.0:
+            st["observed_at_instant"] = [False] * n_p
 
-        # transition first: the clock moved by d since the last row
-        if reverts:
-            phi = np.where(np.isinf(rh), 1.0, np.exp2(-(d / rh)))
-            st["beta"] = st["beta"] * phi
-            st["P"] = [P * np.outer(phi, phi) for P in st["P"]]
+        # Ageing runs on every row (observed and null-target alike) by `d` alone.
+        if d > 0.0:
+            phi = np.where(np.isinf(rh), 1.0, np.exp2(-(d / rh))) if reverts else np.ones(kt)
+            if reverts:
+                st["beta"] = st["beta"] * phi
+            if q is not None:
+                gaps = _kalman_ou_factor(rh, d)
+                for pi in range(n_p):
+                    P = st["P"][pi]
+                    if not np.diag(P).any():
+                        continue
+                    is_open_pi = units and fit_intercept and P[0, 0] == 0.0
+                    sized_before = np.diag(P) != 0.0
+                    if reverts:
+                        P = P * np.outer(phi, phi)
+                    r_noise = _kalman_readiness_noise(st, pi, obs_var, share_p)
+                    if units:
+                        qv = (
+                            np.asarray(q, dtype=float) / r_noise
+                            if (r_noise > 0.0 and np.isfinite(r_noise))
+                            else np.zeros(kt)
+                        )
+                    else:
+                        qv = np.asarray(q, dtype=float)
+                    active = sized_before.copy()
+                    if is_open_pi and off > 0:
+                        active[:off] = False
+                    P = P + np.diag(np.where(active, qv * gaps, 0.0))
+                    st["P"][pi] = P
+            else:
+                for pi in range(n_p):
+                    P = st["P"][pi]
+                    if not np.diag(P).any():
+                        continue
+                    cap = _kalman_prior_cap(st, pi, m, p0, obs_var, units, calibrated, share_p)
+                    st["P"][pi] = _kalman_discount_step(P, d, hl, rh, cap, fit_intercept)
 
         # scales from the stats BEFORE this row (all ones, and no
         # centering, with `standardize` off: the state is the coefficient)
@@ -902,7 +1013,19 @@ def kalman_ref(
                             resid[i, j] = Y[i, j] - pred[i, j]
                         if spans:
                             forecast[i, j] = _kalman_ref_forecasts(
-                                st, j, zs, spans, hl, rh, q, obs_var, units, calibrated, share_p
+                                st,
+                                j,
+                                zs,
+                                spans,
+                                hl,
+                                rh,
+                                q,
+                                obs_var,
+                                p0,
+                                units,
+                                calibrated,
+                                share_p,
+                                fit_intercept,
                             )
 
         # Each observed target's innovation squared, before any update: the
@@ -944,74 +1067,42 @@ def kalman_ref(
                 if mine and len(st["basis"][pi]) < 3:
                     st["basis"][pi].append((sum(mine) / len(mine), w[i]))
 
-        # The process noise and the priors, per covariance, on a row that
-        # observes its target.
+        # Priors and tied-instant tracking, per covariance, on observed rows.
+        same_instant = [False] * n_p
         for pi in range(n_p):
             informs = seen.any() if share_p else seen[pi]
             if not informs:
                 continue
-            # ``D**2``, and on a slot reverting at ``r`` its bounded form
-            # ``((1 - 2**(-D/r)) / theta)**2``, ``theta = ln 2 / r`` (task 214).
-            gap = st["D"][pi]
-            with np.errstate(divide="ignore", invalid="ignore"):
-                theta = np.log(2.0) / rh
-                bounded = ((1.0 - np.exp2(-gap / rh)) / theta) ** 2
-            dd = np.where(np.isinf(rh), gap**2, bounded)
-            st["D"][pi] = 0.0
+            same_instant[pi] = st["observed_at_instant"][pi]
+            st["observed_at_instant"][pi] = True
             sigma2 = noise[0 if share_p else pi]
-            # The stream's weight scale before the row, the row's own weight
-            # on the first that observes the covariance's targets.
             mine = list(range(m)) if share_p else [pi]
             w_n = sum(st["wn"][j] for j in mine)
             w_bar_held = sum(st["wj"][j] for j in mine) / w_n if w_n > 0.0 else 1.0
             w_bar = (w_bar_held if w_n > 0.0 else w[i]) if calibrated else 1.0
-            w_q = w_bar_held if calibrated else 1.0
-            qv = (
-                np.asarray(q, dtype=float)
-                if q is not None
-                else np.where(np.isinf(hl), 0.0, sigma2 * (np.log(2.0) / hl) ** 2 / w_q)
-            )
-            if units:
-                # In units of the noise: a derived ``q`` reads none, an
-                # explicit one is over the row's noise.
-                if q is None:
-                    qv = np.where(np.isinf(hl), 0.0, (np.log(2.0) / hl) ** 2 / w_q)
-                elif sigma2 > 0.0 and np.isfinite(sigma2):
-                    qv = np.asarray(q, dtype=float) / sigma2
-                else:
-                    qv = np.zeros(kt)
             P = st["P"][pi]
-            if calibrated and not standardize and not np.diag(P).any():
-                # Sized on the first row at its weight scale, no noise.
-                prior = p0 / w_bar if units else p0 * obs_var / w_bar
-                diag = np.full(kt, prior)
+            if standardize:
                 if units:
-                    diag[:off] = 0.0
-                P = np.diag(diag)
-            elif units:
-                sized = np.diag(P) != 0.0
-                if not standardize:
-                    sized = np.ones(kt, dtype=bool)
-                    sized[:off] = P[0, 0] != 0.0
-                P = P + np.diag(np.where(sized, qv * dd, 0.0))
-                if standardize:
                     for a in range(off, kt):
                         if P[a, a] == 0.0 and ok[a]:
                             P[a, a] = p0 / w_bar
-            elif standardize:
-                sized = np.diag(P) != 0.0
-                P = P + np.diag(np.where(sized, qv * dd, 0.0))
-                r = obs_var if obs_var is not None else _weighted_median_over_chi2(st["basis"][pi])
-                if p0 * r > 0.0 and np.isfinite(p0 * r):
-                    for a in range(kt):
-                        if P[a, a] == 0.0 and ok[a]:
-                            P[a, a] = p0 * r / w_bar
-            elif not np.diag(P).any():
-                # Unsized: the first row with a noise sizes the prior.
-                if sigma2 > 0.0:
-                    P = np.eye(kt) * (p0 * sigma2)
-            else:
-                P = P + np.diag(qv * dd)
+                else:
+                    r = (
+                        obs_var
+                        if obs_var is not None
+                        else _weighted_median_over_chi2(st["basis"][pi])
+                    )
+                    if p0 * r > 0.0 and np.isfinite(p0 * r):
+                        for a in range(kt):
+                            if P[a, a] == 0.0 and ok[a]:
+                                P[a, a] = p0 * r / w_bar
+            elif units:
+                if not np.diag(P).any():
+                    diag = np.full(kt, p0 / w_bar)
+                    diag[:off] = 0.0
+                    P = np.diag(diag)
+            elif not np.diag(P).any() and sigma2 > 0.0:
+                P = np.eye(kt) * (p0 * sigma2 / w_bar)
             st["P"][pi] = P
 
         shared_take = None
@@ -1055,9 +1146,11 @@ def kalman_ref(
                 elif share_p:
                     # Every target reads ``P`` as the row found it; ``P``
                     # takes the row once, after them (task 204).
-                    shared_take = np.outer(gain, pz)
+                    u = np.outer(gain, pz)
+                    shared_take = 0.5 * (u + u.T)
                 else:
-                    st["P"][pi] = st["P"][pi] - np.outer(gain, pz)
+                    P_new = st["P"][pi] - np.outer(gain, pz)
+                    st["P"][pi] = 0.5 * (P_new + P_new.T)
             # sigma2's weight ages on this row whether or not it has a
             # prediction to add a squared residual from (N6, as kalman.rs).
             aged = lam * st["wsig"][j]
@@ -1072,9 +1165,11 @@ def kalman_ref(
                     st["sig2"][j] = (aged * st["sig2"][j] + w[i] * r * r) / ws_new
                 st["wsig"][j] = ws_new
             st["wj"][j] = lam * st["wj"][j] + w[i]
-            st["wn"][j] = lam * st["wn"][j] + 1.0
+            new_instant = not (same_instant[pi] and st["wn"][j] > 0.0)
+            st["wn"][j] = lam * st["wn"][j] + (1.0 if new_instant else 0.0)
         if shared_take is not None:
-            st["P"][0] = st["P"][0] - shared_take
+            P_new = st["P"][0] - shared_take
+            st["P"][0] = 0.5 * (P_new + P_new.T)
 
         # EW stats update last
         mean_before = st["mean"].copy()
@@ -1108,7 +1203,7 @@ def kalman_ref(
             )
             if within:
                 beta2 = st["beta"] @ A.T
-                P2 = [A @ P @ A.T for P in st["P"]]
+                P2 = [0.5 * (M + M.T) for M in (A @ P @ A.T for P in st["P"])]
                 if np.isfinite(beta2).all() and all(np.isfinite(P).all() for P in P2):
                     st["beta"], st["P"] = beta2, P2
 
@@ -1135,39 +1230,42 @@ def kalman_ref(
     return out
 
 
-def _kalman_ref_forecasts(st, j, zs, spans, hl, rh, q, obs_var, units, calibrated, share_p):
+def _kalman_ref_forecasts(
+    st, j, zs, spans, hl, rh, q, obs_var, p0, units, calibrated, share_p, fit_intercept
+):
     """``kalman_ref``'s forecasts for target ``j`` at ``spans`` (its
-    docstring), from the state after the row's transition."""
+    docstring), from the state after the row's transition and ageing."""
     m = len(st["sig2"])
     pi = 0 if share_p else j
-    mine = list(range(m)) if share_p else [pi]
-    w_n = sum(st["wn"][t] for t in mine)
-    w_bar = sum(st["wj"][t] for t in mine) / w_n if (calibrated and w_n > 0.0) else 1.0
-    if obs_var is not None:
-        noise = obs_var
-    else:
-        have = st["sig2"][st["sig2"] > 0.0]
-        s2 = (float(have.mean()) if have.size else 0.0) if share_p else st["sig2"][j]
-        noise = s2 if s2 > 0.0 else np.nan
-    if q is None:
-        qv = np.where(np.isinf(hl), 0.0, (np.log(2.0) / hl) ** 2) / w_bar
-        if not units:
-            qv = qv * noise
-    else:
-        qv = np.asarray(q, dtype=float) / (noise if units else 1.0)
+    w_bar = _kalman_scale_of(st, pi, m, share_p, calibrated)
+    noise = _kalman_readiness_noise(st, pi, obs_var, share_p)
     P, b = st["P"][pi], st["beta"][j]
     sized = np.diag(P) != 0.0
+    is_open = units and fit_intercept and P[0, 0] == 0.0
+    off = 1 if fit_intercept else 0
     rows = []
     for s in spans:
         with np.errstate(divide="ignore", invalid="ignore"):
             phi = np.where(np.isinf(rh), 1.0, np.exp2(-s / rh))
             theta = np.log(2.0) / rh
             bar = np.where(np.isinf(rh), s, -np.expm1(-theta * s) / theta)
-            gap = st["D"][pi] + s
-            g2 = np.where(np.isinf(rh), gap**2, ((1.0 - np.exp2(-gap / rh)) / theta) ** 2)
         mean = float(zs @ (phi * b))
         area = float(zs @ (bar * b))
-        Pt = P * np.outer(phi, phi) + np.diag(np.where(sized, qv * g2, 0.0))
+        if q is not None:
+            qv = (
+                np.asarray(q, dtype=float) / noise
+                if units and noise > 0.0 and np.isfinite(noise)
+                else (np.zeros_like(hl) if units else np.asarray(q, dtype=float))
+            )
+            active = sized.copy()
+            if is_open and off > 0:
+                active[:off] = False
+            Pt = P * np.outer(phi, phi) + np.diag(
+                np.where(active, qv * _kalman_ou_factor(rh, s), 0.0)
+            )
+        else:
+            cap = _kalman_prior_cap(st, pi, m, p0, obs_var, units, calibrated, share_p)
+            Pt = _kalman_discount_step(P, s, hl, rh, cap, fit_intercept)
         quad = float(zs @ Pt @ zs)
         if obs_var is not None:
             var = quad + obs_var / w_bar

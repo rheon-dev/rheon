@@ -34,6 +34,48 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Changed
 
+- **`kalman` uses the multiplicative discount form for `coef_half_life`,
+  linear `q * D` with exact Ornstein-Uhlenbeck reversion variance for
+  explicit `q`, clock-only ageing across null targets, and always sets
+  `withheld_reason` on null predictions** (review 2026-12-11, TS-01, RUN-10,
+  and GAP2-05 (c)). Under `coef_half_life = h`, each clock step `d` now
+  multiplies prior information about coefficient `i` by `2^(-d / h_i)` via
+  positive-definite congruence `P <- S P S` with `S_ii = min(2^(d / (2 h_i)),
+  sqrt(p0 / P_ii))` (holding `S_ii = 1` once `P_ii >= p0` and `phi_i` on
+  pinned `inf` slots) so `P` stops at `p0` after long silences and matches
+  exponentially weighted least squares and `rls(half_life=h)` across regular
+  and irregular clocks (replacing the old `(ln 2 / h)^2 * D^2` drift that
+  diverged quadratically with gap length). Under explicit `q`, random-walk
+  slots now add `q * d` per clock unit (additive over any subdivision of a
+  gap, identical on a unit row clock) and reverting slots add the exact
+  Ornstein-Uhlenbeck discretization `q * (1 - phi^(2 d)) / (1 - phi^2)` with
+  `phi = 2^(-1 / revert_half_life)`. State ageing now depends on the row's
+  clock step alone so runs of null targets age `P` identically to an equal
+  clock gap, retiring the per-covariance `elapsed` accumulator across every
+  Kalman reader (`forms`, `horizons`, EKF/UKF `nonlinear`, `smooth`, and
+  `smooth_span`); the smoother guards non-uniform discount steps with a
+  coordinate-invariant PSD majorizer so smoothed variances stay non-negative.
+  Every null prediction emitted by `kalman` (including small
+  `revert_half_life <= 1e-3` on clock steps) now carries a non-null
+  `withheld_reason`. Six oracle ledger groups were rerun
+  (`convergence.kalman`, `kalman_extras.filterpy_grid`,
+  `kalman_nonlinear.filterpy_grid`, `long_run.kalman_p`,
+  `online_diagnostics.cusum_size`, `second_opinion_grids.kalman_share_p_se`),
+  passing `scripts/oracles.py raises`. Cost, measured on arm64 (interleaved
+  ABBA median of 14 runs, `n = 50,000`, `half_life = 1,000`, `threads = 1`,
+  host load 14.7–15.4; untouched `ewridge` control `376.7 -> 379.2` ns/row,
+  `1.007x`): `kalman` (`k = 20`, `coef_half_life = 2,000`, scaling the full
+  `21 x 21` covariance per row) `547.7 -> 689.2` ns/row (`+141.5` ns/row,
+  `+25.9%`, `1.258x`); `kalman_ekf_k5` (`k = 5`, Poisson EKF) `525.5 ->
+  548.4` ns/row (`1.044x`, and `500.8 -> 490.9`, `0.980x` at load 19–27, no
+  measurable change); `kalman_smooth_k5` (`k = 5`, `smooth_lag = 10`)
+  `2176.5 -> 2167.7` ns/row (`-0.4%`, `0.996x`, no measurable change).
+  *State*: schema stays 74 (`elapsed` retired on write and ignored on load
+  via trailing serde default, `observed_at_instant` added under
+  `calibrated_noise`); saved `v61..v73` Kalman states continue under the new
+  transition law (Rule 5's exception NN, `docs/records/STATE-CONTINUATION.md`).
+  Moves: `kalman.*`, `seqtest.*`.
+
 - **`cusum_sq` (`emit_breaks`) maps onto the standard normal through an exact
   chi-square transform** (review 2026-12-11, BRK-01; with BRK-04 doc wording).
   Standardizing the weighted sum of squared studentized residuals linearly,

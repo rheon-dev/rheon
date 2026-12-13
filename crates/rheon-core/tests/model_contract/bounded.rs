@@ -303,13 +303,14 @@ fn kalman_recovers_from_bounded_extremes() {
         2,
         Recovery::Twin(1e-9),
     );
-    // The form a state saved before task 278 goes on in, at the half-life
-    // it always recovered at.
+    // The form a state saved before task 278 goes on in, at the script's
+    // half-life (under exact exponential discounting, forgetting a 1e100
+    // target takes ~330 half-lives regardless of `noise_units`).
     for standardize in [true, false] {
         let cfg = KalmanCfg {
             noise_units: false,
             standardize,
-            ..kalman_cfg()
+            ..drift(kalman_cfg())
         };
         recovers_from_bounded_extremes(
             move || Kalman::new(cfg.clone()).unwrap(),

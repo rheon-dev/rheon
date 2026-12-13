@@ -93,7 +93,7 @@ fn posterior(data: &[([f64; 3], f64, f64)], p0: f64, h: f64) -> (Vec<f64>, Vec<f
         }
         if q > 0.0 && s > 0 {
             let d = (t - obs[s - 1].0) as f64;
-            let inv = 1.0 / (q * d * d);
+            let inv = 1.0 / (q * d);
             let p = b - K;
             for i in 0..K {
                 a[(b + i) * n + b + i] += inv;
@@ -103,7 +103,8 @@ fn posterior(data: &[([f64; 3], f64, f64)], p0: f64, h: f64) -> (Vec<f64>, Vec<f
             }
         }
     }
-    for i in 1..K {
+    let start_slot = if q > 0.0 { 0 } else { 1 };
+    for i in start_slot..K {
         a[i * n + i] += 1.0 / p0;
     }
     let x = crate::oracle::solve(&a, &rhs);
@@ -132,7 +133,14 @@ fn filtered(
     h: f64,
     form: CovarianceForm,
 ) -> (Vec<f64>, Vec<f64>) {
-    let mut m = Kalman::new(units_cfg(p0, h))
+    let mut cfg = units_cfg(p0, h);
+    if h.is_finite() {
+        let q = (std::f64::consts::LN_2 / h).powi(2);
+        cfg.noise_units = false;
+        cfg.obs_var = Some(1.0);
+        cfg.q = Some(vec![q; 4]);
+    }
+    let mut m = Kalman::new(cfg)
         .unwrap()
         .with_covariance_form(form)
         .unwrap();
@@ -633,30 +641,42 @@ fn the_factors_process_noise_leaves_a_diffuse_intercept_diffuse() {
         calibrated_noise: false,
     };
     let k = 3;
-    let mut forms = [CovarianceForm::Covariance, CovarianceForm::SquareRoot].map(|form| {
-        Kalman::new(cfg.clone())
-            .unwrap()
-            .with_covariance_form(form)
-            .unwrap()
-    });
-    for m in &mut forms {
-        for _ in 0..3 {
-            m.step(&[0.5, 0.5], &[Some(9.0)], 2.0, 0.0);
+    for q in [None, Some(vec![0.02, 0.02, 0.02])] {
+        let mut c = cfg.clone();
+        c.q = q.clone();
+        let mut forms = [CovarianceForm::Covariance, CovarianceForm::SquareRoot].map(|form| {
+            Kalman::new(c.clone())
+                .unwrap()
+                .with_covariance_form(form)
+                .unwrap()
+        });
+        for m in &mut forms {
+            for _ in 0..3 {
+                m.step(&[0.5, 0.5], &[Some(9.0)], 2.0, 0.0);
+            }
         }
+        let [cov, factor] = &forms;
+        assert!(cov.open::<false>(0) && factor.open::<true>(0));
+        let (x, y, w) = ([0.7, -1.3], 1e6 + 4.25, 2.0);
+        for m in &mut forms {
+            m.step(&x, &[Some(y)], 2.0, w);
+            assert_eq!(m.beta[0][0], y, "the level, whole");
+        }
+        let [cov, factor] = &forms;
+        for i in 1..k {
+            let v = cov.p[0][i * k + i];
+            if q.is_none() {
+                // Under the discount form capped at p0, slopes start at p0 = 1
+                // and stay capped at p0 across pre-observation gaps.
+                assert_eq!(v, 1.0, "slot {i} stayed capped at p0: {v}");
+            } else {
+                // Before sig2 > 0, explicit q in noise_units waits for a noise
+                // scale; with obs_var (tested in noise_units.rs) it adds q*D.
+                assert!(v >= 1.0, "slot {i}: {v}");
+            }
+        }
+        assert_close(&factor.cov(0), &cov.p[0], 1e-12, "after the first row");
     }
-    let [cov, factor] = &forms;
-    assert!(cov.open::<false>(0) && factor.open::<true>(0));
-    let (x, y, w) = ([0.7, -1.3], 1e6 + 4.25, 2.0);
-    for m in &mut forms {
-        m.step(&x, &[Some(y)], 2.0, w);
-        assert_eq!(m.beta[0][0], y, "the level, whole");
-    }
-    let [cov, factor] = &forms;
-    for i in 1..k {
-        let v = cov.p[0][i * k + i];
-        assert!(v > 1.0, "slot {i} took the gaps' noise: {v}");
-    }
-    assert_close(&factor.cov(0), &cov.p[0], 1e-12, "after the first row");
 }
 
 /// Each form is Bayesian regression's posterior at any scale of the target

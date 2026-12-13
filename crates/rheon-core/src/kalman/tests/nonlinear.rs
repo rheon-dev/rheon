@@ -342,7 +342,9 @@ fn zero_weight_rows_fold_into_clock_to_the_bit() {
             cfg.revert_half_life = vec![revert];
             let mut clean = Kalman::new(cfg.clone()).unwrap();
             let mut split = Kalman::new(cfg).unwrap();
-            let bit_exact = !standardize && revert.is_infinite();
+            // Per-step `q * d` ageing adds `q * 1 + q * 1.5 + q * 1.5` vs
+            // `q * 4` (1-2 ULP addition associativity).
+            let bit_exact = false;
             let mut s = 91u64;
             for t in 0..60 {
                 let x = [lcg(&mut s), lcg(&mut s)];

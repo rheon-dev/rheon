@@ -68,11 +68,11 @@ def _spec(**kw) -> dict:
     return rp.spec.kalman("m", **base)
 
 
-def _g(d: float, r: float) -> float:
+def _ou_factor(d: float, r: float) -> float:
     if math.isinf(r):
         return d
-    theta = math.log(2.0) / r
-    return -math.expm1(-theta * d) / theta
+    a = 2.0 * math.log(2.0) / r
+    return math.expm1(-a * d) / math.expm1(-a)
 
 
 def _phi(d: float) -> np.ndarray:
@@ -86,19 +86,19 @@ def _oracle(df: pl.DataFrame, rows: list[int]):
     kf = fk.KalmanFilter(dim_x=3, dim_z=1)
     kf.x = np.zeros((3, 1))
     kf.P = 1.0 * R * np.eye(3)
-    gap, prev = 0.0, None
+    prev = None
     out = {}
     for i in range(len(df)):
         d = 0.0 if prev is None else t[i] - prev
         prev = t[i]
-        kf.predict(F=_phi(d), Q=np.zeros((3, 3)))
-        gap += d
+        q_step = np.diag([qi * _ou_factor(d, r) for qi, r in zip(Q, REVERT, strict=True)])
+        kf.predict(F=_phi(d), Q=q_step)
         z = Z[i]
         if i in rows:
             got = []
             for s in SPANS:
                 f = copy.deepcopy(kf)
-                q = np.diag([qi * _g(gap + s, r) ** 2 for qi, r in zip(Q, REVERT, strict=True)])
+                q = np.diag([qi * _ou_factor(s, r) for qi, r in zip(Q, REVERT, strict=True)])
                 f.predict(F=_phi(s), Q=q)
                 mean = float(z @ f.x[:, 0])
                 var = float(z @ f.P @ z) + R
@@ -111,9 +111,6 @@ def _oracle(df: pl.DataFrame, rows: list[int]):
                 got.append((mean, area, var))
             out[i] = got
         if w[i] > 0:
-            q = np.diag([qi * _g(gap, r) ** 2 for qi, r in zip(Q, REVERT, strict=True)])
-            kf.P = kf.P + q
-            gap = 0.0
             kf.update(np.array([[y[i]]]), R=R / w[i], H=z.reshape(1, 3))
     return out
 

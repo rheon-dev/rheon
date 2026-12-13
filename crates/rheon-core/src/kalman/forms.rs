@@ -341,11 +341,17 @@ impl Kalman {
 
     /// The process noise on the factor: [`Kalman::add_process_noise`]'s
     /// terms, a rank-one update for each slot.
-    pub(super) fn factor_noise(&mut self, pi: usize, sigma2: f64, d: f64) {
+    pub(super) fn factor_noise(
+        &mut self,
+        pi: usize,
+        sigma2: f64,
+        d: f64,
+        open: bool,
+        sized_before: Option<&[bool]>,
+    ) {
         let off = usize::from(self.cfg.fit_intercept);
         let mut q = std::mem::take(&mut self.qbuf);
         self.q_scaled_into(sigma2, pi, &mut q);
-        let open = self.open::<true>(pi);
         for (qi, g) in q.iter_mut().zip(self.gap_factors.of(&self.cfg, d)) {
             *qi *= g;
         }
@@ -353,13 +359,17 @@ impl Kalman {
             if qd == 0.0 {
                 continue;
             }
+            let slot_sized = sized_before.map_or_else(|| self.sized::<true>(pi, i), |s| s[i]);
             if !self.cfg.standardize {
+                if !slot_sized {
+                    continue;
+                }
                 if !(open && i < off) {
                     self.add_slot_as::<true>(pi, i, qd, 1.0, None);
                 }
                 continue;
             }
-            if !self.sized::<true>(pi, i) {
+            if !slot_sized {
                 continue;
             }
             if i < off {
@@ -367,10 +377,118 @@ impl Kalman {
                 continue;
             }
             let a = self.map_a[i];
-            let cc = (off == 1).then(|| self.map_c[i] / a);
+            let cc = (off == 1 && !open).then(|| self.map_c[i] / a);
             self.add_slot_as::<true>(pi, i, qd, a, cc);
         }
         self.qbuf = q;
+    }
+}
+
+/// Whether slot `i` of a covariance or factor `p` of order `k` is sized.
+#[inline(always)]
+pub(super) fn sized_in<const FACTOR: bool>(p: &[f64], k: usize, i: usize) -> bool {
+    if FACTOR {
+        (i..k).any(|r| p[r * k + i] != 0.0)
+    } else {
+        p[i * k + i] != 0.0
+    }
+}
+
+/// Scale an entire covariance `P <- s² P` or factor `L <- s L` uniformly.
+#[inline(always)]
+pub(super) fn scale_cov_uniform<const FACTOR: bool>(p: &mut [f64], s: f64) {
+    if FACTOR {
+        for v in p.iter_mut() {
+            *v *= s;
+        }
+    } else {
+        let s2 = s * s;
+        for v in p.iter_mut() {
+            *v *= s2;
+        }
+    }
+}
+
+/// Scale-safe Euclidean norm of `vals` (never overflows above 1e154 or
+/// underflows below 1e-154).
+fn safe_norm(vals: impl Iterator<Item = f64> + Clone) -> f64 {
+    let mut big = 0.0f64;
+    for v in vals.clone() {
+        let a = v.abs();
+        if !a.is_finite() {
+            return a;
+        }
+        if a > big {
+            big = a;
+        }
+    }
+    if big == 0.0 {
+        return 0.0;
+    }
+    let mut sum = 0.0;
+    for v in vals {
+        let r = v / big;
+        sum += r * r;
+    }
+    big * sum.sqrt()
+}
+
+/// Diagonal of `P` in current coordinates (`Mᵀ P M`) when `FACTOR = false`, or
+/// its entrywise square root (Euclidean norm of each row of `Mᵀ C`, scale-safe
+/// across the full `f64` exponent range `1e-308..1e308`) when `FACTOR = true`,
+/// written into `out` (length `k`).
+pub(super) fn current_diag_of<const FACTOR: bool>(
+    p: &[f64],
+    a: &[f64],
+    c: &[f64],
+    off: usize,
+    standardize: bool,
+    out: &mut [f64],
+) {
+    let k = out.len();
+    if FACTOR {
+        for (i, dst) in out.iter_mut().enumerate() {
+            let norm = safe_norm((i..k).map(|r| p[r * k + i]));
+            let sc = if standardize { a[i] } else { 1.0 };
+            *dst = sc * norm;
+        }
+        if standardize && off == 1 && c[1..k].iter().any(|&v| v != 0.0) {
+            out[0] = safe_norm((0..k).map(|r| {
+                let row = &p[r * k..r * k + r + 1];
+                let mut acc = row[0];
+                for j in 1..=r {
+                    acc += row[j] * c[j];
+                }
+                acc
+            }));
+        }
+        return;
+    }
+    if !standardize {
+        for (i, dst) in out.iter_mut().enumerate() {
+            *dst = p[i * k + i];
+        }
+        return;
+    }
+    for (i, dst) in out.iter_mut().enumerate() {
+        *dst = a[i] * a[i] * p[i * k + i];
+    }
+    if off == 1 && c[1..k].iter().any(|&v| v != 0.0) {
+        // eᵀ P e with e = (1, c_1, ..., c_{k-1}); symmetric, O(k²).
+        let mut quad = p[0];
+        for i in 1..k {
+            let ci = c[i];
+            if ci == 0.0 {
+                continue;
+            }
+            let row = &p[i * k..];
+            let mut cross = 0.0;
+            for j in (i + 1)..k {
+                cross += c[j] * row[j];
+            }
+            quad += ci * (2.0 * (p[i] + cross) + ci * row[i]);
+        }
+        out[0] = crate::solve::clamp_rounding(quad);
     }
 }
 

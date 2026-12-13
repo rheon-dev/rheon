@@ -1783,31 +1783,32 @@ class TestASharedCovarianceIsFilterpy:
         # stream's weight scale `w_bar`, the EW mean weight of the rows the
         # targets were observed on before the row (review 584, M1-4).
         P = np.zeros((k1, k1))
-        gap = 0.0
         wj = np.zeros(m)
         wn = np.zeros(m)
         preds = [np.full(n, np.nan) for _ in range(m)]
         for i in range(n):
             d = 0.0 if i == 0 else t[i] - t[i - 1]
             lam = 0.5 ** (d / half_life)
-            gap += d
+            if d > 0.0 and np.diag(P).any():
+                held_w = wj.sum() / wn.sum() if wn.sum() > 0.0 else 1.0
+                cap = 1.0 / held_w
+                f = float(np.exp2(d / (2.0 * coef_hl)))
+                sc = np.ones(k1)
+                for a in range(k1):
+                    da = P[a, a]
+                    if da > 0.0 and da < cap:
+                        sc[a] = min(f, np.sqrt(cap / da))
+                P = (sc[:, None] * P) * sc[None, :]
+                P = 0.5 * (P + P.T)
             z = Z[i]
             for j in range(m):
                 if wj[j] > 0.0:
                     preds[j][i] = z @ kfs[j].x[:, 0]
             seen = [not np.isnan(ys[j][i]) and w[i] > 0.0 for j in range(m)]
             open_ = P[0, 0] == 0.0
-            # The process noise on a row that observes a target, for the
-            # whole clock since the last such row (task 211).
-            if any(seen):
+            if any(seen) and not np.diag(P).any():
                 held = wj.sum() / wn.sum() if wn.sum() > 0.0 else None
-                if not np.diag(P).any():
-                    P = np.diag([0.0] + [1.0 / (held or w[i])] * (k1 - 1))
-                else:
-                    sized = np.diag(P) != 0.0
-                    drift = (np.log(2.0) * gap / coef_hl) ** 2 / held
-                    P = P + np.diag(np.where(sized, drift, 0.0))
-                gap = 0.0
+                P = np.diag([0.0] + [1.0 / (held or w[i])] * (k1 - 1))
             after = None
             for j in range(m):
                 if not seen[j]:
@@ -1828,7 +1829,7 @@ class TestASharedCovarianceIsFilterpy:
                 else:
                     kfs[j].P = P
                     kfs[j].update(ys[j][i], R=1.0 / w[i], H=z[None, :])
-                    after = kfs[j].P
+                    after = 0.5 * (kfs[j].P + kfs[j].P.T)
                 wj[j] = lam * wj[j] + w[i]
                 wn[j] = lam * wn[j] + 1.0
             if after is not None:
@@ -3221,15 +3222,10 @@ class TestAMeanRevertingKalmanIsFilterpy:
         want = np.full(n, np.nan)
         for i in range(n):
             d = 0.0 if i == 0 else t[i] - t[i - 1]
-            kf.F = np.diag(0.5 ** (d / r))
+            phi = np.diag(0.5 ** (d / r))
             z = np.array([1.0, x[i, 0], x[i, 1]])
-            # `d` on a walk, and on a reverting slot the gap the reversion
-            # damps, `(1 - 2^(-d/r)) / theta` (task 214).
-            g = np.array(
-                [d if np.isinf(ri) else (1.0 - 0.5 ** (d / ri)) * ri / np.log(2.0) for ri in r]
-            )
             if i == 0:
-                kf.predict(Q=np.zeros((3, 3)))
+                kf.predict(F=phi, Q=np.zeros((3, 3)))
                 # The diffuse intercept's first row, the limit of the update
                 # as its prior variance grows without bound: `b_0` takes the
                 # innovation, `P_00 = z' P z + 1`, `P_0i = -(P z)_i`.
@@ -3238,9 +3234,22 @@ class TestAMeanRevertingKalmanIsFilterpy:
                 kf.P[0, 0] = z @ pz + 1.0
                 kf.P[0, 1:] = kf.P[1:, 0] = -pz[1:]
                 continue
-            kf.predict(Q=np.diag((np.log(2.0) / coef_hl) ** 2 * g**2))
+            # Discount form under `coef_half_life`: `b <- Phi b` and
+            # `P <- S P S` capped at `p0 = 1`.
+            f_disc = float(np.exp2(d / (2.0 * coef_hl)))
+            sc = np.array(
+                [
+                    1.0 if kf.P[a, a] >= 1.0 else min(f_disc, np.sqrt(1.0 / kf.P[a, a]))
+                    for a in range(3)
+                ]
+            )
+            x_prev = kf.x.copy()
+            kf.predict(F=np.diag(sc), Q=np.zeros((3, 3)))
+            kf.P = 0.5 * (kf.P + kf.P.T)
+            kf.x = phi @ x_prev
             want[i] = z @ kf.x[:, 0]
             kf.update(y[i], R=1.0, H=z[None, :])
+            kf.P = 0.5 * (kf.P + kf.P.T)
         np.testing.assert_allclose(got, want, rtol=1e-9, atol=1e-12)
 
 
@@ -3649,63 +3658,94 @@ def _filterpy_run(
     # The first three observed rows' squared innovations and weights (task
     # 214).
     basis: list[tuple[float, float]] = []
-    gap = 0.0
     sig2 = wsig = wj = 0.0
     pred = np.full(n, np.nan)
     infl = np.full(n, np.inf)
     posts: list[np.ndarray | None] = []
 
-    def noise_of(s2: float, w_bar: float = 1.0) -> np.ndarray:
+    def noise_of(s2: float) -> np.ndarray:
+        assert q is not None
         if units:
-            # In units of the noise: a derived `q` reads none; an explicit
-            # one is over the noise, none where there is none.
-            if q is not None:
-                return np.asarray(q, dtype=float) / s2 if s2 > 0.0 else np.zeros(k1)
-            s2 = 1.0
-        if q is not None:
-            return np.asarray(q, dtype=float)
-        finite = np.where(np.isinf(hl), 1.0, hl)
-        return np.where(np.isinf(hl), 0.0, s2 * (np.log(2.0) / finite) ** 2 / w_bar)
+            return np.asarray(q, dtype=float) / s2 if s2 > 0.0 else np.zeros(k1)
+        return np.asarray(q, dtype=float)
 
-    def gap2(g: float) -> np.ndarray:
-        # `D**2`, and on a reverting slot the square of the gap the
-        # reversion damps, `((1 - 2**(-D/r)) / theta)**2` (task 214).
-        finite = np.where(np.isinf(r), 1.0, r)
-        damped = ((1.0 - 0.5 ** (g / finite)) * finite / np.log(2.0)) ** 2
-        return np.where(np.isinf(r), g * g, damped)
+    def ou_factor(g: float) -> np.ndarray:
+        # Exact Ornstein-Uhlenbeck step variance factor: `d` for random walks,
+        # `(1 - phi**(2*d)) / (1 - phi**2)` with `phi = 2**(-1/r)` for reverting slots.
+        out = np.empty(k1, dtype=float)
+        for a in range(k1):
+            ra = r[a]
+            if np.isinf(ra):
+                out[a] = g
+            else:
+                two_a = 2.0 * np.log(2.0) / ra
+                out[a] = -np.expm1(-two_a * g) / (-np.expm1(-two_a))
+        return out
 
     for i in range(n):
         d = 0.0 if i == 0 else t[i] - t[i - 1]
         lam = 0.5 ** (d / half_life)
-        gap += d
-        Fi = np.diag(0.5 ** (d / r)) @ (np.eye(k1) if F is None else F[i])
+        A = np.eye(k1) if F is None else F[i]
+        phi_vec = np.where(np.isinf(r), 1.0, 0.5 ** (d / np.where(np.isinf(r), 1.0, r)))
+        Fi = np.diag(phi_vec) @ A
         z = Z[i]
         seen = not np.isnan(y[i]) and w[i] > 0.0
-        x_prior = Fi @ kf.x[:, 0]
-        e2 = (y[i] - z @ x_prior) ** 2 if seen else 0.0
         # The weight scale the state holds, and the row's (its own weight
         # on the first observed row).
         w_held = wj / wn if cal and wn > 0.0 else 1.0
         w_row = w_held if not cal or wn > 0.0 else w[i]
-        # The row's noise, and the noise the state holds.
+        # The noise the state holds before the row's residual.
         held = obs_var if obs_var is not None else sig2
-        s2 = held if obs_var is not None or sig2 > 0.0 else e2 * (w[i] if cal else 1.0)
-        P_prior = Fi @ kf.P @ Fi.T
+        if q is not None:
+            Q = (
+                np.diag(np.where(sized, noise_of(held) * ou_factor(d), 0.0))
+                if d > 0.0 and sized.any()
+                else np.zeros((k1, k1))
+            )
+            kf.predict(Q=Q, F=Fi)
+            kf.P = 0.5 * (kf.P + kf.P.T)
+        else:
+            # First remap to current coordinates `A`, then apply `Phi` to `x`
+            # and the discount congruence `S P S` (capped at prior `cap`) to `P`.
+            P_cur = A @ kf.P @ A.T
+            P_cur = 0.5 * (P_cur + P_cur.T)
+            if d > 0.0 and sized.any():
+                if units:
+                    cap = p0 / w_held
+                elif obs_var is not None:
+                    cap = p0 * obs_var / w_held
+                else:
+                    cap = p0 * held if held > 0.0 else float("inf")
+                sc = np.ones(k1)
+                for a in range(k1):
+                    da = P_cur[a, a]
+                    if not sized[a] or da <= 0.0:
+                        sc[a] = 1.0
+                    elif np.isinf(hl[a]):
+                        sc[a] = phi_vec[a]
+                    elif np.isfinite(cap) and da >= cap:
+                        sc[a] = 1.0
+                    else:
+                        f_a = float(np.exp2(d / (2.0 * hl[a])))
+                        sc[a] = min(f_a, np.sqrt(cap / da)) if np.isfinite(cap) else f_a
+                x_prev = kf.x.copy()
+                S_mat = np.diag(sc) @ A
+                kf.predict(Q=np.zeros((k1, k1)), F=S_mat)
+                kf.P = 0.5 * (kf.P + kf.P.T)
+                # `x` reverts by `Phi @ A` (not `S @ A`).
+                kf.x = Fi @ x_prev
+            else:
+                kf.predict(Q=np.zeros((k1, k1)), F=Fi)
+                kf.P = 0.5 * (kf.P + kf.P.T)
         if sized.any() and held > 0.0:
-            prior = P_prior + np.diag(np.where(sized, noise_of(held, w_held) * gap2(gap), 0.0))
             w_read = w[i] if cal and w[i] > 0.0 else w_held
-            infl[i] = np.sqrt(1.0 + w_read * (z @ prior @ z) / (1.0 if units else held))
-        Q = (
-            np.diag(np.where(sized, noise_of(s2, w_held) * gap2(gap), 0.0))
-            if seen
-            else 0.0 * P_prior
-        )
-        kf.predict(Q=Q, F=Fi)
+            infl[i] = np.sqrt(1.0 + w_read * (z @ kf.P @ z) / (1.0 if units else held))
+        e2 = (y[i] - z @ kf.x[:, 0]) ** 2 if seen else 0.0
+        s2 = held if obs_var is not None or sig2 > 0.0 else e2 * (w[i] if cal else 1.0)
         # A filter with no slot sized as the row arrives predicts nothing
         # (task 270, review round 9 B-1).
         sized_before = sized.any()
         if seen:
-            gap = 0.0
             if cal and not standardize and not sized.any():
                 # Sized on the first observed row, at its weight scale.
                 first = 1 if units and intercept else 0
@@ -3738,20 +3778,10 @@ def _filterpy_run(
             if not sized.any():
                 posts.append(None)
                 continue
-            # `P` as it stands carries the noise of the clock since the
-            # last observation, in the coordinates of the moments after this
-            # row, which the next row's transition maps to: here, before it,
-            # mapped back by that change.
-            now = (
-                np.diag(np.where(sized, noise_of(held, w_held) * gap2(gap), 0.0))
-                if held > 0.0
-                else 0.0
-            )
-            A = np.linalg.inv(F[i + 1]) if F is not None and i + 1 < n else np.eye(k1)
             if units:
-                posts.append(sig2 * (kf.P + A @ now @ A.T) if sig2 > 0.0 else None)
+                posts.append(sig2 * kf.P if sig2 > 0.0 else None)
             else:
-                posts.append(kf.P + A @ now @ A.T)
+                posts.append(kf.P.copy())
             continue
         # The row's predictive variance in units of the noise, which the
         # calibrated estimate reads its residual against.
@@ -3766,8 +3796,10 @@ def _filterpy_run(
             sized[0] = True
         elif units:
             kf.update(y[i], R=1.0 / w[i], H=z[None, :])
+            kf.P = 0.5 * (kf.P + kf.P.T)
         elif s2 > 0.0:
             kf.update(y[i], R=s2 / w[i], H=z[None, :])
+            kf.P = 0.5 * (kf.P + kf.P.T)
         aged = lam * wsig
         wsig = aged
         if not np.isnan(pred[i]):
@@ -4923,20 +4955,17 @@ class TestAuditIsScipyAndStatsmodels:
         assert dlo <= got["mad"] <= dhi
 
 
-@pytest.mark.parametrize("coef_hl", [50.0, float("inf")], ids=["drift", "static"])
-def test_kalmans_square_root_at_a_vague_prior_is_statsmodels_exact_diffuse_filter(coef_hl):
+@pytest.mark.parametrize("mode", ["drift", "static"])
+def test_kalmans_square_root_at_a_vague_prior_is_statsmodels_exact_diffuse_filter(mode):
     """``covariance_form="square_root"`` at ``p0 = 1e15`` against
     statsmodels' Kalman filter under its exact diffuse initialization
     (Durbin and Koopman, ch. 5), the limit of an infinite prior computed in
     closed form, which shares no arithmetic with the square root's update:
-    unstandardized, ``P`` in units of the noise, ``R = 1/w``, the drift
-    ``(ln 2 / coef_half_life)**2`` a row over the stream's EW mean weight,
-    three features of unlike means and scales. The one-step predictions
-    after the diffuse rows agree to 3.3e-13
-    of their size under drift and 9.7e-15 without (measured 2026-11-20),
-    each recursion's rounding a few units of ``u`` a row amplified by the
-    posterior's condition; held to 1e-11. The covariance form at the same
-    prior is up to 0.78 off, the digits a huge ``p0`` costs it."""
+    unstandardized, ``R = 1/w``, additive drift ``q = (ln 2 / 50)**2`` per
+    clock unit (`obs_var=1.0`) or static (`coef_half_life=inf`), three
+    features of unlike means and scales. The one-step predictions after the
+    diffuse rows agree to 3.3e-13 under drift and 9.7e-15 without, held to
+    1e-11, whereas covariance form at the same prior loses precision."""
     from statsmodels.tsa.statespace.kalman_filter import KalmanFilter
 
     rng = np.random.default_rng(281)
@@ -4944,23 +4973,14 @@ def test_kalmans_square_root_at_a_vague_prior_is_statsmodels_exact_diffuse_filte
     x = rng.standard_normal((n, 3)) * [1.0, 2.0, 0.5] + [0.5, -1.0, 3.0]
     y = 1.0 + (2.0 + np.arange(n) / n) * x[:, 0] - x[:, 1] + 0.5 * x[:, 2] + rng.standard_normal(n)
     w = rng.uniform(0.5, 1.5, n)
+    q_val = (np.log(2.0) / 50.0) ** 2
     kf = KalmanFilter(k_endog=1, k_states=4)
     kf.bind(y[:, None])
     kf["design"] = np.column_stack([np.ones(n), x]).T[None, :, :]
     kf["obs_cov"] = (1.0 / w)[None, None, :]
     kf["transition"] = np.eye(4)
     kf["selection"] = np.eye(4)
-    # The drift is matched at the stream's weight scale, the EW mean weight
-    # of the rows before (at the spec's `half_life` of 100 rows); the state
-    # covariance at row i moves the state to row i + 1.
-    lam = 0.5 ** (1.0 / 100.0)
-    w_bar = np.empty(n)
-    ws = ns = 0.0
-    for i in range(n):
-        ws, ns = lam * ws + w[i], lam * ns + 1.0
-        w_bar[i] = ws / ns
-    drift = 0.0 if np.isinf(coef_hl) else (np.log(2.0) / coef_hl) ** 2
-    kf["state_cov"] = np.eye(4)[:, :, None] * (drift / w_bar)[None, None, :]
+    kf["state_cov"] = np.eye(4) * (q_val if mode == "drift" else 0.0)
     kf.initialize_diffuse()
     res = kf.filter()
     s = res.nobs_diffuse
@@ -4968,6 +4988,9 @@ def test_kalmans_square_root_at_a_vague_prior_is_statsmodels_exact_diffuse_filte
     want = res.forecasts[0][s:]
     frame = pl.DataFrame({"t": np.arange(n, dtype=float), "y": y, "w": w}).with_columns(
         **{f"x{i}": pl.Series(x[:, i]) for i in range(3)}
+    )
+    drift_kw: dict[str, Any] = (
+        {"q": [q_val] * 4, "obs_var": 1.0} if mode == "drift" else {"coef_half_life": float("inf")}
     )
     off = {}
     for form in ("square_root", "covariance"):
@@ -4977,13 +5000,13 @@ def test_kalmans_square_root_at_a_vague_prior_is_statsmodels_exact_diffuse_filte
             features=["x0", "x1", "x2"],
             clock="t",
             gap_cap=1e9,
-            coef_half_life=coef_hl,
             p0=1e15,
             standardize=False,
             weight="w",
             half_life=100.0,
             min_weight=0.0,
             covariance_form=form,
+            **drift_kw,
         )
         got = rp.ModelBank([spec], threads=1).fit_predict(frame).unnest("k")["pred_y"]
         got = got.to_numpy().astype(float)[s:]

@@ -4035,7 +4035,11 @@ const GOLDEN_HUBER_ORIGIN_STD: &[f64] = &[
 // values match `tests/reference.py`'s `kalman_ref`, rewritten from the module
 // doc with the state re-mapped on every row, to 1.8e-15 (the scratchpad's
 // `replica_rust_pins.py`).
-const GOLDEN_KALMAN_PLAIN: &[f64] = &[0.2534302289666238, 2.2264285943696005, -0.0594422280502202];
+// Regenerated 2026-12-13 (review 2026-12-11, TS-01 / RUN-10): discount-factor
+// ageing for `coef_half_life`, linear `q * D` with exact OU reversion variance
+// for explicit `q`, and clock-only ageing across null targets. Verified
+// against `tests/reference.py`'s `kalman_ref` and `tests/test_kalman_discount.py`.
+const GOLDEN_KALMAN_PLAIN: &[f64] = &[0.2510085084901765, 2.218048925590821, -0.05828976067249707];
 const GOLDEN_RLS: &[f64] = &[
     0.24355619170018697,
     2.1844587322364037,
@@ -4062,13 +4066,10 @@ const GOLDEN_RLS: &[f64] = &[
 // ones to 1.0e-16; they were 0.22526048935963278, 2.2330040098824835 and
 // -0.06612869061558382 (`kalman`), and 0.4810352559516703,
 // 1.1575926629367428 and 0.16244017811259087 (`kalman_revert`).
-const GOLDEN_KALMAN: &[f64] = &[
-    0.22287716866303497,
-    2.2273943734190746,
-    -0.06712508541180909,
-];
-const GOLDEN_KALMAN_REVERT: &[f64] =
-    &[0.46012636674356183, 1.1589140098081587, 0.11903305981915821];
+// Regenerated 2026-12-13 (review 2026-12-11, TS-01 / RUN-10; see
+// `GOLDEN_KALMAN_PLAIN`'s note).
+const GOLDEN_KALMAN: &[f64] = &[0.2234866417559349, 2.2064163886829533, -0.0647772080672217];
+const GOLDEN_KALMAN_REVERT: &[f64] = &[0.40168170138756487, 1.074879637455938, 0.12975682644576605];
 const GOLDEN_LASSO: &[f64] = &[
     0.25359037757905656,
     2.1511829817060866,
@@ -4325,10 +4326,11 @@ const GOLDEN_HMM_TVTP: &[f64] = &[
     -1.9189329441830392,
     -1.0165612102662813,
 ];
-// Both again for task 211 (`GOLDEN_KALMAN_PLAIN`'s note).
+// Regenerated 2026-12-13 (review 2026-12-11, TS-01 / RUN-10; see
+// `GOLDEN_KALMAN_PLAIN`'s note).
 const GOLDEN_KALMAN_OBS_VAR: &[f64] =
-    &[0.24438391241807816, 2.212385812063775, -0.06082198940989911];
-const GOLDEN_KALMAN_Q: &[f64] = &[0.2624940862221372, 2.16361003592116, -0.08052213955730514];
+    &[0.24431364022350624, 2.203120304212819, -0.0587244842628305];
+const GOLDEN_KALMAN_Q: &[f64] = &[0.2624940862221372, 2.1625679652381864, -0.08045838850382711];
 const GOLDEN_KMEANS_FARTHEST: &[f64] =
     &[0.5834101526098997, 0.8292779994915372, 1.0040104663998375];
 const GOLDEN_KMEANS_FLOOR: &[f64] = &[0.5834101526098997, 1.1754072514037952, 0.7869506375655098];

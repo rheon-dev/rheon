@@ -1,4 +1,5 @@
 pub(crate) mod ftrl_sgd_defaults;
+pub(crate) mod kalman_discount;
 
 use super::*;
 

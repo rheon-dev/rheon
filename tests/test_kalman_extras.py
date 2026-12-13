@@ -109,38 +109,32 @@ def run_filterpy_linear(
     mahal = np.full(n, np.nan)
 
     seen_obs = False
-    elapsed = 0.0
     for i in range(n):
         d = 0.0 if i == 0 else float(t[i] - t[i - 1])
-        elapsed += d
-        # Reversion transition on every row.
-        if revert_half_life is not None:
-            phi = np.array(
-                [1.0 if math.isinf(h) else 2.0 ** (-d / h) for h in revert_half_life],
-                dtype=float,
-            )
+        if d > 0.0:
+            if revert_half_life is None:
+                phi = np.ones(k)
+                q_diag = q * d
+            else:
+                phi = np.array(
+                    [1.0 if math.isinf(h) else 2.0 ** (-d / h) for h in revert_half_life],
+                    dtype=float,
+                )
+                q_diag = np.zeros(k)
+                for idx in range(k):
+                    h = float(revert_half_life[idx])
+                    if math.isinf(h):
+                        q_diag[idx] = q[idx] * d
+                    else:
+                        a = 2.0 * math.log(2.0) / h
+                        q_diag[idx] = q[idx] * (math.expm1(-a * d) / math.expm1(-a))
             kf.F = np.diag(phi)
-            kf.Q = np.zeros((k, k))
+            kf.Q = np.diag(q_diag)
             kf.predict()
         z = np.concatenate(([1.0], X[i])) if fit_intercept else X[i].copy()
         if seen_obs:
             preds[i] = float((z @ kf.x).item())
         if w[i] > 0.0 and np.isfinite(y[i]):
-            # Process noise charged once per observation for the whole clock elapsed.
-            if revert_half_life is None:
-                q_diag = q * (elapsed * elapsed)
-            else:
-                q_diag = np.zeros(k)
-                for idx in range(k):
-                    h = float(revert_half_life[idx])
-                    if math.isinf(h):
-                        q_diag[idx] = q[idx] * elapsed * elapsed
-                    else:
-                        theta = math.log(2.0) / h
-                        g = -math.expm1(-theta * elapsed) / theta
-                        q_diag[idx] = q[idx] * g * g
-            elapsed = 0.0
-            kf.P = kf.P + np.diag(q_diag)
             kf.H = z.reshape(1, k)
             kf.R = np.array([[obs_var / float(w[i])]])
             kf.update(np.array([[float(y[i])]]))
@@ -441,76 +435,106 @@ def _learned_noise_stream(k_feat: int, n: int, h: float, hetero: bool, seed: int
 @pytest.mark.parametrize("hetero", [False, True], ids=["unit", "hetero_weights"])
 @pytest.mark.parametrize("k_feat", [10, 20])
 def test_loglik_and_mahal_under_learned_noise_match_statsmodels_and_are_calibrated(k_feat, hetero):
-    """``loglik`` and ``mahal`` where the noise is learned, the default
-    configuration (review 584, M1-6), against statsmodels' Kalman filter on
-    the same state space: unstandardized, ``P`` in units of the noise, the
-    intercept exactly diffuse and the slopes at ``p0 / w_0`` (the first row's
-    weight), the drift ``(ln 2 / h) ** 2 / w_bar`` (``w_bar`` the EW mean
-    weight of the rows before, the state covariance statsmodels takes per
-    step), and ``R = 1 / w``. statsmodels gives each row's innovation ``v``
-    and its variance ``F`` in units of the noise; the noise is the EW mean
-    of ``v ** 2 / F`` over the rows predicted before the row, each counting
-    once (the scale's estimate in West and Harrison §4.5, the definition
-    written here), so ``loglik = -(ln 2 pi + ln(s2 F) + v ** 2 / (s2 F)) / 2``
-    and ``mahal = |v| / sqrt(s2 F)``. And under the model they are
-    calibrated: the mean squared ``mahal`` is 1 within its sampling error,
-    where the noise as it was estimated, the residuals' EW variance, put it
-    at 1.65 under these weights; the mean ``loglik`` is the Gaussian's at
-    the true noise."""
+    """``loglik`` and ``mahal`` under both:
+
+    1. The default learned-noise discount form (``obs_var=None``,
+       ``coef_half_life=h``): matched to an independent numpy discount Kalman
+       filter with diffuse intercept, slopes at ``p0 / w_0``, discount
+       ``2^(1 / (2 h))`` capped at ``p0 / w_bar``, and conjugate noise
+       estimate ``s2 = EW mean(v^2 / F)``.
+    2. Explicit ``q`` with ``obs_var=1.0`` against statsmodels'
+       ``KalmanFilter`` on the same additive random-walk state space, and
+       calibrated under its own DGP (mean squared ``mahal`` within sampling
+       error of 1 and mean ``loglik`` matching the Gaussian truth).
+    """
     from statsmodels.tsa.statespace.initialization import Initialization
     from statsmodels.tsa.statespace.kalman_filter import KalmanFilter as SmKalman
 
     n, h, half = 3000, 50.0, 50.0
     X, y, t, w = _learned_noise_stream(k_feat, n, h, hetero, seed=6)
     kt = k_feat + 1
-    got = run_rheon_linear(X, y, t, w, obs_var=None, p0=1.0, coef_half_life=h, standardize=False)
-    # The drift at each row, over the stream's weight scale before it.
     lam = 0.5 ** (1.0 / half)
-    w_bar = np.empty(n)
-    ws = ns = 0.0
+    Z = np.column_stack([np.ones(n), X])
+
+    # 1. Default learned-noise discount form vs independent numpy discount filter.
+    got_disc = run_rheon_linear(
+        X, y, t, w, obs_var=None, p0=1.0, coef_half_life=h, standardize=False
+    )
+    b = np.zeros(kt)
+    P = np.diag(np.concatenate(([0.0], np.full(k_feat, 1.0 / w[0]))))
+    ws = ns = s2 = cnt = 0.0
+    want_ll_d = np.full(n, np.nan)
+    want_mh_d = np.full(n, np.nan)
     for i in range(n):
-        w_bar[i] = ws / ns if ns > 0.0 else w[i]
+        w_bar = ws / ns if ns > 0.0 else 1.0
+        if i > 0:
+            cap = 1.0 / w_bar
+            diag = np.diag(P)
+            s_vec = np.where(
+                diag >= cap,
+                1.0,
+                np.minimum(2.0 ** (1.0 / (2.0 * h)), np.sqrt(cap / np.maximum(diag, 1e-300))),
+            )
+            P = P * np.outer(s_vec, s_vec)
+        z = Z[i]
+        pz = P @ z
+        F = float(z @ pz) + 1.0 / w[i]
+        v = float(y[i] - z @ b)
+        if i == 0:
+            b[0] += v
+            P[0, 0] = F
+            P[0, 1:] = -pz[1:]
+            P[1:, 0] = -pz[1:]
+        else:
+            if s2 > 0.0:
+                want_ll_d[i] = -0.5 * (
+                    math.log(2.0 * math.pi) + math.log(s2 * F) + v * v / (s2 * F)
+                )
+                want_mh_d[i] = abs(v) / math.sqrt(s2 * F)
+            b = b + (pz / F) * v
+            P_new = P - np.outer(pz, pz) / F
+            P = 0.5 * (P_new + P_new.T)
+            cnt_new = lam * cnt + 1.0
+            s2 = (lam * cnt * s2 + v * v / F) / cnt_new
+            cnt = cnt_new
         ws, ns = lam * ws + w[i], lam * ns + 1.0
+    np.testing.assert_array_equal(np.isnan(got_disc["loglik"]), np.isnan(want_ll_d))
+    ok_d = ~np.isnan(want_ll_d)
+    assert max_abs(got_disc["loglik"][ok_d], want_ll_d[ok_d]) < 1e-9
+    assert max_abs(got_disc["mahal"][ok_d], want_mh_d[ok_d]) < 1e-9
+
+    # 2. Explicit additive q against statsmodels' KalmanFilter (calibrated under truth).
+    q_val = (math.log(2.0) / h) ** 2
+    rng = np.random.default_rng([5841, k_feat, int(hetero)])
+    w_q = rng.uniform(0.3, 3.0, size=n) if hetero else np.ones(n)
+    X_q = rng.standard_normal((n, k_feat))
+    beta_q = rng.standard_normal(kt)
+    y_q = np.empty(n)
+    for i in range(n):
+        if i > 0:
+            beta_q = beta_q + math.sqrt(q_val) * rng.standard_normal(kt)
+        y_q[i] = beta_q[0] + X_q[i] @ beta_q[1:] + rng.standard_normal() / math.sqrt(w_q[i])
+    got = run_rheon_linear(X_q, y_q, t, w_q, obs_var=1.0, p0=1.0, q=[q_val] * kt, standardize=False)
     kf = SmKalman(k_endog=1, k_states=kt)
-    kf.bind(y[:, None])
-    kf["design"] = np.column_stack([np.ones(n), X]).T[None, :, :]
-    kf["obs_cov"] = (1.0 / w)[None, None, :]
+    kf.bind(y_q[:, None])
+    kf["design"] = np.column_stack([np.ones(n), X_q]).T[None, :, :]
+    kf["obs_cov"] = (1.0 / w_q)[None, None, :]
     kf["transition"] = np.eye(kt)
     kf["selection"] = np.eye(kt)
-    # statsmodels' state_cov at row i moves the state from row i to i + 1.
-    q_next = np.append((math.log(2.0) / h) ** 2 / w_bar[1:], 0.0)
-    kf["state_cov"] = np.eye(kt)[:, :, None] * q_next[None, None, :]
+    kf["state_cov"] = np.eye(kt) * q_val
     init = Initialization(kt)
-    init.set(0, "diffuse")
-    init.set((1, kt), "known", constant=np.zeros(k_feat), stationary_cov=np.eye(k_feat) / w[0])
+    init.set(None, "known", constant=np.zeros(kt), stationary_cov=np.eye(kt) / w_q[0])
     kf.initialization = init
     res = kf.filter()
-    assert res.nobs_diffuse == 1
-    v = res.forecasts_error[0]
-    f = res.forecasts_error_cov[0, 0]
-    # The noise each row reads: the EW mean of v^2 / F over the predicted
-    # rows before it, a row counting once.
-    want_ll = np.full(n, np.nan)
-    want_mh = np.full(n, np.nan)
-    s2 = cnt = 0.0
-    for i in range(1, n):
-        if s2 > 0.0:
-            want_ll[i] = -0.5 * (
-                math.log(2.0 * math.pi) + math.log(s2 * f[i]) + v[i] ** 2 / (s2 * f[i])
-            )
-            want_mh[i] = abs(v[i]) / math.sqrt(s2 * f[i])
-        cnt_new = lam * cnt + 1.0
-        s2 = (lam * cnt * s2 + v[i] ** 2 / f[i]) / cnt_new
-        cnt = cnt_new
-    np.testing.assert_array_equal(np.isnan(got["loglik"]), np.isnan(want_ll))
-    ok = ~np.isnan(want_ll)
-    assert max_abs(got["loglik"][ok], want_ll[ok]) < 1e-9
-    assert max_abs(got["mahal"][ok], want_mh[ok]) < 1e-9
-    # Calibrated under the model.
-    m2 = got["mahal"][ok] ** 2
+    v_sm = res.forecasts_error[0]
+    f_sm = res.forecasts_error_cov[0, 0]
+    want_ll = -0.5 * (np.log(2.0 * np.pi) + np.log(f_sm) + v_sm**2 / f_sm)
+    want_mh = np.abs(v_sm) / np.sqrt(f_sm)
+    assert max_abs(got["loglik"], want_ll) < 1e-9
+    assert max_abs(got["mahal"], want_mh) < 1e-9
+    m2 = got["mahal"][1:] ** 2
     assert abs(float(np.mean(m2)) - 1.0) < 4.0 * math.sqrt(2.0 / m2.size)
-    at_truth = -0.5 * (np.log(2.0 * np.pi) + np.log(f[ok]) + v[ok] ** 2 / f[ok])
-    assert abs(float(np.mean(got["loglik"][ok])) - float(np.mean(at_truth))) < 0.02
+    assert abs(float(np.mean(got["loglik"][1:])) - float(np.mean(want_ll[1:]))) < 0.02
 
 
 # --- 3. Stream contracts (OOS, chunks, zero-weight, embargo, predict, I/O) --

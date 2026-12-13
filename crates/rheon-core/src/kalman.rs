@@ -742,7 +742,8 @@ impl KalmanCfg {
             Some(k) => k,
             None => {
                 no.refuse(format!(
-                    "kalman: n_features ({}) with fit_intercept overflows the coefficient count.",
+                    "kalman: n_features ({}) with fit_intercept overflows the coefficient count. \
+                     Give fewer features or turn fit_intercept off.",
                     self.n_features
                 ));
                 usize::MAX
@@ -889,40 +890,40 @@ impl KalmanCfg {
         }
     }
 
+    /// Slot `i`'s coefficient half-life `h_i`, `inf` when fixed or unset.
+    fn half_life_of(&self, i: usize) -> f64 {
+        if self.half_life.is_empty() {
+            f64::INFINITY
+        } else if self.half_life.len() == 1 {
+            self.half_life[0]
+        } else {
+            self.half_life[i]
+        }
+    }
+
     /// The transition factor of slot `i` over a clock delta `d`,
     /// `2^(-d/r_i)`, spelled as [`Decay::factor`] is.
     fn phi(&self, i: usize, d_clock: f64) -> f64 {
         Decay::Halflife(self.revert_of(i)).factor(d_clock)
     }
 
-    /// What slot `i`'s process noise `q_i` is multiplied by for an
-    /// observation a gap of `d` after the last (the module doc): `d²` on a
-    /// random walk, and on a slot reverting at `r_i`, `((1 − 2^(−d/r_i)) /
-    /// θ_i)²` with `θ_i = ln 2 / r_i` -- `d²` for a gap well under `r_i`,
-    /// and `1/θ_i²` past it, where `d²` grew without bound across a run of
-    /// rows that observe nothing (docs/PLAN.md task 214). `1 − 2^(−d/r_i)` is
-    /// `−expm1(−θ_i d)`, whole at a small `d`.
-    fn gap_noise(&self, i: usize, d: f64) -> f64 {
-        let r = self.revert_of(i);
-        if r.is_infinite() {
-            return d * d;
-        }
-        let theta = std::f64::consts::LN_2 / r;
-        let g = -(-(theta * d)).exp_m1() / theta;
-        g * g
+    /// Exact Ornstein-Uhlenbeck variance factor for slot `i` over clock step
+    /// `d`: `d` for a random walk (`revert_half_life = inf`), and
+    /// `(1 - phi^(2 d)) / (1 - phi^2)` with `phi = 2^(-1 / r_i)` for a
+    /// reverting slot (`revert_half_life = r_i`). Additive over any split of
+    /// `d` and equal to `1` at `d = 1`, matching `q * d` as `r_i -> inf`.
+    pub(super) fn ou_factor(&self, i: usize, d: f64) -> f64 {
+        nonlinear::ou_factor_portable(self, i, d)
     }
 }
 
-/// [`KalmanCfg::gap_noise`] of every slot for one gap, kept beside the
-/// model with the gap's exact 64 bits: on a regular clock every row that
-/// observes its target charges the same gap, and takes the kept factors
-/// rather than an `exp_m1` per reverting slot. A value of the bits, so a
-/// hit returns what the call would, to the bit; never saved, so a restored
-/// model starts empty. One `exp_m1` serves every slot under a single
-/// `revert_half_life`, the slots' factor being one number.
+/// [`KalmanCfg::ou_factor`] of every slot for one clock step, kept beside the
+/// model with the step's exact 64 bits: on a regular clock every row takes the
+/// kept factors rather than an `expm1` per reverting slot. Never saved, so a
+/// restored model starts empty.
 #[derive(Debug, Clone, Default)]
 struct GapFactors {
-    /// The gap's bits, once a row has computed its factors.
+    /// The step's bits, once a row has computed its factors.
     bits: Option<u64>,
     vals: Vec<f64>,
     /// Rows that took the kept factors: what the tests read.
@@ -938,7 +939,7 @@ impl PartialEq for GapFactors {
 }
 
 impl GapFactors {
-    /// `cfg.gap_noise(i, d)` for each slot `i`.
+    /// `cfg.ou_factor(i, d)` for each slot `i`.
     fn of(&mut self, cfg: &KalmanCfg, d: f64) -> &[f64] {
         let k = cfg.k_total();
         let bits = d.to_bits();
@@ -951,11 +952,10 @@ impl GapFactors {
         }
         self.vals.clear();
         if cfg.revert_half_life.len() == 1 {
-            // `revert_of` is the one value for every slot.
-            let g = cfg.gap_noise(0, d);
+            let g = cfg.ou_factor(0, d);
             self.vals.resize(k, g);
         } else {
-            self.vals.extend((0..k).map(|i| cfg.gap_noise(i, d)));
+            self.vals.extend((0..k).map(|i| cfg.ou_factor(i, d)));
         }
         self.bits = Some(bits);
         &self.vals
@@ -1063,13 +1063,9 @@ pub struct Kalman {
     /// the anchor's coordinates; a slot with a variance of 0 is unsized
     /// (the module doc).
     p: Vec<Vec<f64>>,
-    /// Per covariance: the clock since it last took a row that observes its
-    /// target (the module doc, task 211).
-    elapsed: Vec<f64>,
     /// The moments' own gap: the clock since the last row that moved them,
     /// a row of weight above 0, whether it observed a target or not (the
-    /// module doc, *After a long gap*). Written only where it is not the
-    /// clock since a target was last observed (review 2026-11-23, KAL-6).
+    /// module doc, *After a long gap*).
     moments_gap: f64,
     /// Per covariance: the squared innovations its prior is sized from.
     basis: Vec<NoiseBasis>,
@@ -1090,6 +1086,11 @@ pub struct Kalman {
     /// a readout of a row of no given weight reads (the module doc, "The
     /// noise estimate"). Empty where `wn` is.
     wr: Vec<f64>,
+    /// Per covariance, under [`KalmanCfg::calibrated_noise`]: whether an
+    /// observation already occurred at the current clock instant (cleared
+    /// whenever `d_clock > 0`), so tied timestamps do not double-count `wn`.
+    /// Empty where `wn` is.
+    observed_at_instant: Vec<bool>,
     #[serde(skip)]
     zbuf: Vec<f64>,
     #[serde(skip)]
@@ -1143,6 +1144,14 @@ pub struct Kalman {
     ubuf: Vec<Vec<f64>>,
     #[serde(skip)]
     vbuf: Vec<f64>,
+    /// Scratch for the discount step's current-coordinate diagonal, per-slot
+    /// scale factors, and pre-transition slot-sized flags.
+    #[serde(skip)]
+    diagbuf: Vec<f64>,
+    #[serde(skip)]
+    scalebuf: Vec<f64>,
+    #[serde(skip)]
+    sized_buf: Vec<bool>,
     /// The gap noise's factors for the last gap charged ([`GapFactors`]).
     #[serde(skip)]
     gap_factors: GapFactors,
@@ -1178,7 +1187,6 @@ struct KalmanV4 {
     anchor_scale: Vec<f64>,
     beta: Vec<Vec<f64>>,
     p: Vec<Vec<f64>>,
-    elapsed: Vec<f64>,
     basis: Vec<NoiseBasis>,
     sig2: Vec<f64>,
     wsig: Vec<f64>,
@@ -1186,9 +1194,8 @@ struct KalmanV4 {
     /// A state of schema 67 or earlier has none: the covariance form.
     #[serde(rename = "covariance_form", default)]
     form: CovarianceForm,
-    /// A state without it -- one of schema 71 or earlier, or one whose last
-    /// row that moved the moments observed a target -- reads the clock
-    /// since a target was last observed (review 2026-11-23, KAL-6).
+    /// A state without it reads 0 (or `unobserved(&elapsed)` for a schema
+    /// 61..73 file).
     #[serde(default)]
     moments_gap: Option<f64>,
     /// A state without one has no smoother.
@@ -1202,19 +1209,25 @@ struct KalmanV4 {
     /// so the readouts read 2.1.0's number at the load.
     #[serde(default)]
     wr: Vec<f64>,
+    /// Per-covariance tied-instant observation marker under
+    /// [`KalmanCfg::calibrated_noise`]. Absent in schema 61..73 files, where
+    /// it is seeded from `elapsed`.
+    #[serde(default)]
+    observed_at_instant: Vec<bool>,
+    /// Retired in schema 74 (ageing is a function of the clock step alone);
+    /// placed last so compact positional msgpack matches `Serialize` field
+    /// order while named msgpack / JSON still loads schema 61..73 files to
+    /// validate them and seed `moments_gap` / `observed_at_instant`.
+    #[serde(default)]
+    elapsed: Vec<f64>,
 }
 
-/// How [`Kalman`] is written: its fields in [`KalmanV4`]'s order, the
-/// covariance form only where it is not the default, and the moments' gap
-/// next, only where it is not the clock since a target was last observed,
-/// the smoother next, only where one was asked for, and the weight scale's
-/// counts last, the instants' then the rows', only under
-/// [`KalmanCfg::calibrated_noise`]. Where a later field
-/// is written so is every one before it (the gap as `None` where it is the
-/// default). That rule kept the retired positional encoding, which has no
-/// names, from reading one field in another's place; a state is read by
-/// name now (review 584, CC3), and the rule stays because it sets the bytes
-/// saved states hold.
+/// How [`Kalman`] is written: its fields in [`KalmanV4`]'s order (without the
+/// retired `elapsed`), the covariance form only where it is not the default,
+/// the moments' gap next where non-zero, the smoother next where asked for,
+/// and the weight scale's counts (`wn`, `wr`, `observed_at_instant`) last
+/// under [`KalmanCfg::calibrated_noise`]. Where a later field is written so
+/// is every one before it (the gap as `None` where zero).
 impl Serialize for Kalman {
     fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         use serde::ser::SerializeStruct;
@@ -1224,11 +1237,11 @@ impl Serialize for Kalman {
         let write_smoother = smoother.is_some() || write_wn;
         let form = gap.is_some() || write_smoother || !self.form.is_covariance();
         let write_gap = gap.is_some() || write_smoother;
-        let n = 12
+        let n = 11
             + usize::from(form)
             + usize::from(write_gap)
             + usize::from(write_smoother)
-            + 2 * usize::from(write_wn);
+            + 3 * usize::from(write_wn);
         let mut st = s.serialize_struct("Kalman", n)?;
         st.serialize_field("cfg", &self.cfg)?;
         st.serialize_field("stats", &self.stats)?;
@@ -1237,7 +1250,6 @@ impl Serialize for Kalman {
         st.serialize_field("anchor_scale", &self.anchor_scale)?;
         st.serialize_field("beta", &self.beta)?;
         st.serialize_field("p", &self.p)?;
-        st.serialize_field("elapsed", &self.elapsed)?;
         st.serialize_field("basis", &self.basis)?;
         st.serialize_field("sig2", &self.sig2)?;
         st.serialize_field("wsig", &self.wsig)?;
@@ -1260,9 +1272,11 @@ impl Serialize for Kalman {
         if write_wn {
             st.serialize_field("wn", &self.wn)?;
             st.serialize_field("wr", &self.wr)?;
+            st.serialize_field("observed_at_instant", &self.observed_at_instant)?;
         } else {
             st.skip_field("wn")?;
             st.skip_field("wr")?;
+            st.skip_field("observed_at_instant")?;
         }
         st.end()
     }
@@ -1283,17 +1297,20 @@ impl TryFrom<KalmanV4> for Kalman {
         let m = cfg.n_targets;
         let n_p = if cfg.share_p { 1 } else { m };
         let anchored = if cfg.standardize { k } else { 0 };
+        let keeps_ws = keeps_weight_scale(&cfg);
         if v.stats.k() != k
             || v.beta.len() != m
             || v.beta.iter().any(|b| b.len() != k)
             || v.p.len() != n_p
             || v.p.iter().any(|p| Some(p.len()) != k.checked_mul(k))
-            || v.elapsed.len() != n_p
+            || (!v.elapsed.is_empty() && v.elapsed.len() != n_p)
             || v.basis.len() != n_p
             || v.sig2.len() != m
             || v.wsig.len() != m
             || v.wj.len() != m
-            || v.wn.len() != if keeps_weight_scale(&cfg) { m } else { 0 }
+            || v.wn.len() != if keeps_ws { m } else { 0 }
+            || (!v.observed_at_instant.is_empty()
+                && v.observed_at_instant.len() != if keeps_ws { n_p } else { 0 })
         {
             return Err(
                 "kalman: its saved state has the wrong shape. Load an undamaged copy of \
@@ -1337,7 +1354,13 @@ impl TryFrom<KalmanV4> for Kalman {
                     .into(),
             );
         }
-        let moments_gap = v.moments_gap.unwrap_or_else(|| unobserved(&v.elapsed));
+        let moments_gap = v.moments_gap.unwrap_or_else(|| {
+            if v.elapsed.is_empty() {
+                0.0
+            } else {
+                unobserved(&v.elapsed)
+            }
+        });
         // Each message says what its check requires (docs/PLAN.md task 218):
         // the basis's said ">= 0" of a check that refuses a 0, and named
         // neither its lengths nor its bound.
@@ -1375,6 +1398,24 @@ impl TryFrom<KalmanV4> for Kalman {
                     .into(),
             );
         }
+        let observed_at_instant = if !keeps_ws {
+            vec![]
+        } else if !v.observed_at_instant.is_empty() {
+            v.observed_at_instant
+        } else if !v.elapsed.is_empty() {
+            (0..n_p)
+                .map(|pi| {
+                    let seen = if cfg.share_p {
+                        v.wj.iter().any(|w| *w > 0.0)
+                    } else {
+                        v.wj[pi] > 0.0
+                    };
+                    v.elapsed[pi] == 0.0 && seen
+                })
+                .collect()
+        } else {
+            vec![false; n_p]
+        };
         // The scratch buffers are sized by `ensure_buffers` on the first use.
         Ok(Self {
             cfg,
@@ -1384,7 +1425,6 @@ impl TryFrom<KalmanV4> for Kalman {
             anchor_scale: v.anchor_scale,
             beta: v.beta,
             p: v.p,
-            elapsed: v.elapsed,
             moments_gap,
             basis: v.basis,
             sig2: v.sig2,
@@ -1392,6 +1432,7 @@ impl TryFrom<KalmanV4> for Kalman {
             wj: v.wj,
             wn: v.wn,
             wr,
+            observed_at_instant,
             zbuf: vec![],
             zs: vec![],
             pz: vec![],
@@ -1409,6 +1450,9 @@ impl TryFrom<KalmanV4> for Kalman {
             map_fresh: false,
             ubuf: vec![],
             vbuf: vec![],
+            diagbuf: vec![],
+            scalebuf: vec![],
+            sized_buf: vec![],
             gap_factors: GapFactors::default(),
             form: v.form,
             fbuf: vec![],
@@ -1459,6 +1503,7 @@ impl Kalman {
         }
         let beta = innovation::initial_beta(&cfg);
         let anchored = if cfg.standardize { k } else { 0 };
+        let keeps_ws = keeps_weight_scale(&cfg);
         let mut model = Self {
             stats: EwDiag::new(k),
             anchor_hi: vec![0.0; anchored],
@@ -1466,22 +1511,14 @@ impl Kalman {
             anchor_scale: vec![1.0; anchored],
             beta,
             p: vec![p_init; n_p],
-            elapsed: vec![0.0; n_p],
             moments_gap: 0.0,
             basis: vec![NoiseBasis::default(); n_p],
             sig2: vec![0.0; m],
             wsig: vec![0.0; m],
             wj: vec![0.0; m],
-            wn: if keeps_weight_scale(&cfg) {
-                vec![0.0; m]
-            } else {
-                vec![]
-            },
-            wr: if keeps_weight_scale(&cfg) {
-                vec![0.0; m]
-            } else {
-                vec![]
-            },
+            wn: if keeps_ws { vec![0.0; m] } else { vec![] },
+            wr: if keeps_ws { vec![0.0; m] } else { vec![] },
+            observed_at_instant: if keeps_ws { vec![false; n_p] } else { vec![] },
             zbuf: vec![],
             zs: vec![],
             pz: vec![],
@@ -1499,6 +1536,9 @@ impl Kalman {
             map_fresh: false,
             ubuf: vec![],
             vbuf: vec![],
+            diagbuf: vec![],
+            scalebuf: vec![],
+            sized_buf: vec![],
             gap_factors: GapFactors::default(),
             form: CovarianceForm::Covariance,
             fbuf: vec![],
@@ -1593,11 +1633,9 @@ impl Kalman {
         self.moments_gap
     }
 
-    /// The moments' gap where a state writes it: where it is not the clock
-    /// since a target was last observed, which a state without it reads.
+    /// The moments' gap where a state writes it: whenever non-zero.
     fn written_gap(&self) -> Option<f64> {
-        (self.moments_gap.to_bits() != unobserved(&self.elapsed).to_bits())
-            .then_some(self.moments_gap)
+        (self.moments_gap != 0.0).then_some(self.moments_gap)
     }
 
     pub fn n_eff(&self) -> f64 {
@@ -2093,6 +2131,8 @@ impl Kalman {
             self.map_fresh = false;
             self.ubuf = vec![vec![0.0; k]; self.p.len()];
             self.vbuf = vec![0.0; k];
+            self.diagbuf = vec![0.0; k];
+            self.scalebuf = vec![1.0; k];
             self.fbuf = vec![0.0; k];
             self.xbuf = vec![0.0; k];
         }
@@ -2331,74 +2371,403 @@ impl Kalman {
         any
     }
 
-    /// `b <- Phi_a b`, `P <- Phi_a P Phi_aᵀ` for a clock delta `d_clock`,
-    /// `Phi_a` the transition in the anchor's coordinates (the module doc):
-    /// the coefficient means shrink toward zero and the covariance with
-    /// them. A no-op (and skipped) under the default random walk.
-    fn transition<const FACTOR: bool>(&mut self, d_clock: f64) {
-        if !self.cfg.reverts() {
-            return;
-        }
-        if self.cfg.revert_half_life.len() == 1 {
-            // One half-life for every slot: one exponential, not `k`.
-            self.phi.fill(self.cfg.phi(0, d_clock));
+    /// Prior variance cap in current coordinates for covariance `pi` under the
+    /// discount form (`coef_half_life`), at the noise `noise` (NaN if none yet):
+    /// `p0 / w_bar` in noise units or nonlinear filters, `p0 * r / w_bar`
+    /// otherwise, and `inf` only before any noise estimate exists in the legacy
+    /// unstandardized absolute-covariance form.
+    pub(super) fn prior_cap(&self, pi: usize, noise: f64) -> f64 {
+        let w = self.scale_of(pi);
+        if self.units() || !self.cfg.obs.is_gaussian_identity() {
+            self.cfg.p0 / w
+        } else if let Some(r) = self.cfg.obs_var {
+            self.cfg.p0 * (r / w)
+        } else if noise > 0.0 && noise.is_finite() {
+            self.cfg.p0 * (noise / w)
+        } else if let Some(r) = self.basis[pi].noise() {
+            self.cfg.p0 * (r / w)
         } else {
-            for (i, ph) in self.phi.iter_mut().enumerate() {
-                *ph = self.cfg.phi(i, d_clock);
+            f64::INFINITY
+        }
+    }
+
+    /// Compute the per-slot discount scales (and optional intercept coupling
+    /// `g`) for `apply_discount_in` and `prior_quad`, sharing one rule.
+    #[allow(clippy::too_many_arguments)]
+    fn discount_factors<const FACTOR: bool>(
+        &self,
+        p: &[f64],
+        d_clock: f64,
+        cap: f64,
+        a: &[f64],
+        c: &[f64],
+        phi: &[f64],
+        diag: &mut [f64],
+        scale: &mut [f64],
+        g: &mut [f64],
+    ) -> DiscountPlan {
+        if d_clock == 0.0 {
+            return DiscountPlan::Noop;
+        }
+        let k = self.cfg.k_total();
+        let off = usize::from(self.cfg.fit_intercept);
+        let scalar_h = if self.cfg.half_life.is_empty() {
+            Some(f64::INFINITY)
+        } else if self.cfg.half_life.len() == 1 {
+            Some(self.cfg.half_life[0])
+        } else {
+            None
+        };
+        let scalar_f = scalar_h
+            .filter(|h| h.is_finite())
+            .map(|h| libm::exp2(d_clock / (2.0 * h)));
+        // O(k) fast path for dense covariance with scalar `coef_half_life`:
+        // avoids the O(k²) `eᵀ P e` diagonal read and all per-slot `exp2`/
+        // `div`/`sqrt` calls whenever every sized slot sits safely below `cap`.
+        if !FACTOR && let Some(h) = scalar_h {
+            if h.is_infinite() {
+                if !self.cfg.reverts() {
+                    return DiscountPlan::Noop;
+                }
+                if self.cfg.revert_half_life.len() == 1 {
+                    let any_sized = (0..k).any(|i| {
+                        let d_i = p[i * k + i];
+                        d_i > 0.0 && d_i.is_finite()
+                    });
+                    if any_sized && (!self.cfg.standardize || off == 0) {
+                        let s0 = phi[0];
+                        return if s0 == 1.0 {
+                            DiscountPlan::Noop
+                        } else {
+                            DiscountPlan::Uniform(s0)
+                        };
+                    }
+                }
+            } else if let Some(f) = scalar_f
+                && f.is_finite()
+            {
+                let f2 = f * f;
+                let fast_thresh = if !cap.is_finite() {
+                    f64::MAX
+                } else if f2.is_finite() && f2 > 0.0 {
+                    (cap / f2) * (1.0 - 1e-12)
+                } else {
+                    0.0
+                };
+                if fast_thresh > 0.0 {
+                    let open = self.cfg.fit_intercept && p[0] == 0.0;
+                    let stdz = self.cfg.standardize;
+                    let mut all_fast = true;
+                    let mut any_sized = false;
+                    let mut sum_p = 0.0;
+                    let mut sum_c2 = 0.0;
+                    for i in off..k {
+                        let pii = p[i * k + i];
+                        if pii == 0.0 {
+                            continue;
+                        }
+                        let d_i = if stdz { a[i] * a[i] * pii } else { pii };
+                        if d_i > 0.0 && d_i <= fast_thresh {
+                            any_sized = true;
+                            if stdz && off == 1 && !open {
+                                sum_p += pii;
+                                sum_c2 += c[i] * c[i];
+                            }
+                        } else {
+                            all_fast = false;
+                            break;
+                        }
+                    }
+                    if all_fast && off == 1 && !open {
+                        let p0 = p[0];
+                        if !stdz {
+                            if p0 > 0.0 && p0 <= fast_thresh {
+                                any_sized = true;
+                            } else if p0 != 0.0 {
+                                all_fast = false;
+                            }
+                        } else {
+                            // For PSD `P`, `eᵀ P e` lies in `[0.5 p0 - b, 2 p0 + 2 b]`
+                            // with `b = (Σ c_i²) (Σ P_ii)`, verifying `0 < diag[0] <= fast_thresh`
+                            // in O(k) without forming the O(k²) quadratic form.
+                            let b = sum_c2 * sum_p;
+                            if p0 > 0.0 && b < 0.5 * p0 && 2.0 * (p0 + b) <= fast_thresh {
+                                any_sized = true;
+                            } else {
+                                all_fast = false;
+                            }
+                        }
+                    }
+                    if all_fast {
+                        return if !any_sized || f == 1.0 {
+                            DiscountPlan::Noop
+                        } else {
+                            DiscountPlan::Uniform(f)
+                        };
+                    }
+                }
             }
         }
+        forms::current_diag_of::<FACTOR>(p, a, c, off, self.cfg.standardize, diag);
+        let open = self.cfg.fit_intercept && !forms::sized_in::<FACTOR>(p, k, 0);
+        if open {
+            diag[0] = 0.0;
+        }
+        let cap_cmp = if FACTOR { cap.sqrt() } else { cap };
+        let mut first_sized: Option<f64> = None;
+        let mut uniform = true;
+        for i in 0..k {
+            let d_i = diag[i];
+            if d_i <= 0.0 || d_i.is_nan() {
+                scale[i] = 1.0;
+                continue;
+            }
+            let h = self.cfg.half_life_of(i);
+            let s = if h.is_infinite() {
+                phi[i]
+            } else if (cap_cmp.is_finite() && d_i >= cap_cmp) || !d_i.is_finite() {
+                1.0
+            } else {
+                let f = scalar_f.unwrap_or_else(|| libm::exp2(d_clock / (2.0 * h)));
+                if cap_cmp.is_finite() {
+                    let f_ok = if FACTOR {
+                        f.is_finite() && d_i * f <= cap_cmp * (1.0 - 1e-12)
+                    } else {
+                        let f2 = f * f;
+                        f2.is_finite() && d_i * f2 <= cap * (1.0 - 1e-12)
+                    };
+                    if f_ok {
+                        f
+                    } else {
+                        let limit = if FACTOR {
+                            cap_cmp / d_i
+                        } else {
+                            let ratio = cap / d_i;
+                            if ratio.is_normal() {
+                                ratio.sqrt()
+                            } else {
+                                cap.sqrt() / d_i.sqrt()
+                            }
+                        };
+                        f.min(limit)
+                    }
+                } else {
+                    f
+                }
+            };
+            scale[i] = s;
+            match first_sized {
+                None => first_sized = Some(s),
+                Some(s0) => uniform &= s == s0,
+            }
+        }
+        let Some(s0) = first_sized else {
+            return DiscountPlan::Noop;
+        };
+        if uniform {
+            return if s0 == 1.0 {
+                DiscountPlan::Noop
+            } else {
+                DiscountPlan::Uniform(s0)
+            };
+        }
+        let coupled = if self.cfg.standardize && off == 1 && !open {
+            let mut any = false;
+            g[0] = 0.0;
+            for i in 1..k {
+                g[i] = if diag[i] > 0.0 && diag[i].is_finite() {
+                    c[i] * (scale[0] - scale[i])
+                } else {
+                    0.0
+                };
+                any |= g[i] != 0.0;
+            }
+            any
+        } else {
+            false
+        };
+        DiscountPlan::General { coupled }
+    }
+
+    /// Discount step on one covariance `p` (`FACTOR = false` dense, `true`
+    /// square-root factor `L = Cᵀ`) over clock step `d_clock`:
+    ///
+    /// - For a slot with finite `coef_half_life = h`, `s_i = min(2^(d / (2 h)),
+    ///   sqrt(cap / P_ii))` when `P_ii < cap`, and `1.0` when `P_ii >= cap` or
+    ///   unsized (`P_ii <= 0`).
+    /// - For a pinned slot (`coef_half_life = inf`), `s_i = phi_i = 2^(-d / r_i)`.
+    ///
+    /// Applied as a congruence `P <- S_a P S_aᵀ` in anchor coordinates so `P`
+    /// stays positive definite and exact over any split gap (hard rule 9). Uses
+    /// `libm::exp2` so linear and nonlinear filters share one portable path.
+    /// Returns `true` when the discount step was uniform (`Noop` or scalar
+    /// `Uniform`) so the smoother knows `P⁻ >= P_phi` holds automatically.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn apply_discount_in<const FACTOR: bool>(
+        &self,
+        p: &mut [f64],
+        d_clock: f64,
+        cap: f64,
+        a: &[f64],
+        c: &[f64],
+        phi: &[f64],
+        diag: &mut [f64],
+        scale: &mut [f64],
+        g: &mut [f64],
+        v: &mut [f64],
+    ) -> bool {
+        match self.discount_factors::<FACTOR>(p, d_clock, cap, a, c, phi, diag, scale, g) {
+            DiscountPlan::Noop => true,
+            DiscountPlan::Uniform(s0) => {
+                forms::scale_cov_uniform::<FACTOR>(p, s0);
+                true
+            }
+            DiscountPlan::General { coupled } => {
+                forms::transit_cov::<FACTOR>(p, scale, coupled.then_some(&g[..]), v);
+                false
+            }
+        }
+    }
+
+    /// Advance `b`, `P`, and any smoother across clock step `d_clock` before
+    /// predicting:
+    ///
+    /// - Reversion (`revert_half_life < inf`): `b <- Phi_a b` and smoother
+    ///   pending `A <- Phi_a A`.
+    /// - Explicit `q`: `P <- Phi_a P Phi_aᵀ + Q_a * ou_factor(r, d_clock)` on
+    ///   slots sized before the transition (respecting an open diffuse
+    ///   intercept).
+    /// - `coef_half_life` (discount form): `P <- S_a P S_aᵀ` capped at `p0`,
+    ///   taking `phi` on pinned slots (`h_i = inf`).
+    fn age_state<const FACTOR: bool>(&mut self, d_clock: f64) {
+        if d_clock == 0.0 {
+            return;
+        }
+        let k = self.cfg.k_total();
+        let reverts = self.cfg.reverts();
         let mut g = std::mem::take(&mut self.gbuf);
-        let coupled = self.coupling(&self.phi, &self.map_c, &self.live, &mut g);
-        for b in &mut self.beta {
-            transit(b, &self.phi, coupled.then_some(&g[..]));
-        }
-        for p in &mut self.p {
-            forms::transit_cov::<FACTOR>(p, &self.phi, coupled.then_some(&g[..]), &mut self.vbuf);
-        }
-        if let Some(s) = self.smoother.as_deref_mut() {
-            s.transit(&self.phi, coupled.then_some(&g[..]));
+        let coupled = if reverts {
+            if self.cfg.revert_half_life.len() == 1 {
+                self.phi.fill(self.cfg.phi(0, d_clock));
+            } else {
+                for (i, ph) in self.phi.iter_mut().enumerate() {
+                    *ph = self.cfg.phi(i, d_clock);
+                }
+            }
+            let coupled = self.coupling(&self.phi, &self.map_c, &self.live, &mut g);
+            let g_opt = coupled.then_some(&g[..]);
+            for b in &mut self.beta {
+                transit(b, &self.phi, g_opt);
+            }
+            if let Some(s) = self.smoother.as_deref_mut() {
+                s.transit(&self.phi, g_opt);
+            }
+            coupled
+        } else {
+            false
+        };
+        let n_p = self.p.len();
+        if self.cfg.q.is_some() {
+            let g_opt = coupled.then_some(&g[..]);
+            let mut sized_before = std::mem::take(&mut self.sized_buf);
+            sized_before.resize(k, false);
+            for pi in 0..n_p {
+                if self.is_unsized_as::<FACTOR>(pi) {
+                    continue;
+                }
+                let open = self.open::<FACTOR>(pi);
+                for (i, sb) in sized_before.iter_mut().enumerate() {
+                    *sb = self.sized::<FACTOR>(pi, i);
+                }
+                if reverts {
+                    forms::transit_cov::<FACTOR>(&mut self.p[pi], &self.phi, g_opt, &mut self.vbuf);
+                }
+                let sigma2 = self.readiness_noise(pi);
+                self.add_process_noise::<FACTOR>(pi, sigma2, d_clock, open, &sized_before);
+            }
+            self.sized_buf = sized_before;
+        } else {
+            let mut p_all = std::mem::take(&mut self.p);
+            let mut diag = std::mem::take(&mut self.diagbuf);
+            let mut scale = std::mem::take(&mut self.scalebuf);
+            let mut v = std::mem::take(&mut self.vbuf);
+            let nonunif_rev = reverts && self.cfg.revert_half_life.len() > 1;
+            for (pi, p_pi) in p_all.iter_mut().enumerate() {
+                if forms::unsized_of::<FACTOR>(p_pi, k) {
+                    continue;
+                }
+                let noise = self.readiness_noise(pi);
+                let cap = self.prior_cap(pi, noise);
+                let uniform = self.apply_discount_in::<FACTOR>(
+                    p_pi,
+                    d_clock,
+                    cap,
+                    &self.map_a,
+                    &self.map_c,
+                    &self.phi,
+                    &mut diag,
+                    &mut scale,
+                    &mut g,
+                    &mut v,
+                );
+                if (!uniform || nonunif_rev)
+                    && let Some(s) = self.smoother.as_deref_mut()
+                {
+                    s.mark_nonuniform(pi);
+                }
+            }
+            self.p = p_all;
+            self.diagbuf = diag;
+            self.scalebuf = scale;
+            self.vbuf = v;
         }
         self.gbuf = g;
     }
 
-    /// `Q D²` for the slots of covariance `pi` that are sized (a variance
-    /// above 0), `D²` read on a reverting slot as its bounded form
-    /// ([`KalmanCfg::gap_noise`]), defined in the current coordinates and
-    /// carried into the anchor's (the module doc): an arrowhead, O(k).
-    fn add_process_noise<const FACTOR: bool>(&mut self, pi: usize, sigma2: f64, d: f64) {
+    /// Explicit process noise `Q * ou_factor(r, d)` for the slots of covariance
+    /// `pi` that were sized before the transition (`sized_before`), defined in
+    /// the current coordinates and carried into the anchor's: an arrowhead,
+    /// O(k). Respects an `open` diffuse intercept.
+    fn add_process_noise<const FACTOR: bool>(
+        &mut self,
+        pi: usize,
+        sigma2: f64,
+        d: f64,
+        open: bool,
+        sized_before: &[bool],
+    ) {
         if d == 0.0 {
             return;
         }
         if FACTOR {
-            return self.factor_noise(pi, sigma2, d);
+            return self.factor_noise(pi, sigma2, d, open, Some(sized_before));
         }
         let k = self.cfg.k_total();
         let off = usize::from(self.cfg.fit_intercept);
         let mut q = std::mem::take(&mut self.qbuf);
         self.q_scaled_into(sigma2, pi, &mut q);
-        let open = self.open::<FACTOR>(pi);
         let gaps = self.gap_factors.of(&self.cfg, d);
         let p = &mut self.p[pi];
         let mut corner = 0.0;
         for i in 0..k {
             let qd = q[i] * gaps[i];
+            if qd == 0.0 || !sized_before[i] {
+                continue;
+            }
             if !self.cfg.standardize {
-                // The whole `P` is sized at once (the caller saw to it), but
-                // for a diffuse intercept, which its first row sizes.
                 if !(open && i < off) {
                     p[i * k + i] += qd;
                 }
                 continue;
             }
-            if p[i * k + i] == 0.0 || qd == 0.0 {
-                continue;
-            }
             if i < off {
-                p[i * k + i] += qd;
+                if !open {
+                    p[i * k + i] += qd;
+                }
                 continue;
             }
             let a = self.map_a[i];
-            if off == 1 {
+            if off == 1 && !open {
                 let v = self.map_c[i] / a;
                 corner += v * v * qd;
                 let o = -v * qd / a;
@@ -2413,64 +2782,11 @@ impl Kalman {
         self.qbuf = q;
     }
 
-    /// Covariance `pi` as it stands after the last row: `P`, and after rows
-    /// that observed nothing the noise of the clock since the last
-    /// observation, `Q D²` on the sized slots, carried into the anchor's
-    /// coordinates as the next observation will charge it (the module doc),
-    /// at the noise the state holds (`obs_var`, else the residual variance;
-    /// none before there is one). What `pred_var`, `se_coef` and the
-    /// summary's readiness read: a coefficient's uncertainty grows across a
-    /// gap in its target, as it did when the noise was charged per row.
+    /// Covariance `pi` as it stands after the last row. Because ageing is a
+    /// function of the clock step alone and runs on every row (observed or
+    /// null-target), `P` already carries the full ageing up to the last row.
     fn covariance_now(&self, pi: usize) -> std::borrow::Cow<'_, [f64]> {
-        let d = self.elapsed[pi];
-        let noise = if self.cfg.obs.is_gaussian_identity() {
-            self.readiness_noise(pi)
-        } else {
-            1.0
-        };
-        // `readiness_noise` is a positive number, or NaN for none.
-        if d == 0.0 || noise.is_nan() || self.is_unsized(pi) {
-            return self.cov(pi);
-        }
-        let k = self.cfg.k_total();
-        let off = usize::from(self.cfg.fit_intercept);
-        let mut q = vec![0.0; k];
-        self.q_scaled_into(noise, pi, &mut q);
-        let live: Vec<bool> = (0..k).map(|i| self.is_live(i)).collect();
-        let (mut a, mut c) = (vec![1.0; k], vec![0.0; k]);
-        self.map_into(&live, &mut a, &mut c);
-        // A diffuse intercept waiting for its first row takes no noise, as
-        // `add_process_noise` keeps it off (review 2026-11-23, KAL-5).
-        let open = if self.factor() {
-            self.open::<true>(pi)
-        } else {
-            self.open::<false>(pi)
-        };
-        let mut p = self.cov(pi).into_owned();
-        for i in 0..k {
-            let gn = if self.cfg.obs.is_linear() {
-                self.cfg.gap_noise(i, d)
-            } else {
-                nonlinear::gap_noise_portable(&self.cfg, i, d)
-            };
-            let qd = q[i] * gn;
-            if qd == 0.0 || (self.cfg.standardize && p[i * k + i] == 0.0) || (open && i < off) {
-                continue;
-            }
-            if !self.cfg.standardize || i < off {
-                p[i * k + i] += qd;
-                continue;
-            }
-            if off == 1 {
-                let v = c[i] / a[i];
-                p[0] += v * v * qd;
-                let o = -v * qd / a[i];
-                p[i] += o;
-                p[i * k] += o;
-            }
-            p[i * k + i] += qd / (a[i] * a[i]);
-        }
-        std::borrow::Cow::Owned(p)
+        self.cov(pi)
     }
 
     /// The prior `p0 R` of each slot of covariance `pi` that is unsized and
@@ -2631,13 +2947,9 @@ impl Kalman {
     }
 
     /// `z' P⁻ z` against covariance `pi` for the row `x`, `d_clock` after the
-    /// last row, at the noise `r` the process noise is derived from: `P`
-    /// carried through the transition and the process noise the
-    /// observation would add for the clock since the last one, `D + d`,
-    /// without moving it -- `wᵀ P w + (D + d)² Σ_i q_i z_i²` over the sized
-    /// slots, with `w = Phi_aᵀ z^a` and `z` the row in the current
-    /// coordinates, which is `step`'s `P <- Phi_a P Phi_aᵀ + Q_a D²` read
-    /// through `z^a`.
+    /// last row, at the noise `r`: `P` aged by `d_clock` under the filter's
+    /// transition law (discount congruence `S_a P S_aᵀ` capped at `p0`, or
+    /// `Phi_a P Phi_aᵀ + Q_a * ou_factor(r, d_clock)` under explicit `q`).
     fn prior_quad(&self, pi: usize, x: &[f64], d_clock: f64, r: f64, b: &mut KalBufs) -> f64 {
         let k = self.cfg.k_total();
         let p = self.cov(pi);
@@ -2653,9 +2965,66 @@ impl Kalman {
             g,
             zc,
             q,
+            diag,
+            scale,
             ..
         } = b;
         self.anchored_in(x, z, live, za);
+        if d_clock == 0.0 {
+            let mut quad = 0.0;
+            for i in 0..k {
+                let row = i * k;
+                let mut acc = 0.0;
+                for jj in 0..k {
+                    acc += p[row + jj] * za[jj];
+                }
+                quad += za[i] * acc;
+            }
+            return crate::solve::clamp_rounding(quad);
+        }
+        if self.cfg.q.is_none() {
+            phi.clear();
+            if self.cfg.reverts() {
+                phi.extend((0..k).map(|i| self.cfg.phi(i, d_clock)));
+            } else {
+                phi.resize(k, 1.0);
+            }
+            for v in [&mut *a, &mut *c, &mut *g, &mut *diag, &mut *scale] {
+                v.clear();
+                v.resize(k, 0.0);
+            }
+            a.fill(1.0);
+            if self.cfg.standardize {
+                self.map_into(live, a, c);
+            }
+            let cap = self.prior_cap(pi, r);
+            let plan = self.discount_factors::<false>(p, d_clock, cap, a, c, phi, diag, scale, g);
+            let (vec_w, mult): (&[f64], f64) = match plan {
+                DiscountPlan::Noop => (za, 1.0),
+                DiscountPlan::Uniform(s0) => (za, s0 * s0),
+                DiscountPlan::General { coupled } => {
+                    w.clear();
+                    w.extend((0..k).map(|i| {
+                        if coupled && i > 0 {
+                            g[i] * za[0] + scale[i] * za[i]
+                        } else {
+                            scale[i] * za[i]
+                        }
+                    }));
+                    (w, 1.0)
+                }
+            };
+            let mut quad = 0.0;
+            for i in 0..k {
+                let row = i * k;
+                let mut acc = 0.0;
+                for jj in 0..k {
+                    acc += p[row + jj] * vec_w[jj];
+                }
+                quad += vec_w[i] * acc;
+            }
+            return crate::solve::clamp_rounding(quad) * mult;
+        }
         let w: &[f64] = if self.cfg.reverts() {
             phi.clear();
             phi.extend((0..k).map(|i| self.cfg.phi(i, d_clock)));
@@ -2693,25 +3062,16 @@ impl Kalman {
         q.clear();
         q.resize(k, 0.0);
         self.q_scaled_into(r, pi, q);
-        let gap = self.elapsed[pi] + d_clock;
-        let dd = gap.powi(2);
-        let sized = |i: &usize| p[i * k + i] != 0.0;
-        let walking = |i: &usize| self.cfg.revert_of(*i).is_infinite();
-        let noise: f64 = (0..k)
-            .filter(sized)
-            .filter(walking)
-            .map(|i| q[i] * z[i] * z[i])
-            .sum();
-        // A reverting slot's noise is bounded in the gap (`gap_noise`), so
-        // it is summed apart; with none, the sum is the random walk's alone,
-        // to the bit.
-        let reverting: f64 = (0..k)
-            .filter(sized)
-            .filter(|i| !walking(i))
-            .map(|i| q[i] * self.cfg.gap_noise(i, gap) * z[i] * z[i])
-            .sum();
+        let off = usize::from(self.cfg.fit_intercept);
+        let open = self.units() && self.cfg.fit_intercept && !forms::sized_in::<false>(p, k, 0);
+        let mut noise = 0.0;
+        for i in 0..k {
+            if p[i * k + i] != 0.0 && !(open && i < off) {
+                noise += q[i] * self.cfg.ou_factor(i, d_clock) * z[i] * z[i];
+            }
+        }
         // A rounding below 0 is 0, as in `current_diagonal` (KAL-7).
-        crate::solve::clamp_rounding(quad) + dd * noise + reverting
+        crate::solve::clamp_rounding(quad) + noise
     }
 
     /// The row's error inflation, `sqrt(1 + z' P⁻ z w / R)` per target, for
@@ -2883,6 +3243,14 @@ impl Kalman {
             1.0
         }
     }
+}
+
+/// How [`Kalman::discount_factors`] instructs a covariance or quadratic form to
+/// apply the discount step.
+enum DiscountPlan {
+    Noop,
+    Uniform(f64),
+    General { coupled: bool },
 }
 
 /// `b <- Phi_a b` in place (the module doc): `b_i <- phi_i b_i`, and with
@@ -3104,6 +3472,9 @@ struct KalBufs {
     /// is sized, and the coefficients it carries one target at a time.
     after: Vec<Vec<f64>>,
     sized_after: Vec<bool>,
+    sized_before: Vec<bool>,
+    diag: Vec<f64>,
+    scale: Vec<f64>,
     v: Vec<f64>,
     beta: Vec<f64>,
 }
@@ -3240,12 +3611,49 @@ impl OnlineModel for Kalman {
                     q_h,
                     q_eff,
                     va,
+                    diag,
+                    scale,
+                    v: v_scratch,
                     ..
                 } = &mut *bufs;
                 self.anchored_in(x, z, live, za);
-                // Prior covariance P_a = Phi_a P Phi_a^T in anchored coords, and
-                // u_a = P_a * za.
-                let pa: &[f64] = if self.cfg.reverts() {
+                // Prior covariance P_a in anchored coords (already includes
+                // discount ageing when `q.is_none()`), and residual explicit
+                // `q_eff` diagonal in current coords (0 under discount form).
+                q_eff.clear();
+                q_eff.resize(k, 0.0);
+                let pa: &[f64] = if d_clock == 0.0 {
+                    p_raw
+                } else if self.cfg.q.is_none() {
+                    phi.clear();
+                    if self.cfg.reverts() {
+                        phi.extend((0..k).map(|i| self.cfg.phi(i, d_clock)));
+                    } else {
+                        phi.resize(k, 1.0);
+                    }
+                    for v in [
+                        &mut *a_m,
+                        &mut *c_m,
+                        &mut *g_m,
+                        &mut *diag,
+                        &mut *scale,
+                        &mut *v_scratch,
+                    ] {
+                        v.clear();
+                        v.resize(k, 0.0);
+                    }
+                    a_m.fill(1.0);
+                    if self.cfg.standardize {
+                        self.map_into(live, a_m, c_m);
+                    }
+                    out_p.clear();
+                    out_p.extend_from_slice(p_raw);
+                    let cap = self.prior_cap(pi, r);
+                    self.apply_discount_in::<false>(
+                        out_p, d_clock, cap, a_m, c_m, phi, diag, scale, g_m, v_scratch,
+                    );
+                    out_p
+                } else if self.cfg.reverts() {
                     phi.clear();
                     phi.extend((0..k).map(|i| self.cfg.phi(i, d_clock)));
                     for v in [&mut *a_m, &mut *c_m, &mut *g_m] {
@@ -3297,22 +3705,19 @@ impl OnlineModel for Kalman {
                     }
                     u_a[i] = acc;
                 }
-                // Process noise effective diagonal in current standardized coords.
+                // Explicit process noise effective diagonal in current standardized coords.
                 self.standardized_into(x, z_cur);
-                q_h.clear();
-                q_h.resize(k, 0.0);
-                self.q_scaled_into(r, pi, q_h);
-                let gap = self.elapsed[pi] + d_clock;
-                let dd = gap * gap;
-                q_eff.clear();
-                q_eff.resize(k, 0.0);
-                for i in 0..k {
-                    if p_raw[i * k + i] != 0.0 {
-                        q_eff[i] = if self.cfg.revert_of(i).is_infinite() {
-                            dd * q_h[i]
-                        } else {
-                            q_h[i] * self.cfg.gap_noise(i, gap)
-                        };
+                if self.cfg.q.is_some() && d_clock != 0.0 {
+                    q_h.clear();
+                    q_h.resize(k, 0.0);
+                    self.q_scaled_into(r, pi, q_h);
+                    let open = self.units()
+                        && self.cfg.fit_intercept
+                        && !forms::sized_in::<false>(p_raw, k, 0);
+                    for i in 0..k {
+                        if p_raw[i * k + i] != 0.0 && !(open && i < off) {
+                            q_eff[i] = q_h[i] * self.cfg.ou_factor(i, d_clock);
+                        }
                     }
                 }
                 // Map both anchored P_a and current Q_eff to original caller units.
@@ -3461,8 +3866,10 @@ impl OnlineModel for Kalman {
         }
         let m = self.cfg.n_targets;
         let k = self.cfg.k_total();
+        let off = usize::from(self.cfg.fit_intercept);
         let n_eff = self.stats.n_eff();
         let mut pred = vec![f64::NAN; m];
+        let mut withheld = crate::Reason::None;
         if n_eff >= self.cfg.min_weight {
             crate::scratch::lend(&KAL_BUFS, |bufs| {
                 let KalBufs {
@@ -3473,85 +3880,177 @@ impl OnlineModel for Kalman {
                     a,
                     c,
                     g,
+                    q,
+                    u_a: g_disc,
                     after,
                     sized_after,
+                    sized_before,
+                    diag,
+                    scale,
                     v,
                     beta,
                     ..
                 } = bufs;
                 self.anchored_in(x, z, live, zs);
-                // The same numbers `step` would emit: its transition moves `b`
-                // by `transit` before the dot product.
                 let reverts = self.cfg.reverts();
-                let coupled = if reverts {
+                let aged = d_clock != 0.0;
+                for w in [&mut *a, &mut *c, &mut *g] {
+                    w.clear();
+                    w.resize(k, 0.0);
+                }
+                a.fill(1.0);
+                if aged && self.cfg.standardize {
+                    self.map_into(live, a, c);
+                }
+                let coupled = if aged && reverts {
                     phi.clear();
                     phi.extend((0..k).map(|i| self.cfg.phi(i, d_clock)));
-                    for w in [&mut *a, &mut *c, &mut *g] {
-                        w.clear();
-                        w.resize(k, 0.0);
-                    }
-                    a.fill(1.0);
-                    self.map_into(live, a, c);
                     self.coupling(phi, c, live, g)
                 } else {
                     phi.clear();
-                    g.clear();
+                    phi.resize(k, 1.0);
                     false
                 };
-                // Whether each covariance is sized as the step will read it:
-                // after the transition, which across a long enough reversion gap
-                // takes every entry to 0 (review fable2, C6). Before it, `predict`
-                // gave `z·b` at a `b` shrunk to nothing where the step withheld.
-                if reverts {
-                    let g = coupled.then_some(&g[..]);
+                // Age each covariance across `d_clock` identically to `step_as`
+                // so `predict` agrees with `step` on sizing, horizons, and
+                // `withheld_reason`.
+                sized_after.clear();
+                if aged {
+                    let g_opt = coupled.then_some(&g[..]);
                     v.clear();
                     v.resize(k, 0.0);
+                    diag.clear();
+                    diag.resize(k, 0.0);
+                    scale.clear();
+                    scale.resize(k, 1.0);
+                    g_disc.clear();
+                    g_disc.resize(k, 0.0);
+                    q.clear();
+                    q.resize(k, 0.0);
+                    sized_before.clear();
+                    sized_before.resize(k, false);
                     after.resize_with(self.p.len(), Vec::new);
-                    for (p, src) in after.iter_mut().zip(&self.p) {
+                    let factor = self.factor();
+                    for (pi, (p, src)) in after.iter_mut().zip(&self.p).enumerate() {
                         p.clone_from(src);
-                        if self.factor() {
-                            forms::transit_cov::<true>(p, phi, g, v);
+                        let is_unsized = if factor {
+                            forms::unsized_of::<true>(p, k)
                         } else {
-                            forms::transit_cov::<false>(p, phi, g, v);
+                            forms::unsized_of::<false>(p, k)
+                        };
+                        if !is_unsized {
+                            let noise = self.readiness_noise(pi);
+                            if self.cfg.q.is_some() {
+                                let open = if factor {
+                                    self.open::<true>(pi)
+                                } else {
+                                    self.open::<false>(pi)
+                                };
+                                for (i, sb) in sized_before.iter_mut().enumerate() {
+                                    *sb = if factor {
+                                        forms::sized_in::<true>(p, k, i)
+                                    } else {
+                                        forms::sized_in::<false>(p, k, i)
+                                    };
+                                }
+                                if reverts {
+                                    if factor {
+                                        forms::transit_cov::<true>(p, phi, g_opt, v);
+                                    } else {
+                                        forms::transit_cov::<false>(p, phi, g_opt, v);
+                                    }
+                                }
+                                self.q_scaled_into(noise, pi, q);
+                                if factor {
+                                    for i in 0..k {
+                                        let qd = q[i] * self.cfg.ou_factor(i, d_clock);
+                                        if qd == 0.0 || !sized_before[i] || (open && i < off) {
+                                            continue;
+                                        }
+                                        v.fill(0.0);
+                                        let sv = qd.sqrt();
+                                        if !self.cfg.standardize || i < off {
+                                            v[i] = sv;
+                                        } else {
+                                            v[i] = sv / a[i];
+                                            if off == 1 && !open {
+                                                v[0] = -(c[i] / a[i]) * sv;
+                                            }
+                                        }
+                                        forms::factor_add(p, v);
+                                    }
+                                } else {
+                                    let mut corner = 0.0;
+                                    for i in 0..k {
+                                        let qd = q[i] * self.cfg.ou_factor(i, d_clock);
+                                        if qd == 0.0 || !sized_before[i] || (open && i < off) {
+                                            continue;
+                                        }
+                                        if !self.cfg.standardize || i < off {
+                                            p[i * k + i] += qd;
+                                            continue;
+                                        }
+                                        let ai = a[i];
+                                        if off == 1 && !open {
+                                            let w = c[i] / ai;
+                                            corner += w * w * qd;
+                                            let o = -w * qd / ai;
+                                            p[i] += o;
+                                            p[i * k] += o;
+                                        }
+                                        p[i * k + i] += qd / (ai * ai);
+                                    }
+                                    if corner != 0.0 {
+                                        p[0] += corner;
+                                    }
+                                }
+                            } else {
+                                let cap = self.prior_cap(pi, noise);
+                                if factor {
+                                    self.apply_discount_in::<true>(
+                                        p, d_clock, cap, a, c, phi, diag, scale, g_disc, v,
+                                    );
+                                } else {
+                                    self.apply_discount_in::<false>(
+                                        p, d_clock, cap, a, c, phi, diag, scale, g_disc, v,
+                                    );
+                                }
+                            }
                         }
-                    }
-                }
-                sized_after.clear();
-                if reverts {
-                    sized_after.extend(after.iter().map(|p| {
-                        if self.factor() {
+                        sized_after.push(if factor {
                             !forms::unsized_of::<true>(p, k)
                         } else {
                             !forms::unsized_of::<false>(p, k)
-                        }
-                    }));
+                        });
+                    }
                 }
                 let after = &after[..];
                 let sized_after = &sized_after[..];
                 let phi = &phi[..];
                 let zs = &zs[..];
-                // A prior slope not yet in the coordinates, as `step` reads it
-                // after the transition (review 584, M1-3).
                 let offset = |j: usize| {
                     if self.cfg.coef_prior.is_none() || !self.cfg.standardize {
                         return None;
                     }
                     let pi = if self.cfg.share_p { 0 } else { j };
-                    let p = if reverts { &after[pi] } else { &self.p[pi] };
+                    let p = if aged { &after[pi] } else { &self.p[pi] };
                     Some(if self.factor() {
                         self.prior_offset::<true>(j, p, x)
                     } else {
                         self.prior_offset::<false>(j, p, x)
                     })
                 };
+                let mut post_unsized = false;
+                let mut overflowed = false;
                 for (j, p) in pred.iter_mut().enumerate() {
-                    let sized = if reverts {
-                        self.wj[j] > 0.0 && sized_after[if self.cfg.share_p { 0 } else { j }]
+                    let pi = if self.cfg.share_p { 0 } else { j };
+                    let sized = if aged {
+                        self.wj[j] > 0.0 && sized_after[pi]
                     } else {
                         self.predicts(j)
                     };
                     if sized {
-                        let mut v: f64 = if reverts {
+                        let mut v: f64 = if aged && reverts {
                             beta.clear();
                             beta.extend_from_slice(&self.beta[j]);
                             transit(beta, phi, coupled.then_some(&g[..]));
@@ -3562,13 +4061,32 @@ impl OnlineModel for Kalman {
                         if let Some(o) = offset(j) {
                             v += o;
                         }
-                        *p = a_number_or_none(v);
+                        let val = a_number_or_none(v);
+                        if !val.is_finite() {
+                            overflowed = true;
+                        }
+                        *p = val;
+                    } else if self.wj[j] > 0.0 {
+                        post_unsized = true;
                     }
+                }
+                if post_unsized {
+                    withheld = crate::Reason::WarmRows;
+                } else if overflowed {
+                    withheld = crate::Reason::NotIdentified;
                 }
                 // The forecasts at the horizons, from the state `step` reads.
                 if !self.cfg.horizons.is_empty() {
                     let g = coupled.then_some(&g[..]);
-                    let ahead = self.ahead_of_the_read(&pred, x, zs, reverts, phi, g, d_clock);
+                    let ahead = self.ahead_of_the_read(
+                        &pred,
+                        x,
+                        zs,
+                        aged && reverts,
+                        phi,
+                        g,
+                        aged.then_some(after),
+                    );
                     pred.extend_from_slice(&ahead);
                 }
             });
@@ -3585,7 +4103,7 @@ impl OnlineModel for Kalman {
             pred,
             n_eff,
             extra,
-            withheld: crate::Reason::None,
+            withheld,
             target_n_eff: Vec::new(),
         }
     }
@@ -3724,12 +4242,6 @@ impl Kalman {
             self.zbuf.copy_from_slice(x);
         }
 
-        // The clock each covariance has gone without an observation: every
-        // row adds to it, and a row that observes the covariance's target
-        // charges it and clears it, below (the module doc, task 211).
-        for e in &mut self.elapsed {
-            *e += d_clock;
-        }
         // The clock since the moments last moved, this row's step in: what
         // the moments' floor below reads as the gap, the same number however
         // zero-weight rows split it (hard rule 9). A row that observes no
@@ -3737,6 +4249,9 @@ impl Kalman {
         // (review 2026-11-23, KAL-6).
         self.moments_gap += d_clock;
         let gap = self.moments_gap;
+        if d_clock > 0.0 && !self.observed_at_instant.is_empty() {
+            self.observed_at_instant.fill(false);
+        }
 
         // Which slots hold anything, and the map from the anchor to the
         // moments as they stand: formed after the last row that moved them,
@@ -3748,9 +4263,10 @@ impl Kalman {
             }
         }
 
-        // The clock has moved by `d_clock` since the last row: the state
-        // is propagated before it predicts (`predict` does the same).
-        self.transition::<FACTOR>(d_clock);
+        // The clock has moved by `d_clock` since the last row: `b` and `P`
+        // both age across `d_clock` before predicting (observed and null-target
+        // rows alike, matching `predict`).
+        self.age_state::<FACTOR>(d_clock);
 
         // The row in the anchor's coordinates, read against the moments
         // BEFORE this row's update.
@@ -3781,20 +4297,35 @@ impl Kalman {
         // back (`KalmanCfg::min_weight_holds_learning`).
         let n_eff = self.stats.n_eff();
         let ready = n_eff >= self.cfg.min_weight;
-        let pred = &mut out.pred;
-        pred.clear();
-        pred.resize(m, f64::NAN);
+        let mut post_unsized = false;
+        let mut overflowed = false;
+        out.pred.clear();
+        out.pred.resize(m, f64::NAN);
         if ready || !self.cfg.min_weight_holds_learning {
-            for (j, p) in pred.iter_mut().enumerate() {
+            for (j, p) in out.pred.iter_mut().enumerate() {
                 if self.predicts_as::<FACTOR>(j) {
-                    *p = a_number_or_none(self.zb[j]);
+                    let v = a_number_or_none(self.zb[j]);
+                    if !v.is_finite() {
+                        overflowed = true;
+                    }
+                    *p = v;
+                } else if self.wj[j] > 0.0 {
+                    post_unsized = true;
                 }
             }
         }
+        if ready {
+            if post_unsized {
+                out.withheld = crate::Reason::WarmRows;
+            } else if overflowed {
+                out.withheld = crate::Reason::NotIdentified;
+            }
+        }
         // The forecasts at the horizons, from the state as the prediction
-        // reads it: after the row's transition, before its noise and update.
+        // reads it: after the row's transition and ageing, before its update.
         // They ride after the predictions once the row is learned.
-        let ahead = self.ahead_of_the_step(pred);
+        let ahead = self.ahead_of_the_step(&out.pred);
+        let pred = &mut out.pred;
 
         // A null target, or a present one at weight zero -- an observation
         // of infinite variance, `σ²/0` -- is a prediction step and no
@@ -3873,13 +4404,10 @@ impl Kalman {
             }
         }
 
-        // ---- process noise and priors, per covariance ----
-        // Only on a row that observes the covariance's target (any target,
-        // under `share_p`): `Q D²` for the whole clock since the last such
-        // row, which a split of it into rows does not move (the module doc,
-        // task 211). The noise is defined in the current coordinates, the
-        // prior on a slot is set once its scale is usable, and an unsized
-        // slot takes no noise (CC4).
+        // ---- priors and tied-instant tracking, per covariance ----
+        // Process noise / discounting already ran in `age_state(d_clock)` on
+        // every row. Here, on rows that observe the covariance's target, we
+        // track tied instants for `wn` and size any newly-usable slots.
         let n_p = self.p.len();
         if self.same_instant.len() != n_p {
             self.same_instant = vec![false; n_p];
@@ -3893,9 +4421,12 @@ impl Kalman {
             if !informs {
                 continue;
             }
-            let gap = self.elapsed[pi];
-            self.elapsed[pi] = 0.0;
-            self.same_instant[pi] = gap == 0.0;
+            if !self.observed_at_instant.is_empty() {
+                self.same_instant[pi] = self.observed_at_instant[pi];
+                self.observed_at_instant[pi] = true;
+            } else {
+                self.same_instant[pi] = false;
+            }
             let sigma2 = self.noise[if self.cfg.share_p { 0 } else { pi }];
             // The prior's weight scale under `calibrated_noise`: the
             // stream's, or on the first row that observes the covariance's
@@ -3903,7 +4434,6 @@ impl Kalman {
             // estimate"); 1 otherwise.
             let w_bar = self.weight_scale(pi).unwrap_or(weight);
             if self.cfg.standardize {
-                self.add_process_noise::<FACTOR>(pi, sigma2, gap);
                 let seeded = if self.units() {
                     // `p0` in units of the noise on each slope whose scale
                     // is usable; the intercept stays diffuse for the update.
@@ -3916,19 +4446,17 @@ impl Kalman {
                 if seeded {
                     self.refresh_zb_for_cov(pi);
                 }
-            } else if self.units() && !(self.calibrated() && self.is_unsized_as::<FACTOR>(pi)) {
-                self.add_process_noise::<FACTOR>(pi, sigma2, gap);
             } else if self.units() {
-                // `p0` in units of the noise on each slope, at the weight
-                // scale, the intercept left diffuse for the update.
-                let from = usize::from(self.cfg.fit_intercept);
-                self.size_whole(pi, self.cfg.p0 / w_bar, from);
+                if self.is_unsized_as::<FACTOR>(pi) {
+                    // `p0` in units of the noise on each slope, at the weight
+                    // scale, the intercept left diffuse for the update.
+                    let from = usize::from(self.cfg.fit_intercept);
+                    self.size_whole(pi, self.cfg.p0 / w_bar, from);
+                }
             } else if self.is_unsized_as::<FACTOR>(pi) {
                 // The first row with a noise sizes the prior, to `p0` times
-                // that noise, before its gain, and adds no process noise.
+                // that noise, before its gain.
                 self.size_whole(pi, self.cfg.p0 * sigma2 / w_bar, 0);
-            } else {
-                self.add_process_noise::<FACTOR>(pi, sigma2, gap);
             }
         }
 

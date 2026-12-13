@@ -36,10 +36,11 @@ R = 0.25
 
 
 def _kalman(span: float | None = None, lag: int | None = None, **kw) -> dict:
+    q_val = R * (np.log(2.0) / HL) ** 2
     base = dict(
         targets=["y"],
         features=["x0", "x1"],
-        coef_half_life=HL,
+        q=[q_val] * 3,
         standardize=False,
         obs_var=R,
         half_life=100.0,
@@ -48,6 +49,8 @@ def _kalman(span: float | None = None, lag: int | None = None, **kw) -> dict:
         max_state_bytes=64 * 1024 * 1024,
     )
     base.update(kw)
+    if "coef_half_life" in kw:
+        base.pop("q", None)
     if "clock" in kw:
         base.setdefault("gap_cap", 1e9)
     if span is not None:
@@ -84,7 +87,7 @@ def _ks(x: np.ndarray, y: np.ndarray, t: np.ndarray) -> tuple[np.ndarray, np.nda
     ks["selection"] = np.eye(k)
     gaps = np.append(np.diff(t), 0.0)
     q = R * (np.log(2.0) / HL) ** 2
-    ks["state_cov"] = np.einsum("ij,t->ijt", np.eye(k), q * gaps**2)
+    ks["state_cov"] = np.einsum("ij,t->ijt", np.eye(k), q * gaps)
     init = Initialization(k)
     init.set(None, "known", constant=np.zeros(k), stationary_cov=R * np.eye(k))
     ks.initialization = init

@@ -148,34 +148,34 @@ fn a_form_given_and_given_back_leaves_the_covariance_as_it_was() {
     }
 }
 
-/// KAL-5: the noise a covariance has gone without, which the readouts add,
-/// stays off a diffuse intercept still waiting for its first row, in the
-/// plain form as in units of the noise: `add_process_noise` keeps it off
-/// there, and `covariance_now` added it.
+/// KAL-5: ageing across a gap stays off a diffuse intercept still waiting for
+/// its first row, under both the discount form and explicit `q`.
 #[test]
 fn a_diffuse_intercepts_readout_takes_no_noise_of_the_gap() {
-    let mut cfg = plain_cfg(0.5, 30.0);
-    cfg.noise_units = true;
-    cfg.obs_var = None;
-    let mut m = Kalman::new(cfg).unwrap();
-    for (x, y) in rows(10, 3) {
-        m.step(&x, &[Some(y)], 1.0, 1.0);
+    for q in [None, Some(vec![0.01, 0.01, 0.01])] {
+        let mut cfg = plain_cfg(0.5, 30.0);
+        cfg.noise_units = true;
+        cfg.obs_var = None;
+        cfg.q = q.clone();
+        let mut m = Kalman::new(cfg).unwrap();
+        for (x, y) in rows(10, 3) {
+            m.step(&x, &[Some(y)], 1.0, 1.0);
+        }
+        let k = m.cfg.k_total();
+        for i in 0..k {
+            m.p[0][i] = 0.0;
+            m.p[0][i * k] = 0.0;
+        }
+        let slope_before = m.p[0][k + 1];
+        assert!(m.open::<false>(0) && !m.readiness_noise(0).is_nan());
+        m.step(&[0.0, 0.0], &[None], 5.0, 0.0);
+        let now = m.covariance_now(0);
+        assert_eq!(now[0], 0.0, "q={q:?}: the open intercept took noise");
+        assert!(
+            now[k + 1] > slope_before,
+            "q={q:?}: the slopes take the gap's ageing"
+        );
     }
-    // The intercept as a first row finds it: its row and column 0, the
-    // clock since the last observation 5.
-    let k = m.cfg.k_total();
-    for i in 0..k {
-        m.p[0][i] = 0.0;
-        m.p[0][i * k] = 0.0;
-    }
-    m.elapsed[0] = 5.0;
-    assert!(m.open::<false>(0) && !m.readiness_noise(0).is_nan());
-    let now = m.covariance_now(0);
-    assert_eq!(now[0], 0.0, "the open intercept took noise");
-    assert!(
-        now[k + 1] > m.p[0][k + 1],
-        "the slopes take the gap's noise"
-    );
 }
 
 /// KAL-7: a coefficient's variance read in the current coordinates, `u_0 +
@@ -245,6 +245,7 @@ fn rows_with_no_target_leave_the_moments_floor_shut() {
     let lam = m.cfg.decay.factor(1.0);
     let mut s = 9u64;
     let (mut opened, mut past) = (0, 0);
+    let mut since_obs = 0.0f64;
     for i in 0..60 {
         let x = [lcg(&mut s), lcg(&mut s)];
         // Every row learns the features; the target is missing on rows 20
@@ -252,8 +253,9 @@ fn rows_with_no_target_leave_the_moments_floor_shut() {
         let y = (!(20..40).contains(&i)).then(|| 1.0 + x[0] + 0.1 * lcg(&mut s));
         let w = if i % 10 == 9 { 1000.0 } else { 1.0 };
         opened += usize::from(m.keeps_history(m.moments_gap() + 1.0));
-        past += usize::from(m.keeps_history(super::unobserved(&m.elapsed) + 1.0));
+        past += usize::from(m.keeps_history(since_obs + 1.0));
         m.step(&x, &[y], 1.0, w);
+        since_obs = if y.is_some() { 0.0 } else { since_obs + 1.0 };
         plain.update(&[1.0, x[0], x[1]], lam, w);
         assert_eq!(m.stats, plain, "row {i}");
     }
@@ -279,7 +281,8 @@ fn the_moments_gap_is_written_where_it_is_not_the_clock_since_a_target() {
         for i in 0..12 {
             let x = [lcg(&mut s), lcg(&mut s)];
             let y = (i < 8).then(|| 1.0 + x[0]);
-            m.step(&x, &[y], 1.5, 1.0);
+            let w = if i < 8 { 1.0 } else { 0.0 };
+            m.step(&x, &[y], 1.5, w);
             let named = rmp_serde::to_vec_named(&m).unwrap();
             let v = rmpv::decode::read_value(&mut named.as_slice()).unwrap();
             let gap = v
@@ -291,8 +294,7 @@ fn the_moments_gap_is_written_where_it_is_not_the_clock_since_a_target() {
             if i < 8 {
                 assert_eq!(gap, None, "{form:?}, row {i}");
             } else {
-                assert_eq!(gap, Some(0.0), "{form:?}, row {i}");
-                assert_eq!(super::unobserved(&m.elapsed), 1.5 * (i - 7) as f64);
+                assert_eq!(gap, Some(1.5 * (i - 7) as f64), "{form:?}, row {i}");
             }
             for bytes in [named.clone(), rmp_serde::to_vec(&m).unwrap()] {
                 let back: Kalman = rmp_serde::from_slice(&bytes).unwrap();
@@ -301,11 +303,13 @@ fn the_moments_gap_is_written_where_it_is_not_the_clock_since_a_target() {
                 assert_eq!(rmp_serde::to_vec_named(&back).unwrap(), named);
             }
         }
-        // Without the field: the clock since a target was observed.
+        // A legacy schema 61..73 payload with `elapsed` and no `moments_gap`
+        // seeds `moments_gap` from `elapsed`.
         let named = rmp_serde::to_vec_named(&m).unwrap();
         let mut v = rmpv::decode::read_value(&mut named.as_slice()).unwrap();
         if let rmpv::Value::Map(fields) = &mut v {
             fields.retain(|(k, _)| k.as_str() != Some("moments_gap"));
+            fields.push(("elapsed".into(), rmpv::Value::Array(vec![6.0.into()])));
         }
         let mut bytes = Vec::new();
         rmpv::encode::write_value(&mut bytes, &v).unwrap();

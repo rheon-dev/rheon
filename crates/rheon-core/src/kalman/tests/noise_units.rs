@@ -422,19 +422,20 @@ fn an_explicit_q_is_measured_against_the_noise() {
     for i in 0..3 {
         assert_eq!(held[i], q[i] / s2);
     }
-    // A row that observes nothing, a gap of 3: `P` as it stands carries it.
+    // A row that observes nothing, a gap of 3: `P` ages by `q * D / s2` directly.
+    let before = m.p[0].clone();
     m.step(&[0.1, 0.2], &[None], 3.0, 1.0);
     let now = m.covariance_now(0);
     for i in 1..3 {
-        let want = m.p[0][i * 4] + q[i] / s2 * 9.0;
+        let want = before[i * 4] + q[i] / s2 * 3.0;
         assert!((now[i * 4] - want).abs() <= 1e-12 * want, "{i}");
     }
 }
 
-/// Unstandardized every slot takes the process noise, but a diffuse
-/// intercept takes none before its first row: a first observed row after a
-/// gap of rows that observe nothing, which the noise is charged for, still
-/// takes the diffuse step whole.
+/// Unstandardized every slot takes the gap's ageing, but a diffuse intercept
+/// takes none before its first row: a first observed row after a gap of rows
+/// that observe nothing still takes the diffuse step whole (under the discount
+/// form slopes stay capped at `p0 = 1.0`).
 #[test]
 fn a_gap_before_the_first_observed_row_leaves_the_intercept_diffuse() {
     let mut cfg = unstandardized(true);
@@ -449,7 +450,7 @@ fn a_gap_before_the_first_observed_row_leaves_the_intercept_diffuse() {
     m.step(&x, &[Some(y)], 2.0, w);
     assert_eq!(m.beta[0][0], y, "the level, whole");
     let pz: Vec<f64> = (0..3).map(|i| m.p[0][i * 3]).collect();
-    // `P_00 = z' P z + 1 / w` over the slopes' prior and the gap's noise.
+    // `P_00 = z' P z + 1 / w` over the slopes' prior.
     let slopes = [m.p[0][4], m.p[0][8]];
     let want = slopes[0] * 0.49 + slopes[1] * 1.69 + 1.0 / w;
     assert!(
@@ -457,9 +458,10 @@ fn a_gap_before_the_first_observed_row_leaves_the_intercept_diffuse() {
         "{} against {want}",
         pz[0]
     );
-    assert!(
-        slopes[0] > 1.0,
-        "the slopes took the gap's noise: {slopes:?}"
+    assert_eq!(
+        slopes,
+        [1.0, 1.0],
+        "the slopes stay capped at p0 before any observation: {slopes:?}"
     );
 }
 
