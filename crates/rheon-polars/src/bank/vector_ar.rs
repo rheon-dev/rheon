@@ -76,7 +76,7 @@ impl Bank {
     /// - `Stability`: `root` (largest modulus first), `real`, `imag`,
     ///   `modulus`, `stable`;
     /// - `Mean`: `target`, `mean`;
-    /// - `Order`: `order` (0 to `lags`), `aic`, `bic`, `hqic`, `fpe`,
+    /// - `Order`: `order` (0 to `lags`), `aic`, `aicc`, `bic`, `hqic`, `fpe`,
     ///   `in_force`;
     /// - `Causality`: `statistic`, `p_value`, `df_num`, `df_denom` (null for
     ///   a χ² law), `order`.
@@ -271,7 +271,7 @@ fn fill(
             for (q, ics) in fit.info_criteria().iter().enumerate() {
                 rows.lead.push(lead.clone());
                 rows.push_int("order", q as i64);
-                for (name, v) in ["aic", "bic", "hqic", "fpe"].into_iter().zip(ics) {
+                for (name, v) in ["aic", "aicc", "bic", "hqic", "fpe"].into_iter().zip(ics) {
                     rows.push_num(name, *v);
                 }
                 rows.push_flag("in_force", q == fit.order);

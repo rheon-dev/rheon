@@ -2216,8 +2216,9 @@ pub enum ModelKind {
         /// 256 KB, at most the run's max_total_bytes.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         max_state_bytes: Option<u64>,
-        /// Choose the order, lags `1..=q`, by `"aic"` or `"bic"` after every
-        /// learned row, with Kish's effective count. Absent fits every lag.
+        /// Choose the order, lags `1..=q`, by `"aic"`, `"aicc"`, `"bic"` or
+        /// `"hqic"` after every learned row, with Kish's effective count. Absent
+        /// fits every lag.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         select: Option<String>,
         /// Clock units of history each target's fit sees, a hard cutoff,

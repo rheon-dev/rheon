@@ -1552,6 +1552,21 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Added
 
+- **`select="aicc"` on `ar` and `vector_ar`** (review 2026-12-11, TS-02; Fable
+  F4). Adds finite-sample corrected AIC for online lag-order selection under
+  Kish's effective sample size `n`, recommended alongside `"bic"` whenever a
+  finite `half_life` is set. `ar` applies Hurvich & Tsai (1989),
+  `n ln(RSS) + 2 K n / (n - K - 1)` with `K = regressors + intercept + 1`
+  counting the innovation variance, excluding any candidate with
+  `n - K - 1 <= 0` and matching `statsmodels.tools.eval_measures.aicc` at unit
+  weights. `vector_ar` applies Bedrick & Tsai (1994, eq. 2.5) on the same
+  per-observation scale as `aic`, `aic + 2 (f + k(k+1)/2) (m + k + 1) /
+  (n (n - m - k - 1))`, excluding candidates with `n - m - k - 1 <= 0`,
+  reducing identically to Hurvich–Tsai at `k = 1`, and exposing the `aicc`
+  column in `ModelBank.vector_ar(table="order")`. Existing `"aic"`, `"bic"`,
+  `"hqic"`, `"fpe"`, and `select=None` outputs and saved states are unchanged
+  to the bit (schema 74; zero Rule 5 exception).
+
 - **`glm`'s gate takes three settings** (PLAN 693). `max_se` is its limit on
   the standard error of the linear predictor at the row, on `eta`'s own
   scale (default 1, `inf` no limit; sarima's `max_se` bounds its

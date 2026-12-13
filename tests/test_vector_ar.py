@@ -22,6 +22,8 @@ import polars as pl
 import pytest
 from scipy import stats
 from statsmodels.regression.linear_model import WLS
+from statsmodels.tools.eval_measures import aic as sm_aic
+from statsmodels.tools.eval_measures import aicc as sm_aicc
 from statsmodels.tsa.api import VAR
 from statsmodels.tsa.stattools import grangercausalitytests
 from statsmodels.tsa.vector_ar.var_model import VARProcess
@@ -640,3 +642,203 @@ def test_the_noise_gate_withholds_an_interpolating_fit():
     # at ``n = 7``, so rows 4 to 8 are withheld and row 9 is not.
     assert reasons[4:9] == ["above_max_error_inflation"] * 5
     assert first == 9
+
+
+@pytest.mark.parametrize("fit_intercept", [True, False])
+@pytest.mark.parametrize("exog", [False, True])
+def test_select_aicc_matches_bedrick_tsai_and_univariate_ar(fit_intercept, exog):
+    """``vector_ar(select="aicc")`` and ``table="order"["aicc"]`` match
+    Bedrick & Tsai (1994) eq. (2.5) at unit weights and under decay, and at
+    ``k = 1`` reduce identically to univariate ``ar(select="aicc")`` and
+    ``statsmodels.tools.eval_measures.aicc``."""
+    k, pmax = 3, 4
+    for n_rows in (45, 300):
+        df = _var(n_rows, k, 2, 710 + n_rows, exog=exog)
+        kw: dict = dict(features=["x"]) if exog else {}
+        spec = rp.spec.vector_ar(
+            "v",
+            targets=_names(k),
+            lags=pmax,
+            select="aicc",
+            fit_intercept=fit_intercept,
+            half_life=INF,
+            **kw,
+        )
+        bank = rp.ModelBank([spec])
+        out = bank.fit_predict(df).unnest("v")
+        table = bank.vector_ar(table="order")
+        y = _ys(df, k)
+        x = df["x"].to_numpy()[:, None] if exog else None
+        n = float(n_rows - pmax)
+        e = int(exog)
+        bt_vals = []
+        per_obs_want = []
+        for q in range(pmax + 1):
+            m_reg = k * q + e + int(fit_intercept)
+            denom = n - m_reg - k - 1.0
+            if denom <= 0.0:
+                bt_vals.append(np.inf)
+                per_obs_want.append(np.nan)
+                continue
+            # Build exact OLS design on rows pmax..n_rows
+            cols = []
+            if fit_intercept:
+                cols.append(np.ones(int(n)))
+            if exog:
+                cols.append(x[pmax:, 0])
+            for lag in range(1, q + 1):
+                cols.append(y[pmax - lag : n_rows - lag])
+            design = np.column_stack(cols) if cols else np.empty((int(n), 0))
+            if design.shape[1] > 0:
+                beta, *_ = np.linalg.lstsq(design, y[pmax:], rcond=None)
+                resid = y[pmax:] - design @ beta
+            else:
+                resid = y[pmax:]
+            sigma = (resid.T @ resid) / n
+            ld = float(np.linalg.slogdet(sigma)[1])
+            free = k * m_reg
+            total = free + 0.5 * k * (k + 1)
+            # Bedrick & Tsai (1994) eq. (2.5) and compact identity
+            bt = n * (ld + k) + 2.0 * (n / denom) * total
+            bt_compact = n * ld + n * k * (n + m_reg) / denom
+            assert abs(bt - bt_compact) < 1e-10
+            bt_vals.append(bt)
+            per_obs_want.append(bt / n - k - k * (k + 1.0) / n)
+        got_aicc = table["aicc"].to_numpy()
+        for q in range(pmax + 1):
+            if np.isnan(per_obs_want[q]):
+                assert np.isnan(got_aicc[q]), (q, got_aicc[q])
+            else:
+                assert abs(got_aicc[q] - per_obs_want[q]) < 1e-11, (q, got_aicc[q], per_obs_want[q])
+        want_order = int(np.argmin(bt_vals))
+        assert table.filter("in_force")["order"][0] == want_order
+        # `order` in fit_predict is pre-target; predicting the next row reads the post-fit order.
+        probe = bank.predict(df.tail(1)).unnest("v")
+        assert probe["order"][0] == want_order
+        assert out["order"][-1] is not None
+
+    # k = 1 parity with univariate ar(select="aicc") and statsmodels eval_measures.aicc
+    for hl in (INF, 15.0):
+        df1 = _var(180, 1, 2, 720, exog=exog)
+        kw1: dict = dict(features=["x"]) if exog else {}
+        spec_var = rp.spec.vector_ar(
+            "v",
+            targets=["y0"],
+            lags=6,
+            select="aicc",
+            fit_intercept=fit_intercept,
+            half_life=hl,
+            max_rows_between_solves=1,
+            max_error_inflation=INF,
+            **kw1,
+        )
+        spec_ar = rp.spec.ar(
+            "a",
+            targets=["y0"],
+            lags=6,
+            select="aicc",
+            fit_intercept=fit_intercept,
+            half_life=hl,
+            max_error_inflation=INF,
+            **kw1,
+        )
+        b_var = rp.ModelBank([spec_var])
+        out_var = b_var.fit_predict(df1).unnest("v")
+        out_ar = rp.ModelBank([spec_ar]).fit_predict(df1).unnest("a")
+        # Final chosen order and coefficients agree
+        tbl = b_var.vector_ar(table="order")
+        var_order = int(tbl.filter("in_force")["order"][0])
+        c_var = np.asarray(out_var["coef"][-1].to_list())
+        c_ar = np.asarray(out_ar["coef"][-1].to_list())
+        i0 = int(fit_intercept)
+        nz = np.flatnonzero(c_ar[i0 : i0 + 6])
+        ar_order = int(nz[-1]) + 1 if nz.size else 0
+        assert var_order == ar_order, (hl, fit_intercept, exog, var_order, ar_order)
+        # Reorder vector_ar's [intercept?, exog, lags] to ar's [intercept?, lags, exog]
+        e1 = int(exog)
+        c_var_reordered = np.r_[c_var[:i0], c_var[i0 + e1 :], c_var[i0 : i0 + e1]]
+        np.testing.assert_allclose(c_var_reordered, c_ar, atol=1e-9, rtol=1e-9)
+        if hl == INF:
+            n_eff = float(df1.height - 6)
+            for q in range(7):
+                k_full = q + int(exog) + i0 + 1
+                expected_gap = (
+                    float(sm_aicc(0.0, n_eff, k_full)) - float(sm_aic(0.0, n_eff, k_full))
+                ) / n_eff
+                got_gap = float(tbl["aicc"][q] - tbl["aic"][q])
+                assert abs(got_gap - expected_gap) < 1e-12, (q, got_gap, expected_gap)
+
+
+def test_select_aicc_guard_excludes_ineligible_orders():
+    """Candidates with ``n - m_q - k - 1 <= 0`` are excluded from
+    ``vector_ar(select="aicc")`` and reported as null in ``table="order"``;
+    when no order is eligible, rows stay withheld as ``not_identified``."""
+    # k = 2, p = 5, half_life = 4.0 => steady-state Kish n ~ 12.06:
+    # m_q = 2*q + 1; n - (2*q + 1) - 2 - 1 = n - 2*q - 4 > 0 requires q <= 4 at n~12.06,
+    # and q = 5 (2*5 + 4 = 14 > 12.06) must NEVER be chosen.
+    df = _var(200, 2, 1, 731)
+    spec = rp.spec.vector_ar(
+        "v",
+        targets=_names(2),
+        lags=5,
+        select="aicc",
+        half_life=4.0,
+        max_rows_between_solves=1,
+        max_error_inflation=INF,
+    )
+    bank = rp.ModelBank([spec])
+    out = bank.fit_predict(df).unnest("v")
+    orders = [o for o in out["order"].to_list() if o is not None]
+    assert orders, "expected eligible orders to be selected"
+    assert all(o <= 4 for o in orders), f"ineligible order chosen: {max(orders)}"
+    tbl = bank.vector_ar(table="order")
+    assert tbl["aicc"][5] is None
+
+    # Very short half-life (h = 1.0 => Kish n ~ 3.0 < m_0 + k + 1 = 4):
+    # even order 0 is ineligible, so order is always null and withheld_reason is not_identified.
+    spec_tiny = rp.spec.vector_ar(
+        "v",
+        targets=_names(2),
+        lags=2,
+        select="aicc",
+        half_life=1.0,
+        max_rows_between_solves=1,
+        max_error_inflation=INF,
+    )
+    out_tiny = _out(spec_tiny, df)
+    assert out_tiny["order"].null_count() == df.height
+    assert out_tiny["pred_y0"].null_count() == df.height
+    assert "not_identified" in out_tiny["withheld_reason"].cast(pl.Utf8).to_list()
+
+
+def test_select_aicc_state_roundtrip_and_chunk_invariance():
+    """``vector_ar(select="aicc")`` continues identically across save/load and
+    across chunk boundaries."""
+    df = _var(240, 2, 2, 741, exog=True)
+    spec = rp.spec.vector_ar(
+        "v",
+        targets=_names(2),
+        features=["x"],
+        lags=4,
+        select="aicc",
+        half_life=25.0,
+        max_rows_between_solves=1,
+        coef_every=0,
+    )
+    one = rp.ModelBank([spec]).fit_predict(df).unnest("v")
+
+    b_chunk = rp.ModelBank([spec])
+    chunked = pl.concat(
+        [b_chunk.fit_predict(df.slice(i, 19)).unnest("v") for i in range(0, df.height, 19)]
+    )
+    assert one.equals(chunked)
+
+    cut = 120
+    b1 = rp.ModelBank([spec])
+    p1 = b1.fit_predict(df.head(cut)).unnest("v")
+    buf = io.BytesIO()
+    b1.save(buf)
+    buf.seek(0)
+    b2 = rp.ModelBank.load(buf)
+    p2 = b2.fit_predict(df.slice(cut)).unnest("v")
+    assert one.equals(pl.concat([p1, p2]))

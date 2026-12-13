@@ -18,6 +18,8 @@ import numpy as np
 import polars as pl
 import pytest
 from statsmodels.regression.linear_model import OLS, WLS
+from statsmodels.tools.eval_measures import aic as sm_aic
+from statsmodels.tools.eval_measures import aicc as sm_aicc
 from statsmodels.tsa.ar_model import AutoReg, ar_select_order
 from statsmodels.tsa.tsatools import lagmat
 
@@ -390,7 +392,7 @@ def test_select_passes_over_an_order_that_passes_through_every_row(ic):
             assert got == want, (ic, seed, n, got, free)
 
 
-@pytest.mark.parametrize("ic", ["aic", "bic", "hqic"])
+@pytest.mark.parametrize("ic", ["aic", "aicc", "bic", "hqic"])
 def test_select_under_decay_is_weighted_least_squares_per_order(ic):
     """Under decay and weights, the order is the argmin over WLS fits per
     order (statsmodels) of ``n ln RSS + penalty``, ``n`` Kish's count of the
@@ -412,8 +414,14 @@ def test_select_under_decay_is_weighted_least_squares_per_order(ic):
         for q in range(7):
             design = np.column_stack([np.ones(n - 6), lagged[:, :q]])
             rss = WLS(y[6:], design, weights=v).fit().ssr
-            pen = {"aic": 2.0, "bic": np.log(kish), "hqic": 2.0 * np.log(np.log(kish))}[ic]
-            crit.append(kish * np.log(rss) + pen * (q + 1))
+            if ic == "aicc":
+                k_full = q + 2
+                denom = kish - k_full - 1.0
+                val = kish * np.log(rss) + 2.0 * k_full * kish / denom if denom > 0 else np.inf
+            else:
+                pen = {"aic": 2.0, "bic": np.log(kish), "hqic": 2.0 * np.log(np.log(kish))}[ic]
+                val = kish * np.log(rss) + pen * (q + 1)
+            crit.append(val)
         assert got == int(np.argmin(crit)), (seed, got, crit)
 
 
@@ -580,3 +588,218 @@ def test_with_spacing_a_lag_is_slots_of_the_clock():
     reads_hole = ~np.all(np.isfinite(lags), axis=1)
     pred = out["pred_y"].to_numpy()
     assert np.all(np.isnan(pred[reads_hole[keep] & (hours[keep] > 30)]))
+
+
+@pytest.mark.parametrize("exog", [False, True])
+@pytest.mark.parametrize("fit_intercept", [True, False])
+def test_select_aicc_matches_statsmodels_eval_measures(exog, fit_intercept):
+    """At unit weights ``select="aicc"`` picks the argmin of
+    ``statsmodels.tools.eval_measures.aicc`` (Hurvich & Tsai 1989, counting the
+    mean parameters plus the innovation variance) across orders ``0..=p``, with
+    and without exogenous features and intercept, and matches ``AutoReg`` at
+    the chosen order."""
+    pmax = 6
+    trend = "c" if fit_intercept else "n"
+    smaller_than_aic = 0
+    for n_rows, seed_base, count in ((28, 700, 12), (250, 800, 6)):
+        for offset in range(count):
+            seed = seed_base + offset
+            phi = [(0.5,), (0.5, -0.3), (0.3, 0.2, -0.2)][seed % 3]
+            df = _series(n_rows, seed, phi=phi)
+            kw: dict = dict(features=["x"]) if exog else {}
+            spec_aicc = rp.spec.ar(
+                "a",
+                targets=["y"],
+                lags=pmax,
+                select="aicc",
+                fit_intercept=fit_intercept,
+                half_life=float("inf"),
+                **kw,
+            )
+            out_aicc = _out(spec_aicc, df)
+            y = df["y"].to_numpy()
+            x = df["x"].to_numpy()[:, None] if exog else None
+            vals = []
+            fits = []
+            for q in range(pmax + 1):
+                fit = AutoReg(y, lags=q, trend=trend, exog=x, hold_back=pmax).fit()
+                k_full = len(fit.params) + 1
+                val = float(sm_aicc(fit.llf, fit.nobs, k_full))
+                if np.isfinite(val):
+                    assert abs(fit.aicc - val) < 1e-11
+                    expected_gap = 2.0 * k_full * (k_full + 1.0) / (fit.nobs - k_full - 1.0)
+                    got_gap = val - float(sm_aic(fit.llf, fit.nobs, k_full))
+                    assert abs(got_gap - expected_gap) < 1e-11
+                vals.append(val)
+                fits.append(fit)
+            want = int(np.argmin(vals))
+            c = _last_coef(out_aicc)
+            i0 = int(fit_intercept)
+            nz = np.flatnonzero(c[i0 : i0 + pmax])
+            got = int(nz[-1]) + 1 if nz.size else 0
+            assert got == want, (seed, n_rows, got, want, vals)
+            if want or exog or fit_intercept:
+                ours = np.r_[c[: i0 + want], c[i0 + pmax :]]
+                assert _rel(ours, fits[want].params) < 1e-8
+            if n_rows == 28:
+                spec_aic = rp.spec.ar(
+                    "a",
+                    targets=["y"],
+                    lags=pmax,
+                    select="aic",
+                    fit_intercept=fit_intercept,
+                    half_life=float("inf"),
+                    **kw,
+                )
+                c_aic = _last_coef(_out(spec_aic, df))
+                nz_aic = np.flatnonzero(c_aic[i0 : i0 + pmax])
+                got_aic = int(nz_aic[-1]) + 1 if nz_aic.size else 0
+                if got < got_aic:
+                    smaller_than_aic += 1
+    assert smaller_than_aic >= 1, "AICc should penalize higher orders more than AIC on small n"
+
+
+def test_select_aicc_guard_excludes_ineligible_orders():
+    """Candidates with ``n - K - 1 <= 0`` (``K = regressors + intercept + 1``)
+    are never chosen by ``ar(select="aicc")``, both at small unit-weight sample
+    sizes and under short half-lives; when no order is eligible the row stays
+    withheld as ``not_identified``."""
+    p = 5
+    for seed in range(15):
+        y = np.random.default_rng(9100 + seed).standard_normal(18)
+        for n in range(p + 3, len(y) + 1):
+            spec = rp.spec.ar(
+                "a",
+                targets=["y"],
+                lags=p,
+                select="aicc",
+                half_life=float("inf"),
+                max_error_inflation=float("inf"),
+            )
+            out = _out(spec, pl.DataFrame({"y": y[:n]}))
+            rows = n - p
+            vals = {}
+            for q in range(p + 1):
+                k_full = q + 2
+                if rows - k_full - 1 > 0:
+                    fit = AutoReg(y[:n], lags=q, trend="c", hold_back=p).fit()
+                    vals[q] = float(sm_aicc(fit.llf, fit.nobs, k_full))
+            last_coef = out["coef"][-1]
+            if last_coef is None:
+                # System not yet definite or no eligible order.
+                continue
+            got = _chosen(out, p, 0)
+            assert rows - (got + 2) - 1 > 0, (seed, n, got)
+            if vals:
+                assert got == min(vals, key=vals.__getitem__), (seed, n, got, vals)
+
+    # Short half-life (h=2 => steady-state Kish n ~ 6.3): orders 4..6 have
+    # n - (q + 2) - 1 <= 0 and must never be chosen.
+    df = _series(200, 9201, phi=(0.4,))
+    spec_short = rp.spec.ar(
+        "a",
+        targets=["y"],
+        lags=6,
+        select="aicc",
+        half_life=2.0,
+        coef_every=0,
+        max_error_inflation=float("inf"),
+    )
+    out_short = _out(spec_short, df)
+    chosen_orders = []
+    for row in out_short["coef"].to_list():
+        if row is None:
+            continue
+        nz = np.flatnonzero(row[1:7])
+        q = int(nz[-1]) + 1 if nz.size else 0
+        chosen_orders.append(q)
+        assert q <= 3, f"ineligible order {q} chosen at half_life=2.0"
+    assert chosen_orders, "expected eligible orders 0..3 to be selected at half_life=2.0"
+
+    # Very short half-life (h=0.4 => Kish n < 2.2 < 3): even order 0 fails
+    # n - 2 - 1 > 0, so predictions stay withheld as not_identified.
+    spec_tiny = rp.spec.ar(
+        "a",
+        targets=["y"],
+        lags=2,
+        select="aicc",
+        half_life=0.4,
+        max_error_inflation=float("inf"),
+    )
+    out_tiny = _out(spec_tiny, df)
+    assert out_tiny["pred_y"].null_count() == df.height
+    reasons = out_tiny["withheld_reason"].cast(pl.Utf8).to_list()
+    assert "not_identified" in reasons
+
+
+def test_select_aicc_holdout_beats_aic_at_short_half_life():
+    """FABLE-B F4 holdout check on AR(1): excess one-step squared error over
+    the unit noise variance is strictly below AIC's at half-lives 10 and 20,
+    and within standard error of AIC's at half-life 200."""
+    pmax = 10
+    n_rows = 4000
+    seeds = range(1000, 1004)
+    results: dict[float, dict[str, list[float]]] = {}
+    for hl in (10.0, 20.0, 200.0):
+        burn = int(6 * hl) + 60
+        results[hl] = {"aic": [], "aicc": []}
+        for seed in seeds:
+            rng = np.random.default_rng(seed)
+            e = rng.standard_normal(n_rows + 200)
+            y = np.zeros(n_rows + 200)
+            for t in range(1, n_rows + 200):
+                y[t] = 0.5 * y[t - 1] + e[t]
+            df = pl.DataFrame({"y": y[200:]})
+            specs = [
+                rp.spec.ar(
+                    ic,
+                    targets=["y"],
+                    lags=pmax,
+                    select=ic,
+                    half_life=hl,
+                    max_error_inflation=float("inf"),
+                )
+                for ic in ("aic", "aicc")
+            ]
+            out = rp.ModelBank(specs).fit_predict(df)
+            for ic in ("aic", "aicc"):
+                resid = out[ic].struct.field("resid_y").slice(burn).to_numpy()
+                assert np.all(np.isfinite(resid)), (hl, seed, ic)
+                results[hl][ic].append(float(np.mean(resid**2) - 1.0))
+
+    for hl in (10.0, 20.0):
+        mean_aic = float(np.mean(results[hl]["aic"]))
+        mean_aicc = float(np.mean(results[hl]["aicc"]))
+        assert mean_aicc < mean_aic, (hl, mean_aicc, mean_aic)
+
+    diffs_200 = np.asarray(results[200.0]["aicc"]) - np.asarray(results[200.0]["aic"])
+    se_200 = float(np.std(diffs_200, ddof=1) / np.sqrt(len(diffs_200)))
+    mean_diff_200 = float(np.mean(diffs_200))
+    assert abs(mean_diff_200) <= max(2.0 * se_200, 0.003), (mean_diff_200, se_200)
+
+
+def test_select_aicc_state_roundtrip_and_chunk_invariance():
+    """``ar(select="aicc")`` continues identically across a mid-stream
+    save/load and across chunk boundaries."""
+    df = _series(300, 9301, phi=(0.5, -0.25))
+    spec = rp.spec.ar(
+        "a", targets=["y"], features=["x"], lags=5, select="aicc", half_life=25.0, coef_every=0
+    )
+    one = rp.ModelBank([spec]).fit_predict(df).unnest("a")
+
+    # Chunk invariance
+    bank_chunked = rp.ModelBank([spec])
+    parts = [bank_chunked.fit_predict(df.slice(i, 17)).unnest("a") for i in range(0, df.height, 17)]
+    chunked = pl.concat(parts)
+    assert one.equals(chunked)
+
+    # Mid-stream save/load
+    cut = 140
+    b1 = rp.ModelBank([spec])
+    p1 = b1.fit_predict(df.head(cut)).unnest("a")
+    buf = io.BytesIO()
+    b1.save(buf)
+    buf.seek(0)
+    b2 = rp.ModelBank.load(buf)
+    p2 = b2.fit_predict(df.slice(cut)).unnest("a")
+    assert one.equals(pl.concat([p1, p2]))

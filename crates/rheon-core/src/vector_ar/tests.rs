@@ -731,6 +731,7 @@ fn select_is_the_criterion_over_each_orders_least_squares() {
     let (k, pmax) = (3, 4);
     for ic in [
         VectorArSelect::Aic,
+        VectorArSelect::Aicc,
         VectorArSelect::Bic,
         VectorArSelect::Hqic,
         VectorArSelect::Fpe,
@@ -751,8 +752,15 @@ fn select_is_the_criterion_over_each_orders_least_squares() {
                 let ld = oracle::log_det(&flat);
                 let free = (q * k * k + k) as f64;
                 let mq = (k * q + 1) as f64;
+                let kf = k as f64;
                 match ic {
                     VectorArSelect::Aic => ld + 2.0 * free / n,
+                    VectorArSelect::Aicc => {
+                        let denom = n - mq - kf - 1.0;
+                        let total = free + 0.5 * kf * (kf + 1.0);
+                        let bt = n * (ld + kf) + 2.0 * (n / denom) * total;
+                        bt / n - kf - kf * (kf + 1.0) / n
+                    }
                     VectorArSelect::Bic => ld + n.ln() * free / n,
                     VectorArSelect::Hqic => ld + 2.0 * n.ln().ln() * free / n,
                     VectorArSelect::Fpe => ((n + mq) / (n - mq)).powi(k as i32) * ld.exp(),
@@ -767,9 +775,10 @@ fn select_is_the_criterion_over_each_orders_least_squares() {
         let ics = fit.info_criteria();
         let col = match ic {
             VectorArSelect::Aic => 0,
-            VectorArSelect::Bic => 1,
-            VectorArSelect::Hqic => 2,
-            VectorArSelect::Fpe => 3,
+            VectorArSelect::Aicc => 1,
+            VectorArSelect::Bic => 2,
+            VectorArSelect::Hqic => 3,
+            VectorArSelect::Fpe => 4,
         };
         for q in 0..=pmax {
             let (g, w) = (ics[q][col], vals[q]);
@@ -1299,5 +1308,131 @@ fn select_bound_gate_and_spread_deflator_use_chosen_order() {
         assert!((s - want).abs() < 1e-12, "spread {s} vs {want}");
         assert!(g > in_sample + 1e-4, "gate {g} vs in_sample {in_sample}");
         assert!(full - s > 1e-2, "spread {s} vs full {full}");
+    }
+}
+
+/// `VectorArSelect::Aicc` (Bedrick & Tsai 1994) excludes any order with
+/// `n - m - k - 1 <= 0` (even on an exact fit), matches univariate
+/// `Ar(select=Aicc)` when `k = 1`, and round-trips through schema-74 state
+/// byte-identically.
+#[test]
+fn select_aicc_excludes_ineligible_orders_matches_ar_and_roundtrips_state() {
+    // Exact boundary at k = 1, p = 1, intercept:
+    // m(q) = q + 1, k = 1 => denom = n - q - 3.
+    // At learned = 4: q = 0 has denom = 1 > 0, q = 1 has denom = 0 <= 0.
+    // Even on an exact noiseless AR(1) (where ln_det_sse is None), q = 1
+    // MUST be excluded at learned = 4 and eligible at learned = 5.
+    let mut exact = VectorAr::new(VectorArCfg {
+        select: Some(VectorArSelect::Aicc),
+        ..cfg(1, 1, 0, INF)
+    })
+    .unwrap();
+    let ys = [1.0, 1.5, 1.75, 1.875, 1.9375, 1.96875];
+    for &y in &ys[..5] {
+        exact.step(&[], &[Some(y)], 1.0, 1.0);
+    }
+    assert_eq!(exact.order(), Some(0));
+    let ics4 = exact.fit_now().unwrap().info_criteria();
+    assert!(ics4[0][1].is_finite());
+    assert!(
+        ics4[1][1].is_nan(),
+        "q=1 at n-m-k-1=0 must be NaN in info_criteria"
+    );
+    exact.step(&[], &[Some(ys[5])], 1.0, 1.0);
+    assert_eq!(exact.order(), Some(1));
+
+    // k = 2, p = 3, very short half-life (h = 1.0 => Kish n ~ 3.0 < m(0)+k+1 = 4):
+    // no order is eligible, so order() stays None and not_identified() is true.
+    let (_, y) = series(120, 91);
+    let mut tiny = VectorAr::new(VectorArCfg {
+        select: Some(VectorArSelect::Aicc),
+        ..cfg(2, 3, 0, Decay::Halflife(1.0))
+    })
+    .unwrap();
+    for t in 0..y.len() {
+        tiny.step(&[], &row(&y[t], 2), 1.0, 1.0);
+        assert_eq!(tiny.order(), None, "row {t}");
+    }
+    assert!(tiny.not_identified());
+
+    // k = 1 parity with univariate Ar(select = Aicc) under both INF and decay.
+    for decay in [INF, Decay::Halflife(15.0)] {
+        let mut var1 = VectorAr::new(VectorArCfg {
+            select: Some(VectorArSelect::Aicc),
+            ..cfg(1, 5, 0, decay)
+        })
+        .unwrap();
+        let mut ar1 = crate::Ar::new(crate::ArCfg {
+            n_targets: 1,
+            n_features: 0,
+            lags: (1..=5).collect(),
+            fit_intercept: true,
+            decay,
+            ridge: 0.0,
+            min_weight: 0.0,
+            max_state_bytes: None,
+            select: Some(crate::ArSelect::Aicc),
+            window: None,
+            window_every: None,
+            max_rows_between_snapshots: None,
+            spacing: None,
+        })
+        .unwrap();
+        for t in 0..y.len() {
+            let s_var = var1.step(&[], &[Some(y[t][0])], 1.0, 1.0);
+            let s_ar = ar1.step(&[], &[Some(y[t][0])], 1.0, 1.0);
+            if t >= 30 {
+                assert!(
+                    (s_var.pred[0] - s_ar.pred[0]).abs() < 1e-10,
+                    "decay={decay:?} row {t}: var={} vs ar={}",
+                    s_var.pred[0],
+                    s_ar.pred[0]
+                );
+            }
+        }
+        let cv = &var1.coefficients().unwrap()[0];
+        let ca = &ar1.coefficients().unwrap()[0];
+        for (a, b) in cv.iter().zip(ca) {
+            assert!((a - b).abs() < 1e-10, "decay={decay:?}: {cv:?} vs {ca:?}");
+        }
+    }
+
+    // Schema-74 msgpack state round-trip.
+    let (x, y) = series(180, 97);
+    let mut whole = VectorAr::new(VectorArCfg {
+        select: Some(VectorArSelect::Aicc),
+        ..cfg(2, 4, 1, Decay::Halflife(20.0))
+    })
+    .unwrap();
+    let mut split = whole.clone();
+    let cut = 80;
+    for t in 0..cut {
+        whole.step(&x[t..=t], &row(&y[t], 2), 1.0, 1.0);
+        split.step(&x[t..=t], &row(&y[t], 2), 1.0, 1.0);
+    }
+    let state = split.state();
+    assert_eq!(state.schema_version, crate::SCHEMA_VERSION);
+    let bytes = rmp_serde::to_vec_named(&state).unwrap();
+    let val = rmpv::decode::read_value(&mut bytes.as_slice()).unwrap();
+    let text = format!("{val:?}");
+    assert!(
+        text.contains("\"aicc\""),
+        "expected aicc tag in state: {text}"
+    );
+    let decoded: State = rmp_serde::from_slice(&bytes).unwrap();
+    let mut restored = VectorAr::restore(&decoded).unwrap();
+    let resaved = rmp_serde::to_vec_named(&restored.state()).unwrap();
+    assert_eq!(bytes, resaved);
+    for t in cut..y.len() {
+        let a = whole.step(&x[t..=t], &row(&y[t], 2), 1.0, 1.0);
+        let b = restored.step(&x[t..=t], &row(&y[t], 2), 1.0, 1.0);
+        for j in 0..2 {
+            assert_eq!(
+                a.pred[j].to_bits(),
+                b.pred[j].to_bits(),
+                "row {t} target {j}"
+            );
+        }
+        assert_eq!(whole.order(), restored.order(), "row {t}");
     }
 }

@@ -570,20 +570,22 @@ impl VectorArFit {
         solve_general(&a, &self.intercept, k)
     }
 
-    /// Every order's `[aic, bic, hqic, fpe]` in `0..=p`, on the same rows:
-    /// statsmodels' `select_order(p).ics`. NaN for an order the moments do
-    /// not identify or a value not defined.
-    pub fn info_criteria(&self) -> Vec<[f64; 4]> {
+    /// Every order's `[aic, aicc, bic, hqic, fpe]` in `0..=p`, on the same
+    /// rows: statsmodels' `select_order(p).ics` alongside Bedrick & Tsai's
+    /// finite-sample corrected AICc. NaN for an order the moments do not
+    /// identify or a value not defined.
+    pub fn info_criteria(&self) -> Vec<[f64; 5]> {
         let mut s = Scratch::default();
         let ics = [
             VectorArSelect::Aic,
+            VectorArSelect::Aicc,
             VectorArSelect::Bic,
             VectorArSelect::Hqic,
             VectorArSelect::Fpe,
         ];
         (0..=self.max_order)
             .map(|q| {
-                let mut row = [f64::NAN; 4];
+                let mut row = [f64::NAN; 5];
                 if q > self.top {
                     return row;
                 }

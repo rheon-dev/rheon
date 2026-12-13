@@ -17,7 +17,7 @@ Before you start, make sure you have:
 `vector_ar` regresses every target on the previous `lags` rows of all targets via exponentially weighted least squares, predicting each row before learning it. Because the model maintains the lag buffer internally, you do not build lag columns in Polars. Without decay, its coefficients match statsmodels' `VAR` on the same rows.
 
 1. **List every interacting series in `targets`.**
-2. **Set `lags` to the maximum order to consider and pass `select="bic"`** to pick the active order at each solve (other choices are `"aic"`, `"hqic"`, and `"fpe"`, with `"aic"` typically selecting more lags).
+2. **Set `lags` to the maximum order to consider and pass `select="aicc"` or `select="bic"`** to pick the active order at each solve (other choices are `"aic"`, `"hqic"`, and `"fpe"`). Prefer `"aicc"` (Bedrick–Tsai finite-sample corrected AIC) or `"bic"` whenever a finite `half_life` is set, since decay keeps the effective sample size bounded and uncorrected `"aic"` tends to overfit.
 3. **Choose `half_life`.** Use `float("inf")` for equal weights across the full stream, or a finite half-life in rows or clock units when cross-series relationships drift.
 4. **Benchmark `vector_ar` against `ar` in the same bank.** When one series genuinely drives another, `vector_ar` achieves lower squared error on the driven target.
 
@@ -137,7 +137,7 @@ Configure lag order, automatic order selection, online Granger causality tests, 
 |---|---|---|
 | `targets` (`vector_ar`) | required | Interacting target columns modeled jointly in the `VAR(p)` system (rows with any null target skip learning). |
 | `lags` (`vector_ar`) | required | Maximum lag order `p` held in the internal lag buffer; resets across session changes or gaps past `gap_cap`. |
-| `select` (`vector_ar`) | `None` (fixed `lags`) | Online order selection criterion (`"bic"`, `"aic"`, `"hqic"`, or `"fpe"`); requires `ridge=None` (`0.0`). |
+| `select` (`vector_ar`) | `None` (fixed `lags`) | Online order selection criterion (`"aicc"`, `"bic"`, `"aic"`, `"hqic"`, or `"fpe"`); prefer `"aicc"` (or `"bic"`) under a finite `half_life`; requires `ridge=None` (`0.0`). |
 | `causality` (`vector_ar`) | `None` | List of `{"caused": ..., "causing": ...}` dicts emitting `causality<i>_stat` and `causality<i>_p` (`causality_kind` defaults to `"f"`). |
 | `half_life` (`vector_ar`) | required (or `lam`) | Exponential decay in rows or clock units (`float("inf")` weights every row equally to match batch `VAR`). |
 | `table` (`bank.vector_ar`) | `"irf"` | Post-fit query table (`"irf"`, `"orth_irf"`, `"fevd"`, `"stability"`, `"mean"`, `"order"`, or `"causality"`) with horizon `steps` (default `10`). |

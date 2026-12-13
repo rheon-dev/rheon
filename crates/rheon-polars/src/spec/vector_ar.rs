@@ -29,8 +29,8 @@ pub struct VectorArSpec {
     /// The bytes a group's state may hold. Default 256 KB, at most the run's max_total_bytes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_state_bytes: Option<u64>,
-    /// Choose the order `q` in `0..=lags` by `"aic"`, `"bic"`, `"hqic"` or
-    /// `"fpe"` at every solve, with Kish's effective count.
+    /// Choose the order `q` in `0..=lags` by `"aic"`, `"aicc"`, `"bic"`,
+    /// `"hqic"` or `"fpe"` at every solve, with Kish's effective count.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub select: Option<String>,
     /// The Granger tests reported on every row.
@@ -69,13 +69,14 @@ fn select_of(word: Option<&str>) -> Result<Option<rheon_core::VectorArSelect>, S
     Ok(match word {
         None => None,
         Some("aic") => Some(S::Aic),
+        Some("aicc") => Some(S::Aicc),
         Some("bic") => Some(S::Bic),
         Some("hqic") => Some(S::Hqic),
         Some("fpe") => Some(S::Fpe),
         Some(other) => {
             return Err(format!(
-                "vector_ar: select must be \"aic\", \"bic\", \"hqic\" or \"fpe\", but it is \
-                 {other:?}. Use one of those words."
+                "vector_ar: select must be \"aic\", \"aicc\", \"bic\", \"hqic\" or \"fpe\", \
+                 but it is {other:?}. Use one of those words."
             ));
         }
     })

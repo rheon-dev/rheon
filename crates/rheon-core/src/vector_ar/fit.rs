@@ -35,6 +35,7 @@ pub(crate) const DEFINITE: f64 = 1e-10;
 #[serde(rename_all = "snake_case")]
 pub enum VectorArSelect {
     Aic,
+    Aicc,
     Bic,
     Hqic,
     Fpe,
@@ -331,23 +332,33 @@ fn ln_det_sse(f: &Factor, mom: &Moments, m: usize, s: &mut Scratch) -> Option<f6
 }
 
 /// The value of criterion `ic` at order `q`, statsmodels'
-/// `VARResults.info_criteria` on Kish's count `n`: with `ld = ln det
-/// Σ_mle(q)`, `f = qk² + k(e + 1)` free parameters (the intercept's `k`
-/// with one) and `m = kq + e + 1` per equation,
+/// `VARResults.info_criteria` on Kish's count `n` plus Bedrick & Tsai's
+/// (1994) finite-sample correction `aicc`: with `ld = ln det Σ_mle(q)`,
+/// `f = qk² + k(e + 1)` free mean parameters (the intercept's `k` with one),
+/// `m = kq + e + 1` per equation and `T = f + k(k + 1)/2` total parameters
+/// (mean plus covariance):
 ///
 /// ```text
 /// aic  = ld + 2 f / n
+/// aicc = ld + 2 f / n + 2 T (m + k + 1) / (n (n − m − k − 1))
 /// bic  = ld + ln(n) f / n
 /// hqic = ld + 2 ln(ln n) f / n
 /// fpe  = ((n + m) / (n − m))^k e^{ld}      compared as its logarithm
 /// ```
 ///
+/// `aicc` is Bedrick & Tsai's (1994, eq. 2.5) `n (ld + k) + 2 b T` with
+/// `b = n / (n − m − k − 1)` (equivalently `n ld + n k (n + m) / (n − m − k − 1)`)
+/// placed on the same per-observation scale as `aic` by subtracting the
+/// order-independent constant `n k + k(k + 1)` and dividing by `n`; at
+/// `k = 1` it reduces identically to Hurvich & Tsai's univariate AICc.
+///
 /// `−∞` where the order fits exactly, which is then the best; `None` where
 /// the value is not defined: at an order whose residual degrees of freedom
 /// are under `k` (the residuals' rank is at most `df`, so their `k × k`
 /// co-moment is singular on any data, and a Gaussian likelihood needs a
-/// residual covariance that can be positive definite), FPE past the
-/// residual degrees of freedom, HQIC at `n <= 1`.
+/// residual covariance that can be positive definite), AICc where
+/// `n − m − k − 1 <= 0`, FPE past the residual degrees of freedom, HQIC at
+/// `n <= 1`.
 pub(crate) fn criterion(
     ic: VectorArSelect,
     sh: &Shape,
@@ -367,6 +378,15 @@ pub(crate) fn criterion(
     if df.is_nan() || df < k {
         return None;
     }
+    // Check AICc's finite-sample denominator before `ln_det_sse`, so an
+    // ineligible order never wins via an exact fit's `-inf`.
+    if ic == VectorArSelect::Aicc {
+        let m = sh.params(q) as f64;
+        let denom = n - m - k - 1.0;
+        if denom.is_nan() || denom <= 0.0 {
+            return None;
+        }
+    }
     let free = (q * sh.k * sh.k + sh.k * (sh.e + usize::from(sh.intercept))) as f64;
     let ld = match ln_det_sse(f, mom, sh.m(q), s) {
         Some(ld) => ld,
@@ -374,6 +394,12 @@ pub(crate) fn criterion(
     };
     let v = match ic {
         VectorArSelect::Aic => ld + 2.0 * free / n,
+        VectorArSelect::Aicc => {
+            let m = sh.params(q) as f64;
+            let denom = n - m - k - 1.0;
+            let total = free + 0.5 * k * (k + 1.0);
+            ld + 2.0 * free / n + 2.0 * total * (m + k + 1.0) / (n * denom)
+        }
         VectorArSelect::Bic => ld + libm::log(n) * free / n,
         VectorArSelect::Hqic => {
             let lln = libm::log(libm::log(n));

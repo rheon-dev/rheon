@@ -656,7 +656,7 @@ fn select_is_the_weighted_least_squares_of_each_order() {
     let mut s = 9;
     let ws: Vec<f64> = (0..y.len()).map(|_| 0.5 + lcg(&mut s)).collect();
     for (decay, weighted) in [(f64::INFINITY, false), (300.0, true)] {
-        for ic in [ArSelect::Aic, ArSelect::Bic, ArSelect::Hqic] {
+        for ic in [ArSelect::Aic, ArSelect::Aicc, ArSelect::Bic, ArSelect::Hqic] {
             let mut m = Ar::new(ArCfg {
                 select: Some(ic),
                 ..cfg((1..=6).collect(), 1, Decay::Halflife(decay))
@@ -678,6 +678,10 @@ fn select_is_the_weighted_least_squares_of_each_order() {
             let kish = tail.iter().sum::<f64>().powi(2) / tail.iter().map(|a| a * a).sum::<f64>();
             let pen = |k: usize| match ic {
                 ArSelect::Aic => 2.0 * k as f64,
+                ArSelect::Aicc => {
+                    let kf = (k + 1) as f64;
+                    2.0 * kf * kish / (kish - kf - 1.0)
+                }
                 ArSelect::Bic => kish.ln() * k as f64,
                 ArSelect::Hqic => 2.0 * kish.ln().ln() * k as f64,
             };
@@ -713,7 +717,7 @@ fn select_is_the_weighted_least_squares_of_each_order() {
 fn under_a_window_select_reads_the_window_alone() {
     let (x, y) = series(1500, 61);
     let w = 100.0;
-    for ic in [ArSelect::Aic, ArSelect::Bic, ArSelect::Hqic] {
+    for ic in [ArSelect::Aic, ArSelect::Aicc, ArSelect::Bic, ArSelect::Hqic] {
         let mut m = Ar::new(ArCfg {
             select: Some(ic),
             window: Some(w),
@@ -733,6 +737,10 @@ fn under_a_window_select_reads_the_window_alone() {
             let kish = w;
             let pen = |k: usize| match ic {
                 ArSelect::Aic => 2.0 * k as f64,
+                ArSelect::Aicc => {
+                    let kf = (k + 1) as f64;
+                    2.0 * kf * kish / (kish - kf - 1.0)
+                }
                 ArSelect::Bic => kish.ln() * k as f64,
                 ArSelect::Hqic => 2.0 * kish.ln().ln() * k as f64,
             };
@@ -1225,6 +1233,10 @@ fn an_order_with_one_degree_of_freedom_left_is_a_candidate() {
             let kish = (n - 6) as f64;
             let pen = |k: usize| match ic {
                 ArSelect::Aic => 2.0 * k as f64,
+                ArSelect::Aicc => {
+                    let kf = (k + 1) as f64;
+                    2.0 * kf * kish / (kish - kf - 1.0)
+                }
                 ArSelect::Bic => kish.ln() * k as f64,
                 ArSelect::Hqic => 2.0 * kish.ln().ln() * k as f64,
             };
@@ -1306,5 +1318,114 @@ fn an_unidentified_fit_keeps_no_coefficients() {
             undefined > 0 && defined > 0,
             "{window:?} {decay:?}: {undefined} / {defined}"
         );
+    }
+}
+
+/// `ArSelect::Aicc` (Hurvich & Tsai 1989) excludes every candidate with
+/// `n - K - 1 <= 0` (`K = e + q + intercept + 1`) — including exact boundary
+/// `n - K - 1 == 0` while allowing `n - K - 1 == 1` — withholds cleanly as
+/// `not_identified` when no candidate is eligible, and round-trips through
+/// schema-74 msgpack state to the bit.
+#[test]
+fn select_aicc_excludes_ineligible_orders_and_roundtrips_state() {
+    // Unit-weight boundary check on white noise with p = 5, no exog, intercept:
+    // K = q + 2, so `n - K - 1 = learned - q - 3 > 0` requires `q <= learned - 4`.
+    for seed in 0..30u64 {
+        let mut s = seed + 101;
+        let mut m = Ar::new(ArCfg {
+            select: Some(ArSelect::Aicc),
+            ..cfg((1..=5).collect(), 0, Decay::Halflife(f64::INFINITY))
+        })
+        .unwrap();
+        for t in 0..25usize {
+            m.step(&[], &[Some(normal(&mut s))], 1.0, 1.0);
+            let learned = t.saturating_sub(4) as f64;
+            if let Some(q) = m.orders[0] {
+                let k_full = (q + 2) as f64;
+                assert!(
+                    learned - k_full - 1.0 > 0.0,
+                    "seed {seed} row {t}: order {q} chosen with learned={learned}, K={k_full}"
+                );
+            }
+        }
+    }
+
+    // Exact boundary: p = 1, no exog, intercept => q = 0 has K = 2 (eligible at
+    // learned = 4, denom = 1; ineligible at learned = 3, denom = 0); q = 1 has
+    // K = 3 (eligible at learned = 5, denom = 1; ineligible at learned = 4, denom = 0).
+    // Even with an exact linear fit `y_t = 0.5 * y_{t-1} + 1.0`, q = 1 must NOT
+    // be chosen at learned = 4 (denom = 0), and MUST be chosen at learned = 5 (denom = 1).
+    let mut exact = Ar::new(ArCfg {
+        select: Some(ArSelect::Aicc),
+        ..cfg(vec![1], 0, Decay::Halflife(f64::INFINITY))
+    })
+    .unwrap();
+    let ys = [1.0, 1.5, 1.75, 1.875, 1.9375, 1.96875];
+    // Feed 5 rows => learned = 4 (after lag 1): q=1 has denom = 4 - 3 - 1 = 0 -> excluded!
+    for &y in &ys[..5] {
+        exact.step(&[], &[Some(y)], 1.0, 1.0);
+    }
+    assert_eq!(
+        exact.orders[0],
+        Some(0),
+        "at learned=4, q=1 has n-K-1=0 and must be excluded even on an exact AR(1)"
+    );
+    // Feed 6th row => learned = 5: q=1 has denom = 5 - 3 - 1 = 1 > 0 -> exact fit wins!
+    exact.step(&[], &[Some(ys[5])], 1.0, 1.0);
+    assert_eq!(
+        exact.orders[0],
+        Some(1),
+        "at learned=5, q=1 has n-K-1=1 and must be eligible"
+    );
+
+    // Very short half-life (h = 0.4 => steady-state Kish n ~ 2.13 < 3):
+    // even q = 0 (K = 2) has n - K - 1 <= 0, so no order is ever eligible.
+    let (_x, y) = series(80, 77);
+    let mut tiny = Ar::new(ArCfg {
+        select: Some(ArSelect::Aicc),
+        ..cfg(vec![1, 2], 0, Decay::Halflife(0.4))
+    })
+    .unwrap();
+    for &yt in &y {
+        tiny.step(&[], &[Some(yt)], 1.0, 1.0);
+        assert_eq!(tiny.orders[0], None);
+    }
+    assert!(tiny.not_identified());
+
+    // Schema-74 msgpack state round-trip: tag is "aicc", continues to the bit,
+    // and re-saves byte-identically.
+    let (x, y) = series(200, 88);
+    let mut whole = Ar::new(ArCfg {
+        select: Some(ArSelect::Aicc),
+        ..cfg((1..=5).collect(), 1, Decay::Halflife(20.0))
+    })
+    .unwrap();
+    let mut split = whole.clone();
+    let cut = 90;
+    for t in 0..cut {
+        whole.step(&[x[t]], &[Some(y[t])], 1.0, 1.0);
+        split.step(&[x[t]], &[Some(y[t])], 1.0, 1.0);
+    }
+    let state = split.state();
+    assert_eq!(state.schema_version, crate::SCHEMA_VERSION);
+    let bytes = rmp_serde::to_vec_named(&state).unwrap();
+    let val = rmpv::decode::read_value(&mut bytes.as_slice()).unwrap();
+    let text = format!("{val:?}");
+    assert!(
+        text.contains("\"aicc\""),
+        "expected aicc tag in state: {text}"
+    );
+    let decoded: State = rmp_serde::from_slice(&bytes).unwrap();
+    let mut restored = Ar::restore(&decoded).unwrap();
+    let resaved = rmp_serde::to_vec_named(&restored.state()).unwrap();
+    assert_eq!(
+        bytes, resaved,
+        "restored ArSelect::Aicc state must re-save byte-identically"
+    );
+    for t in cut..y.len() {
+        let a = whole.step(&[x[t]], &[Some(y[t])], 1.0, 1.0);
+        let b = restored.step(&[x[t]], &[Some(y[t])], 1.0, 1.0);
+        assert_eq!(a.pred[0].to_bits(), b.pred[0].to_bits(), "row {t}");
+        assert_eq!(whole.orders, restored.orders, "row {t}");
     }
 }

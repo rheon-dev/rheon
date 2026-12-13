@@ -69,9 +69,10 @@
 //! [`Ar::state_bytes`] bounds it, and `max_state_bytes` caps that bound at
 //! construction.
 //!
-//! **Math library.** Order selection (`ArSelect::Bic`, `ArSelect::Hqic`) calls
-//! `libm::log` so a rounding comparison at a criterion tie chooses the same
-//! discrete lag order on every platform.
+//! **Math library.** Order selection (`ArSelect::Aic`, `ArSelect::Aicc`,
+//! `ArSelect::Bic`, `ArSelect::Hqic`) calls `libm::log` so a rounding
+//! comparison at a criterion tie chooses the same discrete lag order on
+//! every platform.
 
 use std::collections::VecDeque;
 
@@ -165,14 +166,17 @@ pub struct ArCfg {
 
 /// The criterion an [`Ar`] chooses its order by, with Kish's effective
 /// count `n = W² / Σ w²` of the target's learned rows, decayed: for
-/// `p` parameters and residual sum of squares `RSS` (on the weights),
-/// `n ln(RSS) + 2p` (AIC), `n ln(RSS) + p ln(n)` (BIC) or `n ln(RSS) + 2p
-/// ln(ln(n))` (HQIC), each less the constants every order shares. HQIC reads
-/// `n` above 1 only, where `ln(ln(n))` has a value.
+/// `k` mean parameters and residual sum of squares `RSS` (on the weights),
+/// `n ln(RSS) + 2k` (AIC), `n ln(RSS) + 2 K n / (n - K - 1)` with
+/// `K = k + 1` counting the variance parameter (AICc, Hurvich & Tsai 1989;
+/// candidates with `n - K - 1 <= 0` are excluded), `n ln(RSS) + k ln(n)`
+/// (BIC) or `n ln(RSS) + 2k ln(ln(n))` (HQIC), each less the constants every
+/// order shares. HQIC reads `n` above 1 only, where `ln(ln(n))` has a value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ArSelect {
     Aic,
+    Aicc,
     Bic,
     Hqic,
 }
@@ -587,20 +591,31 @@ impl Ar {
             if kish - k < 1.0 {
                 continue;
             }
-            let pen = match ic {
-                ArSelect::Aic => 2.0,
+            let penalty = match ic {
+                ArSelect::Aic => 2.0 * k,
+                // Hurvich & Tsai (1989): K = k + 1 counts the variance
+                // parameter alongside the k mean parameters. A candidate
+                // with `n - K - 1 <= 0` is not eligible.
+                ArSelect::Aicc => {
+                    let k_full = k + 1.0;
+                    let denom = kish - k_full - 1.0;
+                    if denom.is_nan() || denom <= 0.0 {
+                        continue;
+                    }
+                    2.0 * k_full * kish / denom
+                }
                 // `libm`'s logarithms, as the HQIC term's: the order chosen
                 // is state, and the platform's `ln` differs in its last bit
                 // between macOS and Windows, which would choose another
                 // order where two criteria are a bit apart.
-                ArSelect::Bic => libm::log(kish),
-                ArSelect::Hqic => 2.0 * libm::log(libm::log(kish)),
+                ArSelect::Bic => libm::log(kish) * k,
+                ArSelect::Hqic => 2.0 * libm::log(libm::log(kish)) * k,
             };
             // An order that fits exactly with a degree of freedom to spare,
             // its residual rounding at or below 0, is the best there is:
             // the first such wins.
             let value = if rss > 0.0 {
-                kish * libm::log(rss) + pen * k
+                kish * libm::log(rss) + penalty
             } else {
                 f64::NEG_INFINITY
             };
