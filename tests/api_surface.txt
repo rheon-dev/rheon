@@ -2661,7 +2661,7 @@
     loss(fcst: 'Any', real: 'Any', kind: 'str' = 'qlike', *, mu: 'Any' = None, n: 'int | None' = None) -> 'float'
     mp_density(lam: 'Any', n: 'int', m: 'int', sigma2: 'float' = 1.0) -> 'Any'
     mp_edge(n: 'int', m: 'int', sigma2: 'float' = 1.0) -> 'tuple[float, float]'
-    nearest(a: 'Any', w: 'Any' = None, *, tol: 'float' = 1e-08, max_iter: 'int' = 100) -> 'tuple[Any, float, int]'
+    nearest(a: 'Any', w: 'Any' = None, *, tol: 'float' = 1e-08, max_iter: 'int | None' = None) -> 'tuple[Any, float, int]'
     shrink(r: 'Any', target: 'str' = 'constant', alpha: 'float | None' = None, x: 'Any' = None) -> 'tuple[Any, float]'
     signal_share(z_blocks: 'Any', n_kish_blocks: 'Any') -> 'Any'
     spectral(r: 'Any', k: 'int') -> 'tuple[Any, Any]'

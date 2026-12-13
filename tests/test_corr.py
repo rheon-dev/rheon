@@ -219,6 +219,112 @@ def test_nearest_names_a_constant_feature_of_a_gram():
     assert x.shape == (2, 2)
 
 
+def _stressed_block(k: int, seed: int = 0) -> np.ndarray:
+    """A valid sample correlation matrix of rank ``max(k // 2, 20)`` with its
+    leading third stressed to 0.9, then unit-diagonalized and symmetrized:
+    indefinite and slow enough to exceed 100 iterations at ``k = 100``."""
+    rng = np.random.default_rng(seed)
+    x = rng.standard_normal((max(k // 2, 20), k))
+    r = np.corrcoef(x, rowvar=False)
+    b = max(k // 3, 2)
+    r[:b, :b] = 0.9
+    np.fill_diagonal(r, 1.0)
+    return 0.5 * (r + r.T)
+
+
+def test_nearest_scales_default_max_iter_and_warns_at_the_cap():
+    """Review 2026-12-11, CEN-03: ``max_iter=None`` resolves to ``max(100, 4*k)``
+    so wide matrices converge at default ``tol=1e-8`` instead of stopping
+    silently at 100 iterations, and hitting any cap emits ``RuntimeWarning``."""
+    import inspect
+    import warnings
+
+    from statsmodels.stats.correlation_tools import corr_nearest
+    from statsmodels.tools.sm_exceptions import IterationLimitWarning
+
+    # Small matrix (k = 10): converges well below 100 with no warning.
+    a10 = _stressed_block(10, seed=0)
+    with warnings.catch_warnings(record=True) as caught10:
+        warnings.simplefilter("always")
+        x10, _, it10 = corr.nearest(a10)
+    assert not [w for w in caught10 if issubclass(w.category, RuntimeWarning)]
+    assert it10 < 100
+    assert np.array_equal(np.diag(x10), np.ones(10))
+    assert np.linalg.eigvalsh(x10).min() >= -1e-8
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", IterationLimitWarning)
+        sm10 = corr_nearest(a10, threshold=1e-12, n_fact=10)
+    np.testing.assert_allclose(x10, sm10, rtol=0.0, atol=1e-6)
+
+    # Wide stressed block (k = 100): an explicit cap of 100 stops early and warns.
+    a100 = _stressed_block(100, seed=0)
+    with pytest.warns(
+        RuntimeWarning,
+        match=r"^rheon\.corr\.nearest: .*max_iter=100.*last relative change .*Raise max_iter",
+    ) as record:
+        x_cap, _, it_cap = corr.nearest(a100, max_iter=100)
+    assert it_cap == 100
+    assert np.linalg.eigvalsh(x_cap).min() < -1e-6
+    assert record[0].filename == __file__
+
+    # Under default max_iter=None (max(100, 4*100) = 400): converges cleanly
+    # with no warning and matches statsmodels' corr_nearest.
+    with warnings.catch_warnings(record=True) as caught100:
+        warnings.simplefilter("always")
+        x100, d100, it100 = corr.nearest(a100)
+    assert not [w for w in caught100 if issubclass(w.category, RuntimeWarning)]
+    assert 100 < it100 < 400
+    assert np.array_equal(np.diag(x100), np.ones(100))
+    # Higham's (4.1) test bounds ||Y - X_k||_inf < tol * ||Y||_inf, so by Weyl's
+    # inequality the smallest eigenvalue sits above -tol * ||Y||_inf.
+    inf_norm = float(np.abs(x100).sum(axis=1).max())
+    assert np.linalg.eigvalsh(x100).min() >= -1e-8 * inf_norm
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", IterationLimitWarning)
+        sm100 = corr_nearest(a100, threshold=1e-12, n_fact=5)
+    np.testing.assert_allclose(x100, sm100, rtol=0.0, atol=1e-6)
+
+    # Passing max_iter=None explicitly matches the omitted default.
+    assert inspect.signature(corr.nearest).parameters["max_iter"].default is None
+    x_none, d_none, it_none = corr.nearest(a100, max_iter=None)
+    assert np.array_equal(x_none, x100) and d_none == d100 and it_none == it100
+
+
+def test_nearest_warns_only_when_stopped_unconverged_not_on_exact_last_step():
+    """Higham's 4 x 4 converges on iteration 19 at ``tol=1e-8``: ``max_iter=19``
+    reaches ``tol`` on its last step with no warning, while ``max_iter=18``
+    stops short and warns."""
+    import warnings
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        _, _, it19 = corr.nearest(HIGHAM_4, tol=1e-8, max_iter=19)
+    assert it19 == 19
+    assert not [w for w in caught if issubclass(w.category, RuntimeWarning)]
+
+    with pytest.warns(RuntimeWarning, match=r"max_iter=18"):
+        _, _, it18 = corr.nearest(HIGHAM_4, tol=1e-8, max_iter=18)
+    assert it18 == 18
+
+
+def test_nearest_refuses_invalid_max_iter_and_accepts_numpy_int():
+    """``max_iter`` must be ``None`` or a whole number of at least 1: non-positive
+    integers raise ``ValueError``, booleans and non-integers raise
+    ``WrongTypeError`` (a ``TypeError``), and numpy integers are accepted."""
+    a = np.array([[1.2, 0.5], [0.5, 1.0]])
+    for bad_val in (0, -1, np.int64(0), np.int64(-5)):
+        with pytest.raises(ValueError, match=r"^rheon\.corr\.nearest: max_iter must be at least 1"):
+            corr.nearest(a, max_iter=bad_val)  # type: ignore[arg-type]
+    for bad_type in (True, False, 10.0, 1.5, "100"):
+        with pytest.raises(
+            rp.WrongTypeError, match=r"^rheon\.corr\.nearest: max_iter must be a whole number"
+        ):
+            corr.nearest(a, max_iter=bad_type)  # type: ignore[arg-type]
+    x_int, d_int, it_int = corr.nearest(HIGHAM_4, max_iter=50)
+    x_np, d_np, it_np = corr.nearest(HIGHAM_4, max_iter=np.int64(50))  # type: ignore[arg-type]
+    assert np.array_equal(x_np, x_int) and d_np == d_int and it_np == it_int
+
+
 # --- shrink --------------------------------------------------------------
 
 
