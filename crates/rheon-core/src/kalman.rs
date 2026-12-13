@@ -742,7 +742,7 @@ impl KalmanCfg {
             Some(k) => k,
             None => {
                 no.refuse(format!(
-                    "kalman: n_features ({}) with fit_intercept overflows the coefficient count.",
+                    "kalman: n_features ({}) with fit_intercept overflows the coefficient count. Give fewer features or turn fit_intercept off.",
                     self.n_features
                 ));
                 usize::MAX
