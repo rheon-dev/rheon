@@ -8,9 +8,11 @@ size cap. Public functions are re-exported from :mod:`rheon.polars.eval`.
 
 from __future__ import annotations
 
+import bisect
 import math
 import numbers
 import operator
+import warnings
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal, overload
@@ -20,6 +22,7 @@ import polars as pl
 from rheon import _rheon as _native
 from rheon._errors import RefusedValueError, WrongTypeError
 from rheon._renamed import renamed_keywords
+from rheon._warnings import RheonWarning, _user_stacklevel
 
 LossSpec = Literal["squared", "absolute", "pinball", "linex"] | Callable[[pl.Expr], pl.Expr]
 
@@ -49,10 +52,524 @@ def _check_gw_cap(who: str, max_state_bytes: object) -> int | None:
 
 
 _VALID_LOSSES = ("squared", "absolute", "pinball", "linex")
-_VALID_REFERENCES = ("normal", "t")
+_VALID_REFERENCES = ("fixed-b", "normal", "t")
+_VALID_CW_REFERENCES = ("fixed-b", "normal")
 _VALID_ALTERNATIVES = ("two-sided", "greater", "less")
 _VALID_MEAN_METHODS = ("cm_eb", "betting")
 _GROUP = {"by": "group"}
+
+# Kiefer-Vogelsang (2005) fixed-b Bartlett limit law quantiles for scalar t:
+#   T(b) = W(1) / sqrt(Q(b)),   W(1) ~ N(0, 1) independent of B(r) = W(r) - r W(1),
+#   Q(b) = (2 / b) * (int_0^1 B(r)^2 dr - int_0^{1-b} B(r) B(r + b) dr),
+# with bandwidth ratio b = (lags + 1) / n in (0, 1].
+#
+# Each entry t(b_i, z_j) is the exact quantile satisfying
+#   P(|T(b_i)| >= t(b_i, z_j)) = erfc(z_j / sqrt(2)),
+# computed via the Karhunen-Loeve eigendecomposition of Q(b) (K = 800 modes
+# plus exact trace remainder delta = (1 - b + b^2 / 3) - sum(lambda_m)) and
+# Imhof (1961) characteristic-function inversion of P(Z^2 - x^2 Q(b) >= 0)
+# (verified to <= 2.4e-5 between K = 600 and K = 1000, matching Abadir &
+# Paruolo (2002) / Kiefer & Vogelsang (2002b) b = 1 value 4.771 to 5 digits,
+# Kiefer & Vogelsang (2005, Econometric Theory 21:1130-1164) Table 1 cubic
+# response-surface curves across 90%/95%/97.5%/99%, and Brownian-bridge MC).
+_FIXED_B_B_GRID: tuple[float, ...] = (
+    0.0,
+    0.005,
+    0.01,
+    0.02,
+    0.04,
+    0.06,
+    0.08,
+    0.1,
+    0.125,
+    0.15,
+    0.175,
+    0.2,
+    0.25,
+    0.35,
+    0.5,
+    0.65,
+    0.8,
+    1.0,
+)
+_FIXED_B_Z_GRID: tuple[float, ...] = (
+    0.0,
+    0.25,
+    0.5,
+    0.75,
+    1.0,
+    1.25,
+    1.5,
+    1.75,
+    2.0,
+    2.25,
+    2.5,
+    2.75,
+    3.0,
+    3.25,
+    3.5,
+    3.75,
+    4.0,
+    4.5,
+    5.0,
+    5.5,
+    6.0,
+)
+_FIXED_B_QUANTILES: tuple[tuple[float, ...], ...] = (
+    (
+        0.0,
+        0.25,
+        0.5,
+        0.75,
+        1.0,
+        1.25,
+        1.5,
+        1.75,
+        2.0,
+        2.25,
+        2.5,
+        2.75,
+        3.0,
+        3.25,
+        3.5,
+        3.75,
+        4.0,
+        4.5,
+        5.0,
+        5.5,
+        6.0,
+    ),
+    (
+        0.0,
+        0.2508,
+        0.5018,
+        0.7529,
+        1.0042,
+        1.2558,
+        1.5078,
+        1.7603,
+        2.0134,
+        2.2671,
+        2.5214,
+        2.7766,
+        3.0327,
+        3.2896,
+        3.5476,
+        3.8068,
+        4.0671,
+        4.5915,
+        5.1217,
+        5.6583,
+        6.2018,
+    ),
+    (
+        0.0,
+        0.2517,
+        0.5036,
+        0.7557,
+        1.0084,
+        1.2617,
+        1.5157,
+        1.7707,
+        2.0269,
+        2.2843,
+        2.5431,
+        2.8035,
+        3.0657,
+        3.3297,
+        3.5959,
+        3.8642,
+        4.135,
+        4.6844,
+        5.2454,
+        5.8193,
+        6.4074,
+    ),
+    (
+        0.0,
+        0.2534,
+        0.5072,
+        0.7615,
+        1.0169,
+        1.2735,
+        1.5317,
+        1.7918,
+        2.0542,
+        2.3191,
+        2.5869,
+        2.858,
+        3.1326,
+        3.4111,
+        3.6938,
+        3.981,
+        4.2732,
+        4.8736,
+        5.4976,
+        6.148,
+        6.8276,
+    ),
+    (
+        0.0,
+        0.2569,
+        0.5144,
+        0.7733,
+        1.0341,
+        1.2975,
+        1.5641,
+        1.8347,
+        2.1099,
+        2.3903,
+        2.6767,
+        2.9697,
+        3.27,
+        3.5782,
+        3.8951,
+        4.2214,
+        4.5578,
+        5.2633,
+        6.0173,
+        6.825,
+        7.6914,
+    ),
+    (
+        0.0,
+        0.2604,
+        0.5218,
+        0.7853,
+        1.0516,
+        1.322,
+        1.5974,
+        1.8787,
+        2.1671,
+        2.4636,
+        2.7691,
+        3.0847,
+        3.4115,
+        3.7505,
+        4.1027,
+        4.4692,
+        4.8509,
+        5.6639,
+        6.5494,
+        7.5141,
+        8.5639,
+    ),
+    (
+        0.0,
+        0.264,
+        0.5294,
+        0.7974,
+        1.0696,
+        1.3471,
+        1.6314,
+        1.9238,
+        2.2258,
+        2.5387,
+        2.8638,
+        3.2027,
+        3.5567,
+        3.927,
+        4.3151,
+        4.7222,
+        5.1497,
+        6.07,
+        7.0846,
+        8.2006,
+        9.4234,
+    ),
+    (
+        0.0,
+        0.2677,
+        0.5371,
+        0.8099,
+        1.0878,
+        1.3726,
+        1.6661,
+        1.9699,
+        2.2857,
+        2.6154,
+        2.9607,
+        3.3232,
+        3.7046,
+        4.1067,
+        4.5308,
+        4.9786,
+        5.4514,
+        6.4768,
+        7.6155,
+        8.8737,
+        10.2555,
+    ),
+    (
+        0.0,
+        0.2723,
+        0.5468,
+        0.8257,
+        1.1111,
+        1.4053,
+        1.7104,
+        2.0287,
+        2.3623,
+        2.7134,
+        3.0841,
+        3.4765,
+        3.8926,
+        4.3342,
+        4.8031,
+        5.3008,
+        5.8288,
+        6.9801,
+        8.2643,
+        9.6859,
+        11.2469,
+    ),
+    (
+        0.0,
+        0.277,
+        0.5568,
+        0.8418,
+        1.1349,
+        1.4386,
+        1.7557,
+        2.0888,
+        2.4405,
+        2.8133,
+        3.2097,
+        3.6321,
+        4.0826,
+        4.5633,
+        5.0759,
+        5.622,
+        6.2028,
+        7.4725,
+        8.8906,
+        10.4597,
+        12.1804,
+    ),
+    (
+        0.0,
+        0.2819,
+        0.5669,
+        0.8582,
+        1.1591,
+        1.4726,
+        1.8019,
+        2.15,
+        2.52,
+        2.9147,
+        3.3368,
+        3.789,
+        4.2735,
+        4.7923,
+        5.3471,
+        5.9394,
+        6.5701,
+        7.9501,
+        9.4909,
+        11.1935,
+        13.0577,
+    ),
+    (
+        0.0,
+        0.2867,
+        0.5772,
+        0.875,
+        1.1838,
+        1.5072,
+        1.8489,
+        2.2122,
+        2.6006,
+        3.0172,
+        3.4649,
+        3.9464,
+        4.4641,
+        5.0197,
+        5.6149,
+        6.251,
+        6.9286,
+        8.411,
+        10.0641,
+        11.8883,
+        13.8828,
+    ),
+    (
+        0.0,
+        0.2968,
+        0.5983,
+        0.9093,
+        1.2343,
+        1.5781,
+        1.9448,
+        2.3389,
+        2.7641,
+        3.224,
+        3.7217,
+        4.2599,
+        4.8406,
+        5.4654,
+        6.1356,
+        6.8517,
+        7.6143,
+        9.2797,
+        11.132,
+        13.1706,
+        15.3948,
+    ),
+    (
+        0.0,
+        0.3177,
+        0.6423,
+        0.9807,
+        1.3393,
+        1.7245,
+        2.142,
+        2.5969,
+        3.0935,
+        3.6356,
+        4.2258,
+        4.8661,
+        5.558,
+        6.3022,
+        7.0992,
+        7.9491,
+        8.8521,
+        10.8174,
+        12.9951,
+        15.3858,
+        17.9901,
+    ),
+    (
+        0.0,
+        0.351,
+        0.712,
+        1.0929,
+        1.5027,
+        1.9495,
+        2.44,
+        2.9797,
+        3.5725,
+        4.2212,
+        4.9276,
+        5.6927,
+        6.5172,
+        7.4016,
+        8.3463,
+        9.3517,
+        10.4181,
+        12.735,
+        15.2994,
+        18.1132,
+        21.1778,
+    ),
+    (
+        0.0,
+        0.3859,
+        0.7845,
+        1.2079,
+        1.6667,
+        2.1701,
+        2.7252,
+        3.3373,
+        4.0101,
+        4.7458,
+        5.5461,
+        6.4118,
+        7.3439,
+        8.3429,
+        9.4095,
+        10.5442,
+        11.7475,
+        14.3617,
+        17.255,
+        20.4296,
+        23.8872,
+    ),
+    (
+        0.0,
+        0.422,
+        0.8587,
+        1.3236,
+        1.8286,
+        2.383,
+        2.9941,
+        3.667,
+        4.4055,
+        5.2123,
+        6.0894,
+        7.0382,
+        8.06,
+        9.1556,
+        10.3256,
+        11.5708,
+        12.8915,
+        15.7612,
+        18.9377,
+        22.4231,
+        26.2192,
+    ),
+    (
+        0.0,
+        0.4703,
+        0.9571,
+        1.4758,
+        2.0392,
+        2.6576,
+        3.3385,
+        4.0871,
+        4.9074,
+        5.802,
+        6.7733,
+        7.8228,
+        8.9519,
+        10.1617,
+        11.4532,
+        12.827,
+        14.2839,
+        17.4491,
+        20.9521,
+        24.7958,
+        28.9822,
+    ),
+)
+
+
+def fixed_b_two_sided_pvalue(abs_t: float, b: float) -> float:
+    """Two-sided p-value ``P(|T(b)| >= abs_t)`` under Kiefer and Vogelsang's
+    (2005) fixed-b Bartlett asymptotic law at bandwidth ratio ``b = (lags + 1) / n``."""
+    if math.isnan(abs_t) or math.isnan(b):
+        return math.nan
+    if abs_t <= 0.0:
+        return 1.0
+    if not math.isfinite(abs_t):
+        return 0.0
+    inv_sqrt2 = math.sqrt(0.5)
+    if b <= 0.0:
+        return math.erfc(abs_t * inv_sqrt2)
+    if b >= 1.0:
+        row: Sequence[float] = _FIXED_B_QUANTILES[-1]
+    else:
+        hi = bisect.bisect_left(_FIXED_B_B_GRID, b)
+        if _FIXED_B_B_GRID[hi] == b:
+            row = _FIXED_B_QUANTILES[hi]
+        else:
+            lo = hi - 1
+            w = (b - _FIXED_B_B_GRID[lo]) / (_FIXED_B_B_GRID[hi] - _FIXED_B_B_GRID[lo])
+            r0, r1 = _FIXED_B_QUANTILES[lo], _FIXED_B_QUANTILES[hi]
+            row = [a + w * (c - a) for a, c in zip(r0, r1, strict=True)]
+    if abs_t >= row[-1]:
+        # Laplace tail: log(1 / p) ~ c * |t|, so z_eq^2 grows linearly in |t|.
+        t0, t1 = row[-2], row[-1]
+        z0, z1 = _FIXED_B_Z_GRID[-2], _FIXED_B_Z_GRID[-1]
+        slope = (z1 * z1 - z0 * z0) / (t1 - t0)
+        z_eq = math.sqrt(z1 * z1 + slope * (abs_t - t1))
+        return math.erfc(z_eq * inv_sqrt2)
+    j = bisect.bisect_left(row, abs_t)
+    if j <= 0:
+        return 1.0
+    t0, t1 = row[j - 1], row[j]
+    z0, z1 = _FIXED_B_Z_GRID[j - 1], _FIXED_B_Z_GRID[j]
+    z_eq = z0 + ((abs_t - t0) / (t1 - t0)) * (z1 - z0)
+    return math.erfc(z_eq * inv_sqrt2)
 
 
 def _check_bool(who: str, param: str, val: object) -> bool:
@@ -232,19 +749,27 @@ def build_loss_diffs(
 def check_dm_options(
     who: str,
     *,
+    lags: int,
     harvey_correction: object,
     reference: object,
     alternative: object,
     half_life: float | None,
-) -> tuple[bool, Literal["normal", "t"], Literal["two-sided", "greater", "less"]]:
-    """Validate the extended Diebold-Mariano options."""
+) -> tuple[bool, Literal["fixed-b", "normal", "t"], Literal["two-sided", "greater", "less"]]:
+    """Validate and resolve Diebold-Mariano inference options."""
     hln_b = _check_bool(who, "harvey_correction", harvey_correction)
-    if not isinstance(reference, str) or reference not in _VALID_REFERENCES:
-        msg = (
-            f"{who}: reference must be one of {_VALID_REFERENCES}, but it is {reference!r}. "
-            "Use 'normal' or 't'."
-        )
-        raise ValueError(msg)
+    if reference is not None:
+        if not isinstance(reference, str):
+            msg = (
+                f"{who}: reference must be one of {_VALID_REFERENCES} or None, but it is "
+                f"{reference!r}. Pass 'fixed-b', 'normal', 't', or None."
+            )
+            raise WrongTypeError(msg)
+        if reference not in _VALID_REFERENCES:
+            msg = (
+                f"{who}: reference must be one of {_VALID_REFERENCES} or None, but it is "
+                f"{reference!r}. Pass 'fixed-b', 'normal', 't', or None."
+            )
+            raise ValueError(msg)
     if not isinstance(alternative, str) or alternative not in _VALID_ALTERNATIVES:
         msg = (
             f"{who}: alternative must be one of {_VALID_ALTERNATIVES}, but it is {alternative!r}. "
@@ -252,11 +777,11 @@ def check_dm_options(
         )
         raise ValueError(msg)
     if half_life is not None:
-        if reference != "normal":
+        if reference is not None and reference != "normal":
             msg = (
                 f"{who}: reference={reference!r} cannot be combined with half_life, because the "
-                "per-row form emits only the statistic without a p-value. Leave reference='normal' "
-                "beside half_life."
+                "per-row form emits only the statistic without a p-value. Leave reference unset "
+                "or set reference='normal' beside half_life."
             )
             raise ValueError(msg)
         if alternative != "two-sided":
@@ -266,7 +791,31 @@ def check_dm_options(
                 "alternative='two-sided' beside half_life."
             )
             raise ValueError(msg)
-    ref_lit: Literal["normal", "t"] = "normal" if reference == "normal" else "t"
+        return (hln_b, "normal", "two-sided")
+
+    if reference is None:
+        ref_lit: Literal["fixed-b", "normal", "t"] = "fixed-b" if lags > 0 else "normal"
+    elif reference == "fixed-b":
+        ref_lit = "fixed-b"
+    elif reference == "normal":
+        ref_lit = "normal"
+    else:
+        ref_lit = "t"
+
+    if hln_b and ref_lit == "fixed-b":
+        why = (
+            "the default reference at positive lags is 'fixed-b'"
+            if reference is None
+            else "reference='fixed-b'"
+        )
+        msg = (
+            f"{who}: harvey_correction=True cannot be combined with {why}, because fixed-b "
+            "already accounts for Bartlett finite-sample bias and stacking both double-corrects. "
+            "Set reference='t' or reference='normal' with harvey_correction=True, or leave "
+            "harvey_correction=False."
+        )
+        raise ValueError(msg)
+
     alt_lit: Literal["two-sided", "greater", "less"] = (
         "two-sided"
         if alternative == "two-sided"
@@ -275,12 +824,47 @@ def check_dm_options(
     return (hln_b, ref_lit, alt_lit)
 
 
+def check_cw_options(
+    who: str,
+    *,
+    lags: int,
+    reference: object,
+    half_life: float | None,
+) -> Literal["fixed-b", "normal"]:
+    """Validate and resolve Clark-West's ``reference`` option."""
+    if reference is not None:
+        if not isinstance(reference, str):
+            msg = (
+                f"{who}: reference must be one of {_VALID_CW_REFERENCES} or None, but it is "
+                f"{reference!r}. Pass 'fixed-b', 'normal', or None."
+            )
+            raise WrongTypeError(msg)
+        if reference not in _VALID_CW_REFERENCES:
+            msg = (
+                f"{who}: reference must be one of {_VALID_CW_REFERENCES} or None, but it is "
+                f"{reference!r}. Pass 'fixed-b', 'normal', or None."
+            )
+            raise ValueError(msg)
+    if half_life is not None:
+        if reference is not None and reference != "normal":
+            msg = (
+                f"{who}: reference={reference!r} cannot be combined with half_life, because the "
+                "per-row form emits only the statistic without a p-value. Leave reference unset "
+                "or set reference='normal' beside half_life."
+            )
+            raise ValueError(msg)
+        return "normal"
+    if reference is None:
+        return "fixed-b" if lags > 0 else "normal"
+    return "fixed-b" if reference == "fixed-b" else "normal"
+
+
 def apply_hln_and_pvalue(
     out: pl.DataFrame,
     *,
     lags: int,
     harvey_correction: bool,
-    reference: Literal["normal", "t"],
+    reference: Literal["fixed-b", "normal", "t"],
     alternative: Literal["two-sided", "greater", "less"],
 ) -> pl.DataFrame:
     """Apply optional Harvey-Leybourne-Newbold finite-sample scaling and
@@ -315,7 +899,16 @@ def apply_hln_and_pvalue(
                 continue
             z = z * math.sqrt(rad)
         adj_dms.append(z)
-        if reference == "t":
+        if reference == "fixed-b":
+            b = h / n
+            p2 = fixed_b_two_sided_pvalue(abs(z), b)
+            if alternative == "greater":
+                pval = 0.5 * p2 if z >= 0.0 else 1.0 - 0.5 * p2
+            elif alternative == "less":
+                pval = 0.5 * p2 if z <= 0.0 else 1.0 - 0.5 * p2
+            else:
+                pval = p2
+        elif reference == "t":
             if n <= 1.0:
                 pvals.append(None)
                 continue
@@ -341,15 +934,45 @@ def apply_hln_and_pvalue(
     )
 
 
-def hln_ew_factor_expr(w1: pl.Expr, w2: pl.Expr, lags: int) -> pl.Expr:
-    """Polars expression for the HLN multiplier, with ``n = w1² / w2`` and
-    horizon ``h = lags + 1``, null when the radicand is non-positive.
+def apply_cw_pvalue(
+    out: pl.DataFrame,
+    *,
+    lags: int,
+    reference: Literal["fixed-b", "normal"],
+) -> pl.DataFrame:
+    """Compute one-sided ``p_value`` for Clark-West under ``reference``."""
+    if reference == "normal":
+        # Exact prior path (0 ulp change at lags == 0 or reference="normal").
+        inv_sqrt2 = math.sqrt(0.5)
+        p = [
+            None if z is None or math.isnan(z) else 0.5 * math.erfc(z * inv_sqrt2)
+            for z in out["cw"].to_list()
+        ]
+        return out.with_columns(pl.Series("p_value", p, dtype=pl.Float64))
 
-    The caller passes ``w1 = Σ ω²`` and ``w2 = Σ ω⁴`` of the rows' weights
+    h = float(lags + 1)
+    pvals: list[float | None] = []
+    for n_val, z_val in zip(out["n"].to_list(), out["cw"].to_list(), strict=True):
+        if z_val is None or math.isnan(z_val) or n_val is None or n_val <= 0:
+            pvals.append(None)
+            continue
+        z = float(z_val)
+        p2 = fixed_b_two_sided_pvalue(abs(z), h / float(n_val))
+        pval = 0.5 * p2 if z >= 0.0 else 1.0 - 0.5 * p2
+        pvals.append(None if math.isnan(pval) else pval)
+    return out.with_columns(pl.Series("p_value", pvals, dtype=pl.Float64))
+
+
+def hln_ew_factor_expr(w2: pl.Expr, w4: pl.Expr, lags: int) -> pl.Expr:
+    """Polars expression for the HLN multiplier using Kish n of the squared
+    weights, ``W₂² / W₄``, and horizon ``h = lags + 1``, null when the
+    radicand is non-positive.
+
+    The caller passes ``w2 = Σ ω²`` and ``w4 = Σ ω⁴`` of the rows' weights
     ``ω``, so ``n`` is the Kish size of the *squared* weights, ``(Σ ω²)² /
     Σ ω⁴``, not the Kish size ``(Σ ω)² / Σ ω²`` of the weights. The two agree
     where every weight is 1."""
-    n = (w1 * w1) / w2
+    n = (w2 * w2) / w4
     h = float(lags + 1)
     rad = (n + 1.0 - 2.0 * h + h * (h - 1.0) / n) / n
     return pl.when(rad > 0.0).then(rad.sqrt())
@@ -515,7 +1138,7 @@ def giacomini_white(
     loss: LossSpec = "squared",
     quantile: float | None = None,
     linex_a: float | None = None,
-    lags: int = 0,
+    lags: int | None = None,
     instrument_lags: int = 1,
     horizon: int = 1,
     instruments: Sequence[str] | None = None,
@@ -539,7 +1162,7 @@ def giacomini_white(
     loss: LossSpec = "squared",
     quantile: float | None = None,
     linex_a: float | None = None,
-    lags: int = 0,
+    lags: int | None = None,
     instrument_lags: int = 1,
     horizon: int = 1,
     instruments: Sequence[str] | None = None,
@@ -563,7 +1186,7 @@ def giacomini_white(
     loss: LossSpec = "squared",
     quantile: float | None = None,
     linex_a: float | None = None,
-    lags: int = 0,
+    lags: int | None = None,
     instrument_lags: int = 1,
     horizon: int = 1,
     instruments: Sequence[str] | None = None,
@@ -587,7 +1210,7 @@ def giacomini_white(
     loss: LossSpec = "squared",
     quantile: float | None = None,
     linex_a: float | None = None,
-    lags: int = 0,
+    lags: int | None = None,
     instrument_lags: int = 1,
     horizon: int = 1,
     instruments: Sequence[str] | None = None,
@@ -606,7 +1229,9 @@ def giacomini_white(
     (a constant, ``instrument_lags`` lagged differentials, and any extra
     ``instruments`` columns) and computes the HAC Wald statistic
     ``n Z̄' Ω⁻¹ Z̄ ~ χ²(q)`` where ``Z_t = h_t d_t`` and ``q = 1 +
-    instrument_lags + len(instruments)``.
+    instrument_lags + len(instruments)``. The p-value is read against the
+    asymptotic ``χ²(q)`` (normal-limit) distribution rather than a fixed-b
+    law, so large bandwidth ratios ``(lags + 1) / n`` still over-reject.
 
     .. rubric:: Parameters
 
@@ -623,8 +1248,16 @@ def giacomini_white(
         residual Polars expression to a loss expression.
     ``lags``
         Newey-West Bartlett lag truncation order ``L >= 0`` of ``Ω``, the
-        variance's (0 by default). It widens the variance and does nothing
-        for the instruments' mean.
+        variance's, or ``None`` (the default), which uses ``0`` when
+        ``horizon=1`` and ``2 * horizon`` when ``horizon > 1``. Raising
+        ``lags`` reduces Bartlett truncation bias from overlapping errors at
+        the cost of noisier variance estimates and requiring at least
+        ``max(q + 1, 4) * (lags + 1)`` effective rows before reporting a
+        statistic (shorter groups return null). Passing an explicit ``lags``
+        below ``horizon - 1`` emits a :class:`~rheon.RheonWarning`, because
+        overlapping shocks then understate ``Ω`` and inflate false
+        rejections. It widens the variance and does nothing for the
+        instruments' mean.
     ``instrument_lags``
         Number of lagged loss differentials included in the instrument vector
         beside the constant (1 by default; 0 gives the unconditional test):
@@ -721,7 +1354,6 @@ def giacomini_white(
     keys = _eval._group_keys(group)
     pairs = _eval._paired_residuals(probe, a, b, targets, a_suffix, b_suffix, who)
     values = build_loss_diffs(who, pairs, loss, quantile, linex_a)
-    lags_i = _eval._lags(who, lags)
     inst_lags_i = _check_nonneg_int(who, "instrument_lags", instrument_lags)
     horizon_i = _check_nonneg_int(who, "horizon", horizon)
     if horizon_i < 1:
@@ -730,6 +1362,20 @@ def giacomini_white(
             "target looks ahead, 1 for a target of the row itself. Set horizon to 1 or more."
         )
         raise ValueError(msg)
+    if lags is None:
+        lags_i = 0 if horizon_i == 1 else 2 * horizon_i
+    else:
+        lags_i = _eval._lags(who, lags)
+        if lags_i < horizon_i - 1:
+            warnings.warn(
+                RheonWarning(
+                    f"{who}: lags={lags_i} is below {horizon_i - 1} for horizon={horizon_i}, "
+                    "so overlapping forecast errors understate the HAC variance and inflate "
+                    f"false rejections. Raise lags to at least {horizon_i - 1}, or leave lags "
+                    f"out to use {2 * horizon_i}."
+                ),
+                stacklevel=_user_stacklevel(),
+            )
     inst_cols = _validate_instruments(who, probe, instruments)
     q = 1 + inst_lags_i + len(inst_cols)
     cap = _check_gw_cap(who, max_state_bytes)
@@ -744,6 +1390,11 @@ def giacomini_white(
         )
         raise ValueError(msg)
 
+    def _make_runner(lam_val: float) -> _native.GwRunner:
+        if cap is None:
+            return _native.GwRunner(len(inst_cols), lags_i, inst_lags_i, horizon_i, lam_val)
+        return _native.GwRunner(len(inst_cols), lags_i, inst_lags_i, horizon_i, lam_val, cap)
+
     if half_life is not None:
         _eval._check_half_life(who, half_life)
         _eval._check_ew_gate_reachable("gw", half_life, min_samples, lags_i, q)
@@ -752,10 +1403,7 @@ def giacomini_white(
         gid_col = _eval._free({*probe.columns, name}, "gw_gid")
 
         def _new_runners() -> dict[str, _native.GwRunner]:
-            return {
-                t: _native.GwRunner(len(inst_cols), lags_i, inst_lags_i, horizon_i, lam, cap)
-                for t in values
-            }
+            return {t: _make_runner(lam) for t in values}
 
         if isinstance(df, pl.LazyFrame):
             schema = _gw_chunk_rows(
@@ -807,10 +1455,7 @@ def giacomini_white(
     needed = (
         set(keys) | set(inst_cols) | set().union(*(e.meta.root_names() for e in values.values()))
     )
-    runners_sum = {
-        t: _native.GwRunner(len(inst_cols), lags_i, inst_lags_i, horizon_i, 1.0, cap)
-        for t in values
-    }
+    runners_sum = {t: _make_runner(1.0) for t in values}
     taken = {*probe.columns, "target", "n", "df", "gw", "p_value"}
     gid_col_sum = _eval._free(taken, "gw_gid")
     registry_sum = _KeyRegistry(keys, gid_col_sum) if keys else None

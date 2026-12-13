@@ -262,9 +262,8 @@ def test_nearest_scales_default_max_iter_and_warns_at_the_cap():
         RuntimeWarning,
         match=r"^rheon\.corr\.nearest: .*max_iter=100.*last relative change .*Raise max_iter",
     ) as record:
-        x_cap, _, it_cap = corr.nearest(a100, max_iter=100)
+        x_cap, d_cap, it_cap = corr.nearest(a100, max_iter=100)
     assert it_cap == 100
-    assert np.linalg.eigvalsh(x_cap).min() < -1e-6
     assert record[0].filename == __file__
 
     # Under default max_iter=None (max(100, 4*100) = 400): converges cleanly
@@ -275,13 +274,16 @@ def test_nearest_scales_default_max_iter_and_warns_at_the_cap():
     assert not [w for w in caught100 if issubclass(w.category, RuntimeWarning)]
     assert 100 < it100 < 400
     assert np.array_equal(np.diag(x100), np.ones(100))
-    # Higham's (4.1) test bounds ||Y - X_k||_inf < tol * ||Y||_inf, so by Weyl's
-    # inequality the smallest eigenvalue sits above -tol * ||Y||_inf.
-    inf_norm = float(np.abs(x100).sum(axis=1).max())
-    assert np.linalg.eigvalsh(x100).min() >= -1e-8 * inf_norm
+    # PY-06 rescales the last PSD iterate X_k symmetrically to unit diagonal,
+    # so both x_cap and x100 are PSD up to float64 rounding, while x_cap has
+    # not yet reached the nearest correlation matrix (larger Frobenius error).
+    assert np.linalg.eigvalsh(x_cap).min() >= -1e-13
+    assert np.linalg.eigvalsh(x100).min() >= -1e-13
+    assert d_cap > d100
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", IterationLimitWarning)
         sm100 = corr_nearest(a100, threshold=1e-12, n_fact=5)
+    assert float(np.max(np.abs(x_cap - sm100))) > 1e-6
     np.testing.assert_allclose(x100, sm100, rtol=0.0, atol=1e-6)
 
     # Passing max_iter=None explicitly matches the omitted default.

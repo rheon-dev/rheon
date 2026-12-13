@@ -318,9 +318,9 @@ def nearest(
     ``(X, dist, iters)``: the repaired matrix, the weighted Frobenius
     distance ``||W^1/2 (A - X) W^1/2||_F``, and the iterations taken. For a
     Gram, ``X`` has one row and one column for each of the Gram's columns
-    other than the intercept, in their order. ``X`` has an exactly unit diagonal
-    and is positive semidefinite to ``tol``: its smallest eigenvalue can be
-    a small negative number of that order (Notes).
+    other than the intercept, in their order. ``X`` is symmetric, positive
+    semidefinite, and has an exact unit diagonal; when ``a`` had to be
+    repaired, ``X`` is singular by construction (Notes).
 
     .. rubric:: Raises
 
@@ -374,17 +374,17 @@ def nearest(
     iteration on Higham's 3 x 3 example and 2.7 on his 4 x 4, from
     ``tol=1e-4`` to ``1e-10``.
 
-    **The result is positive semidefinite only to** ``tol``. The iteration
-    converges to the boundary of the cone, so the smallest eigenvalue can
-    be a small negative number of the order of ``tol``: on 8 x 8 matrices at
-    ``tol=1e-10`` it was between -2e-11 and -3e-10, and a Cholesky
-    factorization of the result failed on every one of 50. A smaller ``tol``
-    shrinks the number but leaves it negative. Clipping the eigenvalues of the
-    result at 0 and rescaling it by its diagonal, ``D^-1/2 V (L)_+ V' D^-1/2``
-    for ``V L V' = Y`` and ``D`` the diagonal of ``V (L)_+ V'``, gives a unit
-    diagonal and a smallest eigenvalue of rounding's size (no lower than -6e-16
-    on those 50), and a ridge of 1e-12 on that makes it factor, as a
-    semidefinite matrix on the cone's boundary is singular.
+    **The returned matrix is positive semidefinite and singular by
+    construction whenever** ``a`` **is not already positive semidefinite.**
+    After the loop stops, the last positive semidefinite iterate ``X_k`` is
+    rescaled symmetrically to unit diagonal, ``Z = D^-1/2 X_k D^-1/2`` with
+    ``D = diag(X_k)`` (replacing any zero diagonal row and column with a unit
+    basis vector). Congruence preserves positive semidefiniteness, so ``Z``
+    has an exact unit diagonal and eigenvalues ``>= 0`` up to float64
+    rounding, within ``O(tol)`` of ``Y_k`` in distance. Because ``X_k`` sits
+    on the boundary of the positive semidefinite cone, ``Z`` has at least one
+    zero eigenvalue on any repaired input: add small diagonal jitter (for
+    example ``1e-12 * I``) before calling Cholesky, or use :func:`shrink`.
     """
     np = _np()
     # A Gram is read without its intercept, and a constant feature refused
@@ -503,18 +503,25 @@ def nearest(
         warnings.warn(
             f"rheon.corr.nearest: alternating projections did not reach tol={tol:.3g} within "
             f"max_iter={limit} iterations (last relative change {change:.3g}), so the returned "
-            "matrix may still have negative eigenvalues past tol. Raise max_iter, or widen "
-            "tol if a coarser repair is acceptable.",
+            "matrix may not have reached the nearest correlation matrix within tol. Raise "
+            "max_iter, or widen tol if a coarser repair is acceptable.",
             RuntimeWarning,
             stacklevel=_user_stacklevel(),
         )
-    # `Y` is the algorithm's answer: the iterate with the unit diagonal.
-    # It is PSD only to `tol` -- the iteration converges to the boundary of
-    # the cone, and how close is what `tol` buys -- so its smallest
-    # eigenvalue can be a small negative number of that order. The
-    # docstring says so, with the clip and rescale a caller who needs a
-    # factorization applies; a smaller `tol` does not give one.
-    out = y
+    # Rescale the last PSD iterate `X_k` symmetrically to exact unit diagonal:
+    # `Z = D^{-1/2} X_k D^{-1/2}` is congruent to PSD `X_k` (so eigenvalues
+    # stay >= 0 up to rounding, within O(tol) of `Y` in distance) and singular
+    # by construction when `a` was repaired (review 2026-12-11, PY-06).
+    diag_x = np.diag(xk)
+    pos = diag_x > 0.0
+    if np.all(pos):
+        inv_s = 1.0 / np.sqrt(diag_x)
+        out = inv_s[:, None] * xk * inv_s[None, :]
+    else:
+        inv_s = np.where(pos, 1.0 / np.sqrt(np.where(pos, diag_x, 1.0)), 0.0)
+        out = inv_s[:, None] * xk * inv_s[None, :]
+    out = 0.5 * (out + out.T)
+    np.fill_diagonal(out, 1.0)
     diff = root[:, None] * (x - out) * root[None, :]
     return out, float(np.linalg.norm(diff, "fro")), iters
 

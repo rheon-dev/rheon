@@ -338,7 +338,7 @@ def regimes(
         )
         rows, truth = sim["rows"], sim["truth_blocks"]
         print(rows.height, truth["state"].to_list())               # a state per block
-        print([round(c[1], 2) for c in truth["corr"].to_list()])   # true corr(x_1, x_2)
+        print([round(c[1], 2) for c in truth["corr"].to_list()])   # innovation corr(x_1, x_2)
 
     .. code-block:: text
 

@@ -19,10 +19,10 @@ Use Diebold-Mariano when neither spec's feature set contains the other, and Clar
 2. **Run the query.**
 3. **For non-nested models, call `rp.eval.diebold_mariano(out, a=, b=)`.** Positive `dm` favors `a`, paired with a two-sided `p_value`. Pass `alternative="greater"` for a one-sided test that `a` beats `b` (`p_value < 0.05`).
 4. **For nested models, call `rp.eval.clark_west(out, big=, small=)`.** It returns a one-sided `p_value`. Values below `0.05` support the larger model at the 5% level.
-5. **Set `lags=` for Newey-West variance whenever loss differentials are serially correlated.** The default (`0`) assumes uncorrelated differentials. When both specs omit a persistent factor, `lags=0` falsely rejected equal accuracy on `24%` to `32%` of simulated streams at 5%. For targets looking `h` rows ahead, pass roughly `2 h` (since Bartlett weights taper as `1 − l / (lags + 1)`, leaving `h − 1` lags under-corrected). Ensure each group has well over `4 (lags + 1)` rows, as shorter groups return null.
+5. **Set `lags=` for Newey-West variance whenever loss differentials are serially correlated.** The default (`0`) assumes uncorrelated differentials. When both specs omit a persistent factor, `lags=0` falsely rejected equal accuracy on `24%` to `32%` of simulated streams at 5%. For targets looking `h` rows ahead, set `lags = min(max(2 * h, ceil(1.3 * sqrt(n))), n // 4 - 1)` so Bartlett taper bias shrinks with `n` while staying inside the `n > 4 (lags + 1)` gate (shorter groups return null). Whenever `lags > 0`, `diebold_mariano` and `clark_west` default to Kiefer and Vogelsang's `"fixed-b"` reference law, which accounts for finite-sample HAC variance noise and holds false rejections near 5%; pass `reference="normal"` for the normal limit instead. Note that `giacomini_white` and the decayed `half_life=` forms still use the asymptotic normal / chi-squared reference and over-reject when `(lags + 1) / n` is large.
 6. **Pass `group=`** to compute one test per [group](../GLOSSARY.md#the-model-bank-and-what-it-reads).
 7. **Specify `loss=` on `diebold_mariano` for non-quadratic losses:** `loss="absolute"`, `loss="pinball"` with `quantile=`, `loss="linex"` with `linex_a=`, or a custom callable mapping a residual Polars expression to a loss expression.
-8. **On short streams, add `harvey_correction=True` and `reference="t"` to `diebold_mariano`.** This applies Harvey, Leybourne, and Newbold's small-sample scaling against Student's t with `n − 1` degrees of freedom. Note that it matches their exact test only at `lags=0`, because positive lags here apply Bartlett weights rather than rectangular truncation.
+8. **For Harvey, Leybourne, and Newbold small-sample scaling on `diebold_mariano`, pass `harvey_correction=True` beside `reference="t"` (or `reference="normal"`).** It is refused beside `reference="fixed-b"` (including the default when `lags > 0`) because fixed-b already accounts for Bartlett finite-sample bias. Note that the factor matches their exact test only at `lags=0`, because positive lags here apply Bartlett weights rather than rectangular truncation.
 
 This script compares two nested ridge specs across 200 streams (half with true extra slope `0.05`, half with `0`), showing how often Diebold-Mariano and Clark-West select the larger model:
 
@@ -96,7 +96,7 @@ Diebold-Mariano tests unconditional average loss over the full stream. Giacomini
 1. **Fit both specs in one bank and run the query.**
 2. **Call `rp.eval.giacomini_white(out, a=, b=)`.** It regresses the loss differential on a constant and its last `instrument_lags` values (default `1`), returning Wald statistic `gw`, degrees of freedom `df`, and `p_value`. A `p_value` below `0.05` rejects equal conditional accuracy.
 3. **Pass `instruments=` for additional columns known at prediction time** (never columns derived from the target).
-4. **For targets looking `h` rows ahead, set `horizon=h` and `lags=`** so instruments exclude the `h − 1` unresolved recent differentials.
+4. **For targets looking `h` rows ahead, set `horizon=h`** so instruments exclude the `h − 1` unresolved recent differentials. Leaving `lags=None` automatically uses `2 * h` lags (and `0` when `horizon=1`); passing an explicit `lags` below `h − 1` emits a warning. Because `giacomini_white` reads its Wald statistic against the asymptotic `χ²(q)` reference rather than fixed-b, very wide bandwidth ratios still over-reject, and groups need at least `max(q + 1, 4) * (lags + 1)` rows to report a value.
 
 This script compares an equal-weighted ridge against a drifting-slope Kalman filter on `df` from [Example data](../EXAMPLE-DATA.md), where `ret`'s slope on `signal_a` flips at row 200:
 
@@ -233,9 +233,9 @@ Control loss functions, serial-correlation adjustments, grid selection, and sequ
 
 | parameter | default | effect |
 |---|---|---|
-| `lags` (`diebold_mariano`, `clark_west`, `giacomini_white`) | `0` | Newey-West lag truncation for serially correlated loss differentials; use roughly `2 h` for `h`-step forward targets. |
+| `lags` (`diebold_mariano`, `clark_west`, `giacomini_white`) | `0` (`None` on `giacomini_white`) | Newey-West lag truncation for serially correlated loss differentials; use `min(max(2 * h, ceil(1.3 * sqrt(n))), n // 4 - 1)` for `h`-step forward targets on DM/CW (`giacomini_white` defaults to `0` at `horizon=1`, `2 * horizon` above). |
 | `loss` (`diebold_mariano`, `giacomini_white`, `mean_seqtest`) | `"squared"` | Loss function: `"squared"`, `"absolute"`, `"pinball"` (with `quantile=`), `"linex"` (with `linex_a=`), or a custom Polars callable. |
-| `alternative`, `harvey_correction`, `reference` (`diebold_mariano`) | `"two-sided"`, `False`, `"normal"` | One-sided direction (`"greater"`/`"less"`) and Harvey-Leybourne-Newbold small-sample scaling against Student's `t` (`lags=0`). |
+| `alternative`, `harvey_correction`, `reference` (`diebold_mariano`, `clark_west`) | `"two-sided"`, `False`, `None` | One-sided direction (`"greater"`/`"less"`), reference law (`None` = `"fixed-b"` when `lags > 0`, `"normal"` at `lags = 0`), and HLN scaling beside `"t"` or `"normal"`. |
 | `instrument_lags`, `horizon`, `instruments` (`giacomini_white`) | `1`, `1`, `None` | Conditional test instruments (lagged loss differentials plus known pre-row columns), shifting lags past `horizon`. |
 | `a_suffix`, `b_suffix` (`seqtest`, `rp.eval.*`) | `None` / `""` | Residual slot selector (such as `"@h500"` or `"__r0.5@h500"`) required whenever either spec defines a grid. |
 | `bound`, `alpha` (`mean_seqtest`) | required, `0.05` | Upper limit on single-row loss differences and anytime-valid significance level for confidence sequences. |
@@ -247,7 +247,7 @@ Verify that test assumptions match the structure of your stream:
 | what you see | what it means | what to do |
 |---|---|---|
 | Diebold-Mariano never favors a larger nested model | estimation-noise bias favors the smaller spec | use `rp.eval.clark_west` for nested models |
-| significant `dm` or Clark-West `p_value` disappears at higher `lags` | serial correlation in loss differentials caused `lags=0` to understate variance | set `lags` near `2 h` for `h`-step forward targets, and positive whenever differentials persist |
+| significant `dm` or Clark-West `p_value` disappears at higher `lags` | serial correlation in loss differentials caused `lags=0` to understate variance | set `lags` to `min(max(2 * h, ceil(1.3 * sqrt(n))), n // 4 - 1)` for `h`-step forward targets, and positive whenever differentials persist |
 | significant result on nearly every stream (or none) | effect size is huge relative to noise, or streams are too short | inspect economic magnitude via `mse` in `rp.eval.compare_specs` |
 | `seqtest` crosses `ln 20` early then collapses | warm-up discrepancies between models or correlated error signs | set a common `min_weight` on both specs so `seqtest` scores only ready rows |
 | both `log_e_a_<t>` and `log_e_b_<t>` cross `ln 20` on the same stream | persistent error runs violate the fair-coin null | thin rows to spacing longer than error memory and run `rp.eval.seqtest` on the thinned output |

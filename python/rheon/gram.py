@@ -1506,7 +1506,12 @@ def solve(
 
     A float array over the Gram's columns, the intercept first when there
     is one, in :func:`rheon.spec.coef_index` order. With a sequence
-    of ridges, a 2-d array, one row per value. On a Gram pooled within parts
+    of ridges, a 2-d array, one row per value. At ``ridge=0`` on a singular
+    Gram (an equilibrated eigenvalue at or below ``d_max * k * eps``), each
+    identified coefficient—one with zero weight in every null direction—keeps
+    its exact least-squares value, each unidentified coefficient is ``nan``,
+    and the intercept is ``nan`` exactly when the feature means load on a
+    null direction. On a Gram pooled within parts
     (``merge(within=True)``) the slopes are the within estimator's and the
     intercept is ``nan``: each part had an intercept of its own, and the
     pooled Gram holds none of them.
@@ -1561,11 +1566,13 @@ def solve(
     .. rubric:: Notes
 
     **The arithmetic is the model's own**: the ``ewridge`` model's solve, so
-    the result is the fit that spec would report on the same Gram. Two penalties are not
-    taken here, and a spec with either reports a fit this does not
-    reproduce: ``ridge_scale="sum"``, a decaying prior on the sum scale that
-    reaches the intercept, and ``coef_prior``, a prior centered on values
-    other than 0.
+    the result is the fit that spec would report on the same Gram. Three
+    cases differ from a spec's ``coef()``: ``ridge_scale="sum"``, a decaying
+    prior on the sum scale that reaches the intercept; ``coef_prior``, a
+    prior centered on values other than 0; and ``ridge=0`` on collinear
+    columns, where ``ewridge`` reports its jittered split beside a
+    :class:`~rheon.ReadinessWarning` while ``solve`` returns the identified
+    coefficients and ``nan`` for the unidentified ones.
 
     With an intercept among the columns, it is eliminated, and the slopes
     ``b`` solve the centered system:
@@ -1682,11 +1689,20 @@ def solve(
     else:
         s = np.ones(len(slots))
         keep = list(range(len(slots)))
+    singular_icept: dict[int, float] = {}
     if keep:
         kk = np.ix_(keep, keep)
         cols = [slots[i] for i in keep]
         if parsed_constraints is None:
-            rows = _ridge_solves(np, a[kk] / np.outer(s[keep], s[keep]), b[keep] / s[keep], ridges)
+            m_in = (m[cols] / s[keep]) if (icept >= 0 and not _is_within(g)) else None
+            rows, singular_icept = _ridge_solves_with_intercept(
+                np,
+                a[kk] / np.outer(s[keep], s[keep]),
+                b[keep] / s[keep],
+                ridges,
+                m_in=m_in,
+                ybar=ybar,
+            )
             out[:, cols] = rows / s[keep]
         else:
             r_mat, r_rhs = parsed_constraints
@@ -1712,6 +1728,8 @@ def solve(
             good = np.all(np.isfinite(out[:, slots]), axis=1)
             out[good, icept] = ybar - out[good][:, slots] @ m[slots]
             out[~good, icept] = np.nan
+            for idx, val in singular_icept.items():
+                out[idx, icept] = val
     return out[0] if scalar else out
 
 
@@ -1879,6 +1897,129 @@ def _ridge_solves_constrained(
 _SHORTCUT_SPREAD = 4.0
 
 
+def _solve_singular_zero_ridge(
+    np: Any,
+    a: Any,
+    b: Any,
+    diag: Any,
+    *,
+    m_in: Any = None,
+    ybar: float = 0.0,
+) -> tuple[bool, Any, float]:
+    """Check ``a x = b`` at ``ridge = 0`` for rank deficiency in equilibrated
+    coordinates using ``vif``'s tolerance ``d_max * k * eps``.
+
+    Returns ``(is_singular, slopes, intercept)``. When ``is_singular`` is
+    ``False`` the caller uses the exact full-rank solve unchanged to the bit.
+    When ``True``, identified slope coordinates take their exact least-squares
+    values, unidentified coordinates are ``nan``, and ``intercept`` is
+    ``ybar - m_in @ x_pinv`` when ``m_in`` is orthogonal to every null
+    direction, else ``nan`` (review 2026-12-11, PY-07; FABLE-C Q5)."""
+    k = len(b)
+    eps = float(np.finfo(float).eps)
+    e = np.sqrt(diag)
+    e = np.where(e > 0.0, e, 1.0)
+    h = a / np.outer(e, e)
+    d, v = np.linalg.eigh(h)
+    d_max = float(d[-1]) if k else 0.0
+    tol = d_max * k * eps if d_max > 0.0 else 0.0
+    null = d <= tol
+    if not np.any(null):
+        return False, None, math.nan
+
+    # Identified coordinates have zero loading in every null direction;
+    # the equilibrated pseudo-inverse agrees with every solution of `a x = b`
+    # on every identified coordinate.
+    pos = ~null
+    if np.any(pos):
+        x_pinv = (v[:, pos] @ ((v[:, pos].T @ (b / e)) / d[pos])) / e
+    else:
+        x_pinv = np.zeros(k, dtype=float)
+    v_null = v[:, null]
+    unidentified = np.sum(v_null**2, axis=1) > eps
+    slopes = np.where(unidentified, np.nan, x_pinv)
+
+    icept_val = math.nan
+    if m_in is not None:
+        # Null directions in `rows` coordinates are columns of `E^{-1} V_0`.
+        # Intercept is identified iff `m_in` is orthogonal to every null direction.
+        u_null = v_null / e[:, None]
+        proj = m_in @ u_null
+        denom = np.sqrt(proj**2 + 1.0 + np.sum((m_in[:, None] * u_null) ** 2, axis=0))
+        if np.all(np.abs(proj) <= math.sqrt(eps) * denom):
+            icept_val = float(ybar - float(m_in @ x_pinv))
+    return True, slopes, icept_val
+
+
+def _ridge_solves_with_intercept(
+    np: Any,
+    a: Any,
+    b: Any,
+    ridges: Any,
+    *,
+    m_in: Any = None,
+    ybar: float = 0.0,
+) -> tuple[Any, dict[int, float]]:
+    """Solve ``(a + r I) x = b`` per ridge, returning ``(out, singular_icept)``
+    where ``singular_icept`` maps each singular ``r == 0`` row index to its
+    identified intercept (or ``nan`` when unidentified)."""
+    k = len(b)
+    out = np.empty((len(ridges), k))
+    diag = np.clip(np.diag(a), 0.0, None)
+    eps = float(np.finfo(float).eps)
+    singular_icept: dict[int, float] = {}
+
+    def equilibrated(r: float) -> Any:
+        e = np.sqrt(diag + r)
+        e = np.where(e > 0.0, e, 1.0)
+        h = (a + r * np.eye(k)) / np.outer(e, e)
+        if r > 0.0:
+            # Positive definite: an LU solve, backward stable on it and a
+            # tenth of an eigendecomposition's work.
+            try:
+                return np.linalg.solve(h, b / e) / e
+            except np.linalg.LinAlgError:
+                pass
+        d, v = np.linalg.eigh(h)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            return (v @ ((v.T @ (b / e)) / d)) / e
+
+    raw = None
+    zero_cache: tuple[bool, Any, float] | None = None
+    for i, r in enumerate(ridges):
+        rf = float(r)
+        spread = (diag.max() + rf) / (diag.min() + rf) if diag.min() + rf > 0.0 else np.inf
+        if spread <= _SHORTCUT_SPREAD:
+            if raw is None:
+                d, v = np.linalg.eigh(a)
+                raw = (d, v, v.T @ b)
+            d, v, vb = raw
+            if rf == 0.0 and (
+                d.size == 0
+                or float(d[0]) <= 2.0 * _SHORTCUT_SPREAD * max(float(d[-1]), 0.0) * k * eps
+            ):
+                if zero_cache is None:
+                    zero_cache = _solve_singular_zero_ridge(np, a, b, diag, m_in=m_in, ybar=ybar)
+                is_sing, slopes, icept_val = zero_cache
+                if is_sing:
+                    out[i] = slopes
+                    singular_icept[i] = icept_val
+                    continue
+            with np.errstate(divide="ignore", invalid="ignore"):
+                out[i] = v @ (vb / (d + rf))
+        else:
+            if rf == 0.0:
+                if zero_cache is None:
+                    zero_cache = _solve_singular_zero_ridge(np, a, b, diag, m_in=m_in, ybar=ybar)
+                is_sing, slopes, icept_val = zero_cache
+                if is_sing:
+                    out[i] = slopes
+                    singular_icept[i] = icept_val
+                    continue
+            out[i] = equilibrated(rf)
+    return out, singular_icept
+
+
 def _ridge_solves(np: Any, a: Any, b: Any, ridges: Any) -> Any:
     """``(a + r I) x = b`` for each ridge ``r``, one row of ``x`` per ridge.
 
@@ -1899,41 +2040,9 @@ def _ridge_solves(np: Any, a: Any, b: Any, ridges: Any) -> Any:
     ``x = V diag(1/(d + r)) V' b`` from ``a``'s own decomposition, taken once,
     as before. Elsewhere each ridge is solved on its own equilibrated ``a +
     r I``: by an LU solve where ``r > 0`` and the matrix is positive
-    definite, by its eigendecomposition at ``r = 0``, where the system may be
-    singular and the eigenvalues say so."""
-    k = len(b)
-    out = np.empty((len(ridges), k))
-    diag = np.clip(np.diag(a), 0.0, None)
-
-    def equilibrated(r: float) -> Any:
-        e = np.sqrt(diag + r)
-        e = np.where(e > 0.0, e, 1.0)
-        h = (a + r * np.eye(k)) / np.outer(e, e)
-        if r > 0.0:
-            # Positive definite: an LU solve, backward stable on it and a
-            # tenth of an eigendecomposition's work.
-            try:
-                return np.linalg.solve(h, b / e) / e
-            except np.linalg.LinAlgError:
-                pass
-        d, v = np.linalg.eigh(h)
-        # A singular system's zero eigenvalue gives the NaN the docstring
-        # promises, without a warning about it.
-        with np.errstate(divide="ignore", invalid="ignore"):
-            return (v @ ((v.T @ (b / e)) / d)) / e
-
-    raw = None
-    for i, r in enumerate(ridges):
-        spread = (diag.max() + r) / (diag.min() + r) if diag.min() + r > 0.0 else np.inf
-        if spread <= _SHORTCUT_SPREAD:
-            if raw is None:
-                d, v = np.linalg.eigh(a)
-                raw = (d, v, v.T @ b)
-            d, v, vb = raw
-            with np.errstate(divide="ignore", invalid="ignore"):
-                out[i] = v @ (vb / (d + r))
-        else:
-            out[i] = equilibrated(float(r))
+    definite, by its eigendecomposition at ``r = 0``, where a singular system
+    returns identified coefficients and ``nan`` for unidentified ones."""
+    out, _ = _ridge_solves_with_intercept(np, a, b, ridges)
     return out
 
 
