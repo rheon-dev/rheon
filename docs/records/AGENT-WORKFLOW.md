@@ -40,6 +40,23 @@ the summary.
 - **Re-measure a premise.** Before acting on a plan row, measure its premise again at
   HEAD; test a numeric fix under short, long and no decay; time a speed change against the
   last release's wheel as well as against `main`.
+- **Profile and diff before bisecting performance regressions.** Never start a regression
+  hunt with `git bisect` across Rust LTO (`codegen-units = 1`) commits: each checkout costs
+  5–15 minutes to rebuild and still leaves you profiling afterward to find the function and
+  fix. Build only the two endpoints (`baseline` and `head`) once, fan out deterministic
+  `valgrind --tool=callgrind` runs across cores (low RAM, immune to CPU load), diff
+  per-function self and inclusive `Ir`, cluster cases that share growing callees or
+  identical per-row deltas, and attribute commits directly via `git diff` / `git log -S` /
+  `objdump` (paired `callee: 0 -> +X` and `caller: -X` flags lost inlining immediately;
+  `--dump-instr=yes` exposes `cmov`/spill regressions in seconds). Bisect only over
+  filtered first-parent merges, on one representative case per cluster, when an indirect
+  codegen/layout cascade hides the culprit or a brief explicitly asks for the merge commit.
+  Keep wall-clock ABBA strictly separate from builds (single pinned core, quiet host,
+  default + 64-byte aligned layouts).
+- **CLI rebuilt without the wheel.** `cargo build -p rheon-cli` or `cargo test` does not
+  rebuild the Python extension (`rheon-py`). Before running any Python test or CLI-vs-wheel
+  comparison after editing Rust, rebuild the wheel (`scripts/quick.sh` or `maturin develop`)
+  so Python does not silently run against a stale `.so`.
 
 Iterating (task 245; docs/TESTING.md, "Iterating" and "Caches and when to
 clear them"): workers run `scripts/quick.sh` while iterating and finish

@@ -141,7 +141,7 @@ Control matrix projection, offline and online shrinkage, matrix loss scoring, an
 
 | parameter | default | effect |
 |---|---|---|
-| `tol`, `max_iter` (`corr.nearest`) | `1e-8`, `100` | Convergence tolerance and iteration limit for Higham's alternating projection onto valid correlation matrices. |
+| `tol`, `max_iter` (`corr.nearest`) | `1e-8`, `None` (`max(100, 4 * k)`) | Convergence tolerance and iteration limit for Higham's alternating projection onto valid correlation matrices (warns if stopped unconverged). |
 | `target`, `alpha` (`corr.shrink`) | `"constant"`, `None` | Shrinkage target (`"constant"` correlation or `"identity"`) and blending weight (`None` estimates Ledoit-Wolf intensity when `x` is passed). |
 | `shrinkage`, `shrinkage_target` (`ew_cov`) | `None`, `None` | Online covariance shrinkage: `"ledoit_wolf"`, `"oas"`, or a float in `[0, 1]` toward `μ I` or a custom `k × k` positive semidefinite target. |
 | `stats` (`ew_cov`) | `["mean", "std", "corr"]` | Include `"shrinkage"` in `stats` alongside `"corr"` or `"cov"` to emit each row's active shrinkage intensity `s`. |
