@@ -141,7 +141,7 @@ $(echo "$out" | tail -25 | sed 's/^/    /')"
 }
 
 pytest_or_none() {
-    uv run pytest "$@"
+    uv run --no-sync pytest "$@"
     local rc=$?
     # Exit 5 is pytest's "no test selected". The essentials hold no `serial`
     # test today, so there that is not a failure; the extended tier holds the
@@ -153,6 +153,11 @@ pytest_or_none() {
 # Before the first `uv run`, which re-locks by default and would rewrite a
 # stale uv.lock before the check could see it.
 step "uv lock"      uv lock --check
+# Sync dev and docs dependencies without building the Rust extension (the
+# static checks run before any build, and `maturin develop --release` builds
+# it once, beside the Rust tests). `--inexact` keeps any installed `rheon`
+# package metadata intact for static checks that read distribution metadata.
+uv sync --inexact --locked --no-install-project --group docs --quiet
 # The static checks first: the tests that need no build (the writing rules,
 # the tiers, the repository's hygiene, the plan references;
 # tests/static_checks.py), with the extension unimportable in their process
@@ -166,7 +171,7 @@ while IFS= read -r f; do static_files+=("$f"); done < <(python3 tests/static_che
 static_procs=()
 [ -z "$serial" ] && static_procs=(-n "$workers" --dist worksteal)
 step "static checks" env RHEON_STATIC_CHECKS=1 PYTHONPATH="$PWD/tests/_site/static${PYTHONPATH:+:$PYTHONPATH}" \
-    uv run pytest -q \
+    uv run --no-sync pytest -q \
     ${static_procs[@]+"${static_procs[@]}"} -m "$marks and static" "${static_files[@]}"
 if [ ${#failed[@]} -gt 0 ]; then
     echo "$diagnostics"
@@ -175,9 +180,9 @@ if [ ${#failed[@]} -gt 0 ]; then
 fi
 step "cargo fmt"   cargo fmt --all -- --check
 step "cargo clippy" cargo clippy --workspace --all-targets --locked -- -D warnings
-step "ruff format"  uv run ruff format --check .
-step "ruff check"   uv run ruff check .
-step "mypy"         uv run mypy
+step "ruff format"  uv run --no-sync ruff format --check .
+step "ruff check"   uv run --no-sync ruff check .
+step "mypy"         uv run --no-sync mypy
 # The extension MUST be rebuilt before pytest. `uv run pytest` re-syncs the
 # project but does not reliably pick up a Rust change, so without this the
 # Python suite can silently test a stale binary -- which once made a working
@@ -196,7 +201,7 @@ step "mypy"         uv run mypy
 # cargo's package cache, for a moment at the start, and the Rust tests'
 # build took 333 s while the extension's took 592 (load 13 to 26).
 # `--serial` keeps the old order.
-maturin=(uv run maturin develop --release -m crates/rheon-py/Cargo.toml)
+maturin=(uv run --no-sync maturin develop --release -m crates/rheon-py/Cargo.toml)
 maturin_log="target/gate-maturin.log"
 if [ -z "$serial" ]; then
     mkdir -p target
@@ -277,9 +282,9 @@ $(tail -25 "$maturin_log" | sed 's/^/    /')"
     fi
 fi
 if [ -n "$serial" ]; then
-    step "pytest"       uv run pytest -q -m "$marks and not static"
+    step "pytest"       uv run --no-sync pytest -q -m "$marks and not static"
 else
-    step "pytest"       uv run pytest -q -n "$workers" --dist worksteal -m "$marks and not static and not serial"
+    step "pytest"       uv run --no-sync pytest -q -n "$workers" --dist worksteal -m "$marks and not static and not serial"
     if [ -n "$overlap" ]; then
         wait "$rust_pid"
         background_done nextest "cargo nextest"
@@ -291,7 +296,7 @@ fi
 # docstring that is not valid reStructuredText fails here, not on the site.
 # -E: a fresh environment, since the per-entry pages are generated at build
 # time and a build left from another layout describes each object twice.
-step "sphinx"       uv run --group docs sphinx-build -W -q -E docs/reference docs/_build/html
+step "sphinx"       uv run --no-sync --group docs sphinx-build -W -q -E docs/reference docs/_build/html
 
 if [ "$tier" = extended ]; then
     banner="the extended tier: the full suite, the pre-push check"

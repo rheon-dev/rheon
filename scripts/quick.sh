@@ -14,4 +14,5 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 source scripts/env.sh
-exec uv run python scripts/quick.py "$@"
+uv sync --inexact --locked --no-install-project --quiet
+exec uv run --no-sync python scripts/quick.py "$@"

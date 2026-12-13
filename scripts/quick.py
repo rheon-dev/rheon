@@ -576,7 +576,7 @@ def static_step(*, extended: bool) -> tuple[list[str], dict[str, str]]:
     their process and in every interpreter they start (`tests/_site/static`
     first on PYTHONPATH), on every run whatever the branch changed. The command and the
     environment it adds."""
-    cmd = ["uv", "run", "pytest", "-q", "-n", "4", "--dist", "worksteal"]
+    cmd = ["uv", "run", "--no-sync", "pytest", "-q", "-n", "4", "--dist", "worksteal"]
     cmd += ["-m", f"{_marks(extended)} and static", *static_files()]
     path = [str(TESTS / "_site" / "static"), os.environ.get("PYTHONPATH", "")]
     return cmd, {"RHEON_STATIC_CHECKS": "1", "PYTHONPATH": os.pathsep.join(p for p in path if p)}
@@ -591,7 +591,7 @@ def pytest_steps(p: Plan, *, extended: bool, workers: str) -> list[tuple[list[st
     checks ran first (`static_step`), so these leave them out; a run that
     selects nothing else passes too."""
     marks = f"{_marks(extended)} and not static"
-    pytest = ["uv", "run", "pytest", "-q"]
+    pytest = ["uv", "run", "--no-sync", "pytest", "-q"]
     if len(p.tests) + len(p.nodes) <= PARALLEL_FROM:
         return [([*pytest, "-m", marks, *p.pytest_args()], {0, 5})]
     parallel = ["-n", workers, "--dist", "worksteal"]
@@ -752,7 +752,16 @@ def run(p: Plan, args: argparse.Namespace) -> int:
     steps += rust_steps(p, extended=args.extended)
     if p.rebuild and (p.tests or p.guards or p.nodes):
         steps.append(
-            ["uv", "run", "maturin", "develop", *PROFILE, "-m", "crates/rheon-py/Cargo.toml"]
+            [
+                "uv",
+                "run",
+                "--no-sync",
+                "maturin",
+                "develop",
+                *PROFILE,
+                "-m",
+                "crates/rheon-py/Cargo.toml",
+            ]
         )
     static, static_env = static_step(extended=args.extended)
     runs: list[tuple[list[str], set[int], dict[str, str]]] = [(static, {0}, static_env)]
