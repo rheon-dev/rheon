@@ -2157,3 +2157,32 @@ fn a_written_cap_lifts_each_count_that_sizes_memory() {
         .expect_err("refit rows past a written cap");
     assert!(e.contains("raise max_state_bytes"), "{e}");
 }
+
+/// `hoeffding_tree_classifier`'s `split_test` accepts `"class_means"` and
+/// `"hoeffding"` under `merit_preprune = true`, refuses unknown words naming
+/// `split_test`, and refuses any explicit `split_test` alongside
+/// `merit_preprune = false`.
+#[test]
+fn hoeffding_tree_classifier_split_test_accepts_and_refuses_by_name() {
+    let spec = |extra: &str| {
+        format!(
+            r#"{{"name": "m", "model": {{"type": "hoeffding_tree_classifier", "classes": ["a", "b"]{extra}}}, "targets": ["y"], "features": ["x0"]}}"#
+        )
+    };
+    accepted(&spec(""));
+    accepted(&spec(r#", "split_test": "class_means""#));
+    accepted(&spec(r#", "split_test": "hoeffding""#));
+    accepted(&spec(r#", "merit_preprune": false"#));
+    refused(
+        &spec(r#", "split_test": "g_test""#),
+        &["split_test", "class_means", "hoeffding"],
+    );
+    refused(
+        &spec(r#", "merit_preprune": false, "split_test": "class_means""#),
+        &["split_test", "merit_preprune"],
+    );
+    refused(
+        &spec(r#", "merit_preprune": false, "split_test": "hoeffding""#),
+        &["split_test", "merit_preprune"],
+    );
+}

@@ -308,6 +308,18 @@ fn cases() -> Vec<Case> {
             ),
             key: "mean_precision_prior",
         },
+        Case {
+            base: r#"{"name": "htc", "model": {"type": "hoeffding_tree_classifier", "classes": ["a", "b"], "grace_period": 20.0, "delta": 0.01}, "targets": ["arm"], "features": ["x0", "x1"]}"#,
+            spelled: (
+                r#""delta": 0.01}"#,
+                r#""delta": 0.01, "split_test": "class_means"}"#,
+            ),
+            other: (
+                r#""delta": 0.01}"#,
+                r#""delta": 0.01, "split_test": "hoeffding"}"#,
+            ),
+            key: "split_test",
+        },
     ]
 }
 

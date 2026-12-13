@@ -361,8 +361,8 @@ const AUDIT: &[Entry] = &[
     Entry {
         path: "rheon-core/src/hoeffding_tree_classifier.rs",
         case: Case::DiscreteOutcome,
-        fns: &["exp", "log", "log2"],
-        note: "Hoeffding bound and info-gain split tests decide discrete tree structure",
+        fns: &["exp", "log"],
+        note: "Hoeffding bound and naive Bayes softmax decide discrete tree splits and class predictions",
     },
     Entry {
         path: "rheon-core/src/hoeffding_tree_classifier/nb_prior.rs",
@@ -375,6 +375,12 @@ const AUDIT: &[Entry] = &[
         case: Case::DiscreteOutcome,
         fns: &["erf", "log", "log2"],
         note: "Gaussian CDF (erf, Case 4) and entropy split tests (Case 1)",
+    },
+    Entry {
+        path: "rheon-core/src/hoeffding_tree_classifier/split.rs",
+        case: Case::DiscreteOutcome,
+        fns: &["log2"],
+        note: "info-gain range log2(C) feeds the Hoeffding bound deciding discrete tree splits",
     },
     Entry {
         path: "rheon-core/src/hoeffding_tree_regressor.rs",

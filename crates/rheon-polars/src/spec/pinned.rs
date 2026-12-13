@@ -17,11 +17,11 @@
 //! models' own defaults that this release changes (`ridge`, `ftrl`'s `l2`
 //! and `standardize`, `sgd`'s `schedule`, `learning_rate` and `power`,
 //! `krls`'s `gamma`, `gmm`'s `reg_covar`, the bandit's `alpha`,
-//! `half_space_trees`' `limits`, `bocpd`'s `mean_precision_prior`),
-//! and three choices that have no keyword yet, held so the keyword's
+//! `half_space_trees`' `limits`, `bocpd`'s `mean_precision_prior`,
+//! `hoeffding_tree_classifier`'s `split_test`),
+//! and two choices that have no keyword yet, held so the keyword's
 //! later default moves new banks only: `ew_cov`'s and `ew_class`'s shrinkage
-//! target, the Hoeffding tree classifier's split test and `bocpd`'s prior
-//! level. Left to the code, each for its reason: a setting of the run, not
+//! target and `bocpd`'s prior level. Left to the code, each for its reason: a setting of the run, not
 //! of the fit (`max_state_bytes`, the window and refit budgets, `shards`,
 //! `gram_threads`, `max_held_rows`), which the load already takes from the
 //! caller; a setting whose absence is a form of its own, not a value
@@ -231,8 +231,8 @@ pub struct Pinned {
     /// `half_space_trees`' range of each feature `limits` leaves out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limits: Option<BTreeMap<String, [f64; 2]>>,
-    /// The Hoeffding tree classifier's split test: `"hoeffding"`, the
-    /// Hoeffding bound on the information gain.
+    /// The Hoeffding tree classifier's split test: `"class_means"` (2.1.0
+    /// read `"hoeffding"`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub split_test: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -382,7 +382,7 @@ macro_rules! plain_keys {
         $m!(gamma, ex_gamma, put_gamma, d_gamma);
         $m!(reg_covar, ex_reg_covar, put_reg_covar, d_reg_covar);
         $m!(alpha, ex_alpha, put_alpha, d_alpha);
-        $m!(split_test, ex_none, put_none, d_split_test);
+        $m!(split_test, ex_split_test, put_split_test, d_split_test);
         $m!(
             mean_precision_prior,
             ex_mean_precision_prior,
@@ -940,6 +940,19 @@ impl Spec {
         }
     }
 
+    fn ex_split_test(&self) -> Option<String> {
+        match &self.model {
+            ModelKind::HoeffdingTreeClassifier(t) => t.split_test.clone(),
+            _ => None,
+        }
+    }
+
+    fn put_split_test(&mut self, v: String) {
+        if let ModelKind::HoeffdingTreeClassifier(t) = &mut self.model {
+            t.split_test = Some(v);
+        }
+    }
+
     fn ex_mean_precision_prior(&self) -> Option<Num> {
         match &self.model {
             ModelKind::Bocpd {
@@ -1282,8 +1295,16 @@ impl Spec {
         (!l.is_empty()).then_some(l)
     }
 
-    fn d_split_test(&self, _: Era) -> Option<String> {
-        matches!(self.model, ModelKind::HoeffdingTreeClassifier(_)).then(|| "hoeffding".into())
+    fn d_split_test(&self, era: Era) -> Option<String> {
+        match &self.model {
+            ModelKind::HoeffdingTreeClassifier(t) if t.merit_preprune != Some(false) => {
+                Some(match era {
+                    Era::Current => "class_means".into(),
+                    Era::Released => "hoeffding".into(),
+                })
+            }
+            _ => None,
+        }
     }
 
     fn d_mean_precision_prior(&self, era: Era) -> Option<Num> {
@@ -1467,7 +1488,20 @@ impl Spec {
             })
     }
 
-    /// `sgd`'s `inv_scaling` power: given, pinned, or resolved from the decay
+    /// `hoeffding_tree_classifier`'s null-split test: given, pinned, or
+    /// `"class_means"` (2.1.0 read `"hoeffding"`).
+    pub(crate) fn split_test_or_default(&self) -> &str {
+        if let ModelKind::HoeffdingTreeClassifier(t) = &self.model
+            && let Some(w) = t.split_test.as_deref()
+        {
+            return w;
+        }
+        self.pins()
+            .and_then(|p| p.split_test.as_deref())
+            .unwrap_or("class_means")
+    }
+
+    /// `sgd`'s power: given, pinned, or resolved from the decay
     /// (`1.0` under the decay-matched default, else `0.5`).
     pub(crate) fn sgd_power_or_default(&self) -> f64 {
         let given = match &self.model {
@@ -1564,8 +1598,9 @@ mod tests {
     /// - `l2` and `standardize`: `ftrl` defaults `0.0` and `true` (review 1211, GLM-01);
     /// - `learning_rate`, `power`, `schedule`: `sgd` decay-matched default under finite decay (review 1211, GLM-03);
     /// - `ridge`: from absolute `1e-6` to variance-relative `{"relative": 1e-6}` on unstandardized mean-scale `ewridge`, `huber`, and `quantile` (review 1211, EWR-02/GLM-02);
-    /// - `selection_half_life`: from `"own"` to the grid's geometric-mean half-life (review 1211, STR-01).
-    const MOVED: [&str; 10] = [
+    /// - `selection_half_life`: from `"own"` to the grid's geometric-mean half-life (review 1211, STR-01);
+    /// - `split_test`: from `"hoeffding"` to `"class_means"` on `hoeffding_tree_classifier` (review 1211, TREE-04).
+    const MOVED: [&str; 11] = [
         "average_eta",
         "error_inflation_form",
         "hac_kernel",
@@ -1575,6 +1610,7 @@ mod tests {
         "ridge",
         "schedule",
         "selection_half_life",
+        "split_test",
         "standardize",
     ];
 

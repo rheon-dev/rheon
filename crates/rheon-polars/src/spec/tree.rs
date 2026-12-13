@@ -7,7 +7,7 @@ use std::collections::HashSet;
 use rheon_core::{
     HoeffdingTreeClassifierCfg, HoeffdingTreeRegressorCfg, LeafIntervalKind, LeafLinearCfg,
     LeafLinearKind, LeafPrediction, LeafQuantileCfg, NbPrior, Refusals, RegLeafPrediction,
-    SplitCriterion,
+    SplitCriterion, SplitTest,
 };
 use serde::{Deserialize, Serialize};
 
@@ -65,6 +65,12 @@ pub struct HoeffdingTreeClassifierSpec {
     /// (default `1.0`, finite and above `0.0`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub nb_prior_odds: Option<f64>,
+    /// Null-split test under `merit_preprune = true`: `"class_means"`
+    /// (default, one-way ANOVA F-test across class means with Hoeffding
+    /// fallback) or `"hoeffding"` (Hoeffding bound alone). Refused when
+    /// `merit_preprune = false`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub split_test: Option<String>,
 }
 
 /// Settings for an online Hoeffding tree regressor
@@ -192,6 +198,18 @@ pub fn nb_prior_of(word: Option<&str>) -> Result<NbPrior, String> {
     }
 }
 
+/// Parse `split_test` word.
+pub fn split_test_of(word: Option<&str>) -> Result<SplitTest, String> {
+    match word {
+        None | Some("class_means") => Ok(SplitTest::ClassMeans),
+        Some("hoeffding") => Ok(SplitTest::Hoeffding),
+        Some(other) => Err(format!(
+            "hoeffding_tree_classifier: split_test must be \"class_means\" or \"hoeffding\", but \
+             it is {other:?}. Use one of those words."
+        )),
+    }
+}
+
 /// Build and validate a [`HoeffdingTreeClassifierCfg`] from a spec.
 pub fn hoeffding_tree_classifier_cfg(spec: &Spec) -> Result<HoeffdingTreeClassifierCfg, String> {
     let ModelKind::HoeffdingTreeClassifier(t) = &spec.model else {
@@ -203,6 +221,20 @@ pub fn hoeffding_tree_classifier_cfg(spec: &Spec) -> Result<HoeffdingTreeClassif
         ));
     };
     let d = HoeffdingTreeClassifierCfg::default();
+    let merit_preprune = t.merit_preprune.unwrap_or(d.merit_preprune);
+    let split_test = if merit_preprune {
+        split_test_of(Some(spec.split_test_or_default()))?
+    } else {
+        if t.split_test.is_some() {
+            return Err(
+                "hoeffding_tree_classifier: split_test selects the null-split test under \
+                 merit_preprune = true, so it does not apply when merit_preprune = false. Leave \
+                 split_test out, or set merit_preprune = true."
+                    .into(),
+            );
+        }
+        SplitTest::default()
+    };
     let cfg = HoeffdingTreeClassifierCfg {
         n_features: spec.k(),
         n_classes: t.classes.len(),
@@ -215,12 +247,13 @@ pub fn hoeffding_tree_classifier_cfg(spec: &Spec) -> Result<HoeffdingTreeClassif
         n_splits: t.n_splits.unwrap_or(d.n_splits),
         min_branch_fraction: t.min_branch_fraction.unwrap_or(d.min_branch_fraction),
         max_share_to_split: t.max_share_to_split.unwrap_or(d.max_share_to_split),
-        merit_preprune: t.merit_preprune.unwrap_or(d.merit_preprune),
+        merit_preprune,
         max_depth: t.max_depth,
         min_weight: spec.min_periods_or_default(),
         max_state_bytes: spec.model_state_cap(),
         nb_prior: nb_prior_of(t.nb_prior.as_deref())?,
         nb_prior_odds: t.nb_prior_odds,
+        split_test,
     };
     cfg.validate()?;
     Ok(cfg)
@@ -394,7 +427,27 @@ pub(super) fn validate_hoeffding_tree_classifier(
             ));
         }
     }
-    if !bad_classes && split_criterion.is_ok() && leaf_prediction.is_ok() && nb_prior.is_ok() {
+    let mut split_test_ok = true;
+    if t.split_test.is_some() {
+        if let Err(e) = split_test_of(t.split_test.as_deref()) {
+            split_test_ok = false;
+            no.refuse(prefix_lines(&spec.name, "hoeffding_tree_classifier: ", e));
+        } else if t.merit_preprune == Some(false) {
+            split_test_ok = false;
+            no.refuse(format!(
+                "spec {:?}: split_test selects the null-split test under merit_preprune = true, \
+                 so it does not apply when merit_preprune = false. Leave split_test out, or set \
+                 merit_preprune = true.",
+                spec.name
+            ));
+        }
+    }
+    if !bad_classes
+        && split_criterion.is_ok()
+        && leaf_prediction.is_ok()
+        && nb_prior.is_ok()
+        && split_test_ok
+    {
         // The configuration the stream builds, so the check is of it.
         no.take(
             hoeffding_tree_classifier_cfg(spec)

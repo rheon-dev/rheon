@@ -1527,6 +1527,11 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
         ] {
             let v = model(name);
             let cfg = at(&v, &["model", "HoeffdingTreeClassifier", "cfg"]).expect("classifier cfg");
+            assert_eq!(
+                at(cfg, &["split_test"]).and_then(rmpv::Value::as_str),
+                Some("class_means"),
+                "{name}: default split_test frozen"
+            );
             assert!(
                 at(cfg, &["nb_prior"]).is_none(),
                 "{name}: default nb_prior omitted"
@@ -1572,6 +1577,16 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
                     .iter()
                     .any(|l| at(l, &["mixed"]).is_some() && at(l, &["nz"]).is_some()),
                 "hoeffding_tree_classifier_two_part: expected mixed/nz hurdle stats"
+            );
+        }
+        // Opt-in `split_test = "hoeffding"` fixture (review 2026-12-11, TREE-04):
+        // freezes the non-default `SplitTest::Hoeffding` variant.
+        {
+            let v = model("hoeffding_tree_classifier_hoeffding");
+            let cfg = at(&v, &["model", "HoeffdingTreeClassifier", "cfg"]).expect("hoeffding cfg");
+            assert_eq!(
+                at(cfg, &["split_test"]).and_then(rmpv::Value::as_str),
+                Some("hoeffding")
             );
         }
         let v = model("hoeffding_tree_classifier_sparse");
