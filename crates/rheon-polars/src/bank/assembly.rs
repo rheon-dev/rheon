@@ -25,6 +25,134 @@
 
 use super::*;
 
+/// Flat CSR accumulator across runs of a chunk for `List(T)` smoother fields.
+struct FlatListAcc<T> {
+    runs: Vec<(usize, usize, usize)>,
+    data: Vec<T>,
+    ordered: bool,
+}
+
+impl<T> FlatListAcc<T> {
+    fn new() -> Self {
+        Self {
+            runs: Vec::new(),
+            data: Vec::new(),
+            ordered: true,
+        }
+    }
+
+    fn absorb(&mut self, buf: &crate::stream::FlatListBuf<T>, ch: &ChunkOut)
+    where
+        T: Copy,
+    {
+        if buf.runs.is_empty() {
+            return;
+        }
+        let all_processed = buf.runs.iter().all(|&(ri, _, _)| ch.processed[ri]);
+        let mut prev = self.runs.last().map(|r| r.0);
+        if all_processed {
+            let base = self.data.len();
+            self.data.extend_from_slice(&buf.data);
+            self.runs.reserve(buf.runs.len());
+            for &(ri, start, len) in &buf.runs {
+                let abs_row = ch.rows[ri];
+                if let Some(p) = prev
+                    && abs_row <= p
+                {
+                    self.ordered = false;
+                }
+                prev = Some(abs_row);
+                self.runs.push((abs_row, base + start, len));
+            }
+        } else {
+            for &(ri, start, len) in &buf.runs {
+                if !ch.processed[ri] {
+                    continue;
+                }
+                let abs_row = ch.rows[ri];
+                if let Some(p) = prev
+                    && abs_row <= p
+                {
+                    self.ordered = false;
+                }
+                prev = Some(abs_row);
+                let dst_start = self.data.len();
+                self.data.extend_from_slice(&buf.data[start..start + len]);
+                self.runs.push((abs_row, dst_start, len));
+            }
+        }
+    }
+}
+
+/// Flat CSR accumulator across runs of a chunk for `List(List(Float64))`
+/// smoother fields (`smoothed_coef` / `smoothed_se_coef`).
+struct FlatNestedAcc {
+    runs: Vec<(usize, usize, usize)>,
+    inner_ends: Vec<usize>,
+    data: Vec<f64>,
+    ordered: bool,
+}
+
+impl FlatNestedAcc {
+    fn new() -> Self {
+        Self {
+            runs: Vec::new(),
+            inner_ends: Vec::new(),
+            data: Vec::new(),
+            ordered: true,
+        }
+    }
+
+    fn absorb(&mut self, buf: &crate::stream::FlatNestedF64Buf, ch: &ChunkOut) {
+        if buf.runs.is_empty() {
+            return;
+        }
+        let all_processed = buf.runs.iter().all(|&(ri, _, _)| ch.processed[ri]);
+        let mut prev = self.runs.last().map(|r| r.0);
+        if all_processed {
+            let e_base = self.inner_ends.len();
+            let d_base = self.data.len();
+            self.data.extend_from_slice(&buf.data);
+            self.inner_ends.reserve(buf.inner_ends.len());
+            for &end in &buf.inner_ends {
+                self.inner_ends.push(d_base + end);
+            }
+            self.runs.reserve(buf.runs.len());
+            for &(ri, elem_start, elem_count) in &buf.runs {
+                let abs_row = ch.rows[ri];
+                if let Some(p) = prev
+                    && abs_row <= p
+                {
+                    self.ordered = false;
+                }
+                prev = Some(abs_row);
+                self.runs.push((abs_row, e_base + elem_start, elem_count));
+            }
+        } else {
+            for &(ri, elem_start, elem_count) in &buf.runs {
+                if !ch.processed[ri] {
+                    continue;
+                }
+                let abs_row = ch.rows[ri];
+                if let Some(p) = prev
+                    && abs_row <= p
+                {
+                    self.ordered = false;
+                }
+                prev = Some(abs_row);
+                let new_elem_start = self.inner_ends.len();
+                for e in elem_start..elem_start + elem_count {
+                    let s = if e == 0 { 0 } else { buf.inner_ends[e - 1] };
+                    let end = buf.inner_ends[e];
+                    self.data.extend_from_slice(&buf.data[s..end]);
+                    self.inner_ends.push(self.data.len());
+                }
+                self.runs.push((abs_row, new_elem_start, elem_count));
+            }
+        }
+    }
+}
+
 /// One output field under construction, as its source dictates.
 enum Acc {
     /// Every field that is one `f64` a row in a [`ChunkOut`] buffer.
@@ -38,12 +166,15 @@ enum Acc {
     /// `coef` and the fields laid out like it: the rows that carry one, as
     /// `(row, values)`, taken from the run's buffers rather than copied.
     Lists(Vec<(usize, Vec<f64>)>),
-    /// List-typed `smoothed_coef` / `smoothed_se_coef` under delayed learning:
-    /// `(row, emissions)` taken from the run's buffers.
-    NestedLists(Vec<(usize, Vec<Vec<f64>>)>),
-    /// List-typed `smoothed_for` under delayed learning: `(row, clocks)` taken
-    /// from the run's buffers.
-    ClockLists(Vec<(usize, Vec<Option<ClockValue>>)>),
+    /// Flat CSR `List(Float64)` (`hmm` smoothed states under delayed learning
+    /// or `smooth_span`).
+    FlatF64Lists(FlatListAcc<f64>),
+    /// Flat CSR `List(List(Float64))` (`kalman` `smoothed_coef` /
+    /// `smoothed_se_coef` under delayed learning or `smooth_span`).
+    FlatNestedLists(FlatNestedAcc),
+    /// Flat CSR `List(<clock>)` (`smoothed_for` under delayed learning or
+    /// `smooth_span`).
+    FlatClockLists(FlatListAcc<Option<ClockValue>>),
     Clocks(Vec<Option<ClockValue>>),
     /// `emit_selected` and `emit_averaged`, which read every slot of a row
     /// and so are kept in the sink rather than per field.
@@ -274,7 +405,6 @@ fn lists_of<'c>(src: &Source, ch: &'c mut ChunkOut) -> &'c mut [Vec<Option<Vec<f
         Source::Dfbetas(_) => &mut ch.dfbetas,
         Source::SmoothedCoef(_) => &mut ch.smoothed_coef,
         Source::SmoothedSe(_) => &mut ch.smoothed_se,
-        Source::SmoothedStateList(_) => &mut ch.smoothed_state_list,
         _ => unreachable!("only a list field reads a coef-like buffer"),
     }
 }
@@ -334,12 +464,12 @@ impl<'a> Sink<'a> {
                 | Source::SeCoefCluster(_)
                 | Source::Dfbetas(_)
                 | Source::SmoothedCoef(_)
-                | Source::SmoothedSe(_)
-                | Source::SmoothedStateList(_) => Acc::Lists(Vec::new()),
+                | Source::SmoothedSe(_) => Acc::Lists(Vec::new()),
+                Source::SmoothedStateList(_) => Acc::FlatF64Lists(FlatListAcc::new()),
                 Source::SmoothedCoefList(_) | Source::SmoothedSeList(_) => {
-                    Acc::NestedLists(Vec::new())
+                    Acc::FlatNestedLists(FlatNestedAcc::new())
                 }
-                Source::SmoothedForList(_) => Acc::ClockLists(Vec::new()),
+                Source::SmoothedForList(_) => Acc::FlatClockLists(FlatListAcc::new()),
                 Source::ScoredClock
                 | Source::LearnedClock
                 | Source::KnownClock
@@ -528,23 +658,10 @@ impl<'a> Sink<'a> {
         // The lists are taken first, on this thread: each takes from its own
         // buffer, but a job holding `&mut` to every run would hold them all.
         for (acc, f) in self.fields.iter_mut().zip(&self.d.schema) {
-            match acc {
-                Acc::Lists(list) => {
-                    for ch in chunks.iter_mut() {
-                        take_lists(list, &f.src, ch);
-                    }
+            if let Acc::Lists(list) = acc {
+                for ch in chunks.iter_mut() {
+                    take_lists(list, &f.src, ch);
                 }
-                Acc::NestedLists(list) => {
-                    for ch in chunks.iter_mut() {
-                        take_nested_lists(list, &f.src, ch);
-                    }
-                }
-                Acc::ClockLists(list) => {
-                    for ch in chunks.iter_mut() {
-                        take_clock_lists(list, &f.src, ch);
-                    }
-                }
-                _ => {}
             }
         }
     }
@@ -595,20 +712,25 @@ impl<'a> Sink<'a> {
                 }
                 coef_list_array(&rows)
             }
-            (Acc::NestedLists(list), _) => {
-                let mut rows: Vec<Option<&Vec<Vec<f64>>>> = vec![None; n];
-                for (row, c) in &list {
-                    rows[*row] = Some(c);
-                }
-                nested_coef_list_array(&rows)
+            (Acc::FlatF64Lists(acc), _) => {
+                arrays::flat_f64_list_array(n, acc.runs, acc.data, acc.ordered)
             }
-            (Acc::ClockLists(list), _) => {
+            (Acc::FlatNestedLists(acc), _) => arrays::flat_nested_f64_list_array(
+                n,
+                acc.runs,
+                acc.inner_ends,
+                acc.data,
+                acc.ordered,
+            ),
+            (Acc::FlatClockLists(acc), _) => {
                 let numeric = crate::stream::ClockDtype::Numeric;
-                let mut rows: Vec<Option<&Vec<Option<ClockValue>>>> = vec![None; n];
-                for (row, c) in &list {
-                    rows[*row] = Some(c);
-                }
-                clock_list_array(self.clock_dtype.unwrap_or(&numeric), &rows)
+                arrays::flat_clock_list_array(
+                    self.clock_dtype.unwrap_or(&numeric),
+                    n,
+                    acc.runs,
+                    acc.data,
+                    acc.ordered,
+                )
             }
             (Acc::Clocks(mut values), Source::KnownClock) => {
                 // The first instant of the column's own unit at or past the
@@ -727,8 +849,28 @@ fn absorb_field(
                 }
             }
         }
+        Acc::FlatF64Lists(list) => {
+            let Source::SmoothedStateList(slot) = *src else {
+                unreachable!("only smoothed_state_list uses FlatF64Lists")
+            };
+            list.absorb(&ch.smoothed_state_list[slot], ch);
+        }
+        Acc::FlatNestedLists(list) => {
+            let buf = match *src {
+                Source::SmoothedCoefList(mi) => &ch.smoothed_coef_list[mi],
+                Source::SmoothedSeList(mi) => &ch.smoothed_se_list[mi],
+                _ => unreachable!("only smoothed_coef/se_list uses FlatNestedLists"),
+            };
+            list.absorb(buf, ch);
+        }
+        Acc::FlatClockLists(list) => {
+            let Source::SmoothedForList(slot) = *src else {
+                unreachable!("only smoothed_for_list uses FlatClockLists")
+            };
+            list.absorb(&ch.smoothed_for_list[slot], ch);
+        }
         // Taken from the run by `prepare`, and kept in the sink.
-        Acc::Lists(_) | Acc::NestedLists(_) | Acc::ClockLists(_) | Acc::Derived => {}
+        Acc::Lists(_) | Acc::Derived => {}
         Acc::Later => unreachable!("allocated above"),
     }
 }
@@ -745,8 +887,7 @@ fn take_lists(list: &mut Vec<(usize, Vec<f64>)>, src: &Source, ch: &mut ChunkOut
         | Source::SeCoefCluster(mi)
         | Source::Dfbetas(mi)
         | Source::SmoothedCoef(mi)
-        | Source::SmoothedSe(mi)
-        | Source::SmoothedStateList(mi) => mi,
+        | Source::SmoothedSe(mi) => mi,
         _ => unreachable!("only a list field takes lists"),
     };
     let rows = std::mem::take(&mut ch.rows);
@@ -760,42 +901,6 @@ fn take_lists(list: &mut Vec<(usize, Vec<f64>)>, src: &Source, ch: &mut ChunkOut
     }
     ch.rows = rows;
     ch.processed = processed;
-}
-
-/// The rows of one run that carry a delayed `kalman` smoothed list, moved out
-/// of the run.
-fn take_nested_lists(list: &mut Vec<(usize, Vec<Vec<f64>>)>, src: &Source, ch: &mut ChunkOut) {
-    let (slot, buf) = match *src {
-        Source::SmoothedCoefList(mi) => (mi, &mut ch.smoothed_coef_list),
-        Source::SmoothedSeList(mi) => (mi, &mut ch.smoothed_se_list),
-        _ => unreachable!("only a nested list field takes nested lists"),
-    };
-    for (ri, &row) in ch.rows.iter().enumerate() {
-        if ch.processed[ri]
-            && let Some(c) = buf[slot][ri].take()
-        {
-            list.push((row, c));
-        }
-    }
-}
-
-/// The rows of one run that carry a delayed `smoothed_for` clock list, moved
-/// out of the run.
-fn take_clock_lists(
-    list: &mut Vec<(usize, Vec<Option<ClockValue>>)>,
-    src: &Source,
-    ch: &mut ChunkOut,
-) {
-    let Source::SmoothedForList(slot) = *src else {
-        unreachable!("only a clock list field takes clock lists")
-    };
-    for (ri, &row) in ch.rows.iter().enumerate() {
-        if ch.processed[ri]
-            && let Some(c) = ch.smoothed_for_list[slot][ri].take()
-        {
-            list.push((row, c));
-        }
-    }
 }
 
 /// One spec's struct array from every run of a chunk at once: one job per

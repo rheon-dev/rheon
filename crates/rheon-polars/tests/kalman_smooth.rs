@@ -555,3 +555,188 @@ fn a_loaded_smoother_of_another_shape_is_refused() {
         assert!(e.contains("does not have this spec's shape"), "{what}: {e}");
     }
 }
+
+/// Tiers 2–4 (`§6.7.4`): flat CSR buffers, split backward pass, and direct
+/// `sp.closed` push stay bit-identical across single- and multi-target
+/// `kalman` (`share_p`, `emit_smoothed_se`, `standardize`, gaps closing
+/// `count > 1` observations) and `hmm` (`smooth_span` with/without `tvtp`),
+/// both single-group (`ordered == true`) and interleaved multi-group
+/// (`ordered == false`), and across chunking and `save_bytes`/`load_bytes`.
+#[test]
+fn smooth_span_multi_target_gaps_and_interleaved_groups_are_bit_identical() {
+    let mut r = rng(4242);
+    let n = 240usize;
+    let mut g_col = Vec::with_capacity(n);
+    let mut t_col = Vec::with_capacity(n);
+    let mut x0 = Vec::with_capacity(n);
+    let mut x1 = Vec::with_capacity(n);
+    let mut w = Vec::with_capacity(n);
+    let mut y = Vec::with_capacity(n);
+    let mut z = Vec::with_capacity(n);
+    let mut tg = [0.0f64; 3];
+    for row in 0..n {
+        let gi = row % 3;
+        // Inject periodic large gaps (6.0 > span 3.5, and 12.0 > gap_cap 10.0)
+        // so a single row closes multiple open observations (`count > 1`) both
+        // within a session and across a `clear_lags` gap.
+        let step = if (row / 3) % 23 == 19 {
+            12.0
+        } else if (row / 3) % 11 == 9 {
+            6.0
+        } else {
+            1.0
+        };
+        tg[gi] += step;
+        g_col.push(match gi {
+            0 => "g0",
+            1 => "g1",
+            _ => "g2",
+        });
+        t_col.push(tg[gi]);
+        let a = r() * 2.0 - 1.0;
+        let b = r() * 2.0 - 1.0;
+        x0.push(a);
+        x1.push(b);
+        w.push(if row % 17 == 5 { 0.0 } else { 1.0 });
+        y.push(if row % 19 == 7 {
+            None
+        } else {
+            Some((gi as f64 + 1.0) * a - 0.5 * b + 0.1 * (r() - 0.5))
+        });
+        z.push(if row % 23 == 3 {
+            None
+        } else {
+            Some(-0.4 * a + (gi as f64 + 0.5) * b + 0.1 * (r() - 0.5))
+        });
+    }
+    let df = df!(
+        "g" => g_col, "t" => t_col, "x0" => x0, "x1" => x1, "w" => w, "y" => y, "z" => z
+    )
+    .unwrap();
+
+    let specs = vec![
+        // Multi-target Kalman share_p=true, se=true, standardize=true
+        serde_json::from_str::<Spec>(
+            r#"{"name": "k_shared_std", "model": {"type": "kalman", "coef_half_life": 30,
+                "share_p": true, "standardize": true, "smooth_span": 3.5, "emit_smoothed_se": true},
+                "targets": ["y", "z"], "features": ["x0", "x1"], "half_life": 50,
+                "clock": "t", "gap_cap": 10, "weight": "w", "group": "g", "min_weight": 0.0, "coef_every": 1}"#,
+        )
+        .unwrap(),
+        // Multi-target Kalman share_p=false, se=true, with embargo
+        serde_json::from_str::<Spec>(
+            r#"{"name": "k_sep_emb", "model": {"type": "kalman", "coef_half_life": 30,
+                "share_p": false, "smooth_span": 3.5, "emit_smoothed_se": true},
+                "targets": ["y", "z"], "features": ["x0", "x1"], "half_life": 50,
+                "clock": "t", "gap_cap": 10, "weight": "w", "group": "g", "embargo": 1.5,
+                "min_weight": 0.0, "coef_every": 1}"#,
+        )
+        .unwrap(),
+        // HMM smooth_span (no tvtp)
+        serde_json::from_str::<Spec>(
+            r#"{"name": "hmm_span", "model": {"type": "hmm", "n_components": 3, "precision_prior": 0.1,
+                "smooth_span": 3.5, "seed": 7, "warm_rows": 12},
+                "features": ["x0", "x1"], "half_life": 50, "clock": "t", "gap_cap": 10, "weight": "w",
+                "group": "g", "min_weight": 0.0, "coef_every": 1}"#,
+        )
+        .unwrap(),
+        // HMM smooth_span with tvtp
+        serde_json::from_str::<Spec>(
+            r#"{"name": "hmm_tvtp", "model": {"type": "hmm", "n_components": 3, "precision_prior": 0.1,
+                "smooth_span": 3.5, "seed": 7, "warm_rows": 12, "exog_tvtp": "x0",
+                "tvtp_coef": [[0,0,0,0,0,0,0,0,0],[0.2,-0.1,-0.1,-0.1,0.2,-0.1,-0.1,-0.1,0.2]]},
+                "features": ["x0", "x1"], "half_life": 50, "clock": "t", "gap_cap": 10, "weight": "w",
+                "group": "g", "min_weight": 0.0, "coef_every": 1}"#,
+        )
+        .unwrap(),
+    ];
+
+    // 1. Whole chunk vs small chunks (17 rows) + save/load mid-stream.
+    let mut b_whole = Bank::new(specs.clone()).unwrap();
+    let out_whole = DataFrame::new(df.height(), b_whole.fit_predict(&df).unwrap()).unwrap();
+    let bytes_whole = b_whole.save_bytes().unwrap();
+
+    let mut b_chunked = Bank::new(specs.clone()).unwrap();
+    let mut parts: Vec<DataFrame> = Vec::new();
+    let mut pos = 0usize;
+    while pos < df.height() {
+        let piece = df.slice(pos as i64, 17);
+        let got = DataFrame::new(piece.height(), b_chunked.fit_predict(&piece).unwrap()).unwrap();
+        parts.push(got);
+        if pos == 102 {
+            let saved = b_chunked.save_bytes().unwrap();
+            b_chunked = Bank::load_bytes(&saved, None).unwrap();
+        }
+        pos += 17;
+    }
+    let mut out_chunked = parts[0].clone();
+    for p in &parts[1..] {
+        out_chunked.vstack_mut(p).unwrap();
+    }
+    out_chunked.rechunk_mut_par();
+
+    for s in &specs {
+        let a = out_whole.column(&s.name).unwrap();
+        let b = out_chunked.column(&s.name).unwrap();
+        if !a.equals_missing(b) {
+            let sa = a.struct_().unwrap();
+            let sb = b.struct_().unwrap();
+            for (fa, fb) in sa
+                .fields_as_series()
+                .iter()
+                .zip(sb.fields_as_series().iter())
+            {
+                if !fa.equals_missing(fb) {
+                    panic!(
+                        "spec {} field {} differs:\nwhole: {:?}\nchunked: {:?}",
+                        s.name,
+                        fa.name(),
+                        fa.head(Some(25)),
+                        fb.head(Some(25))
+                    );
+                }
+            }
+        }
+    }
+    assert!(
+        out_whole.equals_missing(&out_chunked),
+        "interleaved multi-group smooth_span must be bit-identical across chunking + save/load"
+    );
+    assert_eq!(
+        bytes_whole,
+        b_chunked.save_bytes().unwrap(),
+        "saved state bytes must be bit-identical across chunking + save/load"
+    );
+
+    // 2. Interleaved multi-group output (`ordered == false`) matches single-group
+    // runs (`ordered == true`) row-for-row to the bit, including `last_row`.
+    let g_series = df.column("g").unwrap().str().unwrap();
+    for gname in ["g0", "g1", "g2"] {
+        let mask: BooleanChunked = g_series.iter().map(|v| v == Some(gname)).collect();
+        let sub = df.filter(&mask).unwrap();
+        let mut b_single = Bank::new(specs.clone()).unwrap();
+        let out_single = DataFrame::new(sub.height(), b_single.fit_predict(&sub).unwrap()).unwrap();
+        let out_from_multi = out_whole.filter(&mask).unwrap();
+        assert!(
+            out_single.equals_missing(&out_from_multi),
+            "group {gname}: interleaved multi-group output must match single-group run to the bit"
+        );
+        // Reload and verify `last_row` round-trips cleanly through `LastRow::to_chunk`.
+        let reloaded = Bank::load_bytes(&b_single.save_bytes().unwrap(), None).unwrap();
+        for (si, s) in specs.iter().enumerate() {
+            let (_keys, lr_col) = reloaded.last_row(si, None).unwrap();
+            assert_eq!(
+                lr_col.len(),
+                1,
+                "group {gname}, spec {}: last_row len",
+                s.name
+            );
+            let single_last = out_single.slice((out_single.height() - 1) as i64, 1);
+            assert!(
+                single_last.column(&s.name).unwrap().equals_missing(&lr_col),
+                "group {gname}, spec {}: last_row must match final output row to the bit",
+                s.name
+            );
+        }
+    }
+}

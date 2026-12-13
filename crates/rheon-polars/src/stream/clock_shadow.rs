@@ -195,7 +195,10 @@ impl<'a> ClockShadow<'a> {
                 return None;
             }
             if let Some(p) = prev
-                && !(st.since(p) >= 0.0)
+                && !matches!(
+                    st.since(p).partial_cmp(&0.0),
+                    Some(Ordering::Equal | Ordering::Greater)
+                )
             {
                 return None;
             }
@@ -227,10 +230,11 @@ impl<'a> ClockShadow<'a> {
         if !(bound.span.is_finite() && bound.span > 0.0) {
             return self.rows as u64;
         }
-        if !matches!(self.clock, ClockSlice::Stamps(_)) && !bound.clears_on_gap {
-            if self.has_session_change || !self.span_within_gap_cap(bound) {
-                return self.rows as u64;
-            }
+        if !matches!(self.clock, ClockSlice::Stamps(_))
+            && !bound.clears_on_gap
+            && (self.has_session_change || !self.span_within_gap_cap(bound))
+        {
+            return self.rows as u64;
         }
         self.cached_max_window(bound.span, bound.span_ns, bound.inclusive, false)
     }
@@ -421,6 +425,8 @@ impl Stream {
     /// diagnostic/calibration clock rings, feature KS rings, held rows, or the
     /// group counter), using the O(1) naive check as a fast path and the sound
     /// O(n) [`ClockShadow`] pre-filter only when the naive bound trips.
+    #[cold]
+    #[inline(never)]
     pub fn chunk_cap_at_risk(
         &self,
         spec: &Spec,

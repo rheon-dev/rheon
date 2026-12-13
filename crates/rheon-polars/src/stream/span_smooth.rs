@@ -22,12 +22,12 @@ pub(super) fn close(model: &mut AnyModel, stamp: Option<Stamp>, delay: f64) {
     }
 }
 
-/// Where [`write`] puts the values: the instance's list outputs.
+/// Where [`write`] puts the values: the instance's flat CSR list outputs.
 pub(super) struct SpanOut<'o> {
-    pub coef: Option<&'o mut Vec<NestedListRow>>,
-    pub se: Option<&'o mut Vec<NestedListRow>>,
-    pub states: &'o mut [Vec<Option<Vec<f64>>>],
-    pub labels: &'o mut [Vec<ClockListRow>],
+    pub coef: Option<&'o mut FlatNestedF64Buf>,
+    pub se: Option<&'o mut FlatNestedF64Buf>,
+    pub states: &'o mut [FlatListBuf<f64>],
+    pub labels: &'o mut [FlatListBuf<Option<ClockValue>>],
     pub n_rows: usize,
 }
 
@@ -38,53 +38,42 @@ pub(super) struct SpanOut<'o> {
 /// `hmm`'s a state probability a list and the label. A row past the output
 /// leaves them in the model.
 #[inline(never)]
-pub(super) fn write(model: &mut AnyModel, out: SpanOut<'_>, at: usize) {
+pub(super) fn write(
+    model: &mut AnyModel,
+    got: &mut Vec<rheon_core::SmoothedRow>,
+    out: SpanOut<'_>,
+    at: usize,
+) {
     if at >= out.n_rows {
         return;
     }
-    let mut got: Vec<rheon_core::SmoothedRow> = Vec::new();
-    if !model.take_span_smoothed(&mut got) || got.is_empty() {
+    got.clear();
+    if !model.take_span_smoothed(got) || got.is_empty() {
         return;
     }
     if !out.states.is_empty() {
-        for v in &got {
+        for v in got.iter() {
             for (s, slot) in out.states.iter_mut().enumerate() {
-                slot[at]
-                    .get_or_insert_with(Vec::new)
-                    .push(v.coef.get(s).copied().unwrap_or(f64::NAN));
+                slot.push(at, v.coef.get(s).copied().unwrap_or(f64::NAN));
             }
             if let Some(labels) = out.labels.first_mut() {
-                labels[at].get_or_insert_with(Vec::new).push(Some(v.label));
+                labels.push(at, Some(v.label));
             }
         }
         return;
     }
     let m = out.labels.len();
     let (mut coef, mut se) = (out.coef, out.se);
-    for v in &got {
+    for v in got.iter() {
         for (j, slot) in out.labels.iter_mut().enumerate() {
             let label = (j == v.target).then_some(v.label);
-            slot[at].get_or_insert_with(Vec::new).push(label);
+            slot.push(at, label);
         }
-        let k = v.coef.len();
-        let place = |vals: &[f64], root: bool| -> Vec<f64> {
-            let mut row = vec![f64::NAN; m * k];
-            for (o, x) in row[v.target * k..(v.target + 1) * k].iter_mut().zip(vals) {
-                *o = if root && !x.is_nan() {
-                    x.max(0.0).sqrt()
-                } else {
-                    *x
-                };
-            }
-            row
-        };
         if let Some(o) = coef.as_deref_mut() {
-            o[at]
-                .get_or_insert_with(Vec::new)
-                .push(place(&v.coef, false));
+            o.push_placed(at, m, v.target, &v.coef, false);
         }
         if let Some(o) = se.as_deref_mut() {
-            o[at].get_or_insert_with(Vec::new).push(place(&v.var, true));
+            o.push_placed(at, m, v.target, &v.var, true);
         }
     }
 }

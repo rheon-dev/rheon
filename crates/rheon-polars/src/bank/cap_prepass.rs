@@ -36,6 +36,7 @@ pub(super) fn at_risk(spec: &Spec, stream: &Stream, rows: usize) -> bool {
 
 /// Whether a group's rows could take its state past its cap, tightened by the
 /// sound O(n) clock-stamp shadow pre-filter when the O(1) bound trips.
+#[inline]
 pub(super) fn at_risk_chunk(
     spec: &Spec,
     cfg: &ClockCfg,
@@ -44,6 +45,11 @@ pub(super) fn at_risk_chunk(
     base: usize,
     rows: usize,
 ) -> bool {
+    // O(1) fast-path skip: if the eviction-free upper bound cannot pass any
+    // cap, return immediately without entering the O(n) shadow helper.
+    if !at_risk(spec, stream, rows) {
+        return false;
+    }
     stream.chunk_cap_at_risk(
         spec,
         cfg,

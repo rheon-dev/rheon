@@ -65,60 +65,217 @@ pub(super) fn coef_list_array(coef: &[Option<&Vec<f64>>]) -> Box<dyn ArrowArray>
     ))
 }
 
-/// Nested coefficient lists (`List(List(Float64))`) for fixed-lag smoothed
-/// `kalman` outputs under delayed learning: `None` on rows with zero emitting
-/// releases (materialized as `null`, never `[]`), and one inner list per
-/// emitting release in release order.
-pub(super) fn nested_coef_list_array(rows: &[Option<&Vec<Vec<f64>>>]) -> Box<dyn ArrowArray> {
-    let mut offsets: Vec<i64> = Vec::with_capacity(rows.len() + 1);
+/// Flat CSR float lists (`List(Float64)`) for `hmm` smoothed state lists
+/// under delayed learning or `smooth_span`. Reuses `data` in place when rows
+/// arrived in strictly increasing order (`ordered == true`).
+pub(super) fn flat_f64_list_array(
+    n: usize,
+    mut runs: Vec<(usize, usize, usize)>,
+    mut data: Vec<f64>,
+    ordered: bool,
+) -> Box<dyn ArrowArray> {
+    let mut offsets: Vec<i64> = Vec::with_capacity(n + 1);
     offsets.push(0);
-    let mut outer = MutableBitmap::with_capacity(rows.len());
-    let mut inner_rows: Vec<Option<&Vec<f64>>> = Vec::new();
-    for row in rows {
-        match row {
-            Some(emissions) => {
-                for e in *emissions {
-                    inner_rows.push(Some(e));
+    let mut outer = MutableBitmap::with_capacity(n);
+    let (values, inner) = if ordered {
+        let mut cur = 0usize;
+        let mut r_idx = 0usize;
+        for r in 0..n {
+            if r_idx < runs.len() && runs[r_idx].0 == r {
+                let (_, start, len) = runs[r_idx];
+                debug_assert_eq!(start, cur);
+                cur += len;
+                outer.push(true);
+                r_idx += 1;
+            } else {
+                outer.push(false);
+            }
+            offsets.push(cur as i64);
+        }
+        debug_assert_eq!(r_idx, runs.len());
+        debug_assert_eq!(cur, data.len());
+        let mut inner = MutableBitmap::with_capacity(data.len());
+        for x in &mut data {
+            let ok = x.is_finite();
+            if !ok {
+                *x = f64::NAN;
+            }
+            inner.push(ok);
+        }
+        (data, inner)
+    } else {
+        runs.sort_unstable_by_key(|r| r.0);
+        let mut values: Vec<f64> = Vec::with_capacity(data.len());
+        let mut inner = MutableBitmap::with_capacity(data.len());
+        let mut r_idx = 0usize;
+        for r in 0..n {
+            if r_idx < runs.len() && runs[r_idx].0 == r {
+                let (_, start, len) = runs[r_idx];
+                for &c in &data[start..start + len] {
+                    let ok = c.is_finite();
+                    values.push(if ok { c } else { f64::NAN });
+                    inner.push(ok);
                 }
                 outer.push(true);
+                r_idx += 1;
+            } else {
+                outer.push(false);
             }
-            None => outer.push(false),
+            offsets.push(values.len() as i64);
         }
-        offsets.push(inner_rows.len() as i64);
-    }
-    let child = coef_list_array(&inner_rows);
-    let dtype = ListArray::<i64>::default_datatype(child.dtype().clone());
+        debug_assert_eq!(r_idx, runs.len());
+        (values, inner)
+    };
+    let inner_validity = (inner.unset_bits() > 0).then(|| inner.into());
+    let child = PrimitiveArray::new(ArrowDataType::Float64, values.into(), inner_validity);
+    let dtype = ListArray::<i64>::default_datatype(ArrowDataType::Float64);
     let outer_validity = (outer.unset_bits() > 0).then(|| outer.into());
     Box::new(ListArray::<i64>::new(
         dtype,
         OffsetsBuffer::try_from(offsets).expect("offsets are monotonic by construction"),
-        child,
+        Box::new(child),
         outer_validity,
     ))
 }
 
-/// Clock-typed lists (`List(<clock_dtype>)`) for `smoothed_for` under delayed
-/// learning: `None` on rows with zero emitting releases (materialized as
-/// `null`, never `[]`), preserving the exact clock dtype and inner nulls.
-pub(super) fn clock_list_array(
-    clock: &crate::stream::ClockDtype,
-    rows: &[Option<&Vec<Option<ClockValue>>>],
+/// Nested coefficient lists (`List(List(Float64))`) built directly from flat
+/// CSR buffers for delayed or `smooth_span` `kalman` outputs: `None` on rows
+/// with zero emissions (`null`, never `[]`), and one inner list per emission
+/// in release/close order.
+pub(super) fn flat_nested_f64_list_array(
+    n: usize,
+    mut runs: Vec<(usize, usize, usize)>,
+    inner_ends: Vec<usize>,
+    mut data: Vec<f64>,
+    ordered: bool,
 ) -> Box<dyn ArrowArray> {
-    let mut offsets: Vec<i64> = Vec::with_capacity(rows.len() + 1);
-    offsets.push(0);
-    let mut flat: Vec<Option<ClockValue>> = Vec::new();
-    let mut outer = MutableBitmap::with_capacity(rows.len());
-    for row in rows {
-        match row {
-            Some(clocks) => {
-                flat.extend_from_slice(clocks);
+    let mut outer_offsets: Vec<i64> = Vec::with_capacity(n + 1);
+    outer_offsets.push(0);
+    let mut outer = MutableBitmap::with_capacity(n);
+    let mut inner_offsets: Vec<i64> = Vec::with_capacity(inner_ends.len() + 1);
+    inner_offsets.push(0);
+    let (values, inner) = if ordered {
+        let mut cur_elem = 0usize;
+        let mut r_idx = 0usize;
+        for r in 0..n {
+            if r_idx < runs.len() && runs[r_idx].0 == r {
+                let (_, elem_start, elem_count) = runs[r_idx];
+                debug_assert_eq!(elem_start, cur_elem);
+                cur_elem += elem_count;
                 outer.push(true);
+                r_idx += 1;
+            } else {
+                outer.push(false);
             }
-            None => outer.push(false),
+            outer_offsets.push(cur_elem as i64);
         }
-        offsets.push(flat.len() as i64);
-    }
-    let child = clock.array(&flat);
+        debug_assert_eq!(r_idx, runs.len());
+        debug_assert_eq!(cur_elem, inner_ends.len());
+        inner_offsets.extend(inner_ends.iter().map(|&end| end as i64));
+        let mut inner = MutableBitmap::with_capacity(data.len());
+        for x in &mut data {
+            let ok = x.is_finite();
+            if !ok {
+                *x = f64::NAN;
+            }
+            inner.push(ok);
+        }
+        (data, inner)
+    } else {
+        runs.sort_unstable_by_key(|r| r.0);
+        let mut values: Vec<f64> = Vec::with_capacity(data.len());
+        let mut inner = MutableBitmap::with_capacity(data.len());
+        let mut r_idx = 0usize;
+        for r in 0..n {
+            if r_idx < runs.len() && runs[r_idx].0 == r {
+                let (_, elem_start, elem_count) = runs[r_idx];
+                for e in elem_start..elem_start + elem_count {
+                    let s = if e == 0 { 0 } else { inner_ends[e - 1] };
+                    let end = inner_ends[e];
+                    for &c in &data[s..end] {
+                        let ok = c.is_finite();
+                        values.push(if ok { c } else { f64::NAN });
+                        inner.push(ok);
+                    }
+                    inner_offsets.push(values.len() as i64);
+                }
+                outer.push(true);
+                r_idx += 1;
+            } else {
+                outer.push(false);
+            }
+            outer_offsets.push((inner_offsets.len() - 1) as i64);
+        }
+        debug_assert_eq!(r_idx, runs.len());
+        (values, inner)
+    };
+    let inner_validity = (inner.unset_bits() > 0).then(|| inner.into());
+    let leaf = PrimitiveArray::new(ArrowDataType::Float64, values.into(), inner_validity);
+    let inner_dtype = ListArray::<i64>::default_datatype(ArrowDataType::Float64);
+    let child = ListArray::<i64>::new(
+        inner_dtype,
+        OffsetsBuffer::try_from(inner_offsets).expect("offsets are monotonic by construction"),
+        Box::new(leaf),
+        None,
+    );
+    let dtype = ListArray::<i64>::default_datatype(child.dtype().clone());
+    let outer_validity = (outer.unset_bits() > 0).then(|| outer.into());
+    Box::new(ListArray::<i64>::new(
+        dtype,
+        OffsetsBuffer::try_from(outer_offsets).expect("offsets are monotonic by construction"),
+        Box::new(child),
+        outer_validity,
+    ))
+}
+
+/// Clock-typed lists (`List(<clock_dtype>)`) built directly from flat CSR
+/// buffers for `smoothed_for` under delayed learning or `smooth_span`.
+pub(super) fn flat_clock_list_array(
+    clock: &crate::stream::ClockDtype,
+    n: usize,
+    mut runs: Vec<(usize, usize, usize)>,
+    data: Vec<Option<ClockValue>>,
+    ordered: bool,
+) -> Box<dyn ArrowArray> {
+    let mut offsets: Vec<i64> = Vec::with_capacity(n + 1);
+    offsets.push(0);
+    let mut outer = MutableBitmap::with_capacity(n);
+    let child = if ordered {
+        let mut cur = 0usize;
+        let mut r_idx = 0usize;
+        for r in 0..n {
+            if r_idx < runs.len() && runs[r_idx].0 == r {
+                let (_, start, len) = runs[r_idx];
+                debug_assert_eq!(start, cur);
+                cur += len;
+                outer.push(true);
+                r_idx += 1;
+            } else {
+                outer.push(false);
+            }
+            offsets.push(cur as i64);
+        }
+        debug_assert_eq!(r_idx, runs.len());
+        debug_assert_eq!(cur, data.len());
+        clock.array(&data)
+    } else {
+        runs.sort_unstable_by_key(|r| r.0);
+        let mut flat: Vec<Option<ClockValue>> = Vec::with_capacity(data.len());
+        let mut r_idx = 0usize;
+        for r in 0..n {
+            if r_idx < runs.len() && runs[r_idx].0 == r {
+                let (_, start, len) = runs[r_idx];
+                flat.extend_from_slice(&data[start..start + len]);
+                outer.push(true);
+                r_idx += 1;
+            } else {
+                outer.push(false);
+            }
+            offsets.push(flat.len() as i64);
+        }
+        debug_assert_eq!(r_idx, runs.len());
+        clock.array(&flat)
+    };
     let dtype = ListArray::<i64>::default_datatype(child.dtype().clone());
     let outer_validity = (outer.unset_bits() > 0).then(|| outer.into());
     Box::new(ListArray::<i64>::new(

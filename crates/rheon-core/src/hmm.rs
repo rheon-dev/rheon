@@ -1731,7 +1731,9 @@ impl Hmm {
             f_cur.extend(logf.iter().map(|v| (v - top_f).min(0.0).exp()));
             let start = out.len();
             out.resize(start + k, f64::NAN);
-            sm.read(pi, f_cur, &mut out[start..start + k]);
+            if sm.span().is_none() {
+                sm.read(pi, f_cur, &mut out[start..start + k]);
+            }
         }
         // `min_weight` gates what is *reported*, never what is learned: a
         // gated row still moves the filter, as it does in every other model

@@ -362,15 +362,15 @@ pub(super) fn withhold_kalman_all(extra: &mut Option<rheon_core::Extra>) {
 
 /// An instance's list-typed `kalman` smoother outputs under delayed learning.
 pub(super) struct SmoothedListOut<'a> {
-    pub(super) coef: Option<&'a mut Vec<NestedListRow>>,
-    pub(super) se: Option<&'a mut Vec<NestedListRow>>,
-    pub(super) labels: &'a mut [Vec<ClockListRow>],
+    pub(super) coef: Option<&'a mut FlatNestedF64Buf>,
+    pub(super) se: Option<&'a mut FlatNestedF64Buf>,
+    pub(super) labels: &'a mut [FlatListBuf<Option<ClockValue>>],
     pub(super) n_rows: usize,
 }
 
 /// Append one released observation's `kalman` fixed-lag smoother emission to
 /// arriving row `at`'s parallel lists, in exact release order. Rows with zero
-/// emitting releases stay `None` (materialized as `null`, never `[]`).
+/// emitting releases stay absent (materialized as `null`, never `[]`).
 pub(super) fn write_smoothed_list(
     model: &AnyModel,
     buf: &mut rheon_core::Smoothed,
@@ -382,11 +382,11 @@ pub(super) fn write_smoothed_list(
     }
     for (j, slot) in out.labels.iter_mut().enumerate() {
         let label = if buf.emitted[j] { buf.label[j] } else { None };
-        slot[at].get_or_insert_with(Vec::new).push(label);
+        slot.push(at, label);
     }
     let k = buf.coef.len() / buf.emitted.len().max(1);
-    let make_vec = |vals: &[f64], root: bool| -> Vec<f64> {
-        let mut row = vec![f64::NAN; vals.len()];
+    let fill = |dst: &mut FlatNestedF64Buf, vals: &[f64], root: bool| {
+        let row = dst.push_nan_slice(at, vals.len());
         for (j, e) in buf.emitted.iter().enumerate() {
             if *e {
                 for (o, v) in row[j * k..(j + 1) * k].iter_mut().zip(&vals[j * k..]) {
@@ -398,17 +398,12 @@ pub(super) fn write_smoothed_list(
                 }
             }
         }
-        row
     };
     if let Some(o) = out.coef {
-        o[at]
-            .get_or_insert_with(Vec::new)
-            .push(make_vec(&buf.coef, false));
+        fill(o, &buf.coef, false);
     }
     if let Some(o) = out.se {
-        o[at]
-            .get_or_insert_with(Vec::new)
-            .push(make_vec(&buf.var, true));
+        fill(o, &buf.var, true);
     }
 }
 
@@ -419,8 +414,8 @@ pub(super) fn write_hmm_smoothed_list(
     model: &AnyModel,
     buf: &mut rheon_core::Smoothed,
     pred: &[f64],
-    states: &mut [Vec<Option<Vec<f64>>>],
-    labels: &mut [Vec<ClockListRow>],
+    states: &mut [FlatListBuf<f64>],
+    labels: &mut [FlatListBuf<Option<ClockValue>>],
     at: usize,
     n_rows: usize,
 ) {
@@ -435,12 +430,10 @@ pub(super) fn write_hmm_smoothed_list(
     }
     let start = pred.len() - k;
     for (s, slot) in states.iter_mut().enumerate() {
-        slot[at].get_or_insert_with(Vec::new).push(pred[start + s]);
+        slot.push(at, pred[start + s]);
     }
     if let Some(lbl_slot) = labels.first_mut() {
-        lbl_slot[at]
-            .get_or_insert_with(Vec::new)
-            .push(buf.label.first().copied().flatten());
+        lbl_slot.push(at, buf.label.first().copied().flatten());
     }
 }
 

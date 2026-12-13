@@ -1504,7 +1504,7 @@ mod chunk_out;
 mod run_parts;
 mod span_smooth;
 use chunk_out::Buffers;
-pub use chunk_out::{ChunkOut, ClockListRow, NestedListRow};
+pub use chunk_out::{ChunkOut, ClockListRow, FlatListBuf, FlatNestedF64Buf, NestedListRow};
 use run_parts::{build_instances, joined, keep_plans, plan_buffer};
 
 mod last_row;
@@ -3795,6 +3795,8 @@ pub struct Scratch {
     r_spread: Vec<f64>,
     /// What `kalman`'s fixed-lag smoother emitted on the row.
     smoothed: rheon_core::Smoothed,
+    /// Reusable buffer for `smooth_span` emissions taken from the model.
+    span_closed: Vec<rheon_core::SmoothedRow>,
 }
 
 /// One model instance's state and its disjoint slice of the chunk output.
@@ -3880,10 +3882,10 @@ struct Instance<'a> {
     o_smoothed: Option<&'a mut Vec<Option<Vec<f64>>>>,
     o_smoothed_se: Option<&'a mut Vec<Option<Vec<f64>>>>,
     o_smoothed_for: &'a mut [Option<ClockValue>],
-    o_smoothed_list: Option<&'a mut Vec<NestedListRow>>,
-    o_smoothed_se_list: Option<&'a mut Vec<NestedListRow>>,
-    o_smoothed_state_list: &'a mut [Vec<Option<Vec<f64>>>],
-    o_smoothed_for_list: &'a mut [Vec<ClockListRow>],
+    o_smoothed_list: Option<&'a mut FlatNestedF64Buf>,
+    o_smoothed_se_list: Option<&'a mut FlatNestedF64Buf>,
+    o_smoothed_state_list: &'a mut [FlatListBuf<f64>],
+    o_smoothed_for_list: &'a mut [FlatListBuf<Option<ClockValue>>],
     /// The decay time this instance has seen (docs/WARMUP-AND-CONVERGENCE.md
     /// §2), read before each row and advanced by the rows it learns from.
     decay_time: &'a mut f64,
@@ -4811,9 +4813,9 @@ fn run_instance(
                 n_rows: inst.n_rows,
             };
             let at = if emit { ri } else { plan.drift_ri };
-            span_smooth::write(inst.model.get_mut(), out, at);
+            span_smooth::write(inst.model.get_mut(), &mut sc.span_closed, out, at);
         }
-        if learn && has_smoother {
+        if learn && has_smoother && !span_sm {
             let at = if emit { ri } else { plan.drift_ri };
             if at < inst.n_rows {
                 if !is_list_sm {
