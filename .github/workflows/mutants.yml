@@ -285,6 +285,12 @@ jobs:
       contents: read
     strategy:
       fail-fast: false
+      # Four at a time: several pushes' passes run at once (each push keeps its
+      # own group, so none cancels another), and on 2026-12-12 three of them
+      # held twelve of the account's twenty jobs while a push's CI waited four
+      # hours in the queue. Four a pass leaves CI room beside two passes; a pass
+      # takes longer, which costs nothing, while CI's wait holds the next push.
+      max-parallel: 4
       matrix:
         # A shard for every thirty of the change's mutants, so every one is
         # tested: the repo is public, and GitHub's runners cost it nothing
