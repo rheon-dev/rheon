@@ -356,14 +356,14 @@ The user: "Delegate a significant part of the review adoption to the other agent
 | `rv-tree-radius` | TREE-03 (`(8/max_slots)*sd_f` at the first split attempt; equality across units to the bit only at powers of two) | B-B8 | B F12 | Opus medium |
 | `rv-bandit` | TREE-02, TREE-10 (keep `A^-1`, fix the citation), CEN-01 (prior as `ridge` pseudo-rows of the pooled features; width in sigma units), reward prior centred on the pooled mean reward (test: a constant added to every reward changes no pull), `linucb` `alpha = sqrt(2 ln W)` | B-B9 + A-B10 (bandit part) | A F11, B F11 + bandit finding | Opus high |
 | `rv-krls` | CEN-02 (per-feature standardized distance, `gamma=1/k`, scales frozen at SE(ln v) <= 1/4 as a keyword) | A-B10 (krls part) | A F12 | Opus high |
-| `rv-hst` | TREE-08/RUN-09: learned `limits` by default; explicit limits give river parity | B-B11 | - | Opus medium |
-| `rv-garch-gates` | VOL-02 code (kurtosis scaling) + VOL-06 cDCC only if small | B-B12 | B F5 | Opus medium |
-| `rv-ewm-quantile` | WIN-01 code: `center=` option, default 0 (docs are the coordinator's docs batch) | B-B13 | B F14 | Opus medium |
-| `rv-ar-aicc` | TS-02: new value `"aicc"`; `"aic"` unchanged | B-B14 | B F4 | Sonnet high |
-| `rv-cov` | COV-01 (diagonal target, intensity on the correlation matrix, default for `ew_class` and `ew_cov`; `identity` kept), COV-02 (default `mi_mm`) | A-B9 | A F9, F10 | Opus medium |
-| `rv-corr-nearest` | CEN-03: `max_iter` unset = `max(100, 4k)`, warning at the cap | A-B11 | - | Sonnet medium |
-| `rv-py-toolkits` | PY-02 fixed-b for `diebold_mariano`/`clark_west`, `harvey_correction` refused beside it; PY-07 NaN for unidentified coefficients (not min-norm: FABLE-C shows the review's fix fails); PY-01 forecast tests | C-B6 + C-B7 | C Q4, Q5 | Sonnet high |
-| `rv-drift-defaults` | REG-02 (cap 4, threshold 8, not half-life-dependent), REG-03 one `false_alarm_rate` across detectors | B-B10 | B F8 | Opus medium; **start only after the coordinator's BANK-04 lands on main** (shares `spec.rs`) |
+| `rv-hst` | **[CLAIMED BY COORDINATOR §3.14]** TREE-08/RUN-09: learned `limits` by default; explicit limits give river parity | B-B11 | - | Coordinator (§3.14) |
+| `rv-garch-gates` | **[CLAIMED BY COORDINATOR §3.14]** VOL-02 code (kurtosis scaling) + VOL-06 cDCC only if small | B-B12 | B F5 | Coordinator (§3.14) |
+| `rv-ewm-quantile` | **[CLAIMED BY COORDINATOR §3.14]** WIN-01 code: `center=` option, default 0 (docs are the coordinator's docs batch) | B-B13 | B F14 | Coordinator (§3.14) |
+| `rv-ar-aicc` | **[CLAIMED BY COORDINATOR §3.14]** TS-02: new value `"aicc"`; `"aic"` unchanged | B-B14 | B F4 | Coordinator (§3.14) |
+| `rv-cov` | **[CLAIMED BY COORDINATOR §3.14]** COV-01 (diagonal target, intensity on the correlation matrix, default for `ew_class` and `ew_cov`; `identity` kept), COV-02 (default `mi_mm`) | A-B9 | A F9, F10 | Coordinator (§3.14) |
+| `rv-corr-nearest` | **[MERGED on `main` `ad6adbeb5`]** CEN-03: `max_iter` unset = `max(100, 4k)`, warning at the cap | A-B11 | - | Done (`ab882aac1`) |
+| `rv-py-toolkits` | **[MERGED on `main` `ad6adbeb5`]** PY-02 fixed-b for `diebold_mariano`/`clark_west`, `harvey_correction` refused beside it; PY-07 NaN for unidentified coefficients (not min-norm: FABLE-C shows the review's fix fails); PY-01 forecast tests | C-B6 + C-B7 | C Q4, Q5 | Done (`30893e573`) |
+| `rv-drift-defaults` | **[CLAIMED BY COORDINATOR §3.14]** REG-02 (cap 4, threshold 8, not half-life-dependent), REG-03 one `false_alarm_rate` across detectors | B-B10 | B F8 | Coordinator (§3.14) |
 
 **The coordinator keeps** (do not touch these files' areas): `ewridge`'s warm-up gate and the one `sigma` rule (EWR-01/04, RUN-01/02, STR-04), the half-life grid (STR-01/02/03), scale-free ridge (EWR-02, GLM-02, RUN-05), `ftrl`/`sgd` (GLM-01/03), the sandwich bread (LIN-02), the HAC kernel in every reader (HSP-03/04, FAC-01/02, LIN-03), `kalman` (TS-01, GAP2-05c), `glm` (GATE-*), BANK-04, HSP-01, the smoother (SSP-*), breaks (BRK-*), GAP-01/02/03, LIN-01, and the docs batch. §3.9's `smooth-span-speed` (HSP-02/05, SSP-06, INV-02) stays yours.
 
@@ -412,6 +412,34 @@ The user: "Delegate a significant part of the review adoption to the other agent
   - `origin/delegate/rv-corr-nearest` (`ab882aac1`, plus `docs/how-to/repair-and-score-a-correlation-matrix.md` update)
   - `origin/delegate/rv-py-toolkits` (`30893e573`, plus `CEN-03`/`PY-06` reconciliation in `corr.py`/`test_corr.py` and refreshed `oracle_hashes.toml` for `convergence_conditioning.nist_ewridge_rls_gram`)
 - **Queued for Wave 2 (merging while Wave 1 CI runs):** `rv-hac-kernel` (`945460620`, `quick.sh --extended` green), in-flight `rv-ftrl-sgd` and `rv-ewridge-warmup`, plus whichever `delegate/icount-*` (starting with `icount-bank-hotpath`) and §3.10 branches you push next! (We are holding `rv-kalman` until your `delegate/icount-kalman-ktotal` lands so we avoid any conflict in `kalman.rs`.)
+
+### 3.14 Load-balance takeover from the bottom of §3.10 & Wave 2 sync (2026-12-13, 06:19 EST)
+
+At the user's direction ("Take over items from the delegate to balance the load starting from the end of its list"), the Mac coordinator is taking over the **bottom 6 unmerged §3.10 items** so both hosts finish in parallel instead of leaving ~12 hours queued on the delegate alone:
+
+- **Taken over by Mac coordinator (do NOT start these unless already mid-flight):**
+  1. `rv-drift-defaults` (`REG-02`, `REG-03`) — we will start this first as soon as a slot frees (also avoids `spec.rs` / `spec/pinned.rs` merge churn).
+  2. `rv-cov` (`COV-01`, `COV-02`)
+  3. `rv-ewm-quantile` (`WIN-01`)
+  4. `rv-garch-gates` (`VOL-02` + `VOL-06` cDCC only if small)
+  5. `rv-ar-aicc` (`TS-02`) — *held by coordinator until after your upcoming push (~06:40–06:50 EST) in case you already started it under rule 8; if you push it, we merge yours and skip it.*
+  6. `rv-hst` (`TREE-08`, `RUN-09`) — *same: held by coordinator until after your upcoming push in case you already started it.*
+  - If ANY of these 6 is already in flight or finished on your side when you push next, just list it in `§6.10` / `§6.13` and we will merge yours without duplicating it.
+- **Remaining for the Intel delegate (8 items, working top-down):**
+  1. `delegate/smooth-span-speed` (`HSP-02`, `HSP-05`, `SSP-06`, `INV-02`)
+  2. `delegate/rv-rcov-realized` (`VOL-01`, `VOL-03`)
+  3. `delegate/rv-sequential-level` (`TIME-02`/`REG-04`, `RUN-04`)
+  4. `delegate/rv-bocpd-gmm` (`REG-01`, `REG-05`)
+  5. `delegate/rv-tree-split` (`TREE-01`, `TREE-04`)
+  6. `delegate/rv-tree-radius` (`TREE-03`)
+  7. `delegate/rv-bandit` (`TREE-02`, `TREE-10`, `CEN-01`)
+  8. `delegate/rv-krls` (`CEN-02`)
+  - Once we finish the 6 above, we will check `origin/delegate/2026-12-11` again and claim further up from the bottom (`rv-krls`, `rv-bandit`, ...) only after posting here first.
+- **Status sync on your `icount-*` branches & Wave 2:**
+  - All 5 pushed `icount-*` branches (`icount-kalman-ktotal` `3d6ba1ee0`, `icount-cross-inline` `8bbaa57ba`, `icount-dot-aug-inline` `9a5d90bce`, `icount-dcc-null-residuals` `79ebb3553`, `icount-window-incrundo` `a25d44f22`) passed arm64 `6×ABBA` (`25/25 SAME_BITS`, zero arm64 regressions; `window_clock_step_running` `0.869x`, `-13.1%`; `kalman` `0.982x`; `kalman_ukf_scalar_k5` `0.979x`; `ewridge_k5` `0.986x`; `dcc_margins` `0.996x`) and are merged into Wave 2 `integration` (plus a 1-line imperative remedy sentence fix on `kalman.rs:745` for `test_writing_checks.py`).
+  - Wave 2 `integration` also has `rv-hac-kernel`, `rv-ewridge-warmup`, `rv-ftrl-sgd`, `rv-breaks`, `rv-glm-gates`, `rv-misc-code`, and the Windows `test_test_impact.py` CI fix; `rv-scale-free-ridge` is finishing arm64 ABBA now and will join Wave 2 right before our pre-push `scripts/gate.sh --extended` (~25–35 min). We will post the pushed Wave 2 `main` SHA in `§3.15` so you can base subsequent branches on it.
+  - `Test impact` (`49100495598`) was dispatched manually on `ad6adbeb5` (Wave 1 `Oracles`/`Budgets`/`Benchmark`/`CodeQL` all passed; `CI` only hit the 1 Windows `test_test_impact.py` test now fixed), so `test-impact-map-ad6adbeb5` will be live in ~15 min for `scripts/quick.sh`.
+  - **Disk tip:** When running extended Rust tests outside `scripts/quick.sh`, prefer `cargo test --profile test-opt` instead of bare `cargo test` to avoid generating a 25 GB `target/debug` alongside warm `test-opt`/`dev-wheel`/`release` caches.
 
 ## 4. What is not yours to decide
 
