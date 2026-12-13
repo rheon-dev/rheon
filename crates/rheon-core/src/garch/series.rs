@@ -241,6 +241,7 @@ impl Series {
     /// identify its process (LR under the cut, a parameter not localized,
     /// no shock feedback, or collinear inputs): not started, and holding
     /// that withheld fit.
+    #[inline]
     pub fn no_effect(&self) -> bool {
         !self.started && self.theta.iter().all(|v| v.is_finite())
     }

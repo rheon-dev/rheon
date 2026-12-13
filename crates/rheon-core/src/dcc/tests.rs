@@ -1755,3 +1755,103 @@ fn a_stage_with_any_value_off_has_not_the_values_a_stream_writes() {
     s.theta[0] = -1.0;
     assert!(!s.has_values());
 }
+
+/// Skipping `null_residuals` when no margin waits at its bound stays
+/// bit-identical across unstarted warm-up, steady state, missing/NaN targets
+/// right after finite rows (no stale thread-local `ROW` scratch leak), zero
+/// weight, restored `nulled` flags with started margins, and `margins = None`.
+#[test]
+fn null_residuals_fast_path_edge_cases_match_predict_and_do_not_leak_scratch() {
+    let k = 2;
+    let bits = |r: &[f64]| r.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
+
+    // 1. With margins: unstarted -> steady state -> None -> NaN -> zero weight -> finite.
+    let rows = garch_returns(&adcc_stream(k, 5000, [0.04, 0.92, 0.0], 0.5, None, 29));
+    let mut c = cfg(k, false, None);
+    c.warm_rows = 200;
+    c.margins = Some(GarchCfg {
+        n_targets: k,
+        vol: GarchVol::Gjr,
+        dist: GarchDist::T,
+        truncation: None,
+        variance_targeting: false,
+        warm_rows: 1000,
+        warm_span: None,
+        horizons: Vec::new(),
+        max_forecast_work: None,
+        min_weight: 0.0,
+        max_state_bytes: None,
+        n_inputs: 0,
+        adaptive_start: false,
+    });
+    let mut m = Dcc::new(c).unwrap();
+    for (t, r) in rows.iter().enumerate() {
+        let y = ys(r);
+        let p = m.predict_with(&[], &y, 1.0);
+        let s = m.step(&[], &y, 1.0, 1.0);
+        assert_eq!(bits(&p.pred), bits(&s.pred), "warm/steady row {t}");
+        assert_eq!(p.n_eff.to_bits(), s.n_eff.to_bits(), "warm/steady row {t}");
+    }
+    assert!(m.started() && m.margins().unwrap().started().iter().all(|&s| s));
+    assert!(!m.margins().unwrap().any_no_effect_at_bound());
+
+    // Immediately after finite rows (so thread-local `ROW.zs` holds finite
+    // values), feed missing target, NaN target, zero-weight, and normal rows.
+    let w_before = m.stage.w;
+    let missing = [None, Some(0.5)];
+    let p_miss = m.predict_with(&[], &missing, 1.0);
+    let s_miss = m.step(&[], &missing, 1.0, 1.0);
+    assert_eq!(bits(&p_miss.pred), bits(&s_miss.pred));
+    assert!(
+        s_miss.pred.last().unwrap().is_nan(),
+        "log-density must stay NaN when a target is missing"
+    );
+    assert_eq!(
+        m.stage.w.to_bits(),
+        w_before.to_bits(),
+        "stage must not learn a row with a missing target"
+    );
+
+    let nan_y = [Some(f64::NAN), Some(0.25)];
+    let p_nan = m.predict_with(&[], &nan_y, 1.0);
+    let s_nan = m.step(&[], &nan_y, 1.0, 1.0);
+    assert_eq!(bits(&p_nan.pred), bits(&s_nan.pred));
+    assert_eq!(m.stage.w.to_bits(), w_before.to_bits());
+
+    let finite = [Some(0.3), Some(-0.4)];
+    let p_zero = m.predict_with(&[], &finite, 1.0);
+    let s_zero = m.step(&[], &finite, 1.0, 0.0);
+    assert_eq!(bits(&p_zero.pred), bits(&s_zero.pred));
+    assert_eq!(m.stage.w.to_bits(), w_before.to_bits());
+
+    let p_fin = m.predict_with(&[], &finite, 1.0);
+    let s_fin = m.step(&[], &finite, 1.0, 1.0);
+    assert_eq!(bits(&p_fin.pred), bits(&s_fin.pred));
+    assert!(m.stage.w > w_before);
+
+    // 2. Loaded state edge case: `nulled[0] == true` while all margins are
+    // already started (`!any_no_effect_at_bound()`). `hold_one_way` must still
+    // start the stage afresh on the next learned usable row and clear `nulled`.
+    let mut restored = m.clone();
+    restored.nulled[0] = true;
+    assert!(!restored.margins().unwrap().any_no_effect_at_bound());
+    let _ = restored.step(&[], &finite, 1.0, 1.0);
+    assert!(
+        !restored.started(),
+        "stage must start afresh on nulled->own"
+    );
+    assert_eq!(restored.nulled, [false, false]);
+    assert_eq!(restored.stage.rows(&restored.cfg), 1);
+
+    // 3. `margins = None` with finite and missing targets.
+    let mut bare = Dcc::new(cfg(k, false, None)).unwrap();
+    for y in [
+        [Some(0.2), Some(-0.3)],
+        [None, Some(0.4)],
+        [Some(0.5), Some(0.1)],
+    ] {
+        let p = bare.predict_with(&[], &y, 1.0);
+        let s = bare.step(&[], &y, 1.0, 1.0);
+        assert_eq!(bits(&p.pred), bits(&s.pred));
+    }
+}
