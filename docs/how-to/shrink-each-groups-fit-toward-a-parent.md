@@ -75,17 +75,17 @@ for spec in specs:
 ```
 
 ```text
-parent: 2.13 on every row, 2.18 on the first 15
-alone: 1.71 on every row, 3.58 on the first 15
-3 rows, level and slope: 1.10 on every row, 1.32 on the first 15
-3 rows, slope only: 1.08 on every row, 1.26 on the first 15
-10 rows, level and slope: 1.19 on every row, 1.52 on the first 15
-10 rows, slope only: 1.07 on every row, 1.23 on the first 15
-30 rows, level and slope: 1.41 on every row, 1.80 on the first 15
-30 rows, slope only: 1.06 on every row, 1.22 on the first 15
+parent: 2.12 on every row, 2.17 on the first 15
+alone: 1.10 on every row, 1.37 on the first 15
+3 rows, level and slope: 1.07 on every row, 1.27 on the first 15
+3 rows, slope only: 1.06 on every row, 1.23 on the first 15
+10 rows, level and slope: 1.15 on every row, 1.44 on the first 15
+10 rows, slope only: 1.05 on every row, 1.18 on the first 15
+30 rows, level and slope: 1.37 on every row, 1.73 on the first 15
+30 rows, slope only: 1.04 on every row, 1.17 on the first 15
 ```
 
-With unit noise variance, `1.06` MSE is nearly optimal. The pooled `parent` misses per-store intercepts, while unpooled stores (`alone`) exceed three times the noise variance on their first 15 rows. Shrinking only the slope (`prior_include_intercept=False`) performs best because store intercepts differ far more than slopes. Every child spec predicts from a group's very first row by borrowing the parent's fit (`min_weight` defaults to `0` under a prior), whereas unpooled groups wait through warm-up.
+With unit noise variance, `1.04` MSE is nearly optimal. The pooled `parent` misses per-store intercepts, while unpooled stores (`alone`) read `1.37` on their first 15 rows, against `1.17` for the best child. Shrinking only the slope (`prior_include_intercept=False`) performs best because store intercepts differ far more than slopes. Every child spec predicts from a group's very first row by borrowing the parent's fit (`min_weight` defaults to `0` under a prior), whereas unpooled groups wait through warm-up. Their noise gate holds each store's first 5 rows, which this comparison leaves out, so `alone`'s early error here starts at row 5.
 
 ### Keep delays, step-backs, and formula targets causal
 

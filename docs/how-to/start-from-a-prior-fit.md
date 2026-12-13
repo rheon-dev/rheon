@@ -83,9 +83,9 @@ for spec in specs:
 
 ```text
 today's slope 2.2, yesterday's 2.0
-no_prior: slope after 3 rows 2.47, 50 rows 2.20, 2,000 rows 2.19; error over the first 20 rows 1.32
-fading: slope after 3 rows 2.02, 50 rows 2.13, 2,000 rows 2.19; error over the first 20 rows 1.03
-lasting: slope after 3 rows 2.01, 50 rows 2.01, 2,000 rows 2.01; error over the first 20 rows 1.09
+no_prior: slope after 3 rows 2.47, 50 rows 2.20, 2,000 rows 2.19; error over the first 20 rows 1.26
+fading: slope after 3 rows 2.02, 50 rows 2.13, 2,000 rows 2.19; error over the first 20 rows 0.97
+lasting: slope after 3 rows 2.01, 50 rows 2.01, 2,000 rows 2.01; error over the first 20 rows 1.08
 ```
 
 Without a prior, early slopes are noisy (`2.47` after 3 rows). The fading prior opens near `2.0` and moves to `2.19` as today's rows dominate. The permanent prior locks the slope at `2.01`, because `ridge=20` on the mean scale outweighs unit-variance rows twenty to one and moves only `0.2/21` off the prior.

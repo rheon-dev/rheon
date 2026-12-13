@@ -1030,6 +1030,14 @@ impl OnlineModel for VectorAr {
         self.fit.set_solve_share(share);
     }
 
+    fn set_inflation_form(&mut self, form: crate::InflationForm) {
+        self.fit.set_inflation_form(form);
+    }
+
+    fn spread_inflation_into(&self, out: &mut Vec<f64>) -> bool {
+        OnlineModel::spread_inflation_into(&self.fit, out)
+    }
+
     fn set_first_period_by_share(&mut self, on: bool) {
         self.fit.set_first_period_by_share(on);
     }

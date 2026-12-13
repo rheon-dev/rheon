@@ -401,101 +401,101 @@ impl<'a> Sink<'a> {
     }
 
     /// `emit_selected` and `emit_averaged` over one run's rows.
+    ///
+    /// Each slot's loss is its selection score at the grid's one memory
+    /// (`stream/selection.rs`), or, under `selection_half_life = "own"` and
+    /// in a stream restored from a file written before the score, its own
+    /// `sigma` squared. Only a slot that predicts on the row is ranked: a
+    /// gated slot's spread still learns, and ranking it chose a slot whose
+    /// prediction is null, so the selection was null where another slot
+    /// predicted.
+    ///
+    /// The average weighs each slot `exp(-eta * (loss / loss_best - 1))`,
+    /// normalized -- a ratio to the best slot's, so `eta` means the same in
+    /// any target's units (review 2026-09-12, S23). `eta` is `average_eta`
+    /// where given, else half the score's decayed count of rows, the least
+    /// among the slots averaged: under forgetting a slot's log-likelihood is
+    /// `-(R/2)·loss/σ²`, so that is the posterior's weight. Ranked on
+    /// `sigma`, its default is 1.
     fn absorb_derived(&mut self, ch: &ChunkOut) {
+        if !(self.spec.emit_selected || self.spec.emit_averaged) {
+            return;
+        }
         let (n_models, nc, m) = (self.d.n_models, self.d.nc, self.d.m);
         let nr = ch.rows.len();
-        if self.spec.emit_averaged {
-            // Exponentially weighted forecaster: weight each slot by
-            // exp(-eta * (sigma² / sigma²_best - 1)), normalized -- each slot's EW
-            // squared error as a ratio to the best slot's, so `eta` means the same
-            // in any target's units. The difference it replaced made `eta = 1` an
-            // equal-weight mean for a return and the argmin for a price (review
-            // 2026-09-12, S23). `sigma` is that error's square root, already
-            // tracked for E12, so this costs one pass.
-            let eta = self.spec.average_eta_or_default();
-            for (ri, &i) in ch.rows.iter().enumerate() {
-                if !ch.processed[ri] {
-                    continue;
-                }
-                let sig =
-                    |mi: usize, slot: usize| ch.sigma[ChunkOut::at(ch.n_slots, nr, mi, slot, ri)];
-                let prd =
-                    |mi: usize, slot: usize| ch.pred[ChunkOut::at(ch.n_slots, nr, mi, slot, ri)];
-                for (t_i, avg_t) in self.avg_pred.iter_mut().enumerate() {
-                    // The best loss is the denominator: the best slot weighs
-                    // exp(0) = 1, and no weight overflows. At a best of 0 the
-                    // ratio's limit is the argmin -- every slot at 0, no other.
-                    let mut best = f64::INFINITY;
-                    for mi in 0..n_models {
-                        for c_i in 0..nc {
-                            let s = sig(mi, t_i * nc + c_i);
-                            if s.is_finite() && prd(mi, t_i * nc + c_i).is_finite() {
-                                best = best.min(s * s);
-                            }
-                        }
-                    }
-                    if !best.is_finite() {
-                        continue;
-                    }
-                    let (mut num, mut den) = (0.0, 0.0);
-                    for mi in 0..n_models {
-                        for c_i in 0..nc {
-                            let slot = t_i * nc + c_i;
-                            let (s, p) = (sig(mi, slot), prd(mi, slot));
-                            if s.is_finite() && p.is_finite() {
-                                // A slot past the best weighs `exp(-eta *
-                                // excess)`, and the best weighs 1 at any
-                                // `eta`: at `inf`, `-inf * 0` made it NaN
-                                // (review 2026-09-12, S27).
-                                let excess = if best > 0.0 {
-                                    s * s / best - 1.0
-                                } else if s * s == 0.0 {
-                                    0.0
-                                } else {
-                                    f64::INFINITY
-                                };
-                                let wgt = if excess > 0.0 {
-                                    (-eta * excess).exp()
-                                } else {
-                                    1.0
-                                };
-                                num += wgt * p;
-                                den += wgt;
-                            }
-                        }
-                    }
-                    if den > 0.0 {
-                        avg_t[i] = Some(num / den);
-                    }
-                }
+        let on_score = ch.score_ranked && !ch.sel_score.is_empty();
+        let given_eta = self.spec.average_eta_given();
+        for (ri, &i) in ch.rows.iter().enumerate() {
+            if !ch.processed[ri] {
+                continue;
             }
-        }
-        if self.spec.emit_selected {
-            for (ri, &i) in ch.rows.iter().enumerate() {
-                if !ch.processed[ri] {
+            let at = |mi: usize, slot: usize| ChunkOut::at(ch.n_slots, nr, mi, slot, ri);
+            // A slot's loss where it predicts on the row, and its count.
+            let ranked = |mi: usize, slot: usize| -> Option<(f64, f64, f64)> {
+                let p = ch.pred[at(mi, slot)];
+                if !p.is_finite() {
+                    return None;
+                }
+                let (loss, rows) = if on_score {
+                    (ch.sel_score[at(mi, slot)], ch.sel_rows[at(mi, slot)])
+                } else {
+                    let s = ch.sigma[at(mi, slot)];
+                    (s * s, f64::NAN)
+                };
+                loss.is_finite().then_some((loss, rows, p))
+            };
+            for t_i in 0..m {
+                let mut best: Option<(f64, usize, usize)> = None;
+                let mut least_rows = f64::INFINITY;
+                for mi in 0..n_models {
+                    for c_i in 0..nc {
+                        if let Some((loss, rows, _)) = ranked(mi, t_i * nc + c_i) {
+                            if best.is_none_or(|(b, _, _)| loss < b) {
+                                best = Some((loss, mi, c_i));
+                            }
+                            least_rows = least_rows.min(rows);
+                        }
+                    }
+                }
+                let Some((best, b_mi, b_c)) = best else {
+                    continue;
+                };
+                if self.spec.emit_selected {
+                    self.sel_pred[t_i][i] = Some(ch.pred[at(b_mi, t_i * nc + b_c)]);
+                    self.sel_name[t_i][i] = Some(b_mi * nc + b_c);
+                }
+                if !self.spec.emit_averaged {
                     continue;
                 }
-                let sig =
-                    |mi: usize, slot: usize| ch.sigma[ChunkOut::at(ch.n_slots, nr, mi, slot, ri)];
-                let prd =
-                    |mi: usize, slot: usize| ch.pred[ChunkOut::at(ch.n_slots, nr, mi, slot, ri)];
-                for t_i in 0..m {
-                    let mut best: Option<(f64, usize, usize)> = None;
-                    for mi in 0..n_models {
-                        for c_i in 0..nc {
-                            let s = sig(mi, t_i * nc + c_i);
-                            if s.is_finite() && best.is_none_or(|(b, _, _)| s < b) {
-                                best = Some((s, mi, c_i));
-                            }
-                        }
+                let eta = given_eta.unwrap_or(if on_score { least_rows / 2.0 } else { 1.0 });
+                let (mut num, mut den) = (0.0, 0.0);
+                for mi in 0..n_models {
+                    for c_i in 0..nc {
+                        let Some((loss, _, p)) = ranked(mi, t_i * nc + c_i) else {
+                            continue;
+                        };
+                        // A slot past the best weighs `exp(-eta * excess)`,
+                        // and the best weighs 1 at any `eta`: at `inf`,
+                        // `-inf * 0` made it NaN (review 2026-09-12, S27).
+                        // At a best of 0 the ratio's limit is the argmin.
+                        let excess = if best > 0.0 {
+                            loss / best - 1.0
+                        } else if loss == 0.0 {
+                            0.0
+                        } else {
+                            f64::INFINITY
+                        };
+                        let wgt = if excess > 0.0 {
+                            (-eta * excess).exp()
+                        } else {
+                            1.0
+                        };
+                        num += wgt * p;
+                        den += wgt;
                     }
-                    if let Some((_, mi, c_i)) = best {
-                        let p = prd(mi, t_i * nc + c_i);
-                        if p.is_finite() {
-                            self.sel_pred[t_i][i] = Some(p);
-                            self.sel_name[t_i][i] = Some(mi * nc + c_i);
-                        }
-                    }
+                }
+                if den > 0.0 {
+                    self.avg_pred[t_i][i] = Some(num / den);
                 }
             }
         }

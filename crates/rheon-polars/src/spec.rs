@@ -65,6 +65,7 @@ mod krls;
 mod moments;
 mod tree;
 mod vector_ar;
+pub(crate) mod warmup_rules;
 pub use amf::{AmfClassifierSpec, AmfRegressorSpec, amf_classifier_cfg, amf_regressor_cfg};
 pub use anomaly::{
     HalfSpaceTreesSpec, RandomCutForestSpec, half_space_trees_cfg, random_cut_forest_cfg,
@@ -2692,10 +2693,11 @@ pub struct Spec {
     /// Withhold predictions while the estimation error is expected to
     /// inflate the prediction error over the noise floor by more than this:
     /// `error_inflation = sqrt(1 + estimation variance / noise)` (§2.1).
-    /// `ewridge`: `sqrt(1 + edf / n_kish)`, the effective degrees of freedom
-    /// the last solve used over Kish's effective sample size behind the fit,
-    /// default `sqrt(2)`, the estimation variance no larger than the noise
-    /// being fitted. Off (`inf`) unless set on the others (docs/PLAN.md task
+    /// `ewridge`: `sqrt(1 + edf / (n_kish - edf - 1))`, a row the fit has
+    /// not seen, `edf` the effective degrees of freedom the last solve used
+    /// and `n_kish` Kish's effective sample size behind the fit
+    /// (`error_inflation_form`), default `sqrt(2)`, the estimation variance
+    /// no larger than the noise being fitted. Off (`inf`) unless set on the others (docs/PLAN.md task
     /// 116): `rls`, `sqrt(1 + k_total / n_kish)`, its edf's bound under the
     /// fading prior; `lasso`, `sqrt(1 + df / n_kish)` per path point, `df`
     /// the active count plus the intercept; `kalman`, per row and exact,
@@ -2706,6 +2708,15 @@ pub struct Spec {
     /// model, which is left to `min_weight`.
     #[serde(default)]
     pub max_error_inflation: Option<Num>,
+    /// The noise gate's statistic on `ewridge`, `ar`, `vector_ar` and
+    /// `hawkes` (`spec/warmup_rules.rs`): `"bound"`, the default, a row the
+    /// fit has not seen, `sqrt(1 + edf / (n_kish - edf - 1))`, with the first
+    /// solve at Kish's size of a row per coefficient and `sigma` folded over
+    /// each row's inflation; or `"in_sample"`, the rows already fitted,
+    /// `sqrt(1 + edf / n_kish)`, with the first solve at a weight of a row
+    /// per coefficient and the spread folded raw.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error_inflation_form: Option<String>,
     /// Emit `error_inflation_<slot>`: the same ratio for *this* row's
     /// features, `sqrt(1 + h(x))`, so a row leaning on a direction the data
     /// never showed reads large where the stream average cannot see it.
@@ -3101,9 +3112,18 @@ pub struct Spec {
     /// Sharpness of the averaging weights, `exp(−eta · (σ²/σ²_best − 1))`:
     /// at 1, a slot whose error is twice the best's weighs `e⁻¹` of it. Large
     /// values approach `emit_selected`'s argmin, and `"inf"` is it, a tie
-    /// shared; small values approach an equal-weight mean. Default 1.
+    /// shared; small values approach an equal-weight mean. Default: half
+    /// the selection score's weight counted in rows, read at the row, the
+    /// posterior's own sharpness under forgetting.
     #[serde(default)]
     pub average_eta: Option<Num>,
+    /// The memory `emit_selected` and `emit_averaged` rank the slots on, in
+    /// clock units: each slot's EW mean squared out-of-sample error at this
+    /// one half-life (`spec/warmup_rules.rs`). Default the geometric mean of
+    /// the grid's finite half-lives; `"own"` ranks each slot on its own
+    /// `sigma`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selection_half_life: Option<warmup_rules::SelectionMemory>,
     /// Emit `selected_<target>` and `pred_<target>__selected`: online model
     /// selection across every grid slot for that target (ridge values, feature
     /// sets and half-lives), by lowest EW out-of-sample error. Generalizes the
@@ -3696,28 +3716,6 @@ impl Spec {
         self.min_settled_frac.map_or(0.0, |v| v.0)
     }
 
-    /// The noise gate: on `ewridge`, `sqrt(2)` unless set -- the estimation
-    /// variance no larger than the noise (§2), the gate that replaced its
-    /// `k + 1` floor -- and so on `ar` and `vector_ar`, whose fits are
-    /// `ewridge`'s and whose only other guard on the early rows is that the
-    /// fit is unique (PLAN 584, M12-5 and M13-14: a 3-row `ar` with three
-    /// coefficients predicted at an rmse of 242 against a noise of 1); on
-    /// every other model off, infinite, unless set: those keep their
-    /// `min_weight` defaults, and no default moves (docs/PLAN.md task 116,
-    /// D8).
-    pub fn max_error_inflation_or_default(&self) -> f64 {
-        let default = match self.model {
-            // `hawkes` likewise: its fit is a least-squares solve, and the
-            // events it rests on, against its parameters, are the gate.
-            ModelKind::EwRidge { .. }
-            | ModelKind::Ar { .. }
-            | ModelKind::VectorAr(_)
-            | ModelKind::Hawkes { .. } => 2f64.sqrt(),
-            _ => f64::INFINITY,
-        };
-        self.max_error_inflation.map_or(default, |v| v.0)
-    }
-
     // The diagnostics' defaults, each read here and nowhere else, so the
     // stream that builds a diagnostic and `crate::defaults`, which the API
     // snapshot pins them through, read one value (review 2026-10-06, AP1,
@@ -3760,11 +3758,6 @@ impl Spec {
     /// The lag of `emit_autocorr`, `1` unless set.
     pub fn resid_autocorr_lag_or_default(&self) -> usize {
         self.resid_autocorr_lag.unwrap_or(1)
-    }
-
-    /// The sharpness of `emit_averaged`'s weights, `1` unless set.
-    pub fn average_eta_or_default(&self) -> f64 {
-        self.average_eta.map_or(1.0, |n| n.0)
     }
 
     /// Whether any of this spec's model instances forgets: a finite
@@ -4779,8 +4772,8 @@ impl Spec {
         if let Some(v) = self.average_eta.filter(|v| v.0 <= 0.0 || v.0.is_nan()) {
             no.refuse(format!(
                 "spec {name:?}: average_eta must be above 0, but it is {}. Set average_eta to a \
-                 positive value, such as the default 1, or to inf to take the best slot alone, \
-                 as emit_selected does.",
+                 positive value, such as 1, leave it out for half the selection score's weight \
+                 in rows, or set it to inf to take the best slot alone, as emit_selected does.",
                 v.0
             ));
         }
@@ -4820,6 +4813,7 @@ impl Spec {
         if self.average_eta.is_some() && !self.emit_averaged {
             no.refuse(needs("average_eta", "emit_averaged"));
         }
+        self.check_warmup_rules(no);
         if self.resid_autocorr_lag.is_some() && !self.emit_autocorr {
             no.refuse(needs("resid_autocorr_lag", "emit_autocorr"));
         }

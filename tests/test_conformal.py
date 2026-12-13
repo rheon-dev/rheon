@@ -772,7 +772,19 @@ class TestRowSemantics:
         q1 = (field(one, "hi_y0") - field(one, "lo_y0")) / 2
         q2 = (field(two, "hi_y0") - field(two, "lo_y0")) / 2
         assert q2[200] == q1[200]
-        ratio = (q2[201] - q2[200]) / (q1[201] - q1[200])
+
+        # The interval is the row's own scale `eps = sqrt(1 + p / (n - p -
+        # 1))` times the step's quantile, and the heavier row moves Kish's
+        # `n` at row 201: the step is read with the scale taken out.
+        def eps(w: np.ndarray, i: int, p: int = 2) -> float:
+            a = w[:i] * 0.5 ** ((i - 1 - np.arange(i)) / 100.0)
+            return float(np.sqrt(1.0 + p / (a.sum() ** 2 / (a**2).sum() - p - 1.0)))
+
+        w1 = np.ones(400)
+        w2 = np.where(np.arange(400) == 200, 2.0, 1.0)
+        s1 = [q1[i] / eps(w1, i) for i in (200, 201)]
+        s2 = [q2[i] / eps(w2, i) for i in (200, 201)]
+        ratio = (s2[1] - s2[0]) / (s1[1] - s1[0])
         assert 1.95 < ratio < 2.0, ratio
         assert abs(q1[201] - q1[200]) > 1e-4, "row 200 should have taken a step"
 

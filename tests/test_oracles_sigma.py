@@ -9,7 +9,8 @@ target, a skipped row's step folded into the next -- still ages the rest
 sigma``. Every other diagnostic that reads the spread -- ``zscore``,
 drift's scale, the conformal band, ``emit_selected`` and ``emit_averaged``
 -- takes this number as its input in its own tests, and until now only the
-windowed spread (``tests/test_second_opinion.py::TestWindowedSpread``, unit
+windowed spread
+(``tests/test_second_opinion_windows.py::TestWindowedSpread``, unit
 weights, a row-count clock) was held to anything.
 
 The residuals are the bank's own: the fits behind them are held by the
@@ -95,7 +96,16 @@ def _spec(model, half_life, *, gated=True):
     elif model != "ewridge":
         kw["min_weight"] = 0.0
     if model == "ewridge":
-        return rp.spec.ewridge("m", ridge=[1e-6, 0.5], max_error_inflation=float("inf"), **kw)
+        # The in-sample form's spread folds each residual as it is; the
+        # bound form's folds it over its row's deflator, held to that
+        # definition in tests/test_second_opinion_warmup_gate.py.
+        return rp.spec.ewridge(
+            "m",
+            ridge=[1e-6, 0.5],
+            max_error_inflation=float("inf"),
+            error_inflation_form="in_sample",
+            **kw,
+        )
     if model == "lasso":
         return rp.spec.lasso("m", penalties=[0.1, 0.0], **kw)
     if model == "huber":

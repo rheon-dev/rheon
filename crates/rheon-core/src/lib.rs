@@ -131,6 +131,7 @@ mod holt;
 mod hst;
 mod huber_refit;
 pub mod humanfloat;
+mod inflation;
 mod influence;
 mod isotonic;
 mod kalman;
@@ -358,6 +359,7 @@ pub use huber_refit::{
     REFIT_PASSES, REFIT_RUNS_PER_ROW, RefitStatus, default_bin_refit_rows, default_refit_rows,
     refit_reservation,
 };
+pub use inflation::{InflationForm, bound_ratio};
 pub use influence::Influence;
 pub use isotonic::{
     ISOTONIC_POINT_BYTES, ISOTONIC_ROW_BYTES, Isotonic, IsotonicCfg,

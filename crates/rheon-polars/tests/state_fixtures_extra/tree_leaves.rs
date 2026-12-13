@@ -22,10 +22,10 @@ fn hoeffding_tree_leaves_specs() -> Vec<Spec> {
 pub(crate) fn first() -> (Vec<u8>, DataFrame) {
     let df = super::hoeffding_tree_frame();
     let split = 180usize;
-    let mut bank = Bank::new(hoeffding_tree_leaves_specs()).unwrap();
+    let mut bank = crate::kept_bank(hoeffding_tree_leaves_specs()).unwrap();
     bank.fit_predict(&df.slice(0, split)).unwrap();
     (
-        bank.save_bytes().unwrap(),
+        crate::kept_warmup(bank.save_bytes().unwrap()),
         df.slice(split as i64, df.height() - split),
     )
 }

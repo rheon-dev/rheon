@@ -252,7 +252,12 @@ impl Instance<'_> {
         // This instance alone, at its own decay: `build_models` built every
         // instance of the grid to keep one (review 2026-09-12, P2).
         *self.model.get_mut() =
-            build_one_for(spec, self.decay, self.group_hash).expect("spec was already validated");
+            build::rebuild_one_for(spec, self.decay, self.group_hash, self.bound_warmup)
+                .expect("spec was already validated");
+        // A rebuilt model's selection score starts over with it.
+        if let Some(scores) = self.selection.as_deref_mut() {
+            scores.fill(selection::Score::default());
+        }
         // The bank reserved no refit buffers for a group it gave them up
         // for, and a rebuilt model must not hold one (docs/PLAN.md task 277).
         if self.refit_over_budget {

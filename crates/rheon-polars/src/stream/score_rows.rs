@@ -102,7 +102,7 @@ pub(super) fn shown_multi_offsets(
     cs: &[ConformalSlot],
     ring: Option<&ResidWindow>,
     decay: Decay,
-    spread: Option<(&[f64], &[f64])>,
+    spread: Option<pre_row_sigma::Spread<'_>>,
 ) {
     let n_levels = cs.first().map_or(0, ConformalSlot::len);
     let mut q_lo = Vec::with_capacity(n_levels);
@@ -126,7 +126,7 @@ pub(super) fn shown_conformal_p_sigma(
     n_slots: usize,
     ring: Option<&ResidWindow>,
     decay: Decay,
-    spread: Option<(&[f64], &[f64])>,
+    spread: Option<pre_row_sigma::Spread<'_>>,
 ) {
     for slot in 0..n_slots {
         let sig = spread.map_or(f64::NAN, |s| pre_row_sigma(ring, decay, s, slot));
@@ -135,7 +135,11 @@ pub(super) fn shown_conformal_p_sigma(
 }
 
 /// Pack a held row's score-time prediction, shown conformal bounds/sigma,
-/// row inflation, and ungated predictions into `score_pred`.
+/// row inflation, spread deflators and ungated predictions into
+/// `score_pred`. The deflators (`eps`, under [`Persisted::bound_warmup`])
+/// are the fit's that scored the row, as its prediction is: the fit at the
+/// release has learned the rows released since, and folded the scored
+/// residual over a deflator too small for it.
 #[allow(clippy::too_many_arguments)]
 #[cold]
 #[inline(never)]
@@ -146,9 +150,10 @@ pub(super) fn pack_score_pred(
     has_cp: bool,
     ring: Option<&ResidWindow>,
     decay: Decay,
-    spread: Option<(&[f64], &[f64])>,
+    spread: Option<pre_row_sigma::Spread<'_>>,
     pred: &[f64],
     row_infl: &[f64],
+    eps: Option<&[f64]>,
     ungated: &[f64],
     has_row_infl: bool,
     kept: bool,
@@ -162,6 +167,7 @@ pub(super) fn pack_score_pred(
         + multi_conf_parts * pred.len()
         + if has_cp { pred.len() } else { 0 }
         + if has_row_infl { row_infl.len() } else { 0 }
+        + if eps.is_some() { pred.len() } else { 0 }
         + if kept { ungated.len() } else { 0 };
     let mut record = score_pred.take(len);
     record.extend_from_slice(pred);
@@ -176,6 +182,9 @@ pub(super) fn pack_score_pred(
     }
     if has_row_infl {
         record.extend_from_slice(row_infl);
+    }
+    if let Some(eps) = eps {
+        record.extend((0..pred.len()).map(|slot| eps.get(slot).copied().unwrap_or(1.0)));
     }
     if kept {
         record.extend_from_slice(ungated);
@@ -203,6 +212,7 @@ pub(super) fn unpack_score_pred(
     ungated_ok: bool,
     pred: &mut [f64],
     row_infl: &mut Vec<f64>,
+    eps: Option<&mut Vec<f64>>,
     ungated: &mut Vec<f64>,
     has_row_infl: bool,
 ) -> UnpackedDelay {
@@ -211,7 +221,8 @@ pub(super) fn unpack_score_pred(
         + usize::from(conformal)
         + multi_conf_parts
         + usize::from(has_cp)
-        + usize::from(has_row_infl);
+        + usize::from(has_row_infl)
+        + usize::from(eps.is_some());
     let mut out = UnpackedDelay {
         shown_radius: None,
         shown_multi: None,
@@ -240,6 +251,11 @@ pub(super) fn unpack_score_pred(
             if has_row_infl {
                 row_infl.clear();
                 row_infl.extend_from_slice(&p[off..off + n]);
+                off += n;
+            }
+            if let Some(eps) = eps {
+                eps.clear();
+                eps.extend_from_slice(&p[off..off + n]);
                 off += n;
             }
             if p.len() > off {

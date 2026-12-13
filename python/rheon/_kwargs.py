@@ -57,6 +57,7 @@ class CommonKwargs(TypedDict, total=False):
     min_weight: float | list[float] | None
     min_settled_frac: float | None
     max_error_inflation: float | None
+    error_inflation_form: Literal["bound", "in_sample"] | None
     emit_error_inflation: bool
     emit_se_coef: bool
     emit_clocks: bool
@@ -68,6 +69,7 @@ class CommonKwargs(TypedDict, total=False):
     emit_selected: bool
     emit_averaged: bool
     average_eta: float | None
+    selection_half_life: float | Duration | Literal["own"] | None
     emit_metrics: (
         bool
         | list[

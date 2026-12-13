@@ -336,7 +336,7 @@ def embargo(
 
     .. code-block:: text
 
-        400 393
+        400 390
 
     .. rubric:: See also
 

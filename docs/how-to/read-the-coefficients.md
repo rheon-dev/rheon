@@ -50,7 +50,7 @@ path = (
     .select("t", "stock_id", "^coef_.*$")
     .collect()
 )
-for t, x0 in path.filter(pl.col("t").is_in([0.0, 4.0, 8.0, 40.0, 200.0, 396.0])).select("t", "coef_y_x0").iter_rows():
+for t, x0 in path.filter(pl.col("t").is_in([0.0, 8.0, 12.0, 40.0, 200.0, 396.0])).select("t", "coef_y_x0").iter_rows():
     print(f"b0 at t {t:>3.0f}: coef on x0 {'null' if x0 is None else f'{x0:.2f}'}")
 
 # 3. Unpack a saved Parquet output using only the saved state file for column metadata.
@@ -74,16 +74,16 @@ print(matrix.shape)
 ```text
 [('b0', 1.0, 2.02, -1.01), ('b1', 1.01, 2.03, -1.06), ('b2', 0.93, 1.94, -0.99), ('b3', 1.03, 1.99, -0.97)]
 b0 at t   0: coef on x0 null
-b0 at t   4: coef on x0 null
-b0 at t   8: coef on x0 2.72
+b0 at t   8: coef on x0 null
+b0 at t  12: coef on x0 2.13
 b0 at t  40: coef on x0 2.24
 b0 at t 200: coef on x0 2.06
 b0 at t 396: coef on x0 2.02
 True
-(392, 3)
+(388, 3)
 ```
 
-Stock `b0` appears every fourth row starting at `t = 0`. A three-parameter fit needs three rows before predicting, so the model does not solve on each stock's first two rows (8 rows out of 400). On its third row (`t = 8`), `b0`'s slope on `x0` starts at 2.72, narrows to 2.24 by the eleventh row, and finishes at 2.02, matching `bank.coef()`.
+Stock `b0` appears every fourth row starting at `t = 0`. A three-parameter fit first solves once the rows' effective number (Kish's size) reaches three. Under the decay three rows count a hair under three, so the model does not solve on each stock's first three rows (12 rows out of 400). On its fourth row (`t = 12`), `b0`'s slope on `x0` starts at 2.13, reads 2.24 by the eleventh row, and finishes at 2.02, matching `bank.coef()`.
 
 ## Choose which rows carry `coef`
 

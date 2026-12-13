@@ -15,7 +15,13 @@ among them), skipped rows and three targets with different gaps.
 
 ``max_error_inflation`` is off in every spec. It is a readiness gate, held
 by ``tests/test_readiness.py``, and not part of the fit the reference is
-written from.
+written from. Every spec reads ``error_inflation_form="in_sample"``, the
+schedule the reference writes, whose first solve waits for a weight of a
+row per coefficient (a state saved before the bound goes on so); the
+bound's, at Kish's size of a row per coefficient, is held by
+``crates/rheon-core/src/ewridge/warmup_tests.rs`` and
+``crates/rheon-polars/tests/cadence_exact.rs``, and its predictions by
+statsmodels' ``WLS`` in ``tests/test_second_opinion_warmup_gate.py``.
 """
 
 import numpy as np
@@ -77,6 +83,7 @@ def _check(df, half_life, *, sets=None, fit_intercept=True, **kw):
         fit_intercept=fit_intercept,
         coef_every=0,
         max_error_inflation=float("inf"),
+        error_inflation_form="in_sample",
         **spec_only,
         **kw,
     )

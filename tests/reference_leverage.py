@@ -13,8 +13,10 @@ pseudo-inverse on the weighted covariance::
 
 infinite where ``x`` is not estimable. ``ewridge`` withholds the row where
 ``sqrt(1 + h(x))`` reaches its limit, and its noise gate reads
-``max(edf / n_kish, h(x))``, ``edf`` the rows' rank here (the ridge is
-numerical), against ``max_error_inflation``.
+``max(V, h(x))`` against ``max_error_inflation``, ``V = edf / (n_kish -
+edf - 1)`` (infinite where that is not positive; ``bound``) or, under
+``error_inflation_form="in_sample"``, ``edf / n_kish``; ``edf`` the rows'
+rank here (the ridge is numerical).
 """
 
 from __future__ import annotations
@@ -23,9 +25,12 @@ import numpy as np
 from scipy.linalg import null_space
 
 
-def judge(rows: np.ndarray, w: np.ndarray, x: np.ndarray) -> tuple[bool, float, float]:
-    """``(estimable, h, edf / n_kish)`` of row ``x`` from ``rows`` (no
-    intercept column) weighted ``w``."""
+def judge(
+    rows: np.ndarray, w: np.ndarray, x: np.ndarray, *, bound: bool = False
+) -> tuple[bool, float, float]:
+    """``(estimable, h, V)`` of row ``x`` from ``rows`` (no intercept column)
+    weighted ``w``: ``V = edf / n_kish``, or with ``bound``, ``edf / (n_kish
+    - edf - 1)``, infinite where that is not positive."""
     a = np.column_stack([np.ones(len(rows)), rows]) * np.sqrt(w)[:, None]
     xa = np.concatenate([[1.0], x])
     open_ = null_space(a)
@@ -40,6 +45,9 @@ def judge(rows: np.ndarray, w: np.ndarray, x: np.ndarray) -> tuple[bool, float, 
     z = x - mean
     h = float((1.0 + z @ np.linalg.pinv(cov) @ z) / n_kish) if estimable else np.inf
     edf = float(np.linalg.matrix_rank(a))
+    if bound:
+        d = n_kish - edf - 1.0
+        return estimable, h, edf / d if d > 0.0 else np.inf
     return estimable, h, edf / n_kish
 
 

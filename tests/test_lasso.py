@@ -318,7 +318,10 @@ def test_an_elastic_net_with_no_l1_is_the_standardized_ridge(penalty):
     descent short of its rule; held to 1e-12."""
     df = _relations_frame()
     net, bank = _rel_run(rp.spec.lasso, df, penalties=[penalty], l1_ratio=0.0, **_TIGHT)
-    ridge, _ = _rel_run(rp.spec.ewridge, df, ridge=penalty, standardize=True)
+    # The net's noise gate reads `edf / n`, the ridge's in-sample form.
+    ridge, _ = _rel_run(
+        rp.spec.ewridge, df, ridge=penalty, standardize=True, error_inflation_form="in_sample"
+    )
     assert int(bank.solve_failures()["solve_failures"].sum()) == 0
     for t in ("y", "z"):
         d = _diff(net[f"pred_{t}"], ridge[f"pred_{t}"])

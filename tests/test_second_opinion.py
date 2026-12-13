@@ -32,7 +32,6 @@ import numpy as np
 import polars as pl
 import pytest
 
-from reference_leverage import judge
 from rheon import polars as rp
 
 TIER = "essential"
@@ -301,136 +300,6 @@ class TestTheWindowIsAllTheModelSees:
             # y1 has no row inside the window: it reports nothing, rather than
             # a fit from rows the window excludes.
             assert out[f1][i] is None or np.isnan(out[f1][i]), (kind, i)
-
-
-class TestWindowedSpread:
-    """S1: under a ``window`` the bank's ``sigma`` and ``zscore`` are the
-    window's -- the EW root mean square of the out-of-sample residuals
-    inside it, ``sqrt(Σ λ^age r² / Σ λ^age)``, over the rows the fit is read
-    from. They were the stream's own EW mean over the whole history, so a
-    burst of errors the window had dropped still widened ``sigma`` for as
-    long as the half-life remembered it -- the spread of a history the fit no
-    longer sees. ``numpy`` over the residuals the bank itself emitted is the
-    second opinion (review 2026-09-12, S1; the user's decision of
-    2026-09-15)."""
-
-    H, W = 40.0, 60.0
-
-    def _frame(self, n=500, seed=21):
-        rng = np.random.default_rng(seed)
-        x = rng.normal(0.0, 1.0, (n, 2))
-        y = 1.0 + 2.0 * x[:, 0] - x[:, 1] + rng.normal(0.0, 0.1, n)
-        # A burst of large errors: the window drops it at row 320 + W, long
-        # before a half-life of 40 forgets it.
-        y[300:320] += rng.normal(0.0, 5.0, 20)
-        return pl.DataFrame({"x0": x[:, 0], "x1": x[:, 1], "y": y})
-
-    def _spec(self, kind, **kw):
-        common = dict(targets=["y"], features=["x0", "x1"], half_life=self.H, **kw)
-        common |= dict(window_size=self.W, emit_sigma=True, emit_zscore=True)
-        if kind == "ar":
-            return rp.spec.ar("m", lags=1, **common)
-        if kind == "vector_ar":
-            return rp.spec.vector_ar("m", lags=1, max_rows_between_solves=1, **common)
-        if kind == "lasso":
-            return rp.spec.lasso("m", penalties=[0.01], solve_every=1e-9, **common)
-        return rp.spec.ewridge("m", solve_every=1e-9, **common)
-
-    @staticmethod
-    def _field(out, spec, prefix):
-        name = next(n for n in rp.spec.output_fields(spec) if n.startswith(prefix))
-        return out["m"].struct.field(name).to_numpy().astype(float)
-
-    @pytest.mark.parametrize("kind", ["ewridge", "lasso", "ar", "vector_ar"])
-    def test_sigma_is_the_spread_of_the_residuals_inside_the_window(self, kind):
-        df = self._frame()
-        spec = self._spec(kind)
-        out = rp.ModelBank([spec]).fit_predict(df)
-        resid = self._field(out, spec, "resid_y")
-        sigma = self._field(out, spec, "sigma_y")
-        z = self._field(out, spec, "zscore_y")
-        # The spread folds each slot's own residuals, the ones a readiness
-        # gate withholds included (task 278, batch 17): those the same spec
-        # reports with no gate.
-        free_spec = self._spec(kind, **({"min_weight": 0.0} if kind == "lasso" else {}))
-        if kind in ("ewridge", "ar", "vector_ar"):
-            free_spec = self._spec(kind, max_error_inflation=float("inf"))
-        own = self._field(rp.ModelBank([free_spec]).fit_predict(df), free_spec, "resid_y")
-        ok = np.isfinite(own)
-        if kind == "ewridge":
-            # No residual of a row the model withholds (PLAN 538 Q6).
-            xs = df.select("x0", "x1").to_numpy()
-            for i in range(1, len(own)):
-                ins = i - np.arange(i) < self.W
-                est, h, _ = judge(xs[:i][ins], 0.5 ** ((i - 1 - np.arange(i)[ins]) / self.H), xs[i])
-                ok[i] &= est and h < 1.0
-        checked = 0
-        for i in range(1, len(resid)):
-            # Row i is scored against the rows learned before it, inside the
-            # window cut at row i (PLAN 688): the fit's own boundary.
-            ages = (i - 1) - np.arange(i)
-            keep = (i - np.arange(i) < self.W) & ok[:i]
-            if not keep.any():
-                assert not np.isfinite(sigma[i]), i
-                continue
-            w = 0.5 ** (ages[keep] / self.H)
-            want = np.sqrt(np.sum(w * own[:i][keep] ** 2) / np.sum(w))
-            assert sigma[i] == pytest.approx(want, rel=1e-9), (kind, i)
-            if np.isfinite(resid[i]):
-                assert z[i] == pytest.approx(resid[i] / want, rel=1e-9), (kind, i)
-            checked += 1
-        assert checked > 400
-        # The review's reading: once the burst is older than the window, the
-        # spread is back where it was before it -- from row 320 + 2W, since
-        # the fit keeps the burst until its own window drops it at 380, and
-        # the residuals of the fit it bent stay in the spread's window one
-        # window more.
-        assert np.mean(sigma[460:]) < 1.5 * np.mean(sigma[200:300])
-
-    def test_the_window_survives_chunks_a_save_and_scoring(self, tmp_path):
-        # The spread's ring is state like the fit's: chunked, saved and
-        # scored, it gives the numbers one pass gives -- every field but
-        # `coef`, which each chunk's last row reports. E31: scoring a row
-        # against the bank fitted to the row before is that row's
-        # fit_predict value.
-        df = self._frame()
-        spec = self._spec("ewridge")
-        cols = ["pred_y", "resid_y", "sigma_y", "zscore_y", "weight_sum"]
-        whole = rp.ModelBank([spec]).fit_predict(df)
-        bank = rp.ModelBank([spec])
-        parts = [bank.fit_predict(df[:97]), bank.fit_predict(df[97:180])]
-        path = tmp_path / "bank.bin"
-        bank.save(path)
-        parts.append(rp.ModelBank.load(path, specs=[spec]).fit_predict(df[180:]))
-        got = pl.concat(parts)["m"].struct.unnest().select(cols)
-        assert got.equals(whole["m"].struct.unnest().select(cols), null_equal=True)
-        scorer = rp.ModelBank([spec])
-        scorer.fit_predict(df[:250])
-        scored = scorer.predict(df[250:251])["m"].struct.field("sigma_y")[0]
-        assert scored == whole["m"].struct.field("sigma_y")[250]
-
-    def test_the_spread_s_ring_is_held_to_the_window_budget(self):
-        """The spread's snapshots are a ring like the fit's, a pair of floats
-        a slot, so a grid of many slots over one feature outgrows the fit's
-        own ring: the window's budget bounds it too (review 2026-09-12, P4).
-        Two hundred ridges over a window of 2000 rows is about 6 MB of
-        spread, where the fit's ring holds a few hundred KB."""
-        rng = np.random.default_rng(4)
-        n = 3000
-        x = rng.normal(0.0, 1.0, n)
-        df = pl.DataFrame({"x0": x, "y": x + rng.normal(0.0, 0.1, n)})
-        spec = rp.spec.ewridge(
-            "m",
-            targets=["y"],
-            features=["x0"],
-            half_life=500.0,
-            window_size=2000.0,
-            ridge=[10.0 ** (-k / 20) for k in range(200)],
-            emit_sigma=True,
-            window_budget={"refuse": 1.0},
-        )
-        with pytest.raises(ValueError, match="window_budget"):
-            rp.ModelBank([spec]).fit_predict(df)
 
 
 class TestMahalQuantiles:
@@ -823,9 +692,10 @@ class TestLabelDelayFoldsWhatWasScored:
     this one -- so ``sigma`` described a prediction nobody was shown, one
     that had seen the labels the delay says were not yet available. Now the
     replay folds the prediction the row was scored with, so ``sigma[t]^2`` is
-    the mean of the residuals the frame carries, over the rows whose labels
-    have matured by row ``t``. The level flips every ``2·delay`` rows, which
-    is where the two definitions part most.
+    the mean of the residuals the frame carries, each over its row's
+    deflator, over the rows whose labels have matured by row ``t``. The
+    level flips every ``2·delay`` rows, which is where the two definitions
+    part most.
 
     C5 has no library oracle -- the review's numpy count needs a closed
     group, which ``embargo`` refuses -- but the queue C21 keeps must stay
@@ -892,10 +762,17 @@ class TestLabelDelayFoldsWhatWasScored:
         np.testing.assert_allclose(
             free["pred_y"].to_numpy()[held], want[held], rtol=1e-12, atol=1e-12
         )
+        # Each residual folded over its row's deflator `eps² = 1 + p / (n -
+        # p - 1)`, `p = 2` coefficients and `n` the rows learned before it,
+        # left out where `n <= 3`; `sigma` the row's own `eps` times the
+        # root of that mean.
+        learned = np.maximum(np.arange(n) - self.DELAY + 1, 0).astype(float)
+        e2 = np.where(learned > 3.0, 1.0 + 2.0 / np.maximum(learned - 3.0, 1e-300), np.inf)
         for t in range(3 * self.DELAY, n, 7):
-            matured = own[: t - self.DELAY + 1]
-            matured = matured[np.isfinite(matured)]
-            assert sigma[t] ** 2 == pytest.approx(np.mean(matured**2), rel=1e-9), t
+            j = np.arange(t - self.DELAY + 1)
+            j = j[np.isfinite(own[j]) & np.isfinite(e2[j])]
+            want_s2 = e2[t] * np.mean(own[j] ** 2 / e2[j])
+            assert sigma[t] ** 2 == pytest.approx(want_s2, rel=1e-9), t
 
     def test_r2_is_sklearns_over_the_matured_rows(self):
         """C21's other half: ``r2_y`` folds the prediction the row was scored

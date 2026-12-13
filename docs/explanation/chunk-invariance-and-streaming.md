@@ -40,7 +40,7 @@ print(f"rows with coef: {one_chunk.struct.field('coef').is_not_null().sum()} as 
 
 ```text
 largest difference in pred_y: 0.0
-rows with coef: 1 as one chunk, 398 as 400
+rows with coef: 1 as one chunk, 397 as 400
 ```
 
 ## Why the thread count cannot change the numbers

@@ -812,6 +812,12 @@ pub struct EwRidge {
     /// coefficient it was saved with. Written only when set.
     #[serde(default)]
     identify_limit: Option<f64>,
+    /// The noise gate's statistic, the first solve's floor and the spread's
+    /// fold ([`crate::InflationForm`]; [`EwRidge::set_inflation_form`]):
+    /// `InSample` in a state saved before the bound, which goes on as it
+    /// was fitted. Written only when not `InSample`.
+    #[serde(default)]
+    inflation_form: crate::InflationForm,
     /// Row buffer for wide models (`k_total > STACK_Z`); narrow models build
     /// `z` on the stack with zero heap allocation per group. Not state.
     #[serde(skip)]
@@ -866,7 +872,8 @@ impl Serialize for EwRidge {
         } else {
             15
         } + usize::from(self.fit_age.is_some())
-            + usize::from(self.identify_limit.is_some());
+            + usize::from(self.identify_limit.is_some())
+            + usize::from(self.inflation_form.is_bound());
         let mut st = serializer.serialize_struct("EwRidge", len)?;
         st.serialize_field("cfg", &self.cfg)?;
         st.serialize_field("acc", &self.acc)?;
@@ -899,6 +906,9 @@ impl Serialize for EwRidge {
         // Read by name too, written only when set (PLAN 538 Q6).
         if let Some(limit) = &self.identify_limit {
             st.serialize_field("identify_limit", limit)?;
+        }
+        if self.inflation_form.is_bound() {
+            st.serialize_field("inflation_form", &self.inflation_form)?;
         }
         st.end()
     }
@@ -1278,6 +1288,7 @@ impl EwRidge {
             step_prior: StepPrior::default(),
             fit_age: None,
             identify_limit: None,
+            inflation_form: crate::InflationForm::InSample,
             settle_held: settle::SettleHeld::default(),
             cfg,
         })
@@ -1477,6 +1488,7 @@ impl EwRidge {
         out.min_weight_output_only = template.min_weight_output_only;
         out.first_period_by_share = template.first_period_by_share;
         out.identify_limit = template.identify_limit;
+        out.inflation_form = template.inflation_form;
         out.solve();
         out
     }
@@ -1575,7 +1587,11 @@ impl EwRidge {
     }
 
     /// Per-target EW residual variance of the first slot's prediction; under
-    /// a `window`, the variance *inside* it. The bank's `sigma` and `zscore`
+    /// a `window`, the variance *inside* it. Under
+    /// [`crate::InflationForm::Bound`] it is the deflated fold `S`, each
+    /// squared residual over its row's `eps² = 1 + p / (n_kish − p − 1)`
+    /// (`warmup.rs`): the noise's variance, which the row's scale `eps² S`
+    /// reads above by the row's inflation. The bank's `sigma` and `zscore`
     /// are not this: they are the stream's spread per slot, cut at the same
     /// boundary by a ring of its own (`rheon-polars`' `resid_window`; review
     /// 2026-09-12, S1).
@@ -2142,9 +2158,26 @@ impl EwRidge {
         // and the two solves through the origin, which centre nothing.
         let centred = self.cfg.fit_intercept && !self.cfg.ridge_scale;
 
+        // Under the bound, a Gram no reader has a fit from is first solved
+        // at Kish's size of a row per coefficient (`warmup.rs`).
+        // Read only while some slot has no fit: a window's sizes are a list.
+        let kish = (self.inflation_form.is_bound() && !has_prior_cfg && self.some_slot_unfit())
+            .then(|| self.gram_kish());
         // One system per Gram, for the targets that read it.
         for (g, cov) in grams.iter().enumerate() {
             self.acc.grams.readers_into(g, readers);
+            if kish
+                .as_ref()
+                .is_some_and(|k| self.first_solve_shut(k, g, readers))
+            {
+                for &j in readers.iter() {
+                    for ci in 0..nc {
+                        beta[j * nc + ci].fill(f64::NAN);
+                        ready.clear(j * nc + ci, &mut work);
+                    }
+                }
+                continue;
+            }
             let over_moments = view.is_none() && self.slow.is_none();
             let mr = readers.len();
             // The uncentred right-hand sides, formed only where they are read.
@@ -2603,7 +2636,15 @@ impl EwRidge {
         for (jj, &j) in readers.iter().enumerate() {
             if prior::valid_prior_of(dyn_priors, j, k_total).is_some() {
                 with_prior_idx.push(jj);
-            } else if wj_view.get(j).is_some_and(|&w| w < plain_floor) {
+            } else if wj_view.get(j).is_some_and(|&w| {
+                if self.inflation_form.is_bound() {
+                    !self
+                        .target_kish_acc(j)
+                        .is_some_and(|n| w > 0.0 && n >= k_total as f64)
+                } else {
+                    w < plain_floor
+                }
+            }) {
                 beta[j * nc + ci].fill(f64::NAN);
                 ready.clear(j * nc + ci, work);
             } else {
@@ -3870,27 +3911,38 @@ impl EwRidge {
     /// the view truncated every Gram (`O(k²)` a target) and cloned every
     /// target's means to read `m` numbers.
     fn pairwise_sizes(&self) -> Vec<Option<f64>> {
+        let mut sizes = Vec::new();
+        self.pairwise_sizes_into(&mut sizes, &mut Vec::new());
+        sizes
+    }
+
+    /// [`Self::pairwise_sizes`] written over `sizes`, the window's target
+    /// weights in `wj`: two lists a reader on every row keeps.
+    pub(super) fn pairwise_sizes_into(&self, sizes: &mut Vec<Option<f64>>, wj: &mut Vec<f64>) {
         let m = self.cfg.n_targets;
+        sizes.clear();
+        wj.clear();
         if let Some(win) = self.win.as_ref()
             && let Some((f, old)) = win.snaps.cut(win.clock, self.cfg.decay, 0)
-            && let Some((_, wj)) = self.acc.window_weights(&old.acc, f)
+            && self.acc.window_weights_onto(&old.acc, f, wj).is_some()
         {
             let Some(told) = old.acc.tm.as_ref() else {
-                return vec![None; m];
+                sizes.resize(m, None);
+                return;
             };
             let tm = &self.acc.tm;
-            return (0..m)
-                .map(|t| {
-                    if wj[t] <= 0.0 {
-                        return None;
-                    }
-                    let live = tm.q_value(t);
-                    let q = live - f * f * told.q_value(t);
-                    (q > 64.0 * f64::EPSILON * live).then(|| wj[t] * wj[t] / q)
-                })
-                .collect();
+            sizes.extend((0..m).map(|t| {
+                if wj[t] <= 0.0 {
+                    return None;
+                }
+                let live = tm.q_value(t);
+                let q = live - f * f * told.q_value(t);
+                (q > 64.0 * f64::EPSILON * live).then(|| wj[t] * wj[t] / q)
+            }));
+            return;
         }
-        self.acc.tm.n_kish(&self.acc.wj)
+        let tm = &self.acc.tm;
+        sizes.extend((0..m).map(|t| tm.n_kish_of(t, self.acc.wj[t])));
     }
 
     /// `sqrt(1 + edf / n_kish)` per slot, as it stands before the row
@@ -3920,7 +3972,10 @@ impl EwRidge {
             Some((w, wj)) => (*w, wj.as_slice()),
             None => (self.acc.cross.w, self.acc.wj.as_slice()),
         };
-        if n_eff < self.cfg.min_weight {
+        // Under the bound the statistic reads the fit, and `min_weight`,
+        // the bank's gate, names its own rows (RUN-03): below it the
+        // in-sample form read infinite, which a gate named as its own.
+        if n_eff < self.cfg.min_weight && !self.inflation_form.is_bound() {
             return true;
         }
         // Cold-start targets (`W_j == 0`) borrowing directly from a valid
@@ -3958,18 +4013,25 @@ impl EwRidge {
                     out[slot] = f64::NAN;
                     continue;
                 }
-                if n > 0.0
-                    && let Some(bound) = self.ready.edf_bound_at(slot)
+                // Either form rises with `edf`, so a bound below `limit`
+                // decides the gate as the exact value would. Under a prior
+                // the fit is read given it, so `edf / n` (the bound's
+                // `p / (n - p - 1)` counts no prior's rows), as the spread
+                // folds it unscaled.
+                let form = if self.cfg.prior_weight.is_some() {
+                    crate::InflationForm::InSample
+                } else {
+                    self.inflation_form
+                };
+                if let Some(bound) = self.ready.edf_bound_at(slot)
+                    && let Some(ratio) = form.ratio(bound, n)
+                    && ratio < limit
                 {
-                    let ratio = (1.0 + bound / n).sqrt();
-                    if ratio < limit {
-                        out[slot] = ratio;
-                        continue;
-                    }
+                    out[slot] = ratio;
+                    continue;
                 }
-                let edf = self.ready.edf_at(slot);
-                if n > 0.0 && edf.is_finite() {
-                    out[slot] = (1.0 + edf / n).sqrt();
+                if let Some(ratio) = form.ratio(self.ready.edf_at(slot), n) {
+                    out[slot] = ratio;
                 }
             }
         }
@@ -5499,6 +5561,14 @@ impl OnlineModel for EwRidge {
         self.cfg.solve_share
     }
 
+    fn set_inflation_form(&mut self, form: crate::InflationForm) {
+        EwRidge::set_inflation_form(self, form);
+    }
+
+    fn spread_inflation_into(&self, out: &mut Vec<f64>) -> bool {
+        self.spread_eps_into(out)
+    }
+
     /// The window keys the row's snapshot by its stamp (task 175), and the
     /// solve cadence measures its clock by it (task 180).
     fn stamp_next(&mut self, stamp: crate::Stamp) {
@@ -5564,10 +5634,11 @@ impl OnlineModel for EwRidge {
         true
     }
 
-    /// `sqrt(1 + edf / n_kish)` per slot: the last solve's effective degrees
-    /// of freedom over Kish's sample size behind the Gram the target reads
-    /// now, as it stands before the row (docs/WARMUP-AND-CONVERGENCE.md
-    /// §2.1). Infinite before the first solve and where the Gram has no
+    /// `sqrt(1 + edf / (n_kish - edf - 1))` per slot (`sqrt(1 + edf /
+    /// n_kish)` under [`crate::InflationForm::InSample`]): the last solve's
+    /// effective degrees of freedom against Kish's sample size behind the
+    /// Gram the target reads now, as it stands before the row
+    /// (docs/WARMUP-AND-CONVERGENCE.md §2.1). Infinite before the first solve and where the Gram has no
     /// weight; NaN where the fit is withheld as too ill-conditioned to carry
     /// a digit ([`EwRidge::ill_conditioned`]), which has no estimation
     /// variance to read.
@@ -5989,7 +6060,12 @@ impl OnlineModel for EwRidge {
         // weight at the new clock, which the model at the floor never
         // reads, so `sig2` parted from that model's under a window
         // (task 281, the ewridge `step_into` survivors).
-        let floor = self.own_floor();
+        // Under the bound the model's own floor is its first solve: a fit
+        // it has is read whatever `min_weight` says, and the variance folds
+        // each residual over its row's deflator, read here too.
+        let bound = self.inflation_form.is_bound();
+        let floor = if bound { 0.0 } else { self.own_floor() };
+        let eps = self.sig2_deflators(bound);
         let below = if floor < self.cfg.min_weight && out.n_eff < self.cfg.min_weight {
             let mut at = Step::default();
             self.predict_at_floor_into(x, d_clock, floor, None, &mut at);
@@ -6035,9 +6111,12 @@ impl OnlineModel for EwRidge {
         let held = std::mem::take(&mut self.residual_held.0);
         for j in 0..m {
             let aged = lam * self.wsig[j];
+            let eps_j = eps.at(j);
             match y[j] {
-                Some(yj) if !held && weight > 0.0 && pred[j * nc].is_finite() => {
-                    let resid = yj - pred[j * nc];
+                Some(yj)
+                    if !held && weight > 0.0 && pred[j * nc].is_finite() && eps_j.is_finite() =>
+                {
+                    let resid = (yj - pred[j * nc]) / eps_j;
                     let ws_new = aged + weight;
                     let next = (aged * self.sig2[j] + weight * resid * resid) / ws_new;
                     // `w·r²` or `W·σ²` past the largest double, where the
@@ -6065,7 +6144,12 @@ impl OnlineModel for EwRidge {
             self.absorb_late_row(x, y, pred, held, lam, weight);
         }
         // Read before the row moves the target weights.
-        let own_first = self.own_first_solve(y, lam, weight);
+        let own_first = !bound && self.own_first_solve(y, lam, weight);
+        let first_candidates = if bound {
+            self.first_solve_candidates(y, weight)
+        } else {
+            Vec::new()
+        };
         let z: &[f64] = if !fit_intercept {
             x
         } else if k_total <= STACK_Z {
@@ -6080,6 +6164,7 @@ impl OnlineModel for EwRidge {
         if late {
             self.acc.forget_runs();
         }
+        let own_first = own_first || self.any_candidate_reached(&first_candidates);
 
         // ---- solve schedule ----
         // The clock since the last solve, on the row's stamp (task 180).
@@ -6132,7 +6217,11 @@ impl OnlineModel for EwRidge {
             || self.rows_since_solve >= max_rows_between_solves
             || (self.beta.is_none()
                 && !self.first_solve_waits()
-                && self.n_eff() >= self.own_floor())
+                && if bound {
+                    self.bound_first_solve_ready()
+                } else {
+                    self.n_eff() >= self.own_floor()
+                })
             || own_first;
         if due {
             let period = crate::since::FirstPeriod::keep(
@@ -6143,9 +6232,13 @@ impl OnlineModel for EwRidge {
             // A solve no row can read before the next one comes due is not
             // run, and the schedule moves on as after it (`unread`'s module
             // docs; task 311): under a share, one the row cap brings due too
-            // (task 364). An explicit cadence's solves run.
-            if !explicit && self.solve_is_unread(first) {
+            // (task 364). An explicit cadence's solves run, but under the
+            // bound not one that would fit nothing, every Gram short of a
+            // row per coefficient: no solve is taken on fewer rows than
+            // unknowns (review 1211, EWR-04).
+            if (!explicit || bound) && self.solve_is_unread(first) {
                 self.pass_unread_solve();
+                self.first_period_by_share &= !(first && explicit);
             } else {
                 self.solve_or_mark();
                 self.first_period_by_share &= !(first && explicit);
@@ -6373,6 +6466,9 @@ impl OnlineModel for EwRidge {
 mod bounded;
 mod evidence;
 mod settle;
+mod warmup;
+#[cfg(test)]
+mod warmup_tests;
 pub use evidence::EvidenceCfg;
 mod identify;
 mod prior;

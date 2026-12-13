@@ -220,7 +220,7 @@ A model should withhold predictions until it has learned enough data to produce 
 |---|---|---|---|
 | `min_weight` | by model, as the table of defaults gives | `weight_sum` is below it | the weight behind the state |
 | `min_settled_frac` | `0`, off | the model has progressed less than this fraction toward its steady state under decay | $\text{settled\_frac} = 1 - 2^{-T / \text{half\_life}}$, with $T$ the total decayed clock seen (`0.5` at one half-life, `0.75` at two, regardless of row rate) |
-| `max_error_inflation` | `sqrt(2)` on `ewridge`, `ar`, `vector_ar` and `hawkes`; off on `rls`, `kalman`, `lasso` and `glm` | estimation error would inflate prediction error above the noise floor by more than this factor | $\text{error\_inflation} = \sqrt{1 + \text{edf} / n_{\text{kish}}}$: effective degrees of freedom divided by Kish's effective count |
+| `max_error_inflation` | `sqrt(2)` on `ewridge`, `ar`, `vector_ar` and `hawkes`; off on `rls`, `kalman`, `lasso` and `glm` | estimation error would inflate prediction error above the noise floor by more than this factor | $\text{error\_inflation} = \sqrt{1 + \text{edf} / (n_{\text{kish}} - \text{edf} - 1)}$ on the first four, the error of a row the fit has not seen; $\sqrt{1 + \text{edf} / n_{\text{kish}}}$ on the rest: effective degrees of freedom against Kish's effective count |
 
 **`weight_sum` has the same definition in every model, so one `min_weight` threshold behaves consistently across a bank.** It records the accumulated weight left by prior rows before the current row's decay or learning step. That count starts at `0` on row `1` and reflects the state behind each prediction ([`weight_sum`: the weight behind a prediction](explanation/warm-up-and-readiness.md#weight_sum-the-weight-behind-a-prediction)).
 
@@ -410,9 +410,9 @@ print(f"first prediction at t = {first['t']:g}: weight_sum {first['weight_sum']:
 ```
 
 ```text
-above_max_error_inflation: 21 rows
+above_max_error_inflation: 25 rows
 below_min_settled_frac: 4 rows
 below_min_weight: 5 rows
-predicted: 370 rows
-first prediction at t = 30: weight_sum 27.18, settled_frac 0.182
+predicted: 366 rows
+first prediction at t = 34: weight_sum 30.40, settled_frac 0.204
 ```

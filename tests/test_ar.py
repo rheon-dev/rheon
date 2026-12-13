@@ -123,8 +123,9 @@ def test_a_prediction_is_autoreg_fitted_on_the_rows_before():
         assert abs(pred[t] - want) <= 1e-9 * abs(want), (t, pred[t], want)
     # Nothing before the lags and a fit of four coefficients: the ring fills
     # on rows 0 and 1, the fit is defined at four learned rows, and the noise
-    # gate withholds the row it interpolates (``sqrt(1 + 4/4)``).
-    assert np.isnan(pred[:7]).all() and np.isfinite(pred[7:]).all()
+    # gate, ``sqrt(1 + 4 / (n - 5))``, withholds rows to ``n = 9`` learned
+    # rows, where it reads ``sqrt(2)``: row 11.
+    assert np.isnan(pred[:12]).all() and np.isfinite(pred[12:]).all()
 
 
 def test_a_null_target_is_not_a_lag():
@@ -495,8 +496,8 @@ def test_the_window_budget_is_one_for_the_group():
 def test_the_first_predictions_are_withheld_by_the_noise_gate():
     """PLAN 584 M12-5: the fit's definiteness opens at as many learned rows
     as coefficients, where it passes through every row; ``ewridge``'s noise
-    gate, ``sqrt(2)`` by default, withholds those predictions, and
-    ``max_error_inflation`` is taken."""
+    gate, ``sqrt(2)`` by default, withholds those predictions and the next,
+    to ``2p + 1`` learned rows, and ``max_error_inflation`` is taken."""
     rng = np.random.default_rng(4)
     y = np.cumsum(rng.standard_normal(100)) * 0.1 + rng.standard_normal(100)
     df = pl.DataFrame({"y": y})
@@ -507,11 +508,12 @@ def test_the_first_predictions_are_withheld_by_the_noise_gate():
     pred = out["pred_y"].to_list()
     first = next(i for i, p in enumerate(pred) if p is not None)
     # Lags 2 and the intercept: 3 coefficients, defined at 3 learned rows
-    # (rows 2 to 4), where ``sqrt(1 + 3/3)`` is the gate's ``sqrt(2)``: row 5
-    # is withheld, row 6 is not.
-    assert first == 6
+    # (rows 2 to 4); ``sqrt(1 + 3 / (n - 4))`` is infinite to ``n = 4`` and
+    # the gate's ``sqrt(2)`` at ``n = 7``: rows 5 to 9 are withheld, row 10
+    # is not.
+    assert first == 10
     assert reasons[0] == "below_warm_rows"
-    assert reasons[5] == "above_max_error_inflation"
+    assert reasons[5:10] == ["above_max_error_inflation"] * 5
     loose = rp.spec.ar("a", targets=["y"], lags=2, half_life=inf, max_error_inflation=inf)
     out = rp.ModelBank([loose]).fit_predict(df).unnest("a")
     assert out["pred_y"].to_list()[5] is not None

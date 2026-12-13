@@ -6,7 +6,10 @@ interval it was served scored against its label. The Rust tests
 (`crates/rheon-polars/tests/label_clock.rs`) hold it to the doubled stream
 and to `embargo`; here the oracle is a fold, written out in numpy, of each
 served residual `y - pred` in release order: the residual spread `sigma`,
-the conformal interval and its coverage, and `hit_rate`.
+the conformal interval and its coverage, and `hit_rate`. The spec reads
+`error_inflation_form="in_sample"`, whose spread folds each residual raw, as
+the oracle does; the deflated fold of the default is held against its
+definition under every delay in `tests/test_times_contract.py`.
 """
 
 import math
@@ -58,6 +61,7 @@ def spec(**kw):
         weight="w",
         min_weight=0.0,
         max_error_inflation=float("inf"),
+        error_inflation_form="in_sample",
         conformal=0.9,
         emit_sigma=True,
         emit_metrics=True,
@@ -358,6 +362,7 @@ gap_cap = {GAP_CAP}
 weight = "w"
 min_weight = 0.0
 max_error_inflation = inf
+error_inflation_form = "in_sample"
 conformal = 0.9
 conformal_rate = "auto"
 emit_sigma = true
@@ -433,6 +438,7 @@ gap_cap = {GAP_CAP}
 weight = "w"
 min_weight = 0.0
 max_error_inflation = inf
+error_inflation_form = "in_sample"
 conformal = 0.9
 # The builder's default; a file without the key is the fixed 0.05.
 conformal_rate = "auto"

@@ -188,7 +188,7 @@ for stock in ("moves", "still"):
         first = rows.filter(pl.col(f"log_e_{side}_y") >= math.log(20))["t"].min()
         print(f"{stock}: {name} closer at the 5% level " + (f"from t = {first:.0f}" if first is not None else "on no row"))
 
-# Compare against default min_weight on "still" to see early warm-up noise triggering premature evidence.
+# Compare against default min_weight on "still" to see early warm-up noise move the evidence.
 ungated = {k: v for k, v in common.items() if k != "min_weight"}
 early = (
     drift.rheon.fit_predict([rp.spec.ewridge("ridge", half_life=500.0, **ungated),
@@ -205,10 +205,10 @@ moves: kalman closer at the 5% level from t = 15310
 moves: ridge closer at the 5% level on no row
 still: kalman closer at the 5% level on no row
 still: ridge closer at the 5% level from t = 14248
-still, default min_weight: ridge closer at the 5% level from t = 25; its log_e_b_y at t = 100: 0.28
+still, default min_weight: ridge closer at the 5% level from t = 14999; its log_e_b_y at t = 100: -0.72
 ```
 
-With `min_weight=50.0`, `seqtest` selects `kalman` on `moves` and `ridge` on `still` with zero wrong crossings. Without a shared warm-up gate, `ridge` spikes past `ln 20` on `still` at `t = 25` during `kalman`'s early warm-up, then drops back to `0.28` by `t = 100`.
+With `min_weight=50.0`, `seqtest` selects `kalman` on `moves` and `ridge` on `still` with zero wrong crossings. Without a shared warm-up gate, the bets start during `kalman`'s early warm-up. There `ridge`'s evidence on `still` climbs to `2.67` at `t = 26`, close to `ln 20 = 3.00`, then drops to `-0.72` by `t = 100`, and it reaches the 5% level only at `t = 14999`.
 
 If both specs' outputs already sit in a frame, `rp.eval.seqtest(out, a=, b=)` computes the exact same betting evidence directly in Polars.
 

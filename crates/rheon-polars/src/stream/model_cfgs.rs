@@ -2175,8 +2175,12 @@ pub fn sgd_model(spec: &Spec, decay: Decay) -> Result<AnyModel, String> {
 /// own, and runs every one for `s > 1/2` (`rheon_core`'s
 /// `ewridge/unread.rs`; tasks 311 and 313): this read is one reason a row
 /// per unknown -- `k + 1`, `k` without an intercept -- is in it.
-pub(crate) fn read_floor(spec: &Spec, min_weight: &[f64]) -> f64 {
+///
+/// Under the bound warm-up ([`Persisted::bound_warmup`]) the model's own
+/// floor is its first solve's, Kish's size, and no weight: 0.
+pub(crate) fn read_floor(spec: &Spec, min_weight: &[f64], bound_warmup: bool) -> f64 {
     match &spec.model {
+        ModelKind::EwRidge { .. } if bound_warmup => 0.0,
         ModelKind::EwRidge { prior_weight, .. } => {
             let own = if prior_weight.is_some() && !spec.ewridge_has_bounds() {
                 0.0

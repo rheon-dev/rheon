@@ -92,6 +92,10 @@ def specs() -> list[dict]:
             solve_every=50.0,
             max_rows_between_solves=100,
             gram_threads="auto",
+            # 200 rows a group never reach the bound form's floor of a row
+            # per coefficient: the in-sample form solves past `min_weight`,
+            # so the wide solves run and the threads are compared on them.
+            error_inflation_form="in_sample",
         ),
         rp.spec.ew_cov(
             "cov",

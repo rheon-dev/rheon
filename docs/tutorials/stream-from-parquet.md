@@ -97,8 +97,8 @@ Scan the output file lazily to inspect the warm-up rows, verify the final coeffi
 ```python
 fitted = pl.scan_parquet("fitted.parquet")     # scan the output file lazily
 
-# Inspect the first five rows: early predictions are null until the warm-up gate opens.
-first = fitted.head(5).select("y", "pred_y", "weight_sum", "withheld_reason").collect()
+# Inspect the first nine rows: early predictions are null until the warm-up gate opens.
+first = fitted.head(9).select("y", "pred_y", "weight_sum", "withheld_reason").collect()
 for y, pred, weight, reason in first.iter_rows():
     pred_text = "null" if pred is None else f"{pred:.2f}"
     print(f"y {y:5.2f}   pred_y {pred_text:>5}   weight_sum {weight:.0f}   withheld_reason {reason or 'null'}")
@@ -117,13 +117,17 @@ print(f"residuals' root mean square {spread:.3f} (planted noise 0.5)")
 y  0.22   pred_y  null   weight_sum 0   withheld_reason above_max_error_inflation
 y  1.26   pred_y  null   weight_sum 1   withheld_reason above_max_error_inflation
 y  1.65   pred_y  null   weight_sum 2   withheld_reason above_max_error_inflation
-y  2.75   pred_y  1.87   weight_sum 3   withheld_reason null
-y  0.71   pred_y  0.97   weight_sum 4   withheld_reason null
+y  2.75   pred_y  null   weight_sum 3   withheld_reason above_max_error_inflation
+y  0.71   pred_y  null   weight_sum 4   withheld_reason above_max_error_inflation
+y  0.51   pred_y  null   weight_sum 5   withheld_reason above_max_error_inflation
+y  4.24   pred_y  null   weight_sum 6   withheld_reason above_max_error_inflation
+y  3.03   pred_y  4.42   weight_sum 7   withheld_reason null
+y -2.07   pred_y -1.60   weight_sum 8   withheld_reason null
 intercept 1.000 (planted 1), x0 2.000 (planted 2), x1 -1.000 (planted -1)
 residuals' root mean square 0.500 (planted noise 0.5)
 ```
 
-On the first three rows, the model has not learned enough rows to determine all three coefficients reliably. The `max_error_inflation` [gate](../GLOSSARY.md#warm-up-and-readiness) withholds `pred_y` and records `above_max_error_inflation` in `withheld_reason`. Starting on row 4, every row receives an [out-of-sample](../GLOSSARY.md#fitting-a-model) prediction made before the model learns that row. By the end of the stream, the estimated coefficients match the planted `1`, `2`, and `−1` to three decimal places, and the root-mean-square residual matches the 0.5 noise standard deviation.
+On the first seven rows, the model has not learned enough rows to determine all three coefficients reliably: a fit of three coefficients on fewer than seven rows would more than double a new row's expected squared error over the noise. The `max_error_inflation` [gate](../GLOSSARY.md#warm-up-and-readiness) withholds `pred_y` and records `above_max_error_inflation` in `withheld_reason`. Starting on row 8, every row receives an [out-of-sample](../GLOSSARY.md#fitting-a-model) prediction made before the model learns that row. By the end of the stream, the estimated coefficients match the planted `1`, `2`, and `−1` to three decimal places, and the root-mean-square residual matches the 0.5 noise standard deviation.
 
 ## Where to go next
 

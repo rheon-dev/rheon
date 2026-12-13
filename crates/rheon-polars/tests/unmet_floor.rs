@@ -185,6 +185,11 @@ fn a_target_every_row_carries_keeps_its_ceiling() {
 /// 95% settled from row 10 (`1 − 2^(−9/2) = 0.956`), and the warning comes a
 /// half-life later, on row 12. `w` is each row's weight.
 fn unsolved(w: &[f64]) -> Vec<String> {
+    unsolved_in(w, "")
+}
+
+/// [`unsolved`] with `extra` keys in the spec.
+fn unsolved_in(w: &[f64], extra: &str) -> Vec<String> {
     let n = w.len();
     let mut cols: Vec<Column> = (0..10)
         .map(|j| {
@@ -201,7 +206,7 @@ fn unsolved(w: &[f64]) -> Vec<String> {
     let features: Vec<String> = (0..10).map(|j| format!("\"x{j}\"")).collect();
     let spec: Spec = serde_json::from_str(&format!(
         r#"{{"name": "m", "model": {{"type": "ewridge"}}, "targets": ["y"],
-            "features": [{}], "half_life": 2.0, "weight": "w"}}"#,
+            "features": [{}], "half_life": 2.0, "weight": "w"{extra}}}"#,
         features.join(", ")
     ))
     .unwrap();
@@ -222,7 +227,13 @@ const UNSOLVED: &str = "spec \"m\": max_error_inflation = 1.41 (its default) has
 /// rounded down, and the half-life that lets the model fit with a Kish size
 /// that carries its 11 coefficients is 7.2725, rounded up. It said "tops
 /// out near 3.4142" and "Raise the half_life above 7.272540897341715", and
-/// cited the README, not the reference that explains the gates.
+/// cited the README, not the reference that explains the gates. That is
+/// the in-sample statistic's floor, a weight; under the bound, the default,
+/// the gate waits on Kish's size, which tops out at `(1 + λ)/(1 − λ) =
+/// 5.83` on a row clock at `λ = 2^(−1/2)`, rounded down, below the
+/// `p + 1 + p/(max² − 1) = 23` the gate opens past for `p = 11`: the
+/// half-life must pass `1/−log2(22/24) = 7.966`, rounded up. No scale of
+/// the weights moves either, and uneven weights neither (the next test).
 #[test]
 fn the_unsolved_noise_gate_gives_where_weight_sum_tops_out() {
     let want = format!(
@@ -231,8 +242,20 @@ fn the_unsolved_noise_gate_gives_where_weight_sum_tops_out() {
          error_inflation stays infinite and predictions stay withheld unless the rows carry more \
          weight. Increase half_life above 7.28, as {READY} explains."
     );
-    assert_eq!(unsolved(&[1.0; 40]), vec![want]);
+    assert_eq!(unsolved_in(&[1.0; 40], IN_SAMPLE), vec![want]);
+    let want = format!(
+        "{UNSOLVED}. At this decay, the rows' effective number (Kish's size) tops out near 5.82, \
+         below the 23 the gate needs for the model's 11 coefficients, so error_inflation stays \
+         infinite and predictions stay withheld. Increase half_life above 7.97, as {READY} \
+         explains."
+    );
+    assert_eq!(unsolved(&[1.0; 40]), vec![want.clone()]);
+    assert_eq!(unsolved(&[1e-3; 40]), vec![want]);
 }
+
+/// The in-sample statistic, which a state written before the bound goes
+/// on under.
+const IN_SAMPLE: &str = r#", "error_inflation_form": "in_sample""#;
 
 /// Every row weighs 0 from row 3: such rows count in no clock (hard rule
 /// 9), so the noise gate's wait does not run on them and no warning comes.
@@ -261,13 +284,17 @@ fn the_unsolved_noise_gate_waits_on_no_row_of_weight_zero() {
 /// and the others' rows are seen: no row passes a threshold of 2.1, half
 /// again the gate's, so no platform's rounding lets one through, and this
 /// notice is the only one.
+///
+/// Under the bound the ceiling is Kish's, which on a row clock the decay
+/// gives exactly: the heavy row moves no figure.
 #[test]
 fn the_unsolved_noise_gate_on_uneven_rows_gives_no_figure() {
     let w: Vec<f64> = (0..40).map(|i| if i == 12 { 1e3 } else { 1.0 }).collect();
+    assert_eq!(unsolved(&w), unsolved(&[1.0; 40]));
     let want = format!(
         "{UNSOLVED}. Predictions stay withheld, and error_inflation infinite, until weight_sum \
          reaches 11, one for each of the model's 11 coefficients, but the rows so far are too uneven (such as one row far heavier than the \
          rest) to project where weight_sum tops out. Increase half_life, as {READY} explains."
     );
-    assert_eq!(unsolved(&w), vec![want]);
+    assert_eq!(unsolved_in(&w, IN_SAMPLE), vec![want]);
 }

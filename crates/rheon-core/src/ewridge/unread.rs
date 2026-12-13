@@ -43,7 +43,9 @@
 //!    A row with weight that is not due has `Σ_r < s W_r`, `Σ_r` the weight
 //!    learned since row `s`: under a weight share, or in the first period,
 //!    which lasts until a solve its explicit cadence brings due, and a skip
-//!    is never one ([`EwRidge::solve_is_unread`] requires `!explicit`).
+//!    is never one ([`EwRidge::solve_is_unread`] requires `!explicit` under
+//!    the in-sample form; under the bound an explicit solve is passed only
+//!    where it would fit nothing, which no weight argument needs).
 //!    Every decay factor is in `[0, 1]` and `W_r = λ W + w`, so `W_r ≤ W_s +
 //!    Σ_r` and `W_r < W_s / (1 − s)`.
 //! 3. *In floating point.* `fl(λ W) ≤ W` (rounding is monotone and `λ ≤
@@ -141,7 +143,13 @@ const MAX_SHARE: f64 = 0.5;
 impl EwRidge {
     /// `F`: the least of the floors a read of the fit uses (the module docs,
     /// item 1) -- `k_total`, `min_weight` and each target's own threshold.
+    /// 0 under [`crate::InflationForm::Bound`], where no weight floors a
+    /// read: the bank reads every slot below `min_weight` for its spread,
+    /// and the first solve waits on Kish's size (`warmup.rs`), not a weight.
     pub(super) fn unread_floor(&self) -> f64 {
+        if self.inflation_form.is_bound() {
+            return 0.0;
+        }
         let own = if self.cfg.prior_weight.is_some() && self.cfg.constraint.is_none() {
             0.0
         } else {
@@ -153,8 +161,9 @@ impl EwRidge {
             .fold(self.cfg.min_weight.min(own), f64::min)
     }
 
-    /// Whether the solve due on this row, not one its explicit cadence
-    /// brings due, can have no reader before the next one comes due (the
+    /// Whether the solve due on this row can have no reader (under the
+    /// in-sample form not one its explicit cadence brings due; under the
+    /// bound any that would fit nothing) before the next one comes due (the
     /// module docs): a weight share runs the schedule -- `first`, the
     /// explicit cadence's first period, runs the default one -- and the
     /// weight after the row is below `(1 − s)(1 − 2⁻¹⁶)` of the floor. Under
@@ -165,13 +174,34 @@ impl EwRidge {
         if !SKIP_UNREAD.with(std::cell::Cell::get) {
             return false;
         }
+        if self.win.is_some() {
+            return false;
+        }
+        // Under the bound the floor is Kish's size, which no weight
+        // projects: a due solve is passed exactly where it would fit
+        // nothing, every Gram short of a row per coefficient and no slot
+        // with a fit ([`Self::first_solve_shut`]). Its fit would be every
+        // slot NaN, which no read takes; the first solve then falls on the
+        // row a Gram reaches the floor, as on a fresh model.
+        if self.inflation_form.is_bound() {
+            if self.cfg.prior_weight.is_some() || !self.some_slot_unfit() {
+                return false;
+            }
+            let kish = self.gram_kish();
+            let any_slot_fit = self
+                .beta
+                .as_ref()
+                .is_some_and(|b| b.0.iter().any(|slot| slot.iter().all(|v| !v.is_nan())));
+            return !any_slot_fit
+                && (0..self.acc.grams.grams.len()).all(|g| !self.kish_floor_met(kish.of(g)));
+        }
         let share = match self.cfg.solve_share {
             Some(share) => share,
             None if first => crate::DEFAULT_SOLVE_SHARE,
             None => return false,
         };
         // A share is finite and above 0 (`EwRidgeCfg::validate`).
-        if share > MAX_SHARE || self.win.is_some() {
+        if share > MAX_SHARE {
             return false;
         }
         self.n_eff() < self.unread_floor() * (1.0 - share) * (1.0 - MARGIN)

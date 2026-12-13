@@ -240,9 +240,12 @@ def test_a_clock_cadence_is_decided_on_the_exact_clock(model, extra, unit):
     assert explicit == on_the_clock(end, ns, 2_000_000_000)
     assert explicit == [2_000, 4_000, 6_000], explicit
     # Before it, the default schedule: geometric under no decay, every row
-    # until the weight held reaches fifty-odd rows.
+    # until the weight held reaches fifty-odd rows. `ewridge`'s first solve
+    # waits for Kish's size of a row per coefficient, two rows.
     before = [i for i in got if i < end]
-    assert before[:72] == list(range(72)) and 100 < len(before) < 500, before
+    first = 1 if model == "ewridge" else 0
+    assert before[: 72 - first] == list(range(first, 72)), before
+    assert 100 < len(before) < 500, before
 
 
 # ---- the cadence relation (task 278, batch 27) ----
@@ -353,20 +356,26 @@ def test_on_each_solve_row_the_fit_is_the_every_row_models_to_the_bit(schedule):
 def test_solve_every_zero_is_a_row_cap_of_one(model, extra):
     """``solve_every=0`` solves on every row, as a row cap of 1 does: the
     same output, every field, to the bit, on two targets with gaps and
-    zero-weight rows. But for ``ewridge``'s fit below the floor: under the
-    default schedule its row cap's solves there are not run, as no row can
-    read them (task 364), so ``coef`` and ``support_coef`` are null on those
-    rows, where the explicit ``solve_every=0`` runs every solve."""
+    zero-weight rows. ``ewridge`` passes a solve no row can read below its
+    first solve's floor, Kish's size of a row per coefficient, under either
+    cadence. But for its fit below the floor under
+    ``error_inflation_form="in_sample"``: under the default schedule its row
+    cap's solves there are not run, as no row can read them (task 364), so
+    ``coef`` and ``support_coef`` are null on those rows, where the explicit
+    ``solve_every=0`` runs every solve."""
     df = relation_frame(n=600)
     # On the rows that count: a row of weight 0 is scored and carries no
     # `coef` (hard rule 9).
     zero = relation_run(model, df, solve_every=0.0, **extra).filter(pl.col("w") != 0.0)
     cap = relation_run(model, df, max_rows_between_solves=1, **extra).filter(pl.col("w") != 0.0)
-    df = df.filter(pl.col("w") != 0.0)
     assert zero["pred_y"].is_not_null().sum() > 500
+    assert zero.equals(cap, null_equal=True)
     if model != "ewridge":
-        assert zero.equals(cap, null_equal=True)
         return
+    old = {"error_inflation_form": "in_sample", **extra}
+    zero = relation_run(model, df, solve_every=0.0, **old).filter(pl.col("w") != 0.0)
+    cap = relation_run(model, df, max_rows_between_solves=1, **old).filter(pl.col("w") != 0.0)
+    df = df.filter(pl.col("w") != 0.0)
     fit = ["coef", "support_coef"]
     assert zero.drop(fit).equals(cap.drop(fit), null_equal=True)
     # The weight after each row is the next row's `weight_sum`; the floor is

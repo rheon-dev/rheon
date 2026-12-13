@@ -86,8 +86,9 @@ _INFINITY = {
 }
 
 # The words a clock parameter takes in place of a number, which are not
-# durations: infinity (no decay, no ceiling) and `session_gap`'s "reset".
-_WORDS = frozenset({*_INFINITY, "nan", "reset"})
+# durations: infinity (no decay, no ceiling), `session_gap`'s "reset" and
+# `selection_half_life`'s "own".
+_WORDS = frozenset({*_INFINITY, "nan", "reset", "own"})
 
 
 def infinity_as_number(value: Any) -> Any:

@@ -56,9 +56,10 @@ def test_expectile_scores_a_row_of_the_collinear_stream():
     diagonal, the feature's squared level of 1e6, so no solve passed. The
     system is now solved about the features' means where the raw one fails
     its floor, the same minimiser, and every stream the raw solve fitted
-    keeps its bits."""
+    keeps its bits. `ewridge` under its in-sample gate: the default bound
+    form withholds a fit of three coefficients from four rows."""
     for model, kw in [
-        ("ewridge", {}),
+        ("ewridge", {"error_inflation_form": "in_sample"}),
         ("huber", {}),
         ("quantile", {"quantile": 0.8}),
         ("sgd", {}),

@@ -263,7 +263,14 @@ fn a_gate_never_moves_the_residual_spread_or_what_reads_it() {
 /// of weight 0 is in no clock), the decay a half-life's on the row clock. Under a gate, over the residuals
 /// the same spec reports with no gate -- each slot's own prediction; in a
 /// state written before schema 64, over the residuals it reports itself.
-/// The two differ on this stream, which is what the gate moved.
+/// The two differ on this stream, which is what the gate moved. Under the
+/// noise statistic of a fresh row (`error_inflation_form = "bound"`,
+/// `ewridge`'s default), each residual is folded over its deflator
+/// `eps = sqrt(1 + p/(n − p − 1))`, `n` Kish's size of the rows learned
+/// before it and `p` the coefficients, and not at all while `eps` is
+/// infinite; `sigma`, the noise of the row it is shown on, is the fold's
+/// root times that row's deflator. Checked on the specs as they are built,
+/// a kept state being in-sample.
 #[test]
 fn sigma_is_the_ew_mean_square_of_each_slots_own_residual() {
     let df = frame();
@@ -277,41 +284,75 @@ fn sigma_is_the_ew_mean_square_of_each_slots_own_residual() {
     // The ungated spec: `min_weight` 0, but on `ewridge` unset -- its own
     // floor, a row per unknown, below which its system has fewer rows than
     // unknowns -- and its noise gate off.
-    for (model, ungated, gate, half_life) in [
+    const IN_SAMPLE: &str = r#", "error_inflation_form": "in_sample""#;
+    for (model, ungated, gate, half_life, bound) in [
         (
             r#"{"type": "ewridge"}"#,
             r#", "max_error_inflation": "inf""#,
             r#", "max_error_inflation": "inf", "min_weight": 25.0"#,
             20.0,
+            false,
+        ),
+        (
+            r#"{"type": "ewridge"}"#,
+            r#", "max_error_inflation": "inf""#,
+            r#", "max_error_inflation": "inf", "min_weight": 25.0"#,
+            20.0,
+            true,
         ),
         (
             r#"{"type": "rls"}"#,
             r#", "min_weight": 0.0"#,
             r#", "min_weight": 25.0"#,
             30.0,
+            false,
         ),
     ] {
-        let top = format!(r#", "half_life": {half_life}"#);
+        let form = if bound || !model.contains("ewridge") {
+            ""
+        } else {
+            IN_SAMPLE
+        };
+        let top = format!(r#", "half_life": {half_life}{form}"#);
         let (free, _) = run(&spec(model, &format!("{top}{ungated}")), &df);
         let gated = spec(model, &format!("{top}{gate}"));
         let (now, _) = run(&gated, &df);
         let kept = run_kept(&gated, &df);
         let lam = 0.5f64.powf(1.0 / half_life);
-        for (out, resid_of, what) in [
+        let mut cases = vec![
+            (&free, &free, "the ungated spec's"),
             (&now, &free, "a gate's spread, from the ungated residuals"),
-            (
+        ];
+        if !bound {
+            cases.push((
                 &kept,
                 &kept,
                 "a kept state's, from its own reported residuals",
-            ),
-        ] {
+            ));
+        }
+        for (out, resid_of, what) in cases {
             let resid = floats(named(resid_of, "resid_y"));
             let sigma = floats(named(out, "sigma_y"));
             let (mut big_w, mut v) = (0.0f64, 0.0f64);
+            // Kish's size of the rows learned: their weight and its square.
+            let (mut kw, mut kq) = (0.0f64, 0.0f64);
             let mut checked = 0;
             let mut first = true;
             for i in 0..df.height() {
-                let want = (big_w > 0.0).then(|| v.max(0.0).sqrt());
+                // The deflator at the rows learned before this one: the
+                // fold's residual is over it, and `sigma`, a fresh row's
+                // noise, is the fold's root times it (infinite: no figure).
+                let eps = if bound {
+                    let d = kw * kw / kq - 4.0;
+                    if kq > 0.0 && d > 0.0 {
+                        (1.0 + 3.0 / d).sqrt()
+                    } else {
+                        f64::INFINITY
+                    }
+                } else {
+                    1.0
+                };
+                let want = (big_w > 0.0 && eps.is_finite()).then(|| eps * v.max(0.0).sqrt());
                 match (sigma[i], want) {
                     (Some(g), Some(h)) => {
                         assert!(
@@ -321,7 +362,7 @@ fn sigma_is_the_ew_mean_square_of_each_slots_own_residual() {
                         checked += 1;
                     }
                     (None, None) => {}
-                    (g, h) => panic!("{model} {what}: row {i}: {g:?} vs {h:?}"),
+                    (g, h) => panic!("{model} {bound} {what}: row {i}: {g:?} vs {h:?}"),
                 }
                 // A row of weight 0 counts in no clock (hard rule 9): the
                 // next row steps from the last row that counted.
@@ -333,8 +374,11 @@ fn sigma_is_the_ew_mean_square_of_each_slots_own_residual() {
                 } else {
                     lam
                 };
-                match resid[i].filter(|r| r.is_finite()) {
+                kw = step * kw + w[i];
+                kq = step * step * kq + w[i] * w[i];
+                match resid[i].filter(|r| r.is_finite() && eps.is_finite()) {
                     Some(r) => {
+                        let r = r / eps;
                         let w_new = step * big_w + w[i];
                         if w_new > 0.0 {
                             v = (step * big_w * v + w[i] * r * r) / w_new;
@@ -345,6 +389,9 @@ fn sigma_is_the_ew_mean_square_of_each_slots_own_residual() {
                 }
             }
             assert!(checked > 300, "{model} {what}: {checked} rows");
+        }
+        if bound {
+            continue;
         }
         // What moved: the rows the gate withheld feed the one and not the
         // other, until their weight has decayed away.

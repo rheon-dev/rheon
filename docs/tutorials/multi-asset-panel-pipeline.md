@@ -182,7 +182,7 @@ for sym, coef in panel_mom.select("group", "coef").iter_rows():
 ```
 
 ```text
-day 1 bank: ModelBank(['parent', 'panel'], groups=4, rows_fed=1560), live state 15376 bytes
+day 1 bank: ModelBank(['parent', 'panel'], groups=4, rows_fed=1560), live state 15741 bytes
   parent mom slope: 0.504
   symbol A mom slope: 0.165 (planted 0.25)
   symbol B mom slope: 0.481 (planted 0.50)
@@ -190,7 +190,7 @@ day 1 bank: ModelBank(['parent', 'panel'], groups=4, rows_fed=1560), live state 
   symbol D mom slope: 0.963 (planted 1.00)
 ```
 
-After day 1, the entire two-spec, four-group bank occupies `15,376` bytes in memory (well below the 8 MiB cap), including rows still buffered under the five-minute embargo. The pooled `parent` estimates a `0.504` momentum slope while the per-symbol `panel` models separate clearly across assets `A` through `D` in the exact order of their planted slopes (`0.25` to `1.00`).
+After day 1, the entire two-spec, four-group bank occupies `15,741` bytes in memory (well below the 8 MiB cap), including rows still buffered under the five-minute embargo. The pooled `parent` estimates a `0.504` momentum slope while the per-symbol `panel` models separate clearly across assets `A` through `D` in the exact order of their planted slopes (`0.25` to `1.00`).
 
 ## 4. Resume on day 2 and verify exact equivalence
 

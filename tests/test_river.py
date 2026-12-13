@@ -218,8 +218,13 @@ class TestEwStatistics:
             min_weight=1.0,
             # The noise gate would withhold one observation's mean -- its
             # estimation variance is the noise, exactly sqrt(2) -- and the
-            # convention pinned here is the mean from the first row.
+            # convention pinned here is the mean from the first row. Under
+            # the bound form the first solve also waits for Kish's size to
+            # reach the two coefficients the solve determines, though the
+            # constant feature drops out; the in-sample form solves on
+            # `min_weight` alone.
             max_error_inflation=float("inf"),
+            error_inflation_form="in_sample",
             max_rows_between_solves=1,
         )
         out = rp.ModelBank([spec]).fit_predict(df)

@@ -82,16 +82,16 @@ for spec in gate_specs:
 ```
 
 ```text
-default  first ready row   5 (error_inflation 1.578) | above_max_error_inflation: 5
-strict   first ready row  40 (error_inflation 1.126) | above_max_error_inflation: 40
+default  first ready row  10 (error_inflation 1.937) | above_max_error_inflation: 10
+strict   first ready row  45 (error_inflation 1.032) | above_max_error_inflation: 45
 min_w    first ready row 123 (error_inflation 1.015) | below_min_weight: 123
 steady   first ready row 201 (error_inflation 1.004) | below_min_settled_frac: 201
 ```
 
 Each gate encodes a different warm-up floor while learning continues on every row:
 
-- `default` (`max_error_inflation=sqrt(2)`) withholds only the opening 5 rows (`above_max_error_inflation`), so row 5 still sees a `1.578` per-row leverage factor.
-- `strict` (`max_error_inflation=1.05`) waits until row 40, cutting per-row error inflation down to `1.126`.
+- `default` (`max_error_inflation=sqrt(2)`) withholds only the opening 10 rows (`above_max_error_inflation`). The gate reads the average over the design, so row 10's own features still see a `1.937` per-row leverage factor.
+- `strict` (`max_error_inflation=1.05`) waits until row 45, cutting per-row error inflation down to `1.032`.
 - `min_w` (`min_weight=100.0`) withholds 123 rows (`below_min_weight`) until decayed `weight_sum` reaches `100`.
 - `steady` (`min_settled_frac=0.5`) waits one full 200-row half-life (`below_min_settled_frac`) and opens at row 201 with error inflation `1.004`.
 
@@ -181,11 +181,11 @@ for name, lo_t, hi_t in spans:
 ```text
 span                    slope    int     r2    cov  width
 pre-break (1000-1999)    0.98  -0.01   0.76  0.898   2.83
-transition (2000-2399)   1.02  -0.36   0.29  0.902   7.23
-post-break (2400-3999)   0.96  -0.21   0.53  0.901   4.26
+transition (2000-2399)   1.02  -0.36   0.29  0.902   7.20
+post-break (2400-3999)   0.96  -0.21   0.53  0.901   4.23
 ```
 
-Before row 2,000, predictions sit near ideal calibration (`slope 0.98`, `intercept −0.01`, `r2 0.76`), with `89.8%` empirical coverage at mean width `2.83`. Right after the break, `r2` drops to `0.29` and calibration intercept shifts to `−0.36` while adaptive conformal tracking expands width to `7.23` to preserve `90.2%` coverage. Once the model relearns the reversed slope, width contracts to `4.26`—matching `1.5×` the pre-break width (`2.83 × 1.5 = 4.25`) for the `1.5×` wider post-break noise—while holding `90.1%` coverage.
+Before row 2,000, predictions sit near ideal calibration (`slope 0.98`, `intercept −0.01`, `r2 0.76`), with `89.8%` empirical coverage at mean width `2.83`. Right after the break, `r2` drops to `0.29` and calibration intercept shifts to `−0.36` while adaptive conformal tracking expands width to `7.20` to preserve `90.2%` coverage. Once the model relearns the reversed slope, width contracts to `4.23`—close to `1.5×` the pre-break width (`2.83 × 1.5 = 4.25`) for the `1.5×` wider post-break noise—while holding `90.1%` coverage.
 
 ## 5. Detect the regime break online
 

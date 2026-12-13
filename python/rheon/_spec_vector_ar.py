@@ -332,7 +332,8 @@ def vector_ar(
     best there is. Unique is not estimated: at as many rows as an equation
     has coefficients the fit passes through every row. So the predictions
     are also held by :func:`ewridge`'s noise gate, the fit's own ``sqrt(1 +
-    edf / n_kish)`` against ``max_error_inflation``, by default ``sqrt(2)``,
+    edf / (n_kish - edf - 1))`` against ``max_error_inflation``, by default
+    ``sqrt(2)``,
     the estimation variance no larger than the noise. ``min_weight``
     defaults to 0, with these gates in its place.
 

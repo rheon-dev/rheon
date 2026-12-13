@@ -13,14 +13,14 @@ Prepare the following before running online grid selection or a manual split:
 
 ## Choose or average the grid's predictions
 
-Both switches score every slot by exponentially weighted [out-of-sample](../explanation/out-of-sample.md) squared error. `emit_selected` switches directly to whichever slot has the lowest error so far. `emit_averaged` blends every slot's prediction using weights driven by each slot's error ratio relative to the leader, controlled by `average_eta` (default `1`). See [Choosing among a grid's settings](../DIAGNOSTICS.md#choosing-among-a-grids-settings) for the exact weight formula.
+Both switches score every slot by exponentially weighted [out-of-sample](../explanation/out-of-sample.md) squared error, every slot at one memory, `selection_half_life` (default: the geometric mean of the grid's finite half-lives). One memory means the noise two slots share on a row cancels from their difference. `emit_selected` switches directly to whichever predicting slot has the lowest error so far. `emit_averaged` blends every predicting slot's prediction using weights driven by each slot's error ratio relative to the leader, controlled by `average_eta` (default: half the rows the score has counted). See [Choosing among a grid's settings](../DIAGNOSTICS.md#choosing-among-a-grids-settings) for the exact weight formula.
 
 1. **Enable `emit_selected=True`, `emit_averaged=True`, or both in the spec.** `emit_selected` emits `selected_<t>` (the active slot name) and `pred_<t>__selected`. `emit_averaged` emits `pred_<t>__averaged`.
 2. **Run the query.** Every selection and blend uses strictly prior rows, so both outputs are ready to serve immediately on every row.
 3. **Evaluate all slots together with `rp.eval.metrics`.** Both `pred_<t>__selected` and `pred_<t>__averaged` appear as regular slots beside the underlying grid points.
 4. **Check how often each slot won** by counting `selected_<t>`.
 
-Fit five half-lives on a slowly wandering slope and compare each fixed half-life against online selection (`emit_selected`) and two averaging temperatures (`average_eta=1` and `10`):
+Fit five half-lives on a slowly wandering slope and compare each fixed half-life against online selection (`emit_selected`) and two averaging temperatures (the default and `average_eta=10`):
 
 <details>
 <summary>Generate synthetic input data (<code>wander.parquet</code>)</summary>
@@ -45,7 +45,7 @@ from rheon import polars as rp
 
 wander = pl.scan_parquet("wander.parquet")
 
-# 1. Fit five half-lives with online selection, default averaging (eta=1), and sharper averaging (eta=10).
+# 1. Fit five half-lives with online selection, default averaging, and a fixed eta of 10.
 common = dict(
     targets=["y"], features=["x0", "x1"], clock="t", gap_cap=5.0,
     half_life=[25.0, 100.0, 400.0, 1_600.0, 6_400.0],  # five half-lives fitted in one pass
@@ -55,7 +55,7 @@ halves = rp.spec.ewridge(
     emit_selected=True,  # selected_y and pred_y__selected: lowest-error slot so far
     emit_averaged=True,  # pred_y__averaged: error-weighted blend across all five half-lives
 )
-sharp = rp.spec.ewridge("sharp", **common, emit_averaged=True, average_eta=10.0)  # sharper weight on the leader
+sharp = rp.spec.ewridge("sharp", **common, emit_averaged=True, average_eta=10.0)  # a fixed temperature
 # 2. Stream the Parquet file through both specs.
 out = wander.rheon.fit_predict([halves, sharp]).collect()
 
@@ -73,20 +73,20 @@ for slot, share in held.sort("proportion", descending=True).head(3).iter_rows():
 ```
 
 ```text
-pred_y@h100              mse 1.0249, R² 0.9064
-sharp: pred_y__averaged  mse 1.0360, R² 0.9055
-pred_y@h400              mse 1.0405, R² 0.9050
-pred_y__selected         mse 1.0439, R² 0.9047
-pred_y@h25               mse 1.0523, R² 0.9039
-pred_y__averaged         mse 1.0570, R² 0.9035
-pred_y@h1600             mse 1.1654, R² 0.8936
-pred_y@h6400             mse 1.7095, R² 0.8439
-selected @h25: 41% of the rows
-selected @h400: 30% of the rows
-selected @h100: 27% of the rows
+pred_y__averaged         mse 1.0243, R² 0.9065
+pred_y@h100              mse 1.0247, R² 0.9064
+pred_y__selected         mse 1.0248, R² 0.9064
+sharp: pred_y__averaged  mse 1.0291, R² 0.9060
+pred_y@h400              mse 1.0403, R² 0.9050
+pred_y@h25               mse 1.0522, R² 0.9039
+pred_y@h1600             mse 1.1652, R² 0.8936
+pred_y@h6400             mse 1.7094, R² 0.8439
+selected @h100: 77% of the rows
+selected @h400: 18% of the rows
+selected @h1600: 4% of the rows
 ```
 
-In hindsight, `half_life=100` wins overall (`1.0249`), with `400` and `25` close behind and `6,400` lagging badly (`1.7095`). Online selection picks `25` (`@h25`) on 41% of rows, `400` (`@h400`) on 30%, and `100` (`@h100`) on 27%, landing at `1.0439` MSE. Because each half-life tracks its own error at its own decay rate, short half-lives average fewer rows and win streaks partly by noise. Default averaging (`average_eta=1`) leaves too much weight on poor long half-lives (`1.0570`), whereas `average_eta=10` concentrates weight on the leaders and beats hard selection (`1.0360`).
+In hindsight, `half_life=100` wins among the fixed slots (`1.0247`), with `400` and `25` behind and `6,400` lagging badly (`1.7094`). Online selection picks `100` (`@h100`) on 77% of rows and `400` (`@h400`) on 18%, landing at `1.0248` MSE, level with the best fixed slot it could not know in advance. Every slot is scored at one memory, here the grid's geometric-mean half-life of 400 rows, so the noise the slots' errors share on a row cancels from their comparison. Scored at each slot's own half-life, the shortest is ranked on the fewest rows and wins streaks by noise. Default averaging (`1.0243`) beats both, because its temperature grows with the rows the score has counted; a fixed `average_eta=10` stays too soft once the score holds hundreds of rows (`1.0291`).
 
 ## Choose on one half, and report on the other
 
@@ -143,7 +143,8 @@ These options control online grid switching, averaging sharpness, and split sele
 |---|---|---|
 | `emit_selected` | `False` | emits `selected_<t>` and `pred_<t>__selected` from the lowest-error slot so far |
 | `emit_averaged` | `False` | emits `pred_<t>__averaged`, an error-weighted blend across every slot |
-| `average_eta` | `1.0` | sharpness of averaging weights; higher values concentrate weight on the leader (`inf` equals hard selection) |
+| `selection_half_life` | geometric mean of the grid's finite half-lives | the one memory every slot's score is read at; `"own"` scores each slot at its own half-life |
+| `average_eta` | half the rows the score has counted | sharpness of averaging weights; higher values concentrate weight on the leader (`inf` equals hard selection) |
 | `n_splits` (`rp.eval.grid_search`) | `5` | number of forward time-series splits (`n_splits=1` matches a single half-and-half split) |
 
 ## Check that it worked
@@ -153,8 +154,8 @@ Compare `pred_<t>__selected` and `pred_<t>__averaged` against individual slots v
 | what you see | what it means | what to do |
 |---|---|---|
 | `pred_<t>__selected` or `pred_<t>__averaged` sits near the best fixed slot | online selection tracks the winning slot cleanly | serve that combined slot |
-| online selection trails several fixed slots while the shortest half-life dominates `selected_<t>` | the shortest half-life averages too few rows and wins noisily | switch to `emit_averaged` with higher `average_eta`, drop the shortest half-life, or fix one setting via `rp.eval.grid_search` |
-| `pred_<t>__averaged` trails `pred_<t>__selected` | `average_eta` is too low, leaving excess weight on weak slots | increase `average_eta` (at `inf`, averaging reduces to hard selection) |
+| online selection trails several fixed slots while the best setting switches back and forth | `selection_half_life` remembers longer than each setting stays best | lower `selection_half_life`, or fix one setting via `rp.eval.grid_search` |
+| `pred_<t>__averaged` trails `pred_<t>__selected` | a given `average_eta` is too low, leaving excess weight on weak slots | leave `average_eta` out so its default applies, or set a larger one (at `inf`, averaging reduces to hard selection) |
 | `pred_<t>__averaged` is null on a row | no slot had both a prediction and a prior error yet (during warm-up) | evaluate rows after warm-up completes |
 | manual split picks the same slot as `grid_search` with slightly different MSE | one slot warms up later: `rp.eval.metrics` scores each slot on its own non-null rows, while `grid_search` scores only rows where every slot is ready | filter `out` to rows where all slots are non-null before calling `rp.eval.metrics`, or use `rp.eval.grid_search` |
 | manual split picks a different slot from `grid_search` | top slots nearly tie, or they were evaluated on slightly different warm-up rows | inspect both slots' errors and report the deployed slot's MSE on the held-out half |

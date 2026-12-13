@@ -164,7 +164,9 @@ class TestBreaksAreBrownDurbinAndEvans:
     before ``t`` over the square root of their count, and
     ``breaks_cusumolsresid`` reads the same statistic from both libraries'
     recursive residuals. ``break_wald``'s two fits are ``WLS`` at the two
-    memories."""
+    memories. The noise gate is off: the breaks fold the residuals served,
+    and the gate holds rows to ``2p + 1`` learned where the recursive
+    residuals start at ``p``."""
 
     @staticmethod
     def _run(df: pl.DataFrame, **kw: Any) -> pl.DataFrame:
@@ -175,7 +177,7 @@ class TestBreaksAreBrownDurbinAndEvans:
             ridge=1e-12,
             emit_breaks=True,
             emit_error_inflation=True,
-            **{"half_life": float("inf"), **kw},
+            **{"half_life": float("inf"), "max_error_inflation": float("inf"), **kw},
         )
         return rp.ModelBank([spec]).fit_predict(df).unnest("m")
 
@@ -1060,6 +1062,9 @@ class TestInfluenceIsDffitsAtTheNewestRow:
             half_life=float("inf"),
             ridge=1e-12,
             min_weight=3.0,
+            # The influence folds the residuals served, and the noise gate
+            # holds rows to `2p + 1` learned, where DFFITS starts at `p`.
+            max_error_inflation=float("inf"),
             emit_influence=True,
         )
         out = rp.ModelBank([spec]).fit_predict(df).unnest("m")

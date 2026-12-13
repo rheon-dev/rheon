@@ -62,12 +62,12 @@ for spec in ("all_10", "bic", "true_2"):
 ```
 
 ```text
-all_10: rows 20-199 1.256, rows 200 on 1.015
-bic: rows 20-199 1.074, rows 200 on 1.009
+all_10: rows 20-199 1.209, rows 200 on 1.015
+bic: rows 20-199 1.058, rows 200 on 1.009
 true_2: rows 20-199 1.047, rows 200 on 1.009
 ```
 
-On rows 20 to 199, fitting all 10 lags incurs 25% extra error above the irreducible noise variance of 1 because its eight superfluous lags are still noisy. Online `select="bic"` tracks the true AR(2) closely from early in the stream, and all three converge toward `1` once enough rows accumulate.
+On rows 20 to 199, fitting all 10 lags incurs 21% extra error above the irreducible noise variance of 1 because its eight superfluous lags are still noisy. Online `select="bic"` tracks the true AR(2) closely from early in the stream, and all three converge toward `1` once enough rows accumulate.
 
 ## Read the chosen order
 

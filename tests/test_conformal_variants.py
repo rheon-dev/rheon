@@ -585,13 +585,14 @@ class TestTopLevelMaxStateBytes:
         bank = rp.ModelBank([spec])
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
-            # Feed enough rows to cross half-cap without hitting full cap.
-            bank.fit_predict(df.slice(0, 45))
+            # Feed enough rows to cross half-cap without hitting full cap:
+            # the ring holds the scored rows, from past Kish's size 7.
+            bank.fit_predict(df.slice(0, 50))
         assert any(issubclass(w.category, rheon.RheonWarning) for w in caught)
 
         # Feed remaining rows -> exceeds 2048 B cap and refuses atomically.
         with pytest.raises(ValueError, match="max_state_bytes"):
-            bank.fit_predict(df.slice(45))
+            bank.fit_predict(df.slice(50))
 
     def test_top_level_max_state_bytes_compatible_with_existing_models(self):
         specs = [

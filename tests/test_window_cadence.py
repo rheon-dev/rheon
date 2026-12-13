@@ -403,12 +403,12 @@ class TestTheWindowIsTheDefinitions:
         numbers, so the cadence is what the test reads. The residuals are
         each slot's own, those the noise gate withholds included (a gate
         withholds output only: task 278, batch 17): the same spec's with the
-        gate off. Not those of a row its window does not identify: under a
-        window a row whose own leverage has ``sqrt(1 + h(x))`` at or past
-        ``sqrt(2)``, the default limit, is predicted by no fit and teaches
-        ``sigma`` nothing (PLAN 538 Q6). ``h`` is the definition, ``(1 + z'
-        (C + ridge I)^-1 z) / n_kish`` over the rows from the row's
-        boundary on, solved by numpy."""
+        gate off, each over its row's deflator. Not those of a row its window
+        does not identify: under a window a row whose own leverage has
+        ``sqrt(1 + h(x))`` at or past ``sqrt(2)``, the default limit, is
+        predicted by no fit and teaches ``sigma`` nothing (PLAN 538 Q6).
+        ``h`` is the definition, ``(1 + z' (C + ridge I)^-1 z) / n_kish``
+        over the rows from the row's boundary on, solved by numpy."""
         steps = stream_steps()
         df = frame(steps)
         kw = dict(snapshot_every="1m", max_rows_between_snapshots=25, emit_sigma=True)
@@ -434,14 +434,29 @@ class TestTheWindowIsTheDefinitions:
 
         held = np.array([np.sqrt(1 + leverage(t)) >= np.sqrt(2) for t in range(len(steps))])
         assert 0 < held.sum() < 20, held.sum()
+        # Each residual is folded over its row's deflator `eps² = 1 + p /
+        # (n - p - 1)`, `n` Kish's size of the rows the fit read it from (the
+        # fit's own boundary on), left out where `n <= p + 1`; `sigma` is the
+        # row's own `eps` times the root of the fold.
+        p = len(FEATURES) + 1
+
+        def eps2(t: int) -> float:
+            a = inside(clock, w, t, boundary(clock, fit_snaps, t))
+            n = a.sum() ** 2 / (a**2).sum() if a.sum() > 0 else 0.0
+            return 1.0 + p / (n - p - 1.0) if n > (p + 1.0) * (1 + 1e-12) else np.inf
+
+        e2 = np.array([eps2(t) for t in range(len(steps))])
 
         def sigma(snaps: list[int]) -> np.ndarray:
             got = np.full(len(steps), np.nan)
             for t in range(2, len(steps)):
+                if not np.isfinite(e2[t]):
+                    continue
                 b = boundary(clock, snaps, t)
-                a = inside(clock, w, t, b) * np.isfinite(r[b:t]) * ~held[b:t]
+                a = inside(clock, w, t, b) * np.isfinite(r[b:t]) * ~held[b:t] * np.isfinite(e2[b:t])
                 if a.sum() > 0:
-                    got[t] = np.sqrt((a * np.nan_to_num(r[b:t]) ** 2).sum() / a.sum())
+                    fold = (a * np.nan_to_num(r[b:t]) ** 2 / np.where(a > 0, e2[b:t], 1.0)).sum()
+                    got[t] = np.sqrt(e2[t] * fold / a.sum())
             return got
 
         want = sigma(snapshot_rows(clock, every=SPACING, cap=25))

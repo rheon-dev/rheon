@@ -500,14 +500,19 @@ class TestParameterRelations:
         not run a solve no row can read before the next comes due, where
         ``huber`` runs every due solve: on rows below ``min_weight`` its
         ``coef`` and ``support_coef`` are the last fit solved, null on this
-        stream's first rows, and ``huber``'s the fit no row reads."""
+        stream's first rows, and ``huber``'s the fit no row reads.
+        ``ewridge`` reads ``error_inflation_form="in_sample"``, whose first
+        solve waits on the weight as ``huber``'s does: the bound's waits too
+        for Kish's size of a row per coefficient, which ``huber`` does not
+        read."""
         df = _frame()
         c = dict(COMMON, targets=targets, min_weight=4.0, ridge=ridge, **schedule)
         with warnings.catch_warnings():
             # A ridge of 5 sets most of x2's coefficient, as the notice says.
             warnings.simplefilter("ignore", rp.ReadinessWarning)
             hub = rp.ModelBank([rp.spec.huber("m", huber_delta=INF, **c)]).fit_predict(df)
-            ew = rp.ModelBank([rp.spec.ewridge("m", **c)]).fit_predict(df)
+            ew_spec = rp.spec.ewridge("m", error_inflation_form="in_sample", **c)
+            ew = rp.ModelBank([ew_spec]).fit_predict(df)
             off = rp.spec.huber("m", huber_delta=INF, huber_refit_rows=0, **c)
             assert rp.ModelBank([off]).fit_predict(df).equals(hub, null_equal=True)
         h, e = hub.unnest("m"), ew.unnest("m")

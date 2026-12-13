@@ -806,7 +806,7 @@ fn bank_first() -> (Vec<u8>, DataFrame) {
     let drained = bank.closed_groups(Some(CLOSING), true).unwrap();
     assert!(drained.height() > 0, "a group closed before the save");
     (
-        kept_throughout(bank.save_bytes().unwrap()),
+        kept_throughout(kept_warmup(bank.save_bytes().unwrap())),
         df.slice(SPLIT as i64, N - SPLIT),
     )
 }
@@ -828,28 +828,19 @@ fn bank_run(bytes: &[u8], input: &DataFrame) -> Ran {
 
 fn diagnosed_first() -> (Vec<u8>, DataFrame) {
     let df = frame();
-    let mut fresh = Bank::new(diagnosed_specs()).unwrap();
+    let mut fresh = kept_bank(diagnosed_specs()).unwrap();
     // An empty chunk makes each stream, its models unfed.
     fresh.fit_predict(&df.slice(0, 0)).unwrap();
     let mut bank = Bank::load_bytes(
-        &kept_rules(&kept_quantile(&fresh.save_bytes().unwrap())),
+        &kept_rules(&kept_quantile(&kept_warmup(fresh.save_bytes().unwrap()))),
         Some(&diagnosed_specs()),
     )
     .unwrap();
     bank.fit_predict(&df.slice(0, SPLIT)).unwrap();
     (
-        kept_throughout(bank.save_bytes().unwrap()),
+        kept_throughout(kept_warmup(bank.save_bytes().unwrap())),
         df.slice(SPLIT as i64, N - SPLIT),
     )
-}
-
-/// A bank of `specs` whose streams are in the form a state written before
-/// schema 64 holds, set before its first row ([`kept_rules`]): an empty
-/// chunk makes each ungrouped stream, its models unfed.
-fn kept_rules_bank(specs: Vec<Spec>, df: &DataFrame) -> Bank {
-    let mut fresh = Bank::new(specs.clone()).unwrap();
-    fresh.fit_predict(&df.slice(0, 0)).unwrap();
-    Bank::load_bytes(&kept_rules(&fresh.save_bytes().unwrap()), Some(&specs)).unwrap()
 }
 
 /// The residual spread and autocorrelation's rules in the form a state
@@ -897,34 +888,6 @@ fn kept_rules(bytes: &[u8]) -> Vec<u8> {
     rmpv::encode::write_value(&mut out, &v).unwrap();
     // Edited on purpose, so sealed again (schema 71's checksum).
     rheon_polars::reseal(&out)
-}
-
-/// `bytes`, held to every stream having stayed in the kept form: no stream
-/// a later row made sets either flag ([`kept_rules`]).
-fn kept_throughout(bytes: Vec<u8>) -> Vec<u8> {
-    let mut all = Vec::new();
-    leaves(
-        &rmpv::decode::read_value(&mut &bytes[..]).unwrap(),
-        "",
-        &mut all,
-    );
-    let set: Vec<&String> = all
-        .iter()
-        .filter(|(p, v)| {
-            [
-                ".ungated_spread",
-                ".weighted_autocorr",
-                ".ungated_drift",
-                ".min_weight_output_only",
-            ]
-            .iter()
-            .any(|flag| p.ends_with(flag))
-                && v.as_bool() == Some(true)
-        })
-        .map(|(p, _)| p)
-        .collect();
-    assert!(set.is_empty(), "streams in the current form: {set:?}");
-    bytes
 }
 
 /// `bank_diagnosed`'s quantile fit in the form a state written before
@@ -996,7 +959,7 @@ fn autocorr_first() -> (Vec<u8>, DataFrame) {
     let mut bank = kept_rules_bank(autocorr_specs(), &df);
     bank.fit_predict(&df.slice(0, SPLIT)).unwrap();
     (
-        kept_throughout(bank.save_bytes().unwrap()),
+        kept_throughout(kept_warmup(bank.save_bytes().unwrap())),
         df.slice(SPLIT as i64, N - SPLIT),
     )
 }
@@ -1021,10 +984,10 @@ fn gated_specs() -> Vec<Spec> {
 
 fn gated_first() -> (Vec<u8>, DataFrame) {
     let df = frame();
-    let mut bank = Bank::new(gated_specs()).unwrap();
+    let mut bank = kept_bank(gated_specs()).unwrap();
     bank.fit_predict(&df.slice(0, SPLIT)).unwrap();
     (
-        bank.save_bytes().unwrap(),
+        kept_warmup(bank.save_bytes().unwrap()),
         df.slice(SPLIT as i64, N - SPLIT),
     )
 }
@@ -1086,7 +1049,7 @@ fn reset_frame() -> DataFrame {
 /// reads a step of 0 from the state (schema 64, `Persisted::restarted`).
 fn reset_first() -> (Vec<u8>, DataFrame) {
     let df = reset_frame();
-    let mut probe = Bank::new(reset_specs()).unwrap();
+    let mut probe = kept_bank(reset_specs()).unwrap();
     let cols = probe.fit_predict(&df).unwrap();
     let out = DataFrame::new(df.height(), cols).unwrap();
     let drift = out
@@ -1100,9 +1063,12 @@ fn reset_first() -> (Vec<u8>, DataFrame) {
         .find(|&i| drift.bool().unwrap().get(i) == Some(true))
         .expect("the detector fires");
     assert!(fired + 20 < RESET_N, "rows after the reset to continue on");
-    let mut bank = Bank::new(reset_specs()).unwrap();
+    let mut bank = kept_bank(reset_specs()).unwrap();
     bank.fit_predict(&df.slice(0, fired + 1)).unwrap();
-    (bank.save_bytes().unwrap(), df.slice((fired + 1) as i64, 20))
+    (
+        kept_warmup(bank.save_bytes().unwrap()),
+        df.slice((fired + 1) as i64, 20),
+    )
 }
 
 /// The specs of `bank_drift_kinds` (PLAN 508): each drift detector other
@@ -1128,7 +1094,7 @@ fn drift_kinds_specs() -> Vec<Spec> {
 /// rows continue.
 fn drift_kinds_first() -> (Vec<u8>, DataFrame) {
     let df = reset_frame();
-    let mut bank = Bank::new(drift_kinds_specs()).unwrap();
+    let mut bank = kept_bank(drift_kinds_specs()).unwrap();
     let cols = bank.fit_predict(&df.slice(0, 220)).unwrap();
     let out = DataFrame::new(220, cols).unwrap();
     for spec in drift_kinds_specs() {
@@ -1145,7 +1111,10 @@ fn drift_kinds_first() -> (Vec<u8>, DataFrame) {
             spec.name
         );
     }
-    (bank.save_bytes().unwrap(), df.slice(220, RESET_N - 220))
+    (
+        kept_warmup(bank.save_bytes().unwrap()),
+        df.slice(220, RESET_N - 220),
+    )
 }
 
 fn drift_kinds_run(bytes: &[u8], input: &DataFrame) -> Ran {
@@ -1170,9 +1139,12 @@ fn drift_ranges_specs() -> Vec<Spec> {
 /// Saved at row 220, after the break; the next rows continue.
 fn drift_ranges_first() -> (Vec<u8>, DataFrame) {
     let df = reset_frame();
-    let mut bank = Bank::new(drift_ranges_specs()).unwrap();
+    let mut bank = kept_bank(drift_ranges_specs()).unwrap();
     bank.fit_predict(&df.slice(0, 220)).unwrap();
-    (bank.save_bytes().unwrap(), df.slice(220, RESET_N - 220))
+    (
+        kept_warmup(bank.save_bytes().unwrap()),
+        df.slice(220, RESET_N - 220),
+    )
 }
 
 fn drift_ranges_run(bytes: &[u8], input: &DataFrame) -> Ran {
@@ -1213,10 +1185,10 @@ fn refit_span_frame() -> DataFrame {
 
 fn refit_span_first() -> (Vec<u8>, DataFrame) {
     let df = refit_span_frame();
-    let mut bank = Bank::new(refit_span_specs()).unwrap();
+    let mut bank = kept_bank(refit_span_specs()).unwrap();
     bank.fit_predict(&df.slice(0, REFIT_SPLIT)).unwrap();
     (
-        bank.save_bytes().unwrap(),
+        kept_warmup(bank.save_bytes().unwrap()),
         df.slice(REFIT_SPLIT as i64, REFIT_N - REFIT_SPLIT),
     )
 }
@@ -1305,7 +1277,7 @@ fn since_2_0_frame() -> DataFrame {
 /// in its start; the next 120 rows start `b` too.
 fn since_2_0_first() -> (Vec<u8>, DataFrame) {
     let df = since_2_0_frame();
-    let mut bank = Bank::new(since_2_0_specs()).unwrap();
+    let mut bank = kept_bank(since_2_0_specs()).unwrap();
     let cols = bank.fit_predict(&df.slice(0, SINCE_SPLIT)).unwrap();
     let vol = cols[0].as_materialized_series().struct_().unwrap().clone();
     let reported = vol.field_by_name("var_r").unwrap();
@@ -1320,7 +1292,7 @@ fn since_2_0_first() -> (Vec<u8>, DataFrame) {
     };
     assert!(started("a") && !started("b"), "a has started and b has not");
     (
-        bank.save_bytes().unwrap(),
+        kept_warmup(bank.save_bytes().unwrap()),
         df.slice(SINCE_SPLIT as i64, SINCE_N - SINCE_SPLIT),
     )
 }
@@ -1388,7 +1360,7 @@ fn garch_default_frame() -> DataFrame {
 /// 512; the next 100 rows go on with it.
 fn garch_default_first() -> (Vec<u8>, DataFrame) {
     let df = garch_default_frame();
-    let mut bank = Bank::new(garch_default_specs()).unwrap();
+    let mut bank = kept_bank(garch_default_specs()).unwrap();
     let cols = bank.fit_predict(&df.slice(0, DEFAULT_SPLIT)).unwrap();
     let vol = cols[0].as_materialized_series().struct_().unwrap().clone();
     let reported = vol.field_by_name("var_r").unwrap();
@@ -1411,7 +1383,7 @@ fn garch_default_first() -> (Vec<u8>, DataFrame) {
         "b has tried and waits"
     );
     (
-        bank.save_bytes().unwrap(),
+        kept_warmup(bank.save_bytes().unwrap()),
         df.slice(DEFAULT_SPLIT as i64, DEFAULT_N - DEFAULT_SPLIT),
     )
 }
@@ -1436,10 +1408,10 @@ fn audit_hll_specs() -> Vec<Spec> {
 
 fn audit_hll_first() -> (Vec<u8>, DataFrame) {
     let df = frame();
-    let mut bank = Bank::new(audit_hll_specs()).unwrap();
+    let mut bank = kept_bank(audit_hll_specs()).unwrap();
     bank.fit_predict(&df.slice(0, SPLIT)).unwrap();
     (
-        bank.save_bytes().unwrap(),
+        kept_warmup(bank.save_bytes().unwrap()),
         df.slice(SPLIT as i64, N - SPLIT),
     )
 }
@@ -1482,10 +1454,10 @@ fn bandit_anomaly_specs() -> Vec<Spec> {
 
 fn krls_first() -> (Vec<u8>, DataFrame) {
     let df = frame();
-    let mut bank = Bank::new(krls_specs()).unwrap();
+    let mut bank = kept_bank(krls_specs()).unwrap();
     bank.fit_predict(&df.slice(0, SPLIT)).unwrap();
     (
-        bank.save_bytes().unwrap(),
+        kept_warmup(bank.save_bytes().unwrap()),
         df.slice(SPLIT as i64, N - SPLIT),
     )
 }
@@ -1501,10 +1473,10 @@ fn bandit_anomaly_frame() -> DataFrame {
 
 fn bandit_anomaly_first() -> (Vec<u8>, DataFrame) {
     let df = bandit_anomaly_frame();
-    let mut bank = Bank::new(bandit_anomaly_specs()).unwrap();
+    let mut bank = kept_bank(bandit_anomaly_specs()).unwrap();
     bank.fit_predict(&df.slice(0, SPLIT)).unwrap();
     (
-        bank.save_bytes().unwrap(),
+        kept_warmup(bank.save_bytes().unwrap()),
         df.slice(SPLIT as i64, N - SPLIT),
     )
 }
@@ -1553,10 +1525,10 @@ fn plan525_frame() -> DataFrame {
 
 fn plan525_first() -> (Vec<u8>, DataFrame) {
     let df = plan525_frame();
-    let mut bank = Bank::new(plan525_specs()).unwrap();
+    let mut bank = kept_bank(plan525_specs()).unwrap();
     bank.fit_predict(&df.slice(0, SPLIT)).unwrap();
     (
-        bank.save_bytes().unwrap(),
+        kept_warmup(bank.save_bytes().unwrap()),
         df.slice(SPLIT as i64, N - SPLIT),
     )
 }
@@ -1581,10 +1553,10 @@ fn bocpd_hazard_specs() -> Vec<Spec> {
 
 fn bocpd_hazard_first() -> (Vec<u8>, DataFrame) {
     let df = refit_frame();
-    let mut bank = Bank::new(bocpd_hazard_specs()).unwrap();
+    let mut bank = kept_bank(bocpd_hazard_specs()).unwrap();
     bank.fit_predict(&df.slice(0, REFIT_SPLIT)).unwrap();
     (
-        bank.save_bytes().unwrap(),
+        kept_warmup(bank.save_bytes().unwrap()),
         df.slice(REFIT_SPLIT as i64, REFIT_N - REFIT_SPLIT),
     )
 }
@@ -1628,10 +1600,10 @@ fn target_weight_frame() -> DataFrame {
 
 fn target_weight_first() -> (Vec<u8>, DataFrame) {
     let df = target_weight_frame();
-    let mut bank = Bank::new(target_weight_specs()).unwrap();
+    let mut bank = kept_bank(target_weight_specs()).unwrap();
     bank.fit_predict(&df.slice(0, SPLIT)).unwrap();
     (
-        bank.save_bytes().unwrap(),
+        kept_warmup(bank.save_bytes().unwrap()),
         df.slice(SPLIT as i64, N - SPLIT),
     )
 }
@@ -1721,10 +1693,10 @@ fn refit_frame() -> DataFrame {
 /// load, gives its up too.
 fn refit_first() -> (Vec<u8>, DataFrame) {
     let df = refit_frame();
-    let mut bank = Bank::new(refit_specs()).unwrap();
+    let mut bank = kept_bank(refit_specs()).unwrap();
     bank.fit_predict(&df.slice(0, REFIT_SPLIT)).unwrap();
     (
-        bank.save_bytes().unwrap(),
+        kept_warmup(bank.save_bytes().unwrap()),
         df.slice(REFIT_SPLIT as i64, REFIT_N - REFIT_SPLIT),
     )
 }
@@ -1742,7 +1714,10 @@ fn refit_64_first() -> (Vec<u8>, DataFrame) {
         .and_then(|(_, set)| set.iter().find(|f| f.name == "bank_refit"))
         .expect("the kept bank_refit of schema 64");
     let bank = Bank::load_bytes(&unhex(kept.state), Some(&refit_specs())).unwrap();
-    (bank.save_bytes().unwrap(), from_ipc(kept.input))
+    (
+        kept_warmup(bank.save_bytes().unwrap()),
+        from_ipc(kept.input),
+    )
 }
 
 fn refit_run(bytes: &[u8], input: &DataFrame) -> Ran {
@@ -1806,7 +1781,7 @@ fn reset_held_frame() -> DataFrame {
 /// the rows held then include the one after row 20's skip.
 fn reset_held_first() -> (Vec<u8>, DataFrame) {
     let df = reset_held_frame();
-    let mut probe = Bank::new(reset_held_specs()).unwrap();
+    let mut probe = kept_bank(reset_held_specs()).unwrap();
     let cols = probe.fit_predict(&df).unwrap();
     let out = DataFrame::new(df.height(), cols).unwrap();
     let drift = out
@@ -1821,9 +1796,12 @@ fn reset_held_first() -> (Vec<u8>, DataFrame) {
         .expect("the detector fires");
     let save = (fired..).find(|i| i % 25 == 23).unwrap();
     assert!(save + 20 < RESET_N, "rows after the save to continue on");
-    let mut bank = Bank::new(reset_held_specs()).unwrap();
+    let mut bank = kept_bank(reset_held_specs()).unwrap();
     bank.fit_predict(&df.slice(0, save + 1)).unwrap();
-    (bank.save_bytes().unwrap(), df.slice((save + 1) as i64, 20))
+    (
+        kept_warmup(bank.save_bytes().unwrap()),
+        df.slice((save + 1) as i64, 20),
+    )
 }
 
 fn reset_held_run(bytes: &[u8], input: &DataFrame) -> Ran {
@@ -1846,10 +1824,10 @@ fn unstable_specs() -> Vec<Spec> {
 
 fn unstable_first() -> (Vec<u8>, DataFrame) {
     let df = frame();
-    let mut bank = Bank::new(unstable_specs()).unwrap();
+    let mut bank = kept_bank(unstable_specs()).unwrap();
     bank.fit_predict(&df.slice(0, SPLIT)).unwrap();
     (
-        bank.save_bytes().unwrap(),
+        kept_warmup(bank.save_bytes().unwrap()),
         df.slice(SPLIT as i64, N - SPLIT),
     )
 }
@@ -1907,7 +1885,7 @@ fn stacked(parts: &[DataFrame]) -> DataFrame {
 }
 
 fn notice_first() -> (Vec<u8>, DataFrame) {
-    let mut bank = Bank::new(notice_specs()).unwrap();
+    let mut bank = kept_bank(notice_specs()).unwrap();
     bank.fit_predict(&stacked(&[
         notice_rows(1, "a", 0, 19),
         notice_rows(2, "a", 0, 19),
@@ -1935,7 +1913,7 @@ fn notice_first() -> (Vec<u8>, DataFrame) {
         "none taken by the failed call"
     );
     (
-        bank.save_bytes().unwrap(),
+        kept_warmup(bank.save_bytes().unwrap()),
         stacked(&[notice_rows(1, "b", 2, 4), notice_rows(2, "a", 20, 4)]),
     )
 }
@@ -2002,7 +1980,7 @@ fn label_frame() -> DataFrame {
 
 fn label_first() -> (Vec<u8>, DataFrame) {
     let df = label_frame();
-    let mut bank = Bank::new(label_specs()).unwrap();
+    let mut bank = kept_bank(label_specs()).unwrap();
     bank.fit_predict(&df.slice(0, LABEL_SPLIT)).unwrap();
     let summary = bank.summary(0, None).unwrap();
     for name in ["labels_missing", "labels_dropped"] {
@@ -2010,7 +1988,7 @@ fn label_first() -> (Vec<u8>, DataFrame) {
         assert!(n > 0, "{name} is {n} at the save");
     }
     (
-        bank.save_bytes().unwrap(),
+        kept_warmup(bank.save_bytes().unwrap()),
         df.slice(LABEL_SPLIT as i64, LABEL_N - LABEL_SPLIT),
     )
 }
@@ -2058,7 +2036,7 @@ fn label_window_specs_at(h: f64) -> Vec<Spec> {
 
 fn label_window_first() -> (Vec<u8>, DataFrame) {
     let df = label_frame();
-    let mut bank = Bank::new(label_window_specs()).unwrap();
+    let mut bank = kept_bank(label_window_specs()).unwrap();
     bank.fit_predict(&df.slice(0, LABEL_SPLIT)).unwrap();
     let summary = bank.summary(0, None).unwrap();
     let outside = summary
@@ -2071,7 +2049,7 @@ fn label_window_first() -> (Vec<u8>, DataFrame) {
         "a label after its row left at the save"
     );
     (
-        bank.save_bytes().unwrap(),
+        kept_warmup(bank.save_bytes().unwrap()),
         df.slice(LABEL_SPLIT as i64, LABEL_N - LABEL_SPLIT),
     )
 }
@@ -2135,7 +2113,7 @@ fn auto_specs() -> Vec<Spec> {
 
 fn auto_first() -> (Vec<u8>, DataFrame) {
     let df = label_frame();
-    let mut bank = Bank::new(auto_specs()).unwrap();
+    let mut bank = kept_bank(auto_specs()).unwrap();
     let cols = bank.fit_predict(&df.slice(0, LABEL_SPLIT)).unwrap();
     let out = DataFrame::new(LABEL_SPLIT, cols).unwrap();
     let lo = out.column("auto").unwrap().struct_().unwrap();
@@ -2144,13 +2122,13 @@ fn auto_first() -> (Vec<u8>, DataFrame) {
         lo.f64().unwrap().iter().flatten().count() > 10,
         "past the warm start"
     );
-    let bytes = bank.save_bytes().unwrap();
+    let bytes = kept_warmup(bank.save_bytes().unwrap());
     assert!(
         bytes.windows(8).any(|b| b == b"released"),
         "a tracker still waits for its start"
     );
     (
-        bank.save_bytes().unwrap(),
+        kept_warmup(bank.save_bytes().unwrap()),
         df.slice(LABEL_SPLIT as i64, LABEL_N - LABEL_SPLIT),
     )
 }
@@ -2338,10 +2316,10 @@ fn diagnostics_ext_frame() -> DataFrame {
 
 fn diagnostics_ext_first() -> (Vec<u8>, DataFrame) {
     let df = diagnostics_ext_frame();
-    let mut bank = Bank::new(diagnostics_ext_specs()).unwrap();
+    let mut bank = kept_bank(diagnostics_ext_specs()).unwrap();
     bank.fit_predict(&df.slice(0, SPLIT)).unwrap();
     (
-        bank.save_bytes().unwrap(),
+        kept_warmup(bank.save_bytes().unwrap()),
         df.slice(SPLIT as i64, N - SPLIT),
     )
 }
@@ -2642,10 +2620,10 @@ fn formula_input(df: &DataFrame) -> DataFrame {
 
 fn formula_first() -> (Vec<u8>, DataFrame) {
     let df = formula_input(&frame());
-    let mut bank = Bank::new(formula_specs()).unwrap();
+    let mut bank = kept_bank(formula_specs()).unwrap();
     bank.fit_predict(&df.slice(0, SPLIT)).unwrap();
     (
-        bank.save_bytes().unwrap(),
+        kept_warmup(bank.save_bytes().unwrap()),
         df.slice(SPLIT as i64, N - SPLIT),
     )
 }
@@ -3369,6 +3347,16 @@ fn kinds() -> Vec<Kind> {
             run: gated_run,
         },
         Kind {
+            name: "bank_bound",
+            first: warmup_kept::bound_first,
+            run: warmup_kept::bound_run,
+        },
+        Kind {
+            name: "bank_bound_events",
+            first: warmup_kept::bound_events_first,
+            run: warmup_kept::bound_events_run,
+        },
+        Kind {
             name: "bank_reset_held",
             first: reset_held_first,
             run: reset_held_run,
@@ -3800,10 +3788,10 @@ fn robust_se_types_specs() -> Vec<Spec> {
 fn hoeffding_tree_first() -> (Vec<u8>, DataFrame) {
     let df = hoeffding_tree_frame();
     let split = 180usize;
-    let mut bank = Bank::new(hoeffding_tree_specs()).unwrap();
+    let mut bank = kept_bank(hoeffding_tree_specs()).unwrap();
     bank.fit_predict(&df.slice(0, split)).unwrap();
     (
-        bank.save_bytes().unwrap(),
+        kept_warmup(bank.save_bytes().unwrap()),
         df.slice(split as i64, df.height() - split),
     )
 }
@@ -3818,10 +3806,10 @@ fn hoeffding_tree_run(bytes: &[u8], input: &DataFrame) -> Ran {
 
 fn robust_se_types_first() -> (Vec<u8>, DataFrame) {
     let df = frame();
-    let mut bank = Bank::new(robust_se_types_specs()).unwrap();
+    let mut bank = kept_bank(robust_se_types_specs()).unwrap();
     bank.fit_predict(&df.slice(0, SPLIT)).unwrap();
     (
-        bank.save_bytes().unwrap(),
+        kept_warmup(bank.save_bytes().unwrap()),
         df.slice(SPLIT as i64, N - SPLIT),
     )
 }
@@ -3843,10 +3831,10 @@ fn conformal_scores_frame() -> DataFrame {
 
 fn conformal_scores_first() -> (Vec<u8>, DataFrame) {
     let df = conformal_scores_frame();
-    let mut bank = Bank::new(conformal_scores_specs()).unwrap();
+    let mut bank = kept_bank(conformal_scores_specs()).unwrap();
     bank.fit_predict(&df.slice(0, SPLIT)).unwrap();
     (
-        bank.save_bytes().unwrap(),
+        kept_warmup(bank.save_bytes().unwrap()),
         df.slice(SPLIT as i64, N - SPLIT),
     )
 }
@@ -3928,10 +3916,10 @@ fn constrained_specs() -> Vec<Spec> {
 
 fn constrained_first() -> (Vec<u8>, DataFrame) {
     let df = frame();
-    let mut bank = Bank::new(constrained_specs()).unwrap();
+    let mut bank = kept_bank(constrained_specs()).unwrap();
     bank.fit_predict(&df.slice(0, SPLIT)).unwrap();
     (
-        bank.save_bytes().unwrap(),
+        kept_warmup(bank.save_bytes().unwrap()),
         df.slice(SPLIT as i64, N - SPLIT),
     )
 }
@@ -3954,10 +3942,10 @@ fn ewridge_bounded_specs() -> Vec<Spec> {
 
 fn ewridge_bounded_first() -> (Vec<u8>, DataFrame) {
     let df = frame();
-    let mut bank = Bank::new(ewridge_bounded_specs()).unwrap();
+    let mut bank = kept_bank(ewridge_bounded_specs()).unwrap();
     bank.fit_predict(&df.slice(0, SPLIT)).unwrap();
     (
-        bank.save_bytes().unwrap(),
+        kept_warmup(bank.save_bytes().unwrap()),
         df.slice(SPLIT as i64, N - SPLIT),
     )
 }
@@ -4023,10 +4011,10 @@ fn parent_prior_frame() -> DataFrame {
 
 fn parent_prior_first() -> (Vec<u8>, DataFrame) {
     let df = parent_prior_frame();
-    let mut bank = Bank::new(parent_prior_specs()).unwrap();
+    let mut bank = kept_bank(parent_prior_specs()).unwrap();
     bank.fit_predict(&df.slice(0, SPLIT)).unwrap();
     (
-        bank.save_bytes().unwrap(),
+        kept_warmup(bank.save_bytes().unwrap()),
         df.slice(SPLIT as i64, N - SPLIT),
     )
 }
@@ -4179,10 +4167,10 @@ fn hmm_bocpd_ext_specs() -> Vec<Spec> {
 
 fn hmm_bocpd_ext_first() -> (Vec<u8>, DataFrame) {
     let df = frame();
-    let mut bank = Bank::new(hmm_bocpd_ext_specs()).unwrap();
+    let mut bank = kept_bank(hmm_bocpd_ext_specs()).unwrap();
     bank.fit_predict(&df.slice(0, SPLIT)).unwrap();
     (
-        bank.save_bytes().unwrap(),
+        kept_warmup(bank.save_bytes().unwrap()),
         df.slice(SPLIT as i64, N - SPLIT),
     )
 }
@@ -4242,10 +4230,10 @@ fn the_smoothed_bank_holds_each_form_when_saved() {
 
 fn smoothed_first() -> (Vec<u8>, DataFrame) {
     let df = frame();
-    let mut bank = Bank::new(smoothed_specs()).unwrap();
+    let mut bank = kept_bank(smoothed_specs()).unwrap();
     bank.fit_predict(&df.slice(0, SPLIT)).unwrap();
     (
-        bank.save_bytes().unwrap(),
+        kept_warmup(bank.save_bytes().unwrap()),
         df.slice(SPLIT as i64, N - SPLIT),
     )
 }
@@ -4361,10 +4349,10 @@ fn the_smoothed_embargo_bank_holds_each_form_when_saved() {
 
 fn smoothed_embargo_first() -> (Vec<u8>, DataFrame) {
     let df = smoothed_embargo_frame();
-    let mut bank = Bank::new(smoothed_embargo_specs()).unwrap();
+    let mut bank = kept_bank(smoothed_embargo_specs()).unwrap();
     bank.fit_predict(&df.slice(0, SPLIT)).unwrap();
     (
-        bank.save_bytes().unwrap(),
+        kept_warmup(bank.save_bytes().unwrap()),
         df.slice(SPLIT as i64, N - SPLIT),
     )
 }
@@ -4405,10 +4393,10 @@ fn kalman_nonlinear_specs() -> Vec<Spec> {
 
 fn kalman_nonlinear_first() -> (Vec<u8>, DataFrame) {
     let df = frame();
-    let mut bank = Bank::new(kalman_nonlinear_specs()).unwrap();
+    let mut bank = kept_bank(kalman_nonlinear_specs()).unwrap();
     bank.fit_predict(&df.slice(0, SPLIT)).unwrap();
     (
-        bank.save_bytes().unwrap(),
+        kept_warmup(bank.save_bytes().unwrap()),
         df.slice(SPLIT as i64, N - SPLIT),
     )
 }
@@ -4440,10 +4428,10 @@ fn regression_variants_specs() -> Vec<Spec> {
 
 fn regression_variants_first() -> (Vec<u8>, DataFrame) {
     let df = frame();
-    let mut bank = Bank::new(regression_variants_specs()).unwrap();
+    let mut bank = kept_bank(regression_variants_specs()).unwrap();
     bank.fit_predict(&df.slice(0, SPLIT)).unwrap();
     (
-        bank.save_bytes().unwrap(),
+        kept_warmup(bank.save_bytes().unwrap()),
         df.slice(SPLIT as i64, N - SPLIT),
     )
 }
@@ -4472,10 +4460,10 @@ fn kalman_extras_specs() -> Vec<Spec> {
 
 fn kalman_extras_first() -> (Vec<u8>, DataFrame) {
     let df = frame();
-    let mut bank = Bank::new(kalman_extras_specs()).unwrap();
+    let mut bank = kept_bank(kalman_extras_specs()).unwrap();
     bank.fit_predict(&df.slice(0, SPLIT)).unwrap();
     (
-        bank.save_bytes().unwrap(),
+        kept_warmup(bank.save_bytes().unwrap()),
         df.slice(SPLIT as i64, N - SPLIT),
     )
 }
@@ -4503,10 +4491,10 @@ fn dependence_specs() -> Vec<Spec> {
 
 fn dependence_first() -> (Vec<u8>, DataFrame) {
     let df = frame();
-    let mut bank = Bank::new(dependence_specs()).unwrap();
+    let mut bank = kept_bank(dependence_specs()).unwrap();
     bank.fit_predict(&df.slice(0, SPLIT)).unwrap();
     (
-        bank.save_bytes().unwrap(),
+        kept_warmup(bank.save_bytes().unwrap()),
         df.slice(SPLIT as i64, N - SPLIT),
     )
 }
@@ -5125,6 +5113,13 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 };
                 let want = whole_at_the_end_of_the_input(f.name, name, &want, &from_ipc(now));
                 let want = untested_flags(&want, got);
+                let want = warmup_kept::new_after_load(
+                    schema,
+                    f.name,
+                    &from_ipc(f.input),
+                    &want,
+                    &from_ipc(now),
+                );
                 // A group new after the load is admitted to its refit under
                 // this build's rule, whatever the kept schema: from 72 a
                 // finished refit returns its reservation (PLAN 584-tr).
@@ -5520,8 +5515,14 @@ fn kept_scale_rule(kind: &Kind, kept: &rmpv::Value, saved: &[u8], input: &DataFr
 /// field. A field is named by its prefix. `cusum_<t>` and `cusum_sq_<t>`
 /// (task 278, D-B5): the windowed CUSUMs' null share is read as far as
 /// their sums have filled, where it was the filled share from the first
-/// row.
-const MOVED_SINCE: &[&str] = &["cusum_"];
+/// row. A grid's selection and average (review STR-03, schema 74): ranked
+/// among the slots that predict, where a slot a gate withheld could win.
+const MOVED_SINCE: &[&str] = &[
+    "cusum_",
+    "pred_y__selected",
+    "pred_y__averaged",
+    "selected_y",
+];
 
 /// The specs whose outputs a later change moved within a bound while their
 /// state converts exactly, each with the bound, by the golden measure
@@ -5871,6 +5872,9 @@ mod moments_seeded;
 mod pit_seeded;
 #[path = "state_fixtures_extra/robust_cover.rs"]
 mod robust_cover;
+#[path = "state_fixtures_extra/warmup_kept.rs"]
+mod warmup_kept;
+pub(crate) use warmup_kept::{kept_bank, kept_rules_bank, kept_throughout, kept_warmup};
 #[path = "state_fixtures_extra/step_back.rs"]
 mod step_back_fixtures;
 #[path = "state_fixtures_extra/tree_leaves.rs"]

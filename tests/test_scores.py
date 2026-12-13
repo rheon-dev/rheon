@@ -606,7 +606,8 @@ class TestEvalScores:
         assert wm.height >= 2
 
     def test_eval_d2_pinball_degenerate_constant_y_is_null(self):
-        df = pl.DataFrame({"x0": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0], "y": [2.0] * 6})
+        # Ten rows: a fit of two coefficients serves from past Kish's size 5.
+        df = pl.DataFrame({"x0": [float(i) for i in range(1, 11)], "y": [2.0] * 10})
         spec = rp.spec.ewridge("m", targets=["y"], features=["x0"], half_life=10.0, min_weight=1.0)
         out = rp.ModelBank([spec]).fit_predict(df)
         m = rp.eval.metrics(out, spec, quantiles=[0.5])

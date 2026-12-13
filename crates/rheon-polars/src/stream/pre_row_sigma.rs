@@ -14,11 +14,21 @@ use super::*;
 /// it, task 368), and the residual loop reads it beside each residual. A
 /// pass of its own over every slot, before the record, put a call and a
 /// loop on every row of every spec, conformal or not (task 372).
+/// A slot's spread as the rows find it: `(resid_w, resid_var, eps)`, `eps`
+/// each slot's deflator ([`Persisted::bound_warmup`]), empty where the
+/// spread folds the residuals as they are.
+pub(super) type Spread<'a> = (&'a [f64], &'a [f64], &'a [f64]);
+
+/// Under the bound warm-up the spread folds each residual over its row's
+/// deflator, so the row's `sigma` is the fold's root times the row's own:
+/// `sigma = eps · sqrt(S)`, NaN where `eps` is infinite -- a fit whose
+/// Kish size does not yet exceed its coefficients by one has no finite
+/// error to scale.
 #[inline]
 pub(super) fn pre_row_sigma(
     ring: Option<&ResidWindow>,
     decay: Decay,
-    (resid_w, resid_var): (&[f64], &[f64]),
+    (resid_w, resid_var, eps): Spread<'_>,
     slot: usize,
 ) -> f64 {
     let w = resid_w[slot];
@@ -29,5 +39,10 @@ pub(super) fn pre_row_sigma(
         Some(ring) => ring.inside(decay, slot, w, resid_var[slot]),
         None => Some(resid_var[slot]),
     };
-    var.map_or(f64::NAN, |var| var.max(0.0).sqrt())
+    let sd = var.map_or(f64::NAN, |var| var.max(0.0).sqrt());
+    match eps.get(slot) {
+        None => sd,
+        Some(&e) if e.is_finite() => e * sd,
+        Some(_) => f64::NAN,
+    }
 }

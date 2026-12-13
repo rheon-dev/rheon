@@ -32,9 +32,12 @@ from test_api_surface import BOGUS, ENUM_PROBES, _registry_spec, _shaped, _spec_
 
 TIER = "essential"
 
-#: The probes of parameters whose value is words alone. `session_gap` is a
-#: duration or the word "reset": its refusal says what a duration is.
-WORD_PROBES = [p for p in ENUM_PROBES if p[0] != "spec.session_gap"]
+#: The probes of parameters whose value is words alone. `session_gap` and
+#: `selection_half_life` are a duration or a word ("reset", "own"): their
+#: refusal says what a duration is.
+WORD_PROBES = [
+    p for p in ENUM_PROBES if p[0] not in ("spec.session_gap", "spec.selection_half_life")
+]
 
 
 def _hint(label: str) -> object:

@@ -84,34 +84,49 @@ def test_the_gate_reads_a_fresh_rows_variance_at_equal_weights():
     """Through the origin, ``k`` Gaussian features and ``n`` rows: the mean
     variance of a fresh row's prediction over the noise is ``tr E[(X'X)⁻¹]
     = k / (n - k - 1)``, the inverse Wishart mean scipy computes, and the
-    emitted ``error_inflation`` is ``sqrt`` of one plus it."""
+    gate's statistic after ``n`` rows (the summary's ``error_inflation``) is
+    ``sqrt`` of one plus it."""
     k = 4
     df = _frame(1, 40, k, seed=3)
-    out = _fit(df, k, fit_intercept=False, ridge=1e-12, emit_error_inflation=True)
-    infl = out["error_inflation_y"].to_numpy()
     checked = 0
-    for n in range(k + 2, 40):
+    for n in range(k + 1, 40):
+        spec = rp.spec.ewridge(
+            "m",
+            targets=["y"],
+            features=[f"x{i}" for i in range(k)],
+            fit_intercept=False,
+            ridge=1e-12,
+            half_life=float("inf"),
+        )
+        bank = rp.ModelBank([spec])
+        bank.fit_predict(df.head(n))
+        got = float(bank.summary()["error_inflation"][0])
+        if n == k + 1:
+            # The fit passes through every row it has seen: the ratio is
+            # unbounded but for the ridge's hair, and the gate withholds.
+            assert got > 1e3, got
+            continue
         mean = stats.invwishart(df=n, scale=np.eye(k)).mean()
         want = np.sqrt(1.0 + np.trace(mean))
-        assert abs(infl[n] - want) <= 1e-9 * want, (n, infl[n], want)
+        assert abs(got - want) <= 1e-9 * want, (n, got, want)
         checked += 1
     assert checked == 40 - k - 2
-    # At `n = k + 1` rows the fit passes through every row it has seen: no
-    # bound, and the gate withholds.
-    assert np.isinf(infl[k + 1]) or np.isnan(infl[k + 1])
 
 
 def test_the_first_served_row_is_past_twice_the_coefficients():
-    """At the default ``sqrt 2`` the gate opens where ``p / (n - p - 1) < 1``,
-    at ``n = 2p + 2`` rows before the row: never on the row where the fit is
-    exactly determined, whatever the ridge (RUN-01)."""
+    """At the default ``sqrt 2`` the gate opens where ``edf / (n - edf - 1) <
+    1``: at ``n = 2p + 1`` rows before the row, where the ridge keeps
+    ``edf`` a hair under ``p`` and a fresh row's estimation variance is the
+    noise's, as the limit allows. Never on the row where the fit is exactly
+    determined, whatever the ridge (RUN-01); 2.1.0 served the ten-feature
+    stream at its eleventh row."""
     k = 10
     p = k + 1
     df = _frame(1, 60, k, seed=4)
     for ridge in (1e-12, 1e-6):
         out = _fit(df, k, ridge=ridge)
         first = out["pred_y"].is_not_null().arg_max()
-        assert first == 2 * p + 2, (ridge, first)
+        assert first == 2 * p + 1, (ridge, first)
 
 
 def test_sigma_is_the_row_scale_of_the_deflated_fold():
@@ -137,6 +152,9 @@ def test_sigma_is_the_row_scale_of_the_deflated_fold():
             half_life=h,
             ridge=1e-12,
             max_error_inflation=float("inf"),
+            # A solve on every row, so each row reads the fit of every row
+            # before it, which the oracle solves.
+            max_rows_between_solves=1,
             emit_sigma=True,
             emit_zscore=True,
             emit_error_inflation=True,
@@ -145,16 +163,21 @@ def test_sigma_is_the_row_scale_of_the_deflated_fold():
         resid = out["resid_y"].fill_null(np.nan).to_numpy()
         sigma = out["sigma_y"].fill_null(np.nan).to_numpy()
         zscore = out["zscore_y"].fill_null(np.nan).to_numpy()
-        eps = _eps(p, _kish_before(w, lam))
+        kish = _kish_before(w, lam)
+        eps = _eps(p, kish)
         s_sum, s_w = 0.0, 0.0
         checked = 0
         for t in range(rows):
+            # The first solve waits for Kish's size of a row per coefficient:
+            # at uneven weights, past the fourth row.
+            if not kish[t] >= p:
+                assert np.isnan(pred[t]), (h, t, "a prediction before the first solve")
             if t >= p + 1 and s_w > 0:
                 want = eps[t] * np.sqrt(s_sum / s_w)
                 assert abs(sigma[t] - want) <= 1e-9 * want, (h, t, sigma[t], want)
                 assert abs(zscore[t] - resid[t] / want) <= 1e-9 * (1 + abs(zscore[t])), (h, t)
                 checked += 1
-            if t >= p:
+            if kish[t] >= p:
                 ages = lam ** np.arange(t - 1, -1, -1)
                 b = sm.WLS(y[:t], z[:t], weights=w[:t] * ages).fit().params
                 assert abs(pred[t] - z[t] @ b) <= 1e-7 * (1 + abs(z[t] @ b)), (h, t)
@@ -178,7 +201,7 @@ def test_a_weights_scale_moves_no_output_but_weight_sum():
         out = _fit(df, k, emit_sigma=True, emit_error_inflation=True).drop("weight_sum")
         if base is None:
             base = out
-            assert out["pred_y"].is_not_null().arg_max() == 2 * (k + 1) + 2
+            assert out["pred_y"].is_not_null().arg_max() == 2 * (k + 1) + 1
             continue
         assert out["withheld_reason"].to_list() == base["withheld_reason"].to_list(), c
         for col in ("pred_y", "sigma_y", "error_inflation_y"):
@@ -249,11 +272,18 @@ def test_the_first_served_row_errs_no_more_than_the_gate_allows(k, half_life):
 @pytest.mark.parametrize("k", [3, 10, 30])
 @pytest.mark.parametrize("half_life", [float("inf"), 200.0])
 def test_sigma_and_zscore_are_on_scale_in_warm_up(k, half_life):
-    """Monte Carlo: ``sigma``'s median over the realised rms error of the
-    row it is shown on is within 10% of 1 at the first served row and 5%
-    from one and a half times that row on; ``zscore``'s spread is within 7%
-    of 1 there. The raw fold read 1.70 and 0.61 at the 30th row of the
-    ten-feature stream."""
+    """Monte Carlo over 1,500 streams: ``sigma²``'s mean over the mean squared
+    error of the rows it is shown on is within 10% of 1 (as a root) from the
+    first served row and 5% from one and a half times that row on (RUN-02:
+    ``sigma²`` unbiased from the first row emitted). ``zscore`` is then a
+    Student t with as many degrees of freedom as rows folded, ``r - p - 2``
+    on row ``r`` (scipy's ``t``), and its spread is within 10% of that t's
+    from one and a half times the first served row (the worst measured,
+    7.3%, at four coefficients and nine rows folded, where a t's sample
+    spread over 1,500 rows is itself 2.3% noisy and the deflator, a bound,
+    errs high). The raw fold read
+    ``sigma`` 1.70 times the error, and ``zscore``'s spread 0.61, at the
+    30th row of the ten-feature stream."""
     groups = 1500
     p = k + 1
     rows = 6 * p + 20
@@ -264,13 +294,21 @@ def test_sigma_and_zscore_are_on_scale_in_warm_up(k, half_life):
         emit_sigma=True,
         emit_zscore=True,
     )
-    first = 2 * p + 2
+    first = 2 * p + 1
+    checked = 0
     for r in range(first, rows, max(1, p // 2)):
-        at = out.filter(pl.col("row") == r)
-        rms = float(np.sqrt((at["resid_y"].to_numpy() ** 2).mean()))
-        ratio = float(at["sigma_y"].median()) / rms
+        at = out.filter((pl.col("row") == r) & pl.col("resid_y").is_not_null())
+        # Under decay Kish's size runs a little behind the rows, and the
+        # gate opens a row or two later.
+        if at.height < 0.9 * groups:
+            continue
+        mse = float((at["resid_y"].to_numpy() ** 2).mean())
+        ratio = float(np.sqrt((at["sigma_y"].to_numpy() ** 2).mean() / mse))
         tol = 0.10 if r < 1.5 * first else 0.05
         assert abs(ratio - 1.0) <= tol, (k, half_life, r, ratio)
         if r >= 1.5 * first:
             sd = float(at["zscore_y"].std())
-            assert abs(sd - 1.0) <= 0.07, (k, half_life, r, sd)
+            want = float(stats.t(df=r - p - 2).std())
+            assert abs(sd / want - 1.0) <= 0.10, (k, half_life, r, sd, want)
+        checked += 1
+    assert checked >= 8, checked

@@ -150,12 +150,12 @@ for spec_name, r2, after in best.select("spec", "r2", "r2_after").iter_rows():
 ```
 
 ```text
-mkt-sz-std0     R² 0.930 where chosen, 0.944 after
-mkt-sz-std1     R² 0.930 where chosen, 0.944 after
-mkt-sz-val-std0 R² 0.915 where chosen, 0.935 after
-mkt-sz-val-std1 R² 0.913 where chosen, 0.935 after
-mkt-std0        R² 0.672 where chosen, 0.738 after
-mkt-std1        R² 0.672 where chosen, 0.738 after
+mkt-sz-std0     R² 0.942 where chosen, 0.943 after
+mkt-sz-std1     R² 0.942 where chosen, 0.943 after
+mkt-sz-val-std0 R² 0.941 where chosen, 0.943 after
+mkt-sz-val-std1 R² 0.941 where chosen, 0.943 after
+mkt-std0        R² 0.699 where chosen, 0.734 after
+mkt-std1        R² 0.699 where chosen, 0.734 after
 ```
 
 Because `y` in `ticks.parquet` (Example data's `df`) depends on `x0` and `x1`, the `mkt-sz` specs score highest while adding noise feature `x2` lowers `R²`. Normally selecting on a slice overstates future `R²` ([Calibrating a model](../CALIBRATION.md)); here the second half scores higher because the first half includes each fit's [warm-up](../GLOSSARY.md#warm-up-and-readiness).

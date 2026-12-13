@@ -1658,7 +1658,7 @@ learned_clock = { budget = 8.125 }
 scored_clock = { budget = 8.0 }
 settled_frac = { budget = 8.0 }
 weight_sum = { budget = 8.0 }
-withheld_reason = { budget = 4.125 }
+withheld_reason = { budget = 4.0 }
 known_clock = { budget = 8.0 }
 
 [memory.expectile]

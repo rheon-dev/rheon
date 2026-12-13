@@ -135,6 +135,7 @@ impl EwRidge {
             target_min_weight: self.target_min_weight.clone(),
             min_weight_output_only: self.min_weight_output_only,
             first_period_by_share: self.first_period_by_share,
+            inflation_form: self.inflation_form,
             win: Some(Box::new(Windowed { clock, snaps })),
             evidence: self.evidence.clone(),
             dynamic_prior: self.dynamic_prior.clone(),
@@ -237,6 +238,7 @@ impl EwRidge {
             dynamic_prior,
             fit_age,
             identify_limit,
+            inflation_form,
             zbuf,
             factors,
             view: _,
@@ -261,6 +263,7 @@ impl EwRidge {
         target_min_weight.clone_from(&self.target_min_weight);
         *min_weight_output_only = self.min_weight_output_only;
         *identify_limit = self.identify_limit;
+        *inflation_form = self.inflation_form;
         *first_period_by_share = self.first_period_by_share;
         evidence.clone_from(&self.evidence);
         dynamic_prior.clone_from(&self.dynamic_prior);

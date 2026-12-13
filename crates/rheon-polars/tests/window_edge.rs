@@ -788,15 +788,28 @@ fn residual_windows_boundary_is_the_models(closed: &str) {
         if wsum[i] != Some(inside.len() as f64) {
             bad.push((i, "weight_sum", wsum[i], inside.len() as f64));
         }
+        // Each residual over its row's deflator, `sqrt(1 + p/(n − p − 1))`
+        // with `p = 2` and `n` the window's rows before it (weights 1:
+        // Kish's size is the count), none folded where it is infinite; and
+        // `sigma` the root of their mean times the row's own deflator.
+        let eps = |n: Option<f64>| match n {
+            Some(n) if n > 3.0 => (1.0 + 2.0 / (n - 3.0)).sqrt(),
+            _ => f64::INFINITY,
+        };
         let sq: Vec<f64> = inside
             .iter()
-            .filter_map(|&j| resid[j].filter(|r| r.is_finite()))
+            .filter_map(|&j| {
+                resid[j]
+                    .filter(|r| r.is_finite())
+                    .map(|r| r / eps(wsum[j]))
+                    .filter(|_| eps(wsum[j]).is_finite())
+            })
             .map(|r| r * r)
             .collect();
-        if sq.is_empty() {
+        if sq.is_empty() || !eps(wsum[i]).is_finite() {
             continue;
         }
-        let want = (sq.iter().sum::<f64>() / sq.len() as f64).sqrt();
+        let want = eps(wsum[i]) * (sq.iter().sum::<f64>() / sq.len() as f64).sqrt();
         match sigma[i] {
             Some(got) if (got - want).abs() <= 1e-9 * want => {}
             got => bad.push((i, "sigma", got, want)),

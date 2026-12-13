@@ -1927,10 +1927,10 @@ pub(super) fn calibration_clock_embargo_specs() -> Vec<Spec> {
 
 pub(super) fn calibration_clock_embargo_first() -> (Vec<u8>, DataFrame) {
     let df = frame();
-    let mut bank = Bank::new(calibration_clock_embargo_specs()).unwrap();
+    let mut bank = crate::kept_bank(calibration_clock_embargo_specs()).unwrap();
     bank.fit_predict(&df.slice(0, SPLIT)).unwrap();
     (
-        bank.save_bytes().unwrap(),
+        crate::kept_warmup(bank.save_bytes().unwrap()),
         df.slice(SPLIT as i64, N - SPLIT),
     )
 }
@@ -1956,10 +1956,10 @@ pub(super) fn feature_ks_clock_specs() -> Vec<Spec> {
 
 pub(super) fn feature_ks_clock_first() -> (Vec<u8>, DataFrame) {
     let df = frame();
-    let mut bank = Bank::new(feature_ks_clock_specs()).unwrap();
+    let mut bank = crate::kept_bank(feature_ks_clock_specs()).unwrap();
     bank.fit_predict(&df.slice(0, SPLIT)).unwrap();
     (
-        bank.save_bytes().unwrap(),
+        crate::kept_warmup(bank.save_bytes().unwrap()),
         df.slice(SPLIT as i64, N - SPLIT),
     )
 }
@@ -1985,10 +1985,10 @@ pub(super) fn horizon_span_specs() -> Vec<Spec> {
 
 pub(super) fn horizon_span_first() -> (Vec<u8>, DataFrame) {
     let df = frame();
-    let mut bank = Bank::new(horizon_span_specs()).unwrap();
+    let mut bank = crate::kept_bank(horizon_span_specs()).unwrap();
     bank.fit_predict(&df.slice(0, SPLIT)).unwrap();
     (
-        bank.save_bytes().unwrap(),
+        crate::kept_warmup(bank.save_bytes().unwrap()),
         df.slice(SPLIT as i64, N - SPLIT),
     )
 }
@@ -2062,10 +2062,10 @@ fn smooth_span_specs() -> Vec<Spec> {
 
 pub(super) fn smooth_span_first() -> (Vec<u8>, DataFrame) {
     let df = smoothed_embargo_frame();
-    let mut bank = Bank::new(smooth_span_specs()).unwrap();
+    let mut bank = crate::kept_bank(smooth_span_specs()).unwrap();
     bank.fit_predict(&df.slice(0, SPLIT)).unwrap();
     (
-        bank.save_bytes().unwrap(),
+        crate::kept_warmup(bank.save_bytes().unwrap()),
         df.slice(SPLIT as i64, N - SPLIT),
     )
 }

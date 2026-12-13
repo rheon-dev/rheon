@@ -304,7 +304,12 @@ class TestPerTargetMinPeriods:
                 "m", features=["x0"], family="gamma", standardize=False, **common
             ),
             "expectile": lambda: rp.spec.expectile("m", features=["x0"], expectile=0.8, **common),
-            "ar": lambda: rp.spec.ar("m", features=["x0"], lags=1, ridge=1e-6, **common),
+            # The noise gate off: it holds a target until Kish's size of its
+            # rows passes `2p + 1`, which this test of `min_weight` does not
+            # count.
+            "ar": lambda: rp.spec.ar(
+                "m", features=["x0"], lags=1, ridge=1e-6, max_error_inflation=float("inf"), **common
+            ),
             "isotonic": lambda: rp.spec.isotonic(
                 "m", features=["x0"], out_of_bounds="clip", **common
             ),

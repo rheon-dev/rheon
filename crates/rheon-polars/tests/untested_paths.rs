@@ -440,11 +440,21 @@ fn the_noise_gates_notice_under_lam_names_the_lam_that_opens_it() {
         (need_lam - (-1.0 / need_h).exp2()).abs() < 2e-4,
         "lam {need_lam} against half_life {need_h}: {by_lam}"
     );
-    // With min_weight given, the floor is the spec's: a floor of 3 rows is
-    // met where 11 coefficients are not, so the figure the notice names
-    // moves down.
+    // In-sample, with min_weight given, the floor is the spec's: a floor of
+    // 3 rows is met where 11 coefficients are not, so the figure the notice
+    // names moves down. Under the bound the gate waits on Kish's size, which
+    // a weight floor does not move.
+    let in_sample = r#", "error_inflation_form": "in_sample""#;
+    let floored = notice(&format!(
+        r#""half_life": {h:?}, "min_weight": 3.0{in_sample}"#
+    ));
+    let plain = notice(&format!(r#""half_life": {h:?}{in_sample}"#));
+    assert_ne!(floored, plain, "the floor moved nothing");
     let floored = notice(&format!(r#""half_life": {h:?}, "min_weight": 3.0"#));
-    assert_ne!(floored, by_h, "the floor moved nothing");
+    assert_eq!(
+        floored, by_h,
+        "under the bound, the weight floor moved the notice"
+    );
 }
 
 /// A state saved to a path that names no file is refused before anything
@@ -1004,7 +1014,10 @@ fn the_averaged_forecast_at_a_best_error_of_zero_is_the_exact_slots() {
 /// and the forecast is the exact slot's prediction alone. Under a literal
 /// `lam` at unit steps: that the exact slot's error comes out 0 at all is a
 /// rounding, and under `half_life` it was one of Apple's `exp2` (a libm 1
-/// ulp off left errors of 4e-16 on every row; docs/PLAN.md task 273).
+/// ulp off left errors of 4e-16 on every row; docs/PLAN.md task 273). In
+/// the in-sample form and ranked on `sigma`: under the bound the spread
+/// first folds a row a few rows later, whose exact fit leaves a rounding's
+/// residual, so the exact slot's error is 4e-16, not 0.
 #[test]
 fn the_averaged_forecast_at_one_exact_slot_is_that_slots() {
     let n = 40;
@@ -1016,7 +1029,8 @@ fn the_averaged_forecast_at_one_exact_slot_is_that_slots() {
     let s = spec(
         r#"{"name": "m", "model": {"type": "ewridge", "ridge": [0.0, 1.0]},
             "targets": ["y"], "features": ["x0"], "lam": 0.933, "fit_intercept": false,
-            "emit_averaged": true, "emit_sigma": true}"#,
+            "emit_averaged": true, "emit_sigma": true, "selection_half_life": "own",
+            "error_inflation_form": "in_sample"}"#,
     );
     let out = Bank::new(vec![s]).unwrap().fit_predict(&df).unwrap();
     let avg = floats(&field(&out, 0, "pred_y__averaged"));
@@ -1298,7 +1312,9 @@ fn a_closed_marginal_row_nulls_the_blocks_its_spec_did_not_ask_for() {
 /// sigma²_best - 1))`, normalized, from the bank's own columns -- as
 /// `test_the_weights_are_each_error_over_the_best` holds in Python. Every
 /// slot counts, not only the first of each target, and the second target
-/// reads its own slots, not the first target's.
+/// reads its own slots, not the first target's. Ranked on each slot's own
+/// `sigma` (`selection_half_life = "own"`); the grid's score is
+/// `tests/grid_score.rs`'.
 #[test]
 fn the_averaged_forecast_weighs_each_of_a_targets_own_slots() {
     let n = 400;
@@ -1324,7 +1340,8 @@ fn the_averaged_forecast_weighs_each_of_a_targets_own_slots() {
         r#"{"name": "m", "model": {"type": "ewridge", "ridge": [1e-8, 1.0, 100.0],
             "max_rows_between_solves": 1},
             "targets": ["y", "y2"], "features": ["x0", "x1"], "half_life": 50.0,
-            "min_weight": 5.0, "emit_averaged": true, "average_eta": 0.7, "emit_sigma": true}"#,
+            "min_weight": 5.0, "emit_averaged": true, "average_eta": 0.7, "emit_sigma": true,
+            "selection_half_life": "own"}"#,
     );
     let out = Bank::new(vec![s]).unwrap().fit_predict(&df).unwrap();
     for t in ["y", "y2"] {

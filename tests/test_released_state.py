@@ -1123,7 +1123,9 @@ def test_a_released_state_loads_and_goes_on_as_this_builds_own(loaded):
             continue
         specs = [built[r] for r in reads] + [built[name]]
         file_bank = rp.ModelBank.load(states / f"{name}.state", specs=specs)
-        own = rp.ModelBank(specs)
+        # A released file keeps the in-sample warm-up (review 1211, EWR-01),
+        # so this build's own is under it too.
+        own = rp.ModelBank(specs if version == THIS_BUILD else _in_sample(specs))
         own.fit_predict(first)
         got_rows = file_bank.fit_predict(second).select(name)
         want_rows = own.fit_predict(second).select(name)
@@ -1306,8 +1308,23 @@ UPPER_READ = (("calibration_", "ramsey_reset_", "break_wald_", "breusch_pagan_",
 #: after one that fires, every field is what a fresh bank fed those rows
 #: returns (the CHANGELOG's Fixed entry, "starts the model over exactly"),
 #: so a file goes on as its release did up to its first reset, and as a
-#: fresh bank of this build after it.
+#: fresh bank of this build after it. A stream saved before the noise gate's
+#: bound keeps the in-sample warm-up rule (review 1211, EWR-01), its resets
+#: too, so the fresh bank is under ``error_inflation_form="in_sample"``.
 RESETS = {"ridge_reset": "drift_y"}
+
+#: The kinds whose warm-up reads ``error_inflation_form``.
+INFLATION_FORM_KINDS = frozenset({"ewridge", "ar", "vector_ar", "hawkes"})
+
+
+def _in_sample(specs: list[dict]) -> list[dict]:
+    """``specs`` under the in-sample warm-up a released file keeps."""
+    return [
+        s | {"error_inflation_form": "in_sample"}
+        if s.get("model", {}).get("type") in INFLATION_FORM_KINDS
+        else s
+        for s in specs
+    ]
 
 
 def _learned_clock_kept(
@@ -1590,10 +1607,11 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
                 continue
             if name in LABEL_WINDOW and _version(version) <= _version("2.1.0"):
                 # Under the row-time window (`LABEL_WINDOW`): as this build
-                # goes on from both halves, the window's first rows aside.
+                # goes on from both halves, the window's first rows aside,
+                # under the in-sample warm-up a released file keeps.
                 if own_rows is None:
                     used["label_window"] += 1
-                    own = rp.ModelBank(specs)
+                    own = rp.ModelBank(_in_sample(specs))
                     own.fit_predict(probe.stream().head(probe.HALF))
                     own_rows = {
                         "rows": own.fit_predict(second).select(name),
@@ -1612,7 +1630,7 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
                 # from both halves, the served fit's first rows aside.
                 if own_rows is None:
                     used["cut_at_read"] += 1
-                    own = rp.ModelBank(specs)
+                    own = rp.ModelBank(_in_sample(specs))
                     own.fit_predict(probe.stream().head(probe.HALF))
                     own_rows = {
                         "rows": own.fit_predict(second).select(name),
@@ -1630,7 +1648,7 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
                 # Under the new statistic (`NEW_STATISTICS`): as this build
                 # goes on from both halves, `since_flag` aside.
                 used["new_statistics"] += 1
-                own = rp.ModelBank(specs)
+                own = rp.ModelBank(_in_sample(specs))
                 own.fit_predict(probe.stream().head(probe.HALF))
                 ours = _plain(own.fit_predict(second).select(name))
                 wrong[f"{name}.rows"] = _differences(
@@ -1644,7 +1662,7 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
                 after = _after_reset(mine, second, name, RESETS[name])
                 assert after.any(), f"{name}: no reset fired in the second half"
                 used["reset"] += 1
-                fresh = _fresh(specs, second, after, name)
+                fresh = _fresh(_in_sample(specs), second, after, name)
                 wrong[f"{name}.rows after its resets"] = _differences(
                     mine.filter(pl.Series(after)), fresh, against="a fresh bank's"
                 )
@@ -1667,7 +1685,7 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
             if table == "rows" and _read_at_the_row(name, version):
                 # Read at the row's own weight (`READ_AT_THE_ROW`).
                 used["row_weight"] += 1
-                own = rp.ModelBank(specs)
+                own = rp.ModelBank(_in_sample(specs))
                 own.fit_predict(probe.stream().head(probe.HALF))
                 ours = _plain(own.fit_predict(second).select(name))
                 mine = _plain(mine)
@@ -1702,7 +1720,7 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
                 mine, want, wrong[f"{name}.rows' breaks"] = _pit_seeded(mine, want)
             if table == "rows" and name in IDENTIFIED and _version(version) <= _version("2.1.0"):
                 used["identified"] += 1
-                own = rp.ModelBank(specs)
+                own = rp.ModelBank(_in_sample(specs))
                 own.fit_predict(probe.stream().head(probe.HALF))
                 want, wrong[f"{name}.rows' identification"] = _identified(
                     mine, want, own.fit_predict(second).select(name), name

@@ -453,6 +453,15 @@ fn full_spec(name: &str, model: &serde_json::Value, extra: &serde_json::Value) -
     for (k, x) in extra.as_object().unwrap() {
         v[k] = x.clone();
     }
+    // The selection and the average are held here to their definition on
+    // the spec's own `sigma` fields: ranked on each slot's own spread. The
+    // score at one memory, which no field shows, is held to its own in
+    // `tests/test_grid_selection_memory.py`.
+    if (v["emit_selected"] == true || v["emit_averaged"] == true)
+        && v.get("selection_half_life").is_none()
+    {
+        v["selection_half_life"] = "own".into();
+    }
     serde_json::from_value(v).unwrap()
 }
 
@@ -631,9 +640,12 @@ fn derived_of(
                 avg[i] = Some(num / den);
             }
         }
+        // Of the slots that predict on the row: a slot whose spread learns
+        // while a gate withholds its prediction is never selected.
         let mut pick: Option<(f64, usize)> = None;
         for (s, sig) in sigma.iter().enumerate() {
             if let Some(x) = sig[i]
+                && pred[s][i].is_some()
                 && pick.is_none_or(|(b, _)| x < b)
             {
                 pick = Some((x, s));
@@ -752,7 +764,7 @@ fn hold_to_references(
     }
     assert!(dup.is_empty(), "{what}: the same column: {dup:#?}");
     // The selected and averaged predictions, by their definitions.
-    let eta = full_spec.average_eta_or_default();
+    let eta = full_spec.average_eta_given().unwrap_or(1.0);
     for t in ["y", "z"] {
         let (avg, sel, name) = derived_of(&meta, full, t, eta, held);
         let at = |field: &str| {
@@ -925,7 +937,7 @@ fn the_selected_and_averaged_predictions_at_ties_and_an_infinite_eta() {
     let mut bank = Bank::new(vec![spec.clone()]).unwrap();
     let out = structs(&bank.fit_predict(&df).unwrap()).remove(0);
     let mut held = Held::default();
-    let eta = spec.average_eta_or_default();
+    let eta = spec.average_eta_given().unwrap_or(1.0);
     assert_eq!(eta, f64::INFINITY);
     let (mut ties, mut averaged) = (0, 0);
     for t in ["y", "z"] {

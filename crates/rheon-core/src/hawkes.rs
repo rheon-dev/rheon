@@ -644,6 +644,10 @@ pub struct Hawkes {
     /// node is struck from a read or withholds it ([`Self::excitation`]).
     #[serde(default)]
     fired: Vec<u8>,
+    /// The noise gate's statistic ([`crate::InflationForm`]): `InSample` in
+    /// a state saved before the bound, and then not written.
+    #[serde(default, skip_serializing_if = "in_sample")]
+    inflation_form: crate::InflationForm,
     /// The next row's stamp, which a step takes; and the warning raised and
     /// not yet taken. Never state: neither is held between two calls.
     #[serde(skip)]
@@ -808,6 +812,7 @@ impl Hawkes {
             over: None,
             warned: false,
             fired: vec![FIRED_NEVER; n],
+            inflation_form: crate::InflationForm::InSample,
             next: None,
             warning: None,
             cfg,
@@ -1787,15 +1792,22 @@ impl OnlineModel for Hawkes {
         };
         let p = (1 + present * self.cfg.kernel_decays.len()) as f64;
         let stride = 1 + n * self.cfg.kernel_decays.len();
+        let form = self.inflation_form;
         out.extend((0..n).map(|i| {
             let ne = Self::kish_of(self.b[i * stride], self.q[tri(i, i)]);
-            if ne > 0.0 {
-                (1.0 + p / ne).sqrt()
-            } else {
-                f64::INFINITY
-            }
+            form.ratio(p, ne).unwrap_or(f64::INFINITY)
         }));
         true
+    }
+
+    /// Under the bound, the gate's statistic is the spread's deflator: `p`
+    /// is the parameters' count, not an `edf` read lazily.
+    fn spread_inflation_into(&self, out: &mut Vec<f64>) -> bool {
+        self.inflation_form.is_bound() && self.error_inflation_into(out)
+    }
+
+    fn set_inflation_form(&mut self, form: crate::InflationForm) {
+        self.inflation_form = form;
     }
 
     fn take_state_warning(&mut self) -> Option<(u64, u64)> {
@@ -1926,3 +1938,8 @@ mod review_tests;
 mod tests;
 #[cfg(test)]
 mod window_tests;
+
+/// Whether a form is the one a state saved before the bound reads.
+fn in_sample(form: &crate::InflationForm) -> bool {
+    !form.is_bound()
+}

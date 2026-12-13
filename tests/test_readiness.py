@@ -9,11 +9,12 @@ in the user's head:
   mean-form fit is unbiased from its first row, so what this guards is a
   history that does not represent the process, which only the user can judge.
 - ``max_error_inflation`` -- how much estimation error is expected to inflate
-  a prediction's error over the noise floor, ``sqrt(1 + edf / n_kish)``.
-  Default ``sqrt(2)``: withhold while the estimation variance exceeds the
-  noise being fitted. It replaces the ``k + 1`` floor ``min_weight`` gave
-  ``ewridge`` and, unlike it, tracks the model and reads Kish's sample size,
-  so uneven weights withhold for longer.
+  the error of a row the fit has not seen over the noise floor, ``sqrt(1 +
+  edf / (n_kish - edf - 1))`` (review 1211, EWR-01; it read ``sqrt(1 + edf /
+  n_kish)``, the rows already fitted). Default ``sqrt(2)``: withhold while
+  the estimation variance exceeds the noise being fitted. It replaces the
+  ``k + 1`` floor ``min_weight`` gave ``ewridge`` and, unlike it, tracks the
+  model and reads Kish's sample size, so uneven weights withhold for longer.
 
 Every withheld row says why (``withheld_reason``), every row says how settled
 the stream is (``settled_frac``), and a coefficient the ridge determined more
@@ -107,8 +108,12 @@ READY = "https://github.com/rheon-dev/rheon/blob/main/docs/DIAGNOSTICS.md#is-it-
 def _says_not_met_at_the_rate_so_far(msg: str) -> None:
     """The two "not met" notices project from the rows seen so far, which a
     faster stream can outrun, so neither says the floor "cannot be met" nor
-    that predictions are withheld "for good" (review round 5, F3)."""
-    assert "has not been met" in msg and "seen so far" in msg, msg
+    that predictions are withheld "for good" (review round 5, F3). On a row
+    clock the noise gate's under the bound reads Kish's ceiling at the
+    decay, which no rate moves and equal weights bound (review 1211,
+    EWR-01): "At this decay"."""
+    assert "has not been met" in msg, msg
+    assert "seen so far" in msg or "At this decay" in msg, msg
     assert "cannot be met" not in msg and "for good" not in msg, msg
 
 
@@ -190,7 +195,7 @@ class TestMinSettledFrac:
     def test_is_off_by_default(self):
         out = rp.ModelBank([spec()]).fit_predict(frame(40))
         assert "below_min_settled_frac" not in set(reasons(out))
-        assert field(out, "pred_y")[4:].null_count() == 0
+        assert field(out, "pred_y")[8:].null_count() == 0
 
     def test_is_a_fraction_below_one(self):
         for bad in (1.0, 1.5, -0.1, math.nan, math.inf):
@@ -224,20 +229,21 @@ class TestMinSettledFrac:
 
 
 class TestMaxErrorInflation:
-    def test_the_default_is_the_old_floor_on_unit_weights(self):
-        """``sqrt(2)`` opens where ``k + 1`` did on an undecayed stream: the
-        first prediction is on row ``k + 1`` (rows count from zero), as it
-        always was. Under a half-life Kish's ``n`` after ``k + 1`` rows is a
-        hair under ``k + 1`` -- the gate sits exactly on its boundary -- so
-        it opens one row later."""
+    def test_the_default_opens_at_twice_the_coefficients_and_one(self):
+        """``sqrt(2)`` opens where ``1 + p / (n - p - 1)`` reaches 2, at ``n =
+        2p + 1``: with ``p = 3`` coefficients the first prediction on an
+        undecayed stream is on row 7 (rows count from zero). The in-sample
+        form opened at ``n = p``, row 3, on an interpolating fit. Under a
+        half-life Kish's ``n`` after 7 rows is a hair under 7 -- the gate sits
+        exactly on its boundary -- so it opens one row later."""
         out = rp.ModelBank([spec(half_life=math.inf)]).fit_predict(frame(30))
         pred = field(out, "pred_y")
-        assert pred[:3].null_count() == 3
-        assert pred[3:].null_count() == 0
-        assert reasons(out)[:3] == ["above_max_error_inflation"] * 3
+        assert pred[:7].null_count() == 7
+        assert pred[7:].null_count() == 0
+        assert reasons(out)[:7] == ["above_max_error_inflation"] * 7
         decayed = field(rp.ModelBank([spec()]).fit_predict(frame(30)), "pred_y")
-        assert decayed[:4].null_count() == 4
-        assert decayed[4:].null_count() == 0
+        assert decayed[:8].null_count() == 8
+        assert decayed[8:].null_count() == 0
 
     def test_uneven_weights_withhold_for_longer(self):
         """One row carrying a hundred times the weight of the others is not a
@@ -252,9 +258,9 @@ class TestMaxErrorInflation:
         assert pred[10] is None and pred[50] is None
         assert why[50] == "above_max_error_inflation"
         assert pred[250] is not None
-        # n_kish = (99 + n)^2 / (9999 + n) passes edf = 3 near row 75.
+        # n_kish = (99 + n)^2 / (9999 + n) passes 2 edf + 1 = 7 near row 168.
         first = next(i for i, p in enumerate(pred.to_list()) if p is not None)
-        assert 60 < first < 90, first
+        assert 150 < first < 185, first
 
     def test_is_refused_by_name_where_no_ridge_system_reads_it(self):
         """A model without a noise statistic to read the gate from took the
@@ -291,9 +297,15 @@ class TestMaxErrorInflation:
         tight = field(
             rp.ModelBank([spec(max_error_inflation=1.05)]).fit_predict(frame(200)), "pred_y"
         )
-        # sqrt(1 + 3 / n_kish) < 1.05 needs n_kish > 29.3 (steady state 57.6).
-        assert first_present(loose) == 4
-        assert 25 <= first_present(tight) <= 40, first_present(tight)
+        # 1 + 3 / (n_kish - 4) < 1.05^2 needs n_kish > 33.3 (steady state
+        # 57.6): the first row whose Kish size before it is past that.
+        lam = 0.5 ** (1 / 20)
+        kish = [
+            (1 - lam**t) ** 2 / (1 - lam ** (2 * t)) * (1 + lam) / (1 - lam) for t in range(1, 200)
+        ]
+        want = 1 + next(t for t, n in enumerate(kish) if n > 4 and 1 + 3 / (n - 4) < 1.05**2)
+        assert first_present(loose) == 8
+        assert first_present(tight) == want, (first_present(tight), want)
 
     def test_min_periods_still_floors_when_set(self):
         """The explicit floor is the user's, so it is named ahead of the
@@ -313,14 +325,15 @@ class TestMaxErrorInflation:
     def test_min_weight_is_named_ahead_of_the_noise_gate_where_both_bind(self):
         """The precedence `docs/OUTPUTS.md` states, settled > `min_weight` >
         inflation, where the last two bind together. With no floor set, rows
-        0 to 2 are withheld by the noise gate alone: its ratio is infinite
+        0 to 6 are withheld by the noise gate alone: its ratio is infinite
         until the model has solved. With `min_weight = 20` the same rows are
         withheld by both, and the floor is named; the floor alone holds the
         rows after them (review 2026-10-06, TB8: only row 10, where the
-        noise gate had opened, was asserted)."""
+        noise gate had opened, was asserted). Rows 0 to 6 since the gate
+        reads a fresh row (review 1211, EWR-01)."""
         df = frame(60)
         alone = rp.ModelBank([spec(half_life=math.inf)]).fit_predict(df)
-        assert reasons(alone)[:4] == ["above_max_error_inflation"] * 3 + [None]
+        assert reasons(alone)[:8] == ["above_max_error_inflation"] * 7 + [None]
         both = rp.ModelBank([spec(half_life=math.inf, min_weight=20.0)]).fit_predict(df)
         assert reasons(both)[:21] == ["below_min_weight"] * 20 + [None]
 
@@ -550,7 +563,7 @@ class TestSummaryAndWarnings:
 
     def test_an_unreachable_gate_is_named_with_the_fix(self):
         """Half-life 2 rows tops Kish's ``n`` out near 5.8; with ten features
-        ``sqrt(1 + 11 / 5.8)`` never reaches ``sqrt(2)``. The notice waits
+        ``sqrt(1 + 11 / (5.8 - 12))`` is infinite, and never reaches ``sqrt(2)``. The notice waits
         until the gate has withheld every row for a further half-life past
         95% settled (review round 5, F3): the decay time before row ``i`` is
         ``i - 1``, 95% settled from row 10 (``1 - 2 ** (-9 / 2) = 0.956``), so
@@ -1175,7 +1188,11 @@ class TestSettledWeight:
         preds = field(out, "pred_y")
         # Row i releases rows 0..i-20, and the floor needs seven of them:
         # (1 - lam^7)/(1 - lam) is 3.11 at lam = 2^(-1/2), where six give 2.99.
-        assert first_present(preds) == 26, first_present(preds)
+        # `ewridge`'s noise gate needs eight (review 1211, EWR-01): Kish's
+        # size 2p + 1 = 5 of its two coefficients, 4.88 at seven rows, 5.14
+        # at eight.
+        first = 27 if kind == "ewridge" else 26
+        assert first_present(preds) == first, first_present(preds)
         assert preds.tail(n - 30).null_count() == 0
         assert bank.summary("m")["weight_sum_settled"][0] == pytest.approx(ceiling, rel=1e-12)
         # The field counts the held rows' clock too (§8): before row 10 the
@@ -1252,12 +1269,12 @@ class TestSettledWeight:
     @pytest.mark.parametrize("weights", ["steady", "zero_from_row_3"])
     def test_the_unsolved_noise_gate_reads_weight_sum_as_it_stands(self, weights):
         """Task 350: ten features at a half-life of 2 rows, where the model
-        needs 11 of ``weight_sum`` before it fits at all and ``weight_sum``
-        tops out at ``1 / (1 - 2 ** (-1 / 2)) = 3.414``: the warning comes on
-        row 12. Rows that keep coming at weight 1 get that ceiling, rounded
-        down, and the half-life that lets the model fit, rounded up; it said
-        "tops out near 3.4142" and "Raise the half_life above
-        7.272540897341715". Rows of weight 0 from row 3 count in no clock
+        needs 11 of Kish's size before it fits at all and the gate 23, and
+        Kish's size tops out at ``(1 + lam) / (1 - lam) = 5.83``: the warning
+        comes on row 12. Rows that keep coming at weight 1 get that ceiling,
+        rounded down, and the half-life that opens the gate, rounded up; it
+        said "tops out near 3.4142" and "Raise the half_life above
+        7.272540897341715" when it read the weight. Rows of weight 0 from row 3 count in no clock
         (hard rule 9): ``weight_sum`` stands, no wait runs, and nothing is
         said; it said "tops out near 0.0997", then gave no figure."""
         k = 10
@@ -1272,12 +1289,17 @@ class TestSettledWeight:
             'spec "m": max_error_inflation = 1.41 (its default) has not been met on any row for '
             "the last half-life, with the model within 5% of its steady state"
         )
-        needs = "11, one for each of the model's 11 coefficients"
         if weights == "steady":
+            # Under the bound (review 1211, EWR-01) the gate waits on Kish's
+            # size, not the weight: it tops out at (1 + lam) / (1 - lam) =
+            # 5.83 at lam = 2^(-1/2) (rounded down, 5.82), and the gate needs
+            # p + 1 + p / (2 - 1) = 23 of it; a half-life of 7.97 lifts the
+            # ceiling to 23.
             want = (
-                f"{opening}. At the row weights seen so far, weight_sum tops out near 3.41, below "
-                f"{needs}, so error_inflation stays infinite and predictions stay withheld unless "
-                f"the rows carry more weight. Increase half_life above 7.28, as {READY} explains."
+                f"{opening}. At this decay, the rows' effective number (Kish's size) tops out "
+                f"near 5.82, below the 23 the gate needs for the model's 11 coefficients, so "
+                f"error_inflation stays infinite and predictions stay withheld. Increase "
+                f"half_life above 7.97, as {READY} explains."
             )
         else:
             assert fitted.notices == []

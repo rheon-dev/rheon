@@ -228,12 +228,17 @@ fn the_stream_settings_resolve_as_documented() {
 }
 
 /// `ewridge`'s gate is its noise statistic, so its `min_weight` resolves
-/// to 0 (the README's last row), while the model keeps a row per unknown as
-/// the floor of its first solve (`build_bare`'s comment); every other
+/// to 0 (the README's last row), in the model too: the floor of its first
+/// solve is Kish's size of a row per unknown, not a weight (under
+/// `error_inflation_form = "in_sample"`, the form a kept state goes on
+/// under, the model keeps a weight of a row per unknown). Every other
 /// regression gates on that count itself.
 #[test]
 fn the_ridge_keeps_its_count_floor_in_the_model_and_gates_at_zero() {
     let r = resolved_with("", "type = \"ewridge\"");
+    assert_eq!(r["stream"]["min_weight"], json!([0.0]));
+    assert_eq!(r["model"]["min_weight"], 0.0);
+    let r = resolved_with("error_inflation_form = \"in_sample\"", "type = \"ewridge\"");
     assert_eq!(r["stream"]["min_weight"], json!([0.0]));
     assert_eq!(r["model"]["min_weight"], 3.0);
     let r = resolved_with("", "type = \"rls\"");

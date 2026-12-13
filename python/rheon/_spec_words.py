@@ -202,6 +202,8 @@ _INF_OK: dict[str, frozenset[str]] = {
         {
             "half_life",
             "average_eta",
+            # The selection score's memory at `inf` forgets nothing.
+            "selection_half_life",
             # The noise gate at `inf` is off: no ratio is above it.
             "max_error_inflation",
             # A window budget at `inf` is no bound (`{"thin": inf}`).
@@ -275,6 +277,8 @@ _SKIPPED_WHEN_ABSENT: dict[str, frozenset[str]] = {
             "conformal_p_window_size",
             "horizon_span",
             "robust_se_span",
+            "error_inflation_form",
+            "selection_half_life",
             "feature_ks_window_size",
             "feature_ks_recent_span",
             "max_state_bytes",

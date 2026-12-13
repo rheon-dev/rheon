@@ -301,11 +301,9 @@ def _decode(v: Any) -> Any:
 
 
 # The builders' annotations are the contract, and these two functions read
-# them, so a wrong shape is reported by parameter name ("half_life must be a
-# number or a list of numbers, got str '10'") before anything is serialized.
-# The Rust side checks the same things, but serde cannot name the field once it
-# is inside the model's tagged union, and "expected f64" with no name is not
-# much of a message.
+# them, so a wrong shape is named by parameter ("half_life must be a number or
+# a list of numbers, got str '10'") before anything is serialized. Rust checks
+# the same, but serde cannot name a field inside the model's tagged union.
 
 
 def _matches(v: Any, hint: Any) -> bool:
@@ -725,9 +723,8 @@ _NO_FEATURES = {
 #: The parameters renamed in one builder, or whose old name another keeps
 #: (docs/PLAN.md task 195, N11): ``rls``'s ``ridge`` is ``delta``, and
 #: ``ridge`` is still :func:`ewridge`'s, :func:`huber`'s and :func:`quantile`'s;
-#: ``kmeans``' ``k`` is ``n_clusters`` and ``hmm``'s ``n_components``. The
-#: names renamed for 1.0 and read until 2.0 are refused here since: the
-#: builder names the new one.
+#: ``kmeans``' ``k`` is ``n_clusters`` and ``hmm``'s ``n_components``. Names
+#: renamed for 1.0 and read until 2.0 are refused: the builder names the new.
 _RENAMED_IN = {
     "rls": {"ridge": "delta"},
     "kmeans": {"k": "n_clusters", "seed_rule": "init"},
@@ -1089,11 +1086,10 @@ class FormulaTarget(TypedDict):
 #: What a builder's ``targets`` takes: column names, with
 #: :func:`rheon.target` tables and window expressions
 #: (:mod:`rheon.polars.ops`, looking ahead) among them, in a list or a tuple.
-#: A ``Sequence``, which is covariant, so a ``list[str]`` a caller already has
-#: type-checks, and so do a list of tables, a list of expressions and a mix:
-#: ``list`` is invariant, and a union of two lists refused all three (review
-#: 2026-10-05, YA4). A ``str`` is a sequence of strs to a type checker; the
-#: builders refuse one by name when they run.
+#: A ``Sequence``, being covariant, takes a ``list[str]``, a list of tables, of
+#: expressions or a mix: ``list`` is invariant, and a union of two lists
+#: refused all three (review 2026-10-05, YA4). A ``str`` is a sequence of strs
+#: to a type checker; the builders refuse one by name when they run.
 #: A type checker reads ``pl.Expr``; the run time reads the stand-in
 #: ``rheon._duration._Expr``, so the builders' annotations resolve without
 #: Polars.
@@ -1318,6 +1314,7 @@ def _common(
     min_weight: float | list[float] | None = None,
     min_settled_frac: float | None = None,
     max_error_inflation: float | None = None,
+    error_inflation_form: Literal["bound", "in_sample"] | None = None,
     emit_error_inflation: bool = False,
     emit_se_coef: bool = False,
     emit_clocks: bool = False,
@@ -1329,6 +1326,7 @@ def _common(
     emit_selected: bool = False,
     emit_averaged: bool = False,
     average_eta: float | None = None,
+    selection_half_life: float | Duration | Literal["own"] | None = None,
     emit_metrics: (
         bool
         | list[
@@ -1499,6 +1497,10 @@ def _common(
         spec["horizon_span"] = horizon_span
     if robust_se_span is not None:
         spec["robust_se_span"] = robust_se_span
+    if error_inflation_form is not None:
+        spec["error_inflation_form"] = error_inflation_form
+    if selection_half_life is not None:
+        spec["selection_half_life"] = selection_half_life
     if emit_arch_lm is not False:
         spec["emit_arch_lm"] = emit_arch_lm
     if arch_lm_lags is not None:

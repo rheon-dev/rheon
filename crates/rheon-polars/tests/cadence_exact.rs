@@ -337,6 +337,24 @@ fn share_rows(w: &[f64], lam: impl Fn(usize) -> f64, end: usize) -> Vec<usize> {
     rows
 }
 
+/// `share`'s rows `ewridge` runs, over rows of weights `w` and per-row
+/// decay `lam`: its first solve waits for Kish's size of the rows learned,
+/// `(Σw)² / Σw²`, to reach a row per coefficient, `k + 1 = 2` here (review
+/// 1211, EWR-01), and a due solve before it, which would fit nothing, is
+/// passed. Every other case runs them all.
+fn kish_floor(name: &str, w: &[f64], lam: impl Fn(usize) -> f64, share: Vec<usize>) -> Vec<usize> {
+    if name != "ewridge" {
+        return share;
+    }
+    let (mut s1, mut s2, mut kish) = (0.0_f64, 0.0_f64, Vec::new());
+    for (i, &wi) in w.iter().enumerate() {
+        s1 = lam(i) * s1 + wi;
+        s2 = lam(i) * lam(i) * s2 + wi * wi;
+        kish.push(if s2 > 0.0 { s1 * s1 / s2 } else { 0.0 });
+    }
+    share.into_iter().filter(|&i| kish[i] >= 2.0).collect()
+}
+
 /// The events of `event` the definition says: a regression's first
 /// period's solves on the default schedule (`share`, the rows before its
 /// end), then the cadence's (`explicit`, from the first event).
@@ -376,7 +394,8 @@ fn every_cadence_fires_every_two_thousand_rows_of_a_millisecond_clock() {
             let want = oracle(n, event, first_event(&got, event, end), |i, last| {
                 i128::from(ns[i]) - i128::from(ns[last]) >= 2_000_000_000
             });
-            let all = with_first_period(event, share_rows(&ones, |_| 1.0, end), want.clone());
+            let share = kish_floor(name, &ones, |_| 1.0, share_rows(&ones, |_| 1.0, end));
+            let all = with_first_period(event, share, want.clone());
             if got != all {
                 failures.push(format!(
                     "{name} {unit:?}: fired {got:?}, the clock says {all:?}"
@@ -449,7 +468,8 @@ fn a_number_clock_of_tenths_fires_by_one_subtraction_of_its_raw_values() {
             let got = events(&run(&spec, &df, 0), event);
             let first = first_event(&got, event, end);
             let want = oracle(n, event, first, |i, last| t[i] - t[last] >= every);
-            let all = with_first_period(event, share_rows(&ones, |_| 1.0, end), want.clone());
+            let share = kish_floor(name, &ones, |_| 1.0, share_rows(&ones, |_| 1.0, end));
+            let all = with_first_period(event, share, want.clone());
             if got != all {
                 failures.push(format!(
                     "{name} under {every}: fired {got:?},\n  the clock says {all:?}"
@@ -510,7 +530,8 @@ fn a_solve_due_on_a_row_of_weight_zero_waits_for_the_next_row_with_weight() {
         let want = oracle(n, event, first_event(&got, event, end), |i, last| {
             w[i] > 0.0 && i128::from(ns[i]) - i128::from(ns[last]) >= 2_000_000_000
         });
-        let all = with_first_period(event, share_rows(&w, |_| 1.0, end), want.clone());
+        let share = kish_floor(name, &w, |_| 1.0, share_rows(&w, |_| 1.0, end));
+        let all = with_first_period(event, share, want.clone());
         if got != all {
             failures.push(format!("{name}: fired {got:?}, the clock says {all:?}"));
         }
@@ -708,19 +729,13 @@ fn on_the_row_clock_each_cadence_is_its_row_cap() {
             let lam = 0.5_f64.powf(1.0 / 20.0);
             let share = share_rows(&[1.0; 6], |_| lam, 6);
             assert_eq!(share, [0, 1, 2, 3, 4, 5], "{name}: the share's rows");
-            // `ewridge` runs no solve the weight brings due below `1 - ln 2
-            // / 50` of its floor, `k + 1 = 2` here (and a margin of
-            // `2^-16`), since no row can read it before the next comes due
-            // (task 311): rows 0 and 1, which hold 1 and `1 + lam`.
-            let share = if name == "ewridge" {
-                let edge = 2.0 * (1.0 - std::f64::consts::LN_2 / 50.0) * (1.0 - 1.0 / 65_536.0);
-                let held = |i: usize| (0..=i).map(|j| lam.powi((i - j) as i32)).sum::<f64>();
-                let run: Vec<usize> = share.into_iter().filter(|&i| held(i) >= edge).collect();
-                assert_eq!(run, [2, 3, 4, 5], "{name}: the share's rows it runs");
-                run
-            } else {
-                share
-            };
+            // `ewridge` runs no solve before Kish's size reaches its floor,
+            // `k + 1 = 2` here: rows 0 and 1, whose sizes are 1 and
+            // `(1 + lam)² / (1 + lam²)`, just under 2.
+            let share = kish_floor(name, &[1.0; 6], |_| lam, share);
+            if name == "ewridge" {
+                assert_eq!(share, [2, 3, 4, 5], "{name}: the share's rows it runs");
+            }
             with_first_period(event, share, want)
         } else {
             want

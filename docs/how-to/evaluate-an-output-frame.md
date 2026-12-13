@@ -80,19 +80,19 @@ print(f"kalman against ridge: dm {dm:.2f}; the betting evidence peaked at log_e_
 ```
 
 ```text
-ridge   59988 rows: R² 0.7899, IC 0.8889, hit rate 0.8255, mse 1.0341
+ridge   59976 rows: R² 0.7900, IC 0.8890, hit rate 0.8256, mse 1.0337
 kalman  59988 rows: R² 0.7927, IC 0.8903, hit rate 0.8264, mse 1.0200
 ridge on A: R² 0.8089
-ridge on B: R² 0.8525
-ridge on C: R² 0.5585
-ridge from t =      0: R² 0.6802
+ridge on B: R² 0.8527
+ridge on C: R² 0.5587
+ridge from t =      0: R² 0.6809
 ridge from t =   5000: R² 0.7853
 ridge from t =  10000: R² 0.8200
 ridge from t =  15000: R² 0.8240
-kalman against ridge: dm 11.58; the betting evidence peaked at log_e_a 8.54 (ln 20 = 3.00)
+kalman against ridge: dm 11.60; the betting evidence peaked at log_e_a 9.38 (ln 20 = 3.00)
 ```
 
-`kalman` lowers MSE from `1.0341` to `1.0200`. Over 59,988 rows, that margin yields `dm = 11.6` and peak `log_e_a = 8.54` (well above `ln 20 = 3.00`). Per-stock `R²` differs because each stock's slope drifted to a different magnitude against fixed unit noise, and the opening window sits lowest (`0.6802`) because it includes warm-up rows.
+`kalman` lowers MSE from `1.0337` to `1.0200`. Over the 59,976 rows both predict, that margin yields `dm = 11.6` and peak `log_e_a = 9.38` (well above `ln 20 = 3.00`). Per-stock `R²` differs because each stock's slope drifted to a different magnitude against fixed unit noise, and the opening window sits lowest (`0.6809`) because it includes warm-up rows.
 
 ## Score each row as the stream runs
 
@@ -192,10 +192,10 @@ print(", ".join(f"{stock} R² {r2:.6f}" for stock, r2 in added.select("stock", "
 ```
 
 ```text
-A: 10160 rows, R² 0.545017 streamed and 0.545017 held, mse 1.017160 and 1.017160
-B: 9801 rows, R² 0.551971 streamed and 0.551971 held, mse 1.006657 and 1.006657
-C: 10027 rows, R² 0.551899 streamed and 0.551899 held, mse 1.017914 and 1.017914
-A R² 0.545017, B R² 0.551971, C R² 0.551899 from the two halves
+A: 10156 rows, R² 0.545611 streamed and 0.545611 held, mse 1.015989 and 1.015989
+B: 9797 rows, R² 0.552604 streamed and 0.552604 held, mse 1.004840 and 1.004840
+C: 10023 rows, R² 0.552632 streamed and 0.552632 held, mse 1.016486 and 1.016486
+A R² 0.545611, B R² 0.552604, C R² 0.552632 from the two halves
 ```
 
 Streamed scoring, in-memory scoring, and merged half-file sums match to every printed decimal place while keeping only one chunk (plus Polars read-ahead) resident in memory.
@@ -227,10 +227,10 @@ print(f"{slot}: {n_} rows, R² {r2:.4f}")
 
 ```text
 ValueError: rp.eval.metrics: no column of the frame is named after slot 'pred_ret', so its target column is not known. Add the target column to the frame, or, for a target named with rheon.target(name=), pass the spec itself as spec.
-pred_ret: 59988 rows, R² 0.7899
+pred_ret: 59976 rows, R² 0.7900
 ```
 
-Passing the spec dict scores `pred_ret` against `y` and reproduces the exact `0.7899` R² of the opening example.
+Passing the spec dict scores `pred_ret` against `y` and reproduces the exact `0.7900` R² of the opening example.
 
 ## Score predicted probabilities
 

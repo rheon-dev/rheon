@@ -50,6 +50,7 @@
   min_weight = None
   min_settled_frac = None
   max_error_inflation = None
+  error_inflation_form = None
   emit_error_inflation = False
   emit_se_coef = False
   emit_clocks = False
@@ -61,6 +62,7 @@
   emit_selected = False
   emit_averaged = False
   average_eta = None
+  selection_half_life = None
   emit_metrics = False
   metric_quantiles = None
   conformal = None
@@ -909,11 +911,13 @@
     stream.breaks_half_life = "inf"
     stream.calibration_half_life = "inf"
     stream.conformal_p_window_rows = 1000
+    stream.error_inflation_form = null
     stream.feature_health_half_life = "inf"
     stream.influence_half_life = "inf"
     stream.max_error_inflation = "inf"
     stream.min_weight = [0.0]
     stream.robust_se_half_life = "inf"
+    stream.selection_half_life = "inf"
     stream.specification_half_life = "inf"
     stream.tails_half_life = "inf"
   amf_regressor(features=['x0'], targets=['y']):
@@ -932,11 +936,13 @@
     stream.breaks_half_life = "inf"
     stream.calibration_half_life = "inf"
     stream.conformal_p_window_rows = 1000
+    stream.error_inflation_form = null
     stream.feature_health_half_life = "inf"
     stream.influence_half_life = "inf"
     stream.max_error_inflation = "inf"
     stream.min_weight = [0.0]
     stream.robust_se_half_life = "inf"
+    stream.selection_half_life = "inf"
     stream.specification_half_life = "inf"
     stream.tails_half_life = "inf"
   ar(features=['x0'], half_life=50.0, lags=2, targets=['y']):
@@ -955,11 +961,13 @@
     stream.breaks_half_life = 50.0
     stream.calibration_half_life = 200.0
     stream.conformal_p_window_rows = 500
+    stream.error_inflation_form = "bound"
     stream.feature_health_half_life = 50.0
     stream.influence_half_life = 50.0
     stream.max_error_inflation = 1.41421356237
     stream.min_weight = [0.0]
     stream.robust_se_half_life = 50.0
+    stream.selection_half_life = 50.0
     stream.specification_half_life = 50.0
     stream.tails_half_life = 50.0
   audit(columns=['x0', 'x1']):
@@ -971,11 +979,13 @@
     stream.breaks_half_life = "inf"
     stream.calibration_half_life = "inf"
     stream.conformal_p_window_rows = 1000
+    stream.error_inflation_form = null
     stream.feature_health_half_life = "inf"
     stream.influence_half_life = "inf"
     stream.max_error_inflation = "inf"
     stream.min_weight = [0.0]
     stream.robust_se_half_life = "inf"
+    stream.selection_half_life = "inf"
     stream.specification_half_life = "inf"
     stream.tails_half_life = "inf"
   bandit(arm='arm', arms=['a', 'b'], features=['x0'], half_life=50.0, reward='y'):
@@ -994,11 +1004,13 @@
     stream.breaks_half_life = 50.0
     stream.calibration_half_life = 200.0
     stream.conformal_p_window_rows = 500
+    stream.error_inflation_form = null
     stream.feature_health_half_life = 50.0
     stream.influence_half_life = 50.0
     stream.max_error_inflation = "inf"
     stream.min_weight = [0.0, 0.0]
     stream.robust_se_half_life = 50.0
+    stream.selection_half_life = 50.0
     stream.specification_half_life = 50.0
     stream.tails_half_life = 50.0
   bocpd(features=['x0', 'x1']):
@@ -1022,11 +1034,13 @@
     stream.breaks_half_life = "inf"
     stream.calibration_half_life = "inf"
     stream.conformal_p_window_rows = 1000
+    stream.error_inflation_form = null
     stream.feature_health_half_life = "inf"
     stream.influence_half_life = "inf"
     stream.max_error_inflation = "inf"
     stream.min_weight = [1.0]
     stream.robust_se_half_life = "inf"
+    stream.selection_half_life = "inf"
     stream.specification_half_life = "inf"
     stream.tails_half_life = "inf"
   corrchange(features=['x0', 'x1'], window_rows=20):
@@ -1050,11 +1064,13 @@
     stream.breaks_half_life = "inf"
     stream.calibration_half_life = "inf"
     stream.conformal_p_window_rows = 1000
+    stream.error_inflation_form = null
     stream.feature_health_half_life = "inf"
     stream.influence_half_life = "inf"
     stream.max_error_inflation = "inf"
     stream.min_weight = [0.0]
     stream.robust_se_half_life = "inf"
+    stream.selection_half_life = "inf"
     stream.specification_half_life = "inf"
     stream.tails_half_life = "inf"
   dcc(alpha=0.05, beta=0.9, half_life=50.0, targets=['y', 'x0']):
@@ -1083,11 +1099,13 @@
     stream.breaks_half_life = 50.0
     stream.calibration_half_life = 200.0
     stream.conformal_p_window_rows = 500
+    stream.error_inflation_form = null
     stream.feature_health_half_life = 50.0
     stream.influence_half_life = 50.0
     stream.max_error_inflation = "inf"
     stream.min_weight = [0.0, 0.0]
     stream.robust_se_half_life = 50.0
+    stream.selection_half_life = 50.0
     stream.specification_half_life = 50.0
     stream.tails_half_life = 50.0
   ddsketch(half_life=50.0, quantiles=[0.05, 0.25, 0.95], targets=['y']):
@@ -1102,11 +1120,13 @@
     stream.breaks_half_life = 50.0
     stream.calibration_half_life = 200.0
     stream.conformal_p_window_rows = 500
+    stream.error_inflation_form = null
     stream.feature_health_half_life = 50.0
     stream.influence_half_life = 50.0
     stream.max_error_inflation = "inf"
     stream.min_weight = [0.0]
     stream.robust_se_half_life = 50.0
+    stream.selection_half_life = 50.0
     stream.specification_half_life = 50.0
     stream.tails_half_life = 50.0
   deco(features=['x0', 'x1'], half_life=50.0):
@@ -1120,11 +1140,13 @@
     stream.breaks_half_life = 50.0
     stream.calibration_half_life = 200.0
     stream.conformal_p_window_rows = 500
+    stream.error_inflation_form = null
     stream.feature_health_half_life = 50.0
     stream.influence_half_life = 50.0
     stream.max_error_inflation = "inf"
     stream.min_weight = [3.0]
     stream.robust_se_half_life = 50.0
+    stream.selection_half_life = 50.0
     stream.specification_half_life = 50.0
     stream.tails_half_life = 50.0
   dependence(features=['x0'], half_life=50.0, targets=['y']):
@@ -1150,11 +1172,13 @@
     stream.breaks_half_life = 50.0
     stream.calibration_half_life = 200.0
     stream.conformal_p_window_rows = 500
+    stream.error_inflation_form = null
     stream.feature_health_half_life = 50.0
     stream.influence_half_life = 50.0
     stream.max_error_inflation = "inf"
     stream.min_weight = [0.0]
     stream.robust_se_half_life = 50.0
+    stream.selection_half_life = 50.0
     stream.specification_half_life = 50.0
     stream.tails_half_life = 50.0
   dist_fit(half_life=50.0, targets=['y']):
@@ -1168,11 +1192,13 @@
     stream.breaks_half_life = 50.0
     stream.calibration_half_life = 200.0
     stream.conformal_p_window_rows = 500
+    stream.error_inflation_form = null
     stream.feature_health_half_life = 50.0
     stream.influence_half_life = 50.0
     stream.max_error_inflation = "inf"
     stream.min_weight = [0.0]
     stream.robust_se_half_life = 50.0
+    stream.selection_half_life = 50.0
     stream.specification_half_life = 50.0
     stream.tails_half_life = 50.0
   ew_class(classes=['a', 'b'], features=['x0'], half_life=50.0, label='y', precision_prior=1.0):
@@ -1187,11 +1213,13 @@
     stream.breaks_half_life = 50.0
     stream.calibration_half_life = 200.0
     stream.conformal_p_window_rows = 500
+    stream.error_inflation_form = null
     stream.feature_health_half_life = 50.0
     stream.influence_half_life = 50.0
     stream.max_error_inflation = "inf"
     stream.min_weight = [2.0]
     stream.robust_se_half_life = 50.0
+    stream.selection_half_life = 50.0
     stream.specification_half_life = 50.0
     stream.tails_half_life = 50.0
   ew_cov(features=['x0', 'x1'], half_life=50.0):
@@ -1211,12 +1239,14 @@
     stream.breaks_half_life = 50.0
     stream.calibration_half_life = 200.0
     stream.conformal_p_window_rows = 500
+    stream.error_inflation_form = null
     stream.feature_health_half_life = 50.0
     stream.gram_threads = "auto"
     stream.influence_half_life = 50.0
     stream.max_error_inflation = "inf"
     stream.min_weight = [3.0]
     stream.robust_se_half_life = 50.0
+    stream.selection_half_life = 50.0
     stream.specification_half_life = 50.0
     stream.tails_half_life = 50.0
   ewm_moments(features=['x0'], half_life=50.0, terms={'var': {'x0': 2}}):
@@ -1227,11 +1257,13 @@
     stream.breaks_half_life = 50.0
     stream.calibration_half_life = 200.0
     stream.conformal_p_window_rows = 500
+    stream.error_inflation_form = null
     stream.feature_health_half_life = 50.0
     stream.influence_half_life = 50.0
     stream.max_error_inflation = "inf"
     stream.min_weight = [0.0]
     stream.robust_se_half_life = 50.0
+    stream.selection_half_life = 50.0
     stream.specification_half_life = 50.0
     stream.tails_half_life = 50.0
   ewridge(features=['x0'], half_life=50.0, targets=['y']):
@@ -1242,7 +1274,7 @@
     model.gram_block_rows = 0
     model.long_half_life = null
     model.max_rows_between_solves = 4294967295
-    model.min_weight = 2.0
+    model.min_weight = 0.0
     model.n_features = 1
     model.n_targets = 1
     model.ridge = [1e-06]
@@ -1257,12 +1289,14 @@
     stream.breaks_half_life = 50.0
     stream.calibration_half_life = 200.0
     stream.conformal_p_window_rows = 500
+    stream.error_inflation_form = "bound"
     stream.feature_health_half_life = 50.0
     stream.gram_threads = "auto"
     stream.influence_half_life = 50.0
     stream.max_error_inflation = 1.41421356237
     stream.min_weight = [0.0]
     stream.robust_se_half_life = 50.0
+    stream.selection_half_life = 50.0
     stream.specification_half_life = 50.0
     stream.tails_half_life = 50.0
   expectile(expectile=0.8, features=['x0'], half_life=50.0, targets=['y']):
@@ -1283,11 +1317,13 @@
     stream.breaks_half_life = 50.0
     stream.calibration_half_life = 200.0
     stream.conformal_p_window_rows = 500
+    stream.error_inflation_form = null
     stream.feature_health_half_life = 50.0
     stream.influence_half_life = 50.0
     stream.max_error_inflation = "inf"
     stream.min_weight = [2.0]
     stream.robust_se_half_life = 50.0
+    stream.selection_half_life = 50.0
     stream.specification_half_life = 50.0
     stream.tails_half_life = 50.0
   ftrl(features=['x0'], half_life=50.0, targets=['y']):
@@ -1306,11 +1342,13 @@
     stream.breaks_half_life = 50.0
     stream.calibration_half_life = 200.0
     stream.conformal_p_window_rows = 500
+    stream.error_inflation_form = null
     stream.feature_health_half_life = 50.0
     stream.influence_half_life = 50.0
     stream.max_error_inflation = "inf"
     stream.min_weight = [2.0]
     stream.robust_se_half_life = 50.0
+    stream.selection_half_life = 50.0
     stream.specification_half_life = 50.0
     stream.tails_half_life = 50.0
   garch(targets=['y']):
@@ -1330,11 +1368,13 @@
     stream.breaks_half_life = "inf"
     stream.calibration_half_life = "inf"
     stream.conformal_p_window_rows = 1000
+    stream.error_inflation_form = null
     stream.feature_health_half_life = "inf"
     stream.influence_half_life = "inf"
     stream.max_error_inflation = "inf"
     stream.min_weight = [0.0]
     stream.robust_se_half_life = "inf"
+    stream.selection_half_life = "inf"
     stream.specification_half_life = "inf"
     stream.tails_half_life = "inf"
   glm(features=['x0'], half_life=50.0, targets=['y']):
@@ -1354,11 +1394,13 @@
     stream.breaks_half_life = 50.0
     stream.calibration_half_life = 200.0
     stream.conformal_p_window_rows = 500
+    stream.error_inflation_form = null
     stream.feature_health_half_life = 50.0
     stream.influence_half_life = 50.0
     stream.max_error_inflation = "inf"
     stream.min_weight = [2.0]
     stream.robust_se_half_life = 50.0
+    stream.selection_half_life = 50.0
     stream.specification_half_life = 50.0
     stream.tails_half_life = 50.0
   gmm(features=['x0', 'x1'], half_life=50.0, n_components=2):
@@ -1377,11 +1419,13 @@
     stream.breaks_half_life = 50.0
     stream.calibration_half_life = 200.0
     stream.conformal_p_window_rows = 500
+    stream.error_inflation_form = null
     stream.feature_health_half_life = 50.0
     stream.influence_half_life = 50.0
     stream.max_error_inflation = "inf"
     stream.min_weight = [0.0]
     stream.robust_se_half_life = 50.0
+    stream.selection_half_life = 50.0
     stream.specification_half_life = 50.0
     stream.tails_half_life = 50.0
   half_space_trees(features=['x0']):
@@ -1397,11 +1441,13 @@
     stream.breaks_half_life = "inf"
     stream.calibration_half_life = "inf"
     stream.conformal_p_window_rows = 1000
+    stream.error_inflation_form = null
     stream.feature_health_half_life = "inf"
     stream.influence_half_life = "inf"
     stream.max_error_inflation = "inf"
     stream.min_weight = [0.0]
     stream.robust_se_half_life = "inf"
+    stream.selection_half_life = "inf"
     stream.specification_half_life = "inf"
     stream.tails_half_life = "inf"
   hawkes(half_life=50.0, kernel_decays=[1.0, 5.0], targets=['y']):
@@ -1416,11 +1462,13 @@
     stream.breaks_half_life = 50.0
     stream.calibration_half_life = 200.0
     stream.conformal_p_window_rows = 500
+    stream.error_inflation_form = "bound"
     stream.feature_health_half_life = 50.0
     stream.influence_half_life = 50.0
     stream.max_error_inflation = 1.41421356237
     stream.min_weight = [0.0]
     stream.robust_se_half_life = 50.0
+    stream.selection_half_life = 50.0
     stream.specification_half_life = 50.0
     stream.tails_half_life = 50.0
   hmm(features=['x0', 'x1'], half_life=50.0, n_components=2, precision_prior=0.1):
@@ -1443,11 +1491,13 @@
     stream.breaks_half_life = 50.0
     stream.calibration_half_life = 200.0
     stream.conformal_p_window_rows = 500
+    stream.error_inflation_form = null
     stream.feature_health_half_life = 50.0
     stream.influence_half_life = 50.0
     stream.max_error_inflation = "inf"
     stream.min_weight = [0.0]
     stream.robust_se_half_life = 50.0
+    stream.selection_half_life = 50.0
     stream.specification_half_life = 50.0
     stream.tails_half_life = 50.0
   hoeffding_tree_classifier(classes=['a', 'b'], features=['x0'], label='y'):
@@ -1469,11 +1519,13 @@
     stream.breaks_half_life = "inf"
     stream.calibration_half_life = "inf"
     stream.conformal_p_window_rows = 1000
+    stream.error_inflation_form = null
     stream.feature_health_half_life = "inf"
     stream.influence_half_life = "inf"
     stream.max_error_inflation = "inf"
     stream.min_weight = [0.0]
     stream.robust_se_half_life = "inf"
+    stream.selection_half_life = "inf"
     stream.specification_half_life = "inf"
     stream.tails_half_life = "inf"
   hoeffding_tree_regressor(features=['x0'], targets=['y']):
@@ -1493,11 +1545,13 @@
     stream.breaks_half_life = "inf"
     stream.calibration_half_life = "inf"
     stream.conformal_p_window_rows = 1000
+    stream.error_inflation_form = null
     stream.feature_health_half_life = "inf"
     stream.influence_half_life = "inf"
     stream.max_error_inflation = "inf"
     stream.min_weight = [0.0]
     stream.robust_se_half_life = "inf"
+    stream.selection_half_life = "inf"
     stream.specification_half_life = "inf"
     stream.tails_half_life = "inf"
   holt(half_life=50.0, targets=['y']):
@@ -1519,11 +1573,13 @@
     stream.breaks_half_life = 50.0
     stream.calibration_half_life = 200.0
     stream.conformal_p_window_rows = 500
+    stream.error_inflation_form = null
     stream.feature_health_half_life = 50.0
     stream.influence_half_life = 50.0
     stream.max_error_inflation = "inf"
     stream.min_weight = [1.0]
     stream.robust_se_half_life = 50.0
+    stream.selection_half_life = 50.0
     stream.specification_half_life = 50.0
     stream.tails_half_life = 50.0
   huber(features=['x0'], half_life=50.0, targets=['y']):
@@ -1550,11 +1606,13 @@
     stream.breaks_half_life = 50.0
     stream.calibration_half_life = 200.0
     stream.conformal_p_window_rows = 500
+    stream.error_inflation_form = null
     stream.feature_health_half_life = 50.0
     stream.influence_half_life = 50.0
     stream.max_error_inflation = "inf"
     stream.min_weight = [2.0]
     stream.robust_se_half_life = 50.0
+    stream.selection_half_life = 50.0
     stream.specification_half_life = 50.0
     stream.tails_half_life = 50.0
   isotonic(features=['x0'], half_life=50.0, targets=['y']):
@@ -1572,11 +1630,13 @@
     stream.breaks_half_life = 50.0
     stream.calibration_half_life = 200.0
     stream.conformal_p_window_rows = 500
+    stream.error_inflation_form = null
     stream.feature_health_half_life = 50.0
     stream.influence_half_life = 50.0
     stream.max_error_inflation = "inf"
     stream.min_weight = [0.0]
     stream.robust_se_half_life = 50.0
+    stream.selection_half_life = 50.0
     stream.specification_half_life = 50.0
     stream.tails_half_life = 50.0
   kalman(coef_half_life=50.0, features=['x0'], half_life=50.0, targets=['y']):
@@ -1612,11 +1672,13 @@
     stream.breaks_half_life = 50.0
     stream.calibration_half_life = 200.0
     stream.conformal_p_window_rows = 500
+    stream.error_inflation_form = null
     stream.feature_health_half_life = 50.0
     stream.influence_half_life = 50.0
     stream.max_error_inflation = "inf"
     stream.min_weight = [2.0]
     stream.robust_se_half_life = 50.0
+    stream.selection_half_life = 50.0
     stream.specification_half_life = 50.0
     stream.tails_half_life = 50.0
   kmeans(features=['x0', 'x1'], half_life=50.0, n_clusters=2):
@@ -1636,11 +1698,13 @@
     stream.breaks_half_life = 50.0
     stream.calibration_half_life = 200.0
     stream.conformal_p_window_rows = 500
+    stream.error_inflation_form = null
     stream.feature_health_half_life = 50.0
     stream.influence_half_life = 50.0
     stream.max_error_inflation = "inf"
     stream.min_weight = [3.0]
     stream.robust_se_half_life = 50.0
+    stream.selection_half_life = 50.0
     stream.specification_half_life = 50.0
     stream.tails_half_life = 50.0
   krls(features=['x0'], half_life=50.0, targets=['y']):
@@ -1664,11 +1728,13 @@
     stream.breaks_half_life = 50.0
     stream.calibration_half_life = 200.0
     stream.conformal_p_window_rows = 500
+    stream.error_inflation_form = null
     stream.feature_health_half_life = 50.0
     stream.influence_half_life = 50.0
     stream.max_error_inflation = "inf"
     stream.min_weight = [0.0]
     stream.robust_se_half_life = 50.0
+    stream.selection_half_life = 50.0
     stream.specification_half_life = 50.0
     stream.tails_half_life = 50.0
   lasso(features=['x0'], half_life=50.0, penalties=[0.1, 0.0], targets=['y']):
@@ -1693,11 +1759,13 @@
     stream.breaks_half_life = 50.0
     stream.calibration_half_life = 200.0
     stream.conformal_p_window_rows = 500
+    stream.error_inflation_form = null
     stream.feature_health_half_life = 50.0
     stream.influence_half_life = 50.0
     stream.max_error_inflation = "inf"
     stream.min_weight = [2.0]
     stream.robust_se_half_life = 50.0
+    stream.selection_half_life = 50.0
     stream.specification_half_life = 50.0
     stream.tails_half_life = 50.0
   marginal(features=['x0'], half_life=50.0, targets=['y']):
@@ -1715,11 +1783,13 @@
     stream.breaks_half_life = 50.0
     stream.calibration_half_life = 200.0
     stream.conformal_p_window_rows = 500
+    stream.error_inflation_form = null
     stream.feature_health_half_life = 50.0
     stream.influence_half_life = 50.0
     stream.max_error_inflation = "inf"
     stream.min_weight = [3.0]
     stream.robust_se_half_life = 50.0
+    stream.selection_half_life = 50.0
     stream.shards = 1
     stream.specification_half_life = 50.0
     stream.tails_half_life = 50.0
@@ -1738,11 +1808,13 @@
     stream.breaks_half_life = 50.0
     stream.calibration_half_life = 200.0
     stream.conformal_p_window_rows = 500
+    stream.error_inflation_form = null
     stream.feature_health_half_life = 50.0
     stream.influence_half_life = 50.0
     stream.max_error_inflation = "inf"
     stream.min_weight = [3.0]
     stream.robust_se_half_life = 50.0
+    stream.selection_half_life = 50.0
     stream.specification_half_life = 50.0
     stream.tails_half_life = 50.0
   pa(features=['x0'], half_life=50.0, targets=['y']):
@@ -1759,11 +1831,13 @@
     stream.breaks_half_life = 50.0
     stream.calibration_half_life = 200.0
     stream.conformal_p_window_rows = 500
+    stream.error_inflation_form = null
     stream.feature_health_half_life = 50.0
     stream.influence_half_life = 50.0
     stream.max_error_inflation = "inf"
     stream.min_weight = [2.0]
     stream.robust_se_half_life = 50.0
+    stream.selection_half_life = 50.0
     stream.specification_half_life = 50.0
     stream.tails_half_life = 50.0
   pca(features=['x0', 'y'], half_life=50.0):
@@ -1777,11 +1851,13 @@
     stream.breaks_half_life = 50.0
     stream.calibration_half_life = 200.0
     stream.conformal_p_window_rows = 500
+    stream.error_inflation_form = null
     stream.feature_health_half_life = 50.0
     stream.influence_half_life = 50.0
     stream.max_error_inflation = "inf"
     stream.min_weight = [0.0]
     stream.robust_se_half_life = 50.0
+    stream.selection_half_life = 50.0
     stream.specification_half_life = 50.0
     stream.tails_half_life = 50.0
   power_variation(half_life=50.0, targets=['y'], terms={'rv': {'powers': [2]}, 'lrv': {'kernel': 'parzen', 'bandwidth': 3}}):
@@ -1796,11 +1872,13 @@
     stream.breaks_half_life = 50.0
     stream.calibration_half_life = 200.0
     stream.conformal_p_window_rows = 500
+    stream.error_inflation_form = null
     stream.feature_health_half_life = 50.0
     stream.influence_half_life = 50.0
     stream.max_error_inflation = "inf"
     stream.min_weight = [0.0]
     stream.robust_se_half_life = 50.0
+    stream.selection_half_life = 50.0
     stream.specification_half_life = 50.0
     stream.tails_half_life = 50.0
   quantile(features=['x0'], half_life=50.0, quantile=0.5, targets=['y']):
@@ -1827,11 +1905,13 @@
     stream.breaks_half_life = 50.0
     stream.calibration_half_life = 200.0
     stream.conformal_p_window_rows = 500
+    stream.error_inflation_form = null
     stream.feature_health_half_life = 50.0
     stream.influence_half_life = 50.0
     stream.max_error_inflation = "inf"
     stream.min_weight = [2.0]
     stream.robust_se_half_life = 50.0
+    stream.selection_half_life = 50.0
     stream.specification_half_life = 50.0
     stream.tails_half_life = 50.0
   random_cut_forest(features=['x0']):
@@ -1846,11 +1926,13 @@
     stream.breaks_half_life = "inf"
     stream.calibration_half_life = "inf"
     stream.conformal_p_window_rows = 1000
+    stream.error_inflation_form = null
     stream.feature_health_half_life = "inf"
     stream.influence_half_life = "inf"
     stream.max_error_inflation = "inf"
     stream.min_weight = [0.0]
     stream.robust_se_half_life = "inf"
+    stream.selection_half_life = "inf"
     stream.specification_half_life = "inf"
     stream.tails_half_life = "inf"
   rcov(block_rows=100, features=['x0', 'x1'], group='g', group_close='monotone'):
@@ -1871,11 +1953,13 @@
     stream.breaks_half_life = "inf"
     stream.calibration_half_life = "inf"
     stream.conformal_p_window_rows = 1000
+    stream.error_inflation_form = null
     stream.feature_health_half_life = "inf"
     stream.influence_half_life = "inf"
     stream.max_error_inflation = "inf"
     stream.min_weight = [0.0]
     stream.robust_se_half_life = "inf"
+    stream.selection_half_life = "inf"
     stream.specification_half_life = "inf"
     stream.tails_half_life = "inf"
   realized(half_life=50.0, targets=['y']):
@@ -1891,11 +1975,13 @@
     stream.breaks_half_life = 50.0
     stream.calibration_half_life = 200.0
     stream.conformal_p_window_rows = 500
+    stream.error_inflation_form = null
     stream.feature_health_half_life = 50.0
     stream.influence_half_life = 50.0
     stream.max_error_inflation = "inf"
     stream.min_weight = [0.0]
     stream.robust_se_half_life = 50.0
+    stream.selection_half_life = 50.0
     stream.specification_half_life = 50.0
     stream.tails_half_life = 50.0
   rls(features=['x0'], half_life=50.0, targets=['y']):
@@ -1909,11 +1995,13 @@
     stream.breaks_half_life = 50.0
     stream.calibration_half_life = 200.0
     stream.conformal_p_window_rows = 500
+    stream.error_inflation_form = null
     stream.feature_health_half_life = 50.0
     stream.influence_half_life = 50.0
     stream.max_error_inflation = "inf"
     stream.min_weight = [2.0]
     stream.robust_se_half_life = 50.0
+    stream.selection_half_life = 50.0
     stream.specification_half_life = 50.0
     stream.tails_half_life = 50.0
   sarima(features=['x0'], order=(1, 0, 0), targets=['y']):
@@ -1931,11 +2019,13 @@
     stream.breaks_half_life = "inf"
     stream.calibration_half_life = "inf"
     stream.conformal_p_window_rows = 1000
+    stream.error_inflation_form = null
     stream.feature_health_half_life = "inf"
     stream.influence_half_life = "inf"
     stream.max_error_inflation = "inf"
     stream.min_weight = [0.0]
     stream.robust_se_half_life = "inf"
+    stream.selection_half_life = "inf"
     stream.specification_half_life = "inf"
     stream.tails_half_life = "inf"
   seqtest(targets=['y']):
@@ -1944,11 +2034,13 @@
     stream.breaks_half_life = "inf"
     stream.calibration_half_life = "inf"
     stream.conformal_p_window_rows = 1000
+    stream.error_inflation_form = null
     stream.feature_health_half_life = "inf"
     stream.influence_half_life = "inf"
     stream.max_error_inflation = "inf"
     stream.min_weight = [0.0]
     stream.robust_se_half_life = "inf"
+    stream.selection_half_life = "inf"
     stream.specification_half_life = "inf"
     stream.tails_half_life = "inf"
   sgd(features=['x0'], half_life=50.0, targets=['y']):
@@ -1974,11 +2066,13 @@
     stream.breaks_half_life = 50.0
     stream.calibration_half_life = 200.0
     stream.conformal_p_window_rows = 500
+    stream.error_inflation_form = null
     stream.feature_health_half_life = 50.0
     stream.influence_half_life = 50.0
     stream.max_error_inflation = "inf"
     stream.min_weight = [2.0]
     stream.robust_se_half_life = 50.0
+    stream.selection_half_life = 50.0
     stream.specification_half_life = 50.0
     stream.tails_half_life = 50.0
   spectral(half_life=50.0, periods=[8.0, 3.0], targets=['y']):
@@ -1994,11 +2088,13 @@
     stream.breaks_half_life = 50.0
     stream.calibration_half_life = 200.0
     stream.conformal_p_window_rows = 500
+    stream.error_inflation_form = null
     stream.feature_health_half_life = 50.0
     stream.influence_half_life = 50.0
     stream.max_error_inflation = "inf"
     stream.min_weight = [0.0]
     stream.robust_se_half_life = 50.0
+    stream.selection_half_life = 50.0
     stream.specification_half_life = 50.0
     stream.tails_half_life = 50.0
   tdigest(quantiles=[0.05, 0.25, 0.95], targets=['y']):
@@ -2009,11 +2105,13 @@
     stream.breaks_half_life = "inf"
     stream.calibration_half_life = "inf"
     stream.conformal_p_window_rows = 1000
+    stream.error_inflation_form = null
     stream.feature_health_half_life = "inf"
     stream.influence_half_life = "inf"
     stream.max_error_inflation = "inf"
     stream.min_weight = [0.0]
     stream.robust_se_half_life = "inf"
+    stream.selection_half_life = "inf"
     stream.specification_half_life = "inf"
     stream.tails_half_life = "inf"
   vector_ar(features=['x0'], half_life=50.0, lags=1, targets=['y']):
@@ -2037,11 +2135,13 @@
     stream.breaks_half_life = 50.0
     stream.calibration_half_life = 200.0
     stream.conformal_p_window_rows = 500
+    stream.error_inflation_form = "bound"
     stream.feature_health_half_life = 50.0
     stream.influence_half_life = 50.0
     stream.max_error_inflation = 1.41421356237
     stream.min_weight = [0.0]
     stream.robust_se_half_life = 50.0
+    stream.selection_half_life = 50.0
     stream.specification_half_life = 50.0
     stream.tails_half_life = 50.0
   ewridge(features=['x0'], lam=0.99, targets=['y']), the lines that differ from ewridge's:
@@ -2054,10 +2154,10 @@
     stream.feature_health_half_life.lam = 0.99
     stream.influence_half_life.lam = 0.99
     stream.robust_se_half_life.lam = 0.99
+    stream.selection_half_life = 68.9675639365
     stream.specification_half_life.lam = 0.99
     stream.tails_half_life.lam = 0.99
   ewridge(features=['x0'], half_life=50.0, targets=['y'], window_size=100.0), the lines that differ from ewridge's:
-    model.min_weight = 0.0
     model.window = 100.0
     stream.breaks_half_life = 29.9991458336
     stream.calibration_half_life = 119.996583335
@@ -2113,6 +2213,7 @@
     stream.feature_health_half_life = 17.3263687769
     stream.influence_half_life = 17.3263687769
     stream.robust_se_half_life = 17.3263687769
+    stream.selection_half_life = "inf"
     stream.specification_half_life = 17.3263687769
     stream.tails_half_life = 17.3263687769
   expectile(closed='both', expectile=0.8, features=['x0'], half_life=inf, targets=['y'], window_size=30.0), the lines that differ from expectile's:
@@ -2125,6 +2226,7 @@
     stream.feature_health_half_life = 10.3933557491
     stream.influence_half_life = 10.3933557491
     stream.robust_se_half_life = 10.3933557491
+    stream.selection_half_life = "inf"
     stream.specification_half_life = 10.3933557491
     stream.tails_half_life = 10.3933557491
   hawkes(half_life=inf, kernel_decays=[1.0, 5.0], targets=['y'], window_events=20), the lines that differ from hawkes's:
@@ -2136,6 +2238,7 @@
     stream.feature_health_half_life = "inf"
     stream.influence_half_life = "inf"
     stream.robust_se_half_life = "inf"
+    stream.selection_half_life = "inf"
     stream.specification_half_life = "inf"
     stream.tails_half_life = "inf"
   isotonic(features=['x0'], half_life=50.0, out_of_bounds='clip', targets=['y'], window_rows=50), the lines that differ from isotonic's:
@@ -2175,6 +2278,7 @@
     stream.feature_health_half_life = 13.8600550164
     stream.influence_half_life = 13.8600550164
     stream.robust_se_half_life = 13.8600550164
+    stream.selection_half_life = "inf"
     stream.specification_half_life = 13.8600550164
     stream.tails_half_life = 13.8600550164
   krls(closed='both', features=['x0'], half_life=inf, targets=['y'], window_size=30.0), the lines that differ from krls's:
@@ -2187,6 +2291,7 @@
     stream.feature_health_half_life = 10.3933557491
     stream.influence_half_life = 10.3933557491
     stream.robust_se_half_life = 10.3933557491
+    stream.selection_half_life = "inf"
     stream.specification_half_life = 10.3933557491
     stream.tails_half_life = 10.3933557491
   dependence(features=['x0'], measures=['mi', 'mi_mm', 'spearman', 'kendall', 'xi'], rank_every_rows=5, targets=['y'], window_rows=50), the lines that differ from dependence's:
@@ -2203,6 +2308,7 @@
     stream.feature_health_half_life = "inf"
     stream.influence_half_life = "inf"
     stream.robust_se_half_life = "inf"
+    stream.selection_half_life = "inf"
     stream.specification_half_life = "inf"
     stream.tails_half_life = "inf"
   dependence(closed='both', features=['x0'], measures=['mi', 'spearman', 'xi'], rank_every=5.0, targets=['y'], window_size=30.0), the lines that differ from dependence's:
@@ -2220,6 +2326,7 @@
     stream.feature_health_half_life = "inf"
     stream.influence_half_life = "inf"
     stream.robust_se_half_life = "inf"
+    stream.selection_half_life = "inf"
     stream.specification_half_life = "inf"
     stream.tails_half_life = "inf"
   hawkes(closed='both', half_life=inf, kernel_decays=[1.0, 5.0], targets=['y'], window_size=30.0), the lines that differ from hawkes's:
@@ -2232,6 +2339,7 @@
     stream.feature_health_half_life = "inf"
     stream.influence_half_life = "inf"
     stream.robust_se_half_life = "inf"
+    stream.selection_half_life = "inf"
     stream.specification_half_life = "inf"
     stream.tails_half_life = "inf"
   hawkes(half_life=50.0, kernel_half_lives=[0.5, 4.0], targets=['y']), the lines that differ from hawkes's:
@@ -2267,6 +2375,7 @@
     stream.feature_health_half_life = "inf"
     stream.influence_half_life = "inf"
     stream.robust_se_half_life = "inf"
+    stream.selection_half_life = "inf"
     stream.specification_half_life = "inf"
     stream.tails_half_life = "inf"
   realized(closed='both', half_life=inf, targets=['y'], window_size=30.0), the lines that differ from realized's:
@@ -2279,6 +2388,7 @@
     stream.feature_health_half_life = "inf"
     stream.influence_half_life = "inf"
     stream.robust_se_half_life = "inf"
+    stream.selection_half_life = "inf"
     stream.specification_half_life = "inf"
     stream.tails_half_life = "inf"
   ewm_moments(emit_se=True, features=['x0'], half_life=50.0, terms={'var': {'x0': 2}}, window_rows=50), the lines that differ from ewm_moments's:
@@ -4251,6 +4361,8 @@
   spec.conformal_rate: auto
   spec.emit_metrics: coverage, hit_rate, ic, log_loss, mae, pinball, r2, width, winkler
   spec.drift_action: flag, reset
+  spec.error_inflation_form: bound, in_sample
+  spec.selection_half_life: own
   spec.drift_kind: adwin, cusum, ddm, eddm, kswin, page_hinkley
   spec.group_close: monotone, session
   spec.held_overflow: drop_oldest, refuse
@@ -4441,6 +4553,7 @@
     emit_target_weight
     emit_white
     emit_zscore
+    error_inflation_form
     feature_health_half_life
     feature_ks_recent_rows
     feature_ks_recent_span
@@ -4476,6 +4589,7 @@
     robust_se_lags
     robust_se_span
     robust_se_types
+    selection_half_life
     session
     session_gap
     specification_half_life

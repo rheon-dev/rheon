@@ -155,7 +155,9 @@ def test_ewridge_matches_statsmodels_glm_constrained_and_rls_parity(fit_intercep
 
     # Exact parity between rls and ewridge(ridge_scale="sum") under decay & weights.
     # Use matching warm-up gates (`min_weight=0.0`, no error-inflation gate) so both
-    # models fold the exact same residuals into `sigma` from the same first row.
+    # models fold the exact same residuals into `sigma` from the same first row,
+    # and `ewridge`'s in-sample form, which folds them raw and solves first at a
+    # weight, as `rls`, which keeps no such form, does.
     rng = np.random.default_rng(77)
     df_w = df.with_columns(pl.Series("w", rng.uniform(0.5, 2.0, size=df.height)))
     s_ew = rp.spec.ewridge(
@@ -169,6 +171,7 @@ def test_ewridge_matches_statsmodels_glm_constrained_and_rls_parity(fit_intercep
         weight="w",
         min_weight=0.0,
         max_error_inflation=float("inf"),
+        error_inflation_form="in_sample",
         constraints=(r_mat, rhs),
         solve_every=0.0,
         max_rows_between_solves=1,

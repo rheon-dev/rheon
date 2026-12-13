@@ -362,8 +362,12 @@ def warmed_streams(
 #: fourth row's feature was 45 after three of 0 and 1 read ``eta`` -30.3
 #: once the second-order term scored its first rows). Their streams
 #: are warmed until the first prediction, and some rows past it, rather than
-#: for a fixed count (`_warmed_until_scored`).
-WARMED_UNTIL_SCORED = frozenset({"sarima", "glm"})
+#: for a fixed count (`_warmed_until_scored`). So are ``ewridge``, ``ar``
+#: and ``vector_ar``, whose first solve waits until Kish's size of the rows
+#: learned reaches a row per coefficient: under decay, ``k`` rows read a hair
+#: under ``k``, so the fourth warm row of three coefficients is not yet
+#: fitted.
+WARMED_UNTIL_SCORED = frozenset({"sarima", "glm", "ewridge", "ar", "vector_ar"})
 #: The rows past a warm-up's first prediction it keeps, so the drawn rows
 #: after it follow a start already stepping.
 PAST_THE_FIRST = 5

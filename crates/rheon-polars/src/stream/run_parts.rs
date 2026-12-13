@@ -21,6 +21,9 @@ pub(super) fn build_instances<'a>(
     n_rows: usize,
     rows_before: u64,
 ) -> Instances<'a> {
+    // A stream restored from a file written before the score ranks its
+    // slots on `sigma`, as it did ([`Persisted::selection`]).
+    out.score_ranked = !diag.selection.is_empty() && diag.selection_decay.is_some();
     let n = decays.len();
     if n == 1 {
         let mut models = models;
@@ -96,6 +99,11 @@ pub(super) fn build_instances<'a>(
                 ungated_spread: diag.ungated_spread,
                 weighted_autocorr: diag.weighted_autocorr,
                 ungated_drift: diag.ungated_drift,
+                bound_warmup: diag.bound_warmup,
+                selection: diag.selection.first_mut(),
+                selection_decay: diag.selection_decay,
+                o_sel_score: out.sel_score.as_mut_slice(),
+                o_sel_rows: out.sel_rows.as_mut_slice(),
                 pending_clock: diag.pending_clock.first_mut(),
                 group_hash: diag.group_hash,
             });
@@ -123,6 +131,8 @@ pub(super) fn build_instances<'a>(
     let mut o_resid = out.resid.chunks_mut(block.max(1));
     let mut o_sigma = out.sigma.chunks_mut(block.max(1));
     let mut o_resid_z = out.zscore.chunks_mut(block.max(1));
+    let mut o_sel_score = out.sel_score.chunks_mut(block.max(1));
+    let mut o_sel_rows = out.sel_rows.chunks_mut(block.max(1));
     let mut o_autocorr = out.autocorr.chunks_mut(block.max(1));
     let mut o_metrics = out.metrics.chunks_mut((3 * block).max(1));
     let mut o_scores = out.scores.chunks_mut((out.n_scores * block).max(1));
@@ -193,6 +203,7 @@ pub(super) fn build_instances<'a>(
     let mut restarted = diag.restarted.iter_mut();
     let mut pending_clock = diag.pending_clock.iter_mut();
     let mut notified = diag.notified.iter_mut();
+    let mut selection = diag.selection.iter_mut();
 
     // Pulled in lockstep: each iterator yields disjoint `&mut`s, so every
     // Instance owns its own piece of everything.
@@ -269,6 +280,11 @@ pub(super) fn build_instances<'a>(
             ungated_spread: diag.ungated_spread,
             weighted_autocorr: diag.weighted_autocorr,
             ungated_drift: diag.ungated_drift,
+            bound_warmup: diag.bound_warmup,
+            selection: selection.next(),
+            selection_decay: diag.selection_decay,
+            o_sel_score: o_sel_score.next().unwrap_or_default(),
+            o_sel_rows: o_sel_rows.next().unwrap_or_default(),
             // None without an embargo, which keeps no held rows' clock.
             pending_clock: pending_clock.next(),
             group_hash: diag.group_hash,

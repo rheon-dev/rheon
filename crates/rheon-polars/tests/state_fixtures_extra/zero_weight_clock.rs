@@ -35,8 +35,11 @@ use super::*;
 pub(super) const ZERO_WEIGHT_CLOCK: &[(&str, f64, usize)] = &[
     // 3.77e-2, `int_clock`'s `pred_y`; `dated` 2.28e-3.
     ("bank", 0.04, 0),
-    // 1.67e-1, and 2 other cells (was 1.67e-1 and none).
-    ("bank_gated", 0.17, 2),
+    // 1.67e-1, and 2 other cells (was 1.67e-1 and none). Review STR-03
+    // (schema 74): 14 other cells, the grid's selection and average read
+    // among the slots that predict, where the slot `min_weight` withholds
+    // had won and they were null (macOS arm64, 2026-12-12, `v64/` to `v70/`).
+    ("bank_gated", 0.17, 14),
     // 4.11e-2 for `v67/` and `v68/` (was 2.86e-3), 1.64e-1 for `v69/` and
     // `v70/`. Review 584, P4a-11, a late label's row dated by its arrival
     // (rule 5's forty-second exception; macOS arm64, 2026-12-01): 1.21e-1

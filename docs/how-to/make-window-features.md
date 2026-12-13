@@ -51,7 +51,7 @@ print(f"rows {fitted.height}, of which predicted {fitted['by_trend'].struct.fiel
 
 ```text
 ['ts', 'symbol', 'mid', 'side', 'quantity', 'price', 'trend_5s', 'trend_30s', 'edge', 'by_trend']
-rows 3000, of which predicted 2984
+rows 3000, of which predicted 2949
 ```
 
 ## Make a weighted mean, such as a VWAP

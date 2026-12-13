@@ -34,6 +34,75 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Changed
 
+- **The noise gate of `ewridge`, `ar`, `vector_ar` and `hawkes` reads a
+  row the fit has not seen, their first solve waits on Kish's size, and
+  their `sigma` folds each residual over its row's deflator** (review
+  1211: EWR-01, RUN-01, EWR-04, RUN-02, RUN-03's reason). The gate read
+  `sqrt(1 + edf / n_kish)`, the mean leverage of the rows already fitted,
+  where the variance of a fresh row's error over the noise is `1 + p /
+  (n - p - 1)` at equal weights and Gaussian features (the mean of an
+  inverse Wishart matrix), and equal weights are the worst case at a given
+  Kish size; at the defaults with 10 features the first rows served read
+  7.5, 3.4, 1.9 and 1.4 times the noise, and under `half_life=inf` with
+  any ridge the first served row was an exactly determined fit, 25 to 123
+  times. It now reads `sqrt(1 + edf / (n_kish - edf - 1))`, infinite
+  where the denominator is not positive, and serves its first row near
+  `sqrt(2)`. The first solve compared a sum of weights with a count of
+  unknowns, so weights of `1e-3` never solved and weights of 100 solved on
+  the first row: it now waits for Kish's size to reach a row per
+  coefficient, and a given `min_weight` stays a weight; a cadence
+  (`solve_every`, `max_rows_between_solves`) runs no solve below that
+  floor either. Under a `prior_weight` the gate reads `sqrt(1 + edf /
+  n_kish)` and `sigma` folds raw: the fit is read given its prior, whose
+  rows `p / (n - p - 1)` does not count. `sigma` was the
+  EW mean of raw residuals, which carry a young fit's estimation error, and
+  read high for hundreds of rows whatever the gates said: it now folds
+  each squared residual over `eps^2 = 1 + p / (n_kish - p - 1)`, read
+  before the row (none where `eps` is infinite), and reports `eps *
+  sqrt(S)`, so `zscore`, `se_coef`, the drift scale and the conformal
+  band read the row's scale; where `eps` is steady it cancels, and a
+  settled stream reads as before. The robust meat is not deflated (the
+  mean form bounds the inflation under decay, so deflating would read the
+  standard errors low). The ReadinessWarning of a gate never met names
+  Kish's ceiling at the decay and the size the gate needs. Held to:
+  scipy's inverse Wishart mean for the statistic, statsmodels `WLS` for
+  `sigma`'s residuals, a Monte-Carlo of each served row's error against
+  `sqrt(2)` times the noise, and `sigma` and `zscore` on scale from the
+  first fit (`tests/test_second_opinion_warmup_gate.py`); the first solve
+  at Kish's size at weights from `1e-3` to 100
+  (`crates/rheon-core/src/ewridge/warmup_tests.rs`).
+  `error_inflation_form="in_sample"` keeps the old form. A state saved
+  before goes on under the old form, to the bit (a flag in the state, as
+  the spread's gating was kept), and a group that first appears after its
+  load takes the new one. Its cost: see *Performance*. Moves: `ewridge.*`, `ar.*`,
+  `vector_ar.*`, `hawkes.*`.
+- **A grid's `emit_selected` and `emit_averaged` rank every slot on one
+  memory, and read among the slots that predict** (review 1211: STR-01,
+  STR-02, STR-03, STR-04). Each slot's error was its `sigma²` at its own
+  half-life, so across a half-life grid the shortest was ranked on the
+  fewest rows and won by noise: on a stationary stream 41% of rows were
+  served from it. Each slot now keeps a score, the EW mean of its raw
+  squared out-of-sample errors at one memory for the spec,
+  `selection_half_life`, by default the geometric mean of the grid's
+  finite half-lives (the center of the grid on the log scale; a ridge or
+  feature-set grid's is the model's half-life), so the noise two slots
+  share on a row cancels from their difference. `average_eta` defaults to
+  `R / 2`, half the rows the least counted slot has scored, the posterior
+  weight's own `eta` under forgetting, where it was 1 (worse than hard
+  selection, 233 against 194 in the review's excess error). On 10 seeds of
+  40,000 rows, half-lives 25 to 6,400: excess squared error over the best
+  fixed slot `153e-4` to `2.8e-4` on steady drift, and `+259e-4` to
+  `-93e-4` where the best half-life alternates. A slot a gate withheld
+  could hold the least error, and the selection was then null (2,768 of
+  4,890 rows under `min_weight=100`): both now read among the slots that
+  predict. `selection_half_life="own"` keeps the old ranking, `eta` 1
+  unless given. Held to the definition, computed from the bank's own
+  columns (`crates/rheon-polars/tests/grid_score.rs`) and in numpy
+  (`tests/test_grid_selection_memory.py`). A state saved before keeps the
+  old ranking (no selection state in it); the read among predicting slots
+  applies to it from the load (rule 5's sixty-fifth exception).
+  Its cost: see *Performance*. Moves: `*.selected_*`, `*.pred_*__selected`,
+  `*.pred_*__averaged`.
 - **A tree ensemble leans between its members' pooled shares and pooled
   naive Bayes, fitted on the stream** (PLAN 608, follow-up of
   2026-12-12; `rheon-core`'s `OnlineBaggingClassifier` and
@@ -2949,6 +3018,25 @@ functions or window operators, outside the `Moves:` grammar.
   refit).
 
 ### Performance
+
+- **The bound noise gate and the deflated `sigma` cost `ewridge` about 10
+  ns a row** (review 1211, EWR-01): each row reads each target's Kish
+  size and its deflator `sqrt(1 + p / (n - p - 1))` before it is learned,
+  and folds the residual over it; a target with no fit asks whether the
+  row brings its first solve. On arm64 (A-B-B-A medians of 12 fresh
+  setups, `rheon-bench`'s blocks, 1-minute load 13 to 24, 2026-12-12; ns
+  a row, the merge base against the branch): `ewridge_k5` 80.5 -> 91.6
+  (+14%), `ewridge_k20` 205 -> 217 (+6%), `ewridge_k200` 12,890 -> 12,975
+  (+0.7%), `ewridge_gram_t10` (ten targets) 553 -> 600 (+8%),
+  `bank_ewridge_k5` 223 -> 250 (+6 to +12%, the noisiest). A saved
+  state grows by about 45 bytes a model. Not timed on x86-64.
+
+- **A grid's one scoring memory adds a score a slot**: each slot keeps the
+  EW mean of its squared errors at `selection_half_life`, two numbers and
+  their decay a row. A five-feature three-half-life grid with both
+  combiners timed 660 -> 772 ns a row on arm64 in the run above, and 530
+  -> 450 in another (A-B-B-A, medians of 12, load 13 to 24): within the
+  noise of a bank row at that load. Not timed on x86-64.
 
 - **The tree ensembles' calibration costs 0.18 to 0.24 us a row** on arm64
   (10 E1 streams of 2,000 rows a wrapper, ten trees, two classes, A-B-B-A

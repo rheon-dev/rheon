@@ -1750,3 +1750,30 @@ load. `crates/rheon-core/tests/state_fixtures_parts/kish.rs` (`KISH_73`,
 `tier_a`) and `crates/rheon-polars/tests/state_fixtures_extra/w2_seeded.rs`
 (`kept_73`, `tier_a_73`, `WITHIN_73`) hold it, called from
 `every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes`.
+
+A sixty-fifth, the user's (granted 2026-12-12 for the review's adoption
+fixes; review 1211, STR-03, branch `rv-ewridge-warmup`): a grid's
+`emit_selected` and `emit_averaged` read among the slots that predict on
+the row. A slot a gate withheld (`min_weight`, the noise gate) could hold
+the least error, and the selection then was null, and the average left it
+out only by its missing prediction; under `min_weight=100` the review read
+`pred_y__selected` null on 2,768 of 4,890 rows while other slots
+predicted. The fix is in the read, not the state: no byte of a saved
+state changes, and a state saved before it reads the same scores (each
+slot's `sigma²` at its own half-life, `eta` 1: `selection_half_life`'s
+`"own"`, kept by the absent selection state) and takes the argmin among
+the predicting slots from the load. There is no old form worth keeping
+for old states: a null selection beside a predicting grid is the defect.
+What moves after the load, with no bound: `selected_<t>`,
+`pred_<t>__selected` and `pred_<t>__averaged`, on rows where a slot with no
+prediction had the least score, where they were null or another slot's;
+everywhere else they continue to the bit. The relaxation: the frozen
+fixtures' check takes those three prefixes from the current fixture's
+frame (`MOVED_SINCE` in `crates/rheon-polars/tests/state_fixtures.rs`),
+and `zero_weight_clock`'s `bank_gated` allows 14 other cells, not 2, past
+its bound (`v64/` to `v70/`, macOS arm64, 2026-12-12). What continues:
+every state byte and every other output. What restarts: nothing. Bytes:
+each kept set loads, re-saves bytes that load back the same, and is held
+to the current fixture's bytes where it converted exactly before (tier
+(a)); the selection's flag is absent in a kept state, so it re-saves no
+selection state, as a fresh one does only under the new rule.

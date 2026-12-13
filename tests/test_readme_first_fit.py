@@ -29,7 +29,7 @@ A = pl.col("stock_id") == "A"
 #: A table's header names the columns it shows of the frame.
 SHOWN = [
     ("the input's first rows", lambda ns: ns["prices"].head(6)),
-    ("stock A's first rows of the fit over every row", lambda ns: ns["flat"].filter(A).head(5)),
+    ("stock A's first rows of the fit over every row", lambda ns: ns["flat"].filter(A).head(8)),
     ("the betas in the saved state", lambda ns: ns["saved"]),
     ("stock A's first rows served from the state", lambda ns: ns["served"].filter(A).head(3)),
     (
@@ -115,11 +115,11 @@ def test_the_first_fits_prose_holds(ran):
     n = ns["prices"].height
     true_a = np.linspace(0.2, 0.8, n)  # the block's beta on signal_a, row by row
 
-    # "A stock's first three rows have too little behind them, so `pred_ret` is
-    # null and `withheld_reason` says why."
+    # "On each stock's first seven rows, rheon leaves `pred_ret` null and
+    # records `above_max_error_inflation` in `withheld_reason`."
     for _, rows in ns["flat"].group_by("stock_id", maintain_order=True):
-        assert rows["pred_ret"].head(4).is_null().to_list() == [True, True, True, False]
-        assert rows["withheld_reason"].head(3).null_count() == 0
+        assert rows["pred_ret"].head(8).is_null().to_list() == [True] * 7 + [False]
+        assert (rows["withheld_reason"].head(7) == "above_max_error_inflation").all()
 
     # "The state saved at 15:30 holds each stock's fit, near the average of the
     # true betas until then."

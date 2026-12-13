@@ -576,8 +576,12 @@ fn the_served_predictions_are_the_doubled_streams_scored_copies() {
         }
         let got = preds(&native);
         let served = got.iter().filter(|&&b| b != u64::MAX).count();
+        // At a half-life of one unit the rows learned by their label times
+        // reach Kish's size of a row per coefficient (3) first at row 92,
+        // where their weight reached 3 within a few rows (review 1211,
+        // EWR-04: a weight is no count of rows); 350 rows are served.
         assert!(
-            served > 400,
+            served > 300,
             "half_life {half_life}: {served} rows served a prediction"
         );
         // A row of weight 0 is scored as `predict` scores it, from the
@@ -1145,16 +1149,16 @@ fn the_interval_is_the_multiplier_fold_of_the_served_residuals() {
                 .map(|v| v.unwrap_or(f64::NAN))
                 .collect()
         };
-        // Saved and loaded at row 60, where under "auto" the start still
+        // Saved and loaded at row 100, where under "auto" the start still
         // waits (its count is in the file), and at row 700: the same.
-        for at in [60usize, 700] {
+        for at in [100usize, 700] {
             let mut bank = Bank::new(vec![spec.clone()]).unwrap();
             let mut first = feed(&mut bank, &df.slice(0, at), 0);
             let bytes = bank.save_bytes().unwrap();
             let waits = bytes.windows(8).any(|b| b == b"released");
             assert_eq!(
                 waits,
-                auto && at == 60,
+                auto && at == 100,
                 "{rate_text}: the count saved at row {at}"
             );
             let mut bank = Bank::load_bytes(&bytes, Some(std::slice::from_ref(&spec))).unwrap();

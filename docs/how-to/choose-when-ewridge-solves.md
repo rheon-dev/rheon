@@ -84,10 +84,10 @@ for label, spec in schedules.items():
 
 ```text
 the slope on x0 jumps from 1 to 3 at row 10,000; the noise's variance is 0.25
-max_rows_between_solves=1: 19997 solves; gap from every row's fit 0.00000; error over the 200 rows after the jump 2.52
-the default, by weight: 4195 solves; gap from every row's fit 0.00003; error over the 200 rows after the jump 2.54
-solve_every=100: 287 solves; gap from every row's fit 0.00185; error over the 200 rows after the jump 3.23
-solve_every=inf, a row cap of 2,000: 10 solves; gap from every row's fit 0.53283; error over the 200 rows after the jump 3.88
+max_rows_between_solves=1: 19996 solves; gap from every row's fit 0.00000; error over the 200 rows after the jump 2.52
+the default, by weight: 4194 solves; gap from every row's fit 0.00003; error over the 200 rows after the jump 2.54
+solve_every=100: 286 solves; gap from every row's fit 0.00185; error over the 200 rows after the jump 3.23
+solve_every=inf, a row cap of 2,000: 10 solves; gap from every row's fit 0.53284; error over the 200 rows after the jump 3.88
 ```
 
 The default weight schedule cuts solves by nearly 80% while keeping predictions within `0.00003` mean squared difference of solving every row. Solving every 100 rows (half a half-life) visibly lags the jump, and a 2,000-row cap leaves the fit frozen across ten half-lives.

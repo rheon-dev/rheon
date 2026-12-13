@@ -143,9 +143,11 @@ def test_the_fit_is_the_contrasts_minimiser(half_life):
 def test_each_intensity_is_read_before_the_rows_events():
     """A row's intensity is the fit on the rows before it, observed to the
     row's clock, times their excitation at that clock, at or above 0 (a
-    rate): the row's own events are in neither."""
+    rate): the row's own events are in neither. The noise gate off: it
+    holds a node until Kish's size of its events passes ``2p + 1``, 11 here,
+    and this test reads the fit."""
     df = _stream(200, 2, 2).drop("g")
-    out = rp.ModelBank([_spec(weight="w")]).fit_predict(df).unnest("h")
+    out = rp.ModelBank([_spec(weight="w", max_error_inflation=INF)]).fit_predict(df).unnest("h")
     t, marks = df["t"].to_numpy(), _marks(df, 2)
     gamma, betas = math.log(2.0) / 30.0, [1.0, 4.0]
     for row in range(50, 200, 29):
@@ -346,16 +348,21 @@ def test_two_nodes_on_the_same_rows_report_nothing():
     df = pl.DataFrame({"t": t, "n0": np.ones(n), "n1": np.ones(n)})
     out = rp.ModelBank([_spec()]).fit_predict(df).unnest("h")
     assert out["intensity_n0"].is_null().all()
-    # Held by the noise gate while a node's events are no more than its five
-    # parameters, and then by the fit, which they do not identify.
+    # Held by the noise gate while Kish's size of a node's events is no more
+    # than `2p + 1`, 11 for its five parameters (twelve rows with no decay,
+    # thirteen under this half-life of 30, whose count it reads as `Σ w`),
+    # and then by the fit, which they do not identify.
     reasons = out["withheld_reason"].to_list()
-    assert set(reasons[:8]) <= {"above_max_error_inflation", "not_identified"}
-    assert all(r == "not_identified" for r in reasons[8:]), reasons[:12]
+    assert reasons[:13] == ["above_max_error_inflation"] * 13, reasons[:14]
+    assert all(r == "not_identified" for r in reasons[13:]), reasons[:16]
     apart = df.with_columns(pl.Series("n1", (np.arange(n) % 2).astype(float)))
     out = rp.ModelBank([_spec()]).fit_predict(apart).unnest("h")
     assert out["intensity_n0"].drop_nulls().len() > 250
-    # Past the noise gate's first rows, nothing is withheld.
-    late = out.slice(20)
+    # Past the noise gate's first rows, nothing is withheld: `n1`, on every
+    # other row, passes `2p + 1` events after 24 rows with no decay, and
+    # under it after 32, as the gate reads the decayed count `Σ w`, at most
+    # Kish's size.
+    late = out.slice(32)
     assert late.filter(pl.col("intensity_n0").is_not_null())["withheld_reason"].is_null().all()
 
 
@@ -728,10 +735,10 @@ def test_a_temporal_clock_takes_durations(quarter):
 
 def test_the_noise_gate_holds_a_node_until_its_events_outnumber_its_parameters():
     """PLAN 584 M16-8: a node's intensity is withheld while ``sqrt(1 + p /
-    n)`` is at or above ``max_error_inflation`` (``sqrt(2)`` by default):
-    ``p = 1 + D U`` its parameters, ``n = (Σ m)² / Σ m²`` its events' count
-    (no decay: Kish's size at their marks), so at unit marks until its
-    events are more than its parameters, the reason
+    (n - p - 1))`` is at or above ``max_error_inflation`` (``sqrt(2)`` by
+    default), or ``n <= p + 1``: ``p = 1 + D U`` its parameters, ``n = (Σ
+    m)² / Σ m²`` its events' count (no decay: Kish's size at their marks),
+    so at unit marks until its events are more than ``2p + 1``, the reason
     ``above_max_error_inflation``. ``max_error_inflation=inf`` reads from
     the system's first solve, as before."""
     rng = np.random.default_rng(16)
@@ -751,7 +758,7 @@ def test_the_noise_gate_holds_a_node_until_its_events_outnumber_its_parameters()
         got, free = gated["intensity_n0"][row], off["intensity_n0"][row]
         if free is None:
             assert got is None, row
-        elif before[row] <= 2:
+        elif before[row] <= 2 * 2 + 1:
             assert got is None, (row, before[row])
             assert gated["withheld_reason"][row] == "above_max_error_inflation", row
         else:

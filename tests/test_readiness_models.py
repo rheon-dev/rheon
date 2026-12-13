@@ -500,7 +500,13 @@ class TestSeCoef:
         before its first solve, which waits for ``min_weight``. At
         ``min_weight=3`` the two spreads part from those rows on (``sigma``
         0.41 to 0.94 apart, ``se_coef`` 5% to 21%), by that rule, not by the
-        fit."""
+        fit.
+
+        ``ewridge`` reads ``error_inflation_form="in_sample"``, the form
+        ``rls`` reads: under ``"bound"`` its first solve waits for Kish's
+        size of a row per coefficient whatever ``min_weight`` says, and its
+        spread folds each residual over the row's deflator, neither of which
+        ``rls`` does."""
         df = frame(400)
         common: dict[str, Any] = dict(
             targets=["y"],
@@ -522,6 +528,7 @@ class TestSeCoef:
                         ridge_scale="sum",
                         max_rows_between_solves=1,
                         max_error_inflation=math.inf,
+                        error_inflation_form="in_sample",
                         **common,
                     )
                 ]

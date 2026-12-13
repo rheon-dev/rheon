@@ -354,6 +354,9 @@ pub(super) fn unsolved_notice(spec: &Spec, decay: Decay, at: &Unmet) -> String {
         Decay::Lam(_) => "lam",
         Decay::Halflife(_) => "half_life",
     };
+    if let Some(p) = at.bound {
+        return unsolved_bound_notice(spec, decay, at, p, &unmet);
+    }
     if at.row_weight <= 0.0 {
         return format!(
             "{unmet}. {until}, but this warning comes on a row of weight 0, which adds nothing to \
@@ -376,6 +379,63 @@ pub(super) fn unsolved_notice(spec: &Spec, decay: Decay, at: &Unmet) -> String {
     format!(
         "{unmet}. At the {rate} seen so far, weight_sum tops out near {figure}, below {needs}, so \
          {withheld} unless {faster}. Increase {decay_name}{to}, as {READY_LINK} explains."
+    )
+}
+
+/// [`unsolved_notice`] under the bound statistic, where what the gate
+/// waits on is Kish's size, the rows' effective number `(Σw)²/Σw²`, and
+/// not a weight: it opens past `p + 1 + p/(max² − 1)` for `p` coefficients
+/// (`unmet::kish_needed`), which no scale of the weights moves. Its forms
+/// are [`unsolved_notice`]'s, the ceiling Kish's on a regular stream
+/// ([`Unmet::kish_ceiling`]), rounded down, and the size needed rounded up.
+fn unsolved_bound_notice(spec: &Spec, decay: Decay, at: &Unmet, p: f64, unmet: &str) -> String {
+    use crate::figures::{Round, three_figures};
+    let needs = three_figures(super::unmet::kish_needed(p, at.max), Round::Up);
+    let until = format!(
+        "Predictions stay withheld until the rows' effective number (Kish's size) passes \
+         {needs} for the model's {p} coefficients"
+    );
+    let decay_name = match decay {
+        Decay::Lam(_) => "lam",
+        Decay::Halflife(_) => "half_life",
+    };
+    if at.row_weight <= 0.0 {
+        return format!(
+            "{unmet}. {until}, but this warning comes on a row of weight 0, which adds nothing, so \
+             it cannot say where that number tops out. Check that rows reach the model with a \
+             positive weight, or increase {decay_name}, as {READY_LINK} explains."
+        );
+    }
+    let Some(ceiling) = at.kish_ceiling().filter(|&c| projected_figure(c).is_some()) else {
+        return format!(
+            "{unmet}. {until}, but the rows so far are too uneven (such as one row far heavier \
+             than the rest) to project where that number tops out. Increase {decay_name}, as \
+             {READY_LINK} explains."
+        );
+    };
+    let figure = three_figures(ceiling, Round::Down);
+    let faster = if spec.clock.is_some() {
+        " unless the rows come faster"
+    } else {
+        ""
+    };
+    let to = decay_above(spec, decay, half_life_need(spec, decay, at))
+        .map_or_else(String::new, |v| format!(" above {v}"));
+    let at_rate = if spec.clock.is_some() {
+        "At the row rate seen so far"
+    } else {
+        "At this decay"
+    };
+    // Infinite at or under `p + 1`, finite and above the gate between.
+    let stays = if ceiling > p + 1.0 {
+        "above max_error_inflation"
+    } else {
+        "infinite"
+    };
+    format!(
+        "{unmet}. {at_rate}, the rows' effective number (Kish's size) tops out near {figure}, below the {needs} the gate needs for the model's {p} coefficients, so \
+         error_inflation stays {stays} and predictions stay withheld{faster}. Increase \
+         {decay_name}{to}, as {READY_LINK} explains."
     )
 }
 

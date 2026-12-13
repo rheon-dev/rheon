@@ -717,7 +717,7 @@ def wls_preds(
     predicted; and per row whether ``ewridge`` at its default
     ``max_error_inflation`` of ``sqrt 2`` withholds it, by the reference's
     definition: not estimable from those rows, or ``sqrt(1 + max(h(x),
-    edf / n_kish)) >= sqrt 2`` (``tests/reference_leverage.py``)."""
+    edf / (n_kish - edf - 1))) >= sqrt 2`` (``tests/reference_leverage.py``)."""
     p = df["t"].to_numpy()
     X = sm.add_constant(df.select("x0", "x1").to_numpy())
     y = df["y"].to_numpy()
@@ -734,7 +734,7 @@ def wls_preds(
         fit_ = sm.WLS(y[inside], X[inside], weights=w).fit()
         rows.append(s)
         out.append(float(X[s] @ fit_.params))
-        estimable, h, average = judge(X[inside, 1:], w, X[s, 1:])
+        estimable, h, average = judge(X[inside, 1:], w, X[s, 1:], bound=True)
         held.append(not estimable or max(h, average) >= 1.0)
     return np.array(rows), np.array(out), np.array(held)
 
@@ -1062,7 +1062,13 @@ def test_t4_sigma_is_the_spread_of_the_served_residuals_learned_and_inside_the_w
     no window at any read, so it drops out by the age alone; a row served no
     prediction has no residual. Where the window holds no residual, ``sigma``
     is null, as the fit is where its window is empty. No ``min_weight`` and
-    no inflation gate, so every residual folded is one served."""
+    no inflation gate, so every residual folded is one served.
+
+    Each residual is folded over its row's deflator ``eps² = 1 + q / (n -
+    q - 1)``, ``q = 2`` coefficients and ``n`` Kish's size of the same rows
+    as that row read them (left out where ``n <= q + 1``), and ``sigma`` is
+    the row's own ``eps`` times the root of that mean: the definition, with
+    numpy's sums."""
     df = base()
     hl = 25.0
     spec = rp.spec.ewridge(
@@ -1080,21 +1086,34 @@ def test_t4_sigma_is_the_spread_of_the_served_residuals_learned_and_inside_the_w
     p, k = df["t"].to_numpy(), known(df, delay)
     r, got = out["resid_y"].to_numpy(), out["sigma_y"].to_numpy()
     idx = np.arange(len(p))
+
+    def eps2(s: int) -> float:
+        """``eps²`` of row ``s``: Kish's size of the rows it reads."""
+        rows = (k <= p[s]) & (idx < s) & (p[s] - p < window)
+        a = 0.5 ** ((p[s] - p[rows]) / hl)
+        n = a.sum() ** 2 / (a**2).sum() if rows.any() else 0.0
+        return 1.0 + 2.0 / (n - 3.0) if n > 3.0 * (1 + 1e-12) else np.inf
+
+    e2 = np.array([eps2(s) for s in range(len(p))])
     checked = empty = 0
     for s in range(1, len(p)):
         inside = (k <= p[s]) & (idx < s) & (p[s] - p < window) & np.isfinite(r)
-        if not inside.any():
+        inside &= np.isfinite(e2)
+        if not inside.any() or not np.isfinite(e2[s]):
             assert np.isnan(got[s]), (s, got[s])
             empty += 1
             continue
         a = 0.5 ** ((p[s] - p[inside]) / hl)
-        want = np.sqrt(np.sum(a * r[inside] ** 2) / np.sum(a))
+        want = np.sqrt(e2[s] * np.sum(a * r[inside] ** 2 / e2[inside]) / np.sum(a))
         assert got[s] == pytest.approx(want, rel=1e-9, abs=1e-12), (s, got[s], want)
         checked += 1
-    # A window under two delays holds few rows: most are learned too late.
-    assert checked > (100 if window > 2 * D else 30), checked
     if delay != "none" and window < 2 * D:
-        assert empty > 10
+        # A window under two delays holds few rows, most learned too late:
+        # never past Kish's size of ``q + 1``, so ``sigma`` is null on
+        # every row, as no fit of two coefficients reads the noise there.
+        assert checked == 0 and empty == len(p) - 1, (checked, empty)
+    else:
+        assert checked > 100, checked
 
 
 @pytest.mark.parametrize("window", [30.0, 7.0])

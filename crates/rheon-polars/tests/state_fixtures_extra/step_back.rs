@@ -45,10 +45,13 @@ fn bank_step_back_frame() -> DataFrame {
 
 pub(super) fn bank_step_back_skip_first() -> (Vec<u8>, DataFrame) {
     let df = bank_step_back_frame();
-    let mut bank = Bank::new(bank_step_back_specs()).unwrap();
+    let mut bank = crate::kept_bank(bank_step_back_specs()).unwrap();
     bank.fit_predict(&df.slice(0, 10)).unwrap();
     let _ = bank.take_notices();
-    (bank.save_bytes().unwrap(), df.slice(10, 10))
+    (
+        crate::kept_warmup(bank.save_bytes().unwrap()),
+        df.slice(10, 10),
+    )
 }
 
 pub(super) fn bank_step_back_skip_run(bytes: &[u8], input: &DataFrame) -> Ran {

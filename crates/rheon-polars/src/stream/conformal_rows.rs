@@ -15,7 +15,7 @@ pub(super) fn shown_radii(
     cs: &[Conformal],
     ring: Option<&ResidWindow>,
     decay: Decay,
-    spread: Option<(&[f64], &[f64])>,
+    spread: Option<pre_row_sigma::Spread<'_>>,
 ) {
     record.extend(cs.iter().enumerate().map(|(slot, c)| {
         let sig = spread.map_or(f64::NAN, |s| pre_row_sigma(ring, decay, s, slot));
