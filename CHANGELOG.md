@@ -34,6 +34,19 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Changed
 
+- **`kalman` under `smooth_span` writes per-target `smoothed_coef_<t>` and
+  `smoothed_se_coef_<t>` lists without cross-target null padding** (review
+  2026-12-11, SSP-07; the user, 2026-12-12). Rather than interleaving targets
+  into one shared `smoothed_coef` / `smoothed_se_coef` list padded with
+  `(m - 1) * k` nulls per closed observation, each target `<t>` now gets its
+  own parallel `smoothed_coef_<t>`, `smoothed_se_coef_<t>` (when
+  `emit_smoothed_se=True`), and `smoothed_for_<t>` list fields whose inner
+  lists hold strictly `<t>`'s `k` coefficients (null where withheld or
+  unsized). Released `smooth_lag` keeps its layout unchanged. `Bank::load`
+  unpads schema-73 `smooth_span` `LastRow` buffers automatically (`v73` and
+  older fixtures untouched; schema-74 `bank_smooth_span` regenerated). Outputs
+  of released specs: unchanged to the bit.
+
 - **`cusum_sq` (`emit_breaks`) maps onto the standard normal through an exact
   chi-square transform** (review 2026-12-11, BRK-01; with BRK-04 doc wording).
   Standardizing the weighted sum of squared studentized residuals linearly,
@@ -1955,6 +1968,30 @@ functions or window operators, outside the `Moves:` grammar.
   extra state bytes.
 
 ### Fixed
+
+- **Time-span smoothing (`smooth_span`) and `ModelBank.smoothed_tail` fix
+  double writes past breaks, dropped observations across resets, temporal
+  embargo tie rounding, sub-resolution spans, and withheld tail SE
+  placeholders** (review 2026-12-11, SSP-01 / INV-03, SSP-03, SSP-04, SSP-09).
+  On weight-0 rows past a capped gap or session change, `hmm` under
+  `smooth_span` no longer drains closed observations from the temporary
+  scoring copy before restoring the model, so weight-0 rows emit null smoothed
+  lists and each observation is written once. Session resets
+  (`session_gap="reset"`), step-back resets (`step_back="reset"`), and drift
+  resets (`drift_action="reset"`) now close all open `smooth_span` observations
+  for both `kalman` and `hmm` before resetting and carry their strictly
+  pre-reset values across the reset instead of discarding them. On temporal
+  clocks, `smooth_span` with `embargo` now compares `span_ns - delay_ns` in
+  exact `i128` nanoseconds via `Stamp::cmp_span_ns` rather than `f64`, so
+  exact `D - E` ties are consistently excluded ("known before"). Finally,
+  `ModelBank.smoothed_tail` now emits null rather than `0.0` for withheld or
+  unsized `smoothed_se_coef` entries (schema-74 `bank_smoothed` and
+  `bank_smoothed_embargo` regenerated; `v72`/`v73` fixtures untouched),
+  sub-resolution `smooth_span` values on temporal clocks are refused with
+  `gap_cap`'s reason, `smooth_span <= embargo` refusals format duration text
+  instead of bare seconds, and `emit_smoothed_se` / `max_state_bytes` refusals
+  and docstrings name both `smooth_lag` and `smooth_span`. Outputs of released
+  `fit_predict` specs: unchanged to the bit.
 
 - **`ModelBank.check` and spec default resolution handle one-sided bounds
   and infinite settings without raising an internal JSON error** (review

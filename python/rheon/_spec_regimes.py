@@ -134,8 +134,9 @@ def hmm(
         null where no span closed. ``D`` counts the clock the model ages by,
         not the clock column's: each step counts at most ``gap_cap``, and a
         session change counts ``session_gap``. On a row clock it gives
-        ``smooth_lag = D - 1``'s values one row later. A break that clears the smoother writes
-        the rows still open with the rows learned so far. Under ``embargo``
+        ``smooth_lag = D - 1``'s values one row later. A break or reset
+        (``session_gap="reset"`` or a step-back reset) closes the rows still
+        open and writes them with the rows learned so far. Under ``embargo``
         ``D`` must be longer than the embargo. The ring is checked against
         ``max_state_bytes`` as rows go in, ``16 * k + 40`` bytes a row (and
         ``8 * k**2`` more under ``tvtp_coef``), a row's stamp included: about

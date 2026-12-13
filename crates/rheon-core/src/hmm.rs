@@ -2702,6 +2702,39 @@ impl Hmm {
             extra: None,
         }
     }
+    /// Set `smooth_span`'s exact nanosecond length for temporal clocks.
+    pub fn span_set_ns(&mut self, ns: Option<i128>) {
+        if let Some(sm) = self.smoother_mut() {
+            sm.set_span_ns(ns);
+        }
+    }
+
+    /// Close every open `smooth_span` observation whose stamp `now` is at
+    /// least `smooth_span - delay` (or `len_ns` in exact nanoseconds on a
+    /// temporal clock) past.
+    pub fn span_close_at_ns(&mut self, now: crate::Stamp, delay: f64, len_ns: Option<i128>) {
+        if let Some(sm) = self.smoother_mut()
+            && let Some(span) = sm.span()
+        {
+            sm.close(now, span - delay, len_ns);
+        }
+    }
+
+    /// Close every observation still open in the `smooth_span` ring (e.g.
+    /// before a reset).
+    pub fn span_close_all(&mut self) {
+        if let Some(sm) = self.smoother_mut() {
+            sm.close_all();
+        }
+    }
+
+    /// Prepend previously closed `smooth_span` values ahead of any already
+    /// waiting to be written.
+    pub fn push_span_closed(&mut self, rows: Vec<crate::SmoothedRow>) {
+        if let Some(sm) = self.smoother_mut() {
+            sm.push_closed(rows);
+        }
+    }
 }
 
 impl crate::OnlineModel for Hmm {
@@ -2772,7 +2805,8 @@ impl crate::OnlineModel for Hmm {
             && let Some(sm) = self.smoother_mut()
             && let Some(span) = sm.span()
         {
-            sm.close(now, span);
+            let span_ns = sm.span_ns();
+            sm.close(now, span, span_ns);
         }
         let mut work = self.factors.row.take().unwrap_or_default();
         // Stabilized forgetting's own step, out of line, so today's is
@@ -2799,11 +2833,7 @@ impl crate::OnlineModel for Hmm {
     }
 
     fn smooth_close(&mut self, now: crate::Stamp, delay: f64) {
-        if let Some(sm) = self.smoother_mut()
-            && let Some(span) = sm.span()
-        {
-            sm.close(now, span - delay);
-        }
+        self.span_close_at_ns(now, delay, None);
     }
 
     fn take_span_smoothed(&mut self, out: &mut Vec<crate::SmoothedRow>) -> bool {

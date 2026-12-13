@@ -67,7 +67,18 @@ impl Bank {
                         rheon_core::SMOOTH_MIN_WEIGHT => Some("below_min_weight"),
                         _ => Some("not_observed"),
                     });
-                    ses.push(row.var.iter().map(|v| v.max(0.0).sqrt()).collect());
+                    ses.push(
+                        row.var
+                            .iter()
+                            .map(|&v| {
+                                if v.is_nan() {
+                                    f64::NAN
+                                } else {
+                                    v.max(0.0).sqrt()
+                                }
+                            })
+                            .collect(),
+                    );
                     coef.push(row.coef);
                 }
             }

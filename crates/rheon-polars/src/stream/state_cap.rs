@@ -510,8 +510,10 @@ pub(super) fn hold_models_to_cap(
     models: &mut [(String, AnyModel)],
 ) -> Result<(), String> {
     let model_cap = spec.model_run_cap();
+    let span_ns = spec.smooth_span_ns();
     for (_, m) in models.iter_mut() {
         m.set_state_cap(model_cap);
+        m.span_set_ns(span_ns);
         if let Some((held, cap)) = m.held_state().filter(|&(held, cap)| held > cap) {
             return Err(at_load(spec, held, cap, StateCapOwner::Model));
         }

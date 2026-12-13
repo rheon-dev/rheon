@@ -462,7 +462,6 @@ impl ChunkOut {
                 0
             };
             let kalman_flat = if sm_list { 0 } else { kalman_sm };
-            let kalman_delayed = if sm_list { kalman_sm } else { 0 };
             lists(&mut self.smoothed_coef, kalman_flat, n_rows);
             lists(
                 &mut self.smoothed_se,
@@ -482,14 +481,14 @@ impl ChunkOut {
                 },
                 None,
             );
-            lists(&mut self.smoothed_coef_list, kalman_delayed, n_rows);
+            lists(
+                &mut self.smoothed_coef_list,
+                n_models * spec.smoothed_coef_list_slots(),
+                n_rows,
+            );
             lists(
                 &mut self.smoothed_se_list,
-                if spec.emit_smoothed_se() {
-                    kalman_delayed
-                } else {
-                    0
-                },
+                n_models * spec.smoothed_se_list_slots(),
                 n_rows,
             );
             lists(

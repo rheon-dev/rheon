@@ -13,30 +13,50 @@
 
 use super::*;
 
-/// Close the spans `stamp` reaches, `delay` short of the span: before a
-/// release, the embargo; before a row only scored, 0.
+/// Close the spans `stamp` reaches, `delay` short of the span (or at exact
+/// nanosecond threshold `len_ns` on a temporal clock): before a release, the
+/// embargo; before a row only scored, 0.
 #[inline(never)]
-pub(super) fn close(model: &mut AnyModel, stamp: Option<Stamp>, delay: f64) {
+pub(super) fn close(model: &mut AnyModel, stamp: Option<Stamp>, delay: f64, len_ns: Option<i128>) {
     if let Some(now) = stamp {
-        model.smooth_close(now, delay);
+        model.smooth_close_ns(now, delay, len_ns);
+    }
+}
+
+/// Reset `inst`, first closing any open `smooth_span` observations on the old
+/// model and carrying them onto the freshly rebuilt model so they are written
+/// once without losing rows or violating out-of-sample order.
+#[inline(never)]
+pub(super) fn reset_with_close(inst: &mut Instance<'_>) {
+    if inst.spec.smooth_span().is_some() && inst.model.is_learn() {
+        let model = inst.model.get_mut();
+        model.span_close_all();
+        let mut closed = Vec::new();
+        model.take_span_smoothed(&mut closed);
+        inst.reset();
+        if !closed.is_empty() {
+            inst.model.get_mut().push_span_closed(closed);
+        }
+    } else {
+        inst.reset();
     }
 }
 
 /// Where [`write`] puts the values: the instance's list outputs.
 pub(super) struct SpanOut<'o> {
-    pub coef: Option<&'o mut Vec<NestedListRow>>,
-    pub se: Option<&'o mut Vec<NestedListRow>>,
+    pub coef: &'o mut [Vec<NestedListRow>],
+    pub se: &'o mut [Vec<NestedListRow>],
     pub states: &'o mut [Vec<Option<Vec<f64>>>],
     pub labels: &'o mut [Vec<ClockListRow>],
     pub n_rows: usize,
 }
 
 /// The values the model's spans closed, appended to output row `at`'s
-/// lists in the order they closed: `kalman`'s one element a value (each
-/// target's `smoothed_for` the value's label on its own target and null on
-/// the others, its coefficients in its target's place and NaN elsewhere),
-/// `hmm`'s a state probability a list and the label. A row past the output
-/// leaves them in the model.
+/// lists in the order they closed: `kalman`'s one field per target (each
+/// target's `smoothed_coef_<t>`, `smoothed_se_coef_<t>`, and
+/// `smoothed_for_<t>` receiving only its own observations, with inner lists
+/// of exact length `k`), `hmm`'s a state probability a list and the label. A
+/// row past the output leaves them in the model.
 #[inline(never)]
 pub(super) fn write(model: &mut AnyModel, out: SpanOut<'_>, at: usize) {
     if at >= out.n_rows {
@@ -59,32 +79,27 @@ pub(super) fn write(model: &mut AnyModel, out: SpanOut<'_>, at: usize) {
         }
         return;
     }
-    let m = out.labels.len();
-    let (mut coef, mut se) = (out.coef, out.se);
-    for v in &got {
-        for (j, slot) in out.labels.iter_mut().enumerate() {
-            let label = (j == v.target).then_some(v.label);
-            slot[at].get_or_insert_with(Vec::new).push(label);
+    for v in got {
+        let t = v.target;
+        if let Some(slot) = out.labels.get_mut(t) {
+            slot[at].get_or_insert_with(Vec::new).push(Some(v.label));
         }
-        let k = v.coef.len();
-        let place = |vals: &[f64], root: bool| -> Vec<f64> {
-            let mut row = vec![f64::NAN; m * k];
-            for (o, x) in row[v.target * k..(v.target + 1) * k].iter_mut().zip(vals) {
-                *o = if root && !x.is_nan() {
-                    x.max(0.0).sqrt()
-                } else {
-                    *x
-                };
-            }
-            row
-        };
-        if let Some(o) = coef.as_deref_mut() {
-            o[at]
-                .get_or_insert_with(Vec::new)
-                .push(place(&v.coef, false));
+        if let Some(o) = out.coef.get_mut(t) {
+            o[at].get_or_insert_with(Vec::new).push(v.coef);
         }
-        if let Some(o) = se.as_deref_mut() {
-            o[at].get_or_insert_with(Vec::new).push(place(&v.var, true));
+        if let Some(o) = out.se.get_mut(t) {
+            let se: Vec<f64> = v
+                .var
+                .iter()
+                .map(|&x| {
+                    if x.is_nan() {
+                        f64::NAN
+                    } else {
+                        x.max(0.0).sqrt()
+                    }
+                })
+                .collect();
+            o[at].get_or_insert_with(Vec::new).push(se);
         }
     }
 }

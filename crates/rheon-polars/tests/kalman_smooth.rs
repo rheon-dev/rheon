@@ -402,12 +402,12 @@ fn the_smoothers_settings_are_refused_where_they_cannot_hold() {
     assert!(e.contains("smooth_lag must be at least 1"), "{e}");
     let e = refused(r#", "emit_smoothed_se": true"#);
     assert!(
-        e.contains("emit_smoothed_se is set, but smooth_lag is not"),
+        e.contains("emit_smoothed_se is set, but neither smooth_lag nor smooth_span is"),
         "{e}"
     );
     let e = refused(r#", "max_state_bytes": 1000"#);
     assert!(
-        e.contains("max_state_bytes is set, but smooth_lag is not"),
+        e.contains("max_state_bytes is set, but neither smooth_lag nor smooth_span is"),
         "{e}"
     );
     let e = refused(r#", "smooth_lag": 3, "covariance_form": "square_root""#);

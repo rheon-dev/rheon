@@ -161,23 +161,36 @@ MEANING: dict[str, str] = {
     "smoothed_coef": (
         "on the row that completes `smooth_lag` observations of a target after an earlier one, "
         "the coefficients at that earlier observation estimated from every row up to this one, "
-        "laid out like `coef`; NaN in a target's place where the row completed no lag of it, "
+        "laid out like `coef`; null in a target's place where the row completed no lag of it, "
         "where `min_weight` withheld the described row, and for a coefficient not yet sized; "
         "`list[list[f64]]` under `embargo` or a formula target, one inner list per emitting "
-        "release. Under `smooth_span` instead, `list[list[f64]]` on every row: one inner list per "
-        "observation whose span this row closes, the coefficients at it given every row learned "
-        "before the clock was `smooth_span` past it, read before this row, NaN in the other "
-        "targets' places"
+        "release. Under `smooth_span`, each target `<t>` instead gets its own `smoothed_coef_<t>` "
+        "(`list[list[f64]]` on every row): one inner list of `<t>`'s `k` coefficients per "
+        "observation whose span this row closes, given every row learned before the clock was "
+        "`smooth_span` past it, read before this row (with no padding for other targets, null "
+        "where withheld or unsized)"
+    ),
+    "smoothed_coef_<t>": (
+        "under `smooth_span`, `list[list[f64]]` on every row: one inner list of `<t>`'s `k` "
+        "smoothed coefficients per observation of `<t>` whose span this row closes, given every "
+        "row learned before the clock was `smooth_span` past it, read before this row (null "
+        "entries where withheld or unsized)"
     ),
     "smoothed_se_coef": (
         "the standard errors of `smoothed_coef`, laid out like it "
-        "(`list[list[f64]]` under `embargo`, a formula target or `smooth_span`)"
+        "(`list[list[f64]]` under `embargo` or a formula target; under `smooth_span`, per-target "
+        "`smoothed_se_coef_<t>`)"
+    ),
+    "smoothed_se_coef_<t>": (
+        "under `smooth_span` and `emit_smoothed_se`, the standard errors of `smoothed_coef_<t>`, "
+        "laid out like it"
     ),
     "smoothed_for_<t>": (
         "the clock of the row `<t>`'s smoothed value describes, in the clock column's own type; "
         "with no clock, the row's index in its group; `list[clock]` parallel to `smoothed_coef` "
-        "under `embargo`, a formula target or `smooth_span`, null in an element of another "
-        "target's value"
+        "under `embargo` or a formula target (null in an element of another target's value), or "
+        "parallel to `smoothed_coef_<t>` under `smooth_span` (holding only `<t>`'s own closed "
+        "observations)"
     ),
     "pred_<t>": "the prediction for `<t>`, computed from the state **before** this row",
     "pred_std_<t>": (
@@ -1216,7 +1229,8 @@ DTYPES: list[tuple[str, str]] = [
         "`list[list[f64]]`",
         "`List(List(Float64))`: `smoothed_coef` and `smoothed_se_coef` under `embargo` or a "
         "formula target, one inner list per emitting release on that row (null when zero "
-        "releases emitted), and under `smooth_span`, one per span the row closes (null when "
+        "releases emitted), and per-target `smoothed_coef_<t>` and `smoothed_se_coef_<t>` under "
+        "`smooth_span`, one inner list of `<t>`'s coefficients per span the row closes (null when "
         "none)",
     ),
     (
@@ -1466,6 +1480,8 @@ def stem(
             "lm",
             "lrv",
             "n_kish",
+            "smoothed_coef",
+            "smoothed_se_coef",
             "smoothed_for",
             "loglik",
             "mahal",

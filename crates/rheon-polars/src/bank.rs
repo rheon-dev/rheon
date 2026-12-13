@@ -5454,6 +5454,9 @@ impl Bank {
                         .checks
                         .iter_mut()
                         .for_each(crate::checks::Checks::restart_factor);
+                    if let Some(last) = st.persisted.last_row.as_mut() {
+                        last.unpad_v73_smooth_span(&bank.specs[si]);
+                    }
                 }
                 let gh = crate::stream::draw_group_hash(&bank.specs[si], &key);
                 // The where of every refusal a stream's restore says.

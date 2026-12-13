@@ -909,39 +909,78 @@ pub fn output_index(spec: &Spec) -> Vec<FieldMeta> {
                             .src(Source::SeCoef(mi)),
                     ));
                 }
-                // The fixed-lag smoother's, on the rows that complete a lag.
+                // The fixed-lag smoother's, on the rows that complete a lag
+                // (or close a span: one field per target under `smooth_span`).
                 if spec.is_kalman_smoother() {
-                    let list = spec.smoothed_is_list();
-                    fields.push(like(
-                        FieldMeta::new(format!("smoothed_coef{suffix}"), "smoothed_coef").src(
-                            if list {
-                                Source::SmoothedCoefList(mi)
-                            } else {
-                                Source::SmoothedCoef(mi)
-                            },
-                        ),
-                    ));
-                    if spec.emit_smoothed_se() {
+                    if spec.smooth_span().is_some() {
+                        for (t_i, t) in spec.targets.iter().enumerate() {
+                            let slot = mi * spec.m() + t_i;
+                            fields.push(like(
+                                FieldMeta::new(
+                                    format!("smoothed_coef_{t}{suffix}"),
+                                    "smoothed_coef",
+                                )
+                                .target(t)
+                                .src(Source::SmoothedCoefList(slot)),
+                            ));
+                        }
+                        if spec.emit_smoothed_se() {
+                            for (t_i, t) in spec.targets.iter().enumerate() {
+                                let slot = mi * spec.m() + t_i;
+                                fields.push(like(
+                                    FieldMeta::new(
+                                        format!("smoothed_se_coef_{t}{suffix}"),
+                                        "smoothed_se_coef",
+                                    )
+                                    .target(t)
+                                    .src(Source::SmoothedSeList(slot)),
+                                ));
+                            }
+                        }
+                        for (t_i, t) in spec.targets.iter().enumerate() {
+                            let slot = mi * spec.m() + t_i;
+                            fields.push(like(
+                                FieldMeta::new(format!("smoothed_for_{t}{suffix}"), "smoothed_for")
+                                    .target(t)
+                                    .src(Source::SmoothedForList(slot)),
+                            ));
+                        }
+                    } else {
+                        let list = spec.smoothed_is_list();
                         fields.push(like(
-                            FieldMeta::new(format!("smoothed_se_coef{suffix}"), "smoothed_se_coef")
+                            FieldMeta::new(format!("smoothed_coef{suffix}"), "smoothed_coef").src(
+                                if list {
+                                    Source::SmoothedCoefList(mi)
+                                } else {
+                                    Source::SmoothedCoef(mi)
+                                },
+                            ),
+                        ));
+                        if spec.emit_smoothed_se() {
+                            fields.push(like(
+                                FieldMeta::new(
+                                    format!("smoothed_se_coef{suffix}"),
+                                    "smoothed_se_coef",
+                                )
                                 .src(if list {
                                     Source::SmoothedSeList(mi)
                                 } else {
                                     Source::SmoothedSe(mi)
                                 }),
-                        ));
-                    }
-                    for (t_i, t) in spec.targets.iter().enumerate() {
-                        let slot = mi * spec.m() + t_i;
-                        fields.push(like(
-                            FieldMeta::new(format!("smoothed_for_{t}{suffix}"), "smoothed_for")
-                                .target(t)
-                                .src(if list {
-                                    Source::SmoothedForList(slot)
-                                } else {
-                                    Source::SmoothedFor(slot)
-                                }),
-                        ));
+                            ));
+                        }
+                        for (t_i, t) in spec.targets.iter().enumerate() {
+                            let slot = mi * spec.m() + t_i;
+                            fields.push(like(
+                                FieldMeta::new(format!("smoothed_for_{t}{suffix}"), "smoothed_for")
+                                    .target(t)
+                                    .src(if list {
+                                        Source::SmoothedForList(slot)
+                                    } else {
+                                        Source::SmoothedFor(slot)
+                                    }),
+                            ));
+                        }
                     }
                 }
                 // The robust ones beside it, opt-in (task 221 (c)).

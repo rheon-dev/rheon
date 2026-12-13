@@ -88,8 +88,8 @@ pub(super) fn build_instances<'a>(
                 o_smoothed: out.smoothed_coef.first_mut(),
                 o_smoothed_se: out.smoothed_se.first_mut(),
                 o_smoothed_for: out.smoothed_for.as_mut_slice(),
-                o_smoothed_list: out.smoothed_coef_list.first_mut(),
-                o_smoothed_se_list: out.smoothed_se_list.first_mut(),
+                o_smoothed_list: out.smoothed_coef_list.as_mut_slice(),
+                o_smoothed_se_list: out.smoothed_se_list.as_mut_slice(),
                 o_smoothed_state_list: out.smoothed_state_list.as_mut_slice(),
                 o_smoothed_for_list: out.smoothed_for_list.as_mut_slice(),
                 decay_time: &mut diag.decay_time[0],
@@ -180,8 +180,12 @@ pub(super) fn build_instances<'a>(
     let mut o_smoothed_for = out
         .smoothed_for
         .chunks_mut((spec.smoothed_for_slots() * n_rows).max(1));
-    let mut o_smoothed_list = out.smoothed_coef_list.iter_mut();
-    let mut o_smoothed_se_list = out.smoothed_se_list.iter_mut();
+    let mut o_smoothed_list = out
+        .smoothed_coef_list
+        .chunks_mut(spec.smoothed_coef_list_slots().max(1));
+    let mut o_smoothed_se_list = out
+        .smoothed_se_list
+        .chunks_mut(spec.smoothed_se_list_slots().max(1));
     let mut o_smoothed_state_list = out
         .smoothed_state_list
         .chunks_mut(spec.hmm_smoothed_list_slots().max(1));
@@ -269,8 +273,8 @@ pub(super) fn build_instances<'a>(
             o_smoothed: o_smoothed.next(),
             o_smoothed_se: o_smoothed_se.next(),
             o_smoothed_for: o_smoothed_for.next().unwrap_or_default(),
-            o_smoothed_list: o_smoothed_list.next(),
-            o_smoothed_se_list: o_smoothed_se_list.next(),
+            o_smoothed_list: o_smoothed_list.next().unwrap_or_default(),
+            o_smoothed_se_list: o_smoothed_se_list.next().unwrap_or_default(),
             o_smoothed_state_list: o_smoothed_state_list.next().unwrap_or_default(),
             o_smoothed_for_list: o_smoothed_for_list.next().unwrap_or_default(),
             decay_time: decay_time.next().expect("one per instance"),

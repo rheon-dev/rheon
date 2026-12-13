@@ -228,12 +228,16 @@ def kalman(
         past ``p(n)`` (the difference checked exactly), and is read before
         that row is predicted, so it never holds that row's target and the
         row that carries it does not change it. A row may close no
-        observation's span or many, so ``smoothed_coef``,
-        ``smoothed_se_coef`` and ``smoothed_for_<target>`` are lists on every
-        row, one element a value in the order the spans closed, null where
-        none closed. ``D`` counts the clock the model ages by, not the clock
-        column's: each step counts at most ``gap_cap``, and a session change
-        counts ``session_gap``. A gap past ``gap_cap`` does not close the open
+        observation's span or many, so each target ``<t>`` gets its own list
+        fields ``smoothed_coef_<t>``, ``smoothed_se_coef_<t>`` and
+        ``smoothed_for_<t>`` on every row: one inner list of that target's
+        ``k`` coefficients per closed span in the order they closed, null where
+        none closed. A reset (``session_gap="reset"``, a step-back reset or a
+        drift reset) closes every observation still open before starting over
+        and writes them out without discarding them. ``D`` counts the clock the
+        model ages by, not the clock column's: each step counts at most
+        ``gap_cap``, and a session change counts ``session_gap``. A gap past
+        ``gap_cap`` does not close the open
         observations, so the value of an observation before such a gap is
         written ``D`` of the model's clock later, at a stamp that may be much
         more than ``D`` past ``p(n)`` on the column: with a gap of 1,000 on a
@@ -256,7 +260,8 @@ def kalman(
         Refused under ``covariance_form="square_root"``.
     ``emit_smoothed_se``
         The smoothed coefficients' standard errors beside them, in
-        ``smoothed_se_coef``. Default ``False``. Only with ``smooth_lag`` or
+        ``smoothed_se_coef`` (or ``smoothed_se_coef_<t>`` under
+        ``smooth_span``). Default ``False``. Only with ``smooth_lag`` or
         ``smooth_span``.
     ``max_state_bytes``
         The bytes a group's smoothers may hold in a state file, for every
@@ -444,7 +449,7 @@ def kalman(
 
     ``smoothed_coef``
         The smoothed coefficients, laid out like ``coef``, in the original
-        units; NaN in a target's place where this row completed no lag of
+        units; null in a target's place where this row completed no lag of
         it, where the filter's ``min_weight`` gate withheld the described
         row's prediction, and for a coefficient the filter had not yet
         sized at the described row. Under ``embargo`` or a formula target,
@@ -462,6 +467,20 @@ def kalman(
         parallel to ``smoothed_coef`` (null on rows with zero emitting
         releases, with inner null where an emitting release completed no lag
         of ``<t>``).
+
+    With ``smooth_span``, each target ``<t>`` gets its own parallel list
+    fields on every row (null where no span of ``<t>`` closed on that row):
+
+    ``smoothed_coef_<t>``
+        ``List(List(Float64))``: one inner list of ``<t>``'s ``k`` smoothed
+        coefficients per span closed on this row, in closing order (null
+        entries where withheld or unsized; no padding for other targets).
+    ``smoothed_se_coef_<t>``
+        Under ``emit_smoothed_se``, ``List(List(Float64))``: their standard
+        errors, laid out the same way.
+    ``smoothed_for_<t>``
+        ``List(<clock>)`` parallel to ``smoothed_coef_<t>``, holding the clock
+        of each closed observation of ``<t>``.
 
     The last ``L`` observations of each target, whose lags no row has yet
     completed, are read from the state with
@@ -490,8 +509,11 @@ def kalman(
       ``link != "identity"``);
     - ``emit_robust_se``: the filter's covariance is its own posterior,
       which ``emit_se_coef`` reports;
-    - a ``smooth_lag`` of 0, ``emit_smoothed_se`` or ``max_state_bytes``
-      without ``smooth_lag``, ``smooth_lag`` under
+    - a ``smooth_lag`` of 0, a ``smooth_span`` not positive or finite,
+      both ``smooth_lag`` and ``smooth_span``, ``smooth_span`` no longer than
+      ``embargo`` or under ``label_clock`` or a formula target,
+      ``emit_smoothed_se`` or ``max_state_bytes`` without ``smooth_lag`` or
+      ``smooth_span``, ``smooth_lag`` or ``smooth_span`` under
       ``covariance_form="square_root"``, a ``max_state_bytes`` not above 0, and
       a smoother whose bytes pass ``max_state_bytes``;
     - an unsupported ``(family, link)`` pair, ``filter="linear"`` on a

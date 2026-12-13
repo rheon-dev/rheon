@@ -230,6 +230,15 @@ impl Span {
         matches!(self, Span::Duration(_))
     }
 
+    /// Exact integer nanoseconds when this span is a duration; `None` for
+    /// numeric clock units.
+    pub fn nanos(&self) -> Option<i128> {
+        match self {
+            Span::Duration(d) => Some(i128::from(d.nanos)),
+            Span::Units(_) => None,
+        }
+    }
+
     /// A number whose meaning depends on the clock's unit: anything but
     /// `0` and `±inf`, which mean the same in every unit.
     pub fn is_unit_bound_number(&self) -> bool {
