@@ -808,6 +808,50 @@ impl Checks {
         any.then_some(out)
     }
 
+    /// [`Self::robust_se`] without lags and, where `hac`, with them, each
+    /// slot's two reads against one factor of its bread: to the bit the two
+    /// calls' own.
+    pub fn robust_se_both(
+        &self,
+        cfg: &CheckCfg,
+        hac: bool,
+        pen: &BreadPenalty<'_>,
+    ) -> (Option<Vec<f64>>, Option<Vec<f64>>) {
+        if self.sandwich.is_empty() {
+            return (None, None);
+        }
+        let nc = cfg.combo_features.len().max(1);
+        let width = cfg.width;
+        let (mut any_plain, mut any_hac) = (false, false);
+        let mut plain = Vec::with_capacity(self.sandwich.len() * width);
+        let mut lagged = Vec::with_capacity(if hac { self.sandwich.len() * width } else { 0 });
+        let mut p = Vec::new();
+        for (slot, s) in self.sandwich.iter().enumerate() {
+            let pen = Self::penalty_of(cfg, s, slot, pen, &mut p);
+            let (a, b) = cfg
+                .combo_features
+                .get(slot % nc)
+                .map_or((None, None), |idx| s.standard_errors_both(idx, hac, pen));
+            match a {
+                Some(v) => {
+                    any_plain = true;
+                    plain.extend(v);
+                }
+                None => plain.extend(std::iter::repeat_n(f64::NAN, width)),
+            }
+            if hac {
+                match b {
+                    Some(v) => {
+                        any_hac = true;
+                        lagged.extend(v);
+                    }
+                    None => lagged.extend(std::iter::repeat_n(f64::NAN, width)),
+                }
+            }
+        }
+        (any_plain.then_some(plain), any_hac.then_some(lagged))
+    }
+
     /// Every slot's robust standard errors, flattened in `coef`'s layout,
     /// HC0's or (`hac`) Newey and West's: `None` until any slot has one.
     pub fn robust_se(&self, cfg: &CheckCfg, hac: bool, pen: &BreadPenalty<'_>) -> Option<Vec<f64>> {

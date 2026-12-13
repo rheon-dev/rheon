@@ -78,9 +78,38 @@ struct CovScratch {
     /// The meat's factor where a window's meat is tested for positive
     /// definiteness ([`crate::positive_definite`]).
     pd: Vec<f64>,
-    /// Each coefficient's variance under Bartlett's window, the floor of a
-    /// window's ([`Sandwich::standard_errors`]).
-    floor: Vec<f64>,
+    /// Meats read against one factor of the bread, end to end
+    /// ([`Sandwich::sandwiches`]), and their covariances.
+    meats: Vec<f64>,
+    outs: Vec<f64>,
+}
+
+/// The largest order whose meats [`Sandwich::sandwiches`] solves together,
+/// as right-hand sides of one solve: up to it, faer's triangular solve on
+/// `3p` columns takes the same products to each column as on `p`, every
+/// one of them under its small-product threshold.
+const BATCH_MAX: usize = 16;
+
+/// The `p × p` entries of the `d × d` row-major `m` at the positions `pos`
+/// into `into`, row-major.
+fn pick(m: &[f64], pos: &[usize], d: usize, into: &mut Vec<f64>) {
+    into.clear();
+    pick_append(m, pos, d, into);
+}
+
+/// [`pick`], appended to `into`.
+fn pick_append(m: &[f64], pos: &[usize], d: usize, into: &mut Vec<f64>) {
+    for &i in pos {
+        let row = &m[i * d..(i + 1) * d];
+        into.extend(pos.iter().map(|&j| row[j]));
+    }
+}
+
+/// The `p × p` matrix `m` transposed, appended to `into`.
+fn transpose_append(m: &[f64], p: usize, into: &mut Vec<f64>) {
+    for j in 0..p {
+        into.extend((0..p).map(|i| m[i * p + j]));
+    }
 }
 
 thread_local! {
@@ -1543,41 +1572,11 @@ impl Sandwich {
         centred: bool,
         pen: Option<&[f64]>,
     ) -> Option<()> {
-        let d = self.dim();
-        let off = usize::from(self.intercept);
+        let p = self.bread_over(sc, idx, pen)?;
         let CovScratch {
-            solves,
-            pos,
-            bread,
-            meat,
-            col,
-            left,
-            left_t,
-            v,
-            out,
-            c,
-            row0,
-            pd,
-            ..
+            pos, meat, col, pd, ..
         } = sc;
-        pos.clear();
-        pos.extend((0..off).chain(idx.iter().map(|&i| i + off)));
-        let p = pos.len();
-        if p == 0 {
-            return None;
-        }
-        let pick = |m: &[f64], into: &mut Vec<f64>| {
-            into.clear();
-            into.extend(
-                pos.iter()
-                    .flat_map(|&i| pos.iter().map(move |&j| m[i * d + j])),
-            );
-        };
-        pick(&self.bread, bread);
-        if let Some(pen) = pen {
-            self.add_penalty(bread, pos, pen)?;
-        }
-        pick(meat_src, meat);
+        pick(meat_src, pos, self.dim(), meat);
         let lag = match lag {
             Lag::Window | Lag::WindowDefinite if !self.windowed() => Lag::Bartlett,
             l => l,
@@ -1597,18 +1596,112 @@ impl Sandwich {
         } else {
             self.add_lags(pos, meat, p, lag);
         }
+        self.sandwich_of_meat(sc, idx, p, centred)
+    }
+
+    /// The bread over `idx` (with the fit's penalty `pen`) picked into
+    /// `sc.bread`, its positions into `sc.pos`, and factorized into the
+    /// solve kept for order `p`, which it returns: `None` where it does not
+    /// factorize. The factor serves every meat read after it
+    /// ([`Self::sandwich_of_meat`]).
+    fn bread_over(&self, sc: &mut CovScratch, idx: &[usize], pen: Option<&[f64]>) -> Option<usize> {
+        let off = usize::from(self.intercept);
+        let CovScratch {
+            solves, pos, bread, ..
+        } = sc;
+        pos.clear();
+        pos.extend((0..off).chain(idx.iter().map(|&i| i + off)));
+        let p = pos.len();
+        if p == 0 {
+            return None;
+        }
+        pick(&self.bread, pos, self.dim(), bread);
+        if let Some(pen) = pen {
+            self.add_penalty(bread, pos, pen)?;
+        }
         let work = kept_work(solves, p, p);
         if factorize_kept(bread, p, work)? != 0 {
             return None;
         }
+        Some(p)
+    }
+
+    /// `B⁻¹ M B⁻¹` into `sc.out`, `M` the `p × p` meat in `sc.meat` and
+    /// `B` the bread [`Self::bread_over`] factorized, symmetrized; with the
+    /// intercept moved to the features' own units unless `centred`.
+    fn sandwich_of_meat(
+        &self,
+        sc: &mut CovScratch,
+        idx: &[usize],
+        p: usize,
+        centred: bool,
+    ) -> Option<()> {
+        sc.meats.clear();
+        sc.meats.extend_from_slice(&sc.meat);
+        self.sandwiches(sc, idx, p, 1, centred)?;
+        std::mem::swap(&mut sc.out, &mut sc.outs);
+        Some(())
+    }
+
+    /// [`Self::sandwich_of_meat`] of each of the `n` meats laid end to end
+    /// in `sc.meats` (`p × p` row-major each), into `sc.outs` in the same
+    /// layout, against the one factor of the bread. Each meat's columns are
+    /// solved beside the others', as many right-hand sides of one solve:
+    /// each right-hand side is its own column in faer's triangular solve,
+    /// and its products reach each entry of one column by the same sum
+    /// whatever the columns beside it, up to an order of [`BATCH_MAX`]
+    /// (`solve::tests`' `many_right_hand_sides_solve_as_each_alone`); past
+    /// it each meat is solved alone.
+    fn sandwiches(
+        &self,
+        sc: &mut CovScratch,
+        idx: &[usize],
+        p: usize,
+        n: usize,
+        centred: bool,
+    ) -> Option<()> {
+        let CovScratch {
+            solves,
+            meats,
+            col,
+            left,
+            left_t,
+            v,
+            outs,
+            c,
+            row0,
+            ..
+        } = sc;
+        let pp = p * p;
+        let work = kept_work(solves, p, p);
         // `B⁻¹ M B⁻¹`: the meat's columns solved, transposed (`M B⁻¹`, `M`
         // symmetric), and solved again. Column-major in and out.
         col.clear();
-        col.extend((0..p * p).map(|n| meat[(n % p) * p + n / p]));
-        solve_kept(col, p, p, work, left);
+        for m in meats.chunks_exact(pp).take(n) {
+            transpose_append(m, p, col);
+        }
+        if n == 1 || p <= BATCH_MAX {
+            solve_kept(col, p, n * p, work, left);
+        } else {
+            left.clear();
+            for m in 0..n {
+                solve_kept(&col[m * pp..(m + 1) * pp], p, p, work, v);
+                left.extend_from_slice(v);
+            }
+        }
         left_t.clear();
-        left_t.extend((0..p * p).map(|n| left[(n % p) * p + n / p]));
-        solve_kept(left_t, p, p, work, v);
+        for m in left.chunks_exact(pp) {
+            transpose_append(m, p, left_t);
+        }
+        if n == 1 || p <= BATCH_MAX {
+            solve_kept(left_t, p, n * p, work, v);
+        } else {
+            v.clear();
+            for m in 0..n {
+                solve_kept(&left_t[m * pp..(m + 1) * pp], p, p, work, left);
+                v.extend_from_slice(left);
+            }
+        }
         // A quantile fit's covariance is over its errors' density at the
         // quantile squared ([`QuantileDensity`]); none before it has one.
         let over = match self.more().and_then(|m| m.density.as_ref()) {
@@ -1618,34 +1711,142 @@ impl Sandwich {
             }
             None => 1.0,
         };
-        // Column-major `v`: entry (i, j) at `j·p + i`; symmetric.
-        out.clear();
-        out.extend((0..p * p).map(|n| {
-            let (i, j) = (n / p, n % p);
-            0.5 * (v[j * p + i] + v[i * p + j]) * over
-        }));
         if self.intercept && !centred {
-            // The intercept in the features' own units is `β₀ − c'β_x`:
-            // `T V T'` with `T = [[1, −c'], [0, I]]`.
             c.clear();
             c.push(0.0);
             c.extend(
                 idx.iter()
                     .map(|&i| self.origin.get(i).copied().unwrap_or(0.0)),
             );
-            // Row 0 of `T V`: `v_0j − Σ_a c_a v_aj`.
-            row0.clear();
-            row0.extend(
-                (0..p).map(|j| out[j] - (1..p).map(|a| c[a] * out[a * p + j]).sum::<f64>()),
-            );
-            let v00 = row0[0] - (1..p).map(|b| c[b] * row0[b]).sum::<f64>();
-            for j in 1..p {
-                out[j] = row0[j];
-                out[j * p] = row0[j];
+        }
+        outs.clear();
+        for v in v.chunks_exact(pp) {
+            let at = outs.len();
+            // Column-major `v`: entry (i, j) at `j·p + i`; symmetric.
+            for i in 0..p {
+                for j in 0..p {
+                    outs.push(0.5 * (v[j * p + i] + v[i * p + j]) * over);
+                }
             }
-            out[0] = v00;
+            if self.intercept && !centred {
+                // The intercept in the features' own units is `β₀ − c'β_x`:
+                // `T V T'` with `T = [[1, −c'], [0, I]]`.
+                let out = &mut outs[at..at + pp];
+                // Row 0 of `T V`: `v_0j − Σ_a c_a v_aj`.
+                row0.clear();
+                row0.extend(
+                    (0..p).map(|j| out[j] - (1..p).map(|a| c[a] * out[a * p + j]).sum::<f64>()),
+                );
+                let v00 = row0[0] - (1..p).map(|b| c[b] * row0[b]).sum::<f64>();
+                for j in 1..p {
+                    out[j] = row0[j];
+                    out[j * p] = row0[j];
+                }
+                out[0] = v00;
+            }
         }
         Some(())
+    }
+
+    /// Each coefficient's variance under the window, floored by Bartlett's
+    /// (module docs of `hac_kernel`), into `sc.out` (its diagonal; the rest
+    /// is the window's). One bread, factorized once, and one pass over the
+    /// lag sums, which build both meats; each is then read as
+    /// [`Self::covariance_with_meat`] reads it alone, to the bit.
+    fn floored_covariance(
+        &self,
+        sc: &mut CovScratch,
+        idx: &[usize],
+        pen: Option<&[f64]>,
+    ) -> Option<()> {
+        let p = self.bread_over(sc, idx, pen)?;
+        self.floored_after_bread(sc, idx, p)
+    }
+
+    /// [`Self::floored_covariance`] against the bread [`Self::bread_over`]
+    /// left factorized for order `p`.
+    fn floored_after_bread(&self, sc: &mut CovScratch, idx: &[usize], p: usize) -> Option<()> {
+        sc.meats.clear();
+        self.push_floored_meats(sc, p);
+        self.sandwiches(sc, idx, p, 2, false)?;
+        Self::floor_of(sc, p, 0);
+        Some(())
+    }
+
+    /// Bartlett's meat and then the window's, from one pass over the lag
+    /// sums, appended to `sc.meats`.
+    fn push_floored_meats(&self, sc: &mut CovScratch, p: usize) {
+        let pp = p * p;
+        let CovScratch { pos, meats, .. } = sc;
+        let at = meats.len();
+        pick_append(&self.meat, pos, self.dim(), meats);
+        meats.extend_from_within(at..at + pp);
+        let (bartlett, window) = meats[at..].split_at_mut(pp);
+        self.add_lags_both(pos, bartlett, window, p);
+    }
+
+    /// The window's covariance (`sc.outs`' block `at + 1`), each diagonal
+    /// entry floored by Bartlett's (block `at`), into `sc.out`.
+    fn floor_of(sc: &mut CovScratch, p: usize, at: usize) {
+        let pp = p * p;
+        sc.out.clear();
+        sc.out
+            .extend_from_slice(&sc.outs[(at + 1) * pp..(at + 2) * pp]);
+        for a in 0..p {
+            let b = sc.outs[at * pp + a * p + a];
+            let v = &mut sc.out[a * p + a];
+            if !(v.is_nan() || b.is_nan()) {
+                *v = v.max(b);
+            }
+        }
+    }
+
+    /// [`Self::add_lags`] under Bartlett's weights into `bartlett` and the
+    /// window's into `window`, in one pass over the lag sums: each entry
+    /// takes the same terms in the same order as `add_lags` adds them.
+    fn add_lags_both(&self, pos: &[usize], bartlett: &mut [f64], window: &mut [f64], p: usize) {
+        let d = self.dim();
+        let lags = self.lags as f64;
+        let kernel = self.kernel;
+        for (l, g) in self.gammas.iter().enumerate() {
+            let b = 1.0 - (l + 1) as f64 / (lags + 1.0);
+            let w = match kernel {
+                Some(k) => k.weight(l + 1, self.lags),
+                None => b,
+            };
+            if b == 0.0 && w == 0.0 {
+                continue;
+            }
+            for i in 0..p {
+                for j in 0..=i {
+                    let s = g[pos[i] * d + pos[j]] + g[pos[j] * d + pos[i]];
+                    if b != 0.0 {
+                        let t = b * s;
+                        bartlett[i * p + j] += t;
+                        if j != i {
+                            bartlett[j * p + i] += t;
+                        }
+                    }
+                    if w != 0.0 {
+                        let t = w * s;
+                        window[i * p + j] += t;
+                        if j != i {
+                            window[j * p + i] += t;
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(c) = self.clock.as_deref() {
+            let lb = c.lagged();
+            let lw = c.lagged_window().unwrap_or(lb);
+            for i in 0..p {
+                for j in 0..p {
+                    bartlett[i * p + j] += lb[pos[i] * d + pos[j]];
+                    window[i * p + j] += lw[pos[i] * d + pos[j]];
+                }
+            }
+        }
     }
 
     /// The standard errors of the coefficients over the features `idx`
@@ -1676,20 +1877,57 @@ impl Sandwich {
             if hac && self.windowed() {
                 // Each coefficient's variance is the larger of the window's
                 // and Bartlett's (module docs of `hac_kernel`).
-                self.covariance_with_meat(sc, idx, &self.meat, Lag::Bartlett, false, pen)?;
-                sc.floor.clear();
-                sc.floor.extend((0..p).map(|a| sc.out[a * p + a]));
-                self.covariance_with_meat(sc, idx, &self.meat, Lag::Window, false, pen)?;
-                for (a, &b) in sc.floor.iter().enumerate() {
-                    let v = &mut sc.out[a * p + a];
-                    if !(v.is_nan() || b.is_nan()) {
-                        *v = v.max(b);
-                    }
-                }
+                self.floored_covariance(sc, idx, pen)?;
             } else {
                 self.covariance_with_meat(sc, idx, &self.meat, Lag::of(hac), false, pen)?;
             }
             self.diag_se(&sc.out, idx, scale)
+        })
+    }
+
+    /// [`Self::standard_errors_penalized`] without lags and, where `hac`,
+    /// with them: the two reads of one row against one factor of the bread,
+    /// each to the bit what its own call returns.
+    pub fn standard_errors_both(
+        &self,
+        idx: &[usize],
+        hac: bool,
+        pen: Option<&[f64]>,
+    ) -> (Option<Vec<f64>>, Option<Vec<f64>>) {
+        let off = usize::from(self.intercept);
+        let Some(scale) = self.ready_scale() else {
+            return (None, None);
+        };
+        with_cov(idx.len() + off, |sc| {
+            let Some(p) = self.bread_over(sc, idx, pen) else {
+                return (None, None);
+            };
+            let (d, pp) = (self.dim(), p * p);
+            sc.meats.clear();
+            pick_append(&self.meat, &sc.pos, d, &mut sc.meats);
+            let windowed = hac && self.windowed();
+            if windowed {
+                self.push_floored_meats(sc, p);
+            } else if hac {
+                let CovScratch { pos, meats, .. } = &mut *sc;
+                meats.extend_from_within(0..pp);
+                self.add_lags(pos, &mut meats[pp..], p, Lag::Bartlett);
+            }
+            let n = 1 + usize::from(hac) + usize::from(windowed);
+            if self.sandwiches(sc, idx, p, n, false).is_none() {
+                return (None, None);
+            }
+            let plain = self.diag_se(&sc.outs[..pp], idx, scale);
+            if !hac {
+                return (plain, None);
+            }
+            if windowed {
+                Self::floor_of(sc, p, 1);
+            } else {
+                sc.out.clear();
+                sc.out.extend_from_slice(&sc.outs[pp..2 * pp]);
+            }
+            (plain, self.diag_se(&sc.out, idx, scale))
         })
     }
 

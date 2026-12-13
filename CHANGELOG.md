@@ -3276,24 +3276,30 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Performance
 
-- **The window under a horizon reads a second sandwich, and the bread
-  its penalty** (review 2026-12-11, HSP-04 and LIN-02). Timed on arm64,
-  base and branch dev wheels alternated A-B-B-A, medians of 12 runs of
-  200,000 rows (`ewridge`, 5 features, `half_life=200`, `coef_every=0`, so
-  every row reads its errors; 1-minute load 5.6 to 8.4): with no
-  diagnostic 348 -> 344 ns a row (the row plan's 32 more bytes a row cost
-  nothing measurable); `emit_robust_se` with no lags 946 -> 1,024 (+8%, the
-  penalty asked of the model and added to the bread each read), with
-  `robust_se_lags=6` 1,703 -> 1,823 (+7%), under `horizon_rows=3` 1,686 ->
-  2,363 (+40%; 1,790, +6%, under `hac_kernel="bartlett"`): the window's
-  covariance read beside Bartlett's floor, a second solve of the sandwich
-  each row it is read; and calibration, specification tests and breaks
-  under the same horizon 5,220 -> 5,525 (+6%). A spec that reads its errors
-  on fewer rows (`coef_every`) pays the read on those rows alone. The
-  breaks' per-coefficient factor, one channel a tested feature, was
-  measured and left out: its fold and reads cost 28 to 732 ns a row (1 to
-  20 features, 4 to 40 lags), 2.4% to 3.9% of a bank row at up to 10 lags
-  and 5.1% to 5.9% at 40.
+- **The window under a horizon reads its floor from the same lag sums,
+  and every robust read factors its bread once a row** (review
+  2026-12-11, HSP-04 and LIN-02). The window and Bartlett's floor are two
+  weightings of the same lag sums, so one pass over them builds both
+  meats; `se_coef_hc0` and `se_coef_hac` read one factor of the bread, and
+  their meats are solved as the right-hand sides of one solve, which takes
+  each column by the same products it takes alone (up to 16
+  coefficients; past it each meat is solved alone); the triangular solves
+  keep their scratch. Outputs and saved states are unchanged to the bit.
+  Timed on arm64, dev wheels before the window, with it as first
+  written, and with this entry, alternated A-B-C-C-B-A,
+  medians of 12 runs of 200,000 rows (`ewridge`, 5 features,
+  `half_life=200`, `coef_every=0`, so every row reads its errors; 1-minute
+  load 13 to 23): with no diagnostic 352 -> 355 ns a row; `emit_robust_se`
+  with no lags 1,007 -> 1,004 (the window before this entry 1,034); with
+  `robust_se_lags=6` 1,855 -> 1,493 (-20%; 1,858); under `horizon_rows=3`
+  1,835 -> 1,710 (-7%; 2,404, +31%, when the floor was a second read);
+  and calibration, specification tests and breaks under the same horizon
+  5,804 -> 5,553 (-4%; 5,731). A spec that reads its errors on fewer rows
+  (`coef_every`) pays the read on those rows alone. The breaks'
+  per-coefficient factor, one channel a tested feature, was measured and
+  left out: its fold and reads cost 28 to 732 ns a row (1 to 20 features,
+  4 to 40 lags), 2.4% to 3.9% of a bank row at up to 10 lags and 5.1% to
+  5.9% at 40.
 
 - **The tree ensembles' calibration costs 0.18 to 0.24 us a row** on arm64
   (10 E1 streams of 2,000 rows a wrapper, ten trees, two classes, A-B-B-A

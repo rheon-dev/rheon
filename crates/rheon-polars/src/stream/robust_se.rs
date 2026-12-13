@@ -40,10 +40,17 @@ pub(super) fn robust_se_row(
         if let Some(dst) = cluster {
             dst[ri] = c.robust_se_type(cfg, rheon_core::RobustSeType::Cluster, &pen);
         }
-    } else if let Some(se) = c.robust_se(cfg, false, &pen)
-        && let Some(dst) = hc0
-    {
-        dst[ri] = Some(se);
+    } else {
+        // HC0's and the lags' reads share each slot's factor of its bread.
+        let both = cfg.hac() && hac.is_some();
+        let (plain, lagged) = c.robust_se_both(cfg, both, &pen);
+        if let (Some(se), Some(dst)) = (plain, hc0) {
+            dst[ri] = Some(se);
+        }
+        if let Some(dst) = hac.filter(|_| both) {
+            dst[ri] = lagged;
+        }
+        return;
     }
     if cfg.hac()
         && let Some(dst) = hac

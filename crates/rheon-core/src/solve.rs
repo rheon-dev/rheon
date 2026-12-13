@@ -1488,6 +1488,8 @@ pub(crate) struct SolveWork {
     chol: CholWork,
     l: Mat<f64>,
     x: QuadWork,
+    /// The triangular solves' scratch, kept between [`solve_kept`]'s calls.
+    solve: CholWork,
 }
 
 impl Default for SolveWork {
@@ -1496,6 +1498,7 @@ impl Default for SolveWork {
             chol: CholWork::default(),
             l: Mat::new(),
             x: QuadWork::default(),
+            solve: CholWork::default(),
         }
     }
 }
@@ -1538,7 +1541,22 @@ pub(crate) fn solve_kept(b: &[f64], k: usize, m: usize, work: &mut SolveWork, ou
             *v = b[j * k + i];
         }
     }
-    solve_in_place(&work.l, x.as_mut());
+    let l = work.l.as_ref();
+    if m < 2 * TILE && l.nrows() > SMALL_SOLVE {
+        // One band, solved where it is ([`solve_band`]), its scratch the
+        // one kept here rather than a buffer of its own each call: the
+        // scratch is written before it is read, so the bits are the same.
+        let req = llt::solve::solve_in_place_scratch::<f64>(l.nrows(), m, Par::Seq);
+        llt::solve::solve_in_place_with_conj(
+            l,
+            Conj::No,
+            x.as_mut(),
+            Par::Seq,
+            work.solve.stack(req),
+        );
+    } else {
+        solve_in_place(&work.l, x.as_mut());
+    }
     out.clear();
     for j in 0..m {
         out.extend_from_slice(x.col_as_slice(j));
