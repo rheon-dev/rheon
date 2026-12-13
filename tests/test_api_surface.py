@@ -1301,6 +1301,7 @@ ENUM_PROBES: list[
         {"optimal": {"l2": 0.01, "learning_rate": None}},
     ),
     ("bandit.policy", "bandit", {}, "model.policy", "word"),
+    ("bandit.alpha", "bandit", {}, "model.alpha", "word"),
 ]
 
 _QUOTED = re.compile(r'"([^"]*)"|`([^`]*)`|\'([^\']*)\'')

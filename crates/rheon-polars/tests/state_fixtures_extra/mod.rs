@@ -1320,6 +1320,23 @@ fn every_form_a_schema_moved_is_written_by_a_fixture() {
         ("bank_plan525", "standalone feature KS window", |p, v| {
             p.ends_with(".checks.0.health_ks.window") && v.as_u64() == Some(16)
         }),
+        // Schema 74 (review 2026-12-11, TREE-02/CEN-01): `bandit`'s scale-free
+        // prior, `alpha="auto"`, and pooled context/reward/sigma state.
+        ("bank_pinned", "bandit scale_free flag", |p, v| {
+            p.ends_with(".Bandit.cfg.scale_free") && v.as_bool() == Some(true)
+        }),
+        ("bank_pinned", "bandit alpha_auto flag", |p, v| {
+            p.ends_with(".Bandit.cfg.alpha_auto") && v.as_bool() == Some(true)
+        }),
+        ("bank_pinned", "bandit pooled context variance", |p, v| {
+            p.contains(".Bandit.equi.ctx.c.") && v.as_f64().is_some_and(|x| x > 0.0)
+        }),
+        ("bank_pinned", "bandit pooled sigma_var", |p, v| {
+            p.ends_with(".Bandit.equi.sigma_var") && v.as_f64().is_some_and(|x| x > 0.0)
+        }),
+        ("bank_pinned", "bandit pooled reward_mean", |p, v| {
+            p.ends_with(".Bandit.equi.reward_mean") && v.as_f64().is_some_and(f64::is_finite)
+        }),
     ];
     for (kind, form, holds) in FORMS {
         let f = frozen::ALL

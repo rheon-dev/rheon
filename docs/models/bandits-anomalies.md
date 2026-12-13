@@ -24,47 +24,56 @@ Disjoint linear contextual bandit over a logged `(arm, reward)` stream supportin
 | **Use when** | You select discrete actions from context features on logged `(arm, reward)` streams via LinUCB, linear Thompson sampling, or epsilon-greedy. |
 | **Inputs & outputs** | `features`, `arm`, `reward`, `arms` → `arm`, `score`, `score_<arm>`, optional `p_arm` (`epsilon_greedy`), `coef`. |
 | **Cost & state** | $O(d^2)$ per row without decay or $O(d^3)$ per decayed arm refactor; $O(K d^2)$ state validated upfront against `max_state_bytes`. |
-| **Decay & window** | `half_life` decays each arm's data separately from its fixed `ridge * I` prior; refuses `window_size`. |
-| **Warm-up & gates** | Default `min_weight=0` (checked on observed-reward weight); null `arm`/`reward` or weight `0` still recommends without learning. |
+| **Decay & window** | `half_life` decays each arm's data and the pooled context, reward, and noise moments while keeping the standardized `ridge * I` prior undecayed; refuses `window_size`. |
+| **Warm-up & gates** | Default `min_weight=0` (checked on observed-reward weight); null `arm`/`reward` or weight `0` still recommends without learning; before `sigma_hat` is identified, exploratory policies pull arms in turn. |
 
 #### Update rule
 
-Each arm `a` maintains exponentially decayed Gram moments beside a non-decaying ridge prior (discounted LinUCB, Russac, Vernade, and Cappé 2019). With context `z = [1, x]` (or `x` when `fit_intercept=False`), decay `λ`, and `g_a` the accumulated decay since arm `a` was last logged:
+The model tracks pooled exponentially decayed context moments `(m, v)` (or raw second moments `raw` when `fit_intercept=False`), pooled running mean reward `m_r` (`0` when `fit_intercept=False`), and pooled recursive-residual variance `sigma_hat²` over all logged rows, each read strictly before scoring the incoming row. Active feature coordinates are those with positive spread (`v_j > 0`, or `raw_j > 0` without an intercept); constant features take no prior and carry slope `0` until they vary.
+
+In standardized coordinates `u = [1, (x_j - m_j) / √v_j]` over active features (or `[x_j / √raw_j]` without an intercept), each arm `a` uses an undecayed prior of `ridge` pseudo-rows (`ridge · I` here, or $A_0 = \text{ridge} \cdot \begin{bmatrix} 1 & m^\top \\ m & m m^\top + \operatorname{diag}(v) \end{bmatrix}$ in raw coordinates). That prior adds to the arm's decayed data `(D_a, d_a)` centered on `m_r`:
 
 $$
 \begin{aligned}
-A_a &= \text{ridge} \cdot I + g_a D_a, & \theta_a &= A_a^{-1}(g_a d_a) \\
-\text{width}_a &= \sqrt{z^\top A_a^{-1} z} \le \frac{\lVert z \rVert}{\sqrt{\text{ridge}}} \\
-\text{LinUCB:} \quad \text{score}_a &= z^\top \theta_a + \alpha \cdot \text{width}_a \\
-\text{LinTS:} \quad \text{score}_a &= z^\top \tilde{\theta}_a, & \tilde{\theta}_a &\sim \mathcal{N}(\theta_a,\; \alpha^2 A_a^{-1}) \\
-\text{epsilon\_greedy:} \quad \text{score}_a &= z^\top \theta_a
+A_a &= \text{ridge} \cdot I + D_a, & \theta_a &= A_a^{-1} d_a \\
+\text{width}_a &= \hat{\sigma} \sqrt{u^\top A_a^{-1} u} \le \hat{\sigma} \frac{\lVert u \rVert}{\sqrt{\text{ridge}}} \\
+\text{LinUCB:} \quad \text{score}_a &= m_r + u^\top \theta_a + \alpha \cdot \text{width}_a \\
+\text{LinTS:} \quad \text{score}_a &= m_r + u^\top \tilde{\theta}_a, & \tilde{\theta}_a &\sim \mathcal{N}\!\left(\theta_a,\; (\alpha \hat{\sigma})^2 A_a^{-1}\right) \\
+\text{epsilon\_greedy:} \quad \text{score}_a &= m_r + u^\top \theta_a
 \end{aligned}
 $$
 
-Each row reads `g_a` decayed across the incoming step so clock gaps widen exploration before choosing an arm. Afterward, every arm decays `g_a ← λ · g_a`, and any positive-weight row with logged `(arm, reward) = (a*, r)` updates its arm:
+Here `alpha` is measured in units of posterior standard deviations. For `"linucb"`, the default `alpha="auto"` sets $\alpha = \sqrt{2 \ln(1 + W)}$ from total decayed learned weight $W$ across all arms; under a finite `half_life`, a fixed `alpha=2.0` is a reasonable setting for a steady exploration width. For `"lints"`, `alpha` defaults to `1.0` for exact posterior sampling.
+
+Each row decays arm data over the incoming step before reading so clock gaps widen exploration before choosing an arm. On a positive-weight row with logged `(arm, reward) = (a*, r)`:
 
 $$
 \begin{aligned}
-D_{a^*} &\leftarrow g_{a^*} D_{a^*} + w\, z z^\top, &
-d_{a^*} &\leftarrow g_{a^*} d_{a^*} + w\, r\, z, &
-g_{a^*} &\leftarrow 1 \\
+e &= r - \left(m_r + u^\top \theta_{a^*}\right), & h &= u^\top A_{a^*}^{-1} u, &
+\hat{\sigma}^2 &\leftarrow \frac{\lambda W_\sigma \hat{\sigma}^2 + w \cdot e^2 / (1 + h)}{\lambda W_\sigma + w} \\
+D_{a^*} &\leftarrow \lambda D_{a^*} + w\, u u^\top, &
+d_{a^*} &\leftarrow \lambda d_{a^*} + w (r - m_r) u, &
 \text{weight\_sum} &\leftarrow \lambda \cdot \text{weight\_sum} + w
 \end{aligned}
 $$
 
+Pooled context moments `(m, v)` and reward mean `m_r` update at the same decay `λ`, and each arm stores arm-centered moments to avoid cancellation under large feature or reward shifts. When `fit_intercept=True`, the very first learned row does not fold into `sigma_hat²`, so adding any constant to every reward shifts every arm's mean by that constant, leaves `sigma_hat` and every width unchanged, and changes no arm pull.
+
 #### Notes
 
-**Prior reversion under forgetting.** Unlogged arms decay smoothly back to their fresh prior (mean `0`, width `‖z‖ / √ridge`). Decaying the ridge prior alongside data would double unlogged arm widths every two half-lives until overflow. Each arm's Cholesky factor of `A_a` is cached while `g_a` is unchanged and rebuilt from `(D_a, d_a, g_a)` on load for bit-identical resume, taking `O(d³)` per arm under decay and `O(d²)` without decay. Widths exceeding `‖z‖ / √ridge` from near-singular rounding clamp to that bound. Because `ridge` sits on the unnormalized sum scale, rescaling row weights changes effective regularization just like `rls`.
+**Scale and shift equivariance.** The prior is `ridge · I` in pooled standardized coordinates, the intercept prior is centered on `m_r`, and exploration widths multiply by `sigma_hat`. Arm recommendations are therefore invariant to rescaling rewards by any positive constant, shifting rewards by any constant (when `fit_intercept=True`), and rescaling or shifting any feature independently. Before `sigma_hat` is positive (or while no feature has spread under `fit_intercept=False`), exploratory policies (`"linucb"` with `alpha > 0`, `"lints"`) pull arms in turn (least decayed learned weight first).
 
-**Random draw indexing.** `"lints"` and `"epsilon_greedy"` index Philox draws by prior positive-weight learned rows plus preceding unlearned positive-weight evaluation rows (in `predict` or under `embargo`). That guarantees fresh draws per decision and exact `p_arm`, while zero-weight rows share the next row's draw.
+**Discounted covariance and prior reversion.** Under finite `half_life`, `bandit` keeps $\hat{\sigma}^2 A_a^{-1}$ — the posterior covariance of the discounted linear model — rather than the heteroskedastic sandwich $A_a^{-1} B_a A_a^{-1}$. Russac, Vernade, and Cappé (2019)'s D-LinUCB bound pairs that sandwich with an explicit non-stationarity drift term. Keeping the discount-model standard deviation $\hat{\sigma}\sqrt{u^\top A_a^{-1} u}$ lets an unlogged arm's width grow smoothly back toward $\hat{\sigma}\lVert u \rVert / \sqrt{\text{ridge}}$ while its posterior mean reverts to an average arm (`m_r` with an intercept, `0` without), sending the policy back to abandoned arms instead of locking them out. Decaying the ridge prior alongside data would instead double unlogged arm widths every two half-lives until overflow. Widths exceeding $\lVert u \rVert / \sqrt{\text{ridge}}$ from near-singular rounding clamp to that bound. Because `ridge` counts pseudo-rows on the unnormalized weight scale, rescaling row weights changes effective regularization just like `rls`.
+
+**Random draw indexing.** `"lints"` and `"epsilon_greedy"` index Philox draws by prior positive-weight learned rows plus preceding unlearned positive-weight evaluation rows (in `predict` or under `embargo`). That guarantees fresh draws per decision and exact `p_arm`, while zero-weight rows share the next row's draw and leave pooled moments and `sigma_hat` unchanged.
 
 **Weights and warm-up.** `weight_sum` tracks decayed weight across all positive-weight rows, whereas `min_weight` checks only decayed weight from rows with observed rewards that actually stepped an arm.
 
-**Cross-platform determinism.** With no decay, IEEE arithmetic and `sqrt` produce bit-identical outputs on every platform. Under decay, platform `λ` math keeps results identical to the last bits.
+**Cross-platform determinism.** With no decay, IEEE arithmetic, `sqrt`, and portable `log1p` (for `alpha="auto"`) produce bit-identical outputs on every platform. Under decay, platform `λ` math keeps results identical to the last bits.
 
-**Outputs.** Emits `arm` (`Enum` of `arms`), `score`, per-arm `score_<arm>` in `arms` order, `p_arm` (only for `policy="epsilon_greedy"`), `weight_sum`, `settled_frac`, `withheld_reason`, and flattened per-arm `coef` (`[intercept] + features`, indexed by `(arm, term)` in `rp.spec.coef_index`).
+**Outputs.** Emits `arm` (`Enum` of `arms`), `score`, per-arm `score_<arm>` in `arms` order, `p_arm` (only for `policy="epsilon_greedy"`), `weight_sum`, `settled_frac`, and `withheld_reason`. It also emits flattened per-arm `coef` in raw feature coordinates (`[intercept] + features`, indexed by `(arm, term)` in `rp.spec.coef_index`), with slope `0` for any feature without observed spread yet.
 
-**State budget.** `max_state_bytes` (`256 KiB` default, at most `max_total_bytes`) is checked upfront against per-group state, storing each arm's upper triangle of `D_a`, `d_a`, `g_a`, plus its cached factor upper triangle, `R⁻ᵀ g_a d_a`, and cached `g_a`.
+**State budget.** `max_state_bytes` (`256 KiB` default, at most `max_total_bytes`) is checked upfront against per-group state, storing each arm's arm-centered moments and decay, pooled context, reward, and recursive-residual moments, and each arm's cached Cholesky factor.
 
 ### `half_space_trees` — streaming Half-Space Trees anomaly detection
 

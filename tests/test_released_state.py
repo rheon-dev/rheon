@@ -494,6 +494,18 @@ DECLARED: dict[tuple[str, str], str] = {
         "weight as an importance under `merit_preprune`"
         for name in ("hoeffding_tree_classifier", "hoeffding_tree_regressor")
     },
+    # Review 2026-12-11 (TREE-02, CEN-01; zero Rule 5 exception): `bandit`
+    # standardizes its context prior, centres its intercept prior on the pooled
+    # running mean reward, scales exploration widths by `sigma_hat`, and
+    # defaults `linucb` to `alpha="auto"`. A 2.1.0 saved file pins
+    # `bandit_scale="absolute"` and `alpha=1.0` on load and continues as 2.1.0
+    # did, to the bit.
+    **{
+        (name, "2.1.0"): "the next release, Changed: contextual bandits standardize their "
+        "context prior, centre the intercept prior on the pooled mean reward, scale "
+        "exploration widths by sigma_hat, and default linucb to alpha='auto'"
+        for name in ("bandit", "bandit_lints", "bandit_eps_greedy")
+    },
 }
 
 #: The moved specs a release's file goes on in under a rule of this build's

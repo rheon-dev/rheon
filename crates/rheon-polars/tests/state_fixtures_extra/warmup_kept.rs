@@ -54,6 +54,14 @@ pub(crate) fn kept_bank(specs: Vec<Spec>) -> Result<Bank, String> {
             {
                 pinned.insert("ridge".into(), serde_json::json!(1e-6));
             }
+            if model["type"].as_str() == Some("bandit") {
+                pinned.insert("bandit_scale".into(), "absolute".into());
+                if model["policy"].as_str() != Some("epsilon_greedy")
+                    && model.get("alpha").is_none_or(serde_json::Value::is_null)
+                {
+                    pinned.insert("alpha".into(), serde_json::json!(1.0));
+                }
+            }
             if !pinned.is_empty() {
                 v["pinned"] = serde_json::Value::Object(pinned);
             }

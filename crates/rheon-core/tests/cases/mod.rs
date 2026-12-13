@@ -14,6 +14,7 @@
 
 use rheon_core::*;
 
+mod bandit;
 #[path = "../garch_series/mod.rs"]
 mod garch_series;
 mod tree_local_conformal;
@@ -6615,36 +6616,13 @@ pub fn all() -> Vec<Case> {
             200
         ),
         tree_local_conformal::case(),
-        // Contextual bandit (LinUCB, LinTS, eps-greedy): per-arm decayed data
-        // information, its decay since the last pull, and the draw counter
-        // `n_scored`.
-        case!(
-            "bandit",
-            "Bandit",
-            Bandit,
-            Bandit::new(bandit_cfg(BanditPolicy::Linucb)).unwrap(),
-            K,
-            Targets::Bandit(3),
-            40
-        ),
-        case!(
-            "bandit_lints",
-            "Bandit",
-            Bandit,
-            Bandit::new(bandit_cfg(BanditPolicy::Lints)).unwrap(),
-            K,
-            Targets::Bandit(3),
-            40
-        ),
-        case!(
-            "bandit_eps_greedy",
-            "Bandit",
-            Bandit,
-            Bandit::new(bandit_cfg(BanditPolicy::EpsilonGreedy)).unwrap(),
-            K,
-            Targets::Bandit(3),
-            40
-        ),
+        // Contextual bandit (LinUCB, LinTS, eps-greedy, and schema-74 scale-free):
+        // per-arm decayed data information, decay since last pull, draw counter,
+        // and pooled context/reward/noise state.
+        bandit::linucb(),
+        bandit::lints(),
+        bandit::eps_greedy(),
+        bandit::scale_free(),
         // Half-space trees: past two window pivots (both `l` and `r` active),
         // and inside the first tumbling window (`first_window = true`).
         case!(
@@ -7370,24 +7348,6 @@ fn hoeffding_tree_regressor_cfg(max_state_bytes: Option<u64>) -> HoeffdingTreeRe
         min_weight: 2.0,
         max_state_bytes,
         ..Default::default()
-    }
-}
-
-fn bandit_cfg(policy: BanditPolicy) -> BanditCfg {
-    BanditCfg {
-        n_features: K,
-        n_arms: 3,
-        policy,
-        alpha: 1.0,
-        epsilon: 0.15,
-        ridge: 1.0,
-        fit_intercept: true,
-        decay: decay(),
-        min_weight: 2.0,
-        seed: 7,
-        group_hash: 0x1234_5678,
-        slot: 3,
-        max_state_bytes: None,
     }
 }
 
