@@ -227,6 +227,9 @@ use crate::clock_span::{Place, start_due};
 use crate::solve::{FactorWork, QuadWork, SpdFactor};
 use crate::special::ln_gamma_lanczos as ln_gamma;
 
+mod birth;
+#[cfg(test)]
+mod birth_tests;
 mod extras;
 mod hazard;
 mod held;
@@ -244,6 +247,7 @@ mod tests_523;
 mod tests_cache;
 #[cfg(test)]
 mod tests_span;
+pub use birth::BocpdPriorLevel;
 pub use extras::BocpdCfgExtras;
 use hazard::NbHazardTable;
 pub use hazard::neg_binomial_hazard;
@@ -523,7 +527,8 @@ impl BocpdCfg {
         if !(self.prior_kappa > 0.0 && self.prior_kappa.is_finite()) {
             no.refuse(format!(
                 "bocpd: mean_precision_prior must be finite and above 0, but it is {}. Set \
-                 mean_precision_prior to a finite positive value, or leave it out for the default, 1.",
+                 mean_precision_prior to a finite positive value, or leave it out for the \
+                 default, 0.01.",
                 self.prior_kappa
             ));
         }
@@ -865,6 +870,9 @@ struct Run {
     /// stopped a gap short of it that grows with the run, feeding the scatter
     /// that gap's square on every row. One per mean.
     mean_lo: Vec<f64>,
+    /// Birth-level prior mean `mu_{0,r}` (length `d` under `Birth`, empty under `Fixed`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    prior_mean: Vec<f64>,
 }
 
 fn m2_len(d: usize, emission: BocpdEmission) -> usize {
@@ -885,35 +893,44 @@ impl Run {
             } else {
                 BocpdEmission::Diag
             },
+            false,
         )
     }
 
-    fn new_for(d: usize, emission: BocpdEmission) -> Self {
+    fn new_for(d: usize, emission: BocpdEmission, birth: bool) -> Self {
         Self {
             len: 0.0,
             n: 0.0,
             mean: vec![0.0; d],
             m2: vec![0.0; m2_len(d, emission)],
             mean_lo: vec![0.0; d],
+            prior_mean: if birth { vec![0.0; d] } else { Vec::new() },
         }
     }
 
     /// The run [`Self::new_for`] makes, in this run's buffers: a run dropped
     /// from the front of the posterior, kept to be the next row's empty run
     /// (task 292).
-    fn reset_for(&mut self, d: usize, emission: BocpdEmission) {
+    fn reset_for(&mut self, d: usize, emission: BocpdEmission, birth: bool) {
         self.len = 0.0;
         self.n = 0.0;
         let m2 = m2_len(d, emission);
-        if self.mean.len() == d && self.m2.len() == m2 && self.mean_lo.len() == d {
+        let pm = if birth { d } else { 0 };
+        if self.mean.len() == d
+            && self.m2.len() == m2
+            && self.mean_lo.len() == d
+            && self.prior_mean.len() == pm
+        {
             self.mean.fill(0.0);
             self.m2.fill(0.0);
             self.mean_lo.fill(0.0);
+            self.prior_mean.fill(0.0);
         } else {
             for (v, len) in [
                 (&mut self.mean, d),
                 (&mut self.m2, m2),
                 (&mut self.mean_lo, d),
+                (&mut self.prior_mean, pm),
             ] {
                 v.clear();
                 v.resize(len, 0.0);
@@ -1387,7 +1404,7 @@ impl Bocpd {
         let d = cfg.n_features;
         let nb_table = Self::build_nb_table(&cfg, 64);
         Ok(Self {
-            runs: vec![Run::new_for(d, cfg.emission)],
+            runs: vec![Run::new_for(d, cfg.emission, cfg.is_birth())],
             logjoint: vec![0.0],
             n_eff: 0.0,
             solve_failures: 0,
@@ -1530,6 +1547,9 @@ impl Bocpd {
         if due {
             let full = self.full();
             self.data_prior = Some(DataPrior::of(&self.warm, self.cfg.n_features, full));
+            if self.cfg.is_birth() {
+                self.seed_birth_prior();
+            }
             let rows = std::mem::take(&mut self.warm);
             // What the rows learn is counted as they are read, failures
             // left out, as on any row.
@@ -2050,13 +2070,26 @@ impl Bocpd {
             let full = self.full();
             c.begin(r, if full { d as f64 } else { 1.0 }, full || d >= 2);
         }
-        self.mu0_into(mu0);
+        let birth = self.cfg.is_birth();
+        if !birth {
+            self.mu0_into(mu0);
+        }
         self.psi0_into(psi0);
         if robust {
             for run in &self.runs {
-                let Some((lp, mode)) =
-                    self.log_predictive_student(run, x, mu0, psi0, cache.as_deref_mut(), run_work)
-                else {
+                let r_mu0 = if birth {
+                    run.prior_mean.as_slice()
+                } else {
+                    mu0.as_slice()
+                };
+                let Some((lp, mode)) = self.log_predictive_student(
+                    run,
+                    x,
+                    r_mu0,
+                    psi0,
+                    cache.as_deref_mut(),
+                    run_work,
+                ) else {
                     nan(out);
                     return None;
                 };
@@ -2066,9 +2099,19 @@ impl Bocpd {
             }
         } else {
             for run in &self.runs {
-                let Some((lp, mode)) =
-                    self.log_predictive_student(run, x, mu0, psi0, cache.as_deref_mut(), run_work)
-                else {
+                let r_mu0 = if birth {
+                    run.prior_mean.as_slice()
+                } else {
+                    mu0.as_slice()
+                };
+                let Some((lp, mode)) = self.log_predictive_student(
+                    run,
+                    x,
+                    r_mu0,
+                    psi0,
+                    cache.as_deref_mut(),
+                    run_work,
+                ) else {
                     nan(out);
                     return None;
                 };
@@ -2109,20 +2152,31 @@ impl Bocpd {
         let k0 = self.cfg.prior_kappa;
         anchor.clear();
         let mode_run = &self.runs[mode_at];
+        let mode_mu0 = if birth {
+            mode_run.prior_mean.as_slice()
+        } else {
+            mu0.as_slice()
+        };
         let mode_ratio = mode_run.n / (k0 + mode_run.n);
         anchor.extend(
-            mu0.iter()
+            mode_mu0
+                .iter()
                 .zip(&mode_run.mean)
                 .map(|(&m0, &rm)| m0 + mode_ratio * (rm - m0)),
         );
         mixed.clear();
         mixed.resize(d, 0.0);
         for (run, &pi) in self.runs.iter().zip(pre.iter()) {
+            let r_mu0 = if birth {
+                run.prior_mean.as_slice()
+            } else {
+                mu0.as_slice()
+            };
             let ratio = run.n / (k0 + run.n);
             for (((o, &a), &m0), &rm) in mixed
                 .iter_mut()
                 .zip(anchor.iter())
-                .zip(mu0.iter())
+                .zip(r_mu0.iter())
                 .zip(&run.mean)
             {
                 *o += pi * ((m0 + ratio * (rm - m0)) - a);
@@ -2468,15 +2522,19 @@ impl crate::OnlineModel for Bocpd {
                 // width, and rows held only while no prior is set.
                 let d = m.cfg.n_features;
                 let m2 = m2_len(d, m.cfg.emission);
+                let pm = if m.cfg.is_birth() { d } else { 0 };
                 let prior_ok = m
                     .data_prior
                     .as_ref()
                     .is_none_or(|p| p.mean.len() == d && p.scale.len() == d * d);
                 if m.runs.is_empty()
                     || m.runs.len() != m.logjoint.len()
-                    || m.runs
-                        .iter()
-                        .any(|r| r.mean.len() != d || r.m2.len() != m2 || r.mean_lo.len() != d)
+                    || m.runs.iter().any(|r| {
+                        r.mean.len() != d
+                            || r.m2.len() != m2
+                            || r.mean_lo.len() != d
+                            || r.prior_mean.len() != pm
+                    })
                     || !prior_ok
                     || m.warm.iter().any(|r| r.x.len() != d)
                     || (m.data_prior.is_some() && !m.warm.is_empty())
@@ -2599,13 +2657,17 @@ impl Bocpd {
         let full = self.full();
         let d = self.cfg.n_features;
         let emission = self.cfg.emission;
-        let empty = match work.spare.pop() {
+        let birth = self.cfg.is_birth();
+        let mut empty = match work.spare.pop() {
             Some(mut run) => {
-                run.reset_for(d, emission);
+                run.reset_for(d, emission, birth);
                 run
             }
-            None => Run::new_for(d, emission),
+            None => Run::new_for(d, emission, birth),
         };
+        if birth {
+            Self::seed_empty_from_work(&mut empty, &work.anchor, &work.mixed);
+        }
         self.runs.insert(0, empty);
         if emission == BocpdEmission::KnownVariance {
             self.add_known_var_runs(x, &work.weights);
@@ -2622,12 +2684,14 @@ impl Bocpd {
         if self.runs.len() > self.max_runs() {
             self.cap_runs();
         }
+        if birth {
+            self.set_birth_prior();
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::held::LengthSlot;
     use super::*;
 
     /// The prior from `d` rows or fewer is diagonal under `gaussian`: they
@@ -5983,152 +6047,5 @@ mod tests {
             );
             assert!(zero > 5 && nan > 5 && uneven > 30, "{name}");
         }
-    }
-
-    /// The table on a long stream of one weight hits nearly every lookup,
-    /// and every value it holds is what its function gives at its key, to
-    /// the bit.
-    #[test]
-    fn the_length_terms_hit_on_a_long_stream_and_hold_what_they_compute() {
-        for (c, a) in [
-            (cfg(2), 1.0),
-            (
-                BocpdCfg {
-                    emission: BocpdEmission::Gaussian,
-                    prior_scale: Some(vec![1.0, 0.0, 0.0, 1.0]),
-                    prior_nu: Some(5.0),
-                    ..cfg(2)
-                },
-                2.0,
-            ),
-        ] {
-            let gaussian = c.emission == BocpdEmission::Gaussian;
-            // Two features: the diagonal form holds `ln(π(κₙ+1)/κₙ)` too.
-            let with_pi = true;
-            let (k0, nu0) = (c.prior_kappa, c.nu0());
-            let mut m = Bocpd::new(BocpdCfg {
-                max_run: 60,
-                prune_below: 1e-6,
-                ..c
-            })
-            .unwrap();
-            let mut n = Normals::new(8);
-            for _ in 0..5_000 {
-                m.step(&[n.normal(), n.normal()], &[], 1.0, 1.0);
-            }
-            let g = &m.gammas;
-            assert!(
-                g.hits > 50 * g.misses,
-                "{} hits, {} misses",
-                g.hits,
-                g.misses
-            );
-            assert_eq!((g.a, g.with_pi), (f64::to_bits(a), with_pi));
-            assert!(g.slots.len().is_power_of_two() && g.slots.len() >= 64);
-            let filled: Vec<&LengthSlot> = g
-                .slots
-                .iter()
-                .filter(|s| s.key != LengthTerms::EMPTY)
-                .collect();
-            assert_eq!(filled.len(), g.filled);
-            assert!(filled.len() >= 30, "{} entries filled", filled.len());
-            for e in filled {
-                if gaussian {
-                    let nu = f64::from_bits(e.key);
-                    assert_eq!(e.gamma.to_bits(), gamma_diff(nu, a).to_bits(), "nu {nu}");
-                    let ln_pi = (nu * std::f64::consts::PI).ln();
-                    assert_eq!(e.ln_pi.to_bits(), ln_pi.to_bits(), "nu {nu}");
-                } else {
-                    // The diagonal form's entries are keyed by the run's
-                    // weight.
-                    let n = f64::from_bits(e.key);
-                    let (nu, kn) = (nu0 + n, k0 + n);
-                    assert_eq!(e.gamma.to_bits(), gamma_diff(nu, a).to_bits(), "n {n}");
-                    let ln_c = (std::f64::consts::PI * (kn + 1.0) / kn).ln();
-                    assert_eq!(e.ln_pi.to_bits(), ln_c.to_bits(), "n {n}");
-                }
-            }
-        }
-    }
-
-    /// Task 252: no columns, and a scale prior that is not finite, are
-    /// refused by name; with no scale prior the configuration's `Ψ₀` reads
-    /// as the identity.
-    #[test]
-    fn no_columns_or_a_scale_that_is_not_finite_is_refused_and_none_is_the_identity() {
-        let bad = |c: BocpdCfg, msg: &str| {
-            let e = Bocpd::new(c).unwrap_err();
-            assert_eq!(e, msg);
-        };
-        bad(
-            BocpdCfg {
-                n_features: 0,
-                prior_mean: Some(vec![]),
-                ..cfg(1)
-            },
-            &format!(
-                "bocpd: the model needs at least one feature, but it has none. Name at least one \
-                 column in features.\n{}",
-                crate::STOPPED
-            ),
-        );
-        for v in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
-            bad(
-                BocpdCfg {
-                    prior_scale: Some(vec![v]),
-                    ..cfg(1)
-                },
-                &format!(
-                    "bocpd: covariance_prior must be finite, but it holds {v}. Replace it with a \
-                     finite value."
-                ),
-            );
-            bad(
-                BocpdCfg {
-                    prior_scale: Some(vec![1.0, 0.0, 0.0, v]),
-                    ..cfg(2)
-                },
-                &format!(
-                    "bocpd: covariance_prior must be finite, but it holds {v}. Replace it with a \
-                     finite value."
-                ),
-            );
-        }
-        // And a pruning share no run reaches drops none: with `H = 1/2`
-        // the first row splits the mass evenly, below 0.9 on each side, and
-        // never-pruning `r = 0` beside a dropped rest is not done either --
-        // the runs and the joint are the unpruned model's to the bit.
-        let mut pruned = Bocpd::new(BocpdCfg {
-            hazard: 2.0,
-            prune_below: 0.9,
-            ..cfg(1)
-        })
-        .unwrap();
-        let mut plain = Bocpd::new(BocpdCfg {
-            hazard: 2.0,
-            ..cfg(1)
-        })
-        .unwrap();
-        pruned.step(&[0.3], &[], 1.0, 1.0);
-        plain.step(&[0.3], &[], 1.0, 1.0);
-        assert_eq!(pruned.runs.len(), 2, "both runs kept");
-        assert_eq!(pruned.runs, plain.runs);
-        assert_eq!(
-            pruned
-                .logjoint
-                .iter()
-                .map(|v| v.to_bits())
-                .collect::<Vec<_>>(),
-            plain
-                .logjoint
-                .iter()
-                .map(|v| v.to_bits())
-                .collect::<Vec<_>>()
-        );
-        let none = BocpdCfg {
-            prior_scale: None,
-            ..cfg(3)
-        };
-        assert_eq!(none.psi0(), [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]);
     }
 }

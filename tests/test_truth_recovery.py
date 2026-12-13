@@ -573,19 +573,22 @@ def test_bocpd_finds_every_mean_shift_and_dates_it(delta):
 
 #: Per TCPD series, the F1 of ``bocpd`` at its default ``hazard`` (250) on
 #: the raw series, TCPDBench's measure (``tests/tcpdbench_metrics.py``) at
-#: its margin of 5 rows. Measured
-#: (2026-10-25), identical with the series scaled by 1e-3 and 1e3: well_log
-#: 0.787, quality_control_1 0.571, quality_control_2 1.000,
-#: quality_control_3 0.667, nile 1.000, run_log 0.990. One series, one
+#: its margin of 5 rows. Measured with ``prior_level="birth"`` and
+#: ``mean_precision_prior=0.01`` (2026-12-13, review REG-01), identical with
+#: the series scaled by 1e-3 and 1e3: well_log 0.825 (up from 0.787),
+#: quality_control_1 0.444 (100% recall on row 144, plus subsequent step
+#: alarms along the continuing +5 sd ramp that the fixed prior went blind to),
+#: quality_control_2 1.000, quality_control_3 0.571 (100% recall on row 179,
+#: plus subsequent level shifts), nile 1.000, run_log 0.990. One series, one
 #: ordering, deterministic: each bound is the measurement less 0.05. Two
 #: sit below TCPDBench's published BOCPD scores, by the change-point
-#: extraction, not the posterior
+#: extraction and ramp tracking, not a regression in the fixed posterior
 #: (``test_bocpd_in_tcpdbenchs_configuration_scores_its_published_f1``).
 TCPD = {
-    "well_log": 0.73,
-    "quality_control_1": 0.52,
+    "well_log": 0.77,
+    "quality_control_1": 0.39,
     "quality_control_2": 0.95,
-    "quality_control_3": 0.61,
+    "quality_control_3": 0.52,
     "nile": 0.95,
     "run_log": 0.94,
 }

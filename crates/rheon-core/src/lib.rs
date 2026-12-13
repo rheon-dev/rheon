@@ -220,7 +220,9 @@ pub use audit::{
     NULL, PairReport as AuditPair, is_null, splitmix64,
 };
 pub use bandit::{BANDIT_MAX_STATE_BYTES, Bandit, BanditCfg, BanditPolicy};
-pub use bocpd::{Bocpd, BocpdCfg, BocpdCfgExtras, BocpdEmission, neg_binomial_hazard};
+pub use bocpd::{
+    Bocpd, BocpdCfg, BocpdCfgExtras, BocpdEmission, BocpdPriorLevel, neg_binomial_hazard,
+};
 pub use breaks::{
     Breaks, TwinFit, chi2_as_normal, cusum_null, cusum_null_at, cusum_null_window,
     cusum_sq_null_at, factor_width, slow_factor, wald_on_chi2,
@@ -248,9 +250,9 @@ pub use clock_span::{
 };
 pub use clock_steps::{ClockSteps, StepStat};
 pub use cluster::{
-    ClusterSummary, FeatureMoments, Gmm, GmmCfg, GmmCovariance, GmmFit, GmmRead, GmmWait, KMeans,
-    KMeansCfg, LINK_FACTOR, LINK_FLOOR, LINK_QUANTILE, Micro, MicroCfg, MicroCluster, SeedRule,
-    SplitMix64, dist2, merged_radius2,
+    ClusterSummary, FeatureMoments, Gmm, GmmCfg, GmmCovariance, GmmFit, GmmRead, GmmRegCovar,
+    GmmWait, KMeans, KMeansCfg, LINK_FACTOR, LINK_FLOOR, LINK_QUANTILE, Micro, MicroCfg,
+    MicroCluster, SeedRule, SplitMix64, dist2, merged_radius2,
 };
 pub use conformal::{Conformal, gauss_gain, ln_basic, norm_ppf};
 pub use conformal_variants::{

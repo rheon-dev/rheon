@@ -1562,6 +1562,16 @@ def _in_sample(specs: list[dict]) -> list[dict]:
             and model.get("iv_floor") is None
         ):
             extra["model"] = {**model, "iv_floor": 1.0}
+        if model.get("type") == "bocpd":
+            patched = dict(model)
+            if patched.get("prior_level") is None:
+                patched["prior_level"] = "fixed"
+            if patched.get("mean_precision_prior") is None:
+                patched["mean_precision_prior"] = 1.0
+            if patched != model:
+                extra["model"] = patched
+        if model.get("type") == "gmm" and model.get("reg_covar") is None:
+            extra["model"] = {**model, "reg_covar": 1e-6}
         out.append(s | extra if extra else s)
     return out
 

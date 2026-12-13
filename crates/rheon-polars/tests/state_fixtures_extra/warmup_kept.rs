@@ -107,6 +107,27 @@ pub(crate) fn kept_bank(specs: Vec<Spec>) -> Result<Bank, String> {
             {
                 pinned.insert("radius".into(), serde_json::json!(0.25));
             }
+            if model["type"].as_str() == Some("bocpd") {
+                if model
+                    .get("prior_level")
+                    .is_none_or(serde_json::Value::is_null)
+                {
+                    pinned.insert("prior_level".into(), "fixed".into());
+                }
+                if model
+                    .get("mean_precision_prior")
+                    .is_none_or(serde_json::Value::is_null)
+                {
+                    pinned.insert("mean_precision_prior".into(), serde_json::json!(1.0));
+                }
+            }
+            if model["type"].as_str() == Some("gmm")
+                && model
+                    .get("reg_covar")
+                    .is_none_or(serde_json::Value::is_null)
+            {
+                pinned.insert("reg_covar".into(), serde_json::json!(1e-6));
+            }
             if !pinned.is_empty() {
                 v["pinned"] = serde_json::Value::Object(pinned);
             }

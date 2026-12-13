@@ -812,6 +812,7 @@ fn bocpd_round_trips_with_every_optional_part_by_name() {
                             nb_hazard,
                             obs_var: obs_var.clone(),
                             max_state_bytes,
+                            ..Default::default()
                         };
                         let extras = (!ex.is_empty()).then(|| Box::new(ex));
                         let cfg = BocpdCfg {

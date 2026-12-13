@@ -68,7 +68,8 @@ use serde::{Deserialize, Serialize};
 use super::bandit::AlphaPin;
 use super::warmup_rules::{AverageEtaPin, SelectionMemory};
 use super::{
-    ConformalRate, DriftKind, DriftOptions, FloatOrList, ModelKind, Num, RangeOption, Spec,
+    ConformalRate, DriftKind, DriftOptions, FloatOrList, ModelKind, Num, RangeOption, RegCovar,
+    Spec,
 };
 use crate::span::Span;
 
@@ -399,7 +400,7 @@ pub struct Pinned {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gamma: Option<GammaPin>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub reg_covar: Option<Num>,
+    pub reg_covar: Option<RegCovar>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub alpha: Option<AlphaPin>,
     /// `bandit`'s prior and width scale: `"standardized"` (pooled standardized
@@ -417,8 +418,8 @@ pub struct Pinned {
     pub split_test: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mean_precision_prior: Option<Num>,
-    /// `bocpd`'s prior mean for a run: `"fixed"`, one mean for every run
-    /// (`mean_prior`, or the warm-up rows').
+    /// `bocpd`'s prior mean for a run: `"birth"` (each newborn run centered at
+    /// the current level) or `"fixed"` (one mean for every run; 2.1.0 default).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prior_level: Option<String>,
     /// The long-run variances' window under a declared horizon:
@@ -588,7 +589,7 @@ macro_rules! plain_keys {
             put_mean_precision_prior,
             d_mean_precision_prior
         );
-        $m!(prior_level, ex_none, put_none, d_prior_level);
+        $m!(prior_level, ex_prior_level, put_prior_level, d_prior_level);
         $m!(hac_kernel, ex_hac_kernel, put_hac_kernel, d_hac_kernel);
         $m!(
             error_inflation_form,
@@ -1185,16 +1186,16 @@ impl Spec {
         }
     }
 
-    fn ex_reg_covar(&self) -> Option<Num> {
+    fn ex_reg_covar(&self) -> Option<RegCovar> {
         match &self.model {
-            ModelKind::Gmm(g) => g.reg_covar.map(Num),
+            ModelKind::Gmm(g) => g.reg_covar,
             _ => None,
         }
     }
 
-    fn put_reg_covar(&mut self, v: Num) {
+    fn put_reg_covar(&mut self, v: RegCovar) {
         if let ModelKind::Gmm(g) = &mut self.model {
-            g.reg_covar = Some(v.0);
+            g.reg_covar = Some(v);
         }
     }
 
@@ -1251,6 +1252,13 @@ impl Spec {
         }
     }
 
+    fn ex_prior_level(&self) -> Option<String> {
+        match &self.model {
+            ModelKind::Bocpd { prior_level, .. } => prior_level.clone(),
+            _ => None,
+        }
+    }
+
     fn ex_iv_floor(&self) -> Option<Num> {
         match &self.model {
             ModelKind::Rcov { iv_floor, .. } => iv_floor.map(Num),
@@ -1267,6 +1275,12 @@ impl Spec {
     fn put_iv_floor(&mut self, v: Num) {
         if let ModelKind::Rcov { iv_floor, .. } = &mut self.model {
             *iv_floor = Some(v.0);
+        }
+    }
+
+    fn put_prior_level(&mut self, v: String) {
+        if let ModelKind::Bocpd { prior_level, .. } = &mut self.model {
+            *prior_level = Some(v);
         }
     }
 
@@ -1612,8 +1626,11 @@ impl Spec {
         }
     }
 
-    fn d_reg_covar(&self, era: Era) -> Option<Num> {
-        matches!(self.model, ModelKind::Gmm(_)).then(|| Num(era.num("reg_covar", 1e-6)))
+    fn d_reg_covar(&self, era: Era) -> Option<RegCovar> {
+        matches!(self.model, ModelKind::Gmm(_)).then(|| match era {
+            Era::Current => RegCovar::Scale,
+            Era::Released => RegCovar::Absolute(Num(1e-6)),
+        })
     }
 
     /// The UCB and Thompson policies' exploration; epsilon-greedy takes
@@ -1676,12 +1693,25 @@ impl Spec {
     }
 
     fn d_mean_precision_prior(&self, era: Era) -> Option<Num> {
-        matches!(self.model, ModelKind::Bocpd { .. })
-            .then(|| Num(era.num("mean_precision_prior", 1.0)))
+        matches!(self.model, ModelKind::Bocpd { .. }).then(|| {
+            Num(match era {
+                Era::Current => code("mean_precision_prior", 0.01),
+                Era::Released => 1.0,
+            })
+        })
     }
 
-    fn d_prior_level(&self, _: Era) -> Option<String> {
-        matches!(self.model, ModelKind::Bocpd { .. }).then(|| "fixed".into())
+    fn d_prior_level(&self, era: Era) -> Option<String> {
+        match &self.model {
+            ModelKind::Bocpd { mean_prior, .. } => {
+                Some(if matches!(era, Era::Current) && mean_prior.is_none() {
+                    "birth".into()
+                } else {
+                    "fixed".into()
+                })
+            }
+            _ => None,
+        }
     }
 
     fn d_radius(&self, era: Era) -> Option<RadiusPin> {
@@ -2087,13 +2117,15 @@ mod tests {
     /// - `l2` and `standardize`: `ftrl` defaults `0.0` and `true` (review 1211, GLM-01);
     /// - `learning_rate`, `power`, `schedule`: `sgd` decay-matched default under finite decay (review 1211, GLM-03);
     /// - `limits`: `half_space_trees` learns omitted feature bounds from the first window (`"learned"`) instead of `[0.0, 1.0]` (review 1211, TREE-08/RUN-09);
+    /// - `mean_precision_prior` and `prior_level`: `bocpd` birth-level prior with `kappa_0 = 0.01` (review 1211, REG-01);
     /// - `measures`: `dependence` default from `["mi"]` to `["mi_mm"]` (review 1211, COV-02);
     /// - `radius`: `hoeffding_tree_regressor` adaptive `(8 / max_slots) * sd_f` default (`"auto"` vs 2.1.0's `0.25`; review 1211, TREE-03);
+    /// - `reg_covar`: `gmm` per-feature variance-relative floor `"scale"` (review 1211, REG-05);
     /// - `ridge`: from absolute `1e-6` to variance-relative `{"relative": 1e-6}` on unstandardized mean-scale `ewridge`, `huber`, and `quantile` (review 1211, EWR-02/GLM-02);
     /// - `selection_half_life`: from `"own"` to the grid's geometric-mean half-life (review 1211, STR-01);
     /// - `shrinkage_target`: `ew_cov` and `ew_class` default from `"identity"` to `"diagonal"` (review 1211, COV-01);
     /// - `split_test`: from `"hoeffding"` to `"class_means"` on `hoeffding_tree_classifier` (review 1211, TREE-04).
-    const MOVED: [&str; 21] = [
+    const MOVED: [&str; 24] = [
         "alpha",
         "average_eta",
         "bandit_scale",
@@ -2106,9 +2138,12 @@ mod tests {
         "l2",
         "learning_rate",
         "limits",
+        "mean_precision_prior",
         "measures",
         "power",
+        "prior_level",
         "radius",
+        "reg_covar",
         "ridge",
         "schedule",
         "selection_half_life",
@@ -2165,7 +2200,7 @@ r: {"iv_floor":1.0,"max_error_inflation":"inf","min_settled_frac":0.0}
             shrinkage_target: Some(String::new()),
             measures: Some(Vec::new()),
             gamma: Some(GammaPin::Auto(Num(0.25))),
-            reg_covar: Some(Num(1.0)),
+            reg_covar: Some(RegCovar::Scale),
             alpha: Some(AlphaPin::Auto),
             bandit_scale: Some(String::new()),
             limits: Some(BTreeMap::new()),

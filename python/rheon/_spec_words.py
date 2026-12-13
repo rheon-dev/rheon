@@ -537,6 +537,7 @@ _SKIPPED_WHEN_ABSENT: dict[str, frozenset[str]] = {
     ),
     "bocpd": frozenset(
         {
+            "prior_level",
             "warm_span",
             "hazard_rows",
             "hazard_kind",

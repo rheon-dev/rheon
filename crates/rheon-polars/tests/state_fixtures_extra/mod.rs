@@ -61,6 +61,7 @@ pub(super) fn pinned_specs() -> Vec<Spec> {
         r#"{"name": "krls_auto_warm", "model": {"type": "krls", "max_atoms": 20, "scale_precision": 0.1}, "targets": ["y"], "features": ["x0", "x1"]}"#,
         r#"{"name": "htr_radius", "model": {"type": "hoeffding_tree_regressor", "grace_period": 15.0, "delta": 0.01, "max_slots": 16}, "targets": ["y"], "features": ["x0", "x1"]}"#,
         r#"{"name": "rcov_auto", "model": {"type": "rcov", "block_rows": 25}, "features": ["x0", "x1"], "group": "g", "group_close": "monotone"}"#,
+        r#"{"name": "bocpd_birth", "model": {"type": "bocpd", "warm_rows": 4, "max_run": 20}, "features": ["x0", "x1"]}"#,
     ]
     .iter()
     .map(|text| serde_json::from_str(text).unwrap_or_else(|e| panic!("{text}: {e}")))

@@ -156,6 +156,7 @@ fn known_variance_emission_matches_exact_2_pow_t_enumeration() {
                 nb_hazard: nb,
                 obs_var: Some(obs_var.to_vec()),
                 max_state_bytes: None,
+                ..Default::default()
             })),
         };
         let mut m = Bocpd::new(c).unwrap();

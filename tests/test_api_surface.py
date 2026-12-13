@@ -942,6 +942,7 @@ ENUM_PROBES: list[
         "word",
     ),
     ("bocpd.covariance_type", "bocpd", {}, "model.covariance_type", "word"),
+    ("bocpd.prior_level", "bocpd", {}, "model.prior_level", "word"),
     (
         "bocpd.hazard_kind",
         "bocpd",
@@ -1080,6 +1081,7 @@ ENUM_PROBES: list[
     ),
     ("pca.method", "pca", {}, "model.method", "word"),
     ("gmm.covariance_type", "gmm", {}, "model.covariance_type", "word"),
+    ("gmm.reg_covar", "gmm", {}, "model.reg_covar", "word"),
     (
         "power_variation.closed",
         "power_variation",
