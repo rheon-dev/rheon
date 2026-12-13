@@ -500,13 +500,15 @@ On 1,600 clean streams of an Ornstein-Uhlenbeck feature and a target summing the
 
 | test | kernel in time, rate 1 / rate 10 | `horizon_rows=28`, rate 1 / rate 10 |
 |---|---|---|
-| `t` of `se_coef_hac` | 10.1% / 7.6% | 12.1% / 10.1% |
-| `cusum` | 6.9% / 8.8% | 4.9% / 11.9% |
-| `cusum_sq` | 7.4% / 7.3% | 4.4% / 8.9% |
-| `breusch_pagan` | 4.2% / 4.6% | 2.7% / 6.8% |
-| `ramsey_reset` | 6.2% / 6.5% | 7.0% / 10.9% |
+| `t` of `se_coef_hac` | 7.8% / 5.7% | 10.4% / 8.3% |
+| `cusum` | 5.2% / 6.4% | 3.4% / 6.5% |
+| `cusum_sq` | 6.2% / 5.8% | 3.5% / 6.4% |
+| `breusch_pagan` | 3.9% / 3.7% | 4.3% / 4.5% |
+| `ramsey_reset` | 5.6% / 4.3% | 7.3% / 7.4% |
 
-The rows form's reach is right on average and wrong in each regime. The kernel in time holds across the change; what remains above 5% has two parts, the same in both regimes. One is the HAC's few effective blocks of `B` inside a half-life of 50. The other does not shrink with the memory. A residual that sums the next `H` of the clock has autocovariance `σ² (1 − τ / H)` up to `H`. Bartlett's triangle that reaches 0 at `B = c H` reads the part of the variance that lags carry as `1 − 1 / (3c)` of itself, which is `5/6` at the default `c = 2`. On a dense clock that reads the standard deviation at about `0.92` of its size, so a nominal 5% two-sided test rejects near `7%` however long the memory, where a window that is 1 up to `H` has no such shortfall. Take steady Poisson rows at rate `r = 2` with `H = 5` and `half_life=400`, over 400 streams. The intercept's `se_coef_hac` read `0.916` of its true spread, where the closed form `sqrt((1 + (1 − 1 / (3c)) r H) / (1 + r H))` gives `0.921`. `|t| > 1.96` on `6.8%` of streams.
+Under `hac_kernel="bartlett"` the same streams read `cusum` at 6.8% / 8.6% in time and 3.6% / 11.9% under `horizon_rows=28`, and `cusum_sq` at 7.1% / 7.0% and 3.7% / 8.9%: the triangle's shortfall below adds to the misreach.
+
+The rows form's reach is right on average and wrong in each regime. The kernel in time holds across the change; what remains above 5% is the HAC's few effective blocks of `B` inside a half-life of 50, the same in both regimes. Under Bartlett's triangle a second part does not shrink with the memory. A residual that sums the next `H` of the clock has autocovariance `σ² (1 − τ / H)` up to `H`. Bartlett's triangle that reaches 0 at `B = c H` reads the part of the variance that lags carry as `1 − 1 / (3c)` of itself, which is `5/6` at the default `c = 2`. On a dense clock that reads the standard deviation at about `0.92` of its size, so a nominal 5% two-sided test rejects near `7%` however long the memory, where a window that is 1 up to `H` has no such shortfall. Take steady Poisson rows at rate `r = 2` with `H = 5` and `half_life=400`, over 400 streams. The intercept's `se_coef_hac` read `0.916` of its true spread, where the closed form `sqrt((1 + (1 − 1 / (3c)) r H) / (1 + r H))` gives `0.921`. `|t| > 1.96` on `6.8%` of streams.
 
 Across 30 clean 4,000-row streams of a 5-row forward target against two AR(1) features (rows 1,500–3,999, `half_life=200`), horizon adjustments brought 5% false-alarm rates back near nominal (`plain → horizon-adjusted`):
 

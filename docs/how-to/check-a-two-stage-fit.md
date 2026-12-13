@@ -18,7 +18,7 @@ See [Checking a fit stage by stage](../explanation/how-diagnostics-work.md#check
 Follow these steps whenever a second-stage coefficient is your final output and you need to confirm both its magnitude and its statistical significance.
 
 1. **Turn on `emit_calibration=True` in the second stage.** `calibration_slope_<target>` checks whether predictions — and thus the underlying coefficient — are scaled accurately (a slope near 1 requires no rescaling). Under `half_life=float("inf")`, calibration runs once over the whole stream from [readiness](../GLOSSARY.md#warm-up-and-readiness) onward, including early warm-up predictions. Pass `calibration_half_life` (such as `"4h"`) to forget early rows.
-2. **Turn on `emit_se_coef=True` and `emit_robust_se=True`, setting `horizon_rows` to the target window in rows.** `se_coef_hac` computes [Newey-West](check-standard-errors.md) standard errors across overlapping forward-looking targets. Setting `horizon_rows` switches `calibration_wald` to a Newey-West variance over `2 × horizon_rows` lags. (On a clocked spec with `embargo` and no `horizon_rows`, every diagnostic reads the horizon on the clock, `horizon_span`, which defaults to `embargo`: a Bartlett kernel in time of width `2 × horizon_span`, `se_coef_hac` included.)
+2. **Turn on `emit_se_coef=True` and `emit_robust_se=True`, setting `horizon_rows` to the target window in rows.** `se_coef_hac` computes [Newey-West](check-standard-errors.md) standard errors across overlapping forward-looking targets. Setting `horizon_rows` switches `calibration_wald` to a long-run variance over the lags below `horizon_rows`, at full weight, with Newey-West over `2 × horizon_rows` lags where that one is not positive definite. (On a clocked spec with `embargo` and no `horizon_rows`, every diagnostic reads the horizon on the clock, `horizon_span`, which defaults to `embargo`: the same window in time, `se_coef_hac` included.)
 3. **Fit two comparison specs alongside the two-stage model:** `joint` regresses the target directly on the first-stage target plus its features in a single stage, and `both` includes `resid_<target>` together with the first-stage features. `joint` checks whether two stages change the slope, and `both` checks whether raw features add anything beyond the residual.
 4. **Read the final row holding standard errors for each spec** and compare t-statistics computed with `se_coef_hac` against plain `se_coef`.
 5. **Compare the estimated coefficient against planted ground truth.**
@@ -75,7 +75,7 @@ fwd = (rp.ops.ewm_mean("mid", half_life="30s", window_size="150s", reverse=True)
 settings = dict(
     targets=[fwd], half_life=float("inf"), embargo="150s", min_weight=1_000.0,
     emit_se_coef=True, emit_robust_se=True,                # 2. plain and HAC standard errors
-    horizon_rows=150,  # target overlap in rows: Newey-West uses 2 * 150 = 300 lags
+    horizon_rows=150,  # target overlap in rows: lags below 150 at full weight
     emit_calibration=True,  # 1. check whether stage-2 predictions need rescaling
     **clock,
 )
@@ -108,17 +108,17 @@ print(f"planted coefficient on u itself: {(w * phi**j).sum() / w.sum() - 1:.3f}"
 ```
 
 ```text
-revert: calibration slope 0.99, wald 1.1
-  resid_A  coef -0.450, t  -107.7 by se_coef and  -15.8 by se_coef_hac
-joint: calibration slope 0.80, wald 8.3
-  A        coef -0.444, t  -105.4 by se_coef and  -15.5 by se_coef_hac
-  x1       coef +0.124, t   +27.7 by se_coef and   +3.0 by se_coef_hac
+revert: calibration slope 0.99, wald 1.0
+  resid_A  coef -0.450, t  -107.8 by se_coef and  -15.3 by se_coef_hac
+joint: calibration slope 0.80, wald 7.7
+  A        coef -0.444, t  -105.2 by se_coef and  -15.0 by se_coef_hac
+  x1       coef +0.124, t   +27.7 by se_coef and   +2.9 by se_coef_hac
   x2       coef -0.011, t    -2.0 by se_coef and   -0.2 by se_coef_hac
-  x3       coef +0.258, t   +57.3 by se_coef and   +6.1 by se_coef_hac
-both: calibration slope 0.84, wald 5.4
-  resid_A  coef -0.446, t  -104.3 by se_coef and  -15.6 by se_coef_hac
-  x1       coef +0.029, t    +6.8 by se_coef and   +0.7 by se_coef_hac
-  x2       coef -0.083, t   -15.8 by se_coef and   -1.7 by se_coef_hac
+  x3       coef +0.258, t   +57.2 by se_coef and   +5.9 by se_coef_hac
+both: calibration slope 0.84, wald 4.8
+  resid_A  coef -0.446, t  -104.3 by se_coef and  -15.0 by se_coef_hac
+  x1       coef +0.029, t    +6.7 by se_coef and   +0.7 by se_coef_hac
+  x2       coef -0.083, t   -15.6 by se_coef and   -1.6 by se_coef_hac
   x3       coef +0.021, t    +5.1 by se_coef and   +0.5 by se_coef_hac
 planted coefficient on u itself: -0.490
 ```
@@ -129,10 +129,10 @@ Each diagnostic answers a distinct question about the fit:
 |---|---|---|
 | slope estimate | `revert` estimates `−0.450` on `resid_A` | close to the planted `−0.490` on `u`, attenuated slightly toward zero by first-stage estimation error in `resid_A` |
 | calibration slope | `revert` reads `0.99` | predictions `−0.450 · resid_A` are scaled right and need no rescaling |
-| calibration Wald | `revert` reads `1.1` | with `horizon_rows=150`, Newey-West over 300 lags prevents 150-row overlap from inflating the test |
-| Newey-West t-statistic | `−107.7` via `se_coef` vs. `−15.8` via `se_coef_hac` | the effect is real either way, but plain `se_coef` inflates t by 6.8× because each target overlaps 149 neighbors |
+| calibration Wald | `revert` reads `1.0` | with `horizon_rows=150`, the long-run variance over the 150-row overlap keeps it from inflating the test |
+| HAC t-statistic | `−107.8` via `se_coef` vs. `−15.3` via `se_coef_hac` | the effect is real either way, but plain `se_coef` inflates t by 7.0× because each target overlaps 149 neighbors |
 | `joint` comparison | single stage on `A` and `x1`–`x3` yields `−0.444` on `A` and calibration slope `0.80` | `A` matches `resid_A` because `x1`–`x3` absorb fair value; estimating five coefficients degrades early hours, and run-once calibration retains those early rows (`0.99` from eight hours after first prediction onward) |
-| `both` comparison | adding `x1`–`x3` beside `resid_A` yields plain t of `+6.8`, `−15.8`, `+5.1` vs. HAC t of `+0.7`, `−1.7`, `+0.5` | once `resid_A` is included, `x1`–`x3` add nothing significant under `se_coef_hac`; plain `se_coef` would falsely keep all three |
+| `both` comparison | adding `x1`–`x3` beside `resid_A` yields plain t of `+6.7`, `−15.6`, `+5.1` vs. HAC t of `+0.7`, `−1.6`, `+0.5` | once `resid_A` is included, `x1`–`x3` add nothing significant under `se_coef_hac`; plain `se_coef` would falsely keep all three |
 
 **Early-row calibration drift was verified directly on 2026-11-08.** Regressing realized targets on stage-2 predictions across consecutive two-hour slices showed `joint`'s slope at `0.54`, `0.57`, and `0.75` during the first six hours, versus `0.65`, `0.92`, and `1.10` for `revert`. From hour six onward, the two stayed within `0.14` of each other. Across all scored rows, `joint`'s slope reads `0.80`, climbing to `0.99` starting eight hours after its first prediction. Individual two-hour windows remain noisy (`revert` ranged from `0.65` to `1.41`), so evaluate calibration across many hours.
 

@@ -135,17 +135,27 @@ impl LagKernel {
 }
 
 /// Whether the symmetric `p × p` matrix `m` (row-major) is positive
-/// definite: Cholesky's factor exists with every pivot above 0, read in
-/// `work` (written over). A test, not a solve: no jitter.
+/// definite beyond its rounding: Cholesky's factor exists with every pivot
+/// `d_j` above `√ε` of its own diagonal entry, read in `work` (written
+/// over). A test, not a solve: no jitter.
+///
+/// `d_j / m_jj` is the share of the `j`th score's variance the ones before
+/// it leave unexplained. A meat whose share is at its rounding is definite
+/// or not by the last bits of its sums: read through it, a Wald form
+/// inverts that rounding, and moved from 2.3 to 2,138 when only the
+/// weights' scale changed. At `√ε` such a meat is not taken, and the
+/// caller reads its floor.
 pub fn positive_definite(m: &[f64], p: usize, work: &mut Vec<f64>) -> bool {
+    let tol = f64::EPSILON.sqrt();
     work.clear();
     work.extend_from_slice(&m[..p * p]);
     for j in 0..p {
         let mut d = work[j * p + j];
+        let own = d;
         for k in 0..j {
             d -= work[j * p + k] * work[j * p + k];
         }
-        if !(d > 0.0 && d.is_finite()) {
+        if !(d > tol * own && d.is_finite()) {
             return false;
         }
         let d = d.sqrt();
@@ -316,6 +326,17 @@ mod tests {
         assert!(positive_definite(&[2.0, 1.0, 1.0, 2.0], 2, &mut w));
         assert!(!positive_definite(&[1.0, 2.0, 2.0, 1.0], 2, &mut w));
         assert!(!positive_definite(&[1.0, 1.0, 1.0, 1.0], 2, &mut w));
+        // Definite only in its last bits: not taken.
+        assert!(!positive_definite(
+            &[1.0, 1.0 - 1e-12, 1.0 - 1e-12, 1.0],
+            2,
+            &mut w
+        ));
+        assert!(positive_definite(
+            &[1.0, 1.0 - 1e-6, 1.0 - 1e-6, 1.0],
+            2,
+            &mut w
+        ));
         assert!(!positive_definite(&[f64::NAN], 1, &mut w));
     }
 }

@@ -47,7 +47,8 @@ functions or window operators, outside the `Moves:` grammar.
   positive definite, so Bartlett's at `2h` stays the floor: each
   coefficient's `se_coef_hac` is the larger of the two, the calibration's,
   Breusch and Pagan's and RESET's Wald forms read Bartlett's variance where
-  the window's is not positive definite, and the breaks' factor is
+  the window's is not positive definite beyond its rounding (a Cholesky
+  pivot above `√ε` of its own diagonal entry), and the breaks' factor is
   Bartlett's ratio inverted onto the window in closed form. Lags or a span
   the spec writes (`robust_se_lags`, `robust_se_span`) stay Bartlett's. On
   800 streams of a 10-row look-ahead target against an AR(0.98) feature,

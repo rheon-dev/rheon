@@ -1857,7 +1857,12 @@ row's `se_coef_*` and the checksum (`hac_review.rs`'s `tier_a`; the core
 `bank_robust_se_types`, `bank_robust_se_warming` (`v73/`); the outputs,
 `bank_diagnosed` (`v61/` to `v73/`), `bank_robust_se_types` (`v72/`,
 `v73/`), `bank_horizon_span` and `bank_robust_se_warming` (`v73/`), their
-`se_coef_*` held within 1e-6 of `1 + |se|` (`hac_review::within`).
+`se_coef_*` held within 1e-6 of `1 + |se|` (`hac_review::within`). The
+released files of every release the probe holds move the same way: the
+probe's `ewridge` specs with `emit_robust_se` (`full_ewridge`,
+`ridge_delay_checks`, `ridge_delay_calibrated`) go on as their release's
+own continuation but for `se_coef_*`, at most 5.3e-7 of `1 + |se|` from it
+(`tests/test_released_state.py`'s `BREAD_PENALIZED`, bound 1e-6).
 
 Exception NN, the user's (granted 2026-12-12, as above; review
 2026-12-11, HSP-03; branch `rv-hac-kernel`). The long-run variances weigh

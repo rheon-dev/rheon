@@ -500,14 +500,14 @@ def test_the_kernel_in_time_holds_its_size_when_the_arrival_rate_changes_tenfold
     noise across the change. Every rate stays inside 2-13%: a reach of 100
     at 10 blocks of 2 * horizon per half-life leaves the HAC with few
     effective blocks, which over-rejects a little in both regimes alike.
-    Measured 2026-12-11 on this seed, under the breaks' long-run factor
-    read through its own degrees of freedom (PLAN 596, the long-run factor): the kernel in time
-    6.9% / 8.8% (`cusum`) and 7.4% / 7.3% (`cusum_sq`), `horizon_rows`
-    4.9% / 11.9% and 4.4% / 8.9%. That reading takes part of the rows
-    form's misreach as the factor's own uncertainty, so its `cusum_sq`
-    moves by less than it did (2.5% / 13.0% on 400 streams before); on
-    400 streams a rate's noise is about 1.4 points, so the test reads
-    1,600."""
+    Measured 2026-12-12 on this seed under the default truncated window,
+    Bartlett's as its floor: the kernel in time 5.2% / 6.4% (`cusum`) and
+    6.2% / 5.8% (`cusum_sq`), `horizon_rows` 3.4% / 6.5% and 3.5% / 6.4%.
+    The window reads the lags inside the overlap whole, so the rows form's
+    misreach costs it less than under Bartlett's triangle alone (3.6% /
+    11.9% and 3.7% / 8.9%), whose shortfall adds to it; on 1,600 streams
+    a difference of two rates has noise of about 0.8 points, so the rows
+    form's 3 points are its misreach."""
     h, hl = 5.0, 50.0
     df = _tenfold(1600, 400.0, h, 538)
     kw = dict(
@@ -532,6 +532,6 @@ def test_the_kernel_in_time_holds_its_size_when_the_arrival_rate_changes_tenfold
         rows = _rejections(_run(df, rp.spec.ewridge("m", horizon_rows=28, **kw)))
     for (name, r), rate in clock.items():
         assert 0.02 <= rate <= 0.13, (name, r, rate)
-    for name, reach in (("cusum", 0.05), ("cusum_sq", 0.03)):
-        assert abs(clock[(name, 1)] - clock[(name, 0)]) < 0.03, (name, clock)
-        assert rows[(name, 1)] - rows[(name, 0)] > reach, (name, rows)
+    for name in ("cusum", "cusum_sq"):
+        assert abs(clock[(name, 1)] - clock[(name, 0)]) < 0.02, (name, clock)
+        assert rows[(name, 1)] - rows[(name, 0)] > 0.025, (name, rows)

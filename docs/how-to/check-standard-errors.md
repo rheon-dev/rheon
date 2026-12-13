@@ -16,7 +16,7 @@ Before running these steps, make sure you have:
 
 Plain `se_coef` assumes independent, constant-variance residuals. When a target sums the next `h` shocks, consecutive targets share `h − 1` shocks and produce serially correlated residuals. Against a persistent feature, plain t-statistics then inflate by roughly `sqrt(h)`. See [Can its t be trusted?](../DIAGNOSTICS.md#can-its-t-be-trusted) for exact formulas and horizon rules, and [A target that looks ahead](../explanation/out-of-sample.md#a-target-that-looks-ahead) for why forward targets are learned after a delay.
 
-1. **Declare the target horizon on the spec:** set `embargo=h` without a clock, or `horizon_rows=h` with a clock. `se_coef_hac` defaults to `2 × h` Newey-West lags.
+1. **Declare the target horizon on the spec:** set `embargo=h` without a clock, or `horizon_rows=h` with a clock. `se_coef_hac` reads every lag below `h` at full weight (`hac_kernel="truncated"`, the default), with Newey-West at `2 × h` lags as each coefficient's floor.
 2. **Turn on `emit_se_coef=True` and `emit_robust_se=True`.** Every row emitting `coef` also emits `se_coef`, `se_coef_hc0`, and (with a positive horizon or `robust_se_lags`) `se_coef_hac`, aligned with `coef` (intercept first). Chaining `.rheon.unnest([spec])` expands `se_coef`, `se_coef_hc0`, `se_coef_hc2`, `se_coef_hac`, and `se_coef_cluster` into one scalar column per coefficient (`se_coef_hc0_<target>_<term>`, `se_coef_hc2_<target>_<term>`, `se_coef_cluster_<target>_<term>`, and so on).
 3. **Run the query and divide each coefficient by its standard error** to compute t-statistics.
 4. **Compare all three standard errors.** When `se_coef_hac` far exceeds `se_coef`, serial correlation is present and plain t-statistics are overstated.
@@ -54,12 +54,12 @@ from rheon import polars as rp
 
 overlap = pl.scan_parquet("overlap.parquet")
 
-# 1 and 2. Fit one model per stream emitting plain, HC0, and HAC (20-lag) standard errors.
+# 1 and 2. Fit one model per stream emitting plain, HC0, and HAC standard errors.
 model = rp.spec.ewridge(
     "m", targets=["fwd"], features=["x"], half_life=float("inf"), group="stream",
     embargo=h,  # hold each row h rows until its forward target is known
     emit_se_coef=True,  # se_coef: assumes independent, homoskedastic residuals
-    emit_robust_se=True,  # se_coef_hc0 plus se_coef_hac over 2 * embargo = 20 lags
+    emit_robust_se=True,  # se_coef_hc0 plus se_coef_hac over the 10-row overlap
 )
 # 3. Extract each stream's final slope estimate and standard errors.
 out = overlap.rheon.fit_predict([model]).collect()
@@ -81,10 +81,10 @@ for se in ["se", "hc0", "hac"]:
 the slope's spread over the 100 streams: 0.0546
 se   median 0.0188, |t| > 1.96 on 44% of the streams
 hc0  median 0.0188, |t| > 1.96 on 42% of the streams
-hac  median 0.0504, |t| > 1.96 on 8% of the streams
+hac  median 0.0550, |t| > 1.96 on 5% of the streams
 ```
 
-Across the 100 streams, the estimated slope has an empirical standard deviation of `0.0546`. `se_coef` estimates `0.0188` — `2.9×` too small (near `sqrt(10) = 3.2`) — causing false rejections on 44% of streams. `se_coef_hc0` performs identically (`42%`) because error variance does not depend on `x`. The bias comes purely from serial correlation. `se_coef_hac` recovers `0.0504` and cuts rejections to 8%.
+Across the 100 streams, the estimated slope has an empirical standard deviation of `0.0546`. `se_coef` estimates `0.0188` — `2.9×` too small (near `sqrt(10) = 3.2`) — causing false rejections on 44% of streams. `se_coef_hc0` performs identically (`42%`) because error variance does not depend on `x`. The bias comes purely from serial correlation. `se_coef_hac` recovers `0.0550` and cuts rejections to 5%: it reads the 10 lags the overlap spans at full weight, where Newey-West's triangle at 20 lags read `0.0504` and 8%.
 
 ## Read a session's errors as one cluster
 
@@ -161,7 +161,7 @@ Pick the estimator whose assumptions match your residual behavior:
 
 | residual structure | field to read | spec setting |
 |---|---|---|
-| forward-looking target with overlapping windows | `se_coef_hac` | `emit_robust_se=True` with `horizon_rows` / `embargo`, or explicit `robust_se_lags` (defaults to `2 × horizon`) |
+| forward-looking target with overlapping windows | `se_coef_hac` | `emit_robust_se=True` with `horizon_rows` / `embargo`, or explicit `robust_se_lags` (Newey-West at that count) |
 | spread varying with features (heteroskedastic) | `se_coef_hc0` | `emit_robust_se=True` |
 | one-step target, independent and constant spread | `se_coef` | `emit_se_coef=True` |
 | heteroskedastic under a short half-life | `se_coef_hc2` | `emit_robust_se=True`, `robust_se_types=["hc0", "hc2"]` (`ewridge`, `rls` only) |
@@ -215,8 +215,9 @@ Enable plain and robust coefficient standard errors, declare target overlap, and
 | `emit_se_coef` | `False` | Emits plain `se_coef` assuming independent, homoskedastic residuals (`ewridge`, `rls`, `kalman`). |
 | `emit_robust_se` | `False` | Emits sandwich standard errors (`se_coef_hc0`, plus `se_coef_hac` when lags exceed zero) on unconstrained `ewridge`, `rls`, `huber`, and `quantile`. |
 | `robust_se_types` | `None` (`["hc0"]`) | Selects robust estimators from `"hc0"`, `"hc2"` (`ewridge`/`rls` only), and `"cluster"` (requires `session=`). |
-| `horizon_rows` | `None` | Target look-ahead horizon in rows; sets default Newey-West lags to `2 × horizon_rows`. Required alongside `clock` and `embargo`. |
-| `robust_se_lags` | `None` | Explicit Newey-West lag count overriding `2 × horizon_rows` (up to `2^20`). |
+| `horizon_rows` | `None` | Target look-ahead horizon in rows; `se_coef_hac` reads the lags below it at full weight, floored by Newey-West at `2 × horizon_rows` lags. Required alongside `clock` and `embargo`. |
+| `hac_kernel` | `None` (`"truncated"`) | The window under a horizon: `"truncated"`, `"bartlett"` (Newey-West at `2 × horizon` alone) or `"trapezoid"`. |
+| `robust_se_lags` | `None` | Explicit Newey-West lag count overriding the horizon's window (up to `2^20`). |
 | `robust_se_half_life` | `None` (spec `half_life`) | Independent decay half-life for the robust sandwich running sums. |
 
 ## Check that it worked

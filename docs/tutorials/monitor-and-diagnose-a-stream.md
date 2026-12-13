@@ -189,7 +189,7 @@ Before row 2,000, predictions sit near ideal calibration (`slope 0.98`, `interce
 
 ## 5. Detect the regime break online
 
-Run regression break tests (`emit_breaks=True` with `horizon_rows=4` to apply Newey-West adjustment for the AR(1) residuals) alongside a full-covariance `bocpd` changepoint spec over `["x1", "y"]` in the same bank pass. Count pre-break false alarms (`1,000–1,999`) and find the first post-break crossings of `break_wald_y > 23.5` (the 0.01% `chi2(4)` level), `|cusum_y| > 3`, and `|cusum_sq_y| > 3`. Print `bocpd`'s `p_change` spike and `run_mode` regime start beside the planted row 2,000 break:
+Run regression break tests (`emit_breaks=True` with `horizon_rows=4` to read a long-run variance over the AR(1) residuals) alongside a full-covariance `bocpd` changepoint spec over `["x1", "y"]` in the same bank pass. Count pre-break false alarms (`1,000–1,999`) and find the first post-break crossings of `break_wald_y > 23.5` (the 0.01% `chi2(4)` level), `|cusum_y| > 3`, and `|cusum_sq_y| > 3`. Print `bocpd`'s `p_change` spike and `run_mode` regime start beside the planted row 2,000 break:
 
 ```python
 # Run regression break tests alongside a full-covariance BOCPD detector in the same bank.
@@ -228,14 +228,14 @@ print(f"bocpd run_mode: {last['regime__run_mode']} at row {last['t']:.0f} -> reg
 ```
 
 ```text
-break_wald > 23.5  pre-break hits  0, first post-break row 2009
-|cusum| > 3        pre-break hits  0, first post-break row 2010
+break_wald > 23.5  pre-break hits  0, first post-break row 2011
+|cusum| > 3        pre-break hits  0, first post-break row 2014
 |cusum_sq| > 3     pre-break hits  0, first post-break row 2004
 bocpd p_change: pre-break max 0.038, post-break peak 0.992 at row 2001
 bocpd run_mode: 1998 at row 3999 -> regime start row 2001 (planted 2000)
 ```
 
-With `horizon_rows=4` accounting for residual autocorrelation, all three regression tests stay completely quiet across rows `1,000–1,999`, then flag the break at rows `2,009` (`break_wald`), `2,010` (`cusum`), and `2,004` (`cusum_sq`). In parallel, `bocpd` catches the joint `(x1, y)` shift immediately: `p_change` jumps from a pre-break maximum of `0.038` to `0.992` at row `2,001`. Subtracting `run_mode` dates the new regime's start to row `2,001`, just one row after the planted break.
+With `horizon_rows=4` accounting for residual autocorrelation, all three regression tests stay completely quiet across rows `1,000–1,999`, then flag the break at rows `2,011` (`break_wald`), `2,014` (`cusum`), and `2,004` (`cusum_sq`). In parallel, `bocpd` catches the joint `(x1, y)` shift immediately: `p_change` jumps from a pre-break maximum of `0.038` to `0.992` at row `2,001`. Subtracting `run_mode` dates the new regime's start to row `2,001`, just one row after the planted break.
 
 ## Where to go next
 

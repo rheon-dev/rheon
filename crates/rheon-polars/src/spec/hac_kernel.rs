@@ -91,14 +91,8 @@ impl Spec {
         let name = &self.name;
         if HacKernel::from_name(k).is_none() {
             no.refuse(format!(
-                "spec {name:?}: hac_kernel must be one of {}, but it is {k:?}. Give \
-                 \"truncated\" for every lag inside the horizon at its whole weight, \
-                 \"bartlett\" for Newey and West's triangle, or leave it out.",
-                HacKernel::NAMES
-                    .iter()
-                    .map(|n| format!("{n:?}"))
-                    .collect::<Vec<_>>()
-                    .join(", ")
+                "spec {name:?}: hac_kernel must be \"truncated\", \"bartlett\" or \
+                 \"trapezoid\", but it is {k:?}. Use one of those words."
             ));
         }
         if !self.hac_kernel_applies() {
