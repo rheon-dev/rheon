@@ -2885,6 +2885,23 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Performance
 
+- **Inlining `IncrUndo::save`'s fast path, cold-splitting zero-weight row
+  evaluation, and resolving ungrouped increment slots once cuts
+  `window_clock_step_running` by 15.45% in instructions** (PLAN 698). After
+  PLAN 661 and PLAN 594, `IncrUndo::save` kept its `resize`/`clone`/`push`
+  miss path inline and stopped inlining into `step_increments` (+27,054
+  instructions), inline zero-weight handling expanded `step_increments`
+  (+30,996 instructions), and ungrouped increment passes built a per-row
+  `Vec<Option<&str>>` of empty keys and hashed `""` on every row. `IncrUndo::begin`
+  now sizes `seen` once and `save` splits its miss path into a cold
+  out-of-line helper, zero-weight row evaluation lives in a cold out-of-line
+  helper, and ungrouped calls pass `keys = None` so `step_increments` looks up
+  the lone group slot once per chunk. Counted on x86-64 under CI's Valgrind
+  Callgrind recipe against `2e11f3983`: `window_clock_step_running` -15.45%
+  (1,818,935 to 1,537,920, -11.97% below 2.1.0), with every sibling `window_*`
+  and `bank_*` case flat or faster. Two-layout x86-64 and arm64 wall-clock
+  timing owed at merge. Every output the same to the bit.
+
 - **The smoother on the clock costs a bank's row without it about 0.5%**
   (PLAN 538, `smooth_span`). Each learned row asks whether its spec closes
   spans of the clock before the step, before a row it only scores and

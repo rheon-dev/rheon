@@ -336,6 +336,7 @@ impl IncrUndo {
     fn begin(&mut self, len: usize, null: Option<usize>, stream_clock: Option<ClockValue>) {
         self.forget();
         self.len = len;
+        self.seen.resize(len, false);
         self.null = null;
         self.stream_clock = stream_clock;
     }
@@ -350,23 +351,26 @@ impl IncrUndo {
     /// Keep group `gi`'s state, once, before the chunk changes it.
     #[inline]
     fn save(&mut self, state: &[IncrState], gi: usize) {
-        if gi >= self.len {
-            return;
+        if matches!(self.seen.get(gi), Some(false)) {
+            self.save_cold(state, gi);
         }
-        if self.seen.len() < self.len {
-            self.seen.resize(self.len, false);
-        }
-        if !self.seen[gi] {
-            self.seen[gi] = true;
-            match self.saved.get_mut(self.used) {
-                Some((at, copy)) => {
-                    *at = gi;
-                    copy.copy_from(&state[gi]);
-                }
-                None => self.saved.push((gi, state[gi].clone())),
+    }
+
+    /// Cold miss path of [`Self::save`]: copy group `gi`'s state once into the
+    /// chunk's undo log so the already-saved fast path inlines into
+    /// [`step_increments`].
+    #[cold]
+    #[inline(never)]
+    fn save_cold(&mut self, state: &[IncrState], gi: usize) {
+        self.seen[gi] = true;
+        match self.saved.get_mut(self.used) {
+            Some((at, copy)) => {
+                *at = gi;
+                copy.copy_from(&state[gi]);
             }
-            self.used += 1;
+            None => self.saved.push((gi, state[gi].clone())),
         }
+        self.used += 1;
     }
 
     fn save_all(&mut self, state: &[IncrState]) {
@@ -2283,15 +2287,10 @@ impl WindowsRun {
             _ => None,
         };
         let groups = group_col.as_ref().map(|c| c.str()).transpose()?;
-        let keys: Vec<Option<&str>> = if self.k.increments.is_empty() {
-            Vec::new()
+        let keys: Option<Vec<Option<&str>>> = if self.k.increments.is_empty() {
+            None
         } else {
-            (0..n)
-                .map(|i| match groups {
-                    None => Some(""),
-                    Some(g) => g.get(i),
-                })
-                .collect()
+            groups.map(|g| (0..n).map(|i| g.get(i)).collect())
         };
 
         // Pass one: the increments, one row back within the group's
@@ -2302,7 +2301,7 @@ impl WindowsRun {
             .begin(self.incr_state.len(), self.incr_null, self.stream_clock);
         let chunk = self.with_increments(
             df,
-            &keys,
+            keys.as_deref(),
             &clock,
             session.as_deref(),
             zero_weight.as_deref(),
@@ -2451,7 +2450,7 @@ impl WindowsRun {
                 }
                 self.rewind_increments(
                     df,
-                    &keys,
+                    keys.as_deref(),
                     &clock,
                     session.as_deref(),
                     zero_weight.as_deref(),
@@ -2482,7 +2481,7 @@ impl WindowsRun {
         if consumed < n {
             self.rewind_increments(
                 df,
-                &keys,
+                keys.as_deref(),
                 &clock,
                 session.as_deref(),
                 zero_weight.as_deref(),
@@ -2688,7 +2687,7 @@ impl WindowsRun {
     fn rewind_increments(
         &mut self,
         df: &DataFrame,
-        keys: &[Option<&str>],
+        keys: Option<&[Option<&str>]>,
         clock: &Option<Vec<ClockValue>>,
         session: Option<&[u64]>,
         zero_weight: Option<&[bool]>,
@@ -2704,7 +2703,7 @@ impl WindowsRun {
             let clock = clock.as_ref().map(|c| c[..rows].to_vec());
             self.with_increments(
                 &df.slice(0, rows),
-                keys.get(..rows).unwrap_or(&[]),
+                keys.map(|ks| ks.get(..rows).unwrap_or(&[])),
                 &clock,
                 session.map(|s| &s[..rows]),
                 zero_weight.map(|z| &z[..rows]),
@@ -2725,7 +2724,7 @@ impl WindowsRun {
     fn with_increments(
         &mut self,
         df: &DataFrame,
-        keys: &[Option<&str>],
+        keys: Option<&[Option<&str>]>,
         clock: &Option<Vec<ClockValue>>,
         session: Option<&[u64]>,
         zero_weight: Option<&[bool]>,
@@ -2926,14 +2925,13 @@ impl WindowsRun {
         let session = self.session_hashes(frame).ok()?;
         let mut values: Vec<Vec<Option<f64>>> = vec![vec![None; n]; self.k.increments.len()];
         for (run, rows) in runs.iter().zip(groups) {
-            let keys = vec![Some(""); rows.len()];
             let clock = clock
                 .as_ref()
                 .map(|c| rows.iter().map(|&i| c[i]).collect::<Vec<_>>());
             let session: Option<Vec<u64>> = session
                 .as_ref()
                 .map(|s| rows.iter().map(|&i| s[i]).collect());
-            let out = run.preview_increments(&read.gather(rows), &keys, &clock, session.as_deref());
+            let out = run.preview_increments(&read.gather(rows), None, &clock, session.as_deref());
             for (all, part) in values.iter_mut().zip(out) {
                 for (&i, v) in rows.iter().zip(part) {
                     all[i] = v;
@@ -2958,7 +2956,7 @@ impl WindowsRun {
     fn preview_increments(
         &self,
         inputs: &IncrInputs,
-        keys: &[Option<&str>],
+        keys: Option<&[Option<&str>]>,
         clock: &Option<Vec<ClockValue>>,
         session: Option<&[u64]>,
     ) -> Vec<Vec<Option<f64>>> {
