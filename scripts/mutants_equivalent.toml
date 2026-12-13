@@ -2831,13 +2831,6 @@ why = "the body is `Self::default()` already: a copy of a run starts with an emp
 
 [[equivalent]]
 file = "crates/rheon-polars/src/windows_frame.rs"
-function = "IncrUndo::save"
-mutation = "replace < with <="
-line_has = "if self.seen.len() < self.len {"
-why = "at `seen.len() == len` the `resize(len, false)` it adds leaves the vector as it is"
-
-[[equivalent]]
-file = "crates/rheon-polars/src/windows_frame.rs"
 function = "WindowsRun::feed_inner"
 mutation = "replace < with <="
 line_has = "if consumed < n {"
