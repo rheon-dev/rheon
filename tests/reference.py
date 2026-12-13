@@ -1999,7 +1999,7 @@ def ftrl_ref(
         z = np.concatenate(([1.0], X[i])) if fit_intercept else X[i].copy()
         d = min(dclock[i] + st["pending"], gap_cap)
         st["pending"] = 0.0
-        lam = 0.5 ** (d / half_life) if forgets else 1.0
+        lam = math.exp2(-d / half_life) if forgets else 1.0
 
         for j in range(m):
             if st["taught_any"][j]:
@@ -2012,7 +2012,8 @@ def ftrl_ref(
             # The fit as the last row that taught the target left it.
             b = weights(st, j)
             coef[i, j] = b
-            p = z @ b if loss == "squared" else 1.0 / (1.0 + np.exp(-(z @ b)))
+            raw = sum(float(zi * bi) for zi, bi in zip(z, b, strict=True))
+            p = raw if loss == "squared" else 1.0 / (1.0 + np.exp(-raw))
             if ready:
                 pred[i, j] = p
                 if not np.isnan(Y[i, j]):
@@ -2029,7 +2030,7 @@ def ftrl_ref(
             # The row teaches: the sums age by the clock since the last row
             # that taught the target, one factor of the whole of it.
             if st["taught_any"][j]:
-                owed = 0.5 ** (st["since"][j] / half_life) if forgets else 1.0
+                owed = math.exp2(-st["since"][j] / half_life) if forgets else 1.0
                 st["since"][j] = 0.0
                 st["n"][j] *= owed * owed
                 st["z"][j] *= owed

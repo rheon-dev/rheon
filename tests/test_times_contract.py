@@ -1090,7 +1090,7 @@ def test_t4_sigma_is_the_spread_of_the_served_residuals_learned_and_inside_the_w
     def eps2(s: int) -> float:
         """``eps²`` of row ``s``: Kish's size of the rows it reads."""
         rows = (k <= p[s]) & (idx < s) & (p[s] - p < window)
-        a = 0.5 ** ((p[s] - p[rows]) / hl)
+        a = np.exp2(-(p[s] - p[rows]) / hl)
         n = a.sum() ** 2 / (a**2).sum() if rows.any() else 0.0
         return 1.0 + 2.0 / (n - 3.0) if n > 3.0 * (1 + 1e-12) else np.inf
 
@@ -1103,9 +1103,12 @@ def test_t4_sigma_is_the_spread_of_the_served_residuals_learned_and_inside_the_w
             assert np.isnan(got[s]), (s, got[s])
             empty += 1
             continue
-        a = 0.5 ** ((p[s] - p[inside]) / hl)
+        a = np.exp2(-(p[s] - p[inside]) / hl)
         want = np.sqrt(e2[s] * np.sum(a * r[inside] ** 2 / e2[inside]) / np.sum(a))
-        assert got[s] == pytest.approx(want, rel=1e-9, abs=1e-12), (s, got[s], want)
+        # A short sliding window subtracts earlier squared residuals from its
+        # running sum; where `sigma` drops near 2.6e-3, `sqrt` magnifies ~1e-14
+        # variance cancellation across x86/Windows libm to ~1.3e-9 relative.
+        assert got[s] == pytest.approx(want, rel=1e-8, abs=1e-12), (s, got[s], want)
         checked += 1
     if delay != "none" and window < 2 * D:
         # A window under two delays holds few rows, most learned too late:

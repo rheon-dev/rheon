@@ -159,12 +159,18 @@ CAP_IS_A_BREAK = frozenset(
     }
 )
 #: The kinds that sum weight as a count, with what makes it exact: the
-#: ewridge readiness gate reads Kish's effective count, which copies change,
-#: and its default solve cadence counts rows; kalman's learned noise reads a
-#: weight as precision.
+#: ewridge readiness gate and bound first-solve floor read Kish's effective
+#: count, which copies change, and its default solve cadence counts rows;
+#: kalman's learned noise reads a weight as precision.
 COPIES: dict[str, dict[str, Any]] = {
-    # Every row solved: the default cadence's row cap counts copies as rows.
-    "ewridge": {"max_error_inflation": math.inf, "solve_every": 0},
+    # Every row solved under the weight-sum floor: the bound first-solve floor
+    # reads Kish's effective count, and the default cadence's row cap counts
+    # copies as rows.
+    "ewridge": {
+        "error_inflation_form": "in_sample",
+        "max_error_inflation": math.inf,
+        "solve_every": 0,
+    },
     "rls": {},
     "marginal": {},
     "kalman": {"obs_var": 1.0},

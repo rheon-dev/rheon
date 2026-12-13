@@ -1125,7 +1125,7 @@ class TestFtrlOracle:
             }
         )
 
-    def _compare(self, df, **kw):
+    def _compare(self, df, tol=1e-12, **kw):
         n = df.height
         x = np.column_stack([df["x0"].to_numpy(), df["x1"].to_numpy()])
         dc = np.zeros(n)
@@ -1160,13 +1160,13 @@ class TestFtrlOracle:
         _close(
             out["m"].struct.field("pred_y0").to_numpy().astype(float),
             ref["pred"][:, 0],
-            tol=1e-12,
+            tol=tol,
             what="pred",
         )
         _close(
             out["m"].struct.field("resid_y0").to_numpy().astype(float),
             ref["resid"][:, 0],
-            tol=1e-12,
+            tol=tol,
             what="resid",
         )
 
@@ -1189,9 +1189,12 @@ class TestFtrlOracle:
     def test_squared_loss_under_a_halflife(self):
         """The squared loss (E18) had no oracle here (review 2026-09-12,
         D10), and under a half-life the proximal term is a decayed sum of its
-        own (C24), which the reference carries."""
+        own (C24), which the reference carries. Over 400 rows of decaying
+        squared-loss FTRL with an unpenalized intercept, 1-ULP FMA/libm
+        rounding differences between Rust and Python amplify to ~5e-12..2e-11
+        across x86-64/arm64 (0.0 with identical rounding)."""
         df = self._binary(seed=11).with_columns(y0=1.5 * pl.col("x0") - 0.5 * pl.col("x1"))
-        self._compare(df, half_life=200.0, loss="squared", alpha=0.5, l2=0.01)
+        self._compare(df, tol=1e-10, half_life=200.0, loss="squared", alpha=0.5, l2=0.01)
 
     def test_null_targets(self):
         df = self._binary(seed=10)

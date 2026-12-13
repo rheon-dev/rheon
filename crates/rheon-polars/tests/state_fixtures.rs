@@ -5188,7 +5188,7 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 };
                 let want = factor_restarted::leading_nulls(schema, f.name, &got, want);
                 let want = glm_first_rows::cut_withheld(schema, f, name, &got, want, now);
-                let want = extra::smooth_v73(schema, f.name, name, want, now, &what);
+                let want = extra::smooth_v73(schema, f.name, name, want, &got, &what);
                 // Exceptions 61 and 57 of rule 5.
                 let (got, want) = &cut_at_read::split_identified(
                     schema, f.name, name, &got, want, now, f.input, &what,

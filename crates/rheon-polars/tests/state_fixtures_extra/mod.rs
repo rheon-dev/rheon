@@ -1737,8 +1737,21 @@ fn differs_from_another_writer(kind: &Kind, f: &Fixture) -> Option<String> {
         same("input", &input, &from_ipc(f.input), 0.0);
         let (_, frames) = (kind.run)(&bytes, &input).unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(frames.len(), f.output.len(), "the frames");
+        // `bank_horizon_span` fits a cubic RESET regression with Parzen HAC on a
+        // short `half_life = 6.0` window; across OS math libraries (Windows
+        // `ucrtbase.dll` vs Apple `libm`), 1-3 ulps in `exp2` over the full
+        // 0..N run magnify to 1.89e-12 on `hs_num.ramsey_reset_y` row 12.
+        const HORIZON_SPAN_RESET: &[Within] = &[
+            ("hs_num", &["ramsey_reset_"], 1e-11),
+            ("hs_ts", &["ramsey_reset_"], 1e-11),
+        ];
+        let within = if kind.name == "bank_horizon_span" {
+            HORIZON_SPAN_RESET
+        } else {
+            &[]
+        };
         for ((name, got), (_, want)) in frames.iter().zip(f.output) {
-            same(name, got, &from_ipc(want), TOL);
+            same_within(name, got, &from_ipc(want), TOL, within);
         }
     }));
     compared
@@ -2182,78 +2195,79 @@ pub(super) fn smooth_span_run(bytes: &[u8], input: &DataFrame) -> Ran {
 /// Kept frames of schema 73 and before for two read-side fixes:
 /// - `smoothed_tail`'s withheld standard errors are now null instead of 0.0
 ///   (where the matching `smoothed_coef` element is null); every other cell
-///   stays held to the frozen value to the bit.
+///   stays held to the frozen value for `same_within`.
 /// - `v73/bank_smooth_span` froze `smooth_span`'s unreleased flat
 ///   `smoothed_coef` / `smoothed_se_coef` layout before per-target
-///   `smoothed_coef_<t>` / `smoothed_se_coef_<t>`: each target's unpadded
-///   slices in `now` are verified element-for-element against `want`'s padded
-///   slices, while every non-smoothed field and `hmm_span` stay frozen.
+///   `smoothed_coef_<t>` / `smoothed_se_coef_<t>`: reshapes `want`'s padded
+///   slices into the per-target layout without replacing their values, so
+///   `same_within` checks `got` against the frozen numbers (and any declared
+///   `WITHIN` tolerance, e.g. `kalman_discount`).
 pub(super) fn smooth_v73(
     schema: u32,
     fixture: &str,
     frame: &str,
     mut want: DataFrame,
-    now_ipc: &str,
+    got: &DataFrame,
     what: &str,
 ) -> DataFrame {
     if schema > 73 {
         return want;
     }
     if frame == "smoothed_tail" {
-        let now = from_ipc(now_ipc);
-        let (Ok(w_se), Ok(n_se), Ok(w_c)) = (
+        let (Ok(w_se), Ok(g_se), Ok(w_c)) = (
             want.column("smoothed_se_coef"),
-            now.column("smoothed_se_coef"),
+            got.column("smoothed_se_coef"),
             want.column("smoothed_coef"),
         ) else {
             return want;
         };
-        let (ws, ns, cs) = (
+        let (ws, gs, cs) = (
             w_se.as_materialized_series().list().unwrap(),
-            n_se.as_materialized_series().list().unwrap(),
+            g_se.as_materialized_series().list().unwrap(),
             w_c.as_materialized_series().list().unwrap(),
         );
-        assert_eq!(ws.len(), ns.len(), "{what}: smoothed_tail height");
+        assert_eq!(ws.len(), gs.len(), "{what}: smoothed_tail height");
+        let mut adjusted: Vec<Option<Series>> = Vec::with_capacity(ws.len());
         for i in 0..ws.len() {
             match (
                 ws.get_as_series(i),
-                ns.get_as_series(i),
+                gs.get_as_series(i),
                 cs.get_as_series(i),
             ) {
-                (Some(w), Some(n), Some(c)) => {
-                    let (wf, nf, cf) = (w.f64().unwrap(), n.f64().unwrap(), c.f64().unwrap());
-                    assert_eq!(wf.len(), nf.len(), "{what}: smoothed_tail row {i} width");
-                    for j in 0..wf.len() {
-                        let (a, b) = (wf.get(j), nf.get(j));
-                        if a != b {
-                            assert!(
-                                a == Some(0.0) && b.is_none() && cf.get(j).is_none(),
-                                "{what}: smoothed_tail row {i}[{j}]: expected withheld 0.0 -> None, got {a:?} -> {b:?} (coef={:?})",
-                                cf.get(j)
-                            );
-                        }
-                    }
+                (Some(w), Some(g), Some(c)) => {
+                    let (wf, gf, cf) = (w.f64().unwrap(), g.f64().unwrap(), c.f64().unwrap());
+                    assert_eq!(wf.len(), gf.len(), "{what}: smoothed_tail row {i} width");
+                    let vals: Vec<Option<f64>> = (0..wf.len())
+                        .map(|j| {
+                            let (a, b) = (wf.get(j), gf.get(j));
+                            if a == Some(0.0) && b.is_none() && cf.get(j).is_none() {
+                                None
+                            } else {
+                                a
+                            }
+                        })
+                        .collect();
+                    adjusted.push(Some(Series::new(PlSmallStr::EMPTY, vals)));
                 }
-                (None, None, _) => {}
-                (a, b, _) => panic!("{what}: smoothed_tail row {i}: {a:?} vs {b:?}"),
+                (w, _, _) => adjusted.push(w),
             }
         }
-        want.replace("smoothed_se_coef", n_se.clone()).unwrap();
+        let new_se = Series::new(w_se.name().clone(), adjusted);
+        want.replace("smoothed_se_coef", new_se.into()).unwrap();
         return want;
     }
     if fixture == "bank_smooth_span" && frame == "fit_predict" {
-        let now = from_ipc(now_ipc);
         let cols: Vec<Column> = want
             .columns()
             .iter()
             .map(|c| {
                 let s = c.as_materialized_series();
-                let (DataType::Struct(_), Ok(nc)) = (s.dtype(), now.column(c.name())) else {
+                let (DataType::Struct(_), Ok(gc)) = (s.dtype(), got.column(c.name())) else {
                     return c.clone();
                 };
-                let (wst, nst) = (
+                let (wst, gst) = (
                     s.struct_().unwrap(),
-                    nc.as_materialized_series().struct_().unwrap(),
+                    gc.as_materialized_series().struct_().unwrap(),
                 );
                 if wst.field_by_name("smoothed_coef").is_err() {
                     return c.clone();
@@ -2267,17 +2281,16 @@ pub(super) fn smooth_v73(
                 let m = targets.len();
                 let w_coef = wst.field_by_name("smoothed_coef").unwrap();
                 let w_se = wst.field_by_name("smoothed_se_coef").ok();
+                let wcl = w_coef.list().unwrap();
+                let wsl = w_se.as_ref().map(|x| x.list().unwrap());
+                let mut reshaped: std::collections::HashMap<String, Series> =
+                    std::collections::HashMap::new();
                 for (ti, tname) in targets.iter().enumerate() {
                     let w_for = wst.field_by_name(&format!("smoothed_for_{tname}")).unwrap();
-                    let n_for = nst.field_by_name(&format!("smoothed_for_{tname}")).unwrap();
-                    let n_coef = nst
-                        .field_by_name(&format!("smoothed_coef_{tname}"))
-                        .unwrap();
-                    let n_se = nst.field_by_name(&format!("smoothed_se_coef_{tname}")).ok();
-                    let (wfl, nfl) = (w_for.list().unwrap(), n_for.list().unwrap());
-                    let (wcl, ncl) = (w_coef.list().unwrap(), n_coef.list().unwrap());
-                    let wsl = w_se.as_ref().map(|x| x.list().unwrap());
-                    let nsl = n_se.as_ref().map(|x| x.list().unwrap());
+                    let wfl = w_for.list().unwrap();
+                    let mut for_rows: Vec<Option<Series>> = Vec::with_capacity(s.len());
+                    let mut coef_rows: Vec<Option<Series>> = Vec::with_capacity(s.len());
+                    let mut se_rows: Vec<Option<Series>> = Vec::with_capacity(s.len());
                     for row in 0..s.len() {
                         let kept_idx: Vec<usize> = match wfl.get_as_series(row) {
                             Some(fs) => fs
@@ -2290,76 +2303,72 @@ pub(super) fn smooth_v73(
                             None => Vec::new(),
                         };
                         if kept_idx.is_empty() {
-                            assert!(
-                                nfl.get_as_series(row).is_none(),
-                                "{what}.{}.{tname} row {row}",
-                                c.name()
-                            );
-                            assert!(
-                                ncl.get_as_series(row).is_none(),
-                                "{what}.{}.{tname} row {row}",
-                                c.name()
-                            );
-                            if let Some(nsl) = nsl {
-                                assert!(nsl.get_as_series(row).is_none());
-                            }
+                            for_rows.push(None);
+                            coef_rows.push(None);
+                            se_rows.push(None);
                             continue;
                         }
                         let w_fs = wfl.get_as_series(row).unwrap();
-                        let n_fs = nfl.get_as_series(row).unwrap();
                         let w_cs = wcl.get_as_series(row).unwrap();
-                        let n_cs = ncl.get_as_series(row).unwrap();
-                        assert_eq!(n_fs.len(), kept_idx.len());
-                        assert_eq!(n_cs.len(), kept_idx.len());
-                        for (pos, &idx) in kept_idx.iter().enumerate() {
-                            assert_eq!(
-                                w_fs.f64().unwrap().get(idx).map(f64::to_bits),
-                                n_fs.f64().unwrap().get(pos).map(f64::to_bits),
-                                "{what}.{}.smoothed_for_{tname} row {row}[{pos}]",
-                                c.name()
-                            );
-                            let w_inner = w_cs.list().unwrap().get_as_series(idx).unwrap();
-                            let n_inner = n_cs.list().unwrap().get_as_series(pos).unwrap();
-                            let k = w_inner.len() / m;
-                            assert_eq!(n_inner.len(), k);
-                            let (wf, nf) = (w_inner.f64().unwrap(), n_inner.f64().unwrap());
-                            for j in 0..k {
-                                assert_eq!(
-                                    wf.get(ti * k + j).map(f64::to_bits),
-                                    nf.get(j).map(f64::to_bits),
-                                    "{what}.{}.smoothed_coef_{tname} row {row}[{pos}][{j}]",
-                                    c.name()
-                                );
-                            }
-                            if let (Some(wsl), Some(nsl)) = (wsl, nsl) {
-                                let w_ss = wsl.get_as_series(row).unwrap();
-                                let n_ss = nsl.get_as_series(row).unwrap();
-                                let w_si = w_ss.list().unwrap().get_as_series(idx).unwrap();
-                                let n_si = n_ss.list().unwrap().get_as_series(pos).unwrap();
-                                assert_eq!(n_si.len(), k);
-                                let (wsf, nsf) = (w_si.f64().unwrap(), n_si.f64().unwrap());
-                                for j in 0..k {
-                                    assert_eq!(
-                                        wsf.get(ti * k + j).map(f64::to_bits),
-                                        nsf.get(j).map(f64::to_bits),
-                                        "{what}.{}.smoothed_se_coef_{tname} row {row}[{pos}][{j}]",
-                                        c.name()
-                                    );
-                                }
-                            }
+                        let f_vals: Vec<Option<f64>> = kept_idx
+                            .iter()
+                            .map(|&idx| w_fs.f64().unwrap().get(idx))
+                            .collect();
+                        for_rows.push(Some(Series::new(PlSmallStr::EMPTY, f_vals)));
+                        let c_slices: Vec<Option<Series>> = kept_idx
+                            .iter()
+                            .map(|&idx| {
+                                let w_inner = w_cs.list().unwrap().get_as_series(idx).unwrap();
+                                let k = w_inner.len() / m;
+                                let wf = w_inner.f64().unwrap();
+                                let vals: Vec<Option<f64>> =
+                                    (0..k).map(|j| wf.get(ti * k + j)).collect();
+                                Some(Series::new(PlSmallStr::EMPTY, vals))
+                            })
+                            .collect();
+                        coef_rows.push(Some(Series::new(PlSmallStr::EMPTY, c_slices)));
+                        if let Some(wsl) = wsl {
+                            let w_ss = wsl.get_as_series(row).unwrap();
+                            let s_slices: Vec<Option<Series>> = kept_idx
+                                .iter()
+                                .map(|&idx| {
+                                    let w_si = w_ss.list().unwrap().get_as_series(idx).unwrap();
+                                    let k = w_si.len() / m;
+                                    let wsf = w_si.f64().unwrap();
+                                    let vals: Vec<Option<f64>> =
+                                        (0..k).map(|j| wsf.get(ti * k + j)).collect();
+                                    Some(Series::new(PlSmallStr::EMPTY, vals))
+                                })
+                                .collect();
+                            se_rows.push(Some(Series::new(PlSmallStr::EMPTY, s_slices)));
                         }
                     }
+                    let f_name = format!("smoothed_for_{tname}");
+                    let c_name = format!("smoothed_coef_{tname}");
+                    reshaped.insert(
+                        f_name.clone(),
+                        Series::new(PlSmallStr::from(f_name), for_rows),
+                    );
+                    reshaped.insert(
+                        c_name.clone(),
+                        Series::new(PlSmallStr::from(c_name), coef_rows),
+                    );
+                    if wsl.is_some() {
+                        let s_name = format!("smoothed_se_coef_{tname}");
+                        reshaped.insert(
+                            s_name.clone(),
+                            Series::new(PlSmallStr::from(s_name), se_rows),
+                        );
+                    }
                 }
-                // Build expected struct: all non-smoothed fields from frozen `wst`,
-                // reshaped per-target smoothed fields from verified `nst`.
+                // Build expected struct in `gst`'s field order: non-smoothed
+                // fields from frozen `wst`, per-target smoothed fields reshaped
+                // from frozen `wst` so `same_within` verifies `got` directly.
                 let mut fields: Vec<Series> = Vec::new();
-                for nf in nst.fields_as_series() {
-                    let fname = nf.name().as_str();
-                    if fname.starts_with("smoothed_coef_")
-                        || fname.starts_with("smoothed_se_coef_")
-                        || fname.starts_with("smoothed_for_")
-                    {
-                        fields.push(nf);
+                for gf in gst.fields_as_series() {
+                    let fname = gf.name().as_str();
+                    if let Some(rs) = reshaped.remove(fname) {
+                        fields.push(rs);
                     } else {
                         fields.push(wst.field_by_name(fname).unwrap());
                     }
