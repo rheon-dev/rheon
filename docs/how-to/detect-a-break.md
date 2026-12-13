@@ -84,13 +84,13 @@ print(f"flags on rows 1,000-2,999, before any break: {flagged_before}")
 
 ```text
 break            |cusum| > 3     |cusum_sq| > 3  break_wald > 21.1              drift
-mean                    3084                  -               3146                  -
-variance                3156               3022               3124               3021
-slope                      -                  -               3074                  -
+mean                    3063                  -               3135                  -
+variance                   -               3024               3313               3026
+slope                      -               3087               3072                  -
 flags on rows 1,000-2,999, before any break: 0
 ```
 
-Each cell shows the first row flagged after row 3,000. Across all 24,000 pre-break flag-rows (four flags over 2,000 rows in three streams), no flag fired — at or below the stable rates in step 3. Default Page-Hinkley `drift` (`cap=4.0`, `drift_threshold=8.0`) caught the variance break first at row 3,021.
+Each cell shows the first row flagged after row 3,000. Across all 24,000 pre-break flag-rows (four flags over 2,000 rows in three streams), no flag fired — at or below the stable rates in step 3. On the variance break, `cusum_sq` fired first at row 3,024, followed closely by default Page-Hinkley `drift` (`cap=4.0`, `drift_threshold=8.0`) at row 3,026.
 
 Across a planted regime shift (slope flip, level jump, and 1.5× wider noise at row 2,000), `ewridge`'s `break_wald` crosses its threshold, adaptive 90% conformal intervals widen, and `bocpd`'s `run_mode` resets:
 
@@ -155,12 +155,12 @@ for kind in streams:
 
 ```text
 break        page_hinkley           cusum           adwin           kswin
-mean                0 | 0     0 | 2 @3249           0 | 0           0 | 0
-variance      0 | 1 @3021     0 | 4 @3022     0 | 1 @3075     0 | 1 @3027
-slope               0 | 0     0 | 1 @3534           0 | 0           0 | 0
+mean                0 | 0           0 | 0           0 | 0           0 | 0
+variance      0 | 1 @3026     0 | 1 @3024     0 | 1 @3107           0 | 0
+slope               0 | 0           0 | 0           0 | 0           0 | 0
 ```
 
-Each cell shows `pre-break | post-break` flag counts plus the earliest post-break row. Across all 24,000 pre-break detector-rows, every detector holds zero false alarms at its calibrated default (`cap=4.0, drift_threshold=8.0` for `"page_hinkley"`, `1e-4` per-row Gaussian target for `"cusum"` and `"kswin"`, and `delta=0.002` with `range="window"` for `"adwin"`). On the permanent doubled-noise break, `"page_hinkley"` catches it first in 21 rows, followed by `"cusum"` (22 rows), `"kswin"` (27 rows), and `"adwin"` (75 rows). Pass `drift_options={"false_alarm_rate": ...}` to tune sensitivity and false-alarm tolerance together.
+Each cell shows `pre-break | post-break` flag counts plus the earliest post-break row. Across all 24,000 pre-break detector-rows, every detector holds zero false alarms at its calibrated default (`cap=4.0, drift_threshold=8.0` for `"page_hinkley"`, `1e-4` per-row Gaussian target for `"cusum"` and `"kswin"`, and `delta=0.002` with `range="window"` for `"adwin"`). On the permanent doubled-noise break, `"cusum"` catches it first in 24 rows, followed by `"page_hinkley"` (26 rows) and `"adwin"` (107 rows). Pass `drift_options={"false_alarm_rate": ...}` to tune sensitivity and false-alarm tolerance together.
 
 ## Date a break with a test run once
 

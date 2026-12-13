@@ -311,6 +311,12 @@ const AUDIT: &[Entry] = &[
         note: "ADWIN's bound term d = ln(2 ln(width) / delta) decides each cut, and a cut changes the window for good",
     },
     Entry {
+        path: "rheon-core/src/drift/calibrate.rs",
+        case: Case::CostsNothingSetup,
+        fns: &["erfc", "exp", "expm1", "log", "log1p", "sqrt"],
+        note: "calibrates detector thresholds from false_alarm_rate once at construction, never per row",
+    },
+    Entry {
         path: "rheon-core/src/ensemble/boosting.rs",
         case: Case::DiscreteOutcome,
         fns: &["log"],
@@ -387,6 +393,12 @@ const AUDIT: &[Entry] = &[
         case: Case::PendingPlatformMoveMacOsFixtures,
         fns: &["expm1"],
         note: "damped_steps already calls platform exp2 above it; move expm1 -> exp_m1 on macOS fixture refresh",
+    },
+    Entry {
+        path: "rheon-core/src/kalman.rs",
+        case: Case::AccumulatesWithRows,
+        fns: &["exp2"],
+        note: "portable discount factor 2^(d/(2h)) compounds recursively across rows in P <- S P S^T",
     },
     Entry {
         path: "rheon-core/src/kalman/innovation.rs",

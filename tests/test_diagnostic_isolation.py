@@ -466,8 +466,8 @@ def _spec(build: Builder, kind: str, variant: str, kw: dict[str, Any], grid: boo
         full.setdefault("breaks_half_life", 120.0)
     if variant == "clocked" and full.get("emit_drift") and "drift_threshold" not in full:
         # On a clock, the threshold is in sigma x clock units and has no
-        # default; 20 is the row default's value.
-        full["drift_threshold"] = 20.0
+        # default; 8 is the row default's value.
+        full["drift_threshold"] = 8.0
     return build(**full)
 
 

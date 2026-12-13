@@ -762,12 +762,12 @@ for name in ["ewridge", "huber"]:
 ```text
 info heavy_tails audit y 175.0
 90% interval from sigma covers 0.952; conformal covers 0.899
-sigma from 0.52 to 6.99; drift flagged 12
+sigma from 0.52 to 6.99; drift flagged 0
 ewridge  slope: 99% of rows within 0.224 of 0.5
 huber    slope: 99% of rows within 0.045 of 0.5
 ```
 
-The audit flags `y` for a value `175` robust standard deviations from the median. Over the final 40,000 rows, the Gaussian 90% interval built from `sigma` over-covers at `95.2%` because spikes whip `sigma` between `0.52` and `6.99`, while `conformal` hits `89.9%`. Even though the true slope never changes, `drift` triggers 12 false alarms. Meanwhile `huber` keeps its slope within `0.045` of `0.5` on 99% of rows — five times tighter than `ewridge`'s `0.224`.
+The audit flags `y` for a value `175` robust standard deviations from the median. Over the final 40,000 rows, the Gaussian 90% interval built from `sigma` over-covers at `95.2%` because spikes whip `sigma` between `0.52` and `6.99`, while `conformal` hits `89.9%`. Capped Page-Hinkley (`cap=4.0`) absorbs single-row outlier spikes so `drift` triggers 0 false alarms at `drift_threshold=20` while the true slope stays constant. Meanwhile `huber` keeps its slope within `0.045` of `0.5` on 99% of rows — five times tighter than `ewridge`'s `0.224`.
 
 **What to do.** Switch to `huber` or `quantile` when coefficient stability matters, and use `conformal` for distribution-free prediction intervals. Increase `drift_threshold` until a known stable period triggers zero false alarms. You can clip extreme feature values at physical bounds via `pl.col("x").clip(lo, hi)` before the bank; clip targets only when extremes are known data errors, because clipping true target tails biases predictions toward the center.
 

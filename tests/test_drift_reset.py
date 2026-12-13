@@ -156,7 +156,7 @@ def spec(name: str) -> dict[str, Any]:
         min_weight=10.0,
         coef_every=0,
         emit_drift=True,
-        drift_threshold=20.0,  # the row clock's default, in sigma x clock units
+        drift_threshold=8.0,  # the row clock's default, in sigma x clock units
         drift_action="reset",
         **DIAGNOSTICS,
     )

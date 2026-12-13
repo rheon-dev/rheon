@@ -904,7 +904,7 @@ def test_drift_options_are_checked_as_any_mapping_is():
     for bad in (123, "ab"):
         with pytest.raises(TypeError, match="drift_options must be a mapping from strs"):
             build(bad)
-    with pytest.raises(ValueError, match="drift_options must hold finite numbers"):
+    with pytest.raises(ValueError, match=r"drift_options\['delta'\] must be finite"):
         build(MappingProxyType({"delta": float("inf")}))
     spec = build(MappingProxyType({"delta": 0.01}))
     assert spec["drift_options"] == {"delta": 0.01}

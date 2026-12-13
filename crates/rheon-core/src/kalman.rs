@@ -28,6 +28,9 @@
 //! rounds at `u p0`, so a huge prior costs it no digits, at O(k³) a row
 //! under process noise for O(k²).
 //!
+//! Discount-factor ageing calls `libm::exp2` so the recursive covariance
+//! scaling `P <- S P Sᵀ` accumulates across rows portably across platforms.
+//!
 //! **The noise is a scale, not a weight (docs/PLAN.md task 278).** The
 //! model's noise `R_j` is one constant per target, and the prior `p0 R_j` and
 //! the drift `R_j (ln 2 / h)²` are multiples of it, so `P_j / R_j` and the

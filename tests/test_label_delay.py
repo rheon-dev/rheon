@@ -841,6 +841,7 @@ class TestDriftUnderAnEmbargo:
             emit_drift=True,
             drift_delta=0.5,
             drift_threshold=5.0,
+            drift_options={"cap": math.inf},
             drift_action=action,
             half_life=[50.0, 100.0] if grid else 50.0,
         )
@@ -1304,7 +1305,7 @@ STATE_READS: dict[str, frozenset[str]] = {
     # Its power reads the state alone.
     "spectral": frozenset({"power_p0_y", "power_p1_y"}),
     # Its dependence measures read the state alone.
-    "dependence": frozenset({"mi_x0_y", "mi_x1_y"}),
+    "dependence": frozenset({"mi_mm_x0_y", "mi_mm_x1_y"}),
     # One component (`kind_spec`): the most responsible is it, at 1, once
     # started, whatever the row.
     "gmm": frozenset({"cluster", "p_0"}),
@@ -1866,7 +1867,7 @@ DIAGNOSTICS = dict(
     conformal=0.9,
     emit_autocorr=True,
     emit_drift=True,
-    drift_threshold=20.0,
+    drift_threshold=8.0,
     emit_calibration=True,
     emit_breaks=True,
     # The target looks no row ahead (the breaks' long-run variance needs to

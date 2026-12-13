@@ -63,7 +63,7 @@ fn spec_with(model: &str, half_life: &str, more: &str) -> Spec {
     let text = format!(
         r#"{{"name": "m", "model": {model}, "targets": ["y"], "features": ["x0", "x1"],
             "clock": "t", "gap_cap": 10.0, "half_life": {half_life}, "min_weight": 10.0,
-            "coef_every": 0, "emit_drift": true, "drift_threshold": 20.0,
+            "coef_every": 0, "emit_drift": true, "drift_threshold": 8.0,
             "drift_action": "reset", "emit_sigma": true, "emit_clocks": true{more}}}"#
     );
     serde_json::from_str(&text).unwrap_or_else(|e| panic!("{text}: {e}"))

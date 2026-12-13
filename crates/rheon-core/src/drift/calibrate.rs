@@ -19,6 +19,9 @@
 //!   ranks).
 //! - **ADWIN** sets `delta = false_alarm_rate` directly.
 //!
+//! Calls `libm` only at setup when calibrating a detector from
+//! `false_alarm_rate`, never per row (costing nothing on the per-row path).
+//!
 //! Every function here uses `libm` so derived thresholds are bit-identical
 //! across platforms.
 

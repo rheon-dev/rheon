@@ -95,6 +95,46 @@ def _ks(x: np.ndarray, y: np.ndarray, t: np.ndarray) -> tuple[np.ndarray, np.nda
     return res.smoothed_state.T, np.moveaxis(res.smoothed_state_cov, 2, 0)
 
 
+def _ks_discount(
+    x: np.ndarray, y: np.ndarray, t: np.ndarray, hl: float = HL
+) -> tuple[np.ndarray, np.ndarray]:
+    """Exact numpy RTS smoother for multiplicative discount ageing
+    ``P^- = S P S`` with ``S_ii = min(2^(d/(2 hl)), sqrt(p0 / P_ii))``
+    (matching ``coef_half_life = hl`` on a temporal clock)."""
+    n = len(y)
+    k = 3
+    p0 = R
+    b_filt = np.zeros((n, k))
+    p_filt = np.zeros((n, k, k))
+    p_pred = np.zeros((n, k, k))
+    b = np.zeros(k)
+    p = p0 * np.eye(k)
+    for i in range(n):
+        if i > 0:
+            d = float(t[i] - t[i - 1])
+            f = 2.0 ** (d / (2.0 * hl))
+            s = np.array(
+                [1.0 if p[j, j] >= p0 else min(f, np.sqrt(p0 / p[j, j])) for j in range(k)]
+            )
+            p = (s[:, None] * p) * s[None, :]
+        p_pred[i] = p
+        z = np.array([1.0, x[i, 0], x[i, 1]])
+        inn_var = float(z @ p @ z) + R
+        gain = (p @ z) / inn_var
+        b = b + gain * (float(y[i]) - float(z @ b))
+        p = p - np.outer(gain, z @ p)
+        p = 0.5 * (p + p.T)
+        b_filt[i] = b
+        p_filt[i] = p
+    b_s = b_filt.copy()
+    p_s = p_filt.copy()
+    for i in range(n - 2, -1, -1):
+        gain = np.linalg.solve(p_pred[i + 1], p_filt[i]).T
+        b_s[i] = b_filt[i] + gain @ (b_s[i + 1] - b_filt[i])
+        p_s[i] = p_filt[i] + gain @ (p_s[i + 1] - p_pred[i + 1]) @ gain.T
+    return b_s, p_s
+
+
 def _fit(spec: dict, frame: pl.DataFrame, chunk: int | None = None) -> pl.DataFrame:
     bank = rp.ModelBank([spec], threads=1)
     if chunk is None:
@@ -885,8 +925,8 @@ def test_ssp04_temporal_embargo_exact_tie_excluded(span_s, emb_s, diff_ms):
     t_py = t_series.to_list()
     for obs in range(5):
         got = by_obs[t_py[obs]]
-        m_excl, _ = _ks(x[: obs + step_rows], y[: obs + step_rows], t_s[: obs + step_rows])
-        m_incl, _ = _ks(
+        m_excl, _ = _ks_discount(x[: obs + step_rows], y[: obs + step_rows], t_s[: obs + step_rows])
+        m_incl, _ = _ks_discount(
             x[: obs + step_rows + 1], y[: obs + step_rows + 1], t_s[: obs + step_rows + 1]
         )
         err_excl = float(np.max(np.abs(got - m_excl[obs])))
@@ -969,8 +1009,8 @@ def test_ssp04_one_nanosecond_either_side_of_tie(delta_ns):
                 got_k = np.array(c, dtype=float)
     assert got_k is not None
     prefix = 3 if delta_ns < 0 else 2
-    want_k, _ = _ks(x[:prefix], y[:prefix], t_s[:prefix])
-    other_k, _ = _ks(
+    want_k, _ = _ks_discount(x[:prefix], y[:prefix], t_s[:prefix])
+    other_k, _ = _ks_discount(
         x[: (2 if delta_ns < 0 else 3)],
         y[: (2 if delta_ns < 0 else 3)],
         t_s[: (2 if delta_ns < 0 else 3)],
