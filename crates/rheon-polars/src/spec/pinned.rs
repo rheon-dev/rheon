@@ -388,7 +388,7 @@ pub struct Pinned {
 }
 
 /// Every key of [`Pinned`], as it is written.
-pub const PINNED_KEYS: [&str; 33] = [
+pub const PINNED_KEYS: [&str; 34] = [
     "min_settled_frac",
     "max_error_inflation",
     "drift_kind",
