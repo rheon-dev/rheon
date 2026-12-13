@@ -135,7 +135,7 @@ use crate::model::{ModelState, OnlineModel, State, StateError, Step, check_schem
 use crate::sgd::{
     scales_of, standardize_row, standardize_row_learning, standardized, unscale_in_place, unscaled,
 };
-use crate::solve::dot_aug;
+use crate::solve::{dot_aug, dot_aug_inline};
 use crate::spread::TargetSpread;
 use crate::{Constraint, Decay, EwDiag, Warmup};
 
@@ -680,14 +680,14 @@ impl OnlineModel for Pa {
         for j in 0..m {
             let p: f64 = if held {
                 // `x̃ᵀb`, in the caller's units: no moment is read.
-                dot_aug(&self.beta[j], x, self.cfg.fit_intercept)
+                dot_aug_inline(&self.beta[j], x, self.cfg.fit_intercept)
             } else {
                 // The intercept's product, then the slopes', folded in
                 // that order: a `Chain`'s sum folds its halves in turn.
                 let (b0, slopes) = self.beta[j].split_at(off);
                 let (head, tail) = row_parts(direct, off, x, &self.zbuf);
                 if tail.len() >= 4 {
-                    dot_aug(&self.beta[j], tail, self.cfg.fit_intercept)
+                    dot_aug_inline(&self.beta[j], tail, self.cfg.fit_intercept)
                 } else {
                     head.iter()
                         .zip(b0)

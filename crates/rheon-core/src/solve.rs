@@ -2697,7 +2697,19 @@ pub fn quad_forms_logdet(a: &[f64], d: &[f64], k: usize, m: usize) -> Option<(Ve
 /// slower end to end on arm64 (PLAN 666 pa arm64). Eight a time it is
 /// vectorized within the iteration instead: 2.4-3x faster than the
 /// four-slope loop at 32-256 slopes, and faster than the serial sum from 4.
+///
+/// Out of line by default so multi-call-site callers (`ewridge`, `lasso`,
+/// `glm`) do not bloat; hot tight-loop callers (`huber_refit::fitted`,
+/// `robust::slot_predictions_into`, `pa::step_row_into`) use
+/// [`dot_aug_inline`], which shares this exact body bit for bit.
 pub(crate) fn dot_aug(beta: &[f64], x: &[f64], fit_intercept: bool) -> f64 {
+    dot_aug_inline(beta, x, fit_intercept)
+}
+
+/// Always-inlined twin of [`dot_aug`] for tight refit and single-slot step
+/// loops. Bit-identical to [`dot_aug`].
+#[inline(always)]
+pub(crate) fn dot_aug_inline(beta: &[f64], x: &[f64], fit_intercept: bool) -> f64 {
     let (acc0, slopes) = if fit_intercept {
         (beta[0], &beta[1..])
     } else {

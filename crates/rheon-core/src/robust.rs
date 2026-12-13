@@ -211,7 +211,7 @@ use crate::huber_refit::{
 };
 use crate::model::{Fit, ModelState, OnlineModel, State, StateError, Step, check_schema};
 use crate::since::Since;
-use crate::solve::{CholWork, QuadWork, dot_aug};
+use crate::solve::{CholWork, QuadWork, dot_aug_inline};
 use crate::{Decay, EwCov, EwQuantile, SpdFactor};
 
 mod norms;
@@ -1544,7 +1544,7 @@ impl Robust {
                 let w = self.wj[j];
                 let reached = self.seen.get(j).is_none_or(|&n| n >= floor);
                 if w > 0.0 && w >= least && reached {
-                    *p = dot_aug(&beta[slot], x, self.cfg.fit_intercept);
+                    *p = dot_aug_inline(&beta[slot], x, self.cfg.fit_intercept);
                 }
             }
         }
@@ -1828,7 +1828,7 @@ impl Robust {
                 match &beta {
                     Some(b) => {
                         for (i, a) in absr.iter_mut().enumerate() {
-                            *a = (rows.y(i) - fitted(b, rows.x(i), intercept)).abs();
+                            *a = (rows.y(i) - dot_aug_inline(b, rows.x(i), intercept)).abs();
                         }
                         scale = scale_of(self.cfg.huber_scale, &absr, &vs);
                         huber_weights(&absr, scale, delta, &mut u);
@@ -1874,7 +1874,7 @@ impl Robust {
                 match &warm_beta {
                     Some(b) => {
                         for (i, a) in absr.iter_mut().enumerate() {
-                            *a = (rows.y(i) - fitted(b, rows.x(i), intercept)).abs();
+                            *a = (rows.y(i) - dot_aug_inline(b, rows.x(i), intercept)).abs();
                         }
                         scale = scale_of(self.cfg.huber_scale, &absr, &vs);
                         huber_weights(&absr, scale, HuberNorm::Huber.default_delta(), &mut u);
@@ -1917,7 +1917,7 @@ impl Robust {
                 match &beta {
                     Some(b) => {
                         for (i, a) in absr.iter_mut().enumerate() {
-                            *a = (rows.y(i) - fitted(b, rows.x(i), intercept)).abs();
+                            *a = (rows.y(i) - dot_aug_inline(b, rows.x(i), intercept)).abs();
                         }
                         scale = scale_of(self.cfg.huber_scale, &absr, &vs);
                         norm.fill_weights(&absr, scale, delta, &mut u);
