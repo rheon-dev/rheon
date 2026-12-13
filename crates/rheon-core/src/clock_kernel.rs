@@ -171,6 +171,11 @@ impl ClockKernel {
         Self::bytes_for(self.ring.len(), self.dim, self.full)
     }
 
+    /// The accounting bytes one more ring entry adds.
+    pub fn row_bytes(&self) -> u64 {
+        Self::bytes_for(1, self.dim, self.full) - Self::bytes_for(0, self.dim, self.full)
+    }
+
     /// The cap the ring is held to.
     pub fn cap_bytes(&self) -> u64 {
         self.cap_bytes

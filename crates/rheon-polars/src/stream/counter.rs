@@ -380,15 +380,13 @@ impl Stream {
         row = row.saturating_add(
             rings.saturating_mul(ConformalPRing::bytes_for(1) - ConformalPRing::bytes_for(0)),
         );
-        let slots = self
-            .persisted
-            .checks
-            .iter()
-            .map(|ch| (ch.calibration.len() + ch.coverage.len()) as u64)
-            .sum::<u64>();
-        let entry =
-            rheon_core::CLOCK_HAC_ENTRY_BYTES.max(rheon_core::CLOCK_COVERAGE_HAC_ENTRY_BYTES);
-        row = row.saturating_add(slots.saturating_mul(entry));
+        row = row.saturating_add(
+            self.persisted
+                .checks
+                .iter()
+                .map(Checks::clock_row_bytes)
+                .fold(0, u64::saturating_add),
+        );
         // A row adds at most one row to each instance's feature KS rings.
         row = row.saturating_add(
             self.persisted

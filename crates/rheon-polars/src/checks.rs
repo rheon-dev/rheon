@@ -1119,13 +1119,28 @@ impl Checks {
         )
     }
 
-    /// Every ring's `(held, cap)`, the calibration's and the diagnostics'.
-    fn ring_states(&self) -> impl Iterator<Item = (u64, u64)> {
+    /// Every exact clock ring's `(held, row_bytes, cap)`, the calibration's
+    /// and the diagnostics'.
+    fn ring_entries(&self) -> impl Iterator<Item = (u64, u64, u64)> {
         self.calibration
             .iter()
-            .filter_map(Calibration::clock_state)
-            .chain(self.coverage.iter().filter_map(Coverage::clock_state))
-            .chain(self.rings().map(|r| (r.state_bytes(), r.cap_bytes())))
+            .filter_map(|c| {
+                let (held, cap) = c.clock_state()?;
+                Some((held, rheon_core::CLOCK_HAC_ENTRY_BYTES, cap))
+            })
+            .chain(self.coverage.iter().filter_map(|c| {
+                let (held, cap) = c.clock_state()?;
+                Some((held, rheon_core::CLOCK_COVERAGE_HAC_ENTRY_BYTES, cap))
+            }))
+            .chain(
+                self.rings()
+                    .map(|r| (r.state_bytes(), r.row_bytes(), r.cap_bytes())),
+            )
+    }
+
+    /// Every ring's `(held, cap)`, the calibration's and the diagnostics'.
+    fn ring_states(&self) -> impl Iterator<Item = (u64, u64)> {
+        self.ring_entries().map(|(held, _, cap)| (held, cap))
     }
 
     /// Hold every clock ring to the caller's per-slot cap, as a load does
@@ -1145,12 +1160,16 @@ impl Checks {
     /// Whether `rows` learned rows could take a clock ring past its cap: a
     /// row adds at most one entry to each (review 584, P5-1).
     pub fn clock_could_pass(&self, rows: u64) -> bool {
-        // The widest entry: RESET's four scores and a stamp.
-        let entry = rheon_core::CLOCK_HAC_ENTRY_BYTES
-            .max(rheon_core::CLOCK_COVERAGE_HAC_ENTRY_BYTES)
-            .max(rheon_core::CLOCK_KERNEL_STAMP_BYTES + 32);
-        self.ring_states()
-            .any(|(held, cap)| held.saturating_add(entry.saturating_mul(rows)) > cap)
+        self.ring_entries()
+            .any(|(held, entry, cap)| held.saturating_add(entry.saturating_mul(rows)) > cap)
+    }
+
+    /// The most one learned row adds across every exact clock ring held by
+    /// this instance: the calibration's, the coverage's and the diagnostics'.
+    pub fn clock_row_bytes(&self) -> u64 {
+        self.ring_entries()
+            .map(|(_, entry, _)| entry)
+            .fold(0, u64::saturating_add)
     }
 
     /// Whether a clock ring holds the half-cap latch, `None` without one.

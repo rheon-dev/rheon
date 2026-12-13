@@ -2844,3 +2844,168 @@ fn two_sessions_each_within_the_cap_are_taken_in_one_chunk() {
         .to_string();
     assert!(e.contains("learned none of it"), "{e}");
 }
+
+/// HSP-02: Every exact clock ring width (width 3 calibration/non-quantile
+/// breaks, width 4 RESET, width 5 quantile breaks), both without and with a
+/// group counter, must be refused whole before any row is learned when a
+/// chunk exceeds the cap by exactly one row -- at chunk sizes on both sides
+/// of the 64-vs-72 threshold (`m < 8` and `m >= 8`) -- leaving `save_bytes()`
+/// byte-identical to before the refused call.
+#[test]
+fn clock_rings_refuse_whole_at_every_width_with_and_without_counter() {
+    let make_frame = |from: usize, n: usize| {
+        let t: Vec<f64> = (from..from + n).map(|i| i as f64).collect();
+        let x0: Vec<f64> = t.iter().map(|&v| (v * 0.13 + 0.1).sin()).collect();
+        let x1: Vec<f64> = t.iter().map(|&v| (v * 0.29 - 0.3).cos()).collect();
+        let y: Vec<f64> = x0
+            .iter()
+            .zip(&x1)
+            .enumerate()
+            .map(|(i, (&a, &b))| 0.5 + 1.2 * a - 0.7 * b + 0.2 * ((i + from) as f64 * 0.71).sin())
+            .collect();
+        df!("t" => t, "x0" => x0, "x1" => x1, "y" => y).unwrap()
+    };
+
+    let cases: &[(&str, &str, &str, bool)] = &[
+        // Width 3 (non-quantile breaks, 56 B/row) and calibration (48 B/row), no counter
+        (
+            "width3_breaks_no_counter",
+            r#"{"type": "ewridge", "ridge": 1e-6}"#,
+            r#""emit_breaks": true, "max_state_bytes": 12000"#,
+            false,
+        ),
+        (
+            "width3_cal_no_counter",
+            r#"{"type": "ewridge", "ridge": 1e-6}"#,
+            r#""emit_calibration": true, "max_state_bytes": 12000"#,
+            false,
+        ),
+        // Width 3 with group counter (breaks + held rows, and calibration + breaks)
+        (
+            "width3_breaks_with_counter_embargo",
+            r#"{"type": "ewridge", "ridge": 1e-6}"#,
+            r#""embargo": 5.0, "emit_breaks": true, "max_state_bytes": 16000"#,
+            true,
+        ),
+        (
+            "width3_cal_breaks_with_counter",
+            r#"{"type": "ewridge", "ridge": 1e-6}"#,
+            r#""emit_calibration": true, "emit_breaks": true, "max_state_bytes": 18000"#,
+            true,
+        ),
+        // Width 4 (RESET / emit_specification, 64 B/row), no counter and with counter
+        (
+            "width4_reset_no_counter",
+            r#"{"type": "ewridge", "ridge": 1e-6}"#,
+            r#""emit_specification": true, "max_state_bytes": 24000"#,
+            false,
+        ),
+        (
+            "width4_reset_with_counter_embargo",
+            r#"{"type": "ewridge", "ridge": 1e-6}"#,
+            r#""embargo": 5.0, "emit_specification": true, "max_state_bytes": 28000"#,
+            true,
+        ),
+        (
+            "width4_breaks_spec_with_counter",
+            r#"{"type": "ewridge", "ridge": 1e-6}"#,
+            r#""emit_breaks": true, "emit_specification": true, "max_state_bytes": 30000"#,
+            true,
+        ),
+        // Width 5 (quantile + emit_breaks, 72 B/row), no counter (explicit & default cap) and with counter
+        (
+            "width5_quantile_breaks_no_counter",
+            r#"{"type": "quantile", "quantile": 0.5}"#,
+            r#""emit_breaks": true, "max_state_bytes": 16000"#,
+            false,
+        ),
+        (
+            "width5_quantile_breaks_default_cap",
+            r#"{"type": "quantile", "quantile": 0.5}"#,
+            r#""emit_breaks": true"#,
+            false,
+        ),
+        (
+            "width5_quantile_breaks_with_counter_embargo",
+            r#"{"type": "quantile", "quantile": 0.5}"#,
+            r#""embargo": 5.0, "emit_breaks": true, "max_state_bytes": 20000"#,
+            true,
+        ),
+        (
+            "width5_quantile_cal_breaks_with_counter",
+            r#"{"type": "quantile", "quantile": 0.5}"#,
+            r#""emit_calibration": true, "emit_breaks": true, "max_state_bytes": 22000"#,
+            true,
+        ),
+    ];
+
+    for &(label, model, extra, expect_counter) in cases {
+        let mut s: Spec = serde_json::from_str(&format!(
+            r#"{{"name": "m", "model": {model}, "targets": ["y"], "features": ["x0", "x1"],
+                "clock": "t", "gap_cap": 1e9, "half_life": "inf", "min_weight": 2.0,
+                "horizon_span": 1e6, {extra}}}"#
+        ))
+        .unwrap_or_else(|e| panic!("{label}: parse spec: {e}"));
+        s.check()
+            .unwrap_or_else(|e| panic!("{label}: spec check: {e}"));
+        assert_eq!(
+            s.counter().is_some(),
+            expect_counter,
+            "{label}: unexpected counter presence"
+        );
+
+        // Find the exact row count `limit` that fits before refusal (0..limit fits,
+        // 0..limit+1 refuses).
+        let mut lo = 1usize;
+        let mut hi = 64usize;
+        loop {
+            let mut b = Bank::new(vec![s.clone()]).unwrap();
+            if b.fit_predict(&make_frame(0, hi)).is_err() {
+                break;
+            }
+            lo = hi;
+            hi *= 2;
+            assert!(hi <= 16_384, "{label}: never hit cap within 16384 rows");
+        }
+        while lo + 1 < hi {
+            let mid = lo + (hi - lo) / 2;
+            let mut b = Bank::new(vec![s.clone()]).unwrap();
+            if b.fit_predict(&make_frame(0, mid)).is_ok() {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        let limit = lo;
+        assert!(limit >= 30, "{label}: limit too small ({limit})");
+
+        // Test chunk sizes m + 1 for m = 0 (1-row live feed), m < 8 (3, 7),
+        // and m >= 8 (8, 12, 25) hitting the cap by exact +1 row.
+        for &m in &[0usize, 3, 7, 8, 12, 25] {
+            let prefix = limit - m;
+            let mut bank = Bank::new(vec![s.clone()]).unwrap();
+            bank.fit_predict(&make_frame(0, prefix))
+                .unwrap_or_else(|e| panic!("{label} m={m}: prefix {prefix} failed: {e}"));
+            let before = bank.save_bytes().unwrap();
+
+            let err = bank
+                .fit_predict(&make_frame(prefix, m + 1))
+                .expect_err(&format!(
+                    "{label} m={m}: chunk of {} rows past limit {limit} should refuse",
+                    m + 1
+                ))
+                .to_string();
+            assert!(
+                err.contains("learned none of it"),
+                "{label} m={m}: expected atomic refusal before learning, got: {err}"
+            );
+            let after = bank
+                .save_bytes()
+                .unwrap_or_else(|e| panic!("{label} m={m}: bank lost after refusal ({err}): {e}"));
+            assert_eq!(
+                after, before,
+                "{label} m={m}: state bytes mutated on refused chunk"
+            );
+        }
+    }
+}
