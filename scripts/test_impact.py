@@ -527,11 +527,12 @@ def build_python(out: Path, jobs: int) -> None:
     env = {**os.environ}
     env.pop("VIRTUAL_ENV", None)
     start = time.time()
-    if not (venv / "bin" / "python").exists() and not (venv / "Scripts" / "python.exe").exists():
-        subprocess.run(
-            ["uv", "sync", "--frozen", "--no-install-project", "--quiet"],
-            cwd=REPO, env={**env, "UV_PROJECT_ENVIRONMENT": str(venv)}, check=True,
-        )  # fmt: skip
+    if venv.exists() and not (venv / "pyvenv.cfg").exists():
+        shutil.rmtree(venv, ignore_errors=True)
+    subprocess.run(
+        ["uv", "sync", "--frozen", "--no-install-project", "--quiet"],
+        cwd=REPO, env={**env, "UV_PROJECT_ENVIRONMENT": str(venv)}, check=True,
+    )  # fmt: skip
     py = str(venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python"))
     wenv = {**env, **_cov_env(), "CARGO_TARGET_DIR": str(REPO / "target" / "impact-wheel")}
     wheels = out / "wheel"
