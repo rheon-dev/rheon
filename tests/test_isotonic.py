@@ -350,7 +350,7 @@ class TestAgainstScikitLearn:
         assert max(bank) <= EXACT, (form, max(bank))
         assert sum(bank) <= sum(longhand) + slack, (form, sum(bank), sum(longhand), slack)
 
-    @pytest.mark.extended
+    @pytest.mark.extended(reason="Three perturbed-target seeds over 400 exact rational fits.")
     @pytest.mark.parametrize("seed", [3, 6, 10])
     def test_the_read_slack_admits_the_last_bits_of_the_data_and_not_a_worse_fit(
         self, seed: int
