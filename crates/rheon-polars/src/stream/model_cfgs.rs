@@ -925,6 +925,7 @@ pub fn bocpd_cfg(spec: &Spec) -> Result<BocpdCfg, String> {
         covariance_type,
         mean_prior,
         mean_precision_prior,
+        prior_level,
         degrees_of_freedom_prior,
         covariance_prior,
         robust_beta,
@@ -1082,11 +1083,33 @@ pub fn bocpd_cfg(spec: &Spec) -> Result<BocpdCfg, String> {
             }
         }
     };
+    let resolved_prior_level = match prior_level
+        .as_deref()
+        .or_else(|| spec.pins().and_then(|p| p.prior_level.as_deref()))
+    {
+        None => {
+            if mean_prior.is_some() {
+                rheon_core::BocpdPriorLevel::Fixed
+            } else {
+                rheon_core::BocpdPriorLevel::Birth
+            }
+        }
+        Some("birth") => rheon_core::BocpdPriorLevel::Birth,
+        Some("fixed") => rheon_core::BocpdPriorLevel::Fixed,
+        Some(other) => {
+            no.refuse(format!(
+                "bocpd: {}",
+                crate::words_refusal("prior_level", &["birth", "fixed"], other)
+            ));
+            rheon_core::BocpdPriorLevel::Fixed
+        }
+    };
     no.finish()?;
     let extras = rheon_core::BocpdCfgExtras {
         nb_hazard,
         obs_var: obs_var.as_ref().map(FloatOrList::to_vec),
         max_state_bytes: spec.model_state_cap(),
+        prior_level: resolved_prior_level,
     };
     let extras = (!extras.is_empty()).then(|| Box::new(extras));
     Ok(BocpdCfg {
@@ -1101,7 +1124,7 @@ pub fn bocpd_cfg(spec: &Spec) -> Result<BocpdCfg, String> {
         prior_mean: mean_prior.clone(),
         prior_kappa: mean_precision_prior
             .or_else(|| spec.pinned_num(|p| p.mean_precision_prior))
-            .unwrap_or(1.0),
+            .unwrap_or(0.01),
         prior_nu: *degrees_of_freedom_prior,
         prior_scale: covariance_prior.clone(),
         robust_beta: robust_beta.unwrap_or(0.0),
@@ -2364,10 +2387,13 @@ pub fn gmm_cfg(spec: &Spec, decay: Decay) -> Result<rheon_core::GmmCfg, String> 
         }
     };
     let mut cfg = rheon_core::GmmCfg::new(spec.k(), g.n_components, covariance);
-    cfg.reg_covar = g
+    cfg.reg_covar = match g
         .reg_covar
-        .or_else(|| spec.pinned_num(|p| p.reg_covar))
-        .unwrap_or(cfg.reg_covar);
+        .or_else(|| spec.pins().and_then(|p| p.reg_covar))
+    {
+        None | Some(crate::spec::RegCovar::Scale) => rheon_core::GmmRegCovar::Scale,
+        Some(crate::spec::RegCovar::Absolute(n)) => rheon_core::GmmRegCovar::Absolute(n.0),
+    };
     cfg.delta_bic = g.delta_bic.unwrap_or(cfg.delta_bic);
     cfg.n_init = g.n_init.unwrap_or(cfg.n_init);
     cfg.seed = g.seed.unwrap_or(cfg.seed);

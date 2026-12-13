@@ -1,0 +1,274 @@
+//! Unit tests for `bocpd` birth-level prior (`REG-01`, FABLE-B §F7).
+
+use super::tests::{Normals, cfg, step_bits};
+use super::*;
+use crate::OnlineModel;
+
+fn birth_cfg(d: usize, emission: BocpdEmission) -> BocpdCfg {
+    BocpdCfg {
+        emission,
+        prior_mean: None,
+        prior_kappa: 0.01,
+        prior_scale: None,
+        prior_nu: None,
+        extras: Some(Box::new(BocpdCfgExtras {
+            prior_level: BocpdPriorLevel::Birth,
+            ..Default::default()
+        })),
+        ..cfg(d)
+    }
+}
+
+#[test]
+fn birth_prior_dates_every_step_of_12_step_staircase() {
+    let step_len = 150usize;
+    let n_steps = 12usize;
+    for emission in [BocpdEmission::Diag, BocpdEmission::Gaussian] {
+        for seed in 1..=5u64 {
+            let mut rng = Normals::new(200 + seed);
+            let mut m = Bocpd::new(birth_cfg(1, emission)).unwrap();
+            let total = (n_steps + 1) * step_len;
+            let mut modes = Vec::with_capacity(total);
+            for t in 0..total {
+                let level = (t / step_len) as f64 * 5.0;
+                let s = m.step(&[level + rng.normal()], &[], 1.0, 1.0);
+                modes.push(s.pred[1]);
+            }
+            for step in 1..=n_steps {
+                let cut = step * step_len;
+                let probe = cut + 50;
+                let began = probe as f64 - modes[probe];
+                assert!(
+                    (began - cut as f64).abs() <= 5.0,
+                    "{emission:?} seed={seed} step={step}: dated to {began}, expected {cut}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn birth_prior_finds_4sd_shift_up_to_1000_sd() {
+    for level_sd in [0.0f64, 10.0, 30.0, 100.0, 1000.0] {
+        let mut rng = Normals::new(300 + level_sd as u64);
+        let climbs = if level_sd > 0.0 {
+            (level_sd / 25.0).ceil() as usize
+        } else {
+            0
+        };
+        let climb_rows = climbs * 50;
+        let cut = climb_rows + 200;
+        let total = climb_rows + 400;
+        let mut m = Bocpd::new(birth_cfg(1, BocpdEmission::Diag)).unwrap();
+        let mut modes = Vec::with_capacity(total);
+        for t in 0..total {
+            let mut level = if climbs > 0 {
+                let step = (t / 50).min(climbs);
+                step as f64 * (level_sd / climbs as f64)
+            } else {
+                0.0
+            };
+            if t >= cut {
+                level += 4.0;
+            }
+            let s = m.step(&[level + rng.normal()], &[], 1.0, 1.0);
+            modes.push(s.pred[1]);
+        }
+        let probe = cut + 50;
+        let began = probe as f64 - modes[probe];
+        assert!(
+            (began - cut as f64).abs() <= 5.0,
+            "level={level_sd} sd: +4 sd shift at {cut} dated to {began}"
+        );
+    }
+}
+
+#[test]
+fn birth_prior_quiet_restarts_are_not_above_fixed_baseline() {
+    let mut birth_restarts = 0usize;
+    let mut fixed_restarts = 0usize;
+    for seed in 1..=20u64 {
+        let mut rng = Normals::new(500 + seed);
+        let xs: Vec<f64> = (0..2_000).map(|_| rng.normal()).collect();
+        let mut mb = Bocpd::new(birth_cfg(1, BocpdEmission::Diag)).unwrap();
+        let mut mf = Bocpd::new(BocpdCfg {
+            prior_mean: None,
+            prior_scale: None,
+            prior_kappa: 1.0,
+            ..cfg(1)
+        })
+        .unwrap();
+        let mut prev_b = f64::NAN;
+        let mut prev_f = f64::NAN;
+        for (t, &x) in xs.iter().enumerate() {
+            let sb = mb.step(&[x], &[], 1.0, 1.0).pred[1];
+            let sf = mf.step(&[x], &[], 1.0, 1.0).pred[1];
+            if t > 30 {
+                if sb - prev_b < -10.0 {
+                    birth_restarts += 1;
+                }
+                if sf - prev_f < -10.0 {
+                    fixed_restarts += 1;
+                }
+            }
+            prev_b = sb;
+            prev_f = sf;
+        }
+    }
+    assert!(
+        birth_restarts <= fixed_restarts,
+        "birth quiet restarts ({birth_restarts}) exceeded fixed kappa=1 ({fixed_restarts})"
+    );
+}
+
+#[test]
+fn birth_prior_is_shift_invariant_across_emissions() {
+    let mut rng = Normals::new(77);
+    let rows: Vec<[f64; 2]> = (0..350)
+        .map(|t| {
+            let s = if t >= 220 {
+                [9.0, 1.0]
+            } else if t >= 120 {
+                [4.0, -3.0]
+            } else {
+                [0.0, 0.0]
+            };
+            [s[0] + rng.normal(), s[1] + rng.normal()]
+        })
+        .collect();
+    let cfgs = [
+        birth_cfg(2, BocpdEmission::Diag),
+        birth_cfg(2, BocpdEmission::Gaussian),
+        BocpdCfg {
+            emission: BocpdEmission::KnownVariance,
+            prior_mean: None,
+            prior_kappa: 0.01,
+            prior_scale: None,
+            prior_nu: None,
+            extras: Some(Box::new(BocpdCfgExtras {
+                obs_var: Some(vec![1.0, 1.0]),
+                prior_level: BocpdPriorLevel::Birth,
+                ..Default::default()
+            })),
+            ..cfg(2)
+        },
+    ];
+    for c in cfgs {
+        let mut base = Bocpd::new(c.clone()).unwrap();
+        let mut shifted = Bocpd::new(c.clone()).unwrap();
+        for (t, r) in rows.iter().enumerate() {
+            let a = base.step(r, &[], 1.0, 1.0);
+            let b = shifted.step(&[r[0] + 1e6, r[1] - 5e5], &[], 1.0, 1.0);
+            if a.pred[0].is_finite() {
+                assert!(
+                    (a.pred[0] - b.pred[0]).abs() < 1e-9,
+                    "{:?} row {t}: p_change {} vs {}",
+                    c.emission,
+                    a.pred[0],
+                    b.pred[0]
+                );
+                assert_eq!(a.pred[1], b.pred[1], "{:?} row {t}: run_mode", c.emission);
+            }
+        }
+    }
+}
+
+#[test]
+fn birth_prior_matches_between_per_row_and_clock_hazard_on_regular_steps() {
+    let mut rng = Normals::new(88);
+    let tau = 250.0f64;
+    let h = 1.0 - (-1.0 / tau).exp();
+    let hazard_rows = 1.0 / h;
+    let mut per_row = Bocpd::new(BocpdCfg {
+        hazard: hazard_rows,
+        ..birth_cfg(2, BocpdEmission::Diag)
+    })
+    .unwrap();
+    let mut on_clock = Bocpd::new(BocpdCfg {
+        hazard: tau,
+        hazard_on_clock: true,
+        ..birth_cfg(2, BocpdEmission::Diag)
+    })
+    .unwrap();
+    for t in 0..300 {
+        let shift = if t >= 150 { 5.0 } else { 0.0 };
+        let x = [shift + rng.normal(), -shift + rng.normal()];
+        let a = per_row.step(&x, &[], 1.0, 1.0);
+        let b = on_clock.step(&x, &[], 1.0, 1.0);
+        if a.pred[0].is_finite() {
+            let want_rows = h + (1.0 - h) * b.pred[0];
+            assert!((a.pred[0] - want_rows).abs() < 1e-12, "row {t}");
+            assert_eq!(a.pred[1], b.pred[1], "row {t}: run_mode");
+            assert!((a.pred[3] - b.pred[3]).abs() < 1e-12, "row {t}: pred_0");
+            assert!((a.pred[5] - b.pred[5]).abs() < 1e-12, "row {t}: loglik");
+        }
+    }
+}
+
+#[test]
+fn birth_prior_save_and_restore_continues_to_the_bit() {
+    let mut rng = Normals::new(99);
+    let rows: Vec<[f64; 2]> = (0..300)
+        .map(|t| {
+            let s = if t >= 150 { 5.0 } else { 0.0 };
+            [s + rng.normal(), -s + rng.normal()]
+        })
+        .collect();
+    for c in [
+        birth_cfg(2, BocpdEmission::Diag),
+        birth_cfg(2, BocpdEmission::Gaussian),
+        BocpdCfg {
+            emission: BocpdEmission::KnownVariance,
+            prior_mean: None,
+            prior_kappa: 0.01,
+            prior_scale: None,
+            prior_nu: None,
+            extras: Some(Box::new(BocpdCfgExtras {
+                obs_var: Some(vec![1.0, 1.0]),
+                prior_level: BocpdPriorLevel::Birth,
+                ..Default::default()
+            })),
+            ..cfg(2)
+        },
+    ] {
+        let mut a = Bocpd::new(c.clone()).unwrap();
+        for r in &rows[..120] {
+            a.step(r, &[], 1.0, 1.0);
+        }
+        let saved = rmp_serde::to_vec_named(&a.state()).unwrap();
+        let st: crate::State = rmp_serde::from_slice(&saved).unwrap();
+        let mut b = Bocpd::restore(&st).unwrap();
+        for (i, r) in rows[120..].iter().enumerate() {
+            let sa = a.step(r, &[], 1.0, 1.0);
+            let sb = b.step(r, &[], 1.0, 1.0);
+            assert_eq!(step_bits(&sa), step_bits(&sb), "{:?} step {i}", c.emission);
+        }
+    }
+}
+
+#[test]
+fn birth_prior_refuses_explicit_mean_prior_and_damaged_prior_mean() {
+    let err = Bocpd::new(BocpdCfg {
+        prior_mean: Some(vec![0.0]),
+        ..birth_cfg(1, BocpdEmission::Diag)
+    })
+    .unwrap_err();
+    assert!(
+        err.contains("prior_level") && err.contains("mean_prior"),
+        "{err}"
+    );
+
+    // Damaged state: wrong prior_mean length or NaN prior_mean is refused.
+    let mut m = Bocpd::new(birth_cfg(2, BocpdEmission::Diag)).unwrap();
+    let mut rng = Normals::new(101);
+    for _ in 0..20 {
+        m.step(&[rng.normal(), rng.normal()], &[], 1.0, 1.0);
+    }
+    let mut bad_len = m.clone();
+    bad_len.runs[0].prior_mean.pop();
+    assert!(Bocpd::restore(&bad_len.state()).is_err());
+
+    let mut bad_nan = m.clone();
+    bad_nan.runs[0].prior_mean[0] = f64::NAN;
+    assert!(Bocpd::restore(&bad_nan.state()).is_err());
+}

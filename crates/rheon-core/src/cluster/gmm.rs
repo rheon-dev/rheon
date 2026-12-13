@@ -137,14 +137,78 @@ impl GmmCovariance {
     }
 }
 
+/// Regularization floor added to each covariance diagonal.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum GmmRegCovar {
+    /// `1e-6` times each feature's variance in the start buffer (`diag`,
+    /// `tied`, and `full`), or `1e-6` times the mean variance (`spherical`),
+    /// fixed at the start and stored (review 2026-12-11, REG-05; FABLE-B §F9).
+    Scale,
+    /// Explicit absolute variance floor added to every diagonal entry
+    /// (scikit-learn's `reg_covar` meaning).
+    Absolute(f64),
+}
+
+impl GmmRegCovar {
+    /// The relative factor applied to each feature's start-buffer variance
+    /// under [`Self::Scale`].
+    pub const SCALE_FACTOR: f64 = 1e-6;
+}
+
+impl Serialize for GmmRegCovar {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        match *self {
+            Self::Scale => s.serialize_str("scale"),
+            Self::Absolute(v) => s.serialize_f64(v),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for GmmRegCovar {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct V;
+        impl serde::de::Visitor<'_> for V {
+            type Value = GmmRegCovar;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a number, or \"scale\"")
+            }
+
+            fn visit_f64<E: serde::de::Error>(self, v: f64) -> Result<GmmRegCovar, E> {
+                Ok(GmmRegCovar::Absolute(v))
+            }
+
+            fn visit_u64<E: serde::de::Error>(self, v: u64) -> Result<GmmRegCovar, E> {
+                Ok(GmmRegCovar::Absolute(v as f64))
+            }
+
+            fn visit_i64<E: serde::de::Error>(self, v: i64) -> Result<GmmRegCovar, E> {
+                Ok(GmmRegCovar::Absolute(v as f64))
+            }
+
+            fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<GmmRegCovar, E> {
+                match v {
+                    "scale" => Ok(GmmRegCovar::Scale),
+                    _ => Err(E::custom(format!(
+                        "must be a number or \"scale\", but it is {v:?}. Use one of those."
+                    ))),
+                }
+            }
+        }
+        d.deserialize_any(V)
+    }
+}
+
 /// The settings of a mixture.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GmmCfg {
     pub n_features: usize,
     pub n_components: usize,
     pub covariance: GmmCovariance,
-    /// Added to each covariance's diagonal, as scikit-learn's `reg_covar`.
-    pub reg_covar: f64,
+    /// Added to each covariance's diagonal: [`GmmRegCovar::Scale`] (`"scale"`,
+    /// default: `1e-6` times each feature's start-buffer variance, or their
+    /// mean under `spherical`) or an explicit absolute variance floor.
+    pub reg_covar: GmmRegCovar,
     /// The BIC margin by which `K` components must beat `K − 1` to start.
     pub delta_bic: f64,
     /// Batch EM starts the start tries, the best kept.
@@ -167,13 +231,13 @@ impl GmmCfg {
     /// The most components a spec may name: one `p_<j>` field each.
     pub const MAX_COMPONENTS: usize = 1 << 16;
 
-    /// scikit-learn's defaults for `K` components of `k` features.
+    /// Default settings for `K` components of `k` features (`reg_covar="scale"`).
     pub fn new(n_features: usize, n_components: usize, covariance: GmmCovariance) -> Self {
         Self {
             n_features,
             n_components,
             covariance,
-            reg_covar: 1e-6,
+            reg_covar: GmmRegCovar::Scale,
             delta_bic: 10.0,
             n_init: 1,
             seed: 0,
@@ -209,11 +273,13 @@ impl GmmCfg {
             ));
         }
         self.decay.check().map_err(|e| format!("gmm: {e}"))?;
-        if !(self.reg_covar.is_finite() && self.reg_covar > 0.0) {
+        if let GmmRegCovar::Absolute(v) = self.reg_covar
+            && !(v.is_finite() && v > 0.0)
+        {
             return Err(format!(
-                "gmm: reg_covar must be a finite number above 0, but it is {}. Give a small \
-                 positive floor, such as 1e-6.",
-                self.reg_covar
+                "gmm: reg_covar must be \"scale\" or a finite number above 0, but it is {v}. \
+                 Use \"scale\" for a floor relative to each feature's variance, or give a small \
+                 positive floor such as 1e-6."
             ));
         }
         if !(self.delta_bic.is_finite() && self.delta_bic >= 0.0) {
@@ -464,34 +530,38 @@ enum Scorer {
 }
 
 impl Scorer {
-    /// Component `j`'s scorer from `covs` (before `reg_covar`), laid out as
+    /// Component `j`'s scorer from `covs` (before `floor`), laid out as
     /// a [`Fit`]'s are; `None` where a full or tied covariance does not
     /// factorize.
-    fn of(cfg: &GmmCfg, covs: &[f64], j: usize) -> Option<Self> {
-        let (k, reg) = (cfg.n_features, cfg.reg_covar);
+    fn of(cfg: &GmmCfg, floor: &[f64], covs: &[f64], j: usize) -> Option<Self> {
+        let k = cfg.n_features;
         let at = cfg.covariance.at(k, j);
         Some(match cfg.covariance {
             GmmCovariance::Full | GmmCovariance::Tied => {
                 let mut m = covs[at..at + k * k].to_vec();
-                for i in 0..k {
-                    m[i * k + i] += reg;
+                for (i, &r) in floor.iter().enumerate() {
+                    m[i * k + i] += r;
                 }
                 Scorer::Full(SpdFactor::of(&m, k)?)
             }
             GmmCovariance::Diag => {
-                let v: Vec<f64> = covs[at..at + k].iter().map(|c| c + reg).collect();
+                let v: Vec<f64> = covs[at..at + k]
+                    .iter()
+                    .zip(floor)
+                    .map(|(c, &r)| c + r)
+                    .collect();
                 let ld = v.iter().map(|x| x.ln()).sum();
                 Scorer::Diag(v, ld)
             }
             GmmCovariance::Spherical => {
-                let v = covs[at] + reg;
+                let v = covs[at] + floor[0];
                 Scorer::Spherical(v, k as f64 * v.ln())
             }
         })
     }
 
     /// Every component's scorer, `tied`'s factor computed once.
-    fn all(cfg: &GmmCfg, covs: &[f64], weights: &[f64]) -> Option<Vec<Self>> {
+    fn all(cfg: &GmmCfg, floor: &[f64], covs: &[f64], weights: &[f64]) -> Option<Vec<Self>> {
         let mut out = Vec::with_capacity(weights.len());
         for (j, &w) in weights.iter().enumerate() {
             if !(w > 0.0) {
@@ -504,7 +574,7 @@ impl Scorer {
                 };
                 out.push(Scorer::Full(f.clone()));
             } else {
-                out.push(Scorer::of(cfg, covs, j)?);
+                out.push(Scorer::of(cfg, floor, covs, j)?);
             }
         }
         Some(out)
@@ -594,6 +664,12 @@ pub struct Gmm {
     /// The weight of the rows learned, by the shared recursion
     /// `n ← λ n + w` (hard rule 8).
     n: f64,
+    /// Per-feature covariance floor fixed at the start (length `k` once
+    /// started, empty before the start; under `Spherical` every entry holds
+    /// the common scalar floor). Empty in pre-74 states, which
+    /// [`Gmm::restore`] fills with the saved absolute `cfg.reg_covar`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    reg_floor: Vec<f64>,
 }
 
 const LN_2PI: f64 = 1.837_877_066_409_345_3;
@@ -622,11 +698,18 @@ impl Gmm {
             wait: GmmWait::WarmUp,
             held_out_tests: 0,
             n: 0.0,
+            reg_floor: Vec::new(),
         })
     }
 
     pub fn cfg(&self) -> &GmmCfg {
         &self.cfg
+    }
+
+    /// The per-feature covariance floor fixed at the start (`None` before the
+    /// start).
+    pub fn reg_floor(&self) -> Option<&[f64]> {
+        self.started().then_some(self.reg_floor.as_slice())
     }
 
     pub fn started(&self) -> bool {
@@ -653,7 +736,8 @@ impl Gmm {
     /// Each component's weight `π_j`, mean and covariance with `reg_covar`
     /// (full `k × k` row-major, or the diagonal), in the fixed order.
     pub fn parameters(&self) -> Option<Fit> {
-        let (k, reg) = (self.cfg.n_features, self.cfg.reg_covar);
+        let k = self.cfg.n_features;
+        let floor = self.reg_floor.as_slice();
         let mut fit = self.moments()?;
         let (per, n) = match self.cfg.covariance {
             GmmCovariance::Tied => (k * k, 1),
@@ -663,9 +747,18 @@ impl Gmm {
             let c = &mut fit.covs[j * per..(j + 1) * per];
             match self.cfg.covariance {
                 GmmCovariance::Full | GmmCovariance::Tied => {
-                    (0..k).for_each(|i| c[i * k + i] += reg);
+                    for (i, &r) in floor.iter().enumerate() {
+                        c[i * k + i] += r;
+                    }
                 }
-                _ => c.iter_mut().for_each(|v| *v += reg),
+                GmmCovariance::Diag => {
+                    for (v, &r) in c.iter_mut().zip(floor) {
+                        *v += r;
+                    }
+                }
+                GmmCovariance::Spherical => {
+                    c[0] += floor[0];
+                }
             }
         }
         Some(fit)
@@ -749,7 +842,7 @@ impl Gmm {
             return Ok(None);
         };
         let (k, kk) = (self.cfg.n_features, self.cfg.n_components);
-        let reg = self.cfg.reg_covar;
+        let floor = self.reg_floor.as_slice();
         let mass = comps.mass();
         let total: f64 = mass.iter().sum();
         if total <= 0.0 {
@@ -764,7 +857,7 @@ impl Gmm {
         let shared = match comps {
             Comps::Spherical(_) | Comps::Tied { .. } => {
                 let fit = self.moments().ok_or(Unfactored)?;
-                Some(Scorer::all(&self.cfg, &fit.covs, &fit.weights).ok_or(Unfactored)?)
+                Some(Scorer::all(&self.cfg, floor, &fit.covs, &fit.weights).ok_or(Unfactored)?)
             }
             _ => None,
         };
@@ -788,7 +881,7 @@ impl Gmm {
                     }
                     for i in 0..k {
                         for l in 0..k {
-                            m[i * k + l] = e.cov(i, l) + if i == l { reg } else { 0.0 };
+                            m[i * k + l] = e.cov(i, l) + if i == l { floor[i] } else { 0.0 };
                         }
                     }
                     let f = SpdFactor::of(&m, k).ok_or(Unfactored)?;
@@ -798,7 +891,7 @@ impl Gmm {
                     let e = &c[j];
                     let (mut log_det, mut q) = (0.0, 0.0);
                     for (i, &xi) in x.iter().enumerate() {
-                        let v = e.comoment(i) + reg;
+                        let v = e.comoment(i) + floor[i];
                         let d = e.deviation(i, xi);
                         log_det += v.ln();
                         q += d * d / v;
@@ -865,6 +958,7 @@ impl Gmm {
         self.last_fewer = None;
         self.wait = GmmWait::WarmUp;
         self.n = 0.0;
+        self.reg_floor.clear();
     }
 
     /// [`Self::learn`] with the row's read already taken from the state
@@ -935,8 +1029,13 @@ impl Gmm {
         let (k, kk) = (cfg.n_features, cfg.n_components);
         let previous = self.last_fit.take();
         let previous_fewer = self.last_fewer.take();
+        let Some((floor, sd)) = buffer_floor_and_sd(cfg, &self.buf_x, &self.buf_w) else {
+            self.wait = GmmWait::NotIdentified;
+            return;
+        };
+        let sd_slice = sd.as_deref();
         let warm = previous.as_ref().map(|(f, _)| f);
-        let fit = best_fit(cfg, &self.buf_x, &self.buf_w, kk, warm);
+        let fit = best_fit(cfg, &floor, sd_slice, &self.buf_x, &self.buf_w, kk, warm);
         let n = self.buf_w.len();
         let Some((fit, converged)) = fit else {
             self.wait = GmmWait::NotIdentified;
@@ -944,12 +1043,22 @@ impl Gmm {
         };
         // `K − 1` components' fit, kept for the next try's held-out test.
         let fewer = (kk > 1)
-            .then(|| best_fit(cfg, &self.buf_x, &self.buf_w, kk - 1, None))
+            .then(|| {
+                best_fit(
+                    cfg,
+                    &floor,
+                    sd_slice,
+                    &self.buf_x,
+                    &self.buf_w,
+                    kk - 1,
+                    None,
+                )
+            })
             .flatten()
             .map(|(f, _)| f);
         self.last_fewer = fewer.clone();
         let size = kish(&self.buf_w);
-        if !identified(cfg, &fit) {
+        if !identified(cfg, &floor, &fit) {
             // Not carried: the next try's EM does not start from a fit its
             // rows do not identify, nor is it the held-out test's.
             self.wait = GmmWait::NotIdentified;
@@ -964,7 +1073,8 @@ impl Gmm {
             };
             let bic = |f: &Fit, c: usize| {
                 let p = (c - 1) + c * k + cfg.covariance.params(k, c);
-                -2.0 * size * mean_loglik(cfg, f, &self.buf_x, &self.buf_w) + p as f64 * size.ln()
+                -2.0 * size * mean_loglik(cfg, &floor, f, &self.buf_x, &self.buf_w)
+                    + p as f64 * size.ln()
             };
             if !(bic(fewer, kk - 1) - bic(&fit, kk) >= cfg.delta_bic) {
                 self.wait = GmmWait::NotSeparated;
@@ -980,7 +1090,7 @@ impl Gmm {
             return;
         };
         let (new_x, new_w) = (&self.buf_x[at * k..], &self.buf_w[at..]);
-        let held_out = mean_loglik(cfg, &prev, new_x, new_w);
+        let held_out = mean_loglik(cfg, &floor, &prev, new_x, new_w);
         // Condition 2 out of sample: the last try's two fits on the rows
         // neither saw, as a log Bayes factor on `delta_bic`'s scale. Where
         // the last try gave no `K − 1` fit there is no such evidence.
@@ -989,24 +1099,25 @@ impl Gmm {
                 self.wait = GmmWait::NotSeparated;
                 return;
             };
-            let margin = kish(new_w) * (held_out - mean_loglik(cfg, prev_fewer, new_x, new_w));
+            let margin =
+                kish(new_w) * (held_out - mean_loglik(cfg, &floor, prev_fewer, new_x, new_w));
             self.held_out_tests = self.held_out_tests.saturating_add(1);
             if !(2.0 * margin >= held_out_cut(cfg.delta_bic, self.held_out_tests)) {
                 self.wait = GmmWait::NotSeparated;
                 return;
             }
         }
-        let gain = mean_loglik(cfg, &fit, new_x, new_w) - held_out;
+        let gain = mean_loglik(cfg, &floor, &fit, new_x, new_w) - held_out;
         if !(gain <= 3.0 * cfg.params() as f64 / size) {
             self.wait = GmmWait::Moving;
             return;
         }
-        self.start(&fit);
+        self.start(&fit, floor);
     }
 
     /// Enters `fit` at its rows' weight, its components by weight, largest
-    /// first, ties by the first mean coordinate.
-    fn start(&mut self, fit: &Fit) {
+    /// first, ties by the first mean coordinate, fixing `floor` for the run.
+    fn start(&mut self, fit: &Fit, floor: Vec<f64>) {
         let (k, kk) = (self.cfg.n_features, self.cfg.n_components);
         let mut order: Vec<usize> = (0..kk).collect();
         order.sort_by(|&a, &b| {
@@ -1070,10 +1181,88 @@ impl Gmm {
             }
         };
         self.comps = Some(comps);
+        self.reg_floor = floor;
         self.buf_x = Vec::new();
         self.buf_w = Vec::new();
         self.last_fit = None;
         self.last_fewer = None;
+    }
+}
+
+/// The covariance floor and optional per-feature seeding scale for `try_start`:
+///
+/// - Under [`GmmRegCovar::Absolute`], every diagonal entry takes that constant
+///   and k-means++ keeps unscaled Euclidean distances (exact 2.1.0 parity).
+/// - Under [`GmmRegCovar::Scale`], each feature takes `1e-6 * var_f` (`diag`,
+///   `tied`, `full`) and k-means++ scales coordinate `f` by `1 / sd_f` so the
+///   start is equivariant under independent per-feature rescaling; `spherical`
+///   takes `1e-6 * mean(var_f)` and scales isotropically by `1 / sqrt(mean)`.
+///   Returns `None` where the buffer variance is zero or non-finite.
+fn buffer_floor_and_sd(
+    cfg: &GmmCfg,
+    xs: &[f64],
+    ws: &[f64],
+) -> Option<(Vec<f64>, Option<Vec<f64>>)> {
+    let k = cfg.n_features;
+    match cfg.reg_covar {
+        GmmRegCovar::Absolute(v) => Some((vec![v; k], None)),
+        GmmRegCovar::Scale => {
+            let n = ws.len();
+            let w_sum: f64 = ws.iter().sum();
+            if !(w_sum > 0.0 && w_sum.is_finite()) || n == 0 {
+                return None;
+            }
+            let mut mean = vec![0.0; k];
+            for (r, &w) in ws.iter().enumerate() {
+                for i in 0..k {
+                    mean[i] += w * xs[r * k + i];
+                }
+            }
+            for m in &mut mean {
+                *m /= w_sum;
+            }
+            let mut sd = vec![0.0; k];
+            let mut var = vec![0.0; k];
+            for i in 0..k {
+                let mi = mean[i];
+                let mut max_dev = 0.0f64;
+                for r in 0..n {
+                    max_dev = max_dev.max((xs[r * k + i] - mi).abs());
+                }
+                if !(max_dev > 0.0 && max_dev.is_finite()) {
+                    continue;
+                }
+                let mut sum_sq = 0.0f64;
+                for (r, &w) in ws.iter().enumerate() {
+                    let u = (xs[r * k + i] - mi) / max_dev;
+                    sum_sq += w * u * u;
+                }
+                let s = max_dev * (sum_sq / w_sum).sqrt();
+                sd[i] = s;
+                var[i] = s * s;
+            }
+            match cfg.covariance {
+                GmmCovariance::Full | GmmCovariance::Diag | GmmCovariance::Tied => {
+                    let floor: Vec<f64> =
+                        var.iter().map(|&v| GmmRegCovar::SCALE_FACTOR * v).collect();
+                    if floor.iter().any(|&f| !(f > 0.0 && f.is_finite()))
+                        || sd.iter().any(|&s| !(s > 0.0 && s.is_finite()))
+                    {
+                        return None;
+                    }
+                    Some((floor, Some(sd)))
+                }
+                GmmCovariance::Spherical => {
+                    let v_mean = var.iter().sum::<f64>() / k as f64;
+                    let f = GmmRegCovar::SCALE_FACTOR * v_mean;
+                    let s = v_mean.sqrt();
+                    if !(f > 0.0 && f.is_finite() && s > 0.0 && s.is_finite()) {
+                        return None;
+                    }
+                    Some((vec![f; k], Some(vec![s; k])))
+                }
+            }
+        }
     }
 }
 
@@ -1109,14 +1298,20 @@ fn kish(w: &[f64]) -> f64 {
     if q > 0.0 { s * s / q } else { 0.0 }
 }
 
-/// Each row's log-density terms under `fit` (with `reg_covar`), into
+/// Each row's log-density terms under `fit` (with `floor`), into
 /// `logp` (`n × K`); `None` where a covariance does not factorize.
-fn log_terms(cfg: &GmmCfg, fit: &Fit, xs: &[f64], logp: &mut Vec<f64>) -> Option<()> {
+fn log_terms(
+    cfg: &GmmCfg,
+    floor: &[f64],
+    fit: &Fit,
+    xs: &[f64],
+    logp: &mut Vec<f64>,
+) -> Option<()> {
     let (k, kk) = (cfg.n_features, fit.weights.len());
     let n = xs.len() / k;
     logp.clear();
     logp.resize(n * kk, f64::NEG_INFINITY);
-    let scorers = Scorer::all(cfg, &fit.covs, &fit.weights)?;
+    let scorers = Scorer::all(cfg, floor, &fit.covs, &fit.weights)?;
     let mut d = vec![0.0; n * k];
     for (j, s) in scorers.iter().enumerate() {
         if fit.weights[j] <= 0.0 {
@@ -1140,9 +1335,9 @@ fn log_terms(cfg: &GmmCfg, fit: &Fit, xs: &[f64], logp: &mut Vec<f64>) -> Option
 
 /// The weighted mean log-density of rows under `fit`; `-inf` where it
 /// cannot score them.
-fn mean_loglik(cfg: &GmmCfg, fit: &Fit, xs: &[f64], ws: &[f64]) -> f64 {
+fn mean_loglik(cfg: &GmmCfg, floor: &[f64], fit: &Fit, xs: &[f64], ws: &[f64]) -> f64 {
     let mut logp = Vec::new();
-    if log_terms(cfg, fit, xs, &mut logp).is_none() {
+    if log_terms(cfg, floor, fit, xs, &mut logp).is_none() {
         return f64::NEG_INFINITY;
     }
     let kk = fit.weights.len();
@@ -1250,6 +1445,8 @@ fn m_step(cfg: &GmmCfg, xs: &[f64], ws: &[f64], resp: &[f64], kk: usize) -> Opti
 /// `max_iter`.
 fn best_fit(
     cfg: &GmmCfg,
+    floor: &[f64],
+    sd: Option<&[f64]>,
     xs: &[f64],
     ws: &[f64],
     kk: usize,
@@ -1262,19 +1459,24 @@ fn best_fit(
     let mut rng = SplitMix64::new(cfg.seed);
     let mut best: Option<((Fit, bool), (bool, f64))> = None;
     let mut keep = |fit: (Fit, bool)| {
-        let score = (identified(cfg, &fit.0), mean_loglik(cfg, &fit.0, xs, ws));
+        let score = (
+            identified(cfg, floor, &fit.0),
+            mean_loglik(cfg, floor, &fit.0, xs, ws),
+        );
         let better = |b: &(bool, f64)| (score.0 && !b.0) || (score.0 == b.0 && score.1 > b.1);
         if score.1.is_finite() && best.as_ref().is_none_or(|(_, b)| better(b)) {
             best = Some((fit, score));
         }
     };
     if let Some(start) = warm.filter(|f| f.weights.len() == kk)
-        && let Some(fit) = em(cfg, xs, ws, start.clone())
+        && let Some(fit) = em(cfg, floor, xs, ws, start.clone())
     {
         keep(fit);
     }
     for _ in 0..cfg.n_init {
-        if let Some(fit) = kmeanspp(cfg, xs, ws, kk, &mut rng).and_then(|f| em(cfg, xs, ws, f)) {
+        if let Some(fit) =
+            kmeanspp(cfg, xs, ws, kk, &mut rng, sd).and_then(|f| em(cfg, floor, xs, ws, f))
+        {
             keep(fit);
         }
     }
@@ -1285,19 +1487,33 @@ fn best_fit(
 /// centre, and the M-step on those labels. scikit-learn's
 /// `init_params="k-means++"` gives responsibility 1 to the `K` seed rows
 /// alone; every row to its nearest seed is the better start.
-fn kmeanspp(cfg: &GmmCfg, xs: &[f64], ws: &[f64], kk: usize, rng: &mut SplitMix64) -> Option<Fit> {
+fn kmeanspp(
+    cfg: &GmmCfg,
+    xs: &[f64],
+    ws: &[f64],
+    kk: usize,
+    rng: &mut SplitMix64,
+    sd: Option<&[f64]>,
+) -> Option<Fit> {
     let k = cfg.n_features;
     let n = ws.len();
+    let dist_sq = |r: usize, c: usize| -> f64 {
+        match sd {
+            Some(s) => (0..k)
+                .map(|i| ((xs[r * k + i] - xs[c * k + i]) / s[i]).powi(2))
+                .sum(),
+            None => (0..k)
+                .map(|i| (xs[r * k + i] - xs[c * k + i]).powi(2))
+                .sum(),
+        }
+    };
     {
         let mut centres: Vec<usize> = vec![rng.choice(ws)];
         let mut d2 = vec![f64::INFINITY; n];
         while centres.len() < kk {
             let c = *centres.last().expect("one centre");
-            for r in 0..n {
-                let d: f64 = (0..k)
-                    .map(|i| (xs[r * k + i] - xs[c * k + i]).powi(2))
-                    .sum();
-                d2[r] = d2[r].min(d);
+            for (r, slot) in d2.iter_mut().enumerate() {
+                *slot = (*slot).min(dist_sq(r, c));
             }
             let p: Vec<f64> = (0..n).map(|r| ws[r] * d2[r]).collect();
             if !(p.iter().sum::<f64>() > 0.0) {
@@ -1310,9 +1526,7 @@ fn kmeanspp(cfg: &GmmCfg, xs: &[f64], ws: &[f64], kk: usize, rng: &mut SplitMix6
             let mut bj = 0;
             let mut bd = f64::INFINITY;
             for (j, &c) in centres.iter().enumerate() {
-                let d: f64 = (0..k)
-                    .map(|i| (xs[r * k + i] - xs[c * k + i]).powi(2))
-                    .sum();
+                let d = dist_sq(r, c);
                 if d < bd {
                     bd = d;
                     bj = j;
@@ -1328,14 +1542,14 @@ fn kmeanspp(cfg: &GmmCfg, xs: &[f64], ws: &[f64], kk: usize, rng: &mut SplitMix6
 /// `tol`, or `max_iter` iterations; `None` where a step leaves a component
 /// with no weight or a covariance that does not factorize. With the fit,
 /// whether it converged: a fit that ran to `max_iter` is not one.
-fn em(cfg: &GmmCfg, xs: &[f64], ws: &[f64], mut fit: Fit) -> Option<(Fit, bool)> {
+fn em(cfg: &GmmCfg, floor: &[f64], xs: &[f64], ws: &[f64], mut fit: Fit) -> Option<(Fit, bool)> {
     let kk = fit.weights.len();
     let n = ws.len();
     let mut resp = vec![0.0; n * kk];
     let mut logp = Vec::new();
     let mut ll = f64::NEG_INFINITY;
     for _ in 0..cfg.max_iter {
-        log_terms(cfg, &fit, xs, &mut logp)?;
+        log_terms(cfg, floor, &fit, xs, &mut logp)?;
         let (mut s, mut t) = (0.0, 0.0);
         for r in 0..n {
             let (rr, l) = normalize(&logp[r * kk..(r + 1) * kk])?;
@@ -1355,17 +1569,18 @@ fn em(cfg: &GmmCfg, xs: &[f64], ws: &[f64], mut fit: Fit) -> Option<(Fit, bool)>
 }
 
 /// Condition 1: each component's Kish count exceeds its parameters, and its
-/// covariance stays positive definite less `reg_covar · I`.
-fn identified(cfg: &GmmCfg, fit: &Fit) -> bool {
+/// covariance stays positive definite less `diag(floor)`.
+fn identified(cfg: &GmmCfg, floor: &[f64], fit: &Fit) -> bool {
     let k = cfg.n_features;
     let kk = fit.weights.len();
     // A component's share of the covariance parameters: `tied`'s shared
     // matrix counts once, split over the components.
     let need = k as f64 + cfg.covariance.params(k, kk) as f64 / kk as f64;
-    let reg = cfg.reg_covar;
     let pd = |c: &[f64]| {
         let mut m = c.to_vec();
-        (0..k).for_each(|i| m[i * k + i] -= reg);
+        for (i, &r) in floor.iter().enumerate() {
+            m[i * k + i] -= r;
+        }
         strictly_pd(&m, k)
     };
     if cfg.covariance == GmmCovariance::Tied && !pd(&fit.covs[..k * k]) {
@@ -1378,8 +1593,8 @@ fn identified(cfg: &GmmCfg, fit: &Fit) -> bool {
         let at = cfg.covariance.at(k, j);
         let held = match cfg.covariance {
             GmmCovariance::Full => pd(&fit.covs[at..at + k * k]),
-            GmmCovariance::Diag => fit.covs[at..at + k].iter().all(|&v| v > reg),
-            GmmCovariance::Spherical => fit.covs[at] > reg,
+            GmmCovariance::Diag => fit.covs[at..at + k].iter().zip(floor).all(|(&v, &r)| v > r),
+            GmmCovariance::Spherical => fit.covs[at] > floor[0],
             GmmCovariance::Tied => true,
         };
         if !held {
@@ -1582,7 +1797,17 @@ impl Gmm {
             }
             Some(Comps::Tied { comps, .. }) => comps.iter().all(EwCovDiag::has_valid_weights),
         };
+        let floor_ok = match &self.comps {
+            None => self.reg_floor.is_empty(),
+            Some(_) => {
+                self.reg_floor.len() == k
+                    && self.reg_floor.iter().all(|&v| v.is_finite() && v > 0.0)
+                    && (self.cfg.covariance != GmmCovariance::Spherical
+                        || self.reg_floor.iter().all(|&v| v == self.reg_floor[0]))
+            }
+        };
         comps
+            && floor_ok
             && weights
             && last
             && fewer
@@ -1696,6 +1921,16 @@ impl OnlineModel for Gmm {
                 // holds no total.
                 if s.schema_version < 73 {
                     m.pool_total();
+                }
+                // Pre-74 loader (review 2026-12-11, REG-05): started states
+                // before schema 74 hold no `reg_floor` vector and used their
+                // saved absolute `reg_covar` (1e-6 by default).
+                if s.schema_version < 74
+                    && m.comps.is_some()
+                    && m.reg_floor.is_empty()
+                    && let GmmRegCovar::Absolute(v) = m.cfg.reg_covar
+                {
+                    m.reg_floor = vec![v; m.cfg.n_features];
                 }
                 if !m.has_shape() {
                     return Err(crate::model::damaged(

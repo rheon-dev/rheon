@@ -245,12 +245,12 @@ for beta in (None, 0.1, 0.3):
 ```
 
 ```text
-robust_beta None: p_change 0.70 on the outlier; regime began at row 201 before the shift, at row 400 after it
-robust_beta 0.1: p_change 0.00 on the outlier; regime began at row 0 before the shift, at row 400 after it
-robust_beta 0.3: p_change 0.01 on the outlier; regime began at row 261 before the shift, at row 518 after it
+robust_beta None: p_change 1.00 on the outlier; regime began at row 201 before the shift, at row 400 after it
+robust_beta 0.1: p_change 0.00 on the outlier; regime began at row 0 before the shift, at row 401 after it
+robust_beta 0.3: p_change 0.00 on the outlier; regime began at row 261 before the shift, at row 537 after it
 ```
 
-Without tempering, the spike starts a fake regime at row 201. At `0.1`, the spike produces `p_change = 0.00` while the true shift is dated exactly to row 400. At `0.3`, tempering over-forgives the shift and misdates both stretches (rows 261 and 518).
+Without tempering, the spike starts a fake regime at row 201. At `0.1`, the spike produces `p_change = 0.00` while the true shift is dated within one row of row 400 (row 401). At `0.3`, tempering over-forgives the shift and misdates both stretches (rows 261 and 537).
 
 ## Key parameters
 
@@ -260,8 +260,9 @@ Tune expected regime length, conjugate priors, and outlier resistance with these
 |---|---|---|
 | `hazard_rows` / `hazard` | `None` | Expected regime length in rows (`hazard_rows`) or clock units (`hazard`) under `hazard_kind="constant"`. |
 | `hazard_kind` | `"constant"` | Sets geometric run lengths (`"constant"`) or peaked durations (`"neg_binomial"` using `hazard_k` and `hazard_p`). |
-| `mean_prior` / `covariance_prior` | `None` | Conjugate prior mean and within-regime variance; omitted, both seed automatically from the first `warm_rows` rows. |
-| `mean_precision_prior` / `degrees_of_freedom_prior` | `1.0` / `d + 2` | Prior strength on the regime mean (in rows) and variance degrees of freedom. |
+| `mean_prior` / `covariance_prior` | `None` | Conjugate prior mean and within-regime variance; omitted, both seed automatically from the first `warm_rows` rows. Giving `mean_prior` keeps `prior_level="fixed"`. |
+| `prior_level` | `"birth"` | Sets each newborn run's prior mean to the current posterior predictive level (`"birth"`) or shares one global prior mean across all runs (`"fixed"`). |
+| `mean_precision_prior` / `degrees_of_freedom_prior` | `0.01` / `d + 2` | Prior strength on the regime mean (in rows) and variance degrees of freedom. |
 | `obs_var` | `None` | Known observation noise variance per feature; switches to an exact normal-normal conjugate model and refuses `degrees_of_freedom_prior` and `robust_beta`. |
 | `robust_beta` | `None` | Tempering power on `"diag"` predictive densities (start near `0.1` on standardized features) so single spikes do not trigger false breaks. |
 

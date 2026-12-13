@@ -237,7 +237,7 @@ Active runs are bounded by `max_state_bytes` (default `256 KB`, at most `max_tot
 
 #### Example
 
-**Date a volatility regime shift via `run_mode`.** Spread quadruples at row `1,000`. `run_mode` pins the break to row `1,001` nine rows later even though `p_change` barely rises:
+**Date a volatility regime shift via `run_mode`.** Spread quadruples at row `1,000`. `run_mode` detects the break nine rows later and pins its origin to row `1,001` as evidence accumulates:
 
 ```python
 import numpy as np
@@ -263,13 +263,13 @@ print(f"largest p_change on rows 1000 to 1049: {out['p_change'][1000:1050].max()
 ```
 
 ```text
-first row whose run began after the break: 1009, dated to row 1001
+first row whose run began after the break: 1009, dated to row 1008
 row 1050: the regime began at row 1001
 row 1999: the regime began at row 1001
-largest p_change on rows 1000 to 1049: 0.02
+largest p_change on rows 1000 to 1049: 0.95
 ```
 
-By row `1,009`, the posterior locks onto the new regime and dates its origin within one row of truth. Because no single wide-regime draw spikes `p_change`, read regime age from `run_mode`.
+By row `1,009`, the posterior shifts onto the new regime, and by row `1,050` it dates the origin to row `1,001` (within one row of truth) and holds it through row `1,999`. Read regime age from `run_mode` alongside `p_change`.
 
 #### See also
 

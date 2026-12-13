@@ -27,6 +27,7 @@ def bocpd(
     covariance_type: Literal["full", "diag"] = "diag",
     mean_prior: list[float] | None = None,
     mean_precision_prior: float | None = None,
+    prior_level: Literal["birth", "fixed"] | None = None,
     degrees_of_freedom_prior: float | None = None,
     covariance_prior: list[float] | None = None,
     obs_var: float | list[float] | None = None,
@@ -132,6 +133,15 @@ def bocpd(
         free of the data's units: a change of units multiplies every run's
         predictive density by one constant, which the posterior's
         normalization takes out. A prior given is in the data's units.
+    ``prior_level``
+        How each newborn run ``r = 0`` chooses its prior mean: ``"birth"``
+        (default when ``mean_prior`` is omitted) centers each new run on the
+        stream's posterior predictive mean at its birth
+        (``N(level_now, sigma^2 / kappa_0)``), so a travelling level never
+        blinds future breaks; ``"fixed"`` (default when ``mean_prior`` is
+        given) shares one global prior mean across every run (Adams and
+        MacKay 2007). Refused when ``"birth"`` is given beside
+        ``mean_prior``.
     ``mean_prior``, ``mean_precision_prior``, ``degrees_of_freedom_prior``, ``covariance_prior``
         The conjugate prior, under scikit-learn's ``BayesianGaussianMixture``
         names:
@@ -144,11 +154,15 @@ def bocpd(
              - what it is
              - default
            * - ``mean_prior``
-             - ``mu_0``, one value per feature
-             - the first ``warm_rows`` rows' mean
+             - ``mu_0``, one value per feature (implies ``prior_level="fixed"``)
+             - the first ``warm_rows`` rows' mean (initial run)
            * - ``mean_precision_prior``
-             - the weight of that mean in rows, finite and above 0
-             - 1.0
+             - ``kappa_0``, the weight of the prior mean in rows, finite and
+               above 0. Smaller values let newly born runs accept larger jumps
+               in the level at the cost of a small Occam penalty per newborn
+               run; larger values tighten the prior around the prior mean and
+               suppress breaks until the data overcome it.
+             - 0.01
            * - ``degrees_of_freedom_prior``
              - the degrees of freedom, finite and above ``d + 1`` under
                ``"full"`` (where the predictive has a variance) and above 1
@@ -221,8 +235,9 @@ def bocpd(
     ``max_state_bytes``
         The bytes a group's live runs may hold (default 262,144, at most
         the bank's ``max_total_bytes``), taken as a count of runs,
-        ``⌊max_state_bytes / run_bytes⌋`` (``8 (3 + 3d)`` a run under
-        ``"diag"``): past it after a row's prune and fold, the runs of least
+        ``⌊max_state_bytes / run_bytes⌋`` (``8 (3 + 4d)`` a run under
+        ``"diag"`` with ``prior_level="birth"``, ``8 (3 + 3d)`` under
+        ``"fixed"``): past it after a row's prune and fold, the runs of least
         mass are dropped, never the empty run and never the heaviest, the
         approximation
         ``prune_below`` already is. A stream with no break spreads its mass
@@ -321,8 +336,9 @@ def bocpd(
       clock or beside a duration; ``hazard`` beside ``hazard_rows`` or
       ``hazard_col``;
     - a ``mean_prior`` of the wrong length or holding a value that is not
-      finite, a ``covariance_prior`` holding a value that is not finite, a
-      ``mean_precision_prior`` not
+      finite, a ``prior_level`` other than ``"birth"`` or ``"fixed"``,
+      ``prior_level="birth"`` beside ``mean_prior``, a ``covariance_prior``
+      holding a value that is not finite, a ``mean_precision_prior`` not
       finite or not above 0, a ``degrees_of_freedom_prior`` not finite or
       at or below its floor, and a ``covariance_prior`` that is neither
       ``[s]`` nor ``d * d`` entries, or is not positive, symmetric and
@@ -571,6 +587,7 @@ def bocpd(
     if hazard_kind != "constant":
         model["hazard_kind"] = hazard_kind
     for key, val in (
+        ("prior_level", prior_level),
         ("warm_span", warm_span),
         ("hazard_rows", hazard_rows),
         ("hazard_k", hazard_k),

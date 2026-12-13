@@ -200,6 +200,7 @@ fn the_known_variances_product_is_refused_only_where_it_is_not_a_normal_double()
                 nb_hazard: None,
                 obs_var: Some(v),
                 max_state_bytes: None,
+                ..Default::default()
             })
         }),
         prior_scale: None,

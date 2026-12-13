@@ -104,6 +104,7 @@ impl Bocpd {
                 && non_neg(r.n)
                 && (r.n == 0.0 || r.len > 0.0)
                 && m2_ok
+                && r.prior_mean.iter().all(|v| v.is_finite())
         });
         let warm_ok = self
             .warm

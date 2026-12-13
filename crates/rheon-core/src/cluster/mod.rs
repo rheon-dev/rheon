@@ -6,7 +6,7 @@ pub(crate) mod kmeans;
 mod micro;
 mod summary;
 
-pub use gmm::{Fit as GmmFit, Gmm, GmmCfg, GmmCovariance, GmmRead, GmmWait};
+pub use gmm::{Fit as GmmFit, Gmm, GmmCfg, GmmCovariance, GmmRead, GmmRegCovar, GmmWait};
 pub use kmeans::{KMeans, KMeansCfg, SeedRule};
 pub(crate) use micro::mean_weight;
 pub use micro::{LINK_FACTOR, LINK_FLOOR, LINK_QUANTILE, Micro, MicroCfg, MicroCluster};

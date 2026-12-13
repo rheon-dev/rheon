@@ -4,6 +4,7 @@
 //! were (task 538, part 2), keeping that file under the repository's size
 //! cap for a source file.
 
+use super::held::LengthSlot;
 use super::tests::{Normals, cfg, from_the_data, step_bits};
 use super::*;
 use crate::OnlineModel;
@@ -199,4 +200,151 @@ fn a_restored_model_starts_with_no_cache_and_goes_on_to_the_bit() {
         rmp_serde::to_vec(&m).unwrap()
     );
     assert!(back.gammas.misses > 0 && back.gammas.hits > back.gammas.misses);
+}
+
+/// The table on a long stream of one weight hits nearly every lookup,
+/// and every value it holds is what its function gives at its key, to
+/// the bit.
+#[test]
+fn the_length_terms_hit_on_a_long_stream_and_hold_what_they_compute() {
+    for (c, a) in [
+        (cfg(2), 1.0),
+        (
+            BocpdCfg {
+                emission: BocpdEmission::Gaussian,
+                prior_scale: Some(vec![1.0, 0.0, 0.0, 1.0]),
+                prior_nu: Some(5.0),
+                ..cfg(2)
+            },
+            2.0,
+        ),
+    ] {
+        let gaussian = c.emission == BocpdEmission::Gaussian;
+        // Two features: the diagonal form holds `ln(π(κₙ+1)/κₙ)` too.
+        let with_pi = true;
+        let (k0, nu0) = (c.prior_kappa, c.nu0());
+        let mut m = Bocpd::new(BocpdCfg {
+            max_run: 60,
+            prune_below: 1e-6,
+            ..c
+        })
+        .unwrap();
+        let mut n = Normals::new(8);
+        for _ in 0..5_000 {
+            m.step(&[n.normal(), n.normal()], &[], 1.0, 1.0);
+        }
+        let g = &m.gammas;
+        assert!(
+            g.hits > 50 * g.misses,
+            "{} hits, {} misses",
+            g.hits,
+            g.misses
+        );
+        assert_eq!((g.a, g.with_pi), (f64::to_bits(a), with_pi));
+        assert!(g.slots.len().is_power_of_two() && g.slots.len() >= 64);
+        let filled: Vec<&LengthSlot> = g
+            .slots
+            .iter()
+            .filter(|s| s.key != LengthTerms::EMPTY)
+            .collect();
+        assert_eq!(filled.len(), g.filled);
+        assert!(filled.len() >= 30, "{} entries filled", filled.len());
+        for e in filled {
+            if gaussian {
+                let nu = f64::from_bits(e.key);
+                assert_eq!(e.gamma.to_bits(), gamma_diff(nu, a).to_bits(), "nu {nu}");
+                let ln_pi = (nu * std::f64::consts::PI).ln();
+                assert_eq!(e.ln_pi.to_bits(), ln_pi.to_bits(), "nu {nu}");
+            } else {
+                // The diagonal form's entries are keyed by the run's
+                // weight.
+                let n = f64::from_bits(e.key);
+                let (nu, kn) = (nu0 + n, k0 + n);
+                assert_eq!(e.gamma.to_bits(), gamma_diff(nu, a).to_bits(), "n {n}");
+                let ln_c = (std::f64::consts::PI * (kn + 1.0) / kn).ln();
+                assert_eq!(e.ln_pi.to_bits(), ln_c.to_bits(), "n {n}");
+            }
+        }
+    }
+}
+
+/// Task 252: no columns, and a scale prior that is not finite, are
+/// refused by name; with no scale prior the configuration's `Ψ₀` reads
+/// as the identity.
+#[test]
+fn no_columns_or_a_scale_that_is_not_finite_is_refused_and_none_is_the_identity() {
+    let bad = |c: BocpdCfg, msg: &str| {
+        let e = Bocpd::new(c).unwrap_err();
+        assert_eq!(e, msg);
+    };
+    bad(
+        BocpdCfg {
+            n_features: 0,
+            prior_mean: Some(vec![]),
+            ..cfg(1)
+        },
+        &format!(
+            "bocpd: the model needs at least one feature, but it has none. Name at least one \
+             column in features.\n{}",
+            crate::STOPPED
+        ),
+    );
+    for v in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        bad(
+            BocpdCfg {
+                prior_scale: Some(vec![v]),
+                ..cfg(1)
+            },
+            &format!(
+                "bocpd: covariance_prior must be finite, but it holds {v}. Replace it with a \
+                 finite value."
+            ),
+        );
+        bad(
+            BocpdCfg {
+                prior_scale: Some(vec![1.0, 0.0, 0.0, v]),
+                ..cfg(2)
+            },
+            &format!(
+                "bocpd: covariance_prior must be finite, but it holds {v}. Replace it with a \
+                 finite value."
+            ),
+        );
+    }
+    // And a pruning share no run reaches drops none: with `H = 1/2`
+    // the first row splits the mass evenly, below 0.9 on each side, and
+    // never-pruning `r = 0` beside a dropped rest is not done either --
+    // the runs and the joint are the unpruned model's to the bit.
+    let mut pruned = Bocpd::new(BocpdCfg {
+        hazard: 2.0,
+        prune_below: 0.9,
+        ..cfg(1)
+    })
+    .unwrap();
+    let mut plain = Bocpd::new(BocpdCfg {
+        hazard: 2.0,
+        ..cfg(1)
+    })
+    .unwrap();
+    pruned.step(&[0.3], &[], 1.0, 1.0);
+    plain.step(&[0.3], &[], 1.0, 1.0);
+    assert_eq!(pruned.runs.len(), 2, "both runs kept");
+    assert_eq!(pruned.runs, plain.runs);
+    assert_eq!(
+        pruned
+            .logjoint
+            .iter()
+            .map(|v| v.to_bits())
+            .collect::<Vec<_>>(),
+        plain
+            .logjoint
+            .iter()
+            .map(|v| v.to_bits())
+            .collect::<Vec<_>>()
+    );
+    let none = BocpdCfg {
+        prior_scale: None,
+        ..cfg(3)
+    };
+    assert_eq!(none.psi0(), [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]);
 }

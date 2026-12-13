@@ -406,7 +406,7 @@ def gmm(
     features: list[str],
     n_components: int,
     covariance_type: Literal["full", "diag", "spherical", "tied"] = "full",
-    reg_covar: float = 1e-6,
+    reg_covar: float | Literal["scale"] = "scale",
     delta_bic: float = 10.0,
     n_init: int = 1,
     seed: int | None = None,
@@ -444,12 +444,22 @@ def gmm(
         component; or ``"tied"``, one covariance matrix every component
         shares.
     ``reg_covar``
-        Added to the diagonal of each covariance, finite and above 0.
-        Default 1e-6, scikit-learn's. It keeps a component whose rows lie
-        on a line or a plane positive definite. It is in the features'
-        squared units: a feature whose variance is below it (returns, say)
-        can never pass condition 1 of the start, and the run reads
-        ``"not_identified"`` throughout; scale such features, or lower it.
+        Floor added to the diagonal of each covariance to keep a component
+        whose rows lie near a line or plane positive definite: ``"scale"``
+        (the default) or a finite positive number. Under ``"scale"``, the
+        floor is ``1e-6`` times each feature's own variance in the start
+        buffer for ``"diag"``, ``"tied"`` and ``"full"`` (a diagonal matrix
+        fixed at the start), and ``1e-6`` times the mean feature variance
+        for ``"spherical"``. That keeps the start and assignments equivariant
+        to per-feature rescaling, and condition 1 asks that each component's
+        standard deviation stay above a thousandth of its feature's. Passing
+        a positive number keeps scikit-learn's absolute variance meaning in
+        the features' squared units (``reg_covar=1e-6`` reproduces
+        scikit-learn's default). Larger values guard ill-conditioned
+        covariances more strongly at the cost of widening narrow components
+        and tightening condition 1's identifiability check; smaller values
+        admit narrower components at the cost of less protection against
+        singular covariances.
     ``delta_bic``
         The strength of evidence the start needs that ``n_components``
         clusters are there: the fit with ``n_components`` must beat the fit
@@ -518,8 +528,9 @@ def gmm(
 
     - an ``n_components`` of 0;
     - a ``covariance_type`` other than the four;
-    - a ``reg_covar`` or ``tol`` not finite or not above 0, or a
-      ``delta_bic`` not finite or below 0;
+    - a ``reg_covar`` other than ``"scale"`` or a finite number above 0, a
+      ``tol`` not finite or not above 0, or a ``delta_bic`` not finite or
+      below 0;
     - an ``n_init`` or ``max_iter`` of 0;
     - a ``max_state_bytes`` above the bank's ``max_total_bytes``, or one whose
       buffer could never
@@ -691,7 +702,7 @@ def gmm(
     # Written only when it differs from its default, as the Rust spec leaves
     # each out when absent.
     for key, value, default in [
-        ("reg_covar", reg_covar, 1e-6),
+        ("reg_covar", reg_covar, "scale"),
         ("delta_bic", delta_bic, 10.0),
         ("n_init", n_init, 1),
         ("seed", seed, None),

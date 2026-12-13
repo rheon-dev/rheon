@@ -239,15 +239,42 @@ fn sarima_recovers_from_bounded_extremes() {
 
 /// `gmm` forgets by its decay, so a bound row washes out of its components
 /// and the tail is fitted as the twin's is, by the fit's own measure (the
-/// mean squared distance to the most responsible component). One component:
-/// the probes' independent columns hold no two clusters, so a mixture of two
-/// never starts on them, by design.
+/// mean squared distance to the most responsible component). Under the
+/// default `reg_covar="scale"`, the floor is fixed once from the start
+/// buffer: a `1e100` row on row 0 fixes a `~1e192` floor that stays finite
+/// over the whole script, while bounded extremes after the start (or under
+/// an explicit absolute `reg_covar`) wash out to the twin's fit. One
+/// component: the probes' independent columns hold no two clusters, so a
+/// mixture of two never starts on them, by design.
 #[test]
 fn gmm_recovers_from_bounded_extremes() {
+    stays_finite_over(&bounded_script(0), || {
+        Gmm::new(GmmCfg {
+            n_components: 1,
+            ..gmm_cfg()
+        })
+        .unwrap()
+    });
+    // Extremes after the start buffer wash out to the twin's fit under `"scale"`.
+    let mut after_start = bounded_script(0);
+    after_start.drain(..2);
+    recovers_over(
+        &after_start,
+        || {
+            Gmm::new(GmmCfg {
+                n_components: 1,
+                ..gmm_cfg()
+            })
+            .unwrap()
+        },
+        Recovery::Fit(1e-6),
+    );
+    // Explicit absolute floor recovers even when row 0 is at the bound.
     recovers_from_bounded_extremes(
         || {
             Gmm::new(GmmCfg {
                 n_components: 1,
+                reg_covar: rheon_core::GmmRegCovar::Absolute(1e-6),
                 ..gmm_cfg()
             })
             .unwrap()

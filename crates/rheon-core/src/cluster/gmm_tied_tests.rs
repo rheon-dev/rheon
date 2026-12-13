@@ -99,7 +99,11 @@ fn a_shared_factor_that_fails_names_its_reason_and_starts_again() {
 fn every_null_names_its_reason_at_every_separation() {
     for sep in [10.0, 1e4, 1e7, 1e8, 3e9] {
         let rows = far_pair(4000, sep, 7);
-        let mut g = Gmm::new(GmmCfg::new(2, 2, GmmCovariance::Tied)).unwrap();
+        let mut g = Gmm::new(GmmCfg {
+            reg_covar: GmmRegCovar::Absolute(1e-6),
+            ..GmmCfg::new(2, 2, GmmCovariance::Tied)
+        })
+        .unwrap();
         let steps = run(&mut g, &rows, 1.0);
         assert!(steps.iter().any(|s| s.1), "sep {sep}: starts");
         let silent = steps
@@ -130,7 +134,11 @@ fn every_null_names_its_reason_at_every_separation() {
 fn the_pooled_covariance_is_the_within_scatter_at_every_separation() {
     for sep in [10.0, 1e4, 1e8, 1e12] {
         let rows = far_pair(4000, sep, 3);
-        let mut g = Gmm::new(GmmCfg::new(2, 2, GmmCovariance::Tied)).unwrap();
+        let mut g = Gmm::new(GmmCfg {
+            reg_covar: GmmRegCovar::Absolute(1e-6),
+            ..GmmCfg::new(2, 2, GmmCovariance::Tied)
+        })
+        .unwrap();
         let steps = run(&mut g, &rows, 1.0);
         let at = steps.iter().position(|s| s.1).expect("starts");
         assert!(
@@ -151,8 +159,13 @@ fn the_pooled_covariance_is_the_within_scatter_at_every_separation() {
         }
         want.iter_mut().for_each(|v| *v /= n);
         let p = g.parameters().unwrap();
-        let reg = g.cfg.reg_covar;
-        let got = [p.covs[0] - reg, p.covs[1], p.covs[2], p.covs[3] - reg];
+        let floor = g.reg_floor().unwrap();
+        let got = [
+            p.covs[0] - floor[0],
+            p.covs[1],
+            p.covs[2],
+            p.covs[3] - floor[1],
+        ];
         let err = got
             .iter()
             .zip(&want)

@@ -1489,6 +1489,16 @@ def _in_sample(specs: list[dict]) -> list[dict]:
             and model.get("ridge_scale", "mean") != "sum"
         ):
             extra["model"] = {**model, "ridge": 1e-6}
+        if model.get("type") == "bocpd":
+            patched = dict(model)
+            if patched.get("prior_level") is None:
+                patched["prior_level"] = "fixed"
+            if patched.get("mean_precision_prior") is None:
+                patched["mean_precision_prior"] = 1.0
+            if patched != model:
+                extra["model"] = patched
+        if model.get("type") == "gmm" and model.get("reg_covar") is None:
+            extra["model"] = {**model, "reg_covar": 1e-6}
         out.append(s | extra if extra else s)
     return out
 

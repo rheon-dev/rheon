@@ -270,11 +270,11 @@ fn cases() -> Vec<Case> {
             base: r#"{"name": "m", "model": {"type": "gmm", "n_components": 2}, "features": ["x0", "x1"], "half_life": 100.0}"#,
             spelled: (
                 r#""n_components": 2}"#,
-                r#""n_components": 2, "reg_covar": 1e-6}"#,
+                r#""n_components": 2, "reg_covar": "scale"}"#,
             ),
             other: (
                 r#""n_components": 2}"#,
-                r#""n_components": 2, "reg_covar": 1e-3}"#,
+                r#""n_components": 2, "reg_covar": 1e-6}"#,
             ),
             key: "reg_covar",
         },
@@ -300,13 +300,25 @@ fn cases() -> Vec<Case> {
             base: r#"{"name": "c", "model": {"type": "bocpd", "max_run": 40}, "targets": ["x0"], "features": ["x0", "x1"]}"#,
             spelled: (
                 r#""max_run": 40}"#,
-                r#""max_run": 40, "mean_precision_prior": 1.0}"#,
+                r#""max_run": 40, "mean_precision_prior": 0.01, "prior_level": "birth"}"#,
             ),
             other: (
                 r#""max_run": 40}"#,
-                r#""max_run": 40, "mean_precision_prior": 0.01}"#,
+                r#""max_run": 40, "mean_precision_prior": 1.0}"#,
             ),
             key: "mean_precision_prior",
+        },
+        Case {
+            base: r#"{"name": "c", "model": {"type": "bocpd", "max_run": 40}, "targets": ["x0"], "features": ["x0", "x1"]}"#,
+            spelled: (
+                r#""max_run": 40}"#,
+                r#""max_run": 40, "prior_level": "birth"}"#,
+            ),
+            other: (
+                r#""max_run": 40}"#,
+                r#""max_run": 40, "prior_level": "fixed"}"#,
+            ),
+            key: "prior_level",
         },
     ]
 }
@@ -578,5 +590,109 @@ fn schema_73_sgd_and_ftrl_keep_released_defaults_on_load() {
     assert!(
         !same(&fresh_ftrl, &fwent_210),
         "fresh ftrl should use l2=0.0/standardize=true, not 2.1.0 defaults"
+    );
+}
+
+/// Review 2026-12-11 (REG-01, REG-05): schema-73 `bocpd` and `gmm` files saved
+/// with unset defaults take 2.1.0's defaults (`prior_level="fixed"`,
+/// `mean_precision_prior=1.0` for `bocpd`; `reg_covar=1e-6` for `gmm`) on load,
+/// including in a group met after load, while fresh banks take the new defaults.
+#[test]
+fn schema_73_bocpd_and_gmm_keep_released_defaults_on_load() {
+    // 1. BOCPD with unset prior_level and mean_precision_prior.
+    let bocpd_unset = spec(
+        r#"{"name": "c", "model": {"type": "bocpd", "max_run": 40}, "targets": ["x0"], "features": ["x0", "x1"], "group": "g"}"#,
+    );
+    let bocpd_210 = spec(
+        r#"{"name": "c", "model": {"type": "bocpd", "max_run": 40, "prior_level": "fixed", "mean_precision_prior": 1.0}, "targets": ["x0"], "features": ["x0", "x1"], "group": "g"}"#,
+    );
+    let (bbytes_210, bwent_210) = saved(&[bocpd_210]);
+    let old_bocpd = {
+        let mut v = rmpv::decode::read_value(&mut &as_schema_73(&bbytes_210)[..]).unwrap();
+        let rmpv::Value::Map(m) = &mut v else {
+            panic!()
+        };
+        for (k, val) in m.iter_mut() {
+            if k.as_str() == Some("specs") {
+                let rmpv::Value::Array(all) = val else {
+                    panic!()
+                };
+                let rmpv::Value::Map(sm) = &mut all[0] else {
+                    panic!()
+                };
+                for (sk, sv) in sm.iter_mut() {
+                    if sk.as_str() == Some("model") {
+                        let rmpv::Value::Map(mm) = sv else { panic!() };
+                        mm.retain(|(mk, _)| {
+                            !matches!(
+                                mk.as_str(),
+                                Some("prior_level") | Some("mean_precision_prior")
+                            )
+                        });
+                    }
+                }
+            }
+        }
+        let mut out = Vec::new();
+        rmpv::encode::write_value(&mut out, &v).unwrap();
+        crate::reseal(&out)
+    };
+    let mut loaded_bocpd =
+        Bank::load_bytes(&old_bocpd, Some(std::slice::from_ref(&bocpd_unset))).unwrap();
+    let resumed_bocpd = fit(&mut loaded_bocpd, &rows(SAVED_AT, MORE));
+    assert!(
+        same(&resumed_bocpd, &bwent_210),
+        "schema-73 bocpd moved off 2.1.0 fixed/kappa=1 defaults"
+    );
+    let (_, fresh_bocpd) = saved(&[bocpd_unset]);
+    assert!(
+        !same(&fresh_bocpd, &bwent_210),
+        "fresh bocpd should use birth/kappa=0.01, not 2.1.0 defaults"
+    );
+
+    // 2. GMM with unset reg_covar.
+    let gmm_unset = spec(
+        r#"{"name": "gm", "model": {"type": "gmm", "n_components": 1}, "features": ["x0", "x1"], "half_life": 100.0, "group": "g"}"#,
+    );
+    let gmm_210 = spec(
+        r#"{"name": "gm", "model": {"type": "gmm", "n_components": 1, "reg_covar": 1e-6}, "features": ["x0", "x1"], "half_life": 100.0, "group": "g"}"#,
+    );
+    let (gbytes_210, gwent_210) = saved(&[gmm_210]);
+    let old_gmm = {
+        let mut v = rmpv::decode::read_value(&mut &as_schema_73(&gbytes_210)[..]).unwrap();
+        let rmpv::Value::Map(m) = &mut v else {
+            panic!()
+        };
+        for (k, val) in m.iter_mut() {
+            if k.as_str() == Some("specs") {
+                let rmpv::Value::Array(all) = val else {
+                    panic!()
+                };
+                let rmpv::Value::Map(sm) = &mut all[0] else {
+                    panic!()
+                };
+                for (sk, sv) in sm.iter_mut() {
+                    if sk.as_str() == Some("model") {
+                        let rmpv::Value::Map(mm) = sv else { panic!() };
+                        mm.retain(|(mk, _)| mk.as_str() != Some("reg_covar"));
+                    }
+                }
+            }
+        }
+        let mut out = Vec::new();
+        rmpv::encode::write_value(&mut out, &v).unwrap();
+        crate::reseal(&out)
+    };
+    let mut loaded_gmm =
+        Bank::load_bytes(&old_gmm, Some(std::slice::from_ref(&gmm_unset))).unwrap();
+    let resumed_gmm = fit(&mut loaded_gmm, &rows(SAVED_AT, MORE));
+    assert!(
+        same(&resumed_gmm, &gwent_210),
+        "schema-73 gmm moved off 2.1.0 reg_covar=1e-6 default"
+    );
+    let (_, fresh_gmm) = saved(&[gmm_unset]);
+    assert!(
+        !same(&fresh_gmm, &gwent_210),
+        "fresh gmm should use reg_covar=\"scale\", not 2.1.0 absolute 1e-6"
     );
 }

@@ -66,7 +66,8 @@ use serde::{Deserialize, Serialize};
 
 use super::warmup_rules::{AverageEtaPin, SelectionMemory};
 use super::{
-    ConformalRate, DriftKind, DriftOptions, FloatOrList, ModelKind, Num, RangeOption, Spec,
+    ConformalRate, DriftKind, DriftOptions, FloatOrList, ModelKind, Num, RangeOption, RegCovar,
+    Spec,
 };
 use crate::span::Span;
 
@@ -225,7 +226,7 @@ pub struct Pinned {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gamma: Option<Num>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub reg_covar: Option<Num>,
+    pub reg_covar: Option<RegCovar>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub alpha: Option<Num>,
     /// `half_space_trees`' range of each feature `limits` leaves out.
@@ -237,8 +238,8 @@ pub struct Pinned {
     pub split_test: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mean_precision_prior: Option<Num>,
-    /// `bocpd`'s prior mean for a run: `"fixed"`, one mean for every run
-    /// (`mean_prior`, or the warm-up rows').
+    /// `bocpd`'s prior mean for a run: `"birth"` (each newborn run centered at
+    /// the current level) or `"fixed"` (one mean for every run; 2.1.0 default).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prior_level: Option<String>,
     /// The long-run variances' window under a declared horizon:
@@ -389,7 +390,7 @@ macro_rules! plain_keys {
             put_mean_precision_prior,
             d_mean_precision_prior
         );
-        $m!(prior_level, ex_none, put_none, d_prior_level);
+        $m!(prior_level, ex_prior_level, put_prior_level, d_prior_level);
         $m!(hac_kernel, ex_hac_kernel, put_hac_kernel, d_hac_kernel);
         $m!(
             error_inflation_form,
@@ -914,16 +915,16 @@ impl Spec {
         }
     }
 
-    fn ex_reg_covar(&self) -> Option<Num> {
+    fn ex_reg_covar(&self) -> Option<RegCovar> {
         match &self.model {
-            ModelKind::Gmm(g) => g.reg_covar.map(Num),
+            ModelKind::Gmm(g) => g.reg_covar,
             _ => None,
         }
     }
 
-    fn put_reg_covar(&mut self, v: Num) {
+    fn put_reg_covar(&mut self, v: RegCovar) {
         if let ModelKind::Gmm(g) = &mut self.model {
-            g.reg_covar = Some(v.0);
+            g.reg_covar = Some(v);
         }
     }
 
@@ -957,6 +958,19 @@ impl Spec {
         } = &mut self.model
         {
             *mean_precision_prior = Some(v.0);
+        }
+    }
+
+    fn ex_prior_level(&self) -> Option<String> {
+        match &self.model {
+            ModelKind::Bocpd { prior_level, .. } => prior_level.clone(),
+            _ => None,
+        }
+    }
+
+    fn put_prior_level(&mut self, v: String) {
+        if let ModelKind::Bocpd { prior_level, .. } = &mut self.model {
+            *prior_level = Some(v);
         }
     }
 
@@ -1253,8 +1267,11 @@ impl Spec {
         }
     }
 
-    fn d_reg_covar(&self, era: Era) -> Option<Num> {
-        matches!(self.model, ModelKind::Gmm(_)).then(|| Num(era.num("reg_covar", 1e-6)))
+    fn d_reg_covar(&self, era: Era) -> Option<RegCovar> {
+        matches!(self.model, ModelKind::Gmm(_)).then(|| match era {
+            Era::Current => RegCovar::Scale,
+            Era::Released => RegCovar::Absolute(Num(1e-6)),
+        })
     }
 
     /// The UCB and Thompson policies' exploration; epsilon-greedy takes
@@ -1287,12 +1304,25 @@ impl Spec {
     }
 
     fn d_mean_precision_prior(&self, era: Era) -> Option<Num> {
-        matches!(self.model, ModelKind::Bocpd { .. })
-            .then(|| Num(era.num("mean_precision_prior", 1.0)))
+        matches!(self.model, ModelKind::Bocpd { .. }).then(|| {
+            Num(match era {
+                Era::Current => code("mean_precision_prior", 0.01),
+                Era::Released => 1.0,
+            })
+        })
     }
 
-    fn d_prior_level(&self, _: Era) -> Option<String> {
-        matches!(self.model, ModelKind::Bocpd { .. }).then(|| "fixed".into())
+    fn d_prior_level(&self, era: Era) -> Option<String> {
+        match &self.model {
+            ModelKind::Bocpd { mean_prior, .. } => {
+                Some(if matches!(era, Era::Current) && mean_prior.is_none() {
+                    "birth".into()
+                } else {
+                    "fixed".into()
+                })
+            }
+            _ => None,
+        }
     }
 
     // The readers: the spec's value, else its pin, else the code's default.
@@ -1563,15 +1593,20 @@ mod tests {
     /// - `hac_kernel`: from Bartlett's window to the truncated one under a declared horizon (review 1211, HSP-04);
     /// - `l2` and `standardize`: `ftrl` defaults `0.0` and `true` (review 1211, GLM-01);
     /// - `learning_rate`, `power`, `schedule`: `sgd` decay-matched default under finite decay (review 1211, GLM-03);
+    /// - `mean_precision_prior` and `prior_level`: `bocpd` birth-level prior with `kappa_0 = 0.01` (review 1211, REG-01);
+    /// - `reg_covar`: `gmm` per-feature variance-relative floor `"scale"` (review 1211, REG-05);
     /// - `ridge`: from absolute `1e-6` to variance-relative `{"relative": 1e-6}` on unstandardized mean-scale `ewridge`, `huber`, and `quantile` (review 1211, EWR-02/GLM-02);
     /// - `selection_half_life`: from `"own"` to the grid's geometric-mean half-life (review 1211, STR-01).
-    const MOVED: [&str; 10] = [
+    const MOVED: [&str; 13] = [
         "average_eta",
         "error_inflation_form",
         "hac_kernel",
         "l2",
         "learning_rate",
+        "mean_precision_prior",
         "power",
+        "prior_level",
+        "reg_covar",
         "ridge",
         "schedule",
         "selection_half_life",
@@ -1622,7 +1657,7 @@ o: {"learning_rate":0.01,"max_error_inflation":"inf","min_settled_frac":0.0,"pow
             power: Some(Num(1.0)),
             shrinkage_target: Some(String::new()),
             gamma: Some(Num(1.0)),
-            reg_covar: Some(Num(1.0)),
+            reg_covar: Some(RegCovar::Scale),
             alpha: Some(Num(1.0)),
             limits: Some(BTreeMap::new()),
             split_test: Some(String::new()),

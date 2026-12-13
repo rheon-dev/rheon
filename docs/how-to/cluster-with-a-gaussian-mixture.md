@@ -8,7 +8,7 @@ Cluster streaming rows whose groups differ in weight, spread, or orientation wit
 Prepare the environment and feature scale before fitting `gmm`:
 
 - rheon installed with Polars, plus NumPy to generate the example Parquet files.
-- Clock-ordered numeric columns ([clock](../GLOSSARY.md#time)) scaled so feature variances sit well above `reg_covar` (`1e-6`). Rescale tiny quantities such as raw basis-point returns prior to fitting.
+- Clock-ordered numeric columns ([clock](../GLOSSARY.md#time)). Under the default `reg_covar="scale"`, `gmm` sizes its covariance floor to `1e-6` times each feature's start-buffer variance (`"diag"`, `"tied"`, `"full"`) or the mean variance (`"spherical"`). Small-scale series such as raw basis-point returns start without manual rescaling; pass a numeric `reg_covar` to use scikit-learn's absolute variance floor.
 - Familiarity with [`rheon.spec.gmm`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.gmm) and its equations in [MODELS.md](../models/clustering.md#gmm--a-gaussian-mixture-by-online-em).
 
 ## Fit the mixture and choose its shape
@@ -72,7 +72,7 @@ for spec in specs:
 full 2: first fit at row 128, mean log-density -3.643
 full 3: first fit at row 128, mean log-density -2.992
 full 4: no fit on any row
-diag 3: first fit at row 64, mean log-density -3.223
+diag 3: first fit at row 256, mean log-density -3.222
 spherical 3: first fit at row 128, mean log-density -3.323
 ```
 
@@ -132,7 +132,7 @@ Configure mixture component count, covariance geometry, initialization gates, an
 |---|---|---|
 | `n_components` | required | Number of Gaussian components fitted to the stream (at least `1`). |
 | `covariance_type` | `"full"` | Component covariance shape: `"full"`, `"diag"`, `"spherical"`, or `"tied"`. |
-| `reg_covar` | `1e-6` | Positive diagonal floor added to each component covariance in squared feature units. |
+| `reg_covar` | `"scale"` | Covariance diagonal floor: `"scale"` (`1e-6` times each feature's start-buffer variance for `"full"`, `"diag"`, `"tied"`, or `1e-6` times the mean variance for `"spherical"`), or a finite positive number in squared feature units. |
 | `delta_bic` | `10.0` | Minimum BIC improvement required over `n_components - 1` components before initialization passes. |
 | `n_init` | `1` | Number of k-means++ EM starts attempted during initialization; higher values reduce merged components. |
 | `seed` | `None` (`0`) | Random seed controlling reproducible k-means++ initialization across runs. |
@@ -144,7 +144,7 @@ Configure mixture component count, covariance geometry, initialization gates, an
 | what you see | what it means | what to do |
 |---|---|---|
 | `withheld_reason` `"not_separated"` on every row | the stream holds fewer distinct clusters than `n_components`, or clusters overlap too closely to pass `delta_bic` | lower `n_components`, or reduce `delta_bic` to require less separation evidence |
-| `withheld_reason` `"not_identified"` on every row | a feature variance sits below `reg_covar`, or the buffer cannot hold enough rows to initialize | scale up small features, or increase `max_state_bytes` |
+| `withheld_reason` `"not_identified"` on every row | a component's spread sits below `reg_covar` (under `"scale"`, below `1e-3` of its feature's start-buffer standard deviation), or the buffer cannot hold enough rows to initialize | check for constant or collinear features, lower a numeric `reg_covar`, or increase `max_state_bytes` |
 | `withheld_reason` `"above_max_state_bytes"` | the initialization buffer hit `max_state_bytes` before passing start gates | increase `max_state_bytes`, or reduce `n_components` or feature count |
 | `withheld_reason` `"ill_conditioned"` mid-stream | a component covariance (even with `reg_covar`) failed Cholesky factorization; on a positive-weight row `gmm` automatically resets to its start buffer to re-initialize (zero-weight rows report `"ill_conditioned"` without resetting) | inspect the stream for extreme spikes or singular features, or increase `reg_covar` |
 | one component's weight decays toward `0` under finite `half_life` | that cluster stopped receiving rows | no action required; the component regains weight if rows return near it |

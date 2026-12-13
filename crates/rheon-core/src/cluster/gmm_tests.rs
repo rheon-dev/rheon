@@ -160,17 +160,23 @@ fn the_held_out_margin_defers_a_start_below_delta_bic_and_takes_one_above() {
     let mut ws = before.buf_w.clone();
     ws.push(1.0);
     let cfg = before.cfg.clone();
+    let (floor, sd) = buffer_floor_and_sd(&cfg, &xs, &ws).unwrap();
     let (new_x, new_w) = (&xs[seen * 2..], &ws[seen..]);
     let margin = kish(new_w)
-        * (mean_loglik(&cfg, &prev, new_x, new_w) - mean_loglik(&cfg, &fewer, new_x, new_w));
+        * (mean_loglik(&cfg, &floor, &prev, new_x, new_w)
+            - mean_loglik(&cfg, &floor, &fewer, new_x, new_w));
     assert!(margin > 0.0 && margin.is_finite(), "{margin}");
     // The in-sample BIC's margin on the whole buffer passes either bound.
-    let fit = best_fit(&cfg, &xs, &ws, 2, Some(&prev)).unwrap().0;
-    let one = best_fit(&cfg, &xs, &ws, 1, None).unwrap().0;
+    let fit = best_fit(&cfg, &floor, sd.as_deref(), &xs, &ws, 2, Some(&prev))
+        .unwrap()
+        .0;
+    let one = best_fit(&cfg, &floor, sd.as_deref(), &xs, &ws, 1, None)
+        .unwrap()
+        .0;
     let n = kish(&ws);
     let bic = |f: &Fit, c: usize| {
         let p = (c - 1) + c * 2 + cfg.covariance.params(2, c);
-        -2.0 * n * mean_loglik(&cfg, f, &xs, &ws) + p as f64 * n.ln()
+        -2.0 * n * mean_loglik(&cfg, &floor, f, &xs, &ws) + p as f64 * n.ln()
     };
     assert!(bic(&one, 1) - bic(&fit, 2) > 2.0 * margin * 1.01);
     // The test is the `held_out_tests + 1`-th: its cut is `delta_bic + 2 ln
@@ -285,7 +291,10 @@ fn the_online_fit_is_batch_em_on_the_same_rows_within_its_error() {
         let mut cfg = g.cfg().clone();
         cfg.tol = 1e-10;
         cfg.max_iter = 1000;
-        let b = best_fit(&cfg, &xs, &ws, 2, None).unwrap().0;
+        let (floor, sd) = buffer_floor_and_sd(&cfg, &xs, &ws).unwrap();
+        let b = best_fit(&cfg, &floor, sd.as_deref(), &xs, &ws, 2, None)
+            .unwrap()
+            .0;
         // Match by the first mean coordinate; the batch fit is not ordered.
         let order: Vec<usize> = if (b.means[0] - p.means[0]).abs() < 1.0 {
             vec![0, 1]
@@ -381,7 +390,7 @@ fn refusals_name_the_setting() {
         Gmm::new(c).unwrap_err()
     };
     assert!(bad(|c| c.n_components = 0).contains("n_components"));
-    assert!(bad(|c| c.reg_covar = 0.0).contains("reg_covar"));
+    assert!(bad(|c| c.reg_covar = GmmRegCovar::Absolute(0.0)).contains("reg_covar"));
     assert!(bad(|c| c.delta_bic = -1.0).contains("delta_bic"));
     assert!(bad(|c| c.tol = f64::NAN).contains("tol"));
 }
@@ -497,7 +506,11 @@ fn ten_features_and_three_components_start_under_the_default_cap() {
         for x in wide(30_000, 10, 3, 4.0, seed) {
             g.learn(&x, 1.0, 1.0);
             if let Some((f, _)) = g.last_fit.as_ref() {
-                assert!(identified(&g.cfg, f), "seed {seed}: a pinned fit was kept");
+                let (floor, _) = buffer_floor_and_sd(&g.cfg, &g.buf_x, &g.buf_w).unwrap();
+                assert!(
+                    identified(&g.cfg, &floor, f),
+                    "seed {seed}: a pinned fit was kept"
+                );
             }
             if g.started() {
                 started += 1;
@@ -622,4 +635,111 @@ fn the_pooled_step_skips_components_the_row_gives_nothing() {
     let mut c = c0.clone();
     pool(&mut c, &mut Vec::new(), &none, &x, lam, |_| 0.0);
     assert_eq!(c, c0);
+}
+
+#[test]
+fn reg_covar_scale_starts_at_small_return_scales() {
+    let rows = stream(2_000, 2, 31);
+    for cov in ALL {
+        for sd in [1e-3, 1e-4] {
+            let scaled: Vec<[f64; 2]> = rows.iter().map(|r| [r[0] * sd, r[1] * sd]).collect();
+            let mut g = Gmm::new(GmmCfg::new(2, 2, cov)).unwrap();
+            feed(&mut g, &scaled, 1.0);
+            assert!(g.started(), "{cov:?} sd={sd}: failed to start");
+            let floor = g.reg_floor().unwrap();
+            assert_eq!(floor.len(), 2);
+            assert!(floor.iter().all(|&f| f > 0.0 && f < 1e-6));
+        }
+    }
+}
+
+#[test]
+fn reg_covar_scale_is_per_feature_power_of_two_equivariant() {
+    let rows = stream(1_500, 2, 32);
+    for cov in [
+        GmmCovariance::Full,
+        GmmCovariance::Diag,
+        GmmCovariance::Tied,
+    ] {
+        let mut base = Gmm::new(GmmCfg::new(2, 2, cov)).unwrap();
+        let base_reads: Vec<Option<GmmRead>> = rows
+            .iter()
+            .map(|r| {
+                let rd = base.read(r);
+                base.learn(r, 1.0, 1.0);
+                rd
+            })
+            .collect();
+        let base_floor = base.reg_floor().unwrap().to_vec();
+        for (e0, e1) in [(-14i32, 14i32), (14, -14), (-12, -4)] {
+            let (s0, s1) = (2f64.powi(e0), 2f64.powi(e1));
+            let mut m = Gmm::new(GmmCfg::new(2, 2, cov)).unwrap();
+            let log_jac = s0.ln() + s1.ln();
+            for (t, r) in rows.iter().enumerate() {
+                let x = [r[0] * s0, r[1] * s1];
+                let rd = m.read(&x);
+                m.learn(&x, 1.0, 1.0);
+                match (&base_reads[t], &rd) {
+                    (None, None) => {}
+                    (Some(a), Some(b)) => {
+                        assert_eq!(a.cluster, b.cluster, "{cov:?} ({e0},{e1}) row {t}");
+                        assert!(
+                            (a.resp[0] - b.resp[0]).abs() < 1e-12,
+                            "{cov:?} ({e0},{e1}) row {t}"
+                        );
+                        assert!(
+                            ((b.log_density + log_jac) - a.log_density).abs() < 1e-10,
+                            "{cov:?} ({e0},{e1}) row {t}"
+                        );
+                    }
+                    _ => panic!("{cov:?} ({e0},{e1}) start mismatch at row {t}"),
+                }
+            }
+            let floor = m.reg_floor().unwrap();
+            assert_eq!(floor[0], base_floor[0] * s0 * s0);
+            assert_eq!(floor[1], base_floor[1] * s1 * s1);
+        }
+    }
+    // Spherical: isotropic scaling by 2^-14 and 2^14.
+    let mut base = Gmm::new(GmmCfg::new(2, 2, GmmCovariance::Spherical)).unwrap();
+    let base_reads: Vec<Option<GmmRead>> = rows
+        .iter()
+        .map(|r| {
+            let rd = base.read(r);
+            base.learn(r, 1.0, 1.0);
+            rd
+        })
+        .collect();
+    for e in [-14i32, 14] {
+        let s = 2f64.powi(e);
+        let mut m = Gmm::new(GmmCfg::new(2, 2, GmmCovariance::Spherical)).unwrap();
+        for (t, r) in rows.iter().enumerate() {
+            let x = [r[0] * s, r[1] * s];
+            let rd = m.read(&x);
+            m.learn(&x, 1.0, 1.0);
+            assert_eq!(
+                base_reads[t].as_ref().map(|v| v.cluster),
+                rd.as_ref().map(|v| v.cluster),
+                "spherical 2^{e} row {t}"
+            );
+        }
+        let floor = m.reg_floor().unwrap();
+        assert_eq!(floor[0], floor[1]);
+    }
+}
+
+#[test]
+fn reg_covar_floor_damaged_state_is_refused() {
+    let rows = stream(1_000, 2, 33);
+    let mut g = Gmm::new(GmmCfg::new(2, 2, GmmCovariance::Full)).unwrap();
+    feed(&mut g, &rows, 1.0);
+    assert!(g.started());
+
+    let mut bad = g.clone();
+    bad.reg_floor.pop();
+    assert!(Gmm::restore(&bad.state()).is_err());
+
+    let mut zero = g.clone();
+    zero.reg_floor[0] = 0.0;
+    assert!(Gmm::restore(&zero.state()).is_err());
 }

@@ -122,7 +122,7 @@ def test_a_tied_pair_far_apart_scores_every_row_after_its_start(sep: float):
     x = rng.standard_normal((4000, 2)) + sep * z[:, None]
     tail = rng.standard_normal((1000, 2))
     df = pl.DataFrame(np.vstack([x, tail]), schema=["a", "b"])
-    out = fields(df, n_components=2, covariance_type="tied")
+    out = fields(df, n_components=2, covariance_type="tied", reg_covar=1e-6)
     start = int(out["cluster"].is_not_null().arg_true()[0])
     after = out[start:]
     assert after["cluster"].null_count() == 0
@@ -239,7 +239,7 @@ def components(row: list[float], kind: str, k: int = 2):
 def test_each_row_is_the_weighted_em_step_under_decay_written_out(kind: str):
     df = clocked_pair(1500)
     spec = rp.spec.gmm(
-        "g", features=["a", "b"], n_components=2, covariance_type=kind, clock="t",
+        "g", features=["a", "b"], n_components=2, covariance_type=kind, reg_covar=REG, clock="t",
         gap_cap=CAP, half_life=H, weight="w", coef_every=0,
     )  # fmt: skip
     out = rp.ModelBank([spec]).fit_predict(df)["g"].struct.unnest()

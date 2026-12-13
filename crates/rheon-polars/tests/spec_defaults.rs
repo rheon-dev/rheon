@@ -563,3 +563,39 @@ fn resolved_defaults_succeeds_for_every_optional_bound_and_infinite_setting() {
         assert!(r["model"].is_object(), "{model}");
     }
 }
+
+/// `bocpd` defaults to `prior_level = "birth"` (and `"fixed"` when `mean_prior`
+/// is explicit) with `mean_precision_prior = 0.01`, and `gmm` defaults to
+/// `reg_covar = "scale"` while explicit numeric values keep their absolute
+/// variance meaning (review 2026-12-11, REG-01 & REG-05).
+#[test]
+fn bocpd_birth_and_gmm_scale_defaults_resolve_as_documented() {
+    let bocpd = |extra: &str| {
+        resolved(&format!(
+            "name = \"m\"\nfeatures = [\"x0\", \"x1\"]\n[model]\ntype = \"bocpd\"\n{extra}\n"
+        ))
+    };
+    let d = bocpd("");
+    assert_eq!(d["model"]["prior_kappa"], 0.01);
+    assert_eq!(d["model"]["extras"]["prior_level"], "birth");
+    let given_mean = bocpd("mean_prior = [0.0, 0.0]");
+    assert_eq!(given_mean["model"]["prior_kappa"], 0.01);
+    assert!(
+        given_mean["model"].get("extras").is_none()
+            || given_mean["model"]["extras"].get("prior_level").is_none()
+    );
+    let fixed = bocpd("prior_level = \"fixed\"\nmean_precision_prior = 1.0");
+    assert_eq!(fixed["model"]["prior_kappa"], 1.0);
+    assert!(
+        fixed["model"].get("extras").is_none()
+            || fixed["model"]["extras"].get("prior_level").is_none()
+    );
+
+    let gmm = |extra: &str| {
+        resolved(&format!(
+            "name = \"m\"\nfeatures = [\"x0\", \"x1\"]\nhalf_life = 100.0\n[model]\ntype = \"gmm\"\nn_components = 2\n{extra}\n"
+        ))
+    };
+    assert_eq!(gmm("")["model"]["reg_covar"], "scale");
+    assert_eq!(gmm("reg_covar = 1e-6")["model"]["reg_covar"], 1e-6);
+}

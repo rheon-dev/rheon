@@ -11,6 +11,7 @@ are matched by the first coordinate of the means.
 from __future__ import annotations
 
 import math
+from typing import Literal
 
 import numpy as np
 import polars as pl
@@ -39,11 +40,18 @@ def pair(n: int = N, seed: int = 4) -> np.ndarray:
     return x
 
 
-def ours(x: np.ndarray, kind: str) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+def ours(
+    x: np.ndarray, kind: str, *, reg_covar: float | Literal["scale"] = "scale"
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """The weights, means and covariances (``k x k`` each) the bank ends
     with, one pass and no decay."""
     spec = rp.spec.gmm(
-        "g", features=FEATURES, n_components=2, covariance_type=kind, half_life=float("inf")
+        "g",
+        features=FEATURES,
+        n_components=2,
+        covariance_type=kind,
+        reg_covar=reg_covar,
+        half_life=float("inf"),
     )
     bank = rp.ModelBank([spec])
     bank.fit(pl.DataFrame(x, schema=FEATURES))
@@ -105,9 +113,10 @@ def far_pair(sep: float, n: int = N, seed: int = 9) -> tuple[np.ndarray, np.ndar
 
 
 def shared(x: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """The bank's shared covariance under ``tied``, less ``reg_covar``, and
-    its means, ordered by the first coordinate."""
-    w, m, c = ours(x, "tied")
+    """The bank's shared covariance under ``tied`` at explicit absolute
+    ``reg_covar=1e-6``, less ``reg_covar``, and its means, ordered by the
+    first coordinate."""
+    w, m, c = ours(x, "tied", reg_covar=1e-6)
     order = np.argsort(m[:, 0])
     return c[0] - 1e-6 * np.eye(2), m[order]
 

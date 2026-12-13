@@ -12,6 +12,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::birth::BocpdPriorLevel;
 use super::hazard::NbHazardTable;
 use super::{Bocpd, BocpdCfg, BocpdEmission, Run};
 use crate::clock_span::{DEFAULT_STATE_BYTES, check_max_state_bytes};
@@ -29,11 +30,18 @@ pub struct BocpdCfgExtras {
     pub obs_var: Option<Vec<f64>>,
     /// Per-group byte cap for live runs (default 256 KiB, at most the run's max_total_bytes).
     pub max_state_bytes: Option<u64>,
+    /// How each newborn run chooses its prior mean (`Fixed` vs. `Birth`).
+    /// Skipped when `Fixed` so pre-existing fixtures keep their bytes.
+    #[serde(default, skip_serializing_if = "BocpdPriorLevel::is_fixed")]
+    pub prior_level: BocpdPriorLevel,
 }
 
 impl BocpdCfgExtras {
     pub fn is_empty(&self) -> bool {
-        self.nb_hazard.is_none() && self.obs_var.is_none() && self.max_state_bytes.is_none()
+        self.nb_hazard.is_none()
+            && self.obs_var.is_none()
+            && self.max_state_bytes.is_none()
+            && self.prior_level.is_fixed()
     }
 }
 
@@ -97,6 +105,14 @@ impl BocpdCfg {
             }
         }
 
+        if self.is_birth() && self.prior_mean.is_some() {
+            no.refuse(
+                "bocpd: prior_level=\"birth\" cannot be used with mean_prior: mean_prior fixes \
+                 one prior mean for every run, while prior_level=\"birth\" centers each new run \
+                 on the level at its birth. Leave out mean_prior, or set prior_level=\"fixed\".",
+            );
+        }
+
         no.take(check_max_state_bytes(
             "bocpd",
             ex.and_then(|e| e.max_state_bytes),
@@ -104,7 +120,7 @@ impl BocpdCfg {
         // The live runs are held to the cap as a count, known here: one too
         // small for two runs (the empty one a change arrives on, and one
         // with data) could hold no changepoint.
-        let per = run_words(self.emission, d).saturating_mul(8);
+        let per = run_words(self.emission, self.is_birth(), d).saturating_mul(8);
         let cap = ex
             .and_then(|e| e.max_state_bytes)
             .unwrap_or(DEFAULT_STATE_BYTES);
@@ -206,16 +222,18 @@ impl BocpdCfg {
 
 /// The words one live run holds under `emission` at `d` features:
 /// `KnownVariance` `3 + 2d` (`logjoint`, `len`, `n`, `mean`, `mean_lo`; no
-/// `m2`), `Diag` and `Robust` `3 + 3d`, `Gaussian` `3 + 2d + d²`.
-fn run_words(emission: BocpdEmission, d: usize) -> u64 {
+/// `m2`), `Diag` and `Robust` `3 + 3d`, `Gaussian` `3 + 2d + d²`, plus `d`
+/// for `prior_mean` under `prior_level="birth"`.
+fn run_words(emission: BocpdEmission, birth: bool, d: usize) -> u64 {
     let d = d as u64;
-    match emission {
+    let base = match emission {
         BocpdEmission::KnownVariance => 3u64.saturating_add(2 * d),
         BocpdEmission::Diag | BocpdEmission::Robust => 3u64.saturating_add(3 * d),
         BocpdEmission::Gaussian => 3u64
             .saturating_add(2 * d)
             .saturating_add(d.saturating_mul(d)),
-    }
+    };
+    if birth { base.saturating_add(d) } else { base }
 }
 
 impl Bocpd {
@@ -239,7 +257,7 @@ impl Bocpd {
     /// - `Diag` / `Robust`: `8 * (3 + 3d)` per run.
     /// - `Gaussian`: `8 * (3 + 2d + d^2)` per run.
     pub(super) fn run_bytes(&self, runs: usize) -> u64 {
-        let words = run_words(self.cfg.emission, self.cfg.n_features);
+        let words = run_words(self.cfg.emission, self.cfg.is_birth(), self.cfg.n_features);
         (runs as u64).saturating_mul(words).saturating_mul(8)
     }
 
@@ -417,7 +435,8 @@ impl Bocpd {
         self.mu0_into(mu0);
         self.psi0_into(psi0);
         for run in &self.runs {
-            let Some((lp, mode)) = self.log_predictive_known_var(run, x, mu0, psi0) else {
+            let run_mu0 = self.run_mu0(run, mu0);
+            let Some((lp, mode)) = self.log_predictive_known_var(run, x, run_mu0, psi0) else {
                 nan(out);
                 return None;
             };
@@ -436,15 +455,16 @@ impl Bocpd {
             }
         }
         let run_mean: f64 = pre.iter().zip(&self.runs).map(|(p, run)| p * run.len).sum();
+        let mode_run = &self.runs[mode_at];
+        let mode_mu0 = self.run_mu0(mode_run, mu0);
         anchor.clear();
-        anchor.extend(
-            (0..mu0.len()).map(|i| self.known_var_mean_at(&self.runs[mode_at], mu0, psi0, i)),
-        );
+        anchor.extend((0..d).map(|i| self.known_var_mean_at(mode_run, mode_mu0, psi0, i)));
         mixed.clear();
         mixed.resize(d, 0.0);
         for (i, run) in self.runs.iter().enumerate() {
+            let run_mu0 = self.run_mu0(run, mu0);
             for (f, (o, a)) in mixed.iter_mut().zip(anchor.iter()).enumerate() {
-                *o += pre[i] * (self.known_var_mean_at(run, mu0, psi0, f) - a);
+                *o += pre[i] * (self.known_var_mean_at(run, run_mu0, psi0, f) - a);
             }
         }
         mix.clear();

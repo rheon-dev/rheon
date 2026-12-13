@@ -2317,6 +2317,7 @@ CASES: list[Case] = [
             **CLOSE,
             "features": ["x1", "x2"],
             "covariance_type": "diag",
+            "prior_level": "birth",
             "robust_beta": 0.1,
             "covariance_prior": [1.0],
             "warm_rows": 20,

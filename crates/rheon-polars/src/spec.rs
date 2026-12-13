@@ -75,7 +75,7 @@ pub use anomaly::{
 };
 pub use bandit::{BanditSpec, bandit_cfg, is_epsilon_greedy};
 pub use dependence::{DependenceSpec, dependence_cfg};
-pub use gmm::GmmSpec;
+pub use gmm::{GmmSpec, RegCovar};
 pub use krls::{KrlsSpec, krls_cfg};
 pub(crate) use moments::moment_leg_column;
 pub use moments::{MOMENT_KINDS, MomentKinds, MomentLegs, MomentTerms, ewm_moments_cfg};
@@ -1615,6 +1615,9 @@ pub enum ModelKind {
         /// `κ₀`, mean weight in rows.
         #[serde(default)]
         mean_precision_prior: Option<f64>,
+        /// Prior mean for each newborn run: `"birth"` (default) or `"fixed"`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        prior_level: Option<String>,
         /// `ν₀`; absent, `d + 2` under `"full"` and 3 under `"diag"`.
         #[serde(default)]
         degrees_of_freedom_prior: Option<f64>,

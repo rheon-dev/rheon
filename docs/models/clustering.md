@@ -265,7 +265,7 @@ Covariance matrices estimated from few rows are singular, yet density and Mahala
 | word | in | what it adds | does it fade? |
 |---|---|---|---|
 | `precision_prior` | `ew_cov`, `ew_class`, `hmm` | `ω I`, `ω = precision_prior · s` with `s` falling as rows arrive, to the co-moments (`hmm`'s states forget toward a prior and use it only where a feature has no pooled variance, or under `"tied"` and `learn=False`) | yes |
-| `reg_covar` | `gmm` | `reg_covar · I` to each component's covariance, as scikit-learn's `GaussianMixture(reg_covar=)` | no |
+| `reg_covar` | `gmm` | under `"scale"` (default), `diag(1e-6 · var_f)` from the start buffer for `"full"`, `"diag"`, and `"tied"` (`1e-6 · mean(var_f) · I` for `"spherical"`); under a number, `reg_covar · I` as scikit-learn's `GaussianMixture(reg_covar=)` | no |
 | `reg_param` | `ew_class` | the mix `(1 − reg_param) · C + reg_param · I`, as scikit-learn's `QuadraticDiscriminantAnalysis(reg_param=)` | no |
 | `var_smoothing` | `ew_class` under `"diag"` | `var_smoothing · max_i (total variance)_i` to every class variance, as scikit-learn's `GaussianNB(var_smoothing=)` | no |
 | `shrinkage` | `ew_cov`, `ew_class` | a pull toward a target, `(1 − s) C + s T`, `s` estimated (`"ledoit_wolf"`, `"oas"`) or given, `T = μ I` or `shrinkage_target` | `s` is read afresh on each row |
