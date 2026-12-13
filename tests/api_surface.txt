@@ -776,6 +776,7 @@
     preavg_rows = None
     noise_stride = None
     iv_stride = None
+    iv_floor = None
     common
   realized:
     name
@@ -1957,6 +1958,7 @@
     derived.preavg_rows = 16
     model.bandwidth = null
     model.block_rows = 100
+    model.iv_floor = 0.05
     model.iv_stride = 20
     model.jitter = 2
     model.kernel = "parzen"
@@ -4672,7 +4674,7 @@
     power_variation: closed, max_state_bytes, terms, window_rows, window_size
     quantile: max_rows_between_solves, max_state_bytes, quantile, quantile_eps, quantile_refit_rows, quantile_refit_span, refit_budget, ridge, ridge_factor, solve_every, standardize
     random_cut_forest: max_state_bytes, n_trees, seed, shingle_size, tree_size
-    rcov: bandwidth, block_rows, iv_stride, jitter, kernel, kind, max_bandwidth, noise_stride, preavg_rows, psd, theta
+    rcov: bandwidth, block_rows, iv_floor, iv_stride, jitter, kernel, kind, max_bandwidth, noise_stride, preavg_rows, psd, theta
     realized: closed, lm_alpha, lm_window_rows, max_state_bytes, window_rows, window_size
     rls: coef_prior, constraints, delta
     sarima: enforce_invertibility, enforce_stationarity, max_se, max_state_bytes, order, params, seasonal_order, spacing

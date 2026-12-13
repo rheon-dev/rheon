@@ -42,12 +42,15 @@ def _triples(a: np.ndarray, q: float) -> np.ndarray:
 
 def measures(r, n: float | None = None) -> dict[str, float]:
     """RV, BV, TV, TQ and the adjusted ratio test of the returns ``r``, the
-    papers' count of returns ``n`` the length of ``r`` unless given."""
+    papers' count of returns ``n`` the length of ``r`` unless given. Bipower
+    variation carries Huang and Tauchen's ``n / (n - 1)`` factor (review
+    2026-12-11, VOL-03 / FABLE-B F6); tripower terms carry none."""
     r = np.asarray(r, dtype=float)
     a = np.abs(r)
     n = float(len(r)) if n is None else n
     rv = math.fsum(r * r)
-    bv = mu(1.0) ** -2 * math.fsum(a[1:] * a[:-1])
+    s_bv = math.fsum(a[1:] * a[:-1])
+    bv = (mu(1.0) ** -2 * s_bv) * (len(r) / (len(r) - 1)) if len(r) >= 2 and s_bv != 0.0 else 0.0
     tv = mu(2 / 3) ** -3 * math.fsum(_triples(a, 2 / 3))
     tq = n * mu(4 / 3) ** -3 * math.fsum(_triples(a, 4 / 3))
     z = math.sqrt(n) * (1 - bv / rv) / math.sqrt(THETA * max(1.0, tq / bv**2))
@@ -69,9 +72,10 @@ def weighted(t, r, w, half_life: float) -> dict[str, float]:
     n = nw**2 / math.fsum(lw * lw)
     s_bv = math.fsum(lw[1:] * a[1:] * a[:-1])
     p = math.fsum(lw[1:])
+    bv = (mu(1.0) ** -2 * s_bv) * (nw / p) if p > 0.0 and s_bv != 0.0 else mu(1.0) ** -2 * s_bv
     out = {
         "rv": math.fsum(lw * r * r),
-        "bv": mu(1.0) ** -2 * s_bv,
+        "bv": bv,
         "tv": mu(2 / 3) ** -3 * math.fsum(lw[2:] * _triples(a, 2 / 3)),
         "tq": nw * mu(4 / 3) ** -3 * math.fsum(lw[2:] * _triples(a, 4 / 3)),
     }

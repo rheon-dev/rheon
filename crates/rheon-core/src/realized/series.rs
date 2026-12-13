@@ -464,13 +464,16 @@ impl Series {
     /// The series' outputs into `out`, from its state as it stands, for a
     /// row whose return is `r` (none where the row has none), gated on
     /// `gate_weight >= min_weight` (hard rule 8: the weight reported for the
-    /// target).
+    /// target). `scale_bv` applies the `NW / PW` weight-ratio factor to
+    /// bipower variation (review 2026-12-11, VOL-03 / FABLE-B F6); restored
+    /// pre-schema-74 states pass `false` to continue to the bit.
     pub(super) fn read(
         &self,
         r: Option<f64>,
         min_weight: f64,
         gate_weight: f64,
         beta: f64,
+        scale_bv: bool,
         out: &mut Vec<f64>,
     ) {
         if gate_weight < min_weight {
@@ -478,14 +481,20 @@ impl Series {
             return;
         }
         let n = self.count();
+        let nw = self.weight();
+        let pw = self.sum(PW);
         let rv = self.sum(RV);
         let s_bv = self.sum(BV);
-        let bv = BV_SCALE * s_bv;
+        let bv = if scale_bv && pw > 0.0 && s_bv != 0.0 {
+            (BV_SCALE * s_bv) * (nw / pw)
+        } else {
+            BV_SCALE * s_bv
+        };
         let tv = TV_SCALE * self.sum(TV);
         // TQ is of the period the weights' sum spans: its factor is that
         // weight, so TQ/BV² is 1 at a constant volatility whatever the
         // weights, as the paper's is at unit weights.
-        let tq_raw = self.weight() * (TQ_SCALE * self.sum(TQ));
+        let tq_raw = nw * (TQ_SCALE * self.sum(TQ));
         let z = if rv > 0.0 && bv > 0.0 && bv < f64::INFINITY {
             n.sqrt() * (1.0 - bv / rv) / (BNS_THETA * (tq_raw / (bv * bv)).max(1.0)).sqrt()
         } else {
@@ -494,7 +503,7 @@ impl Series {
         let (sigma2, m) = match &self.lm {
             Some(ring) if ring.weight() > 0.0 => (ring.variance(), ring.count()),
             Some(_) => (f64::NAN, 0.0),
-            None => (s_bv / self.sum(PW), kish(self.sum(PW), self.sum(PW2))),
+            None => (s_bv / pw, kish(pw, self.sum(PW2))),
         };
         let lm = match r {
             Some(r) if sigma2 > 0.0 => r / sigma2.sqrt(),

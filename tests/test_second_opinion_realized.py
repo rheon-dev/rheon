@@ -1,7 +1,9 @@
 """hfvol's realized variance, bipower variation and jump variation as the
-second opinion on ``realized`` (docs/PLAN.md task 499). hfvol applies no
-small-sample factor, as the papers and ``realized`` do not, so the two are
-held to the rounding of the sums: a few units in the last place.
+second opinion on ``realized`` (docs/PLAN.md task 499; updated for review
+2026-12-11 VOL-03 / FABLE-B F6). hfvol applies no small-sample factor, while
+``realized`` applies Huang and Tauchen's weight-ratio factor ``NW / PW``
+(``n / (n - 1)`` on equal weights), so ``realized``'s ``bv`` is held to
+``hfvol.bipower_variation(r) * n / (n - 1)`` to a few units in the last place.
 
 The days: a stochastic-volatility day with five planted jumps and one
 without (so the jump variation ``max(RV - BV, 0)`` is met on both sides of
@@ -49,18 +51,21 @@ def _days() -> list[tuple[str, np.ndarray]]:
 @pytest.mark.parametrize(("name", "r"), _days(), ids=[d[0] for d in _days()])
 def test_rv_bv_and_the_jump_variation_are_hfvols(name, r):
     got = _whole_day(r)
+    factor = len(r) / (len(r) - 1)
     assert _ulps(got["rv_r"], hfvol.realized_variance(r)) <= 4, name
-    assert _ulps(got["bv_r"], hfvol.bipower_variation(r)) <= 8, name
+    assert _ulps(got["bv_r"], hfvol.bipower_variation(r) * factor) <= 8, name
     continuous, jump = hfvol.jump_variation(r)
-    assert _ulps(got["bv_r"], continuous) <= 8, name
-    ours = max(got["rv_r"] - got["bv_r"], 0.0)
+    assert _ulps(got["bv_r"], continuous * factor) <= 8, name
+    bv_raw = got["bv_r"] / factor
+    ours = max(got["rv_r"] - bv_raw, 0.0)
     assert abs(ours - jump) <= 16 * np.spacing(got["rv_r"]), (name, ours, jump)
 
 
 def test_both_sides_of_the_jump_variations_floor_are_met():
     """The floor binds on a day where BV comes out above RV, and not on a
     day with jumps: hfvol's jump variation is 0 on one and positive on the
-    other, as ``realized``'s ``rv - bv`` is negative and positive."""
+    other, as ``realized``'s unscaled ``rv - bv * (n - 1) / n`` is negative
+    and positive."""
     signs = set()
     # Returns of one size and alternating signs: each product is RV's mean
     # square, so BV is π/2 of RV and the floor binds.
@@ -68,7 +73,7 @@ def test_both_sides_of_the_jump_variations_floor_are_met():
     for r in [d for _, d in _days()] + [even * (1 + 0.01 * np.sin(np.arange(390)))]:
         got = _whole_day(r)
         _, jump = hfvol.jump_variation(r)
-        diff = got["rv_r"] - got["bv_r"]
+        diff = got["rv_r"] - got["bv_r"] * (len(r) - 1) / len(r)
         signs.add(diff > 0)
         assert (jump == 0.0) == (diff <= 0), (diff, jump)
     assert signs == {True, False}
@@ -89,21 +94,23 @@ def test_real_days_are_hfvols():
     )
     for name, r in (("BTCUSDT", r_btc), ("ETCUSDT", r_etc)):
         got = _whole_day(r)
+        factor = len(r) / (len(r) - 1)
         assert _ulps(got["rv_r"], hfvol.realized_variance(r)) <= 4, name
-        assert _ulps(got["bv_r"], hfvol.bipower_variation(r)) <= 8, name
+        assert _ulps(got["bv_r"], hfvol.bipower_variation(r) * factor) <= 8, name
         assert math.isfinite(got["bns_r"]), name
 
 
 def test_a_window_of_a_day_is_hfvols_on_its_returns():
     """A window of 390 rows over three days of 390 returns: at each day's
-    end the window holds that day's returns alone, ``W - 1`` products, as
-    hfvol's bipower variation of the day does."""
+    end the window holds that day's returns alone, ``W - 1`` products, scaled
+    by ``W / (W - 1)`` relative to hfvol's unscaled bipower variation."""
     days = [ref.sv_returns(390, s, s == 1) for s in range(3)]
     r = np.concatenate(days)
     df = pl.DataFrame({"r": [*r, None]})
     spec = rp.spec.realized("v", targets=["r"], half_life=float("inf"), window_rows=390)
     out = rp.ModelBank([spec]).fit_predict(df).unnest("v")
+    factor = 390 / 389
     for d, day in enumerate(days):
         row = out.row(390 * (d + 1), named=True)
-        assert _ulps(row["bv_r"], hfvol.bipower_variation(day)) <= 8, d
+        assert _ulps(row["bv_r"], hfvol.bipower_variation(day) * factor) <= 8, d
         assert _ulps(row["rv_r"], hfvol.realized_variance(day)) <= 4, d

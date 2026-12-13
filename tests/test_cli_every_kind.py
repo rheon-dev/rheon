@@ -1055,6 +1055,7 @@ CASES: list[Case] = [
             "max_bandwidth": 20,
             "noise_stride": 2,
             "iv_stride": 10,
+            "iv_floor": 0.1,
             "weight": "w01",
             "min_weight": 2.0,
             "restart_after_step_back": 10.0,

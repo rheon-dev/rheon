@@ -310,7 +310,7 @@ For `n` returns `r_j`, let `a_j = |r_j|` and `μ_p = E|Z|^p` for standard normal
 $$
 \begin{aligned}
 \text{RV} &= \sum r_j^2 \\
-\text{BV} &= \mu_1^{-2} \sum_{j \ge 2} a_j a_{j-1}, & \mu_1^{-2} &= \frac{\pi}{2} \\
+\text{BV} &= \mu_1^{-2}\,\frac{\sum w_j}{\sum_{j \ge 2} w_j} \sum_{j \ge 2} w_j a_j a_{j-1}, & \mu_1^{-2} &= \frac{\pi}{2} \\
 \text{TV} &= \mu_{2/3}^{-3} \sum_{j \ge 3} (a_j a_{j-1} a_{j-2})^{2/3} \\
 \text{TQ} &= n\, \mu_{4/3}^{-3} \sum_{j \ge 3} (a_j a_{j-1} a_{j-2})^{4/3} \\
 \text{bns} &= \frac{\sqrt{n}\,(1 - \text{BV}/\text{RV})}{\sqrt{\vartheta \max(1,\; \text{TQ}/\text{BV}^2)}}, & \vartheta &= \frac{\pi^2}{4} + \pi - 5 \\
@@ -320,7 +320,7 @@ $$
 
 `RV` estimates integrated variance plus squared jumps, whereas `BV` and `TV` isolate integrated variance alone. Under no jumps, `bns` is asymptotically standard normal, turning large and positive when jumps occur. Similarly, `√(2/π) · lm` approaches standard normal once `σ_i` averages enough prior products (following a Student's t with few degrees of freedom early on). Every output except `lm` and `lm_jump` uses strictly prior returns, so each row's return enters only its own jump test statistic and never the baseline volatility it is tested against.
 
-**No small-sample factor.** Following the original papers, `realized` omits finite-sample multipliers such as `n/(n-1)` on `BV` or `n/(n-2)` on `TQ`. See [Tested against](#tested-against) below for exact conversion factors against libraries that include them.
+**Bipower weight-ratio factor.** `BV` sums one product fewer than there are returns, so `realized` multiplies bipower variation by `NW / PW` in both `bv` and `bns`. In an equal-weight window of `W` returns this ratio equals `W / (W - 1)` (Huang and Tauchen 2005), removing the `+1.28 / sqrt(W)` upward finite-sample bias in windows and early rows while approaching `1` after many half-lives. Tripower terms (`TV` and `TQ`) carry no finite-sample multiplier. See [Tested against](#tested-against) below for exact conversion factors against libraries with other conventions.
 
 **Window boundary counts.** A window of `W` returns contains `W - 1` adjacent pairs and `W - 2` adjacent triples, keeping every product inside the window only while all contributing returns remain inside.
 
@@ -351,7 +351,7 @@ Hard windows require `half_life = inf` because they forget by eviction rather th
 
 #### Tested against
 
-All measures and both jump tests are verified against R's `highfrequency` (`rRVar`, `rBPCov`, `rMPVar`, `rTPQuar`, `BNSjumpTest`, `intradayJumpTest`) and `yuima` (`bns.test`), with `RV` and `BV` verified against Python's `hfvol`. Tests span simulated paths (with and without planted jumps) alongside Binance BTCUSDT minute bars and ETCUSDT trades. Adjusting for `highfrequency`'s `N/(N-2)` tripower factor and `yuima`'s `n + 1` price-count convention, every measure matches within a few ulps and every test agrees to floating-point rounding. `intradayJumpTest` matches `√(2/π) · lm` under `dontIncludeLast = TRUE` (excluding the current return from its own spot variance, unlike its default).
+All measures and both jump tests are verified against R's `highfrequency` (`rRVar`, `rBPCov`, `rMPVar`, `rTPQuar`, `BNSjumpTest`, `intradayJumpTest`) and `yuima` (`bns.test`), with `RV` and `BV` verified against Python's `hfvol`. Tests span simulated paths (with and without planted jumps) alongside Binance BTCUSDT minute bars and ETCUSDT trades. Adjusting for `realized`'s `N/(N-1)` bipower weight ratio, `highfrequency`'s `N/(N-2)` tripower factor, and `yuima`'s `n + 1` price-count convention, every measure matches within a few ulps and every test agrees to floating-point rounding. `intradayJumpTest` matches `√(2/π) · lm` under `dontIncludeLast = TRUE` (excluding the current return from its own spot variance, unlike its default).
 
 #### See also
 

@@ -278,6 +278,21 @@ impl StridedRv {
         self.mean(&self.rv, 1.0)
     }
 
+    /// Mean count of completed steps over live offsets; `NaN` when none has
+    /// completed a step. Used by two-scale de-biasing of the sparse IV
+    /// (`E[RV_sparse] = IV + 2 * mean_count * omega^2`).
+    fn mean_count(&self) -> f64 {
+        let mut sum = 0.0;
+        let mut live = 0.0;
+        for &c in &self.counts {
+            if c > 0 {
+                sum += c as f64;
+                live += 1.0;
+            }
+        }
+        if live == 0.0 { f64::NAN } else { sum / live }
+    }
+
     /// Mean over offsets of `RV / (2n)`, per feature: BNHLS's noise-variance
     /// estimate, deliberately biased upward (their §4.1).
     fn noise(&self) -> Vec<f64> {
@@ -342,6 +357,12 @@ impl StridedRv {
     }
 }
 
+/// Default positivity floor on the two-scale de-biased sparse integrated
+/// variance used by `rcov`'s automatic bandwidth (`IV = max(RV_sparse -
+/// 2 * n_sparse * omega2, iv_floor * RV_sparse)`): caps the de-biasing factor
+/// at `1 / 0.05 = 20` (review 2026-12-11, VOL-01).
+pub const DEFAULT_IV_FLOOR: f64 = 0.05;
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RcovCfg {
     pub n_features: usize,
@@ -380,6 +401,12 @@ pub struct RcovCfg {
     /// Subsampling stride for the sparse integrated variance `IV̂` and the
     /// quarticity (default 20). At most `2^20`.
     pub iv_stride: usize,
+    /// Positivity floor fraction in `(0, 1]` on the two-scale de-biased
+    /// sparse integrated variance used by automatic bandwidth (`None` uses
+    /// [`DEFAULT_IV_FLOOR`] = `0.05`; `Some(1.0)` reads raw `iv_sparse`).
+    /// `"kernel"` with automatic bandwidth only; omitted when `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub iv_floor: Option<f64>,
 }
 
 /// The most returns a ring, the pre-averaging window, the jitter or a stride
@@ -609,6 +636,7 @@ impl RcovCfg {
                 self.max_bandwidth.is_some(),
                 RcovKind::Kernel,
             ),
+            ("iv_floor", self.iv_floor.is_some(), RcovKind::Kernel),
         ] {
             if given && self.kind != owner {
                 no.refuse(format!(
@@ -617,6 +645,21 @@ impl RcovCfg {
                     owner.as_str(),
                     self.kind.as_str(),
                     owner.as_str()
+                ));
+            }
+        }
+        if let Some(floor) = self.iv_floor {
+            if self.kind == RcovKind::Kernel && self.bandwidth.is_some() {
+                no.refuse(
+                    "rcov: iv_floor has no effect beside bandwidth, which fixes the bandwidth \
+                     instead of choosing it from the de-biased sparse variance. Leave iv_floor \
+                     out, or leave bandwidth out.",
+                );
+            }
+            if !(floor.is_finite() && floor > 0.0 && floor <= 1.0) {
+                no.refuse(format!(
+                    "rcov: iv_floor must be finite, above 0 and at most 1, but it is {floor}. \
+                     Set iv_floor to a value in (0, 1] such as 0.05, or leave it out for 0.05."
                 ));
             }
         }
@@ -1264,20 +1307,30 @@ impl Rcov {
     }
 
     /// The bandwidth for a block of `n` effective returns: the configured
-    /// one, or BNHLS's `H = ⌈c*·ξ̂^{4/5}·n^{3/5}⌉` averaged over features.
+    /// one, or BNHLS's `H = ⌈c*·ξ̂^{4/5}·n^{3/5}⌉` averaged over features,
+    /// using the two-scale de-biased sparse integrated variance
+    /// `IV = max(RV_sparse − 2·n̄_sparse·ω̂², iv_floor·RV_sparse)`
+    /// (review 2026-12-11, VOL-01).
     fn bandwidth(&self, n: f64) -> usize {
         if let Some(h) = self.cfg.bandwidth {
             return h;
         }
         let omega2 = self.dense.noise();
         let iv = self.sparse.mean_rv();
+        let n_sparse = self.sparse.mean_count();
+        let floor = self.cfg.iv_floor.unwrap_or(DEFAULT_IV_FLOOR);
         let c = parzen_c_star();
         let per: Vec<f64> = omega2
             .iter()
             .zip(&iv)
             .map(|(w, v)| {
                 if *v > 0.0 && w.is_finite() && *w >= 0.0 {
-                    let xi2 = w / v;
+                    let iv_eff = if floor == 1.0 {
+                        *v
+                    } else {
+                        (*v - 2.0 * n_sparse * *w).max(floor * *v)
+                    };
+                    let xi2 = *w / iv_eff;
                     c * xi2.sqrt().powf(0.8) * n.powf(0.6)
                 } else {
                     f64::NAN
@@ -1484,6 +1537,16 @@ impl crate::OnlineModel for Rcov {
         match &s.model {
             crate::ModelState::Rcov(m) => {
                 let mut m = (**m).clone();
+                // Pre-schema-74 auto-bandwidth states had no `iv_floor` and
+                // used raw `iv_sparse` (`iv_floor = 1.0`, review 2026-12-11,
+                // VOL-01): pin so restored states continue to the bit.
+                if s.schema_version <= 73
+                    && m.cfg.kind == RcovKind::Kernel
+                    && m.cfg.bandwidth.is_none()
+                    && m.cfg.iv_floor.is_none()
+                {
+                    m.cfg.iv_floor = Some(1.0);
+                }
                 crate::model::check_cfg("rcov", m.cfg.validate_within(crate::COUNT_GUARD))?;
                 // A state written before the stretch rewrite kept `m + 1`
                 // returns in the tail, its front already emitted. The tail
@@ -1713,6 +1776,7 @@ mod tests {
             preavg_rows: None,
             noise_stride: 1,
             iv_stride: 20,
+            iv_floor: None,
         }
     }
 
@@ -2433,10 +2497,14 @@ mod tests {
             feed(&mut m, &rows);
             let e = m.estimate();
             let (w, v) = (e.omega2.unwrap(), e.iv_sparse.unwrap());
+            let n_sparse = m.sparse.mean_count();
             let per: Vec<f64> = w
                 .iter()
                 .zip(&v)
-                .map(|(w, v)| parzen_c_star() * (w / v).sqrt().powf(0.8) * (e.n as f64).powf(0.6))
+                .map(|(&w, &v)| {
+                    let iv_eff = (v - 2.0 * n_sparse * w).max(DEFAULT_IV_FLOOR * v);
+                    parzen_c_star() * (w / iv_eff).sqrt().powf(0.8) * (e.n as f64).powf(0.6)
+                })
                 .collect();
             let want = (per.iter().sum::<f64>() / k as f64).ceil() as i64;
             let max_bandwidth = m.cfg().ring_for().unwrap() as i64;
@@ -3979,3 +4047,7 @@ mod tests {
         assert_eq!(b, m.cfg().settings_bytes());
     }
 }
+
+#[cfg(test)]
+#[path = "rcov_vol01_tests.rs"]
+mod vol01_tests;

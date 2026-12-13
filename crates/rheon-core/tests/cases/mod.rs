@@ -4038,6 +4038,7 @@ pub fn all() -> Vec<Case> {
                 preavg_rows: None,
                 noise_stride: 1,
                 iv_stride: 20,
+                iv_floor: None,
             })
             .unwrap(),
             K,
@@ -7185,6 +7186,7 @@ pub fn all() -> Vec<Case> {
     .chain(corrchange_clock::cases())
     .chain(smooth_span::cases())
     .chain(shrink_diag::cases())
+    .chain(rcov_auto::cases())
     .collect()
 }
 
@@ -7869,5 +7871,6 @@ fn pca_cfg(method: PcaMethod) -> StreamPcaCfg {
 
 // After `case!`, which the part uses.
 mod corrchange_clock;
+mod rcov_auto;
 mod shrink_diag;
 mod smooth_span;

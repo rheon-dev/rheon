@@ -67,11 +67,17 @@ fn multipower(r: &[f64], m: usize, p: f64) -> f64 {
 }
 
 /// RV, BV, TV, TQ and the adjusted ratio test on the returns `r` (BNS 2004,
-/// 2006): no small-sample factor, `n` the count of returns.
+/// 2006; Huang and Tauchen 2005 `n/(n − 1)` on BV, review 2026-12-11 VOL-03 /
+/// FABLE-B F6): tripower terms carry no factor, `n` the count of returns.
 pub fn measures(r: &[f64]) -> Measures {
     let n = r.len();
     let rv = sum(r.iter().map(|x| x * x));
-    let bv = BV_SCALE * multipower(r, 2, 1.0);
+    let s_bv = multipower(r, 2, 1.0);
+    let bv = if n >= 2 && s_bv != 0.0 {
+        (BV_SCALE * s_bv) * (n as f64 / (n - 1) as f64)
+    } else {
+        BV_SCALE * s_bv
+    };
     let tv = TV_SCALE * multipower(r, 3, 2.0 / 3.0);
     let tq = n as f64 * (TQ_SCALE * multipower(r, 3, 4.0 / 3.0));
     let z = (n as f64).sqrt() * (1.0 - bv / rv) / (BNS_THETA * (tq / (bv * bv)).max(1.0)).sqrt();
@@ -131,7 +137,11 @@ pub fn weighted(rows: &[(f64, f64, f64)], half_life: f64) -> (Measures, f64, f64
     };
     let s_tv = sum((2..rows.len()).map(|j| triple(j, 2.0 / 3.0)));
     let s_tq = sum((2..rows.len()).map(|j| triple(j, 4.0 / 3.0)));
-    let bv = BV_SCALE * s_bv;
+    let bv = if p > 0.0 && s_bv != 0.0 {
+        (BV_SCALE * s_bv) * (nw / p)
+    } else {
+        BV_SCALE * s_bv
+    };
     let tv = TV_SCALE * s_tv;
     let tq = nw * (TQ_SCALE * s_tq);
     let z = n.sqrt() * (1.0 - bv / rv) / (BNS_THETA * (tq / (bv * bv)).max(1.0)).sqrt();

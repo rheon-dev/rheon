@@ -1433,6 +1433,10 @@ pub enum ModelKind {
         /// Subsampling stride for the sparse variance; default 20.
         #[serde(default)]
         iv_stride: Option<usize>,
+        /// Positivity floor in `(0, 1]` on the two-scale de-biased sparse IV
+        /// used by automatic bandwidth; default 0.05.
+        #[serde(default)]
+        iv_floor: Option<f64>,
     },
     /// A Gaussian hidden Markov model, filtered online
     /// (docs/ENHANCEMENTS.md E60). `ew_class` without the labels: the state

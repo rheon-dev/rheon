@@ -1,0 +1,334 @@
+//! Tests for review 2026-12-11 `VOL-01`: two-scale de-biasing of the sparse
+//! integrated variance used by `rcov`'s automatic Parzen kernel bandwidth.
+
+use super::*;
+
+fn lcg(state: &mut u64) -> f64 {
+    *state = state
+        .wrapping_mul(6364136223846793005)
+        .wrapping_add(1442695040888963407);
+    ((*state >> 11) as f64 + 0.5) / (1u64 << 53) as f64
+}
+
+fn normal(state: &mut u64) -> f64 {
+    let (u, v) = (lcg(state), lcg(state));
+    (-2.0 * u.ln()).sqrt() * (std::f64::consts::TAU * v).cos()
+}
+
+/// Independent Parzen realized kernel on raw 1-D returns with `jitter = 2`
+/// and bandwidth `h`, written from BNHLS (2011) directly.
+fn parzen_kernel_oracle(r: &[f64], h: usize) -> f64 {
+    let n = r.len();
+    assert!(n >= 4);
+    let mut y = Vec::with_capacity(n - 2);
+    y.push(0.5 * r[0] + r[1]);
+    y.extend_from_slice(&r[2..n - 2]);
+    y.push(r[n - 2] + 0.5 * r[n - 1]);
+    let m = y.len();
+    let g0: f64 = y.iter().map(|&v| v * v).sum();
+    let mut acc = g0;
+    for lag in 1..=h.min(m.saturating_sub(1)) {
+        let w = parzen(lag as f64 / (h as f64 + 1.0));
+        let g: f64 = y[lag..]
+            .iter()
+            .zip(&y[..m - lag])
+            .map(|(&a, &b)| a * b)
+            .sum();
+        acc += 2.0 * w * g;
+    }
+    acc
+}
+
+/// Simulated efficient price (`IV = 1.0`) plus iid observation noise of
+/// variance `xi2` over `n` returns: BNHLS optimal `H` at true `xi`, automatic
+/// `rcov` bandwidth, kernel estimate, and fixed-`H_true` oracle kernel.
+fn run_noise_cell(n: usize, xi2: f64, paths: usize, seed: u64) -> (f64, f64, f64, f64, f64) {
+    let mut rng = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+    let eff_sd = (1.0 / n as f64).sqrt();
+    let noise_sd = xi2.sqrt();
+    let n_eff = (n - 2) as f64;
+    let h_true = (parzen_c_star() * xi2.powf(0.4) * n_eff.powf(0.6)).ceil();
+
+    let mut sum_h = 0.0;
+    let mut sum_rk = 0.0;
+    let mut sum_oracle = 0.0;
+    let mut max_oracle_gap = 0.0f64;
+
+    for _ in 0..paths {
+        let mut eff_p = 0.0;
+        let mut prev_obs = noise_sd * normal(&mut rng);
+        let mut rets = Vec::with_capacity(n);
+        for _ in 0..n {
+            eff_p += eff_sd * normal(&mut rng);
+            let obs = eff_p + noise_sd * normal(&mut rng);
+            rets.push(obs - prev_obs);
+            prev_obs = obs;
+        }
+        let cfg = RcovCfg {
+            n_features: 1,
+            kind: RcovKind::Kernel,
+            kernel: "parzen".into(),
+            bandwidth: None,
+            jitter: 2,
+            theta: 1.0,
+            psd: false,
+            block_rows: Some(n),
+            max_bandwidth: None,
+            preavg_rows: None,
+            noise_stride: 1,
+            iv_stride: 20,
+            iv_floor: None,
+        };
+        let mut m = Rcov::new(cfg).unwrap();
+        for &r in &rets {
+            m.push(&[r]);
+        }
+        let est = m.estimate();
+        let h_used = est.bandwidth_used.unwrap() as usize;
+        let rk = est.rcov.unwrap()[0];
+        let rk_check = parzen_kernel_oracle(&rets, h_used);
+        let rel_gap = (rk - rk_check).abs() / rk_check.abs().max(1.0);
+        max_oracle_gap = max_oracle_gap.max(rel_gap);
+
+        sum_h += h_used as f64;
+        sum_rk += rk;
+        sum_oracle += parzen_kernel_oracle(&rets, h_true as usize);
+    }
+
+    let p = paths as f64;
+    (
+        h_true,
+        sum_h / p,
+        sum_rk / p,
+        sum_oracle / p,
+        max_oracle_gap,
+    )
+}
+
+#[test]
+fn vol01_auto_bandwidth_tracks_bnhls_rule_and_eliminates_noise_bias() {
+    for &(n, paths) in &[(4_680usize, 40usize), (23_400usize, 20usize)] {
+        for &(xi2, idx) in &[(1e-4, 1u64), (1e-3, 2), (1e-2, 3)] {
+            let (h_true, h_mean, rk_mean, oracle_mean, max_gap) =
+                run_noise_cell(n, xi2, paths, (n as u64) * 10 + idx);
+            assert!(
+                max_gap <= 1e-12,
+                "n={n}, xi2={xi2}: Parzen kernel differs from hand oracle by {max_gap:.3e}"
+            );
+            // Against the oracle Parzen kernel at true H, auto-banded kernel stays within 5%.
+            let vs_oracle = (rk_mean / oracle_mean - 1.0).abs();
+            assert!(
+                vs_oracle <= 0.05,
+                "n={n}, xi2={xi2}: auto RK {rk_mean:.4} vs oracle-H RK {oracle_mean:.4} \
+                 (H_mean={h_mean:.1}, H_true={h_true:.0}, diff={:.2}%)",
+                100.0 * vs_oracle
+            );
+            if xi2 <= 1e-3 {
+                assert!(
+                    (rk_mean - 1.0).abs() <= 0.05,
+                    "n={n}, xi2={xi2}: RK/IV mean {rk_mean:.4} outside 5% of 1.0 (H={h_mean:.1})"
+                );
+            }
+            if xi2 >= 1e-3 {
+                // At xi2 >= 1e-3, H_mean must be within 10% of the BNHLS rule at true xi.
+                let h_rel = (h_mean / h_true - 1.0).abs();
+                assert!(
+                    h_rel <= 0.10,
+                    "n={n}, xi2={xi2}: H_mean={h_mean:.1} vs H_true={h_true:.0} ({:.1}% off)",
+                    100.0 * h_rel
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn vol01_iv_floor_validation_refusals_and_monotonicity() {
+    let base = RcovCfg {
+        n_features: 2,
+        kind: RcovKind::Kernel,
+        kernel: "parzen".into(),
+        bandwidth: None,
+        jitter: 2,
+        theta: 1.0,
+        psd: false,
+        block_rows: Some(23_400),
+        max_bandwidth: None,
+        preavg_rows: None,
+        noise_stride: 1,
+        iv_stride: 20,
+        iv_floor: None,
+    };
+
+    // Out-of-domain values refused naming `iv_floor`.
+    for bad in [
+        0.0,
+        -0.05,
+        1.0001,
+        2.0,
+        f64::NAN,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+    ] {
+        let err = RcovCfg {
+            iv_floor: Some(bad),
+            ..base.clone()
+        }
+        .validate()
+        .unwrap_err();
+        assert!(
+            err.contains("iv_floor"),
+            "bad={bad}: expected refusal naming iv_floor, got: {err}"
+        );
+    }
+
+    // Refused under non-kernel kinds and beside fixed `bandwidth`.
+    for kind in [RcovKind::Plain, RcovKind::Preavg] {
+        let err = RcovCfg {
+            kind,
+            iv_floor: Some(0.05),
+            ..base.clone()
+        }
+        .validate()
+        .unwrap_err();
+        assert!(err.contains("iv_floor") && err.contains("kernel"), "{err}");
+    }
+    let err = RcovCfg {
+        bandwidth: Some(10),
+        iv_floor: Some(0.05),
+        ..base.clone()
+    }
+    .validate()
+    .unwrap_err();
+    assert!(
+        err.contains("iv_floor") && err.contains("bandwidth"),
+        "{err}"
+    );
+
+    // Default `None` is bit-identical to explicit `Some(0.05)`, and both sides
+    // of the default (`0.01 < 0.05 < 0.5 < 1.0`) move `H` monotonically on a
+    // noisy block where the `0.05` floor binds.
+    let n = 23_400usize;
+    let mut rng = 777u64.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+    let eff_sd = (1.0 / n as f64).sqrt();
+    let noise_sd = 0.01f64.sqrt();
+    let mut eff = [0.0, 0.0];
+    let mut prev = [noise_sd * normal(&mut rng), noise_sd * normal(&mut rng)];
+    let mut rows = Vec::with_capacity(n);
+    for _ in 0..n {
+        let mut r = [0.0; 2];
+        for j in 0..2 {
+            eff[j] += eff_sd * normal(&mut rng);
+            let obs = eff[j] + noise_sd * normal(&mut rng);
+            r[j] = obs - prev[j];
+            prev[j] = obs;
+        }
+        rows.push(r);
+    }
+
+    let run = |floor: Option<f64>| {
+        let mut m = Rcov::new(RcovCfg {
+            iv_floor: floor,
+            ..base.clone()
+        })
+        .unwrap();
+        for r in &rows {
+            m.push(r);
+        }
+        m.estimate()
+    };
+
+    let def = run(None);
+    let exp05 = run(Some(DEFAULT_IV_FLOOR));
+    assert_eq!(def.bandwidth_used, exp05.bandwidth_used);
+    assert_eq!(def.rcov, exp05.rcov);
+
+    let h01 = run(Some(0.01)).bandwidth_used.unwrap();
+    let h05 = def.bandwidth_used.unwrap();
+    let h50 = run(Some(0.50)).bandwidth_used.unwrap();
+    let h100 = run(Some(1.0)).bandwidth_used.unwrap();
+    assert!(
+        h01 > h05 && h05 > h50 && h50 > h100,
+        "expected H(0.01) > H(0.05) > H(0.5) > H(1.0), got {h01} > {h05} > {h50} > {h100}"
+    );
+
+    // At `xi2 = 1e-4` (low noise), `0.05` vs `1.0` leaves kernel mean essentially unchanged (< 1%).
+    let (_, _, rk_deb, _, _) = run_noise_cell(4_680, 1e-4, 40, 999);
+    // Run same seed with `iv_floor = Some(1.0)`.
+    let mut rng = 999u64.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+    let eff_sd = (1.0 / 4_680.0f64).sqrt();
+    let noise_sd = 1e-4f64.sqrt();
+    let mut sum_raw = 0.0;
+    for _ in 0..40 {
+        let mut eff_p = 0.0;
+        let mut prev_obs = noise_sd * normal(&mut rng);
+        let mut m = Rcov::new(RcovCfg {
+            n_features: 1,
+            block_rows: Some(4_680),
+            iv_floor: Some(1.0),
+            ..base.clone()
+        })
+        .unwrap();
+        for _ in 0..4_680 {
+            eff_p += eff_sd * normal(&mut rng);
+            let obs = eff_p + noise_sd * normal(&mut rng);
+            m.push(&[obs - prev_obs]);
+            prev_obs = obs;
+        }
+        sum_raw += m.estimate().rcov.unwrap()[0];
+    }
+    let rk_raw = sum_raw / 40.0;
+    assert!(
+        (rk_deb / rk_raw - 1.0).abs() <= 0.01,
+        "xi2=1e-4: deb={rk_deb:.4} vs raw={rk_raw:.4}"
+    );
+}
+
+#[test]
+fn vol01_pre_schema_74_auto_bandwidth_state_pins_raw_sparse_iv() {
+    use crate::OnlineModel;
+
+    let cfg = RcovCfg {
+        n_features: 1,
+        kind: RcovKind::Kernel,
+        kernel: "parzen".into(),
+        bandwidth: None,
+        jitter: 2,
+        theta: 1.0,
+        psd: false,
+        block_rows: Some(4_680),
+        max_bandwidth: None,
+        preavg_rows: None,
+        noise_stride: 1,
+        iv_stride: 20,
+        iv_floor: None,
+    };
+    let mut m = Rcov::new(cfg.clone()).unwrap();
+    let mut rng = 42u64.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+    let eff_sd = (1.0 / 4_680.0f64).sqrt();
+    let noise_sd = 0.01f64.sqrt();
+    let mut eff_p = 0.0;
+    let mut prev_obs = noise_sd * normal(&mut rng);
+    for _ in 0..4_680 {
+        eff_p += eff_sd * normal(&mut rng);
+        let obs = eff_p + noise_sd * normal(&mut rng);
+        m.push(&[obs - prev_obs]);
+        prev_obs = obs;
+    }
+    let est_new = m.estimate();
+    // Simulate a schema-73 saved state (no `iv_floor`, `schema_version = 73`).
+    let mut st = m.state();
+    st.schema_version = 73;
+    let restored = Rcov::restore(&st).unwrap();
+    assert_eq!(restored.cfg().iv_floor, Some(1.0));
+    let est_v73 = restored.estimate();
+    assert!(
+        est_new.bandwidth_used.unwrap() > est_v73.bandwidth_used.unwrap(),
+        "new H {:?} should exceed legacy v73 H {:?}",
+        est_new.bandwidth_used,
+        est_v73.bandwidth_used
+    );
+    // Schema-74 saved state keeps de-biasing.
+    let restored_74 = Rcov::restore(&m.state()).unwrap();
+    assert_eq!(restored_74.estimate(), est_new);
+}

@@ -1958,6 +1958,8 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 assert!(saved != current.bytes(), "{what}: now converts exactly");
             } else if faded::kept(schema, f.name) {
                 faded::tier_a(&case, &named(&m.state()), &current.bytes(), &what);
+            } else if realized_bv::kept(schema, f.name) {
+                realized_bv::tier_a(&case, &named(&m.state()), &current.bytes(), &what);
             } else if renumbered.is_some() {
                 assert_eq!(schema, 65, "{what}: RENUMBERED is for schema 65's windows");
                 renumbered_rule(&case, &named(&m.state()), &current.bytes(), &|_| 0.0, &what);
@@ -2704,6 +2706,8 @@ use kish::{holds_observers, w2_seeded_bound, w2_seeded_rule};
 mod ftrl_aged;
 #[path = "state_fixtures_parts/kalman_discount.rs"]
 mod kalman_discount;
+#[path = "state_fixtures_parts/realized_bv.rs"]
+mod realized_bv;
 #[path = "state_fixtures_parts/shrink_diag.rs"]
 mod shrink_diag;
 #[path = "state_fixtures_parts/smooth_span.rs"]

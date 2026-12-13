@@ -731,29 +731,30 @@ def test_the_subsampled_variances_are_their_definitions(noise_stride, iv_stride)
 def test_the_noise_stride_reaches_the_estimate_through_the_automatic_bandwidth():
     """A coarser dense grid sums the noise over fewer, longer steps, so
     ``omega2`` grows, the bandwidth with it, and the estimate moves; the
-    sparse grid's fields do not. Measured 2026-10-25: ``H`` 10 -> 16."""
+    sparse grid's fields do not. Measured 2026-12-13 under two-scale
+    de-biasing (``iv_floor = 0.05``): ``H`` 11 -> 17 (10 -> 16 under raw
+    ``iv_floor = 1.0``)."""
     df = ticks(n=1200)
     base, _ = block(df, kind="kernel")
     got, _ = block(df, kind="kernel", noise_stride=3)
     assert moved(base, got) == ["rcov", "rcorr", "rcov_bandwidth_used", "rcov_omega2"]
-    assert (base["rcov_bandwidth_used"][0], got["rcov_bandwidth_used"][0]) == (10, 16)
+    assert (base["rcov_bandwidth_used"][0], got["rcov_bandwidth_used"][0]) == (11, 17)
     assert all(
         a > b for a, b in zip(got["rcov_omega2"][0].to_list(), base["rcov_omega2"][0], strict=True)
     )
 
 
 def test_the_iv_stride_reaches_the_estimate_through_the_automatic_bandwidth():
-    """``iv_sparse`` is the denominator of BNHLS's ``xi^2``: a denser
-    sparse grid lets more noise into it, so ``iv_sparse`` grows and the
-    bandwidth falls; a sparser one, the reverse. The dense grid's
-    ``omega2`` does not move. At this noise the default ``H`` is far enough
-    from a ceiling for the stride to move it (measured 2026-10-25: 15 at
-    the default 20, 10 at 1, 16 at 40; at ``noise = 0.002`` stride 5 moved
-    ``iv_sparse`` too little to cross one)."""
+    """``iv_sparse`` feeds the de-biased denominator of BNHLS's ``xi^2``:
+    the dense grid's ``omega2`` does not move, while moving ``iv_stride``
+    far enough shifts the de-biased integrated variance and ``H`` (measured
+    2026-12-13 under default ``iv_floor = 0.05``: 16 at 20, 32 at 1 where
+    ``RV_dense - 2 n omega2`` hits the floor, 17 at 100; under raw
+    ``iv_floor = 1.0``: 15 at 20, 10 at 1, 16 at 40)."""
     df = ticks(n=1200, noise=0.01)
     base, _ = block(df, kind="kernel")
-    assert base["rcov_bandwidth_used"][0] == 15
-    for stride, h in ((1, 10), (40, 16)):
+    assert base["rcov_bandwidth_used"][0] == 16
+    for stride, h in ((1, 32), (100, 17)):
         got, _ = block(df, kind="kernel", iv_stride=stride)
         assert moved(base, got) == [
             "rcov",
@@ -762,6 +763,11 @@ def test_the_iv_stride_reaches_the_estimate_through_the_automatic_bandwidth():
             "rcov_iv_sparse",
             "rcov_iq",
         ], stride
+        assert got["rcov_bandwidth_used"][0] == h, stride
+    raw, _ = block(df, kind="kernel", iv_floor=1.0)
+    assert raw["rcov_bandwidth_used"][0] == 15
+    for stride, h in ((1, 10), (40, 16)):
+        got, _ = block(df, kind="kernel", iv_stride=stride, iv_floor=1.0)
         assert got["rcov_bandwidth_used"][0] == h, stride
     dense, _ = block(df, kind="kernel", iv_stride=1)
     assert all(
@@ -796,12 +802,14 @@ def test_without_an_automatic_bandwidth_a_stride_moves_only_its_own_fields(kw):
 
 
 def test_the_automatic_bandwidth_is_its_formula_over_the_reported_fields():
-    """``H = ceil(mean_i c* (omega2_i / iv_sparse_i)^(2/5) n^(3/5))`` over the
-    columns, with ``n`` the block's ``rcov_n``, recomputed from the fields the
-    closed row reports, over blocks of different noise and the strides that
-    move it. Every block here sits below its ring, so the formula alone sets
-    ``H``; the cases give twelve distinct values (measured 2026-10-25: 10
-    to 30)."""
+    """``H = ceil(mean_i c* (omega2_i / iv_eff_i)^(2/5) n^(3/5))`` over the
+    columns, with ``iv_eff_i = max(iv_sparse_i - 2 n_sparse omega2_i,
+    iv_floor * iv_sparse_i)`` (and raw ``iv_sparse_i`` when ``iv_floor=1``)
+    and ``n`` the block's ``rcov_n``, recomputed from the fields the closed
+    row reports, over blocks of different noise and the strides that move it.
+    Every block here sits below its ring, so the formula alone sets ``H``;
+    the default cases give fourteen distinct values (measured 2026-12-13:
+    11 to 38)."""
     seen = set()
     for noise, seed in ((0.002, 0), (0.01, 1), (0.02, 2)):
         df = ticks(n=1800, noise=noise, seed=seed, blocks=3)
@@ -811,11 +819,16 @@ def test_the_automatic_bandwidth_is_its_formula_over_the_reported_fields():
             {"iv_stride": 1},
             {"noise_stride": 7, "iv_stride": 40},
         ):
+            s = strides.get("iv_stride", 20)
+            counts = [(600 - o) // s for o in range(s) if (600 - o) // s > 0]
+            n_sparse = sum(counts) / len(counts)
             rows, _ = block(df, kind="kernel", **strides)
             ring = math.ceil(C_STAR * 600**0.6)
             for row in rows.iter_rows(named=True):
                 per = [
-                    C_STAR * (w / v) ** 0.4 * row["rcov_n"] ** 0.6
+                    C_STAR
+                    * (w / max(v - 2.0 * n_sparse * w, 0.05 * v)) ** 0.4
+                    * row["rcov_n"] ** 0.6
                     for w, v in zip(row["rcov_omega2"], row["rcov_iv_sparse"], strict=True)
                 ]
                 want = math.ceil(sum(per) / len(per))
@@ -830,23 +843,23 @@ def test_a_short_block_rows_clips_the_automatic_bandwidth_to_its_ring():
     ``ceil(c* block_rows^(3/5))``; a block longer than the hint runs, with
     ``H`` clipped to that ring, and is the same block, to the bit, as the
     ring given outright as ``max_bandwidth`` beside an ample hint. The clip
-    was held only through ``max_bandwidth``. Here the formula's ``H`` is 10
+    was held only through ``max_bandwidth``. Here the formula's ``H`` is 11
     (above), and a hint of 600 rows (ring 81) never reaches it."""
     df = ticks(n=1200)
     free, _ = block(df, kind="kernel")
-    assert free["rcov_bandwidth_used"][0] == 10
-    for hint in (1, 2, 3, 4):
+    assert free["rcov_bandwidth_used"][0] == 11
+    for hint in (1, 2, 3, 4, 5):
         ring = math.ceil(C_STAR * hint**0.6)
-        assert ring < 10, hint
+        assert ring < 11, hint
         got, _ = block(df, kind="kernel", block_rows=hint)
         assert got["rcov_bandwidth_used"][0] == ring, hint
         given, _ = block(df, kind="kernel", max_bandwidth=ring)
         assert got.equals(given), hint
         assert moved(free, got) == ["rcov", "rcorr", "rcov_bandwidth_used"], hint
     # A ring at or past the formula's H moves nothing.
-    for hint in (5, 6, 300, 600):
+    for hint in (6, 300, 600):
         got, _ = block(df, kind="kernel", block_rows=hint)
-        assert math.ceil(C_STAR * hint**0.6) >= 10, hint
+        assert math.ceil(C_STAR * hint**0.6) >= 11, hint
         assert got.equals(free), hint
 
 

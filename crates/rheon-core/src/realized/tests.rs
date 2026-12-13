@@ -106,14 +106,14 @@ fn the_constants_are_the_moments_of_a_normal() {
     assert!((BNS_THETA - (pi * pi / 4.0 + pi - 5.0)).abs() <= 4.0 * f64::EPSILON * 5.0);
 }
 
-/// The definitions on four returns, by hand: `RV = 30`; `BV = (π/2)(2 + 6
-/// + 12)`; `TV` and `TQ` over the two triples; `Z` from them.
+/// The definitions on four returns, by hand: `RV = 30`; `BV = (π/2)(4/3)(2 +
+/// 6 + 12)`; `TV` and `TQ` over the two triples; `Z` from them.
 #[test]
 fn the_definitions_on_four_returns_by_hand() {
     let m = paper::measures(&[1.0, -2.0, 3.0, -4.0]);
     assert_eq!(m.n, 4);
     assert_eq!(m.rv, 30.0);
-    assert_eq!(m.bv, BV_SCALE * 20.0);
+    assert_eq!(m.bv, (BV_SCALE * 20.0) * (4.0 / 3.0));
     let tv = TV_SCALE * (6f64.powf(2.0 / 3.0) + 24f64.powf(2.0 / 3.0));
     assert!(ulps(m.tv, tv) <= 2.0, "{} {tv}", m.tv);
     let tq = 4.0 * TQ_SCALE * (6f64.powf(4.0 / 3.0) + 24f64.powf(4.0 / 3.0));
@@ -934,12 +934,20 @@ fn a_session_edge_drops_the_returns_before_it_and_keeps_the_sums() {
     let first = m.step(&[], &[Some(r[100])], 1.0, 1.0);
     assert!(first.pred[5].is_nan(), "no product behind σ");
     let one = m.predict(&[], 1.0).pred;
-    assert_eq!(one[1].to_bits(), before[1].to_bits(), "no product");
+    // 101 returns and still 99 products: `s_bv` did not change, so `BV`
+    // scales by `101 / 100` (`NW / PW = 101 / 99` vs `100 / 99`).
+    let want_one = before[1] * (101.0 / 100.0);
+    assert!(
+        (one[1] - want_one).abs() <= 4.0 * f64::EPSILON * want_one,
+        "no product: {} {want_one}",
+        one[1]
+    );
     assert_eq!(one[2].to_bits(), before[2].to_bits(), "no triple");
-    // the second: one product, of the two returns of the session
+    // the second: one product, of the two returns of the session (`NW = 102`, `PW = 100`)
     m.step(&[], &[Some(r[101])], 1.0, 1.0);
     let two = m.predict(&[], 1.0).pred;
-    let want = before[1] + BV_SCALE * (r[100].abs() * r[101].abs());
+    let raw_before = before[1] * (99.0 / 100.0);
+    let want = (raw_before + BV_SCALE * (r[100].abs() * r[101].abs())) * (102.0 / 100.0);
     assert!(
         (two[1] - want).abs() <= 4.0 * f64::EPSILON * want,
         "{} {want}",

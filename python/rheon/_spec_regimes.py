@@ -624,6 +624,7 @@ def rcov(
     preavg_rows: int | None = None,
     noise_stride: int | None = None,
     iv_stride: int | None = None,
+    iv_floor: float | None = None,
     **common: Unpack[CommonKwargs],
 ) -> dict[str, Any]:
     """A block's realized covariance of the features, robust to microstructure noise.
@@ -692,14 +693,27 @@ def rcov(
         under ``psd = False``, and no longer than ``block_rows``. Beside
         ``preavg_rows``, which fixes the window, ``theta`` has no effect, so it
         is refused there.
-    ``noise_stride``, ``iv_stride``
+    ``noise_stride``, ``iv_stride``, ``iv_floor``
         The strides of two subsampled grids, defaults 1 (every return) and
-        20, each at least 1. The dense one gives the noise variance ``rcov_omega2``,
-        deliberately biased upward as Barndorff-Nielsen, Hansen, Lunde and
-        Shephard accept, and the sparse one the integrated variance
-        ``rcov_iv_sparse``, each averaged over the stride's offsets. Both
-        are reported under every kind, and an automatic bandwidth reads
-        them.
+        20, each at least 1. The dense one gives the noise variance
+        ``rcov_omega2``, deliberately biased upward as Barndorff-Nielsen,
+        Hansen, Lunde and Shephard accept, and the sparse one the integrated
+        variance ``rcov_iv_sparse``, each averaged over the stride's offsets.
+        Both are reported under every kind, and an automatic bandwidth reads
+        them through the two-scale de-biased variance
+        ``max(rcov_iv_sparse - 2 * n_sparse * rcov_omega2, iv_floor *
+        rcov_iv_sparse)``, where ``n_sparse`` is the mean completed step count
+        per live offset of the sparse grid. ``iv_floor`` (default 0.05, in
+        ``(0, 1]``) bounds how small that de-biased variance can fall relative
+        to ``rcov_iv_sparse``, capping the de-biasing factor at
+        ``1 / iv_floor``: a smaller floor allows stronger noise subtraction on
+        long, noisy blocks at the risk of noisier variance estimates and wider
+        bandwidth swings when ``2 * n_sparse * rcov_omega2`` nears
+        ``rcov_iv_sparse``, while a larger floor keeps the bandwidth more
+        conservative (``iv_floor = 1.0`` disables de-biasing and reads raw
+        ``rcov_iv_sparse``). ``iv_floor`` applies only under ``"kernel"`` with
+        automatic bandwidth, and is refused under other kinds or beside an
+        explicit ``bandwidth``.
 
     .. rubric:: Output
 
@@ -751,10 +765,12 @@ def rcov(
       ``"parzen"``;
     - an automatic bandwidth without ``block_rows``, and ``"preavg"`` with
       neither ``block_rows`` nor ``preavg_rows``;
-    - a ``block_rows``, ``jitter`` or stride of 0, and a ``theta`` that is
-      not finite or not above 0;
-    - a ``max_bandwidth`` below a fixed ``bandwidth``, and a
-      ``preavg_rows`` below 2, or below 3 under ``psd = False``;
+    - a ``block_rows``, ``jitter`` or stride of 0, a ``theta`` that is not
+      finite or not above 0, and an ``iv_floor`` that is not finite, not above
+      0 or above 1;
+    - a ``max_bandwidth`` below a fixed ``bandwidth``, an ``iv_floor`` beside
+      a fixed ``bandwidth``, and a ``preavg_rows`` below 2, or below 3 under
+      ``psd = False``;
     - a ``bandwidth``, ``max_bandwidth`` or ``preavg_rows`` above
       ``block_rows``, and a ``theta`` whose window is longer than
       ``block_rows``;
@@ -762,9 +778,9 @@ def rcov(
       this model sizes a ring where no ``max_state_bytes`` is written (8
       bytes a return under one), and lagged products past 256 MiB or the
       written cap where that is more;
-    - ``bandwidth``, ``max_bandwidth`` or ``jitter`` under a kind other
-      than ``"kernel"``, and ``theta`` or ``preavg_rows`` under one other
-      than ``"preavg"``;
+    - ``bandwidth``, ``max_bandwidth``, ``jitter`` or ``iv_floor`` under a
+      kind other than ``"kernel"``, and ``theta`` or ``preavg_rows`` under one
+      other than ``"preavg"``;
     - a switch that reads residuals, such as ``emit_sigma``, and
       ``emit_feature_health``.
 
@@ -878,8 +894,11 @@ def rcov(
     **Bandwidth.** Left out, ``bandwidth`` is Barndorff-Nielsen, Hansen,
     Lunde and Shephard's
     ``H = ceil(c* xi^(4/5) n^(3/5))`` with ``c* = 3.5134``, computed per
-    feature with ``xi^2 = omega2 / iv_sparse`` and averaged over the
-    features, and 1 where no feature has one.
+    feature with ``xi^2 = omega2 / iv_eff`` where
+    ``iv_eff = max(iv_sparse - 2 * n_sparse * omega2, iv_floor * iv_sparse)``
+    removes the sparse grid's iid noise bias using the mean completed step
+    count ``n_sparse`` per live offset (default ``iv_floor = 0.05``), averaged
+    over the features, and 1 where no feature has one.
 
     **Pre-averaging.** ``theta`` sets the window and nothing else: the bias
     term and its rescaling read theta from the window actually run,
@@ -920,6 +939,7 @@ def rcov(
         "preavg_rows": preavg_rows,
         "noise_stride": noise_stride,
         "iv_stride": iv_stride,
+        "iv_floor": iv_floor,
     }
     targets = _mirror_target(name, "rcov", features, common, "its covariance is of")
     out = _common(name, model, targets=targets, features=features, **common)
