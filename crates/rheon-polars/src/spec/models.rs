@@ -394,10 +394,10 @@ impl Spec {
                 // intensity in [0, 1], a symmetric PSD target of `k` by `k`
                 // under a fixed one), each refused by the spec's name.
                 for e in crate::spec::shrinkage_refusals(
-                    &self.name,
+                    self,
                     "ew_cov",
                     shrinkage.as_ref(),
-                    shrinkage_target.as_deref(),
+                    shrinkage_target.as_ref(),
                     self.k(),
                     window.is_some(),
                 ) {
@@ -910,10 +910,10 @@ impl Spec {
                 shrinkage_target,
             } => {
                 for e in crate::spec::shrinkage_refusals(
-                    &self.name,
+                    self,
                     "ew_class",
                     shrinkage.as_ref(),
-                    shrinkage_target.as_deref(),
+                    shrinkage_target.as_ref(),
                     self.k(),
                     window.is_some(),
                 ) {

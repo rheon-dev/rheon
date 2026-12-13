@@ -2031,8 +2031,8 @@ fn output_index_base(spec: &Spec) -> Vec<FieldMeta> {
     // dependence: per (measure, feature, target), the nonlinear dependence
     // measure read before the row, then `weight_sum`; no `coef`.
     // Internally `Step::pred` is target-outer: `(t * n_measures + m_idx) * k + j`.
-    if let crate::ModelKind::Dependence(d) = &spec.model {
-        let measures = d.measures_for_fields();
+    if let crate::ModelKind::Dependence(_) = &spec.model {
+        let measures = spec.dependence_measures_for_fields();
         let nm = measures.len();
         let k = spec.features.len();
         let stride = spec.targets.len() * nm * k;

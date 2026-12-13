@@ -2669,6 +2669,8 @@ mod kish;
 use kish::{holds_observers, w2_seeded_bound, w2_seeded_rule};
 #[path = "state_fixtures_parts/ftrl_aged.rs"]
 mod ftrl_aged;
+#[path = "state_fixtures_parts/shrink_diag.rs"]
+mod shrink_diag;
 #[path = "state_fixtures_parts/smooth_span.rs"]
 mod smooth_span;
 

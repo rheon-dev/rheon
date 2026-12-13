@@ -219,9 +219,13 @@ pub struct Pinned {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub power: Option<Num>,
     /// `ew_cov`'s and `ew_class`'s shrinkage target where none is given:
-    /// `"identity"`, `mu I`.
+    /// `"diagonal"` (`diag(S)`); 2.1.0 read `"identity"` (`μ I`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shrinkage_target: Option<String>,
+    /// `dependence`'s default measures where none are given: `["mi_mm"]`;
+    /// 2.1.0 read `["mi"]`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub measures: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gamma: Option<Num>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -256,7 +260,7 @@ pub struct Pinned {
 }
 
 /// Every key of [`Pinned`], as it is written.
-pub const PINNED_KEYS: [&str; 32] = [
+pub const PINNED_KEYS: [&str; 33] = [
     "min_settled_frac",
     "max_error_inflation",
     "drift_kind",
@@ -279,6 +283,7 @@ pub const PINNED_KEYS: [&str; 32] = [
     "learning_rate",
     "power",
     "shrinkage_target",
+    "measures",
     "gamma",
     "reg_covar",
     "alpha",
@@ -378,7 +383,13 @@ macro_rules! plain_keys {
             d_learning_rate
         );
         $m!(power, ex_power, put_power, d_power);
-        $m!(shrinkage_target, ex_none, put_none, d_shrinkage_target);
+        $m!(
+            shrinkage_target,
+            ex_shrinkage_target,
+            put_shrinkage_target,
+            d_shrinkage_target
+        );
+        $m!(measures, ex_measures, put_measures, d_measures);
         $m!(gamma, ex_gamma, put_gamma, d_gamma);
         $m!(reg_covar, ex_reg_covar, put_reg_covar, d_reg_covar);
         $m!(alpha, ex_alpha, put_alpha, d_alpha);
@@ -623,6 +634,9 @@ impl Spec {
             };
         }
         plain_keys!(take);
+        if s.has_matrix_shrinkage_target() {
+            p.shrinkage_target = None;
+        }
         let mut o = file.drift_options.clone().unwrap_or_default();
         if let Some(from) = &p.drift_options {
             merge_options(&mut o, from);
@@ -1227,22 +1241,6 @@ impl Spec {
         }))
     }
 
-    fn d_shrinkage_target(&self, _: Era) -> Option<String> {
-        match &self.model {
-            ModelKind::EwCov {
-                shrinkage: Some(_),
-                shrinkage_target: None,
-                ..
-            }
-            | ModelKind::EwClass {
-                shrinkage: Some(_),
-                shrinkage_target: None,
-                ..
-            } => Some("identity".into()),
-            _ => None,
-        }
-    }
-
     /// `1 / k` for a kernel other than the linear one, which takes none.
     fn d_gamma(&self, _: Era) -> Option<Num> {
         match &self.model {
@@ -1491,7 +1489,7 @@ mod tests {
     use super::*;
 
     /// Specs that between them reach every key.
-    const SPECS: [&str; 15] = [
+    const SPECS: [&str; 16] = [
         r#"{"name": "a", "model": {"type": "ewridge"}, "targets": ["y"], "features": ["x0", "x1"], "half_life": 40.0, "emit_drift": true, "emit_autocorr": true, "conformal": 0.9, "emit_conformal_p": true, "emit_specification": true, "emit_arch_lm": true, "emit_white": true, "emit_calibration": true, "emit_breaks": true, "horizon_rows": 3, "emit_robust_se": true}"#,
         r#"{"name": "b", "model": {"type": "rls"}, "targets": ["y"], "features": ["x0"], "clock": "t", "gap_cap": 5.0, "half_life": 40.0, "emit_drift": true, "drift_threshold": 9.0, "drift_kind": "cusum", "emit_conformal_p": true}"#,
         r#"{"name": "c", "model": {"type": "rls"}, "targets": ["y"], "features": ["x0"], "emit_drift": true, "drift_kind": "adwin", "drift_options": {"delta": 0.01}}"#,
@@ -1507,6 +1505,7 @@ mod tests {
         r#"{"name": "m", "model": {"type": "ew_cov", "stats": ["cov", "shrinkage"], "shrinkage": "ledoit_wolf"}, "features": ["x0", "x1"], "half_life": 50.0}"#,
         r#"{"name": "n", "model": {"type": "sgd"}, "targets": ["y"], "features": ["x0", "x1"], "half_life": 40.0}"#,
         r#"{"name": "o", "model": {"type": "sgd", "schedule": "inv_scaling"}, "targets": ["y"], "features": ["x0", "x1"], "half_life": 40.0}"#,
+        r#"{"name": "p", "model": {"type": "dependence"}, "targets": ["y"], "features": ["x0"], "half_life": 50.0}"#,
     ];
 
     /// The values a state saved before schema 74 is given at its load are
@@ -1563,18 +1562,22 @@ mod tests {
     /// - `hac_kernel`: from Bartlett's window to the truncated one under a declared horizon (review 1211, HSP-04);
     /// - `l2` and `standardize`: `ftrl` defaults `0.0` and `true` (review 1211, GLM-01);
     /// - `learning_rate`, `power`, `schedule`: `sgd` decay-matched default under finite decay (review 1211, GLM-03);
+    /// - `measures`: `dependence` default from `["mi"]` to `["mi_mm"]` (review 1211, COV-02);
     /// - `ridge`: from absolute `1e-6` to variance-relative `{"relative": 1e-6}` on unstandardized mean-scale `ewridge`, `huber`, and `quantile` (review 1211, EWR-02/GLM-02);
-    /// - `selection_half_life`: from `"own"` to the grid's geometric-mean half-life (review 1211, STR-01).
-    const MOVED: [&str; 10] = [
+    /// - `selection_half_life`: from `"own"` to the grid's geometric-mean half-life (review 1211, STR-01);
+    /// - `shrinkage_target`: `ew_cov` and `ew_class` default from `"identity"` to `"diagonal"` (review 1211, COV-01).
+    const MOVED: [&str; 12] = [
         "average_eta",
         "error_inflation_form",
         "hac_kernel",
         "l2",
         "learning_rate",
+        "measures",
         "power",
         "ridge",
         "schedule",
         "selection_half_life",
+        "shrinkage_target",
         "standardize",
     ];
 
@@ -1594,6 +1597,7 @@ l: {"max_error_inflation":"inf","min_settled_frac":0.0,"split_test":"hoeffding"}
 m: {"max_error_inflation":"inf","min_settled_frac":0.0,"shrinkage_target":"identity"}
 n: {"learning_rate":0.01,"max_error_inflation":"inf","min_settled_frac":0.0,"schedule":"constant"}
 o: {"learning_rate":0.01,"max_error_inflation":"inf","min_settled_frac":0.0,"power":0.5}
+p: {"max_error_inflation":"inf","measures":["mi"],"min_settled_frac":0.0}
 "#;
 
     #[test]
@@ -1621,6 +1625,7 @@ o: {"learning_rate":0.01,"max_error_inflation":"inf","min_settled_frac":0.0,"pow
             learning_rate: Some(Num(1.0)),
             power: Some(Num(1.0)),
             shrinkage_target: Some(String::new()),
+            measures: Some(Vec::new()),
             gamma: Some(Num(1.0)),
             reg_covar: Some(Num(1.0)),
             alpha: Some(Num(1.0)),

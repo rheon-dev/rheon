@@ -34,6 +34,34 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Changed
 
+- **`ew_cov` and `ew_class` shrink toward the feature-variance diagonal
+  `diag(S)` by default (`shrinkage_target="diagonal"`), and `dependence`
+  defaults to Miller-Madow bias-corrected mutual information (`measures=["mi_mm"]`)**
+  (review 2026-12-11, COV-01 and COV-02; the user, 2026-12-12). Under
+  `shrinkage="oas"` or `"ledoit_wolf"` (or a fixed intensity with no custom
+  matrix), `shrinkage_target` now accepts `"diagonal"` (the new default) or
+  `"identity"` in addition to a custom PSD matrix for fixed shrinkage.
+  Shrinking toward `mu * I` (`"identity"`) collapsed correlations when features
+  had different units (e.g. a 100× scale spread drove `corr` from 0.506 to
+  0.033 at `n = 200`); `"diagonal"` computes the shrinkage intensity on the
+  correlation matrix `R` — calling OAS directly on `R` and tracking exact
+  per-feature standardized fourth moments `DiagFourth` for Ledoit-Wolf — and
+  shrinks `(1 - s) S + s diag(S)`, making correlations invariant to per-feature
+  rescaling and scaling covariances by `D Sigma D`. Pass
+  `shrinkage_target="identity"` on new banks when features share units and
+  eigenvalue shrinkage toward `mu * I` is wanted. In `dependence`, omitting
+  `measures` now computes `["mi_mm"]` instead of `["mi"]`, removing the
+  `(occupied - 1) / (2 n_e)` positive plug-in bias on independent streams;
+  negative `mi_mm` readings are left unclamped so averages remain unbiased.
+  *State*: schema 74 adds `Shrinkage::{LedoitWolfDiag, OasDiag, FixedDiag}`
+  and optional `ShrinkState::diag_fourth`, and pins `shrinkage_target`
+  (`"identity"` for schema ≤ 73, `"diagonal"` for schema 74) and `dependence`
+  `measures` (`["mi"]` for schema ≤ 73, `"mi_mm"` for schema 74) in
+  `spec/pinned.rs`. Every saved schema-73 and earlier state loads and continues
+  to the bit with zero rule 5 exception (`v73` and older fixtures untouched;
+  schema-74 diagonal core fixtures and `bank_pinned` updated). Moves:
+  `ew_cov.*`, `ew_class.*`, `dependence.mi_*`, `dependence.mi_mm_*`.
+
 - **`kalman` under `smooth_span` writes per-target `smoothed_coef_<t>` and
   `smoothed_se_coef_<t>` lists without cross-target null padding** (review
   2026-12-11, SSP-07; the user, 2026-12-12). Rather than interleaving targets

@@ -308,6 +308,33 @@ fn cases() -> Vec<Case> {
             ),
             key: "mean_precision_prior",
         },
+        Case {
+            base: r#"{"name": "cov", "model": {"type": "ew_cov", "stats": ["cov", "shrinkage"], "shrinkage": "ledoit_wolf"}, "features": ["x0", "x1"], "half_life": 40.0}"#,
+            spelled: (
+                r#""ledoit_wolf"}"#,
+                r#""ledoit_wolf", "shrinkage_target": "diagonal"}"#,
+            ),
+            other: (
+                r#""ledoit_wolf"}"#,
+                r#""ledoit_wolf", "shrinkage_target": "identity"}"#,
+            ),
+            key: "shrinkage_target",
+        },
+        Case {
+            base: r#"{"name": "cls", "model": {"type": "ew_class", "classes": ["a", "b"], "precision_prior": 1e-6, "shrinkage": "oas"}, "targets": ["arm"], "features": ["x0", "x1"], "half_life": 40.0}"#,
+            spelled: (r#""oas"}"#, r#""oas", "shrinkage_target": "diagonal"}"#),
+            other: (r#""oas"}"#, r#""oas", "shrinkage_target": "identity"}"#),
+            key: "shrinkage_target",
+        },
+        Case {
+            base: r#"{"name": "dep", "model": {"type": "dependence"}, "targets": ["y"], "features": ["x0", "x1"], "half_life": 40.0}"#,
+            spelled: (
+                r#""dependence"}"#,
+                r#""dependence", "measures": ["mi_mm"]}"#,
+            ),
+            other: (r#""dependence"}"#, r#""dependence", "measures": ["mi"]}"#),
+            key: "measures",
+        },
     ]
 }
 
@@ -578,5 +605,130 @@ fn schema_73_sgd_and_ftrl_keep_released_defaults_on_load() {
     assert!(
         !same(&fresh_ftrl, &fwent_210),
         "fresh ftrl should use l2=0.0/standardize=true, not 2.1.0 defaults"
+    );
+}
+
+/// Strip `model_keys` from `specs[0].model` in a schema-73 copy of `bytes`.
+fn as_schema_73_without_model_keys(bytes: &[u8], model_keys: &[&str]) -> Vec<u8> {
+    let mut v = rmpv::decode::read_value(&mut &as_schema_73(bytes)[..]).unwrap();
+    let rmpv::Value::Map(m) = &mut v else {
+        panic!()
+    };
+    for (k, val) in m.iter_mut() {
+        if k.as_str() == Some("specs") {
+            let rmpv::Value::Array(all) = val else {
+                panic!()
+            };
+            let rmpv::Value::Map(sm) = &mut all[0] else {
+                panic!()
+            };
+            for (sk, sv) in sm.iter_mut() {
+                if sk.as_str() == Some("model") {
+                    let rmpv::Value::Map(mm) = sv else { panic!() };
+                    mm.retain(|(mk, _)| !mk.as_str().is_some_and(|s| model_keys.contains(&s)));
+                }
+            }
+        }
+    }
+    let mut out = Vec::new();
+    rmpv::encode::write_value(&mut out, &v).unwrap();
+    crate::reseal(&out)
+}
+
+/// Review 2026-12-11 (COV-01, COV-02): schema-73 `ew_cov`, `ew_class`, and
+/// `dependence` files saved with unset `shrinkage_target` / `measures` take
+/// 2.1.0's defaults (`"identity"` and `["mi"]`) on load and continue to the
+/// bit (including groups first seen after the load), while fresh banks take
+/// the new defaults (`"diagonal"` and `["mi_mm"]`).
+#[test]
+fn schema_73_shrinkage_target_and_dependence_measures_keep_released_defaults_on_load() {
+    // 1. ew_cov with ledoit_wolf shrinkage and unset shrinkage_target.
+    let cov_unset = spec(
+        r#"{"name": "cov", "model": {"type": "ew_cov", "stats": ["cov", "corr", "shrinkage"], "shrinkage": "ledoit_wolf"}, "features": ["x0", "x1"], "half_life": 40.0, "group": "g"}"#,
+    );
+    let cov_210 = spec(
+        r#"{"name": "cov", "model": {"type": "ew_cov", "stats": ["cov", "corr", "shrinkage"], "shrinkage": "ledoit_wolf", "shrinkage_target": "identity"}, "features": ["x0", "x1"], "half_life": 40.0, "group": "g"}"#,
+    );
+    let cov_diag = spec(
+        r#"{"name": "cov", "model": {"type": "ew_cov", "stats": ["cov", "corr", "shrinkage"], "shrinkage": "ledoit_wolf", "shrinkage_target": "diagonal"}, "features": ["x0", "x1"], "half_life": 40.0, "group": "g"}"#,
+    );
+    let (cbytes_210, cwent_210) = saved(std::slice::from_ref(&cov_210));
+    let old_cov = as_schema_73_without_model_keys(&cbytes_210, &["shrinkage_target"]);
+    let mut loaded_cov =
+        Bank::load_bytes(&old_cov, Some(std::slice::from_ref(&cov_unset))).unwrap();
+    let resumed_cov = fit(&mut loaded_cov, &rows(SAVED_AT, MORE));
+    assert!(
+        same(&resumed_cov, &cwent_210),
+        "schema-73 ew_cov moved off 2.1.0 identity target"
+    );
+    assert!(Bank::load_bytes(&old_cov, Some(&[cov_210])).is_ok());
+    let err = Bank::load_bytes(&old_cov, Some(&[cov_diag]))
+        .err()
+        .expect("explicit diagonal on schema-73 identity file must be refused");
+    assert!(err.contains("shrinkage_target"), "{err}");
+    let (_, fresh_cov) = saved(&[cov_unset]);
+    assert!(
+        !same(&fresh_cov, &cwent_210),
+        "fresh ew_cov should use diagonal target, not 2.1.0 identity"
+    );
+
+    // 2. ew_class with oas shrinkage and unset shrinkage_target.
+    let cls_unset = spec(
+        r#"{"name": "cls", "model": {"type": "ew_class", "classes": ["a", "b"], "precision_prior": 1e-6, "shrinkage": "oas"}, "targets": ["arm"], "features": ["x0", "x1"], "half_life": 40.0, "group": "g"}"#,
+    );
+    let cls_210 = spec(
+        r#"{"name": "cls", "model": {"type": "ew_class", "classes": ["a", "b"], "precision_prior": 1e-6, "shrinkage": "oas", "shrinkage_target": "identity"}, "targets": ["arm"], "features": ["x0", "x1"], "half_life": 40.0, "group": "g"}"#,
+    );
+    let cls_diag = spec(
+        r#"{"name": "cls", "model": {"type": "ew_class", "classes": ["a", "b"], "precision_prior": 1e-6, "shrinkage": "oas", "shrinkage_target": "diagonal"}, "targets": ["arm"], "features": ["x0", "x1"], "half_life": 40.0, "group": "g"}"#,
+    );
+    let (clbytes_210, clwent_210) = saved(std::slice::from_ref(&cls_210));
+    let old_cls = as_schema_73_without_model_keys(&clbytes_210, &["shrinkage_target"]);
+    let mut loaded_cls =
+        Bank::load_bytes(&old_cls, Some(std::slice::from_ref(&cls_unset))).unwrap();
+    let resumed_cls = fit(&mut loaded_cls, &rows(SAVED_AT, MORE));
+    assert!(
+        same(&resumed_cls, &clwent_210),
+        "schema-73 ew_class moved off 2.1.0 identity target"
+    );
+    assert!(Bank::load_bytes(&old_cls, Some(&[cls_210])).is_ok());
+    let err = Bank::load_bytes(&old_cls, Some(&[cls_diag]))
+        .err()
+        .expect("explicit diagonal on schema-73 ew_class file must be refused");
+    assert!(err.contains("shrinkage_target"), "{err}");
+    let (_, fresh_cls) = saved(&[cls_unset]);
+    assert!(
+        !same(&fresh_cls, &clwent_210),
+        "fresh ew_class should use diagonal target, not 2.1.0 identity"
+    );
+
+    // 3. dependence with unset measures.
+    let dep_unset = spec(
+        r#"{"name": "dep", "model": {"type": "dependence"}, "targets": ["y"], "features": ["x0", "x1"], "half_life": 40.0, "group": "g"}"#,
+    );
+    let dep_210 = spec(
+        r#"{"name": "dep", "model": {"type": "dependence", "measures": ["mi"]}, "targets": ["y"], "features": ["x0", "x1"], "half_life": 40.0, "group": "g"}"#,
+    );
+    let dep_new = spec(
+        r#"{"name": "dep", "model": {"type": "dependence", "measures": ["mi_mm"]}, "targets": ["y"], "features": ["x0", "x1"], "half_life": 40.0, "group": "g"}"#,
+    );
+    let (dbytes_210, dwent_210) = saved(std::slice::from_ref(&dep_210));
+    let old_dep = as_schema_73_without_model_keys(&dbytes_210, &["measures"]);
+    let mut loaded_dep =
+        Bank::load_bytes(&old_dep, Some(std::slice::from_ref(&dep_unset))).unwrap();
+    let resumed_dep = fit(&mut loaded_dep, &rows(SAVED_AT, MORE));
+    assert!(
+        same(&resumed_dep, &dwent_210),
+        "schema-73 dependence moved off 2.1.0 [\"mi\"] default"
+    );
+    assert!(Bank::load_bytes(&old_dep, Some(&[dep_210])).is_ok());
+    let err = Bank::load_bytes(&old_dep, Some(&[dep_new]))
+        .err()
+        .expect("explicit [\"mi_mm\"] on schema-73 [\"mi\"] file must be refused");
+    assert!(err.contains("measures"), "{err}");
+    let (_, fresh_dep) = saved(&[dep_unset]);
+    assert!(
+        !same(&fresh_dep, &dwent_210),
+        "fresh dependence should use [\"mi_mm\"], not 2.1.0 [\"mi\"]"
     );
 }

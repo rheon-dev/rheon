@@ -37,7 +37,10 @@ pub use metrics::*;
 mod names;
 mod readiness;
 pub(crate) use readiness::{ewridge_bounds, ewridge_equalities, slope_constraint};
+mod shrink;
 mod smooth;
+pub use shrink::{ShrinkSpec, ShrinkTargetSpec};
+pub(crate) use shrink::{shrinkage_of, shrinkage_refusals};
 
 pub use names::*;
 mod values;
@@ -707,11 +710,12 @@ pub enum ModelKind {
         /// Skipped when absent, so a spec without it writes its old bytes.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         shrinkage: Option<ShrinkSpec>,
-        /// The target of a fixed intensity, a symmetric positive
-        /// semidefinite `k × k` matrix in the features' units, row by row;
-        /// absent for `μ I`. Skipped when absent.
+        /// The shrinkage target: `"diagonal"` (default, `diag(S)`),
+        /// `"identity"` (`μ I`), or a symmetric positive semidefinite `k × k`
+        /// matrix in the features' units (fixed intensity only). Skipped when
+        /// absent.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        shrinkage_target: Option<Vec<Vec<f64>>>,
+        shrinkage_target: Option<ShrinkTargetSpec>,
     },
     /// Stochastic gradient descent with pluggable losses (ENHANCEMENTS E16).
     /// O(k) per row, no solves, and the only model here that takes count
@@ -1140,9 +1144,10 @@ pub enum ModelKind {
         /// `"diag"`. Skipped when absent.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         shrinkage: Option<ShrinkSpec>,
-        /// The target of a fixed intensity, as `ew_cov`'s. Skipped when absent.
+        /// The shrinkage target, as `ew_cov`'s (`"diagonal"`, `"identity"`, or
+        /// a `k × k` PSD matrix for fixed intensity). Skipped when absent.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        shrinkage_target: Option<Vec<Vec<f64>>>,
+        shrinkage_target: Option<ShrinkTargetSpec>,
     },
     /// Sequential test of a sign by betting (docs/ENHANCEMENTS.md E42;
     /// PLAN §11a, task 30): per target, two e-processes, one for "positive"
@@ -2469,124 +2474,6 @@ pub struct SpectralSpec {
     /// Past this many MiB the group's snapshots thin or refuse.
     #[serde(default)]
     pub window_budget: Option<WindowBudgetSpec>,
-}
-
-/// `ew_cov`'s and `ew_class`'s `shrinkage`: an estimator's name, or a
-/// fixed intensity.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(untagged)]
-pub enum ShrinkSpec {
-    Intensity(f64),
-    Name(String),
-}
-
-/// The model's [`rheon_core::Shrinkage`] from a spec's `shrinkage` and
-/// `shrinkage_target` (a full `k × k` matrix, row by row, held symmetric
-/// here; the model checks its range and that it is positive
-/// semidefinite), or a refusal naming the parameter.
-pub(crate) fn shrinkage_of(
-    name: &str,
-    shrinkage: Option<&ShrinkSpec>,
-    target: Option<&[Vec<f64>]>,
-    k: usize,
-) -> Result<Option<rheon_core::Shrinkage>, String> {
-    let Some(sh) = shrinkage else {
-        return match target {
-            Some(_) => Err(format!(
-                "spec {name:?}: shrinkage_target needs a fixed shrinkage, but shrinkage is not \
-                 set. Set shrinkage to the target's share, such as 0.1, or leave out \
-                 shrinkage_target."
-            )),
-            None => Ok(None),
-        };
-    };
-    let named = |s: rheon_core::Shrinkage| match target {
-        Some(_) => Err(format!(
-            "spec {name:?}: shrinkage_target needs a fixed shrinkage, but shrinkage is {:?}: its \
-             intensity is derived for the identity scaled to the mean variance alone. Set \
-             shrinkage to a number, or leave out shrinkage_target.",
-            s.name()
-        )),
-        None => Ok(Some(s)),
-    };
-    match sh {
-        ShrinkSpec::Name(n) if n == "ledoit_wolf" => named(rheon_core::Shrinkage::LedoitWolf),
-        ShrinkSpec::Name(n) if n == "oas" => named(rheon_core::Shrinkage::Oas),
-        ShrinkSpec::Name(n) => Err(format!(
-            "spec {name:?}: shrinkage must be a number, \"ledoit_wolf\" or \"oas\", but it \
-             is {n:?}. Use one of those."
-        )),
-        ShrinkSpec::Intensity(s) => {
-            let target = match target {
-                None => None,
-                Some(rows) => {
-                    let square = rows.len() == k && rows.iter().all(|r| r.len() == k);
-                    if !square {
-                        return Err(format!(
-                            "spec {name:?}: shrinkage_target must be a {k} by {k} matrix, one \
-                             row a feature, but it has {} rows of {:?} numbers. Give one row for each feature, \
-                             each with one number for each feature.",
-                            rows.len(),
-                            rows.iter().map(Vec::len).collect::<Vec<_>>()
-                        ));
-                    }
-                    let mut packed = Vec::with_capacity(k * (k + 1) / 2);
-                    for (i, row) in rows.iter().enumerate() {
-                        for (j, &v) in row.iter().enumerate().take(i + 1) {
-                            if v != rows[j][i] {
-                                return Err(format!(
-                                    "spec {name:?}: shrinkage_target must be symmetric, but its \
-                                     entry ({i}, {j}) is {v} and ({j}, {i}) is {}. Give a covariance \
-                                     matrix as the target.",
-                                    rows[j][i]
-                                ));
-                            }
-                            packed.push(v);
-                        }
-                    }
-                    Some(packed)
-                }
-            };
-            Ok(Some(rheon_core::Shrinkage::Fixed {
-                intensity: *s,
-                target,
-            }))
-        }
-    }
-}
-
-/// The refusals of a spec's `shrinkage` and `shrinkage_target` for a
-/// model of `k` features (`model` names it in the core's messages): the
-/// parameters' own rules, the model's range and PSD check, and Ledoit and
-/// Wolf's intensity under a window. Each begins with the spec's name.
-pub(crate) fn shrinkage_refusals(
-    name: &str,
-    model: &str,
-    shrinkage: Option<&ShrinkSpec>,
-    target: Option<&[Vec<f64>]>,
-    k: usize,
-    windowed: bool,
-) -> Vec<String> {
-    let mut out = Vec::new();
-    match shrinkage_of(name, shrinkage, target, k) {
-        Ok(Some(sh)) => {
-            if let Err(e) = sh.validate(model, k) {
-                let e = e.trim_start_matches(model).trim_start_matches(": ");
-                out.push(format!("spec {name:?}: {e}"));
-            }
-            if windowed && sh.needs_fourth() {
-                out.push(format!(
-                    "spec {name:?}: window_size and shrinkage \"ledoit_wolf\" cannot both be set \
-                     yet: the window does not cut the rows' fourth moments the intensity reads. \
-                     Use shrinkage \"oas\" or a fixed intensity under a window, or leave out \
-                     window_size."
-                ));
-            }
-        }
-        Ok(None) => {}
-        Err(e) => out.push(e),
-    }
-    out
 }
 
 /// `ar`'s lags: the order `p`, for `1..=p`, or the lags themselves.

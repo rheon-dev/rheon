@@ -1111,14 +1111,17 @@ impl EwClass {
         } else {
             st.kish()
         };
-        let s = crate::shrink::intensity(sh, packed, k, n, st.fourth().map(crate::Fourth::scaled));
-        let target = match sh {
-            crate::Shrinkage::Fixed { target, .. } => target.as_deref(),
-            _ => None,
-        };
+        let s = crate::shrink::intensity(
+            sh,
+            packed,
+            k,
+            n,
+            st.fourth().map(crate::Fourth::scaled),
+            st.diag_fourth().map(|d| (d.m(), d.scales())),
+        );
         out.clear();
         out.resize(packed.len(), 0.0);
-        crate::shrink::shrink_into(packed, k, s, target, out);
+        crate::shrink::shrink_into(packed, k, s, sh.target_kind(), out);
         true
     }
 
@@ -1126,8 +1129,9 @@ impl EwClass {
     /// `Σ_c π_c C_c` beside the ridges on its diagonal) shrunk once at the
     /// pooled intensity, the ridges kept: the intensity from the pooled
     /// matrix, the pooled Kish size `(Σ W_c)² / Σ W_c²/n_c` and, for Ledoit
-    /// and Wolf's, the pooled fourth moment `Σ π_c F_c` (each class's about
-    /// its own mean, as the pooled residuals are).
+    /// and Wolf's, the pooled fourth moment `Σ π_c F_c` (or `Σ π_c M_c` under
+    /// the diagonal target, each class's about its own mean, as the pooled
+    /// residuals are).
     fn shrink_pooled(
         &self,
         m: &mut [f64],
@@ -1141,16 +1145,62 @@ impl EwClass {
             return;
         };
         let k = self.cfg.n_features;
+        let packed_len = k * (k + 1) / 2;
         pooled.clear();
-        pooled.resize(k * (k + 1) / 2, 0.0);
-        // The classes' fourth moments at the largest of their powers of two
-        // (`crate::shrink::Fourth`), each taken to it exactly.
+        pooled.resize(packed_len, 0.0);
+        // The classes' identity fourth moments at the largest of their powers
+        // of two (`crate::shrink::Fourth`), each taken to it exactly.
         let at = seen
             .iter()
             .filter_map(|&c| self.shrink.as_ref()?.get(c)?.fourth())
             .map(|f| f.scaled().1)
             .max()
             .unwrap_or(0);
+        let need_diag_m = sh.needs_diag_fourth();
+        let any_diag_scaled = need_diag_m
+            && seen.iter().any(|&c| {
+                self.shrink
+                    .as_ref()
+                    .and_then(|v| v.get(c))
+                    .and_then(crate::shrink::ShrinkState::diag_fourth)
+                    .is_some_and(|d| !d.scales().is_empty())
+            });
+        let mut diag_at: Vec<i32> = Vec::new();
+        if any_diag_scaled {
+            diag_at.resize(k, i32::MIN);
+            for &c in seen {
+                if let Some(df) = self
+                    .shrink
+                    .as_ref()
+                    .and_then(|v| v.get(c))
+                    .and_then(crate::shrink::ShrinkState::diag_fourth)
+                {
+                    for (i, slot) in diag_at.iter_mut().enumerate() {
+                        if df.m()[crate::ewcov::row_at(i) + i] > 0.0 {
+                            *slot = (*slot).max(df.scale_of(i));
+                        }
+                    }
+                }
+            }
+            for slot in &mut diag_at {
+                if *slot == i32::MIN {
+                    *slot = 0;
+                }
+            }
+        }
+        let mut m_pool_stack = [0.0_f64; 256];
+        let mut m_pool_heap = Vec::new();
+        let m_pool: &mut [f64] = if need_diag_m {
+            if packed_len <= 256 {
+                &mut m_pool_stack[..packed_len]
+            } else {
+                m_pool_heap.resize(packed_len, 0.0);
+                &mut m_pool_heap
+            }
+        } else {
+            &mut []
+        };
+        let mut has_diag_m = need_diag_m;
         let (mut w_sum, mut q_sum, mut fourth) = (0.0, 0.0, Some(0.0));
         for &c in seen {
             let pi = weights[c] / total;
@@ -1178,15 +1228,40 @@ impl EwClass {
                 }
                 _ => None,
             };
+            if need_diag_m {
+                if let Some(df) = st.and_then(crate::shrink::ShrinkState::diag_fourth) {
+                    if !any_diag_scaled {
+                        for (dst, &src) in m_pool.iter_mut().zip(df.m()) {
+                            *dst += pi * src;
+                        }
+                    } else {
+                        for i in 0..k {
+                            let row_off = crate::ewcov::row_at(i);
+                            let di = i64::from(df.scale_of(i)) - i64::from(diag_at[i]);
+                            for j in 0..=i {
+                                let dj = i64::from(df.scale_of(j)) - i64::from(diag_at[j]);
+                                m_pool[row_off + j] +=
+                                    pi * crate::sqsum::ldexp(df.m()[row_off + j], 2 * (di + dj));
+                            }
+                        }
+                    }
+                } else {
+                    has_diag_m = false;
+                }
+            }
         }
         let n = (q_sum > 0.0).then(|| w_sum * w_sum / q_sum);
-        let s = crate::shrink::intensity(sh, pooled, k, n, fourth.map(|f| (f, at)));
-        let target = match sh {
-            crate::Shrinkage::Fixed { target, .. } => target.as_deref(),
-            _ => None,
+        let diag_arg = has_diag_m.then_some((&*m_pool, diag_at.as_slice()));
+        let s = crate::shrink::intensity(sh, pooled, k, n, fourth.map(|f| (f, at)), diag_arg);
+        let mut out_stack = [0.0_f64; 256];
+        let mut out_heap = Vec::new();
+        let out: &mut [f64] = if packed_len <= 256 {
+            &mut out_stack[..packed_len]
+        } else {
+            out_heap.resize(packed_len, 0.0);
+            &mut out_heap
         };
-        let mut out = vec![0.0; pooled.len()];
-        crate::shrink::shrink_into(pooled, k, s, target, &mut out);
+        crate::shrink::shrink_into(pooled, k, s, sh.target_kind(), out);
         for i in 0..k {
             let at = crate::ewcov::row_at(i);
             for j in 0..=i {
@@ -1740,13 +1815,13 @@ impl OnlineModel for EwClass {
                 // its own mixing factors (`crate::shrink::Fourth`).
                 let st = self.shrink.as_mut().and_then(|v| v.get_mut(c));
                 if let Some(st) = st {
-                    if let Some(fourth) = st.fourth.as_mut()
+                    if st.tracks_fourth()
                         && let Some((a, b)) = cov.mixing(lam, weight)
                     {
                         let ScoreWork { dev, cu, .. } = &mut self.work;
                         dev.clear();
                         dev.extend(x.iter().enumerate().map(|(i, &xi)| cov.deviation(i, xi)));
-                        fourth.learn(cov.comoments().packed(), dev, a, b, cu);
+                        st.learn(cov.comoments().packed(), dev, a, b, cu);
                     }
                     cov.update(x, lam, weight);
                     st.kish = cov.n_kish();

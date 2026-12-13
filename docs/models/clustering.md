@@ -268,7 +268,7 @@ Covariance matrices estimated from few rows are singular, yet density and Mahala
 | `reg_covar` | `gmm` | `reg_covar · I` to each component's covariance, as scikit-learn's `GaussianMixture(reg_covar=)` | no |
 | `reg_param` | `ew_class` | the mix `(1 − reg_param) · C + reg_param · I`, as scikit-learn's `QuadraticDiscriminantAnalysis(reg_param=)` | no |
 | `var_smoothing` | `ew_class` under `"diag"` | `var_smoothing · max_i (total variance)_i` to every class variance, as scikit-learn's `GaussianNB(var_smoothing=)` | no |
-| `shrinkage` | `ew_cov`, `ew_class` | a pull toward a target, `(1 − s) C + s T`, `s` estimated (`"ledoit_wolf"`, `"oas"`) or given, `T = μ I` or `shrinkage_target` | `s` is read afresh on each row |
+| `shrinkage` | `ew_cov`, `ew_class` | a pull toward a target, `(1 − s) C + s T`, `s` estimated (`"ledoit_wolf"`, `"oas"`) or given, `T = diag(C)` (default `shrinkage_target="diagonal"`), `μ I` (`"identity"`), or a custom PSD matrix | `s` is read afresh on each row |
 
 `precision_prior` is a fading diagonal ridge (in squared feature units) that enables prediction from row `1` and washes out as data accumulate. The remaining parameters apply persistent regularization or dynamic shrinkage. Models supporting multiple regularizers refuse conflicting combinations on the same matrix (such as `reg_param` alongside `var_smoothing` or `shrinkage`).
 

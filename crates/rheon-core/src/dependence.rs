@@ -210,7 +210,7 @@ impl Default for DependenceCfg {
         Self {
             n_features: 1,
             n_targets: 1,
-            measures: vec![DependenceMeasure::Mi],
+            measures: vec![DependenceMeasure::MiMm],
             decay: Decay::Halflife(f64::INFINITY),
             min_weight: 0.0,
             bins: DEFAULT_BINS,

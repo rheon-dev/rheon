@@ -132,6 +132,7 @@ class TestShrinkageIsScikitLearns:
             min_weight=0,
             bias=True,
             shrinkage=0.3 if kind == "fixed" else kind,
+            shrinkage_target="identity",
         )
         out = _shrunk_out(spec, x)
         for i in [3, 4, 6, 10, 25, 60, n - 1]:
@@ -159,6 +160,7 @@ class TestShrinkageIsScikitLearns:
             half_life=float("inf"),
             min_weight=0,
             shrinkage="oas",
+            shrinkage_target="identity",
         )
         out = _shrunk_out(spec, x)
         for i in [5, 30, n - 1]:
@@ -181,6 +183,7 @@ class TestShrinkageIsScikitLearns:
             bias=True,
             window_size=window,
             shrinkage=0.3 if kind == "fixed" else kind,
+            shrinkage_target="identity",
         )
         out = _shrunk_out(spec, x)
         for i in [10, 39, 40, 41, 75, n - 1]:
@@ -209,6 +212,7 @@ class TestShrinkageIsScikitLearns:
             bias=True,
             weight="w",
             shrinkage=kind,
+            shrinkage_target="identity",
         )
         out = _shrunk_out(spec, x, w)
         for i in [20, 100, n - 1]:
@@ -280,6 +284,7 @@ class TestClassShrinkageIsScikitLearns:
             half_life=float("inf"),
             min_weight=0,
             shrinkage=0.3 if kind == "fixed" else kind,
+            shrinkage_target="identity",
         )
         cols = {f"x{i}": x[:, i] for i in range(self.P)}
         cols["c"] = [str(v) for v in y]
@@ -391,10 +396,373 @@ def test_ledoit_wolf_reads_rows_whose_fourth_powers_pass_the_doubles():
     x[11] = [-1e80, 0.5e80]
     spec = rp.spec.ew_cov(
         "m", features=["x0", "x1"], stats=["shrinkage"], half_life=float("inf"), min_weight=0,
-        shrinkage="ledoit_wolf",
+        shrinkage="ledoit_wolf", shrinkage_target="identity",
     )  # fmt: skip
     got = _shrunk_out(spec, x)["shrinkage"].to_numpy()
     for i in [12, 13, 50, 120, 199]:
         want = _exact_lw(x[:i], [Fraction(1)] * i)
         assert 0.0 < want < 1.0, (i, want)
         assert abs(got[i] - want) < 1e-12, (i, got[i], want)
+
+
+class TestDiagonalShrinkage:
+    """COV-01: ``shrinkage_target="diagonal"`` (default) shrinks toward
+    ``diag(S)`` with intensity computed on the correlation matrix ``R``,
+    making ``corr`` invariant to per-feature rescaling and matching
+    scikit-learn's estimators on standardized columns scaled back."""
+
+    P = 5
+
+    @pytest.mark.parametrize("kind", ["ledoit_wolf", "oas", "fixed"])
+    def test_per_feature_rescaling_leaves_corr_invariant_and_scales_cov(self, kind):
+        p, n = self.P, 120
+        x = _shrunk_rows(n, p, 41)
+        scales = np.array([1.0, 100.0, 1e-4, 25.0, 0.02])
+        xs = x * scales[None, :]
+        sh = 0.25 if kind == "fixed" else kind
+        spec = rp.spec.ew_cov(
+            "m",
+            features=[f"x{i}" for i in range(p)],
+            stats=["var", "cov", "corr", "shrinkage"],
+            half_life=40.0,
+            min_weight=0,
+            bias=True,
+            shrinkage=sh,
+        )
+        base = _shrunk_out(spec, x)
+        scaled = _shrunk_out(spec, xs)
+        d_outer = np.outer(scales, scales)
+        for i in [5, 20, 60, n - 1]:
+            assert abs(scaled["shrinkage"][i] - base["shrinkage"][i]) < 1e-12, (
+                kind,
+                i,
+                scaled["shrinkage"][i],
+                base["shrinkage"][i],
+            )
+            for a in range(p):
+                for b in range(a + 1, p):
+                    c0 = base[f"corr_x{a}_x{b}"][i]
+                    c1 = scaled[f"corr_x{a}_x{b}"][i]
+                    assert abs(c1 - c0) < 1e-12, (kind, i, a, b, c0, c1)
+            m0 = _shrunk_matrix(base, i, p)
+            m1 = _shrunk_matrix(scaled, i, p)
+            want = m0 * d_outer
+            np.testing.assert_allclose(m1, want, rtol=1e-12, atol=1e-12 * np.abs(want).max())
+
+    @pytest.mark.parametrize("kind", ["ledoit_wolf", "oas", "fixed"])
+    @pytest.mark.parametrize("explicit", [False, True])
+    def test_unit_weights_match_sklearn_on_standardized_columns_scaled_back(self, kind, explicit):
+        from sklearn.covariance import LedoitWolf
+
+        p, n = self.P, 120
+        x = _shrunk_rows(n, p, 42)
+        x[:, 1] *= 100.0
+        x[:, 2] *= 1e-4
+        kw: dict[str, Any] = {}
+        if explicit:
+            kw["shrinkage_target"] = "diagonal"
+        spec = rp.spec.ew_cov(
+            "m",
+            features=[f"x{i}" for i in range(p)],
+            stats=["var", "cov", "corr", "shrinkage"],
+            half_life=float("inf"),
+            min_weight=0,
+            bias=True,
+            shrinkage=0.3 if kind == "fixed" else kind,
+            **kw,
+        )
+        out = _shrunk_out(spec, x)
+        for i in [3, 4, 6, 10, 25, 60, n - 1]:
+            xc = x[:i] - x[:i].mean(axis=0)
+            s_emp = (xc.T @ xc) / i
+            sd = np.sqrt(np.diag(s_emp))
+            z = xc / sd
+            if kind == "ledoit_wolf":
+                est = LedoitWolf(assume_centered=True).fit(z)
+                want_s = est.shrinkage_
+                want_cov = est.covariance_ * np.outer(sd, sd)
+            elif kind == "oas":
+                est = PaperOAS(assume_centered=True).fit(z)
+                want_s = est.shrinkage_
+                want_cov = est.covariance_ * np.outer(sd, sd)
+            else:
+                want_s = 0.3
+                want_cov = (1.0 - want_s) * s_emp + want_s * np.diag(np.diag(s_emp))
+            got = _shrunk_matrix(out, i, p)
+            assert abs(out["shrinkage"][i] - want_s) < 1e-12, (kind, i, out["shrinkage"][i], want_s)
+            np.testing.assert_allclose(
+                got, want_cov, rtol=1e-11, atol=1e-12 * np.abs(want_cov).max()
+            )
+
+    @pytest.mark.parametrize("kind", ["ledoit_wolf", "oas"])
+    def test_decay_and_weights_match_two_pass_standardized_definition(self, kind):
+        p, n, half_life = self.P, 200, 30.0
+        x = _shrunk_rows(n, p, 43)
+        x[:, 1] *= 100.0
+        w = np.random.default_rng(44).uniform(0.2, 2.0, n)
+        spec = rp.spec.ew_cov(
+            "m",
+            features=[f"x{i}" for i in range(p)],
+            stats=["var", "cov", "shrinkage"],
+            half_life=half_life,
+            min_weight=0,
+            bias=True,
+            weight="w",
+            shrinkage=kind,
+        )
+        out = _shrunk_out(spec, x, w)
+        for i in [20, 80, n - 1]:
+            raw = w[:i] * 0.5 ** (((i - 1) - np.arange(i)) / half_life)
+            omega = raw / raw.sum()
+            kish = raw.sum() ** 2 / (raw**2).sum()
+            m = omega @ x[:i]
+            zc = x[:i] - m
+            s_emp = (omega[:, None, None] * zc[:, :, None] * zc[:, None, :]).sum(0)
+            sd = np.sqrt(np.diag(s_emp))
+            z_std = zc / sd
+            r_emp = s_emp / np.outer(sd, sd)
+            want_s = (
+                _paper_lw(z_std, omega, kish) if kind == "ledoit_wolf" else _paper_oas(r_emp, kish)
+            )
+            assert abs(out["shrinkage"][i] - want_s) < 1e-12, (kind, i, out["shrinkage"][i], want_s)
+            want = (1.0 - want_s) * s_emp + want_s * np.diag(np.diag(s_emp))
+            got = _shrunk_matrix(out, i, p)
+            np.testing.assert_allclose(got, want, rtol=1e-11, atol=1e-12 * np.abs(want).max())
+
+    @pytest.mark.parametrize("kind", ["oas", "fixed"])
+    def test_window_diagonal_matches_standardized_window_rows(self, kind):
+        p, n, window = self.P, 120, 40.0
+        x = _shrunk_rows(n, p, 45)
+        x[:, 1] *= 100.0
+        spec = rp.spec.ew_cov(
+            "m",
+            features=[f"x{i}" for i in range(p)],
+            stats=["var", "cov", "shrinkage"],
+            half_life=float("inf"),
+            min_weight=0,
+            bias=True,
+            window_size=window,
+            shrinkage=0.3 if kind == "fixed" else kind,
+        )
+        out = _shrunk_out(spec, x)
+        for i in [10, 39, 40, 41, 75, n - 1]:
+            rows = x[:i][i - np.arange(i) < window]
+            xc = rows - rows.mean(axis=0)
+            s_emp = (xc.T @ xc) / len(rows)
+            sd = np.sqrt(np.diag(s_emp))
+            if kind == "oas":
+                est = PaperOAS(assume_centered=True).fit(xc / sd)
+                want_s = est.shrinkage_
+                want = est.covariance_ * np.outer(sd, sd)
+            else:
+                want_s = 0.3
+                want = (1.0 - want_s) * s_emp + want_s * np.diag(np.diag(s_emp))
+            assert abs(out["shrinkage"][i] - want_s) < 1e-12
+            np.testing.assert_allclose(
+                _shrunk_matrix(out, i, p), want, rtol=1e-11, atol=1e-12 * np.abs(want).max()
+            )
+
+    def test_extreme_per_feature_scales_diagonal_ledoit_wolf(self):
+        rng = np.random.default_rng(46)
+        n = 120
+        z = rng.normal(0.0, 1.0, (n, 3))
+        x = np.column_stack([z[:, 0], 0.7 * z[:, 0] + 0.7 * z[:, 1], 0.4 * z[:, 1] + 0.9 * z[:, 2]])
+        xs = np.column_stack([x[:, 0] * 1e80, x[:, 1] * 1e-80, x[:, 2]])
+        spec = rp.spec.ew_cov(
+            "m",
+            features=["x0", "x1", "x2"],
+            stats=["corr", "shrinkage"],
+            half_life=float("inf"),
+            min_weight=0,
+            bias=True,
+            shrinkage="ledoit_wolf",
+        )
+        base = _shrunk_out(spec, x)
+        scaled = _shrunk_out(spec, xs)
+        for i in [5, 25, 80, n - 1]:
+            assert np.isfinite(scaled["shrinkage"][i])
+            assert abs(scaled["shrinkage"][i] - base["shrinkage"][i]) < 1e-12
+            for pair in ("x0_x1", "x0_x2", "x1_x2"):
+                assert abs(scaled[f"corr_{pair}"][i] - base[f"corr_{pair}"][i]) < 1e-12
+
+    @pytest.mark.parametrize("kind", ["ledoit_wolf", "oas", "fixed"])
+    def test_zero_variance_features_produce_no_nan_or_inf(self, kind):
+        rng = np.random.default_rng(47)
+        n = 80
+        a = rng.normal(0.0, 1.0, n)
+        x = np.column_stack([a, 0.7 * a + 0.7 * rng.normal(0.0, 1.0, n), np.full(n, 5.0)])
+        sh = 0.25 if kind == "fixed" else kind
+        spec = rp.spec.ew_cov(
+            "m",
+            features=["x0", "x1", "x2"],
+            stats=["var", "cov", "corr", "shrinkage"],
+            half_life=float("inf"),
+            min_weight=0,
+            bias=True,
+            shrinkage=sh,
+        )
+        out = _shrunk_out(spec, x)
+        # Same result on the two active features as without the constant column.
+        spec2 = rp.spec.ew_cov(
+            "m",
+            features=["x0", "x1"],
+            stats=["var", "cov", "corr", "shrinkage"],
+            half_life=float("inf"),
+            min_weight=0,
+            bias=True,
+            shrinkage=sh,
+        )
+        out2 = _shrunk_out(spec2, x[:, :2])
+        for i in [5, 30, n - 1]:
+            assert np.isfinite(out["shrinkage"][i])
+            assert abs(out["shrinkage"][i] - out2["shrinkage"][i]) < 1e-12
+            assert abs(out["corr_x0_x1"][i] - out2["corr_x0_x1"][i]) < 1e-12
+            assert out["var_x2"][i] == 0.0
+            assert out["cov_x0_x2"][i] == 0.0
+            assert out["cov_x1_x2"][i] == 0.0
+        # All-constant columns: finite shrinkage, zero variances/covariances.
+        x_const = np.tile([1.0, 2.0, 3.0], (20, 1))
+        out_c = _shrunk_out(spec, x_const)
+        assert np.isfinite(out_c["shrinkage"][15])
+        assert out_c["var_x0"][15] == 0.0
+
+    @pytest.mark.parametrize("shape", ["full", "tied"])
+    @pytest.mark.parametrize("kind", ["ledoit_wolf", "oas", "fixed"])
+    def test_ew_class_diagonal_oracle_and_rescaling_invariance(self, shape, kind):
+        from scipy.stats import multivariate_normal
+        from sklearn.covariance import LedoitWolf
+        from sklearn.discriminant_analysis import LinearDiscriminantAnalysis
+
+        p, nc, n = 4, 3, 240
+        rng = np.random.default_rng(48)
+        y = np.arange(n) % nc
+        z = rng.normal(0.0, 1.0, (n, p))
+        x = z + 0.5 * np.roll(z, 1, axis=1) + y[:, None] * 0.8
+        scales = np.array([1.0, 100.0, 0.01, 5.0])
+        xs = x * scales[None, :]
+
+        def run(arr: np.ndarray, target: str | None = None) -> Any:
+            kw: dict[str, Any] = {}
+            if target is not None:
+                kw["shrinkage_target"] = target
+            spec = rp.spec.ew_class(
+                "m",
+                features=[f"x{i}" for i in range(p)],
+                label="c",
+                classes=[str(c) for c in range(nc)],
+                covariance_type=shape,
+                precision_prior=1e-12,
+                half_life=float("inf"),
+                min_weight=0,
+                shrinkage=0.3 if kind == "fixed" else kind,
+                **kw,
+            )
+            cols = {f"x{i}": arr[:, i] for i in range(p)}
+            cols["c"] = [str(v) for v in y]
+            return rp.ModelBank([spec]).fit_predict(pl.DataFrame(cols))["m"].struct.unnest()
+
+        out_base = run(x)
+        out_scaled = run(xs)
+        for i in [30, 90, n - 1]:
+            p_base = [out_base[f"p_{c}"][i] for c in range(nc)]
+            p_scaled = [out_scaled[f"p_{c}"][i] for c in range(nc)]
+            np.testing.assert_allclose(p_scaled, p_base, rtol=0, atol=1e-9)
+
+            # Exact oracle on scaled data:
+            sub_x, sub_y = xs[:i], y[:i]
+            if shape == "full":
+                ell = []
+                for c in range(nc):
+                    xc = sub_x[sub_y == c]
+                    xc_c = xc - xc.mean(axis=0)
+                    s_emp = (xc_c.T @ xc_c) / len(xc)
+                    sd = np.sqrt(np.diag(s_emp))
+                    if kind == "ledoit_wolf":
+                        cov = LedoitWolf(assume_centered=True).fit(
+                            xc_c / sd
+                        ).covariance_ * np.outer(sd, sd)
+                    elif kind == "oas":
+                        cov = PaperOAS(assume_centered=True).fit(xc_c / sd).covariance_ * np.outer(
+                            sd, sd
+                        )
+                    else:
+                        cov = 0.7 * s_emp + 0.3 * np.diag(np.diag(s_emp))
+                    ell.append(
+                        np.log(len(xc) / i) + multivariate_normal(xc.mean(0), cov).logpdf(xs[i])
+                    )
+            else:
+                means = np.array([sub_x[sub_y == c].mean(0) for c in range(nc)])
+                centred = sub_x - means[sub_y]
+                s_emp = (centred.T @ centred) / i
+                sd = np.sqrt(np.diag(s_emp))
+                if kind == "ledoit_wolf":
+                    cov = LedoitWolf(assume_centered=True).fit(centred / sd).covariance_ * np.outer(
+                        sd, sd
+                    )
+                elif kind == "oas":
+                    cov = PaperOAS(assume_centered=True).fit(centred / sd).covariance_ * np.outer(
+                        sd, sd
+                    )
+                else:
+                    cov = 0.7 * s_emp + 0.3 * np.diag(np.diag(s_emp))
+                ell = [
+                    np.log((sub_y == c).mean()) + multivariate_normal(means[c], cov).logpdf(xs[i])
+                    for c in range(nc)
+                ]
+            ell_a = np.array(ell)
+            want = np.exp(ell_a - ell_a.max()) / np.exp(ell_a - ell_a.max()).sum()
+            np.testing.assert_allclose(p_scaled, want, rtol=0, atol=1e-9)
+
+        # Also check scikit-learn LinearDiscriminantAnalysis(solver="lsqr", shrinkage="auto"):
+        # both are scale-equivariant and agree closely on class posteriors at n=239.
+        if shape == "tied" and kind == "ledoit_wolf":
+            lda_base = LinearDiscriminantAnalysis(solver="lsqr", shrinkage="auto").fit(
+                x[: n - 1], y[: n - 1]
+            )
+            lda_scaled = LinearDiscriminantAnalysis(solver="lsqr", shrinkage="auto").fit(
+                xs[: n - 1], y[: n - 1]
+            )
+            p_lda_base = lda_base.predict_proba(x[n - 1 : n])[0]
+            p_lda_scaled = lda_scaled.predict_proba(xs[n - 1 : n])[0]
+            np.testing.assert_allclose(p_lda_scaled, p_lda_base, rtol=0, atol=1e-12)
+            p_rheon = np.array([out_scaled[f"p_{c}"][n - 1] for c in range(nc)])
+            assert np.argmax(p_rheon) == np.argmax(p_lda_scaled)
+            np.testing.assert_allclose(p_rheon, p_lda_scaled, rtol=0, atol=5e-2)
+
+    def test_shrinkage_target_refusals(self):
+        # Invalid string target
+        for fn, extra in [
+            (rp.spec.ew_cov, {}),
+            (rp.spec.ew_class, dict(label="y", classes=["a", "b"], precision_prior=1.0)),
+        ]:
+            with pytest.raises(ValueError, match="shrinkage_target"):
+                spec = fn(
+                    "m",
+                    features=["x0", "x1"],
+                    half_life=50.0,
+                    shrinkage="oas",
+                    shrinkage_target="bad",  # type: ignore[arg-type]
+                    **extra,
+                )
+                rp.ModelBank([spec])
+            # shrinkage_target without shrinkage
+            with pytest.raises(ValueError, match="shrinkage_target"):
+                spec = fn(
+                    "m",
+                    features=["x0", "x1"],
+                    half_life=50.0,
+                    shrinkage_target="diagonal",
+                    **extra,
+                )
+                rp.ModelBank([spec])
+            # custom matrix target beside named estimator
+            with pytest.raises(ValueError, match="shrinkage_target"):
+                spec = fn(
+                    "m",
+                    features=["x0", "x1"],
+                    half_life=50.0,
+                    shrinkage="oas",
+                    shrinkage_target=[[1.0, 0.0], [0.0, 1.0]],
+                    **extra,
+                )
+                rp.ModelBank([spec])

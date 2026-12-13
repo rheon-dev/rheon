@@ -7247,6 +7247,7 @@ pub fn all() -> Vec<Case> {
     ]
     .into_iter()
     .chain(smooth_span::cases())
+    .chain(shrink_diag::cases())
     .collect()
 }
 
@@ -7947,4 +7948,5 @@ fn pca_cfg(method: PcaMethod) -> StreamPcaCfg {
 }
 
 // After `case!`, which the part uses.
+mod shrink_diag;
 mod smooth_span;

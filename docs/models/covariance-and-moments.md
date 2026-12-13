@@ -736,10 +736,10 @@ Use `dependence` when linear correlation misses curved, periodic, threshold, mon
 
 #### Measures and windows
 
-`measures` selects any non-empty subset of five estimators (`"mi"` by default):
+`measures` selects any non-empty subset of five estimators (`["mi_mm"]` by default):
 
-- **`"mi"`**: plug-in binned mutual information (in nats) over per-pair `bins × target_bins` contingency tables, supporting cumulative history (`half_life=inf`), exponential decay (`half_life` or `lam`), or exact hard windows (`window_rows` or `window_size`).
-- **`"mi_mm"`**: Miller-Madow bias-corrected mutual information (in nats), subtracting `(B_xy − B_x − B_y + 1) / (2 N_e)` over non-empty joint cells and marginals. Kish's effective count `N_e = (Σw)²/Σw²` matches weighted proportion variance `Σw²/(Σw)²` (replacing unweighted `1/N`). That gives the exact first-order bias correction under arbitrary weights or decay (reducing to `N_e = N` unweighted).
+- **`"mi_mm"`**: Miller-Madow bias-corrected mutual information (in nats), subtracting `(B_xy − B_x − B_y + 1) / (2 N_e)` over non-empty joint cells and marginals. Kish's effective count `N_e = (Σw)²/Σw²` matches weighted proportion variance `Σw²/(Σw)²` (replacing unweighted `1/N`). That gives the exact first-order bias correction under arbitrary weights or decay (reducing to `N_e = N` unweighted). Negative readings are left unclamped and mean no dependence was found: under independence an unbiased estimator reads below `0` about half the time, and clamping at `0` reintroduces upward bias.
+- **`"mi"`**: uncorrected plug-in binned mutual information (in nats) over per-pair `bins × target_bins` contingency tables, supporting cumulative history (`half_life=inf`), exponential decay (`half_life` or `lam`), or exact hard windows (`window_rows` or `window_size`).
 - **`"spearman"`, `"kendall"`, `"xi"`**: exact rank measures over a hard row window (`window_rows`) or clock window (`window_size`, with `closed="right"` or `"both"`). Rank measures require a hard window and refuse finite decay. `"kendall"` maintains exact concordant, discordant, and tie counts incrementally on every enter/exit in `O(W)` per pair. `"spearman"` and `"xi"` refresh per-row outputs every `rank_every_rows` learned rows (default `1`) or `rank_every` clock units, while `ModelBank.dependence()` always evaluates fresh exact ranks on demand.
 
 #### Bin edges and warm-up
@@ -760,7 +760,7 @@ $$
 \end{aligned}
 $$
 
-`MI` evaluates the ratio form via `libm::log` for cross-platform bit stability and floors at `0` against rounding noise. `"xi"` orders rows by `x` (breaking `x` ties deterministically oldest-first) using upper and lower `y` tie ranks `r_i` and `l_i`. Hard-window MI cells store integer row counts alongside float weights and rebuild from the ring whenever an eviction causes `w_out > 1e8 * remaining`, preserving exact zero cells and full precision after extreme weights.
+`MI` evaluates the ratio form via `libm::log` for cross-platform bit stability and floors at `0` against rounding noise; `MI_MM` leaves negative values unclamped so independent columns stay centered at `0`. `"xi"` orders rows by `x` and averages ties in `x` analytically over all uniformly random tie breaks (matching the expectation of `scipy.stats.chatterjeexi`), using upper and lower `y` tie ranks `r_i` and `l_i`. Hard-window MI cells store integer row counts alongside float weights and rebuild from the ring whenever an eviction causes `w_out > 1e8 * remaining`, preserving exact zero cells and full precision after extreme weights.
 
 #### State
 

@@ -43,8 +43,9 @@ pub(super) fn kinds() -> Vec<Kind> {
 /// leaves out a setting whose default no other fixture's spec pins -- the
 /// drift threshold, the lags of `emit_autocorr` and `emit_arch_lm`,
 /// `emit_conformal_p`'s window in rows and on the clock, `ew_cov`'s
-/// shrinkage target, `gmm`'s `reg_covar`, the bandit's `alpha` and a
-/// feature's range in `half_space_trees` -- so the spec saves it pinned.
+/// `ew_cov`'s shrinkage target, `gmm`'s `reg_covar`, the bandit's `alpha`,
+/// a feature's range in `half_space_trees`, `sgd`'s schedule/rate, and
+/// `dependence`'s `measures` -- so the spec saves each pinned.
 pub(super) fn pinned_specs() -> Vec<Spec> {
     [
         r#"{"name": "rows", "model": {"type": "ewridge"}, "targets": ["y"], "features": ["x0", "x1"], "half_life": 20.0, "emit_drift": true, "emit_autocorr": true, "emit_arch_lm": true, "conformal": 0.9, "emit_conformal_p": true}"#,
@@ -54,6 +55,7 @@ pub(super) fn pinned_specs() -> Vec<Spec> {
         r#"{"name": "ucb", "model": {"type": "bandit", "arms": ["a", "b"], "policy": "linucb", "seed": 7}, "targets": ["y", "arm"], "features": ["x0", "x1"], "half_life": 20.0}"#,
         r#"{"name": "hst", "model": {"type": "half_space_trees", "n_trees": 3, "height": 3, "window_rows": 10, "limits": {"x0": [0.0, 1.0]}, "seed": 5}, "targets": ["x0"], "features": ["x0", "x1"]}"#,
         r#"{"name": "sgd_decay", "model": {"type": "sgd"}, "targets": ["y"], "features": ["x0", "x1"], "half_life": 20.0}"#,
+        r#"{"name": "dep", "model": {"type": "dependence"}, "targets": ["y"], "features": ["x0", "x1"], "half_life": 20.0}"#,
     ]
     .iter()
     .map(|text| serde_json::from_str(text).unwrap_or_else(|e| panic!("{text}: {e}")))
