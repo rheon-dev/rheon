@@ -71,12 +71,13 @@ from __future__ import annotations
 import math
 import numbers
 import operator
+import warnings
 from collections.abc import Sequence
 from typing import Any
 
 from rheon._errors import WrongTypeError
 from rheon._renamed import renamed_function
-from rheon._warnings import unstable
+from rheon._warnings import _user_stacklevel, unstable
 
 __all__ = [
     "Z_CLIP",
@@ -268,7 +269,7 @@ def from_z(z: Any) -> Any:
 
 
 def nearest(
-    a: Any, w: Any = None, *, tol: float = 1e-8, max_iter: int = 100
+    a: Any, w: Any = None, *, tol: float = 1e-8, max_iter: int | None = None
 ) -> tuple[Any, float, int]:
     """Find the nearest correlation matrix to a matrix, by Higham's alternating projections.
 
@@ -299,10 +300,16 @@ def nearest(
         ``Y``, and between them falls below it (Notes). Default 1e-8.
         ``tol`` sets the work, since convergence is linear.
     ``max_iter``
-        The most iterations, at least 1. Default 100. It stops a run that
-        has not met ``tol``, and returns the last iterate with no warning:
-        ``iters < max_iter`` in the result shows that the run met ``tol``,
-        and ``iters == max_iter`` that it may have stopped at the limit.
+        The most iterations, a whole number of at least 1, or ``None``.
+        Default ``None``, which sets the limit to ``max(100, 4 * k)`` for a
+        ``k x k`` matrix. Because each iteration runs one ``k x k``
+        eigendecomposition and alternating projections slow as ``k`` grows,
+        ``max_iter`` trades compute time against convergence accuracy on
+        large or ill-conditioned matrices: raising it spends more work to
+        meet ``tol``, while lowering it caps work at the cost of stopping
+        short. When the iteration reaches the limit without meeting ``tol``,
+        it returns the last iterate and issues a ``RuntimeWarning`` naming
+        ``max_iter``, the last relative change, and how to raise the limit.
         At 0 the input would come back unprojected with a distance of 0,
         which would say it was already a correlation matrix.
 
@@ -322,6 +329,9 @@ def nearest(
         intercept, with no variance; ``a`` not square; ``w`` without one
         weight per column, or with a weight that is not finite and above 0;
         ``max_iter`` below 1; ``tol`` not above 0.
+    :class:`~rheon.WrongTypeError`
+        ``max_iter`` is neither ``None`` nor a whole number, such as
+        ``10.0`` or ``True``. It is a ``TypeError``.
 
     .. rubric:: Examples
 
@@ -383,12 +393,25 @@ def nearest(
             "Replace the entries that are not finite before the repair."
         )
         raise ValueError(msg)
-    if max_iter < 1:
-        msg = (
-            f"rheon.corr.nearest: max_iter must be at least 1, but it is {max_iter}. "
-            "Set max_iter to 1 or more."
-        )
-        raise ValueError(msg)
+    # Scale the unset cap with the matrix width so wide matrices still reach
+    # `tol` at default settings (review 2026-12-11, CEN-03).
+    if max_iter is None:
+        limit = max(100, 4 * k)
+    else:
+        if isinstance(max_iter, bool) or not isinstance(max_iter, numbers.Integral):
+            msg = (
+                "rheon.corr.nearest: max_iter must be a whole number of at least 1, "
+                f"but it is {max_iter!r}. Set max_iter to 1 or more, or leave it out for "
+                "the size-scaled limit."
+            )
+            raise WrongTypeError(msg)
+        limit = operator.index(max_iter)
+        if limit < 1:
+            msg = (
+                f"rheon.corr.nearest: max_iter must be at least 1, but it is {limit}. "
+                "Set max_iter to 1 or more, or leave it out for the size-scaled limit."
+            )
+            raise ValueError(msg)
     # A relative change is never below 0, so a `tol` at or below it is never
     # met, and the run went on to `max_iter` with nothing said (review
     # fable2, Y5).
@@ -457,14 +480,27 @@ def nearest(
     y_prev = y.copy()
     xk = y.copy()
     iters = 0
-    for iters in range(1, max_iter + 1):  # noqa: B007 - the count is returned
+    converged = False
+    change = 0.0
+    for iters in range(1, limit + 1):  # noqa: B007 - the count is returned
         r = y - ds
         xk = project_psd(r)
         ds = xk - r
         y = project_unit(xk)
-        if max(rel(xk, x_prev), rel(y, y_prev), rel(y, xk)) < tol:
+        change = max(rel(xk, x_prev), rel(y, y_prev), rel(y, xk))
+        if change < tol:
+            converged = True
             break
         x_prev, y_prev = xk.copy(), y.copy()
+    if not converged:
+        warnings.warn(
+            f"rheon.corr.nearest: alternating projections did not reach tol={tol:.3g} within "
+            f"max_iter={limit} iterations (last relative change {change:.3g}), so the returned "
+            "matrix may still have negative eigenvalues past tol. Raise max_iter, or widen "
+            "tol if a coarser repair is acceptable.",
+            RuntimeWarning,
+            stacklevel=_user_stacklevel(),
+        )
     # `Y` is the algorithm's answer: the iterate with the unit diagonal.
     # It is PSD only to `tol` -- the iteration converges to the boundary of
     # the cone, and how close is what `tol` buys -- so its smallest

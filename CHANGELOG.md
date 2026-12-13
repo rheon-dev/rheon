@@ -34,6 +34,25 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Changed
 
+- **`rheon.corr.nearest` scales its default iteration limit with the
+  matrix width and warns when a run stops unconverged** (review
+  2026-12-11, CEN-03). `max_iter` now defaults to `None`, which sets the
+  limit to `max(100, 4 * k)` for a `k x k` matrix (matching the former
+  default of 100 up to `k = 25` and giving wider matrices enough linear
+  iterations to meet `tol = 1e-8`). Passing a non-positive integer raises
+  `ValueError` and passing a boolean or non-integer raises
+  `WrongTypeError`, both naming `max_iter`; numpy integers are accepted.
+  When the iteration reaches `max_iter` without meeting `tol`, `nearest`
+  still returns the last iterate and now emits a `RuntimeWarning` naming
+  `max_iter`, the last relative change, and how to raise the limit. On a
+  stressed `100 x 100` block matrix, the former cap of 100 stopped
+  silently at a smallest eigenvalue of `-8.3e-6` (`4.2e-6` from
+  `statsmodels.stats.correlation_tools.corr_nearest`); under the new
+  default it converges in 140 iterations to `-1.6e-7` (`8.0e-8` from
+  statsmodels) with no warning. Helpers move: `rheon.corr.nearest`, on
+  matrices with more than 25 columns whose repair previously stopped at
+  the 100-iteration cap.
+
 - **A tree ensemble leans between its members' pooled shares and pooled
   naive Bayes, fitted on the stream** (PLAN 608, follow-up of
   2026-12-12; `rheon-core`'s `OnlineBaggingClassifier` and
