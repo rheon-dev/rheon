@@ -3290,13 +3290,13 @@ functions or window operators, outside the `Moves:` grammar.
   written, and with this entry, alternated A-B-C-C-B-A,
   medians of 12 runs of 200,000 rows (`ewridge`, 5 features,
   `half_life=200`, `coef_every=0`, so every row reads its errors; 1-minute
-  load 13 to 23): with no diagnostic 352 -> 355 ns a row; `emit_robust_se`
-  with no lags 1,007 -> 1,004 (the window before this entry 1,034); with
-  `robust_se_lags=6` 1,855 -> 1,493 (-20%; 1,858); under `horizon_rows=3`
-  1,835 -> 1,710 (-7%; 2,404, +31%, when the floor was a second read);
+  load 13 to 18): with no diagnostic 352 -> 355 ns a row (351 before this
+  entry); `emit_robust_se` with no lags 1,007 -> 1,004 (1,034); with
+  `robust_se_lags=6` 1,855 -> 1,493 (-19.5%; 1,858); under `horizon_rows=3`
+  1,835 -> 1,710 (-6.8%; 2,404, +31.0%, when the floor was a second read);
   and calibration, specification tests and breaks under the same horizon
-  5,804 -> 5,553 (-4%; 5,731). A spec that reads its errors on fewer rows
-  (`coef_every`) pays the read on those rows alone. The breaks'
+  5,804 -> 5,553 (-4.3%; 5,731). x86 timing owed. A spec that reads its
+  errors on fewer rows (`coef_every`) pays the read on those rows alone. The breaks'
   per-coefficient factor, one channel a tested feature, was measured and
   left out: its fold and reads cost 28 to 732 ns a row (1 to 20 features,
   4 to 40 lags), 2.4% to 3.9% of a bank row at up to 10 lags and 5.1% to
