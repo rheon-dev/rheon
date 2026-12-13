@@ -1,0 +1,4 @@
+rheon.OutputColumnNotFoundError
+===============================
+
+.. autoclass:: rheon.OutputColumnNotFoundError

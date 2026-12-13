@@ -1,0 +1,4 @@
+rheon.polars.stream.with_windows
+================================
+
+.. autofunction:: rheon.polars.stream.with_windows

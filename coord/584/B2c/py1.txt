@@ -1,0 +1,1610 @@
+bringing up nodes...
+bringing up nodes...
+
+..............................................F....F.F.................. [ 12%]
+.................................F.F.................................... [ 24%]
+........................................................................ [ 36%]
+..................F........................................FF........... [ 48%]
+........................................................................ [ 60%]
+........................................................................ [ 72%]
+......................F.F........FFF.F....F...F.....................F... [ 84%]
+.........FFF.FFF.............................F......FFFF...FFFF.FF...... [ 97%]
+.........F......F                                                        [100%]
+=================================== FAILURES ===================================
+_________________ test_a_temporal_clock_takes_durations[True] __________________
+[gw1] darwin -- Python 3.12.13 /Users/hgilde/dev/polars-online/.claude/slots/4/.venv/bin/python
+
+quarter = True
+
+    @pytest.mark.parametrize("quarter", [True, False])
+    def test_a_temporal_clock_takes_durations(quarter):
+        """On a temporal clock every span is a duration, read in seconds off the
+        exact stamps: ``kernel_half_lives``, ``window_size`` and ``gap_cap`` as
+        durations give, to the bit on steps of a quarter second, and within 1e-11
+        on millisecond steps (where a step's seconds differ in the last bit; 1e-13
+        measured, where a window holds 5 events or more), the
+        output of the same model on a numeric clock of seconds with the decays
+        converted by hand. Its terms are named by the half-lives as written."""
+        rng = np.random.default_rng(3)
+        n = 500
+        steps = rng.integers(0, 6, n) * 250 if quarter else rng.integers(1, 900, n)
+        ms = np.cumsum(steps)
+        base = pl.DataFrame(
+            {
+                "n0": (rng.uniform(size=n) < 0.5).astype(float),
+                "n1": (rng.uniform(size=n) < 0.35).astype(float),
+                "w": np.where(rng.uniform(size=n) < 0.2, 0.0, 1.0),
+            }
+        )
+        temporal = base.with_columns(pl.Series("t", ms).cast(pl.Datetime("ms")))
+        numeric = base.with_columns(pl.Series("t", ms / 1000.0))
+        common = {
+            "targets": ["n0", "n1"],
+            "clock": "t",
+            "half_life": INF,
+            "weight": "w",
+            "coef_every": 0,
+        }
+        # A span to the microsecond-and-a-half, so that no row sits exactly on
+        # its edge, where the numeric clock's rounded difference would decide
+        # it the other way (the stamps decide it exactly).
+        spans = (
+            [("10s", "both"), ("3s", "right")]
+            if quarter
+            else [("9999500us", "both"), ("2999500us", "right")]
+        )
+        for window, closed in spans:
+            spec_t = rp.spec.hawkes(
+                "h",
+                kernel_half_lives=["500ms", "2s"],
+                window_size=window,
+                closed=closed,
+                gap_cap="1h",
+                **common,
+            )
+            spec_n = rp.spec.hawkes(
+                "h",
+                kernel_decays=[math.log(2) / 0.5, math.log(2) / 2.0],
+                window_size=int(window[:-2]) / 1e6 if window.endswith("us") else float(window[:-1]),
+                closed=closed,
+                gap_cap=3600.0,
+                **common,
+            )
+            bank_t, bank_n = rp.ModelBank([spec_t]), rp.ModelBank([spec_n])
+            a = bank_t.fit_predict(temporal).unnest("h")
+            b = bank_n.fit_predict(numeric).unnest("h")
+            for f in ("intensity_n0", "intensity_n1", "weight_sum", "coef"):
+                if quarter:
+                    assert a[f].equals(b[f], null_equal=True), (window, f)
+                else:
+                    # Where the window holds a few events: with fewer the fit is
+                    # near singular and a last-bit difference of a step moves it.
+                    held = (b["weight_sum"] >= 5).to_numpy()
+                    assert held.sum() > 150
+                    if f == "coef" and window[0] not in "19":
+                        # A few events fit ten terms, near singular: coefficients
+                        # in the thousands, so held relative to their size, on
+                        # every row (4.0e-10 measured).
+                        got, want = (
+                            np.array(
+                                [
+                                    [np.nan if x is None else x for x in v] if v else [np.nan] * 10
+                                    for v in c.to_list()
+                                ]
+                            )
+                            for c in (a[f], b[f])
+                        )
+                        nan = np.isnan(want)
+                        assert np.array_equal(np.isnan(got), nan), (window, f)
+                        gap = np.abs(got[~nan] - want[~nan]) / (1.0 + np.abs(want[~nan]))
+                        assert gap.max() < 1e-9 and np.abs(want[~nan]).max() > 1e3, (window, f)
+                        continue
+                    if f == "coef":
+    
+                        def rows(c: pl.Series) -> np.ndarray:
+                            return np.array(
+                                [
+                                    [np.nan if x is None else x for x in v] if v else [np.nan] * 10
+                                    for v in c.to_list()
+                                ]
+                            )
+    
+                        got, want = rows(a[f])[held], rows(b[f])[held]
+                        nan = np.isnan(want)
+                        assert np.array_equal(np.isnan(got), nan), (window, f)
+                        assert np.max(np.abs(got[~nan] - want[~nan])) < 1e-10, (window, f)
+                    else:
+                        x, y = a[f].to_numpy()[held], b[f].to_numpy()[held]
+                        assert np.array_equal(np.isnan(x), np.isnan(y)), (window, f)
+                        assert np.allclose(x, y, rtol=1e-11, atol=1e-11, equal_nan=True), (window, f)
+>           assert a["intensity_n0"].drop_nulls().len() > 200
+E           AssertionError: assert 120 > 200
+E            +  where 120 = len()
+E            +    where len = shape: (120,)\nSeries: 'intensity_n0' [f64]\n[\n	0.0\n	2.427238\n	0.0\n	2.059948\n	2.059948\n	…\n	0.0\n	0.0\n	0.000326\n	0.037398\n	0.079087\n].len
+E            +      where shape: (120,)\nSeries: 'intensity_n0' [f64]\n[\n	0.0\n	2.427238\n	0.0\n	2.059948\n	2.059948\n	…\n	0.0\n	0.0\n	0.000326\n	0.037398\n	0.079087\n] = drop_nulls()
+E            +        where drop_nulls = shape: (500,)\nSeries: 'intensity_n0' [f64]\n[\n	null\n	null\n	0.0\n	null\n	2.427238\n	…\n	null\n	0.079087\n	null\n	null\n	null\n].drop_nulls
+
+tests/test_hawkes.py:711: AssertionError
+_________________ test_a_temporal_clock_takes_durations[False] _________________
+[gw1] darwin -- Python 3.12.13 /Users/hgilde/dev/polars-online/.claude/slots/4/.venv/bin/python
+
+quarter = False
+
+    @pytest.mark.parametrize("quarter", [True, False])
+    def test_a_temporal_clock_takes_durations(quarter):
+        """On a temporal clock every span is a duration, read in seconds off the
+        exact stamps: ``kernel_half_lives``, ``window_size`` and ``gap_cap`` as
+        durations give, to the bit on steps of a quarter second, and within 1e-11
+        on millisecond steps (where a step's seconds differ in the last bit; 1e-13
+        measured, where a window holds 5 events or more), the
+        output of the same model on a numeric clock of seconds with the decays
+        converted by hand. Its terms are named by the half-lives as written."""
+        rng = np.random.default_rng(3)
+        n = 500
+        steps = rng.integers(0, 6, n) * 250 if quarter else rng.integers(1, 900, n)
+        ms = np.cumsum(steps)
+        base = pl.DataFrame(
+            {
+                "n0": (rng.uniform(size=n) < 0.5).astype(float),
+                "n1": (rng.uniform(size=n) < 0.35).astype(float),
+                "w": np.where(rng.uniform(size=n) < 0.2, 0.0, 1.0),
+            }
+        )
+        temporal = base.with_columns(pl.Series("t", ms).cast(pl.Datetime("ms")))
+        numeric = base.with_columns(pl.Series("t", ms / 1000.0))
+        common = {
+            "targets": ["n0", "n1"],
+            "clock": "t",
+            "half_life": INF,
+            "weight": "w",
+            "coef_every": 0,
+        }
+        # A span to the microsecond-and-a-half, so that no row sits exactly on
+        # its edge, where the numeric clock's rounded difference would decide
+        # it the other way (the stamps decide it exactly).
+        spans = (
+            [("10s", "both"), ("3s", "right")]
+            if quarter
+            else [("9999500us", "both"), ("2999500us", "right")]
+        )
+        for window, closed in spans:
+            spec_t = rp.spec.hawkes(
+                "h",
+                kernel_half_lives=["500ms", "2s"],
+                window_size=window,
+                closed=closed,
+                gap_cap="1h",
+                **common,
+            )
+            spec_n = rp.spec.hawkes(
+                "h",
+                kernel_decays=[math.log(2) / 0.5, math.log(2) / 2.0],
+                window_size=int(window[:-2]) / 1e6 if window.endswith("us") else float(window[:-1]),
+                closed=closed,
+                gap_cap=3600.0,
+                **common,
+            )
+            bank_t, bank_n = rp.ModelBank([spec_t]), rp.ModelBank([spec_n])
+            a = bank_t.fit_predict(temporal).unnest("h")
+            b = bank_n.fit_predict(numeric).unnest("h")
+            for f in ("intensity_n0", "intensity_n1", "weight_sum", "coef"):
+                if quarter:
+                    assert a[f].equals(b[f], null_equal=True), (window, f)
+                else:
+                    # Where the window holds a few events: with fewer the fit is
+                    # near singular and a last-bit difference of a step moves it.
+                    held = (b["weight_sum"] >= 5).to_numpy()
+                    assert held.sum() > 150
+                    if f == "coef" and window[0] not in "19":
+                        # A few events fit ten terms, near singular: coefficients
+                        # in the thousands, so held relative to their size, on
+                        # every row (4.0e-10 measured).
+                        got, want = (
+                            np.array(
+                                [
+                                    [np.nan if x is None else x for x in v] if v else [np.nan] * 10
+                                    for v in c.to_list()
+                                ]
+                            )
+                            for c in (a[f], b[f])
+                        )
+                        nan = np.isnan(want)
+                        assert np.array_equal(np.isnan(got), nan), (window, f)
+                        gap = np.abs(got[~nan] - want[~nan]) / (1.0 + np.abs(want[~nan]))
+                        assert gap.max() < 1e-9 and np.abs(want[~nan]).max() > 1e3, (window, f)
+                        continue
+                    if f == "coef":
+    
+                        def rows(c: pl.Series) -> np.ndarray:
+                            return np.array(
+                                [
+                                    [np.nan if x is None else x for x in v] if v else [np.nan] * 10
+                                    for v in c.to_list()
+                                ]
+                            )
+    
+                        got, want = rows(a[f])[held], rows(b[f])[held]
+                        nan = np.isnan(want)
+                        assert np.array_equal(np.isnan(got), nan), (window, f)
+                        assert np.max(np.abs(got[~nan] - want[~nan])) < 1e-10, (window, f)
+                    else:
+                        x, y = a[f].to_numpy()[held], b[f].to_numpy()[held]
+                        assert np.array_equal(np.isnan(x), np.isnan(y)), (window, f)
+                        assert np.allclose(x, y, rtol=1e-11, atol=1e-11, equal_nan=True), (window, f)
+>           assert a["intensity_n0"].drop_nulls().len() > 200
+E           AssertionError: assert 108 > 200
+E            +  where 108 = len()
+E            +    where len = shape: (108,)\nSeries: 'intensity_n0' [f64]\n[\n	0.0\n	0.0\n	1.450074\n	4.284057\n	3.516178\n	…\n	0.05035\n	0.162677\n	0.0\n	0.01199\n	0.070196\n].len
+E            +      where shape: (108,)\nSeries: 'intensity_n0' [f64]\n[\n	0.0\n	0.0\n	1.450074\n	4.284057\n	3.516178\n	…\n	0.05035\n	0.162677\n	0.0\n	0.01199\n	0.070196\n] = drop_nulls()
+E            +        where drop_nulls = shape: (500,)\nSeries: 'intensity_n0' [f64]\n[\n	null\n	0.0\n	0.0\n	null\n	1.450074\n	…\n	null\n	0.070196\n	null\n	null\n	null\n].drop_nulls
+
+tests/test_hawkes.py:711: AssertionError
+__ test_the_noise_gate_holds_a_node_until_its_events_outnumber_its_parameters __
+[gw1] darwin -- Python 3.12.13 /Users/hgilde/dev/polars-online/.claude/slots/4/.venv/bin/python
+
+    def test_the_noise_gate_holds_a_node_until_its_events_outnumber_its_parameters():
+        """PLAN 584 M16-8: a node's intensity is withheld while ``sqrt(1 + p /
+        n)`` is at or above ``max_error_inflation`` (``sqrt(2)`` by default):
+        ``p = 1 + D U`` its parameters, ``n = (Σ m)² / Σ m²`` its events' count
+        (no decay: Kish's size at their marks), so at unit marks until its
+        events are more than its parameters, the reason
+        ``above_max_error_inflation``. ``max_error_inflation=inf`` reads from
+        the system's first solve, as before."""
+        rng = np.random.default_rng(16)
+        n = 120
+        t = np.cumsum(rng.exponential(0.7, n))
+        ev = (rng.uniform(size=n) < 0.3).astype(float)
+        df = pl.DataFrame({"t": t, "n0": ev})
+        spec = _spec(1, targets=["n0"], kernel_decays=[2.0], half_life=INF)
+        gated = rp.ModelBank([spec]).fit_predict(df).unnest("h")
+        free_spec = _spec(
+            1, targets=["n0"], kernel_decays=[2.0], half_life=INF, max_error_inflation=INF
+        )
+        off = rp.ModelBank([free_spec]).fit_predict(df).unnest("h")
+        # Events before each row (the row's own are not in its fit); p = 2.
+        before = np.r_[0.0, np.cumsum(ev)[:-1]]
+        for row in range(n):
+            got, free = gated["intensity_n0"][row], off["intensity_n0"][row]
+            if free is None:
+                assert got is None, row
+            elif before[row] <= 2:
+>               assert got is None, (row, before[row])
+E               AssertionError: (1, np.float64(1.0))
+E               assert 3.8683350153889537 is None
+
+tests/test_hawkes.py:742: AssertionError
+________________ test_two_nodes_on_the_same_rows_report_nothing ________________
+[gw0] darwin -- Python 3.12.13 /Users/hgilde/dev/polars-online/.claude/slots/4/.venv/bin/python
+
+    def test_two_nodes_on_the_same_rows_report_nothing():
+        """Two nodes whose events fall on the same rows cannot be told apart:
+        the fit is withheld, the intensities null, rather than digits of
+        rounding."""
+        n = 300
+        t = np.arange(n, dtype=float)
+        df = pl.DataFrame({"t": t, "n0": np.ones(n), "n1": np.ones(n)})
+        out = rp.ModelBank([_spec()]).fit_predict(df).unnest("h")
+        assert out["intensity_n0"].is_null().all()
+        # Held by the noise gate while a node's events are no more than its five
+        # parameters, and then by the fit, which they do not identify.
+        reasons = out["withheld_reason"].to_list()
+        assert set(reasons[:5]) <= {"above_max_error_inflation", "not_identified"}
+>       assert all(r == "not_identified" for r in reasons[5:]), reasons[:12]
+E       AssertionError: ['above_max_error_inflation', 'not_identified', 'above_max_error_inflation', 'above_max_error_inflation', 'above_max_error_inflation', 'above_max_error_inflation', ...]
+E       assert False
+E        +  where False = all(<generator object test_two_nodes_on_the_same_rows_report_nothing.<locals>.<genexpr> at 0x125a69e50>)
+
+tests/test_hawkes.py:354: AssertionError
+_______________ test_a_window_without_a_nodes_events_strikes_it ________________
+[gw0] darwin -- Python 3.12.13 /Users/hgilde/dev/polars-online/.claude/slots/4/.venv/bin/python
+
+    def test_a_window_without_a_nodes_events_strikes_it():
+        """PLAN 584 M16-4: a window that holds no event of a node before the row
+        has no excitation of it, at the read as over the observation, so the
+        node is struck from the system: its own intensity is 0, the other's is
+        identified without its kernels and reported, and nothing names a
+        reason. The second node falls silent for longer than the window's three
+        rows with an event, and its last event leaves by the subtraction that
+        once left rounding in its sums."""
+        n = 600
+        rng = np.random.default_rng(11)
+        t = np.cumsum(rng.exponential(0.4, n))
+        quiet = (np.arange(n) // 9) % 3 == 1
+        n0 = np.where(rng.uniform(size=n) < 0.7, 0.3 + 1.7 * rng.uniform(size=n), 0.0)
+        n1 = np.where(~quiet & (rng.uniform(size=n) < 0.5), 0.2 + 2.3 * rng.uniform(size=n), 0.0)
+        df = pl.DataFrame({"t": t, "n0": n0, "n1": n1})
+        w = 3
+        out = rp.ModelBank([_spec(half_life=INF, window_events=w)]).fit_predict(df).unnest("h")
+        marks = _marks(df, 2)
+        events = np.flatnonzero(marks.sum(axis=1) > 0)
+        silent = np.zeros(n, dtype=bool)
+        for row in range(n):
+            held = events[events < row][-w:]
+            silent[row] = len(held) > 0 and not any(marks[r, 1] > 0 for r in held)
+        reason = out["withheld_reason"].cast(pl.String).to_numpy()
+        own = out["intensity_n1"].to_numpy()
+        other = out["intensity_n0"].to_numpy()
+        assert silent.sum() > 100
+>       assert (own[silent] == 0.0).all()
+E       assert np.False_
+E        +  where np.False_ = <built-in method all of numpy.ndarray object at 0x1258c33f0>()
+E        +    where <built-in method all of numpy.ndarray object at 0x1258c33f0> = array([ 0., nan, nan, nan, nan, nan, nan, nan, nan, nan, nan, nan, nan,\n       nan, nan, nan, nan, nan, nan, nan, nan,...nan,\n       nan, nan, nan, nan, nan, nan, nan, nan, nan, nan, nan, nan, nan,\n       nan, nan, nan, nan, nan, nan, nan]) == 0.0.all
+
+tests/test_hawkes.py:388: AssertionError
+_____________ test_the_first_rows_report_nothing_and_are_replayed ______________
+[gw0] darwin -- Python 3.12.13 /Users/hgilde/dev/polars-online/.claude/slots/4/.venv/bin/python
+
+    def test_the_first_rows_report_nothing_and_are_replayed():
+        """The `warm_rows` rows (default `d + 2`) are buffered and report null;
+        then the runs see them, so the row after them is read as one more row of
+        a model that saw them all. A prior given whole runs from the first row."""
+        x = stepping(0.0, 1.0, n=50)
+        out = run(x)
+        assert out["p_change"][:4].null_count() == 4
+>       assert out["p_change"][4:].null_count() == 0
+E       AssertionError: assert 5 == 0
+E        +  where 5 = null_count()
+E        +    where null_count = shape: (46,)\nSeries: 'p_change' [f64]\n[\n	null\n	null\n	null\n	null\n	null\n	…\n	0.005724\n	0.005182\n	0.009597\n	0.010235\n	0.00564\n].null_count
+
+tests/test_bocpd.py:1301: AssertionError
+_______________ test_known_variance_high_d_warms_up_in_two_rows ________________
+[gw0] darwin -- Python 3.12.13 /Users/hgilde/dev/polars-online/.claude/slots/4/.venv/bin/python
+
+    def test_known_variance_high_d_warms_up_in_two_rows():
+        """Known-variance BOCPD is per-feature Normal-Normal, so its default warm_rows
+        is 2 regardless of feature dimension d, while diag and full keep d + 2."""
+        import json
+    
+        from rheon import _rheon as _native
+        from rheon import _spec
+    
+        d = 20
+        feats = [f"x{i}" for i in range(d)]
+        spec_kv = rp.spec.bocpd("b", features=feats, obs_var=1.0, min_weight=0.0)
+        spec_diag = rp.spec.bocpd("b", features=feats, covariance_type="diag", min_weight=0.0)
+        spec_full = rp.spec.bocpd("b", features=feats, covariance_type="full", min_weight=0.0)
+    
+        def resolved(spec):
+            return json.loads(_native.resolved_defaults(_spec._json(spec)))
+    
+        assert resolved(spec_kv)["derived"]["warm_rows"] == 2
+>       assert resolved(spec_diag)["derived"]["warm_rows"] == d + 2
+E       AssertionError: assert 'scale_rel_se_0.5' == (20 + 2)
+
+tests/test_bocpd.py:1856: AssertionError
+______________ test_the_critical_value_is_the_kolmogorov_quantile ______________
+[gw0] darwin -- Python 3.12.13 /Users/hgilde/dev/polars-online/.claude/slots/4/.venv/bin/python
+
+    def test_the_critical_value_is_the_kolmogorov_quantile():
+        """Computed from the series, not pinned: scipy's ``kstwobign``, 1.3581 at
+        5%, 1.6276 at 1%, 1.2239 at 10%, less the grid correction
+        ``-zeta(1/2)/sqrt(2 pi)/sqrt(T)`` (scipy's ``zeta``): the statistic is a
+        maximum over the span's ``T`` rows and the quantile is of a supremum
+        over a continuum."""
+        from scipy.special import zeta
+        from scipy.stats import kstwobign
+    
+        shift = -zeta(0.5) / math.sqrt(2 * math.pi)
+        assert shift == pytest.approx(0.5825971579390107, rel=1e-15)
+        for alpha, published in ((0.05, 1.3581), (0.01, 1.6276), (0.10, 1.2239)):
+            want = kstwobign.isf(alpha) - shift / math.sqrt(200)
+            assert kstwobign.isf(alpha) == pytest.approx(published, abs=1e-4)
+            out = run(pair(200, 0.4), window_rows=200, alpha=alpha, alpha_adjust="none")
+>           assert out["crit"][199] == pytest.approx(want, rel=1e-13)
+E           assert 1.27697022210726 == 1.3169027992146822 ± 1.0e-12
+E             
+E             comparison failed
+E             Obtained: 1.27697022210726
+E             Expected: 1.3169027992146822 ± 1.0e-12
+
+tests/test_corrchange.py:70: AssertionError
+__________________________ test_alpha_nests_the_flags __________________________
+[gw0] darwin -- Python 3.12.13 /Users/hgilde/dev/polars-online/.claude/slots/4/.venv/bin/python
+
+    def test_alpha_nests_the_flags():
+        """A higher level never flags less, row by row. Under ``"monitor"`` the
+        statistic does not read ``alpha`` and the Kolmogorov quantile falls as
+        it rises; the check on the two columns' scale ratio is read at the same
+        level, so a span past the critical value at one level is past it at a
+        higher one, flagged or its flag withheld (null). Under ``"window"`` the
+        same seed gives the same draws, and the level picks a lower order
+        statistic of them, so the critical value falls on every row."""
+        spans = pl.concat([pair(50, (0.1, 0.7)[i % 2], seed=100 + i) for i in range(80)])
+        window = three_regimes()
+        for frame, kw in (
+            (spans, {"window_rows": 100, "alpha_adjust": "none"}),
+            # 999 draws, so 0.001 can flag: fewer than ceil(1/alpha) - 1 is refused.
+            (window, {**WINDOW, "permute_every_rows": 5, "n_perm": 999}),
+        ):
+            flags, crits = [], []
+            for alpha in (0.001, 0.01, 0.05, 0.2, 0.5):
+                out = run(frame, alpha=alpha, **kw)
+                past = out["flag"].fill_null(out["stat"].is_not_null() & out["flag"].is_null())
+                flags.append(past.fill_null(False).to_numpy())
+                crits.append(out["crit"].to_numpy())
+            counts = [int(f.sum()) for f in flags]
+            print(kw.get("kind", "monitor"), "flags at rising alpha:", counts)
+            assert counts[0] < counts[-1], counts
+            for lo, hi, c_lo, c_hi in zip(flags, flags[1:], crits, crits[1:], strict=False):
+>               assert np.all(hi >= lo)
+E               assert np.False_
+E                +  where np.False_ = <function all at 0x112038db0>(array([False, False, False, ..., False, False,  True], shape=(4000,)) >= array([False, False, False, ..., False, False,  True], shape=(4000,)))
+E                +    where <function all at 0x112038db0> = np.all
+
+tests/test_corrchange.py:941: AssertionError
+----------------------------- Captured stdout call -----------------------------
+monitor flags at rising alpha: [18, 25, 33, 37, 39]
+____ test_bonferroni_at_alpha_is_none_at_alpha_over_the_pairs[3-sequential] ____
+[gw0] darwin -- Python 3.12.13 /Users/hgilde/dev/polars-online/.claude/slots/4/.venv/bin/python
+
+kind = 'sequential', k = 3
+
+    @pytest.mark.parametrize("kind", ["monitor", "sequential"])
+    @pytest.mark.parametrize("k", [3, 4])
+    def test_bonferroni_at_alpha_is_none_at_alpha_over_the_pairs(kind, k):
+        """``alpha_adjust="bonferroni"`` tests each pair at ``alpha / npairs``,
+        so it is ``"none"`` at that level, to the bit, on every field."""
+        cols = [f"x{i}" for i in range(k)]
+        # The break mid-span, at row 375, so a span straddles it.
+        df = pl.concat([pair(375, 0.2, seed=9, k=k), pair(525, 0.8, seed=10, k=k)])
+        kw = {"features": cols, "kind": kind, "window_rows": 150}
+        adjusted = run(df, alpha=0.05, **kw)
+        plain = run(df, alpha=0.05 / (k * (k - 1) // 2), alpha_adjust="none", **kw)
+        assert adjusted.equals(plain)
+>       assert adjusted["flag"].fill_null(False).any(), "a flag, so the level was read"
+E       AssertionError: a flag, so the level was read
+E       assert False
+E        +  where False = any()
+E        +    where any = shape: (900,)\nSeries: 'flag' [bool]\n[\n	false\n	false\n	false\n	false\n	false\n	…\n	false\n	false\n	false\n	false\n	false\n].any
+E        +      where shape: (900,)\nSeries: 'flag' [bool]\n[\n	false\n	false\n	false\n	false\n	false\n	…\n	false\n	false\n	false\n	false\n	false\n] = fill_null(False)
+E        +        where fill_null = shape: (900,)\nSeries: 'flag' [bool]\n[\n	null\n	null\n	null\n	null\n	null\n	…\n	null\n	null\n	null\n	null\n	null\n].fill_null
+
+tests/test_corrchange.py:958: AssertionError
+_________ test_the_monitor_cusum_is_statsmodels_ols_residual_cusum[1] __________
+[gw0] darwin -- Python 3.12.13 /Users/hgilde/dev/polars-online/.claude/slots/4/.venv/bin/python
+
+seed = 1
+
+    @pytest.mark.parametrize("seed", range(6))
+    def test_the_monitor_cusum_is_statsmodels_ols_residual_cusum(seed):
+        """At ``bandwidth = 1`` the statistic is statsmodels'
+        ``breaks_cusumolsresid(ξ, ddof=0)``, the OLS-residual CUSUM ``max_j
+        |Σ_{t≤j} uₜ| / √(Σu²)`` (Ploberger and Krämer 1992), on the delta-method
+        series: ``ξ`` sums to 0 over the span, as residuals do, and ``D̂²`` at
+        one lag is ``Σξ²/T``. Its p-value is scipy's ``kstwobign``, the limit the
+        critical value is read from. And the check on the scale ratio is the
+        same CUSUM of ``d = x̃² − ỹ²``: a span whose correlation CUSUM passes
+        the critical value flags where ``d``'s does not, and its flag is
+        withheld (null) where ``d``'s does too -- on streams whose correlation
+        breaks, and whose one column's scale doubles, at spans of 30 to 400
+        rows."""
+        from statsmodels.stats.diagnostic import breaks_cusumolsresid
+    
+        rng = np.random.default_rng(553 + seed)
+        span = [30, 60, 120, 200, 300, 400][seed]
+        n = 6 * span
+        a, e = rng.standard_normal((2, n))
+        rho = np.where((np.arange(n) // (span // 2)) % 3 == 0, 0.2, 0.8)
+        x = a * np.where(np.arange(n) % (2 * span) < span // 2, 1.0, 2.0)
+        y = rho * a + np.sqrt(1 - rho**2) * e
+        df = pl.DataFrame({"x0": x, "x1": y})
+        out = run(df, window_rows=span, bandwidth=1, alpha_adjust="none")
+        stat = out["stat"].to_numpy().astype(float)
+        crit = out["crit"].to_numpy().astype(float)
+        closes = np.flatnonzero(np.isfinite(stat))
+        assert closes.size == 6
+        seen = set()
+        for c in closes:
+            xi, d = _span_series(np.column_stack([x, y])[c - span + 1 : c + 1])
+            q, pval, _ = breaks_cusumolsresid(xi, ddof=0)
+            assert stat[c] == pytest.approx(q, rel=1e-12)
+            r, _, _ = breaks_cusumolsresid(d, ddof=0)
+            flag = out["flag"][int(c)]
+            want = bool(q > crit[c] and not r > crit[c])
+            withheld = bool(q > crit[c] and r > crit[c])
+>           assert flag is (None if withheld else want), (c, q, r, crit[c], flag)
+E           AssertionError: (np.int64(59), np.float64(1.3537843065085227), np.float64(1.2570501862131247), np.float64(1.2430103448374432), False)
+E           assert False is None
+
+tests/test_corrchange.py:1057: AssertionError
+____ test_bonferroni_at_alpha_is_none_at_alpha_over_the_pairs[4-sequential] ____
+[gw3] darwin -- Python 3.12.13 /Users/hgilde/dev/polars-online/.claude/slots/4/.venv/bin/python
+
+kind = 'sequential', k = 4
+
+    @pytest.mark.parametrize("kind", ["monitor", "sequential"])
+    @pytest.mark.parametrize("k", [3, 4])
+    def test_bonferroni_at_alpha_is_none_at_alpha_over_the_pairs(kind, k):
+        """``alpha_adjust="bonferroni"`` tests each pair at ``alpha / npairs``,
+        so it is ``"none"`` at that level, to the bit, on every field."""
+        cols = [f"x{i}" for i in range(k)]
+        # The break mid-span, at row 375, so a span straddles it.
+        df = pl.concat([pair(375, 0.2, seed=9, k=k), pair(525, 0.8, seed=10, k=k)])
+        kw = {"features": cols, "kind": kind, "window_rows": 150}
+        adjusted = run(df, alpha=0.05, **kw)
+        plain = run(df, alpha=0.05 / (k * (k - 1) // 2), alpha_adjust="none", **kw)
+        assert adjusted.equals(plain)
+>       assert adjusted["flag"].fill_null(False).any(), "a flag, so the level was read"
+E       AssertionError: a flag, so the level was read
+E       assert False
+E        +  where False = any()
+E        +    where any = shape: (900,)\nSeries: 'flag' [bool]\n[\n	false\n	false\n	false\n	false\n	false\n	…\n	false\n	false\n	false\n	false\n	false\n].any
+E        +      where shape: (900,)\nSeries: 'flag' [bool]\n[\n	false\n	false\n	false\n	false\n	false\n	…\n	false\n	false\n	false\n	false\n	false\n] = fill_null(False)
+E        +        where fill_null = shape: (900,)\nSeries: 'flag' [bool]\n[\n	null\n	null\n	null\n	null\n	null\n	…\n	null\n	null\n	null\n	null\n	null\n].fill_null
+
+tests/test_corrchange.py:958: AssertionError
+_________ test_the_monitor_cusum_is_statsmodels_ols_residual_cusum[2] __________
+[gw0] darwin -- Python 3.12.13 /Users/hgilde/dev/polars-online/.claude/slots/4/.venv/bin/python
+
+seed = 2
+
+    @pytest.mark.parametrize("seed", range(6))
+    def test_the_monitor_cusum_is_statsmodels_ols_residual_cusum(seed):
+        """At ``bandwidth = 1`` the statistic is statsmodels'
+        ``breaks_cusumolsresid(ξ, ddof=0)``, the OLS-residual CUSUM ``max_j
+        |Σ_{t≤j} uₜ| / √(Σu²)`` (Ploberger and Krämer 1992), on the delta-method
+        series: ``ξ`` sums to 0 over the span, as residuals do, and ``D̂²`` at
+        one lag is ``Σξ²/T``. Its p-value is scipy's ``kstwobign``, the limit the
+        critical value is read from. And the check on the scale ratio is the
+        same CUSUM of ``d = x̃² − ỹ²``: a span whose correlation CUSUM passes
+        the critical value flags where ``d``'s does not, and its flag is
+        withheld (null) where ``d``'s does too -- on streams whose correlation
+        breaks, and whose one column's scale doubles, at spans of 30 to 400
+        rows."""
+        from statsmodels.stats.diagnostic import breaks_cusumolsresid
+    
+        rng = np.random.default_rng(553 + seed)
+        span = [30, 60, 120, 200, 300, 400][seed]
+        n = 6 * span
+        a, e = rng.standard_normal((2, n))
+        rho = np.where((np.arange(n) // (span // 2)) % 3 == 0, 0.2, 0.8)
+        x = a * np.where(np.arange(n) % (2 * span) < span // 2, 1.0, 2.0)
+        y = rho * a + np.sqrt(1 - rho**2) * e
+        df = pl.DataFrame({"x0": x, "x1": y})
+        out = run(df, window_rows=span, bandwidth=1, alpha_adjust="none")
+        stat = out["stat"].to_numpy().astype(float)
+        crit = out["crit"].to_numpy().astype(float)
+        closes = np.flatnonzero(np.isfinite(stat))
+        assert closes.size == 6
+        seen = set()
+        for c in closes:
+            xi, d = _span_series(np.column_stack([x, y])[c - span + 1 : c + 1])
+            q, pval, _ = breaks_cusumolsresid(xi, ddof=0)
+            assert stat[c] == pytest.approx(q, rel=1e-12)
+            r, _, _ = breaks_cusumolsresid(d, ddof=0)
+            flag = out["flag"][int(c)]
+            want = bool(q > crit[c] and not r > crit[c])
+            withheld = bool(q > crit[c] and r > crit[c])
+>           assert flag is (None if withheld else want), (c, q, r, crit[c], flag)
+E           AssertionError: (np.int64(119), np.float64(2.073973963959692), np.float64(2.3559500047408948), np.float64(1.2767788357570924), True)
+E           assert True is None
+
+tests/test_corrchange.py:1057: AssertionError
+_________ test_the_monitor_cusum_is_statsmodels_ols_residual_cusum[3] __________
+[gw0] darwin -- Python 3.12.13 /Users/hgilde/dev/polars-online/.claude/slots/4/.venv/bin/python
+
+seed = 3
+
+    @pytest.mark.parametrize("seed", range(6))
+    def test_the_monitor_cusum_is_statsmodels_ols_residual_cusum(seed):
+        """At ``bandwidth = 1`` the statistic is statsmodels'
+        ``breaks_cusumolsresid(ξ, ddof=0)``, the OLS-residual CUSUM ``max_j
+        |Σ_{t≤j} uₜ| / √(Σu²)`` (Ploberger and Krämer 1992), on the delta-method
+        series: ``ξ`` sums to 0 over the span, as residuals do, and ``D̂²`` at
+        one lag is ``Σξ²/T``. Its p-value is scipy's ``kstwobign``, the limit the
+        critical value is read from. And the check on the scale ratio is the
+        same CUSUM of ``d = x̃² − ỹ²``: a span whose correlation CUSUM passes
+        the critical value flags where ``d``'s does not, and its flag is
+        withheld (null) where ``d``'s does too -- on streams whose correlation
+        breaks, and whose one column's scale doubles, at spans of 30 to 400
+        rows."""
+        from statsmodels.stats.diagnostic import breaks_cusumolsresid
+    
+        rng = np.random.default_rng(553 + seed)
+        span = [30, 60, 120, 200, 300, 400][seed]
+        n = 6 * span
+        a, e = rng.standard_normal((2, n))
+        rho = np.where((np.arange(n) // (span // 2)) % 3 == 0, 0.2, 0.8)
+        x = a * np.where(np.arange(n) % (2 * span) < span // 2, 1.0, 2.0)
+        y = rho * a + np.sqrt(1 - rho**2) * e
+        df = pl.DataFrame({"x0": x, "x1": y})
+        out = run(df, window_rows=span, bandwidth=1, alpha_adjust="none")
+        stat = out["stat"].to_numpy().astype(float)
+        crit = out["crit"].to_numpy().astype(float)
+        closes = np.flatnonzero(np.isfinite(stat))
+        assert closes.size == 6
+        seen = set()
+        for c in closes:
+            xi, d = _span_series(np.column_stack([x, y])[c - span + 1 : c + 1])
+            q, pval, _ = breaks_cusumolsresid(xi, ddof=0)
+            assert stat[c] == pytest.approx(q, rel=1e-12)
+            r, _, _ = breaks_cusumolsresid(d, ddof=0)
+            flag = out["flag"][int(c)]
+            want = bool(q > crit[c] and not r > crit[c])
+            withheld = bool(q > crit[c] and r > crit[c])
+>           assert flag is (None if withheld else want), (c, q, r, crit[c], flag)
+E           AssertionError: (np.int64(199), np.float64(2.780261920593758), np.float64(2.9046979783646516), np.float64(1.296239137734658), True)
+E           assert True is None
+
+tests/test_corrchange.py:1057: AssertionError
+_________ test_the_monitor_cusum_is_statsmodels_ols_residual_cusum[4] __________
+[gw0] darwin -- Python 3.12.13 /Users/hgilde/dev/polars-online/.claude/slots/4/.venv/bin/python
+
+seed = 4
+
+    @pytest.mark.parametrize("seed", range(6))
+    def test_the_monitor_cusum_is_statsmodels_ols_residual_cusum(seed):
+        """At ``bandwidth = 1`` the statistic is statsmodels'
+        ``breaks_cusumolsresid(ξ, ddof=0)``, the OLS-residual CUSUM ``max_j
+        |Σ_{t≤j} uₜ| / √(Σu²)`` (Ploberger and Krämer 1992), on the delta-method
+        series: ``ξ`` sums to 0 over the span, as residuals do, and ``D̂²`` at
+        one lag is ``Σξ²/T``. Its p-value is scipy's ``kstwobign``, the limit the
+        critical value is read from. And the check on the scale ratio is the
+        same CUSUM of ``d = x̃² − ỹ²``: a span whose correlation CUSUM passes
+        the critical value flags where ``d``'s does not, and its flag is
+        withheld (null) where ``d``'s does too -- on streams whose correlation
+        breaks, and whose one column's scale doubles, at spans of 30 to 400
+        rows."""
+        from statsmodels.stats.diagnostic import breaks_cusumolsresid
+    
+        rng = np.random.default_rng(553 + seed)
+        span = [30, 60, 120, 200, 300, 400][seed]
+        n = 6 * span
+        a, e = rng.standard_normal((2, n))
+        rho = np.where((np.arange(n) // (span // 2)) % 3 == 0, 0.2, 0.8)
+        x = a * np.where(np.arange(n) % (2 * span) < span // 2, 1.0, 2.0)
+        y = rho * a + np.sqrt(1 - rho**2) * e
+        df = pl.DataFrame({"x0": x, "x1": y})
+        out = run(df, window_rows=span, bandwidth=1, alpha_adjust="none")
+        stat = out["stat"].to_numpy().astype(float)
+        crit = out["crit"].to_numpy().astype(float)
+        closes = np.flatnonzero(np.isfinite(stat))
+        assert closes.size == 6
+        seen = set()
+        for c in closes:
+            xi, d = _span_series(np.column_stack([x, y])[c - span + 1 : c + 1])
+            q, pval, _ = breaks_cusumolsresid(xi, ddof=0)
+            assert stat[c] == pytest.approx(q, rel=1e-12)
+            r, _, _ = breaks_cusumolsresid(d, ddof=0)
+            flag = out["flag"][int(c)]
+            want = bool(q > crit[c] and not r > crit[c])
+            withheld = bool(q > crit[c] and r > crit[c])
+>           assert flag is (None if withheld else want), (c, q, r, crit[c], flag)
+E           AssertionError: (np.int64(299), np.float64(3.1574411410358927), np.float64(2.815688847493695), np.float64(1.3082127949293234), True)
+E           assert True is None
+
+tests/test_corrchange.py:1057: AssertionError
+_________ test_the_monitor_cusum_is_statsmodels_ols_residual_cusum[5] __________
+[gw0] darwin -- Python 3.12.13 /Users/hgilde/dev/polars-online/.claude/slots/4/.venv/bin/python
+
+seed = 5
+
+    @pytest.mark.parametrize("seed", range(6))
+    def test_the_monitor_cusum_is_statsmodels_ols_residual_cusum(seed):
+        """At ``bandwidth = 1`` the statistic is statsmodels'
+        ``breaks_cusumolsresid(ξ, ddof=0)``, the OLS-residual CUSUM ``max_j
+        |Σ_{t≤j} uₜ| / √(Σu²)`` (Ploberger and Krämer 1992), on the delta-method
+        series: ``ξ`` sums to 0 over the span, as residuals do, and ``D̂²`` at
+        one lag is ``Σξ²/T``. Its p-value is scipy's ``kstwobign``, the limit the
+        critical value is read from. And the check on the scale ratio is the
+        same CUSUM of ``d = x̃² − ỹ²``: a span whose correlation CUSUM passes
+        the critical value flags where ``d``'s does not, and its flag is
+        withheld (null) where ``d``'s does too -- on streams whose correlation
+        breaks, and whose one column's scale doubles, at spans of 30 to 400
+        rows."""
+        from statsmodels.stats.diagnostic import breaks_cusumolsresid
+    
+        rng = np.random.default_rng(553 + seed)
+        span = [30, 60, 120, 200, 300, 400][seed]
+        n = 6 * span
+        a, e = rng.standard_normal((2, n))
+        rho = np.where((np.arange(n) // (span // 2)) % 3 == 0, 0.2, 0.8)
+        x = a * np.where(np.arange(n) % (2 * span) < span // 2, 1.0, 2.0)
+        y = rho * a + np.sqrt(1 - rho**2) * e
+        df = pl.DataFrame({"x0": x, "x1": y})
+        out = run(df, window_rows=span, bandwidth=1, alpha_adjust="none")
+        stat = out["stat"].to_numpy().astype(float)
+        crit = out["crit"].to_numpy().astype(float)
+        closes = np.flatnonzero(np.isfinite(stat))
+        assert closes.size == 6
+        seen = set()
+        for c in closes:
+            xi, d = _span_series(np.column_stack([x, y])[c - span + 1 : c + 1])
+            q, pval, _ = breaks_cusumolsresid(xi, ddof=0)
+            assert stat[c] == pytest.approx(q, rel=1e-12)
+            r, _, _ = breaks_cusumolsresid(d, ddof=0)
+            flag = out["flag"][int(c)]
+            want = bool(q > crit[c] and not r > crit[c])
+            withheld = bool(q > crit[c] and r > crit[c])
+>           assert flag is (None if withheld else want), (c, q, r, crit[c], flag)
+E           AssertionError: (np.int64(399), np.float64(4.030016027202791), np.float64(3.279560077739587), np.float64(1.3147104697930236), True)
+E           assert True is None
+
+tests/test_corrchange.py:1057: AssertionError
+_____________ test_a_moved_scale_ratio_withholds_the_flag_by_name ______________
+[gw0] darwin -- Python 3.12.13 /Users/hgilde/dev/polars-online/.claude/slots/4/.venv/bin/python
+
+    def test_a_moved_scale_ratio_withholds_the_flag_by_name():
+        """The one condition the linear CUSUM does not remove: with the
+        correlation constant and one column's scale doubled half way through a
+        span, ``ξ``'s mean moves by ``−(ρ/2)(r_x − r_y)²`` and its CUSUM leaves
+        its null law, so at ``rho = 0.9`` it passes the critical value on most
+        such spans (0.93 of spans of 1,000 rows, measured). The same CUSUM of
+        ``x̃² − ỹ²`` sees the ratio move, and the flag is withheld: null, named
+        ``scale_ratio_moved`` by ``withheld_reason``. A correlation that breaks
+        with both scales steady flags, with no reason; a span where both scales
+        double together (a change of clock for the sums) is stable and flags
+        neither."""
+        rng = np.random.default_rng(91)
+        T = 1000
+    
+        def span(rho, sx=1.0, sy=1.0):
+            a, e = rng.standard_normal((2, T))
+            rho = np.asarray(rho)
+            x, y = a, rho * a + np.sqrt(1 - rho**2) * e
+            return pl.DataFrame({"x0": x * sx, "x1": y * sy})
+    
+        step = np.where(np.arange(T) < T // 2, 1.0, 2.0)
+        df = pl.concat(
+            [
+                span(0.9, sx=step),
+                span(np.where(np.arange(T) < T // 2, 0.2, 0.8)),
+                span(0.6, sx=step, sy=step),
+            ]
+        )
+        bank = rp.ModelBank([spec(window_rows=T, alpha_adjust="none")])
+        out = bank.fit_predict(df)
+        c = out["c"].struct.unnest()
+        reason = c["withheld_reason"].cast(pl.String)
+        ends = [T - 1, 2 * T - 1, 3 * T - 1]
+        assert c["stat"][ends[0]] > c["crit"][ends[0]]
+>       assert c["flag"][ends[0]] is None and reason[ends[0]] == "scale_ratio_moved"
+E       assert (False is None)
+
+tests/test_corrchange.py:1461: AssertionError
+___________ test_the_monitor_size_is_at_most_the_reviews[gauss-0.0] ____________
+[gw0] darwin -- Python 3.12.13 /Users/hgilde/dev/polars-online/.claude/slots/4/.venv/bin/python
+
+dgp = 'gauss', rho = 0.0
+
+    @pytest.mark.extended(reason="the review's size and power grid: 4,000 replications a cell")
+    @pytest.mark.parametrize(("dgp", "rho"), list(MONITOR_SIZE))
+    def test_the_monitor_size_is_at_most_the_reviews(dgp, rho):
+        reps = 4000
+        for T, want in zip((8, 20, 100, 200, 1000), MONITOR_SIZE[(dgp, rho)], strict=True):
+            rng = np.random.default_rng(553_000 + T)
+            x, y = _streams(rng, reps, T, rho, dgp)
+            out = _grouped(x, y, window_rows=T).filter(pl.col("i") == T - 1)
+            size = float((out["flag"] == True).sum()) / reps  # noqa: E712
+>           assert size <= want + _band(want, reps), (dgp, rho, T, size, want)
+E           AssertionError: ('gauss', 0.0, 8, 0.049, 0.008)
+E           assert 0.049 <= (0.008 + 0.004225636046798162)
+E            +  where 0.004225636046798162 = _band(0.008, 4000)
+
+tests/test_corrchange.py:1782: AssertionError
+___________ test_the_monitor_size_is_at_most_the_reviews[gauss-0.9] ____________
+[gw0] darwin -- Python 3.12.13 /Users/hgilde/dev/polars-online/.claude/slots/4/.venv/bin/python
+
+dgp = 'gauss', rho = 0.9
+
+    @pytest.mark.extended(reason="the review's size and power grid: 4,000 replications a cell")
+    @pytest.mark.parametrize(("dgp", "rho"), list(MONITOR_SIZE))
+    def test_the_monitor_size_is_at_most_the_reviews(dgp, rho):
+        reps = 4000
+        for T, want in zip((8, 20, 100, 200, 1000), MONITOR_SIZE[(dgp, rho)], strict=True):
+            rng = np.random.default_rng(553_000 + T)
+            x, y = _streams(rng, reps, T, rho, dgp)
+            out = _grouped(x, y, window_rows=T).filter(pl.col("i") == T - 1)
+            size = float((out["flag"] == True).sum()) / reps  # noqa: E712
+>           assert size <= want + _band(want, reps), (dgp, rho, T, size, want)
+E           AssertionError: ('gauss', 0.9, 8, 0.04525, 0.007)
+E           assert 0.04525 <= (0.007 + 0.0039547123789221384)
+E            +  where 0.0039547123789221384 = _band(0.007, 4000)
+
+tests/test_corrchange.py:1782: AssertionError
+_____________ test_the_monitor_size_is_at_most_the_reviews[t5-0.9] _____________
+[gw0] darwin -- Python 3.12.13 /Users/hgilde/dev/polars-online/.claude/slots/4/.venv/bin/python
+
+dgp = 't5', rho = 0.9
+
+    @pytest.mark.extended(reason="the review's size and power grid: 4,000 replications a cell")
+    @pytest.mark.parametrize(("dgp", "rho"), list(MONITOR_SIZE))
+    def test_the_monitor_size_is_at_most_the_reviews(dgp, rho):
+        reps = 4000
+        for T, want in zip((8, 20, 100, 200, 1000), MONITOR_SIZE[(dgp, rho)], strict=True):
+            rng = np.random.default_rng(553_000 + T)
+            x, y = _streams(rng, reps, T, rho, dgp)
+            out = _grouped(x, y, window_rows=T).filter(pl.col("i") == T - 1)
+            size = float((out["flag"] == True).sum()) / reps  # noqa: E712
+>           assert size <= want + _band(want, reps), (dgp, rho, T, size, want)
+E           AssertionError: ('t5', 0.9, 8, 0.04875, 0.007)
+E           assert 0.04875 <= (0.007 + 0.0039547123789221384)
+E            +  where 0.0039547123789221384 = _band(0.007, 4000)
+
+tests/test_corrchange.py:1782: AssertionError
+__________ test_the_monitor_size_is_at_most_the_reviews[garch_hi-0.6] __________
+[gw0] darwin -- Python 3.12.13 /Users/hgilde/dev/polars-online/.claude/slots/4/.venv/bin/python
+
+dgp = 'garch_hi', rho = 0.6
+
+    @pytest.mark.extended(reason="the review's size and power grid: 4,000 replications a cell")
+    @pytest.mark.parametrize(("dgp", "rho"), list(MONITOR_SIZE))
+    def test_the_monitor_size_is_at_most_the_reviews(dgp, rho):
+        reps = 4000
+        for T, want in zip((8, 20, 100, 200, 1000), MONITOR_SIZE[(dgp, rho)], strict=True):
+            rng = np.random.default_rng(553_000 + T)
+            x, y = _streams(rng, reps, T, rho, dgp)
+            out = _grouped(x, y, window_rows=T).filter(pl.col("i") == T - 1)
+            size = float((out["flag"] == True).sum()) / reps  # noqa: E712
+>           assert size <= want + _band(want, reps), (dgp, rho, T, size, want)
+E           AssertionError: ('garch_hi', 0.6, 8, 0.05125, 0.009)
+E           assert 0.05125 <= (0.009 + 0.004479704231308134)
+E            +  where 0.004479704231308134 = _band(0.009, 4000)
+
+tests/test_corrchange.py:1782: AssertionError
+________ test_the_monitor_size_is_at_most_the_reviews[both_double-0.0] _________
+[gw0] darwin -- Python 3.12.13 /Users/hgilde/dev/polars-online/.claude/slots/4/.venv/bin/python
+
+dgp = 'both_double', rho = 0.0
+
+    @pytest.mark.extended(reason="the review's size and power grid: 4,000 replications a cell")
+    @pytest.mark.parametrize(("dgp", "rho"), list(MONITOR_SIZE))
+    def test_the_monitor_size_is_at_most_the_reviews(dgp, rho):
+        reps = 4000
+        for T, want in zip((8, 20, 100, 200, 1000), MONITOR_SIZE[(dgp, rho)], strict=True):
+            rng = np.random.default_rng(553_000 + T)
+            x, y = _streams(rng, reps, T, rho, dgp)
+            out = _grouped(x, y, window_rows=T).filter(pl.col("i") == T - 1)
+            size = float((out["flag"] == True).sum()) / reps  # noqa: E712
+>           assert size <= want + _band(want, reps), (dgp, rho, T, size, want)
+E           AssertionError: ('both_double', 0.0, 8, 0.06075, 0.01)
+E           assert 0.06075 <= (0.01 + 0.004719639816765682)
+E            +  where 0.004719639816765682 = _band(0.01, 4000)
+
+tests/test_corrchange.py:1782: AssertionError
+________ test_the_monitor_size_is_at_most_the_reviews[one_doubles-0.6] _________
+[gw0] darwin -- Python 3.12.13 /Users/hgilde/dev/polars-online/.claude/slots/4/.venv/bin/python
+
+dgp = 'one_doubles', rho = 0.6
+
+    @pytest.mark.extended(reason="the review's size and power grid: 4,000 replications a cell")
+    @pytest.mark.parametrize(("dgp", "rho"), list(MONITOR_SIZE))
+    def test_the_monitor_size_is_at_most_the_reviews(dgp, rho):
+        reps = 4000
+        for T, want in zip((8, 20, 100, 200, 1000), MONITOR_SIZE[(dgp, rho)], strict=True):
+            rng = np.random.default_rng(553_000 + T)
+            x, y = _streams(rng, reps, T, rho, dgp)
+            out = _grouped(x, y, window_rows=T).filter(pl.col("i") == T - 1)
+            size = float((out["flag"] == True).sum()) / reps  # noqa: E712
+>           assert size <= want + _band(want, reps), (dgp, rho, T, size, want)
+E           AssertionError: ('one_doubles', 0.6, 8, 0.053, 0.009)
+E           assert 0.053 <= (0.009 + 0.004479704231308134)
+E            +  where 0.004479704231308134 = _band(0.009, 4000)
+
+tests/test_corrchange.py:1782: AssertionError
+___________ test_bank_dependence_table_fresh_reads_groups_and_gating ___________
+[gw1] darwin -- Python 3.12.13 /Users/hgilde/dev/polars-online/.claude/slots/4/.venv/bin/python
+
+    def test_bank_dependence_table_fresh_reads_groups_and_gating():
+        rng = np.random.default_rng(505)
+        n = 80
+        df = pl.DataFrame(
+            {
+                "g": ["a" if i % 2 == 0 else "b" for i in range(n)],
+                "x0": rng.standard_normal(n),
+                "x1": rng.standard_normal(n),
+                "y": rng.standard_normal(n),
+            }
+        )
+        df = df.with_columns(y=pl.col("x0") ** 2 + 0.1 * pl.col("y"))
+    
+        spec = rp.spec.dependence(
+            "dep",
+            targets=["y"],
+            features=["x0", "x1"],
+            measures=["mi", "spearman", "kendall", "xi"],
+            bins=6,
+            bin_warm_rows=15,
+            window_rows=25,
+            rank_every_rows=10,
+            group="g",
+        )
+        # Also test a second spec with rank_every_rows=1 to compare fresh table reads.
+        spec_every = rp.spec.dependence(
+            "dep_every",
+            targets=["y"],
+            features=["x0", "x1"],
+            measures=["mi", "spearman", "kendall", "xi"],
+            bins=6,
+            bin_warm_rows=15,
+            window_rows=25,
+            rank_every_rows=1,
+            group="g",
+        )
+        bank = rp.ModelBank([spec, spec_every])
+        # Empty bank returns 0-row table with the exact schema.
+        empty = bank.dependence("dep")
+        assert empty.height == 0
+        assert empty.columns == [
+            "spec",
+            "group",
+            "instance",
+            "half_life",
+            "lam",
+            "feature",
+            "target",
+            "weight_sum",
+            "mi",
+            "spearman",
+            "kendall",
+            "xi",
+        ]
+    
+        bank.fit(df)
+        t_throttled = bank.dependence("dep")
+        t_fresh = bank.dependence("dep_every")
+        # Bank.dependence computes fresh exact ranks even when rank_every_rows=10!
+>       assert t_throttled.drop("spec").equals(t_fresh.drop("spec"))
+E       AssertionError: assert False
+E        +  where False = equals(shape: (4, 11)\n┌───────┬──────────┬───────────┬──────┬───┬──────────┬──────────┬──────────┬───────────┐\n│ group ┆ inst...73846 ┆ 0.066667 ┆ -0.100962 │\n└───────┴──────────┴───────────┴──────┴───┴──────────┴──────────┴──────────┴───────────┘)
+E        +    where equals = shape: (4, 11)\n┌───────┬──────────┬───────────┬──────┬───┬──────────┬──────────┬──────────┬───────────┐\n│ group ┆ inst...73846 ┆ 0.066667 ┆ -0.100962 │\n└───────┴──────────┴───────────┴──────┴───┴──────────┴──────────┴──────────┴───────────┘.equals
+E        +      where shape: (4, 11)\n┌───────┬──────────┬───────────┬──────┬───┬──────────┬──────────┬──────────┬───────────┐\n│ group ┆ inst...73846 ┆ 0.066667 ┆ -0.100962 │\n└───────┴──────────┴───────────┴──────┴───┴──────────┴──────────┴──────────┴───────────┘ = drop('spec')
+E        +        where drop = shape: (4, 12)\n┌──────┬───────┬──────────┬───────────┬───┬──────────┬──────────┬──────────┬───────────┐\n│ spec ┆ group...73846 ┆ 0.066667 ┆ -0.100962 │\n└──────┴───────┴──────────┴───────────┴───┴──────────┴──────────┴──────────┴───────────┘.drop
+E        +    and   shape: (4, 11)\n┌───────┬──────────┬───────────┬──────┬───┬──────────┬──────────┬──────────┬───────────┐\n│ group ┆ inst...73846 ┆ 0.066667 ┆ -0.100962 │\n└───────┴──────────┴───────────┴──────┴───┴──────────┴──────────┴──────────┴───────────┘ = drop('spec')
+E        +      where drop = shape: (4, 12)\n┌───────────┬───────┬──────────┬───────────┬───┬──────────┬──────────┬──────────┬───────────┐\n│ spec   ... ┆ 0.066667 ┆ -0.100962 │\n└───────────┴───────┴──────────┴───────────┴───┴──────────┴──────────┴──────────┴───────────┘.drop
+
+tests/test_dependence.py:433: AssertionError
+_ test_a_clock_window_reads_the_rows_in_it_against_scipy_and_sklearn[True-right] _
+[gw1] darwin -- Python 3.12.13 /Users/hgilde/dev/polars-online/.claude/slots/4/.venv/bin/python
+
+closed = 'right', ranks = True
+
+    @pytest.mark.parametrize("closed", ["right", "both"])
+    @pytest.mark.parametrize("ranks", [True, False])
+    def test_a_clock_window_reads_the_rows_in_it_against_scipy_and_sklearn(closed, ranks):
+        """PLAN 584 M14-14: every value read through a clock window is held to
+        the oracle on the rows whose clock lies in it, row by row: an irregular
+        number clock starting below zero (gaps 0.25 to 3, two exactly the
+        window apart), ``closed`` both ways, MI alone (a window of bins) and
+        with every rank measure (a window of values). Each row reads the rows
+        before it whose clock is within ``window_size`` of its own (``right``:
+        under it; ``both``: at most it): MI against ``mutual_info_score`` on the
+        binned rows at the given edges, Miller-Madow against its definition,
+        Kendall's tau-b, Spearman's rho and Chatterjee's xi against scipy's, and
+        ``weight_sum`` against the rows' count, with ``min_weight`` of 4 gating
+        each read on its own rows."""
+        rng = np.random.default_rng(1414)
+        n = 160
+        gaps = rng.choice([0.25, 0.5, 1.0, 1.5, 3.0], size=n)
+        gaps[40] = 5.0
+        t = -30.0 + np.cumsum(gaps)
+        x = rng.standard_normal(n)
+        y = np.sin(2 * x) + 0.3 * rng.standard_normal(n)
+        span = 10.0
+        # Two rows exactly the window apart, so `closed` decides one of them.
+        t[90] = t[80] + span
+        t[91:] = t[90] + np.cumsum(gaps[91:])
+        edges = [-1.0, -0.3, 0.3, 1.0]
+        measures = ["mi", "mi_mm"] + (["kendall", "spearman", "xi"] if ranks else [])
+        spec = rp.spec.dependence(
+            "d",
+            targets=["y"],
+            features=["x"],
+            measures=measures,
+            bin_edges=[edges],
+            target_bin_edges=[edges],
+            window_size=span,
+            closed=closed,
+            clock="t",
+            gap_cap=100.0,
+            min_weight=4.0,
+            **({"rank_every_rows": 1} if ranks else {}),
+        )
+>       out = rp.ModelBank([spec]).fit_predict(pl.DataFrame({"t": t, "x": x, "y": y})).unnest("d")
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_dependence.py:884: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+python/rheon/polars/_bank.py:916: in fit_predict
+    return self._fit_predict_from(df, 0)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = ModelBank(['d'], groups=0, rows_fed=0)
+df = shape: (160, 3)
+┌────────┬───────────┬───────────┐
+│ t      ┆ x         ┆ y         │
+│ ---    ┆ ---       ┆ ---      ... ┆ -1.425555 │
+│ 155.0  ┆ 1.457275  ┆ 0.216068  │
+│ 156.0  ┆ 0.416166  ┆ 0.908707  │
+└────────┴───────────┴───────────┘
+row_base = 0, learn_only = False, what = 'fit_predict'
+
+    def _fit_predict_from(
+        self, df: pl.DataFrame, row_base: int, learn_only: bool = False, what: str = "fit_predict"
+    ) -> pl.DataFrame:
+        """:meth:`fit_predict` for rows ``row_base..`` of a longer input: an error
+        names the input's row, not the chunk's. The chunked surfaces pass the rows
+        they have fed before the chunk; ``learn_only`` is :meth:`fit`'s run, which
+        keeps no prediction. ``what`` is the public method the caller used, for a
+        chunk that is not a frame (review round 4, SF11: it named
+        ``fit_predict`` under :meth:`fit_predict_batches` and :meth:`fit`)."""
+        self._check_frame(df, what)
+>       outs = self._native.fit_predict(df, row_base, learn_only)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       ValueError: spec "d": clock column "t" steps back by 1.25 at row 90 (counting from 0), and restart_after_step_back is not set, so the bank refused the chunk and learned none of it. Sort the rows by the clock, skip the rows a saved state has learned with ModelBank.skip_learned (or --skip-learned), or set restart_after_step_back below 1.25 to reset the model at such a step back (0 resets it at every one). See https://github.com/rheon-dev/rheon/blob/main/docs/how-to/put-rows-in-clock-order.md#fix-a-chunk-the-bank-refused for which to choose.
+
+python/rheon/polars/_bank.py:928: ValueError
+_ test_a_clock_window_reads_the_rows_in_it_against_scipy_and_sklearn[True-both] _
+[gw1] darwin -- Python 3.12.13 /Users/hgilde/dev/polars-online/.claude/slots/4/.venv/bin/python
+
+closed = 'both', ranks = True
+
+    @pytest.mark.parametrize("closed", ["right", "both"])
+    @pytest.mark.parametrize("ranks", [True, False])
+    def test_a_clock_window_reads_the_rows_in_it_against_scipy_and_sklearn(closed, ranks):
+        """PLAN 584 M14-14: every value read through a clock window is held to
+        the oracle on the rows whose clock lies in it, row by row: an irregular
+        number clock starting below zero (gaps 0.25 to 3, two exactly the
+        window apart), ``closed`` both ways, MI alone (a window of bins) and
+        with every rank measure (a window of values). Each row reads the rows
+        before it whose clock is within ``window_size`` of its own (``right``:
+        under it; ``both``: at most it): MI against ``mutual_info_score`` on the
+        binned rows at the given edges, Miller-Madow against its definition,
+        Kendall's tau-b, Spearman's rho and Chatterjee's xi against scipy's, and
+        ``weight_sum`` against the rows' count, with ``min_weight`` of 4 gating
+        each read on its own rows."""
+        rng = np.random.default_rng(1414)
+        n = 160
+        gaps = rng.choice([0.25, 0.5, 1.0, 1.5, 3.0], size=n)
+        gaps[40] = 5.0
+        t = -30.0 + np.cumsum(gaps)
+        x = rng.standard_normal(n)
+        y = np.sin(2 * x) + 0.3 * rng.standard_normal(n)
+        span = 10.0
+        # Two rows exactly the window apart, so `closed` decides one of them.
+        t[90] = t[80] + span
+        t[91:] = t[90] + np.cumsum(gaps[91:])
+        edges = [-1.0, -0.3, 0.3, 1.0]
+        measures = ["mi", "mi_mm"] + (["kendall", "spearman", "xi"] if ranks else [])
+        spec = rp.spec.dependence(
+            "d",
+            targets=["y"],
+            features=["x"],
+            measures=measures,
+            bin_edges=[edges],
+            target_bin_edges=[edges],
+            window_size=span,
+            closed=closed,
+            clock="t",
+            gap_cap=100.0,
+            min_weight=4.0,
+            **({"rank_every_rows": 1} if ranks else {}),
+        )
+>       out = rp.ModelBank([spec]).fit_predict(pl.DataFrame({"t": t, "x": x, "y": y})).unnest("d")
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_dependence.py:884: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+python/rheon/polars/_bank.py:916: in fit_predict
+    return self._fit_predict_from(df, 0)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = ModelBank(['d'], groups=0, rows_fed=0)
+df = shape: (160, 3)
+┌────────┬───────────┬───────────┐
+│ t      ┆ x         ┆ y         │
+│ ---    ┆ ---       ┆ ---      ... ┆ -1.425555 │
+│ 155.0  ┆ 1.457275  ┆ 0.216068  │
+│ 156.0  ┆ 0.416166  ┆ 0.908707  │
+└────────┴───────────┴───────────┘
+row_base = 0, learn_only = False, what = 'fit_predict'
+
+    def _fit_predict_from(
+        self, df: pl.DataFrame, row_base: int, learn_only: bool = False, what: str = "fit_predict"
+    ) -> pl.DataFrame:
+        """:meth:`fit_predict` for rows ``row_base..`` of a longer input: an error
+        names the input's row, not the chunk's. The chunked surfaces pass the rows
+        they have fed before the chunk; ``learn_only`` is :meth:`fit`'s run, which
+        keeps no prediction. ``what`` is the public method the caller used, for a
+        chunk that is not a frame (review round 4, SF11: it named
+        ``fit_predict`` under :meth:`fit_predict_batches` and :meth:`fit`)."""
+        self._check_frame(df, what)
+>       outs = self._native.fit_predict(df, row_base, learn_only)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       ValueError: spec "d": clock column "t" steps back by 1.25 at row 90 (counting from 0), and restart_after_step_back is not set, so the bank refused the chunk and learned none of it. Sort the rows by the clock, skip the rows a saved state has learned with ModelBank.skip_learned (or --skip-learned), or set restart_after_step_back below 1.25 to reset the model at such a step back (0 resets it at every one). See https://github.com/rheon-dev/rheon/blob/main/docs/how-to/put-rows-in-clock-order.md#fix-a-chunk-the-bank-refused for which to choose.
+
+python/rheon/polars/_bank.py:928: ValueError
+_ test_a_clock_window_reads_the_rows_in_it_against_scipy_and_sklearn[False-right] _
+[gw1] darwin -- Python 3.12.13 /Users/hgilde/dev/polars-online/.claude/slots/4/.venv/bin/python
+
+closed = 'right', ranks = False
+
+    @pytest.mark.parametrize("closed", ["right", "both"])
+    @pytest.mark.parametrize("ranks", [True, False])
+    def test_a_clock_window_reads_the_rows_in_it_against_scipy_and_sklearn(closed, ranks):
+        """PLAN 584 M14-14: every value read through a clock window is held to
+        the oracle on the rows whose clock lies in it, row by row: an irregular
+        number clock starting below zero (gaps 0.25 to 3, two exactly the
+        window apart), ``closed`` both ways, MI alone (a window of bins) and
+        with every rank measure (a window of values). Each row reads the rows
+        before it whose clock is within ``window_size`` of its own (``right``:
+        under it; ``both``: at most it): MI against ``mutual_info_score`` on the
+        binned rows at the given edges, Miller-Madow against its definition,
+        Kendall's tau-b, Spearman's rho and Chatterjee's xi against scipy's, and
+        ``weight_sum`` against the rows' count, with ``min_weight`` of 4 gating
+        each read on its own rows."""
+        rng = np.random.default_rng(1414)
+        n = 160
+        gaps = rng.choice([0.25, 0.5, 1.0, 1.5, 3.0], size=n)
+        gaps[40] = 5.0
+        t = -30.0 + np.cumsum(gaps)
+        x = rng.standard_normal(n)
+        y = np.sin(2 * x) + 0.3 * rng.standard_normal(n)
+        span = 10.0
+        # Two rows exactly the window apart, so `closed` decides one of them.
+        t[90] = t[80] + span
+        t[91:] = t[90] + np.cumsum(gaps[91:])
+        edges = [-1.0, -0.3, 0.3, 1.0]
+        measures = ["mi", "mi_mm"] + (["kendall", "spearman", "xi"] if ranks else [])
+        spec = rp.spec.dependence(
+            "d",
+            targets=["y"],
+            features=["x"],
+            measures=measures,
+            bin_edges=[edges],
+            target_bin_edges=[edges],
+            window_size=span,
+            closed=closed,
+            clock="t",
+            gap_cap=100.0,
+            min_weight=4.0,
+            **({"rank_every_rows": 1} if ranks else {}),
+        )
+>       out = rp.ModelBank([spec]).fit_predict(pl.DataFrame({"t": t, "x": x, "y": y})).unnest("d")
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_dependence.py:884: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+python/rheon/polars/_bank.py:916: in fit_predict
+    return self._fit_predict_from(df, 0)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = ModelBank(['d'], groups=0, rows_fed=0)
+df = shape: (160, 3)
+┌────────┬───────────┬───────────┐
+│ t      ┆ x         ┆ y         │
+│ ---    ┆ ---       ┆ ---      ... ┆ -1.425555 │
+│ 155.0  ┆ 1.457275  ┆ 0.216068  │
+│ 156.0  ┆ 0.416166  ┆ 0.908707  │
+└────────┴───────────┴───────────┘
+row_base = 0, learn_only = False, what = 'fit_predict'
+
+    def _fit_predict_from(
+        self, df: pl.DataFrame, row_base: int, learn_only: bool = False, what: str = "fit_predict"
+    ) -> pl.DataFrame:
+        """:meth:`fit_predict` for rows ``row_base..`` of a longer input: an error
+        names the input's row, not the chunk's. The chunked surfaces pass the rows
+        they have fed before the chunk; ``learn_only`` is :meth:`fit`'s run, which
+        keeps no prediction. ``what`` is the public method the caller used, for a
+        chunk that is not a frame (review round 4, SF11: it named
+        ``fit_predict`` under :meth:`fit_predict_batches` and :meth:`fit`)."""
+        self._check_frame(df, what)
+>       outs = self._native.fit_predict(df, row_base, learn_only)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       ValueError: spec "d": clock column "t" steps back by 1.25 at row 90 (counting from 0), and restart_after_step_back is not set, so the bank refused the chunk and learned none of it. Sort the rows by the clock, skip the rows a saved state has learned with ModelBank.skip_learned (or --skip-learned), or set restart_after_step_back below 1.25 to reset the model at such a step back (0 resets it at every one). See https://github.com/rheon-dev/rheon/blob/main/docs/how-to/put-rows-in-clock-order.md#fix-a-chunk-the-bank-refused for which to choose.
+
+python/rheon/polars/_bank.py:928: ValueError
+_ test_a_clock_window_reads_the_rows_in_it_against_scipy_and_sklearn[False-both] _
+[gw1] darwin -- Python 3.12.13 /Users/hgilde/dev/polars-online/.claude/slots/4/.venv/bin/python
+
+closed = 'both', ranks = False
+
+    @pytest.mark.parametrize("closed", ["right", "both"])
+    @pytest.mark.parametrize("ranks", [True, False])
+    def test_a_clock_window_reads_the_rows_in_it_against_scipy_and_sklearn(closed, ranks):
+        """PLAN 584 M14-14: every value read through a clock window is held to
+        the oracle on the rows whose clock lies in it, row by row: an irregular
+        number clock starting below zero (gaps 0.25 to 3, two exactly the
+        window apart), ``closed`` both ways, MI alone (a window of bins) and
+        with every rank measure (a window of values). Each row reads the rows
+        before it whose clock is within ``window_size`` of its own (``right``:
+        under it; ``both``: at most it): MI against ``mutual_info_score`` on the
+        binned rows at the given edges, Miller-Madow against its definition,
+        Kendall's tau-b, Spearman's rho and Chatterjee's xi against scipy's, and
+        ``weight_sum`` against the rows' count, with ``min_weight`` of 4 gating
+        each read on its own rows."""
+        rng = np.random.default_rng(1414)
+        n = 160
+        gaps = rng.choice([0.25, 0.5, 1.0, 1.5, 3.0], size=n)
+        gaps[40] = 5.0
+        t = -30.0 + np.cumsum(gaps)
+        x = rng.standard_normal(n)
+        y = np.sin(2 * x) + 0.3 * rng.standard_normal(n)
+        span = 10.0
+        # Two rows exactly the window apart, so `closed` decides one of them.
+        t[90] = t[80] + span
+        t[91:] = t[90] + np.cumsum(gaps[91:])
+        edges = [-1.0, -0.3, 0.3, 1.0]
+        measures = ["mi", "mi_mm"] + (["kendall", "spearman", "xi"] if ranks else [])
+        spec = rp.spec.dependence(
+            "d",
+            targets=["y"],
+            features=["x"],
+            measures=measures,
+            bin_edges=[edges],
+            target_bin_edges=[edges],
+            window_size=span,
+            closed=closed,
+            clock="t",
+            gap_cap=100.0,
+            min_weight=4.0,
+            **({"rank_every_rows": 1} if ranks else {}),
+        )
+>       out = rp.ModelBank([spec]).fit_predict(pl.DataFrame({"t": t, "x": x, "y": y})).unnest("d")
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_dependence.py:884: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+python/rheon/polars/_bank.py:916: in fit_predict
+    return self._fit_predict_from(df, 0)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = ModelBank(['d'], groups=0, rows_fed=0)
+df = shape: (160, 3)
+┌────────┬───────────┬───────────┐
+│ t      ┆ x         ┆ y         │
+│ ---    ┆ ---       ┆ ---      ... ┆ -1.425555 │
+│ 155.0  ┆ 1.457275  ┆ 0.216068  │
+│ 156.0  ┆ 0.416166  ┆ 0.908707  │
+└────────┴───────────┴───────────┘
+row_base = 0, learn_only = False, what = 'fit_predict'
+
+    def _fit_predict_from(
+        self, df: pl.DataFrame, row_base: int, learn_only: bool = False, what: str = "fit_predict"
+    ) -> pl.DataFrame:
+        """:meth:`fit_predict` for rows ``row_base..`` of a longer input: an error
+        names the input's row, not the chunk's. The chunked surfaces pass the rows
+        they have fed before the chunk; ``learn_only`` is :meth:`fit`'s run, which
+        keeps no prediction. ``what`` is the public method the caller used, for a
+        chunk that is not a frame (review round 4, SF11: it named
+        ``fit_predict`` under :meth:`fit_predict_batches` and :meth:`fit`)."""
+        self._check_frame(df, what)
+>       outs = self._native.fit_predict(df, row_base, learn_only)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       ValueError: spec "d": clock column "t" steps back by 1.25 at row 90 (counting from 0), and restart_after_step_back is not set, so the bank refused the chunk and learned none of it. Sort the rows by the clock, skip the rows a saved state has learned with ModelBank.skip_learned (or --skip-learned), or set restart_after_step_back below 1.25 to reset the model at such a step back (0 resets it at every one). See https://github.com/rheon-dev/rheon/blob/main/docs/how-to/put-rows-in-clock-order.md#fix-a-chunk-the-bank-refused for which to choose.
+
+python/rheon/polars/_bank.py:928: ValueError
+___________ test_the_sequential_power_is_at_least_the_reviews[brk0] ____________
+[gw2] darwin -- Python 3.12.13 /Users/hgilde/dev/polars-online/.claude/slots/4/.venv/bin/python
+
+brk = (0.5, 0.7, 12, 0.0)
+
+    @pytest.mark.extended(reason="the review's size and power grid: 4,000 replications a cell")
+    @pytest.mark.parametrize("brk", list(SEQUENTIAL_POWER))
+    def test_the_sequential_power_is_at_least_the_reviews(brk):
+        r0, r1, k, gamma = brk
+        before, after, delay = SEQUENTIAL_POWER[brk]
+        m, reps = 250, 4000
+        rng = np.random.default_rng(553_300 + k)
+        rho = np.full(2 * m, r0)
+        rho[m + k :] = r1
+        x, y = _streams(rng, reps, 2 * m, rho, "gauss")
+        first = _first_flags(x, y, m, gamma)
+        early = float(((first > 0) & (first <= k)).mean())
+        late = first[first > k]
+        assert early <= before + _band(before, reps), (brk, early)
+>       assert late.size / reps >= after - _band(after, reps), (brk, late.size / reps)
+E       AssertionError: ((0.5, 0.7, 12, 0.0), 0.8195)
+E       assert (3278 / 4000) >= (0.86 - 0.016459040069214243)
+E        +  where 3278 = array([ 69, 112, 143, ..., 202,  87, 110], shape=(3278,)).size
+E        +  and   0.016459040069214243 = _band(0.86, 4000)
+
+tests/test_corrchange.py:1833: AssertionError
+___________ test_the_sequential_power_is_at_least_the_reviews[brk3] ____________
+[gw2] darwin -- Python 3.12.13 /Users/hgilde/dev/polars-online/.claude/slots/4/.venv/bin/python
+
+brk = (0.9, 0.7, 62, 0.45)
+
+    @pytest.mark.extended(reason="the review's size and power grid: 4,000 replications a cell")
+    @pytest.mark.parametrize("brk", list(SEQUENTIAL_POWER))
+    def test_the_sequential_power_is_at_least_the_reviews(brk):
+        r0, r1, k, gamma = brk
+        before, after, delay = SEQUENTIAL_POWER[brk]
+        m, reps = 250, 4000
+        rng = np.random.default_rng(553_300 + k)
+        rho = np.full(2 * m, r0)
+        rho[m + k :] = r1
+        x, y = _streams(rng, reps, 2 * m, rho, "gauss")
+        first = _first_flags(x, y, m, gamma)
+        early = float(((first > 0) & (first <= k)).mean())
+        late = first[first > k]
+        assert early <= before + _band(before, reps), (brk, early)
+>       assert late.size / reps >= after - _band(after, reps), (brk, late.size / reps)
+E       AssertionError: ((0.9, 0.7, 62, 0.45), 0.93025)
+E       assert (3721 / 4000) >= (0.962 - 0.0090692337052256)
+E        +  where 3721 = array([ 76,  95, 103, ..., 126, 131,  92], shape=(3721,)).size
+E        +  and   0.0090692337052256 = _band(0.962, 4000)
+
+tests/test_corrchange.py:1833: AssertionError
+___________ test_the_sequential_power_is_at_least_the_reviews[brk4] ____________
+[gw2] darwin -- Python 3.12.13 /Users/hgilde/dev/polars-online/.claude/slots/4/.venv/bin/python
+
+brk = (0.5, -0.5, 12, 0.0)
+
+    @pytest.mark.extended(reason="the review's size and power grid: 4,000 replications a cell")
+    @pytest.mark.parametrize("brk", list(SEQUENTIAL_POWER))
+    def test_the_sequential_power_is_at_least_the_reviews(brk):
+        r0, r1, k, gamma = brk
+        before, after, delay = SEQUENTIAL_POWER[brk]
+        m, reps = 250, 4000
+        rng = np.random.default_rng(553_300 + k)
+        rho = np.full(2 * m, r0)
+        rho[m + k :] = r1
+        x, y = _streams(rng, reps, 2 * m, rho, "gauss")
+        first = _first_flags(x, y, m, gamma)
+        early = float(((first > 0) & (first <= k)).mean())
+        late = first[first > k]
+        assert early <= before + _band(before, reps), (brk, early)
+>       assert late.size / reps >= after - _band(after, reps), (brk, late.size / reps)
+E       AssertionError: ((0.5, -0.5, 12, 0.0), 0.952)
+E       assert (3808 / 4000) >= (1.0 - 0.0)
+E        +  where 3808 = array([36, 58, 37, ..., 56, 58, 45], shape=(3808,)).size
+E        +  and   0.0 = _band(1.0, 4000)
+
+tests/test_corrchange.py:1833: AssertionError
+___________ test_the_sequential_power_is_at_least_the_reviews[brk1] ____________
+[gw1] darwin -- Python 3.12.13 /Users/hgilde/dev/polars-online/.claude/slots/4/.venv/bin/python
+
+brk = (0.5, 0.7, 12, 0.45)
+
+    @pytest.mark.extended(reason="the review's size and power grid: 4,000 replications a cell")
+    @pytest.mark.parametrize("brk", list(SEQUENTIAL_POWER))
+    def test_the_sequential_power_is_at_least_the_reviews(brk):
+        r0, r1, k, gamma = brk
+        before, after, delay = SEQUENTIAL_POWER[brk]
+        m, reps = 250, 4000
+        rng = np.random.default_rng(553_300 + k)
+        rho = np.full(2 * m, r0)
+        rho[m + k :] = r1
+        x, y = _streams(rng, reps, 2 * m, rho, "gauss")
+        first = _first_flags(x, y, m, gamma)
+        early = float(((first > 0) & (first <= k)).mean())
+        late = first[first > k]
+        assert early <= before + _band(before, reps), (brk, early)
+>       assert late.size / reps >= after - _band(after, reps), (brk, late.size / reps)
+E       AssertionError: ((0.5, 0.7, 12, 0.45), 0.68925)
+E       assert (2757 / 4000) >= (0.723 - 0.021227570515723177)
+E        +  where 2757 = array([ 51, 112,  55, ..., 224,  52, 110], shape=(2757,)).size
+E        +  and   0.021227570515723177 = _band(0.723, 4000)
+
+tests/test_corrchange.py:1833: AssertionError
+___________ test_the_sequential_power_is_at_least_the_reviews[brk5] ____________
+[gw2] darwin -- Python 3.12.13 /Users/hgilde/dev/polars-online/.claude/slots/4/.venv/bin/python
+
+brk = (0.0, 0.5, 62, 0.0)
+
+    @pytest.mark.extended(reason="the review's size and power grid: 4,000 replications a cell")
+    @pytest.mark.parametrize("brk", list(SEQUENTIAL_POWER))
+    def test_the_sequential_power_is_at_least_the_reviews(brk):
+        r0, r1, k, gamma = brk
+        before, after, delay = SEQUENTIAL_POWER[brk]
+        m, reps = 250, 4000
+        rng = np.random.default_rng(553_300 + k)
+        rho = np.full(2 * m, r0)
+        rho[m + k :] = r1
+        x, y = _streams(rng, reps, 2 * m, rho, "gauss")
+        first = _first_flags(x, y, m, gamma)
+        early = float(((first > 0) & (first <= k)).mean())
+        late = first[first > k]
+        assert early <= before + _band(before, reps), (brk, early)
+>       assert late.size / reps >= after - _band(after, reps), (brk, late.size / reps)
+E       AssertionError: ((0.0, 0.5, 62, 0.0), 0.93675)
+E       assert (3747 / 4000) >= (0.984 - 0.0059518064484658795)
+E        +  where 3747 = array([146,  98, 106, ..., 192, 169, 220], shape=(3747,)).size
+E        +  and   0.0059518064484658795 = _band(0.984, 4000)
+
+tests/test_corrchange.py:1833: AssertionError
+___________ test_the_sequential_power_is_at_least_the_reviews[brk2] ____________
+[gw1] darwin -- Python 3.12.13 /Users/hgilde/dev/polars-online/.claude/slots/4/.venv/bin/python
+
+brk = (0.9, 0.7, 62, 0.0)
+
+    @pytest.mark.extended(reason="the review's size and power grid: 4,000 replications a cell")
+    @pytest.mark.parametrize("brk", list(SEQUENTIAL_POWER))
+    def test_the_sequential_power_is_at_least_the_reviews(brk):
+        r0, r1, k, gamma = brk
+        before, after, delay = SEQUENTIAL_POWER[brk]
+        m, reps = 250, 4000
+        rng = np.random.default_rng(553_300 + k)
+        rho = np.full(2 * m, r0)
+        rho[m + k :] = r1
+        x, y = _streams(rng, reps, 2 * m, rho, "gauss")
+        first = _first_flags(x, y, m, gamma)
+        early = float(((first > 0) & (first <= k)).mean())
+        late = first[first > k]
+        assert early <= before + _band(before, reps), (brk, early)
+>       assert late.size / reps >= after - _band(after, reps), (brk, late.size / reps)
+E       AssertionError: ((0.9, 0.7, 62, 0.0), 0.94775)
+E       assert (3791 / 4000) >= (0.998 - 0.002119197961493924)
+E        +  where 3791 = array([ 79,  97, 203, ..., 126, 130,  92], shape=(3791,)).size
+E        +  and   0.002119197961493924 = _band(0.998, 4000)
+
+tests/test_corrchange.py:1833: AssertionError
+__________________ test_every_word_valued_parameter_is_probed __________________
+[gw3] darwin -- Python 3.12.13 /Users/hgilde/dev/polars-online/.claude/slots/4/.venv/bin/python
+
+    def test_every_word_valued_parameter_is_probed():
+        """A builder's or the shared parameters' keyword that takes a word of a
+        fixed set -- typed as a `Literal[...]` of its words, or as a bare `str`
+        that names nothing of the caller's (`FREE_TEXT`) -- is in
+        `ENUM_PROBES`, so a new one cannot stay out of `[enum values]`; and each
+        probe is such a keyword or one of `PROBED_BY_HAND`, typed otherwise.
+    
+        It collected the bare-`str` keywords alone, and every word parameter
+        has been a `Literal` since the words were typed, so it found none and
+        could not fail (task 269, D-4)."""
+        from test_model_registry import MINIMAL
+    
+        probed = {label for label, *_ in ENUM_PROBES}
+    
+        def worded(fn) -> list[str]:
+            out = []
+            for p in inspect.signature(fn).parameters.values():
+                text = str(p.annotation)
+                parts = [part.strip() for part in text.split("|")]
+                if "Literal[" in text or ("str" in parts and p.name not in FREE_TEXT):
+                    out.append(p.name)
+            return out
+    
+        wanted = {f"spec.{p}" for p in worded(_spec._common)}
+        for name in MINIMAL:
+            wanted |= {f"{name}.{p}" for p in worded(getattr(rp.spec, name))}
+        assert len(wanted) > 30, sorted(wanted)
+>       assert wanted - probed == set(), f"word parameters with no probe: {sorted(wanted - probed)}"
+E       AssertionError: word parameters with no probe: ['deco.level']
+E       assert {'deco.level'} == set()
+E         
+E         Extra items in the left set:
+E         'deco.level'
+E         Use -v to get more diff
+
+tests/test_api_surface.py:1690: AssertionError
+____________________ test_api_surface_matches_the_snapshot _____________________
+[gw3] darwin -- Python 3.12.13 /Users/hgilde/dev/polars-online/.claude/slots/4/.venv/bin/python
+
+rheon_cli = PosixPath('/private/var/folders/5r/77k2t1vx1n50m75ysyl_z0qc0000gn/T/pytest-of-hgilde/pytest-4114/popen-gw3/rheon-cli0/rheon')
+
+    def test_api_surface_matches_the_snapshot(rheon_cli):
+        got = describe_api(rheon_cli)
+        if os.environ.get("UPDATE_API_SURFACE"):
+            SNAPSHOT.write_text(got, encoding="utf-8")
+            return
+        assert SNAPSHOT.exists(), (
+            "no snapshot yet — run UPDATE_API_SURFACE=1 pytest tests/test_api_surface.py"
+        )
+        want = SNAPSHOT.read_text(encoding="utf-8")
+        if got != want:
+            diff = "\n".join(
+                difflib.unified_diff(
+                    want.splitlines(), got.splitlines(), "api_surface.txt", "current", lineterm=""
+                )
+            )
+>           raise AssertionError(
+                "The public API changed. If intended, regenerate the snapshot with\n"
+                "UPDATE_API_SURFACE=1 and include the diff in the PR — a changed\n"
+                "field name or default needs a version bump.\n\n" + diff
+            )
+E           AssertionError: The public API changed. If intended, regenerate the snapshot with
+E           UPDATE_API_SURFACE=1 and include the diff in the PR — a changed
+E           field name or default needs a version bump.
+E           
+E           --- api_surface.txt
+E           +++ current
+E           @@ -126,6 +126,7 @@
+E                snapshot_every = None
+E                max_rows_between_snapshots = None
+E                window_budget = None
+E           +    spacing = None
+E                common
+E              audit:
+E                name
+E           @@ -230,6 +231,7 @@
+E                alpha = None
+E                beta = None
+E                blocks = None
+E           +    level = 'ratio'
+E                common
+E              dependence:
+E                name
+E           @@ -900,7 +902,7 @@
+E                derived.covariance_prior = "data"
+E                derived.degrees_of_freedom_prior = 3.0
+E                derived.mean_prior = "data"
+E           -    derived.warm_rows = 4
+E           +    derived.warm_rows = "scale_rel_se_0.5"
+E                model.emission = "diag"
+E                model.hazard = 250.0
+E                model.hazard_from_row = false
+E           @@ -1311,7 +1313,7 @@
+E                stream.conformal_p_window_rows = 500
+E                stream.feature_health_half_life = 50.0
+E                stream.influence_half_life = 50.0
+E           -    stream.max_error_inflation = "inf"
+E           +    stream.max_error_inflation = 1.41421356237
+E                stream.min_weight = [0.0]
+E                stream.robust_se_half_life = 50.0
+E                stream.specification_half_life = 50.0
+E           @@ -4318,14 +4320,14 @@
+E                kswin: alpha, max_state_bytes, restart, seed, stat_size, window_size
+E                page_hinkley: none
+E              [specs.model], by type:
+E           -    ar: closed, lags, max_rows_between_snapshots, max_state_bytes, ridge, select, snapshot_every, window_budget, window_size
+E           +    ar: closed, lags, max_rows_between_snapshots, max_state_bytes, ridge, select, snapshot_every, spacing, window_budget, window_size
+E                audit: closed, distinct_cap, distinct_precision, distinct_window_rows, distinct_window_size, max_state_bytes, pairs
+E                bandit: alpha, arms, epsilon, max_state_bytes, policy, ridge, seed
+E                bocpd: covariance_prior, covariance_type, degrees_of_freedom_prior, hazard, hazard_col, hazard_k, hazard_kind, hazard_p, hazard_rows, max_run, max_state_bytes, mean_precision_prior, mean_prior, obs_var, prune_below, robust_beta, warm_rows, warm_span
+E                corrchange: alpha, alpha_adjust, bandwidth, boundary_gamma, change_action, crit, emit_n_flagged, kind, max_state_bytes, monitor_rows, monitor_span, n_perm, norm, perm_block, permute_every, permute_every_rows, scalar, seed, window_rows, window_size
+E                dcc: alpha, asymmetric, beta, dist, gamma, margin_warm_rows, margin_warm_span, margins, max_state_bytes, truncation, variance_targeting, vol, warm_rows, warm_span
+E                ddsketch: closed, max_state_bytes, quantiles, relative_accuracy, window_rows, window_size
+E           -    deco: alpha, beta, blocks, dynamics
+E           +    deco: alpha, beta, blocks, dynamics, level
+E                dependence: bin_edges, bin_rule, bin_warm_rows, bin_warm_span, bins, closed, max_state_bytes, measures, rank_every, rank_every_rows, target_bin_edges, target_bins, window_rows, window_size
+E                dist_fit: es_levels, family, floc, quantiles
+E                ew_class: classes, closed, covariance_type, max_rows_between_snapshots, precision_prior, priors, reg_param, shrinkage, shrinkage_target, snapshot_every, var_smoothing, window_budget, window_size
+
+tests/test_api_surface.py:1716: AssertionError
+=============================== warnings summary ===============================
+.venv/lib/python3.12/site-packages/tick/simulation/features.py:4
+.venv/lib/python3.12/site-packages/tick/simulation/features.py:4
+.venv/lib/python3.12/site-packages/tick/simulation/features.py:4
+.venv/lib/python3.12/site-packages/tick/simulation/features.py:4
+  /Users/hgilde/dev/polars-online/.claude/slots/4/.venv/lib/python3.12/site-packages/tick/simulation/features.py:4: DeprecationWarning: Please import `toeplitz` from the `scipy.linalg` namespace; the `scipy.linalg.special_matrices` namespace is deprecated and will be removed in SciPy 2.0.0.
+    from scipy.linalg.special_matrices import toeplitz
+
+tests/test_hawkes.py::test_the_fit_is_the_contrasts_minimiser[4.0]
+  /Users/hgilde/dev/polars-online/.claude/slots/4/tests/test_hawkes.py:129: ReadinessWarning: spec "h": max_error_inflation = 1.41 (its default) has not been met on any row for the last half-life, with the model within 5% of its steady state. Its error_inflation is still 1.77, and at the row rate seen so far it stays above that limit, so predictions stay withheld unless the rows come faster or carry more weight. Increase half_life above 8.3 so the fit can carry its 1 coefficients, or set max_error_inflation to 1.77 or more to accept this much estimation noise, as https://github.com/rheon-dev/rheon/blob/main/docs/DIAGNOSTICS.md#is-it-ready explains.
+    out = rp.ModelBank([spec]).fit_predict(df)["h"].struct.field("coef")
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_hawkes.py::test_a_temporal_clock_takes_durations[True] - As...
+FAILED tests/test_hawkes.py::test_a_temporal_clock_takes_durations[False] - A...
+FAILED tests/test_hawkes.py::test_the_noise_gate_holds_a_node_until_its_events_outnumber_its_parameters
+FAILED tests/test_hawkes.py::test_two_nodes_on_the_same_rows_report_nothing
+FAILED tests/test_hawkes.py::test_a_window_without_a_nodes_events_strikes_it
+FAILED tests/test_bocpd.py::test_the_first_rows_report_nothing_and_are_replayed
+FAILED tests/test_bocpd.py::test_known_variance_high_d_warms_up_in_two_rows
+FAILED tests/test_corrchange.py::test_the_critical_value_is_the_kolmogorov_quantile
+FAILED tests/test_corrchange.py::test_alpha_nests_the_flags - assert np.False_
+FAILED tests/test_corrchange.py::test_bonferroni_at_alpha_is_none_at_alpha_over_the_pairs[3-sequential]
+FAILED tests/test_corrchange.py::test_the_monitor_cusum_is_statsmodels_ols_residual_cusum[1]
+FAILED tests/test_corrchange.py::test_bonferroni_at_alpha_is_none_at_alpha_over_the_pairs[4-sequential]
+FAILED tests/test_corrchange.py::test_the_monitor_cusum_is_statsmodels_ols_residual_cusum[2]
+FAILED tests/test_corrchange.py::test_the_monitor_cusum_is_statsmodels_ols_residual_cusum[3]
+FAILED tests/test_corrchange.py::test_the_monitor_cusum_is_statsmodels_ols_residual_cusum[4]
+FAILED tests/test_corrchange.py::test_the_monitor_cusum_is_statsmodels_ols_residual_cusum[5]
+FAILED tests/test_corrchange.py::test_a_moved_scale_ratio_withholds_the_flag_by_name
+FAILED tests/test_corrchange.py::test_the_monitor_size_is_at_most_the_reviews[gauss-0.0]
+FAILED tests/test_corrchange.py::test_the_monitor_size_is_at_most_the_reviews[gauss-0.9]
+FAILED tests/test_corrchange.py::test_the_monitor_size_is_at_most_the_reviews[t5-0.9]
+FAILED tests/test_corrchange.py::test_the_monitor_size_is_at_most_the_reviews[garch_hi-0.6]
+FAILED tests/test_corrchange.py::test_the_monitor_size_is_at_most_the_reviews[both_double-0.0]
+FAILED tests/test_corrchange.py::test_the_monitor_size_is_at_most_the_reviews[one_doubles-0.6]
+FAILED tests/test_dependence.py::test_bank_dependence_table_fresh_reads_groups_and_gating
+FAILED tests/test_dependence.py::test_a_clock_window_reads_the_rows_in_it_against_scipy_and_sklearn[True-right]
+FAILED tests/test_dependence.py::test_a_clock_window_reads_the_rows_in_it_against_scipy_and_sklearn[True-both]
+FAILED tests/test_dependence.py::test_a_clock_window_reads_the_rows_in_it_against_scipy_and_sklearn[False-right]
+FAILED tests/test_dependence.py::test_a_clock_window_reads_the_rows_in_it_against_scipy_and_sklearn[False-both]
+FAILED tests/test_corrchange.py::test_the_sequential_power_is_at_least_the_reviews[brk0]
+FAILED tests/test_corrchange.py::test_the_sequential_power_is_at_least_the_reviews[brk3]
+FAILED tests/test_corrchange.py::test_the_sequential_power_is_at_least_the_reviews[brk4]
+FAILED tests/test_corrchange.py::test_the_sequential_power_is_at_least_the_reviews[brk1]
+FAILED tests/test_corrchange.py::test_the_sequential_power_is_at_least_the_reviews[brk5]
+FAILED tests/test_corrchange.py::test_the_sequential_power_is_at_least_the_reviews[brk2]
+FAILED tests/test_api_surface.py::test_every_word_valued_parameter_is_probed
+FAILED tests/test_api_surface.py::test_api_surface_matches_the_snapshot - Ass...
+36 failed, 557 passed, 5 warnings in 15.88s

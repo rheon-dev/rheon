@@ -1,0 +1,58 @@
+....F.                                                                   [100%]
+=================================== FAILURES ===================================
+_______ test_each_module_page_keeps_an_anchor_for_every_object_it_lists ________
+
+built = PosixPath('/private/var/folders/5r/77k2t1vx1n50m75ysyl_z0qc0000gn/T/pytest-of-hgilde/pytest-5622/html0')
+
+    def test_each_module_page_keeps_an_anchor_for_every_object_it_lists(built):
+        """Every placed object, and every method and property of a class, keeps
+        its old id on its module page, and that page links the object's own."""
+        sys.path.insert(0, str(REFERENCE))
+>       import conf  # noqa: PLC0415 -- the build's own reading of the objects
+        ^^^^^^^^^^^
+
+tests/test_reference_pages.py:138: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+docs/reference/conf.py:24: in <module>
+    import rheon
+python/rheon/__init__.py:25: in <module>
+    from rheon import corr, gram, spec
+python/rheon/gram.py:78: in <module>
+    from rheon import _rheon as _native
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <noext._Block object at 0x1064c6270>, name = 'rheon._rheon'
+path = ['/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon']
+target = None
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "rheon._rheon":
+>           raise ImportError("blocked: static-check classification")
+E           ImportError: blocked: static-check classification
+
+../../coord/test-impact/classify/noext.py:6: ImportError
+=============================== warnings summary ===============================
+.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234
+.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234
+tests/test_reference_pages.py::test_the_readme_links_the_reference
+tests/test_reference_pages.py::test_every_link_the_readme_gives_lands_in_the_built_reference
+tests/test_reference_pages.py::test_every_anchor_a_guide_links_exists_in_the_built_reference
+tests/test_reference_pages.py::test_the_scan_of_the_guides_reads_what_it_is_meant_to
+tests/test_reference_pages.py::test_each_module_page_keeps_an_anchor_for_every_object_it_lists
+tests/test_reference_pages.py::test_twins_of_another_case_get_two_files
+.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234
+  /Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234: PytestConfigWarning: Failed to import filter module 'None': error::rheon.RheonDeprecationWarning
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_reference_pages.py::test_each_module_page_keeps_an_anchor_for_every_object_it_lists
+=========================== warnings summary (final) ===========================
+.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234
+  /Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234: PytestConfigWarning: Failed to import filter module 'None': error::rheon.RheonDeprecationWarning
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+1 failed, 5 passed, 10 warnings in 17.28s
+/Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234: PytestConfigWarning: Failed to import filter module 'None': error::rheon.RheonDeprecationWarning
+  warnings.warn(

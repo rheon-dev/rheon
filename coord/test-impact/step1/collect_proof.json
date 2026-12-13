@@ -1,0 +1,28 @@
+{
+ "essentials": {
+  "before": 16561,
+  "before_unique": 16561,
+  "static": 875,
+  "main": 15686,
+  "serial": 0,
+  "after": 16561,
+  "after_unique": 16561,
+  "identical": true,
+  "only_before": [],
+  "only_after": [],
+  "overlap_static_main": 0
+ },
+ "extended": {
+  "before": 22472,
+  "before_unique": 22472,
+  "static": 881,
+  "main": 21539,
+  "serial": 52,
+  "after": 22472,
+  "after_unique": 22472,
+  "identical": true,
+  "only_before": [],
+  "only_after": [],
+  "overlap_static_main": 0
+ }
+}

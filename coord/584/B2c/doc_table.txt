@@ -1,0 +1,9 @@
+gauss 0 [np.float64(0.048), np.float64(0.052), np.float64(0.043), np.float64(0.046), np.float64(0.049), np.float64(0.048)]
+gauss 0.6 [np.float64(0.049), np.float64(0.052), np.float64(0.043), np.float64(0.048), np.float64(0.048), np.float64(0.047)]
+gauss 0.9 [np.float64(0.049), np.float64(0.049), np.float64(0.044), np.float64(0.05), np.float64(0.048), np.float64(0.045)]
+t5 0.9 [np.float64(0.045), np.float64(0.036), np.float64(0.03), np.float64(0.033), np.float64(0.03), np.float64(0.035)]
+double 0.6 [np.float64(0.057), np.float64(0.047), np.float64(0.044), np.float64(0.044), np.float64(0.044), np.float64(0.048)]
+power 0.5 0.7 [np.float64(0.23), np.float64(0.45), np.float64(0.84)]
+power 0.9 0.7 [np.float64(0.59), np.float64(0.88), np.float64(0.93)]
+power 0.0 0.3 [np.float64(0.23), np.float64(0.44), np.float64(0.84)]
+power ends 0->0.8 T=500 at 0.1/0.9: 0.77 0.18

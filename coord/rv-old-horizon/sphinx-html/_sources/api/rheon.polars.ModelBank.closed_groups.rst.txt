@@ -1,0 +1,4 @@
+rheon.polars.ModelBank.closed_groups
+====================================
+
+.. automethod:: rheon.polars.ModelBank.closed_groups

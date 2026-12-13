@@ -1,0 +1,1075 @@
+=====REVIEW-M1.md
+### M1-5 TEST: every nonlinear test's target has a mean near 1
+
+`tests/test_kalman_nonlinear.py:111-170` (`make_stream`: intercept 0.25, or 1.1 clipped to `η ∈ [0.4, 3]` under
+the inverse and power links, "well-conditioned"), the 50-seed filterpy grid built on it,
+`kalman/tests/nonlinear.rs:224` and `:670` (the dead state is reached by writing `beta` by hand), the four
+nonlinear state fixtures. filterpy runs the same unguarded step, so agreement with it to 1e-12 cannot see M1-1.
+Missing: counts of mean 50 and 1,000, Gamma amounts of mean 100, the inverse link at mean 5, each from the default
+start, held to the exact posterior the file already builds (`_exact_grid_binomial`'s pattern, or statsmodels' GLM
+fit on a static truth) and to "predicts a number on every row after the first". Both sides of the domain guard:
+a step that would cross `η = 0` and one that stops short.
+
+=====REVIEW-M1.md
+### M1-6 TEST: `loglik` and `mahal` have no value oracle where the noise is learned
+
+`kalman/tests/extras.rs:273-365` checks, with `obs_var=None`, that `predict_with_weight` equals `step` and that
+the values are finite; `tests/test_kalman_extras.py:218-281` and the 50-seed grid compare with filterpy only under
+a fixed `obs_var`. So the default configuration's values are held to nothing. Missing: a calibration test under the
+model (mean `mahal²` within its sampling error of 1, and the mean `loglik` against the Gaussian's at the true
+`σ²`), at `k` of 10 and 20 and under the file's own `hetero_weights`. It fails today (M1-2: 1.65 under those
+weights).
+
+=====REVIEW-M1.md
+### M1-7 TEST: no frozen `kalman` state with `forecast_spans`, and the compact tripwire runs no smoother
+
+`crates/rheon-core/tests/state_fixtures.rs` (the kalman cases: `kalman`, `_gap`, `_noise_units`, `_output_only`,
+`_square_root`, `_smooth*`, `_ekf_*`, `_ukf_*`, `_prior_loglik_mahal`): none sets `horizons`, and the bank's
+fixtures set `forecast_spans` only on `holt`. Rule 5 asks a fixture for every form a layout takes, and
+`forecast_spans` is a written field of `KalmanCfg` whose presence moves the positions after it
+(`nonlinear.rs:545-607`). `crates/rheon-core/tests/state_encoding.rs:495-530` round-trips kalman in both encodings
+over `noise_units`, horizons, `obs`, the prior and the two emits, and never with a smoother (see M1-8). Add a
+`kalman_horizons` fixture (and its decode check), and a smoother to the tripwire's grid.
+
+=====REVIEW-M1.md
+### M1-12 TEST: the forecasts' variance and coupled integral have no oracle in the default form
+
+`tests/test_kalman_horizons.py:50-66` holds all three fields to filterpy and scipy's `quad` only at
+`standardize=False` with `obs_var` and `q`. `kalman/tests/horizons.rs` holds, in the default form, that `predict`
+reads what `step` writes, that the variance grows with the span, and the single-half-life integral unstandardized.
+Nothing computes `forecast_var_*` independently under `standardize` (the arrowhead noise carried through
+`T(Δ)`), under learned noise (`σ²_j (zᵀP(Δ)z + 1)`), or the mean and integral under per-slot reversion with the
+coupling `g_i = c_i (φ_0 − φ_i)` (`horizons.rs:206-225`). Add the standardized case against the same filter run
+unstandardized on features standardized at the anchor (the equivalence the module doc states), and the per-slot
+integral against `quad` of the forecast's mean.
+
+=====REVIEW-M10.md
+### M10-10 TEST: the statsmodels grid cannot tell `hc0` from `hc3`
+`tests/test_robust_se_types.py:286-327`; `oracles.toml:7728-7750`.
+
+What is wrong. On the test's own 50 frames (3,000 rows, 3 features) statsmodels' HC0 and HC3 standard errors differ by
+at most 0.44% (`hc_oracle_power.py`). The ledger's recorded gaps to statsmodels are 1.3% to 2.9% and the bound is 5%.
+Any of the four meats passes as any other. The other check, `test_hc0_to_hc3_exact_recursion_and_ordering`, replays the
+Rust recursion in numpy, so it holds the code to itself.
+
+Fix. A frame where the members differ by more than the bound: about 40 rows a coefficient at high leverage, no decay,
+every-row solves, where statsmodels' HC0 and HC3 are tens of percent apart; and a Monte Carlo of the coefficients' true
+spread under decay (M10-5), where statsmodels has no member to compare.
+
+=====REVIEW-M10.md
+### M10-12 TEST: weighted Cook's distance and DFBETAS are held only to a sign; the thresholds new to the part have one side
+`tests/test_specification_influence_ext.py:203-236`; `crates/rheon-core/src/influence.rs:87-181` (no unit test of
+`update_weighted`, `cooks_distance` or `dfbetas_into`); `crates/rheon-core/src/sandwich.rs:323`, `:571`, `:697`;
+`crates/rheon-core/src/lincon.rs:131`, `:440`.
+
+What is wrong. The docstring of the Python test says the weighted, decayed case matches statsmodels; the assertions
+are that Cook's distance is finite and not negative and that the DFBETAS signs agree. A factor of the row's weight or
+of `1 + h` would pass (M10-14 is such a factor, in the docs). Untested on either side: `prefold_leverage`'s `1e-12`
+floor (M10-2), HC1's `n > p`, `orthonormalize_whitened`'s pivot floor of `1e-12`, and `row_rank_unit`'s tolerance (only
+exactly dependent rows are tried).
+
+Fix. Hold the weighted case to the definition replayed from the rows (the recursion `RSS' = λ RSS + w e² / (1 + h)` and
+the downdated inverse), with weights whose mean is not 1; add each threshold's two sides.
+
+=====REVIEW-M10.md
+### M10-13 TEST: missing cases for the constrained fits
+`tests/test_linear_constraints.py`; `crates/rheon-core/src/ewridge/bounded_tests.rs:206-238`, `:313-396`;
+`crates/rheon-core/src/qp_tests.rs`.
+
+- `constraints` under `window_size` (the CHANGELOG says "compatible with decay, windows"): no test.
+- A constraint row over one dropped and one kept column under `standardize=True` (M10-6's `(0, 1)`): only the row
+  wholly on a dropped column is tested.
+- `gram_qp_solve_matches_ewridge_to_the_bit` runs at `ridge` of `1e-4` and `0.2` only; the collinear test beside it
+  checks feasibility, not the parity the docstring states.
+- `emit_robust_se` beside `constraints` (M10-1) and `emit_cooks_distance` beside `constraints` (M10-9).
+- `solve_qp` from a start off the sum by the validation's slack (`1e-12`), with every coupled variable pinned.
+
+=====REVIEW-M11.md
+### M11-11 TEST: cases missing from the part
+- (a) `crates/rheon-core/tests/model_contract/generated.rs:1845-1868`: both windowed modes of `ewm_moments` run at
+  `Halflife(INFINITY)`, so the contract (the `n_eff` recursion, a saved state, a row of weight 0) is never held for a
+  window under decay, which is where M11-9 lives. Give modes 1 and 2 a finite half-life.
+- (b) No test feeds `ewm_moments` a null or non-finite feature through the bank (`tests/test_ewm_moments.py`,
+  `test_second_opinion_ewm_moments_lags.py`): neither what a term over another column reads on that row nor what a
+  row lag pairs across it (M11-2). Hold both to pandas' `shift` on the same frame.
+- (c) `ewcov/shrink_tests.rs:40-49` and `tests/test_second_opinion_shrinkage.py` read `raw_cov`, `loglik` and
+  `lag_corr` under no shrinkage only (M11-6).
+- (d) `rcov.rs`'s `a_short_stretch_reads_the_same_backwards` counts fused returns over 40 stretches; no test reads a
+  block that is one stretch of `2m − 2`, `2m − 1` and `2m` returns (M11-4), the threshold's two sides and the point.
+- (e) `ewclass.rs:3802` and `tests/test_window_cadence.py:567` hold the windowed posterior at `half_life = inf` only,
+  the second at a prior of `1e-12`: a window with decay and a prior that matters is held by nothing (M11-1).
+- (f) `ewcov.rs:595` and `ewcov/diag.rs:95` (`at_moments`) leave `q_sum = Some(0)` beside a positive weight, the
+  state COV-2 removed from `from_parts` (`moments_given_at_a_weight_have_no_kish_size` covers that one alone). `gmm`
+  reads no Kish size today, so nothing is wrong yet; set it to unknown there too, or hold it by a test. Pointer for
+  M19 and X3.
+
+=====REVIEW-M12.md
+### M12-20 TEST: thresholds held on one side
+- `missing_slots`' rounding: only `0.75 + 1e-9` at `spacing = 0.25`. Add steps of 0.49, 0.51, 1.49 and 1.51 slots.
+- `MAX_GAP_SLOTS`: only `MAX + 2` (restart). The code restarts when the skipped slots exceed 4,096, a step of 4,098; the
+  doc says "a step of more than `MAX_GAP_SLOTS` slots" (`sarima.rs:61-63`). Add a step of 4,097 (predicted through) and
+  settle the sentence.
+- `BOUND_MARGIN` and `SOUND_DECREMENT`: `on_bound` is unit-tested at `u = 22` and 23, but no fit is shown accepted just
+  inside the margin and withheld just outside, and no fit is shown on either side of the decrement's `1e-6`.
+- `kish > floor`: tested at 2 against 7, not at 7 and 8.
+- `ar`'s `DEFINITE`: both sides are held through an eigenvalue oracle at `1e-9`, not at the pivot ratio the code reads.
+
+=====REVIEW-M12.md
+### M12-21 TEST: the estimator's oracle is three simple specs, and the contract runs it without an ARMA part
+- `tests/test_sarima.py`: `(1,0,0)(0,0,1,4)`, `(1,0,1)`, `(0,1,1)`, unit weights, no features, no seasonal difference,
+  no null or skipped slot, no clock, 3,000 rows. The spec that set `max_se` (`(1,1,1)(1,1,1,24)`) and the record's
+  target (48 of 50 seeds at 10,000 rows, `s = 168` extended) are not tested. The grid is not in `oracles.toml`.
+- No oracle for weights: the weighted conditional sum of squares minimized by scipy is one, on the same rows.
+- No oracle for `pred` after the start (against `SARIMAX.filter` at the batch fit, past the transient).
+- `model_contract/generated.rs:3308-3316`: the estimated form is probed at `order = [0,0,0]`, a regression with no
+  recursion, so rule 2, 3, 8 and 9's probes never run the transforms or the signals. The fixture `sarima_estimated` is
+  an AR(1) (`cases/mod.rs:5837-5846`); the bank's property tests run `(1,0,0)` at `max_se = 1e3`.
+- No test through the bank of a session change, a capped gap, a clock with `spacing`, or a `Datetime` clock without it.
+- No real series for either model. statsmodels ships `co2` (2,284 weekly rows, a season of 52) and `sunspots`
+  (`ar_select_order`'s own example) inside the package, so neither needs a download.
+- `ar`: no test of `select` with `emit_se_coef` (M12-14), of a break under a window (M12-15), of the first predictions'
+  error (M12-5).
+
+=====REVIEW-M12.md
+### M12-22 TEST: the fixtures do not freeze every form of `Sarima`'s layout
+`crates/rheon-core/tests/state_fixtures.rs:2531-2573`. Not frozen: `over`, `warned` and `warning` set; `estimate.max_se`
+present (it is written only when not the default, M12-16); `enforce_stationarity` or `enforce_invertibility` off; an
+estimated run with a moving-average or seasonal factor and a non-empty differencing ring. The record left "a fixture
+with a bound not the default … for the macOS regeneration at the merge"; it is not there.
+
+=====REVIEW-M13.md
+### M13-16 (TEST) Missing cases, each beside the finding it would have caught
+
+- `holt` heuristic start on a temporal clock, on `period != seasonal_periods`, and with a null among its rows (M13-1).
+- `holt` damped forms against the noise-free damped process at `s = 2` and on a clock in seconds, not against a
+  second copy of the recursion (M13-3); `damping_half_life` on both sides of where `φ` rounds to 1 (M13-10).
+- `holt` fixed forms with several rows a bucket against the weighted mean (M13-4).
+- `holt`'s `state_bytes` against the bytes a state writes: `ets_tests.rs:615` holds only the cap's two sides. The
+  bound counts 16 bytes a seasonal value and 36 a held row, msgpack writes 18 and up to 41, the field names are
+  not counted (the config's alone are over 145 characters, the whole bound of a plain one-target model), and
+  `Held`'s vectors grow by doubling, so memory can be twice the bound: `reserve_exact(start_rows)` and a test as
+  `vector_ar`'s (`tests.rs:345`, fresh, after a stream, and not loose).
+- `spectral` under a window on a step that does not sum exactly, both `closed` values (M13-2); Lomb-Scargle on a
+  constant that is not dyadic, under decay (M13-12).
+- `vector_ar` at `ridge > 0` (M13-8); `select` before `df >= k` (M13-7); the tails at fractional and at 1e7 degrees
+  of freedom against scipy (M13-9; today 1e-12 at small integer shapes only).
+- `stl` with a null inside the window against the truth, and a damaged ring refused (M13-6, M13-15).
+
+=====REVIEW-M14.md
+### M14-14 TEST: no test holds a value read through a clock window to an oracle
+`tests/test_dependence.py:537-575` (asserts `weight_sum` and the reason only), `dependence/tests.rs:703-748` (six
+rows of `x = y`), `model_contract/generated.rs:2985-3000`. The whole `skip > 0` path (`kendall_slice`,
+`read_pair_from_value_ring`, `read_pair_from_bin_ring`, `gather_pair` at a skip, the live weights) is held only to
+itself (`predict == step`, chunk invariance). Add: an irregular clock, all five measures, `closed` both ways, MI-only
+and with ranks, each row against scipy and scikit-learn on the rows whose clock lies in the window; and the cases
+that would have caught M14-5 (a number clock starting below zero with `min_periods` set) and M14-4.
+
+=====REVIEW-M14.md
+### M14-15 TEST: `deco` is tested on Gaussian and uniform rows only
+`crates/rheon-core/src/deco.rs` tests (`gaussian`, `stream`), `tests/test_second_opinion_deco.py:37-45`,
+`tests/test_deco.py:33`. Its use is returns. Add a multivariate t stream (4 and 3 df) and one cached public return
+panel, holding the level to the truth (or to the dense DCC on the panel) with the tolerance the tails allow; today
+the table in M14-6 is what such a test would record.
+
+=====REVIEW-M14.md
+### M14-16 TEST: smaller ones
+- Rule 5: no core or bank fixture freezes `bin_ring` (MI alone under a window, by rows or by clock), nor a hold with
+  `lams` (warm-up under a decay), `stamps` or `first_stamp` (`bin_warm_span`); `state_fixtures.rs:2441-2472` lists
+  the forms held non-empty and these are not among them.
+- `dependence/tests.rs:459-496`: the decayed MI's reference is `mi::mi_from_slice`, the code under test; use
+  `plain_mi_and_mm` on the decayed table, as the Python test does.
+- `dependence/tests.rs:631-633`: Spearman has no reference in Rust, only its range; add the midrank Pearson by
+  hand (the only tests `cargo mutants` sees).
+- No test where a target is null through the warm-up (M14-3), nor xi on a constant or tied `x` beside a trend (M14-1).
+
+=====REVIEW-M15.md
+### M15-15 (TEST) No Rust test reads the scale-ratio check, Holm past its first step, or `n_flagged`
+
+`corrchange_tests.rs` has no test that reaches `held`, `PairStat::ratio`, `flag_withheld`, `monitor_holm`
+or `sequential_n_flagged` (grep: none; the only `holm` is the refusal's wording). They are held by
+Python alone (`test_a_moved_scale_ratio_withholds_the_flag_by_name`, one span each way; the Holm grid),
+which `cargo mutants` does not see. The fixtures do not reach them either: core `corrchange_holm` runs
+10-row spans that cannot pass a Bonferroni value, and the bank's `cc_holm` has two features, one pair,
+where Holm is Bonferroni (PLAN 550's non-degenerate rule).
+
+Add, in Rust: a pair's ratio just under and just over the critical value (flag 1, flag NaN), one pair
+held while another flags (flag stays 1, `n_flagged` counts one), every pair held (NaN, `n_flagged` NaN),
+Holm with the second-ranked pair between `α/m` and `α/(m−1)` on both sides, the same for
+`sequential_n_flagged`, and a Holm fixture of three or more features whose spans flag.
+
+=====REVIEW-M15.md
+### M15-16 (TEST) Every size and power test is one pair at `alpha_adjust="none"`, automatic bandwidth, continuous rows
+
+`tests/test_corrchange.py:1640-1799` and the Rust size tests. Missing, each a case above: the default
+Bonferroni at several features (M15-1, M15-7); a configured bandwidth at a large share of the span and a
+clock span shorter than the bandwidth (M15-2); tied data (M15-3); both sides of `informed`'s `m > 3`
+(a clock history of 3 and of 4 rows; the row form cannot reach it); a flat column's redraw count
+(M15-5); a clock window whose earlier window is empty (M15-6); the rescaled value's size (M15-11).
+`SEQUENTIAL_SIZE` pins the over-rejection as the target ("at most the review's" 0.077, 0.121).
+
+=====REVIEW-M16.md
+### M16-11 TEST: `bocpd` at its defaults, and the known-variance warm-up, have no test that would have caught M16-1 and M16-2
+- No test steps a default spec (`prune_below = 1e-6`, `max_run = 10,000`, no `max_state_bytes`) through a quiet
+  stream longer than the cap's 5,461 runs at one feature; `a_long_stationary_stream_…` (`bocpd.rs:3472-3511`) sets
+  `max_run = 1,000`, the cap's tests set `max_state_bytes` to 2,048 (`tests/test_bocpd.py:1769-1806`,
+  `bocpd/tests_523.rs:220`). Add 20,000 quiet rows at the defaults over several seeds of the three-row prior, the
+  run completing and the runs held within the bytes.
+- Every oracle of `obs_var` gives both priors (`tests/test_bocpd.py:1680-1725`,
+  `tests/test_second_opinion_bocpd.py:613-638`); the warm-up path is held only to its length
+  (`test_known_variance_high_d_warms_up_in_two_rows`, `tests_523.rs:367`). Add a level step found within a few
+  rows from a warm-up whose first two rows are equal, and one whose rows are 0.03 σ apart.
+- The negative-binomial hazard with `k > 1` is held to a hand enumeration over 10 rows, which is right for the
+  recursion; add the hazard table itself against `scipy.stats.nbinom` in Python (`nb_hazard.py` here does it:
+  9e-14 over 186 cells), since the Rust reference `exact_nb_hazard` (`tests_523.rs:12`) is another hand formula.
+
+=====REVIEW-M16.md
+### M16-12 TEST: `hawkes` has no stream with tied clocks and sized marks at a node's first event without a window, and no real events
+`hawkes/tests.rs:18-47` (the generator: ties and sized marks, but every node fires from the first rows),
+`hawkes/window_tests.rs:281` (the tied case, window only), `tests/test_second_opinion_hawkes.py:13-17` ("the
+nodes' clocks never meet"). The case of M16-3 is in none: a node whose first event shares its clock with later
+rows, marks that are not 1, no window, held to `not_identified`. And every stream is simulated: a day of public
+trades (sizes as marks, a node a side, many prints a millisecond) is the input the docstring names first and has
+each of ties, sized marks, bursts and quiet stretches past any sensible `gap_cap` (M16-10) at once. Add both; the
+second also where M16-4's reduced fit and M16-5's weight are decided.
+
+=====REVIEW-M16.md
+### M16-13 TEST: rule 5, forms no fixture freezes
+`crates/rheon-core/tests/state_fixtures.rs:2039-2075`, `:2295-2297`; `tests/cases/mod.rs:3734-3794`, `:3930-3990`.
+- `hawkes`: no case is saved with `warned = true` or `over` set (a clock window past half its cap, and past it);
+  `realized` has both (`state_fixtures.rs:2825-2828`).
+- `bocpd`: `over`, `warned` and `warm_first` are written only when set and no case sets `over` or `warned`; the
+  list of forms held non-empty has nothing for `bocpd_nb_known_var` (`cfg.extras.nb_hazard`, `obs_var`,
+  `max_state_bytes`, and a run with an empty `m2`), so a regenerated fixture that lost them would pass.
+  (With M16-1's fix `over` and `warned` leave the live-run path and stay for `warm_span` alone.)
+
+=====REVIEW-M17.md
+### M17-11 TEST: what the tests do not reach
+
+1. The estimate against the oracle, both sides of both thresholds, at each precision. `tests/test_audit_hll.py:56-60`
+   and the 50-seed grid reach the bias-corrected regime at `p = 8` and 10 only and the raw regime (`E > 5m`) at
+   `p = 8` only; `p = 12, 14, 16` are read in linear counting alone, and `p = 9, 11, 13, 15` not at all. In Rust
+   (`hll_tests.rs:133`, `if p <= 12`) the two upper regimes of `p = 13..16` are never run, and those of 8..12 are held
+   to four standard errors of the truth, not to an oracle. The tables match datasketch (checked), so I expect no
+   failure; the gap is that `p = 12`, the docstring's example, past 3,100 values is compared with nothing but the
+   truth at 3 SE. Add per `p` in 8..=16 a count just under and just over the threshold and just under and over `5m`,
+   against datasketch; pin a few of its values in Rust for the mutants.
+2. The cases of M17-1 and M17-2: a step past `gap_cap` inside the window (every test sets `gap_cap` at 50 or 100 over
+   steps of at most 15), a numeric `session_gap`, a reset of either kind through the bank, pooling on a temporal
+   clock and after a capped gap, pooling a row-clock `distinct_window_size`.
+3. An integer clock: the file's docstring (`:6`) lists it and no test has one; `Stamp::Int` is reached only by stamps
+   built by hand in Rust.
+4. Rule 5's forms. The fixtures freeze `Plain`, `SlidingRows` and `SlidingClock` entries
+   (`state_fixtures.rs:2405-2433`, `state_fixtures_extra/mod.rs:1045-1054`) and not `over: Some`, `warned: true`,
+   `max_state_bytes: Some`, `on_rows: true`, or a temporal (`Ns`) or integer stamp in an entry.
+5. The contract (M17-7): no sketch variant in `model_contract`.
+6. `size_of` for the two entry constants (M17-4), and the warned state in the compact encoding (M17-3).
+7. No instruction budget for a sketch path; the CHANGELOG's 110 to 203 ns a row are arm64 only and stand unguarded
+   (x86 owed at 583, as it says).
+
+=====REVIEW-M18.md
+### M18-10 TEST: the multi-level and asymmetric trackers and the unequal-size KS p-value have no Rust test a mutant would meet
+
+- `Conformal::update_against_emitted` (`conformal.rs:454-523`) and `ConformalSlot` (`conformal_variants.rs:416-531`)
+  have no Rust test at all; `SignedConformal` has one (unit weights, no delay). Untested in Rust: the
+  step's `w / w̄`, the `shown` and `emitted` arguments, `held` and the delay-aware step, the hit rule at
+  the bound (`>=`, `<=`), the start's wait, a zero-weight or non-finite row, the overflow reset. The
+  Python tests cover behaviour through a bank, which CI's mutants pass does not run.
+- `health_ks.rs`: `exact_unequal_p` is held to one value, total separation of 3 against 2; the strip's
+  bounds at an interior `h`, the swap of the larger sample, and `asymptotic_two_sided_p` (monotone only)
+  have no oracle in Rust. `crate::oracle::ks_equal_tail` exists for the equal case; add the unequal one
+  (the exact count of lattice paths in integers) beside it.
+- `ConformalPRing::matches_shape` (`conformal_variants.rs:623-635`) has no bound-by-bound test, and holds
+  less than its siblings (M18-13).
+
+=====REVIEW-M18.md
+### M18-11 TEST: the one check of the asymptotic KS branch cannot fail, and neither side of the 250,000 switch is held to an oracle
+
+`tests/test_smaller_options_oracles.py:1016-1032`.
+
+The test compares `ks_p` with scipy's `method="asymp"` to `abs(...) < 1e-3` at a point where the p-value
+is `1.0e-7` (`ks_test_tolerance.py`): any value below 0.001 passes. The exact value there is `1.14e-7`,
+rheon's form `9.9e-8`. Nothing compares the exact branch just under `n1 · n2 = 250,000` with the
+asymptotic one just over it (625 against 400 and 626 against 400 differ by 1 to 2% at p of 0.05 to 0.5,
+which a user sees as a step when a window is lengthened by one row).
+
+Fix: compare in relative terms, at p near 0.5, 0.05 and 0.001, against scipy's exact value with the
+tolerance the form earns (M18-6 (b)), on both sides of the switch.
+
+=====REVIEW-M19.md
+### M19-13 (TEST) `gmm` is tested in two features only, and three of its start's five thresholds on neither side
+
+`crates/rheon-core/src/cluster/gmm_tests.rs`, `tests/test_gmm.py`, `tests/test_second_opinion_gmm.py`.
+
+- Every stream is two features, two (once three) components, five or six spreads apart. No test has `k ≥ 3`, where
+  `strictly_pd`, the triangle packing of `coefficients` and M19-1 live, nor overlapping components.
+- Both sides are held for the held-out margin alone. Condition 1's two parts (`eff > need`, covariance above
+  `reg_covar`), the in-sample BIC margin and condition 3's `3p/n` have no test on either side.
+- The restart after total decay (`gmm.rs:652-666`), unequal weights in the start (the Kish sizes), and `spherical`
+  and `tied` under a decay (the longhand test runs `full` and `diag`; `tied`'s read is the one with a cancellation
+  to avoid) are not run.
+- The Rust oracle for the online fit is `best_fit`, the model's own EM and scorer; the read's oracle is a 2 × 2
+  inverse by hand. scikit-learn computes both: `GaussianMixture` with the parameters set and `score_samples` /
+  `predict_proba` for `loglik` and `p_<j>`.
+
+=====REVIEW-M19.md
+### M19-14 (TEST) Fixtures: a missing form, and new forms no test holds non-empty
+
+`crates/rheon-core/tests/cases/mod.rs`, `crates/rheon-core/tests/state_fixtures.rs:2573-2591`.
+
+- `gmm` has `full`, `spherical`, `tied` and the buffer; no fixture holds `Comps::Diag`.
+- `krls_decayed` runs on `Targets::Linear`, with no null target, so `pending_decay` (`ald.rs:199-203`, written only
+  when not 1) is in no fixture.
+- No held-non-empty assertion names any `Krls` or `StreamPca` field, `KMeans`' `inertia` or `cfg.centers`, or
+  `Robust`'s `cfg.norm`; the files freeze the bytes, but the rule's second half (a test decodes each file and holds
+  the new forms non-empty) is not applied to them, so a case edited to stop producing a form would still pass.
+
+=====REVIEW-M19.md
+### M19-15 (TEST) Cases for the findings above
+
+- M19-2: a span refit with a target labelled one row in a hundred on an irregular clock under a half-life, held to
+  finish and to refit; and a target never labelled after its first row.
+- M19-4: `krls` at feature scales 1e-3 and 1e3 against `KernelRidge` at the scale-matched `gamma`.
+- M19-5: a decayed `krls` with a full dictionary whose features move to a new region, against `KernelRidge` on the
+  decay-weighted recent rows.
+- M19-6: the gate's size at a tie under t(5) rows.
+- M19-8: a span that closes on exactly `k` rows.
+
+=====REVIEW-M2.md
+### M2-13 TEST: missing cases
+- `smooth_lag` beside `exog_tvtp` against forward-backward with per-row matrices (M2-1).
+- A seeded `full` stream whose features share correlation, steady and with a returning regime, both sides of 13
+  features (M2-2); every seeded stream in `tests_stabilized`, `tests_factor` and the fixtures is independent noise
+  about a centre, which is the degenerate case for a covariance prior.
+- One extreme row at three states: the other two states' share after it (M2-3).
+- `means_weight = 0` (M2-4); `warm_rows` past the budget (M2-5).
+- A frozen fixture of the factor form under a shape (given states at 13 features or more): `hmm_given` is 2 wide,
+  so `shift_prior_shaped` and `refactor_shifted_full` continue under no fixture.
+- Review fable2's fault streams (C2a to C3b) under `tied`, the one learning shape left on the decaying ridge; the
+  jitter ladder probably carries it, and nothing says so.
+- The factor form's row cost against the exact form at a short half-life (M2-6), as a budget case.
+
+=====REVIEW-M20.md
+### M20-12 (TEST) `random_cut_forest`'s scores are held to no number
+`tests/test_random_cut_forest.py:213-240`; `rcf.rs:161-205`; `docs/records/ORACLE-COVERAGE.md:406` (`[L]`).
+
+The only comparison with the longhand reference is that five far outliers average more than 5 times the normal
+rows, in each implementation separately. A cut dimension drawn uniformly, not in proportion to its span, or a
+cut biased within its span, would pass every test. Two cases are missing.
+
+- A closed form, in Rust where `cargo mutants` sees it: points `(0, 0)`, `(1, 0)`, then `(0, 3)`. The first cut
+  isolates the third point with probability 3/4 (the box's `y` span is 3 of 4), so
+  `E[CoDisp] = 3/4 * 2 + 1/4 * 1 = 1.75`. The repo's reference gives 1.7543 over 20,000 trees, s.e. 0.0031
+  (`rcf_hst_checks.py` (1)). A forest of 4,000 trees has s.e. 0.007. A second configuration with unequal spans in
+  three dimensions pins the proportional draw.
+- A third-party one: the `rrcf` package (MIT) builds the same tree distribution (the paper's theorem that
+  insertion preserves it), so the forest mean CoDisp of fixed probes against a fixed point set must agree with
+  rheon's within Monte Carlo error. That is the oracle the rule asks for where a library computes the quantity.
+
+=====REVIEW-M20.md
+### M20-13 (TEST) "Matches river's `HalfSpaceTrees` to the bit on shared trees" has no test
+`CHANGELOG.md:705`; `docs/MODELS.md:7129-7130`; `hst.rs:219` (`build_trees_from`, called only by `build_trees`).
+
+The Python tests compare ROC-AUC and bounds, since Philox and Mersenne Twister draw different trees. The hook
+that takes a uniform source exists and nothing uses it. Missing: a test that gives both the same uniforms.
+numpy's `Philox` is Philox4x64-10, so a Python test can reproduce rheon's stream from the documented key and
+counter, hand river's `make_padded_tree` an `rng` whose `choices` and `uniform` read it, and compare scores to
+the bit; or a Rust test feeds `build_trees_from` a fixed sequence and holds splits and scores to values river
+produced from the same sequence.
+
+=====REVIEW-M20.md
+### M20-14 (TEST) The trees' split decisions are tested on neither side of any threshold, and the defaults have no oracle
+`hoeffding_tree_classifier/tests.rs`, `hoeffding_tree_regressor/tests.rs`;
+`tests/test_hoeffding_tree_classifier.py:203-257` (the parity harness sets `merit_preprune=False,
+max_share_to_split=1.0`).
+
+Missing cases, each of which would have caught a finding above:
+- a capped classifier whose reactivated leaf is still alive and splits later (M20-1);
+- constant features over the first grace period, then a signal (M20-2);
+- a rare class under the default `max_share_to_split` (M20-3), and the share exactly at and just past 0.99;
+- one noise feature under `"gini"` with `merit_preprune` (M20-4), and under `"info_gain"` past n = 3,224 (M20-6);
+- the regressor on pure noise, and `merit_preprune` True against False on a stream where they should differ
+  (M20-5);
+- in Rust, for `cargo mutants`: `best - second` just above and just below `eps`; `eps` on each side of `tau`;
+  `lw / tot` at `min_branch_fraction`; `W_l` at `min_child_weight`; the QO fold's tie `d_lo == d_hi`; a slot
+  count at and one past `max_slots`.
+The regressor's "exact parity" is against a longhand reference in the test file that repeats the code's
+decision rule, so it shares M20-5 and M20-7 with it; the river comparison is a tail-MAE band.
+
+=====REVIEW-M20.md
+### M20-15 (TEST) `isotonic`: the rows a decay drops, and near-ties, have no case
+`isotonic.rs:525-535`; `isotonic/tests.rs:319-352`; `docs/records/ISOTONIC-DESIGN.md:77-80`.
+
+The decay test draws 9 levels of `x`, each refreshed, so no kept weight ever falls below `f64::MIN_POSITIVE` and
+the removal at a rebase never runs; nothing holds a distinct `x` seen once to "kept just above, dropped just
+below". The record says scikit-learn pools `x` within 1e-15 and rheon does not, and that "the tests draw `x`
+that are equal or far apart": a test should pin the difference (`0.1 + 0.2` and `0.3` are one point to
+scikit-learn 1.9.1, two here; checked).
+
+=====REVIEW-M21.md
+### M21-13 — TEST — the windowed and decayed `ddsketch` are outside the recovery contract
+`crates/rheon-core/tests/model_contract/recovery_since_2_0.rs:128-131` runs `stays_finite_over` on the plain form only;
+`expectile` runs all three of its forms as `Recovery::Twin(1e-6)` (`:58-66`). The two forms that forget are the ones the
+contract is about, and the windowed one fails it (M21-1). `common.rs:304-305` still says `ddsketch`'s "decayed form is
+refused". Fix: add `ddsketch` rows, clock and decayed as `Twin`; correct the comment.
+
+=====REVIEW-M21.md
+### M21-14 — TEST — every window test uses whole-number weights
+`crates/rheon-core/src/ddsketch/model_tests.rs:84-112` ("weights whole numbers, so every subtraction is exact"),
+`tests/test_ddsketch.py:231, 364-401` (weights `1 + integers`, or 1). No test puts weights such as `uniform(0.1, 3)`
+through a window and holds the reads, `weight_sum` and Kish's size to the exact window's within a stated bound, over
+enough rows for the running sums to drift. The docstring's "the sketch is the one the window's rows alone build" is
+exact only for such dyadic weights; say "within rounding" or re-sum (M21-1).
+
+=====REVIEW-M21.md
+### M21-15 — TEST — the fixtures do not freeze every form of the `DdSketch` layout
+`crates/rheon-core/tests/cases/mod.rs:4603-4647` ("the zero count stays empty on a linear target"),
+`crates/rheon-core/tests/state_fixtures.rs:2239-2259`. Not frozen: a non-zero `zero_w`/`zero_n`, a `Slot::Zero` code and
+a `Slot::ABSENT` code in the ring, `over: Some`, `warned: true`, `clock.on_rows`, `closed: Both`, `max_state_bytes:
+Some`. Rule 5 asks for every form a layout can take, held non-empty by the decode test. Fix: give the windowed cases a
+0.0 and an absent target, add an over-the-cap case, and list the paths.
+
+=====REVIEW-M21.md
+### M21-16 — TEST — `tdigest` has no test that the tail mean is on its tail's side of the quantile, nor any level past 0.99
+`tests/test_ddsketch.py:189` asserts `(es <= q) if p < 0.5 else (es >= q)` for `ddsketch`; `tests/test_tdigest.py` has
+only "below the mean and above". All accuracy tests stop at 0.01/0.99 and N = 100,000, where M21-3 does not show.
+Fix: the invariant at every tested level, and levels 1e-3 and 1e-4 at N = 1e6 on the heavy-tailed streams.
+
+=====REVIEW-M21.md
+### M21-17 — TEST — a restored `ddsketch` whose ring disagrees with its sketches loads
+`crates/rheon-core/src/ddsketch_model.rs:548-583` (`has_shape`). The ring's codes are checked for form, not against the
+sketches: `target_n[j]` against the non-absent codes of target `j`, each bucket's `n` against its code's count, `zero_n`
+likewise. A state with `target_n = 0` and a full ring loads; the first row to leave then underflows `target_n[j] -= 1`
+and `zero_n -= 1` (a panic in a debug build, a wrapped count in release that never returns the sums to 0). Fix: count
+the ring once in `has_shape`; add the case to `a_state_of_the_wrong_shape_is_refused`.
+
+=====REVIEW-M21.md
+### M21-18 — TEST — the "numpy `inverted_cdf`" oracle is written by hand
+`tests/test_ddsketch.py:92-108` (`_exact`): a `cumsum` and `searchsorted`. numpy 2.5.2 computes it:
+`np.quantile(x, p, method="inverted_cdf", weights=w)` gave the same value at five levels on 10,001 weighted rows, and
+`rp.ops.ewm_quantile`'s tests already call it (`docs/TESTING.md:217`). Fix: the library call for the quantile; the tail
+mean has no library form and stays by hand.
+
+=====REVIEW-M22.md
+### M22-9 TEST: the contract never hands a stamp, and three of its roll calls do not call the roll
+
+`crates/rheon-core/tests/model_contract/` (no `stamp_next`, `stamp_next_on_rows` or `Stamp` in its 10,193 lines);
+`more_models.rs:241-361`; `common.rs:163, 235`; `recovery_since_2_0.rs:404-410`.
+
+1. Every probe steps a model on its own summed clock, a path no bank stream takes. So `stamp_next`,
+   `stamp_next_on_rows`, `predict_at`, `clock_next`, `take_state_warning` and `state_over_cap` have no contract,
+   and M14-5, M22-3's failures and M22-5 pass it. Add one stamped pass for every kind with a clock span: a number
+   clock that starts below zero (M14-5's case), a temporal one (`Stamp::Ns`), and the row clock with a skipped
+   row; under each, `predict_at` equals the step, the accessor and the per-target weights equal what the step
+   reports and gates on, and a save at any row continues to the bit.
+2. `every_per_target_weight_is_the_rows_that_carried_that_target` says "the list is held to the models that say
+   they keep one, so a new one is not left out". The list is written by hand and holds 12 kinds; 27 implement
+   `target_n_eff_into`. Not held: `tdigest`, `power_variation`, `realized`, both Hoeffding trees, `dist_fit`,
+   `ew_class`, `vector_ar`, `ar`, `spectral`, `expectile`, `ddsketch`, `garch`, `sarima`, `glm`. Review S11's
+   defect (the shared weight returned for every target) is open to each. Drive it from `PROBED`: a kind whose
+   accessor returns `true` and is not in the list fails.
+3. The probe's restore and the proptest's are positional (M22-6).
+4. `RECOVERY_PENDING` holds `glm` with its numbers (a slot predicting 1.1e13 where its twin predicts 0.29,
+   30,000 rows after a target at the bound). It is an open bug carried in a list; M8's fixer should confirm it
+   leaves the list.
+
+=====REVIEW-M22.md
+### M22-10 TEST: cases this part's own tests lack
+
+- `clock.rs`: `skip` is tested on accepted rows of one session. Not tested: a stale row that is not accepted
+  (`accept = false`, with time already pending), a stale row after a session change, a stale row while a gap
+  past `gap_cap` is pending, and `refusal` under `skip` held to `advance_stamped` over a stream (the test holds
+  only `last_clock`).
+- `clock_drift.rs`: no gap past a few half-lives (M22-1); the oracle in Rust is a two-pass sum in doubles, which
+  fails with the code past 50 half-lives, so the gap case needs exact arithmetic (`crate::oracle`'s big floats).
+- `clock_steps.rs`: the Kish threshold `64 ε` is copied into the brute force (`:244`), so both sides of it are
+  not held by anything independent; one case just inside and one just outside, from the definition.
+- `bars.rs`: `Crossing::step` adds with `Expansion::add`, which overflows in its two-sum past `2^1020`, where
+  the aggregates beside it use `add_checked` (`rheon-polars/src/bars.rs:310`). The caller passes no quantity past
+  1e100 (`usable`), so no stream reaches it; a `debug_assert` on the quantity in `step` and a case at the input
+  bound would hold that, where today only the caller's filter does.
+- `tagged.rs`: a state with an `#[serde(untagged)]` enum holding a NaN (`drift/detector.rs:144`,
+  `garch/horizons.rs:145`, `sqsum.rs:194`) is the case the module says the wrapper cannot reach; no test shows
+  the export's read-back refusing it, or those fields annotated.
+
+=====REVIEW-M3.md
+### M3-6 TEST (hard rule 5): the default spec's state form has no fixture
+`crates/rheon-core/src/garch.rs:370-408`; `crates/rheon-core/tests/state_fixtures/garch*.rs`;
+`crates/rheon-polars/tests/state_fixtures.rs:1151`.
+
+`GarchCfg` writes 13 fields only when `adaptive_start` is true, which is what every spec without `warm_rows`/`warm_span`
+builds. Every core fixture, golden and contract case sets `adaptive_start: false`; the one bank fixture uses
+`"warm_rows": 50`. The form the default writes is frozen nowhere, in either crate, and the 13-field read of a state is
+exercised only by one in-test round trip of an empty model. Fix: a core fixture and a bank fixture of a default `garch`
+(mid-doubling and started), and the same for `dcc`'s margins.
+
+=====REVIEW-M3.md
+### M3-7 TEST: the default configuration and each gate are held on one easy series
+`crates/rheon-core/src/garch/tests.rs:1492-1620`; `tests/test_second_opinion_garch.py:92-110, 598-608`.
+
+- `adaptive_start = true` runs in Rust on one GARCH(1,1) at `P = 0.98` (accepting any start from 1,024 to 4,096 rows).
+  GJR, EGARCH, FIGARCH, t, skewed t and variance targeting never run under the default's cuts in a Rust test. The block
+  titled "Adaptive doubling ... identifies realistic series" sets `warm_rows` to the default but leaves
+  `adaptive_start` false, so it tests the explicit cuts.
+- No gate but the LR cut, the decrement and FIGARCH's `SE(d)` has a both-sides test: `OMEGA_REL_SE_CUT`,
+  `FEEDBACK_REL_SE_CUT`, `MEAN_REV_REL_SE_CUT`, `PARAM_SE_CUT` on `α`/`β`/`γ`, the t's `2/ν`, the targeted `SE(ln v̄)` and
+  every `ADAPTIVE_*` value are named by no test. `a_start_waits_under_the_lr_cut_and_starts_over_it` computes its
+  expectation from the fit's own `se_ok`, so it cannot fail on a wrong cut.
+- Oracle truths stop at persistence 0.98, all EGARCH truths have `α > |γ|`, and `start_of` always passes `warm_rows`, so
+  the start `arch` is held against is never the default one. No test runs `garch` on real returns; the cached BTC
+  series would have shown M3-2.
+- No test covers a start on the stationarity face, M3-4's ring, or the variance's size through a zero run (M3-1).
+
+=====REVIEW-M3.md
+### M3-12 TEST: the "no platform math" guard no longer reads the code `garch` calls
+`crates/rheon-core/src/garch/tests.rs:1044-1072`; `crates/rheon-core/src/special.rs:63`.
+
+The scan lists nine files and forbids `.powi(`, but `dist.rs` now delegates `ln Γ`, `ψ` and the trigamma difference to
+`crate::special`, which the scan does not read, and `horizons.rs` is not listed. `special::trigamma_half_diff` calls
+`p.powi(...)`, whose result Rust does not promise to the bit across targets, and it feeds `se_u ≤ shape_cut`, a start
+gate: the "last bit chooses the path" case `garch/math.rs` exists to remove. Fix: scan `special*.rs` and `horizons.rs`
+too, and write the power as multiplications.
+
+=====REVIEW-M4.md
+### M4-10 TEST: `dcc` has no third-party oracle and no real data, though the R job already installs one
+`tests/test_second_opinion_dcc.py:5-7`, `docs/MODELS.md` ("No Python library fits DCC"), `docs/records/HORIZONS.md:35-36,
+56-58, 68`.
+
+The oracle is the definition written by hand with scipy's optimizer, justified by "no library fits DCC". The repo's own
+record says otherwise: R `rmgarch` (`dccfit`, `dccfilter` with `fixed.pars`, DCC and aDCC) is installed by the
+`r-oracles` job, and `mvgarch` is listed for the dev group. `dccfilter` at fixed parameters is an exact oracle for the
+recursion and `R_t` path (the given-parameters model), `dccfit` for the batch estimate the online one is held to. Every
+`dcc` test stream is a simulated DCC at an interior truth (`P` from 0.95 to 0.99), so nothing exercises a fit near the
+face (M4-2), a level shift, or a real return panel. Add `tests/r_oracle/test_dcc_rmgarch.py` (given parameters to the
+rounding; the fit within its standard errors) and one public panel.
+
+=====REVIEW-M4.md
+### M4-11 TEST: the default start and several thresholds are held on one side or not at all
+- `adaptive_start = true` is what every default spec runs. It has one Rust test (one t(5) seed, `dcc/tests.rs:1188-1213`),
+  no state fixture and no golden: every `DccCfg` in `cases/mod.rs`, `golden.rs` and the contract sets it false.
+- `ADAPTIVE_PARAM_SE_CUT`, `ADAPTIVE_FEEDBACK_REL_SE_CUT` and `ADAPTIVE_INTERCEPT_REL_SE_CUT` are private to `fit.rs`;
+  `each_cut_holds_on_both_sides` (`dcc/tests.rs:535-590`) tests `se_identified` only, so `adaptive_se_identified`'s three
+  comparisons have no edge test.
+- `n_kish > k` (`dcc.rs:845`) is tested only far below (`n_kish ≈ 1.0001`); nothing sits at `k` and just above it.
+- `a_save_and_load_continues_to_the_bit` cuts at `[100, 499, 500, 1200, 2400, 2600]`, chosen for the 500-row start. With
+  `warm_rows = 64` and doubling, 499 and 500 no longer straddle anything. Cut at the row the start fires and the one
+  before it (read from `started()`), and add a cut in the ring phase (`head ≠ 0`, `dropped > 0`).
+- `a_row_of_no_weight_or_a_missing_series_steps_nothing` feeds its two odd rows at `d_clock = 0` and compares `pred`
+  only, so neither the decay such a row applies nor its effect on `weight_sum` is checked.
+- `realized`: no test of the flag's size on jump-free streams from the first rows (M4-1); `power_variation`: no centered
+  term on a non-zero mean (M4-9) and no weighted long-run variance against an oracle (M4-3).
+
+=====REVIEW-M5.md
+### M5-9 · TEST · The tests' "exact" decrement is itself lenient where the family is far from quadratic, and the guard with it
+`trusted.rs:49-65`; the tests' `exact_decrement` (`t_fit.rs:246-265`).
+
+The "exact" reference of the Rust tests is the quadratic decrement with the expected information. Near the skewed t's
+bound it understates the real gap by a factor of 2 to 3 (M5-5: 1.1 to 1.6 against scipy's 2.5 to 4.3), because the few
+rows left of the kink carry curvature of order `1/(1−λ)²` that the expectation averages away. The guard passed fits at
+2.5 to 2.8 times the bound by scipy on rows 2,100 to 3,000 of that stream. The Python tests do use scipy's gain, on
+moderate shapes only. **Fix:** add scipy's gain as the oracle at λ = 0.95 and 0.98 (and at the t's `df` near 1), asserting
+no reported fit beyond 3×; with M5-4's start that is expected to pass.
+
+=====REVIEW-M5.md
+### M5-11 · TEST · The generated contract test never runs the GED or the NIG
+`crates/rheon-core/tests/model_contract/generated.rs:1634-1662`: `mode in 0usize..4`, with arms `0, 1, 5, 6, 4, 3, _`. Modes
+4 (GED), 5 and 6 (NIG, fitted and fixed location) are unreachable; the doc comment above it lists all six families.
+**Fix:** `0usize..7`.
+
+=====REVIEW-M5.md
+### M5-12 · TEST · Realistic cases, both sides, and the forms the fixtures freeze
+- **a. `fit4`'s core tests all run on quantile grids** (`fit4/tests.rs:9-20`, every test from line 117 on; the GED's
+  `tests.rs:298-327` too). A grid is the ideal sample: `a_grid_sample_of_a_normal_leaves_the_jsu_shape_unidentified`
+  passes, while random normal draws are `not_converged` on 35 to 100% of rows (M5-1, M5-2). Add random-draw cases held to
+  scipy's gain: N(0, 1) at 30,000 rows over several seeds (no jump of `ln δ` over 0.5 in one row; no fit 10 below the
+  normal's likelihood), JSU(0, 4), t(4).
+- **b. No goldens for the GED, Johnson SU or the NIG** (`tests/golden.rs:5801-5860` has the normal, the t and the skewed
+  t), and the Python golden pipeline runs the t only (`tests/test_golden_pipeline.py:650`).
+- **c. The bounded-input recovery tests** (`model_contract/recovery_since_2_0.rs:79-101`) hold `dist_fit` to
+  `stays_finite_over`, the form for a model that keeps every row, and only for the normal, Johnson SU and the NIG. Under
+  a half-life `dist_fit` forgets, so it owes the clean-twin form, for all six families; the weak form passes with
+  `c4 = ∞` (M5-7). Add a weight-scale case at 1e-200 (M5-8).
+- **d. Shortfall and quantile levels across each internal switch.** Every test asks `es_levels` of 0.01 to 0.1. Switches
+  untested from both sides: the GED's `α = ½` (M5-6), the skewed t's `x_α = 0` (`skew_t.rs:299`), the NIG's `p = ½`
+  (`nig.rs:234`), the t's `lo = ¼` (`student_t.rs:351`).
+- **e. The shape thresholds of the t (2.7055), the skewed t (5.1384) and the GED (3.8415) have no both-sides test**;
+  only streams that land far on one side. `fit4`'s score test has one (`fit4/tests.rs:204`); copy its form.
+- **f. Fixtures.** No re-anchored fixture for Johnson SU or the NIG (the t, skewed t and GED have one), none of Johnson
+  SU under a fixed location, and every `dist_fit` fixture is the contract's generic stream saved at 60 to 120 rows: no
+  realistic heavy-tailed case with a fit that has re-anchored and reports its shape.
+- **g.** I found no test of the reset at `lam * n_eff < MIN_POSITIVE` for the five fits (`dist_fit.rs:755-772`), nor of a
+  restored state whose fit holds a NaN (M5-16).
+
+=====REVIEW-M6.md
+### M6-10 (TEST) Nothing holds the duplicated steps to one another
+
+`tests/test_regression_variants.py:634` checks only that the defaults do not enter the variant path. Missing: a core
+test stepping `Sgd { average: true }` beside the same cfg without it and asserting the live `beta`, `g2`, scaler,
+warm-up, `sig2`, gains and level equal to the bit on every row, across the warm-up, the held path, a constraint,
+AdaGrad, a Huber refit and a zero-weight row; and the same for `Pa`. That is the test that would catch a change made
+to one copy of the step.
+
+=====REVIEW-M6.md
+### M6-11 (TEST) The weights' level moving, a heavy row in the warm-up, and `ftrl` under any weights
+
+`sgd/weight_unit_tests.rs`, `ftrl/standardize_tests.rs:189`, `tests/test_convergence_equivariance.py:659`.
+
+No test has weights that rise, a heavy row placed inside the warm-up (the spike test's median hides it), or
+`ftrl(standardize=True)` under uneven weights beyond "predict equals step": no power-of-two scale test, no twin after
+a gap, no falling weights (M6-2's table). `ftrl` with `standardize` is also absent from the `X_SCALE` grid, the test
+that a standardized fit is the same bits under a power of two a feature, which is the property the option exists for.
+
+=====REVIEW-M6.md
+### M6-12 (TEST) The mapped variant step has no oracle, and the variants' state forms are thin
+
+`sgd/variants.rs:365-535`; `tests/test_regression_variants.py:439`, `:565`; `rheon-core/tests/state_encoding.rs:1285`;
+`rheon-core/tests/cases/mod.rs:5426`.
+
+Every scikit-learn comparison of `l1`, `optimal`, `invariant` and `average` runs `standardize=False,
+fit_intercept=False`, so `step_mapped_variant` (the default `standardize=True` past the warm-up, with the intercept's
+shift and the level) is reached only by a CLI smoke case. A longhand in `tests/mapped_step.rs`'s style (the direct
+variant step on the longhand-standardized row, mapped by the row's `m_i`, `s_i`) would hold it. The round-trip loop
+steps 15 rows, so no variant state is saved past the switch; the one fixture combines all four options, so `l1` under
+AdaGrad (the per-coordinate `u`) and `average` alone (`enet` absent) are forms no fixture freezes, against rule 5's
+"every form a layout can take".
+
+=====REVIEW-M6.md
+### M6-13 (TEST) Cases for M6-1 and M6-3
+
+A feature with no spread until after the switch at half-lives of 300, 1,000 and infinity (M6-1's table, today's
+numbers as the failing baseline), and the switch row at constant weights that are not powers of two (M6-3).
+
+=====REVIEW-M7.md
+### M7-9 TEST: `bandit` has no oracle under decay or weights, and no test of an arm that stops being logged
+`tests/test_bandit.py` (every oracle case `half_life=float("inf")`; `_frame(weights=...)` at `:59` is never called with
+`True`), `bandit.rs:781-797` (the module's `cfg` is `Halflife(INFINITY)`, so `scale` runs in no unit test).
+Missing: (a) LinUCB and greedy means against the explicit inverse `A_a = Σ λ^{t−s} w z zᵀ + prior` with a finite
+half-life and unequal weights (faer LU in Rust, numpy in Python); (b) an arm unlogged under decay, short and past the
+underflow; (c) an `epsilon_greedy` `predict` batch and a run of null-reward rows, holding the exploration rate
+(M7-1); (d) `weight_sum` on null-reward rows (M7-4); (e) refusals of `epsilon` outside `[0, 1]`, `alpha < 0`,
+`ridge <= 0` from Python; (f) `ts_compatible_root` and `compatible_ts_bonus` (`bandit.rs:369-374`, `:570-635`) are 70
+lines of test scaffolding used by one smoke assertion; a draw-for-draw check against MABWiser was never written, so
+remove them or write it.
+
+=====REVIEW-M7.md
+### M7-10 TEST: MARG-1 is held to its definition for `lag_corr_yy` at one lag only
+`crates/rheon-core/src/marginal/tests.rs:5432-5476`. The corrections of `cxx`, `cxy` and `cyx` (`marginal.rs:1512-1541`,
+reading `ax`, `axy`, `ayx`, `wx`) are checked against nothing but the sharded step's bits. `cxx` and `cyx` move only
+where the ring does not reach (the first rows, the rows after a break inside the window), which the test stream has
+none of. Add: all four correlations against the definition over the matched rows, with a missing target and a
+`clear_lags` inside the window, at two lags; and M7-3's kept state.
+
+=====REVIEW-M7.md
+### M7-11 TEST: the positive sweep has no bit or optimality test in Rust
+`crates/rheon-core/src/lasso/split.rs:198` (`cd_sweep_split_plain` is `soft_over::<false>` only; every test in the
+module calls `::<false>`), `crates/rheon-core/tests/regression_variants.rs:279-341` (signs only). The scikit-learn grid
+is Python's, which the mutation pass does not see. Add the blocked-against-plain bit test at `POSITIVE = true`, and a
+KKT check of a converged positive fit (`b_i > 0 ⇒ rho_i − l1 = b_i(c_ii + l2)`, `b_i = 0 ⇒ rho_i ≤ l1`).
+
+=====REVIEW-M8.md
+### M8-8 TEST: the default configuration of both models has no state fixture, no golden and no contract case
+`crates/rheon-core/tests/golden.rs:558, 582, 1321, 1346`, `golden_structured.rs:815, 895`, `cases/mod.rs:960, 6045`,
+`model_contract/lower_floor.rs:600, 678` (every case sets `adaptive_refit: false`); `tests/state_fixtures/` (no file
+holds `adaptive_refit`, `tried` or `prev_n_kish`); `lib.rs:1167` (schema 72, no note of the three fields).
+
+PLAN 587 added `GlmCfg::adaptive_refit` / `ExpectileCfg::adaptive_refit` and the refit's `tried` and `prev_n_kish`,
+all skipped when at their defaults, so no existing fixture's bytes moved and none was added. Hard rule 5 asks a fixture
+to freeze every form a layout can take and a test to hold the new forms non-empty. The one state test is
+`adaptive_refit_doubles_plateaus_caps_and_roundtrips`'s in-process save and load at row 20. The model contract (the
+zero-weight probe, the `n_eff` recursion, the refusals, predict-is-the-step) never runs the configuration every bank
+spec gets. Fix: fixtures `glm_adaptive` and `expectile_adaptive` saved between two checks (so `tried` and
+`prev_n_kish`, or what M8-4 replaces it by, are non-zero) with the non-empty-forms entries; a contract case and a golden
+row at the default; a schema note.
+
+=====REVIEW-M8.md
+### M8-11 TEST: the oracle suites never leave the design the defaults were tuned on
+`tests/test_second_opinion_glm.py:47-70, 296-331`, `tests/test_second_opinion_expectile.py:94-226, 299-315`,
+`glm/tests.rs:700-806`, `glm/mutant_tests.rs:598-617`, `expectile/tests.rs:704-789`.
+
+- Every `glm` oracle design has unit-scale features, an intercept of 0.5 (0.2 for the binomial) and means near 1.6; no
+  rare-event stream, no feature in small units, no target whose mean is far from 1 under the log link. M8-1, M8-2 and
+  M8-3 are invisible to all of them. The docstring's 0.47 / 0.20 SE figures are that design's.
+- `expectile`'s refit is checked to `τ = 0.95` and its one pass at 0.1, 0.5 and 0.9, only under decay and only with
+  `refit_rows` given: the default (adaptive, no decay) is checked against no batch fit at any level, and no test runs
+  `τ ≥ 0.99`, where a tail model is used.
+- The adaptive rule's primary condition (`h_max ≤ 1/16`, `n_kish ≥ 16 · edf`) and the plateau ratio have no test on
+  both sides of their thresholds; only `bulk_settled` has (`mutant_tests.rs:604`). The two
+  `adaptive_refit_doubles_...` tests assert `done` and `(16..=512).contains(&learned)`.
+- `glm/tests.rs:702` says the commit "matches batch IRLS on those rows"; nothing asserts it. Hold the committed `β`
+  and `G` to `batch()` by the oracle's LU, as `the_refit_is_the_batch_fit_of_its_rows` does for a count.
+- `expectile`'s adaptive commit has no such check either, and its bulk rule no unit test.
+
+=====REVIEW-M9.md
+### M9-12 (TEST) `llt_cols::<false>` runs on no machine CI has
+
+`crates/rheon-core/src/solve.rs:1106`, `:1114`; `solve/small_tests.rs` (`the_column_loop_is_faers_to_the_bit_*`).
+
+On x86-64 with AVX2 every order from 13 takes `llt_lanes`; on arm64 13 to 15 take `llt_cols::<true>`. The
+unfused loop is reached only on x86-64 without AVX2 and FMA or another architecture, which the wheel supports and
+no runner is. The small factor's unfused loop has direct tests (`small_tests.rs:529-531`, `:600-602`); this one
+has none. Add the same: `llt_cols::<false>` called directly at every order 13 to 64 against faer's scalar path
+(`pulp::Scalar`) or against `llt_loop::<N, false>`'s arithmetic, with a refused pivot at the first, a middle and
+the last column and each side of the batch of eight.
+
+=====REVIEW-M9.md
+### M9-13 (TEST) The solve's reused lists have no poison test
+
+`crates/rheon-core/src/ewridge.rs:1627-1637`, `:3040-3049`, `:3067-3070`, `:3096-3098`;
+`ewridge/solve_scratch_tests.rs:409-429`.
+
+The solve no longer clears `beta`, `out`, `asub`, `bsub` or `s` when their length is unchanged; each is correct
+only because every entry is written on every path, and the lists are the thread's, shared across models. I traced
+every path and found each entry written before it is read (the strict upper triangle of `asub` is now stale, not
+zero, and is read by nothing: the rungs read the lower triangle, `with_work` the diagonal). One such omission
+already shipped and was caught (`sup0` by length, the test at `:409`). That test pollutes with one shape pair.
+Add the general form: a test hook that fills every list in `SOLVE_BUFS` and `spare_fit` with NaN to its length
+before each solve, and holds the state's bytes to the clean run's across the grid `solves_in_a_kept_scratch...`
+already walks (standardized with a dropped column, kept factors, feature sets, sum scale, through the origin, a
+window, an ill-conditioned solve before a sound one).
+
+=====REVIEW-M9.md
+### M9-14 (TEST) `evidence` is held by one family of cases, and none of its guards by a Rust test
+
+`tests/test_regression_variants.py:52-100`, `:389-432`; `crates/rheon-core/tests/regression_variants.rs:63-190`.
+
+The oracle grid is three specs: an intercept, no standardization, four unit-variance features, 119 rows, a
+unit-scale target. scikit-learn computes each of the missing cases directly: `fit_intercept=False`;
+`standardize=True` (its fit on columns divided by their weighted sd); a target at 1e-4 and at 1e4 (M9-2, M9-8);
+rows near the number of features; a constant column (the `kk == 0` branch, `evidence.rs:454-485`); `pairwise`
+with a target present on a part of the rows; a window. In Rust, which is all `cargo mutants` sees, the two tests
+are "recovers the truth and survives a restore" and a zero-weight row; no test reaches the caps at `:255`,
+`:278`, the `n ≤ γ` branch, the `denom > 0` guards or the stop. Add unit tests in `evidence.rs` that check the
+fixed point's own equations at the returned `(α, λ)` and each guard on both sides.
+
+=====REVIEW-M9.md
+### M9-15 (TEST) `prior_tests.rs` computes its oracle with its own Gaussian elimination
+
+`crates/rheon-core/src/ewridge/prior_tests.rs:40-90` (`dense_solve`, `dense_inv`).
+
+CLAUDE.md's rule: a matrix result in a Rust test comes from `crate::oracle` (`solve`, `inverse`, faer's LU,
+`oracle.rs:51-80`), not from the test module. Replace both. The same file's
+`standardized_shift_and_scale_invariance_and_oracle` (`:312`) tests the shift only, at tolerances of 1e-7 and
+1e-6; add the scale (feature times `c`, parent slope over `c`) and the unstandardized case M9-3 turns on.
+
+=====REVIEW-P1a.md
+### P1a-5 TEST: the brute-force grid reaches neither the one-operator loops nor the Wave 5 statistics
+`crates/rheon-polars/src/windows/tests.rs:991-1105` (`all_kernels`), `:735-737, :775-804` (the arms).
+
+`all_kernels` puts four to nine operators on every kernel, so `every_operator_matches_its_definition` and its
+siblings never run `forward_step_one_narrow_mean` (`windows.rs:3763`), `run_forward_one_narrow` (`plain.rs:1547`) or
+`run_group_queue_one_narrow` (`plain.rs:1694`). Commit 5d17e53d2, which added the three, changed no window test.
+`tests/window_plain.rs` holds the plain loop to `push`, but for a lone forward mean both sides are the specialized
+loop, so a defect the two share passes. What holds them today: spot values in `far_tests.rs`, the frozen state
+fixtures, and the Python suite, which `cargo mutants` does not see.
+
+The brute force has arms for `PointMean`, `ExactQuantile` and `ExactRank`, and no test constructs an `OpDef` with any
+of them: the arms are dead. The exact arms build the implementation's own `OrdSide` and call its `quantile` and
+`rank`, so they would share its arithmetic if they ran.
+
+Fix: add to the grid a kernel with one `Mean` each way under each `closed`, one lone `Sum` and `Rate` under a window,
+a `PointMean` beside and apart from a `Mean`, and an `ExactQuantile` (each `Interp`) and `ExactRank` (each method)
+looking back and ahead; write the exact arms from a sorted `Vec` (the six formulas and the four rank counts), not
+from `OrdSide`.
+
+=====REVIEW-P1a.md
+### P1a-6 TEST: cases no test holds
+- A cross operator and a profile in one call (P1a-1).
+- A known noise variance under a mean curve for the harmonic variance, and `v / c(φ)` on few rows (P1a-2).
+- A constant-rate stream reads its rate, back and ahead, at a short half-life and on a stretch's first rows (P1a-3).
+- `tests/test_window_ops_exact.py:38-76` holds `rolling_quantile` to Polars at one level, 0.37, where `(n − 1) q` is
+  never a half, never 0 and never `n − 1`: the rounding of `"nearest"` at a half (the median of an even window), and
+  levels 0, 0.5 and 1, are not held. I ran the transcribed formulas against Polars 2.0.0 over `n = 1..12`, fifteen
+  levels and the six rules (`quantile_interp.py`): 1,080 cases, no mismatch, so the formulas are right and only the
+  test is thin. Add the levels 0, 0.5, 1 and a window of even length.
+- The forward exact quantile is held only at the median, `closed="left"`, `"linear"`, by `isclose` at 1e-14, against
+  `np.median`; a forward rank only under `"average"`. Hold each to the backward operator over the reversed stream, to
+  the bit, as the extrema are (`test_rolling_extrema.py:140`).
+- `adjust=True` is held to Polars at `rtol=1e-14, atol=1e-15` while the test's docstring says "to 1 ULP"
+  (`test_window_ops_exact.py:203-226`) and `acc.rs:98-101` says "to the bit" (P1a-12).
+
+=====REVIEW-P1a.md
+### P1a-14 TEST: the far-edge form is not timed on x86-64
+`CHANGELOG.md:3918`: "The form from the far edge is not yet timed on x86-64." The rule is both platforms, two
+layouts, before a per-row change stands. Fix: run `winbench`'s windowed mean cases on the x86 host, default and
+aligned, and replace the sentence with the numbers.
+
+=====REVIEW-P1b.md
+### P1b-5 TEST (rule 5): no frozen fixture holds a cross operator's state
+`crates/rheon-polars/tests/state_fixtures.rs` (profiles at 618-627 and 680-685; no `cross_*` tree anywhere under
+`crates/*/tests`); the state is `cross.rs:264-307`.
+
+`Cross` is serialized inside the windows state (version 15): the open stamp, `acc`, `prev`, `open_rows`, `prev_rows`,
+`nb_open` with each row's keys, `nb_bytes`, `nb_prev`, `refs`, `warned`, `warning`. Every field but the first five is
+`#[serde(default)]`, so a rename or a reorder decodes silently as empty. The Rust and Python tests round-trip within
+one build, which freezes nothing. Rule 5 asks a fixture for every form a layout can take.
+
+Fix: one `with_windows_cross` fixture saved mid-stamp with rows held: a `"right"` mean, a `"left"` weighted std, a
+`"left"` rank (a non-empty `prev_rows`), a `"right"` quantile (`open_rows`), a `"right"` and a `"left"` neighbors
+operator (`nb_open` with keys, `nb_prev`), a `cross_ref` with its reference row seen (`refs`), and the half-cap
+warning raised; a test that decodes the file and holds each of those non-empty. In the same pass, the harmonic forms
+not frozen: a mean (a Gram with no `G₂`) and a fit with no window (the one harmonic fixture is a windowed variance).
+
+=====REVIEW-P1b.md
+### P1b-8 TEST: cases no test holds
+- A gap past `gap_cap`, a session change and a reset with a profile (P1b-2): whichever behaviour is chosen is untested.
+- A cross operator and a profile in one call. P1a-1 is real as seen from this side: `profile::flush` writes at
+  `out.first + j` (`profile.rs:1090-1093`) and `flush_in` passes `first: p.ops.len()` (`windows.rs:3975`) where `push`
+  passes `ops.len() + cross.len()` (`:3021`); `Parts` (`:3118-3140`) carries no cross count.
+- The harmonic variance against a known noise variance under a curve; `harmonics=1` on the tests' own stream (P1b-1).
+- Both sides of `c(φ)`'s floor from the negative side, and a near-singular Gram either side of `PIVOT`: only exact
+  rank deficiency and a well-spread fit are tested (`harm.rs:658-669`, `test_ewm_profile.py:687-701`), and
+  `min_samples=12` in the statsmodels test (`:670`) skips the rows from 5 to 11 where the two could differ.
+- `period="7d"`, `"14d"`, `"168h"` (P1b-9a), and a negative or zero `origin` as a number.
+- A zero-weight row's own read on the row clock, under each `closed`: `test_a_zero_weight_row_reads_its_phase...`
+  compares the rows of weight above 0 only (`:318-324`).
+- `cross_std` either side of `V1² − V2 > 0` (P1b-4), over every group and over neighbors.
+- The underflow reads of P1b-6 and the first-row cap of P1b-7(a).
+
+=====REVIEW-P2.md
+### P2-10 — TEST — the Rust reader of every operator added since 2.0.0 is pinned by tests written for four operators
+
+`crates/rheon-polars/src/formula.rs:2630-2659` (`every_node_kind_round_trips`: `ewm_mean`, `rewm_sum`, `ewm_rate`,
+`increment`), `:2799-2816` (`WINDOW_HEADS.len() == 19`), the reader at `:764-1481`, `:1849-2597`.
+
+What is missing. The reader grew from about 500 lines to 2,600: cross operators, moments, profiles, STL, the row
+operators, extrema, exact quantiles and ranks, each with its own refusals and its own `params_json` branch. Only Rust
+tests are seen by `cargo mutants`, and in Rust: no round trip (`to_json` then `from_json`, equal node and equal text)
+for any cross operator, `ewm_profile` (bins or harmonics), `ewm_moments`, `rolling_quantile`, `rolling_rank`,
+`clock_lag`, `clock_step` or `run_length` with a tolerance; and no test of these refusals, in either language (grep of
+`crates/` and `tests/` for each message): "bins and harmonics are both given", "harmonics takes stat", "origin must
+be finite", "adjust must be true", "a lag must be finite", "lag_tolerance must be finite", "one power and one lag",
+`clock_step`'s "bias is set, but only stat", `run_length`'s "abs_tol must be a finite number", `mstl`'s "is not one of
+the periods", `stl`'s "component must be". Several more are held only through Python's builder, whose message shares
+the words but is other code ("a rank takes no weight", "where is required", "neighbors must name"). The reader is the
+only check a TOML spec, the CLI and a saved state pass through.
+
+The key is what makes two formulas share an operator, so one property deserves a test of its own: for every `OpNode`
+field, two nodes that differ in it alone have different keys (today true, P2 read each branch; nothing holds it).
+
+Add: one table-driven Rust test of `(text, canonical text)` per head and per optional parameter; one of `(text, the
+refusal's words)` per error branch; the key-injectivity test; and hold `WINDOW_HEADS` to an enumeration of `OpKind`
+rather than to the number 19 (P2-13).
+
+=====REVIEW-P2.md
+### P2-11 — TEST (rule 5) — no frozen windows state holds a cross-group operator
+
+`crates/rheon-polars/tests/state_fixtures.rs:477-690` (the eleven windows configs); rule 5: "a fixture must freeze
+every form a layout can take".
+
+The windows fixtures freeze means and variances, quantiles, moments, extrema, the row operators, a row-only run, an
+invert, an integer clock, profiles and tick signs. None holds `cross_mean`, `cross_std`, `cross_rank`,
+`cross_quantile`, `cross_ref` or a `neighbors` list (grep of the fixture sources: 0 hits each), all new since 2.0.0.
+Under `closed="right"` a cross operator holds the rows of the open stamp across a save, and a `"left"` one the last
+closed stamp's value: that state has save-and-resume tests in Python (`test_cross.py:236`, `test_cross_relations.py:293`)
+and no frozen bytes, so a layout change in `windows/cross.rs` would pass the gate. Add one config with a `"right"`
+mean, a `"left"` ref, a rank and a quantile with `neighbors`, saved inside a stamp. (The operator is P1b's; the state
+file and its version are this part's.)
+
+=====REVIEW-P2.md
+### P2-12 — TEST — cases no test holds
+
+- **`settle` at a tie, with groups and sessions.** `a_settled_state_continues_to_the_bit_at_every_split`
+  (`windows_frame/tests.rs:1621`) is ungrouped, has no session, and skips every split inside a tied stamp. Add: the
+  refusal of each split inside a tie; and P2-2's case.
+- **A respelled duration with a clock operator and held rows** (P2-4), in Rust beside
+  `a_state_resumes_another_spelling_of_one_length`.
+- **`since` after a formula that reads the same column** (P2-3), both orders.
+- **`on_step_back="skip"` over `run_length`, `clock_lag` and `clock_drift`.** `test_step_back_policy.py:637` has
+  `increment`, `tick_sign` and `clock_step`. The skip is one `continue` for every row operator, so this is cheap, and
+  it is the only place the pass's skip rule is held to the core's (two implementations of one decision: `rows.rs:229-267`
+  and `step_clocks`). Add a case where the stream's clock steps back and the row's own group's does not.
+- **`invert` against `brentq` on a realistic case.** The oracle test (`test_second_opinion_invert.py`) draws one
+  smooth family, `x³ + a x + e^(b x)`, on `[-5, 5]`: a bracket that holds 0 (so `rel_tol` never enters `eps`),
+  increasing only, never flat. Add a bracket away from 0 (`[1e-4, 5]`, the docstring's own), a decreasing function,
+  and a function flat at the root, where `brentq` returns a point and the node must say `not_determined`.
+- **The contract test's "all six forward operators"** (`formula.rs:3284`) covers six of eight: `rrolling_quantile`
+  and `rrolling_rank` are not in its TOML.
+- **Literals at the type's edges** (P2-1): `2**63 - 1`, `2**63`, `2**64 - 1`, a typed `UInt64` above `i64::MAX`,
+  each against Polars' own evaluation of the expression.
+
+=====REVIEW-P3.md
+### P3-16 TEST: the registry test decides five switches for each kind; the switches and settings added since are decided nowhere
+
+`tests/test_model_registry.py:426-452` (`max_error_inflation`, `emit_error_inflation`,
+`emit_influence`, `emit_se_coef`, `emit_robust_se`, each against every kind, "not left refused by
+default").
+
+Missing, each the hole a finding above came through: `emit_specification`, `emit_tails`,
+`emit_white`, `emit_arch_lm`, `emit_spiegelhalter`, `emit_calibration`, `emit_breaks` (P3-3, P3-7);
+`emit_cooks_distance`, `emit_dfbetas` beside each of `constraints`, `prior_weight`, `evidence`,
+`coef_sum` (P3-6, P3-10); `embargo`, `label_clock` and a formula target (P3-1); `max_state_bytes` on
+the spec and in the model block, alone and beside each diagnostic cap, and that a kind takes the key
+exactly where `takes_model_max_state_bytes()` says (P3-4, P3-5, P3-9); `min_settled_frac`'s words and
+`half_life` refused exactly where `decays_nothing()` says (P3-8); `horizon_rows` beside each
+diagnostic (P3-2). A Rust twin for the lists (as `kinds_tests` and
+`clock_fields_are_exactly_the_fields_that_take_a_duration` are) so `cargo mutants` sees them.
+
+=====REVIEW-P3.md
+### P3-17 TEST: no test holds "a null value carries a reason" for every kind (M12-10's pointer, settled)
+
+The layer has no such rule or check: the reasons are one `Enum` in `stream.rs:860-957`, each kind's
+waits are mapped in `stream/any_model.rs`, and `tests/test_readiness.py` holds "each null row says
+why" for four kinds. Add the contract to the registry: for every kind in `ModelKind::KINDS` that
+predicts a target, a short stream through a bank from row 1, asserting on every row that a null
+`pred_<t>` (the target and features present) has a non-null `withheld_reason`. `ar` and `sarima` fail
+it today (M12-10).
+
+=====REVIEW-P3.md
+### P3-18 TEST: `spec_ext.rs`'s three accumulators are held in Rust to themselves alone
+
+`crates/rheon-core/src/spec_ext.rs:384-469`: a zero-weight invariance, a subset identity and a direct
+formula. No value against an oracle (the statsmodels checks are Python's, which `cargo mutants` does
+not see), neither side of `n_kish > L + 1` (`:167`) or `n > q + 1` (`:311`), no decayed case, no
+`clear_lags`, no overflow guard (`:144-147`, `:241-247`). Add `crate::oracle` cases (the auxiliary
+regression's `R²` by the LU solve) on both sides of each threshold, and the horizon cases of P3-2.
+
+=====REVIEW-P4a.md
+### P4a-13 TEST: "scored as `predict`" is held for `ewridge` alone
+`crates/rheon-polars/tests/zero_weight.rs:1300-1346`. One kind, no lags, so P4a-1 passes it; the every-kind test
+(`:1150`) compares the weighted rows of the two streams and never a zero-weight row's own output. Add: the
+`predict` comparison for every kind in the file's list, with zero-weight rows on both sides of `gap_cap` (a gap of
+the cap exactly, and one past it), at a session change under `session_gap` with and without `session_shrink`, and
+for `hmm` with a smoother (its `smoothed_state` null, `smoothed_for` null).
+
+=====REVIEW-P4a.md
+### P4a-14 TEST: the delays are tested on the seventeen kinds of September
+`crates/rheon-polars/tests/label_clock.rs:38-150` (`KINDS`, "the kinds `label_clock` takes": none of the kinds
+added since). No test feeds a new kind under `label_clock`, `embargo` or a formula target, to accept or to refuse
+(P4a-3 would have been one failing line for `ar`). And the unequal-delay oracle (`:522`) runs `ewridge` at
+`gap_cap = 1e9`, so no test has a gap capped on one clock and not the other (P4a-2). Add: every kind in `KINDS` or
+in a list of the refused, checked against `Spec::validate`; the doubled-stream oracle with a `gap_cap` below some
+gaps, reading `settled_frac` and a step-reading diagnostic; `score_d >= 0` as a debug assertion.
+
+=====REVIEW-P4a.md
+### P4a-15 TEST: no sweep holds "a row whose values are all null says why"
+`tests/test_readiness.py:415-426` holds it for the regressions; `crates/rheon-polars/tests/withheld.rs` names seven
+cases by hand. A sweep over every kind on a realistic stream (the zero-weight file's frame serves), on a row clock
+and a clock with a window where the kind takes one, asserting `all values null ⇒ withheld_reason not null`, is the
+test that catches M12-10, M21-2 and M22-3's misnaming and keeps P4a-5 fixed.
+
+=====REVIEW-P4b.md
+### P4b-17 (TEST) The cuts are held on five-row frames only, and never under a slice
+
+`tests/test_stream_bars.py:372-417`, `:287-312`, `:319-344`; `crates/rheon-polars/src/bars/tests.rs:179-192`.
+
+The design promised the Polars construction for the cuts ("a session, a gap cut or a reset adds the stretch's
+index to the group keys"). The tests have it for the crossing rule and not for one cut: `gap_cap`,
+`max_span`, `session` and the restart are each a hand-written frame of five or six rows, ungrouped, with no
+weight. Missing, each on a realistic seeded stream against `group_by` with the stretch's index in the keys:
+every cut with groups; cuts with rows of weight 0 (the property test of weight 0 sets no clock option, so "it
+cannot end a gap or start a session" is untested end to end); `partial="drop"` with the bar indices; and the
+design's own special case, a `.head(n)` that ends between a cut and its row, resumed, at every `n`. The last
+is held only by calling `cut` twice in a unit test.
+
+=====REVIEW-P4b.md
+### P4b-18 (TEST) Refusals, bounds and group types the build owed and did not test
+
+`crates/rheon-polars/src/bars.rs:1184-1186`, `:1406-1414`, `:449-454`, `:1337-1341`;
+`docs/records/BARS-DESIGN.md:615-620`.
+
+No test above `rheon-core` reaches: the refusal of 2^53 thresholds in one row (its message is never produced
+in a test); a threshold on each side of 1e100, and a count threshold on each side of 2^53 and of a whole
+number (`check_threshold` has no test in the crate `cargo mutants` sees); "one row of a million thresholds"
+and "a stream whose quantities are all 0", both listed as owed; a quantity on each side of 1e100. No test
+anywhere uses a `Categorical` or a `Date` group, a null group key, an integer key of two digits under
+`final=True`, or a `UInt64` key (P4b-4 would have failed it): every bars test groups by a `String` or the
+days 1 and 2.
+
+=====REVIEW-P4b.md
+### P4b-19 (TEST) No scaling cell holds a bars state flat in the stream's length
+
+`crates/rheon-bench/src/scaling.rs:429-436`.
+
+`merge` and `refresh_time` each have `*.groups` and `*.history` cells. Bars has two instruction cases and one
+resident-memory case, and `BARS-DESIGN.md:699-710` reports that case's peak is not flat (56, 98, 136 MiB at
+1M, 3M, 5M rows), attributes it to the parquet scan and leaves it untraced. A `bars.history` cell (state bytes
+constant in rows) and `bars.groups` (linear) would hold the claim the design makes by argument.
+
+=====REVIEW-P5.md
+### P5-11 TEST (low): the Rust crate's fixture parity test may pass over a fifth of the fixtures in silence
+
+`rheon-bank/tests/fixtures.rs:181-191`. A fixture whose input has a column type the plain columns lack is skipped, and
+the test asserts only `skipped.len() * 5 <= all.len()` with an `eprintln!`. PLAN 591 records "none passed over". As
+written, seven new fixtures with, say, a Decimal feature or a Struct could stop being compared and the test would stay
+green: the exact event (a type the Python bank reads that the plain columns cannot give) the test exists to surface.
+Fix: assert the skipped list equals a named allow-list, empty today.
+
+=====REVIEW-P5.md
+### P5-17 TEST (low): two version-range refusals have no test on their side of the threshold
+
+`checkpoint.rs:296-301` (a checkpoint whose version is below 1, "was never written") and `bank.rs:4874-4881` (an
+enveloped bank file at a schema of 61 to 71, "is not one the envelope was written at"): no test asserts either text
+(searched `src` and `tests`); the checkpoint test covers only the newer side (`version 2`), and `state_checksum.rs:296`
+only the mirror case of a legacy head at 72. Fix: one case each, a sealed file with the version rewritten.
+
+=====REVIEW-P6.md
+### P6-15 TEST: cases no test holds
+
+- `bars`: `nan_max`/`nan_min` (P6-1); an infinite span and a NaN or infinite threshold (P6-4); an operator in
+  `quantity` (P6-5); `final=True` under an unmet slice with `save_state` (P6-7); a spent source (P6-6, `merge` too).
+- Types: no test type-checks a call of `bars`, `merge`, `with_windows` or `refresh_time`
+  (`tests/test_kwargs_typing.py` pins the spec builders' `**common` alone). Run mypy over the docstring examples
+  of `rheon.polars.stream`, which would have caught P6-2.
+- `calendar_fourier` on a `Date` for each unit, against statsmodels (P6-3); `fourier`'s names for a duration
+  period (`test_fourier.py:77` pins an integer period's alone); a numpy integer period; two origins in one frame.
+- `gram.solve(constraints=)`: of `_parse_constraints`' eleven refusals one is tested through `gram.solve`
+  (`test_linear_constraints.py:384`, dependent rows). None of the NaN returns of `_ridge_solves_constrained` is
+  (`m_mat` singular, a column `standardize` dropped under a constraint: `gram_check.out` shows all-NaN), nor
+  `constraints` with `features=`, with a ridge grid, or on a within-pooled Gram (each checked here against a KKT
+  solve and found right).
+- `interactions`: an output named as an input (P6-8); a `str` input holding a wildcard.
+- For X5: `test_fourier.py` holds the sines to numpy's `sin` bit for bit, "because numpy's `sin` and Rust's are
+  the platform's libm here". numpy picks its `sin` by the CPU it runs on, so the equality is a property of the
+  runner. Python's `math.sin` is the platform's libm on every runner and would hold the same claim.
+
+=====REVIEW-P7.md
+### P7-16 TEST: two hand-kept lists tie the builders to the Rust spec, and neither is held to it
+
+`python/rheon/_spec_words.py:261-531` (`_SKIPPED_WHEN_ABSENT`); the "written only when it differs from its
+default" literals: `_spec_cluster.py:648-657` (`gmm`: `1e-6`, `10.0`, `1`, `100`, `1e-3`),
+`_spec_tree.py:260-269`, `:442-448` (`200.0`, `1e-7`, `0.05`, `0.25`, `32`, `5.0`, ...),
+`_spec_tdigest.py:177` (`100.0`), `_spec_krls.py:253-257`, `_spec_realized.py:244` (`0.01`),
+`_spec_ddsketch.py:219-221`. Tests: `tests/test_model_registry.py:496-515`. By reading.
+
+(a) A builder omits a key at its signature default and the Rust side fills its own. Nothing equates the
+two literals: `tests/api_surface.txt` pins the signature (`compression = 100.0`) and, in another section,
+some resolved defaults (`model.relative_accuracy`), and no test reads one against the other. A Rust default
+that moves leaves every default call fitting at a value its signature and docstring do not state. Missing
+test: for every builder parameter with a default other than `None`, `resolved_defaults` of the minimal spec
+reports that value (which needs `resolved_defaults` to carry each such key).
+
+(b) `test_every_kind_reports_back_the_dict_its_builder_made` builds each kind's minimal spec, and only
+`marginal`'s optional keys given. Every other key in `_SKIPPED_WHEN_ABSENT` (166 in that file, and the
+sets `_spec_moments.py`, `_spec_dcc.py` and `_spec_tree.py` add) is never checked
+with a value: a key the Rust side writes back in another shape, or fills beside it (`evidence=True` with
+no `evidence_prior`), would make `bank.specs[0] != spec` unseen. Missing test: per kind, one spec with
+each optional key given, compared to `bank.specs[0]`.
+
+=====REVIEW-P7.md
+### P7-17 TEST: the cases the findings above would have met
+
+- `metrics` / `window_metrics` with `quantiles`: a `Categorical` and an `Enum` group, a null key, a
+  `Datetime("ns")` clock, a frame with no scored row (P7-3).
+- `interval_metrics`: targets `close_px` and `px` together; a multi-level spec by name with a target
+  holding an underscore; every interval of one width (P7-1, P7-11).
+- `giacomini_white` and `mean_seqtest`: a look-ahead target's differentials, and persistent ones, with the
+  measured rejection rate asserted on both sides of the horizon (P7-2, P7-9). Every case in
+  `test_forecast_comparison_ext.py` is independent draws in a struct built by hand; none is a bank's output.
+- `diebold_mariano` with `half_life` on both sides of the bound a call can reach (P7-6).
+- `check()`'s lasso finding at a half-life that solves less often than every row (P7-4).
+- `classification_metrics` with a float key holding NaN, in chunks (P7-13).
+
+=====REVIEW-X2.md
+### X2-10 (TEST) The counts above have a test on one side or none
+
+- X2-1: no test runs `quantile` at a half-life under `2.1 k` rows; `robust/tests.rs:864`, `:1027` pin the warm-up's
+  length at no decay. Add the two half-lives either side of the bound against `QuantReg`.
+- X2-2: `tests/test_readiness*.py` hold the gate to its own statistic. Add the out-of-sample check: the squared
+  prediction error of the first reported rows over the noise, on unit weights, at `k` of 5 and 20.
+- X2-3: no test feeds a default spec weights away from 1 and asserts the first reported row; add 0.01, 1 and 100.
+- X2-4: the one test that reads `SCALE_ROWS` (`breaks.rs:1708-1728`) recomputes the definition with the same cut;
+  none holds the level. Add the share of null streams past 1.96 at a memory of 5 and of 50, and the row either side
+  of the cut.
+- X2-5: the stationary-stream false-flag count for EDDM (and DDM, M18-5).
+- X2-6: `RADIUS_ROWS` under a decay (a cluster that stops receiving rows); `BUF_CAP` is a loop length in two tests
+  (`kmeans.rs:1888`, `:2469`), and none holds what the seeding is on either side of it.
+

@@ -1,0 +1,4 @@
+rheon.spec.audit
+================
+
+.. autofunction:: rheon.spec.audit

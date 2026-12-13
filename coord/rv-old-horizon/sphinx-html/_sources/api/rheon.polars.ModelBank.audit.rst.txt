@@ -1,0 +1,4 @@
+rheon.polars.ModelBank.audit
+============================
+
+.. automethod:: rheon.polars.ModelBank.audit

@@ -1,0 +1,15 @@
+['pred_y', 'resid_y', 'weight_sum', 'settled_frac', 'withheld_reason', 'coef']
+10 {'pred_y': None, 'resid_y': None, 'weight_sum': 9.845739540429221, 'settled_frac': 0.030710183064935004, 'withheld_reason': 'below_min_weight', 'coef': None}
+50 {'pred_y': 54.67543167349333, 'resid_y': 919.699772290444, 'weight_sum': 45.98718828350563, 'settled_frac': 0.1561842038699821, 'withheld_reason': None, 'coef': None}
+51 {'pred_y': 54.96289779701406, 'resid_y': 919.6046487715008, 'weight_sum': 46.82808469875934, 'settled_frac': 0.1591035847462855, 'withheld_reason': None, 'coef': None}
+100 {'pred_y': 93.86166729706375, 'resid_y': 853.5876486635474, 'weight_sum': 84.65765005870306, 'settled_frac': 0.2904383218998088, 'withheld_reason': None, 'coef': None}
+400 {'pred_y': 407.7424546060838, 'resid_y': 394.9616614559361, 'weight_sum': 216.77947274179357, 'settled_frac': 0.7491320628726243, 'withheld_reason': None, 'coef': None}
+401 {'pred_y': 412.2277831012311, 'resid_y': 385.5124096315783, 'weight_sum': 217.02947274179357, 'settled_frac': 0.75, 'withheld_reason': None, 'coef': None}
+600 {'pred_y': 616.6355632923793, 'resid_y': 82.23956294312688, 'weight_sum': 252.90938486542515, 'settled_frac': 0.8745660314363122, 'withheld_reason': None, 'coef': None}
+670 {'pred_y': 656.8710256691606, 'resid_y': 9.79109567871501, 'weight_sum': 260.6923424784483, 'settled_frac': 0.9015865029288496, 'withheld_reason': None, 'coef': None}
+first |pred-level|< 3.0 [618]
+first |pred-level|< 1.0 [618]
+first |pred-level|< 0.5 [618]
+coef at 50 None at 400 None
+polars ewm_std rows 800-1600 min 97.3 max 135.5
+ewm_std 799..1599 (before row) min 97.2 max 135.5

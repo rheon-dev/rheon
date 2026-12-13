@@ -1,0 +1,4 @@
+rheon.polars.ops.rolling_quantile
+=================================
+
+.. autofunction:: rheon.polars.ops.rolling_quantile

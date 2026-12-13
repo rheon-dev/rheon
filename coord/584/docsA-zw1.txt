@@ -1,0 +1,21 @@
+   Compiling rheon-core v2.0.0 (/Users/hgilde/dev/polars-online/.claude/slots/2/crates/rheon-core)
+   Compiling rheon-polars v2.0.0 (/Users/hgilde/dev/polars-online/.claude/slots/2/crates/rheon-polars)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 27.92s
+     Running tests/zero_weight.rs (target/debug/deps/zero_weight-e276fa7c89687376)
+
+running 1 test
+
+thread 'rule_9s_cut_is_at_exactly_zero' (410328076) panicked at crates/rheon-polars/tests/zero_weight.rs:1729:13:
+r on rows, weight 0: ["coef: 4 rows, the first at weighted row 72 (input row 73): 3fc66010c95daebe,3feafa790377a913 against null", "support_coef: 4 rows, the first at weighted row 72 (input row 73): null,3feffff9e205f439 against null"]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test rule_9s_cut_is_at_exactly_zero ... FAILED
+
+failures:
+
+failures:
+    rule_9s_cut_is_at_exactly_zero
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 13 filtered out; finished in 0.02s
+
+error: test failed, to rerun pass `-p rheon-polars --test zero_weight`
+EXIT 101

@@ -1,0 +1,4 @@
+DataFrame.rheon.with_windows
+============================
+
+.. automethod:: rheon.polars._frame.DataFrameRheonNamespace.with_windows

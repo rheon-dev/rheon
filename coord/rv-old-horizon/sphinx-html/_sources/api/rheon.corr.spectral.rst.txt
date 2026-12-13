@@ -1,0 +1,4 @@
+rheon.corr.spectral
+===================
+
+.. autofunction:: rheon.corr.spectral

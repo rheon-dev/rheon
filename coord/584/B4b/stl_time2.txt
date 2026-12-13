@@ -1,0 +1,18 @@
+ 0:09  up 30 days, 51 mins, 3 users, load averages: 9.42 15.40 15.42
+/private/tmp/claude-501/-Users-hgilde-dev-polars-online/1500c11d-aa39-4246-b368-45247642bebb/scratchpad/A_f775/rheon/polars/__init__.py
+trend: 915951 ns/row
+trend+resid: 1798415 ns/row
+trend+resid+seasonal: 2662458 ns/row
+/Users/hgilde/dev/polars-online/.claude/slots/4/python/rheon/polars/__init__.py
+trend: 878409 ns/row
+trend+resid: 882849 ns/row
+trend+resid+seasonal: 1678458 ns/row
+/private/tmp/claude-501/-Users-hgilde-dev-polars-online/1500c11d-aa39-4246-b368-45247642bebb/scratchpad/A_f775/rheon/polars/__init__.py
+trend: 887770 ns/row
+trend+resid: 1785703 ns/row
+trend+resid+seasonal: 2719581 ns/row
+/Users/hgilde/dev/polars-online/.claude/slots/4/python/rheon/polars/__init__.py
+trend: 903502 ns/row
+trend+resid: 953607 ns/row
+trend+resid+seasonal: 935711 ns/row
+ 0:11  up 30 days, 53 mins, 3 users, load averages: 19.98 16.57 15.82

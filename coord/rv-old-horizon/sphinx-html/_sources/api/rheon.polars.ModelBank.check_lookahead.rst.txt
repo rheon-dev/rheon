@@ -1,0 +1,4 @@
+rheon.polars.ModelBank.check_lookahead
+======================================
+
+.. automethod:: rheon.polars.ModelBank.check_lookahead

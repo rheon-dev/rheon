@@ -1,0 +1,67 @@
+   Compiling rheon-polars v2.1.0 (/Users/hgilde/dev/polars-online/.claude/slots/1/crates/rheon-polars)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.89s
+     Running tests/state_portability.rs (target/debug/deps/state_portability-e4462e1e26bd72b3)
+
+running 1 test
+PROBE2                     spectral 1.2080337003387745e-15 (38 nudged) power_p1_y [270]
+PROBE2                           ar 1.0627115978063068e-15 (138 nudged) resid_y [32]
+PROBE2                    vector_ar 1.1827837386564235e-15 (214 nudged) resid_y [47]
+PROBE2                       sarima 0e0 (756 nudged) 
+PROBE2                        audit 0e0 (422 nudged) 
+PROBE2                        bocpd 1.1234568520919255e-13 (921 nudged) run_mean [286]
+PROBE2                   corrchange 0e0 (15 nudged) 
+PROBE2                         deco 4.38903339492915e-16 (28 nudged) u [68]
+PROBE2                     ew_class 2.1852979664178842e-16 (25 nudged) weight_sum [0]
+PROBE2    hoeffding_tree_classifier 1.7972375690618794e-2 (53 nudged) p_a [115]   <== over 1e-12
+PROBE2     hoeffding_tree_regressor 4.3586480077009136e-16 (88 nudged) resid_y [107]
+PROBE2                       bandit 3.0789313749383334e-15 (47 nudged) score [277]
+PROBE2             half_space_trees 0e0 (13 nudged) 
+PROBE2            random_cut_forest 0e0 (2450 nudged) 
+PROBE2                       ew_cov 1.1422852858567152e-16 (29 nudged) weight_sum [0]
+PROBE2                  ewm_moments 1.3846462438696235e-15 (152 nudged) weight_sum [1]
+PROBE2                      ewridge 1.6952862012590893e-15 (40 nudged) resid_y [149]
+PROBE2                         ftrl 3.5159760970674744e-16 (22 nudged) resid_yb [137]
+PROBE2                    expectile 1.2621963681542226e-15 (37 nudged) resid_y [149]
+PROBE2                          glm 6.763519025706445e-16 (33 nudged) resid_yb [75]
+PROBE2                     dist_fit 4.646495684340944e-16 (34 nudged) q0.9_y [20]
+PROBE2                        garch 6.626621009101085e-11 (405 nudged) coef row 299 [4]   <== over 1e-12
+PROBE2                          dcc 2.056677835874995e-16 (408 nudged) weight_sum [0]
+PROBE2                      tdigest refused (110 nudged): state file: spec "tdigest": tdigest: it is damaged, since its digests have the wrong shape. Load an undamaged copy of th
+PROBE2                     isotonic 2.3917353848508375e-16 (297 nudged) resid_y [13]
+PROBE2                         krls 2.7939524089154392e-15 (520 nudged) resid_y [199]
+PROBE2                   dependence 0e0 (141 nudged) 
+PROBE2                     ddsketch refused (27 nudged): state file: spec "ddsketch": ddsketch: it is damaged, since its sketches have the wrong shape. Load an undamaged copy of
+PROBE2                       hawkes 3.863511205978204e-15 (41 nudged) intensity_y [6]
+PROBE2                          pca 1.1422852858567152e-16 (28 nudged) weight_sum [0]
+PROBE2                          hmm 1.1422852858567152e-16 (557 nudged) weight_sum [0]
+PROBE2                     realized 2.7758231199849644e-15 (305 nudged) bns_x0 [178]
+PROBE2              power_variation 3.5891220242214514e-16 (504 nudged) rv_y [18]
+PROBE2                         holt 2.056677835874995e-16 (18 nudged) weight_sum [0]
+PROBE2                        huber 7.753245166740531e-16 (975 nudged) resid_y [47]
+PROBE2                       kalman 8.74812075895609e-16 (31 nudged) resid_y [63]
+PROBE2                       kmeans 1.1422852858567152e-16 (578 nudged) weight_sum [0]
+PROBE2                          gmm 2.788198190990826e-16 (33 nudged) loglik [141]
+PROBE2                        lasso 8.431315889841263e-16 (47 nudged) resid_y__p0 [115]
+PROBE2                     marginal 2.1852979664178842e-16 (18 nudged) weight_sum [0]
+PROBE2                        micro 2.0281585644827318e-16 (147 nudged) dist [34]
+PROBE2                           pa 7.5829075582882125e-16 (28 nudged) resid_y [102]
+PROBE2                     quantile 1.425443172026801e-15 (975 nudged) resid_y [13]
+PROBE2                         rcov 0e0 (398 nudged) 
+PROBE2                          rls 9.456468230326561e-16 (26 nudged) resid_y [100]
+PROBE2                      seqtest 2.5607803605678526e-16 (8 nudged) log_e_neg_y [20]
+PROBE2                          sgd 2.8380051267761144e-16 (24 nudged) resid_y [158]
+PROBE2                    sgd_huber 4.360524520215663e-16 (965 nudged) resid_y [84]
+PROBE2                      sgd_eps 4.4042345150521734e-16 (24 nudged) resid_y [255]
+PROBE2                 sgd_logistic 2.1852979664178842e-16 (18 nudged) weight_sum [0]
+PROBE2                on_a_datetime 1.1933405411097353e-15 (59 nudged) resid_y [96]
+PROBE2                     windowed 3.5849679143060477e-16 (272 nudged) weight_sum [8]
+PROBE2                    embargoed 1.5434519646527784e-15 (64 nudged) resid_y [97]
+PROBE2                      closing 0e0 (29 nudged) 
+PROBE2                      formula 1.475006396538313e-16 (63 nudged) weight_sum [0]
+PROBE2                  on_an_int64 8.103705536476026e-16 (80 nudged) resid_y [32]
+PROBE2                  on_a_uint32 1.276331246343705e-16 (29 nudged) weight_sum [0]
+PROBE2                    sessioned 0e0 (152 nudged) 
+test probe_screen_last_bit_state ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 41.81s
+

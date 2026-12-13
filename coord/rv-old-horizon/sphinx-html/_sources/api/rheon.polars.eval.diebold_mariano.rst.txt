@@ -1,0 +1,4 @@
+rheon.polars.eval.diebold_mariano
+=================================
+
+.. autofunction:: rheon.polars.eval.diebold_mariano

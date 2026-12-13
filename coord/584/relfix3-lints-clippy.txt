@@ -1,0 +1,6 @@
+    Checking rheon-bench v2.1.0 (/Users/hgilde/dev/polars-online/.claude/slots/3/crates/rheon-bench)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.76s
+clippy exit 
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.15s
+clippy-py exit 
+clippy exit 0 / clippy-py exit 0 (rerun with -q)

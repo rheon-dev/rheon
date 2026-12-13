@@ -1,0 +1,15 @@
+M4-2 level-shift streams (two series, corr 0.2 -> 0.7 at row 1500, try at 2048 rows, margins none),
+the one-sided "rows push past the cap" statistic z = c'G^-1 grad / SE_bw(P) at the cap fit (rule tried, not kept):
+seed lr     on_cap  SE(P)/(1-P)  push_z
+0    166.7  no      2.47         -
+2    123.4  yes     11.1         0.04
+4    168.7  yes     8.5          0.23
+6    137.5  yes     13.5         0.85
+7    126.8  yes     11.3         1.14
+8    164.9  yes     9.5          0.43
+11    89.5  yes     12.1         0.14
+(seeds 1,3,5,9,10 interior, start). The likelihood is flat across the cap: no level-shift fit
+passes z >= 3.09, so the push rule keeps the ledger and does not fix the finding.
+adcc2 spurious cap starts that the plain cap rule lets through (seeds 26, 27, try at 256 rows):
+SE(P) = 0.0175, push z 1.18 and 0.32, LR 16.4 and 21.9 (cut 16.3); gaps at 10k rows 0.345->0.547, 0.375->0.676.
+Level shift at the cap: SE(P) ~ 0.001, LR 89-169. The two differ only in the evidence's amount.

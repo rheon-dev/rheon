@@ -1,0 +1,4 @@
+rheon.polars.ModelBank.skip_learned
+===================================
+
+.. automethod:: rheon.polars.ModelBank.skip_learned

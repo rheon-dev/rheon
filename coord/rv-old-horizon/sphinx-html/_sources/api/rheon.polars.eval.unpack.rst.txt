@@ -1,0 +1,4 @@
+rheon.polars.eval.unpack
+========================
+
+.. autofunction:: rheon.polars.eval.unpack

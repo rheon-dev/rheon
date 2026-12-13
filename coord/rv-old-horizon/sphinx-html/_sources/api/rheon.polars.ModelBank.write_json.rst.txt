@@ -1,0 +1,4 @@
+rheon.polars.ModelBank.write_json
+=================================
+
+.. automethod:: rheon.polars.ModelBank.write_json

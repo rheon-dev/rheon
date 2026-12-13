@@ -1,0 +1,140 @@
+Uninstalled 1 package in 0.64ms
+Installed 1 package in 1ms
+bringing up nodes...
+bringing up nodes...
+
+...............F..........F......F............F..............            [100%]
+=================================== FAILURES ===================================
+____________________ test_fifty_seeds_of_the_targeted_form _____________________
+[gw1] darwin -- Python 3.12.13 /Users/hgilde/dev/polars-online/.claude/slots/1/.venv/bin/python
+
+    @pytest.mark.oracle_grid(reason="50 seeds at 10,000 rows, an arch fit and 80 prefix refits each")
+    def test_fifty_seeds_of_the_targeted_form():
+        cs = [vt_compare(s) for s in SEEDS]
+        within = sum(bool(np.all(np.abs(c["gap"]) <= 2.0)) for c in cs)
+        gaps = np.abs(np.array([c["gap"] for c in cs]))
+        d = np.array([c["D"] for c in cs])
+        over = np.array([c["excess_over_refit"] for c in cs])
+        ledger.record("arch_grids", "targeted_gap_se", gaps.max(axis=1))
+        ledger.record("arch_grids", "targeted_d", d)
+        ledger.record("arch_grids", "targeted_excess_over_refit", over)
+        assert within >= FLOOR, within
+        assert np.median(gaps) <= 0.5, np.median(gaps)
+        assert np.percentile(d, 90) <= 3.0, np.percentile(d, 90)
+        assert np.median(over) <= 1.0, np.median(over)
+>       assert over.max() <= 6.0, over.max()
+E       AssertionError: np.float64(7.118893509229883)
+E       assert np.float64(7.118893509229883) <= 6.0
+E        +  where np.float64(7.118893509229883) = <built-in method max of numpy.ndarray object at 0x12e5c7b10>()
+E        +    where <built-in method max of numpy.ndarray object at 0x12e5c7b10> = array([ 0.26430556, -0.86138345, -0.29872529,  1.93446266, -1.4869806 ,\n        0.61619896,  1.43240783,  0.18017177, ...376775,  1.06796293, -0.62465106, -1.0240872 ,\n       -0.37096261,  0.79178981,  3.46509732,  1.26400686, -1.48335229]).max
+
+tests/test_second_opinion_garch.py:500: AssertionError
+_________________ test_no_start_is_short_of_arch[lo-gjr-2000] __________________
+[gw3] darwin -- Python 3.12.13 /Users/hgilde/dev/polars-online/.claude/slots/1/.venv/bin/python
+
+truth = 'lo', form = 'gjr', start = 2000
+
+    @pytest.mark.oracle_grid(reason="50 seeds a truth and a start, a bank and two arch fits each")
+    @pytest.mark.parametrize(("truth", "form", "start"), START_CELLS)
+    def test_no_start_is_short_of_arch(truth, form, start):
+        """Fifty seeds a truth and a start: from 1,000 rows no start is short of
+        the best over the bank's set by more than `SHORT_IN_SET`, and one short
+        of `arch`'s own fit by more is one whose `arch` fit the set does not
+        hold (the persistence's margin, or EGARCH's box): the set's price, not
+        the fit's. At 500 rows at most two seeds stop at a lower local maximum
+        more than 0.01 nats short."""
+        gots = [start_of(truth, form, series_of(truth, form, 10_000, s), start) for s in SEEDS]
+        shorts = np.array([g["short_in_set"] for g in gots if g["short"] is not None])
+        assert len(shorts) == len(gots), "every realistic series starts within 10,000 rows"
+        # The seeds short of the best over the set by more than the start's
+        # bound, a count: SLSQP's side of the difference moves 1e-10 to 4e-9
+        # between runners where the bank's bits do not, so the difference itself
+        # is the oracle's noise far under the bound (review 584, M3-13).
+        over = int((shorts > SHORT_IN_SET).sum())
+        ledger.record("arch_grids", f"start_{truth}_{form}_{start}_over_bound", [over], exact=True)
+        outside = [g for g in gots if g["short"] > SHORT_IN_SET and g["arch_in_set"]]
+        if start >= 1000:
+            assert shorts.max() <= SHORT_IN_SET, (truth, form, start, shorts.max())
+            assert not outside, (truth, form, start, outside)
+        else:
+            assert (shorts > 0.01).sum() <= 2, (truth, form, np.sort(shorts)[-3:])
+        if start == 2000:
+            waits = sum(g["first"] == "not_identified" for g in gots)
+>           assert waits == 0, (truth, form, waits)
+E           AssertionError: ('lo', 'gjr', 1)
+E           assert 1 == 0
+
+tests/test_second_opinion_garch.py:758: AssertionError
+________________ test_no_start_is_short_of_arch[lo-garch-2000] _________________
+[gw2] darwin -- Python 3.12.13 /Users/hgilde/dev/polars-online/.claude/slots/1/.venv/bin/python
+
+truth = 'lo', form = 'garch', start = 2000
+
+    @pytest.mark.oracle_grid(reason="50 seeds a truth and a start, a bank and two arch fits each")
+    @pytest.mark.parametrize(("truth", "form", "start"), START_CELLS)
+    def test_no_start_is_short_of_arch(truth, form, start):
+        """Fifty seeds a truth and a start: from 1,000 rows no start is short of
+        the best over the bank's set by more than `SHORT_IN_SET`, and one short
+        of `arch`'s own fit by more is one whose `arch` fit the set does not
+        hold (the persistence's margin, or EGARCH's box): the set's price, not
+        the fit's. At 500 rows at most two seeds stop at a lower local maximum
+        more than 0.01 nats short."""
+        gots = [start_of(truth, form, series_of(truth, form, 10_000, s), start) for s in SEEDS]
+        shorts = np.array([g["short_in_set"] for g in gots if g["short"] is not None])
+        assert len(shorts) == len(gots), "every realistic series starts within 10,000 rows"
+        # The seeds short of the best over the set by more than the start's
+        # bound, a count: SLSQP's side of the difference moves 1e-10 to 4e-9
+        # between runners where the bank's bits do not, so the difference itself
+        # is the oracle's noise far under the bound (review 584, M3-13).
+        over = int((shorts > SHORT_IN_SET).sum())
+        ledger.record("arch_grids", f"start_{truth}_{form}_{start}_over_bound", [over], exact=True)
+        outside = [g for g in gots if g["short"] > SHORT_IN_SET and g["arch_in_set"]]
+        if start >= 1000:
+            assert shorts.max() <= SHORT_IN_SET, (truth, form, start, shorts.max())
+            assert not outside, (truth, form, start, outside)
+        else:
+            assert (shorts > 0.01).sum() <= 2, (truth, form, np.sort(shorts)[-3:])
+        if start == 2000:
+            waits = sum(g["first"] == "not_identified" for g in gots)
+>           assert waits == 0, (truth, form, waits)
+E           AssertionError: ('lo', 'garch', 1)
+E           assert 1 == 0
+
+tests/test_second_opinion_garch.py:758: AssertionError
+_________ test_the_wait_is_arch_likelihood_ratio_test_on_twenty_seeds __________
+[gw3] darwin -- Python 3.12.13 /Users/hgilde/dev/polars-online/.claude/slots/1/.venv/bin/python
+
+    @pytest.mark.oracle_grid(reason="20 seeds of 19 truths at 500 rows, two arch fits each")
+    def test_the_wait_is_arch_likelihood_ratio_test_on_twenty_seeds():
+        clear, n, differ = lr_agreement(lr_cases(range(20)))
+        ledger.record("arch_grids", "wait_differs_from_arch", [len(differ)], exact=True)
+        ledger.record("arch_grids", "wait_clear_share", [clear / n], ideal=1.0)
+>       assert clear >= n * 3 // 4 and not differ, (clear, n, differ)
+E       AssertionError: (356, 380, [('hi', 'egarch', 3, 54.75967284756962, np.float64(0.32751981509885547), 'not_identified'), ('hi', 'egarch'..., 'not_identified'), ('hi', 'egarch', 11, 48.851191994298006, np.float64(0.29911511672644536), 'not_identified'), ...])
+E       assert (356 >= ((380 * 3) // 4) and not [('hi', 'egarch', 3, 54.75967284756962, np.float64(0.32751981509885547), 'not_identified'), ('hi', 'egarch', 4, 63.475...), 'not_identified'), ('hi', 'egarch', 11, 48.851191994298006, np.float64(0.29911511672644536), 'not_identified'), ...])
+
+tests/test_second_opinion_garch.py:880: AssertionError
+=============================== warnings summary ===============================
+tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[lo-gjr_t-2000]
+  /Users/hgilde/dev/polars-online/.claude/slots/1/.venv/lib/python3.12/site-packages/arch/univariate/distribution.py:852: RuntimeWarning: invalid value encountered in log
+    lls = gammaln((nu + 1) / 2) - gammaln(nu / 2) - log(pi * (nu - 2)) / 2
+
+tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[lo-gjr_t-2000]
+  /Users/hgilde/dev/polars-online/.claude/slots/1/.venv/lib/python3.12/site-packages/arch/univariate/distribution.py:854: RuntimeWarning: invalid value encountered in log
+    lls -= ((nu + 1) / 2) * (log(1 + (resids**2.0) / (sigma2 * (nu - 2))))
+
+tests/test_second_opinion_garch.py::test_the_wait_is_arch_likelihood_ratio_test_on_twenty_seeds
+  /Users/hgilde/dev/polars-online/.claude/slots/1/tests/test_second_opinion_garch.py:781: ConvergenceWarning: The optimizer returned code 4. The message is:
+  Inequality constraints incompatible
+  See scipy.optimize.fmin_slsqp for code meaning.
+  
+    res = full.fit(disp="off", cov_type="classic", options={"maxiter": 1000})
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_second_opinion_garch.py::test_fifty_seeds_of_the_targeted_form
+FAILED tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[lo-gjr-2000]
+FAILED tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[lo-garch-2000]
+FAILED tests/test_second_opinion_garch.py::test_the_wait_is_arch_likelihood_ratio_test_on_twenty_seeds
+4 failed, 57 passed, 3 warnings in 343.24s (0:05:43)
+EXIT 1

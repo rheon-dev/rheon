@@ -1,0 +1,12 @@
+lambda 0.0 radius end    r2 0.2: withheld rows 0.011 | checks 354 exact<=1x 354 | converged&exact>3x 0 converged&exact>1x 0 | withheld&exact<=1x 0 (<=0.3x 0) | reanchors 0
+lambda 0.0 radius anchor r2 0.2: withheld rows 0.014 | checks 354 exact<=1x 354 | converged&exact>3x 0 converged&exact>1x 0 | withheld&exact<=1x 1 (<=0.3x 1) | reanchors 1
+lambda 0.0 radius mean   r2 0.2: withheld rows 0.014 | checks 354 exact<=1x 354 | converged&exact>3x 0 converged&exact>1x 0 | withheld&exact<=1x 1 (<=0.3x 1) | reanchors 1
+lambda 0.0 radius min    r2 0.2: withheld rows 0.011 | checks 354 exact<=1x 354 | converged&exact>3x 0 converged&exact>1x 0 | withheld&exact<=1x 0 (<=0.3x 0) | reanchors 0
+lambda 0.0 radius end    r2 0.8: withheld rows 0.011 | checks 354 exact<=1x 354 | converged&exact>3x 0 converged&exact>1x 0 | withheld&exact<=1x 0 (<=0.3x 0) | reanchors 0
+lambda 0.0 radius none   r2 0.2: withheld rows 0.011 | checks 354 exact<=1x 354 | converged&exact>3x 0 converged&exact>1x 0 | withheld&exact<=1x 0 (<=0.3x 0) | reanchors 0
+lambda 0.9 radius end    r2 0.2: withheld rows 0.198 | checks 354 exact<=1x 324 | converged&exact>3x 0 converged&exact>1x 0 | withheld&exact<=1x 37 (<=0.3x 11) | reanchors 7
+lambda 0.9 radius anchor r2 0.2: withheld rows 0.151 | checks 354 exact<=1x 324 | converged&exact>3x 0 converged&exact>1x 3 | withheld&exact<=1x 23 (<=0.3x 0) | reanchors 5
+lambda 0.9 radius mean   r2 0.2: withheld rows 0.190 | checks 354 exact<=1x 324 | converged&exact>3x 0 converged&exact>1x 0 | withheld&exact<=1x 34 (<=0.3x 11) | reanchors 6
+lambda 0.9 radius min    r2 0.2: withheld rows 0.146 | checks 354 exact<=1x 324 | converged&exact>3x 0 converged&exact>1x 3 | withheld&exact<=1x 21 (<=0.3x 0) | reanchors 5
+lambda 0.9 radius end    r2 0.8: withheld rows 0.135 | checks 354 exact<=1x 324 | converged&exact>3x 0 converged&exact>1x 4 | withheld&exact<=1x 17 (<=0.3x 0) | reanchors 3
+lambda 0.9 radius none   r2 0.2: withheld rows 0.018 | checks 354 exact<=1x 324 | converged&exact>3x 0 converged&exact>1x 30 | withheld&exact<=1x 2 (<=0.3x 0) | reanchors 0

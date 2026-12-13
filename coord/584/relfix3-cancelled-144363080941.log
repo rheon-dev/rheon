@@ -1,0 +1,800 @@
+﻿2026-12-03T16:44:06.7455050Z Current runner version: '2.338.2'
+2026-12-03T16:44:06.7573130Z ##[group]Runner Image Provisioner
+2026-12-03T16:44:06.7575360Z Hosted Compute Agent
+2026-12-03T16:44:06.7582070Z Version: 20260819.586
+2026-12-03T16:44:06.7583300Z Commit: 3cc4a88dfa507ef76119ad1bb3eccc6378bb2b76
+2026-12-03T16:44:06.7584730Z Build Date: 2026-08-18T23:20:18Z
+2026-12-03T16:44:06.7586230Z Worker ID: {e032ebcd-117f-412b-923c-efa3733f7543}
+2026-12-03T16:44:06.7587840Z Azure Region: westus
+2026-12-03T16:44:06.7589220Z ##[endgroup]
+2026-12-03T16:44:06.7592910Z ##[group]Operating System
+2026-12-03T16:44:06.7594110Z macOS
+2026-12-03T16:44:06.7595240Z 15.7.9
+2026-12-03T16:44:06.7596160Z 24G830
+2026-12-03T16:44:06.7597370Z ##[endgroup]
+2026-12-03T16:44:06.7598580Z ##[group]Runner Image
+2026-12-03T16:44:06.7599930Z Image: macos-15
+2026-12-03T16:44:06.7601020Z Version: 20260824.0482.1
+2026-12-03T16:44:06.7603720Z Included Software: https://github.com/actions/runner-images/blob/macos-15/20260824.0482/images/macos/macos-15-Readme.md
+2026-12-03T16:44:06.7607750Z Image Release: https://github.com/actions/runner-images/releases/tag/macos-15%2F20260824.0482
+2026-12-03T16:44:06.7610150Z ##[endgroup]
+2026-12-03T16:44:06.7612890Z ##[group]GITHUB_TOKEN Permissions
+2026-12-03T16:44:06.7621460Z Contents: read
+2026-12-03T16:44:06.7622740Z Metadata: read
+2026-12-03T16:44:06.7623980Z ##[endgroup]
+2026-12-03T16:44:06.7655540Z Secret source: Actions
+2026-12-03T16:44:06.7657840Z Cache mode: write
+2026-12-03T16:44:06.7660690Z Prepare workflow directory
+2026-12-03T16:44:06.8925590Z Prepare all required actions
+2026-12-03T16:44:06.9262310Z Getting action download info
+2026-12-03T16:44:07.3747980Z Download action repository 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1' (SHA:3d3c42e5aac5ba805825da76410c181273ba90b1)
+2026-12-03T16:44:08.1927120Z Download action repository 'dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d' (SHA:89b12181fb390509a0842a86cc55eeb8eb928c1d)
+2026-12-03T16:44:08.6597650Z Download action repository 'Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0' (SHA:d1527c8f67ef9af357290475d4af4b0fab8f12e0)
+2026-12-03T16:44:09.7316600Z Download action repository 'astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d' (SHA:1db35dd8eee11c5894872e0b383ae6c406cf738d)
+2026-12-03T16:44:11.9994530Z Download action repository 'PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b' (SHA:e83996d129638aa358a18fbd1dfb82f0b0fb5d3b)
+2026-12-03T16:44:12.7756140Z Download action repository 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9' (SHA:cf430e030ddbb5b0abf93d22962f4752f3646cd9)
+2026-12-03T16:44:14.9948590Z Complete job name: build (x86_64-apple-darwin, default)
+2026-12-03T16:44:15.4660130Z ##[group]Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+2026-12-03T16:44:15.4662490Z with:
+2026-12-03T16:44:15.4663190Z   repository: rheon-dev/rheon
+2026-12-03T16:44:15.4672200Z   token: ***
+2026-12-03T16:44:15.4672910Z   ssh-strict: true
+2026-12-03T16:44:15.4673550Z   ssh-user: git
+2026-12-03T16:44:15.4674200Z   persist-credentials: true
+2026-12-03T16:44:15.4674890Z   clean: true
+2026-12-03T16:44:15.4675510Z   sparse-checkout-cone-mode: true
+2026-12-03T16:44:15.4676590Z   fetch-depth: 1
+2026-12-03T16:44:15.4677220Z   fetch-tags: false
+2026-12-03T16:44:15.4677840Z   show-progress: true
+2026-12-03T16:44:15.4678480Z   lfs: false
+2026-12-03T16:44:15.4679050Z   submodules: false
+2026-12-03T16:44:15.4679720Z   set-safe-directory: true
+2026-12-03T16:44:15.4680480Z   allow-unsafe-pr-checkout: false
+2026-12-03T16:44:15.4682080Z env:
+2026-12-03T16:44:15.4682740Z   CARGO_TERM_COLOR: always
+2026-12-03T16:44:15.4684560Z   X86_FEATURES: +sse3,+ssse3,+sse4.1,+sse4.2,+popcnt,+cmpxchg16b,+avx,+avx2,+fma,+bmi1,+bmi2,+lzcnt,+pclmulqdq,+movbe
+2026-12-03T16:44:15.4686360Z ##[endgroup]
+2026-12-03T16:44:16.4585850Z Syncing repository: rheon-dev/rheon
+2026-12-03T16:44:16.4589030Z ##[group]Getting Git version info
+2026-12-03T16:44:16.4590230Z Working directory is '/Users/runner/work/rheon/rheon'
+2026-12-03T16:44:16.4591930Z [command]/usr/local/bin/git version
+2026-12-03T16:44:16.6656860Z git version 2.55.0
+2026-12-03T16:44:16.6701720Z ##[endgroup]
+2026-12-03T16:44:16.6737690Z Copying '/Users/runner/.gitconfig' to '/Users/runner/work/_temp/58476ca9-9c2b-459d-a75a-177501b0d945/.gitconfig'
+2026-12-03T16:44:16.6756890Z Temporarily overriding HOME='/Users/runner/work/_temp/58476ca9-9c2b-459d-a75a-177501b0d945' before making global git config changes
+2026-12-03T16:44:16.6759970Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-03T16:44:16.6768570Z [command]/usr/local/bin/git config --global --add safe.directory /Users/runner/work/rheon/rheon
+2026-12-03T16:44:16.7328820Z Deleting the contents of '/Users/runner/work/rheon/rheon'
+2026-12-03T16:44:16.7337920Z ##[group]Determining repository object format
+2026-12-03T16:44:16.7339570Z ##[endgroup]
+2026-12-03T16:44:16.7340820Z ##[group]Initializing the repository
+2026-12-03T16:44:16.7349310Z [command]/usr/local/bin/git init /Users/runner/work/rheon/rheon
+2026-12-03T16:44:16.8023890Z hint: Using 'master' as the name for the initial branch. This default branch name
+2026-12-03T16:44:16.8034970Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+2026-12-03T16:44:16.8052300Z hint: to use in all of your new repositories, which will suppress this warning,
+2026-12-03T16:44:16.8058030Z hint: call:
+2026-12-03T16:44:16.8059390Z hint:
+2026-12-03T16:44:16.8061050Z hint: 	git config --global init.defaultBranch <name>
+2026-12-03T16:44:16.8062510Z hint:
+2026-12-03T16:44:16.8065670Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+2026-12-03T16:44:16.8075050Z hint: 'development'. The just-created branch can be renamed via this command:
+2026-12-03T16:44:16.8079330Z hint:
+2026-12-03T16:44:16.8082450Z hint: 	git branch -m <name>
+2026-12-03T16:44:16.8085170Z hint:
+2026-12-03T16:44:16.8087750Z hint: Disable this message with "git config set advice.defaultBranchName false"
+2026-12-03T16:44:16.8090660Z Initialized empty Git repository in /Users/runner/work/rheon/rheon/.git/
+2026-12-03T16:44:16.8096710Z [command]/usr/local/bin/git remote add origin https://github.com/rheon-dev/rheon
+2026-12-03T16:44:16.8414950Z ##[endgroup]
+2026-12-03T16:44:16.8417060Z ##[group]Disabling automatic garbage collection
+2026-12-03T16:44:16.8418450Z [command]/usr/local/bin/git config --local gc.auto 0
+2026-12-03T16:44:16.8610580Z ##[endgroup]
+2026-12-03T16:44:16.8611800Z ##[group]Setting up auth
+2026-12-03T16:44:16.8612720Z Removing SSH command configuration
+2026-12-03T16:44:16.8622190Z [command]/usr/local/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-03T16:44:16.8787760Z [command]/usr/local/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-03T16:44:17.3910600Z Removing HTTP extra header
+2026-12-03T16:44:17.3956260Z [command]/usr/local/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-03T16:44:17.4481720Z [command]/usr/local/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-03T16:44:17.7340130Z Removing includeIf entries pointing to credentials config files
+2026-12-03T16:44:17.7387400Z [command]/usr/local/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-03T16:44:17.7449250Z [command]/usr/local/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-03T16:44:18.0412260Z [command]/usr/local/bin/git config --file /Users/runner/work/_temp/git-credentials-82185ae6-0e55-49a5-b73d-c16cc94bf430.config http.https://github.com/.extraheader AUTHORIZATION: basic ***
+2026-12-03T16:44:18.0653530Z [command]/usr/local/bin/git config --local includeIf.gitdir:/Users/runner/work/rheon/rheon/.git.path /Users/runner/work/_temp/git-credentials-82185ae6-0e55-49a5-b73d-c16cc94bf430.config
+2026-12-03T16:44:18.1153710Z [command]/usr/local/bin/git config --local includeIf.gitdir:/Users/runner/work/rheon/rheon/.git/worktrees/*.path /Users/runner/work/_temp/git-credentials-82185ae6-0e55-49a5-b73d-c16cc94bf430.config
+2026-12-03T16:44:18.1479970Z [command]/usr/local/bin/git config --local includeIf.gitdir:/github/workspace/.git.path /github/runner_temp/git-credentials-82185ae6-0e55-49a5-b73d-c16cc94bf430.config
+2026-12-03T16:44:18.1789240Z [command]/usr/local/bin/git config --local includeIf.gitdir:/github/workspace/.git/worktrees/*.path /github/runner_temp/git-credentials-82185ae6-0e55-49a5-b73d-c16cc94bf430.config
+2026-12-03T16:44:18.1969860Z ##[endgroup]
+2026-12-03T16:44:18.1972250Z ##[group]Fetching the repository
+2026-12-03T16:44:18.1982930Z [command]/usr/local/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +b47827f9862b5881227f3f04a59afda6c80f7357:refs/remotes/origin/main
+2026-12-03T16:44:22.3255660Z From https://github.com/rheon-dev/rheon
+2026-12-03T16:44:22.3288680Z  * [new ref]         b47827f9862b5881227f3f04a59afda6c80f7357 -> origin/main
+2026-12-03T16:44:22.3349050Z [command]/usr/local/bin/git branch --list --remote origin/main
+2026-12-03T16:44:22.3471670Z   origin/main
+2026-12-03T16:44:22.3486440Z [command]/usr/local/bin/git rev-parse refs/remotes/origin/main
+2026-12-03T16:44:22.3632950Z b47827f9862b5881227f3f04a59afda6c80f7357
+2026-12-03T16:44:22.3640050Z ##[endgroup]
+2026-12-03T16:44:22.3641360Z ##[group]Determining the checkout info
+2026-12-03T16:44:22.3643040Z ##[endgroup]
+2026-12-03T16:44:22.3651370Z [command]/usr/local/bin/git sparse-checkout disable
+2026-12-03T16:44:22.3882920Z [command]/usr/local/bin/git config --local --unset-all extensions.worktreeConfig
+2026-12-03T16:44:22.4047280Z ##[group]Checking out the ref
+2026-12-03T16:44:22.4056300Z [command]/usr/local/bin/git checkout --progress --force -B main refs/remotes/origin/main
+2026-12-03T16:44:23.4980750Z Updating files:  58% (1728/2930)
+2026-12-03T16:44:23.5131030Z Updating files:  59% (1729/2930)
+2026-12-03T16:44:23.5282780Z Updating files:  60% (1758/2930)
+2026-12-03T16:44:23.5438110Z Updating files:  61% (1788/2930)
+2026-12-03T16:44:23.5611570Z Updating files:  62% (1817/2930)
+2026-12-03T16:44:23.5930230Z Updating files:  63% (1846/2930)
+2026-12-03T16:44:23.6186500Z Updating files:  64% (1876/2930)
+2026-12-03T16:44:23.6503840Z Updating files:  65% (1905/2930)
+2026-12-03T16:44:23.6740050Z Updating files:  66% (1934/2930)
+2026-12-03T16:44:23.6985880Z Updating files:  67% (1964/2930)
+2026-12-03T16:44:23.7197020Z Updating files:  68% (1993/2930)
+2026-12-03T16:44:23.7431920Z Updating files:  69% (2022/2930)
+2026-12-03T16:44:23.7625200Z Updating files:  70% (2051/2930)
+2026-12-03T16:44:23.7809970Z Updating files:  71% (2081/2930)
+2026-12-03T16:44:23.8137650Z Updating files:  72% (2110/2930)
+2026-12-03T16:44:23.8276530Z Updating files:  73% (2139/2930)
+2026-12-03T16:44:23.8415790Z Updating files:  74% (2169/2930)
+2026-12-03T16:44:23.8577270Z Updating files:  75% (2198/2930)
+2026-12-03T16:44:23.8673700Z Updating files:  76% (2227/2930)
+2026-12-03T16:44:23.8858170Z Updating files:  77% (2257/2930)
+2026-12-03T16:44:23.9160850Z Updating files:  78% (2286/2930)
+2026-12-03T16:44:23.9322150Z Updating files:  79% (2315/2930)
+2026-12-03T16:44:23.9522170Z Updating files:  80% (2344/2930)
+2026-12-03T16:44:23.9798650Z Updating files:  81% (2374/2930)
+2026-12-03T16:44:23.9956040Z Updating files:  82% (2403/2930)
+2026-12-03T16:44:24.0109200Z Updating files:  83% (2432/2930)
+2026-12-03T16:44:24.0251050Z Updating files:  84% (2462/2930)
+2026-12-03T16:44:24.0371020Z Updating files:  85% (2491/2930)
+2026-12-03T16:44:24.0523090Z Updating files:  86% (2520/2930)
+2026-12-03T16:44:24.0668160Z Updating files:  87% (2550/2930)
+2026-12-03T16:44:24.0817260Z Updating files:  88% (2579/2930)
+2026-12-03T16:44:24.0976940Z Updating files:  89% (2608/2930)
+2026-12-03T16:44:24.1168480Z Updating files:  90% (2637/2930)
+2026-12-03T16:44:24.1318910Z Updating files:  91% (2667/2930)
+2026-12-03T16:44:24.1489790Z Updating files:  92% (2696/2930)
+2026-12-03T16:44:24.1675300Z Updating files:  93% (2725/2930)
+2026-12-03T16:44:24.1844530Z Updating files:  94% (2755/2930)
+2026-12-03T16:44:24.1982440Z Updating files:  95% (2784/2930)
+2026-12-03T16:44:24.2137980Z Updating files:  96% (2813/2930)
+2026-12-03T16:44:24.2269750Z Updating files:  97% (2843/2930)
+2026-12-03T16:44:24.2390510Z Updating files:  98% (2872/2930)
+2026-12-03T16:44:24.2570800Z Updating files:  99% (2901/2930)
+2026-12-03T16:44:24.2571970Z Updating files: 100% (2930/2930)
+2026-12-03T16:44:24.2573150Z Updating files: 100% (2930/2930), done.
+2026-12-03T16:44:24.2759200Z Switched to a new branch 'main'
+2026-12-03T16:44:24.2782320Z branch 'main' set up to track 'origin/main'.
+2026-12-03T16:44:24.2821070Z ##[endgroup]
+2026-12-03T16:44:24.3049270Z [command]/usr/local/bin/git log -1 --format=%H
+2026-12-03T16:44:24.3224850Z b47827f9862b5881227f3f04a59afda6c80f7357
+2026-12-03T16:44:24.3828320Z Prepare all required actions
+2026-12-03T16:44:24.4045560Z ##[group]Run ./.github/actions/machine-report
+2026-12-03T16:44:24.4046270Z env:
+2026-12-03T16:44:24.4046690Z   CARGO_TERM_COLOR: always
+2026-12-03T16:44:24.4047990Z   X86_FEATURES: +sse3,+ssse3,+sse4.1,+sse4.2,+popcnt,+cmpxchg16b,+avx,+avx2,+fma,+bmi1,+bmi2,+lzcnt,+pclmulqdq,+movbe
+2026-12-03T16:44:24.4049410Z ##[endgroup]
+2026-12-03T16:44:24.4204330Z ##[start-action display=the machine (Windows);id=__self.__run]
+2026-12-03T16:44:24.4244360Z ##[end-action id=__self.__run;outcome=skipped;conclusion=skipped;duration_ms=0]
+2026-12-03T16:44:24.4250100Z ##[start-action display=the machine (Linux, macOS);id=__self.__run_2]
+2026-12-03T16:44:24.4341430Z ##[group]Run has() { grep -qw "$1" <<< "$2" && echo true || echo false; }
+2026-12-03T16:44:24.4342550Z [36;1mhas() { grep -qw "$1" <<< "$2" && echo true || echo false; }[0m
+2026-12-03T16:44:24.4343380Z [36;1mif [ "$RUNNER_OS" = "Linux" ]; then[0m
+2026-12-03T16:44:24.4344160Z [36;1m  info=$(lscpu 2>/dev/null || true)[0m
+2026-12-03T16:44:24.4345000Z [36;1m  field() { sed -n "s/^$1:[[:space:]]*//p" <<< "$info" | head -1; }[0m
+2026-12-03T16:44:24.4345840Z [36;1m  cpu=$(field 'Model name')[0m
+2026-12-03T16:44:24.4346550Z [36;1m  cache="L2 $(field 'L2 cache'), L3 $(field 'L3 cache')"[0m
+2026-12-03T16:44:24.4347450Z [36;1m  flags=$(grep -m1 '^flags' /proc/cpuinfo || true)[0m
+2026-12-03T16:44:24.4348980Z [36;1m  features="avx2=$(has avx2 "$flags") avx512f=$(has avx512f "$flags") fma=$(has fma "$flags")"[0m
+2026-12-03T16:44:24.4350230Z [36;1m  cores=$(nproc)[0m
+2026-12-03T16:44:24.4350740Z [36;1m  # shellcheck disable=SC1091[0m
+2026-12-03T16:44:24.4351560Z [36;1m  os="$(. /etc/os-release && echo "$PRETTY_NAME"), kernel $(uname -r)"[0m
+2026-12-03T16:44:24.4353040Z [36;1m  libm="glibc $(ldd --version 2>/dev/null | head -1 | awk '{print $NF}')"[0m
+2026-12-03T16:44:24.4353960Z [36;1melse[0m
+2026-12-03T16:44:24.4354530Z [36;1m  cpu=$(sysctl -n machdep.cpu.brand_string 2>/dev/null)[0m
+2026-12-03T16:44:24.4355800Z [36;1m  l2=$(sysctl -n hw.perflevel0.l2cachesize 2>/dev/null || sysctl -n hw.l2cachesize 2>/dev/null)[0m
+2026-12-03T16:44:24.4357070Z [36;1m  l3=$(sysctl -n hw.l3cachesize 2>/dev/null || true)[0m
+2026-12-03T16:44:24.4357780Z [36;1m  l3=${l3:-none}[0m
+2026-12-03T16:44:24.4358280Z [36;1m  cache="L2 $l2 bytes, L3 ${l3}"[0m
+2026-12-03T16:44:24.4358930Z [36;1m  if [ "$(uname -m)" = "x86_64" ]; then[0m
+2026-12-03T16:44:24.4360100Z [36;1m    flags="$(sysctl -n machdep.cpu.features machdep.cpu.leaf7_features 2>/dev/null)"[0m
+2026-12-03T16:44:24.4361650Z [36;1m    features="avx2=$(has AVX2 "$flags") avx512f=$(has AVX512F "$flags") fma=$(has FMA "$flags")"[0m
+2026-12-03T16:44:24.4362940Z [36;1m  else[0m
+2026-12-03T16:44:24.4363430Z [36;1m    features="none: $(uname -m)"[0m
+2026-12-03T16:44:24.4364010Z [36;1m  fi[0m
+2026-12-03T16:44:24.4364550Z [36;1m  cores=$(sysctl -n hw.logicalcpu)[0m
+2026-12-03T16:44:24.4365620Z [36;1m  os="macOS $(sw_vers -productVersion) ($(sw_vers -buildVersion))"[0m
+2026-12-03T16:44:24.4367390Z [36;1m  libm="the system's, with the OS"[0m
+2026-12-03T16:44:24.4368130Z [36;1mfi[0m
+2026-12-03T16:44:24.4368600Z [36;1mlines=([0m
+2026-12-03T16:44:24.4369280Z [36;1m  "runner image: ${ImageOS:-} ${ImageVersion:-}"[0m
+2026-12-03T16:44:24.4370140Z [36;1m  "cpu: $cpu"[0m
+2026-12-03T16:44:24.4370720Z [36;1m  "cache: $cache"[0m
+2026-12-03T16:44:24.4371350Z [36;1m  "x86 features: $features"[0m
+2026-12-03T16:44:24.4372070Z [36;1m  "logical cores: $cores"[0m
+2026-12-03T16:44:24.4372740Z [36;1m  "os: $os"[0m
+2026-12-03T16:44:24.4373310Z [36;1m  "math library: $libm"[0m
+2026-12-03T16:44:24.4373970Z [36;1m)[0m
+2026-12-03T16:44:24.4374470Z [36;1mprintf '%s\n' "${lines[@]}"[0m
+2026-12-03T16:44:24.4375260Z [36;1mif [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then[0m
+2026-12-03T16:44:24.4377120Z [36;1m  { printf '### The machine\n\n```\n'; printf '%s\n' "${lines[@]}"; printf '```\n\n'; } >> "$GITHUB_STEP_SUMMARY"[0m
+2026-12-03T16:44:24.4379330Z [36;1mfi[0m
+2026-12-03T16:44:24.4486700Z shell: /bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-03T16:44:24.4487610Z env:
+2026-12-03T16:44:24.4488100Z   CARGO_TERM_COLOR: always
+2026-12-03T16:44:24.4489540Z   X86_FEATURES: +sse3,+ssse3,+sse4.1,+sse4.2,+popcnt,+cmpxchg16b,+avx,+avx2,+fma,+bmi1,+bmi2,+lzcnt,+pclmulqdq,+movbe
+2026-12-03T16:44:24.4491110Z ##[endgroup]
+2026-12-03T16:44:24.6150000Z runner image: macos15 20260824.0482.1
+2026-12-03T16:44:24.6289130Z cpu: Intel(R) Core(TM) i7-8700B CPU @ 3.20GHz
+2026-12-03T16:44:24.6350820Z cache: L2 262144 bytes, L3 12582912
+2026-12-03T16:44:24.6377750Z x86 features: avx2=true avx512f=false fma=true
+2026-12-03T16:44:24.6423160Z logical cores: 4
+2026-12-03T16:44:24.6425970Z os: macOS 15.7.9 (24G830)
+2026-12-03T16:44:24.6431180Z math library: the system's, with the OS
+2026-12-03T16:44:24.6497920Z ##[end-action id=__self.__run_2;outcome=success;conclusion=success;duration_ms=224]
+2026-12-03T16:44:24.7057040Z ##[group]Run dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d
+2026-12-03T16:44:24.7058470Z with:
+2026-12-03T16:44:24.7059350Z   toolchain: stable
+2026-12-03T16:44:24.7060350Z env:
+2026-12-03T16:44:24.7061330Z   CARGO_TERM_COLOR: always
+2026-12-03T16:44:24.7063560Z   X86_FEATURES: +sse3,+ssse3,+sse4.1,+sse4.2,+popcnt,+cmpxchg16b,+avx,+avx2,+fma,+bmi1,+bmi2,+lzcnt,+pclmulqdq,+movbe
+2026-12-03T16:44:24.7065680Z ##[endgroup]
+2026-12-03T16:44:24.7109020Z ##[start-action display=Parse toolchain version;id=__dtolnay_rust-toolchain.parse]
+2026-12-03T16:44:24.7224270Z ##[group]Run if [[ -z $toolchain ]]; then
+2026-12-03T16:44:24.7225510Z [36;1mif [[ -z $toolchain ]]; then[0m
+2026-12-03T16:44:24.7227270Z [36;1m  # GitHub does not enforce `required: true` inputs itself. https://github.com/actions/runner/issues/1070[0m
+2026-12-03T16:44:24.7229170Z [36;1m  echo "'toolchain' is a required input" >&2[0m
+2026-12-03T16:44:24.7230150Z [36;1m  exit 1[0m
+2026-12-03T16:44:24.7231610Z [36;1melif [[ $toolchain =~ ^stable' '[0-9]+' '(year|month|week|day)s?' 'ago$ ]]; then[0m
+2026-12-03T16:44:24.7234560Z [36;1m  if [[ macOS == macOS ]]; then[0m
+2026-12-03T16:44:24.7237180Z [36;1m    echo "toolchain=1.$((($(date -v-$(sed 's/stable \([0-9]*\) \(.\).*/\1\2/' <<< $toolchain) +%s)/60/60/24-16569)/7/6))" >> $GITHUB_OUTPUT[0m
+2026-12-03T16:44:24.7240410Z [36;1m  else[0m
+2026-12-03T16:44:24.7243020Z [36;1m    echo "toolchain=1.$((($(date --date "${toolchain#stable }" +%s)/60/60/24-16569)/7/6))" >> $GITHUB_OUTPUT[0m
+2026-12-03T16:44:24.7244800Z [36;1m  fi[0m
+2026-12-03T16:44:24.7245860Z [36;1melif [[ $toolchain =~ ^stable' 'minus' '[0-9]+' 'releases?$ ]]; then[0m
+2026-12-03T16:44:24.7247780Z [36;1m  echo "toolchain=1.$((($(date +%s)/60/60/24-16569)/7/6-${toolchain//[^0-9]/}))" >> $GITHUB_OUTPUT[0m
+2026-12-03T16:44:24.7249540Z [36;1melif [[ $toolchain =~ ^1\.[0-9]+$ ]]; then[0m
+2026-12-03T16:44:24.7251240Z [36;1m  echo "toolchain=1.$((i=${toolchain#1.}, c=($(date +%s)/60/60/24-16569)/7/6, i+9*i*(10*i<=c)+90*i*(100*i<=c)))" >> $GITHUB_OUTPUT[0m
+2026-12-03T16:44:24.7252910Z [36;1melse[0m
+2026-12-03T16:44:24.7255830Z [36;1m  echo "toolchain=$toolchain" >> $GITHUB_OUTPUT[0m
+2026-12-03T16:44:24.7256870Z [36;1mfi[0m
+2026-12-03T16:44:24.7377590Z shell: /bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-03T16:44:24.7378730Z env:
+2026-12-03T16:44:24.7379380Z   CARGO_TERM_COLOR: always
+2026-12-03T16:44:24.7381060Z   X86_FEATURES: +sse3,+ssse3,+sse4.1,+sse4.2,+popcnt,+cmpxchg16b,+avx,+avx2,+fma,+bmi1,+bmi2,+lzcnt,+pclmulqdq,+movbe
+2026-12-03T16:44:24.7382950Z   toolchain: stable
+2026-12-03T16:44:24.7383650Z ##[endgroup]
+2026-12-03T16:44:24.7740480Z ##[end-action id=__dtolnay_rust-toolchain.parse;outcome=success;conclusion=success;duration_ms=62]
+2026-12-03T16:44:24.7770950Z ##[start-action display=Construct rustup command line;id=__dtolnay_rust-toolchain.flags]
+2026-12-03T16:44:24.7854410Z ##[group]Run echo "targets=$(for t in ${targets//,/ }; do echo -n ' --target' $t; done)" >> $GITHUB_OUTPUT
+2026-12-03T16:44:24.7858430Z [36;1mecho "targets=$(for t in ${targets//,/ }; do echo -n ' --target' $t; done)" >> $GITHUB_OUTPUT[0m
+2026-12-03T16:44:24.7861090Z [36;1mecho "components=$(for c in ${components//,/ }; do echo -n ' --component' $c; done)" >> $GITHUB_OUTPUT[0m
+2026-12-03T16:44:24.7863070Z [36;1mecho "downgrade=" >> $GITHUB_OUTPUT[0m
+2026-12-03T16:44:24.8000420Z shell: /bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-03T16:44:24.8001600Z env:
+2026-12-03T16:44:24.8002280Z   CARGO_TERM_COLOR: always
+2026-12-03T16:44:24.8004070Z   X86_FEATURES: +sse3,+ssse3,+sse4.1,+sse4.2,+popcnt,+cmpxchg16b,+avx,+avx2,+fma,+bmi1,+bmi2,+lzcnt,+pclmulqdq,+movbe
+2026-12-03T16:44:24.8005970Z   targets: 
+2026-12-03T16:44:24.8006760Z   components: 
+2026-12-03T16:44:24.8007460Z ##[endgroup]
+2026-12-03T16:44:24.8341480Z ##[end-action id=__dtolnay_rust-toolchain.flags;outcome=success;conclusion=success;duration_ms=56]
+2026-12-03T16:44:24.8351320Z ##[start-action display=Set $CARGO_HOME;id=__dtolnay_rust-toolchain.__run]
+2026-12-03T16:44:24.8443170Z ##[group]Run echo CARGO_HOME=${CARGO_HOME:-"$HOME/.cargo"} >> $GITHUB_ENV
+2026-12-03T16:44:24.8444680Z [36;1mecho CARGO_HOME=${CARGO_HOME:-"$HOME/.cargo"} >> $GITHUB_ENV[0m
+2026-12-03T16:44:24.8563520Z shell: /bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-03T16:44:24.8564910Z env:
+2026-12-03T16:44:24.8565760Z   CARGO_TERM_COLOR: always
+2026-12-03T16:44:24.8567710Z   X86_FEATURES: +sse3,+ssse3,+sse4.1,+sse4.2,+popcnt,+cmpxchg16b,+avx,+avx2,+fma,+bmi1,+bmi2,+lzcnt,+pclmulqdq,+movbe
+2026-12-03T16:44:24.8569980Z ##[endgroup]
+2026-12-03T16:44:24.8901600Z ##[end-action id=__dtolnay_rust-toolchain.__run;outcome=success;conclusion=success;duration_ms=52]
+2026-12-03T16:44:24.8907780Z ##[start-action display=Install rustup if needed;id=__dtolnay_rust-toolchain.__run_2]
+2026-12-03T16:44:24.8984500Z ##[group]Run if ! command -v rustup &>/dev/null; then
+2026-12-03T16:44:24.8985390Z [36;1mif ! command -v rustup &>/dev/null; then[0m
+2026-12-03T16:44:24.8987450Z [36;1m  curl --proto '=https' --tlsv1.2 --retry 10 --retry-connrefused --location --silent --show-error --fail https://sh.rustup.rs | sh -s -- --default-toolchain none -y[0m
+2026-12-03T16:44:24.8989430Z [36;1m  echo "$CARGO_HOME/bin" >> $GITHUB_PATH[0m
+2026-12-03T16:44:24.8990350Z [36;1mfi[0m
+2026-12-03T16:44:24.9171420Z shell: /bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-03T16:44:24.9172540Z env:
+2026-12-03T16:44:24.9173200Z   CARGO_TERM_COLOR: always
+2026-12-03T16:44:24.9174970Z   X86_FEATURES: +sse3,+ssse3,+sse4.1,+sse4.2,+popcnt,+cmpxchg16b,+avx,+avx2,+fma,+bmi1,+bmi2,+lzcnt,+pclmulqdq,+movbe
+2026-12-03T16:44:24.9176950Z   CARGO_HOME: /Users/runner/.cargo
+2026-12-03T16:44:24.9177840Z ##[endgroup]
+2026-12-03T16:44:24.9922360Z ##[end-action id=__dtolnay_rust-toolchain.__run_2;outcome=success;conclusion=success;duration_ms=101]
+2026-12-03T16:44:24.9932000Z ##[start-action display=Install rustup if needed on windows;id=__dtolnay_rust-toolchain.__run_3]
+2026-12-03T16:44:24.9948690Z ##[end-action id=__dtolnay_rust-toolchain.__run_3;outcome=skipped;conclusion=skipped;duration_ms=0]
+2026-12-03T16:44:24.9979400Z ##[start-action display=rustup toolchain install stable;id=__dtolnay_rust-toolchain.__run_4]
+2026-12-03T16:44:25.0871350Z ##[group]Run log=$(mktemp)
+2026-12-03T16:44:25.0872260Z [36;1mlog=$(mktemp)[0m
+2026-12-03T16:44:25.0873050Z [36;1mtrap 'rm -f "$log"' EXIT[0m
+2026-12-03T16:44:25.0873950Z [36;1mfor attempt in 1 2 3 4 5; do[0m
+2026-12-03T16:44:25.0875800Z [36;1m  if rustup toolchain install stable --profile minimal --no-self-update --force-non-host 2>&1 | tee "$log"; then[0m
+2026-12-03T16:44:25.0877690Z [36;1m    break[0m
+2026-12-03T16:44:25.0878370Z [36;1m  else[0m
+2026-12-03T16:44:25.0879090Z [36;1m    status=$?[0m
+2026-12-03T16:44:25.0879900Z [36;1m  fi[0m
+2026-12-03T16:44:25.0880910Z [36;1m  if [[ $attempt == 5 ]] || ! grep -Fq 'checksum failed for ' "$log" \[0m
+2026-12-03T16:44:25.0882920Z [36;1m      || ! grep -Fq 'this is likely due to an ongoing update of the official release server' "$log"; then[0m
+2026-12-03T16:44:25.0884560Z [36;1m    exit "$status"[0m
+2026-12-03T16:44:25.0885470Z [36;1m  fi[0m
+2026-12-03T16:44:25.0887210Z [36;1m  echo "Retrying rustup toolchain install in 30 seconds (retry $attempt of 4)" >&2[0m
+2026-12-03T16:44:25.0888750Z [36;1m  sleep 30[0m
+2026-12-03T16:44:25.0889700Z [36;1mdone[0m
+2026-12-03T16:44:25.1019030Z shell: /bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-03T16:44:25.1020130Z env:
+2026-12-03T16:44:25.1020770Z   CARGO_TERM_COLOR: always
+2026-12-03T16:44:25.1022510Z   X86_FEATURES: +sse3,+ssse3,+sse4.1,+sse4.2,+popcnt,+cmpxchg16b,+avx,+avx2,+fma,+bmi1,+bmi2,+lzcnt,+pclmulqdq,+movbe
+2026-12-03T16:44:25.1024440Z   CARGO_HOME: /Users/runner/.cargo
+2026-12-03T16:44:25.1025400Z   RUSTUP_PERMIT_COPY_RENAME: 1
+2026-12-03T16:44:25.1026260Z ##[endgroup]
+2026-12-03T16:44:26.2165270Z info: syncing channel updates for stable-x86_64-apple-darwin
+2026-12-03T16:44:26.5437660Z info: latest update on 2026-11-27 for version 1.100.1 (20ddd0171 2026-11-25)
+2026-12-03T16:44:26.5865080Z info: removing previous version of component clippy
+2026-12-03T16:44:26.5903940Z info: removing previous version of component rustfmt
+2026-12-03T16:44:26.5953900Z info: removing previous version of component cargo
+2026-12-03T16:44:26.6192970Z info: removing previous version of component rust-std
+2026-12-03T16:44:26.6511890Z info: removing previous version of component rustc
+2026-12-03T16:44:26.6889280Z info: downloading 5 components
+2026-12-03T16:44:46.2618990Z 
+2026-12-03T16:44:46.3163860Z   stable-x86_64-apple-darwin updated - rustc 1.100.1 (20ddd0171 2026-11-25) (from rustc 1.98.0 (88d9e12ae 2026-08-18))
+2026-12-03T16:44:46.3165450Z 
+2026-12-03T16:44:46.3165930Z info: self-update is disabled for this build of rustup
+2026-12-03T16:44:46.3167460Z info: any updates to rustup will need to be fetched with your system package manager
+2026-12-03T16:44:46.3566420Z ##[end-action id=__dtolnay_rust-toolchain.__run_4;outcome=success;conclusion=success;duration_ms=21347]
+2026-12-03T16:44:46.3595930Z ##[start-action display=rustup default stable;id=__dtolnay_rust-toolchain.__run_5]
+2026-12-03T16:44:46.4079700Z ##[group]Run rustup default stable --force-non-host
+2026-12-03T16:44:46.4080930Z [36;1mrustup default stable --force-non-host[0m
+2026-12-03T16:44:46.4209830Z shell: /bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-03T16:44:46.4210610Z env:
+2026-12-03T16:44:46.4211130Z   CARGO_TERM_COLOR: always
+2026-12-03T16:44:46.4212380Z   X86_FEATURES: +sse3,+ssse3,+sse4.1,+sse4.2,+popcnt,+cmpxchg16b,+avx,+avx2,+fma,+bmi1,+bmi2,+lzcnt,+pclmulqdq,+movbe
+2026-12-03T16:44:46.4213960Z   CARGO_HOME: /Users/runner/.cargo
+2026-12-03T16:44:46.4214740Z ##[endgroup]
+2026-12-03T16:44:46.4959100Z info: using existing install for stable-x86_64-apple-darwin
+2026-12-03T16:44:46.5060510Z info: default toolchain set to stable-x86_64-apple-darwin
+2026-12-03T16:44:46.5061380Z 
+2026-12-03T16:44:46.5568420Z   stable-x86_64-apple-darwin unchanged - rustc 1.100.1 (20ddd0171 2026-11-25)
+2026-12-03T16:44:46.5569580Z 
+2026-12-03T16:44:46.5574480Z info: note that the toolchain 'stable-x86_64-apple-darwin' is currently in use (overridden by '/Users/runner/work/rheon/rheon/rust-toolchain.toml')
+2026-12-03T16:44:46.5603680Z ##[end-action id=__dtolnay_rust-toolchain.__run_5;outcome=success;conclusion=success;duration_ms=200]
+2026-12-03T16:44:46.5610870Z ##[start-action display=Create cachekey;id=__dtolnay_rust-toolchain.rustc-version]
+2026-12-03T16:44:46.5674290Z ##[group]Run DATE=$(rustc +stable --version --verbose | sed -ne 's/^commit-date: \(20[0-9][0-9]\)-\([01][0-9]\)-\([0-3][0-9]\)$/\1\2\3/p')
+2026-12-03T16:44:46.5677440Z [36;1mDATE=$(rustc +stable --version --verbose | sed -ne 's/^commit-date: \(20[0-9][0-9]\)-\([01][0-9]\)-\([0-3][0-9]\)$/\1\2\3/p')[0m
+2026-12-03T16:44:46.5680210Z [36;1mHASH=$(rustc +stable --version --verbose | sed -ne 's/^commit-hash: //p')[0m
+2026-12-03T16:44:46.5681920Z [36;1mecho "cachekey=$(echo $DATE$HASH | head -c12)" >> $GITHUB_OUTPUT[0m
+2026-12-03T16:44:46.5794960Z shell: /bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-03T16:44:46.5796050Z env:
+2026-12-03T16:44:46.5796710Z   CARGO_TERM_COLOR: always
+2026-12-03T16:44:46.5798430Z   X86_FEATURES: +sse3,+ssse3,+sse4.1,+sse4.2,+popcnt,+cmpxchg16b,+avx,+avx2,+fma,+bmi1,+bmi2,+lzcnt,+pclmulqdq,+movbe
+2026-12-03T16:44:46.5800090Z   CARGO_HOME: /Users/runner/.cargo
+2026-12-03T16:44:46.5806740Z ##[endgroup]
+2026-12-03T16:44:46.7928090Z ##[end-action id=__dtolnay_rust-toolchain.rustc-version;outcome=success;conclusion=success;duration_ms=231]
+2026-12-03T16:44:46.7945710Z ##[start-action display=Disable incremental compilation;id=__dtolnay_rust-toolchain.__run_6]
+2026-12-03T16:44:46.8007610Z ##[group]Run if [ -z "${CARGO_INCREMENTAL+set}" ]; then
+2026-12-03T16:44:46.8009180Z [36;1mif [ -z "${CARGO_INCREMENTAL+set}" ]; then[0m
+2026-12-03T16:44:46.8010320Z [36;1m  echo CARGO_INCREMENTAL=0 >> $GITHUB_ENV[0m
+2026-12-03T16:44:46.8011310Z [36;1mfi[0m
+2026-12-03T16:44:46.8113670Z shell: /bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-03T16:44:46.8114860Z env:
+2026-12-03T16:44:46.8115450Z   CARGO_TERM_COLOR: always
+2026-12-03T16:44:46.8116800Z   X86_FEATURES: +sse3,+ssse3,+sse4.1,+sse4.2,+popcnt,+cmpxchg16b,+avx,+avx2,+fma,+bmi1,+bmi2,+lzcnt,+pclmulqdq,+movbe
+2026-12-03T16:44:46.8118250Z   CARGO_HOME: /Users/runner/.cargo
+2026-12-03T16:44:46.8118920Z ##[endgroup]
+2026-12-03T16:44:46.8469460Z ##[end-action id=__dtolnay_rust-toolchain.__run_6;outcome=success;conclusion=success;duration_ms=52]
+2026-12-03T16:44:46.8476980Z ##[start-action display=Enable colors in Cargo output;id=__dtolnay_rust-toolchain.__run_7]
+2026-12-03T16:44:46.8529190Z ##[group]Run if [ -z "${CARGO_TERM_COLOR+set}" ]; then
+2026-12-03T16:44:46.8530060Z [36;1mif [ -z "${CARGO_TERM_COLOR+set}" ]; then[0m
+2026-12-03T16:44:46.8530920Z [36;1m  echo CARGO_TERM_COLOR=always >> $GITHUB_ENV[0m
+2026-12-03T16:44:46.8531630Z [36;1mfi[0m
+2026-12-03T16:44:46.8600600Z shell: /bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-03T16:44:46.8601360Z env:
+2026-12-03T16:44:46.8602250Z   CARGO_TERM_COLOR: always
+2026-12-03T16:44:46.8603470Z   X86_FEATURES: +sse3,+ssse3,+sse4.1,+sse4.2,+popcnt,+cmpxchg16b,+avx,+avx2,+fma,+bmi1,+bmi2,+lzcnt,+pclmulqdq,+movbe
+2026-12-03T16:44:46.8604860Z   CARGO_HOME: /Users/runner/.cargo
+2026-12-03T16:44:46.8605480Z   CARGO_INCREMENTAL: 0
+2026-12-03T16:44:46.8605980Z ##[endgroup]
+2026-12-03T16:44:46.8933090Z ##[end-action id=__dtolnay_rust-toolchain.__run_7;outcome=success;conclusion=success;duration_ms=45]
+2026-12-03T16:44:46.8941920Z ##[start-action display=Enable Cargo sparse registry;id=__dtolnay_rust-toolchain.__run_8]
+2026-12-03T16:44:46.9032150Z ##[group]Run # implemented in 1.66, stabilized in 1.68, made default in 1.70
+2026-12-03T16:44:46.9034860Z [36;1m# implemented in 1.66, stabilized in 1.68, made default in 1.70[0m
+2026-12-03T16:44:46.9038270Z [36;1mif [ -z "${CARGO_REGISTRIES_CRATES_IO_PROTOCOL+set}" -o -f "/Users/runner/work/_temp"/.implicit_cargo_registries_crates_io_protocol ]; then[0m
+2026-12-03T16:44:46.9041090Z [36;1m  if rustc +stable --version --verbose | grep -q '^release: 1\.6[89]\.'; then[0m
+2026-12-03T16:44:46.9043190Z [36;1m    touch "/Users/runner/work/_temp"/.implicit_cargo_registries_crates_io_protocol || true[0m
+2026-12-03T16:44:46.9046720Z [36;1m    echo CARGO_REGISTRIES_CRATES_IO_PROTOCOL=sparse >> $GITHUB_ENV[0m
+2026-12-03T16:44:46.9048840Z [36;1m  elif rustc +stable --version --verbose | grep -q '^release: 1\.6[67]\.'; then[0m
+2026-12-03T16:44:46.9051300Z [36;1m    touch "/Users/runner/work/_temp"/.implicit_cargo_registries_crates_io_protocol || true[0m
+2026-12-03T16:44:46.9054260Z [36;1m    echo CARGO_REGISTRIES_CRATES_IO_PROTOCOL=git >> $GITHUB_ENV[0m
+2026-12-03T16:44:46.9056430Z [36;1m  fi[0m
+2026-12-03T16:44:46.9057180Z [36;1mfi[0m
+2026-12-03T16:44:46.9172710Z shell: /bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-03T16:44:46.9173700Z env:
+2026-12-03T16:44:46.9174270Z   CARGO_TERM_COLOR: always
+2026-12-03T16:44:46.9176060Z   X86_FEATURES: +sse3,+ssse3,+sse4.1,+sse4.2,+popcnt,+cmpxchg16b,+avx,+avx2,+fma,+bmi1,+bmi2,+lzcnt,+pclmulqdq,+movbe
+2026-12-03T16:44:46.9178130Z   CARGO_HOME: /Users/runner/.cargo
+2026-12-03T16:44:46.9179020Z   CARGO_INCREMENTAL: 0
+2026-12-03T16:44:46.9179730Z ##[endgroup]
+2026-12-03T16:44:47.1093440Z ##[end-action id=__dtolnay_rust-toolchain.__run_8;outcome=success;conclusion=success;duration_ms=214]
+2026-12-03T16:44:47.1098800Z ##[start-action display=Work around spurious network errors in curl 8.0;id=__dtolnay_rust-toolchain.__run_9]
+2026-12-03T16:44:47.1155840Z ##[group]Run # https://rust-lang.zulipchat.com/#narrow/stream/246057-t-cargo/topic/timeout.20investigation
+2026-12-03T16:44:47.1158400Z [36;1m# https://rust-lang.zulipchat.com/#narrow/stream/246057-t-cargo/topic/timeout.20investigation[0m
+2026-12-03T16:44:47.1160550Z [36;1mif rustc +stable --version --verbose | grep -q '^release: 1\.7[01]\.'; then[0m
+2026-12-03T16:44:47.1162060Z [36;1m  echo CARGO_HTTP_MULTIPLEXING=false >> $GITHUB_ENV[0m
+2026-12-03T16:44:47.1163190Z [36;1mfi[0m
+2026-12-03T16:44:47.1258900Z shell: /bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-03T16:44:47.1259780Z env:
+2026-12-03T16:44:47.1260280Z   CARGO_TERM_COLOR: always
+2026-12-03T16:44:47.1261700Z   X86_FEATURES: +sse3,+ssse3,+sse4.1,+sse4.2,+popcnt,+cmpxchg16b,+avx,+avx2,+fma,+bmi1,+bmi2,+lzcnt,+pclmulqdq,+movbe
+2026-12-03T16:44:47.1263210Z   CARGO_HOME: /Users/runner/.cargo
+2026-12-03T16:44:47.1263890Z   CARGO_INCREMENTAL: 0
+2026-12-03T16:44:47.1264460Z ##[endgroup]
+2026-12-03T16:44:47.2531960Z ##[end-action id=__dtolnay_rust-toolchain.__run_9;outcome=success;conclusion=success;duration_ms=143]
+2026-12-03T16:44:47.2542610Z ##[start-action display=rustc +stable --version --verbose;id=__dtolnay_rust-toolchain.__run_10]
+2026-12-03T16:44:47.2634270Z ##[group]Run rustc +stable --version --verbose
+2026-12-03T16:44:47.2635330Z [36;1mrustc +stable --version --verbose[0m
+2026-12-03T16:44:47.2745110Z shell: /bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-03T16:44:47.2746250Z env:
+2026-12-03T16:44:47.2747180Z   CARGO_TERM_COLOR: always
+2026-12-03T16:44:47.2749190Z   X86_FEATURES: +sse3,+ssse3,+sse4.1,+sse4.2,+popcnt,+cmpxchg16b,+avx,+avx2,+fma,+bmi1,+bmi2,+lzcnt,+pclmulqdq,+movbe
+2026-12-03T16:44:47.2751210Z   CARGO_HOME: /Users/runner/.cargo
+2026-12-03T16:44:47.2752190Z   CARGO_INCREMENTAL: 0
+2026-12-03T16:44:47.2753420Z ##[endgroup]
+2026-12-03T16:44:47.3900900Z rustc 1.100.1 (20ddd0171 2026-11-25)
+2026-12-03T16:44:47.3904530Z binary: rustc
+2026-12-03T16:44:47.3907170Z commit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf
+2026-12-03T16:44:47.3912480Z commit-date: 2026-11-25
+2026-12-03T16:44:47.3932010Z host: x86_64-apple-darwin
+2026-12-03T16:44:47.3936450Z release: 1.100.1
+2026-12-03T16:44:47.3950170Z LLVM version: 23.1.5
+2026-12-03T16:44:47.3970780Z ##[end-action id=__dtolnay_rust-toolchain.__run_10;outcome=success;conclusion=success;duration_ms=142]
+2026-12-03T16:44:47.4281980Z ##[group]Run Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+2026-12-03T16:44:47.4283260Z with:
+2026-12-03T16:44:47.4283910Z   cache-on-failure: true
+2026-12-03T16:44:47.4284660Z   key: default
+2026-12-03T16:44:47.4285330Z   prefix-key: v0-rust
+2026-12-03T16:44:47.4286930Z   add-job-id-key: true
+2026-12-03T16:44:47.4287650Z   add-rust-environment-hash-key: true
+2026-12-03T16:44:47.4288340Z   cache-targets: true
+2026-12-03T16:44:47.4288960Z   cache-all-crates: false
+2026-12-03T16:44:47.4289820Z   cache-workspace-crates: false
+2026-12-03T16:44:47.4290710Z   save-if: true
+2026-12-03T16:44:47.4291330Z   cache-provider: github
+2026-12-03T16:44:47.4291980Z   cache-bin: true
+2026-12-03T16:44:47.4292600Z   lookup-only: false
+2026-12-03T16:44:47.4293170Z   cmd-format: {0}
+2026-12-03T16:44:47.4293660Z env:
+2026-12-03T16:44:47.4294240Z   CARGO_TERM_COLOR: always
+2026-12-03T16:44:47.4295990Z   X86_FEATURES: +sse3,+ssse3,+sse4.1,+sse4.2,+popcnt,+cmpxchg16b,+avx,+avx2,+fma,+bmi1,+bmi2,+lzcnt,+pclmulqdq,+movbe
+2026-12-03T16:44:47.4297520Z   CARGO_HOME: /Users/runner/.cargo
+2026-12-03T16:44:47.4298150Z   CARGO_INCREMENTAL: 0
+2026-12-03T16:44:47.4298670Z ##[endgroup]
+2026-12-03T16:44:51.4615840Z ##[group]Cache Configuration
+2026-12-03T16:44:51.4619390Z Cache Provider:
+2026-12-03T16:44:51.4621600Z     github
+2026-12-03T16:44:51.4623480Z Workspaces:
+2026-12-03T16:44:51.4626310Z     /Users/runner/work/rheon/rheon
+2026-12-03T16:44:51.4631480Z Cache Paths:
+2026-12-03T16:44:51.5192850Z     /Users/runner/.cargo/bin
+2026-12-03T16:44:51.5469470Z     /Users/runner/.cargo/.crates.toml
+2026-12-03T16:44:51.5480020Z     /Users/runner/.cargo/.crates2.json
+2026-12-03T16:44:51.5494230Z     /Users/runner/.cargo/registry
+2026-12-03T16:44:51.5499750Z     /Users/runner/.cargo/git
+2026-12-03T16:44:51.5624940Z     /Users/runner/work/rheon/rheon/target
+2026-12-03T16:44:51.5657490Z Restore Key:
+2026-12-03T16:44:51.5921460Z     v0-rust-default-build-Darwin-x64-61d95267
+2026-12-03T16:44:51.5946110Z Cache Key:
+2026-12-03T16:44:51.5951560Z     v0-rust-default-build-Darwin-x64-61d95267-4ac14271
+2026-12-03T16:44:51.5964330Z .. Prefix:
+2026-12-03T16:44:51.5971250Z   - v0-rust-default-build-Darwin-x64
+2026-12-03T16:44:51.5980220Z .. Environment considered:
+2026-12-03T16:44:51.5991340Z   - Rust Versions:
+2026-12-03T16:44:51.5998600Z     - 1.100.1 x86_64-apple-darwin 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf
+2026-12-03T16:44:51.6006330Z   - CARGO_HOME
+2026-12-03T16:44:51.6008250Z   - CARGO_INCREMENTAL
+2026-12-03T16:44:51.6010280Z   - CARGO_TERM_COLOR
+2026-12-03T16:44:51.6012320Z .. Lockfiles considered:
+2026-12-03T16:44:51.6016400Z   - /Users/runner/work/rheon/rheon/Cargo.lock
+2026-12-03T16:44:51.6024320Z   - /Users/runner/work/rheon/rheon/crates/rheon-bank/Cargo.toml
+2026-12-03T16:44:51.6031080Z   - /Users/runner/work/rheon/rheon/crates/rheon-bench/Cargo.toml
+2026-12-03T16:44:51.6060240Z   - /Users/runner/work/rheon/rheon/crates/rheon-cli/Cargo.toml
+2026-12-03T16:44:51.6127400Z   - /Users/runner/work/rheon/rheon/crates/rheon-core/Cargo.toml
+2026-12-03T16:44:51.6147190Z   - /Users/runner/work/rheon/rheon/crates/rheon-polars/Cargo.toml
+2026-12-03T16:44:51.6153800Z   - /Users/runner/work/rheon/rheon/crates/rheon-py/Cargo.toml
+2026-12-03T16:44:51.6157400Z   - /Users/runner/work/rheon/rheon/rust-toolchain.toml
+2026-12-03T16:44:51.6174460Z ##[endgroup]
+2026-12-03T16:44:51.6175470Z 
+2026-12-03T16:44:51.6176180Z ... Restoring cache ...
+2026-12-03T16:44:51.9724140Z Cache hit for: v0-rust-default-build-Darwin-x64-61d95267-4ac14271
+2026-12-03T16:44:53.1920920Z Received 8388608 of 702558376 (1.2%), 7.3 MBs/sec
+2026-12-03T16:44:54.2345330Z Received 50331648 of 702558376 (7.2%), 22.5 MBs/sec
+2026-12-03T16:44:55.2608190Z Received 96468992 of 702558376 (13.7%), 29.3 MBs/sec
+2026-12-03T16:44:56.5668760Z Received 134217728 of 702558376 (19.1%), 28.6 MBs/sec
+2026-12-03T16:44:57.5776760Z Received 192937984 of 702558376 (27.5%), 33.5 MBs/sec
+2026-12-03T16:44:58.6530330Z Received 226492416 of 702558376 (32.2%), 32.9 MBs/sec
+2026-12-03T16:44:59.9210030Z Received 268435456 of 702558376 (38.2%), 32.7 MBs/sec
+2026-12-03T16:45:00.9824290Z Received 276824064 of 702558376 (39.4%), 29.8 MBs/sec
+2026-12-03T16:45:02.2200630Z Received 314572800 of 702558376 (44.8%), 29.6 MBs/sec
+2026-12-03T16:45:03.7721810Z Received 348127232 of 702558376 (49.6%), 28.5 MBs/sec
+2026-12-03T16:45:04.8462960Z Received 364904448 of 702558376 (51.9%), 27.4 MBs/sec
+2026-12-03T16:45:05.7738750Z Received 398458880 of 702558376 (56.7%), 27.8 MBs/sec
+2026-12-03T16:45:06.9115490Z Received 411041792 of 702558376 (58.5%), 26.6 MBs/sec
+2026-12-03T16:45:07.9248780Z Received 461373440 of 702558376 (65.7%), 27.9 MBs/sec
+2026-12-03T16:45:08.9021420Z Received 520093696 of 702558376 (74.0%), 29.5 MBs/sec
+2026-12-03T16:45:09.9609720Z Received 536870912 of 702558376 (76.4%), 28.7 MBs/sec
+2026-12-03T16:45:10.9965580Z Received 603979776 of 702558376 (86.0%), 30.5 MBs/sec
+2026-12-03T16:45:11.9816800Z Received 666894336 of 702558376 (94.9%), 32.0 MBs/sec
+2026-12-03T16:45:14.0814930Z Received 671088640 of 702558376 (95.5%), 29.1 MBs/sec
+2026-12-03T16:45:15.0816770Z Received 698364072 of 702558376 (99.4%), 29.0 MBs/sec
+2026-12-03T16:45:15.2259280Z Received 702558376 of 702558376 (100.0%), 29.0 MBs/sec
+2026-12-03T16:45:15.2378740Z Cache Size: ~670 MB (702558376 B)
+2026-12-03T16:45:15.2498800Z [command]/usr/local/bin/gtar -xf /Users/runner/work/_temp/78dc5d21-18ca-451c-b56f-75b250d7d90e/cache.tzst -P -C /Users/runner/work/rheon/rheon --delay-directory-restore --use-compress-program unzstd
+2026-12-03T16:46:08.8410640Z Cache restored successfully
+2026-12-03T16:46:08.9021950Z Restored from cache key "v0-rust-default-build-Darwin-x64-61d95267-4ac14271" full match: true.
+2026-12-03T16:46:09.0569140Z ##[group]Run astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
+2026-12-03T16:46:09.0570180Z with:
+2026-12-03T16:46:09.0570660Z   activate-environment: false
+2026-12-03T16:46:09.0576980Z   no-project: false
+2026-12-03T16:46:09.0578750Z   working-directory: /Users/runner/work/rheon/rheon
+2026-12-03T16:46:09.0580090Z   require-checksums: false
+2026-12-03T16:46:09.0669350Z   github-token: ***
+2026-12-03T16:46:09.0670150Z   enable-cache: auto
+2026-12-03T16:46:09.0672430Z   cache-dependency-glob: **/*requirements*.txt
+**/*requirements*.in
+**/*constraints*.txt
+**/*constraints*.in
+**/pyproject.toml
+**/uv.lock
+**/*.py.lock
+
+2026-12-03T16:46:09.0674400Z   restore-cache: true
+2026-12-03T16:46:09.0675000Z   save-cache: auto
+2026-12-03T16:46:09.0675570Z   prune-cache: false
+2026-12-03T16:46:09.0676130Z   cache-python: false
+2026-12-03T16:46:09.0676750Z   ignore-nothing-to-cache: false
+2026-12-03T16:46:09.0677480Z   ignore-empty-workdir: false
+2026-12-03T16:46:09.0678380Z   download-from-astral-mirror: true
+2026-12-03T16:46:09.0679680Z   add-problem-matchers: true
+2026-12-03T16:46:09.0680440Z   quiet: false
+2026-12-03T16:46:09.0680980Z   resolution-strategy: highest
+2026-12-03T16:46:09.0681630Z env:
+2026-12-03T16:46:09.0682100Z   CARGO_TERM_COLOR: always
+2026-12-03T16:46:09.0683640Z   X86_FEATURES: +sse3,+ssse3,+sse4.1,+sse4.2,+popcnt,+cmpxchg16b,+avx,+avx2,+fma,+bmi1,+bmi2,+lzcnt,+pclmulqdq,+movbe
+2026-12-03T16:46:09.0685400Z   CARGO_HOME: /Users/runner/.cargo
+2026-12-03T16:46:09.0686210Z   CARGO_INCREMENTAL: 0
+2026-12-03T16:46:09.0686800Z   CACHE_ON_FAILURE: true
+2026-12-03T16:46:09.0687380Z ##[endgroup]
+2026-12-03T16:46:10.0178680Z Trying to find version for uv in: /Users/runner/work/rheon/rheon/uv.toml
+2026-12-03T16:46:10.0183010Z Could not find file: /Users/runner/work/rheon/rheon/uv.toml
+2026-12-03T16:46:10.0185130Z Trying to find version for uv in: /Users/runner/work/rheon/rheon/pyproject.toml
+2026-12-03T16:46:10.0187270Z Could not determine uv version from uv.toml or pyproject.toml. Falling back to latest.
+2026-12-03T16:46:10.0190250Z Fetching manifest data from https://releases.astral.sh/github/versions/main/v1/uv.ndjson ...
+2026-12-03T16:46:10.3799980Z Downloading uv from "https://releases.astral.sh/github/uv/releases/download/0.13.12/uv-x86_64-apple-darwin.tar.gz" ...
+2026-12-03T16:46:11.0967190Z [command]/usr/bin/tar xz -C /Users/runner/work/_temp/3366c512-6fc8-4908-b2eb-62905394895d -f /Users/runner/work/_temp/d4c15cde-2372-4ebf-aa15-44f70849f562
+2026-12-03T16:46:11.5745000Z Added /Users/runner/.local/bin to the path
+2026-12-03T16:46:11.5748090Z Added /Users/runner/hostedtoolcache/uv/0.13.12/x86_64 to the path
+2026-12-03T16:46:11.5753850Z Set UV_PYTHON_INSTALL_DIR to /Users/runner/work/_temp/uv-python-dir
+2026-12-03T16:46:11.5756990Z Added /Users/runner/work/_temp/uv-python-dir to the path
+2026-12-03T16:46:11.5869030Z Set UV_CACHE_DIR to /Users/runner/work/_temp/setup-uv-cache
+2026-12-03T16:46:11.5870200Z Successfully installed uv version 0.13.12
+2026-12-03T16:46:12.1368000Z Searching files using cache dependency glob: /Users/runner/work/rheon/rheon/**/*requirements*.txt,/Users/runner/work/rheon/rheon/**/*requirements*.in,/Users/runner/work/rheon/rheon/**/*constraints*.txt,/Users/runner/work/rheon/rheon/**/*constraints*.in,/Users/runner/work/rheon/rheon/**/pyproject.toml,/Users/runner/work/rheon/rheon/**/uv.lock,/Users/runner/work/rheon/rheon/**/*.py.lock
+2026-12-03T16:46:13.1061810Z /Users/runner/work/rheon/rheon/pyproject.toml
+2026-12-03T16:46:18.6003270Z /Users/runner/work/rheon/rheon/uv.lock
+2026-12-03T16:46:18.6127130Z Found 2 files to hash.
+2026-12-03T16:46:18.6361380Z Trying to restore cache from GitHub Actions cache with key: setup-uv-2-x86_64-apple-darwin-macos-15-3.14.7-6ce50dd7deac05f523461ce188d7a2cfcb23658f54ae2e83fe9e8370a665453c
+2026-12-03T16:46:18.8352150Z Cache hit for: setup-uv-2-x86_64-apple-darwin-macos-15-3.14.7-6ce50dd7deac05f523461ce188d7a2cfcb23658f54ae2e83fe9e8370a665453c
+2026-12-03T16:46:20.0849270Z Received 25165824 of 78573221 (32.0%), 19.6 MBs/sec
+2026-12-03T16:46:21.0763500Z Received 74378917 of 78573221 (94.7%), 31.8 MBs/sec
+2026-12-03T16:46:21.5050100Z Received 78573221 of 78573221 (100.0%), 28.2 MBs/sec
+2026-12-03T16:46:21.5236560Z Cache Size: ~75 MB (78573221 B)
+2026-12-03T16:46:21.5875230Z [command]/usr/local/bin/gtar -xf /Users/runner/work/_temp/8227e718-4dde-4642-acf9-ddd4ea42abe3/cache.tzst -P -C /Users/runner/work/rheon/rheon --delay-directory-restore --use-compress-program unzstd
+2026-12-03T16:46:26.3077400Z Cache restored successfully
+2026-12-03T16:46:26.3194040Z cache restored from GitHub Actions cache with key: setup-uv-2-x86_64-apple-darwin-macos-15-3.14.7-6ce50dd7deac05f523461ce188d7a2cfcb23658f54ae2e83fe9e8370a665453c
+2026-12-03T16:46:26.5016690Z ##[group]Run uv run --no-project --python 3.12 python scripts/pypi_readme.py --ref "v2.1.0"
+2026-12-03T16:46:26.5018920Z [36;1muv run --no-project --python 3.12 python scripts/pypi_readme.py --ref "v2.1.0"[0m
+2026-12-03T16:46:26.5552140Z shell: /bin/bash -e {0}
+2026-12-03T16:46:26.5553380Z env:
+2026-12-03T16:46:26.5554420Z   CARGO_TERM_COLOR: always
+2026-12-03T16:46:26.5557470Z   X86_FEATURES: +sse3,+ssse3,+sse4.1,+sse4.2,+popcnt,+cmpxchg16b,+avx,+avx2,+fma,+bmi1,+bmi2,+lzcnt,+pclmulqdq,+movbe
+2026-12-03T16:46:26.5560510Z   CARGO_HOME: /Users/runner/.cargo
+2026-12-03T16:46:26.5562170Z   CARGO_INCREMENTAL: 0
+2026-12-03T16:46:26.5563270Z   CACHE_ON_FAILURE: true
+2026-12-03T16:46:26.5564580Z   UV_PYTHON_INSTALL_DIR: /Users/runner/work/_temp/uv-python-dir
+2026-12-03T16:46:26.5566160Z   UV_CACHE_DIR: /Users/runner/work/_temp/setup-uv-cache
+2026-12-03T16:46:26.5567370Z ##[endgroup]
+2026-12-03T16:46:27.2131250Z 189 links now point at https://github.com/rheon-dev/rheon at v2.1.0
+2026-12-03T16:46:27.2624680Z ##[group]Run PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b
+2026-12-03T16:46:27.2626210Z with:
+2026-12-03T16:46:27.2626800Z   target: x86_64-apple-darwin
+2026-12-03T16:46:27.2627500Z   manylinux: auto
+2026-12-03T16:46:27.2628340Z   args: --release --locked --out dist -m crates/rheon-py/Cargo.toml
+2026-12-03T16:46:27.2629450Z   sccache: true
+2026-12-03T16:46:27.2636540Z   token: ***
+2026-12-03T16:46:27.2637120Z   command: build
+2026-12-03T16:46:27.2637680Z env:
+2026-12-03T16:46:27.2638240Z   CARGO_TERM_COLOR: always
+2026-12-03T16:46:27.2639700Z   X86_FEATURES: +sse3,+ssse3,+sse4.1,+sse4.2,+popcnt,+cmpxchg16b,+avx,+avx2,+fma,+bmi1,+bmi2,+lzcnt,+pclmulqdq,+movbe
+2026-12-03T16:46:27.2641320Z   CARGO_HOME: /Users/runner/.cargo
+2026-12-03T16:46:27.2642090Z   CARGO_INCREMENTAL: 0
+2026-12-03T16:46:27.2642710Z   CACHE_ON_FAILURE: true
+2026-12-03T16:46:27.2644190Z   UV_PYTHON_INSTALL_DIR: /Users/runner/work/_temp/uv-python-dir
+2026-12-03T16:46:27.2649210Z   UV_CACHE_DIR: /Users/runner/work/_temp/setup-uv-cache
+2026-12-03T16:46:27.2651630Z   RUSTFLAGS: -C target-feature=+sse3,+ssse3,+sse4.1,+sse4.2,+popcnt,+cmpxchg16b,+avx,+avx2,+fma,+bmi1,+bmi2,+lzcnt,+pclmulqdq,+movbe
+2026-12-03T16:46:27.2653750Z ##[endgroup]
+2026-12-03T16:46:27.8550560Z No pyproject.toml found at /Users/runner/work/rheon/rheon/crates/rheon-py/pyproject.toml, fallback to latest
+2026-12-03T16:46:27.9403350Z Found Rust toolchain stable in rust-toolchain.toml 
+2026-12-03T16:46:27.9406350Z ##[group]Install Rust target
+2026-12-03T16:46:27.9411330Z Installing Rust toolchain stable
+2026-12-03T16:46:27.9414370Z [command]/Users/runner/.cargo/bin/rustup update --no-self-update stable
+2026-12-03T16:46:28.2752520Z info: syncing channel updates for stable-x86_64-apple-darwin
+2026-12-03T16:46:28.9371350Z 
+2026-12-03T16:46:29.0111770Z   stable-x86_64-apple-darwin unchanged - rustc 1.100.1 (20ddd0171 2026-11-25)
+2026-12-03T16:46:29.0148130Z 
+2026-12-03T16:46:29.0201100Z info: self-update is disabled for this build of rustup
+2026-12-03T16:46:29.0252500Z info: any updates to rustup will need to be fetched with your system package manager
+2026-12-03T16:46:29.0254600Z [command]/Users/runner/.cargo/bin/rustup override set stable
+2026-12-03T16:46:29.0661280Z info: override toolchain for /Users/runner/work/rheon/rheon set to stable-x86_64-apple-darwin
+2026-12-03T16:46:29.0816890Z [command]/Users/runner/.cargo/bin/rustup component add llvm-tools-preview
+2026-12-03T16:46:29.3150070Z info: downloading component llvm-tools
+2026-12-03T16:46:35.3961350Z ##[endgroup]
+2026-12-03T16:46:35.4832890Z Python version 3.10.21 was found in the local cache
+2026-12-03T16:46:35.4972240Z Python version 3.11.9 was found in the local cache
+2026-12-03T16:46:35.5100850Z Python version 3.12.10 was found in the local cache
+2026-12-03T16:46:35.5209060Z Python version 3.13.15 was found in the local cache
+2026-12-03T16:46:35.5259900Z Python version 3.14.7 was found in the local cache
+2026-12-03T16:46:35.5262360Z ##[group]Install maturin
+2026-12-03T16:46:35.5266650Z Installing 'maturin' from tag 'latest'
+2026-12-03T16:46:36.3460950Z [command]/usr/bin/tar xz -C /Users/runner/work/_temp/f5a542c3-1a74-445e-804b-0034d4e0789d -f /Users/runner/work/_temp/316d1c91-c5e9-4653-ba2f-ea0c680e9021
+2026-12-03T16:46:36.5232640Z Installed 'maturin' to /Users/runner/work/_temp/f5a542c3-1a74-445e-804b-0034d4e0789d/maturin
+2026-12-03T16:46:36.5281900Z [command]/Users/runner/work/_temp/f5a542c3-1a74-445e-804b-0034d4e0789d/maturin --version
+2026-12-03T16:46:36.5466560Z maturin 1.16.0
+2026-12-03T16:46:36.5549660Z [command]/Users/runner/hostedtoolcache/Python/3.14.7/x64/bin/python3 -m pip install cffi
+2026-12-03T16:46:42.7074640Z Collecting cffi
+2026-12-03T16:46:42.7680970Z   Downloading cffi-2.1.1-cp314-cp314-macosx_10_15_x86_64.whl.metadata (2.5 kB)
+2026-12-03T16:46:42.8048960Z Collecting pycparser (from cffi)
+2026-12-03T16:46:42.8319610Z   Downloading pycparser-3.12-py3-none-any.whl.metadata (9.7 kB)
+2026-12-03T16:46:42.8598330Z Downloading cffi-2.1.1-cp314-cp314-macosx_10_15_x86_64.whl (184 kB)
+2026-12-03T16:46:42.8999040Z Downloading pycparser-3.12-py3-none-any.whl (62 kB)
+2026-12-03T16:46:43.0232090Z Installing collected packages: pycparser, cffi
+2026-12-03T16:46:43.6607630Z 
+2026-12-03T16:46:43.6691620Z Successfully installed cffi-2.1.1 pycparser-3.12
+2026-12-03T16:46:43.6774680Z 
+2026-12-03T16:46:43.6843700Z [notice] A new release of pip is available: 26.2.1 -> 26.3
+2026-12-03T16:46:43.6879000Z [notice] To update, run: python3 -m pip install --upgrade pip
+2026-12-03T16:46:43.9486270Z ##[endgroup]
+2026-12-03T16:46:43.9592810Z ##[group]Install sccache
+2026-12-03T16:46:43.9677970Z [command]/Users/runner/hostedtoolcache/Python/3.14.7/x64/bin/python3 -m pip install sccache>=0.10.0
+2026-12-03T16:46:45.0487050Z Collecting sccache>=0.10.0
+2026-12-03T16:46:45.1285600Z   Downloading sccache-0.16.0-py3-none-macosx_10_12_x86_64.whl.metadata (19 kB)
+2026-12-03T16:46:45.1668400Z Downloading sccache-0.16.0-py3-none-macosx_10_12_x86_64.whl (7.3 MB)
+2026-12-03T16:46:45.3633170Z    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 7.3/7.3 MB 41.9 MB/s  0:00:00
+2026-12-03T16:46:45.4681650Z Installing collected packages: sccache
+2026-12-03T16:46:45.6483510Z Successfully installed sccache-0.16.0
+2026-12-03T16:46:45.7485310Z 
+2026-12-03T16:46:45.8489880Z [notice] A new release of pip is available: 26.2.1 -> 26.3
+2026-12-03T16:46:45.8781130Z [notice] To update, run: python3 -m pip install --upgrade pip
+2026-12-03T16:46:45.9788900Z [command]/Users/runner/hostedtoolcache/Python/3.14.7/x64/bin/sccache --version
+2026-12-03T16:46:46.0057080Z sccache 0.16.0
+2026-12-03T16:46:46.0189230Z ##[endgroup]
+2026-12-03T16:46:46.0333550Z [command]/Users/runner/work/_temp/f5a542c3-1a74-445e-804b-0034d4e0789d/maturin build --target x86_64-apple-darwin --release --locked --out dist -m crates/rheon-py/Cargo.toml
+2026-12-03T16:46:49.2713730Z [1m[92m    Updating[0m crates.io index
+2026-12-03T16:47:10.2517560Z 🍹 Building a mixed python/rust project
+2026-12-03T16:47:11.9171860Z 🐍 Found CPython 3.14 at /Library/Frameworks/Python.framework/Versions/3.14/bin/python3
+2026-12-03T16:47:11.9234710Z 🔗 Found pyo3 bindings with abi3-py3.12 support
+2026-12-03T16:47:11.9293080Z 📡 Using build options features from pyproject.toml
+2026-12-03T16:47:12.3452550Z 💻 Using `MACOSX_DEPLOYMENT_TARGET=10.12` for x86_64-apple-darwin by default
+2026-12-03T16:47:13.5095440Z [1m[92m   Compiling[0m pyo3-ffi v0.29.2
+2026-12-03T16:47:13.6104880Z [1m[92m   Compiling[0m rheon-core v2.1.0 (/Users/runner/work/rheon/rheon/crates/rheon-core)
+2026-12-03T16:47:13.7149930Z [1m[92m   Compiling[0m rheon-polars v2.1.0 (/Users/runner/work/rheon/rheon/crates/rheon-polars)
+2026-12-03T16:47:13.8158550Z [1m[92m   Compiling[0m rheon-py v2.1.0 (/Users/runner/work/rheon/rheon/crates/rheon-py)
+2026-12-03T16:47:13.9211310Z [1m[92m   Compiling[0m pyo3 v0.29.2
+2026-12-03T16:47:50.9080880Z [1m[92m   Compiling[0m polars-error v0.55.2
+2026-12-03T16:47:53.1647910Z [1m[92m   Compiling[0m polars-config v0.55.2
+2026-12-03T16:47:54.2481620Z [1m[92m   Compiling[0m polars-utils v0.55.2
+2026-12-03T16:48:08.6632990Z [1m[92m   Compiling[0m polars-buffer v0.55.2
+2026-12-03T16:48:08.6846330Z [1m[92m   Compiling[0m polars-schema v0.55.2
+2026-12-03T16:48:08.7041600Z [1m[92m   Compiling[0m polars-async v0.55.2
+2026-12-03T16:48:10.0105090Z [1m[92m   Compiling[0m polars-arrow v0.55.2
+2026-12-03T16:50:03.2226220Z [1m[92m   Compiling[0m polars-compute v0.55.2
+2026-12-03T16:50:03.2315930Z [1m[92m   Compiling[0m polars-dtype v0.55.2
+2026-12-03T16:53:45.8289680Z [1m[92m   Compiling[0m polars-row v0.55.2
+2026-12-03T16:53:45.8355950Z [1m[92m   Compiling[0m polars-parquet v0.55.2
+2026-12-03T16:53:45.8360040Z [1m[92m   Compiling[0m polars-json v0.55.2
+2026-12-03T16:54:22.6735430Z [1m[92m   Compiling[0m polars-core v0.55.2
+2026-12-03T17:04:33.1398680Z sccache: warning: The server looks like it shut down unexpectedly, compiling locally instead
+2026-12-03T17:07:24.2162000Z [1m[92m   Compiling[0m polars-ops v0.55.2
+2026-12-03T17:07:24.3118400Z [1m[92m   Compiling[0m polars-ffi v0.55.2
+2026-12-03T17:13:52.2851710Z [1m[92m   Compiling[0m polars-time v0.55.2
+2026-12-03T17:14:49.7402490Z [1m[92m   Compiling[0m polars-io v0.55.2
+2026-12-03T17:16:03.8649590Z [1m[92m   Compiling[0m polars-plan v0.55.2
+2026-12-03T17:16:03.8874980Z [1m[92m   Compiling[0m polars-ooc v0.55.2
+2026-12-03T17:18:14.0169060Z [1m[92m   Compiling[0m polars-expr v0.55.2
+2026-12-03T17:22:24.2820740Z [1m[92m   Compiling[0m polars-mem-engine v0.55.2
+2026-12-03T17:23:15.6126390Z [1m[92m   Compiling[0m polars-stream v0.55.2
+2026-12-03T17:27:10.8292970Z [1m[92m   Compiling[0m polars-lazy v0.55.2
+2026-12-03T17:27:21.3221590Z [1m[92m   Compiling[0m polars v0.55.2
+2026-12-03T17:27:22.8140820Z [1m[92m   Compiling[0m pyo3-polars v0.28.0
+2026-12-03T17:37:33.5273430Z sccache: warning: The server looks like it shut down unexpectedly, compiling locally instead
+2026-12-03T18:29:12.5749660Z [1m[92m    Finished[0m `release` profile [optimized] target(s) in 101m 59s
+2026-12-03T18:29:17.1266700Z 📦 Including files matching "python/rheon/_build_flags.py"
+2026-12-03T18:29:22.2695920Z 📦 Built wheel for abi3 Python ≥ 3.12 to dist/rheon-2.1.0-cp312-abi3-macosx_10_12_x86_64.whl
+2026-12-03T18:29:22.8887850Z ##[group]sccache stats
+2026-12-03T18:29:22.9796270Z [command]/Users/runner/hostedtoolcache/Python/3.14.7/x64/bin/sccache --show-stats
+2026-12-03T18:29:23.2016090Z Compile requests                      0
+2026-12-03T18:29:23.2018040Z Compile requests executed             0
+2026-12-03T18:29:23.2019790Z Cache hits                            0
+2026-12-03T18:29:23.2023680Z Cache misses                          0
+2026-12-03T18:29:23.2025260Z Cache hits rate                       -
+2026-12-03T18:29:23.2032240Z Cache timeouts                        0
+2026-12-03T18:29:23.2044690Z Cache read errors                     0
+2026-12-03T18:29:23.2050530Z Forced recaches                       0
+2026-12-03T18:29:23.2051760Z Cache write errors                    0
+2026-12-03T18:29:23.2071080Z Cache errors                          0
+2026-12-03T18:29:23.2072810Z Compilations                          0
+2026-12-03T18:29:23.2085120Z Compilation failures                  0
+2026-12-03T18:29:23.2086120Z Non-cacheable compilations            0
+2026-12-03T18:29:23.2092270Z Non-cacheable calls                   0
+2026-12-03T18:29:23.2093640Z Non-compilation calls                 0
+2026-12-03T18:29:23.2095120Z Unsupported compiler calls            0
+2026-12-03T18:29:23.2101060Z Average cache write               0.000 s
+2026-12-03T18:29:23.2102630Z Average compiler                  0.000 s
+2026-12-03T18:29:23.2103690Z Average cache read hit            0.000 s
+2026-12-03T18:29:23.2104790Z Failed distributed compilations       0
+2026-12-03T18:29:23.2107010Z Cache location                  ghac, name: 90541733aa72480a9e77ce99e66fc1cfabfa835d74c751408eb0351b7adcec6b, prefix: /sccache/
+2026-12-03T18:29:23.2109540Z Base directories                (none)
+2026-12-03T18:29:23.2110740Z Version (client)                0.16.0
+2026-12-03T18:29:23.2125180Z ##[endgroup]
+2026-12-03T18:29:24.0145640Z ##[group]Run cargo build --release --locked -p rheon-cli
+2026-12-03T18:29:24.0147840Z [36;1mcargo build --release --locked -p rheon-cli[0m
+2026-12-03T18:29:24.2705620Z shell: /bin/bash -e {0}
+2026-12-03T18:29:24.2706530Z env:
+2026-12-03T18:29:24.2707100Z   CARGO_TERM_COLOR: always
+2026-12-03T18:29:24.2708780Z   X86_FEATURES: +sse3,+ssse3,+sse4.1,+sse4.2,+popcnt,+cmpxchg16b,+avx,+avx2,+fma,+bmi1,+bmi2,+lzcnt,+pclmulqdq,+movbe
+2026-12-03T18:29:24.2710640Z   CARGO_HOME: /Users/runner/.cargo
+2026-12-03T18:29:24.2711480Z   CARGO_INCREMENTAL: 0
+2026-12-03T18:29:24.2712510Z   CACHE_ON_FAILURE: true
+2026-12-03T18:29:24.2713490Z   UV_PYTHON_INSTALL_DIR: /Users/runner/work/_temp/uv-python-dir
+2026-12-03T18:29:24.2714710Z   UV_CACHE_DIR: /Users/runner/work/_temp/setup-uv-cache
+2026-12-03T18:29:24.2716950Z   ACTIONS_CACHE_URL: https://artifactcache.actions.githubusercontent.com/8H7WmmlSUMr3lTNKvLLfACWvTHr7FPjBjPwnLZlGQlHk4c1qBT/
+2026-12-03T18:29:24.2955680Z   ACTIONS_RUNTIME_TOKEN: ***
+2026-12-03T18:29:24.2963770Z   SCCACHE_GHA_ENABLED: true
+2026-12-03T18:29:24.2964610Z   RUSTC_WRAPPER: 
+2026-12-03T18:29:24.2965220Z ##[endgroup]
+2026-12-03T18:29:31.3756250Z [1m[92m   Compiling[0m rheon-core v2.1.0 (/Users/runner/work/rheon/rheon/crates/rheon-core)
+2026-12-03T18:29:31.4087470Z [1m[92m   Compiling[0m rheon-polars v2.1.0 (/Users/runner/work/rheon/rheon/crates/rheon-polars)
+2026-12-03T18:44:19.9391580Z ##[error]The operation was canceled.
+2026-12-03T18:44:20.2544660Z Post job cleanup.
+2026-12-03T18:44:23.3110000Z Cache up-to-date.
+2026-12-03T18:44:23.3854840Z Post job cleanup.
+2026-12-03T18:44:24.0852520Z [command]/usr/local/bin/git version
+2026-12-03T18:44:24.2318070Z git version 2.55.0
+2026-12-03T18:44:24.2459860Z Copying '/Users/runner/.gitconfig' to '/Users/runner/work/_temp/9e6f0a5a-722b-4539-b959-e6476abb85d6/.gitconfig'
+2026-12-03T18:44:24.2497840Z Temporarily overriding HOME='/Users/runner/work/_temp/9e6f0a5a-722b-4539-b959-e6476abb85d6' before making global git config changes
+2026-12-03T18:44:24.2536650Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-03T18:44:24.2538770Z [command]/usr/local/bin/git config --global --add safe.directory /Users/runner/work/rheon/rheon
+2026-12-03T18:44:24.3319930Z Removing SSH command configuration
+2026-12-03T18:44:24.3341020Z [command]/usr/local/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-03T18:44:24.3450990Z [command]/usr/local/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-03T18:44:25.0517490Z Removing HTTP extra header
+2026-12-03T18:44:25.0678460Z [command]/usr/local/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-03T18:44:25.1188470Z [command]/usr/local/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-03T18:44:25.5547180Z Removing includeIf entries pointing to credentials config files
+2026-12-03T18:44:25.5558770Z [command]/usr/local/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-03T18:44:25.5773070Z includeif.gitdir:/Users/runner/work/rheon/rheon/.git.path
+2026-12-03T18:44:25.5776940Z includeif.gitdir:/Users/runner/work/rheon/rheon/.git/worktrees/*.path
+2026-12-03T18:44:25.5781330Z includeif.gitdir:/github/workspace/.git.path
+2026-12-03T18:44:25.5783770Z includeif.gitdir:/github/workspace/.git/worktrees/*.path
+2026-12-03T18:44:25.5795340Z [command]/usr/local/bin/git config --local --get-all includeif.gitdir:/Users/runner/work/rheon/rheon/.git.path
+2026-12-03T18:44:25.6014530Z /Users/runner/work/_temp/git-credentials-82185ae6-0e55-49a5-b73d-c16cc94bf430.config
+2026-12-03T18:44:25.6042700Z [command]/usr/local/bin/git config --local --unset includeif.gitdir:/Users/runner/work/rheon/rheon/.git.path \/Users\/runner\/work\/_temp\/git\-credentials\-82185ae6\-0e55\-49a5\-b73d\-c16cc94bf430\.config
+2026-12-03T18:44:25.6349110Z [command]/usr/local/bin/git config --local --get-all includeif.gitdir:/Users/runner/work/rheon/rheon/.git/worktrees/*.path
+2026-12-03T18:44:25.6617140Z /Users/runner/work/_temp/git-credentials-82185ae6-0e55-49a5-b73d-c16cc94bf430.config
+2026-12-03T18:44:25.6630650Z [command]/usr/local/bin/git config --local --unset includeif.gitdir:/Users/runner/work/rheon/rheon/.git/worktrees/*.path \/Users\/runner\/work\/_temp\/git\-credentials\-82185ae6\-0e55\-49a5\-b73d\-c16cc94bf430\.config
+2026-12-03T18:44:25.6849750Z [command]/usr/local/bin/git config --local --get-all includeif.gitdir:/github/workspace/.git.path
+2026-12-03T18:44:25.7049080Z /github/runner_temp/git-credentials-82185ae6-0e55-49a5-b73d-c16cc94bf430.config
+2026-12-03T18:44:25.7082300Z [command]/usr/local/bin/git config --local --unset includeif.gitdir:/github/workspace/.git.path \/github\/runner_temp\/git\-credentials\-82185ae6\-0e55\-49a5\-b73d\-c16cc94bf430\.config
+2026-12-03T18:44:25.7340100Z [command]/usr/local/bin/git config --local --get-all includeif.gitdir:/github/workspace/.git/worktrees/*.path
+2026-12-03T18:44:25.7552770Z /github/runner_temp/git-credentials-82185ae6-0e55-49a5-b73d-c16cc94bf430.config
+2026-12-03T18:44:25.7574440Z [command]/usr/local/bin/git config --local --unset includeif.gitdir:/github/workspace/.git/worktrees/*.path \/github\/runner_temp\/git\-credentials\-82185ae6\-0e55\-49a5\-b73d\-c16cc94bf430\.config
+2026-12-03T18:44:25.7805420Z [command]/usr/local/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-03T18:44:26.1157630Z Removing credentials config '/Users/runner/work/_temp/git-credentials-82185ae6-0e55-49a5-b73d-c16cc94bf430.config'
+2026-12-03T18:44:26.1654320Z Cleaning up orphan processes
+2026-12-03T18:44:26.8361710Z Terminate orphan process: pid (84850) (rustc)
+2026-12-03T18:44:26.8996640Z Terminate orphan process: pid (83112) (cargo)

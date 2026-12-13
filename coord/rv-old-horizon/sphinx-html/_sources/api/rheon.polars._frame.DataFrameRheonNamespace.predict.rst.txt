@@ -1,0 +1,4 @@
+DataFrame.rheon.predict
+=======================
+
+.. automethod:: rheon.polars._frame.DataFrameRheonNamespace.predict

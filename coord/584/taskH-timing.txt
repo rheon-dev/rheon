@@ -1,0 +1,18 @@
+== run 1 base 14:16  up 32 days, 14:57, 3 users, load averages: 5.04 4.15 4.43
+bank.embargo n=125: 377.9 ns/row
+bank.embargo n=1000: 381.5 ns/row
+embargo 5000 + max_state_bytes 8 MiB: 353.5 ns/row
+== run 1 new 14:16  up 32 days, 14:57, 3 users, load averages: 4.79 4.11 4.42
+bank.embargo n=125: 384.4 ns/row
+bank.embargo n=1000: 382.7 ns/row
+embargo 5000 + max_state_bytes 8 MiB: 358.7 ns/row
+  + max_held_rows 6000: 736.6 ns/row
+== run 2 base 14:16  up 32 days, 14:57, 3 users, load averages: 4.79 4.11 4.42
+bank.embargo n=125: 384.8 ns/row
+bank.embargo n=1000: 388.2 ns/row
+embargo 5000 + max_state_bytes 8 MiB: 358.4 ns/row
+== run 2 new 14:16  up 32 days, 14:57, 3 users, load averages: 4.79 4.11 4.42
+bank.embargo n=125: 384.3 ns/row
+bank.embargo n=1000: 385.0 ns/row
+embargo 5000 + max_state_bytes 8 MiB: 359.1 ns/row
+  + max_held_rows 6000: 741.8 ns/row

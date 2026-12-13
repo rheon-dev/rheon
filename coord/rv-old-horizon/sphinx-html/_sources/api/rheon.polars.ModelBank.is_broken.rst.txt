@@ -1,0 +1,4 @@
+rheon.polars.ModelBank.is_broken
+================================
+
+.. autoproperty:: rheon.polars.ModelBank.is_broken

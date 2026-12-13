@@ -1,0 +1,7 @@
+fmt exit 0
+All checks passed!
+ruff exit 0
+572 files already formatted
+ruff-format exit 0
+Success: no issues found in 66 source files
+mypy exit 0

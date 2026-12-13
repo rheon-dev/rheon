@@ -1,0 +1,93 @@
+REVIEW-M10.md:173:`crates/rheon-core/src/gramfit/qp.rs:55-66` (the start is the projection of zero); `qp_tests.rs:228-249` (pins the
+REVIEW-M10.md:271:`tests/test_robust_se_types.py:286-327`; `oracles.toml:7728-7750`.
+REVIEW-M10.md:276:Rust recursion in numpy, so it holds the code to itself.
+REVIEW-M10.md:379:- `lincon`: `x_c`, `H_c⁻¹ = L⁻ᵀ(I − WWᵀ)L⁻¹`, `project_solution` and `oblique_proj_diag` (`CᵀM⁻¹CH⁻¹`'s diagonal)
+REVIEW-M11.md:4:and `ewm_moments/layout.rs` (both new, every line); every changed line of `ewcov.rs`, `ewcov/diag.rs`, `ewclass.rs`,
+REVIEW-M11.md:44:`ewcov/diag.rs:436`, `:469`; `ewclass.rs:1022` (`class_ridge`), `:3802` (the test).
+REVIEW-M11.md:76:in `set_window_of` for `EwCov` and `EwCovDiag`. Extend `a_window_reads_the_ridge_its_own_rows_give` to
+REVIEW-M11.md:310:- (f) `ewcov.rs:595` and `ewcov/diag.rs:95` (`at_moments`) leave `q_sum = Some(0)` beside a positive weight, the
+REVIEW-M11.md:343:- `ewcov/diag.rs`: `EwCovDiag` keeps `q_sum` as a plain double where `EwCov` took `KishSum` (REG-12), so
+REVIEW-M11.md:344:  `ew_class("diag")` and a diagonal `gmm` lose Kish's size at weights near `1e-160` where `full` keeps it. X3.
+REVIEW-M11.md:350:  `EwDiag`'s expression, `r_k' = a^k r_k + b^k`, the first row (`a = 0`), a weight left at 0 (rule 9, no division).
+REVIEW-M12.md:363:  target (48 of 50 seeds at 10,000 rows, `s = 168` extended) are not tested. The grid is not in `oracles.toml`.
+REVIEW-M14.md:91:finish. The benchmark and the CHANGELOG's timings cover `window_rows` only (`budgets.toml:354`), where `skip` is
+REVIEW-M14.md:262:`diag.n_eff()`. Failure: a schema-71 state at a half-life of 20 loads with `weight_sum` 29.4 and its level
+REVIEW-M14.md:293:  unkillable mutants. Remove them.
+REVIEW-M14.md:316:  hand (the only tests `cargo mutants` sees).
+REVIEW-M15.md:290:which `cargo mutants` does not see. The fixtures do not reach them either: core `corrchange_holm` runs
+REVIEW-M15.md:306:`SEQUENTIAL_SIZE` pins the over-rejection as the target ("at most the review's" 0.077, 0.121).
+REVIEW-M17.md:132:nothing in the tests pins them. Smaller, same lens: `Digest::has_shape` (`audit.rs:1015-1024`) bounds no length of
+REVIEW-M17.md:168:`hll_tests.rs:385-390` pins the first half.
+REVIEW-M17.md:239:and drops its lags". A step equal to the cap is capped to itself and breaks nothing. Failure: daily rows on a `Date`
+REVIEW-M17.md:257:   against datasketch; pin a few of its values in Rust for the mutants.
+REVIEW-M16.md:49:`"diag"`, so the default cap admits 5,461 runs at one feature. The default `max_run` admits 10,000. On a stream
+REVIEW-M16.md:99:1/κ₀))`, and `obs_var` is exactly `"diag"` with its variance known in place of learned. `mean_precision_prior`
+REVIEW-M18.md:76:### M18-3 PRINCIPLE: the long-run variance's switch reads 39 to 26,000 on calibrated streams; a ratio form is better (re-derives the 2026-11-23 fallback, DIAG-1)
+REVIEW-M18.md:117:its row) better than the fallback does, and removes the cap near `sqrt(n / L)` the review saw in DIAG-1
+REVIEW-M18.md:271:  Python tests cover behaviour through a bank, which CI's mutants pass does not run.
+REVIEW-M18.md:279:### M18-11 TEST: the one check of the asymptotic KS branch cannot fail, and neither side of the 250,000 switch is held to an oracle
+REVIEW-M19.md:211:`at_moments`' Kish sum to unknown (`ewcov.rs:595`, `ewcov/diag.rs:95`; M11-11(f)): `gmm` reads no Kish size from an
+REVIEW-M19.md:258:  and `tied` under a decay (the longhand test runs `full` and `diag`; `tied`'s read is the one with a cancellation
+REVIEW-M19.md:268:- `gmm` has `full`, `spherical`, `tied` and the buffer; no fixture holds `Comps::Diag`.
+REVIEW-M19.md:331:- `krls` window: `K + r·diag(1/w)` is scikit-learn's weighted system, the intercept's saddle solution (`1ᵀα = 0`),
+REVIEW-M20.md:246:- A closed form, in Rust where `cargo mutants` sees it: points `(0, 0)`, `(1, 0)`, then `(0, 3)`. The first cut
+REVIEW-M20.md:250:  three dimensions pins the proportional draw.
+REVIEW-M20.md:277:- in Rust, for `cargo mutants`: `best - second` just above and just below `eps`; `eps` on each side of `tau`;
+REVIEW-M2.md:49:### M2-2 PRINCIPLE: under `full`, seeded states forget toward `diag(ψ)`; the principled target is the pooled within-state covariance
+REVIEW-M2.md:51:`python/rheon/_spec_regimes.py:302-323`, MODELS.md "Under full and diag".
+REVIEW-M2.md:54:`(W·M + P₀·diag(ψ))/(W + P₀)`. `P₀ = d` is a fixed share of every state's matrix in steady state,
+REVIEW-M2.md:63:| stream | `h` | 2.0.0-like ridge | `diag(ψ)` as coded | pooled matrix |
+REVIEW-M2.md:72:`diag` 0.19, 0.88, 0.50, 0.13, 0.40, 0.00 over six cells; pooled 0.99, 0.98, 0.96, 0.88, 0.90, 0.86.
+REVIEW-M2.md:75:`covariance_prior` under `full` (the data's covariance, a full matrix), and is affine-equivariant where `diag(ψ)` is
+REVIEW-M2.md:78:Fix: under `full`, target `diag(√ψ)·R·diag(√ψ)` with `R` the pooled within-state correlation (tracked slowly like
+REVIEW-M2.md:166:`"full"` and `"diag"`; `spherical` takes the prior too (`hmm.rs:906-910`) and the core's refusal names all three.
+REVIEW-M2.md:169:`covariance_type` other than full, tied or diag". `means_weight` and `covariance_prior` state no math: with given
+REVIEW-M2.md:171:diag and spherical and `d` under full and tied, and a scalar `covariance_prior` is the diagonal only (hmmlearn
+REVIEW-M2.md:175:`hmm/options.rs:8-11, 634-641` against `hmm/review_tests.rs:369-399` (`should_panic`: `tied` with a `warm_span`
+REVIEW-M2.md:179:(`hmm_warm_span` is `diag`, which holds a prior; the bank fixtures were not checked). Otherwise correct the two comments.
+REVIEW-M2.md:209:- Factor form algebra: `α = λ(W+P₀)/(λW+P₀)`; the learned step `σ' = σ(W+P₀)/(W'+P₀)`, `L'L'ᵀ = LLᵀ + (Ww/W')/((W'+P₀)σ')δδᵀ`; `shift_prior`'s `diag(q)/((W+P₀)σ)`; restarts at the prior and at the ridge; `lift_sigma` by exponent; `matrix()`'s column packing.
+REVIEW-M2.md:221:- `prior_rows = d` under `diag`: probed in the port on volatility regimes at `P₀ = d` against 1; no consistent difference, so no finding.
+REVIEW-M21.md:113:`crates/rheon-core/src/tdigest.rs:303-308` (`settled`), `:316-338`; `budgets.toml:332-334` (126.0M instructions against
+REVIEW-M21.md:209:serde's unknown-field refusal. `budgets.toml:341` ("the default alpha") and the design record keep the old word too.
+REVIEW-M22.md:26:by `should_panic` tests. The contract test, which is this part's main instrument, never hands a model a stamp, so
+REVIEW-M22.md:72:### M22-2 BUG (carried): three defects confirmed on 2026-11-23 are still in the build, pinned by `should_panic`
+REVIEW-M22.md:74:`crates/rheon-core/src/stats.rs:906-936` with `stats/band_tests.rs:647-662` (DIAG-9);
+REVIEW-M22.md:75:`specification.rs:1890-1915` (DIAG-7) and `:1862-1883` (DIAG-3 (1));
+REVIEW-M22.md:77:*Replica* for DIAG-9 (`ew_autocorr_bias.py`, `.out`); the other two by the tests' own statements.
+REVIEW-M22.md:80:the right answer under `#[should_panic]`, so the suite passes while the output is wrong.
+REVIEW-M22.md:81:- DIAG-9, `EwAutoCorr`: the cross moment is updated by Welford's step with one mean for both legs. That step is
+REVIEW-M22.md:86:- DIAG-7, Ljung-Box from raw sums: at a residual bias of 1e8 on unit noise the denominator reads below 0 and the
+REVIEW-M22.md:88:- DIAG-3 (1), RESET about a first prediction far from where the predictions settle: `None` at 1e4 and 1e5 from it,
+REVIEW-M22.md:101:Fix: land the three, delete the three `should_panic` attributes with them; the release road puts every bug before
+REVIEW-M22.md:230:pinned, `should_panic`); `docs/records/REVIEW-2026-11-23-OUTCOMES.md:232-244` (left for the user, recommendation
+REVIEW-M22.md:263:span and `ewm_moments`' window needed `contract_named`); delete the two `should_panic` tests, which pin a form the
+REVIEW-M4.md:8:`tests/test_second_opinion_dcc.py`; the MODELS / OUTPUTS rows, the CHANGELOG entries, `budgets.toml` and the bench cases.
+REVIEW-M3.md:101:First principles. A gate should be the condition the handoff needs, at one level. What the rows report is the variance;
+REVIEW-M3.md:176:  expectation from the fit's own `se_ok`, so it cannot fail on a wrong cut.
+REVIEW-M3.md:230:`oracles.toml` (`start_{hi,lo}_gjr_t_*_short_in_set`, raised 2026-11-28 and 2026-11-30).
+REVIEW-M5.md:312:The bench has three `dist_fit` cells and all three are the normal family; `budgets.toml` has only the memory fields.
+REVIEW-M6.md:10:docs' equations and of `Warmup::read` / `scaler_decay` / `EwDiag::including_at`, run with `uv run python -I`.
+REVIEW-M6.md:153:`budgets.toml:2931-2935`; `sgd.rs:3808`, `:3826-3836`, `:4149-4151`, `:3979-3990`; `warmup.rs:154-190`;
+REVIEW-M6.md:171:   one compare a row in `EwDiag::update`. COV-4's guard in `sqsum::add`, `held >= MIN_POSITIVE || q == 0`, protects a
+REVIEW-M6.md:172:   decayed sum; `Level` and `Warmup` pass `lam = 1`, where it cannot fail on a normal sum. An undecayed entry point
+REVIEW-M6.md:175:   mean pair and centred sum to read the row, and `EwDiag::update` forms them again to learn it. By `ewdiag.rs`'s own
+REVIEW-M7.md:72:  stale 0.51, for good (recommended on 1 of the next 4,300 rows). `R` never reaches 0 (a subnormal times `√λ > 0.5` rounds back to itself; it sits at 1.8e-322),
+REVIEW-M8.md:8:the three `should_panic` tests and the oracle designs line by line), not every arithmetic line of every helper. No build
+REVIEW-M8.md:251:### M8-9 BUG (low; three kept `should_panic`s): each fix is free now and costs a loader or an exception after the release
+REVIEW-M8.md:330:Fixed row counts in the part: `ADAPTIVE_MIN_INIT = 16` in both models (decisive where the rule passes vacuously,
+REVIEW-P1a.md:154:fixtures, and the Python suite, which `cargo mutants` does not see.
+REVIEW-M9.md:1:# REVIEW M9: ewridge, solve, gramfit, exact, ewdiag, sqsum
+REVIEW-M9.md:4:solve/small_tests.rs, gramfit/*, exact.rs, ewdiag.rs, sqsum.rs}` against v2.0.0, with the Python builder
+REVIEW-M9.md:13:exact sum, `sqsum`'s arithmetic, `ewdiag`'s forgotten-history step and `gramfit`'s merge and LARS repairs all check
+REVIEW-M9.md:114:`τ·diag(var_i)` on the slopes and `τ` on the level at the child's mean, which is exactly what
+REVIEW-M9.md:242:`inv_diag`, `intercept_weight`) must be made twice with no test holding the copies equal. Fix: one
+REVIEW-M9.md:258:through `from_parts`, as `EwDiag` does it, with the load test the doc already implies. `add` itself should
+REVIEW-M9.md:295:with a target present on a part of the rows; a window. In Rust, which is all `cargo mutants` sees, the two tests
+REVIEW-M9.md:362:- `ewdiag`: the forgotten-history branch precedes the lanes, so the lanes' `comp::add` is right; `including_at`
+REVIEW-P2.md:265:tests are seen by `cargo mutants`, and in Rust: no round trip (`to_json` then `from_json`, equal node and equal text)
+REVIEW-P4b.md:299:number (`check_threshold` has no test in the crate `cargo mutants` sees); "one row of a million thresholds"
+REVIEW-P3.md:362:`clock_fields_are_exactly_the_fields_that_take_a_duration` are) so `cargo mutants` sees them.
+REVIEW-P3.md:376:formula. No value against an oracle (the statsmodels checks are Python's, which `cargo mutants` does
+REVIEW-P7.md:455:two literals: `tests/api_surface.txt` pins the signature (`compression = 100.0`) and, in another section,
+REVIEW-P6.md:290:  (`tests/test_kwargs_typing.py` pins the spec builders' `**common` alone). Run mypy over the docstring examples
+REVIEW-X2.md:159:  count, and the condition is the matrix's own: the factorization's pivots, which both models test. The gate should

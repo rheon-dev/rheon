@@ -1,0 +1,4 @@
+rheon.spec.ftrl
+===============
+
+.. autofunction:: rheon.spec.ftrl

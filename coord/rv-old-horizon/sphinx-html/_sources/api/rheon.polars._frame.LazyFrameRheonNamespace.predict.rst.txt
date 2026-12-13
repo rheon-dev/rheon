@@ -1,0 +1,4 @@
+LazyFrame.rheon.predict
+=======================
+
+.. automethod:: rheon.polars._frame.LazyFrameRheonNamespace.predict

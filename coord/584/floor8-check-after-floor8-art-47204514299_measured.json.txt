@@ -1,0 +1,15 @@
+### Oracle ledger
+
+2392 ok, 4 over
+
+**Past the ledger:**
+
+- convergence.ewridge.prior_inf_at_500: the test's floor is 1.1e-08, above the ledger's 6.5e-09: a wider floor is a raise, with a [[raised]] entry for convergence.ewridge.prior_inf_at_500.floor
+- convergence_conditioning.nist_ewridge_rls_gram.wampler2_gram_unstandardized: the test's floor is 1.2e-09, above the ledger's 4.7e-10: a wider floor is a raise, with a [[raised]] entry for convergence_conditioning.nist_ewridge_rls_gram.wampler2_gram_unstandardized.floor
+- convergence_conditioning.nist_ewridge_rls_gram.wampler3_gram_standardized: the test's floor is 8.5e-10, above the ledger's 8.2e-10: a wider floor is a raise, with a [[raised]] entry for convergence_conditioning.nist_ewridge_rls_gram.wampler3_gram_standardized.floor
+- convergence_conditioning.nist_ewridge_rls_gram.wampler5_gram_standardized: the test's floor is 3.9e-10, above the ledger's 2e-10: a wider floor is a raise, with a [[raised]] entry for convergence_conditioning.nist_ewridge_rls_gram.wampler5_gram_standardized.floor
+
+::error::convergence.ewridge.prior_inf_at_500: the test's floor is 1.1e-08, above the ledger's 6.5e-09: a wider floor is a raise, with a [[raised]] entry for convergence.ewridge.prior_inf_at_500.floor
+::error::convergence_conditioning.nist_ewridge_rls_gram.wampler2_gram_unstandardized: the test's floor is 1.2e-09, above the ledger's 4.7e-10: a wider floor is a raise, with a [[raised]] entry for convergence_conditioning.nist_ewridge_rls_gram.wampler2_gram_unstandardized.floor
+::error::convergence_conditioning.nist_ewridge_rls_gram.wampler3_gram_standardized: the test's floor is 8.5e-10, above the ledger's 8.2e-10: a wider floor is a raise, with a [[raised]] entry for convergence_conditioning.nist_ewridge_rls_gram.wampler3_gram_standardized.floor
+::error::convergence_conditioning.nist_ewridge_rls_gram.wampler5_gram_standardized: the test's floor is 3.9e-10, above the ledger's 2e-10: a wider floor is a raise, with a [[raised]] entry for convergence_conditioning.nist_ewridge_rls_gram.wampler5_gram_standardized.floor

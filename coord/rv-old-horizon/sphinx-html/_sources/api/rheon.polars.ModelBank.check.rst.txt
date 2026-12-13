@@ -1,0 +1,4 @@
+rheon.polars.ModelBank.check
+============================
+
+.. automethod:: rheon.polars.ModelBank.check

@@ -1,0 +1,12 @@
+holt hl=50.0                             steps a95b901cb10e87df state 67f248df405d8ff3 (674 bytes) {"None": 20000}
+holt hl="inf"                            steps ef7bae6ec2d21640 state 3858700024d8af0c (674 bytes) {"None": 20000}
+holt level_half_life                     steps caa72a9854fc47bd state cc1b1f9b0da4cb76 (601 bytes) {"None": 20000}
+ddsketch                                 steps 4042d4863c8f96f7 state 4f86f7c5d8c5e708 (24148 bytes) {"LevelBeyondSample": 25, "None": 19975}
+ddsketch collapse                        steps a9a42a3b8d9c2eae state bc44b85878d371d4 (2393 bytes) {"LevelBeyondSample": 127, "LevelCollapsed": 19824, "None": 49}
+ddsketch window collapse                 steps 96d25cd3c57f7f2e state e317875805247178 (36714 bytes) {"LevelBeyondSample": 22, "LevelCollapsed": 19795, "None": 183}
+ddsketch window                          steps cdd7ff3d3f04dd05 state 734f4255d0a7e8ff (10351 bytes) {"LevelBeyondSample": 26, "None": 19974}
+htc default k8                           steps 8fed1302da1f33ef state b80380d77e6cef27 (3764 bytes) {"None": 19999, "WarmRows": 1}
+htc nb k8                                steps ea239646b81e75b9 state c80a2bdc9397ac1d (3767 bytes) {"None": 19999, "WarmRows": 1}
+htc river k8                             steps 316b7241f96f7a07 state ccc9d188126978f4 (7168 bytes) {"None": 19999, "WarmRows": 1}
+htc default k70                          steps 10965651c65274b9 state e0456903230d043d (13780 bytes) {"None": 5999, "WarmRows": 1}
+htc default k64                          steps 106dd3af0f99f3e2 state cb8ff7f8bb111c3f (12646 bytes) {"None": 5999, "WarmRows": 1}

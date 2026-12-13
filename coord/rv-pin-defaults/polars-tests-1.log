@@ -1,0 +1,4 @@
+     Running unittests src/lib.rs (target/debug/deps/rheon_polars-8719174b91048a92)
+test spec::drift_tests::a_spec_without_a_kind_writes_neither_key ... FAILED
+thread 'spec::drift_tests::a_spec_without_a_kind_writes_neither_key' (579449780) panicked at crates/rheon-polars/src/spec/drift_tests.rs:345:5:
+test result: FAILED. 691 passed; 1 failed; 2 ignored; 0 measured; 0 filtered out; finished in 7.61s

@@ -1,0 +1,3 @@
+255 passed in 11.70s
+All checks passed!
+394 files already formatted

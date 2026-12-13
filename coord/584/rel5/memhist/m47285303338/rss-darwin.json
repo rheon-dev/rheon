@@ -1,0 +1,9 @@
+{
+ "rss.bars_5m.darwin": 107.328125,
+ "rss.bocpd_runs.darwin": 19.140625,
+ "rss.ew_cov_wide.darwin": 417.984375,
+ "rss.ewridge_10_targets.darwin": 113.015625,
+ "rss.ewridge_window.darwin": 133.0625,
+ "rss.predict_wide.darwin": 156.609375,
+ "rss.streaming_5m.darwin": 120.703125
+}

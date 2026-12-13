@@ -1,0 +1,4 @@
+rheon.spec.expectile
+====================
+
+.. autofunction:: rheon.spec.expectile

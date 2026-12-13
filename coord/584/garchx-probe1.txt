@@ -1,0 +1,27 @@
+   Compiling rheon-core v2.1.0 (/Users/hgilde/dev/polars-online/.claude/slots/1/crates/rheon-core)
+   Compiling rheon-polars v2.1.0 (/Users/hgilde/dev/polars-online/.claude/slots/1/crates/rheon-polars)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 27.02s
+     Running tests/state_portability.rs (target/debug/deps/state_portability-e4462e1e26bd72b3)
+
+running 1 test
+PROBE yg rows differing platform vs libm: 51 first [17, 19, 39, 57, 58, 59, 61, 71, 88, 100]
+PROBE garch.var_yg: worst rel 7.146887438719935e-14 at row 267 elem 0
+PROBE garch.zscore_yg: worst rel 4.204845801625719e-14 at row 266 elem 0
+PROBE garch.var_h3_yg: worst rel 1.0210557869795364e-13 at row 267 elem 0
+PROBE garch.var_sum_h3_yg: worst rel 1.427113789522506e-13 at row 267 elem 0
+PROBE garch.var_week_yg: worst rel 1.2267954945641572e-13 at row 267 elem 0
+PROBE garch.var_sum_week_yg: worst rel 1.8997191292440203e-13 at row 267 elem 0
+PROBE garch.var_x0: worst rel 0e0 at row 0 elem 0
+PROBE garch.zscore_x0: worst rel 0e0 at row 0 elem 0
+PROBE garch.var_h3_x0: worst rel 0e0 at row 0 elem 0
+PROBE garch.var_sum_h3_x0: worst rel 0e0 at row 0 elem 0
+PROBE garch.var_week_x0: worst rel 0e0 at row 0 elem 0
+PROBE garch.var_sum_week_x0: worst rel 0e0 at row 0 elem 0
+PROBE garch.weight_sum: worst rel 0e0 at row 0 elem 0
+PROBE garch.settled_frac: worst rel 0e0 at row 0 elem 0
+PROBE garch.withheld_reason: worst rel 0e0 at row 0 elem 0
+PROBE garch.coef: worst rel 2.014430364367394e-11 at row 299 elem 4
+test probe_generator_math ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 1.47s
+

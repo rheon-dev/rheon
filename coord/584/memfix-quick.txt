@@ -1,0 +1,50 @@
+quick: 5 changed paths
+quick: 32 test files: tests/test_bandit.py tests/test_budgets.py tests/test_budgets_memory.py tests/test_changelog_shape.py tests/test_ci_cost_policy.py tests/test_closed_groups.py tests/test_compat_package.py tests/test_cpu_check.py tests/test_cpu_paths.py tests/test_data_and_reference.py tests/test_dev_loop.py tests/test_features_2a_grids.py tests/test_half_space_trees.py tests/test_hoeffding_tree_classifier.py tests/test_hoeffding_tree_regressor.py tests/test_isotonic.py tests/test_model_registry.py tests/test_old_names.py tests/test_oracle_ledger.py tests/test_portability.py tests/test_pypi_readme.py tests/test_release_compare.py tests/test_release_packaging.py tests/test_release_workflow.py tests/test_released_state.py tests/test_repo_hygiene.py tests/test_script_output_encoding.py tests/test_second_opinion_ets.py tests/test_second_opinion_garch.py tests/test_second_opinion_glm.py tests/test_tiers.py tests/test_vm_checks.py
+quick: $ uv run pytest -q -n 8 --dist worksteal -m not soak and not oracle_grid tests/test_bandit.py tests/test_budgets.py tests/test_budgets_memory.py tests/test_changelog_shape.py tests/test_ci_cost_policy.py tests/test_closed_groups.py tests/test_compat_package.py tests/test_cpu_check.py tests/test_cpu_paths.py tests/test_data_and_reference.py tests/test_dev_loop.py tests/test_features_2a_grids.py tests/test_half_space_trees.py tests/test_hoeffding_tree_classifier.py tests/test_hoeffding_tree_regressor.py tests/test_isotonic.py tests/test_model_registry.py tests/test_old_names.py tests/test_oracle_ledger.py tests/test_portability.py tests/test_pypi_readme.py tests/test_release_compare.py tests/test_release_packaging.py tests/test_release_workflow.py tests/test_released_state.py tests/test_repo_hygiene.py tests/test_script_output_encoding.py tests/test_second_opinion_ets.py tests/test_second_opinion_garch.py tests/test_second_opinion_glm.py tests/test_tiers.py tests/test_vm_checks.py
+bringing up nodes...
+bringing up nodes...
+
+........................................................................ [  5%]
+........................................................................ [ 11%]
+........................................................................ [ 16%]
+........................................................................ [ 22%]
+........................................................................ [ 28%]
+........................................................................ [ 33%]
+........................................................................ [ 39%]
+........................................................................ [ 45%]
+.....................................................ss................. [ 50%]
+...........................................................ssss......... [ 56%]
+........................................................................ [ 62%]
+........................................................................ [ 67%]
+........................................................................ [ 73%]
+........................................................................ [ 78%]
+........................................................................ [ 84%]
+........................................................................ [ 90%]
+........................................................................ [ 95%]
+....................................................                     [100%]
+=============================== warnings summary ===============================
+tests/test_hoeffding_tree_regressor.py::test_zero_weight_invariance_and_cap_save_resume
+  /Users/hgilde/dev/polars-online/.claude/slots/1/tests/test_hoeffding_tree_regressor.py:564: ReadinessWarning: spec "m": hoeffding_tree_regressor's max_state_bytes=6000 holds the observers of 2 leaves at once (4 features at max_slots=16, 1 target(s)), so leaves stop splitting early. Raise max_state_bytes to at least 10272, or lower max_slots to 9.
+    spec = rp.spec.hoeffding_tree_regressor(
+
+tests/test_hoeffding_tree_regressor.py::test_regressor_refusals
+  /Users/hgilde/dev/polars-online/.claude/slots/1/tests/test_hoeffding_tree_regressor.py:638: ReadinessWarning: spec "m": hoeffding_tree_regressor's max_state_bytes=2639 holds the observers of 1 leaves at once (2 features at max_slots=32, 1 target(s)), so leaves stop splitting early. Raise max_state_bytes to at least 10256, or lower max_slots to 8.
+    rp.spec.hoeffding_tree_regressor("m", **base, max_state_bytes=one_leaf_1t)
+
+tests/test_second_opinion_garch.py::test_the_default_start_on_btc_one_minute_returns
+tests/test_second_opinion_garch.py::test_the_default_start_on_btc_one_minute_returns
+  /Users/hgilde/dev/polars-online/.claude/slots/1/tests/test_second_opinion_garch.py:660: ConvergenceWarning: The optimizer returned code 4. The message is:
+  Inequality constraints incompatible
+  See scipy.optimize.fmin_slsqp for code meaning.
+  
+    np.asarray(am.fit(disp="off", starting_values=sv, options={"maxiter": 1000}).params)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+SKIPPED [2] tests/test_portability.py:745: the \\?\ prefix is a Windows spelling
+SKIPPED [1] tests/test_cpu_check.py:630: cpuid exists on x86-64 CPUs only
+SKIPPED [1] tests/test_cpu_check.py:640: /proc/cpuinfo is the oracle, and Linux's
+SKIPPED [1] tests/test_cpu_check.py:656: cpuid exists on x86-64 CPUs only
+SKIPPED [1] tests/test_cpu_check.py:662: cpuid exists on x86-64 CPUs only
+1270 passed, 6 skipped, 4 warnings in 109.87s (0:01:49)
+quick: PASS (the mapped tests only; the essentials gate runs on the merged wave)

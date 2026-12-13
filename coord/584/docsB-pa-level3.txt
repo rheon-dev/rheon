@@ -1,0 +1,16 @@
+shape: (3,)
+Series: '' [f64]
+[
+	51.603754
+	3.993959
+	3.120264
+] shape: (3,)
+Series: '' [f64]
+[
+	401.097391
+	22.764271
+	8.170997
+]
+first elt row50 51.60 row400 401.10; last elt row50 3.12 row400 8.17
+first crossings [677] first |d|<1 [676]
+last crossings [2003] first |d|<1 [2000]

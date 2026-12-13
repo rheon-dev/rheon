@@ -1,0 +1,65 @@
+floor_ucb95 Gamma cv 0.5: served 113165 of 120000
+floor_ucb95 Gamma cv 0.5: nu ( 2,    5]: served   2041 of   3000, mse 0.1311, reading 0.3762, mse/reading 0.348, at the true phi 0.911
+floor_ucb95 Gamma cv 0.5: nu ( 5,   10]: served   4636 of   5000, mse 0.1036, reading 0.2326, mse/reading 0.445, at the true phi 1.121
+floor_ucb95 Gamma cv 0.5: nu (10,   20]: served   9827 of  10000, mse 0.0592, reading 0.1150, mse/reading 0.515, at the true phi 1.130
+floor_ucb95 Gamma cv 0.5: nu (20,   50]: served  29724 of  30000, mse 0.0266, reading 0.0399, mse/reading 0.666, at the true phi 1.160
+floor_ucb95 Gamma cv 0.5: nu (50,  inf]: served  66487 of  66991, mse 0.0099, reading 0.0142, mse/reading 0.698, at the true phi 1.039
+floor_ucb95 Gamma cv 0.5: nu ( 2,    5]: estimate/phi over every row: mean 3184.85, 10% 0.18, median 0.65, 90% 1.76, share under half 0.379
+floor_ucb95 Gamma cv 0.5: nu ( 5,   10]: estimate/phi over every row: mean 1575.59, 10% 0.35, median 0.82, 90% 1.67, share under half 0.199
+floor_ucb95 Gamma cv 0.5: nu (10,   20]: estimate/phi over every row: mean 816.58, 10% 0.55, median 0.92, 90% 1.55, share under half 0.065
+floor_ucb95 Gamma cv 0.5: nu (20,   50]: estimate/phi over every row: mean 367.52, 10% 0.69, median 0.97, 90% 1.37, share under half 0.011
+floor_ucb95 Gamma cv 0.5: nu (50,  inf]: estimate/phi over every row: mean 154.82, 10% 0.81, median 1.00, 90% 1.24, share under half 0.001
+floor_ucb95 Gamma cv 0.5: readings in [0.5, 1]: rows 1593, mse/reading 0.280
+floor_ucb95 Gamma cv 0.5: against the gate at the true phi: it serves 117294 (this gate withholds 4158 of them); it withholds 1706 (this gate serves 29 of them, their mse 0.991); mse of all this gate serves 0.0255
+floor_ucb95 Gamma cv 1: served 109684 of 120000
+floor_ucb95 Gamma cv 1: nu ( 2,    5]: served    936 of   3000, mse 0.3636, reading 0.5321, mse/reading 0.683, at the true phi 0.865
+floor_ucb95 Gamma cv 1: nu ( 5,   10]: served   3263 of   5000, mse 0.2320, reading 0.4593, mse/reading 0.505, at the true phi 0.909
+floor_ucb95 Gamma cv 1: nu (10,   20]: served   9121 of  10000, mse 0.1929, reading 0.3222, mse/reading 0.599, at the true phi 1.068
+floor_ucb95 Gamma cv 1: nu (20,   50]: served  29492 of  30000, mse 0.1035, reading 0.1529, mse/reading 0.677, at the true phi 1.145
+floor_ucb95 Gamma cv 1: nu (50,  inf]: served  66640 of  66987, mse 0.0412, reading 0.0582, mse/reading 0.708, at the true phi 1.080
+floor_ucb95 Gamma cv 1: nu ( 2,    5]: estimate/phi over every row: mean 395.41, 10% 0.15, median 0.56, 90% 1.56, share under half 0.453
+floor_ucb95 Gamma cv 1: nu ( 5,   10]: estimate/phi over every row: mean 196.05, 10% 0.33, median 0.76, 90% 1.54, share under half 0.245
+floor_ucb95 Gamma cv 1: nu (10,   20]: estimate/phi over every row: mean 102.04, 10% 0.51, median 0.87, 90% 1.47, share under half 0.090
+floor_ucb95 Gamma cv 1: nu (20,   50]: estimate/phi over every row: mean 46.41, 10% 0.69, median 0.95, 90% 1.31, share under half 0.011
+floor_ucb95 Gamma cv 1: nu (50,  inf]: estimate/phi over every row: mean 20.06, 10% 0.82, median 0.99, 90% 1.20, share under half 0.000
+floor_ucb95 Gamma cv 1: readings in [0.5, 1]: rows 4779, mse/reading 0.479
+floor_ucb95 Gamma cv 1: against the gate at the true phi: it serves 114556 (this gate withholds 5022 of them); it withholds 4444 (this gate serves 150 of them, their mse 0.883); mse of all this gate serves 0.0800
+floor_ucb95 Gamma cv 2: served 96253 of 120000
+floor_ucb95 Gamma cv 2: nu ( 2,    5]: served    161 of   3000, mse 0.9922, reading 0.6371, mse/reading 1.557, at the true phi 0.688
+floor_ucb95 Gamma cv 2: nu ( 5,   10]: served    729 of   5000, mse 0.8172, reading 0.6743, mse/reading 1.212, at the true phi 1.229
+floor_ucb95 Gamma cv 2: nu (10,   20]: served   4338 of  10000, mse 0.5500, reading 0.6196, mse/reading 0.888, at the true phi 1.318
+floor_ucb95 Gamma cv 2: nu (20,   50]: served  25074 of  30000, mse 0.3726, reading 0.4252, mse/reading 0.876, at the true phi 1.348
+floor_ucb95 Gamma cv 2: nu (50,  inf]: served  65844 of  66983, mse 0.1851, reading 0.2134, mse/reading 0.868, at the true phi 1.250
+floor_ucb95 Gamma cv 2: nu ( 2,    5]: estimate/phi over every row: mean 121.12, 10% 0.14, median 0.49, 90% 1.42, share under half 0.506
+floor_ucb95 Gamma cv 2: nu ( 5,   10]: estimate/phi over every row: mean 60.47, 10% 0.32, median 0.72, 90% 1.56, share under half 0.265
+floor_ucb95 Gamma cv 2: nu (10,   20]: estimate/phi over every row: mean 31.87, 10% 0.53, median 0.88, 90% 1.62, share under half 0.078
+floor_ucb95 Gamma cv 2: nu (20,   50]: estimate/phi over every row: mean 14.92, 10% 0.73, median 0.98, 90% 1.45, share under half 0.004
+floor_ucb95 Gamma cv 2: nu (50,  inf]: estimate/phi over every row: mean 6.86, 10% 0.83, median 1.01, 90% 1.26, share under half 0.000
+floor_ucb95 Gamma cv 2: readings in [0.5, 1]: rows 16155, mse/reading 0.840
+floor_ucb95 Gamma cv 2: against the gate at the true phi: it serves 105516 (this gate withholds 9593 of them); it withholds 13484 (this gate serves 330 of them, their mse 1.216); mse of all this gate serves 0.2578
+floor_ucb95 Tweedie cv 1: served 109209 of 120000
+floor_ucb95 Tweedie cv 1: nu ( 2,    5]: served    914 of   3000, mse 0.2790, reading 0.5013, mse/reading 0.557, at the true phi 0.762
+floor_ucb95 Tweedie cv 1: nu ( 5,   10]: served   3117 of   5000, mse 0.2088, reading 0.4493, mse/reading 0.465, at the true phi 0.943
+floor_ucb95 Tweedie cv 1: nu (10,   20]: served   8906 of  10000, mse 0.1638, reading 0.3287, mse/reading 0.498, at the true phi 1.053
+floor_ucb95 Tweedie cv 1: nu (20,   50]: served  29535 of  30000, mse 0.0834, reading 0.1545, mse/reading 0.540, at the true phi 1.057
+floor_ucb95 Tweedie cv 1: nu (50,  inf]: served  66481 of  66994, mse 0.0333, reading 0.0547, mse/reading 0.609, at the true phi 1.016
+floor_ucb95 Tweedie cv 1: nu ( 2,    5]: estimate/phi over every row: mean 6099.97, 10% 0.15, median 0.65, 90% 2.00, share under half 0.392
+floor_ucb95 Tweedie cv 1: nu ( 5,   10]: estimate/phi over every row: mean 3017.20, 10% 0.38, median 0.87, 90% 1.90, share under half 0.182
+floor_ucb95 Tweedie cv 1: nu (10,   20]: estimate/phi over every row: mean 1563.24, 10% 0.62, median 1.04, 90% 1.70, share under half 0.039
+floor_ucb95 Tweedie cv 1: nu (20,   50]: estimate/phi over every row: mean 703.05, 10% 0.84, median 1.15, 90% 1.55, share under half 0.003
+floor_ucb95 Tweedie cv 1: nu (50,  inf]: estimate/phi over every row: mean 295.62, 10% 0.98, median 1.19, 90% 1.44, share under half 0.000
+floor_ucb95 Tweedie cv 1: readings in [0.5, 1]: rows 4724, mse/reading 0.404
+floor_ucb95 Tweedie cv 1: against the gate at the true phi: it serves 114636 (this gate withholds 5556 of them); it withholds 4364 (this gate serves 129 of them, their mse 0.883); mse of all this gate serves 0.0657
+floor_ucb95 Tweedie cv 2: served 95030 of 120000
+floor_ucb95 Tweedie cv 2: nu ( 2,    5]: served    153 of   3000, mse 0.8967, reading 0.6531, mse/reading 1.373, at the true phi 0.755
+floor_ucb95 Tweedie cv 2: nu ( 5,   10]: served    763 of   5000, mse 0.7238, reading 0.6994, mse/reading 1.035, at the true phi 1.238
+floor_ucb95 Tweedie cv 2: nu (10,   20]: served   3914 of  10000, mse 0.5009, reading 0.5897, mse/reading 0.849, at the true phi 1.203
+floor_ucb95 Tweedie cv 2: nu (20,   50]: served  24363 of  30000, mse 0.3268, reading 0.4069, mse/reading 0.803, at the true phi 1.195
+floor_ucb95 Tweedie cv 2: nu (50,  inf]: served  65732 of  66986, mse 0.1430, reading 0.1915, mse/reading 0.747, at the true phi 1.074
+floor_ucb95 Tweedie cv 2: nu ( 2,    5]: estimate/phi over every row: mean 580.41, 10% 0.16, median 0.42, 90% 1.91, share under half 0.574
+floor_ucb95 Tweedie cv 2: nu ( 5,   10]: estimate/phi over every row: mean 287.64, 10% 0.34, median 0.70, 90% 2.00, share under half 0.291
+floor_ucb95 Tweedie cv 2: nu (10,   20]: estimate/phi over every row: mean 149.50, 10% 0.53, median 0.86, 90% 1.82, share under half 0.073
+floor_ucb95 Tweedie cv 2: nu (20,   50]: estimate/phi over every row: mean 67.74, 10% 0.71, median 0.95, 90% 1.50, share under half 0.004
+floor_ucb95 Tweedie cv 2: nu (50,  inf]: estimate/phi over every row: mean 28.98, 10% 0.82, median 0.97, 90% 1.23, share under half 0.000
+floor_ucb95 Tweedie cv 2: readings in [0.5, 1]: rows 14258, mse/reading 0.763
+floor_ucb95 Tweedie cv 2: against the gate at the true phi: it serves 103836 (this gate withholds 9077 of them); it withholds 15164 (this gate serves 271 of them, their mse 1.952); mse of all this gate serves 0.2121

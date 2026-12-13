@@ -1,0 +1,19 @@
+.                                                                        [100%]
+=============================== warnings summary ===============================
+.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234
+.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234
+tests/test_stream_typing.py::test_the_stream_functions_return_the_frame_they_are_given
+.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234
+  /Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234: PytestConfigWarning: Failed to import filter module 'None': error::rheon.RheonDeprecationWarning
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== warnings summary (final) ===========================
+.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234
+  /Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234: PytestConfigWarning: Failed to import filter module 'None': error::rheon.RheonDeprecationWarning
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+1 passed, 5 warnings in 2.78s
+/Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234: PytestConfigWarning: Failed to import filter module 'None': error::rheon.RheonDeprecationWarning
+  warnings.warn(

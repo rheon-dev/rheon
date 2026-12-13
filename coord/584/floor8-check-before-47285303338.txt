@@ -1,0 +1,15 @@
+### Oracle ledger
+
+2392 ok, 4 over
+
+**Past the ledger:**
+
+- convergence.lasso.large_level_at_8000: its floor 1.9e-09 is 8 times the gap measured, 2.32831e-10: more than 8 times is neither measured nor derived. Tighten it to at most 1.86265e-09 in the test and the ledger, or pass `floor_derived=` naming the rounding bound it is
+- convergence.rls.prior_inf_at_500: its floor 1.1e-08 is 12 times the gap measured, 9.10404e-10: more than 8 times is neither measured nor derived. Tighten it to at most 7.28323e-09 in the test and the ledger, or pass `floor_derived=` naming the rounding bound it is
+- convergence_conditioning.nist_ewridge_rls_gram.wampler5_gram_unstandardized: its floor 3.9e-10 is 13 times the gap measured, 2.96715e-11: more than 8 times is neither measured nor derived. Tighten it to at most 2.37372e-10 in the test and the ledger, or pass `floor_derived=` naming the rounding bound it is
+- second_opinion_gram.lasso_weights.error: its floor 9.9e-11 is 9 times the gap measured, 1.05511e-11: more than 8 times is neither measured nor derived. Tighten it to at most 8.44085e-11 in the test and the ledger, or pass `floor_derived=` naming the rounding bound it is
+
+::error::convergence.lasso.large_level_at_8000: its floor 1.9e-09 is 8 times the gap measured, 2.32831e-10: more than 8 times is neither measured nor derived. Tighten it to at most 1.86265e-09 in the test and the ledger, or pass `floor_derived=` naming the rounding bound it is
+::error::convergence.rls.prior_inf_at_500: its floor 1.1e-08 is 12 times the gap measured, 9.10404e-10: more than 8 times is neither measured nor derived. Tighten it to at most 7.28323e-09 in the test and the ledger, or pass `floor_derived=` naming the rounding bound it is
+::error::convergence_conditioning.nist_ewridge_rls_gram.wampler5_gram_unstandardized: its floor 3.9e-10 is 13 times the gap measured, 2.96715e-11: more than 8 times is neither measured nor derived. Tighten it to at most 2.37372e-10 in the test and the ledger, or pass `floor_derived=` naming the rounding bound it is
+::error::second_opinion_gram.lasso_weights.error: its floor 9.9e-11 is 9 times the gap measured, 1.05511e-11: more than 8 times is neither measured nor derived. Tighten it to at most 8.44085e-11 in the test and the ledger, or pass `floor_derived=` naming the rounding bound it is

@@ -1,0 +1,289 @@
+DIAG n=64 kish=64.0 th=[0.11770505602839731, 0.824691774608837, 0.0] sumth=0.942397 lr=1.7 gain=4.13e-12 ms=0.2143 irs=2.138 bms=0.2143 bfb=1.171 birs=2.138 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=128 kish=128.0 th=[0.08359346820666992, 0.8845916073924294, 0.0] sumth=0.968185 lr=4.3 gain=3.46e-11 ms=0.0907 irs=1.900 bms=0.0907 bfb=0.810 birs=1.900 push=NaN cap=false id=false sound=true se=true ase=false
+DIAG n=256 kish=256.0 th=[0.010752804775259507, 0.8896145207251147, 0.10784002160041373] sumth=1.008207 lr=6.7 gain=7.03e-10 ms=0.0839 irs=1.064 bms=0.0905 bfb=0.656 birs=1.193 push=NaN cap=false id=false sound=true se=true ase=false
+DIAG n=512 kish=512.0 th=[0.017513871788075716, 0.9094526964006632, 0.09304498320929545] sumth=1.020012 lr=28.0 gain=8.96e-13 ms=0.0357 irs=0.734 bms=0.0357 bfb=0.346 birs=0.783 push=NaN cap=false id=true sound=true se=true ase=true
+SEED 0 gap=0.364 online=[0.0299 0.9175 0.0492] batch=[0.0282 0.9194 0.0493]
+DIAG n=64 kish=64.0 th=[0.0, 0.0347827659145495, 1.0092830455780781] sumth=1.044066 lr=3.8 gain=3.30e-7 ms=0.1838 irs=0.416 bms=0.1838 bfb=0.337 birs=0.416 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=128 kish=128.0 th=[0.0, 0.037066870212678474, 0.27523804562108645] sumth=0.312305 lr=1.2 gain=2.39e-11 ms=0.4498 irs=0.557 bms=0.4498 bfb=0.743 birs=0.557 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=256 kish=256.0 th=[0.027110428609409452, 0.9411092437786646, 0.03467075106903881] sumth=1.002890 lr=11.2 gain=4.56e-10 ms=0.0494 irs=3.574 bms=0.0494 bfb=0.499 birs=3.928 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=512 kish=512.0 th=[0.02289858491403579, 0.95815472077345, 0.020584884130665993] sumth=1.001638 lr=26.9 gain=7.97e-11 ms=0.0247 irs=2.385 bms=0.0247 bfb=0.432 birs=2.479 push=NaN cap=false id=true sound=true se=false ase=false
+DIAG n=1024 kish=1024.0 th=[0.04120439928290705, 0.9141780857963306, 0.0019988866893243438] sumth=0.957381 lr=33.2 gain=9.41e-10 ms=0.0369 irs=0.653 bms=0.0387 bfb=0.337 birs=0.735 push=NaN cap=false id=true sound=true se=true ase=true
+SEED 1 gap=0.358 online=[0.0374 0.9169 0.0333] batch=[0.0386 0.9199 0.0308]
+DIAG n=64 kish=64.0 th=[7.632783294297951e-17, 0.0, 0.07598280160428225] sumth=0.075983 lr=0.1 gain=4.43e-13 ms=3.3843 irs=3.577 bms=3.3843 bfb=3.784 birs=3.577 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=128 kish=128.0 th=[0.0, 0.9998999999999998, 1.7347234759768065e-18] sumth=0.999900 lr=0.0 gain=inf ms=inf irs=inf bms=inf bfb=inf birs=inf push=NaN cap=true id=false sound=false se=false ase=false
+DIAG n=256 kish=256.0 th=[0.019742766381527097, 0.9223217961615705, 0.031026725031862896] sumth=0.973091 lr=2.2 gain=9.74e-11 ms=0.1097 irs=2.072 bms=0.1097 bfb=1.103 birs=2.072 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=512 kish=512.0 th=[0.03175192613942191, 0.38976196556073367, 0.09412343689219882] sumth=0.515637 lr=4.7 gain=2.93e-11 ms=0.4105 irs=0.734 bms=0.4313 bfb=0.623 birs=0.782 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=1024 kish=1024.0 th=[0.032504803848558354, 0.6796358852781672, 0.040934107676878106] sumth=0.753075 lr=9.0 gain=1.04e-9 ms=0.2187 irs=0.761 bms=0.2323 bfb=0.604 birs=0.802 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=2048 kish=2048.0 th=[0.02638266917926088, 0.907205599426261, 0.02166777877542632] sumth=0.955256 lr=26.1 gain=4.65e-10 ms=0.0369 irs=0.531 bms=0.0369 bfb=0.317 birs=0.538 push=NaN cap=false id=true sound=true se=true ase=true
+SEED 2 gap=0.747 online=[0.0289 0.9315 0.0365] batch=[0.0306 0.9258 0.0357]
+DIAG n=64 kish=64.0 th=[0.0, 0.8637490028319853, 0.29050179059186154] sumth=1.154251 lr=4.2 gain=1.27e-10 ms=0.1381 irs=643.663 bms=0.2499 bfb=1.173 birs=945.579 push=1.85 cap=true id=false sound=true se=false ase=false
+DIAG n=128 kish=128.0 th=[0.0, 0.8733634688190662, 0.19615703741982535] sumth=1.069521 lr=4.1 gain=4.04e-12 ms=0.1087 irs=2.454 bms=0.1409 bfb=0.707 birs=3.087 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=256 kish=256.0 th=[0.0, 0.6897175784162152, 0.20257809875399968] sumth=0.892296 lr=2.9 gain=9.52e-12 ms=0.2885 irs=1.154 bms=0.2885 bfb=0.785 birs=1.154 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=512 kish=512.0 th=[0.027813640149604923, 0.9367151425583958, 0.031101860335569043] sumth=0.995631 lr=12.9 gain=3.99e-11 ms=0.0347 irs=1.136 bms=0.0361 bfb=0.449 birs=1.202 push=NaN cap=false id=false sound=true se=true ase=true
+DIAG n=1024 kish=1024.0 th=[0.02870087028545396, 0.9349738119718362, 0.043317387063442014] sumth=1.006992 lr=45.9 gain=1.32e-12 ms=0.0206 irs=0.898 bms=0.0206 bfb=0.258 birs=0.934 push=NaN cap=false id=true sound=true se=true ase=true
+SEED 3 gap=0.322 online=[0.0405 0.9277 0.0217] batch=[0.0389 0.9285 0.0213]
+DIAG n=64 kish=64.0 th=[0.0, 0.049615077553571085, 1.5387256632064488] sumth=1.588341 lr=6.0 gain=4.23e-12 ms=0.1155 irs=0.553 bms=0.1155 bfb=0.158 birs=0.553 push=NaN cap=false id=false sound=true se=true ase=false
+DIAG n=128 kish=128.0 th=[0.0, 0.7168944939740591, 0.04509156332771621] sumth=0.761986 lr=0.1 gain=8.16e-9 ms=1.0829 irs=3.980 bms=1.0885 bfb=3.393 birs=4.009 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=256 kish=256.0 th=[0.03640360274162187, 0.8101550549809733, 0.008768932063936944] sumth=0.855328 lr=1.1 gain=2.42e-11 ms=0.2957 irs=1.779 bms=0.2957 bfb=1.251 birs=1.779 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=512 kish=512.0 th=[0.02238526352956521, 0.9124531963711009, 0.0015642986636476668] sumth=0.936403 lr=2.0 gain=1.96e-9 ms=0.1201 irs=1.642 bms=0.1201 bfb=1.042 birs=1.642 push=NaN cap=false id=false sound=true se=true ase=false
+DIAG n=1024 kish=1024.0 th=[0.03603644200141627, 0.9370728135058806, 8.290411227572878e-5] sumth=0.973192 lr=22.2 gain=1.86e-11 ms=0.0268 irs=0.695 bms=0.0268 bfb=0.352 birs=0.695 push=NaN cap=false id=true sound=true se=true ase=true
+SEED 4 gap=0.302 online=[0.033  0.9201 0.0319] batch=[0.0314 0.9197 0.0349]
+DIAG n=64 kish=64.0 th=[0.04230546575273151, 0.8779694684224297, 0.17480288818657083] sumth=1.095078 lr=8.2 gain=6.77e-11 ms=0.0922 irs=431.014 bms=0.1370 bfb=0.978 birs=431.014 push=1.16 cap=true id=false sound=true se=false ase=false
+DIAG n=128 kish=128.0 th=[0.0399170142898454, 0.9406244585037753, 0.03662447680878718] sumth=1.017166 lr=4.3 gain=5.41e-11 ms=0.0550 irs=358.494 bms=0.0573 bfb=0.646 birs=358.494 push=0.02 cap=true id=false sound=true se=false ase=false
+DIAG n=256 kish=256.0 th=[0.04932997850764718, 0.8939089174632242, 0.01409756496667998] sumth=0.957336 lr=6.4 gain=8.15e-12 ms=0.0853 irs=1.321 bms=0.1060 bfb=0.643 birs=1.602 push=NaN cap=false id=false sound=true se=true ase=false
+DIAG n=512 kish=512.0 th=[0.0, 0.9525641991904382, 0.04855610777020242] sumth=1.001120 lr=7.2 gain=6.22e-13 ms=0.0329 irs=1.121 bms=0.0329 bfb=0.639 birs=1.121 push=NaN cap=false id=false sound=true se=true ase=false
+DIAG n=1024 kish=1024.0 th=[0.02589174037161045, 0.890636770720556, 0.06414249844491161] sumth=0.980671 lr=30.7 gain=3.97e-10 ms=0.0378 irs=0.525 bms=0.0378 bfb=0.296 birs=0.525 push=NaN cap=false id=true sound=true se=true ase=true
+SEED 5 gap=0.461 online=[0.0266 0.9404 0.0329] batch=[0.0267 0.9377 0.0359]
+DIAG n=64 kish=64.0 th=[3.4694469519536126e-18, 0.9998999999999998, 0.0] sumth=0.999900 lr=0.0 gain=5.49e1 ms=8942914999892.3027 irs=89429149998734688.000 bms=8942914999892.3027 bfb=20548234958812632.000 birs=89429149998734688.000 push=-0.55 cap=true id=false sound=false se=false ase=false
+DIAG n=128 kish=128.0 th=[0.0, 0.9315033445444161, 0.11953634461923164] sumth=1.051040 lr=4.2 gain=5.23e-12 ms=0.0906 irs=526.287 bms=0.0920 bfb=0.902 birs=526.287 push=1.26 cap=true id=false sound=true se=false ase=false
+DIAG n=256 kish=256.0 th=[0.0, 0.8685433491356624, 0.2203580631111184] sumth=1.088901 lr=12.4 gain=1.12e-12 ms=0.0639 irs=2.908 bms=0.0639 bfb=0.377 birs=2.908 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=512 kish=512.0 th=[0.03878895000768278, 0.9002562054083839, 0.0729459037905749] sumth=1.011991 lr=21.0 gain=3.52e-11 ms=0.0422 irs=1.319 bms=0.0423 bfb=0.349 birs=1.369 push=NaN cap=false id=true sound=true se=true ase=true
+SEED 6 gap=0.520 online=[0.0362 0.9132 0.019 ] batch=[0.0335 0.916  0.0211]
+DIAG n=64 kish=64.0 th=[0.0, 0.0, 0.0] sumth=0.000000 lr=0.0 gain=inf ms=inf irs=inf bms=inf bfb=inf birs=inf push=NaN cap=false id=false sound=false se=false ase=false
+DIAG n=128 kish=128.0 th=[0.04373040451883257, 0.9342100857101272, 0.0] sumth=0.977940 lr=5.0 gain=1.06e-10 ms=0.0824 irs=2.125 bms=0.0983 bfb=1.693 birs=2.185 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=256 kish=256.0 th=[0.02206424406948258, 0.9311165471551898, 0.053699934768017564] sumth=1.006881 lr=10.7 gain=1.88e-10 ms=0.0466 irs=1.418 bms=0.0484 bfb=0.664 birs=1.418 push=NaN cap=false id=false sound=true se=true ase=false
+DIAG n=512 kish=512.0 th=[0.039087611475536445, 0.939991968196682, 0.0] sumth=0.979080 lr=13.8 gain=3.25e-10 ms=0.0291 irs=0.875 bms=0.0294 bfb=0.485 birs=0.875 push=NaN cap=false id=false sound=true se=true ase=true
+DIAG n=1024 kish=1024.0 th=[0.027327093103133023, 0.9471332694358818, 0.0] sumth=0.974460 lr=16.2 gain=2.44e-9 ms=0.0261 irs=0.740 bms=0.0281 bfb=0.463 birs=0.775 push=NaN cap=false id=false sound=true se=true ase=true
+DIAG n=2048 kish=2048.0 th=[0.037044288324573765, 0.9241139443798976, 0.010810862442312066] sumth=0.971969 lr=48.5 gain=4.05e-11 ms=0.0206 irs=0.430 bms=0.0209 bfb=0.236 birs=0.431 push=NaN cap=false id=true sound=true se=true ase=true
+SEED 7 gap=0.033 online=[0.0328 0.927  0.0223] batch=[0.0327 0.9267 0.0224]
+DIAG n=64 kish=64.0 th=[0.014328576702273962, 0.12932520109500126, 0.4800277095485994] sumth=0.623681 lr=1.8 gain=5.49e-10 ms=0.6022 irs=1.144 bms=0.6022 bfb=0.950 birs=1.144 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=128 kish=128.0 th=[0.20555807268433313, 0.11318415004958986, 0.0] sumth=0.318742 lr=4.5 gain=1.06e-11 ms=0.4478 irs=0.675 bms=0.4478 bfb=1.115 birs=0.675 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=256 kish=256.0 th=[0.007506710717006494, 0.9556392725256235, 0.05760249607025171] sumth=1.020748 lr=12.6 gain=3.19e-11 ms=0.0273 irs=2.891 bms=0.0273 bfb=0.467 birs=2.891 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=512 kish=512.0 th=[0.03544667605129326, 0.9291213106870465, 0.0358256189579232] sumth=1.000394 lr=26.3 gain=1.12e-10 ms=0.0273 irs=1.083 bms=0.0273 bfb=0.316 birs=1.115 push=NaN cap=false id=true sound=true se=true ase=true
+SEED 8 gap=0.326 online=[0.0189 0.944  0.0446] batch=[0.0174 0.9436 0.0463]
+DIAG n=64 kish=64.0 th=[0.01669275586295605, 0.8872510592382569, 0.13519501792962083] sumth=1.039139 lr=3.7 gain=2.25e-11 ms=0.1036 irs=1.570 bms=0.1036 bfb=0.953 birs=1.570 push=NaN cap=false id=false sound=true se=true ase=false
+DIAG n=128 kish=128.0 th=[0.047804275950576756, 0.8237662692452644, 0.05676378553423151] sumth=0.928334 lr=4.6 gain=5.64e-11 ms=0.1601 irs=1.226 bms=0.1644 bfb=0.923 birs=1.250 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=256 kish=256.0 th=[0.06691651306300796, 0.8347648833521363, 0.0] sumth=0.901681 lr=4.9 gain=1.57e-12 ms=0.1311 irs=0.996 bms=0.1311 bfb=0.677 birs=0.996 push=NaN cap=false id=false sound=true se=true ase=false
+DIAG n=512 kish=512.0 th=[0.01638376491773042, 0.8766377452463591, 0.0505034228332429] sumth=0.943525 lr=5.4 gain=1.71e-11 ms=0.0888 irs=0.930 bms=0.0888 bfb=0.572 birs=0.930 push=NaN cap=false id=false sound=true se=true ase=false
+DIAG n=1024 kish=1024.0 th=[0.02430283358516428, 0.9035244949363859, 0.06008010010399465] sumth=0.987907 lr=24.0 gain=5.21e-12 ms=0.0337 irs=0.581 bms=0.0349 bfb=0.291 birs=0.581 push=NaN cap=false id=true sound=true se=true ase=true
+SEED 9 gap=0.165 online=[0.0339 0.9322 0.0214] batch=[0.0333 0.9333 0.022 ]
+DIAG n=64 kish=64.0 th=[0.2176271636138789, 0.0, 0.4898145698064552] sumth=0.707442 lr=3.4 gain=3.62e-12 ms=0.3191 irs=0.612 bms=0.3191 bfb=0.403 birs=0.612 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=128 kish=128.0 th=[0.0014809936052571247, 2.7755575615628914e-17, 0.39236631341693085] sumth=0.393847 lr=2.5 gain=7.03e-11 ms=0.3922 irs=0.514 bms=0.3922 bfb=0.671 birs=0.514 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=256 kish=256.0 th=[0.0026663499654778836, 0.9631896094904063, 0.07133435953820313] sumth=1.037190 lr=14.1 gain=6.43e-10 ms=0.0374 irs=170.125 bms=0.0374 bfb=0.714 birs=177.335 push=1.53 cap=true id=false sound=true se=false ase=false
+DIAG n=512 kish=512.0 th=[0.0, 0.9644501219588552, 0.07619899980262396] sumth=1.040649 lr=15.3 gain=2.16e-10 ms=0.0231 irs=129.766 bms=0.0231 bfb=0.451 birs=142.997 push=0.75 cap=true id=false sound=true se=false ase=true
+DIAG n=1024 kish=1024.0 th=[0.05107635439072276, 0.898747019832437, 0.0] sumth=0.949823 lr=32.3 gain=5.56e-11 ms=0.0373 irs=0.540 bms=0.0422 bfb=0.354 birs=0.612 push=NaN cap=false id=true sound=true se=true ase=true
+SEED 10 gap=0.504 online=[0.0315 0.9337 0.0233] batch=[0.0288 0.9368 0.0222]
+DIAG n=64 kish=64.0 th=[4.7704895589362195e-18, 0.0, 0.08018940047687995] sumth=0.080189 lr=0.3 gain=1.17e-10 ms=2.4561 irs=2.562 bms=2.4561 bfb=2.887 birs=2.562 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=128 kish=128.0 th=[0.0, 0.7616202395547029, 0.07493581659499161] sumth=0.836556 lr=0.7 gain=2.95e-13 ms=0.4956 irs=2.301 bms=0.4956 bfb=1.858 birs=2.301 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=256 kish=256.0 th=[0.03275776955876464, 0.9297962297354215, 0.031961250156253555] sumth=0.994515 lr=10.6 gain=5.09e-11 ms=0.0525 irs=1.595 bms=0.0525 bfb=0.639 birs=1.595 push=NaN cap=false id=false sound=true se=true ase=false
+DIAG n=512 kish=512.0 th=[0.009274739016760783, 0.8632815241369426, 0.1172749674764596] sumth=0.989831 lr=15.3 gain=7.36e-12 ms=0.0611 irs=0.696 bms=0.0611 bfb=0.379 birs=0.696 push=NaN cap=false id=false sound=true se=true ase=true
+DIAG n=1024 kish=1024.0 th=[0.028822922022730985, 0.9077510844231547, 0.04564580896431206] sumth=0.982220 lr=26.9 gain=1.32e-11 ms=0.0336 irs=0.613 bms=0.0336 bfb=0.307 birs=0.650 push=NaN cap=false id=true sound=true se=true ase=true
+SEED 11 gap=0.306 online=[0.0283 0.9285 0.0399] batch=[0.0273 0.9305 0.0394]
+DIAG n=64 kish=64.0 th=[0.0, 0.9998999999999683, 0.0] sumth=0.999900 lr=0.0 gain=inf ms=inf irs=inf bms=inf bfb=inf birs=inf push=NaN cap=true id=false sound=false se=false ase=false
+DIAG n=128 kish=128.0 th=[0.0, 0.0, 0.0] sumth=0.000000 lr=0.0 gain=inf ms=inf irs=inf bms=inf bfb=inf birs=inf push=NaN cap=false id=false sound=false se=false ase=false
+DIAG n=256 kish=256.0 th=[0.014127226897033244, 0.9593293173801789, 0.04953796787348141] sumth=1.022995 lr=6.4 gain=9.94e-11 ms=0.0302 irs=18.285 bms=0.0302 bfb=0.574 birs=18.285 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=512 kish=512.0 th=[0.0, 0.9709285743853718, 0.03637819303893769] sumth=1.007307 lr=10.8 gain=2.29e-10 ms=0.0219 irs=1.415 bms=0.0219 bfb=0.623 birs=1.415 push=NaN cap=false id=false sound=true se=true ase=false
+DIAG n=1024 kish=1024.0 th=[0.0, 0.9755474219145255, 0.03199124783809872] sumth=1.007539 lr=15.5 gain=8.20e-12 ms=0.0144 irs=1.195 bms=0.0144 bfb=0.474 birs=1.195 push=NaN cap=false id=false sound=true se=true ase=true
+DIAG n=2048 kish=2048.0 th=[0.011540627075393573, 0.9640714474030778, 0.024371822753303636] sumth=0.999984 lr=46.8 gain=1.27e-9 ms=0.0118 irs=0.611 bms=0.0118 bfb=0.286 birs=0.611 push=NaN cap=false id=true sound=true se=true ase=true
+SEED 12 gap=0.402 online=[0.0232 0.9422 0.0274] batch=[0.024  0.9451 0.0259]
+DIAG n=64 kish=64.0 th=[0.2117501499456193, 0.09480187574181796, 0.0] sumth=0.306552 lr=1.1 gain=1.89e-10 ms=0.5532 irs=0.792 bms=0.5532 bfb=0.783 birs=0.792 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=128 kish=128.0 th=[0.041960793239252926, 0.3073759173318924, 0.0] sumth=0.349337 lr=0.2 gain=7.42e-11 ms=1.6326 irs=2.476 bms=1.6326 bfb=2.081 birs=2.476 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=256 kish=256.0 th=[0.011374371112076918, 0.959280319920544, 0.052934052004647666] sumth=1.023589 lr=11.7 gain=7.17e-11 ms=0.0459 irs=268.589 bms=0.0459 bfb=0.633 birs=268.589 push=0.11 cap=true id=false sound=true se=false ase=false
+DIAG n=512 kish=512.0 th=[0.05297813540453098, 0.8983066197068273, 0.0] sumth=0.951285 lr=19.2 gain=3.29e-13 ms=0.0489 irs=0.707 bms=0.0524 bfb=0.457 birs=0.724 push=NaN cap=false id=true sound=true se=true ase=true
+SEED 13 gap=0.347 online=[0.0419 0.9097 0.0226] batch=[0.0398 0.912  0.0228]
+DIAG n=64 kish=64.0 th=[0.06623772731063925, 2.7755575615628914e-17, 0.0] sumth=0.066238 lr=0.4 gain=3.21e-12 ms=1.8508 irs=1.941 bms=1.9369 bfb=2.361 birs=2.040 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=128 kish=128.0 th=[4.7704895589362195e-18, 0.9998779296875, 0.0] sumth=0.999878 lr=-0.0 gain=1.07e-12 ms=528665579304.6048 irs=4330828425663449.000 bms=538039919784.5760 bfb=7090790233368273.000 birs=4407623022875398.000 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=256 kish=256.0 th=[0.005003526286939682, 0.9550822319001817, 0.06453257148868528] sumth=1.024618 lr=13.3 gain=6.21e-10 ms=0.0311 irs=174.876 bms=0.0320 bfb=0.530 birs=177.178 push=0.07 cap=true id=false sound=true se=false ase=true
+DIAG n=512 kish=512.0 th=[0.01513943678722862, 0.9421432643961726, 0.02798702591151945] sumth=0.985270 lr=9.6 gain=6.30e-10 ms=0.0409 irs=1.024 bms=0.0472 bfb=0.705 birs=1.122 push=NaN cap=false id=false sound=true se=true ase=false
+DIAG n=1024 kish=1024.0 th=[0.016352594737988498, 0.9554037231588383, 0.012519474243122494] sumth=0.984276 lr=12.2 gain=2.22e-10 ms=0.0268 irs=0.910 bms=0.0295 bfb=0.546 birs=0.971 push=NaN cap=false id=false sound=true se=true ase=true
+DIAG n=2048 kish=2048.0 th=[0.01089687642462327, 0.9568785388492819, 0.03242833711581086] sumth=1.000204 lr=32.6 gain=3.43e-9 ms=0.0156 irs=0.684 bms=0.0167 bfb=0.316 birs=0.708 push=NaN cap=false id=true sound=true se=true ase=true
+SEED 14 gap=0.241 online=[0.0261 0.9389 0.0262] batch=[0.0251 0.9401 0.0254]
+DIAG n=64 kish=64.0 th=[2.0816681711721685e-17, 0.0, 0.10687110797280204] sumth=0.106871 lr=0.2 gain=7.96e-12 ms=2.2517 irs=2.363 bms=2.2517 bfb=3.166 birs=2.363 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=128 kish=128.0 th=[0.0, 0.5854145941580052, 0.0] sumth=0.585415 lr=0.0 gain=inf ms=inf irs=inf bms=inf bfb=inf birs=inf push=NaN cap=false id=false sound=false se=false ase=false
+DIAG n=256 kish=256.0 th=[2.6020852139652106e-18, 0.9998999999999999, 4.336808689942018e-19] sumth=0.999900 lr=0.0 gain=inf ms=inf irs=inf bms=inf bfb=inf birs=inf push=NaN cap=true id=false sound=false se=false ase=false
+DIAG n=512 kish=512.0 th=[0.04311481191648585, 0.8848039828256739, 0.0] sumth=0.927919 lr=5.7 gain=1.41e-10 ms=0.0874 irs=0.994 bms=0.0906 bfb=0.684 birs=1.045 push=NaN cap=false id=false sound=true se=true ase=false
+DIAG n=1024 kish=1024.0 th=[0.035003154337731816, 0.8685430714138526, 0.06208675458932802] sumth=0.965633 lr=21.8 gain=7.52e-10 ms=0.0519 irs=0.578 bms=0.0531 bfb=0.327 birs=0.578 push=NaN cap=false id=true sound=true se=true ase=true
+SEED 15 gap=0.357 online=[0.0225 0.9402 0.0463] batch=[0.0231 0.9379 0.0435]
+DIAG n=64 kish=64.0 th=[0.03480681429103973, 0.0, 0.5032026571111943] sumth=0.538009 lr=2.6 gain=4.47e-13 ms=0.2980 irs=0.572 bms=0.2980 bfb=0.591 birs=0.572 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=128 kish=128.0 th=[0.0, 0.9021235987788992, 0.05159614083284714] sumth=0.953720 lr=0.7 gain=4.10e-12 ms=0.2562 irs=3.563 bms=0.2572 bfb=1.642 birs=3.649 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=256 kish=256.0 th=[0.0, 0.9158707787763417, 0.058690273122728294] sumth=0.974561 lr=2.8 gain=7.08e-10 ms=0.1181 irs=1.904 bms=0.1301 bfb=1.003 birs=2.165 push=NaN cap=false id=false sound=true se=true ase=false
+DIAG n=512 kish=512.0 th=[0.0, 0.9306326707077827, 0.09359760966361481] sumth=1.024230 lr=18.6 gain=6.07e-13 ms=0.0348 irs=1.211 bms=0.0348 bfb=0.402 birs=1.211 push=NaN cap=false id=true sound=true se=true ase=true
+SEED 16 gap=0.403 online=[0.0383 0.9067 0.0287] batch=[0.0372 0.9111 0.0273]
+DIAG n=64 kish=64.0 th=[0.0, 0.8013349509837663, 0.06028740364449009] sumth=0.861622 lr=0.4 gain=1.40e-11 ms=0.6296 irs=3.663 bms=0.6442 bfb=2.272 birs=4.050 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=128 kish=128.0 th=[0.0, 0.36007951641687835, 0.22831171175452109] sumth=0.588391 lr=1.9 gain=2.11e-11 ms=0.5679 irs=0.998 bms=0.5679 bfb=0.971 birs=0.998 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=256 kish=256.0 th=[0.04550272825304079, 0.8706655656813683, 0.021769662060098973] sumth=0.937938 lr=3.8 gain=4.45e-9 ms=0.1196 irs=1.371 bms=0.1398 bfb=0.730 birs=1.576 push=NaN cap=false id=false sound=true se=true ase=false
+DIAG n=512 kish=512.0 th=[0.026762432210559767, 0.8913044526804489, 0.057315389220457896] sumth=0.975382 lr=9.8 gain=5.78e-12 ms=0.0628 irs=0.903 bms=0.0628 bfb=0.454 birs=0.903 push=NaN cap=false id=false sound=true se=true ase=true
+DIAG n=1024 kish=1024.0 th=[0.03127126340496761, 0.8818816866592549, 0.05145974645081852] sumth=0.964613 lr=27.0 gain=1.59e-11 ms=0.0430 irs=0.527 bms=0.0493 bfb=0.311 birs=0.623 push=NaN cap=false id=true sound=true se=true ase=true
+SEED 17 gap=0.276 online=[0.0233 0.9131 0.0546] batch=[0.0231 0.9157 0.053 ]
+DIAG n=64 kish=64.0 th=[0.46124496670128745, 0.023597318743037266, 0.0] sumth=0.484842 lr=6.1 gain=7.42e-10 ms=0.2429 irs=0.450 bms=0.3793 bfb=0.313 birs=0.609 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=128 kish=128.0 th=[0.0, 0.8616400748956213, 0.10801458366837034] sumth=0.969655 lr=2.2 gain=1.72e-10 ms=0.1937 irs=1.949 bms=0.1937 bfb=1.077 birs=1.949 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=256 kish=256.0 th=[0.03079064804284423, 0.8178689829076269, 0.09853911577430659] sumth=0.947199 lr=7.8 gain=1.74e-10 ms=0.1298 irs=1.014 bms=0.1323 bfb=0.583 birs=1.134 push=NaN cap=false id=false sound=true se=true ase=false
+DIAG n=512 kish=512.0 th=[0.06332640256504972, 0.8871048515685742, 0.0] sumth=0.950431 lr=21.9 gain=5.34e-12 ms=0.0510 irs=0.766 bms=0.0528 bfb=0.411 birs=0.877 push=NaN cap=false id=true sound=true se=true ase=true
+SEED 18 gap=0.634 online=[0.0353 0.9116 0.0362] batch=[0.0355 0.913  0.0302]
+DIAG n=64 kish=64.0 th=[1.3877787807814457e-17, 0.2441561438372081, 0.587139498570907] sumth=0.831296 lr=1.1 gain=4.34e-10 ms=0.7156 irs=1.244 bms=0.7156 bfb=1.039 birs=1.244 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=128 kish=128.0 th=[0.0, 0.36432422268036646, 0.3471284363461904] sumth=0.711453 lr=1.4 gain=2.95e-11 ms=0.5838 irs=1.112 bms=0.5838 bfb=0.920 birs=1.112 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=256 kish=256.0 th=[0.0, 0.469461648942896, 0.2957142854684466] sumth=0.765176 lr=2.7 gain=1.33e-10 ms=0.3533 irs=0.795 bms=0.3533 bfb=0.658 birs=0.795 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=512 kish=512.0 th=[0.06233925120087265, 0.830997945248013, 0.016463757187017508] sumth=0.909801 lr=12.7 gain=8.21e-12 ms=0.0931 irs=0.695 bms=0.0931 bfb=0.491 birs=0.695 push=NaN cap=false id=false sound=true se=true ase=false
+DIAG n=1024 kish=1024.0 th=[0.03328543601197153, 0.9269150188684824, 0.0] sumth=0.960200 lr=19.4 gain=1.26e-10 ms=0.0334 irs=0.603 bms=0.0334 bfb=0.416 birs=0.603 push=NaN cap=false id=true sound=true se=true ase=true
+SEED 19 gap=0.385 online=[0.0279 0.9412 0.0295] batch=[0.0283 0.9392 0.0275]
+DIAG n=64 kish=64.0 th=[0.17200964211659778, 0.15037121421304786, 0.06100974429042517] sumth=0.383391 lr=2.1 gain=1.16e-10 ms=0.4823 irs=0.737 bms=0.4823 bfb=0.664 birs=0.737 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=128 kish=128.0 th=[0.06281154154508549, 0.8460580997342891, 0.14731254891708911] sumth=1.056182 lr=34.5 gain=2.14e-13 ms=0.0776 irs=434.593 bms=0.1487 bfb=0.474 birs=979.544 push=0.82 cap=true id=true sound=true se=false ase=false
+DIAG n=256 kish=256.0 th=[0.028776262712397305, 0.8976087503920919, 0.09798393390384398] sumth=1.024369 lr=23.2 gain=2.66e-10 ms=0.0442 irs=2.165 bms=0.0882 bfb=0.692 birs=3.325 push=NaN cap=false id=true sound=true se=false ase=false
+DIAG n=512 kish=512.0 th=[0.025243842897930944, 0.8968882977116633, 0.07687508577324388] sumth=0.999007 lr=27.1 gain=1.91e-10 ms=0.0438 irs=0.721 bms=0.0491 bfb=0.528 birs=0.721 push=NaN cap=false id=true sound=true se=true ase=true
+SEED 20 gap=0.386 online=[0.0303 0.9316 0.0315] batch=[0.03   0.9345 0.0308]
+DIAG n=64 kish=64.0 th=[0.0, 0.7303870597632449, 0.568918083089682] sumth=1.299305 lr=1.4 gain=1.05e-13 ms=0.2963 irs=1143.456 bms=0.2963 bfb=0.898 birs=1143.456 push=0.70 cap=true id=false sound=true se=false ase=false
+DIAG n=128 kish=128.0 th=[0.0, 0.973014037498876, 0.014029700639903504] sumth=0.987044 lr=0.1 gain=5.43e-11 ms=0.1938 irs=8.619 bms=0.1938 bfb=5.048 birs=8.674 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=256 kish=256.0 th=[0.017556331302236175, 0.8957937002737077, 0.0597396839259858] sumth=0.973090 lr=3.2 gain=2.29e-10 ms=0.0976 irs=1.311 bms=0.1203 bfb=0.933 birs=1.478 push=NaN cap=false id=false sound=true se=true ase=false
+DIAG n=512 kish=512.0 th=[0.04045623420227344, 0.9360974380864469, 0.0] sumth=0.976554 lr=18.8 gain=3.15e-11 ms=0.0319 irs=0.792 bms=0.0319 bfb=0.470 birs=0.792 push=NaN cap=false id=true sound=true se=true ase=true
+SEED 21 gap=0.399 online=[0.0348 0.9267 0.0208] batch=[0.0338 0.9302 0.0197]
+DIAG n=64 kish=64.0 th=[0.10049498074909732, 0.731387580325834, 0.10439130481754812] sumth=0.936274 lr=6.1 gain=3.59e-10 ms=0.2337 irs=1.407 bms=0.2337 bfb=0.724 birs=1.407 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=128 kish=128.0 th=[0.07066739334976649, 0.8008386815592758, 0.114493854468059] sumth=0.986000 lr=10.1 gain=3.75e-11 ms=0.1355 irs=1.375 bms=0.1355 bfb=0.564 birs=1.375 push=NaN cap=false id=false sound=true se=true ase=false
+DIAG n=256 kish=256.0 th=[0.026388330375009126, 0.897220720829499, 0.06380624165846582] sumth=0.987415 lr=11.7 gain=1.29e-11 ms=0.0686 irs=1.058 bms=0.0686 bfb=0.627 birs=1.058 push=NaN cap=false id=false sound=true se=true ase=false
+DIAG n=512 kish=512.0 th=[0.044574392330492374, 0.9184766146623105, 0.017169898584560275] sumth=0.980221 lr=28.5 gain=2.06e-10 ms=0.0372 irs=0.817 bms=0.0372 bfb=0.418 birs=0.817 push=NaN cap=false id=true sound=true se=true ase=true
+SEED 22 gap=0.184 online=[0.0274 0.9355 0.0338] batch=[0.0281 0.9343 0.0324]
+DIAG n=64 kish=64.0 th=[0.24566836981555448, 2.0383000842727483e-17, 0.0] sumth=0.245668 lr=1.4 gain=6.98e-13 ms=0.4097 irs=0.607 bms=0.4097 bfb=0.667 birs=0.607 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=128 kish=128.0 th=[0.01760899514595645, 0.9074469100003543, 0.08917783720630584] sumth=1.014234 lr=6.0 gain=9.77e-11 ms=0.0883 irs=1.642 bms=0.0883 bfb=0.794 birs=1.697 push=NaN cap=false id=false sound=true se=true ase=false
+DIAG n=256 kish=256.0 th=[0.019346252972459094, 0.9106551631431539, 0.05854199089949746] sumth=0.988543 lr=5.4 gain=7.23e-11 ms=0.0733 irs=1.213 bms=0.0733 bfb=0.650 birs=1.213 push=NaN cap=false id=false sound=true se=true ase=false
+DIAG n=512 kish=512.0 th=[0.01589918758945062, 0.9176787003851972, 0.01974858651513834] sumth=0.953326 lr=2.5 gain=2.32e-10 ms=0.0927 irs=1.385 bms=0.0927 bfb=0.954 birs=1.385 push=NaN cap=false id=false sound=true se=true ase=false
+DIAG n=1024 kish=1024.0 th=[0.020059674580314116, 0.8961434641281023, 0.018152805069513677] sumth=0.934356 lr=5.4 gain=2.50e-10 ms=0.0818 irs=0.947 bms=0.0818 bfb=0.637 birs=0.947 push=NaN cap=false id=false sound=true se=true ase=false
+DIAG n=2048 kish=2048.0 th=[0.03879322352076962, 0.9104310871708304, 0.0336818059090718] sumth=0.982906 lr=109.8 gain=2.71e-11 ms=0.0183 irs=0.337 bms=0.0195 bfb=0.199 birs=0.370 push=NaN cap=false id=true sound=true se=true ase=true
+SEED 23 gap=0.157 online=[0.0423 0.911  0.0237] batch=[0.0419 0.9125 0.0238]
+DIAG n=64 kish=64.0 th=[0.0, 0.0, 0.027022722936315656] sumth=0.027023 lr=0.0 gain=1.26e-15 ms=10.6634 irs=10.821 bms=10.6634 bfb=11.709 birs=10.821 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=128 kish=128.0 th=[0.05347129969744334, 0.9464287003025565, 0.0] sumth=0.999900 lr=3.3 gain=1.86e-11 ms=0.0734 irs=421.372 bms=0.0734 bfb=1.033 birs=479.480 push=-0.57 cap=true id=false sound=true se=false ase=false
+DIAG n=256 kish=256.0 th=[0.003734844965324745, 0.9575562197101752, 0.06566346948799173] sumth=1.026955 lr=5.7 gain=1.32e-10 ms=0.0485 irs=46.781 bms=0.0503 bfb=0.690 birs=46.781 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=512 kish=512.0 th=[0.014511818185389803, 0.9442149416272729, 0.06199140234113873] sumth=1.020718 lr=18.3 gain=3.56e-10 ms=0.0293 irs=4.701 bms=0.0303 bfb=0.436 birs=4.701 push=NaN cap=false id=true sound=true se=false ase=false
+DIAG n=1024 kish=1024.0 th=[0.024812982037326528, 0.928588903043869, 0.06561520379967486] sumth=1.019017 lr=51.5 gain=3.78e-10 ms=0.0205 irs=1.312 bms=0.0208 bfb=0.248 birs=1.312 push=NaN cap=false id=true sound=true se=true ase=true
+SEED 24 gap=0.411 online=[0.0341 0.9314 0.0288] batch=[0.032  0.9316 0.0303]
+DIAG n=64 kish=64.0 th=[0.0, 2.7755575615628914e-17, 0.4002038039907874] sumth=0.400204 lr=0.9 gain=1.58e-15 ms=0.5830 irs=0.709 bms=0.5830 bfb=1.175 birs=0.709 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=128 kish=128.0 th=[0.0, 0.6510314676423651, 0.3997688125216638] sumth=1.050800 lr=6.7 gain=1.98e-11 ms=0.1961 irs=0.802 bms=0.1961 bfb=0.549 birs=0.802 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=256 kish=256.0 th=[0.03533872756283822, 0.8592508787284078, 0.09537174586413512] sumth=0.989961 lr=9.7 gain=2.17e-11 ms=0.0861 irs=0.943 bms=0.0861 bfb=0.521 birs=0.943 push=NaN cap=false id=false sound=true se=true ase=false
+DIAG n=512 kish=512.0 th=[0.043243878177482625, 0.8909663247804054, 0.027405179634062818] sumth=0.961615 lr=11.2 gain=2.08e-8 ms=0.0611 irs=0.872 bms=0.0611 bfb=0.438 birs=0.872 push=NaN cap=false id=false sound=true se=true ase=true
+DIAG n=1024 kish=1024.0 th=[0.03334020335480616, 0.9169426153812592, 0.03484260073771525] sumth=0.985125 lr=31.6 gain=5.11e-10 ms=0.0291 irs=0.606 bms=0.0291 bfb=0.289 birs=0.619 push=NaN cap=false id=true sound=true se=true ase=true
+SEED 25 gap=0.238 online=[0.0332 0.9245 0.0348] batch=[0.0318 0.9239 0.0363]
+DIAG n=64 kish=64.0 th=[0.0925393336804829, 0.8502649097680156, 0.0] sumth=0.942804 lr=3.4 gain=5.73e-11 ms=0.1674 irs=2.318 bms=0.1674 bfb=1.439 birs=2.318 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=128 kish=128.0 th=[0.0, 0.9646755616162332, 0.05281084870897711] sumth=1.017486 lr=1.9 gain=3.66e-11 ms=0.0915 irs=20.359 bms=0.1085 bfb=1.231 birs=25.536 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=256 kish=256.0 th=[2.60208521396521e-18, 0.9574520646604749, 0.07306170968715649] sumth=1.030514 lr=16.4 gain=1.86e-10 ms=0.0360 irs=174.612 bms=0.0360 bfb=0.588 birs=174.612 push=1.18 cap=true id=true sound=true se=false ase=true
+SEED 26 gap=0.547 online=[0.0327 0.9331 0.03  ] batch=[0.03   0.9352 0.0321]
+DIAG n=64 kish=64.0 th=[0.0, 0.9198811796948285, 0.08941026955827851] sumth=1.009291 lr=0.8 gain=4.07e-12 ms=0.1610 irs=6.884 bms=0.1610 bfb=1.002 birs=6.884 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=128 kish=128.0 th=[0.04395480475244032, 0.9059066171525495, 0.06603369918155233] sumth=1.015895 lr=8.4 gain=3.70e-11 ms=0.0608 irs=14.265 bms=0.0608 bfb=0.581 birs=14.265 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=256 kish=256.0 th=[0.008418011112840233, 0.9427783981506921, 0.07816054520632508] sumth=1.029357 lr=21.9 gain=7.41e-11 ms=0.0335 irs=178.154 bms=0.0335 bfb=0.419 birs=178.154 push=0.32 cap=true id=true sound=true se=false ase=true
+SEED 27 gap=0.676 online=[0.0397 0.9284 0.0175] batch=[0.0362 0.9303 0.0182]
+DIAG n=64 kish=64.0 th=[7.806255641895629e-18, 0.9919550738958325, 0.01787900794001193] sumth=1.009834 lr=0.1 gain=1.94e-16 ms=0.3240 irs=3057.712 bms=0.3240 bfb=6.640 birs=3057.712 push=-0.36 cap=true id=false sound=true se=false ase=false
+DIAG n=128 kish=128.0 th=[0.0, 0.9300307655731699, 0.07422108182800766] sumth=1.004252 lr=2.3 gain=4.14e-11 ms=0.1402 irs=3.721 bms=0.1402 bfb=1.113 birs=3.721 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=256 kish=256.0 th=[0.042940083416370914, 0.9011918589891257, 0.009523399687285543] sumth=0.953655 lr=9.7 gain=1.02e-9 ms=0.0762 irs=1.145 bms=0.0844 bfb=0.711 birs=1.216 push=NaN cap=false id=false sound=true se=true ase=false
+DIAG n=512 kish=512.0 th=[0.029189568525194946, 0.9214580306325734, 0.015348800433278] sumth=0.965996 lr=9.4 gain=6.09e-12 ms=0.0499 irs=0.906 bms=0.0536 bfb=0.563 birs=0.931 push=NaN cap=false id=false sound=true se=true ase=true
+DIAG n=1024 kish=1024.0 th=[0.031972784324988686, 0.9396171946236107, 0.0] sumth=0.971590 lr=21.9 gain=7.42e-11 ms=0.0275 irs=0.695 bms=0.0290 bfb=0.416 birs=0.720 push=NaN cap=false id=true sound=true se=true ase=true
+SEED 28 gap=0.071 online=[0.026  0.9242 0.0343] batch=[0.0258 0.9236 0.0349]
+DIAG n=64 kish=64.0 th=[0.0, 5.551115123125783e-17, 0.0] sumth=0.000000 lr=0.0 gain=inf ms=inf irs=inf bms=inf bfb=inf birs=inf push=NaN cap=false id=false sound=false se=false ase=false
+DIAG n=128 kish=128.0 th=[0.020127174474380914, 0.949338229691335, 0.0] sumth=0.969465 lr=0.7 gain=6.47e-7 ms=0.1273 irs=3.606 bms=0.1396 bfb=1.934 birs=3.710 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=256 kish=256.0 th=[1.5386367782324514e-5, 0.2138031026046296, 0.3485733327693065] sumth=0.562392 lr=3.1 gain=2.35e-10 ms=0.3750 irs=0.567 bms=0.3750 bfb=0.573 birs=0.567 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=512 kish=512.0 th=[0.019819610830546973, 0.9469738361888472, 0.03748061390948278] sumth=1.004274 lr=16.4 gain=9.99e-12 ms=0.0285 irs=1.095 bms=0.0285 bfb=0.447 birs=1.095 push=NaN cap=false id=true sound=true se=true ase=true
+SEED 29 gap=0.358 online=[0.0338 0.919  0.0308] batch=[0.0338 0.9213 0.0277]
+DIAG n=64 kish=64.0 th=[0.0, 0.7403561679768682, 0.20872852879947587] sumth=0.949085 lr=1.7 gain=1.17e-9 ms=0.4590 irs=2.389 bms=0.5005 bfb=1.283 birs=2.702 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=128 kish=128.0 th=[0.03425524423014403, 0.7831973018167961, 0.07641401493164644] sumth=0.893867 lr=1.5 gain=2.05e-10 ms=0.3476 irs=1.966 bms=0.3476 bfb=1.237 birs=1.966 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=256 kish=256.0 th=[0.0407549468511904, 0.7741791182717871, 0.009465314588156647] sumth=0.824399 lr=1.4 gain=8.10e-10 ms=0.3492 irs=1.769 bms=0.3492 bfb=1.202 birs=1.769 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=512 kish=512.0 th=[0.02842820360403053, 0.9292334137439822, 0.0] sumth=0.957662 lr=4.6 gain=1.84e-12 ms=0.0675 irs=1.285 bms=0.0675 bfb=0.785 birs=1.285 push=NaN cap=false id=false sound=true se=true ase=false
+DIAG n=1024 kish=1024.0 th=[0.03723950033967791, 0.9229841200708012, 0.01986289887690499] sumth=0.980087 lr=26.8 gain=1.32e-9 ms=0.0296 irs=0.649 bms=0.0296 bfb=0.324 birs=0.649 push=NaN cap=false id=true sound=true se=true ase=true
+SEED 30 gap=0.389 online=[0.0341 0.9287 0.0265] batch=[0.0325 0.9311 0.0264]
+DIAG n=64 kish=64.0 th=[0.0, 0.04417703288610489, 0.0] sumth=0.044177 lr=0.0 gain=inf ms=inf irs=inf bms=inf bfb=inf birs=inf push=NaN cap=false id=false sound=false se=false ase=false
+DIAG n=128 kish=128.0 th=[0.009638631015950022, 0.9174743403092293, 0.0] sumth=0.927113 lr=0.0 gain=7.99e-9 ms=0.6158 irs=7.923 bms=0.6158 bfb=5.842 birs=7.923 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=256 kish=256.0 th=[0.027682633272549884, 0.8974509295846267, 0.0] sumth=0.925134 lr=1.1 gain=1.20e-9 ms=0.1718 irs=1.997 bms=0.1718 bfb=1.382 birs=1.997 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=512 kish=512.0 th=[0.01683403851044059, 0.944356259537365, 0.0405068454620373] sumth=1.001697 lr=11.1 gain=1.61e-11 ms=0.0361 irs=1.194 bms=0.0361 bfb=0.548 birs=1.194 push=NaN cap=false id=false sound=true se=true ase=true
+DIAG n=1024 kish=1024.0 th=[0.013608042866250612, 0.923339086203816, 0.07799939280824042] sumth=1.014947 lr=38.5 gain=1.87e-9 ms=0.0276 irs=0.755 bms=0.0276 bfb=0.296 birs=0.755 push=NaN cap=false id=true sound=true se=true ase=true
+SEED 31 gap=0.196 online=[0.0382 0.9163 0.0306] batch=[0.0369 0.9176 0.0288]
+DIAG n=64 kish=64.0 th=[0.0, 0.7593518876041312, 0.47578624025597915] sumth=1.235138 lr=2.6 gain=1.44e-10 ms=0.2102 irs=3.160 bms=0.2102 bfb=0.732 birs=3.160 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=128 kish=128.0 th=[0.0, 0.8294611482658975, 0.20857233176164722] sumth=1.038033 lr=6.2 gain=2.74e-12 ms=0.1641 irs=1.514 bms=0.1641 bfb=0.739 birs=1.514 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=256 kish=256.0 th=[0.0, 0.868773449547337, 0.11366202603473104] sumth=0.982435 lr=6.8 gain=3.84e-10 ms=0.0993 irs=1.010 bms=0.0993 bfb=0.652 birs=1.010 push=NaN cap=false id=false sound=true se=true ase=false
+DIAG n=512 kish=512.0 th=[0.0, 0.8888859190980959, 0.0922972494013044] sumth=0.981183 lr=9.7 gain=1.04e-11 ms=0.0653 irs=0.795 bms=0.0653 bfb=0.506 birs=0.795 push=NaN cap=false id=false sound=true se=true ase=true
+DIAG n=1024 kish=1024.0 th=[0.03585089663081071, 0.8705913307650142, 0.03370660044818999] sumth=0.940149 lr=15.0 gain=8.15e-11 ms=0.0580 irs=0.598 bms=0.0580 bfb=0.361 birs=0.598 push=NaN cap=false id=false sound=true se=true ase=true
+DIAG n=2048 kish=2048.0 th=[0.04667225246770067, 0.8873623828274142, 0.03283707221987014] sumth=0.966872 lr=66.8 gain=2.25e-11 ms=0.0262 irs=0.383 bms=0.0262 bfb=0.196 birs=0.383 push=NaN cap=false id=true sound=true se=true ase=true
+SEED 32 gap=0.455 online=[0.0352 0.9288 0.0268] batch=[0.033  0.9275 0.0287]
+DIAG n=64 kish=64.0 th=[0.0, 0.0, 0.0] sumth=0.000000 lr=0.0 gain=inf ms=inf irs=inf bms=inf bfb=inf birs=inf push=NaN cap=false id=false sound=false se=false ase=false
+DIAG n=128 kish=128.0 th=[0.0, 0.0, 0.0] sumth=0.000000 lr=0.0 gain=inf ms=inf irs=inf bms=inf bfb=inf birs=inf push=NaN cap=false id=false sound=false se=false ase=false
+DIAG n=256 kish=256.0 th=[0.012660654867049188, 0.9621981569886073, 0.004285035232347332] sumth=0.979144 lr=0.6 gain=4.67e-9 ms=0.0946 irs=3.756 bms=0.0946 bfb=1.680 birs=3.756 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=512 kish=512.0 th=[0.03624531438271214, 0.9335588982128762, 0.009113444535626942] sumth=0.978918 lr=10.8 gain=1.55e-10 ms=0.0372 irs=1.037 bms=0.0372 bfb=0.433 birs=1.037 push=NaN cap=false id=false sound=true se=true ase=true
+DIAG n=1024 kish=1024.0 th=[0.03519242923526687, 0.8753389663348182, 0.012838401067514025] sumth=0.923370 lr=13.3 gain=9.98e-11 ms=0.0671 irs=0.667 bms=0.0769 bfb=0.485 birs=0.757 push=NaN cap=false id=false sound=true se=true ase=false
+DIAG n=2048 kish=2048.0 th=[0.03332569696332738, 0.902528247617082, 0.020260322855339685] sumth=0.956114 lr=39.9 gain=2.49e-10 ms=0.0306 irs=0.430 bms=0.0325 bfb=0.264 birs=0.455 push=NaN cap=false id=true sound=true se=true ase=true
+SEED 33 gap=1.170 online=[0.028  0.9394 0.0258] batch=[0.0313 0.9306 0.0233]
+DIAG n=64 kish=64.0 th=[0.0, 0.9432350863127777, 0.07916702103090381] sumth=1.022402 lr=1.1 gain=5.65e-14 ms=0.1389 irs=1112.961 bms=0.1389 bfb=1.104 birs=1112.961 push=0.43 cap=true id=false sound=true se=false ase=false
+DIAG n=128 kish=128.0 th=[0.08341667891903172, 0.8154697433057899, 0.0] sumth=0.898886 lr=2.3 gain=8.83e-12 ms=0.1594 irs=1.212 bms=0.1594 bfb=0.725 birs=1.212 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=256 kish=256.0 th=[0.043539047690073246, 0.6297676423348232, 0.08043133899006047] sumth=0.753738 lr=4.7 gain=6.96e-10 ms=0.2881 irs=0.911 bms=0.2881 bfb=0.686 birs=0.911 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=512 kish=512.0 th=[0.03197451785791265, 0.9297269680780949, 0.020023572093452697] sumth=0.981725 lr=11.7 gain=3.47e-12 ms=0.0417 irs=1.108 bms=0.0417 bfb=0.480 birs=1.108 push=NaN cap=false id=false sound=true se=true ase=true
+DIAG n=1024 kish=1024.0 th=[0.025444854611393588, 0.9201321880965201, 0.02986313534399557] sumth=0.975440 lr=17.9 gain=4.59e-10 ms=0.0396 irs=0.783 bms=0.0396 bfb=0.377 birs=0.787 push=NaN cap=false id=true sound=true se=true ase=true
+SEED 34 gap=0.098 online=[0.0361 0.9171 0.0187] batch=[0.0361 0.9162 0.0183]
+DIAG n=64 kish=64.0 th=[0.0, 0.8726276936335814, 0.12000580850851801] sumth=0.992634 lr=1.9 gain=1.72e-10 ms=0.2059 irs=3.005 bms=0.2142 bfb=1.227 birs=3.017 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=128 kish=128.0 th=[0.04702566196547676, 0.8627961195047121, 0.0025604403481473245] sumth=0.912382 lr=1.5 gain=1.92e-10 ms=0.2038 irs=1.855 bms=0.2038 bfb=1.389 birs=1.855 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=256 kish=256.0 th=[0.02546676204614837, 0.9153941451201211, 0.0] sumth=0.940861 lr=1.7 gain=1.00e-10 ms=0.1329 irs=1.882 bms=0.1329 bfb=1.474 birs=1.882 push=NaN cap=false id=false sound=true se=true ase=false
+DIAG n=512 kish=512.0 th=[0.03650133876602984, 0.9238653744752686, 0.010378829630390992] sumth=0.970746 lr=11.9 gain=6.32e-10 ms=0.0479 irs=1.064 bms=0.0479 bfb=0.578 birs=1.064 push=NaN cap=false id=false sound=true se=true ase=true
+DIAG n=1024 kish=1024.0 th=[0.03780807954018138, 0.9427427818284034, 0.02482826346421778] sumth=1.005379 lr=63.5 gain=1.81e-12 ms=0.0156 irs=1.739 bms=0.0156 bfb=0.222 birs=1.739 push=NaN cap=false id=true sound=true se=true ase=true
+SEED 35 gap=0.162 online=[0.0276 0.9394 0.0324] batch=[0.0269 0.9384 0.0325]
+DIAG n=64 kish=64.0 th=[0.001506859378627587, 0.0, 0.35460023647558425] sumth=0.356107 lr=2.5 gain=5.53e-11 ms=0.5459 irs=0.707 bms=0.5459 bfb=1.039 birs=0.707 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=128 kish=128.0 th=[0.08861033147388127, 0.6683806516358264, 0.04020118181288378] sumth=0.797192 lr=3.0 gain=7.54e-10 ms=0.3246 irs=1.281 bms=0.3246 bfb=0.891 birs=1.281 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=256 kish=256.0 th=[0.0, 0.974191250817961, 0.046064211502507516] sumth=1.020255 lr=8.1 gain=2.77e-12 ms=0.0259 irs=15.572 bms=0.0259 bfb=0.796 birs=15.572 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=512 kish=512.0 th=[0.0, 0.9761639700800563, 0.038029347643383685] sumth=1.014193 lr=12.4 gain=2.77e-10 ms=0.0174 irs=2.656 bms=0.0174 bfb=0.593 birs=2.656 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=1024 kish=1024.0 th=[0.02560400301829228, 0.9253173718242853, 0.025797802170917677] sumth=0.976719 lr=21.7 gain=2.08e-10 ms=0.0341 irs=0.694 bms=0.0341 bfb=0.383 birs=0.694 push=NaN cap=false id=true sound=true se=true ase=true
+SEED 36 gap=0.358 online=[0.034  0.9329 0.0222] batch=[0.0323 0.9332 0.0233]
+DIAG n=64 kish=64.0 th=[0.0, 0.5987763235116468, 0.18350489137597145] sumth=0.782281 lr=1.6 gain=2.45e-11 ms=0.4993 irs=1.440 bms=0.4993 bfb=1.106 birs=1.440 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=128 kish=128.0 th=[0.0, 0.0, 0.0] sumth=0.000000 lr=0.0 gain=inf ms=inf irs=inf bms=inf bfb=inf birs=inf push=NaN cap=false id=false sound=false se=false ase=false
+DIAG n=256 kish=256.0 th=[0.0, 0.5503214220597876, 0.003986940785492537] sumth=0.554308 lr=0.0 gain=2.43e-8 ms=12.8213 irs=28.587 bms=12.8213 bfb=25.734 birs=28.587 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=512 kish=512.0 th=[0.03183458563735092, 0.934829207207237, 0.012017600083198457] sumth=0.978681 lr=17.9 gain=3.87e-10 ms=0.0367 irs=0.892 bms=0.0367 bfb=0.487 birs=0.939 push=NaN cap=false id=true sound=true se=true ase=true
+SEED 37 gap=0.073 online=[0.0266 0.9274 0.032 ] batch=[0.0263 0.9269 0.0325]
+DIAG n=64 kish=64.0 th=[0.23166516465998416, 0.2665941827447687, 0.0] sumth=0.498259 lr=2.5 gain=5.36e-9 ms=0.4765 irs=0.891 bms=0.4765 bfb=0.806 birs=0.891 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=128 kish=128.0 th=[0.10478630646373469, 0.5646763513560739, 0.0] sumth=0.669463 lr=1.8 gain=1.78e-13 ms=0.4712 irs=1.293 bms=0.4712 bfb=1.064 birs=1.293 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=256 kish=256.0 th=[0.044686393059824546, 0.5797834200869567, 0.012902141689259721] sumth=0.637372 lr=1.0 gain=2.40e-10 ms=0.6596 irs=1.710 bms=0.6596 bfb=1.228 birs=1.710 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=512 kish=512.0 th=[0.0, 0.9370842742946398, 0.0620268460402844] sumth=0.999111 lr=9.2 gain=2.18e-11 ms=0.0458 irs=1.024 bms=0.0458 bfb=0.612 birs=1.024 push=NaN cap=false id=false sound=true se=true ase=false
+DIAG n=1024 kish=1024.0 th=[0.005846386594321548, 0.9330140232117173, 0.0503101721490798] sumth=0.989171 lr=14.7 gain=7.98e-11 ms=0.0355 irs=0.727 bms=0.0355 bfb=0.436 birs=0.727 push=NaN cap=false id=false sound=true se=true ase=true
+DIAG n=2048 kish=2048.0 th=[0.015575678225977992, 0.9161780225221219, 0.05158599662407557] sumth=0.983340 lr=33.1 gain=2.58e-9 ms=0.0275 irs=0.471 bms=0.0275 bfb=0.267 birs=0.471 push=NaN cap=false id=true sound=true se=true ase=true
+SEED 38 gap=0.255 online=[0.028  0.9329 0.0213] batch=[0.0269 0.9332 0.0233]
+DIAG n=64 kish=64.0 th=[0.11027553047023224, 0.5174690244871749, 0.09121854378800201] sumth=0.718963 lr=0.6 gain=7.72e-11 ms=0.6985 irs=1.915 bms=0.6985 bfb=1.337 birs=1.915 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=128 kish=128.0 th=[0.13741092230756496, 0.7720299685847944, 0.0] sumth=0.909441 lr=8.0 gain=5.95e-12 ms=0.1373 irs=1.034 bms=0.1373 bfb=0.667 birs=1.034 push=NaN cap=false id=false sound=true se=true ase=false
+DIAG n=256 kish=256.0 th=[0.07319031254220856, 0.8954262299273924, 0.0] sumth=0.968617 lr=16.8 gain=3.72e-12 ms=0.0536 irs=0.907 bms=0.0536 bfb=0.483 birs=0.907 push=NaN cap=false id=true sound=true se=true ase=true
+SEED 39 gap=0.339 online=[0.033  0.9372 0.0208] batch=[0.0314 0.9389 0.0207]
+DIAG n=64 kish=64.0 th=[0.05731441869817996, 0.676142651423176, 0.0] sumth=0.733457 lr=0.6 gain=7.68e-11 ms=0.8757 irs=3.016 bms=0.9737 bfb=3.006 birs=3.176 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=128 kish=128.0 th=[0.0586992608433472, 0.5878296334279418, 0.0] sumth=0.646529 lr=0.8 gain=7.26e-10 ms=0.7175 irs=1.887 bms=0.7175 bfb=1.917 birs=1.887 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=256 kish=256.0 th=[0.12333883267826315, 0.5393774337867847, 0.0] sumth=0.662716 lr=5.6 gain=6.90e-11 ms=0.2715 irs=0.704 bms=0.2715 bfb=0.737 birs=0.704 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=512 kish=512.0 th=[0.16943221563316796, 0.4182568167587244, 0.0] sumth=0.587689 lr=18.4 gain=4.38e-10 ms=0.1773 irs=0.379 bms=0.1773 bfb=0.387 birs=0.381 push=NaN cap=false id=true sound=true se=false ase=false
+DIAG n=1024 kish=1024.0 th=[0.15105720175021867, 0.407307654247395, 0.0] sumth=0.558365 lr=28.6 gain=6.78e-11 ms=0.1431 irs=0.292 bms=0.1431 bfb=0.249 birs=0.292 push=NaN cap=false id=true sound=true se=true ase=false
+DIAG n=2048 kish=2048.0 th=[0.04651892788492896, 0.8913300413910058, 0.028057149910801705] sumth=0.965906 lr=69.4 gain=1.76e-10 ms=0.0254 irs=0.370 bms=0.0282 bfb=0.221 birs=0.402 push=NaN cap=false id=true sound=true se=true ase=true
+SEED 40 gap=0.281 online=[0.029  0.9354 0.0292] batch=[0.0298 0.9351 0.0266]
+DIAG n=64 kish=64.0 th=[8.066464163292153e-17, 0.0, 0.049686683961172456] sumth=0.049687 lr=0.1 gain=2.06e-13 ms=2.7723 irs=2.859 bms=2.7723 bfb=6.225 birs=2.859 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=128 kish=128.0 th=[0.0, 0.0, 0.06511427523175509] sumth=0.065114 lr=0.2 gain=2.89e-13 ms=1.7441 irs=1.808 bms=1.7441 bfb=2.972 birs=1.808 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=256 kish=256.0 th=[0.03745985549474906, 0.9501346853091573, 0.0] sumth=0.987595 lr=17.5 gain=1.04e-11 ms=0.0390 irs=1.473 bms=0.0391 bfb=0.703 birs=1.559 push=NaN cap=false id=true sound=true se=true ase=false
+DIAG n=512 kish=512.0 th=[0.044686130315255854, 0.9324503837820399, 0.0] sumth=0.977137 lr=32.6 gain=2.84e-9 ms=0.0287 irs=0.747 bms=0.0304 bfb=0.396 birs=0.829 push=NaN cap=false id=true sound=true se=true ase=true
+SEED 41 gap=0.373 online=[0.0307 0.9311 0.0281] batch=[0.0296 0.9336 0.0286]
+DIAG n=64 kish=64.0 th=[0.2359423623450951, 0.42144101096943787, 0.10244170933770647] sumth=0.759825 lr=5.6 gain=5.73e-10 ms=0.2969 irs=0.742 bms=0.3116 bfb=0.514 birs=0.874 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=128 kish=128.0 th=[0.08787617923460402, 0.5166031650753372, 0.0] sumth=0.604479 lr=1.2 gain=4.83e-10 ms=0.5453 irs=1.284 bms=0.5453 bfb=1.334 birs=1.284 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=256 kish=256.0 th=[0.09777496259711398, 0.611167595498004, 0.0047829745711407004] sumth=0.713726 lr=3.5 gain=6.88e-10 ms=0.2845 irs=0.872 bms=0.2845 bfb=0.653 birs=0.872 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=512 kish=512.0 th=[0.03696621334157977, 0.6144112510704415, 0.1405806388773388] sumth=0.791958 lr=6.8 gain=5.28e-13 ms=0.2153 irs=0.674 bms=0.2153 bfb=0.547 birs=0.674 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=1024 kish=1024.0 th=[0.0834900609187116, 0.7911691878265298, 0.0] sumth=0.874659 lr=23.5 gain=5.36e-11 ms=0.0751 irs=0.491 bms=0.0751 bfb=0.307 birs=0.491 push=NaN cap=false id=true sound=true se=true ase=true
+SEED 42 gap=0.260 online=[0.0378 0.9234 0.024 ] batch=[0.0364 0.925  0.022 ]
+DIAG n=64 kish=64.0 th=[0.0, 0.0390625, 3.5388358909926865e-16] sumth=0.039063 lr=0.0 gain=3.17e-16 ms=391995548309745.3125 irs=407930326696320.375 bms=875379797255517.1250 bfb=666132411613110.375 birs=910964341859400.125 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=128 kish=128.0 th=[0.042659393932085614, 0.870564741873924, 0.0] sumth=0.913224 lr=2.9 gain=3.19e-9 ms=0.1759 irs=1.768 bms=0.1759 bfb=1.637 birs=1.796 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=256 kish=256.0 th=[0.05694669543361183, 0.7162809253916659, 0.0] sumth=0.773228 lr=2.4 gain=8.24e-11 ms=0.3332 irs=1.336 bms=0.3332 bfb=1.097 birs=1.336 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=512 kish=512.0 th=[0.01812689035287152, 0.8259295460921268, 0.04698292253799501] sumth=0.891039 lr=3.9 gain=1.08e-10 ms=0.1753 irs=1.155 bms=0.1753 bfb=0.823 birs=1.155 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=1024 kish=1024.0 th=[0.03019454444996982, 0.9497328012912615, 0.005315177647336077] sumth=0.985243 lr=40.0 gain=4.03e-10 ms=0.0185 irs=0.657 bms=0.0193 bfb=0.333 birs=0.669 push=NaN cap=false id=true sound=true se=true ase=true
+SEED 43 gap=0.197 online=[0.0264 0.9358 0.0284] batch=[0.0262 0.9375 0.0278]
+DIAG n=64 kish=64.0 th=[0.09346689435553991, 0.4600078644718772, 0.0] sumth=0.553475 lr=0.5 gain=5.62e-11 ms=1.1420 irs=2.389 bms=1.1550 bfb=1.919 birs=2.402 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=128 kish=128.0 th=[5.421010862427522e-20, 0.0, 0.28845751315085755] sumth=0.288458 lr=0.8 gain=8.54e-13 ms=0.6577 irs=0.796 bms=0.6577 bfb=1.050 birs=0.796 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=256 kish=256.0 th=[0.041988160744169944, 0.920837361019573, 0.01407314420522321] sumth=0.976899 lr=12.9 gain=6.12e-11 ms=0.0509 irs=0.920 bms=0.0604 bfb=0.791 birs=1.018 push=NaN cap=false id=false sound=true se=true ase=false
+DIAG n=512 kish=512.0 th=[0.043032975883906, 0.9257733230315427, 0.0] sumth=0.968806 lr=21.1 gain=1.26e-10 ms=0.0356 irs=0.680 bms=0.0400 bfb=0.497 birs=0.750 push=NaN cap=false id=true sound=true se=true ase=true
+SEED 44 gap=0.472 online=[0.0363 0.9294 0.0112] batch=[0.0381 0.93   0.0068]
+DIAG n=64 kish=64.0 th=[0.0, 0.9998999999999999, 6.938893903907228e-18] sumth=0.999900 lr=0.0 gain=inf ms=inf irs=inf bms=inf bfb=inf birs=inf push=NaN cap=true id=false sound=false se=false ase=false
+DIAG n=128 kish=128.0 th=[2.6020852139652106e-18, 0.963106955888225, 0.10609698113261477] sumth=1.069204 lr=2.4 gain=1.32e-5 ms=0.0724 irs=391.426 bms=0.0987 bfb=1.464 birs=529.527 push=0.54 cap=true id=false sound=false se=false ase=false
+DIAG n=256 kish=256.0 th=[0.04559321156147869, 0.8423612844666019, 0.11839637559867193] sumth=1.006351 lr=6.9 gain=1.33e-11 ms=0.0957 irs=1.092 bms=0.0988 bfb=0.546 birs=1.092 push=NaN cap=false id=false sound=true se=true ase=false
+DIAG n=512 kish=512.0 th=[0.04044217994802209, 0.9162890341073485, 0.04758855020796983] sumth=1.004320 lr=21.1 gain=3.86e-11 ms=0.0388 irs=1.132 bms=0.0448 bfb=0.466 birs=1.204 push=NaN cap=false id=true sound=true se=true ase=true
+SEED 45 gap=0.195 online=[0.0314 0.93   0.0284] batch=[0.0303 0.9315 0.0284]
+DIAG n=64 kish=64.0 th=[0.0, 0.32161008006688624, 0.47179040585511306] sumth=0.793400 lr=2.3 gain=7.17e-12 ms=0.5291 irs=1.121 bms=0.5291 bfb=0.739 birs=1.121 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=128 kish=128.0 th=[0.03829445442647176, 0.29665364123181204, 0.2317611669993602] sumth=0.566709 lr=2.4 gain=3.67e-12 ms=0.5455 irs=0.944 bms=0.5455 bfb=0.787 birs=0.944 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=256 kish=256.0 th=[0.0, 0.9465914136215967, 0.07987775890972916] sumth=1.026469 lr=3.5 gain=6.38e-11 ms=0.0560 irs=3.170 bms=0.0643 bfb=0.751 birs=3.640 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=512 kish=512.0 th=[0.05430919423559549, 0.7068970374080178, 0.10904489698414194] sumth=0.870251 lr=7.8 gain=5.64e-11 ms=0.1512 irs=0.676 bms=0.1512 bfb=0.427 birs=0.676 push=NaN cap=false id=false sound=true se=true ase=false
+DIAG n=1024 kish=1024.0 th=[0.02289501827875099, 0.9301764885951012, 0.07142909461545242] sumth=1.024501 lr=56.5 gain=5.64e-10 ms=0.0174 irs=0.903 bms=0.0180 bfb=0.239 birs=0.903 push=NaN cap=false id=true sound=true se=true ase=true
+SEED 46 gap=0.278 online=[0.0409 0.926  0.0178] batch=[0.0409 0.9238 0.0189]
+DIAG n=64 kish=64.0 th=[0.0, 0.47864724483172844, 0.3310217288767331] sumth=0.809669 lr=1.7 gain=1.24e-11 ms=0.4844 irs=1.278 bms=0.4844 bfb=0.879 birs=1.278 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=128 kish=128.0 th=[0.04848764283128085, 0.9190469887117131, 6.938893903907228e-18] sumth=0.967535 lr=1.7 gain=1.94e-12 ms=0.1184 irs=2.842 bms=0.1184 bfb=1.151 birs=2.842 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=256 kish=256.0 th=[0.0437058310346872, 0.923183250485975, 0.0] sumth=0.966889 lr=6.4 gain=9.86e-12 ms=0.0619 irs=1.426 bms=0.0689 bfb=0.833 birs=1.482 push=NaN cap=false id=false sound=true se=true ase=false
+DIAG n=512 kish=512.0 th=[0.0373804058049752, 0.9128709836858114, 0.06802674246143749] sumth=1.018278 lr=22.9 gain=1.08e-10 ms=0.0353 irs=1.165 bms=0.0382 bfb=0.379 birs=1.165 push=NaN cap=false id=true sound=true se=true ase=true
+SEED 47 gap=0.364 online=[0.0244 0.9359 0.0439] batch=[0.0252 0.9363 0.0408]
+DIAG n=64 kish=64.0 th=[0.0, 0.896227335207294, 0.2169730142865566] sumth=1.113200 lr=2.1 gain=2.54e-13 ms=0.2191 irs=1050.091 bms=0.2650 bfb=1.484 birs=1171.652 push=1.06 cap=true id=false sound=true se=false ase=false
+DIAG n=128 kish=128.0 th=[0.0, 0.7681942703308657, 0.2565303641561838] sumth=1.024725 lr=2.4 gain=5.91e-10 ms=0.2408 irs=1.550 bms=0.2470 bfb=0.772 birs=1.578 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=256 kish=256.0 th=[0.0, 0.8284810896993392, 0.14065038407474734] sumth=0.969131 lr=7.1 gain=7.00e-10 ms=0.1298 irs=0.936 bms=0.1298 bfb=0.685 birs=0.936 push=NaN cap=false id=false sound=true se=true ase=false
+DIAG n=512 kish=512.0 th=[0.0040515751762914675, 0.9475922308818427, 0.062085762928214036] sumth=1.013730 lr=20.7 gain=8.11e-10 ms=0.0271 irs=0.974 bms=0.0271 bfb=0.446 birs=0.974 push=NaN cap=false id=true sound=true se=true ase=true
+SEED 48 gap=0.503 online=[0.0224 0.9342 0.0445] batch=[0.0207 0.9371 0.0444]
+DIAG n=64 kish=64.0 th=[0.13803971254076328, 0.6144777581106043, 0.0026777196908234183] sumth=0.755195 lr=1.3 gain=7.63e-11 ms=0.5023 irs=1.681 bms=0.5023 bfb=1.250 birs=1.681 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=128 kish=128.0 th=[0.03549379538125629, 0.9425289558229277, 0.0] sumth=0.978023 lr=2.4 gain=3.54e-11 ms=0.0971 irs=2.743 bms=0.1046 bfb=1.619 birs=2.803 push=NaN cap=false id=false sound=true se=false ase=false
+DIAG n=256 kish=256.0 th=[0.014910006852500355, 0.9159337027352807, 0.05374250586231712] sumth=0.984586 lr=3.1 gain=2.00e-10 ms=0.0843 irs=1.654 bms=0.0843 bfb=0.750 birs=1.654 push=NaN cap=false id=false sound=true se=true ase=false
+DIAG n=512 kish=512.0 th=[0.009651853233637375, 0.9164337066296004, 0.047807613933226856] sumth=0.973893 lr=3.5 gain=1.26e-9 ms=0.0795 irs=1.430 bms=0.0795 bfb=0.655 birs=1.430 push=NaN cap=false id=false sound=true se=true ase=false
+DIAG n=1024 kish=1024.0 th=[0.013703517609498101, 0.9501743508027699, 0.045045472097456886] sumth=1.008923 lr=26.7 gain=6.10e-12 ms=0.0206 irs=1.032 bms=0.0206 bfb=0.314 birs=1.032 push=NaN cap=false id=true sound=true se=true ase=true
+SEED 49 gap=0.564 online=[0.0409 0.9278 0.0213] batch=[0.0427 0.9228 0.0184]
+adcc2 p95 0.6568224518178298 max 1.1698179058399651
+ledger p95 0.6756452390417351 sorted top [0.564 0.634 0.676 0.747 1.17 ]

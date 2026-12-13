@@ -1,0 +1,194 @@
+win8/wNone-right-n0.0: ok, max movement 0 (0 ulps), 0 rows differ (1s)
+win8/wNone-right-n0.3: ok, max movement 1.79e-11 (145364 ulps), 19171 rows differ (1s)
+win8/wNone-left-n0.0: ok, max movement 6.32e-16 (5 ulps), 17916 rows differ (1s)
+win8/wNone-left-n0.3: ok, max movement 1.79e-11 (145364 ulps), 19865 rows differ (1s)
+win8/wNone-both-n0.0: ok, max movement 0 (0 ulps), 0 rows differ (1s)
+win8/wNone-both-n0.3: ok, max movement 1.79e-11 (145364 ulps), 19171 rows differ (1s)
+win8/wNone-none-n0.0: ok, max movement 6.32e-16 (5 ulps), 17916 rows differ (1s)
+win8/wNone-none-n0.3: ok, max movement 1.79e-11 (145364 ulps), 19865 rows differ (1s)
+win8/w3-right-n0.0: ok, max movement 0 (0 ulps), 0 rows differ (1s)
+win8/w3-right-n0.3: ok, max movement 1.50e-13 (865 ulps), 1137 rows differ (1s)
+win8/w3-left-n0.0: ok, max movement 1.26e-12 (6888 ulps), 18927 rows differ (1s)
+win8/w3-left-n0.3: ok, max movement 6.96e-14 (514 ulps), 19328 rows differ (1s)
+win8/w3-both-n0.0: ok, max movement 0 (0 ulps), 0 rows differ (1s)
+win8/w3-both-n0.3: ok, max movement 1.50e-13 (865 ulps), 1207 rows differ (1s)
+win8/w3-none-n0.0: ok, max movement 1.26e-12 (6888 ulps), 18940 rows differ (1s)
+win8/w3-none-n0.3: ok, max movement 1.37e-13 (1084 ulps), 19316 rows differ (1s)
+profile/mean-K1: ok, max movement 0 (0 ulps), 0 rows differ (1s)
+profile/mean-K2: ok, max movement 0 (0 ulps), 0 rows differ (1s)
+profile/mean-K8: ok, max movement 0 (0 ulps), 0 rows differ (1s)
+profile/var-K1: ok, max movement 0 (0 ulps), 0 rows differ (1s)
+profile/var-K2: ok, max movement 0 (0 ulps), 0 rows differ (1s)
+profile/var-K8: ok, max movement 0 (0 ulps), 0 rows differ (1s)
+profile/std-K1: ok, max movement 0 (0 ulps), 0 rows differ (1s)
+profile/std-K2: ok, max movement 0 (0 ulps), 0 rows differ (1s)
+profile/std-K8: ok, max movement 0 (0 ulps), 0 rows differ (1s)
+# Output comparison
+
+- A: `/private/tmp/claude-501/-Users-hgilde-dev-polars-online/1500c11d-aa39-4246-b368-45247642bebb/scratchpad/A_f775/rheon/polars/__init__.py` version 2.0.0, native 7e97299872fc, polars 2.1.0
+- B: `/Users/hgilde/dev/polars-online/.claude/slots/4/python/rheon/polars/__init__.py` version 2.0.0, native e9154111c226, polars 2.1.0
+- floor 1e-12, threads 2, 2026-12-02 00:12
+
+## win8
+
+Relative movement = |a-b| / max(|a|, |b|, 1e-12); max, 99.9th percentile and median are the worst column's, over the rows where both are finite. `live` is the median over float columns of the share of A's values that are not null: a case that never leaves warm-up shows it. Ulps are the doubles between a and b, no floor: max and p99.9 over the finite pairs, median over those that moved, and the count over the threshold.
+
+| case | rows | float cols (moved) | live | max | p99.9 | median | ulps max / p99.9 / median moved | over N ulps | rows differing | nulls -/+ | flips | state | time A min/med | time B min/med | B/A min, med |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| win8/wNone-right-n0.0 | 20,000 | 7 (0) | 100% | 0 | 0 | 0 | 0 / 0 / 0 | 0 | 0 | 0/0 | 0 | - | - | - | - |
+| win8/wNone-right-n0.3 | 20,000 | 7 (5) | 100% | 1.79e-11 | 1.26e-13 | 1.97e-16 | 145364 / 846 / 2 | 6,689 | 19,171 | 0/0 | 0 | - | - | - | - |
+| win8/wNone-left-n0.0 | 20,000 | 7 (5) | 100% | 6.32e-16 | 5.65e-16 | 1.25e-16 | 5 / 4 / 1 | 0 | 17,916 | 0/0 | 0 | - | - | - | - |
+| win8/wNone-left-n0.3 | 20,000 | 7 (7) | 100% | 1.79e-11 | 1.26e-13 | 2.06e-16 | 145364 / 808 / 2 | 6,739 | 19,865 | 0/0 | 0 | - | - | - | - |
+| win8/wNone-both-n0.0 | 20,000 | 7 (0) | 100% | 0 | 0 | 0 | 0 / 0 / 0 | 0 | 0 | 0/0 | 0 | - | - | - | - |
+| win8/wNone-both-n0.3 | 20,000 | 7 (5) | 100% | 1.79e-11 | 1.26e-13 | 1.97e-16 | 145364 / 846 / 2 | 6,689 | 19,171 | 0/0 | 0 | - | - | - | - |
+| win8/wNone-none-n0.0 | 20,000 | 7 (5) | 100% | 6.32e-16 | 5.65e-16 | 1.25e-16 | 5 / 4 / 1 | 0 | 17,916 | 0/0 | 0 | - | - | - | - |
+| win8/wNone-none-n0.3 | 20,000 | 7 (7) | 100% | 1.79e-11 | 1.26e-13 | 2.06e-16 | 145364 / 808 / 2 | 6,739 | 19,865 | 0/0 | 0 | - | - | - | - |
+| win8/w3-right-n0.0 | 20,000 | 7 (0) | 100% | 0 | 0 | 0 | 0 / 0 / 0 | 0 | 0 | 0/0 | 0 | - | - | - | - |
+| win8/w3-right-n0.3 | 20,000 | 7 (3) | 100% | 1.50e-13 | 4.14e-15 | 0 | 865 / 25 / 2 | 122 | 1,137 | 0/0 | 0 | - | - | - | - |
+| win8/w3-left-n0.0 | 20,000 | 7 (5) | 100% | 1.26e-12 | 2.83e-15 | 1.49e-16 | 6888 / 18 / 1 | 164 | 18,927 | 0/0 | 0 | - | - | - | - |
+| win8/w3-left-n0.3 | 20,000 | 7 (7) | 100% | 6.96e-14 | 6.20e-15 | 1.50e-16 | 514 / 42 / 1 | 238 | 19,328 | 0/0 | 0 | - | - | - | - |
+| win8/w3-both-n0.0 | 20,000 | 7 (0) | 100% | 0 | 0 | 0 | 0 / 0 / 0 | 0 | 0 | 0/0 | 0 | - | - | - | - |
+| win8/w3-both-n0.3 | 20,000 | 7 (3) | 100% | 1.50e-13 | 4.14e-15 | 0 | 865 / 27 / 2 | 140 | 1,207 | 0/0 | 0 | - | - | - | - |
+| win8/w3-none-n0.0 | 20,000 | 7 (5) | 100% | 1.26e-12 | 2.43e-15 | 1.48e-16 | 6888 / 17 / 1 | 165 | 18,940 | 0/0 | 0 | - | - | - | - |
+| win8/w3-none-n0.3 | 20,000 | 7 (7) | 100% | 1.37e-13 | 7.24e-15 | 1.48e-16 | 1084 / 48 / 1 | 238 | 19,316 | 0/0 | 0 | - | - | - | - |
+
+**win8/wNone-right-n0.3**
+
+| column | max | p99.9 | median | median (moved) | ulps max / p99.9 / median moved | over N ulps | abs max / p99.9 | rows differing | nulls -/+ | worst row |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `mean` | 1.79e-11 | 5.73e-14 | 1.92e-16 | 3.02e-16 | 145364 / 378 / 2 | 1,958 | 5.55e-16 / 3.33e-16 | 14,213 | 0/0 | 1167 |
+| `rate` | 6.04e-13 | 1.26e-13 | 1.56e-16 | 3.70e-16 | 5016 / 757 / 2 | 2,321 | 1.11e-16 / 4.16e-17 | 11,210 | 0/0 | 1161 |
+| `sum` | 6.04e-13 | 1.26e-13 | 1.67e-16 | 3.39e-16 | 3392 / 846 / 2 | 2,145 | 3.55e-15 / 3.55e-15 | 11,596 | 0/0 | 1161 |
+| `var` | 1.36e-15 | 1.07e-15 | 1.97e-16 | 2.52e-16 | 11 / 8 / 2 | 265 | 1.78e-15 / 1.33e-15 | 15,061 | 0/0 | 19693 |
+| `std` | 6.68e-16 | 6.06e-16 | 1.19e-16 | 1.94e-16 | 5 / 4 / 1 | 0 | 6.66e-16 / 6.66e-16 | 11,663 | 0/0 | 180 |
+
+**win8/wNone-left-n0.0**
+
+| column | max | p99.9 | median | median (moved) | ulps max / p99.9 / median moved | over N ulps | abs max / p99.9 | rows differing | nulls -/+ | worst row |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `var` | 6.32e-16 | 5.62e-16 | 1.24e-16 | 1.81e-16 | 5 / 4 / 1 | 0 | 1.33e-15 / 6.66e-16 | 11,611 | 0/0 | 3832 |
+| `var_x1` | 6.22e-16 | 5.65e-16 | 1.25e-16 | 1.86e-16 | 5 / 4 / 1 | 0 | 1.78e-15 / 8.88e-16 | 11,356 | 0/0 | 18802 |
+| `std` | 4.32e-16 | 3.62e-16 | 0 | 1.32e-16 | 3 / 2 / 1 | 0 | 4.44e-16 / 4.44e-16 | 7,391 | 0/0 | 887 |
+| `mean` | 3.08e-16 | 2.69e-16 | 0 | 1.48e-16 | 2 / 2 / 1 | 0 | 2.22e-16 / 1.11e-16 | 7,509 | 0/0 | 18451 |
+| `mean_x1` | 2.90e-16 | 2.73e-16 | 0 | 1.48e-16 | 2 / 2 / 1 | 0 | 4.44e-16 / 1.11e-16 | 7,727 | 0/0 | 700 |
+
+**win8/wNone-left-n0.3**
+
+| column | max | p99.9 | median | median (moved) | ulps max / p99.9 / median moved | over N ulps | abs max / p99.9 | rows differing | nulls -/+ | worst row |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `mean` | 1.79e-11 | 5.73e-14 | 1.98e-16 | 2.75e-16 | 145364 / 378 / 2 | 1,942 | 6.66e-16 / 3.33e-16 | 15,271 | 0/0 | 1182 |
+| `sum` | 6.04e-13 | 1.26e-13 | 1.72e-16 | 3.36e-16 | 3314 / 808 / 2 | 2,163 | 3.55e-15 / 3.55e-15 | 12,166 | 0/0 | 1162 |
+| `rate` | 6.04e-13 | 1.26e-13 | 1.64e-16 | 3.65e-16 | 4901 / 718 / 2 | 2,291 | 5.55e-17 / 4.16e-17 | 11,643 | 0/0 | 1162 |
+| `var` | 1.29e-15 | 1.09e-15 | 2.06e-16 | 2.63e-16 | 10 / 8 / 2 | 343 | 1.78e-15 / 1.33e-15 | 15,700 | 0/0 | 1327 |
+| `std` | 6.68e-16 | 6.11e-16 | 1.23e-16 | 1.96e-16 | 5 / 5 / 1 | 0 | 6.66e-16 / 6.66e-16 | 12,279 | 0/0 | 180 |
+| `var_x1` | 6.22e-16 | 5.65e-16 | 1.25e-16 | 1.86e-16 | 5 / 4 / 1 | 0 | 1.78e-15 / 8.88e-16 | 11,356 | 0/0 | 18802 |
+| `mean_x1` | 2.90e-16 | 2.73e-16 | 0 | 1.48e-16 | 2 / 2 / 1 | 0 | 4.44e-16 / 1.11e-16 | 7,727 | 0/0 | 700 |
+
+**win8/wNone-both-n0.3**
+
+| column | max | p99.9 | median | median (moved) | ulps max / p99.9 / median moved | over N ulps | abs max / p99.9 | rows differing | nulls -/+ | worst row |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `mean` | 1.79e-11 | 5.73e-14 | 1.92e-16 | 3.02e-16 | 145364 / 378 / 2 | 1,958 | 5.55e-16 / 3.33e-16 | 14,213 | 0/0 | 1167 |
+| `rate` | 6.04e-13 | 1.26e-13 | 1.56e-16 | 3.70e-16 | 5016 / 757 / 2 | 2,321 | 1.11e-16 / 4.16e-17 | 11,210 | 0/0 | 1161 |
+| `sum` | 6.04e-13 | 1.26e-13 | 1.67e-16 | 3.39e-16 | 3392 / 846 / 2 | 2,145 | 3.55e-15 / 3.55e-15 | 11,596 | 0/0 | 1161 |
+| `var` | 1.36e-15 | 1.07e-15 | 1.97e-16 | 2.52e-16 | 11 / 8 / 2 | 265 | 1.78e-15 / 1.33e-15 | 15,061 | 0/0 | 19693 |
+| `std` | 6.68e-16 | 6.06e-16 | 1.19e-16 | 1.94e-16 | 5 / 4 / 1 | 0 | 6.66e-16 / 6.66e-16 | 11,663 | 0/0 | 180 |
+
+**win8/wNone-none-n0.0**
+
+| column | max | p99.9 | median | median (moved) | ulps max / p99.9 / median moved | over N ulps | abs max / p99.9 | rows differing | nulls -/+ | worst row |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `var` | 6.32e-16 | 5.62e-16 | 1.24e-16 | 1.81e-16 | 5 / 4 / 1 | 0 | 1.33e-15 / 6.66e-16 | 11,611 | 0/0 | 3832 |
+| `var_x1` | 6.22e-16 | 5.65e-16 | 1.25e-16 | 1.86e-16 | 5 / 4 / 1 | 0 | 1.78e-15 / 8.88e-16 | 11,356 | 0/0 | 18802 |
+| `std` | 4.32e-16 | 3.62e-16 | 0 | 1.32e-16 | 3 / 2 / 1 | 0 | 4.44e-16 / 4.44e-16 | 7,391 | 0/0 | 887 |
+| `mean` | 3.08e-16 | 2.69e-16 | 0 | 1.48e-16 | 2 / 2 / 1 | 0 | 2.22e-16 / 1.11e-16 | 7,509 | 0/0 | 18451 |
+| `mean_x1` | 2.90e-16 | 2.73e-16 | 0 | 1.48e-16 | 2 / 2 / 1 | 0 | 4.44e-16 / 1.11e-16 | 7,727 | 0/0 | 700 |
+
+**win8/wNone-none-n0.3**
+
+| column | max | p99.9 | median | median (moved) | ulps max / p99.9 / median moved | over N ulps | abs max / p99.9 | rows differing | nulls -/+ | worst row |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `mean` | 1.79e-11 | 5.73e-14 | 1.98e-16 | 2.75e-16 | 145364 / 378 / 2 | 1,942 | 6.66e-16 / 3.33e-16 | 15,271 | 0/0 | 1182 |
+| `sum` | 6.04e-13 | 1.26e-13 | 1.72e-16 | 3.36e-16 | 3314 / 808 / 2 | 2,163 | 3.55e-15 / 3.55e-15 | 12,166 | 0/0 | 1162 |
+| `rate` | 6.04e-13 | 1.26e-13 | 1.64e-16 | 3.65e-16 | 4901 / 718 / 2 | 2,291 | 5.55e-17 / 4.16e-17 | 11,643 | 0/0 | 1162 |
+| `var` | 1.29e-15 | 1.09e-15 | 2.06e-16 | 2.63e-16 | 10 / 8 / 2 | 343 | 1.78e-15 / 1.33e-15 | 15,700 | 0/0 | 1327 |
+| `std` | 6.68e-16 | 6.11e-16 | 1.23e-16 | 1.96e-16 | 5 / 5 / 1 | 0 | 6.66e-16 / 6.66e-16 | 12,279 | 0/0 | 180 |
+| `var_x1` | 6.22e-16 | 5.65e-16 | 1.25e-16 | 1.86e-16 | 5 / 4 / 1 | 0 | 1.78e-15 / 8.88e-16 | 11,356 | 0/0 | 18802 |
+| `mean_x1` | 2.90e-16 | 2.73e-16 | 0 | 1.48e-16 | 2 / 2 / 1 | 0 | 4.44e-16 / 1.11e-16 | 7,727 | 0/0 | 700 |
+
+**win8/w3-right-n0.3**
+
+| column | max | p99.9 | median | median (moved) | ulps max / p99.9 / median moved | over N ulps | abs max / p99.9 | rows differing | nulls -/+ | worst row |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `mean` | 1.50e-13 | 4.14e-15 | 0 | 2.51e-16 | 865 / 25 / 2 | 108 | 4.44e-16 / 2.22e-16 | 881 | 0/0 | 80 |
+| `var` | 9.89e-16 | 7.35e-16 | 0 | 2.24e-16 | 8 / 5 / 2 | 14 | 1.33e-15 / 8.88e-16 | 909 | 0/0 | 7634 |
+| `std` | 5.26e-16 | 3.88e-16 | 0 | 1.85e-16 | 4 / 3 / 1 | 0 | 6.66e-16 / 4.44e-16 | 675 | 0/0 | 8646 |
+
+**win8/w3-left-n0.0**
+
+| column | max | p99.9 | median | median (moved) | ulps max / p99.9 / median moved | over N ulps | abs max / p99.9 | rows differing | nulls -/+ | worst row |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `mean` | 1.26e-12 | 2.31e-15 | 1.17e-16 | 1.69e-16 | 6888 / 16 / 1 | 80 | 4.44e-16 / 2.22e-16 | 10,644 | 0/0 | 3690 |
+| `mean_x1` | 4.32e-14 | 2.83e-15 | 1.18e-16 | 1.67e-16 | 300 / 18 / 1 | 72 | 4.44e-16 / 2.22e-16 | 10,811 | 0/0 | 6114 |
+| `var` | 8.84e-16 | 6.67e-16 | 1.46e-16 | 1.99e-16 | 6 / 5 / 1 | 3 | 1.78e-15 / 8.88e-16 | 13,035 | 0/0 | 18837 |
+| `var_x1` | 8.79e-16 | 6.92e-16 | 1.49e-16 | 1.97e-16 | 7 / 5 / 1 | 9 | 1.78e-15 / 1.33e-15 | 13,045 | 0/0 | 2262 |
+| `std` | 4.55e-16 | 4.20e-16 | 0 | 1.50e-16 | 3 / 3 / 1 | 0 | 6.66e-16 / 4.44e-16 | 8,970 | 0/0 | 14836 |
+
+**win8/w3-left-n0.3**
+
+| column | max | p99.9 | median | median (moved) | ulps max / p99.9 / median moved | over N ulps | abs max / p99.9 | rows differing | nulls -/+ | worst row |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `mean` | 6.96e-14 | 6.20e-15 | 1.22e-16 | 1.71e-16 | 514 / 42 / 1 | 141 | 4.44e-16 / 2.22e-16 | 11,184 | 0/0 | 12726 |
+| `mean_x1` | 4.32e-14 | 2.83e-15 | 1.18e-16 | 1.67e-16 | 300 / 18 / 1 | 72 | 4.44e-16 / 2.22e-16 | 10,811 | 0/0 | 6114 |
+| `var` | 1.06e-15 | 8.06e-16 | 1.50e-16 | 2.00e-16 | 8 / 5 / 1 | 16 | 1.78e-15 / 8.88e-16 | 13,266 | 0/0 | 6302 |
+| `var_x1` | 8.79e-16 | 6.92e-16 | 1.49e-16 | 1.97e-16 | 7 / 5 / 1 | 9 | 1.78e-15 / 1.33e-15 | 13,045 | 0/0 | 2262 |
+| `std` | 6.12e-16 | 4.36e-16 | 0 | 1.56e-16 | 4 / 3 / 1 | 0 | 6.66e-16 / 4.44e-16 | 9,060 | 0/0 | 14143 |
+| `rate` | 3.46e-16 | 2.05e-16 | 0 | 1.72e-16 | 2 / 1 / 1 | 0 | 2.78e-17 / 6.94e-18 | 68 | 0/0 | 14699 |
+| `sum` | 2.92e-16 | 1.74e-16 | 0 | 1.45e-16 | 2 / 1 / 1 | 0 | 1.78e-15 / 4.44e-16 | 74 | 0/0 | 14699 |
+
+**win8/w3-both-n0.3**
+
+| column | max | p99.9 | median | median (moved) | ulps max / p99.9 / median moved | over N ulps | abs max / p99.9 | rows differing | nulls -/+ | worst row |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `mean` | 1.50e-13 | 4.14e-15 | 0 | 2.60e-16 | 865 / 27 / 2 | 125 | 4.44e-16 / 2.22e-16 | 920 | 0/0 | 80 |
+| `var` | 9.89e-16 | 7.35e-16 | 0 | 2.22e-16 | 8 / 5 / 1 | 15 | 1.33e-15 / 8.88e-16 | 961 | 0/0 | 7634 |
+| `std` | 5.66e-16 | 3.95e-16 | 0 | 1.84e-16 | 4 / 3 / 1 | 0 | 6.66e-16 / 4.44e-16 | 696 | 0/0 | 15053 |
+
+**win8/w3-none-n0.0**
+
+| column | max | p99.9 | median | median (moved) | ulps max / p99.9 / median moved | over N ulps | abs max / p99.9 | rows differing | nulls -/+ | worst row |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `mean` | 1.26e-12 | 2.27e-15 | 1.17e-16 | 1.69e-16 | 6888 / 15 / 1 | 76 | 4.44e-16 / 2.22e-16 | 10,706 | 0/0 | 3690 |
+| `mean_x1` | 4.98e-14 | 2.43e-15 | 1.18e-16 | 1.68e-16 | 433 / 17 / 1 | 72 | 4.44e-16 / 2.22e-16 | 10,847 | 0/0 | 16458 |
+| `var_x1` | 8.79e-16 | 7.22e-16 | 1.48e-16 | 1.97e-16 | 7 / 5 / 1 | 13 | 1.78e-15 / 1.33e-15 | 12,924 | 0/0 | 2262 |
+| `var` | 8.43e-16 | 6.94e-16 | 1.46e-16 | 1.99e-16 | 7 / 5 / 1 | 4 | 1.78e-15 / 8.88e-16 | 12,992 | 0/0 | 2947 |
+| `std` | 4.68e-16 | 4.17e-16 | 0 | 1.49e-16 | 3 / 3 / 1 | 0 | 6.66e-16 / 4.44e-16 | 8,911 | 0/0 | 7115 |
+
+**win8/w3-none-n0.3**
+
+| column | max | p99.9 | median | median (moved) | ulps max / p99.9 / median moved | over N ulps | abs max / p99.9 | rows differing | nulls -/+ | worst row |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `mean` | 1.37e-13 | 7.24e-15 | 1.21e-16 | 1.72e-16 | 1084 / 48 / 1 | 137 | 4.44e-16 / 2.22e-16 | 11,125 | 0/0 | 3638 |
+| `mean_x1` | 4.98e-14 | 2.43e-15 | 1.18e-16 | 1.68e-16 | 433 / 17 / 1 | 72 | 4.44e-16 / 2.22e-16 | 10,847 | 0/0 | 16458 |
+| `var` | 1.06e-15 | 7.80e-16 | 1.48e-16 | 2.00e-16 | 8 / 5 / 1 | 16 | 2.66e-15 / 8.88e-16 | 13,150 | 0/0 | 6302 |
+| `var_x1` | 8.79e-16 | 7.22e-16 | 1.48e-16 | 1.97e-16 | 7 / 5 / 1 | 13 | 1.78e-15 / 1.33e-15 | 12,924 | 0/0 | 2262 |
+| `std` | 6.12e-16 | 4.34e-16 | 0 | 1.59e-16 | 4 / 3 / 1 | 0 | 6.66e-16 / 4.44e-16 | 9,012 | 0/0 | 14143 |
+| `rate` | 3.46e-16 | 2.21e-16 | 0 | 1.86e-16 | 2 / 1 / 1 | 0 | 2.78e-17 / 3.47e-18 | 74 | 0/0 | 14699 |
+| `sum` | 2.92e-16 | 1.89e-16 | 0 | 1.57e-16 | 2 / 1 / 1 | 0 | 1.78e-15 / 4.44e-16 | 84 | 0/0 | 14699 |
+
+## profile
+
+Relative movement = |a-b| / max(|a|, |b|, 1e-12); max, 99.9th percentile and median are the worst column's, over the rows where both are finite. `live` is the median over float columns of the share of A's values that are not null: a case that never leaves warm-up shows it. Ulps are the doubles between a and b, no floor: max and p99.9 over the finite pairs, median over those that moved, and the count over the threshold.
+
+| case | rows | float cols (moved) | live | max | p99.9 | median | ulps max / p99.9 / median moved | over N ulps | rows differing | nulls -/+ | flips | state | time A min/med | time B min/med | B/A min, med |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| profile/mean-K1 | 20,000 | 1 (0) | 100% | 0 | 0 | 0 | 0 / 0 / 0 | 0 | 0 | 0/0 | 0 | - | - | - | - |
+| profile/mean-K2 | 20,000 | 1 (0) | 100% | 0 | 0 | 0 | 0 / 0 / 0 | 0 | 0 | 0/0 | 0 | - | - | - | - |
+| profile/mean-K8 | 20,000 | 1 (0) | 100% | 0 | 0 | 0 | 0 / 0 / 0 | 0 | 0 | 0/0 | 0 | - | - | - | - |
+| profile/var-K1 | 20,000 | 1 (0) | 100% | 0 | 0 | 0 | 0 / 0 / 0 | 0 | 0 | 0/0 | 0 | - | - | - | - |
+| profile/var-K2 | 20,000 | 1 (0) | 100% | 0 | 0 | 0 | 0 / 0 / 0 | 0 | 0 | 0/0 | 0 | - | - | - | - |
+| profile/var-K8 | 20,000 | 1 (0) | 99% | 0 | 0 | 0 | 0 / 0 / 0 | 0 | 0 | 0/0 | 0 | - | - | - | - |
+| profile/std-K1 | 20,000 | 1 (0) | 100% | 0 | 0 | 0 | 0 / 0 / 0 | 0 | 0 | 0/0 | 0 | - | - | - | - |
+| profile/std-K2 | 20,000 | 1 (0) | 100% | 0 | 0 | 0 | 0 / 0 / 0 | 0 | 0 | 0/0 | 0 | - | - | - | - |
+| profile/std-K8 | 20,000 | 1 (0) | 99% | 0 | 0 | 0 | 0 / 0 / 0 | 0 | 0 | 0/0 | 0 | - | - | - | - |
+

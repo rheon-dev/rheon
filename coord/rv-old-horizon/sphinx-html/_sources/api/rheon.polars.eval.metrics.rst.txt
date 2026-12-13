@@ -1,0 +1,4 @@
+rheon.polars.eval.metrics
+=========================
+
+.. autofunction:: rheon.polars.eval.metrics

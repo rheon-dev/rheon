@@ -1,0 +1,4 @@
+rheon.polars.stream.load_checkpoint
+===================================
+
+.. autofunction:: rheon.polars.stream.load_checkpoint

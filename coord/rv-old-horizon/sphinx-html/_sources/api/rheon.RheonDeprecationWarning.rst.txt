@@ -1,0 +1,4 @@
+rheon.RheonDeprecationWarning
+=============================
+
+.. autoclass:: rheon.RheonDeprecationWarning

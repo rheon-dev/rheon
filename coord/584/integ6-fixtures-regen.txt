@@ -1,0 +1,60 @@
+test the_kish_sums_exponents_are_written ... ok
+test the_priors_shape_flag_is_written_where_a_shape_is_kept ... ok
+test the_scales_from_every_row_are_written ... ok
+test the_refit_is_written_part_full_and_done ... ok
+test the_shrinkage_is_written_in_every_form ... ok
+test the_sides_over_the_matched_rows_are_written ... ok
+test the_span_clock_forms_are_written ... ok
+test the_spent_levels_try_counts_are_written ... ok
+test the_target_spread_forms_are_written ... ok
+test the_warm_ups_new_forms_are_written ... ok
+test the_variant_names_are_frozen ... ok
+test kalmans_smoother_cases_hold_each_form ... ok
+test the_shrinkage_cases_write_every_form ... ok
+test regenerate_when_asked ... FAILED
+
+failures:
+
+---- regenerate_when_asked stdout ----
+
+thread 'regenerate_when_asked' (410271754) panicked at crates/rheon-core/tests/state_fixtures.rs:3470:5:
+PRINT_STATE_FIXTURES rewrote 0 fixtures, left 310 as written, and tested nothing; run again without it to test them
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    regenerate_when_asked
+
+test result: FAILED. 48 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.08s
+
+error: test failed, to rerun pass `-p rheon-core --test state_fixtures`
+test the_parent_prior_fixture_freezes_its_forms ... ok
+test the_profile_units_fixture_freezes_the_harmonic_sums ... ok
+test the_robust_se_types_fixture_freezes_its_forms ... ok
+test the_target_weight_fixture_freezes_its_forms ... ok
+test a_kept_schema_without_its_set_on_disk_is_refused ... ok
+test the_smoothed_bank_holds_each_form_when_saved ... ok
+test the_smoothed_embargo_bank_holds_each_form_when_saved ... ok
+test every_current_fixture_is_written_in_the_envelope ... ok
+test extra::regenerate_when_asked ... FAILED
+
+failures:
+
+---- extra::regenerate_when_asked stdout ----
+wrote bank_diagnosed.rs (239275 bytes)
+wrote bank_refit.rs (139728 bytes)
+wrote bank_robust_se_types.rs (105749 bytes)
+wrote bank_regression_variants.rs (110703 bytes)
+wrote bank_calibration_clock_embargo.rs (96865 bytes)
+
+thread 'extra::regenerate_when_asked' (410280469) panicked at crates/rheon-polars/tests/state_fixtures_extra/mod.rs:1372:5:
+PRINT_STATE_FIXTURES rewrote 5 fixtures, left 66 as written, and tested nothing; run again without it to test them
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    extra::regenerate_when_asked
+
+test result: FAILED. 27 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.90s
+
+error: test failed, to rerun pass `-p rheon-polars --test state_fixtures`

@@ -1,0 +1,118 @@
+.F.FF                                                                    [100%]
+=================================== FAILURES ===================================
+________________________ test_every_model_has_a_section ________________________
+
+    def test_every_model_has_a_section():
+        sys.path.insert(0, str(REPO / "tests"))
+>       from test_model_registry import MINIMAL
+
+tests/test_outputs_doc.py:56: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+.venv/lib/python3.14/site-packages/_pytest/assertion/rewrite.py:188: in exec_module
+    exec(co, module.__dict__)
+tests/test_model_registry.py:22: in <module>
+    import test_api_surface
+.venv/lib/python3.14/site-packages/_pytest/assertion/rewrite.py:188: in exec_module
+    exec(co, module.__dict__)
+tests/test_api_surface.py:46: in <module>
+    import rheon
+python/rheon/__init__.py:25: in <module>
+    from rheon import corr, gram, spec
+python/rheon/gram.py:78: in <module>
+    from rheon import _rheon as _native
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <noext._Block object at 0x106ebe270>, name = 'rheon._rheon'
+path = ['/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon']
+target = None
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "rheon._rheon":
+>           raise ImportError("blocked: static-check classification")
+E           ImportError: blocked: static-check classification
+
+../../coord/test-impact/classify/noext.py:6: ImportError
+__________ test_every_field_gives_its_dtype_and_where_else_it_is_null __________
+
+    def test_every_field_gives_its_dtype_and_where_else_it_is_null():
+        """Review 2026-10-06 (DA14): the page gave no field a dtype, and said when
+        a field is null for a few only. Each table gives the dtype
+        ``rheon.spec.output_index`` declares, and fills the *also null* column for
+        every field, so no reader has to find out where a field is null by
+        running it."""
+>       from rheon import polars as rp
+
+tests/test_outputs_doc.py:87: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+python/rheon/__init__.py:25: in <module>
+    from rheon import corr, gram, spec
+python/rheon/gram.py:78: in <module>
+    from rheon import _rheon as _native
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <noext._Block object at 0x106ebe270>, name = 'rheon._rheon'
+path = ['/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon']
+target = None
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "rheon._rheon":
+>           raise ImportError("blocked: static-check classification")
+E           ImportError: blocked: static-check classification
+
+../../coord/test-impact/classify/noext.py:6: ImportError
+_________ test_the_page_names_every_withheld_reason_the_bank_declares __________
+
+    def test_the_page_names_every_withheld_reason_the_bank_declares():
+        """`withheld_reason` is a `Categorical` whose values the bank declares: the page
+        lists each one, explains it, and counts them as the bank does, and it
+        shows `garch`'s `var_h<h>_<t>`, which `forecast_rows` writes. The
+        page once said six over a list of nine, of the bank's ten, and had no
+        forecast field (PLAN 578j, DOC-5)."""
+        import polars as pl
+    
+>       from rheon import polars as rp
+
+tests/test_outputs_doc.py:126: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+python/rheon/__init__.py:25: in <module>
+    from rheon import corr, gram, spec
+python/rheon/gram.py:78: in <module>
+    from rheon import _rheon as _native
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <noext._Block object at 0x106ebe270>, name = 'rheon._rheon'
+path = ['/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon']
+target = None
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "rheon._rheon":
+>           raise ImportError("blocked: static-check classification")
+E           ImportError: blocked: static-check classification
+
+../../coord/test-impact/classify/noext.py:6: ImportError
+=============================== warnings summary ===============================
+.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234
+.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234
+tests/test_outputs_doc.py::test_the_document_is_what_the_generator_writes
+tests/test_outputs_doc.py::test_every_model_has_a_section
+tests/test_outputs_doc.py::test_no_field_is_left_undocumented
+tests/test_outputs_doc.py::test_every_field_gives_its_dtype_and_where_else_it_is_null
+tests/test_outputs_doc.py::test_the_page_names_every_withheld_reason_the_bank_declares
+.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234
+  /Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234: PytestConfigWarning: Failed to import filter module 'None': error::rheon.RheonDeprecationWarning
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_outputs_doc.py::test_every_model_has_a_section - ImportErro...
+FAILED tests/test_outputs_doc.py::test_every_field_gives_its_dtype_and_where_else_it_is_null
+FAILED tests/test_outputs_doc.py::test_the_page_names_every_withheld_reason_the_bank_declares
+=========================== warnings summary (final) ===========================
+.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234
+  /Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234: PytestConfigWarning: Failed to import filter module 'None': error::rheon.RheonDeprecationWarning
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+3 failed, 2 passed, 9 warnings in 0.72s
+/Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234: PytestConfigWarning: Failed to import filter module 'None': error::rheon.RheonDeprecationWarning
+  warnings.warn(

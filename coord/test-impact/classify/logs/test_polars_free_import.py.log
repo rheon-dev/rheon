@@ -1,0 +1,46 @@
+......F....                                                              [100%]
+=================================== FAILURES ===================================
+________ test_with_polars_installed_the_python_side_imports_none_of_it _________
+
+    def test_with_polars_installed_the_python_side_imports_none_of_it() -> None:
+        """`import rheon` imports exactly the Polars modules the compiled
+        extension imports when loaded on its own (its allocator's capsule): the
+        Python modules add none. And `rheon.polars` is the full package."""
+>       import rheon
+
+tests/test_polars_free_import.py:184: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+python/rheon/__init__.py:25: in <module>
+    from rheon import corr, gram, spec
+python/rheon/gram.py:78: in <module>
+    from rheon import _rheon as _native
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <noext._Block object at 0x1035c2270>, name = 'rheon._rheon'
+path = ['/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon']
+target = None
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "rheon._rheon":
+>           raise ImportError("blocked: static-check classification")
+E           ImportError: blocked: static-check classification
+
+../../coord/test-impact/classify/noext.py:6: ImportError
+=============================== warnings summary ===============================
+.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234: 3 warnings
+tests/test_polars_free_import.py: 11 warnings
+  /Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234: PytestConfigWarning: Failed to import filter module 'None': error::rheon.RheonDeprecationWarning
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_polars_free_import.py::test_with_polars_installed_the_python_side_imports_none_of_it
+=========================== warnings summary (final) ===========================
+.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234
+  /Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234: PytestConfigWarning: Failed to import filter module 'None': error::rheon.RheonDeprecationWarning
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+1 failed, 10 passed, 15 warnings in 1.45s
+/Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234: PytestConfigWarning: Failed to import filter module 'None': error::rheon.RheonDeprecationWarning
+  warnings.warn(

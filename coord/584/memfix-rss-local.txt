@@ -1,0 +1,18 @@
+12:33  up 32 days, 13:14, 3 users, load averages: 2.65 2.97 2.88
+.                                                                        [100%]
+1 passed in 7.05s
+== alone
+| rss.bocpd_runs.darwin | 18.25 | 23.625 | +29.45% | +28.03% |  |
+
+
+no tests ran in 0.00s
+== after
+12:33  up 32 days, 13:15, 3 users, load averages: 2.84 3.00 2.89
+
+
+no tests ran in 0.00s
+== after tests/test_bocpd.py tests/test_second_opinion_bocpd.py 
+128 passed in 95.22s (0:01:35)
+== after tests/test_bocpd.py and the field test
+| rss.bocpd_runs.darwin | 18.25 | 23.125 | +26.71% | +25.32% |  |
+12:36  up 32 days, 13:18, 3 users, load averages: 2.32 2.71 2.78

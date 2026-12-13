@@ -1,0 +1,4 @@
+rheon.spec.sarima
+=================
+
+.. autofunction:: rheon.spec.sarima

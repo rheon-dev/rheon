@@ -1,0 +1,4 @@
+LazyFrame.rheon.unnest
+======================
+
+.. automethod:: rheon.polars._frame.LazyFrameRheonNamespace.unnest

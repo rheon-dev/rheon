@@ -1,0 +1,72 @@
+E           AssertionError: (6, np.float64(2.2289275052869604), np.float64(2.23606797749979))
+tests/test_second_opinion_warmup_gate.py:96: AssertionError
+E           AssertionError: (1e-12, 11)
+tests/test_second_opinion_warmup_gate.py:114: AssertionError
+E       AssertionError: 8
+tests/test_second_opinion_warmup_gate.py:221: AssertionError
+E                   AssertionError: (inf, 7, np.float64(5.839711828603105), np.float64(0.6497758677054083))
+tests/test_second_opinion_warmup_gate.py:154: AssertionError
+E               AssertionError: assert 0 == ((2 * (2 + 1)) + 2)
+tests/test_second_opinion_warmup_gate.py:181: AssertionError
+E       AssertionError: (3, inf, 22.349590546323896)
+tests/test_second_opinion_warmup_gate.py:245: AssertionError
+E       AssertionError: (3, 500.0, 3.517451335888005)
+tests/test_second_opinion_warmup_gate.py:245: AssertionError
+E           AssertionError: (3, inf, 10, 1.4267318496053258)
+tests/test_second_opinion_warmup_gate.py:273: AssertionError
+E       AssertionError: (10, inf, 30.93505373606727)
+tests/test_second_opinion_warmup_gate.py:245: AssertionError
+E       AssertionError: (10, 500.0, 6.4779448659529395)
+tests/test_second_opinion_warmup_gate.py:245: AssertionError
+E       AssertionError: (30, inf, 26.29809524526704)
+tests/test_second_opinion_warmup_gate.py:245: AssertionError
+E           AssertionError: (3, 200.0, 10, 1.1455532146652176)
+tests/test_second_opinion_warmup_gate.py:273: AssertionError
+E           AssertionError: (10, inf, 24, 1.6847214479558557)
+tests/test_second_opinion_warmup_gate.py:273: AssertionError
+____________ test_a_gated_slot_is_passed_over_for_one_that_predicts ____________
+    def test_a_gated_slot_is_passed_over_for_one_that_predicts():
+E       AssertionError: assert 2837 == 0
+tests/test_grid_selection_memory.py:76: AssertionError
+E           TypeError: spec "m": ewridge() takes no parameter "selection_half_life". Remove it, or correct its spelling.
+E           AssertionError: (10, 200.0, 24, 1.374553689617273)
+tests/test_second_opinion_warmup_gate.py:273: AssertionError
+E           AssertionError: selected_y
+tests/test_grid_selection_memory.py:158: AssertionError
+E       AssertionError: (30, 500.0, 11.068971636328634)
+tests/test_second_opinion_warmup_gate.py:245: AssertionError
+E               AssertionError: (4, np.float64(-1.5784052693523651), np.float64(-1.578405259063704))
+tests/test_grid_selection_memory.py:121: AssertionError
+E           AssertionError: (30, inf, 64, 1.865642865176977)
+tests/test_second_opinion_warmup_gate.py:273: AssertionError
+E       AssertionError: 0.015598257823537132
+tests/test_grid_selection_memory.py:191: AssertionError
+E           AssertionError: (30, 200.0, 64, 1.44709599599725)
+tests/test_second_opinion_warmup_gate.py:273: AssertionError
+E       AssertionError: 0.023524358570972403
+tests/test_grid_selection_memory.py:201: AssertionError
+PASSED tests/test_second_opinion_warmup_gate.py::test_sigma_does_not_move_with_the_gates
+FAILED tests/test_second_opinion_warmup_gate.py::test_the_gate_reads_a_fresh_rows_variance_at_equal_weights
+FAILED tests/test_second_opinion_warmup_gate.py::test_the_first_served_row_is_past_twice_the_coefficients
+FAILED tests/test_second_opinion_warmup_gate.py::test_ar_reads_the_same_gate
+FAILED tests/test_second_opinion_warmup_gate.py::test_sigma_is_the_row_scale_of_the_deflated_fold
+FAILED tests/test_second_opinion_warmup_gate.py::test_a_weights_scale_moves_no_output_but_weight_sum
+FAILED tests/test_second_opinion_warmup_gate.py::test_the_first_served_row_errs_no_more_than_the_gate_allows[inf-3]
+FAILED tests/test_second_opinion_warmup_gate.py::test_the_first_served_row_errs_no_more_than_the_gate_allows[500.0-3]
+FAILED tests/test_second_opinion_warmup_gate.py::test_sigma_and_zscore_are_on_scale_in_warm_up[inf-3]
+FAILED tests/test_second_opinion_warmup_gate.py::test_the_first_served_row_errs_no_more_than_the_gate_allows[inf-10]
+FAILED tests/test_second_opinion_warmup_gate.py::test_the_first_served_row_errs_no_more_than_the_gate_allows[500.0-10]
+FAILED tests/test_second_opinion_warmup_gate.py::test_the_first_served_row_errs_no_more_than_the_gate_allows[inf-30]
+FAILED tests/test_second_opinion_warmup_gate.py::test_sigma_and_zscore_are_on_scale_in_warm_up[200.0-3]
+FAILED tests/test_second_opinion_warmup_gate.py::test_sigma_and_zscore_are_on_scale_in_warm_up[inf-10]
+FAILED tests/test_grid_selection_memory.py::test_a_gated_slot_is_passed_over_for_one_that_predicts
+FAILED tests/test_grid_selection_memory.py::test_an_explicit_memory_and_eta_are_honoured
+FAILED tests/test_second_opinion_warmup_gate.py::test_sigma_and_zscore_are_on_scale_in_warm_up[200.0-10]
+FAILED tests/test_grid_selection_memory.py::test_a_weights_scale_and_the_chunking_move_nothing
+FAILED tests/test_second_opinion_warmup_gate.py::test_the_first_served_row_errs_no_more_than_the_gate_allows[500.0-30]
+FAILED tests/test_grid_selection_memory.py::test_the_score_is_an_ew_mean_at_one_memory
+FAILED tests/test_second_opinion_warmup_gate.py::test_sigma_and_zscore_are_on_scale_in_warm_up[inf-30]
+FAILED tests/test_grid_selection_memory.py::test_selection_costs_little_on_a_steady_stream
+FAILED tests/test_second_opinion_warmup_gate.py::test_sigma_and_zscore_are_on_scale_in_warm_up[200.0-30]
+FAILED tests/test_grid_selection_memory.py::test_selection_beats_every_fixed_slot_when_the_best_one_changes
+23 failed, 1 passed in 2.89s

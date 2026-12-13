@@ -1,0 +1,4 @@
+rheon.polars.ModelBank.last_row
+===============================
+
+.. automethod:: rheon.polars.ModelBank.last_row

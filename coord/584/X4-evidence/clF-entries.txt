@@ -1,0 +1,58 @@
+2984: - **`predict` scores a row after a break as `fit_predict` reads it**
+2993: - **A window's refusal names the row and the bytes** (PLAN 491). A chunk
+2999: - **`output_index` tells `spectral`'s periods apart** (PLAN 491). Each
+3003: - **`garch` gives the same numbers on every platform** (W10's CI on
+3037: - **`garch` reports only a process its start's rows identify, and its
+3085: - **`glm`'s refit gives the same fit on every platform** (W9's CI on
+3110: - **Under `label_clock`, a row of weight 0 steps the clock as under
+3148: - **`audit` learns nothing from a row of weight 0** (hard rule 9; the
+3161: - **A query under `group_close` with nowhere to put the closed groups
+3167: - **Three more kinds of damaged state file are refused at load, and a
+3177: - **A bank's and a window run's state file end with a checksum, checked
+3200: - **Two text group keys whose hashes collide are two groups** (review
+3211: - **A NUL character in a spec's name, a target's name or a `with_windows`
+3217: - **A feature named `intercept` beside `fit_intercept=True` is refused**
+3222: - **A chunk of no rows built without dtypes no longer pins a clock's
+3228: - **A clock field shown in a coarser unit floors an instant before 1970**
+3234: - **A command-line run under `group_close` keeps nothing of a closed
+3242: - **A `--skip-learned` error names the input's row** (review P12), where it
+3245: - **The command line refuses two paths that name one file** (review P4):
+3251: - **An unwritable `save_state` directory is refused before the run**
+3256: - **The command line's text and IPC outputs take every column Python's
+3267: - **`--dry-run` lays out the output** (review P13), so an input column
+3270: - `lasso`: under a `window_size`, `solve_failures` counts a coordinate
+3282: - **`sgd` and `pa` with `standardize` come back from a long clock gap.**
+3295: - **`sgd` and `pa` with `standardize` read each row in the stream's own
+3335: - **`kalman` with `standardize` comes back from a long clock gap.** `b`
+3351: - `kalman` with `revert_half_life`: `predict` withholds the prediction
+3357: - `holt` reads a weight below the smallest normal double, `2⁻¹⁰²²`, as 0:
+3364: - `lasso` withholds a prediction whose `β·x` is beyond the largest double,
+3370: - `lf.rheon.predict(bank)` runs from several threads at once on one bank, as
+3377: - Refusals that came as Python's or pyo3's own words now name the call and
+3386: - `rheon.corr` checks three more arguments by name: `mp_edge` and
+3392: - `rheon.gram`'s numpy functions (`merge`, `subset`, `correlation`,
+3400: - With only the old `POLARS_ONLINE_WARN_UNSTABLE=1` set, the
+3405: - `rp.stream.with_windows` checks `chunk_size` as `refresh_time` and
+3410: - **A `glm`'s `hit_rate` is its family's** (review 2026-11-23, GLM-METRICS).
+3419: - **`rp.stream.merge(...).head(n)` reads no row past the slice** (review
+3424: - **A number clock whose capped-off time passes the largest double is
+3433: - **A row of weight 0 under `embargo` or `label_clock` releases nothing**
+3449: - **A row of weight 0 that starts a fresh session reads a fresh stream's
+3457: - **`summary()["weight_sum_settled"]` leaves out the rows of weight 0**
+3463: - **`ew_class` holds `min_weight` to its labelled rows** (review
+3474: - **`rheon.gram.solve_subsets` and the LARS paths pool a part with no
+3486: - **A refit over a span of the clock holds its ageing rows to
+3494: - **`ModelBank.skip_learned` and `--skip-learned` drop a group a monotone
+3502: - The refit budget's notice names the setting each model sizes its refit
+3514: - **`hawkes`' window holds nothing of the rows that have left it**
+3524: - **`hawkes` is held to the 64 MiB ceiling of `max_state_bytes`**, checks
+3536: - **`hmm` refuses a `tvtp_coef` that is not finite in a Rust or TOML
+3554: - **`hmm` reads given covariances that are the same diagonal in every
+3570: - **`kalman`'s square-root form holds at every scale** (review 2026-11-23,
+3582: - **`kalman` under `standardize` reads the moments' own gap** (review
+3597: - **A window's mean keeps the digits of its spread at a level** (review
+3615: - **`bocpd` keeps its joint a number** (review 2026-11-23, BOCPD-1,
+3631: - `glm`'s docstring and the models guide say what `max_step=1` does after
+3640: - The release comparison now starts `garch` and `dcc`, on returns
+3650: - The guides name the frame namespace `rheon` throughout, the output
+3655: - Every output is compared with the newest release's, bit for bit, on every

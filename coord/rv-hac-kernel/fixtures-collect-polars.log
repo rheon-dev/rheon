@@ -1,0 +1,48 @@
+COLLECT v61/bank_diagnosed: v61/bank_diagnosed: fit_predict.diagnosed.se_coef_hc0[3], row 0: got Some(0.010145869721884825), frozen Some(0.010145874701270699)
+COLLECT v62/bank_diagnosed: v62/bank_diagnosed: fit_predict.diagnosed.se_coef_hc0[3], row 0: got Some(0.010145869721884825), frozen Some(0.010145874701270699)
+COLLECT v63/bank_diagnosed: v63/bank_diagnosed: fit_predict.diagnosed.se_coef_hc0[3], row 0: got Some(0.010145869721884825), frozen Some(0.010145874701270699)
+COLLECT v64/bank_diagnosed: v64/bank_diagnosed: fit_predict.diagnosed.se_coef_hc0[3], row 0: got Some(0.010145869721884825), frozen Some(0.010145874701270699)
+COLLECT v64/bank_reset: v64/bank_reset: loaded, the state does not save the current schema's fixture bytes of the same kind: the loader converts it to another state than this build reaches from the same stream
+COLLECT v64/bank_reset_held: v64/bank_reset_held: loaded, the state does not save the current schema's fixture bytes of the same kind: the loader converts it to another state than this build reaches from the same stream
+COLLECT v65/bank_diagnosed: v65/bank_diagnosed: fit_predict.diagnosed.se_coef_hc0[3], row 0: got Some(0.010145869721884825), frozen Some(0.010145874701270699)
+COLLECT v65/bank_reset: v65/bank_reset: loaded, the state does not save the current schema's fixture bytes of the same kind: the loader converts it to another state than this build reaches from the same stream
+COLLECT v65/bank_reset_held: v65/bank_reset_held: loaded, the state does not save the current schema's fixture bytes of the same kind: the loader converts it to another state than this build reaches from the same stream
+COLLECT v66/bank_diagnosed: v66/bank_diagnosed: fit_predict.diagnosed.se_coef_hc0[3], row 0: got Some(0.010145869721884825), frozen Some(0.010145874701270699)
+COLLECT v66/bank_reset: v66/bank_reset: loaded, the state does not save the current schema's fixture bytes of the same kind: the loader converts it to another state than this build reaches from the same stream
+COLLECT v66/bank_reset_held: v66/bank_reset_held: loaded, the state does not save the current schema's fixture bytes of the same kind: the loader converts it to another state than this build reaches from the same stream
+COLLECT v67/bank_diagnosed: v67/bank_diagnosed: fit_predict.diagnosed.se_coef_hc0[3], row 0: got Some(0.010145869721884825), frozen Some(0.010145874701270699)
+COLLECT v67/bank_reset: v67/bank_reset: loaded, the state does not save the current schema's fixture bytes of the same kind: the loader converts it to another state than this build reaches from the same stream
+COLLECT v67/bank_reset_held: v67/bank_reset_held: loaded, the state does not save the current schema's fixture bytes of the same kind: the loader converts it to another state than this build reaches from the same stream
+COLLECT v68/bank_diagnosed: v68/bank_diagnosed: fit_predict.diagnosed.se_coef_hc0[3], row 0: got Some(0.010145869721884825), frozen Some(0.010145874701270699)
+COLLECT v68/bank_reset: v68/bank_reset: loaded, the state does not save the current schema's fixture bytes of the same kind: the loader converts it to another state than this build reaches from the same stream
+COLLECT v68/bank_reset_held: v68/bank_reset_held: loaded, the state does not save the current schema's fixture bytes of the same kind: the loader converts it to another state than this build reaches from the same stream
+COLLECT v69/bank_diagnosed: v69/bank_diagnosed: fit_predict.diagnosed.se_coef_hc0[3], row 0: got Some(0.010145869721884825), frozen Some(0.010145874701270699)
+COLLECT v69/bank_reset: v69/bank_reset: loaded, the state does not save the current schema's fixture bytes of the same kind: the loader converts it to another state than this build reaches from the same stream
+COLLECT v69/bank_reset_held: v69/bank_reset_held: loaded, the state does not save the current schema's fixture bytes of the same kind: the loader converts it to another state than this build reaches from the same stream
+COLLECT v70/bank_diagnosed: v70/bank_diagnosed: fit_predict.diagnosed.se_coef_hc0[3], row 0: got Some(0.010145869721884825), frozen Some(0.010145874701270699)
+COLLECT v70/bank_reset: v70/bank_reset: loaded, the state does not save the current schema's fixture bytes of the same kind: the loader converts it to another state than this build reaches from the same stream
+COLLECT v70/bank_reset_held: v70/bank_reset_held: loaded, the state does not save the current schema's fixture bytes of the same kind: the loader converts it to another state than this build reaches from the same stream
+COLLECT v71/bank_diagnosed: v71/bank_diagnosed: fit_predict.diagnosed.se_coef_hc0[3], row 0: got Some(0.010145869721884825), frozen Some(0.010145874701270699)
+COLLECT v71/bank_reset: v71/bank_reset: loaded, the state does not save the current schema's fixture bytes of the same kind: the loader converts it to another state than this build reaches from the same stream
+COLLECT v71/bank_reset_held: v71/bank_reset_held: loaded, the state does not save the current schema's fixture bytes of the same kind: the loader converts it to another state than this build reaches from the same stream
+COLLECT v72/bank_conformal_scores: v72/bank_conformal_scores: loaded, the state does not save the current schema's fixture bytes of the same kind: the loader converts it to another state than this build reaches from the same stream
+COLLECT v72/bank_constrained: v72/bank_constrained: loaded, the state does not save the current schema's fixture bytes of the same kind: the loader converts it to another state than this build reaches from the same stream
+COLLECT v72/bank_diagnosed: v72/bank_diagnosed: fit_predict.diagnosed.se_coef_hc0[3], row 0: got Some(0.010145869721884825), frozen Some(0.010145874701270699)
+COLLECT v72/bank_drift_kinds: v72/bank_drift_kinds: loaded, the state does not save the current schema's fixture bytes of the same kind: the loader converts it to another state than this build reaches from the same stream
+COLLECT v72/bank_drift_ranges: v72/bank_drift_ranges: loaded, the state does not save the current schema's fixture bytes of the same kind: the loader converts it to another state than this build reaches from the same stream
+COLLECT v72/bank_label_clock: v72/bank_label_clock: converted, but for ["last_learned", "checksum"]
+COLLECT v72/bank_reset: v72/bank_reset: loaded, the state does not save the current schema's fixture bytes of the same kind: the loader converts it to another state than this build reaches from the same stream
+COLLECT v72/bank_reset_held: v72/bank_reset_held: loaded, the state does not save the current schema's fixture bytes of the same kind: the loader converts it to another state than this build reaches from the same stream
+COLLECT v72/bank_robust_se_types: v72/bank_robust_se_types: fit_predict.robust_se_hc.se_coef_hc0[0], row 0: got Some(0.011392980078508926), frozen Some(0.011392987563723818)
+COLLECT v73/bank_calibration_clock_embargo: v73/bank_calibration_clock_embargo: loaded, the state does not save the current schema's fixture bytes of the same kind: the loader converts it to another state than this build reaches from the same stream
+COLLECT v73/bank_conformal_scores: v73/bank_conformal_scores: loaded, the state does not save the current schema's fixture bytes of the same kind: the loader converts it to another state than this build reaches from the same stream
+COLLECT v73/bank_constrained: v73/bank_constrained: loaded, the state does not save the current schema's fixture bytes of the same kind: the loader converts it to another state than this build reaches from the same stream
+COLLECT v73/bank_diagnosed: v73/bank_diagnosed: fit_predict.diagnosed.se_coef_hc0[3], row 0: got Some(0.009815480836791015), frozen Some(0.009815485419116407)
+COLLECT v73/bank_drift_kinds: v73/bank_drift_kinds: loaded, the state does not save the current schema's fixture bytes of the same kind: the loader converts it to another state than this build reaches from the same stream
+COLLECT v73/bank_drift_ranges: v73/bank_drift_ranges: loaded, the state does not save the current schema's fixture bytes of the same kind: the loader converts it to another state than this build reaches from the same stream
+COLLECT v73/bank_horizon_span: v73/bank_horizon_span: fit_predict.hs_num.se_coef_hc0[0], row 0: got Some(0.017153872242871605), frozen Some(0.017153910588458162)
+COLLECT v73/bank_label_clock: v73/bank_label_clock: loaded, the state does not save the current schema's fixture bytes of the same kind: the loader converts it to another state than this build reaches from the same stream
+COLLECT v73/bank_reset: v73/bank_reset: loaded, the state does not save the current schema's fixture bytes of the same kind: the loader converts it to another state than this build reaches from the same stream
+COLLECT v73/bank_reset_held: v73/bank_reset_held: loaded, the state does not save the current schema's fixture bytes of the same kind: the loader converts it to another state than this build reaches from the same stream
+COLLECT v73/bank_robust_se_types: v73/bank_robust_se_types: loaded, the state does not save the current schema's fixture bytes of the same kind: the loader converts it to another state than this build reaches from the same stream
+COLLECT v73/bank_robust_se_warming: v73/bank_robust_se_warming: loaded, the state does not save the current schema's fixture bytes of the same kind: the loader converts it to another state than this build reaches from the same stream

@@ -1,0 +1,9 @@
+test bank::pinned_tests::a_spec_that_leaves_out_what_the_file_gave_takes_the_files_value ... FAILED
+test bank::pinned_tests::a_default_spelled_out_loads_and_another_value_is_refused ... FAILED
+test bank::pinned_tests::a_saved_bank_goes_on_under_the_defaults_it_was_built_with ... FAILED
+thread 'bank::pinned_tests::a_spec_that_leaves_out_what_the_file_gave_takes_the_files_value' (579230116) panicked at crates/rheon-polars/src/bank/pinned_tests.rs:252:64:
+called `Result::unwrap()` on an `Err` value: "state file: its specs do not match the bank's specs: spec \"p\" (1 of 1) differs at drift_delta: 0.05 in the file, null in the bank. Load the state with the specs it was saved with."
+thread 'bank::pinned_tests::a_default_spelled_out_loads_and_another_value_is_refused' (579230114) panicked at crates/rheon-polars/src/bank/pinned_tests.rs:226:33:
+thread 'bank::pinned_tests::a_saved_bank_goes_on_under_the_defaults_it_was_built_with' (579230115) panicked at crates/rheon-polars/src/bank/pinned_tests.rs:102:5:
+the saved bank moved with the code
+test result: FAILED. 0 passed; 3 failed; 0 ignored; 0 measured; 690 filtered out; finished in 0.05s

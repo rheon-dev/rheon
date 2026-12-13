@@ -1,0 +1,4 @@
+rheon.polars.ModelBank.save_bytes
+=================================
+
+.. automethod:: rheon.polars.ModelBank.save_bytes

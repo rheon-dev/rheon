@@ -1,0 +1,4 @@
+rheon.spec.huber
+================
+
+.. autofunction:: rheon.spec.huber

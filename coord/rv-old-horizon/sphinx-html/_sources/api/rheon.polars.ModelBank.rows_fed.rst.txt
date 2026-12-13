@@ -1,0 +1,4 @@
+rheon.polars.ModelBank.rows_fed
+===============================
+
+.. autoproperty:: rheon.polars.ModelBank.rows_fed

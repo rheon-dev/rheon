@@ -1,0 +1,4 @@
+rheon.polars.ModelBank.drop_groups
+==================================
+
+.. automethod:: rheon.polars.ModelBank.drop_groups

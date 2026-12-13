@@ -1,0 +1,22 @@
+=============================== warnings summary ===============================
+tests/test_robust_se_penalty.py::test_the_mean_ridge_is_ridge_times_the_breads_weight_on_the_slopes[150.0-3.0]
+  /Users/hgilde/dev/polars-online/.claude/slots/2/tests/test_robust_se_penalty.py:68: ReadinessWarning: spec "m": the coefficient of "x0" is 0.251 data and 0.749 ridge, so its support_coef is below 0.5 and the rows do not determine it. Where the column duplicates another or is constant, predictions are unaffected but the coefficient's split among such columns is arbitrary, and where the ridge is as large as the feature's variance, the ridge shrinks the coefficient toward 0. Remove the duplicated or constant column, or lower ridge below the feature's variance.
+    return rp.ModelBank([spec]).fit_predict(df).unnest("m")
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_robust_se_penalty.py::test_the_mean_ridge_is_ridge_times_the_breads_weight_on_the_slopes[150.0-0.3]
+FAILED tests/test_robust_se_penalty.py::test_the_mean_ridge_is_ridge_times_the_breads_weight_on_the_slopes[inf-3.0]
+FAILED tests/test_robust_se_penalty.py::test_standardize_penalizes_each_slope_at_its_variance
+FAILED tests/test_robust_se_penalty.py::test_the_mean_ridge_is_ridge_times_the_breads_weight_on_the_slopes[inf-0.03]
+FAILED tests/test_robust_se_penalty.py::test_the_mean_ridge_is_ridge_times_the_breads_weight_on_the_slopes[150.0-0.03]
+FAILED tests/test_robust_se_penalty.py::test_the_mean_ridge_is_ridge_times_the_breads_weight_on_the_slopes[150.0-3.0]
+FAILED tests/test_robust_se_penalty.py::test_through_the_origin_the_weight_is_the_sandwichs_own
+FAILED tests/test_robust_se_penalty.py::test_the_mean_ridge_is_ridge_times_the_breads_weight_on_the_slopes[inf-0.3]
+FAILED tests/test_robust_se_penalty.py::test_the_sum_scale_penalizes_every_coefficient_as_given
+FAILED tests/test_robust_se_penalty.py::test_a_memory_of_its_own_reads_the_penalty_at_its_weight
+FAILED tests/test_robust_se_penalty.py::test_huber_reads_the_ridge_beside_its_own_bread
+FAILED tests/test_robust_se_penalty.py::test_rls_reads_what_is_left_of_its_prior[inf]
+FAILED tests/test_robust_se_penalty.py::test_a_duplicated_column_has_standard_errors_under_a_ridge
+FAILED tests/test_robust_se_penalty.py::test_rls_reads_what_is_left_of_its_prior[200.0]
+14 failed, 1 warning in 4.03s

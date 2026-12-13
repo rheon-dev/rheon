@@ -1,0 +1,6 @@
+lambda 0.98 radius end    r2 0.2: withheld rows 0.520 | checks 354 exact<=1x 176 | converged&exact>3x 0 converged&exact>1x 42 | withheld&exact<=1x 50 (<=0.3x 0) | reanchors 9
+lambda 0.98 radius anchor r2 0.2: withheld rows 0.253 | checks 354 exact<=1x 176 | converged&exact>3x 0 converged&exact>1x 96 | withheld&exact<=1x 4 (<=0.3x 0) | reanchors 5
+lambda 0.98 radius mean   r2 0.2: withheld rows 0.476 | checks 354 exact<=1x 176 | converged&exact>3x 0 converged&exact>1x 53 | withheld&exact<=1x 42 (<=0.3x 0) | reanchors 8
+lambda 0.98 radius min    r2 0.2: withheld rows 0.255 | checks 354 exact<=1x 176 | converged&exact>3x 0 converged&exact>1x 95 | withheld&exact<=1x 4 (<=0.3x 0) | reanchors 5
+lambda 0.98 radius end    r2 0.8: withheld rows 0.365 | checks 354 exact<=1x 176 | converged&exact>3x 0 converged&exact>1x 100 | withheld&exact<=1x 48 (<=0.3x 0) | reanchors 6
+lambda 0.98 radius none   r2 0.2: withheld rows 0.021 | checks 354 exact<=1x 176 | converged&exact>3x 0 converged&exact>1x 177 | withheld&exact<=1x 2 (<=0.3x 0) | reanchors 0

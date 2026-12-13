@@ -1,0 +1,259 @@
+FFFFFFFF                                                                 [100%]
+=================================== FAILURES ===================================
+_ test_under_a_horizon_of_rows_se_coef_hac_is_the_larger_of_the_truncated_and_bartlett _
+
+    def test_under_a_horizon_of_rows_se_coef_hac_is_the_larger_of_the_truncated_and_bartlett():
+        """``horizon_rows = 5``: each coefficient's variance is the larger of
+        Hansen and Hodrick's at 4 lags (the lags inside the horizon at 1) and
+        Newey and West's at 10, over every scored row, the weekends' capped gaps
+        cutting nothing."""
+        h = 5
+        df = _weekdays(900, h, 7)
+        out = _run(df, rp.spec.ewridge("m", horizon_rows=h, **_ROWS))
+        for r in (400, 650, 899):
+            want = np.sqrt(_sandwich(out, df, r, [_uniform(h - 1), _bartlett(2 * h)]))
+>           np.testing.assert_allclose(out["se_coef_hac"][r].to_numpy(), want, rtol=1e-8)
+E           AssertionError: 
+E           Not equal to tolerance rtol=1e-08, atol=0
+E           
+E           Mismatched elements: 2 / 2 (100%)
+E           Mismatch at indices:
+E            [0]: 0.1023815363152631 (ACTUAL), 0.12399328979153983 (DESIRED)
+E            [1]: 0.08525304665444922 (ACTUAL), 0.10271269438481664 (DESIRED)
+E           Max absolute difference among violations: 0.02161175
+E           Max relative difference among violations: 0.17429777
+E            ACTUAL: array([0.102382, 0.085253])
+E            DESIRED: array([0.123993, 0.102713])
+
+tests/test_hac_kernel.py:110: AssertionError
+_ test_hac_kernel_bartlett_is_newey_west_at_twice_the_horizon_as_written_lags_are _
+
+    def test_hac_kernel_bartlett_is_newey_west_at_twice_the_horizon_as_written_lags_are():
+        """``hac_kernel="bartlett"`` reads Newey and West's triangle at twice
+        the horizon, and lags the spec writes are Bartlett's whatever the
+        window: the two runs agree to the bit, and with statsmodels."""
+        h = 5
+        df = _weekdays(700, h, 8)
+>       bart = _run(df, rp.spec.ewridge("m", horizon_rows=h, hac_kernel="bartlett", **_ROWS))
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_hac_kernel.py:123: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+args = ('m',)
+kwargs = {'horizon_rows': 5, 'hac_kernel': 'bartlett', 'targets': ['y'], 'features': ['x0'], ...}
+
+    @functools.wraps(fn)
+    def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
+        name = args[0] if args else kwargs.get("name")
+        if not isinstance(name, str):
+            got = "none is given" if name is None else f"it is {_got(name)}"
+            raise TypeError(
+                f"rheon.spec: a spec's name must be a str, but {got}. "
+                "Pass the name of the spec's output column as its first argument."
+            )
+        who = f"spec {quoted(name)}"
+        given = kwargs
+        # Every keyword is checked, and every problem raised at once (WRITING
+        # §11; task 338's decision 2): one keyword's problem does not hide the
+        # next keyword's.
+        problems: list[Exception] = []
+        capped = given.get("max_state_bytes") is not None
+        for key, value in given.items():
+            if key == "name":
+                continue
+            _keyword_problem(fn.__name__, who, key, value, own, shared, inf_ok, problems, capped)
+        if problems:
+>           raise refusal(who, problems)
+E           TypeError: spec "m": ewridge() takes no parameter "hac_kernel". Remove it, or correct its spelling.
+
+../4/python/rheon/_spec.py:966: TypeError
+_ test_on_the_clock_the_buckets_read_the_truncated_window_with_bartletts_floor _
+
+    def test_on_the_clock_the_buckets_read_the_truncated_window_with_bartletts_floor():
+        """On the clock ``se_coef_hac`` keeps the scores summed in 64 buckets of
+        ``B / 64`` of elapsed time, ``B = 2 * horizon_span``: the truncated
+        window is the buckets under ``B / 2`` apart at 1 (31 lags of buckets),
+        Bartlett's Newey and West's at 63, and each coefficient takes the
+        larger. The weekends' gaps, capped at 1.5 days, are 3 days of elapsed
+        time here."""
+        import statsmodels.api as sm
+    
+        h, m = 3.0, 64
+        df = _weekdays(800, 3, 9)
+        out = _run(df, rp.spec.ewridge("m", horizon_span=h, **_ROWS))
+        resid = out["resid_y"].to_numpy()
+        t = df["t"].to_numpy()
+        X = sm.add_constant(df.select("x0").to_numpy())
+        first = int(np.argmax(np.isfinite(resid)))
+        bucket = np.floor((t - t[first]) * m / (2 * h)).astype(np.int64)
+        for r in (500, 799):
+            keep = np.isfinite(resid[: r + 1])
+            scores = X[: r + 1][keep] * resid[: r + 1][keep][:, None]
+            sums = np.zeros((bucket[r] + 1, 2))
+            np.add.at(sums, bucket[: r + 1][keep], scores)
+            bi = np.linalg.inv(X[: r + 1].T @ X[: r + 1])
+            share = (r + 1) / keep.sum()
+            var = np.max(
+                [np.diag(bi @ w(sums) @ bi) * share for w in (_uniform(m // 2 - 1), _bartlett(m - 1))],
+                axis=0,
+            )
+>           np.testing.assert_allclose(out["se_coef_hac"][r].to_numpy(), np.sqrt(var), rtol=1e-10)
+E           AssertionError: 
+E           Not equal to tolerance rtol=1e-10, atol=0
+E           
+E           Mismatched elements: 2 / 2 (100%)
+E           Mismatch at indices:
+E            [0]: 0.06189857327270061 (ACTUAL), 0.06661897639738064 (DESIRED)
+E            [1]: 0.06354933010749853 (ACTUAL), 0.06819092607385972 (DESIRED)
+E           Max absolute difference among violations: 0.0047204
+E           Max relative difference among violations: 0.07085673
+E            ACTUAL: array([0.061899, 0.063549])
+E            DESIRED: array([0.066619, 0.068191])
+
+tests/test_hac_kernel.py:159: AssertionError
+______________ test_a_capped_gap_cuts_no_long_run_variance[rows] _______________
+
+form = 'rows'
+
+    @pytest.mark.parametrize("form", ["rows", "clock"])
+    def test_a_capped_gap_cuts_no_long_run_variance(form):
+        """A weekday clock, a horizon of 5 rows (or 7 days on the clock), every
+        memory infinite: with every weekend capped (``gap_cap = 1.5``) and with
+        none (``gap_cap = 50``) the decay never moves, so every long-run
+        variance, and each test read from one, is the same to the bit. Before,
+        the capped gaps emptied the lags at every weekend and read the variance
+        short."""
+        df = _weekdays(900, 5, 11)
+        horizon = {"horizon_rows": 5} if form == "rows" else {"horizon_span": 7.0}
+        kw = dict(
+            _ROWS,
+            **horizon,
+            emit_calibration=True,
+            emit_specification=True,
+            emit_breaks=True,
+            calibration_half_life=float("inf"),
+            specification_half_life=float("inf"),
+            breaks_half_life=float("inf"),
+            robust_se_half_life=float("inf"),
+        )
+        capped = _run(df, rp.spec.ewridge("m", **{**kw, "gap_cap": 1.5}))
+        open_ = _run(df, rp.spec.ewridge("m", **{**kw, "gap_cap": 50.0}))
+        for f in _LONG_RUN:
+            assert capped[f].drop_nulls().len() > 300, f
+>           assert capped[f].equals(open_[f]), f
+E           AssertionError: se_coef_hac
+E           assert False
+E            +  where False = equals(shape: (900,)\nSeries: 'se_coef_hac' [list[f64]]\n[\n	null\n	null\n	[0.131507, 0.145562]\n	[1.611938, 1.502415]\n	[0.530206, ...9506]\n	…\n	[0.073492, 0.06172]\n	[0.073567, 0.061836]\n	[0.073557, 0.061856]\n	[0.073488, 0.061857]\n	[0.073417, 0.061857]\n])
+E            +    where equals = shape: (900,)\nSeries: 'se_coef_hac' [list[f64]]\n[\n	null\n	null\n	[0.131507, 0.145562]\n	[1.611938, 1.502415]\n	[0.530206, ...9506]\n	…\n	[0.061369, 0.053126]\n	[0.061395, 0.053198]\n	[0.06138, 0.053213]\n	[0.061322, 0.053214]\n	[0.061263, 0.053214]\n].equals
+
+tests/test_hac_kernel.py:198: AssertionError
+______________ test_a_capped_gap_cuts_no_long_run_variance[clock] ______________
+
+form = 'clock'
+
+    @pytest.mark.parametrize("form", ["rows", "clock"])
+    def test_a_capped_gap_cuts_no_long_run_variance(form):
+        """A weekday clock, a horizon of 5 rows (or 7 days on the clock), every
+        memory infinite: with every weekend capped (``gap_cap = 1.5``) and with
+        none (``gap_cap = 50``) the decay never moves, so every long-run
+        variance, and each test read from one, is the same to the bit. Before,
+        the capped gaps emptied the lags at every weekend and read the variance
+        short."""
+        df = _weekdays(900, 5, 11)
+        horizon = {"horizon_rows": 5} if form == "rows" else {"horizon_span": 7.0}
+        kw = dict(
+            _ROWS,
+            **horizon,
+            emit_calibration=True,
+            emit_specification=True,
+            emit_breaks=True,
+            calibration_half_life=float("inf"),
+            specification_half_life=float("inf"),
+            breaks_half_life=float("inf"),
+            robust_se_half_life=float("inf"),
+        )
+        capped = _run(df, rp.spec.ewridge("m", **{**kw, "gap_cap": 1.5}))
+        open_ = _run(df, rp.spec.ewridge("m", **{**kw, "gap_cap": 50.0}))
+        for f in _LONG_RUN:
+            assert capped[f].drop_nulls().len() > 300, f
+>           assert capped[f].equals(open_[f]), f
+E           AssertionError: se_coef_hac
+E           assert False
+E            +  where False = equals(shape: (900,)\nSeries: 'se_coef_hac' [list[f64]]\n[\n	null\n	null\n	[0.131507, 0.145562]\n	[1.610809, 1.493337]\n	[0.527909, ...885]\n	…\n	[0.072799, 0.061108]\n	[0.072865, 0.061216]\n	[0.072854, 0.061236]\n	[0.072786, 0.061237]\n	[0.072716, 0.061238]\n])
+E            +    where equals = shape: (900,)\nSeries: 'se_coef_hac' [list[f64]]\n[\n	null\n	null\n	[0.131507, 0.145562]\n	[1.610809, 1.493337]\n	[0.527909, ...5885]\n	…\n	[0.062195, 0.053629]\n	[0.06222, 0.053701]\n	[0.062205, 0.053716]\n	[0.062147, 0.053718]\n	[0.062087, 0.053718]\n].equals
+
+tests/test_hac_kernel.py:198: AssertionError
+____ test_hac_kernel_is_refused_where_it_means_nothing[kw0-must be one of] _____
+
+kw = {'horizon_rows': 5, 'emit_robust_se': True, 'hac_kernel': 'parzen'}
+match = 'must be one of'
+
+    @pytest.mark.parametrize(
+        ("kw", "match"),
+        [
+            ({"horizon_rows": 5, "emit_robust_se": True, "hac_kernel": "parzen"}, "must be one of"),
+            ({"emit_robust_se": True, "hac_kernel": "truncated"}, "no horizon is read"),
+            ({"horizon_rows": 5, "emit_tails": True, "hac_kernel": "bartlett"}, "no horizon is read"),
+        ],
+    )
+    def test_hac_kernel_is_refused_where_it_means_nothing(kw, match):
+>       with pytest.raises((ValueError, TypeError), match=match):
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       AssertionError: Regex pattern did not match.
+E         Expected regex: 'must be one of'
+E         Actual message: 'spec "m": ewridge() takes no parameter "hac_kernel". Remove it, or correct its spelling.'
+
+tests/test_hac_kernel.py:210: AssertionError
+__ test_hac_kernel_is_refused_where_it_means_nothing[kw1-no horizon is read] ___
+
+kw = {'emit_robust_se': True, 'hac_kernel': 'truncated'}
+match = 'no horizon is read'
+
+    @pytest.mark.parametrize(
+        ("kw", "match"),
+        [
+            ({"horizon_rows": 5, "emit_robust_se": True, "hac_kernel": "parzen"}, "must be one of"),
+            ({"emit_robust_se": True, "hac_kernel": "truncated"}, "no horizon is read"),
+            ({"horizon_rows": 5, "emit_tails": True, "hac_kernel": "bartlett"}, "no horizon is read"),
+        ],
+    )
+    def test_hac_kernel_is_refused_where_it_means_nothing(kw, match):
+>       with pytest.raises((ValueError, TypeError), match=match):
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       AssertionError: Regex pattern did not match.
+E         Expected regex: 'no horizon is read'
+E         Actual message: 'spec "m": ewridge() takes no parameter "hac_kernel". Remove it, or correct its spelling.'
+
+tests/test_hac_kernel.py:210: AssertionError
+__ test_hac_kernel_is_refused_where_it_means_nothing[kw2-no horizon is read] ___
+
+kw = {'horizon_rows': 5, 'emit_tails': True, 'hac_kernel': 'bartlett'}
+match = 'no horizon is read'
+
+    @pytest.mark.parametrize(
+        ("kw", "match"),
+        [
+            ({"horizon_rows": 5, "emit_robust_se": True, "hac_kernel": "parzen"}, "must be one of"),
+            ({"emit_robust_se": True, "hac_kernel": "truncated"}, "no horizon is read"),
+            ({"horizon_rows": 5, "emit_tails": True, "hac_kernel": "bartlett"}, "no horizon is read"),
+        ],
+    )
+    def test_hac_kernel_is_refused_where_it_means_nothing(kw, match):
+>       with pytest.raises((ValueError, TypeError), match=match):
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       AssertionError: Regex pattern did not match.
+E         Expected regex: 'no horizon is read'
+E         Actual message: 'spec "m": ewridge() takes no parameter "hac_kernel". Remove it, or correct its spelling.'
+
+tests/test_hac_kernel.py:210: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_hac_kernel.py::test_under_a_horizon_of_rows_se_coef_hac_is_the_larger_of_the_truncated_and_bartlett
+FAILED tests/test_hac_kernel.py::test_hac_kernel_bartlett_is_newey_west_at_twice_the_horizon_as_written_lags_are
+FAILED tests/test_hac_kernel.py::test_on_the_clock_the_buckets_read_the_truncated_window_with_bartletts_floor
+FAILED tests/test_hac_kernel.py::test_a_capped_gap_cuts_no_long_run_variance[rows]
+FAILED tests/test_hac_kernel.py::test_a_capped_gap_cuts_no_long_run_variance[clock]
+FAILED tests/test_hac_kernel.py::test_hac_kernel_is_refused_where_it_means_nothing[kw0-must be one of]
+FAILED tests/test_hac_kernel.py::test_hac_kernel_is_refused_where_it_means_nothing[kw1-no horizon is read]
+FAILED tests/test_hac_kernel.py::test_hac_kernel_is_refused_where_it_means_nothing[kw2-no horizon is read]
+8 failed, 2 deselected in 1.39s

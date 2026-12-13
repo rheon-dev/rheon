@@ -1,0 +1,24 @@
+top-level keys: ['finished', 'accepted', 'messages', 'docstrings', 'vocabulary', 'sentences', 'kinds']
+
+== messages: files=108; held findings in files added since 2.0.0 = 63; all held now=67; at 2.0.0=4; new files=103; new files in [finished]=0
+    28 crates/rheon-polars/src/windows/check.rs {'remedy': 14, 'where': 14}
+    9 crates/rheon-polars/src/bars.rs {'remedy': 7, 'where': 2}
+    7 crates/rheon-py/src/class_metrics.rs {'where': 7}
+    4 crates/rheon-polars/src/windows/cross.rs {'remedy': 2, 'where': 2}
+    4 crates/rheon-polars/src/windows/profile.rs {'remedy': 2, 'where': 2}
+    3 crates/rheon-core/src/root.rs {'digits': 1, 'remedy': 2}
+    3 crates/rheon-polars/src/stream/build.rs {'where': 3}
+    2 crates/rheon-core/src/exact.rs {'remedy': 2}
+    2 crates/rheon-polars/src/envelope.rs {'remedy': 1, 'where': 1}
+    1 crates/rheon-core/src/bars.rs {'remedy': 1}
+
+== docstrings: files=27; held findings in files added since 2.0.0 = 0; all held now=0; at 2.0.0=0; new files=25; new files in [finished]=0
+
+== vocabulary: files=137; held findings in files added since 2.0.0 = 1; all held now=1; at 2.0.0=0; new files=130; new files in [finished]=0
+    1 python/rheon/_spec_pca.py#docstrings {'retired': 1}
+
+== sentences: files=1; held findings in files added since 2.0.0 = 0; all held now=0; at 2.0.0=0; new files=1; new files in [finished]=0
+
+== kinds: files=1; held findings in files added since 2.0.0 = 0; all held now=0; at 2.0.0=0; new files=1; new files in [finished]=0
+
+accepted now: 86 at 2.0.0: 86

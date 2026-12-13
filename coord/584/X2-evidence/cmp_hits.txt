@@ -1,0 +1,98 @@
+crates/rheon-core/src/audit.rs:552:if self.n < 2 {
+crates/rheon-core/src/audit.rs:569:if self.n < 2 || self.m2 <= 0.0 {
+crates/rheon-core/src/audit.rs:577:if self.n < 2 || self.m2 <= 0.0 {
+crates/rheon-core/src/audit.rs:645:if self.n < 2 || self.saa <= 0.0 || self.sbb <= 0.0 {
+crates/rheon-core/src/audit.rs:656:if self.n < 3 || self.saa <= 0.0 {
+crates/rheon-core/src/bocpd.rs:634:if n < 2 {
+crates/rheon-core/src/calibration.rs:281:if n <= 2.0 {
+crates/rheon-core/src/cluster/kmeans.rs:896:if self.clusters.len() < 2 {
+crates/rheon-core/src/cluster/micro.rs:758:if self.cfg.macro_link.is_none() && m >= 2 {
+crates/rheon-core/src/cluster/micro.rs:785:if self.cfg.macro_link.is_none() && m >= 2 {
+crates/rheon-core/src/corrchange.rs:584:if !on_clock && self.span_rows < 8 {
+crates/rheon-core/src/corrchange.rs:597:if !on_clock && self.span_rows < 8 {
+crates/rheon-core/src/corrchange.rs:609:if self.monitor_clock.is_none() && !self.scalar && self.monitor_rows < 4 {
+crates/rheon-core/src/corrchange.rs:618:if self.monitor_clock.is_none() && self.scalar && self.monitor_rows < 2 {
+crates/rheon-core/src/corrchange.rs:711:if !on_clock && self.span_rows < 3 {
+crates/rheon-core/src/corrchange.rs:1421:pred.len() >= 3 && pred[0].is_finite() && pred[1].is_finite() && pred[2].is_nan()
+crates/rheon-core/src/corrchange.rs:1426:if n < 2 {
+crates/rheon-core/src/corrchange.rs:1896:k > 3 && m > 3
+crates/rheon-core/src/dcc/region.rs:146:if m < 4 {
+crates/rheon-core/src/ddsketch.rs:137:_ if n > 1023 => sum * pow(1023) * pow((n - 1023).min(1023)),
+crates/rheon-core/src/deco.rs:241:if b.len() < 2 {
+crates/rheon-core/src/deco.rs:710:out.push(if n[bi] >= 2.0 && s2[bi] > 0.0 {
+crates/rheon-core/src/dependence.rs:1959:if self.rows_learned == 2 || (self.rows_learned > 2 && since.reached(span)) {
+crates/rheon-core/src/dependence.rs:1967:if self.rows_learned < 2 {
+crates/rheon-core/src/dependence.rs:1969:} else if self.rows_learned == 2 {
+crates/rheon-core/src/dependence/ranks.rs:335:if n < 2 {
+crates/rheon-core/src/dependence/ranks.rs:411:if n < 2 || (!want_spearman && !want_xi) {
+crates/rheon-core/src/drift/adwin.rs:294:&& self.levels.len() < 64
+crates/rheon-core/src/ewcov.rs:2961:} else if self.rows_read() < 2 {
+crates/rheon-core/src/ewm_moments/layout.rs:79:if n >= 2 {
+crates/rheon-core/src/ewridge.rs:3677:if quads.len() >= 16 {
+crates/rheon-core/src/expectile.rs:224:if rows < 2u32.saturating_mul(k) {
+crates/rheon-core/src/gaps.rs:1774:while i + 4 <= n {
+crates/rheon-core/src/glm.rs:341:if rows < 2u32.saturating_mul(k) {
+crates/rheon-core/src/gramfit/lars.rs:568:if knot.len() < 2 {
+crates/rheon-core/src/hoeffding_tree_classifier.rs:820:if observed < 2 {
+crates/rheon-core/src/hoeffding_tree_classifier.rs:847:let should = if sugg.len() < 2 {
+crates/rheon-core/src/hoeffding_tree_regressor.rs:485:let should = if sugg.len() < 2 {
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:249:if m < 2 {
+crates/rheon-core/src/holt/ets.rs:133:if self.season_periods < 2 {
+crates/rheon-core/src/huber_refit.rs:610:let joins = n >= 4 && {
+crates/rheon-core/src/huber_refit.rs:625:if n >= 4 {
+crates/rheon-core/src/humanfloat.rs:70:let hex = s.strip_prefix("nan:0x").filter(|h| h.len() == 16)?;
+crates/rheon-core/src/kalman.rs:2626:while i + 4 <= out.len() {
+crates/rheon-core/src/margbins.rs:1987:if values.len() < 2 || n_bins < 2 {
+crates/rheon-core/src/marginal.rs:1427:let t_stat = if n_kish > 2.0 {
+crates/rheon-core/src/marginal.rs:1596:if n > 2.0 {
+crates/rheon-core/src/psquared.rs:178:if self.first.len() < 5 {
+crates/rheon-core/src/psquared.rs:248:&& self.first.len() <= 5
+crates/rheon-core/src/qp.rs:701:let bland = zero_steps >= 3 || iter >= 4 * d;
+crates/rheon-core/src/rcf.rs:113:if self.tree_size < 2 {
+crates/rheon-core/src/rcf.rs:134:if self.n_features > 0 && self.n_trees > 0 && self.tree_size >= 2 && self.shingle_size > 0 {
+crates/rheon-core/src/realized/series.rs:398:lm && held && self.seen <= 2
+crates/rheon-core/src/sarima/est.rs:794:if m <= 4 {
+crates/rheon-core/src/solve.rs:1473:if solves.len() >= 16 {
+crates/rheon-core/src/specification.rs:455:if n <= 4.0 {
+crates/rheon-core/src/spectral.rs:924:while bytes(win) as f64 > limit && win.blocks.len() > 2 {
+crates/rheon-core/src/stl.rs:452:if n < 2 {
+crates/rheon-core/src/window.rs:641:if v.len() > 2 {
+crates/rheon-polars/src/formula.rs:681:let non_strict = head == "cast" && args.len() == 3;
+crates/rheon-polars/src/formula.rs:748:if args.len() != 2 {
+crates/rheon-polars/src/formula.rs:1778:if args.len() == 3 {
+crates/rheon-polars/src/formula.rs:1851:if args.len() != 2 {
+crates/rheon-polars/src/formula/scalar.rs:399:if items.len() != 6 {
+crates/rheon-polars/src/refresh.rs:404:if names.len() < 2 {
+crates/rheon-polars/src/runner.rs:256:(scheme.len() >= 2
+crates/rheon-polars/src/runner.rs:293:let local = if b.len() >= 3 && b[1].is_ascii_alphabetic() && b[2] == b':' {
+crates/rheon-polars/src/spec/bandit.rs:58:if b.arms.len() < 2 {
+crates/rheon-polars/src/spec/bandit.rs:84:if spec.targets.len() != 2 {
+crates/rheon-polars/src/spec/drift.rs:392:if let Some(m) = o.max_buckets.filter(|m| *m > 64) {
+crates/rheon-polars/src/spec/drift.rs:445:if c.stat_size >= 1 && c.window_size / 2 < c.stat_size {
+crates/rheon-polars/src/spec/models.rs:913:if classes.len() < 2 {
+crates/rheon-polars/src/spec/models.rs:2380:if vals.len() != 1 && vals.len() != 4 {
+crates/rheon-polars/src/spec/models.rs:2664:if b.arms.len() >= 2 && super::bandit::policy_of(b.policy.as_deref()).is_ok() {
+crates/rheon-polars/src/spec/tree.rs:210:let bad_classes = t.classes.len() < 2;
+crates/rheon-polars/src/stream/model_cfgs.rs:1321:(Some(_), Some(ab)) if ab.len() == 2 => Some((ab[0].clone(), ab[1].clone())),
+crates/rheon-polars/src/stream/model_cfgs.rs:1661:if distinct.len() < 2 {
+crates/rheon-polars/src/summary.rs:142:(self.count >= 2).then(|| (self.m2.max(0.0) / (self.count - 1) as f64).sqrt())
+crates/rheon-polars/src/windows/cross.rs:237:if self.n < 2 {
+crates/rheon-polars/src/windows/cross/order.rs:119:if n < 2 {
+crates/rheon-polars/src/windows/profile.rs:792:let var = if n < 2.0 {
+python/rheon/_cpu_check.py:152:return platform.machine().lower() in _X86_MACHINES and sys.maxsize > 2**32
+python/rheon/_spec_anomaly.py:267:- ``n_trees < 1``, ``tree_size < 2``, or ``shingle_size < 1``;
+python/rheon/_spec_gradient.py:587:squared, huber:  b_0 += -a * d        while a > the row's rate, or n <= 22
+python/rheon/_spec_gradient.py:588:quantile, epsilon_insensitive:  b_0 += a * (y - p)        while n <= 22
+python/rheon/_spec_tree.py:447:"min_child_weight": None if min_child_weight == 5.0 else min_child_weight,
+python/rheon/corr.py:142:if m.ndim != 2 or m.shape[0] != m.shape[1]:
+python/rheon/corr.py:772:if n < 2:
+python/rheon/corr.py:828:if n < 2 or not (-1.0 / (n - 1) < rho < 1.0):
+python/rheon/corr.py:1507:floor = np.mean(np.where(n > 3.0, 1.0 / (n - 3.0), np.nan))
+python/rheon/corr.py:1640:or not (math.isfinite(n) and n > 3)
+python/rheon/corr.py:1837:It is ``nan`` at ``n <= 3``.
+python/rheon/corr.py:1892:if n <= 3:
+python/rheon/polars/_bank.py:2671:where it is undefined (a constant column, ``n_kish <= 2``). Both gates
+python/rheon/polars/_check.py:761:if len(sizes) >= 2 and max(sizes) / min(sizes) >= GROUP_SIZES:
+python/rheon/polars/_check.py:1104:if n < 2:
+python/rheon/polars/eval.py:2292:if n >= 2
+python/rheon/polars/sim.py:378:if m < 2:

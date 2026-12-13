@@ -1,0 +1,5 @@
+   Compiling rheon-core v2.1.0 (/Users/hgilde/dev/polars-online/.claude/slots/1/crates/rheon-core)
+   Compiling rheon-polars v2.1.0 (/Users/hgilde/dev/polars-online/.claude/slots/1/crates/rheon-polars)
+   Compiling rheon-bank v2.1.0 (/Users/hgilde/dev/polars-online/.claude/slots/1/crates/rheon-bank)
+   Compiling rheon-bench v2.1.0 (/Users/hgilde/dev/polars-online/.claude/slots/1/crates/rheon-bench)
+    Finished `release` profile [optimized] target(s) in 5m 31s

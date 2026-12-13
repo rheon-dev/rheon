@@ -1,0 +1,4 @@
+rheon.polars.ModelBank.smoothed_tail
+====================================
+
+.. automethod:: rheon.polars.ModelBank.smoothed_tail

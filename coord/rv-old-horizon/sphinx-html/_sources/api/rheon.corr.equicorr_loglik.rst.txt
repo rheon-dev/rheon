@@ -1,0 +1,4 @@
+rheon.corr.equicorr_loglik
+==========================
+
+.. autofunction:: rheon.corr.equicorr_loglik

@@ -1,0 +1,4 @@
+rheon.gram.solve
+================
+
+.. autofunction:: rheon.gram.solve

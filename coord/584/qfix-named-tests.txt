@@ -1,0 +1,14 @@
+bringing up nodes...
+bringing up nodes...
+
+........................................................................ [ 25%]
+........................................................................ [ 50%]
+........................................................................ [ 75%]
+......................................................................   [100%]
+=============================== warnings summary ===============================
+tests/test_convergence_equivariance.py::TestAffineFeatures::test_a_uniform_power_of_two_with_its_parameters_changes_nothing_but_the_slopes[kalman_raw_no_intercept]
+  /Users/hgilde/dev/polars-online/.claude/slots/1/tests/test_convergence_equivariance.py:705: RheonWarning: spec "m": p0=1.09951e+12 holds the covariance P at 1.09951e+12 times the noise, and the default covariance_form rounds at that size, losing about 12 of the doubles' 16 digits in the coefficients (at p0=1e15 its predictions were 0.78 off statsmodels' exact diffuse filter). Set covariance_form="square_root", which holds P as its square root and rounds at sqrt(p0), or lower p0.
+    "kalman_raw_no_intercept": lambda a: rp.spec.kalman(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+286 passed, 1 warning in 15.57s

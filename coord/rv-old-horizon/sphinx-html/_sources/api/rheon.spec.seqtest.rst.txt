@@ -1,0 +1,4 @@
+rheon.spec.seqtest
+==================
+
+.. autofunction:: rheon.spec.seqtest

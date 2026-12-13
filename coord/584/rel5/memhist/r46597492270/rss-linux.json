@@ -1,0 +1,9 @@
+{
+ "rss.bars_5m.linux": 117.76171875,
+ "rss.bocpd_runs.linux": 29.328125,
+ "rss.ew_cov_wide.linux": 424.453125,
+ "rss.ewridge_10_targets.linux": 129.453125,
+ "rss.ewridge_window.linux": 208.37890625,
+ "rss.predict_wide.linux": 161.0859375,
+ "rss.streaming_5m.linux": 149.94140625
+}

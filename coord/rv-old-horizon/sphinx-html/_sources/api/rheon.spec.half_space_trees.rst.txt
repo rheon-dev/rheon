@@ -1,0 +1,4 @@
+rheon.spec.half_space_trees
+===========================
+
+.. autofunction:: rheon.spec.half_space_trees

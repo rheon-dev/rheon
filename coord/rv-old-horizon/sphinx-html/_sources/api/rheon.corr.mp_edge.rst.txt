@@ -1,0 +1,4 @@
+rheon.corr.mp_edge
+==================
+
+.. autofunction:: rheon.corr.mp_edge

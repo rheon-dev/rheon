@@ -1,0 +1,7 @@
+All checks passed!
+ruff check exit 0
+572 files already formatted
+ruff format exit 0
+Success: no issues found in 66 source files
+mypy exit 0
+cargo fmt exit 0

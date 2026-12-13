@@ -1,0 +1,149 @@
+.........F........FF..................FF....                             [100%]
+=================================== FAILURES ===================================
+______ test_a_mark_for_a_newer_polars_lies_between_the_floor_and_the_pin _______
+
+    def test_a_mark_for_a_newer_polars_lies_between_the_floor_and_the_pin():
+        """``needs_polars`` skips a test on the floor leg, naming the version and
+        why. A version at the floor would skip nothing, and one above the pin
+        would hide the test from CI's own runs, so both are refused when the
+        mark is made, at collection."""
+>       from polars_version import needs_polars
+
+tests/test_release_workflow.py:237: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/polars_version.py:25: in <module>
+    from test_scaffold import BUILT_AGAINST, SUPPORTED_FLOOR
+.venv/lib/python3.14/site-packages/_pytest/assertion/rewrite.py:188: in exec_module
+    exec(co, module.__dict__)
+tests/test_scaffold.py:9: in <module>
+    import rheon
+python/rheon/__init__.py:25: in <module>
+    from rheon import corr, gram, spec
+python/rheon/gram.py:78: in <module>
+    from rheon import _rheon as _native
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <noext._Block object at 0x106abe270>, name = 'rheon._rheon'
+path = ['/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon']
+target = None
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "rheon._rheon":
+>           raise ImportError("blocked: static-check classification")
+E           ImportError: blocked: static-check classification
+
+../../coord/test-impact/classify/noext.py:6: ImportError
+___ test_the_wheel_smoke_passes_on_this_build_and_refuses_the_wrong_version ____
+
+    def test_the_wheel_smoke_passes_on_this_build_and_refuses_the_wrong_version():
+>       from rheon import polars as rp
+
+tests/test_release_workflow.py:469: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+python/rheon/__init__.py:25: in <module>
+    from rheon import corr, gram, spec
+python/rheon/gram.py:78: in <module>
+    from rheon import _rheon as _native
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <noext._Block object at 0x106abe270>, name = 'rheon._rheon'
+path = ['/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon']
+target = None
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "rheon._rheon":
+>           raise ImportError("blocked: static-check classification")
+E           ImportError: blocked: static-check classification
+
+../../coord/test-impact/classify/noext.py:6: ImportError
+______ test_the_wheel_smoke_refuses_a_package_imported_from_the_checkout _______
+
+    def test_the_wheel_smoke_refuses_a_package_imported_from_the_checkout():
+>       from rheon import polars as rp
+
+tests/test_release_workflow.py:478: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+python/rheon/__init__.py:25: in <module>
+    from rheon import corr, gram, spec
+python/rheon/gram.py:78: in <module>
+    from rheon import _rheon as _native
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <noext._Block object at 0x106abe270>, name = 'rheon._rheon'
+path = ['/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon']
+target = None
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "rheon._rheon":
+>           raise ImportError("blocked: static-check classification")
+E           ImportError: blocked: static-check classification
+
+../../coord/test-impact/classify/noext.py:6: ImportError
+_ test_the_release_check_passes_on_this_build_and_refuses_a_wrong_version_or_schema _
+
+    def test_the_release_check_passes_on_this_build_and_refuses_a_wrong_version_or_schema():
+>       from rheon import polars as rp
+
+tests/test_release_workflow.py:973: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+python/rheon/__init__.py:25: in <module>
+    from rheon import corr, gram, spec
+python/rheon/gram.py:78: in <module>
+    from rheon import _rheon as _native
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <noext._Block object at 0x106abe270>, name = 'rheon._rheon'
+path = ['/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon']
+target = None
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "rheon._rheon":
+>           raise ImportError("blocked: static-check classification")
+E           ImportError: blocked: static-check classification
+
+../../coord/test-impact/classify/noext.py:6: ImportError
+___________ test_the_version_job_prints_the_schema_the_build_writes ____________
+
+    def test_the_version_job_prints_the_schema_the_build_writes():
+>       from rheon import polars as rp
+
+tests/test_release_workflow.py:987: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+python/rheon/__init__.py:25: in <module>
+    from rheon import corr, gram, spec
+python/rheon/gram.py:78: in <module>
+    from rheon import _rheon as _native
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <noext._Block object at 0x106abe270>, name = 'rheon._rheon'
+path = ['/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon']
+target = None
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "rheon._rheon":
+>           raise ImportError("blocked: static-check classification")
+E           ImportError: blocked: static-check classification
+
+../../coord/test-impact/classify/noext.py:6: ImportError
+=============================== warnings summary ===============================
+.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234: 3 warnings
+tests/test_release_workflow.py: 44 warnings
+  /Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234: PytestConfigWarning: Failed to import filter module 'None': error::rheon.RheonDeprecationWarning
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_release_workflow.py::test_a_mark_for_a_newer_polars_lies_between_the_floor_and_the_pin
+FAILED tests/test_release_workflow.py::test_the_wheel_smoke_passes_on_this_build_and_refuses_the_wrong_version
+FAILED tests/test_release_workflow.py::test_the_wheel_smoke_refuses_a_package_imported_from_the_checkout
+FAILED tests/test_release_workflow.py::test_the_release_check_passes_on_this_build_and_refuses_a_wrong_version_or_schema
+FAILED tests/test_release_workflow.py::test_the_version_job_prints_the_schema_the_build_writes
+=========================== warnings summary (final) ===========================
+.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234
+  /Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234: PytestConfigWarning: Failed to import filter module 'None': error::rheon.RheonDeprecationWarning
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+5 failed, 39 passed, 48 warnings in 2.07s
+/Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234: PytestConfigWarning: Failed to import filter module 'None': error::rheon.RheonDeprecationWarning
+  warnings.warn(

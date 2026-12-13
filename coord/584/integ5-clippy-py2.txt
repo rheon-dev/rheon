@@ -1,0 +1,3 @@
+    Checking rheon-polars v2.0.0 (/Users/hgilde/dev/polars-online/.claude/slots/1/crates/rheon-polars)
+    Checking rheon-py v2.0.0 (/Users/hgilde/dev/polars-online/.claude/slots/1/crates/rheon-py)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 5.83s

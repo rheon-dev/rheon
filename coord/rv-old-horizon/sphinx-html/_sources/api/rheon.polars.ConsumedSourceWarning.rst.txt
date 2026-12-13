@@ -1,0 +1,4 @@
+rheon.polars.ConsumedSourceWarning
+==================================
+
+.. autoclass:: rheon.polars.ConsumedSourceWarning

@@ -1,0 +1,5 @@
+20:05  up 40 days, 20:47, 3 users, load averages: 5.64 8.44 10.24
+plain: base 348 ns  branch 344 ns  -0.9%  (n=12 each)
+robust: base 1686 ns  branch 2363 ns  +40.1%  (n=12 each)
+diag: base 5220 ns  branch 5525 ns  +5.9%  (n=12 each)
+20:08  up 40 days, 20:49, 3 users, load averages: 7.27 7.81 9.69

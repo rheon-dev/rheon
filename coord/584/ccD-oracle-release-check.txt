@@ -1,0 +1,16 @@
+oracles.toml against v2.0.0: 23 numbers worse, 15 past the sign-off share with no [[signoff]] for 2.1.0
+::error::convergence.sgd_quantile.break_level_at_12.p95: 0.031926 -> 0.0362264 (+13%) since v2.0.0, past 10%: a release needs a [[signoff]] entry for it and 2.1.0
+::error::convergence.sgd_squared.wild_inf_at_2000.worst: 18.7262 -> 26.2483 (+40%) since v2.0.0, past 10%: a release needs a [[signoff]] entry for it and 2.1.0
+::error::convergence.sgd_squared.wild_inf_at_8000.worst: 4.9441 -> 6.31843 (+28%) since v2.0.0, past 10%: a release needs a [[signoff]] entry for it and 2.1.0
+::error::learning_rate.libsvm_passes.abalone_sgd_inv_scaling_pass_1.p95: 0.397802 -> 0.455988 (+15%) since v2.0.0, past 10%: a release needs a [[signoff]] entry for it and 2.1.0
+::error::learning_rate.libsvm_passes.abalone_sgd_inv_scaling_pass_1.worst: 0.397802 -> 0.455988 (+15%) since v2.0.0, past 10%: a release needs a [[signoff]] entry for it and 2.1.0
+::error::learning_rate.libsvm_passes.abalone_sgd_inv_scaling_pass_2.p95: 0.36907 -> 0.417747 (+13%) since v2.0.0, past 10%: a release needs a [[signoff]] entry for it and 2.1.0
+::error::learning_rate.libsvm_passes.abalone_sgd_inv_scaling_pass_2.worst: 0.36907 -> 0.417747 (+13%) since v2.0.0, past 10%: a release needs a [[signoff]] entry for it and 2.1.0
+::error::learning_rate.libsvm_passes.abalone_sgd_inv_scaling_pass_3.p95: 0.330394 -> 0.368108 (+11%) since v2.0.0, past 10%: a release needs a [[signoff]] entry for it and 2.1.0
+::error::learning_rate.libsvm_passes.abalone_sgd_inv_scaling_pass_3.worst: 0.330394 -> 0.368108 (+11%) since v2.0.0, past 10%: a release needs a [[signoff]] entry for it and 2.1.0
+::error::learning_rate.schedules.sgd_quantile_0p9_inv_scaling_at_1000.worst: 0.0307295 -> 0.038734 (+26%) since v2.0.0, past 10%: a release needs a [[signoff]] entry for it and 2.1.0
+::error::learning_rate.schedules.sgd_quantile_0p9_inv_scaling_at_10000.worst: 0.00146736 -> 0.00163477 (+11%) since v2.0.0, past 10%: a release needs a [[signoff]] entry for it and 2.1.0
+::error::second_opinion_grids.kalman_share_p_se.y0_q01_ratio.p95: 0.0357306 -> 0.055157 (+54%) since v2.0.0, past 10%: a release needs a [[signoff]] entry for it and 2.1.0
+::error::second_opinion_grids.kalman_share_p_se.y0_q01_ratio.worst: 0.0365426 -> 0.056362 (+54%) since v2.0.0, past 10%: a release needs a [[signoff]] entry for it and 2.1.0
+::error::second_opinion_grids.kalman_share_p_se.y1_q01_ratio.p95: 0.0298983 -> 0.049984 (+67%) since v2.0.0, past 10%: a release needs a [[signoff]] entry for it and 2.1.0
+::error::second_opinion_grids.kalman_share_p_se.y1_q01_ratio.worst: 0.0345032 -> 0.05469 (+59%) since v2.0.0, past 10%: a release needs a [[signoff]] entry for it and 2.1.0

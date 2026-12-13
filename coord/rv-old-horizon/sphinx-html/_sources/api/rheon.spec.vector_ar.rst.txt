@@ -1,0 +1,4 @@
+rheon.spec.vector_ar
+====================
+
+.. autofunction:: rheon.spec.vector_ar

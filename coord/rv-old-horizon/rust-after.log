@@ -1,0 +1,50 @@
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `rheon-polars` (test "state_fixtures") generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 19.77s
+     Running tests/state_fixtures.rs (target/debug/deps/state_fixtures-f67b89f69666fddc)
+
+running 4 tests
+test old_horizon::a_clocked_embargo_without_the_moved_readers_loads_unchanged ... ok
+test old_horizon::a_state_holding_the_clock_forms_is_not_pinned ... FAILED
+test old_horizon::a_mis_shaped_set_is_still_damaged_under_the_pin ... FAILED
+test old_horizon::a_state_from_before_the_clock_horizon_goes_on_without_one ... ok
+
+failures:
+
+---- old_horizon::a_state_holding_the_clock_forms_is_not_pinned stdout ----
+
+thread 'old_horizon::a_state_holding_the_clock_forms_is_not_pinned' (577576140) panicked at crates/rheon-polars/tests/state_fixtures_extra/old_horizon.rs:174:43:
+called `Result::unwrap()` on an `Err` value: "spec \"oh_arch\": 2 problems.\n- emit_arch_lm reads its residuals as independent in the order scored, but under a horizon of 1.5 on the clock a look-ahead target's residuals share the shocks of the rows inside it, so the test rejects a fit that is exact on most streams. Leave out emit_arch_lm, or give horizon_span=0 where the target does not look ahead.\n- emit_white reads its residuals as independent in the order scored, but under a horizon of 1.5 on the clock a look-ahead target's residuals share the shocks of the rows inside it, so the test rejects a fit that is exact on most streams. Leave out emit_white, or give horizon_span=0 where the target does not look ahead."
+
+---- old_horizon::a_mis_shaped_set_is_still_damaged_under_the_pin stdout ----
+
+thread 'old_horizon::a_mis_shaped_set_is_still_damaged_under_the_pin' (577576138) panicked at crates/rheon-polars/tests/state_fixtures_extra/old_horizon.rs:224:5:
+spec "oh_arch": robust_se_lags applies only when emit_robust_se is on, but emit_robust_se is off. Turn on emit_robust_se, or leave out robust_se_lags.
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    old_horizon::a_mis_shaped_set_is_still_damaged_under_the_pin
+    old_horizon::a_state_holding_the_clock_forms_is_not_pinned
+
+test result: FAILED. 2 passed; 2 failed; 0 ignored; 0 measured; 37 filtered out; finished in 0.07s
+
+error: test failed, to rerun pass `-p rheon-polars --test state_fixtures`
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `rheon-polars` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 23.12s
+     Running unittests src/lib.rs (target/debug/deps/rheon_polars-8719174b91048a92)
+
+running 3 tests
+test bank::old_horizon::tests::at_73_the_independence_readers_pin_and_no_groups_do_not ... ok
+test bank::old_horizon::tests::a_schema_up_to_72_pins_a_moved_reader_by_its_number ... ok
+test bank::old_horizon::tests::a_temporal_embargo_is_pinned_at_a_duration ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 690 filtered out; finished in 0.00s
+

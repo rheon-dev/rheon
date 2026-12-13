@@ -1,0 +1,4 @@
+rheon.spec.kalman
+=================
+
+.. autofunction:: rheon.spec.kalman

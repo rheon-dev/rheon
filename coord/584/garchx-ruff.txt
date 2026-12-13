@@ -1,0 +1,2 @@
+All checks passed!
+572 files already formatted

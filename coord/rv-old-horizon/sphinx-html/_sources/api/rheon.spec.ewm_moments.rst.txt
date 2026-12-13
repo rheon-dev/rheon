@@ -1,0 +1,4 @@
+rheon.spec.ewm_moments
+======================
+
+.. autofunction:: rheon.spec.ewm_moments

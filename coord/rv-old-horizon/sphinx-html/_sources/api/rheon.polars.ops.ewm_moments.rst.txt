@@ -1,0 +1,4 @@
+rheon.polars.ops.ewm_moments
+============================
+
+.. autofunction:: rheon.polars.ops.ewm_moments

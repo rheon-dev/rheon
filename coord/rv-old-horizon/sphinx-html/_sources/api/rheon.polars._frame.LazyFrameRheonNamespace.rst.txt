@@ -1,0 +1,22 @@
+LazyFrame.rheon
+===============
+
+.. autoclass:: rheon.polars._frame.LazyFrameRheonNamespace
+   :no-members:
+
+.. rubric:: Methods and properties
+
+.. autosummary::
+
+   ~rheon.polars._frame.LazyFrameRheonNamespace.fit_predict
+   ~rheon.polars._frame.LazyFrameRheonNamespace.predict
+   ~rheon.polars._frame.LazyFrameRheonNamespace.unnest
+   ~rheon.polars._frame.LazyFrameRheonNamespace.with_windows
+
+.. toctree::
+   :hidden:
+
+   rheon.polars._frame.LazyFrameRheonNamespace.fit_predict
+   rheon.polars._frame.LazyFrameRheonNamespace.predict
+   rheon.polars._frame.LazyFrameRheonNamespace.unnest
+   rheon.polars._frame.LazyFrameRheonNamespace.with_windows

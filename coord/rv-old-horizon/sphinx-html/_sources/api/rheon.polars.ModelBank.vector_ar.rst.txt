@@ -1,0 +1,4 @@
+rheon.polars.ModelBank.vector_ar
+================================
+
+.. automethod:: rheon.polars.ModelBank.vector_ar

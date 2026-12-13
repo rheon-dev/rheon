@@ -1,0 +1,4 @@
+rheon.polars.ops.norm_cdf
+=========================
+
+.. autofunction:: rheon.polars.ops.norm_cdf

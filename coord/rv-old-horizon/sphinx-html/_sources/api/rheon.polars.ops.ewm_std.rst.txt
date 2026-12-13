@@ -1,0 +1,4 @@
+rheon.polars.ops.ewm_std
+========================
+
+.. autofunction:: rheon.polars.ops.ewm_std

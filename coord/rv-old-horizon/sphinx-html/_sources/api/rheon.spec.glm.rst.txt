@@ -1,0 +1,4 @@
+rheon.spec.glm
+==============
+
+.. autofunction:: rheon.spec.glm

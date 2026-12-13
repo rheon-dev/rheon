@@ -1,0 +1,222 @@
+....F.........FFFFF....F.                                                [100%]
+=================================== FAILURES ===================================
+_____ test_the_compat_names_are_the_ones_the_workflow_uploads_and_verifies _____
+
+    def test_the_compat_names_are_the_ones_the_workflow_uploads_and_verifies():
+        assert compat_package.COMPAT_NAME == "rheon-compat"
+        assert wheel_smoke.DISTRIBUTIONS == ("rheon", "rheon-compat")
+        verify = _script("verify_release")
+        assert verify.DISTRIBUTIONS == wheel_smoke.DISTRIBUTIONS
+>       from rheon import _cpu_check
+
+tests/test_compat_package.py:109: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+python/rheon/__init__.py:25: in <module>
+    from rheon import corr, gram, spec
+python/rheon/gram.py:78: in <module>
+    from rheon import _rheon as _native
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <noext._Block object at 0x1027c2270>, name = 'rheon._rheon'
+path = ['/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon']
+target = None
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "rheon._rheon":
+>           raise ImportError("blocked: static-check classification")
+E           ImportError: blocked: static-check classification
+
+../../coord/test-impact/classify/noext.py:6: ImportError
+__ test_the_smoke_test_passes_the_right_distribution_with_the_right_features ___
+
+installed = {'rheon'}
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x111c875c0>
+
+    def test_the_smoke_test_passes_the_right_distribution_with_the_right_features(
+        installed, monkeypatch
+    ):
+        installed.add("rheon")
+>       _cpu(monkeypatch, POLARS_FEATURES, [])
+
+tests/test_compat_package.py:303: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_compat_package.py:293: in _cpu
+    from rheon import _cpu_check
+python/rheon/__init__.py:25: in <module>
+    from rheon import corr, gram, spec
+python/rheon/gram.py:78: in <module>
+    from rheon import _rheon as _native
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <noext._Block object at 0x1027c2270>, name = 'rheon._rheon'
+path = ['/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon']
+target = None
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "rheon._rheon":
+>           raise ImportError("blocked: static-check classification")
+E           ImportError: blocked: static-check classification
+
+../../coord/test-impact/classify/noext.py:6: ImportError
+_______ test_the_smoke_test_refuses_the_other_project_or_both_or_neither _______
+
+installed = set()
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x111d2c180>
+
+    def test_the_smoke_test_refuses_the_other_project_or_both_or_neither(installed, monkeypatch):
+>       _cpu(monkeypatch, "", [])
+
+tests/test_compat_package.py:312: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_compat_package.py:293: in _cpu
+    from rheon import _cpu_check
+python/rheon/__init__.py:25: in <module>
+    from rheon import corr, gram, spec
+python/rheon/gram.py:78: in <module>
+    from rheon import _rheon as _native
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <noext._Block object at 0x1027c2270>, name = 'rheon._rheon'
+path = ['/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon']
+target = None
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "rheon._rheon":
+>           raise ImportError("blocked: static-check classification")
+E           ImportError: blocked: static-check classification
+
+../../coord/test-impact/classify/noext.py:6: ImportError
+_______ test_the_smoke_test_refuses_a_build_that_recorded_other_features _______
+
+installed = {'rheon'}
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x111b67530>
+
+    def test_the_smoke_test_refuses_a_build_that_recorded_other_features(installed, monkeypatch):
+        installed.add("rheon")
+>       _cpu(monkeypatch, "", [])  # the record is missing: a default x86-64 wheel with no check
+        ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_compat_package.py:329: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_compat_package.py:293: in _cpu
+    from rheon import _cpu_check
+python/rheon/__init__.py:25: in <module>
+    from rheon import corr, gram, spec
+python/rheon/gram.py:78: in <module>
+    from rheon import _rheon as _native
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <noext._Block object at 0x1027c2270>, name = 'rheon._rheon'
+path = ['/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon']
+target = None
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "rheon._rheon":
+>           raise ImportError("blocked: static-check classification")
+E           ImportError: blocked: static-check classification
+
+../../coord/test-impact/classify/noext.py:6: ImportError
+____ test_the_smoke_test_refuses_a_runner_without_a_feature_the_wheel_needs ____
+
+installed = {'rheon'}
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x111dac160>
+
+    def test_the_smoke_test_refuses_a_runner_without_a_feature_the_wheel_needs(installed, monkeypatch):
+        installed.add("rheon")
+>       _cpu(monkeypatch, POLARS_FEATURES, ["avx2"])
+
+tests/test_compat_package.py:339: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_compat_package.py:293: in _cpu
+    from rheon import _cpu_check
+python/rheon/__init__.py:25: in <module>
+    from rheon import corr, gram, spec
+python/rheon/gram.py:78: in <module>
+    from rheon import _rheon as _native
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <noext._Block object at 0x1027c2270>, name = 'rheon._rheon'
+path = ['/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon']
+target = None
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "rheon._rheon":
+>           raise ImportError("blocked: static-check classification")
+E           ImportError: blocked: static-check classification
+
+../../coord/test-impact/classify/noext.py:6: ImportError
+____________ test_a_checkout_is_smoke_tested_without_a_distribution ____________
+
+    def test_a_checkout_is_smoke_tested_without_a_distribution():
+        """The check this suite runs on the build in this environment, which has
+        no distribution to hold to a name."""
+>       from rheon import polars as rp
+
+tests/test_compat_package.py:347: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+python/rheon/__init__.py:25: in <module>
+    from rheon import corr, gram, spec
+python/rheon/gram.py:78: in <module>
+    from rheon import _rheon as _native
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <noext._Block object at 0x1027c2270>, name = 'rheon._rheon'
+path = ['/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon']
+target = None
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "rheon._rheon":
+>           raise ImportError("blocked: static-check classification")
+E           ImportError: blocked: static-check classification
+
+../../coord/test-impact/classify/noext.py:6: ImportError
+__________ test_the_release_check_has_a_bare_leg_that_needs_no_polars __________
+
+    def test_the_release_check_has_a_bare_leg_that_needs_no_polars():
+        """`verify_release.py --bare`, the check of `pip install rheon` alone:
+        run on this checkout with Polars unimportable, and failing when the
+        version or the schema it is told is not the package's."""
+>       from rheon import native_version, schema_version
+
+tests/test_compat_package.py:446: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+python/rheon/__init__.py:25: in <module>
+    from rheon import corr, gram, spec
+python/rheon/gram.py:78: in <module>
+    from rheon import _rheon as _native
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <noext._Block object at 0x1027c2270>, name = 'rheon._rheon'
+path = ['/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon']
+target = None
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "rheon._rheon":
+>           raise ImportError("blocked: static-check classification")
+E           ImportError: blocked: static-check classification
+
+../../coord/test-impact/classify/noext.py:6: ImportError
+=============================== warnings summary ===============================
+.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234: 3 warnings
+tests/test_compat_package.py: 25 warnings
+  /Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234: PytestConfigWarning: Failed to import filter module 'None': error::rheon.RheonDeprecationWarning
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_compat_package.py::test_the_compat_names_are_the_ones_the_workflow_uploads_and_verifies
+FAILED tests/test_compat_package.py::test_the_smoke_test_passes_the_right_distribution_with_the_right_features
+FAILED tests/test_compat_package.py::test_the_smoke_test_refuses_the_other_project_or_both_or_neither
+FAILED tests/test_compat_package.py::test_the_smoke_test_refuses_a_build_that_recorded_other_features
+FAILED tests/test_compat_package.py::test_the_smoke_test_refuses_a_runner_without_a_feature_the_wheel_needs
+FAILED tests/test_compat_package.py::test_a_checkout_is_smoke_tested_without_a_distribution
+FAILED tests/test_compat_package.py::test_the_release_check_has_a_bare_leg_that_needs_no_polars
+=========================== warnings summary (final) ===========================
+.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234
+  /Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234: PytestConfigWarning: Failed to import filter module 'None': error::rheon.RheonDeprecationWarning
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+7 failed, 18 passed, 29 warnings in 0.40s
+/Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234: PytestConfigWarning: Failed to import filter module 'None': error::rheon.RheonDeprecationWarning
+  warnings.warn(

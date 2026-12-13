@@ -1,0 +1,65 @@
+    Finished `release` profile [optimized] target(s) in 9m 19s
+     Running unittests src/lib.rs (target/release/deps/rheon_core-a0837df8db4cc521)
+
+running 2 tests
+steady: share of rows in their true state after the warm-up (mean over 10 seeds, worst)
+the how-to's stream, one row at (1000, 1000) at row 2000, 6000 rows, 10 seeds
+Diagonal h=inf P0=2: clean 0.882  with the row 0.548  psi after 500.52, 300 rows on 435.47
+d=4 rho=0.8 sep=0.35 h=30:  Ridge 0.892 (0.639)  Diagonal 0.872 (0.441)  Pooled 0.960 (0.951)
+Diagonal h=inf P0=20: clean 0.883  with the row 0.549  psi after 500.52, 300 rows on 435.48
+d=4 rho=0.8 sep=0.35 h=60:  Ridge 0.963 (0.957)  Diagonal 0.967 (0.960)  Pooled 0.965 (0.957)
+Diagonal h=inf P0=200: clean 0.890  with the row 0.549  psi after 500.67, 300 rows on 435.60
+d=4 rho=0.8 sep=0.35 h=100:  Ridge 0.966 (0.960)  Diagonal 0.969 (0.961)  Pooled 0.966 (0.961)
+Diagonal h=200 P0=2: clean 0.960  with the row 0.549  psi after 763.21, 300 rows on 615.29
+d=4 rho=0.8 sep=0.35 h=400:  Ridge 0.968 (0.960)  Diagonal 0.969 (0.962)  Pooled 0.968 (0.960)
+Diagonal h=200 P0=20: clean 0.962  with the row 0.549  psi after 763.21, 300 rows on 615.34
+d=8 rho=0.8 sep=0.2 h=30:  Ridge 0.548 (0.466)  Diagonal 0.510 (0.428)  Pooled 0.926 (0.915)
+Diagonal h=200 P0=200: clean 0.965  with the row 0.549  psi after 763.17, 300 rows on 615.64
+Pooled h=inf P0=2: clean 0.882  with the row 0.550  psi after 0.95, 300 rows on 1.00
+d=8 rho=0.8 sep=0.2 h=60:  Ridge 0.867 (0.588)  Diagonal 0.621 (0.554)  Pooled 0.940 (0.930)
+Pooled h=inf P0=20: clean 0.882  with the row 0.550  psi after 0.95, 300 rows on 1.00
+Pooled h=inf P0=200: clean 0.887  with the row 0.551  psi after 0.95, 300 rows on 1.00
+d=8 rho=0.8 sep=0.2 h=100:  Ridge 0.943 (0.933)  Diagonal 0.934 (0.802)  Pooled 0.947 (0.938)
+Pooled h=200 P0=2: clean 0.960  with the row 0.569  psi after 0.96, 300 rows on 1.06
+d=8 rho=0.8 sep=0.2 h=400:  Ridge 0.953 (0.946)  Diagonal 0.956 (0.949)  Pooled 0.954 (0.946)
+Pooled h=200 P0=20: clean 0.961  with the row 0.600  psi after 0.95, 300 rows on 1.07
+d=4 rho=0.5 sep=0.4 h=30:  Ridge 0.802 (0.603)  Diagonal 0.898 (0.783)  Pooled 0.920 (0.900)
+Pooled h=200 P0=200: clean 0.962  with the row 0.647  psi after 0.95, 300 rows on 1.10
+three regimes, one row at (big, big) at row 2000, 4000 rows, 12 seeds: share over the three half-lives after it
+Diagonal h=100 big=30: before 0.939, after 0.936 (worst 0.823)
+d=4 rho=0.5 sep=0.4 h=60:  Ridge 0.927 (0.913)  Diagonal 0.938 (0.920)  Pooled 0.930 (0.915)
+Diagonal h=100 big=300: before 0.939, after 0.734 (worst 0.477)
+Diagonal h=400 big=30: before 0.944, after 0.966 (worst 0.925)
+d=4 rho=0.5 sep=0.4 h=100:  Ridge 0.937 (0.921)  Diagonal 0.943 (0.927)  Pooled 0.938 (0.922)
+Diagonal h=400 big=300: before 0.944, after 0.736 (worst 0.585)
+d=4 rho=0.5 sep=0.4 h=400:  Ridge 0.943 (0.928)  Diagonal 0.943 (0.929)  Pooled 0.943 (0.928)
+Pooled h=100 big=30: before 0.939, after 0.932 (worst 0.783)
+Pooled h=100 big=300: before 0.939, after 0.819 (worst 0.557)
+d=4 rho=0.3 sep=0.45 h=30:  Ridge 0.762 (0.551)  Diagonal 0.910 (0.886)  Pooled 0.911 (0.888)
+Pooled h=400 big=30: before 0.944, after 0.966 (worst 0.923)
+Pooled h=400 big=300: before 0.944, after 0.745 (worst 0.573)
+test hmm::tests_584::study_extreme ... ok
+d=4 rho=0.3 sep=0.45 h=60:  Ridge 0.919 (0.903)  Diagonal 0.927 (0.910)  Pooled 0.922 (0.905)
+d=4 rho=0.3 sep=0.45 h=100:  Ridge 0.930 (0.913)  Diagonal 0.933 (0.915)  Pooled 0.931 (0.913)
+d=4 rho=0.3 sep=0.45 h=400:  Ridge 0.935 (0.917)  Diagonal 0.936 (0.917)  Pooled 0.935 (0.917)
+d=4 rho=0 sep=0.5 h=30:  Ridge 0.764 (0.587)  Diagonal 0.899 (0.872)  Pooled 0.899 (0.869)
+d=4 rho=0 sep=0.5 h=60:  Ridge 0.907 (0.886)  Diagonal 0.910 (0.890)  Pooled 0.910 (0.888)
+d=4 rho=0 sep=0.5 h=100:  Ridge 0.918 (0.901)  Diagonal 0.919 (0.902)  Pooled 0.919 (0.901)
+d=4 rho=0 sep=0.5 h=400:  Ridge 0.922 (0.905)  Diagonal 0.922 (0.905)  Pooled 0.923 (0.905)
+d=16 rho=0.8 sep=0.15 h=30:  Ridge 0.540 (0.482)  Diagonal 0.529 (0.469)  Pooled 0.887 (0.841)
+d=16 rho=0.8 sep=0.15 h=60:  Ridge 0.591 (0.556)  Diagonal 0.521 (0.427)  Pooled 0.926 (0.915)
+d=16 rho=0.8 sep=0.15 h=100:  Ridge 0.728 (0.592)  Diagonal 0.607 (0.552)  Pooled 0.938 (0.929)
+d=16 rho=0.8 sep=0.15 h=400:  Ridge 0.951 (0.945)  Diagonal 0.956 (0.946)  Pooled 0.953 (0.945)
+returning: a regime absent 20 half-lives, back for 300 rows: share of its rows in its state
+d=4 rho=0.8 sep=0.35 h=30:  Ridge 0.161 (0.000)  Diagonal 0.380 (0.000)  Pooled 0.974 (0.803)
+d=4 rho=0.8 sep=0.35 h=100:  Ridge 0.019 (0.000)  Diagonal 0.943 (0.847)  Pooled 0.980 (0.966)
+d=4 rho=0.8 sep=0.25 h=30:  Ridge 0.004 (0.000)  Diagonal 0.600 (0.000)  Pooled 0.889 (0.383)
+d=4 rho=0.8 sep=0.25 h=100:  Ridge 0.506 (0.000)  Diagonal 0.158 (0.000)  Pooled 0.857 (0.627)
+d=8 rho=0.8 sep=0.2 h=30:  Ridge 0.300 (0.000)  Diagonal 0.500 (0.000)  Pooled 0.691 (0.007)
+d=8 rho=0.8 sep=0.2 h=100:  Ridge 0.000 (0.000)  Diagonal 0.000 (0.000)  Pooled 0.865 (0.637)
+d=16 rho=0.8 sep=0.15 h=30:  Ridge 0.300 (0.000)  Diagonal 0.300 (0.000)  Pooled 0.761 (0.000)
+d=16 rho=0.8 sep=0.15 h=100:  Ridge 0.000 (0.000)  Diagonal 0.300 (0.000)  Pooled 0.735 (0.000)
+test hmm::tests_584::study ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 3875 filtered out; finished in 2.44s
+

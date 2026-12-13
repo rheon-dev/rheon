@@ -1,0 +1,60 @@
+
+tests/test_data_quality.py::test_a_recipe_prints_what_the_page_shows[DATA-QUALITY.md:L396]
+  /Users/hgilde/dev/polars-online/.claude/slots/4/.venv/lib/python3.12/site-packages/polars/functions/eager.py:215: ReadinessWarning: spec "ewridge": the coefficient of "x1" is 0.491 data and 0.509 ridge, so its support_coef is below 0.5 and the rows do not determine it. Where the column duplicates another or is constant, predictions are unaffected but the coefficient's split among such columns is arbitrary, and where the ridge is as large as the feature's variance, the ridge shrinks the coefficient toward 0. Remove the duplicated or constant column, or lower ridge below the feature's variance.
+    elems: Sequence[PolarsType] = list(items)
+
+tests/test_data_quality.py::test_a_recipe_prints_what_the_page_shows[DATA-QUALITY.md:L570]
+  /Users/hgilde/dev/polars-online/.claude/slots/4/.venv/lib/python3.12/site-packages/polars/functions/eager.py:215: ReadinessWarning: spec "sgd": the learning rate is past its stability bound for target "y": over the recent rows its steps have grown each row's own residual on average rather than shrunk it, so the fit diverges. Its predictions are withheld (withheld_reason "unstable_rate") while that holds. Lower learning_rate (under the squared loss with no l2, on standardized features, 2 independent normal ones put a constant rate's bound at 0.461), or set schedule to "inv_scaling", which lowers it row by row, or to "adagrad".
+    elems: Sequence[PolarsType] = list(items)
+
+tests/test_data_quality.py::test_a_recipe_prints_what_the_page_shows[DATA-QUALITY.md:L570]
+  /Users/hgilde/dev/polars-online/.claude/slots/4/.venv/lib/python3.12/site-packages/polars/functions/eager.py:215: ReadinessWarning: spec "ewridge": the coefficient of "ret" is 0.486 data and 0.514 ridge, so its support_coef is below 0.5 and the rows do not determine it. Where the column duplicates another or is constant, predictions are unaffected but the coefficient's split among such columns is arbitrary, and where the ridge is as large as the feature's variance, the ridge shrinks the coefficient toward 0. Remove the duplicated or constant column, or lower ridge below the feature's variance.
+    elems: Sequence[PolarsType] = list(items)
+
+tests/test_data_quality.py::test_a_recipe_prints_what_the_page_shows[DATA-QUALITY.md:L1319]
+  /Users/hgilde/dev/polars-online/.claude/slots/4/docs/DATA-QUALITY.md:74: ReadinessWarning: spec "short": min_weight = 10 has not been met for target "y" on any row for the last half-life, with the model within 5% of its steady state. At the row rate seen so far, the weight the gate reads tops out near 3.41, so predictions for target "y" stay withheld unless the rows come faster or carry more weight. Lower min_weight below 3.41, or increase half_life above 6.58, as https://github.com/rheon-dev/rheon/blob/main/docs/DIAGNOSTICS.md#is-it-ready explains.
+    **Every threshold was measured, both for how often it finds a planted
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+SKIPPED [3] tests/test_clock_step.py:60: a mean takes no bias
+SKIPPED [2] tests/test_clock_events_every_kind.py:492: ar: no clock rewrite both breaks and steps by a gap under the cap
+SKIPPED [2] tests/test_clock_events_every_kind.py:492: spectral: no clock rewrite both breaks and steps by a gap under the cap
+SKIPPED [2] tests/test_clock_events_every_kind.py:492: vector_ar: no clock rewrite both breaks and steps by a gap under the cap
+SKIPPED [2] tests/test_portability.py:759: the \\?\ prefix is a Windows spelling
+SKIPPED [2] tests/test_semantics_all_models.py:550: a 0/1 target has no line to put noise on
+SKIPPED [1] tests/test_cpu_check.py:630: cpuid exists on x86-64 CPUs only
+SKIPPED [1] tests/test_cpu_check.py:640: /proc/cpuinfo is the oracle, and Linux's
+SKIPPED [1] tests/test_cpu_check.py:656: cpuid exists on x86-64 CPUs only
+SKIPPED [1] tests/test_cpu_check.py:662: cpuid exists on x86-64 CPUs only
+XFAIL tests/test_rolling_extrema.py::test_a_weight_zero_row_moves_no_formula_targets_extremum - rule 9 for formula targets: a spec's window core reads every row of the frame, a row of weight 0 included, so its value moves a target's extremum and it counts a unit on the row clock. Recorded, not fixed here: the rule belongs to the engine, for every operator at once.
+FAILED tests/test_docstring_examples.py::test_a_docstring_recipe_prints_what_it_shows[rheon.polars.ModelBank.dependence]
+FAILED tests/test_docstring_examples.py::test_a_docstring_recipe_prints_what_it_shows[rheon.spec.corrchange]
+FAILED tests/test_docstring_examples.py::test_a_docstring_recipe_prints_what_it_shows[rheon.spec.dependence]
+FAILED tests/test_error_messages.py::test_the_inf_table_matches_the_rust_side[ar]
+FAILED tests/test_error_messages.py::test_nan_is_no_setting_for_any_float_parameter[ar]
+FAILED tests/test_golden_pipeline.py::test_the_pipeline_produces_the_same_numbers_everywhere
+FAILED tests/test_cli_every_kind.py::test_every_kind_and_key_is_covered - Ass...
+FAILED tests/test_kind_pages.py::test_a_pages_python_runs_in_order_and_prints_what_it_shows[docs/how-to/test-a-detector-on-known-truth.md]
+FAILED tests/test_label_delay.py::TestTheShiftOnARowClock::test_a_delay_of_e_rows_is_the_undelayed_run_e_rows_behind[corrchange-hNone]
+FAILED tests/test_label_delay.py::TestTheShiftOnARowClock::test_a_delay_of_e_rows_is_the_undelayed_run_e_rows_behind[hawkes-hinf]
+FAILED tests/test_label_delay.py::TestTheShiftOnARowClock::test_a_delay_of_e_rows_is_the_undelayed_run_e_rows_behind[hawkes-h50.0]
+FAILED tests/test_model_registry.py::test_each_kind_takes_the_per_model_readings_its_predicates_say
+FAILED tests/test_oracle_ledger.py::TestTheHashGuard::test_our_outputs_on_the_cases_inputs_hold[smaller_options_oracles.corrchange_holm]
+FAILED tests/test_oracle_ledger.py::TestTheHashGuard::test_our_outputs_on_the_cases_inputs_hold[truth_recovery.bocpd_shift]
+FAILED tests/test_oracle_ledger.py::TestTheHashGuard::test_our_outputs_on_the_cases_inputs_hold[truth_recovery.bocpd_tcpd]
+FAILED tests/test_highlights_page.py::test_every_block_runs_in_order_and_prints_what_the_page_shows
+FAILED tests/test_kind_pages.py::test_a_pages_python_runs_in_order_and_prints_what_it_shows[docs/how-to/choose-a-changepoint-hazard.md]
+FAILED tests/test_readiness.py::test_a_models_own_floor_and_warm_up_say_why[bocpd]
+FAILED tests/test_regimes_doc.py::test_a_section_reads_what_its_experiments_print[9]
+FAILED tests/test_second_opinion_corrchange_clock.py::test_a_clock_span_is_statsmodels_cusum_on_its_rows[1-0]
+FAILED tests/test_second_opinion_corrchange_clock.py::test_a_clock_span_is_statsmodels_cusum_on_its_rows[1-1]
+FAILED tests/test_repo_hygiene.py::test_no_tracked_file_is_data_sized - Asser...
+FAILED tests/test_repo_hygiene.py::test_every_text_read_and_write_names_its_encoding
+FAILED tests/test_spec_defaults.py::test_the_readme_readiness_gate_defaults_are_what_the_bank_resolves
+FAILED tests/test_spec_defaults.py::test_the_defaults_task_195_decided_are_what_the_bank_resolves
+FAILED tests/test_second_opinion_regimes.py::TestTheMonitorsQuantileIsScipysKolmogorov::test_at_the_usual_levels_and_under_bonferroni
+FAILED tests/test_second_opinion_regimes.py::TestTheMonitorsQuantileIsScipysKolmogorov::test_at_every_level_into_either_tail
+FAILED tests/test_writing_checks.py::test_writing_ratchet_toml_holds[sentences]
+FAILED tests/test_temporal_clock.py::TestEveryClockParameterTakesADuration::test_the_table_is_the_builders_annotations
+29 failed, 24964 passed, 17 skipped, 1 xfailed, 2908 warnings in 1021.52s (0:17:01)

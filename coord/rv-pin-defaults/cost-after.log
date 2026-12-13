@@ -1,0 +1,9 @@
+bytes ewridge+drift+conformal+diag: 12185
+bytes ewridge plain: 3744
+bytes rls plain: 2465
+bytes rls+adwin: 3411
+bytes ftrl: 2531
+bytes krls: 3950
+bytes bandit: 2599
+bytes hst: 94332
+1000-group bank: 8053589 bytes, load median 17.95 ms, min 17.37 ms

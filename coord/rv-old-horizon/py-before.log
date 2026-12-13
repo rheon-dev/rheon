@@ -1,0 +1,41 @@
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+cls = <class 'rheon.polars._bank.ModelBank'>
+data = b'\x89\xa5magic\xb2polars-online-bank\xaeformat_version\x02\xaeschema_versionC\xafpackage_version\xa51.5.0\xa5specs\x9...d\xcc\xc8\xacclock_dtypes\x91\x92\x00\xa7Numeric\xaakey_dtypes\x91\x92\x00\x92\x82\xa4form\xa4Text\xa5dtype\xa3str\xc0'
+specs = [{'name': 'ridge_delay_checks', 'model': {'type': 'ewridge', 'ridge': None, 'feature_sets': None, 'standardize': False, ...}, 'targets': ['y'], 'features': ['x0', 'x1', 'x2'], ...}]
+threads = None, max_total_bytes = None
+
+    @classmethod
+    def _load_bytes(
+        cls,
+        data: bytes,
+        specs: Iterable[dict[str, Any]] | None,
+        threads: int | None = None,
+        max_total_bytes: float | None = None,
+    ) -> ModelBank:
+        """:meth:`load_bytes`, for each public method that loads."""
+        specs_json = _json(list(specs)) if specs is not None else None
+>       native = _native.ModelBank.load_bytes(data, specs_json, threads, max_total_bytes)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       ValueError: state file: spec "ridge_delay_checks" group "a": it is damaged, since its residual diagnostics (the calibration, breaks, robust standard errors, specification tests, tails, influence and feature health this spec switches on) are shaped for other features, lags or levels. Load an undamaged copy of the state file, or rebuild it from its input.
+
+python/rheon/polars/_bank.py:5046: ValueError
+=========================== short test summary info ============================
+FAILED tests/test_released_state.py::test_a_released_file_without_the_clock_horizon_goes_on_with_none[1.0.0]
+FAILED tests/test_released_state.py::test_a_released_file_without_the_clock_horizon_goes_on_with_none[1.1.0]
+FAILED tests/test_released_state.py::test_a_released_file_without_the_clock_horizon_goes_on_with_none[1.3.0]
+FAILED tests/test_released_state.py::test_a_released_file_without_the_clock_horizon_goes_on_with_none[1.5.0]
+!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 4 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!
+!!!!!!!!!!!! xdist.dsession.Interrupted: stopping after 1 failures !!!!!!!!!!!!!
+4 failed in 3.64s
+FAILED tests/test_released_state.py::test_a_released_file_without_the_clock_horizon_goes_on_with_none[1.1.0]
+FAILED tests/test_released_state.py::test_a_released_file_without_the_clock_horizon_goes_on_with_none[1.0.0]
+FAILED tests/test_released_state.py::test_a_released_file_without_the_clock_horizon_goes_on_with_none[1.3.0]
+FAILED tests/test_released_state.py::test_a_released_file_without_the_clock_horizon_goes_on_with_none[1.5.0]
+FAILED tests/test_released_state.py::test_a_released_file_without_the_clock_horizon_goes_on_with_none[1.2.0]
+FAILED tests/test_released_state.py::test_a_released_file_without_the_clock_horizon_goes_on_with_none[1.0.1]
+FAILED tests/test_released_state.py::test_a_released_file_without_the_clock_horizon_goes_on_with_none[1.4.0]
+FAILED tests/test_released_state.py::test_a_released_file_without_the_clock_horizon_goes_on_with_none[1.6.0]
+FAILED tests/test_released_state.py::test_a_released_file_without_the_clock_horizon_goes_on_with_none[2.0.0]
+FAILED tests/test_released_state.py::test_a_released_file_without_the_clock_horizon_goes_on_with_none[2.1.0]
+10 failed, 2 passed in 5.68s

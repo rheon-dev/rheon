@@ -1,0 +1,21 @@
+error[E0061]: this function takes 5 arguments but 4 arguments were supplied
+    --> crates/rheon-core/src/sarima/est.rs:1029:5
+     |
+1029 |     maximize(&obj, &id, &grid(shape, beta), units).map(|f| f.f)
+     |     ^^^^^^^^-------------------------------------- argument #5 of type `std::option::Option<&HalfSpaces>` is missing
+     |
+note: function defined here
+    --> crates/rheon-core/src/garch/optim.rs:249:15
+     |
+ 249 | pub(crate) fn maximize(
+     |               ^^^^^^^^
+...
+ 254 |     set: Option<&HalfSpaces>,
+     |     ------------------------
+help: provide the argument
+     |
+1029 |     maximize(&obj, &id, &grid(shape, beta), units, /* Option<&HalfSpaces> */).map(|f| f.f)
+     |                                                  +++++++++++++++++++++++++++
+
+For more information about this error, try `rustc --explain E0061`.
+error: could not compile `rheon-core` (lib) due to 1 previous error

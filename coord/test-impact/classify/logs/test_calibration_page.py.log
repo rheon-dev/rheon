@@ -1,0 +1,80 @@
+.INTERNALERROR> Traceback (most recent call last):
+INTERNALERROR>   File "/Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/_pytest/main.py", line 330, in wrap_session
+INTERNALERROR>     session.exitstatus = doit(config, session) or 0
+INTERNALERROR>                          ~~~~^^^^^^^^^^^^^^^^^
+INTERNALERROR>   File "/Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/_pytest/main.py", line 384, in _main
+INTERNALERROR>     config.hook.pytest_runtestloop(session=session)
+INTERNALERROR>     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+INTERNALERROR>   File "/Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/pluggy/_hooks.py", line 512, in __call__
+INTERNALERROR>     return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+INTERNALERROR>            ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+INTERNALERROR>   File "/Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/pluggy/_manager.py", line 120, in _hookexec
+INTERNALERROR>     return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+INTERNALERROR>            ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+INTERNALERROR>   File "/Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/pluggy/_callers.py", line 167, in _multicall
+INTERNALERROR>     raise exception
+INTERNALERROR>   File "/Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/pluggy/_callers.py", line 139, in _multicall
+INTERNALERROR>     teardown.throw(exception)
+INTERNALERROR>     ~~~~~~~~~~~~~~^^^^^^^^^^^
+INTERNALERROR>   File "/Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/_pytest/logging.py", line 816, in pytest_runtestloop
+INTERNALERROR>     return (yield)  # Run all the tests.
+INTERNALERROR>             ^^^^^
+INTERNALERROR>   File "/Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/pluggy/_callers.py", line 139, in _multicall
+INTERNALERROR>     teardown.throw(exception)
+INTERNALERROR>     ~~~~~~~~~~~~~~^^^^^^^^^^^
+INTERNALERROR>   File "/Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/_pytest/terminal.py", line 708, in pytest_runtestloop
+INTERNALERROR>     result = yield
+INTERNALERROR>              ^^^^^
+INTERNALERROR>   File "/Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/pluggy/_callers.py", line 121, in _multicall
+INTERNALERROR>     res = hook_impl.function(*args)
+INTERNALERROR>   File "/Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/_pytest/main.py", line 408, in pytest_runtestloop
+INTERNALERROR>     item.config.hook.pytest_runtest_protocol(item=item, nextitem=nextitem)
+INTERNALERROR>     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+INTERNALERROR>   File "/Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/pluggy/_hooks.py", line 512, in __call__
+INTERNALERROR>     return self._hookexec(self.name, self._hookimpls.copy(), kwargs, firstresult)
+INTERNALERROR>            ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+INTERNALERROR>   File "/Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/pluggy/_manager.py", line 120, in _hookexec
+INTERNALERROR>     return self._inner_hookexec(hook_name, methods, kwargs, firstresult)
+INTERNALERROR>            ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+INTERNALERROR>   File "/Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/pluggy/_callers.py", line 167, in _multicall
+INTERNALERROR>     raise exception
+INTERNALERROR>   File "/Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/pluggy/_callers.py", line 116, in _multicall
+INTERNALERROR>     next(function_gen)  # first yield
+INTERNALERROR>     ~~~~^^^^^^^^^^^^^^
+INTERNALERROR>   File "/Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/_pytest/warnings.py", line 87, in pytest_runtest_protocol
+INTERNALERROR>     with catch_warnings_for_item(
+INTERNALERROR>          ~~~~~~~~~~~~~~~~~~~~~~~^
+INTERNALERROR>         config=item.config, ihook=item.ihook, when="runtest", item=item
+INTERNALERROR>         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+INTERNALERROR>     ):
+INTERNALERROR>     ^
+INTERNALERROR>   File "/Users/hgilde/.local/share/uv/python/cpython-3.14.6-macos-aarch64-none/lib/python3.14/contextlib.py", line 141, in __enter__
+INTERNALERROR>     return next(self.gen)
+INTERNALERROR>   File "/Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/_pytest/warnings.py", line 54, in catch_warnings_for_item
+INTERNALERROR>     warnings.filterwarnings(*parse_warning_filter(arg, escape=False))
+INTERNALERROR>                              ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^
+INTERNALERROR>   File "/Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/_pytest/config/__init__.py", line 2170, in parse_warning_filter
+INTERNALERROR>     category: type[Warning] = _resolve_warning_category(category_)
+INTERNALERROR>                               ~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^
+INTERNALERROR>   File "/Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/_pytest/config/__init__.py", line 2217, in _resolve_warning_category
+INTERNALERROR>     m = importlib.import_module(module)
+INTERNALERROR>   File "/Users/hgilde/.local/share/uv/python/cpython-3.14.6-macos-aarch64-none/lib/python3.14/importlib/__init__.py", line 88, in import_module
+INTERNALERROR>     return _bootstrap._gcd_import(name[level:], package, level)
+INTERNALERROR>            ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+INTERNALERROR>   File "<frozen importlib._bootstrap>", line 1406, in _gcd_import
+INTERNALERROR>   File "<frozen importlib._bootstrap>", line 1371, in _find_and_load
+INTERNALERROR>   File "<frozen importlib._bootstrap>", line 1342, in _find_and_load_unlocked
+INTERNALERROR>   File "<frozen importlib._bootstrap>", line 938, in _load_unlocked
+INTERNALERROR>   File "<frozen importlib._bootstrap_external>", line 759, in exec_module
+INTERNALERROR>   File "<frozen importlib._bootstrap>", line 491, in _call_with_frames_removed
+INTERNALERROR>   File "/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/__init__.py", line 25, in <module>
+INTERNALERROR>     from rheon import corr, gram, spec
+INTERNALERROR>   File "/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/gram.py", line 78, in <module>
+INTERNALERROR>     from rheon import _rheon as _native
+INTERNALERROR>   File "/Users/hgilde/dev/polars-online/.claude/coord/test-impact/classify/noext.py", line 6, in find_spec
+INTERNALERROR>     raise ImportError("blocked: static-check classification")
+INTERNALERROR> ImportError: blocked: static-check classification
+
+1 passed, 4 warnings in 0.05s
+/Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234: PytestConfigWarning: Failed to import filter module 'None': error::rheon.RheonDeprecationWarning
+  warnings.warn(

@@ -1,0 +1,4 @@
+rheon.spec.power_variation
+==========================
+
+.. autofunction:: rheon.spec.power_variation

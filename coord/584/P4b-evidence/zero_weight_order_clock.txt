@@ -1,0 +1,17 @@
+Trace of bars.rs `feed` (3d174eac1) on one group, restart_after_step_back unset:
+
+  row  t   w   g.last_clock (any weight)   g.time_last (weight > 0)   what happens
+  0    10  1   10                           10                          in the bar
+  1    15  0   15  (bars.rs:1136)           10                          `continue` at :1137-1139
+  2    12  1   back_any = Some(15) (:1119)  12 >= 10: no back_learned   -> step_back (:906)
+        on_step_back="error": refused, "clock column "t" is 12 at row 2, below the previous row's 15"
+        on_step_back="skip":  counted and dropped (:961-966); the row is in no bar
+
+The bank on the same three rows (tests/test_step_back_policy.py:369-411, its own comment):
+  "t=10 (w=1) -> t=15 (w=0, does NOT advance clock!) -> t=12 (w=1, valid because 12 >= 10!)"
+and the bank's output on row 2 is held to the run with no stale row.
+
+The bars test in the same file (:986-1071) holds the other convention: its frame has
+g=a rows t = 1, 3, 2, 5 (w=0), 4, 8, 10 and expects "3 stale rows" (t=2 and t=4 of a, t=7 of b):
+t=4 is stale only against the weight-0 row at t=5. Under the bank's rule it is 2.
+Its oracle `_drop_stale` (:39-60) does not read the weight.

@@ -1,0 +1,4 @@
+rheon.polars.stream.embargo
+===========================
+
+.. autofunction:: rheon.polars.stream.embargo

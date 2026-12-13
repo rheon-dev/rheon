@@ -1,0 +1,42 @@
+run 1 base load averages: 5.70 9.03 9.69
+Linucb k=4: 138 ns/row
+Linucb k=8: 326 ns/row
+Linucb k=21: 1099 ns/row
+Lints k=4: 228 ns/row
+Lints k=8: 482 ns/row
+Lints k=21: 1577 ns/row
+run 1 eig load averages: 5.70 9.03 9.69
+Linucb k=4: 584 ns/row
+Linucb k=8: 1999 ns/row
+Linucb k=21: 12453 ns/row
+Lints k=4: 680 ns/row
+Lints k=8: 2186 ns/row
+Lints k=21: 12896 ns/row
+run 1 head load averages: 5.65 8.97 9.67
+Linucb k=4: 218 ns/row
+Linucb k=8: 569 ns/row
+Linucb k=21: 2819 ns/row
+Lints k=4: 316 ns/row
+Lints k=8: 747 ns/row
+Lints k=21: 3325 ns/row
+run 2 base load averages: 5.65 8.97 9.67
+Linucb k=4: 138 ns/row
+Linucb k=8: 325 ns/row
+Linucb k=21: 1105 ns/row
+Lints k=4: 226 ns/row
+Lints k=8: 482 ns/row
+Lints k=21: 1579 ns/row
+run 2 eig load averages: 5.65 8.97 9.67
+Linucb k=4: 558 ns/row
+Linucb k=8: 1997 ns/row
+Linucb k=21: 12418 ns/row
+Lints k=4: 681 ns/row
+Lints k=8: 2200 ns/row
+Lints k=21: 12889 ns/row
+run 2 head load averages: 5.75 8.93 9.65
+Linucb k=4: 217 ns/row
+Linucb k=8: 579 ns/row
+Linucb k=21: 2873 ns/row
+Lints k=4: 315 ns/row
+Lints k=8: 757 ns/row
+Lints k=21: 3279 ns/row

@@ -1,0 +1,4 @@
+rheon.polars.ops.ewm_rate
+=========================
+
+.. autofunction:: rheon.polars.ops.ewm_rate

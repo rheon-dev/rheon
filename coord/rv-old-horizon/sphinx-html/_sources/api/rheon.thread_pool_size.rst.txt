@@ -1,0 +1,4 @@
+rheon.thread_pool_size
+======================
+
+.. autofunction:: rheon.thread_pool_size

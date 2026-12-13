@@ -1,0 +1,9 @@
+nu 5 lam 0.3 hl inf: never 0 start median 48 max Some(312) not_conv_end 3 beyond_bound_end 1 nc_rows 17794
+nu 5 lam 0.3 hl 300: never 0 start median 48 max Some(319) not_conv_end 0 beyond_bound_end 0 nc_rows 10865
+nu 4 lam -0.5 hl 300: never 0 start median 48 max Some(160) not_conv_end 1 beyond_bound_end 0 nc_rows 15143
+nu 8 lam 0.8 hl inf: never 0 start median 48 max Some(388) not_conv_end 22 beyond_bound_end 3 nc_rows 80257
+nu 8 lam 0.95 hl 1000: never 0 start median 48 max Some(192) not_conv_end 3 beyond_bound_end 0 nc_rows 64679
+nu 5 lam 0.98 hl inf: never 0 start median 48 max Some(322) not_conv_end 10 beyond_bound_end 0 nc_rows 51851
+nu 5 lam -0.995 hl 1000: never 0 start median 49 max Some(322) not_conv_end 2 beyond_bound_end 0 nc_rows 34449
+nu 0 lam 0 hl inf: never 0 start median 40 max Some(194) not_conv_end 0 beyond_bound_end 0 nc_rows 8761
+nu 3 lam 0 hl 500: never 0 start median 48 max Some(320) not_conv_end 1 beyond_bound_end 0 nc_rows 14635

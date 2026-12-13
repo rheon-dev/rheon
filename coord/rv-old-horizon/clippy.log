@@ -1,0 +1,15 @@
+    Checking polars-time v0.55.2
+    Checking polars-io v0.55.2
+    Checking rheon-testkit v2.1.0 (/Users/hgilde/dev/polars-online/.claude/slots/2/crates/rheon-testkit)
+    Checking polars-plan v0.55.2
+    Checking polars-ooc v0.55.2
+    Checking polars-expr v0.55.2
+    Checking polars-mem-engine v0.55.2
+    Checking polars-stream v0.55.2
+    Checking polars-lazy v0.55.2
+    Checking polars v0.55.2
+    Checking pyo3-polars v0.28.0
+    Checking rheon-bank v2.1.0 (/Users/hgilde/dev/polars-online/.claude/slots/2/crates/rheon-bank)
+    Checking rheon-bench v2.1.0 (/Users/hgilde/dev/polars-online/.claude/slots/2/crates/rheon-bench)
+    Checking rheon-cli v2.1.0 (/Users/hgilde/dev/polars-online/.claude/slots/2/crates/rheon-cli)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 55.18s

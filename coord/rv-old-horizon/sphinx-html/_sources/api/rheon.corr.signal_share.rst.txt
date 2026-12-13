@@ -1,0 +1,4 @@
+rheon.corr.signal_share
+=======================
+
+.. autofunction:: rheon.corr.signal_share

@@ -1,0 +1,15 @@
+lags  4 k  1: plain   105.1 ns  with channels   132.6 ns  delta    27.5 ns
+lags  4 k  2: plain   106.5 ns  with channels   148.6 ns  delta    42.1 ns
+lags  4 k  5: plain   106.1 ns  with channels   191.1 ns  delta    85.0 ns
+lags  4 k 10: plain   108.0 ns  with channels   279.5 ns  delta   171.5 ns
+lags  4 k 20: plain   105.7 ns  with channels   472.3 ns  delta   366.7 ns
+lags 10 k  1: plain   128.7 ns  with channels   158.5 ns  delta    29.8 ns
+lags 10 k  2: plain   126.8 ns  with channels   172.8 ns  delta    45.9 ns
+lags 10 k  5: plain   126.7 ns  with channels   226.9 ns  delta   100.2 ns
+lags 10 k 10: plain   126.7 ns  with channels   330.9 ns  delta   204.2 ns
+lags 10 k 20: plain   126.5 ns  with channels   563.3 ns  delta   436.8 ns
+lags 40 k  1: plain   244.0 ns  with channels   302.8 ns  delta    58.9 ns
+lags 40 k  2: plain   244.2 ns  with channels   297.8 ns  delta    53.6 ns
+lags 40 k  5: plain   243.7 ns  with channels   404.2 ns  delta   160.4 ns
+lags 40 k 10: plain   243.6 ns  with channels   578.9 ns  delta   335.3 ns
+lags 40 k 20: plain   242.4 ns  with channels   973.9 ns  delta   731.5 ns

@@ -1,0 +1,230 @@
+EEEEE                                                                    [100%]
+==================================== ERRORS ====================================
+_ ERROR at setup of test_implied_volatility_agrees_with_brentq_wherever_it_is_certified _
+
+tmp_path_factory = TempPathFactory(_given_basetemp=None, _trace=<pluggy._tracing.TagTracerSub object at 0x10d1f76f0>, _basetemp=None, _retention_count=3, _retention_policy='all')
+
+    @pytest.fixture(scope="session")
+    def root_solver(tmp_path_factory: pytest.TempPathFactory) -> Path:
+        """The example ``root_black76``, built once a session, its path read
+        from cargo's own artifact message and the file copied for this process."""
+>       return built_executable(tmp_path_factory, "rheon-core", "root_black76", example=True)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_second_opinion_root.py:46: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+tmp_path_factory = TempPathFactory(_given_basetemp=None, _trace=<pluggy._tracing.TagTracerSub object at 0x10d1f76f0>, _basetemp=None, _retention_count=3, _retention_policy='all')
+package = 'rheon-core', name = 'root_black76', example = True
+
+    def built_executable(
+        tmp_path_factory: pytest.TempPathFactory,
+        package: str,
+        name: str,
+        *,
+        example: bool,
+    ) -> Path:
+        """Build ``package``'s binary or example ``name`` under the lock and
+        return this process's own copy of it.
+    
+        The path comes from cargo's own artifact message rather than being
+        guessed, so ``CARGO_TARGET_DIR`` and the ``.exe`` suffix are cargo's
+        problem."""
+        with build_lock():
+            try:
+                res = _build(package, name, example=example)
+            except FileNotFoundError:
+                pytest.fail("cargo is not on PATH; `source scripts/env.sh` first")
+>           assert res.returncode == 0, res.stderr
+                   ^^^^^^^^^^^^^^^^^^^
+E           AssertionError: blocked: cargo build -q -p rheon-core --example root_black76 --message-format=json-render-diagnostics
+
+tests/cargo_build.py:117: AssertionError
+__ ERROR at setup of test_a_withheld_volatility_is_one_the_price_does_not_fix __
+
+tmp_path_factory = TempPathFactory(_given_basetemp=None, _trace=<pluggy._tracing.TagTracerSub object at 0x10d1f76f0>, _basetemp=None, _retention_count=3, _retention_policy='all')
+
+    @pytest.fixture(scope="session")
+    def root_solver(tmp_path_factory: pytest.TempPathFactory) -> Path:
+        """The example ``root_black76``, built once a session, its path read
+        from cargo's own artifact message and the file copied for this process."""
+>       return built_executable(tmp_path_factory, "rheon-core", "root_black76", example=True)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_second_opinion_root.py:46: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+tmp_path_factory = TempPathFactory(_given_basetemp=None, _trace=<pluggy._tracing.TagTracerSub object at 0x10d1f76f0>, _basetemp=None, _retention_count=3, _retention_policy='all')
+package = 'rheon-core', name = 'root_black76', example = True
+
+    def built_executable(
+        tmp_path_factory: pytest.TempPathFactory,
+        package: str,
+        name: str,
+        *,
+        example: bool,
+    ) -> Path:
+        """Build ``package``'s binary or example ``name`` under the lock and
+        return this process's own copy of it.
+    
+        The path comes from cargo's own artifact message rather than being
+        guessed, so ``CARGO_TARGET_DIR`` and the ``.exe`` suffix are cargo's
+        problem."""
+        with build_lock():
+            try:
+                res = _build(package, name, example=example)
+            except FileNotFoundError:
+                pytest.fail("cargo is not on PATH; `source scripts/env.sh` first")
+>           assert res.returncode == 0, res.stderr
+                   ^^^^^^^^^^^^^^^^^^^
+E           AssertionError: blocked: cargo build -q -p rheon-core --example root_black76 --message-format=json-render-diagnostics
+
+tests/cargo_build.py:117: AssertionError
+_ ERROR at setup of test_a_decreasing_function_gives_the_same_bits_as_its_negation _
+
+tmp_path_factory = TempPathFactory(_given_basetemp=None, _trace=<pluggy._tracing.TagTracerSub object at 0x10d1f76f0>, _basetemp=None, _retention_count=3, _retention_policy='all')
+
+    @pytest.fixture(scope="session")
+    def root_solver(tmp_path_factory: pytest.TempPathFactory) -> Path:
+        """The example ``root_black76``, built once a session, its path read
+        from cargo's own artifact message and the file copied for this process."""
+>       return built_executable(tmp_path_factory, "rheon-core", "root_black76", example=True)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_second_opinion_root.py:46: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+tmp_path_factory = TempPathFactory(_given_basetemp=None, _trace=<pluggy._tracing.TagTracerSub object at 0x10d1f76f0>, _basetemp=None, _retention_count=3, _retention_policy='all')
+package = 'rheon-core', name = 'root_black76', example = True
+
+    def built_executable(
+        tmp_path_factory: pytest.TempPathFactory,
+        package: str,
+        name: str,
+        *,
+        example: bool,
+    ) -> Path:
+        """Build ``package``'s binary or example ``name`` under the lock and
+        return this process's own copy of it.
+    
+        The path comes from cargo's own artifact message rather than being
+        guessed, so ``CARGO_TARGET_DIR`` and the ``.exe`` suffix are cargo's
+        problem."""
+        with build_lock():
+            try:
+                res = _build(package, name, example=example)
+            except FileNotFoundError:
+                pytest.fail("cargo is not on PATH; `source scripts/env.sh` first")
+>           assert res.returncode == 0, res.stderr
+                   ^^^^^^^^^^^^^^^^^^^
+E           AssertionError: blocked: cargo build -q -p rheon-core --example root_black76 --message-format=json-render-diagnostics
+
+tests/cargo_build.py:117: AssertionError
+_ ERROR at setup of test_a_price_outside_the_functions_range_is_withheld_where_brentq_refuses _
+
+tmp_path_factory = TempPathFactory(_given_basetemp=None, _trace=<pluggy._tracing.TagTracerSub object at 0x10d1f76f0>, _basetemp=None, _retention_count=3, _retention_policy='all')
+
+    @pytest.fixture(scope="session")
+    def root_solver(tmp_path_factory: pytest.TempPathFactory) -> Path:
+        """The example ``root_black76``, built once a session, its path read
+        from cargo's own artifact message and the file copied for this process."""
+>       return built_executable(tmp_path_factory, "rheon-core", "root_black76", example=True)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_second_opinion_root.py:46: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+tmp_path_factory = TempPathFactory(_given_basetemp=None, _trace=<pluggy._tracing.TagTracerSub object at 0x10d1f76f0>, _basetemp=None, _retention_count=3, _retention_policy='all')
+package = 'rheon-core', name = 'root_black76', example = True
+
+    def built_executable(
+        tmp_path_factory: pytest.TempPathFactory,
+        package: str,
+        name: str,
+        *,
+        example: bool,
+    ) -> Path:
+        """Build ``package``'s binary or example ``name`` under the lock and
+        return this process's own copy of it.
+    
+        The path comes from cargo's own artifact message rather than being
+        guessed, so ``CARGO_TARGET_DIR`` and the ``.exe`` suffix are cargo's
+        problem."""
+        with build_lock():
+            try:
+                res = _build(package, name, example=example)
+            except FileNotFoundError:
+                pytest.fail("cargo is not on PATH; `source scripts/env.sh` first")
+>           assert res.returncode == 0, res.stderr
+                   ^^^^^^^^^^^^^^^^^^^
+E           AssertionError: blocked: cargo build -q -p rheon-core --example root_black76 --message-format=json-render-diagnostics
+
+tests/cargo_build.py:117: AssertionError
+_______________ ERROR at setup of test_cubics_agree_with_brentq ________________
+
+tmp_path_factory = TempPathFactory(_given_basetemp=None, _trace=<pluggy._tracing.TagTracerSub object at 0x10d1f76f0>, _basetemp=None, _retention_count=3, _retention_policy='all')
+
+    @pytest.fixture(scope="session")
+    def root_solver(tmp_path_factory: pytest.TempPathFactory) -> Path:
+        """The example ``root_black76``, built once a session, its path read
+        from cargo's own artifact message and the file copied for this process."""
+>       return built_executable(tmp_path_factory, "rheon-core", "root_black76", example=True)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_second_opinion_root.py:46: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+tmp_path_factory = TempPathFactory(_given_basetemp=None, _trace=<pluggy._tracing.TagTracerSub object at 0x10d1f76f0>, _basetemp=None, _retention_count=3, _retention_policy='all')
+package = 'rheon-core', name = 'root_black76', example = True
+
+    def built_executable(
+        tmp_path_factory: pytest.TempPathFactory,
+        package: str,
+        name: str,
+        *,
+        example: bool,
+    ) -> Path:
+        """Build ``package``'s binary or example ``name`` under the lock and
+        return this process's own copy of it.
+    
+        The path comes from cargo's own artifact message rather than being
+        guessed, so ``CARGO_TARGET_DIR`` and the ``.exe`` suffix are cargo's
+        problem."""
+        with build_lock():
+            try:
+                res = _build(package, name, example=example)
+            except FileNotFoundError:
+                pytest.fail("cargo is not on PATH; `source scripts/env.sh` first")
+>           assert res.returncode == 0, res.stderr
+                   ^^^^^^^^^^^^^^^^^^^
+E           AssertionError: blocked: cargo build -q -p rheon-core --example root_black76 --message-format=json-render-diagnostics
+
+tests/cargo_build.py:117: AssertionError
+=============================== warnings summary ===============================
+.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234
+.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234
+tests/test_second_opinion_root.py::test_implied_volatility_agrees_with_brentq_wherever_it_is_certified
+tests/test_second_opinion_root.py::test_a_withheld_volatility_is_one_the_price_does_not_fix
+tests/test_second_opinion_root.py::test_a_decreasing_function_gives_the_same_bits_as_its_negation
+tests/test_second_opinion_root.py::test_a_price_outside_the_functions_range_is_withheld_where_brentq_refuses
+tests/test_second_opinion_root.py::test_cubics_agree_with_brentq
+.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234
+  /Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234: PytestConfigWarning: Failed to import filter module 'None': error::rheon.RheonDeprecationWarning
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+ERROR tests/test_second_opinion_root.py::test_implied_volatility_agrees_with_brentq_wherever_it_is_certified
+ERROR tests/test_second_opinion_root.py::test_a_withheld_volatility_is_one_the_price_does_not_fix
+ERROR tests/test_second_opinion_root.py::test_a_decreasing_function_gives_the_same_bits_as_its_negation
+ERROR tests/test_second_opinion_root.py::test_a_price_outside_the_functions_range_is_withheld_where_brentq_refuses
+ERROR tests/test_second_opinion_root.py::test_cubics_agree_with_brentq - Asse...
+=========================== warnings summary (final) ===========================
+.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234
+  /Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234: PytestConfigWarning: Failed to import filter module 'None': error::rheon.RheonDeprecationWarning
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+9 warnings, 5 errors in 0.25s
+/Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234: PytestConfigWarning: Failed to import filter module 'None': error::rheon.RheonDeprecationWarning
+  warnings.warn(

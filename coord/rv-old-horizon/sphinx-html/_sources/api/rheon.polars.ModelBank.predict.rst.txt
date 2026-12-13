@@ -1,0 +1,4 @@
+rheon.polars.ModelBank.predict
+==============================
+
+.. automethod:: rheon.polars.ModelBank.predict

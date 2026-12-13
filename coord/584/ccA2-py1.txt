@@ -1,0 +1,15 @@
+  sys:1: ReadinessWarning: bank: its groups' states hold 6280 bytes in all, past half of max_total_bytes of 9420, at which the bank refuses the next chunk. Drop the groups the stream has finished with (drop_groups, or a group_close), or raise max_total_bytes (inf for no bound).
+
+tests/test_total_bytes.py::test_lf_fit_predict_takes_max_total_bytes
+  /Users/hgilde/dev/polars-online/.claude/slots/4/tests/test_total_bytes.py:49: ReadinessWarning: bank: its groups' states hold 6280 bytes in all, past half of max_total_bytes of 9420, at which the bank refuses the next chunk. Drop the groups the stream has finished with (drop_groups, or a group_close), or raise max_total_bytes (inf for no bound).
+    _groups(40).rheon.fit_predict([_spec()], max_total_bytes=ten * 1.5, chunk_size=10)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_total_bytes.py::test_with_windows_takes_max_total_bytes - A...
+FAILED tests/test_tiers.py::test_every_test_module_declares_its_tier - Assert...
+FAILED tests/test_tiers.py::test_each_modules_tier_is_what_its_marks_make_it
+FAILED tests/test_writing_checks.py::test_writing_ratchet_toml_holds[messages]
+FAILED tests/test_writing_checks.py::test_writing_ratchet_toml_holds[vocabulary]
+FAILED tests/test_writing_checks.py::test_writing_ratchet_toml_holds[sentences]
+6 failed, 199 passed, 2 warnings in 17.62s

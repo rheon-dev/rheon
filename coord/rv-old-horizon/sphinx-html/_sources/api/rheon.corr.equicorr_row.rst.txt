@@ -1,0 +1,4 @@
+rheon.corr.equicorr_row
+=======================
+
+.. autofunction:: rheon.corr.equicorr_row

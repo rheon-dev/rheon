@@ -1,0 +1,23 @@
+ran on: commit a9216ce0db4b; rheon 2.0.0; polars 2.1.0; Python 3.12.13; Darwin arm64; 14 cpus; load 4.5
+
+## Size: the monitor against WKD Table 1
+
+| T    | rho  | WKD Table 1 | t5 shared scale | t5 independent | Gaussian |
+|------|------|-------------|-----------------|----------------|----------|
+| 500  | -0.5 | 0.040       | 0.036           | 0.041          | 0.051    |
+| 500  | 0.0  | 0.035       | 0.033           | 0.043          | 0.048    |
+| 500  | 0.5  | 0.041       | 0.033           | 0.041          | 0.048    |
+| 1000 | -0.5 | 0.038       | 0.034           | 0.043          | 0.046    |
+| 1000 | 0.0  | 0.034       | 0.036           | 0.044          | 0.047    |
+| 1000 | 0.5  | 0.039       | 0.036           | 0.041          | 0.050    |
+
+20000 replications each; nominal 0.05, s.e. 0.0015
+
+The shared-scale reading lands within a few standard errors of WKD's
+Table 1 in every cell; the independent one is several above it at
+rho = 0. Neither is liberal, and Gaussian pairs land a little under the
+nominal 5 %. What this implementation is held to is the level the test
+asks for, which is what `tests/test_corrchange.py` pins.
+
+_size: 102.4s_
+uv run python scripts/regime_experiments.py size  102.32s user 0.22s system 99% cpu 1:42.57 total

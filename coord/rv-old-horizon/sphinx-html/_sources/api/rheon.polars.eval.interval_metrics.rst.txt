@@ -1,0 +1,4 @@
+rheon.polars.eval.interval_metrics
+==================================
+
+.. autofunction:: rheon.polars.eval.interval_metrics

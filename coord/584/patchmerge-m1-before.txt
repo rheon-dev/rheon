@@ -1,0 +1,12 @@
+12:51  up 32 days, 13:33, 3 users, load averages: 6.11 4.60 3.70
+M1 chunk 1000: 416.0 ns/row (best of 5, 1e5 rows held)
+M1 chunk 10000: 251.7 ns/row (best of 5, 1e5 rows held)
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.43s
+12:56  up 32 days, 13:38, 3 users, load averages: 6.75 5.13 4.13
+ M CHANGELOG.md
+ M crates/rheon-polars/tests/state_cap_contract.rs
+ M docs/PLAN.md
+ M scripts/release_version.py
+?? crates/rheon-polars/tests/m1_scratch.rs
+
+[exited with code 0]

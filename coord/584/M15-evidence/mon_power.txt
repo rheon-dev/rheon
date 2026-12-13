@@ -1,0 +1,6 @@
+T=100 alpha=0.05/45: shipped crit=1.878 (null size 0.00002); null's own 1-alpha quantile=1.633; jump 0.0->0.6: power shipped=0.025, at the null's own quantile=0.247
+T=100 alpha=0.05/45: shipped crit=1.878 (null size 0.00002); null's own 1-alpha quantile=1.633; jump 0.3->0.8: power shipped=0.039, at the null's own quantile=0.317
+T=200 alpha=0.05/45: shipped crit=1.895 (null size 0.00016); null's own 1-alpha quantile=1.730; jump 0.0->0.6: power shipped=0.544, at the null's own quantile=0.779
+T=200 alpha=0.05/45: shipped crit=1.895 (null size 0.00016); null's own 1-alpha quantile=1.730; jump 0.3->0.8: power shipped=0.668, at the null's own quantile=0.865
+T=500 alpha=0.05/45: shipped crit=1.910 (null size 0.00042); null's own 1-alpha quantile=1.816; jump 0.0->0.6: power shipped=1.000, at the null's own quantile=1.000
+T=500 alpha=0.05/45: shipped crit=1.910 (null size 0.00042); null's own 1-alpha quantile=1.816; jump 0.3->0.8: power shipped=1.000, at the null's own quantile=1.000

@@ -1,0 +1,5 @@
+m=5 K=20 gauss: shipped=0.1531  with c*(nu-hat)=0.0937  median nu-hat=8.0
+m=8 K=8 gauss: shipped=0.1465  with c*(nu-hat)=0.0673  median nu-hat=5.6
+m=8 K=32 gauss: shipped=0.1854  with c*(nu-hat)=0.0846  median nu-hat=5.6
+m=12 K=48 gauss: shipped=0.1462  with c*(nu-hat)=0.0690  median nu-hat=7.0
+m=20 K=80 gauss: shipped=0.1120  with c*(nu-hat)=0.0573  median nu-hat=9.4

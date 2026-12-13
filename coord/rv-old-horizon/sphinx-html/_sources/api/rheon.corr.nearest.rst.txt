@@ -1,0 +1,4 @@
+rheon.corr.nearest
+==================
+
+.. autofunction:: rheon.corr.nearest

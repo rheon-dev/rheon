@@ -1,0 +1,4 @@
+rheon.polars.ModelBank.explain
+==============================
+
+.. automethod:: rheon.polars.ModelBank.explain

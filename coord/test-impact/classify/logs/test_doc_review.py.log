@@ -1,0 +1,209 @@
+...FF..F.F..                                                             [100%]
+=================================== FAILURES ===================================
+_____ test_count_11_finds_exception_and_raise_in_their_everyday_sense_only _____
+
+    def test_count_11_finds_exception_and_raise_in_their_everyday_sense_only():
+        """W8: in a Python library's docs, *exception* and *raise* mean an error
+        raised, so the everyday senses are listed, and the Python ones are not."""
+        text = (
+            "## Models\n\n"
+            "Most models take all of them, and each exception is named where its "
+            "parameter is introduced.\n\n"
+            "**Raise `dead_frac` when regimes change faster.** A call that finds it "
+            "busy raises `RuntimeError`, and a bad file raises an error.\n\n"
+            "| setting | what to do |\n|---|---|\n| too small | raise `eps` |\n"
+        )
+>       found = hits(text, 11)
+                ^^^^^^^^^^^^^^
+
+tests/test_doc_review.py:80: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_doc_review.py:25: in hits
+    for title, rows in review.counts(text):
+                       ^^^^^^^^^^^^^^^^^^^
+scripts/doc_review.py:499: in counts
+    described_not_shown(masked.splitlines()),
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+scripts/doc_review.py:398: in described_not_shown
+    got = _classify(tok)
+          ^^^^^^^^^^^^^^
+scripts/doc_review.py:320: in _classify
+    params, calls, stems = library_names()
+                           ^^^^^^^^^^^^^^^
+scripts/doc_review.py:271: in library_names
+    from rheon import polars as rp
+python/rheon/__init__.py:25: in <module>
+    from rheon import corr, gram, spec
+python/rheon/gram.py:78: in <module>
+    from rheon import _rheon as _native
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <noext._Block object at 0x107ac2270>, name = 'rheon._rheon'
+path = ['/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon']
+target = None
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "rheon._rheon":
+>           raise ImportError("blocked: static-check classification")
+E           ImportError: blocked: static-check classification
+
+../../coord/test-impact/classify/noext.py:6: ImportError
+_ test_count_10_finds_a_call_walked_through_in_prose_and_not_one_its_code_shows _
+
+    def test_count_10_finds_a_call_walked_through_in_prose_and_not_one_its_code_shows():
+        """The shape of the `po.target` paragraph the user asked to be an example
+        (docs/README-ITERATIONS.md, C12), in small: a call and its keyword
+        values in prose, under a heading whose code shows none of them. The
+        call is a window operator's since task 201 removed `po.target`'s
+        `relative=`, whose words the paragraph walked through."""
+        prose = (
+            '`po.rewm_mean("p", window_size="5m")` is the mean of `p` over the next five minutes, '
+            'under the default `closed="right"`, and `"left"` or `"both"` move the edges.\n'
+        )
+        plain = '```python\nspec = po.spec.ewridge("s", targets=["y"], features=["x0"])\n```\n\n'
+>       rows = hits("## Targets\n\n" + plain + prose, 10)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_doc_review.py:98: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_doc_review.py:25: in hits
+    for title, rows in review.counts(text):
+                       ^^^^^^^^^^^^^^^^^^^
+scripts/doc_review.py:499: in counts
+    described_not_shown(masked.splitlines()),
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+scripts/doc_review.py:398: in described_not_shown
+    got = _classify(tok)
+          ^^^^^^^^^^^^^^
+scripts/doc_review.py:320: in _classify
+    params, calls, stems = library_names()
+                           ^^^^^^^^^^^^^^^
+scripts/doc_review.py:271: in library_names
+    from rheon import polars as rp
+python/rheon/__init__.py:25: in <module>
+    from rheon import corr, gram, spec
+python/rheon/gram.py:78: in <module>
+    from rheon import _rheon as _native
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <noext._Block object at 0x107ac2270>, name = 'rheon._rheon'
+path = ['/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon']
+target = None
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "rheon._rheon":
+>           raise ImportError("blocked: static-check classification")
+E           ImportError: blocked: static-check classification
+
+../../coord/test-impact/classify/noext.py:6: ImportError
+___________ test_run_tells_a_block_that_runs_from_one_that_does_not ____________
+
+tmp_path = PosixPath('/private/var/folders/5r/77k2t1vx1n50m75ysyl_z0qc0000gn/T/pytest-of-hgilde/pytest-5620/test_run_tells_a_block_that_ru0')
+
+    def test_run_tells_a_block_that_runs_from_one_that_does_not(tmp_path):
+        draft = tmp_path / "draft.md"
+        draft.write_text(
+            "```python\nrows = df.height\n```\n\n```python\nrows = never_built\n```\n",
+            encoding="utf-8",
+        )
+>       (first, ok), (second, error) = review.run(draft)
+                                       ^^^^^^^^^^^^^^^^^
+
+tests/test_doc_review.py:138: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+scripts/doc_review.py:554: in run
+    spec.loader.exec_module(tests)
+<frozen importlib._bootstrap_external>:759: in exec_module
+    ???
+<frozen importlib._bootstrap>:491: in _call_with_frames_removed
+    ???
+tests/test_production_hardening.py:39: in <module>
+    import rheon
+python/rheon/__init__.py:25: in <module>
+    from rheon import corr, gram, spec
+python/rheon/gram.py:78: in <module>
+    from rheon import _rheon as _native
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <noext._Block object at 0x107ac2270>, name = 'rheon._rheon'
+path = ['/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon']
+target = None
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "rheon._rheon":
+>           raise ImportError("blocked: static-check classification")
+E           ImportError: blocked: static-check classification
+
+../../coord/test-impact/classify/noext.py:6: ImportError
+__ test_inline_math_counts_as_one_symbol_word_and_preserves_currency_and_code __
+
+    def test_inline_math_counts_as_one_symbol_word_and_preserves_currency_and_code():
+        text = (
+            "## Decay\n\n"
+            "The weight $W' = \\lambda W + w$ decays fast.\n\n"
+            "Spend \\$100 and check `$HOME` with $a \\; b$ today.\n\n"
+            "```python\n"
+            "price = '$10 and $20'\n"
+            "```\n"
+        )
+        numbers, sentences = review.measure(text)
+        assert [w for _, w, _ in sentences] == [5, 8]
+        assert "$100" in sentences[1][2]
+        assert "`$HOME`" in sentences[1][2]
+        assert numbers["code blocks"] == 1
+>       assert hits(text, 3) == []
+               ^^^^^^^^^^^^^
+
+tests/test_doc_review.py:177: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_doc_review.py:25: in hits
+    for title, rows in review.counts(text):
+                       ^^^^^^^^^^^^^^^^^^^
+scripts/doc_review.py:499: in counts
+    described_not_shown(masked.splitlines()),
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+scripts/doc_review.py:398: in described_not_shown
+    got = _classify(tok)
+          ^^^^^^^^^^^^^^
+scripts/doc_review.py:320: in _classify
+    params, calls, stems = library_names()
+                           ^^^^^^^^^^^^^^^
+scripts/doc_review.py:271: in library_names
+    from rheon import polars as rp
+python/rheon/__init__.py:25: in <module>
+    from rheon import corr, gram, spec
+python/rheon/gram.py:78: in <module>
+    from rheon import _rheon as _native
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <noext._Block object at 0x107ac2270>, name = 'rheon._rheon'
+path = ['/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon']
+target = None
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "rheon._rheon":
+>           raise ImportError("blocked: static-check classification")
+E           ImportError: blocked: static-check classification
+
+../../coord/test-impact/classify/noext.py:6: ImportError
+=============================== warnings summary ===============================
+.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234: 3 warnings
+tests/test_doc_review.py: 12 warnings
+  /Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234: PytestConfigWarning: Failed to import filter module 'None': error::rheon.RheonDeprecationWarning
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_doc_review.py::test_count_11_finds_exception_and_raise_in_their_everyday_sense_only
+FAILED tests/test_doc_review.py::test_count_10_finds_a_call_walked_through_in_prose_and_not_one_its_code_shows
+FAILED tests/test_doc_review.py::test_run_tells_a_block_that_runs_from_one_that_does_not
+FAILED tests/test_doc_review.py::test_inline_math_counts_as_one_symbol_word_and_preserves_currency_and_code
+=========================== warnings summary (final) ===========================
+.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234
+  /Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234: PytestConfigWarning: Failed to import filter module 'None': error::rheon.RheonDeprecationWarning
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+4 failed, 8 passed, 16 warnings in 0.29s
+/Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234: PytestConfigWarning: Failed to import filter module 'None': error::rheon.RheonDeprecationWarning
+  warnings.warn(

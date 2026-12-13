@@ -1,0 +1,4 @@
+rheon.gram.from_row
+===================
+
+.. autofunction:: rheon.gram.from_row

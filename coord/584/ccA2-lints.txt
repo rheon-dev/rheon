@@ -1,0 +1,5 @@
+FMT OK
+All checks passed!
+RUFF-CHECK-OK
+562 files already formatted
+Found 4 errors in 1 file (checked 66 source files)

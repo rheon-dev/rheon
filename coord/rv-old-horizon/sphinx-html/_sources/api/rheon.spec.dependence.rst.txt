@@ -1,0 +1,4 @@
+rheon.spec.dependence
+=====================
+
+.. autofunction:: rheon.spec.dependence

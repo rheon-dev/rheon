@@ -1,0 +1,18 @@
+half-life    20 t on t4                radius2 0.2                   : withheld 0.123 | checks 1140 exact<=1x 1130 | withheld&exact<=1x 137 | converged&exact>1x 8 >3x 2 | reanchors 73
+half-life    20 t on t4                radius2 max(0.2, 2*bound/W)   : withheld 0.095 | checks 1140 exact<=1x 1130 | withheld&exact<=1x 109 | converged&exact>1x 9 >3x 1 | reanchors 56
+half-life    20 t on t4                radius2 max(0.2, 4*bound/W)   : withheld 0.012 | checks 1140 exact<=1x 1130 | withheld&exact<=1x 13 | converged&exact>1x 10 >3x 2 | reanchors 6
+half-life    20 skewt on hansen(5,.4)  radius2 0.2                   : withheld 0.322 | checks 1140 exact<=1x 1054 | withheld&exact<=1x 293 | converged&exact>1x 18 >3x 7 | reanchors 143
+half-life    20 skewt on hansen(5,.4)  radius2 max(0.2, 2*bound/W)   : withheld 0.241 | checks 1140 exact<=1x 1054 | withheld&exact<=1x 211 | converged&exact>1x 23 >3x 9 | reanchors 78
+half-life    20 skewt on hansen(5,.4)  radius2 max(0.2, 4*bound/W)   : withheld 0.216 | checks 1140 exact<=1x 1054 | withheld&exact<=1x 186 | converged&exact>1x 28 >3x 12 | reanchors 37
+half-life    60 t on t4                radius2 0.2                   : withheld 0.016 | checks 1140 exact<=1x 1140 | withheld&exact<=1x 18 | converged&exact>1x 0 >3x 0 | reanchors 4
+half-life    60 t on t4                radius2 max(0.2, 2*bound/W)   : withheld 0.016 | checks 1140 exact<=1x 1140 | withheld&exact<=1x 18 | converged&exact>1x 0 >3x 0 | reanchors 4
+half-life    60 t on t4                radius2 max(0.2, 4*bound/W)   : withheld 0.011 | checks 1140 exact<=1x 1140 | withheld&exact<=1x 12 | converged&exact>1x 0 >3x 0 | reanchors 2
+half-life    60 skewt on hansen(5,.4)  radius2 0.2                   : withheld 0.011 | checks 1140 exact<=1x 1128 | withheld&exact<=1x 12 | converged&exact>1x 12 >3x 2 | reanchors 4
+half-life    60 skewt on hansen(5,.4)  radius2 max(0.2, 2*bound/W)   : withheld 0.011 | checks 1140 exact<=1x 1128 | withheld&exact<=1x 12 | converged&exact>1x 12 >3x 2 | reanchors 4
+half-life    60 skewt on hansen(5,.4)  radius2 max(0.2, 4*bound/W)   : withheld 0.021 | checks 1140 exact<=1x 1128 | withheld&exact<=1x 24 | converged&exact>1x 12 >3x 2 | reanchors 5
+half-life   200 t on t4                radius2 0.2                   : withheld 0.000 | checks 1140 exact<=1x 1140 | withheld&exact<=1x 0 | converged&exact>1x 0 >3x 0 | reanchors 0
+half-life   200 t on t4                radius2 max(0.2, 2*bound/W)   : withheld 0.000 | checks 1140 exact<=1x 1140 | withheld&exact<=1x 0 | converged&exact>1x 0 >3x 0 | reanchors 0
+half-life   200 t on t4                radius2 max(0.2, 4*bound/W)   : withheld 0.000 | checks 1140 exact<=1x 1140 | withheld&exact<=1x 0 | converged&exact>1x 0 >3x 0 | reanchors 0
+half-life   200 skewt on hansen(5,.4)  radius2 0.2                   : withheld 0.021 | checks 1140 exact<=1x 1140 | withheld&exact<=1x 24 | converged&exact>1x 0 >3x 0 | reanchors 3
+half-life   200 skewt on hansen(5,.4)  radius2 max(0.2, 2*bound/W)   : withheld 0.021 | checks 1140 exact<=1x 1140 | withheld&exact<=1x 24 | converged&exact>1x 0 >3x 0 | reanchors 3
+half-life   200 skewt on hansen(5,.4)  radius2 max(0.2, 4*bound/W)   : withheld 0.033 | checks 1140 exact<=1x 1140 | withheld&exact<=1x 38 | converged&exact>1x 0 >3x 0 | reanchors 3

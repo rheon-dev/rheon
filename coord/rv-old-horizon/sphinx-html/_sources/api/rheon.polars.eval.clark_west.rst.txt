@@ -1,0 +1,4 @@
+rheon.polars.eval.clark_west
+============================
+
+.. autofunction:: rheon.polars.eval.clark_west

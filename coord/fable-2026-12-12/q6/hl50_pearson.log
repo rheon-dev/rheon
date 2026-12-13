@@ -1,0 +1,55 @@
+pearson Gamma cv 0.5: served 198747 of 200000
+pearson Gamma cv 0.5: nu ( 2,   50]: served   9629 of  10000, mse 0.0463, reading 0.0605, mse/reading 0.765, at the true phi 0.997
+pearson Gamma cv 0.5: nu (50,  120]: served  23926 of  24005, mse 0.0086, reading 0.0104, mse/reading 0.820, at the true phi 0.966
+pearson Gamma cv 0.5: nu (120,  300]: served 165192 of 165192, mse 0.0053, reading 0.0058, mse/reading 0.916, at the true phi 0.980
+pearson Gamma cv 0.5: nu (300, 1000]: served      0 of      0, mse 0.0000, reading 0.0000, mse/reading NaN, at the true phi NaN
+pearson Gamma cv 0.5: nu (1000,  inf]: served      0 of      0, mse 0.0000, reading 0.0000, mse/reading NaN, at the true phi NaN
+pearson Gamma cv 0.5: nu ( 2,   50]: estimate/phi over every row: mean 19.27, 10% 0.46, median 0.93, 90% 1.89, share under half 0.121
+pearson Gamma cv 0.5: nu (50,  120]: estimate/phi over every row: mean 2.38, 10% 0.77, median 1.00, 90% 1.31, share under half 0.001
+pearson Gamma cv 0.5: nu (120,  300]: estimate/phi over every row: mean 1.05, 10% 0.84, median 1.01, 90% 1.22, share under half 0.000
+pearson Gamma cv 0.5: readings in [0.5, 1]: rows 190, mse/reading 0.223
+pearson Gamma cv 0.5: against the gate at the true phi: it serves 199466 (this gate withholds 725 of them); it withholds 334 (this gate serves 6 of them, their mse 0.787); mse of all this gate serves 0.0077
+pearson Gamma cv 1: served 196001 of 200000
+pearson Gamma cv 1: nu ( 2,   50]: served   8475 of  10000, mse 0.1308, reading 0.1912, mse/reading 0.684, at the true phi 0.872
+pearson Gamma cv 1: nu (50,  120]: served  23245 of  23999, mse 0.0407, reading 0.0501, mse/reading 0.812, at the true phi 1.137
+pearson Gamma cv 1: nu (120,  300]: served 164281 of 165200, mse 0.0211, reading 0.0253, mse/reading 0.835, at the true phi 0.977
+pearson Gamma cv 1: nu (300, 1000]: served      0 of      0, mse 0.0000, reading 0.0000, mse/reading NaN, at the true phi NaN
+pearson Gamma cv 1: nu (1000,  inf]: served      0 of      0, mse 0.0000, reading 0.0000, mse/reading NaN, at the true phi NaN
+pearson Gamma cv 1: nu ( 2,   50]: estimate/phi over every row: mean 26180.44, 10% 0.39, median 1.18, 90% 6.45, share under half 0.142
+pearson Gamma cv 1: nu (50,  120]: estimate/phi over every row: mean 1966.71, 10% 0.76, median 1.15, 90% 2.14, share under half 0.004
+pearson Gamma cv 1: nu (120,  300]: estimate/phi over every row: mean 48.96, 10% 0.80, median 1.03, 90% 1.41, share under half 0.000
+pearson Gamma cv 1: readings in [0.5, 1]: rows 1098, mse/reading 0.299
+pearson Gamma cv 1: against the gate at the true phi: it serves 198906 (this gate withholds 2995 of them); it withholds 894 (this gate serves 90 of them, their mse 0.892); mse of all this gate serves 0.0282
+pearson Gamma cv 2: served 187080 of 200000
+pearson Gamma cv 2: nu ( 2,   50]: served   4222 of  10000, mse 0.5103, reading 0.4120, mse/reading 1.239, at the true phi 0.933
+pearson Gamma cv 2: nu (50,  120]: served  19951 of  23999, mse 0.1366, reading 0.2772, mse/reading 0.493, at the true phi 1.085
+pearson Gamma cv 2: nu (120,  300]: served 162907 of 165200, mse 0.0876, reading 0.1170, mse/reading 0.749, at the true phi 1.016
+pearson Gamma cv 2: nu (300, 1000]: served      0 of      0, mse 0.0000, reading 0.0000, mse/reading NaN, at the true phi NaN
+pearson Gamma cv 2: nu (1000,  inf]: served      0 of      0, mse 0.0000, reading 0.0000, mse/reading NaN, at the true phi NaN
+pearson Gamma cv 2: nu ( 2,   50]: estimate/phi over every row: mean 734154787573130.50, 10% 0.32, median 2.88, 90% 47.12, share under half 0.142
+pearson Gamma cv 2: nu (50,  120]: estimate/phi over every row: mean 55119684968820.77, 10% 0.91, median 2.12, 90% 11.66, share under half 0.011
+pearson Gamma cv 2: nu (120,  300]: estimate/phi over every row: mean 1343159399245.01, 10% 0.76, median 1.17, 90% 2.14, share under half 0.003
+pearson Gamma cv 2: readings in [0.5, 1]: rows 6738, mse/reading 0.435
+pearson Gamma cv 2: against the gate at the true phi: it serves 197016 (this gate withholds 10438 of them); it withholds 2784 (this gate serves 502 of them, their mse 1.512); mse of all this gate serves 0.1024
+pearson Tweedie cv 1: served 196851 of 200000
+pearson Tweedie cv 1: nu ( 2,   50]: served   8741 of  10000, mse 0.1358, reading 0.1634, mse/reading 0.831, at the true phi 1.018
+pearson Tweedie cv 1: nu (50,  120]: served  23592 of  23999, mse 0.0330, reading 0.0416, mse/reading 0.794, at the true phi 1.072
+pearson Tweedie cv 1: nu (120,  300]: served 164518 of 165200, mse 0.0181, reading 0.0198, mse/reading 0.916, at the true phi 0.977
+pearson Tweedie cv 1: nu (300, 1000]: served      0 of      0, mse 0.0000, reading 0.0000, mse/reading NaN, at the true phi NaN
+pearson Tweedie cv 1: nu (1000,  inf]: served      0 of      0, mse 0.0000, reading 0.0000, mse/reading NaN, at the true phi NaN
+pearson Tweedie cv 1: nu ( 2,   50]: estimate/phi over every row: mean 59352737425.69, 10% 0.46, median 1.06, 90% 4.23, share under half 0.113
+pearson Tweedie cv 1: nu (50,  120]: estimate/phi over every row: mean 4456150453.62, 10% 0.79, median 1.05, 90% 1.61, share under half 0.000
+pearson Tweedie cv 1: nu (120,  300]: estimate/phi over every row: mean 108587710.99, 10% 0.84, median 1.01, 90% 1.26, share under half 0.000
+pearson Tweedie cv 1: readings in [0.5, 1]: rows 731, mse/reading 0.430
+pearson Tweedie cv 1: against the gate at the true phi: it serves 198904 (this gate withholds 2123 of them); it withholds 896 (this gate serves 70 of them, their mse 1.319); mse of all this gate serves 0.0251
+pearson Tweedie cv 2: served 190152 of 200000
+pearson Tweedie cv 2: nu ( 2,   50]: served   4169 of  10000, mse 0.4799, reading 0.4051, mse/reading 1.185, at the true phi 1.020
+pearson Tweedie cv 2: nu (50,  120]: served  21693 of  23996, mse 0.1155, reading 0.2226, mse/reading 0.519, at the true phi 1.013
+pearson Tweedie cv 2: nu (120,  300]: served 164290 of 165200, mse 0.0725, reading 0.0877, mse/reading 0.827, at the true phi 0.979
+pearson Tweedie cv 2: nu (300, 1000]: served      0 of      0, mse 0.0000, reading 0.0000, mse/reading NaN, at the true phi NaN
+pearson Tweedie cv 2: nu (1000,  inf]: served      0 of      0, mse 0.0000, reading 0.0000, mse/reading NaN, at the true phi NaN
+pearson Tweedie cv 2: nu ( 2,   50]: estimate/phi over every row: mean 370814.15, 10% 0.42, median 2.88, 90% 24.68, share under half 0.118
+pearson Tweedie cv 2: nu (50,  120]: estimate/phi over every row: mean 27845.98, 10% 0.86, median 1.64, 90% 5.67, share under half 0.002
+pearson Tweedie cv 2: nu (120,  300]: estimate/phi over every row: mean 679.55, 10% 0.79, median 1.07, 90% 1.61, share under half 0.000
+pearson Tweedie cv 2: readings in [0.5, 1]: rows 4272, mse/reading 0.441
+pearson Tweedie cv 2: against the gate at the true phi: it serves 196636 (this gate withholds 6846 of them); it withholds 3164 (this gate serves 362 of them, their mse 2.363); mse of all this gate serves 0.0863

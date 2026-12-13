@@ -1,0 +1,4 @@
+rheon.gram.subset
+=================
+
+.. autofunction:: rheon.gram.subset

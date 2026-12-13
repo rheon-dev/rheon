@@ -1,0 +1,12 @@
+k  2 lags  4:    1544 ns/row
+k  2 lags 10:    1542 ns/row
+k  2 lags 40:    1651 ns/row
+k  5 lags  4:    2478 ns/row
+k  5 lags 10:    2594 ns/row
+k  5 lags 40:    2756 ns/row
+k 10 lags  4:    5274 ns/row
+k 10 lags 10:    5326 ns/row
+k 10 lags 40:    5698 ns/row
+k 20 lags  4:   15231 ns/row
+k 20 lags 10:   15077 ns/row
+k 20 lags 40:   14392 ns/row

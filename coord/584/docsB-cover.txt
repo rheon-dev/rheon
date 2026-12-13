@@ -1,0 +1,3 @@
+covers-count histogram [(1, 10), (3, 188), (4, 400), (5, 472), (6, 603), (7, 316), (8, 480), (9, 490), (10, 562), (11, 472)]
+852 10 ('bocpd.*', 'corrchange.*', 'deco.*', 'ew_class.*', 'ew_cov.*', 'ewridge.*', 'ftrl.*', 'glm.*', 'hawkes.*', 'hmm.*', 'holt.*', 'huber.*', 'kalman.*', 'kmeans.*', 'lasso.*', 'marginal.*', 'micro.*', 'pa.*', 'quantile.*', 'rcov.*', 'rls.*', 'seqtest.log_e_*', 'seqtest.wins_*', 'sgd.*') | A row of weight 0 counts in no clock, on every model** (hard rule 9; the user, 2026-11-21: "the next row should decay as
+    e.g. ['seqtest.log_e_b_y', 'seqtest.wins_a_y', 'seqtest.wins_b_y', 'null0_seqtest.log_e_a_y', 'null0_seqtest.log_e_b_y', 'null0_seqtest.wins_a_y']

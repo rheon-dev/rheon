@@ -1,0 +1,4 @@
+rheon.polars.ops.active_time
+============================
+
+.. autofunction:: rheon.polars.ops.active_time

@@ -1,0 +1,4 @@
+rheon.polars.ModelBank.coef
+===========================
+
+.. automethod:: rheon.polars.ModelBank.coef

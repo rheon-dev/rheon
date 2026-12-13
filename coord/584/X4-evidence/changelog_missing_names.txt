@@ -1,0 +1,19 @@
+== helper functions new since 2.0.0, not named in [Unreleased]:
+== helper function parameters new since 2.0.0 not named in [Unreleased] (function existed):
+  REMOVED/RENAMED ('corr', 'epps_invert') L mentioned
+   ('eval', 'diebold_mariano') linex_a
+== [ModelBank] new names not in [Unreleased]: []
+== [ModelBank] removed: []
+   changed skip_learned added [('clock_runs_on', True)] removed []
+== [rheon] new names not in [Unreleased]: []
+== [rheon] removed: []
+== [rheon.polars] new names not in [Unreleased]: []
+== [rheon.polars] removed: ['ewm_mean', 'ewm_quantile', 'ewm_rate', 'ewm_std', 'ewm_sum', 'ewm_var', 'increment']
+== [frame namespaces] new names not in [Unreleased]: []
+== [frame namespaces] removed: []
+== [cli flags] new names not in [Unreleased]: []
+== [cli flags] removed: []
+== [env vars] new names not in [Unreleased]: []
+== [env vars] removed: []
+== cli flags new: ['--clock-runs-on']
+== env vars new: []

@@ -1,0 +1,16 @@
+A load: 14.55 23.89 26.91
+{"ewridge_k5": 81.2, "ewridge_k20": 206.8, "ewridge_k200": 12847.8, "ewridge_gram_t10": 545.0, "bank_ewridge_k5": 216.9, "bank_ewridge_k5_grid": 468.1}
+B load: 14.55 23.89 26.91
+{"ewridge_k5": 91.0, "ewridge_k20": 215.5, "ewridge_k200": 12998.5, "ewridge_gram_t10": 642.1, "bank_ewridge_k5": 248.7, "bank_ewridge_k5_grid": 461.0}
+B load: 14.55 23.89 26.91
+{"ewridge_k5": 89.2, "ewridge_k20": 215.4, "ewridge_k200": 13033.7, "ewridge_gram_t10": 641.2, "bank_ewridge_k5": 238.1, "bank_ewridge_k5_grid": 449.0}
+A load: 14.10 23.65 26.80
+{"ewridge_k5": 81.1, "ewridge_k20": 204.8, "ewridge_k200": 12993.8, "ewridge_gram_t10": 545.8, "bank_ewridge_k5": 234.2, "bank_ewridge_k5_grid": 423.5}
+A load: 14.10 23.65 26.80
+{"ewridge_k5": 80.4, "ewridge_k20": 202.8, "ewridge_k200": 12970.3, "ewridge_gram_t10": 557.3, "bank_ewridge_k5": 235.8, "bank_ewridge_k5_grid": 577.9}
+B load: 14.10 23.65 26.80
+{"ewridge_k5": 87.9, "ewridge_k20": 216.0, "ewridge_k200": 13059.8, "ewridge_gram_t10": 640.0, "bank_ewridge_k5": 239.8, "bank_ewridge_k5_grid": 438.8}
+B load: 14.10 23.65 26.80
+{"ewridge_k5": 90.5, "ewridge_k20": 217.0, "ewridge_k200": 13077.6, "ewridge_gram_t10": 638.8, "bank_ewridge_k5": 236.5, "bank_ewridge_k5_grid": 435.6}
+A load: 14.10 23.65 26.80
+{"ewridge_k5": 81.4, "ewridge_k20": 209.8, "ewridge_k200": 12899.8, "ewridge_gram_t10": 544.1, "bank_ewridge_k5": 234.2, "bank_ewridge_k5_grid": 592.2}

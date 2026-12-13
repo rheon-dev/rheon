@@ -1,0 +1,281 @@
+﻿2026-12-04T04:17:51.4393359Z Current runner version: '2.338.2'
+2026-12-04T04:17:51.4414701Z ##[group]Runner Image Provisioner
+2026-12-04T04:17:51.4415480Z Hosted Compute Agent
+2026-12-04T04:17:51.4415978Z Version: 20261111.635
+2026-12-04T04:17:51.4416489Z Commit: b8a594ea514ff44cadb5342986c68b1eac6e22ed
+2026-12-04T04:17:51.4417179Z Build Date: 2026-11-11T01:49:01Z
+2026-12-04T04:17:51.4417736Z Worker ID: {815ba837-81c7-4ac9-9f33-b05f9668ca1c}
+2026-12-04T04:17:51.4418363Z Region: westus3
+2026-12-04T04:17:51.4418817Z Cloud: Azure
+2026-12-04T04:17:51.4419257Z ##[endgroup]
+2026-12-04T04:17:51.4420368Z ##[group]Operating System
+2026-12-04T04:17:51.4420877Z Ubuntu
+2026-12-04T04:17:51.4421295Z 26.04.1
+2026-12-04T04:17:51.4421788Z LTS
+2026-12-04T04:17:51.4422517Z ##[endgroup]
+2026-12-04T04:17:51.4423034Z ##[group]Runner Image
+2026-12-04T04:17:51.4423570Z Image: ubuntu-26.04
+2026-12-04T04:17:51.4424020Z Version: 20261129.15.1
+2026-12-04T04:17:51.4425073Z Included Software: https://github.com/actions/runner-images/blob/ubuntu26/20261129.15/images/ubuntu/Ubuntu2604-Readme.md
+2026-12-04T04:17:51.4426338Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu26%2F20261129.15
+2026-12-04T04:17:51.4427170Z ##[endgroup]
+2026-12-04T04:17:51.4428067Z ##[group]GITHUB_TOKEN Permissions
+2026-12-04T04:17:51.4429622Z Contents: read
+2026-12-04T04:17:51.4430523Z Metadata: read
+2026-12-04T04:17:51.4431004Z ##[endgroup]
+2026-12-04T04:17:51.4433060Z Secret source: Actions
+2026-12-04T04:17:51.4433927Z Cache mode: write
+2026-12-04T04:17:51.4434521Z Prepare workflow directory
+2026-12-04T04:17:51.4787601Z Prepare all required actions
+2026-12-04T04:17:51.4842934Z Getting action download info
+2026-12-04T04:17:51.8027948Z Download action repository 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1' (SHA:3d3c42e5aac5ba805825da76410c181273ba90b1)
+2026-12-04T04:17:51.8781286Z Download action repository 'actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333' (SHA:9000827ccba6bdab643e8b6fd33ac0654aef8333)
+2026-12-04T04:17:52.4323812Z Download action repository 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9' (SHA:cf430e030ddbb5b0abf93d22962f4752f3646cd9)
+2026-12-04T04:17:52.5983719Z Complete job name: the wheels against the README's size row
+2026-12-04T04:17:52.6677860Z ##[group]Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+2026-12-04T04:17:52.6678778Z with:
+2026-12-04T04:17:52.6679176Z   repository: rheon-dev/rheon
+2026-12-04T04:17:52.6682961Z   token: ***
+2026-12-04T04:17:52.6683357Z   ssh-strict: true
+2026-12-04T04:17:52.6683746Z   ssh-user: git
+2026-12-04T04:17:52.6684142Z   persist-credentials: true
+2026-12-04T04:17:52.6684573Z   clean: true
+2026-12-04T04:17:52.6684969Z   sparse-checkout-cone-mode: true
+2026-12-04T04:17:52.6685431Z   fetch-depth: 1
+2026-12-04T04:17:52.6685859Z   fetch-tags: false
+2026-12-04T04:17:52.6686259Z   show-progress: true
+2026-12-04T04:17:52.6686659Z   lfs: false
+2026-12-04T04:17:52.6687038Z   submodules: false
+2026-12-04T04:17:52.6687428Z   set-safe-directory: true
+2026-12-04T04:17:52.6687898Z   allow-unsafe-pr-checkout: false
+2026-12-04T04:17:52.6688583Z env:
+2026-12-04T04:17:52.6688947Z   CARGO_TERM_COLOR: always
+2026-12-04T04:17:52.6689793Z   X86_FEATURES: +sse3,+ssse3,+sse4.1,+sse4.2,+popcnt,+cmpxchg16b,+avx,+avx2,+fma,+bmi1,+bmi2,+lzcnt,+pclmulqdq,+movbe
+2026-12-04T04:17:52.6690634Z ##[endgroup]
+2026-12-04T04:17:52.8613829Z Syncing repository: rheon-dev/rheon
+2026-12-04T04:17:52.8616408Z ##[group]Getting Git version info
+2026-12-04T04:17:52.8617539Z Working directory is '/home/runner/work/rheon/rheon'
+2026-12-04T04:17:52.8618994Z [command]/usr/bin/git version
+2026-12-04T04:17:52.8619767Z git version 2.56.1
+2026-12-04T04:17:52.8634532Z ##[endgroup]
+2026-12-04T04:17:52.8644605Z Temporarily overriding HOME='/home/runner/work/_temp/9d5ee3fb-1a57-4f10-bc19-5b60889adc09' before making global git config changes
+2026-12-04T04:17:52.8646683Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-04T04:17:52.8650620Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/rheon/rheon
+2026-12-04T04:17:52.8712872Z Deleting the contents of '/home/runner/work/rheon/rheon'
+2026-12-04T04:17:52.8714164Z ##[group]Determining repository object format
+2026-12-04T04:17:52.8715148Z ##[endgroup]
+2026-12-04T04:17:52.8715805Z ##[group]Initializing the repository
+2026-12-04T04:17:52.8716769Z [command]/usr/bin/git init /home/runner/work/rheon/rheon
+2026-12-04T04:17:52.8799022Z hint: Using 'master' as the name for the initial branch. This default branch name
+2026-12-04T04:17:52.8801012Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+2026-12-04T04:17:52.8802868Z hint: to use in all of your new repositories, which will suppress this warning,
+2026-12-04T04:17:52.8804292Z hint: call:
+2026-12-04T04:17:52.8805187Z hint:
+2026-12-04T04:17:52.8806391Z hint: 	git config --global init.defaultBranch <name>
+2026-12-04T04:17:52.8807270Z hint:
+2026-12-04T04:17:52.8808067Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+2026-12-04T04:17:52.8809434Z hint: 'development'. The just-created branch can be renamed via this command:
+2026-12-04T04:17:52.8810554Z hint:
+2026-12-04T04:17:52.8811179Z hint: 	git branch -m <name>
+2026-12-04T04:17:52.8812075Z hint:
+2026-12-04T04:17:52.8812996Z hint: Disable this message with "git config set advice.defaultBranchName false"
+2026-12-04T04:17:52.8814363Z Initialized empty Git repository in /home/runner/work/rheon/rheon/.git/
+2026-12-04T04:17:52.8820440Z [command]/usr/bin/git remote add origin https://github.com/rheon-dev/rheon
+2026-12-04T04:17:52.8875015Z ##[endgroup]
+2026-12-04T04:17:52.8876189Z ##[group]Disabling automatic garbage collection
+2026-12-04T04:17:52.8877243Z [command]/usr/bin/git config --local gc.auto 0
+2026-12-04T04:17:52.8918686Z ##[endgroup]
+2026-12-04T04:17:52.8919603Z ##[group]Setting up auth
+2026-12-04T04:17:52.8920284Z Removing SSH command configuration
+2026-12-04T04:17:52.8925646Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-04T04:17:52.8959692Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-04T04:17:52.9371982Z Removing HTTP extra header
+2026-12-04T04:17:52.9376218Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-04T04:17:52.9405216Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-04T04:17:52.9639796Z Removing includeIf entries pointing to credentials config files
+2026-12-04T04:17:52.9643657Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-04T04:17:52.9680243Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-04T04:17:52.9917600Z [command]/usr/bin/git config --file /home/runner/work/_temp/git-credentials-5af1850e-3db4-4067-ac44-e1934c2e4241.config http.https://github.com/.extraheader AUTHORIZATION: basic ***
+2026-12-04T04:17:52.9952430Z [command]/usr/bin/git config --local includeIf.gitdir:/home/runner/work/rheon/rheon/.git.path /home/runner/work/_temp/git-credentials-5af1850e-3db4-4067-ac44-e1934c2e4241.config
+2026-12-04T04:17:52.9980222Z [command]/usr/bin/git config --local includeIf.gitdir:/home/runner/work/rheon/rheon/.git/worktrees/*.path /home/runner/work/_temp/git-credentials-5af1850e-3db4-4067-ac44-e1934c2e4241.config
+2026-12-04T04:17:53.0011012Z [command]/usr/bin/git config --local includeIf.gitdir:/github/workspace/.git.path /github/runner_temp/git-credentials-5af1850e-3db4-4067-ac44-e1934c2e4241.config
+2026-12-04T04:17:53.0039235Z [command]/usr/bin/git config --local includeIf.gitdir:/github/workspace/.git/worktrees/*.path /github/runner_temp/git-credentials-5af1850e-3db4-4067-ac44-e1934c2e4241.config
+2026-12-04T04:17:53.0065389Z ##[endgroup]
+2026-12-04T04:17:53.0066081Z ##[group]Fetching the repository
+2026-12-04T04:17:53.0070811Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +ddeeff045ab655d3b42134d60619181ce7c7b525:refs/remotes/origin/main
+2026-12-04T04:17:57.3536461Z From https://github.com/rheon-dev/rheon
+2026-12-04T04:17:57.3537192Z  * [new ref]         ddeeff045ab655d3b42134d60619181ce7c7b525 -> origin/main
+2026-12-04T04:17:57.3544174Z [command]/usr/bin/git branch --list --remote origin/main
+2026-12-04T04:17:57.3568854Z   origin/main
+2026-12-04T04:17:57.3575804Z [command]/usr/bin/git rev-parse refs/remotes/origin/main
+2026-12-04T04:17:57.3597516Z ddeeff045ab655d3b42134d60619181ce7c7b525
+2026-12-04T04:17:57.3600876Z ##[endgroup]
+2026-12-04T04:17:57.3601376Z ##[group]Determining the checkout info
+2026-12-04T04:17:57.3602049Z ##[endgroup]
+2026-12-04T04:17:57.3605641Z [command]/usr/bin/git sparse-checkout disable
+2026-12-04T04:17:57.3651457Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+2026-12-04T04:17:57.3798317Z ##[group]Checking out the ref
+2026-12-04T04:17:57.3802198Z [command]/usr/bin/git checkout --progress --force -B main refs/remotes/origin/main
+2026-12-04T04:17:57.6697962Z Switched to a new branch 'main'
+2026-12-04T04:17:57.6701733Z branch 'main' set up to track 'origin/main'.
+2026-12-04T04:17:57.6722007Z ##[endgroup]
+2026-12-04T04:17:57.6768309Z [command]/usr/bin/git log -1 --format=%H
+2026-12-04T04:17:57.6794827Z ddeeff045ab655d3b42134d60619181ce7c7b525
+2026-12-04T04:17:57.7009728Z ##[group]Run actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+2026-12-04T04:17:57.7010080Z with:
+2026-12-04T04:17:57.7010253Z   pattern: wheel-*
+2026-12-04T04:17:57.7010424Z   path: dist
+2026-12-04T04:17:57.7010592Z   merge-multiple: true
+2026-12-04T04:17:57.7010805Z   repository: rheon-dev/rheon
+2026-12-04T04:17:57.7011001Z   run-id: 47204514299
+2026-12-04T04:17:57.7011178Z   skip-decompress: false
+2026-12-04T04:17:57.7011389Z   digest-mismatch: error
+2026-12-04T04:17:57.7011563Z env:
+2026-12-04T04:17:57.7011731Z   CARGO_TERM_COLOR: always
+2026-12-04T04:17:57.7012363Z   X86_FEATURES: +sse3,+ssse3,+sse4.1,+sse4.2,+popcnt,+cmpxchg16b,+avx,+avx2,+fma,+bmi1,+bmi2,+lzcnt,+pclmulqdq,+movbe
+2026-12-04T04:17:57.7012835Z ##[endgroup]
+2026-12-04T04:17:58.1416582Z Found 41 artifact(s)
+2026-12-04T04:17:58.1417218Z Filtering artifacts by pattern 'wheel-*'
+2026-12-04T04:17:58.1434214Z Preparing to download the following artifacts:
+2026-12-04T04:17:58.1435360Z - wheel-aarch64-apple-darwin-default (ID: 15808736164, Size: 32607313, Expected Digest: sha256:eac9789122a6e48cbaadc2c26b3804caa51a9c1b1eed3dce6b5ae57bac1e974a)
+2026-12-04T04:17:58.1436794Z - wheel-x86_64-apple-darwin-default (ID: 15804911820, Size: 35899920, Expected Digest: sha256:36dac847b7fc027bdc60780d2168a969e82a22fba08478b6b0ea682468b8a2ba)
+2026-12-04T04:17:58.1438204Z - wheel-aarch64-apple-darwin-compat (ID: 15803869378, Size: 32607561, Expected Digest: sha256:5eb95d7d59b7a3530eb06d381308ce85e8ce543719323754f86dbca04352d706)
+2026-12-04T04:17:58.1439589Z - wheel-x86_64-unknown-linux-musl-compat (ID: 15803775834, Size: 37330779, Expected Digest: sha256:318557f4b036535c70ba7ae98fab6bbe55770a56199d39cfa220bffdd53f7239)
+2026-12-04T04:17:58.1441115Z - wheel-x86_64-apple-darwin-compat (ID: 15803543782, Size: 36120146, Expected Digest: sha256:29e0f7d2567c6b9ebcda7b67334d6ec5da29db19a2c77e3200d03d31680711b4)
+2026-12-04T04:17:58.1442874Z - wheel-x86_64-pc-windows-msvc-default (ID: 15803457141, Size: 39845294, Expected Digest: sha256:15d56f990a575d3e43529915d98ffdb1fe9ce2fcbb468ff067d7abad844d69d0)
+2026-12-04T04:17:58.1444416Z - wheel-aarch64-unknown-linux-gnu-default (ID: 15803212857, Size: 33481275, Expected Digest: sha256:05cac11d8fe4e3d6c65219742d1de61ed83a8d75ec5aa492a1d748a4a3bd7486)
+2026-12-04T04:17:58.1445761Z - wheel-x86_64-unknown-linux-musl-default (ID: 15803144087, Size: 37525403, Expected Digest: sha256:b4cd2e9acffb03d9d8e9433aa76fab88d36818c5e628551089791e31c50ec567)
+2026-12-04T04:17:58.1447163Z - wheel-x86_64-unknown-linux-gnu-default (ID: 15802631844, Size: 37127356, Expected Digest: sha256:f608becb0d8585ccb2f327bb5fca85ea77faa50de2c41400e111762ed35fd263)
+2026-12-04T04:17:58.1448009Z - wheel-x86_64-unknown-linux-gnu-compat (ID: 15802461548, Size: 36930725, Expected Digest: sha256:ebee419ab72738689087419a80e3fd522bf2b951702fcd032c1c54d37ebfdbc3)
+2026-12-04T04:17:58.1449303Z - wheel-x86_64-pc-windows-msvc-compat (ID: 15801488574, Size: 39726530, Expected Digest: sha256:50360bcde09eb46048e1d841f4fd7f85d4a1f5a9c43945150b4eb5f1ad2d7852)
+2026-12-04T04:17:58.1450718Z - wheel-aarch64-unknown-linux-gnu-compat (ID: 15798101591, Size: 33481536, Expected Digest: sha256:01c33eceff74df4c6e3aeee531fa0717fb22a9d42406bb79cd87c5f2378f75af)
+2026-12-04T04:17:58.6330233Z Redirecting to blob download url: https://productionresultssa15.blob.core.windows.net/actions-results/f84ab6f0-d20b-4833-a494-46fd78d61bcf/workflow-job-run-e6a2ccfd-6c69-5b49-a022-3c9e0fafe2f5/artifacts/89dc278ff3f3ee70ff037fc3a8431ba2d39455df4c32d6c225120f495620788b.zip
+2026-12-04T04:17:58.6331690Z Starting download of artifact to: /home/runner/work/rheon/rheon/dist
+2026-12-04T04:17:58.6343961Z Redirecting to blob download url: https://productionresultssa15.blob.core.windows.net/actions-results/f84ab6f0-d20b-4833-a494-46fd78d61bcf/workflow-job-run-678c6339-7435-53e2-83c2-a7cc737f5c3d/artifacts/0e14bdaefac327d53267fb71f869de9ae866ed431d055ec7871bff4b4324f292.zip
+2026-12-04T04:17:58.6345586Z Starting download of artifact to: /home/runner/work/rheon/rheon/dist
+2026-12-04T04:17:58.6361461Z Redirecting to blob download url: https://productionresultssa15.blob.core.windows.net/actions-results/f84ab6f0-d20b-4833-a494-46fd78d61bcf/workflow-job-run-f4623035-49e7-581e-9682-9d734e7040b9/artifacts/730845eeadac422bf7f8f970d9d590729490a1762e105a8071ac77aa92642f5c.zip
+2026-12-04T04:17:58.6362906Z Starting download of artifact to: /home/runner/work/rheon/rheon/dist
+2026-12-04T04:17:58.6379397Z Redirecting to blob download url: https://productionresultssa15.blob.core.windows.net/actions-results/f84ab6f0-d20b-4833-a494-46fd78d61bcf/workflow-job-run-78ee99c6-7b48-53cf-855d-6cb6958a4955/artifacts/d9f93fb8e6d6bc52f138e394c6ad3589a966067b3f797d84661e6731f1d14b12.zip
+2026-12-04T04:17:58.6381089Z Starting download of artifact to: /home/runner/work/rheon/rheon/dist
+2026-12-04T04:17:58.6394733Z Redirecting to blob download url: https://productionresultssa15.blob.core.windows.net/actions-results/f84ab6f0-d20b-4833-a494-46fd78d61bcf/workflow-job-run-af4fb827-ae06-5d18-a534-633955b16ded/artifacts/e4a29faa5399cb9e81da9477099b98dff1dc23cb128f7de70b4c5e6dd52488bc.zip
+2026-12-04T04:17:58.6396430Z Starting download of artifact to: /home/runner/work/rheon/rheon/dist
+2026-12-04T04:17:58.6433586Z Redirecting to blob download url: https://productionresultssa15.blob.core.windows.net/actions-results/f84ab6f0-d20b-4833-a494-46fd78d61bcf/workflow-job-run-49cc73e9-7ecb-509e-a0e1-e281b72a61da/artifacts/0394205cb213e162259d2274cd4fd14578d2a75f56e1e60bba8b79d2503042a3.zip
+2026-12-04T04:17:58.6435670Z Starting download of artifact to: /home/runner/work/rheon/rheon/dist
+2026-12-04T04:17:58.6441079Z Redirecting to blob download url: https://productionresultssa15.blob.core.windows.net/actions-results/f84ab6f0-d20b-4833-a494-46fd78d61bcf/workflow-job-run-7614314f-9887-5a5b-8910-6b3de7748537/artifacts/72470c4b08738652fc0809537033cc43560d98807da6d6601406829b0f229d7f.zip
+2026-12-04T04:17:58.6442914Z Starting download of artifact to: /home/runner/work/rheon/rheon/dist
+2026-12-04T04:17:58.6459271Z Redirecting to blob download url: https://productionresultssa15.blob.core.windows.net/actions-results/f84ab6f0-d20b-4833-a494-46fd78d61bcf/workflow-job-run-2ca3c962-1545-5e73-93ff-e0d2e3f11e33/artifacts/ac7f1cda429386a1428faacde3b19ad7e5fbe138e632f913a3e89c844e0bc0db.zip
+2026-12-04T04:17:58.6461030Z Starting download of artifact to: /home/runner/work/rheon/rheon/dist
+2026-12-04T04:17:58.6464833Z Redirecting to blob download url: https://productionresultssa15.blob.core.windows.net/actions-results/f84ab6f0-d20b-4833-a494-46fd78d61bcf/workflow-job-run-0d27616a-2d27-5f8e-9f60-c6d5d0df4d07/artifacts/cb751a14e018f332f7ce4e17af139739646adf9670ddbd04b870ee6643579dc9.zip
+2026-12-04T04:17:58.6466830Z Starting download of artifact to: /home/runner/work/rheon/rheon/dist
+2026-12-04T04:17:58.6475188Z Redirecting to blob download url: https://productionresultssa15.blob.core.windows.net/actions-results/f84ab6f0-d20b-4833-a494-46fd78d61bcf/workflow-job-run-01e944d1-b2bc-5be0-9dd4-af2c1282dd6c/artifacts/fc9bb94b906b2947980254a25e62a21e4ddb722d9017566719e1833ca6b2e0df.zip
+2026-12-04T04:17:58.6476876Z Starting download of artifact to: /home/runner/work/rheon/rheon/dist
+2026-12-04T04:17:58.6495288Z Redirecting to blob download url: https://productionresultssa15.blob.core.windows.net/actions-results/f84ab6f0-d20b-4833-a494-46fd78d61bcf/workflow-job-run-2cf15018-3d78-5cd3-8644-20c1c1546e52/artifacts/5875121810f1fac0e0a1a667d9a2ed2028ed6263a6fb8d230905aaca5fb92900.zip
+2026-12-04T04:17:58.6496329Z Starting download of artifact to: /home/runner/work/rheon/rheon/dist
+2026-12-04T04:17:58.6618971Z Redirecting to blob download url: https://productionresultssa15.blob.core.windows.net/actions-results/f84ab6f0-d20b-4833-a494-46fd78d61bcf/workflow-job-run-e0f74c4d-0e88-5bc9-8ed5-a8eb7ae6f254/artifacts/b284bcf5a9ea7c60ef77f1844717e6b6112a1a68255d533faa4694cc25b13e28.zip
+2026-12-04T04:17:58.6620420Z Starting download of artifact to: /home/runner/work/rheon/rheon/dist
+2026-12-04T04:17:58.9137703Z (node:2216) [DEP0005] DeprecationWarning: Buffer() is deprecated due to security and usability issues. Please use the Buffer.alloc(), Buffer.allocUnsafe(), or Buffer.from() methods instead.
+2026-12-04T04:17:58.9139038Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-04T04:18:01.0648300Z SHA256 digest of downloaded artifact is 05cac11d8fe4e3d6c65219742d1de61ed83a8d75ec5aa492a1d748a4a3bd7486
+2026-12-04T04:18:01.0649119Z Artifact download completed successfully.
+2026-12-04T04:18:01.0732959Z SHA256 digest of downloaded artifact is eac9789122a6e48cbaadc2c26b3804caa51a9c1b1eed3dce6b5ae57bac1e974a
+2026-12-04T04:18:01.0733953Z Artifact download completed successfully.
+2026-12-04T04:18:01.0762584Z SHA256 digest of downloaded artifact is 5eb95d7d59b7a3530eb06d381308ce85e8ce543719323754f86dbca04352d706
+2026-12-04T04:18:01.0763540Z Artifact download completed successfully.
+2026-12-04T04:18:01.1863945Z SHA256 digest of downloaded artifact is 01c33eceff74df4c6e3aeee531fa0717fb22a9d42406bb79cd87c5f2378f75af
+2026-12-04T04:18:01.1870307Z Artifact download completed successfully.
+2026-12-04T04:18:01.1885061Z SHA256 digest of downloaded artifact is 36dac847b7fc027bdc60780d2168a969e82a22fba08478b6b0ea682468b8a2ba
+2026-12-04T04:18:01.1885849Z Artifact download completed successfully.
+2026-12-04T04:18:01.1999772Z SHA256 digest of downloaded artifact is f608becb0d8585ccb2f327bb5fca85ea77faa50de2c41400e111762ed35fd263
+2026-12-04T04:18:01.2001506Z Artifact download completed successfully.
+2026-12-04T04:18:01.2171644Z SHA256 digest of downloaded artifact is 29e0f7d2567c6b9ebcda7b67334d6ec5da29db19a2c77e3200d03d31680711b4
+2026-12-04T04:18:01.2176562Z Artifact download completed successfully.
+2026-12-04T04:18:01.2178415Z SHA256 digest of downloaded artifact is 318557f4b036535c70ba7ae98fab6bbe55770a56199d39cfa220bffdd53f7239
+2026-12-04T04:18:01.2179130Z Artifact download completed successfully.
+2026-12-04T04:18:01.2325672Z SHA256 digest of downloaded artifact is ebee419ab72738689087419a80e3fd522bf2b951702fcd032c1c54d37ebfdbc3
+2026-12-04T04:18:01.2326549Z Artifact download completed successfully.
+2026-12-04T04:18:01.3219478Z SHA256 digest of downloaded artifact is 50360bcde09eb46048e1d841f4fd7f85d4a1f5a9c43945150b4eb5f1ad2d7852
+2026-12-04T04:18:01.3220884Z Artifact download completed successfully.
+2026-12-04T04:18:01.3356286Z SHA256 digest of downloaded artifact is 15d56f990a575d3e43529915d98ffdb1fe9ce2fcbb468ff067d7abad844d69d0
+2026-12-04T04:18:01.3356837Z Artifact download completed successfully.
+2026-12-04T04:18:02.0623492Z SHA256 digest of downloaded artifact is b4cd2e9acffb03d9d8e9433aa76fab88d36818c5e628551089791e31c50ec567
+2026-12-04T04:18:02.0624591Z Artifact download completed successfully.
+2026-12-04T04:18:02.0625065Z Total of 12 artifact(s) downloaded
+2026-12-04T04:18:02.0629204Z Download artifact has finished successfully
+2026-12-04T04:18:02.0851299Z ##[group]Run python3 scripts/wheel_size.py --notes sizes.md dist/*.whl
+2026-12-04T04:18:02.0852362Z python3 scripts/wheel_size.py --notes sizes.md dist/*.whl
+2026-12-04T04:18:02.0897359Z shell: /usr/bin/bash -e {0}
+2026-12-04T04:18:02.0897780Z env:
+2026-12-04T04:18:02.0898110Z   CARGO_TERM_COLOR: always
+2026-12-04T04:18:02.0898921Z   X86_FEATURES: +sse3,+ssse3,+sse4.1,+sse4.2,+popcnt,+cmpxchg16b,+avx,+avx2,+fma,+bmi1,+bmi2,+lzcnt,+pclmulqdq,+movbe
+2026-12-04T04:18:02.0899763Z ##[endgroup]
+2026-12-04T04:18:02.1340705Z ### Wheel sizes
+2026-12-04T04:18:02.1340955Z 
+2026-12-04T04:18:02.1341308Z Each wheel's download, and what it installs (the sum of its files, unpacked).
+2026-12-04T04:18:02.1341767Z 
+2026-12-04T04:18:02.1342060Z | wheel | download | installed |
+2026-12-04T04:18:02.1342434Z |---|---|---|
+2026-12-04T04:18:02.1343025Z | `rheon-2.1.0-cp312-abi3-macosx_10_12_x86_64.whl` | 36,015,498 bytes (36.0 MB) | 100,012,685 bytes (100.0 MB) |
+2026-12-04T04:18:02.1344022Z | `rheon-2.1.0-cp312-abi3-macosx_11_0_arm64.whl` | 32,700,988 bytes (32.7 MB) | 92,182,303 bytes (92.2 MB) |
+2026-12-04T04:18:02.1345028Z | `rheon-2.1.0-cp312-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.whl` | 33,649,501 bytes (33.6 MB) | 94,325,221 bytes (94.3 MB) |
+2026-12-04T04:18:02.1346156Z | `rheon-2.1.0-cp312-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl` | 37,310,185 bytes (37.3 MB) | 108,261,330 bytes (108.3 MB) |
+2026-12-04T04:18:02.1347195Z | `rheon-2.1.0-cp312-abi3-musllinux_1_2_x86_64.whl` | 37,710,283 bytes (37.7 MB) | 108,810,026 bytes (108.8 MB) |
+2026-12-04T04:18:02.1348095Z | `rheon-2.1.0-cp312-abi3-win_amd64.whl` | 40,020,669 bytes (40.0 MB) | 129,725,424 bytes (129.7 MB) |
+2026-12-04T04:18:02.1349058Z | `rheon_compat-2.1.0-cp312-abi3-macosx_10_12_x86_64.whl` | 36,235,619 bytes (36.2 MB) | 101,681,156 bytes (101.7 MB) |
+2026-12-04T04:18:02.1350104Z | `rheon_compat-2.1.0-cp312-abi3-macosx_11_0_arm64.whl` | 32,701,275 bytes (32.7 MB) | 92,183,019 bytes (92.2 MB) |
+2026-12-04T04:18:02.1351277Z | `rheon_compat-2.1.0-cp312-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.whl` | 33,649,792 bytes (33.6 MB) | 94,325,937 bytes (94.3 MB) |
+2026-12-04T04:18:02.1352672Z | `rheon_compat-2.1.0-cp312-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl` | 37,109,836 bytes (37.1 MB) | 108,336,961 bytes (108.3 MB) |
+2026-12-04T04:18:02.1353850Z | `rheon_compat-2.1.0-cp312-abi3-musllinux_1_2_x86_64.whl` | 37,516,722 bytes (37.5 MB) | 108,880,280 bytes (108.9 MB) |
+2026-12-04T04:18:02.1354814Z | `rheon_compat-2.1.0-cp312-abi3-win_amd64.whl` | 39,902,456 bytes (39.9 MB) | 129,043,553 bytes (129.0 MB) |
+2026-12-04T04:18:02.1355328Z 
+2026-12-04T04:18:02.1376818Z ##[error]rheon-2.1.0-cp312-abi3-macosx_10_12_x86_64.whl: 36,015,498 bytes download is 36 MB, outside the README's 25 to 32 MB; correct the README's size row
+2026-12-04T04:18:02.1386538Z ##[error]rheon-2.1.0-cp312-abi3-macosx_11_0_arm64.whl: 32,700,988 bytes download is 33 MB, outside the README's 25 to 32 MB; correct the README's size row
+2026-12-04T04:18:02.1389770Z ##[error]rheon-2.1.0-cp312-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.whl: 33,649,501 bytes download is 34 MB, outside the README's 25 to 32 MB; correct the README's size row
+2026-12-04T04:18:02.1393265Z ##[error]rheon-2.1.0-cp312-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl: 37,310,185 bytes download is 37 MB, outside the README's 25 to 32 MB; correct the README's size row
+2026-12-04T04:18:02.1396506Z ##[error]rheon-2.1.0-cp312-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl: 108,261,330 bytes installed is 108 MB, outside the README's 71 to 105 MB; correct the README's size row
+2026-12-04T04:18:02.1399676Z ##[error]rheon-2.1.0-cp312-abi3-musllinux_1_2_x86_64.whl: 37,710,283 bytes download is 38 MB, outside the README's 25 to 32 MB; correct the README's size row
+2026-12-04T04:18:02.1403032Z ##[error]rheon-2.1.0-cp312-abi3-musllinux_1_2_x86_64.whl: 108,810,026 bytes installed is 109 MB, outside the README's 71 to 105 MB; correct the README's size row
+2026-12-04T04:18:02.1405804Z ##[error]rheon-2.1.0-cp312-abi3-win_amd64.whl: 40,020,669 bytes download is 40 MB, outside the README's 25 to 32 MB; correct the README's size row
+2026-12-04T04:18:02.1408549Z ##[error]rheon-2.1.0-cp312-abi3-win_amd64.whl: 129,725,424 bytes installed is 130 MB, outside the README's 71 to 105 MB; correct the README's size row
+2026-12-04T04:18:02.1411327Z ##[error]rheon_compat-2.1.0-cp312-abi3-macosx_10_12_x86_64.whl: 36,235,619 bytes download is 36 MB, outside the README's 25 to 32 MB; correct the README's size row
+2026-12-04T04:18:02.1413783Z ##[error]rheon_compat-2.1.0-cp312-abi3-macosx_11_0_arm64.whl: 32,701,275 bytes download is 33 MB, outside the README's 25 to 32 MB; correct the README's size row
+2026-12-04T04:18:02.1415851Z ##[error]rheon_compat-2.1.0-cp312-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.whl: 33,649,792 bytes download is 34 MB, outside the README's 25 to 32 MB; correct the README's size row
+2026-12-04T04:18:02.1418054Z ##[error]rheon_compat-2.1.0-cp312-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl: 37,109,836 bytes download is 37 MB, outside the README's 25 to 32 MB; correct the README's size row
+2026-12-04T04:18:02.1420025Z ##[error]rheon_compat-2.1.0-cp312-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl: 108,336,961 bytes installed is 108 MB, outside the README's 71 to 105 MB; correct the README's size row
+2026-12-04T04:18:02.1422092Z ##[error]rheon_compat-2.1.0-cp312-abi3-musllinux_1_2_x86_64.whl: 37,516,722 bytes download is 38 MB, outside the README's 25 to 32 MB; correct the README's size row
+2026-12-04T04:18:02.1423871Z ##[error]rheon_compat-2.1.0-cp312-abi3-musllinux_1_2_x86_64.whl: 108,880,280 bytes installed is 109 MB, outside the README's 71 to 105 MB; correct the README's size row
+2026-12-04T04:18:02.1425573Z ##[error]rheon_compat-2.1.0-cp312-abi3-win_amd64.whl: 39,902,456 bytes download is 40 MB, outside the README's 25 to 32 MB; correct the README's size row
+2026-12-04T04:18:02.1427247Z ##[error]rheon_compat-2.1.0-cp312-abi3-win_amd64.whl: 129,043,553 bytes installed is 129 MB, outside the README's 71 to 105 MB; correct the README's size row
+2026-12-04T04:18:02.1432004Z ##[error]Process completed with exit code 1.
+2026-12-04T04:18:02.1548008Z Post job cleanup.
+2026-12-04T04:18:02.2302781Z [command]/usr/bin/git version
+2026-12-04T04:18:02.2382968Z git version 2.56.1
+2026-12-04T04:18:02.2397344Z Temporarily overriding HOME='/home/runner/work/_temp/8dc2adba-8722-429c-826a-34f903f5ffdd' before making global git config changes
+2026-12-04T04:18:02.2398645Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-04T04:18:02.2399629Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/rheon/rheon
+2026-12-04T04:18:02.2452317Z Removing SSH command configuration
+2026-12-04T04:18:02.2453162Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-04T04:18:02.2480334Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-04T04:18:02.2847906Z Removing HTTP extra header
+2026-12-04T04:18:02.2853468Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-04T04:18:02.2934092Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-04T04:18:02.3347459Z Removing includeIf entries pointing to credentials config files
+2026-12-04T04:18:02.3353675Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-04T04:18:02.3354524Z includeif.gitdir:/home/runner/work/rheon/rheon/.git.path
+2026-12-04T04:18:02.3355672Z includeif.gitdir:/home/runner/work/rheon/rheon/.git/worktrees/*.path
+2026-12-04T04:18:02.3356461Z includeif.gitdir:/github/workspace/.git.path
+2026-12-04T04:18:02.3357130Z includeif.gitdir:/github/workspace/.git/worktrees/*.path
+2026-12-04T04:18:02.3358778Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/home/runner/work/rheon/rheon/.git.path
+2026-12-04T04:18:02.3386632Z /home/runner/work/_temp/git-credentials-5af1850e-3db4-4067-ac44-e1934c2e4241.config
+2026-12-04T04:18:02.3395955Z [command]/usr/bin/git config --local --unset includeif.gitdir:/home/runner/work/rheon/rheon/.git.path \/home\/runner\/work\/_temp\/git\-credentials\-5af1850e\-3db4\-4067\-ac44\-e1934c2e4241\.config
+2026-12-04T04:18:02.3434935Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/home/runner/work/rheon/rheon/.git/worktrees/*.path
+2026-12-04T04:18:02.3460337Z /home/runner/work/_temp/git-credentials-5af1850e-3db4-4067-ac44-e1934c2e4241.config
+2026-12-04T04:18:02.3475448Z [command]/usr/bin/git config --local --unset includeif.gitdir:/home/runner/work/rheon/rheon/.git/worktrees/*.path \/home\/runner\/work\/_temp\/git\-credentials\-5af1850e\-3db4\-4067\-ac44\-e1934c2e4241\.config
+2026-12-04T04:18:02.3507811Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/github/workspace/.git.path
+2026-12-04T04:18:02.3531193Z /github/runner_temp/git-credentials-5af1850e-3db4-4067-ac44-e1934c2e4241.config
+2026-12-04T04:18:02.3540719Z [command]/usr/bin/git config --local --unset includeif.gitdir:/github/workspace/.git.path \/github\/runner_temp\/git\-credentials\-5af1850e\-3db4\-4067\-ac44\-e1934c2e4241\.config
+2026-12-04T04:18:02.3574029Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/github/workspace/.git/worktrees/*.path
+2026-12-04T04:18:02.3598526Z /github/runner_temp/git-credentials-5af1850e-3db4-4067-ac44-e1934c2e4241.config
+2026-12-04T04:18:02.3602819Z [command]/usr/bin/git config --local --unset includeif.gitdir:/github/workspace/.git/worktrees/*.path \/github\/runner_temp\/git\-credentials\-5af1850e\-3db4\-4067\-ac44\-e1934c2e4241\.config
+2026-12-04T04:18:02.3635827Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-04T04:18:02.3884147Z Removing credentials config '/home/runner/work/_temp/git-credentials-5af1850e-3db4-4067-ac44-e1934c2e4241.config'
+2026-12-04T04:18:02.4025548Z Cleaning up orphan processes

@@ -1,0 +1,4 @@
+rheon.polars.ops.natural_spline
+===============================
+
+.. autofunction:: rheon.polars.ops.natural_spline

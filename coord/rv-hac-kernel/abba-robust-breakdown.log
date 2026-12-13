@@ -1,0 +1,12 @@
+robust_bartlett slot4 
+robust_bartlett slot2 1787.6435397192836
+robust_bartlett slot2 1793.177709914744
+robust_bartlett slot4 
+robust_lags slot4 1694.2945844493806
+robust_lags slot2 1826.6679160296917
+robust_lags slot2 1819.741039071232
+robust_lags slot4 1711.0389564186335
+robust_nolag slot4 940.7037496566772
+robust_nolag slot2 1011.4831244572997
+robust_nolag slot2 1036.040624603629
+robust_nolag slot4 951.5593759715557

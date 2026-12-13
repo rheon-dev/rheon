@@ -1,0 +1,43 @@
+gate: the extended tier, in 4 processes (cargo-nextest)
+uv lock               OK (0 s)
+static checks         OK (29 s)
+cargo fmt             OK (19 s)
+cargo clippy          OK (38 s)
+ruff format           OK (1 s)
+ruff check            OK (0 s)
+mypy                  OK (0 s)
+maturin develop       OK (585 s, beside the Rust tests)
+pytest                FAILED (550 s)
+cargo nextest         OK (744 s, beside the Python tests)
+cargo doctests        OK (9 s, beside the Python tests)
+pytest serial         OK (270 s)
+sphinx                OK (15 s)
+gate: 1507 s in all
+
+--- pytest ---
+    
+    tests/test_state_json_every_kind.py::test_every_kind_loads_after_a_row_at_the_input_bound[hawkes]
+      /Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_state_json_every_kind.py:203: ReadinessWarning: spec "m": max_error_inflation = 1.41 (its default) has not been met on any row for the last half-life, with the model within 5% of its steady state. Its error_inflation is still 3.32, and at the row weights seen so far it stays above that limit, so predictions stay withheld unless the rows carry more weight. Increase half_life above 480 so the fit can carry its 1 coefficients, or set max_error_inflation to 3.32 or more to accept this much estimation noise, as https://github.com/rheon-dev/rheon/blob/main/docs/DIAGNOSTICS.md#is-it-ready explains.
+        want = kept.fit_predict(df[cut:])
+    
+    tests/test_state_json_every_kind.py::test_every_kind_loads_after_a_row_at_the_input_bound[hawkes]
+      /Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_state_json_every_kind.py:212: ReadinessWarning: spec "m": max_error_inflation = 1.41 (its default) has not been met on any row for the last half-life, with the model within 5% of its steady state. Its error_inflation is still 3.32, and at the row weights seen so far it stays above that limit, so predictions stay withheld unless the rows carry more weight. Increase half_life above 480 so the fit can carry its 1 coefficients, or set max_error_inflation to 3.32 or more to accept this much estimation noise, as https://github.com/rheon-dev/rheon/blob/main/docs/DIAGNOSTICS.md#is-it-ready explains.
+        got = resumed.fit_predict(df[cut:])
+    
+    -- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+    =========================== short test summary info ============================
+    SKIPPED [2] tests/test_portability.py:745: the \\?\ prefix is a Windows spelling
+    SKIPPED [2] tests/test_clock_events_every_kind.py:499: ar: no clock rewrite both breaks and steps by a gap under the cap
+    SKIPPED [2] tests/test_clock_events_every_kind.py:499: power_variation: no clock rewrite both breaks and steps by a gap under the cap
+    SKIPPED [2] tests/test_clock_events_every_kind.py:499: realized: no clock rewrite both breaks and steps by a gap under the cap
+    SKIPPED [2] tests/test_clock_events_every_kind.py:499: spectral: no clock rewrite both breaks and steps by a gap under the cap
+    SKIPPED [2] tests/test_clock_events_every_kind.py:499: vector_ar: no clock rewrite both breaks and steps by a gap under the cap
+    SKIPPED [3] tests/test_clock_step.py:60: a mean takes no bias
+    SKIPPED [1] tests/test_cpu_check.py:644: cpuid exists on x86-64 CPUs only
+    SKIPPED [1] tests/test_cpu_check.py:654: /proc/cpuinfo is the oracle, and Linux's
+    SKIPPED [1] tests/test_cpu_check.py:670: cpuid exists on x86-64 CPUs only
+    SKIPPED [1] tests/test_cpu_check.py:676: cpuid exists on x86-64 CPUs only
+    SKIPPED [2] tests/test_semantics_all_models.py:545: a 0/1 target has no line to put noise on
+    FAILED tests/test_release_workflow.py::test_every_build_uses_the_lock_as_committed
+    1 failed, 21521 passed, 21 skipped, 2574 warnings in 547.04s (0:09:07)
+gate: FAIL (pytest) (the extended tier: the full suite, the pre-push check)

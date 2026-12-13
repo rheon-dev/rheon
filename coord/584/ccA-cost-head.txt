@@ -1,0 +1,13 @@
+13:36  up 30 days, 14:18, 3 users, load averages: 12.76 14.30 12.52
+bank_ewridge_k5	195.5 ns/row
+bank_ewridge_k5_groups	1692.3 ns/row
+bank_seqtest	97.3 ns/row
+bank_seqtest_groups	847.7 ns/row
+formula_target_held1k	548.5 ns/row
+13:42  up 30 days, 14:24, 3 users, load averages: 17.54 12.32 11.75
+bank_ewridge_k5	203.3 ns/row
+bank_ewridge_k5_groups	1549.6 ns/row
+bank_seqtest	97.0 ns/row
+bank_seqtest_groups	888.6 ns/row
+formula_target_held1k	617.6 ns/row
+13:42  up 30 days, 14:24, 3 users, load averages: 17.54 12.32 11.75

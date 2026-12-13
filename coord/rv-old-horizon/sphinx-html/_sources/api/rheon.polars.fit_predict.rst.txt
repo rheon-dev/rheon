@@ -1,0 +1,4 @@
+rheon.polars.fit_predict
+========================
+
+.. autofunction:: rheon.polars.fit_predict

@@ -1,0 +1,133 @@
+...............................................FF..F                     [100%]
+=================================== FAILURES ===================================
+_________________ test_writing_ratchet_toml_holds[docstrings] __________________
+
+check = 'docstrings'
+
+    @pytest.mark.parametrize("check", wc.CHECKS)
+    def test_writing_ratchet_toml_holds(check):
+        """The check's held findings over the repository against
+        writing_ratchet.toml. `uv run python scripts/writing_checks.py report
+        --check NAME --list` prints each finding; `apply` records a gain."""
+        ratchet = wc.Ratchet.load(REPO / wc.RATCHET)
+>       problems = wc.compare(check, wc.run(check), wc.files_read(check), ratchet)
+                                     ^^^^^^^^^^^^^
+
+tests/test_writing_checks.py:466: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+scripts/writing_checks.py:1488: in run
+    return tuple(RUNNERS[check](REPO, read))
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^
+scripts/writing_checks.py:1310: in check_docstrings
+    for d in documented():
+             ^^^^^^^^^^^^
+scripts/writing_checks.py:1235: in documented
+    import rheon
+python/rheon/__init__.py:25: in <module>
+    from rheon import corr, gram, spec
+python/rheon/gram.py:78: in <module>
+    from rheon import _rheon as _native
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <noext._Block object at 0x1123be270>, name = 'rheon._rheon'
+path = ['/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon']
+target = None
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "rheon._rheon":
+>           raise ImportError("blocked: static-check classification")
+E           ImportError: blocked: static-check classification
+
+../../coord/test-impact/classify/noext.py:6: ImportError
+_________________ test_writing_ratchet_toml_holds[vocabulary] __________________
+
+check = 'vocabulary'
+
+    @pytest.mark.parametrize("check", wc.CHECKS)
+    def test_writing_ratchet_toml_holds(check):
+        """The check's held findings over the repository against
+        writing_ratchet.toml. `uv run python scripts/writing_checks.py report
+        --check NAME --list` prints each finding; `apply` records a gain."""
+        ratchet = wc.Ratchet.load(REPO / wc.RATCHET)
+>       problems = wc.compare(check, wc.run(check), wc.files_read(check), ratchet)
+                                     ^^^^^^^^^^^^^
+
+tests/test_writing_checks.py:466: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+scripts/writing_checks.py:1488: in run
+    return tuple(RUNNERS[check](REPO, read))
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^
+scripts/writing_checks.py:1338: in check_vocabulary
+    for d in documented():
+             ^^^^^^^^^^^^
+scripts/writing_checks.py:1235: in documented
+    import rheon
+python/rheon/__init__.py:25: in <module>
+    from rheon import corr, gram, spec
+python/rheon/gram.py:78: in <module>
+    from rheon import _rheon as _native
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <noext._Block object at 0x1123be270>, name = 'rheon._rheon'
+path = ['/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon']
+target = None
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "rheon._rheon":
+>           raise ImportError("blocked: static-check classification")
+E           ImportError: blocked: static-check classification
+
+../../coord/test-impact/classify/noext.py:6: ImportError
+____________________ test_each_check_reads_what_it_governs _____________________
+
+    def test_each_check_reads_what_it_governs():
+        """A check that reads nothing passes: each reads at least what it read
+        when it was written, with its findings."""
+        msgs, unread = wc.all_messages()
+        assert len(msgs) > 1000 and len(unread) < 60, (len(msgs), len(unread))
+        crates = {m.path.split("/")[1] for m in msgs if m.path.startswith("crates/")}
+        assert crates == set(wc.RUST_CRATES), crates
+        assert {m.kind for m in msgs} == {"error", "warning", "printed"}
+>       documented = wc.documented()
+                     ^^^^^^^^^^^^^^^
+
+tests/test_writing_checks.py:478: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+scripts/writing_checks.py:1235: in documented
+    import rheon
+python/rheon/__init__.py:25: in <module>
+    from rheon import corr, gram, spec
+python/rheon/gram.py:78: in <module>
+    from rheon import _rheon as _native
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <noext._Block object at 0x1123be270>, name = 'rheon._rheon'
+path = ['/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon']
+target = None
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "rheon._rheon":
+>           raise ImportError("blocked: static-check classification")
+E           ImportError: blocked: static-check classification
+
+../../coord/test-impact/classify/noext.py:6: ImportError
+=============================== warnings summary ===============================
+.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234: 3 warnings
+tests/test_writing_checks.py: 52 warnings
+  /Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234: PytestConfigWarning: Failed to import filter module 'None': error::rheon.RheonDeprecationWarning
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_writing_checks.py::test_writing_ratchet_toml_holds[docstrings]
+FAILED tests/test_writing_checks.py::test_writing_ratchet_toml_holds[vocabulary]
+FAILED tests/test_writing_checks.py::test_each_check_reads_what_it_governs - ...
+=========================== warnings summary (final) ===========================
+.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234
+  /Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234: PytestConfigWarning: Failed to import filter module 'None': error::rheon.RheonDeprecationWarning
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+3 failed, 49 passed, 56 warnings in 9.73s
+/Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234: PytestConfigWarning: Failed to import filter module 'None': error::rheon.RheonDeprecationWarning
+  warnings.warn(

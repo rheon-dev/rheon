@@ -1,0 +1,43 @@
+ 5:48  up 29 days,  6:29, 3 users, load averages: 7.12 8.47 8.18
+
+running 1 test
+steady: share of rows in their true state after the warm-up (mean over 10 seeds, worst)
+d=4 rho=0.8 sep=0.35 h=30:  ridge 0.892 (0.639)  prior 0.872 (0.441)
+d=4 rho=0.8 sep=0.35 h=60:  ridge 0.963 (0.957)  prior 0.967 (0.960)
+d=4 rho=0.8 sep=0.35 h=100:  ridge 0.966 (0.960)  prior 0.969 (0.961)
+d=4 rho=0.8 sep=0.35 h=400:  ridge 0.968 (0.960)  prior 0.969 (0.962)
+d=8 rho=0.8 sep=0.2 h=30:  ridge 0.548 (0.466)  prior 0.510 (0.428)
+d=8 rho=0.8 sep=0.2 h=60:  ridge 0.867 (0.588)  prior 0.621 (0.554)
+d=8 rho=0.8 sep=0.2 h=100:  ridge 0.943 (0.933)  prior 0.934 (0.802)
+d=8 rho=0.8 sep=0.2 h=400:  ridge 0.953 (0.946)  prior 0.956 (0.949)
+d=4 rho=0.5 sep=0.4 h=30:  ridge 0.802 (0.603)  prior 0.898 (0.783)
+d=4 rho=0.5 sep=0.4 h=60:  ridge 0.927 (0.913)  prior 0.938 (0.920)
+d=4 rho=0.5 sep=0.4 h=100:  ridge 0.937 (0.921)  prior 0.943 (0.927)
+d=4 rho=0.5 sep=0.4 h=400:  ridge 0.943 (0.928)  prior 0.943 (0.929)
+d=4 rho=0.3 sep=0.45 h=30:  ridge 0.762 (0.551)  prior 0.910 (0.886)
+d=4 rho=0.3 sep=0.45 h=60:  ridge 0.919 (0.903)  prior 0.927 (0.910)
+d=4 rho=0.3 sep=0.45 h=100:  ridge 0.930 (0.913)  prior 0.933 (0.915)
+d=4 rho=0.3 sep=0.45 h=400:  ridge 0.935 (0.917)  prior 0.936 (0.917)
+d=4 rho=0 sep=0.5 h=30:  ridge 0.764 (0.587)  prior 0.899 (0.872)
+d=4 rho=0 sep=0.5 h=60:  ridge 0.907 (0.886)  prior 0.910 (0.890)
+d=4 rho=0 sep=0.5 h=100:  ridge 0.918 (0.901)  prior 0.919 (0.902)
+d=4 rho=0 sep=0.5 h=400:  ridge 0.922 (0.905)  prior 0.922 (0.905)
+d=16 rho=0.8 sep=0.15 h=30:  ridge 0.540 (0.482)  prior 0.529 (0.469)
+d=16 rho=0.8 sep=0.15 h=60:  ridge 0.591 (0.556)  prior 0.521 (0.427)
+d=16 rho=0.8 sep=0.15 h=100:  ridge 0.728 (0.592)  prior 0.607 (0.552)
+d=16 rho=0.8 sep=0.15 h=400:  ridge 0.951 (0.945)  prior 0.956 (0.946)
+returning: a regime absent 20 half-lives, back for 300 rows: share of its rows in its state
+d=4 rho=0.8 sep=0.35 h=30:  ridge 0.161 (0.000)  prior 0.380 (0.000)
+d=4 rho=0.8 sep=0.35 h=100:  ridge 0.019 (0.000)  prior 0.943 (0.847)
+d=4 rho=0.8 sep=0.25 h=30:  ridge 0.004 (0.000)  prior 0.600 (0.000)
+d=4 rho=0.8 sep=0.25 h=100:  ridge 0.506 (0.000)  prior 0.158 (0.000)
+d=8 rho=0.8 sep=0.2 h=30:  ridge 0.300 (0.000)  prior 0.500 (0.000)
+d=8 rho=0.8 sep=0.2 h=100:  ridge 0.000 (0.000)  prior 0.000 (0.000)
+d=16 rho=0.8 sep=0.15 h=30:  ridge 0.300 (0.000)  prior 0.300 (0.000)
+d=16 rho=0.8 sep=0.15 h=100:  ridge 0.000 (0.000)  prior 0.300 (0.000)
+test hmm::tests_584::study ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3874 filtered out; finished in 1.54s
+
+
+[exited with code 0]

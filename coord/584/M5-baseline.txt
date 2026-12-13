@@ -1,0 +1,53 @@
+    Finished `release` profile [optimized] target(s) in 9m 14s
+     Running unittests src/lib.rs (target/release/deps/rheon_core-a0837df8db4cc521)
+
+running 1 test
+norm         hl   inf jsu    | nc  13.6% su  86.4% | nc  92.5% su   7.5% | nc 100.0% su   0.0% | nc  92.7% su   6.4%
+norm         hl   inf nig    | nc  98.2% su   1.8% | nc  44.7% su  55.3% | nc  77.2% su  22.8% | nc  62.1% su  15.7%
+t4+1e3@5     hl   inf t      | nc 100.0% su   0.0% | nc 100.0% su   0.0% | nc 100.0% su   0.0% | nc 100.0% su   0.0%
+t4+1e3@5     hl   inf skewt  | nc 100.0% su   0.0% | nc 100.0% su   0.0% | nc 100.0% su   0.0% | nc 100.0% su   0.0%
+t4+1e3@5     hl   inf ged    | nc 100.0% su   0.0% | nc 100.0% su   0.0% | nc 100.0% su   0.0% | nc 100.0% su   0.0%
+t4+1e3@5     hl   inf jsu    | nc 100.0% su   0.0% | nc 100.0% su   0.0% | nc 100.0% su   0.0% | nc 100.0% su   0.0%
+t4+1e3@5     hl   inf nig    | nc 100.0% su   0.0% | nc 100.0% su   0.0% | nc 100.0% su   0.0% | nc 100.0% su   0.0%
+t4           hl   inf t      | nc   0.0% su   0.0% | nc   0.0% su   0.0% | nc   0.0% su   0.0% | nc   0.0% su   0.0%
+t4           hl   inf skewt  | nc   0.0% su   0.0% | nc   0.0% su   0.0% | nc   0.0% su   0.0% | nc   0.0% su   0.0%
+t4           hl   inf ged    | nc   0.0% su   0.0% | nc  29.8% su   0.0% | nc   3.8% su   0.0% | nc   0.0% su   0.0%
+t4           hl   inf jsu    | nc   0.0% su   0.0% | nc   0.0% su   0.0% | nc   0.0% su   0.0% | nc   0.0% su   0.0%
+t4           hl   inf nig    | nc   0.0% su   0.0% | nc   0.0% su   0.0% | nc   0.0% su   0.0% | nc   0.0% su   0.0%
+pareto1/2    hl   inf t      | nc 100.0% su   0.0% | nc 100.0% su   0.0% | nc 100.0% su   0.0% | nc   6.2% su   0.0%
+cauchy       hl   inf t      | nc   0.0% su   0.0% | nc   3.9% su   0.0% | nc   0.0% su   0.0% | nc  31.2% su   0.0%
+jsu(0,4)     hl   inf jsu    | nc  48.3% su   0.0% | nc  58.9% su   2.0% | nc  93.3% su   0.0% | nc  79.8% su   0.0%
+jsu(0,4)     hl   inf nig    | nc  11.3% su   4.0% | nc   8.3% su   2.0% | nc  75.6% su   0.0% | nc   0.0% su   0.0%
+jsu(.5,1.5)  hl   inf jsu    | nc   0.0% su   0.0% | nc   0.0% su   0.0% | nc   0.0% su   0.0% | nc   0.0% su   0.0%
+jsu(.5,1.5)  hl   inf nig    | nc   0.0% su   0.0% | nc   0.0% su   0.0% | nc   0.0% su   0.0% | nc   0.0% su   0.0%
+nig(1.5,.5)  hl   inf jsu    | nc   0.0% su   0.0% | nc   0.0% su   0.0% | nc   0.0% su   0.0% | nc   0.0% su   0.0%
+nig(1.5,.5)  hl   inf nig    | nc   0.0% su   0.0% | nc   0.0% su   0.0% | nc   0.0% su   0.0% | nc   0.0% su   0.0%
+nig(8,1)     hl   inf jsu    | nc   7.4% su   0.0% | nc   0.0% su   0.0% | nc  88.5% su   0.0% | nc   9.8% su   0.0%
+nig(8,1)     hl   inf nig    | nc   4.7% su   0.0% | nc   0.0% su   0.0% | nc  36.7% su   0.0% | nc   0.0% su   0.0%
+laplace      hl   inf ged    | nc   0.0% su   0.0% | nc   0.0% su   0.0% | nc   0.0% su   0.0% | nc   0.0% su   0.0%
+t4           hl    20 t      | nc  10.5% su  63.8% | nc   9.4% su  61.5% | nc  13.8% su  56.9% | nc   7.8% su  66.3%
+t4           hl    20 skewt  | nc  22.0% su  63.6% | nc  22.5% su  64.0% | nc  27.3% su  54.4% | nc  23.9% su  61.8%
+t4           hl    20 ged    | nc  60.9% su  10.5% | nc  61.9% su   8.7% | nc  66.1% su   7.6% | nc  57.9% su   9.7%
+t4           hl    20 jsu    | nc  30.0% su  17.3% | nc  30.7% su  20.8% | nc  28.9% su  18.8% | nc  49.5% su  15.0%
+t4           hl    20 nig    | nc  14.5% su  21.0% | nc  22.3% su  22.6% | nc  19.2% su  22.0% | nc  24.0% su  22.8%
+t4           hl   200 t      | nc   1.1% su   0.0% | nc   0.0% su   0.0% | nc   0.0% su   0.0% | nc   0.0% su   0.0%
+t4           hl   200 skewt  | nc   0.0% su   0.0% | nc   0.0% su   0.0% | nc   0.0% su   0.0% | nc   0.0% su   0.0%
+t4           hl   200 ged    | nc  47.4% su   0.0% | nc  12.2% su   0.0% | nc  23.2% su   0.0% | nc  37.1% su   0.0%
+t4           hl   200 jsu    | nc   0.0% su   0.0% | nc   0.0% su   0.0% | nc   0.0% su   0.0% | nc   0.0% su   0.0%
+t4           hl   200 nig    | nc   0.0% su   0.0% | nc   0.0% su   0.0% | nc   0.0% su   0.0% | nc   0.0% su   0.0%
+t4+1e78@5    hl    20 t      | nc 100.0% su   0.0% | nc 100.0% su   0.0% | nc 100.0% su   0.0% | nc 100.0% su   0.0%
+t4+1e78@5    hl    20 skewt  | nc 100.0% su   0.0% | nc 100.0% su   0.0% | nc 100.0% su   0.0% | nc 100.0% su   0.0%
+weights t4 hl1000 t      | w 1e0: nc 100 | w 1e-100: nc 100 | w 1e-160: nc 100 | w 1e-200: nc 3998 | w 1e90: nc 100
+weights t4 hl1000 skewt  | w 1e0: nc 182 | w 1e-100: nc 182 | w 1e-160: nc 182 | w 1e-200: nc 3998 | w 1e90: nc 182
+weights t4 hl1000 ged    | w 1e0: nc 187 | w 1e-100: nc 187 | w 1e-160: nc 3998 | w 1e-200: nc 3998 | w 1e90: nc 187
+weights t4 hl1000 jsu    | w 1e0: nc 58 | w 1e-100: nc 58 | w 1e-160: nc 58 | w 1e-200: nc 3998 | w 1e90: nc 58
+weights t4 hl1000 nig    | w 1e0: nc 386 | w 1e-100: nc 386 | w 1e-160: nc 386 | w 1e-200: nc 3998 | w 1e90: nc 386
+test dist_fit::scratch_m5::m5_measure ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3869 filtered out; finished in 24.75s
+
+cargo test --release -p rheon-core --lib m5_measure -- --ignored --nocapture   580.49s user 3.87s system 100% cpu 9:39.84 total
+grep -v "^ *Compiling"  0.11s user 0.30s system 0% cpu 9:39.84 total
+tail -60  0.00s user 0.00s system 0% cpu 9:39.84 total
+
+[exited with code 0]

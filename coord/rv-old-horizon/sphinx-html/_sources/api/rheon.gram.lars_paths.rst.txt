@@ -1,0 +1,4 @@
+rheon.gram.lars_paths
+=====================
+
+.. autofunction:: rheon.gram.lars_paths

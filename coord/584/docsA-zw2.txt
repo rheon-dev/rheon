@@ -1,0 +1,9 @@
+   Compiling rheon-polars v2.0.0 (/Users/hgilde/dev/polars-online/.claude/slots/2/crates/rheon-polars)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.04s
+     Running tests/zero_weight.rs (target/debug/deps/zero_weight-e276fa7c89687376)
+
+running 1 test
+test rule_9s_cut_is_at_exactly_zero ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 13 filtered out; finished in 0.04s
+

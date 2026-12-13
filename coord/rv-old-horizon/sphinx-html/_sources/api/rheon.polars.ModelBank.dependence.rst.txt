@@ -1,0 +1,4 @@
+rheon.polars.ModelBank.dependence
+=================================
+
+.. automethod:: rheon.polars.ModelBank.dependence

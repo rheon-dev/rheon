@@ -1,0 +1,14 @@
+bringing up nodes...
+bringing up nodes...
+
+......                                                                   [100%]
+=============================== warnings summary ===============================
+tests/test_second_opinion_garch.py::test_the_wait_is_arch_likelihood_ratio_test_on_twenty_seeds
+  /Users/hgilde/dev/polars-online/.claude/slots/3/tests/test_second_opinion_garch.py:782: ConvergenceWarning: The optimizer returned code 4. The message is:
+  Inequality constraints incompatible
+  See scipy.optimize.fmin_slsqp for code meaning.
+  
+    res = full.fit(disp="off", cov_type="classic", options={"maxiter": 1000})
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+6 passed, 1 warning in 20.62s

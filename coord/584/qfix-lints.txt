@@ -1,0 +1,9 @@
+   Compiling rheon-core v2.1.0 (/Users/hgilde/dev/polars-online/.claude/slots/1/crates/rheon-core)
+    Checking rheon-polars v2.1.0 (/Users/hgilde/dev/polars-online/.claude/slots/1/crates/rheon-polars)
+    Checking rheon-bank v2.1.0 (/Users/hgilde/dev/polars-online/.claude/slots/1/crates/rheon-bank)
+    Checking rheon-cli v2.1.0 (/Users/hgilde/dev/polars-online/.claude/slots/1/crates/rheon-cli)
+    Checking rheon-bench v2.1.0 (/Users/hgilde/dev/polars-online/.claude/slots/1/crates/rheon-bench)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 20.84s
+    Checking rheon-polars v2.1.0 (/Users/hgilde/dev/polars-online/.claude/slots/1/crates/rheon-polars)
+    Checking rheon-py v2.1.0 (/Users/hgilde/dev/polars-online/.claude/slots/1/crates/rheon-py)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 5.60s

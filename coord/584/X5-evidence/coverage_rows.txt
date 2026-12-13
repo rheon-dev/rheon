@@ -1,0 +1,275 @@
+204| `ewridge` core fit: `ridge`, decay, weights, several targets |[T] sklearn `Ridge`, `test_second_opinion.py::TestEwRidgeIsSklearnsRidge::test_the_fit_is_sklearns_ridge` (20 cases); [L] the closed form solved by fa|COVERED
+205| `ewridge(ridge=[...])` grid, `ridge_scale="mean"/"sum"` |[T] sklearn `Ridge` at `mode="ridge_scale"` (same test); [L] `ewridge_paths_ref`, `test_oracles_ewridge_paths.py::TestGrids`; `test_data_and_reference|COVERED
+206| `ewridge(standardize=True)` |[T] sklearn `Ridge` (standardized modes); [T] numpy lstsq, `test_second_opinion.py::TestWindowedFit`, `TestTheCrossMomentsAreCentred` (offsets to 1e8)|COVERED
+207| `ewridge(coef_prior=)` |[T] sklearn `Ridge` on `y − X·c0` (`with_prior=True`) |COVERED
+208| `ewridge(fit_intercept=False)` |[T] numpy, `test_second_opinion.py::TestNoInterceptIsNotCentred`; [L] `test_oracles_ewridge_paths.py::TestWithoutAnIntercept` |COVERED
+209| `ewridge(feature_sets=)` |[L] `ewridge_paths_ref`, `TestTheSchedule::test_the_default_cadence_over_a_grid_of_ridges_and_sets` |COVERED
+210| `ewridge(session_shrink=, long_half_life=)` |[T] numpy `cov(aweights=)`, `test_second_opinion.py::TestSessionShrinkBlend`; [L] `test_oracles_ewridge_paths.py::TestSessions::test_a_blend_with_the_|COVERED
+211| `ewridge(solve_every=, max_rows_between_solves=)` |[L] `test_oracles_ewridge_paths.py::TestTheSchedule` (the fit at each scheduled solve) |COVERED
+212| `ewridge(gram_block_rows=)` |[L] `TestTheSchedule::test_blocked_grams_keep_the_schedule` |COVERED
+213| `ewridge/lasso(target_gaps="own_rows"/"pairwise")` |[T] numpy lstsq, pandas pairwise `cov`, statsmodels `WLS`, ridge and elastic net, `test_second_opinion.py::TestATargetWithGaps` |COVERED
+214| `ewridge(window_size=, closed=)` |[T] statsmodels `RollingWLS`, `test_second_opinion_windows.py::TestEwRidgeIsRollingWLS` (right and both); [T] numpy, `TestWindowedFit` |COVERED
+215| `snapshot_every`, `max_rows_between_snapshots` (all windowed kinds) |[T] sklearn `Ridge` from the ring's front, `test_window_cadence.py::TestTheWindowIsTheDefinitions::test_a_windowed_ridge_is_sklearns_ridge_on_the_rows|COVERED
+216| `window_budget="refuse"/"thin"` |[T] sklearn `Ridge` on the thinned ring's rows, `test_past_a_thinning_budget_the_ridge_is_sklearns_on_the_thinned_rings_rows`. Which rows thinning kee|COVERED
+217| `gram_threads` (`ewridge`, `ew_cov`) |bit identity with one thread (`test_gram_threads.py`) |N/A
+218| `rls` core, `delta` |[T] padasip `FilterRLS` at unit weights on a row clock, `test_second_opinion.py::TestRlsIsPadasips`; [L] `rls_ref`, and `rls ≡ ewridge(ridge_scale="|COVERED
+219| `rls(coef_prior=)`, several targets, no intercept |[L] `rls_paths_ref`, `test_oracles_rls_kalman_paths.py::TestRls` |COVERED
+220| `kalman` core, `coef_half_life` (per coefficient, `inf` pins) |[T] filterpy `KalmanFilter`, `test_second_opinion.py::TestKalmanZeroWeightRow`, `TestKalmanSettingsAreFilterpy`; [T] river `BayesianLinearRegression` |COVERED
+221| `kalman(standardize=True)`, the default |[T] filterpy on rows standardized in numpy, `TestAStandardizedKalmanIsFilterpy` |COVERED
+222| `kalman(q=, obs_var=, p0=)` |[T] filterpy, `TestKalmanSettingsAreFilterpy` |COVERED
+223| `kalman(share_p=True)` |[T] filterpy, `TestASharedCovarianceIsFilterpy`; `TestASharedCovariancesStandardErrorsAreEachTargets`; ledger `second_opinion_grids.kalman_share_p_se`|COVERED
+224| `kalman(revert_half_life=)` |[T] filterpy with a decaying transition, `TestAMeanRevertingKalmanIsFilterpy` |COVERED
+225| `lasso(penalties=, l1_ratio=)` |[L] the KKT conditions, `test_oracles.py::TestLassoOptimality::test_kkt_conditions_hold`; [L] `lasso_ref`, `TestLassoPredPath`; [T] statsmodels elasti|COVERED
+226| `lasso(select_half_life=)` |[L] `lasso_paths_ref`, `test_oracles_lasso_paths.py::TestSelection` |COVERED
+227| `lasso(solve_every=, max_rows_between_solves=)` |[L] `lasso_ref`, `TestLassoPredPath::test_a_solve_falls_due_on_the_clock_and_on_a_capped_gap` and its siblings |COVERED
+228| `lasso(window_size=, closed=)` |[L] `lasso_paths_ref`, `TestWindow`, `TestWindowEdgeAndCadence` |COVERED
+229| `lasso(max_iter=, tol=)` |[L] KKT violation of every counted and uncounted solve, `test_convergence_iterations.py::TestLassoDescent` |COVERED
+230| `holt` level and trend, `trend_half_life` |[T] statsmodels `Holt` once the weight saturates and `ExponentialSmoothing` across a missing value, `TestHoltAcrossAMissingObservation`; [T] statsmode|COVERED
+231| `holt(trend=False)` |[T] pandas `ewm(times=)` and statsmodels `DescrStatsW`, `TestALevelOnlyHoltIsAnEwMean` |COVERED
+232| `marginal` pair moments: `mean_x`, `var_y`, `cov`, `corr`, `beta`, `t_stat`, `n_kish` |[T] pandas `ewm`, `TestTheEwMomentsArePandas::test_the_target_moments_and_a_marginal_pair_are_pandas_too`; [T] numpy in a window at offsets, `TestWind|COVERED
+233| `marginal(lags=)`: `lag_corr_xx`, `lag_corr_yy` |[T] statsmodels `acf`, `test_second_opinion_grids.py::test_lag_corr_is_acf_over_fifty_seeds` (ledger `second_opinion_grids.marglag_acf`) |COVERED
+234| `marginal(cross_lags=)`: `lag_corr_xy`, `lag_corr_yx` |by reduction only: equal to `ew_cov`'s lags to the bit (`test_marginal_lags.py::test_the_lagged_pair_is_ew_cov_lags_to_the_bit`), whose co-moments hav|COVERED
+235| `marginal(serial_rule="bartlett")` |[T] statsmodels `acf` and `weights_bartlett`, `TestTheBartlettSerialFactor` |COVERED
+236| `marginal(serial_rule="geometric")` |[L] `test_marginal_lags.py::test_the_geometric_factor_is_its_definition_on_the_reported_lags` |COVERED
+237| `marginal(serial_rule="truncated")` |[L] the factor, with statsmodels `acf` on the precondition, `TestAHopelessSerialFactorSaysSo` |COVERED
+238| `marginal(bins=, bin_edges=)`: response curve, `split_gain` |[T] scipy `binned_statistic` and a sklearn `DecisionTreeRegressor` stump, `TestTheBinsAgainstScipyAndAStump` |COVERED
+239| `marginal(bin_rule="fixed"/"quantile", bin_warm_rows=)` |[L] `edges_by_the_rule` (np.linspace; the weighted rule), `test_marginal_bins.py::test_fixed_edges_are_linspace_of_the_first_learned_rows`, `test_quan|COVERED
+240| `marginal(bin_stat="huber", bin_huber_delta=)` |[T] statsmodels Huber location, `test_marginal_bin_huber.py::test_one_pass_lands_on_statsmodels_batch_m_location`, `test_on_the_refits_row_each_bin_is|COVERED
+241| `marginal(bin_refit_rows=)` |[T] statsmodels, `test_marginal_bin_refit.py::test_no_seed_of_fifty_stays_captured` (ledger `marginal_bin_refit.margbins_spikes`) |COVERED
+242| `marginal(window_size=, closed=, window_lags=)` |[T] numpy, `test_second_opinion_windows.py::TestMarginalTableIsNumpyAtTheEdge`; [T] statsmodels `acf` in the window, `TestAWindowedLagIsTheWindows`; [|COVERED
+243| `marginal(feature_moments="shared")` |[T] numpy, `test_marginal.py::TestSharedFeatureMoments::test_against_numpy_where_a_target_is_absent` |COVERED
+244| `marginal(shards=)`, `bin_budget`, `refit_budget` |bit identity with the unsplit run (`test_marginal_shards.py`) |N/A
+245| `glm(family="poisson"/"gamma"/"binomial", link=, ridge=)` |[T] composite, row by row: the recursion written in numpy with its Fisher weight and working response from statsmodels' own family objects (`family.we|COVERED
+246| `glm(family="tweedie", var_power=, link="power")` |[T] composite, row by row, statsmodels' `Tweedie` family objects at powers 1.2, 1.8, 2.5 and 3: its test was dropped from this wave and returns, rewri|COVERED
+247| `glm(refit_rows=)` (on by default) |[T] glum's ridge-matched `GeneralizedLinearRegressor` on the same rows (run in a process of its own), `test_a_refit_of_every_row_is_glums_fit` (1e-4 S|COVERED
+248| `glm` under a finite `half_life` |[T] statistical: statsmodels `GLM` with the decayed weights as `freq_weights`, unpenalized, Poisson and Gamma at a half-life of 1,000 over 10,000 rows|PARTIAL
+249| `glm(step_cap=)` |the oracle tests run the cap at `inf`; the capped path is held by refusals and behavior only |PARTIAL
+250| `ar(lags=, ridge=)`, with and without an intercept, `exog`, nulls |[T] statsmodels `AutoReg` (`trend="c"`/`"n"`, `exog=`, `missing="drop"`) on the same rows with no decay, `test_ar.py::test_no_decay_is_autoreg_on_the_|COVERED
+251| `ar(select="aic"/"bic")` |[T] statsmodels `ar_select_order` with no decay, `test_select_is_ar_select_order_with_no_decay`; [T] the argmin over statsmodels `WLS` fits per order |COVERED
+252| `ar(window_size=, closed=)` |[T] numpy `lstsq` on the rows inside the window, each with its lags, which may be older than the window, `test_a_window_is_least_squares_on_its_rows` |COVERED
+253| `ewridge(constraints=)` (and `rls`, `rheon.gram.solve`) |[T] statsmodels `OLS`/`WLS` restricted least squares (`fit_regularized` / constrained KKT via `scipy.linalg`), 50-seed oracle grid (`test_linear_const|COVERED
+254| `ewridge(evidence=True)` |[T] sklearn `BayesianRidge` on the same rows and weights, 50-seed oracle grid (`test_regression_variants.py`, ledger `regression_variants.ewridge_evid|COVERED
+255| `ewridge(coef_min=, coef_max=, coef_sum=)` (and `rheon.gram.solve`) |[T] scipy `optimize.minimize(method="SLSQP")` with KKT complementarity check, 50-seed oracle grid (`test_ewridge_bounds.py`, ledger `ewridge_bounds.ew|COVERED
+256| `ewridge(prior_from=, prior_weight=, prior_include_intercept=)` |[T] scipy/numpy closed-form ridge shrinkage against the parent group's strictly causal pre-row coefficients, 50-seed oracle grid (`test_parent_prior.p|COVERED
+257| `kalman(smooth_lag=, emit_smoothed_se=)` (plain and under `embargo`/formula targets) |[T] statsmodels `KalmanSmoother` (`test_second_opinion_smoother.py`, `test_kalman_smooth.py`) and filterpy/numpy RTS recursion, including list-typed e|COVERED
+258| `kalman(forecast_spans=)` |[T] filterpy multi-step state transition `Phi(h)` and predictive variance `x' P(h) x + R` (`test_kalman_horizons.py`) |COVERED
+259| `kalman(family=, link=, filter="ekf"/"ukf", ukf_rule="scalar_index"/"merwe", ukf_alpha=, |[T] filterpy `ExtendedKalmanFilter` and `UnscentedKalmanFilter` (`MerweScaledSigmaPoints`) plus scipy Gauss-Hermite reference for `scalar_index`, 9 fo|COVERED
+260| `kalman(coef_prior=, emit_loglik=, emit_mahal=)` |[T] filterpy `KalmanFilter` prior mean, innovation log-likelihood and Mahalanobis distance across drift, reverting, ridge and square-root forms, 50-se|COVERED
+261| `lasso(positive=True)` |[T] sklearn `Lasso(positive=True)` / `ElasticNet(positive=True)` and KKT non-negativity conditions, 50-seed oracle grid (`test_regression_variants.py`|COVERED
+262| `holt(seasonal=, period=, damped=, phi=, forecast_spans=)` |[T] statsmodels `ExponentialSmoothing` (known parameters and heuristic start) and 50-digit mpmath exact recursion (`test_second_opinion_ets.py`, `test|COVERED
+263| `glm` canonical proximal step (PLAN 581) and log-link target guard (GLM-4) |[T] statsmodels `GLM` and family objects (`test_second_opinion_glm_canonical.py`, `test_second_opinion_glm.py`, ledgers `second_opinion_glm_canonical.|COVERED
+264| `vector_ar(lags=, select=, granger=, forecast_rows=)`, `ModelBank.vector_ar` IRF and FEVD|[T] statsmodels `VAR` (`fit`, `select_order`, `test_causality`, `irf`, `fevd`), `test_vector_ar.py` and `test_second_opinion_vector_ar_irf.py` |COVERED
+265| `isotonic(increasing=, y_min=, y_max=, out_of_bounds=, window_rows=, window_size=)` |[T] sklearn `IsotonicRegression` across plain, bounded, decreasing/clip, decayed, ties, row-window and clock-window forms, 7 forms × 50-seed oracle g|COVERED
+266| `krls(kernel="rbf"/"laplacian"/"poly"/"linear", ald_tol=, window_rows=, emit_n_atoms=)` |[T] sklearn `KernelRidge` (sliding window) and `Nystroem + Ridge` / exact Gram KRLS (ALD), 50-seed oracle grid (`test_krls.py`, ledger `krls.krls`, `<|COVERED
+267| `hoeffding_tree_regressor(grace_period=, delta=, tau=, leaf_prediction=, max_depth=, min_|[T] river `HoeffdingTreeRegressor` (TEBST) accuracy parity over 50 seeds and exact longhand split/leaf parity (`test_hoeffding_tree_regressor.py`, led|COVERED
+273| `huber` core, `huber_delta`, `huber_scale="mad"` (defaults) |[T] sklearn `LinearRegression` at `huber_delta=1e9` and `HuberRegressor` under outliers, `TestHuberAgainstScikitLearn`; [T] statsmodels `RLM(HuberT)` |COVERED
+274| `huber` under a finite `half_life` |[L] `robust_ref` only (`TestRobustOracles` at `half_life=300`); no library forgets |COVERED
+275| `huber(huber_scale="rms")` |[L] `robust_ref`, `TestRobustOracles::test_huber` at `scale="rms"` |COVERED
+276| `huber(huber_scale_half_life=)`, `sgd` likewise |[L] `robust_ref`, `test_huber_with_outliers_and_a_scale_memory_of_its_own`; `test_oracles_gradient_paths.py::TestSgdHuberScale` |COVERED
+277| `huber(ridge=, standardize=)` |[L] `robust_ref`, `test_huber_options.py::test_a_ridge_is_robust_refs`, `TestRobustOracles::test_standardized_solve` |COVERED
+278| `huber(ridge_scale="sum")` |by reduction only: `rls` and `ewridge(ridge_scale="sum")` at an infinite cut (`test_huber_options.py::test_at_an_infinite_cut_it_is_rls_and_ewridge`) |PARTIAL
+279| `huber(feature_sets=)` |by reduction only: `ewridge` fed the rows at the largest set's weights (`test_each_set_is_weighed_by_the_largest_sets_residual`) |PARTIAL
+280| `huber/quantile(solve_every=, max_rows_between_solves=)` |behavior only (`test_huber_options.py::test_the_fit_moves_on_the_scheduled_rows_and_holds_between`); `robust_ref` solves every row |PARTIAL
+281| `huber(emit_huber_scale=True)` |[T] numpy weighted median, `TestTheMadScaleIsNumpysWeightedMedian` |COVERED
+282| `huber/sgd(huber_refit_rows=)` |[T] statsmodels `RLM` converged on the buffer, `test_huber_refit.py::test_the_refit_is_statsmodels_converged_fit_on_the_buffer` |COVERED
+283| `huber/sgd(huber_refit_span=)` |[T] statsmodels' converged `RLM(HuberT(1.345))` with the MAD scale on the rows inside the span, on an irregular clock, the span set to the edge row's |COVERED
+284| `quantile(quantile=)` |[T] statsmodels `QuantReg`, `TestQuantileIsQuantReg` (τ 0.5 and 0.9, a target of one sign); [L] the smoothed check loss's stationarity, `TestTheQuant|COVERED
+285| `quantile(quantile_eps=)` |[L] the batch smoothed fit at the same bandwidth, `TestRobustOracles::test_quantile_eps_is_the_batch_smoothed_fit_at_its_bandwidth` (ledger `oracles.q|COVERED
+286| `quantile(ridge=, standardize=)` |[T] statsmodels `QuantReg` at a huge ridge and on mixed scales (ledger `oracles.quantile_huge_ridge`, `oracles.quantile_mixed_scales`); [L] `robust_re|COVERED
+287| `quantile(quantile_refit_rows=)` |[T] statsmodels `QuantReg` (`test_quantile_refit.py`); [L] faer, `crates/online-core/src/robust/quantile_refit_tests.rs::the_refit_is_the_smoothed_che|COVERED
+288| `quantile(quantile_refit_span=)` |[T] statsmodels `QuantReg` on the rows inside the span, both sides of the span's edge as for Huber, `test_second_opinion_refit_span.py::test_the_quant|COVERED
+289| `sgd(loss="squared"/"logistic"/"epsilon_insensitive")`, `schedule="constant"`, weights |[T] sklearn `SGDRegressor` and `SGDClassifier(loss="log_loss")`, `partial_fit` per row, `TestSgdIsScikitLearnsSgd` (1e-12); [L] `sgd_ref`, `test_oracl|COVERED
+290| `sgd(eps=)` above 0 |[T] sklearn only at `eps=0`; [L] `sgd_ref` above it |COVERED
+291| `sgd(loss="huber")` |[L] `sgd_ref`; [T] statsmodels (ledger `convergence.sgd_huber`, `huber_scale.huber_sgd_cuts`) |COVERED
+292| `sgd(loss="quantile", quantile=)` |[T] statsmodels `QuantReg`, statistical, `TestSgdQuantileIsQuantReg`; [L] `sgd_ref` |COVERED
+293| `sgd(loss="poisson")` |[T] river `LinearRegression(loss=Poisson())` row by row, on a constant-1 feature, unit and uneven weights, to 1e-14, `test_second_opinion_gradient.py:|COVERED
+294| `sgd(schedule="inv_scaling", power=, learning_rate=)` |[T] sklearn `invscaling` at unit weights, `TestSgdIsScikitLearnsSgd::test_inv_scaling_at_unit_weights_is_scikit_learns_invscaling`; [T] sklearn and st|COVERED
+295| `sgd(schedule="adagrad")` |[T] river `AdaGrad`, and `RMSProp(lr·√(1−λ), rho=λ)` for the decayed form, row by row under the squared and Poisson losses, unit and uneven wei|COVERED
+296| `sgd(l2=, clip_gradient=)` |[L] `sgd_ref` where both bind, `TestSgd::test_the_clip_and_the_ridge_bind` |COVERED
+297| `sgd/pa(standardize=True)`, the default |[L] `sgd_ref`, `pa_ref`, `TestStandardized`, `TestStandardizedOtherLosses`. The third-party comparisons run unstandardized |COVERED
+298| `sgd/pa(coef_min=, coef_max=, coef_sum=)` |[L] the projection in `sgd_ref` and `pa_ref`, `TestStandardized::test_a_constraint`, `test_a_constraint_under_every_other_loss` |COVERED
+299| `sgd` unstable-rate gate (`withheld_reason="unstable_rate"`) |[L] `TestTheUnstableRate::test_the_gate_withholds_while_the_gains_say_so` |COVERED
+300| `pa(mode="pa"/"pa1"/"pa2", c=, eps=)` |[T] river `PARegressor` without an intercept, unit weight, `eps=0`, `TestPassiveAggressiveIsRivers`; [T] river with the intercept as a constant-1 feat|COVERED
+301| `strict_binary` (`sgd`, `ftrl`), `refit_budget` |refusals and bounds only |N/A
+302| `expectile(expectile=, ridge=)`, the one pass, under decay |[T] statsmodels `WLS` at τ = 0.5, where the loss is least squares, `test_second_opinion_expectile.py::test_at_one_half_one_pass_is_the_decayed_least_|COVERED
+303| `expectile(refit_rows=)` |[T] statsmodels `RLM` with `MQuantileNorm(τ, LeastSquares())` on exactly those rows, run to `tol=1e-14`, at τ 0.1 to 0.95, `test_second_opinion_expe|COVERED
+304| `expectile(window_rows=, window_size=, closed=)` |[T] statsmodels `RLM` (`MQuantileNorm`) on every row's window, `test_a_window_is_statsmodels_fit_of_its_rows` and on a temporal clock's span, `test_a_|COVERED
+305| `huber(norm="tukey"/"andrews"/"hampel"/"cauchy")` |[T] statsmodels `RLM` (`TukeyBiweight`, `AndrewWave`, `Hampel`, `LeastSquares`/Cauchy) on the refit and IRLS stationary points, 50-seed oracle grid (`|COVERED
+306| `sgd(l1=, schedule="optimal", invariant=True, average=True)` and `pa(average=True)` |[T] sklearn `SGDRegressor(learning_rate="optimal", penalty="elasticnet", average=True)` and exact longhand recurrences, 50-seed oracle grids (`test_re|COVERED
+307| `glm/expectile(refit_span=)` |by reduction only: the span's rows counted by Polars' own datetime arithmetic, and the refit at that count as `refit_rows` the same fit to the bit, on|PARTIAL
+313| `ftrl(alpha=, beta=, l1=, l2=)`, logistic and squared loss, intercept, weights, nulls, tw|[T] river `FTRLProximal` row for row (`test_river.py::TestFtrlRecursion`); [T] Vowpal Wabbit `--ftrl`, `pred` and `coef` on every row, `TestFtrlIsVowp|COVERED
+314| `ftrl` under a finite `half_life` |[L] `ftrl_ref` only (`TestFtrlOracle::test_with_clock_decay`, `test_oracles_gradient_paths.py::TestFtrl`) |COVERED
+315| `ew_class(covariance_type="full"/"diag"/"tied")` at `half_life=inf`, windowed or not |[T] scipy `multivariate_normal`, `TestWindowedGaussian::test_ew_class_is_the_scipy_gaussian_of_the_rows_inside_the_window`, `test_second_opinion_windo|COVERED
+316| `ew_class` under decay, `precision_prior` that fades |[L] faer from scratch, `crates/online-core/src/ewclass.rs::every_shape_matches_the_from_scratch_oracle`. The scipy test sets the prior to 1e-9; [T] un|COVERED
+317| `ew_class(priors=, reg_param=, var_smoothing=)` |[T] sklearn `GaussianNB(priors=, var_smoothing=)` and `QuadraticDiscriminantAnalysis(priors=, reg_param=)`, 50-seed oracle grid (`test_smaller_options|COVERED
+318| `hoeffding_tree_classifier(classes=, grace_period=, delta=, tau=, split_criterion=, leaf_|[T] river `HoeffdingTreeClassifier` across binary/multiclass, Gini/info-gain, majority/NBA leaves, 50-seed oracle grid (`test_hoeffding_tree_classifie|COVERED
+319| `bandit(arms=, policy="linucb"/"thompson"/"eps_greedy", alpha=, l2=, epsilon=, seed=)` |[T] `mabwiser` `MAB` (`LearningPolicy.LinUCB`, `EpsilonGreedy`) for LinUCB (with and without intercept) and epsilon-greedy scores, 50-seed oracle grid|COVERED
+325| `ew_cov(stats=["mean","std","var","cov","corr"])` |[T] pandas `ewm` on a row clock at offsets to 1e8 and with `times=`, `TestTheEwMomentsArePandas`; [T] river `Mean`, `Var`, `Cov`, `PearsonCorr` (`test|COVERED
+326| `ew_cov(bias=)` |[T] polars `ewm_var` and `ewm_std`, `test_ew_cov_bias.py::test_var_std_and_cov_are_polars_ewm_var_and_ewm_std` |COVERED
+327| `ew_cov(stats=["partial_corr"], precision_prior=)` |[L] faer LU inverse, `crates/online-core/src/ewcov/tests.rs::partial_corr_is_the_textbook_formula_on_the_precision_matrix`, `precision_matches_a_from_|COVERED
+328| `ew_cov(stats=["mahal"])` |[T] scipy `mahalanobis` in a window, `TestWindowedGaussian::test_ew_cov_mahal_and_components_are_scipy_and_numpy_of_the_window`; [L] faer, `mahal_matc|COVERED
+329| `ew_cov(mahal_quantiles=)` |[T] numpy `quantile` of past scores (10%), `TestMahalQuantiles`; [L] the EW quantile, `test_ew_cov_scores.py::test_the_quantiles_are_the_ew_ones_at_th|COVERED
+330| `ew_cov(pca=, pca_every=, max_rows_between_pcas=)` |[T] numpy `eigh` at every refresh, `test_ew_cov_scores.py::test_matches_eigh_at_every_refresh`; in a window, `TestWindowedGaussian` |COVERED
+331| `ew_cov(lags=)`, `stats=["lag_corr"]` |[L] the unrolled sum over the raw rows, `TestLaggedComoments::test_the_last_row_is_the_unrolled_sum_over_the_raw_rows` |COVERED
+332| `ew_cov(stats=["raw_cov", "loglik"])` |[T] numpy `X'WX / W` and scipy `multivariate_normal.logpdf`, 50-seed oracle grid (`test_ew_cov_raw_loglik.py`, `test_features_2a_grids.py`, ledger `fe|COVERED
+333| `dependence(measures=["mi", "mi_mm", "spearman", "kendall", "xi"], bins=, bin_warm_rows=,|[T] sklearn `mutual_info_score` and scipy `spearmanr`, `kendalltau`, plus exact Chatterjee xi definition, 50-seed oracle grid (`test_dependence.py`, l|COVERED
+334| `ew_cov(window_size=, closed=)` |[T] numpy in the window, `TestWindowAtALargeOffset::test_ew_cov_is_numpy_cov_of_the_rows_inside_the_window`; [T] polars rolling, `test_ew_cov.py::test|COVERED
+335| `deco(dynamics="ew")`: `rho`, `u`, `loglik` |[L] the pair sum (`test_deco.py::test_u_is_the_longhand_pair_sum`; `deco.rs::u_is_the_longhand_pair_sum`); [T] scipy's weighted Gaussian likelihood (`|COVERED
+336| `deco(dynamics="linear", alpha=, beta=)` |[L] `test_the_recursion_with_weights_and_a_capped_gap_is_the_longhand_one`; [L] the paper's eq. 5 on the full `Q`, averaged (to 1e-11), and eq. 7 on i|COVERED
+337| `deco(blocks=)` |[L] closed forms and [T] scipy's dense density, `test_the_blocked_within_and_between_values_are_their_closed_forms`; faer, `deco.rs::the_block_loglik_|COVERED
+338| `rcov(kind="plain")`, `block_rows` |[T] numpy `XᵀX`, `test_rcov.py::test_plain_is_numpy_x_transpose_x_over_every_block` |COVERED
+339| `rcov(kind="kernel", kernel="parzen", bandwidth=, max_bandwidth=)` |[L] the kernel's definition (`test_the_kernel_is_its_definition`; `rcov.rs::the_kernel_is_its_definition_on_the_effective_returns`, `the_parzen_kernel|COVERED
+340| `rcov(kind="preavg", preavg_rows=, theta=)` |[L] `test_the_preaveraged_estimate_is_its_definition`; `rcov.rs::the_preaveraging_constants_at_small_k_are_their_definitions`; [T] hfhd 0.1.4 `mrc(bia|COVERED
+341| `rcov(noise_stride=, iv_stride=)` |[L] `test_the_subsampled_variances_are_their_definitions`; `rcov.rs::the_noise_variance_and_quarticity_are_their_definitions` |COVERED
+342| `rcov(psd=True)` (default), `jitter=` |`psd`: under `preavg` it also selects Christensen, Kinnebrock and Podolskij's §3.4 configuration (`kₙ = ⌈θ·n^0.6⌉`, no bias term) over their |COVERED
+343| `po.corr.nearest` |[T] statsmodels `corr_nearest`, `TestNearestIsStatsmodelsCorrNearest`; [P] Higham (2002) §4 examples, `test_corr.py::test_nearest_reproduces_highams_|COVERED
+344| `po.corr.shrink(target="identity"/"constant")` |identity: [T] sklearn `LedoitWolf`, `TestShrinkToTheIdentityIsSklearnsLedoitWolf`; constant correlation: [L] `lw_alpha`, `test_shrink_is_ledoit_and_wo|COVERED
+345| `po.corr.fisher_se`, `mp_edge`, `mp_density` |[L] `test_fisher_se_is_its_closed_forms`, `test_mp_edges_and_density` |COVERED
+346| `po.corr.equicorr`, `equicorr_row`, `equicorr_loglik`, `absorption` |[L] the dense density; numpy `eigvalsh` for `absorption` (`test_absorption_and_absorption_shift`); `equicorr_row` against `deco`'s `u` (self) |COVERED
+347| `po.corr.spectral` |[T] scipy `sparse.linalg.eigsh` (ARPACK's Lanczos, where `po.corr.spectral` runs numpy's `eigh`), `test_corr.py::test_spectral_is_arpacks_top_eigenpai|COVERED
+348| `po.corr.from_spectral`, `block_means`, `from_blocks`, `to_z`, `from_z` |round trips only; `to_z` and `from_z` are numpy's `arctanh` and `tanh`, so numpy is no oracle for them |PARTIAL
+349| `po.corr.signal_share`, `loss`, `epps_invert` |properties (zero loss at the truth), limits, and known truth (a lagged pair recovered) |PARTIAL
+350| `po.stream.refresh_time` (grid, `pairs=`) |[L] the longhand loop, `test_refresh_time.py::test_the_grid_is_the_longhand_loop`, `test_pairs_are_the_longhand_loop_per_pair`; [P] the counts of the |COVERED
+351| `rp.stream.refresh_time(age=True)`; `rp.stream.merge(carry=)` (PLAN 556) |[T] Polars 2.1: the backward `join_asof` of each merged row onto the rows of its group with a value, on the row's place in the merge and, on distinct |COVERED
+352| `ewm_moments(terms=, kind="central"/"raw"/"standardized"/"cumulant", bias=, emit_se=)`; `|[T] the numpy reference held to scipy `stats.moment`, `skew`, `kurtosis` (both biases) and `kstat`, statsmodels `moment_helpers.mc2cum` and `acovf`, a|COVERED
+353| `ewm_moments` lagged terms, `lag_tolerance` |[T] the pairs built by a shift of `k` rows or by Polars' `join_asof(strategy="backward", tolerance=)`, their moments by pandas `expanding().cov(ddof=0|COVERED
+354| `ewm_moments(window_rows=, window_size=)` |[T] Polars rolling moments on the reference, `test_reference_ewm_moments.py::test_row_windows_match_polars_rolling`; [L] clock windows, `test_clock_wi|COVERED
+355| `pca(method="svd", n_components=)` |[T] sklearn `IncrementalPCA.partial_fit`, a first batch of `q` rows then one row at a time, at no decay and unit weights: components up to sign, `expl|COVERED
+356| `pca(method="ccipca"/"oja", learning_rate=)` |[L] CCIPCA and Oja's rule written out in numpy, `test_pca.py::test_the_stochastic_methods_are_their_definitions` (no library computes either); [T] sta|COVERED
+357| `pca`'s eigengap gate |[L] the test of equal eigenvalues, `test_pca.py::test_the_gate_is_the_test_of_equal_eigenvalues`, on both sides of its threshold; [T] scipy `chi2.ppf(|COVERED
+358| `garch(vol="garch"/"gjr"/"egarch"/"figarch", dist="normal"/"t"/"skewt", truncation=)` |[T] statistical, arch's batch maximum likelihood (`arch_model`, `GARCH`, `FIGARCH`, `StudentsT`, `SkewStudent`) of the same rows: each parameter's gap|COVERED
+359| `garch(variance_targeting=True)` |[T] arch's targeted fit (`GARCH` with `omega = v_T (1 − α − β)`) and the excess over an expanding-window targeted refit every 100 rows, `test_th|COVERED
+360| `garch(start_rows=)`, the start and its wait |[T] the start's fit scored by arch's likelihood against the best over the bank's parameter set (arch's fits the set holds, and scipy SLSQP on arch's l|COVERED
+361| `garch(start_span=)`, `dcc(start_span=, margin_start_span=)` |behavior and the state cap only (`test_garch.py::test_a_start_span_on_a_temporal_clock_is_a_duration`, `test_a_clock_span_start_is_warned_of_once_and_|PARTIAL
+362| `dcc(a=, b=, g=, asymmetric=)` |no mainstream library fits DCC (arch has no multivariate model). [L] composite: the batch second-stage quasi-likelihood written from the paper, `Q` ru|COVERED
+363| `dcc(margins=, vol=, dist=, ...)` |[T] arch's in-sample margins in a two-step batch fit, `test_through_garch_margins_against_the_two_step_batch_fit` (2.5 SE and 0.025 on ten seeds a for|COVERED
+364| `realized` RV, bipower variation, jump variation, `bns` |[T] hfvol, which applies no small-sample factor, as the papers and `realized` do not: a stochastic-volatility day with five planted jumps and one with|COVERED
+365| `garch(forecast_rows=)` and `garch` with exogenous regressors (GARCH-X) |[T] arch `forecast(horizon=)` (`test_second_opinion_garch_horizons.py`) and scipy SLSQP batch MLE for GARCH-X (`test_second_opinion_garch_x.py`, `test|COVERED
+366| `realized(lm_window_rows=, lm_confidence=)` |[L] `test_realized.py::test_lee_myklands_statistic_and_its_flag`, either side of the critical value; [T] R highfrequency's `intradayJumpTests` (`r_ora|COVERED
+367| `realized` under a decay, `window_rows=`, `window_size=`, `closed=` |[L] the weighted definitions in ulps (`test_a_decay_is_the_weighted_definition_with_kishs_count`; ledger `second_opinion_grids.realized_decay`), windo|COVERED
+368| `power_variation(terms=)`: multipower, kernel, flat-top, two-scale |[T] arch's kernel long-run covariance (`arch.covariance.kernel`: Bartlett, Parzen, Tukey-Hanning) at `bandwidth = H`, times `n`, centered or not, `tes|COVERED
+369| `power_variation` under a decay, `window_rows=`, `window_size=`, `closed=` |[L] the definitions in numpy, with Kish's count (`test_power_variation.py`); normalized terms are `realized`'s measures |COVERED
+375| `bocpd` posterior, constant `hazard`, `covariance_type="diag"`, `mean_prior`, `mean_preci|[T] `bayesian_changepoint_detection`, at one feature with pruning off, `TestBocpdAtALevel` (offsets to 1e8), `test_second_opinion_regimes.py::TestBocp|COVERED
+376| `bocpd(covariance_type="full")` |[L] the NIW posterior with [T] scipy `multivariate_t.logpdf` for the predictive, `test_the_gaussian_emission_is_the_longhand_at_three_features` (1e-12|COVERED
+377| `bocpd(hazard_col=)`, a hazard on the clock (`hazard`: a duration, a number on a number c|[L] `test_a_switching_hazard_column_is_the_longhand_with_that_hazard_per_row`, `test_a_hazard_on_the_clock_is_the_model_it_states`, and for a number (|COVERED
+378| `bocpd(warm_rows=)`, priors read from the data |[T] numpy weighted covariance, `test_the_prior_from_the_first_rows_is_numpys_weighted_covariance` |COVERED
+379| `bocpd(prune_below=)`, on by default (1e-6) |[T] `bayesian_changepoint_detection`'s unpruned posterior, at the default `prune_below` and `max_run`, on streams where the prune drops 287 to 595 run|COVERED
+380| `bocpd(max_run=)`, on by default (10,000) |not a truncation: the folded run forgets as an EW run, so no bound from dropped mass applies. Every run below the cap is held to the package as above,|PARTIAL
+381| `bocpd(robust_beta=)` |[L] the β-power weighted recursion written from the model's documentation (each row weighted `min(1, (π(x)/π(mode))^β)` in the message and in what|COVERED
+382| `hmm` filter at fixed parameters: `learn=False`, `means=`, `covs=`, `transition=`, every |[T] hmmlearn `GaussianHMM`, `TestHmmIsHmmlearns`, `test_second_opinion_regimes.py::TestHmmIsHmmlearnsAtEveryShape` (diag, tied, full; k = 2, 3); [L] `|COVERED
+383| `hmm(learn=True)` (default), `precision_prior`, `transition_prior` |[T] composite, under a finite half-life (5 to 300 rows), uneven and zero weights, every covariance shape, two and three states: the stated rule rebuil|COVERED
+384| `hmm(prior_rows=)`, the covariance prior under `"full"` and `"diag"` |[T] sklearn `QuadraticDiscriminantAnalysis(reg_param = P0 / (W + P0))` on the rows each state learned, in the coordinates `x / sqrt(ψ)`, with scipy's|COVERED
+385| `hmm(init=, seed=)`, `warm_rows=` |read through the buffer (each row to its nearest seed), 2026-11-04, `test_second_opinion_seeding.py`: `"first"` and `"farthest"` [L] their definitions|COVERED
+386| `kmeans(init=, seed=)`, `warm_rows=` |the same seeding function as `hmm`'s, held there; what `kmeans` feeds it (the rows within its far cut, under its running metric) only by the transcrip|PARTIAL
+387| `hmm(exog_tvtp=, tvtp_coef=)` |[T] statsmodels 0.15.0 `MarkovRegression(trend="c", switching_variance=True, exog_tvtp=[1, z])` `.filter()` at fixed parameters, one feature, K = 2 an|COVERED
+388| `corrchange(kind="monitor")`: statistic and critical value |[L] `corrchange.rs::the_statistic_is_its_definition`; [T] scipy `kstwobign`, `TestTheMonitorsQuantileIsScipysKolmogorov`; [P] the published Kolmogorov|COVERED
+389| `corrchange(kind="sequential", boundary_gamma=, monitor_rows=, crit=)` |[P] their Table 1, `boundary.rs::the_critical_values_are_wied_and_galeanos_table_1` and `test_corrchange.py::test_the_sequential_critical_values_are_w|COVERED
+390| `corrchange(kind="window", norm="l1"/"linf", n_perm=, permute_every_rows=, seed=)` |[L] the norm of the difference (`test_the_window_statistic_is_its_norm_on_every_row`, `test_the_linf_norm_is_the_largest_pair`); [T] numpy empirical q|COVERED
+391| `corrchange(window_size=)` on a clock, `monitor` and `window` |[T] on an irregular clock of whole units, each span built from the definition with numpy: the monitor's CUSUM against statsmodels `S_hac_simple` (Bart|COVERED
+392| `corrchange(scalar=True)` |[L] `corrchange.rs::the_scalar_statistic_is_its_definition`, `the_scalar_sequential_detector_is_its_definition` |COVERED
+393| `corrchange(alpha=, alpha_adjust=)` |[T] scipy Kolmogorov at every level (`test_at_every_level_into_either_tail`); Bonferroni is `alpha / pairs` (`test_bonferroni_at_alpha_is_none_at_alph|COVERED
+394| `corrchange(bandwidth=)` |[T] statsmodels `S_hac_simple(nlags=γ − 1)` and numpy `corrcoef` for the whole monitor statistic at bandwidths 1, 3, 10 and the default, `test_corr|COVERED
+395| `corrchange(perm_block=)` |a limit (a block of the whole window gives the observed statistic). No oracle: arch's block bootstraps resample with replacement, and no library permu|PARTIAL
+396| `corrchange(change_action="reset")` |self-comparison with a fresh model (`test_reset_empties_the_windows_at_a_flag`) |PARTIAL
+397| `emit_drift(drift_action="reset")` |self-comparison with a fresh model (`test_drift_reset.py`); [T] the effect: every `ewridge` prediction after the reset is sklearn `LinearRegression` a|COVERED
+398| `seqtest(a=, b=)`; `po.eval.seqtest` |[L] `seqtest_ref`, the paper's recursion, and its closed form where the clip never binds (`test_seqtest.py`); the eval twin equals the bank (self) |COVERED
+399| `emit_drift`, `drift_delta`, `drift_threshold`, with nothing decaying |[T] river `PageHinkley`, flag for flag, `test_second_opinion_drift.py::test_the_drift_column_is_rivers_page_hinkley` (`rls`, `sgd`, `holt`; δ 0 and 0|COVERED
+400| `emit_drift` under a finite `half_life` or on a clock |[T] pandas `ewm(halflife=, times=, adjust=True).mean()` for ē and numpy for the clock-weighted excess and its low-water mark, flag for flag, split at|COVERED
+401| `conformal=`, `conformal_rate=` |[L] the replayed recursion, bit for bit, `test_conformal.py::TestOracle::test_lo_hi_and_coverage_are_the_replayed_recursion`; the telescoped bound |COVERED
+402| `bocpd(nb_r=, nb_p=, obs_var=, max_state_bytes=)` |[T] scipy `nbinom` pmf/sf hazard and exact normal-normal Gaussian predictive density, 50-seed oracle grid (`test_second_opinion_bocpd.py`, ledger `sec|COVERED
+403| `hmm(smooth_lag=, covariance_type="spherical", means_prior=, means_weight=, covariance_pr|[T] hmmlearn `GaussianHMM` (`predict_proba` smoothed posteriors and spherical covariance) and exact conjugate MAP reference, 50-seed oracle grid (`tes|COVERED
+404| `corrchange(alpha_adjust="holm", emit_n_flagged=True)` |[T] statsmodels `multipletests(method="holm")`, 50-seed oracle grid (`test_smaller_options_oracles.py`, ledger `smaller_options_oracles.corrchange_hol|COVERED
+405| `half_space_trees(n_trees=, height=, window_rows=, seed=, max_state_bytes=)` |[T] river `anomaly.HalfSpaceTrees` exact mass/score parity and ROC-AUC on planted anomalies, 50-seed oracle grid (`test_half_space_trees.py`, ledger `|COVERED
+406| `random_cut_forest(n_trees=, tree_size=, shingle_size=, seed=, max_state_bytes=)` |[L] exact CoDisp tree-deletion definition and anomaly detection separation (`test_random_cut_forest.py`; `rrcf` 0.4.4 uses a non-standard leaf-cut bia|COVERED
+407| `po.sim.regimes` (unstable) |its parameters recovered statistically (`test_sim.py::test_the_per_state_correlations_are_recovered`, `test_phi_is_recovered_from_the_lag_one_autocorr|PARTIAL
+413| `kmeans` core: assignment, decayed centers, `update_every_rows` |[L] `test_kmeans.py::TestDefinitions::test_each_checkpoint_is_the_decayed_mean_of_its_rows`; [T] sklearn `KMeans` without decay on 100,000 rows, `test|COVERED
+414| `kmeans(split_merge=, split_merge_every_rows=, dead_frac=)` |[L] `TestDefinitions::test_the_far_and_merge_criteria_are_the_formulas`, `test_the_dead_criterion_is_the_formula` |COVERED
+415| `kmeans/micro(standardize=True)` (default) |[T] numpy `cov(aweights=, bias=True)` over the rows before each row, at their decayed weights, as the metric fed to the definitions: `test_kmeans.py::|COVERED
+416| `kmeans/micro(scale_floor=)` |the transcription at every floor (`TestScaleFloor`); the standardized definition tests above check the floor does not bind on their streams, so they h|COVERED
+417| `micro` admission, summaries, outliers, `eps` |[L] `test_micro.py::TestDefinitions::test_each_summary_is_its_rows_and_each_row_goes_where_the_rule_says` (unit weights, no standardization) |COVERED
+418| `micro(beta_mu=, prune_every=, max_rows_between_prunes=)` |[L] DenStream's ξ(age) by hand on a small case, `TestEdgeCases::test_promotion_at_beta_mu_and_pruning_below_it` |COVERED
+419| `micro(max_clusters=)` |behavior and the transcription (`test_the_cap_evicts_the_lightest_summary`, `TestTheParameters::test_one_summary_at_most`); [L] the rule from the stat|COVERED
+420| `kmeans(centers=, emit_distances=, emit_inertia=)` |[T] sklearn `KMeans` / `cdist` assignments, per-center distances and inertia, 50-seed oracle grid (`test_smaller_options_oracles.py`, ledger `smaller_|COVERED
+421| `micro(macro_link=)` and the macro step |[T] scipy `connected_components` and `fcluster(linkage(…, "single"), t=L)` on the potential summaries' scaled centers, the partition at every checkp|COVERED
+427| `po.ewm_mean`, `po.ewm_sum`, looking back, no window |[T] polars `ewm_mean_by` and `ewm_sum_by`, `test_windows.py::test_polars_computes_the_same_mean_and_sum`; [L] the brute force, `test_each_operator_mat|COVERED
+428| `window_size=`, `closed="right"/"left"/"both"/"none"` |[T] polars `rolling_sum_by`, exactly, `test_which_rows_a_window_holds_is_polars_rolling`, `..._on_a_long_random_stream` |COVERED
+429| `reverse=True` (looking ahead) |[L] the brute force, plus the time-reversal identity (`test_a_forward_window_is_a_backward_one_over_the_reversed_stream`) |COVERED
+430| `po.ewm_rate` |[L] the brute force; [T] Polars' `ewm_sum_by` over scipy `quad` of `2^(−s/h)`, `test_windows.py::test_the_rate_is_polars_sum_over_scipys_integral_of|COVERED
+431| `po.ewm_var`, `po.ewm_std`, `bias=` |[T] polars `ewm_var` and `ewm_std` on a row clock, `test_var_and_std_on_a_row_clock_are_polars_ewm_var_and_ewm_std`; [L] the definition on an irregula|COVERED
+432| `po.ewm_quantile` |[T] numpy weighted quantile (`inverted_cdf`), `test_ewm_quantile.py::test_the_running_quantile_is_numpys_weighted_quantile`, windowed and ahead; [T] s|COVERED
+433| `min_samples=`, `partial=` |[L] `test_min_samples_nulls_exactly_the_windows_with_fewer_values`, `test_partial_keeps_nulls_or_drops_exactly_the_cut_windows` |COVERED
+434| `po.increment` |[L] VWAP from running sums (`test_increments_give_a_vwap_from_running_sums_and_a_rate`) |COVERED
+435| `with_windows` clock rules (`gap_cap`, `session`, `session_gap`, `restart_after_step_back|[L] the brute force streams carry gaps, repeated stamps, sessions and groups; the rest is behavior |COVERED
+436| `rp.ops.ewm_mean(adjust=True)`, `rp.ops.rolling_quantile`, `rp.ops.rolling_rank` |[T] Polars `ewm_mean(adjust=True)`, `rolling_quantile_by`, `rolling_rank_by` across all interpolation and rank methods, 50-seed oracle grid (`test_win|COVERED
+437| `rp.ops.fourier`, `rp.ops.stl`, `rp.ops.mstl` |[T] statsmodels `STL` and `MSTL` (second opinion within 2B) and 50-digit mpmath exact reference within 0.12B (`test_stl.py`, `test_fourier.py`) |COVERED
+438| `rp.ops.bspline`, `rp.ops.natural_spline`, `rp.ops.hinge`, `rp.ops.interactions` |[T] scipy `BSpline`, `CubicSpline` and sklearn `SplineTransformer` / `PolynomialFeatures`, 6 × 50-seed oracle grid (`test_basis.py`, ledger `basis.sp|COVERED
+439| `rp.ops.invert` |[T] scipy `optimize.brentq` over monotone and bracketed expressions (`test_invert.py`, `test_second_opinion_invert.py`) |COVERED
+440| `rp.ops.clock_step`, `rp.ops.clock_lag`, `rp.ops.clock_drift`, `rp.ops.run_length`, `rp.o|[T] statsmodels `WLS` (`clock_drift`, `clock_step`), tick (`tick_sign`), and Polars/numpy definitions (`test_clock_step.py`, `test_clock_health.py`, `|COVERED
+441| `rp.stream.bars` |[T] tick and exact running-total bar boundaries across groups, clocks and step-back policies (`test_stream_bars.py`) |COVERED
+442| formula targets (`po.target`, `FormulaTarget`) |by reduction only: bit for bit the column form fed back (`test_formula_targets.py::test_a_formula_target_is_the_column_form_fed_back`) |PARTIAL
+448| `emit_sigma`, `emit_zscore` |[L] `test_oracles_sigma.py::test_sigma_is_the_ew_rms_of_the_residuals_before_the_row`; [T] numpy in a window, `TestWindowedSpread` |COVERED
+449| `emit_se_coef` |[T] statsmodels LS covariance, `TestEwRidgeSeCoefIsStatsmodels`, `TestRlsSeCoefIsLeastSquares`; [T] padasip, `TestRlsErrorInflationIsPadasips`; [T] fi|COVERED
+450| `emit_error_inflation`, `max_error_inflation` |[T] padasip leverage (`rls`), filterpy prior predictive (`kalman`); [L] faer, `ewridge/tests.rs::the_row_error_inflation_is_the_leverage_of_its_defini|COVERED
+451| `support_coef`, `settled_frac`, `min_settled_frac` |[L] faer, `crates/online-core/src/robust/tests.rs::the_data_shares_are_the_shrinkage_diagonal`, `ewridge/tests.rs::the_support_under_ridge_decay_is_th|COVERED
+452| `emit_selected`, `emit_averaged`, `average_eta` |[L] `test_diagnostics.py::TestSelectionAndAveragingAcrossKinds::test_the_selection_is_the_argmin_and_the_average_its_formula` |COVERED
+453| `emit_metrics` |[T] sklearn `r2_score`, `accuracy_score`, `brier_score_loss`, scipy `pointbiserialr`, `TestStreamingMetrics`; [L] weighted definitions at a finite hal|COVERED
+454| `resid_quantiles` |[T] numpy's weighted `quantile(method="inverted_cdf")`, `TestResidQuantilesAcrossKinds::test_each_level_is_the_weighted_ew_quantile` |COVERED
+455| `emit_autocorr`, `resid_autocorr_lag` |[L] `TestAutocorrByDefinition`; [T] statsmodels `acf` run once, statistical (0.005), `test_run_once_it_is_near_statsmodels_acf` |COVERED
+456| `emit_calibration`, `calibration_half_life` |[T] statsmodels OLS and its F test run once, WLS at Kish size under a memory, `test_second_opinion_diagnostics.py::TestCalibrationIsMincerZarnowitz`; |COVERED
+457| `emit_breaks`, `breaks_half_life` |[T] statsmodels `RecursiveLS`, and two WLS fits, `TestBreaksAreBrownDurbinAndEvans`; [L] faer, `breaks.rs::the_wald_distance_is_the_two_fits_by_defini|COVERED
+458| `emit_robust_se`, `robust_se_half_life`, `robust_se_lags` |[T] statsmodels `S_hac_simple`, `TestRobustStandardErrorsAreTheSandwich` (including a memory of its own), `TestRlsRobustStandardErrorsAreTheSandwich`;|COVERED
+459| `emit_specification`, `specification_half_life`, `ljung_box_lags` |[T] statsmodels `acorr_ljungbox`, `het_breuschpagan`, `linear_reset`, `TestSpecificationTestsAreStatsmodels`; [L] Box-Pierce at Kish size under a memo|COVERED
+460| `horizon_rows` |[T] statsmodels Newey-West, `TestUnderAHorizonTheTestsAreNeweyWest`; `test_overlapping_labels_put_back_about_the_square_root_of_the_horizon` |COVERED
+461| `emit_tails`, `tails_half_life` |[T] scipy and Jarque-Bera, run once and windowed, `TestTailsAreScipyAndJarqueBera` |COVERED
+462| `emit_influence` |[T] statsmodels `OLSInfluence`, run once on prefixes, `TestInfluenceIsDffitsAtTheNewestRow` (`ewridge`, `rls`, `kalman`; ledger `second_opinion_grids.|COVERED
+463| `influence_half_life` finite |[T] statsmodels `WLS` per row for the residual and `(X'ΩX)⁻¹`, the leverage scaled by `W / n_kish`, and `DescrStatsW` for the scale, at influence |COVERED
+464| `emit_feature_health`, `feature_health_half_life` |[T] statsmodels `DescrStatsW`, `TestFeatureHealthIsTwoWeightedMoments` (including a memory of its own) |COVERED
+465| the residual diagnostics on `huber`, `quantile`, `lasso`, `pa`, `ftrl`, `holt` |[T] each recomputed from the kind's own emitted `pred` and `resid`, run once, `test_second_opinion_residuals.py` (2026-11-04): calibration (statsmodel|COVERED
+466| `po.eval.metrics`, `sums`, `merge_sums`, `from_sums`, `compare_specs` |[T] sklearn, `TestPoEvalIsSklearnsMetrics` |COVERED
+467| `po.eval.window_metrics` |[T] polars `group_by_dynamic` (`test_eval.py::test_window_start_is_group_by_dynamics`) |COVERED
+468| `emit_metrics=["mae", "pinball", "log_loss", "width", "winkler"]`, `metric_quantiles` |[T] sklearn `mean_pinball_loss`, `mean_absolute_error`, `log_loss` and river/numpy weighted scores, 50-seed oracle grid (`test_scores.py`, ledger `sco|COVERED
+469| `conformal=[...]`, `conformal_symmetric=False`, `emit_conformal_p=True` |[T] MAPIE-matched asymmetric width/coverage and `crepes`-matched conformal p-values over 50 seeds (`test_conformal_variants.py`, ledger `conformal_var|COVERED
+470| `emit_robust_se` (`robust_se_types=["hc0".."hc3"]`) |[T] statsmodels `OLS`/`WLS` `HC0`–`HC3` and `cov_cluster`, 50-seed oracle grid (`test_robust_se_types.py`, ledger `robust_se_types.robust_se_hc0_hc3|COVERED
+471| `emit_arch_lm`, `emit_white`, `emit_spiegelhalter`, `emit_cooks_distance`, `emit_dfbetas`|[T] arch `het_arch`, statsmodels `het_white` and `OLSInfluence` (`cooks_distance`, `dfbetas`), and mpmath/scipy Spiegelhalter z-test, 50-seed oracle g|COVERED
+472| `feature_ks_window_rows`, `feature_ks_recent_rows` |[T] scipy `ks_2samp` statistic and exact/asymptotic p-value, 50-seed oracle grid (`test_smaller_options_oracles.py`, ledger `smaller_options_oracles.f|COVERED
+473| clocked-embargo calibration HAC (`emit_calibration` under clock-duration `embargo`) |[T] statsmodels `WLS` with Newey-West / Bartlett HAC weights over the overlap window (`test_calibration_clock_embargo.py`) |COVERED
+474| `rp.eval.classification_metrics`, `rp.eval.reliability_bins` |[T] sklearn `roc_auc_score`, `average_precision_score`, `brier_score_loss` and exact binned calibration, 2 × 50-seed oracle grids (`test_classificati|COVERED
+475| `rp.eval.diebold_mariano` (HLN, t-distribution, loss, Kish `df_NW`), `rp.eval.giacomini_w|[T] statsmodels HAC/chi-square tests, scipy/mpmath special functions (`t`, `chi2`, `betainc`), and exact Giacomini-White/empirical-Bernstein reference|COVERED
+476| `po.eval.diebold_mariano`, `clark_west` (and `half_life=`) |[L] `TestNestedComparisonsAreTheirPapers`; [T] run once, statsmodels `OLS(d, 1).fit(cov_type="HAC", use_correction=False).tvalues`, `test_the_run_once|COVERED
+482| `half_life`, a row-count clock |[L] `tests/reference.py` throughout; [T] pandas `ewm` |COVERED
+483| `lam` |[L] `ewridge_ref` and `rls_ref` take `lam` |COVERED
+484| `clock=` numeric, `Datetime`, `Date`, `Duration` |[T] pandas `ewm(times=)`, `test_temporal_clock.py::test_the_mean_is_pandas_with_times_on_a_datetime_clock`, `TestTheEwMomentsArePandas::test_on_an_irr|COVERED
+485| `weight=` |[T] statsmodels `WLS` and `DescrStatsW`, sklearn `sample_weight`, numpy `aweights`, across the second opinions |COVERED
+486| `gap_cap` |[L] `compute_dclock` inside the references (`test_ewridge.py`, `test_rls.py`) |COVERED
+487| `session`, `session_gap` |[L] `ewridge_paths_ref`, `test_oracles_ewridge_paths.py::TestSessions`; `compute_dclock` |COVERED
+488| `restart_after_step_back` |rule and behavior only (`test_clock_order.py`); `compute_dclock` implements it, and [T] the effect: every `ewridge` prediction after a step back is sk|COVERED
+489| `embargo`; `po.stream.embargo` |[T] river progressive validation with `delay`, `TestLabelDelayFoldsWhatWasScored`; sklearn `r2_score` over the matured rows; statsmodels calibration u|COVERED
+490| `min_weight` (`n_eff`, `weight_sum`) |[L] the reference's warm-up; `crates/online-core/tests/model_contract.rs` holds every model to one recursion |COVERED
+491| `group`, `group_close`, `closed_groups` |each group is its own run (self); a closed row is the live Gram at the same point (self); `test_closed_groups.py::test_eig_is_the_eigendecomposition_o|PARTIAL
+492| `on_step_back="error"/"skip"` |behavior and skip-equivalence to stream without stepped-back rows (`test_step_back_policy.py`) |N/A
+493| `emit_target_weight` (`weight_<target>`) |exact match to `weight_sum` on complete targets and target-only stream under nulls (`test_target_weight.py`) |COVERED
+494| `coef_every`, `max_rows_between_coefs`, `emit_clocks`, `withheld_reason` precedence |— |N/A
+500| `audit` column statistics |[T] scipy `skew` and `kurtosis`, statsmodels `adfuller`, numpy `corrcoef`, `median`, MAD, `TestAuditIsScipyAndStatsmodels` |COVERED
+501| `audit(pairs=True)` |[T] numpy, `test_second_opinion_audit.py` |COVERED
+502| `audit` clock table |[T] numpy, `test_audit.py::test_the_smallest_change_is_numpys` |COVERED
+503| `audit(distinct_precision=, distinct_window_rows=, distinct_window_size=, closed=, max_st|[T] `datasketch` `HyperLogLogPlusPlus` parity (p=8 and p=12) and exact sliding-window distinct truth, 50-seed oracle grid (`test_audit_hll.py`, ledger|COVERED
+504| `audit(distinct_cap=)` |exact to the cap, bounded past it |N/A
+505| `po.gram.solve` |[T] sklearn `Ridge`, `test_second_opinion_gram.py::TestSolveIsSklearnsRidge` (ledger `second_opinion_gram.ridge`) |COVERED
+506| `po.gram.lasso_path` (`penalty_weights=`), `lars_path`, `lars_paths` |[T] sklearn `enet_path` on rescaled columns and `lars_path_gram`, `TestLarsPathIsSklearns`, `TestLassoPathsWeightsAreEnetPathOnRescaledColumns` |COVERED
+507| `po.gram.coef_stats`, `solve_subsets` |[T] statsmodels OLS, `TestCoefStatsIsStatsmodelsOls`, `TestSolveSubsetsIsStatsmodelsOnThePooledRows` |COVERED
+508| `po.gram.vif`, `correlation` |[T] statsmodels `variance_inflation_factor` (`TestVarianceInflation`); numpy (`test_correlation_matches_numpy`) |COVERED
+509| `po.gram.merge`, `within=` |[L] faer, `crates/online-core/src/gramfit/merge_tests.rs`, `within_tests.rs` |COVERED
+510| Huber on a Gram (algorithm H) |[T] statsmodels `RLM`, `TestAlgorithmHOnAGramAgainstStatsmodels` (ledger `second_opinion_grids.ewridge_gram_huber`) |COVERED
+511| `po.gram.condition` |[T] numpy `linalg.svd` and `linalg.cond` of the weighted design scaled to unit column length, within `8 κ² u` (the moments square the design), `test|COVERED
+512| the solve's condition estimate (`ewridge`'s `ill_conditioned`) |[T] LAPACK `dpocon` (scipy), within `k κ₁ u` on seven matrices of exact entries, `solve/condition_tests.rs::the_estimate_is_lapacks_dpocon`, its ta|COVERED
+513| `po.gbdt.xgboost_matrix`, `lightgbm_dataset` (unstable) |[T] numpy weighted quantiles for the cuts (`test_gbdt.py::test_weighted_cuts_are_numpy_s_weighted_quantiles`); XGBoost and LightGBM grow their own tre|COVERED
+514| `ModelBank.describe` |[T] polars, `test_summary.py::test_describe_is_the_frame_s_statistics_per_column` |COVERED
+515| `tdigest(quantiles=, compression=)`, its expected shortfall |[T] the `tdigest` package (Dunning's 2013 digest, a finer one at the same compression), compared in rank, `\|COVERED
+516| `ddsketch(quantiles=, alpha=)`, its expected shortfall |[T] the `ddsketch` package (Datadog's `DDSketch`, logarithmic mapping): every key and count exactly, each representative within 2 ulps, the quantiles |COVERED
+517| `ddsketch` under a decay, `window_rows=`, `window_size=`, `closed=` |[T] numpy on exactly the window's rows, every read within `alpha`, `TestThroughTheBank::test_a_row_window_is_its_last_rows`, `test_a_clock_window_is_i|COVERED
+518| `hawkes(kernel_decays=, kernel_half_lives=)`, the fit and each row's intensity |[T] tick's `ModelHawkesSumExpKernLeastSq` (and `ModelHawkesExpKernLeastSq` at one decay), its exact minimiser read from its own gradient, on tick's ow|COVERED
+519| `hawkes(window_events=, window_size=, closed=)` |[T] tick refit on the window's events, `test_the_window_is_tick_refit_on_its_events`, `test_the_clock_window_is_tick_refit_on_the_events_of_its_span` |COVERED
+520| `hawkes` under a finite `half_life`, weights, marks |[L] the least-squares system from its definition, `G = ∫ w φ φᵀ dt` and `b_i = Σ w m φ(t−)` as `O(n²)` double sums with each integral in cl|COVERED
+521| `spectral(scaling="density"/"spectrum", detrend=, periods=, spacing=)` |[T] scipy `signal.periodogram` with the decay's amplitudes as the window, the weighted mean removed by the test, `test_spectral.py::test_the_power_is_|COVERED
+522| `spectral(method="lomb_scargle")` |[T] scipy `signal.lombscargle` with the decay as weights, `test_spectral.py::test_lomb_scargle_is_scipys_with_the_decay_as_weights`, and past the even|COVERED
+523| `spectral(window_size=, closed=)` |[T] scipy over the window's rows, `test_spectral.py::test_a_window_is_scipys_over_its_rows` |COVERED

@@ -1,0 +1,4 @@
+rheon.spec.bocpd
+================
+
+.. autofunction:: rheon.spec.bocpd

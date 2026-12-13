@@ -1,0 +1,4 @@
+rheon.polars.ops.ewm_sum
+========================
+
+.. autofunction:: rheon.polars.ops.ewm_sum

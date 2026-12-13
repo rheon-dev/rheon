@@ -1,0 +1,4 @@
+rheon.corr.loss
+===============
+
+.. autofunction:: rheon.corr.loss

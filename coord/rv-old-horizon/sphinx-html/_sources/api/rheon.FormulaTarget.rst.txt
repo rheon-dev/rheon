@@ -1,0 +1,4 @@
+rheon.FormulaTarget
+===================
+
+.. autoclass:: rheon.FormulaTarget

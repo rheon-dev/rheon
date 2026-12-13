@@ -1,0 +1,4 @@
+rheon.polars.ops.ewm_quantile
+=============================
+
+.. autofunction:: rheon.polars.ops.ewm_quantile

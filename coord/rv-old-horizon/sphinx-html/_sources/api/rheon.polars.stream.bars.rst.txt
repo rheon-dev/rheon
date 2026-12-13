@@ -1,0 +1,4 @@
+rheon.polars.stream.bars
+========================
+
+.. autofunction:: rheon.polars.stream.bars

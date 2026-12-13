@@ -1,0 +1,4 @@
+rheon.spec.dist_fit
+===================
+
+.. autofunction:: rheon.spec.dist_fit

@@ -1,0 +1,118 @@
+rerun: 9 groups: breaks_factor.factor_size conformal.coverage_rates conformal_variants.conformal_variants_oracles convergence.ewridge convergence_conditioning.nist_ewridge_rls_gram parent_prior.parent_prior_oracle robust_se_types.robust_se_members_oracle scores.scores_oracles second_opinion_grids.ewridge_robust_se
+rerun: $ uv run pytest -q -m oracle_grid -n 2 --dist worksteal tests/test_breaks_factor.py::test_the_factors_size_on_every_cell_of_fables_grid tests/test_conformal.py::test_over_fifty_streams_the_worst_error_falls_with_the_rate[gaussian] tests/test_conformal.py::test_over_fifty_streams_the_worst_error_falls_with_the_rate[shifting] tests/test_conformal_variants.py::test_fifty_seeds_conformal_variants_vs_crepes_and_mapie tests/test_convergence.py::test_consistency[ewridge] tests/test_convergence.py::test_front_loaded_adversity[ewridge-cauchy-500] tests/test_convergence.py::test_front_loaded_adversity[ewridge-cauchy-inf] tests/test_convergence.py::test_front_loaded_adversity[ewridge-outliers-500] tests/test_convergence.py::test_front_loaded_adversity[ewridge-outliers-inf] tests/test_convergence.py::test_front_loaded_adversity[ewridge-shift-500] tests/test_convergence.py::test_front_loaded_adversity[ewridge-shift-inf] tests/test_convergence.py::test_front_loaded_adversity[ewridge-t2-500] tests/test_convergence.py::test_front_loaded_adversity[ewridge-t2-inf] tests/test_convergence.py::test_front_loaded_adversity[ewridge-wild-500] tests/test_convergence.py::test_front_loaded_adversity[ewridge-wild-inf] tests/test_convergence.py::test_reconvergence_after_a_break[ewridge-level] tests/test_convergence.py::test_reconvergence_after_a_break[ewridge-regime] tests/test_convergence.py::test_reconvergence_after_a_break[ewridge-slope] tests/test_convergence.py::test_reconvergence_after_a_break[ewridge-variance] tests/test_convergence.py::test_start_at_a_large_level[ewridge] tests/test_convergence.py::test_start_from_an_extreme_prior[ewridge] tests/test_convergence.py::test_start_from_another_regime[ewridge-200] tests/test_convergence.py::test_start_from_another_regime[ewridge-inf] tests/test_convergence_conditioning.py::TestGramSolveScales::test_the_gram_solve_unstandardized_reaches_the_bound[Longley] tests/test_convergence_conditioning.py::TestGramSolveScales::test_the_gram_solve_unstandardized_reaches_the_bound[NoInt1] tests/test_convergence_conditioning.py::TestGramSolveScales::test_the_gram_solve_unstandardized_reaches_the_bound[NoInt2] tests/test_convergence_conditioning.py::TestGramSolveScales::test_the_gram_solve_unstandardized_reaches_the_bound[Norris] tests/test_convergence_conditioning.py::TestGramSolveScales::test_the_gram_solve_unstandardized_reaches_the_bound[Pontius] tests/test_convergence_conditioning.py::TestGramSolveScales::test_the_gram_solve_unstandardized_reaches_the_bound[Wampler1] tests/test_convergence_conditioning.py::TestGramSolveScales::test_the_gram_solve_unstandardized_reaches_the_bound[Wampler2] tests/test_convergence_conditioning.py::TestGramSolveScales::test_the_gram_solve_unstandardized_reaches_the_bound[Wampler3] tests/test_convergence_conditioning.py::TestGramSolveScales::test_the_gram_solve_unstandardized_reaches_the_bound[Wampler4] tests/test_convergence_conditioning.py::TestGramSolveScales::test_the_gram_solve_unstandardized_reaches_the_bound[Wampler5] tests/test_convergence_conditioning.py::TestNistLinearRegression::test_filip_is_solved_by_rotations_where_the_normal_equations_carry_nothing tests/test_convergence_conditioning.py::TestNistLinearRegression::test_the_gram_solve_reaches_the_bound_standardized[Longley] tests/test_convergence_conditioning.py::TestNistLinearRegression::test_the_gram_solve_reaches_the_bound_standardized[NoInt1] tests/test_convergence_conditioning.py::TestNistLinearRegression::test_the_gram_solve_reaches_the_bound_standardized[NoInt2] tests/test_convergence_conditioning.py::TestNistLinearRegression::test_the_gram_solve_reaches_the_bound_standardized[Norris] tests/test_convergence_conditioning.py::TestNistLinearRegression::test_the_gram_solve_reaches_the_bound_standardized[Pontius] tests/test_convergence_conditioning.py::TestNistLinearRegression::test_the_gram_solve_reaches_the_bound_standardized[Wampler1] tests/test_convergence_conditioning.py::TestNistLinearRegression::test_the_gram_solve_reaches_the_bound_standardized[Wampler2] tests/test_convergence_conditioning.py::TestNistLinearRegression::test_the_gram_solve_reaches_the_bound_standardized[Wampler3] tests/test_convergence_conditioning.py::TestNistLinearRegression::test_the_gram_solve_reaches_the_bound_standardized[Wampler4] tests/test_convergence_conditioning.py::TestNistLinearRegression::test_the_gram_solve_reaches_the_bound_standardized[Wampler5] tests/test_convergence_conditioning.py::TestNistLinearRegression::test_the_normal_equations_reach_their_bound[Longley] tests/test_convergence_conditioning.py::TestNistLinearRegression::test_the_normal_equations_reach_their_bound[NoInt1] tests/test_convergence_conditioning.py::TestNistLinearRegression::test_the_normal_equations_reach_their_bound[NoInt2] tests/test_convergence_conditioning.py::TestNistLinearRegression::test_the_normal_equations_reach_their_bound[Norris] tests/test_convergence_conditioning.py::TestNistLinearRegression::test_the_normal_equations_reach_their_bound[Pontius] tests/test_convergence_conditioning.py::TestNistLinearRegression::test_the_normal_equations_reach_their_bound[Wampler1] tests/test_convergence_conditioning.py::TestNistLinearRegression::test_the_normal_equations_reach_their_bound[Wampler2] tests/test_convergence_conditioning.py::TestNistLinearRegression::test_the_normal_equations_reach_their_bound[Wampler3] tests/test_convergence_conditioning.py::TestNistLinearRegression::test_the_normal_equations_reach_their_bound[Wampler4] tests/test_convergence_conditioning.py::TestNistLinearRegression::test_the_normal_equations_reach_their_bound[Wampler5] tests/test_convergence_conditioning.py::TestNistLinearRegression::test_the_rotations_reach_their_bound[Longley] tests/test_convergence_conditioning.py::TestNistLinearRegression::test_the_rotations_reach_their_bound[NoInt1] tests/test_convergence_conditioning.py::TestNistLinearRegression::test_the_rotations_reach_their_bound[NoInt2] tests/test_convergence_conditioning.py::TestNistLinearRegression::test_the_rotations_reach_their_bound[Norris] tests/test_convergence_conditioning.py::TestNistLinearRegression::test_the_rotations_reach_their_bound[Pontius] tests/test_convergence_conditioning.py::TestNistLinearRegression::test_the_rotations_reach_their_bound[Wampler1] tests/test_convergence_conditioning.py::TestNistLinearRegression::test_the_rotations_reach_their_bound[Wampler2] tests/test_convergence_conditioning.py::TestNistLinearRegression::test_the_rotations_reach_their_bound[Wampler3] tests/test_convergence_conditioning.py::TestNistLinearRegression::test_the_rotations_reach_their_bound[Wampler4] tests/test_convergence_conditioning.py::TestNistLinearRegression::test_the_rotations_reach_their_bound[Wampler5] tests/test_parent_prior.py::test_parent_prior_50_seed_scipy_oracle tests/test_robust_se_types.py::test_robust_se_members_match_statsmodels_over_50_seeds tests/test_scores.py::test_fifty_seeds_scores_match_sklearn_river_and_mapie tests/test_second_opinion_grids.py::test_the_sandwich_run_once_is_statsmodels_over_fifty_seeds
+bringing up nodes...
+bringing up nodes...
+
+....................................................................     [100%]
+=============================== warnings summary ===============================
+.venv/lib/python3.14/site-packages/rrcf/__init__.py:3
+.venv/lib/python3.14/site-packages/rrcf/__init__.py:3
+  /Users/hgilde/dev/polars-online/.claude/slots/5/.venv/lib/python3.14/site-packages/rrcf/__init__.py:3: UserWarning: pkg_resources is deprecated as an API. See https://setuptools.pypa.io/en/latest/pkg_resources.html. The pkg_resources package is slated for removal as early as 2025-11-30. Refrain from using this package or pin to Setuptools<81.
+    import pkg_resources
+
+.venv/lib/python3.14/site-packages/pkg_resources/__init__.py:3148
+.venv/lib/python3.14/site-packages/pkg_resources/__init__.py:3148
+  /Users/hgilde/dev/polars-online/.claude/slots/5/.venv/lib/python3.14/site-packages/pkg_resources/__init__.py:3148: DeprecationWarning: Deprecated call to `pkg_resources.declare_namespace('sphinxcontrib')`.
+  Implementing implicit namespace packages (as specified in PEP 420) is preferred to `pkg_resources.declare_namespace`. See https://setuptools.pypa.io/en/latest/references/keywords.html#keyword-namespace-packages
+    declare_namespace(pkg)
+
+tests/test_parent_prior.py::test_parent_prior_50_seed_scipy_oracle
+  /Users/hgilde/dev/polars-online/.claude/slots/5/tests/test_parent_prior.py:269: ReadinessWarning: spec "parent": the coefficient of "x2" is 0.386 data and 0.614 ridge, so its support_coef is below 0.5 and the rows do not determine it. Where the column duplicates another or is constant, predictions are unaffected but the coefficient's split among such columns is arbitrary, and where the ridge is as large as 1, a standardized feature's variance, the ridge shrinks the coefficient toward 0. Remove the duplicated or constant column, or lower ridge below 1, a standardized feature's variance.
+    res = bank.fit_predict(df)
+
+tests/test_parent_prior.py::test_parent_prior_50_seed_scipy_oracle
+  /Users/hgilde/dev/polars-online/.claude/slots/5/tests/test_parent_prior.py:269: ReadinessWarning: spec "parent": the coefficient of "x0" is 0.304 data and 0.696 ridge, so its support_coef is below 0.5 and the rows do not determine it. Where the column duplicates another or is constant, predictions are unaffected but the coefficient's split among such columns is arbitrary, and where the ridge is as large as 1, a standardized feature's variance, the ridge shrinks the coefficient toward 0. Remove the duplicated or constant column, or lower ridge below 1, a standardized feature's variance.
+    res = bank.fit_predict(df)
+
+tests/test_parent_prior.py::test_parent_prior_50_seed_scipy_oracle
+  /Users/hgilde/dev/polars-online/.claude/slots/5/tests/test_parent_prior.py:269: ReadinessWarning: spec "parent": the coefficient of "x0" is 0.499 data and 0.501 ridge, so its support_coef is below 0.5 and the rows do not determine it. Where the column duplicates another or is constant, predictions are unaffected but the coefficient's split among such columns is arbitrary, and where the ridge is as large as 1, a standardized feature's variance, the ridge shrinks the coefficient toward 0. Remove the duplicated or constant column, or lower ridge below 1, a standardized feature's variance.
+    res = bank.fit_predict(df)
+
+tests/test_parent_prior.py::test_parent_prior_50_seed_scipy_oracle
+  /Users/hgilde/dev/polars-online/.claude/slots/5/tests/test_parent_prior.py:269: ReadinessWarning: spec "parent": the coefficient of "x4" is 0.301 data and 0.699 ridge, so its support_coef is below 0.5 and the rows do not determine it. Where the column duplicates another or is constant, predictions are unaffected but the coefficient's split among such columns is arbitrary, and where the ridge is as large as 1, a standardized feature's variance, the ridge shrinks the coefficient toward 0. Remove the duplicated or constant column, or lower ridge below 1, a standardized feature's variance.
+    res = bank.fit_predict(df)
+
+tests/test_parent_prior.py::test_parent_prior_50_seed_scipy_oracle
+  /Users/hgilde/dev/polars-online/.claude/slots/5/tests/test_parent_prior.py:456: ReadinessWarning: spec "parent": the coefficient of "x2" is 0.376 data and 0.624 ridge, so its support_coef is below 0.5 and the rows do not determine it. Where the column duplicates another or is constant, predictions are unaffected but the coefficient's split among such columns is arbitrary, and where the ridge is as large as 1, a standardized feature's variance, the ridge shrinks the coefficient toward 0. Remove the duplicated or constant column, or lower ridge below 1, a standardized feature's variance.
+    bank.fit(df)
+
+tests/test_parent_prior.py::test_parent_prior_50_seed_scipy_oracle
+  /Users/hgilde/dev/polars-online/.claude/slots/5/tests/test_parent_prior.py:456: ReadinessWarning: spec "parent": the coefficient of "x0" is 0.292 data and 0.708 ridge, so its support_coef is below 0.5 and the rows do not determine it. Where the column duplicates another or is constant, predictions are unaffected but the coefficient's split among such columns is arbitrary, and where the ridge is as large as 1, a standardized feature's variance, the ridge shrinks the coefficient toward 0. Remove the duplicated or constant column, or lower ridge below 1, a standardized feature's variance.
+    bank.fit(df)
+
+tests/test_parent_prior.py::test_parent_prior_50_seed_scipy_oracle
+  /Users/hgilde/dev/polars-online/.claude/slots/5/tests/test_parent_prior.py:456: ReadinessWarning: spec "parent": the coefficient of "x0" is 0.466 data and 0.534 ridge, so its support_coef is below 0.5 and the rows do not determine it. Where the column duplicates another or is constant, predictions are unaffected but the coefficient's split among such columns is arbitrary, and where the ridge is as large as 1, a standardized feature's variance, the ridge shrinks the coefficient toward 0. Remove the duplicated or constant column, or lower ridge below 1, a standardized feature's variance.
+    bank.fit(df)
+
+tests/test_parent_prior.py::test_parent_prior_50_seed_scipy_oracle
+  /Users/hgilde/dev/polars-online/.claude/slots/5/tests/test_parent_prior.py:456: ReadinessWarning: spec "parent": the coefficient of "x4" is 0.304 data and 0.696 ridge, so its support_coef is below 0.5 and the rows do not determine it. Where the column duplicates another or is constant, predictions are unaffected but the coefficient's split among such columns is arbitrary, and where the ridge is as large as 1, a standardized feature's variance, the ridge shrinks the coefficient toward 0. Remove the duplicated or constant column, or lower ridge below 1, a standardized feature's variance.
+    bank.fit(df)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+68 passed, 12 warnings in 191.33s (0:03:11)
+### Oracle ledger
+
+6 elsewhere, 48 new, 234 ok
+
+**Under the ledger on another platform (not applied):**
+
+- conformal_variants.conformal_variants_oracles.asym_cov_err_at_0p9.worst: 0.0125 on darwin-arm64, under the ledger's 0.015 by more than 2%; the ledger holds linux-x86_64's numbers, so CI's run there tightens it if the gain is real
+- conformal_variants.conformal_variants_oracles.asym_cov_err_at_0p9.p95: 0.01125 on darwin-arm64, under the ledger's 0.0125 by more than 2%; the ledger holds linux-x86_64's numbers, so CI's run there tightens it if the gain is real
+- conformal_variants.conformal_variants_oracles.asym_width_ratio_vs_mapie.p95: 1.14427 on darwin-arm64, under the ledger's 1.1478 by more than 2%; the ledger holds linux-x86_64's numbers, so CI's run there tightens it if the gain is real
+- robust_se_types.robust_se_members_oracle.hc0_rel_gap.worst: 0.0253344 on darwin-arm64, under the ledger's 0.0261963 by more than 2%; the ledger holds linux-x86_64's numbers, so CI's run there tightens it if the gain is real
+- robust_se_types.robust_se_members_oracle.hc0_rel_gap.p95: 0.0180225 on darwin-arm64, under the ledger's 0.021169 by more than 2%; the ledger holds linux-x86_64's numbers, so CI's run there tightens it if the gain is real
+- robust_se_types.robust_se_members_oracle.hc2_rel_gap.worst: 0.0128476 on darwin-arm64, under the ledger's 0.0131545 by more than 2%; the ledger holds linux-x86_64's numbers, so CI's run there tightens it if the gain is real
+
+**New cases:**
+
+- breaks_factor.factor_size.clock_200_10_0_cusum: not in the ledger yet; measured worst 0.0561722, p95 0.0561722 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.clock_200_10_0_cusum_sq: not in the ledger yet; measured worst 0.0571583, p95 0.0571583 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.clock_200_10_0_wald: not in the ledger yet; measured worst 0.0435806, p95 0.0435806 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.clock_200_10_10_cusum: not in the ledger yet; measured worst 0.0725639, p95 0.0725639 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.clock_200_10_10_cusum_sq: not in the ledger yet; measured worst 0.0666361, p95 0.0666361 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.clock_200_10_10_wald: not in the ledger yet; measured worst 0.0222194, p95 0.0222194 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.clock_200_2_2_cusum: not in the ledger yet; measured worst 0.0644222, p95 0.0644222 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.clock_200_2_2_cusum_sq: not in the ledger yet; measured worst 0.0571472, p95 0.0571472 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.clock_200_2_2_wald: not in the ledger yet; measured worst 0.0234861, p95 0.0234861 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.clock_20_10_0_cusum: not in the ledger yet; measured worst 0.0417417, p95 0.0417417 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.clock_20_10_0_cusum_sq: not in the ledger yet; measured worst 0.0547861, p95 0.0547861 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.clock_20_10_0_wald: not in the ledger yet; measured worst 0.0342083, p95 0.0342083 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.clock_20_2_0_cusum: not in the ledger yet; measured worst 0.0507306, p95 0.0507306 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.clock_20_2_0_cusum_sq: not in the ledger yet; measured worst 0.0507639, p95 0.0507639 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.clock_20_2_0_wald: not in the ledger yet; measured worst 0.0456833, p95 0.0456833 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.clock_20_2_1_cusum: not in the ledger yet; measured worst 0.0551194, p95 0.0551194 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.clock_20_2_1_cusum_sq: not in the ledger yet; measured worst 0.0541083, p95 0.0541083 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.clock_20_2_1_wald: not in the ledger yet; measured worst 0.023525, p95 0.023525 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.rows_200_20_10_cusum: not in the ledger yet; measured worst 0.071765, p95 0.071765 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.rows_200_20_10_cusum_sq: not in the ledger yet; measured worst 0.0656183, p95 0.0656183 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.rows_200_20_10_wald: not in the ledger yet; measured worst 0.0213367, p95 0.0213367 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.rows_200_20_1_cusum: not in the ledger yet; measured worst 0.0551083, p95 0.0551083 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.rows_200_20_1_cusum_sq: not in the ledger yet; measured worst 0.04532, p95 0.04532 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.rows_200_20_1_wald: not in the ledger yet; measured worst 0.0456483, p95 0.0456483 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.rows_200_4_2_cusum: not in the ledger yet; measured worst 0.0616067, p95 0.0616067 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.rows_200_4_2_cusum_sq: not in the ledger yet; measured worst 0.0598367, p95 0.0598367 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.rows_200_4_2_wald: not in the ledger yet; measured worst 0.0280167, p95 0.0280167 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.rows_20_20_1_cusum: not in the ledger yet; measured worst 0.0443625, p95 0.0443625 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.rows_20_20_1_cusum_sq: not in the ledger yet; measured worst 0.0544688, p95 0.0544688 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.rows_20_20_1_wald: not in the ledger yet; measured worst 0.0403042, p95 0.0403042 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.rows_20_20_2_cusum: not in the ledger yet; measured worst 0.0442354, p95 0.0442354 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.rows_20_20_2_cusum_sq: not in the ledger yet; measured worst 0.0561021, p95 0.0561021 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.rows_20_20_2_wald: not in the ledger yet; measured worst 0.0194271, p95 0.0194271 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.rows_20_4_1_cusum: not in the ledger yet; measured worst 0.0479562, p95 0.0479562 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.rows_20_4_1_cusum_sq: not in the ledger yet; measured worst 0.0526187, p95 0.0526187 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.rows_20_4_1_wald: not in the ledger yet; measured worst 0.0471896, p95 0.0471896 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.rows_20_4_2_cusum: not in the ledger yet; measured worst 0.0602562, p95 0.0602562 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.rows_20_4_2_cusum_sq: not in the ledger yet; measured worst 0.0589708, p95 0.0589708 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.rows_20_4_2_wald: not in the ledger yet; measured worst 0.0267771, p95 0.0267771 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.rows_50_10_1_cusum: not in the ledger yet; measured worst 0.0491267, p95 0.0491267 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.rows_50_10_1_cusum_sq: not in the ledger yet; measured worst 0.0537117, p95 0.0537117 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.rows_50_10_1_wald: not in the ledger yet; measured worst 0.0479117, p95 0.0479117 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.rows_50_10_5_cusum: not in the ledger yet; measured worst 0.0645133, p95 0.0645133 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.rows_50_10_5_cusum_sq: not in the ledger yet; measured worst 0.0609567, p95 0.0609567 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.rows_50_10_5_wald: not in the ledger yet; measured worst 0.022, p95 0.022 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.rows_9_4_1_cusum: not in the ledger yet; measured worst 0.0470872, p95 0.0470872 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.rows_9_4_1_cusum_sq: not in the ledger yet; measured worst 0.052133, p95 0.052133 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.rows_9_4_1_wald: not in the ledger yet; measured worst 0.0446009, p95 0.0446009 (3 values): CI's run on linux-x86_64 writes it
+
+
+rerun: PASS: 9 hashes written to oracle_hashes.toml

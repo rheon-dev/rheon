@@ -1,0 +1,284 @@
+FFFFFF                                                                   [100%]
+=================================== FAILURES ===================================
+______________ test_a_section_reads_what_its_experiments_print[1] ______________
+
+section = '1'
+
+    @pytest.mark.parametrize("section", sorted(SECTIONS))
+    def test_a_section_reads_what_its_experiments_print(section):
+        body = _sections(DOC.read_text(encoding="utf-8").replace("−", "-"))[section]
+>       printed = "".join(_run(name) for name in SECTIONS[section])
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_regimes_doc.py:113: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_regimes_doc.py:113: in <genexpr>
+    printed = "".join(_run(name) for name in SECTIONS[section])
+                      ^^^^^^^^^^
+tests/test_regimes_doc.py:73: in _run
+    _experiments()[name]()
+    ^^^^^^^^^^^^^^
+tests/test_regimes_doc.py:66: in _experiments
+    spec.loader.exec_module(module)
+<frozen importlib._bootstrap_external>:759: in exec_module
+    ???
+<frozen importlib._bootstrap>:491: in _call_with_frames_removed
+    ???
+scripts/regime_experiments.py:40: in <module>
+    from rheon import corr
+python/rheon/__init__.py:25: in <module>
+    from rheon import corr, gram, spec
+python/rheon/gram.py:78: in <module>
+    from rheon import _rheon as _native
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <noext._Block object at 0x102dbe270>, name = 'rheon._rheon'
+path = ['/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon']
+target = None
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "rheon._rheon":
+>           raise ImportError("blocked: static-check classification")
+E           ImportError: blocked: static-check classification
+
+../../coord/test-impact/classify/noext.py:6: ImportError
+______________ test_a_section_reads_what_its_experiments_print[5] ______________
+
+section = '5'
+
+    @pytest.mark.parametrize("section", sorted(SECTIONS))
+    def test_a_section_reads_what_its_experiments_print(section):
+        body = _sections(DOC.read_text(encoding="utf-8").replace("−", "-"))[section]
+>       printed = "".join(_run(name) for name in SECTIONS[section])
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_regimes_doc.py:113: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_regimes_doc.py:113: in <genexpr>
+    printed = "".join(_run(name) for name in SECTIONS[section])
+                      ^^^^^^^^^^
+tests/test_regimes_doc.py:73: in _run
+    _experiments()[name]()
+    ^^^^^^^^^^^^^^
+tests/test_regimes_doc.py:66: in _experiments
+    spec.loader.exec_module(module)
+<frozen importlib._bootstrap_external>:759: in exec_module
+    ???
+<frozen importlib._bootstrap>:491: in _call_with_frames_removed
+    ???
+scripts/regime_experiments.py:40: in <module>
+    from rheon import corr
+python/rheon/__init__.py:25: in <module>
+    from rheon import corr, gram, spec
+python/rheon/gram.py:78: in <module>
+    from rheon import _rheon as _native
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <noext._Block object at 0x102dbe270>, name = 'rheon._rheon'
+path = ['/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon']
+target = None
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "rheon._rheon":
+>           raise ImportError("blocked: static-check classification")
+E           ImportError: blocked: static-check classification
+
+../../coord/test-impact/classify/noext.py:6: ImportError
+______________ test_a_section_reads_what_its_experiments_print[6] ______________
+
+section = '6'
+
+    @pytest.mark.parametrize("section", sorted(SECTIONS))
+    def test_a_section_reads_what_its_experiments_print(section):
+        body = _sections(DOC.read_text(encoding="utf-8").replace("−", "-"))[section]
+>       printed = "".join(_run(name) for name in SECTIONS[section])
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_regimes_doc.py:113: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_regimes_doc.py:113: in <genexpr>
+    printed = "".join(_run(name) for name in SECTIONS[section])
+                      ^^^^^^^^^^
+tests/test_regimes_doc.py:73: in _run
+    _experiments()[name]()
+    ^^^^^^^^^^^^^^
+tests/test_regimes_doc.py:66: in _experiments
+    spec.loader.exec_module(module)
+<frozen importlib._bootstrap_external>:759: in exec_module
+    ???
+<frozen importlib._bootstrap>:491: in _call_with_frames_removed
+    ???
+scripts/regime_experiments.py:40: in <module>
+    from rheon import corr
+python/rheon/__init__.py:25: in <module>
+    from rheon import corr, gram, spec
+python/rheon/gram.py:78: in <module>
+    from rheon import _rheon as _native
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <noext._Block object at 0x102dbe270>, name = 'rheon._rheon'
+path = ['/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon']
+target = None
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "rheon._rheon":
+>           raise ImportError("blocked: static-check classification")
+E           ImportError: blocked: static-check classification
+
+../../coord/test-impact/classify/noext.py:6: ImportError
+______________ test_a_section_reads_what_its_experiments_print[7] ______________
+
+section = '7'
+
+    @pytest.mark.parametrize("section", sorted(SECTIONS))
+    def test_a_section_reads_what_its_experiments_print(section):
+        body = _sections(DOC.read_text(encoding="utf-8").replace("−", "-"))[section]
+>       printed = "".join(_run(name) for name in SECTIONS[section])
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_regimes_doc.py:113: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_regimes_doc.py:113: in <genexpr>
+    printed = "".join(_run(name) for name in SECTIONS[section])
+                      ^^^^^^^^^^
+tests/test_regimes_doc.py:73: in _run
+    _experiments()[name]()
+    ^^^^^^^^^^^^^^
+tests/test_regimes_doc.py:66: in _experiments
+    spec.loader.exec_module(module)
+<frozen importlib._bootstrap_external>:759: in exec_module
+    ???
+<frozen importlib._bootstrap>:491: in _call_with_frames_removed
+    ???
+scripts/regime_experiments.py:40: in <module>
+    from rheon import corr
+python/rheon/__init__.py:25: in <module>
+    from rheon import corr, gram, spec
+python/rheon/gram.py:78: in <module>
+    from rheon import _rheon as _native
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <noext._Block object at 0x102dbe270>, name = 'rheon._rheon'
+path = ['/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon']
+target = None
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "rheon._rheon":
+>           raise ImportError("blocked: static-check classification")
+E           ImportError: blocked: static-check classification
+
+../../coord/test-impact/classify/noext.py:6: ImportError
+______________ test_a_section_reads_what_its_experiments_print[8] ______________
+
+section = '8'
+
+    @pytest.mark.parametrize("section", sorted(SECTIONS))
+    def test_a_section_reads_what_its_experiments_print(section):
+        body = _sections(DOC.read_text(encoding="utf-8").replace("−", "-"))[section]
+>       printed = "".join(_run(name) for name in SECTIONS[section])
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_regimes_doc.py:113: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_regimes_doc.py:113: in <genexpr>
+    printed = "".join(_run(name) for name in SECTIONS[section])
+                      ^^^^^^^^^^
+tests/test_regimes_doc.py:73: in _run
+    _experiments()[name]()
+    ^^^^^^^^^^^^^^
+tests/test_regimes_doc.py:66: in _experiments
+    spec.loader.exec_module(module)
+<frozen importlib._bootstrap_external>:759: in exec_module
+    ???
+<frozen importlib._bootstrap>:491: in _call_with_frames_removed
+    ???
+scripts/regime_experiments.py:40: in <module>
+    from rheon import corr
+python/rheon/__init__.py:25: in <module>
+    from rheon import corr, gram, spec
+python/rheon/gram.py:78: in <module>
+    from rheon import _rheon as _native
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <noext._Block object at 0x102dbe270>, name = 'rheon._rheon'
+path = ['/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon']
+target = None
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "rheon._rheon":
+>           raise ImportError("blocked: static-check classification")
+E           ImportError: blocked: static-check classification
+
+../../coord/test-impact/classify/noext.py:6: ImportError
+______________ test_a_section_reads_what_its_experiments_print[9] ______________
+
+section = '9'
+
+    @pytest.mark.parametrize("section", sorted(SECTIONS))
+    def test_a_section_reads_what_its_experiments_print(section):
+        body = _sections(DOC.read_text(encoding="utf-8").replace("−", "-"))[section]
+>       printed = "".join(_run(name) for name in SECTIONS[section])
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_regimes_doc.py:113: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_regimes_doc.py:113: in <genexpr>
+    printed = "".join(_run(name) for name in SECTIONS[section])
+                      ^^^^^^^^^^
+tests/test_regimes_doc.py:73: in _run
+    _experiments()[name]()
+    ^^^^^^^^^^^^^^
+tests/test_regimes_doc.py:66: in _experiments
+    spec.loader.exec_module(module)
+<frozen importlib._bootstrap_external>:759: in exec_module
+    ???
+<frozen importlib._bootstrap>:491: in _call_with_frames_removed
+    ???
+scripts/regime_experiments.py:40: in <module>
+    from rheon import corr
+python/rheon/__init__.py:25: in <module>
+    from rheon import corr, gram, spec
+python/rheon/gram.py:78: in <module>
+    from rheon import _rheon as _native
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <noext._Block object at 0x102dbe270>, name = 'rheon._rheon'
+path = ['/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon']
+target = None
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "rheon._rheon":
+>           raise ImportError("blocked: static-check classification")
+E           ImportError: blocked: static-check classification
+
+../../coord/test-impact/classify/noext.py:6: ImportError
+=============================== warnings summary ===============================
+.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234
+.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234
+tests/test_regimes_doc.py::test_a_section_reads_what_its_experiments_print[1]
+tests/test_regimes_doc.py::test_a_section_reads_what_its_experiments_print[5]
+tests/test_regimes_doc.py::test_a_section_reads_what_its_experiments_print[6]
+tests/test_regimes_doc.py::test_a_section_reads_what_its_experiments_print[7]
+tests/test_regimes_doc.py::test_a_section_reads_what_its_experiments_print[8]
+tests/test_regimes_doc.py::test_a_section_reads_what_its_experiments_print[9]
+.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234
+  /Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234: PytestConfigWarning: Failed to import filter module 'None': error::rheon.RheonDeprecationWarning
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_regimes_doc.py::test_a_section_reads_what_its_experiments_print[1]
+FAILED tests/test_regimes_doc.py::test_a_section_reads_what_its_experiments_print[5]
+FAILED tests/test_regimes_doc.py::test_a_section_reads_what_its_experiments_print[6]
+FAILED tests/test_regimes_doc.py::test_a_section_reads_what_its_experiments_print[7]
+FAILED tests/test_regimes_doc.py::test_a_section_reads_what_its_experiments_print[8]
+FAILED tests/test_regimes_doc.py::test_a_section_reads_what_its_experiments_print[9]
+=========================== warnings summary (final) ===========================
+.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234
+  /Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234: PytestConfigWarning: Failed to import filter module 'None': error::rheon.RheonDeprecationWarning
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+6 failed, 10 warnings in 0.28s
+/Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234: PytestConfigWarning: Failed to import filter module 'None': error::rheon.RheonDeprecationWarning
+  warnings.warn(

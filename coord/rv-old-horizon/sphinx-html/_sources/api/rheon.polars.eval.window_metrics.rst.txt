@@ -1,0 +1,4 @@
+rheon.polars.eval.window_metrics
+================================
+
+.. autofunction:: rheon.polars.eval.window_metrics

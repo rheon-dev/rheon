@@ -1,0 +1,6 @@
+M4-4 one gate (every start at the default's sandwich cuts), tried and not kept:
+scripts/release_probe.py's dcc (ra, rb, rc: 400 rows of an ADCC(0.25, 0.55, 0.10) through GARCH(0.35, 0.45) margins,
+margin_warm_rows=50, warm_rows=50, half_life=50) reported no correlation; nor at half_life 200, 1000, inf,
+with warm_rows 50 or the default: test_release_compare's "dcc predicts a correlation" path unreached.
+The default path, and the dcc_batch ledger, were unchanged to the bit under either rule.
+Kept: the two gates (as garch's M3-3), documented in the warm_rows paragraph, every cut of both tested at its edges.

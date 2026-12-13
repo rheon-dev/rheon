@@ -1,0 +1,4 @@
+rheon.ColumnNotFoundError
+=========================
+
+.. autoclass:: rheon.ColumnNotFoundError

@@ -1,0 +1,4 @@
+rheon.spec.amf_regressor
+========================
+
+.. autofunction:: rheon.spec.amf_regressor

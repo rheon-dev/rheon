@@ -1,0 +1,22 @@
+import sys; sys.path.insert(0, "/Users/hgilde/dev/polars-online/.claude/coord/584/P6-evidence")
+from rt import *
+from datetime import datetime, date
+rows = pl.DataFrame({"x": [0.0, 0.25, 0.5, 0.75, 1.0]})
+out = rows.select(rp.ops.bspline("x", [0.0, 0.5, 1.0], degree=1, include_bias=True)); print(out.columns, out.row(2))
+rows = pl.DataFrame({"x": [-0.5, 0.0, 0.5, 1.0, 1.5]})
+out = rows.select(rp.ops.natural_spline("x", [0.0, 0.5, 1.0])); print(out.columns, len(out.columns))
+rows = pl.DataFrame({"x": [-1.0, 0.0, 0.5, 2.0]})
+out = rows.select(rp.ops.hinge("x", [0.0, 1.0])); print(out.columns, out["x_hinge_0"].to_list(), out["x_hinge_1"].to_list())
+rows = pl.DataFrame({"a": [1.0, 2.0], "b": [3.0, 4.0], "c": [5.0, 6.0]})
+out = rows.select(rp.ops.interactions(["a", "b", "c"])); print(out.columns, out.row(1))
+rows = pl.DataFrame({"t": [datetime(2026, 1, 1, h) for h in (0, 6, 12, 18)]})
+print(rows.with_columns(rp.ops.fourier("t", period="1d", order=1))["t_sin1_1d"].round(3).to_list())
+days = pl.DataFrame({"t": [date(2026, 1, 1), date(2026, 1, 16), date(2026, 2, 1)]})
+print(days.select(rp.ops.calendar_fourier("t", freq="1mo", order=1))["t_cal_cos1_1mo"].round(3).to_list())
+trades = pl.DataFrame({"t": [1, 2, 3, 4, 5, 6], "price": [10.0, 10.5, 10.25, 10.0, 9.75, 10.0], "size": [4.0, 6.0, 3.0, 35.0, 2.0, 8.0]})
+for row in rp.stream.bars(trades, clock="t", kind="sum", quantity="size", threshold=10.0, close=pl.col("price").last(), volume=pl.col("size").sum()).rows(): print(row)
+quotes = pl.DataFrame({"t": [1.0, 2.0, 4.0], "bid": [9.9, 10.0, 10.1]}); tr = pl.DataFrame({"t": [2.0, 3.0], "price": [10.05, 10.2]})
+for row in rp.stream.merge({"quotes": quotes, "trades": tr}, clock="t").rows(): print(row)
+# the tick-sign route to imbalance bars, as the docs describe it: two calls
+signed = rp.stream.with_windows(trades, s=rp.ops.tick_sign("price"), clock="t", gap_cap=10.0)
+print(rp.stream.bars(signed, clock="t", kind="imbalance", quantity=pl.col("s") * pl.col("size"), threshold=5.0, n=pl.len()).rows())

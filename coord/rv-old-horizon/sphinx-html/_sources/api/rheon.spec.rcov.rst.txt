@@ -1,0 +1,4 @@
+rheon.spec.rcov
+===============
+
+.. autofunction:: rheon.spec.rcov

@@ -1,0 +1,292 @@
+Uninstalled 1 package in 0.62ms
+Installed 1 package in 2ms
+rerun: 1 groups: second_opinion_garch.arch_grids
+rerun: $ uv run pytest -q -m oracle_grid -n 4 --dist worksteal tests/test_second_opinion_garch.py::test_at_100k_rows_the_free_forms_are_the_batch_fit[egarch] tests/test_second_opinion_garch.py::test_at_100k_rows_the_free_forms_are_the_batch_fit[figarch] tests/test_second_opinion_garch.py::test_at_100k_rows_the_free_forms_are_the_batch_fit[garch] tests/test_second_opinion_garch.py::test_at_100k_rows_the_free_forms_are_the_batch_fit[garch_skewt] tests/test_second_opinion_garch.py::test_at_100k_rows_the_free_forms_are_the_batch_fit[garch_t] tests/test_second_opinion_garch.py::test_at_100k_rows_the_free_forms_are_the_batch_fit[gjr] tests/test_second_opinion_garch.py::test_at_100k_rows_the_free_forms_are_the_batch_fit[gjr_t] tests/test_second_opinion_garch.py::test_fifty_seeds_a_form_against_arch[egarch] tests/test_second_opinion_garch.py::test_fifty_seeds_a_form_against_arch[egarch_985] tests/test_second_opinion_garch.py::test_fifty_seeds_a_form_against_arch[figarch] tests/test_second_opinion_garch.py::test_fifty_seeds_a_form_against_arch[garch] tests/test_second_opinion_garch.py::test_fifty_seeds_a_form_against_arch[garch_skewt] tests/test_second_opinion_garch.py::test_fifty_seeds_a_form_against_arch[garch_t] tests/test_second_opinion_garch.py::test_fifty_seeds_a_form_against_arch[gjr] tests/test_second_opinion_garch.py::test_fifty_seeds_a_form_against_arch[gjr_t] tests/test_second_opinion_garch.py::test_fifty_seeds_of_the_targeted_form tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[hi-egarch-1000] tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[hi-egarch-2000] tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[hi-egarch-500] tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[hi-egarch_985-1000] tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[hi-egarch_985-2000] tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[hi-egarch_985-500] tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[hi-figarch-2000] tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[hi-garch-1000] tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[hi-garch-2000] tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[hi-garch-500] tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[hi-garch_skewt-1000] tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[hi-garch_skewt-2000] tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[hi-garch_skewt-500] tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[hi-garch_t-1000] tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[hi-garch_t-2000] tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[hi-garch_t-500] tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[hi-gjr-1000] tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[hi-gjr-2000] tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[hi-gjr-500] tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[hi-gjr_t-1000] tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[hi-gjr_t-2000] tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[hi-gjr_t-500] tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[lo-egarch-1000] tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[lo-egarch-2000] tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[lo-egarch-500] tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[lo-garch-1000] tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[lo-garch-2000] tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[lo-garch-500] tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[lo-garch_skewt-1000] tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[lo-garch_skewt-2000] tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[lo-garch_skewt-500] tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[lo-garch_t-1000] tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[lo-garch_t-2000] tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[lo-garch_t-500] tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[lo-gjr-1000] tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[lo-gjr-2000] tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[lo-gjr-500] tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[lo-gjr_t-1000] tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[lo-gjr_t-2000] tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[lo-gjr_t-500] tests/test_second_opinion_garch.py::test_the_wait_is_arch_likelihood_ratio_test_on_twenty_seeds
+bringing up nodes...
+bringing up nodes...
+
+F..........F....F..........F.......F......F..F......FF...                [100%]
+=================================== FAILURES ===================================
+________________ test_no_start_is_short_of_arch[lo-garch-2000] _________________
+[gw3] darwin -- Python 3.12.13 /Users/hgilde/dev/polars-online/.claude/slots/1/.venv/bin/python
+
+truth = 'lo', form = 'garch', start = 2000
+
+    @pytest.mark.oracle_grid(reason="50 seeds a truth and a start, a bank and two arch fits each")
+    @pytest.mark.parametrize(("truth", "form", "start"), START_CELLS)
+    def test_no_start_is_short_of_arch(truth, form, start):
+        """Fifty seeds a truth and a start: from 1,000 rows no start is short of
+        the best over the bank's set by more than `SHORT_IN_SET`, and one short
+        of `arch`'s own fit by more is one whose `arch` fit the set does not
+        hold (the persistence's margin, or EGARCH's box): the set's price, not
+        the fit's. At 500 rows at most two seeds stop at a lower local maximum
+        more than 0.01 nats short."""
+        gots = [start_of(truth, form, series_of(truth, form, 10_000, s), start) for s in SEEDS]
+        shorts = np.array([g["short_in_set"] for g in gots if g["short"] is not None])
+        assert len(shorts) == len(gots), "every realistic series starts within 10,000 rows"
+        # The seeds short of the best over the set by more than the start's
+        # bound, a count: SLSQP's side of the difference moves 1e-10 to 4e-9
+        # between runners where the bank's bits do not, so the difference itself
+        # is the oracle's noise far under the bound (review 584, M3-13).
+        over = int((shorts > SHORT_IN_SET).sum())
+        ledger.record("arch_grids", f"start_{truth}_{form}_{start}_over_bound", [over], exact=True)
+        outside = [g for g in gots if g["short"] > SHORT_IN_SET and g["arch_in_set"]]
+        if start >= 1000:
+            assert shorts.max() <= SHORT_IN_SET, (truth, form, start, shorts.max())
+            assert not outside, (truth, form, start, outside)
+        else:
+            assert (shorts > 0.01).sum() <= 2, (truth, form, np.sort(shorts)[-3:])
+        if start == 2000:
+            waits = sum(g["first"] == "not_identified" for g in gots)
+>           assert waits == 0, (truth, form, waits)
+E           AssertionError: ('lo', 'garch', 1)
+E           assert 1 == 0
+
+tests/test_second_opinion_garch.py:758: AssertionError
+__________ test_at_100k_rows_the_free_forms_are_the_batch_fit[egarch] __________
+[gw0] darwin -- Python 3.12.13 /Users/hgilde/dev/polars-online/.claude/slots/1/.venv/bin/python
+
+form = 'egarch'
+
+    @pytest.mark.oracle_grid(reason="50 seeds a form at 100,000 rows, two arch fits each")
+    @pytest.mark.parametrize("form", FREE)
+    def test_at_100k_rows_the_free_forms_are_the_batch_fit(form):
+        """At 100,000 rows: median D at most k/32, its 90th percentile at most
+        k/8, the median gap at most 0.25 SE. The ratio of the median gap to its
+        value at 10,000 rows (the first 10,000 of the same series) is printed."""
+        big, small = [], []
+        for s in SEEDS:
+            r = simulate(form, 100_000, s)
+            big.append(compare(form, r))
+            small.append(compare(form, r[:10_000]))
+        k = big[0]["k"]
+        d = np.array([c["D"] for c in big])
+        g = np.median(np.abs(np.array([c["gap"] for c in big])))
+        g10 = np.median(np.abs(np.array([c["gap"] for c in small])))
+        print(f"{form}: median |gap| {g10:.3f} at 10k, {g:.3f} at 100k, ratio {g / g10:.2f}")
+        ledger.record("arch_grids", f"{form}_d_100k", d)
+        ledger.record("arch_grids", f"{form}_gap_se_100k", [np.median(np.abs(c["gap"])) for c in big])
+        assert np.median(d) <= k / 32.0, (form, np.median(d))
+>       assert np.percentile(d, 90) <= k / 8.0, (form, np.percentile(d, 90))
+E       AssertionError: ('egarch', np.float64(2.434331872436451))
+E       assert np.float64(2.434331872436451) <= (4 / 8.0)
+E        +  where np.float64(2.434331872436451) = <function percentile at 0x110a03230>(array([6.14192957e-02, 6.23169061e-03, 6.67723315e-01, 8.88630364e-03,\n       2.92481966e-02, 1.20351588e+01, 1.572987...161e-02,\n       1.22152682e-02, 1.79006326e-02, 5.31128098e-02, 6.71366975e-03,\n       1.49791220e-02, 5.20787218e-02]), 90)
+E        +    where <function percentile at 0x110a03230> = np.percentile
+
+tests/test_second_opinion_garch.py:340: AssertionError
+----------------------------- Captured stdout call -----------------------------
+egarch: median |gap| 0.213 at 10k, 0.096 at 100k, ratio 0.45
+____________________ test_fifty_seeds_of_the_targeted_form _____________________
+[gw1] darwin -- Python 3.12.13 /Users/hgilde/dev/polars-online/.claude/slots/1/.venv/bin/python
+
+    @pytest.mark.oracle_grid(reason="50 seeds at 10,000 rows, an arch fit and 80 prefix refits each")
+    def test_fifty_seeds_of_the_targeted_form():
+        cs = [vt_compare(s) for s in SEEDS]
+        within = sum(bool(np.all(np.abs(c["gap"]) <= 2.0)) for c in cs)
+        gaps = np.abs(np.array([c["gap"] for c in cs]))
+        d = np.array([c["D"] for c in cs])
+        over = np.array([c["excess_over_refit"] for c in cs])
+        ledger.record("arch_grids", "targeted_gap_se", gaps.max(axis=1))
+        ledger.record("arch_grids", "targeted_d", d)
+        ledger.record("arch_grids", "targeted_excess_over_refit", over)
+        assert within >= FLOOR, within
+        assert np.median(gaps) <= 0.5, np.median(gaps)
+        assert np.percentile(d, 90) <= 3.0, np.percentile(d, 90)
+        assert np.median(over) <= 1.0, np.median(over)
+>       assert over.max() <= 6.0, over.max()
+E       AssertionError: np.float64(7.118893509229883)
+E       assert np.float64(7.118893509229883) <= 6.0
+E        +  where np.float64(7.118893509229883) = <built-in method max of numpy.ndarray object at 0x110a97570>()
+E        +    where <built-in method max of numpy.ndarray object at 0x110a97570> = array([ 0.26430556, -0.86138345, -0.29872529,  1.93446266, -1.4869806 ,\n        0.61619896,  1.43240783,  0.18017177, ...376775,  1.06796293, -0.62465106, -1.0240872 ,\n       -0.37096261,  0.79178981,  3.46509732,  1.26400686, -1.48335229]).max
+
+tests/test_second_opinion_garch.py:500: AssertionError
+_________________ test_no_start_is_short_of_arch[lo-gjr-2000] __________________
+[gw3] darwin -- Python 3.12.13 /Users/hgilde/dev/polars-online/.claude/slots/1/.venv/bin/python
+
+truth = 'lo', form = 'gjr', start = 2000
+
+    @pytest.mark.oracle_grid(reason="50 seeds a truth and a start, a bank and two arch fits each")
+    @pytest.mark.parametrize(("truth", "form", "start"), START_CELLS)
+    def test_no_start_is_short_of_arch(truth, form, start):
+        """Fifty seeds a truth and a start: from 1,000 rows no start is short of
+        the best over the bank's set by more than `SHORT_IN_SET`, and one short
+        of `arch`'s own fit by more is one whose `arch` fit the set does not
+        hold (the persistence's margin, or EGARCH's box): the set's price, not
+        the fit's. At 500 rows at most two seeds stop at a lower local maximum
+        more than 0.01 nats short."""
+        gots = [start_of(truth, form, series_of(truth, form, 10_000, s), start) for s in SEEDS]
+        shorts = np.array([g["short_in_set"] for g in gots if g["short"] is not None])
+        assert len(shorts) == len(gots), "every realistic series starts within 10,000 rows"
+        # The seeds short of the best over the set by more than the start's
+        # bound, a count: SLSQP's side of the difference moves 1e-10 to 4e-9
+        # between runners where the bank's bits do not, so the difference itself
+        # is the oracle's noise far under the bound (review 584, M3-13).
+        over = int((shorts > SHORT_IN_SET).sum())
+        ledger.record("arch_grids", f"start_{truth}_{form}_{start}_over_bound", [over], exact=True)
+        outside = [g for g in gots if g["short"] > SHORT_IN_SET and g["arch_in_set"]]
+        if start >= 1000:
+            assert shorts.max() <= SHORT_IN_SET, (truth, form, start, shorts.max())
+            assert not outside, (truth, form, start, outside)
+        else:
+            assert (shorts > 0.01).sum() <= 2, (truth, form, np.sort(shorts)[-3:])
+        if start == 2000:
+            waits = sum(g["first"] == "not_identified" for g in gots)
+>           assert waits == 0, (truth, form, waits)
+E           AssertionError: ('lo', 'gjr', 1)
+E           assert 1 == 0
+
+tests/test_second_opinion_garch.py:758: AssertionError
+_______________ test_fifty_seeds_a_form_against_arch[egarch_985] _______________
+[gw2] darwin -- Python 3.12.13 /Users/hgilde/dev/polars-online/.claude/slots/1/.venv/bin/python
+
+form = 'egarch_985'
+
+    @pytest.mark.oracle_grid(reason="50 seeds a form at 10,000 rows, an arch fit each")
+    @pytest.mark.parametrize("form", sorted(FORMS))
+    def test_fifty_seeds_a_form_against_arch(form):
+        cs = [compare(form, simulate(form, 10_000, s)) for s in SEEDS]
+        k = cs[0]["k"]
+        within = sum(c["within2"] for c in cs)
+        ratio = np.array([c["excess"] / c["T"] for c in cs])
+        d = np.array([c["D"] for c in cs])
+        ledger.record("arch_grids", f"{form}_excess_over_t", ratio)
+        ledger.record("arch_grids", f"{form}_d", d)
+        ledger.record("arch_grids", f"{form}_gap_se", [np.max(np.abs(c["gap"])) for c in cs])
+        assert within >= FLOOR, (form, within)
+        assert np.median(ratio) <= 1.5, (form, np.median(ratio))
+>       assert ratio.max() <= 4.0, (form, ratio.max())
+E       AssertionError: ('egarch_985', np.float64(9.310771261363893))
+E       assert np.float64(9.310771261363893) <= 4.0
+E        +  where np.float64(9.310771261363893) = <built-in method max of numpy.ndarray object at 0x107d977b0>()
+E        +    where <built-in method max of numpy.ndarray object at 0x107d977b0> = array([0.92663337, 1.16331239, 1.10137802, 0.9513517 , 0.88438844,\n       1.25194405, 1.0879587 , 2.25405262, 0.909754...43, 0.97830714, 9.31077126, 1.66121378, 0.87812005,\n       1.4511164 , 0.88297782, 2.08011876, 0.88638118, 1.00932516]).max
+
+tests/test_second_opinion_garch.py:313: AssertionError
+________________ test_fifty_seeds_a_form_against_arch[figarch] _________________
+[gw2] darwin -- Python 3.12.13 /Users/hgilde/dev/polars-online/.claude/slots/1/.venv/bin/python
+
+form = 'figarch'
+
+    @pytest.mark.oracle_grid(reason="50 seeds a form at 10,000 rows, an arch fit each")
+    @pytest.mark.parametrize("form", sorted(FORMS))
+    def test_fifty_seeds_a_form_against_arch(form):
+        cs = [compare(form, simulate(form, 10_000, s)) for s in SEEDS]
+        k = cs[0]["k"]
+        within = sum(c["within2"] for c in cs)
+        ratio = np.array([c["excess"] / c["T"] for c in cs])
+        d = np.array([c["D"] for c in cs])
+        ledger.record("arch_grids", f"{form}_excess_over_t", ratio)
+        ledger.record("arch_grids", f"{form}_d", d)
+        ledger.record("arch_grids", f"{form}_gap_se", [np.max(np.abs(c["gap"])) for c in cs])
+>       assert within >= FLOOR, (form, within)
+E       AssertionError: ('figarch', 43)
+E       assert 43 >= 46
+
+tests/test_second_opinion_garch.py:311: AssertionError
+_________ test_the_wait_is_arch_likelihood_ratio_test_on_twenty_seeds __________
+[gw3] darwin -- Python 3.12.13 /Users/hgilde/dev/polars-online/.claude/slots/1/.venv/bin/python
+
+    @pytest.mark.oracle_grid(reason="20 seeds of 19 truths at 500 rows, two arch fits each")
+    def test_the_wait_is_arch_likelihood_ratio_test_on_twenty_seeds():
+        clear, n, differ = lr_agreement(lr_cases(range(20)))
+        ledger.record("arch_grids", "wait_differs_from_arch", [len(differ)], exact=True)
+        ledger.record("arch_grids", "wait_clear_share", [clear / n], ideal=1.0)
+>       assert clear >= n * 3 // 4 and not differ, (clear, n, differ)
+E       AssertionError: (356, 380, [('hi', 'garch_skewt', 13, 21.70168887763907, np.float64(0.5491345605349965), 'not_identified')])
+E       assert (356 >= ((380 * 3) // 4) and not [('hi', 'garch_skewt', 13, 21.70168887763907, np.float64(0.5491345605349965), 'not_identified')])
+
+tests/test_second_opinion_garch.py:880: AssertionError
+_________________ test_fifty_seeds_a_form_against_arch[egarch] _________________
+[gw3] darwin -- Python 3.12.13 /Users/hgilde/dev/polars-online/.claude/slots/1/.venv/bin/python
+
+form = 'egarch'
+
+    @pytest.mark.oracle_grid(reason="50 seeds a form at 10,000 rows, an arch fit each")
+    @pytest.mark.parametrize("form", sorted(FORMS))
+    def test_fifty_seeds_a_form_against_arch(form):
+        cs = [compare(form, simulate(form, 10_000, s)) for s in SEEDS]
+        k = cs[0]["k"]
+        within = sum(c["within2"] for c in cs)
+        ratio = np.array([c["excess"] / c["T"] for c in cs])
+        d = np.array([c["D"] for c in cs])
+        ledger.record("arch_grids", f"{form}_excess_over_t", ratio)
+        ledger.record("arch_grids", f"{form}_d", d)
+        ledger.record("arch_grids", f"{form}_gap_se", [np.max(np.abs(c["gap"])) for c in cs])
+        assert within >= FLOOR, (form, within)
+        assert np.median(ratio) <= 1.5, (form, np.median(ratio))
+>       assert ratio.max() <= 4.0, (form, ratio.max())
+E       AssertionError: ('egarch', np.float64(12.105611320982721))
+E       assert np.float64(12.105611320982721) <= 4.0
+E        +  where np.float64(12.105611320982721) = <built-in method max of numpy.ndarray object at 0x126bea7f0>()
+E        +    where <built-in method max of numpy.ndarray object at 0x126bea7f0> = array([ 1.10125202,  1.28070506,  2.16651799,  1.18496492,  1.36960942,\n        6.65156101,  1.07732715,  1.09948116, ...811413,  1.01156412,  1.38970542,  0.95701092,\n        1.48240465,  1.1332769 ,  0.99727627,  1.0386249 ,  1.0404315 ]).max
+
+tests/test_second_opinion_garch.py:313: AssertionError
+_________ test_at_100k_rows_the_free_forms_are_the_batch_fit[figarch] __________
+[gw0] darwin -- Python 3.12.13 /Users/hgilde/dev/polars-online/.claude/slots/1/.venv/bin/python
+
+form = 'figarch'
+
+    @pytest.mark.oracle_grid(reason="50 seeds a form at 100,000 rows, two arch fits each")
+    @pytest.mark.parametrize("form", FREE)
+    def test_at_100k_rows_the_free_forms_are_the_batch_fit(form):
+        """At 100,000 rows: median D at most k/32, its 90th percentile at most
+        k/8, the median gap at most 0.25 SE. The ratio of the median gap to its
+        value at 10,000 rows (the first 10,000 of the same series) is printed."""
+        big, small = [], []
+        for s in SEEDS:
+            r = simulate(form, 100_000, s)
+            big.append(compare(form, r))
+            small.append(compare(form, r[:10_000]))
+        k = big[0]["k"]
+        d = np.array([c["D"] for c in big])
+        g = np.median(np.abs(np.array([c["gap"] for c in big])))
+        g10 = np.median(np.abs(np.array([c["gap"] for c in small])))
+        print(f"{form}: median |gap| {g10:.3f} at 10k, {g:.3f} at 100k, ratio {g / g10:.2f}")
+        ledger.record("arch_grids", f"{form}_d_100k", d)
+        ledger.record("arch_grids", f"{form}_gap_se_100k", [np.median(np.abs(c["gap"])) for c in big])
+        assert np.median(d) <= k / 32.0, (form, np.median(d))
+>       assert np.percentile(d, 90) <= k / 8.0, (form, np.percentile(d, 90))
+E       AssertionError: ('figarch', np.float64(3.2019746857244185))
+E       assert np.float64(3.2019746857244185) <= (4 / 8.0)
+E        +  where np.float64(3.2019746857244185) = <function percentile at 0x110a03230>(array([1.69470925e-01, 1.09573147e-02, 1.50969251e-02, 3.41403773e-01,\n       1.49217595e-01, 7.76895052e-01, 3.834961...260e+00,\n       6.97354460e-03, 2.65477267e-02, 1.21474489e-02, 1.65580885e-01,\n       4.42262401e-03, 5.52491052e-02]), 90)
+E        +    where <function percentile at 0x110a03230> = np.percentile
+
+tests/test_second_opinion_garch.py:340: AssertionError
+----------------------------- Captured stdout call -----------------------------
+figarch: median |gap| 0.364 at 10k, 0.220 at 100k, ratio 0.60
+=============================== warnings summary ===============================
+tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[hi-egarch_985-500]
+  /Users/hgilde/dev/polars-online/.claude/slots/1/tests/test_second_opinion_garch.py:656: ConvergenceWarning: The optimizer returned code 4. The message is:
+  Inequality constraints incompatible
+  See scipy.optimize.fmin_slsqp for code meaning.
+  
+    np.asarray(am.fit(disp="off", starting_values=sv, options={"maxiter": 1000}).params)
+
+tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[lo-gjr_t-2000]
+  /Users/hgilde/dev/polars-online/.claude/slots/1/.venv/lib/python3.12/site-packages/arch/univariate/distribution.py:852: RuntimeWarning: invalid value encountered in log
+    lls = gammaln((nu + 1) / 2) - gammaln(nu / 2) - log(pi * (nu - 2)) / 2
+
+tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[lo-gjr_t-2000]
+  /Users/hgilde/dev/polars-online/.claude/slots/1/.venv/lib/python3.12/site-packages/arch/univariate/distribution.py:854: RuntimeWarning: invalid value encountered in log
+    lls -= ((nu + 1) / 2) * (log(1 + (resids**2.0) / (sigma2 * (nu - 2))))
+
+tests/test_second_opinion_garch.py::test_the_wait_is_arch_likelihood_ratio_test_on_twenty_seeds
+  /Users/hgilde/dev/polars-online/.claude/slots/1/tests/test_second_opinion_garch.py:781: ConvergenceWarning: The optimizer returned code 4. The message is:
+  Inequality constraints incompatible
+  See scipy.optimize.fmin_slsqp for code meaning.
+  
+    res = full.fit(disp="off", cov_type="classic", options={"maxiter": 1000})
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[lo-garch-2000]
+FAILED tests/test_second_opinion_garch.py::test_at_100k_rows_the_free_forms_are_the_batch_fit[egarch]
+FAILED tests/test_second_opinion_garch.py::test_fifty_seeds_of_the_targeted_form
+FAILED tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[lo-gjr-2000]
+FAILED tests/test_second_opinion_garch.py::test_fifty_seeds_a_form_against_arch[egarch_985]
+FAILED tests/test_second_opinion_garch.py::test_fifty_seeds_a_form_against_arch[figarch]
+FAILED tests/test_second_opinion_garch.py::test_the_wait_is_arch_likelihood_ratio_test_on_twenty_seeds
+FAILED tests/test_second_opinion_garch.py::test_fifty_seeds_a_form_against_arch[egarch]
+FAILED tests/test_second_opinion_garch.py::test_at_100k_rows_the_free_forms_are_the_batch_fit[figarch]
+9 failed, 48 passed, 4 warnings in 361.67s (0:06:01)
+rerun: FAIL: an oracle test failed; the hashes are not updated
+EXIT 1

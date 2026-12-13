@@ -1,0 +1,591 @@
+===== REVIEW-M11.md
+### M11-10 PRINCIPLE (low): `ewm_moments` builds its whole layout before it checks the cap, and the build is quadratic under `emit_se`
+`crates/rheon-core/src/ewm_moments.rs:459-503` (`derive`: `need.push(idx_add(x, y))` for every pair of the support),
+`layout.rs:74-88` (`Group::new` inserts `below(a)` for every `a` of `need`), `ewm_moments.rs:596`, `:634` (`derive`
+runs in `state_bytes`, in `validate`, again in `new`, and again in `checked`, once a group).
+
+What is wrong. The refusal "the state takes N bytes, over max_state_bytes" is reached only after the layout is
+materialised, and under `emit_se` the work is `Π_j (Σ_{x,y ≤ a_j} (x + y + 1))` set insertions for a kept set of
+`Π_j (2a_j + 1)`. For `{"a": 8, "b": 8, "c": 8}` that is `729³ = 3.9e8` insertions, each an allocation, for a state
+of 4,913 doubles (39 KB, accepted), paid at the spec's check and twice more for every group built; a power typed as
+`4000000000` allocates four billion indices before any refusal.
+
+Fix. Before `derive`, bound the count from the powers alone (`Π (a_j + 1)`, or `Π (2a_j + 1)` under `emit_se`) and
+refuse past the cap; in `derive` push only the support's maximal sums (`below` of the largest covers the rest), and
+keep the layout the spec check built instead of deriving it again.
+
+===== REVIEW-M12.md
+### M12-11 BUG: the cap's error and warning speak of a window `sarima` does not have
+`crates/rheon-polars/src/bank/refusals.rs:204`, `stream/state_cap.rs:234` (the default arm; no `Sarima` arm in either).
+
+Failure (M12-1's spec). `spec "s": its window would take its state to 262,156 bytes, above the default max_state_bytes … Shorten the
+window, or raise max_state_bytes`, and at half the cap "it grows with the events inside its window". The state is the
+start's buffer; there is no window to shorten.
+
+Fix. A `Sarima` arm: "the slots its start has buffered, {reason it waits}", with the ways out that exist (raise
+`max_state_bytes`, loosen `max_se`, set `spacing`).
+
+===== REVIEW-M14.md
+### M14-10 PRINCIPLE (537): each group keeps scratch as large as its window outside the cap, and `state()` clones it
+`crates/rheon-core/src/dependence.rs:626-634`, `:775-797`, `:2050-2052`; `ranks.rs:356-367`.
+
+`RankScratch` holds eight vectors of the window's length (64 bytes a row) in every model, so in every group and
+instance, and none of it is in `state_bytes`. For one pair the ring is 24 bytes a row: at the default cap the window
+admits 10,900 rows and the scratch is 699 KB beside a 256 KB cap; at the 64 MiB ceiling, 171 MiB a group. The
+derived `Clone` copies it into every `state()` and `restore`. The cap's reason is memory held "beside every other
+group's". Fix: hold one scratch per caller (the bank's worker), passed into the step, so it is `O(W)` once and not
+per group; or count it. Drop it from `Clone`.
+
+===== REVIEW-M15.md
+### M15-12 (PRINCIPLE, 537) The row form's state has no stated cap
+
+`crates/rheon-polars/src/stream/model_cfgs.rs:1224-1233` ("`window_rows` bounds them already");
+`corrchange.rs:1256-1265`.
+
+Under `window_size` the held rows are capped (256 KB default, 64 MiB ceiling). Under `window_rows` the
+state is `8·width·window_rows` (monitor), twice that (window), `8·width·(window_rows + monitor_rows)`
+(sequential), checked against nothing, and `max_state_bytes` is refused: `window_rows = 10⁷` at ten
+features is 1.6 GB a group with no refusal, where no clock form may pass 64 MiB. Also unnamed: the
+window kind's transient buffers (`work.pool`, a second copy of the ring; `work.stats`, up to 8 MB at
+`n_perm = 2²⁰`) and `monitor`'s `work.rows` (a full span's rows kept as spares).
+
+Fix. Check the row form's bytes at the call against the same ceiling, by the same words.
+
+===== REVIEW-M16.md
+### M16-1 BUG: a default `bocpd` on a quiet one-feature stream passes its new byte cap and the run stops
+`crates/rheon-core/src/bocpd.rs:2556-2564` (the check in `learn`), `bocpd/extras.rs:170-187` (`run_bytes`,
+`run_cap`), `:245-290`; `clock_span.rs:33` (256 KiB); `rheon-polars/src/stream/model_cfgs.rs:1043-1044` (the
+defaults `prune_below = 1e-6`, `max_run = 10_000`); `rheon-polars/src/bank.rs:1446-1450` (the run stops);
+`bocpd.rs:53-58` and `:3460-3466` (the module's own measurement); `python/rheon/_spec_changepoint.py:186-193`,
+`:212-215`, `:516-526`; `docs/MODELS.md:6498-6500`. *Replica* (`bocpd_runs.py`, `bocpd_runs_d1.py`).
+
+What is wrong. PLAN 523 added a run-time cap on the live runs: `run_bytes(runs) > max_state_bytes` (default
+262,144) sets `over`, the row is not learned and the bank refuses the run. A run is `8 (3 + 3d)` bytes under
+`"diag"`, so the default cap admits 5,461 runs at one feature. The default `max_run` admits 10,000. On a stream
+that does not break, pruning at `1e-6` drops little: a run's share of the mass is about `H` times its Bayes factor
+against the run in progress (the `(1 − H)^r` both pay cancels), which stays above `1e-6` for thousands of run
+lengths. The module's own figures say so (`bocpd.rs:55-56`: "2,001 kept after 2,000 rows and 7,036 at most by
+20,000 under the defaults"; 7,036 runs are 337,728 bytes), as does the docstring's 60,000-row timing of the
+defaults at one feature (120 µs a row is thousands of runs).
+
+Failure. `rp.spec.bocpd("b", features=["x"])` on independent standard normal rows. Replica, 24 seeds, 8,000 rows,
+the prior from the first three rows as the default sets it: 6 streams pass the cap (rows 5,461 to 6,789) and the
+run ends in an error naming `max_state_bytes`; at least 11 raise the half-cap warning. Which streams do is decided
+by the three-row prior (a prior variance of 0.009 holds 10 runs, one of 5.4 holds every run). Before the cap these
+streams ran, held to `max_run`. With two features or more the replica held at most 507 runs, so it is the
+one-feature default that fails. No test runs the defaults on a long quiet stream (M16-11).
+
+First principles. The run vector was already bounded by a setting: at most `max_run` runs, so the state is at
+most `run_bytes(max_run)`, known at the call (PLAN 537's "checked at call"). A refusal as the rows go in is for a
+state only the data can size; here it turns the model's most ordinary input, a stream with no break, into an
+error at a row the data picks. And where the bytes must be held below what `max_run` gives, the model has its own
+tool: dropping the runs of least mass is the approximation `prune_below` already is, with the same bound (the
+share of mass dropped, as `test_second_opinion_bocpd.py` accounts it).
+
+Fix. Take the cap as a count of runs, `N = floor(max_state_bytes / run_bytes(1))`, refused at the call where it
+is under 2; when a row would leave more than `N` runs after the prune and the fold, drop the runs of least mass
+down to `N` (never `r = 0`, never the heaviest), and remove the run-time refusal and its warning. The bank's
+advice for this error, "Raise prune_below or lower max_run" (`state_cap.rs:222-226`), is the same statement: a
+setting bounds it.
+
+===== REVIEW-M18.md
+### M18-2 BUG: `feature_ks_*` under a raised `max_state_bytes` saves a state its load refuses
+
+`crates/rheon-polars/src/spec/models.rs:2957-2968` against `crates/rheon-core/src/health_ks.rs:302-312`.
+
+The spec check holds the rings to `self.max_state_bytes.unwrap_or(FEATURE_KS_MAX_STATE_BYTES)`. The
+restore check, `FeatureHealthKs::has_shape`, holds them to the constant 256 KiB whatever the spec says.
+
+Scenario: `rp.spec.ewridge(..., features=[x0, x1], feature_ks_window_rows=20_000,
+feature_ks_recent_rows=10_000, max_state_bytes=1_048_576)`. The rings hold 320,000 bytes, under the
+spec's cap, so the spec validates and runs. `save`, then `load` under the same spec: `Checks::fits`
+(`checks.rs:499-504`) calls `has_shape`, 320,000 > 262,144, and the load fails with "it is damaged, since
+its residual diagnostics ... are shaped for other features, lags or levels". The docs disagree with each
+other on the same point: `python/rheon/spec.py:1192-1193` and `docs/DIAGNOSTICS.md:1077` say "Bounded to
+256 KiB per group", the CHANGELOG (line 624) says "bounded by top-level `max_state_bytes`".
+
+Fix: `has_shape` takes the cap the spec gives (as `ClockHac::has_shape` takes `cap_bytes`), and one
+sentence in both docs. Test: save and load at a window between 256 KiB and a raised cap.
+
+===== REVIEW-M18.md
+### M18-13 BUG (low): a restored conformal p-value ring is held to less than the other rings
+
+`crates/rheon-core/src/conformal_variants.rs:623-635`.
+
+`matches_shape` checks the window, the cap and each score and weight. It does not check that the
+entries fit the cap (`bytes_for(len) <= cap_bytes`), that `over` is past the cap when set, that each
+stamp is finite or that the stamps are in order, all of which `ClockHac::has_shape`
+(`calibration/clock_hac.rs:186-212`) checks for the same kind of ring. A damaged file with a NaN stamp
+loads; `now.since(stamp).max(0.0)` then reads its age as 0, so the entry never decays and, under a clock
+window, never expires.
+
+Fix: the same four checks; a bound-by-bound test.
+
+===== REVIEW-M20.md
+### M20-18 (PRINCIPLE, 537) `half_space_trees`' default cap is 2 MiB where its default state is 82 KB
+`hst.rs:50`; `_spec_anomaly.py:66-69`.
+
+Every other model's default `max_state_bytes` is 256 KB; the default forest (10 trees of height 8) holds
+`10 * 511 * 16 + 25 = 81,785` bytes. The larger default only lets a height of 12 pass without the user saying
+so. Use the shared default; a taller forest then names its cap as any model does. (`state_bytes` also leaves
+out the split arrays, 12 bytes an internal node, held in memory though not saved.)
+
+===== REVIEW-M20.md
+### M20-19 (USER) `random_cut_forest`'s default forest holds 0.58 to 5.7 MB a group, under a default cap of 9 MiB
+`rcf.rs:41-43`, `:73-93`.
+
+The default (40 trees of 256 points) is `578,024` bytes at one feature, `1,075,688` at four and `5,720,552` at a
+shingled width of 32, against 256 KB for every other model's default; 10,000 groups of four features are 10.8 GB.
+The alternatives are a smaller default forest that fits 256 KB (16 trees of 256 at one feature, with a noisier
+score), or the standard forest with its own larger default as built. Accuracy against memory, with no principle
+that picks the point; CLAUDE.md asks that growth above the caps be raised, and I found no record that this
+default was.
+
+===== REVIEW-M21.md
+### M21-5 — BUG — two state-size checks wrap, so a huge setting passes them
+`crates/rheon-core/src/tdigest.rs:153-156` (`max_bytes`), `crates/rheon-core/src/ddsketch_model.rs:139-146`
+(`fixed_bytes`, `n as u64 * self.ring_row_bytes()`). No `overflow-checks` in `[profile.release]`.
+
+Failure (`M21-evidence/overflow.py`, `.out`): `compression = 1e300` (any value ≥ 2^64, and any multiple of 2^60) computes
+`max_bytes` = 72: `floor(c) as u64` saturates, `+ 1` wraps, `16 * pairs` wraps. It passes the 256 KB check; the first row
+calls `reserve_exact(usize::MAX)` (`tdigest.rs:243`) and panics with a capacity overflow, a `PanicException` in Python
+where a `ValueError` at the spec was promised ("no ceiling but `max_state_bytes`"). A debug build panics in `validate`
+itself. `ddsketch(window_rows = 2**60)` with two targets (2^62 with one) computes a ring of 0 bytes and passes; the ring
+then grows a row at a time with no check, since a row window's ring is counted only through `fixed_bytes`.
+
+Fix: `saturating_mul`/`saturating_add` (or compare in `f64`) in both; test `compression` at 2^60, 2^64 and 1e300 and
+`window_rows` at 2^60 on both sides. The same product is worth a grep in the other windowed kinds (X3).
+
+===== REVIEW-M21.md
+### M21-12 — BUG — the bytes held against `max_state_bytes` are not the bytes held
+(a) `crates/rheon-core/src/ddsketch.rs:232-236, 251-258`: `bucket_bytes` is 12 (16 windowed), but each live bucket also
+holds an 8-byte representative in `reps` (not state, but memory) and the vectors' spare capacity. At the 256 KB cap an
+unwindowed target holds about 21,000 buckets and 170 KB the check never sees. `tdigest` counts capacity; `ddsketch`
+counts serialized length.
+(b) `crates/rheon-core/src/tdigest.rs:242-244, 428-430`: the buffer is reserved exactly only when its capacity is 0. A
+restored digest's buffer has capacity equal to its length, so the next pushes double it past `8δ` (500 held → 1,000;
+up to 1,598), and `bytes()` passes `max_bytes()` for the rest of the run. `the_state_stays_within_its_bound`
+(`tdigest/model_tests.rs:226-240`) runs only a fresh model.
+(c) `tdigest.rs:243`: the full `8δ` buffer (12.8 KB a target at the default) is reserved on a group's first row, so
+100,000 groups of ten rows hold 1.3 GB of empty buffer.
+Fix: count `reps` (20/24 bytes a bucket); reserve when `capacity < buffer_cap`, growing by doubling capped at
+`buffer_cap`; hold the bound in a test on a restored model at several buffer depths.
+
+===== REVIEW-M3.md
+### M3-3 PRINCIPLE: the adaptive default's cuts are five tuned levels, and starve persistent series under the default cap
+`crates/rheon-core/src/garch/fit.rs:455-509`, `:642-666`, `:1144-1158`; `garch.rs:239-251`;
+`crates/rheon-polars/src/stream/model_cfgs.rs:585-598`.
+
+What is wrong. The gates use `Φ⁻¹(0.9995)` (unit-domain parameters), `Φ⁻¹(0.90)` (`ω`), `Φ⁻¹(0.99)` (feedback), a bare
+`2` (`1 − P`), `Φ⁻¹(0.975)` (adaptive `1 − P`, FIGARCH's `ω`), then halves for the default and a third for a t's shape.
+Docs call the default's "quadratic-basin" bounds; nothing derives a half or a third from a basin, no test measures the
+handoff they are meant to protect, and the gates are skipped wholesale with inputs (`q > 0`), which need them no less.
+For a skewed t the "exact expected Student-t block" is the symmetric t's, with `λ` read from BHHH. This is the tuned
+threshold CLAUDE.md's no-row-counts rule warns of, one remove on.
+
+Failure (replica: simulated GARCH(1,1), gates at the truth with the expected information, tries doubling from 64, five
+seeds). First passing try: `P = 0.98` 2,048 rows; `P = 0.99` 4,096 (one seed 2,048); `P = 0.995` 4,096 to 8,192;
+`P = 0.998` 16,384 to 32,768; `P = 0.999` 32,768 to 65,536. One `garch` target under the default 256 KB holds 16,372
+rows, two targets 8,181 each. So by default persistence 0.999 never starts with one target, 0.998 never with two
+(binding gate: `1 − P`, 0.71 against 0.51 at the cap), and a daily series at 0.99 waits sixteen years where the 2,000-row
+default waited eight. The explicit cuts pass the same series at 2,000 to 8,000 rows. Every oracle truth is at 0.98 or
+below, so no grid sees this.
+
+First principles. A gate should be the condition the handoff needs, at one level. What the rows report is the variance;
+its relative uncertainty from parameter error averages `2k/n` whatever the persistence, so a persistent series is no
+worse placed to report than a short-memory one. What the recursive step needs is an optimum (the decrement), an
+identified process (the LR test) and an information matrix that can be inverted (the pivot rule, already used with
+inputs). Per-parameter Wald tests beyond that ask for precision on `ω` and `1 − P` separately that the output does not
+need.
+
+Fix. Either replace the per-parameter cuts by the pivot rule on the scaled information (all `q`) plus one level, or
+keep them at one level (0.999) with M3-2's treatment of active bounds; in both cases measure the handoff directly
+(out-of-sample log score from an n-row start against the batch path, per form and persistence) and state in the docstring
+how many rows persistence 0.99 and 0.999 need against the default cap.
+
+===== REVIEW-M3.md
+### M3-11 PRINCIPLE (537): the work of a start's try is unbounded and unstated; FIGARCH's is `O(rows × M)` an evaluation
+`crates/rheon-core/src/garch/fit.rs:273-333, 1107-1160`; `garch/optim.rs:53`.
+
+Forecast work has a cap (`max_forecast_work`); the start's fit has none. A FIGARCH try on the default cap's 16,369 rows
+at 1,000 lags costs about `6.5·10⁷` multiply-adds an evaluation, and a fit takes up to about 600 evaluations (27 grid
+points, 50 iterations of 8 curvature probes and a line search, then two decrements): by arithmetic, seconds to tens of
+seconds on the row that triggers it, again every 16,369 rows while the series waits, per target and group. Not measured
+(no build). At 64 MiB the same try is hours. Fix: state the try's cost in the docstring and bound it (the buffer a
+FIGARCH try reads, or a work cap as the forecasts have); measure it in `rheon-bench`.
+
+===== REVIEW-M4.md
+### M4-5 PRINCIPLE: a start that is never identified costs 14 to 211 passes over its buffer every `bound` rows, for ever
+`crates/rheon-core/src/dcc.rs:784-797, 941-948` (the cadence), `dcc/fit.rs:358-414` (grid, iterations, halvings).
+
+What is wrong. At its cap the buffer is refitted from the grid once every `bound` rows, so each row is paid for once per
+fit: the amortized cost a row is the number of passes a fit makes, each pass a row's factor and inverse (and, with the
+gradient, `p` products more). The worst case by the constants is 9 (or 18) grid passes plus 100 iterations of up to 32
+passes.
+
+Measured (replica of the fit loop for two series, constant correlation 0.5, six seeds each at 512, 2,048 and 8,184
+rows): 14 to 211 passes a try, median about 35; two of eighteen ran to the 100-iteration cap. A true DCC stream took 25
+to 47. A running learned row is about one gradient pass. So a `dcc` on series with no correlation dynamics (unrelated
+series, or any stream whose latest `bound` rows are quiet) costs roughly 10 to 100 times a running one, in one
+synchronous block: for ten series (2,696 rows at the default cap, a row-likelihood near 2 µs by the CHANGELOG's own
+5 µs a learned row) 0.2 to 1 s every 2,696 rows. `start()` also clones the buffer and copies `z` and the weights, three
+times the buffer's bytes outside `max_state_bytes` while it runs.
+
+First principles. Waiting on evidence must not cost more than having it. The wait's rule ("no count of tries ends it")
+says nothing about what a try may cost.
+
+Fix (no output of a started model moves). Start each later try from the last try's `θ` rather than the grid; stop the
+iteration once the current point is sound, and before it where the likelihood gain still on offer (the Newton decrement)
+cannot bring `2 (f − f₀)` to the cut. Consider spacing tries geometrically once the buffer is at its bound. Add the
+`dcc` null-stream case to the benchmark: today both `dcc` budgets time only rows after a start.
+
+===== REVIEW-P1a.md
+### P1a-4 PRINCIPLE (537): the windowed `ewm_*` queues and the rows held for output have no cap
+`windows/extrema.rs:102-109` (`cap_of` answers only for `is_capped` statistics), `windows/plain.rs:138-148`,
+`windows.rs:2899-2903, 3002-3006`, `windows/moments.rs:42-44` (`max_state_bytes = Some(u64::MAX)`).
+
+Data-dependent state in this part, and its cap:
+
+| state | grows with | cap | checked |
+|---|---|---|---|
+| `Queue` rows of `rolling_max`/`min`, `rolling_quantile`/`rank` under a window | rows inside the span | `max_state_bytes`, 256 KB, at most 64 MiB | on the row clock at build; on a clock per row |
+| `Queue` rows of windowed `ewm_mean`/`sum`/`rate`/`var`/`std`/`quantile` (104 bytes a row for one operator, 152 in a queue holding a variance, plus sketches) | rows inside the span | none | never |
+| `ewm_moments`' model under a window | rows inside the span | `u64::MAX`, by design ("whatever their number") | never |
+| `held_values`/`held_meta`, `waiting`, `pending` | rows inside the longest look-ahead span; rows at one stamp; rows behind a silent group, up to `gap_cap` | none | never |
+| `groups`, `index` | distinct keys | none | never |
+
+A burst inside a window (a clock in seconds, 1,000,000 rows at one second, `window_size="1m"`) grows the second and
+fourth rows without bound or notice; the same burst on `rolling_max` is refused at a named row. The window bounds the
+span, not the bytes, which is the reason the extrema were given a cap ("a window on a clock holds every row inside
+its span, so a burst fills it", `ops.py`, `rolling_max`).
+
+First principles: one rule for state the data sizes: named in the docstring, a stated cap, a warning at half, a
+refusal at the cap. Fix: give every windowed kernel the same `max_state_bytes` and count the held rows against it.
+The default is the one open point: 256 KB refuses 2.0.0 calls that run today (about 2,500 rows a group in one
+window), so either the default for the 2.0.0 operators is the 64 MiB ceiling, or a default warns and only an explicit
+cap refuses. That choice is a cost trade-off for the user; that a cap exists is not.
+
+===== REVIEW-P1a.md
+### P1a-7 PRINCIPLE: a cap in this part warns nowhere and takes the row it refuses
+`windows.rs:884-892` (`Refusal::OverCap`), `:3069-3081`; `extrema.rs` (no warning).
+
+A cross operator and a profile warn once at half of `max_state_bytes` and refuse the row that would pass it, before
+anything moves (`Refusal::StateCap`, "the row is not taken"). An extremum and an exact-order operator give no
+warning, take the row, and then refuse the run ("the core is not to be fed again"). So the same parameter name has
+two behaviours, and the stricter operator is the one that gives no notice. Nothing in the queue stops the check from
+running before the push: the queue's length with the row is `len() + 1`. Fix: check before the row is taken, as
+`StateCap` does, and raise the same half-cap warning.
+
+===== REVIEW-P1b.md
+### P1b-7 BUG (537, small): three edges of the profile's cap
+`profile.rs:884-886` and `:900-909`; `windows.rs:2687-2691` against `:2702-2733` and `:2802`; `profile.rs:919-925`
+against `:1027-1032`.
+
+(a) A group's first row, and its first after a restart, is checked at the definition's bytes alone: the row and a
+quantile's first octave (80 to 104 bytes and 512) are not counted, so the row that takes the state past the cap is
+taken and the next is refused. `max_state_bytes=135`, one bin, a window: row 0 leaves 136 bytes held, row 1 is
+refused "would hold 216". The docstring says the run refuses the row that would take it past.
+(b) The check runs before the clocks are stepped and reads `g.restart` as set by an earlier row, so a row that itself
+restarts its group is checked against the state it is about to discard and can be refused for it. (Moot for a cut if
+P1b-2 is adopted; still true of a reset.)
+(c) Under a window only the row's own bin is evicted; rows outside the window in other bins are counted until a row
+next lands there, and a refusal can name bytes that are already dead. `window_size` below the period makes it the
+usual case (`period="1d", bins=24, window_size="1h"`: about 24 hours of rows held and counted for a one-hour window),
+and the docstring's "under a window the rows inside it" is then off by the same factor.
+
+Fix: count the row and the growth on a fresh state; step the clocks before the check (or check after `restarted` is
+known); before refusing, evict every bin at `now` and count again (no cost on the row that is not refused), and say
+in the docstring that a bin is emptied when it is next reached.
+
+===== REVIEW-P1b.md
+### P1b-11 USER: the cross operators' default cap against the cross-sections they are for
+`cross.rs:372-383`, `ops.py:2354-2362`. Evidence: `small_checks.py`, item 3.
+
+Under `closed="right"` each operator is charged `8 · (outputs of the whole call + 1)` bytes for every row of the open
+stamp, against a default cap of 256 KB. A stamp may then hold 16,384 rows with one operator column in the call, 5,461
+with 5, 2,978 with 10 and 1,057 with 30 (8,192, 4,096, 2,520 and 992 for a rank or a quantile). A panel of 3,000
+symbols with ten formulas is refused on its first stamp at the defaults, and every unrelated formula added to the
+call lowers the count. The refusal names the fix, and the accounting is documented, so nothing is wrong; whether the
+default should hold a few thousand rows a stamp at a typical call's width (4 MiB would hold 16,000 rows at 30
+columns) is a cost and taste trade-off with no principle to settle it: a cap must exist, and its size is the user's.
+
+## Checked and found sound
+
+- Bin moments (`profile.rs:851-865`, `Mom::add/merge`, `cross.rs:227-234`): West's weighted Welford with decay,
+  re-derived; the reliability-weights correction `V1²/(V1² − V2)` is `1/c` for the indicator basis.
+- The decay cancels in every bin ratio (`read` undecayed), so a bin one row fills has `V1² − V2` exactly 0.
+- Phase: integer arithmetic on temporal and integer clocks; `rem_euclid` at a negative clock; a float phase that
+  rounds to the period lands in the last bin and at share 0; Monday origin equals Polars for `1w`, `2w`, `3w`; the
+  wall clock through chrono-tz across both changes and a half-hour zone (Rust and `zoneinfo` tests).
+- Chunk invariance (rule 3): the phase is the row's own clock; ties read one value per stamp; no state depends on
+  where a chunk ends. Out-of-sample (rule 2): `"left"` reads before the stamp's rows join; `"right"` is the
+  library's and Polars' convention and the docstring steers an adjustment to `"left"`.
+- Zero weight (rule 9): no division by a zero weight anywhere (`add` is reached only at `w > 0`; `b.v1 > 0` guards
+  the first decay); the row clock does not count the row; it reads where the clock stands.
+- Window edges: `outside` in integers for nanoseconds and integer clocks, `closed`'s far end as Polars'
+  `rolling_*_by`; the two-stack turn-over and pop (moments, Grams and the sketch's three-weights-a-row restore)
+  rebuild exactly the remaining rows; `pop(front − 1)` matches `prev`'s newest-first order.
+- `window_quantile.rs`'s weighted additions: `push_weighted`, `turn_over_weighted`, `growth` (an upper bound on what
+  a push adds), `weight`, `has_shape`/`holds`/`covers` (a damaged row outside the arm is refused, not indexed); the
+  walk from the top for `p > 0.5` returns the same bucket as the walk from the bottom; a decay to 0 folds to an
+  empty sketch with `scale` reset, so `w / scale` never divides by 0.
+- `solve` (Cholesky, relative pivot, no jitter) and `Gram::shift`/`add`/`merge` algebra; `n_eff(φ)` closed form.
+- State (537): every data-sized part is named and capped by row (window rows, sketch buckets, harmonic rows; a
+  cross stamp's held rows, values, keys, the stamp before's members), bar the edges in P1b-7. New serde fields carry
+  `#[serde(default)]`. I found no path on which a state that passes `fits`/`has_shape` panics.
+- 552: no tuned row count in the part. `min_samples` is the user's and Polars'. The cross operators' "fewer than two
+  members" is structural (it is `V1² > V2` at positive weights, the condition for a spread), and a null for a lone
+  row keeps a residual of exactly 0 from being learned as data; it departs from Polars' `over(clock)`, which the
+  docstrings and tests say.
+- Cross ranks against Polars' five methods in both directions, the `"left"` rank "as though added last", the six
+  interpolations as the docstring defines them (held to Polars over the stamp by `tests/test_cross.py:440-481`), the
+  weighted `inverted_cdf` (the total is the last
+  cumulative sum, so the last share is exactly 1), neighbors resolved at the stamp's close, the reference row
+  refused twice, a clock break forgetting the stamp before, a reset discarding the open stamp.
+- Decisions re-derived and kept: decay by the clock's age (right on an uneven grid, equal to per-period smoothing on
+  an even one); the wall clock for a zoned phase; calendar periods refused; `min_samples` over a weight;
+  `closed="right"` by default; a quantile from `ewm_quantile`'s sketch; a harmonic window in two stacks of Grams with
+  no downdate; no jitter in the solve.
+- Not measured (read-only review): `phase` parses the zone name on every row of a zoned clock (`profile.rs:735`),
+  and `Gram::read` allocates four vectors a read; both could be resolved once per definition if a profile shows up
+  in a budget.
+
+===== REVIEW-P2.md
+### P2-9 — PRINCIPLE (537, pointer for X3) — a window run's state grows with the number of groups, which nothing caps
+
+`crates/rheon-polars/src/windows_frame.rs:1329-1331` (`incr_state`, `incr_index`), `rows.rs:191-214` (a state a key,
+made at the key's first row); the core's `groups` and `index` alike.
+
+Each group's state is capped (a run 48 bytes, a drift 88, a window `max_state_bytes`), and the count of groups is the
+data's: a `group` column of order ids grows the state by the stream's length. No cap, warning or refusal names it, in
+`with_windows` or (no `max_groups` exists anywhere in `rheon-polars`) in the bank. This is the one data-dependent
+part of this part's state with no stated bound. The principled answer is the per-operator one applied a level up: a
+`max_groups` (or a state-bytes cap for the run) checked as a group is made, with the same half-way warning. It is
+X3's to weigh across the library; it is recorded here because the row operators add a second per-group table.
+
+===== REVIEW-P3.md
+### P3-7 BUG (low): the diagnostics' memory ignores `isotonic`'s window, and one refusal says "with no window_size" of a spec that has one
+
+`crates/rheon-polars/src/spec/diagnostics.rs:853-870` (`memory_window` reads `expectile`'s and
+`krls`'s `window_size`/`window_rows` and the ring kinds'; `isotonic`'s, `spec.rs:2161-2169`, falls to
+`None`); `spec/models.rs:2894-2915` (`rows_on_a_clock` and the reason's words, the same two kinds);
+`:2984-2997` (the `break_wald` rule reads `decays_nothing()`, which leaves out the kinds whose absent
+`half_life` is `inf`: `spec.rs:3230-3235`).
+
+Failure. `rp.spec.isotonic("m", ..., window_rows=500, emit_calibration=True)`: the fit holds 500 rows
+and the calibration's default memory, "four times the fit's own", is the whole stream.
+`isotonic(window_size=100, emit_feature_health=True)` is refused with "its memory is the fit's, which
+forgets nothing (half_life is inf, with no window_size)". `isotonic(emit_breaks=True)` or
+`krls(emit_breaks=True)` with no `half_life`: `break_wald` is null on every row with no refusal, the
+case the comment at `:2975-2983` says is refused ("an infinite memory that is only the kind's nature").
+
+Fix. `memory_window` matches on every kind that takes `window_size` or `window_rows` and predicts a
+target (add `isotonic`); the `break_wald` rule reads "no decay was written and the fit has no window",
+not `decays_nothing()`.
+
+===== REVIEW-P3.md
+### P3-9 PRINCIPLE (537): `max_state_bytes` is one key, six consumers, four resolvers, and each consumer may hold the whole of it
+
+`spec.rs:2735-2738` ("Per-group state byte cap"); the consumers and what each reads:
+
+| consumer | cap it reads | where |
+|---|---|---|
+| the model's own state (33 kinds) | model block, else spec | `diagnostics.rs:487-489` |
+| conformal p-value rings | spec, else model block | `conformal.rs:212-221` |
+| calibration's clock rings | the same | `diagnostics.rs:371-374` |
+| robust SE | spec only, and only if it or `robust_se_types` is written | `diagnostics.rs:574-578`, `:692` |
+| feature KS | spec only (and a fixed 256 KiB at load: M18-2) | `models.rs:2957-2959` |
+| ADWIN, KSWIN | `drift_options`' own | `drift.rs:503` |
+| ARCH LM, White | a fixed 256 KiB no key moves | `diagnostics_ext.rs:107`, `:133` |
+
+What is wrong. (a) Each check compares one consumer's bytes with the whole cap, so a group may hold
+several times the number the reader gave as "per group", and nothing sums them. (b) Raising the key for
+one consumer moves the others without a word: on `glm` or `expectile` it raises the refit buffer every
+group reserves (M8-6), on a Hoeffding tree the size the tree may grow to, which changes predictions.
+(c) The resolvers disagree (P3-4, P3-5, M18-2 are three instances). (d) `conformal.rs:182-208`,
+`model_has_own_max_state_bytes`, is a third list of the kinds with the key, 22 of the 33, and has no
+caller.
+
+Failure. `rp.spec.hoeffding_tree_regressor(..., emit_conformal_p=True, conformal_p_window_rows=20_000,
+max_state_bytes=1 << 20)`, raised for the ring (20,000 rows need about 480 KB): the tree's cap rises
+from 256 KB to 1 MiB with it, and the group may hold 2 MiB.
+
+First principles. 537's rule is a stated bound a reader can multiply by the group count. A bound is one
+number for a group, or one named number a part.
+
+Fix. One function, `Spec::state_caps()`, returns each consumer's cap, and every check, builder and
+`has_shape` reads it. Either the key is the group's total (the parts whose size the settings fix are
+summed at the call and refused together, naming each; the data-sized parts share the rest), or each
+consumer has its own key as the drift detectors do and the shared one goes. The first keeps the API.
+ARCH LM and White join it. Delete `model_has_own_max_state_bytes`.
+
+===== REVIEW-P3.md
+### P3-11 PRINCIPLE: writing out `robust_se_types`' documented default turns the sandwich's byte cap on
+
+`crates/rheon-polars/src/spec/diagnostics.rs:574-578` (`enforces_robust_se_cap`: `robust_se_types` or
+`max_state_bytes` is written), `:691-714`; `rheon-core/src/sandwich.rs:394-426`.
+
+Failure. `rp.spec.ewridge(features=96 columns, emit_robust_se=True)` runs. Adding
+`robust_se_types=["hc0"]`, the documented default, is refused: `8·(3.5·97² + 0.5·97) = 263,840` bytes a
+slot against 262,144. So is adding `max_state_bytes=100_000` to tighten a conformal ring at 79 features
+(`2·80²·8 = 102,400`). With neither key the same state is unchecked at any width (M10's X3 pointer: 416
+MB a slot at 1,000 features and 50 lags).
+
+First principles. Whether a state is capped cannot depend on whether a key is spelled out; and the
+sandwich's size is the shape's, like the Gram's beside it, which no `max_state_bytes` caps.
+
+Fix. One rule under P3-9's resolver: the sandwich counts in the group's total where the reader gave
+one, never because `robust_se_types` is present. With no cap given, a notice states its bytes past the
+default, as the lag-cap notice does.
+
+===== REVIEW-P4a.md
+### P4a-8 PRINCIPLE (537): the rows a stream holds have no cap
+`stream.rs:607-632` (`Persisted::pending`, `score_pred`), `stream/label_delay.rs:499-517` (an `embargo` or a formula
+target pushes every accepted row), `:130, 733-739` (`max_held_rows`, `label_clock` only, no bound when left out);
+`merge.rs:1050-1065` and `merge/state.rs:139-165` (the rows at the last clock, held and saved), with
+`merge/tests.rs:711` (`a_long_tie_is_read_on_and_held_whole`).
+
+What is wrong. Each held row keeps its `k` features, its targets and, per instance, the prediction it was scored
+with and whatever the conformal and inflation records add. Under `embargo = "5d"` the buffer is every row of five
+days in every group, in memory and in the state file, with no cap, no half-cap notice and no refusal. Under
+`label_clock` the bound exists and is off by default. The merge holds every row at the last clock read while a run
+saves its state: an input with a long run of one timestamp (a snapshot stamped at midnight) is queued whole, so
+"one chunk of each input" does not hold there, and is written into the state.
+
+First principles. The 2026-11-20 rule bounds state by the model's shape or a window "never by the stream's length",
+and asks that each data-dependent part be named, capped and checked as it runs. The held rows are a window whose
+length the data sets, exactly the case `HeldCap` was built for.
+
+Fix. A byte cap on the held rows (and their records) per group, admitted before a row is held, with the half-cap
+notice; `max_held_rows` stays as the row form of it. The default's value is the same trade-off as P1a-4 (a cap
+refuses calls that run today), so it rides with that decision.
+
+===== REVIEW-P4b.md
+### P4b-7 (PRINCIPLE, 537) `refresh_time`'s state has no bound: not a group's bytes, not the groups'
+
+`crates/rheon-polars/src/refresh.rs:180-182`, `:1203-1208`, `:203`; `python/rheon/polars/stream.py:528-543`.
+
+Every group's grids, last clock and skip count stay for the life of the stream, and the docstring's own
+example of a group is "a trading day". Nothing is checked at the call or as it runs, and nothing closes a
+group. A group's bytes are fixed by the call (`P4b-evidence/refresh_state_bytes.out`, from the struct layouts):
+284 B at three series, 45 KB under `pairs` at 30, 515 KB at 100 (twice the 256 KB every other per-group state
+is held to) and 13 MB at 500. A year of days at 100 series under `pairs` is 123 MiB of state, saved whole at
+each run; ten years 1.2 GiB. `refresh.groups`' scaling cell records the growth as linear in groups.
+
+Bars answered the same question the same day: bytes fixed by the call are checked when the query is built,
+the groups together are capped with a notice at half, and a monotone key closes what it has passed. Fix: give
+`refresh_time` the same three (`max_state_bytes`, `max_total_bytes`, `group_close="monotone"`), with bars'
+defaults, which refuse nothing that is reasonable today (1 GiB is 3.7 million groups of three series). While
+there: the pair loop scans all `m(m−1)/2` pairs a row where a tick touches `m − 1` (`refresh.rs:1218-1232`);
+index the pairs by series.
+
+===== REVIEW-P4b.md
+### P4b-15 (PRINCIPLE, 537) Bars' bound leaves four things outside it, and its skip counts are written and never read
+
+`crates/rheon-polars/src/bars.rs:395-400`, `:588-601`, `:889-892`, `:962-965`, `:1086`;
+`crates/rheon-py/src/lib.rs:2182-2262`.
+
+- `skipped_step_back` is kept beside the groups "so `group_bytes` is unchanged": up to `56 + key` bytes a
+  group that no cap counts. A `u64` in `Group` is 8 bytes inside the cap.
+- `skipped_groups_run` holds the key of every group that skipped a row in this run. Under a monotone close it
+  outlives the groups, so it grows with the stream. The notice needs only a count: flag the group's first skip
+  of the run.
+- A loaded state is held to neither cap (the caps are not part of the call's check, rightly), so a state
+  saved under a larger `max_total_bytes` runs past the smaller one until a new group appears. Check on load,
+  with the refusal `admit` gives.
+- `max_state_bytes` has no ceiling, where the design says it "means what it means on a spec ... at most 64
+  MiB", and a group's key may fill it.
+- The persisted counts have no reader. `PyBars` and `PyRefreshTime` expose neither
+  `total_skipped_step_back` nor the per-group list (tests alone call them); Python sees the one notice a run.
+  A monotone close also drops a closed group's count (`:1086`), so the "total persisted" is not a total. Either
+  give the counts a reader or keep only what the notice needs; state that nothing reads should not be in a
+  file whose layout is frozen at release.
+
+===== REVIEW-P5.md
+### P5-1 PRINCIPLE (high): a state cap passed mid-chunk breaks the bank for good, and the cap cannot be raised on a saved state
+
+`bank.rs:1446-1451` (`stream.state_over_cap()` -> `over_state_cap`), `bank.rs:4168-4178` (`self.broken = Some(..)`),
+`bank/refusals.rs:29-216`, the load's spec comparison `bank.rs:4910-4937`; docs `bank.rs:3388-3395`,
+`rheon-bank/src/bank.rs:184-188`, `python/rheon/polars/_bank.py:905-913`.
+
+What is wrong. Task 537's caps are checked as the rows are learned. When a row would take a state past its cap the bank
+has learned part of the chunk, marks itself `broken`, and refuses every later `fit_predict`, `predict` and save. The
+refusal covers hawkes, expectile, realized, power_variation, ewm_moments, corrchange, garch and dcc starts, the glm,
+expectile, huber and quantile refit spans, ddsketch, isotonic, krls, audit's distinct sketch, dependence, the calibration
+clock and the conformal p ring (`refusals.rs:66-205`), at "the default max_state_bytes of {cap}, which a spec gets when
+it sets none". Its own text gives the remedy: "then build the bank again and fit it from the start of its input". That
+is the only remedy, because `max_state_bytes` is a spec field and `Bank::load_bytes` compares the caller's specs with the
+file's (`unsharded` at `bank.rs:4910` sets aside only `shards`, `gram_threads` and bocpd's default `hazard_rows`): the
+last saved state is refused under a spec with a larger cap or a shorter window.
+
+Failure scenario. A live bank, `hawkes` with `window_size = "1h"` and no `max_state_bytes`, saved after every chunk for
+three months. One busy hour puts more events in the window than 256 KB holds. The chunk is refused part learned; the
+bank is broken; `ModelBank.load(state, specs=[... max_state_bytes=2**20 ...])` answers "its specs do not match the
+bank's specs"; loading with the old specs reaches the same row and breaks again. The input of three months ago is not
+kept. The model cannot be continued at all.
+
+First principles. (a) A memory cap is a setting of the process, not a property of the fit: a state that fits under the
+smaller cap is a valid state under a larger one, exactly as a state fitted on four shards is valid on eight, which is why
+`shards` and `gram_threads` are already left out of the comparison ("a setting, not state", `bank.rs:4900-4906`). (b) The
+project already met this failure once and fixed it by principle: "the ring used to find the overrun with the chunk half
+learned, and the bank then refused every call after it" (`stream.rs:2601-2603`), which the window pre-pass ended by
+replaying the chunk's clock schedule before any row is learned. Most of the new caps bound a count that the chunk's
+columns alone decide (rows or events inside a span of the clock, at a weight above 0), so the same replay sees them.
+
+Fix. Leave `max_state_bytes` (spec and model level), `window_budget`'s size and `refit_budget` out of the load's
+comparison and check each restored state against the caller's cap at load (hmm's load already refuses past its cap); add
+the caps the clock decides to the pre-pass so the chunk is refused whole with the bank as it was, leaving the mid-chunk
+refusal for what only the values decide (ddsketch buckets, isotonic's distinct values, a refit's timing); and say the
+exception in the three docstrings, which today name only the window budget. This reverses the 2026-09-15 choice recorded
+at `refusals.rs:283-285` ("the setting is the spec's, which a load compares, so the way out is a new bank fitted from the
+start") and belongs with CC4 (one resolver for `max_state_bytes`) and X3.
+
+===== REVIEW-P5.md
+### P5-4 PRINCIPLE (medium, lens 537): the bank's own data-sized state has no cap, and the bank-wide total is not built
+
+`bank.rs:2188-2296` (`states`, `closed`, `notices`, `pca_prev`, `resolvers`), `bank.rs:4523-4553` (`queue_closed`),
+`bank.rs:4263-4287` (the step-back notice), `runner.rs:998` (`discard_closed`).
+
+What is wrong. PLAN 537 carries the user's 2026-11-21 decision: "Bank wide cap with an option for inf", a total over all
+groups, warned at half and refused at the cap naming the largest groups and specs. Nothing of the kind exists in
+`rheon-polars`, `rheon-py` or the Python package (searched). Named parts and what bounds each today: the groups, one
+stream of up to `max_state_bytes` a key, by the caller's `drop_groups` alone; the closed queue, one `ClosedRow` with its
+Gram a closed group, by the caller's drain alone, and written into every state file meanwhile; the notices, by the
+caller's `take_notices` alone; the PCA signs, one a (group, instance) under a session close, by `drop_groups`.
+
+Failure scenarios. (1) The command line with `group_close`, `save_state` and no `closed_groups` file: `discard_closed`
+is false, so every row closed in every run stays in the bank and in the state the next run loads; the state file grows
+with the stream for ever (the diff fixed only the case with no `save_state`). (2) A Rust program on `rheon-bank` that
+never calls `take_notices`: under `on_step_back = "skip"` each chunk with a skipped row pushes one more sentence
+(`bank.rs:4263-4287`), unbounded. (3) Any key column with a growing set of values: the bank grows by a stream a key with
+no warning and no refusal.
+
+First principles. 537's own rule: every part whose size the data decides is named, bounded by a stated cap, warned at
+half and refused at it. The bank is the one place that sees the total.
+
+Fix. Build the decided total (settable, `inf` allowed) over streams, queue and held rows, checked as a group is added and
+as states report growth; give the closed queue and the notices caps of their own (the queue refuses or, where no reader
+is configured, says once that rows are being kept for nobody; the notices fold repeats into a count). For X3 to place.
+
+===== REVIEW-P6.md
+### P6-10 PRINCIPLE (537; for X3, P4a, P4b): `merge(group=)` and `refresh_time(group=)` keep a state per group with no cap and no close
+
+`stream.py:1512-1523` (`merge`'s signature), `:528-543` (`refresh_time`'s).
+
+`bars` has `max_state_bytes`, `max_total_bytes` and `group_close="monotone"`. The other two have none of the
+three, and `refresh_time`'s docstring gives `group` as "such as a trading day", a key that only grows.
+
+Measured (`state_growth.out`, the saved state for 10, 100, 1,000 and 10,000 groups of four rows):
+
+| call | bytes at 10,000 groups | a group |
+|---|---|---|
+| `refresh_time(group="day")`, two series | 1,037,914 | 104 |
+| `merge(group="day", carry=["x"])` | 808,933 | 81 |
+| `with_windows(group="day")`, one `ewm_mean` (P2-9) | 5,300,444 | 530 |
+| `bars(group="day")` | 1,579,314 | 158 |
+| `bars(group="day", group_close="monotone")` | 584 | 0 |
+
+The growth is with the stream's length for a key like a day, which the rule on bounded state excludes. Fix: the
+same three parameters on `merge` and `refresh_time` (a monotone key closes the groups before it; a cap refuses a
+new group past it, naming it), or, at the least, the state's size as a function of the groups in each docstring.
+

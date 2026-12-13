@@ -1,0 +1,4 @@
+rheon.polars.ModelBank.marginal
+===============================
+
+.. automethod:: rheon.polars.ModelBank.marginal

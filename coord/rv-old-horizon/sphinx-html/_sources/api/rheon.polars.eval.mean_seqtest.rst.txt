@@ -1,0 +1,4 @@
+rheon.polars.eval.mean_seqtest
+==============================
+
+.. autofunction:: rheon.polars.eval.mean_seqtest

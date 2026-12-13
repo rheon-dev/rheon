@@ -1,0 +1,4 @@
+rheon.polars.predict
+====================
+
+.. autofunction:: rheon.polars.predict

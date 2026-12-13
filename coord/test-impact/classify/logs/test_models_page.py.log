@@ -1,0 +1,1825 @@
+.FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF                             [100%]
+=================================== FAILURES ===================================
+___________ test_a_recipe_prints_what_the_page_shows[MODELS.md:L143] ___________
+
+page = PosixPath('/Users/hgilde/dev/polars-online/.claude/slots/7/docs/MODELS.md')
+line = 143
+code = 'ridge_spec = rp.spec.ewridge(\n    "ridge",\n    targets=["y"],                 # one or more targets; all targets sh..."columns in, then", fitted.columns[len(df.columns):])\nprint("each row of ridge holds", fitted["ridge"].struct.fields)'
+shown = "13 columns in, then ['ridge']\neach row of ridge holds ['pred_y', 'resid_y', 'weight_sum', 'settled_frac', 'withheld_reason', 'coef', 'support_coef']"
+tmp_path = PosixPath('/private/var/folders/5r/77k2t1vx1n50m75ysyl_z0qc0000gn/T/pytest-of-hgilde/pytest-5621/test_a_recipe_prints_what_the_0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x108d5e190>
+
+    @pytest.mark.parametrize(
+        ("page", "line", "code", "shown"),
+        RECIPES,
+        ids=[f"{page.relative_to(REPO / 'docs').as_posix()}:L{line}" for page, line, _, _ in RECIPES],
+    )
+    def test_a_recipe_prints_what_the_page_shows(page, line, code, shown, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)  # a recipe writes its parquet files where it runs
+>       printed = run(code, page, _example_data(tmp_path))
+                                  ^^^^^^^^^^^^^^^^^^^^^^^
+
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:72: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:45: in _example_data
+    exec(compile(block, "docs/EXAMPLE-DATA.md: Example data", "exec"), ns)
+docs/EXAMPLE-DATA.md: Example data:6: in <module>
+    ???
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/__init__.py:25: in <module>
+    from rheon import corr, gram, spec
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/gram.py:78: in <module>
+    from rheon import _rheon as _native
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <noext._Block object at 0x10431e270>, name = 'rheon._rheon'
+path = ['/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon']
+target = None
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "rheon._rheon":
+>           raise ImportError("blocked: static-check classification")
+E           ImportError: blocked: static-check classification
+
+/Users/hgilde/dev/polars-online/.claude/coord/test-impact/classify/noext.py:6: ImportError
+___________ test_a_recipe_prints_what_the_page_shows[MODELS.md:L337] ___________
+
+page = PosixPath('/Users/hgilde/dev/polars-online/.claude/slots/7/docs/MODELS.md')
+line = 337
+code = '# Build two invalid specs and print each refusal message.\nfor refused in [\n    rp.spec.ewridge("x0", targets=["y"],...e]).collect()\nprint("intercept, x0, x1, venue X:", [round(c, 2) for c in coded["by_venue"].struct.field("coef")[-1]])'
+shown = 'spec "x0": it has the same name as an input column, and its output column would replace that column. Rename the spec....tring. Cast it, such as with pl.col("venue").cast(pl.Float64).\nintercept, x0, x1, venue X: [1.02, 1.99, -1.01, -0.05]'
+tmp_path = PosixPath('/private/var/folders/5r/77k2t1vx1n50m75ysyl_z0qc0000gn/T/pytest-of-hgilde/pytest-5621/test_a_recipe_prints_what_the_1')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x10a35d220>
+
+    @pytest.mark.parametrize(
+        ("page", "line", "code", "shown"),
+        RECIPES,
+        ids=[f"{page.relative_to(REPO / 'docs').as_posix()}:L{line}" for page, line, _, _ in RECIPES],
+    )
+    def test_a_recipe_prints_what_the_page_shows(page, line, code, shown, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)  # a recipe writes its parquet files where it runs
+>       printed = run(code, page, _example_data(tmp_path))
+                                  ^^^^^^^^^^^^^^^^^^^^^^^
+
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:72: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:45: in _example_data
+    exec(compile(block, "docs/EXAMPLE-DATA.md: Example data", "exec"), ns)
+docs/EXAMPLE-DATA.md: Example data:6: in <module>
+    ???
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/__init__.py:25: in <module>
+    from rheon import corr, gram, spec
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/gram.py:78: in <module>
+    from rheon import _rheon as _native
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <noext._Block object at 0x10431e270>, name = 'rheon._rheon'
+path = ['/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon']
+target = None
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "rheon._rheon":
+>           raise ImportError("blocked: static-check classification")
+E           ImportError: blocked: static-check classification
+
+/Users/hgilde/dev/polars-online/.claude/coord/test-impact/classify/noext.py:6: ImportError
+___________ test_a_recipe_prints_what_the_page_shows[MODELS.md:L364] ___________
+
+page = PosixPath('/Users/hgilde/dev/polars-online/.claude/slots/7/docs/MODELS.md')
+line = 364
+code = 'import textwrap\n\n# Fit the same Holt trend on numeric minutes (t) and Datetime timestamps (ts).\non_t = rp.spec.hol...alueError as err:   # numeric clock parameters are refused on Datetime clocks\n    print(textwrap.fill(str(err), 100))'
+shown = 'on_t: weight_sum 135.66, trend 1.000000 per unit of t, a minute\non_ts: weight_sum 135.66, trend 0.016667 per second\... you mean, such as with\npl.col("ts").dt.epoch("s").cast(pl.Float64) (pl.col("ts").dt.total_seconds() for a Duration).'
+tmp_path = PosixPath('/private/var/folders/5r/77k2t1vx1n50m75ysyl_z0qc0000gn/T/pytest-of-hgilde/pytest-5621/test_a_recipe_prints_what_the_2')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x10a158950>
+
+    @pytest.mark.parametrize(
+        ("page", "line", "code", "shown"),
+        RECIPES,
+        ids=[f"{page.relative_to(REPO / 'docs').as_posix()}:L{line}" for page, line, _, _ in RECIPES],
+    )
+    def test_a_recipe_prints_what_the_page_shows(page, line, code, shown, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)  # a recipe writes its parquet files where it runs
+>       printed = run(code, page, _example_data(tmp_path))
+                                  ^^^^^^^^^^^^^^^^^^^^^^^
+
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:72: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:45: in _example_data
+    exec(compile(block, "docs/EXAMPLE-DATA.md: Example data", "exec"), ns)
+docs/EXAMPLE-DATA.md: Example data:6: in <module>
+    ???
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/__init__.py:25: in <module>
+    from rheon import corr, gram, spec
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/gram.py:78: in <module>
+    from rheon import _rheon as _native
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <noext._Block object at 0x10431e270>, name = 'rheon._rheon'
+path = ['/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon']
+target = None
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "rheon._rheon":
+>           raise ImportError("blocked: static-check classification")
+E           ImportError: blocked: static-check classification
+
+/Users/hgilde/dev/polars-online/.claude/coord/test-impact/classify/noext.py:6: ImportError
+___________ test_a_recipe_prints_what_the_page_shows[MODELS.md:L396] ___________
+
+page = PosixPath('/Users/hgilde/dev/polars-online/.claude/slots/7/docs/MODELS.md')
+line = 396
+code = 'warm = rp.spec.ewridge(\n    "warm", targets=["y"], features=["x0", "x1"], clock="t", half_life=100.0, gap_cap=300.0,...ediction at t = {first[\'t\']:g}: weight_sum {first[\'weight_sum\']:.2f}, settled_frac {first[\'settled_frac\']:.3f}")'
+shown = 'above_max_error_inflation: 21 rows\nbelow_min_settled_frac: 4 rows\nbelow_min_weight: 5 rows\npredicted: 370 rows\nfirst prediction at t = 30: weight_sum 27.18, settled_frac 0.182'
+tmp_path = PosixPath('/private/var/folders/5r/77k2t1vx1n50m75ysyl_z0qc0000gn/T/pytest-of-hgilde/pytest-5621/test_a_recipe_prints_what_the_3')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x10a1e8c00>
+
+    @pytest.mark.parametrize(
+        ("page", "line", "code", "shown"),
+        RECIPES,
+        ids=[f"{page.relative_to(REPO / 'docs').as_posix()}:L{line}" for page, line, _, _ in RECIPES],
+    )
+    def test_a_recipe_prints_what_the_page_shows(page, line, code, shown, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)  # a recipe writes its parquet files where it runs
+>       printed = run(code, page, _example_data(tmp_path))
+                                  ^^^^^^^^^^^^^^^^^^^^^^^
+
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:72: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:45: in _example_data
+    exec(compile(block, "docs/EXAMPLE-DATA.md: Example data", "exec"), ns)
+docs/EXAMPLE-DATA.md: Example data:6: in <module>
+    ???
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/__init__.py:25: in <module>
+    from rheon import corr, gram, spec
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/gram.py:78: in <module>
+    from rheon import _rheon as _native
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <noext._Block object at 0x10431e270>, name = 'rheon._rheon'
+path = ['/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon']
+target = None
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "rheon._rheon":
+>           raise ImportError("blocked: static-check classification")
+E           ImportError: blocked: static-check classification
+
+/Users/hgilde/dev/polars-online/.claude/coord/test-impact/classify/noext.py:6: ImportError
+______ test_a_recipe_prints_what_the_page_shows[models/clustering.md:L52] ______
+
+page = PosixPath('/Users/hgilde/dev/polars-online/.claude/slots/7/docs/models/clustering.md')
+line = 52
+code = 'import numpy as np\nimport polars as pl\nfrom rheon import polars as rp\n\n# Simulate three spherical clusters, intro...().sort("cluster")\n    print(f"rows {lo}-{hi - 1}: " + ", ".join(f"cluster {c}: {k}" for c, k in counts.iter_rows()))'
+shown = 'rows 3000-3999: cluster 0: 322, cluster 1: 164, cluster 2: 338, cluster 3: 176\nrows 7000-7999: cluster 0: 237, cluster 1: 266, cluster 2: 255, cluster 3: 242'
+tmp_path = PosixPath('/private/var/folders/5r/77k2t1vx1n50m75ysyl_z0qc0000gn/T/pytest-of-hgilde/pytest-5621/test_a_recipe_prints_what_the_4')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x10a1ea8b0>
+
+    @pytest.mark.parametrize(
+        ("page", "line", "code", "shown"),
+        RECIPES,
+        ids=[f"{page.relative_to(REPO / 'docs').as_posix()}:L{line}" for page, line, _, _ in RECIPES],
+    )
+    def test_a_recipe_prints_what_the_page_shows(page, line, code, shown, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)  # a recipe writes its parquet files where it runs
+>       printed = run(code, page, _example_data(tmp_path))
+                                  ^^^^^^^^^^^^^^^^^^^^^^^
+
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:72: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:45: in _example_data
+    exec(compile(block, "docs/EXAMPLE-DATA.md: Example data", "exec"), ns)
+docs/EXAMPLE-DATA.md: Example data:6: in <module>
+    ???
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/__init__.py:25: in <module>
+    from rheon import corr, gram, spec
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/gram.py:78: in <module>
+    from rheon import _rheon as _native
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <noext._Block object at 0x10431e270>, name = 'rheon._rheon'
+path = ['/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon']
+target = None
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "rheon._rheon":
+>           raise ImportError("blocked: static-check classification")
+E           ImportError: blocked: static-check classification
+
+/Users/hgilde/dev/polars-online/.claude/coord/test-impact/classify/noext.py:6: ImportError
+_____ test_a_recipe_prints_what_the_page_shows[models/clustering.md:L141] ______
+
+page = PosixPath('/Users/hgilde/dev/polars-online/.claude/slots/7/docs/models/clustering.md')
+line = 141
+code = 'import numpy as np\nimport polars as pl\nfrom rheon import polars as rp\n\n# Simulate two bivariate Gaussian clusters...a"], 1) + 0.0, round(r["b"], 1) + 0.0  # avoid printing "-0.0"\n    print(f"weight {r[\'weight\']:.2f} at ({a}, {b})")'
+shown = 'weight 0.66 at (4.0, 3.0)\nweight 0.34 at (0.0, 0.0)'
+tmp_path = PosixPath('/private/var/folders/5r/77k2t1vx1n50m75ysyl_z0qc0000gn/T/pytest-of-hgilde/pytest-5621/test_a_recipe_prints_what_the_5')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x10a602a50>
+
+    @pytest.mark.parametrize(
+        ("page", "line", "code", "shown"),
+        RECIPES,
+        ids=[f"{page.relative_to(REPO / 'docs').as_posix()}:L{line}" for page, line, _, _ in RECIPES],
+    )
+    def test_a_recipe_prints_what_the_page_shows(page, line, code, shown, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)  # a recipe writes its parquet files where it runs
+>       printed = run(code, page, _example_data(tmp_path))
+                                  ^^^^^^^^^^^^^^^^^^^^^^^
+
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:72: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:45: in _example_data
+    exec(compile(block, "docs/EXAMPLE-DATA.md: Example data", "exec"), ns)
+docs/EXAMPLE-DATA.md: Example data:6: in <module>
+    ???
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/__init__.py:25: in <module>
+    from rheon import corr, gram, spec
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/gram.py:78: in <module>
+    from rheon import _rheon as _native
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <noext._Block object at 0x10431e270>, name = 'rheon._rheon'
+path = ['/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon']
+target = None
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "rheon._rheon":
+>           raise ImportError("blocked: static-check classification")
+E           ImportError: blocked: static-check classification
+
+/Users/hgilde/dev/polars-online/.claude/coord/test-impact/classify/noext.py:6: ImportError
+_____ test_a_recipe_prints_what_the_page_shows[models/clustering.md:L209] ______
+
+page = PosixPath('/Users/hgilde/dev/polars-online/.claude/slots/7/docs/models/clustering.md')
+line = 209
+code = 'import numpy as np\nimport polars as pl\nfrom rheon import polars as rp\n\n# Simulate two concentric rings (radii 1 a...lagged as noise")\nprint(f"scattered rows: {late.filter(pl.col(\'noise\'))[\'outlier\'].mean():.1%} flagged as noise")'
+shown = 'clusters: 2\ninner ring: 1 label, 0.4% flagged as noise\nouter ring: 1 label, 1.5% flagged as noise\nscattered rows: 61.1% flagged as noise'
+tmp_path = PosixPath('/private/var/folders/5r/77k2t1vx1n50m75ysyl_z0qc0000gn/T/pytest-of-hgilde/pytest-5621/test_a_recipe_prints_what_the_6')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x10a60af50>
+
+    @pytest.mark.parametrize(
+        ("page", "line", "code", "shown"),
+        RECIPES,
+        ids=[f"{page.relative_to(REPO / 'docs').as_posix()}:L{line}" for page, line, _, _ in RECIPES],
+    )
+    def test_a_recipe_prints_what_the_page_shows(page, line, code, shown, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)  # a recipe writes its parquet files where it runs
+>       printed = run(code, page, _example_data(tmp_path))
+                                  ^^^^^^^^^^^^^^^^^^^^^^^
+
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:72: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:45: in _example_data
+    exec(compile(block, "docs/EXAMPLE-DATA.md: Example data", "exec"), ns)
+docs/EXAMPLE-DATA.md: Example data:6: in <module>
+    ???
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/__init__.py:25: in <module>
+    from rheon import corr, gram, spec
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/gram.py:78: in <module>
+    from rheon import _rheon as _native
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <noext._Block object at 0x10431e270>, name = 'rheon._rheon'
+path = ['/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon']
+target = None
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "rheon._rheon":
+>           raise ImportError("blocked: static-check classification")
+E           ImportError: blocked: static-check classification
+
+/Users/hgilde/dev/polars-online/.claude/coord/test-impact/classify/noext.py:6: ImportError
+_____ test_a_recipe_prints_what_the_page_shows[models/clustering.md:L314] ______
+
+page = PosixPath('/Users/hgilde/dev/polars-online/.claude/slots/7/docs/models/clustering.md')
+line = 314
+code = 'import numpy as np\nimport polars as pl\nfrom rheon import polars as rp\n\n# Simulate three bivariate Gaussian classe... np.log(spread).sum(axis=1), axis=1)\nprint(f"the Bayes rule, on the same rows: {(best == label)[-5000:].mean():.3f}")'
+shown = 'classed right, out-of-sample: 0.857\nthe Bayes rule, on the same rows: 0.860'
+tmp_path = PosixPath('/private/var/folders/5r/77k2t1vx1n50m75ysyl_z0qc0000gn/T/pytest-of-hgilde/pytest-5621/test_a_recipe_prints_what_the_7')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x10a67a5d0>
+
+    @pytest.mark.parametrize(
+        ("page", "line", "code", "shown"),
+        RECIPES,
+        ids=[f"{page.relative_to(REPO / 'docs').as_posix()}:L{line}" for page, line, _, _ in RECIPES],
+    )
+    def test_a_recipe_prints_what_the_page_shows(page, line, code, shown, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)  # a recipe writes its parquet files where it runs
+>       printed = run(code, page, _example_data(tmp_path))
+                                  ^^^^^^^^^^^^^^^^^^^^^^^
+
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:72: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:45: in _example_data
+    exec(compile(block, "docs/EXAMPLE-DATA.md: Example data", "exec"), ns)
+docs/EXAMPLE-DATA.md: Example data:6: in <module>
+    ???
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/__init__.py:25: in <module>
+    from rheon import corr, gram, spec
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/gram.py:78: in <module>
+    from rheon import _rheon as _native
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <noext._Block object at 0x10431e270>, name = 'rheon._rheon'
+path = ['/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon']
+target = None
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "rheon._rheon":
+>           raise ImportError("blocked: static-check classification")
+E           ImportError: blocked: static-check classification
+
+/Users/hgilde/dev/polars-online/.claude/coord/test-impact/classify/noext.py:6: ImportError
+_____ test_a_recipe_prints_what_the_page_shows[models/clustering.md:L405] ______
+
+page = PosixPath('/Users/hgilde/dev/polars-online/.claude/slots/7/docs/models/clustering.md')
+line = 405
+code = 'import numpy as np\nimport polars as pl\nfrom rheon import polars as rp\n\n# Simulate a 2D quadrant checkerboard boun...nest("tree").tail(1_000)\nprint(f"classed right, out-of-sample: {(scored[\'class\'] == scored[\'kind\']).mean():.3f}")'
+shown = 'classed right, out-of-sample: 0.994'
+tmp_path = PosixPath('/private/var/folders/5r/77k2t1vx1n50m75ysyl_z0qc0000gn/T/pytest-of-hgilde/pytest-5621/test_a_recipe_prints_what_the_8')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x10a67b6b0>
+
+    @pytest.mark.parametrize(
+        ("page", "line", "code", "shown"),
+        RECIPES,
+        ids=[f"{page.relative_to(REPO / 'docs').as_posix()}:L{line}" for page, line, _, _ in RECIPES],
+    )
+    def test_a_recipe_prints_what_the_page_shows(page, line, code, shown, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)  # a recipe writes its parquet files where it runs
+>       printed = run(code, page, _example_data(tmp_path))
+                                  ^^^^^^^^^^^^^^^^^^^^^^^
+
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:72: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:45: in _example_data
+    exec(compile(block, "docs/EXAMPLE-DATA.md: Example data", "exec"), ns)
+docs/EXAMPLE-DATA.md: Example data:6: in <module>
+    ???
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/__init__.py:25: in <module>
+    from rheon import corr, gram, spec
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/gram.py:78: in <module>
+    from rheon import _rheon as _native
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <noext._Block object at 0x10431e270>, name = 'rheon._rheon'
+path = ['/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon']
+target = None
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "rheon._rheon":
+>           raise ImportError("blocked: static-check classification")
+E           ImportError: blocked: static-check classification
+
+/Users/hgilde/dev/polars-online/.claude/coord/test-impact/classify/noext.py:6: ImportError
+_____ test_a_recipe_prints_what_the_page_shows[models/clustering.md:L465] ______
+
+page = PosixPath('/Users/hgilde/dev/polars-online/.claude/slots/7/docs/models/clustering.md')
+line = 465
+code = 'import numpy as np\nimport polars as pl\nfrom rheon import polars as rp\n\n# Class "in" inside a disc, "out" around i..."], scored["p_out"])\nprint(f"classed right, out-of-sample: {right:.3f}")\nprint(f"log-loss: {-np.log(p).mean():.3f}")'
+shown = 'classed right, out-of-sample: 0.933\nlog-loss: 0.256'
+tmp_path = PosixPath('/private/var/folders/5r/77k2t1vx1n50m75ysyl_z0qc0000gn/T/pytest-of-hgilde/pytest-5621/test_a_recipe_prints_what_the_9')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x10a1d7310>
+
+    @pytest.mark.parametrize(
+        ("page", "line", "code", "shown"),
+        RECIPES,
+        ids=[f"{page.relative_to(REPO / 'docs').as_posix()}:L{line}" for page, line, _, _ in RECIPES],
+    )
+    def test_a_recipe_prints_what_the_page_shows(page, line, code, shown, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)  # a recipe writes its parquet files where it runs
+>       printed = run(code, page, _example_data(tmp_path))
+                                  ^^^^^^^^^^^^^^^^^^^^^^^
+
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:72: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:45: in _example_data
+    exec(compile(block, "docs/EXAMPLE-DATA.md: Example data", "exec"), ns)
+docs/EXAMPLE-DATA.md: Example data:6: in <module>
+    ???
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/__init__.py:25: in <module>
+    from rheon import corr, gram, spec
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/gram.py:78: in <module>
+    from rheon import _rheon as _native
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <noext._Block object at 0x10431e270>, name = 'rheon._rheon'
+path = ['/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon']
+target = None
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "rheon._rheon":
+>           raise ImportError("blocked: static-check classification")
+E           ImportError: blocked: static-check classification
+
+/Users/hgilde/dev/polars-online/.claude/coord/test-impact/classify/noext.py:6: ImportError
+_ test_a_recipe_prints_what_the_page_shows[models/covariance-and-moments.md:L57] _
+
+page = PosixPath('/Users/hgilde/dev/polars-online/.claude/slots/7/docs/models/covariance-and-moments.md')
+line = 57
+code = 'import numpy as np\nimport polars as pl\nfrom rheon import polars as rp\n\n# Simulate two series whose true correlati...):                         # before jump, +1 and +2 half-lives, and end\n    print(f"row {row}: corr {corr[row]:.2f}")'
+shown = 'row 1999: corr 0.20\nrow 2200: corr 0.49\nrow 2400: corr 0.68\nrow 3999: corr 0.80'
+tmp_path = PosixPath('/private/var/folders/5r/77k2t1vx1n50m75ysyl_z0qc0000gn/T/pytest-of-hgilde/pytest-5621/test_a_recipe_prints_what_the_10')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x10a668f30>
+
+    @pytest.mark.parametrize(
+        ("page", "line", "code", "shown"),
+        RECIPES,
+        ids=[f"{page.relative_to(REPO / 'docs').as_posix()}:L{line}" for page, line, _, _ in RECIPES],
+    )
+    def test_a_recipe_prints_what_the_page_shows(page, line, code, shown, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)  # a recipe writes its parquet files where it runs
+>       printed = run(code, page, _example_data(tmp_path))
+                                  ^^^^^^^^^^^^^^^^^^^^^^^
+
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:72: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:45: in _example_data
+    exec(compile(block, "docs/EXAMPLE-DATA.md: Example data", "exec"), ns)
+docs/EXAMPLE-DATA.md: Example data:6: in <module>
+    ???
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/__init__.py:25: in <module>
+    from rheon import corr, gram, spec
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/gram.py:78: in <module>
+    from rheon import _rheon as _native
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <noext._Block object at 0x10431e270>, name = 'rheon._rheon'
+path = ['/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon']
+target = None
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "rheon._rheon":
+>           raise ImportError("blocked: static-check classification")
+E           ImportError: blocked: static-check classification
+
+/Users/hgilde/dev/polars-online/.claude/coord/test-impact/classify/noext.py:6: ImportError
+_ test_a_recipe_prints_what_the_page_shows[models/covariance-and-moments.md:L202] _
+
+page = PosixPath('/Users/hgilde/dev/polars-online/.claude/slots/7/docs/models/covariance-and-moments.md')
+line = 202
+code = 'import numpy as np\nimport polars as pl\nfrom rheon import polars as rp\n\n# Simulate a Gamma(4) column (skew 1, kurt...rtosis: true 4.50, found {last[\'kurt\']:.2f}")\nprint(f"lag-1 autocorrelation: true 0.60, found {last[\'ac1\']:.2f}")'
+shown = 'skew: true 1.00, found 0.99\nkurtosis: true 4.50, found 4.43\nlag-1 autocorrelation: true 0.60, found 0.60'
+tmp_path = PosixPath('/private/var/folders/5r/77k2t1vx1n50m75ysyl_z0qc0000gn/T/pytest-of-hgilde/pytest-5621/test_a_recipe_prints_what_the_11')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x10a6425b0>
+
+    @pytest.mark.parametrize(
+        ("page", "line", "code", "shown"),
+        RECIPES,
+        ids=[f"{page.relative_to(REPO / 'docs').as_posix()}:L{line}" for page, line, _, _ in RECIPES],
+    )
+    def test_a_recipe_prints_what_the_page_shows(page, line, code, shown, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)  # a recipe writes its parquet files where it runs
+>       printed = run(code, page, _example_data(tmp_path))
+                                  ^^^^^^^^^^^^^^^^^^^^^^^
+
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:72: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:45: in _example_data
+    exec(compile(block, "docs/EXAMPLE-DATA.md: Example data", "exec"), ns)
+docs/EXAMPLE-DATA.md: Example data:6: in <module>
+    ???
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/__init__.py:25: in <module>
+    from rheon import corr, gram, spec
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/gram.py:78: in <module>
+    from rheon import _rheon as _native
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <noext._Block object at 0x10431e270>, name = 'rheon._rheon'
+path = ['/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon']
+target = None
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "rheon._rheon":
+>           raise ImportError("blocked: static-check classification")
+E           ImportError: blocked: static-check classification
+
+/Users/hgilde/dev/polars-online/.claude/coord/test-impact/classify/noext.py:6: ImportError
+_ test_a_recipe_prints_what_the_page_shows[models/covariance-and-moments.md:L308] _
+
+page = PosixPath('/Users/hgilde/dev/polars-online/.claude/slots/7/docs/models/covariance-and-moments.md')
+line = 308
+code = 'import numpy as np\nimport polars as pl\nfrom rheon import polars as rp\n\n# Simulate 500 features where only 5 carry...e.head(6).iter_rows(named=True):\n    print(f"{r[\'feature\']}: corr {r[\'corr\']:+.2f}, t_stat {r[\'t_stat\']:+.1f}")'
+shown = 'f7: corr +0.40, t_stat +19.2\nf42: corr -0.34, t_stat -16.0\nf250: corr +0.23, t_stat +10.7\nf99: corr +0.23, t_stat +10.6\nf401: corr -0.19, t_stat -8.5\nf275: corr -0.07, t_stat -3.1'
+tmp_path = PosixPath('/private/var/folders/5r/77k2t1vx1n50m75ysyl_z0qc0000gn/T/pytest-of-hgilde/pytest-5621/test_a_recipe_prints_what_the_12')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x10a61a510>
+
+    @pytest.mark.parametrize(
+        ("page", "line", "code", "shown"),
+        RECIPES,
+        ids=[f"{page.relative_to(REPO / 'docs').as_posix()}:L{line}" for page, line, _, _ in RECIPES],
+    )
+    def test_a_recipe_prints_what_the_page_shows(page, line, code, shown, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)  # a recipe writes its parquet files where it runs
+>       printed = run(code, page, _example_data(tmp_path))
+                                  ^^^^^^^^^^^^^^^^^^^^^^^
+
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:72: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:45: in _example_data
+    exec(compile(block, "docs/EXAMPLE-DATA.md: Example data", "exec"), ns)
+docs/EXAMPLE-DATA.md: Example data:6: in <module>
+    ???
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/__init__.py:25: in <module>
+    from rheon import corr, gram, spec
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/gram.py:78: in <module>
+    from rheon import _rheon as _native
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <noext._Block object at 0x10431e270>, name = 'rheon._rheon'
+path = ['/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon']
+target = None
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "rheon._rheon":
+>           raise ImportError("blocked: static-check classification")
+E           ImportError: blocked: static-check classification
+
+/Users/hgilde/dev/polars-online/.claude/coord/test-impact/classify/noext.py:6: ImportError
+_ test_a_recipe_prints_what_the_page_shows[models/covariance-and-moments.md:L428] _
+
+page = PosixPath('/Users/hgilde/dev/polars-online/.claude/slots/7/docs/models/covariance-and-moments.md')
+line = 428
+code = 'import numpy as np\nimport polars as pl\nfrom rheon import polars as rp\n\n# Simulate 10 series whose common pairwise...int(f"row {row}: truth {rho[row]:.1f}, deco\'s rho {level[row]:.2f}, the mean of ew_cov\'s corr {mean_corr[row]:.2f}")'
+shown = "row 1999: truth 0.2, deco's rho 0.19, the mean of ew_cov's corr 0.19\nrow 3999: truth 0.6, deco's rho 0.59, the mean of ew_cov's corr 0.60"
+tmp_path = PosixPath('/private/var/folders/5r/77k2t1vx1n50m75ysyl_z0qc0000gn/T/pytest-of-hgilde/pytest-5621/test_a_recipe_prints_what_the_13')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x10a61ae10>
+
+    @pytest.mark.parametrize(
+        ("page", "line", "code", "shown"),
+        RECIPES,
+        ids=[f"{page.relative_to(REPO / 'docs').as_posix()}:L{line}" for page, line, _, _ in RECIPES],
+    )
+    def test_a_recipe_prints_what_the_page_shows(page, line, code, shown, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)  # a recipe writes its parquet files where it runs
+>       printed = run(code, page, _example_data(tmp_path))
+                                  ^^^^^^^^^^^^^^^^^^^^^^^
+
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:72: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:45: in _example_data
+    exec(compile(block, "docs/EXAMPLE-DATA.md: Example data", "exec"), ns)
+docs/EXAMPLE-DATA.md: Example data:6: in <module>
+    ???
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/__init__.py:25: in <module>
+    from rheon import corr, gram, spec
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/gram.py:78: in <module>
+    from rheon import _rheon as _native
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <noext._Block object at 0x10431e270>, name = 'rheon._rheon'
+path = ['/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon']
+target = None
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "rheon._rheon":
+>           raise ImportError("blocked: static-check classification")
+E           ImportError: blocked: static-check classification
+
+/Users/hgilde/dev/polars-online/.claude/coord/test-impact/classify/noext.py:6: ImportError
+_ test_a_recipe_prints_what_the_page_shows[models/covariance-and-moments.md:L513] _
+
+page = PosixPath('/Users/hgilde/dev/polars-online/.claude/slots/7/docs/models/covariance-and-moments.md')
+line = 513
+code = 'import numpy as np\nimport polars as pl\nfrom rheon import polars as rp\n\n# Simulate 20 blocks of two latent prices ... triangle [1, r, 1]\n    print(f"{kind}: mean correlation {corr.mean():.2f} over {closed.height} blocks (truth 0.60)")'
+shown = 'plain: mean correlation 0.29 over 19 blocks (truth 0.60)\nkernel: mean correlation 0.59 over 19 blocks (truth 0.60)'
+tmp_path = PosixPath('/private/var/folders/5r/77k2t1vx1n50m75ysyl_z0qc0000gn/T/pytest-of-hgilde/pytest-5621/test_a_recipe_prints_what_the_14')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x10a6292e0>
+
+    @pytest.mark.parametrize(
+        ("page", "line", "code", "shown"),
+        RECIPES,
+        ids=[f"{page.relative_to(REPO / 'docs').as_posix()}:L{line}" for page, line, _, _ in RECIPES],
+    )
+    def test_a_recipe_prints_what_the_page_shows(page, line, code, shown, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)  # a recipe writes its parquet files where it runs
+>       printed = run(code, page, _example_data(tmp_path))
+                                  ^^^^^^^^^^^^^^^^^^^^^^^
+
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:72: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:45: in _example_data
+    exec(compile(block, "docs/EXAMPLE-DATA.md: Example data", "exec"), ns)
+docs/EXAMPLE-DATA.md: Example data:6: in <module>
+    ???
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/__init__.py:25: in <module>
+    from rheon import corr, gram, spec
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/gram.py:78: in <module>
+    from rheon import _rheon as _native
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <noext._Block object at 0x10431e270>, name = 'rheon._rheon'
+path = ['/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon']
+target = None
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "rheon._rheon":
+>           raise ImportError("blocked: static-check classification")
+E           ImportError: blocked: static-check classification
+
+/Users/hgilde/dev/polars-online/.claude/coord/test-impact/classify/noext.py:6: ImportError
+_ test_a_recipe_prints_what_the_page_shows[models/covariance-and-moments.md:L600] _
+
+page = PosixPath('/Users/hgilde/dev/polars-online/.claude/slots/7/docs/models/covariance-and-moments.md')
+line = 600
+code = 'import numpy as np\nimport polars as pl\nfrom rheon import polars as rp\n\n# Simulate a stream with a frozen price af...e):                  # findings ordered by severity\n    print(f"{r[\'severity\']}: {r[\'code\']} on {r[\'column\']}")'
+shown = 'price: longest run of one value 801, smallest value 97.3958\n size: longest run of one value 1, smallest value -999\n...3.22357\nwarning: frozen on price\nwarning: random_walk on price\nwarning: sentinel on size\ninfo: heavy_tails on size'
+tmp_path = PosixPath('/private/var/folders/5r/77k2t1vx1n50m75ysyl_z0qc0000gn/T/pytest-of-hgilde/pytest-5621/test_a_recipe_prints_what_the_15')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x10a1e57b0>
+
+    @pytest.mark.parametrize(
+        ("page", "line", "code", "shown"),
+        RECIPES,
+        ids=[f"{page.relative_to(REPO / 'docs').as_posix()}:L{line}" for page, line, _, _ in RECIPES],
+    )
+    def test_a_recipe_prints_what_the_page_shows(page, line, code, shown, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)  # a recipe writes its parquet files where it runs
+>       printed = run(code, page, _example_data(tmp_path))
+                                  ^^^^^^^^^^^^^^^^^^^^^^^
+
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:72: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:45: in _example_data
+    exec(compile(block, "docs/EXAMPLE-DATA.md: Example data", "exec"), ns)
+docs/EXAMPLE-DATA.md: Example data:6: in <module>
+    ???
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/__init__.py:25: in <module>
+    from rheon import corr, gram, spec
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/gram.py:78: in <module>
+    from rheon import _rheon as _native
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <noext._Block object at 0x10431e270>, name = 'rheon._rheon'
+path = ['/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon']
+target = None
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "rheon._rheon":
+>           raise ImportError("blocked: static-check classification")
+E           ImportError: blocked: static-check classification
+
+/Users/hgilde/dev/polars-online/.claude/coord/test-impact/classify/noext.py:6: ImportError
+_ test_a_recipe_prints_what_the_page_shows[models/covariance-and-moments.md:L687] _
+
+page = PosixPath('/Users/hgilde/dev/polars-online/.claude/slots/7/docs/models/covariance-and-moments.md')
+line = 687
+code = 'import numpy as np\nimport polars as pl\nfrom rheon import polars as rp\n\n# Simulate a 24-row sine wave buried in un...t([spec]).collect()\nlast = out["s"][-1]\nprint(f"24 h: {last[\'power_p0_y\']:.1f}, 10 h: {last[\'power_p1_y\']:.1f}")'
+shown = '24 h: 684.0, 10 h: 1.4'
+tmp_path = PosixPath('/private/var/folders/5r/77k2t1vx1n50m75ysyl_z0qc0000gn/T/pytest-of-hgilde/pytest-5621/test_a_recipe_prints_what_the_16')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x10a153930>
+
+    @pytest.mark.parametrize(
+        ("page", "line", "code", "shown"),
+        RECIPES,
+        ids=[f"{page.relative_to(REPO / 'docs').as_posix()}:L{line}" for page, line, _, _ in RECIPES],
+    )
+    def test_a_recipe_prints_what_the_page_shows(page, line, code, shown, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)  # a recipe writes its parquet files where it runs
+>       printed = run(code, page, _example_data(tmp_path))
+                                  ^^^^^^^^^^^^^^^^^^^^^^^
+
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:72: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:45: in _example_data
+    exec(compile(block, "docs/EXAMPLE-DATA.md: Example data", "exec"), ns)
+docs/EXAMPLE-DATA.md: Example data:6: in <module>
+    ???
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/__init__.py:25: in <module>
+    from rheon import corr, gram, spec
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/gram.py:78: in <module>
+    from rheon import _rheon as _native
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <noext._Block object at 0x10431e270>, name = 'rheon._rheon'
+path = ['/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon']
+target = None
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "rheon._rheon":
+>           raise ImportError("blocked: static-check classification")
+E           ImportError: blocked: static-check classification
+
+/Users/hgilde/dev/polars-online/.claude/coord/test-impact/classify/noext.py:6: ImportError
+_ test_a_recipe_prints_what_the_page_shows[models/forecasting-and-trees.md:L76] _
+
+page = PosixPath('/Users/hgilde/dev/polars-online/.claude/slots/7/docs/models/forecasting-and-trees.md')
+line = 76
+code = 'import math\n\nimport numpy as np\nimport polars as pl\nfrom rheon import polars as rp\n\n# Simulate a wandering tren... 5% anytime-valid evidence threshold\nprint(f"with_x predicts closer at the 5% level from row {passed.arg_true()[0]}")'
+shown = 'with_x: sigma_y at the last row 1.14\nnaive: sigma_y at the last row 2.21\nwith_x predicts closer at the 5% level from row 15'
+tmp_path = PosixPath('/private/var/folders/5r/77k2t1vx1n50m75ysyl_z0qc0000gn/T/pytest-of-hgilde/pytest-5621/test_a_recipe_prints_what_the_17')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x10a152a30>
+
+    @pytest.mark.parametrize(
+        ("page", "line", "code", "shown"),
+        RECIPES,
+        ids=[f"{page.relative_to(REPO / 'docs').as_posix()}:L{line}" for page, line, _, _ in RECIPES],
+    )
+    def test_a_recipe_prints_what_the_page_shows(page, line, code, shown, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)  # a recipe writes its parquet files where it runs
+>       printed = run(code, page, _example_data(tmp_path))
+                                  ^^^^^^^^^^^^^^^^^^^^^^^
+
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:72: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:45: in _example_data
+    exec(compile(block, "docs/EXAMPLE-DATA.md: Example data", "exec"), ns)
+docs/EXAMPLE-DATA.md: Example data:6: in <module>
+    ???
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/__init__.py:25: in <module>
+    from rheon import corr, gram, spec
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/gram.py:78: in <module>
+    from rheon import _rheon as _native
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <noext._Block object at 0x10431e270>, name = 'rheon._rheon'
+path = ['/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon']
+target = None
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "rheon._rheon":
+>           raise ImportError("blocked: static-check classification")
+E           ImportError: blocked: static-check classification
+
+/Users/hgilde/dev/polars-online/.claude/coord/test-impact/classify/noext.py:6: ImportError
+_ test_a_recipe_prints_what_the_page_shows[models/forecasting-and-trees.md:L168] _
+
+page = PosixPath('/Users/hgilde/dev/polars-online/.claude/slots/7/docs/models/forecasting-and-trees.md')
+line = 168
+code = 'import numpy as np\nimport polars as pl\nfrom rheon import polars as rp\n\n# Simulate AR(2): y_t = 2 + 0.6*y_{t-1} - ...("series.parquet"))\nfor row in bank.coef().iter_rows(named=True):\n    print(f"{row[\'term\']}: {row[\'coef\']:.3f}")'
+shown = 'intercept: 2.022\nlag1: 0.603\nlag2: -0.309'
+tmp_path = PosixPath('/private/var/folders/5r/77k2t1vx1n50m75ysyl_z0qc0000gn/T/pytest-of-hgilde/pytest-5621/test_a_recipe_prints_what_the_18')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x10a632d50>
+
+    @pytest.mark.parametrize(
+        ("page", "line", "code", "shown"),
+        RECIPES,
+        ids=[f"{page.relative_to(REPO / 'docs').as_posix()}:L{line}" for page, line, _, _ in RECIPES],
+    )
+    def test_a_recipe_prints_what_the_page_shows(page, line, code, shown, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)  # a recipe writes its parquet files where it runs
+>       printed = run(code, page, _example_data(tmp_path))
+                                  ^^^^^^^^^^^^^^^^^^^^^^^
+
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:72: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:45: in _example_data
+    exec(compile(block, "docs/EXAMPLE-DATA.md: Example data", "exec"), ns)
+docs/EXAMPLE-DATA.md: Example data:6: in <module>
+    ???
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/__init__.py:25: in <module>
+    from rheon import corr, gram, spec
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/gram.py:78: in <module>
+    from rheon import _rheon as _native
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <noext._Block object at 0x10431e270>, name = 'rheon._rheon'
+path = ['/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon']
+target = None
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "rheon._rheon":
+>           raise ImportError("blocked: static-check classification")
+E           ImportError: blocked: static-check classification
+
+/Users/hgilde/dev/polars-online/.claude/coord/test-impact/classify/noext.py:6: ImportError
+_ test_a_recipe_prints_what_the_page_shows[models/forecasting-and-trees.md:L197] _
+
+page = PosixPath('/Users/hgilde/dev/polars-online/.claude/slots/7/docs/models/forecasting-and-trees.md')
+line = 197
+code = 'import numpy as np\nimport polars as pl\nfrom rheon import polars as rp\n\n# Simulate hourly series: 10 + 0.001*t + 2...pec])\nbank.fit(lf)\nfor row in bank.coef().iter_rows(named=True):\n    print(f"{row[\'term\']}: {row[\'coef\']:.4g}")'
+shown = 'intercept: 3.983\nlag1: 0.6042\ntrend: 0.0003951\nday_sin: 0.8368\nday_cos: 0.3044'
+tmp_path = PosixPath('/private/var/folders/5r/77k2t1vx1n50m75ysyl_z0qc0000gn/T/pytest-of-hgilde/pytest-5621/test_a_recipe_prints_what_the_19')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x10a7168d0>
+
+    @pytest.mark.parametrize(
+        ("page", "line", "code", "shown"),
+        RECIPES,
+        ids=[f"{page.relative_to(REPO / 'docs').as_posix()}:L{line}" for page, line, _, _ in RECIPES],
+    )
+    def test_a_recipe_prints_what_the_page_shows(page, line, code, shown, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)  # a recipe writes its parquet files where it runs
+>       printed = run(code, page, _example_data(tmp_path))
+                                  ^^^^^^^^^^^^^^^^^^^^^^^
+
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:72: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:45: in _example_data
+    exec(compile(block, "docs/EXAMPLE-DATA.md: Example data", "exec"), ns)
+docs/EXAMPLE-DATA.md: Example data:6: in <module>
+    ???
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/__init__.py:25: in <module>
+    from rheon import corr, gram, spec
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/gram.py:78: in <module>
+    from rheon import _rheon as _native
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <noext._Block object at 0x10431e270>, name = 'rheon._rheon'
+path = ['/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon']
+target = None
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "rheon._rheon":
+>           raise ImportError("blocked: static-check classification")
+E           ImportError: blocked: static-check classification
+
+/Users/hgilde/dev/polars-online/.claude/coord/test-impact/classify/noext.py:6: ImportError
+_ test_a_recipe_prints_what_the_page_shows[models/forecasting-and-trees.md:L333] _
+
+page = PosixPath('/Users/hgilde/dev/polars-online/.claude/slots/7/docs/models/forecasting-and-trees.md')
+line = 333
+code = 'import numpy as np\nimport polars as pl\nfrom rheon import polars as rp\n\n# Simulate coupled series: a_t = 0.5*a_{t-...steps=2).filter(response="b", impulse="a")\nprint([(p, round(v, 2)) for p, v in irf.select("period", "value").rows()])'
+shown = 'a -> b: p = 1e-190\nb -> a: p = 0.98\n[(0, 0.0), (1, 0.38), (2, 0.32)]'
+tmp_path = PosixPath('/private/var/folders/5r/77k2t1vx1n50m75ysyl_z0qc0000gn/T/pytest-of-hgilde/pytest-5621/test_a_recipe_prints_what_the_20')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x10a2794d0>
+
+    @pytest.mark.parametrize(
+        ("page", "line", "code", "shown"),
+        RECIPES,
+        ids=[f"{page.relative_to(REPO / 'docs').as_posix()}:L{line}" for page, line, _, _ in RECIPES],
+    )
+    def test_a_recipe_prints_what_the_page_shows(page, line, code, shown, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)  # a recipe writes its parquet files where it runs
+>       printed = run(code, page, _example_data(tmp_path))
+                                  ^^^^^^^^^^^^^^^^^^^^^^^
+
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:72: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:45: in _example_data
+    exec(compile(block, "docs/EXAMPLE-DATA.md: Example data", "exec"), ns)
+docs/EXAMPLE-DATA.md: Example data:6: in <module>
+    ???
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/__init__.py:25: in <module>
+    from rheon import corr, gram, spec
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/gram.py:78: in <module>
+    from rheon import _rheon as _native
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <noext._Block object at 0x10431e270>, name = 'rheon._rheon'
+path = ['/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon']
+target = None
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "rheon._rheon":
+>           raise ImportError("blocked: static-check classification")
+E           ImportError: blocked: static-check classification
+
+/Users/hgilde/dev/polars-online/.claude/coord/test-impact/classify/noext.py:6: ImportError
+_ test_a_recipe_prints_what_the_page_shows[models/forecasting-and-trees.md:L504] _
+
+page = PosixPath('/Users/hgilde/dev/polars-online/.claude/slots/7/docs/models/forecasting-and-trees.md')
+line = 504
+code = 'import numpy as np\nimport polars as pl\nfrom rheon import polars as rp\n\n# Simulate a piecewise nonlinear target wi...tree", "ridge"):\n    mae = out[name].struct.field("resid_y").abs().mean()\n    print(f"{name:5} tail MAE: {mae:.3f}")'
+shown = 'tree  tail MAE: 0.265\nridge tail MAE: 1.059'
+tmp_path = PosixPath('/private/var/folders/5r/77k2t1vx1n50m75ysyl_z0qc0000gn/T/pytest-of-hgilde/pytest-5621/test_a_recipe_prints_what_the_21')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x10a583690>
+
+    @pytest.mark.parametrize(
+        ("page", "line", "code", "shown"),
+        RECIPES,
+        ids=[f"{page.relative_to(REPO / 'docs').as_posix()}:L{line}" for page, line, _, _ in RECIPES],
+    )
+    def test_a_recipe_prints_what_the_page_shows(page, line, code, shown, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)  # a recipe writes its parquet files where it runs
+>       printed = run(code, page, _example_data(tmp_path))
+                                  ^^^^^^^^^^^^^^^^^^^^^^^
+
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:72: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:45: in _example_data
+    exec(compile(block, "docs/EXAMPLE-DATA.md: Example data", "exec"), ns)
+docs/EXAMPLE-DATA.md: Example data:6: in <module>
+    ???
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/__init__.py:25: in <module>
+    from rheon import corr, gram, spec
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/gram.py:78: in <module>
+    from rheon import _rheon as _native
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <noext._Block object at 0x10431e270>, name = 'rheon._rheon'
+path = ['/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon']
+target = None
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "rheon._rheon":
+>           raise ImportError("blocked: static-check classification")
+E           ImportError: blocked: static-check classification
+
+/Users/hgilde/dev/polars-online/.claude/coord/test-impact/classify/noext.py:6: ImportError
+_ test_a_recipe_prints_what_the_page_shows[models/forecasting-and-trees.md:L536] _
+
+page = PosixPath('/Users/hgilde/dev/polars-online/.claude/slots/7/docs/models/forecasting-and-trees.md')
+line = 536
+code = 'import numpy as np\nimport polars as pl\nfrom rheon import polars as rp\n\n# Two lines meeting at x0 = 0, the right o...right else "left"\n        print(f"{mode:8} {side:5} MAE {mae:.3f}, 90% interval width {width:.2f}, holds {held:.2f}")'
+shown = 'mean     left  MAE 0.143, 90% interval width 0.54, holds 0.87\nmean     right MAE 0.456, 90% interval width 1.77, hol...ve left  MAE 0.050, 90% interval width 0.28, holds 0.92\nadaptive right MAE 0.423, 90% interval width 1.68, holds 0.88'
+tmp_path = PosixPath('/private/var/folders/5r/77k2t1vx1n50m75ysyl_z0qc0000gn/T/pytest-of-hgilde/pytest-5621/test_a_recipe_prints_what_the_22')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x10a5e34d0>
+
+    @pytest.mark.parametrize(
+        ("page", "line", "code", "shown"),
+        RECIPES,
+        ids=[f"{page.relative_to(REPO / 'docs').as_posix()}:L{line}" for page, line, _, _ in RECIPES],
+    )
+    def test_a_recipe_prints_what_the_page_shows(page, line, code, shown, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)  # a recipe writes its parquet files where it runs
+>       printed = run(code, page, _example_data(tmp_path))
+                                  ^^^^^^^^^^^^^^^^^^^^^^^
+
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:72: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:45: in _example_data
+    exec(compile(block, "docs/EXAMPLE-DATA.md: Example data", "exec"), ns)
+docs/EXAMPLE-DATA.md: Example data:6: in <module>
+    ???
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/__init__.py:25: in <module>
+    from rheon import corr, gram, spec
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/gram.py:78: in <module>
+    from rheon import _rheon as _native
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <noext._Block object at 0x10431e270>, name = 'rheon._rheon'
+path = ['/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon']
+target = None
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "rheon._rheon":
+>           raise ImportError("blocked: static-check classification")
+E           ImportError: blocked: static-check classification
+
+/Users/hgilde/dev/polars-online/.claude/coord/test-impact/classify/noext.py:6: ImportError
+_ test_a_recipe_prints_what_the_page_shows[models/forecasting-and-trees.md:L611] _
+
+page = PosixPath('/Users/hgilde/dev/polars-online/.claude/slots/7/docs/models/forecasting-and-trees.md')
+line = 611
+code = 'import numpy as np\nimport polars as pl\nfrom rheon import polars as rp\n\n# A smooth surface over two features, with...orest", "tree"):\n    mae = out[name].struct.field("resid_y").abs().mean()\n    print(f"{name:6} tail MAE: {mae:.3f}")'
+shown = 'forest tail MAE: 0.087\ntree   tail MAE: 0.160'
+tmp_path = PosixPath('/private/var/folders/5r/77k2t1vx1n50m75ysyl_z0qc0000gn/T/pytest-of-hgilde/pytest-5621/test_a_recipe_prints_what_the_23')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x10a562350>
+
+    @pytest.mark.parametrize(
+        ("page", "line", "code", "shown"),
+        RECIPES,
+        ids=[f"{page.relative_to(REPO / 'docs').as_posix()}:L{line}" for page, line, _, _ in RECIPES],
+    )
+    def test_a_recipe_prints_what_the_page_shows(page, line, code, shown, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)  # a recipe writes its parquet files where it runs
+>       printed = run(code, page, _example_data(tmp_path))
+                                  ^^^^^^^^^^^^^^^^^^^^^^^
+
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:72: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:45: in _example_data
+    exec(compile(block, "docs/EXAMPLE-DATA.md: Example data", "exec"), ns)
+docs/EXAMPLE-DATA.md: Example data:6: in <module>
+    ???
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/__init__.py:25: in <module>
+    from rheon import corr, gram, spec
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/gram.py:78: in <module>
+    from rheon import _rheon as _native
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <noext._Block object at 0x10431e270>, name = 'rheon._rheon'
+path = ['/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon']
+target = None
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "rheon._rheon":
+>           raise ImportError("blocked: static-check classification")
+E           ImportError: blocked: static-check classification
+
+/Users/hgilde/dev/polars-online/.claude/coord/test-impact/classify/noext.py:6: ImportError
+_______ test_a_recipe_prints_what_the_page_shows[models/regimes.md:L48] ________
+
+page = PosixPath('/Users/hgilde/dev/polars-online/.claude/slots/7/docs/models/regimes.md')
+line = 48
+code = 'import math\n\nimport numpy as np\nimport polars as pl\nfrom rheon import polars as rp\n\n# Simulate one column with ...passed[\'row\'][0]}" if passed.height else "never"\n    print(f"{col}: the evidence first passes the 5% level {when}")'
+shown = 'edge: the evidence first passes the 5% level at row 324\nnone: the evidence first passes the 5% level never'
+tmp_path = PosixPath('/private/var/folders/5r/77k2t1vx1n50m75ysyl_z0qc0000gn/T/pytest-of-hgilde/pytest-5621/test_a_recipe_prints_what_the_24')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x10a5e0360>
+
+    @pytest.mark.parametrize(
+        ("page", "line", "code", "shown"),
+        RECIPES,
+        ids=[f"{page.relative_to(REPO / 'docs').as_posix()}:L{line}" for page, line, _, _ in RECIPES],
+    )
+    def test_a_recipe_prints_what_the_page_shows(page, line, code, shown, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)  # a recipe writes its parquet files where it runs
+>       printed = run(code, page, _example_data(tmp_path))
+                                  ^^^^^^^^^^^^^^^^^^^^^^^
+
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:72: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:45: in _example_data
+    exec(compile(block, "docs/EXAMPLE-DATA.md: Example data", "exec"), ns)
+docs/EXAMPLE-DATA.md: Example data:6: in <module>
+    ???
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/__init__.py:25: in <module>
+    from rheon import corr, gram, spec
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/gram.py:78: in <module>
+    from rheon import _rheon as _native
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <noext._Block object at 0x10431e270>, name = 'rheon._rheon'
+path = ['/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon']
+target = None
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "rheon._rheon":
+>           raise ImportError("blocked: static-check classification")
+E           ImportError: blocked: static-check classification
+
+/Users/hgilde/dev/polars-online/.claude/coord/test-impact/classify/noext.py:6: ImportError
+_______ test_a_recipe_prints_what_the_page_shows[models/regimes.md:L154] _______
+
+page = PosixPath('/Users/hgilde/dev/polars-online/.claude/slots/7/docs/models/regimes.md')
+line = 154
+code = 'import numpy as np\nimport polars as pl\nfrom rheon import polars as rp\n\n# Simulate two series switching from corre...")).iter_rows(named=True):\n    print(f"flag at row {r[\'row\']}: stat {r[\'stat\']:.2f} past crit {r[\'crit\']:.2f}")'
+shown = 'flag at row 2286: stat 1.85 past crit 1.83'
+tmp_path = PosixPath('/private/var/folders/5r/77k2t1vx1n50m75ysyl_z0qc0000gn/T/pytest-of-hgilde/pytest-5621/test_a_recipe_prints_what_the_25')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x10a1070e0>
+
+    @pytest.mark.parametrize(
+        ("page", "line", "code", "shown"),
+        RECIPES,
+        ids=[f"{page.relative_to(REPO / 'docs').as_posix()}:L{line}" for page, line, _, _ in RECIPES],
+    )
+    def test_a_recipe_prints_what_the_page_shows(page, line, code, shown, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)  # a recipe writes its parquet files where it runs
+>       printed = run(code, page, _example_data(tmp_path))
+                                  ^^^^^^^^^^^^^^^^^^^^^^^
+
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:72: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:45: in _example_data
+    exec(compile(block, "docs/EXAMPLE-DATA.md: Example data", "exec"), ns)
+docs/EXAMPLE-DATA.md: Example data:6: in <module>
+    ???
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/__init__.py:25: in <module>
+    from rheon import corr, gram, spec
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/gram.py:78: in <module>
+    from rheon import _rheon as _native
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <noext._Block object at 0x10431e270>, name = 'rheon._rheon'
+path = ['/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon']
+target = None
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "rheon._rheon":
+>           raise ImportError("blocked: static-check classification")
+E           ImportError: blocked: static-check classification
+
+/Users/hgilde/dev/polars-online/.claude/coord/test-impact/classify/noext.py:6: ImportError
+_______ test_a_recipe_prints_what_the_page_shows[models/regimes.md:L242] _______
+
+page = PosixPath('/Users/hgilde/dev/polars-online/.claude/slots/7/docs/models/regimes.md')
+line = 242
+code = 'import numpy as np\nimport polars as pl\nfrom rheon import polars as rp\n\n# Simulate a series whose standard deviati...row {out[\'began\'][row]}")\nprint(f"largest p_change on rows 1000 to 1049: {out[\'p_change\'][1000:1050].max():.2f}")'
+shown = 'first row whose run began after the break: 1009, dated to row 1001\nrow 1050: the regime began at row 1001\nrow 1999: the regime began at row 1001\nlargest p_change on rows 1000 to 1049: 0.02'
+tmp_path = PosixPath('/private/var/folders/5r/77k2t1vx1n50m75ysyl_z0qc0000gn/T/pytest-of-hgilde/pytest-5621/test_a_recipe_prints_what_the_26')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x10a1c99b0>
+
+    @pytest.mark.parametrize(
+        ("page", "line", "code", "shown"),
+        RECIPES,
+        ids=[f"{page.relative_to(REPO / 'docs').as_posix()}:L{line}" for page, line, _, _ in RECIPES],
+    )
+    def test_a_recipe_prints_what_the_page_shows(page, line, code, shown, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)  # a recipe writes its parquet files where it runs
+>       printed = run(code, page, _example_data(tmp_path))
+                                  ^^^^^^^^^^^^^^^^^^^^^^^
+
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:72: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:45: in _example_data
+    exec(compile(block, "docs/EXAMPLE-DATA.md: Example data", "exec"), ns)
+docs/EXAMPLE-DATA.md: Example data:6: in <module>
+    ???
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/__init__.py:25: in <module>
+    from rheon import corr, gram, spec
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/gram.py:78: in <module>
+    from rheon import _rheon as _native
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <noext._Block object at 0x10431e270>, name = 'rheon._rheon'
+path = ['/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon']
+target = None
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "rheon._rheon":
+>           raise ImportError("blocked: static-check classification")
+E           ImportError: blocked: static-check classification
+
+/Users/hgilde/dev/polars-online/.claude/coord/test-impact/classify/noext.py:6: ImportError
+_______ test_a_recipe_prints_what_the_page_shows[models/regimes.md:L412] _______
+
+page = PosixPath('/Users/hgilde/dev/polars-online/.claude/slots/7/docs/models/regimes.md')
+line = 412
+code = 'import numpy as np\nimport polars as pl\nfrom rheon import polars as rp\n\n# Simulate a sticky two-state Markov chain...ter\nprint(f"rows in their true state: the filter {max(right, 1 - right):.2f}, the nearest true center {nearest:.2f}")'
+shown = 'rows in their true state: the filter 0.92, the nearest true center 0.85'
+tmp_path = PosixPath('/private/var/folders/5r/77k2t1vx1n50m75ysyl_z0qc0000gn/T/pytest-of-hgilde/pytest-5621/test_a_recipe_prints_what_the_27')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x10a6e3cb0>
+
+    @pytest.mark.parametrize(
+        ("page", "line", "code", "shown"),
+        RECIPES,
+        ids=[f"{page.relative_to(REPO / 'docs').as_posix()}:L{line}" for page, line, _, _ in RECIPES],
+    )
+    def test_a_recipe_prints_what_the_page_shows(page, line, code, shown, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)  # a recipe writes its parquet files where it runs
+>       printed = run(code, page, _example_data(tmp_path))
+                                  ^^^^^^^^^^^^^^^^^^^^^^^
+
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:72: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:45: in _example_data
+    exec(compile(block, "docs/EXAMPLE-DATA.md: Example data", "exec"), ns)
+docs/EXAMPLE-DATA.md: Example data:6: in <module>
+    ???
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/__init__.py:25: in <module>
+    from rheon import corr, gram, spec
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/gram.py:78: in <module>
+    from rheon import _rheon as _native
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <noext._Block object at 0x10431e270>, name = 'rheon._rheon'
+path = ['/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon']
+target = None
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "rheon._rheon":
+>           raise ImportError("blocked: static-check classification")
+E           ImportError: blocked: static-check classification
+
+/Users/hgilde/dev/polars-online/.claude/coord/test-impact/classify/noext.py:6: ImportError
+_______ test_a_recipe_prints_what_the_page_shows[models/regimes.md:L499] _______
+
+page = PosixPath('/Users/hgilde/dev/polars-online/.claude/slots/7/docs/models/regimes.md')
+line = 499
+code = 'import numpy as np\nimport polars as pl\nfrom rheon import polars as rp\n\n# Simulate a 1-node Hawkes process (mu=0.5...print(f"mu: true 0.50, found {coef[\'mu\']:.2f}")\nprint(f"alpha: true 0.60, found {coef[\'alpha_event_beta2\']:.2f}")'
+shown = 'mu: true 0.50, found 0.51\nalpha: true 0.60, found 0.59'
+tmp_path = PosixPath('/private/var/folders/5r/77k2t1vx1n50m75ysyl_z0qc0000gn/T/pytest-of-hgilde/pytest-5621/test_a_recipe_prints_what_the_28')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x10a6a7cb0>
+
+    @pytest.mark.parametrize(
+        ("page", "line", "code", "shown"),
+        RECIPES,
+        ids=[f"{page.relative_to(REPO / 'docs').as_posix()}:L{line}" for page, line, _, _ in RECIPES],
+    )
+    def test_a_recipe_prints_what_the_page_shows(page, line, code, shown, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)  # a recipe writes its parquet files where it runs
+>       printed = run(code, page, _example_data(tmp_path))
+                                  ^^^^^^^^^^^^^^^^^^^^^^^
+
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:72: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:45: in _example_data
+    exec(compile(block, "docs/EXAMPLE-DATA.md: Example data", "exec"), ns)
+docs/EXAMPLE-DATA.md: Example data:6: in <module>
+    ???
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/__init__.py:25: in <module>
+    from rheon import corr, gram, spec
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/gram.py:78: in <module>
+    from rheon import _rheon as _native
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <noext._Block object at 0x10431e270>, name = 'rheon._rheon'
+path = ['/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon']
+target = None
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "rheon._rheon":
+>           raise ImportError("blocked: static-check classification")
+E           ImportError: blocked: static-check classification
+
+/Users/hgilde/dev/polars-online/.claude/coord/test-impact/classify/noext.py:6: ImportError
+______ test_a_recipe_prints_what_the_page_shows[models/regression.md:L75] ______
+
+page = PosixPath('/Users/hgilde/dev/polars-online/.claude/slots/7/docs/models/regression.md')
+line = 75
+code = 'import numpy as np\nimport polars as pl\nfrom rheon import polars as rp\n\n# Simulate a slope on x drifting linearly ...x").iter_rows(named=True):\n    print(f"half-life {r[\'instance\']}, ridge {r[\'ridge\']:g}: slope {r[\'coef\']:.2f}")'
+shown = 'the true slope at the last row: 3.00\nhalf-life @h200, ridge 1e-06: slope 2.98\nhalf-life @h200, ridge 0.1: slope 2.71\nhalf-life @h20000, ridge 1e-06: slope 2.11\nhalf-life @h20000, ridge 0.1: slope 1.92'
+tmp_path = PosixPath('/private/var/folders/5r/77k2t1vx1n50m75ysyl_z0qc0000gn/T/pytest-of-hgilde/pytest-5621/test_a_recipe_prints_what_the_29')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x10a5d8ad0>
+
+    @pytest.mark.parametrize(
+        ("page", "line", "code", "shown"),
+        RECIPES,
+        ids=[f"{page.relative_to(REPO / 'docs').as_posix()}:L{line}" for page, line, _, _ in RECIPES],
+    )
+    def test_a_recipe_prints_what_the_page_shows(page, line, code, shown, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)  # a recipe writes its parquet files where it runs
+>       printed = run(code, page, _example_data(tmp_path))
+                                  ^^^^^^^^^^^^^^^^^^^^^^^
+
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:72: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:45: in _example_data
+    exec(compile(block, "docs/EXAMPLE-DATA.md: Example data", "exec"), ns)
+docs/EXAMPLE-DATA.md: Example data:6: in <module>
+    ???
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/__init__.py:25: in <module>
+    from rheon import corr, gram, spec
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/gram.py:78: in <module>
+    from rheon import _rheon as _native
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <noext._Block object at 0x10431e270>, name = 'rheon._rheon'
+path = ['/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon']
+target = None
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "rheon._rheon":
+>           raise ImportError("blocked: static-check classification")
+E           ImportError: blocked: static-check classification
+
+/Users/hgilde/dev/polars-online/.claude/coord/test-impact/classify/noext.py:6: ImportError
+_____ test_a_recipe_prints_what_the_page_shows[models/regression.md:L181] ______
+
+page = PosixPath('/Users/hgilde/dev/polars-online/.claude/slots/7/docs/models/regression.md')
+line = 181
+code = 'import numpy as np\nimport polars as pl\nfrom rheon import polars as rp\n\n# Simulate y = 0.5 + slope * x0 - x1 + noi...print("rls\'s coefficients at the last row:", [round(c, 2) for c in out["rls"].struct.field("coef").drop_nulls()[-1]])'
+shown = "the two predictions differ by less than 1e-9 on every row: True\nplanted at the last row: [0.50, 2.00, -1.00]\nrls's coefficients at the last row: [0.52, 1.92, -0.99]"
+tmp_path = PosixPath('/private/var/folders/5r/77k2t1vx1n50m75ysyl_z0qc0000gn/T/pytest-of-hgilde/pytest-5621/test_a_recipe_prints_what_the_30')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x10a583690>
+
+    @pytest.mark.parametrize(
+        ("page", "line", "code", "shown"),
+        RECIPES,
+        ids=[f"{page.relative_to(REPO / 'docs').as_posix()}:L{line}" for page, line, _, _ in RECIPES],
+    )
+    def test_a_recipe_prints_what_the_page_shows(page, line, code, shown, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)  # a recipe writes its parquet files where it runs
+>       printed = run(code, page, _example_data(tmp_path))
+                                  ^^^^^^^^^^^^^^^^^^^^^^^
+
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:72: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:45: in _example_data
+    exec(compile(block, "docs/EXAMPLE-DATA.md: Example data", "exec"), ns)
+docs/EXAMPLE-DATA.md: Example data:6: in <module>
+    ???
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/__init__.py:25: in <module>
+    from rheon import corr, gram, spec
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/gram.py:78: in <module>
+    from rheon import _rheon as _native
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <noext._Block object at 0x10431e270>, name = 'rheon._rheon'
+path = ['/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon']
+target = None
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "rheon._rheon":
+>           raise ImportError("blocked: static-check classification")
+E           ImportError: blocked: static-check classification
+
+/Users/hgilde/dev/polars-online/.claude/coord/test-impact/classify/noext.py:6: ImportError
+_____ test_a_recipe_prints_what_the_page_shows[models/regression.md:L264] ______
+
+page = PosixPath('/Users/hgilde/dev/polars-online/.claude/slots/7/docs/models/regression.md')
+line = 264
+code = 'import numpy as np\nimport polars as pl\nfrom rheon import polars as rp\n\n# Generate 20 features where only x0, x1, ...zero: {kept.height} of {slopes.height}:",\n      {r["term"]: round(r["coef"], 2) for r in kept.iter_rows(named=True)})'
+shown = "penalty in force at the last row: 0.03\nplanted: x0 2.00, x1 -1.50, x2 1.00, the other 17 0\ncoefficients left nonzero: 3 of 20: {'x0': 1.97, 'x1': -1.44, 'x2': 0.99}"
+tmp_path = PosixPath('/private/var/folders/5r/77k2t1vx1n50m75ysyl_z0qc0000gn/T/pytest-of-hgilde/pytest-5621/test_a_recipe_prints_what_the_31')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x10a105be0>
+
+    @pytest.mark.parametrize(
+        ("page", "line", "code", "shown"),
+        RECIPES,
+        ids=[f"{page.relative_to(REPO / 'docs').as_posix()}:L{line}" for page, line, _, _ in RECIPES],
+    )
+    def test_a_recipe_prints_what_the_page_shows(page, line, code, shown, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)  # a recipe writes its parquet files where it runs
+>       printed = run(code, page, _example_data(tmp_path))
+                                  ^^^^^^^^^^^^^^^^^^^^^^^
+
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:72: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:45: in _example_data
+    exec(compile(block, "docs/EXAMPLE-DATA.md: Example data", "exec"), ns)
+docs/EXAMPLE-DATA.md: Example data:6: in <module>
+    ???
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/__init__.py:25: in <module>
+    from rheon import corr, gram, spec
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/gram.py:78: in <module>
+    from rheon import _rheon as _native
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <noext._Block object at 0x10431e270>, name = 'rheon._rheon'
+path = ['/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon']
+target = None
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "rheon._rheon":
+>           raise ImportError("blocked: static-check classification")
+E           ImportError: blocked: static-check classification
+
+/Users/hgilde/dev/polars-online/.claude/coord/test-impact/classify/noext.py:6: ImportError
+_____ test_a_recipe_prints_what_the_page_shows[models/regression.md:L417] ______
+
+page = PosixPath('/Users/hgilde/dev/polars-online/.claude/slots/7/docs/models/regression.md')
+line = 417
+code = 'import numpy as np\nimport polars as pl\nfrom rheon import polars as rp\n\n# Simulate a slope on x that jumps from 1 ...ridge"].struct.field("coef")[row][1]\n    print(f"row {row}: truth {slope[row]:.0f}, kalman {k:.2f}, ewridge {e:.2f}")'
+shown = 'row 1999: truth 1, kalman 1.00, ewridge 1.01\nrow 2010: truth 3, kalman 1.56, ewridge 1.09\nrow 2050: truth 3, kalman 2.76, ewridge 1.45\nrow 2200: truth 3, kalman 3.04, ewridge 2.05'
+tmp_path = PosixPath('/private/var/folders/5r/77k2t1vx1n50m75ysyl_z0qc0000gn/T/pytest-of-hgilde/pytest-5621/test_a_recipe_prints_what_the_32')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x10a581780>
+
+    @pytest.mark.parametrize(
+        ("page", "line", "code", "shown"),
+        RECIPES,
+        ids=[f"{page.relative_to(REPO / 'docs').as_posix()}:L{line}" for page, line, _, _ in RECIPES],
+    )
+    def test_a_recipe_prints_what_the_page_shows(page, line, code, shown, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)  # a recipe writes its parquet files where it runs
+>       printed = run(code, page, _example_data(tmp_path))
+                                  ^^^^^^^^^^^^^^^^^^^^^^^
+
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:72: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:45: in _example_data
+    exec(compile(block, "docs/EXAMPLE-DATA.md: Example data", "exec"), ns)
+docs/EXAMPLE-DATA.md: Example data:6: in <module>
+    ???
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/__init__.py:25: in <module>
+    from rheon import corr, gram, spec
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/gram.py:78: in <module>
+    from rheon import _rheon as _native
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <noext._Block object at 0x10431e270>, name = 'rheon._rheon'
+path = ['/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon']
+target = None
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "rheon._rheon":
+>           raise ImportError("blocked: static-check classification")
+E           ImportError: blocked: static-check classification
+
+/Users/hgilde/dev/polars-online/.claude/coord/test-impact/classify/noext.py:6: ImportError
+_____ test_a_recipe_prints_what_the_page_shows[models/regression.md:L510] ______
+
+page = PosixPath('/Users/hgilde/dev/polars-online/.claude/slots/7/docs/models/regression.md')
+line = 510
+code = 'import numpy as np\nimport polars as pl\nfrom rheon import polars as rp\n\n# Simulate y = 1 + 2x + noise with ~2% of ...bank.coef().filter(pl.col("term") == "x").iter_rows(named=True):\n    print(f"{r[\'spec\']}: slope {r[\'coef\']:.2f}")'
+shown = 'wild rows: 218 of 10000; the true slope: 2\newridge: slope 2.89\nhuber: slope 2.02\nhuber_rms: slope 2.18\nmedian: slope 2.03'
+tmp_path = PosixPath('/private/var/folders/5r/77k2t1vx1n50m75ysyl_z0qc0000gn/T/pytest-of-hgilde/pytest-5621/test_a_recipe_prints_what_the_33')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x10a5fc980>
+
+    @pytest.mark.parametrize(
+        ("page", "line", "code", "shown"),
+        RECIPES,
+        ids=[f"{page.relative_to(REPO / 'docs').as_posix()}:L{line}" for page, line, _, _ in RECIPES],
+    )
+    def test_a_recipe_prints_what_the_page_shows(page, line, code, shown, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)  # a recipe writes its parquet files where it runs
+>       printed = run(code, page, _example_data(tmp_path))
+                                  ^^^^^^^^^^^^^^^^^^^^^^^
+
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:72: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:45: in _example_data
+    exec(compile(block, "docs/EXAMPLE-DATA.md: Example data", "exec"), ns)
+docs/EXAMPLE-DATA.md: Example data:6: in <module>
+    ???
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/__init__.py:25: in <module>
+    from rheon import corr, gram, spec
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/gram.py:78: in <module>
+    from rheon import _rheon as _native
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <noext._Block object at 0x10431e270>, name = 'rheon._rheon'
+path = ['/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon']
+target = None
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "rheon._rheon":
+>           raise ImportError("blocked: static-check classification")
+E           ImportError: blocked: static-check classification
+
+/Users/hgilde/dev/polars-online/.claude/coord/test-impact/classify/noext.py:6: ImportError
+_____ test_a_recipe_prints_what_the_page_shows[models/regression.md:L612] ______
+
+page = PosixPath('/Users/hgilde/dev/polars-online/.claude/slots/7/docs/models/regression.md')
+line = 612
+code = 'import numpy as np\nimport polars as pl\nfrom rheon import polars as rp\n\n# Simulate y = 1 + 2x + N(0, 1); its true ...] for r in bank.coef().iter_rows(named=True)}\nprint(f"found: intercept {c[\'intercept\']:.2f}, slope {c[\'x\']:.2f}")'
+shown = 'the true line: intercept 2.28, slope 2.00\nfound: intercept 2.31, slope 1.99'
+tmp_path = PosixPath('/private/var/folders/5r/77k2t1vx1n50m75ysyl_z0qc0000gn/T/pytest-of-hgilde/pytest-5621/test_a_recipe_prints_what_the_34')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x10a5feeb0>
+
+    @pytest.mark.parametrize(
+        ("page", "line", "code", "shown"),
+        RECIPES,
+        ids=[f"{page.relative_to(REPO / 'docs').as_posix()}:L{line}" for page, line, _, _ in RECIPES],
+    )
+    def test_a_recipe_prints_what_the_page_shows(page, line, code, shown, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)  # a recipe writes its parquet files where it runs
+>       printed = run(code, page, _example_data(tmp_path))
+                                  ^^^^^^^^^^^^^^^^^^^^^^^
+
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:72: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:45: in _example_data
+    exec(compile(block, "docs/EXAMPLE-DATA.md: Example data", "exec"), ns)
+docs/EXAMPLE-DATA.md: Example data:6: in <module>
+    ???
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/__init__.py:25: in <module>
+    from rheon import corr, gram, spec
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/gram.py:78: in <module>
+    from rheon import _rheon as _native
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <noext._Block object at 0x10431e270>, name = 'rheon._rheon'
+path = ['/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon']
+target = None
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "rheon._rheon":
+>           raise ImportError("blocked: static-check classification")
+E           ImportError: blocked: static-check classification
+
+/Users/hgilde/dev/polars-online/.claude/coord/test-impact/classify/noext.py:6: ImportError
+_____ test_a_recipe_prints_what_the_page_shows[models/regression.md:L708] ______
+
+page = PosixPath('/Users/hgilde/dev/polars-online/.claude/slots/7/docs/models/regression.md')
+line = 708
+code = 'import numpy as np\nimport polars as pl\nfrom rheon import polars as rp\n\n# Simulate y = 1 + 0.5x + Exp(1); its true...] for r in bank.coef().iter_rows(named=True)}\nprint(f"found: intercept {c[\'intercept\']:.2f}, slope {c[\'x\']:.2f}")'
+shown = 'found: intercept 3.03, slope 0.51'
+tmp_path = PosixPath('/private/var/folders/5r/77k2t1vx1n50m75ysyl_z0qc0000gn/T/pytest-of-hgilde/pytest-5621/test_a_recipe_prints_what_the_35')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x10a215080>
+
+    @pytest.mark.parametrize(
+        ("page", "line", "code", "shown"),
+        RECIPES,
+        ids=[f"{page.relative_to(REPO / 'docs').as_posix()}:L{line}" for page, line, _, _ in RECIPES],
+    )
+    def test_a_recipe_prints_what_the_page_shows(page, line, code, shown, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)  # a recipe writes its parquet files where it runs
+>       printed = run(code, page, _example_data(tmp_path))
+                                  ^^^^^^^^^^^^^^^^^^^^^^^
+
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:72: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:45: in _example_data
+    exec(compile(block, "docs/EXAMPLE-DATA.md: Example data", "exec"), ns)
+docs/EXAMPLE-DATA.md: Example data:6: in <module>
+    ???
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/__init__.py:25: in <module>
+    from rheon import corr, gram, spec
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/gram.py:78: in <module>
+    from rheon import _rheon as _native
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <noext._Block object at 0x10431e270>, name = 'rheon._rheon'
+path = ['/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon']
+target = None
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "rheon._rheon":
+>           raise ImportError("blocked: static-check classification")
+E           ImportError: blocked: static-check classification
+
+/Users/hgilde/dev/polars-online/.claude/coord/test-impact/classify/noext.py:6: ImportError
+_____ test_a_recipe_prints_what_the_page_shows[models/regression.md:L826] ______
+
+page = PosixPath('/Users/hgilde/dev/polars-online/.claude/slots/7/docs/models/regression.md')
+line = 826
+code = 'import numpy as np\nimport polars as pl\nfrom rheon import polars as rp\n\n# Simulate Poisson counts with log-rate 0....': 0.3, \'x1\': -0.2}")\nprint("fitted:", {r["term"]: round(r["coef"], 2) for r in bank.coef().iter_rows(named=True)})'
+shown = "truth:  {'intercept': 0.5, 'x0': 0.3, 'x1': -0.2}\nfitted: {'intercept': 0.51, 'x0': 0.31, 'x1': -0.21}"
+tmp_path = PosixPath('/private/var/folders/5r/77k2t1vx1n50m75ysyl_z0qc0000gn/T/pytest-of-hgilde/pytest-5621/test_a_recipe_prints_what_the_36')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x10a5fc9f0>
+
+    @pytest.mark.parametrize(
+        ("page", "line", "code", "shown"),
+        RECIPES,
+        ids=[f"{page.relative_to(REPO / 'docs').as_posix()}:L{line}" for page, line, _, _ in RECIPES],
+    )
+    def test_a_recipe_prints_what_the_page_shows(page, line, code, shown, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)  # a recipe writes its parquet files where it runs
+>       printed = run(code, page, _example_data(tmp_path))
+                                  ^^^^^^^^^^^^^^^^^^^^^^^
+
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:72: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:45: in _example_data
+    exec(compile(block, "docs/EXAMPLE-DATA.md: Example data", "exec"), ns)
+docs/EXAMPLE-DATA.md: Example data:6: in <module>
+    ???
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/__init__.py:25: in <module>
+    from rheon import corr, gram, spec
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/gram.py:78: in <module>
+    from rheon import _rheon as _native
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <noext._Block object at 0x10431e270>, name = 'rheon._rheon'
+path = ['/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon']
+target = None
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "rheon._rheon":
+>           raise ImportError("blocked: static-check classification")
+E           ImportError: blocked: static-check classification
+
+/Users/hgilde/dev/polars-online/.claude/coord/test-impact/classify/noext.py:6: ImportError
+_____ test_a_recipe_prints_what_the_page_shows[models/regression.md:L926] ______
+
+page = PosixPath('/Users/hgilde/dev/polars-online/.claude/slots/7/docs/models/regression.md')
+line = 926
+code = 'import numpy as np\nimport polars as pl\nfrom rheon import polars as rp\n\n# Simulate y = 1 + 2*x0 - x1 + noise.\nrng..."coef"], 2) for r in bank.coef().filter(pl.col("spec") == name).iter_rows(named=True)}\n    print(f"{name}: {fitted}")'
+shown = "free: {'intercept': 0.99, 'x0': 2.02, 'x1': -0.98}\ncapped: {'intercept': 0.89, 'x0': 1.48, 'x1': -1.09}"
+tmp_path = PosixPath('/private/var/folders/5r/77k2t1vx1n50m75ysyl_z0qc0000gn/T/pytest-of-hgilde/pytest-5621/test_a_recipe_prints_what_the_37')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x10a582c80>
+
+    @pytest.mark.parametrize(
+        ("page", "line", "code", "shown"),
+        RECIPES,
+        ids=[f"{page.relative_to(REPO / 'docs').as_posix()}:L{line}" for page, line, _, _ in RECIPES],
+    )
+    def test_a_recipe_prints_what_the_page_shows(page, line, code, shown, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)  # a recipe writes its parquet files where it runs
+>       printed = run(code, page, _example_data(tmp_path))
+                                  ^^^^^^^^^^^^^^^^^^^^^^^
+
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:72: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:45: in _example_data
+    exec(compile(block, "docs/EXAMPLE-DATA.md: Example data", "exec"), ns)
+docs/EXAMPLE-DATA.md: Example data:6: in <module>
+    ???
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/__init__.py:25: in <module>
+    from rheon import corr, gram, spec
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/gram.py:78: in <module>
+    from rheon import _rheon as _native
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <noext._Block object at 0x10431e270>, name = 'rheon._rheon'
+path = ['/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon']
+target = None
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "rheon._rheon":
+>           raise ImportError("blocked: static-check classification")
+E           ImportError: blocked: static-check classification
+
+/Users/hgilde/dev/polars-online/.claude/coord/test-impact/classify/noext.py:6: ImportError
+_____ test_a_recipe_prints_what_the_page_shows[models/regression.md:L1016] _____
+
+page = PosixPath('/Users/hgilde/dev/polars-online/.claude/slots/7/docs/models/regression.md')
+line = 1016
+code = 'import numpy as np\nimport polars as pl\nfrom rheon import polars as rp\n\n# Simulate a binary target driven only by ...: {len(kept)} of {slopes.height}: {kept}")\nprint(f"rows of the second half classed right, out-of-sample: {hits:.2f}")'
+shown = "coefficients left nonzero: 5 of 50: ['x0', 'x1', 'x2', 'x3', 'x4']\nrows of the second half classed right, out-of-sample: 0.81"
+tmp_path = PosixPath('/private/var/folders/5r/77k2t1vx1n50m75ysyl_z0qc0000gn/T/pytest-of-hgilde/pytest-5621/test_a_recipe_prints_what_the_38')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x10a649cc0>
+
+    @pytest.mark.parametrize(
+        ("page", "line", "code", "shown"),
+        RECIPES,
+        ids=[f"{page.relative_to(REPO / 'docs').as_posix()}:L{line}" for page, line, _, _ in RECIPES],
+    )
+    def test_a_recipe_prints_what_the_page_shows(page, line, code, shown, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)  # a recipe writes its parquet files where it runs
+>       printed = run(code, page, _example_data(tmp_path))
+                                  ^^^^^^^^^^^^^^^^^^^^^^^
+
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:72: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:45: in _example_data
+    exec(compile(block, "docs/EXAMPLE-DATA.md: Example data", "exec"), ns)
+docs/EXAMPLE-DATA.md: Example data:6: in <module>
+    ???
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/__init__.py:25: in <module>
+    from rheon import corr, gram, spec
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/gram.py:78: in <module>
+    from rheon import _rheon as _native
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <noext._Block object at 0x10431e270>, name = 'rheon._rheon'
+path = ['/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon']
+target = None
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "rheon._rheon":
+>           raise ImportError("blocked: static-check classification")
+E           ImportError: blocked: static-check classification
+
+/Users/hgilde/dev/polars-online/.claude/coord/test-impact/classify/noext.py:6: ImportError
+_____ test_a_recipe_prints_what_the_page_shows[models/regression.md:L1130] _____
+
+page = PosixPath('/Users/hgilde/dev/polars-online/.claude/slots/7/docs/models/regression.md')
+line = 1130
+code = 'import numpy as np\nimport polars as pl\nfrom rheon import polars as rp\n\n# Simulate Poisson counts with true log-me...fficients (on the log-link scale).\nprint({r["term"]: round(r["coef"], 2) for r in bank.coef().iter_rows(named=True)})'
+shown = "{'intercept': 0.5, 'x': 0.3}"
+tmp_path = PosixPath('/private/var/folders/5r/77k2t1vx1n50m75ysyl_z0qc0000gn/T/pytest-of-hgilde/pytest-5621/test_a_recipe_prints_what_the_39')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x10a61c2f0>
+
+    @pytest.mark.parametrize(
+        ("page", "line", "code", "shown"),
+        RECIPES,
+        ids=[f"{page.relative_to(REPO / 'docs').as_posix()}:L{line}" for page, line, _, _ in RECIPES],
+    )
+    def test_a_recipe_prints_what_the_page_shows(page, line, code, shown, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)  # a recipe writes its parquet files where it runs
+>       printed = run(code, page, _example_data(tmp_path))
+                                  ^^^^^^^^^^^^^^^^^^^^^^^
+
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:72: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:45: in _example_data
+    exec(compile(block, "docs/EXAMPLE-DATA.md: Example data", "exec"), ns)
+docs/EXAMPLE-DATA.md: Example data:6: in <module>
+    ???
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/__init__.py:25: in <module>
+    from rheon import corr, gram, spec
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/gram.py:78: in <module>
+    from rheon import _rheon as _native
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <noext._Block object at 0x10431e270>, name = 'rheon._rheon'
+path = ['/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon']
+target = None
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "rheon._rheon":
+>           raise ImportError("blocked: static-check classification")
+E           ImportError: blocked: static-check classification
+
+/Users/hgilde/dev/polars-online/.claude/coord/test-impact/classify/noext.py:6: ImportError
+_ test_a_recipe_prints_what_the_page_shows[models/volatility-and-distributions.md:L122] _
+
+page = PosixPath('/Users/hgilde/dev/polars-online/.claude/slots/7/docs/models/volatility-and-distributions.md')
+line = 122
+code = 'import numpy as np\nimport polars as pl\nfrom rheon import polars as rp\n\n# Simulate 20,000 returns from GARCH(1,1) ...True)}\nprint(f"alpha: true 0.08, found {coef[\'alpha\']:.2f}")\nprint(f"beta: true 0.90, found {coef[\'beta\']:.2f}")'
+shown = 'alpha: true 0.08, found 0.07\nbeta: true 0.90, found 0.91'
+tmp_path = PosixPath('/private/var/folders/5r/77k2t1vx1n50m75ysyl_z0qc0000gn/T/pytest-of-hgilde/pytest-5621/test_a_recipe_prints_what_the_40')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x10a6e3a80>
+
+    @pytest.mark.parametrize(
+        ("page", "line", "code", "shown"),
+        RECIPES,
+        ids=[f"{page.relative_to(REPO / 'docs').as_posix()}:L{line}" for page, line, _, _ in RECIPES],
+    )
+    def test_a_recipe_prints_what_the_page_shows(page, line, code, shown, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)  # a recipe writes its parquet files where it runs
+>       printed = run(code, page, _example_data(tmp_path))
+                                  ^^^^^^^^^^^^^^^^^^^^^^^
+
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:72: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:45: in _example_data
+    exec(compile(block, "docs/EXAMPLE-DATA.md: Example data", "exec"), ns)
+docs/EXAMPLE-DATA.md: Example data:6: in <module>
+    ???
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/__init__.py:25: in <module>
+    from rheon import corr, gram, spec
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/gram.py:78: in <module>
+    from rheon import _rheon as _native
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <noext._Block object at 0x10431e270>, name = 'rheon._rheon'
+path = ['/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon']
+target = None
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "rheon._rheon":
+>           raise ImportError("blocked: static-check classification")
+E           ImportError: blocked: static-check classification
+
+/Users/hgilde/dev/polars-online/.claude/coord/test-impact/classify/noext.py:6: ImportError
+_ test_a_recipe_prints_what_the_page_shows[models/volatility-and-distributions.md:L235] _
+
+page = PosixPath('/Users/hgilde/dev/polars-online/.claude/slots/7/docs/models/volatility-and-distributions.md')
+line = 235
+code = 'import numpy as np\nimport polars as pl\nfrom rheon import polars as rp\n\n# Configure true DCC(1,1) parameters and l...True)}\nprint(f"alpha: true 0.04, found {coef[\'alpha\']:.2f}")\nprint(f"beta: true 0.93, found {coef[\'beta\']:.2f}")'
+shown = 'alpha: true 0.04, found 0.04\nbeta: true 0.93, found 0.93'
+tmp_path = PosixPath('/private/var/folders/5r/77k2t1vx1n50m75ysyl_z0qc0000gn/T/pytest-of-hgilde/pytest-5621/test_a_recipe_prints_what_the_41')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x10a1c8910>
+
+    @pytest.mark.parametrize(
+        ("page", "line", "code", "shown"),
+        RECIPES,
+        ids=[f"{page.relative_to(REPO / 'docs').as_posix()}:L{line}" for page, line, _, _ in RECIPES],
+    )
+    def test_a_recipe_prints_what_the_page_shows(page, line, code, shown, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)  # a recipe writes its parquet files where it runs
+>       printed = run(code, page, _example_data(tmp_path))
+                                  ^^^^^^^^^^^^^^^^^^^^^^^
+
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:72: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:45: in _example_data
+    exec(compile(block, "docs/EXAMPLE-DATA.md: Example data", "exec"), ns)
+docs/EXAMPLE-DATA.md: Example data:6: in <module>
+    ???
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/__init__.py:25: in <module>
+    from rheon import corr, gram, spec
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/gram.py:78: in <module>
+    from rheon import _rheon as _native
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <noext._Block object at 0x10431e270>, name = 'rheon._rheon'
+path = ['/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon']
+target = None
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "rheon._rheon":
+>           raise ImportError("blocked: static-check classification")
+E           ImportError: blocked: static-check classification
+
+/Users/hgilde/dev/polars-online/.claude/coord/test-impact/classify/noext.py:6: ImportError
+_ test_a_recipe_prints_what_the_page_shows[models/volatility-and-distributions.md:L518] _
+
+page = PosixPath('/Users/hgilde/dev/polars-online/.claude/slots/7/docs/models/volatility-and-distributions.md')
+line = 518
+code = 'import numpy as np\nimport polars as pl\nfrom rheon import polars as rp\n\n# Simulate 20,000 draws from N(5, 2^2).\nr...row(-1, named=True)\nprint(f"loc {last[\'loc_y\']:.2f}, scale {last[\'scale_y\']:.2f}, q0.05 {last[\'q0.05_y\']:.2f}")'
+shown = 'loc 4.99, scale 1.98, q0.05 1.74'
+tmp_path = PosixPath('/private/var/folders/5r/77k2t1vx1n50m75ysyl_z0qc0000gn/T/pytest-of-hgilde/pytest-5621/test_a_recipe_prints_what_the_42')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x10a5e1080>
+
+    @pytest.mark.parametrize(
+        ("page", "line", "code", "shown"),
+        RECIPES,
+        ids=[f"{page.relative_to(REPO / 'docs').as_posix()}:L{line}" for page, line, _, _ in RECIPES],
+    )
+    def test_a_recipe_prints_what_the_page_shows(page, line, code, shown, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)  # a recipe writes its parquet files where it runs
+>       printed = run(code, page, _example_data(tmp_path))
+                                  ^^^^^^^^^^^^^^^^^^^^^^^
+
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:72: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_models_page.py:45: in _example_data
+    exec(compile(block, "docs/EXAMPLE-DATA.md: Example data", "exec"), ns)
+docs/EXAMPLE-DATA.md: Example data:6: in <module>
+    ???
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/__init__.py:25: in <module>
+    from rheon import corr, gram, spec
+/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon/gram.py:78: in <module>
+    from rheon import _rheon as _native
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <noext._Block object at 0x10431e270>, name = 'rheon._rheon'
+path = ['/Users/hgilde/dev/polars-online/.claude/slots/7/python/rheon']
+target = None
+
+    def find_spec(self, name, path=None, target=None):
+        if name == "rheon._rheon":
+>           raise ImportError("blocked: static-check classification")
+E           ImportError: blocked: static-check classification
+
+/Users/hgilde/dev/polars-online/.claude/coord/test-impact/classify/noext.py:6: ImportError
+=============================== warnings summary ===============================
+.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234: 3 warnings
+tests/test_models_page.py: 44 warnings
+  /Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234: PytestConfigWarning: Failed to import filter module 'None': error::rheon.RheonDeprecationWarning
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_models_page.py::test_a_recipe_prints_what_the_page_shows[MODELS.md:L143]
+FAILED tests/test_models_page.py::test_a_recipe_prints_what_the_page_shows[MODELS.md:L337]
+FAILED tests/test_models_page.py::test_a_recipe_prints_what_the_page_shows[MODELS.md:L364]
+FAILED tests/test_models_page.py::test_a_recipe_prints_what_the_page_shows[MODELS.md:L396]
+FAILED tests/test_models_page.py::test_a_recipe_prints_what_the_page_shows[models/clustering.md:L52]
+FAILED tests/test_models_page.py::test_a_recipe_prints_what_the_page_shows[models/clustering.md:L141]
+FAILED tests/test_models_page.py::test_a_recipe_prints_what_the_page_shows[models/clustering.md:L209]
+FAILED tests/test_models_page.py::test_a_recipe_prints_what_the_page_shows[models/clustering.md:L314]
+FAILED tests/test_models_page.py::test_a_recipe_prints_what_the_page_shows[models/clustering.md:L405]
+FAILED tests/test_models_page.py::test_a_recipe_prints_what_the_page_shows[models/clustering.md:L465]
+FAILED tests/test_models_page.py::test_a_recipe_prints_what_the_page_shows[models/covariance-and-moments.md:L57]
+FAILED tests/test_models_page.py::test_a_recipe_prints_what_the_page_shows[models/covariance-and-moments.md:L202]
+FAILED tests/test_models_page.py::test_a_recipe_prints_what_the_page_shows[models/covariance-and-moments.md:L308]
+FAILED tests/test_models_page.py::test_a_recipe_prints_what_the_page_shows[models/covariance-and-moments.md:L428]
+FAILED tests/test_models_page.py::test_a_recipe_prints_what_the_page_shows[models/covariance-and-moments.md:L513]
+FAILED tests/test_models_page.py::test_a_recipe_prints_what_the_page_shows[models/covariance-and-moments.md:L600]
+FAILED tests/test_models_page.py::test_a_recipe_prints_what_the_page_shows[models/covariance-and-moments.md:L687]
+FAILED tests/test_models_page.py::test_a_recipe_prints_what_the_page_shows[models/forecasting-and-trees.md:L76]
+FAILED tests/test_models_page.py::test_a_recipe_prints_what_the_page_shows[models/forecasting-and-trees.md:L168]
+FAILED tests/test_models_page.py::test_a_recipe_prints_what_the_page_shows[models/forecasting-and-trees.md:L197]
+FAILED tests/test_models_page.py::test_a_recipe_prints_what_the_page_shows[models/forecasting-and-trees.md:L333]
+FAILED tests/test_models_page.py::test_a_recipe_prints_what_the_page_shows[models/forecasting-and-trees.md:L504]
+FAILED tests/test_models_page.py::test_a_recipe_prints_what_the_page_shows[models/forecasting-and-trees.md:L536]
+FAILED tests/test_models_page.py::test_a_recipe_prints_what_the_page_shows[models/forecasting-and-trees.md:L611]
+FAILED tests/test_models_page.py::test_a_recipe_prints_what_the_page_shows[models/regimes.md:L48]
+FAILED tests/test_models_page.py::test_a_recipe_prints_what_the_page_shows[models/regimes.md:L154]
+FAILED tests/test_models_page.py::test_a_recipe_prints_what_the_page_shows[models/regimes.md:L242]
+FAILED tests/test_models_page.py::test_a_recipe_prints_what_the_page_shows[models/regimes.md:L412]
+FAILED tests/test_models_page.py::test_a_recipe_prints_what_the_page_shows[models/regimes.md:L499]
+FAILED tests/test_models_page.py::test_a_recipe_prints_what_the_page_shows[models/regression.md:L75]
+FAILED tests/test_models_page.py::test_a_recipe_prints_what_the_page_shows[models/regression.md:L181]
+FAILED tests/test_models_page.py::test_a_recipe_prints_what_the_page_shows[models/regression.md:L264]
+FAILED tests/test_models_page.py::test_a_recipe_prints_what_the_page_shows[models/regression.md:L417]
+FAILED tests/test_models_page.py::test_a_recipe_prints_what_the_page_shows[models/regression.md:L510]
+FAILED tests/test_models_page.py::test_a_recipe_prints_what_the_page_shows[models/regression.md:L612]
+FAILED tests/test_models_page.py::test_a_recipe_prints_what_the_page_shows[models/regression.md:L708]
+FAILED tests/test_models_page.py::test_a_recipe_prints_what_the_page_shows[models/regression.md:L826]
+FAILED tests/test_models_page.py::test_a_recipe_prints_what_the_page_shows[models/regression.md:L926]
+FAILED tests/test_models_page.py::test_a_recipe_prints_what_the_page_shows[models/regression.md:L1016]
+FAILED tests/test_models_page.py::test_a_recipe_prints_what_the_page_shows[models/regression.md:L1130]
+FAILED tests/test_models_page.py::test_a_recipe_prints_what_the_page_shows[models/volatility-and-distributions.md:L122]
+FAILED tests/test_models_page.py::test_a_recipe_prints_what_the_page_shows[models/volatility-and-distributions.md:L235]
+FAILED tests/test_models_page.py::test_a_recipe_prints_what_the_page_shows[models/volatility-and-distributions.md:L518]
+=========================== warnings summary (final) ===========================
+.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234
+  /Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234: PytestConfigWarning: Failed to import filter module 'None': error::rheon.RheonDeprecationWarning
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+43 failed, 1 passed, 48 warnings in 1.26s
+/Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234: PytestConfigWarning: Failed to import filter module 'None': error::rheon.RheonDeprecationWarning
+  warnings.warn(

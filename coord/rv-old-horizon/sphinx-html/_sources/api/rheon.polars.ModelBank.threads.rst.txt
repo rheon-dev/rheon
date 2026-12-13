@@ -1,0 +1,4 @@
+rheon.polars.ModelBank.threads
+==============================
+
+.. autoproperty:: rheon.polars.ModelBank.threads

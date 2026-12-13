@@ -1,0 +1,4 @@
+rheon.spec.pca
+==============
+
+.. autofunction:: rheon.spec.pca

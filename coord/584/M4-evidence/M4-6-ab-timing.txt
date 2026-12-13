@@ -1,0 +1,19 @@
+M4-6 A/B, arm64, release (LTO) rheon-bench model cases, 40 blocks of 1000 rows after the 2000-row warm-up; 'before' = the same tree with the report's read not reused
+load averages: 8.40 8.65 12.02
+after  dcc_margins: min 1378.0 ns/row, median 1490.2 ns/row (40 blocks of 1000 rows)
+before dcc_margins: min 1442.5 ns/row, median 1529.6 ns/row (40 blocks of 1000 rows)
+after  dcc: min 388.0 ns/row, median 394.5 ns/row (40 blocks of 1000 rows)
+before dcc: min 460.7 ns/row, median 472.5 ns/row (40 blocks of 1000 rows)
+load averages: 8.21 8.61 11.98
+after  dcc_margins: min 1359.9 ns/row, median 1465.4 ns/row (40 blocks of 1000 rows)
+before dcc_margins: min 1467.1 ns/row, median 1536.4 ns/row (40 blocks of 1000 rows)
+after  dcc: min 371.4 ns/row, median 390.0 ns/row (40 blocks of 1000 rows)
+before dcc: min 467.4 ns/row, median 475.7 ns/row (40 blocks of 1000 rows)
+load averages: 8.21 8.61 11.98
+after  dcc_margins: min 1376.4 ns/row, median 1499.3 ns/row (40 blocks of 1000 rows)
+before dcc_margins: min 1509.1 ns/row, median 1544.0 ns/row (40 blocks of 1000 rows)
+after  dcc: min 370.5 ns/row, median 389.5 ns/row (40 blocks of 1000 rows)
+before dcc: min 452.8 ns/row, median 474.9 ns/row (40 blocks of 1000 rows)
+k 2: 2457 ns/row over 200000 rows, started false, tries 31, dropped 191816
+k 10: 65001 ns/row over 60000 rows, started false, tries 27, dropped 57304
+done

@@ -1,0 +1,6 @@
+    Checking rheon-polars v2.0.0 (/Users/hgilde/dev/polars-online/.claude/slots/4/crates/rheon-polars)
+    Checking rheon-bank v2.0.0 (/Users/hgilde/dev/polars-online/.claude/slots/4/crates/rheon-bank)
+    Checking rheon-cli v2.0.0 (/Users/hgilde/dev/polars-online/.claude/slots/4/crates/rheon-cli)
+    Checking rheon-bench v2.0.0 (/Users/hgilde/dev/polars-online/.claude/slots/4/crates/rheon-bench)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 7.60s
+CLIPPY EXIT 0

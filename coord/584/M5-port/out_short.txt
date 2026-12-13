@@ -1,0 +1,8 @@
+half-life    20 t on t4               : withheld 0.112 | checks 760 exact<=1x 753 | withheld&exact<=1x 84 (of which trusted share under half: 84) | converged&exact>1x 6 >3x 1 | reanchors 44
+half-life    20 skewt on hansen(5,.4) : withheld 0.328 | checks 760 exact<=1x 702 | withheld&exact<=1x 203 (of which trusted share under half: 182) | converged&exact>1x 14 >3x 5 | reanchors 100
+half-life    20 jsu on jsu(.5,1.5)    : withheld 0.294 | checks 760 exact<=1x 748 | withheld&exact<=1x 209 (of which trusted share under half: 214) | converged&exact>1x 0 >3x 0 | reanchors 135
+half-life    20 nig on nig(1.5,.5)    : withheld 0.574 | checks 760 exact<=1x 414 | withheld&exact<=1x 90 (of which trusted share under half: 100) | converged&exact>1x 3 >3x 0 | reanchors 59
+half-life   100 t on t4               : withheld 0.015 | checks 760 exact<=1x 760 | withheld&exact<=1x 12 (of which trusted share under half: 10) | converged&exact>1x 0 >3x 0 | reanchors 1
+half-life   100 skewt on hansen(5,.4) : withheld 0.000 | checks 760 exact<=1x 760 | withheld&exact<=1x 0 (of which trusted share under half: 0) | converged&exact>1x 0 >3x 0 | reanchors 2
+half-life   100 jsu on jsu(.5,1.5)    : withheld 0.027 | checks 760 exact<=1x 756 | withheld&exact<=1x 17 (of which trusted share under half: 9) | converged&exact>1x 0 >3x 0 | reanchors 6
+half-life   100 nig on nig(1.5,.5)    : withheld 0.026 | checks 760 exact<=1x 760 | withheld&exact<=1x 20 (of which trusted share under half: 20) | converged&exact>1x 0 >3x 0 | reanchors 4

@@ -1,0 +1,739 @@
+EEEEEEEEEEEEEEEEEE                                                       [100%]
+==================================== ERRORS ====================================
+________ ERROR at setup of test_each_maps_forecast_is_scipys_softmax[2] ________
+
+tmp_path_factory = TempPathFactory(_given_basetemp=None, _trace=<pluggy._tracing.TagTracerSub object at 0x1131f76f0>, _basetemp=None, _retention_count=3, _retention_policy='all')
+
+    @pytest.fixture(scope="module")
+    def calibrator(tmp_path_factory: pytest.TempPathFactory) -> Path:
+        """The example ``pool_calibrator``, built once a module."""
+>       return built_executable(tmp_path_factory, "rheon-core", "pool_calibrator", example=True)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_second_opinion_pool_calibration.py:64: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+tmp_path_factory = TempPathFactory(_given_basetemp=None, _trace=<pluggy._tracing.TagTracerSub object at 0x1131f76f0>, _basetemp=None, _retention_count=3, _retention_policy='all')
+package = 'rheon-core', name = 'pool_calibrator', example = True
+
+    def built_executable(
+        tmp_path_factory: pytest.TempPathFactory,
+        package: str,
+        name: str,
+        *,
+        example: bool,
+    ) -> Path:
+        """Build ``package``'s binary or example ``name`` under the lock and
+        return this process's own copy of it.
+    
+        The path comes from cargo's own artifact message rather than being
+        guessed, so ``CARGO_TARGET_DIR`` and the ``.exe`` suffix are cargo's
+        problem."""
+        with build_lock():
+            try:
+                res = _build(package, name, example=example)
+            except FileNotFoundError:
+                pytest.fail("cargo is not on PATH; `source scripts/env.sh` first")
+>           assert res.returncode == 0, res.stderr
+                   ^^^^^^^^^^^^^^^^^^^
+E           AssertionError: blocked: cargo build -q -p rheon-core --example pool_calibrator --message-format=json-render-diagnostics
+
+tests/cargo_build.py:117: AssertionError
+________ ERROR at setup of test_each_maps_forecast_is_scipys_softmax[4] ________
+
+tmp_path_factory = TempPathFactory(_given_basetemp=None, _trace=<pluggy._tracing.TagTracerSub object at 0x1131f76f0>, _basetemp=None, _retention_count=3, _retention_policy='all')
+
+    @pytest.fixture(scope="module")
+    def calibrator(tmp_path_factory: pytest.TempPathFactory) -> Path:
+        """The example ``pool_calibrator``, built once a module."""
+>       return built_executable(tmp_path_factory, "rheon-core", "pool_calibrator", example=True)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_second_opinion_pool_calibration.py:64: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+tmp_path_factory = TempPathFactory(_given_basetemp=None, _trace=<pluggy._tracing.TagTracerSub object at 0x1131f76f0>, _basetemp=None, _retention_count=3, _retention_policy='all')
+package = 'rheon-core', name = 'pool_calibrator', example = True
+
+    def built_executable(
+        tmp_path_factory: pytest.TempPathFactory,
+        package: str,
+        name: str,
+        *,
+        example: bool,
+    ) -> Path:
+        """Build ``package``'s binary or example ``name`` under the lock and
+        return this process's own copy of it.
+    
+        The path comes from cargo's own artifact message rather than being
+        guessed, so ``CARGO_TARGET_DIR`` and the ``.exe`` suffix are cargo's
+        problem."""
+        with build_lock():
+            try:
+                res = _build(package, name, example=example)
+            except FileNotFoundError:
+                pytest.fail("cargo is not on PATH; `source scripts/env.sh` first")
+>           assert res.returncode == 0, res.stderr
+                   ^^^^^^^^^^^^^^^^^^^
+E           AssertionError: blocked: cargo build -q -p rheon-core --example pool_calibrator --message-format=json-render-diagnostics
+
+tests/cargo_build.py:117: AssertionError
+_ ERROR at setup of test_without_the_share_the_posterior_is_bayes_closed_form[2] _
+
+tmp_path_factory = TempPathFactory(_given_basetemp=None, _trace=<pluggy._tracing.TagTracerSub object at 0x1131f76f0>, _basetemp=None, _retention_count=3, _retention_policy='all')
+
+    @pytest.fixture(scope="module")
+    def calibrator(tmp_path_factory: pytest.TempPathFactory) -> Path:
+        """The example ``pool_calibrator``, built once a module."""
+>       return built_executable(tmp_path_factory, "rheon-core", "pool_calibrator", example=True)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_second_opinion_pool_calibration.py:64: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+tmp_path_factory = TempPathFactory(_given_basetemp=None, _trace=<pluggy._tracing.TagTracerSub object at 0x1131f76f0>, _basetemp=None, _retention_count=3, _retention_policy='all')
+package = 'rheon-core', name = 'pool_calibrator', example = True
+
+    def built_executable(
+        tmp_path_factory: pytest.TempPathFactory,
+        package: str,
+        name: str,
+        *,
+        example: bool,
+    ) -> Path:
+        """Build ``package``'s binary or example ``name`` under the lock and
+        return this process's own copy of it.
+    
+        The path comes from cargo's own artifact message rather than being
+        guessed, so ``CARGO_TARGET_DIR`` and the ``.exe`` suffix are cargo's
+        problem."""
+        with build_lock():
+            try:
+                res = _build(package, name, example=example)
+            except FileNotFoundError:
+                pytest.fail("cargo is not on PATH; `source scripts/env.sh` first")
+>           assert res.returncode == 0, res.stderr
+                   ^^^^^^^^^^^^^^^^^^^
+E           AssertionError: blocked: cargo build -q -p rheon-core --example pool_calibrator --message-format=json-render-diagnostics
+
+tests/cargo_build.py:117: AssertionError
+_ ERROR at setup of test_without_the_share_the_posterior_is_bayes_closed_form[3] _
+
+tmp_path_factory = TempPathFactory(_given_basetemp=None, _trace=<pluggy._tracing.TagTracerSub object at 0x1131f76f0>, _basetemp=None, _retention_count=3, _retention_policy='all')
+
+    @pytest.fixture(scope="module")
+    def calibrator(tmp_path_factory: pytest.TempPathFactory) -> Path:
+        """The example ``pool_calibrator``, built once a module."""
+>       return built_executable(tmp_path_factory, "rheon-core", "pool_calibrator", example=True)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_second_opinion_pool_calibration.py:64: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+tmp_path_factory = TempPathFactory(_given_basetemp=None, _trace=<pluggy._tracing.TagTracerSub object at 0x1131f76f0>, _basetemp=None, _retention_count=3, _retention_policy='all')
+package = 'rheon-core', name = 'pool_calibrator', example = True
+
+    def built_executable(
+        tmp_path_factory: pytest.TempPathFactory,
+        package: str,
+        name: str,
+        *,
+        example: bool,
+    ) -> Path:
+        """Build ``package``'s binary or example ``name`` under the lock and
+        return this process's own copy of it.
+    
+        The path comes from cargo's own artifact message rather than being
+        guessed, so ``CARGO_TARGET_DIR`` and the ``.exe`` suffix are cargo's
+        problem."""
+        with build_lock():
+            try:
+                res = _build(package, name, example=example)
+            except FileNotFoundError:
+                pytest.fail("cargo is not on PATH; `source scripts/env.sh` first")
+>           assert res.returncode == 0, res.stderr
+                   ^^^^^^^^^^^^^^^^^^^
+E           AssertionError: blocked: cargo build -q -p rheon-core --example pool_calibrator --message-format=json-render-diagnostics
+
+tests/cargo_build.py:117: AssertionError
+_ ERROR at setup of test_with_the_share_the_posterior_is_the_log_domain_forward_filter[2] _
+
+tmp_path_factory = TempPathFactory(_given_basetemp=None, _trace=<pluggy._tracing.TagTracerSub object at 0x1131f76f0>, _basetemp=None, _retention_count=3, _retention_policy='all')
+
+    @pytest.fixture(scope="module")
+    def calibrator(tmp_path_factory: pytest.TempPathFactory) -> Path:
+        """The example ``pool_calibrator``, built once a module."""
+>       return built_executable(tmp_path_factory, "rheon-core", "pool_calibrator", example=True)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_second_opinion_pool_calibration.py:64: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+tmp_path_factory = TempPathFactory(_given_basetemp=None, _trace=<pluggy._tracing.TagTracerSub object at 0x1131f76f0>, _basetemp=None, _retention_count=3, _retention_policy='all')
+package = 'rheon-core', name = 'pool_calibrator', example = True
+
+    def built_executable(
+        tmp_path_factory: pytest.TempPathFactory,
+        package: str,
+        name: str,
+        *,
+        example: bool,
+    ) -> Path:
+        """Build ``package``'s binary or example ``name`` under the lock and
+        return this process's own copy of it.
+    
+        The path comes from cargo's own artifact message rather than being
+        guessed, so ``CARGO_TARGET_DIR`` and the ``.exe`` suffix are cargo's
+        problem."""
+        with build_lock():
+            try:
+                res = _build(package, name, example=example)
+            except FileNotFoundError:
+                pytest.fail("cargo is not on PATH; `source scripts/env.sh` first")
+>           assert res.returncode == 0, res.stderr
+                   ^^^^^^^^^^^^^^^^^^^
+E           AssertionError: blocked: cargo build -q -p rheon-core --example pool_calibrator --message-format=json-render-diagnostics
+
+tests/cargo_build.py:117: AssertionError
+_ ERROR at setup of test_with_the_share_the_posterior_is_the_log_domain_forward_filter[3] _
+
+tmp_path_factory = TempPathFactory(_given_basetemp=None, _trace=<pluggy._tracing.TagTracerSub object at 0x1131f76f0>, _basetemp=None, _retention_count=3, _retention_policy='all')
+
+    @pytest.fixture(scope="module")
+    def calibrator(tmp_path_factory: pytest.TempPathFactory) -> Path:
+        """The example ``pool_calibrator``, built once a module."""
+>       return built_executable(tmp_path_factory, "rheon-core", "pool_calibrator", example=True)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_second_opinion_pool_calibration.py:64: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+tmp_path_factory = TempPathFactory(_given_basetemp=None, _trace=<pluggy._tracing.TagTracerSub object at 0x1131f76f0>, _basetemp=None, _retention_count=3, _retention_policy='all')
+package = 'rheon-core', name = 'pool_calibrator', example = True
+
+    def built_executable(
+        tmp_path_factory: pytest.TempPathFactory,
+        package: str,
+        name: str,
+        *,
+        example: bool,
+    ) -> Path:
+        """Build ``package``'s binary or example ``name`` under the lock and
+        return this process's own copy of it.
+    
+        The path comes from cargo's own artifact message rather than being
+        guessed, so ``CARGO_TARGET_DIR`` and the ``.exe`` suffix are cargo's
+        problem."""
+        with build_lock():
+            try:
+                res = _build(package, name, example=example)
+            except FileNotFoundError:
+                pytest.fail("cargo is not on PATH; `source scripts/env.sh` first")
+>           assert res.returncode == 0, res.stderr
+                   ^^^^^^^^^^^^^^^^^^^
+E           AssertionError: blocked: cargo build -q -p rheon-core --example pool_calibrator --message-format=json-render-diagnostics
+
+tests/cargo_build.py:117: AssertionError
+_ ERROR at setup of test_the_temperature_brackets_statsmodels_conditional_logit _
+
+tmp_path_factory = TempPathFactory(_given_basetemp=None, _trace=<pluggy._tracing.TagTracerSub object at 0x1131f76f0>, _basetemp=None, _retention_count=3, _retention_policy='all')
+
+    @pytest.fixture(scope="module")
+    def calibrator(tmp_path_factory: pytest.TempPathFactory) -> Path:
+        """The example ``pool_calibrator``, built once a module."""
+>       return built_executable(tmp_path_factory, "rheon-core", "pool_calibrator", example=True)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_second_opinion_pool_calibration.py:64: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+tmp_path_factory = TempPathFactory(_given_basetemp=None, _trace=<pluggy._tracing.TagTracerSub object at 0x1131f76f0>, _basetemp=None, _retention_count=3, _retention_policy='all')
+package = 'rheon-core', name = 'pool_calibrator', example = True
+
+    def built_executable(
+        tmp_path_factory: pytest.TempPathFactory,
+        package: str,
+        name: str,
+        *,
+        example: bool,
+    ) -> Path:
+        """Build ``package``'s binary or example ``name`` under the lock and
+        return this process's own copy of it.
+    
+        The path comes from cargo's own artifact message rather than being
+        guessed, so ``CARGO_TARGET_DIR`` and the ``.exe`` suffix are cargo's
+        problem."""
+        with build_lock():
+            try:
+                res = _build(package, name, example=example)
+            except FileNotFoundError:
+                pytest.fail("cargo is not on PATH; `source scripts/env.sh` first")
+>           assert res.returncode == 0, res.stderr
+                   ^^^^^^^^^^^^^^^^^^^
+E           AssertionError: blocked: cargo build -q -p rheon-core --example pool_calibrator --message-format=json-render-diagnostics
+
+tests/cargo_build.py:117: AssertionError
+_ ERROR at setup of test_in_two_classes_the_temperature_brackets_logistic_regression _
+
+tmp_path_factory = TempPathFactory(_given_basetemp=None, _trace=<pluggy._tracing.TagTracerSub object at 0x1131f76f0>, _basetemp=None, _retention_count=3, _retention_policy='all')
+
+    @pytest.fixture(scope="module")
+    def calibrator(tmp_path_factory: pytest.TempPathFactory) -> Path:
+        """The example ``pool_calibrator``, built once a module."""
+>       return built_executable(tmp_path_factory, "rheon-core", "pool_calibrator", example=True)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_second_opinion_pool_calibration.py:64: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+tmp_path_factory = TempPathFactory(_given_basetemp=None, _trace=<pluggy._tracing.TagTracerSub object at 0x1131f76f0>, _basetemp=None, _retention_count=3, _retention_policy='all')
+package = 'rheon-core', name = 'pool_calibrator', example = True
+
+    def built_executable(
+        tmp_path_factory: pytest.TempPathFactory,
+        package: str,
+        name: str,
+        *,
+        example: bool,
+    ) -> Path:
+        """Build ``package``'s binary or example ``name`` under the lock and
+        return this process's own copy of it.
+    
+        The path comes from cargo's own artifact message rather than being
+        guessed, so ``CARGO_TARGET_DIR`` and the ``.exe`` suffix are cargo's
+        problem."""
+        with build_lock():
+            try:
+                res = _build(package, name, example=example)
+            except FileNotFoundError:
+                pytest.fail("cargo is not on PATH; `source scripts/env.sh` first")
+>           assert res.returncode == 0, res.stderr
+                   ^^^^^^^^^^^^^^^^^^^
+E           AssertionError: blocked: cargo build -q -p rheon-core --example pool_calibrator --message-format=json-render-diagnostics
+
+tests/cargo_build.py:117: AssertionError
+_ ERROR at setup of test_on_a_real_stream_the_calibration_is_within_its_regret_bound[oza_bag-phishing] _
+
+tmp_path_factory = TempPathFactory(_given_basetemp=None, _trace=<pluggy._tracing.TagTracerSub object at 0x1131f76f0>, _basetemp=None, _retention_count=3, _retention_policy='all')
+
+    @pytest.fixture(scope="module")
+    def ensemble_stream(tmp_path_factory: pytest.TempPathFactory) -> Path:
+        """The example ``ensemble_stream``, built once a module."""
+>       return built_executable(tmp_path_factory, "rheon-core", "ensemble_stream", example=True)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_second_opinion_pool_calibration.py:70: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+tmp_path_factory = TempPathFactory(_given_basetemp=None, _trace=<pluggy._tracing.TagTracerSub object at 0x1131f76f0>, _basetemp=None, _retention_count=3, _retention_policy='all')
+package = 'rheon-core', name = 'ensemble_stream', example = True
+
+    def built_executable(
+        tmp_path_factory: pytest.TempPathFactory,
+        package: str,
+        name: str,
+        *,
+        example: bool,
+    ) -> Path:
+        """Build ``package``'s binary or example ``name`` under the lock and
+        return this process's own copy of it.
+    
+        The path comes from cargo's own artifact message rather than being
+        guessed, so ``CARGO_TARGET_DIR`` and the ``.exe`` suffix are cargo's
+        problem."""
+        with build_lock():
+            try:
+                res = _build(package, name, example=example)
+            except FileNotFoundError:
+                pytest.fail("cargo is not on PATH; `source scripts/env.sh` first")
+>           assert res.returncode == 0, res.stderr
+                   ^^^^^^^^^^^^^^^^^^^
+E           AssertionError: blocked: cargo build -q -p rheon-core --example ensemble_stream --message-format=json-render-diagnostics
+
+tests/cargo_build.py:117: AssertionError
+_ ERROR at setup of test_on_a_real_stream_the_calibration_is_within_its_regret_bound[oza_bag-image_segments] _
+
+tmp_path_factory = TempPathFactory(_given_basetemp=None, _trace=<pluggy._tracing.TagTracerSub object at 0x1131f76f0>, _basetemp=None, _retention_count=3, _retention_policy='all')
+
+    @pytest.fixture(scope="module")
+    def ensemble_stream(tmp_path_factory: pytest.TempPathFactory) -> Path:
+        """The example ``ensemble_stream``, built once a module."""
+>       return built_executable(tmp_path_factory, "rheon-core", "ensemble_stream", example=True)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_second_opinion_pool_calibration.py:70: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+tmp_path_factory = TempPathFactory(_given_basetemp=None, _trace=<pluggy._tracing.TagTracerSub object at 0x1131f76f0>, _basetemp=None, _retention_count=3, _retention_policy='all')
+package = 'rheon-core', name = 'ensemble_stream', example = True
+
+    def built_executable(
+        tmp_path_factory: pytest.TempPathFactory,
+        package: str,
+        name: str,
+        *,
+        example: bool,
+    ) -> Path:
+        """Build ``package``'s binary or example ``name`` under the lock and
+        return this process's own copy of it.
+    
+        The path comes from cargo's own artifact message rather than being
+        guessed, so ``CARGO_TARGET_DIR`` and the ``.exe`` suffix are cargo's
+        problem."""
+        with build_lock():
+            try:
+                res = _build(package, name, example=example)
+            except FileNotFoundError:
+                pytest.fail("cargo is not on PATH; `source scripts/env.sh` first")
+>           assert res.returncode == 0, res.stderr
+                   ^^^^^^^^^^^^^^^^^^^
+E           AssertionError: blocked: cargo build -q -p rheon-core --example ensemble_stream --message-format=json-render-diagnostics
+
+tests/cargo_build.py:117: AssertionError
+_ ERROR at setup of test_on_a_real_stream_the_calibration_is_within_its_regret_bound[lev_bag-phishing] _
+
+tmp_path_factory = TempPathFactory(_given_basetemp=None, _trace=<pluggy._tracing.TagTracerSub object at 0x1131f76f0>, _basetemp=None, _retention_count=3, _retention_policy='all')
+
+    @pytest.fixture(scope="module")
+    def ensemble_stream(tmp_path_factory: pytest.TempPathFactory) -> Path:
+        """The example ``ensemble_stream``, built once a module."""
+>       return built_executable(tmp_path_factory, "rheon-core", "ensemble_stream", example=True)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_second_opinion_pool_calibration.py:70: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+tmp_path_factory = TempPathFactory(_given_basetemp=None, _trace=<pluggy._tracing.TagTracerSub object at 0x1131f76f0>, _basetemp=None, _retention_count=3, _retention_policy='all')
+package = 'rheon-core', name = 'ensemble_stream', example = True
+
+    def built_executable(
+        tmp_path_factory: pytest.TempPathFactory,
+        package: str,
+        name: str,
+        *,
+        example: bool,
+    ) -> Path:
+        """Build ``package``'s binary or example ``name`` under the lock and
+        return this process's own copy of it.
+    
+        The path comes from cargo's own artifact message rather than being
+        guessed, so ``CARGO_TARGET_DIR`` and the ``.exe`` suffix are cargo's
+        problem."""
+        with build_lock():
+            try:
+                res = _build(package, name, example=example)
+            except FileNotFoundError:
+                pytest.fail("cargo is not on PATH; `source scripts/env.sh` first")
+>           assert res.returncode == 0, res.stderr
+                   ^^^^^^^^^^^^^^^^^^^
+E           AssertionError: blocked: cargo build -q -p rheon-core --example ensemble_stream --message-format=json-render-diagnostics
+
+tests/cargo_build.py:117: AssertionError
+_ ERROR at setup of test_on_a_real_stream_the_calibration_is_within_its_regret_bound[lev_bag-image_segments] _
+
+tmp_path_factory = TempPathFactory(_given_basetemp=None, _trace=<pluggy._tracing.TagTracerSub object at 0x1131f76f0>, _basetemp=None, _retention_count=3, _retention_policy='all')
+
+    @pytest.fixture(scope="module")
+    def ensemble_stream(tmp_path_factory: pytest.TempPathFactory) -> Path:
+        """The example ``ensemble_stream``, built once a module."""
+>       return built_executable(tmp_path_factory, "rheon-core", "ensemble_stream", example=True)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_second_opinion_pool_calibration.py:70: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+tmp_path_factory = TempPathFactory(_given_basetemp=None, _trace=<pluggy._tracing.TagTracerSub object at 0x1131f76f0>, _basetemp=None, _retention_count=3, _retention_policy='all')
+package = 'rheon-core', name = 'ensemble_stream', example = True
+
+    def built_executable(
+        tmp_path_factory: pytest.TempPathFactory,
+        package: str,
+        name: str,
+        *,
+        example: bool,
+    ) -> Path:
+        """Build ``package``'s binary or example ``name`` under the lock and
+        return this process's own copy of it.
+    
+        The path comes from cargo's own artifact message rather than being
+        guessed, so ``CARGO_TARGET_DIR`` and the ``.exe`` suffix are cargo's
+        problem."""
+        with build_lock():
+            try:
+                res = _build(package, name, example=example)
+            except FileNotFoundError:
+                pytest.fail("cargo is not on PATH; `source scripts/env.sh` first")
+>           assert res.returncode == 0, res.stderr
+                   ^^^^^^^^^^^^^^^^^^^
+E           AssertionError: blocked: cargo build -q -p rheon-core --example ensemble_stream --message-format=json-render-diagnostics
+
+tests/cargo_build.py:117: AssertionError
+_ ERROR at setup of test_on_a_real_stream_the_calibration_is_within_its_regret_bound[oza_boost-phishing] _
+
+tmp_path_factory = TempPathFactory(_given_basetemp=None, _trace=<pluggy._tracing.TagTracerSub object at 0x1131f76f0>, _basetemp=None, _retention_count=3, _retention_policy='all')
+
+    @pytest.fixture(scope="module")
+    def ensemble_stream(tmp_path_factory: pytest.TempPathFactory) -> Path:
+        """The example ``ensemble_stream``, built once a module."""
+>       return built_executable(tmp_path_factory, "rheon-core", "ensemble_stream", example=True)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_second_opinion_pool_calibration.py:70: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+tmp_path_factory = TempPathFactory(_given_basetemp=None, _trace=<pluggy._tracing.TagTracerSub object at 0x1131f76f0>, _basetemp=None, _retention_count=3, _retention_policy='all')
+package = 'rheon-core', name = 'ensemble_stream', example = True
+
+    def built_executable(
+        tmp_path_factory: pytest.TempPathFactory,
+        package: str,
+        name: str,
+        *,
+        example: bool,
+    ) -> Path:
+        """Build ``package``'s binary or example ``name`` under the lock and
+        return this process's own copy of it.
+    
+        The path comes from cargo's own artifact message rather than being
+        guessed, so ``CARGO_TARGET_DIR`` and the ``.exe`` suffix are cargo's
+        problem."""
+        with build_lock():
+            try:
+                res = _build(package, name, example=example)
+            except FileNotFoundError:
+                pytest.fail("cargo is not on PATH; `source scripts/env.sh` first")
+>           assert res.returncode == 0, res.stderr
+                   ^^^^^^^^^^^^^^^^^^^
+E           AssertionError: blocked: cargo build -q -p rheon-core --example ensemble_stream --message-format=json-render-diagnostics
+
+tests/cargo_build.py:117: AssertionError
+_ ERROR at setup of test_on_a_real_stream_the_calibration_is_within_its_regret_bound[oza_boost-image_segments] _
+
+tmp_path_factory = TempPathFactory(_given_basetemp=None, _trace=<pluggy._tracing.TagTracerSub object at 0x1131f76f0>, _basetemp=None, _retention_count=3, _retention_policy='all')
+
+    @pytest.fixture(scope="module")
+    def ensemble_stream(tmp_path_factory: pytest.TempPathFactory) -> Path:
+        """The example ``ensemble_stream``, built once a module."""
+>       return built_executable(tmp_path_factory, "rheon-core", "ensemble_stream", example=True)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_second_opinion_pool_calibration.py:70: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+tmp_path_factory = TempPathFactory(_given_basetemp=None, _trace=<pluggy._tracing.TagTracerSub object at 0x1131f76f0>, _basetemp=None, _retention_count=3, _retention_policy='all')
+package = 'rheon-core', name = 'ensemble_stream', example = True
+
+    def built_executable(
+        tmp_path_factory: pytest.TempPathFactory,
+        package: str,
+        name: str,
+        *,
+        example: bool,
+    ) -> Path:
+        """Build ``package``'s binary or example ``name`` under the lock and
+        return this process's own copy of it.
+    
+        The path comes from cargo's own artifact message rather than being
+        guessed, so ``CARGO_TARGET_DIR`` and the ``.exe`` suffix are cargo's
+        problem."""
+        with build_lock():
+            try:
+                res = _build(package, name, example=example)
+            except FileNotFoundError:
+                pytest.fail("cargo is not on PATH; `source scripts/env.sh` first")
+>           assert res.returncode == 0, res.stderr
+                   ^^^^^^^^^^^^^^^^^^^
+E           AssertionError: blocked: cargo build -q -p rheon-core --example ensemble_stream --message-format=json-render-diagnostics
+
+tests/cargo_build.py:117: AssertionError
+_ ERROR at setup of test_on_a_real_stream_the_calibration_is_within_its_regret_bound[adwin_boost-phishing] _
+
+tmp_path_factory = TempPathFactory(_given_basetemp=None, _trace=<pluggy._tracing.TagTracerSub object at 0x1131f76f0>, _basetemp=None, _retention_count=3, _retention_policy='all')
+
+    @pytest.fixture(scope="module")
+    def ensemble_stream(tmp_path_factory: pytest.TempPathFactory) -> Path:
+        """The example ``ensemble_stream``, built once a module."""
+>       return built_executable(tmp_path_factory, "rheon-core", "ensemble_stream", example=True)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_second_opinion_pool_calibration.py:70: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+tmp_path_factory = TempPathFactory(_given_basetemp=None, _trace=<pluggy._tracing.TagTracerSub object at 0x1131f76f0>, _basetemp=None, _retention_count=3, _retention_policy='all')
+package = 'rheon-core', name = 'ensemble_stream', example = True
+
+    def built_executable(
+        tmp_path_factory: pytest.TempPathFactory,
+        package: str,
+        name: str,
+        *,
+        example: bool,
+    ) -> Path:
+        """Build ``package``'s binary or example ``name`` under the lock and
+        return this process's own copy of it.
+    
+        The path comes from cargo's own artifact message rather than being
+        guessed, so ``CARGO_TARGET_DIR`` and the ``.exe`` suffix are cargo's
+        problem."""
+        with build_lock():
+            try:
+                res = _build(package, name, example=example)
+            except FileNotFoundError:
+                pytest.fail("cargo is not on PATH; `source scripts/env.sh` first")
+>           assert res.returncode == 0, res.stderr
+                   ^^^^^^^^^^^^^^^^^^^
+E           AssertionError: blocked: cargo build -q -p rheon-core --example ensemble_stream --message-format=json-render-diagnostics
+
+tests/cargo_build.py:117: AssertionError
+_ ERROR at setup of test_on_a_real_stream_the_calibration_is_within_its_regret_bound[adwin_boost-image_segments] _
+
+tmp_path_factory = TempPathFactory(_given_basetemp=None, _trace=<pluggy._tracing.TagTracerSub object at 0x1131f76f0>, _basetemp=None, _retention_count=3, _retention_policy='all')
+
+    @pytest.fixture(scope="module")
+    def ensemble_stream(tmp_path_factory: pytest.TempPathFactory) -> Path:
+        """The example ``ensemble_stream``, built once a module."""
+>       return built_executable(tmp_path_factory, "rheon-core", "ensemble_stream", example=True)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_second_opinion_pool_calibration.py:70: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+tmp_path_factory = TempPathFactory(_given_basetemp=None, _trace=<pluggy._tracing.TagTracerSub object at 0x1131f76f0>, _basetemp=None, _retention_count=3, _retention_policy='all')
+package = 'rheon-core', name = 'ensemble_stream', example = True
+
+    def built_executable(
+        tmp_path_factory: pytest.TempPathFactory,
+        package: str,
+        name: str,
+        *,
+        example: bool,
+    ) -> Path:
+        """Build ``package``'s binary or example ``name`` under the lock and
+        return this process's own copy of it.
+    
+        The path comes from cargo's own artifact message rather than being
+        guessed, so ``CARGO_TARGET_DIR`` and the ``.exe`` suffix are cargo's
+        problem."""
+        with build_lock():
+            try:
+                res = _build(package, name, example=example)
+            except FileNotFoundError:
+                pytest.fail("cargo is not on PATH; `source scripts/env.sh` first")
+>           assert res.returncode == 0, res.stderr
+                   ^^^^^^^^^^^^^^^^^^^
+E           AssertionError: blocked: cargo build -q -p rheon-core --example ensemble_stream --message-format=json-render-diagnostics
+
+tests/cargo_build.py:117: AssertionError
+_ ERROR at setup of test_on_a_real_stream_the_calibration_is_within_its_regret_bound[bole-phishing] _
+
+tmp_path_factory = TempPathFactory(_given_basetemp=None, _trace=<pluggy._tracing.TagTracerSub object at 0x1131f76f0>, _basetemp=None, _retention_count=3, _retention_policy='all')
+
+    @pytest.fixture(scope="module")
+    def ensemble_stream(tmp_path_factory: pytest.TempPathFactory) -> Path:
+        """The example ``ensemble_stream``, built once a module."""
+>       return built_executable(tmp_path_factory, "rheon-core", "ensemble_stream", example=True)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_second_opinion_pool_calibration.py:70: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+tmp_path_factory = TempPathFactory(_given_basetemp=None, _trace=<pluggy._tracing.TagTracerSub object at 0x1131f76f0>, _basetemp=None, _retention_count=3, _retention_policy='all')
+package = 'rheon-core', name = 'ensemble_stream', example = True
+
+    def built_executable(
+        tmp_path_factory: pytest.TempPathFactory,
+        package: str,
+        name: str,
+        *,
+        example: bool,
+    ) -> Path:
+        """Build ``package``'s binary or example ``name`` under the lock and
+        return this process's own copy of it.
+    
+        The path comes from cargo's own artifact message rather than being
+        guessed, so ``CARGO_TARGET_DIR`` and the ``.exe`` suffix are cargo's
+        problem."""
+        with build_lock():
+            try:
+                res = _build(package, name, example=example)
+            except FileNotFoundError:
+                pytest.fail("cargo is not on PATH; `source scripts/env.sh` first")
+>           assert res.returncode == 0, res.stderr
+                   ^^^^^^^^^^^^^^^^^^^
+E           AssertionError: blocked: cargo build -q -p rheon-core --example ensemble_stream --message-format=json-render-diagnostics
+
+tests/cargo_build.py:117: AssertionError
+_ ERROR at setup of test_on_a_real_stream_the_calibration_is_within_its_regret_bound[bole-image_segments] _
+
+tmp_path_factory = TempPathFactory(_given_basetemp=None, _trace=<pluggy._tracing.TagTracerSub object at 0x1131f76f0>, _basetemp=None, _retention_count=3, _retention_policy='all')
+
+    @pytest.fixture(scope="module")
+    def ensemble_stream(tmp_path_factory: pytest.TempPathFactory) -> Path:
+        """The example ``ensemble_stream``, built once a module."""
+>       return built_executable(tmp_path_factory, "rheon-core", "ensemble_stream", example=True)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_second_opinion_pool_calibration.py:70: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+tmp_path_factory = TempPathFactory(_given_basetemp=None, _trace=<pluggy._tracing.TagTracerSub object at 0x1131f76f0>, _basetemp=None, _retention_count=3, _retention_policy='all')
+package = 'rheon-core', name = 'ensemble_stream', example = True
+
+    def built_executable(
+        tmp_path_factory: pytest.TempPathFactory,
+        package: str,
+        name: str,
+        *,
+        example: bool,
+    ) -> Path:
+        """Build ``package``'s binary or example ``name`` under the lock and
+        return this process's own copy of it.
+    
+        The path comes from cargo's own artifact message rather than being
+        guessed, so ``CARGO_TARGET_DIR`` and the ``.exe`` suffix are cargo's
+        problem."""
+        with build_lock():
+            try:
+                res = _build(package, name, example=example)
+            except FileNotFoundError:
+                pytest.fail("cargo is not on PATH; `source scripts/env.sh` first")
+>           assert res.returncode == 0, res.stderr
+                   ^^^^^^^^^^^^^^^^^^^
+E           AssertionError: blocked: cargo build -q -p rheon-core --example ensemble_stream --message-format=json-render-diagnostics
+
+tests/cargo_build.py:117: AssertionError
+=============================== warnings summary ===============================
+.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234: 3 warnings
+tests/test_second_opinion_pool_calibration.py: 18 warnings
+  /Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234: PytestConfigWarning: Failed to import filter module 'None': error::rheon.RheonDeprecationWarning
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+ERROR tests/test_second_opinion_pool_calibration.py::test_each_maps_forecast_is_scipys_softmax[2]
+ERROR tests/test_second_opinion_pool_calibration.py::test_each_maps_forecast_is_scipys_softmax[4]
+ERROR tests/test_second_opinion_pool_calibration.py::test_without_the_share_the_posterior_is_bayes_closed_form[2]
+ERROR tests/test_second_opinion_pool_calibration.py::test_without_the_share_the_posterior_is_bayes_closed_form[3]
+ERROR tests/test_second_opinion_pool_calibration.py::test_with_the_share_the_posterior_is_the_log_domain_forward_filter[2]
+ERROR tests/test_second_opinion_pool_calibration.py::test_with_the_share_the_posterior_is_the_log_domain_forward_filter[3]
+ERROR tests/test_second_opinion_pool_calibration.py::test_the_temperature_brackets_statsmodels_conditional_logit
+ERROR tests/test_second_opinion_pool_calibration.py::test_in_two_classes_the_temperature_brackets_logistic_regression
+ERROR tests/test_second_opinion_pool_calibration.py::test_on_a_real_stream_the_calibration_is_within_its_regret_bound[oza_bag-phishing]
+ERROR tests/test_second_opinion_pool_calibration.py::test_on_a_real_stream_the_calibration_is_within_its_regret_bound[oza_bag-image_segments]
+ERROR tests/test_second_opinion_pool_calibration.py::test_on_a_real_stream_the_calibration_is_within_its_regret_bound[lev_bag-phishing]
+ERROR tests/test_second_opinion_pool_calibration.py::test_on_a_real_stream_the_calibration_is_within_its_regret_bound[lev_bag-image_segments]
+ERROR tests/test_second_opinion_pool_calibration.py::test_on_a_real_stream_the_calibration_is_within_its_regret_bound[oza_boost-phishing]
+ERROR tests/test_second_opinion_pool_calibration.py::test_on_a_real_stream_the_calibration_is_within_its_regret_bound[oza_boost-image_segments]
+ERROR tests/test_second_opinion_pool_calibration.py::test_on_a_real_stream_the_calibration_is_within_its_regret_bound[adwin_boost-phishing]
+ERROR tests/test_second_opinion_pool_calibration.py::test_on_a_real_stream_the_calibration_is_within_its_regret_bound[adwin_boost-image_segments]
+ERROR tests/test_second_opinion_pool_calibration.py::test_on_a_real_stream_the_calibration_is_within_its_regret_bound[bole-phishing]
+ERROR tests/test_second_opinion_pool_calibration.py::test_on_a_real_stream_the_calibration_is_within_its_regret_bound[bole-image_segments]
+=========================== warnings summary (final) ===========================
+.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234
+  /Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234: PytestConfigWarning: Failed to import filter module 'None': error::rheon.RheonDeprecationWarning
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+22 warnings, 18 errors in 1.12s
+/Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234: PytestConfigWarning: Failed to import filter module 'None': error::rheon.RheonDeprecationWarning
+  warnings.warn(

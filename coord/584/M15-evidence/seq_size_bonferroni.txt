@@ -1,0 +1,6 @@
+m=50 per-pair alpha=0.00111 [45 pairs (10 features)]: shipped size=0.00596 (5.4x nominal); known sigma: 0.00094 (0.8x)
+m=50 per-pair alpha=0.00026 [190 pairs (20 features)]: shipped size=0.00266 (10.1x nominal); known sigma: 0.00021 (0.8x)
+m=100 per-pair alpha=0.00111 [45 pairs (10 features)]: shipped size=0.00343 (3.1x nominal); known sigma: 0.00090 (0.8x)
+m=100 per-pair alpha=0.00026 [190 pairs (20 features)]: shipped size=0.00133 (5.1x nominal); known sigma: 0.00021 (0.8x)
+m=250 per-pair alpha=0.00111 [45 pairs (10 features)]: shipped size=0.00196 (1.8x nominal); known sigma: 0.00097 (0.9x)
+m=250 per-pair alpha=0.00026 [190 pairs (20 features)]: shipped size=0.00055 (2.1x nominal); known sigma: 0.00018 (0.7x)

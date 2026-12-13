@@ -1,0 +1,4 @@
+rheon.polars.ops.run_length
+===========================
+
+.. autofunction:: rheon.polars.ops.run_length

@@ -1,0 +1,12 @@
+fmt exit 0
+    Checking rheon-polars v2.1.0 (/Users/hgilde/dev/polars-online/.claude/slots/1/crates/rheon-polars)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.59s
+clippy exit 0
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.14s
+clippy-py exit 0
+All checks passed!
+ruff exit 0
+572 files already formatted
+ruff-format exit 0
+Success: no issues found in 66 source files
+mypy exit 0

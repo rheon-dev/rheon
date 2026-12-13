@@ -1,0 +1,4 @@
+rheon.gram.correlation
+======================
+
+.. autofunction:: rheon.gram.correlation

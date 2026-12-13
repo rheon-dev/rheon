@@ -1,0 +1,4 @@
+rheon.spec.quantile
+===================
+
+.. autofunction:: rheon.spec.quantile

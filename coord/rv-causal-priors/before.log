@@ -1,0 +1,40 @@
+running 5 tests
+test a_rows_value_applies_at_the_latest_label_time_a_tie_included_and_not_below ... FAILED
+test a_pooled_column_prior_reaches_no_group_before_a_label_of_another_is_known ... FAILED
+test a_column_prior_under_per_row_label_times_moves_no_prediction_early ... FAILED
+test the_column_prior_under_label_times_is_chunk_invariant ... ok
+test the_review_controls_stay_clean_and_a_label_moves_predictions_once_known ... ok
+
+failures:
+
+---- a_rows_value_applies_at_the_latest_label_time_a_tie_included_and_not_below stdout ----
+
+thread 'a_rows_value_applies_at_the_latest_label_time_a_tie_included_and_not_below' (577108267) panicked at crates/rheon-polars/tests/column_prior_causal.rs:252:5:
+assertion `left == right` failed: a stale value was applied
+  left: [18446744073709551615, 4599827440374418197, 4603338747533227439, 4603494724970968945, 4599760399422245730, 13811359323476756808, 13823576830034373716, 13825032437382463840, 13821398202894825794, 4594640902575997213, 4603204850762532610, 4605037597511766970, 4604298429871871252, 4600655345148563484, 13808661250605607172, 13823552434203798048, 13824938229759649596, 13820433663987156719, 4596551343154209196, 4603854135167991984, 4606122983827199846, 4605770783695246260, 4602555068473168068, 4574420422628419456, 13823501183859351677, 13824875451410837781, 13818928287744500784, 4599104630022852552, 4605129513455291382, 4607544244962570111, 4607315001743578623, 4603643274523398379, 4587218219699251760, 13823542938606479774, 13824889127012086687, 13817333890989069786, 4601065988360190448, 4606587245246126724, 4608124396527620339, 4607663508373765891]
+ right: [18446744073709551615, 4599827440374418197, 4603338747533227439, 4603494724970968945, 4599760399422245730, 13811359323476756808, 13823576830034373716, 13825032437382463840, 13821398202894825794, 4594640902575997213, 4603204850762532610, 4605037597511766970, 4604298429871871252, 4600655345148563484, 13808661250605607172, 13823552434203798048, 13824938229759649596, 13820433663987156719, 4596551343154209196, 4603854135167991984, 4606122983827199846, 4605770783695246260, 4602555068473168068, 4574420422628419456, 13823501183859351677, 13824875451410837781, 13818928287744500784, 4599104630022852552, 4605129513455291382, 4620687777723013956, 4607315001743578623, 4603643274523398379, 4587218219699251760, 13823542938606479774, 13824889127012086687, 13817333890989069786, 4601065988360190448, 4606587245246126724, 4608124396527620339, 4607663508373765891]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- a_pooled_column_prior_reaches_no_group_before_a_label_of_another_is_known stdout ----
+
+thread 'a_pooled_column_prior_reaches_no_group_before_a_label_of_another_is_known' (577108266) panicked at crates/rheon-polars/tests/column_prior_causal.rs:180:5:
+assertion `left == right` failed: predictions moved before their label was known
+  left: 66
+ right: 0
+
+---- a_column_prior_under_per_row_label_times_moves_no_prediction_early stdout ----
+
+thread 'a_column_prior_under_per_row_label_times_moves_no_prediction_early' (577108265) panicked at crates/rheon-polars/tests/column_prior_causal.rs:168:5:
+assertion `left == right` failed: predictions moved before their label was known
+  left: 62
+ right: 0
+
+
+failures:
+    a_column_prior_under_per_row_label_times_moves_no_prediction_early
+    a_pooled_column_prior_reaches_no_group_before_a_label_of_another_is_known
+    a_rows_value_applies_at_the_latest_label_time_a_tie_included_and_not_below
+
+test result: FAILED. 2 passed; 3 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.23s
+
+error: test failed, to rerun pass `-p rheon-polars --test column_prior_causal`

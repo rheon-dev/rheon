@@ -1,0 +1,131 @@
+### Instruction counts
+
+Tolerance instructions 2%, memory 2%, rss 30% (tightened rss past 7.5% under); drift since release 2.0.0 (its budgets-baseline.json), sign-off past 10%.
+
+| case | budget | measured | vs budget | since release | second run |  |
+|---|---|---|---|---|---|---|
+| instructions.ar | 12,263,026 | 12,259,026 | -0.03% |  | 12,259,026 |  |
+| instructions.audit_continuous | 880,161 | 882,161 | +0.23% | +4.15% | 882,161 |  |
+| instructions.bank_ew_cov_wide_t1 | 92,607,338 | 92,623,560 | +0.02% | +0.30% | 92,623,506 |  |
+| instructions.bank_ewridge_k5 | 5,514,913 | 5,542,517 | +0.50% | +6.94% | 5,542,481 |  |
+| instructions.bank_ewridge_k5_groups | 16,235,463 | 16,236,434 | +0.01% | +10.52% | 16,236,434 |  |
+| instructions.bank_seqtest | 2,253,343 | 2,255,343 | +0.09% | +9.94% | 2,255,343 |  |
+| instructions.bank_seqtest_groups | 11,032,352 | 11,034,352 | +0.02% | +14.32% | 11,034,352 |  |
+| instructions.bars_volume | 1,613,211 | 1,613,083 | -0.01% |  | 1,613,083 |  |
+| instructions.bars_volume_groups100 | 2,162,114 | 2,162,166 | +0.00% |  | 2,162,166 |  |
+| instructions.bocpd | 23,908,477 | 23,908,477 | +0.00% | +120.58% | 23,908,477 |  |
+| instructions.bocpd_full | 27,159,493 | 27,161,493 | +0.01% | +66.00% | 27,161,493 |  |
+| instructions.clock_float | 103,029 | 102,029 | -0.97% | -0.97% | 102,029 |  |
+| instructions.clock_temporal | 218,029 | 217,029 | -0.46% | -0.46% | 217,029 |  |
+| instructions.corrchange_monitor_w2500 | 4,588,704 | 4,586,574 | -0.05% | +4.83% | 4,586,574 |  |
+| instructions.corrchange_window_w100 | 12,695,503 | 12,773,267 | +0.61% | -15.49% | 12,773,267 |  |
+| instructions.dcc | 11,956,392 | 11,965,207 | +0.07% |  | 11,965,207 |  |
+| instructions.dcc_margins | 24,789,055 | 24,800,855 | +0.05% |  | 24,800,855 |  |
+| instructions.ddsketch | 16,966,959 | 16,966,959 | +0.00% |  | 16,966,959 |  |
+| instructions.deco | 3,331,278 | 3,331,278 | +0.00% | +10.82% | 3,331,278 |  |
+| instructions.dependence | 455,138,426 | 455,136,562 | -0.00% |  | 455,136,562 |  |
+| instructions.ew_class | 36,955,252 | 37,448,632 | +1.34% | -9.99% | 37,448,632 |  |
+| instructions.ew_cov | 8,206,026 | 8,260,026 | +0.66% | -1.31% | 8,260,026 |  |
+| instructions.ew_cov_k5 | 1,812,026 | 1,814,026 | +0.11% |  | 1,814,026 |  |
+| instructions.ew_cov_lags | 17,906,026 | 17,654,026 | -1.41% | -0.24% | 17,654,026 |  |
+| instructions.ew_cov_lw | 13,772,026 | 13,851,026 | +0.57% |  | 13,851,026 |  |
+| instructions.ew_cov_lw_k5 | 3,287,026 | 3,289,026 | +0.06% |  | 3,289,026 |  |
+| instructions.ewridge_gram_t10 | 13,878,377 | 13,879,439 | +0.01% | +3.04% | 13,879,439 |  |
+| instructions.ewridge_k20 | 6,009,056 | 6,010,056 | +0.02% | -9.66% | 6,010,056 |  |
+| instructions.ewridge_k200 | 262,110,578 | 262,478,256 | +0.14% | -11.60% | 262,478,256 |  |
+| instructions.ewridge_k5 | 2,388,293 | 2,389,293 | +0.04% | +12.73% | 2,389,293 |  |
+| instructions.expectile_k20 | 40,491,026 | 40,489,026 | -0.00% |  | 40,489,026 |  |
+| instructions.expectile_window | 849,639,140 | 849,637,140 | -0.00% |  | 849,637,140 |  |
+| instructions.formula_target_held1k | 12,192,205 | 12,367,531 | +1.44% | +0.71% | 12,367,590 |  |
+| instructions.ftrl | 3,756,553 | 3,753,553 | -0.08% | +6.86% | 3,753,553 |  |
+| instructions.garch | 4,450,248 | 4,446,248 | -0.09% |  | 4,446,248 |  |
+| instructions.garch_figarch | 64,557,955 | 64,272,168 | -0.44% |  | 64,272,168 |  |
+| instructions.glm_k20 | 72,847,844 | 72,840,844 | -0.01% |  | 72,840,844 |  |
+| instructions.hawkes | 3,389,710 | 3,390,710 | +0.03% |  | 3,390,710 |  |
+| instructions.hmm | 9,214,630 | 9,216,630 | +0.02% | +36.26% | 9,216,630 |  |
+| instructions.hoeffding_tree_classifier | 7,483,399 | 7,483,399 | +0.00% |  | 7,483,399 |  |
+| instructions.hoeffding_tree_regressor | 2,061,934 | 2,065,934 | +0.19% |  | 2,065,934 |  |
+| instructions.holt | 670,026 | 670,026 | +0.00% | +25.23% | 670,026 |  |
+| instructions.huber_k20 | 5,959,650 | 6,058,220 | +1.65% | -1.33% | 6,058,220 |  |
+| instructions.huber_k20_refit | 48,112,220 | 48,232,099 | +0.25% | +0.43% | 48,232,099 |  |
+| instructions.huber_k20_sets | 7,741,639 | 7,841,451 | +1.29% | -0.86% | 7,841,451 |  |
+| instructions.huber_k20_sum | 6,094,848 | 6,193,148 | +1.61% | -1.74% | 6,193,148 |  |
+| instructions.isotonic | 18,257,837 | 18,445,823 | +1.03% |  | 18,445,823 |  |
+| instructions.kalman | 11,768,214 | 11,745,214 | -0.20% | +1.66% | 11,745,214 |  |
+| instructions.kalman_ekf_k20 | 14,723,962 | 14,700,962 | -0.16% |  | 14,700,962 |  |
+| instructions.kalman_ekf_k5 | 6,051,242 | 6,028,242 | -0.38% |  | 6,028,242 |  |
+| instructions.kalman_smooth_k20 | 526,487,726 | 526,974,841 | +0.09% |  | 526,974,841 |  |
+| instructions.kalman_smooth_k5 | 44,844,580 | 45,289,439 | +0.99% |  | 45,289,439 |  |
+| instructions.kalman_ukf_merwe_k20 | 54,603,214 | 54,580,214 | -0.04% |  | 54,580,214 |  |
+| instructions.kalman_ukf_merwe_k5 | 8,872,906 | 8,849,906 | -0.26% |  | 8,849,906 |  |
+| instructions.kalman_ukf_scalar_k20 | 14,458,846 | 14,435,846 | -0.16% |  | 14,435,846 |  |
+| instructions.kalman_ukf_scalar_k5 | 5,144,002 | 5,121,002 | -0.45% |  | 5,121,002 |  |
+| instructions.kmeans | 3,269,850 | 3,271,850 | +0.06% | +3.42% | 3,271,850 |  |
+| instructions.krls | 59,143,571 | 59,319,571 | +0.30% |  | 59,319,571 |  |
+| instructions.lasso_k20 | 13,821,873 | 13,819,873 | -0.01% | +9.35% | 13,819,873 |  |
+| instructions.marginal | 855,026 | 857,026 | +0.23% | +3.75% | 857,026 |  |
+| instructions.marginal_bins_huber | 3,693,873 | 3,738,873 | +1.22% | +0.75% | 3,738,873 |  |
+| instructions.micro | 1,808,214 | 1,840,950 | +1.81% | +1.31% | 1,840,950 |  |
+| instructions.pa | 2,015,180 | 2,012,180 | -0.15% | -6.02% | 2,012,180 |  |
+| instructions.pca | 7,718,929 | 7,720,929 | +0.03% |  | 7,720,929 |  |
+| instructions.poll_arrow_12 | 55,795,691 | 55,701,837 | -0.17% |  | 55,701,837 |  |
+| instructions.poll_plain_12 | 58,818,783 | 58,624,924 | -0.33% |  | 58,625,024 |  |
+| instructions.power_variation | 15,716,570 | 15,714,570 | -0.01% |  | 15,714,570 |  |
+| instructions.quantile | 13,952,470 | 13,949,470 | -0.02% | -3.97% | 13,949,470 |  |
+| instructions.quantile_refit | 43,698,680 | 43,695,680 | -0.01% | -6.79% | 43,695,680 |  |
+| instructions.rcov | 24,375,035 | 24,320,035 | -0.23% | +0.12% | 24,320,035 |  |
+| instructions.realized | 3,007,546 | 3,005,546 | -0.07% |  | 3,005,546 |  |
+| instructions.rls | 7,194,026 | 7,297,026 | +1.43% | +1.43% | 7,297,026 |  |
+| instructions.sarima | 8,427,576 | 8,416,576 | -0.13% |  | 8,416,576 |  |
+| instructions.seqtest | 420,356 | 422,356 | +0.48% | +6.83% | 422,356 |  |
+| instructions.sgd | 2,647,026 | 2,617,026 | -1.13% | +7.34% | 2,617,026 |  |
+| instructions.sgd_huber | 2,970,772 | 2,933,684 | -1.25% | +5.43% | 2,933,684 |  |
+| instructions.sgd_huber_refit | 32,560,979 | 32,558,979 | -0.01% | +3.61% | 32,558,979 |  |
+| instructions.spectral | 3,363,419 | 3,361,419 | -0.06% |  | 3,361,419 |  |
+| instructions.tdigest | 47,842,257 | 47,837,257 | -0.01% |  | 47,837,257 |  |
+| instructions.vector_ar | 27,593,378 | 27,592,378 | -0.00% |  | 27,592,378 |  |
+| instructions.window_clock_step_running | 1,739,908 | 1,745,503 | +0.32% |  | 1,745,503 |  |
+| instructions.window_ewm_mean_running | 632,333 | 632,333 | +0.00% |  | 632,333 |  |
+| instructions.window_ewm_mean_w10k | 1,827,796 | 1,827,796 | +0.00% | -16.27% | 1,827,796 |  |
+| instructions.window_ewm_quantile_running | 2,668,926 | 2,668,926 | +0.00% | +4.67% | 2,668,926 |  |
+| instructions.window_ewm_quantile_w10k | 4,439,886 | 4,439,886 | +0.00% | +2.55% | 4,439,886 |  |
+| instructions.window_ewm_sum_groups10k | 2,329,058 | 2,329,058 | +0.00% | +5.14% | 2,329,058 |  |
+| instructions.window_ewm_sum_w10k | 1,174,464 | 1,174,464 | +0.00% | -23.72% | 1,174,464 |  |
+| instructions.window_invert_cubic | 9,027,503 | 9,075,848 | +0.54% |  | 9,075,848 |  |
+
+### Scaling
+
+Each cell's instructions at its larger size over its smaller, against its declared growth.
+
+| cell | small | large | ratio | allowed | |
+|---|---|---|---|---|---|
+| bank.embargo | 8,798,705 | 8,752,867 | 0.995x | 1.100x |  |
+| bank.formula_window | 12,192,582 | 12,623,630 | 1.035x | 1.100x |  |
+| bank.groups_seen | 11,295,928 | 11,113,557 | 0.984x | 1.100x |  |
+| bank.groups_seen_per_call | 45,731,636 | 47,040,345 | 1.029x | 1.100x |  |
+| bank.history | 5,339,507 | 5,261,532 | 0.985x | 1.100x |  |
+| bank.label_clock | 10,787,613 | 23,883,577 | 2.214x | 8.800x |  |
+| bank.specs | 5,294,019 | 41,713,477 | 7.879x | 8.800x |  |
+| bank.specs_distinct | 5,294,159 | 41,864,692 | 7.908x | 8.800x |  |
+| bank.specs_mixed | 53,143,990 | 424,862,018 | 7.995x | 8.800x |  |
+| bank.specs_per_call | 38,076,345 | 228,851,486 | 6.010x | 8.800x |  |
+| ew_cov.k | 1,527,044 | 17,103,044 | 11.200x | 70.400x |  |
+| ew_cov.window | 4,025,245 | 3,998,614 | 0.993x | 1.100x |  |
+| ewridge.history | 2,862,645 | 2,666,899 | 0.932x | 1.100x |  |
+| ewridge.k | 1,840,044 | 6,255,044 | 3.399x | 70.400x |  |
+| expectile.history | 14,914,332 | 7,258,044 | 0.487x | 1.100x |  |
+| garch.history | 4,433,332 | 4,433,037 | 1.000x | 1.100x |  |
+| glm.history | 31,338,226 | 13,382,868 | 0.427x | 1.100x |  |
+| hawkes.history | 5,955,184 | 5,952,545 | 1.000x | 1.100x |  |
+| huber.history | 2,765,810 | 2,607,643 | 0.943x | 1.100x |  |
+| marginal.k | 568,044 | 1,065,044 | 1.875x | 8.800x |  |
+| quantile.history | 5,156,580 | 4,996,045 | 0.969x | 1.100x |  |
+| refresh.groups | 1,865,455 | 1,901,205 | 1.019x | 1.100x |  |
+| refresh.history | 1,378,058 | 1,379,404 | 1.001x | 1.100x |  |
+| sgd.k | 1,761,044 | 3,253,044 | 1.847x | 8.800x |  |
+| windows.groups_seen | 805,425 | 797,313 | 0.990x | 1.100x |  |
+| windows.history | 534,712 | 542,897 | 1.015x | 1.100x |  |
+| windows.kernels | 531,839 | 2,096,959 | 3.943x | 8.800x |  |
+| windows.rows_held | 1,901,734 | 15,132,135 | 7.957x | 8.800x |  |
+| windows.window_mean | 1,852,823 | 1,480,364 | 0.799x | 1.100x |  |
+

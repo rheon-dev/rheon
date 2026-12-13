@@ -1,0 +1,4 @@
+rheon.spec.hoeffding_tree_regressor
+===================================
+
+.. autofunction:: rheon.spec.hoeffding_tree_regressor

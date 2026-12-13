@@ -1,0 +1,65 @@
+max_dev Gamma cv 0.5: served 111739 of 120000
+max_dev Gamma cv 0.5: nu ( 2,   5]: served   2352 of   3000, mse 0.1704, reading 0.2611, mse/reading 0.653, at the true phi 0.948
+max_dev Gamma cv 0.5: nu ( 5,  10]: served   4648 of   5000, mse 0.1097, reading 0.1617, mse/reading 0.678, at the true phi 1.104
+max_dev Gamma cv 0.5: nu (10,  20]: served   9672 of  10000, mse 0.0589, reading 0.0843, mse/reading 0.699, at the true phi 1.118
+max_dev Gamma cv 0.5: nu (20,  50]: served  29317 of  30000, mse 0.0264, reading 0.0337, mse/reading 0.784, at the true phi 1.153
+max_dev Gamma cv 0.5: nu (50, inf]: served  65750 of  66991, mse 0.0099, reading 0.0133, mse/reading 0.740, at the true phi 1.034
+max_dev Gamma cv 0.5: nu ( 2,   5]: estimate/phi over every row: mean 58210052390602.33, 10% 0.19, median 0.80, 90% 5.03, share under half 0.321
+max_dev Gamma cv 0.5: nu ( 5,  10]: estimate/phi over every row: mean 28786551744532.96, 10% 0.39, median 1.00, 90% 3.89, share under half 0.161
+max_dev Gamma cv 0.5: nu (10,  20]: estimate/phi over every row: mean 14909062372154.52, 10% 0.61, median 1.08, 90% 2.88, share under half 0.048
+max_dev Gamma cv 0.5: nu (20,  50]: estimate/phi over every row: mean 6698855046403.50, 10% 0.74, median 1.09, 90% 2.00, share under half 0.007
+max_dev Gamma cv 0.5: nu (50, inf]: estimate/phi over every row: mean 2810159559692.05, 10% 0.86, median 1.09, 90% 1.53, share under half 0.001
+max_dev Gamma cv 0.5: readings in [0.5, 1]: rows 981, mse/reading 0.312
+max_dev Gamma cv 0.5: against the gate at the true phi: it serves 117294 (this gate withholds 5577 of them); it withholds 1706 (this gate serves 22 of them, their mse 1.127); mse of all this gate serves 0.0260
+max_dev Gamma cv 1: served 106948 of 120000
+max_dev Gamma cv 1: nu ( 2,   5]: served   1379 of   3000, mse 0.3796, reading 0.4188, mse/reading 0.906, at the true phi 0.702
+max_dev Gamma cv 1: nu ( 5,  10]: served   3250 of   5000, mse 0.2672, reading 0.3655, mse/reading 0.731, at the true phi 0.865
+max_dev Gamma cv 1: nu (10,  20]: served   8192 of  10000, mse 0.1946, reading 0.2963, mse/reading 0.657, at the true phi 1.051
+max_dev Gamma cv 1: nu (20,  50]: served  28381 of  30000, mse 0.1009, reading 0.1656, mse/reading 0.609, at the true phi 1.138
+max_dev Gamma cv 1: nu (50, inf]: served  65746 of  66987, mse 0.0409, reading 0.0670, mse/reading 0.611, at the true phi 1.076
+max_dev Gamma cv 1: nu ( 2,   5]: estimate/phi over every row: mean 3753639670255.38, 10% 0.18, median 0.85, 90% 10.83, share under half 0.325
+max_dev Gamma cv 1: nu ( 5,  10]: estimate/phi over every row: mean 1856283204714.97, 10% 0.41, median 1.19, 90% 10.22, share under half 0.154
+max_dev Gamma cv 1: nu (10,  20]: estimate/phi over every row: mean 961401779730.88, 10% 0.62, median 1.34, 90% 7.96, share under half 0.045
+max_dev Gamma cv 1: nu (20,  50]: estimate/phi over every row: mean 431971575611.04, 10% 0.81, median 1.35, 90% 4.84, share under half 0.004
+max_dev Gamma cv 1: nu (50, inf]: estimate/phi over every row: mean 181222243287.90, 10% 0.95, median 1.28, 90% 2.85, share under half 0.000
+max_dev Gamma cv 1: readings in [0.5, 1]: rows 4989, mse/reading 0.402
+max_dev Gamma cv 1: against the gate at the true phi: it serves 114556 (this gate withholds 7833 of them); it withholds 4444 (this gate serves 225 of them, their mse 0.809); mse of all this gate serves 0.0799
+max_dev Gamma cv 2: served 69009 of 120000
+max_dev Gamma cv 2: nu ( 2,   5]: served    426 of   3000, mse 1.0270, reading 0.5472, mse/reading 1.877, at the true phi 0.650
+max_dev Gamma cv 2: nu ( 5,  10]: served   1064 of   5000, mse 0.8648, reading 0.5937, mse/reading 1.457, at the true phi 0.996
+max_dev Gamma cv 2: nu (10,  20]: served   2861 of  10000, mse 0.5915, reading 0.5514, mse/reading 1.073, at the true phi 1.194
+max_dev Gamma cv 2: nu (20,  50]: served  13985 of  30000, mse 0.3213, reading 0.4729, mse/reading 0.679, at the true phi 1.238
+max_dev Gamma cv 2: nu (50, inf]: served  50673 of  66983, mse 0.1588, reading 0.3351, mse/reading 0.474, at the true phi 1.224
+max_dev Gamma cv 2: nu ( 2,   5]: estimate/phi over every row: mean 1239449455535.85, 10% 0.18, median 0.90, 90% 34.25, share under half 0.306
+max_dev Gamma cv 2: nu ( 5,  10]: estimate/phi over every row: mean 612943545928.62, 10% 0.44, median 1.85, 90% 46.74, share under half 0.127
+max_dev Gamma cv 2: nu (10,  20]: estimate/phi over every row: mean 317454262609.64, 10% 0.77, median 3.10, 90% 50.87, share under half 0.022
+max_dev Gamma cv 2: nu (20,  50]: estimate/phi over every row: mean 142636742413.59, 10% 1.09, median 3.54, 90% 38.82, share under half 0.000
+max_dev Gamma cv 2: nu (50, inf]: estimate/phi over every row: mean 59843044099.32, 10% 1.25, median 2.75, 90% 19.45, share under half 0.000
+max_dev Gamma cv 2: readings in [0.5, 1]: rows 19478, mse/reading 0.507
+max_dev Gamma cv 2: against the gate at the true phi: it serves 105516 (this gate withholds 37231 of them); it withholds 13484 (this gate serves 724 of them, their mse 1.171); mse of all this gate serves 0.2259
+max_dev Tweedie cv 1: served 108070 of 120000
+max_dev Tweedie cv 1: nu ( 2,   5]: served   1433 of   3000, mse 0.3635, reading 0.3863, mse/reading 0.941, at the true phi 0.768
+max_dev Tweedie cv 1: nu ( 5,  10]: served   3487 of   5000, mse 0.2549, reading 0.3334, mse/reading 0.765, at the true phi 0.917
+max_dev Tweedie cv 1: nu (10,  20]: served   8564 of  10000, mse 0.1734, reading 0.2572, mse/reading 0.674, at the true phi 1.048
+max_dev Tweedie cv 1: nu (20,  50]: served  28755 of  30000, mse 0.0827, reading 0.1337, mse/reading 0.619, at the true phi 1.064
+max_dev Tweedie cv 1: nu (50, inf]: served  65831 of  66994, mse 0.0332, reading 0.0517, mse/reading 0.642, at the true phi 1.016
+max_dev Tweedie cv 1: nu ( 2,   5]: estimate/phi over every row: mean 5287503594201752.00, 10% 0.17, median 0.86, 90% 9.94, share under half 0.315
+max_dev Tweedie cv 1: nu ( 5,  10]: estimate/phi over every row: mean 2614823206007981.50, 10% 0.43, median 1.11, 90% 8.37, share under half 0.140
+max_dev Tweedie cv 1: nu (10,  20]: estimate/phi over every row: mean 1354263011995951.25, 10% 0.67, median 1.24, 90% 5.45, share under half 0.025
+max_dev Tweedie cv 1: nu (20,  50]: estimate/phi over every row: mean 608489748423722.38, 10% 0.88, median 1.27, 90% 3.26, share under half 0.002
+max_dev Tweedie cv 1: nu (50, inf]: estimate/phi over every row: mean 255249098500135.00, 10% 1.00, median 1.24, 90% 2.07, share under half 0.000
+max_dev Tweedie cv 1: readings in [0.5, 1]: rows 3786, mse/reading 0.430
+max_dev Tweedie cv 1: against the gate at the true phi: it serves 114636 (this gate withholds 6748 of them); it withholds 4364 (this gate serves 182 of them, their mse 1.060); mse of all this gate serves 0.0690
+max_dev Tweedie cv 2: served 78529 of 120000
+max_dev Tweedie cv 2: nu ( 2,   5]: served    589 of   3000, mse 1.3850, reading 0.5641, mse/reading 2.455, at the true phi 0.962
+max_dev Tweedie cv 2: nu ( 5,  10]: served   1310 of   5000, mse 0.9792, reading 0.5275, mse/reading 1.856, at the true phi 1.114
+max_dev Tweedie cv 2: nu (10,  20]: served   3230 of  10000, mse 0.5567, reading 0.4748, mse/reading 1.172, at the true phi 1.100
+max_dev Tweedie cv 2: nu (20,  50]: served  15950 of  30000, mse 0.2837, reading 0.4046, mse/reading 0.701, at the true phi 1.159
+max_dev Tweedie cv 2: nu (50, inf]: served  57450 of  66986, mse 0.1260, reading 0.2713, mse/reading 0.464, at the true phi 1.053
+max_dev Tweedie cv 2: nu ( 2,   5]: estimate/phi over every row: mean 283376781279889.31, 10% 0.17, median 0.56, 90% 24.23, share under half 0.476
+max_dev Tweedie cv 2: nu ( 5,  10]: estimate/phi over every row: mean 140138000955140.92, 10% 0.36, median 1.95, 90% 31.77, share under half 0.213
+max_dev Tweedie cv 2: nu (10,  20]: estimate/phi over every row: mean 72579939948732.41, 10% 0.59, median 2.80, 90% 26.63, share under half 0.050
+max_dev Tweedie cv 2: nu (20,  50]: estimate/phi over every row: mean 32611205510904.43, 10% 0.82, median 2.77, 90% 17.30, share under half 0.002
+max_dev Tweedie cv 2: nu (50, inf]: estimate/phi over every row: mean 13681372521244.66, 10% 0.93, median 2.04, 90% 8.71, share under half 0.000
+max_dev Tweedie cv 2: readings in [0.5, 1]: rows 16506, mse/reading 0.519
+max_dev Tweedie cv 2: against the gate at the true phi: it serves 103836 (this gate withholds 26414 of them); it withholds 15164 (this gate serves 1107 of them, their mse 1.844); mse of all this gate serves 0.1994

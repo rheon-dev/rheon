@@ -1,0 +1,4 @@
+rheon.spec.coef_index
+=====================
+
+.. autofunction:: rheon.spec.coef_index

@@ -1,0 +1,86 @@
+rheon.polars.ModelBank
+======================
+
+.. autoclass:: rheon.polars.ModelBank
+   :no-members:
+
+.. rubric:: Methods and properties
+
+.. autosummary::
+
+   ~rheon.polars.ModelBank.total_bytes
+   ~rheon.polars.ModelBank.specs
+   ~rheon.polars.ModelBank.threads
+   ~rheon.polars.ModelBank.is_broken
+   ~rheon.polars.ModelBank.explain
+   ~rheon.polars.ModelBank.check_lookahead
+   ~rheon.polars.ModelBank.rows_fed
+   ~rheon.polars.ModelBank.groups
+   ~rheon.polars.ModelBank.drop_groups
+   ~rheon.polars.ModelBank.drain_to
+   ~rheon.polars.ModelBank.skip_learned
+   ~rheon.polars.ModelBank.fit_predict
+   ~rheon.polars.ModelBank.predict
+   ~rheon.polars.ModelBank.fit_predict_arrow
+   ~rheon.polars.ModelBank.predict_arrow
+   ~rheon.polars.ModelBank.fit_predict_batches
+   ~rheon.polars.ModelBank.fit
+   ~rheon.polars.ModelBank.coef
+   ~rheon.polars.ModelBank.last_row
+   ~rheon.polars.ModelBank.summary
+   ~rheon.polars.ModelBank.describe
+   ~rheon.polars.ModelBank.gram
+   ~rheon.polars.ModelBank.marginal
+   ~rheon.polars.ModelBank.dependence
+   ~rheon.polars.ModelBank.smoothed_tail
+   ~rheon.polars.ModelBank.audit
+   ~rheon.polars.ModelBank.vector_ar
+   ~rheon.polars.ModelBank.closed_groups
+   ~rheon.polars.ModelBank.check
+   ~rheon.polars.ModelBank.solve_failures
+   ~rheon.polars.ModelBank.output_fields
+   ~rheon.polars.ModelBank.save
+   ~rheon.polars.ModelBank.save_bytes
+   ~rheon.polars.ModelBank.write_json
+   ~rheon.polars.ModelBank.load
+   ~rheon.polars.ModelBank.load_bytes
+
+.. toctree::
+   :hidden:
+
+   rheon.polars.ModelBank.total_bytes
+   rheon.polars.ModelBank.specs
+   rheon.polars.ModelBank.threads
+   rheon.polars.ModelBank.is_broken
+   rheon.polars.ModelBank.explain
+   rheon.polars.ModelBank.check_lookahead
+   rheon.polars.ModelBank.rows_fed
+   rheon.polars.ModelBank.groups
+   rheon.polars.ModelBank.drop_groups
+   rheon.polars.ModelBank.drain_to
+   rheon.polars.ModelBank.skip_learned
+   rheon.polars.ModelBank.fit_predict
+   rheon.polars.ModelBank.predict
+   rheon.polars.ModelBank.fit_predict_arrow
+   rheon.polars.ModelBank.predict_arrow
+   rheon.polars.ModelBank.fit_predict_batches
+   rheon.polars.ModelBank.fit
+   rheon.polars.ModelBank.coef
+   rheon.polars.ModelBank.last_row
+   rheon.polars.ModelBank.summary
+   rheon.polars.ModelBank.describe
+   rheon.polars.ModelBank.gram
+   rheon.polars.ModelBank.marginal
+   rheon.polars.ModelBank.dependence
+   rheon.polars.ModelBank.smoothed_tail
+   rheon.polars.ModelBank.audit
+   rheon.polars.ModelBank.vector_ar
+   rheon.polars.ModelBank.closed_groups
+   rheon.polars.ModelBank.check
+   rheon.polars.ModelBank.solve_failures
+   rheon.polars.ModelBank.output_fields
+   rheon.polars.ModelBank.save
+   rheon.polars.ModelBank.save_bytes
+   rheon.polars.ModelBank.write_json
+   rheon.polars.ModelBank.load
+   rheon.polars.ModelBank.load_bytes

@@ -1,0 +1,4 @@
+rheon.polars.ops.in_periods
+===========================
+
+.. autofunction:: rheon.polars.ops.in_periods

@@ -1,0 +1,4 @@
+rheon.polars.ops.ewm_profile
+============================
+
+.. autofunction:: rheon.polars.ops.ewm_profile

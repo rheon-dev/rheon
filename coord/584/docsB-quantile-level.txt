@@ -1,0 +1,3 @@
+=========================== short test summary info ============================
+FAILED tests/test_convergence_equivariance.py::TestLevelShift::test_the_intercept_absorbs_a_level_over_50_streams[quantile_tail_standardized]
+1 failed in 0.27s

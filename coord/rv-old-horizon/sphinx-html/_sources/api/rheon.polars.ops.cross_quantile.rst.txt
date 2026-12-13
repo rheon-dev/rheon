@@ -1,0 +1,4 @@
+rheon.polars.ops.cross_quantile
+===============================
+
+.. autofunction:: rheon.polars.ops.cross_quantile

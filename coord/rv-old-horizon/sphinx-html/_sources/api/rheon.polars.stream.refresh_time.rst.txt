@@ -1,0 +1,4 @@
+rheon.polars.stream.refresh_time
+================================
+
+.. autofunction:: rheon.polars.stream.refresh_time

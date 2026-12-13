@@ -1,0 +1,4 @@
+rheon.spec.lasso
+================
+
+.. autofunction:: rheon.spec.lasso

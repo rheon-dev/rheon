@@ -1,0 +1,10 @@
+tick=None rho=0.6: cycles flagged=0.0650  cycles with an infinite statistic=0.0000  median flag row=64.0
+tick=None rho=0.9: cycles flagged=0.0630  cycles with an infinite statistic=0.0000  median flag row=65.0
+tick=0.5 rho=0.6: cycles flagged=0.0752  cycles with an infinite statistic=0.0112  median flag row=58.0
+tick=0.5 rho=0.9: cycles flagged=0.1023  cycles with an infinite statistic=0.0418  median flag row=40.0
+tick=1.0 rho=0.6: cycles flagged=0.1085  cycles with an infinite statistic=0.0469  median flag row=37.0
+tick=1.0 rho=0.9: cycles flagged=0.2455  cycles with an infinite statistic=0.1948  median flag row=4.0
+tick=1.5 rho=0.6: cycles flagged=0.1583  cycles with an infinite statistic=0.0987  median flag row=4.0
+tick=1.5 rho=0.9: cycles flagged=0.3770  cycles with an infinite statistic=0.3362  median flag row=4.0
+tick=2.0 rho=0.6: cycles flagged=0.2042  cycles with an infinite statistic=0.1491  median flag row=4.0
+tick=2.0 rho=0.9: cycles flagged=0.4531  cycles with an infinite statistic=0.4171  median flag row=4.0

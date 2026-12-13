@@ -1,0 +1,17 @@
+rerun: 1 groups: second_opinion_dcc.dcc_batch
+rerun: $ uv run pytest -q -m oracle_grid -n 4 --dist worksteal tests/test_second_opinion_dcc.py::test_fifty_seeds_a_form_against_the_batch_fit[adcc2] tests/test_second_opinion_dcc.py::test_fifty_seeds_a_form_against_the_batch_fit[adcc2_t5] tests/test_second_opinion_dcc.py::test_fifty_seeds_a_form_against_the_batch_fit[adcc3] tests/test_second_opinion_dcc.py::test_fifty_seeds_a_form_against_the_batch_fit[dcc2] tests/test_second_opinion_dcc.py::test_fifty_seeds_a_form_against_the_batch_fit[dcc3] tests/test_second_opinion_dcc.py::test_fifty_seeds_a_form_against_the_batch_fit[dcc3_t5]
+bringing up nodes...
+bringing up nodes...
+
+......                                                                   [100%]
+6 passed in 61.25s (0:01:01)
+### Oracle ledger
+
+47 ok, 1 over
+
+**Past the ledger:**
+
+- second_opinion_dcc.dcc_batch.adcc2_gap_se.p95: 0.675645 is 0.675645 from its ideal 0, past the ledger's 0.633817 (0.633817) by more than 5% (measured on darwin-arm64, the ledger on linux-x86_64). Find what moved it; if that is the price of a change worth having, raise it with a [[raised]] entry naming the reason and a CHANGELOG line.
+
+rerun: FAIL: the hashes are not updated:
+  second_opinion_dcc.dcc_batch.adcc2_gap_se.p95: 0.675645 is 0.675645 from its ideal 0, past the ledger's 0.633817 (0.633817) by more than 5% (measured on darwin-arm64, the ledger on linux-x86_64). Find what moved it; if that is the price of a change worth having, raise it with a [[raised]] entry naming the reason and a CHANGELOG line.

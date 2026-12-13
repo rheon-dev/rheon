@@ -1,0 +1,4 @@
+rheon.spec.sgd
+==============
+
+.. autofunction:: rheon.spec.sgd

@@ -1,0 +1,44 @@
+Outputs of the scripts here, as run 2026-12-01 with `uv run python -I` from the repo root (numpy, scipy, sklearn 1.9.1).
+
+gmm_start_sim.py  (numpy replay of gmm.rs's start; (start row, last reason) over six seeds)
+k=2 K=2 sep=6.0: cap 10922 rows, last try at 8192 -> 64,64,128,128,64,64 started
+k=2 K=2 sep=4.0: -> 128,128,256,128,256,256 started
+k=2 K=2 sep=3.0: -> 512,1024,1024,512,512,512 started
+k=2 K=2 sep=2.5: -> 1024,2048,2048,2048,1024,512 started
+k=5 K=3 sep=4.0: cap 5461 -> 1024 x6 started
+k=5 K=3 sep=3.0: -> 2048,4096,4096,4096,4096,4096 started
+k=10 K=3 sep=4.0: cap 2978, last try 2048 -> never(not_separated) x4, 1024, 2048
+k=10 K=4 sep=4.0: -> never x6 (not_separated)
+k=20 K=2 sep=6.0: cap 1560, last try 1024 -> never x6 (not_identified / not_separated)
+k=20 K=4 sep=6.0: -> never x6 (not_identified)
+
+gmm_start_debug.py  (k=10, K=3, sep 4, seed 100: Kish counts of the kept fit at each try)
+n=64 [47,10,7]; n=128 [111,10,7]; n=256 [239,10,7] dBIC -76.5; n=512 [495,10,7] dBIC -269.8;
+n=1024 [373,628,112] dBIC -343.6; n=2048 [755,683,696] dBIC 41.3, held-out 2*margin -119.2, gain 0.3138 > 0.2886
+
+gmm_start_fix.py  (identified fits ranked first, no warm start from an unidentified fit)
+k=5 K=3 sep=4.0: 1024 x6; k=5 K=3 sep=3.0: 2048,4096 x5; k=10 K=3 sep=4.0: never x2, 1024, 2048, 2048, 2048;
+k=10 K=4 sep=4.0: never x6; k=20 K=2 sep=6.0: never x6 (BIC's penalty: M19-3)
+
+krls_scale.py
+feature scale 0.001 -> atoms 1, held-out R^2 -0.012
+feature scale 1.0 -> atoms 53, held-out R^2 1.000
+feature scale 1000.0 -> atoms 100, held-out R^2 -0.003
+
+svd_truncation.py  (no decay, 20,000 rows, mean of 4 seeds: kept variances / batch eigenvalues)
+k=20 (10,4,1..): 9.988 4.016 1.010 / 9.989 4.019 1.055
+k=50 (4,2,1..):  3.970 1.966 1.019 / 3.978 2.007 1.090
+k=5 (9,1,.25..): 8.986 1.002 0.250 / 8.987 1.002 0.253
+k=20 (3,2.5,1..): 2.993 2.503 1.011 / 2.998 2.512 1.055
+
+svd_decay_and_tails.py
+(1) k=20 hl=100: kept 9.781 4.074 1.082, exact 9.787 4.094 1.505, cos 1.000 0.999
+    k=20 hl=20:  kept 8.885 4.288 1.362, exact 8.911 4.386 1.991, cos 1.000 0.998
+    k=50 hl=100: kept 3.960 2.173 1.253, exact 4.028 2.321 1.928, cos 0.998 0.954
+    k=50 hl=500: kept 3.864 2.034 1.033, exact 3.876 2.072 1.375, cos 1.000 0.993
+(2) size of the gate at a true tie (stat > 9.2103), N = 200 and 2000:
+    normal 0.01125, 0.01275; multivariate t(8) 0.04525, 0.04675; t(5) 0.1335, 0.165
+    elliptical correction at t(8): P(chi2_2 > 9.21/1.5) = 0.0464
+
+norm_efficiency.py
+huber 1.345 0.95; tukey 4.685 0.95; andrews 1.339 0.95; hampel 2,4,8 0.9897; ramsay 0.3 0.9637

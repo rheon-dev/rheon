@@ -1,0 +1,4 @@
+rheon.corr.fisher_se
+====================
+
+.. autofunction:: rheon.corr.fisher_se

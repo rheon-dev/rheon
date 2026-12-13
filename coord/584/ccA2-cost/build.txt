@@ -1,0 +1,11 @@
+   Compiling rheon-core v2.0.0 (/Users/hgilde/dev/polars-online/.claude/slots/4/crates/rheon-core)
+   Compiling rheon-polars v2.0.0 (/Users/hgilde/dev/polars-online/.claude/slots/4/crates/rheon-polars)
+   Compiling rheon-bank v2.0.0 (/Users/hgilde/dev/polars-online/.claude/slots/4/crates/rheon-bank)
+   Compiling rheon-bench v2.0.0 (/Users/hgilde/dev/polars-online/.claude/slots/4/crates/rheon-bench)
+    Finished `release` profile [optimized] target(s) in 5m 58s
+   Compiling rheon-core v2.0.0 (/private/tmp/claude-501/-Users-hgilde-dev-polars-online/1500c11d-aa39-4246-b368-45247642bebb/scratchpad/ccA2-base/crates/rheon-core)
+   Compiling rheon-polars v2.0.0 (/private/tmp/claude-501/-Users-hgilde-dev-polars-online/1500c11d-aa39-4246-b368-45247642bebb/scratchpad/ccA2-base/crates/rheon-polars)
+   Compiling rheon-bank v2.0.0 (/private/tmp/claude-501/-Users-hgilde-dev-polars-online/1500c11d-aa39-4246-b368-45247642bebb/scratchpad/ccA2-base/crates/rheon-bank)
+   Compiling rheon-bench v2.0.0 (/private/tmp/claude-501/-Users-hgilde-dev-polars-online/1500c11d-aa39-4246-b368-45247642bebb/scratchpad/ccA2-base/crates/rheon-bench)
+    Finished `release` profile [optimized] target(s) in 6m 04s
+BUILD EXIT 0

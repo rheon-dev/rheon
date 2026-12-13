@@ -1,0 +1,21 @@
+   Compiling rheon-core v2.0.0 (/Users/hgilde/dev/polars-online/.claude/slots/1/crates/rheon-core)
+    Finished `release` profile [optimized] target(s) in 9m 15s
+     Running unittests src/lib.rs (target/release/deps/rheon_core-a0837df8db4cc521)
+
+running 1 test
+alpha 0.05 P 0.95: starts [Some(1024), Some(1024), Some(1024), Some(2048), Some(1024)]; per row, truth − default 7.98e-5, 16000-row start − default 3.14e-5
+alpha 0.05 P 0.98: starts [Some(1024), Some(512), Some(512), Some(1024), Some(512)]; per row, truth − default 5.36e-5, 16000-row start − default 6.03e-6
+alpha 0.05 P 0.99: starts [Some(1024), Some(256), Some(512), Some(1024), Some(512)]; per row, truth − default 4.45e-5, 16000-row start − default -3.78e-8
+alpha 0.05 P 0.995: starts [Some(512), Some(256), Some(512), Some(1024), Some(512)]; per row, truth − default 3.83e-5, 16000-row start − default -5.68e-6
+alpha 0.05 P 0.998: starts [Some(512), Some(256), Some(512), Some(1024), Some(512)]; per row, truth − default 3.63e-5, 16000-row start − default -8.03e-6
+alpha 0.05 P 0.999: starts [Some(512), Some(256), Some(512), Some(512), Some(512)]; per row, truth − default 3.68e-5, 16000-row start − default -7.05e-6
+alpha 0.1 P 0.95: starts [Some(512), Some(512), Some(256), Some(512), Some(512)]; per row, truth − default 5.85e-5, 16000-row start − default 1.76e-5
+alpha 0.1 P 0.98: starts [Some(512), Some(256), Some(256), Some(512), Some(512)]; per row, truth − default 5.88e-5, 16000-row start − default 1.66e-5
+alpha 0.1 P 0.99: starts [Some(512), Some(256), Some(256), Some(512), Some(512)]; per row, truth − default 3.62e-5, 16000-row start − default -1.61e-6
+alpha 0.1 P 0.995: starts [Some(512), Some(256), Some(256), Some(512), Some(512)]; per row, truth − default 3.36e-5, 16000-row start − default -1.94e-6
+alpha 0.1 P 0.998: starts [Some(512), Some(256), Some(128), Some(512), Some(512)]; per row, truth − default 2.91e-5, 16000-row start − default -3.72e-6
+alpha 0.1 P 0.999: starts [Some(512), Some(256), Some(128), Some(512), Some(512)]; per row, truth − default 2.48e-5, 16000-row start − default -1.13e-6
+test garch::review_584_tests::m3_3_measure ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3881 filtered out; finished in 2.88s
+

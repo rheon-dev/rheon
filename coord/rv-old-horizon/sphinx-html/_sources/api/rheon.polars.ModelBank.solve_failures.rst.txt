@@ -1,0 +1,4 @@
+rheon.polars.ModelBank.solve_failures
+=====================================
+
+.. automethod:: rheon.polars.ModelBank.solve_failures

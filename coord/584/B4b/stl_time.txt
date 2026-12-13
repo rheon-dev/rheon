@@ -1,0 +1,6 @@
+Uninstalled 1 package in 0.64ms
+Installed 1 package in 2ms
+/private/tmp/claude-501/-Users-hgilde-dev-polars-online/1500c11d-aa39-4246-b368-45247642bebb/scratchpad/A_f775/rheon/polars/__init__.py
+trend: 972861 ns/row
+trend+resid: 2335298 ns/row
+trend+resid+seasonal: 2716382 ns/row

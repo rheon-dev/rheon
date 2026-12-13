@@ -1,0 +1,55 @@
+   Compiling rheon-polars v2.1.0 (/Users/hgilde/dev/polars-online/.claude/slots/4/crates/rheon-polars)
+   Compiling rheon-core v2.1.0 (/Users/hgilde/dev/polars-online/.claude/slots/4/crates/rheon-core)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `rheon-polars` (test "state_fixtures") generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 31.76s
+     Running tests/state_fixtures.rs (target/debug/deps/state_fixtures-0af452b86222524e)
+
+running 28 tests
+test extra::regenerate_when_asked ... ok
+test extra::the_fixture_discovery_is_one_build_script ... ok
+test a_set_missing_a_case_of_the_one_before_is_named ... ok
+test every_kept_set_is_whole ... ok
+test extra::the_row_only_fixture_freezes_an_empty_clock_only_core ... ok
+test a_kept_schema_without_its_set_on_disk_is_refused ... ok
+test extra::a_label_buffer_is_frozen_out_of_arrival_order ... ok
+test the_bank_fixtures_cover_the_schemas_a_bank_loads ... ok
+test step_back_fixtures::the_step_back_skip_fixtures_freeze_their_forms ... ok
+test extra::a_label_buffer_is_frozen_holding_no_zero_weight_row ... ok
+test the_constrained_fixture_freezes_its_forms ... ok
+test the_ewridge_bounded_fixture_freezes_its_forms ... ok
+test the_cross_fixture_freezes_every_form_of_its_state ... ok
+test the_profile_units_fixture_freezes_the_harmonic_sums ... ok
+test the_conformal_scores_fixture_freezes_its_forms ... ok
+test the_anchors_fixture_freezes_operators_apart_on_a_row ... ok
+test the_robust_se_types_fixture_freezes_its_forms ... ok
+test the_target_weight_fixture_freezes_its_forms ... ok
+test the_parent_prior_fixture_freezes_its_forms ... ok
+test extra::a_checkpoint_stage_is_compared_as_a_state_not_as_bytes ... ok
+test extra::a_conformal_radius_of_schema_66_is_shown_then_converted ... ok
+test the_smoothed_bank_holds_each_form_when_saved ... ok
+test the_smoothed_embargo_bank_holds_each_form_when_saved ... ok
+test every_current_fixture_is_written_in_the_envelope ... ok
+test every_fixture_loads_goes_on_to_the_bit_and_saves_its_bytes_again ... ok
+test extra::every_form_a_schema_moved_is_written_by_a_fixture ... ok
+test extra::the_committed_fixtures_are_what_this_build_writes ... FAILED
+test every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes ... ok
+
+failures:
+
+---- extra::the_committed_fixtures_are_what_this_build_writes stdout ----
+
+thread 'extra::the_committed_fixtures_are_what_this_build_writes' (420805375) panicked at crates/rheon-polars/tests/state_fixtures_extra/mod.rs:1530:5:
+1 committed fixture(s) are not what this build writes: bank_plan525.rs (the text this build writes is another). If the change that moved them is intended, regenerate the set with `PRINT_STATE_FIXTURES=1 cargo test -p rheon-polars --test state_fixtures`
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    extra::the_committed_fixtures_are_what_this_build_writes
+
+test result: FAILED. 27 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.50s
+
+error: test failed, to rerun pass `-p rheon-polars --test state_fixtures`

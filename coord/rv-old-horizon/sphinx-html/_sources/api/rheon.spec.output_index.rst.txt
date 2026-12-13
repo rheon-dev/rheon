@@ -1,0 +1,4 @@
+rheon.spec.output_index
+=======================
+
+.. autofunction:: rheon.spec.output_index

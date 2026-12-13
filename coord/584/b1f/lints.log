@@ -1,0 +1,28 @@
+fmt exit 0
+    Checking rheon-core v2.0.0 (/Users/hgilde/dev/polars-online/.claude/slots/3/crates/rheon-core)
+    Checking rheon-polars v2.0.0 (/Users/hgilde/dev/polars-online/.claude/slots/3/crates/rheon-polars)
+    Checking rheon-bank v2.0.0 (/Users/hgilde/dev/polars-online/.claude/slots/3/crates/rheon-bank)
+    Checking rheon-bench v2.0.0 (/Users/hgilde/dev/polars-online/.claude/slots/3/crates/rheon-bench)
+    Checking rheon-cli v2.0.0 (/Users/hgilde/dev/polars-online/.claude/slots/3/crates/rheon-cli)
+error: very complex type used. Consider factoring parts into `type` definitions
+   --> crates/rheon-core/src/glm/ownership_tests.rs:253:6
+    |
+253 | ) -> (Vec<(Vec<f64>, f64)>, Vec<f64>, Vec<f64>, Vec<f64>, Vec<f64>) {
+    |      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#type_complexity
+    = note: `-D clippy::type-complexity` implied by `-D warnings`
+    = help: to override `-D warnings` add `#[allow(clippy::type_complexity)]`
+
+error: could not compile `rheon-core` (lib test) due to 1 previous error
+clippy exit 101
+    Checking rheon-polars v2.0.0 (/Users/hgilde/dev/polars-online/.claude/slots/3/crates/rheon-polars)
+    Checking rheon-py v2.0.0 (/Users/hgilde/dev/polars-online/.claude/slots/3/crates/rheon-py)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 5.86s
+clippy-py exit 0
+All checks passed!
+ruff exit 0
+564 files already formatted
+ruff-format exit 0
+Success: no issues found in 66 source files
+mypy exit 0

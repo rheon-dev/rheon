@@ -1,0 +1,4 @@
+rheon.spec.marginal
+===================
+
+.. autofunction:: rheon.spec.marginal

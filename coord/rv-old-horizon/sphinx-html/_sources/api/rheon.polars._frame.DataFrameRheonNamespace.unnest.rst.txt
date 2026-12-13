@@ -1,0 +1,4 @@
+DataFrame.rheon.unnest
+======================
+
+.. automethod:: rheon.polars._frame.DataFrameRheonNamespace.unnest

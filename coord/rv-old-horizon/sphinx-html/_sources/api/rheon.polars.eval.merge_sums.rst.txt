@@ -1,0 +1,4 @@
+rheon.polars.eval.merge_sums
+============================
+
+.. autofunction:: rheon.polars.eval.merge_sums

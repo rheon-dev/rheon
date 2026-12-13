@@ -1,0 +1,1583 @@
+   Compiling rheon-polars v2.0.0 (/Users/hgilde/dev/polars-online/.claude/slots/4/crates/rheon-polars)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `rheon-polars` (test "review_surface") generated 1 warning
+warning: `rheon-polars` (test "bank") generated 1 warning (1 duplicate)
+warning: `rheon-polars` (test "state_fixtures") generated 1 warning (1 duplicate)
+warning: `rheon-polars` (test "untested_paths") generated 1 warning (1 duplicate)
+warning: `rheon-polars` (test "state_checksum") generated 1 warning (1 duplicate)
+warning: `rheon-polars` (test "runner") generated 1 warning (1 duplicate)
+warning: `rheon-polars` (lib test) generated 1 warning (1 duplicate)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 31.77s
+     Running unittests src/lib.rs (target/debug/deps/rheon_polars-a399b355ad9fa564)
+
+running 590 tests
+test age::tests::a_zoned_clock_cast_to_its_own_dtype_keeps_its_zone ... ok
+test age::tests::a_zoned_clock_with_nothing_to_age_gives_nulls ... ok
+test arrow::tests::a_zoned_datetime_key_is_its_instant ... ok
+test arrow::tests::a_time_of_day_is_an_increments_input_and_never_a_clock ... ok
+test atomic::tests::a_folder_that_cannot_be_synced_is_the_weaker_guarantee ... ok
+test arrow::tests::the_first_reader_is_the_one_the_scans_found ... ok
+test atomic::tests::a_rename_refused_while_held_is_tried_again ... ok
+test atomic::tests::a_path_ending_in_a_separator_is_refused_at_once ... ok
+test atomic::tests::a_durable_save_whose_folder_cannot_be_synced_leaves_the_old_file ... ok
+test atomic::tests::a_durable_commit_replaces_the_file ... ok
+test atomic::tests::a_symlink_is_written_through_not_replaced ... ok
+test atomic::tests::the_temporary_is_as_private_as_the_destination_while_written ... ok
+test bank::assembly::tests::a_full_spec_of_groups_is_its_parts ... ignored, extended: grouped full specs over two layouts and two chunkings
+test atomic::tests::a_save_keeps_the_destinations_mode ... ok
+test atomic::tests::a_temporary_is_created_new_and_never_through_a_planted_link ... ok
+test bank::assembly::tests::a_run_at_a_time_is_the_same_at_every_thread_count ... ignored, extended: threads, a grid of pool sizes, chunkings and banks
+test atomic::tests::a_stale_temporary_at_the_next_name_is_taken_over ... ok
+test bank::assembly::tests::a_run_at_a_time_is_the_same_on_one_thread_and_four ... ok
+test bank::damaged_file_tests::a_clocked_embargo_calibration_state_of_wrong_shape_is_refused ... FAILED
+test bank::damaged_file_tests::a_closed_row_its_spec_or_its_own_gram_contradicts_is_refused ... ok
+test bank::damaged_file_tests::a_closed_row_that_does_not_fit_its_spec_is_refused ... ok
+test bank::damaged_file_tests::a_decay_time_of_the_wrong_length_is_refused ... ok
+test bank::damaged_file_tests::a_diagnostic_shaped_for_another_lag_or_horizon_is_refused ... ok
+test bank::damaged_file_tests::a_file_of_a_newer_format_is_refused_by_number ... ok
+test bank::damaged_file_tests::a_file_whose_states_do_not_match_its_specs_is_refused ... ok
+test atomic::tests::two_writers_of_one_destination_do_not_share_a_temporary ... ok
+test bank::damaged_file_tests::a_held_row_whose_values_the_bank_never_sends_is_refused ... ok
+test bank::damaged_file_tests::a_held_row_without_its_place_on_the_elapsed_clock_is_refused ... ok
+test bank::damaged_file_tests::a_held_row_without_its_score_folds_nothing_when_it_matures ... ok
+test bank::damaged_file_tests::a_held_rows_clock_of_the_wrong_length_is_refused ... ok
+test bank::damaged_file_tests::a_high_water_mark_that_is_not_an_integer_is_refused_under_an_integer_key ... ok
+test bank::damaged_file_tests::a_huber_state_that_emits_a_scale_its_spec_does_not_is_refused ... ok
+test bank::damaged_file_tests::a_json_export_that_is_not_the_state_is_refused_with_its_place ... ok
+test bank::damaged_file_tests::a_metrics_accumulator_of_the_wrong_shape_is_refused ... ok
+test bank::damaged_file_tests::a_model_state_the_bank_never_builds_is_refused_by_kind ... ok
+test bank::damaged_file_tests::a_refused_monotone_chunk_keeps_no_key_order ... ok
+test bank::damaged_file_tests::a_residual_sketch_of_the_wrong_shape_is_refused ... ok
+test bank::damaged_file_tests::a_row_count_at_the_top_of_its_range_saturates ... ok
+test bank::damaged_file_tests::a_schema_refusal_says_which_side_of_the_range_the_file_is_on ... ok
+test bank::damaged_file_tests::a_stream_without_a_summary_goes_on_without_one ... ok
+test bank::damaged_file_tests::a_summary_count_that_wraps_is_refused ... ok
+test bank::damaged_file_tests::a_windowed_spreads_ring_of_another_width_is_refused ... ok
+test atomic::tests::a_failed_write_leaves_the_destination_alone ... ok
+test bank::damaged_file_tests::an_envelope_entry_for_a_spec_the_bank_has_not_got_is_refused ... ok
+test bank::damaged_file_tests::the_decoders_own_failures_are_said_in_plain_words ... ok
+test bank::envelope_tests::a_file_says_version_3_only_when_a_spec_carries_a_duration ... ok
+test bank::file_encoding::tests::a_failed_write_keeps_its_error_kind ... ok
+test bank::file_encoding::tests::a_retried_interruption_is_not_the_error_a_later_failure_is_reported_as ... ok
+test bank::damaged_file_tests::a_formula_targets_window_core_that_does_not_load_is_refused_at_its_chunk ... ok
+test bank::groups::tests::a_chunk_of_no_rows_has_no_groups ... ok
+test bank::groups::tests::a_key_found_by_reference_is_the_one_the_map_holds ... ok
+test bank::groups::tests::an_integers_text_is_its_decimal ... ok
+test bank::groups::tests::keys_whose_hashes_collide_are_two_groups ... ok
+test bank::groups::tests::text_groups_are_the_same_partition ... ok
+test bank::damaged_file_tests::drop_groups_drops_the_groups_pca_continuity ... ok
+test bank::groups::tests::the_flat_groups_are_the_lists_they_replace ... ok
+test bank::kept_buffers_tests::buffers_kept_from_a_run_of_finite_rows_change_nothing ... ok
+test bank::kept_buffers_tests::only_a_spec_with_nothing_held_back_keeps_its_buffers ... ok
+test bank::notices_tests::a_bank_of_schema_66_loads_its_streams_with_no_pending_notice ... ok
+test bank::notices_tests::a_failed_calls_notices_outlive_a_save ... ok
+test bank::notices_tests::a_notice_left_by_a_call_that_failed_after_learning_is_said_once ... ok
+test bank::notices_tests::a_notice_left_in_a_dropped_group_is_said_once ... ok
+test bank::notices_tests::a_notice_left_in_a_group_the_next_call_closes_is_said_once ... ok
+test bank::over_budget_tests::the_refusal_names_the_cadence_in_force ... ok
+test bank::over_budget_tests::the_refusal_says_how_to_raise_the_budget ... ok
+test bank::prior::compare_causality_tests::a_label_clock_must_be_the_sides_own ... ok
+test bank::prior::compare_causality_tests::a_row_embargo_pooled_over_a_sides_groups_is_refused ... ok
+test bank::prior::compare_causality_tests::a_shorter_embargo_is_refused_and_an_equal_or_longer_one_accepted ... ok
+test bank::prior::compare_causality_tests::an_embargo_in_other_units_is_refused ... ok
+test bank::prior::compare_causality_tests::an_embargo_on_another_clock_cannot_be_compared ... ok
+test bank::prior::compare_causality_tests::an_embargoed_side_and_a_test_without_one_is_refused_naming_the_remedy ... ok
+test bank::prior::compare_causality_tests::each_side_is_checked_by_its_own_name ... ok
+test bank::prior::compare_causality_tests::sides_without_a_delay_need_none_and_a_test_may_wait_longer ... ok
+test bank::prior::prior_causality_tests::a_parent_grouped_by_another_key_is_refused ... ok
+test bank::prior::prior_causality_tests::a_row_embargo_pooled_over_a_childs_groups_is_refused_naming_the_remedy ... ok
+test bank::prior::prior_causality_tests::the_same_grouping_a_grouped_parent_and_a_clock_are_accepted ... ok
+test bank::readiness_settle_tests::no_solve_holds_its_factor_past_the_end_of_a_chunk ... ok
+test bank::ring_restore_tests::a_sandwich_ring_longer_than_its_lags_is_refused ... ok
+test bank::ring_restore_tests::an_rcov_ring_row_that_is_not_k_wide_is_refused_at_load ... ok
+test bank::kept_buffers_tests::buffers_kept_across_several_specs_of_different_shapes_change_nothing ... ok
+test bank::threads_tests::a_bank_of_two_threads_runs_on_those_two ... ok
+test bank::threads_tests::a_small_call_fits_a_half_megabyte_stack ... ok
+test bank::threads_tests::a_bank_of_one_thread_runs_every_task_on_its_one_thread ... ok
+test bank::threads_tests::a_small_call_runs_on_the_calling_thread_and_a_large_one_on_the_pool ... ok
+test bank::threads_tests::a_threads_above_the_bound_is_refused_and_the_bank_keeps_its_pool ... ok
+test bank::threads_tests::a_small_call_gives_the_bits_the_pool_gives ... ok
+test bank::assembly::tests::the_selected_and_averaged_predictions_at_ties_and_an_infinite_eta ... ok
+test bank::threads_tests::banks_of_one_count_share_a_pool_that_goes_with_the_last ... ok
+test bank::threads_tests::the_share_is_one_until_half_the_pool_is_idle_then_twice_the_even_share ... ok
+test bank::threads_tests::the_transpose_spreads_only_for_a_lone_spec_with_features ... ok
+test bank::threads_tests::what_runs_inline_is_decided_by_tasks_work_and_width ... ok
+test bank::threads_tests::zero_threads_is_refused_and_the_bank_keeps_its_pool ... ok
+test bars::tests::a_cut_done_twice_does_nothing_the_second_time ... ok
+test bars::tests::a_limited_feed_stops_at_the_row_of_its_last_bar ... ok
+test bank::threads_tests::a_wide_chunk_is_read_the_same_each_side_of_the_cell_cut ... ok
+test bars::tests::a_saved_state_goes_on_to_the_bit ... ok
+test bars::tests::finish_emits_each_open_bar_and_leaves_none ... ok
+test bars::tests::p4b_10_min_and_max_order_the_signed_zeros ... ok
+test bars::tests::p4b_11_a_float_sum_past_the_exact_bound_is_a_plain_double ... ok
+test bars::tests::p4b_12_a_quantity_past_64_bits_is_refused ... ok
+test bars::tests::p4b_14_a_cut_bar_carries_its_running_remainder ... ok
+test bars::tests::p4b_16_final_orders_integer_groups_as_numbers ... ok
+test bars::tests::p4b_18_threshold_and_quantity_bounds_on_both_sides ... ok
+test bars::tests::p4b_1_a_load_compares_the_aggregations ... ok
+test bars::tests::p4b_2_nan_min_and_nan_max_propagate_a_nan ... ok
+test bars::tests::p4b_3_a_row_of_weight_0_moves_no_clock_the_order_check_reads ... ok
+test bars::tests::p4b_4_integer_group_keys_of_every_width_are_written_back ... ok
+test bars::tests::p4b_5_an_aggregate_whose_column_changed_class_is_another_call ... ok
+test bars::tests::p4b_8_a_state_loads_under_either_step_back_policy ... ok
+test bars::tests::p6_7_a_limited_finish_leaves_the_bars_past_it_open ... ok
+test bars::tests::span_past_is_exact_on_each_clock ... ok
+test bars::tests::step_back_counts_and_damaged_states ... ok
+test bars::tests::the_byte_formula_bounds_the_saved_size ... ok
+test bars::tests::the_total_cap_refuses_a_group_and_warns_at_half ... ok
+test checkpoint::tests::a_checkpoint_gives_back_its_stages ... ok
+test checkpoint::tests::a_checkpoint_is_refused_for_what_it_is ... ok
+test checkpoint::tests::a_refused_save_touches_nothing ... ok
+test bars::tests::any_chunking_gives_the_same_bars_and_state ... ok
+test checks::tests::a_kalman_without_an_intercept_takes_no_level_absorber ... ok
+test checkpoint::tests::a_stage_without_its_checksum_is_refused_and_the_old_checkpoint_kept ... ok
+test checksum::tests::a_patched_file_is_the_streamed_files_bytes ... ok
+test checksum::tests::a_sealed_file_holds_its_seal ... ok
+test checksum::tests::every_byte_changed_breaks_the_seal ... ok
+test checksum::tests::reseal_seals_a_file_written_without_one ... ok
+test column::column_tests::a_clean_run_after_another_matches_the_scatter ... ok
+test checksum::tests::a_large_write_is_not_copied_into_the_block ... ok
+test column::column_tests::a_full_column_has_no_validity ... ok
+test column::column_tests::a_mixed_column_falls_back_to_the_values ... ok
+test column::column_tests::a_packed_run_matches_the_scatter_bit_for_bit ... ok
+test column::column_tests::an_appending_column_matches_a_filled_one ... ok
+test column::column_tests::set_bits_sets_its_range_and_no_other ... ok
+test column::column_tests::set_is_valid_whatever_the_value ... ok
+test defaults::tests::a_number_is_written_as_a_spec_writes_it ... ok
+test defaults::tests::an_infinity_json_would_write_as_null_is_refused ... ok
+test column::column_tests::a_clean_run_and_a_run_with_one_flaw_match_the_scatter ... ok
+test env::tests::the_new_name_wins_and_the_old_is_read_only_when_it_is_unset ... ok
+test env::tests::the_three_variables_the_rust_side_reads_are_named_as_documented ... ok
+test envelope::tests::bytes_without_the_head_are_legacy_or_nothing ... ok
+test envelope::tests::a_file_of_another_kind_is_named ... ok
+test envelope::tests::the_head_is_read_at_every_width_of_its_version ... ok
+test figures::tests::three_figures_in_every_range_and_direction ... ok
+test formula::scalar::tests::a_constant_column_is_broadcast_and_a_cast_is_read ... ok
+test formula::scalar::tests::a_decreasing_function_gives_the_bits_of_its_negation ... ok
+test formula::scalar::tests::a_malformed_node_is_refused_by_name ... ok
+test formula::scalar::tests::a_root_is_found_to_the_tolerance ... ok
+test formula::scalar::tests::a_target_with_its_own_rounding_widens_the_bound ... ok
+test formula::scalar::tests::black_76_s_implied_volatility_is_solved ... ok
+test formula::scalar::tests::each_reason_is_given_where_it_applies ... ok
+test formula::scalar::tests::one_chunk_or_many_give_the_same_bits ... ok
+test formula::scalar::tests::the_detail_struct_carries_the_bracket_the_count_and_the_reason ... ok
+test formula::scalar::tests::the_expression_gives_each_rows_solve ... ok
+test formula::scalar::tests::the_interpreter_gives_direct_arithmetic_on_every_node ... ok
+test formula::scalar::tests::the_running_bound_covers_a_cancellation ... ok
+test formula::tests::a_clip_without_a_lower_bound_and_a_boolean_literal_compute_the_formula ... ok
+test formula::tests::a_date_or_time_literal_is_its_own_dtype ... ok
+test formula::tests::a_literal_at_the_edges_of_the_integers_is_exact ... ok
+test formula::tests::a_long_name_is_cut_on_a_character_boundary ... ok
+test formula::tests::a_quantiles_level_is_read_kept_and_refused_in_its_own_words ... ok
+test formula::tests::each_malformed_node_is_refused_in_its_own_words ... ok
+test formula::tests::every_node_kind_round_trips ... ok
+test envelope::tests::the_head_is_read_in_a_map_of_any_width ... ok
+test formula::tests::operators_are_resolved_by_the_caller_and_collected_once_each ... ok
+test formula::tests::formula_target_serialized_form_contract_locks_variants_and_roundtrips ... ok
+test formula::tests::the_refusal_lists_every_node_that_is_read ... ok
+test formula::tests::what_is_not_read_is_refused_by_name ... ok
+test gbdt::libs::tests::a_lightgbm_version_outside_the_range_is_refused_before_loading ... ok
+test formula::tests::the_expression_computes_the_formula ... ok
+test gbdt::libs::tests::the_xgboost_floor_is_the_first_version_with_the_columnar_setter ... ok
+test gbdt::libs::tests::versions_parse ... ok
+test gbdt::margin_tests::a_frame_with_a_margin_counts_it_and_takes_a_list_only_there ... ok
+test gbdt::margin_tests::a_list_margin_in_chunks_is_read_from_each_chunk_s_own_rows ... ok
+test gbdt::libs::tests::a_missing_library_is_refused_by_path ... ok
+test gbdt::margin_tests::a_margin_is_read_row_major_from_every_kind_it_arrives_as ... ok
+test gbdt::margin_tests::a_margin_is_refused_by_name_at_a_null_a_non_finite_value_or_another_width ... ok
+test gbdt::margin_tests::class_major_lays_each_class_s_rows_together ... ok
+test gbdt::margin_tests::the_width_set_by_the_first_row_holds_over_later_segments ... ok
+test gbdt::sample::tests::a_column_of_few_values_plants_them_all ... ok
+test gbdt::sample::tests::a_column_of_many_values_plants_max_bin_quantiles ... ok
+test gbdt::sample::tests::a_row_of_weight_zero_or_a_missing_value_places_nothing ... ok
+test gbdt::sample::tests::an_unseen_column_plants_one_value ... ok
+test gbdt::margin_tests::an_arrow_ipc_file_hands_over_its_margin ... ok
+test gbdt::sample::tests::one_row_of_nearly_all_the_weight_takes_every_edge ... ok
+test gbdt::sample::tests::equal_weights_place_the_unweighted_edges ... ok
+test gbdt::sample::tests::the_hash_spreads_consecutive_rows ... ok
+test gbdt::sample::tests::weighted_values_put_equal_weight_in_each_bin ... ok
+test gbdt::tests::a_category_plants_its_levels ... ok
+test gbdt::tests::a_column_of_the_wrong_kind_is_refused_by_name ... ok
+test gbdt::tests::a_conversion_pool_above_the_bound_is_refused ... ok
+test gbdt::tests::a_frame_of_the_wrong_width_is_refused_naming_the_columns_expected ... ok
+test gbdt::tests::a_layout_without_features_or_with_a_kind_short_is_refused ... ok
+test gbdt::tests::a_plan_abandoned_part_way_is_stopped_and_read_whole_again ... ok
+test gbdt::tests::a_plan_is_read_on_the_streaming_engine_once_per_pass ... ok
+test gbdt::tests::a_plan_that_fails_reaches_the_build_as_polars_error ... ok
+test gbdt::tests::a_record_batch_is_sampled_as_a_frame_is ... ok
+test gbdt::tests::a_record_batch_of_the_wrong_kind_or_width_or_no_rows ... ok
+test gbdt::tests::a_row_heavier_than_tau_is_always_kept_and_weight_zero_never_counts ... ok
+test gbdt::tests::a_source_s_error_reaches_the_build ... ok
+test gbdt::tests::a_source_that_panics_is_an_error_naming_the_panic ... ok
+test gbdt::sample::tests::priorities_compare_exactly ... ok
+test gbdt::tests::equal_weights_draw_and_plant_the_unweighted_sample_to_the_bit ... ok
+test gbdt::tests::ipc::a_column_the_layout_does_not_read_as_written_is_refused_by_name ... ok
+test gbdt::tests::ipc::a_dictionary_of_any_key_and_string_type_reads_as_the_enum_s_codes ... ok
+test gbdt::tests::ipc::a_record_batch_arrives_in_the_layout_s_order_as_the_libraries_read_it ... ok
+test gbdt::tests::ipc::a_record_batch_of_no_rows_hands_over_nothing ... ok
+test gbdt::tests::ipc::ipc_frames_need_files_and_a_category_list_per_feature ... ok
+test gbdt::tests::of_two_rows_of_equal_priority_the_earlier_is_kept ... ok
+test gbdt::tests::only_a_float64_column_hands_over_its_values_as_f64 ... ok
+test gbdt::tests::rows_f32_fill_every_type_and_nan_for_null ... ok
+test gbdt::tests::segments_cut_where_any_column_s_chunks_end_and_copy_nothing ... ok
+test gbdt::tests::tau_is_the_first_of_equal_priorities_to_leave_the_sample ... ok
+test gbdt::tests::the_reader_reads_every_pass_whole_and_restarts_part_way ... ok
+test gbdt::tests::a_weighted_sample_is_the_same_rows_however_the_stream_is_cut ... ok
+test gbdt::tests::the_sample_refuses_a_negative_weight_by_row ... ok
+test bank::threads_tests::auto_takes_the_pool_share_of_each_task ... ok
+test merge::carry_tests::a_bad_carry_is_refused_by_name ... ok
+test merge::carry_tests::a_column_with_no_null_is_its_own_value_at_age_zero ... ok
+test merge::carry_tests::a_group_whose_merged_rows_start_again_carries_nothing_from_before ... ok
+test gbdt::tests::the_sample_is_the_same_rows_however_the_stream_is_cut ... ok
+test merge::carry_tests::a_state_carries_only_into_the_carry_it_was_saved_with ... ok
+test merge::carry_tests::a_value_is_carried_within_its_day_alone ... ok
+test merge::carry_tests::a_save_at_every_cut_resumes_to_the_one_run ... ok
+test merge::carry_tests::the_age_is_polars_subtraction_on_every_clock_dtype ... ok
+test bank::file_encoding::tests::a_save_that_fails_mid_encode_leaves_the_destination_and_no_temporary ... ok
+test merge::state::carry_state_tests::crafted_restarts_overflow_and_corrupted_held_rows_are_refused_cleanly ... ok
+test merge::state::carry_state_tests::damaged_step_back_state_and_policy_mismatch_are_refused ... ok
+test merge::state::carry_state_tests::each_way_a_carried_state_falls_apart_is_damaged ... ok
+test merge::state::carry_state_tests::the_saved_state_loads ... ok
+test merge::tests::a_bad_call_is_refused_by_name ... ok
+test merge::tests::a_bad_clock_value_is_refused_naming_its_input_and_row ... ok
+test merge::tests::a_limit_of_zero_takes_nothing_and_an_empty_chunk_asks_again ... ok
+test merge::tests::a_long_tie_is_read_on_and_held_whole ... ok
+test merge::tests::a_resumed_run_on_inputs_cut_at_different_clocks_is_refused ... ok
+test merge::tests::a_run_cut_inside_a_tie_holds_the_tie_and_two_runs_give_one ... ok
+test merge::carry_tests::the_store_of_values_stays_bounded_over_a_long_stream ... ok
+test merge::tests::a_sparse_input_sorts_its_later_day_with_the_others_day_before ... ok
+test merge::tests::a_state_loads_only_into_the_merge_it_holds ... ok
+test merge::tests::a_step_back_is_refused_with_the_banks_rule ... ok
+test merge::tests::a_temporal_step_back_is_measured_exactly ... ok
+test merge::tests::a_tie_goes_to_the_earlier_input_then_to_each_inputs_own_order ... ok
+test merge::tests::an_input_started_again_merges_after_every_row_before_it ... ok
+test merge::tests::a_slice_stops_at_its_last_row_and_a_resumed_run_goes_on ... ok
+test merge::tests::columns_are_unified_by_name_and_a_missing_one_is_null ... ok
+test merge::tests::merge_new_refuses_unreadable_by_dtype_and_names_compound_dtypes ... ok
+test merge::tests::restart_int_is_exact_past_104_days_and_2_to_53 ... ok
+test merge::tests::signed_zeros_tie_as_a_sort_ties_them ... ok
+test merge::tests::any_cut_at_one_clock_in_two_runs_gives_the_one_run ... ok
+test merge::tests::under_by_each_groups_merged_rows_are_checked_on_their_own ... ok
+test pool::tests::a_count_above_the_bound_is_refused_and_builds_no_pool ... ok
+test pool::tests::a_count_is_read_with_its_whitespace ... ok
+test pool::tests::a_count_the_system_will_not_start_names_the_argument ... ok
+test pool::tests::a_pool_goes_with_its_last_holder_and_is_built_again ... ok
+test pool::tests::a_pool_the_system_will_not_start_names_the_variable ... ok
+test pool::tests::anything_else_names_the_variable_and_the_value ... ok
+test pool::tests::one_thread_runs_every_task_on_its_one_thread ... ok
+test pool::tests::the_default_size_asked_by_count_is_the_default_pool ... ok
+test pool::tests::the_pool_is_built_once_and_reports_its_size ... ok
+test pool::tests::two_holders_of_one_size_share_one_pool_and_another_size_does_not ... ok
+test pool::tests::unset_or_zero_is_one_per_core ... ok
+test pool::tests::zero_threads_is_refused_by_name_and_says_none_is_one_per_core ... ok
+test refresh::age_tests::a_state_gives_ages_only_where_it_was_saved_with_them ... ok
+test refresh::age_tests::a_state_whose_ages_do_not_hold_together_is_damaged ... ok
+test refresh::age_tests::a_temporal_state_resumed_on_another_unit_ages_in_it ... ok
+test refresh::age_tests::each_age_is_the_definition_and_the_rest_of_the_grid_is_unchanged ... ok
+test merge::tests::the_merge_is_the_stable_sort_of_every_row_however_the_chunks_fall ... ok
+test refresh::age_tests::the_age_is_polars_subtraction_on_every_clock_dtype ... ok
+test refresh::held::tests::a_damaged_arrow_value_is_refused_and_never_panics ... ok
+test refresh::held::tests::an_array_claiming_more_bytes_than_it_holds_is_refused ... ok
+test gbdt::tests::what_the_kept_rows_stand_for_sums_to_the_stream_s_weight_on_average ... ok
+test refresh::held_tests::a_feed_returns_the_held_points_first ... ok
+test refresh::held_tests::a_held_row_takes_the_inputs_dtypes_or_is_refused_by_name ... ok
+test refresh::held_tests::every_dtype_a_row_holds_comes_back_through_the_state ... ok
+test refresh::held_tests::a_state_holding_points_is_checked_on_load ... ok
+test refresh::tests::a_bad_input_is_refused_naming_the_row ... ok
+test refresh::tests::a_clock_column_that_is_neither_numeric_nor_temporal_is_refused_by_name ... ok
+test refresh::tests::a_limited_feed_stops_after_the_row_of_its_last_point ... ok
+test refresh::tests::a_null_value_is_not_an_update ... ok
+test refresh::tests::a_saved_state_resumes_where_it_stopped ... ok
+test refresh::tests::a_state_holds_its_grouping_and_its_clock_kind ... ok
+test refresh::tests::a_state_loads_only_into_the_grid_it_holds ... ok
+test refresh::tests::a_state_of_another_kind_or_version_is_refused ... ok
+test refresh::tests::a_state_whose_grids_do_not_fit_its_series_is_refused ... ok
+test refresh::tests::a_state_whose_last_clock_is_damaged_is_refused ... ok
+test refresh::tests::a_synchronous_input_comes_back_unchanged ... ok
+test refresh::tests::a_temporal_state_resumes_on_another_unit ... ok
+test refresh::tests::a_value_column_that_is_not_numeric_is_refused_by_name ... ok
+test refresh::tests::a_value_that_is_not_usable_is_not_an_update ... ok
+test refresh::tests::a_zoned_datetime_group_comes_back_as_it_went_in ... ok
+test refresh::tests::an_integer_and_a_float_clock_are_ordered_exactly ... ok
+test refresh::tests::damaged_step_back_state_is_refused_and_either_policy_loads ... ok
+test refresh::tests::each_bad_row_is_refused_by_name ... ok
+test refresh::tests::groups_keep_their_own_grids ... ok
+test refresh::tests::keep_columns_take_their_value_on_the_completing_tick ... ok
+test refresh::tests::pairs_run_independent_grids ... ok
+test refresh::tests::the_declared_schema_is_the_one_feed_gives ... ok
+test refresh::tests::the_grid_is_the_same_however_the_chunks_fall ... ok
+test refresh::tests::the_three_series_example_gives_seven_points_and_21_of_27 ... ok
+test resid_window::tests::a_ring_with_a_short_later_snapshot_does_not_fit ... ok
+test resid_window::tests::a_window_holding_none_of_a_slots_residuals_reads_none ... ok
+test resid_window::tests::the_footprint_counts_every_vector ... ok
+test resid_window::tests::the_spread_inside_is_the_direct_sum_over_the_window ... ok
+test rows::tests::a_column_in_its_own_type_reads_as_its_cast ... ok
+test rows::tests::a_copy_reads_nothing_the_last_left_in_the_scratch ... ok
+test rows::tests::a_null_is_null_and_a_nan_is_not ... ok
+test rows::tests::layout_gathers_rows ... ok
+test rows::tests::no_features ... ok
+test rows::tests::runs_are_the_chunks_rows_at_their_positions ... ok
+test merge::carry_tests::carry_is_each_groups_forward_fill_however_the_chunks_fall ... ok
+test rows::tests::usable_at_is_all_usable_of_the_row ... ok
+test runner::tests::a_file_url_is_its_path_and_another_url_is_refused ... ok
+test runner::tests::a_skipped_last_row_keeps_the_reason_before_it ... ok
+test runner::tests::a_url_has_a_scheme_and_a_windows_path_has_none ... ok
+test rows::tests::transpose_is_exact_at_every_shape ... ok
+test runner::tests::with_columns_is_with_column_once_a_column ... ok
+test span::tests::a_duration_is_written_largest_unit_first ... ok
+test span::tests::a_list_reads_one_value_or_several ... ok
+test span::tests::a_span_displays_its_label ... ok
+test span::tests::a_span_reads_a_number_a_word_or_a_duration_and_writes_it_back ... ok
+test span::tests::a_value_that_is_no_span_is_refused_saying_what_one_is ... ok
+test span::tests::durations_parse_to_nanoseconds ... ok
+test span::tests::one_instant_in_any_unit_is_the_same_number_of_seconds ... ok
+test span::tests::the_longest_duration_parses_and_one_more_nanosecond_does_not ... ok
+test span::tests::what_is_not_a_fixed_duration_is_refused_with_the_fix ... ok
+test span::tests::zero_and_infinity_bind_to_no_unit ... ok
+test spec::checks::tests::the_shared_checks_refuse_what_they_name ... ok
+test spec::clock_tests::a_duration_is_read_in_seconds_and_names_a_grid_as_written ... ok
+test spec::clock_tests::a_duration_needs_a_clock ... ok
+test spec::clock_tests::a_formula_target_with_group_needs_a_clock ... ok
+test spec::clock_tests::a_mixture_is_refused_naming_both_parameters ... ok
+test spec::clock_tests::a_spec_is_numbers_durations_or_neither ... ok
+test spec::clock_tests::a_zero_embargo_is_told_to_leave_it_out ... ok
+test spec::clock_tests::an_empty_half_life_grid_is_refused ... ok
+test spec::clock_tests::bocpds_hazard_is_a_clock_parameter_and_hazard_rows_a_count ... ok
+test spec::clock_tests::clock_fields_are_exactly_the_fields_that_take_a_duration ... ok
+test spec::clock_tests::coef_every_is_a_clock_parameter_and_its_row_cap_a_count ... ok
+test spec::clock_tests::drift_threshold_is_a_clock_parameter ... ok
+test spec::clock_tests::every_clock_field_is_walked ... ok
+test spec::clock_tests::gap_cap_needs_a_clock ... ok
+test spec::covariance_form_tests::a_spec_builds_the_covariance_form_unless_it_names_the_square_root ... ok
+test spec::covariance_form_tests::another_word_is_refused_naming_the_two ... ok
+test runner::tests::the_closing_lines_keep_only_the_open_groups ... ok
+test spec::diagnostics::tests::readiness_reads_the_longest_memory_the_model_keeps ... ok
+test spec::diagnostics::tests::the_hac_lags_default_to_the_shared_rule ... ok
+test spec::diagnostics::tests::the_level_absorber_is_the_intercepts ... ok
+test spec::drift_tests::a_clock_needs_a_threshold_only_for_the_clocked_kinds ... ok
+test spec::drift_tests::a_kind_is_one_of_the_names ... ok
+test spec::drift_tests::a_knob_without_its_switch_or_its_kind_is_refused ... ok
+test spec::drift_tests::a_ring_past_what_its_bytes_can_count_is_refused ... ok
+test spec::drift_tests::a_spec_without_a_kind_writes_neither_key ... ok
+test spec::drift_tests::each_kind_builds_its_detector ... ok
+test spec::drift_tests::each_setting_is_held_to_its_range_on_both_sides ... ok
+test spec::drift_tests::range_builds_adwins_range ... ok
+test spec::drift_tests::rivers_three_names_the_spec_uses_otherwise_are_refused_naming_ours ... ok
+test spec::drift_tests::the_bytes_are_held_to_the_cap_at_the_call ... ok
+test spec::fill_tests::a_hazard_column_beside_another_target_is_refused ... ok
+test spec::fill_tests::a_named_hazard_or_exogenous_column_fills_the_targets ... ok
+test spec::fill_tests::a_renamed_table_cannot_smuggle_another_column_into_the_hazard_slot ... ok
+test spec::huber_scale_tests::a_huber_scale_is_refused_by_name ... ok
+test spec::huber_scale_tests::a_spec_anchors_every_mad_sketch ... ok
+test spec::huber_scale_tests::a_spec_builds_the_mad_unless_it_names_the_rms ... ok
+test spec::huber_scale_tests::a_spec_without_them_serializes_as_before ... ok
+test spec::kinds_tests::a_tdigest_window_is_refused_naming_the_windowed_ddsketch ... ok
+test spec::kinds_tests::an_old_name_is_refused_naming_the_new_one ... ok
+test spec::kinds_tests::an_unknown_key_is_refused_at_either_level ... ok
+test spec::kinds_tests::kinds_lists_every_variant_in_order ... ok
+test spec::moments::tests::bias_is_a_switch_or_a_table_of_terms ... ok
+test spec::names::tests::a_builder_keyword_in_a_table_is_told_the_tables_key ... ok
+test spec::names::tests::a_word_refusal_has_one_shape ... ok
+test spec::names::tests::init_words_reach_the_seeding_rules_and_closed_left_says_why ... ok
+test spec::names::tests::robust_beta_turns_on_the_tempered_predictive_under_diag_alone ... ok
+test spec::names::tests::scale_floor_needs_standardize_and_the_pca_cap_is_listed ... ok
+test spec::num_label_tests::extreme_values_render_compactly ... ok
+test spec::num_label_tests::ordinary_values_render_exactly_as_before ... ok
+test spec::num_label_tests::the_thresholds_are_where_the_doc_says ... ok
+test spec::pa_tests::a_c_under_the_mode_that_reads_none_is_refused ... ok
+test spec::sgd_tests::a_parameter_its_loss_or_schedule_does_not_read_is_refused ... ok
+test stream::clock_check_tests::the_check_refuses_what_the_whole_step_refused ... ok
+test stream::clock_check_tests::the_exact_cases_are_refused_as_the_whole_step_refused_them ... ok
+test stream::dist_fit_rows::tests::a_reason_the_list_lacks_stops_the_run - should panic ... ok
+test stream::dist_fit_rows::tests::each_target_carries_its_reason_last_in_its_group ... ok
+test stream::dist_fit_rows::tests::the_codes_name_the_core_reasons_in_order ... ok
+test stream::model_cfgs::refit_tests::the_refit_is_on_by_default_where_it_applies ... ok
+test stream::projected_figure_tests::a_difference_within_its_rounding_projects_no_ceiling ... ok
+test stream::projected_figure_tests::a_projection_is_printed_only_when_it_is_a_positive_weight ... ok
+test stream::projected_figure_tests::a_small_real_ceiling_keeps_its_figure ... ok
+test summary::tests::a_row_passed_as_usable_is_not_checked_again ... ok
+test summary::tests::a_short_run_goes_row_by_row ... ok
+test summary::tests::empty_and_single_columns_report_nulls_where_they_must ... ok
+test summary::tests::feed_rows_across_the_columns_is_feed_row_to_the_bit ... ok
+test summary::tests::feed_rows_at_saturated_counts_is_feed_row_to_the_bit ... ok
+test summary::tests::feed_rows_below_the_width_goes_row_by_row ... ok
+test summary::tests::feed_rows_counts_what_events_and_accepted_counted ... ok
+test summary::tests::feed_rows_leaves_the_path_at_the_first_unusable_feature ... ok
+test summary::tests::feed_rows_reads_the_path_off_the_counts_after_a_load ... ok
+test summary::tests::inconsistent_statistics_are_seen ... ok
+test summary::tests::the_shared_reciprocal_gives_the_bits_of_a_private_division ... ok
+test summary::tests::the_sign_of_a_zero_in_min_and_max_is_defined ... ok
+test summary::tests::welford_matches_a_two_pass_reference_with_nulls_in_the_way ... ok
+test targets::tests::a_formula_target_is_a_name_and_a_tree ... ok
+test targets::tests::a_formula_target_that_is_not_one_is_refused ... ok
+test targets::tests::a_relative_target_is_refused_by_name ... ok
+test targets::tests::a_table_that_says_too_little_or_too_much_is_refused ... ok
+test targets::tests::a_target_is_a_string_or_a_table_and_writes_back_as_it_was ... ok
+test targets::tests::the_toml_table_form_reads_the_same ... ok
+test window_quantile::tests::a_damaged_sketch_has_no_shape ... ok
+test window_quantile::tests::a_row_leaving_front_leaves_the_sketch_of_the_rest_to_the_bit ... ok
+test window_quantile::tests::a_running_sketch_is_within_its_accuracy_of_the_exact_quantile ... ok
+test spec::diagnostics::tests::a_windows_half_life_has_its_kish_size ... ok
+test window_quantile::tests::an_emptied_arm_is_a_new_arm_and_keeps_small_buffers ... ok
+test window_quantile::tests::an_unbounded_sketch_drops_an_outlier_once_it_is_negligible ... ok
+test window_quantile::tests::one_value_reads_its_buckets_representative ... ok
+test window_quantile::tests::the_front_holds_the_bucket_of_each_of_its_rows ... ok
+test window_quantile::tests::what_a_pop_puts_back_and_a_weights_anchor_are_in_the_shape ... ok
+test windows::cross::order::tests::a_missing_value_reads_null_and_one_member_is_withheld ... ok
+test windows::cross::order::tests::a_row_added_ranks_as_the_last_row_of_the_stamp_with_it ... ok
+test windows::cross::order::tests::a_stamp_ranks_as_polars_ranks_it ... ok
+test windows::cross::order::tests::each_interpolation_reads_as_polars_defines_it ... ok
+test windows::cross::order::tests::the_weighted_quantile_is_the_first_value_whose_share_reaches_the_level ... ok
+test windows::cross::tests::a_deviation_with_no_spread_in_its_weights_is_withheld ... ok
+test windows::cross::tests::one_weighted_row_is_withheld_and_two_are_not ... ok
+test window_quantile::tests::a_walk_passing_empty_buckets_ends_where_the_bucket_by_bucket_walk_does ... ok
+test windows::cross::tests::the_moments_are_the_weighted_definition ... ok
+test windows::cross::tests::the_core_reads_each_stamp_and_checks_after_every_row ... ok
+test windows::empty_sum_tests::an_empty_windows_sum_is_zero_with_no_minimum ... ok
+test windows::exact_order::tests::avl_tree_matches_sorted_slice_quantiles_and_ranks ... ok
+test windows::exact_order::tests::signed_zeros_and_open_row_match_polars ... ok
+test windows::extrema::tests::a_tie_keeps_the_older_looking_back_and_the_later_looking_ahead ... ok
+test windows::extrema::tests::an_event_lets_the_run_go_and_keeps_its_own_stamp ... ok
+test windows::extrema::tests::the_two_stacks_are_a_scan_of_the_window ... ok
+test windows::cross::tests::the_relations_read_their_rows_and_check_after_every_row ... ok
+test windows::extrema_tests::a_queue_past_its_cap_is_refused_at_the_row_that_takes_it_there ... ok
+test windows::extrema_tests::a_window_since_an_event_is_whole_from_one_window_on ... ok
+test windows::extrema_tests::an_event_anywhere_in_a_stamp_starts_the_run_at_that_stamp ... ok
+test windows::extrema_tests::a_queue_is_measured_with_the_row_before_the_row_is_taken ... ok
+test windows::extrema_tests::the_flush_completeness_gated_on_since_agrees_with_the_extrema_test ... ok
+test windows::extrema_tests::what_an_extremum_cannot_run_is_refused_by_name ... ok
+test windows::far_tests::a_backward_mass_is_its_integral_on_each_side_of_each_switch ... ok
+test windows::far_tests::a_backward_window_read_far_past_its_rows_keeps_their_proportions ... ok
+test windows::far_tests::a_clock_past_the_largest_double_from_its_origin_is_refused ... ok
+test windows::far_tests::a_forward_mean_closed_far_from_its_row_is_its_value ... ok
+test windows::far_tests::a_forward_window_read_far_ahead_of_its_rows_keeps_their_proportions ... ok
+test windows::far_tests::a_half_life_near_the_largest_double_weighs_its_rows_alike ... ok
+test windows::far_tests::a_left_closed_window_far_from_its_rows_keeps_their_proportions ... ok
+test windows::far_tests::a_mean_over_null_rows_holds_however_far_they_run ... ok
+test windows::far_tests::a_quantile_far_from_its_anchor_is_the_quantile_of_the_rows_moved_close ... ok
+test windows::far_tests::a_windowed_operator_null_for_a_long_run_beside_a_valued_one_keeps_its_proportions ... ok
+test windows::far_tests::clock_mass_stays_finite_for_huge_finite_spans ... ok
+test windows::far_tests::each_form_of_an_intervals_mass_is_its_integral ... ok
+test windows::far_tests::extreme_half_lives_keep_large_values_rates_and_forward_means ... ok
+test windows::far_tests::mass_scale_is_one_below_2_511_and_bounds_huge_half_lives ... ok
+test windows::far_tests::small_steps_at_huge_half_lives_weigh_accurately_and_document_var_floor ... ok
+test windows::far_tests::zero_mass_and_null_rows_do_not_poison_extreme_half_lives ... ok
+test windows::int_clock_tests::the_integer_elapsed_is_the_128_bit_step_rounded_once ... ok
+test refresh::age_tests::slices_and_resumed_runs_give_the_one_runs_ages ... ok
+test windows::int_clock_tests::the_integer_is_after_is_the_sign_of_the_step ... ok
+test bank::assembly::tests::a_full_spec_one_stream_serves_is_its_parts ... ok
+test windows::keys::tests::an_integers_hash_is_its_texts ... ok
+test windows::keys::tests::every_dtype_hashes_as_its_text_does ... ok
+test windows::memo_tests::a_memoed_discount_and_mass_are_the_unmemoed_ones ... ok
+test windows::memo_tests::a_queues_memo_answers_the_distance_it_holds_and_keeps_the_last ... ok
+test windows::memo_tests::a_turn_over_moves_every_row_into_room_made_for_them ... ok
+test windows::memo_tests::append_copies_every_length_as_extend_from_slice_does ... ok
+test windows::memo_tests::the_cut_s_discount_holds_the_last_distance_of_each_of_four_classes ... ok
+test windows::memo_tests::the_held_mass_changes_form_at_a_hundredth_of_a_half_life ... ok
+test windows::moments::tests::a_core_refuses_moments_it_cannot_run ... ok
+test windows::int_clock_tests::the_integer_gap_against_a_span_is_the_exact_comparison ... ok
+test windows::profile::harm::tests::a_fit_far_from_its_rows_reads_as_it_did ... ok
+test windows::profile::harm::tests::a_phase_no_row_has_reached_is_withheld ... ok
+test windows::profile::harm::tests::a_variance_with_no_residual_freedom_is_withheld ... ok
+test windows::profile::harm::tests::n_eff_is_the_reciprocal_of_the_variance_factor ... ok
+test windows::moments::tests::the_operator_is_its_model_fed_the_held_masses_to_the_bit ... ok
+test windows::int_clock_tests::the_integer_past_cap_is_the_exact_comparison ... ok
+test windows::profile::harm::tests::the_residual_share_is_one_less_terms_over_rows_on_an_even_grid ... ok
+test windows::profile::harm::tests::the_sums_read_the_definition ... ok
+test windows::profile::harm::tests::the_mean_variance_is_the_residual_share_of_the_noise ... ok
+test windows::profile::harm::tests::the_variance_keeps_its_digits_at_a_large_level ... ok
+test windows::profile::tests::a_bucket_far_from_its_rows_reads_as_it_did ... ok
+test windows::profile::tests::a_bucket_is_the_decayed_weighted_moments ... ok
+test windows::profile::tests::a_gap_does_not_empty_a_profile ... ok
+test windows::profile::tests::a_groups_first_row_is_counted_against_the_cap ... ok
+test windows::profile::tests::a_profile_beside_a_cross_operator_writes_its_own_column ... ok
+test windows::profile::tests::a_week_starts_on_monday ... ok
+test windows::profile::tests::a_zoned_clock_reads_the_wall_clock_across_daylight_saving ... ok
+test windows::profile::tests::the_core_reads_each_phase_and_checks_after_every_row ... ok
+test windows::profile::tests::the_phase_of_a_numeric_clock_is_its_remainder ... ok
+test windows::seasonal::tests::a_ring_past_its_cap_is_refused_when_the_run_is_built ... ok
+test windows::seasonal::tests::a_session_change_empties_the_ring ... ok
+test windows::profile::harm::tests::the_variance_is_the_noises_under_a_curve ... ok
+test windows::seasonal::tests::the_components_of_one_decomposition_share_its_fit ... ok
+test windows::seasonal::tests::each_row_reads_its_groups_window_at_the_lag ... ok
+test windows::tests::a_forward_window_is_a_backward_one_over_the_reversed_stream ... ok
+test windows::tests::a_forward_window_is_a_backward_one_over_the_reversed_stream_across_resets ... ok
+test windows::tests::a_kernels_window_ns_must_be_its_window_size ... ok
+test windows::tests::a_constant_input_has_a_variance_of_exactly_zero ... ok
+test windows::tests::a_mean_with_no_decay_needs_a_window ... ok
+test windows::tests::a_numeric_window_on_a_temporal_clock_decides_the_same_edges ... ok
+test windows::tests::a_reset_discards_and_a_cut_follows_partial ... ok
+test windows::tests::a_lone_operator_matches_its_definition ... ok
+test windows::tests::a_row_resolves_only_the_groups_with_rows_pending ... ok
+test windows::tests::a_silent_groups_reset_after_a_capped_gap_is_a_cut ... ok
+test refresh::held_tests::slices_and_resumed_runs_give_the_one_runs_grid ... ok
+test windows::tests::a_step_back_is_refused_and_changes_nothing ... ok
+test windows::tests::a_subnormal_half_life_is_refused ... ok
+test windows::tests::a_variance_at_a_level_decays_with_its_history ... ok
+test windows::tests::a_variance_looks_back_only ... ok
+test windows::tests::an_edge_is_decided_from_the_two_rows_clocks ... ok
+test windows::tests::a_saved_state_resumes_at_any_row ... ok
+test windows::tests::chunking_changes_no_bit ... ok
+test windows::tests::each_part_of_a_cores_invariants_is_checked_alone ... ok
+test windows::tests::an_integer_clock_decides_its_edges_in_integers ... ok
+test bank::assembly::tests::a_run_at_a_time_is_every_run_at_once ... ok
+test windows::tests::every_operator_matches_its_definition_across_resets ... ok
+test windows::tests::a_state_saved_with_many_groups_pending_resumes_to_the_bit ... ok
+test windows::tests::mass_at_a_long_half_life_is_the_even_kernels ... ok
+test windows::tests::min_samples_counts_rows_with_a_value ... ok
+test windows::tests::rows_at_one_stamp_share_a_backward_window ... ok
+test windows::tests::the_backward_mean_is_the_recursion ... ok
+test windows::tests::the_core_counts_its_outputs_and_the_rows_its_windows_hold ... ok
+test windows::tests::the_core_refuses_what_it_cannot_run_by_name ... ok
+test windows::tests::every_operator_matches_its_definition ... ok
+test windows::tests::the_temporal_short_cuts_in_past_cap_and_is_after_are_the_conversions ... ok
+test windows::tests::the_variance_on_a_unit_clock_is_polars_adjust_false ... ok
+test windows::tests::with_groups_a_session_is_each_groups ... ok
+test windows_frame::load_tests::a_clock_past_the_largest_double_is_refused_through_each_block_path ... ok
+test windows_frame::load_tests::a_state_whose_increments_do_not_fit_its_call_is_refused ... ok
+test windows_frame::load_tests::damaged_step_back_state_and_policy_mismatch_are_refused ... ok
+test windows_frame::load_tests::extreme_half_lives_save_load_and_continue_to_the_bit ... ok
+test windows_frame::load_tests::legacy_v9_to_v14_row_only_states_load_continue_to_the_bit_and_resave_without_placeholder ... ok
+test windows_frame::load_tests::row_only_calls_carry_zero_kernels_and_preserve_every_invariant ... ok
+test windows_frame::tests::a_call_of_inverts_alone_runs ... ok
+test windows_frame::tests::a_call_the_plan_cannot_run_is_refused_by_name ... ok
+test windows_frame::tests::a_chunk_s_shared_increments_are_each_run_s_own ... ok
+test windows::tests::every_operator_matches_its_definition_without_a_cap ... ok
+test windows_frame::tests::a_formula_that_cannot_run_is_refused_by_name ... ok
+test windows_frame::tests::a_key_with_nothing_to_act_on_is_refused ... ok
+test windows_frame::tests::a_null_group_keeps_its_increments_across_a_save ... ok
+test windows_frame::tests::a_null_integer_or_temporal_input_is_no_step ... ok
+test windows_frame::tests::a_numeric_session_gap_is_refused ... ok
+test windows_frame::tests::a_refused_first_chunk_is_refused_again ... ok
+test windows_frame::tests::a_refused_first_row_carries_the_policys_words ... ok
+test windows_frame::tests::a_restart_starts_the_increments_over_on_integer_and_temporal_clocks ... ok
+test windows_frame::tests::a_resumed_run_fed_one_row_at_a_time_saves_the_whole_count ... ok
+test windows_frame::tests::a_resumed_run_that_saw_no_row_saves_the_identity_it_loaded ... ok
+test windows_frame::tests::a_rolling_window_warns_at_half_its_cap ... ok
+test windows_frame::tests::a_row_joining_a_settled_stamp_is_refused_by_group ... ok
+test windows_frame::tests::a_run_counts_the_rows_its_windows_hold ... ok
+test windows_frame::tests::a_save_inside_a_pending_skip_keeps_the_loaded_identity ... ok
+test windows_frame::tests::a_settled_state_continues_to_the_bit_at_every_split ... ok
+test windows_frame::tests::a_since_is_a_boolean_whichever_formula_reads_it_first ... ok
+test windows_frame::tests::a_sliced_run_on_the_next_file_resumes_with_the_first_files_rows_held ... ok
+test windows_frame::tests::a_sliced_state_refuses_another_input_and_a_damaged_file_says_so ... ok
+test windows_frame::tests::a_sliced_state_takes_a_new_start_by_the_policys_word_for_the_next_file ... ok
+test windows_frame::tests::a_sliced_state_that_holds_no_rows_knows_its_input_by_its_last_row ... ok
+test windows_frame::tests::a_sliced_state_without_its_identity_is_damaged ... ok
+test windows_frame::tests::a_state_of_another_version_is_refused_by_its_version ... ok
+test windows_frame::tests::a_state_refuses_a_group_column_of_another_dtype ... ok
+test windows_frame::tests::a_state_resumes_another_spelling_of_one_length ... ok
+test windows_frame::tests::a_state_resumes_its_own_call ... ok
+test windows_frame::tests::a_state_saved_to_a_file_resumes ... ok
+test windows_frame::tests::a_state_saved_under_a_slice_resumes_on_the_same_input ... ok
+test windows_frame::tests::a_state_that_does_not_fit_its_call_or_its_frame_is_refused ... ok
+test windows_frame::tests::a_state_whose_core_is_damaged_is_refused ... ok
+test windows_frame::tests::a_state_with_a_clock_operator_resumes_another_spelling ... ok
+test windows_frame::tests::a_step_past_the_largest_double_is_refused_by_row ... ok
+test windows_frame::tests::a_stream_restart_restarts_every_groups_clock ... ok
+test windows_frame::tests::a_target_window_whose_far_edge_is_the_last_row_before_a_reset_resolves_whole ... ok
+test windows_frame::tests::a_feed_of_bare_operators_is_the_lazy_engines ... ok
+test windows_frame::tests::a_window_looking_ahead_with_group_needs_a_clock ... ok
+test windows_frame::tests::a_windows_state_version_moves_the_banks_schema_with_it ... ok
+test windows_frame::tests::an_increment_is_one_row_back_within_the_session ... ok
+test windows_frame::tests::an_integer_clock_is_refused_by_row_in_its_own_integers ... ok
+test windows_frame::tests::an_operators_values_become_a_column_with_a_null_for_each_nan ... ok
+test windows_frame::tests::an_unsliced_state_refuses_an_input_at_the_last_stamp_it_read ... ok
+test windows_frame::tests::damaged_held_rows_are_refused_and_never_panic ... ok
+test windows_frame::tests::durations_and_numbers_must_match_the_clock ... ok
+test windows_frame::tests::each_formula_holds_an_operator_and_reads_no_reserved_column ... ok
+test windows_frame::tests::gap_cap_needs_a_clock ... ok
+test windows_frame::tests::held_rows_are_the_inputs_own_chunks ... ok
+test windows_frame::tests::a_tick_sign_carries_the_last_nonzero_sign_across_a_save ... ok
+test windows_frame::tests::runs_of_one_call_share_their_constants_and_only_those ... ok
+test windows_frame::tests::the_schema_types_each_formula ... ok
+test windows_frame::tests::the_last_row_binds_a_sliced_state_only ... ok
+test windows_frame::tests::the_tick_rule_on_one_step ... ok
+test windows_frame::tests::without_a_clock_the_next_file_begins_with_a_new_session ... ok
+test wrong_type::tests::a_refusal_reads_as_its_text ... ok
+test wrong_type::tests::the_kind_survives_a_wrapped_message_and_a_context ... ok
+test windows_frame::tests::the_short_cuts_resolve_as_the_lazy_engine_does ... ok
+test windows::tests::the_kept_fold_and_search_are_the_row_by_row_ones ... ok
+test windows::extrema_tests::since_matches_its_definition_by_stamp_in_every_form ... ok
+test windows::profile::harm::tests::the_read_in_place_is_the_read_before_it_to_the_bit ... ok
+test windows::tests::long_windows_keep_their_bits ... ok
+
+failures:
+
+---- bank::damaged_file_tests::a_clocked_embargo_calibration_state_of_wrong_shape_is_refused stdout ----
+
+thread 'bank::damaged_file_tests::a_clocked_embargo_calibration_state_of_wrong_shape_is_refused' (404188472) panicked at crates/rheon-polars/src/bank/damaged_file_tests.rs:1006:9:
+different max_state_bytes: loaded unexpectedly
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    bank::damaged_file_tests::a_clocked_embargo_calibration_state_of_wrong_shape_is_refused
+
+test result: FAILED. 587 passed; 1 failed; 2 ignored; 0 measured; 0 filtered out; finished in 6.88s
+
+error: test failed, to rerun pass `-p rheon-polars --lib`
+     Running tests/arrow_capsule_import.rs (target/debug/deps/arrow_capsule_import-b7a600c03ed01dcb)
+
+running 5 tests
+test the_schema_is_read_by_reference_and_stays_live ... ok
+test a_freshly_exported_array_is_not_released ... ok
+test the_replace_idiom_marks_the_source_released_and_round_trips ... ok
+test the_librarys_own_export_imports_back ... ok
+test the_struct_shape_the_bank_exports_round_trips_too ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/arrow_chunk.rs (target/debug/deps/arrow_chunk-3621cd651415f1fe)
+
+running 16 tests
+test a_name_given_twice_in_one_form_is_refused ... ok
+test a_column_given_but_unlisted_is_refused ... ok
+test a_name_may_appear_as_a_number_and_as_a_key ... ok
+test a_ragged_chunk_is_refused ... ok
+test a_column_in_the_wrong_form_is_named_as_such ... ok
+test an_arrow_clock_form_names_its_type ... ok
+test a_num_column_in_an_arrow_chunk_feeds_a_formula_target ... ok
+test an_i64_key_built_by_hand_matches_the_frame_path ... ok
+test a_u64_key_built_by_hand_matches_the_frame_path ... ok
+test has_knows_every_listed_column_and_no_other ... ok
+test a_broken_bank_says_so_first_at_the_arrow_entry_points ... ok
+test a_hand_built_arrow_chunk_learns_what_the_same_frame_does ... ok
+test the_frame_path_is_the_arrow_path_behind_the_adapter ... ok
+test predict_arrow_scores_what_predict_does ... ok
+test an_integer_array_is_an_integer_clock ... ok
+test a_feature_in_its_own_type_learns_what_its_cast_does ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/audit.rs (target/debug/deps/audit-d4fa0e9e299dd9e6)
+
+running 7 tests
+test a_spec_that_is_not_an_audit_and_pairs_not_kept_are_refused ... ok
+test a_clock_window_is_over_the_clock_as_fed ... ok
+test a_temporal_clocks_steps_are_durations_as_they_elapsed ... ok
+test a_null_and_a_nan_are_counted_apart_and_every_row_is_read ... ok
+test a_restart_keeps_the_counts ... ok
+test the_frames_are_the_same_from_one_chunk_or_many ... ok
+test a_clock_reset_breaks_the_runs_and_steps_and_keeps_the_counts ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running tests/bank.rs (target/debug/deps/bank-da21c393928b07d4)
+
+running 37 tests
+test a_clock_whose_removed_time_passes_the_largest_double_is_refused_by_row ... ok
+test a_clock_step_past_the_largest_double_is_refused_by_row ... ok
+test a_coarser_clock_field_floors_an_instant_before_1970 ... ok
+test a_monotone_int128_key_is_ordered_as_a_number ... ok
+test a_poisson_fit_refuses_a_negative_count_by_row ... ok
+test a_chunk_with_no_clock_value_does_not_pin_the_clocks_type ... ok
+test a_renewed_run_buffer_is_a_new_one ... ok
+test a_refused_chunk_forgets_fresh_formula_resolvers ... ok
+test a_typed_empty_chunk_checks_clock_dtype_conflicts ... ok
+test a_bank_saved_under_one_shard_count_loads_under_another ... ok
+test a_zoned_datetime_group_is_keyed_by_its_instant ... ok
+test an_ungrouped_view_of_interleaved_groups_is_refused_by_default ... ok
+test a_refused_chunk_updates_nothing ... ok
+test a_value_past_the_input_bound_is_missing_to_every_value_check ... ok
+test coef_is_reported_at_the_chunk_s_end_across_runs ... ignored, extended: a second or more (12.3 s)
+test coef_fields_name_every_slot_of_every_list ... ok
+test a_bank_loaded_under_another_spelling_keeps_its_pca_continuity ... ok
+test coef_is_the_output_s_last_coef_per_group ... ok
+test groups_are_independent ... ok
+test every_bank_reader_survives_a_held_block ... ok
+test groups_can_be_listed_and_dropped ... ok
+test keys_whose_hashes_collide_are_two_groups_in_any_chunking ... ok
+test null_clock_errors_loudly ... ok
+test only_models_that_predict_a_target_have_residual_fields ... ok
+test run_rows_is_an_odd_number_of_lines_within_the_budget ... ok
+test runs_through_a_wide_model_are_invisible ... ignored, extended: a second or more (4.9 s)
+test load_rejects_mismatched_specs ... ok
+test save_load_mid_stream_is_identical ... ok
+test skip_learned_keeps_an_infinite_clock_and_drops_a_closed_group ... ok
+test the_gram_threads_are_the_specs_on_build_and_on_restore ... ok
+test save_to_a_file_writes_the_bytes_save_bytes_returns ... ok
+test the_solve_cadence_is_the_specs_on_restore ... ok
+test chunk_invariance ... ok
+test integer_group_keys_match_the_string_cast ... ok
+test values_beyond_the_bound_are_missing ... ok
+test a_narrow_model_s_runs_are_invisible_to_the_bit ... ok
+test a_sharded_marginal_reads_the_unsplit_pairs ... ok
+
+test result: ok. 35 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 0.43s
+
+     Running tests/cadence_exact.rs (target/debug/deps/cadence_exact-998daee576954981)
+
+running 7 tests
+test a_save_between_two_events_resumes_where_the_unbroken_run_does ... ignored, extended: a second or more (3.1 s)
+test a_solve_due_on_a_row_of_weight_zero_waits_for_the_next_row_with_weight ... ignored, extended: a second or more (4.1 s); model_contract's per-model tests keep hard rule 9 on a solve schedule (solve_every 5)
+test every_cadence_fires_every_two_thousand_rows_of_a_millisecond_clock ... ignored, extended: a second or more (1.1 s)
+test the_events_do_not_depend_on_the_chunking ... ignored, extended: a second or more (4.7 s); bank.rs::chunk_invariance keeps hard rule 3
+test on_the_row_clock_each_cadence_is_its_row_cap ... ok
+test a_number_clock_of_tenths_fires_by_one_subtraction_of_its_raw_values ... ok
+test solve_every_inf_never_comes_due_on_any_clock ... ok
+
+test result: ok. 3 passed; 0 failed; 4 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+     Running tests/chunk_plan.rs (target/debug/deps/chunk_plan-8ca490827133ec77)
+
+running 9 tests
+test columns_read_in_pieces_read_the_same ... ignored, extended: threads: the parallel chunk plan above PAR_MIN_ROWS (13.9 s); bank.rs keeps the small frames
+test errors_name_the_frame_row_under_any_layout ... ignored, extended: threads: the parallel chunk plan above PAR_MIN_ROWS (1.2 s); bank.rs keeps the small frames
+test layout_is_invisible ... ignored, extended: threads: the parallel chunk plan above PAR_MIN_ROWS (4.8 s); bank.rs keeps the small frames
+test other_dtypes_read_like_float64 ... ignored, extended: threads: the parallel chunk plan above PAR_MIN_ROWS (8.1 s); bank.rs keeps the small frames
+test the_threshold_is_not_a_seam ... ignored, extended: threads: the parallel chunk plan above PAR_MIN_ROWS (5.0 s); bank.rs keeps the small frames
+test the_fixture_s_two_keys_partition_alike ... ok
+test long_runs_are_not_kept_and_one_row_runs_are ... ok
+test predict_skips_unseen_groups_in_any_layout ... ok
+test run_buffers_kept_between_chunks_change_nothing ... ok
+
+test result: ok. 4 passed; 0 failed; 5 ignored; 0 measured; 0 filtered out; finished in 1.63s
+
+     Running tests/coef_sum_equality.rs (target/debug/deps/coef_sum_equality-1ed920d631ebc453)
+
+running 1 test
+test coef_sum_alone_is_the_one_row_constraint ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/diagnostic_isolation.rs (target/debug/deps/diagnostic_isolation-7f8b61900273ea63)
+
+running 2 tests
+test every_switch_at_once_never_moves_the_fit ... ok
+test a_diagnostic_never_moves_the_fit ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.09s
+
+     Running tests/diagnostic_memories.rs (target/debug/deps/diagnostic_memories-69ea34c447198d9c)
+
+running 3 tests
+test the_memories_and_lags_are_refused_out_of_range_or_without_their_switch ... ok
+test a_memory_left_out_is_its_multiple_of_the_fits ... ok
+test each_memory_moves_its_own_fields_and_nothing_else ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.82s
+
+     Running tests/drift_kinds.rs (target/debug/deps/drift_kinds-087d055f997dd246)
+
+running 1 test
+test a_detector_its_rows_cannot_run_on_is_refused_at_the_load ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/drift_reset.rs (target/debug/deps/drift_reset-874ec42108afda7d)
+
+running 8 tests
+test a_row_released_after_the_reset_shows_in_learned_clock ... ok
+test a_refused_chunk_leaves_the_fresh_clock_as_it_was ... ok
+test a_reset_that_empties_the_buffer_is_a_fresh_bank_from_the_next_row ... ok
+test a_clock_reset_on_a_skipped_row_steps_the_next_row_from_it ... ok
+test a_skipped_row_after_a_reset_starts_the_fresh_clock ... ok
+test a_reset_is_a_fresh_bank_from_the_next_row ... ok
+test under_an_embargo_a_reset_is_a_fresh_bank_from_the_next_row ... ok
+test a_clock_reset_at_an_accepted_row_after_skipped_rows_is_a_fresh_bank ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.16s
+
+     Running tests/embargo_exact.rs (target/debug/deps/embargo_exact-1543d97afd2c6193)
+
+running 9 tests
+test a_row_is_learned_exactly_one_embargo_later_in_every_unit ... ignored, extended: a second or more (1.2 s)
+test after_a_drift_reset_settled_frac_keeps_the_held_rows_clock ... ignored, extended: a second or more (1.8 s)
+test a_long_embargo_is_compared_in_integer_nanoseconds ... ok
+test a_number_clocks_release_is_one_subtraction_of_the_raw_values ... ok
+test across_every_clock_event_a_row_waits_the_time_that_passed_exactly ... ok
+test on_a_row_count_clock_the_embargo_counts_rows_skipped_ones_included ... ok
+test a_formula_target_under_an_embargo_equal_to_its_window_on_both_paths ... ok
+test chunking_and_a_save_while_rows_are_held_move_no_release ... ok
+test an_embargo_holds_rows_across_the_runs_inside_a_chunk ... ok
+
+test result: ok. 7 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 0.66s
+
+     Running tests/embargo_scoring_step.rs (target/debug/deps/embargo_scoring_step-eec12498fd3cbc85)
+
+running 5 tests
+test predict_against_a_bank_holding_rows_is_the_matured_banks ... ok
+test a_held_holt_row_forecasts_from_the_last_learned_row ... ok
+test a_held_kalman_row_reads_the_drift_since_the_last_learned_row ... ok
+test the_held_clock_crosses_chunks_and_a_save ... ok
+test the_step_since_the_last_learned_row_is_capped_as_one_gap ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+     Running tests/ewm_moments_bank.rs (target/debug/deps/ewm_moments_bank-34414a04550273ee)
+
+running 5 tests
+test the_spec_round_trips ... ok
+test a_spec_it_cannot_read_is_refused_by_name ... ok
+test each_output_is_named_after_its_term_in_the_specs_order ... ok
+test the_banks_terms_are_the_models ... ok
+test chunks_change_no_bit ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.23s
+
+     Running tests/expectile_bank.rs (target/debug/deps/expectile_bank-f8171cb12ada451d)
+
+running 3 tests
+test a_state_past_its_cap_is_refused_at_the_call ... ok
+test a_burst_in_a_clock_window_warns_once_and_is_refused_at_the_cap ... ok
+test rows_of_weight_zero_leave_the_weighted_rows_as_they_were ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.46s
+
+     Running tests/formula_targets.rs (target/debug/deps/formula_targets-4b9b63de548fd1e1)
+
+running 16 tests
+test a_boolean_group_column_a_formula_target_also_reads ... ok
+test a_cast_that_refuses_on_two_groups_reports_the_first_s_message ... ok
+test a_state_s_bytes_are_the_same_however_a_text_column_is_laid_out ... ok
+test a_state_saved_mid_window_resumes_as_one_run ... ok
+test a_refused_chunk_mid_stream_leaves_every_group_as_it_was ... ok
+test fit_predict_refuses_a_short_embargo_and_fit_takes_it ... ok
+test groups_are_independent_on_their_own_clocks ... ok
+test describe_counts_a_formula_target_as_the_models_were_handed_it ... ok
+test a_formula_target_is_the_column_form_fed_back_under_the_embargo ... ok
+test validate_refuses_a_short_embargo_where_the_run_would ... ok
+test what_a_formula_target_may_not_be ... ok
+test a_long_embargo_releases_its_resolved_rows_in_order ... ok
+test a_state_s_bytes_are_the_same_however_the_input_was_chunked ... ok
+test groups_resolve_on_many_threads_to_the_same_bits ... ok
+test a_computed_formula_over_many_groups_is_the_column_form ... ok
+test thousands_of_groups_on_a_small_pool_do_not_nest_to_the_stack_s_end ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.16s
+
+     Running tests/gate_isolation.rs (target/debug/deps/gate_isolation-e6487175ab1a5474)
+
+running 4 tests
+test the_residual_autocorrelation_weighs_each_residual_by_its_row ... ok
+test sigma_is_the_ew_mean_square_of_each_slots_own_residual ... ok
+test a_gate_never_moves_the_residual_spread_or_what_reads_it ... ok
+test a_gate_never_moves_the_drift_detector_or_its_reset ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+
+     Running tests/gram_jobs.rs (target/debug/deps/gram_jobs-cc441a3a609ef33e)
+
+running 8 tests
+test a_draw_of_signs_moves_the_paths ... ok
+test every_index_out_of_range_is_refused_by_name ... ok
+test no_jobs_fit_nothing_and_merge_nothing ... ok
+test fit_subsets_is_a_job_per_draw_subset_and_target ... ok
+test the_pools_size_moves_no_bit ... ok
+test each_path_is_its_columns_merged_within_alone_under_its_draw ... ok
+test each_ridge_is_its_columns_merged_alone ... ok
+test each_path_is_its_columns_merged_alone_without_signs ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/hawkes_clock_window.rs (target/debug/deps/hawkes_clock_window-579ad4b4eea12716)
+
+running 5 tests
+test a_burst_warns_once_and_is_refused_at_the_cap ... FAILED
+test a_temporal_clock_takes_durations_as_a_numeric_one_takes_seconds ... ok
+test the_banks_window_is_the_models ... ok
+test chunking_and_a_save_change_nothing ... ok
+test a_zero_weight_row_reads_the_window_at_its_own_stamp ... ok
+
+failures:
+
+---- a_burst_warns_once_and_is_refused_at_the_cap stdout ----
+
+thread 'a_burst_warns_once_and_is_refused_at_the_cap' (404200924) panicked at crates/rheon-polars/tests/hawkes_clock_window.rs:282:5:
+spec "h" group "a": the events inside window_size = 1000 would take its state to 14744 bytes in this chunk, above max_state_bytes of 14648, so the bank refused the chunk and learned none of it. Shorten window_size, or raise max_state_bytes: the cap is a setting of the run, not of the fit, so the bank saved now loads under a larger one and takes the chunk.
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    a_burst_warns_once_and_is_refused_at_the_cap
+
+test result: FAILED. 4 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.45s
+
+error: test failed, to rerun pass `-p rheon-polars --test hawkes_clock_window`
+     Running tests/inline_pool.rs (target/debug/deps/inline_pool-7a76a1e7c613cf86)
+
+running 1 test
+test a_wide_inline_call_stays_off_the_global_pool ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/kalman_smooth.rs (target/debug/deps/kalman_smooth-94496b22ae1d6dea)
+
+running 9 tests
+test the_fields_are_laid_out_after_coef ... ok
+test the_min_weight_gate_withholds_the_value_describing_a_row_it_withheld ... ok
+test the_smoother_emits_list_columns_under_the_embargo ... ok
+test the_smoothers_settings_are_refused_where_they_cannot_hold ... ok
+test a_loaded_smoother_of_another_shape_is_refused ... ok
+test the_bank_reads_the_last_observations_from_the_state ... ok
+test the_fields_are_what_the_model_emitted ... ok
+test a_bank_saved_mid_ring_goes_on_to_the_bit ... ok
+test the_smoother_rides_beside_the_filter_whatever_the_chunks ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.30s
+
+     Running tests/krls_bank.rs (target/debug/deps/krls_bank-fd9649f3db66476b)
+
+running 3 tests
+test clock_window_warns_once_and_refuses_at_cap ... FAILED
+test clock_window_predict_reads_at_stamp_without_mutating_state ... ok
+test emit_n_atoms_and_half_life_grid ... ok
+
+failures:
+
+---- clock_window_warns_once_and_refuses_at_cap stdout ----
+
+thread 'clock_window_warns_once_and_refuses_at_cap' (404202221) panicked at crates/rheon-polars/tests/krls_bank.rs:118:5:
+spec "k" group "a": the rows inside window_size = 1000 would take its state to 7240 bytes in this chunk, above max_state_bytes of 6920, so the bank refused the chunk and learned none of it. Shorten window_size, or raise max_state_bytes: the cap is a setting of the run, not of the fit, so the bank saved now loads under a larger one and takes the chunk.
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    clock_window_warns_once_and_refuses_at_cap
+
+test result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p rheon-polars --test krls_bank`
+     Running tests/label_clock.rs (target/debug/deps/label_clock-2773fa804c88004a)
+
+running 18 tests
+test a_label_before_its_row_is_refused_by_name_and_the_bank_is_untouched ... ok
+test a_short_delay_overtakes_a_long_one_and_is_learned_first ... ok
+test a_full_buffer_is_refused_unless_it_drops_its_oldest ... ok
+test a_shared_delay_does_not_shrink_the_weight_reported ... ok
+test a_list_of_one_column_per_target_reads_as_the_column ... ok
+test a_temporal_clock_takes_a_temporal_label_column ... ok
+test every_refusal_beside_it_names_the_setting_and_the_remedy ... ok
+test missing_and_dropped_labels_are_counted ... ok
+test neither_a_zero_weight_row_nor_a_null_label_is_held ... ok
+test settled_frac_reads_the_clock_since_the_first_row_as_with_no_delay ... ok
+test the_auto_step_reads_an_embargo_and_a_label_clock_alike_and_nothing_without_a_delay ... ok
+test a_label_that_overtakes_a_skipped_first_rows_starts_the_clock_at_its_own_time ... ok
+test any_chunking_and_a_save_give_the_same_output_under_the_auto_step ... ok
+test any_chunking_and_a_save_while_rows_are_held_give_the_same_output ... ok
+test the_served_predictions_are_the_doubled_streams_scored_copies ... ok
+test the_interval_is_the_multiplier_fold_of_the_served_residuals ... ok
+test an_embargo_is_a_label_time_of_the_clock_plus_the_delay_for_every_kind ... ok
+test a_zero_weight_row_and_a_skipped_first_row_step_the_clock_as_under_an_embargo ... ok
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.83s
+
+     Running tests/last_row.rs (target/debug/deps/last_row-556c7945c2950f16)
+
+running 4 tests
+test a_saved_row_of_the_wrong_shape_is_refused ... ok
+test a_chunk_that_ends_in_skipped_rows_keeps_the_row_before_them ... ok
+test predict_does_not_move_it_and_a_fresh_group_has_none ... ok
+test last_row_is_the_output_s_last_learned_row_per_group ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running tests/notice_paths.rs (target/debug/deps/notice_paths-49a799ba2999524b)
+
+running 12 tests
+test a_refused_chunk_then_its_correction_says_the_notice_once ... ok
+test a_session_closed_in_the_call_says_the_new_spans_notice ... ok
+test a_held_step_back_summary_is_one_notice_a_run ... ok
+test a_restored_group_says_its_notice_once ... ok
+test a_spec_without_sessions_says_the_text_it_always_has ... ok
+test a_call_says_the_notices_of_its_own_groups_once_in_chunk_order ... ok
+test a_session_gap_reset_says_a_notice_once_and_names_no_span ... ok
+test a_group_closed_in_the_call_says_its_notice_at_any_chunking ... ok
+test a_session_span_closed_in_the_call_says_its_notice_at_any_chunking ... ok
+test a_span_is_named_by_its_session_value_quoted_as_a_group_key_is ... ok
+test two_spans_raising_the_same_notice_say_two_texts_at_any_chunking ... ok
+test notices_are_the_same_at_any_chunking ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.77s
+
+     Running tests/output_index.rs (target/debug/deps/output_index-9c0362b3ed4fd5a7)
+
+running 6 tests
+test ew_class_posteriors_carry_their_class ... ok
+test bocpd_predictions_carry_their_column ... ok
+test hmm_posteriors_carry_their_state ... ok
+test ew_cov_lag_corr_carries_its_lag ... ok
+test ew_class_fills_each_posterior_from_its_own_class ... ok
+test a_grid_regression_is_unique_apart_from_names ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/power_variation_bank.rs (target/debug/deps/power_variation_bank-7ab99678613aae83)
+
+running 4 tests
+test a_terms_shape_is_checked_by_name ... ok
+test a_burst_warns_once_and_is_refused_at_the_cap ... ok
+test the_banks_fields_are_the_models ... ok
+test chunking_and_a_save_change_nothing ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.23s
+
+     Running tests/predict_floor_stamp.rs (target/debug/deps/predict_floor_stamp-fbf784dad8640ce6)
+
+running 10 tests
+test any_model_predict_with_floor_at_gates_hawkes_and_ewm_moments ... ok
+test hawkes_and_ewm_moments_window_with_min_weight_read_at_stamp ... ok
+test expectile_window_min_weight_gate_isolation ... ok
+test isotonic_window_min_weight_gate_isolation_and_slot_ranking ... ok
+test label_clock_temporal_window_uses_learned_stamp_origin ... ok
+test seasonal_holt_min_weight_gate_isolation ... ok
+test ddsketch_window_scored_rows_read_at_stamp ... ok
+test isotonic_window_scored_rows_read_at_stamp ... ok
+test expectile_window_scored_rows_read_at_stamp ... ok
+test corrchange_window_and_monitor_scored_rows_read_at_stamp ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.76s
+
+     Running tests/realized_bank.rs (target/debug/deps/realized_bank-86b45e47651c0868)
+
+running 3 tests
+test a_burst_warns_once_and_is_refused_at_the_cap ... ok
+test the_banks_fields_are_the_models ... ok
+test chunking_and_a_save_change_nothing ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.22s
+
+     Running tests/refit_budget.rs (target/debug/deps/refit_budget-7818e6d230807e32)
+
+running 14 tests
+test a_budget_of_no_mib_is_refused ... ok
+test a_refused_chunk_takes_its_refit_notice_back ... ok
+test a_session_restart_keeps_each_group_as_the_budget_left_it ... ok
+test a_reset_keeps_a_group_given_up ... ok
+test a_refit_that_runs_to_its_cap_is_a_solve_failure ... ok
+test a_spec_whose_models_restart_keeps_each_reservation ... ok
+test a_damaged_reservation_is_refused ... ok
+test the_default_budget_refits_what_320_mib_holds ... ok
+test sgds_huber_loss_holds_the_same_budget ... ok
+test the_groups_past_the_budget_give_their_refits_up ... ok
+test a_bank_resumed_under_a_larger_budget_admits_only_new_groups ... ok
+test a_finished_refit_returns_its_reservation_to_the_next_new_group ... ok
+test the_budget_is_the_same_at_any_chunking_and_across_a_save ... ok
+test drawn_arrivals_admit_the_same_groups_at_every_chunking ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.84s
+
+     Running tests/review_surface.rs (target/debug/deps/review_surface-86b5b0e0ab03b546)
+
+running 12 tests
+test a_repeated_level_or_kernel_is_refused_by_its_own_key ... ok
+test a_refit_budget_with_no_refit_is_refused ... ok
+test a_refit_count_beside_its_span_is_refused_at_zero_too ... ok
+test label_clock_refuses_the_kinds_whose_prediction_reads_the_learned_clock ... ok
+test a_nul_in_any_name_a_spec_carries_is_refused ... ok
+test sgds_huber_span_and_cap_are_the_huber_losss ... ok
+test the_formula_refusal_names_every_operator_looking_ahead ... ok
+test intercept_is_refused_only_where_the_fit_names_its_own_constant ... ok
+test specs_of_two_models_differ_at_the_type ... ok
+test a_refit_budget_with_no_refit_on_a_released_kind_is_refused ... ok
+test an_infinite_cadence_reads_back_from_json ... ok
+test a_glm_formula_target_outside_its_support_is_refused_by_row ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/runner.rs (target/debug/deps/runner-d8fdd9aea56acb70)
+
+running 31 tests
+test a_config_without_chunk_size_reads_at_the_default ... ok
+test a_csv_output_writes_dates_and_times_as_polars_does ... ok
+test a_failed_run_publishes_the_closed_groups_it_drained ... ok
+test a_dry_run_lays_out_the_output ... ok
+test a_dry_run_refuses_a_conflicting_clock_dtype ... ok
+test a_run_that_fails_before_anything_closed_publishes_no_sidecar ... ok
+test a_writer_that_cannot_create_its_file_ends_the_run_with_its_own_error ... ok
+test a_failed_run_leaves_the_previous_output_where_it_was ... ok
+test a_dry_run_that_skips_what_was_learned_takes_the_positions_first ... ok
+test a_list_of_zoned_instants_is_written_in_utc_in_ndjson ... ok
+test an_explicit_format_overrides_the_extension ... ok
+test an_output_in_a_directory_that_is_not_there_is_refused_first ... ok
+test an_empty_stream_writes_an_empty_output_in_every_format ... ok
+test an_unwritable_state_directory_is_refused_before_the_run ... ok
+test a_glob_input_is_read_in_the_lexicographic_order_of_its_paths ... ok
+test an_ipc_output_does_not_depend_on_when_a_category_first_comes ... ok
+test csv_lists_read_back_as_lists ... ok
+test a_zoned_datetime_column_runs_as_a_group_and_into_every_format ... ok
+test keep_columns_applies_to_frames_too ... ok
+test frames_to_a_callback_equal_the_file ... ok
+test progress_reports_every_chunk ... ok
+test frames_from_an_iterator_equal_the_plan ... ok
+test readiness_lines_pass_over_a_spec_that_withholds_nothing ... ok
+test a_skip_learned_error_names_the_inputs_row ... ok
+test validate_accepts_a_spec_the_bank_fills ... ok
+test validate_refuses_a_config_that_asks_for_what_cannot_be ... ok
+test two_paths_naming_one_file_are_refused ... ok
+test every_output_format_carries_the_banks_columns ... ok
+test every_input_format_gives_the_banks_numbers ... ok
+test skip_learned_refuses_a_clock_that_may_start_again_unless_declared ... ok
+test the_closed_groups_file_holds_what_closed_in_any_format ... ok
+
+test result: ok. 31 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.32s
+
+     Running tests/seqtest.rs (target/debug/deps/seqtest-062dc8546d0b485f)
+
+running 10 tests
+test column_mode_is_the_core_model_on_the_signs ... ok
+test save_and_load_mid_stream_continue_identically ... ok
+test a_suffix_picks_the_grid_instance ... ok
+test the_fields_and_their_dtypes ... ok
+test a_refused_chunk_updates_neither_phase ... ok
+test the_refusals_name_the_problem ... ok
+test a_comparison_with_no_stream_to_run_still_gets_its_column ... ok
+test scoring_reads_the_state_before_the_chunk ... ok
+test a_comparison_is_the_column_mode_on_the_residual_difference ... ok
+test a_comparison_is_chunk_invariant_over_interleaved_groups ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
+
+     Running tests/spec_defaults.rs (target/debug/deps/spec_defaults-f1f8650fba4f7d08)
+
+running 17 tests
+test ewridge_drops_the_count_floor_and_the_others_keep_theirs ... ok
+test a_restart_threshold_reads_as_given ... ok
+test a_spec_the_bank_refuses_resolves_to_its_refusal ... ok
+test max_dclock_is_finite_and_above_zero ... ok
+test session_gap_is_finite_or_reset ... ok
+test a_window_with_no_half_life_is_told_to_use_inf_for_a_flat_window ... ok
+test pas_c_is_one ... ok
+test a_window_runs_under_a_256_mib_refusing_budget_unless_told ... ok
+test average_eta_is_one_and_the_sgd_clip_a_thousand ... ok
+test the_conformal_p_values_default_window_fits_any_grid ... ok
+test the_settled_gate_is_off_and_the_noise_gate_is_root_two ... ok
+test the_clock_policy_resolves_as_task_120_decided ... ok
+test the_ridge_keeps_its_count_floor_in_the_model_and_gates_at_zero ... ok
+test unset_refuses_a_step_back_and_reads_no_minimum ... ok
+test the_insensitivity_band_is_a_hundredth_of_the_targets_spread ... ok
+test the_stream_settings_resolve_as_documented ... ok
+test the_models_derive_what_their_spec_leaves_unset ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/spec_floats.rs (target/debug/deps/spec_floats-c6dfcfd01f2bc3d7)
+
+running 1 test
+test a_spec_float_crosses_into_rust_unchanged ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/spec_inf.rs (target/debug/deps/spec_inf-849a5d37176cb895)
+
+running 6 tests
+test nan_is_refused_by_name_where_the_core_is_the_only_gate ... ok
+test nan_is_refused_where_inf_means_something ... ok
+test inf_is_refused_by_name_where_it_means_nothing ... ok
+test nan_is_refused_by_name_in_every_setting_added_since_2_0 ... ok
+test inf_is_refused_by_name_in_every_setting_added_since_2_0_that_it_names_nothing ... ok
+test inf_is_taken_where_it_means_something ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/spec_refusals.rs (target/debug/deps/spec_refusals-b50204284bf63173)
+
+running 49 tests
+test a_check_that_stops_early_says_so ... ok
+test a_count_of_zero_is_refused_by_name ... ok
+test a_covariance_refusal_names_the_spec_and_the_parameter ... ok
+test a_duration_beside_lam_is_told_the_way_out_that_works ... ok
+test a_deco_block_problem_names_the_block_and_the_feature ... ok
+test a_formula_target_is_refused_by_a_model_it_does_not_apply_to ... ok
+test a_half_life_grid_names_each_spelling_and_a_model_with_no_decay_says_one_thing ... ok
+test a_feature_named_intercept_beside_the_fits_own_is_refused ... ok
+test a_garch_past_its_state_cap_or_its_forms_is_refused ... ok
+test a_hawkes_window_past_its_state_cap_is_refused ... ok
+test a_constant_variance_test_is_refused_where_the_variance_follows_the_mean ... ok
+test a_dcc_past_its_state_cap_or_its_forms_is_refused ... ok
+test a_hawkes_clock_window_is_refused_where_it_conflicts ... ok
+test a_ddsketch_spec_builds_or_is_refused_by_name ... ok
+test a_horizon_past_half_the_lag_ceiling_is_refused ... ok
+test a_models_refusal_names_the_spec ... ok
+test a_model_word_it_does_not_know_is_refused_naming_it ... ok
+test a_models_settings_report_every_problem_at_once ... ok
+test a_model_given_what_it_cannot_read_is_refused ... ok
+test a_nul_in_a_spec_or_target_name_is_refused ... ok
+test a_lag_or_n_perm_past_the_ceiling_is_refused_by_name ... ok
+test a_model_reading_its_newest_learned_values_refuses_every_delay ... ok
+test a_realized_window_past_its_state_cap_is_refused ... ok
+test a_refit_row_count_past_the_ceiling_is_refused_by_name ... ok
+test a_renamed_key_cites_no_plan_task ... ok
+test a_session_without_its_rule_or_with_a_word_it_does_not_know_is_refused ... ok
+test a_spec_built_in_rust_with_no_gram_threads_is_refused ... ok
+test a_removed_model_key_is_refused_naming_the_current_one ... ok
+test a_refused_value_is_named ... ok
+test a_variant_message_with_no_words_is_not_reworded ... ok
+test a_target_table_with_nothing_to_name_is_refused ... ok
+test an_expectile_window_is_feature_healths_memory_and_garch_is_told_it_does_not_decay ... ok
+test a_parameter_its_mode_does_not_read_is_refused ... ok
+test a_tdigest_spec_builds_or_is_refused_by_name ... ok
+test every_problem_of_a_spec_is_reported_at_once ... ok
+test arch_lm_white_and_spiegelhalter_are_refused_under_a_horizon ... ok
+test isotonic_windows_min_settled_frac_and_bin_refit_rows_follow_one_rule ... ok
+test kmeans_sizes_have_ceilings_and_micro_needs_none ... ok
+test kmeans_refuses_a_dead_rule_with_no_check_and_too_few_warm_rows ... ok
+test lam_is_a_decay_where_a_decay_is_needed ... ok
+test kalman_takes_exactly_one_of_coef_half_life_and_q ... ok
+test minus_zero_is_zero_in_a_grid_and_a_field_name ... ok
+test rcov_lagged_products_have_a_byte_ceiling ... ok
+test sgd_reports_a_bad_loss_and_a_bad_schedule_together ... ok
+test marginal_learning_the_bins_without_bins_is_refused ... ok
+test the_empties_are_refused ... ok
+test a_window_runs_clock_rules_are_said_in_a_windows_words ... ok
+test spelling_out_the_default_robust_se_type_turns_no_cap_on ... ok
+test hmm_k_has_a_ceiling ... ok
+
+test result: ok. 49 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/spec_shards.rs (target/debug/deps/spec_shards-f5f9846d5ea2ce89)
+
+running 4 tests
+test cross_lags_write_back_as_given_and_need_lags ... ok
+test shards_round_trip_through_json_and_msgpack ... ok
+test bin_budget_is_held_to_what_it_can_mean ... ok
+test shards_read_a_count_or_auto_and_refuse_the_rest ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/state_checksum.rs (target/debug/deps/state_checksum-b14f2eb7d45ac0d9)
+
+running 9 tests
+test every_byte_and_every_prefix_of_a_bank_file_is_refused ... ignored, extended: every prefix of a bank file as well (5 s)
+test a_state_of_another_kind_is_named_for_what_it_is ... ok
+test an_enveloped_file_at_a_schema_before_the_envelope_is_damaged ... ok
+test a_saved_file_is_the_saved_bytes ... ok
+test a_file_of_the_sealed_schema_without_its_checksum_is_damaged ... ok
+test the_json_export_carries_no_checksum ... ok
+test a_bank_written_before_the_envelope_with_its_cores_goes_on_to_the_bit ... ok
+test every_byte_of_a_window_runs_state_changed_is_refused ... ok
+test every_byte_of_a_bank_file_changed_is_refused ... ok
+
+test result: ok. 8 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 1.21s
+
+     Running tests/state_fixtures.rs (target/debug/deps/state_fixtures-797074a61c31f403)
+
+running 28 tests
+test a_set_missing_a_case_of_the_one_before_is_named ... ok
+test every_kept_set_is_whole ... ok
+test a_kept_schema_without_its_set_on_disk_is_refused ... ok
+test extra::a_label_buffer_is_frozen_holding_no_zero_weight_row ... ok
+test extra::a_label_buffer_is_frozen_out_of_arrival_order ... ok
+test extra::a_conformal_radius_of_schema_66_is_shown_then_converted ... ok
+test extra::regenerate_when_asked ... ok
+test extra::a_checkpoint_stage_is_compared_as_a_state_not_as_bytes ... ok
+test extra::the_fixture_discovery_is_one_build_script ... ok
+test extra::the_row_only_fixture_freezes_an_empty_clock_only_core ... ok
+test step_back_fixtures::the_step_back_skip_fixtures_freeze_their_forms ... ok
+test the_anchors_fixture_freezes_operators_apart_on_a_row ... ok
+test the_bank_fixtures_cover_the_schemas_a_bank_loads ... ok
+test the_conformal_scores_fixture_freezes_its_forms ... ok
+test the_constrained_fixture_freezes_its_forms ... ok
+test the_cross_fixture_freezes_every_form_of_its_state ... ok
+test the_ewridge_bounded_fixture_freezes_its_forms ... ok
+test the_parent_prior_fixture_freezes_its_forms ... ok
+test the_profile_units_fixture_freezes_the_harmonic_sums ... ok
+test the_robust_se_types_fixture_freezes_its_forms ... ok
+test the_smoothed_bank_holds_each_form_when_saved ... ok
+test the_smoothed_embargo_bank_holds_each_form_when_saved ... ok
+test the_target_weight_fixture_freezes_its_forms ... ok
+test every_current_fixture_is_written_in_the_envelope ... ok
+test extra::every_form_a_schema_moved_is_written_by_a_fixture ... ok
+test every_fixture_loads_goes_on_to_the_bit_and_saves_its_bytes_again ... ok
+test extra::the_committed_fixtures_are_what_this_build_writes ... ok
+test every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes ... ok
+
+test result: ok. 28 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.27s
+
+     Running tests/state_frames.rs (target/debug/deps/state_frames-1cb06ccc78828038)
+
+running 8 tests
+test coef_rides_on_the_last_accepted_row_across_runs ... ignored, extended: a second or more (1.9 s)
+test an_arrow_chunk_keeps_the_form_its_key_array_has ... ok
+test a_session_column_of_another_form_is_refused_by_name ... ok
+test a_null_typed_key_column_records_no_form ... ok
+test the_clock_range_is_the_clock_columns_own_to_the_nanosecond ... ok
+test the_readers_take_keys_and_list_integer_keys_as_numbers ... ok
+test an_integer_clock_is_held_and_shown_in_its_own_dtype ... ok
+test a_group_column_of_another_form_is_refused_by_name ... ok
+
+test result: ok. 7 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/state_portability.rs (target/debug/deps/state_portability-e95c40d789ccb8f6)
+
+running 5 tests
+test loads_a_state_written_on_another_os ... ok
+test writes_the_handoff_state_when_asked ... ok
+test state_bytes_are_deterministic ... ok
+test garch_carries_a_started_fit_across_the_save ... ok
+test state_round_trips_through_bytes ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.77s
+
+     Running tests/summary.rs (target/debug/deps/summary-e38b04a01c19c3b7)
+
+running 12 tests
+test every_model_kind_refuses_or_loads_a_corrupt_file_never_panics ... ignored, extended: a grid of corruptions for every kind (22 s); the thinned sweep below stays
+test a_target_with_no_weighted_value_is_named_without_a_ceiling ... ok
+test a_group_of_skipped_rows_is_fed_and_not_processed ... ok
+test predict_moves_nothing_and_an_unseen_group_or_empty_bank_is_empty ... ok
+test the_support_notice_waits_for_a_settled_stream ... ok
+test truncated_and_bit_flipped_files_are_refused_or_loaded_never_panic ... ignored, extended: a grid: every prefix and a third of the bytes flipped (3.1 s)
+test weight_sum_settled_is_the_ceiling_and_an_unreachable_min_weight_is_named ... ok
+test the_file_carries_it_and_a_re_save_is_the_same_bytes ... ok
+test a_saved_summary_that_is_not_its_spec_s_is_refused_and_none_stays_none ... ok
+test summary_and_describe_are_the_frame_s_numbers ... ok
+test chunking_cannot_move_a_bit ... ok
+test every_model_kind_refuses_or_loads_a_thinned_corruption_never_panics ... ok
+
+test result: ok. 10 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 1.64s
+
+     Running tests/target_weight.rs (target/debug/deps/target_weight-6ca2d25f94a52b08)
+
+running 6 tests
+test a_model_with_no_target_refuses_the_switch_by_name ... ok
+test the_field_is_the_weight_each_targets_gate_read ... ok
+test a_model_with_no_weight_per_target_writes_weight_sum ... ok
+test the_field_survives_a_save_and_load_to_the_bit ... ok
+test the_switch_moves_nothing_else ... ok
+test the_field_is_chunk_invariant ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.26s
+
+     Running tests/unmet_floor.rs (target/debug/deps/unmet_floor-446fbe2139e5bbad)
+
+running 7 tests
+test the_unsolved_noise_gate_gives_where_weight_sum_tops_out ... ok
+test rows_of_weight_zero_run_no_wait ... ok
+test a_target_short_of_the_rows_is_given_the_rows_ceiling ... ok
+test the_unsolved_noise_gate_waits_on_no_row_of_weight_zero ... ok
+test the_unsolved_noise_gate_on_uneven_rows_gives_no_figure ... ok
+test a_target_every_row_carries_keeps_its_ceiling ... ok
+test a_target_the_rows_stopped_carrying_is_not_given_a_ceiling ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/untested_paths.rs (target/debug/deps/untested_paths-bab397dd095c2cd0)
+
+running 31 tests
+test a_bank_of_two_specs_of_one_name_is_refused ... ok
+test a_chunk_column_is_empty_when_it_has_no_rows ... ok
+test a_null_in_an_integer_or_temporal_clock_is_refused_by_row ... ok
+test a_gram_threads_count_is_shown_among_the_defaults ... ok
+test a_closed_marginal_row_nulls_the_blocks_its_spec_did_not_ask_for ... ok
+test a_closed_marginal_row_carries_the_pairs_marginal_reports ... ok
+test a_specs_non_finite_numbers_are_written_as_words ... ok
+test a_state_saved_to_a_path_that_names_no_file_is_refused ... ok
+test a_state_of_other_specs_is_refused_naming_the_first_key_that_differs ... ok
+test a_row_one_spec_ties_on_and_another_has_not_learned_is_kept ... ok
+test a_temporal_clock_column_is_refused_where_it_cannot_be_read ... ok
+test a_window_of_one_row_gives_its_diagnostics_the_continuous_memory ... ok
+test a_stream_restored_under_another_spec_starts_its_diagnostics_over_or_is_refused ... ok
+test a_thread_pool_shows_what_it_is ... ok
+test an_audit_pools_nothing_into_nothing_and_steps_a_date_clock_in_milliseconds ... ok
+test deco_pair_fields_name_their_blocks_columns_and_its_coef_carries_lam ... ok
+test each_format_names_itself_as_its_config_key ... ok
+test a_formula_target_over_an_unsigned_column_reads_its_numbers ... ok
+test a_session_reset_restarts_a_windowed_spread_with_its_model ... ok
+test holt_under_lam_is_holt_under_the_half_life_it_stands_for ... ok
+test kmeans_reports_the_seeding_runs_its_cap_stopped ... ok
+test the_averaged_forecast_at_one_exact_slot_is_that_slots ... ok
+test the_averaged_forecast_at_a_best_error_of_zero_is_the_exact_slots ... ok
+test a_formula_target_resolved_to_no_number_stays_a_null_in_the_summary ... ok
+test two_outputs_of_one_name_are_refused_naming_their_columns ... ok
+test every_clock_dtype_is_emitted_as_itself_and_named_as_polars_names_it ... ok
+test closed_groups_name_a_spec_out_of_range_and_null_another_kinds_lags ... ok
+test what_a_bank_has_learned_is_read_off_each_clock_type ... ok
+test the_averaged_forecast_weighs_each_of_a_targets_own_slots ... ok
+test the_specification_test_under_lam_is_the_test_under_its_half_life ... ok
+test the_noise_gates_notice_under_lam_names_the_lam_that_opens_it ... ok
+
+test result: ok. 31 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.19s
+
+     Running tests/window_decay_form.rs (target/debug/deps/window_decay_form-7120043507297d2a)
+
+running 2 tests
+test a_stream_either_side_of_the_edge_is_the_old_form_to_rounding_and_chunk_invariant ... ok
+test a_backward_decay_at_the_edge_resolves_to_the_same_bits_on_many_threads ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.48s
+
+     Running tests/window_digest.rs (target/debug/deps/window_digest-ab74a74690806feb)
+
+running 1 test
+test the_window_operators_keep_every_output_bit_and_every_null ... ignored, extended: half a minute in a test build
+
+test result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/window_edge.rs (target/debug/deps/window_edge-0289ad3565d59148)
+
+running 9 tests
+test chunking_moves_no_edge_across_every_clock_event ... ignored, extended: a second or more (2.5 s); bank.rs::chunk_invariance keeps hard rule 3
+test a_number_clocks_edge_is_one_subtraction_of_the_raw_values ... ok
+test the_default_edge_is_right ... ok
+test a_decayed_windowed_mean_is_the_mean_of_the_rows_inside ... ok
+test the_residual_windows_boundary_is_the_models ... ok
+test an_embargoed_row_is_learned_at_its_own_stamp ... ok
+test across_every_clock_event_the_window_holds_what_the_decayed_clock_says ... ok
+test a_row_exactly_one_window_old_is_decided_by_the_edge_for_every_model_and_unit ... ok
+test window_every_spaces_the_snapshots_exactly_and_a_save_between_them_resumes ... ok
+
+test result: ok. 8 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.85s
+
+     Running tests/window_far_edge.rs (target/debug/deps/window_far_edge-4823ee1585a047e7)
+
+running 2 tests
+test the_reviews_input_is_null_at_both_starts ... ok
+test the_row_one_window_back_weighs_nothing_whenever_the_stretch_began ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/window_group_zero.rs (target/debug/deps/window_group_zero-5b1aaa38b84c343d)
+
+running 7 tests
+test a_later_block_of_another_key_is_that_keys_not_the_first_rows ... ok
+test a_later_block_of_another_key_is_that_keys_on_an_integer_and_a_row_count_clock ... ok
+test a_gap_past_the_cap_in_one_group_is_taken_by_the_plain_loop_to_the_bit ... ok
+test a_group_with_thousands_of_rows_in_one_pass_is_taken_in_segments_to_the_bit ... ok
+test a_pass_over_groups_on_an_integer_and_a_row_count_clock_is_taken_in_segments_to_the_bit ... ok
+test a_row_that_restarts_its_group_is_taken_by_the_plain_loop_to_the_bit ... ok
+test a_pass_over_several_groups_past_its_buffer_of_two_to_the_sixteen_rows_is_to_the_bit ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.82s
+
+     Running tests/window_invert.rs (target/debug/deps/window_invert-ae0aaff010f789b1)
+
+running 5 tests
+test the_node_is_read_and_written_back_by_the_grammar ... ok
+test what_a_run_refuses_of_an_invert ... ok
+test a_run_gives_the_nodes_own_roots_beside_its_windows ... ok
+test a_saved_run_with_an_invert_loads_and_goes_on_to_the_bit ... ok
+test a_run_with_an_invert_gives_the_same_bits_however_it_is_chunked ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.24s
+
+     Running tests/window_keys.rs (target/debug/deps/window_keys-bb07b627249e1c08)
+
+running 7 tests
+test every_dtype_of_key_gives_the_windows_one_answer_across_the_grid ... ignored, extended: the whole grid of keys in a test build
+test every_dtype_of_key_gives_the_windows_one_answer_at_two_thousand_keys ... ignored, extended: many keys in a test build
+test every_dtype_of_key_gives_the_windows_one_answer_where_every_row_restarts_its_group ... ignored, extended: ten thousand keys in a test build
+test a_nul_in_an_output_name_is_refused ... ok
+test every_dtype_of_key_gives_the_windows_one_answer_where_rows_restart_their_group ... ok
+test every_dtype_of_key_gives_the_windows_one_answer ... ok
+test every_dtype_of_session_column_gives_the_windows_one_answer ... ok
+
+test result: ok. 4 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; finished in 4.54s
+
+     Running tests/window_plain.rs (target/debug/deps/window_plain-74d850e900d1f6ea)
+
+running 4 tests
+test the_plain_loop_gives_push_every_bit_and_every_state_byte_in_every_case ... ignored, extended: several minutes in a test build
+test the_plain_loop_gives_push_every_bit_and_every_state_byte_in_every_case_a_few_rows_at_a_time ... ignored, extended: several minutes in a test build
+test the_plain_loop_gives_push_every_bit_and_every_state_byte ... ok
+test the_plain_loop_gives_push_every_bit_and_every_state_byte_a_few_rows_at_a_time ... ok
+
+test result: ok. 2 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 45.80s
+
+     Running tests/window_prepass.rs (target/debug/deps/window_prepass-4597c60d53f38def)
+
+running 3 tests
+test the_prepass_refuses_what_the_ring_would_and_leaves_the_bank_as_it_was ... ignored, extended: a second or more (1.4 s)
+test under_drift_resets_the_ring_still_stops_the_run ... ok
+test the_prepass_decides_the_windows_edge_on_the_stamps ... ok
+
+test result: ok. 2 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/window_rows.rs (target/debug/deps/window_rows-1be347b97e4eee15)
+
+running 10 tests
+test a_clock_step_counts_by_sign_and_restarts_its_chain_at_a_missing_time ... ok
+test a_run_of_integers_is_compared_whole ... ok
+test a_temporal_runs_tol_is_in_seconds ... ok
+test a_running_clock_step_emits_each_row_on_that_row_at_both_sides_of_a_gap ... ok
+test a_state_of_increments_writes_no_row_state ... ok
+test the_plan_refuses_what_it_cannot_read ... ok
+test a_row_operator_feeds_a_window_operator_as_two_calls_do ... ok
+test each_row_operator_is_its_definition ... ok
+test a_save_at_every_row_is_one_run ... ok
+test chunking_changes_no_bit ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.36s
+
+     Running tests/window_stl.rs (target/debug/deps/window_stl-2082769a185fc2f7)
+
+running 3 tests
+test refusals_name_the_operator ... ok
+test the_defaults_are_the_embargo_and_closed_left ... ok
+test each_row_is_its_groups_window_decomposed_at_the_lag ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.38s
+
+     Running tests/withheld.rs (target/debug/deps/withheld-9c2f25de433c9f1c)
+
+running 8 tests
+test min_settled_frac_withholds_the_marginal_table_until_it_settles ... ok
+test hmm_rows_before_seeding_name_warm_rows ... ok
+test min_weight_withholds_a_closed_rcov_block_with_fewer_returns ... ok
+test kmeans_rows_before_seeding_name_warm_rows ... ok
+test bocpd_rows_held_for_its_prior_name_warm_rows ... ok
+test ew_cov_rows_its_floor_holds_back_name_min_weight ... ok
+test sgd_rows_at_a_rate_past_its_bound_are_predicted ... ok
+test ewridge_rows_of_a_fit_past_its_condition_name_ill_conditioned ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/wrong_type.rs (target/debug/deps/wrong_type-cd4935ba77b6c939)
+
+running 9 tests
+test a_key_with_no_text_or_order_is_a_wrong_type ... ok
+test a_label_clock_of_another_type_than_the_clock_is_a_wrong_type ... ok
+test a_temporal_column_read_as_a_number_is_a_wrong_type ... ok
+test a_clock_of_a_type_no_clock_takes_is_a_wrong_type ... ok
+test a_text_column_read_as_a_number_is_a_wrong_type ... ok
+test a_refusal_of_a_value_or_a_combination_is_not_a_wrong_type ... ok
+test a_window_run_marks_its_wrong_types ... ok
+test refresh_time_marks_its_wrong_types ... ok
+test a_failed_cast_names_the_spec_and_the_role_that_read_the_column ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/young_cusum.rs (target/debug/deps/young_cusum-014850143d1ef7b6)
+
+running 2 tests
+test a_gradient_fits_cusum_keeps_the_plain_sum ... ok
+test a_young_windowed_cusum_is_near_its_size ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.59s
+
+     Running tests/zero_weight.rs (target/debug/deps/zero_weight-e276fa7c89687376)
+
+running 13 tests
+test a_label_refused_before_a_step_back_is_the_one_named ... ok
+test a_step_too_large_for_a_float_is_read_past_zero_weight_rows ... ok
+test a_chunk_is_refused_at_its_first_refused_row ... ok
+test a_step_back_past_zero_weight_rows_is_measured_from_the_last_row_that_counts ... ok
+test a_zero_weight_row_of_another_session_closes_no_span ... ok
+test every_kind_but_the_two_that_take_no_weight_is_here ... ok
+test every_kinds_zero_weight_row_is_scored_as_predict_scores_it ... ignored, extended: every kind and clock through predict at every zero row
+test a_stream_ending_on_zero_weight_rows_saves_what_it_would_without_them ... ok
+test every_drift_kind_flags_here ... ok
+test the_garch_specs_start_on_every_clock ... ok
+test a_zero_weight_row_is_scored_as_predict_scores_it ... ok
+test a_number_clock_and_a_temporal_one_agree_on_every_kind ... ok
+test a_zero_weight_row_counts_in_no_clock_on_every_kind ... ok
+
+test result: ok. 12 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 15.16s
+
+   Doc-tests rheon_polars
+
+running 1 test
+test crates/rheon-polars/src/lib.rs - (line 4) ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+all doctests ran in 2.99s; merged doctests compilation took 1.68s
+error: 3 targets failed:
+    `-p rheon-polars --lib`
+    `-p rheon-polars --test hawkes_clock_window`
+    `-p rheon-polars --test krls_bank`
+EXIT 101

@@ -1,0 +1,1130 @@
+=== expectile
+   16  @_checked
+   17  def expectile(
+   18      name: str,
+   19      *,
+   20      targets: TargetList,
+   21      features: list[str],
+   22      expectile: float,
+   23      ridge: float | None = None,
+   24      refit_rows: int | None = None,
+   25      refit_span: float | Duration | None = None,
+   26      window_rows: int | None = None,
+   27      window_size: float | Duration | None = None,
+   28      closed: Literal["right", "both"] = "right",
+   29      refit_budget: float | None = None,
+   30      **common: Unpack[CommonKwargs],
+   31  ) -> dict[str, Any]:
+   32  <docstring, 257 lines>
+  289      model: dict[str, Any] = {
+  290          "type": "expectile",
+  291          "expectile": expectile,
+  292          "ridge": ridge,
+  293          "refit_rows": refit_rows,
+  294          "refit_span": refit_span,
+  295          "window_rows": window_rows,
+  296          "window_size": window_size,
+  297          "closed": None if closed == "right" else closed,
+  298          "refit_budget": refit_budget,
+  299      }
+  300      # Each absent when not given, as the Rust spec leaves it out, so a bank
+  301      # reports the dict this made (`ModelBank.specs`).
+  302      model = {k: v for k, v in model.items() if v is not None}
+  303      return _common(name, model, targets=targets, features=features, **common)
+=== garch
+   15  @_checked
+   16  def garch(
+   17      name: str,
+   18      *,
+   19      targets: TargetList,
+   20      features: list[str] | None = None,
+   21      vol: Literal["garch", "gjr", "egarch", "figarch"] = "garch",
+   22      dist: Literal["normal", "t", "skewt"] = "normal",
+   23      truncation: int | None = None,
+   24      variance_targeting: bool = False,
+   25      warm_rows: int | None = None,
+   26      warm_span: float | Duration | None = None,
+   27      forecast_rows: list[int] | dict[str, int] | None = None,
+   28      max_forecast_work: int | None = None,
+   29      **common: Unpack[CommonKwargs],
+   30  ) -> dict[str, Any]:
+   31  <docstring, 364 lines>
+  395      model: dict[str, Any] = {"type": "garch"}
+  396      # Each absent when not given, as the Rust spec leaves it out, so a bank
+  397      # reports the dict this made (`ModelBank.specs`).
+  398      if vol != "garch":
+  399          model["vol"] = vol
+  400      if dist != "normal":
+  401          model["dist"] = dist
+  402      if truncation is not None:
+  403          model["truncation"] = truncation
+  404      if variance_targeting:
+  405          model["variance_targeting"] = True
+  406      if warm_rows is not None:
+  407          model["warm_rows"] = warm_rows
+  408      if warm_span is not None:
+  409          model["warm_span"] = warm_span
+  410      if forecast_rows is not None:
+  411          model["forecast_rows"] = (
+  412              [[k, h] for k, h in forecast_rows.items()]
+  413              if isinstance(forecast_rows, dict)
+  414              else list(forecast_rows)
+  415          )
+  416      if max_forecast_work is not None:
+  417          model["max_forecast_work"] = max_forecast_work
+  418      return _common(name, model, targets=targets, features=list(features or []), **common)
+=== glm
+   16  @_checked
+   17  def glm(
+   18      name: str,
+   19      *,
+   20      targets: TargetList,
+   21      features: list[str],
+   22      family: Literal["poisson", "gamma", "binomial", "tweedie"] = "poisson",
+   23      link: Literal["log", "logit", "inverse", "power"] | None = None,
+   24      var_power: float | None = None,
+   25      ridge: float | None = None,
+   26      refit_rows: int | None = None,
+   27      refit_span: float | Duration | None = None,
+   28      max_step: float | None = None,
+   29      refit_budget: float | None = None,
+   30      **common: Unpack[CommonKwargs],
+   31  ) -> dict[str, Any]:
+   32  <docstring, 364 lines>
+  396      model: dict[str, Any] = {
+  397          "type": "glm",
+  398          "family": family,
+  399          "link": link,
+  400          "var_power": var_power,
+  401          "ridge": ridge,
+  402          "refit_rows": refit_rows,
+  403          "max_step": max_step,
+  404          "refit_budget": refit_budget,
+  405      }
+  406      # Written only when given, as the Rust spec leaves them out when absent.
+  407      if refit_span is not None:
+  408          model["refit_span"] = refit_span
+  409      return _common(name, model, targets=targets, features=features, **common)
+=== gradient
+   17  @_checked
+   18  def sgd(
+   19      name: str,
+   20      *,
+   21      targets: TargetList,
+   22      features: list[str],
+   23      loss: Literal[
+   24          "squared", "huber", "quantile", "epsilon_insensitive", "poisson", "logistic"
+   25      ] = "squared",
+   26      huber_delta: float | None = None,
+   27      huber_scale: Literal["mad", "rms"] | None = None,
+   28      huber_scale_half_life: float | Duration | None = None,
+   29      huber_refit_rows: int | None = None,
+   30      huber_refit_span: float | Duration | None = None,
+   31      refit_budget: float | None = None,
+   32      quantile: float | None = None,
+   33      eps: float | None = None,
+   34      learning_rate: float | None = None,
+   35      schedule: Literal["constant", "inv_scaling", "adagrad", "optimal"] = "constant",
+   36      power: float | None = None,
+   37      l1: float | None = None,
+   38      l2: float | None = None,
+   39      clip_gradient: float | None = None,
+   40      standardize: bool = True,
+   41      coef_min: float | list[float] | None = None,
+   42      coef_max: float | list[float] | None = None,
+   43      coef_sum: float | None = None,
+   44      strict_binary: bool = False,
+   45      average: bool = False,
+   46      invariant: bool = False,
+   47      **common: Unpack[CommonKwargs],
+   48  ) -> dict[str, Any]:
+   49  <docstring, 764 lines>
+  813      model: dict[str, Any] = {
+  814          "type": "sgd",
+  815          "loss": loss,
+  816          "huber_delta": huber_delta,
+  817          "huber_scale": huber_scale,
+  818          "huber_scale_half_life": huber_scale_half_life,
+  819          "huber_refit_rows": huber_refit_rows,
+  820          "huber_refit_span": huber_refit_span,
+  821          "refit_budget": refit_budget,
+  822          "quantile": quantile,
+  823          "eps": eps,
+  824          "learning_rate": learning_rate,
+  825          "schedule": schedule,
+  826          "power": power,
+  827          "l1": l1,
+  828          "l2": l2,
+  829          "clip_gradient": clip_gradient,
+  830          "standardize": standardize,
+  831          "coef_min": coef_min,
+  832          "coef_max": coef_max,
+  833          "coef_sum": coef_sum,
+  834          "strict_binary": strict_binary,
+  835          "average": True if average else None,
+  836          "invariant": True if invariant else None,
+  837      }
+  838      skipped = _SKIPPED_WHEN_ABSENT["sgd"]
+  839      model = {k: v for k, v in model.items() if v is not None or k not in skipped}
+  840      spec = _common(name, model, targets=targets, features=features, **common)
+  841      # A parameter of a loss or a schedule the spec does not use is refused, as
+  842      # a switch that is off is; each was taken and ignored (review 2026-10-05,
+  843      # YA8). After the Rust side's checks, so an unknown loss is named first.
+  844      problems: list[Exception] = []
+  845      for key, value, what, owner, chosen in (
+  846          ("huber_delta", huber_delta, "loss", "huber", loss),
+  847          ("huber_scale", huber_scale, "loss", "huber", loss),
+  848          ("huber_scale_half_life", huber_scale_half_life, "loss", "huber", loss),
+  849          ("huber_refit_rows", huber_refit_rows, "loss", "huber", loss),
+  850          ("huber_refit_span", huber_refit_span, "loss", "huber", loss),
+  851          (
+  852              "max_state_bytes",
+  853              None if common.get("emit_conformal_p") else common.get("max_state_bytes"),
+  854              "loss",
+  855              "huber",
+  856              loss,
+  857          ),
+  858          ("refit_budget", refit_budget, "loss", "huber", loss),
+  859          ("quantile", quantile, "loss", "quantile", loss),
+  860          ("eps", eps, "loss", "epsilon_insensitive", loss),
+  861          ("power", power, "schedule", "inv_scaling", schedule),
+  862      ):
+  863          if value is not None and chosen != owner:
+  864              problems.append(
+  865                  ValueError(
+  866                      f"spec {quoted(name)}: {key} applies only under {what}="
+  867                      f'"{owner}", but {what} is {quoted(chosen)}, which does not use it. '
+  868                      f'Leave {key} out, or set {what}="{owner}".'
+  869                  )
+  870              )
+  871      if problems:
+  872          raise refusal(f"spec {quoted(name)}", problems)
+  873      return spec
+=== isotonic
+   15  @_checked
+   16  def isotonic(
+   17      name: str,
+   18      *,
+   19      targets: TargetList,
+   20      features: list[str],
+   21      increasing: bool = True,
+   22      y_min: float | None = None,
+   23      y_max: float | None = None,
+   24      out_of_bounds: Literal["nan", "clip"] = "nan",
+   25      window_rows: int | None = None,
+   26      window_size: float | Duration | None = None,
+   27      closed: Literal["right", "both"] = "right",
+   28      **common: Unpack[CommonKwargs],
+   29  ) -> dict[str, Any]:
+   30  <docstring, 170 lines>
+  200      model: dict[str, Any] = {
+  201          "type": "isotonic",
+  202          "increasing": None if increasing else False,
+  203          "y_min": y_min,
+  204          "y_max": y_max,
+  205          "out_of_bounds": None if out_of_bounds == "nan" else out_of_bounds,
+  206          "window_rows": window_rows,
+  207          "window_size": window_size,
+  208          "closed": None if closed == "right" else closed,
+  209      }
+  210      # Each absent when not given, as the Rust spec leaves it out, so a bank
+  211      # reports the dict this made (`ModelBank.specs`).
+  212      model = {k: v for k, v in model.items() if v is not None}
+  213      return _common(name, model, targets=targets, features=list(features), **common)
+=== kalman
+    2  split from ``_spec.py`` to keep it under the repository's file-size cap.
+   16  @_checked
+   17  def kalman(
+   18      name: str,
+   19      *,
+   20      targets: TargetList,
+   21      features: list[str],
+   22      coef_half_life: float | Duration | list[float | Duration] | None = None,
+   23      q: list[float] | None = None,
+   24      obs_var: float | None = None,
+   25      p0: float | None = None,
+   26      share_p: bool = False,
+   27      revert_half_life: float | Duration | list[float | Duration] | None = None,
+   28      standardize: bool = True,
+   29      covariance_form: Literal["covariance", "square_root"] = "covariance",
+   30      forecast_spans: list[float | Duration] | dict[str, float | Duration] | None = None,
+   31      smooth_lag: int | None = None,
+   32      emit_smoothed_se: bool = False,
+   33      family: Literal["gaussian", "poisson", "binomial", "gamma", "tweedie"] = "gaussian",
+   34      link: Literal["identity", "log", "logit", "inverse", "power"] | None = None,
+   35      var_power: float | None = None,
+   36      dispersion: float | None = None,
+   37      filter: Literal["linear", "ekf", "ukf"] = "linear",
+   38      ukf_rule: Literal["scalar_index", "merwe"] | None = None,
+   39      ukf_alpha: float | None = None,
+   40      ukf_beta: float | None = None,
+   41      ukf_kappa: float | None = None,
+   42      ukf_noise: Literal["expected", "plugin"] | None = None,
+   43      coef_prior: list[list[float]] | None = None,
+   44      emit_loglik: bool = False,
+   45      emit_mahal: bool = False,
+   46      **common: Unpack[CommonKwargs],
+   47  ) -> dict[str, Any]:
+   48  <docstring, 713 lines>
+  761      model: dict[str, Any] = {
+  762          "type": "kalman",
+  763          "coef_half_life": coef_half_life,
+  764          "q": q,
+  765          "obs_var": obs_var,
+  766          "p0": p0,
+  767          "share_p": share_p,
+  768          "revert_half_life": revert_half_life,
+  769          "standardize": standardize,
+  770          "covariance_form": covariance_form,
+  771      }
+  772      words = ("covariance", "square_root")
+  773      if covariance_form not in words:
+  774          raise ValueError(
+  775              words_refusal(f"spec {quoted(name)}", "covariance_form", covariance_form, words)
+  776          )
+  777      # Written only where it is not the default, as the Rust spec skips it there.
+  778      if covariance_form == "covariance":
+  779          del model["covariance_form"]
+  780      # The smoother's settings likewise, so a spec without them is as it was.
+  781      if smooth_lag is not None:
+  782          model["smooth_lag"] = smooth_lag
+  783      if emit_smoothed_se:
+  784          model["emit_smoothed_se"] = True
+  785      if forecast_spans is not None:
+  786          # A dict is `[name, span]` pairs, as the Rust spec reads them.
+  787          who = f"spec {quoted(name)}"
+  788          model["forecast_spans"] = (
+  789              [[k, duration_text(v, who, "forecast_spans")] for k, v in forecast_spans.items()]
+  790              if isinstance(forecast_spans, dict)
+  791              else list(forecast_spans)
+  792          )
+  793      # Nonlinear observation and filter settings: written only when given /
+  794      # non-default so linear Gaussian specs keep their exact wire shape.
+  795      if family != "gaussian":
+  796          model["family"] = family
+  797      if link is not None:
+  798          model["link"] = link
+  799      if var_power is not None:
+  800          model["var_power"] = var_power
+  801      if dispersion is not None:
+  802          model["dispersion"] = dispersion
+  803      if filter != "linear":
+  804          model["filter"] = filter
+  805      if ukf_rule is not None:
+  806          model["ukf_rule"] = ukf_rule
+  807      if ukf_alpha is not None:
+  808          model["ukf_alpha"] = ukf_alpha
+  809      if ukf_beta is not None:
+  810          model["ukf_beta"] = ukf_beta
+  811      if ukf_kappa is not None:
+  812          model["ukf_kappa"] = ukf_kappa
+  813      if ukf_noise is not None:
+  814          model["ukf_noise"] = ukf_noise
+  815      if coef_prior is not None:
+  816          model["coef_prior"] = coef_prior
+  817      if emit_loglik:
+  818          model["emit_loglik"] = True
+  819      if emit_mahal:
+  820          model["emit_mahal"] = True
+  821      return _common(name, model, targets=targets, features=features, **common)
+=== krls
+   15  @_checked
+   16  def krls(
+   17      name: str,
+   18      *,
+   19      targets: TargetList,
+   20      features: list[str],
+   21      kernel: Literal["rbf", "laplacian", "poly", "linear"] = "rbf",
+   22      gamma: float | None = None,
+   23      degree: int | None = None,
+   24      coef0: float | None = None,
+   25      ridge: float = 1.0,
+   26      max_atoms: int | None = None,
+   27      ald_threshold: float | None = None,
+   28      window_rows: int | None = None,
+   29      window_size: float | Duration | None = None,
+   30      closed: Literal["right", "both"] = "right",
+   31      emit_n_atoms: bool = False,
+   32      **common: Unpack[CommonKwargs],
+   33  ) -> dict[str, Any]:
+   34  <docstring, 217 lines>
+  251      model: dict[str, Any] = {
+  252          "type": "krls",
+  253          "kernel": None if kernel == "rbf" else kernel,
+  254          "gamma": gamma,
+  255          "degree": degree,
+  256          "coef0": coef0,
+  257          "ridge": None if ridge == 1.0 else ridge,
+  258          "max_atoms": max_atoms,
+  259          "ald_threshold": ald_threshold,
+  260          "window_rows": window_rows,
+  261          "window_size": window_size,
+  262          "closed": None if closed == "right" else closed,
+  263          "emit_n_atoms": True if emit_n_atoms else None,
+  264      }
+  265      # Each absent when at its default, as the Rust spec skips it, so a bank
+  266      # reports back the dict this made (`ModelBank.specs`).
+  267      model = {k: v for k, v in model.items() if v is not None}
+  268      return _common(name, model, targets=targets, features=list(features), **common)
+=== moments
+    2  in a file of its own, keeping that one under ``tests/test_repo_hygiene.py``'s
+   14  # The keys the builder writes only when given, as the Rust spec skips them
+   15  # when absent; entered here, since `_spec.py` stands at the source cap.
+   16  _SKIPPED_WHEN_ABSENT["ewm_moments"] = frozenset(
+   17      {"kind", "bias", "emit_se", "lag_tolerance", "window_rows", "window_size", "max_state_bytes"}
+   18  )
+   21  def _leg_column(features: list[str], key: str) -> str:
+   23      so a column whose name holds ``@`` is read whole; otherwise the text
+   24      before the last ``@``, as the Rust side reads it."""
+   25      if key in features:
+   26          return key
+   27      return key.rsplit("@", 1)[0]
+   30  def _term_columns(terms: dict[str, dict[str, int]]) -> list[str]:
+   32      taken off: the features a spec that names none reads."""
+   33      out: list[str] = []
+   34      for legs in terms.values():
+   35          for key in legs:
+   36              col = _leg_column([], key)
+   37              if col not in out:
+   38                  out.append(col)
+   39      return out
+   42  @_checked
+   43  def ewm_moments(
+   44      name: str,
+   45      *,
+   46      terms: dict[str, dict[str, int]],
+   47      features: list[str] | None = None,
+   48      kind: Literal["central", "raw", "standardized", "cumulant"] | dict[str, str] | None = None,
+   49      bias: bool | None = None,
+   50      emit_se: bool = False,
+   51      lag_tolerance: float | Duration | None = None,
+   52      window_rows: int | None = None,
+   53      window_size: float | Duration | None = None,
+   54      **common: Unpack[CommonKwargs],
+   55  ) -> dict[str, Any]:
+   56  <docstring, 222 lines>
+  278      model: dict[str, Any] = {
+  279          "type": "ewm_moments",
+  280          "terms": {t: dict(legs) for t, legs in terms.items()},
+  281      }
+  282      # Each absent when not given, as the Rust spec leaves it out, so a bank
+  283      # reports the dict this made (`ModelBank.specs`).
+  284      if kind is not None:
+  285          model["kind"] = dict(kind) if isinstance(kind, dict) else kind
+  286      if bias is not None:
+  287          model["bias"] = bias
+  288      if emit_se:
+  289          model["emit_se"] = True
+  290      if lag_tolerance is not None:
+  291          model["lag_tolerance"] = lag_tolerance
+  292      if window_rows is not None:
+  293          model["window_rows"] = window_rows
+  294      if window_size is not None:
+  295          model["window_size"] = window_size
+  296      if features is None:
+  297          features = _term_columns(terms)
+  298          if not features and "targets" not in common:
+  299              # Terms that name no column: the Rust side's refusal names the
+  300              # terms, where an empty `features` would be blamed otherwise.
+  301              return _common(name, model, targets=[], features=[], **common)
+  302      targets = _mirror_target(name, "ewm_moments", features, common, "its moments are over")
+  303      return _common(name, model, targets=targets, features=features, **common)
+=== pca
+   14  @_checked
+   15  def pca(
+   16      name: str,
+   17      *,
+   18      features: list[str],
+   19      n_components: int | None = None,
+   20      method: Literal["svd", "ccipca", "oja"] = "svd",
+   21      learning_rate: float | None = None,
+   22      **common: Unpack[CommonKwargs],
+   23  ) -> dict[str, Any]:
+   24  <docstring, 240 lines>
+  264      model: dict[str, Any] = {"type": "pca", "method": method}
+  265      # Written only when given, as the Rust spec leaves each out when absent.
+  266      if n_components is not None:
+  267          model["n_components"] = n_components
+  268      if learning_rate is not None:
+  269          model["learning_rate"] = learning_rate
+  270      targets = _mirror_target(name, "pca", features, common, "its components are over")
+  271      return _common(name, model, targets=targets, features=features, **common)
+=== point
+   18  #: A group's state may hold this many bytes unless ``max_state_bytes`` says
+   19  #: otherwise: 256 KB.
+   20  MAX_STATE_BYTES = 256 * 1024
+   23  def _state_bytes(d: int, u: int, window_events: int | None) -> int:
+   25      its running sums, and a full window's rows with its sum, two clocks and
+   26      weight."""
+   27      k = d * u
+   28      sums = k + d * (1 + k) + d * (d + 1) // 2 + 2
+   29      window = 0 if window_events is None else window_events * (2 + d + k) + k + 3
+   30      return 8 * (sums + window)
+   33  @_checked
+   34  def hawkes(
+   35      name: str,
+   36      *,
+   37      targets: TargetList,
+   38      kernel_decays: list[float] | None = None,
+   39      kernel_half_lives: list[float | Duration] | None = None,
+   40      window_events: int | None = None,
+   41      window_size: float | Duration | None = None,
+   42      closed: Literal["right", "both"] = "right",
+   43      **common: Unpack[CommonKwargs],
+   44  ) -> dict[str, Any]:
+   45  <docstring, 235 lines>
+  280      # `kernel_decays` is always written, null beside `kernel_half_lives`, as
+  281      # the Rust spec writes it.
+  282      model: dict[str, Any] = {"type": "hawkes", "kernel_decays": kernel_decays}
+  283      if kernel_half_lives is not None:
+  284          model["kernel_half_lives"] = kernel_half_lives
+  285      # Each absent when not given, as the Rust spec leaves it out, so a bank
+  286      # reports the dict this made (`ModelBank.specs`).
+  287      if window_events is not None:
+  288          model["window_events"] = window_events
+  289      if window_size is not None:
+  290          model["window_size"] = window_size
+  291      if closed != "right":
+  292          model["closed"] = closed
+  293      # The spec's own checks first, so a spec refused for another reason is
+  294      # not warned of first (review 2026-11-23, PY-4).
+  295      spec = _common(name, model, targets=targets, features=[], **common)
+  296      _msb = common.get("max_state_bytes")
+  297      cap = MAX_STATE_BYTES if _msb is None else _msb
+  298      kernels = kernel_decays if kernel_decays is not None else kernel_half_lives
+  299      if isinstance(kernels, list) and isinstance(window_events, int) and cap > 0:
+  300          need = _state_bytes(len(targets), len(kernels), window_events)
+  301          if cap // 2 < need <= cap:
+  302              warnings.warn(
+  303                  RheonWarning(
+  304                      f"spec {quoted(name)}: hawkes will hold {need} bytes in each group, past "
+  305                      f"half of max_state_bytes ({cap}): its window keeps {window_events} rows. "
+  306                      "Lower window_events, or raise max_state_bytes to keep this warning quiet."
+  307                  ),
+  308                  stacklevel=_user_stacklevel(),
+  309              )
+  310      return spec
+=== power_variation
+   16  #: The keys a term may hold, beside its name.
+   17  _TERM_KEYS = frozenset(
+   18      {"powers", "normalize", "kernel", "bandwidth", "flat_top", "center", "scale"}
+   19  )
+   22  def _term(name: str, options: Mapping[str, Any]) -> dict[str, Any]:
+   24      false flags left out as the Rust spec leaves them out."""
+   25      if not isinstance(options, Mapping):
+   26          raise TypeError(
+   27              f"power_variation: term {name!r} must be a dict of its options, such as "
+   28              f'{{"powers": [1, 1]}}, but it is {type(options).__name__}. Give each term a '
+   29              "dict of its options."
+   30          )
+   31      unknown = sorted(set(options) - _TERM_KEYS)
+   32      if unknown:
+   33          raise ValueError(
+   34              f"power_variation: term {name!r} has {', '.join(map(repr, unknown))}, which no "
+   35              f"term takes. A term takes {', '.join(sorted(_TERM_KEYS))}. Leave the others out."
+   36          )
+   37      term: dict[str, Any] = {"name": name}
+   38      for key in ("powers", "normalize", "kernel", "bandwidth", "flat_top", "center", "scale"):
+   39          value = options.get(key)
+   40          if value is None or value is False:
+   41              continue
+   42          term[key] = [float(p) for p in value] if key == "powers" else value
+   43      return term
+   46  @_checked
+   47  def power_variation(
+   48      name: str,
+   49      *,
+   50      targets: TargetList,
+   51      terms: Mapping[str, Mapping[str, Any]],
+   52      window_rows: int | None = None,
+   53      window_size: float | Duration | None = None,
+   54      closed: Literal["right", "both"] = "right",
+   55      **common: Unpack[CommonKwargs],
+   56  ) -> dict[str, Any]:
+   57  <docstring, 185 lines>
+  242      if not isinstance(terms, Mapping):
+  243          raise TypeError(
+  244              "power_variation: terms must be a dict of each term's name and its options, "
+  245              f'such as {{"rv": {{"powers": [2]}}}}, but it is {type(terms).__name__}. Pass '
+  246              "terms as a dict."
+  247          )
+  248      model: dict[str, Any] = {
+  249          "type": "power_variation",
+  250          "terms": [_term(str(k), v) for k, v in terms.items()],
+  251      }
+  252      # Each absent when not given, as the Rust spec leaves it out, so a bank
+  253      # reports the dict this made (`ModelBank.specs`).
+  254      if window_rows is not None:
+  255          model["window_rows"] = window_rows
+  256      if window_size is not None:
+  257          model["window_size"] = window_size
+  258      if closed != "right":
+  259          model["closed"] = closed
+  260      return _common(name, model, targets=targets, features=[], **common)
+=== realized
+   16  @_checked
+   17  def realized(
+   18      name: str,
+   19      *,
+   20      targets: TargetList,
+   21      window_rows: int | None = None,
+   22      window_size: float | Duration | None = None,
+   23      closed: Literal["right", "both"] = "right",
+   24      lm_window_rows: int | None = None,
+   25      lm_alpha: float = 0.01,
+   26      **common: Unpack[CommonKwargs],
+   27  ) -> dict[str, Any]:
+   28  <docstring, 205 lines>
+  233      model: dict[str, Any] = {"type": "realized"}
+  234      # Each absent when not given, as the Rust spec leaves it out, so a bank
+  235      # reports the dict this made (`ModelBank.specs`).
+  236      if window_rows is not None:
+  237          model["window_rows"] = window_rows
+  238      if window_size is not None:
+  239          model["window_size"] = window_size
+  240      if closed != "right":
+  241          model["closed"] = closed
+  242      if lm_window_rows is not None:
+  243          model["lm_window_rows"] = lm_window_rows
+  244      if lm_alpha != 0.01:
+  245          model["lm_alpha"] = lm_alpha
+  246      return _common(name, model, targets=targets, features=[], **common)
+=== regimes
+   16  #: The package's directory: the warning skips its frames, so it names the
+   17  #: caller's line.
+   18  _PACKAGE_DIR = os.path.dirname(os.path.abspath(__file__))
+   21  @_checked
+   22  def hmm(
+   23      name: str,
+   24      *,
+   25      features: list[str],
+   26      n_components: int,
+   27      precision_prior: float,
+   28      covariance_type: Literal["full", "tied", "diag", "spherical"] = "full",
+   29      learn: bool | None = None,
+   30      transition_prior: float | None = None,
+   31      transition: list[float] | None = None,
+   32      means: list[float] | None = None,
+   33      covs: list[float] | None = None,
+   34      warm_rows: int | None = None,
+   35      init: Literal["first", "farthest", "k-means++", "lloyd"] | None = None,
+   36      seed: int | None = None,
+   37      exog_tvtp: str | None = None,
+   38      tvtp_coef: list[list[float]] | None = None,
+   39      prior_rows: float | None = None,
+   40      warm_span: float | Duration | None = None,
+   41      smooth_lag: int | None = None,
+   42      params: str | None = None,
+   43      means_weight: float | None = None,
+   44      covariance_prior: float | list[float] | None = None,
+   45      covariance_weight: float | None = None,
+   46      **common: Unpack[CommonKwargs],
+   47  ) -> dict[str, Any]:
+   48  <docstring, 452 lines>
+  500      model: dict[str, Any] = {
+  501          "type": "hmm",
+  502          "n_components": n_components,
+  503          "covariance_type": covariance_type,
+  504          "precision_prior": precision_prior,
+  505          "learn": learn if learn is not None else (params != ""),
+  506          "transition_prior": transition_prior,
+  507          "transition": transition,
+  508          "means": means,
+  509          "covs": covs,
+  510          "warm_rows": warm_rows,
+  511          "init": init,
+  512          "seed": seed,
+  513          "exog_tvtp": exog_tvtp,
+  514          "tvtp_coef": tvtp_coef,
+  515          "prior_rows": prior_rows,
+  516      }
+  517      # Written only when given, as the Rust spec leaves them out when absent.
+  518      for key, val in (
+  519          ("warm_span", warm_span),
+  520          ("smooth_lag", smooth_lag),
+  521          ("params", params),
+  522          ("means_weight", means_weight),
+  523          ("covariance_prior", covariance_prior),
+  524          ("covariance_weight", covariance_weight),
+  525      ):
+  526          if val is not None:
+  527              model[key] = val
+  528      mirror = _mirror_target(name, "hmm", features, common, "its hidden states are over")
+  529      targets = [exog_tvtp] if exog_tvtp is not None else mirror
+  530      return _common(name, model, targets=targets, features=features, **common)
+  533  @_checked
+  534  def rcov(
+  535      name: str,
+  536      *,
+  537      features: list[str],
+  538      kind: Literal["kernel", "preavg", "plain"] = "kernel",
+  539      kernel: Literal["parzen"] = "parzen",
+  540      bandwidth: int | None = None,
+  541      jitter: int | None = None,
+  542      theta: float | None = None,
+  543      psd: bool = True,
+  544      block_rows: int | None = None,
+  545      max_bandwidth: int | None = None,
+  546      preavg_rows: int | None = None,
+  547      noise_stride: int | None = None,
+  548      iv_stride: int | None = None,
+  549      **common: Unpack[CommonKwargs],
+  550  ) -> dict[str, Any]:
+  551  <docstring, 278 lines>
+  829      model: dict[str, Any] = {
+  830          "type": "rcov",
+  831          "kind": kind,
+  832          "kernel": kernel,
+  833          "bandwidth": bandwidth,
+  834          "jitter": jitter,
+  835          "theta": theta,
+  836          "psd": psd,
+  837          "block_rows": block_rows,
+  838          "max_bandwidth": max_bandwidth,
+  839          "preavg_rows": preavg_rows,
+  840          "noise_stride": noise_stride,
+  841          "iv_stride": iv_stride,
+  842      }
+  843      targets = _mirror_target(name, "rcov", features, common, "its covariance is of")
+  844      out = _common(name, model, targets=targets, features=features, **common)
+  845      if theta is not None and preavg_rows is not None:
+  846          # Inert, since the window is all `theta` sets: it was accepted and
+  847          # ignored through 1.x, and is refused.
+  848          raise ValueError(
+  849              f"{_who(name)}: theta={theta!r} has no effect beside preavg_rows, which fixes the "
+  850              "pre-averaging span theta would set. Leave theta out."
+  851          )
+  852      return out
+=== robust
+   16  @_checked
+   17  def huber(
+   18      name: str,
+   19      *,
+   20      targets: TargetList,
+   21      features: list[str],
+   22      huber_delta: float | None = None,
+   23      huber_scale: Literal["mad", "rms"] | None = None,
+   24      huber_scale_half_life: float | Duration | None = None,
+   25      ridge: float | None = None,
+   26      standardize: bool = False,
+   27      solve_every: float | Duration | None = None,
+   28      max_rows_between_solves: int | None = None,
+   29      feature_sets: dict[str, list[str]] | None = None,
+   30      ridge_scale: Literal["mean", "sum"] = "mean",
+   31      emit_huber_scale: bool = False,
+   32      huber_refit_rows: int | None = None,
+   33      huber_refit_span: float | Duration | None = None,
+   34      refit_budget: float | None = None,
+   35      norm: Literal["huber", "tukey", "andrews", "hampel", "ramsay"] | None = None,
+   36      **common: Unpack[CommonKwargs],
+   37  ) -> dict[str, Any]:
+   38  <docstring, 455 lines>
+  493      model: dict[str, Any] = {
+  494          "type": "huber",
+  495          "huber_delta": huber_delta,
+  496          "huber_scale": huber_scale,
+  497          "huber_scale_half_life": huber_scale_half_life,
+  498          "ridge": ridge,
+  499          "standardize": standardize,
+  500          "solve_every": solve_every,
+  501          "max_rows_between_solves": max_rows_between_solves,
+  502          # `{}` is written as `[]`, which the Rust side refuses by name, as
+  503          # `ewridge`'s is.
+  504          "feature_sets": (
+  505              [[k, list(v)] for k, v in feature_sets.items()] if feature_sets is not None else None
+  506          ),
+  507          # Written only away from their defaults, which the Rust spec skips.
+  508          "ridge_scale": None if ridge_scale == "mean" else ridge_scale,
+  509          "emit_huber_scale": True if emit_huber_scale else None,
+  510          "huber_refit_rows": huber_refit_rows,
+  511          "huber_refit_span": huber_refit_span,
+  512          "refit_budget": refit_budget,
+  513          "norm": norm,
+  514      }
+  515      # Written only when given: the Rust spec skips them when absent.
+  516      skipped = _SKIPPED_WHEN_ABSENT["huber"]
+  517      model = {k: v for k, v in model.items() if v is not None or k not in skipped}
+  518      return _common(name, model, targets=targets, features=features, **common)
+  521  @_checked
+  522  def quantile(
+  523      name: str,
+  524      *,
+  525      targets: TargetList,
+  526      features: list[str],
+  527      quantile: float,
+  528      ridge: float | None = None,
+  529      standardize: bool = False,
+  530      solve_every: float | Duration | None = None,
+  531      max_rows_between_solves: int | None = None,
+  532      quantile_eps: float | None = None,
+  533      quantile_refit_rows: int | None = None,
+  534      quantile_refit_span: float | Duration | None = None,
+  535      refit_budget: float | None = None,
+  536      **common: Unpack[CommonKwargs],
+  537  ) -> dict[str, Any]:
+  538  <docstring, 323 lines>
+  861      model: dict[str, Any] = {
+  862          "type": "quantile",
+  863          "quantile": quantile,
+  864          "ridge": ridge,
+  865          "standardize": standardize,
+  866          "solve_every": solve_every,
+  867          "max_rows_between_solves": max_rows_between_solves,
+  868          "quantile_eps": quantile_eps,
+  869          "quantile_refit_rows": quantile_refit_rows,
+  870          "quantile_refit_span": quantile_refit_span,
+  871          "refit_budget": refit_budget,
+  872      }
+  873      # Written only when given: the Rust spec skips them when absent.
+  874      skipped = _SKIPPED_WHEN_ABSENT["quantile"]
+  875      model = {k: v for k, v in model.items() if v is not None or k not in skipped}
+  876      return _common(name, model, targets=targets, features=features, **common)
+=== sarima
+    2  split from ``_spec.py`` to keep it under the repository's file-size cap.
+   15  @_checked
+   16  def sarima(
+   17      name: str,
+   18      *,
+   19      targets: TargetList,
+   20      order: tuple[int, int, int] | list[int],
+   21      seasonal_order: tuple[int, int, int, int] | list[int] | None = None,
+   22      features: list[str] | None = None,
+   23      enforce_stationarity: bool = True,
+   24      enforce_invertibility: bool = True,
+   25      max_se: float = 0.1,
+   26      spacing: float | Duration | None = None,
+   27      **common: Unpack[CommonKwargs],
+   28  ) -> dict[str, Any]:
+   29  <docstring, 178 lines>
+  207      model: dict[str, Any] = {
+  208          "type": "sarima",
+  209          "order": list(order),
+  210          "enforce_stationarity": enforce_stationarity,
+  211          "enforce_invertibility": enforce_invertibility,
+  212          "max_se": max_se,
+  213      }
+  214      # Each absent when not given, as the Rust spec leaves it out, so a bank
+  215      # reports the dict this made (`ModelBank.specs`).
+  216      if seasonal_order is not None:
+  217          model["seasonal_order"] = list(seasonal_order)
+  218      if spacing is not None:
+  219          model["spacing"] = spacing
+  220      return _common(name, model, targets=targets, features=features or [], **common)
+=== tdigest
+   14  @_checked
+   15  def tdigest(
+   16      name: str,
+   17      *,
+   18      targets: TargetList,
+   19      quantiles: list[float],
+   20      compression: float = 100.0,
+   21      **common: Unpack[CommonKwargs],
+   22  ) -> dict[str, Any]:
+   23  <docstring, 151 lines>
+  174      model: dict[str, Any] = {"type": "tdigest", "quantiles": list(quantiles)}
+  175      # Each absent when not given, as the Rust spec leaves it out, so a bank
+  176      # reports the dict this made (`ModelBank.specs`).
+  177      if compression != 100.0:
+  178          model["compression"] = compression
+  179      return _common(name, model, targets=targets, features=[], **common)
+=== tree
+    3  ``_spec.py`` to keep it under the repository's file-size cap. Import them
+   17  _DEFAULT_MAX_STATE_BYTES = 262_144
+   18  _WIDE_REGRESSOR_FEATURES = 20
+   19  _WIDE_REGRESSOR_SUGGESTED_BYTES = 1_048_576
+   21  _SKIPPED_WHEN_ABSENT["hoeffding_tree_classifier"] = frozenset(
+   22      {
+   23          "grace_period",
+   24          "delta",
+   25          "tau",
+   26          "split_criterion",
+   27          "leaf_prediction",
+   28          "nb_threshold",
+   29          "n_splits",
+   30          "min_branch_fraction",
+   31          "max_share_to_split",
+   32          "merit_preprune",
+   33          "max_depth",
+   34          "max_state_bytes",
+   35      }
+   36  )
+   38  _SKIPPED_WHEN_ABSENT["hoeffding_tree_regressor"] = frozenset(
+   39      {
+   40          "grace_period",
+   41          "delta",
+   42          "tau",
+   43          "radius",
+   44          "max_slots",
+   45          "min_child_weight",
+   46          "merit_preprune",
+   47          "max_depth",
+   48          "max_state_bytes",
+   49      }
+   50  )
+   53  @_checked
+   54  def hoeffding_tree_classifier(
+   55      name: str,
+   56      *,
+   57      features: list[str],
+   58      label: str,
+   59      classes: list[str],
+   60      grace_period: float = 200.0,
+   61      delta: float = 1e-7,
+   62      tau: float = 0.05,
+   63      split_criterion: Literal["info_gain", "gini", "hellinger"] = "info_gain",
+   64      leaf_prediction: Literal["adaptive", "naive_bayes", "majority"] = "adaptive",
+   65      nb_threshold: float = 0.0,
+   66      n_splits: int = 10,
+   67      min_branch_fraction: float = 0.01,
+   68      max_share_to_split: float = 0.99,
+   69      merit_preprune: bool = True,
+   70      max_depth: int | None = None,
+   71      **common: Unpack[CommonKwargs],
+   72  ) -> dict[str, Any]:
+   73  <docstring, 178 lines>
+  251      if "targets" in common:
+  252          msg = (
+  253              f"spec {quoted(name)}: hoeffding_tree_classifier() takes no targets, since label "
+  254              "names the column of its classes. Pass that column as label, and leave out targets."
+  255          )
+  256          raise TypeError(msg)
+  257      model: dict[str, Any] = {
+  258          "type": "hoeffding_tree_classifier",
+  259          "classes": classes,
+  260          "grace_period": None if grace_period == 200.0 else grace_period,
+  261          "delta": None if delta == 1e-7 else delta,
+  262          "tau": None if tau == 0.05 else tau,
+  263          "split_criterion": None if split_criterion == "info_gain" else split_criterion,
+  264          "leaf_prediction": None if leaf_prediction == "adaptive" else leaf_prediction,
+  265          "nb_threshold": None if nb_threshold == 0.0 else nb_threshold,
+  266          "n_splits": None if n_splits == 10 else n_splits,
+  267          "min_branch_fraction": None if min_branch_fraction == 0.01 else min_branch_fraction,
+  268          "max_share_to_split": None if max_share_to_split == 0.99 else max_share_to_split,
+  269          "merit_preprune": None if merit_preprune else False,
+  270          "max_depth": max_depth,
+  271      }
+  272      model = {k: v for k, v in model.items() if v is not None}
+  273      return _common(name, model, targets=[label], features=list(features), **common)
+  276  @_checked
+  277  def hoeffding_tree_regressor(
+  278      name: str,
+  279      *,
+  280      targets: TargetList,
+  281      features: list[str],
+  282      grace_period: float = 200.0,
+  283      delta: float = 1e-7,
+  284      tau: float = 0.05,
+  285      radius: float = 0.25,
+  286      max_slots: int = 32,
+  287      min_child_weight: float = 5.0,
+  288      merit_preprune: bool = True,
+  289      max_depth: int | None = None,
+  290      **common: Unpack[CommonKwargs],
+  291  ) -> dict[str, Any]:
+  292  <docstring, 148 lines>
+  440      model: dict[str, Any] = {
+  441          "type": "hoeffding_tree_regressor",
+  442          "grace_period": None if grace_period == 200.0 else grace_period,
+  443          "delta": None if delta == 1e-7 else delta,
+  444          "tau": None if tau == 0.05 else tau,
+  445          "radius": None if radius == 0.25 else radius,
+  446          "max_slots": None if max_slots == 32 else max_slots,
+  447          "min_child_weight": None if min_child_weight == 5.0 else min_child_weight,
+  448          "merit_preprune": None if merit_preprune else False,
+  449          "max_depth": max_depth,
+  450      }
+  451      model = {k: v for k, v in model.items() if v is not None}
+  452      spec = _common(name, model, targets=targets, features=list(features), **common)
+  453      _msb = common.get("max_state_bytes")
+  454      cap = _DEFAULT_MAX_STATE_BYTES if _msb is None else _msb
+  455      if len(features) >= _WIDE_REGRESSOR_FEATURES and cap < _WIDE_REGRESSOR_SUGGESTED_BYTES:
+  456          warnings.warn(
+  457              ReadinessWarning(
+  458                  f"spec {quoted(name)}: hoeffding_tree_regressor has {len(features)} features "
+  459                  f"under max_state_bytes={cap}, which leaves little room for active quantization "
+  460                  f"observers. Raise max_state_bytes to at least {_WIDE_REGRESSOR_SUGGESTED_BYTES} "
+  461                  "(1 MiB) or lower max_slots so leaves can keep splitting."
+  462              ),
+  463              stacklevel=_user_stacklevel(),
+  464          )
+  465      return spec
+=== trend
+   16  @_checked
+   17  def holt(
+   18      name: str,
+   19      *,
+   20      targets: TargetList,
+   21      trend_half_life: float | Duration | None = None,
+   22      trend: bool = True,
+   23      forecast_spans: list[float | Duration] | dict[str, float | Duration] | None = None,
+   24      seasonal: Literal["add", "mul"] | None = None,
+   25      seasonal_periods: int | None = None,
+   26      period: float | Duration | None = None,
+   27      seasonal_half_life: float | Duration | None = None,
+   28      damping_half_life: float | Duration | None = None,
+   29      start: Literal["warm", "known", "heuristic"] | None = None,
+   30      initial_level: float | list[float] | None = None,
+   31      initial_trend: float | list[float] | None = None,
+   32      initial_seasonal: list[float] | list[list[float]] | None = None,
+   33      **common: Unpack[CommonKwargs],
+   34  ) -> dict[str, Any]:
+   35  <docstring, 328 lines>
+  363      model: dict[str, Any] = {
+  364          "type": "holt",
+  365          "trend_half_life": trend_half_life,
+  366      }
+  367      if not trend:
+  368          # Absent when on, as the Rust spec leaves it out, so a bank reports
+  369          # the dict this made (`ModelBank.specs`).
+  370          model["trend"] = False
+  371      if forecast_spans is not None:
+  372          # A dict is `[name, span]` pairs, each span a number or a duration's
+  373          # text, as the Rust spec reads them.
+  374          who = f"spec {name!r}"
+  375          model["forecast_spans"] = (
+  376              [[k, duration_text(v, who, "forecast_spans")] for k, v in forecast_spans.items()]
+  377              if isinstance(forecast_spans, dict)
+  378              else list(forecast_spans)
+  379          )
+  380      # The fixed forms' keys, each absent when not given, as the Rust spec
+  381      # leaves them out.
+  382      for key, value in (
+  383          ("seasonal", seasonal),
+  384          ("seasonal_periods", seasonal_periods),
+  385          ("period", period),
+  386          ("seasonal_half_life", seasonal_half_life),
+  387          ("damping_half_life", damping_half_life),
+  388          ("start", start),
+  389          ("initial_level", initial_level),
+  390          ("initial_trend", initial_trend),
+  391          ("initial_seasonal", initial_seasonal),
+  392      ):
+  393          if value is not None:
+  394              model[key] = value
+  395      return _common(name, model, targets=targets, features=[], **common)
+=== vector_ar
+   15  def _names(v: str | list[str]) -> list[str]:
+   16      return [v] if isinstance(v, str) else list(v)
+   19  @_checked
+   20  def vector_ar(
+   21      name: str,
+   22      *,
+   23      targets: TargetList,
+   24      lags: int,
+   25      features: list[str] | None = None,
+   26      ridge: float | None = None,
+   27      select: Literal["aic", "bic", "hqic", "fpe"] | None = None,
+   28      causality: list[dict[str, Any]] | None = None,
+   29      causality_kind: Literal["f", "wald", "ssr_f", "ssr_chi2", "lr"] | None = None,
+   30      solve_every: float | Duration | None = None,
+   31      max_rows_between_solves: int | None = None,
+   32      window_size: float | Duration | None = None,
+   33      closed: Literal["right", "both"] = "right",
+   34      snapshot_every: float | Duration | None = None,
+   35      max_rows_between_snapshots: int | None = None,
+   36      window_budget: dict[Literal["thin", "refuse"], float] | None = None,
+   37      **common: Unpack[CommonKwargs],
+   38  ) -> dict[str, Any]:
+   39  <docstring, 304 lines>
+  343      model: dict[str, Any] = {
+  344          "type": "vector_ar",
+  345          "lags": lags,
+  346          "window_size": window_size,
+  347          "closed": closed,
+  348          "snapshot_every": snapshot_every,
+  349          "max_rows_between_snapshots": max_rows_between_snapshots,
+  350          "window_budget": window_budget,
+  351      }
+  352      # Each absent when not given, as the Rust spec leaves it out, so a bank
+  353      # reports the dict this made (`ModelBank.specs`).
+  354      if ridge is not None:
+  355          model["ridge"] = ridge
+  356      if select is not None:
+  357          model["select"] = select
+  358      if causality is not None:
+  359          tests: list[dict[str, Any]] = []
+  360          for t in causality:
+  361              if "caused" not in t:
+  362                  msg = (
+  363                      f"spec {name!r}: each causality test is a dict with a 'caused' key, the "
+  364                      f"series whose equations it reads, but one is {t!r}. Add 'caused'."
+  365                  )
+  366                  raise ValueError(msg)
+  367              one: dict[str, Any] = {"caused": _names(t["caused"])}
+  368              causing = t.get("causing")
+  369              if causing is not None:
+  370                  one["causing"] = _names(causing)
+  371              tests.append(one)
+  372          model["causality"] = tests
+  373      if causality_kind is not None:
+  374          model["causality_kind"] = causality_kind
+  375      if solve_every is not None:
+  376          model["solve_every"] = solve_every
+  377      if max_rows_between_solves is not None:
+  378          model["max_rows_between_solves"] = max_rows_between_solves
+  379      return _common(name, model, targets=targets, features=features or [], **common)
+=== audit
+    2  in a file of its own, keeping that one under ``tests/test_repo_hygiene.py``'s
+    4  rest.
+   17  @_checked
+   18  def audit(
+   19      name: str,
+   20      *,
+   21      columns: list[str],
+   22      pairs: bool = False,
+   23      distinct_cap: int | None = None,
+   24      distinct_precision: int | None = None,
+   25      distinct_window_rows: int | None = None,
+   26      distinct_window_size: float | Duration | None = None,
+   27      closed: Literal["right", "both"] = "right",
+   28      **common: Unpack[CommonKwargs],
+   29  ) -> dict[str, Any]:
+   30  <docstring, 316 lines>
+  346      # Every problem at once, where several hold.
+  347      who = f"spec {quoted(name)}"
+  348      problems: list[Exception] = []
+  349      if "features" in common:
+  350          problems.append(
+  351              TypeError(
+  352                  f"{who}: audit() takes no features, since columns names the columns it "
+  353                  "audits. Pass them as columns, and leave out features."
+  354              )
+  355          )
+  356      if not columns:
+  357          problems.append(
+  358              ValueError(
+  359                  f"{who}: columns must name at least one column, but it is empty. List the "
+  360                  "columns to audit in columns."
+  361              )
+  362          )
+  363      # Named here, in the builder's word: the shared check below says
+  364      # `features`, which an audit does not take.
+  365      twice = list(dict.fromkeys(c for i, c in enumerate(columns) if c in columns[:i]))
+  366      if twice:
+  367          listed = _listed([quoted(c) for c in twice])
+  368          problems.append(
+  369              ValueError(
+  370                  f"{who}: columns must name each column once, but it names {listed} more than "
+  371                  "once. Remove the repeats from columns."
+  372              )
+  373          )
+  374      if problems:
+  375          raise refusal(who, problems)
+  376      # Each key is written only when given, as the Rust spec skips it when
+  377      # absent: a spec from a TOML file that leaves it out saves the same bytes,
+  378      # and the bank reports back the dict made here (`_SKIPPED_WHEN_ABSENT`).
+  379      model: dict[str, Any] = {"type": "audit"}
+  380      if pairs:
+  381          model["pairs"] = True
+  382      if distinct_cap is not None:
+  383          model["distinct_cap"] = distinct_cap
+  384      if distinct_precision is not None:
+  385          model["distinct_precision"] = distinct_precision
+  386      if distinct_window_rows is not None:
+  387          model["distinct_window_rows"] = distinct_window_rows
+  388      if distinct_window_size is not None:
+  389          model["distinct_window_size"] = distinct_window_size
+  390      if closed != "right":
+  391          model["closed"] = closed
+  392      targets = _mirror_target(name, "audit", columns, common, "it counts what is in", "columns")
+  393      return _common(name, model, targets=targets, features=columns, **common)

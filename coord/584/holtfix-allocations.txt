@@ -1,0 +1,40 @@
+   Compiling rheon-core v2.1.0 (/Users/hgilde/dev/polars-online/.claude/slots/4/crates/rheon-core)
+   Compiling rheon-polars v2.1.0 (/Users/hgilde/dev/polars-online/.claude/slots/4/crates/rheon-polars)
+   Compiling rheon-bank v2.1.0 (/Users/hgilde/dev/polars-online/.claude/slots/4/crates/rheon-bank)
+   Compiling rheon-bench v2.1.0 (/Users/hgilde/dev/polars-online/.claude/slots/4/crates/rheon-bench)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 26.39s
+     Running tests/allocations.rs (target/debug/deps/allocations-d94dddba7c58388f)
+
+running 28 tests
+test feature_health_and_specification_allocate_nothing_a_row ... ok
+test deco_standardises_a_row_once ... ok
+test ewridge_reads_its_kish_sizes_in_place ... ok
+test ewridge_reads_its_prediction_and_shares_into_kept_buffers ... ok
+test hmm_and_deco_keep_their_factors_working_space ... ok
+test hmm_builds_its_transition_matrix_once_a_row ... ok
+test corrchange_reads_its_rows_where_they_are ... ok
+test ew_cov_with_lags_allocates_no_more_than_without ... ok
+test ewridge_solves_allocate_nothing_in_any_system ... ok
+test the_freeze_reserves_the_rows_it_replays ... ok
+test sarima_keeps_its_steps_working_space ... ok
+test ar_reads_its_system_in_place ... ok
+test the_monitor_kind_copies_a_spans_rows_into_the_last_spans ... ok
+test ewridge_keeps_its_solves_working_space ... ok
+test bocpd_keeps_its_rows_working_space ... ok
+test a_windowed_row_reads_its_window_in_kept_buffers ... ok
+test the_held_median_allocates_nothing_a_row ... ok
+test rcov_copies_a_return_into_the_one_its_rings_let_go ... ok
+test the_window_operators_keep_their_pending_list ... ok
+test huber_reports_its_scales_into_the_kept_buffer ... ok
+test hmm_with_a_shared_covariance_allocates_nothing_a_row ... ok
+test bandit_reads_its_factors_in_kept_buffers ... ok
+test huber_keeps_its_solves_working_space ... ok
+test ew_class_and_quantile_keep_their_buffers_between_rows ... ok
+test the_cheap_models_step_into_a_kept_buffer_without_allocating ... ok
+test lasso_reads_its_selection_errors_in_place ... ok
+test the_window_kind_allocates_nothing_a_row ... ok
+test the_models_since_2_0_step_into_a_kept_buffer has been running for over 60 seconds
+test the_models_since_2_0_step_into_a_kept_buffer ... ok
+
+test result: ok. 28 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 212.35s
+

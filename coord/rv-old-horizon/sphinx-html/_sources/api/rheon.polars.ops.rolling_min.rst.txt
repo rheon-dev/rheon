@@ -1,0 +1,4 @@
+rheon.polars.ops.rolling_min
+============================
+
+.. autofunction:: rheon.polars.ops.rolling_min

@@ -1,0 +1,5 @@
+test scratch::tests::no_thread_local_is_borrowed_but_through_this_module ... FAILED
+thread 'scratch::tests::no_thread_local_is_borrowed_but_through_this_module' (393773324) panicked at crates/rheon-core/src/scratch.rs:152:9:
+test result: FAILED. 3821 passed; 1 failed; 49 ignored; 0 measured; 0 filtered out; finished in 103.12s
+error: test failed, to rerun pass `-p rheon-core --lib`
+error: 1 target failed:

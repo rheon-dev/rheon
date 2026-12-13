@@ -1,0 +1,21 @@
+span of 10 rows, bandwidth 10: stable spans flagged = 0.708 (no statistic: 0.000)
+span of 10 rows, bandwidth 20: stable spans flagged = 1.000 (no statistic: 0.000)
+span of 10 rows, bandwidth 50: stable spans flagged = 1.000 (no statistic: 0.000)
+span of 20 rows, bandwidth 50: stable spans flagged = 1.000 (no statistic: 0.000)
+span of 40 rows, bandwidth 50: stable spans flagged = 0.949 (no statistic: 0.000)
+span of 60 rows, bandwidth 50: stable spans flagged = 0.632 (no statistic: 0.000)
+span of 10 rows, bandwidth 2: stable spans flagged = 0.008 (no statistic: 0.000)
+span of 4 rows, bandwidth 5 (floor(ln T) = 1): stable spans flagged = 0.903
+span of 5 rows, bandwidth 5 (floor(ln T) = 1): stable spans flagged = 0.678
+span of 6 rows, bandwidth 5 (floor(ln T) = 1): stable spans flagged = 0.474
+span of 8 rows, bandwidth 5 (floor(ln T) = 2): stable spans flagged = 0.238
+span of 10 rows, bandwidth 5 (floor(ln T) = 2): stable spans flagged = 0.132
+span of 15 rows, bandwidth 5 (floor(ln T) = 2): stable spans flagged = 0.045
+span of 25 rows, bandwidth 5 (floor(ln T) = 3): stable spans flagged = 0.014
+span of 50 rows, bandwidth 5 (floor(ln T) = 3): stable spans flagged = 0.017
+span of 8 rows, bandwidth 3 (floor(ln T) = 2): stable spans flagged = 0.046
+span of 12 rows, bandwidth 3 (floor(ln T) = 2): stable spans flagged = 0.016
+span of 100 rows, bandwidth 10 (floor(ln T) = 4): stable spans flagged = 0.022
+span of 100 rows, bandwidth 25 (floor(ln T) = 4): stable spans flagged = 0.020
+span of 100 rows, bandwidth 50 (floor(ln T) = 4): stable spans flagged = 0.200
+span of 100 rows, bandwidth 100 (floor(ln T) = 4): stable spans flagged = 0.851

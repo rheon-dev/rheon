@@ -1,0 +1,1 @@
+oracles.toml against v2.0.0: 39 numbers worse, 0 past the sign-off share with no [[signoff]] for 2.1.0

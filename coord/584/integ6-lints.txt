@@ -1,0 +1,15 @@
+fmt exit 0
+    Checking rheon-cli v2.0.0 (/Users/hgilde/dev/polars-online/.claude/slots/1/crates/rheon-cli)
+    Checking rheon-bench v2.0.0 (/Users/hgilde/dev/polars-online/.claude/slots/1/crates/rheon-bench)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 25.09s
+clippy exit 0
+    Checking rheon-polars v2.0.0 (/Users/hgilde/dev/polars-online/.claude/slots/1/crates/rheon-polars)
+    Checking rheon-py v2.0.0 (/Users/hgilde/dev/polars-online/.claude/slots/1/crates/rheon-py)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 7.06s
+clippy-py exit 0
+All checks passed!
+ruff exit 0
+571 files already formatted
+ruff fmt exit 0
+Success: no issues found in 66 source files
+mypy exit 0

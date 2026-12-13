@@ -1,0 +1,4 @@
+rheon.polars.eval.classification_metrics
+========================================
+
+.. autofunction:: rheon.polars.eval.classification_metrics

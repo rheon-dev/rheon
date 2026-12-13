@@ -1,0 +1,331 @@
+﻿2026-12-04T15:55:29.0121787Z Current runner version: '2.338.2'
+2026-12-04T15:55:29.0143891Z ##[group]Runner Image Provisioner
+2026-12-04T15:55:29.0144606Z Hosted Compute Agent
+2026-12-04T15:55:29.0145196Z Version: 20261111.635
+2026-12-04T15:55:29.0145758Z Commit: b8a594ea514ff44cadb5342986c68b1eac6e22ed
+2026-12-04T15:55:29.0146385Z Build Date: 2026-11-11T01:49:01Z
+2026-12-04T15:55:29.0146953Z Worker ID: {387a05e0-71f9-4f62-bd6c-7ca95fe7c665}
+2026-12-04T15:55:29.0147529Z Region: westus3
+2026-12-04T15:55:29.0148037Z Cloud: Azure
+2026-12-04T15:55:29.0148517Z ##[endgroup]
+2026-12-04T15:55:29.0149997Z ##[group]Operating System
+2026-12-04T15:55:29.0150531Z Ubuntu
+2026-12-04T15:55:29.0151004Z 26.04.1
+2026-12-04T15:55:29.0151477Z LTS
+2026-12-04T15:55:29.0151949Z ##[endgroup]
+2026-12-04T15:55:29.0152398Z ##[group]Runner Image
+2026-12-04T15:55:29.0152953Z Image: ubuntu-26.04
+2026-12-04T15:55:29.0153432Z Version: 20261129.15.1
+2026-12-04T15:55:29.0154842Z Included Software: https://github.com/actions/runner-images/blob/ubuntu26/20261129.15/images/ubuntu/Ubuntu2604-Readme.md
+2026-12-04T15:55:29.0156058Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu26%2F20261129.15
+2026-12-04T15:55:29.0156908Z ##[endgroup]
+2026-12-04T15:55:29.0157804Z ##[group]GITHUB_TOKEN Permissions
+2026-12-04T15:55:29.0160033Z Contents: read
+2026-12-04T15:55:29.0160544Z Metadata: read
+2026-12-04T15:55:29.0161101Z ##[endgroup]
+2026-12-04T15:55:29.0162958Z Secret source: Actions
+2026-12-04T15:55:29.0164042Z Cache mode: write
+2026-12-04T15:55:29.0164872Z Prepare workflow directory
+2026-12-04T15:55:29.0494863Z Prepare all required actions
+2026-12-04T15:55:29.0553051Z Getting action download info
+2026-12-04T15:55:29.3723969Z Download action repository 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1' (SHA:3d3c42e5aac5ba805825da76410c181273ba90b1)
+2026-12-04T15:55:29.4559449Z Download action repository 'actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333' (SHA:9000827ccba6bdab643e8b6fd33ac0654aef8333)
+2026-12-04T15:55:30.0288272Z Download action repository 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9' (SHA:cf430e030ddbb5b0abf93d22962f4752f3646cd9)
+2026-12-04T15:55:30.1914798Z Uses: rheon-dev/rheon/.github/workflows/oracles.yml@refs/heads/main (bfa5373abe91734735f361b9c72aa6a452e34290)
+2026-12-04T15:55:30.1919515Z ##[group] Inputs
+2026-12-04T15:55:30.1920364Z   release-check: 2.1.0
+2026-12-04T15:55:30.1921449Z   publish: true
+2026-12-04T15:55:30.1922211Z ##[endgroup]
+2026-12-04T15:55:30.1923042Z Complete job name: oracles / the oracle ledger
+2026-12-04T15:55:30.2838802Z ##[group]Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+2026-12-04T15:55:30.2840317Z with:
+2026-12-04T15:55:30.2841040Z   fetch-depth: 0
+2026-12-04T15:55:30.2841845Z   repository: rheon-dev/rheon
+2026-12-04T15:55:30.2849193Z   token: ***
+2026-12-04T15:55:30.2849956Z   ssh-strict: true
+2026-12-04T15:55:30.2850740Z   ssh-user: git
+2026-12-04T15:55:30.2852131Z   persist-credentials: true
+2026-12-04T15:55:30.2853264Z   clean: true
+2026-12-04T15:55:30.2854531Z   sparse-checkout-cone-mode: true
+2026-12-04T15:55:30.2855877Z   fetch-tags: false
+2026-12-04T15:55:30.2856990Z   show-progress: true
+2026-12-04T15:55:30.2858050Z   lfs: false
+2026-12-04T15:55:30.2859047Z   submodules: false
+2026-12-04T15:55:30.2859897Z   set-safe-directory: true
+2026-12-04T15:55:30.2860806Z   allow-unsafe-pr-checkout: false
+2026-12-04T15:55:30.2862108Z env:
+2026-12-04T15:55:30.2862828Z   CARGO_TERM_COLOR: always
+2026-12-04T15:55:30.2863882Z   CARGO_INCREMENTAL: 0
+2026-12-04T15:55:30.2864747Z   UV_PYTHON: 3.12
+2026-12-04T15:55:30.2865524Z ##[endgroup]
+2026-12-04T15:55:30.5368374Z Syncing repository: rheon-dev/rheon
+2026-12-04T15:55:30.5371498Z ##[group]Getting Git version info
+2026-12-04T15:55:30.5373226Z Working directory is '/home/runner/work/rheon/rheon'
+2026-12-04T15:55:30.5375466Z [command]/usr/bin/git version
+2026-12-04T15:55:30.5386656Z git version 2.56.1
+2026-12-04T15:55:30.5406393Z ##[endgroup]
+2026-12-04T15:55:30.5416817Z Temporarily overriding HOME='/home/runner/work/_temp/e1f00198-3448-4a16-92f7-da3d5e20db08' before making global git config changes
+2026-12-04T15:55:30.5420431Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-04T15:55:30.5423893Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/rheon/rheon
+2026-12-04T15:55:30.5485792Z Deleting the contents of '/home/runner/work/rheon/rheon'
+2026-12-04T15:55:30.5490097Z ##[group]Determining repository object format
+2026-12-04T15:55:30.5491977Z ##[endgroup]
+2026-12-04T15:55:30.5493348Z ##[group]Initializing the repository
+2026-12-04T15:55:30.5497187Z [command]/usr/bin/git init /home/runner/work/rheon/rheon
+2026-12-04T15:55:30.5600813Z hint: Using 'master' as the name for the initial branch. This default branch name
+2026-12-04T15:55:30.5602972Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+2026-12-04T15:55:30.5605780Z hint: to use in all of your new repositories, which will suppress this warning,
+2026-12-04T15:55:30.5607924Z hint: call:
+2026-12-04T15:55:30.5609109Z hint:
+2026-12-04T15:55:30.5610491Z hint: 	git config --global init.defaultBranch <name>
+2026-12-04T15:55:30.5612198Z hint:
+2026-12-04T15:55:30.5614006Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+2026-12-04T15:55:30.5616617Z hint: 'development'. The just-created branch can be renamed via this command:
+2026-12-04T15:55:30.5618668Z hint:
+2026-12-04T15:55:30.5620203Z hint: 	git branch -m <name>
+2026-12-04T15:55:30.5621570Z hint:
+2026-12-04T15:55:30.5623256Z hint: Disable this message with "git config set advice.defaultBranchName false"
+2026-12-04T15:55:30.5625988Z Initialized empty Git repository in /home/runner/work/rheon/rheon/.git/
+2026-12-04T15:55:30.5629514Z [command]/usr/bin/git remote add origin https://github.com/rheon-dev/rheon
+2026-12-04T15:55:30.5701696Z ##[endgroup]
+2026-12-04T15:55:30.5703968Z ##[group]Disabling automatic garbage collection
+2026-12-04T15:55:30.5705772Z [command]/usr/bin/git config --local gc.auto 0
+2026-12-04T15:55:30.5743401Z ##[endgroup]
+2026-12-04T15:55:30.5745977Z ##[group]Setting up auth
+2026-12-04T15:55:30.5747606Z Removing SSH command configuration
+2026-12-04T15:55:30.5749750Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-04T15:55:30.5781701Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-04T15:55:30.6210275Z Removing HTTP extra header
+2026-12-04T15:55:30.6216373Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-04T15:55:30.6249245Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-04T15:55:30.6490746Z Removing includeIf entries pointing to credentials config files
+2026-12-04T15:55:30.6494465Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-04T15:55:30.6536598Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-04T15:55:30.6790381Z [command]/usr/bin/git config --file /home/runner/work/_temp/git-credentials-0471518a-7ebf-46e1-a0c5-c16920597b98.config http.https://github.com/.extraheader AUTHORIZATION: basic ***
+2026-12-04T15:55:30.6838038Z [command]/usr/bin/git config --local includeIf.gitdir:/home/runner/work/rheon/rheon/.git.path /home/runner/work/_temp/git-credentials-0471518a-7ebf-46e1-a0c5-c16920597b98.config
+2026-12-04T15:55:30.6872603Z [command]/usr/bin/git config --local includeIf.gitdir:/home/runner/work/rheon/rheon/.git/worktrees/*.path /home/runner/work/_temp/git-credentials-0471518a-7ebf-46e1-a0c5-c16920597b98.config
+2026-12-04T15:55:30.6907872Z [command]/usr/bin/git config --local includeIf.gitdir:/github/workspace/.git.path /github/runner_temp/git-credentials-0471518a-7ebf-46e1-a0c5-c16920597b98.config
+2026-12-04T15:55:30.6939689Z [command]/usr/bin/git config --local includeIf.gitdir:/github/workspace/.git/worktrees/*.path /github/runner_temp/git-credentials-0471518a-7ebf-46e1-a0c5-c16920597b98.config
+2026-12-04T15:55:30.6968582Z ##[endgroup]
+2026-12-04T15:55:30.6970430Z ##[group]Fetching the repository
+2026-12-04T15:55:30.6975996Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules origin +refs/heads/*:refs/remotes/origin/* +refs/tags/*:refs/tags/*
+2026-12-04T15:55:38.7388043Z From https://github.com/rheon-dev/rheon
+2026-12-04T15:55:38.7388669Z  * [new branch]          main       -> origin/main
+2026-12-04T15:55:38.7389132Z  * [new tag]             v0.1.0     -> v0.1.0
+2026-12-04T15:55:38.7389552Z  * [new tag]             v0.1.1     -> v0.1.1
+2026-12-04T15:55:38.7389964Z  * [new tag]             v0.10.0    -> v0.10.0
+2026-12-04T15:55:38.7390378Z  * [new tag]             v0.11.0    -> v0.11.0
+2026-12-04T15:55:38.7390848Z  * [new tag]             v0.11.1    -> v0.11.1
+2026-12-04T15:55:38.7391265Z  * [new tag]             v0.12.0    -> v0.12.0
+2026-12-04T15:55:38.7391681Z  * [new tag]             v0.13.0    -> v0.13.0
+2026-12-04T15:55:38.7391975Z  * [new tag]             v0.2.0     -> v0.2.0
+2026-12-04T15:55:38.7392250Z  * [new tag]             v0.3.0     -> v0.3.0
+2026-12-04T15:55:38.7392569Z  * [new tag]             v0.3.1     -> v0.3.1
+2026-12-04T15:55:38.7392840Z  * [new tag]             v0.4.0     -> v0.4.0
+2026-12-04T15:55:38.7393129Z  * [new tag]             v0.4.1     -> v0.4.1
+2026-12-04T15:55:38.7393621Z  * [new tag]             v0.5.0     -> v0.5.0
+2026-12-04T15:55:38.7393967Z  * [new tag]             v0.5.1     -> v0.5.1
+2026-12-04T15:55:38.7394242Z  * [new tag]             v0.6.0     -> v0.6.0
+2026-12-04T15:55:38.7394499Z  * [new tag]             v0.7.0     -> v0.7.0
+2026-12-04T15:55:38.7394767Z  * [new tag]             v0.7.1     -> v0.7.1
+2026-12-04T15:55:38.7395037Z  * [new tag]             v0.7.2     -> v0.7.2
+2026-12-04T15:55:38.7395321Z  * [new tag]             v0.7.3     -> v0.7.3
+2026-12-04T15:55:38.7395580Z  * [new tag]             v0.7.4     -> v0.7.4
+2026-12-04T15:55:38.7395879Z  * [new tag]             v0.8.0     -> v0.8.0
+2026-12-04T15:55:38.7396211Z  * [new tag]             v0.8.1     -> v0.8.1
+2026-12-04T15:55:38.7396658Z  * [new tag]             v0.9.0     -> v0.9.0
+2026-12-04T15:55:38.7397053Z  * [new tag]             v0.9.1     -> v0.9.1
+2026-12-04T15:55:38.7397353Z  * [new tag]             v1.0.0     -> v1.0.0
+2026-12-04T15:55:38.7397902Z  * [new tag]             v1.0.1     -> v1.0.1
+2026-12-04T15:55:38.7398186Z  * [new tag]             v1.1.0     -> v1.1.0
+2026-12-04T15:55:38.7398511Z  * [new tag]             v1.2.0     -> v1.2.0
+2026-12-04T15:55:38.7398853Z  * [new tag]             v1.3.0     -> v1.3.0
+2026-12-04T15:55:38.7399109Z  * [new tag]             v1.4.0     -> v1.4.0
+2026-12-04T15:55:38.7399507Z  * [new tag]             v1.5.0     -> v1.5.0
+2026-12-04T15:55:38.7399766Z  * [new tag]             v1.6.0     -> v1.6.0
+2026-12-04T15:55:38.7400034Z  * [new tag]             v2.0.0     -> v2.0.0
+2026-12-04T15:55:38.7400916Z [command]/usr/bin/git branch --list --remote origin/main
+2026-12-04T15:55:38.7422822Z   origin/main
+2026-12-04T15:55:38.7429824Z [command]/usr/bin/git rev-parse refs/remotes/origin/main
+2026-12-04T15:55:38.7452644Z bfa5373abe91734735f361b9c72aa6a452e34290
+2026-12-04T15:55:38.7456103Z ##[endgroup]
+2026-12-04T15:55:38.7456487Z ##[group]Determining the checkout info
+2026-12-04T15:55:38.7457047Z ##[endgroup]
+2026-12-04T15:55:38.7461068Z [command]/usr/bin/git sparse-checkout disable
+2026-12-04T15:55:38.7513192Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+2026-12-04T15:55:38.7544444Z ##[group]Checking out the ref
+2026-12-04T15:55:38.7548381Z [command]/usr/bin/git checkout --progress --force -B main refs/remotes/origin/main
+2026-12-04T15:55:39.0924661Z Switched to a new branch 'main'
+2026-12-04T15:55:39.0928235Z branch 'main' set up to track 'origin/main'.
+2026-12-04T15:55:39.0972241Z ##[endgroup]
+2026-12-04T15:55:39.1024195Z [command]/usr/bin/git log -1 --format=%H
+2026-12-04T15:55:39.1050745Z bfa5373abe91734735f361b9c72aa6a452e34290
+2026-12-04T15:55:39.1339662Z ##[group]Run actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+2026-12-04T15:55:39.1339996Z with:
+2026-12-04T15:55:39.1340189Z   pattern: oracle-records-*
+2026-12-04T15:55:39.1340387Z   path: records
+2026-12-04T15:55:39.1340573Z   merge-multiple: false
+2026-12-04T15:55:39.1340776Z   repository: rheon-dev/rheon
+2026-12-04T15:55:39.1340976Z   run-id: 47336142302
+2026-12-04T15:55:39.1341162Z   skip-decompress: false
+2026-12-04T15:55:39.1341364Z   digest-mismatch: error
+2026-12-04T15:55:39.1341541Z env:
+2026-12-04T15:55:39.1341707Z   CARGO_TERM_COLOR: always
+2026-12-04T15:55:39.1341903Z   CARGO_INCREMENTAL: 0
+2026-12-04T15:55:39.1342092Z   UV_PYTHON: 3.12
+2026-12-04T15:55:39.1342269Z ##[endgroup]
+2026-12-04T15:55:39.6483223Z Found 43 artifact(s)
+2026-12-04T15:55:39.6484054Z Filtering artifacts by pattern 'oracle-records-*'
+2026-12-04T15:55:39.6500745Z Preparing to download the following artifacts:
+2026-12-04T15:55:39.6501742Z - oracle-records-6 (ID: 15859032501, Size: 6485, Expected Digest: sha256:1298035cba8e21438c69c394cbe4e71aeda05d9dd8ce67df2950d411d794d458)
+2026-12-04T15:55:39.6502879Z - oracle-records-3 (ID: 15858326287, Size: 6559, Expected Digest: sha256:c514d7a46c79737595a452e5d124adcf17bca181de32e8711c1c9283a602418a)
+2026-12-04T15:55:39.6504202Z - oracle-records-4 (ID: 15857523796, Size: 7032, Expected Digest: sha256:c0c4771cb37e3f31cbf898d1f7cb6a89849b1f63c717013edf5da518fb767535)
+2026-12-04T15:55:39.6505385Z - oracle-records-1 (ID: 15857521631, Size: 6395, Expected Digest: sha256:c0a4524f166cc9c3830fe94e1dabfdf75fe6cee10c3f19df4e4312ec28e71c0e)
+2026-12-04T15:55:39.6506490Z - oracle-records-2 (ID: 15856932471, Size: 7151, Expected Digest: sha256:b32081670b4968b3a54242b69909cbda509b469224d9acf53114c04cc90a78fd)
+2026-12-04T15:55:39.6507697Z - oracle-records-8 (ID: 15856917388, Size: 6370, Expected Digest: sha256:d3fdaaf92b6ac48d1b12432e73f5ff47128f963fc5879c34bc8e7b07073d5a7e)
+2026-12-04T15:55:39.6508994Z - oracle-records-10 (ID: 15856686498, Size: 7155, Expected Digest: sha256:50970898d1b4e172a21500cecd244d7d5dcb4cac2220ab70cbb3c6e2537ff35e)
+2026-12-04T15:55:39.6510248Z - oracle-records-9 (ID: 15856191856, Size: 6259, Expected Digest: sha256:fe93d5b8540f69e4ab689f03c355069961c0302a51a67dd5cc23f198cc6d2e21)
+2026-12-04T15:55:39.6511466Z - oracle-records-12 (ID: 15855272804, Size: 6314, Expected Digest: sha256:4ce76b8b4a65144f8afc42d77ff4a9e14ae8569cc3c3ddd3a6c8e90c374d9a4a)
+2026-12-04T15:55:39.6512672Z - oracle-records-7 (ID: 15855107236, Size: 5876, Expected Digest: sha256:27717ebba255ef3f3e1f5cff698b6e9e8bd8973e99aaa5cab6b50f6c63eecd07)
+2026-12-04T15:55:39.6513832Z - oracle-records-11 (ID: 15853751709, Size: 6280, Expected Digest: sha256:3c203a0f9480c5106c2e6c28f10e4474e2f4b38552aa18ea2be6a49e7f83e127)
+2026-12-04T15:55:39.6514729Z - oracle-records-5 (ID: 15850546755, Size: 6351, Expected Digest: sha256:3a9b49f364bd06d5728febc62177de8593b9ebe11869c2ed36d6966867b9dea0)
+2026-12-04T15:55:40.1401435Z Redirecting to blob download url: https://productionresultssa16.blob.core.windows.net/actions-results/77434583-e95a-482c-a7fe-a4a507f91b90/workflow-job-run-c77af18c-9bae-5b36-817f-c8514a0f4097/artifacts/029d7039a2f6886eaf3543f52576254be005b9011a603d2c4e7cc88b6333dc5d.zip
+2026-12-04T15:55:40.1402804Z Starting download of artifact to: /home/runner/work/rheon/rheon/records/oracle-records-7
+2026-12-04T15:55:40.1419221Z Redirecting to blob download url: https://productionresultssa16.blob.core.windows.net/actions-results/77434583-e95a-482c-a7fe-a4a507f91b90/workflow-job-run-3d74fe7c-4f5e-5272-b7ef-6f9e031a445a/artifacts/ae6d6a301ccaba2990e773d6ad9b1c1a7283bb6cd5dceb78c3b094af681b5093.zip
+2026-12-04T15:55:40.1420831Z Starting download of artifact to: /home/runner/work/rheon/rheon/records/oracle-records-8
+2026-12-04T15:55:40.1436626Z Redirecting to blob download url: https://productionresultssa16.blob.core.windows.net/actions-results/77434583-e95a-482c-a7fe-a4a507f91b90/workflow-job-run-577273f2-7b54-54fe-960f-0b4816da67c7/artifacts/2ecd10d4694a024659101ec815642eeb87cd420619bd164e2d9cf807b6602066.zip
+2026-12-04T15:55:40.1438474Z Starting download of artifact to: /home/runner/work/rheon/rheon/records/oracle-records-10
+2026-12-04T15:55:40.1442025Z Redirecting to blob download url: https://productionresultssa16.blob.core.windows.net/actions-results/77434583-e95a-482c-a7fe-a4a507f91b90/workflow-job-run-2e3a19fc-01b8-5396-a071-b3be6fd400e2/artifacts/f586824685707ab6e8cf4cf4b304bc309bace79b594b071abf4209f6ce6e403d.zip
+2026-12-04T15:55:40.1443868Z Starting download of artifact to: /home/runner/work/rheon/rheon/records/oracle-records-2
+2026-12-04T15:55:40.1493277Z Redirecting to blob download url: https://productionresultssa16.blob.core.windows.net/actions-results/77434583-e95a-482c-a7fe-a4a507f91b90/workflow-job-run-c0a91b7a-bcd1-5769-bbf3-425cff5626c2/artifacts/20e87536f6c994b7a7d3abf00939d9bb2e0a9f3e9c4616a753d5c598cb498ac3.zip
+2026-12-04T15:55:40.1494505Z Starting download of artifact to: /home/runner/work/rheon/rheon/records/oracle-records-11
+2026-12-04T15:55:40.1502144Z Redirecting to blob download url: https://productionresultssa16.blob.core.windows.net/actions-results/77434583-e95a-482c-a7fe-a4a507f91b90/workflow-job-run-5dd88206-e300-5feb-b27f-ebbf0cdfe09d/artifacts/11ae2582a6fc4a8ca6088b0d3724b5638d64467f32b4d77a9069d6d664113d0c.zip
+2026-12-04T15:55:40.1503170Z Starting download of artifact to: /home/runner/work/rheon/rheon/records/oracle-records-12
+2026-12-04T15:55:40.1546816Z Redirecting to blob download url: https://productionresultssa16.blob.core.windows.net/actions-results/77434583-e95a-482c-a7fe-a4a507f91b90/workflow-job-run-20be5e7c-7471-5bc2-9aa7-ab166f1c53c0/artifacts/aa28aa0f9977447eebde3aa7191e7abee78cd441da864473f4a72f0fb759a795.zip
+2026-12-04T15:55:40.1548010Z Starting download of artifact to: /home/runner/work/rheon/rheon/records/oracle-records-9
+2026-12-04T15:55:40.1550885Z Redirecting to blob download url: https://productionresultssa16.blob.core.windows.net/actions-results/77434583-e95a-482c-a7fe-a4a507f91b90/workflow-job-run-ddc1225a-6f64-5dd6-99dc-0aed8a2512e6/artifacts/c756cad326fb101b0e2d6f4452a3904f8967f05412a4a03786723549332a1bf7.zip
+2026-12-04T15:55:40.1552595Z Starting download of artifact to: /home/runner/work/rheon/rheon/records/oracle-records-4
+2026-12-04T15:55:40.1561141Z Redirecting to blob download url: https://productionresultssa16.blob.core.windows.net/actions-results/77434583-e95a-482c-a7fe-a4a507f91b90/workflow-job-run-a5ccb811-f9c0-59df-a6fb-5310cdedf50b/artifacts/1659b4acbf585e6fc6e25f31cbb6d875708c217787d595cf8768f266b437eee4.zip
+2026-12-04T15:55:40.1562314Z Starting download of artifact to: /home/runner/work/rheon/rheon/records/oracle-records-1
+2026-12-04T15:55:40.1579632Z Redirecting to blob download url: https://productionresultssa16.blob.core.windows.net/actions-results/77434583-e95a-482c-a7fe-a4a507f91b90/workflow-job-run-9725a716-5531-5483-85b9-d945c67a159c/artifacts/88a7e9b18b085b4451825b316620af8408d7bed6f700ee186a2d89fac0b06721.zip
+2026-12-04T15:55:40.1581399Z Starting download of artifact to: /home/runner/work/rheon/rheon/records/oracle-records-5
+2026-12-04T15:55:40.1629576Z Redirecting to blob download url: https://productionresultssa16.blob.core.windows.net/actions-results/77434583-e95a-482c-a7fe-a4a507f91b90/workflow-job-run-f5624a9c-03f4-50d3-b1ba-d799bf93ed26/artifacts/273786ee5783dc489c084f8cb24dcbd8d31b6a65d42a9bfcf4cf4825c8269c32.zip
+2026-12-04T15:55:40.1630966Z Starting download of artifact to: /home/runner/work/rheon/rheon/records/oracle-records-6
+2026-12-04T15:55:40.1675437Z Redirecting to blob download url: https://productionresultssa16.blob.core.windows.net/actions-results/77434583-e95a-482c-a7fe-a4a507f91b90/workflow-job-run-8e431fbd-6fcb-5474-9416-87b10e4f5dab/artifacts/5eda91ada9e466738f70ee2349d64e536c9f2ea09e7eda817c98ed70a3bb6ce5.zip
+2026-12-04T15:55:40.1676542Z Starting download of artifact to: /home/runner/work/rheon/rheon/records/oracle-records-3
+2026-12-04T15:55:40.3580253Z (node:2209) [DEP0005] DeprecationWarning: Buffer() is deprecated due to security and usability issues. Please use the Buffer.alloc(), Buffer.allocUnsafe(), or Buffer.from() methods instead.
+2026-12-04T15:55:40.3581611Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-04T15:55:40.3721823Z SHA256 digest of downloaded artifact is 27717ebba255ef3f3e1f5cff698b6e9e8bd8973e99aaa5cab6b50f6c63eecd07
+2026-12-04T15:55:40.3722676Z Artifact download completed successfully.
+2026-12-04T15:55:40.3723436Z SHA256 digest of downloaded artifact is b32081670b4968b3a54242b69909cbda509b469224d9acf53114c04cc90a78fd
+2026-12-04T15:55:40.3724372Z Artifact download completed successfully.
+2026-12-04T15:55:40.3728733Z SHA256 digest of downloaded artifact is d3fdaaf92b6ac48d1b12432e73f5ff47128f963fc5879c34bc8e7b07073d5a7e
+2026-12-04T15:55:40.3729532Z Artifact download completed successfully.
+2026-12-04T15:55:40.3733247Z SHA256 digest of downloaded artifact is 50970898d1b4e172a21500cecd244d7d5dcb4cac2220ab70cbb3c6e2537ff35e
+2026-12-04T15:55:40.3734831Z Artifact download completed successfully.
+2026-12-04T15:55:40.3873786Z SHA256 digest of downloaded artifact is 3c203a0f9480c5106c2e6c28f10e4474e2f4b38552aa18ea2be6a49e7f83e127
+2026-12-04T15:55:40.3874592Z Artifact download completed successfully.
+2026-12-04T15:55:40.3875318Z SHA256 digest of downloaded artifact is fe93d5b8540f69e4ab689f03c355069961c0302a51a67dd5cc23f198cc6d2e21
+2026-12-04T15:55:40.3876040Z Artifact download completed successfully.
+2026-12-04T15:55:40.3876719Z SHA256 digest of downloaded artifact is 4ce76b8b4a65144f8afc42d77ff4a9e14ae8569cc3c3ddd3a6c8e90c374d9a4a
+2026-12-04T15:55:40.3877180Z Artifact download completed successfully.
+2026-12-04T15:55:40.3901791Z SHA256 digest of downloaded artifact is c0a4524f166cc9c3830fe94e1dabfdf75fe6cee10c3f19df4e4312ec28e71c0e
+2026-12-04T15:55:40.3902457Z Artifact download completed successfully.
+2026-12-04T15:55:40.3909117Z SHA256 digest of downloaded artifact is 1298035cba8e21438c69c394cbe4e71aeda05d9dd8ce67df2950d411d794d458
+2026-12-04T15:55:40.3909940Z Artifact download completed successfully.
+2026-12-04T15:55:40.3910827Z SHA256 digest of downloaded artifact is 3a9b49f364bd06d5728febc62177de8593b9ebe11869c2ed36d6966867b9dea0
+2026-12-04T15:55:40.3911669Z Artifact download completed successfully.
+2026-12-04T15:55:40.3912858Z SHA256 digest of downloaded artifact is c0c4771cb37e3f31cbf898d1f7cb6a89849b1f63c717013edf5da518fb767535
+2026-12-04T15:55:40.3913999Z Artifact download completed successfully.
+2026-12-04T15:55:40.3914915Z SHA256 digest of downloaded artifact is c514d7a46c79737595a452e5d124adcf17bca181de32e8711c1c9283a602418a
+2026-12-04T15:55:40.3915638Z Artifact download completed successfully.
+2026-12-04T15:55:40.3916099Z Total of 12 artifact(s) downloaded
+2026-12-04T15:55:40.3921215Z Download artifact has finished successfully
+2026-12-04T15:55:40.4059927Z ##[group]Run python3 scripts/oracles.py raises
+2026-12-04T15:55:40.4060377Z python3 scripts/oracles.py raises
+2026-12-04T15:55:40.4093402Z shell: /usr/bin/bash -e {0}
+2026-12-04T15:55:40.4093958Z env:
+2026-12-04T15:55:40.4094200Z   CARGO_TERM_COLOR: always
+2026-12-04T15:55:40.4094482Z   CARGO_INCREMENTAL: 0
+2026-12-04T15:55:40.4094742Z   UV_PYTHON: 3.12
+2026-12-04T15:55:40.4094982Z ##[endgroup]
+2026-12-04T15:55:45.8980854Z oracles.toml: 65 committed versions read
+2026-12-04T15:55:45.9127801Z ##[group]Run python3 scripts/oracles.py check records --expect-shards 12 --measured measured.json
+2026-12-04T15:55:45.9128495Z python3 scripts/oracles.py check records --expect-shards 12 --measured measured.json
+2026-12-04T15:55:45.9157767Z shell: /usr/bin/bash -e {0}
+2026-12-04T15:55:45.9158043Z env:
+2026-12-04T15:55:45.9158283Z   CARGO_TERM_COLOR: always
+2026-12-04T15:55:45.9158558Z   CARGO_INCREMENTAL: 0
+2026-12-04T15:55:45.9158823Z   UV_PYTHON: 3.12
+2026-12-04T15:55:45.9159068Z ##[endgroup]
+2026-12-04T15:55:46.0416725Z ### Oracle ledger
+2026-12-04T15:55:46.0417011Z 
+2026-12-04T15:55:46.0417161Z 2398 ok, 2 under
+2026-12-04T15:55:46.0417650Z 
+2026-12-04T15:55:46.0417754Z **Tighten:**
+2026-12-04T15:55:46.0417890Z 
+2026-12-04T15:55:46.0418494Z - second_opinion_garch.arch_grids.wait_clear_share.worst: 0.926316 is 0.0736842 from its ideal, under the ledger's 0.921053 (0.0789474) by more than 6%: tighten it to 0.9263158 (`apply`), so the gain is kept.
+2026-12-04T15:55:46.0419634Z - second_opinion_garch.arch_grids.wait_clear_share.p95: 0.926316 is 0.0736842 from its ideal, under the ledger's 0.921053 (0.0789474) by more than 6%: tighten it to 0.9263158 (`apply`), so the gain is kept.
+2026-12-04T15:55:46.0420172Z 
+2026-12-04T15:55:46.0436619Z ##[error]second_opinion_garch.arch_grids.wait_clear_share.worst: 0.926316 is 0.0736842 from its ideal, under the ledger's 0.921053 (0.0789474) by more than 6%: tighten it to 0.9263158 (`apply`), so the gain is kept.
+2026-12-04T15:55:46.0445060Z ##[error]second_opinion_garch.arch_grids.wait_clear_share.p95: 0.926316 is 0.0736842 from its ideal, under the ledger's 0.921053 (0.0789474) by more than 6%: tighten it to 0.9263158 (`apply`), so the gain is kept.
+2026-12-04T15:55:46.0502445Z ##[error]Process completed with exit code 1.
+2026-12-04T15:55:46.0618891Z ##[group]Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+2026-12-04T15:55:46.0619298Z with:
+2026-12-04T15:55:46.0619549Z   name: oracle-ledger-measured
+2026-12-04T15:55:46.0619831Z   path: measured.json
+2026-12-04T15:55:46.0620087Z   if-no-files-found: ignore
+2026-12-04T15:55:46.0620357Z   compression-level: 6
+2026-12-04T15:55:46.0620614Z   overwrite: false
+2026-12-04T15:55:46.0620870Z   include-hidden-files: false
+2026-12-04T15:55:46.0621141Z   archive: true
+2026-12-04T15:55:46.0621383Z env:
+2026-12-04T15:55:46.0621617Z   CARGO_TERM_COLOR: always
+2026-12-04T15:55:46.0621887Z   CARGO_INCREMENTAL: 0
+2026-12-04T15:55:46.0622140Z   UV_PYTHON: 3.12
+2026-12-04T15:55:46.0622376Z ##[endgroup]
+2026-12-04T15:55:46.1836135Z With the provided path, there will be 1 file uploaded
+2026-12-04T15:55:46.1840011Z Artifact name is valid!
+2026-12-04T15:55:46.1853269Z Root directory input is valid!
+2026-12-04T15:55:46.5298985Z Uploading artifact: oracle-ledger-measured.zip
+2026-12-04T15:55:46.5330533Z Beginning upload of artifact content to blob storage
+2026-12-04T15:55:46.8581283Z Uploaded bytes 46354
+2026-12-04T15:55:46.9152986Z Finished uploading artifact content to blob storage!
+2026-12-04T15:55:46.9153972Z SHA256 digest of uploaded artifact is b2b55e11240c9acda16a7be3ffa2cfde64431af68a5d3792be4422f6d27c845a
+2026-12-04T15:55:46.9154605Z Finalizing artifact upload
+2026-12-04T15:55:47.4733269Z Artifact oracle-ledger-measured successfully finalized. Artifact ID 15857234154
+2026-12-04T15:55:47.4734248Z Artifact oracle-ledger-measured has been successfully uploaded! Final size is 46354 bytes. Artifact ID is 15857234154
+2026-12-04T15:55:47.4736894Z Artifact download URL: https://github.com/rheon-dev/rheon/actions/runs/47336142302/artifacts/15857234154
+2026-12-04T15:55:47.4915245Z Post job cleanup.
+2026-12-04T15:55:47.5624569Z [command]/usr/bin/git version
+2026-12-04T15:55:47.5675737Z git version 2.56.1
+2026-12-04T15:55:47.5707428Z Temporarily overriding HOME='/home/runner/work/_temp/265b4701-8bd6-499b-b67b-b2a7f55e9c2a' before making global git config changes
+2026-12-04T15:55:47.5708554Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-04T15:55:47.5711723Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/rheon/rheon
+2026-12-04T15:55:47.5750128Z Removing SSH command configuration
+2026-12-04T15:55:47.5756173Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-04T15:55:47.5794252Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-04T15:55:47.6104285Z Removing HTTP extra header
+2026-12-04T15:55:47.6105049Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-04T15:55:47.6147237Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-04T15:55:47.6436961Z Removing includeIf entries pointing to credentials config files
+2026-12-04T15:55:47.6443063Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-04T15:55:47.6469078Z includeif.gitdir:/home/runner/work/rheon/rheon/.git.path
+2026-12-04T15:55:47.6469687Z includeif.gitdir:/home/runner/work/rheon/rheon/.git/worktrees/*.path
+2026-12-04T15:55:47.6470200Z includeif.gitdir:/github/workspace/.git.path
+2026-12-04T15:55:47.6470635Z includeif.gitdir:/github/workspace/.git/worktrees/*.path
+2026-12-04T15:55:47.6476462Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/home/runner/work/rheon/rheon/.git.path
+2026-12-04T15:55:47.6499383Z /home/runner/work/_temp/git-credentials-0471518a-7ebf-46e1-a0c5-c16920597b98.config
+2026-12-04T15:55:47.6508444Z [command]/usr/bin/git config --local --unset includeif.gitdir:/home/runner/work/rheon/rheon/.git.path \/home\/runner\/work\/_temp\/git\-credentials\-0471518a\-7ebf\-46e1\-a0c5\-c16920597b98\.config
+2026-12-04T15:55:47.6545553Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/home/runner/work/rheon/rheon/.git/worktrees/*.path
+2026-12-04T15:55:47.6570043Z /home/runner/work/_temp/git-credentials-0471518a-7ebf-46e1-a0c5-c16920597b98.config
+2026-12-04T15:55:47.6585581Z [command]/usr/bin/git config --local --unset includeif.gitdir:/home/runner/work/rheon/rheon/.git/worktrees/*.path \/home\/runner\/work\/_temp\/git\-credentials\-0471518a\-7ebf\-46e1\-a0c5\-c16920597b98\.config
+2026-12-04T15:55:47.6619443Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/github/workspace/.git.path
+2026-12-04T15:55:47.6641974Z /github/runner_temp/git-credentials-0471518a-7ebf-46e1-a0c5-c16920597b98.config
+2026-12-04T15:55:47.6649397Z [command]/usr/bin/git config --local --unset includeif.gitdir:/github/workspace/.git.path \/github\/runner_temp\/git\-credentials\-0471518a\-7ebf\-46e1\-a0c5\-c16920597b98\.config
+2026-12-04T15:55:47.6681526Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/github/workspace/.git/worktrees/*.path
+2026-12-04T15:55:47.6703412Z /github/runner_temp/git-credentials-0471518a-7ebf-46e1-a0c5-c16920597b98.config
+2026-12-04T15:55:47.6741391Z [command]/usr/bin/git config --local --unset includeif.gitdir:/github/workspace/.git/worktrees/*.path \/github\/runner_temp\/git\-credentials\-0471518a\-7ebf\-46e1\-a0c5\-c16920597b98\.config
+2026-12-04T15:55:47.6776113Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-04T15:55:47.7023270Z Removing credentials config '/home/runner/work/_temp/git-credentials-0471518a-7ebf-46e1-a0c5-c16920597b98.config'
+2026-12-04T15:55:47.7170213Z Cleaning up orphan processes

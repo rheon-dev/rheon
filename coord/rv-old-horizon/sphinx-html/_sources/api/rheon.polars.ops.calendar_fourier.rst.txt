@@ -1,0 +1,4 @@
+rheon.polars.ops.calendar_fourier
+=================================
+
+.. autofunction:: rheon.polars.ops.calendar_fourier

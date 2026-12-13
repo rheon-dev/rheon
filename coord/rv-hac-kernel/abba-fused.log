@@ -1,0 +1,12 @@
+base=b2e4e0dc5 prev=a063299f5 new=working tree (dev-wheel builds); 12 runs each, order base prev new new prev base x6
+22:18  up 40 days, 23 hrs, 3 users, load averages: 17.83 22.68 22.19
+plain: base 352 ns  a063299f5 351 ns (-0.3%)  new 355 ns (+0.6% vs base, +0.9% vs a063299f5)  (n=12,12,12)
+22:18  up 40 days, 23 hrs, 3 users, load averages: 16.16 22.00 21.95
+robust_nolag: base 1007 ns  a063299f5 1034 ns (+2.7%)  new 1004 ns (-0.3% vs base, -2.9% vs a063299f5)  (n=12,12,12)
+22:19  up 40 days, 23:01, 3 users, load averages: 13.32 20.76 21.51
+robust_lags: base 1855 ns  a063299f5 1858 ns (+0.2%)  new 1493 ns (-19.5% vs base, -19.6% vs a063299f5)  (n=12,12,12)
+22:20  up 40 days, 23:01, 3 users, load averages: 16.87 20.33 21.29
+diag: base 5804 ns  a063299f5 5731 ns (-1.3%)  new 5553 ns (-4.3% vs base, -3.1% vs a063299f5)  (n=12,12,12)
+22:22  up 40 days, 23:04, 3 users, load averages: 15.63 19.74 21.01
+robust: base 1835 ns  a063299f5 2404 ns (+31.0%)  new 1710 ns (-6.8% vs base, -28.9% vs a063299f5)  (n=12,12,12)
+22:23  up 40 days, 23:05, 3 users, load averages: 14.66 18.88 20.62

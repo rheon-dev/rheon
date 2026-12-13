@@ -1,0 +1,16 @@
+        specs: Iterable[dict[str, Any]] | None,
+        threads: int | None = None,
+        max_total_bytes: float | None = None,
+    ) -> ModelBank:
+        """:meth:`load_bytes`, for each public method that loads."""
+        specs_json = _json(list(specs)) if specs is not None else None
+>       native = _native.ModelBank.load_bytes(data, specs_json, threads, max_total_bytes)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       ValueError: state file: its specs do not match the bank's specs: spec "m" (1 of 1) differs at model.ridge: null in the file, 1e-6 in the bank. Load the state with the specs it was saved with.
+
+python/rheon/polars/_bank.py:5046: ValueError
+=========================== short test summary info ============================
+FAILED tests/test_pinned_defaults.py::test_a_flipped_builder_default_moves_new_banks_only
+FAILED tests/test_pinned_defaults.py::test_a_default_spelled_out_loads_and_another_value_is_refused
+2 failed in 0.18s
+E       ValueError: state file: its specs do not match the bank's specs: spec "m" (1 of 1) differs at drift_delta: 3.0 in the file, null in the bank. Load the state with the specs it was saved with.

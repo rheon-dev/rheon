@@ -1,0 +1,15 @@
+failures:
+
+---- qp::tests::the_solution_scales_with_the_target_at_every_scale stdout ----
+
+thread 'qp::tests::the_solution_scales_with_the_target_at_every_scale' (577036146) panicked at crates/rheon-core/src/qp_tests.rs:655:17:
+case 0, s = 1e-10: coef 0 is 0e0, the oracle 1.3448702310855136e-11 (got [0.0, 0.0, 2.974982724434264e-11, 2.1445592033337633e-11, 3.675453156763376e-11, 0.0])
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    qp::tests::the_solution_scales_with_the_target_at_every_scale
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 4691 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p rheon-core --lib`

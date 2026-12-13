@@ -1,0 +1,18 @@
+PASTBOUND pa through step: 2 > 1
+PASTBOUND ewridge_k5 through step: 2 > 1
+PASTBOUND ewridge_k20 through step: 2 > 1
+PASTBOUND sgd through step: 2 > 1
+PASTBOUND sgd_huber through step: 2 > 1
+PASTBOUND holt through step: 2 > 1
+PASTBOUND ftrl through step: 2 > 1
+PASTBOUND rls through step: 2 > 1
+PASTBOUND kalman through step: 2 > 1
+PASTBOUND glm_k20 through step: 2 > 1
+PASTBOUND lasso k=20, 4 targets: 3 > 2
+PASTBOUND huber_k20 through step: 2 > 1
+PASTBOUND expectile_k20 through step: 2 > 1
+PASTBOUND lasso_k20 through step: 3.708 > 2.77
+PASTBOUND garch through step: 2.001 > 1.002
+PASTBOUND garch_figarch through step: 2.001 > 1.002
+PASTBOUND expectile_window through step: 12.172 > 11.19
+test result: ok. 28 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 230.24s

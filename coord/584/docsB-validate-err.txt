@@ -1,0 +1,3 @@
+/Users/hgilde/dev/polars-online/.claude/slots/1/scripts/validate.py:105: ReadinessWarning: spec "plain": the coefficient of "x0" is 0.0136 data and 0.987 ridge, so its support_coef is below 0.5 and the rows do not determine it. Where the column duplicates another or is constant, predictions are unaffected but the coefficient's split among such columns is arbitrary, and where the ridge is as large as the feature's variance, the ridge shrinks the coefficient toward 0. Remove the duplicated or constant column, or lower ridge below the feature's variance.
+  out = bank.fit_predict(df)
+uv run python scripts/validate.py > ../../coord/584/docsB-validation.md  0.76s user 0.76s system 351% cpu 0.433 total

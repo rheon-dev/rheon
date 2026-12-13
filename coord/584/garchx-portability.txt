@@ -1,0 +1,13 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.14s
+     Running tests/state_portability.rs (target/debug/deps/state_portability-e4462e1e26bd72b3)
+
+running 6 tests
+test loads_a_state_written_on_another_os ... ok
+test writes_the_handoff_state_when_asked ... ok
+test the_streams_are_the_same_bits_on_every_os ... ok
+test state_bytes_are_deterministic ... ok
+test garch_carries_a_started_fit_across_the_save ... ok
+test state_round_trips_through_bytes ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.58s
+

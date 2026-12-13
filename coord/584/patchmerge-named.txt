@@ -1,0 +1,70 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.21s
+     Running tests/label_clock.rs (target/debug/deps/label_clock-1c0eefe4c58f80d5)
+
+running 18 tests
+test every_refusal_beside_it_names_the_setting_and_the_remedy ... ok
+test a_label_before_its_row_is_refused_by_name_and_the_bank_is_untouched ... ok
+test a_full_buffer_is_refused_unless_it_drops_its_oldest ... ok
+test a_short_delay_overtakes_a_long_one_and_is_learned_first ... ok
+test neither_a_zero_weight_row_nor_a_null_label_is_held ... ok
+test a_shared_delay_does_not_shrink_the_weight_reported ... ok
+test settled_frac_reads_the_clock_since_the_first_row_as_with_no_delay ... ok
+test a_list_of_one_column_per_target_reads_as_the_column ... ok
+test missing_and_dropped_labels_are_counted ... ok
+test a_temporal_clock_takes_a_temporal_label_column ... ok
+test the_served_predictions_are_the_doubled_streams_scored_copies ... ok
+test the_auto_step_reads_an_embargo_and_a_label_clock_alike_and_nothing_without_a_delay ... ok
+test a_label_that_overtakes_a_skipped_first_rows_starts_the_clock_at_its_own_time ... ok
+test any_chunking_and_a_save_give_the_same_output_under_the_auto_step ... ok
+test any_chunking_and_a_save_while_rows_are_held_give_the_same_output ... ok
+test the_interval_is_the_multiplier_fold_of_the_served_residuals ... ok
+test an_embargo_is_a_label_time_of_the_clock_plus_the_delay_for_every_kind ... ok
+test a_zero_weight_row_and_a_skipped_first_row_step_the_clock_as_under_an_embargo ... ok
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.81s
+
+     Running tests/state_cap_contract.rs (target/debug/deps/state_cap_contract-c3261116bc3cc344)
+
+running 21 tests
+test a_share_is_not_rewritten_inside_a_longer_number ... ok
+test a_refusal_names_a_raise_only_below_the_ceiling ... ok
+test a_setting_past_the_byte_range_is_refused_not_wrapped ... ok
+test a_group_s_parts_share_its_cap ... ok
+test a_count_ceiling_is_not_the_only_bound ... ok
+test a_hmm_grid_s_smoothers_are_held_to_the_spec_s_cap ... ok
+test a_cap_for_a_diagnostic_never_reaches_a_model_that_takes_none ... ok
+test every_data_sized_state_is_held_to_the_spec_s_cap ... ok
+test is_broken_latches_on_mid_chunk_refusal_including_held_rows_fallback ... ok
+test every_kind_s_refusal_under_a_shared_cap_prescribes_a_total ... ok
+test a_session_close_is_held_to_the_cap_on_the_pre_pass ... ok
+test every_kind_takes_the_cap_exactly_where_its_spec_says ... ok
+test a_held_row_refusal_names_only_what_the_spec_takes ... ok
+test the_bank_s_total_refuses_new_groups_past_a_cap_set_and_notices_at_its_default ... ok
+test shared_cap_floor_errors_prescribe_true_total_max_state_bytes ... ok
+test a_bank_at_its_cap_saves_and_goes_on_under_a_larger_one ... ok
+test the_window_and_refit_budgets_are_settings_of_the_run ... ok
+test a_prior_from_childs_cap_is_held_on_both_sides_of_its_threshold ... ok
+test prior_from_child_past_cap_is_refused_before_learning_and_not_broken ... ok
+test rows_held_for_their_labels_are_held_to_the_spec_s_cap ... ok
+test a_parents_session_close_inside_the_chunk_replays_as_the_run ... ok
+
+test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.24s
+
+rust polars exit 0
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.12s
+     Running tests/parity.rs (target/debug/deps/parity-a8c2335917e7a1c5)
+
+running 5 tests
+test more_seeds_give_the_frame_paths_outputs_and_state_to_the_bit ... ignored, extended: more seeds and threads of the realistic stream
+test prior_from_cap_refusal_keeps_rheon_bank_unbroken ... ok
+test the_stream_covers_every_kind_of_output_field ... ok
+test a_realistic_stream_gives_the_frame_paths_outputs_and_state_to_the_bit ... ok
+test one_thread_gives_the_same_bits ... ok
+
+test result: ok. 4 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.32s
+
+rust bank exit 0
+........................................................................ [ 88%]
+.............................................                            [100%]
+405 passed in 13.66s
+pytest exit 0

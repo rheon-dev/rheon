@@ -1,0 +1,44 @@
+Uninstalled 1 package in 0.64ms
+Installed 1 package in 2ms
+rerun: 1 groups: second_opinion_garch.arch_grids
+rerun: $ uv run pytest -q -m oracle_grid -n 4 --dist worksteal tests/test_second_opinion_garch.py::test_at_100k_rows_the_free_forms_are_the_batch_fit[egarch] tests/test_second_opinion_garch.py::test_at_100k_rows_the_free_forms_are_the_batch_fit[figarch] tests/test_second_opinion_garch.py::test_at_100k_rows_the_free_forms_are_the_batch_fit[garch] tests/test_second_opinion_garch.py::test_at_100k_rows_the_free_forms_are_the_batch_fit[garch_skewt] tests/test_second_opinion_garch.py::test_at_100k_rows_the_free_forms_are_the_batch_fit[garch_t] tests/test_second_opinion_garch.py::test_at_100k_rows_the_free_forms_are_the_batch_fit[gjr] tests/test_second_opinion_garch.py::test_at_100k_rows_the_free_forms_are_the_batch_fit[gjr_t] tests/test_second_opinion_garch.py::test_fifty_seeds_a_form_against_arch[egarch] tests/test_second_opinion_garch.py::test_fifty_seeds_a_form_against_arch[egarch_985] tests/test_second_opinion_garch.py::test_fifty_seeds_a_form_against_arch[figarch] tests/test_second_opinion_garch.py::test_fifty_seeds_a_form_against_arch[garch] tests/test_second_opinion_garch.py::test_fifty_seeds_a_form_against_arch[garch_skewt] tests/test_second_opinion_garch.py::test_fifty_seeds_a_form_against_arch[garch_t] tests/test_second_opinion_garch.py::test_fifty_seeds_a_form_against_arch[gjr] tests/test_second_opinion_garch.py::test_fifty_seeds_a_form_against_arch[gjr_t] tests/test_second_opinion_garch.py::test_fifty_seeds_of_the_targeted_form tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[hi-egarch-1000] tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[hi-egarch-2000] tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[hi-egarch-500] tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[hi-egarch_985-1000] tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[hi-egarch_985-2000] tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[hi-egarch_985-500] tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[hi-figarch-2000] tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[hi-garch-1000] tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[hi-garch-2000] tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[hi-garch-500] tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[hi-garch_skewt-1000] tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[hi-garch_skewt-2000] tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[hi-garch_skewt-500] tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[hi-garch_t-1000] tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[hi-garch_t-2000] tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[hi-garch_t-500] tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[hi-gjr-1000] tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[hi-gjr-2000] tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[hi-gjr-500] tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[hi-gjr_t-1000] tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[hi-gjr_t-2000] tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[hi-gjr_t-500] tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[lo-egarch-1000] tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[lo-egarch-2000] tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[lo-egarch-500] tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[lo-garch-1000] tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[lo-garch-2000] tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[lo-garch-500] tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[lo-garch_skewt-1000] tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[lo-garch_skewt-2000] tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[lo-garch_skewt-500] tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[lo-garch_t-1000] tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[lo-garch_t-2000] tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[lo-garch_t-500] tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[lo-gjr-1000] tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[lo-gjr-2000] tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[lo-gjr-500] tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[lo-gjr_t-1000] tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[lo-gjr_t-2000] tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[lo-gjr_t-500] tests/test_second_opinion_garch.py::test_the_wait_is_arch_likelihood_ratio_test_on_twenty_seeds
+bringing up nodes...
+bringing up nodes...
+
+.............................................F...........                [100%]
+=================================== FAILURES ===================================
+_________ test_the_wait_is_arch_likelihood_ratio_test_on_twenty_seeds __________
+[gw3] darwin -- Python 3.12.13 /Users/hgilde/dev/polars-online/.claude/slots/1/.venv/bin/python
+
+    @pytest.mark.oracle_grid(reason="20 seeds of 19 truths at 500 rows, two arch fits each")
+    def test_the_wait_is_arch_likelihood_ratio_test_on_twenty_seeds():
+        clear, n, differ = lr_agreement(lr_cases(range(20)))
+        ledger.record("arch_grids", "wait_differs_from_arch", [len(differ)], exact=True)
+        ledger.record("arch_grids", "wait_clear_share", [clear / n], ideal=1.0)
+>       assert clear >= n * 3 // 4 and not differ, (clear, n, differ)
+E       AssertionError: (356, 380, [('hi', 'garch_skewt', 13, 21.70168887763907, np.float64(0.5491345605349965), 'not_identified')])
+E       assert (356 >= ((380 * 3) // 4) and not [('hi', 'garch_skewt', 13, 21.70168887763907, np.float64(0.5491345605349965), 'not_identified')])
+
+tests/test_second_opinion_garch.py:885: AssertionError
+=============================== warnings summary ===============================
+tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[lo-gjr_t-2000]
+  /Users/hgilde/dev/polars-online/.claude/slots/1/.venv/lib/python3.12/site-packages/arch/univariate/distribution.py:852: RuntimeWarning: invalid value encountered in log
+    lls = gammaln((nu + 1) / 2) - gammaln(nu / 2) - log(pi * (nu - 2)) / 2
+
+tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[lo-gjr_t-2000]
+  /Users/hgilde/dev/polars-online/.claude/slots/1/.venv/lib/python3.12/site-packages/arch/univariate/distribution.py:854: RuntimeWarning: invalid value encountered in log
+    lls -= ((nu + 1) / 2) * (log(1 + (resids**2.0) / (sigma2 * (nu - 2))))
+
+tests/test_second_opinion_garch.py::test_the_wait_is_arch_likelihood_ratio_test_on_twenty_seeds
+  /Users/hgilde/dev/polars-online/.claude/slots/1/tests/test_second_opinion_garch.py:785: ConvergenceWarning: The optimizer returned code 4. The message is:
+  Inequality constraints incompatible
+  See scipy.optimize.fmin_slsqp for code meaning.
+  
+    res = full.fit(disp="off", cov_type="classic", options={"maxiter": 1000})
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_second_opinion_garch.py::test_the_wait_is_arch_likelihood_ratio_test_on_twenty_seeds
+1 failed, 56 passed, 3 warnings in 349.12s (0:05:49)
+rerun: FAIL: an oracle test failed; the hashes are not updated
+EXIT 1

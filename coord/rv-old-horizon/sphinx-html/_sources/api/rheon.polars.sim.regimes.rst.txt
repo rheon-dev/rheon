@@ -1,0 +1,4 @@
+rheon.polars.sim.regimes
+========================
+
+.. autofunction:: rheon.polars.sim.regimes

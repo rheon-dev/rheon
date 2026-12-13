@@ -1,0 +1,6 @@
+test bank::damaged_file_tests::a_clocked_embargo_calibration_state_of_wrong_shape_is_refused ... FAILED
+test spec::pinned::tests::released_defaults_are_frozen ... FAILED
+thread 'bank::damaged_file_tests::a_clocked_embargo_calibration_state_of_wrong_shape_is_refused' (581089555) panicked at crates/rheon-polars/src/bank/damaged_file_tests.rs:998:5:
+thread 'spec::pinned::tests::released_defaults_are_frozen' (581090720) panicked at crates/rheon-polars/src/spec/pinned.rs:1146:9:
+test result: FAILED. 702 passed; 2 failed; 2 ignored; 0 measured; 0 filtered out; finished in 8.50s
+error: test failed, to rerun pass `-p rheon-polars --lib`

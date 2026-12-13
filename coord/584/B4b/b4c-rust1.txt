@@ -1,0 +1,91 @@
+     Running unittests src/lib.rs (target/debug/deps/rheon_polars-a399b355ad9fa564)
+test bank::file_encoding::tests::a_failed_write_keeps_its_error_kind ... ok
+test atomic::tests::a_failed_write_leaves_the_destination_alone ... ok
+test bank::notices_tests::a_failed_calls_notices_outlive_a_save ... ok
+test bank::notices_tests::a_notice_left_by_a_call_that_failed_after_learning_is_said_once ... ok
+test result: ok. 581 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 6.68s
+     Running tests/arrow_capsule_import.rs (target/debug/deps/arrow_capsule_import-b7a600c03ed01dcb)
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests/arrow_chunk.rs (target/debug/deps/arrow_chunk-3621cd651415f1fe)
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+     Running tests/audit.rs (target/debug/deps/audit-d4fa0e9e299dd9e6)
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+     Running tests/bank.rs (target/debug/deps/bank-da21c393928b07d4)
+test result: ok. 35 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 0.42s
+     Running tests/cadence_exact.rs (target/debug/deps/cadence_exact-998daee576954981)
+test result: ok. 3 passed; 0 failed; 4 ignored; 0 measured; 0 filtered out; finished in 0.07s
+     Running tests/chunk_plan.rs (target/debug/deps/chunk_plan-8ca490827133ec77)
+test result: ok. 4 passed; 0 failed; 5 ignored; 0 measured; 0 filtered out; finished in 1.48s
+     Running tests/diagnostic_isolation.rs (target/debug/deps/diagnostic_isolation-7f8b61900273ea63)
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.10s
+     Running tests/diagnostic_memories.rs (target/debug/deps/diagnostic_memories-69ea34c447198d9c)
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.82s
+     Running tests/drift_kinds.rs (target/debug/deps/drift_kinds-087d055f997dd246)
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+     Running tests/drift_reset.rs (target/debug/deps/drift_reset-874ec42108afda7d)
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.17s
+     Running tests/embargo_exact.rs (target/debug/deps/embargo_exact-1543d97afd2c6193)
+test result: ok. 7 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 0.72s
+     Running tests/embargo_scoring_step.rs (target/debug/deps/embargo_scoring_step-eec12498fd3cbc85)
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+     Running tests/ewm_moments_bank.rs (target/debug/deps/ewm_moments_bank-34414a04550273ee)
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.24s
+     Running tests/expectile_bank.rs (target/debug/deps/expectile_bank-f8171cb12ada451d)
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.44s
+     Running tests/formula_targets.rs (target/debug/deps/formula_targets-4b9b63de548fd1e1)
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.45s
+     Running tests/gate_isolation.rs (target/debug/deps/gate_isolation-e6487175ab1a5474)
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+     Running tests/gram_jobs.rs (target/debug/deps/gram_jobs-cc441a3a609ef33e)
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+     Running tests/hawkes_clock_window.rs (target/debug/deps/hawkes_clock_window-579ad4b4eea12716)
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.43s
+     Running tests/inline_pool.rs (target/debug/deps/inline_pool-7a76a1e7c613cf86)
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+     Running tests/kalman_smooth.rs (target/debug/deps/kalman_smooth-94496b22ae1d6dea)
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.33s
+     Running tests/krls_bank.rs (target/debug/deps/krls_bank-fd9649f3db66476b)
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+     Running tests/label_clock.rs (target/debug/deps/label_clock-2773fa804c88004a)
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.08s
+     Running tests/last_row.rs (target/debug/deps/last_row-556c7945c2950f16)
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+     Running tests/notice_paths.rs (target/debug/deps/notice_paths-49a799ba2999524b)
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.40s
+     Running tests/output_index.rs (target/debug/deps/output_index-9c0362b3ed4fd5a7)
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+     Running tests/power_variation_bank.rs (target/debug/deps/power_variation_bank-7ab99678613aae83)
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.43s
+     Running tests/predict_floor_stamp.rs (target/debug/deps/predict_floor_stamp-fbf784dad8640ce6)
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.09s
+     Running tests/realized_bank.rs (target/debug/deps/realized_bank-86b45e47651c0868)
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.23s
+     Running tests/refit_budget.rs (target/debug/deps/refit_budget-7818e6d230807e32)
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.61s
+     Running tests/review_surface.rs (target/debug/deps/review_surface-86b5b0e0ab03b546)
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+     Running tests/runner.rs (target/debug/deps/runner-d8fdd9aea56acb70)
+test a_failed_run_publishes_the_closed_groups_it_drained ... ok
+test a_failed_run_leaves_the_previous_output_where_it_was ... ok
+test result: ok. 31 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.41s
+     Running tests/seqtest.rs (target/debug/deps/seqtest-062dc8546d0b485f)
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.16s
+     Running tests/spec_defaults.rs (target/debug/deps/spec_defaults-f1f8650fba4f7d08)
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+     Running tests/spec_floats.rs (target/debug/deps/spec_floats-c6dfcfd01f2bc3d7)
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests/spec_inf.rs (target/debug/deps/spec_inf-849a5d37176cb895)
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests/spec_refusals.rs (target/debug/deps/spec_refusals-b50204284bf63173)
+test result: ok. 44 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+     Running tests/spec_shards.rs (target/debug/deps/spec_shards-f5f9846d5ea2ce89)
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests/state_checksum.rs (target/debug/deps/state_checksum-b14f2eb7d45ac0d9)
+test result: ok. 7 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 1.08s
+     Running tests/state_fixtures.rs (target/debug/deps/state_fixtures-797074a61c31f403)
+test every_fixture_loads_goes_on_to_the_bit_and_saves_its_bytes_again ... FAILED
+test extra::the_committed_fixtures_are_what_this_build_writes ... FAILED
+thread 'every_fixture_loads_goes_on_to_the_bit_and_saves_its_bytes_again' (397038673) panicked at crates/rheon-polars/tests/state_fixtures.rs:4377:9:
+thread 'extra::the_committed_fixtures_are_what_this_build_writes' (397038696) panicked at crates/rheon-polars/tests/state_fixtures_extra/mod.rs:1482:5:
+test result: FAILED. 25 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.75s
+error: test failed, to rerun pass `-p rheon-polars --test state_fixtures`

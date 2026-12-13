@@ -1,0 +1,158 @@
+quick: 8 changed paths
+quick: cargo test -p rheon-bench
+quick: 21 test files: tests/test_budgets.py tests/test_budgets_memory.py tests/test_changelog_shape.py tests/test_dist_fit.py tests/test_garch.py tests/test_hoeffding_tree_classifier.py tests/test_hoeffding_tree_regressor.py tests/test_model_registry.py tests/test_old_names.py tests/test_oracle_ledger.py tests/test_release_compare.py tests/test_release_packaging.py tests/test_release_workflow.py tests/test_released_state.py tests/test_repo_hygiene.py tests/test_script_output_encoding.py tests/test_second_opinion_garch.py tests/test_second_opinion_garch_horizons.py tests/test_second_opinion_skewt.py tests/test_second_opinion_special.py tests/test_second_opinion_t.py
+quick: the oracle hash guard for 1 groups: second_opinion_garch.arch_grids
+quick: $ cargo test -p rheon-bench -- --include-ignored
+   Compiling rheon-bench v2.1.0 (/Users/hgilde/dev/polars-online/.claude/slots/3/crates/rheon-bench)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.08s
+     Running unittests src/lib.rs (target/debug/deps/rheon_bench-87f90074d8b9d11c)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/allocations.rs (target/debug/deps/allocations-d94dddba7c58388f)
+
+running 28 tests
+test feature_health_and_specification_allocate_nothing_a_row ... ok
+test deco_standardises_a_row_once ... ok
+test ewridge_reads_its_kish_sizes_in_place ... ok
+test ewridge_reads_its_prediction_and_shares_into_kept_buffers ... ok
+test hmm_and_deco_keep_their_factors_working_space ... ok
+test corrchange_reads_its_rows_where_they_are ... ok
+test hmm_builds_its_transition_matrix_once_a_row ... ok
+test ew_cov_with_lags_allocates_no_more_than_without ... ok
+test ewridge_solves_allocate_nothing_in_any_system ... ok
+test the_freeze_reserves_the_rows_it_replays ... ok
+test sarima_keeps_its_steps_working_space ... ok
+test ar_reads_its_system_in_place ... ok
+test bocpd_keeps_its_rows_working_space ... ok
+test the_monitor_kind_copies_a_spans_rows_into_the_last_spans ... ok
+test ewridge_keeps_its_solves_working_space ... ok
+test the_held_median_allocates_nothing_a_row ... ok
+test a_windowed_row_reads_its_window_in_kept_buffers ... ok
+test rcov_copies_a_return_into_the_one_its_rings_let_go ... ok
+test the_window_operators_keep_their_pending_list ... ok
+test huber_reports_its_scales_into_the_kept_buffer ... ok
+test hmm_with_a_shared_covariance_allocates_nothing_a_row ... ok
+test bandit_reads_its_factors_in_kept_buffers ... ok
+test huber_keeps_its_solves_working_space ... ok
+test ew_class_and_quantile_keep_their_buffers_between_rows ... ok
+test the_cheap_models_step_into_a_kept_buffer_without_allocating ... ok
+test lasso_reads_its_selection_errors_in_place ... ok
+test the_window_kind_allocates_nothing_a_row ... ok
+test the_models_since_2_0_step_into_a_kept_buffer has been running for over 60 seconds
+test the_models_since_2_0_step_into_a_kept_buffer ... ok
+
+test result: ok. 28 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 217.38s
+
+     Running tests/bank_allocations.rs (target/debug/deps/bank_allocations-744f5135a72e4a4d)
+
+running 1 test
+test a_grouped_bank_allocates_for_its_chunk_not_for_each_group ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.23s
+
+     Running tests/corrchange_allocs.rs (target/debug/deps/corrchange_allocs-8ed49b4e77b33d35)
+
+running 1 test
+test the_window_kind_allocates_a_few_times_a_row ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+     Running tests/product_memory.rs (target/debug/deps/product_memory-64a4d5d00a57b0eb)
+
+running 2 tests
+test the_models_since_2_0_run_no_product ... ok
+test a_product_allocates_a_bounded_amount_on_each_thread ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.06s
+
+     Running tests/scaling.rs (target/debug/deps/scaling-8adf1b07f8291f40)
+
+running 8 tests
+test every_cell_is_held_by_one_test ... ok
+test every_kind_has_its_cells ... ok
+test the_linear_models_grow_as_declared ... ok
+test the_runner_windows_and_samplers_grow_as_declared ... ok
+test the_moment_models_grow_as_declared ... ok
+test the_bank_grows_as_declared ... ok
+test the_robust_and_gradient_models_grow_as_declared ... ok
+test the_state_and_cluster_models_grow_as_declared has been running for over 60 seconds
+test the_state_and_cluster_models_grow_as_declared ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 64.59s
+
+     Running tests/solve_threads.rs (target/debug/deps/solve_threads-f16bd20aa55eba4c)
+
+running 1 test
+test only_the_pool_bounds_the_threads_that_multiply ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.81s
+
+     Running tests/window_memory.rs (target/debug/deps/window_memory-dab6b70594697980)
+
+running 2 tests
+test a_banks_windowed_ridge_holds_about_what_the_budget_counts ... ok
+test a_snapshot_holds_about_what_the_budget_counts ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.89s
+
+     Running tests/workloads.rs (target/debug/deps/workloads-07d4f8937d5bdb2f)
+
+running 13 tests
+test the_bench_names_every_case_and_nothing_else ... ok
+test every_clock_case_stamps_every_row_and_caps_none ... ok
+test every_bar_case_closes_bars_through_its_block ... ok
+test the_invert_case_solves_every_row_of_its_block ... ok
+test the_scaling_cells_budgets_toml_holds_are_the_benchs ... ok
+test the_formula_target_case_holds_about_a_thousand_rows ... ok
+test every_window_case_reads_its_block_inside_the_first_window ... ok
+test every_silent_case_reaches_its_path ... ok
+test every_wide_case_learns_its_block_in_runs_on_its_pool ... ok
+test every_bank_case_learns_its_block_below_the_parallel_threshold ... ok
+test the_poll_cases_are_one_workload_two_ways ... ok
+test every_model_case_predicts_on_every_row_of_its_block ... ok
+test every_model_case_is_the_same_count_of_work_each_time ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 43.67s
+
+   Doc-tests rheon_bench
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+quick: $ uv run pytest -q -n 4 --dist worksteal -m not soak and not oracle_grid tests/test_budgets.py tests/test_budgets_memory.py tests/test_changelog_shape.py tests/test_dist_fit.py tests/test_garch.py tests/test_hoeffding_tree_classifier.py tests/test_hoeffding_tree_regressor.py tests/test_model_registry.py tests/test_old_names.py tests/test_oracle_ledger.py tests/test_release_compare.py tests/test_release_packaging.py tests/test_release_workflow.py tests/test_released_state.py tests/test_repo_hygiene.py tests/test_script_output_encoding.py tests/test_second_opinion_garch.py tests/test_second_opinion_garch_horizons.py tests/test_second_opinion_skewt.py tests/test_second_opinion_special.py tests/test_second_opinion_t.py
+bringing up nodes...
+bringing up nodes...
+
+........................................................................ [ 12%]
+........................................................................ [ 25%]
+........................................................................ [ 37%]
+........................................................................ [ 50%]
+........................................................................ [ 62%]
+........................................................................ [ 75%]
+........................................................................ [ 88%]
+....................................................................     [100%]
+=============================== warnings summary ===============================
+tests/test_hoeffding_tree_regressor.py::test_zero_weight_invariance_and_cap_save_resume
+  /Users/hgilde/dev/polars-online/.claude/slots/3/tests/test_hoeffding_tree_regressor.py:564: ReadinessWarning: spec "m": hoeffding_tree_regressor's max_state_bytes=6000 holds the observers of 2 leaves at once (4 features at max_slots=16, 1 target(s)), so leaves stop splitting early. Raise max_state_bytes to at least 10272, or lower max_slots to 9.
+    spec = rp.spec.hoeffding_tree_regressor(
+
+tests/test_hoeffding_tree_regressor.py::test_regressor_refusals
+  /Users/hgilde/dev/polars-online/.claude/slots/3/tests/test_hoeffding_tree_regressor.py:638: ReadinessWarning: spec "m": hoeffding_tree_regressor's max_state_bytes=2639 holds the observers of 1 leaves at once (2 features at max_slots=32, 1 target(s)), so leaves stop splitting early. Raise max_state_bytes to at least 10256, or lower max_slots to 8.
+    rp.spec.hoeffding_tree_regressor("m", **base, max_state_bytes=one_leaf_1t)
+
+tests/test_second_opinion_garch.py::test_the_default_start_on_btc_one_minute_returns
+tests/test_second_opinion_garch.py::test_the_default_start_on_btc_one_minute_returns
+  /Users/hgilde/dev/polars-online/.claude/slots/3/tests/test_second_opinion_garch.py:660: ConvergenceWarning: The optimizer returned code 4. The message is:
+  Inequality constraints incompatible
+  See scipy.optimize.fmin_slsqp for code meaning.
+  
+    np.asarray(am.fit(disp="off", starting_values=sv, options={"maxiter": 1000}).params)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+572 passed, 4 warnings in 106.68s (0:01:46)
+quick: PASS (the mapped tests only; the essentials gate runs on the merged wave)
+quick exit 0

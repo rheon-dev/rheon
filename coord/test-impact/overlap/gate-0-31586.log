@@ -1,0 +1,43 @@
+gate: the extended tier, in 4 processes (cargo-nextest)
+uv lock               OK (0 s)
+static checks         OK (26 s)
+cargo fmt             OK (19 s)
+cargo clippy          OK (68 s)
+ruff format           OK (0 s)
+ruff check            OK (0 s)
+mypy                  OK (0 s)
+cargo nextest         OK (886 s)
+cargo doctests        OK (8 s)
+maturin develop       OK (894 s, beside the Rust tests)
+pytest                FAILED (614 s)
+pytest serial         OK (316 s)
+sphinx                OK (15 s)
+gate: 1952 s in all
+
+--- pytest ---
+      /Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_kalman.py:381: RheonWarning: spec "m": p0=1e+12 holds the covariance P at 1e+12 times the noise, and the default covariance_form rounds at that size, losing about 12 of the doubles' 16 digits in the coefficients (at p0=1e15 its predictions were 0.78 off statsmodels' exact diffuse filter). Set covariance_form="square_root", which holds P as its square root and rounds at sqrt(p0), or lower p0.
+        bank = rp.ModelBank([rp.spec.kalman("m", **{**base, **kw})], threads=1)
+    
+    tests/test_label_delay.py::TestTheReleaseIsExact::test_a_row_is_learned_exactly_one_embargo_later[ms]
+    tests/test_label_delay.py::TestTheReleaseIsExact::test_a_row_is_learned_exactly_one_embargo_later[us]
+    tests/test_label_delay.py::TestTheReleaseIsExact::test_a_row_is_learned_exactly_one_embargo_later[ns]
+      /Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_label_delay.py:632: ReadinessWarning: spec "m": a group holds 507216 bytes of rows until their labels are known, past the 262144 a group's state is held to where max_state_bytes is not given, which a future major release refuses. Give max_state_bytes to choose the cap, with max_held_rows to size the held rows' part of it, or shorten the embargo.
+        out = rp.ModelBank([s]).fit_predict(df)["m"].struct
+    
+    -- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+    =========================== short test summary info ============================
+    SKIPPED [2] tests/test_portability.py:745: the \\?\ prefix is a Windows spelling
+    SKIPPED [2] tests/test_clock_events_every_kind.py:499: ar: no clock rewrite both breaks and steps by a gap under the cap
+    SKIPPED [2] tests/test_clock_events_every_kind.py:499: power_variation: no clock rewrite both breaks and steps by a gap under the cap
+    SKIPPED [2] tests/test_clock_events_every_kind.py:499: realized: no clock rewrite both breaks and steps by a gap under the cap
+    SKIPPED [2] tests/test_clock_events_every_kind.py:499: spectral: no clock rewrite both breaks and steps by a gap under the cap
+    SKIPPED [2] tests/test_clock_events_every_kind.py:499: vector_ar: no clock rewrite both breaks and steps by a gap under the cap
+    SKIPPED [3] tests/test_clock_step.py:60: a mean takes no bias
+    SKIPPED [1] tests/test_cpu_check.py:644: cpuid exists on x86-64 CPUs only
+    SKIPPED [1] tests/test_cpu_check.py:654: /proc/cpuinfo is the oracle, and Linux's
+    SKIPPED [1] tests/test_cpu_check.py:670: cpuid exists on x86-64 CPUs only
+    SKIPPED [1] tests/test_cpu_check.py:676: cpuid exists on x86-64 CPUs only
+    SKIPPED [2] tests/test_semantics_all_models.py:545: a 0/1 target has no line to put noise on
+    FAILED tests/test_release_workflow.py::test_every_build_uses_the_lock_as_committed
+    1 failed, 21521 passed, 21 skipped, 2629 warnings in 611.45s (0:10:11)
+gate: FAIL (pytest) (the extended tier: the full suite, the pre-push check)

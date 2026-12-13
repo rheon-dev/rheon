@@ -1,0 +1,4 @@
+rheon.corr.absorption
+=====================
+
+.. autofunction:: rheon.corr.absorption

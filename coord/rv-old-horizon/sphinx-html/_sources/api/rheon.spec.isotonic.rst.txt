@@ -1,0 +1,4 @@
+rheon.spec.isotonic
+===================
+
+.. autofunction:: rheon.spec.isotonic

@@ -1,0 +1,31 @@
+   Compiling rheon-core v2.0.0 (/Users/hgilde/dev/polars-online/.claude/slots/1/crates/rheon-core)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 19.52s
+     Running tests/model_contract.rs (target/debug/deps/model_contract-d96e8692db76cd97)
+
+running 1 test
+
+thread 'every_kind_with_a_clock_span_keeps_the_contract_on_stamps' (405480851) panicked at crates/rheon-core/tests/model_contract/stamped.rs:133:21:
+krls on BelowZero: row 17: target 0's weight 11.5 against the shared 10.5
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'every_kind_with_a_clock_span_keeps_the_contract_on_stamps' (405480851) panicked at crates/rheon-core/tests/model_contract/stamped.rs:125:17:
+dependence on BelowZero: row 17: the accessor read 15.5 after the stamp, the step reported 14.5
+
+thread 'every_kind_with_a_clock_span_keeps_the_contract_on_stamps' (405480851) panicked at crates/rheon-core/tests/model_contract/predict_is_the_step.rs:10:9:
+ddsketch on RowsSkipping: slot 4 at row 22: predict said 0.43644471170677795, step said 0.43852299128522804
+
+thread 'every_kind_with_a_clock_span_keeps_the_contract_on_stamps' (405480851) panicked at crates/rheon-core/tests/model_contract/predict_is_the_step.rs:15:5:
+isotonic on RowsSkipping: n_eff at row 22: predict said 12.5, step said 13.5
+
+thread 'every_kind_with_a_clock_span_keeps_the_contract_on_stamps' (405480851) panicked at crates/rheon-core/tests/model_contract/predict_is_the_step.rs:10:9:
+audit on BelowZero: slot 0 at row 23: predict said 16.521861411218218, step said 15.457410813160315
+STAMPED krls: krls on BelowZero: row 17: target 0's weight 11.5 against the shared 10.5
+STAMPED dependence: dependence on BelowZero: row 17: the accessor read 15.5 after the stamp, the step reported 14.5
+STAMPED ddsketch: ddsketch on RowsSkipping: slot 4 at row 22: predict said 0.43644471170677795, step said 0.43852299128522804
+STAMPED isotonic: isotonic on RowsSkipping: n_eff at row 22: predict said 12.5, step said 13.5
+STAMPED audit: audit on BelowZero: slot 0 at row 23: predict said 16.521861411218218, step said 15.457410813160315
+test every_kind_with_a_clock_span_keeps_the_contract_on_stamps ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 271 filtered out; finished in 0.21s
+
+EXIT 0

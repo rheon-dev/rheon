@@ -1,0 +1,412 @@
+FORM bank .specs..model.window_budget false nil
+FORM bank .specs..model.window_size false nil
+FORM bank .specs..model.window_size true 12
+FORM bank .states....models..model.EwCovModel.cfg.window false nil
+FORM bank .states....models..model.EwCovModel.cfg.window true 12
+FORM bank .states....models..model.EwCovModel.cfg.window_every false nil
+FORM bank .states....models..model.EwCovModel.win.snaps.window true 12
+FORM bank .states....models..model.EwRidge.cfg.window false nil
+FORM bank .states....models..model.EwRidge.cfg.window true 12
+FORM bank .states....models..model.EwRidge.cfg.window_every false nil
+FORM bank .states....models..model.EwRidge.win.snaps.window true 12
+FORM bank .states....persisted.clock.exact.elapsed_ns true [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 20, 214, 157, 159, 0]
+FORM bank .states....persisted.clock.exact.elapsed_removed false 0
+FORM bank .states....persisted.clock.exact.elapsed_removed_int.frac true -0.5
+FORM bank .states....persisted.clock.exact.elapsed_removed_int.whole true [255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 254, 239]
+FORM bank .states....persisted.resid_win..snaps.window true 12
+FORM bank_audit_hll .states....models..model.Audit.cfg.distinct.window_clock false nil
+FORM bank_audit_hll .states....models..model.Audit.cfg.distinct.window_clock true 15
+FORM bank_audit_hll .states....models..model.Audit.cfg.distinct.window_rows false nil
+FORM bank_audit_hll .states....models..model.Audit.cfg.distinct.window_rows true 20
+FORM bank_audit_hll .states....persisted.clock.exact.elapsed_ns true [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+FORM bank_audit_hll .states....persisted.clock.exact.elapsed_removed false 0
+FORM bank_autocorr .specs..model.window_budget false nil
+FORM bank_autocorr .specs..model.window_size false nil
+FORM bank_autocorr .states....models..model.EwRidge.cfg.window false nil
+FORM bank_autocorr .states....models..model.EwRidge.cfg.window_every false nil
+FORM bank_autocorr .states....persisted.clock.exact.elapsed_ns true [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+FORM bank_autocorr .states....persisted.clock.exact.elapsed_removed false 0
+FORM bank_bandit_anomaly .specs..model.window_rows true 10
+FORM bank_bandit_anomaly .states....models..model.HalfSpaceTrees.cfg.window_rows true 10
+FORM bank_bandit_anomaly .states....persisted.clock.exact.elapsed_ns true [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+FORM bank_bandit_anomaly .states....persisted.clock.exact.elapsed_removed false 0
+FORM bank_bocpd_hazard .states....persisted.clock.exact.elapsed_ns true [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+FORM bank_bocpd_hazard .states....persisted.clock.exact.elapsed_removed false 0
+FORM bank_breaks_factor .specs..pinned.hac_kernel true "truncated"
+FORM bank_breaks_factor .states....persisted.checks..breaks..geo. true 7.005552230039032
+FORM bank_breaks_factor .states....persisted.checks..breaks..window true "truncated"
+FORM bank_breaks_factor .states....persisted.clock.exact.elapsed_ns true [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+FORM bank_breaks_factor .states....persisted.clock.exact.elapsed_removed false 0
+FORM bank_calibration_clock_embargo .specs..model.window_budget false nil
+FORM bank_calibration_clock_embargo .specs..model.window_size false nil
+FORM bank_calibration_clock_embargo .specs..pinned.hac_kernel true "truncated"
+FORM bank_calibration_clock_embargo .states....models..model.EwRidge.cfg.window false nil
+FORM bank_calibration_clock_embargo .states....models..model.EwRidge.cfg.window_every false nil
+FORM bank_calibration_clock_embargo .states....persisted.checks..calibration..clock_hac.elapsed true true
+FORM bank_calibration_clock_embargo .states....persisted.checks..calibration..clock_hac.meat_w. true 0.2111271350846187
+FORM bank_calibration_clock_embargo .states....persisted.checks..calibration..clock_hac.window true "truncated"
+FORM bank_calibration_clock_embargo .states....persisted.checks..coverage..clock_hac.elapsed true true
+FORM bank_calibration_clock_embargo .states....persisted.checks..coverage..clock_hac.lagged_w true 3.5167653749976377
+FORM bank_calibration_clock_embargo .states....persisted.checks..coverage..clock_hac.window true "truncated"
+FORM bank_calibration_clock_embargo .states....persisted.clock.exact.elapsed_ns true [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+FORM bank_calibration_clock_embargo .states....persisted.clock.exact.elapsed_removed false 0
+FORM bank_conformal_auto .specs..model.window_budget false nil
+FORM bank_conformal_auto .specs..model.window_size false nil
+FORM bank_conformal_auto .states....models..model.EwRidge.cfg.window false nil
+FORM bank_conformal_auto .states....models..model.EwRidge.cfg.window_every false nil
+FORM bank_conformal_auto .states....persisted.clock.exact.elapsed_ns true [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+FORM bank_conformal_auto .states....persisted.clock.exact.elapsed_removed false 0
+FORM bank_conformal_auto .states....persisted.label_learned.exact.elapsed_ns true [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+FORM bank_conformal_auto .states....persisted.label_learned.exact.elapsed_removed false 0
+FORM bank_conformal_scores .specs..model.window_budget false nil
+FORM bank_conformal_scores .specs..model.window_size false nil
+FORM bank_conformal_scores .states....models..model.EwRidge.cfg.window false nil
+FORM bank_conformal_scores .states....models..model.EwRidge.cfg.window_every false nil
+FORM bank_conformal_scores .states....models..model.Rls.faded true 0.13397168281703653
+FORM bank_conformal_scores .states....persisted.clock.exact.elapsed_ns true [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+FORM bank_conformal_scores .states....persisted.clock.exact.elapsed_removed false 0
+FORM bank_conformal_scores .states....persisted.conformal_p...window.Clock.span true 15
+FORM bank_conformal_scores .states....persisted.conformal_p...window.Clock.span_ns false nil
+FORM bank_conformal_scores .states....persisted.conformal_p...window.Rows true 20
+FORM bank_constrained .specs..model.window_budget false nil
+FORM bank_constrained .specs..model.window_size false nil
+FORM bank_constrained .states....models..model.EwRidge.cfg.window false nil
+FORM bank_constrained .states....models..model.EwRidge.cfg.window_every false nil
+FORM bank_constrained .states....models..model.Rls.faded true 0.04496667437533816
+FORM bank_constrained .states....persisted.clock.exact.elapsed_ns true [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+FORM bank_constrained .states....persisted.clock.exact.elapsed_removed false 0
+FORM bank_dependence .specs..model.window_rows true 25
+FORM bank_dependence .specs..model.window_size true 15
+FORM bank_dependence .states....models..model.Dependence.cfg.window_clock false nil
+FORM bank_dependence .states....models..model.Dependence.cfg.window_clock true 15
+FORM bank_dependence .states....models..model.Dependence.cfg.window_rows false nil
+FORM bank_dependence .states....models..model.Dependence.cfg.window_rows true 25
+FORM bank_dependence .states....persisted.clock.exact.elapsed_ns true [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+FORM bank_dependence .states....persisted.clock.exact.elapsed_removed false 0
+FORM bank_diagnosed .specs..model.window_budget false nil
+FORM bank_diagnosed .specs..model.window_rows true 10
+FORM bank_diagnosed .specs..model.window_size false nil
+FORM bank_diagnosed .specs..model.window_size true 12
+FORM bank_diagnosed .specs..pinned.hac_kernel true "truncated"
+FORM bank_diagnosed .states....models..model.EwCovModel.cfg.window true 12
+FORM bank_diagnosed .states....models..model.EwCovModel.cfg.window_every true 3
+FORM bank_diagnosed .states....models..model.EwCovModel.win.snaps.window true 12
+FORM bank_diagnosed .states....models..model.EwRidge.cfg.window false nil
+FORM bank_diagnosed .states....models..model.EwRidge.cfg.window_every false nil
+FORM bank_diagnosed .states....models..model.KMeans.window_w true 11.293006475930294
+FORM bank_diagnosed .states....persisted.checks..breaks..window true "truncated"
+FORM bank_diagnosed .states....persisted.checks..calibration..hac.kernel.horizon true 2
+FORM bank_diagnosed .states....persisted.checks..calibration..hac.kernel.kernel true "truncated"
+FORM bank_diagnosed .states....persisted.checks..coverage..window.horizon true 2
+FORM bank_diagnosed .states....persisted.checks..coverage..window.kernel true "truncated"
+FORM bank_diagnosed .states....persisted.checks..specification..het_hac.kernel.horizon true 2
+FORM bank_diagnosed .states....persisted.checks..specification..het_hac.kernel.kernel true "truncated"
+FORM bank_diagnosed .states....persisted.checks..specification..reset_hac.kernel.horizon true 2
+FORM bank_diagnosed .states....persisted.checks..specification..reset_hac.kernel.kernel true "truncated"
+FORM bank_diagnosed .states....persisted.clock.exact.elapsed_ns true [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+FORM bank_diagnosed .states....persisted.clock.exact.elapsed_removed false 0
+FORM bank_diagnostics_ext .specs..model.window_budget false nil
+FORM bank_diagnostics_ext .specs..model.window_size false nil
+FORM bank_diagnostics_ext .states....models..model.EwCovModel.cfg.window false nil
+FORM bank_diagnostics_ext .states....models..model.EwCovModel.cfg.window_every false nil
+FORM bank_diagnostics_ext .states....models..model.EwRidge.cfg.window false nil
+FORM bank_diagnostics_ext .states....models..model.EwRidge.cfg.window_every false nil
+FORM bank_diagnostics_ext .states....persisted.clock.exact.elapsed_ns true [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+FORM bank_diagnostics_ext .states....persisted.clock.exact.elapsed_removed false 0
+FORM bank_drift_kinds .specs..drift_options.window_rows true 40
+FORM bank_drift_kinds .states....models..model.Rls.faded true 0.22167144525690172
+FORM bank_drift_kinds .states....persisted.clock.exact.elapsed_ns true [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+FORM bank_drift_kinds .states....persisted.clock.exact.elapsed_removed false 0
+FORM bank_drift_kinds .states....persisted.drift...Kswin.window. true 0.7955992910406091
+FORM bank_drift_kinds .states....persisted.drift...Kswin.window. true 2.6864007773035743
+FORM bank_drift_kinds .states....persisted.drift...Kswin.window_size true 40
+FORM bank_drift_ranges .states....models..model.Rls.faded true 0.6417129487814531
+FORM bank_drift_ranges .states....persisted.clock.exact.elapsed_ns true [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+FORM bank_drift_ranges .states....persisted.clock.exact.elapsed_removed false 0
+FORM bank_ewridge_bounded .specs..model.window_budget false nil
+FORM bank_ewridge_bounded .specs..model.window_size false nil
+FORM bank_ewridge_bounded .states....models..model.EwRidge.cfg.window false nil
+FORM bank_ewridge_bounded .states....models..model.EwRidge.cfg.window_every false nil
+FORM bank_ewridge_bounded .states....persisted.clock.exact.elapsed_ns true [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+FORM bank_ewridge_bounded .states....persisted.clock.exact.elapsed_removed false 0
+FORM bank_feature_ks_clock .specs..model.window_budget false nil
+FORM bank_feature_ks_clock .specs..model.window_size false nil
+FORM bank_feature_ks_clock .states....models..model.EwRidge.cfg.window false nil
+FORM bank_feature_ks_clock .states....models..model.EwRidge.cfg.window_every false nil
+FORM bank_feature_ks_clock .states....persisted.checks..health_ks.clock.window.ns false nil
+FORM bank_feature_ks_clock .states....persisted.checks..health_ks.clock.window.ns true [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 101, 160, 188, 0]
+FORM bank_feature_ks_clock .states....persisted.checks..health_ks.clock.window.units true 6
+FORM bank_feature_ks_clock .states....persisted.checks..health_ks.window false 0
+FORM bank_feature_ks_clock .states....persisted.clock.exact.elapsed_ns true [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+FORM bank_feature_ks_clock .states....persisted.clock.exact.elapsed_removed false 0
+FORM bank_formula .specs..model.window_budget false nil
+FORM bank_formula .specs..model.window_size false nil
+FORM bank_formula .specs..targets..formula...window_size true 4
+FORM bank_formula .states....models..model.EwRidge.cfg.window false nil
+FORM bank_formula .states....models..model.EwRidge.cfg.window_every false nil
+FORM bank_formula .states....persisted.clock.exact.elapsed_ns true [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+FORM bank_formula .states....persisted.clock.exact.elapsed_removed false 0
+FORM bank_garch_default .states....persisted.clock.exact.elapsed_ns true [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+FORM bank_garch_default .states....persisted.clock.exact.elapsed_removed false 0
+FORM bank_gated .specs..model.window_budget false nil
+FORM bank_gated .specs..model.window_size false nil
+FORM bank_gated .states....models..model.EwRidge.cfg.window false nil
+FORM bank_gated .states....models..model.EwRidge.cfg.window_every false nil
+FORM bank_gated .states....persisted.clock.exact.elapsed_ns true [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+FORM bank_gated .states....persisted.clock.exact.elapsed_removed false 0
+FORM bank_held_prior .specs..model.window_budget false nil
+FORM bank_held_prior .specs..model.window_size false nil
+FORM bank_held_prior .specs..targets..formula...window_size true 4
+FORM bank_held_prior .states....models..model.EwRidge.cfg.window false nil
+FORM bank_held_prior .states....models..model.EwRidge.cfg.window_every false nil
+FORM bank_held_prior .states....persisted.clock.exact.elapsed_ns true [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+FORM bank_held_prior .states....persisted.clock.exact.elapsed_removed false 0
+FORM bank_held_prior .states....persisted.label_learned.exact.elapsed_ns true [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+FORM bank_held_prior .states....persisted.label_learned.exact.elapsed_removed false 0
+FORM bank_hmm_bocpd_ext .states....persisted.clock.exact.elapsed_ns true [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+FORM bank_hmm_bocpd_ext .states....persisted.clock.exact.elapsed_removed false 0
+FORM bank_hoeffding_tree .states....persisted.clock.exact.elapsed_ns true [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+FORM bank_hoeffding_tree .states....persisted.clock.exact.elapsed_removed false 0
+FORM bank_hoeffding_tree_leaves .states....persisted.clock.exact.elapsed_ns true [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+FORM bank_hoeffding_tree_leaves .states....persisted.clock.exact.elapsed_removed false 0
+FORM bank_horizon_span .specs..model.window_budget false nil
+FORM bank_horizon_span .specs..model.window_size false nil
+FORM bank_horizon_span .specs..pinned.hac_kernel true "truncated"
+FORM bank_horizon_span .states....models..model.EwRidge.cfg.window false nil
+FORM bank_horizon_span .states....models..model.EwRidge.cfg.window_every false nil
+FORM bank_horizon_span .states....persisted.checks..breaks..geo. true 7.0045175981109455
+FORM bank_horizon_span .states....persisted.checks..breaks..window true "truncated"
+FORM bank_horizon_span .states....persisted.checks..sandwich..clock.Buckets.lagged_w. true 0.009664172605038853
+FORM bank_horizon_span .states....persisted.checks..sandwich..clock.Buckets.window true "truncated"
+FORM bank_horizon_span .states....persisted.checks..specification..het_hac.clock.Buckets.lagged_w. true 0.000047910700759951396
+FORM bank_horizon_span .states....persisted.checks..specification..het_hac.clock.Buckets.window true "truncated"
+FORM bank_horizon_span .states....persisted.checks..specification..reset_hac.clock.Ring.lagged_w. true 0.016644104105959345
+FORM bank_horizon_span .states....persisted.checks..specification..reset_hac.clock.Ring.lagged_w. true 0.1905493830019762
+FORM bank_horizon_span .states....persisted.checks..specification..reset_hac.clock.Ring.window true "truncated"
+FORM bank_horizon_span .states....persisted.clock.exact.elapsed_ns true [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+FORM bank_horizon_span .states....persisted.clock.exact.elapsed_removed false 0
+FORM bank_kalman_extras .states....models..model.Kalman.elapsed. false 0
+FORM bank_kalman_extras .states....persisted.clock.exact.elapsed_ns true [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+FORM bank_kalman_extras .states....persisted.clock.exact.elapsed_removed false 0
+FORM bank_kalman_nonlinear .states....models..model.Kalman.elapsed. false 0
+FORM bank_kalman_nonlinear .states....persisted.clock.exact.elapsed_ns true [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+FORM bank_kalman_nonlinear .states....persisted.clock.exact.elapsed_removed false 0
+FORM bank_krls .specs..model.window_rows true 15
+FORM bank_krls .specs..model.window_size true 12
+FORM bank_krls .states....models..model.Krls.cfg.window_clock false nil
+FORM bank_krls .states....models..model.Krls.cfg.window_clock true 12
+FORM bank_krls .states....models..model.Krls.cfg.window_rows false nil
+FORM bank_krls .states....models..model.Krls.cfg.window_rows true 15
+FORM bank_krls .states....persisted.clock.exact.elapsed_ns true [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+FORM bank_krls .states....persisted.clock.exact.elapsed_removed false 0
+FORM bank_label_clock .specs..model.window_budget false nil
+FORM bank_label_clock .specs..model.window_size false nil
+FORM bank_label_clock .states....models..model.EwRidge.cfg.window false nil
+FORM bank_label_clock .states....models..model.EwRidge.cfg.window_every false nil
+FORM bank_label_clock .states....models..model.Rls.faded true 0.43527528164806184
+FORM bank_label_clock .states....persisted.clock.exact.elapsed_ns true [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+FORM bank_label_clock .states....persisted.clock.exact.elapsed_removed false 0
+FORM bank_label_clock .states....persisted.label_learned.exact.elapsed_ns true [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+FORM bank_label_clock .states....persisted.label_learned.exact.elapsed_removed false 0
+FORM bank_label_window .specs..model.window_budget false nil
+FORM bank_label_window .specs..model.window_size true 10
+FORM bank_label_window .states....models..model.EwRidge.cfg.window true 10
+FORM bank_label_window .states....models..model.EwRidge.cfg.window_every false nil
+FORM bank_label_window .states....models..model.EwRidge.cfg.window_every true 9
+FORM bank_label_window .states....models..model.EwRidge.win.snaps.window true 10
+FORM bank_label_window .states....models..model.Krls.cfg.window_clock true 16
+FORM bank_label_window .states....models..model.Krls.cfg.window_rows false nil
+FORM bank_label_window .states....persisted.clock.exact.elapsed_ns true [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+FORM bank_label_window .states....persisted.clock.exact.elapsed_removed false 0
+FORM bank_label_window .states....persisted.label_learned.exact.elapsed_ns true [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+FORM bank_label_window .states....persisted.label_learned.exact.elapsed_removed false 0
+FORM bank_label_window .states....persisted.resid_win..snaps.window true 10
+FORM bank_notice_pending .specs..model.window_budget false nil
+FORM bank_notice_pending .specs..model.window_size false nil
+FORM bank_notice_pending .states....models..model.EwRidge.cfg.window false nil
+FORM bank_notice_pending .states....models..model.EwRidge.cfg.window_every false nil
+FORM bank_notice_pending .states....persisted.clock.exact.elapsed_ns true [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+FORM bank_notice_pending .states....persisted.clock.exact.elapsed_removed false 0
+FORM bank_parent_prior .specs..model.window_budget false nil
+FORM bank_parent_prior .specs..model.window_size false nil
+FORM bank_parent_prior .states....models..model.EwRidge.cfg.window false nil
+FORM bank_parent_prior .states....models..model.EwRidge.cfg.window_every false nil
+FORM bank_parent_prior .states....persisted.clock.exact.elapsed_ns true [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+FORM bank_parent_prior .states....persisted.clock.exact.elapsed_removed false 0
+FORM bank_pinned .specs..model.window_budget false nil
+FORM bank_pinned .specs..model.window_rows true 10
+FORM bank_pinned .specs..model.window_size false nil
+FORM bank_pinned .states....models..model.EwCovModel.cfg.window false nil
+FORM bank_pinned .states....models..model.EwCovModel.cfg.window_every false nil
+FORM bank_pinned .states....models..model.EwRidge.cfg.window false nil
+FORM bank_pinned .states....models..model.EwRidge.cfg.window_every false nil
+FORM bank_pinned .states....models..model.HalfSpaceTrees.cfg.window_rows true 10
+FORM bank_pinned .states....models..model.Rls.faded true 0.04496667437533816
+FORM bank_pinned .states....persisted.clock.exact.elapsed_ns true [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+FORM bank_pinned .states....persisted.clock.exact.elapsed_removed false 0
+FORM bank_pinned .states....persisted.conformal_p...window.Clock.span true 200
+FORM bank_pinned .states....persisted.conformal_p...window.Clock.span_ns false nil
+FORM bank_pinned .states....persisted.conformal_p...window.Rows true 200
+FORM bank_plan525 .specs..model.window_budget false nil
+FORM bank_plan525 .specs..model.window_rows true 12
+FORM bank_plan525 .specs..model.window_size false nil
+FORM bank_plan525 .states....models..model.EwClass.cfg.window false nil
+FORM bank_plan525 .states....models..model.EwClass.cfg.window_every false nil
+FORM bank_plan525 .states....models..model.EwRidge.cfg.window false nil
+FORM bank_plan525 .states....models..model.EwRidge.cfg.window_every false nil
+FORM bank_plan525 .states....models..model.KMeans.window_w false 0
+FORM bank_plan525 .states....persisted.checks..health_ks.window true 16
+FORM bank_plan525 .states....persisted.clock.exact.elapsed_ns true [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+FORM bank_plan525 .states....persisted.clock.exact.elapsed_removed false 0
+FORM bank_refit .states....persisted.clock.exact.elapsed_ns true [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+FORM bank_refit .states....persisted.clock.exact.elapsed_removed false 0
+FORM bank_refit_64 .states....persisted.clock.exact.elapsed_ns true [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+FORM bank_refit_64 .states....persisted.clock.exact.elapsed_removed false 0
+FORM bank_refit_span .states....models..model.Expectile.cfg.window_clock false nil
+FORM bank_refit_span .states....models..model.Expectile.cfg.window_rows false nil
+FORM bank_refit_span .states....models..model.Expectile.window false nil
+FORM bank_refit_span .states....persisted.clock.exact.elapsed_ns true [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+FORM bank_refit_span .states....persisted.clock.exact.elapsed_removed false 0
+FORM bank_regression_variants .specs..model.window_budget false nil
+FORM bank_regression_variants .specs..model.window_size false nil
+FORM bank_regression_variants .states....models..model.EwRidge.cfg.window false nil
+FORM bank_regression_variants .states....models..model.EwRidge.cfg.window_every false nil
+FORM bank_regression_variants .states....models..model.Lasso.cfg.window false nil
+FORM bank_regression_variants .states....models..model.Lasso.cfg.window_every false nil
+FORM bank_regression_variants .states....persisted.clock.exact.elapsed_ns true [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+FORM bank_regression_variants .states....persisted.clock.exact.elapsed_removed false 0
+FORM bank_reset .states....models..model.Rls.faded true 1
+FORM bank_reset .states....persisted.clock.exact.elapsed_ns true [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+FORM bank_reset .states....persisted.clock.exact.elapsed_removed false 0
+FORM bank_reset_held .states....models..model.Rls.faded true 0.8803365514820976
+FORM bank_reset_held .states....persisted.clock.exact.elapsed_ns true [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+FORM bank_reset_held .states....persisted.clock.exact.elapsed_removed false 0
+FORM bank_reset_held .states....persisted.restart_fold.exact.elapsed_ns true [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+FORM bank_reset_held .states....persisted.restart_fold.exact.elapsed_removed false 0
+FORM bank_robust_se_types .specs..model.window_budget false nil
+FORM bank_robust_se_types .specs..model.window_size false nil
+FORM bank_robust_se_types .states....models..model.EwRidge.cfg.window false nil
+FORM bank_robust_se_types .states....models..model.EwRidge.cfg.window_every false nil
+FORM bank_robust_se_types .states....persisted.clock.exact.elapsed_ns true [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+FORM bank_robust_se_types .states....persisted.clock.exact.elapsed_removed false 0
+FORM bank_robust_se_warming .specs..model.window_budget false nil
+FORM bank_robust_se_warming .specs..model.window_size false nil
+FORM bank_robust_se_warming .states....models..model.EwRidge.cfg.window false nil
+FORM bank_robust_se_warming .states....models..model.EwRidge.cfg.window_every false nil
+FORM bank_robust_se_warming .states....models..model.Rls.faded true 0.08362047217413196
+FORM bank_robust_se_warming .states....persisted.checks..sandwich..cover.w true 25.93367986312706
+FORM bank_robust_se_warming .states....persisted.clock.exact.elapsed_ns true [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+FORM bank_robust_se_warming .states....persisted.clock.exact.elapsed_removed false 0
+FORM bank_since_2_0 .specs..model.window_size true 40
+FORM bank_since_2_0 .states....models..model.Hawkes.cfg.window_clock true 40
+FORM bank_since_2_0 .states....models..model.Hawkes.cfg.window_events false nil
+FORM bank_since_2_0 .states....models..model.Hawkes.window.fwd. false 0
+FORM bank_since_2_0 .states....models..model.Hawkes.window.fwd. true 0.3907281611028134
+FORM bank_since_2_0 .states....models..model.Hawkes.window.fwd. true 0.7499223916430469
+FORM bank_since_2_0 .states....models..model.Hawkes.window.last false 0
+FORM bank_since_2_0 .states....models..model.Hawkes.window.marks. false 0
+FORM bank_since_2_0 .states....models..model.Hawkes.window.marks. true 1
+FORM bank_since_2_0 .states....models..model.Hawkes.window.new_sum. true 1.8012307089379527
+FORM bank_since_2_0 .states....models..model.Hawkes.window.old true 19
+FORM bank_since_2_0 .states....models..model.Hawkes.window.since true 14.75
+FORM bank_since_2_0 .states....models..model.Hawkes.window.stamp..Raw. false 0
+FORM bank_since_2_0 .states....models..model.Hawkes.window.stamp..Raw. true 137.25
+FORM bank_since_2_0 .states....models..model.Hawkes.window.stamp..Raw. true 146.75
+FORM bank_since_2_0 .states....models..model.Hawkes.window.time. false 0
+FORM bank_since_2_0 .states....models..model.Hawkes.window.time. true 15.5
+FORM bank_since_2_0 .states....models..model.Hawkes.window.time. true 25
+FORM bank_since_2_0 .states....models..model.Hawkes.window.track.last.Raw. false 0
+FORM bank_since_2_0 .states....models..model.Hawkes.window.track.last.Raw. true 177
+FORM bank_since_2_0 .states....models..model.Hawkes.window.track.own true 177
+FORM bank_since_2_0 .states....models..model.Hawkes.window.w_in true 41
+FORM bank_since_2_0 .states....models..model.Hawkes.window.weight. true 1
+FORM bank_since_2_0 .states....models..model.Kalman.elapsed. false 0
+FORM bank_since_2_0 .states....persisted.clock.exact.elapsed_ns true [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+FORM bank_since_2_0 .states....persisted.clock.exact.elapsed_removed false 0
+FORM bank_smooth_span .states....models..model.Kalman.elapsed. false 0
+FORM bank_smooth_span .states....persisted.clock.exact.elapsed_ns true [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+FORM bank_smooth_span .states....persisted.clock.exact.elapsed_removed false 0
+FORM bank_smoothed .states....models..model.Kalman.elapsed. false 0
+FORM bank_smoothed .states....persisted.clock.exact.elapsed_ns true [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+FORM bank_smoothed .states....persisted.clock.exact.elapsed_removed false 0
+FORM bank_smoothed_embargo .states....models..model.Kalman.elapsed. false 0
+FORM bank_smoothed_embargo .states....persisted.clock.exact.elapsed_ns true [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+FORM bank_smoothed_embargo .states....persisted.clock.exact.elapsed_removed false 0
+FORM bank_stale_prior .specs..model.window_budget false nil
+FORM bank_stale_prior .specs..model.window_size false nil
+FORM bank_stale_prior .states....models..model.EwRidge.cfg.window false nil
+FORM bank_stale_prior .states....models..model.EwRidge.cfg.window_every false nil
+FORM bank_stale_prior .states....persisted.clock.exact.elapsed_ns true [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+FORM bank_stale_prior .states....persisted.clock.exact.elapsed_removed false 0
+FORM bank_stale_prior .states....persisted.label_learned.exact.elapsed_ns true [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+FORM bank_stale_prior .states....persisted.label_learned.exact.elapsed_removed false 0
+FORM bank_step_back_skip .specs..model.window_budget false nil
+FORM bank_step_back_skip .specs..model.window_size false nil
+FORM bank_step_back_skip .states....models..model.EwRidge.cfg.window false nil
+FORM bank_step_back_skip .states....models..model.EwRidge.cfg.window_every false nil
+FORM bank_step_back_skip .states....persisted.clock.exact.elapsed_ns true [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+FORM bank_step_back_skip .states....persisted.clock.exact.elapsed_removed false 0
+FORM bank_target_weight .specs..model.window_budget false nil
+FORM bank_target_weight .specs..model.window_size false nil
+FORM bank_target_weight .states....models..model.EwRidge.cfg.window false nil
+FORM bank_target_weight .states....models..model.EwRidge.cfg.window_every false nil
+FORM bank_target_weight .states....persisted.clock.exact.elapsed_ns true [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+FORM bank_target_weight .states....persisted.clock.exact.elapsed_removed false 0
+FORM bank_unstable .states....persisted.clock.exact.elapsed_ns true [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+FORM bank_unstable .states....persisted.clock.exact.elapsed_removed false 0
+FORM with_windows .config.formulas..tree...window_size true 10
+FORM with_windows .config.formulas..tree..window_size true 10
+FORM with_windows .core.kernels..window_ns false nil
+FORM with_windows .core.kernels..window_size false nil
+FORM with_windows .core.kernels..window_size true 10
+FORM with_windows_anchors .config.formulas..tree..window_size true 70
+FORM with_windows_anchors .core.kernels..window_ns false nil
+FORM with_windows_anchors .core.kernels..window_size true 70
+FORM with_windows_exact_order .config.formulas..tree..window_size true 10
+FORM with_windows_exact_order .core.kernels..window_ns false nil
+FORM with_windows_exact_order .core.kernels..window_size true 10
+FORM with_windows_extrema .config.formulas..tree..window_size true 10
+FORM with_windows_extrema .core.kernels..window_ns false nil
+FORM with_windows_extrema .core.kernels..window_size false nil
+FORM with_windows_extrema .core.kernels..window_size true 10
+FORM with_windows_int .config.formulas..tree...window_size true 40
+FORM with_windows_int .config.formulas..tree..window_size true 40
+FORM with_windows_int .core.kernels..window_ns false nil
+FORM with_windows_int .core.kernels..window_size true 40
+FORM with_windows_invert .config.formulas..tree..window_size true 10
+FORM with_windows_invert .core.kernels..window_ns false nil
+FORM with_windows_invert .core.kernels..window_size false nil
+FORM with_windows_invert .core.kernels..window_size true 10
+FORM with_windows_moments .config.formulas..tree..window_size true 10
+FORM with_windows_moments .core.groups..moments..model.cfg.window_clock true 10
+FORM with_windows_moments .core.kernels..window_ns false nil
+FORM with_windows_moments .core.kernels..window_size false nil
+FORM with_windows_moments .core.kernels..window_size true 10
+FORM with_windows_moments .core.moments..cfg.window_clock true 10
+FORM with_windows_profile .config.formulas..tree..window_size true "5s"
+FORM with_windows_profile .core.profiles..window.ns true 5000000000
+FORM with_windows_profile_units .config.formulas..tree..window_size true 20
+FORM with_windows_profile_units .core.profiles..window.units true 20
+FORM with_windows_quantile .config.formulas..tree..window_size true 10
+FORM with_windows_quantile .core.kernels..window_ns false nil
+FORM with_windows_quantile .core.kernels..window_size false nil
+FORM with_windows_quantile .core.kernels..window_size true 10
+FORM with_windows_rows .config.formulas..tree..window_size true 10
+FORM with_windows_rows .core.kernels..window_ns false nil
+FORM with_windows_rows .core.kernels..window_size true 10
+FORM with_windows_step_back_skip .config.formulas..tree..window_size true 10
+FORM with_windows_step_back_skip .core.kernels..window_ns false nil
+FORM with_windows_step_back_skip .core.kernels..window_size true 10
+FORM with_windows_stl .config.formulas..tree..window_rows true 6
+FORM with_windows_stl .config.formulas..tree..window_size true 3
+FORM with_windows_stl .config.formulas..tree..windows. true 3
+FORM with_windows_stl .core.kernels..window_ns false nil
+FORM with_windows_stl .core.kernels..window_size true 3
+FORM with_windows_stl .core.seasonals..window_rows true 6
+FORM with_windows_tick .config.formulas..tree..window_size true 10
+FORM with_windows_tick .core.kernels..window_ns false nil
+FORM with_windows_tick .core.kernels..window_size true 10
+FORM with_windows_ties .config.formulas..tree..window_size true 10
+FORM with_windows_ties .core.kernels..window_ns false nil
+FORM with_windows_ties .core.kernels..window_size false nil
+FORM with_windows_ties .core.kernels..window_size true 10

@@ -1,0 +1,56 @@
+12:59  up 31 days, 13:41, 3 users, load averages: 4.94 6.04 5.50
+base
+1 target: 16.89 ns/row
+3 targets, misses: 30.62 ns/row
+fix
+1 target: 21.41 ns/row
+3 targets, misses: 33.05 ns/row
+base
+1 target: 14.80 ns/row
+3 targets, misses: 30.03 ns/row
+fix
+1 target: 16.20 ns/row
+3 targets, misses: 32.89 ns/row
+12:59  up 31 days, 13:41, 3 users, load averages: 4.94 6.04 5.50
+--- after restructuring
+13:01  up 31 days, 13:43, 3 users, load averages: 3.91 5.24 5.26
+base
+1 target: 14.94 ns/row
+3 targets, misses: 30.22 ns/row
+fix
+1 target: 17.45 ns/row
+3 targets, misses: 31.03 ns/row
+base
+1 target: 15.05 ns/row
+3 targets, misses: 30.24 ns/row
+fix
+1 target: 17.41 ns/row
+3 targets, misses: 30.84 ns/row
+base
+1 target: 14.94 ns/row
+3 targets, misses: 30.02 ns/row
+fix
+1 target: 17.42 ns/row
+3 targets, misses: 30.66 ns/row
+13:01  up 31 days, 13:43, 3 users, load averages: 3.91 5.24 5.26
+--- own weights first, then the in-step overwrite
+13:04  up 31 days, 13:45, 3 users, load averages: 2.22 4.20 4.84
+base
+1 target: 14.76 ns/row
+3 targets, misses: 30.10 ns/row
+fix
+1 target: 20.58 ns/row
+3 targets, misses: 30.61 ns/row
+base
+1 target: 14.97 ns/row
+3 targets, misses: 29.89 ns/row
+fix
+1 target: 15.76 ns/row
+3 targets, misses: 30.61 ns/row
+base
+1 target: 14.86 ns/row
+3 targets, misses: 29.97 ns/row
+fix
+1 target: 15.76 ns/row
+3 targets, misses: 30.64 ns/row
+13:04  up 31 days, 13:45, 3 users, load averages: 2.22 4.20 4.84

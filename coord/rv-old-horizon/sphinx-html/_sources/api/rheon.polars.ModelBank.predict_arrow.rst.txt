@@ -1,0 +1,4 @@
+rheon.polars.ModelBank.predict_arrow
+====================================
+
+.. automethod:: rheon.polars.ModelBank.predict_arrow

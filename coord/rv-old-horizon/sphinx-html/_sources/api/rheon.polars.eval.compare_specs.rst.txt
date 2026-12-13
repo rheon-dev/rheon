@@ -1,0 +1,4 @@
+rheon.polars.eval.compare_specs
+===============================
+
+.. autofunction:: rheon.polars.eval.compare_specs

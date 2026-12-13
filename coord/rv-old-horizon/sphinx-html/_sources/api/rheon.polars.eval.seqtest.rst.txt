@@ -1,0 +1,4 @@
+rheon.polars.eval.seqtest
+=========================
+
+.. autofunction:: rheon.polars.eval.seqtest

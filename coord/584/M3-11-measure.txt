@@ -1,0 +1,17 @@
+   Compiling rheon-core v2.0.0 (/Users/hgilde/dev/polars-online/.claude/slots/1/crates/rheon-core)
+    Finished `release` profile [optimized] target(s) in 8m 48s
+     Running unittests src/lib.rs (target/release/deps/rheon_core-a0837df8db4cc521)
+
+running 1 test
+M 100 rows 2000: 0.041 s, sound Some((true, true))
+M 100 rows 4000: 0.076 s, sound Some((true, true))
+M 100 rows 8000: 0.153 s, sound Some((true, true))
+M 100 rows 16000: 0.281 s, sound Some((true, true))
+M 1000 rows 2000: 0.317 s, sound Some((true, true))
+M 1000 rows 4000: 0.672 s, sound Some((true, true))
+M 1000 rows 8000: 1.445 s, sound Some((true, true))
+M 1000 rows 16000: 2.717 s, sound Some((true, true))
+test garch::review_584_tests::m3_11_measure ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3882 filtered out; finished in 5.72s
+

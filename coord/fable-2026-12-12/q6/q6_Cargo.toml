@@ -1,0 +1,8 @@
+[package]
+name = "q6"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+rheon-core.workspace = true

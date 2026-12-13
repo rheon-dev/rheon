@@ -1,0 +1,4 @@
+m=250 K=250 0.0->0.5 at monitored row 62: flags after the break=2951; Eq.8 on prefix correlations: khat<=3 in 0.000, median |khat-k*|=6, mean abs err=10.6; influence-sum argmax: k<=3 in 0.000, median |k-k*|=5, mean abs err=8.7
+m=250 K=250 0.9->0.7 at monitored row 62: flags after the break=2994; Eq.8 on prefix correlations: khat<=3 in 0.025, median |khat-k*|=3, mean abs err=8.7; influence-sum argmax: k<=3 in 0.000, median |k-k*|=4, mean abs err=7.8
+m=100 K=100 0.0->0.6 at monitored row 30: flags after the break=2459; Eq.8 on prefix correlations: khat<=3 in 0.005, median |khat-k*|=4, mean abs err=6.7; influence-sum argmax: k<=3 in 0.002, median |k-k*|=3, mean abs err=5.4
+m=100 K=100 0.3->0.8 at monitored row 30: flags after the break=2545; Eq.8 on prefix correlations: khat<=3 in 0.015, median |khat-k*|=4, mean abs err=6.8; influence-sum argmax: k<=3 in 0.002, median |k-k*|=3, mean abs err=4.8

@@ -1,0 +1,4 @@
+rheon.gram.condition
+====================
+
+.. autofunction:: rheon.gram.condition

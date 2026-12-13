@@ -1,0 +1,36 @@
+use polars::prelude::*;
+use rheon_polars::{Bank, Spec};
+use std::time::Instant;
+
+#[test]
+fn m1_held_row_guard_timing() {
+    for chunk in [1_000usize, 10_000] {
+        let mut best = f64::INFINITY;
+        for _ in 0..5 {
+            let spec: Spec = serde_json::from_str(
+                r#"{"name": "m", "model": {"type": "ewridge", "ridge": 0.1},
+                    "targets": ["y"], "features": ["x"], "clock": "t",
+                    "half_life": 50.0, "gap_cap": 1e12, "embargo": 1e9,
+                    "max_state_bytes": 67108864}"#,
+            )
+            .unwrap();
+            let mut bank = Bank::new(vec![spec]).unwrap();
+            let n = 100_000usize;
+            let frames: Vec<DataFrame> = (0..n / chunk)
+                .map(|c| {
+                    let r = c * chunk..(c + 1) * chunk;
+                    let t: Vec<f64> = r.clone().map(|i| i as f64).collect();
+                    let x: Vec<f64> = r.clone().map(|i| (i as f64 * 0.17).sin()).collect();
+                    let y: Vec<f64> = x.iter().map(|&v| 1.0 + 2.0 * v).collect();
+                    df! { "t" => t, "x" => x, "y" => y }.unwrap()
+                })
+                .collect();
+            let t0 = Instant::now();
+            for f in &frames {
+                bank.fit_predict(f).unwrap();
+            }
+            best = best.min(t0.elapsed().as_nanos() as f64 / n as f64);
+        }
+        eprintln!("M1 chunk {chunk}: {best:.1} ns/row (best of 5, 1e5 rows held)");
+    }
+}

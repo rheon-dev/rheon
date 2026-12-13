@@ -1,0 +1,4 @@
+rheon.spec.ew_class
+===================
+
+.. autofunction:: rheon.spec.ew_class

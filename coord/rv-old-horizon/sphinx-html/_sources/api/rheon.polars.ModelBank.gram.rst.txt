@@ -1,0 +1,4 @@
+rheon.polars.ModelBank.gram
+===========================
+
+.. automethod:: rheon.polars.ModelBank.gram

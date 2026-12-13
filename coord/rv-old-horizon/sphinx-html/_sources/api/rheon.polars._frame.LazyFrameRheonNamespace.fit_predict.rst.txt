@@ -1,0 +1,4 @@
+LazyFrame.rheon.fit_predict
+===========================
+
+.. automethod:: rheon.polars._frame.LazyFrameRheonNamespace.fit_predict

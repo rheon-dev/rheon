@@ -1,0 +1,4 @@
+rheon.gram.solve_subsets
+========================
+
+.. autofunction:: rheon.gram.solve_subsets

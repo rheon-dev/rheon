@@ -1,0 +1,4 @@
+rheon.RefusedValueError
+=======================
+
+.. autoclass:: rheon.RefusedValueError

@@ -1,0 +1,4 @@
+rheon.spec.kmeans
+=================
+
+.. autofunction:: rheon.spec.kmeans

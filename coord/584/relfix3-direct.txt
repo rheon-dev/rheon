@@ -1,0 +1,35 @@
+bringing up nodes...
+bringing up nodes...
+
+........................................................................ [ 19%]
+........................................................................ [ 38%]
+........................................................................ [ 58%]
+........................................................................ [ 77%]
+........................................................................ [ 97%]
+...........                                                              [100%]
+=============================== warnings summary ===============================
+tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[lo-gjr_t-2000]
+  /Users/hgilde/dev/polars-online/.claude/slots/3/.venv/lib/python3.12/site-packages/arch/univariate/distribution.py:852: RuntimeWarning: invalid value encountered in log
+    lls = gammaln((nu + 1) / 2) - gammaln(nu / 2) - log(pi * (nu - 2)) / 2
+
+tests/test_second_opinion_garch.py::test_no_start_is_short_of_arch[lo-gjr_t-2000]
+  /Users/hgilde/dev/polars-online/.claude/slots/3/.venv/lib/python3.12/site-packages/arch/univariate/distribution.py:854: RuntimeWarning: invalid value encountered in log
+    lls -= ((nu + 1) / 2) * (log(1 + (resids**2.0) / (sigma2 * (nu - 2))))
+
+tests/test_second_opinion_garch.py::test_the_default_start_on_btc_one_minute_returns
+tests/test_second_opinion_garch.py::test_the_default_start_on_btc_one_minute_returns
+  /Users/hgilde/dev/polars-online/.claude/slots/3/tests/test_second_opinion_garch.py:660: ConvergenceWarning: The optimizer returned code 4. The message is:
+  Inequality constraints incompatible
+  See scipy.optimize.fmin_slsqp for code meaning.
+  
+    np.asarray(am.fit(disp="off", starting_values=sv, options={"maxiter": 1000}).params)
+
+tests/test_second_opinion_garch.py::test_the_wait_is_arch_likelihood_ratio_test_on_twenty_seeds
+  /Users/hgilde/dev/polars-online/.claude/slots/3/tests/test_second_opinion_garch.py:782: ConvergenceWarning: The optimizer returned code 4. The message is:
+  Inequality constraints incompatible
+  See scipy.optimize.fmin_slsqp for code meaning.
+  
+    res = full.fit(disp="off", cov_type="classic", options={"maxiter": 1000})
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+371 passed, 5 warnings in 849.12s (0:14:09)

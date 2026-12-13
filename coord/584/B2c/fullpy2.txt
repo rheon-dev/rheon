@@ -1,0 +1,40 @@
+tests/test_state_json_every_kind.py::test_every_kind_loads_after_a_row_at_the_input_bound[hawkes]
+  /Users/hgilde/dev/polars-online/.claude/slots/4/tests/test_state_json_every_kind.py:212: ReadinessWarning: spec "m": max_error_inflation = 1.41 (its default) has not been met on any row for the last half-life, with the model within 5% of its steady state. Its error_inflation is still 6.28, and at the row weights seen so far it stays above that limit, so predictions stay withheld unless the rows carry more weight. Increase half_life above 1830 so the fit can carry its 1 coefficients, or set max_error_inflation to 6.28 or more to accept this much estimation noise, as https://github.com/rheon-dev/rheon/blob/main/docs/DIAGNOSTICS.md#is-it-ready explains.
+    got = resumed.fit_predict(df[cut:])
+
+tests/test_state_json_every_kind.py::test_every_kind_loads_after_a_row_at_the_input_bound[hawkes]
+  /Users/hgilde/dev/polars-online/.claude/slots/4/tests/test_state_json_every_kind.py:203: ReadinessWarning: spec "m": max_error_inflation = 1.41 (its default) has not been met on any row for the last half-life, with the model within 5% of its steady state. Its error_inflation is still 3.32, and at the row weights seen so far it stays above that limit, so predictions stay withheld unless the rows carry more weight. Increase half_life above 480 so the fit can carry its 1 coefficients, or set max_error_inflation to 3.32 or more to accept this much estimation noise, as https://github.com/rheon-dev/rheon/blob/main/docs/DIAGNOSTICS.md#is-it-ready explains.
+    want = kept.fit_predict(df[cut:])
+
+tests/test_state_json_every_kind.py::test_every_kind_loads_after_a_row_at_the_input_bound[hawkes]
+  /Users/hgilde/dev/polars-online/.claude/slots/4/tests/test_state_json_every_kind.py:212: ReadinessWarning: spec "m": max_error_inflation = 1.41 (its default) has not been met on any row for the last half-life, with the model within 5% of its steady state. Its error_inflation is still 3.32, and at the row weights seen so far it stays above that limit, so predictions stay withheld unless the rows carry more weight. Increase half_life above 480 so the fit can carry its 1 coefficients, or set max_error_inflation to 3.32 or more to accept this much estimation noise, as https://github.com/rheon-dev/rheon/blob/main/docs/DIAGNOSTICS.md#is-it-ready explains.
+    got = resumed.fit_predict(df[cut:])
+
+tests/test_summary.py::test_schema_and_one_row_per_group_for_every_model
+tests/test_summary.py::test_chunking_cannot_move_a_bit
+  /Users/hgilde/dev/polars-online/.claude/slots/4/tests/test_summary.py:77: ReadinessWarning: spec "hawkes" group "a": max_error_inflation = 1.41 (its default) has not been met on any row for the last half-life, with the model within 5% of its steady state. Its error_inflation is still 1.68, and at the row rate seen so far it stays above that limit, so predictions stay withheld unless the rows come faster or carry more weight. Increase half_life above 43.3 so the fit can carry its 1 coefficients, or set max_error_inflation to 1.68 or more to accept this much estimation noise, as https://github.com/rheon-dev/rheon/blob/main/docs/DIAGNOSTICS.md#is-it-ready explains.
+    return pl.concat([bank.fit_predict(c) for c in df.iter_slices(step)])
+
+tests/test_summary.py::test_schema_and_one_row_per_group_for_every_model
+tests/test_summary.py::test_chunking_cannot_move_a_bit
+  /Users/hgilde/dev/polars-online/.claude/slots/4/tests/test_summary.py:77: ReadinessWarning: spec "hawkes" group "b": max_error_inflation = 1.41 (its default) has not been met on any row for the last half-life, with the model within 5% of its steady state. Its error_inflation is still 1.67, and at the row rate seen so far it stays above that limit, so predictions stay withheld unless the rows come faster or carry more weight. Increase half_life above 42.7 so the fit can carry its 1 coefficients, or set max_error_inflation to 1.67 or more to accept this much estimation noise, as https://github.com/rheon-dev/rheon/blob/main/docs/DIAGNOSTICS.md#is-it-ready explains.
+    return pl.concat([bank.fit_predict(c) for c in df.iter_slices(step)])
+
+tests/test_second_opinion_power_variation.py::test_the_flat_top_parzen_term_is_hfhds_realized_kernel[3]
+  /Users/hgilde/dev/polars-online/.claude/slots/4/.venv/lib/python3.12/site-packages/hfhd/hf.py:1622: NumbaPerformanceWarning: '@' is faster on contiguous arrays, called on (Array(float64, 2, 'A', False, aligned=True), Array(float64, 2, 'A', False, aligned=True))
+    cov = gamma(data, 0)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+SKIPPED [3] tests/test_clock_step.py:60: a mean takes no bias
+SKIPPED [1] tests/test_cpu_check.py:630: cpuid exists on x86-64 CPUs only
+SKIPPED [1] tests/test_cpu_check.py:640: /proc/cpuinfo is the oracle, and Linux's
+SKIPPED [1] tests/test_cpu_check.py:656: cpuid exists on x86-64 CPUs only
+SKIPPED [1] tests/test_cpu_check.py:662: cpuid exists on x86-64 CPUs only
+SKIPPED [2] tests/test_portability.py:759: the \\?\ prefix is a Windows spelling
+SKIPPED [2] tests/test_clock_events_every_kind.py:492: ar: no clock rewrite both breaks and steps by a gap under the cap
+SKIPPED [2] tests/test_clock_events_every_kind.py:492: spectral: no clock rewrite both breaks and steps by a gap under the cap
+SKIPPED [2] tests/test_clock_events_every_kind.py:492: vector_ar: no clock rewrite both breaks and steps by a gap under the cap
+SKIPPED [2] tests/test_semantics_all_models.py:550: a 0/1 target has no line to put noise on
+XFAIL tests/test_rolling_extrema.py::test_a_weight_zero_row_moves_no_formula_targets_extremum - rule 9 for formula targets: a spec's window core reads every row of the frame, a row of weight 0 included, so its value moves a target's extremum and it counts a unit on the row clock. Recorded, not fixed here: the rule belongs to the engine, for every operator at once.
+24995 passed, 17 skipped, 1 xfailed, 2884 warnings in 589.72s (0:09:49)

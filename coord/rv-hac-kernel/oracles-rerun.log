@@ -1,0 +1,64 @@
+rerun: 1 groups: breaks_factor.factor_size
+rerun: $ uv run pytest -q -m oracle_grid -n 2 --dist worksteal tests/test_breaks_factor.py::test_the_factors_size_on_every_cell_of_fables_grid
+bringing up nodes...
+bringing up nodes...
+
+.                                                                        [100%]
+1 passed in 184.53s (0:03:04)
+### Oracle ledger
+
+48 new
+
+**New cases:**
+
+- breaks_factor.factor_size.clock_200_10_0_cusum: not in the ledger yet; measured worst 0.0561722, p95 0.0561722 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.clock_200_10_0_cusum_sq: not in the ledger yet; measured worst 0.0571694, p95 0.0571694 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.clock_200_10_0_wald: not in the ledger yet; measured worst 0.0435806, p95 0.0435806 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.clock_200_10_10_cusum: not in the ledger yet; measured worst 0.0725639, p95 0.0725639 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.clock_200_10_10_cusum_sq: not in the ledger yet; measured worst 0.0666361, p95 0.0666361 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.clock_200_10_10_wald: not in the ledger yet; measured worst 0.0222194, p95 0.0222194 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.clock_200_2_2_cusum: not in the ledger yet; measured worst 0.0644222, p95 0.0644222 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.clock_200_2_2_cusum_sq: not in the ledger yet; measured worst 0.0571333, p95 0.0571333 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.clock_200_2_2_wald: not in the ledger yet; measured worst 0.0234861, p95 0.0234861 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.clock_20_10_0_cusum: not in the ledger yet; measured worst 0.0417472, p95 0.0417472 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.clock_20_10_0_cusum_sq: not in the ledger yet; measured worst 0.0548139, p95 0.0548139 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.clock_20_10_0_wald: not in the ledger yet; measured worst 0.0342028, p95 0.0342028 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.clock_20_2_0_cusum: not in the ledger yet; measured worst 0.0507306, p95 0.0507306 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.clock_20_2_0_cusum_sq: not in the ledger yet; measured worst 0.05075, p95 0.05075 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.clock_20_2_0_wald: not in the ledger yet; measured worst 0.0456833, p95 0.0456833 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.clock_20_2_1_cusum: not in the ledger yet; measured worst 0.0551194, p95 0.0551194 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.clock_20_2_1_cusum_sq: not in the ledger yet; measured worst 0.0541056, p95 0.0541056 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.clock_20_2_1_wald: not in the ledger yet; measured worst 0.023525, p95 0.023525 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.rows_200_20_10_cusum: not in the ledger yet; measured worst 0.0717667, p95 0.0717667 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.rows_200_20_10_cusum_sq: not in the ledger yet; measured worst 0.06562, p95 0.06562 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.rows_200_20_10_wald: not in the ledger yet; measured worst 0.0213367, p95 0.0213367 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.rows_200_20_1_cusum: not in the ledger yet; measured worst 0.0551083, p95 0.0551083 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.rows_200_20_1_cusum_sq: not in the ledger yet; measured worst 0.0453183, p95 0.0453183 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.rows_200_20_1_wald: not in the ledger yet; measured worst 0.0456483, p95 0.0456483 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.rows_200_4_2_cusum: not in the ledger yet; measured worst 0.0616067, p95 0.0616067 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.rows_200_4_2_cusum_sq: not in the ledger yet; measured worst 0.059835, p95 0.059835 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.rows_200_4_2_wald: not in the ledger yet; measured worst 0.0280167, p95 0.0280167 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.rows_20_20_1_cusum: not in the ledger yet; measured worst 0.0443625, p95 0.0443625 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.rows_20_20_1_cusum_sq: not in the ledger yet; measured worst 0.0544708, p95 0.0544708 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.rows_20_20_1_wald: not in the ledger yet; measured worst 0.0403042, p95 0.0403042 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.rows_20_20_2_cusum: not in the ledger yet; measured worst 0.0442312, p95 0.0442312 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.rows_20_20_2_cusum_sq: not in the ledger yet; measured worst 0.0561063, p95 0.0561063 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.rows_20_20_2_wald: not in the ledger yet; measured worst 0.0194271, p95 0.0194271 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.rows_20_4_1_cusum: not in the ledger yet; measured worst 0.0479562, p95 0.0479562 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.rows_20_4_1_cusum_sq: not in the ledger yet; measured worst 0.0526104, p95 0.0526104 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.rows_20_4_1_wald: not in the ledger yet; measured worst 0.0471896, p95 0.0471896 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.rows_20_4_2_cusum: not in the ledger yet; measured worst 0.0602583, p95 0.0602583 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.rows_20_4_2_cusum_sq: not in the ledger yet; measured worst 0.0589729, p95 0.0589729 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.rows_20_4_2_wald: not in the ledger yet; measured worst 0.0267771, p95 0.0267771 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.rows_50_10_1_cusum: not in the ledger yet; measured worst 0.0491267, p95 0.0491267 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.rows_50_10_1_cusum_sq: not in the ledger yet; measured worst 0.0537117, p95 0.0537117 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.rows_50_10_1_wald: not in the ledger yet; measured worst 0.04791, p95 0.04791 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.rows_50_10_5_cusum: not in the ledger yet; measured worst 0.0645133, p95 0.0645133 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.rows_50_10_5_cusum_sq: not in the ledger yet; measured worst 0.06096, p95 0.06096 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.rows_50_10_5_wald: not in the ledger yet; measured worst 0.022, p95 0.022 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.rows_9_4_1_cusum: not in the ledger yet; measured worst 0.0470872, p95 0.0470872 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.rows_9_4_1_cusum_sq: not in the ledger yet; measured worst 0.0521284, p95 0.0521284 (3 values): CI's run on linux-x86_64 writes it
+- breaks_factor.factor_size.rows_9_4_1_wald: not in the ledger yet; measured worst 0.0445986, p95 0.0445986 (3 values): CI's run on linux-x86_64 writes it
+
+
+rerun: PASS: 1 hashes written to oracle_hashes.toml

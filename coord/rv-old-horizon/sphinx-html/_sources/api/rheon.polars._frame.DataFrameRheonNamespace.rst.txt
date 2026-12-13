@@ -1,0 +1,22 @@
+DataFrame.rheon
+===============
+
+.. autoclass:: rheon.polars._frame.DataFrameRheonNamespace
+   :no-members:
+
+.. rubric:: Methods and properties
+
+.. autosummary::
+
+   ~rheon.polars._frame.DataFrameRheonNamespace.fit_predict
+   ~rheon.polars._frame.DataFrameRheonNamespace.predict
+   ~rheon.polars._frame.DataFrameRheonNamespace.unnest
+   ~rheon.polars._frame.DataFrameRheonNamespace.with_windows
+
+.. toctree::
+   :hidden:
+
+   rheon.polars._frame.DataFrameRheonNamespace.fit_predict
+   rheon.polars._frame.DataFrameRheonNamespace.predict
+   rheon.polars._frame.DataFrameRheonNamespace.unnest
+   rheon.polars._frame.DataFrameRheonNamespace.with_windows

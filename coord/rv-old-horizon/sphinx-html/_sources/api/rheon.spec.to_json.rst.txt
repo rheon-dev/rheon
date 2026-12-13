@@ -1,0 +1,4 @@
+rheon.spec.to_json
+==================
+
+.. autofunction:: rheon.spec.to_json

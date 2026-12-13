@@ -1,0 +1,4 @@
+rheon.polars.eval.grid_search
+=============================
+
+.. autofunction:: rheon.polars.eval.grid_search

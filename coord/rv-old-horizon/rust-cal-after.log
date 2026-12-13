@@ -1,0 +1,33 @@
+test calibration_kept::arch_lm_beside_a_calibration_on_the_clock_is_refused_with_its_cause ... ok
+test old_horizon::a_mis_shaped_set_is_still_damaged_under_the_pin ... ok
+test old_horizon::a_clocked_embargo_without_the_moved_readers_loads_unchanged ... ok
+test old_horizon::a_state_holding_the_clock_forms_is_not_pinned ... ok
+test calibration_kept::a_calibration_on_the_clock_keeps_its_horizon_and_the_readers_restart ... FAILED
+test old_horizon::a_state_from_before_the_clock_horizon_goes_on_without_one ... ok
+
+failures:
+
+---- calibration_kept::a_calibration_on_the_clock_keeps_its_horizon_and_the_readers_restart stdout ----
+--
+thread 'calibration_kept::a_calibration_on_the_clock_keeps_its_horizon_and_the_readers_restart' (578135248) panicked at crates/rheon-polars/tests/state_fixtures_extra/calibration_kept.rs:184:29:
+the old file is refused: state file: spec "ck_num": it is damaged, since the last row it saved does not match spec "ck_num". Load an undamaged copy of the state file, or rebuild it from its input.
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+--
+test result: FAILED. 5 passed; 1 failed; 0 ignored; 0 measured; 37 filtered out; finished in 0.09s
+
+error: test failed, to rerun pass `-p rheon-polars --test state_fixtures`
+   Compiling rheon-polars v2.1.0 (/Users/hgilde/dev/polars-online/.claude/slots/2/crates/rheon-polars)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+--
+test bank::old_horizon::tests::at_73_the_independence_readers_pin_and_no_groups_do_not ... ok
+test bank::old_horizon::tests::a_schema_up_to_72_pins_a_moved_reader_by_its_number ... ok
+test bank::old_horizon::tests::a_temporal_embargo_is_pinned_at_a_duration ... ok
+test bank::old_horizon::tests::a_calibration_on_the_clock_keeps_the_horizon_and_arch_lm_is_refused ... ok
+test bank::old_horizon::tests::the_adopted_forms_are_a_fresh_sets ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 690 filtered out; finished in 0.01s
+

@@ -1,0 +1,4 @@
+rheon.polars.unnest
+===================
+
+.. autofunction:: rheon.polars.unnest

@@ -1,0 +1,31 @@
+== fix-584-M1
+   1 51 failed, 569 passed, 6 skipped in 42.40s
+  50 FAILED tests/test_common_parameters.py::test_a_weight_k_is_k_copies_of_the_row
+   1 FAILED tests/test_weight_scale.py::test_only_the_documented_exceptions_move_with_the_weights_scale
+== fix-584-M4
+   1 6 failed, 614 passed, 6 skipped in 39.63s
+   4 FAILED tests/test_clock_events_every_kind.py::test_a_numeric_session_gap_is_the_clock_rewritten
+   2 FAILED tests/test_common_parameters.py::test_a_cap_is_every_step_cut_to_it
+== fix-584-M6
+   1 2 failed, 618 passed, 6 skipped in 37.77s
+   1 FAILED tests/test_docstring_examples.py::test_a_docstring_recipe_prints_what_it_shows
+   1 FAILED tests/test_mutants_report.py::test_every_equivalent_still_finds_its_line
+== fix-584-B1
+   1 15 failed, 605 passed, 6 skipped in 37.73s
+   1 FAILED tests/test_mutants_report.py::test_every_equivalent_still_finds_its_line
+   1 FAILED tests/test_online_diagnostics.py::test_robust_se_is_the_least_squares_fits
+   1 FAILED tests/test_regimes_doc.py::test_a_section_reads_what_its_experiments_print
+   6 FAILED tests/test_second_opinion_regimes.py::TestHmmPriorIsQdasShrinkage::test_an_explicit_prior_rows_is_qdas_reg_param_at_it
+   4 FAILED tests/test_second_opinion_regimes.py::TestHmmPriorIsQdasShrinkage::test_the_states_read_qdas_shrunk_covariances
+   1 FAILED tests/test_semantics_all_models.py::TestNullPolicy::test_target_null_is_predict_only
+   1 FAILED tests/test_weight_scale.py::test_only_the_documented_exceptions_move_with_the_weights_scale
+== fix-584-B2
+   1 620 passed, 6 skipped in 38.69s
+== fix-584-B4
+   1 1 failed, 620 passed, 6 skipped in 37.56s
+   1 FAILED tests/test_clock_health.py::test_what_the_operators_refuse - Failed: D...
+== fix-584-B5
+   1 2 failed, 618 passed, 6 skipped in 39.31s
+   1 FAILED tests/test_highlights_page.py::test_every_block_runs_in_order_and_prints_what_the_page_shows
+   1 FAILED tests/test_robust_se_types.py::test_max_state_bytes_cap_refusal_warning_and_raise
+back on integration-584, rebuilt

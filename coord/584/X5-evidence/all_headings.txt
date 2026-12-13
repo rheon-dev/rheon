@@ -1,0 +1,530 @@
+REVIEW-M1.md:31:### M1-1 BUG (high): the EKF/UKF update has no guard, and its start is right only for targets near 1
+REVIEW-M1.md:73:### M1-2 BUG (high): `σ²` is not the model's noise, so `mahal`, `loglik`, `se_coef`, `pred_var` and the forecast variances are miscalibrated
+REVIEW-M1.md:108:### M1-3 BUG (medium): `coef_prior`'s intercept is placed in the centred coordinates as if they were the caller's
+REVIEW-M1.md:139:### M1-4 PRINCIPLE (medium): `coef_half_life` is a half-life on the clock only at unit weight
+REVIEW-M1.md:161:### M1-5 TEST: every nonlinear test's target has a mean near 1
+REVIEW-M1.md:172:### M1-6 TEST: `loglik` and `mahal` have no value oracle where the noise is learned
+REVIEW-M1.md:181:### M1-7 TEST: no frozen `kalman` state with `forecast_spans`, and the compact tripwire runs no smoother
+REVIEW-M1.md:191:### M1-8 BUG (low): the smoother's `next` skips in the middle of its struct
+REVIEW-M1.md:201:### M1-9 PRINCIPLE (low): the linear recursion is written three times and held equal by tests alone
+REVIEW-M1.md:218:### M1-10 PRINCIPLE (low): the default covariance form goes on at a `p0` where its own docs measure it wrong
+REVIEW-M1.md:227:### M1-11 PRINCIPLE (low): `smooth_lag` is a count of observations only
+REVIEW-M1.md:236:### M1-12 TEST: the forecasts' variance and coupled integral have no oracle in the default form
+REVIEW-M1.md:247:### M1-13 DOC: `kalman.rs`'s module doc states rule 9 as it was
+REVIEW-M11.md:42:### M11-1 PRINCIPLE: under decay a window's ridge is the stream's age, not the window's (rule 5's 32nd exception)
+REVIEW-M11.md:80:### M11-2 PRINCIPLE: in `ewm_moments` a null in one column drops the row from every term, and a row lag pairs across it
+REVIEW-M11.md:109:### M11-3 PRINCIPLE: `tied` with `shrinkage` shrinks each class at its own size, then pools
+REVIEW-M11.md:137:### M11-4 BUG: `rcov`'s kernel still refuses a block by `n < 2m`, which the fused return made the wrong condition
+REVIEW-M11.md:158:### M11-5 PRINCIPLE: `ewm_moments` computes why each term is withheld and the bank reports none of it
+REVIEW-M11.md:178:### M11-6 PRINCIPLE: under `shrinkage`, `ew_cov`'s `raw_cov` and `lag_corr` read the shrunk matrix, against their definitions
+REVIEW-M11.md:203:### M11-7 DOC: `se_<term>` assumes independent rows, and nothing says so
+REVIEW-M11.md:219:### M11-8 BUG (low): a term past order 1000 is NaN for good, and the module docs describe a fallback the code does not have
+REVIEW-M11.md:237:### M11-9 BUG (low, core API only): a windowed `ewm_moments` does not decay its weight over rows of weight 0
+REVIEW-M11.md:254:### M11-15 BUG (low; M9's pointer, confirmed): a target's `Σw²` is kept plain, so its Kish size is lost at weights whose squares leave the doubles
+REVIEW-M11.md:282:### M11-10 PRINCIPLE (low): `ewm_moments` builds its whole layout before it checks the cap, and the build is quadratic under `emit_se`
+REVIEW-M11.md:297:### M11-11 TEST: cases missing from the part
+REVIEW-M11.md:315:### M11-12 PRINCIPLE (low): `bias` is one switch for every term where `kind` is a table, and the refusal's remedy cannot be followed
+REVIEW-M11.md:323:### M11-13 DOC: smaller text against the code
+REVIEW-M11.md:338:### M11-14 pointers (no finding in this part)
+REVIEW-M12.md:35:### M12-1 BUG: on a temporal clock `spacing`'s default is one second
+REVIEW-M12.md:57:### M12-2 BUG: a break throws the fitted parameters away
+REVIEW-M12.md:80:### M12-3 PRINCIPLE: a start that never opens ends in an error, where `gmm` withholds
+REVIEW-M12.md:101:### M12-4 PRINCIPLE: the gate holds `sigma2`'s standard error, which no prediction reads
+REVIEW-M12.md:125:### M12-5 PRINCIPLE: `ar` predicts from as many rows as it has coefficients
+REVIEW-M12.md:156:### M12-6 PRINCIPLE: the gate's standard errors are local, and accept a cancelling pair
+REVIEW-M12.md:176:### M12-7 DOC: "a row of weight 0 keeps its place" is false on a row clock
+REVIEW-M12.md:192:### M12-8 PRINCIPLE: a feature with no spread after differencing holds the start for ever, and the docstring suggests one
+REVIEW-M12.md:211:### M12-9 PRINCIPLE: at estimated parameters a null target discards the row's features
+REVIEW-M12.md:226:### M12-10 PRINCIPLE: rows withheld without a reason, and three conditions under one name
+REVIEW-M12.md:241:### M12-11 BUG: the cap's error and warning speak of a window `sarima` does not have
+REVIEW-M12.md:251:### M12-12 PRINCIPLE: the exact filter at given parameters has no public entry
+REVIEW-M12.md:264:### M12-13 PRINCIPLE: slots are rounded step by step, so a jittered clock drifts
+REVIEW-M12.md:279:### M12-14 BUG: under `select`, `se_coef` is another fit's
+REVIEW-M12.md:290:### M12-15 BUG: `ar`'s definiteness flag is stale where it is needed
+REVIEW-M12.md:305:### M12-16 PRINCIPLE: `max_se` is written to a state only when it is not the default
+REVIEW-M12.md:314:### M12-17 PRINCIPLE: one wrong value after the start stays in the estimate, and nothing says so
+REVIEW-M12.md:329:### M12-18 PRINCIPLE: `ar` and `sarima` answer "what is a lag" differently
+REVIEW-M12.md:341:### M12-19 PRINCIPLE: `select` compares criteria through the platform's `ln`
+REVIEW-M12.md:350:### M12-20 TEST: thresholds held on one side
+REVIEW-M12.md:360:### M12-21 TEST: the estimator's oracle is three simple specs, and the contract runs it without an ARMA part
+REVIEW-M12.md:375:### M12-22 TEST: the fixtures do not freeze every form of `Sarima`'s layout
+REVIEW-M12.md:381:### M12-23 DOC: smaller points
+REVIEW-M10.md:45:### M10-1 BUG: beside `constraints`, the robust standard errors are the unconstrained fit's
+REVIEW-M10.md:69:### M10-2 BUG: the leverage's rank test compares the features' units, so `hc0`, `hc1` and `hc2` are null for good on features 12 orders apart
+REVIEW-M10.md:91:### M10-3 DOC: the CHANGELOG and PLAN 512 report three kinds of standard error the code does not have
+REVIEW-M10.md:109:### M10-4 PRINCIPLE: `se_coef_hc0` is two quantities, and the documented default changes the numbers when it is written out
+REVIEW-M10.md:132:### M10-5 PRINCIPLE: the leverage HC0 to HC2 divide by is not the fit's under decay, so all three read low; the fit's own error inflation is the unbiased divisor
+REVIEW-M10.md:169:### M10-6 PRINCIPLE: where the QP has more than one minimizer it returns the one nearest its start, and a column with no spread is treated three ways
+REVIEW-M10.md:207:### M10-7 PRINCIPLE (552): a bounded fit's default readiness is one row per unknown
+REVIEW-M10.md:229:### M10-8 PRINCIPLE: `oas` is scikit-learn's form, which at two and three features does worse than no shrinkage
+REVIEW-M10.md:257:### M10-9 BUG: Cook's distance divides by the unconstrained parameter count beside `constraints`
+REVIEW-M10.md:270:### M10-10 TEST: the statsmodels grid cannot tell `hc0` from `hc3`
+REVIEW-M10.md:282:### M10-11 BUG: on a nearly singular reduced Hessian the QP can run to its iteration cap at the optimum
+REVIEW-M10.md:296:### M10-12 TEST: weighted Cook's distance and DFBETAS are held only to a sign; the thresholds new to the part have one side
+REVIEW-M10.md:310:### M10-13 TEST: missing cases for the constrained fits
+REVIEW-M10.md:322:### M10-14 DOC: Cook's distance's formula, its state and the zero-weight row
+REVIEW-M10.md:337:### M10-15 PRINCIPLE: the log link's clip at `±30` is a property of the units, and a mean past it is fitted at the edge with no reason
+REVIEW-M10.md:352:### M10-16 DOC: two statements about allocation no longer hold
+REVIEW-M13.md:32:### M13-1 (BUG) `holt`'s heuristic start stores a slope per row as a trend per clock unit
+REVIEW-M13.md:56:### M13-2 (BUG) `spectral`'s window decides its edge on the summed double clock
+REVIEW-M13.md:78:### M13-3 (BUG) The damped trend is its own process only at a clock step of 1
+REVIEW-M13.md:101:### M13-4 (PRINCIPLE) The fixed forms' gain reads elapsed clock alone, so all but one row of a bucket is wasted
+REVIEW-M13.md:124:### M13-5 (PRINCIPLE) `stl` and `mstl` refit a window each row, once per component, where one dot product reads the value
+REVIEW-M13.md:147:### M13-6 (PRINCIPLE) A null inside the window shifts every later row one phase, and `stl` reports the splice as a decomposition
+REVIEW-M13.md:165:### M13-7 (BUG) `select` reads a rank-deficient residual matrix as an exact fit and chooses it
+REVIEW-M13.md:183:### M13-8 (BUG) Under a ridge, `emit_se_coef` and `ModelBank.vector_ar`'s reads apply least-squares formulas the spec itself refuses
+REVIEW-M13.md:201:### M13-9 (PRINCIPLE) `vector_ar/tails.rs` is a second incomplete beta and gamma beside `crate::special`
+REVIEW-M13.md:219:### M13-10 (BUG) `damped_steps` and `fixed_gain` form `1 − φ` by subtraction
+REVIEW-M13.md:234:### M13-11 (PRINCIPLE) A season's phase 0 is the first row, where `rp.ops.fourier` in the same part anchors on the clock
+REVIEW-M13.md:253:### M13-12 (BUG) Lomb-Scargle's "the target has no spread" guard is `yy > 0.0`
+REVIEW-M13.md:269:### M13-13 (PRINCIPLE, 552) The heuristic start is a fixed row count
+REVIEW-M13.md:286:### M13-14 (PRINCIPLE) `vector_ar` does not forward the wrapped fit's error inflation
+REVIEW-M13.md:297:### M13-15 (BUG) Three restores accept a state that then panics
+REVIEW-M13.md:308:### M13-16 (TEST) Missing cases, each beside the finding it would have caught
+REVIEW-M13.md:325:### M13-17 (DOC) Reader-facing text that the code does not bear out
+REVIEW-M15.md:37:### M15-1 (BUG) `sequential` does not hold its level: short histories, heavy tails, and every Bonferroni share
+REVIEW-M15.md:84:### M15-2 (BUG) A configured `bandwidth` near a span's rows flags most stable spans; a clock span puts any bandwidth there
+REVIEW-M15.md:112:### M15-3 (BUG) `sequential` on tied (tick) data: an infinite statistic and a flag on the fourth monitored row
+REVIEW-M15.md:133:### M15-4 (BUG, rule 5) A released state with `kind="sequential"`, `monitor_rows` of 2 or 3 no longer loads
+REVIEW-M15.md:147:### M15-5 (BUG) `window`: while one column is flat over the pool, every row redraws all `n_perm` permutations
+REVIEW-M15.md:162:### M15-6 (BUG, low) Clock `window`: `crit = inf` on a report whose earlier window is empty, and a stale value after the windows empty
+REVIEW-M15.md:175:### M15-7 (PRINCIPLE) `monitor` at a Bonferroni share: the level is near zero at spans up to 200 rows, and the power with it
+REVIEW-M15.md:198:### M15-8 (PRINCIPLE) A moved scale ratio can have a verdict: the quadrant CUSUM reads no scale
+REVIEW-M15.md:215:### M15-9 (PRINCIPLE, 552) The fixed counts that remain, and the row counts given as remedies
+REVIEW-M15.md:231:### M15-10 (PRINCIPLE) A `flag` of false where nothing was tested
+REVIEW-M15.md:242:### M15-11 (PRINCIPLE) The held permutation value's rescale is first order; redraw by the condition
+REVIEW-M15.md:256:### M15-12 (PRINCIPLE, 537) The row form's state has no stated cap
+REVIEW-M15.md:270:### M15-13 (PRINCIPLE, low) `sequential` takes its history as stable without reading it
+REVIEW-M15.md:278:### M15-14 (PRINCIPLE, low) `since_change` under `sequential` still forms correlations of two rows
+REVIEW-M15.md:285:### M15-15 (TEST) No Rust test reads the scale-ratio check, Holm past its first step, or `n_flagged`
+REVIEW-M15.md:299:### M15-16 (TEST) Every size and power test is one pair at `alpha_adjust="none"`, automatic bandwidth, continuous rows
+REVIEW-M15.md:308:### M15-17 (DOC) Small items
+REVIEW-M15.md:323:## Decisions re-derived
+REVIEW-M17.md:32:### M17-1 BUG: `distinct_window_size` is measured on the decayed clock, so a gap past `gap_cap` does not empty the window
+REVIEW-M17.md:67:### M17-2 BUG: `audit(pooled=True)` merges clock windows whose stamps have different origins
+REVIEW-M17.md:102:### M17-3 BUG (latent): `AuditHllState` has two skipping fields, and a warned state does not load from the compact encoding
+REVIEW-M17.md:120:### M17-4 PRINCIPLE (537): the byte count the cap is held to leaves out the sliding sketch's heap, and a clock entry is 48 bytes, not 40
+REVIEW-M17.md:142:### M17-5 PRINCIPLE: the state cap applies to the whole audit only once the sketch is on, so adding 256 bytes a column refuses an audit that ran
+REVIEW-M17.md:165:### M17-6 BUG (core only): a row of unusable weight is counted by the audit and not by its sketch, and its step is lost to the clock window
+REVIEW-M17.md:181:### M17-7 BUG (core only): `predict` and `step` put a window's edge in different places when no stamp is handed
+REVIEW-M17.md:198:### M17-8 PRINCIPLE: a row-windowed sketch makes every pooled table an error
+REVIEW-M17.md:213:### M17-9 PRINCIPLE (552): `random_walk` still stands on a row count, and the condition it stands in for is available
+REVIEW-M17.md:233:### M17-10 BUG (in 2.0.0, unchanged): the audit counts a step exactly at `gap_cap` as a gap, and the clock does not treat it as one
+REVIEW-M17.md:248:### M17-11 TEST: what the tests do not reach
+REVIEW-M17.md:271:### M17-12 DOC: sentences the sketch made false or left unsaid
+REVIEW-M17.md:291:### M17-13 DOC: nothing says what a windowed sketch holds, and at the documented precision the default cap is close
+REVIEW-M17.md:312:### M17-14 PRINCIPLE (low): `approx_n_unique` is a `Float64` where Polars' is an integer
+REVIEW-M17.md:323:### M17-15 USER: `closed` is the one sketch option without the `distinct_` prefix
+REVIEW-M17.md:374:## Evidence
+REVIEW-M14.md:38:### M14-1 BUG: `xi` breaks ties in `x` by arrival order, so a serially dependent target reads as dependence
+REVIEW-M14.md:76:### M14-2 BUG: under `window_size` the read is brute force: Kendall `O(W²)` a pair on every row that expires another
+REVIEW-M14.md:104:### M14-3 BUG: the bin warm-up counts rows, so a target absent while it runs reads an MI of 0 for good
+REVIEW-M14.md:125:### M14-4 BUG: a throttled rank is a two-row value, and it passes `min_weight`
+REVIEW-M14.md:144:### M14-5 BUG: the per-target weight compares the model's summed clock with the stream's stamps
+REVIEW-M14.md:166:### M14-6 PRINCIPLE (the 2026-11-22 decision): `deco`'s ratio level gives up the bounded, scale-free row estimate; the bias can go without that
+REVIEW-M14.md:204:### M14-7 PRINCIPLE: the default 16 x 16 bins ignore the sample the table is read from, so the plug-in bias is the reading
+REVIEW-M14.md:222:### M14-8 PRINCIPLE (decision re-derived): `mi_mm` extends to any weights and to decay through Kish's size
+REVIEW-M14.md:235:### M14-9 PRINCIPLE: edges are learned once while the table forgets, so drift empties the bins
+REVIEW-M14.md:248:### M14-10 PRINCIPLE (537): each group keeps scratch as large as its window outside the cap, and `state()` clones it
+REVIEW-M14.md:258:### M14-11 PRINCIPLE (rule 8, S2): `deco` gates `rho` on the standardiser's weight, not the level's
+REVIEW-M14.md:268:### M14-12 PRINCIPLE: a derived default and a state's validity depend on `size_of::<Dependence>()`
+REVIEW-M14.md:280:### M14-13 PRINCIPLE: smaller ones
+REVIEW-M14.md:295:### M14-14 TEST: no test holds a value read through a clock window to an oracle
+REVIEW-M14.md:303:### M14-15 TEST: `deco` is tested on Gaussian and uniform rows only
+REVIEW-M14.md:309:### M14-16 TEST: smaller ones
+REVIEW-M14.md:319:### M14-17 DOC: statements the code does not keep
+REVIEW-M14.md:337:### M14-18 DOC: code comments
+REVIEW-M19.md:32:### M19-1 (BUG) `gmm`'s start ranks fits by in-sample likelihood, singular fits included, and warm-starts from them
+REVIEW-M19.md:60:### M19-2 (BUG) A span refit keeps a run for every row that only ages a target, so a sparse target refuses the run
+REVIEW-M19.md:82:### M19-3 (PRINCIPLE, lenses 6 and 7) `gmm`'s buffer: no check that the start can fit, no try at its last rows, and a bound that is final
+REVIEW-M19.md:104:### M19-4 (PRINCIPLE) `krls` has no answer to the features' scale: the default `gamma` gives the mean at 1e-3 and at 1e3
+REVIEW-M19.md:124:### M19-5 (PRINCIPLE) Under a decay the ALD dictionary never frees an atom, and total forgetting keeps it
+REVIEW-M19.md:141:### M19-6 (PRINCIPLE) `pca`'s gate holds its 1% level for normal rows only
+REVIEW-M19.md:159:### M19-7 (PRINCIPLE, lens 7) Three states the data or the shape sizes with no cap, or a cap no setting reaches
+REVIEW-M19.md:180:### M19-8 (PRINCIPLE, lens 6) `huber_refit_rows`' 500 and the span refit's `k` rows are counts where a condition exists
+REVIEW-M19.md:201:### M19-9 (BUG, low) `pca` and `gmm` load sums no stream writes
+REVIEW-M19.md:215:### M19-10 (PRINCIPLE, low) Two of `gmm`'s conditions pass on a missing answer
+REVIEW-M19.md:226:### M19-11 (PRINCIPLE, low) A redescending norm with no decay ignores a level shift for as long as its history
+REVIEW-M19.md:239:### M19-12 (DOC) `kmeans`' `inertia` is prequential, in the active metric, and named as scikit-learn's
+REVIEW-M19.md:249:### M19-13 (TEST) `gmm` is tested in two features only, and three of its start's five thresholds on neither side
+REVIEW-M19.md:264:### M19-14 (TEST) Fixtures: a missing form, and new forms no test holds non-empty
+REVIEW-M19.md:275:### M19-15 (TEST) Cases for the findings above
+REVIEW-M19.md:285:### M19-16 (DOC) CHANGELOG and docstrings against the code
+REVIEW-M19.md:309:### M19-17 (DOC) `krls`'s silent zero fit
+REVIEW-M18.md:27:### M18-1 BUG: the conformal p-value depends on the weights' scale
+REVIEW-M18.md:58:### M18-2 BUG: `feature_ks_*` under a raised `max_state_bytes` saves a state its load refuses
+REVIEW-M18.md:76:### M18-3 PRINCIPLE: the long-run variance's switch reads 39 to 26,000 on calibrated streams; a ratio form is better (re-derives the 2026-11-23 fallback, DIAG-1)
+REVIEW-M18.md:124:### M18-4 DOC: five keywords of this part are not in the API reference
+REVIEW-M18.md:144:### M18-5 PRINCIPLE (552): DDM's 30-row warm start does not guard the degenerate minimum
+REVIEW-M18.md:174:### M18-6 DOC: `ks_p` reads a persistent feature as a shift on most rows, and it is not always exact
+REVIEW-M18.md:202:### M18-7 PRINCIPLE: ADWIN's default `range` should be the scale-free one (re-derives "Allow both by parameter", 2026-11-23)
+REVIEW-M18.md:228:### M18-8 DOC: Page-Hinkley's false alarms depend on the clock's steps, as CUSUM's do, and only CUSUM's entry says so
+REVIEW-M18.md:243:### M18-9 BUG and PRINCIPLE (552): the conformal p-value's default window on a clock column is a fixed 1,000 rows, which an ordinary grid refuses
+REVIEW-M18.md:265:### M18-10 TEST: the multi-level and asymmetric trackers and the unequal-size KS p-value have no Rust test a mutant would meet
+REVIEW-M18.md:279:### M18-11 TEST: the one check of the asymptotic KS branch cannot fail, and neither side of the 250,000 switch is held to an oracle
+REVIEW-M18.md:292:### M18-12 PRINCIPLE: DDM and EDDM have no unit-free form of `error_above`
+REVIEW-M18.md:304:### M18-13 BUG (low): a restored conformal p-value ring is held to less than the other rings
+REVIEW-M18.md:317:### M18-14 BUG (low): a crossed asymmetric interval is written crossed and scored un-crossed
+REVIEW-M18.md:332:### M18-15 DOC: KSWIN's false-alarm rate is not stated, and the default is not the paper's level
+REVIEW-M18.md:345:### M18-16 PRINCIPLE (low): the exact KS branch is cut off by the samples' product, which is not its cost
+REVIEW-M18.md:357:### M18-17 PRINCIPLE (low): `rp.eval.interval_metrics` collects a `LazyFrame` whole and scores it in a Python loop
+REVIEW-M18.md:369:## Decisions re-derived that stand
+REVIEW-M16.md:40:### M16-1 BUG: a default `bocpd` on a quiet one-feature stream passes its new byte cap and the run stops
+REVIEW-M16.md:76:### M16-2 BUG: under `obs_var`, the prior variance of a regime's mean is the sample variance of the first two rows
+REVIEW-M16.md:106:### M16-3 BUG: without a window, `hawkes` reads a node's column of `G` as rounding on the rows at the clock of its first event, and reports 1e15 and up
+REVIEW-M16.md:140:### M16-4 PRINCIPLE: one node with no event withholds every node's intensity, though the others' are identified
+REVIEW-M16.md:162:### M16-5 PRINCIPLE: under a clock window the weight a row reports and gates on is not the weight its fit is read from (pointer for X1 and M22)
+REVIEW-M16.md:178:### M16-6 PRINCIPLE (552): `bocpd`'s prior rests on `d + 2` rows (2 under `obs_var`), and what it decides is large
+REVIEW-M16.md:193:### M16-7 PRINCIPLE: a `hawkes` intensity can be reported below 0
+REVIEW-M16.md:204:### M16-8 PRINCIPLE: `hawkes`' only gate is numerical, and its default `min_weight` is 0
+REVIEW-M16.md:217:### M16-9 PRINCIPLE: the Student-t's gamma term is a difference of two Lanczos values and loses digits with the run's length
+REVIEW-M16.md:230:### M16-10 DOC: `hawkes` does not say that `gap_cap` cuts the observation its base rate is read from
+REVIEW-M16.md:243:### M16-11 TEST: `bocpd` at its defaults, and the known-variance warm-up, have no test that would have caught M16-1 and M16-2
+REVIEW-M16.md:257:### M16-12 TEST: `hawkes` has no stream with tied clocks and sized marks at a node's first event without a window, and no real events
+REVIEW-M16.md:266:### M16-13 TEST: rule 5, forms no fixture freezes
+REVIEW-M16.md:275:### M16-14 DOC: statements the code does not keep
+REVIEW-M20.md:40:### M20-1 (BUG) A classifier leaf the memory cap reactivates is deactivated for good on its first learned row
+REVIEW-M20.md:64:### M20-2 (BUG) "No feature could be scored" is read as "the null split won", and the leaf is deactivated for good
+REVIEW-M20.md:83:### M20-3 (PRINCIPLE) Permanent deactivation at `max_share_to_split` kills the root of a rare-class stream
+REVIEW-M20.md:106:### M20-4 (BUG) Under `split_criterion="gini"` the null split's merit is not 0, so `merit_preprune` does nothing
+REVIEW-M20.md:122:### M20-5 (PRINCIPLE) The regressor never tests whether any split beats none; `merit_preprune` changes nothing
+REVIEW-M20.md:145:### M20-6 (PRINCIPLE) The tie-break splits when the runner-up is the null split, so a noise leaf splits once `eps < tau`
+REVIEW-M20.md:162:### M20-7 (PRINCIPLE) Both trees take `n` in the Hoeffding bound, and the classifier its parent entropy, from weight the observers never saw
+REVIEW-M20.md:183:### M20-8 (PRINCIPLE) The regressor's default `radius = 0.25` is in the feature's own units
+REVIEW-M20.md:201:### M20-9 (PRINCIPLE) `half_space_trees`' default `limits = (0, 1)` gives one constant score on features outside it
+REVIEW-M20.md:214:### M20-10 (PRINCIPLE) Naive Bayes scores a class with no variance at density 1 for every feature
+REVIEW-M20.md:231:### M20-11 (PRINCIPLE) The Hellinger merit's range is `sqrt(2)`, the code uses 1, the docstring says `2 sqrt(2)`
+REVIEW-M20.md:239:### M20-12 (TEST) `random_cut_forest`'s scores are held to no number
+REVIEW-M20.md:255:### M20-13 (TEST) "Matches river's `HalfSpaceTrees` to the bit on shared trees" has no test
+REVIEW-M20.md:265:### M20-14 (TEST) The trees' split decisions are tested on neither side of any threshold, and the defaults have no oracle
+REVIEW-M20.md:283:### M20-15 (TEST) `isotonic`: the rows a decay drops, and near-ties, have no case
+REVIEW-M20.md:292:### M20-16 (BUG, low) A regressor leaf created at `max_depth` is active and can take an observer slot from a leaf that uses it
+REVIEW-M20.md:302:### M20-17 (PRINCIPLE, 552) The wide-regressor warning is a fixed feature count where the condition is computable
+REVIEW-M20.md:310:### M20-18 (PRINCIPLE, 537) `half_space_trees`' default cap is 2 MiB where its default state is 82 KB
+REVIEW-M20.md:318:### M20-19 (USER) `random_cut_forest`'s default forest holds 0.58 to 5.7 MB a group, under a default cap of 9 MiB
+REVIEW-M20.md:328:### M20-20 (DOC) What the docs say that the code does not
+REVIEW-M22.md:33:### M22-1 BUG: `clock_drift`'s slope is the stale slope, or rounding, on the first row after a gap of about 50 half-lives
+REVIEW-M22.md:72:### M22-2 BUG (carried): three defects confirmed on 2026-11-23 are still in the build, pinned by `should_panic`
+REVIEW-M22.md:104:### M22-3 PRINCIPLE (settles M16-5): under a clock window the library reads a row's fit and its weight three ways, and the stream gates on a fourth
+REVIEW-M22.md:159:### M22-4 PRINCIPLE (settles M14-5): a model's place on the clock is written seven times, and the copies disagree
+REVIEW-M22.md:195:### M22-5 PRINCIPLE (settles M19's `krls` pointer): `window_size` on a stream with no clock column means two things
+REVIEW-M22.md:224:### M22-6 PRINCIPLE (settles the compact-encoding rule, M1-8 and M17-3): 31 structs break it, 6 of them already at 2.0.0; retire the positional encoding rather than patch two
+REVIEW-M22.md:268:### M22-7 BUG (low): a refused row's `extra` is NaN for five variants and left as it was for `Huber`
+REVIEW-M22.md:285:### M22-8 DOC: the trait still says a zero weight "advances the clock", and what a directly stepped zero-weight row does differs by model
+REVIEW-M22.md:303:### M22-9 TEST: the contract never hands a stamp, and three of its roll calls do not call the roll
+REVIEW-M22.md:325:### M22-10 TEST: cases this part's own tests lack
+REVIEW-M22.md:343:### M22-11 DOC: smaller statements
+REVIEW-M21.md:28:### M21-1 — BUG — a windowed `ddsketch` never recovers from one large weight
+REVIEW-M21.md:62:### M21-2 — BUG — a clock window's withheld levels carry no `withheld_reason`
+REVIEW-M21.md:80:### M21-3 — PRINCIPLE — `tdigest` reads levels its compression cannot resolve, and their tail mean lands on the wrong side
+REVIEW-M21.md:112:### M21-4 — PRINCIPLE — a `tdigest` read compresses a copy of rows the state holds exactly
+REVIEW-M21.md:134:### M21-5 — BUG — two state-size checks wrap, so a huge setting passes them
+REVIEW-M21.md:148:### M21-6 — PRINCIPLE — a quantile sketch that refuses the median
+REVIEW-M21.md:162:### M21-7 — PRINCIPLE — a row window that can never identify a level builds, and writes null forever
+REVIEW-M21.md:176:### M21-8 — PRINCIPLE — "a merging digest cannot take a row out, so it has no decayed form" does not follow
+REVIEW-M21.md:192:### M21-9 — BUG — `level_identified` reports a level one row later than its mirror
+REVIEW-M21.md:204:### M21-10 — BUG — two messages tell the user to "raise alpha", a parameter that no longer exists
+REVIEW-M21.md:212:### M21-11 — BUG — `DDSKETCH_RELATIVE_ACCURACY` is not `tanh(1/128)`, and nothing uses it
+REVIEW-M21.md:224:### M21-12 — BUG — the bytes held against `max_state_bytes` are not the bytes held
+REVIEW-M21.md:238:### M21-13 — TEST — the windowed and decayed `ddsketch` are outside the recovery contract
+REVIEW-M21.md:244:### M21-14 — TEST — every window test uses whole-number weights
+REVIEW-M21.md:251:### M21-15 — TEST — the fixtures do not freeze every form of the `DdSketch` layout
+REVIEW-M21.md:258:### M21-16 — TEST — `tdigest` has no test that the tail mean is on its tail's side of the quantile, nor any level past 0.99
+REVIEW-M21.md:263:### M21-17 — TEST — a restored `ddsketch` whose ring disagrees with its sketches loads
+REVIEW-M21.md:270:### M21-18 — TEST — the "numpy `inverted_cdf`" oracle is written by hand
+REVIEW-M21.md:276:### M21-19 — DOC — the `ddsketch` docstring describes a dense store
+REVIEW-M21.md:281:### M21-20 — DOC — three figures for one measured rank error
+REVIEW-M21.md:286:### M21-21 — DOC — the refusals and docs point past the model that forgets
+REVIEW-M21.md:293:### M21-22 — DOC — smaller errors
+REVIEW-M21.md:302:### M21-23 — DOC — the module docs overstate the window
+REVIEW-M21.md:307:### M21-24 — PRINCIPLE (low) — `PSquared` ships and no spec reaches it
+REVIEW-M21.md:313:### M21-25 — USER — two DDSketches at one accuracy
+REVIEW-M21.md:349:## Evidence
+REVIEW-M2.md:33:### M2-1 BUG: the fixed-lag smoother reads every lagged step through the current row's `Π`, which is wrong under `tvtp`
+REVIEW-M2.md:49:### M2-2 PRINCIPLE: under `full`, seeded states forget toward `diag(ψ)`; the principled target is the pooled within-state covariance
+REVIEW-M2.md:84:### M2-3 PRINCIPLE: `ψ` takes one row at full weight, so an extreme row poisons every state's prior for ten half-lives
+REVIEW-M2.md:99:### M2-4 BUG: `means_weight = 0` is accepted and collapses every state's mean onto the first learned row
+REVIEW-M2.md:110:### M2-5 BUG (537): the `warm_rows` buffer has no cap
+REVIEW-M2.md:118:### M2-6 PRINCIPLE: the factor form's width was measured under the ridge; under the prior it is approximate and, at short half-lives, not faster
+REVIEW-M2.md:132:### M2-7 PRINCIPLE (552): `warm_rows = 1,000` is a row count standing in for "the buffer holds every regime"
+REVIEW-M2.md:140:### M2-8 BUG (low): a smoother step that underflows leaves a stale anchor and reports a label with no value
+REVIEW-M2.md:149:### M2-9 PRINCIPLE (537) / DOC: `max_state_bytes` caps two unrelated things with defaults a thousand apart
+REVIEW-M2.md:156:### M2-10 DOC: the how-to and the docstring say a larger `prior_rows` guards against a captured state; it does not
+REVIEW-M2.md:164:### M2-11 DOC: the docstring was not updated for `"spherical"`
+REVIEW-M2.md:174:### M2-12 DOC: `options.rs` claims every combination round-trips in compact msgpack; a kept test says it does not
+REVIEW-M2.md:181:### M2-13 TEST: missing cases
+REVIEW-M2.md:194:### M2-14 PRINCIPLE (cost): small recoveries in the stabilized row, and `predict` clones the model
+REVIEW-M2.md:202:### M2-15 USER: `τ = 1/16`
+REVIEW-M6.md:33:### M6-1 (BUG) A feature whose spread starts after the warm-up throws a shared-rate fit, and the gate cannot flag it
+REVIEW-M6.md:76:### M6-2 (PRINCIPLE) C1's unit of weight is frozen at the warm-up and size-biased; `ftrl` reads every row at it for good
+REVIEW-M6.md:113:### M6-3 (BUG) The warm-up's threshold sits on a value Kish's count takes exactly, so rounding picks the switching row
+REVIEW-M6.md:127:### M6-4 (BUG) `sgd` and `pa` load sums no stream writes, which STATE-3 refused in `ftrl`
+REVIEW-M6.md:139:### M6-5 (PRINCIPLE) The level's "larger of the two gains" compares a share with a rate, and picks the smaller at weights other than 1
+REVIEW-M6.md:151:### M6-6 (PRINCIPLE) The sign-off: each fix buys its property, and four bit-identical recoveries were not tried
+REVIEW-M6.md:181:### M6-7 (PRINCIPLE) Three copies of the step in `sgd`, two in `pa`, and a 260-line mirror the cap does not need
+REVIEW-M6.md:196:### M6-8 (PRINCIPLE) The refit's ridge is in the caller's units without `standardize`
+REVIEW-M6.md:208:### M6-9 (PRINCIPLE, lens 6) Two row counts decide early-data behaviour
+REVIEW-M6.md:222:### M6-10 (TEST) Nothing holds the duplicated steps to one another
+REVIEW-M6.md:230:### M6-11 (TEST) The weights' level moving, a heavy row in the warm-up, and `ftrl` under any weights
+REVIEW-M6.md:239:### M6-12 (TEST) The mapped variant step has no oracle, and the variants' state forms are thin
+REVIEW-M6.md:252:### M6-13 (TEST) Cases for M6-1 and M6-3
+REVIEW-M6.md:257:### M6-14 (DOC) Two statements about the scaler are not what the code does
+REVIEW-M6.md:266:### M6-15 (DOC) `ftrl`'s reason for staying in standardized coordinates
+REVIEW-M6.md:275:### M6-16 (DOC) `schedule="optimal"` and the variants' update
+REVIEW-M3.md:27:### M3-1 BUG: EGARCH's online variance bound is not `arch`'s, is unit-dependent, and binds on a quiet run
+REVIEW-M3.md:57:### M3-2 BUG: a GARCH/GJR whose optimum is on the stationarity face is withheld for good as `not_identified`
+REVIEW-M3.md:82:### M3-3 PRINCIPLE: the adaptive default's cuts are five tuned levels, and starve persistent series under the default cap
+REVIEW-M3.md:113:### M3-4 BUG: a waiting start's ring can resume growing with its head off 0, and the next try fits rows out of order
+REVIEW-M3.md:133:### M3-5 PRINCIPLE: EGARCH's box `α ≥ |γ|` is not Nelson's model, is not needed for the guard, and the docs deny its price
+REVIEW-M3.md:156:### M3-6 TEST (hard rule 5): the default spec's state form has no fixture
+REVIEW-M3.md:166:### M3-7 TEST: the default configuration and each gate are held on one easy series
+REVIEW-M3.md:182:### M3-8 DOC: the `garch.rs` module doc describes the start before PLAN 587
+REVIEW-M3.md:194:### M3-9 PRINCIPLE: the null model's fit is not held to the soundness the alternative is
+REVIEW-M3.md:202:### M3-10 PRINCIPLE: a start that waits on convergence is named `below_warm_rows`
+REVIEW-M3.md:210:### M3-11 PRINCIPLE (537): the work of a start's try is unbounded and unstated; FIGARCH's is `O(rows × M)` an evaluation
+REVIEW-M3.md:220:### M3-12 TEST: the "no platform math" guard no longer reads the code `garch` calls
+REVIEW-M3.md:229:### M3-13 PRINCIPLE: the `gjr_t` start cases' ledger floors measure the oracle, not rheon
+REVIEW-M3.md:238:### M3-14 DOC: `project_exact`'s cost is stated for FIGARCH only
+REVIEW-P1a.md:27:### P1a-1 BUG: a profile that waits writes into a cross operator's column
+REVIEW-P1a.md:49:### P1a-2 BUG: the harmonic variance does not estimate the variance about a mean curve that is not flat
+REVIEW-P1a.md:88:### P1a-3 PRINCIPLE: `ewm_rate` is not the rate of a constant-rate stream
+REVIEW-P1a.md:121:### P1a-4 PRINCIPLE (537): the windowed `ewm_*` queues and the rows held for output have no cap
+REVIEW-P1a.md:146:### P1a-5 TEST: the brute-force grid reaches neither the one-operator loops nor the Wave 5 statistics
+REVIEW-P1a.md:165:### P1a-6 TEST: cases no test holds
+REVIEW-P1a.md:180:### P1a-7 PRINCIPLE: a cap in this part warns nowhere and takes the row it refuses
+REVIEW-P1a.md:190:### P1a-8 DOC: `rp.ewm_profile` is not a name
+REVIEW-P1a.md:195:### P1a-9 DOC: the glossary's "window operator" predates the rolling operators
+REVIEW-P1a.md:202:### P1a-10 DOC: `rolling_quantile` and `rolling_rank` do not state their definitions
+REVIEW-P1a.md:213:### P1a-11 DOC: `tau_t` has no capped step
+REVIEW-P1a.md:219:### P1a-12 DOC: `plus_point`'s "to the bit" is not held and looks false
+REVIEW-P1a.md:227:### P1a-13 PRINCIPLE (cost): each STL component is a decomposition of its own
+REVIEW-P1a.md:236:### P1a-14 TEST: the far-edge form is not timed on x86-64
+REVIEW-M7.md:29:### M7-1 BUG: `bandit`'s draws are indexed by learned rows, so rows scored between two learned rows share one draw
+REVIEW-M7.md:56:### M7-2 BUG: the ridge prior decays with the data, so an arm that is not logged goes unbounded, then null, then certain
+REVIEW-M7.md:92:### M7-3 BUG: a windowed `marginal` lag state saved before schema 72 reads half-started sums until its first row ages out
+REVIEW-M7.md:115:### M7-4 PRINCIPLE: `bandit`'s `min_weight` reads the weight of rows that taught nothing
+REVIEW-M7.md:126:### M7-5 PRINCIPLE: the default `bin_warm_rows = ceil(62.5·B)` does not bound what its doc says it bounds
+REVIEW-M7.md:143:### M7-6 PRINCIPLE (552): `lasso`'s floor is a count of rows ever learned, where the condition is the fit's effective rows
+REVIEW-M7.md:154:### M7-7 PRINCIPLE: `bandit` scores before the row's own decay, so a clock gap does not widen that row's exploration
+REVIEW-M7.md:162:### M7-8 PRINCIPLE: small ones in `lasso`
+REVIEW-M7.md:173:### M7-9 TEST: `bandit` has no oracle under decay or weights, and no test of an arm that stops being logged
+REVIEW-M7.md:184:### M7-10 TEST: MARG-1 is held to its definition for `lag_corr_yy` at one lag only
+REVIEW-M7.md:191:### M7-11 TEST: the positive sweep has no bit or optimality test in Rust
+REVIEW-M7.md:197:### M7-12 DOC: `bandit`'s reader-facing text
+REVIEW-M7.md:212:### M7-13 DOC: smaller
+REVIEW-M4.md:28:### M4-1 BUG: `lm_jump` is tested against the asymptotic threshold while few products stand behind `σ_i`
+REVIEW-M4.md:62:### M4-2 BUG: DCC's start withholds an identified fit near the stationarity face, and names it `not_identified`
+REVIEW-M4.md:93:### M4-3 DOC: the docs say to divide a centered kernel sum by `n_kish` for the HAC long-run variance; under a decay that is half of it
+REVIEW-M4.md:116:### M4-4 PRINCIPLE: the start's gate depends on whether the caller spelled the default, and mixes three levels
+REVIEW-M4.md:140:### M4-5 PRINCIPLE: a start that is never identified costs 14 to 211 passes over its buffer every `bound` rows, for ever
+REVIEW-M4.md:164:### M4-6 PRINCIPLE (cost): a learned row factors and inverts `R` twice
+REVIEW-M4.md:177:### M4-7 PRINCIPLE: one margin with no GARCH effect silences every pair for good; the test's null is itself the estimate
+REVIEW-M4.md:200:### M4-8 PRINCIPLE: `realized` and `power_variation` keep "the return before" across a session's edge and a capped gap
+REVIEW-M4.md:215:### M4-9 PRINCIPLE: the centered kernel's read cancels in plain doubles; "exactly" holds only near a zero mean
+REVIEW-M4.md:226:### M4-10 TEST: `dcc` has no third-party oracle and no real data, though the R job already installs one
+REVIEW-M4.md:238:### M4-11 TEST: the default start and several thresholds are held on one side or not at all
+REVIEW-M4.md:253:### M4-12 DOC: `dcc`'s Rust docs and several reader-facing lines describe the start before PLAN 587
+REVIEW-P4a.md:31:### P4a-1 BUG: a zero-weight row is not scored as `predict` scores it where a break clears lags
+REVIEW-P4a.md:54:### P4a-2 BUG (in 2.0.0 too): under `label_clock` the scored step is the difference of two clocks' capped steps
+REVIEW-P4a.md:89:### P4a-3 BUG: the lag models refuse one delay of three, and `garch` and `dcc` none
+REVIEW-P4a.md:120:### P4a-4 BUG (low): the last row drops `dfbetas`
+REVIEW-P4a.md:131:### P4a-5 PRINCIPLE: the reason a row is withheld is reconstructed by the stream; the step should carry it
+REVIEW-P4a.md:161:### P4a-6 PRINCIPLE: `withheld_reason`'s `Enum` follows two opposite policies in one release, and its codes collide
+REVIEW-P4a.md:185:### P4a-7 PRINCIPLE: a skipped row is a row on the clock and not in a row-lag ring (the M11-14 pointer)
+REVIEW-P4a.md:204:### P4a-8 PRINCIPLE (537): the rows a stream holds have no cap
+REVIEW-P4a.md:225:### P4a-9 PRINCIPLE: a zero-weight row behind the watermark is scored under `"error"` and dropped under `"skip"`
+REVIEW-P4a.md:237:### P4a-10 PRINCIPLE: the merge infers a shared day from each input's own count of step backs
+REVIEW-P4a.md:256:### P4a-11 PRINCIPLE (the design, in 2.0.0): `label_clock` dates a row's evidence at its label time
+REVIEW-P4a.md:273:### P4a-12 PRINCIPLE (low, in 2.0.0): after a drift reset under an embargo the fresh diagnostics fold the discarded model's residuals
+REVIEW-P4a.md:285:### P4a-13 TEST: "scored as `predict`" is held for `ewridge` alone
+REVIEW-P4a.md:292:### P4a-14 TEST: the delays are tested on the seventeen kinds of September
+REVIEW-P4a.md:300:### P4a-15 TEST: no sweep holds "a row whose values are all null says why"
+REVIEW-P4a.md:306:### P4a-16 DOC
+REVIEW-P4a.md:320:## The pointers, settled
+REVIEW-P4a.md:379:## Evidence
+REVIEW-P1b.md:30:### P1b-1 BUG: the harmonic variance is not the variance about the curve (P1a-2 confirmed, the fix refined)
+REVIEW-P1b.md:97:### P1b-2 PRINCIPLE: a gap past `gap_cap` or a session change empties the profile
+REVIEW-P1b.md:125:### P1b-3 PRINCIPLE: where `c(φ) ≤ 0` the read is an extrapolation, for the variance and the mean (the "keep reading c < 0" decision)
+REVIEW-P1b.md:157:### P1b-4 BUG: `cross_std` reads 0.0 where its variance is undefined
+REVIEW-P1b.md:171:### P1b-5 TEST (rule 5): no frozen fixture holds a cross operator's state
+REVIEW-P1b.md:186:### P1b-6 BUG (rare): a ratio is read through an absolute decay, so three forms give three answers once the weight underflows
+REVIEW-P1b.md:204:### P1b-7 BUG (537, small): three edges of the profile's cap
+REVIEW-P1b.md:224:### P1b-8 TEST: cases no test holds
+REVIEW-P1b.md:239:### P1b-9 DOC
+REVIEW-P1b.md:260:### P1b-10 PRINCIPLE (name, reverses part of PLAN 588): `origin` is Polars' `offset`
+REVIEW-P1b.md:270:### P1b-11 USER: the cross operators' default cap against the cross-sections they are for
+REVIEW-P7.md:44:### P7-1 BUG: `interval_metrics` finds a `lo` field's prediction by a regex that reads a target named `c…_…` as a coverage level
+REVIEW-P7.md:77:### P7-2 BUG: `giacomini_white`'s lagged-differential instrument starts at lag 1 whatever the horizon, and rejects an exact null on every stream of a look-ahead target
+REVIEW-P7.md:111:### P7-3 BUG: `metrics` and `window_metrics` with `quantiles` rebuild the keys from Python objects and join on them: a `Categorical` key or a nanosecond clock raises, and a null key reads null
+REVIEW-P7.md:140:### P7-4 BUG: `check()`'s lasso `solve_failures` rate divides by learned rows, and a lasso solves once every `half_life / 50` rows
+REVIEW-P7.md:165:### P7-5 PRINCIPLE: `interval_metrics` and `metrics`/`window_metrics` with `quantiles` collect a query whole, where the module says every call reads a chunk at a time (settles M18-17: they should stream)
+REVIEW-P7.md:200:### P7-6 PRINCIPLE: under `half_life` the tests gate on Kish's size of the mean; the statistic's degrees of freedom are its variance's, about half, and a call whose gate can never open returns null on every row
+REVIEW-P7.md:240:### P7-7 PRINCIPLE: `harvey_correction` names Harvey, Leybourne and Newbold's test and computes another, which rejects twice as often at the paper's lag choice
+REVIEW-P7.md:275:### P7-8 PRINCIPLE (552): the row counts in `rp.eval` and `check()`, each with the condition it stands for (settles M17-9: adopt, and restore or state the level)
+REVIEW-P7.md:319:### P7-9 DOC: `mean_seqtest` says "valid under optional stopping at every row" and states no condition; on persistent differentials it rejects nearly always
+REVIEW-P7.md:346:### P7-10 DOC: the new calls' docstrings, and the stale lines the changes left
+REVIEW-P7.md:374:### P7-11 PRINCIPLE (low): `interval_metrics` windows by a count of scored rows under `window_metrics`' column name, and splits tied widths by row order
+REVIEW-P7.md:398:### P7-12 PRINCIPLE (low): `classification_metrics` scores `brier` on the prediction as given and `ece`/`mce` on it clipped to [0, 1]
+REVIEW-P7.md:409:### P7-13 BUG (low): a NaN group key opens a new state on every batch (or every row)
+REVIEW-P7.md:421:### P7-14 BUG (low): `dependence(target_bin_edges=...)` cannot name a target given as a window expression
+REVIEW-P7.md:432:### P7-15 PRINCIPLE (low): `giacomini_white` under `half_life` weighs every lag as lag 0, and its state cap counts 8 bytes a number for boxed floats
+REVIEW-P7.md:446:### P7-16 TEST: two hand-kept lists tie the builders to the Rust spec, and neither is held to it
+REVIEW-P7.md:468:### P7-17 TEST: the cases the findings above would have met
+REVIEW-P7.md:481:## Decisions re-derived that stand
+REVIEW-P4b.md:32:### P4b-1 (BUG) A state saved by another call's aggregates loads: the check reads no aggregation
+REVIEW-P4b.md:57:### P4b-2 (BUG) `nan_min` and `nan_max` are accepted and computed as `min` and `max`
+REVIEW-P4b.md:71:### P4b-3 (BUG) A row of weight 0 moves the clock the order check reads (hard rule 9)
+REVIEW-P4b.md:93:### P4b-4 (BUG) A `UInt64` group key past 2^63 fails at its first bar
+REVIEW-P4b.md:104:### P4b-5 (BUG) An aggregated column whose type changes between runs resumes to nulls, or to "damaged"
+REVIEW-P4b.md:119:### P4b-6 (BUG) M9-11 settled: one load path, two unchecked exact sums, and three more unchecked fields
+REVIEW-P4b.md:149:### P4b-7 (PRINCIPLE, 537) `refresh_time`'s state has no bound: not a group's bytes, not the groups'
+REVIEW-P4b.md:167:### P4b-8 (PRINCIPLE) A state saved under `on_step_back="error"` is refused under `"skip"`, which blocks the recovery the option is for
+REVIEW-P4b.md:182:### P4b-9 (PRINCIPLE) A bar cut short is stamped before it could be known
+REVIEW-P4b.md:199:### P4b-10 (BUG) `min` and `max` part from Polars on the sign of zero
+REVIEW-P4b.md:208:### P4b-11 (BUG) A float sum at or past 2^1020 is infinite where Polars' and `fsum`'s is finite
+REVIEW-P4b.md:222:### P4b-12 (BUG) An `Int128` quantity past `Int64` adds 0 with nothing said
+REVIEW-P4b.md:230:### P4b-13 (BUG) `bars` makes neither of the two source checks `refresh_time` was given on 2026-11-23
+REVIEW-P4b.md:239:### P4b-14 (PRINCIPLE) `carry` means two things on an incomplete bar
+REVIEW-P4b.md:250:### P4b-15 (PRINCIPLE, 537) Bars' bound leaves four things outside it, and its skip counts are written and never read
+REVIEW-P4b.md:271:### P4b-16 (PRINCIPLE) `final=True` emits integer groups in the order of their text
+REVIEW-P4b.md:279:### P4b-17 (TEST) The cuts are held on five-row frames only, and never under a slice
+REVIEW-P4b.md:292:### P4b-18 (TEST) Refusals, bounds and group types the build owed and did not test
+REVIEW-P4b.md:305:### P4b-19 (TEST) No scaling cell holds a bars state flat in the stream's length
+REVIEW-P4b.md:314:### P4b-20 (DOC) Bars has no guide, and three guides are silent on what this part added
+REVIEW-P4b.md:327:### P4b-21 (DOC) Six statements that are not what the code does
+REVIEW-M9.md:27:### M9-1 (BUG) The row's Gram leverage ignores the constraint projection when DFBETAS is on, and the pooled intercept always
+REVIEW-M9.md:65:### M9-2 (PRINCIPLE) `evidence_prior`'s default `1e-6` is a number in the target's squared units
+REVIEW-M9.md:97:### M9-3 (PRINCIPLE) `prior_weight` is a pseudo-observation count only for unit-scale features
+REVIEW-M9.md:123:### M9-4 (BUG) Under `pairwise` the default gate builds the window's O(k²) view on every row
+REVIEW-M9.md:145:### M9-5 (PRINCIPLE) `pred_std` leaves the intercept out twice, and the model's other readers do not
+REVIEW-M9.md:164:### M9-6 (PRINCIPLE) A cold-start row reads an error inflation of exactly 1, below the model's own limit
+REVIEW-M9.md:183:### M9-7 (PRINCIPLE) The floor of 0 under `prior_weight` holds whether or not a prior stands behind the solve
+REVIEW-M9.md:204:### M9-8 (PRINCIPLE) The evidence iteration stops on an absolute number and says nothing when it runs out
+REVIEW-M9.md:216:### M9-9 (PRINCIPLE) The scale of a Kish sum never returns to 0, so one long gap sends every later row out of line
+REVIEW-M9.md:235:### M9-10 (PRINCIPLE) The solve's record step is a macro and a function with the same body
+REVIEW-M9.md:248:### M9-11 (BUG) A loaded exact sum is not checked, though `from_parts` documents the refusal
+REVIEW-M9.md:261:### M9-12 (TEST) `llt_cols::<false>` runs on no machine CI has
+REVIEW-M9.md:272:### M9-13 (TEST) The solve's reused lists have no poison test
+REVIEW-M9.md:287:### M9-14 (TEST) `evidence` is held by one family of cases, and none of its guards by a Rust test
+REVIEW-M9.md:300:### M9-15 (TEST) `prior_tests.rs` computes its oracle with its own Gaussian elimination
+REVIEW-M9.md:309:### M9-16 (DOC) The prior's documentation states the unstandardized form for every configuration
+REVIEW-M9.md:321:### M9-17 (DOC) `evidence`'s docstring names the method and gives no equation
+REVIEW-M9.md:331:### M9-18 (DOC) Four comments no longer say what the code does
+REVIEW-M5.md:39:### M5-1 · BUG · Johnson's SU: one ordinary row throws the fit along the ridge, for good
+REVIEW-M5.md:66:### M5-2 · PRINCIPLE · Johnson's SU and the NIG on data the normal fits: the verdict's order, and what `shape_unidentified` reports
+REVIEW-M5.md:99:### M5-3 · PRINCIPLE (carried-in b) · `fit4` holds its curvature where the rows left it: converged beyond 3×, and withheld at 0.4×
+REVIEW-M5.md:130:### M5-4 · PRINCIPLE (carried-in c, e, and the cause of a) · The start: moments or a fixed shape, and a recursion that cannot recover from far away
+REVIEW-M5.md:196:### M5-5 · PRINCIPLE (carried-in a) · The trust radius is not what withholds near the skew's bound; it does cost at short memories
+REVIEW-M5.md:252:### M5-6 · BUG · The GED's lower shortfall is NaN for every level above ½, and a NaN slot has no reason
+REVIEW-M5.md:264:### M5-7 · BUG · A usable value past about 1.2e77 makes the fourth moment infinite for good
+REVIEW-M5.md:276:### M5-8 · BUG · Weights under 1.5e-154: `Σω²` underflows, every row is `not_converged`, and the start fires early
+REVIEW-M5.md:288:### M5-9 · TEST · The tests' "exact" decrement is itself lenient where the family is far from quadratic, and the guard with it
+REVIEW-M5.md:298:### M5-10 · PRINCIPLE (carried-in f) · NIG: 133 µs a row, two thirds of it recomputed sweeps; no speed budget for any likelihood family
+REVIEW-M5.md:322:### M5-11 · TEST · The generated contract test never runs the GED or the NIG
+REVIEW-M5.md:327:### M5-12 · TEST · Realistic cases, both sides, and the forms the fixtures freeze
+REVIEW-M5.md:350:### M5-13 · DOC · Three of six families are missing from the guide, one from the docstring's math; two numbers are wrong
+REVIEW-M5.md:370:### M5-14 · PRINCIPLE (minor) · The stalled row's location score is replaced under the t and the skewed t, whose densities have no cusp
+REVIEW-M5.md:378:### M5-15 · PRINCIPLE (minor) · A seventh family would be wired silently wrong
+REVIEW-M5.md:387:### M5-16 · BUG (minor) · `restore` accepts a fit that holds a NaN
+REVIEW-M5.md:393:### Carried-in items, each in one line
+REVIEW-X2.md:37:### X2-1 (BUG) `quantile` never leaves its least-squares warm-up at a half-life under about `2.1 k` rows
+REVIEW-X2.md:74:### X2-2 (PRINCIPLE) `ewridge`'s noise gate is the one-per-unknown floor in another unit, and at its threshold the estimation variance is not the noise's size but tens of times it
+REVIEW-X2.md:125:### X2-3 (PRINCIPLE) Fifteen kinds default to `min_weight = k` or `k + 1`, a row count that is not even a count of rows
+REVIEW-X2.md:172:### X2-4 (PRINCIPLE) The break diagnostics read a Student's `t` as a normal from ten Kish rows
+REVIEW-X2.md:198:### X2-5 (PRINCIPLE) EDDM's 30 rows and 30 errors guard the flag, not the maximum the flag is read against
+REVIEW-X2.md:222:### X2-6 (PRINCIPLE) `kmeans` has five counts, four of them inside the model
+REVIEW-X2.md:255:### X2-7 (PRINCIPLE) Two warm-up defaults tuned on seeds: `bin_refit_rows` and the MI warm-up's five a cell
+REVIEW-X2.md:275:### X2-8 (PRINCIPLE, low) ADWIN's `grace_period` and `min_window_length` are floors on a bound that was to hold at every width
+REVIEW-X2.md:288:### X2-9 (PRINCIPLE, low) Python: `check()`'s ten Kish rows a coefficient, and `rp.eval`'s `min_samples = 30`
+REVIEW-X2.md:309:### X2-10 (TEST) The counts above have a test on one side or none
+REVIEW-X2.md:323:### X2-11 (DOC) Reader-facing sentences that say a condition where a count decides
+REVIEW-X2.md:337:## The table: every count, what it stands for, what replaces it, who filed it
+REVIEW-X2.md:342:### Filed by a part (ids as in their files; not re-derived)
+REVIEW-X2.md:383:### Found by X2
+REVIEW-X2.md:403:### Read and classed as not a readiness count (no finding)
+REVIEW-X2.md:436:## The X2 pointers, each answered
+REVIEW-P2.md:41:### P2-1 — BUG — an integer literal above `i64::MAX` is read as a double, and a typed one of a dtype outside the cast table loses its type
+REVIEW-P2.md:76:### P2-2 — BUG — after `settle`, a resumed input that starts at the last stamp is taken when its first row opens a new session of its group
+REVIEW-P2.md:105:### P2-3 — BUG — `since` is held to a boolean only if no earlier formula read the same node
+REVIEW-P2.md:130:### P2-4 — BUG — a state does not resume under another spelling of one duration when it holds a row with a clock operator's column
+REVIEW-P2.md:159:### P2-5 — PRINCIPLE — `invert` is documented for implied volatility, and no pricing formula with a normal CDF can be written in its nodes
+REVIEW-P2.md:183:### P2-6 — PRINCIPLE — a run of inverts alone is refused, so the docstring's own example carries an unrelated window operator
+REVIEW-P2.md:203:### P2-7 — PRINCIPLE — a row operator may not feed a window operator, though it is computed in `increment`'s pass and exposed as `increment` is
+REVIEW-P2.md:224:### P2-8 — PRINCIPLE — the formula's allow-list refuses element-wise nodes with a reason that is not theirs, and the library's own basis expressions cannot be an operator's input
+REVIEW-P2.md:246:### P2-9 — PRINCIPLE (537, pointer for X3) — a window run's state grows with the number of groups, which nothing caps
+REVIEW-P2.md:258:### P2-10 — TEST — the Rust reader of every operator added since 2.0.0 is pinned by tests written for four operators
+REVIEW-P2.md:282:### P2-11 — TEST (rule 5) — no frozen windows state holds a cross-group operator
+REVIEW-P2.md:296:### P2-12 — TEST — cases no test holds
+REVIEW-P2.md:317:### P2-13 — DOC — three refusals list part of what they say they list, and one names the wrong thing
+REVIEW-P2.md:335:### P2-14 — DOC — the CHANGELOG adds `rp.ops.invert` nowhere, and its account of `settle` states P2-2's refusal as a fact
+REVIEW-P2.md:344:### P2-15 — DOC — smaller statements
+REVIEW-P3.md:30:### P3-1 BUG: `label_clock` and a formula target are accepted on `ar`, `vector_ar` and `sarima`, where `embargo` is refused for a reason that holds for all three
+REVIEW-P3.md:59:### P3-2 BUG: ARCH LM, White and Spiegelhalter take no horizon, and reject an exact fit of a look-ahead target
+REVIEW-P3.md:98:### P3-3 BUG: the "rejects on a stream it fits exactly" refusal covers `glm` but not `ftrl`, `sgd`'s logistic and Poisson losses, or (for White) a non-Gaussian `kalman`
+REVIEW-P3.md:124:### P3-4 BUG: on `sgd` without the Huber loss, `max_state_bytes` given for the calibration's clock rings or the feature KS is accepted by the spec and refused by the model
+REVIEW-P3.md:143:### P3-5 BUG: a `hmm` half-life grid with `smooth_lag` is held to the default cap whatever `max_state_bytes` says
+REVIEW-P3.md:160:### P3-6 BUG: Cook's distance and DFBETAS are taken beside `evidence`, where every row is null, and beside `constraints` and `prior_weight`, where they are another fit's (the spec's half of M9-1, M10-1, M10-9)
+REVIEW-P3.md:180:### P3-7 BUG (low): the diagnostics' memory ignores `isotonic`'s window, and one refusal says "with no window_size" of a spec that has one
+REVIEW-P3.md:199:### P3-8 BUG (low): two refusals advise what another refuses
+REVIEW-P3.md:214:### P3-9 PRINCIPLE (537): `max_state_bytes` is one key, six consumers, four resolvers, and each consumer may hold the whole of it
+REVIEW-P3.md:249:### P3-10 PRINCIPLE: `coef_sum` alone is a linear equality, and the spec treats it as a bounded fit with a reason that is false for it
+REVIEW-P3.md:271:### P3-11 PRINCIPLE: writing out `robust_se_types`' documented default turns the sandwich's byte cap on
+REVIEW-P3.md:289:### P3-12 PRINCIPLE: `window_size` is read at the row's stamp on nine kinds and one row late on `realized` and `power_variation`
+REVIEW-P3.md:310:### P3-13 PRINCIPLE: predicates defined twice, and lists kept by hand beside the registry
+REVIEW-P3.md:325:### P3-14 PRINCIPLE (low): `drift_options` uses three of the spec's own words for other things
+REVIEW-P3.md:340:### P3-15 PRINCIPLE (low): `ewm_moments` refuses `window_size` on a spec with no clock, where every other kind reads it as rows
+REVIEW-P3.md:348:### P3-16 TEST: the registry test decides five switches for each kind; the switches and settings added since are decided nowhere
+REVIEW-P3.md:364:### P3-17 TEST: no test holds "a null value carries a reason" for every kind (M12-10's pointer, settled)
+REVIEW-P3.md:373:### P3-18 TEST: `spec_ext.rs`'s three accumulators are held in Rust to themselves alone
+REVIEW-P3.md:381:### P3-19 DOC: refusals that give no reason, or one that is not true
+REVIEW-P3.md:398:### P3-20 DOC: one problem said twice, and two words for one state
+REVIEW-P3.md:405:### P3-21 DOC: comments the code has left
+REVIEW-M8.md:33:### M8-1 PRINCIPLE: the default ridge is an absolute number in the features' units, in both models
+REVIEW-M8.md:69:### M8-2 PRINCIPLE: `glm` penalizes the intercept, which biases the level toward `η = 0`
+REVIEW-M8.md:103:### M8-3 BUG: the adaptive refit commits where the ridge, not the data, makes every leverage small
+REVIEW-M8.md:150:### M8-4 BUG: the "decay plateau" commits with no decay, on heavy-tailed weights
+REVIEW-M8.md:171:### M8-5 PRINCIPLE: at a tail level `expectile`'s adaptive rule commits with a handful of rows above the fit
+REVIEW-M8.md:201:### M8-6 PRINCIPLE: the adaptive default reserves the whole cap for every group: 1,280 groups, where 587's predecessor admitted about 42,000
+REVIEW-M8.md:228:### M8-7 PRINCIPLE: `expectile` at `τ = 1/2` buffers, reserves and refits for nothing
+REVIEW-M8.md:237:### M8-8 TEST: the default configuration of both models has no state fixture, no golden and no contract case
+REVIEW-M8.md:251:### M8-9 BUG (low; three kept `should_panic`s): each fix is free now and costs a loader or an exception after the release
+REVIEW-M8.md:263:### M8-10 PRINCIPLE (low): the log link's guard makes a row's step fall as its target rises, at the threshold
+REVIEW-M8.md:277:### M8-11 TEST: the oracle suites never leave the design the defaults were tuned on
+REVIEW-M8.md:294:### M8-12 PRINCIPLE (low): "`glm` has no window" rests on a reason that `expectile` disproves
+REVIEW-M8.md:304:### M8-13 DOC: claims the code no longer keeps, and stale accounts of the default
+REVIEW-M8.md:329:### M8-14 DOC (552 and 537, the lists the brief asks for)
+REVIEW-P6.md:36:### P6-1 BUG: a bar's `nan_max` and `nan_min` are computed as `max` and `min`
+REVIEW-P6.md:53:### P6-2 BUG (type hints): `bars` returns a union, and `merge`'s overloads give a union for queries and for a dict
+REVIEW-P6.md:72:### P6-3 BUG: `calendar_fourier` gives NaN on a `Date` clock under `freq="1h"`
+REVIEW-P6.md:87:### P6-4 BUG: three of `bars`' refusals are not the library's
+REVIEW-P6.md:104:### P6-5 BUG: an operator in `bars`' `quantity`, `threshold` or an aggregate fails as Polars' missing column
+REVIEW-P6.md:124:### P6-6 BUG: `bars` and `merge` give no warning on a spent single-use source
+REVIEW-P6.md:137:### P6-7 BUG (rare): `bars(final=True)` under a slice drops open bars from the output and from the state
+REVIEW-P6.md:152:### P6-8 BUG (small): four refusals and one overwrite in the stateless builders
+REVIEW-P6.md:171:### P6-9 PRINCIPLE: `gram.solve` checks `constraints` with a second implementation, and the two disagree
+REVIEW-P6.md:196:### P6-10 PRINCIPLE (537; for X3, P4a, P4b): `merge(group=)` and `refresh_time(group=)` keep a state per group with no cap and no close
+REVIEW-P6.md:217:### P6-11 PRINCIPLE: the stateless builders do not share one interface
+REVIEW-P6.md:239:### P6-12 PRINCIPLE (cost): `bspline`'s expression doubles with each degree
+REVIEW-P6.md:262:### P6-13 PRINCIPLE: `lf.rheon.fit_predict` warns of skipped rows once a chunk, the stream functions once a run
+REVIEW-P6.md:275:### P6-14 PRINCIPLE (small): `rp.ops.ewm_moments` cannot name a column whose name ends in `@` and a number
+REVIEW-P6.md:285:### P6-15 TEST: cases no test holds
+REVIEW-P6.md:304:### P6-16 DOC: `fourier` is not statsmodels' `Fourier` "to the last bit" as three documents say
+REVIEW-P6.md:317:### P6-17 DOC: `rp.stream.bars` has no guide
+REVIEW-P6.md:325:### P6-18 DOC: counts, tables and names the newer code left behind
+REVIEW-P5.md:29:### P5-1 PRINCIPLE (high): a state cap passed mid-chunk breaks the bank for good, and the cap cannot be raised on a saved state
+REVIEW-P5.md:67:### P5-2 BUG (medium): `save_checkpoint` returns an error after it has replaced the checkpoint
+REVIEW-P5.md:94:### P5-3 BUG (medium): the public raw-Arrow interface accepts a clock whose kind contradicts the spec's clock parameters
+REVIEW-P5.md:124:### P5-4 PRINCIPLE (medium, lens 537): the bank's own data-sized state has no cap, and the bank-wide total is not built
+REVIEW-P5.md:150:### P5-5 PRINCIPLE (medium): the Rust crate cannot read or write a checkpoint, nor save a state to a path atomically
+REVIEW-P5.md:173:### P5-6 BUG (low; settles M1's pointer): a loaded kalman's smoother and covariance form are not held to the spec
+REVIEW-P5.md:202:### P5-7 DOC (medium): `save_checkpoint`'s docstring promises power-loss durability on every OS
+REVIEW-P5.md:215:### P5-8 PRINCIPLE (low-medium): a temporary left by a killed save is never reused or removed, and a fixed pid runs out of names
+REVIEW-P5.md:236:### P5-9 PRINCIPLE (low): the command line writes zoned instants in UTC for a reason that no longer holds
+REVIEW-P5.md:251:### P5-10 PRINCIPLE (low): the package version inside a bank file forces every bank fixture to be regenerated at each release
+REVIEW-P5.md:270:### P5-11 TEST (low): the Rust crate's fixture parity test may pass over a fifth of the fixtures in silence
+REVIEW-P5.md:278:### P5-12 BUG (low): `predict` forwards one upstream prior for a whole parent group where learning forwards one a row
+REVIEW-P5.md:291:### P5-13 PRINCIPLE (low): a session change is still decided by a 64-bit FNV-1a hash alone
+REVIEW-P5.md:304:### P5-14 PRINCIPLE (low): three public types of the Rust interfaces cannot grow without breaking callers
+REVIEW-P5.md:314:### P5-15 DOC (low): two reader-facing texts of the bank say the wrong word
+REVIEW-P5.md:323:### P5-16 PRINCIPLE (low): three bindings still hold the GIL through a whole state
+REVIEW-P5.md:331:### P5-17 TEST (low): two version-range refusals have no test on their side of the threshold

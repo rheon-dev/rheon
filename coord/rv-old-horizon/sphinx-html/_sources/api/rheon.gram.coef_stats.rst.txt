@@ -1,0 +1,4 @@
+rheon.gram.coef_stats
+=====================
+
+.. autofunction:: rheon.gram.coef_stats

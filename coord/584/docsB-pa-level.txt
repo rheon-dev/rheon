@@ -1,0 +1,10 @@
+intercept-alone {} row800 1.27 row1600 2.13 within_from 4000 rms800-1600 2.65 mean|lag| 800-1600 2.40 mean lag 2.37
+ coef dtype List(Float64)
+  coef row 50 None
+  coef row 400 None
+  first |pred-level|<3 row [618] sign changes [ 10 614 615]
+intercept-alone {'c': 1000.0} row800 0.82 row1600 2.09 within_from 4000 rms800-1600 2.48 mean|lag| 800-1600 2.25 mean lag 2.21
+intercept-alone {'c': 1000.0, 'eps': 0.0} row800 -0.03 row1600 0.70 within_from 3992 rms800-1600 1.52 mean|lag| 800-1600 1.22 mean lag 1.06
+level-feature {'c': 1000.0} row800 -0.51 row1600 -0.61 within_from 11
+sigma 800-1600 min 97 max 135
+differenced change noise sd 0.43

@@ -1,0 +1,4 @@
+rheon.polars.ops.ewm_var
+========================
+
+.. autofunction:: rheon.polars.ops.ewm_var

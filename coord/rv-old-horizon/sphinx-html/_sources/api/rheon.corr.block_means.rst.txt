@@ -1,0 +1,4 @@
+rheon.corr.block_means
+======================
+
+.. autofunction:: rheon.corr.block_means

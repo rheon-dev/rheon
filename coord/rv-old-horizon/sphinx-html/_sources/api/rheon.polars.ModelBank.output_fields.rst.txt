@@ -1,0 +1,4 @@
+rheon.polars.ModelBank.output_fields
+====================================
+
+.. autoproperty:: rheon.polars.ModelBank.output_fields

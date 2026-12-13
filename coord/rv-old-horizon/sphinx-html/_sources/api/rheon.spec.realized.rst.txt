@@ -1,0 +1,4 @@
+rheon.spec.realized
+===================
+
+.. autofunction:: rheon.spec.realized

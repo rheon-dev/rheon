@@ -1,0 +1,1033 @@
+﻿2026-12-03T09:45:48.6282310Z Current runner version: '2.338.2'
+2026-12-03T09:45:48.6302221Z ##[group]Runner Image Provisioner
+2026-12-03T09:45:48.6302823Z Hosted Compute Agent
+2026-12-03T09:45:48.6303277Z Version: 20261111.635
+2026-12-03T09:45:48.6303718Z Commit: b8a594ea514ff44cadb5342986c68b1eac6e22ed
+2026-12-03T09:45:48.6304284Z Build Date: 2026-11-11T01:49:01Z
+2026-12-03T09:45:48.6304768Z Worker ID: {81947bb6-803e-4ccc-9b5f-29aec6fdf566}
+2026-12-03T09:45:48.6305267Z Region: us-east-1
+2026-12-03T09:45:48.6305854Z Cloud: AWS
+2026-12-03T09:45:48.6306225Z ##[endgroup]
+2026-12-03T09:45:48.6307434Z ##[group]Operating System
+2026-12-03T09:45:48.6307891Z Ubuntu
+2026-12-03T09:45:48.6308469Z 24.04.5
+2026-12-03T09:45:48.6308857Z LTS
+2026-12-03T09:45:48.6309216Z ##[endgroup]
+2026-12-03T09:45:48.6309615Z ##[group]Runner Image
+2026-12-03T09:45:48.6310072Z Image: ubuntu-24.04
+2026-12-03T09:45:48.6310459Z Version: 20261122.23.1
+2026-12-03T09:45:48.6311382Z Included Software: https://github.com/actions/runner-images/blob/ubuntu24/20261122.23/images/ubuntu/Ubuntu2404-Readme.md
+2026-12-03T09:45:48.6312462Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu24%2F20261122.23
+2026-12-03T09:45:48.6313156Z ##[endgroup]
+2026-12-03T09:45:48.6313919Z ##[group]GITHUB_TOKEN Permissions
+2026-12-03T09:45:48.6315850Z Contents: read
+2026-12-03T09:45:48.6316266Z Metadata: read
+2026-12-03T09:45:48.6316660Z ##[endgroup]
+2026-12-03T09:45:48.6318477Z Secret source: Actions
+2026-12-03T09:45:48.6319167Z Cache mode: write
+2026-12-03T09:45:48.6319836Z Prepare workflow directory
+2026-12-03T09:45:48.6592241Z Prepare all required actions
+2026-12-03T09:45:48.6644474Z Getting action download info
+2026-12-03T09:45:48.9997397Z Download action repository 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1' (SHA:3d3c42e5aac5ba805825da76410c181273ba90b1)
+2026-12-03T09:45:50.5730851Z Download action repository 'dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d' (SHA:89b12181fb390509a0842a86cc55eeb8eb928c1d)
+2026-12-03T09:45:50.6561937Z Download action repository 'Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0' (SHA:d1527c8f67ef9af357290475d4af4b0fab8f12e0)
+2026-12-03T09:45:50.8104675Z Download action repository 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9' (SHA:cf430e030ddbb5b0abf93d22962f4752f3646cd9)
+2026-12-03T09:45:51.1561426Z Uses: rheon-dev/rheon/.github/workflows/budgets.yml@refs/heads/main (14b9f6c7c5597430e0734ef3816392ce11b8386d)
+2026-12-03T09:45:51.1565841Z ##[group] Inputs
+2026-12-03T09:45:51.1566716Z   release-check: 2.1.0
+2026-12-03T09:45:51.1567780Z   publish: true
+2026-12-03T09:45:51.1568883Z ##[endgroup]
+2026-12-03T09:45:51.1569866Z Complete job name: budgets / instruction counts against budgets.toml
+2026-12-03T09:45:51.2399973Z ##[group]Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+2026-12-03T09:45:51.2401534Z with:
+2026-12-03T09:45:51.2402245Z   fetch-depth: 0
+2026-12-03T09:45:51.2403091Z   repository: rheon-dev/rheon
+2026-12-03T09:45:51.2409831Z   token: ***
+2026-12-03T09:45:51.2410668Z   ssh-strict: true
+2026-12-03T09:45:51.2411440Z   ssh-user: git
+2026-12-03T09:45:51.2412190Z   persist-credentials: true
+2026-12-03T09:45:51.2413042Z   clean: true
+2026-12-03T09:45:51.2413818Z   sparse-checkout-cone-mode: true
+2026-12-03T09:45:51.2414767Z   fetch-tags: false
+2026-12-03T09:45:51.2415527Z   show-progress: true
+2026-12-03T09:45:51.2416298Z   lfs: false
+2026-12-03T09:45:51.2417049Z   submodules: false
+2026-12-03T09:45:51.2417826Z   set-safe-directory: true
+2026-12-03T09:45:51.2418869Z   allow-unsafe-pr-checkout: false
+2026-12-03T09:45:51.2419941Z env:
+2026-12-03T09:45:51.2420666Z   CARGO_TERM_COLOR: always
+2026-12-03T09:45:51.2421483Z   CARGO_INCREMENTAL: 0
+2026-12-03T09:45:51.2422350Z ##[endgroup]
+2026-12-03T09:45:55.0407929Z Syncing repository: rheon-dev/rheon
+2026-12-03T09:45:55.0409932Z ##[group]Getting Git version info
+2026-12-03T09:45:55.0410381Z Working directory is '/home/runner/work/rheon/rheon'
+2026-12-03T09:45:55.0411113Z [command]/usr/bin/git version
+2026-12-03T09:45:55.4076765Z git version 2.56.1
+2026-12-03T09:45:55.4092750Z ##[endgroup]
+2026-12-03T09:45:55.4102639Z Temporarily overriding HOME='/home/runner/work/_temp/07165bc6-aa5a-4be9-a580-8153e0fccf87' before making global git config changes
+2026-12-03T09:45:55.4103343Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-03T09:45:55.4106784Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/rheon/rheon
+2026-12-03T09:45:55.4474281Z Deleting the contents of '/home/runner/work/rheon/rheon'
+2026-12-03T09:45:55.4477153Z ##[group]Determining repository object format
+2026-12-03T09:45:55.4478484Z ##[endgroup]
+2026-12-03T09:45:55.4479135Z ##[group]Initializing the repository
+2026-12-03T09:45:55.4483070Z [command]/usr/bin/git init /home/runner/work/rheon/rheon
+2026-12-03T09:45:55.4651469Z hint: Using 'master' as the name for the initial branch. This default branch name
+2026-12-03T09:45:55.4652017Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+2026-12-03T09:45:55.4652915Z hint: to use in all of your new repositories, which will suppress this warning,
+2026-12-03T09:45:55.4653260Z hint: call:
+2026-12-03T09:45:55.4653474Z hint:
+2026-12-03T09:45:55.4653811Z hint: 	git config --global init.defaultBranch <name>
+2026-12-03T09:45:55.4654093Z hint:
+2026-12-03T09:45:55.4654424Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+2026-12-03T09:45:55.4654828Z hint: 'development'. The just-created branch can be renamed via this command:
+2026-12-03T09:45:55.4655157Z hint:
+2026-12-03T09:45:55.4655397Z hint: 	git branch -m <name>
+2026-12-03T09:45:55.4661889Z hint:
+2026-12-03T09:45:55.4662336Z hint: Disable this message with "git config set advice.defaultBranchName false"
+2026-12-03T09:45:55.4662811Z Initialized empty Git repository in /home/runner/work/rheon/rheon/.git/
+2026-12-03T09:45:55.4669658Z [command]/usr/bin/git remote add origin https://github.com/rheon-dev/rheon
+2026-12-03T09:45:55.4722991Z ##[endgroup]
+2026-12-03T09:45:55.4723444Z ##[group]Disabling automatic garbage collection
+2026-12-03T09:45:55.4724995Z [command]/usr/bin/git config --local gc.auto 0
+2026-12-03T09:45:55.4749337Z ##[endgroup]
+2026-12-03T09:45:55.4749745Z ##[group]Setting up auth
+2026-12-03T09:45:55.4753019Z Removing SSH command configuration
+2026-12-03T09:45:55.4753709Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-03T09:45:55.4786278Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-03T09:45:55.8899921Z Removing HTTP extra header
+2026-12-03T09:45:55.8905633Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-03T09:45:55.8932264Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-03T09:45:55.9083499Z Removing includeIf entries pointing to credentials config files
+2026-12-03T09:45:55.9100400Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-03T09:45:55.9119041Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-03T09:45:55.9269508Z [command]/usr/bin/git config --file /home/runner/work/_temp/git-credentials-e545957b-2241-45ca-a0da-74d4e383420c.config http.https://github.com/.extraheader AUTHORIZATION: basic ***
+2026-12-03T09:45:55.9297845Z [command]/usr/bin/git config --local includeIf.gitdir:/home/runner/work/rheon/rheon/.git.path /home/runner/work/_temp/git-credentials-e545957b-2241-45ca-a0da-74d4e383420c.config
+2026-12-03T09:45:55.9320250Z [command]/usr/bin/git config --local includeIf.gitdir:/home/runner/work/rheon/rheon/.git/worktrees/*.path /home/runner/work/_temp/git-credentials-e545957b-2241-45ca-a0da-74d4e383420c.config
+2026-12-03T09:45:55.9342945Z [command]/usr/bin/git config --local includeIf.gitdir:/github/workspace/.git.path /github/runner_temp/git-credentials-e545957b-2241-45ca-a0da-74d4e383420c.config
+2026-12-03T09:45:55.9379690Z [command]/usr/bin/git config --local includeIf.gitdir:/github/workspace/.git/worktrees/*.path /github/runner_temp/git-credentials-e545957b-2241-45ca-a0da-74d4e383420c.config
+2026-12-03T09:45:55.9387375Z ##[endgroup]
+2026-12-03T09:45:55.9387910Z ##[group]Fetching the repository
+2026-12-03T09:45:55.9392665Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules origin +refs/heads/*:refs/remotes/origin/* +refs/tags/*:refs/tags/*
+2026-12-03T09:46:03.1590874Z From https://github.com/rheon-dev/rheon
+2026-12-03T09:46:03.1591283Z  * [new branch]          main       -> origin/main
+2026-12-03T09:46:03.1591731Z  * [new tag]             v0.1.0     -> v0.1.0
+2026-12-03T09:46:03.1592003Z  * [new tag]             v0.1.1     -> v0.1.1
+2026-12-03T09:46:03.1592301Z  * [new tag]             v0.10.0    -> v0.10.0
+2026-12-03T09:46:03.1592654Z  * [new tag]             v0.11.0    -> v0.11.0
+2026-12-03T09:46:03.1592916Z  * [new tag]             v0.11.1    -> v0.11.1
+2026-12-03T09:46:03.1593180Z  * [new tag]             v0.12.0    -> v0.12.0
+2026-12-03T09:46:03.1593489Z  * [new tag]             v0.13.0    -> v0.13.0
+2026-12-03T09:46:03.1593734Z  * [new tag]             v0.2.0     -> v0.2.0
+2026-12-03T09:46:03.1594007Z  * [new tag]             v0.3.0     -> v0.3.0
+2026-12-03T09:46:03.1594257Z  * [new tag]             v0.3.1     -> v0.3.1
+2026-12-03T09:46:03.1594513Z  * [new tag]             v0.4.0     -> v0.4.0
+2026-12-03T09:46:03.1594775Z  * [new tag]             v0.4.1     -> v0.4.1
+2026-12-03T09:46:03.1595124Z  * [new tag]             v0.5.0     -> v0.5.0
+2026-12-03T09:46:03.1595438Z  * [new tag]             v0.5.1     -> v0.5.1
+2026-12-03T09:46:03.1595721Z  * [new tag]             v0.6.0     -> v0.6.0
+2026-12-03T09:46:03.1596037Z  * [new tag]             v0.7.0     -> v0.7.0
+2026-12-03T09:46:03.1596353Z  * [new tag]             v0.7.1     -> v0.7.1
+2026-12-03T09:46:03.1596679Z  * [new tag]             v0.7.2     -> v0.7.2
+2026-12-03T09:46:03.1596988Z  * [new tag]             v0.7.3     -> v0.7.3
+2026-12-03T09:46:03.1597285Z  * [new tag]             v0.7.4     -> v0.7.4
+2026-12-03T09:46:03.1597612Z  * [new tag]             v0.8.0     -> v0.8.0
+2026-12-03T09:46:03.1597951Z  * [new tag]             v0.8.1     -> v0.8.1
+2026-12-03T09:46:03.1598443Z  * [new tag]             v0.9.0     -> v0.9.0
+2026-12-03T09:46:03.1598788Z  * [new tag]             v0.9.1     -> v0.9.1
+2026-12-03T09:46:03.1599110Z  * [new tag]             v1.0.0     -> v1.0.0
+2026-12-03T09:46:03.1599708Z  * [new tag]             v1.0.1     -> v1.0.1
+2026-12-03T09:46:03.1600103Z  * [new tag]             v1.1.0     -> v1.1.0
+2026-12-03T09:46:03.1600424Z  * [new tag]             v1.2.0     -> v1.2.0
+2026-12-03T09:46:03.1600757Z  * [new tag]             v1.3.0     -> v1.3.0
+2026-12-03T09:46:03.1601198Z  * [new tag]             v1.4.0     -> v1.4.0
+2026-12-03T09:46:03.1601547Z  * [new tag]             v1.5.0     -> v1.5.0
+2026-12-03T09:46:03.1601940Z  * [new tag]             v1.6.0     -> v1.6.0
+2026-12-03T09:46:03.1602251Z  * [new tag]             v2.0.0     -> v2.0.0
+2026-12-03T09:46:03.1603933Z [command]/usr/bin/git branch --list --remote origin/main
+2026-12-03T09:46:03.1641653Z   origin/main
+2026-12-03T09:46:03.1653810Z [command]/usr/bin/git rev-parse refs/remotes/origin/main
+2026-12-03T09:46:03.1667136Z 14b9f6c7c5597430e0734ef3816392ce11b8386d
+2026-12-03T09:46:03.1669361Z ##[endgroup]
+2026-12-03T09:46:03.1669993Z ##[group]Determining the checkout info
+2026-12-03T09:46:03.1670701Z ##[endgroup]
+2026-12-03T09:46:03.1675575Z [command]/usr/bin/git sparse-checkout disable
+2026-12-03T09:46:03.1760044Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+2026-12-03T09:46:03.1781960Z ##[group]Checking out the ref
+2026-12-03T09:46:03.1784898Z [command]/usr/bin/git checkout --progress --force -B main refs/remotes/origin/main
+2026-12-03T09:46:03.4769437Z Switched to a new branch 'main'
+2026-12-03T09:46:03.4781172Z branch 'main' set up to track 'origin/main'.
+2026-12-03T09:46:03.4802584Z ##[endgroup]
+2026-12-03T09:46:03.4846632Z [command]/usr/bin/git log -1 --format=%H
+2026-12-03T09:46:03.4868342Z 14b9f6c7c5597430e0734ef3816392ce11b8386d
+2026-12-03T09:46:03.5032717Z Prepare all required actions
+2026-12-03T09:46:03.5075130Z ##[group]Run ./.github/actions/linux-build-prep
+2026-12-03T09:46:03.5075424Z with:
+2026-12-03T09:46:03.5075649Z   packages: valgrind faketime
+2026-12-03T09:46:03.5075916Z   update-lists: true
+2026-12-03T09:46:03.5076122Z env:
+2026-12-03T09:46:03.5076349Z   CARGO_TERM_COLOR: always
+2026-12-03T09:46:03.5076589Z   CARGO_INCREMENTAL: 0
+2026-12-03T09:46:03.5076849Z ##[endgroup]
+2026-12-03T09:46:03.5126247Z ##[start-action display=free disk and use a leaner linker;id=__self.__run]
+2026-12-03T09:46:03.5158391Z ##[group]Run if [ "$RUNNER_OS" != "Linux" ]; then
+2026-12-03T09:46:03.5158793Z if [ "$RUNNER_OS" != "Linux" ]; then
+2026-12-03T09:46:03.5159164Z   echo "::error::linux-build-prep runs on Linux only, not $RUNNER_OS"
+2026-12-03T09:46:03.5159551Z   exit 1
+2026-12-03T09:46:03.5159792Z fi
+2026-12-03T09:46:03.5160034Z echo "--- disk before ---"; df -h /
+2026-12-03T09:46:03.5160464Z sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc \
+2026-12-03T09:46:03.5160932Z             /usr/local/share/boost /usr/local/.ghcup || true
+2026-12-03T09:46:03.5161261Z echo "--- disk after ---"; df -h /
+2026-12-03T09:46:03.5161512Z free -m || true
+2026-12-03T09:46:03.5161794Z if [ "$UPDATE_LISTS" = "true" ]; then
+2026-12-03T09:46:03.5162122Z   sudo apt-get update -q
+2026-12-03T09:46:03.5162386Z fi
+2026-12-03T09:46:03.5162647Z # Unquoted on purpose: one word per package.
+2026-12-03T09:46:03.5162965Z # shellcheck disable=SC2086
+2026-12-03T09:46:03.5163318Z sudo apt-get install -y --no-install-recommends lld $PACKAGES
+2026-12-03T09:46:03.5163656Z mkdir -p .cargo
+2026-12-03T09:46:03.5164040Z printf '[target.x86_64-unknown-linux-gnu]\nrustflags = ["-C", "link-arg=-fuse-ld=lld"]\n' \
+2026-12-03T09:46:03.5164447Z   >> .cargo/config.toml
+2026-12-03T09:46:04.2085964Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-03T09:46:04.2086360Z env:
+2026-12-03T09:46:04.2086687Z   CARGO_TERM_COLOR: always
+2026-12-03T09:46:04.2086979Z   CARGO_INCREMENTAL: 0
+2026-12-03T09:46:04.2087220Z   PACKAGES: valgrind faketime
+2026-12-03T09:46:04.2087487Z   UPDATE_LISTS: true
+2026-12-03T09:46:04.2087703Z ##[endgroup]
+2026-12-03T09:46:04.2159403Z --- disk before ---
+2026-12-03T09:46:04.2169072Z Filesystem            Size  Used Avail Use% Mounted on
+2026-12-03T09:46:04.2169561Z /dev/mapper/cow-root  145G   57G   88G  40% /
+2026-12-03T09:48:04.3800695Z --- disk after ---
+2026-12-03T09:48:04.3809865Z Filesystem            Size  Used Avail Use% Mounted on
+2026-12-03T09:48:04.3810321Z /dev/mapper/cow-root  145G   36G  109G  25% /
+2026-12-03T09:48:04.3862000Z                total        used        free      shared  buff/cache   available
+2026-12-03T09:48:04.3862562Z Mem:           15701         852       13780          46        1401       14848
+2026-12-03T09:48:04.3863013Z Swap:           3071           0        3071
+2026-12-03T09:48:04.4972083Z Get:1 file:/etc/apt/apt-mirrors.txt Mirrorlist [152 B]
+2026-12-03T09:48:04.5201574Z Hit:2 http://us-east-1.ec2.archive.ubuntu.com/ubuntu noble InRelease
+2026-12-03T09:48:04.5230249Z Get:3 http://us-east-1.ec2.archive.ubuntu.com/ubuntu noble-updates InRelease [126 kB]
+2026-12-03T09:48:04.5329841Z Get:6 https://packages.microsoft.com/ubuntu/24.04/prod noble InRelease [3600 B]
+2026-12-03T09:48:04.5347035Z Get:4 http://us-east-1.ec2.archive.ubuntu.com/ubuntu noble-backports InRelease [126 kB]
+2026-12-03T09:48:04.5412369Z Get:5 http://us-east-1.ec2.archive.ubuntu.com/ubuntu noble-security InRelease [126 kB]
+2026-12-03T09:48:04.6462560Z Get:7 http://us-east-1.ec2.archive.ubuntu.com/ubuntu noble-updates/main amd64 Packages [1510 kB]
+2026-12-03T09:48:04.6865650Z Get:15 https://packages.microsoft.com/ubuntu/24.04/prod noble/main arm64 Packages [811 kB]
+2026-12-03T09:48:04.6892477Z Get:8 http://us-east-1.ec2.archive.ubuntu.com/ubuntu noble-updates/main Translation-en [323 kB]
+2026-12-03T09:48:04.6942779Z Get:9 http://us-east-1.ec2.archive.ubuntu.com/ubuntu noble-updates/universe amd64 Packages [1728 kB]
+2026-12-03T09:48:04.7016284Z Get:16 https://packages.microsoft.com/ubuntu/24.04/prod noble/main amd64 Packages [888 kB]
+2026-12-03T09:48:04.7160136Z Get:10 http://us-east-1.ec2.archive.ubuntu.com/ubuntu noble-updates/universe Translation-en [348 kB]
+2026-12-03T09:48:04.7183675Z Get:11 http://us-east-1.ec2.archive.ubuntu.com/ubuntu noble-updates/restricted amd64 Packages [2010 kB]
+2026-12-03T09:48:04.7330941Z Get:12 http://us-east-1.ec2.archive.ubuntu.com/ubuntu noble-updates/restricted Translation-en [455 kB]
+2026-12-03T09:48:04.7397713Z Get:13 http://us-east-1.ec2.archive.ubuntu.com/ubuntu noble-updates/multiverse amd64 Packages [59.6 kB]
+2026-12-03T09:48:04.7439265Z Get:14 http://us-east-1.ec2.archive.ubuntu.com/ubuntu noble-updates/multiverse Translation-en [15.1 kB]
+2026-12-03T09:48:04.7482495Z Get:17 http://us-east-1.ec2.archive.ubuntu.com/ubuntu noble-backports/universe amd64 Packages [31.2 kB]
+2026-12-03T09:48:04.7539618Z Get:18 http://us-east-1.ec2.archive.ubuntu.com/ubuntu noble-security/main amd64 Packages [1257 kB]
+2026-12-03T09:48:04.7644456Z Get:19 http://us-east-1.ec2.archive.ubuntu.com/ubuntu noble-security/main Translation-en [250 kB]
+2026-12-03T09:48:04.7697505Z Get:20 http://us-east-1.ec2.archive.ubuntu.com/ubuntu noble-security/universe amd64 Packages [1256 kB]
+2026-12-03T09:48:04.7784139Z Get:21 http://us-east-1.ec2.archive.ubuntu.com/ubuntu noble-security/universe Translation-en [256 kB]
+2026-12-03T09:48:04.7823383Z Get:22 http://us-east-1.ec2.archive.ubuntu.com/ubuntu noble-security/restricted amd64 Packages [1874 kB]
+2026-12-03T09:48:04.7929442Z Get:23 http://us-east-1.ec2.archive.ubuntu.com/ubuntu noble-security/restricted Translation-en [429 kB]
+2026-12-03T09:48:16.4117704Z Fetched 13.9 MB in 1s (11.5 MB/s)
+2026-12-03T09:48:17.5148927Z Reading package lists...
+2026-12-03T09:48:17.5447456Z Reading package lists...
+2026-12-03T09:48:17.7878961Z Building dependency tree...
+2026-12-03T09:48:17.7884731Z Reading state information...
+2026-12-03T09:48:17.9365230Z The following additional packages will be installed:
+2026-12-03T09:48:17.9373239Z   libc6-dbg libfaketime
+2026-12-03T09:48:17.9379591Z Suggested packages:
+2026-12-03T09:48:17.9380146Z   valgrind-dbg valgrind-mpi kcachegrind alleyoop valkyrie
+2026-12-03T09:48:17.9380601Z Recommended packages:
+2026-12-03T09:48:17.9380823Z   gdb
+2026-12-03T09:48:18.0109909Z The following NEW packages will be installed:
+2026-12-03T09:48:18.0121725Z   faketime libc6-dbg libfaketime lld valgrind
+2026-12-03T09:48:18.0277116Z 0 upgraded, 5 newly installed, 0 to remove and 84 not upgraded.
+2026-12-03T09:48:18.0277871Z Need to get 22.4 MB of archives.
+2026-12-03T09:48:18.0278462Z After this operation, 90.5 MB of additional disk space will be used.
+2026-12-03T09:48:18.0279052Z Get:1 file:/etc/apt/apt-mirrors.txt Mirrorlist [152 B]
+2026-12-03T09:48:18.0542170Z Get:2 http://us-east-1.ec2.archive.ubuntu.com/ubuntu noble/universe amd64 lld amd64 1:18.0-59~exp2 [5494 B]
+2026-12-03T09:48:18.0701744Z Get:3 http://us-east-1.ec2.archive.ubuntu.com/ubuntu noble-updates/main amd64 libc6-dbg amd64 2.39-0ubuntu8.12 [7453 kB]
+2026-12-03T09:48:18.1726819Z Get:4 http://us-east-1.ec2.archive.ubuntu.com/ubuntu noble/main amd64 valgrind amd64 1:3.22.0-0ubuntu3 [14.9 MB]
+2026-12-03T09:48:18.3603989Z Get:5 http://us-east-1.ec2.archive.ubuntu.com/ubuntu noble/universe amd64 libfaketime amd64 0.9.10-2.1 [43.1 kB]
+2026-12-03T09:48:18.3787439Z Get:6 http://us-east-1.ec2.archive.ubuntu.com/ubuntu noble/universe amd64 faketime amd64 0.9.10-2.1 [10.8 kB]
+2026-12-03T09:48:19.4903056Z Fetched 22.4 MB in 0s (62.4 MB/s)
+2026-12-03T09:48:19.5512219Z Selecting previously unselected package lld:amd64.
+2026-12-03T09:48:19.7655693Z (Reading database ... 
+2026-12-03T09:48:19.7656062Z (Reading database ... 5%
+2026-12-03T09:48:19.7656559Z (Reading database ... 10%
+2026-12-03T09:48:19.7656803Z (Reading database ... 15%
+2026-12-03T09:48:19.7657330Z (Reading database ... 20%
+2026-12-03T09:48:19.7657570Z (Reading database ... 25%
+2026-12-03T09:48:19.7657803Z (Reading database ... 30%
+2026-12-03T09:48:19.7658071Z (Reading database ... 35%
+2026-12-03T09:48:19.7658511Z (Reading database ... 40%
+2026-12-03T09:48:19.7658774Z (Reading database ... 45%
+2026-12-03T09:48:19.7659007Z (Reading database ... 50%
+2026-12-03T09:48:19.8799864Z (Reading database ... 55%
+2026-12-03T09:48:20.6241750Z (Reading database ... 60%
+2026-12-03T09:48:20.7086018Z (Reading database ... 65%
+2026-12-03T09:48:20.8368745Z (Reading database ... 70%
+2026-12-03T09:48:20.9304327Z (Reading database ... 75%
+2026-12-03T09:48:21.5183607Z (Reading database ... 80%
+2026-12-03T09:48:22.1966711Z (Reading database ... 85%
+2026-12-03T09:48:22.7655551Z (Reading database ... 90%
+2026-12-03T09:48:23.9650400Z (Reading database ... 95%
+2026-12-03T09:48:23.9650959Z (Reading database ... 100%
+2026-12-03T09:48:23.9651807Z (Reading database ... 216824 files and directories currently installed.)
+2026-12-03T09:48:23.9693058Z Preparing to unpack .../lld_1%3a18.0-59~exp2_amd64.deb ...
+2026-12-03T09:48:23.9715262Z Unpacking lld:amd64 (1:18.0-59~exp2) ...
+2026-12-03T09:48:24.0262548Z Selecting previously unselected package libc6-dbg:amd64.
+2026-12-03T09:48:24.0364764Z Preparing to unpack .../libc6-dbg_2.39-0ubuntu8.12_amd64.deb ...
+2026-12-03T09:48:24.0367427Z Unpacking libc6-dbg:amd64 (2.39-0ubuntu8.12) ...
+2026-12-03T09:48:24.0929829Z Selecting previously unselected package valgrind.
+2026-12-03T09:48:24.1033350Z Preparing to unpack .../valgrind_1%3a3.22.0-0ubuntu3_amd64.deb ...
+2026-12-03T09:48:24.1036529Z Unpacking valgrind (1:3.22.0-0ubuntu3) ...
+2026-12-03T09:48:24.4854384Z Selecting previously unselected package libfaketime:amd64.
+2026-12-03T09:48:24.4958446Z Preparing to unpack .../libfaketime_0.9.10-2.1_amd64.deb ...
+2026-12-03T09:48:24.4961584Z Unpacking libfaketime:amd64 (0.9.10-2.1) ...
+2026-12-03T09:48:24.5093486Z Selecting previously unselected package faketime.
+2026-12-03T09:48:24.5194023Z Preparing to unpack .../faketime_0.9.10-2.1_amd64.deb ...
+2026-12-03T09:48:24.5197248Z Unpacking faketime (0.9.10-2.1) ...
+2026-12-03T09:48:24.5436687Z Setting up lld:amd64 (1:18.0-59~exp2) ...
+2026-12-03T09:48:24.5445003Z Setting up libc6-dbg:amd64 (2.39-0ubuntu8.12) ...
+2026-12-03T09:48:24.5453201Z Setting up valgrind (1:3.22.0-0ubuntu3) ...
+2026-12-03T09:48:24.5460873Z Setting up libfaketime:amd64 (0.9.10-2.1) ...
+2026-12-03T09:48:24.5469000Z Setting up faketime (0.9.10-2.1) ...
+2026-12-03T09:48:24.5479240Z Processing triggers for man-db (2.12.0-4build2) ...
+2026-12-03T09:48:24.5508649Z Not building database; man-db/auto-update is not 'true'.
+2026-12-03T09:48:25.5066502Z 
+2026-12-03T09:48:25.5067303Z Running kernel seems to be up-to-date.
+2026-12-03T09:48:25.5067649Z 
+2026-12-03T09:48:25.5068068Z No services need to be restarted.
+2026-12-03T09:48:25.5068457Z 
+2026-12-03T09:48:25.5068600Z No containers need to be restarted.
+2026-12-03T09:48:25.5068802Z 
+2026-12-03T09:48:25.5068953Z No user sessions are running outdated binaries.
+2026-12-03T09:48:25.5069269Z 
+2026-12-03T09:48:25.5069503Z No VM guests are running outdated hypervisor (qemu) binaries on this host.
+2026-12-03T09:48:26.4483759Z ##[end-action id=__self.__run;outcome=success;conclusion=success;duration_ms=142935]
+2026-12-03T09:48:26.4513823Z ##[group]Run toolchain="$(python3 scripts/budgets.py toolchain)"
+2026-12-03T09:48:26.4514250Z toolchain="$(python3 scripts/budgets.py toolchain)"
+2026-12-03T09:48:26.4514605Z echo "toolchain=$toolchain" >> "$GITHUB_OUTPUT"
+2026-12-03T09:48:26.4515008Z echo "runner=$(python3 scripts/budgets.py runner-version)" >> "$GITHUB_OUTPUT"
+2026-12-03T09:48:26.4515389Z echo "RUSTUP_TOOLCHAIN=$toolchain" >> "$GITHUB_ENV"
+2026-12-03T09:48:26.4515824Z valgrind --version
+2026-12-03T09:48:26.4539734Z shell: /usr/bin/bash -e {0}
+2026-12-03T09:48:26.4540049Z env:
+2026-12-03T09:48:26.4540272Z   CARGO_TERM_COLOR: always
+2026-12-03T09:48:26.4540528Z   CARGO_INCREMENTAL: 0
+2026-12-03T09:48:26.4540755Z ##[endgroup]
+2026-12-03T09:48:26.6211673Z valgrind-3.22.0
+2026-12-03T09:48:26.6362470Z ##[group]Run dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d
+2026-12-03T09:48:26.6362906Z with:
+2026-12-03T09:48:26.6363140Z   toolchain: 1.99.1
+2026-12-03T09:48:26.6363369Z env:
+2026-12-03T09:48:26.6363823Z   CARGO_TERM_COLOR: always
+2026-12-03T09:48:26.6364121Z   CARGO_INCREMENTAL: 0
+2026-12-03T09:48:26.6364356Z   RUSTUP_TOOLCHAIN: 1.99.1
+2026-12-03T09:48:26.6364593Z ##[endgroup]
+2026-12-03T09:48:26.6375605Z ##[start-action display=Parse toolchain version;id=__dtolnay_rust-toolchain.parse]
+2026-12-03T09:48:26.6404373Z ##[group]Run if [[ -z $toolchain ]]; then
+2026-12-03T09:48:26.6404690Z if [[ -z $toolchain ]]; then
+2026-12-03T09:48:26.6405122Z   # GitHub does not enforce `required: true` inputs itself. https://github.com/actions/runner/issues/1070
+2026-12-03T09:48:26.6405611Z   echo "'toolchain' is a required input" >&2
+2026-12-03T09:48:26.6405921Z   exit 1
+2026-12-03T09:48:26.6406323Z elif [[ $toolchain =~ ^stable' '[0-9]+' '(year|month|week|day)s?' 'ago$ ]]; then
+2026-12-03T09:48:26.6406675Z   if [[ Linux == macOS ]]; then
+2026-12-03T09:48:26.6407129Z     echo "toolchain=1.$((($(date -v-$(sed 's/stable \([0-9]*\) \(.\).*/\1\2/' <<< $toolchain) +%s)/60/60/24-16569)/7/6))" >> $GITHUB_OUTPUT
+2026-12-03T09:48:26.6407584Z   else
+2026-12-03T09:48:26.6407938Z     echo "toolchain=1.$((($(date --date "${toolchain#stable }" +%s)/60/60/24-16569)/7/6))" >> $GITHUB_OUTPUT
+2026-12-03T09:48:26.6408532Z   fi
+2026-12-03T09:48:26.6408816Z elif [[ $toolchain =~ ^stable' 'minus' '[0-9]+' 'releases?$ ]]; then
+2026-12-03T09:48:26.6409292Z   echo "toolchain=1.$((($(date +%s)/60/60/24-16569)/7/6-${toolchain//[^0-9]/}))" >> $GITHUB_OUTPUT
+2026-12-03T09:48:26.6409701Z elif [[ $toolchain =~ ^1\.[0-9]+$ ]]; then
+2026-12-03T09:48:26.6410109Z   echo "toolchain=1.$((i=${toolchain#1.}, c=($(date +%s)/60/60/24-16569)/7/6, i+9*i*(10*i<=c)+90*i*(100*i<=c)))" >> $GITHUB_OUTPUT
+2026-12-03T09:48:26.6410532Z else
+2026-12-03T09:48:26.6410780Z   echo "toolchain=$toolchain" >> $GITHUB_OUTPUT
+2026-12-03T09:48:26.6411051Z fi
+2026-12-03T09:48:26.6433406Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-03T09:48:26.6433786Z env:
+2026-12-03T09:48:26.6434007Z   CARGO_TERM_COLOR: always
+2026-12-03T09:48:26.6434289Z   CARGO_INCREMENTAL: 0
+2026-12-03T09:48:26.6434541Z   RUSTUP_TOOLCHAIN: 1.99.1
+2026-12-03T09:48:26.6434753Z   toolchain: 1.99.1
+2026-12-03T09:48:26.6434979Z ##[endgroup]
+2026-12-03T09:48:26.6480211Z ##[end-action id=__dtolnay_rust-toolchain.parse;outcome=success;conclusion=success;duration_ms=10]
+2026-12-03T09:48:26.6489233Z ##[start-action display=Construct rustup command line;id=__dtolnay_rust-toolchain.flags]
+2026-12-03T09:48:26.6510518Z ##[group]Run echo "targets=$(for t in ${targets//,/ }; do echo -n ' --target' $t; done)" >> $GITHUB_OUTPUT
+2026-12-03T09:48:26.6511090Z echo "targets=$(for t in ${targets//,/ }; do echo -n ' --target' $t; done)" >> $GITHUB_OUTPUT
+2026-12-03T09:48:26.6511576Z echo "components=$(for c in ${components//,/ }; do echo -n ' --component' $c; done)" >> $GITHUB_OUTPUT
+2026-12-03T09:48:26.6512021Z echo "downgrade=" >> $GITHUB_OUTPUT
+2026-12-03T09:48:26.6531091Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-03T09:48:26.6531512Z env:
+2026-12-03T09:48:26.6531737Z   CARGO_TERM_COLOR: always
+2026-12-03T09:48:26.6531988Z   CARGO_INCREMENTAL: 0
+2026-12-03T09:48:26.6532223Z   RUSTUP_TOOLCHAIN: 1.99.1
+2026-12-03T09:48:26.6532464Z   targets: 
+2026-12-03T09:48:26.6532798Z   components: 
+2026-12-03T09:48:26.6533010Z ##[endgroup]
+2026-12-03T09:48:26.6580508Z ##[end-action id=__dtolnay_rust-toolchain.flags;outcome=success;conclusion=success;duration_ms=9]
+2026-12-03T09:48:26.6582444Z ##[start-action display=Set $CARGO_HOME;id=__dtolnay_rust-toolchain.__run]
+2026-12-03T09:48:26.6595759Z ##[group]Run echo CARGO_HOME=${CARGO_HOME:-"$HOME/.cargo"} >> $GITHUB_ENV
+2026-12-03T09:48:26.6596180Z echo CARGO_HOME=${CARGO_HOME:-"$HOME/.cargo"} >> $GITHUB_ENV
+2026-12-03T09:48:26.6613484Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-03T09:48:26.6613837Z env:
+2026-12-03T09:48:26.6614142Z   CARGO_TERM_COLOR: always
+2026-12-03T09:48:26.6614382Z   CARGO_INCREMENTAL: 0
+2026-12-03T09:48:26.6614606Z   RUSTUP_TOOLCHAIN: 1.99.1
+2026-12-03T09:48:26.6614868Z ##[endgroup]
+2026-12-03T09:48:26.6651284Z ##[end-action id=__dtolnay_rust-toolchain.__run;outcome=success;conclusion=success;duration_ms=6]
+2026-12-03T09:48:26.6653125Z ##[start-action display=Install rustup if needed;id=__dtolnay_rust-toolchain.__run_2]
+2026-12-03T09:48:26.6672020Z ##[group]Run if ! command -v rustup &>/dev/null; then
+2026-12-03T09:48:26.6672360Z if ! command -v rustup &>/dev/null; then
+2026-12-03T09:48:26.6673006Z   curl --proto '=https' --tlsv1.2 --retry 10 --retry-connrefused --location --silent --show-error --fail https://sh.rustup.rs | sh -s -- --default-toolchain none -y
+2026-12-03T09:48:26.6673569Z   echo "$CARGO_HOME/bin" >> $GITHUB_PATH
+2026-12-03T09:48:26.6673845Z fi
+2026-12-03T09:48:26.6690063Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-03T09:48:26.6690405Z env:
+2026-12-03T09:48:26.6690632Z   CARGO_TERM_COLOR: always
+2026-12-03T09:48:26.6690897Z   CARGO_INCREMENTAL: 0
+2026-12-03T09:48:26.6691120Z   RUSTUP_TOOLCHAIN: 1.99.1
+2026-12-03T09:48:26.6691356Z   CARGO_HOME: /home/runner/.cargo
+2026-12-03T09:48:26.6691616Z ##[endgroup]
+2026-12-03T09:48:26.6727093Z ##[end-action id=__dtolnay_rust-toolchain.__run_2;outcome=success;conclusion=success;duration_ms=7]
+2026-12-03T09:48:26.6729361Z ##[start-action display=Install rustup if needed on windows;id=__dtolnay_rust-toolchain.__run_3]
+2026-12-03T09:48:26.6735410Z ##[end-action id=__dtolnay_rust-toolchain.__run_3;outcome=skipped;conclusion=skipped;duration_ms=0]
+2026-12-03T09:48:26.6744062Z ##[start-action display=rustup toolchain install 1.99.1;id=__dtolnay_rust-toolchain.__run_4]
+2026-12-03T09:48:26.6758570Z ##[group]Run log=$(mktemp)
+2026-12-03T09:48:26.6758923Z log=$(mktemp)
+2026-12-03T09:48:26.6759165Z trap 'rm -f "$log"' EXIT
+2026-12-03T09:48:26.6759417Z for attempt in 1 2 3 4 5; do
+2026-12-03T09:48:26.6759843Z   if rustup toolchain install 1.99.1 --profile minimal --no-self-update --force-non-host 2>&1 | tee "$log"; then
+2026-12-03T09:48:26.6760272Z     break
+2026-12-03T09:48:26.6760488Z   else
+2026-12-03T09:48:26.6760721Z     status=$?
+2026-12-03T09:48:26.6760942Z   fi
+2026-12-03T09:48:26.6761235Z   if [[ $attempt == 5 ]] || ! grep -Fq 'checksum failed for ' "$log" \
+2026-12-03T09:48:26.6761698Z       || ! grep -Fq 'this is likely due to an ongoing update of the official release server' "$log"; then
+2026-12-03T09:48:26.6762091Z     exit "$status"
+2026-12-03T09:48:26.6762320Z   fi
+2026-12-03T09:48:26.6762729Z   echo "Retrying rustup toolchain install in 30 seconds (retry $attempt of 4)" >&2
+2026-12-03T09:48:26.6763169Z   sleep 30
+2026-12-03T09:48:26.6763405Z done
+2026-12-03T09:48:26.6780080Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-03T09:48:26.6780484Z env:
+2026-12-03T09:48:26.6780707Z   CARGO_TERM_COLOR: always
+2026-12-03T09:48:26.6780945Z   CARGO_INCREMENTAL: 0
+2026-12-03T09:48:26.6781204Z   RUSTUP_TOOLCHAIN: 1.99.1
+2026-12-03T09:48:26.6781445Z   CARGO_HOME: /home/runner/.cargo
+2026-12-03T09:48:26.6781713Z   RUSTUP_PERMIT_COPY_RENAME: 1
+2026-12-03T09:48:26.6781961Z ##[endgroup]
+2026-12-03T09:48:27.0341633Z info: syncing channel updates for 1.99.1-x86_64-unknown-linux-gnu
+2026-12-03T09:48:27.1957916Z info: latest update on 2026-10-15 for version 1.99.1 (58cf8f9c3 2026-10-13)
+2026-12-03T09:48:27.1958540Z info: downloading 3 components
+2026-12-03T09:48:34.1304995Z 
+2026-12-03T09:48:34.1358852Z   1.99.1-x86_64-unknown-linux-gnu installed - rustc 1.99.1 (58cf8f9c3 2026-10-13)
+2026-12-03T09:48:34.1359206Z 
+2026-12-03T09:48:34.1442619Z ##[end-action id=__dtolnay_rust-toolchain.__run_4;outcome=success;conclusion=success;duration_ms=7469]
+2026-12-03T09:48:34.1448432Z ##[start-action display=rustup default 1.99.1;id=__dtolnay_rust-toolchain.__run_5]
+2026-12-03T09:48:34.1461352Z ##[group]Run rustup default 1.99.1 --force-non-host
+2026-12-03T09:48:34.1461622Z rustup default 1.99.1 --force-non-host
+2026-12-03T09:48:34.1484910Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-03T09:48:34.1485160Z env:
+2026-12-03T09:48:34.1485320Z   CARGO_TERM_COLOR: always
+2026-12-03T09:48:34.1485530Z   CARGO_INCREMENTAL: 0
+2026-12-03T09:48:34.1485697Z   RUSTUP_TOOLCHAIN: 1.99.1
+2026-12-03T09:48:34.1485877Z   CARGO_HOME: /home/runner/.cargo
+2026-12-03T09:48:34.1486059Z ##[endgroup]
+2026-12-03T09:48:34.1556634Z info: using existing install for 1.99.1-x86_64-unknown-linux-gnu
+2026-12-03T09:48:34.1559542Z info: default toolchain set to 1.99.1-x86_64-unknown-linux-gnu
+2026-12-03T09:48:34.1559845Z 
+2026-12-03T09:48:34.1610046Z info: note that the toolchain '1.99.1-x86_64-unknown-linux-gnu' is currently in use (overridden by environment variable RUSTUP_TOOLCHAIN)
+2026-12-03T09:48:34.1610731Z   1.99.1-x86_64-unknown-linux-gnu unchanged - rustc 1.99.1 (58cf8f9c3 2026-10-13)
+2026-12-03T09:48:34.1610981Z 
+2026-12-03T09:48:34.1620299Z ##[end-action id=__dtolnay_rust-toolchain.__run_5;outcome=success;conclusion=success;duration_ms=17]
+2026-12-03T09:48:34.1621982Z ##[start-action display=Create cachekey;id=__dtolnay_rust-toolchain.rustc-version]
+2026-12-03T09:48:34.1633270Z ##[group]Run DATE=$(rustc +1.99.1 --version --verbose | sed -ne 's/^commit-date: \(20[0-9][0-9]\)-\([01][0-9]\)-\([0-3][0-9]\)$/\1\2\3/p')
+2026-12-03T09:48:34.1633844Z DATE=$(rustc +1.99.1 --version --verbose | sed -ne 's/^commit-date: \(20[0-9][0-9]\)-\([01][0-9]\)-\([0-3][0-9]\)$/\1\2\3/p')
+2026-12-03T09:48:34.1634278Z HASH=$(rustc +1.99.1 --version --verbose | sed -ne 's/^commit-hash: //p')
+2026-12-03T09:48:34.1634621Z echo "cachekey=$(echo $DATE$HASH | head -c12)" >> $GITHUB_OUTPUT
+2026-12-03T09:48:34.1655036Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-03T09:48:34.1655283Z env:
+2026-12-03T09:48:34.1655438Z   CARGO_TERM_COLOR: always
+2026-12-03T09:48:34.1655609Z   CARGO_INCREMENTAL: 0
+2026-12-03T09:48:34.1655773Z   RUSTUP_TOOLCHAIN: 1.99.1
+2026-12-03T09:48:34.1655957Z   CARGO_HOME: /home/runner/.cargo
+2026-12-03T09:48:34.1656131Z ##[endgroup]
+2026-12-03T09:48:34.1873189Z ##[end-action id=__dtolnay_rust-toolchain.rustc-version;outcome=success;conclusion=success;duration_ms=25]
+2026-12-03T09:48:34.1874898Z ##[start-action display=Disable incremental compilation;id=__dtolnay_rust-toolchain.__run_6]
+2026-12-03T09:48:34.1884898Z ##[group]Run if [ -z "${CARGO_INCREMENTAL+set}" ]; then
+2026-12-03T09:48:34.1885176Z if [ -z "${CARGO_INCREMENTAL+set}" ]; then
+2026-12-03T09:48:34.1885425Z   echo CARGO_INCREMENTAL=0 >> $GITHUB_ENV
+2026-12-03T09:48:34.1885641Z fi
+2026-12-03T09:48:34.1904803Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-03T09:48:34.1905047Z env:
+2026-12-03T09:48:34.1905201Z   CARGO_TERM_COLOR: always
+2026-12-03T09:48:34.1905371Z   CARGO_INCREMENTAL: 0
+2026-12-03T09:48:34.1905536Z   RUSTUP_TOOLCHAIN: 1.99.1
+2026-12-03T09:48:34.1905706Z   CARGO_HOME: /home/runner/.cargo
+2026-12-03T09:48:34.1905877Z ##[endgroup]
+2026-12-03T09:48:34.1939601Z ##[end-action id=__dtolnay_rust-toolchain.__run_6;outcome=success;conclusion=success;duration_ms=6]
+2026-12-03T09:48:34.1941189Z ##[start-action display=Enable colors in Cargo output;id=__dtolnay_rust-toolchain.__run_7]
+2026-12-03T09:48:34.1950977Z ##[group]Run if [ -z "${CARGO_TERM_COLOR+set}" ]; then
+2026-12-03T09:48:34.1951245Z if [ -z "${CARGO_TERM_COLOR+set}" ]; then
+2026-12-03T09:48:34.1951493Z   echo CARGO_TERM_COLOR=always >> $GITHUB_ENV
+2026-12-03T09:48:34.1951703Z fi
+2026-12-03T09:48:34.1968602Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-03T09:48:34.1968882Z env:
+2026-12-03T09:48:34.1969032Z   CARGO_TERM_COLOR: always
+2026-12-03T09:48:34.1969199Z   CARGO_INCREMENTAL: 0
+2026-12-03T09:48:34.1969358Z   RUSTUP_TOOLCHAIN: 1.99.1
+2026-12-03T09:48:34.1969532Z   CARGO_HOME: /home/runner/.cargo
+2026-12-03T09:48:34.1969716Z ##[endgroup]
+2026-12-03T09:48:34.2002240Z ##[end-action id=__dtolnay_rust-toolchain.__run_7;outcome=success;conclusion=success;duration_ms=6]
+2026-12-03T09:48:34.2003995Z ##[start-action display=Enable Cargo sparse registry;id=__dtolnay_rust-toolchain.__run_8]
+2026-12-03T09:48:34.2017575Z ##[group]Run # implemented in 1.66, stabilized in 1.68, made default in 1.70
+2026-12-03T09:48:34.2018058Z # implemented in 1.66, stabilized in 1.68, made default in 1.70
+2026-12-03T09:48:34.2018888Z if [ -z "${CARGO_REGISTRIES_CRATES_IO_PROTOCOL+set}" -o -f "/home/runner/work/_temp"/.implicit_cargo_registries_crates_io_protocol ]; then
+2026-12-03T09:48:34.2019423Z   if rustc +1.99.1 --version --verbose | grep -q '^release: 1\.6[89]\.'; then
+2026-12-03T09:48:34.2019815Z     touch "/home/runner/work/_temp"/.implicit_cargo_registries_crates_io_protocol || true
+2026-12-03T09:48:34.2020183Z     echo CARGO_REGISTRIES_CRATES_IO_PROTOCOL=sparse >> $GITHUB_ENV
+2026-12-03T09:48:34.2020525Z   elif rustc +1.99.1 --version --verbose | grep -q '^release: 1\.6[67]\.'; then
+2026-12-03T09:48:34.2020915Z     touch "/home/runner/work/_temp"/.implicit_cargo_registries_crates_io_protocol || true
+2026-12-03T09:48:34.2021274Z     echo CARGO_REGISTRIES_CRATES_IO_PROTOCOL=git >> $GITHUB_ENV
+2026-12-03T09:48:34.2021523Z   fi
+2026-12-03T09:48:34.2021663Z fi
+2026-12-03T09:48:34.2037900Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-03T09:48:34.2038296Z env:
+2026-12-03T09:48:34.2038454Z   CARGO_TERM_COLOR: always
+2026-12-03T09:48:34.2038626Z   CARGO_INCREMENTAL: 0
+2026-12-03T09:48:34.2038787Z   RUSTUP_TOOLCHAIN: 1.99.1
+2026-12-03T09:48:34.2038970Z   CARGO_HOME: /home/runner/.cargo
+2026-12-03T09:48:34.2039141Z ##[endgroup]
+2026-12-03T09:48:34.2231012Z ##[end-action id=__dtolnay_rust-toolchain.__run_8;outcome=success;conclusion=success;duration_ms=22]
+2026-12-03T09:48:34.2232651Z ##[start-action display=Work around spurious network errors in curl 8.0;id=__dtolnay_rust-toolchain.__run_9]
+2026-12-03T09:48:34.2244039Z ##[group]Run # https://rust-lang.zulipchat.com/#narrow/stream/246057-t-cargo/topic/timeout.20investigation
+2026-12-03T09:48:34.2244565Z # https://rust-lang.zulipchat.com/#narrow/stream/246057-t-cargo/topic/timeout.20investigation
+2026-12-03T09:48:34.2245009Z if rustc +1.99.1 --version --verbose | grep -q '^release: 1\.7[01]\.'; then
+2026-12-03T09:48:34.2245346Z   echo CARGO_HTTP_MULTIPLEXING=false >> $GITHUB_ENV
+2026-12-03T09:48:34.2245587Z fi
+2026-12-03T09:48:34.2262115Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-03T09:48:34.2262357Z env:
+2026-12-03T09:48:34.2262516Z   CARGO_TERM_COLOR: always
+2026-12-03T09:48:34.2262683Z   CARGO_INCREMENTAL: 0
+2026-12-03T09:48:34.2262844Z   RUSTUP_TOOLCHAIN: 1.99.1
+2026-12-03T09:48:34.2263015Z   CARGO_HOME: /home/runner/.cargo
+2026-12-03T09:48:34.2263193Z ##[endgroup]
+2026-12-03T09:48:34.2373821Z ##[end-action id=__dtolnay_rust-toolchain.__run_9;outcome=success;conclusion=success;duration_ms=14]
+2026-12-03T09:48:34.2376619Z ##[start-action display=rustc +1.99.1 --version --verbose;id=__dtolnay_rust-toolchain.__run_10]
+2026-12-03T09:48:34.2387500Z ##[group]Run rustc +1.99.1 --version --verbose
+2026-12-03T09:48:34.2387731Z rustc +1.99.1 --version --verbose
+2026-12-03T09:48:34.2403907Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-03T09:48:34.2404161Z env:
+2026-12-03T09:48:34.2404313Z   CARGO_TERM_COLOR: always
+2026-12-03T09:48:34.2404491Z   CARGO_INCREMENTAL: 0
+2026-12-03T09:48:34.2404660Z   RUSTUP_TOOLCHAIN: 1.99.1
+2026-12-03T09:48:34.2404841Z   CARGO_HOME: /home/runner/.cargo
+2026-12-03T09:48:34.2405114Z ##[endgroup]
+2026-12-03T09:48:34.2504091Z rustc 1.99.1 (58cf8f9c3 2026-10-13)
+2026-12-03T09:48:34.2504433Z binary: rustc
+2026-12-03T09:48:34.2504708Z commit-hash: 58cf8f9c35b355199727627d07ae34a4e2846d67
+2026-12-03T09:48:34.2505007Z commit-date: 2026-10-13
+2026-12-03T09:48:34.2505231Z host: x86_64-unknown-linux-gnu
+2026-12-03T09:48:34.2505449Z release: 1.99.1
+2026-12-03T09:48:34.2505639Z LLVM version: 23.1.1
+2026-12-03T09:48:34.2515040Z ##[end-action id=__dtolnay_rust-toolchain.__run_10;outcome=success;conclusion=success;duration_ms=13]
+2026-12-03T09:48:34.2576984Z ##[group]Run Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+2026-12-03T09:48:34.2577271Z with:
+2026-12-03T09:48:34.2577440Z   cache-on-failure: true
+2026-12-03T09:48:34.2577612Z   prefix-key: v0-rust
+2026-12-03T09:48:34.2577771Z   add-job-id-key: true
+2026-12-03T09:48:34.2577949Z   add-rust-environment-hash-key: true
+2026-12-03T09:48:34.2578311Z   cache-targets: true
+2026-12-03T09:48:34.2578485Z   cache-all-crates: false
+2026-12-03T09:48:34.2578671Z   cache-workspace-crates: false
+2026-12-03T09:48:34.2578851Z   save-if: true
+2026-12-03T09:48:34.2579066Z   cache-provider: github
+2026-12-03T09:48:34.2579229Z   cache-bin: true
+2026-12-03T09:48:34.2579384Z   lookup-only: false
+2026-12-03T09:48:34.2579549Z   cmd-format: {0}
+2026-12-03T09:48:34.2579695Z env:
+2026-12-03T09:48:34.2579840Z   CARGO_TERM_COLOR: always
+2026-12-03T09:48:34.2580006Z   CARGO_INCREMENTAL: 0
+2026-12-03T09:48:34.2580167Z   RUSTUP_TOOLCHAIN: 1.99.1
+2026-12-03T09:48:34.2580378Z   CARGO_HOME: /home/runner/.cargo
+2026-12-03T09:48:34.2580556Z ##[endgroup]
+2026-12-03T09:48:38.0847497Z ##[group]Cache Configuration
+2026-12-03T09:48:38.0847925Z Cache Provider:
+2026-12-03T09:48:38.0848391Z     github
+2026-12-03T09:48:38.0848575Z Workspaces:
+2026-12-03T09:48:38.0848787Z     /home/runner/work/rheon/rheon
+2026-12-03T09:48:38.0849058Z Cache Paths:
+2026-12-03T09:48:38.0849281Z     /home/runner/.cargo/bin
+2026-12-03T09:48:38.0849541Z     /home/runner/.cargo/.crates.toml
+2026-12-03T09:48:38.0849833Z     /home/runner/.cargo/.crates2.json
+2026-12-03T09:48:38.0850098Z     /home/runner/.cargo/registry
+2026-12-03T09:48:38.0850347Z     /home/runner/.cargo/git
+2026-12-03T09:48:38.0850657Z     /home/runner/work/rheon/rheon/target
+2026-12-03T09:48:38.0850945Z Restore Key:
+2026-12-03T09:48:38.0851188Z     v0-rust-instructions-Linux-x64-9f5dea96
+2026-12-03T09:48:38.0851458Z Cache Key:
+2026-12-03T09:48:38.0851714Z     v0-rust-instructions-Linux-x64-9f5dea96-393f3b16
+2026-12-03T09:48:38.0852004Z .. Prefix:
+2026-12-03T09:48:38.0852214Z   - v0-rust-instructions-Linux-x64
+2026-12-03T09:48:38.0852462Z .. Environment considered:
+2026-12-03T09:48:38.0852680Z   - Rust Versions:
+2026-12-03T09:48:38.0853009Z     - 1.100.0 x86_64-unknown-linux-gnu 0ef1bc386059596dada8fb65b50425aab2ea637a
+2026-12-03T09:48:38.0853509Z     - 1.99.1 x86_64-unknown-linux-gnu 58cf8f9c35b355199727627d07ae34a4e2846d67
+2026-12-03T09:48:38.0853882Z   - CARGO_HOME
+2026-12-03T09:48:38.0854090Z   - CARGO_INCREMENTAL
+2026-12-03T09:48:38.0854316Z   - CARGO_TERM_COLOR
+2026-12-03T09:48:38.0854537Z   - RUSTUP_TOOLCHAIN
+2026-12-03T09:48:38.0854766Z .. Lockfiles considered:
+2026-12-03T09:48:38.0855014Z   - /home/runner/work/rheon/rheon/.cargo/config.toml
+2026-12-03T09:48:38.0855370Z   - /home/runner/work/rheon/rheon/Cargo.lock
+2026-12-03T09:48:38.0855753Z   - /home/runner/work/rheon/rheon/crates/rheon-bank/Cargo.toml
+2026-12-03T09:48:38.0856189Z   - /home/runner/work/rheon/rheon/crates/rheon-bench/Cargo.toml
+2026-12-03T09:48:38.0856584Z   - /home/runner/work/rheon/rheon/crates/rheon-cli/Cargo.toml
+2026-12-03T09:48:38.0856995Z   - /home/runner/work/rheon/rheon/crates/rheon-core/Cargo.toml
+2026-12-03T09:48:38.0857807Z   - /home/runner/work/rheon/rheon/crates/rheon-polars/Cargo.toml
+2026-12-03T09:48:38.0858453Z   - /home/runner/work/rheon/rheon/crates/rheon-py/Cargo.toml
+2026-12-03T09:48:38.0858833Z   - /home/runner/work/rheon/rheon/rust-toolchain.toml
+2026-12-03T09:48:38.0859361Z ##[endgroup]
+2026-12-03T09:48:38.0859484Z 
+2026-12-03T09:48:38.0859577Z ... Restoring cache ...
+2026-12-03T09:48:38.2284282Z Cache hit for: v0-rust-instructions-Linux-x64-9f5dea96-393f3b16
+2026-12-03T09:48:39.2650882Z Received 125829120 of 665113034 (18.9%), 119.9 MBs/sec
+2026-12-03T09:48:40.2651063Z Received 268435456 of 665113034 (40.4%), 127.9 MBs/sec
+2026-12-03T09:48:41.2662693Z Received 406847488 of 665113034 (61.2%), 129.2 MBs/sec
+2026-12-03T09:48:42.2665999Z Received 536870912 of 665113034 (80.7%), 127.9 MBs/sec
+2026-12-03T09:48:43.2503734Z Received 665113034 of 665113034 (100.0%), 127.2 MBs/sec
+2026-12-03T09:48:43.2504499Z Cache Size: ~634 MB (665113034 B)
+2026-12-03T09:48:43.2609305Z [command]/usr/bin/tar -xf /home/runner/work/_temp/a954386b-7833-4296-af16-86ef5b75a178/cache.tzst -P -C /home/runner/work/rheon/rheon --use-compress-program unzstd
+2026-12-03T09:48:49.6906588Z Cache restored successfully
+2026-12-03T09:48:49.7117392Z Restored from cache key "v0-rust-instructions-Linux-x64-9f5dea96-393f3b16" full match: true.
+2026-12-03T09:48:49.7258045Z ##[group]Run python3 scripts/budgets.py raises
+2026-12-03T09:48:49.7258506Z python3 scripts/budgets.py raises
+2026-12-03T09:48:49.7282323Z shell: /usr/bin/bash -e {0}
+2026-12-03T09:48:49.7282537Z env:
+2026-12-03T09:48:49.7282763Z   CARGO_TERM_COLOR: always
+2026-12-03T09:48:49.7282960Z   CARGO_INCREMENTAL: 0
+2026-12-03T09:48:49.7283140Z   RUSTUP_TOOLCHAIN: 1.99.1
+2026-12-03T09:48:49.7283339Z   CARGO_HOME: /home/runner/.cargo
+2026-12-03T09:48:49.7283535Z   CACHE_ON_FAILURE: true
+2026-12-03T09:48:49.7283732Z ##[endgroup]
+2026-12-03T09:48:51.7388080Z budgets.toml: 149 committed versions read
+2026-12-03T09:48:51.7598843Z ##[group]Run cargo install gungraun-runner --version "0.20.0" --locked
+2026-12-03T09:48:51.7599229Z cargo install gungraun-runner --version "0.20.0" --locked
+2026-12-03T09:48:51.7623050Z shell: /usr/bin/bash -e {0}
+2026-12-03T09:48:51.7623251Z env:
+2026-12-03T09:48:51.7623413Z   CARGO_TERM_COLOR: always
+2026-12-03T09:48:51.7623600Z   CARGO_INCREMENTAL: 0
+2026-12-03T09:48:51.7623777Z   RUSTUP_TOOLCHAIN: 1.99.1
+2026-12-03T09:48:51.7623957Z   CARGO_HOME: /home/runner/.cargo
+2026-12-03T09:48:51.7624145Z   CACHE_ON_FAILURE: true
+2026-12-03T09:48:51.7624317Z ##[endgroup]
+2026-12-03T09:48:51.7831563Z     Updating crates.io index
+2026-12-03T09:48:52.1374453Z      Ignored package `gungraun-runner v0.20.0` is already installed, use --force to override
+2026-12-03T09:48:52.1488499Z ##[group]Run cargo bench -p rheon-bench --bench instructions --locked --no-run
+2026-12-03T09:48:52.1488914Z cargo bench -p rheon-bench --bench instructions --locked --no-run
+2026-12-03T09:48:52.1514973Z shell: /usr/bin/bash -e {0}
+2026-12-03T09:48:52.1515203Z env:
+2026-12-03T09:48:52.1515362Z   CARGO_TERM_COLOR: always
+2026-12-03T09:48:52.1515543Z   CARGO_INCREMENTAL: 0
+2026-12-03T09:48:52.1515715Z   RUSTUP_TOOLCHAIN: 1.99.1
+2026-12-03T09:48:52.1515905Z   CARGO_HOME: /home/runner/.cargo
+2026-12-03T09:48:52.1516123Z   CACHE_ON_FAILURE: true
+2026-12-03T09:48:52.1516289Z ##[endgroup]
+2026-12-03T09:48:52.8687980Z    Compiling rheon-core v2.1.0 (/home/runner/work/rheon/rheon/crates/rheon-core)
+2026-12-03T09:48:52.8688897Z    Compiling rheon-polars v2.1.0 (/home/runner/work/rheon/rheon/crates/rheon-polars)
+2026-12-03T09:49:34.9742106Z    Compiling rheon-bank v2.1.0 (/home/runner/work/rheon/rheon/crates/rheon-bank)
+2026-12-03T09:49:35.8111478Z    Compiling rheon-bench v2.1.0 (/home/runner/work/rheon/rheon/crates/rheon-bench)
+2026-12-03T09:58:56.3547270Z     Finished `bench` profile [optimized] target(s) in 10m 04s
+2026-12-03T09:58:56.3777223Z   Executable benches/instructions.rs (target/release/deps/instructions-18deb3a6d1fc56cc)
+2026-12-03T09:58:56.3839122Z ##[group]Run lib="$(dpkg -L libfaketime | grep '/libfaketime\.so\.1$')"
+2026-12-03T09:58:56.3839499Z lib="$(dpkg -L libfaketime | grep '/libfaketime\.so\.1$')"
+2026-12-03T09:58:56.3839820Z frozen="$(LD_PRELOAD="$lib" FAKETIME="$FROZEN_AT" date -u '+%F %T')"
+2026-12-03T09:58:56.3840134Z echo "libfaketime: $lib; date under it: $frozen"
+2026-12-03T09:58:56.3840378Z test "$frozen" = "$FROZEN_AT"
+2026-12-03T09:58:56.3840599Z echo "lib=$lib" >> "$GITHUB_OUTPUT"
+2026-12-03T09:58:56.3862947Z shell: /usr/bin/bash -e {0}
+2026-12-03T09:58:56.3863151Z env:
+2026-12-03T09:58:56.3863313Z   CARGO_TERM_COLOR: always
+2026-12-03T09:58:56.3863490Z   CARGO_INCREMENTAL: 0
+2026-12-03T09:58:56.3863661Z   RUSTUP_TOOLCHAIN: 1.99.1
+2026-12-03T09:58:56.3863842Z   CARGO_HOME: /home/runner/.cargo
+2026-12-03T09:58:56.3864030Z   CACHE_ON_FAILURE: true
+2026-12-03T09:58:56.3864206Z   FROZEN_AT: 2026-01-01 00:00:00
+2026-12-03T09:58:56.3864401Z   TZ: UTC
+2026-12-03T09:58:56.3864595Z ##[endgroup]
+2026-12-03T09:58:56.4356700Z libfaketime: /usr/lib/x86_64-linux-gnu/faketime/libfaketime.so.1; date under it: 2026-01-01 00:00:00
+2026-12-03T09:58:56.4379594Z ##[group]Run set -o pipefail
+2026-12-03T09:58:56.4379824Z set -o pipefail
+2026-12-03T09:58:56.4380017Z for run in first second; do
+2026-12-03T09:58:56.4380295Z   cargo bench -p rheon-bench --bench instructions --locked -- \
+2026-12-03T09:58:56.4380613Z     --output-format=json --nosummary > "$run.json"
+2026-12-03T09:58:56.4380842Z done
+2026-12-03T09:58:56.4403759Z shell: /usr/bin/bash -e {0}
+2026-12-03T09:58:56.4403965Z env:
+2026-12-03T09:58:56.4404124Z   CARGO_TERM_COLOR: always
+2026-12-03T09:58:56.4404302Z   CARGO_INCREMENTAL: 0
+2026-12-03T09:58:56.4404498Z   RUSTUP_TOOLCHAIN: 1.99.1
+2026-12-03T09:58:56.4404682Z   CARGO_HOME: /home/runner/.cargo
+2026-12-03T09:58:56.4404876Z   CACHE_ON_FAILURE: true
+2026-12-03T09:58:56.4405129Z   LD_PRELOAD: /usr/lib/x86_64-linux-gnu/faketime/libfaketime.so.1
+2026-12-03T09:58:56.4405395Z   FAKETIME: 2026-01-01 00:00:00
+2026-12-03T09:58:56.4405584Z   FAKETIME_DONT_FAKE_MONOTONIC: 1
+2026-12-03T09:58:56.4405817Z   NO_FAKE_STAT: 1
+2026-12-03T09:58:56.4405976Z ##[endgroup]
+2026-12-03T09:58:56.6143413Z     Finished `bench` profile [optimized] target(s) in 0.16s
+2026-12-03T09:58:56.6272440Z      Running benches/instructions.rs (target/release/deps/instructions-18deb3a6d1fc56cc)
+2026-12-03T10:05:23.5871417Z     Finished `bench` profile [optimized] target(s) in 0.15s
+2026-12-03T10:05:23.6001109Z      Running benches/instructions.rs (target/release/deps/instructions-18deb3a6d1fc56cc)
+2026-12-03T10:11:49.5370645Z ##[group]Run # Unquoted on purpose: empty, or one flag.
+2026-12-03T10:11:49.5370960Z # Unquoted on purpose: empty, or one flag.
+2026-12-03T10:11:49.5371193Z # shellcheck disable=SC2086
+2026-12-03T10:11:49.5371508Z python3 scripts/budgets.py check first.json second.json --require-baseline \
+2026-12-03T10:11:49.5371905Z   --measured measured.json $MEASURE ${RELEASE:+--release-check "$RELEASE"}
+2026-12-03T10:11:49.5395468Z shell: /usr/bin/bash -e {0}
+2026-12-03T10:11:49.5395674Z env:
+2026-12-03T10:11:49.5395840Z   CARGO_TERM_COLOR: always
+2026-12-03T10:11:49.5396020Z   CARGO_INCREMENTAL: 0
+2026-12-03T10:11:49.5396196Z   RUSTUP_TOOLCHAIN: 1.99.1
+2026-12-03T10:11:49.5396389Z   CARGO_HOME: /home/runner/.cargo
+2026-12-03T10:11:49.5396580Z   CACHE_ON_FAILURE: true
+2026-12-03T10:11:49.5396748Z   MEASURE: 
+2026-12-03T10:11:49.5396895Z   RELEASE: 2.1.0
+2026-12-03T10:11:49.5397053Z ##[endgroup]
+2026-12-03T10:11:49.9319877Z ### Instruction counts
+2026-12-03T10:11:49.9320268Z 
+2026-12-03T10:11:49.9320705Z Tolerance instructions 2%, memory 2%, rss 30% (tightened rss past 7.5% under); drift since release 2.0.0 (its budgets-baseline.json), sign-off past 10%.
+2026-12-03T10:11:49.9321503Z 
+2026-12-03T10:11:49.9321763Z | case | budget | measured | vs budget | since release | second run |  |
+2026-12-03T10:11:49.9322140Z |---|---|---|---|---|---|---|
+2026-12-03T10:11:49.9322393Z | instructions.ar | 9,815,026 | 12,263,026 | +24.94% |  | 12,263,026 | **over** |
+2026-12-03T10:11:49.9322847Z | instructions.audit_continuous | 847,018 | 880,161 | +3.91% | +3.91% | 880,161 | **over** |
+2026-12-03T10:11:49.9323280Z | instructions.bank_ew_cov_wide_t1 | 94,836,157 | 92,607,338 | -2.35% | +0.28% | 92,607,338 | **tighten** |
+2026-12-03T10:11:49.9323695Z | instructions.bank_ewridge_k5 | 5,514,913 | 5,541,622 | +0.48% | +6.92% | 5,541,622 |  |
+2026-12-03T10:11:49.9324107Z | instructions.bank_ewridge_k5_groups | 15,680,772 | 16,235,463 | +3.54% | +10.51% | 16,235,463 | **over** |
+2026-12-03T10:11:49.9324525Z | instructions.bank_seqtest | 2,309,042 | 2,253,343 | -2.41% | +9.85% | 2,253,343 | **tighten** |
+2026-12-03T10:11:49.9324933Z | instructions.bank_seqtest_groups | 10,736,830 | 11,032,352 | +2.75% | +14.30% | 11,032,352 | **over** |
+2026-12-03T10:11:49.9325408Z | instructions.bars_volume | 1,683,322 | 1,613,211 | -4.17% |  | 1,613,211 | **tighten** |
+2026-12-03T10:11:49.9325908Z | instructions.bars_volume_groups100 | 2,223,846 | 2,162,114 | -2.78% |  | 2,162,114 | **tighten** |
+2026-12-03T10:11:49.9326315Z | instructions.bocpd | 10,184,554 | 23,908,477 | +134.75% | +120.58% | 23,908,477 | **over** |
+2026-12-03T10:11:49.9326690Z | instructions.bocpd_full | 16,875,863 | 27,159,493 | +60.94% | +65.99% | 27,159,493 | **over** |
+2026-12-03T10:11:49.9327048Z | instructions.clock_float | 103,029 | 102,029 | -0.97% | -0.97% | 102,029 |  |
+2026-12-03T10:11:49.9327391Z | instructions.clock_temporal | 218,029 | 217,029 | -0.46% | -0.46% | 217,029 |  |
+2026-12-03T10:11:49.9327780Z | instructions.corrchange_monitor_w2500 | 4,588,704 | 4,584,574 | -0.09% | +4.78% | 4,584,574 |  |
+2026-12-03T10:11:49.9328342Z | instructions.corrchange_window_w100 | 12,695,503 | 12,771,267 | +0.60% | -15.50% | 12,771,267 |  |
+2026-12-03T10:11:49.9328760Z | instructions.dcc | 13,984,078 | 11,956,392 | -14.50% |  | 11,956,392 | **tighten** |
+2026-12-03T10:11:49.9329114Z | instructions.dcc_margins | 26,293,935 | 24,789,055 | -5.72% |  | 24,789,055 | **tighten** |
+2026-12-03T10:11:49.9329488Z | instructions.ddsketch | 16,534,463 | 19,878,774 | +20.23% |  | 19,878,774 | **over** |
+2026-12-03T10:11:49.9329828Z | instructions.deco | 3,265,278 | 3,329,278 | +1.96% | +10.75% | 3,329,278 |  |
+2026-12-03T10:11:49.9330169Z | instructions.dependence | 379,806,887 | 455,138,426 | +19.83% |  | 455,138,426 | **over** |
+2026-12-03T10:11:49.9330517Z | instructions.ew_class | 36,955,252 | 37,450,632 | +1.34% | -9.99% | 37,450,632 |  |
+2026-12-03T10:11:49.9331007Z | instructions.ew_cov | 8,206,026 | 8,258,026 | +0.63% | -1.34% | 8,258,026 |  |
+2026-12-03T10:11:49.9331333Z | instructions.ew_cov_k5 | 1,760,026 | 1,812,026 | +2.95% |  | 1,812,026 | **over** |
+2026-12-03T10:11:49.9331666Z | instructions.ew_cov_lags | 17,906,026 | 17,652,026 | -1.42% | -0.25% | 17,652,026 |  |
+2026-12-03T10:11:49.9332007Z | instructions.ew_cov_lw | 13,772,026 | 13,849,026 | +0.56% |  | 13,849,026 |  |
+2026-12-03T10:11:49.9332329Z | instructions.ew_cov_lw_k5 | 3,210,026 | 3,287,026 | +2.40% |  | 3,287,026 | **over** |
+2026-12-03T10:11:49.9332699Z | instructions.ewridge_gram_t10 | 13,525,796 | 13,878,377 | +2.61% | +3.03% | 13,878,377 | **over** |
+2026-12-03T10:11:49.9333083Z | instructions.ewridge_k20 | 5,840,808 | 6,009,056 | +2.88% | -9.68% | 6,009,056 | **over** |
+2026-12-03T10:11:49.9333458Z | instructions.ewridge_k200 | 262,110,578 | 262,479,141 | +0.14% | -11.60% | 262,479,141 |  |
+2026-12-03T10:11:49.9333830Z | instructions.ewridge_k5 | 2,223,991 | 2,388,293 | +7.39% | +12.68% | 2,388,293 | **over** |
+2026-12-03T10:11:49.9334194Z | instructions.expectile_k20 | 37,868,026 | 40,491,026 | +6.93% |  | 40,491,026 | **over** |
+2026-12-03T10:11:49.9334576Z | instructions.expectile_window | 790,066,058 | 849,639,140 | +7.54% |  | 849,639,140 | **over** |
+2026-12-03T10:11:49.9334979Z | instructions.formula_target_held1k | 12,192,205 | 12,366,720 | +1.43% | +0.70% | 12,366,720 |  |
+2026-12-03T10:11:49.9335409Z | instructions.ftrl | 3,630,540 | 3,756,553 | +3.47% | +6.95% | 3,756,553 | **over** |
+2026-12-03T10:11:49.9335750Z | instructions.garch | 4,255,019 | 4,450,248 | +4.59% |  | 4,450,248 | **over** |
+2026-12-03T10:11:49.9336094Z | instructions.garch_figarch | 64,557,955 | 64,276,168 | -0.44% |  | 64,276,168 |  |
+2026-12-03T10:11:49.9336434Z | instructions.glm_k20 | 38,942,226 | 72,847,844 | +87.07% |  | 72,847,844 | **over** |
+2026-12-03T10:11:49.9336823Z | instructions.hawkes | 3,224,700 | 3,389,710 | +5.12% |  | 3,389,710 | **over** |
+2026-12-03T10:11:49.9337159Z | instructions.hmm | 8,001,333 | 9,214,630 | +15.16% | +36.23% | 9,214,630 | **over** |
+2026-12-03T10:11:49.9337595Z | instructions.hoeffding_tree_classifier | 9,715,725 | 16,614,394 | +71.01% |  | 16,614,394 | **over** |
+2026-12-03T10:11:49.9338255Z | instructions.hoeffding_tree_regressor | 1,927,097 | 2,061,934 | +7.00% |  | 2,061,934 | **over** |
+2026-12-03T10:11:49.9338645Z | instructions.holt | 587,026 | 700,026 | +19.25% | +30.84% | 700,026 | **over** |
+2026-12-03T10:11:49.9338974Z | instructions.huber_k20 | 5,959,650 | 6,061,220 | +1.70% | -1.28% | 6,061,220 |  |
+2026-12-03T10:11:49.9339329Z | instructions.huber_k20_refit | 48,112,220 | 48,235,099 | +0.26% | +0.43% | 48,235,099 |  |
+2026-12-03T10:11:49.9339683Z | instructions.huber_k20_sets | 7,741,639 | 7,844,589 | +1.33% | -0.82% | 7,844,589 |  |
+2026-12-03T10:11:49.9340035Z | instructions.huber_k20_sum | 6,094,848 | 6,196,286 | +1.66% | -1.69% | 6,196,286 |  |
+2026-12-03T10:11:49.9340372Z | instructions.isotonic | 18,257,837 | 18,447,823 | +1.04% |  | 18,447,823 |  |
+2026-12-03T10:11:49.9340717Z | instructions.kalman | 11,225,214 | 11,768,214 | +4.84% | +1.86% | 11,768,214 | **over** |
+2026-12-03T10:11:49.9341081Z | instructions.kalman_ekf_k20 | 12,698,642 | 14,723,962 | +15.95% |  | 14,723,962 | **over** |
+2026-12-03T10:11:49.9341441Z | instructions.kalman_ekf_k5 | 4,166,062 | 6,051,242 | +45.25% |  | 6,051,242 | **over** |
+2026-12-03T10:11:49.9341817Z | instructions.kalman_smooth_k20 | 526,487,726 | 526,997,841 | +0.10% |  | 526,997,841 |  |
+2026-12-03T10:11:49.9342175Z | instructions.kalman_smooth_k5 | 44,844,580 | 45,312,439 | +1.04% |  | 45,312,439 |  |
+2026-12-03T10:11:49.9342544Z | instructions.kalman_ukf_merwe_k20 | 51,271,814 | 54,603,214 | +6.50% |  | 54,603,214 | **over** |
+2026-12-03T10:11:49.9342928Z | instructions.kalman_ukf_merwe_k5 | 7,862,010 | 8,872,906 | +12.86% |  | 8,872,906 | **over** |
+2026-12-03T10:11:49.9343324Z | instructions.kalman_ukf_scalar_k20 | 12,962,167 | 14,458,846 | +11.55% |  | 14,458,846 | **over** |
+2026-12-03T10:11:49.9343814Z | instructions.kalman_ukf_scalar_k5 | 4,435,837 | 5,144,002 | +15.96% |  | 5,144,002 | **over** |
+2026-12-03T10:11:49.9344177Z | instructions.kmeans | 3,205,518 | 3,269,850 | +2.01% | +3.35% | 3,269,850 | **over** |
+2026-12-03T10:11:49.9344504Z | instructions.krls | 59,143,571 | 59,321,571 | +0.30% |  | 59,321,571 |  |
+2026-12-03T10:11:49.9344829Z | instructions.lasso_k20 | 12,909,598 | 13,821,873 | +7.07% | +9.37% | 13,821,873 | **over** |
+2026-12-03T10:11:49.9345175Z | instructions.marginal | 831,026 | 855,026 | +2.89% | +3.51% | 855,026 | **over** |
+2026-12-03T10:11:49.9345531Z | instructions.marginal_bins_huber | 3,693,873 | 3,736,873 | +1.16% | +0.70% | 3,736,873 |  |
+2026-12-03T10:11:49.9345889Z | instructions.micro | 1,808,214 | 1,838,950 | +1.70% | +1.20% | 1,838,950 |  |
+2026-12-03T10:11:49.9346218Z | instructions.pa | 2,105,938 | 2,015,180 | -4.31% | -5.88% | 2,015,180 | **tighten** |
+2026-12-03T10:11:49.9346541Z | instructions.pca | 7,250,929 | 7,718,929 | +6.45% |  | 7,718,929 | **over** |
+2026-12-03T10:11:49.9346880Z | instructions.poll_arrow_12 | 54,345,491 | 55,795,691 | +2.67% |  | 55,795,691 | **over** |
+2026-12-03T10:11:49.9347241Z | instructions.poll_plain_12 | 57,339,647 | 58,818,783 | +2.58% |  | 58,818,625 | **over** |
+2026-12-03T10:11:49.9347602Z | instructions.power_variation | 15,058,050 | 15,716,570 | +4.37% |  | 15,716,570 | **over** |
+2026-12-03T10:11:49.9348011Z | instructions.quantile | 13,661,658 | 13,952,470 | +2.13% | -3.95% | 13,952,470 | **over** |
+2026-12-03T10:11:49.9348505Z | instructions.quantile_refit | 46,716,819 | 43,698,680 | -6.46% | -6.78% | 43,698,680 | **tighten** |
+2026-12-03T10:11:49.9348873Z | instructions.rcov | 24,375,035 | 24,318,035 | -0.23% | +0.11% | 24,318,035 |  |
+2026-12-03T10:11:49.9349205Z | instructions.realized | 2,615,026 | 3,007,546 | +15.01% |  | 3,007,546 | **over** |
+2026-12-03T10:11:49.9349533Z | instructions.rls | 7,194,026 | 7,300,026 | +1.47% | +1.47% | 7,300,026 |  |
+2026-12-03T10:11:49.9349868Z | instructions.sarima | 13,919,945 | 8,427,576 | -39.46% |  | 8,427,576 | **tighten** |
+2026-12-03T10:11:49.9350216Z | instructions.seqtest | 395,356 | 420,356 | +6.32% | +6.32% | 420,356 | **over** |
+2026-12-03T10:11:49.9350544Z | instructions.sgd | 2,647,026 | 2,619,026 | -1.06% | +7.42% | 2,619,026 |  |
+2026-12-03T10:11:49.9350856Z | instructions.sgd_huber | 2,970,772 | 2,935,684 | -1.18% | +5.50% | 2,935,684 |  |
+2026-12-03T10:11:49.9351220Z | instructions.sgd_huber_refit | 31,454,774 | 32,560,979 | +3.52% | +3.62% | 32,560,979 | **over** |
+2026-12-03T10:11:49.9351576Z | instructions.spectral | 3,116,419 | 3,363,419 | +7.93% |  | 3,363,419 | **over** |
+2026-12-03T10:11:49.9351918Z | instructions.tdigest | 125,997,385 | 47,842,257 | -62.03% |  | 47,842,257 | **tighten** |
+2026-12-03T10:11:49.9352285Z | instructions.vector_ar | 26,482,569 | 27,593,378 | +4.19% |  | 27,593,378 | **over** |
+2026-12-03T10:11:49.9352660Z | instructions.window_clock_step_running | 1,739,908 | 1,745,503 | +0.32% |  | 1,745,503 |  |
+2026-12-03T10:11:49.9353044Z | instructions.window_ewm_mean_running | 585,439 | 632,333 | +8.01% |  | 632,333 | **over** |
+2026-12-03T10:11:49.9353444Z | instructions.window_ewm_mean_w10k | 1,751,470 | 1,827,796 | +4.36% | -16.27% | 1,827,796 | **over** |
+2026-12-03T10:11:49.9353873Z | instructions.window_ewm_quantile_running | 2,552,147 | 2,668,926 | +4.58% | +4.67% | 2,668,926 | **over** |
+2026-12-03T10:11:49.9354308Z | instructions.window_ewm_quantile_w10k | 4,332,321 | 4,439,886 | +2.48% | +2.55% | 4,439,886 | **over** |
+2026-12-03T10:11:49.9354732Z | instructions.window_ewm_sum_groups10k | 2,221,103 | 2,329,058 | +4.86% | +5.14% | 2,329,058 | **over** |
+2026-12-03T10:11:49.9355141Z | instructions.window_ewm_sum_w10k | 1,117,347 | 1,174,464 | +5.11% | -23.72% | 1,174,464 | **over** |
+2026-12-03T10:11:49.9355526Z | instructions.window_invert_cubic | 9,027,503 | 9,075,821 | +0.54% |  | 9,075,821 |  |
+2026-12-03T10:11:49.9355738Z 
+2026-12-03T10:11:49.9355808Z ### Scaling
+2026-12-03T10:11:49.9355897Z 
+2026-12-03T10:11:49.9356061Z Each cell's instructions at its larger size over its smaller, against its declared growth.
+2026-12-03T10:11:49.9356374Z 
+2026-12-03T10:11:49.9356464Z | cell | small | large | ratio | allowed | |
+2026-12-03T10:11:49.9356675Z |---|---|---|---|---|---|
+2026-12-03T10:11:49.9356885Z | bank.embargo | 8,797,749 | 8,751,885 | 0.995x | 1.100x |  |
+2026-12-03T10:11:49.9357163Z | bank.formula_window | 12,191,627 | 12,622,596 | 1.035x | 1.100x |  |
+2026-12-03T10:11:49.9357452Z | bank.groups_seen | 11,294,935 | 11,114,215 | 0.984x | 1.100x |  |
+2026-12-03T10:11:49.9357812Z | bank.groups_seen_per_call | 45,796,118 | 46,998,416 | 1.026x | 1.100x |  |
+2026-12-03T10:11:49.9358101Z | bank.history | 5,338,465 | 5,260,826 | 0.985x | 1.100x |  |
+2026-12-03T10:11:49.9358519Z | bank.label_clock | 10,786,689 | 23,882,704 | 2.214x | 8.800x |  |
+2026-12-03T10:11:49.9358787Z | bank.specs | 5,293,028 | 41,705,467 | 7.879x | 8.800x |  |
+2026-12-03T10:11:49.9359055Z | bank.specs_distinct | 5,293,029 | 41,855,943 | 7.908x | 8.800x |  |
+2026-12-03T10:11:49.9359339Z | bank.specs_mixed | 53,139,918 | 424,830,199 | 7.995x | 8.800x |  |
+2026-12-03T10:11:49.9359629Z | bank.specs_per_call | 38,031,309 | 229,073,987 | 6.023x | 8.800x |  |
+2026-12-03T10:11:49.9359899Z | ew_cov.k | 1,525,044 | 17,101,044 | 11.213x | 70.400x |  |
+2026-12-03T10:11:49.9360193Z | ew_cov.window | 4,023,245 | 3,996,614 | 0.993x | 1.100x |  |
+2026-12-03T10:11:49.9360552Z | ewridge.history | 2,861,645 | 2,665,899 | 0.932x | 1.100x |  |
+2026-12-03T10:11:49.9360816Z | ewridge.k | 1,839,044 | 6,254,044 | 3.401x | 70.400x |  |
+2026-12-03T10:11:49.9361088Z | expectile.history | 14,916,332 | 7,260,044 | 0.487x | 1.100x |  |
+2026-12-03T10:11:49.9361363Z | garch.history | 4,437,332 | 4,437,037 | 1.000x | 1.100x |  |
+2026-12-03T10:11:49.9361611Z | glm.history | 31,345,226 | 13,389,868 | 0.427x | 1.100x |  |
+2026-12-03T10:11:49.9361880Z | hawkes.history | 5,954,184 | 5,951,545 | 1.000x | 1.100x |  |
+2026-12-03T10:11:49.9362141Z | huber.history | 2,768,810 | 2,610,643 | 0.943x | 1.100x |  |
+2026-12-03T10:11:49.9362392Z | marginal.k | 566,044 | 1,063,044 | 1.878x | 8.800x |  |
+2026-12-03T10:11:49.9362652Z | quantile.history | 5,159,580 | 4,999,045 | 0.969x | 1.100x |  |
+2026-12-03T10:11:49.9363009Z | refresh.groups | 1,865,583 | 1,901,077 | 1.019x | 1.100x |  |
+2026-12-03T10:11:49.9363278Z | refresh.history | 1,377,996 | 1,379,394 | 1.001x | 1.100x |  |
+2026-12-03T10:11:49.9363536Z | sgd.k | 1,763,044 | 3,255,044 | 1.846x | 8.800x |  |
+2026-12-03T10:11:49.9363785Z | windows.groups_seen | 805,425 | 797,313 | 0.990x | 1.100x |  |
+2026-12-03T10:11:49.9364067Z | windows.history | 534,712 | 542,897 | 1.015x | 1.100x |  |
+2026-12-03T10:11:49.9364323Z | windows.kernels | 531,839 | 2,097,125 | 3.943x | 8.800x |  |
+2026-12-03T10:11:49.9364593Z | windows.rows_held | 1,901,734 | 15,132,135 | 7.957x | 8.800x |  |
+2026-12-03T10:11:49.9364869Z | windows.window_mean | 1,852,823 | 1,480,364 | 0.799x | 1.100x |  |
+2026-12-03T10:11:49.9365044Z 
+2026-12-03T10:11:49.9365109Z **Fails:**
+2026-12-03T10:11:49.9365186Z 
+2026-12-03T10:11:49.9365793Z - instructions.ewridge_k5: 2,388,293 is +7.39% over its budget of 2,223,991 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9366917Z - instructions.ewridge_k20: 6,009,056 is +2.88% over its budget of 5,840,808 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9368044Z - instructions.ewridge_gram_t10: 13,878,377 is +2.61% over its budget of 13,525,796 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9369400Z - instructions.sgd_huber_refit: 32,560,979 is +3.52% over its budget of 31,454,774 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9370240Z - instructions.pa: 2,015,180 is -4.31% under its budget of 2,105,938: tighten the budget to 2015180, so the gain is kept.
+2026-12-03T10:11:49.9371035Z - instructions.glm_k20: 72,847,844 is +87.07% over its budget of 38,942,226 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9372142Z - instructions.expectile_k20: 40,491,026 is +6.93% over its budget of 37,868,026 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9373273Z - instructions.expectile_window: 849,639,140 is +7.54% over its budget of 790,066,058 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9374380Z - instructions.seqtest: 420,356 is +6.32% over its budget of 395,356 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9375513Z - instructions.bocpd: 23,908,477 is +134.75% over its budget of 10,184,554 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9376603Z - instructions.kmeans: 3,269,850 is +2.01% over its budget of 3,205,518 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9377684Z - instructions.kalman: 11,768,214 is +4.84% over its budget of 11,225,214 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9378875Z - instructions.kalman_ekf_k5: 6,051,242 is +45.25% over its budget of 4,166,062 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9380025Z - instructions.kalman_ekf_k20: 14,723,962 is +15.95% over its budget of 12,698,642 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9381129Z - instructions.kalman_ukf_scalar_k5: 5,144,002 is +15.96% over its budget of 4,435,837 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9382255Z - instructions.kalman_ukf_scalar_k20: 14,458,846 is +11.55% over its budget of 12,962,167 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9383416Z - instructions.kalman_ukf_merwe_k5: 8,872,906 is +12.86% over its budget of 7,862,010 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9384643Z - instructions.kalman_ukf_merwe_k20: 54,603,214 is +6.50% over its budget of 51,271,814 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9385796Z - instructions.ew_cov_k5: 1,812,026 is +2.95% over its budget of 1,760,026 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9386910Z - instructions.ew_cov_lw_k5: 3,287,026 is +2.40% over its budget of 3,210,026 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9388051Z - instructions.lasso_k20: 13,821,873 is +7.07% over its budget of 12,909,598 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9389233Z - instructions.quantile: 13,952,470 is +2.13% over its budget of 13,661,658 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9390169Z - instructions.quantile_refit: 43,698,680 is -6.46% under its budget of 46,716,819: tighten the budget to 43698680, so the gain is kept.
+2026-12-03T10:11:49.9390978Z - instructions.ftrl: 3,756,553 is +3.47% over its budget of 3,630,540 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9392037Z - instructions.holt: 700,026 is +19.25% over its budget of 587,026 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9393087Z - instructions.marginal: 855,026 is +2.89% over its budget of 831,026 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9394136Z - instructions.hmm: 9,214,630 is +15.16% over its budget of 8,001,333 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9395213Z - instructions.audit_continuous: 880,161 is +3.91% over its budget of 847,018 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9396305Z - instructions.bocpd_full: 27,159,493 is +60.94% over its budget of 16,875,863 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9397382Z - instructions.hawkes: 3,389,710 is +5.12% over its budget of 3,224,700 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9398558Z - instructions.garch: 4,450,248 is +4.59% over its budget of 4,255,019 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9399356Z - instructions.dcc: 11,956,392 is -14.50% under its budget of 13,984,078: tighten the budget to 11956392, so the gain is kept.
+2026-12-03T10:11:49.9399960Z - instructions.dcc_margins: 24,789,055 is -5.72% under its budget of 26,293,935: tighten the budget to 24789055, so the gain is kept.
+2026-12-03T10:11:49.9400809Z - instructions.realized: 3,007,546 is +15.01% over its budget of 2,615,026 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9401872Z - instructions.pca: 7,718,929 is +6.45% over its budget of 7,250,929 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9402989Z - instructions.power_variation: 15,716,570 is +4.37% over its budget of 15,058,050 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9403834Z - instructions.tdigest: 47,842,257 is -62.03% under its budget of 125,997,385: tighten the budget to 47842257, so the gain is kept.
+2026-12-03T10:11:49.9404625Z - instructions.ddsketch: 19,878,774 is +20.23% over its budget of 16,534,463 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9405754Z - instructions.ar: 12,263,026 is +24.94% over its budget of 9,815,026 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9406834Z - instructions.spectral: 3,363,419 is +7.93% over its budget of 3,116,419 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9407937Z - instructions.vector_ar: 27,593,378 is +4.19% over its budget of 26,482,569 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9409154Z - instructions.dependence: 455,138,426 is +19.83% over its budget of 379,806,887 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9410293Z - instructions.hoeffding_tree_classifier: 16,614,394 is +71.01% over its budget of 9,715,725 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9411461Z - instructions.hoeffding_tree_regressor: 2,061,934 is +7.00% over its budget of 1,927,097 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9412304Z - instructions.sarima: 8,427,576 is -39.46% under its budget of 13,919,945: tighten the budget to 8427576, so the gain is kept.
+2026-12-03T10:11:49.9412828Z - instructions.bank_seqtest: 2,253,343 is -2.41% under its budget of 2,309,042: tighten the budget to 2253343, so the gain is kept.
+2026-12-03T10:11:49.9413672Z - instructions.bank_seqtest_groups: 11,032,352 is +2.75% over its budget of 10,736,830 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9414875Z - instructions.bank_ewridge_k5_groups: 16,235,463 is +3.54% over its budget of 15,680,772 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9415740Z - instructions.bank_ew_cov_wide_t1: 92,607,338 is -2.35% under its budget of 94,836,157: tighten the budget to 92607338, so the gain is kept.
+2026-12-03T10:11:49.9416563Z - instructions.poll_plain_12: 58,818,783 is +2.58% over its budget of 57,339,647 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9417648Z - instructions.poll_arrow_12: 55,795,691 is +2.67% over its budget of 54,345,491 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9419615Z - instructions.window_ewm_mean_w10k: 1,827,796 is +4.36% over its budget of 1,751,470 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9420749Z - instructions.window_ewm_sum_w10k: 1,174,464 is +5.11% over its budget of 1,117,347 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9421951Z - instructions.window_ewm_quantile_w10k: 4,439,886 is +2.48% over its budget of 4,332,321 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9423121Z - instructions.window_ewm_quantile_running: 2,668,926 is +4.58% over its budget of 2,552,147 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9424292Z - instructions.window_ewm_sum_groups10k: 2,329,058 is +4.86% over its budget of 2,221,103 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9425454Z - instructions.window_ewm_mean_running: 632,333 is +8.01% over its budget of 585,439 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9426288Z - instructions.bars_volume: 1,613,211 is -4.17% under its budget of 1,683,322: tighten the budget to 1613211, so the gain is kept.
+2026-12-03T10:11:49.9426834Z - instructions.bars_volume_groups100: 2,162,114 is -2.78% under its budget of 2,223,846: tighten the budget to 2162114, so the gain is kept.
+2026-12-03T10:11:49.9427159Z 
+2026-12-03T10:11:49.9427261Z **Past the sign-off since the last release:**
+2026-12-03T10:11:49.9427406Z 
+2026-12-03T10:11:49.9427607Z - instructions.ewridge_k5: +12.7% since 2.0.0 -- past 10%, a release needs a [[signoff]] entry for it
+2026-12-03T10:11:49.9428044Z - instructions.bocpd: +120.6% since 2.0.0 -- past 10%, a release needs a [[signoff]] entry for it
+2026-12-03T10:11:49.9428700Z - instructions.holt: +30.8% since 2.0.0 -- past 10%, a release needs a [[signoff]] entry for it
+2026-12-03T10:11:49.9429111Z - instructions.deco: +10.8% since 2.0.0 -- past 10%, a release needs a [[signoff]] entry for it
+2026-12-03T10:11:49.9429526Z - instructions.bocpd_full: +66.0% since 2.0.0 -- past 10%, a release needs a [[signoff]] entry for it
+2026-12-03T10:11:49.9429984Z - instructions.bank_ewridge_k5_groups: +10.5% since 2.0.0 -- past 10%, a release needs a [[signoff]] entry for it
+2026-12-03T10:11:49.9430266Z 
+2026-12-03T10:11:49.9447526Z ##[error]instructions.ewridge_k5: 2,388,293 is +7.39% over its budget of 2,223,991 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9455976Z ##[error]instructions.ewridge_k20: 6,009,056 is +2.88% over its budget of 5,840,808 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9458360Z ##[error]instructions.ewridge_gram_t10: 13,878,377 is +2.61% over its budget of 13,525,796 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9460500Z ##[error]instructions.sgd_huber_refit: 32,560,979 is +3.52% over its budget of 31,454,774 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9461961Z ##[error]instructions.pa: 2,015,180 is -4.31% under its budget of 2,105,938: tighten the budget to 2015180, so the gain is kept.
+2026-12-03T10:11:49.9463879Z ##[error]instructions.glm_k20: 72,847,844 is +87.07% over its budget of 38,942,226 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9465993Z ##[error]instructions.expectile_k20: 40,491,026 is +6.93% over its budget of 37,868,026 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9468076Z ##[error]instructions.expectile_window: 849,639,140 is +7.54% over its budget of 790,066,058 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9470251Z ##[error]instructions.seqtest: 420,356 is +6.32% over its budget of 395,356 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9472286Z ##[error]instructions.bocpd: 23,908,477 is +134.75% over its budget of 10,184,554 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9474282Z ##[error]instructions.kmeans: 3,269,850 is +2.01% over its budget of 3,205,518 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9476282Z ##[error]instructions.kalman: 11,768,214 is +4.84% over its budget of 11,225,214 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9478422Z ##[error]instructions.kalman_ekf_k5: 6,051,242 is +45.25% over its budget of 4,166,062 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9480638Z ##[error]instructions.kalman_ekf_k20: 14,723,962 is +15.95% over its budget of 12,698,642 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9482863Z ##[error]instructions.kalman_ukf_scalar_k5: 5,144,002 is +15.96% over its budget of 4,435,837 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9485049Z ##[error]instructions.kalman_ukf_scalar_k20: 14,458,846 is +11.55% over its budget of 12,962,167 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9487123Z ##[error]instructions.kalman_ukf_merwe_k5: 8,872,906 is +12.86% over its budget of 7,862,010 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9489350Z ##[error]instructions.kalman_ukf_merwe_k20: 54,603,214 is +6.50% over its budget of 51,271,814 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9491513Z ##[error]instructions.ew_cov_k5: 1,812,026 is +2.95% over its budget of 1,760,026 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9493500Z ##[error]instructions.ew_cov_lw_k5: 3,287,026 is +2.40% over its budget of 3,210,026 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9495505Z ##[error]instructions.lasso_k20: 13,821,873 is +7.07% over its budget of 12,909,598 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9497547Z ##[error]instructions.quantile: 13,952,470 is +2.13% over its budget of 13,661,658 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9499201Z ##[error]instructions.quantile_refit: 43,698,680 is -6.46% under its budget of 46,716,819: tighten the budget to 43698680, so the gain is kept.
+2026-12-03T10:11:49.9501043Z ##[error]instructions.ftrl: 3,756,553 is +3.47% over its budget of 3,630,540 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9503075Z ##[error]instructions.holt: 700,026 is +19.25% over its budget of 587,026 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9505060Z ##[error]instructions.marginal: 855,026 is +2.89% over its budget of 831,026 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9507006Z ##[error]instructions.hmm: 9,214,630 is +15.16% over its budget of 8,001,333 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9509275Z ##[error]instructions.audit_continuous: 880,161 is +3.91% over its budget of 847,018 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9511350Z ##[error]instructions.bocpd_full: 27,159,493 is +60.94% over its budget of 16,875,863 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9513367Z ##[error]instructions.hawkes: 3,389,710 is +5.12% over its budget of 3,224,700 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9515406Z ##[error]instructions.garch: 4,450,248 is +4.59% over its budget of 4,255,019 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9516889Z ##[error]instructions.dcc: 11,956,392 is -14.50% under its budget of 13,984,078: tighten the budget to 11956392, so the gain is kept.
+2026-12-03T10:11:49.9518103Z ##[error]instructions.dcc_margins: 24,789,055 is -5.72% under its budget of 26,293,935: tighten the budget to 24789055, so the gain is kept.
+2026-12-03T10:11:49.9520087Z ##[error]instructions.realized: 3,007,546 is +15.01% over its budget of 2,615,026 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9522119Z ##[error]instructions.pca: 7,718,929 is +6.45% over its budget of 7,250,929 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9524246Z ##[error]instructions.power_variation: 15,716,570 is +4.37% over its budget of 15,058,050 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9525733Z ##[error]instructions.tdigest: 47,842,257 is -62.03% under its budget of 125,997,385: tighten the budget to 47842257, so the gain is kept.
+2026-12-03T10:11:49.9527453Z ##[error]instructions.ddsketch: 19,878,774 is +20.23% over its budget of 16,534,463 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9529577Z ##[error]instructions.ar: 12,263,026 is +24.94% over its budget of 9,815,026 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9531607Z ##[error]instructions.spectral: 3,363,419 is +7.93% over its budget of 3,116,419 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9533626Z ##[error]instructions.vector_ar: 27,593,378 is +4.19% over its budget of 26,482,569 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9535714Z ##[error]instructions.dependence: 455,138,426 is +19.83% over its budget of 379,806,887 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9537965Z ##[error]instructions.hoeffding_tree_classifier: 16,614,394 is +71.01% over its budget of 9,715,725 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9540290Z ##[error]instructions.hoeffding_tree_regressor: 2,061,934 is +7.00% over its budget of 1,927,097 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9541826Z ##[error]instructions.sarima: 8,427,576 is -39.46% under its budget of 13,919,945: tighten the budget to 8427576, so the gain is kept.
+2026-12-03T10:11:49.9543052Z ##[error]instructions.bank_seqtest: 2,253,343 is -2.41% under its budget of 2,309,042: tighten the budget to 2253343, so the gain is kept.
+2026-12-03T10:11:49.9544848Z ##[error]instructions.bank_seqtest_groups: 11,032,352 is +2.75% over its budget of 10,736,830 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9546986Z ##[error]instructions.bank_ewridge_k5_groups: 16,235,463 is +3.54% over its budget of 15,680,772 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9548814Z ##[error]instructions.bank_ew_cov_wide_t1: 92,607,338 is -2.35% under its budget of 94,836,157: tighten the budget to 92607338, so the gain is kept.
+2026-12-03T10:11:49.9550730Z ##[error]instructions.poll_plain_12: 58,818,783 is +2.58% over its budget of 57,339,647 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9552810Z ##[error]instructions.poll_arrow_12: 55,795,691 is +2.67% over its budget of 54,345,491 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9554908Z ##[error]instructions.window_ewm_mean_w10k: 1,827,796 is +4.36% over its budget of 1,751,470 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9556991Z ##[error]instructions.window_ewm_sum_w10k: 1,174,464 is +5.11% over its budget of 1,117,347 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9559243Z ##[error]instructions.window_ewm_quantile_w10k: 4,439,886 is +2.48% over its budget of 4,332,321 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9561398Z ##[error]instructions.window_ewm_quantile_running: 2,668,926 is +4.58% over its budget of 2,552,147 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9563576Z ##[error]instructions.window_ewm_sum_groups10k: 2,329,058 is +4.86% over its budget of 2,221,103 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9565748Z ##[error]instructions.window_ewm_mean_running: 632,333 is +8.01% over its budget of 585,439 (tolerance 2%). Find what made it slower or larger; if that is the price of a change worth having, raise the budget with a [[raised]] entry naming the reason and a CHANGELOG *Performance* entry.
+2026-12-03T10:11:49.9567273Z ##[error]instructions.bars_volume: 1,613,211 is -4.17% under its budget of 1,683,322: tighten the budget to 1613211, so the gain is kept.
+2026-12-03T10:11:49.9568670Z ##[error]instructions.bars_volume_groups100: 2,162,114 is -2.78% under its budget of 2,223,846: tighten the budget to 2162114, so the gain is kept.
+2026-12-03T10:11:49.9569848Z ##[error]instructions.ewridge_k5: +12.7% since 2.0.0 -- past 10%, a release needs a [[signoff]] entry for it
+2026-12-03T10:11:49.9570892Z ##[error]instructions.bocpd: +120.6% since 2.0.0 -- past 10%, a release needs a [[signoff]] entry for it
+2026-12-03T10:11:49.9571889Z ##[error]instructions.holt: +30.8% since 2.0.0 -- past 10%, a release needs a [[signoff]] entry for it
+2026-12-03T10:11:49.9572867Z ##[error]instructions.deco: +10.8% since 2.0.0 -- past 10%, a release needs a [[signoff]] entry for it
+2026-12-03T10:11:49.9573902Z ##[error]instructions.bocpd_full: +66.0% since 2.0.0 -- past 10%, a release needs a [[signoff]] entry for it
+2026-12-03T10:11:49.9574992Z ##[error]instructions.bank_ewridge_k5_groups: +10.5% since 2.0.0 -- past 10%, a release needs a [[signoff]] entry for it
+2026-12-03T10:11:49.9578594Z ##[error]Process completed with exit code 1.
+2026-12-03T10:11:49.9689176Z ##[group]Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+2026-12-03T10:11:49.9689549Z with:
+2026-12-03T10:11:49.9689905Z   name: budgets-instructions-14b9f6c7c5597430e0734ef3816392ce11b8386d
+2026-12-03T10:11:49.9690297Z   path: first.json
+second.json
+measured.json
+
+2026-12-03T10:11:49.9690582Z   if-no-files-found: warn
+2026-12-03T10:11:49.9690895Z   compression-level: 6
+2026-12-03T10:11:49.9691135Z   overwrite: false
+2026-12-03T10:11:49.9691387Z   include-hidden-files: false
+2026-12-03T10:11:49.9691658Z   archive: true
+2026-12-03T10:11:49.9691863Z env:
+2026-12-03T10:11:49.9692145Z   CARGO_TERM_COLOR: always
+2026-12-03T10:11:49.9692398Z   CARGO_INCREMENTAL: 0
+2026-12-03T10:11:49.9692650Z   RUSTUP_TOOLCHAIN: 1.99.1
+2026-12-03T10:11:49.9692921Z   CARGO_HOME: /home/runner/.cargo
+2026-12-03T10:11:49.9693215Z   CACHE_ON_FAILURE: true
+2026-12-03T10:11:49.9693468Z ##[endgroup]
+2026-12-03T10:11:50.0895324Z Multiple search paths detected. Calculating the least common ancestor of all paths
+2026-12-03T10:11:50.0897059Z The least common ancestor is /home/runner/work/rheon/rheon. This will be the root directory of the artifact
+2026-12-03T10:11:50.0897797Z With the provided path, there will be 3 files uploaded
+2026-12-03T10:11:50.0918977Z Artifact name is valid!
+2026-12-03T10:11:50.0919343Z Root directory input is valid!
+2026-12-03T10:11:50.2736569Z Uploading artifact: budgets-instructions-14b9f6c7c5597430e0734ef3816392ce11b8386d.zip
+2026-12-03T10:11:50.2776757Z Beginning upload of artifact content to blob storage
+2026-12-03T10:11:50.3886437Z Uploaded bytes 104318
+2026-12-03T10:11:50.4043018Z Finished uploading artifact content to blob storage!
+2026-12-03T10:11:50.4043773Z SHA256 digest of uploaded artifact is 3f4386a0c46bfa49ab025301cf1079113586890f69768eb6b5a53cafa4712d9a
+2026-12-03T10:11:50.4044423Z Finalizing artifact upload
+2026-12-03T10:11:50.7663547Z Artifact budgets-instructions-14b9f6c7c5597430e0734ef3816392ce11b8386d successfully finalized. Artifact ID 15706318946
+2026-12-03T10:11:50.7664454Z Artifact budgets-instructions-14b9f6c7c5597430e0734ef3816392ce11b8386d has been successfully uploaded! Final size is 104318 bytes. Artifact ID is 15706318946
+2026-12-03T10:11:50.7666396Z Artifact download URL: https://github.com/rheon-dev/rheon/actions/runs/47078392985/artifacts/15706318946
+2026-12-03T10:11:50.7824531Z Post job cleanup.
+2026-12-03T10:11:50.8763330Z Cache up-to-date.
+2026-12-03T10:11:50.8901013Z Post job cleanup.
+2026-12-03T10:11:50.9619359Z [command]/usr/bin/git version
+2026-12-03T10:11:50.9674402Z git version 2.56.1
+2026-12-03T10:11:50.9699822Z Temporarily overriding HOME='/home/runner/work/_temp/b293bcb0-bfd5-48f4-8bfb-a533ea7a5188' before making global git config changes
+2026-12-03T10:11:50.9700977Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-03T10:11:50.9701811Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/rheon/rheon
+2026-12-03T10:11:50.9736011Z Removing SSH command configuration
+2026-12-03T10:11:50.9740966Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-03T10:11:50.9789579Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-03T10:11:50.9996334Z Removing HTTP extra header
+2026-12-03T10:11:51.0002405Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-03T10:11:51.0099478Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-03T10:11:51.0266601Z Removing includeIf entries pointing to credentials config files
+2026-12-03T10:11:51.0282744Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-03T10:11:51.0313375Z includeif.gitdir:/home/runner/work/rheon/rheon/.git.path
+2026-12-03T10:11:51.0313983Z includeif.gitdir:/home/runner/work/rheon/rheon/.git/worktrees/*.path
+2026-12-03T10:11:51.0314592Z includeif.gitdir:/github/workspace/.git.path
+2026-12-03T10:11:51.0315142Z includeif.gitdir:/github/workspace/.git/worktrees/*.path
+2026-12-03T10:11:51.0321708Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/home/runner/work/rheon/rheon/.git.path
+2026-12-03T10:11:51.0349045Z /home/runner/work/_temp/git-credentials-e545957b-2241-45ca-a0da-74d4e383420c.config
+2026-12-03T10:11:51.0356491Z [command]/usr/bin/git config --local --unset includeif.gitdir:/home/runner/work/rheon/rheon/.git.path \/home\/runner\/work\/_temp\/git\-credentials\-e545957b\-2241\-45ca\-a0da\-74d4e383420c\.config
+2026-12-03T10:11:51.0386328Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/home/runner/work/rheon/rheon/.git/worktrees/*.path
+2026-12-03T10:11:51.0406991Z /home/runner/work/_temp/git-credentials-e545957b-2241-45ca-a0da-74d4e383420c.config
+2026-12-03T10:11:51.0421654Z [command]/usr/bin/git config --local --unset includeif.gitdir:/home/runner/work/rheon/rheon/.git/worktrees/*.path \/home\/runner\/work\/_temp\/git\-credentials\-e545957b\-2241\-45ca\-a0da\-74d4e383420c\.config
+2026-12-03T10:11:51.0449772Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/github/workspace/.git.path
+2026-12-03T10:11:51.0486168Z /github/runner_temp/git-credentials-e545957b-2241-45ca-a0da-74d4e383420c.config
+2026-12-03T10:11:51.0489913Z [command]/usr/bin/git config --local --unset includeif.gitdir:/github/workspace/.git.path \/github\/runner_temp\/git\-credentials\-e545957b\-2241\-45ca\-a0da\-74d4e383420c\.config
+2026-12-03T10:11:51.0511654Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/github/workspace/.git/worktrees/*.path
+2026-12-03T10:11:51.0530802Z /github/runner_temp/git-credentials-e545957b-2241-45ca-a0da-74d4e383420c.config
+2026-12-03T10:11:51.0536057Z [command]/usr/bin/git config --local --unset includeif.gitdir:/github/workspace/.git/worktrees/*.path \/github\/runner_temp\/git\-credentials\-e545957b\-2241\-45ca\-a0da\-74d4e383420c\.config
+2026-12-03T10:11:51.0562008Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-03T10:11:51.0714987Z Removing credentials config '/home/runner/work/_temp/git-credentials-e545957b-2241-45ca-a0da-74d4e383420c.config'
+2026-12-03T10:11:51.0829989Z Cleaning up orphan processes

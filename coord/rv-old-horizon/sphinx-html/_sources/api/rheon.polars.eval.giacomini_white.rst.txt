@@ -1,0 +1,4 @@
+rheon.polars.eval.giacomini_white
+=================================
+
+.. autofunction:: rheon.polars.eval.giacomini_white

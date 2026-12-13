@@ -1,0 +1,15 @@
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- robust::quantile_refit_tests::the_refit_converges_on_hard_short_streams stdout ----
+
+thread 'robust::quantile_refit_tests::the_refit_converges_on_hard_short_streams' (412135843) panicked at crates/rheon-core/src/robust/quantile_refit_tests.rs:407:5:
+47
+
+
+failures:
+    robust::quantile_refit_tests::a_far_level_moves_the_refit_by_rounding_alone
+    robust::quantile_refit_tests::the_refit_converges_on_hard_short_streams
+
+test result: FAILED. 181 passed; 2 failed; 2 ignored; 0 measured; 3942 filtered out; finished in 8.70s
+
+error: test failed, to rerun pass `-p rheon-core --lib`

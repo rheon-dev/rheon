@@ -1,0 +1,39 @@
+floor_ucb9 Gamma cv 0.5: served 598752 of 600000
+floor_ucb9 Gamma cv 0.5: nu ( 2,   50]: served   9408 of   9600, mse 0.0421, reading 0.0723, mse/reading 0.583, at the true phi 0.967
+floor_ucb9 Gamma cv 0.5: nu (50,  120]: served  13930 of  14000, mse 0.0091, reading 0.0109, mse/reading 0.834, at the true phi 0.968
+floor_ucb9 Gamma cv 0.5: nu (120,  300]: served  35866 of  35999, mse 0.0035, reading 0.0040, mse/reading 0.881, at the true phi 0.934
+floor_ucb9 Gamma cv 0.5: nu (300, 1000]: served 140000 of 140000, mse 0.0012, reading 0.0013, mse/reading 0.925, at the true phi 0.933
+floor_ucb9 Gamma cv 0.5: nu (1000,  inf]: served 399400 of 399400, mse 0.0004, reading 0.0004, mse/reading 0.995, at the true phi 0.999
+floor_ucb9 Gamma cv 0.5: nu ( 2,   50]: estimate/phi over every row: mean 48608.38, 10% 0.48, median 0.81, 90% 1.19, share under half 0.111
+floor_ucb9 Gamma cv 0.5: nu (50,  120]: estimate/phi over every row: mean 9665.67, 10% 0.67, median 0.85, 90% 1.04, share under half 0.002
+floor_ucb9 Gamma cv 0.5: nu (120,  300]: estimate/phi over every row: mean 3215.17, 10% 0.76, median 0.86, 90% 0.97, share under half 0.000
+floor_ucb9 Gamma cv 0.5: nu (300, 1000]: estimate/phi over every row: mean 0.86, 10% 0.80, median 0.86, 90% 0.92, share under half 0.000
+floor_ucb9 Gamma cv 0.5: nu (1000,  inf]: estimate/phi over every row: mean 0.86, 10% 0.83, median 0.86, 90% 0.90, share under half 0.000
+floor_ucb9 Gamma cv 0.5: readings in [0.5, 1]: rows 228, mse/reading 0.286
+floor_ucb9 Gamma cv 0.5: against the gate at the true phi: it serves 599458 (this gate withholds 725 of them); it withholds 342 (this gate serves 19 of them, their mse 0.660); mse of all this gate serves 0.0017
+floor_ucb9 Gamma cv 1: served 598475 of 600000
+floor_ucb9 Gamma cv 1: nu ( 2,   50]: served   9001 of   9600, mse 0.1226, reading 0.1695, mse/reading 0.723, at the true phi 0.793
+floor_ucb9 Gamma cv 1: nu (50,  120]: served  13959 of  14000, mse 0.0379, reading 0.0468, mse/reading 0.810, at the true phi 1.003
+floor_ucb9 Gamma cv 1: nu (120,  300]: served  35997 of  35998, mse 0.0149, reading 0.0172, mse/reading 0.866, at the true phi 0.970
+floor_ucb9 Gamma cv 1: nu (300, 1000]: served 140000 of 140000, mse 0.0053, reading 0.0051, mse/reading 1.047, at the true phi 1.035
+floor_ucb9 Gamma cv 1: nu (1000,  inf]: served 399400 of 399400, mse 0.0016, reading 0.0017, mse/reading 0.937, at the true phi 0.941
+floor_ucb9 Gamma cv 1: nu ( 2,   50]: estimate/phi over every row: mean 1.28, 10% 0.33, median 0.58, 90% 0.87, share under half 0.326
+floor_ucb9 Gamma cv 1: nu (50,  120]: estimate/phi over every row: mean 0.79, 10% 0.50, median 0.63, 90% 0.80, share under half 0.090
+floor_ucb9 Gamma cv 1: nu (120,  300]: estimate/phi over every row: mean 0.69, 10% 0.55, median 0.63, 90% 0.74, share under half 0.014
+floor_ucb9 Gamma cv 1: nu (300, 1000]: estimate/phi over every row: mean 0.63, 10% 0.58, median 0.63, 90% 0.68, share under half 0.000
+floor_ucb9 Gamma cv 1: nu (1000,  inf]: estimate/phi over every row: mean 0.63, 10% 0.60, median 0.63, 90% 0.66, share under half 0.000
+floor_ucb9 Gamma cv 1: readings in [0.5, 1]: rows 751, mse/reading 0.422
+floor_ucb9 Gamma cv 1: against the gate at the true phi: it serves 598906 (this gate withholds 550 of them); it withholds 894 (this gate serves 119 of them, their mse 0.759); mse of all this gate serves 0.0060
+floor_ucb9 Gamma cv 2: served 597227 of 600000
+floor_ucb9 Gamma cv 2: nu ( 2,   50]: served   8422 of   9600, mse 0.2876, reading 0.2494, mse/reading 1.153, at the true phi 0.549
+floor_ucb9 Gamma cv 2: nu (50,  120]: served  13605 of  14000, mse 0.1079, reading 0.1261, mse/reading 0.855, at the true phi 0.731
+floor_ucb9 Gamma cv 2: nu (120,  300]: served  35846 of  36000, mse 0.0529, reading 0.0610, mse/reading 0.868, at the true phi 0.867
+floor_ucb9 Gamma cv 2: nu (300, 1000]: served 139860 of 140000, mse 0.0202, reading 0.0241, mse/reading 0.837, at the true phi 0.978
+floor_ucb9 Gamma cv 2: nu (1000,  inf]: served 399397 of 399398, mse 0.0067, reading 0.0073, mse/reading 0.916, at the true phi 1.012
+floor_ucb9 Gamma cv 2: nu ( 2,   50]: estimate/phi over every row: mean 1.41, 10% 0.16, median 0.29, 90% 0.55, share under half 0.880
+floor_ucb9 Gamma cv 2: nu (50,  120]: estimate/phi over every row: mean 0.57, 10% 0.27, median 0.34, 90% 0.46, share under half 0.937
+floor_ucb9 Gamma cv 2: nu (120,  300]: estimate/phi over every row: mean 0.43, 10% 0.29, median 0.34, 90% 0.41, share under half 0.985
+floor_ucb9 Gamma cv 2: nu (300, 1000]: estimate/phi over every row: mean 0.37, 10% 0.31, median 0.34, 90% 0.38, share under half 0.993
+floor_ucb9 Gamma cv 2: nu (1000,  inf]: estimate/phi over every row: mean 0.34, 10% 0.32, median 0.34, 90% 0.36, share under half 1.000
+floor_ucb9 Gamma cv 2: readings in [0.5, 1]: rows 2207, mse/reading 0.541
+floor_ucb9 Gamma cv 2: against the gate at the true phi: it serves 597178 (this gate withholds 1054 of them); it withholds 2622 (this gate serves 1103 of them, their mse 0.720); mse of all this gate serves 0.0191

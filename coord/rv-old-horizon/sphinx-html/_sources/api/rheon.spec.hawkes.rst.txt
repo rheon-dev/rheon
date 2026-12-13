@@ -1,0 +1,4 @@
+rheon.spec.hawkes
+=================
+
+.. autofunction:: rheon.spec.hawkes

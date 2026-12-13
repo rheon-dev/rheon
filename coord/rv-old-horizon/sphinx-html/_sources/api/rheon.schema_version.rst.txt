@@ -1,0 +1,4 @@
+rheon.schema_version
+====================
+
+.. autofunction:: rheon.schema_version

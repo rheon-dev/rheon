@@ -1,0 +1,12 @@
+test calibration_kept::a_calibration_on_the_clock_keeps_its_horizon_and_the_readers_restart ... FAILED
+test calibration_kept::arch_lm_beside_a_calibration_on_the_clock_is_refused_with_its_cause ... FAILED
+
+--
+thread 'calibration_kept::a_calibration_on_the_clock_keeps_its_horizon_and_the_readers_restart' (578167164) panicked at crates/rheon-polars/tests/state_fixtures_extra/calibration_kept.rs:182:29:
+the old file is refused: state file: spec "ck_num": it is damaged, since its residual diagnostics (the calibration, breaks, robust standard errors, specification tests, tails, influence and feature health this spec switches on) are shaped for other features, lags or levels. Load an undamaged copy of
+--
+thread 'calibration_kept::arch_lm_beside_a_calibration_on_the_clock_is_refused_with_its_cause' (578167165) panicked at crates/rheon-polars/tests/state_fixtures_extra/calibration_kept.rs:255:5:
+spec "ck_num": emit_arch_lm reads its residuals as independent in the order scored, but under a horizon of 1.5 on the clock a look-ahead target's residuals share the shocks of the rows inside it, so the test rejects a fit that is exact on most streams. Leave out emit_arch_lm, or give horizon_span=0 
+--
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 41 filtered out; finished in 0.06s
+

@@ -1,0 +1,2408 @@
+[
+[
+"tests/test_active_time.py",
+2,
+2.0,
+"  warnings.warn("
+],
+[
+"tests/test_advisories.py",
+0,
+1.4,
+"  warnings.warn("
+],
+[
+"tests/test_amf_classifier.py",
+2,
+1.4,
+"  warnings.warn("
+],
+[
+"tests/test_amf_regressor.py",
+2,
+1.3,
+"  warnings.warn("
+],
+[
+"tests/test_amf_state_cap.py",
+2,
+1.2,
+"  warnings.warn("
+],
+[
+"tests/test_api_links.py",
+2,
+1.2,
+"  warnings.warn("
+],
+[
+"tests/test_api_surface.py",
+2,
+1.2,
+"  warnings.warn("
+],
+[
+"tests/test_ar.py",
+2,
+2.7,
+"  warnings.warn("
+],
+[
+"tests/test_arrow_capsule.py",
+2,
+1.1,
+"  warnings.warn("
+],
+[
+"tests/test_audit.py",
+2,
+1.1,
+"  warnings.warn("
+],
+[
+"tests/test_audit_hll.py",
+2,
+1.4,
+"  warnings.warn("
+],
+[
+"tests/test_autocorr_weights.py",
+2,
+1.1,
+"  warnings.warn("
+],
+[
+"tests/test_bandit.py",
+2,
+2.8,
+"  warnings.warn("
+],
+[
+"tests/test_bank.py",
+2,
+1.1,
+"  warnings.warn("
+],
+[
+"tests/test_bank_api_standard.py",
+2,
+1.1,
+"  warnings.warn("
+],
+[
+"tests/test_bank_ergonomics.py",
+2,
+1.1,
+"  warnings.warn("
+],
+[
+"tests/test_bank_paths.py",
+2,
+1.1,
+"  warnings.warn("
+],
+[
+"tests/test_basis.py",
+2,
+2.6,
+"  warnings.warn("
+],
+[
+"tests/test_bench_scripts.py",
+1,
+1.9,
+"  warnings.warn("
+],
+[
+"tests/test_bocpd.py",
+2,
+1.9,
+"  warnings.warn("
+],
+[
+"tests/test_breaks_factor.py",
+2,
+1.2,
+"  warnings.warn("
+],
+[
+"tests/test_budgets.py",
+0,
+10.6,
+"  warnings.warn("
+],
+[
+"tests/test_budgets_memory.py",
+2,
+1.2,
+"  warnings.warn("
+],
+[
+"tests/test_builder_keywords.py",
+2,
+1.2,
+"  warnings.warn("
+],
+[
+"tests/test_calibration_clock_embargo.py",
+2,
+3.5,
+"  warnings.warn("
+],
+[
+"tests/test_calibration_page.py",
+3,
+1.0,
+"  warnings.warn("
+],
+[
+"tests/test_chained_streams.py",
+2,
+1.1,
+"  warnings.warn("
+],
+[
+"tests/test_changelog_shape.py",
+0,
+1.5,
+"  warnings.warn("
+],
+[
+"tests/test_check.py",
+2,
+1.5,
+"  warnings.warn("
+],
+[
+"tests/test_check_paths.py",
+2,
+1.5,
+"  warnings.warn("
+],
+[
+"tests/test_checkpoint.py",
+2,
+1.8,
+"  warnings.warn("
+],
+[
+"tests/test_ci_cost_policy.py",
+1,
+5.8,
+"  warnings.warn("
+],
+[
+"tests/test_ci_status.py",
+0,
+1.7,
+"  warnings.warn("
+],
+[
+"tests/test_classification_metrics.py",
+2,
+3.8,
+"  warnings.warn("
+],
+[
+"tests/test_cli_every_kind.py",
+2,
+1.9,
+"  warnings.warn("
+],
+[
+"tests/test_cli_terminal.py",
+1,
+1.9,
+"  warnings.warn("
+],
+[
+"tests/test_clock_events_every_kind.py",
+2,
+2.0,
+"  warnings.warn("
+],
+[
+"tests/test_clock_health.py",
+2,
+1.9,
+"  warnings.warn("
+],
+[
+"tests/test_clock_order.py",
+2,
+2.0,
+"  warnings.warn("
+],
+[
+"tests/test_clock_step.py",
+2,
+2.1,
+"  warnings.warn("
+],
+[
+"tests/test_clocks.py",
+2,
+1.9,
+"  warnings.warn("
+],
+[
+"tests/test_closed_groups.py",
+2,
+2.1,
+"  warnings.warn("
+],
+[
+"tests/test_coef.py",
+2,
+1.8,
+"  warnings.warn("
+],
+[
+"tests/test_coef_cadence.py",
+2,
+1.8,
+"  warnings.warn("
+],
+[
+"tests/test_common_parameters.py",
+2,
+1.8,
+"  warnings.warn("
+],
+[
+"tests/test_compare_outputs.py",
+2,
+1.9,
+"  warnings.warn("
+],
+[
+"tests/test_compat_package.py",
+1,
+2.4,
+"  warnings.warn("
+],
+[
+"tests/test_conformal.py",
+2,
+1.8,
+"  warnings.warn("
+],
+[
+"tests/test_conformal_variants.py",
+2,
+4.6,
+"  warnings.warn("
+],
+[
+"tests/test_constraints.py",
+2,
+2.0,
+"  warnings.warn("
+],
+[
+"tests/test_consumed_source.py",
+2,
+1.8,
+"  warnings.warn("
+],
+[
+"tests/test_convergence.py",
+2,
+5.5,
+"  warnings.warn("
+],
+[
+"tests/test_convergence_conditioning.py",
+2,
+2.1,
+"  warnings.warn("
+],
+[
+"tests/test_convergence_equivariance.py",
+2,
+2.0,
+"  warnings.warn("
+],
+[
+"tests/test_convergence_iterations.py",
+2,
+3.5,
+"  warnings.warn("
+],
+[
+"tests/test_convergence_soak.py",
+2,
+5.4,
+"  warnings.warn("
+],
+[
+"tests/test_corr.py",
+2,
+1.8,
+"  warnings.warn("
+],
+[
+"tests/test_corr_paths.py",
+2,
+1.8,
+"  warnings.warn("
+],
+[
+"tests/test_corrchange.py",
+2,
+1.7,
+"  warnings.warn("
+],
+[
+"tests/test_cpu_check.py",
+2,
+2.0,
+"  warnings.warn("
+],
+[
+"tests/test_cpu_paths.py",
+1,
+2.9,
+"  warnings.warn("
+],
+[
+"tests/test_cross.py",
+2,
+1.9,
+"  warnings.warn("
+],
+[
+"tests/test_cross_relations.py",
+2,
+3.0,
+"  warnings.warn("
+],
+[
+"tests/test_data_and_reference.py",
+0,
+2.9,
+"  warnings.warn("
+],
+[
+"tests/test_data_quality.py",
+2,
+1.8,
+"  warnings.warn("
+],
+[
+"tests/test_dcc.py",
+2,
+2.6,
+"  warnings.warn("
+],
+[
+"tests/test_ddsketch.py",
+2,
+1.9,
+"  warnings.warn("
+],
+[
+"tests/test_deco.py",
+2,
+2.3,
+"  warnings.warn("
+],
+[
+"tests/test_defect_pins.py",
+0,
+7.4,
+"  warnings.warn("
+],
+[
+"tests/test_dependence.py",
+2,
+3.0,
+"  warnings.warn("
+],
+[
+"tests/test_dependency_policy.py",
+1,
+11.2,
+"  warnings.warn("
+],
+[
+"tests/test_deprecation.py",
+2,
+1.5,
+"  warnings.warn("
+],
+[
+"tests/test_dev_loop.py",
+0,
+23.1,
+"  warnings.warn("
+],
+[
+"tests/test_diagnostic_isolation.py",
+2,
+1.9,
+"  warnings.warn("
+],
+[
+"tests/test_diagnostics.py",
+2,
+1.6,
+"  warnings.warn("
+],
+[
+"tests/test_diagnostics_page.py",
+2,
+1.5,
+"  warnings.warn("
+],
+[
+"tests/test_dist_fit.py",
+2,
+2.2,
+"  warnings.warn("
+],
+[
+"tests/test_dist_fit_infinite.py",
+2,
+2.1,
+"  warnings.warn("
+],
+[
+"tests/test_doc_model_lists.py",
+2,
+1.3,
+"  warnings.warn("
+],
+[
+"tests/test_doc_review.py",
+1,
+1.9,
+"  warnings.warn("
+],
+[
+"tests/test_doc_structure.py",
+0,
+6.3,
+"  warnings.warn("
+],
+[
+"tests/test_docstring_examples.py",
+2,
+1.5,
+"  warnings.warn("
+],
+[
+"tests/test_drift_reset.py",
+2,
+1.2,
+"  warnings.warn("
+],
+[
+"tests/test_drift_threshold.py",
+2,
+1.7,
+"  warnings.warn("
+],
+[
+"tests/test_edge_cases.py",
+2,
+2.0,
+"  warnings.warn("
+],
+[
+"tests/test_embargo_smooth_lag.py",
+2,
+1.9,
+"  warnings.warn("
+],
+[
+"tests/test_env_rename.py",
+2,
+1.9,
+"  warnings.warn("
+],
+[
+"tests/test_error_messages.py",
+2,
+2.2,
+"  warnings.warn("
+],
+[
+"tests/test_eval.py",
+2,
+2.1,
+"  warnings.warn("
+],
+[
+"tests/test_eval_group_keys.py",
+2,
+1.8,
+"  warnings.warn("
+],
+[
+"tests/test_eval_inference.py",
+2,
+1.5,
+"  warnings.warn("
+],
+[
+"tests/test_eval_paths.py",
+2,
+1.6,
+"  warnings.warn("
+],
+[
+"tests/test_eval_query.py",
+2,
+1.7,
+"  warnings.warn("
+],
+[
+"tests/test_eval_scoring.py",
+2,
+3.1,
+"  warnings.warn("
+],
+[
+"tests/test_eval_sums.py",
+2,
+1.5,
+"  warnings.warn("
+],
+[
+"tests/test_every_kind.py",
+2,
+1.6,
+"  warnings.warn("
+],
+[
+"tests/test_ew_class.py",
+2,
+1.5,
+"  warnings.warn("
+],
+[
+"tests/test_ew_cov.py",
+2,
+1.5,
+"  warnings.warn("
+],
+[
+"tests/test_ew_cov_bias.py",
+2,
+1.6,
+"  warnings.warn("
+],
+[
+"tests/test_ew_cov_raw_loglik.py",
+2,
+2.9,
+"  warnings.warn("
+],
+[
+"tests/test_ew_cov_scores.py",
+2,
+1.4,
+"  warnings.warn("
+],
+[
+"tests/test_ewm_moments.py",
+2,
+1.1,
+"  warnings.warn("
+],
+[
+"tests/test_ewm_moments_operator.py",
+2,
+1.0,
+"  warnings.warn("
+],
+[
+"tests/test_ewm_profile.py",
+2,
+0.9,
+"  warnings.warn("
+],
+[
+"tests/test_ewm_quantile.py",
+2,
+1.8,
+"  warnings.warn("
+],
+[
+"tests/test_ewridge.py",
+2,
+0.9,
+"  warnings.warn("
+],
+[
+"tests/test_ewridge_bounds.py",
+2,
+1.1,
+"  warnings.warn("
+],
+[
+"tests/test_example_steps.py",
+2,
+0.9,
+"  warnings.warn("
+],
+[
+"tests/test_examples.py",
+2,
+0.9,
+"  warnings.warn("
+],
+[
+"tests/test_exception_classes.py",
+2,
+0.9,
+"  warnings.warn("
+],
+[
+"tests/test_exception_types.py",
+2,
+1.0,
+"  warnings.warn("
+],
+[
+"tests/test_expectile.py",
+2,
+0.9,
+"  warnings.warn("
+],
+[
+"tests/test_expectile_collinear.py",
+2,
+1.0,
+"  warnings.warn("
+],
+[
+"tests/test_expectile_solve_every.py",
+2,
+3.0,
+"  warnings.warn("
+],
+[
+"tests/test_expectile_standardize.py",
+2,
+2.7,
+"  warnings.warn("
+],
+[
+"tests/test_family_f_grids.py",
+2,
+0.9,
+"  warnings.warn("
+],
+[
+"tests/test_feature_index.py",
+2,
+1.0,
+"  warnings.warn("
+],
+[
+"tests/test_feature_ks_clock.py",
+2,
+2.8,
+"  warnings.warn("
+],
+[
+"tests/test_features_2a_grids.py",
+2,
+5.8,
+"  warnings.warn("
+],
+[
+"tests/test_ffi_memory.py",
+2,
+1.6,
+"  warnings.warn("
+],
+[
+"tests/test_forecast_comparison_ext.py",
+2,
+4.1,
+"  warnings.warn("
+],
+[
+"tests/test_formula_paths.py",
+2,
+1.5,
+"  warnings.warn("
+],
+[
+"tests/test_formula_targets.py",
+2,
+1.6,
+"  warnings.warn("
+],
+[
+"tests/test_fourier.py",
+2,
+2.3,
+"  warnings.warn("
+],
+[
+"tests/test_frame.py",
+2,
+1.7,
+"  warnings.warn("
+],
+[
+"tests/test_frame_paths.py",
+2,
+1.6,
+"  warnings.warn("
+],
+[
+"tests/test_ftrl.py",
+2,
+1.9,
+"  warnings.warn("
+],
+[
+"tests/test_garch.py",
+2,
+6.0,
+"  warnings.warn("
+],
+[
+"tests/test_garch_x.py",
+2,
+1.7,
+"  warnings.warn("
+],
+[
+"tests/test_gbdt.py",
+2,
+4.1,
+"  warnings.warn("
+],
+[
+"tests/test_gbdt_margin.py",
+2,
+4.1,
+"  warnings.warn("
+],
+[
+"tests/test_gbdt_page.py",
+2,
+1.6,
+"  warnings.warn("
+],
+[
+"tests/test_gbdt_paths.py",
+2,
+3.5,
+"  warnings.warn("
+],
+[
+"tests/test_ged_guard.py",
+2,
+2.1,
+"  warnings.warn("
+],
+[
+"tests/test_glm.py",
+2,
+1.3,
+"  warnings.warn("
+],
+[
+"tests/test_glm_se_gate.py",
+2,
+4.1,
+"  warnings.warn("
+],
+[
+"tests/test_glm_solve_every.py",
+2,
+4.5,
+"  warnings.warn("
+],
+[
+"tests/test_glm_standardize.py",
+2,
+3.7,
+"  warnings.warn("
+],
+[
+"tests/test_gmm.py",
+2,
+1.8,
+"  warnings.warn("
+],
+[
+"tests/test_golden_pipeline.py",
+2,
+1.7,
+"  warnings.warn("
+],
+[
+"tests/test_gradient_invariance.py",
+2,
+1.5,
+"  warnings.warn("
+],
+[
+"tests/test_gram.py",
+2,
+1.5,
+"  warnings.warn("
+],
+[
+"tests/test_gram_block.py",
+2,
+1.4,
+"  warnings.warn("
+],
+[
+"tests/test_gram_fits.py",
+2,
+1.6,
+"  warnings.warn("
+],
+[
+"tests/test_gram_jobs.py",
+2,
+1.6,
+"  warnings.warn("
+],
+[
+"tests/test_gram_module.py",
+2,
+1.7,
+"  warnings.warn("
+],
+[
+"tests/test_gram_page.py",
+2,
+1.7,
+"  warnings.warn("
+],
+[
+"tests/test_gram_paths.py",
+2,
+1.8,
+"  warnings.warn("
+],
+[
+"tests/test_gram_threads.py",
+2,
+1.8,
+"  warnings.warn("
+],
+[
+"tests/test_gram_within.py",
+2,
+1.9,
+"  warnings.warn("
+],
+[
+"tests/test_grid_search.py",
+2,
+3.7,
+"  warnings.warn("
+],
+[
+"tests/test_half_space_trees.py",
+2,
+3.7,
+"  warnings.warn("
+],
+[
+"tests/test_hardening.py",
+2,
+1.9,
+"  warnings.warn("
+],
+[
+"tests/test_hawkes.py",
+2,
+1.8,
+"  warnings.warn("
+],
+[
+"tests/test_highlights_page.py",
+2,
+1.6,
+"  warnings.warn("
+],
+[
+"tests/test_hmm.py",
+2,
+1.6,
+"  warnings.warn("
+],
+[
+"tests/test_hoeffding_tree_classifier.py",
+2,
+1.6,
+"  warnings.warn("
+],
+[
+"tests/test_hoeffding_tree_regressor.py",
+2,
+1.6,
+"  warnings.warn("
+],
+[
+"tests/test_holt.py",
+2,
+1.5,
+"  warnings.warn("
+],
+[
+"tests/test_holt_horizons.py",
+2,
+2.4,
+"  warnings.warn("
+],
+[
+"tests/test_horizon_span.py",
+2,
+1.2,
+"  warnings.warn("
+],
+[
+"tests/test_hst_clock.py",
+2,
+1.0,
+"  warnings.warn("
+],
+[
+"tests/test_huber_options.py",
+2,
+1.0,
+"  warnings.warn("
+],
+[
+"tests/test_huber_refit.py",
+2,
+2.9,
+"  warnings.warn("
+],
+[
+"tests/test_huber_scale.py",
+2,
+2.9,
+"  warnings.warn("
+],
+[
+"tests/test_integer_clock.py",
+2,
+1.0,
+"  warnings.warn("
+],
+[
+"tests/test_invert.py",
+2,
+1.2,
+"  warnings.warn("
+],
+[
+"tests/test_isotonic.py",
+2,
+2.0,
+"  warnings.warn("
+],
+[
+"tests/test_kalman.py",
+2,
+2.6,
+"  warnings.warn("
+],
+[
+"tests/test_kalman_extras.py",
+2,
+1.4,
+"  warnings.warn("
+],
+[
+"tests/test_kalman_horizons.py",
+2,
+1.4,
+"  warnings.warn("
+],
+[
+"tests/test_kalman_nonlinear.py",
+2,
+1.4,
+"  warnings.warn("
+],
+[
+"tests/test_kalman_revert.py",
+2,
+1.0,
+"  warnings.warn("
+],
+[
+"tests/test_kalman_smooth.py",
+2,
+0.9,
+"  warnings.warn("
+],
+[
+"tests/test_kind_pages.py",
+2,
+1.0,
+"  warnings.warn("
+],
+[
+"tests/test_kmeans.py",
+2,
+1.0,
+"  warnings.warn("
+],
+[
+"tests/test_krls.py",
+2,
+2.1,
+"  warnings.warn("
+],
+[
+"tests/test_kwargs_typing.py",
+2,
+0.9,
+"  warnings.warn("
+],
+[
+"tests/test_label_clock.py",
+2,
+1.0,
+"  warnings.warn("
+],
+[
+"tests/test_label_delay.py",
+2,
+1.1,
+"  warnings.warn("
+],
+[
+"tests/test_lasso.py",
+2,
+1.0,
+"  warnings.warn("
+],
+[
+"tests/test_last_row.py",
+2,
+1.0,
+"  warnings.warn("
+],
+[
+"tests/test_learning_rate.py",
+2,
+3.0,
+"  warnings.warn("
+],
+[
+"tests/test_level_crossing.py",
+2,
+0.9,
+"  warnings.warn("
+],
+[
+"tests/test_linear_constraints.py",
+2,
+2.6,
+"  warnings.warn("
+],
+[
+"tests/test_llms_txt.py",
+2,
+0.9,
+"  warnings.warn("
+],
+[
+"tests/test_long_run.py",
+2,
+2.7,
+"  warnings.warn("
+],
+[
+"tests/test_long_run_soak.py",
+2,
+2.8,
+"  warnings.warn("
+],
+[
+"tests/test_marginal.py",
+2,
+1.1,
+"  warnings.warn("
+],
+[
+"tests/test_marginal_bin_huber.py",
+2,
+2.6,
+"  warnings.warn("
+],
+[
+"tests/test_marginal_bin_refit.py",
+2,
+2.8,
+"  warnings.warn("
+],
+[
+"tests/test_marginal_bin_spans.py",
+2,
+1.0,
+"  warnings.warn("
+],
+[
+"tests/test_marginal_bins.py",
+2,
+1.0,
+"  warnings.warn("
+],
+[
+"tests/test_marginal_lags.py",
+2,
+1.6,
+"  warnings.warn("
+],
+[
+"tests/test_marginal_shards.py",
+2,
+1.0,
+"  warnings.warn("
+],
+[
+"tests/test_memory_scope.py",
+0,
+3.1,
+"  warnings.warn("
+],
+[
+"tests/test_message_links.py",
+0,
+2.8,
+"  warnings.warn("
+],
+[
+"tests/test_micro.py",
+2,
+1.2,
+"  warnings.warn("
+],
+[
+"tests/test_model_registry.py",
+2,
+1.1,
+"  warnings.warn("
+],
+[
+"tests/test_models_families.py",
+0,
+0.9,
+"  warnings.warn("
+],
+[
+"tests/test_models_page.py",
+1,
+1.9,
+"  warnings.warn("
+],
+[
+"tests/test_mutants_report.py",
+0,
+1.5,
+"  warnings.warn("
+],
+[
+"tests/test_no_output.py",
+2,
+0.9,
+"  warnings.warn("
+],
+[
+"tests/test_no_plan_references.py",
+2,
+0.9,
+"  warnings.warn("
+],
+[
+"tests/test_offline_skips.py",
+0,
+1.0,
+"  warnings.warn("
+],
+[
+"tests/test_old_names.py",
+0,
+8.4,
+"  warnings.warn("
+],
+[
+"tests/test_online_diagnostics.py",
+2,
+1.5,
+"  warnings.warn("
+],
+[
+"tests/test_ops_home.py",
+2,
+0.9,
+"  warnings.warn("
+],
+[
+"tests/test_oracle_ledger.py",
+1,
+22.1,
+"  warnings.warn("
+],
+[
+"tests/test_oracles.py",
+2,
+0.9,
+"  warnings.warn("
+],
+[
+"tests/test_oracles_ewridge_paths.py",
+2,
+0.8,
+"  warnings.warn("
+],
+[
+"tests/test_oracles_gradient_paths.py",
+2,
+0.9,
+"  warnings.warn("
+],
+[
+"tests/test_oracles_lasso_paths.py",
+2,
+1.0,
+"  warnings.warn("
+],
+[
+"tests/test_oracles_rls_kalman_paths.py",
+2,
+0.9,
+"  warnings.warn("
+],
+[
+"tests/test_oracles_sigma.py",
+2,
+0.9,
+"  warnings.warn("
+],
+[
+"tests/test_order_hazards.py",
+2,
+0.8,
+"  warnings.warn("
+],
+[
+"tests/test_output_index.py",
+2,
+0.9,
+"  warnings.warn("
+],
+[
+"tests/test_output_names.py",
+2,
+0.9,
+"  warnings.warn("
+],
+[
+"tests/test_outputs_doc.py",
+1,
+1.6,
+"  warnings.warn("
+],
+[
+"tests/test_pa.py",
+2,
+0.9,
+"  warnings.warn("
+],
+[
+"tests/test_parent_prior.py",
+2,
+1.1,
+"  warnings.warn("
+],
+[
+"tests/test_pca.py",
+2,
+0.9,
+"  warnings.warn("
+],
+[
+"tests/test_pca_cadence.py",
+2,
+0.9,
+"  warnings.warn("
+],
+[
+"tests/test_performance_page.py",
+0,
+0.8,
+"  warnings.warn("
+],
+[
+"tests/test_plan_references.py",
+0,
+1.9,
+"  warnings.warn("
+],
+[
+"tests/test_platform_calls.py",
+0,
+4.1,
+"  warnings.warn("
+],
+[
+"tests/test_polars_free_import.py",
+1,
+2.2,
+"  warnings.warn("
+],
+[
+"tests/test_portability.py",
+2,
+0.9,
+"  warnings.warn("
+],
+[
+"tests/test_power_variation.py",
+2,
+1.0,
+"  warnings.warn("
+],
+[
+"tests/test_predict.py",
+2,
+1.0,
+"  warnings.warn("
+],
+[
+"tests/test_prior_out_of_sample.py",
+2,
+1.0,
+"  warnings.warn("
+],
+[
+"tests/test_production_hardening.py",
+2,
+1.0,
+"  warnings.warn("
+],
+[
+"tests/test_properties.py",
+2,
+1.0,
+"  warnings.warn("
+],
+[
+"tests/test_properties_temporal.py",
+2,
+0.9,
+"  warnings.warn("
+],
+[
+"tests/test_pyarrow_interop.py",
+2,
+0.9,
+"  warnings.warn("
+],
+[
+"tests/test_pypi_readme.py",
+0,
+0.9,
+"  warnings.warn("
+],
+[
+"tests/test_python_package_edges.py",
+2,
+0.9,
+"  warnings.warn("
+],
+[
+"tests/test_quantile_refit.py",
+2,
+2.6,
+"  warnings.warn("
+],
+[
+"tests/test_random_cut_forest.py",
+2,
+1.1,
+"  warnings.warn("
+],
+[
+"tests/test_rcov.py",
+2,
+1.6,
+"  warnings.warn("
+],
+[
+"tests/test_readiness.py",
+2,
+1.0,
+"  warnings.warn("
+],
+[
+"tests/test_readiness_models.py",
+2,
+1.0,
+"  warnings.warn("
+],
+[
+"tests/test_readiness_sweep.py",
+2,
+1.0,
+"  warnings.warn("
+],
+[
+"tests/test_readme_first_fit.py",
+2,
+1.0,
+"  warnings.warn("
+],
+[
+"tests/test_realized.py",
+2,
+1.5,
+"  warnings.warn("
+],
+[
+"tests/test_reference_ewm_moments.py",
+0,
+3.3,
+"  warnings.warn("
+],
+[
+"tests/test_reference_pages.py",
+1,
+19.1,
+"  warnings.warn("
+],
+[
+"tests/test_refit_span.py",
+2,
+0.9,
+"  warnings.warn("
+],
+[
+"tests/test_refresh_time.py",
+2,
+1.7,
+"  warnings.warn("
+],
+[
+"tests/test_refusals_named.py",
+2,
+0.9,
+"  warnings.warn("
+],
+[
+"tests/test_regimes_doc.py",
+1,
+1.2,
+"  warnings.warn("
+],
+[
+"tests/test_regression_variants.py",
+2,
+2.9,
+"  warnings.warn("
+],
+[
+"tests/test_relative_targets.py",
+2,
+1.0,
+"  warnings.warn("
+],
+[
+"tests/test_release_compare.py",
+2,
+0.9,
+"  warnings.warn("
+],
+[
+"tests/test_release_packaging.py",
+0,
+3.8,
+"  warnings.warn("
+],
+[
+"tests/test_release_workflow.py",
+1,
+1.9,
+"  warnings.warn("
+],
+[
+"tests/test_released_state.py",
+2,
+0.9,
+"  warnings.warn("
+],
+[
+"tests/test_renames.py",
+2,
+0.9,
+"  warnings.warn("
+],
+[
+"tests/test_repo_hygiene.py",
+0,
+3.7,
+"  warnings.warn("
+],
+[
+"tests/test_report_565_569.py",
+2,
+0.9,
+"  warnings.warn("
+],
+[
+"tests/test_river.py",
+2,
+1.4,
+"  warnings.warn("
+],
+[
+"tests/test_rls.py",
+2,
+2.4,
+"  warnings.warn("
+],
+[
+"tests/test_robust.py",
+2,
+0.9,
+"  warnings.warn("
+],
+[
+"tests/test_robust_se_readiness.py",
+2,
+2.4,
+"  warnings.warn("
+],
+[
+"tests/test_robust_se_types.py",
+2,
+2.4,
+"  warnings.warn("
+],
+[
+"tests/test_rolling_extrema.py",
+2,
+0.9,
+"  warnings.warn("
+],
+[
+"tests/test_row_order.py",
+2,
+0.9,
+"  warnings.warn("
+],
+[
+"tests/test_rows_and_clock.py",
+2,
+0.9,
+"  warnings.warn("
+],
+[
+"tests/test_rust_bank.py",
+2,
+0.9,
+"  warnings.warn("
+],
+[
+"tests/test_sarima.py",
+2,
+1.9,
+"  warnings.warn("
+],
+[
+"tests/test_sarima_filter.py",
+2,
+2.0,
+"  warnings.warn("
+],
+[
+"tests/test_scaffold.py",
+2,
+0.9,
+"  warnings.warn("
+],
+[
+"tests/test_scaling.py",
+2,
+0.9,
+"  warnings.warn("
+],
+[
+"tests/test_scores.py",
+2,
+2.0,
+"  warnings.warn("
+],
+[
+"tests/test_scores_and_gram_correlations.py",
+2,
+0.9,
+"  warnings.warn("
+],
+[
+"tests/test_script_output_encoding.py",
+0,
+1.1,
+"  warnings.warn("
+],
+[
+"tests/test_second_opinion.py",
+2,
+1.2,
+"  warnings.warn("
+],
+[
+"tests/test_second_opinion_amf.py",
+2,
+1.9,
+"  warnings.warn("
+],
+[
+"tests/test_second_opinion_audit.py",
+2,
+0.9,
+"  warnings.warn("
+],
+[
+"tests/test_second_opinion_bocpd.py",
+2,
+1.3,
+"  warnings.warn("
+],
+[
+"tests/test_second_opinion_clock_health.py",
+2,
+2.4,
+"  warnings.warn("
+],
+[
+"tests/test_second_opinion_corrchange_blocks.py",
+2,
+1.3,
+"  warnings.warn("
+],
+[
+"tests/test_second_opinion_corrchange_clock.py",
+2,
+1.8,
+"  warnings.warn("
+],
+[
+"tests/test_second_opinion_dcc.py",
+2,
+3.0,
+"  warnings.warn("
+],
+[
+"tests/test_second_opinion_deco.py",
+2,
+1.3,
+"  warnings.warn("
+],
+[
+"tests/test_second_opinion_diagnostics.py",
+2,
+0.9,
+"  warnings.warn("
+],
+[
+"tests/test_second_opinion_dist.py",
+2,
+1.5,
+"  warnings.warn("
+],
+[
+"tests/test_second_opinion_drift.py",
+2,
+0.8,
+"  warnings.warn("
+],
+[
+"tests/test_second_opinion_drift_kinds.py",
+2,
+1.7,
+"  warnings.warn("
+],
+[
+"tests/test_second_opinion_ensembles.py",
+1,
+1.8,
+"  warnings.warn("
+],
+[
+"tests/test_second_opinion_ets.py",
+2,
+2.0,
+"  warnings.warn("
+],
+[
+"tests/test_second_opinion_ew_cov.py",
+2,
+0.8,
+"  warnings.warn("
+],
+[
+"tests/test_second_opinion_ewm_moments_lags.py",
+2,
+1.0,
+"  warnings.warn("
+],
+[
+"tests/test_second_opinion_expectile.py",
+2,
+2.3,
+"  warnings.warn("
+],
+[
+"tests/test_second_opinion_extremes.py",
+2,
+0.9,
+"  warnings.warn("
+],
+[
+"tests/test_second_opinion_garch.py",
+2,
+3.0,
+"  warnings.warn("
+],
+[
+"tests/test_second_opinion_garch_horizons.py",
+2,
+2.9,
+"  warnings.warn("
+],
+[
+"tests/test_second_opinion_garch_x.py",
+2,
+1.4,
+"  warnings.warn("
+],
+[
+"tests/test_second_opinion_glm.py",
+2,
+2.3,
+"  warnings.warn("
+],
+[
+"tests/test_second_opinion_glm_canonical.py",
+2,
+2.3,
+"  warnings.warn("
+],
+[
+"tests/test_second_opinion_glm_targets.py",
+2,
+2.7,
+"  warnings.warn("
+],
+[
+"tests/test_second_opinion_gmm.py",
+2,
+2.2,
+"  warnings.warn("
+],
+[
+"tests/test_second_opinion_gradient.py",
+2,
+1.0,
+"  warnings.warn("
+],
+[
+"tests/test_second_opinion_gram.py",
+2,
+2.4,
+"  warnings.warn("
+],
+[
+"tests/test_second_opinion_grids.py",
+2,
+3.1,
+"  warnings.warn("
+],
+[
+"tests/test_second_opinion_hawkes.py",
+2,
+3.1,
+"  warnings.warn("
+],
+[
+"tests/test_second_opinion_hmm.py",
+2,
+2.3,
+"  warnings.warn("
+],
+[
+"tests/test_second_opinion_huber_options.py",
+2,
+2.8,
+"  warnings.warn("
+],
+[
+"tests/test_second_opinion_invert.py",
+2,
+1.1,
+"  warnings.warn("
+],
+[
+"tests/test_second_opinion_johnsonsu.py",
+2,
+1.3,
+"  warnings.warn("
+],
+[
+"tests/test_second_opinion_kalman_tied.py",
+2,
+1.7,
+"  warnings.warn("
+],
+[
+"tests/test_second_opinion_krls.py",
+2,
+0.9,
+"  warnings.warn("
+],
+[
+"tests/test_second_opinion_memories.py",
+2,
+0.9,
+"  warnings.warn("
+],
+[
+"tests/test_second_opinion_nig.py",
+2,
+1.3,
+"  warnings.warn("
+],
+[
+"tests/test_second_opinion_pca.py",
+2,
+1.9,
+"  warnings.warn("
+],
+[
+"tests/test_second_opinion_pool_calibration.py",
+1,
+2.2,
+"  warnings.warn("
+],
+[
+"tests/test_second_opinion_power_variation.py",
+2,
+2.9,
+"  warnings.warn("
+],
+[
+"tests/test_second_opinion_quantile_warmup.py",
+2,
+2.3,
+"  warnings.warn("
+],
+[
+"tests/test_second_opinion_realized.py",
+2,
+1.3,
+"  warnings.warn("
+],
+[
+"tests/test_second_opinion_refit_span.py",
+2,
+2.4,
+"  warnings.warn("
+],
+[
+"tests/test_second_opinion_regimes.py",
+2,
+2.3,
+"  warnings.warn("
+],
+[
+"tests/test_second_opinion_residuals.py",
+2,
+2.4,
+"  warnings.warn("
+],
+[
+"tests/test_second_opinion_restarts.py",
+2,
+1.9,
+"  warnings.warn("
+],
+[
+"tests/test_second_opinion_rls_errors.py",
+2,
+0.9,
+"  warnings.warn("
+],
+[
+"tests/test_second_opinion_root.py",
+1,
+1.1,
+"  warnings.warn("
+],
+[
+"tests/test_second_opinion_seeding.py",
+2,
+2.2,
+"  warnings.warn("
+],
+[
+"tests/test_second_opinion_shrinkage.py",
+2,
+0.9,
+"  warnings.warn("
+],
+[
+"tests/test_second_opinion_skewt.py",
+2,
+3.1,
+"  warnings.warn("
+],
+[
+"tests/test_second_opinion_smoother.py",
+2,
+1.7,
+"  warnings.warn("
+],
+[
+"tests/test_second_opinion_special.py",
+1,
+4.9,
+"  warnings.warn("
+],
+[
+"tests/test_second_opinion_spectral.py",
+2,
+1.6,
+"  warnings.warn("
+],
+[
+"tests/test_second_opinion_t.py",
+2,
+1.5,
+"  warnings.warn("
+],
+[
+"tests/test_second_opinion_trees.py",
+2,
+1.1,
+"  warnings.warn("
+],
+[
+"tests/test_second_opinion_vector_ar_irf.py",
+2,
+2.4,
+"  warnings.warn("
+],
+[
+"tests/test_second_opinion_windows.py",
+2,
+1.9,
+"  warnings.warn("
+],
+[
+"tests/test_semantics_all_models.py",
+2,
+0.9,
+"  warnings.warn("
+],
+[
+"tests/test_seqtest.py",
+2,
+1.0,
+"  warnings.warn("
+],
+[
+"tests/test_sgd.py",
+2,
+1.0,
+"  warnings.warn("
+],
+[
+"tests/test_sim.py",
+2,
+1.0,
+"  warnings.warn("
+],
+[
+"tests/test_sim_paths.py",
+2,
+0.9,
+"  warnings.warn("
+],
+[
+"tests/test_skip_learned.py",
+2,
+1.0,
+"  warnings.warn("
+],
+[
+"tests/test_smaller_options_oracles.py",
+2,
+2.8,
+"  warnings.warn("
+],
+[
+"tests/test_smooth_span.py",
+2,
+2.4,
+"  warnings.warn("
+],
+[
+"tests/test_soak.py",
+2,
+0.9,
+"  warnings.warn("
+],
+[
+"tests/test_solve_cadence.py",
+2,
+0.9,
+"  warnings.warn("
+],
+[
+"tests/test_solve_pool_size.py",
+0,
+8.8,
+"  warnings.warn("
+],
+[
+"tests/test_spec_defaults.py",
+2,
+1.2,
+"  warnings.warn("
+],
+[
+"tests/test_spec_paths.py",
+2,
+0.9,
+"  warnings.warn("
+],
+[
+"tests/test_spec_validation.py",
+2,
+1.0,
+"  warnings.warn("
+],
+[
+"tests/test_spec_words.py",
+2,
+1.0,
+"  warnings.warn("
+],
+[
+"tests/test_specification_influence_ext.py",
+2,
+3.0,
+"  warnings.warn("
+],
+[
+"tests/test_spectral.py",
+2,
+1.6,
+"  warnings.warn("
+],
+[
+"tests/test_standardize_under_decay.py",
+2,
+1.0,
+"  warnings.warn("
+],
+[
+"tests/test_state_frames.py",
+2,
+0.9,
+"  warnings.warn("
+],
+[
+"tests/test_state_json.py",
+2,
+0.9,
+"  warnings.warn("
+],
+[
+"tests/test_state_json_every_kind.py",
+2,
+0.9,
+"  warnings.warn("
+],
+[
+"tests/test_state_workflow_page.py",
+1,
+0.9,
+"  warnings.warn("
+],
+[
+"tests/test_step_back_policy.py",
+2,
+0.9,
+"  warnings.warn("
+],
+[
+"tests/test_stl.py",
+2,
+1.8,
+"  warnings.warn("
+],
+[
+"tests/test_stream_bars.py",
+2,
+1.0,
+"  warnings.warn("
+],
+[
+"tests/test_stream_carry.py",
+2,
+0.9,
+"  warnings.warn("
+],
+[
+"tests/test_stream_merge.py",
+2,
+1.0,
+"  warnings.warn("
+],
+[
+"tests/test_stream_paths.py",
+2,
+0.9,
+"  warnings.warn("
+],
+[
+"tests/test_stream_typing.py",
+0,
+5.9,
+"  warnings.warn("
+],
+[
+"tests/test_summary.py",
+2,
+0.9,
+"  warnings.warn("
+],
+[
+"tests/test_supported_range.py",
+2,
+0.9,
+"  warnings.warn("
+],
+[
+"tests/test_t_guard.py",
+2,
+3.2,
+"  warnings.warn("
+],
+[
+"tests/test_target_weight.py",
+2,
+0.9,
+"  warnings.warn("
+],
+[
+"tests/test_tdigest.py",
+2,
+0.9,
+"  warnings.warn("
+],
+[
+"tests/test_temporal_clock.py",
+2,
+0.9,
+"  warnings.warn("
+],
+[
+"tests/test_threads.py",
+2,
+1.0,
+"  warnings.warn("
+],
+[
+"tests/test_tick_sign.py",
+2,
+1.0,
+"  warnings.warn("
+],
+[
+"tests/test_tiers.py",
+0,
+19.1,
+"  warnings.warn("
+],
+[
+"tests/test_times_contract.py",
+2,
+2.5,
+"  warnings.warn("
+],
+[
+"tests/test_total_bytes.py",
+2,
+0.9,
+"  warnings.warn("
+],
+[
+"tests/test_tree_local_conformal.py",
+2,
+0.9,
+"  warnings.warn("
+],
+[
+"tests/test_tree_nb_prior.py",
+2,
+1.0,
+"  warnings.warn("
+],
+[
+"tests/test_trees_kish_leftovers.py",
+2,
+0.9,
+"  warnings.warn("
+],
+[
+"tests/test_truth_recovery.py",
+2,
+2.1,
+"  warnings.warn("
+],
+[
+"tests/test_unnest.py",
+2,
+0.9,
+"  warnings.warn("
+],
+[
+"tests/test_unstable.py",
+2,
+0.9,
+"  warnings.warn("
+],
+[
+"tests/test_validation_doc.py",
+0,
+2.1,
+"  warnings.warn("
+],
+[
+"tests/test_vector_ar.py",
+2,
+2.1,
+"  warnings.warn("
+],
+[
+"tests/test_vm_checks.py",
+0,
+2.6,
+"  warnings.warn("
+],
+[
+"tests/test_weight_scale.py",
+2,
+0.9,
+"  warnings.warn("
+],
+[
+"tests/test_weighted_quantile.py",
+2,
+1.7,
+"  warnings.warn("
+],
+[
+"tests/test_window.py",
+2,
+1.0,
+"  warnings.warn("
+],
+[
+"tests/test_window_budget.py",
+2,
+0.9,
+"  warnings.warn("
+],
+[
+"tests/test_window_cadence.py",
+2,
+2.0,
+"  warnings.warn("
+],
+[
+"tests/test_window_far_edge.py",
+2,
+0.9,
+"  warnings.warn("
+],
+[
+"tests/test_window_ops_exact.py",
+2,
+1.4,
+"  warnings.warn("
+],
+[
+"tests/test_window_ties.py",
+2,
+1.3,
+"  warnings.warn("
+],
+[
+"tests/test_window_zero_weight.py",
+2,
+1.0,
+"  warnings.warn("
+],
+[
+"tests/test_windows.py",
+2,
+1.0,
+"  warnings.warn("
+],
+[
+"tests/test_windows_against_polars.py",
+2,
+0.9,
+"  warnings.warn("
+],
+[
+"tests/test_windows_page.py",
+2,
+0.9,
+"  warnings.warn("
+],
+[
+"tests/test_withheld_reason_every_kind.py",
+2,
+0.9,
+"  warnings.warn("
+],
+[
+"tests/test_writing_checks.py",
+1,
+10.8,
+"  warnings.warn("
+],
+[
+"tests/test_yanks.py",
+0,
+0.8,
+"  warnings.warn("
+],
+[
+"tests/test_zero_weight_rows.py",
+2,
+0.8,
+"  warnings.warn("
+],
+[
+"tests/test_zoned_clocks.py",
+2,
+0.8,
+"  warnings.warn("
+]
+]

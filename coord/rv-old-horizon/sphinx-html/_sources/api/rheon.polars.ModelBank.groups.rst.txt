@@ -1,0 +1,4 @@
+rheon.polars.ModelBank.groups
+=============================
+
+.. automethod:: rheon.polars.ModelBank.groups

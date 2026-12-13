@@ -1,0 +1,941 @@
+﻿2026-12-04T03:38:20.0349037Z Current runner version: '2.338.2'
+2026-12-04T03:38:20.0371764Z ##[group]Runner Image Provisioner
+2026-12-04T03:38:20.0372709Z Hosted Compute Agent
+2026-12-04T03:38:20.0373252Z Version: 20261111.635
+2026-12-04T03:38:20.0373821Z Commit: b8a594ea514ff44cadb5342986c68b1eac6e22ed
+2026-12-04T03:38:20.0374581Z Build Date: 2026-11-11T01:49:01Z
+2026-12-04T03:38:20.0375246Z Worker ID: {95b37946-7d9f-42a1-a35e-0ba983e570a9}
+2026-12-04T03:38:20.0375921Z Region: centralus
+2026-12-04T03:38:20.0376427Z Cloud: Azure
+2026-12-04T03:38:20.0376907Z ##[endgroup]
+2026-12-04T03:38:20.0378179Z ##[group]Operating System
+2026-12-04T03:38:20.0378809Z Ubuntu
+2026-12-04T03:38:20.0379299Z 26.04.1
+2026-12-04T03:38:20.0379777Z LTS
+2026-12-04T03:38:20.0380255Z ##[endgroup]
+2026-12-04T03:38:20.0380799Z ##[group]Runner Image
+2026-12-04T03:38:20.0381577Z Image: ubuntu-26.04
+2026-12-04T03:38:20.0382113Z Version: 20261129.15.1
+2026-12-04T03:38:20.0383281Z Included Software: https://github.com/actions/runner-images/blob/ubuntu26/20261129.15/images/ubuntu/Ubuntu2604-Readme.md
+2026-12-04T03:38:20.0384722Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu26%2F20261129.15
+2026-12-04T03:38:20.0385592Z ##[endgroup]
+2026-12-04T03:38:20.0387027Z ##[group]GITHUB_TOKEN Permissions
+2026-12-04T03:38:20.0389053Z Contents: read
+2026-12-04T03:38:20.0389591Z Metadata: read
+2026-12-04T03:38:20.0390109Z ##[endgroup]
+2026-12-04T03:38:20.0392462Z Secret source: Actions
+2026-12-04T03:38:20.0393367Z Cache mode: write
+2026-12-04T03:38:20.0394030Z Prepare workflow directory
+2026-12-04T03:38:20.0750577Z Prepare all required actions
+2026-12-04T03:38:20.0832756Z Getting action download info
+2026-12-04T03:38:20.3649596Z Download action repository 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1' (SHA:3d3c42e5aac5ba805825da76410c181273ba90b1)
+2026-12-04T03:38:20.7027117Z Download action repository 'actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333' (SHA:9000827ccba6bdab643e8b6fd33ac0654aef8333)
+2026-12-04T03:38:21.0838355Z Download action repository 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9' (SHA:cf430e030ddbb5b0abf93d22962f4752f3646cd9)
+2026-12-04T03:38:21.3334124Z Uses: rheon-dev/rheon/.github/workflows/oracles.yml@refs/heads/main (ddeeff045ab655d3b42134d60619181ce7c7b525)
+2026-12-04T03:38:21.3338595Z ##[group] Inputs
+2026-12-04T03:38:21.3339213Z   release-check: 2.1.0
+2026-12-04T03:38:21.3340004Z   publish: true
+2026-12-04T03:38:21.3340505Z ##[endgroup]
+2026-12-04T03:38:21.3341293Z Complete job name: oracles / the oracle ledger
+2026-12-04T03:38:21.4120875Z ##[group]Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+2026-12-04T03:38:21.4122249Z with:
+2026-12-04T03:38:21.4123023Z   fetch-depth: 0
+2026-12-04T03:38:21.4123551Z   repository: rheon-dev/rheon
+2026-12-04T03:38:21.4127508Z   token: ***
+2026-12-04T03:38:21.4127996Z   ssh-strict: true
+2026-12-04T03:38:21.4128474Z   ssh-user: git
+2026-12-04T03:38:21.4129050Z   persist-credentials: true
+2026-12-04T03:38:21.4129598Z   clean: true
+2026-12-04T03:38:21.4130163Z   sparse-checkout-cone-mode: true
+2026-12-04T03:38:21.4130733Z   fetch-tags: false
+2026-12-04T03:38:21.4131369Z   show-progress: true
+2026-12-04T03:38:21.4131926Z   lfs: false
+2026-12-04T03:38:21.4132402Z   submodules: false
+2026-12-04T03:38:21.4132939Z   set-safe-directory: true
+2026-12-04T03:38:21.4133511Z   allow-unsafe-pr-checkout: false
+2026-12-04T03:38:21.4134340Z env:
+2026-12-04T03:38:21.4134862Z   CARGO_TERM_COLOR: always
+2026-12-04T03:38:21.4135396Z   CARGO_INCREMENTAL: 0
+2026-12-04T03:38:21.4136046Z   UV_PYTHON: 3.12
+2026-12-04T03:38:21.4136536Z ##[endgroup]
+2026-12-04T03:38:23.5635728Z Syncing repository: rheon-dev/rheon
+2026-12-04T03:38:23.5637238Z ##[group]Getting Git version info
+2026-12-04T03:38:23.5637806Z Working directory is '/home/runner/work/rheon/rheon'
+2026-12-04T03:38:23.5638474Z [command]/usr/bin/git version
+2026-12-04T03:38:23.5694610Z git version 2.56.1
+2026-12-04T03:38:23.5710590Z ##[endgroup]
+2026-12-04T03:38:23.5720391Z Temporarily overriding HOME='/home/runner/work/_temp/8a6d0453-476c-4e17-a31e-3557dfd82dee' before making global git config changes
+2026-12-04T03:38:23.5722042Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-04T03:38:23.5726221Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/rheon/rheon
+2026-12-04T03:38:23.6067563Z Deleting the contents of '/home/runner/work/rheon/rheon'
+2026-12-04T03:38:23.6070914Z ##[group]Determining repository object format
+2026-12-04T03:38:23.6072402Z ##[endgroup]
+2026-12-04T03:38:23.6073273Z ##[group]Initializing the repository
+2026-12-04T03:38:23.6077381Z [command]/usr/bin/git init /home/runner/work/rheon/rheon
+2026-12-04T03:38:23.6430704Z hint: Using 'master' as the name for the initial branch. This default branch name
+2026-12-04T03:38:23.6431699Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+2026-12-04T03:38:23.6432462Z hint: to use in all of your new repositories, which will suppress this warning,
+2026-12-04T03:38:23.6433034Z hint: call:
+2026-12-04T03:38:23.6433374Z hint:
+2026-12-04T03:38:23.6433869Z hint: 	git config --global init.defaultBranch <name>
+2026-12-04T03:38:23.6434303Z hint:
+2026-12-04T03:38:23.6434750Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+2026-12-04T03:38:23.6435392Z hint: 'development'. The just-created branch can be renamed via this command:
+2026-12-04T03:38:23.6435919Z hint:
+2026-12-04T03:38:23.6436298Z hint: 	git branch -m <name>
+2026-12-04T03:38:23.6436673Z hint:
+2026-12-04T03:38:23.6437644Z hint: Disable this message with "git config set advice.defaultBranchName false"
+2026-12-04T03:38:23.6580619Z Initialized empty Git repository in /home/runner/work/rheon/rheon/.git/
+2026-12-04T03:38:23.6583111Z [command]/usr/bin/git remote add origin https://github.com/rheon-dev/rheon
+2026-12-04T03:38:23.6812094Z ##[endgroup]
+2026-12-04T03:38:23.6812772Z ##[group]Disabling automatic garbage collection
+2026-12-04T03:38:23.6814672Z [command]/usr/bin/git config --local gc.auto 0
+2026-12-04T03:38:23.6993065Z ##[endgroup]
+2026-12-04T03:38:23.6993882Z ##[group]Setting up auth
+2026-12-04T03:38:23.6994608Z Removing SSH command configuration
+2026-12-04T03:38:23.6997635Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-04T03:38:23.7025332Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-04T03:38:23.8940396Z Removing HTTP extra header
+2026-12-04T03:38:23.8947665Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-04T03:38:23.8976371Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-04T03:38:23.9190943Z Removing includeIf entries pointing to credentials config files
+2026-12-04T03:38:23.9195655Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-04T03:38:23.9229805Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-04T03:38:23.9447048Z [command]/usr/bin/git config --file /home/runner/work/_temp/git-credentials-f9793381-bb14-40e1-bcd4-b01c6de8dc31.config http.https://github.com/.extraheader AUTHORIZATION: basic ***
+2026-12-04T03:38:23.9484764Z [command]/usr/bin/git config --local includeIf.gitdir:/home/runner/work/rheon/rheon/.git.path /home/runner/work/_temp/git-credentials-f9793381-bb14-40e1-bcd4-b01c6de8dc31.config
+2026-12-04T03:38:23.9512734Z [command]/usr/bin/git config --local includeIf.gitdir:/home/runner/work/rheon/rheon/.git/worktrees/*.path /home/runner/work/_temp/git-credentials-f9793381-bb14-40e1-bcd4-b01c6de8dc31.config
+2026-12-04T03:38:23.9582438Z [command]/usr/bin/git config --local includeIf.gitdir:/github/workspace/.git.path /github/runner_temp/git-credentials-f9793381-bb14-40e1-bcd4-b01c6de8dc31.config
+2026-12-04T03:38:23.9610074Z [command]/usr/bin/git config --local includeIf.gitdir:/github/workspace/.git/worktrees/*.path /github/runner_temp/git-credentials-f9793381-bb14-40e1-bcd4-b01c6de8dc31.config
+2026-12-04T03:38:23.9635686Z ##[endgroup]
+2026-12-04T03:38:23.9636387Z ##[group]Fetching the repository
+2026-12-04T03:38:23.9640987Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules origin +refs/heads/*:refs/remotes/origin/* +refs/tags/*:refs/tags/*
+2026-12-04T03:38:32.6524126Z From https://github.com/rheon-dev/rheon
+2026-12-04T03:38:32.6524995Z  * [new branch]          main       -> origin/main
+2026-12-04T03:38:32.6525897Z  * [new tag]             v0.1.0     -> v0.1.0
+2026-12-04T03:38:32.6526506Z  * [new tag]             v0.1.1     -> v0.1.1
+2026-12-04T03:38:32.6527252Z  * [new tag]             v0.10.0    -> v0.10.0
+2026-12-04T03:38:32.6527993Z  * [new tag]             v0.11.0    -> v0.11.0
+2026-12-04T03:38:32.6528627Z  * [new tag]             v0.11.1    -> v0.11.1
+2026-12-04T03:38:32.6529311Z  * [new tag]             v0.12.0    -> v0.12.0
+2026-12-04T03:38:32.6529913Z  * [new tag]             v0.13.0    -> v0.13.0
+2026-12-04T03:38:32.6530589Z  * [new tag]             v0.2.0     -> v0.2.0
+2026-12-04T03:38:32.6531491Z  * [new tag]             v0.3.0     -> v0.3.0
+2026-12-04T03:38:32.6532136Z  * [new tag]             v0.3.1     -> v0.3.1
+2026-12-04T03:38:32.6532805Z  * [new tag]             v0.4.0     -> v0.4.0
+2026-12-04T03:38:32.6533405Z  * [new tag]             v0.4.1     -> v0.4.1
+2026-12-04T03:38:32.6533976Z  * [new tag]             v0.5.0     -> v0.5.0
+2026-12-04T03:38:32.6534578Z  * [new tag]             v0.5.1     -> v0.5.1
+2026-12-04T03:38:32.6534999Z  * [new tag]             v0.6.0     -> v0.6.0
+2026-12-04T03:38:32.6535451Z  * [new tag]             v0.7.0     -> v0.7.0
+2026-12-04T03:38:32.6535908Z  * [new tag]             v0.7.1     -> v0.7.1
+2026-12-04T03:38:32.6536304Z  * [new tag]             v0.7.2     -> v0.7.2
+2026-12-04T03:38:32.6536761Z  * [new tag]             v0.7.3     -> v0.7.3
+2026-12-04T03:38:32.6537169Z  * [new tag]             v0.7.4     -> v0.7.4
+2026-12-04T03:38:32.6537604Z  * [new tag]             v0.8.0     -> v0.8.0
+2026-12-04T03:38:32.6538019Z  * [new tag]             v0.8.1     -> v0.8.1
+2026-12-04T03:38:32.6538460Z  * [new tag]             v0.9.0     -> v0.9.0
+2026-12-04T03:38:32.6538878Z  * [new tag]             v0.9.1     -> v0.9.1
+2026-12-04T03:38:32.6539360Z  * [new tag]             v1.0.0     -> v1.0.0
+2026-12-04T03:38:32.6540297Z  * [new tag]             v1.0.1     -> v1.0.1
+2026-12-04T03:38:32.6540731Z  * [new tag]             v1.1.0     -> v1.1.0
+2026-12-04T03:38:32.6541684Z  * [new tag]             v1.2.0     -> v1.2.0
+2026-12-04T03:38:32.6542193Z  * [new tag]             v1.3.0     -> v1.3.0
+2026-12-04T03:38:32.6542629Z  * [new tag]             v1.4.0     -> v1.4.0
+2026-12-04T03:38:32.6543032Z  * [new tag]             v1.5.0     -> v1.5.0
+2026-12-04T03:38:32.6543482Z  * [new tag]             v1.6.0     -> v1.6.0
+2026-12-04T03:38:32.6543942Z  * [new tag]             v2.0.0     -> v2.0.0
+2026-12-04T03:38:32.6545173Z [command]/usr/bin/git branch --list --remote origin/main
+2026-12-04T03:38:32.6572878Z   origin/main
+2026-12-04T03:38:32.6580611Z [command]/usr/bin/git rev-parse refs/remotes/origin/main
+2026-12-04T03:38:32.6603926Z ddeeff045ab655d3b42134d60619181ce7c7b525
+2026-12-04T03:38:32.6606104Z ##[endgroup]
+2026-12-04T03:38:32.6606767Z ##[group]Determining the checkout info
+2026-12-04T03:38:32.6607849Z ##[endgroup]
+2026-12-04T03:38:32.6612416Z [command]/usr/bin/git sparse-checkout disable
+2026-12-04T03:38:32.6791853Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+2026-12-04T03:38:32.6818416Z ##[group]Checking out the ref
+2026-12-04T03:38:32.6822060Z [command]/usr/bin/git checkout --progress --force -B main refs/remotes/origin/main
+2026-12-04T03:38:33.0609482Z Switched to a new branch 'main'
+2026-12-04T03:38:33.0657806Z branch 'main' set up to track 'origin/main'.
+2026-12-04T03:38:33.0683847Z ##[endgroup]
+2026-12-04T03:38:33.0728500Z [command]/usr/bin/git log -1 --format=%H
+2026-12-04T03:38:33.0756495Z ddeeff045ab655d3b42134d60619181ce7c7b525
+2026-12-04T03:38:33.0983708Z ##[group]Run actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+2026-12-04T03:38:33.0984246Z with:
+2026-12-04T03:38:33.0984555Z   pattern: oracle-records-*
+2026-12-04T03:38:33.0984865Z   path: records
+2026-12-04T03:38:33.0985191Z   merge-multiple: false
+2026-12-04T03:38:33.0985542Z   repository: rheon-dev/rheon
+2026-12-04T03:38:33.0985870Z   run-id: 47204514299
+2026-12-04T03:38:33.0986188Z   skip-decompress: false
+2026-12-04T03:38:33.0986505Z   digest-mismatch: error
+2026-12-04T03:38:33.0986819Z env:
+2026-12-04T03:38:33.0987126Z   CARGO_TERM_COLOR: always
+2026-12-04T03:38:33.0987480Z   CARGO_INCREMENTAL: 0
+2026-12-04T03:38:33.0988101Z   UV_PYTHON: 3.12
+2026-12-04T03:38:33.0988396Z ##[endgroup]
+2026-12-04T03:38:33.4682084Z Found 38 artifact(s)
+2026-12-04T03:38:33.4692519Z Filtering artifacts by pattern 'oracle-records-*'
+2026-12-04T03:38:33.4704276Z Preparing to download the following artifacts:
+2026-12-04T03:38:33.4705551Z - oracle-records-9 (ID: 15805494342, Size: 6270, Expected Digest: sha256:a6944b7df3db0b30e9a27dbdbbb087a5b0d8844394b17280bc35bbed950b9fd4)
+2026-12-04T03:38:33.4706800Z - oracle-records-11 (ID: 15805363375, Size: 6304, Expected Digest: sha256:19bd93652c2bf57ec790dd1eb5fbb87c03b328a09e7d46bfc014ad27a99b56ba)
+2026-12-04T03:38:33.4707774Z - oracle-records-12 (ID: 15805175810, Size: 6396, Expected Digest: sha256:d58f16c2f2a0d148eb85e9d6a0f5e2c9fe267ec4b3553d3edf9a48a8d85d6548)
+2026-12-04T03:38:33.4708756Z - oracle-records-3 (ID: 15805136201, Size: 6574, Expected Digest: sha256:c90f3aa24f5f8da1ce1248a547e76325c5f2bb776a9d7de40e4d66ea0d8ce468)
+2026-12-04T03:38:33.4709793Z - oracle-records-4 (ID: 15804963615, Size: 7040, Expected Digest: sha256:b732c22357529900b3837abdad8376976a06741ec00e3d9da522f1ea3add07fa)
+2026-12-04T03:38:33.4711380Z - oracle-records-8 (ID: 15804710392, Size: 6336, Expected Digest: sha256:12bf6f9038cc75db2946f3122afcf5e8524d54fbe4f5ddd510289a6c17aa821b)
+2026-12-04T03:38:33.4712795Z - oracle-records-5 (ID: 15804618174, Size: 6375, Expected Digest: sha256:ffaae4d50a2e819f004b8cbc34e890aabf1183ec956e252f7fc0cf4bff14a9e3)
+2026-12-04T03:38:33.4714229Z - oracle-records-2 (ID: 15804617653, Size: 7002, Expected Digest: sha256:719a5217f6e7f18c8ee1beb8bd1ca17563591676aec405fa0c9a5df42babde49)
+2026-12-04T03:38:33.4715486Z - oracle-records-7 (ID: 15804453133, Size: 5876, Expected Digest: sha256:d4183fdbf779b5ff34253d88f7435cc4ab046b82d045aa22cb21ef4f4d368274)
+2026-12-04T03:38:33.4716610Z - oracle-records-6 (ID: 15804275184, Size: 6502, Expected Digest: sha256:b7a2cabb55d3964c11897dac220eb0f456eb517e1fb6a0c2211b26f0a3214c4f)
+2026-12-04T03:38:33.4717835Z - oracle-records-10 (ID: 15803679366, Size: 7254, Expected Digest: sha256:5880d0b16a114138020d2663e0c4602ea0422326fa53bb8b02a348231fc3112b)
+2026-12-04T03:38:33.4718825Z - oracle-records-1 (ID: 15803669657, Size: 6420, Expected Digest: sha256:5fd13b8d5a0a1ff066716ad313084ba131a832499b9040445d204f46c8dda0d4)
+2026-12-04T03:38:33.8646598Z Redirecting to blob download url: https://productionresultssa15.blob.core.windows.net/actions-results/f84ab6f0-d20b-4833-a494-46fd78d61bcf/workflow-job-run-e0ad2dad-d46d-53f7-a3ea-990de15f83fe/artifacts/029d7039a2f6886eaf3543f52576254be005b9011a603d2c4e7cc88b6333dc5d.zip
+2026-12-04T03:38:33.8648505Z Starting download of artifact to: /home/runner/work/rheon/rheon/records/oracle-records-7
+2026-12-04T03:38:33.8765395Z Redirecting to blob download url: https://productionresultssa15.blob.core.windows.net/actions-results/f84ab6f0-d20b-4833-a494-46fd78d61bcf/workflow-job-run-cb843198-c9f0-5f8f-9cd0-9d77cdfd22be/artifacts/5eda91ada9e466738f70ee2349d64e536c9f2ea09e7eda817c98ed70a3bb6ce5.zip
+2026-12-04T03:38:33.8766776Z Starting download of artifact to: /home/runner/work/rheon/rheon/records/oracle-records-3
+2026-12-04T03:38:33.8866717Z Redirecting to blob download url: https://productionresultssa15.blob.core.windows.net/actions-results/f84ab6f0-d20b-4833-a494-46fd78d61bcf/workflow-job-run-a14bcb68-2d81-552f-878d-886026853130/artifacts/aa28aa0f9977447eebde3aa7191e7abee78cd441da864473f4a72f0fb759a795.zip
+2026-12-04T03:38:33.8869322Z Starting download of artifact to: /home/runner/work/rheon/rheon/records/oracle-records-9
+2026-12-04T03:38:33.8973271Z Redirecting to blob download url: https://productionresultssa15.blob.core.windows.net/actions-results/f84ab6f0-d20b-4833-a494-46fd78d61bcf/workflow-job-run-cda4e85b-7de0-5578-a465-8a4ea806a58a/artifacts/2ecd10d4694a024659101ec815642eeb87cd420619bd164e2d9cf807b6602066.zip
+2026-12-04T03:38:33.8975317Z Starting download of artifact to: /home/runner/work/rheon/rheon/records/oracle-records-10
+2026-12-04T03:38:33.8995531Z Redirecting to blob download url: https://productionresultssa15.blob.core.windows.net/actions-results/f84ab6f0-d20b-4833-a494-46fd78d61bcf/workflow-job-run-a4571f68-2682-596d-b2f6-78a443c1a5ca/artifacts/ae6d6a301ccaba2990e773d6ad9b1c1a7283bb6cd5dceb78c3b094af681b5093.zip
+2026-12-04T03:38:33.8997674Z Starting download of artifact to: /home/runner/work/rheon/rheon/records/oracle-records-8
+2026-12-04T03:38:33.9036315Z Redirecting to blob download url: https://productionresultssa15.blob.core.windows.net/actions-results/f84ab6f0-d20b-4833-a494-46fd78d61bcf/workflow-job-run-8897224b-a4aa-5c34-9e63-b0da1dfc1c1b/artifacts/f586824685707ab6e8cf4cf4b304bc309bace79b594b071abf4209f6ce6e403d.zip
+2026-12-04T03:38:33.9038317Z Starting download of artifact to: /home/runner/work/rheon/rheon/records/oracle-records-2
+2026-12-04T03:38:33.9050694Z Redirecting to blob download url: https://productionresultssa15.blob.core.windows.net/actions-results/f84ab6f0-d20b-4833-a494-46fd78d61bcf/workflow-job-run-006a2e4d-b161-53d4-b98c-0dc3607ca982/artifacts/88a7e9b18b085b4451825b316620af8408d7bed6f700ee186a2d89fac0b06721.zip
+2026-12-04T03:38:33.9053030Z Starting download of artifact to: /home/runner/work/rheon/rheon/records/oracle-records-5
+2026-12-04T03:38:33.9240748Z Redirecting to blob download url: https://productionresultssa15.blob.core.windows.net/actions-results/f84ab6f0-d20b-4833-a494-46fd78d61bcf/workflow-job-run-8361fba7-5ab2-544a-8ebd-ea2206b691c2/artifacts/20e87536f6c994b7a7d3abf00939d9bb2e0a9f3e9c4616a753d5c598cb498ac3.zip
+2026-12-04T03:38:33.9243398Z Starting download of artifact to: /home/runner/work/rheon/rheon/records/oracle-records-11
+2026-12-04T03:38:33.9323265Z Redirecting to blob download url: https://productionresultssa15.blob.core.windows.net/actions-results/f84ab6f0-d20b-4833-a494-46fd78d61bcf/workflow-job-run-bbb57433-04a1-5670-88ad-d3c1523f1973/artifacts/1659b4acbf585e6fc6e25f31cbb6d875708c217787d595cf8768f266b437eee4.zip
+2026-12-04T03:38:33.9326094Z Starting download of artifact to: /home/runner/work/rheon/rheon/records/oracle-records-1
+2026-12-04T03:38:33.9380435Z Redirecting to blob download url: https://productionresultssa15.blob.core.windows.net/actions-results/f84ab6f0-d20b-4833-a494-46fd78d61bcf/workflow-job-run-e56cae18-5bfe-5932-9948-be151d715f1f/artifacts/11ae2582a6fc4a8ca6088b0d3724b5638d64467f32b4d77a9069d6d664113d0c.zip
+2026-12-04T03:38:33.9382731Z Starting download of artifact to: /home/runner/work/rheon/rheon/records/oracle-records-12
+2026-12-04T03:38:33.9463926Z Redirecting to blob download url: https://productionresultssa15.blob.core.windows.net/actions-results/f84ab6f0-d20b-4833-a494-46fd78d61bcf/workflow-job-run-aed79aee-147f-5eae-99d8-4861ad24c7b8/artifacts/c756cad326fb101b0e2d6f4452a3904f8967f05412a4a03786723549332a1bf7.zip
+2026-12-04T03:38:33.9466128Z Starting download of artifact to: /home/runner/work/rheon/rheon/records/oracle-records-4
+2026-12-04T03:38:33.9475268Z Redirecting to blob download url: https://productionresultssa15.blob.core.windows.net/actions-results/f84ab6f0-d20b-4833-a494-46fd78d61bcf/workflow-job-run-4ccf6675-8049-57da-bf8c-f8d0daf0c7b3/artifacts/273786ee5783dc489c084f8cb24dcbd8d31b6a65d42a9bfcf4cf4825c8269c32.zip
+2026-12-04T03:38:33.9477224Z Starting download of artifact to: /home/runner/work/rheon/rheon/records/oracle-records-6
+2026-12-04T03:38:34.0157012Z (node:2199) [DEP0005] DeprecationWarning: Buffer() is deprecated due to security and usability issues. Please use the Buffer.alloc(), Buffer.allocUnsafe(), or Buffer.from() methods instead.
+2026-12-04T03:38:34.0158311Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-04T03:38:34.0347076Z SHA256 digest of downloaded artifact is d4183fdbf779b5ff34253d88f7435cc4ab046b82d045aa22cb21ef4f4d368274
+2026-12-04T03:38:34.0347911Z Artifact download completed successfully.
+2026-12-04T03:38:34.0432601Z SHA256 digest of downloaded artifact is 5880d0b16a114138020d2663e0c4602ea0422326fa53bb8b02a348231fc3112b
+2026-12-04T03:38:34.0433769Z Artifact download completed successfully.
+2026-12-04T03:38:34.0435582Z SHA256 digest of downloaded artifact is c90f3aa24f5f8da1ce1248a547e76325c5f2bb776a9d7de40e4d66ea0d8ce468
+2026-12-04T03:38:34.0436371Z Artifact download completed successfully.
+2026-12-04T03:38:34.0485613Z SHA256 digest of downloaded artifact is 719a5217f6e7f18c8ee1beb8bd1ca17563591676aec405fa0c9a5df42babde49
+2026-12-04T03:38:34.0486384Z Artifact download completed successfully.
+2026-12-04T03:38:34.0716396Z SHA256 digest of downloaded artifact is 12bf6f9038cc75db2946f3122afcf5e8524d54fbe4f5ddd510289a6c17aa821b
+2026-12-04T03:38:34.0717306Z Artifact download completed successfully.
+2026-12-04T03:38:34.0743901Z SHA256 digest of downloaded artifact is a6944b7df3db0b30e9a27dbdbbb087a5b0d8844394b17280bc35bbed950b9fd4
+2026-12-04T03:38:34.0744852Z Artifact download completed successfully.
+2026-12-04T03:38:34.0768061Z SHA256 digest of downloaded artifact is ffaae4d50a2e819f004b8cbc34e890aabf1183ec956e252f7fc0cf4bff14a9e3
+2026-12-04T03:38:34.0768877Z Artifact download completed successfully.
+2026-12-04T03:38:34.0916021Z SHA256 digest of downloaded artifact is d58f16c2f2a0d148eb85e9d6a0f5e2c9fe267ec4b3553d3edf9a48a8d85d6548
+2026-12-04T03:38:34.0916940Z Artifact download completed successfully.
+2026-12-04T03:38:34.0955929Z SHA256 digest of downloaded artifact is 19bd93652c2bf57ec790dd1eb5fbb87c03b328a09e7d46bfc014ad27a99b56ba
+2026-12-04T03:38:34.0956744Z Artifact download completed successfully.
+2026-12-04T03:38:34.1088889Z SHA256 digest of downloaded artifact is 5fd13b8d5a0a1ff066716ad313084ba131a832499b9040445d204f46c8dda0d4
+2026-12-04T03:38:34.1089620Z Artifact download completed successfully.
+2026-12-04T03:38:34.1186009Z SHA256 digest of downloaded artifact is b7a2cabb55d3964c11897dac220eb0f456eb517e1fb6a0c2211b26f0a3214c4f
+2026-12-04T03:38:34.1186726Z Artifact download completed successfully.
+2026-12-04T03:38:34.1250208Z SHA256 digest of downloaded artifact is b732c22357529900b3837abdad8376976a06741ec00e3d9da522f1ea3add07fa
+2026-12-04T03:38:34.1251669Z Artifact download completed successfully.
+2026-12-04T03:38:34.1252472Z Total of 12 artifact(s) downloaded
+2026-12-04T03:38:34.1256742Z Download artifact has finished successfully
+2026-12-04T03:38:34.1388417Z ##[group]Run python3 scripts/oracles.py raises
+2026-12-04T03:38:34.1389130Z python3 scripts/oracles.py raises
+2026-12-04T03:38:34.1415916Z shell: /usr/bin/bash -e {0}
+2026-12-04T03:38:34.1416437Z env:
+2026-12-04T03:38:34.1416837Z   CARGO_TERM_COLOR: always
+2026-12-04T03:38:34.1417336Z   CARGO_INCREMENTAL: 0
+2026-12-04T03:38:34.1417767Z   UV_PYTHON: 3.12
+2026-12-04T03:38:34.1418196Z ##[endgroup]
+2026-12-04T03:38:39.3843013Z oracles.toml: 63 committed versions read
+2026-12-04T03:38:39.3994916Z ##[group]Run python3 scripts/oracles.py check records --expect-shards 12 --measured measured.json
+2026-12-04T03:38:39.3995814Z python3 scripts/oracles.py check records --expect-shards 12 --measured measured.json
+2026-12-04T03:38:39.4018508Z shell: /usr/bin/bash -e {0}
+2026-12-04T03:38:39.4019411Z env:
+2026-12-04T03:38:39.4019808Z   CARGO_TERM_COLOR: always
+2026-12-04T03:38:39.4020297Z   CARGO_INCREMENTAL: 0
+2026-12-04T03:38:39.4020730Z   UV_PYTHON: 3.12
+2026-12-04T03:38:39.4021228Z ##[endgroup]
+2026-12-04T03:38:39.5260520Z ### Oracle ledger
+2026-12-04T03:38:39.5260884Z 
+2026-12-04T03:38:39.5261447Z 101 new, 1990 ok, 23 over, 180 under
+2026-12-04T03:38:39.5261993Z 
+2026-12-04T03:38:39.5262298Z **Past the ledger:**
+2026-12-04T03:38:39.5262728Z 
+2026-12-04T03:38:39.5264087Z - convergence.ewridge.prior_inf_at_500: its floor 1.1e-08 is 12 times the gap measured, 9.19954e-10: more than 8 times is neither measured nor derived. Tighten it to at most 7.35963e-09 in the test and the ledger, or pass `floor_derived=` naming the rounding bound it is
+2026-12-04T03:38:39.5266714Z - convergence.sgd_epsilon_insensitive.break_level_at_8.worst: 0.0699528 is 0.0699528 from its ideal 0, past the ledger's 0.0678142 (0.0678142) by more than 2%. Find what moved it; if that is the price of a change worth having, raise it with a [[raised]] entry naming the reason and a CHANGELOG line.
+2026-12-04T03:38:39.5268477Z - convergence.sgd_epsilon_insensitive.break_regime_at_12.p95: 0.0720438 is 0.0720438 from its ideal 0, past the ledger's 0.0692039 (0.0692039) by more than 2%. Find what moved it; if that is the price of a change worth having, raise it with a [[raised]] entry naming the reason and a CHANGELOG line.
+2026-12-04T03:38:39.5270205Z - convergence.sgd_epsilon_insensitive.break_slope_at_8.worst: 0.074638 is 0.074638 from its ideal 0, past the ledger's 0.0719897 (0.0719897) by more than 2%. Find what moved it; if that is the price of a change worth having, raise it with a [[raised]] entry naming the reason and a CHANGELOG line.
+2026-12-04T03:38:39.5272035Z - convergence.sgd_epsilon_insensitive.consistency_at_8000.p95: 0.0140384 is 0.0140384 from its ideal 0, past the ledger's 0.013702 (0.013702) by more than 2%. Find what moved it; if that is the price of a change worth having, raise it with a [[raised]] entry naming the reason and a CHANGELOG line.
+2026-12-04T03:38:39.5273726Z - convergence.sgd_rates.quantile_power_0_5_at_2000.p95: 0.092902 is 0.092902 from its ideal 0, past the ledger's 0.0908481 (0.0908481) by more than 2%. Find what moved it; if that is the price of a change worth having, raise it with a [[raised]] entry naming the reason and a CHANGELOG line.
+2026-12-04T03:38:39.5275376Z - convergence.sgd_rates.quantile_power_0_5_at_8000.worst: 0.0774109 is 0.0774109 from its ideal 0, past the ledger's 0.0755933 (0.0755933) by more than 2%. Find what moved it; if that is the price of a change worth having, raise it with a [[raised]] entry naming the reason and a CHANGELOG line.
+2026-12-04T03:38:39.5276955Z - convergence.sgd_squared.wild_inf_at_8000.p95: 4.54715 is 4.54715 from its ideal 0, past the ledger's 4.43232 (4.43232) by more than 2%. Find what moved it; if that is the price of a change worth having, raise it with a [[raised]] entry naming the reason and a CHANGELOG line.
+2026-12-04T03:38:39.5278722Z - convergence_conditioning.nist_ewridge_rls_gram.wampler2_gram_unstandardized: its floor 1.2e-09 is 20 times the gap measured, 5.94519e-11: more than 8 times is neither measured nor derived. Tighten it to at most 4.75615e-10 in the test and the ledger, or pass `floor_derived=` naming the rounding bound it is
+2026-12-04T03:38:39.5280526Z - convergence_conditioning.nist_ewridge_rls_gram.wampler3_gram_standardized: its floor 8.5e-10 is 8 times the gap measured, 1.03542e-10: more than 8 times is neither measured nor derived. Tighten it to at most 8.2834e-10 in the test and the ledger, or pass `floor_derived=` naming the rounding bound it is
+2026-12-04T03:38:39.5282859Z - convergence_conditioning.nist_ewridge_rls_gram.wampler5_gram_standardized: its floor 3.9e-10 is 13 times the gap measured, 2.96715e-11: more than 8 times is neither measured nor derived. Tighten it to at most 2.37372e-10 in the test and the ledger, or pass `floor_derived=` naming the rounding bound it is
+2026-12-04T03:38:39.5284685Z - hoeffding_tree_regressor.river_accuracy.tail_mae_excess_vs_tebst.worst: 0.216939 is 0.216939 from its ideal 0, past the ledger's 0.207383 (0.207383) by more than 2%. Find what moved it; if that is the price of a change worth having, raise it with a [[raised]] entry naming the reason and a CHANGELOG line.
+2026-12-04T03:38:39.5286433Z - hoeffding_tree_regressor.river_accuracy.tail_mae_rheon.worst: 0.523909 is 0.523909 from its ideal 0, past the ledger's 0.506267 (0.506267) by more than 2%. Find what moved it; if that is the price of a change worth having, raise it with a [[raised]] entry naming the reason and a CHANGELOG line.
+2026-12-04T03:38:39.5288229Z - learning_rate.schedules.sgd_logistic_inv_scaling_at_1000.worst: 0.00517195 is 0.00517195 from its ideal 0, past the ledger's 0.00504297 (0.00504297) by more than 2%. Find what moved it; if that is the price of a change worth having, raise it with a [[raised]] entry naming the reason and a CHANGELOG line.
+2026-12-04T03:38:39.5290026Z - learning_rate.schedules.sgd_quantile_0p9_inv_scaling_at_100000.worst: 0.000508657 is 0.000508657 from its ideal 0, past the ledger's 0.000490733 (0.000490733) by more than 2%. Find what moved it; if that is the price of a change worth having, raise it with a [[raised]] entry naming the reason and a CHANGELOG line.
+2026-12-04T03:38:39.5292133Z - oracles.quantile_huge_ridge.tau_0_9_n_20000_smoothed_in_se.p95: 0.109483 is 0.109483 from its ideal 0, past the ledger's 0.107118 (0.107118) by more than 2%. Find what moved it; if that is the price of a change worth having, raise it with a [[raised]] entry naming the reason and a CHANGELOG line.
+2026-12-04T03:38:39.5294366Z - oracles.quantile_huge_ridge.tau_0_9_n_5000_smoothed.worst: 0.0121077 is 0.0121077 from its ideal 0, past the ledger's 0.0118157 (0.0118157) by more than 2%. Find what moved it; if that is the price of a change worth having, raise it with a [[raised]] entry naming the reason and a CHANGELOG line.
+2026-12-04T03:38:39.5296078Z - oracles.quantile_huge_ridge.tau_0_9_n_5000_smoothed.p95: 0.0105418 is 0.0105418 from its ideal 0, past the ledger's 0.0103028 (0.0103028) by more than 2%. Find what moved it; if that is the price of a change worth having, raise it with a [[raised]] entry naming the reason and a CHANGELOG line.
+2026-12-04T03:38:39.5297738Z - oracles.quantile_huge_ridge.tau_0_9_n_5000_smoothed_in_se.worst: 0.201721 is 0.201721 from its ideal 0, past the ledger's 0.196856 (0.196856) by more than 2%. Find what moved it; if that is the price of a change worth having, raise it with a [[raised]] entry naming the reason and a CHANGELOG line.
+2026-12-04T03:38:39.5299456Z - oracles.quantile_huge_ridge.tau_0_9_n_80000_smoothed.p95: 0.00238819 is 0.00238819 from its ideal 0, past the ledger's 0.00233735 (0.00233735) by more than 2%. Find what moved it; if that is the price of a change worth having, raise it with a [[raised]] entry naming the reason and a CHANGELOG line.
+2026-12-04T03:38:39.5301334Z - oracles.quantile_huge_ridge.tau_0_9_n_80000_smoothed_in_se.p95: 0.15398 is 0.15398 from its ideal 0, past the ledger's 0.150702 (0.150702) by more than 2%. Find what moved it; if that is the price of a change worth having, raise it with a [[raised]] entry naming the reason and a CHANGELOG line.
+2026-12-04T03:38:39.5302994Z - sarima_filter.filter_grid.arma_24_ulps: its floor 8 is above a gap of 0, any multiple of the gap measured, 0: more than 8 times is neither measured nor derived. Tighten it to at most 0 in the test and the ledger, or pass `floor_derived=` naming the rounding bound it is
+2026-12-04T03:38:39.5304733Z - second_opinion_hmm.hmm_batch_limit.transitions_over_tolerance.worst: 0.122669 is 0.122669 from its ideal 0, past the ledger's 0.118761 (0.118761) by more than 2%. Find what moved it; if that is the price of a change worth having, raise it with a [[raised]] entry naming the reason and a CHANGELOG line.
+2026-12-04T03:38:39.5305663Z 
+2026-12-04T03:38:39.5305813Z **Tighten:**
+2026-12-04T03:38:39.5306045Z 
+2026-12-04T03:38:39.5306681Z - convergence.expectile.consistency_at_500.worst: 0.00465084 is 0.00465084 from its ideal, under the ledger's 0.018688 (0.018688) by more than 2%: tighten it to 0.00465084 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5307960Z - convergence.expectile.consistency_at_500.p95: 0.00168717 is 0.00168717 from its ideal, under the ledger's 0.0116733 (0.0116733) by more than 2%: tighten it to 0.00168717 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5309270Z - convergence.glm.break_level_at_12.worst: 0.00116317 is 0.00116317 from its ideal, under the ledger's 0.00167432 (0.00167432) by more than 2%: tighten it to 0.00116317 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5310514Z - convergence.glm.break_level_at_12.p95: 0.000898004 is 0.000898004 from its ideal, under the ledger's 0.00115833 (0.00115833) by more than 2%: tighten it to 0.000898004 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5311962Z - convergence.glm.break_regime_at_12.worst: 0.0246889 is 0.0246889 from its ideal, under the ledger's 0.0319232 (0.0319232) by more than 2%: tighten it to 0.0246889 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5313173Z - convergence.glm.break_regime_at_12.p95: 0.0184337 is 0.0184337 from its ideal, under the ledger's 0.0254385 (0.0254385) by more than 2%: tighten it to 0.0184337 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5314340Z - convergence.glm.break_slope_at_12.worst: 0.00145574 is 0.00145574 from its ideal, under the ledger's 0.00241687 (0.00241687) by more than 2%: tighten it to 0.00145574 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5315730Z - convergence.glm.break_slope_at_12.p95: 0.00114201 is 0.00114201 from its ideal, under the ledger's 0.00186434 (0.00186434) by more than 2%: tighten it to 0.00114201 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5316943Z - convergence.glm.consistency_at_2000.worst: 0.00305155 is 0.00305155 from its ideal, under the ledger's 0.00364724 (0.00364724) by more than 2%: tighten it to 0.00305155 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5318189Z - convergence.glm.consistency_at_2000.p95: 0.00120001 is 0.00120001 from its ideal, under the ledger's 0.00163478 (0.00163478) by more than 2%: tighten it to 0.00120001 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5319413Z - convergence.glm.consistency_at_32000.worst: 0.000379723 is 0.000379723 from its ideal, under the ledger's 0.000417268 (0.000417268) by more than 2%: tighten it to 0.000379723 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5320714Z - convergence.glm.consistency_at_32000.p95: 0.000174993 is 0.000174993 from its ideal, under the ledger's 0.000253538 (0.000253538) by more than 2%: tighten it to 0.000174993 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5322177Z - convergence.glm.consistency_at_500.worst: 0.00403481 is 0.00403481 from its ideal, under the ledger's 0.0135284 (0.0135284) by more than 2%: tighten it to 0.00403481 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5323372Z - convergence.glm.consistency_at_500.p95: 0.00321036 is 0.00321036 from its ideal, under the ledger's 0.00757233 (0.00757233) by more than 2%: tighten it to 0.00321036 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5324614Z - convergence.glm.consistency_at_8000.worst: 0.00116478 is 0.00116478 from its ideal, under the ledger's 0.00128203 (0.00128203) by more than 2%: tighten it to 0.00116478 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5325843Z - convergence.glm.consistency_at_8000.p95: 0.000298589 is 0.000298589 from its ideal, under the ledger's 0.000600322 (0.000600322) by more than 2%: tighten it to 0.000298589 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5327123Z - convergence.glm.start_200_at_3200.worst: 0.00362162 is 0.00362162 from its ideal, under the ledger's 0.00529491 (0.00529491) by more than 2%: tighten it to 0.00362162 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5328347Z - convergence.glm.start_200_at_3200.p95: 0.00290891 is 0.00290891 from its ideal, under the ledger's 0.00318918 (0.00318918) by more than 2%: tighten it to 0.00290891 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5329532Z - convergence.sgd_epsilon_insensitive.break_slope_at_8.p95: 0.06603 is 0.06603 from its ideal, under the ledger's 0.0686168 (0.0686168) by more than 2%: tighten it to 0.06603 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5330816Z - convergence.sgd_epsilon_insensitive.consistency_at_2000.worst: 0.0381254 is 0.0381254 from its ideal, under the ledger's 0.0391423 (0.0391423) by more than 2%: tighten it to 0.0381254 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5332310Z - convergence.sgd_epsilon_insensitive.consistency_at_500.p95: 0.0692414 is 0.0692414 from its ideal, under the ledger's 0.0717266 (0.0717266) by more than 2%: tighten it to 0.0692414 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5333775Z - convergence.sgd_epsilon_insensitive.start_200_at_3200.worst: 0.0791356 is 0.0791356 from its ideal, under the ledger's 0.0845456 (0.0845456) by more than 2%: tighten it to 0.0791356 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5335064Z - convergence.sgd_epsilon_insensitive.start_200_at_3200.p95: 0.0693964 is 0.0693964 from its ideal, under the ledger's 0.074393 (0.074393) by more than 2%: tighten it to 0.0693964 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5336330Z - convergence.sgd_logistic.consistency_at_2000.worst: 0.274073 is 0.274073 from its ideal, under the ledger's 1.73621 (1.73621) by more than 2%: tighten it to 0.274073 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5337575Z - convergence.sgd_logistic.consistency_at_2000.p95: 0.142067 is 0.142067 from its ideal, under the ledger's 1.21217 (1.21217) by more than 2%: tighten it to 0.142067 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5338809Z - convergence.sgd_logistic.consistency_at_32000.worst: 0.0264558 is 0.0264558 from its ideal, under the ledger's 0.31677 (0.31677) by more than 2%: tighten it to 0.0264558 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5340065Z - convergence.sgd_logistic.consistency_at_32000.p95: 0.0229031 is 0.0229031 from its ideal, under the ledger's 0.232624 (0.232624) by more than 2%: tighten it to 0.0229031 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5341404Z - convergence.sgd_logistic.consistency_at_500.worst: 0.467995 is 0.467995 from its ideal, under the ledger's 2.56825 (2.56825) by more than 2%: tighten it to 0.467995 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5342612Z - convergence.sgd_logistic.consistency_at_500.p95: 0.363629 is 0.363629 from its ideal, under the ledger's 2.06819 (2.06819) by more than 2%: tighten it to 0.363629 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5343876Z - convergence.sgd_logistic.consistency_at_8000.worst: 0.0712983 is 0.0712983 from its ideal, under the ledger's 0.801228 (0.801228) by more than 2%: tighten it to 0.0712983 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5345447Z - convergence.sgd_logistic.consistency_at_8000.p95: 0.0582223 is 0.0582223 from its ideal, under the ledger's 0.563158 (0.563158) by more than 2%: tighten it to 0.0582223 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5347399Z - convergence.sgd_logistic.start_inf_truth_at_2000.worst: 1.62092 is 1.62092 from its ideal, under the ledger's 2.97241 (2.97241) by more than 2%: tighten it to 1.62092 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5348750Z - convergence.sgd_logistic.start_inf_truth_at_2000.p95: 1.53352 is 1.53352 from its ideal, under the ledger's 2.7122 (2.7122) by more than 2%: tighten it to 1.53352 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5349997Z - convergence.sgd_logistic.start_inf_truth_at_32000.worst: 0.202884 is 0.202884 from its ideal, under the ledger's 0.338397 (0.338397) by more than 2%: tighten it to 0.202884 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5351541Z - convergence.sgd_logistic.start_inf_truth_at_32000.p95: 0.193852 is 0.193852 from its ideal, under the ledger's 0.336551 (0.336551) by more than 2%: tighten it to 0.193852 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5352808Z - convergence.sgd_logistic.start_inf_truth_at_500.worst: 2.77116 is 2.77116 from its ideal, under the ledger's 4.32459 (4.32459) by more than 2%: tighten it to 2.77116 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5354086Z - convergence.sgd_logistic.start_inf_truth_at_500.p95: 2.63017 is 2.63017 from its ideal, under the ledger's 4.23716 (4.23716) by more than 2%: tighten it to 2.63017 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5355332Z - convergence.sgd_logistic.start_inf_truth_at_8000.worst: 0.617865 is 0.617865 from its ideal, under the ledger's 1.11498 (1.11498) by more than 2%: tighten it to 0.617865 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5356680Z - convergence.sgd_logistic.start_inf_truth_at_8000.p95: 0.58968 is 0.58968 from its ideal, under the ledger's 1.08714 (1.08714) by more than 2%: tighten it to 0.58968 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5358045Z - convergence.sgd_poisson.consistency_at_2000.worst: 0.0816827 is 0.0816827 from its ideal, under the ledger's 0.305498 (0.305498) by more than 2%: tighten it to 0.0816827 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5359302Z - convergence.sgd_poisson.consistency_at_2000.p95: 0.053782 is 0.053782 from its ideal, under the ledger's 0.103888 (0.103888) by more than 2%: tighten it to 0.053782 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5360586Z - convergence.sgd_poisson.consistency_at_32000.worst: 0.023548 is 0.023548 from its ideal, under the ledger's 0.0964295 (0.0964295) by more than 2%: tighten it to 0.023548 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5362228Z - convergence.sgd_poisson.consistency_at_32000.p95: 0.0186167 is 0.0186167 from its ideal, under the ledger's 0.0315511 (0.0315511) by more than 2%: tighten it to 0.0186167 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5363499Z - convergence.sgd_poisson.consistency_at_500.worst: 0.140913 is 0.140913 from its ideal, under the ledger's 0.425606 (0.425606) by more than 2%: tighten it to 0.140913 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5364750Z - convergence.sgd_poisson.consistency_at_500.p95: 0.0916968 is 0.0916968 from its ideal, under the ledger's 0.171839 (0.171839) by more than 2%: tighten it to 0.0916968 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5366167Z - convergence.sgd_poisson.consistency_at_8000.worst: 0.0395579 is 0.0395579 from its ideal, under the ledger's 0.166823 (0.166823) by more than 2%: tighten it to 0.0395579 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5367775Z - convergence.sgd_poisson.consistency_at_8000.p95: 0.0253684 is 0.0253684 from its ideal, under the ledger's 0.0528737 (0.0528737) by more than 2%: tighten it to 0.0253684 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5369049Z - convergence.sgd_poisson.start_inf_truth_at_2000.worst: 1.01176 is 1.01176 from its ideal, under the ledger's 1.08273 (1.08273) by more than 2%: tighten it to 1.01176 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5370350Z - convergence.sgd_poisson.start_inf_truth_at_32000.worst: 0.363293 is 0.363293 from its ideal, under the ledger's 0.432967 (0.432967) by more than 2%: tighten it to 0.363293 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5371819Z - convergence.sgd_poisson.start_inf_truth_at_32000.p95: 0.323563 is 0.323563 from its ideal, under the ledger's 0.346088 (0.346088) by more than 2%: tighten it to 0.323563 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5373079Z - convergence.sgd_poisson.start_inf_truth_at_500.worst: 1.29528 is 1.29528 from its ideal, under the ledger's 1.37642 (1.37642) by more than 2%: tighten it to 1.29528 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5374478Z - convergence.sgd_poisson.start_inf_truth_at_8000.worst: 0.591947 is 0.591947 from its ideal, under the ledger's 0.659048 (0.659048) by more than 2%: tighten it to 0.591947 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5375768Z - convergence.sgd_poisson.start_inf_truth_at_8000.p95: 0.564881 is 0.564881 from its ideal, under the ledger's 0.579324 (0.579324) by more than 2%: tighten it to 0.564881 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5377049Z - convergence.sgd_quantile.break_slope_at_12.p95: 0.0321442 is 0.0321442 from its ideal, under the ledger's 0.0345888 (0.0345888) by more than 2%: tighten it to 0.0321442 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5378324Z - convergence.sgd_quantile.consistency_at_2000.worst: 0.228453 is 0.228453 from its ideal, under the ledger's 0.242075 (0.242075) by more than 2%: tighten it to 0.228453 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5379639Z - convergence.sgd_quantile.consistency_at_2000.p95: 0.105827 is 0.105827 from its ideal, under the ledger's 0.114906 (0.114906) by more than 2%: tighten it to 0.105827 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5380899Z - convergence.sgd_quantile.consistency_at_32000.worst: 0.0179441 is 0.0179441 from its ideal, under the ledger's 0.0200004 (0.0200004) by more than 2%: tighten it to 0.0179441 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5382396Z - convergence.sgd_quantile.consistency_at_32000.p95: 0.0098643 is 0.0098643 from its ideal, under the ledger's 0.0109955 (0.0109955) by more than 2%: tighten it to 0.0098643 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5383685Z - convergence.sgd_quantile.consistency_at_500.worst: 0.496833 is 0.496833 from its ideal, under the ledger's 0.525263 (0.525263) by more than 2%: tighten it to 0.496833 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5384923Z - convergence.sgd_quantile.consistency_at_500.p95: 0.258758 is 0.258758 from its ideal, under the ledger's 0.278177 (0.278177) by more than 2%: tighten it to 0.258758 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5386295Z - convergence.sgd_quantile.consistency_at_8000.worst: 0.0695597 is 0.0695597 from its ideal, under the ledger's 0.0769567 (0.0769567) by more than 2%: tighten it to 0.0695597 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5387590Z - convergence.sgd_quantile.consistency_at_8000.p95: 0.0383461 is 0.0383461 from its ideal, under the ledger's 0.0395978 (0.0395978) by more than 2%: tighten it to 0.0383461 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5388812Z - convergence.sgd_quantile.large_level_at_8000.worst: 0.0351637 is 0.0351637 from its ideal, under the ledger's 0.042653 (0.042653) by more than 2%: tighten it to 0.0351637 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5390086Z - convergence.sgd_quantile.large_level_at_8000.p95: 0.026569 is 0.026569 from its ideal, under the ledger's 0.027637 (0.027637) by more than 2%: tighten it to 0.026569 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5391540Z - convergence.sgd_quantile.level_zero_at_8000.worst: 0.0351637 is 0.0351637 from its ideal, under the ledger's 0.042653 (0.042653) by more than 2%: tighten it to 0.0351637 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5392830Z - convergence.sgd_quantile.level_zero_at_8000.p95: 0.026569 is 0.026569 from its ideal, under the ledger's 0.027637 (0.027637) by more than 2%: tighten it to 0.026569 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5394140Z - convergence.sgd_rates.quantile_power_0_5_at_32000.worst: 0.0526512 is 0.0526512 from its ideal, under the ledger's 0.0558645 (0.0558645) by more than 2%: tighten it to 0.0526512 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5395407Z - convergence.sgd_rates.quantile_power_0_5_at_500.worst: 0.142297 is 0.142297 from its ideal, under the ledger's 0.149401 (0.149401) by more than 2%: tighten it to 0.142297 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5396628Z - convergence.sgd_rates.quantile_power_0_5_at_500.p95: 0.128769 is 0.128769 from its ideal, under the ledger's 0.142518 (0.142518) by more than 2%: tighten it to 0.128769 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5397930Z - convergence.sgd_squared.consistency_at_2000.worst: 0.0161999 is 0.0161999 from its ideal, under the ledger's 0.028896 (0.028896) by more than 2%: tighten it to 0.0161999 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5399181Z - convergence.sgd_squared.consistency_at_2000.p95: 0.0152606 is 0.0152606 from its ideal, under the ledger's 0.0182088 (0.0182088) by more than 2%: tighten it to 0.0152606 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5400437Z - convergence.sgd_squared.consistency_at_500.worst: 0.0669959 is 0.0669959 from its ideal, under the ledger's 0.0784736 (0.0784736) by more than 2%: tighten it to 0.0669959 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5401833Z - convergence.sgd_squared.consistency_at_500.p95: 0.0392818 is 0.0392818 from its ideal, under the ledger's 0.0660432 (0.0660432) by more than 2%: tighten it to 0.0392818 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5403167Z - convergence.sgd_squared.consistency_at_8000.p95: 0.0063379 is 0.0063379 from its ideal, under the ledger's 0.00688701 (0.00688701) by more than 2%: tighten it to 0.0063379 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5404427Z - convergence.sgd_squared.large_level_at_8000.worst: 0.00734022 is 0.00734022 from its ideal, under the ledger's 0.00773999 (0.00773999) by more than 2%: tighten it to 0.00734022 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5405688Z - convergence.sgd_squared.level_zero_at_8000.worst: 0.00734022 is 0.00734022 from its ideal, under the ledger's 0.00773999 (0.00773999) by more than 2%: tighten it to 0.00734022 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5406917Z - convergence.sgd_squared.t2_inf_at_2000.p95: 0.0303894 is 0.0303894 from its ideal, under the ledger's 0.0338774 (0.0338774) by more than 2%: tighten it to 0.0303894 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5408089Z - learning_rate.constant_rate.excess_at_100.worst: 5.53727 is 5.53727 from its ideal, under the ledger's 5.66923 (5.66923) by more than 2%: tighten it to 5.53727 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5409355Z - learning_rate.libsvm_passes.a9a_sgd_pass_1.worst: 0.00915151 is 0.00915151 from its ideal, under the ledger's 0.00963039 (0.00963039) by more than 2%: tighten it to 0.00915151 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5410619Z - learning_rate.libsvm_passes.a9a_sgd_pass_1.p95: 0.00915151 is 0.00915151 from its ideal, under the ledger's 0.00963039 (0.00963039) by more than 2%: tighten it to 0.00915151 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5412163Z - learning_rate.schedules.sgd_quantile_0p9_inv_scaling_at_1000.p95: 0.0278227 is 0.0278227 from its ideal, under the ledger's 0.0297867 (0.0297867) by more than 2%: tighten it to 0.0278227 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5413552Z - learning_rate.schedules.sgd_quantile_0p9_inv_scaling_at_10000.p95: 0.00113919 is 0.00113919 from its ideal, under the ledger's 0.00123721 (0.00123721) by more than 2%: tighten it to 0.00113919 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5414923Z - learning_rate.schedules.sgd_quantile_0p9_inv_scaling_at_100000.p95: 0.00034068 is 0.00034068 from its ideal, under the ledger's 0.00035155 (0.00035155) by more than 2%: tighten it to 0.00034068 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5416258Z - learning_rate.schedules.sgd_quantile_inv_scaling_at_10000.p95: 0.00349422 is 0.00349422 from its ideal, under the ledger's 0.00359374 (0.00359374) by more than 2%: tighten it to 0.00349422 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5417593Z - learning_rate.schedules.sgd_quantile_inv_scaling_at_100000.worst: 0.00250427 is 0.00250427 from its ideal, under the ledger's 0.00256265 (0.00256265) by more than 2%: tighten it to 0.00250427 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5418931Z - oracles.quantile_eps.eps_0_5_n_5000_from_the_smoothed_fit.worst: 0.0421391 is 0.0421391 from its ideal, under the ledger's 0.0444493 (0.0444493) by more than 2%: tighten it to 0.0421391 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5420322Z - oracles.quantile_eps.eps_0_5_n_5000_from_the_smoothed_fit.p95: 0.0310256 is 0.0310256 from its ideal, under the ledger's 0.0331394 (0.0331394) by more than 2%: tighten it to 0.0310256 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5421910Z - oracles.quantile_eps.eps_0_5_n_80000_from_the_smoothed_fit.worst: 0.0110707 is 0.0110707 from its ideal, under the ledger's 0.0114648 (0.0114648) by more than 2%: tighten it to 0.0110707 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5423186Z - second_opinion_dcc.dcc_batch.adcc2_gap_se.p95: 0.563997 is 0.563997 from its ideal, under the ledger's 0.633817 (0.633817) by more than 2%: tighten it to 0.563997 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5424389Z - second_opinion_garch.arch_grids.wait_clear_share.worst: 0.921053 is 0.0789474 from its ideal, under the ledger's 0.902632 (0.0973684) by more than 6%: tighten it to 0.9210526 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5425681Z - second_opinion_garch.arch_grids.wait_clear_share.p95: 0.921053 is 0.0789474 from its ideal, under the ledger's 0.902632 (0.0973684) by more than 6%: tighten it to 0.9210526 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5427000Z - second_opinion_glm.glum_twenty.gamma_100000_to_glum.worst: 0.0576416 is 0.0576416 from its ideal, under the ledger's 0.0991161 (0.0991161) by more than 2%: tighten it to 0.0576416 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5428293Z - second_opinion_glm.glum_twenty.gamma_100000_to_glum.p95: 0.0576416 is 0.0576416 from its ideal, under the ledger's 0.0991161 (0.0991161) by more than 2%: tighten it to 0.0576416 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5429584Z - second_opinion_glm.glum_twenty.gamma_100000_to_statsmodels.worst: 0.0568711 is 0.0568711 from its ideal, under the ledger's 0.0968934 (0.0968934) by more than 2%: tighten it to 0.0568711 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5430946Z - second_opinion_glm.glum_twenty.gamma_100000_to_statsmodels.p95: 0.0568711 is 0.0568711 from its ideal, under the ledger's 0.0968934 (0.0968934) by more than 2%: tighten it to 0.0568711 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5432412Z - second_opinion_glm.glum_twenty.gamma_10000_to_glum.worst: 0.148759 is 0.148759 from its ideal, under the ledger's 0.152232 (0.152232) by more than 2%: tighten it to 0.148759 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5434117Z - second_opinion_glm.glum_twenty.gamma_10000_to_glum.p95: 0.148759 is 0.148759 from its ideal, under the ledger's 0.152232 (0.152232) by more than 2%: tighten it to 0.148759 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5435412Z - second_opinion_glm.glum_twenty.poisson_100000_to_glum.worst: 0.0231505 is 0.0231505 from its ideal, under the ledger's 0.126098 (0.126098) by more than 2%: tighten it to 0.0231505 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5436662Z - second_opinion_glm.glum_twenty.poisson_100000_to_glum.p95: 0.0231505 is 0.0231505 from its ideal, under the ledger's 0.126098 (0.126098) by more than 2%: tighten it to 0.0231505 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5437987Z - second_opinion_glm.glum_twenty.poisson_100000_to_statsmodels.worst: 0.0233462 is 0.0233462 from its ideal, under the ledger's 0.125039 (0.125039) by more than 2%: tighten it to 0.0233462 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5439339Z - second_opinion_glm.glum_twenty.poisson_100000_to_statsmodels.p95: 0.0233462 is 0.0233462 from its ideal, under the ledger's 0.125039 (0.125039) by more than 2%: tighten it to 0.0233462 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5440615Z - second_opinion_glm.glum_twenty.poisson_10000_to_glum.worst: 0.100279 is 0.100279 from its ideal, under the ledger's 0.228974 (0.228974) by more than 2%: tighten it to 0.100279 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5442007Z - second_opinion_glm.glum_twenty.poisson_10000_to_glum.p95: 0.100279 is 0.100279 from its ideal, under the ledger's 0.228974 (0.228974) by more than 2%: tighten it to 0.100279 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5443324Z - second_opinion_glm.glum_twenty.poisson_10000_to_statsmodels.worst: 0.101776 is 0.101776 from its ideal, under the ledger's 0.226407 (0.226407) by more than 2%: tighten it to 0.101776 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5444658Z - second_opinion_glm.glum_twenty.poisson_10000_to_statsmodels.p95: 0.101776 is 0.101776 from its ideal, under the ledger's 0.226407 (0.226407) by more than 2%: tighten it to 0.101776 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5445958Z - second_opinion_glm.glum_twenty.tweedie_100000_to_glum.worst: 0.0580941 is 0.0580941 from its ideal, under the ledger's 0.181405 (0.181405) by more than 2%: tighten it to 0.0580941 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5447246Z - second_opinion_glm.glum_twenty.tweedie_100000_to_glum.p95: 0.0580941 is 0.0580941 from its ideal, under the ledger's 0.181405 (0.181405) by more than 2%: tighten it to 0.0580941 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5448593Z - second_opinion_glm.glum_twenty.tweedie_100000_to_statsmodels.worst: 0.0582592 is 0.0582592 from its ideal, under the ledger's 0.180566 (0.180566) by more than 2%: tighten it to 0.0582592 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5449905Z - second_opinion_glm.glum_twenty.tweedie_100000_to_statsmodels.p95: 0.0582592 is 0.0582592 from its ideal, under the ledger's 0.180566 (0.180566) by more than 2%: tighten it to 0.0582592 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5451324Z - second_opinion_glm.glum_twenty.tweedie_10000_to_glum.worst: 0.105033 is 0.105033 from its ideal, under the ledger's 0.28702 (0.28702) by more than 2%: tighten it to 0.105033 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5452590Z - second_opinion_glm.glum_twenty.tweedie_10000_to_glum.p95: 0.105033 is 0.105033 from its ideal, under the ledger's 0.28702 (0.28702) by more than 2%: tighten it to 0.105033 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5453848Z - second_opinion_glm.glum_twenty.tweedie_10000_to_statsmodels.worst: 0.105942 is 0.105942 from its ideal, under the ledger's 0.284726 (0.284726) by more than 2%: tighten it to 0.105942 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5455203Z - second_opinion_glm.glum_twenty.tweedie_10000_to_statsmodels.p95: 0.105942 is 0.105942 from its ideal, under the ledger's 0.284726 (0.284726) by more than 2%: tighten it to 0.105942 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5456456Z - second_opinion_glm.log_link_guard.gamma.worst: 1.33655 is 1.33655 from its ideal, under the ledger's 3.34477 (3.34477) by more than 2%: tighten it to 1.33655 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5457626Z - second_opinion_glm.log_link_guard.gamma.p95: 0.867339 is 0.867339 from its ideal, under the ledger's 1.10503 (1.10503) by more than 2%: tighten it to 0.867339 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5458838Z - second_opinion_glm.log_link_guard.poisson.worst: 0.828113 is 0.828113 from its ideal, under the ledger's 5.52919 (5.52919) by more than 2%: tighten it to 0.828113 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5460018Z - second_opinion_glm.log_link_guard.poisson.p95: 0.416079 is 0.416079 from its ideal, under the ledger's 0.850297 (0.850297) by more than 2%: tighten it to 0.416079 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5461309Z - second_opinion_glm.log_link_guard.tweedie_1_2.worst: 0.677689 is 0.677689 from its ideal, under the ledger's 1.35849 (1.35849) by more than 2%: tighten it to 0.677689 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5462677Z - second_opinion_glm.log_link_guard.tweedie_1_2.p95: 0.468099 is 0.468099 from its ideal, under the ledger's 0.871524 (0.871524) by more than 2%: tighten it to 0.468099 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5463864Z - second_opinion_glm.log_link_guard.tweedie_1_5.worst: 0.788526 is 0.788526 from its ideal, under the ledger's 1.60708 (1.60708) by more than 2%: tighten it to 0.788526 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5465133Z - second_opinion_glm.log_link_guard.tweedie_1_5.p95: 0.53515 is 0.53515 from its ideal, under the ledger's 1.10177 (1.10177) by more than 2%: tighten it to 0.53515 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5466336Z - second_opinion_glm.log_link_guard.tweedie_1_8.worst: 1.10071 is 1.10071 from its ideal, under the ledger's 1.54239 (1.54239) by more than 2%: tighten it to 1.10071 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5467534Z - second_opinion_glm.log_link_guard.tweedie_1_8.p95: 0.651113 is 0.651113 from its ideal, under the ledger's 0.913685 (0.913685) by more than 2%: tighten it to 0.651113 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5468712Z - second_opinion_glm.log_link_guard.tweedie_2_5.worst: 2.57824 is 2.57824 from its ideal, under the ledger's 4.8818 (4.8818) by more than 2%: tighten it to 2.57824 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5469937Z - second_opinion_glm.log_link_guard.tweedie_2_5.p95: 1.58234 is 1.58234 from its ideal, under the ledger's 2.58447 (2.58447) by more than 2%: tighten it to 1.58234 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5471368Z - second_opinion_glm.log_link_guard.tweedie_3_0.worst: 3.74724 is 3.74724 from its ideal, under the ledger's 14.3372 (14.3372) by more than 2%: tighten it to 3.74724 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5472564Z - second_opinion_glm.log_link_guard.tweedie_3_0.p95: 2.22975 is 2.22975 from its ideal, under the ledger's 5.82738 (5.82738) by more than 2%: tighten it to 2.22975 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5473796Z - second_opinion_glm_canonical.canonical_links.base.worst: 0.205722 is 0.205722 from its ideal, under the ledger's 0.297383 (0.297383) by more than 2%: tighten it to 0.205722 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5475052Z - second_opinion_glm_canonical.canonical_links.base.p95: 0.197526 is 0.197526 from its ideal, under the ledger's 0.255085 (0.255085) by more than 2%: tighten it to 0.197526 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5476292Z - second_opinion_glm_canonical.canonical_links.covariate_order.worst: 0.459046 is 0.459046 from its ideal, under the ledger's 0.743191 (0.743191) by more than 2%: tighten it to 0.459046 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5477624Z - second_opinion_glm_canonical.canonical_links.covariate_order.p95: 0.231567 is 0.231567 from its ideal, under the ledger's 0.356182 (0.356182) by more than 2%: tighten it to 0.231567 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5478949Z - second_opinion_glm_canonical.canonical_links.eta_to_the_edge.worst: 0.412074 is 0.412074 from its ideal, under the ledger's 0.790715 (0.790715) by more than 2%: tighten it to 0.412074 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5480241Z - second_opinion_glm_canonical.canonical_links.first_y_huge.worst: 0.476595 is 0.476595 from its ideal, under the ledger's 1.17866 (1.17866) by more than 2%: tighten it to 0.476595 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5481666Z - second_opinion_glm_canonical.canonical_links.first_y_huge.p95: 0.140869 is 0.140869 from its ideal, under the ledger's 1.16369 (1.16369) by more than 2%: tighten it to 0.140869 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5482984Z - second_opinion_glm_canonical.canonical_links.first_y_tiny.worst: 0.198744 is 0.198744 from its ideal, under the ledger's 0.298736 (0.298736) by more than 2%: tighten it to 0.198744 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5484267Z - second_opinion_glm_canonical.canonical_links.first_y_tiny.p95: 0.196085 is 0.196085 from its ideal, under the ledger's 0.252359 (0.252359) by more than 2%: tighten it to 0.196085 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5485562Z - second_opinion_glm_canonical.canonical_links.half_life_300.worst: 0.0737392 is 0.0737392 from its ideal, under the ledger's 0.109844 (0.109844) by more than 2%: tighten it to 0.0737392 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5486939Z - second_opinion_glm_canonical.canonical_links.half_life_300.p95: 0.0736139 is 0.0736139 from its ideal, under the ledger's 0.0874313 (0.0874313) by more than 2%: tighten it to 0.0736139 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5488325Z - second_opinion_glm_canonical.canonical_links.heavy_noise.p95: 0.136939 is 0.136939 from its ideal, under the ledger's 0.290429 (0.290429) by more than 2%: tighten it to 0.136939 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5489628Z - second_opinion_glm_canonical.canonical_links.log_linear_truth.worst: 0.249609 is 0.249609 from its ideal, under the ledger's 0.266391 (0.266391) by more than 2%: tighten it to 0.249609 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5490964Z - second_opinion_glm_canonical.canonical_links.log_linear_truth.p95: 0.176792 is 0.176792 from its ideal, under the ledger's 0.249631 (0.249631) by more than 2%: tighten it to 0.176792 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5492475Z - second_opinion_glm_canonical.canonical_links.outlier_at_row_1500.worst: 5.29597 is 5.29597 from its ideal, under the ledger's 6.21617 (6.21617) by more than 2%: tighten it to 5.29597 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5493775Z - second_opinion_glm_canonical.canonical_links.outlier_at_row_1500.p95: 1.72518 is 1.72518 from its ideal, under the ledger's 6.14881 (6.14881) by more than 2%: tighten it to 1.72518 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5495100Z - second_opinion_glm_canonical.canonical_links.outlier_at_row_30.worst: 0.175176 is 0.175176 from its ideal, under the ledger's 5.00582 (5.00582) by more than 2%: tighten it to 0.175176 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5496380Z - second_opinion_glm_canonical.canonical_links.outlier_at_row_30.p95: 0.173789 is 0.173789 from its ideal, under the ledger's 2.85152 (2.85152) by more than 2%: tighten it to 0.173789 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5497699Z - second_opinion_glm_canonical.canonical_links.rare_category_near_0.worst: 0.431705 is 0.431705 from its ideal, under the ledger's 0.538431 (0.538431) by more than 2%: tighten it to 0.431705 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5499050Z - second_opinion_glm_canonical.canonical_links.rare_category_near_0.p95: 0.29488 is 0.29488 from its ideal, under the ledger's 0.452334 (0.452334) by more than 2%: tighten it to 0.29488 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5500387Z - second_opinion_glm_canonical.canonical_links.target_in_other_units.worst: 0.207305 is 0.207305 from its ideal, under the ledger's 0.292221 (0.292221) by more than 2%: tighten it to 0.207305 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5501858Z - second_opinion_glm_canonical.canonical_links.target_in_other_units.p95: 0.198765 is 0.198765 from its ideal, under the ledger's 0.245663 (0.245663) by more than 2%: tighten it to 0.198765 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5503299Z - second_opinion_glm_canonical.canonical_links.tweedie_1_5_zeros.worst: 0.193449 is 0.193449 from its ideal, under the ledger's 0.29802 (0.29802) by more than 2%: tighten it to 0.193449 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5504603Z - second_opinion_glm_canonical.canonical_links.tweedie_1_5_zeros.p95: 0.159294 is 0.159294 from its ideal, under the ledger's 0.228359 (0.228359) by more than 2%: tighten it to 0.159294 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5505929Z - second_opinion_glm_canonical.canonical_links.tweedie_3.worst: 0.268459 is 0.268459 from its ideal, under the ledger's 0.392124 (0.392124) by more than 2%: tighten it to 0.268459 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5507234Z - second_opinion_glm_canonical.canonical_links.tweedie_3.p95: 0.260235 is 0.260235 from its ideal, under the ledger's 0.281881 (0.281881) by more than 2%: tighten it to 0.260235 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5508517Z - second_opinion_glm_canonical.canonical_links.twenty_features.worst: 0.114611 is 0.114611 from its ideal, under the ledger's 0.372317 (0.372317) by more than 2%: tighten it to 0.114611 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5509901Z - second_opinion_glm_canonical.canonical_links.twenty_features.p95: 0.100999 is 0.100999 from its ideal, under the ledger's 0.368782 (0.368782) by more than 2%: tighten it to 0.100999 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5511405Z - second_opinion_glm_canonical.canonical_links.weights_with_zeros.worst: 0.145791 is 0.145791 from its ideal, under the ledger's 0.255551 (0.255551) by more than 2%: tighten it to 0.145791 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5513154Z - second_opinion_glm_canonical.canonical_links.weights_with_zeros.p95: 0.131001 is 0.131001 from its ideal, under the ledger's 0.234697 (0.234697) by more than 2%: tighten it to 0.131001 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5514470Z - second_opinion_grids.kalman_share_p_se.y0_median_ratio.worst: 0.968852 is 0.0311484 from its ideal, under the ledger's 1.04408 (0.0440838) by more than 2%: tighten it to 0.9688516 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5515810Z - second_opinion_grids.kalman_share_p_se.y0_median_ratio.p95: 0.977411 is 0.0225891 from its ideal, under the ledger's 1.0372 (0.0372012) by more than 2%: tighten it to 0.9774109 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5517055Z - second_opinion_grids.kalman_share_p_se.y0_q99_ratio.worst: 1.07206 is 0.0720578 from its ideal, under the ledger's 1.09593 (0.0959328) by more than 2%: tighten it to 1.0720578 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5518289Z - second_opinion_grids.kalman_share_p_se.y0_q99_ratio.p95: 1.04597 is 0.0459702 from its ideal, under the ledger's 1.06906 (0.0690589) by more than 2%: tighten it to 1.0459702 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5519567Z - second_opinion_grids.kalman_share_p_se.y1_median_ratio.worst: 0.973044 is 0.0269556 from its ideal, under the ledger's 1.03981 (0.0398131) by more than 2%: tighten it to 0.9730444 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5520839Z - second_opinion_grids.kalman_share_p_se.y1_median_ratio.p95: 0.98241 is 0.0175901 from its ideal, under the ledger's 1.03382 (0.0338176) by more than 2%: tighten it to 0.9824099 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5522226Z - second_opinion_grids.kalman_share_p_se.y1_q99_ratio.worst: 1.06095 is 0.0609542 from its ideal, under the ledger's 1.0843 (0.0843006) by more than 2%: tighten it to 1.0609542 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5523522Z - second_opinion_grids.kalman_share_p_se.y1_q99_ratio.p95: 1.05022 is 0.0502161 from its ideal, under the ledger's 1.07246 (0.0724636) by more than 2%: tighten it to 1.0502161 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5524688Z - truth_recovery.bocpd_shift.dating_error_2sd.p95: 1 is 1 from its ideal, under the ledger's 2 (2) by more than 0%: tighten it to 1.0 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5525768Z - truth_recovery.bocpd_shift.delay_1sd.worst: 35 is 35 from its ideal, under the ledger's 63 (63) by more than 0%: tighten it to 35.0 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5526845Z - truth_recovery.bocpd_shift.delay_1sd.p95: 26 is 26 from its ideal, under the ledger's 38 (38) by more than 0%: tighten it to 26.0 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5527883Z - truth_recovery.bocpd_shift.delay_2sd.worst: 9 is 9 from its ideal, under the ledger's 10 (10) by more than 0%: tighten it to 9.0 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5528918Z - truth_recovery.bocpd_shift.delay_2sd.p95: 7 is 7 from its ideal, under the ledger's 9 (9) by more than 0%: tighten it to 7.0 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5529945Z - truth_recovery.bocpd_shift.delay_3sd.worst: 5 is 5 from its ideal, under the ledger's 6 (6) by more than 0%: tighten it to 5.0 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5530952Z - truth_recovery.bocpd_shift.delay_3sd.p95: 4 is 4 from its ideal, under the ledger's 5 (5) by more than 0%: tighten it to 4.0 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5532185Z - truth_recovery.bocpd_shift.false_alarms_1sd.worst: 119 is 119 from its ideal, under the ledger's 140 (140) by more than 0%: tighten it to 119.0 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5533401Z - truth_recovery.bocpd_shift.false_alarms_1sd.p95: 119 is 119 from its ideal, under the ledger's 140 (140) by more than 0%: tighten it to 119.0 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5534489Z - truth_recovery.bocpd_shift.false_alarms_2sd.worst: 119 is 119 from its ideal, under the ledger's 140 (140) by more than 0%: tighten it to 119.0 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5535609Z - truth_recovery.bocpd_shift.false_alarms_2sd.p95: 119 is 119 from its ideal, under the ledger's 140 (140) by more than 0%: tighten it to 119.0 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5536649Z - truth_recovery.bocpd_shift.false_alarms_3sd.worst: 119 is 119 from its ideal, under the ledger's 140 (140) by more than 0%: tighten it to 119.0 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5537841Z - truth_recovery.bocpd_shift.false_alarms_3sd.p95: 119 is 119 from its ideal, under the ledger's 140 (140) by more than 0%: tighten it to 119.0 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5538995Z - truth_recovery.bocpd_tcpd.quality_control_3_f1.worst: 0.8 is 0.2 from its ideal, under the ledger's 0.666667 (0.333333) by more than 2%: tighten it to 0.8 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5540144Z - truth_recovery.bocpd_tcpd.quality_control_3_f1.p95: 0.8 is 0.2 from its ideal, under the ledger's 0.666667 (0.333333) by more than 2%: tighten it to 0.8 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5540802Z 
+2026-12-04T03:38:39.5540968Z **New cases:**
+2026-12-04T03:38:39.5541414Z 
+2026-12-04T03:38:39.5541902Z - convergence.pa.cauchy_inf_truth_at_2000: not in the ledger yet; measured worst 1.4939, p95 1.24453 (50 values): `apply` writes it
+2026-12-04T03:38:39.5542834Z - convergence.pa.cauchy_inf_truth_at_8000: not in the ledger yet; measured worst 1.4939, p95 0.866074 (50 values): `apply` writes it
+2026-12-04T03:38:39.5543798Z - convergence.pa.outliers_inf_truth_at_2000: not in the ledger yet; measured worst 1.17891, p95 0.823991 (50 values): `apply` writes it
+2026-12-04T03:38:39.5544679Z - convergence.pa.outliers_inf_truth_at_8000: not in the ledger yet; measured worst 0.832777, p95 0.827053 (50 values): `apply` writes it
+2026-12-04T03:38:39.5545586Z - convergence.pa.shift_inf_truth_at_2000: not in the ledger yet; measured worst 1.19841, p95 0.85014 (50 values): `apply` writes it
+2026-12-04T03:38:39.5546496Z - convergence.pa.shift_inf_truth_at_8000: not in the ledger yet; measured worst 0.84247, p95 0.840554 (50 values): `apply` writes it
+2026-12-04T03:38:39.5547392Z - convergence.pa.t2_inf_truth_at_2000: not in the ledger yet; measured worst 1.24688, p95 0.912314 (50 values): `apply` writes it
+2026-12-04T03:38:39.5548277Z - convergence.pa.t2_inf_truth_at_8000: not in the ledger yet; measured worst 0.889862, p95 0.866728 (50 values): `apply` writes it
+2026-12-04T03:38:39.5549168Z - convergence.pa.wild_inf_truth_at_2000: not in the ledger yet; measured worst 2.35122, p95 1.94575 (50 values): `apply` writes it
+2026-12-04T03:38:39.5550084Z - convergence.pa.wild_inf_truth_at_8000: not in the ledger yet; measured worst 0.630616, p95 0.584766 (50 values): `apply` writes it
+2026-12-04T03:38:39.5551019Z - convergence.sgd_squared.cauchy_inf_truth_at_2000: not in the ledger yet; measured worst 5.59485, p95 1.77167 (50 values): `apply` writes it
+2026-12-04T03:38:39.5552118Z - convergence.sgd_squared.cauchy_inf_truth_at_8000: not in the ledger yet; measured worst 0.661482, p95 0.398348 (50 values): `apply` writes it
+2026-12-04T03:38:39.5553110Z - convergence.sgd_squared.outliers_inf_truth_at_2000: not in the ledger yet; measured worst 1.65555, p95 1.38278 (50 values): `apply` writes it
+2026-12-04T03:38:39.5554057Z - convergence.sgd_squared.outliers_inf_truth_at_8000: not in the ledger yet; measured worst 0.418641, p95 0.345256 (50 values): `apply` writes it
+2026-12-04T03:38:39.5555056Z - convergence.sgd_squared.shift_inf_truth_at_2000: not in the ledger yet; measured worst 1.29217, p95 1.26922 (50 values): `apply` writes it
+2026-12-04T03:38:39.5556583Z - convergence.sgd_squared.shift_inf_truth_at_8000: not in the ledger yet; measured worst 0.0957157, p95 0.0920345 (50 values): `apply` writes it
+2026-12-04T03:38:39.5557532Z - convergence.sgd_squared.t2_inf_truth_at_2000: not in the ledger yet; measured worst 0.0549145, p95 0.04139 (50 values): `apply` writes it
+2026-12-04T03:38:39.5558499Z - convergence.sgd_squared.t2_inf_truth_at_8000: not in the ledger yet; measured worst 0.0196897, p95 0.0172193 (50 values): `apply` writes it
+2026-12-04T03:38:39.5559431Z - convergence.sgd_squared.wild_inf_truth_at_2000: not in the ledger yet; measured worst 25.5904, p95 16.3835 (50 values): `apply` writes it
+2026-12-04T03:38:39.5560333Z - convergence.sgd_squared.wild_inf_truth_at_8000: not in the ledger yet; measured worst 6.80254, p95 3.98694 (50 values): `apply` writes it
+2026-12-04T03:38:39.5561583Z - robust_se_types.robust_se_members_oracle.hc0_rel_gap: not in the ledger yet; measured worst 0.029427, p95 0.021169 (50 values): `apply` writes it
+2026-12-04T03:38:39.5562619Z - robust_se_types.robust_se_members_oracle.hc2_rel_gap: not in the ledger yet; measured worst 0.0109594, p95 0.0101383 (50 values): `apply` writes it
+2026-12-04T03:38:39.5563635Z - second_opinion_garch.arch_grids.default_start_egarch_lev_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.5564635Z - second_opinion_garch.arch_grids.default_start_garch_995_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.5565655Z - second_opinion_garch.arch_grids.default_start_garch_999_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.5566634Z - second_opinion_garch.arch_grids.default_start_gjr_99_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.5567587Z - second_opinion_garch.arch_grids.start_hi_egarch_1000_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.5568608Z - second_opinion_garch.arch_grids.start_hi_egarch_2000_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.5569534Z - second_opinion_garch.arch_grids.start_hi_egarch_500_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.5570508Z - second_opinion_garch.arch_grids.start_hi_egarch_985_1000_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.5571594Z - second_opinion_garch.arch_grids.start_hi_egarch_985_2000_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.5572563Z - second_opinion_garch.arch_grids.start_hi_egarch_985_500_over_bound: not in the ledger yet; measured worst 1, p95 1 (1 values): `apply` writes it
+2026-12-04T03:38:39.5573562Z - second_opinion_garch.arch_grids.start_hi_figarch_2000_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.5574568Z - second_opinion_garch.arch_grids.start_hi_garch_1000_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.5575520Z - second_opinion_garch.arch_grids.start_hi_garch_2000_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.5576488Z - second_opinion_garch.arch_grids.start_hi_garch_500_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.5577398Z - second_opinion_garch.arch_grids.start_hi_garch_skewt_1000_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.5578433Z - second_opinion_garch.arch_grids.start_hi_garch_skewt_2000_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.5579427Z - second_opinion_garch.arch_grids.start_hi_garch_skewt_500_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.5580479Z - second_opinion_garch.arch_grids.start_hi_garch_t_1000_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.5581577Z - second_opinion_garch.arch_grids.start_hi_garch_t_2000_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.5582550Z - second_opinion_garch.arch_grids.start_hi_garch_t_500_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.5583538Z - second_opinion_garch.arch_grids.start_hi_gjr_1000_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.5584552Z - second_opinion_garch.arch_grids.start_hi_gjr_2000_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.5585444Z - second_opinion_garch.arch_grids.start_hi_gjr_500_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.5586439Z - second_opinion_garch.arch_grids.start_hi_gjr_t_1000_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.5587421Z - second_opinion_garch.arch_grids.start_hi_gjr_t_2000_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.5588377Z - second_opinion_garch.arch_grids.start_hi_gjr_t_500_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.5589342Z - second_opinion_garch.arch_grids.start_lo_egarch_1000_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.5590310Z - second_opinion_garch.arch_grids.start_lo_egarch_2000_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.5591396Z - second_opinion_garch.arch_grids.start_lo_egarch_500_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.5592376Z - second_opinion_garch.arch_grids.start_lo_garch_1000_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.5593324Z - second_opinion_garch.arch_grids.start_lo_garch_2000_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.5594287Z - second_opinion_garch.arch_grids.start_lo_garch_500_over_bound: not in the ledger yet; measured worst 1, p95 1 (1 values): `apply` writes it
+2026-12-04T03:38:39.5595240Z - second_opinion_garch.arch_grids.start_lo_garch_skewt_1000_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.5596279Z - second_opinion_garch.arch_grids.start_lo_garch_skewt_2000_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.5597264Z - second_opinion_garch.arch_grids.start_lo_garch_skewt_500_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.5598241Z - second_opinion_garch.arch_grids.start_lo_garch_t_1000_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.5599235Z - second_opinion_garch.arch_grids.start_lo_garch_t_2000_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.5600201Z - second_opinion_garch.arch_grids.start_lo_garch_t_500_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.5601239Z - second_opinion_garch.arch_grids.start_lo_gjr_1000_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.5602198Z - second_opinion_garch.arch_grids.start_lo_gjr_2000_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.5603127Z - second_opinion_garch.arch_grids.start_lo_gjr_500_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.5604144Z - second_opinion_garch.arch_grids.start_lo_gjr_t_1000_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.5605129Z - second_opinion_garch.arch_grids.start_lo_gjr_t_2000_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.5606072Z - second_opinion_garch.arch_grids.start_lo_gjr_t_500_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.5607112Z - second_opinion_glm_canonical.canonical_links.base_prediction_drift: not in the ledger yet; measured worst 0.0107359, p95 0.00975676 (20 values): `apply` writes it
+2026-12-04T03:38:39.5608220Z - second_opinion_glm_canonical.canonical_links.base_unpredicted: not in the ledger yet; measured worst 64, p95 64 (20 values): `apply` writes it
+2026-12-04T03:38:39.5609319Z - second_opinion_glm_canonical.canonical_links.covariate_order_prediction_drift: not in the ledger yet; measured worst 0.0277855, p95 0.0187242 (20 values): `apply` writes it
+2026-12-04T03:38:39.5610397Z - second_opinion_glm_canonical.canonical_links.covariate_order_unpredicted: not in the ledger yet; measured worst 64, p95 64 (20 values): `apply` writes it
+2026-12-04T03:38:39.5611578Z - second_opinion_glm_canonical.canonical_links.eta_to_the_edge_prediction_drift: not in the ledger yet; measured worst 0.0105372, p95 0.00843709 (20 values): `apply` writes it
+2026-12-04T03:38:39.5612716Z - second_opinion_glm_canonical.canonical_links.eta_to_the_edge_unpredicted: not in the ledger yet; measured worst 64, p95 64 (20 values): `apply` writes it
+2026-12-04T03:38:39.5613887Z - second_opinion_glm_canonical.canonical_links.first_y_huge_past_a_cap_of_512_prediction_drift: not in the ledger yet; measured worst 5.2568, p95 4.78217 (20 values): `apply` writes it
+2026-12-04T03:38:39.5615056Z - second_opinion_glm_canonical.canonical_links.first_y_huge_prediction_drift: not in the ledger yet; measured worst 0.211075, p95 0.210834 (20 values): `apply` writes it
+2026-12-04T03:38:39.5616177Z - second_opinion_glm_canonical.canonical_links.first_y_huge_unpredicted: not in the ledger yet; measured worst 76, p95 75 (20 values): `apply` writes it
+2026-12-04T03:38:39.5617253Z - second_opinion_glm_canonical.canonical_links.first_y_tiny_prediction_drift: not in the ledger yet; measured worst 0.0106218, p95 0.00986296 (20 values): `apply` writes it
+2026-12-04T03:38:39.5618341Z - second_opinion_glm_canonical.canonical_links.first_y_tiny_unpredicted: not in the ledger yet; measured worst 64, p95 64 (20 values): `apply` writes it
+2026-12-04T03:38:39.5619436Z - second_opinion_glm_canonical.canonical_links.half_life_300_prediction_drift: not in the ledger yet; measured worst 0.0486725, p95 0.0347049 (20 values): `apply` writes it
+2026-12-04T03:38:39.5620523Z - second_opinion_glm_canonical.canonical_links.half_life_300_unpredicted: not in the ledger yet; measured worst 64, p95 64 (20 values): `apply` writes it
+2026-12-04T03:38:39.5621701Z - second_opinion_glm_canonical.canonical_links.heavy_noise_prediction_drift: not in the ledger yet; measured worst 0.0167062, p95 0.0160115 (20 values): `apply` writes it
+2026-12-04T03:38:39.5622807Z - second_opinion_glm_canonical.canonical_links.heavy_noise_unpredicted: not in the ledger yet; measured worst 64, p95 64 (20 values): `apply` writes it
+2026-12-04T03:38:39.5623915Z - second_opinion_glm_canonical.canonical_links.log_linear_truth_prediction_drift: not in the ledger yet; measured worst 0.0104741, p95 0.009567 (20 values): `apply` writes it
+2026-12-04T03:38:39.5625023Z - second_opinion_glm_canonical.canonical_links.log_linear_truth_unpredicted: not in the ledger yet; measured worst 64, p95 64 (20 values): `apply` writes it
+2026-12-04T03:38:39.5626163Z - second_opinion_glm_canonical.canonical_links.outlier_at_row_1500_prediction_drift: not in the ledger yet; measured worst 0.261081, p95 0.134306 (20 values): `apply` writes it
+2026-12-04T03:38:39.5627336Z - second_opinion_glm_canonical.canonical_links.outlier_at_row_1500_unpredicted: not in the ledger yet; measured worst 67, p95 65 (20 values): `apply` writes it
+2026-12-04T03:38:39.5628424Z - second_opinion_glm_canonical.canonical_links.outlier_at_row_30_prediction_drift: not in the ledger yet; measured worst 0.0547268, p95 0.0377604 (20 values): `apply` writes it
+2026-12-04T03:38:39.5629573Z - second_opinion_glm_canonical.canonical_links.outlier_at_row_30_unpredicted: not in the ledger yet; measured worst 77, p95 72 (20 values): `apply` writes it
+2026-12-04T03:38:39.5630709Z - second_opinion_glm_canonical.canonical_links.rare_category_near_0_prediction_drift: not in the ledger yet; measured worst 0.00814223, p95 0.00523827 (20 values): `apply` writes it
+2026-12-04T03:38:39.5631949Z - second_opinion_glm_canonical.canonical_links.rare_category_near_0_unpredicted: not in the ledger yet; measured worst 65, p95 64 (20 values): `apply` writes it
+2026-12-04T03:38:39.5633112Z - second_opinion_glm_canonical.canonical_links.target_in_other_units_prediction_drift: not in the ledger yet; measured worst 0.010716, p95 0.00977028 (20 values): `apply` writes it
+2026-12-04T03:38:39.5634231Z - second_opinion_glm_canonical.canonical_links.target_in_other_units_unpredicted: not in the ledger yet; measured worst 64, p95 64 (20 values): `apply` writes it
+2026-12-04T03:38:39.5635369Z - second_opinion_glm_canonical.canonical_links.tweedie_1_5_zeros_prediction_drift: not in the ledger yet; measured worst 0.0116422, p95 0.00915422 (20 values): `apply` writes it
+2026-12-04T03:38:39.5636507Z - second_opinion_glm_canonical.canonical_links.tweedie_1_5_zeros_unpredicted: not in the ledger yet; measured worst 64, p95 64 (20 values): `apply` writes it
+2026-12-04T03:38:39.5637594Z - second_opinion_glm_canonical.canonical_links.tweedie_3_prediction_drift: not in the ledger yet; measured worst 0.00602336, p95 0.00520527 (20 values): `apply` writes it
+2026-12-04T03:38:39.5638671Z - second_opinion_glm_canonical.canonical_links.tweedie_3_unpredicted: not in the ledger yet; measured worst 64, p95 64 (20 values): `apply` writes it
+2026-12-04T03:38:39.5639782Z - second_opinion_glm_canonical.canonical_links.twenty_features_prediction_drift: not in the ledger yet; measured worst 0.00545951, p95 0.00274292 (20 values): `apply` writes it
+2026-12-04T03:38:39.5640908Z - second_opinion_glm_canonical.canonical_links.twenty_features_unpredicted: not in the ledger yet; measured worst 336, p95 336 (20 values): `apply` writes it
+2026-12-04T03:38:39.5642111Z - second_opinion_glm_canonical.canonical_links.weights_with_zeros_prediction_drift: not in the ledger yet; measured worst 0.0137171, p95 0.0118752 (20 values): `apply` writes it
+2026-12-04T03:38:39.5643212Z - second_opinion_glm_canonical.canonical_links.weights_with_zeros_unpredicted: not in the ledger yet; measured worst 55, p95 55 (20 values): `apply` writes it
+2026-12-04T03:38:39.5644328Z - second_opinion_grids.kalman_share_p_se.y0_se_over_innovation_estimate: not in the ledger yet; measured worst 0.00121986, p95 0.0012046 (50 values): `apply` writes it
+2026-12-04T03:38:39.5645422Z - second_opinion_grids.kalman_share_p_se.y1_se_over_innovation_estimate: not in the ledger yet; measured worst 4.40844e-05, p95 4.21327e-05 (50 values): `apply` writes it
+2026-12-04T03:38:39.5646041Z 
+2026-12-04T03:38:39.5664070Z ##[error]convergence.ewridge.prior_inf_at_500: its floor 1.1e-08 is 12 times the gap measured, 9.19954e-10: more than 8 times is neither measured nor derived. Tighten it to at most 7.35963e-09 in the test and the ledger, or pass `floor_derived=` naming the rounding bound it is
+2026-12-04T03:38:39.5672582Z ##[error]convergence.expectile.consistency_at_500.worst: 0.00465084 is 0.00465084 from its ideal, under the ledger's 0.018688 (0.018688) by more than 2%: tighten it to 0.00465084 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5675672Z ##[error]convergence.expectile.consistency_at_500.p95: 0.00168717 is 0.00168717 from its ideal, under the ledger's 0.0116733 (0.0116733) by more than 2%: tighten it to 0.00168717 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5678601Z ##[error]convergence.glm.break_level_at_12.worst: 0.00116317 is 0.00116317 from its ideal, under the ledger's 0.00167432 (0.00167432) by more than 2%: tighten it to 0.00116317 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5681576Z ##[error]convergence.glm.break_level_at_12.p95: 0.000898004 is 0.000898004 from its ideal, under the ledger's 0.00115833 (0.00115833) by more than 2%: tighten it to 0.000898004 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5684496Z ##[error]convergence.glm.break_regime_at_12.worst: 0.0246889 is 0.0246889 from its ideal, under the ledger's 0.0319232 (0.0319232) by more than 2%: tighten it to 0.0246889 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5687460Z ##[error]convergence.glm.break_regime_at_12.p95: 0.0184337 is 0.0184337 from its ideal, under the ledger's 0.0254385 (0.0254385) by more than 2%: tighten it to 0.0184337 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5690224Z ##[error]convergence.glm.break_slope_at_12.worst: 0.00145574 is 0.00145574 from its ideal, under the ledger's 0.00241687 (0.00241687) by more than 2%: tighten it to 0.00145574 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5693077Z ##[error]convergence.glm.break_slope_at_12.p95: 0.00114201 is 0.00114201 from its ideal, under the ledger's 0.00186434 (0.00186434) by more than 2%: tighten it to 0.00114201 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5696268Z ##[error]convergence.glm.consistency_at_2000.worst: 0.00305155 is 0.00305155 from its ideal, under the ledger's 0.00364724 (0.00364724) by more than 2%: tighten it to 0.00305155 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5699180Z ##[error]convergence.glm.consistency_at_2000.p95: 0.00120001 is 0.00120001 from its ideal, under the ledger's 0.00163478 (0.00163478) by more than 2%: tighten it to 0.00120001 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5702290Z ##[error]convergence.glm.consistency_at_32000.worst: 0.000379723 is 0.000379723 from its ideal, under the ledger's 0.000417268 (0.000417268) by more than 2%: tighten it to 0.000379723 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5705582Z ##[error]convergence.glm.consistency_at_32000.p95: 0.000174993 is 0.000174993 from its ideal, under the ledger's 0.000253538 (0.000253538) by more than 2%: tighten it to 0.000174993 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5708551Z ##[error]convergence.glm.consistency_at_500.worst: 0.00403481 is 0.00403481 from its ideal, under the ledger's 0.0135284 (0.0135284) by more than 2%: tighten it to 0.00403481 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5711689Z ##[error]convergence.glm.consistency_at_500.p95: 0.00321036 is 0.00321036 from its ideal, under the ledger's 0.00757233 (0.00757233) by more than 2%: tighten it to 0.00321036 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5714653Z ##[error]convergence.glm.consistency_at_8000.worst: 0.00116478 is 0.00116478 from its ideal, under the ledger's 0.00128203 (0.00128203) by more than 2%: tighten it to 0.00116478 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5717563Z ##[error]convergence.glm.consistency_at_8000.p95: 0.000298589 is 0.000298589 from its ideal, under the ledger's 0.000600322 (0.000600322) by more than 2%: tighten it to 0.000298589 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5720295Z ##[error]convergence.glm.start_200_at_3200.worst: 0.00362162 is 0.00362162 from its ideal, under the ledger's 0.00529491 (0.00529491) by more than 2%: tighten it to 0.00362162 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5723165Z ##[error]convergence.glm.start_200_at_3200.p95: 0.00290891 is 0.00290891 from its ideal, under the ledger's 0.00318918 (0.00318918) by more than 2%: tighten it to 0.00290891 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5726548Z ##[error]convergence.sgd_epsilon_insensitive.break_level_at_8.worst: 0.0699528 is 0.0699528 from its ideal 0, past the ledger's 0.0678142 (0.0678142) by more than 2%. Find what moved it; if that is the price of a change worth having, raise it with a [[raised]] entry naming the reason and a CHANGELOG line.
+2026-12-04T03:38:39.5730071Z ##[error]convergence.sgd_epsilon_insensitive.break_regime_at_12.p95: 0.0720438 is 0.0720438 from its ideal 0, past the ledger's 0.0692039 (0.0692039) by more than 2%. Find what moved it; if that is the price of a change worth having, raise it with a [[raised]] entry naming the reason and a CHANGELOG line.
+2026-12-04T03:38:39.5733660Z ##[error]convergence.sgd_epsilon_insensitive.break_slope_at_8.worst: 0.074638 is 0.074638 from its ideal 0, past the ledger's 0.0719897 (0.0719897) by more than 2%. Find what moved it; if that is the price of a change worth having, raise it with a [[raised]] entry naming the reason and a CHANGELOG line.
+2026-12-04T03:38:39.5736857Z ##[error]convergence.sgd_epsilon_insensitive.break_slope_at_8.p95: 0.06603 is 0.06603 from its ideal, under the ledger's 0.0686168 (0.0686168) by more than 2%: tighten it to 0.06603 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5739758Z ##[error]convergence.sgd_epsilon_insensitive.consistency_at_2000.worst: 0.0381254 is 0.0381254 from its ideal, under the ledger's 0.0391423 (0.0391423) by more than 2%: tighten it to 0.0381254 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5743296Z ##[error]convergence.sgd_epsilon_insensitive.consistency_at_500.p95: 0.0692414 is 0.0692414 from its ideal, under the ledger's 0.0717266 (0.0717266) by more than 2%: tighten it to 0.0692414 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5746644Z ##[error]convergence.sgd_epsilon_insensitive.consistency_at_8000.p95: 0.0140384 is 0.0140384 from its ideal 0, past the ledger's 0.013702 (0.013702) by more than 2%. Find what moved it; if that is the price of a change worth having, raise it with a [[raised]] entry naming the reason and a CHANGELOG line.
+2026-12-04T03:38:39.5749702Z ##[error]convergence.sgd_epsilon_insensitive.start_200_at_3200.worst: 0.0791356 is 0.0791356 from its ideal, under the ledger's 0.0845456 (0.0845456) by more than 2%: tighten it to 0.0791356 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5752685Z ##[error]convergence.sgd_epsilon_insensitive.start_200_at_3200.p95: 0.0693964 is 0.0693964 from its ideal, under the ledger's 0.074393 (0.074393) by more than 2%: tighten it to 0.0693964 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5755519Z ##[error]convergence.sgd_logistic.consistency_at_2000.worst: 0.274073 is 0.274073 from its ideal, under the ledger's 1.73621 (1.73621) by more than 2%: tighten it to 0.274073 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5758266Z ##[error]convergence.sgd_logistic.consistency_at_2000.p95: 0.142067 is 0.142067 from its ideal, under the ledger's 1.21217 (1.21217) by more than 2%: tighten it to 0.142067 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5761019Z ##[error]convergence.sgd_logistic.consistency_at_32000.worst: 0.0264558 is 0.0264558 from its ideal, under the ledger's 0.31677 (0.31677) by more than 2%: tighten it to 0.0264558 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5763945Z ##[error]convergence.sgd_logistic.consistency_at_32000.p95: 0.0229031 is 0.0229031 from its ideal, under the ledger's 0.232624 (0.232624) by more than 2%: tighten it to 0.0229031 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5766712Z ##[error]convergence.sgd_logistic.consistency_at_500.worst: 0.467995 is 0.467995 from its ideal, under the ledger's 2.56825 (2.56825) by more than 2%: tighten it to 0.467995 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5769451Z ##[error]convergence.sgd_logistic.consistency_at_500.p95: 0.363629 is 0.363629 from its ideal, under the ledger's 2.06819 (2.06819) by more than 2%: tighten it to 0.363629 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5772259Z ##[error]convergence.sgd_logistic.consistency_at_8000.worst: 0.0712983 is 0.0712983 from its ideal, under the ledger's 0.801228 (0.801228) by more than 2%: tighten it to 0.0712983 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5775170Z ##[error]convergence.sgd_logistic.consistency_at_8000.p95: 0.0582223 is 0.0582223 from its ideal, under the ledger's 0.563158 (0.563158) by more than 2%: tighten it to 0.0582223 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5777932Z ##[error]convergence.sgd_logistic.start_inf_truth_at_2000.worst: 1.62092 is 1.62092 from its ideal, under the ledger's 2.97241 (2.97241) by more than 2%: tighten it to 1.62092 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5780624Z ##[error]convergence.sgd_logistic.start_inf_truth_at_2000.p95: 1.53352 is 1.53352 from its ideal, under the ledger's 2.7122 (2.7122) by more than 2%: tighten it to 1.53352 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5784047Z ##[error]convergence.sgd_logistic.start_inf_truth_at_32000.worst: 0.202884 is 0.202884 from its ideal, under the ledger's 0.338397 (0.338397) by more than 2%: tighten it to 0.202884 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5786958Z ##[error]convergence.sgd_logistic.start_inf_truth_at_32000.p95: 0.193852 is 0.193852 from its ideal, under the ledger's 0.336551 (0.336551) by more than 2%: tighten it to 0.193852 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5789750Z ##[error]convergence.sgd_logistic.start_inf_truth_at_500.worst: 2.77116 is 2.77116 from its ideal, under the ledger's 4.32459 (4.32459) by more than 2%: tighten it to 2.77116 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5792576Z ##[error]convergence.sgd_logistic.start_inf_truth_at_500.p95: 2.63017 is 2.63017 from its ideal, under the ledger's 4.23716 (4.23716) by more than 2%: tighten it to 2.63017 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5795366Z ##[error]convergence.sgd_logistic.start_inf_truth_at_8000.worst: 0.617865 is 0.617865 from its ideal, under the ledger's 1.11498 (1.11498) by more than 2%: tighten it to 0.617865 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5798032Z ##[error]convergence.sgd_logistic.start_inf_truth_at_8000.p95: 0.58968 is 0.58968 from its ideal, under the ledger's 1.08714 (1.08714) by more than 2%: tighten it to 0.58968 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5800808Z ##[error]convergence.sgd_poisson.consistency_at_2000.worst: 0.0816827 is 0.0816827 from its ideal, under the ledger's 0.305498 (0.305498) by more than 2%: tighten it to 0.0816827 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5803650Z ##[error]convergence.sgd_poisson.consistency_at_2000.p95: 0.053782 is 0.053782 from its ideal, under the ledger's 0.103888 (0.103888) by more than 2%: tighten it to 0.053782 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5806478Z ##[error]convergence.sgd_poisson.consistency_at_32000.worst: 0.023548 is 0.023548 from its ideal, under the ledger's 0.0964295 (0.0964295) by more than 2%: tighten it to 0.023548 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5809294Z ##[error]convergence.sgd_poisson.consistency_at_32000.p95: 0.0186167 is 0.0186167 from its ideal, under the ledger's 0.0315511 (0.0315511) by more than 2%: tighten it to 0.0186167 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5812222Z ##[error]convergence.sgd_poisson.consistency_at_500.worst: 0.140913 is 0.140913 from its ideal, under the ledger's 0.425606 (0.425606) by more than 2%: tighten it to 0.140913 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5815133Z ##[error]convergence.sgd_poisson.consistency_at_500.p95: 0.0916968 is 0.0916968 from its ideal, under the ledger's 0.171839 (0.171839) by more than 2%: tighten it to 0.0916968 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5817964Z ##[error]convergence.sgd_poisson.consistency_at_8000.worst: 0.0395579 is 0.0395579 from its ideal, under the ledger's 0.166823 (0.166823) by more than 2%: tighten it to 0.0395579 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5820793Z ##[error]convergence.sgd_poisson.consistency_at_8000.p95: 0.0253684 is 0.0253684 from its ideal, under the ledger's 0.0528737 (0.0528737) by more than 2%: tighten it to 0.0253684 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5823955Z ##[error]convergence.sgd_poisson.start_inf_truth_at_2000.worst: 1.01176 is 1.01176 from its ideal, under the ledger's 1.08273 (1.08273) by more than 2%: tighten it to 1.01176 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5826779Z ##[error]convergence.sgd_poisson.start_inf_truth_at_32000.worst: 0.363293 is 0.363293 from its ideal, under the ledger's 0.432967 (0.432967) by more than 2%: tighten it to 0.363293 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5829642Z ##[error]convergence.sgd_poisson.start_inf_truth_at_32000.p95: 0.323563 is 0.323563 from its ideal, under the ledger's 0.346088 (0.346088) by more than 2%: tighten it to 0.323563 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5832512Z ##[error]convergence.sgd_poisson.start_inf_truth_at_500.worst: 1.29528 is 1.29528 from its ideal, under the ledger's 1.37642 (1.37642) by more than 2%: tighten it to 1.29528 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5835474Z ##[error]convergence.sgd_poisson.start_inf_truth_at_8000.worst: 0.591947 is 0.591947 from its ideal, under the ledger's 0.659048 (0.659048) by more than 2%: tighten it to 0.591947 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5838287Z ##[error]convergence.sgd_poisson.start_inf_truth_at_8000.p95: 0.564881 is 0.564881 from its ideal, under the ledger's 0.579324 (0.579324) by more than 2%: tighten it to 0.564881 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5841441Z ##[error]convergence.sgd_quantile.break_slope_at_12.p95: 0.0321442 is 0.0321442 from its ideal, under the ledger's 0.0345888 (0.0345888) by more than 2%: tighten it to 0.0321442 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5844313Z ##[error]convergence.sgd_quantile.consistency_at_2000.worst: 0.228453 is 0.228453 from its ideal, under the ledger's 0.242075 (0.242075) by more than 2%: tighten it to 0.228453 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5847046Z ##[error]convergence.sgd_quantile.consistency_at_2000.p95: 0.105827 is 0.105827 from its ideal, under the ledger's 0.114906 (0.114906) by more than 2%: tighten it to 0.105827 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5849831Z ##[error]convergence.sgd_quantile.consistency_at_32000.worst: 0.0179441 is 0.0179441 from its ideal, under the ledger's 0.0200004 (0.0200004) by more than 2%: tighten it to 0.0179441 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5852670Z ##[error]convergence.sgd_quantile.consistency_at_32000.p95: 0.0098643 is 0.0098643 from its ideal, under the ledger's 0.0109955 (0.0109955) by more than 2%: tighten it to 0.0098643 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5855435Z ##[error]convergence.sgd_quantile.consistency_at_500.worst: 0.496833 is 0.496833 from its ideal, under the ledger's 0.525263 (0.525263) by more than 2%: tighten it to 0.496833 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5858205Z ##[error]convergence.sgd_quantile.consistency_at_500.p95: 0.258758 is 0.258758 from its ideal, under the ledger's 0.278177 (0.278177) by more than 2%: tighten it to 0.258758 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5860939Z ##[error]convergence.sgd_quantile.consistency_at_8000.worst: 0.0695597 is 0.0695597 from its ideal, under the ledger's 0.0769567 (0.0769567) by more than 2%: tighten it to 0.0695597 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5863913Z ##[error]convergence.sgd_quantile.consistency_at_8000.p95: 0.0383461 is 0.0383461 from its ideal, under the ledger's 0.0395978 (0.0395978) by more than 2%: tighten it to 0.0383461 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5866690Z ##[error]convergence.sgd_quantile.large_level_at_8000.worst: 0.0351637 is 0.0351637 from its ideal, under the ledger's 0.042653 (0.042653) by more than 2%: tighten it to 0.0351637 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5869415Z ##[error]convergence.sgd_quantile.large_level_at_8000.p95: 0.026569 is 0.026569 from its ideal, under the ledger's 0.027637 (0.027637) by more than 2%: tighten it to 0.026569 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5872266Z ##[error]convergence.sgd_quantile.level_zero_at_8000.worst: 0.0351637 is 0.0351637 from its ideal, under the ledger's 0.042653 (0.042653) by more than 2%: tighten it to 0.0351637 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5875281Z ##[error]convergence.sgd_quantile.level_zero_at_8000.p95: 0.026569 is 0.026569 from its ideal, under the ledger's 0.027637 (0.027637) by more than 2%: tighten it to 0.026569 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5878551Z ##[error]convergence.sgd_rates.quantile_power_0_5_at_2000.p95: 0.092902 is 0.092902 from its ideal 0, past the ledger's 0.0908481 (0.0908481) by more than 2%. Find what moved it; if that is the price of a change worth having, raise it with a [[raised]] entry naming the reason and a CHANGELOG line.
+2026-12-04T03:38:39.5881722Z ##[error]convergence.sgd_rates.quantile_power_0_5_at_32000.worst: 0.0526512 is 0.0526512 from its ideal, under the ledger's 0.0558645 (0.0558645) by more than 2%: tighten it to 0.0526512 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5884747Z ##[error]convergence.sgd_rates.quantile_power_0_5_at_500.worst: 0.142297 is 0.142297 from its ideal, under the ledger's 0.149401 (0.149401) by more than 2%: tighten it to 0.142297 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5887749Z ##[error]convergence.sgd_rates.quantile_power_0_5_at_500.p95: 0.128769 is 0.128769 from its ideal, under the ledger's 0.142518 (0.142518) by more than 2%: tighten it to 0.128769 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5891247Z ##[error]convergence.sgd_rates.quantile_power_0_5_at_8000.worst: 0.0774109 is 0.0774109 from its ideal 0, past the ledger's 0.0755933 (0.0755933) by more than 2%. Find what moved it; if that is the price of a change worth having, raise it with a [[raised]] entry naming the reason and a CHANGELOG line.
+2026-12-04T03:38:39.5894485Z ##[error]convergence.sgd_squared.consistency_at_2000.worst: 0.0161999 is 0.0161999 from its ideal, under the ledger's 0.028896 (0.028896) by more than 2%: tighten it to 0.0161999 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5897417Z ##[error]convergence.sgd_squared.consistency_at_2000.p95: 0.0152606 is 0.0152606 from its ideal, under the ledger's 0.0182088 (0.0182088) by more than 2%: tighten it to 0.0152606 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5900339Z ##[error]convergence.sgd_squared.consistency_at_500.worst: 0.0669959 is 0.0669959 from its ideal, under the ledger's 0.0784736 (0.0784736) by more than 2%: tighten it to 0.0669959 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5903505Z ##[error]convergence.sgd_squared.consistency_at_500.p95: 0.0392818 is 0.0392818 from its ideal, under the ledger's 0.0660432 (0.0660432) by more than 2%: tighten it to 0.0392818 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5906442Z ##[error]convergence.sgd_squared.consistency_at_8000.p95: 0.0063379 is 0.0063379 from its ideal, under the ledger's 0.00688701 (0.00688701) by more than 2%: tighten it to 0.0063379 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5909446Z ##[error]convergence.sgd_squared.large_level_at_8000.worst: 0.00734022 is 0.00734022 from its ideal, under the ledger's 0.00773999 (0.00773999) by more than 2%: tighten it to 0.00734022 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5912663Z ##[error]convergence.sgd_squared.level_zero_at_8000.worst: 0.00734022 is 0.00734022 from its ideal, under the ledger's 0.00773999 (0.00773999) by more than 2%: tighten it to 0.00734022 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5915566Z ##[error]convergence.sgd_squared.t2_inf_at_2000.p95: 0.0303894 is 0.0303894 from its ideal, under the ledger's 0.0338774 (0.0338774) by more than 2%: tighten it to 0.0303894 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5918771Z ##[error]convergence.sgd_squared.wild_inf_at_8000.p95: 4.54715 is 4.54715 from its ideal 0, past the ledger's 4.43232 (4.43232) by more than 2%. Find what moved it; if that is the price of a change worth having, raise it with a [[raised]] entry naming the reason and a CHANGELOG line.
+2026-12-04T03:38:39.5922603Z ##[error]convergence_conditioning.nist_ewridge_rls_gram.wampler2_gram_unstandardized: its floor 1.2e-09 is 20 times the gap measured, 5.94519e-11: more than 8 times is neither measured nor derived. Tighten it to at most 4.75615e-10 in the test and the ledger, or pass `floor_derived=` naming the rounding bound it is
+2026-12-04T03:38:39.5926392Z ##[error]convergence_conditioning.nist_ewridge_rls_gram.wampler3_gram_standardized: its floor 8.5e-10 is 8 times the gap measured, 1.03542e-10: more than 8 times is neither measured nor derived. Tighten it to at most 8.2834e-10 in the test and the ledger, or pass `floor_derived=` naming the rounding bound it is
+2026-12-04T03:38:39.5930103Z ##[error]convergence_conditioning.nist_ewridge_rls_gram.wampler5_gram_standardized: its floor 3.9e-10 is 13 times the gap measured, 2.96715e-11: more than 8 times is neither measured nor derived. Tighten it to at most 2.37372e-10 in the test and the ledger, or pass `floor_derived=` naming the rounding bound it is
+2026-12-04T03:38:39.5933973Z ##[error]hoeffding_tree_regressor.river_accuracy.tail_mae_excess_vs_tebst.worst: 0.216939 is 0.216939 from its ideal 0, past the ledger's 0.207383 (0.207383) by more than 2%. Find what moved it; if that is the price of a change worth having, raise it with a [[raised]] entry naming the reason and a CHANGELOG line.
+2026-12-04T03:38:39.5937493Z ##[error]hoeffding_tree_regressor.river_accuracy.tail_mae_rheon.worst: 0.523909 is 0.523909 from its ideal 0, past the ledger's 0.506267 (0.506267) by more than 2%. Find what moved it; if that is the price of a change worth having, raise it with a [[raised]] entry naming the reason and a CHANGELOG line.
+2026-12-04T03:38:39.5940418Z ##[error]learning_rate.constant_rate.excess_at_100.worst: 5.53727 is 5.53727 from its ideal, under the ledger's 5.66923 (5.66923) by more than 2%: tighten it to 5.53727 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5943407Z ##[error]learning_rate.libsvm_passes.a9a_sgd_pass_1.worst: 0.00915151 is 0.00915151 from its ideal, under the ledger's 0.00963039 (0.00963039) by more than 2%: tighten it to 0.00915151 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5946253Z ##[error]learning_rate.libsvm_passes.a9a_sgd_pass_1.p95: 0.00915151 is 0.00915151 from its ideal, under the ledger's 0.00963039 (0.00963039) by more than 2%: tighten it to 0.00915151 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5949536Z ##[error]learning_rate.schedules.sgd_logistic_inv_scaling_at_1000.worst: 0.00517195 is 0.00517195 from its ideal 0, past the ledger's 0.00504297 (0.00504297) by more than 2%. Find what moved it; if that is the price of a change worth having, raise it with a [[raised]] entry naming the reason and a CHANGELOG line.
+2026-12-04T03:38:39.5952711Z ##[error]learning_rate.schedules.sgd_quantile_0p9_inv_scaling_at_1000.p95: 0.0278227 is 0.0278227 from its ideal, under the ledger's 0.0297867 (0.0297867) by more than 2%: tighten it to 0.0278227 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5956025Z ##[error]learning_rate.schedules.sgd_quantile_0p9_inv_scaling_at_10000.p95: 0.00113919 is 0.00113919 from its ideal, under the ledger's 0.00123721 (0.00123721) by more than 2%: tighten it to 0.00113919 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5959469Z ##[error]learning_rate.schedules.sgd_quantile_0p9_inv_scaling_at_100000.worst: 0.000508657 is 0.000508657 from its ideal 0, past the ledger's 0.000490733 (0.000490733) by more than 2%. Find what moved it; if that is the price of a change worth having, raise it with a [[raised]] entry naming the reason and a CHANGELOG line.
+2026-12-04T03:38:39.5962998Z ##[error]learning_rate.schedules.sgd_quantile_0p9_inv_scaling_at_100000.p95: 0.00034068 is 0.00034068 from its ideal, under the ledger's 0.00035155 (0.00035155) by more than 2%: tighten it to 0.00034068 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5966016Z ##[error]learning_rate.schedules.sgd_quantile_inv_scaling_at_10000.p95: 0.00349422 is 0.00349422 from its ideal, under the ledger's 0.00359374 (0.00359374) by more than 2%: tighten it to 0.00349422 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5969021Z ##[error]learning_rate.schedules.sgd_quantile_inv_scaling_at_100000.worst: 0.00250427 is 0.00250427 from its ideal, under the ledger's 0.00256265 (0.00256265) by more than 2%: tighten it to 0.00250427 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5972103Z ##[error]oracles.quantile_eps.eps_0_5_n_5000_from_the_smoothed_fit.worst: 0.0421391 is 0.0421391 from its ideal, under the ledger's 0.0444493 (0.0444493) by more than 2%: tighten it to 0.0421391 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5975005Z ##[error]oracles.quantile_eps.eps_0_5_n_5000_from_the_smoothed_fit.p95: 0.0310256 is 0.0310256 from its ideal, under the ledger's 0.0331394 (0.0331394) by more than 2%: tighten it to 0.0310256 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5977834Z ##[error]oracles.quantile_eps.eps_0_5_n_80000_from_the_smoothed_fit.worst: 0.0110707 is 0.0110707 from its ideal, under the ledger's 0.0114648 (0.0114648) by more than 2%: tighten it to 0.0110707 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.5981712Z ##[error]oracles.quantile_huge_ridge.tau_0_9_n_20000_smoothed_in_se.p95: 0.109483 is 0.109483 from its ideal 0, past the ledger's 0.107118 (0.107118) by more than 2%. Find what moved it; if that is the price of a change worth having, raise it with a [[raised]] entry naming the reason and a CHANGELOG line.
+2026-12-04T03:38:39.5985205Z ##[error]oracles.quantile_huge_ridge.tau_0_9_n_5000_smoothed.worst: 0.0121077 is 0.0121077 from its ideal 0, past the ledger's 0.0118157 (0.0118157) by more than 2%. Find what moved it; if that is the price of a change worth having, raise it with a [[raised]] entry naming the reason and a CHANGELOG line.
+2026-12-04T03:38:39.5988648Z ##[error]oracles.quantile_huge_ridge.tau_0_9_n_5000_smoothed.p95: 0.0105418 is 0.0105418 from its ideal 0, past the ledger's 0.0103028 (0.0103028) by more than 2%. Find what moved it; if that is the price of a change worth having, raise it with a [[raised]] entry naming the reason and a CHANGELOG line.
+2026-12-04T03:38:39.5992283Z ##[error]oracles.quantile_huge_ridge.tau_0_9_n_5000_smoothed_in_se.worst: 0.201721 is 0.201721 from its ideal 0, past the ledger's 0.196856 (0.196856) by more than 2%. Find what moved it; if that is the price of a change worth having, raise it with a [[raised]] entry naming the reason and a CHANGELOG line.
+2026-12-04T03:38:39.5995767Z ##[error]oracles.quantile_huge_ridge.tau_0_9_n_80000_smoothed.p95: 0.00238819 is 0.00238819 from its ideal 0, past the ledger's 0.00233735 (0.00233735) by more than 2%. Find what moved it; if that is the price of a change worth having, raise it with a [[raised]] entry naming the reason and a CHANGELOG line.
+2026-12-04T03:38:39.5999145Z ##[error]oracles.quantile_huge_ridge.tau_0_9_n_80000_smoothed_in_se.p95: 0.15398 is 0.15398 from its ideal 0, past the ledger's 0.150702 (0.150702) by more than 2%. Find what moved it; if that is the price of a change worth having, raise it with a [[raised]] entry naming the reason and a CHANGELOG line.
+2026-12-04T03:38:39.6002714Z ##[error]sarima_filter.filter_grid.arma_24_ulps: its floor 8 is above a gap of 0, any multiple of the gap measured, 0: more than 8 times is neither measured nor derived. Tighten it to at most 0 in the test and the ledger, or pass `floor_derived=` naming the rounding bound it is
+2026-12-04T03:38:39.6005826Z ##[error]second_opinion_dcc.dcc_batch.adcc2_gap_se.p95: 0.563997 is 0.563997 from its ideal, under the ledger's 0.633817 (0.633817) by more than 2%: tighten it to 0.563997 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6008656Z ##[error]second_opinion_garch.arch_grids.wait_clear_share.worst: 0.921053 is 0.0789474 from its ideal, under the ledger's 0.902632 (0.0973684) by more than 6%: tighten it to 0.9210526 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6011567Z ##[error]second_opinion_garch.arch_grids.wait_clear_share.p95: 0.921053 is 0.0789474 from its ideal, under the ledger's 0.902632 (0.0973684) by more than 6%: tighten it to 0.9210526 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6014624Z ##[error]second_opinion_glm.glum_twenty.gamma_100000_to_glum.worst: 0.0576416 is 0.0576416 from its ideal, under the ledger's 0.0991161 (0.0991161) by more than 2%: tighten it to 0.0576416 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6017541Z ##[error]second_opinion_glm.glum_twenty.gamma_100000_to_glum.p95: 0.0576416 is 0.0576416 from its ideal, under the ledger's 0.0991161 (0.0991161) by more than 2%: tighten it to 0.0576416 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6020466Z ##[error]second_opinion_glm.glum_twenty.gamma_100000_to_statsmodels.worst: 0.0568711 is 0.0568711 from its ideal, under the ledger's 0.0968934 (0.0968934) by more than 2%: tighten it to 0.0568711 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6023522Z ##[error]second_opinion_glm.glum_twenty.gamma_100000_to_statsmodels.p95: 0.0568711 is 0.0568711 from its ideal, under the ledger's 0.0968934 (0.0968934) by more than 2%: tighten it to 0.0568711 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6026398Z ##[error]second_opinion_glm.glum_twenty.gamma_10000_to_glum.worst: 0.148759 is 0.148759 from its ideal, under the ledger's 0.152232 (0.152232) by more than 2%: tighten it to 0.148759 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6029177Z ##[error]second_opinion_glm.glum_twenty.gamma_10000_to_glum.p95: 0.148759 is 0.148759 from its ideal, under the ledger's 0.152232 (0.152232) by more than 2%: tighten it to 0.148759 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6032098Z ##[error]second_opinion_glm.glum_twenty.poisson_100000_to_glum.worst: 0.0231505 is 0.0231505 from its ideal, under the ledger's 0.126098 (0.126098) by more than 2%: tighten it to 0.0231505 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6034962Z ##[error]second_opinion_glm.glum_twenty.poisson_100000_to_glum.p95: 0.0231505 is 0.0231505 from its ideal, under the ledger's 0.126098 (0.126098) by more than 2%: tighten it to 0.0231505 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6037817Z ##[error]second_opinion_glm.glum_twenty.poisson_100000_to_statsmodels.worst: 0.0233462 is 0.0233462 from its ideal, under the ledger's 0.125039 (0.125039) by more than 2%: tighten it to 0.0233462 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6040670Z ##[error]second_opinion_glm.glum_twenty.poisson_100000_to_statsmodels.p95: 0.0233462 is 0.0233462 from its ideal, under the ledger's 0.125039 (0.125039) by more than 2%: tighten it to 0.0233462 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6043614Z ##[error]second_opinion_glm.glum_twenty.poisson_10000_to_glum.worst: 0.100279 is 0.100279 from its ideal, under the ledger's 0.228974 (0.228974) by more than 2%: tighten it to 0.100279 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6046434Z ##[error]second_opinion_glm.glum_twenty.poisson_10000_to_glum.p95: 0.100279 is 0.100279 from its ideal, under the ledger's 0.228974 (0.228974) by more than 2%: tighten it to 0.100279 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6049476Z ##[error]second_opinion_glm.glum_twenty.poisson_10000_to_statsmodels.worst: 0.101776 is 0.101776 from its ideal, under the ledger's 0.226407 (0.226407) by more than 2%: tighten it to 0.101776 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6052431Z ##[error]second_opinion_glm.glum_twenty.poisson_10000_to_statsmodels.p95: 0.101776 is 0.101776 from its ideal, under the ledger's 0.226407 (0.226407) by more than 2%: tighten it to 0.101776 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6055292Z ##[error]second_opinion_glm.glum_twenty.tweedie_100000_to_glum.worst: 0.0580941 is 0.0580941 from its ideal, under the ledger's 0.181405 (0.181405) by more than 2%: tighten it to 0.0580941 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6058114Z ##[error]second_opinion_glm.glum_twenty.tweedie_100000_to_glum.p95: 0.0580941 is 0.0580941 from its ideal, under the ledger's 0.181405 (0.181405) by more than 2%: tighten it to 0.0580941 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6060987Z ##[error]second_opinion_glm.glum_twenty.tweedie_100000_to_statsmodels.worst: 0.0582592 is 0.0582592 from its ideal, under the ledger's 0.180566 (0.180566) by more than 2%: tighten it to 0.0582592 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6064133Z ##[error]second_opinion_glm.glum_twenty.tweedie_100000_to_statsmodels.p95: 0.0582592 is 0.0582592 from its ideal, under the ledger's 0.180566 (0.180566) by more than 2%: tighten it to 0.0582592 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6066940Z ##[error]second_opinion_glm.glum_twenty.tweedie_10000_to_glum.worst: 0.105033 is 0.105033 from its ideal, under the ledger's 0.28702 (0.28702) by more than 2%: tighten it to 0.105033 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6069673Z ##[error]second_opinion_glm.glum_twenty.tweedie_10000_to_glum.p95: 0.105033 is 0.105033 from its ideal, under the ledger's 0.28702 (0.28702) by more than 2%: tighten it to 0.105033 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6072680Z ##[error]second_opinion_glm.glum_twenty.tweedie_10000_to_statsmodels.worst: 0.105942 is 0.105942 from its ideal, under the ledger's 0.284726 (0.284726) by more than 2%: tighten it to 0.105942 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6075577Z ##[error]second_opinion_glm.glum_twenty.tweedie_10000_to_statsmodels.p95: 0.105942 is 0.105942 from its ideal, under the ledger's 0.284726 (0.284726) by more than 2%: tighten it to 0.105942 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6078282Z ##[error]second_opinion_glm.log_link_guard.gamma.worst: 1.33655 is 1.33655 from its ideal, under the ledger's 3.34477 (3.34477) by more than 2%: tighten it to 1.33655 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6080905Z ##[error]second_opinion_glm.log_link_guard.gamma.p95: 0.867339 is 0.867339 from its ideal, under the ledger's 1.10503 (1.10503) by more than 2%: tighten it to 0.867339 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6083693Z ##[error]second_opinion_glm.log_link_guard.poisson.worst: 0.828113 is 0.828113 from its ideal, under the ledger's 5.52919 (5.52919) by more than 2%: tighten it to 0.828113 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6086444Z ##[error]second_opinion_glm.log_link_guard.poisson.p95: 0.416079 is 0.416079 from its ideal, under the ledger's 0.850297 (0.850297) by more than 2%: tighten it to 0.416079 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6089229Z ##[error]second_opinion_glm.log_link_guard.tweedie_1_2.worst: 0.677689 is 0.677689 from its ideal, under the ledger's 1.35849 (1.35849) by more than 2%: tighten it to 0.677689 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6092038Z ##[error]second_opinion_glm.log_link_guard.tweedie_1_2.p95: 0.468099 is 0.468099 from its ideal, under the ledger's 0.871524 (0.871524) by more than 2%: tighten it to 0.468099 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6094775Z ##[error]second_opinion_glm.log_link_guard.tweedie_1_5.worst: 0.788526 is 0.788526 from its ideal, under the ledger's 1.60708 (1.60708) by more than 2%: tighten it to 0.788526 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6097473Z ##[error]second_opinion_glm.log_link_guard.tweedie_1_5.p95: 0.53515 is 0.53515 from its ideal, under the ledger's 1.10177 (1.10177) by more than 2%: tighten it to 0.53515 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6100138Z ##[error]second_opinion_glm.log_link_guard.tweedie_1_8.worst: 1.10071 is 1.10071 from its ideal, under the ledger's 1.54239 (1.54239) by more than 2%: tighten it to 1.10071 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6103034Z ##[error]second_opinion_glm.log_link_guard.tweedie_1_8.p95: 0.651113 is 0.651113 from its ideal, under the ledger's 0.913685 (0.913685) by more than 2%: tighten it to 0.651113 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6105743Z ##[error]second_opinion_glm.log_link_guard.tweedie_2_5.worst: 2.57824 is 2.57824 from its ideal, under the ledger's 4.8818 (4.8818) by more than 2%: tighten it to 2.57824 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6108390Z ##[error]second_opinion_glm.log_link_guard.tweedie_2_5.p95: 1.58234 is 1.58234 from its ideal, under the ledger's 2.58447 (2.58447) by more than 2%: tighten it to 1.58234 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6111306Z ##[error]second_opinion_glm.log_link_guard.tweedie_3_0.worst: 3.74724 is 3.74724 from its ideal, under the ledger's 14.3372 (14.3372) by more than 2%: tighten it to 3.74724 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6114137Z ##[error]second_opinion_glm.log_link_guard.tweedie_3_0.p95: 2.22975 is 2.22975 from its ideal, under the ledger's 5.82738 (5.82738) by more than 2%: tighten it to 2.22975 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6117013Z ##[error]second_opinion_glm_canonical.canonical_links.base.worst: 0.205722 is 0.205722 from its ideal, under the ledger's 0.297383 (0.297383) by more than 2%: tighten it to 0.205722 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6119886Z ##[error]second_opinion_glm_canonical.canonical_links.base.p95: 0.197526 is 0.197526 from its ideal, under the ledger's 0.255085 (0.255085) by more than 2%: tighten it to 0.197526 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6123013Z ##[error]second_opinion_glm_canonical.canonical_links.covariate_order.worst: 0.459046 is 0.459046 from its ideal, under the ledger's 0.743191 (0.743191) by more than 2%: tighten it to 0.459046 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6126058Z ##[error]second_opinion_glm_canonical.canonical_links.covariate_order.p95: 0.231567 is 0.231567 from its ideal, under the ledger's 0.356182 (0.356182) by more than 2%: tighten it to 0.231567 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6129087Z ##[error]second_opinion_glm_canonical.canonical_links.eta_to_the_edge.worst: 0.412074 is 0.412074 from its ideal, under the ledger's 0.790715 (0.790715) by more than 2%: tighten it to 0.412074 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6132247Z ##[error]second_opinion_glm_canonical.canonical_links.first_y_huge.worst: 0.476595 is 0.476595 from its ideal, under the ledger's 1.17866 (1.17866) by more than 2%: tighten it to 0.476595 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6135330Z ##[error]second_opinion_glm_canonical.canonical_links.first_y_huge.p95: 0.140869 is 0.140869 from its ideal, under the ledger's 1.16369 (1.16369) by more than 2%: tighten it to 0.140869 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6138354Z ##[error]second_opinion_glm_canonical.canonical_links.first_y_tiny.worst: 0.198744 is 0.198744 from its ideal, under the ledger's 0.298736 (0.298736) by more than 2%: tighten it to 0.198744 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6141519Z ##[error]second_opinion_glm_canonical.canonical_links.first_y_tiny.p95: 0.196085 is 0.196085 from its ideal, under the ledger's 0.252359 (0.252359) by more than 2%: tighten it to 0.196085 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6144596Z ##[error]second_opinion_glm_canonical.canonical_links.half_life_300.worst: 0.0737392 is 0.0737392 from its ideal, under the ledger's 0.109844 (0.109844) by more than 2%: tighten it to 0.0737392 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6147813Z ##[error]second_opinion_glm_canonical.canonical_links.half_life_300.p95: 0.0736139 is 0.0736139 from its ideal, under the ledger's 0.0874313 (0.0874313) by more than 2%: tighten it to 0.0736139 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6150844Z ##[error]second_opinion_glm_canonical.canonical_links.heavy_noise.p95: 0.136939 is 0.136939 from its ideal, under the ledger's 0.290429 (0.290429) by more than 2%: tighten it to 0.136939 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6154034Z ##[error]second_opinion_glm_canonical.canonical_links.log_linear_truth.worst: 0.249609 is 0.249609 from its ideal, under the ledger's 0.266391 (0.266391) by more than 2%: tighten it to 0.249609 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6157086Z ##[error]second_opinion_glm_canonical.canonical_links.log_linear_truth.p95: 0.176792 is 0.176792 from its ideal, under the ledger's 0.249631 (0.249631) by more than 2%: tighten it to 0.176792 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6160244Z ##[error]second_opinion_glm_canonical.canonical_links.outlier_at_row_1500.worst: 5.29597 is 5.29597 from its ideal, under the ledger's 6.21617 (6.21617) by more than 2%: tighten it to 5.29597 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6163477Z ##[error]second_opinion_glm_canonical.canonical_links.outlier_at_row_1500.p95: 1.72518 is 1.72518 from its ideal, under the ledger's 6.14881 (6.14881) by more than 2%: tighten it to 1.72518 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6166495Z ##[error]second_opinion_glm_canonical.canonical_links.outlier_at_row_30.worst: 0.175176 is 0.175176 from its ideal, under the ledger's 5.00582 (5.00582) by more than 2%: tighten it to 0.175176 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6169531Z ##[error]second_opinion_glm_canonical.canonical_links.outlier_at_row_30.p95: 0.173789 is 0.173789 from its ideal, under the ledger's 2.85152 (2.85152) by more than 2%: tighten it to 0.173789 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6172770Z ##[error]second_opinion_glm_canonical.canonical_links.rare_category_near_0.worst: 0.431705 is 0.431705 from its ideal, under the ledger's 0.538431 (0.538431) by more than 2%: tighten it to 0.431705 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6175880Z ##[error]second_opinion_glm_canonical.canonical_links.rare_category_near_0.p95: 0.29488 is 0.29488 from its ideal, under the ledger's 0.452334 (0.452334) by more than 2%: tighten it to 0.29488 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6179395Z ##[error]second_opinion_glm_canonical.canonical_links.target_in_other_units.worst: 0.207305 is 0.207305 from its ideal, under the ledger's 0.292221 (0.292221) by more than 2%: tighten it to 0.207305 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6182641Z ##[error]second_opinion_glm_canonical.canonical_links.target_in_other_units.p95: 0.198765 is 0.198765 from its ideal, under the ledger's 0.245663 (0.245663) by more than 2%: tighten it to 0.198765 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6185785Z ##[error]second_opinion_glm_canonical.canonical_links.tweedie_1_5_zeros.worst: 0.193449 is 0.193449 from its ideal, under the ledger's 0.29802 (0.29802) by more than 2%: tighten it to 0.193449 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6188958Z ##[error]second_opinion_glm_canonical.canonical_links.tweedie_1_5_zeros.p95: 0.159294 is 0.159294 from its ideal, under the ledger's 0.228359 (0.228359) by more than 2%: tighten it to 0.159294 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6192137Z ##[error]second_opinion_glm_canonical.canonical_links.tweedie_3.worst: 0.268459 is 0.268459 from its ideal, under the ledger's 0.392124 (0.392124) by more than 2%: tighten it to 0.268459 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6195190Z ##[error]second_opinion_glm_canonical.canonical_links.tweedie_3.p95: 0.260235 is 0.260235 from its ideal, under the ledger's 0.281881 (0.281881) by more than 2%: tighten it to 0.260235 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6198224Z ##[error]second_opinion_glm_canonical.canonical_links.twenty_features.worst: 0.114611 is 0.114611 from its ideal, under the ledger's 0.372317 (0.372317) by more than 2%: tighten it to 0.114611 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6201333Z ##[error]second_opinion_glm_canonical.canonical_links.twenty_features.p95: 0.100999 is 0.100999 from its ideal, under the ledger's 0.368782 (0.368782) by more than 2%: tighten it to 0.100999 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6204454Z ##[error]second_opinion_glm_canonical.canonical_links.weights_with_zeros.worst: 0.145791 is 0.145791 from its ideal, under the ledger's 0.255551 (0.255551) by more than 2%: tighten it to 0.145791 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6207558Z ##[error]second_opinion_glm_canonical.canonical_links.weights_with_zeros.p95: 0.131001 is 0.131001 from its ideal, under the ledger's 0.234697 (0.234697) by more than 2%: tighten it to 0.131001 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6210631Z ##[error]second_opinion_grids.kalman_share_p_se.y0_median_ratio.worst: 0.968852 is 0.0311484 from its ideal, under the ledger's 1.04408 (0.0440838) by more than 2%: tighten it to 0.9688516 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6213778Z ##[error]second_opinion_grids.kalman_share_p_se.y0_median_ratio.p95: 0.977411 is 0.0225891 from its ideal, under the ledger's 1.0372 (0.0372012) by more than 2%: tighten it to 0.9774109 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6216729Z ##[error]second_opinion_grids.kalman_share_p_se.y0_q99_ratio.worst: 1.07206 is 0.0720578 from its ideal, under the ledger's 1.09593 (0.0959328) by more than 2%: tighten it to 1.0720578 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6219665Z ##[error]second_opinion_grids.kalman_share_p_se.y0_q99_ratio.p95: 1.04597 is 0.0459702 from its ideal, under the ledger's 1.06906 (0.0690589) by more than 2%: tighten it to 1.0459702 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6222804Z ##[error]second_opinion_grids.kalman_share_p_se.y1_median_ratio.worst: 0.973044 is 0.0269556 from its ideal, under the ledger's 1.03981 (0.0398131) by more than 2%: tighten it to 0.9730444 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6225751Z ##[error]second_opinion_grids.kalman_share_p_se.y1_median_ratio.p95: 0.98241 is 0.0175901 from its ideal, under the ledger's 1.03382 (0.0338176) by more than 2%: tighten it to 0.9824099 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6228610Z ##[error]second_opinion_grids.kalman_share_p_se.y1_q99_ratio.worst: 1.06095 is 0.0609542 from its ideal, under the ledger's 1.0843 (0.0843006) by more than 2%: tighten it to 1.0609542 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6231543Z ##[error]second_opinion_grids.kalman_share_p_se.y1_q99_ratio.p95: 1.05022 is 0.0502161 from its ideal, under the ledger's 1.07246 (0.0724636) by more than 2%: tighten it to 1.0502161 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6235201Z ##[error]second_opinion_hmm.hmm_batch_limit.transitions_over_tolerance.worst: 0.122669 is 0.122669 from its ideal 0, past the ledger's 0.118761 (0.118761) by more than 2%. Find what moved it; if that is the price of a change worth having, raise it with a [[raised]] entry naming the reason and a CHANGELOG line.
+2026-12-04T03:38:39.6238159Z ##[error]truth_recovery.bocpd_shift.dating_error_2sd.p95: 1 is 1 from its ideal, under the ledger's 2 (2) by more than 0%: tighten it to 1.0 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6240627Z ##[error]truth_recovery.bocpd_shift.delay_1sd.worst: 35 is 35 from its ideal, under the ledger's 63 (63) by more than 0%: tighten it to 35.0 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6243400Z ##[error]truth_recovery.bocpd_shift.delay_1sd.p95: 26 is 26 from its ideal, under the ledger's 38 (38) by more than 0%: tighten it to 26.0 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6245851Z ##[error]truth_recovery.bocpd_shift.delay_2sd.worst: 9 is 9 from its ideal, under the ledger's 10 (10) by more than 0%: tighten it to 9.0 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6248438Z ##[error]truth_recovery.bocpd_shift.delay_2sd.p95: 7 is 7 from its ideal, under the ledger's 9 (9) by more than 0%: tighten it to 7.0 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6373761Z ##[error]truth_recovery.bocpd_shift.delay_3sd.worst: 5 is 5 from its ideal, under the ledger's 6 (6) by more than 0%: tighten it to 5.0 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6375964Z ##[error]truth_recovery.bocpd_shift.delay_3sd.p95: 4 is 4 from its ideal, under the ledger's 5 (5) by more than 0%: tighten it to 4.0 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6378099Z ##[error]truth_recovery.bocpd_shift.false_alarms_1sd.worst: 119 is 119 from its ideal, under the ledger's 140 (140) by more than 0%: tighten it to 119.0 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6380232Z ##[error]truth_recovery.bocpd_shift.false_alarms_1sd.p95: 119 is 119 from its ideal, under the ledger's 140 (140) by more than 0%: tighten it to 119.0 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6382745Z ##[error]truth_recovery.bocpd_shift.false_alarms_2sd.worst: 119 is 119 from its ideal, under the ledger's 140 (140) by more than 0%: tighten it to 119.0 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6384894Z ##[error]truth_recovery.bocpd_shift.false_alarms_2sd.p95: 119 is 119 from its ideal, under the ledger's 140 (140) by more than 0%: tighten it to 119.0 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6387263Z ##[error]truth_recovery.bocpd_shift.false_alarms_3sd.worst: 119 is 119 from its ideal, under the ledger's 140 (140) by more than 0%: tighten it to 119.0 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6389479Z ##[error]truth_recovery.bocpd_shift.false_alarms_3sd.p95: 119 is 119 from its ideal, under the ledger's 140 (140) by more than 0%: tighten it to 119.0 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6391943Z ##[error]truth_recovery.bocpd_tcpd.quality_control_3_f1.worst: 0.8 is 0.2 from its ideal, under the ledger's 0.666667 (0.333333) by more than 2%: tighten it to 0.8 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6394247Z ##[error]truth_recovery.bocpd_tcpd.quality_control_3_f1.p95: 0.8 is 0.2 from its ideal, under the ledger's 0.666667 (0.333333) by more than 2%: tighten it to 0.8 (`apply`), so the gain is kept.
+2026-12-04T03:38:39.6397862Z ##[warning]convergence.pa.cauchy_inf_truth_at_2000: not in the ledger yet; measured worst 1.4939, p95 1.24453 (50 values): `apply` writes it
+2026-12-04T03:38:39.6399859Z ##[warning]convergence.pa.cauchy_inf_truth_at_8000: not in the ledger yet; measured worst 1.4939, p95 0.866074 (50 values): `apply` writes it
+2026-12-04T03:38:39.6401928Z ##[warning]convergence.pa.outliers_inf_truth_at_2000: not in the ledger yet; measured worst 1.17891, p95 0.823991 (50 values): `apply` writes it
+2026-12-04T03:38:39.6403902Z ##[warning]convergence.pa.outliers_inf_truth_at_8000: not in the ledger yet; measured worst 0.832777, p95 0.827053 (50 values): `apply` writes it
+2026-12-04T03:38:39.6405806Z ##[warning]convergence.pa.shift_inf_truth_at_2000: not in the ledger yet; measured worst 1.19841, p95 0.85014 (50 values): `apply` writes it
+2026-12-04T03:38:39.6407675Z ##[warning]convergence.pa.shift_inf_truth_at_8000: not in the ledger yet; measured worst 0.84247, p95 0.840554 (50 values): `apply` writes it
+2026-12-04T03:38:39.6409519Z ##[warning]convergence.pa.t2_inf_truth_at_2000: not in the ledger yet; measured worst 1.24688, p95 0.912314 (50 values): `apply` writes it
+2026-12-04T03:38:39.6411487Z ##[warning]convergence.pa.t2_inf_truth_at_8000: not in the ledger yet; measured worst 0.889862, p95 0.866728 (50 values): `apply` writes it
+2026-12-04T03:38:39.6413407Z ##[warning]convergence.pa.wild_inf_truth_at_2000: not in the ledger yet; measured worst 2.35122, p95 1.94575 (50 values): `apply` writes it
+2026-12-04T03:38:39.6415276Z ##[warning]convergence.pa.wild_inf_truth_at_8000: not in the ledger yet; measured worst 0.630616, p95 0.584766 (50 values): `apply` writes it
+2026-12-04T03:38:39.6417227Z ##[warning]convergence.sgd_squared.cauchy_inf_truth_at_2000: not in the ledger yet; measured worst 5.59485, p95 1.77167 (50 values): `apply` writes it
+2026-12-04T03:38:39.6419184Z ##[warning]convergence.sgd_squared.cauchy_inf_truth_at_8000: not in the ledger yet; measured worst 0.661482, p95 0.398348 (50 values): `apply` writes it
+2026-12-04T03:38:39.6421293Z ##[warning]convergence.sgd_squared.outliers_inf_truth_at_2000: not in the ledger yet; measured worst 1.65555, p95 1.38278 (50 values): `apply` writes it
+2026-12-04T03:38:39.6423381Z ##[warning]convergence.sgd_squared.outliers_inf_truth_at_8000: not in the ledger yet; measured worst 0.418641, p95 0.345256 (50 values): `apply` writes it
+2026-12-04T03:38:39.6425359Z ##[warning]convergence.sgd_squared.shift_inf_truth_at_2000: not in the ledger yet; measured worst 1.29217, p95 1.26922 (50 values): `apply` writes it
+2026-12-04T03:38:39.6427344Z ##[warning]convergence.sgd_squared.shift_inf_truth_at_8000: not in the ledger yet; measured worst 0.0957157, p95 0.0920345 (50 values): `apply` writes it
+2026-12-04T03:38:39.6429305Z ##[warning]convergence.sgd_squared.t2_inf_truth_at_2000: not in the ledger yet; measured worst 0.0549145, p95 0.04139 (50 values): `apply` writes it
+2026-12-04T03:38:39.6431644Z ##[warning]convergence.sgd_squared.t2_inf_truth_at_8000: not in the ledger yet; measured worst 0.0196897, p95 0.0172193 (50 values): `apply` writes it
+2026-12-04T03:38:39.6433698Z ##[warning]convergence.sgd_squared.wild_inf_truth_at_2000: not in the ledger yet; measured worst 25.5904, p95 16.3835 (50 values): `apply` writes it
+2026-12-04T03:38:39.6435634Z ##[warning]convergence.sgd_squared.wild_inf_truth_at_8000: not in the ledger yet; measured worst 6.80254, p95 3.98694 (50 values): `apply` writes it
+2026-12-04T03:38:39.6437615Z ##[warning]robust_se_types.robust_se_members_oracle.hc0_rel_gap: not in the ledger yet; measured worst 0.029427, p95 0.021169 (50 values): `apply` writes it
+2026-12-04T03:38:39.6439670Z ##[warning]robust_se_types.robust_se_members_oracle.hc2_rel_gap: not in the ledger yet; measured worst 0.0109594, p95 0.0101383 (50 values): `apply` writes it
+2026-12-04T03:38:39.6441846Z ##[warning]second_opinion_garch.arch_grids.default_start_egarch_lev_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.6443934Z ##[warning]second_opinion_garch.arch_grids.default_start_garch_995_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.6445957Z ##[warning]second_opinion_garch.arch_grids.default_start_garch_999_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.6447949Z ##[warning]second_opinion_garch.arch_grids.default_start_gjr_99_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.6449927Z ##[warning]second_opinion_garch.arch_grids.start_hi_egarch_1000_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.6451994Z ##[warning]second_opinion_garch.arch_grids.start_hi_egarch_2000_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.6454030Z ##[warning]second_opinion_garch.arch_grids.start_hi_egarch_500_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.6456037Z ##[warning]second_opinion_garch.arch_grids.start_hi_egarch_985_1000_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.6458044Z ##[warning]second_opinion_garch.arch_grids.start_hi_egarch_985_2000_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.6460037Z ##[warning]second_opinion_garch.arch_grids.start_hi_egarch_985_500_over_bound: not in the ledger yet; measured worst 1, p95 1 (1 values): `apply` writes it
+2026-12-04T03:38:39.6462131Z ##[warning]second_opinion_garch.arch_grids.start_hi_figarch_2000_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.6464148Z ##[warning]second_opinion_garch.arch_grids.start_hi_garch_1000_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.6466127Z ##[warning]second_opinion_garch.arch_grids.start_hi_garch_2000_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.6468093Z ##[warning]second_opinion_garch.arch_grids.start_hi_garch_500_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.6470093Z ##[warning]second_opinion_garch.arch_grids.start_hi_garch_skewt_1000_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.6472203Z ##[warning]second_opinion_garch.arch_grids.start_hi_garch_skewt_2000_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.6474282Z ##[warning]second_opinion_garch.arch_grids.start_hi_garch_skewt_500_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.6476392Z ##[warning]second_opinion_garch.arch_grids.start_hi_garch_t_1000_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.6478404Z ##[warning]second_opinion_garch.arch_grids.start_hi_garch_t_2000_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.6480381Z ##[warning]second_opinion_garch.arch_grids.start_hi_garch_t_500_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.6482494Z ##[warning]second_opinion_garch.arch_grids.start_hi_gjr_1000_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.6484461Z ##[warning]second_opinion_garch.arch_grids.start_hi_gjr_2000_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.6486830Z ##[warning]second_opinion_garch.arch_grids.start_hi_gjr_500_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.6489786Z ##[warning]second_opinion_garch.arch_grids.start_hi_gjr_t_1000_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.6492265Z ##[warning]second_opinion_garch.arch_grids.start_hi_gjr_t_2000_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.6494419Z ##[warning]second_opinion_garch.arch_grids.start_hi_gjr_t_500_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.6496346Z ##[warning]second_opinion_garch.arch_grids.start_lo_egarch_1000_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.6498283Z ##[warning]second_opinion_garch.arch_grids.start_lo_egarch_2000_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.6500214Z ##[warning]second_opinion_garch.arch_grids.start_lo_egarch_500_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.6502634Z ##[warning]second_opinion_garch.arch_grids.start_lo_garch_1000_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.6504625Z ##[warning]second_opinion_garch.arch_grids.start_lo_garch_2000_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.6506535Z ##[warning]second_opinion_garch.arch_grids.start_lo_garch_500_over_bound: not in the ledger yet; measured worst 1, p95 1 (1 values): `apply` writes it
+2026-12-04T03:38:39.6508478Z ##[warning]second_opinion_garch.arch_grids.start_lo_garch_skewt_1000_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.6510429Z ##[warning]second_opinion_garch.arch_grids.start_lo_garch_skewt_2000_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.6512598Z ##[warning]second_opinion_garch.arch_grids.start_lo_garch_skewt_500_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.6514564Z ##[warning]second_opinion_garch.arch_grids.start_lo_garch_t_1000_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.6516501Z ##[warning]second_opinion_garch.arch_grids.start_lo_garch_t_2000_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.6518411Z ##[warning]second_opinion_garch.arch_grids.start_lo_garch_t_500_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.6520934Z ##[warning]second_opinion_garch.arch_grids.start_lo_gjr_1000_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.6523315Z ##[warning]second_opinion_garch.arch_grids.start_lo_gjr_2000_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.6525380Z ##[warning]second_opinion_garch.arch_grids.start_lo_gjr_500_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.6527307Z ##[warning]second_opinion_garch.arch_grids.start_lo_gjr_t_1000_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.6529215Z ##[warning]second_opinion_garch.arch_grids.start_lo_gjr_t_2000_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.6531305Z ##[warning]second_opinion_garch.arch_grids.start_lo_gjr_t_500_over_bound: not in the ledger yet; measured worst 0, p95 0 (1 values): `apply` writes it
+2026-12-04T03:38:39.6533536Z ##[warning]second_opinion_glm_canonical.canonical_links.base_prediction_drift: not in the ledger yet; measured worst 0.0107359, p95 0.00975676 (20 values): `apply` writes it
+2026-12-04T03:38:39.6535929Z ##[warning]second_opinion_glm_canonical.canonical_links.base_unpredicted: not in the ledger yet; measured worst 64, p95 64 (20 values): `apply` writes it
+2026-12-04T03:38:39.6538059Z ##[warning]second_opinion_glm_canonical.canonical_links.covariate_order_prediction_drift: not in the ledger yet; measured worst 0.0277855, p95 0.0187242 (20 values): `apply` writes it
+2026-12-04T03:38:39.6540161Z ##[warning]second_opinion_glm_canonical.canonical_links.covariate_order_unpredicted: not in the ledger yet; measured worst 64, p95 64 (20 values): `apply` writes it
+2026-12-04T03:38:39.6542644Z ##[warning]second_opinion_glm_canonical.canonical_links.eta_to_the_edge_prediction_drift: not in the ledger yet; measured worst 0.0105372, p95 0.00843709 (20 values): `apply` writes it
+2026-12-04T03:38:39.6544842Z ##[warning]second_opinion_glm_canonical.canonical_links.eta_to_the_edge_unpredicted: not in the ledger yet; measured worst 64, p95 64 (20 values): `apply` writes it
+2026-12-04T03:38:39.6547072Z ##[warning]second_opinion_glm_canonical.canonical_links.first_y_huge_past_a_cap_of_512_prediction_drift: not in the ledger yet; measured worst 5.2568, p95 4.78217 (20 values): `apply` writes it
+2026-12-04T03:38:39.6549324Z ##[warning]second_opinion_glm_canonical.canonical_links.first_y_huge_prediction_drift: not in the ledger yet; measured worst 0.211075, p95 0.210834 (20 values): `apply` writes it
+2026-12-04T03:38:39.6551773Z ##[warning]second_opinion_glm_canonical.canonical_links.first_y_huge_unpredicted: not in the ledger yet; measured worst 76, p95 75 (20 values): `apply` writes it
+2026-12-04T03:38:39.6554015Z ##[warning]second_opinion_glm_canonical.canonical_links.first_y_tiny_prediction_drift: not in the ledger yet; measured worst 0.0106218, p95 0.00986296 (20 values): `apply` writes it
+2026-12-04T03:38:39.6556076Z ##[warning]second_opinion_glm_canonical.canonical_links.first_y_tiny_unpredicted: not in the ledger yet; measured worst 64, p95 64 (20 values): `apply` writes it
+2026-12-04T03:38:39.6558170Z ##[warning]second_opinion_glm_canonical.canonical_links.half_life_300_prediction_drift: not in the ledger yet; measured worst 0.0486725, p95 0.0347049 (20 values): `apply` writes it
+2026-12-04T03:38:39.6560239Z ##[warning]second_opinion_glm_canonical.canonical_links.half_life_300_unpredicted: not in the ledger yet; measured worst 64, p95 64 (20 values): `apply` writes it
+2026-12-04T03:38:39.6562627Z ##[warning]second_opinion_glm_canonical.canonical_links.heavy_noise_prediction_drift: not in the ledger yet; measured worst 0.0167062, p95 0.0160115 (20 values): `apply` writes it
+2026-12-04T03:38:39.6564770Z ##[warning]second_opinion_glm_canonical.canonical_links.heavy_noise_unpredicted: not in the ledger yet; measured worst 64, p95 64 (20 values): `apply` writes it
+2026-12-04T03:38:39.6566952Z ##[warning]second_opinion_glm_canonical.canonical_links.log_linear_truth_prediction_drift: not in the ledger yet; measured worst 0.0104741, p95 0.009567 (20 values): `apply` writes it
+2026-12-04T03:38:39.6569207Z ##[warning]second_opinion_glm_canonical.canonical_links.log_linear_truth_unpredicted: not in the ledger yet; measured worst 64, p95 64 (20 values): `apply` writes it
+2026-12-04T03:38:39.6571564Z ##[warning]second_opinion_glm_canonical.canonical_links.outlier_at_row_1500_prediction_drift: not in the ledger yet; measured worst 0.261081, p95 0.134306 (20 values): `apply` writes it
+2026-12-04T03:38:39.6573767Z ##[warning]second_opinion_glm_canonical.canonical_links.outlier_at_row_1500_unpredicted: not in the ledger yet; measured worst 67, p95 65 (20 values): `apply` writes it
+2026-12-04T03:38:39.6575914Z ##[warning]second_opinion_glm_canonical.canonical_links.outlier_at_row_30_prediction_drift: not in the ledger yet; measured worst 0.0547268, p95 0.0377604 (20 values): `apply` writes it
+2026-12-04T03:38:39.6578099Z ##[warning]second_opinion_glm_canonical.canonical_links.outlier_at_row_30_unpredicted: not in the ledger yet; measured worst 77, p95 72 (20 values): `apply` writes it
+2026-12-04T03:38:39.6580289Z ##[warning]second_opinion_glm_canonical.canonical_links.rare_category_near_0_prediction_drift: not in the ledger yet; measured worst 0.00814223, p95 0.00523827 (20 values): `apply` writes it
+2026-12-04T03:38:39.6582630Z ##[warning]second_opinion_glm_canonical.canonical_links.rare_category_near_0_unpredicted: not in the ledger yet; measured worst 65, p95 64 (20 values): `apply` writes it
+2026-12-04T03:38:39.6584862Z ##[warning]second_opinion_glm_canonical.canonical_links.target_in_other_units_prediction_drift: not in the ledger yet; measured worst 0.010716, p95 0.00977028 (20 values): `apply` writes it
+2026-12-04T03:38:39.6587062Z ##[warning]second_opinion_glm_canonical.canonical_links.target_in_other_units_unpredicted: not in the ledger yet; measured worst 64, p95 64 (20 values): `apply` writes it
+2026-12-04T03:38:39.6589307Z ##[warning]second_opinion_glm_canonical.canonical_links.tweedie_1_5_zeros_prediction_drift: not in the ledger yet; measured worst 0.0116422, p95 0.00915422 (20 values): `apply` writes it
+2026-12-04T03:38:39.6591578Z ##[warning]second_opinion_glm_canonical.canonical_links.tweedie_1_5_zeros_unpredicted: not in the ledger yet; measured worst 64, p95 64 (20 values): `apply` writes it
+2026-12-04T03:38:39.6593769Z ##[warning]second_opinion_glm_canonical.canonical_links.tweedie_3_prediction_drift: not in the ledger yet; measured worst 0.00602336, p95 0.00520527 (20 values): `apply` writes it
+2026-12-04T03:38:39.6595807Z ##[warning]second_opinion_glm_canonical.canonical_links.tweedie_3_unpredicted: not in the ledger yet; measured worst 64, p95 64 (20 values): `apply` writes it
+2026-12-04T03:38:39.6597954Z ##[warning]second_opinion_glm_canonical.canonical_links.twenty_features_prediction_drift: not in the ledger yet; measured worst 0.00545951, p95 0.00274292 (20 values): `apply` writes it
+2026-12-04T03:38:39.6600058Z ##[warning]second_opinion_glm_canonical.canonical_links.twenty_features_unpredicted: not in the ledger yet; measured worst 336, p95 336 (20 values): `apply` writes it
+2026-12-04T03:38:39.6602446Z ##[warning]second_opinion_glm_canonical.canonical_links.weights_with_zeros_prediction_drift: not in the ledger yet; measured worst 0.0137171, p95 0.0118752 (20 values): `apply` writes it
+2026-12-04T03:38:39.6604650Z ##[warning]second_opinion_glm_canonical.canonical_links.weights_with_zeros_unpredicted: not in the ledger yet; measured worst 55, p95 55 (20 values): `apply` writes it
+2026-12-04T03:38:39.6606738Z ##[warning]second_opinion_grids.kalman_share_p_se.y0_se_over_innovation_estimate: not in the ledger yet; measured worst 0.00121986, p95 0.0012046 (50 values): `apply` writes it
+2026-12-04T03:38:39.6608820Z ##[warning]second_opinion_grids.kalman_share_p_se.y1_se_over_innovation_estimate: not in the ledger yet; measured worst 4.40844e-05, p95 4.21327e-05 (50 values): `apply` writes it
+2026-12-04T03:38:39.6612136Z ##[error]Process completed with exit code 1.
+2026-12-04T03:38:39.6868958Z ##[group]Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+2026-12-04T03:38:39.6869417Z with:
+2026-12-04T03:38:39.6869707Z   name: oracle-ledger-measured
+2026-12-04T03:38:39.6870048Z   path: measured.json
+2026-12-04T03:38:39.6870347Z   if-no-files-found: ignore
+2026-12-04T03:38:39.6870661Z   compression-level: 6
+2026-12-04T03:38:39.6870948Z   overwrite: false
+2026-12-04T03:38:39.6871483Z   include-hidden-files: false
+2026-12-04T03:38:39.6871788Z   archive: true
+2026-12-04T03:38:39.6872048Z env:
+2026-12-04T03:38:39.6872303Z   CARGO_TERM_COLOR: always
+2026-12-04T03:38:39.6872606Z   CARGO_INCREMENTAL: 0
+2026-12-04T03:38:39.6872880Z   UV_PYTHON: 3.12
+2026-12-04T03:38:39.6873142Z ##[endgroup]
+2026-12-04T03:38:39.8215468Z With the provided path, there will be 1 file uploaded
+2026-12-04T03:38:39.8220738Z Artifact name is valid!
+2026-12-04T03:38:39.8221569Z Root directory input is valid!
+2026-12-04T03:38:40.0750469Z Uploading artifact: oracle-ledger-measured.zip
+2026-12-04T03:38:40.0783224Z Beginning upload of artifact content to blob storage
+2026-12-04T03:38:40.3984075Z Uploaded bytes 46248
+2026-12-04T03:38:40.4359143Z Finished uploading artifact content to blob storage!
+2026-12-04T03:38:40.4360084Z SHA256 digest of uploaded artifact is 94d1c1e11834586b26029d47db33655c1ddccfd072151f761ca5bee22ee1650b
+2026-12-04T03:38:40.4360918Z Finalizing artifact upload
+2026-12-04T03:38:40.8933922Z Artifact oracle-ledger-measured successfully finalized. Artifact ID 15806029157
+2026-12-04T03:38:40.8935500Z Artifact oracle-ledger-measured has been successfully uploaded! Final size is 46248 bytes. Artifact ID is 15806029157
+2026-12-04T03:38:40.8937648Z Artifact download URL: https://github.com/rheon-dev/rheon/actions/runs/47204514299/artifacts/15806029157
+2026-12-04T03:38:40.9105895Z Post job cleanup.
+2026-12-04T03:38:40.9885344Z [command]/usr/bin/git version
+2026-12-04T03:38:40.9939355Z git version 2.56.1
+2026-12-04T03:38:40.9977503Z Temporarily overriding HOME='/home/runner/work/_temp/f8c852e4-54db-45e3-a50e-dcf002c0e705' before making global git config changes
+2026-12-04T03:38:40.9978371Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-04T03:38:40.9983341Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/rheon/rheon
+2026-12-04T03:38:41.0012427Z Removing SSH command configuration
+2026-12-04T03:38:41.0018821Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-04T03:38:41.0050889Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-04T03:38:41.0286036Z Removing HTTP extra header
+2026-12-04T03:38:41.0291658Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-04T03:38:41.0321907Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-04T03:38:41.0593813Z Removing includeIf entries pointing to credentials config files
+2026-12-04T03:38:41.0597478Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-04T03:38:41.0622762Z includeif.gitdir:/home/runner/work/rheon/rheon/.git.path
+2026-12-04T03:38:41.0623703Z includeif.gitdir:/home/runner/work/rheon/rheon/.git/worktrees/*.path
+2026-12-04T03:38:41.0624574Z includeif.gitdir:/github/workspace/.git.path
+2026-12-04T03:38:41.0625377Z includeif.gitdir:/github/workspace/.git/worktrees/*.path
+2026-12-04T03:38:41.0633468Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/home/runner/work/rheon/rheon/.git.path
+2026-12-04T03:38:41.0652086Z /home/runner/work/_temp/git-credentials-f9793381-bb14-40e1-bcd4-b01c6de8dc31.config
+2026-12-04T03:38:41.0662276Z [command]/usr/bin/git config --local --unset includeif.gitdir:/home/runner/work/rheon/rheon/.git.path \/home\/runner\/work\/_temp\/git\-credentials\-f9793381\-bb14\-40e1\-bcd4\-b01c6de8dc31\.config
+2026-12-04T03:38:41.0695843Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/home/runner/work/rheon/rheon/.git/worktrees/*.path
+2026-12-04T03:38:41.0718051Z /home/runner/work/_temp/git-credentials-f9793381-bb14-40e1-bcd4-b01c6de8dc31.config
+2026-12-04T03:38:41.0727921Z [command]/usr/bin/git config --local --unset includeif.gitdir:/home/runner/work/rheon/rheon/.git/worktrees/*.path \/home\/runner\/work\/_temp\/git\-credentials\-f9793381\-bb14\-40e1\-bcd4\-b01c6de8dc31\.config
+2026-12-04T03:38:41.0770389Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/github/workspace/.git.path
+2026-12-04T03:38:41.0802284Z /github/runner_temp/git-credentials-f9793381-bb14-40e1-bcd4-b01c6de8dc31.config
+2026-12-04T03:38:41.0805212Z [command]/usr/bin/git config --local --unset includeif.gitdir:/github/workspace/.git.path \/github\/runner_temp\/git\-credentials\-f9793381\-bb14\-40e1\-bcd4\-b01c6de8dc31\.config
+2026-12-04T03:38:41.0830939Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/github/workspace/.git/worktrees/*.path
+2026-12-04T03:38:41.0848138Z /github/runner_temp/git-credentials-f9793381-bb14-40e1-bcd4-b01c6de8dc31.config
+2026-12-04T03:38:41.0854415Z [command]/usr/bin/git config --local --unset includeif.gitdir:/github/workspace/.git/worktrees/*.path \/github\/runner_temp\/git\-credentials\-f9793381\-bb14\-40e1\-bcd4\-b01c6de8dc31\.config
+2026-12-04T03:38:41.0883285Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-04T03:38:41.1082572Z Removing credentials config '/home/runner/work/_temp/git-credentials-f9793381-bb14-40e1-bcd4-b01c6de8dc31.config'
+2026-12-04T03:38:41.1218325Z Cleaning up orphan processes

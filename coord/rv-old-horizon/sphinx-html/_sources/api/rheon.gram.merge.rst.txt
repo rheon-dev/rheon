@@ -1,0 +1,4 @@
+rheon.gram.merge
+================
+
+.. autofunction:: rheon.gram.merge

@@ -1,0 +1,15 @@
+
+tests/test_kind_pages.py::test_a_pages_python_runs_in_order_and_prints_what_it_shows[docs/how-to/choose-a-ridge-and-half-life.md]
+  docs/how-to/choose-a-ridge-and-half-life.md:104:27: ReadinessWarning: spec "grid": the coefficient of "x16" is 0.22 data and 0.78 ridge, so its support_coef is below 0.5 and the rows do not determine it. Where the column duplicates another or is constant, predictions are unaffected but the coefficient's split among such columns is arbitrary, and where the ridge is as large as the feature's variance, the ridge shrinks the coefficient toward 0. Remove the duplicated or constant column, or lower ridge below the feature's variance.
+
+tests/test_kind_pages.py::test_a_pages_python_runs_in_order_and_prints_what_it_shows[docs/how-to/choose-a-ridge-and-half-life.md]
+  docs/how-to/choose-a-ridge-and-half-life.md:104:27: ReadinessWarning: spec "grid": the coefficient of "x12" is 0.237 data and 0.763 ridge, so its support_coef is below 0.5 and the rows do not determine it. Where the column duplicates another or is constant, predictions are unaffected but the coefficient's split among such columns is arbitrary, and where the ridge is as large as the feature's variance, the ridge shrinks the coefficient toward 0. Remove the duplicated or constant column, or lower ridge below the feature's variance.
+
+tests/test_kind_pages.py::test_a_pages_python_runs_in_order_and_prints_what_it_shows[docs/how-to/check-the-scale.md]
+  sys:1: ReadinessWarning: spec "shrunk": the coefficient of "x11" is 0.489 data and 0.511 ridge, so its support_coef is below 0.5 and the rows do not determine it. Where the column duplicates another or is constant, predictions are unaffected but the coefficient's split among such columns is arbitrary, and where the ridge is as large as the feature's variance, the ridge shrinks the coefficient toward 0. Remove the duplicated or constant column, or lower ridge below the feature's variance.
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_writing_checks.py::test_writing_ratchet_toml_holds[vocabulary]
+FAILED tests/test_writing_checks.py::test_writing_ratchet_toml_holds[sentences]
+2 failed, 477 passed, 12 warnings in 11.68s

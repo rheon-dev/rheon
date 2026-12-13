@@ -1,0 +1,4 @@
+rheon.polars.ops.clock_lag
+==========================
+
+.. autofunction:: rheon.polars.ops.clock_lag

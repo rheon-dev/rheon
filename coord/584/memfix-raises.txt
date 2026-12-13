@@ -1,0 +1,4 @@
+budgets.toml: 153 committed versions read
+budgets raises exit=0
+oracles.toml: 66 committed versions read
+oracles raises exit=0

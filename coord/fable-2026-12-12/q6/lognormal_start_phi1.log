@@ -1,0 +1,39 @@
+phi1 Gamma cv 0.5: served 114470 of 120000
+phi1 Gamma cv 0.5: nu ( 2,    5]: served   2139 of   3000, mse 0.1107, reading 0.4664, mse/reading 0.237, at the true phi 0.950
+phi1 Gamma cv 0.5: nu ( 5,   10]: served   4579 of   5000, mse 0.0829, reading 0.3342, mse/reading 0.248, at the true phi 0.993
+phi1 Gamma cv 0.5: nu (10,   20]: served   9925 of  10000, mse 0.0548, reading 0.2033, mse/reading 0.270, at the true phi 1.079
+phi1 Gamma cv 0.5: nu (20,   50]: served  29996 of  30000, mse 0.0261, reading 0.0927, mse/reading 0.281, at the true phi 1.126
+phi1 Gamma cv 0.5: nu (50,  inf]: served  66997 of  66997, mse 0.0095, reading 0.0382, mse/reading 0.248, at the true phi 0.991
+phi1 Gamma cv 0.5: nu ( 2,    5]: estimate/phi over every row: mean 225076201759010619392.00, 10% 0.14, median 0.49, 90% 3.76, share under half 0.506
+phi1 Gamma cv 0.5: nu ( 5,   10]: estimate/phi over every row: mean 111306680930671804416.00, 10% 0.27, median 0.71, 90% 3.00, share under half 0.344
+phi1 Gamma cv 0.5: nu (10,   20]: estimate/phi over every row: mean 57647691295571206144.00, 10% 0.40, median 0.83, 90% 2.37, share under half 0.180
+phi1 Gamma cv 0.5: nu (20,   50]: estimate/phi over every row: mean 25901932536687616000.00, 10% 0.56, median 0.93, 90% 1.83, share under half 0.054
+phi1 Gamma cv 0.5: nu (50,  inf]: estimate/phi over every row: mean 10864848419259906048.00, 10% 0.70, median 0.99, 90% 1.51, share under half 0.003
+phi1 Gamma cv 0.5: readings in [0.5, 1]: rows 2947, mse/reading 0.229
+phi1 Gamma cv 0.5: against the gate at the true phi: it serves 117293 (this gate withholds 2823 of them); it withholds 1707 (this gate serves 0 of them, their mse 0.000); mse of all this gate serves 0.0234
+phi1 Gamma cv 1: served 114546 of 120000
+phi1 Gamma cv 1: nu ( 2,    5]: served   2140 of   3000, mse 0.2740, reading 0.4531, mse/reading 0.605, at the true phi 0.605
+phi1 Gamma cv 1: nu ( 5,   10]: served   4635 of   5000, mse 0.2315, reading 0.3320, mse/reading 0.697, at the true phi 0.697
+phi1 Gamma cv 1: nu (10,   20]: served   9914 of  10000, mse 0.1671, reading 0.2017, mse/reading 0.828, at the true phi 0.828
+phi1 Gamma cv 1: nu (20,   50]: served  29998 of  30000, mse 0.0898, reading 0.0917, mse/reading 0.980, at the true phi 0.980
+phi1 Gamma cv 1: nu (50,  inf]: served  66990 of  66990, mse 0.0362, reading 0.0381, mse/reading 0.950, at the true phi 0.950
+phi1 Gamma cv 1: nu ( 2,    5]: estimate/phi over every row: mean 1443360199279194.50, 10% 0.07, median 0.34, 90% 4.81, share under half 0.581
+phi1 Gamma cv 1: nu ( 5,   10]: estimate/phi over every row: mean 713783296117705.75, 10% 0.16, median 0.60, 90% 5.27, share under half 0.444
+phi1 Gamma cv 1: nu (10,   20]: estimate/phi over every row: mean 369680946035559.00, 10% 0.26, median 0.84, 90% 4.51, share under half 0.305
+phi1 Gamma cv 1: nu (20,   50]: estimate/phi over every row: mean 166102938541227.94, 10% 0.42, median 0.97, 90% 3.18, share under half 0.164
+phi1 Gamma cv 1: nu (50,  inf]: estimate/phi over every row: mean 69680971635213.13, 10% 0.58, median 1.00, 90% 2.29, share under half 0.049
+phi1 Gamma cv 1: readings in [0.5, 1]: rows 2873, mse/reading 0.621
+phi1 Gamma cv 1: against the gate at the true phi: it serves 114546 (this gate withholds 0 of them); it withholds 4454 (this gate serves 0 of them, their mse 0.000); mse of all this gate serves 0.0760
+phi1 Gamma cv 2: served 114519 of 120000
+phi1 Gamma cv 2: nu ( 2,    5]: served   2138 of   3000, mse 0.5895, reading 0.4607, mse/reading 1.280, at the true phi 0.320
+phi1 Gamma cv 2: nu ( 5,   10]: served   4591 of   5000, mse 0.5290, reading 0.3346, mse/reading 1.581, at the true phi 0.395
+phi1 Gamma cv 2: nu (10,   20]: served   9918 of  10000, mse 0.4049, reading 0.2027, mse/reading 1.997, at the true phi 0.499
+phi1 Gamma cv 2: nu (20,   50]: served  29998 of  30000, mse 0.2283, reading 0.0926, mse/reading 2.466, at the true phi 0.617
+phi1 Gamma cv 2: nu (50,  inf]: served  66994 of  66994, mse 0.1195, reading 0.0384, mse/reading 3.116, at the true phi 0.779
+phi1 Gamma cv 2: nu ( 2,    5]: estimate/phi over every row: mean 39147563662625048.00, 10% 0.03, median 0.15, 90% 6.22, share under half 0.640
+phi1 Gamma cv 2: nu ( 5,   10]: estimate/phi over every row: mean 19359600631942544.00, 10% 0.06, median 0.47, 90% 9.79, share under half 0.511
+phi1 Gamma cv 2: nu (10,   20]: estimate/phi over every row: mean 10026678286552276.00, 10% 0.12, median 0.68, 90% 8.89, share under half 0.416
+phi1 Gamma cv 2: nu (20,   50]: estimate/phi over every row: mean 4505130018369007.00, 10% 0.25, median 0.92, 90% 6.76, share under half 0.280
+phi1 Gamma cv 2: nu (50,  inf]: estimate/phi over every row: mean 1889810598770890.00, 10% 0.41, median 1.05, 90% 4.71, share under half 0.162
+phi1 Gamma cv 2: readings in [0.5, 1]: rows 3018, mse/reading 1.309
+phi1 Gamma cv 2: against the gate at the true phi: it serves 105502 (this gate withholds 0 of them); it withholds 13498 (this gate serves 9017 of them, their mse 0.710); mse of all this gate serves 0.2020

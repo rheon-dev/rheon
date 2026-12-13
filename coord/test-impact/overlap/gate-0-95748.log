@@ -1,0 +1,19 @@
+gate: the extended tier, in 4 processes (cargo-nextest)
+uv lock               OK (0 s)
+static checks         OK (26 s)
+cargo fmt             OK (19 s)
+cargo clippy          OK (40 s)
+ruff format           OK (0 s)
+ruff check            OK (1 s)
+mypy                  OK (0 s)
+cargo nextest         OK (704 s)
+cargo doctests        OK (8 s)
+maturin develop       OK (712 s, beside the Rust tests)
+pytest                OK (677 s)
+pytest serial         FAILED (176 s)
+sphinx                OK (12 s)
+gate: 1663 s in all
+
+--- pytest serial ---
+    .....
+gate: FAIL (pytest serial) (the extended tier: the full suite, the pre-push check)

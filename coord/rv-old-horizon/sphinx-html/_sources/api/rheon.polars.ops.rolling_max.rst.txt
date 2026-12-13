@@ -1,0 +1,4 @@
+rheon.polars.ops.rolling_max
+============================
+
+.. autofunction:: rheon.polars.ops.rolling_max

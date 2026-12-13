@@ -1,0 +1,52 @@
+quick: 7 changed paths
+quick: 18 test files: tests/test_ci_cost_policy.py tests/test_convergence.py tests/test_cpu_paths.py tests/test_data_and_reference.py tests/test_dependency_policy.py tests/test_dev_loop.py tests/test_golden_pipeline.py tests/test_mutants_report.py tests/test_no_plan_references.py tests/test_offline_skips.py tests/test_oracle_ledger.py tests/test_release_workflow.py tests/test_repo_hygiene.py tests/test_river.py tests/test_second_opinion.py tests/test_second_opinion_power_variation.py tests/test_tiers.py tests/test_truth_recovery.py
+quick: $ uv run pytest -q -n 8 --dist worksteal -m not soak and not oracle_grid tests/test_ci_cost_policy.py tests/test_convergence.py tests/test_cpu_paths.py tests/test_data_and_reference.py tests/test_dependency_policy.py tests/test_dev_loop.py tests/test_golden_pipeline.py tests/test_mutants_report.py tests/test_no_plan_references.py tests/test_offline_skips.py tests/test_oracle_ledger.py tests/test_release_workflow.py tests/test_repo_hygiene.py tests/test_river.py tests/test_second_opinion.py tests/test_second_opinion_power_variation.py tests/test_tiers.py tests/test_truth_recovery.py
+bringing up nodes...
+bringing up nodes...
+
+........................................................................ [  6%]
+........................................................................ [ 12%]
+........................................................................ [ 18%]
+........................................................................ [ 25%]
+........................................................................ [ 31%]
+........................................................................ [ 37%]
+........................................................................ [ 43%]
+........................................................................ [ 50%]
+........................................................................ [ 56%]
+........................................................................ [ 62%]
+........................................................................ [ 68%]
+........................................................................ [ 75%]
+........................................................................ [ 81%]
+........................................................................ [ 87%]
+........................................................................ [ 93%]
+.......................................................................  [100%]
+=============================== warnings summary ===============================
+tests/test_second_opinion.py::test_kalmans_square_root_at_a_vague_prior_is_statsmodels_exact_diffuse_filter[drift]
+tests/test_second_opinion.py::test_kalmans_square_root_at_a_vague_prior_is_statsmodels_exact_diffuse_filter[static]
+  /Users/hgilde/dev/polars-online/.claude/slots/1/tests/test_second_opinion.py:5362: RheonWarning: spec "k": p0=1e+15 holds the covariance P at 1e+15 times the noise, and the default covariance_form rounds at that size, losing about 15 of the doubles' 16 digits in the coefficients (at p0=1e15 its predictions were 0.78 off statsmodels' exact diffuse filter). Set covariance_form="square_root", which holds P as its square root and rounds at sqrt(p0), or lower p0.
+    spec = rp.spec.kalman(
+
+tests/test_river.py::TestEwStatistics::test_ew_mean_converges_to_river
+  /Users/hgilde/dev/polars-online/.claude/slots/1/tests/test_river.py:225: ReadinessWarning: spec "m": the coefficient of "x0" is 0 data and 1 ridge, so its support_coef is below 0.5 and the rows do not determine it. Where the column duplicates another or is constant, predictions are unaffected but the coefficient's split among such columns is arbitrary, and where the ridge is as large as 1, a standardized feature's variance, the ridge shrinks the coefficient toward 0. Remove the duplicated or constant column, or lower ridge below 1, a standardized feature's variance.
+    out = rp.ModelBank([spec]).fit_predict(df)
+
+tests/test_second_opinion.py::TestTheWindowIsAllTheModelSees::test_a_target_that_leaves_the_window_does_not_unwindow_the_others[lasso]
+  /Users/hgilde/dev/polars-online/.claude/slots/1/tests/test_second_opinion.py:281: ReadinessWarning: spec "m": min_weight = 3 has not been met for target "y1" on any row for the last half-life, with the model within 5% of its steady state. The model has learned no row with a value of target "y1" and a positive weight, so predictions for target "y1" stay withheld until such rows bring its weight to 3. Check that rows reach the model with a value of the target and a positive weight, as https://github.com/rheon-dev/rheon/blob/main/docs/DIAGNOSTICS.md#is-it-ready explains.
+    out = rp.ModelBank([spec]).fit_predict(df)["m"].struct.unnest()
+
+tests/test_second_opinion_power_variation.py::test_the_flat_top_parzen_term_is_hfhds_realized_kernel[3]
+  /Users/hgilde/dev/polars-online/.claude/slots/1/.venv/lib/python3.12/site-packages/hfhd/hf.py:1622: NumbaPerformanceWarning: '@' is faster on contiguous arrays, called on (Array(float64, 2, 'A', False, aligned=True), Array(float64, 2, 'A', False, aligned=True))
+    cov = gamma(data, 0)
+
+tests/test_golden_pipeline.py::test_the_pipeline_produces_the_same_numbers_everywhere
+  /Users/hgilde/dev/polars-online/.claude/slots/1/tests/test_golden_pipeline.py:687: ReadinessWarning: spec "hawkes" group "a": max_error_inflation = 1.41 (its default) has not been met on any row for the last half-life, with the model within 5% of its steady state. Its error_inflation is still 1.89, and at the row rate seen so far it stays above that limit, so predictions stay withheld unless the rows come faster or carry more weight. Increase half_life above 60.8 so the fit can carry its 1 coefficients, or set max_error_inflation to 1.89 or more to accept this much estimation noise, as https://github.com/rheon-dev/rheon/blob/main/docs/DIAGNOSTICS.md#is-it-ready explains.
+    out = bank.fit_predict(stream())
+
+tests/test_golden_pipeline.py::test_the_pipeline_produces_the_same_numbers_everywhere
+  /Users/hgilde/dev/polars-online/.claude/slots/1/tests/test_golden_pipeline.py:687: ReadinessWarning: spec "hawkes" group "b": max_error_inflation = 1.41 (its default) has not been met on any row for the last half-life, with the model within 5% of its steady state. Its error_inflation is still 1.85, and at the row rate seen so far it stays above that limit, so predictions stay withheld unless the rows come faster or carry more weight. Increase half_life above 57 so the fit can carry its 1 coefficients, or set max_error_inflation to 1.85 or more to accept this much estimation noise, as https://github.com/rheon-dev/rheon/blob/main/docs/DIAGNOSTICS.md#is-it-ready explains.
+    out = bank.fit_predict(stream())
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+1151 passed, 7 warnings in 15.66s
+quick: PASS (the mapped tests only; the essentials gate runs on the merged wave)
+quick exit 0

@@ -1,0 +1,199 @@
+===== REVIEW-M17.md
+### M17-4 PRINCIPLE (537): the byte count the cap is held to leaves out the sliding sketch's heap, and a clock entry is 48 bytes, not 40
+
+`crates/rheon-core/src/audit/hll.rs:50-53` (`HLL_ROW_ENTRY_BYTES = 24`, `HLL_CLOCK_ENTRY_BYTES = 40`), `:321-333`
+(`Node`, `HeapEntry`), `:378` and `:667-670` (the heap, rebuilt only past `2·max(m, 64)` entries),
+`crates/rheon-core/src/audit.rs:292-306` (`hll_fixed_bytes`: `8 << p` a sliding column).
+
+What is wrong: `max_state_bytes` is documented as the memory a group's state may hold. A sliding column is counted as
+8 bytes a register (heads and tails) plus 24 or 40 an entry. Not counted: the lazy min-heap, up to `2m + 1` entries of
+16 bytes (`u64` stamp) or 48 bytes (`Stamp`, which holds an `i128`, so 32 bytes at 16-byte alignment, plus the
+register), that is up to 32 or 96 bytes a register against the 8 counted; the node `Vec`'s spare capacity and free
+list. And `Node<Stamp>` is 32 + 4 + 4 + 1 padded to 48, so the clock entry constant is a fifth short. At `p = 12` on a
+clock window the heap alone may hold 393 KB beside a 256 KB cap. The sizes are from the layout rules, not measured;
+nothing in the tests pins them. Smaller, same lens: `Digest::has_shape` (`audit.rs:1015-1024`) bounds no length of
+`centroids`, so a file may load any number of them.
+
+First principles: a cap on bytes counts the bytes held, or says what it leaves out. The heap is bounded by the shape,
+so it belongs in the fixed part.
+
+Fix: add the heap's bound to `hll_fixed_bytes`, set the entry constants from `size_of::<Node<_>>()`, and pin both in a
+test (`assert_eq!(size_of::<Node<Stamp>>() as u64, HLL_CLOCK_ENTRY_BYTES)`); bound `centroids.len()` in `has_shape`.
+Each raises the count, so M17-13's reach numbers get worse; bring the two together.
+
+===== REVIEW-M17.md
+### M17-5 PRINCIPLE: the state cap applies to the whole audit only once the sketch is on, so adding 256 bytes a column refuses an audit that ran
+
+`crates/rheon-core/src/audit.rs:269-273` (`enforces_state_cap`), `:397-424`;
+`crates/rheon-core/src/audit/hll_tests.rs:654-664, 846-864` pin it; PLAN 535 says the opposite.
+
+What is wrong: without `distinct_precision` or `max_state_bytes` no byte is checked: `distinct_cap = 65_536`, 1 MiB a
+column, is taken. With `distinct_precision` set, the default 256 KB is held against the whole state, counters and
+digest included. At the defaults a column is 9,600 bytes, so an audit of 27 columns (259,200 bytes) runs, and the same
+audit with `distinct_precision=8` (9,856 a column, 266,112) is refused, with the advice "Lower distinct_precision or
+distinct_cap" at the lowest precision there is. PLAN 535 records the user's settled word as "its largest
+`distinct_cap`, 1 MiB a column, is refused at the call past `max_state_bytes`", which the code does not do and a test
+holds it not to (`Audit::new(big).is_ok()`).
+
+First principles: one rule. PLAN 537's cap is for the part the data sizes; here that is the sliding entries. Either
+(a) the default cap is held against what the sketch adds (its tables and entries) and the whole state only under an
+explicit `max_state_bytes`, which moves no existing audit and has no cliff; or (b) the whole state is always checked,
+as 535 says and as every other settings-sized model is, which refuses a default audit from 28 columns. (a) keeps
+PLAN 509's "no existing output or default moves"; (b) keeps 535's sentence. They cannot both hold; today's switch
+keeps neither.
+
+Fix: take (a), or (b) with the user's word since it refuses audits that run today; either way drop "Lower
+distinct_precision" from the message when it is at 8. Overlaps X3.
+
+===== REVIEW-M17.md
+### M17-13 DOC: nothing says what a windowed sketch holds, and at the documented precision the default cap is close
+
+`python/rheon/_spec_audit.py:88-116` gives "4 KiB per column" at `p = 12`, the plain sketch's. A windowed one holds 8
+bytes a register and one entry (24 bytes on rows, 40 on the clock, as counted today) for each value in the window not
+dominated by a later one in its register: by simulation (`M17-evidence/sliding_entries.out`) about 0.74 entries a
+register when the window holds `m` distinct values, 1.17 at `2m`, 1.66 at `4m`, and half an entry more for each
+doubling. Under the default 256 KB, with the default `distinct_cap`:
+
+| `p` | columns | the run is refused once a window holds about |
+|---|---|---|
+| 12 | 1 | 10,000 distinct values on the clock, 36,000 on rows |
+| 12 | 5 | 260 a column on the clock |
+| 12 | 7 | refused at the call |
+| 14 | 1 | 3,300 on the clock, 5,600 on rows |
+| 16 | any | refused at the call |
+
+So the docstring's own example, on five columns, stops the bank at about the 256 values `n_unique` counts exactly. The
+cap and its refusal are the 537 rule and work as written; the reader is not told the size or how to set
+`max_state_bytes` for a window. State the formula and one worked figure in the `max_state_bytes` entry and in
+MODELS.md's `audit` section.
+
+===== REVIEW-M19.md
+### M19-3 (PRINCIPLE, lenses 6 and 7) `gmm`'s buffer: no check that the start can fit, no try at its last rows, and a bound that is final
+
+`gmm.rs:677-689` (`learn_read`), `:163-226` (`GmmCfg::check`), `:1102-1133` (`identified`),
+`python/rheon/_spec_cluster.py` (`gmm`, *The start* and `max_state_bytes`).
+
+1. Condition 1 needs each component's Kish count above `k + k(k+1)/2` under `full`, and BIC charges `(1 + k +
+   k(k+1)/2) ln n` for the last component. The default buffer holds `32768 / (k + 1)` rows. At 20 features and two
+   components six spreads apart, BIC needs about 1,930 rows (`2n · 0.46 ≥ 231 ln n + 10`), the buffer holds 1,560 and
+   the replay never starts on 6 of 6 seeds; at 50 features condition 1 needs 2,652 rows and the buffer holds 642, so
+   the spec cannot start whatever its data. The builder accepts both and the run reports nulls. Fix: at `check`,
+   refuse a buffer whose rows cannot pass condition 1 (`rows ≤ K · need`), naming the `max_state_bytes` that can; on
+   the row clock under a decay, refuse likewise where Kish's ceiling `(1 + λ)/(1 − λ)` cannot pass it; and give the
+   docstring the rows the start needs as `k` grows in place of the two-feature figure alone.
+2. Tries fall at 1, 2, 4, ... rows, so the rows between the last power of two and the bound are buffered and never
+   fitted: 2,730 of 10,922 at two features. Fix: try once more on the row that fills the buffer.
+3. `OverCap` is final, under a decay too, where the buffer's old rows weigh nothing and `n` (line 667) goes on
+   growing, so the restart at line 656 never comes. A stream that becomes a mixture after its first 11,000 rows is
+   never fitted. First principles: under a decay a row whose weight is below the rounding of the buffer's total is
+   in no sum, so it can leave the buffer; the buffer then holds a bounded stretch of the clock and the start keeps
+   being tried. Without a decay, keeping the newest rows (a ring) and trying on a schedule of new weight is the same
+   rule. Either is a layout change inside unreleased schema 72.
+
+===== REVIEW-M19.md
+### M19-7 (PRINCIPLE, lens 7) Three states the data or the shape sizes with no cap, or a cap no setting reaches
+
+1. `gmm`: `max_state_bytes` bounds the buffer alone. The started components (`K` accumulators of `k²` under
+   `full`), the two fits kept between tries (`last_fit`, `last_fewer`, `gmm.rs:427-430`, each `K · k²`) and the
+   start's working space (`resp` and `logp`, `n × K` each, twice a try) are checked against nothing, and
+   `MAX_COMPONENTS` is 65,536. `pca` and `krls` check their fixed bytes at the build. `GmmCfg::check`
+   (`gmm.rs:211-217`) refuses only 0 and never calls `clock_span::check_max_state_bytes`, so `max_state_bytes =
+   2**40` is taken where the constant's own doc says 64 MiB is every model's ceiling, and a try then runs batch EM
+   over that buffer inside one row's step. Fix: the ceiling, and a build-time check of components plus fits against
+   the cap as `StreamPcaCfg::validate` makes.
+2. `kmeans(warm_span=)`: the rows of the span are held to 256 MiB a group (`kmeans.rs:682`, `:781-785`), a thousand
+   times every other model's default and four times their ceiling, with the first warning at 128 MiB, and
+   `takes_model_max_state_bytes` (`spec/diagnostics.rs:108-143`) leaves `kmeans` out, so `max_state_bytes` is
+   refused as "does not apply". Five hundred groups of a day's ticks at 64 MiB each hold 32 GB without a warning.
+   Fix: `kmeans` takes `max_state_bytes` for its span warm-up at the common default, as `hmm` and `bocpd` do.
+3. `krls`: the accounted bytes start from `size_of::<Krls>()` (`krls.rs:171-173`), which counts the scratch vectors'
+   headers and moves with any added field or compiler layout. A spec set to the `max_atoms` the refusal names
+   ("Lower max_atoms to at most N") can be refused by the next release, and a state saved at the cap fails
+   `has_shape` (`krls.rs:738`) as damaged. Fix: a constant for the header, so the cap's verdict is a function of the
+   settings.
+
+===== REVIEW-M2.md
+### M2-5 BUG (537): the `warm_rows` buffer has no cap
+`hmm.rs:456-462` (only `warm_rows >= k`), `:1807-1813`. `kmeans` and `bocpd` hold `warm_rows × d` to 256 MiB when
+the spec is built (`cluster/kmeans.rs:366-376`, `bocpd.rs:646`); `hmm` does not, and only its `warm_span` is capped
+as rows come. `hmm(warm_rows=10**9)` with 50 features buffers 432 bytes a row a group (`KMeans::warm_mib`'s count), reporting
+`below_warm_rows`, until memory runs out; the seeding then copies the buffer once more (`hmm.rs:1607`). `MAX_K`'s
+comment names this very pair (`k = 2^62` with `warm_rows = 2^62`) and capped only `k`. Fix: refuse a `warm_rows`
+whose buffer passes `KMeans::WARM_BUDGET_MIB` in `HmmCfg::validate`, in `kmeans`' words.
+
+===== REVIEW-M2.md
+### M2-9 PRINCIPLE (537) / DOC: `max_state_bytes` caps two unrelated things with defaults a thousand apart
+`hmm.rs:712-718`, `hmm/options.rs:382-408`, docstring `:105-114, 152-165`. The smoother's cap defaults to 256 KiB
+and the warm-up span's to 256 MiB; one option sets both, and its ceiling (64 MiB) is below the warm-up's default.
+`hmm(warm_span="1d", smooth_lag=5000, max_state_bytes=1_000_000)` sized for the smoother silently cuts the warm-up
+from 256 MiB to 1 MB, and the run stops at about 5,200 buffered rows of 20 features (192 bytes a row). The docstring gives "default
+262,144" for both. Each data-dependent part should have its own named cap; at least say what the one option does.
+
+===== REVIEW-M8.md
+### M8-6 PRINCIPLE: the adaptive default reserves the whole cap for every group: 1,280 groups, where 587's predecessor admitted about 42,000
+`glm.rs:830-833`, `expectile.rs:1257-1260` (`refit_reservation` = `adaptive_cap_rows`), `spec.rs:130` (320 MiB),
+`bank/refit_release.rs:8-11`, `bank.rs:1723-1744`.
+
+What is wrong. A group reserves the most its buffers can hold. Under the adaptive default that is `max_state_bytes`,
+262,120 bytes at any feature count, where the 200-row default reserved `8 · 200 · (k + 2)`, 8,000 bytes at 3 features.
+The 37th exception returns a reservation on the row the refit runs, which helps groups that arrive later. In a panel
+every group's first row comes before any refit has run, so group 1,281 and every one after it gives its refit up for
+good: under the log and logit links it keeps the start's cap of 1 for life, and in `expectile` it has no refit at all
+(replica, `τ = 0.99`: 4.8 to 8.3 yardsticks without one against 0.5 to 1.3 with). The same holds for a spec that can
+restart a group (`restart_after_step_back`, `drift_action="reset"`, ...), which keeps every reservation, and for groups
+that go quiet before their refit runs. A panel of 3,000 symbols is ordinary here. What the buffer actually holds at
+its commit is 256 to 512 rows at 3 to 5 coefficients (10 to 28 KB): the reservation is 10 to 25 times the use. One
+notice is raised a bank, and `refit_given_up` counts them; the docstring gives no way to know that the default admits
+1,280 groups.
+
+First principles. The budget bounds memory held at once. The buffer grows by doubling, so its need is known at each
+doubling: reserve the next doubling when it is asked for, in row order, and commit at the rows held when a doubling is
+refused (the at-cap path already does exactly that). That bounds the same memory and admits every group to at least a
+first check. It needs the row-order machinery of `refit_release.rs` at each doubling, not only at a group's first row.
+A smaller step that needs none: an adaptive buffer's own cap in rows per coefficient, so the reservation scales with
+`k` (replica: the rule passed at 256 to 512 rows for 3 to 5 coefficients on the ordinary designs; at 21 coefficients
+the Poisson design ran to the 256 KB cap, 1,489 rows, before it passed).
+
+Fix. Reserve by doubling, or cap the adaptive buffer by the coefficients; state the groups the default admits in both
+docstrings. Add a test of a panel wider than the budget under the default spec.
+
+===== REVIEW-M8.md
+### M8-14 DOC (552 and 537, the lists the brief asks for)
+Fixed row counts in the part: `ADAPTIVE_MIN_INIT = 16` in both models (decisive where the rule passes vacuously,
+M8-3); `DEFAULT_GLM_REFIT_ROWS` / `DEFAULT_EXPECTILE_REFIT_ROWS = 200` and `max(200, 10k)` (dead for the bank, M8-13);
+"a row per coefficient" before a span refit runs (`glm.rs:1779`, `expectile.rs:2002`; under a ridge the fit is defined
+without it, harmless); `expectile`'s `rows[j] < k` at `ridge = 0` (`expectile.rs:1515`; the pivot floor already says it,
+harmless). The pass and halving caps (100, 40, 64, 50) are iteration counts, each counted in `solve_failures`.
+State sized by the data: `glm`'s refit buffer (count: refused at the build; span: checked as it fills; adaptive:
+`adaptive_cap_rows`, commits at the cap); `expectile`'s refit buffer (the same three), row window (the build), clock
+window (as it runs). All bounded and checked. Two costs not stated: the buffered weights are decayed one multiply a
+buffered row a row (`glm.rs:1755-1759`; `expectile.rs:1966-1969, 1981-1983`, there even with no decay), quadratic in
+the buffer, about 4e12 multiplies if a 64 MiB buffer fills at one feature; one running scale a target would do it. And the
+checks' scratch (`g`, `g_bulk`, the expectile's `seen` list of up to 50 side patterns) is allocated at each check.
+
+## Checked and found sound
+
+- The Fisher recursion and its decay identity `h_t = λh_{t−1} + (1−λ)Rβ_{t−1} + wWz x̃` (re-derived; `glm.rs:6-50`).
+- `Family`: every `W`, `z`, link, inverse, deviance and support against the definitions; the Tweedie deviance's two guards.
+- The target guard: `h` rises with slope at least 1 on `[η, ln y]` at every power; `q = q'/(1 − cq')`; the guarded
+  move is the exact proximal step along the Fisher direction (Sherman-Morrison makes the two directions parallel); the
+  smaller scale wins; a downward step is bounded by the leverage.
+- `prox_root`: the Gamma's quadratic and both Tweedie branches from the row's deviance; `min(W(η), W(u))` is the weight
+  at the larger `η`; `max_step` clamps the move.
+- `refit_fit`: objective, score, the clip's flat region, the line search's two readings, the three stops.
+- `expectile`: the mean-form update, the penalty `r W/S` on the slopes, the refit's loss and stops, the centred
+  fallbacks, the sums rebuilt at the converged sides, the window's trim-then-read order.
+- Hard rule 2 (prediction before the update, the refit after it) and rule 8 (`n_eff` before the row and its decay;
+  each target's own weight at the gate; the window's weight under a window) in both models.
+- Hard rule 9: `expectile` keeps the gap over zero-weight rows itself; `glm` decays `G` on such a row, which is the
+  same total for a caller that steps from the previous row; the bank never steps a zero-weight row (`stream.rs:4660`).
+- Hard rule 3: nothing in either model reads a chunk; the reservation rule is stated on rows (exception 37 re-derived:
+  sound, with M8-6 as what it leaves).
+- Restore: shapes, the buffer's mode, weights finite and not negative, the span and window caps; new fields carry
+  `#[serde(default)]`; `step_cap` loads as `max_step`.
+- Exception 36 (the dropped `v71` glm states): no release wrote one; consistent.
+- The waiting rows on ordinary designs: keeping each check's fit changes the mean `|η̂ − η|` of the waiting rows by under
+  10% either way at 5 and 21 coefficients (replica, `exp6_interim.py`); it matters only where the wait is long (M8-3, M8-5).
+- Names: `family`, `link`, `var_power` are statsmodels'; `window_size` and `closed` are Polars'; no reader-facing
+  docstring or message in the part cites the plan.
+

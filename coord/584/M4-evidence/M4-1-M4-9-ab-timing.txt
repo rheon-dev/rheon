@@ -1,0 +1,53 @@
+realized/power_variation A/B (before = fb0338513's realized and power_variation sources). ab2/ab3: the exact-products form (not kept); ab4: the final double-double read
+== ab2
+restored2
+load averages: 6.48 6.03 9.50
+after  realized: min 100.9 ns/row, median 101.3 ns/row (40 blocks of 1000 rows)
+before realized: min 93.9 ns/row, median 95.7 ns/row (40 blocks of 1000 rows)
+after  power_variation: min 638.9 ns/row, median 652.6 ns/row (40 blocks of 1000 rows)
+before power_variation: min 416.5 ns/row, median 423.3 ns/row (40 blocks of 1000 rows)
+load averages: 6.48 6.03 9.50
+after  realized: min 101.1 ns/row, median 101.6 ns/row (40 blocks of 1000 rows)
+before realized: min 94.9 ns/row, median 95.9 ns/row (40 blocks of 1000 rows)
+after  power_variation: min 630.2 ns/row, median 642.5 ns/row (40 blocks of 1000 rows)
+before power_variation: min 414.5 ns/row, median 416.8 ns/row (40 blocks of 1000 rows)
+load averages: 6.48 6.03 9.50
+after  realized: min 101.3 ns/row, median 102.0 ns/row (40 blocks of 1000 rows)
+before realized: min 95.6 ns/row, median 95.7 ns/row (40 blocks of 1000 rows)
+after  power_variation: min 655.3 ns/row, median 664.4 ns/row (40 blocks of 1000 rows)
+before power_variation: min 412.7 ns/row, median 423.8 ns/row (40 blocks of 1000 rows)
+done2
+== ab3
+load averages: 6.60 9.64 10.44
+after  realized: min 99.4 ns/row, median 99.6 ns/row (40 blocks of 1000 rows)
+before realized: min 93.7 ns/row, median 93.9 ns/row (40 blocks of 1000 rows)
+after  power_variation: min 651.4 ns/row, median 652.3 ns/row (40 blocks of 1000 rows)
+before power_variation: min 410.8 ns/row, median 414.7 ns/row (40 blocks of 1000 rows)
+load averages: 6.39 9.54 10.40
+after  realized: min 99.3 ns/row, median 99.6 ns/row (40 blocks of 1000 rows)
+before realized: min 94.0 ns/row, median 94.2 ns/row (40 blocks of 1000 rows)
+after  power_variation: min 649.7 ns/row, median 651.3 ns/row (40 blocks of 1000 rows)
+before power_variation: min 403.3 ns/row, median 407.9 ns/row (40 blocks of 1000 rows)
+load averages: 6.39 9.54 10.40
+after  realized: min 99.2 ns/row, median 99.8 ns/row (40 blocks of 1000 rows)
+before realized: min 93.8 ns/row, median 94.0 ns/row (40 blocks of 1000 rows)
+after  power_variation: min 647.2 ns/row, median 648.3 ns/row (40 blocks of 1000 rows)
+before power_variation: min 415.1 ns/row, median 418.2 ns/row (40 blocks of 1000 rows)
+done3
+== ab4 (final)
+load averages: 25.12 12.37 10.07
+after  realized: min 105.9 ns/row, median 106.4 ns/row (40 blocks of 1000 rows)
+before realized: min 100.2 ns/row, median 100.7 ns/row (40 blocks of 1000 rows)
+after  power_variation: min 435.4 ns/row, median 437.1 ns/row (40 blocks of 1000 rows)
+before power_variation: min 434.0 ns/row, median 437.6 ns/row (40 blocks of 1000 rows)
+load averages: 25.12 12.37 10.07
+after  realized: min 105.6 ns/row, median 106.2 ns/row (40 blocks of 1000 rows)
+before realized: min 97.2 ns/row, median 99.7 ns/row (40 blocks of 1000 rows)
+after  power_variation: min 437.3 ns/row, median 460.3 ns/row (40 blocks of 1000 rows)
+before power_variation: min 430.6 ns/row, median 433.7 ns/row (40 blocks of 1000 rows)
+load averages: 24.71 12.49 10.13
+after  realized: min 105.2 ns/row, median 105.5 ns/row (40 blocks of 1000 rows)
+before realized: min 99.9 ns/row, median 100.2 ns/row (40 blocks of 1000 rows)
+after  power_variation: min 410.3 ns/row, median 445.5 ns/row (40 blocks of 1000 rows)
+before power_variation: min 414.2 ns/row, median 434.0 ns/row (40 blocks of 1000 rows)
+done4

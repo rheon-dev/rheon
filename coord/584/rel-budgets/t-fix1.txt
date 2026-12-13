@@ -1,0 +1,3 @@
+holt                                    36833 ns         614805 ins  chk=1.0238864645423671e6
+hoeffding_tree_classifier              694792 ns       10338929 ins  chk=2.501479e6
+ddsketch                              1095458 ns       18608952 ins  chk=2.4985904518371755e6

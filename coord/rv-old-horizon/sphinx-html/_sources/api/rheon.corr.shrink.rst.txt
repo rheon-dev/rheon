@@ -1,0 +1,4 @@
+rheon.corr.shrink
+=================
+
+.. autofunction:: rheon.corr.shrink

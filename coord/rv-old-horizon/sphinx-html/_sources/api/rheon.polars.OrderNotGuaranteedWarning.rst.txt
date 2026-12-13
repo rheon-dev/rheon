@@ -1,0 +1,4 @@
+rheon.polars.OrderNotGuaranteedWarning
+======================================
+
+.. autoclass:: rheon.polars.OrderNotGuaranteedWarning

@@ -1,0 +1,4 @@
+rheon.polars.eval.reliability_bins
+==================================
+
+.. autofunction:: rheon.polars.eval.reliability_bins

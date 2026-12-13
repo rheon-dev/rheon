@@ -1,0 +1,160 @@
+phi1 Gamma cv 0.5, clean at row 300: 200 rows before: withheld 0.000, mse 0.00408, reading 0.01670
+phi1 Gamma cv 0.5, clean at row 300: rows +   1..+  50: withheld 0.000, mse of every row 0.00231, mean reading 0.00932, mse of served rows 0.00231
+phi1 Gamma cv 0.5, clean at row 300: rows +  51..+ 200: withheld 0.000, mse of every row 0.00172, mean reading 0.00722, mse of served rows 0.00172
+phi1 Gamma cv 0.5, clean at row 300: rows + 201..+1000: withheld 0.000, mse of every row 0.00086, mean reading 0.00359, mse of served rows 0.00086
+phi1 Gamma cv 0.5, clean at row 300: rows +1001..+4000: withheld 0.000, mse of every row 0.00031, mean reading 0.00125, mse of served rows 0.00031
+phi1 Gamma cv 0.5, one target x1000 at row 300: 200 rows before: withheld 0.000, mse 0.00408, reading 0.01670
+phi1 Gamma cv 0.5, one target x1000 at row 300: rows +   1..+  50: withheld 0.000, mse of every row 1.06820, mean reading 0.00932, mse of served rows 1.06820
+phi1 Gamma cv 0.5, one target x1000 at row 300: rows +  51..+ 200: withheld 0.000, mse of every row 0.78607, mean reading 0.00722, mse of served rows 0.78607
+phi1 Gamma cv 0.5, one target x1000 at row 300: rows + 201..+1000: withheld 0.000, mse of every row 0.31785, mean reading 0.00359, mse of served rows 0.31785
+phi1 Gamma cv 0.5, one target x1000 at row 300: rows +1001..+4000: withheld 0.000, mse of every row 0.06409, mean reading 0.00125, mse of served rows 0.06409
+phi1 Gamma cv 1, clean at row 300: 200 rows before: withheld 0.000, mse 0.01830, reading 0.01678
+phi1 Gamma cv 1, clean at row 300: rows +   1..+  50: withheld 0.000, mse of every row 0.00935, mean reading 0.00922, mse of served rows 0.00935
+phi1 Gamma cv 1, clean at row 300: rows +  51..+ 200: withheld 0.000, mse of every row 0.00750, mean reading 0.00722, mse of served rows 0.00750
+phi1 Gamma cv 1, clean at row 300: rows + 201..+1000: withheld 0.000, mse of every row 0.00394, mean reading 0.00360, mse of served rows 0.00394
+phi1 Gamma cv 1, clean at row 300: rows +1001..+4000: withheld 0.000, mse of every row 0.00135, mean reading 0.00125, mse of served rows 0.00135
+phi1 Gamma cv 1, one target x1000 at row 300: 200 rows before: withheld 0.000, mse 0.01830, reading 0.01678
+phi1 Gamma cv 1, one target x1000 at row 300: rows +   1..+  50: withheld 0.000, mse of every row 1.15079, mean reading 0.00922, mse of served rows 1.15079
+phi1 Gamma cv 1, one target x1000 at row 300: rows +  51..+ 200: withheld 0.000, mse of every row 0.84052, mean reading 0.00722, mse of served rows 0.84052
+phi1 Gamma cv 1, one target x1000 at row 300: rows + 201..+1000: withheld 0.000, mse of every row 0.34694, mean reading 0.00360, mse of served rows 0.34694
+phi1 Gamma cv 1, one target x1000 at row 300: rows +1001..+4000: withheld 0.000, mse of every row 0.07182, mean reading 0.00125, mse of served rows 0.07182
+phi1 Gamma cv 0.5, clean at row 2000: 200 rows before: withheld 0.000, mse 0.00039, reading 0.00159
+phi1 Gamma cv 0.5, clean at row 2000: rows +   1..+  50: withheld 0.000, mse of every row 0.00035, mean reading 0.00148, mse of served rows 0.00035
+phi1 Gamma cv 0.5, clean at row 2000: rows +  51..+ 200: withheld 0.000, mse of every row 0.00033, mean reading 0.00141, mse of served rows 0.00033
+phi1 Gamma cv 0.5, clean at row 2000: rows + 201..+1000: withheld 0.000, mse of every row 0.00028, mean reading 0.00117, mse of served rows 0.00028
+phi1 Gamma cv 0.5, clean at row 2000: rows +1001..+4000: withheld 0.000, mse of every row 0.00021, mean reading 0.00086, mse of served rows 0.00021
+phi1 Gamma cv 0.5, one target x1000 at row 2000: 200 rows before: withheld 0.000, mse 0.00039, reading 0.00159
+phi1 Gamma cv 0.5, one target x1000 at row 2000: rows +   1..+  50: withheld 0.000, mse of every row 0.18942, mean reading 0.00148, mse of served rows 0.18942
+phi1 Gamma cv 0.5, one target x1000 at row 2000: rows +  51..+ 200: withheld 0.000, mse of every row 0.17940, mean reading 0.00141, mse of served rows 0.17940
+phi1 Gamma cv 0.5, one target x1000 at row 2000: rows + 201..+1000: withheld 0.000, mse of every row 0.13249, mean reading 0.00117, mse of served rows 0.13249
+phi1 Gamma cv 0.5, one target x1000 at row 2000: rows +1001..+4000: withheld 0.000, mse of every row 0.08137, mean reading 0.00086, mse of served rows 0.08137
+phi1 Gamma cv 1, clean at row 2000: 200 rows before: withheld 0.000, mse 0.00169, reading 0.00158
+phi1 Gamma cv 1, clean at row 2000: rows +   1..+  50: withheld 0.000, mse of every row 0.00158, mean reading 0.00149, mse of served rows 0.00158
+phi1 Gamma cv 1, clean at row 2000: rows +  51..+ 200: withheld 0.000, mse of every row 0.00152, mean reading 0.00142, mse of served rows 0.00152
+phi1 Gamma cv 1, clean at row 2000: rows + 201..+1000: withheld 0.000, mse of every row 0.00126, mean reading 0.00116, mse of served rows 0.00126
+phi1 Gamma cv 1, clean at row 2000: rows +1001..+4000: withheld 0.000, mse of every row 0.00095, mean reading 0.00086, mse of served rows 0.00095
+phi1 Gamma cv 1, one target x1000 at row 2000: 200 rows before: withheld 0.000, mse 0.00169, reading 0.00158
+phi1 Gamma cv 1, one target x1000 at row 2000: rows +   1..+  50: withheld 0.000, mse of every row 0.21371, mean reading 0.00149, mse of served rows 0.21371
+phi1 Gamma cv 1, one target x1000 at row 2000: rows +  51..+ 200: withheld 0.000, mse of every row 0.19781, mean reading 0.00142, mse of served rows 0.19781
+phi1 Gamma cv 1, one target x1000 at row 2000: rows + 201..+1000: withheld 0.000, mse of every row 0.14530, mean reading 0.00116, mse of served rows 0.14530
+phi1 Gamma cv 1, one target x1000 at row 2000: rows +1001..+4000: withheld 0.000, mse of every row 0.08982, mean reading 0.00086, mse of served rows 0.08982
+pearson Gamma cv 0.5, clean at row 300: 200 rows before: withheld 0.013, mse 0.00408, reading 2219089.48928
+pearson Gamma cv 0.5, clean at row 300: rows +   1..+  50: withheld 0.000, mse of every row 0.00231, mean reading 0.00232, mse of served rows 0.00231
+pearson Gamma cv 0.5, clean at row 300: rows +  51..+ 200: withheld 0.000, mse of every row 0.00172, mean reading 0.00180, mse of served rows 0.00172
+pearson Gamma cv 0.5, clean at row 300: rows + 201..+1000: withheld 0.000, mse of every row 0.00086, mean reading 0.00090, mse of served rows 0.00086
+pearson Gamma cv 0.5, clean at row 300: rows +1001..+4000: withheld 0.000, mse of every row 0.00031, mean reading 0.00031, mse of served rows 0.00031
+pearson Gamma cv 0.5, one target x1000 at row 300: 200 rows before: withheld 0.013, mse 0.00408, reading 2219089.48928
+pearson Gamma cv 0.5, one target x1000 at row 300: rows +   1..+  50: withheld 1.000, mse of every row 1.06820, mean reading 41.79714, mse of served rows 0.00000
+pearson Gamma cv 0.5, one target x1000 at row 300: rows +  51..+ 200: withheld 1.000, mse of every row 0.78607, mean reading 25.16145, mse of served rows 0.00000
+pearson Gamma cv 0.5, one target x1000 at row 300: rows + 201..+1000: withheld 0.962, mse of every row 0.31785, mean reading 6.68493, mse of served rows 0.09442
+pearson Gamma cv 0.5, one target x1000 at row 300: rows +1001..+4000: withheld 0.233, mse of every row 0.06409, mean reading 0.83178, mse of served rows 0.04174
+pearson Gamma cv 1, clean at row 300: 200 rows before: withheld 0.005, mse 0.01830, reading 3165.51943
+pearson Gamma cv 1, clean at row 300: rows +   1..+  50: withheld 0.000, mse of every row 0.00935, mean reading 0.00928, mse of served rows 0.00935
+pearson Gamma cv 1, clean at row 300: rows +  51..+ 200: withheld 0.000, mse of every row 0.00750, mean reading 0.00733, mse of served rows 0.00750
+pearson Gamma cv 1, clean at row 300: rows + 201..+1000: withheld 0.000, mse of every row 0.00394, mean reading 0.00365, mse of served rows 0.00394
+pearson Gamma cv 1, clean at row 300: rows +1001..+4000: withheld 0.000, mse of every row 0.00135, mean reading 0.00126, mse of served rows 0.00135
+pearson Gamma cv 1, one target x1000 at row 300: 200 rows before: withheld 0.005, mse 0.01830, reading 3165.51943
+pearson Gamma cv 1, one target x1000 at row 300: rows +   1..+  50: withheld 1.000, mse of every row 1.15079, mean reading 67.24817, mse of served rows 0.00000
+pearson Gamma cv 1, one target x1000 at row 300: rows +  51..+ 200: withheld 1.000, mse of every row 0.84052, mean reading 41.50350, mse of served rows 0.00000
+pearson Gamma cv 1, one target x1000 at row 300: rows + 201..+1000: withheld 0.959, mse of every row 0.34694, mean reading 11.16662, mse of served rows 0.09459
+pearson Gamma cv 1, one target x1000 at row 300: rows +1001..+4000: withheld 0.291, mse of every row 0.07182, mean reading 1.36463, mse of served rows 0.04132
+pearson Gamma cv 0.5, clean at row 2000: 200 rows before: withheld 0.000, mse 0.00039, reading 0.00040
+pearson Gamma cv 0.5, clean at row 2000: rows +   1..+  50: withheld 0.000, mse of every row 0.00035, mean reading 0.00037, mse of served rows 0.00035
+pearson Gamma cv 0.5, clean at row 2000: rows +  51..+ 200: withheld 0.000, mse of every row 0.00033, mean reading 0.00035, mse of served rows 0.00033
+pearson Gamma cv 0.5, clean at row 2000: rows + 201..+1000: withheld 0.000, mse of every row 0.00028, mean reading 0.00029, mse of served rows 0.00028
+pearson Gamma cv 0.5, clean at row 2000: rows +1001..+4000: withheld 0.000, mse of every row 0.00021, mean reading 0.00022, mse of served rows 0.00021
+pearson Gamma cv 0.5, one target x1000 at row 2000: 200 rows before: withheld 0.000, mse 0.00039, reading 0.00040
+pearson Gamma cv 0.5, one target x1000 at row 2000: rows +   1..+  50: withheld 0.348, mse of every row 0.18942, mean reading 1.09085, mse of served rows 0.12311
+pearson Gamma cv 0.5, one target x1000 at row 2000: rows +  51..+ 200: withheld 0.307, mse of every row 0.17940, mean reading 0.98980, mse of served rows 0.11876
+pearson Gamma cv 0.5, one target x1000 at row 2000: rows + 201..+1000: withheld 0.170, mse of every row 0.13249, mean reading 0.67647, mse of served rows 0.10059
+pearson Gamma cv 0.5, one target x1000 at row 2000: rows +1001..+4000: withheld 0.054, mse of every row 0.08137, mean reading 0.37106, mse of served rows 0.07186
+pearson Gamma cv 1, clean at row 2000: 200 rows before: withheld 0.000, mse 0.00169, reading 0.00160
+pearson Gamma cv 1, clean at row 2000: rows +   1..+  50: withheld 0.000, mse of every row 0.00158, mean reading 0.00150, mse of served rows 0.00158
+pearson Gamma cv 1, clean at row 2000: rows +  51..+ 200: withheld 0.000, mse of every row 0.00152, mean reading 0.00143, mse of served rows 0.00152
+pearson Gamma cv 1, clean at row 2000: rows + 201..+1000: withheld 0.000, mse of every row 0.00126, mean reading 0.00117, mse of served rows 0.00126
+pearson Gamma cv 1, clean at row 2000: rows +1001..+4000: withheld 0.000, mse of every row 0.00095, mean reading 0.00087, mse of served rows 0.00095
+pearson Gamma cv 1, one target x1000 at row 2000: 200 rows before: withheld 0.000, mse 0.00169, reading 0.00160
+pearson Gamma cv 1, one target x1000 at row 2000: rows +   1..+  50: withheld 0.395, mse of every row 0.21371, mean reading 1.38507, mse of served rows 0.12849
+pearson Gamma cv 1, one target x1000 at row 2000: rows +  51..+ 200: withheld 0.357, mse of every row 0.19781, mean reading 1.26928, mse of served rows 0.12244
+pearson Gamma cv 1, one target x1000 at row 2000: rows + 201..+1000: withheld 0.222, mse of every row 0.14530, mean reading 0.86428, mse of served rows 0.10228
+pearson Gamma cv 1, one target x1000 at row 2000: rows +1001..+4000: withheld 0.096, mse of every row 0.08982, mean reading 0.47706, mse of served rows 0.07323
+ml_ucb95 Gamma cv 0.5, clean at row 300: 200 rows before: withheld 0.003, mse 0.00408, reading 0.01721
+ml_ucb95 Gamma cv 0.5, clean at row 300: rows +   1..+  50: withheld 0.000, mse of every row 0.00231, mean reading 0.00266, mse of served rows 0.00231
+ml_ucb95 Gamma cv 0.5, clean at row 300: rows +  51..+ 200: withheld 0.000, mse of every row 0.00172, mean reading 0.00203, mse of served rows 0.00172
+ml_ucb95 Gamma cv 0.5, clean at row 300: rows + 201..+1000: withheld 0.000, mse of every row 0.00086, mean reading 0.00098, mse of served rows 0.00086
+ml_ucb95 Gamma cv 0.5, clean at row 300: rows +1001..+4000: withheld 0.000, mse of every row 0.00031, mean reading 0.00033, mse of served rows 0.00031
+ml_ucb95 Gamma cv 0.5, one target x1000 at row 300: 200 rows before: withheld 0.003, mse 0.00408, reading 0.01721
+ml_ucb95 Gamma cv 0.5, one target x1000 at row 300: rows +   1..+  50: withheld 0.000, mse of every row 1.06820, mean reading 0.05420, mse of served rows 1.06820
+ml_ucb95 Gamma cv 0.5, one target x1000 at row 300: rows +  51..+ 200: withheld 0.000, mse of every row 0.78607, mean reading 0.03428, mse of served rows 0.78607
+ml_ucb95 Gamma cv 0.5, one target x1000 at row 300: rows + 201..+1000: withheld 0.000, mse of every row 0.31785, mean reading 0.01039, mse of served rows 0.31785
+ml_ucb95 Gamma cv 0.5, one target x1000 at row 300: rows +1001..+4000: withheld 0.000, mse of every row 0.06409, mean reading 0.00167, mse of served rows 0.06409
+ml_ucb95 Gamma cv 1, clean at row 300: 200 rows before: withheld 0.001, mse 0.01830, reading 0.02235
+ml_ucb95 Gamma cv 1, clean at row 300: rows +   1..+  50: withheld 0.000, mse of every row 0.00935, mean reading 0.01064, mse of served rows 0.00935
+ml_ucb95 Gamma cv 1, clean at row 300: rows +  51..+ 200: withheld 0.000, mse of every row 0.00750, mean reading 0.00820, mse of served rows 0.00750
+ml_ucb95 Gamma cv 1, clean at row 300: rows + 201..+1000: withheld 0.000, mse of every row 0.00394, mean reading 0.00395, mse of served rows 0.00394
+ml_ucb95 Gamma cv 1, clean at row 300: rows +1001..+4000: withheld 0.000, mse of every row 0.00135, mean reading 0.00133, mse of served rows 0.00135
+ml_ucb95 Gamma cv 1, one target x1000 at row 300: 200 rows before: withheld 0.001, mse 0.01830, reading 0.02235
+ml_ucb95 Gamma cv 1, one target x1000 at row 300: rows +   1..+  50: withheld 0.000, mse of every row 1.15079, mean reading 0.06523, mse of served rows 1.14890
+ml_ucb95 Gamma cv 1, one target x1000 at row 300: rows +  51..+ 200: withheld 0.000, mse of every row 0.84052, mean reading 0.04252, mse of served rows 0.84052
+ml_ucb95 Gamma cv 1, one target x1000 at row 300: rows + 201..+1000: withheld 0.000, mse of every row 0.34694, mean reading 0.01381, mse of served rows 0.34694
+ml_ucb95 Gamma cv 1, one target x1000 at row 300: rows +1001..+4000: withheld 0.000, mse of every row 0.07182, mean reading 0.00268, mse of served rows 0.07182
+ml_ucb95 Gamma cv 0.5, clean at row 2000: 200 rows before: withheld 0.000, mse 0.00039, reading 0.00042
+ml_ucb95 Gamma cv 0.5, clean at row 2000: rows +   1..+  50: withheld 0.000, mse of every row 0.00035, mean reading 0.00039, mse of served rows 0.00035
+ml_ucb95 Gamma cv 0.5, clean at row 2000: rows +  51..+ 200: withheld 0.000, mse of every row 0.00033, mean reading 0.00037, mse of served rows 0.00033
+ml_ucb95 Gamma cv 0.5, clean at row 2000: rows + 201..+1000: withheld 0.000, mse of every row 0.00028, mean reading 0.00031, mse of served rows 0.00028
+ml_ucb95 Gamma cv 0.5, clean at row 2000: rows +1001..+4000: withheld 0.000, mse of every row 0.00021, mean reading 0.00023, mse of served rows 0.00021
+ml_ucb95 Gamma cv 0.5, one target x1000 at row 2000: 200 rows before: withheld 0.000, mse 0.00039, reading 0.00042
+ml_ucb95 Gamma cv 0.5, one target x1000 at row 2000: rows +   1..+  50: withheld 0.000, mse of every row 0.18942, mean reading 0.00189, mse of served rows 0.18942
+ml_ucb95 Gamma cv 0.5, one target x1000 at row 2000: rows +  51..+ 200: withheld 0.000, mse of every row 0.17940, mean reading 0.00174, mse of served rows 0.17940
+ml_ucb95 Gamma cv 0.5, one target x1000 at row 2000: rows + 201..+1000: withheld 0.000, mse of every row 0.13249, mean reading 0.00127, mse of served rows 0.13249
+ml_ucb95 Gamma cv 0.5, one target x1000 at row 2000: rows +1001..+4000: withheld 0.000, mse of every row 0.08137, mean reading 0.00078, mse of served rows 0.08137
+ml_ucb95 Gamma cv 1, clean at row 2000: 200 rows before: withheld 0.000, mse 0.00169, reading 0.00168
+ml_ucb95 Gamma cv 1, clean at row 2000: rows +   1..+  50: withheld 0.000, mse of every row 0.00158, mean reading 0.00158, mse of served rows 0.00158
+ml_ucb95 Gamma cv 1, clean at row 2000: rows +  51..+ 200: withheld 0.000, mse of every row 0.00152, mean reading 0.00150, mse of served rows 0.00152
+ml_ucb95 Gamma cv 1, clean at row 2000: rows + 201..+1000: withheld 0.000, mse of every row 0.00126, mean reading 0.00123, mse of served rows 0.00126
+ml_ucb95 Gamma cv 1, clean at row 2000: rows +1001..+4000: withheld 0.000, mse of every row 0.00095, mean reading 0.00091, mse of served rows 0.00095
+ml_ucb95 Gamma cv 1, one target x1000 at row 2000: 200 rows before: withheld 0.000, mse 0.00169, reading 0.00168
+ml_ucb95 Gamma cv 1, one target x1000 at row 2000: rows +   1..+  50: withheld 0.000, mse of every row 0.21371, mean reading 0.00302, mse of served rows 0.21371
+ml_ucb95 Gamma cv 1, one target x1000 at row 2000: rows +  51..+ 200: withheld 0.000, mse of every row 0.19781, mean reading 0.00282, mse of served rows 0.19781
+ml_ucb95 Gamma cv 1, one target x1000 at row 2000: rows + 201..+1000: withheld 0.000, mse of every row 0.14530, mean reading 0.00215, mse of served rows 0.14530
+ml_ucb95 Gamma cv 1, one target x1000 at row 2000: rows +1001..+4000: withheld 0.000, mse of every row 0.08982, mean reading 0.00144, mse of served rows 0.08982
+floor_ucb95 Gamma cv 0.5, clean at row 300: 200 rows before: withheld 0.003, mse 0.00408, reading 0.01722
+floor_ucb95 Gamma cv 0.5, clean at row 300: rows +   1..+  50: withheld 0.000, mse of every row 0.00231, mean reading 0.00266, mse of served rows 0.00231
+floor_ucb95 Gamma cv 0.5, clean at row 300: rows +  51..+ 200: withheld 0.000, mse of every row 0.00172, mean reading 0.00203, mse of served rows 0.00172
+floor_ucb95 Gamma cv 0.5, clean at row 300: rows + 201..+1000: withheld 0.000, mse of every row 0.00086, mean reading 0.00098, mse of served rows 0.00086
+floor_ucb95 Gamma cv 0.5, clean at row 300: rows +1001..+4000: withheld 0.000, mse of every row 0.00031, mean reading 0.00033, mse of served rows 0.00031
+floor_ucb95 Gamma cv 0.5, one target x1000 at row 300: 200 rows before: withheld 0.003, mse 0.00408, reading 0.01722
+floor_ucb95 Gamma cv 0.5, one target x1000 at row 300: rows +   1..+  50: withheld 1.000, mse of every row 1.06820, mean reading 42.68655, mse of served rows 0.00000
+floor_ucb95 Gamma cv 0.5, one target x1000 at row 300: rows +  51..+ 200: withheld 1.000, mse of every row 0.78607, mean reading 27.06111, mse of served rows 0.00000
+floor_ucb95 Gamma cv 0.5, one target x1000 at row 300: rows + 201..+1000: withheld 0.965, mse of every row 0.31785, mean reading 7.13445, mse of served rows 0.09343
+floor_ucb95 Gamma cv 0.5, one target x1000 at row 300: rows +1001..+4000: withheld 0.238, mse of every row 0.06409, mean reading 0.85185, mse of served rows 0.04149
+floor_ucb95 Gamma cv 1, clean at row 300: 200 rows before: withheld 0.001, mse 0.01830, reading 0.02301
+floor_ucb95 Gamma cv 1, clean at row 300: rows +   1..+  50: withheld 0.000, mse of every row 0.00935, mean reading 0.01068, mse of served rows 0.00935
+floor_ucb95 Gamma cv 1, clean at row 300: rows +  51..+ 200: withheld 0.000, mse of every row 0.00750, mean reading 0.00824, mse of served rows 0.00750
+floor_ucb95 Gamma cv 1, clean at row 300: rows + 201..+1000: withheld 0.000, mse of every row 0.00394, mean reading 0.00397, mse of served rows 0.00394
+floor_ucb95 Gamma cv 1, clean at row 300: rows +1001..+4000: withheld 0.000, mse of every row 0.00135, mean reading 0.00133, mse of served rows 0.00135
+floor_ucb95 Gamma cv 1, one target x1000 at row 300: 200 rows before: withheld 0.001, mse 0.01830, reading 0.02301
+floor_ucb95 Gamma cv 1, one target x1000 at row 300: rows +   1..+  50: withheld 1.000, mse of every row 1.15079, mean reading 69.91984, mse of served rows 0.00000
+floor_ucb95 Gamma cv 1, one target x1000 at row 300: rows +  51..+ 200: withheld 1.000, mse of every row 0.84052, mean reading 48.45446, mse of served rows 0.00000
+floor_ucb95 Gamma cv 1, one target x1000 at row 300: rows + 201..+1000: withheld 0.963, mse of every row 0.34694, mean reading 13.62931, mse of served rows 0.09312
+floor_ucb95 Gamma cv 1, one target x1000 at row 300: rows +1001..+4000: withheld 0.297, mse of every row 0.07182, mean reading 1.47216, mse of served rows 0.04099
+floor_ucb95 Gamma cv 0.5, clean at row 2000: 200 rows before: withheld 0.000, mse 0.00039, reading 0.00042
+floor_ucb95 Gamma cv 0.5, clean at row 2000: rows +   1..+  50: withheld 0.000, mse of every row 0.00035, mean reading 0.00039, mse of served rows 0.00035
+floor_ucb95 Gamma cv 0.5, clean at row 2000: rows +  51..+ 200: withheld 0.000, mse of every row 0.00033, mean reading 0.00037, mse of served rows 0.00033
+floor_ucb95 Gamma cv 0.5, clean at row 2000: rows + 201..+1000: withheld 0.000, mse of every row 0.00028, mean reading 0.00031, mse of served rows 0.00028
+floor_ucb95 Gamma cv 0.5, clean at row 2000: rows +1001..+4000: withheld 0.000, mse of every row 0.00021, mean reading 0.00023, mse of served rows 0.00021
+floor_ucb95 Gamma cv 0.5, one target x1000 at row 2000: 200 rows before: withheld 0.000, mse 0.00039, reading 0.00042
+floor_ucb95 Gamma cv 0.5, one target x1000 at row 2000: rows +   1..+  50: withheld 0.347, mse of every row 0.18942, mean reading 1.08977, mse of served rows 0.12316
+floor_ucb95 Gamma cv 0.5, one target x1000 at row 2000: rows +  51..+ 200: withheld 0.307, mse of every row 0.17940, mean reading 0.98887, mse of served rows 0.11876
+floor_ucb95 Gamma cv 0.5, one target x1000 at row 2000: rows + 201..+1000: withheld 0.170, mse of every row 0.13249, mean reading 0.67594, mse of served rows 0.10061
+floor_ucb95 Gamma cv 0.5, one target x1000 at row 2000: rows +1001..+4000: withheld 0.054, mse of every row 0.08137, mean reading 0.37084, mse of served rows 0.07188
+floor_ucb95 Gamma cv 1, clean at row 2000: 200 rows before: withheld 0.000, mse 0.00169, reading 0.00169
+floor_ucb95 Gamma cv 1, clean at row 2000: rows +   1..+  50: withheld 0.000, mse of every row 0.00158, mean reading 0.00159, mse of served rows 0.00158
+floor_ucb95 Gamma cv 1, clean at row 2000: rows +  51..+ 200: withheld 0.000, mse of every row 0.00152, mean reading 0.00151, mse of served rows 0.00152
+floor_ucb95 Gamma cv 1, clean at row 2000: rows + 201..+1000: withheld 0.000, mse of every row 0.00126, mean reading 0.00123, mse of served rows 0.00126
+floor_ucb95 Gamma cv 1, clean at row 2000: rows +1001..+4000: withheld 0.000, mse of every row 0.00095, mean reading 0.00091, mse of served rows 0.00095
+floor_ucb95 Gamma cv 1, one target x1000 at row 2000: 200 rows before: withheld 0.000, mse 0.00169, reading 0.00169
+floor_ucb95 Gamma cv 1, one target x1000 at row 2000: rows +   1..+  50: withheld 0.395, mse of every row 0.21371, mean reading 1.38376, mse of served rows 0.12857
+floor_ucb95 Gamma cv 1, one target x1000 at row 2000: rows +  51..+ 200: withheld 0.357, mse of every row 0.19781, mean reading 1.26813, mse of served rows 0.12249
+floor_ucb95 Gamma cv 1, one target x1000 at row 2000: rows + 201..+1000: withheld 0.222, mse of every row 0.14530, mean reading 0.86363, mse of served rows 0.10229
+floor_ucb95 Gamma cv 1, one target x1000 at row 2000: rows +1001..+4000: withheld 0.096, mse of every row 0.08982, mean reading 0.47679, mse of served rows 0.07324

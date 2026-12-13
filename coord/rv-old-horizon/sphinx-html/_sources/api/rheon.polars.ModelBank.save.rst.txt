@@ -1,0 +1,4 @@
+rheon.polars.ModelBank.save
+===========================
+
+.. automethod:: rheon.polars.ModelBank.save

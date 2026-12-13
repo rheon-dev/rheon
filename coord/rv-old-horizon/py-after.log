@@ -1,0 +1,62 @@
+        # it lacks (review round 9, J-2). The first workload's are held as before.
+        reach = {name for name, *_ in probe.REACH}
+>       assert [n for n in manifest["saved"] if n not in reach] == [
+            n for n in _buildable(version) if n not in reach
+        ]
+E       AssertionError: assert ['ridge', 'ri...session', ...] == ['ridge', 'ri...session', ...]
+E         
+E         At index 7 diff: 'rls' != 'ridge_delay_checks'
+E         Right contains one more item: 'lasso_split'
+E         Use -v to get more diff
+
+tests/test_released_state.py:1055: AssertionError
+_____ test_every_spec_was_saved_by_the_release_at_an_older_schema[0.13.0] ______
+[gw0] darwin -- Python 3.14.6 /Users/hgilde/dev/polars-online/.claude/slots/2/.venv/bin/python
+
+refused = ('0.13.0', {'version': '0.13.0', 'schema': 20, 'saved': ['ridge', 'ridge_grid', 'ridge_diag', 'ridge_window', 'ridge_o...Path('/private/var/folders/5r/77k2t1vx1n50m75ysyl_z0qc0000gn/T/pytest-of-hgilde/pytest-5421/popen-gw0/states-0.13.00'))
+
+    def test_every_spec_was_saved_by_the_release_at_an_older_schema(refused):
+        version, manifest, _ = refused
+        assert manifest["version"] == version
+        # The specs that reach the paths the first workload did not are written
+        # against the 1.0 API: a release before it may refuse one by a parameter
+        # it lacks (review round 9, J-2). The first workload's are held as before.
+        reach = {name for name, *_ in probe.REACH}
+>       assert [n for n in manifest["saved"] if n not in reach] == [
+            n for n in _buildable(version) if n not in reach
+        ]
+E       AssertionError: assert ['ridge', 'ri...session', ...] == ['ridge', 'ri...session', ...]
+E         
+E         At index 7 diff: 'rls' != 'ridge_delay_checks'
+E         Right contains one more item: 'lasso_split'
+E         Use -v to get more diff
+
+tests/test_released_state.py:1055: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_released_state.py::test_every_spec_was_saved_by_the_release_at_an_older_schema[0.10.0]
+FAILED tests/test_released_state.py::test_every_spec_was_saved_by_the_release_at_an_older_schema[0.11.1]
+FAILED tests/test_released_state.py::test_every_spec_was_saved_by_the_release_at_an_older_schema[0.12.0]
+FAILED tests/test_released_state.py::test_every_spec_was_saved_by_the_release_at_an_older_schema[0.13.0]
+4 failed, 179 passed in 54.76s
+test_a_released_file_without_the_clock_horizon_goes_on_with_none[1.0.0] PASSED [ 20%]
+test_a_released_file_without_the_clock_horizon_goes_on_with_none[1.0.1] PASSED [ 24%]
+test_a_released_file_without_the_clock_horizon_goes_on_with_none[1.1.0] PASSED [ 28%]
+test_a_released_file_without_the_clock_horizon_goes_on_with_none[1.2.0] PASSED [ 32%]
+test_a_released_file_without_the_clock_horizon_goes_on_with_none[1.3.0] PASSED [ 36%]
+test_a_released_file_without_the_clock_horizon_goes_on_with_none[1.4.0] PASSED [ 40%]
+test_a_released_file_without_the_clock_horizon_goes_on_with_none[1.5.0] PASSED [ 44%]
+test_a_released_file_without_the_clock_horizon_goes_on_with_none[1.6.0] PASSED [ 48%]
+test_a_released_file_without_the_clock_horizon_goes_on_with_none[2.0.0] PASSED [ 53%]
+test_a_released_file_without_the_clock_horizon_goes_on_with_none[2.1.0] PASSED [ 57%]
+test_a_released_file_without_the_clock_horizon_goes_on_with_none[this build] PASSED [ 61%]
+test_a_moved_spec_goes_on_as_its_release_did[1.0.0] PASSED [ 63%]
+test_a_moved_spec_goes_on_as_its_release_did[1.0.1] PASSED [ 65%]
+test_a_moved_spec_goes_on_as_its_release_did[1.1.0] PASSED [ 67%]
+test_a_moved_spec_goes_on_as_its_release_did[1.2.0] PASSED [ 69%]
+test_a_moved_spec_goes_on_as_its_release_did[1.3.0] PASSED [ 71%]
+test_a_moved_spec_goes_on_as_its_release_did[1.4.0] PASSED [ 73%]
+test_a_moved_spec_goes_on_as_its_release_did[1.5.0] PASSED [ 75%]
+test_a_moved_spec_goes_on_as_its_release_did[1.6.0] PASSED [ 77%]
+test_a_moved_spec_goes_on_as_its_release_did[2.0.0] PASSED [ 79%]
+test_a_moved_spec_goes_on_as_its_release_did[2.1.0] PASSED [ 81%]
+============================= 49 passed in 31.26s ==============================

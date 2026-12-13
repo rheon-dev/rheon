@@ -1,0 +1,32 @@
+[
+[
+"tests/test_dependency_policy.py",
+1,
+6.0,
+"  warnings.warn("
+],
+[
+"tests/test_ci_cost_policy.py",
+1,
+2.9,
+"  warnings.warn("
+],
+[
+"tests/test_outputs_doc.py",
+1,
+1.4,
+"  warnings.warn("
+],
+[
+"tests/test_no_plan_references.py",
+2,
+0.8,
+"  warnings.warn("
+],
+[
+"tests/test_api_surface.py",
+2,
+0.8,
+"  warnings.warn("
+]
+]

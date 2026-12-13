@@ -1,0 +1,305 @@
+second_opinion_garch.arch_grids: tests, oracles and dataset recorded
+convergence.expectile.consistency_at_500.worst: tightened to 0.00465084
+convergence.expectile.consistency_at_500.p95: tightened to 0.00168717
+convergence.glm.break_level_at_12.worst: tightened to 0.00116317
+convergence.glm.break_level_at_12.p95: tightened to 0.000898004
+convergence.glm.break_regime_at_12.worst: tightened to 0.0246889
+convergence.glm.break_regime_at_12.p95: tightened to 0.0184337
+convergence.glm.break_slope_at_12.worst: tightened to 0.00145574
+convergence.glm.break_slope_at_12.p95: tightened to 0.00114201
+convergence.glm.consistency_at_2000.worst: tightened to 0.00305155
+convergence.glm.consistency_at_2000.p95: tightened to 0.00120001
+convergence.glm.consistency_at_32000.worst: tightened to 0.000379723
+convergence.glm.consistency_at_32000.p95: tightened to 0.000174993
+convergence.glm.consistency_at_500.worst: tightened to 0.00403481
+convergence.glm.consistency_at_500.p95: tightened to 0.00321036
+convergence.glm.consistency_at_8000.worst: tightened to 0.00116478
+convergence.glm.consistency_at_8000.p95: tightened to 0.000298589
+convergence.glm.start_200_at_3200.worst: tightened to 0.00362162
+convergence.glm.start_200_at_3200.p95: tightened to 0.00290891
+convergence.pa.cauchy_inf_truth_at_2000: worst 1.4939, p95 1.24453 (new)
+convergence.pa.cauchy_inf_truth_at_8000: worst 1.4939, p95 0.866074 (new)
+convergence.pa.outliers_inf_truth_at_2000: worst 1.17891, p95 0.823991 (new)
+convergence.pa.outliers_inf_truth_at_8000: worst 0.832777, p95 0.827053 (new)
+convergence.pa.shift_inf_truth_at_2000: worst 1.19841, p95 0.85014 (new)
+convergence.pa.shift_inf_truth_at_8000: worst 0.84247, p95 0.840554 (new)
+convergence.pa.t2_inf_truth_at_2000: worst 1.24688, p95 0.912314 (new)
+convergence.pa.t2_inf_truth_at_8000: worst 0.889862, p95 0.866728 (new)
+convergence.pa.wild_inf_truth_at_2000: worst 2.35122, p95 1.94575 (new)
+convergence.pa.wild_inf_truth_at_8000: worst 0.630616, p95 0.584766 (new)
+convergence.sgd_epsilon_insensitive.break_slope_at_8.p95: tightened to 0.06603
+convergence.sgd_epsilon_insensitive.consistency_at_2000.worst: tightened to 0.0381254
+convergence.sgd_epsilon_insensitive.consistency_at_500.p95: tightened to 0.0692414
+convergence.sgd_epsilon_insensitive.start_200_at_3200.worst: tightened to 0.0791356
+convergence.sgd_epsilon_insensitive.start_200_at_3200.p95: tightened to 0.0693964
+convergence.sgd_logistic.consistency_at_2000.worst: tightened to 0.274073
+convergence.sgd_logistic.consistency_at_2000.p95: tightened to 0.142067
+convergence.sgd_logistic.consistency_at_32000.worst: tightened to 0.0264558
+convergence.sgd_logistic.consistency_at_32000.p95: tightened to 0.0229031
+convergence.sgd_logistic.consistency_at_500.worst: tightened to 0.467995
+convergence.sgd_logistic.consistency_at_500.p95: tightened to 0.363629
+convergence.sgd_logistic.consistency_at_8000.worst: tightened to 0.0712983
+convergence.sgd_logistic.consistency_at_8000.p95: tightened to 0.0582223
+convergence.sgd_logistic.start_inf_truth_at_2000.worst: tightened to 1.62092
+convergence.sgd_logistic.start_inf_truth_at_2000.p95: tightened to 1.53352
+convergence.sgd_logistic.start_inf_truth_at_32000.worst: tightened to 0.202884
+convergence.sgd_logistic.start_inf_truth_at_32000.p95: tightened to 0.193852
+convergence.sgd_logistic.start_inf_truth_at_500.worst: tightened to 2.77116
+convergence.sgd_logistic.start_inf_truth_at_500.p95: tightened to 2.63017
+convergence.sgd_logistic.start_inf_truth_at_8000.worst: tightened to 0.617865
+convergence.sgd_logistic.start_inf_truth_at_8000.p95: tightened to 0.58968
+convergence.sgd_poisson.consistency_at_2000.worst: tightened to 0.0816827
+convergence.sgd_poisson.consistency_at_2000.p95: tightened to 0.053782
+convergence.sgd_poisson.consistency_at_32000.worst: tightened to 0.023548
+convergence.sgd_poisson.consistency_at_32000.p95: tightened to 0.0186167
+convergence.sgd_poisson.consistency_at_500.worst: tightened to 0.140913
+convergence.sgd_poisson.consistency_at_500.p95: tightened to 0.0916968
+convergence.sgd_poisson.consistency_at_8000.worst: tightened to 0.0395579
+convergence.sgd_poisson.consistency_at_8000.p95: tightened to 0.0253684
+convergence.sgd_poisson.start_inf_truth_at_2000.worst: tightened to 1.01176
+convergence.sgd_poisson.start_inf_truth_at_32000.worst: tightened to 0.363293
+convergence.sgd_poisson.start_inf_truth_at_32000.p95: tightened to 0.323563
+convergence.sgd_poisson.start_inf_truth_at_500.worst: tightened to 1.29528
+convergence.sgd_poisson.start_inf_truth_at_8000.worst: tightened to 0.591947
+convergence.sgd_poisson.start_inf_truth_at_8000.p95: tightened to 0.564881
+convergence.sgd_quantile.break_slope_at_12.p95: tightened to 0.0321442
+convergence.sgd_quantile.consistency_at_2000.worst: tightened to 0.228453
+convergence.sgd_quantile.consistency_at_2000.p95: tightened to 0.105827
+convergence.sgd_quantile.consistency_at_32000.worst: tightened to 0.0179441
+convergence.sgd_quantile.consistency_at_32000.p95: tightened to 0.0098643
+convergence.sgd_quantile.consistency_at_500.worst: tightened to 0.496833
+convergence.sgd_quantile.consistency_at_500.p95: tightened to 0.258758
+convergence.sgd_quantile.consistency_at_8000.worst: tightened to 0.0695597
+convergence.sgd_quantile.consistency_at_8000.p95: tightened to 0.0383461
+convergence.sgd_quantile.large_level_at_8000.worst: tightened to 0.0351637
+convergence.sgd_quantile.large_level_at_8000.p95: tightened to 0.026569
+convergence.sgd_quantile.level_zero_at_8000.worst: tightened to 0.0351637
+convergence.sgd_quantile.level_zero_at_8000.p95: tightened to 0.026569
+convergence.sgd_rates.quantile_power_0_5_at_32000.worst: tightened to 0.0526512
+convergence.sgd_rates.quantile_power_0_5_at_500.worst: tightened to 0.142297
+convergence.sgd_rates.quantile_power_0_5_at_500.p95: tightened to 0.128769
+convergence.sgd_squared.cauchy_inf_truth_at_2000: worst 5.59485, p95 1.77167 (new)
+convergence.sgd_squared.cauchy_inf_truth_at_8000: worst 0.661482, p95 0.398348 (new)
+convergence.sgd_squared.consistency_at_2000.worst: tightened to 0.0161999
+convergence.sgd_squared.consistency_at_2000.p95: tightened to 0.0152606
+convergence.sgd_squared.consistency_at_500.worst: tightened to 0.0669959
+convergence.sgd_squared.consistency_at_500.p95: tightened to 0.0392818
+convergence.sgd_squared.consistency_at_8000.p95: tightened to 0.0063379
+convergence.sgd_squared.large_level_at_8000.worst: tightened to 0.00734022
+convergence.sgd_squared.level_zero_at_8000.worst: tightened to 0.00734022
+convergence.sgd_squared.outliers_inf_truth_at_2000: worst 1.65555, p95 1.38278 (new)
+convergence.sgd_squared.outliers_inf_truth_at_8000: worst 0.418641, p95 0.345256 (new)
+convergence.sgd_squared.shift_inf_truth_at_2000: worst 1.29217, p95 1.26922 (new)
+convergence.sgd_squared.shift_inf_truth_at_8000: worst 0.0957157, p95 0.0920345 (new)
+convergence.sgd_squared.t2_inf_at_2000.p95: tightened to 0.0303894
+convergence.sgd_squared.t2_inf_truth_at_2000: worst 0.0549145, p95 0.04139 (new)
+convergence.sgd_squared.t2_inf_truth_at_8000: worst 0.0196897, p95 0.0172193 (new)
+convergence.sgd_squared.wild_inf_truth_at_2000: worst 25.5904, p95 16.3835 (new)
+convergence.sgd_squared.wild_inf_truth_at_8000: worst 6.80254, p95 3.98694 (new)
+learning_rate.constant_rate.excess_at_100.worst: tightened to 5.53727
+learning_rate.libsvm_passes.a9a_sgd_pass_1.worst: tightened to 0.00915151
+learning_rate.libsvm_passes.a9a_sgd_pass_1.p95: tightened to 0.00915151
+learning_rate.schedules.sgd_quantile_0p9_inv_scaling_at_1000.p95: tightened to 0.0278227
+learning_rate.schedules.sgd_quantile_0p9_inv_scaling_at_10000.p95: tightened to 0.00113919
+learning_rate.schedules.sgd_quantile_0p9_inv_scaling_at_100000.p95: tightened to 0.00034068
+learning_rate.schedules.sgd_quantile_inv_scaling_at_10000.p95: tightened to 0.00349422
+learning_rate.schedules.sgd_quantile_inv_scaling_at_100000.worst: tightened to 0.00250427
+oracles.quantile_eps.eps_0_5_n_5000_from_the_smoothed_fit.worst: tightened to 0.0421391
+oracles.quantile_eps.eps_0_5_n_5000_from_the_smoothed_fit.p95: tightened to 0.0310256
+oracles.quantile_eps.eps_0_5_n_80000_from_the_smoothed_fit.worst: tightened to 0.0110707
+robust_se_types.robust_se_members_oracle.hc0_rel_gap: worst 0.029427, p95 0.021169 (new)
+robust_se_types.robust_se_members_oracle.hc2_rel_gap: worst 0.0109594, p95 0.0101383 (new)
+second_opinion_dcc.dcc_batch.adcc2_gap_se.p95: tightened to 0.563997
+second_opinion_garch.arch_grids.default_start_egarch_lev_over_bound: worst 0, p95 0 (new)
+second_opinion_garch.arch_grids.default_start_garch_995_over_bound: worst 0, p95 0 (new)
+second_opinion_garch.arch_grids.default_start_garch_999_over_bound: worst 0, p95 0 (new)
+second_opinion_garch.arch_grids.default_start_gjr_99_over_bound: worst 0, p95 0 (new)
+second_opinion_garch.arch_grids.start_hi_egarch_1000_over_bound: worst 0, p95 0 (new)
+second_opinion_garch.arch_grids.start_hi_egarch_2000_over_bound: worst 0, p95 0 (new)
+second_opinion_garch.arch_grids.start_hi_egarch_500_over_bound: worst 0, p95 0 (new)
+second_opinion_garch.arch_grids.start_hi_egarch_985_1000_over_bound: worst 0, p95 0 (new)
+second_opinion_garch.arch_grids.start_hi_egarch_985_2000_over_bound: worst 0, p95 0 (new)
+second_opinion_garch.arch_grids.start_hi_egarch_985_500_over_bound: worst 1, p95 1 (new)
+second_opinion_garch.arch_grids.start_hi_figarch_2000_over_bound: worst 0, p95 0 (new)
+second_opinion_garch.arch_grids.start_hi_garch_1000_over_bound: worst 0, p95 0 (new)
+second_opinion_garch.arch_grids.start_hi_garch_2000_over_bound: worst 0, p95 0 (new)
+second_opinion_garch.arch_grids.start_hi_garch_500_over_bound: worst 0, p95 0 (new)
+second_opinion_garch.arch_grids.start_hi_garch_skewt_1000_over_bound: worst 0, p95 0 (new)
+second_opinion_garch.arch_grids.start_hi_garch_skewt_2000_over_bound: worst 0, p95 0 (new)
+second_opinion_garch.arch_grids.start_hi_garch_skewt_500_over_bound: worst 0, p95 0 (new)
+second_opinion_garch.arch_grids.start_hi_garch_t_1000_over_bound: worst 0, p95 0 (new)
+second_opinion_garch.arch_grids.start_hi_garch_t_2000_over_bound: worst 0, p95 0 (new)
+second_opinion_garch.arch_grids.start_hi_garch_t_500_over_bound: worst 0, p95 0 (new)
+second_opinion_garch.arch_grids.start_hi_gjr_1000_over_bound: worst 0, p95 0 (new)
+second_opinion_garch.arch_grids.start_hi_gjr_2000_over_bound: worst 0, p95 0 (new)
+second_opinion_garch.arch_grids.start_hi_gjr_500_over_bound: worst 0, p95 0 (new)
+second_opinion_garch.arch_grids.start_hi_gjr_t_1000_over_bound: worst 0, p95 0 (new)
+second_opinion_garch.arch_grids.start_hi_gjr_t_2000_over_bound: worst 0, p95 0 (new)
+second_opinion_garch.arch_grids.start_hi_gjr_t_500_over_bound: worst 0, p95 0 (new)
+second_opinion_garch.arch_grids.start_lo_egarch_1000_over_bound: worst 0, p95 0 (new)
+second_opinion_garch.arch_grids.start_lo_egarch_2000_over_bound: worst 0, p95 0 (new)
+second_opinion_garch.arch_grids.start_lo_egarch_500_over_bound: worst 0, p95 0 (new)
+second_opinion_garch.arch_grids.start_lo_garch_1000_over_bound: worst 0, p95 0 (new)
+second_opinion_garch.arch_grids.start_lo_garch_2000_over_bound: worst 0, p95 0 (new)
+second_opinion_garch.arch_grids.start_lo_garch_500_over_bound: worst 1, p95 1 (new)
+second_opinion_garch.arch_grids.start_lo_garch_skewt_1000_over_bound: worst 0, p95 0 (new)
+second_opinion_garch.arch_grids.start_lo_garch_skewt_2000_over_bound: worst 0, p95 0 (new)
+second_opinion_garch.arch_grids.start_lo_garch_skewt_500_over_bound: worst 0, p95 0 (new)
+second_opinion_garch.arch_grids.start_lo_garch_t_1000_over_bound: worst 0, p95 0 (new)
+second_opinion_garch.arch_grids.start_lo_garch_t_2000_over_bound: worst 0, p95 0 (new)
+second_opinion_garch.arch_grids.start_lo_garch_t_500_over_bound: worst 0, p95 0 (new)
+second_opinion_garch.arch_grids.start_lo_gjr_1000_over_bound: worst 0, p95 0 (new)
+second_opinion_garch.arch_grids.start_lo_gjr_2000_over_bound: worst 0, p95 0 (new)
+second_opinion_garch.arch_grids.start_lo_gjr_500_over_bound: worst 0, p95 0 (new)
+second_opinion_garch.arch_grids.start_lo_gjr_t_1000_over_bound: worst 0, p95 0 (new)
+second_opinion_garch.arch_grids.start_lo_gjr_t_2000_over_bound: worst 0, p95 0 (new)
+second_opinion_garch.arch_grids.start_lo_gjr_t_500_over_bound: worst 0, p95 0 (new)
+second_opinion_garch.arch_grids.wait_clear_share.worst: tightened to 0.921053
+second_opinion_garch.arch_grids.wait_clear_share.p95: tightened to 0.921053
+second_opinion_glm.glum_twenty.gamma_100000_to_glum.worst: tightened to 0.0576416
+second_opinion_glm.glum_twenty.gamma_100000_to_glum.p95: tightened to 0.0576416
+second_opinion_glm.glum_twenty.gamma_100000_to_statsmodels.worst: tightened to 0.0568711
+second_opinion_glm.glum_twenty.gamma_100000_to_statsmodels.p95: tightened to 0.0568711
+second_opinion_glm.glum_twenty.gamma_10000_to_glum.worst: tightened to 0.148759
+second_opinion_glm.glum_twenty.gamma_10000_to_glum.p95: tightened to 0.148759
+second_opinion_glm.glum_twenty.poisson_100000_to_glum.worst: tightened to 0.0231505
+second_opinion_glm.glum_twenty.poisson_100000_to_glum.p95: tightened to 0.0231505
+second_opinion_glm.glum_twenty.poisson_100000_to_statsmodels.worst: tightened to 0.0233462
+second_opinion_glm.glum_twenty.poisson_100000_to_statsmodels.p95: tightened to 0.0233462
+second_opinion_glm.glum_twenty.poisson_10000_to_glum.worst: tightened to 0.100279
+second_opinion_glm.glum_twenty.poisson_10000_to_glum.p95: tightened to 0.100279
+second_opinion_glm.glum_twenty.poisson_10000_to_statsmodels.worst: tightened to 0.101776
+second_opinion_glm.glum_twenty.poisson_10000_to_statsmodels.p95: tightened to 0.101776
+second_opinion_glm.glum_twenty.tweedie_100000_to_glum.worst: tightened to 0.0580941
+second_opinion_glm.glum_twenty.tweedie_100000_to_glum.p95: tightened to 0.0580941
+second_opinion_glm.glum_twenty.tweedie_100000_to_statsmodels.worst: tightened to 0.0582592
+second_opinion_glm.glum_twenty.tweedie_100000_to_statsmodels.p95: tightened to 0.0582592
+second_opinion_glm.glum_twenty.tweedie_10000_to_glum.worst: tightened to 0.105033
+second_opinion_glm.glum_twenty.tweedie_10000_to_glum.p95: tightened to 0.105033
+second_opinion_glm.glum_twenty.tweedie_10000_to_statsmodels.worst: tightened to 0.105942
+second_opinion_glm.glum_twenty.tweedie_10000_to_statsmodels.p95: tightened to 0.105942
+second_opinion_glm.log_link_guard.gamma.worst: tightened to 1.33655
+second_opinion_glm.log_link_guard.gamma.p95: tightened to 0.867339
+second_opinion_glm.log_link_guard.poisson.worst: tightened to 0.828113
+second_opinion_glm.log_link_guard.poisson.p95: tightened to 0.416079
+second_opinion_glm.log_link_guard.tweedie_1_2.worst: tightened to 0.677689
+second_opinion_glm.log_link_guard.tweedie_1_2.p95: tightened to 0.468099
+second_opinion_glm.log_link_guard.tweedie_1_5.worst: tightened to 0.788526
+second_opinion_glm.log_link_guard.tweedie_1_5.p95: tightened to 0.53515
+second_opinion_glm.log_link_guard.tweedie_1_8.worst: tightened to 1.10071
+second_opinion_glm.log_link_guard.tweedie_1_8.p95: tightened to 0.651113
+second_opinion_glm.log_link_guard.tweedie_2_5.worst: tightened to 2.57824
+second_opinion_glm.log_link_guard.tweedie_2_5.p95: tightened to 1.58234
+second_opinion_glm.log_link_guard.tweedie_3_0.worst: tightened to 3.74724
+second_opinion_glm.log_link_guard.tweedie_3_0.p95: tightened to 2.22975
+second_opinion_glm_canonical.canonical_links.base.worst: tightened to 0.205722
+second_opinion_glm_canonical.canonical_links.base.p95: tightened to 0.197526
+second_opinion_glm_canonical.canonical_links.base_prediction_drift: worst 0.0107359, p95 0.00975676 (new)
+second_opinion_glm_canonical.canonical_links.base_unpredicted: worst 64, p95 64 (new)
+second_opinion_glm_canonical.canonical_links.covariate_order.worst: tightened to 0.459046
+second_opinion_glm_canonical.canonical_links.covariate_order.p95: tightened to 0.231567
+second_opinion_glm_canonical.canonical_links.covariate_order_prediction_drift: worst 0.0277855, p95 0.0187242 (new)
+second_opinion_glm_canonical.canonical_links.covariate_order_unpredicted: worst 64, p95 64 (new)
+second_opinion_glm_canonical.canonical_links.eta_to_the_edge.worst: tightened to 0.412074
+second_opinion_glm_canonical.canonical_links.eta_to_the_edge_prediction_drift: worst 0.0105372, p95 0.00843709 (new)
+second_opinion_glm_canonical.canonical_links.eta_to_the_edge_unpredicted: worst 64, p95 64 (new)
+second_opinion_glm_canonical.canonical_links.first_y_huge.worst: tightened to 0.476595
+second_opinion_glm_canonical.canonical_links.first_y_huge.p95: tightened to 0.140869
+second_opinion_glm_canonical.canonical_links.first_y_huge_past_a_cap_of_512_prediction_drift: worst 5.2568, p95 4.78217 (new)
+second_opinion_glm_canonical.canonical_links.first_y_huge_prediction_drift: worst 0.211075, p95 0.210834 (new)
+second_opinion_glm_canonical.canonical_links.first_y_huge_unpredicted: worst 76, p95 75 (new)
+second_opinion_glm_canonical.canonical_links.first_y_tiny.worst: tightened to 0.198744
+second_opinion_glm_canonical.canonical_links.first_y_tiny.p95: tightened to 0.196085
+second_opinion_glm_canonical.canonical_links.first_y_tiny_prediction_drift: worst 0.0106218, p95 0.00986296 (new)
+second_opinion_glm_canonical.canonical_links.first_y_tiny_unpredicted: worst 64, p95 64 (new)
+second_opinion_glm_canonical.canonical_links.half_life_300.worst: tightened to 0.0737392
+second_opinion_glm_canonical.canonical_links.half_life_300.p95: tightened to 0.0736139
+second_opinion_glm_canonical.canonical_links.half_life_300_prediction_drift: worst 0.0486725, p95 0.0347049 (new)
+second_opinion_glm_canonical.canonical_links.half_life_300_unpredicted: worst 64, p95 64 (new)
+second_opinion_glm_canonical.canonical_links.heavy_noise.p95: tightened to 0.136939
+second_opinion_glm_canonical.canonical_links.heavy_noise_prediction_drift: worst 0.0167062, p95 0.0160115 (new)
+second_opinion_glm_canonical.canonical_links.heavy_noise_unpredicted: worst 64, p95 64 (new)
+second_opinion_glm_canonical.canonical_links.log_linear_truth.worst: tightened to 0.249609
+second_opinion_glm_canonical.canonical_links.log_linear_truth.p95: tightened to 0.176792
+second_opinion_glm_canonical.canonical_links.log_linear_truth_prediction_drift: worst 0.0104741, p95 0.009567 (new)
+second_opinion_glm_canonical.canonical_links.log_linear_truth_unpredicted: worst 64, p95 64 (new)
+second_opinion_glm_canonical.canonical_links.outlier_at_row_1500.worst: tightened to 5.29597
+second_opinion_glm_canonical.canonical_links.outlier_at_row_1500.p95: tightened to 1.72518
+second_opinion_glm_canonical.canonical_links.outlier_at_row_1500_prediction_drift: worst 0.261081, p95 0.134306 (new)
+second_opinion_glm_canonical.canonical_links.outlier_at_row_1500_unpredicted: worst 67, p95 65 (new)
+second_opinion_glm_canonical.canonical_links.outlier_at_row_30.worst: tightened to 0.175176
+second_opinion_glm_canonical.canonical_links.outlier_at_row_30.p95: tightened to 0.173789
+second_opinion_glm_canonical.canonical_links.outlier_at_row_30_prediction_drift: worst 0.0547268, p95 0.0377604 (new)
+second_opinion_glm_canonical.canonical_links.outlier_at_row_30_unpredicted: worst 77, p95 72 (new)
+second_opinion_glm_canonical.canonical_links.rare_category_near_0.worst: tightened to 0.431705
+second_opinion_glm_canonical.canonical_links.rare_category_near_0.p95: tightened to 0.29488
+second_opinion_glm_canonical.canonical_links.rare_category_near_0_prediction_drift: worst 0.00814223, p95 0.00523827 (new)
+second_opinion_glm_canonical.canonical_links.rare_category_near_0_unpredicted: worst 65, p95 64 (new)
+second_opinion_glm_canonical.canonical_links.target_in_other_units.worst: tightened to 0.207305
+second_opinion_glm_canonical.canonical_links.target_in_other_units.p95: tightened to 0.198765
+second_opinion_glm_canonical.canonical_links.target_in_other_units_prediction_drift: worst 0.010716, p95 0.00977028 (new)
+second_opinion_glm_canonical.canonical_links.target_in_other_units_unpredicted: worst 64, p95 64 (new)
+second_opinion_glm_canonical.canonical_links.tweedie_1_5_zeros.worst: tightened to 0.193449
+second_opinion_glm_canonical.canonical_links.tweedie_1_5_zeros.p95: tightened to 0.159294
+second_opinion_glm_canonical.canonical_links.tweedie_1_5_zeros_prediction_drift: worst 0.0116422, p95 0.00915422 (new)
+second_opinion_glm_canonical.canonical_links.tweedie_1_5_zeros_unpredicted: worst 64, p95 64 (new)
+second_opinion_glm_canonical.canonical_links.tweedie_3.worst: tightened to 0.268459
+second_opinion_glm_canonical.canonical_links.tweedie_3.p95: tightened to 0.260235
+second_opinion_glm_canonical.canonical_links.tweedie_3_prediction_drift: worst 0.00602336, p95 0.00520527 (new)
+second_opinion_glm_canonical.canonical_links.tweedie_3_unpredicted: worst 64, p95 64 (new)
+second_opinion_glm_canonical.canonical_links.twenty_features.worst: tightened to 0.114611
+second_opinion_glm_canonical.canonical_links.twenty_features.p95: tightened to 0.100999
+second_opinion_glm_canonical.canonical_links.twenty_features_prediction_drift: worst 0.00545951, p95 0.00274292 (new)
+second_opinion_glm_canonical.canonical_links.twenty_features_unpredicted: worst 336, p95 336 (new)
+second_opinion_glm_canonical.canonical_links.weights_with_zeros.worst: tightened to 0.145791
+second_opinion_glm_canonical.canonical_links.weights_with_zeros.p95: tightened to 0.131001
+second_opinion_glm_canonical.canonical_links.weights_with_zeros_prediction_drift: worst 0.0137171, p95 0.0118752 (new)
+second_opinion_glm_canonical.canonical_links.weights_with_zeros_unpredicted: worst 55, p95 55 (new)
+second_opinion_grids.kalman_share_p_se.y0_median_ratio.worst: tightened to 0.968852
+second_opinion_grids.kalman_share_p_se.y0_median_ratio.p95: tightened to 0.977411
+second_opinion_grids.kalman_share_p_se.y0_q99_ratio.worst: tightened to 1.07206
+second_opinion_grids.kalman_share_p_se.y0_q99_ratio.p95: tightened to 1.04597
+second_opinion_grids.kalman_share_p_se.y0_se_over_innovation_estimate: worst 0.00121986, p95 0.0012046 (new)
+second_opinion_grids.kalman_share_p_se.y1_median_ratio.worst: tightened to 0.973044
+second_opinion_grids.kalman_share_p_se.y1_median_ratio.p95: tightened to 0.98241
+second_opinion_grids.kalman_share_p_se.y1_q99_ratio.worst: tightened to 1.06095
+second_opinion_grids.kalman_share_p_se.y1_q99_ratio.p95: tightened to 1.05022
+second_opinion_grids.kalman_share_p_se.y1_se_over_innovation_estimate: worst 4.40844e-05, p95 4.21327e-05 (new)
+truth_recovery.bocpd_shift.dating_error_2sd.p95: tightened to 1
+truth_recovery.bocpd_shift.delay_1sd.worst: tightened to 35
+truth_recovery.bocpd_shift.delay_1sd.p95: tightened to 26
+truth_recovery.bocpd_shift.delay_2sd.worst: tightened to 9
+truth_recovery.bocpd_shift.delay_2sd.p95: tightened to 7
+truth_recovery.bocpd_shift.delay_3sd.worst: tightened to 5
+truth_recovery.bocpd_shift.delay_3sd.p95: tightened to 4
+truth_recovery.bocpd_shift.false_alarms_1sd.worst: tightened to 119
+truth_recovery.bocpd_shift.false_alarms_1sd.p95: tightened to 119
+truth_recovery.bocpd_shift.false_alarms_2sd.worst: tightened to 119
+truth_recovery.bocpd_shift.false_alarms_2sd.p95: tightened to 119
+truth_recovery.bocpd_shift.false_alarms_3sd.worst: tightened to 119
+truth_recovery.bocpd_shift.false_alarms_3sd.p95: tightened to 119
+truth_recovery.bocpd_tcpd.quality_control_3_f1.worst: tightened to 0.8
+truth_recovery.bocpd_tcpd.quality_control_3_f1.p95: tightened to 0.8
+not applied, past the ledger: convergence.ewridge.prior_inf_at_500: its floor 1.1e-08 is 12 times the gap measured, 9.19954e-10: more than 8 times is neither measured nor derived. Tighten it to at most 7.35963e-09 in the test and the ledger, or pass `floor_derived=` naming the rounding bound it is
+not applied, past the ledger: convergence.sgd_epsilon_insensitive.break_level_at_8.worst: 0.0699528 is 0.0699528 from its ideal 0, past the ledger's 0.0678142 (0.0678142) by more than 2%. Find what moved it; if that is the price of a change worth having, raise it with a [[raised]] entry naming the reason and a CHANGELOG line.
+not applied, past the ledger: convergence.sgd_epsilon_insensitive.break_regime_at_12.p95: 0.0720438 is 0.0720438 from its ideal 0, past the ledger's 0.0692039 (0.0692039) by more than 2%. Find what moved it; if that is the price of a change worth having, raise it with a [[raised]] entry naming the reason and a CHANGELOG line.
+not applied, past the ledger: convergence.sgd_epsilon_insensitive.break_slope_at_8.worst: 0.074638 is 0.074638 from its ideal 0, past the ledger's 0.0719897 (0.0719897) by more than 2%. Find what moved it; if that is the price of a change worth having, raise it with a [[raised]] entry naming the reason and a CHANGELOG line.
+not applied, past the ledger: convergence.sgd_epsilon_insensitive.consistency_at_8000.p95: 0.0140384 is 0.0140384 from its ideal 0, past the ledger's 0.013702 (0.013702) by more than 2%. Find what moved it; if that is the price of a change worth having, raise it with a [[raised]] entry naming the reason and a CHANGELOG line.
+not applied, past the ledger: convergence.sgd_rates.quantile_power_0_5_at_2000.p95: 0.092902 is 0.092902 from its ideal 0, past the ledger's 0.0908481 (0.0908481) by more than 2%. Find what moved it; if that is the price of a change worth having, raise it with a [[raised]] entry naming the reason and a CHANGELOG line.
+not applied, past the ledger: convergence.sgd_rates.quantile_power_0_5_at_8000.worst: 0.0774109 is 0.0774109 from its ideal 0, past the ledger's 0.0755933 (0.0755933) by more than 2%. Find what moved it; if that is the price of a change worth having, raise it with a [[raised]] entry naming the reason and a CHANGELOG line.
+not applied, past the ledger: convergence.sgd_squared.wild_inf_at_8000.p95: 4.54715 is 4.54715 from its ideal 0, past the ledger's 4.43232 (4.43232) by more than 2%. Find what moved it; if that is the price of a change worth having, raise it with a [[raised]] entry naming the reason and a CHANGELOG line.
+not applied, past the ledger: convergence_conditioning.nist_ewridge_rls_gram.wampler2_gram_unstandardized: its floor 1.2e-09 is 20 times the gap measured, 5.94519e-11: more than 8 times is neither measured nor derived. Tighten it to at most 4.75615e-10 in the test and the ledger, or pass `floor_derived=` naming the rounding bound it is
+not applied, past the ledger: convergence_conditioning.nist_ewridge_rls_gram.wampler3_gram_standardized: its floor 8.5e-10 is 8 times the gap measured, 1.03542e-10: more than 8 times is neither measured nor derived. Tighten it to at most 8.2834e-10 in the test and the ledger, or pass `floor_derived=` naming the rounding bound it is
+not applied, past the ledger: convergence_conditioning.nist_ewridge_rls_gram.wampler5_gram_standardized: its floor 3.9e-10 is 13 times the gap measured, 2.96715e-11: more than 8 times is neither measured nor derived. Tighten it to at most 2.37372e-10 in the test and the ledger, or pass `floor_derived=` naming the rounding bound it is
+not applied, past the ledger: hoeffding_tree_regressor.river_accuracy.tail_mae_excess_vs_tebst.worst: 0.216939 is 0.216939 from its ideal 0, past the ledger's 0.207383 (0.207383) by more than 2%. Find what moved it; if that is the price of a change worth having, raise it with a [[raised]] entry naming the reason and a CHANGELOG line.
+not applied, past the ledger: hoeffding_tree_regressor.river_accuracy.tail_mae_rheon.worst: 0.523909 is 0.523909 from its ideal 0, past the ledger's 0.506267 (0.506267) by more than 2%. Find what moved it; if that is the price of a change worth having, raise it with a [[raised]] entry naming the reason and a CHANGELOG line.
+not applied, past the ledger: learning_rate.schedules.sgd_logistic_inv_scaling_at_1000.worst: 0.00517195 is 0.00517195 from its ideal 0, past the ledger's 0.00504297 (0.00504297) by more than 2%. Find what moved it; if that is the price of a change worth having, raise it with a [[raised]] entry naming the reason and a CHANGELOG line.
+not applied, past the ledger: learning_rate.schedules.sgd_quantile_0p9_inv_scaling_at_100000.worst: 0.000508657 is 0.000508657 from its ideal 0, past the ledger's 0.000490733 (0.000490733) by more than 2%. Find what moved it; if that is the price of a change worth having, raise it with a [[raised]] entry naming the reason and a CHANGELOG line.
+not applied, past the ledger: oracles.quantile_huge_ridge.tau_0_9_n_20000_smoothed_in_se.p95: 0.109483 is 0.109483 from its ideal 0, past the ledger's 0.107118 (0.107118) by more than 2%. Find what moved it; if that is the price of a change worth having, raise it with a [[raised]] entry naming the reason and a CHANGELOG line.
+not applied, past the ledger: oracles.quantile_huge_ridge.tau_0_9_n_5000_smoothed.worst: 0.0121077 is 0.0121077 from its ideal 0, past the ledger's 0.0118157 (0.0118157) by more than 2%. Find what moved it; if that is the price of a change worth having, raise it with a [[raised]] entry naming the reason and a CHANGELOG line.
+not applied, past the ledger: oracles.quantile_huge_ridge.tau_0_9_n_5000_smoothed.p95: 0.0105418 is 0.0105418 from its ideal 0, past the ledger's 0.0103028 (0.0103028) by more than 2%. Find what moved it; if that is the price of a change worth having, raise it with a [[raised]] entry naming the reason and a CHANGELOG line.
+not applied, past the ledger: oracles.quantile_huge_ridge.tau_0_9_n_5000_smoothed_in_se.worst: 0.201721 is 0.201721 from its ideal 0, past the ledger's 0.196856 (0.196856) by more than 2%. Find what moved it; if that is the price of a change worth having, raise it with a [[raised]] entry naming the reason and a CHANGELOG line.
+not applied, past the ledger: oracles.quantile_huge_ridge.tau_0_9_n_80000_smoothed.p95: 0.00238819 is 0.00238819 from its ideal 0, past the ledger's 0.00233735 (0.00233735) by more than 2%. Find what moved it; if that is the price of a change worth having, raise it with a [[raised]] entry naming the reason and a CHANGELOG line.
+not applied, past the ledger: oracles.quantile_huge_ridge.tau_0_9_n_80000_smoothed_in_se.p95: 0.15398 is 0.15398 from its ideal 0, past the ledger's 0.150702 (0.150702) by more than 2%. Find what moved it; if that is the price of a change worth having, raise it with a [[raised]] entry naming the reason and a CHANGELOG line.
+not applied, past the ledger: sarima_filter.filter_grid.arma_24_ulps: its floor 8 is above a gap of 0, any multiple of the gap measured, 0: more than 8 times is neither measured nor derived. Tighten it to at most 0 in the test and the ledger, or pass `floor_derived=` naming the rounding bound it is
+not applied, past the ledger: second_opinion_hmm.hmm_batch_limit.transitions_over_tolerance.worst: 0.122669 is 0.122669 from its ideal 0, past the ledger's 0.118761 (0.118761) by more than 2%. Find what moved it; if that is the price of a change worth having, raise it with a [[raised]] entry naming the reason and a CHANGELOG line.

@@ -1,0 +1,16 @@
+== base run 1 15:19  up 30 days, 16:01, 3 users, load averages: 4.77 6.99 10.10
+test zz_cost ... COST	realized_decay	110.8 ns/row
+COST	realized_clock	132.5 ns/row
+COST	power_variation_clock	285.8 ns/row
+== head run 1 15:19  up 30 days, 16:01, 3 users, load averages: 4.95 6.99 10.08
+test zz_cost ... COST	realized_decay	99.0 ns/row
+COST	realized_clock	133.8 ns/row
+COST	power_variation_clock	290.6 ns/row
+== base run 2 15:19  up 30 days, 16:01, 3 users, load averages: 4.95 6.99 10.08
+test zz_cost ... COST	realized_decay	97.5 ns/row
+COST	realized_clock	123.4 ns/row
+COST	power_variation_clock	269.1 ns/row
+== head run 2 15:19  up 30 days, 16:01, 3 users, load averages: 4.95 6.99 10.08
+test zz_cost ... COST	realized_decay	112.3 ns/row
+COST	realized_clock	149.2 ns/row
+COST	power_variation_clock	310.0 ns/row

@@ -1,0 +1,197 @@
+=== chunk-invariance-and-streaming.md:41
+@@ -2 +2 @@
+-rows with coef: 1 as one chunk, 398 as 400
++rows with coef: 1 as one chunk, 397 as 400
+/Users/hgilde/dev/polars-online/.claude/slots/5/.venv/lib/python3.14/site-packages/polars/functions/eager.py:215: ReadinessWarning: spec "hw_add": min_weight = 1 has not been met for target "y" on any row for the last half-life, with the model within 5% of its steady state. The model has learned no row with a value of target "y" and a positive weight, so predictions for target "y" stay withheld until such rows bring its weight to 1. Check that rows reach the model with a value of the target and a positive weight, as https://github.com/rheon-dev/rheon/blob/main/docs/DIAGNOSTICS.md#is-it-ready explains.
+  elems: Sequence[PolarsType] = list(items)
+/Users/hgilde/dev/polars-online/.claude/slots/5/.venv/lib/python3.14/site-packages/polars/functions/eager.py:215: ReadinessWarning: spec "hw_mul": min_weight = 1 has not been met for target "y" on any row for the last half-life, with the model within 5% of its steady state. The model has learned no row with a value of target "y" and a positive weight, so predictions for target "y" stay withheld until such rows bring its weight to 1. Check that rows reach the model with a value of the target and a positive weight, as https://github.com/rheon-dev/rheon/blob/main/docs/DIAGNOSTICS.md#is-it-ready explains.
+  elems: Sequence[PolarsType] = list(items)
+=== forecast-a-seasonal-series.md:69
+@@ -1,2 +1,2 @@
+-ar: first prediction at row 6, mean squared error 1.524
+-ar_day: first prediction at row 29, mean squared error 1.337
++ar: first prediction at row 10, mean squared error 1.524
++ar_day: first prediction at row 34, mean squared error 1.337
+=== forecast-a-series-from-its-own-past.md:64
+@@ -1,2 +1,2 @@
+-all_10: rows 20-199 1.256, rows 200 on 1.015
+-bic: rows 20-199 1.074, rows 200 on 1.009
++all_10: rows 20-199 1.209, rows 200 on 1.015
++bic: rows 20-199 1.058, rows 200 on 1.009
+=== learn-targets-known-late.md:203
+@@ -1 +1 @@
+-pred_y: 393 rows, 393 equal to the bit
++pred_y: 390 rows, 390 equal to the bit
+=== learn-targets-known-late.md:121
+@@ -1 +1 @@
+-19957 intervals given, 0.900 of them held the delay that landed, half-width 23.7 minutes
++19946 intervals given, 0.900 of them held the delay that landed, half-width 23.7 minutes
+=== make-a-target-that-looks-ahead.md:183
+@@ -1 +1 @@
+-trades predicted: 893 of 899
++trades predicted: 887 of 899
+=== make-a-target-that-looks-ahead.md:128
+@@ -1,2 +1,2 @@
+-rows predicted: 733 by the expression, 733 by the column, 733 equal
+-residuals: 0 from the expression, 556 from the column
++rows predicted: 728 by the expression, 728 by the column, 728 equal
++residuals: 0 from the expression, 551 from the column
+=== make-a-target-that-looks-ahead.md:54
+@@ -1 +1 @@
+-rows 3000, of which predicted 2761
++rows 3000, of which predicted 2758
+=== where-the-time-and-memory-go.md:142
+@@ -3,2 +3,2 @@
+-64 groups, after    10,000 rows: state 586 KB
+-64 groups, after 1,000,000 rows: state 588 KB
++64 groups, after    10,000 rows: state 588 KB
++64 groups, after 1,000,000 rows: state 590 KB
+=== make-window-features.md:52
+@@ -2 +2 @@
+-rows 3000, of which predicted 2984
++rows 3000, of which predicted 2949
+=== check-standard-errors.md:149
+@@ -2,3 +2,3 @@
+-se      median 0.0290, |t| > 1.96 on 66% of the streams
+-hc0     median 0.0286, |t| > 1.96 on 67% of the streams
+-cluster median 0.1195, |t| > 1.96 on 9% of the streams
++se      median 0.0289, |t| > 1.96 on 67% of the streams
++hc0     median 0.0286, |t| > 1.96 on 68% of the streams
++cluster median 0.1196, |t| > 1.96 on 9% of the streams
+=== check-standard-errors.md:80
+@@ -2,3 +2,3 @@
+-se   median 0.0188, |t| > 1.96 on 44% of the streams
+-hc0  median 0.0188, |t| > 1.96 on 42% of the streams
+-hac  median 0.0504, |t| > 1.96 on 8% of the streams
++se   median 0.0187, |t| > 1.96 on 44% of the streams
++hc0  median 0.0187, |t| > 1.96 on 43% of the streams
++hac  median 0.0503, |t| > 1.96 on 8% of the streams
+=== put-an-interval-on-a-prediction.md:225
+@@ -4 +4 @@
+-300 units later   0.05    0.900       2.384
++300 units later   0.05    0.900       2.355
+=== read-the-coefficients.md:74
+@@ -4 +4 @@
+-b0 at t   8: coef on x0 2.72
++b0 at t   8: coef on x0 null
+@@ -9 +9 @@
+-(392, 3)
++(388, 3)
+/Users/hgilde/dev/polars-online/.claude/slots/5/docs/how-to/choose-a-ridge-and-half-life.md:44:13: ReadinessWarning: spec "unit": ridge and feature_sets sizes 268960 bytes of each group's state before its first row, past the 262144 (256 KiB) a group's state is held to by default. It runs, as it did in rheon 2.0.0; give max_state_bytes to hold it to a cap, which then refuses a setting past it, or lower the setting.
+/Users/hgilde/dev/polars-online/.claude/slots/5/docs/how-to/choose-a-ridge-and-half-life.md:44:13: ReadinessWarning: spec "unit": the coefficient of "x8" is 0.00287 data and 0.998 ridge, so its support_coef is below 0.5 and the rows do not determine it. Where the column duplicates another or is constant, predictions are unaffected but the coefficient's split among such columns is arbitrary, and where the ridge is as large as the feature's variance, the ridge shrinks the coefficient toward 0. Remove the duplicated or constant column, or lower ridge below the feature's variance.
+/Users/hgilde/dev/polars-online/.claude/slots/5/docs/how-to/choose-a-ridge-and-half-life.md:44:13: ReadinessWarning: spec "tenfold": ridge and feature_sets sizes 268960 bytes of each group's state before its first row, past the 262144 (256 KiB) a group's state is held to by default. It runs, as it did in rheon 2.0.0; give max_state_bytes to hold it to a cap, which then refuses a setting past it, or lower the setting.
+/Users/hgilde/dev/polars-online/.claude/slots/5/docs/how-to/choose-a-ridge-and-half-life.md:44:13: ReadinessWarning: spec "tenfold": the coefficient of "big8" is 0.22 data and 0.78 ridge, so its support_coef is below 0.5 and the rows do not determine it. Where the column duplicates another or is constant, predictions are unaffected but the coefficient's split among such columns is arbitrary, and where the ridge is as large as the feature's variance, the ridge shrinks the coefficient toward 0. Remove the duplicated or constant column, or lower ridge below the feature's variance.
+/Users/hgilde/dev/polars-online/.claude/slots/5/docs/how-to/choose-a-ridge-and-half-life.md:44:13: ReadinessWarning: spec "standardized": ridge and feature_sets sizes 268960 bytes of each group's state before its first row, past the 262144 (256 KiB) a group's state is held to by default. It runs, as it did in rheon 2.0.0; give max_state_bytes to hold it to a cap, which then refuses a setting past it, or lower the setting.
+/Users/hgilde/dev/polars-online/.claude/slots/5/docs/how-to/choose-a-ridge-and-half-life.md:44:13: ReadinessWarning: spec "standardized": the coefficient of "big2" is 0.00332 data and 0.997 ridge, so its support_coef is below 0.5 and the rows do not determine it. Where the column duplicates another or is constant, predictions are unaffected but the coefficient's split among such columns is arbitrary, and where the ridge is as large as 1, a standardized feature's variance, the ridge shrinks the coefficient toward 0. Remove the duplicated or constant column, or lower ridge below 1, a standardized feature's variance.
+/Users/hgilde/dev/polars-online/.claude/slots/5/docs/how-to/choose-a-ridge-and-half-life.md:148:10: ReadinessWarning: spec "grid": ridge and feature_sets sizes 564816 bytes of each group's state before its first row, past the 262144 (256 KiB) a group's state is held to by default. It runs, as it did in rheon 2.0.0; give max_state_bytes to hold it to a cap, which then refuses a setting past it, or lower the setting.
+/Users/hgilde/dev/polars-online/.claude/slots/5/docs/how-to/choose-a-ridge-and-half-life.md:148:10: ReadinessWarning: spec "grid": the coefficient of "x0" is 0.192 data and 0.808 ridge, so its support_coef is below 0.5 and the rows do not determine it. Where the column duplicates another or is constant, predictions are unaffected but the coefficient's split among such columns is arbitrary, and where the ridge is as large as the feature's variance, the ridge shrinks the coefficient toward 0. Remove the duplicated or constant column, or lower ridge below the feature's variance.
+/Users/hgilde/dev/polars-online/.claude/slots/5/docs/how-to/choose-a-ridge-and-half-life.md:148:10: ReadinessWarning: spec "grid": the coefficient of "x16" is 0.22 data and 0.78 ridge, so its support_coef is below 0.5 and the rows do not determine it. Where the column duplicates another or is constant, predictions are unaffected but the coefficient's split among such columns is arbitrary, and where the ridge is as large as the feature's variance, the ridge shrinks the coefficient toward 0. Remove the duplicated or constant column, or lower ridge below the feature's variance.
+/Users/hgilde/dev/polars-online/.claude/slots/5/docs/how-to/choose-a-ridge-and-half-life.md:148:10: ReadinessWarning: spec "grid": the coefficient of "x12" is 0.237 data and 0.763 ridge, so its support_coef is below 0.5 and the rows do not determine it. Where the column duplicates another or is constant, predictions are unaffected but the coefficient's split among such columns is arbitrary, and where the ridge is as large as the feature's variance, the ridge shrinks the coefficient toward 0. Remove the duplicated or constant column, or lower ridge below the feature's variance.
+=== choose-a-ridge-and-half-life.md:104
+@@ -1 +1 @@
+-        searched: mse 1.0631
++        searched: mse 1.0627
+=== shrink-each-groups-fit-toward-a-parent.md:77
+@@ -1,8 +1,8 @@
+-parent: 2.13 on every row, 2.18 on the first 15
+-alone: 1.71 on every row, 3.58 on the first 15
+-3 rows, level and slope: 1.10 on every row, 1.32 on the first 15
+-3 rows, slope only: 1.08 on every row, 1.26 on the first 15
+-10 rows, level and slope: 1.19 on every row, 1.52 on the first 15
+-10 rows, slope only: 1.07 on every row, 1.23 on the first 15
+-30 rows, level and slope: 1.41 on every row, 1.80 on the first 15
+-30 rows, slope only: 1.06 on every row, 1.22 on the first 15
++parent: 2.12 on every row, 2.17 on the first 15
++alone: 1.10 on every row, 1.37 on the first 15
++3 rows, level and slope: 1.07 on every row, 1.27 on the first 15
++3 rows, slope only: 1.06 on every row, 1.23 on the first 15
++10 rows, level and slope: 1.15 on every row, 1.44 on the first 15
++10 rows, slope only: 1.05 on every row, 1.18 on the first 15
++30 rows, level and slope: 1.37 on every row, 1.73 on the first 15
++30 rows, slope only: 1.04 on every row, 1.17 on the first 15
+=== start-from-a-prior-fit.md:84
+@@ -2,3 +2,3 @@
+-no_prior: slope after 3 rows 2.47, 50 rows 2.20, 2,000 rows 2.19; error over the first 20 rows 1.32
+-fading: slope after 3 rows 2.02, 50 rows 2.13, 2,000 rows 2.19; error over the first 20 rows 1.03
+-lasting: slope after 3 rows 2.01, 50 rows 2.01, 2,000 rows 2.01; error over the first 20 rows 1.09
++no_prior: slope after 3 rows 2.47, 50 rows 2.20, 2,000 rows 2.19; error over the first 20 rows 1.26
++fading: slope after 3 rows 2.02, 50 rows 2.13, 2,000 rows 2.19; error over the first 20 rows 0.97
++lasting: slope after 3 rows 2.01, 50 rows 2.01, 2,000 rows 2.01; error over the first 20 rows 1.08
+=== choose-when-ewridge-solves.md:85
+@@ -2,4 +2,4 @@
+-max_rows_between_solves=1: 19997 solves; gap from every row's fit 0.00000; error over the 200 rows after the jump 2.52
+-the default, by weight: 4195 solves; gap from every row's fit 0.00003; error over the 200 rows after the jump 2.54
+-solve_every=100: 287 solves; gap from every row's fit 0.00185; error over the 200 rows after the jump 3.23
+-solve_every=inf, a row cap of 2,000: 10 solves; gap from every row's fit 0.53283; error over the 200 rows after the jump 3.88
++max_rows_between_solves=1: 19996 solves; gap from every row's fit 0.00000; error over the 200 rows after the jump 2.52
++the default, by weight: 4194 solves; gap from every row's fit 0.00003; error over the 200 rows after the jump 2.54
++solve_every=100: 286 solves; gap from every row's fit 0.00185; error over the 200 rows after the jump 3.23
++solve_every=inf, a row cap of 2,000: 10 solves; gap from every row's fit 0.53284; error over the 200 rows after the jump 3.88
+=== compare-two-models.md:203
+@@ -5 +5 @@
+-still, default min_weight: ridge closer at the 5% level from t = 25; its log_e_b_y at t = 100: 0.28
++still, default min_weight: ridge closer at the 5% level from t = 14999; its log_e_b_y at t = 100: -0.72
+=== evaluate-an-output-frame.md:228
+@@ -2 +2 @@
+-pred_ret: 59988 rows, R² 0.7899
++pred_ret: 59976 rows, R² 0.7900
+=== evaluate-an-output-frame.md:194
+@@ -1,4 +1,4 @@
+-A: 10160 rows, R² 0.545017 streamed and 0.545017 held, mse 1.017160 and 1.017160
+-B: 9801 rows, R² 0.551971 streamed and 0.551971 held, mse 1.006657 and 1.006657
+-C: 10027 rows, R² 0.551899 streamed and 0.551899 held, mse 1.017914 and 1.017914
+-A R² 0.545017, B R² 0.551971, C R² 0.551899 from the two halves
++A: 10156 rows, R² 0.545611 streamed and 0.545611 held, mse 1.015989 and 1.015989
++B: 9797 rows, R² 0.552604 streamed and 0.552604 held, mse 1.004840 and 1.004840
++C: 10023 rows, R² 0.552632 streamed and 0.552632 held, mse 1.016486 and 1.016486
++A R² 0.545611, B R² 0.552604, C R² 0.552632 from the two halves
+=== evaluate-an-output-frame.md:82
+@@ -1 +1 @@
+-ridge   59988 rows: R² 0.7899, IC 0.8889, hit rate 0.8255, mse 1.0341
++ridge   59976 rows: R² 0.7900, IC 0.8890, hit rate 0.8256, mse 1.0337
+@@ -4,3 +4,3 @@
+-ridge on B: R² 0.8525
+-ridge on C: R² 0.5585
+-ridge from t =      0: R² 0.6802
++ridge on B: R² 0.8527
++ridge on C: R² 0.5587
++ridge from t =      0: R² 0.6809
+@@ -10 +10 @@
+-kalman against ridge: dm 11.58; the betting evidence peaked at log_e_a 8.54 (ln 20 = 3.00)
++kalman against ridge: dm 11.60; the betting evidence peaked at log_e_a 9.38 (ln 20 = 3.00)
+=== use-more-cores.md:152
+@@ -1,6 +1,6 @@
+-mkt-sz-std0     R² 0.930 where chosen, 0.944 after
+-mkt-sz-std1     R² 0.930 where chosen, 0.944 after
+-mkt-sz-val-std0 R² 0.915 where chosen, 0.935 after
+-mkt-sz-val-std1 R² 0.913 where chosen, 0.935 after
+-mkt-std0        R² 0.672 where chosen, 0.738 after
+-mkt-std1        R² 0.672 where chosen, 0.738 after
++mkt-sz-std0     R² 0.942 where chosen, 0.943 after
++mkt-sz-std1     R² 0.942 where chosen, 0.943 after
++mkt-sz-val-std0 R² 0.941 where chosen, 0.943 after
++mkt-sz-val-std1 R² 0.941 where chosen, 0.943 after
++mkt-std0        R² 0.699 where chosen, 0.734 after
++mkt-std1        R² 0.699 where chosen, 0.734 after
+=== monitor-and-diagnose-a-stream.md:181
+@@ -3,2 +3,2 @@
+-transition (2000-2399)   1.02  -0.36   0.29  0.902   7.23
+-post-break (2400-3999)   0.96  -0.21   0.53  0.901   4.26
++transition (2000-2399)   1.02  -0.36   0.29  0.902   7.20
++post-break (2400-3999)   0.96  -0.21   0.53  0.901   4.23
+=== monitor-and-diagnose-a-stream.md:84
+@@ -1,2 +1,2 @@
+-default  first ready row   5 (error_inflation 1.578) | above_max_error_inflation: 5
+-strict   first ready row  40 (error_inflation 1.126) | above_max_error_inflation: 40
++default  first ready row  10 (error_inflation 1.937) | above_max_error_inflation: 10
++strict   first ready row  45 (error_inflation 1.032) | above_max_error_inflation: 45
+=== multi-asset-panel-pipeline.md:184
+@@ -1 +1 @@
+-day 1 bank: ModelBank(['parent', 'panel'], groups=4, rows_fed=1560), live state 15376 bytes
++day 1 bank: ModelBank(['parent', 'panel'], groups=4, rows_fed=1560), live state 15741 bytes
+=== stream-from-parquet.md:116
+@@ -4,2 +4,2 @@
+-y  2.75   pred_y  1.87   weight_sum 3   withheld_reason null
+-y  0.71   pred_y  0.97   weight_sum 4   withheld_reason null
++y  2.75   pred_y  null   weight_sum 3   withheld_reason above_max_error_inflation
++y  0.71   pred_y  null   weight_sum 4   withheld_reason above_max_error_inflation

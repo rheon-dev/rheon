@@ -1,0 +1,25 @@
+crates/rheon-core/src/scratch.rs:94:    #[should_panic(expected = "a parallel section opened while a thread-local buffer is borrowed")]
+crates/rheon-core/src/window.rs:2972:    #[should_panic(expected = "does not grow")]
+crates/rheon-core/src/test_pool.rs:230:    #[should_panic(expected = "one test pool at a time")]
+crates/rheon-core/src/oracle.rs:1995:    #[should_panic(expected = "times its bound")]
+crates/rheon-core/src/oracle.rs:2003:    #[should_panic(expected = "not positive definite")]
+crates/rheon-core/src/specification.rs:1871:    #[should_panic(expected = "origin")]
+crates/rheon-core/src/specification.rs:1897:    #[should_panic(expected = "bias")]
+crates/rheon-core/src/garch/review_tests.rs:207:#[should_panic(expected = "never started")]
+crates/rheon-core/src/marginal/tests.rs:3372:#[should_panic(expected = "flushed before a pair is read")]
+crates/rheon-core/src/marginal/tests.rs:3510:#[should_panic(expected = "flushed before the state is read")]
+crates/rheon-core/src/ewcov/block_tests.rs:308:#[should_panic(expected = "block still pending")]
+crates/rheon-core/src/ewcov/tests.rs:1859:#[should_panic(expected = "non-negative weight")]
+crates/rheon-core/src/bocpd/review_tests.rs:3://! marked `should_panic`, holds a confirmed defect whose fix is the user's
+crates/rheon-core/src/bocpd/review_tests.rs:219:#[should_panic(expected = "compact")]
+crates/rheon-core/src/expectile/review_tests.rs:483:#[should_panic(expected = "the one pass")]
+crates/rheon-core/src/kalman/tests/review.rs:3://! marked `should_panic`, holds a confirmed defect whose fix is the user's
+crates/rheon-core/src/glm/review_tests.rs:245:/// read NaN forever (51671e2e; held here as a `should_panic` until the
+crates/rheon-core/src/glm/review_tests.rs:500:#[should_panic(expected = "digits")]
+crates/rheon-core/src/glm/review_tests.rs:521:#[should_panic(expected = "digits")]
+crates/rheon-core/src/hmm/review_tests.rs:3://! `should_panic`, holds a confirmed defect whose fix is the user's call.
+crates/rheon-core/src/hmm/review_tests.rs:375:#[should_panic(expected = "compact")]
+crates/rheon-core/src/stats/band_tests.rs:654:#[should_panic(expected = "autocorrelation")]
+crates/rheon-polars/tests/review_surface.rs:309:#[should_panic(expected = "accepted")]
+crates/rheon-polars/src/windows/far_tests.rs:406:#[should_panic(expected = "against")]
+crates/rheon-polars/src/windows/far_tests.rs:436:#[should_panic(expected = "against")]

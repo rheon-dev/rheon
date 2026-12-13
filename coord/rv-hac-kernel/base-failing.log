@@ -1,0 +1,37 @@
+        rows as its scale allows, so even at ``ridge = 1e-12`` its standard errors
+__________ test_a_duplicated_column_has_standard_errors_under_a_ridge __________
+    def test_a_duplicated_column_has_standard_errors_under_a_ridge():
+        determined, so its standard errors are there."""
+        default the share is 5% within the sampling error, 1 point (1.5 at a
+        default the share is 5% within the sampling error, 1 point (1.5 at a
+        default the share is 5% within the sampling error, 1 point (1.5 at a
+        error of 5%, below Bartlett's. Every weekend is capped, which cuts
+        emptied the lags; now the two are within Monte-Carlo error."""
+FAILED tests/test_robust_se_penalty.py::test_the_mean_ridge_is_ridge_times_the_breads_weight_on_the_slopes[150.0-0.03]
+FAILED tests/test_robust_se_penalty.py::test_the_mean_ridge_is_ridge_times_the_breads_weight_on_the_slopes[inf-0.03]
+FAILED tests/test_robust_se_penalty.py::test_the_mean_ridge_is_ridge_times_the_breads_weight_on_the_slopes[150.0-0.3]
+FAILED tests/test_robust_se_penalty.py::test_the_mean_ridge_is_ridge_times_the_breads_weight_on_the_slopes[inf-0.3]
+FAILED tests/test_robust_se_penalty.py::test_the_mean_ridge_is_ridge_times_the_breads_weight_on_the_slopes[inf-3.0]
+FAILED tests/test_robust_se_penalty.py::test_the_mean_ridge_is_ridge_times_the_breads_weight_on_the_slopes[150.0-3.0]
+FAILED tests/test_robust_se_penalty.py::test_standardize_penalizes_each_slope_at_its_variance
+FAILED tests/test_robust_se_penalty.py::test_rls_reads_what_is_left_of_its_prior[inf]
+FAILED tests/test_robust_se_penalty.py::test_rls_reads_what_is_left_of_its_prior[200.0]
+FAILED tests/test_robust_se_penalty.py::test_through_the_origin_the_weight_is_the_sandwichs_own
+FAILED tests/test_robust_se_penalty.py::test_a_memory_of_its_own_reads_the_penalty_at_its_weight
+FAILED tests/test_robust_se_penalty.py::test_huber_reads_the_ridge_beside_its_own_bread
+FAILED tests/test_robust_se_penalty.py::test_the_sum_scale_penalizes_every_coefficient_as_given
+FAILED tests/test_robust_se_penalty.py::test_a_duplicated_column_has_standard_errors_under_a_ridge
+FAILED tests/test_hac_kernel.py::test_under_a_horizon_of_rows_se_coef_hac_is_the_larger_of_the_truncated_and_bartlett
+FAILED tests/test_hac_kernel.py::test_hac_kernel_bartlett_is_newey_west_at_twice_the_horizon_as_written_lags_are
+FAILED tests/test_hac_kernel.py::test_a_capped_gap_cuts_no_long_run_variance[rows]
+FAILED tests/test_hac_kernel.py::test_on_the_clock_the_buckets_read_the_truncated_window_with_bartletts_floor
+FAILED tests/test_hac_kernel.py::test_hac_kernel_is_refused_where_it_means_nothing[kw0-hac_kernel must be]
+FAILED tests/test_hac_kernel.py::test_hac_kernel_is_refused_where_it_means_nothing[kw2-no horizon is read]
+FAILED tests/test_hac_kernel.py::test_a_capped_gap_cuts_no_long_run_variance[clock]
+FAILED tests/test_hac_kernel.py::test_hac_kernel_is_refused_where_it_means_nothing[kw1-no horizon is read]
+FAILED tests/test_breaks_factor.py::test_the_default_window_holds_the_cusum_at_5pct_under_an_overlap[rows-20-4-2]
+FAILED tests/test_breaks_factor.py::test_the_default_window_holds_the_cusum_at_5pct_under_an_overlap[rows-200-4-2]
+FAILED tests/test_breaks_factor.py::test_the_default_window_holds_the_cusum_at_5pct_under_an_overlap[clock-20-2-1]
+FAILED tests/test_hac_kernel.py::test_the_truncated_window_holds_a_5pct_test_at_5pct_where_bartlett_does_not
+FAILED tests/test_hac_kernel.py::test_a_capped_weekend_leaves_the_size_where_an_open_one_does
+27 failed, 1 warning in 5.67s

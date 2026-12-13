@@ -1,0 +1,11 @@
+test bank::pinned_tests::a_state_saved_before_its_specs_held_defaults_goes_on_under_2_1_0s ... FAILED
+
+failures:
+--
+thread 'bank::pinned_tests::a_state_saved_before_its_specs_held_defaults_goes_on_under_2_1_0s' (579600787) panicked at crates/rheon-polars/src/bank/pinned_tests.rs:317:5:
+a schema-73 state moved with the code
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+--
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 695 filtered out; finished in 0.05s
+
+error: test failed, to rerun pass `-p rheon-polars --lib`

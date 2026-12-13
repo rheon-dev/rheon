@@ -1,0 +1,4 @@
+rheon.spec.deco
+===============
+
+.. autofunction:: rheon.spec.deco

@@ -1,0 +1,4 @@
+rheon.ArrowStruct
+=================
+
+.. autoclass:: rheon.ArrowStruct

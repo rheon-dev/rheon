@@ -1,0 +1,4 @@
+rheon.spec.output_fields
+========================
+
+.. autofunction:: rheon.spec.output_fields

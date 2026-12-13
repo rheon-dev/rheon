@@ -1,0 +1,30 @@
+            spec["metric_quantiles"] = list(metric_quantiles)
+        if conformal_symmetric is not True:
+            spec["conformal_symmetric"] = conformal_symmetric
+        if emit_conformal_p is not False:
+            spec["emit_conformal_p"] = emit_conformal_p
+        if conformal_p_window_rows is not None:
+            spec["conformal_p_window_rows"] = conformal_p_window_rows
+        if conformal_p_window_size is not None:
+            spec["conformal_p_window_size"] = conformal_p_window_size
+        if max_state_bytes is not None:
+            spec["max_state_bytes"] = max_state_bytes
+        if feature_ks_window_rows is not None:
+            spec["feature_ks_window_rows"] = feature_ks_window_rows
+        if feature_ks_recent_rows is not None:
+            spec["feature_ks_recent_rows"] = feature_ks_recent_rows
+        if feature_ks_window_size is not None:
+            spec["feature_ks_window_size"] = feature_ks_window_size
+        if feature_ks_recent_span is not None:
+            spec["feature_ks_recent_span"] = feature_ks_recent_span
+>       validate_spec(_json(spec))
+E       ValueError: spec "m": emit_error_inflation needs a model that reads one row's leverage, as ewridge, rls, kalman and glm do, but ar does not: a row's design is its own lags from the model's ring as well as its features, and one row's leverage over that design is not read; max_error_inflation gates its predictions on the fit's own statistic. Leave out emit_error_inflation, or use one of those models.
+
+python/rheon/_spec.py:1540: ValueError
+=========================== short test summary info ============================
+FAILED tests/test_second_opinion_warmup_gate.py::test_the_gate_reads_a_fresh_rows_variance_at_equal_weights
+FAILED tests/test_second_opinion_warmup_gate.py::test_sigma_is_the_row_scale_of_the_deflated_fold
+FAILED tests/test_second_opinion_warmup_gate.py::test_ar_reads_the_same_gate
+!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 3 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!
+!!!!!!!!!!!! xdist.dsession.Interrupted: stopping after 1 failures !!!!!!!!!!!!!
+3 failed, 4 passed in 2.20s

@@ -1,0 +1,4 @@
+rheon.corr.from_blocks
+======================
+
+.. autofunction:: rheon.corr.from_blocks

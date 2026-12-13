@@ -1,0 +1,266 @@
+EEEEEE                                                                   [100%]
+==================================== ERRORS ====================================
+______ ERROR at setup of test_the_single_tree_is_rivers_under_rivers_rule ______
+
+tmp_path_factory = TempPathFactory(_given_basetemp=None, _trace=<pluggy._tracing.TagTracerSub object at 0x1152f76f0>, _basetemp=None, _retention_count=3, _retention_policy='all')
+
+    @pytest.fixture(scope="module")
+    def ensemble_e1(tmp_path_factory: pytest.TempPathFactory) -> Path:
+        """The example ``ensemble_e1``, built once a module."""
+>       return built_executable(tmp_path_factory, "rheon-core", "ensemble_e1", example=True)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_second_opinion_ensembles.py:99: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+tmp_path_factory = TempPathFactory(_given_basetemp=None, _trace=<pluggy._tracing.TagTracerSub object at 0x1152f76f0>, _basetemp=None, _retention_count=3, _retention_policy='all')
+package = 'rheon-core', name = 'ensemble_e1', example = True
+
+    def built_executable(
+        tmp_path_factory: pytest.TempPathFactory,
+        package: str,
+        name: str,
+        *,
+        example: bool,
+    ) -> Path:
+        """Build ``package``'s binary or example ``name`` under the lock and
+        return this process's own copy of it.
+    
+        The path comes from cargo's own artifact message rather than being
+        guessed, so ``CARGO_TARGET_DIR`` and the ``.exe`` suffix are cargo's
+        problem."""
+        with build_lock():
+            try:
+                res = _build(package, name, example=example)
+            except FileNotFoundError:
+                pytest.fail("cargo is not on PATH; `source scripts/env.sh` first")
+>           assert res.returncode == 0, res.stderr
+                   ^^^^^^^^^^^^^^^^^^^
+E           AssertionError: blocked: cargo build -q -p rheon-core --example ensemble_e1 --message-format=json-render-diagnostics
+
+tests/cargo_build.py:117: AssertionError
+_ ERROR at setup of test_the_ensembles_are_rivers_within_three_paired_standard_errors[oza_bag-nb-False] _
+
+tmp_path_factory = TempPathFactory(_given_basetemp=None, _trace=<pluggy._tracing.TagTracerSub object at 0x1152f76f0>, _basetemp=None, _retention_count=3, _retention_policy='all')
+
+    @pytest.fixture(scope="module")
+    def ensemble_e1(tmp_path_factory: pytest.TempPathFactory) -> Path:
+        """The example ``ensemble_e1``, built once a module."""
+>       return built_executable(tmp_path_factory, "rheon-core", "ensemble_e1", example=True)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_second_opinion_ensembles.py:99: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+tmp_path_factory = TempPathFactory(_given_basetemp=None, _trace=<pluggy._tracing.TagTracerSub object at 0x1152f76f0>, _basetemp=None, _retention_count=3, _retention_policy='all')
+package = 'rheon-core', name = 'ensemble_e1', example = True
+
+    def built_executable(
+        tmp_path_factory: pytest.TempPathFactory,
+        package: str,
+        name: str,
+        *,
+        example: bool,
+    ) -> Path:
+        """Build ``package``'s binary or example ``name`` under the lock and
+        return this process's own copy of it.
+    
+        The path comes from cargo's own artifact message rather than being
+        guessed, so ``CARGO_TARGET_DIR`` and the ``.exe`` suffix are cargo's
+        problem."""
+        with build_lock():
+            try:
+                res = _build(package, name, example=example)
+            except FileNotFoundError:
+                pytest.fail("cargo is not on PATH; `source scripts/env.sh` first")
+>           assert res.returncode == 0, res.stderr
+                   ^^^^^^^^^^^^^^^^^^^
+E           AssertionError: blocked: cargo build -q -p rheon-core --example ensemble_e1 --message-format=json-render-diagnostics
+
+tests/cargo_build.py:117: AssertionError
+_ ERROR at setup of test_the_ensembles_are_rivers_within_three_paired_standard_errors[lev_bag-nb-False] _
+
+tmp_path_factory = TempPathFactory(_given_basetemp=None, _trace=<pluggy._tracing.TagTracerSub object at 0x1152f76f0>, _basetemp=None, _retention_count=3, _retention_policy='all')
+
+    @pytest.fixture(scope="module")
+    def ensemble_e1(tmp_path_factory: pytest.TempPathFactory) -> Path:
+        """The example ``ensemble_e1``, built once a module."""
+>       return built_executable(tmp_path_factory, "rheon-core", "ensemble_e1", example=True)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_second_opinion_ensembles.py:99: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+tmp_path_factory = TempPathFactory(_given_basetemp=None, _trace=<pluggy._tracing.TagTracerSub object at 0x1152f76f0>, _basetemp=None, _retention_count=3, _retention_policy='all')
+package = 'rheon-core', name = 'ensemble_e1', example = True
+
+    def built_executable(
+        tmp_path_factory: pytest.TempPathFactory,
+        package: str,
+        name: str,
+        *,
+        example: bool,
+    ) -> Path:
+        """Build ``package``'s binary or example ``name`` under the lock and
+        return this process's own copy of it.
+    
+        The path comes from cargo's own artifact message rather than being
+        guessed, so ``CARGO_TARGET_DIR`` and the ``.exe`` suffix are cargo's
+        problem."""
+        with build_lock():
+            try:
+                res = _build(package, name, example=example)
+            except FileNotFoundError:
+                pytest.fail("cargo is not on PATH; `source scripts/env.sh` first")
+>           assert res.returncode == 0, res.stderr
+                   ^^^^^^^^^^^^^^^^^^^
+E           AssertionError: blocked: cargo build -q -p rheon-core --example ensemble_e1 --message-format=json-render-diagnostics
+
+tests/cargo_build.py:117: AssertionError
+_ ERROR at setup of test_the_ensembles_are_rivers_within_three_paired_standard_errors[lev_bag-mc-False] _
+
+tmp_path_factory = TempPathFactory(_given_basetemp=None, _trace=<pluggy._tracing.TagTracerSub object at 0x1152f76f0>, _basetemp=None, _retention_count=3, _retention_policy='all')
+
+    @pytest.fixture(scope="module")
+    def ensemble_e1(tmp_path_factory: pytest.TempPathFactory) -> Path:
+        """The example ``ensemble_e1``, built once a module."""
+>       return built_executable(tmp_path_factory, "rheon-core", "ensemble_e1", example=True)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_second_opinion_ensembles.py:99: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+tmp_path_factory = TempPathFactory(_given_basetemp=None, _trace=<pluggy._tracing.TagTracerSub object at 0x1152f76f0>, _basetemp=None, _retention_count=3, _retention_policy='all')
+package = 'rheon-core', name = 'ensemble_e1', example = True
+
+    def built_executable(
+        tmp_path_factory: pytest.TempPathFactory,
+        package: str,
+        name: str,
+        *,
+        example: bool,
+    ) -> Path:
+        """Build ``package``'s binary or example ``name`` under the lock and
+        return this process's own copy of it.
+    
+        The path comes from cargo's own artifact message rather than being
+        guessed, so ``CARGO_TARGET_DIR`` and the ``.exe`` suffix are cargo's
+        problem."""
+        with build_lock():
+            try:
+                res = _build(package, name, example=example)
+            except FileNotFoundError:
+                pytest.fail("cargo is not on PATH; `source scripts/env.sh` first")
+>           assert res.returncode == 0, res.stderr
+                   ^^^^^^^^^^^^^^^^^^^
+E           AssertionError: blocked: cargo build -q -p rheon-core --example ensemble_e1 --message-format=json-render-diagnostics
+
+tests/cargo_build.py:117: AssertionError
+_ ERROR at setup of test_the_ensembles_are_rivers_within_three_paired_standard_errors[oza_boost-nb-False] _
+
+tmp_path_factory = TempPathFactory(_given_basetemp=None, _trace=<pluggy._tracing.TagTracerSub object at 0x1152f76f0>, _basetemp=None, _retention_count=3, _retention_policy='all')
+
+    @pytest.fixture(scope="module")
+    def ensemble_e1(tmp_path_factory: pytest.TempPathFactory) -> Path:
+        """The example ``ensemble_e1``, built once a module."""
+>       return built_executable(tmp_path_factory, "rheon-core", "ensemble_e1", example=True)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_second_opinion_ensembles.py:99: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+tmp_path_factory = TempPathFactory(_given_basetemp=None, _trace=<pluggy._tracing.TagTracerSub object at 0x1152f76f0>, _basetemp=None, _retention_count=3, _retention_policy='all')
+package = 'rheon-core', name = 'ensemble_e1', example = True
+
+    def built_executable(
+        tmp_path_factory: pytest.TempPathFactory,
+        package: str,
+        name: str,
+        *,
+        example: bool,
+    ) -> Path:
+        """Build ``package``'s binary or example ``name`` under the lock and
+        return this process's own copy of it.
+    
+        The path comes from cargo's own artifact message rather than being
+        guessed, so ``CARGO_TARGET_DIR`` and the ``.exe`` suffix are cargo's
+        problem."""
+        with build_lock():
+            try:
+                res = _build(package, name, example=example)
+            except FileNotFoundError:
+                pytest.fail("cargo is not on PATH; `source scripts/env.sh` first")
+>           assert res.returncode == 0, res.stderr
+                   ^^^^^^^^^^^^^^^^^^^
+E           AssertionError: blocked: cargo build -q -p rheon-core --example ensemble_e1 --message-format=json-render-diagnostics
+
+tests/cargo_build.py:117: AssertionError
+_ ERROR at setup of test_the_ensembles_are_rivers_within_three_paired_standard_errors[bole-mc-False] _
+
+tmp_path_factory = TempPathFactory(_given_basetemp=None, _trace=<pluggy._tracing.TagTracerSub object at 0x1152f76f0>, _basetemp=None, _retention_count=3, _retention_policy='all')
+
+    @pytest.fixture(scope="module")
+    def ensemble_e1(tmp_path_factory: pytest.TempPathFactory) -> Path:
+        """The example ``ensemble_e1``, built once a module."""
+>       return built_executable(tmp_path_factory, "rheon-core", "ensemble_e1", example=True)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_second_opinion_ensembles.py:99: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+tmp_path_factory = TempPathFactory(_given_basetemp=None, _trace=<pluggy._tracing.TagTracerSub object at 0x1152f76f0>, _basetemp=None, _retention_count=3, _retention_policy='all')
+package = 'rheon-core', name = 'ensemble_e1', example = True
+
+    def built_executable(
+        tmp_path_factory: pytest.TempPathFactory,
+        package: str,
+        name: str,
+        *,
+        example: bool,
+    ) -> Path:
+        """Build ``package``'s binary or example ``name`` under the lock and
+        return this process's own copy of it.
+    
+        The path comes from cargo's own artifact message rather than being
+        guessed, so ``CARGO_TARGET_DIR`` and the ``.exe`` suffix are cargo's
+        problem."""
+        with build_lock():
+            try:
+                res = _build(package, name, example=example)
+            except FileNotFoundError:
+                pytest.fail("cargo is not on PATH; `source scripts/env.sh` first")
+>           assert res.returncode == 0, res.stderr
+                   ^^^^^^^^^^^^^^^^^^^
+E           AssertionError: blocked: cargo build -q -p rheon-core --example ensemble_e1 --message-format=json-render-diagnostics
+
+tests/cargo_build.py:117: AssertionError
+=============================== warnings summary ===============================
+.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234
+.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234
+tests/test_second_opinion_ensembles.py::test_the_single_tree_is_rivers_under_rivers_rule
+tests/test_second_opinion_ensembles.py::test_the_ensembles_are_rivers_within_three_paired_standard_errors[oza_bag-nb-False]
+tests/test_second_opinion_ensembles.py::test_the_ensembles_are_rivers_within_three_paired_standard_errors[lev_bag-nb-False]
+tests/test_second_opinion_ensembles.py::test_the_ensembles_are_rivers_within_three_paired_standard_errors[lev_bag-mc-False]
+tests/test_second_opinion_ensembles.py::test_the_ensembles_are_rivers_within_three_paired_standard_errors[oza_boost-nb-False]
+tests/test_second_opinion_ensembles.py::test_the_ensembles_are_rivers_within_three_paired_standard_errors[bole-mc-False]
+.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234
+  /Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234: PytestConfigWarning: Failed to import filter module 'None': error::rheon.RheonDeprecationWarning
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+ERROR tests/test_second_opinion_ensembles.py::test_the_single_tree_is_rivers_under_rivers_rule
+ERROR tests/test_second_opinion_ensembles.py::test_the_ensembles_are_rivers_within_three_paired_standard_errors[oza_bag-nb-False]
+ERROR tests/test_second_opinion_ensembles.py::test_the_ensembles_are_rivers_within_three_paired_standard_errors[lev_bag-nb-False]
+ERROR tests/test_second_opinion_ensembles.py::test_the_ensembles_are_rivers_within_three_paired_standard_errors[lev_bag-mc-False]
+ERROR tests/test_second_opinion_ensembles.py::test_the_ensembles_are_rivers_within_three_paired_standard_errors[oza_boost-nb-False]
+ERROR tests/test_second_opinion_ensembles.py::test_the_ensembles_are_rivers_within_three_paired_standard_errors[bole-mc-False]
+=========================== warnings summary (final) ===========================
+.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234
+  /Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234: PytestConfigWarning: Failed to import filter module 'None': error::rheon.RheonDeprecationWarning
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+10 warnings, 6 errors in 0.81s
+/Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234: PytestConfigWarning: Failed to import filter module 'None': error::rheon.RheonDeprecationWarning
+  warnings.warn(

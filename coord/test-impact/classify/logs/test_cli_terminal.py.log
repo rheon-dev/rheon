@@ -1,0 +1,74 @@
+E                                                                        [100%]
+==================================== ERRORS ====================================
+_ ERROR at setup of test_the_progress_line_is_drawn_on_a_terminal_unless_quiet _
+
+tmp_path_factory = TempPathFactory(_given_basetemp=None, _trace=<pluggy._tracing.TagTracerSub object at 0x120ff76f0>, _basetemp=None, _retention_count=3, _retention_policy='all')
+
+    @pytest.fixture(scope="session")
+    def rheon_cli(tmp_path_factory) -> Path:
+        """The CLI executable, built once per session (docs/IMPROVEMENTS.md T1).
+    
+        The CLI tests used to `cargo run` on every call, and each call cost 2.9 s
+        with nothing to build. Not the freshness check -- that is 0.15 s -- but
+        the launch: on macOS cargo re-clones the binary into `target/debug` on
+        every fresh build, and the first exec of a new file of a 418 MB debug
+        executable spends ~2.7 s before `main` validating its ad-hoc code
+        signature; the second exec of the same file takes 10 ms. So: build once,
+        run the executable directly, and pay the launch once per session.
+    
+        The build runs under the lock every cargo build of the suite takes
+        (`cargo_build.py`), and each process runs a copy of its own, so no other
+        process's build can replace the file it runs.
+        """
+>       return built_executable(tmp_path_factory, "rheon-cli", "rheon", example=False)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/conftest.py:130: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+tmp_path_factory = TempPathFactory(_given_basetemp=None, _trace=<pluggy._tracing.TagTracerSub object at 0x120ff76f0>, _basetemp=None, _retention_count=3, _retention_policy='all')
+package = 'rheon-cli', name = 'rheon', example = False
+
+    def built_executable(
+        tmp_path_factory: pytest.TempPathFactory,
+        package: str,
+        name: str,
+        *,
+        example: bool,
+    ) -> Path:
+        """Build ``package``'s binary or example ``name`` under the lock and
+        return this process's own copy of it.
+    
+        The path comes from cargo's own artifact message rather than being
+        guessed, so ``CARGO_TARGET_DIR`` and the ``.exe`` suffix are cargo's
+        problem."""
+        with build_lock():
+            try:
+                res = _build(package, name, example=example)
+            except FileNotFoundError:
+                pytest.fail("cargo is not on PATH; `source scripts/env.sh` first")
+>           assert res.returncode == 0, res.stderr
+                   ^^^^^^^^^^^^^^^^^^^
+E           AssertionError: blocked: cargo build -q -p rheon-cli --message-format=json-render-diagnostics
+
+tests/cargo_build.py:117: AssertionError
+=============================== warnings summary ===============================
+.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234
+.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234
+tests/test_cli_terminal.py::test_the_progress_line_is_drawn_on_a_terminal_unless_quiet
+.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234
+  /Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234: PytestConfigWarning: Failed to import filter module 'None': error::rheon.RheonDeprecationWarning
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+ERROR tests/test_cli_terminal.py::test_the_progress_line_is_drawn_on_a_terminal_unless_quiet
+=========================== warnings summary (final) ===========================
+.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234
+  /Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234: PytestConfigWarning: Failed to import filter module 'None': error::rheon.RheonDeprecationWarning
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+5 warnings, 1 error in 0.09s
+/Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234: PytestConfigWarning: Failed to import filter module 'None': error::rheon.RheonDeprecationWarning
+  warnings.warn(

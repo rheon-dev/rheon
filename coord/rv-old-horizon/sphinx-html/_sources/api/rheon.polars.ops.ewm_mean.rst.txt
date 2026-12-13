@@ -1,0 +1,4 @@
+rheon.polars.ops.ewm_mean
+=========================
+
+.. autofunction:: rheon.polars.ops.ewm_mean

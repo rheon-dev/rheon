@@ -1,0 +1,623 @@
+crates/rheon-core/src/ar.rs:161:self.lags.iter().copied().max().unwrap_or(0)
+crates/rheon-core/src/ar.rs:263:min_weight: 0.0,
+crates/rheon-core/src/ar.rs:860:let n = self.fits.len().max(1) as f64;
+crates/rheon-core/src/audit.rs:555:(self.m2.max(0.0) / (self.n as f64 - 1.0)).sqrt() * self.scale
+crates/rheon-core/src/audit.rs:564:(self.m2.max(0.0) / self.n as f64).sqrt() * self.scale
+crates/rheon-core/src/audit.rs:660:let ss = (self.sbb - self.sab * rho).max(0.0);
+crates/rheon-core/src/audit.rs:972:let cap = (2.0 * total / COMPRESSION).max(1.0);
+crates/rheon-core/src/audit/hll.rs:107:let k = len.min(6);
+crates/rheon-core/src/audit/hll.rs:667:let cap = 2 * self.heads.len().max(64);
+crates/rheon-core/src/bandit.rs:614:s.max(0.0).sqrt()
+crates/rheon-core/src/bocpd.rs:517:let bad = v.iter().copied().find(|&x| x <= 0.0).unwrap_or(0.0);
+crates/rheon-core/src/bocpd.rs:715:scale[i * d + i] = 2f64.powi(-52) * (mean[i] * mean[i]).max(1.0);
+crates/rheon-core/src/bocpd.rs:1412:warm_gap: 0.0,
+crates/rheon-core/src/bocpd.rs:1507:self.warm_gap = 0.0;
+crates/rheon-core/src/bocpd.rs:2461:.unwrap_or(64);
+crates/rheon-core/src/bocpd/hazard.rs:47:let pre = max_run.min(init_len.max(64));
+crates/rheon-core/src/boundary.rs:158:let t_end = (8.0 * spread).ln().max(0.0) / beta + 4.0 / kappa;
+crates/rheon-core/src/breaks.rs:747:let decay = (-(1.0 + beta.min(1.0)) * x).exp();
+crates/rheon-core/src/breaks.rs:753:let l = (x / u).min(1.0);
+crates/rheon-core/src/breaks.rs:1461:quad.is_finite().then(|| quad.max(0.0) / (s2 * long_run))
+crates/rheon-core/src/calibration/clock_hac.rs:61:return (a.saturating_sub(b).max(0) as f64) / (bw_ns as f64);
+crates/rheon-core/src/calibration/clock_hac.rs:63:now.since(older).max(0.0) / bandwidth
+crates/rheon-core/src/calibration/clock_hac.rs:290:let kw = (1.0 - dt_ratio(now, entry.stamp, self.bandwidth, self.bandwidth_ns)).max(0.0);
+crates/rheon-core/src/calibration/clock_hac.rs:321:(1.0 - dt_ratio(stepped, entry.stamp, self.bandwidth, self.bandwidth_ns)).max(0.0);
+crates/rheon-core/src/calibration/clock_hac.rs:538:(1.0 - dt_ratio(stepped, entry.stamp, self.bandwidth, self.bandwidth_ns)).max(0.0);
+crates/rheon-core/src/clock.rs:705:.unwrap_or(0)
+crates/rheon-core/src/clock.rs:706:.max(0),
+crates/rheon-core/src/clock.rs:713:Some(SessionGap::Gap(_)) => capped(gap.unwrap_or(0)),
+crates/rheon-core/src/clock.rs:714:None => capped(r.max(0)),
+crates/rheon-core/src/clock.rs:728:gap.unwrap_or(0)
+crates/rheon-core/src/clock.rs:737:ns_of_seconds(d).unwrap_or(0),
+crates/rheon-core/src/clock.rs:738:ns_of_seconds(elapsed).unwrap_or(0),
+crates/rheon-core/src/clock.rs:1533:Some(SessionGap::Gap(g)) => g.max(0.0),
+crates/rheon-core/src/clock_steps.rs:189:StepStat::Std => v.max(0.0).sqrt(),
+crates/rheon-core/src/cluster/gmm.rs:159:min_weight: 0.0,
+crates/rheon-core/src/cluster/kmeans.rs:1190:let ri = self.clusters[i].r2.max(0.0).sqrt();
+crates/rheon-core/src/cluster/kmeans.rs:1191:let rj = self.clusters[j].r2.max(0.0).sqrt();
+crates/rheon-core/src/cluster/micro.rs:469:row.push(m.s.r2.max(0.0).sqrt());
+crates/rheon-core/src/conformal.rs:411:self.m = (self.m + eta * rel * (f64::from(miss) - self.alpha)).max(0.0);
+crates/rheon-core/src/conformal.rs:522:self.m = (self.m + eta * rel * (f64::from(miss) - self.alpha)).max(0.0);
+crates/rheon-core/src/conformal_variants.rs:684:let age = now.since(e.stamp).max(0.0);
+crates/rheon-core/src/constraint.rs:393:None => (breaks.last().copied().unwrap_or(0.0), false),
+crates/rheon-core/src/constraint.rs:531:None => (breaks.last().copied().unwrap_or(0.0), false),
+crates/rheon-core/src/corrchange.rs:1626:.unwrap_or_else(|| ((tf).ln().floor() as usize).max(1));
+crates/rheon-core/src/corrchange.rs:1720:.unwrap_or_else(|| ((t as f64).ln().floor() as usize).max(1));
+crates/rheon-core/src/corrchange.rs:1755:.unwrap_or_else(|| ((m as f64).ln().floor() as usize).max(1));
+crates/rheon-core/src/corrchange.rs:1780:(Some(d), Some(span)) => (m as u64, ((m as f64 * span / d).floor() as u64).max(1)),
+crates/rheon-core/src/corrchange.rs:2504:let since = self.since_flag.unwrap_or(0) + 1;
+crates/rheon-core/src/corrchange.rs:2883:self.since_flag = Some(self.since_flag.unwrap_or(0) + 1);
+crates/rheon-core/src/dcc.rs:153:DCC_WARM_ROWS.max((2 * n_targets.max(2)).next_power_of_two())
+crates/rheon-core/src/dcc.rs:251:min_weight: 0.0,
+crates/rheon-core/src/dcc.rs:252:max_state_bytes: Some(self.cap().saturating_sub(self.stage_bytes() + 32).max(1)),
+crates/rheon-core/src/dcc.rs:804:(self.cfg.cap().saturating_sub(rest) / self.cfg.row_bytes()).max(1)
+crates/rheon-core/src/dcc/region.rs:64:d.is_finite().then_some(d.max(0.0))
+crates/rheon-core/src/dcc/region.rs:84:let g = theta.get(2).copied().unwrap_or(0.0);
+crates/rheon-core/src/dcc/rows.rs:165:let g = theta.get(2).copied().unwrap_or(0.0);
+crates/rheon-core/src/ddsketch.rs:137:_ if n > 1023 => sum * pow(1023) * pow((n - 1023).min(1023)),
+crates/rheon-core/src/ddsketch.rs:300:self.w[i] = (self.w[i] - w).max(0.0);
+crates/rheon-core/src/ddsketch.rs:493:(self.zero_w - w).max(0.0)
+crates/rheon-core/src/ddsketch_model.rs:502:self.target_w[j] = (self.target_w[j] - w).max(0.0);
+crates/rheon-core/src/ddsketch_model.rs:503:self.target_w2[j] = (self.target_w2[j] - w * w).max(0.0);
+crates/rheon-core/src/ddsketch_model.rs:509:(self.w_sum - w).max(0.0)
+crates/rheon-core/src/dependence.rs:96:edge_rows.max(cell_rows).max(2)
+crates/rheon-core/src/dependence.rs:183:min_weight: 0.0,
+crates/rheon-core/src/dependence.rs:265:Some(e) => e.iter().map(|v| v.len() + 1).max().unwrap_or(2),
+crates/rheon-core/src/dependence.rs:269:Some(e) => e.iter().map(|v| v.len() + 1).max().unwrap_or(2),
+crates/rheon-core/src/dependence.rs:298:warm = warm.min(max_fit.max(2));
+crates/rheon-core/src/dependence.rs:320:Some(self.rank_every_rows.unwrap_or(1))
+crates/rheon-core/src/dependence.rs:679:let cap_rows = cfg.resolved_bin_warm_rows().unwrap_or(0);
+crates/rheon-core/src/dependence.rs:687:let cap_rows = cfg.window_rows.unwrap_or(0);
+crates/rheon-core/src/dependence.rs:693:let cap_rows = cfg.window_rows.unwrap_or(0);
+crates/rheon-core/src/dependence.rs:1570:let cap_rows = self.cfg.window_rows.unwrap_or(0);
+crates/rheon-core/src/dependence.rs:1966:let every = self.cfg.resolved_rank_every_rows().unwrap_or(1);
+crates/rheon-core/src/dependence/mi.rs:157:let mi = (mi_sum / n).max(0.0);
+crates/rheon-core/src/dist_fit.rs:744:let shift = self.cfg.floc.unwrap_or(0.0);
+crates/rheon-core/src/dist_fit/fit4.rs:215:n * (skew * skew / 6.0 + kurt.max(0.0).powi(2) / 24.0)
+crates/rheon-core/src/dist_fit/johnson_su.rs:145:let h = (0.5 * del).min(0.5);
+crates/rheon-core/src/dist_fit/nig.rs:168:panel: (2.0 / libm::sqrt(zeta)).min(1.0),
+crates/rheon-core/src/dist_fit/nig.rs:185:let n = libm::ceil((hi - lo) / self.panel).max(1.0);
+crates/rheon-core/src/dist_fit/nig.rs:274:if step.abs() <= 1e-14 * tau.abs().max(1.0) {
+crates/rheon-core/src/dist_fit/nig.rs:301:let n = libm::ceil((hi - lo) / g.panel).max(1.0);
+crates/rheon-core/src/dist_fit/skewt_fit.rs:484:m_fish[i][i] += w * (o[i][i] - x[i][i]).max(0.0);
+crates/rheon-core/src/dist_fit/t_fit.rs:431:m_fish[i][i] += w * (o[i][i] - x[i][i]).max(0.0);
+crates/rheon-core/src/dist_fit/trusted.rs:451:.any(|e| e.is_finite() && (v - e).abs() <= 1e-9 * e.abs().max(1.0))
+crates/rheon-core/src/drift/adwin.rs:117:grace_period: 10,
+crates/rheon-core/src/drift/adwin.rs:220:let m = max_buckets.max(1) as u128;
+crates/rheon-core/src/drift/cusum.rs:93:self.up = (self.up + d * (z - self.k)).max(0.0);
+crates/rheon-core/src/drift/cusum.rs:94:self.down = (self.down + d * (-z - self.k)).max(0.0);
+crates/rheon-core/src/ewcov.rs:236:self.0.min(crate::pieces::degree()).max(1)
+crates/rheon-core/src/ewcov.rs:944:self.threads = Threads(threads.max(1));
+crates/rheon-core/src/ewcov.rs:2992:d2.max(0.0).sqrt()
+crates/rheon-core/src/ewcov.rs:3028:let q = d2.max(0.0);
+crates/rheon-core/src/ewcov.rs:3070:d2.max(0.0).sqrt()
+crates/rheon-core/src/ewcov.rs:3122:d2.max(0.0).sqrt()
+crates/rheon-core/src/ewcov/lower.rs:156:for (i, dst) in out.chunks_exact_mut(k.max(1)).take(k).enumerate() {
+crates/rheon-core/src/ewcov/lower.rs:180:for (i, dst) in m.chunks_exact_mut(k.max(1)).take(k).enumerate() {
+crates/rheon-core/src/ewcov/lower.rs:288:for (i, src) in full.chunks_exact(k.max(1)).take(k).enumerate() {
+crates/rheon-core/src/ewcov/merge_bound.rs:166:cii.max(0.0)
+crates/rheon-core/src/ewcov/par.rs:278:let threads = threads.max(1);
+crates/rheon-core/src/ewm_moments.rs:424:min_weight: 0.0,
+crates/rheon-core/src/ewm_moments.rs:452:Some(w) => (w.isqrt() as u64).max(1),
+crates/rheon-core/src/ewm_moments.rs:527:.map(|l| legs.iter().position(|m| m == l).unwrap_or(0))
+crates/rheon-core/src/ewm_moments.rs:607:.unwrap_or(1)
+crates/rheon-core/src/ewm_moments.rs:643:.unwrap_or(1);
+crates/rheon-core/src/ewm_moments.rs:651:self.window_rows.unwrap_or(0),
+crates/rheon-core/src/ewm_moments.rs:1223:r.stamps.is_empty() && rows <= self.cfg.window_rows.unwrap_or(0)
+crates/rheon-core/src/ewm_moments.rs:1386:.unwrap_or(0);
+crates/rheon-core/src/ewm_moments/layout.rs:86:.map(|j| keep.iter().map(|a| a[j]).max().unwrap_or(0))
+crates/rheon-core/src/ewm_moments/layout.rs:93:(it.next().unwrap_or(0), it.next().unwrap_or(0))
+crates/rheon-core/src/ewm_moments/layout.rs:315:2 * t + 2 + c_exp + t * (d_exp.max(0) + 1) <= ROOM
+crates/rheon-core/src/ewm_moments/layout.rs:327:let room = (ROOM - 3 * t - 2).max(0);
+crates/rheon-core/src/ewm_moments/layout.rs:328:let mut by = (d_exp + 1).max(1);
+crates/rheon-core/src/ewm_moments/layout.rs:345:let room = (ROOM - 6 * t - 2).max(0);
+crates/rheon-core/src/ewridge.rs:340:let nf = self.feature_sets.len().max(1);
+crates/rheon-core/src/ewridge.rs:347:self.feature_sets.len().max(1) * self.ridge.len()
+crates/rheon-core/src/ewridge.rs:482:let most = GRAM_BLOCK_BUDGET / per_row.max(1);
+crates/rheon-core/src/ewridge.rs:1564:.map_or(0.0, |(_w, s2)| s2.max(0.0))
+crates/rheon-core/src/ewridge.rs:2800:scale.extend((0..kc).map(|i| cov.raw(zidx[i], zidx[i]).max(0.0).sqrt()));
+crates/rheon-core/src/ewridge.rs:3027:s.extend((0..kf).map(|i| var(i).max(0.0).sqrt()));
+crates/rheon-core/src/ewridge.rs:4523:sys.intercept_weight.unwrap_or(1.0)
+crates/rheon-core/src/ewridge.rs:4712:let w_j = wj.get(j).copied().unwrap_or(0.0);
+crates/rheon-core/src/ewridge.rs:4899:let int_term = sys.intercept_weight.unwrap_or(1.0);
+crates/rheon-core/src/ewridge/evidence.rs:165:if q.is_finite() { q.max(0.0) } else { q }
+crates/rheon-core/src/ewridge/evidence.rs:217:let mut alpha = 1.0 / (cyy.max(0.0) + f64::EPSILON);
+crates/rheon-core/src/ewridge/evidence.rs:245:let sse = (yy - quad).max(0.0);
+crates/rheon-core/src/ewridge/evidence.rs:438:let cyy = tm.map_or(0.0, |t| t.vars()[j].max(0.0));
+crates/rheon-core/src/ewridge/evidence.rs:490:e_scaled[m] = (n * e_norm[m]).max(0.0);
+crates/rheon-core/src/ewridge/prior.rs:400:s.extend((0..kf).map(|i| var(i).max(0.0).sqrt()));
+crates/rheon-core/src/ewridge/prior.rs:725:scale.extend((0..kc).map(|i| cov.raw(zidx[i], zidx[i]).max(0.0).sqrt()));
+crates/rheon-core/src/ewridge/prior.rs:998:d[i] = v.max(0.0).sqrt();
+crates/rheon-core/src/ewridge/prior.rs:1095:let s = cov.raw(i, i).max(0.0).sqrt();
+crates/rheon-core/src/exact.rs:202:self.parts.last().copied().unwrap_or(0.0)
+crates/rheon-core/src/expectile.rs:183:.saturating_mul(n_targets.max(1) as u64)
+crates/rheon-core/src/expectile.rs:185:u32::try_from(cap.saturating_sub(fixed) / row.max(1)).unwrap_or(u32::MAX)
+crates/rheon-core/src/expectile.rs:201:let k = (n_features + usize::from(fit_intercept)).max(1) as u32;
+crates/rheon-core/src/expectile.rs:219:let k = (n_features + usize::from(fit_intercept)).max(1) as u32;
+crates/rheon-core/src/expectile.rs:342:&& n < p.max(1)
+crates/rheon-core/src/expectile.rs:424:let min_rows = self.k_total().max(1) as u32;
+crates/rheon-core/src/expectile.rs:430:Raise max_state_bytes, or set refit_rows = 0 for the one-pass fit alone.",
+crates/rheon-core/src/expectile.rs:555:self.learned < cfg.adaptive_cap_rows().max(1)
+crates/rheon-core/src/expectile.rs:557:self.learned < cfg.refit_rows.max(1)
+crates/rheon-core/src/expectile.rs:1622:let h = (c * quad).min(1.0);
+crates/rheon-core/src/expectile.rs:1676:let h = (c * (1.0 / s_sum + quad)).min(1.0);
+crates/rheon-core/src/expectile.rs:1937:w.y.push_back(t.unwrap_or(0.0));
+crates/rheon-core/src/expectile.rs:1991:(2u32.saturating_mul(p.max(1) as u32))
+crates/rheon-core/src/expectile.rs:2002:r.learned as usize >= p.max(1)
+crates/rheon-core/src/gaps.rs:1848:let threads = b.threads.max(1);
+crates/rheon-core/src/gaps.rs:1854:k.max(1)
+crates/rheon-core/src/garch.rs:250:(8 * n_free).next_power_of_two().max(64)
+crates/rheon-core/src/garch/filter.rs:238:h += lam.max(0.0) * x;
+crates/rheon-core/src/garch/filter.rs:258:h += lam.max(0.0) * self.back(j);
+crates/rheon-core/src/garch/fit.rs:713:let rel_u2 = (u2_sum / w_sum).max(2.0);
+crates/rheon-core/src/garch/fit.rs:1035:let q = xs.len().checked_div(rows.len()).unwrap_or(0);
+crates/rheon-core/src/garch/guard.rs:43:(((z + Z_EDGE) / w).floor().max(0.0) as usize).min(BINS - 1)
+crates/rheon-core/src/garch/horizons.rs:75:let hmax = cfg.horizons.iter().copied().max().unwrap_or(0) as u64;
+crates/rheon-core/src/garch/horizons.rs:122:let hmax = hs.iter().copied().max().unwrap_or(0);
+crates/rheon-core/src/garch/horizons.rs:265:scratch.push(lam.max(0.0))
+crates/rheon-core/src/garch/linalg.rs:285:let size = if scaled { a.abs().max(1.0) } else { 1.0 };
+crates/rheon-core/src/garch/series.rs:350:self.w_sum = (self.w_sum + w - old[1]).max(0.0);
+crates/rheon-core/src/garch/series.rs:433:let (nu, lam) = (self.theta[k], self.theta.get(k + 1).copied().unwrap_or(0.0));
+crates/rheon-core/src/garch/series.rs:507:prop[k] = 2.0 + (th[k] - 2.0) * math::exp((mv[k] + shift[0]).min(700.0));
+crates/rheon-core/src/garch/series.rs:623:y[3..].iter_mut().for_each(|p| *p = p.max(0.0));
+crates/rheon-core/src/garch/series.rs:627:y[1] = y[1].max(0.0);
+crates/rheon-core/src/garch/series.rs:629:y[3] = y[3].max(0.0);
+crates/rheon-core/src/garch/series.rs:643:y[4..].iter_mut().for_each(|p| *p = p.max(0.0));
+crates/rheon-core/src/garch/series.rs:665:let (alpha, beta) = (alpha.max(0.0), beta.max(0.0));
+crates/rheon-core/src/glm.rs:308:.saturating_mul(n_targets.max(1) as u64)
+crates/rheon-core/src/glm.rs:310:u32::try_from(cap / row_bytes.max(1)).unwrap_or(u32::MAX)
+crates/rheon-core/src/glm.rs:323:let k = (n_features + usize::from(fit_intercept)).max(1) as u32;
+crates/rheon-core/src/glm.rs:434:let fits = cap / (8 * self.n_targets.max(1) * (self.n_features + 2));
+crates/rheon-core/src/glm.rs:509:let min_rows = self.k_total().max(1) as u32;
+crates/rheon-core/src/glm.rs:515:or set refit_rows = 0 for the step cap alone.",
+crates/rheon-core/src/glm.rs:602:self.learned < cfg.adaptive_cap_rows().max(1)
+crates/rheon-core/src/glm.rs:604:self.learned < cfg.refit_rows.max(1)
+crates/rheon-core/src/glm.rs:1128:let h = (c * quad).min(1.0);
+crates/rheon-core/src/glm.rs:1152:let edf_alone = edf_of(&g_bulk, self.cfg.ridge, k, &mut l_bulk, u).unwrap_or(0.0);
+crates/rheon-core/src/glm.rs:1674:let weight = weight.max(0.0);
+crates/rheon-core/src/glm.rs:1768:(2u32.saturating_mul(p.max(1) as u32))
+crates/rheon-core/src/glm.rs:1779:r.learned as usize >= p.max(1)
+crates/rheon-core/src/gramfit/cd.rs:62:second.max(0.0).sqrt()
+crates/rheon-core/src/gramfit/cd.rs:276:let new = sign(rho) * (rho.abs() - l1).max(0.0) / (row[i] + l2);
+crates/rheon-core/src/gramfit/lars.rs:250:let g = (lambda - s * c[j]).max(0.0) / den;
+crates/rheon-core/src/gramfit/lars.rs:264:(toward < 0.0 && size != 0.0).then(|| size.max(0.0) / -toward)
+crates/rheon-core/src/gramfit/lars.rs:407:for row in path.coefs.chunks_mut(k.max(1)) {
+crates/rheon-core/src/gramfit/lars.rs:440:self.penalties.push(lambda.max(0.0));
+crates/rheon-core/src/gramfit/lars.rs:571:for _ in 0..1usize << knot.len().min(16) {
+crates/rheon-core/src/gramfit/ridge.rs:109:design.a[p * n + p].max(0.0).sqrt()
+crates/rheon-core/src/gramfit/system.rs:240:let s: Vec<f64> = diag.map(|v| v.max(0.0).sqrt()).collect();
+crates/rheon-core/src/hawkes.rs:1044:w.w_in = (w.w_in - w.weight.pop_front().unwrap_or(0.0)).max(0.0);
+crates/rheon-core/src/hawkes.rs:1049:let m = w.marks.pop_front().unwrap_or(0.0);
+crates/rheon-core/src/held_median.rs:452:for _ in 0..steps.min(5) {
+crates/rheon-core/src/hmm.rs:1217:let z = exog.filter(|v| v.is_finite()).unwrap_or(0.0);
+crates/rheon-core/src/hmm/options.rs:238:.unwrap_or(1.0)
+crates/rheon-core/src/hmm/options.rs:264:HmmCovariance::Spherical | HmmCovariance::Diagonal => (cw - 1.0).max(0.0),
+crates/rheon-core/src/hmm/options.rs:265:HmmCovariance::Full | HmmCovariance::Shared => (cw - d).max(0.0),
+crates/rheon-core/src/hoeffding_tree_classifier.rs:187:grace_period: 200.0,
+crates/rheon-core/src/hoeffding_tree_classifier.rs:198:min_weight: 0.0,
+crates/rheon-core/src/hoeffding_tree_classifier.rs:763:let active = self.leaves.iter().filter(|l| l.active).count().max(1) as u64;
+crates/rheon-core/src/hoeffding_tree_classifier.rs:764:gp.saturating_mul(active).max(1)
+crates/rheon-core/src/hoeffding_tree_classifier.rs:855:libm::log2(observed.max(2) as f64)
+crates/rheon-core/src/hoeffding_tree_regressor.rs:97:grace_period: 200.0,
+crates/rheon-core/src/hoeffding_tree_regressor.rs:105:min_weight: 0.0,
+crates/rheon-core/src/hoeffding_tree_regressor.rs:132:self.cap() / (self.n_targets.max(1) as u64)
+crates/rheon-core/src/hoeffding_tree_regressor.rs:280:(t + i64::from((t as f64) < x)).max(1) as u64
+crates/rheon-core/src/hoeffding_tree_regressor.rs:282:let g = x.ceil().max(1.0);
+crates/rheon-core/src/hoeffding_tree_regressor.rs:359:let active = self.leaves.iter().filter(|l| l.active).count().max(1) as u64;
+crates/rheon-core/src/hoeffding_tree_regressor.rs:360:gp.saturating_mul(active).max(1)
+crates/rheon-core/src/holt.rs:219:min_weight: 0.0,
+crates/rheon-core/src/holt/ets.rs:85:let m = self.season_periods.max(1);
+crates/rheon-core/src/holt/ets.rs:86:let min_obs = 10 + 2 * (m / 2);
+crates/rheon-core/src/holt/ets.rs:373:&& h.phase.iter().all(|&p| (p as usize) < m.max(1))
+crates/rheon-core/src/huber_refit.rs:1362:moved <= REFIT_TOL * scale.unwrap_or(0.0) + REFIT_ROUNDING * size
+crates/rheon-core/src/humanfloat.rs:34:hint.unwrap_or(0)
+crates/rheon-core/src/influence.rs:57:let h = (sq - 1.0).max(0.0);
+crates/rheon-core/src/isotonic.rs:589:(t.weight - w).max(0.0)
+crates/rheon-core/src/isotonic.rs:597:(self.w_sum - w).max(0.0)
+crates/rheon-core/src/kalman/nonlinear.rs:269:power: self.var_power.unwrap_or(0.0),
+crates/rheon-core/src/krls.rs:164:gamma: self.gamma.unwrap_or(1.0 / self.n_features.max(1) as f64),
+crates/rheon-core/src/krls.rs:796:let w_old_learned = self.w_target.first().copied().unwrap_or(0.0);
+crates/rheon-core/src/lasso.rs:646:let old = boundary.and_then(|b| b.get(j)).copied().unwrap_or(0);
+crates/rheon-core/src/lasso.rs:921:.map(|(_w, e)| Cow::Owned(e.into_iter().map(|v| v.max(0.0)).collect()))
+crates/rheon-core/src/lasso.rs:956:let s: Vec<f64> = (0..k).map(|i| acc.raw(i, i).max(0.0).sqrt()).collect();
+crates/rheon-core/src/lasso.rs:1141:start.max(0.0)
+crates/rheon-core/src/margbins.rs:644:.saturating_add(p.max(4).saturating_mul(u))
+crates/rheon-core/src/margbins.rs:1464:var_y: (self.m2[i] / w).max(0.0),
+crates/rheon-core/src/marginal.rs:706:let longest = lags.iter().copied().max().unwrap_or(0) as f64;
+crates/rheon-core/src/marginal.rs:847:let want = (2 * self.held.len()).clamp(4, cap.max(4));
+crates/rheon-core/src/marginal.rs:1095:let want = (2 * b.held.len()).clamp(4, cfg.warm_rows.max(4));
+crates/rheon-core/src/marginal.rs:1134:passes: b.refit.passes.get(t).copied().unwrap_or(0),
+crates/rheon-core/src/marginal.rs:1317:self.sxx[fi].max(0.0),
+crates/rheon-core/src/marginal.rs:1318:self.syy[t].max(0.0),
+crates/rheon-core/src/marginal.rs:1370:(mx, my, sxx.max(0.0), syy.max(0.0), sxy);
+crates/rheon-core/src/marginal.rs:2059:let count = shards.count.clamp(1, p.max(1));
+crates/rheon-core/src/marginal.rs:2437:(BATCH_BYTES / (8 * p.max(1))).clamp(1, BATCH_ROWS)
+crates/rheon-core/src/marglag.rs:727:&& self.ring_x.len() <= lags.last().copied().unwrap_or(0)
+crates/rheon-core/src/pa.rs:602:let loss = (err.abs() - tube).max(0.0);
+crates/rheon-core/src/pa.rs:607:let tau = weight.min(1.0)
+crates/rheon-core/src/pa.rs:812:let loss = (err.abs() - tube).max(0.0);
+crates/rheon-core/src/pa.rs:823:let tau = weight.min(1.0)
+crates/rheon-core/src/pieces.rs:119:let parts = (len / tile).max(1);
+crates/rheon-core/src/power_variation.rs:201:PvTermKind::Multipower { powers, .. } => powers.len().max(1),
+crates/rheon-core/src/power_variation.rs:389:bytes / (self.n_targets as u64).max(1),
+crates/rheon-core/src/power_variation/series.rs:157:let k = t.scale.max(1);
+crates/rheon-core/src/qp.rs:401:work.scales[i] = if usable { var.max(0.0).sqrt() } else { 0.0 };
+crates/rheon-core/src/qp.rs:693:let max_iter = (10 * d).max(200);
+crates/rheon-core/src/qp.rs:1046:let a = ((work.lo[i] - work.y[i]) / pi).max(0.0);
+crates/rheon-core/src/qp.rs:1062:let a = ((work.hi[i] - work.y[i]) / pi).max(0.0);
+crates/rheon-core/src/qp.rs:1383:if !max_eig.is_finite() || !min_eig.is_finite() || min_eig < -1e-6 * max_eig.max(1.0) {
+crates/rheon-core/src/qp.rs:1497:let tol = 1e-13 * diag.abs().max(1.0);
+crates/rheon-core/src/rcov.rs:459:(self.theta * n.powf(0.6)).ceil().max(2.0)
+crates/rheon-core/src/rcov.rs:464:(self.theta * n.sqrt()).floor().max(3.0)
+crates/rheon-core/src/rcov.rs:487:Some((parzen_c_star() * n.powf(0.6)).ceil().max(1.0))
+crates/rheon-core/src/rcov.rs:829:let max_bandwidth = cfg.ring_for().unwrap_or(0);
+crates/rheon-core/src/rcov.rs:830:let kn = cfg.window_for().unwrap_or(0);
+crates/rheon-core/src/rcov.rs:836:tail: VecDeque::with_capacity(cfg.jitter.max(1)),
+crates/rheon-core/src/rcov.rs:837:fin: VecDeque::with_capacity(max_bandwidth.max(1)),
+crates/rheon-core/src/rcov.rs:840:pre_ring: VecDeque::with_capacity(kn.max(1) + 1),
+crates/rheon-core/src/rcov.rs:932:let max_bandwidth = self.cfg.ring_for().unwrap_or(0);
+crates/rheon-core/src/rcov.rs:995:let kn = self.cfg.window_for().unwrap_or(0);
+crates/rheon-core/src/rcov.rs:1068:let max_bandwidth = self.cfg.ring_for().unwrap_or(0);
+crates/rheon-core/src/rcov.rs:1101:let kn = self.cfg.window_for().unwrap_or(0);
+crates/rheon-core/src/rcov.rs:1205:(mean.ceil().max(1.0)) as usize
+crates/rheon-core/src/rcov.rs:1273:let sd: Vec<f64> = (0..k).map(|i| cov[i * k + i].max(0.0).sqrt()).collect();
+crates/rheon-core/src/rcov.rs:1303:let lam = s[c].max(0.0);
+crates/rheon-core/src/rcov.rs:1423:let bandwidth = m.cfg.ring_for().unwrap_or(0);
+crates/rheon-core/src/rcov.rs:1433:let kn = m.cfg.window_for().unwrap_or(0);
+crates/rheon-core/src/rcov.rs:1436:&& m.pre_ring.len() < kn.max(2) - 1;
+crates/rheon-core/src/realized.rs:332:bytes / m.max(1),
+crates/rheon-core/src/realized/paper.rs:77:let z = (n as f64).sqrt() * (1.0 - bv / rv) / (BNS_THETA * (tq / (bv * bv)).max(1.0)).sqrt();
+crates/rheon-core/src/realized/paper.rs:137:let z = n.sqrt() * (1.0 - bv / rv) / (BNS_THETA * (tq / (bv * bv)).max(1.0)).sqrt();
+crates/rheon-core/src/realized/series.rs:266:Some(_) => self.seen.min(self.held.len().min(2) as u8),
+crates/rheon-core/src/realized/series.rs:299:self.seen = (self.seen + 1).min(2);
+crates/rheon-core/src/realized/series.rs:418:n.sqrt() * (1.0 - bv / rv) / (BNS_THETA * (tq_raw / (bv * bv)).max(1.0)).sqrt()
+crates/rheon-core/src/rls.rs:446:let mut zi = zbuf.first().copied().unwrap_or(0.0);
+crates/rheon-core/src/rls.rs:749:let s1 = self.w_target.first().copied().unwrap_or(0.0);
+crates/rheon-core/src/rls.rs:775:let s1 = self.w_target.first().copied().unwrap_or(0.0);
+crates/rheon-core/src/rls.rs:840:let s1 = self.w_target.first().copied().unwrap_or(0.0);
+crates/rheon-core/src/robust.rs:596:self.feature_sets.len().max(1)
+crates/rheon-core/src/robust.rs:2072:_ => k.max(1),
+crates/rheon-core/src/robust.rs:2613:None => s.push(v.max(0.0).sqrt()),
+crates/rheon-core/src/robust.rs:2622:s.extend((0..k).map(|i| over(i).unwrap_or_else(|| cov.raw(i, i).max(0.0).sqrt())));
+crates/rheon-core/src/root.rs:505:let r = ((scale - 0.5 * w) - slack).max(0.0);
+crates/rheon-core/src/sandwich.rs:808:.map(|&i| self.origin.get(i).copied().unwrap_or(0.0)),
+crates/rheon-core/src/sandwich.rs:899:.map(|(&i, &di)| self.origin.get(i).copied().unwrap_or(0.0) * di)
+crates/rheon-core/src/sandwich.rs:928:(attempts == 0 && w.is_finite()).then_some(w.max(0.0))
+crates/rheon-core/src/sarima/est.rs:191:.max(1)
+crates/rheon-core/src/sarima/est.rs:288:let s = s.max(1);
+crates/rheon-core/src/sarima/est.rs:427:let s = shape.s.max(1);
+crates/rheon-core/src/sarima/est.rs:478:self.keep(pol, z, e.unwrap_or(0.0), xw, xf);
+crates/rheon-core/src/sarima/est.rs:543:let (n, l, s) = (shape.n(), shape.lags(), shape.s.max(1));
+crates/rheon-core/src/sarima/est.rs:753:(m2[i] / sw - m * m).max(0.0).sqrt()
+crates/rheon-core/src/sarima/poly.rs:130:let a = polymul(&lag_poly(ar, 1, -1.0), &lag_poly(sar, s.max(1), -1.0));
+crates/rheon-core/src/sarima/poly.rs:131:let c = polymul(&lag_poly(ma, 1, 1.0), &lag_poly(sma, s.max(1), 1.0));
+crates/rheon-core/src/sarima/poly.rs:134:let r_vec: Vec<f64> = (0..r).map(|i| c.get(i).copied().unwrap_or(0.0)).collect();
+crates/rheon-core/src/scores.rs:56:let under = (l - y).max(0.0);
+crates/rheon-core/src/scores.rs:57:let over = (y - u).max(0.0);
+crates/rheon-core/src/seqtest.rs:125:(((np - nn) / n1).max(0.0), ((nn - np) / n1).max(0.0))
+crates/rheon-core/src/sgd.rs:705:crate::sqsum::count(self.w, self.w2, self.w2_scale).unwrap_or(0.0)
+crates/rheon-core/src/sgd.rs:1998:.unwrap_or(0);
+crates/rheon-core/src/sgd.rs:2568:lam.max((floor / history).min(1.0))
+crates/rheon-core/src/sgd.rs:2986:.unwrap_or(0);
+crates/rheon-core/src/sgd.rs:3183:let least = self.cfg.k_total().max(1);
+crates/rheon-core/src/sgd.rs:3656:let least = self.cfg.k_total().max(1);
+crates/rheon-core/src/sgd/variants.rs:175:(z - (u + q)).max(0.0)
+crates/rheon-core/src/sgd/variants.rs:177:(z + (u - q)).min(0.0)
+crates/rheon-core/src/sgd/variants.rs:289:let shrunk = bi * (1.0 - l2 * lr).max(0.0);
+crates/rheon-core/src/sgd/variants.rs:307:let shrunk = bi * (1.0 - l2 * lr).max(0.0);
+crates/rheon-core/src/sgd/variants.rs:324:let shrunk = bi * (1.0 - l2 * eta_i).max(0.0);
+crates/rheon-core/src/sgd/variants.rs:424:let shrunk = b_std * (1.0 - l2 * lr).max(0.0);
+crates/rheon-core/src/sgd/variants.rs:438:let shrunk = b_std * (1.0 - l2 * lr).max(0.0);
+crates/rheon-core/src/sgd/variants.rs:453:let shrunk = b_std * (1.0 - l2 * eta_i).max(0.0);
+crates/rheon-core/src/shrink.rs:174:let beta = ((fourth - frob2) / (pf * n)).max(0.0).min(delta);
+crates/rheon-core/src/shrink.rs:199:(num / den).min(1.0)
+crates/rheon-core/src/special.rs:228:let mut upper = v.max(1.0);
+crates/rheon-core/src/special.rs:249:if hi - lo <= 1e-12 * hi.max(1.0) {
+crates/rheon-core/src/special.rs:324:let lo = (mu - bd).max(0.0);
+crates/rheon-core/src/special.rs:325:let hi = (mu + bd).min(1.0);
+crates/rheon-core/src/special/beta.rs:301:x - u / (1.0 - 0.5 * (u * ((a - 1.0) / x - (b - 1.0) / y)).min(1.0))
+crates/rheon-core/src/special/gamma.rs:434:x - u / (1.0 - 0.5 * (u * ((a - 1.0) / x - 1.0)).min(1.0))
+crates/rheon-core/src/specification.rs:468:(base < 1.0).then(|| n * (full - base).max(0.0) / (1.0 - base))
+crates/rheon-core/src/spectral.rs:962:s.s = lam * s.s + wx * xj.unwrap_or(0.0);
+crates/rheon-core/src/stats.rs:537:let below = (low - i64::from(lo)).max(0);
+crates/rheon-core/src/stats.rs:538:let above = (i64::from(hi) - high).max(0);
+crates/rheon-core/src/stl_ring.rs:85:.unwrap_or(0)
+crates/rheon-core/src/tdigest.rs:260:let c = 2.0 * (q * (1.0 - q)).max(0.0).sqrt();
+crates/rheon-core/src/vector_ar.rs:359:min_weight: 0.0,
+crates/rheon-core/src/vector_ar.rs:547:Some(y) => z.extend(y.iter().map(|v| v.unwrap_or(0.0))),
+crates/rheon-core/src/vector_ar.rs:574:let q = self.order().unwrap_or(0) as f64;
+crates/rheon-core/src/vector_ar.rs:827:self.ring.extend(y.iter().map(|v| v.unwrap_or(0.0)));
+crates/rheon-core/src/vector_ar/reads.rs:253:top: top.unwrap_or(0),
+crates/rheon-core/src/vector_ar/reads.rs:395:out.iter().map(|v| v.max(0.0).sqrt()).collect()
+crates/rheon-core/src/warmup.rs:135:crate::sqsum::count(self.w, self.w2, self.w2_scale).unwrap_or(0.0)
+crates/rheon-core/src/warmup.rs:155:crate::sqsum::per_weight(self.w, self.w2, self.w2_scale).unwrap_or(1.0)
+crates/rheon-polars/src/bank.rs:708:v.push(x.unwrap_or(0));
+crates/rheon-polars/src/bank.rs:1004:let per = c.len() / spec.m().max(1);
+crates/rheon-polars/src/bank.rs:2521:(embargo.unwrap_or(0.0) < longest.value()).then(|| {
+crates/rheon-polars/src/bank/dependence.rs:56:let min_w = min_weights.get(t_i).copied().unwrap_or(0.0);
+crates/rheon-polars/src/bank/fields.rs:1083:let r = pca.unwrap_or(0);
+crates/rheon-polars/src/bank/inline.rs:131:.map(|(s, d)| d.n_models.max(1) * d.per_model.max(1) * (s.features.len() + 1).pow(2))
+crates/rheon-polars/src/bank/prior.rs:458:let n = pre_chunk.len() / width.max(1);
+crates/rheon-polars/src/bank/smoothed.rs:69:ses.push(row.var.iter().map(|v| v.max(0.0).sqrt()).collect());
+crates/rheon-polars/src/checkpoint.rs:87:let mut out = Vec::with_capacity(seq.size_hint().unwrap_or(0).min(4096));
+crates/rheon-polars/src/checks.rs:368:quantile.unwrap_or(0.5),
+crates/rheon-polars/src/checks.rs:373:None => Coverage::new(quantile.unwrap_or(0.5), spec.nw_lags()),
+crates/rheon-polars/src/checks.rs:386:let nc = combos.len().max(1);
+crates/rheon-polars/src/checks.rs:465:let q = spec.quantile_level().unwrap_or(0.5);
+crates/rheon-polars/src/checks.rs:525:let nc = combos.len().max(1);
+crates/rheon-polars/src/checks.rs:561:let nc = cfg.combo_features.len().max(1);
+crates/rheon-polars/src/checks.rs:587:let nc = cfg.combo_features.len().max(1);
+crates/rheon-polars/src/checks.rs:670:let nc = cfg.combo_features.len().max(1);
+crates/rheon-polars/src/checks.rs:699:let nc = cfg.combo_features.len().max(1);
+crates/rheon-polars/src/checks.rs:721:let nc = cfg.combo_features.len().max(1);
+crates/rheon-polars/src/checks.rs:744:let nc = cfg.combo_features.len().max(1);
+crates/rheon-polars/src/checks.rs:853:let nc = row.nc.max(1);
+crates/rheon-polars/src/checks.rs:932:(infl * infl - 1.0).max(0.0)
+crates/rheon-polars/src/column.rs:328:.map(|k| k.unwrap_or(0))
+crates/rheon-polars/src/figures.rs:46:let decimals = usize::try_from(2 - e).unwrap_or(0);
+crates/rheon-polars/src/formula.rs:278:min_samples: 1,
+crates/rheon-polars/src/formula.rs:938:min_samples: 2,
+crates/rheon-polars/src/formula.rs:1893:min_samples: 1,
+crates/rheon-polars/src/formula.rs:2350:min_samples: 1,
+crates/rheon-polars/src/formula/scalar.rs:196:let below = (x - e).max(0.0).sqrt();
+crates/rheon-polars/src/formula/scalar.rs:601:let n = cols.iter().map(Column::len).max().unwrap_or(0);
+crates/rheon-polars/src/formula/scalar.rs:617:.unwrap_or(0),
+crates/rheon-polars/src/gbdt/frames.rs:127:depth: depth.max(1),
+crates/rheon-polars/src/gbdt/frames.rs:551:let at = v.iter().position(|ok| !ok).unwrap_or(0) as u64;
+crates/rheon-polars/src/gbdt/lgb.rs:550:let mut idx = vec![0i32; cnt.max(0) as usize];
+crates/rheon-polars/src/gbdt/lgb.rs:557:idx.truncate(got.max(0) as usize);
+crates/rheon-polars/src/gbdt/libs.rs:309:Some((a, b.parse().unwrap_or(0)))
+crates/rheon-polars/src/gbdt/sample.rs:69:Planted::Levels(n) => (0..(*n).max(1)).map(|c| c as f32).collect(),
+crates/rheon-polars/src/gbdt/sample.rs:184:k: k.max(1),
+crates/rheon-polars/src/gbdt/sample.rs:316:let max_bin = max_bin.max(2);
+crates/rheon-polars/src/gbdt/sample.rs:344:let m = cols.iter().map(Vec::len).max().unwrap_or(1);
+crates/rheon-polars/src/refresh/held.rs:59:let mut v = Vec::with_capacity(seq.size_hint().unwrap_or(0).min(4096));
+crates/rheon-polars/src/resolvers.rs:383:for (i, row) in r.values.chunks(r.width.max(1)).enumerate() {
+crates/rheon-polars/src/runner.rs:1443:.unwrap_or(0);
+crates/rheon-polars/src/spec.rs:3521:self.drift_delta.unwrap_or(0.5)
+crates/rheon-polars/src/spec.rs:3552:self.resid_autocorr_lag.unwrap_or(1)
+crates/rheon-polars/src/spec.rs:4040:window_events.unwrap_or(0),
+crates/rheon-polars/src/spec/anomaly.rs:100:n_trees: h.n_trees.unwrap_or(10),
+crates/rheon-polars/src/spec/anomaly.rs:101:height: h.height.unwrap_or(8),
+crates/rheon-polars/src/spec/anomaly.rs:102:window_rows: h.window_rows.unwrap_or(250),
+crates/rheon-polars/src/spec/anomaly.rs:105:seed: h.seed.unwrap_or(0),
+crates/rheon-polars/src/spec/anomaly.rs:130:n_trees: r.n_trees.unwrap_or(40),
+crates/rheon-polars/src/spec/anomaly.rs:131:tree_size: r.tree_size.unwrap_or(256),
+crates/rheon-polars/src/spec/anomaly.rs:132:shingle_size: r.shingle_size.unwrap_or(1),
+crates/rheon-polars/src/spec/anomaly.rs:134:seed: r.seed.unwrap_or(0),
+crates/rheon-polars/src/spec/bandit.rs:150:alpha: b.alpha.unwrap_or(1.0),
+crates/rheon-polars/src/spec/bandit.rs:151:epsilon: b.epsilon.unwrap_or(0.1),
+crates/rheon-polars/src/spec/bandit.rs:152:ridge: b.ridge.unwrap_or(1.0),
+crates/rheon-polars/src/spec/bandit.rs:154:seed: b.seed.unwrap_or(0),
+crates/rheon-polars/src/spec/conformal.rs:226:let n_models = self.decays().map_or(1, |d| d.len()).max(1);
+crates/rheon-polars/src/spec/conformal.rs:233:let nr = ridge.as_ref().map_or(1, |r| r.to_vec().len()).max(1);
+crates/rheon-polars/src/spec/conformal.rs:234:let nfs = feature_sets.as_ref().map_or(1, Vec::len).max(1);
+crates/rheon-polars/src/spec/conformal.rs:238:feature_sets.as_ref().map_or(1, Vec::len).max(1)
+crates/rheon-polars/src/spec/conformal.rs:240:ModelKind::Lasso { penalties, .. } => penalties.len().max(1),
+crates/rheon-polars/src/spec/conformal.rs:243:let n_slots = self.m().max(1) * nc + self.forecast_slots();
+crates/rheon-polars/src/spec/conformal.rs:249:let n_rings = self.conformal_p_ring_count().max(1);
+crates/rheon-polars/src/spec/conformal.rs:403:let n_rings = self.conformal_p_ring_count().max(1);
+crates/rheon-polars/src/spec/diagnostics.rs:383:let n_slots = self.calibration_clock_slot_count().max(1);
+crates/rheon-polars/src/spec/diagnostics.rs:444:self.ljung_box_lags.unwrap_or(10)
+crates/rheon-polars/src/spec/diagnostics.rs:523:_ => vec![all; crate::stream::combos(self).len().max(1)],
+crates/rheon-polars/src/spec/diagnostics.rs:725:let n_slots = self.calibration_clock_slot_count().max(1);
+crates/rheon-polars/src/spec/drift.rs:260:detector: Ddm::new(o.warm_start.unwrap_or(30), o.drift_threshold.unwrap_or(3.0)),
+crates/rheon-polars/src/spec/drift.rs:264:detector: Eddm::new(o.warm_start.unwrap_or(30), o.beta.unwrap_or(0.9)),
+crates/rheon-polars/src/spec/kalman.rs:101:Some(var_power.unwrap_or(1.5))
+crates/rheon-polars/src/spec/kalman.rs:109:dispersion: dispersion.unwrap_or(1.0),
+crates/rheon-polars/src/spec/kalman.rs:112:ukf_alpha: ukf_alpha.unwrap_or(1.0),
+crates/rheon-polars/src/spec/kalman.rs:113:ukf_beta: ukf_beta.unwrap_or(2.0),
+crates/rheon-polars/src/spec/kalman.rs:114:ukf_kappa: ukf_kappa.unwrap_or(0.0),
+crates/rheon-polars/src/spec/kalman.rs:332:let a = ukf_alpha.unwrap_or(1.0);
+crates/rheon-polars/src/spec/kalman.rs:333:let kap = ukf_kappa.unwrap_or(0.0);
+crates/rheon-polars/src/spec/metrics.rs:191:Some(quantile.unwrap_or(0.5))
+crates/rheon-polars/src/spec/models.rs:233:let alpha = l1.unwrap_or(0.0) + l2.unwrap_or(0.0);
+crates/rheon-polars/src/spec/models.rs:501:rheon_core::EwLagCov::new(self.k().max(1), lags.clone())
+crates/rheon-polars/src/spec/vector_ar.rs:158:ridge: v.ridge.unwrap_or(0.0),
+crates/rheon-polars/src/stream.rs:136:let nr = ridge.as_ref().map(|r| r.to_vec().len()).unwrap_or(1);
+crates/rheon-polars/src/stream.rs:137:let nf = feature_sets.as_ref().map(|f| f.len()).unwrap_or(0).max(1);
+crates/rheon-polars/src/stream.rs:810:let noise = 8.0 * (f64::EPSILON / 2.0) * steps.max(1.0) * (weight.abs() + first.abs());
+crates/rheon-polars/src/stream.rs:1194:.max(1);
+crates/rheon-polars/src/stream.rs:1215:.max(1);
+crates/rheon-polars/src/stream.rs:1244:let time = self.persisted.decay_time.get(i).copied().unwrap_or(0.0);
+crates/rheon-polars/src/stream.rs:1344:let decay_time = self.persisted.decay_time.first().copied().unwrap_or(0.0);
+crates/rheon-polars/src/stream.rs:1454:.unwrap_or(0)
+crates/rheon-polars/src/stream.rs:2276:None => (step - cfg.gap_cap).max(0.0),
+crates/rheon-polars/src/stream.rs:2511:w: w.unwrap_or(1.0),
+crates/rheon-polars/src/stream.rs:2579:w: w.unwrap_or(1.0),
+crates/rheon-polars/src/stream.rs:4326:let held_raw = inst.pending_clock.as_deref().copied().unwrap_or(0.0);
+crates/rheon-polars/src/stream.rs:4389:let held_raw = inst.pending_clock.as_deref().copied().unwrap_or(0.0);
+crates/rheon-polars/src/stream.rs:4705:n_slots.max(1)
+crates/rheon-polars/src/stream.rs:4707:n_slots.checked_div(m_targets).unwrap_or(1).max(1)
+crates/rheon-polars/src/stream.rs:5461:let n_slots_total = inst.spec.calibration_clock_slot_count().max(1);
+crates/rheon-polars/src/stream.rs:5477:.chunks_exact_mut(n_rows.max(1))
+crates/rheon-polars/src/stream.rs:5662:var.max(0.0).sqrt() * sigma
+crates/rheon-polars/src/stream.rs:5686:let held_after = inst.pending_clock.as_deref().copied().unwrap_or(0.0);
+crates/rheon-polars/src/stream.rs:5742:let k = buf.coef.len() / buf.emitted.len().max(1);
+crates/rheon-polars/src/stream.rs:5751:v.max(0.0).sqrt()
+crates/rheon-polars/src/stream/build.rs:268:gram_block_rows: gram_block_rows.unwrap_or(0),
+crates/rheon-polars/src/stream/build.rs:305:delta: delta.unwrap_or(1.0),
+crates/rheon-polars/src/stream/build.rs:334:l1_ratio: l1_ratio.unwrap_or(1.0),
+crates/rheon-polars/src/stream/build.rs:355:max_iter: max_iter.unwrap_or(100),
+crates/rheon-polars/src/stream/build.rs:395:p0: p0.unwrap_or(1.0),
+crates/rheon-polars/src/stream/build.rs:447:alpha: alpha.unwrap_or(0.1),
+crates/rheon-polars/src/stream/build.rs:448:beta: beta.unwrap_or(1.0),
+crates/rheon-polars/src/stream/build.rs:449:l1: l1.unwrap_or(0.0),
+crates/rheon-polars/src/stream/build.rs:450:l2: l2.unwrap_or(1.0),
+crates/rheon-polars/src/stream/build.rs:510:pca: pca.unwrap_or(0),
+crates/rheon-polars/src/stream/build.rs:564:eps: eps.unwrap_or(0.01),
+crates/rheon-polars/src/stream/build.rs:610:season_periods: seasonal_periods.unwrap_or(0),
+crates/rheon-polars/src/stream/build.rs:668:(*k).max(500)
+crates/rheon-polars/src/stream/build.rs:672:seed: seed.unwrap_or(0),
+crates/rheon-polars/src/stream/build.rs:679:split_merge: split_merge.unwrap_or(0.5),
+crates/rheon-polars/src/stream/build.rs:691:scale_floor: scale_floor.unwrap_or(0.1),
+crates/rheon-polars/src/stream/build.rs:717:beta_mu: beta_mu.unwrap_or(3.0),
+crates/rheon-polars/src/stream/build.rs:718:max_clusters: max_clusters.unwrap_or(200),
+crates/rheon-polars/src/stream/build.rs:729:scale_floor: scale_floor.unwrap_or(0.1),
+crates/rheon-polars/src/stream/build.rs:899:e.iter().map(|f| f.len() + 1).max().unwrap_or(1)
+crates/rheon-polars/src/stream/chunk_out.rs:677:let width = Buffers::of(spec).per_row(spec, n_models, n_slots).max(1) + PLAN + spec.k();
+crates/rheon-polars/src/stream/chunk_out.rs:684:lines.max(5) * LINE
+crates/rheon-polars/src/stream/label_delay.rs:553:let held = self.persisted.pending_clock.get(i).copied().unwrap_or(0.0);
+crates/rheon-polars/src/stream/last_row.rs:196:dst.extend(src.iter().skip(ri).step_by(n_rows.max(1)));
+crates/rheon-polars/src/stream/model_cfgs.rs:184:refit_rows: refit_rows.unwrap_or(0),
+crates/rheon-polars/src/stream/model_cfgs.rs:316:let scale = t.scale.unwrap_or(1);
+crates/rheon-polars/src/stream/model_cfgs.rs:406:ridge: ridge.unwrap_or(0.0),
+crates/rheon-polars/src/stream/model_cfgs.rs:830:min_weight: 0.0,
+crates/rheon-polars/src/stream/model_cfgs.rs:1039:prior_kappa: mean_precision_prior.unwrap_or(1.0),
+crates/rheon-polars/src/stream/model_cfgs.rs:1042:robust_beta: robust_beta.unwrap_or(0.0),
+crates/rheon-polars/src/stream/model_cfgs.rs:1044:max_run: max_run.unwrap_or(10_000),
+crates/rheon-polars/src/stream/model_cfgs.rs:1239:alpha: alpha.unwrap_or(0.05),
+crates/rheon-polars/src/stream/model_cfgs.rs:1245:n_perm: n_perm.unwrap_or(200),
+crates/rheon-polars/src/stream/model_cfgs.rs:1257:perm_block: perm_block.unwrap_or(1),
+crates/rheon-polars/src/stream/model_cfgs.rs:1259:seed: seed.unwrap_or(0),
+crates/rheon-polars/src/stream/model_cfgs.rs:1266:(true, Some(_)) => monitor_rows.unwrap_or(0),
+crates/rheon-polars/src/stream/model_cfgs.rs:1268:boundary_gamma: boundary_gamma.unwrap_or(0.0),
+crates/rheon-polars/src/stream/model_cfgs.rs:1423:transition_prior: transition_prior.unwrap_or(1.0),
+crates/rheon-polars/src/stream/model_cfgs.rs:1431:(*k).max(1000)
+crates/rheon-polars/src/stream/model_cfgs.rs:1435:seed: seed.unwrap_or(0),
+crates/rheon-polars/src/stream/model_cfgs.rs:1511:jitter: jitter.unwrap_or(2),
+crates/rheon-polars/src/stream/model_cfgs.rs:1512:theta: theta.unwrap_or(1.0),
+crates/rheon-polars/src/stream/model_cfgs.rs:1517:noise_stride: noise_stride.unwrap_or(1),
+crates/rheon-polars/src/stream/model_cfgs.rs:1518:iv_stride: iv_stride.unwrap_or(20),
+crates/rheon-polars/src/stream/model_cfgs.rs:1886:quantile_eps: quantile_eps.unwrap_or(0.2),
+crates/rheon-polars/src/stream/model_cfgs.rs:1975:eps: eps.unwrap_or(0.01),
+crates/rheon-polars/src/stream/model_cfgs.rs:2001:power: power.unwrap_or(0.5),
+crates/rheon-polars/src/stream/model_cfgs.rs:2026:learning_rate: learning_rate.unwrap_or(0.01),
+crates/rheon-polars/src/stream/model_cfgs.rs:2028:l2: l2.unwrap_or(0.0),
+crates/rheon-polars/src/stream/model_cfgs.rs:2060:SgdLoss::Huber { .. } => huber_refit_rows.unwrap_or(0),
+crates/rheon-polars/src/stream/model_cfgs.rs:2076:l1: l1.unwrap_or(0.0),
+crates/rheon-polars/src/stream/model_cfgs.rs:2170:let refit_rows = refit_rows.unwrap_or(0);
+crates/rheon-polars/src/stream/model_cfgs.rs:2186:var_power: var_power.unwrap_or(1.5),
+crates/rheon-polars/src/stream/model_cfgs.rs:2187:ridge: ridge.unwrap_or(1.0),
+crates/rheon-polars/src/stream/model_cfgs.rs:2228:n_components: n_components.unwrap_or(spec.k().min(2)),
+crates/rheon-polars/src/stream/pre_row_sigma.rs:32:var.map_or(f64::NAN, |var| var.max(0.0).sqrt())
+crates/rheon-polars/src/stream/prior.rs:155:let floor_j = min_weight.get(j).copied().unwrap_or(0.0);
+crates/rheon-polars/src/stream/run_parts.rs:120:let mut o_pred = out.pred.chunks_mut(block.max(1));
+crates/rheon-polars/src/stream/run_parts.rs:121:let mut o_resid = out.resid.chunks_mut(block.max(1));
+crates/rheon-polars/src/stream/run_parts.rs:122:let mut o_sigma = out.sigma.chunks_mut(block.max(1));
+crates/rheon-polars/src/stream/run_parts.rs:123:let mut o_resid_z = out.zscore.chunks_mut(block.max(1));
+crates/rheon-polars/src/stream/run_parts.rs:124:let mut o_autocorr = out.autocorr.chunks_mut(block.max(1));
+crates/rheon-polars/src/stream/run_parts.rs:125:let mut o_metrics = out.metrics.chunks_mut((3 * block).max(1));
+crates/rheon-polars/src/stream/run_parts.rs:126:let mut o_scores = out.scores.chunks_mut((out.n_scores * block).max(1));
+crates/rheon-polars/src/stream/run_parts.rs:129:.chunks_mut((2 * out.n_conf_levels * block).max(1));
+crates/rheon-polars/src/stream/run_parts.rs:132:.chunks_mut((3 * out.n_conf_levels * block).max(1));
+crates/rheon-polars/src/stream/run_parts.rs:133:let mut o_conformal_p = out.conformal_p.chunks_mut(block.max(1));
+crates/rheon-polars/src/stream/run_parts.rs:134:let mut o_checks = out.checks.chunks_mut((out.n_checks * block).max(1));
+crates/rheon-polars/src/stream/run_parts.rs:140:let mut o_health = out.health.chunks_mut(health_block.max(1));
+crates/rheon-polars/src/stream/run_parts.rs:146:let mut o_health_ks = out.health_ks.chunks_mut(health_ks_block.max(1));
+crates/rheon-polars/src/stream/run_parts.rs:147:let mut o_resid_q = out.resid_q.chunks_mut((out.n_levels * block).max(1));
+crates/rheon-polars/src/stream/run_parts.rs:148:let mut o_drift = out.drift.chunks_mut(block.max(1));
+crates/rheon-polars/src/stream/run_parts.rs:149:let mut o_n_eff = out.n_eff.chunks_mut(n_rows.max(1));
+crates/rheon-polars/src/stream/run_parts.rs:150:let mut o_lam = out.lam_selected.chunks_mut((n_targets * n_rows).max(1));
+crates/rheon-polars/src/stream/run_parts.rs:158:let mut o_target_weight = out.target_weight.chunks_mut(tw_block.max(1));
+crates/rheon-polars/src/stream/run_parts.rs:160:let mut o_settled = out.settled.chunks_mut(n_rows.max(1));
+crates/rheon-polars/src/stream/run_parts.rs:161:let mut o_reason = out.reason.chunks_mut(n_rows.max(1));
+crates/rheon-polars/src/stream/run_parts.rs:162:let mut o_inflation = out.inflation.chunks_mut(block.max(1));
+crates/rheon-polars/src/stream/run_parts.rs:175:.chunks_mut((spec.smoothed_for_slots() * n_rows).max(1));
+crates/rheon-polars/src/stream/run_parts.rs:180:.chunks_mut(spec.hmm_smoothed_list_slots().max(1));
+crates/rheon-polars/src/stream/run_parts.rs:186:let mut o_smoothed_for_list = out.smoothed_for_list.chunks_mut(sm_for_list_slots.max(1));
+crates/rheon-polars/src/stream/run_parts.rs:287:let mut all = Vec::with_capacity(n.max(2));
+crates/rheon-polars/src/stream/run_parts.rs:388:let k = buf.coef.len() / buf.emitted.len().max(1);
+crates/rheon-polars/src/stream/run_parts.rs:395:v.max(0.0).sqrt()
+crates/rheon-polars/src/stream/score_rows.rs:460:let n_slots_u64 = (rings.len() as u64).max(1);
+crates/rheon-polars/src/stream/score_rows.rs:461:let n_rings = n_slots_u64 * (spec.decays().map_or(1, |d| d.len()) as u64).max(1);
+crates/rheon-polars/src/stream/unmet_floor.rs:72:let noise = 8.0 * (f64::EPSILON / 2.0) * steps.max(1.0) * (s.abs() + weight.abs());
+crates/rheon-polars/src/stream/unmet_floor.rs:282:let decimals = usize::try_from(2 - gap.log10().floor() as i32).unwrap_or(0);
+crates/rheon-polars/src/summary.rs:142:(self.count >= 2).then(|| (self.m2.max(0.0) / (self.count - 1) as f64).sqrt())
+crates/rheon-polars/src/window_quantile.rs:176:self.w.get(i as usize).copied().unwrap_or(0.0)
+crates/rheon-polars/src/window_quantile.rs:185:self.oct.get(i as usize).copied().unwrap_or(0.0)
+crates/rheon-polars/src/window_quantile.rs:429:(first - o).max(o - last).max(0) as usize * BINS as usize
+crates/rheon-polars/src/windows.rs:2292:let widest = members.iter().map(Vec::len).max().unwrap_or(0);
+crates/rheon-polars/src/windows.rs:2414:let widest = self.members.iter().map(Vec::len).max().unwrap_or(0);
+crates/rheon-polars/src/windows.rs:3076:row_bytes: extrema::queue_bytes(q) / rows.max(1),
+crates/rheon-polars/src/windows.rs:3077:cap: extrema::cap_of(&self.kernels[ki], &self.ops, m).unwrap_or(0),
+crates/rheon-polars/src/windows.rs:4093:.unwrap_or(0);
+crates/rheon-polars/src/windows/check.rs:245:min_samples: 1,
+crates/rheon-polars/src/windows/cross.rs:257:var.max(0.0).sqrt()
+crates/rheon-polars/src/windows/cross/order.rs:143:Interp::Equiprobable => v(((n as f64 * q).ceil() - 1.0).max(0.0) as usize),
+crates/rheon-polars/src/windows/exact_order.rs:424:let idx = ((f64::from(n) * q).ceil() - 1.0).max(0.0) as u32;
+crates/rheon-polars/src/windows/gap.rs:143:&& step < i128::from(u32::try_from(cap as u64).unwrap_or(0)) * 1_000_000_000
+crates/rheon-polars/src/windows/plain.rs:257:let from = usize::try_from(began).unwrap_or(0);
+crates/rheon-polars/src/windows/plain.rs:691:bufs.new.iter().rposition(|&n| n).unwrap_or(0)
+crates/rheon-polars/src/windows/plain.rs:1435:bufs.new.iter().rposition(|&n| n).unwrap_or(0)
+crates/rheon-polars/src/windows/plain.rs:1910:let from = usize::try_from(began).unwrap_or(0);
+crates/rheon-polars/src/windows/profile.rs:893:(st.rows - 1).max(0)
+crates/rheon-polars/src/windows/profile.rs:916:(st.rows - 1).max(0)
+crates/rheon-polars/src/windows/profile.rs:991:(st.rows - 1).max(0)
+crates/rheon-polars/src/windows/profile.rs:1077:h.read(def, &k, st.phi.unwrap_or(0.0), tau)
+crates/rheon-polars/src/windows/profile/harm.rs:275:if self.n < f64::from(def.min_samples.max(1)) {
+crates/rheon-polars/src/windows_frame.rs:794:quantile: op.quantile.unwrap_or(0.5),
+crates/rheon-polars/src/windows_frame.rs:2104:at.resize(self.core.ready(), rows.first().copied().unwrap_or(0));
+crates/rheon-polars/src/windows_frame/rows.rs:280:crate::windows::elapsed(now, prev).max(0.0),
+crates/rheon-py/src/gramfit.rs:254:.filter(|_| k.checked_mul(m.max(1)).is_some())
+crates/rheon-py/src/lib.rs:1816:min_weight: 0.0,
+python/rheon/_spec.py:2069:``min_weight = 0``, which makes the floor 0 and withholds no prediction
+python/rheon/_spec.py:2097:features and ``min_weight = 50``, ``solve_every = 1e9`` beside
+python/rheon/_spec.py:3879:row arrives, ``loss = max(0, |y - p| - eps * sigma)`` and
+python/rheon/_spec.py:3887:b    += min(w, 1) * tau * sign(y - p) * z
+python/rheon/_spec.py:3898:step  = min(w, 1) * tau * sign(y - p)
+python/rheon/_spec.py:4253:stake_pos = max(0, (n_pos - n_neg) / (n + 1))     E_pos *= 1 + stake_pos * s
+python/rheon/_spec.py:4254:stake_neg = max(0, (n_neg - n_pos) / (n + 1))     E_neg *= 1 - stake_neg * s
+python/rheon/_spec.py:4519:first rows* in Notes). The default is ``max(500, 30 * bins)``,
+python/rheon/_spec.py:4692:omega  = w * min(1, c / |y - m|)            Omega' = λ * Omega + omega
+python/rheon/_spec_anomaly.py:133:"hst", features=["x0"], n_trees=5, height=4, window_rows=20, seed=7
+python/rheon/_spec_changepoint.py:255:priors given and ``min_weight=0`` it reads 1 however the row looks
+python/rheon/_spec_changepoint.py:400:``min_weight=0`` it reports a ``p_change`` of 1 there. Unless both are
+python/rheon/_spec_changepoint.py:874:window_rows=200,                                    # a verdict on each span's last row
+python/rheon/_spec_cluster.py:285:warm_rows=100,                                    # seed the centers from 100 rows
+python/rheon/_spec_cluster.py:314:rows, holding up to ``max(warm_rows, 1000)`` rows.
+python/rheon/_spec_dcc.py:107:``max(64, next_power_of_two(2 * k))`` rows for ``k`` series, waiting
+python/rheon/_spec_dcc.py:263:given, adaptive doubling starts from ``max(64, next_power_of_two(2 k))``
+python/rheon/_spec_dependence.py:253:window_rows=300,
+python/rheon/_spec_dist.py:360:by ten-point Gauss-Legendre on panels of width ``min(1, 2/√ζ)``; the
+python/rheon/_spec_dist.py:469:statistic ``n (S²/6 + max(K, 0)²/24)`` (Jarque and Bera, 1980, one-sided
+python/rheon/_spec_expectile.py:75:with no feature-count cliff): it checks at ``max(16, 2 * k)`` rows
+python/rheon/_spec_garch.py:98:``max(64, next_power_of_two(8 * n_free))`` rows (64 for standard
+python/rheon/_spec_glm.py:101:feature-count cliff): it checks at ``max(16, 2 * k)`` rows and
+python/rheon/_spec_glm.py:197:``refit_rows=0`` (and no ``refit_span``) or ``fit_intercept=False``;
+python/rheon/_spec_gradient.py:104:Notes). Default ``max(500, 10 * features)`` under ``loss = "huber"``
+python/rheon/_spec_gradient.py:516:b   = weighted least squares at v_i * min(1, delta * s / |r_i|)
+python/rheon/_spec_gradient.py:706:``max(lam, min(1, w1 / W))`` in place of ``lam``. A step is taken in the
+python/rheon/_spec_kalman.py:351:from: with ``min_weight=0``, ``pred_<t>``
+python/rheon/_spec_realized.py:163:bns = sqrt(n) (1 - BV/RV) / sqrt(ϑ max(1, TQ/BV²))      ϑ = π²/4 + π - 5
+python/rheon/_spec_regimes.py:402:warm_rows=500,                                 # seeds the states from 500 rows
+python/rheon/_spec_regimes.py:662:a block of 40 returns under ``min_weight=50`` reports null ``rcov``
+python/rheon/_spec_robust.py:127:``max(500, 10 * features)`` up to 100 features, and off above 100,
+python/rheon/_spec_robust.py:430:u_i = min(1, d * s / |r_i|)
+python/rheon/_spec_robust.py:571:``max(500, 10 * features)`` up to 100 features, and off above 100,
+python/rheon/_spec_tree.py:163:``ceil(grace_period) * max(1, active_leaves)`` learned rows.
+python/rheon/_spec_tree.py:235:grace_period=50.0, delta=1e-4,
+python/rheon/_spec_tree.py:356:every ``ceil(grace_period) * max(1, active_leaves)`` learned rows.
+python/rheon/_spec_tree.py:423:grace_period=50.0, delta=1e-4,
+python/rheon/_spec_trend.py:165:since it sets the level: with ``min_weight=0``, ``pred_<t>`` and
+python/rheon/_warnings.py:301:gap_cap=5.0, min_weight=50.0,
+python/rheon/_warnings.py:311:ReadinessWarning spec "ridge": min_weight = 50
+python/rheon/corr.py:554:``alpha = max(0, min(kappa / T, 1))``, with
+python/rheon/corr.py:661:alpha = 0.0 if gamma <= 0.0 else max(0.0, min((pi - rho) / gamma / t, 1.0))
+python/rheon/gram.py:3518:resid_var = max(resid_var, 0.0)
+python/rheon/polars/_bank.py:1746:``ewridge`` with three coefficients, ``min_weight=10``, a half-life of
+python/rheon/polars/_bank.py:2853:measures=["mi", "xi"], bins=8, bin_warm_rows=100, window_rows=200,
+python/rheon/polars/_basis.py:12:- :func:`hinge`: piecewise-linear hinge terms ``max(0, x - k)`` at given knots.
+python/rheon/polars/_basis.py:498:knot_vals = _validate_knots(knots, min_count=2, who=who)
+python/rheon/polars/_basis.py:632:knot_vals = _validate_knots(knots, min_count=2, who=who)
+python/rheon/polars/_basis.py:701:"""Piecewise-linear hinge terms ``max(0, x - k)`` at given knots.
+python/rheon/polars/_basis.py:711:h_i(x) = max(0, x - k_i),   i = 0 .. len(knots) - 1
+python/rheon/polars/_basis.py:761:knot_vals = _validate_knots(knots, min_count=1, who=who)
+python/rheon/polars/_check.py:211:# by `(ridge / 2) |beta|^2` at default `ridge = 1.0`, `refit_rows = 200`,
+python/rheon/polars/_check.py:527:f"{max(0, 16 - round(math.log10(ratio)))} digits of its "
+python/rheon/polars/_check.py:704:n_targets = max(1, len(spec.get("targets") or ()))
+python/rheon/polars/_check.py:707:n_penalties = max(1, len(penalties)) if isinstance(penalties, list) else 1
+python/rheon/polars/_check.py:709:n_instances = max(1, len(hl)) if isinstance(hl, list) else 1
+python/rheon/polars/_eval_compare.py:307:pval = min(1.0, 2.0 * _native.special_student_t_sf(abs(z), df_t))
+python/rheon/polars/_frame.py:577:rows = max(1, int(out.height * _MORSEL_BYTES // size))
+python/rheon/polars/eval.py:1510::math:`(u_i - l_i) + \frac{2}{\alpha}\bigl(\max(0, l_i - y_i) + \max(0, y_i - u_i)\bigr)`.
+python/rheon/polars/eval.py:3074:lam_pos = max(0, (n_pos - n_neg) / (n_pos + n_neg + 1))
+python/rheon/polars/eval.py:3075:lam_neg = max(0, (n_neg - n_pos) / (n_pos + n_neg + 1))
+python/rheon/polars/ops.py:175:where a sum's default ``min_samples=0`` gives 0.0, as Polars' ``rolling_sum_by``
+python/rheon/polars/ops.py:181:``min_samples=1`` in both: a window with no such trade is then null, where a
+python/rheon/polars/ops.py:198:buy_vwap=rp.ops.ewm_sum(buys.then(notional), half_life="10s", min_samples=1)
+python/rheon/polars/ops.py:199:/ rp.ops.ewm_sum(buys.then("quantity"), half_life="10s", min_samples=1),
+python/rheon/polars/ops.py:615:window holds no row with a value, under the default ``min_samples=0``, and
+python/rheon/polars/sim.py:479:for t in range(max(0, int(edge - half)), min(n, int(edge + half) + 1)):
+python/rheon/spec.py:856:residual over ``sigma``, ``z``: ``C+ = max(0, C+ + d * (z - k))``
+python/rheon/spec.py:857:and ``C- = max(0, C- + d * (-z - k))``, ``d`` the row's clock

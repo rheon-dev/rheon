@@ -1,0 +1,190 @@
+
+==================================== ERRORS ====================================
+_____________ ERROR collecting tests/test_second_opinion_hawkes.py _____________
+ImportError while importing test module '/Users/hgilde/dev/polars-online/.claude/slots/7/tests/test_second_opinion_hawkes.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/Users/hgilde/.local/share/uv/python/cpython-3.14.6-macos-aarch64-none/lib/python3.14/importlib/__init__.py:88: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_second_opinion_hawkes.py:32: in <module>
+    from rheon import polars as rp
+python/rheon/__init__.py:25: in <module>
+    from rheon import corr, gram, spec
+python/rheon/gram.py:78: in <module>
+    from rheon import _rheon as _native
+../../coord/test-impact/classify/noext.py:6: in find_spec
+    raise ImportError("blocked: static-check classification")
+E   ImportError: blocked: static-check classification
+=============================== warnings summary ===============================
+.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234
+.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234
+.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234
+  /Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234: PytestConfigWarning: Failed to import filter module 'None': error::rheon.RheonDeprecationWarning
+    warnings.warn(
+
+.venv/lib/python3.14/site-packages/tick/base/timefunc.py:52
+  /Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/tick/base/timefunc.py:52: SyntaxWarning: "\m" is an invalid escape sequence. Such sequences will not work in the future. Did you mean "\\m"? A raw string is also an option.
+    specific value (:math:`\mathcal{O}(1)`), however this leads us to
+
+.venv/lib/python3.14/site-packages/tick/base/base.py:363
+  /Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/tick/base/base.py:363: SyntaxWarning: "\/" is an invalid escape sequence. Such sequences will not work in the future. Did you mean "\\/"? A raw string is also an option.
+    \/
+
+.venv/lib/python3.14/site-packages/tick/hawkes/model/model_hawkes_expkern_leastsq.py:31
+  /Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/tick/hawkes/model/model_hawkes_expkern_leastsq.py:31: SyntaxWarning: "\m" is an invalid escape sequence. Such sequences will not work in the future. Did you mean "\\m"? A raw string is also an option.
+    * :math:`\mu_i` are the baseline intensities
+
+.venv/lib/python3.14/site-packages/tick/hawkes/model/model_hawkes_expkern_loglik.py:33
+  /Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/tick/hawkes/model/model_hawkes_expkern_loglik.py:33: SyntaxWarning: "\m" is an invalid escape sequence. Such sequences will not work in the future. Did you mean "\\m"? A raw string is also an option.
+    * :math:`\mu_i` are the baseline intensities
+
+.venv/lib/python3.14/site-packages/tick/hawkes/model/model_hawkes_sumexpkern_leastsq.py:35
+  /Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/tick/hawkes/model/model_hawkes_sumexpkern_leastsq.py:35: SyntaxWarning: "\m" is an invalid escape sequence. Such sequences will not work in the future. Did you mean "\\m"? A raw string is also an option.
+    * :math:`\mu_i(t)` are the baseline intensities
+
+.venv/lib/python3.14/site-packages/tick/hawkes/model/model_hawkes_sumexpkern_loglik.py:34
+  /Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/tick/hawkes/model/model_hawkes_sumexpkern_loglik.py:34: SyntaxWarning: "\m" is an invalid escape sequence. Such sequences will not work in the future. Did you mean "\\m"? A raw string is also an option.
+    * :math:`\mu_i` are the baseline intensities
+
+.venv/lib/python3.14/site-packages/tick/hawkes/simulation/hawkes_kernels/hawkes_kernel_0.py:12
+  /Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/tick/hawkes/simulation/hawkes_kernels/hawkes_kernel_0.py:12: SyntaxWarning: "\p" is an invalid escape sequence. Such sequences will not work in the future. Did you mean "\\p"? A raw string is also an option.
+    \phi(t) = 0
+
+.venv/lib/python3.14/site-packages/tick/hawkes/simulation/simu_hawkes.py:28
+  /Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/tick/hawkes/simulation/simu_hawkes.py:28: SyntaxWarning: "\m" is an invalid escape sequence. Such sequences will not work in the future. Did you mean "\\m"? A raw string is also an option.
+    * :math:`\mu_i(t)` are the baseline intensities
+
+.venv/lib/python3.14/site-packages/tick/simulation/weights.py:52
+  /Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/tick/simulation/weights.py:52: SyntaxWarning: "\e" is an invalid escape sequence. Such sequences will not work in the future. Did you mean "\\e"? A raw string is also an option.
+    .. math: (-1)^j \exp(-j / scale)
+
+.venv/lib/python3.14/site-packages/tick/simulation/features.py:4
+  /Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/tick/simulation/features.py:4: DeprecationWarning: Please import `toeplitz` from the `scipy.linalg` namespace; the `scipy.linalg.special_matrices` namespace is deprecated and will be removed in SciPy 2.0.0.
+    from scipy.linalg.special_matrices import toeplitz
+
+.venv/lib/python3.14/site-packages/tick/hawkes/simulation/simu_hawkes_exp_kernels.py:23
+  /Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/tick/hawkes/simulation/simu_hawkes_exp_kernels.py:23: SyntaxWarning: "\m" is an invalid escape sequence. Such sequences will not work in the future. Did you mean "\\m"? A raw string is also an option.
+    - :math:`\mu_i(t)` are the baseline intensities
+
+.venv/lib/python3.14/site-packages/tick/hawkes/simulation/simu_hawkes_sumexp_kernels.py:24
+  /Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/tick/hawkes/simulation/simu_hawkes_sumexp_kernels.py:24: SyntaxWarning: "\m" is an invalid escape sequence. Such sequences will not work in the future. Did you mean "\\m"? A raw string is also an option.
+    - :math:`\mu_i(t)` are the baseline intensities
+
+.venv/lib/python3.14/site-packages/tick/hawkes/inference/hawkes_adm4.py:29
+  /Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/tick/hawkes/inference/hawkes_adm4.py:29: SyntaxWarning: "\m" is an invalid escape sequence. Such sequences will not work in the future. Did you mean "\\m"? A raw string is also an option.
+    * :math:`\mu_i` are the baseline intensities
+
+.venv/lib/python3.14/site-packages/tick/prox/base/prox.py:59
+  /Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/tick/prox/base/prox.py:59: SyntaxWarning: "\|" is an invalid escape sequence. Such sequences will not work in the future. Did you mean "\\|"? A raw string is also an option.
+    argmin_x \\big( f(x) + \\frac{1}{2} \|x - v\|_2^2 \\big)
+
+.venv/lib/python3.14/site-packages/tick/linear_model/model_linreg.py:39
+  /Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/tick/linear_model/model_linreg.py:39: SyntaxWarning: "\i" is an invalid escape sequence. Such sequences will not work in the future. Did you mean "\\i"? A raw string is also an option.
+    for :math:`y, y' \in \mathbb R`. Data is passed to this model through the
+
+.venv/lib/python3.14/site-packages/tick/linear_model/model_logreg.py:38
+  /Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/tick/linear_model/model_logreg.py:38: SyntaxWarning: "\i" is an invalid escape sequence. Such sequences will not work in the future. Did you mean "\\i"? A raw string is also an option.
+    for :math:`y \in \{ -1, 1\}` and :math:`y' \in \mathbb R`. Data is passed
+
+.venv/lib/python3.14/site-packages/tick/linear_model/model_poisreg.py:48
+  /Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/tick/linear_model/model_poisreg.py:48: SyntaxWarning: "\i" is an invalid escape sequence. Such sequences will not work in the future. Did you mean "\\i"? A raw string is also an option.
+    whenever ``link='identity'``,  for :math:`y \in \mathbb N` and
+
+.venv/lib/python3.14/site-packages/tick/linear_model/model_hinge.py:39
+  /Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/tick/linear_model/model_hinge.py:39: SyntaxWarning: "\i" is an invalid escape sequence. Such sequences will not work in the future. Did you mean "\\i"? A raw string is also an option.
+    for :math:`y \in \{ -1, 1\}` and :math:`y' \in \mathbb R`. Data is passed
+
+.venv/lib/python3.14/site-packages/tick/linear_model/model_smoothed_hinge.py:43
+  /Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/tick/linear_model/model_smoothed_hinge.py:43: SyntaxWarning: "\i" is an invalid escape sequence. Such sequences will not work in the future. Did you mean "\\i"? A raw string is also an option.
+    for :math:`y \in \{ -1, 1\}` and :math:`y' \in \mathbb R`,
+
+.venv/lib/python3.14/site-packages/tick/linear_model/model_quadratic_hinge.py:42
+  /Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/tick/linear_model/model_quadratic_hinge.py:42: SyntaxWarning: "\i" is an invalid escape sequence. Such sequences will not work in the future. Did you mean "\\i"? A raw string is also an option.
+    for :math:`y \in \{ -1, 1\}` and :math:`y' \in \mathbb R`. Data is passed
+
+.venv/lib/python3.14/site-packages/tick/robust/model_epsilon_insensitive.py:33
+  /Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/tick/robust/model_epsilon_insensitive.py:33: SyntaxWarning: "\i" is an invalid escape sequence. Such sequences will not work in the future. Did you mean "\\i"? A raw string is also an option.
+    for :math:`y, y' \in \mathbb R`, where :math:`\epsilon > 0` can be tuned
+
+.venv/lib/python3.14/site-packages/tick/robust/model_modified_huber.py:38
+  /Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/tick/robust/model_modified_huber.py:38: SyntaxWarning: "\i" is an invalid escape sequence. Such sequences will not work in the future. Did you mean "\\i"? A raw string is also an option.
+    for :math:`y \in \{ -1, 1\}` and :math:`y' \in \mathbb R`. Data is passed
+
+.venv/lib/python3.14/site-packages/tick/solver/base/first_order.py:274
+  /Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/tick/solver/base/first_order.py:274: SyntaxWarning: "is not" with 'str' literal. Did you mean "!="?
+    if x0 is not None and self.dtype is not "float64":
+
+.venv/lib/python3.14/site-packages/tick/solver/agd.py:27
+  /Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/tick/solver/agd.py:27: SyntaxWarning: "\s" is an invalid escape sequence. Such sequences will not work in the future. Did you mean "\\s"? A raw string is also an option.
+    t_{k+1} &\\gets \\frac{1 + \sqrt{1 + 4 t_k^2}}{2} \\\\
+
+.venv/lib/python3.14/site-packages/tick/solver/scpg.py:30
+  /Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/tick/solver/scpg.py:30: SyntaxWarning: "\|" is an invalid escape sequence. Such sequences will not work in the future. Did you mean "\\|"? A raw string is also an option.
+    \\beta_k &\\gets \\sqrt{L_k} \| d^k \|_2 \\\\
+
+.venv/lib/python3.14/site-packages/tick/solver/sgd.py:40
+  /Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/tick/solver/sgd.py:40: SyntaxWarning: "\e" is an invalid escape sequence. Such sequences will not work in the future. Did you mean "\\e"? A raw string is also an option.
+    each iteration, where :math:`\\eta_t = \eta / (t + 1)`, with
+
+.venv/lib/python3.14/site-packages/tick/solver/sdca.py:34
+  /Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/tick/solver/sdca.py:34: SyntaxWarning: "\l" is an invalid escape sequence. Such sequences will not work in the future. Did you mean "\\l"? A raw string is also an option.
+    where :math:`\lambda` is tuned with the ``l_l2sq`` (see below). Now, putting
+
+.venv/lib/python3.14/site-packages/tick/solver/gfb.py:78
+  /Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/tick/solver/gfb.py:78: SyntaxWarning: "\l" is an invalid escape sequence. Such sequences will not work in the future. Did you mean "\\l"? A raw string is also an option.
+    where :math:`f` has a smooth gradient and :math:`g_1, \ldots, g_P` are
+
+.venv/lib/python3.14/site-packages/tick/solver/adagrad.py:45
+  /Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/tick/solver/adagrad.py:45: SyntaxWarning: "\g" is an invalid escape sequence. Such sequences will not work in the future. Did you mean "\\g"? A raw string is also an option.
+    & \\quad d_j \gets d_j + g_j^2 \\\\
+
+.venv/lib/python3.14/site-packages/tick/hawkes/inference/base/learner_hawkes_param.py:29
+  /Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/tick/hawkes/inference/base/learner_hawkes_param.py:29: SyntaxWarning: "\m" is an invalid escape sequence. Such sequences will not work in the future. Did you mean "\\m"? A raw string is also an option.
+    * :math:`\mu_i` are the baseline intensities
+
+.venv/lib/python3.14/site-packages/tick/plot/plot_hawkes.py:283
+  /Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/tick/plot/plot_hawkes.py:283: SyntaxWarning: "\m" is an invalid escape sequence. Such sequences will not work in the future. Did you mean "\\m"? A raw string is also an option.
+    ax.set_ylabel("$\mu_{}(t)$".format(i), fontsize=18)
+
+.venv/lib/python3.14/site-packages/tick/plot/plot_point_processes.py:72
+  /Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/tick/plot/plot_point_processes.py:72: SyntaxWarning: "\i" is an invalid escape sequence. Such sequences will not work in the future. Did you mean "\\i"? A raw string is also an option.
+    label += ', $t \in [{}, {}]$'.format(label_t_min, label_t_max)
+
+.venv/lib/python3.14/site-packages/tick/hawkes/inference/hawkes_basis_kernels.py:26
+  /Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/tick/hawkes/inference/hawkes_basis_kernels.py:26: SyntaxWarning: "\m" is an invalid escape sequence. Such sequences will not work in the future. Did you mean "\\m"? A raw string is also an option.
+    * :math:`\mu_i` are the baseline intensities
+
+.venv/lib/python3.14/site-packages/tick/hawkes/inference/hawkes_conditional_law.py:29
+  /Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/tick/hawkes/inference/hawkes_conditional_law.py:29: SyntaxWarning: "\m" is an invalid escape sequence. Such sequences will not work in the future. Did you mean "\\m"? A raw string is also an option.
+    * :math:`\mu_i` are the baseline intensities
+
+.venv/lib/python3.14/site-packages/tick/hawkes/inference/hawkes_em.py:26
+  /Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/tick/hawkes/inference/hawkes_em.py:26: SyntaxWarning: "\m" is an invalid escape sequence. Such sequences will not work in the future. Did you mean "\\m"? A raw string is also an option.
+    * :math:`\mu_i` are the baseline intensities
+
+.venv/lib/python3.14/site-packages/tick/hawkes/inference/hawkes_expkern_fixeddecay.py:28
+  /Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/tick/hawkes/inference/hawkes_expkern_fixeddecay.py:28: SyntaxWarning: "\m" is an invalid escape sequence. Such sequences will not work in the future. Did you mean "\\m"? A raw string is also an option.
+    * :math:`\mu_i` are the baseline intensities
+
+.venv/lib/python3.14/site-packages/tick/hawkes/inference/hawkes_sumexpkern_fixeddecay.py:25
+  /Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/tick/hawkes/inference/hawkes_sumexpkern_fixeddecay.py:25: SyntaxWarning: "\m" is an invalid escape sequence. Such sequences will not work in the future. Did you mean "\\m"? A raw string is also an option.
+    * :math:`\mu_i(t)` are the baseline intensities
+
+.venv/lib/python3.14/site-packages/tick/hawkes/inference/hawkes_sumgaussians.py:28
+  /Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/tick/hawkes/inference/hawkes_sumgaussians.py:28: SyntaxWarning: "\m" is an invalid escape sequence. Such sequences will not work in the future. Did you mean "\\m"? A raw string is also an option.
+    * :math:`\mu_i` are the baseline intensities
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+ERROR tests/test_second_opinion_hawkes.py
+=========================== warnings summary (final) ===========================
+.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234
+  /Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234: PytestConfigWarning: Failed to import filter module 'None': error::rheon.RheonDeprecationWarning
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+!!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!
+42 warnings, 1 error in 1.55s
+/Users/hgilde/dev/polars-online/.claude/slots/7/.venv/lib/python3.14/site-packages/_pytest/config/__init__.py:2234: PytestConfigWarning: Failed to import filter module 'None': error::rheon.RheonDeprecationWarning
+  warnings.warn(

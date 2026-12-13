@@ -1,0 +1,4 @@
+rheon.WrongTypeError
+====================
+
+.. autoclass:: rheon.WrongTypeError

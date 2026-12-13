@@ -1,0 +1,55 @@
+phi1 Gamma cv 0.5: served 198886 of 200000
+phi1 Gamma cv 0.5: nu ( 2,   50]: served   9612 of  10000, mse 0.0410, reading 0.1599, mse/reading 0.256, at the true phi 1.024
+phi1 Gamma cv 0.5: nu (50,  120]: served  24005 of  24005, mse 0.0086, reading 0.0355, mse/reading 0.242, at the true phi 0.966
+phi1 Gamma cv 0.5: nu (120,  300]: served 165192 of 165192, mse 0.0053, reading 0.0216, mse/reading 0.245, at the true phi 0.980
+phi1 Gamma cv 0.5: nu (300, 1000]: served      0 of      0, mse 0.0000, reading 0.0000, mse/reading NaN, at the true phi NaN
+phi1 Gamma cv 0.5: nu (1000,  inf]: served      0 of      0, mse 0.0000, reading 0.0000, mse/reading NaN, at the true phi NaN
+phi1 Gamma cv 0.5: nu ( 2,   50]: estimate/phi over every row: mean 19.27, 10% 0.46, median 0.93, 90% 1.89, share under half 0.121
+phi1 Gamma cv 0.5: nu (50,  120]: estimate/phi over every row: mean 2.38, 10% 0.77, median 1.00, 90% 1.31, share under half 0.001
+phi1 Gamma cv 0.5: nu (120,  300]: estimate/phi over every row: mean 1.05, 10% 0.84, median 1.01, 90% 1.22, share under half 0.000
+phi1 Gamma cv 0.5: readings in [0.5, 1]: rows 585, mse/reading 0.225
+phi1 Gamma cv 0.5: against the gate at the true phi: it serves 199466 (this gate withholds 580 of them); it withholds 334 (this gate serves 0 of them, their mse 0.000); mse of all this gate serves 0.0075
+phi1 Gamma cv 1: served 198906 of 200000
+phi1 Gamma cv 1: nu ( 2,   50]: served   9635 of  10000, mse 0.1478, reading 0.1606, mse/reading 0.920, at the true phi 0.920
+phi1 Gamma cv 1: nu (50,  120]: served  23999 of  23999, mse 0.0405, reading 0.0358, mse/reading 1.129, at the true phi 1.129
+phi1 Gamma cv 1: nu (120,  300]: served 165200 of 165200, mse 0.0212, reading 0.0216, mse/reading 0.978, at the true phi 0.978
+phi1 Gamma cv 1: nu (300, 1000]: served      0 of      0, mse 0.0000, reading 0.0000, mse/reading NaN, at the true phi NaN
+phi1 Gamma cv 1: nu (1000,  inf]: served      0 of      0, mse 0.0000, reading 0.0000, mse/reading NaN, at the true phi NaN
+phi1 Gamma cv 1: nu ( 2,   50]: estimate/phi over every row: mean 26180.44, 10% 0.39, median 1.18, 90% 6.45, share under half 0.142
+phi1 Gamma cv 1: nu (50,  120]: estimate/phi over every row: mean 1966.71, 10% 0.76, median 1.15, 90% 2.14, share under half 0.004
+phi1 Gamma cv 1: nu (120,  300]: estimate/phi over every row: mean 48.96, 10% 0.80, median 1.03, 90% 1.41, share under half 0.000
+phi1 Gamma cv 1: readings in [0.5, 1]: rows 596, mse/reading 0.760
+phi1 Gamma cv 1: against the gate at the true phi: it serves 198906 (this gate withholds 0 of them); it withholds 894 (this gate serves 0 of them, their mse 0.000); mse of all this gate serves 0.0298
+phi1 Gamma cv 2: served 198865 of 200000
+phi1 Gamma cv 2: nu ( 2,   50]: served   9602 of  10000, mse 0.7506, reading 0.1619, mse/reading 4.636, at the true phi 1.159
+phi1 Gamma cv 2: nu (50,  120]: served  23999 of  23999, mse 0.1572, reading 0.0361, mse/reading 4.360, at the true phi 1.090
+phi1 Gamma cv 2: nu (120,  300]: served 165200 of 165200, mse 0.0883, reading 0.0217, mse/reading 4.077, at the true phi 1.019
+phi1 Gamma cv 2: nu (300, 1000]: served      0 of      0, mse 0.0000, reading 0.0000, mse/reading NaN, at the true phi NaN
+phi1 Gamma cv 2: nu (1000,  inf]: served      0 of      0, mse 0.0000, reading 0.0000, mse/reading NaN, at the true phi NaN
+phi1 Gamma cv 2: nu ( 2,   50]: estimate/phi over every row: mean 734154787573130.50, 10% 0.32, median 2.88, 90% 47.12, share under half 0.142
+phi1 Gamma cv 2: nu (50,  120]: estimate/phi over every row: mean 55119684968820.77, 10% 0.91, median 2.12, 90% 11.66, share under half 0.011
+phi1 Gamma cv 2: nu (120,  300]: estimate/phi over every row: mean 1343159399245.01, 10% 0.76, median 1.17, 90% 2.14, share under half 0.003
+phi1 Gamma cv 2: readings in [0.5, 1]: rows 626, mse/reading 2.712
+phi1 Gamma cv 2: against the gate at the true phi: it serves 197016 (this gate withholds 0 of them); it withholds 2784 (this gate serves 1849 of them, their mse 1.676); mse of all this gate serves 0.1290
+phi1 Tweedie cv 1: served 198904 of 200000
+phi1 Tweedie cv 1: nu ( 2,   50]: served   9631 of  10000, mse 0.1463, reading 0.1435, mse/reading 1.020, at the true phi 1.020
+phi1 Tweedie cv 1: nu (50,  120]: served  23999 of  23999, mse 0.0331, reading 0.0309, mse/reading 1.071, at the true phi 1.071
+phi1 Tweedie cv 1: nu (120,  300]: served 165200 of 165200, mse 0.0181, reading 0.0185, mse/reading 0.979, at the true phi 0.979
+phi1 Tweedie cv 1: nu (300, 1000]: served      0 of      0, mse 0.0000, reading 0.0000, mse/reading NaN, at the true phi NaN
+phi1 Tweedie cv 1: nu (1000,  inf]: served      0 of      0, mse 0.0000, reading 0.0000, mse/reading NaN, at the true phi NaN
+phi1 Tweedie cv 1: nu ( 2,   50]: estimate/phi over every row: mean 59352737425.69, 10% 0.46, median 1.06, 90% 4.23, share under half 0.113
+phi1 Tweedie cv 1: nu (50,  120]: estimate/phi over every row: mean 4456150453.62, 10% 0.79, median 1.05, 90% 1.61, share under half 0.000
+phi1 Tweedie cv 1: nu (120,  300]: estimate/phi over every row: mean 108587710.99, 10% 0.84, median 1.01, 90% 1.26, share under half 0.000
+phi1 Tweedie cv 1: readings in [0.5, 1]: rows 513, mse/reading 0.928
+phi1 Tweedie cv 1: against the gate at the true phi: it serves 198904 (this gate withholds 0 of them); it withholds 896 (this gate serves 0 of them, their mse 0.000); mse of all this gate serves 0.0263
+phi1 Tweedie cv 2: served 198751 of 200000
+phi1 Tweedie cv 2: nu ( 2,   50]: served   9496 of  10000, mse 0.7670, reading 0.1775, mse/reading 4.320, at the true phi 1.080
+phi1 Tweedie cv 2: nu (50,  120]: served  23996 of  23996, mse 0.1295, reading 0.0317, mse/reading 4.091, at the true phi 1.023
+phi1 Tweedie cv 2: nu (120,  300]: served 165200 of 165200, mse 0.0728, reading 0.0185, mse/reading 3.925, at the true phi 0.981
+phi1 Tweedie cv 2: nu (300, 1000]: served      0 of      0, mse 0.0000, reading 0.0000, mse/reading NaN, at the true phi NaN
+phi1 Tweedie cv 2: nu (1000,  inf]: served      0 of      0, mse 0.0000, reading 0.0000, mse/reading NaN, at the true phi NaN
+phi1 Tweedie cv 2: nu ( 2,   50]: estimate/phi over every row: mean 370814.15, 10% 0.42, median 2.88, 90% 24.68, share under half 0.118
+phi1 Tweedie cv 2: nu (50,  120]: estimate/phi over every row: mean 27845.98, 10% 0.86, median 1.64, 90% 5.67, share under half 0.002
+phi1 Tweedie cv 2: nu (120,  300]: estimate/phi over every row: mean 679.55, 10% 0.79, median 1.07, 90% 1.61, share under half 0.000
+phi1 Tweedie cv 2: readings in [0.5, 1]: rows 766, mse/reading 3.545
+phi1 Tweedie cv 2: against the gate at the true phi: it serves 196636 (this gate withholds 0 of them); it withholds 3164 (this gate serves 2115 of them, their mse 1.879); mse of all this gate serves 0.1131

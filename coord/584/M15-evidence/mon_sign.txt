@@ -1,0 +1,8 @@
+T=200 stable, scales steady: shipped flag=0.038 withheld(null)=0.002 | linear Q>crit=0.040 | quadrant CUSUM>crit=0.043
+T=200 stable, x's scale doubles at 0.3T: shipped flag=0.000 withheld(null)=0.523 | linear Q>crit=0.523 | quadrant CUSUM>crit=0.044
+T=200 0.5->0.8, scales steady: shipped flag=0.836 withheld(null)=0.042 | linear Q>crit=0.877 | quadrant CUSUM>crit=0.415
+T=200 0.5->0.8 and x's scale doubles at 0.3T: shipped flag=0.047 withheld(null)=0.912 | linear Q>crit=0.959 | quadrant CUSUM>crit=0.416
+T=1000 stable, scales steady: shipped flag=0.045 withheld(null)=0.002 | linear Q>crit=0.047 | quadrant CUSUM>crit=0.054
+T=1000 stable, x's scale doubles at 0.3T: shipped flag=0.000 withheld(null)=1.000 | linear Q>crit=1.000 | quadrant CUSUM>crit=0.050
+T=1000 0.5->0.8, scales steady: shipped flag=0.948 withheld(null)=0.052 | linear Q>crit=1.000 | quadrant CUSUM>crit=0.990
+T=1000 0.5->0.8 and x's scale doubles at 0.3T: shipped flag=0.000 withheld(null)=1.000 | linear Q>crit=1.000 | quadrant CUSUM>crit=0.988

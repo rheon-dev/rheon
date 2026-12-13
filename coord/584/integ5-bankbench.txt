@@ -1,0 +1,180 @@
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `rheon-bank` (test "thresholds") generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.18s
+     Running unittests src/lib.rs (target/debug/deps/rheon_bank-a537059376cbffc9)
+
+running 2 tests
+test spec::tests::a_bare_infinity_outside_a_string_becomes_the_word_a_spec_reads ... ok
+test spec::tests::infinity_inside_a_string_is_left_as_it_is ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/fixtures.rs (target/debug/deps/fixtures-c20323428b4cc5cb)
+
+running 1 test
+test every_bank_fixture_continues_the_same_through_the_plain_columns ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.49s
+
+     Running tests/parity.rs (target/debug/deps/parity-3120ad104513e9b1)
+
+running 4 tests
+test more_seeds_give_the_frame_paths_outputs_and_state_to_the_bit ... ignored, extended: more seeds and threads of the realistic stream
+test the_stream_covers_every_kind_of_output_field ... ok
+test a_realistic_stream_gives_the_frame_paths_outputs_and_state_to_the_bit ... ok
+test one_thread_gives_the_same_bits ... ok
+
+test result: ok. 3 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.35s
+
+     Running tests/thresholds.rs (target/debug/deps/thresholds-dbfef68170ab1863)
+
+running 15 tests
+test a_bare_infinity_reads_as_the_word_inf_and_a_nan_is_refused ... ok
+test a_mask_of_every_row_is_no_mask ... ok
+test a_refused_call_says_what_the_frame_path_says ... ok
+test a_raw_chunks_clock_meets_the_spec_s_clock_parameters ... ok
+test a_spec_error_names_the_field_and_a_refused_parameter_names_the_spec ... ok
+test a_zone_must_be_a_time_zones_name ... ok
+test a_dropped_group_is_gone_and_starts_cold ... ok
+test an_integer_clock_keeps_its_width ... ok
+test a_mask_is_a_null_and_a_nan_is_a_nan ... ok
+test arguments_out_of_range_are_refused ... ok
+test lengths_that_disagree_are_refused_and_lengths_that_agree_are_not ... ok
+test list_offsets_must_rise_from_zero_to_the_values ... ok
+test the_arrow_calls_give_the_plain_calls_bits ... ok
+test a_raw_nanosecond_clock_writes_its_clock_fields_as_instants ... ok
+test a_state_and_a_checkpoint_go_to_a_path_and_back ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+     Running unittests src/lib.rs (target/debug/deps/rheon_bench-0d4019b4e816bb61)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/allocations.rs (target/debug/deps/allocations-d0b475d967707e1b)
+
+running 28 tests
+test deco_standardises_a_row_once ... ok
+test corrchange_reads_its_rows_where_they_are ... ok
+test ew_cov_with_lags_allocates_no_more_than_without ... ok
+test ar_reads_its_system_in_place ... ok
+test ewridge_reads_its_kish_sizes_in_place ... ok
+test bocpd_keeps_its_rows_working_space ... ok
+test ewridge_reads_its_prediction_and_shares_into_kept_buffers ... ok
+test a_windowed_row_reads_its_window_in_kept_buffers ... ok
+test feature_health_and_specification_allocate_nothing_a_row ... ok
+test hmm_and_deco_keep_their_factors_working_space ... ok
+test hmm_builds_its_transition_matrix_once_a_row ... ok
+test ewridge_solves_allocate_nothing_in_any_system ... ok
+test ewridge_keeps_its_solves_working_space ... ok
+test huber_reports_its_scales_into_the_kept_buffer ... ok
+test hmm_with_a_shared_covariance_allocates_nothing_a_row ... ok
+test bandit_reads_its_factors_in_kept_buffers ... ok
+test sarima_keeps_its_steps_working_space ... ok
+test the_freeze_reserves_the_rows_it_replays ... ok
+test the_held_median_allocates_nothing_a_row ... ok
+test rcov_copies_a_return_into_the_one_its_rings_let_go ... ok
+test the_monitor_kind_copies_a_spans_rows_into_the_last_spans ... ok
+test ew_class_and_quantile_keep_their_buffers_between_rows ... ok
+test the_window_operators_keep_their_pending_list ... ok
+test huber_keeps_its_solves_working_space ... ok
+test lasso_reads_its_selection_errors_in_place ... ok
+test the_cheap_models_step_into_a_kept_buffer_without_allocating ... ok
+test the_window_kind_allocates_nothing_a_row ... ok
+test the_models_since_2_0_step_into_a_kept_buffer has been running for over 60 seconds
+test the_models_since_2_0_step_into_a_kept_buffer ... ok
+
+test result: ok. 28 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 211.88s
+
+     Running tests/bank_allocations.rs (target/debug/deps/bank_allocations-f737189cd35e880c)
+
+running 1 test
+test a_grouped_bank_allocates_for_its_chunk_not_for_each_group ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.22s
+
+     Running tests/corrchange_allocs.rs (target/debug/deps/corrchange_allocs-21983fedc331e806)
+
+running 1 test
+test the_window_kind_allocates_a_few_times_a_row ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+     Running tests/product_memory.rs (target/debug/deps/product_memory-30ebb63f838cf110)
+
+running 2 tests
+test the_models_since_2_0_run_no_product ... ok
+test a_product_allocates_a_bounded_amount_on_each_thread ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.07s
+
+     Running tests/scaling.rs (target/debug/deps/scaling-d828203319b2be53)
+
+running 8 tests
+test every_cell_is_held_by_one_test ... ok
+test every_kind_has_its_cells ... ok
+test the_runner_windows_and_samplers_grow_as_declared ... ok
+test the_linear_models_grow_as_declared ... ok
+test the_moment_models_grow_as_declared ... ok
+test the_bank_grows_as_declared ... ok
+test the_robust_and_gradient_models_grow_as_declared ... ok
+test the_state_and_cluster_models_grow_as_declared has been running for over 60 seconds
+test the_state_and_cluster_models_grow_as_declared ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 64.86s
+
+     Running tests/solve_threads.rs (target/debug/deps/solve_threads-c5f6354bf3802651)
+
+running 1 test
+test only_the_pool_bounds_the_threads_that_multiply ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.81s
+
+     Running tests/window_memory.rs (target/debug/deps/window_memory-d40c3b3922521aad)
+
+running 2 tests
+test a_banks_windowed_ridge_holds_about_what_the_budget_counts ... ok
+test a_snapshot_holds_about_what_the_budget_counts ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.87s
+
+     Running tests/workloads.rs (target/debug/deps/workloads-d1fa00c0c85b6849)
+
+running 13 tests
+test every_clock_case_stamps_every_row_and_caps_none ... ok
+test every_bar_case_closes_bars_through_its_block ... ok
+test every_window_case_reads_its_block_inside_the_first_window ... ok
+test the_bench_names_every_case_and_nothing_else ... ok
+test the_formula_target_case_holds_about_a_thousand_rows ... ok
+test the_invert_case_solves_every_row_of_its_block ... ok
+test every_silent_case_reaches_its_path ... ok
+test every_wide_case_learns_its_block_in_runs_on_its_pool ... ok
+test the_scaling_cells_budgets_toml_holds_are_the_benchs ... ok
+test every_bank_case_learns_its_block_below_the_parallel_threshold ... ok
+test the_poll_cases_are_one_workload_two_ways ... ok
+test every_model_case_predicts_on_every_row_of_its_block ... ok
+test every_model_case_is_the_same_count_of_work_each_time ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 43.40s
+
+   Doc-tests rheon_bank
+
+running 3 tests
+test crates/rheon-bank/src/arrow.rs - arrow (line 24) ... ok
+test crates/rheon-bank/src/checkpoint.rs - checkpoint (line 7) ... ok
+test crates/rheon-bank/src/lib.rs - (line 13) ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+all doctests ran in 2.04s; merged doctests compilation took 0.83s
+   Doc-tests rheon_bench
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

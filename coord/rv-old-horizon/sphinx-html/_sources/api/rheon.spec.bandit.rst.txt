@@ -1,0 +1,4 @@
+rheon.spec.bandit
+=================
+
+.. autofunction:: rheon.spec.bandit

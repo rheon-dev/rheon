@@ -1,0 +1,12 @@
+test extra::regenerate_when_asked ... FAILED
+
+failures:
+--
+thread 'extra::regenerate_when_asked' (579640758) panicked at crates/rheon-polars/tests/state_fixtures_extra/mod.rs:1524:5:
+PRINT_STATE_FIXTURES rewrote 49 fixtures, left 33 as written, and tested nothing; run again without it to test them
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+--
+test result: FAILED. 36 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.25s
+
+error: test failed, to rerun pass `-p rheon-polars --test state_fixtures`

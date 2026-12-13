@@ -1,0 +1,88 @@
+== base run 1 15:19  up 30 days, 16:01, 3 users, load averages: 4.34 6.76 9.95
+base test zz_cost ... COST	realized_decay	99.7 ns/row
+base COST	realized_clock	133.0 ns/row
+base COST	power_variation_clock	274.8 ns/row
+base COST	isotonic_clock	1203.2 ns/row
+base COST	ddsketch_clock	477.9 ns/row
+base COST	krls_clock	7344.0 ns/row
+base COST	expectile_clock	5879.7 ns/row
+base COST	corrchange_clock	35.5 ns/row
+base COST	dependence_clock	2956.0 ns/row
+base COST	sgd	42.8 ns/row
+== head run 1 15:19  up 30 days, 16:01, 3 users, load averages: 4.34 6.76 9.95
+head test zz_cost ... COST	realized_decay	96.3 ns/row
+head COST	realized_clock	123.2 ns/row
+head COST	power_variation_clock	283.5 ns/row
+head COST	isotonic_clock	1187.8 ns/row
+head COST	ddsketch_clock	486.8 ns/row
+head COST	krls_clock	7370.2 ns/row
+head COST	expectile_clock	5980.8 ns/row
+head COST	corrchange_clock	35.2 ns/row
+head COST	dependence_clock	2948.5 ns/row
+head COST	sgd	43.8 ns/row
+== base run 2 15:19  up 30 days, 16:01, 3 users, load averages: 4.34 6.76 9.95
+base test zz_cost ... COST	realized_decay	96.9 ns/row
+base COST	realized_clock	122.3 ns/row
+base COST	power_variation_clock	279.4 ns/row
+base COST	isotonic_clock	1192.5 ns/row
+base COST	ddsketch_clock	478.4 ns/row
+base COST	krls_clock	7369.5 ns/row
+base COST	expectile_clock	5931.5 ns/row
+base COST	corrchange_clock	34.9 ns/row
+base COST	dependence_clock	2935.4 ns/row
+base COST	sgd	42.6 ns/row
+== head run 2 15:19  up 30 days, 16:01, 3 users, load averages: 4.34 6.76 9.95
+head test zz_cost ... COST	realized_decay	96.2 ns/row
+head COST	realized_clock	130.5 ns/row
+head COST	power_variation_clock	280.3 ns/row
+head COST	isotonic_clock	1192.8 ns/row
+head COST	ddsketch_clock	482.0 ns/row
+head COST	krls_clock	7406.7 ns/row
+head COST	expectile_clock	5898.9 ns/row
+head COST	corrchange_clock	35.2 ns/row
+head COST	dependence_clock	2943.0 ns/row
+head COST	sgd	42.6 ns/row
+== base run 3 15:19  up 30 days, 16:01, 3 users, load averages: 4.16 6.69 9.90
+base test zz_cost ... COST	realized_decay	96.4 ns/row
+base COST	realized_clock	121.9 ns/row
+base COST	power_variation_clock	271.4 ns/row
+base COST	isotonic_clock	1189.5 ns/row
+base COST	ddsketch_clock	478.4 ns/row
+base COST	krls_clock	7339.8 ns/row
+base COST	expectile_clock	5901.5 ns/row
+base COST	corrchange_clock	35.2 ns/row
+base COST	dependence_clock	2958.1 ns/row
+base COST	sgd	44.9 ns/row
+== head run 3 15:19  up 30 days, 16:01, 3 users, load averages: 4.16 6.69 9.90
+head test zz_cost ... COST	realized_decay	96.5 ns/row
+head COST	realized_clock	132.5 ns/row
+head COST	power_variation_clock	284.0 ns/row
+head COST	isotonic_clock	1202.2 ns/row
+head COST	ddsketch_clock	480.2 ns/row
+head COST	krls_clock	7363.1 ns/row
+head COST	expectile_clock	5753.0 ns/row
+head COST	corrchange_clock	36.1 ns/row
+head COST	dependence_clock	2968.9 ns/row
+head COST	sgd	44.2 ns/row
+== base run 4 15:19  up 30 days, 16:01, 3 users, load averages: 4.16 6.69 9.90
+base test zz_cost ... COST	realized_decay	96.8 ns/row
+base COST	realized_clock	121.4 ns/row
+base COST	power_variation_clock	270.4 ns/row
+base COST	isotonic_clock	1188.0 ns/row
+base COST	ddsketch_clock	473.9 ns/row
+base COST	krls_clock	7302.9 ns/row
+base COST	expectile_clock	5899.5 ns/row
+base COST	corrchange_clock	35.3 ns/row
+base COST	dependence_clock	2926.3 ns/row
+base COST	sgd	41.9 ns/row
+== head run 4 15:19  up 30 days, 16:01, 3 users, load averages: 4.16 6.69 9.90
+head test zz_cost ... COST	realized_decay	96.3 ns/row
+head COST	realized_clock	129.6 ns/row
+head COST	power_variation_clock	279.8 ns/row
+head COST	isotonic_clock	1190.1 ns/row
+head COST	ddsketch_clock	477.3 ns/row
+head COST	krls_clock	7384.6 ns/row
+head COST	expectile_clock	5747.7 ns/row
+head COST	corrchange_clock	35.3 ns/row
+head COST	dependence_clock	2941.8 ns/row
+head COST	sgd	42.2 ns/row

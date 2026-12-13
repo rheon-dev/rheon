@@ -1,0 +1,4 @@
+rheon.polars.ModelBank.fit_predict
+==================================
+
+.. automethod:: rheon.polars.ModelBank.fit_predict

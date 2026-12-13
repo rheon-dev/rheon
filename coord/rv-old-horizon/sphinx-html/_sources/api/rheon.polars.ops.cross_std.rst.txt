@@ -1,0 +1,4 @@
+rheon.polars.ops.cross_std
+==========================
+
+.. autofunction:: rheon.polars.ops.cross_std

@@ -1,0 +1,416 @@
+REVIEW-M1.md:231:span holds as many slots as observations arrive in it, so it is checked as it runs against `max_state_bytes`
+REVIEW-M1.md:280:- State bounds (537): `b`, `P`, anchor, clocks and at most three basis rows by shape; the ring by `smooth_lag`,
+REVIEW-M1.md:281:  checked at the call against `max_state_bytes` (`Kalman::smoother_bytes`), 64 MiB ceiling.
+REVIEW-M10.md:8:field chain, `rheon-polars`' `spec/diagnostics.rs` (`check_robust_se`, the cap), `spec/readiness.rs`, `spec.rs`'s
+REVIEW-M10.md:46:`crates/rheon-polars/src/spec/diagnostics.rs:449-455` (`has_robust_se`: every unbounded `ewridge` and every `rls`),
+REVIEW-M10.md:194:`rheon.gram.solve` on the same Gram and 0 in the unbounded fit ("dropped (coefficient 0)").
+REVIEW-M10.md:204:`ill_conditioned` as the unbounded fit does. Then `gram.solve`'s "to the bit" holds on every Gram, and `unread`'s
+REVIEW-M10.md:213:The unbounded `ewridge` left that floor for the noise gate because the count does not say when the fit is usable.
+REVIEW-M10.md:219:First principles. The bounded fit is the projection of the unbounded one onto a convex set in the Gram's metric, and a
+REVIEW-M10.md:221:So the unbounded fit's error inflation bounds the bounded fit's estimation error, and the noise gate stays valid, on
+REVIEW-M10.md:224:Fix. Keep `max_error_inflation` (default `sqrt(2)`) for a bounded fit, read from the unbounded system on the same
+REVIEW-M10.md:400:  counted by `state_bytes`; `Fourth` is `p + 1` numbers; `Influence` two; `LinearConstraints` `q(k + 1)` in the
+REVIEW-M10.md:408:- X3: the robust standard errors' byte cap is enforced only where `robust_se_types` or `max_state_bytes` is set
+REVIEW-M11.md:62:| 50 | p = [0.463, 0.537], ridge 0.324 | p = [1.000, 0.000], ridge 0.0014 |
+REVIEW-M11.md:221:`:550-569` (`row_at_scale`); `crates/rheon-core/src/ewm_moments.rs:93-96`, `:703-777` (`validate_term`, no cap);
+REVIEW-M11.md:222:`python/rheon/_spec_moments.py:89` ("No order is capped").
+REVIEW-M11.md:231:Failure. `terms={"t": {"x": 1040}}` (8 KB of state, under the cap) builds and is null on every row with the reason
+REVIEW-M11.md:235:remove the sentence at `ewm_moments.rs:93-96`; say the cap in the docstring where it says none exists.
+REVIEW-M11.md:260:`w²` is 0 below `2^-537` (about `1.5e-162`) and subnormal below `2^-511`. `TargetMoments`, in the same file, still
+REVIEW-M11.md:268:`ewridge("pairwise")` reports no per-target size, while the same rows at weight 1 give all three. Between `2^-537`
+REVIEW-M11.md:278:where one is not 0, so a state at ordinary weights keeps its bytes. Test both sides of `2^-511` and `2^-537`
+REVIEW-M11.md:285:runs in `state_bytes`, in `validate`, again in `new`, and again in `checked`, once a group).
+REVIEW-M11.md:287:What is wrong. The refusal "the state takes N bytes, over max_state_bytes" is reached only after the layout is
+REVIEW-M11.md:294:refuse past the cap; in `derive` push only the support's maximal sums (`below` of the largest covers the rest), and
+REVIEW-M11.md:313:  M19 and X3.
+REVIEW-M11.md:341:  the same index. At the default cap a buffer holds about 10,900 rows. Not measured (no build): for the profiling
+REVIEW-M11.md:344:  `ew_class("diag")` and a diagonal `gmm` lose Kish's size at weights near `1e-160` where `full` keeps it. X3.
+REVIEW-M11.md:366:- 537: summaries, row lags and a row window fixed by the settings and checked at `validate`; clock lag buffers and a
+REVIEW-M11.md:367:  clock ring checked each row through `HeldCap` (warn at half, refuse at the cap); the stacks counted as working bytes.
+REVIEW-M12.md:6:`stream/any_model.rs`, `stream.rs`'s gates and reasons, `stream/state_cap.rs`, `bank.rs`'s cap check, `bank/refusals.rs`,
+REVIEW-M12.md:23:sixth row and daily rows report nothing for ever; and a session change or a capped gap throws the fitted parameters away
+REVIEW-M12.md:45:buffer holds 14,401 slots after five rows and the sixth passes the default cap's 14,526: the bank raises
+REVIEW-M12.md:85:What is wrong. The buffer grows until the gate opens. Where it does not open, the cap is the end state, and the cap is a
+REVIEW-M12.md:86:`ComputeError` for the run. Three things make that ordinary, not exceptional: the cap is the group's, shared by its
+REVIEW-M12.md:95:open is that case, and `gmm` already answers it (`above_max_state_bytes`, "never forced"). Bounded state does not need an
+REVIEW-M12.md:98:Fix. At the cap drop the oldest slots (or stop buffering, as `gmm`), keep trying on the retry grid, and name the row
+REVIEW-M12.md:99:`above_max_state_bytes`; store a run of skipped slots as a count. Then `over` no longer stops the started targets.
+REVIEW-M12.md:113:relative standard error is still 0.17 at 12,137 rows, the next try is past the cap, and the run raises. `order=(0,1,0)`
+REVIEW-M12.md:199:`not_identified`, until the cap raises (M12-3). Nothing names the feature. Under `d = 0` the ones column passes, but its
+REVIEW-M12.md:244:Failure (M12-1's spec). `spec "s": its window would take its state to 262,156 bytes, above the default max_state_bytes … Shorten the
+REVIEW-M12.md:245:window, or raise max_state_bytes`, and at half the cap "it grows with the events inside its window". The state is the
+REVIEW-M12.md:249:`max_state_bytes`, loosen `max_se`, set `spacing`).
+REVIEW-M12.md:324:innovations' law is outside that model. Its influence should be bounded by that condition, or the limitation stated.
+REVIEW-M12.md:369:- No test through the bank of a session change, a capped gap, a clock with `spacing`, or a `Datetime` clock without it.
+REVIEW-M12.md:412:- State bound (lens 537): the rings and the run are fixed by the orders and checked when built; the buffer is checked as
+REVIEW-M12.md:413:  it grows (M12-3 is about what happens at the cap, not about the bound). `ar`: the ring by `max(lags)`, the fits by
+REVIEW-M12.md:425:carries a reason (M12-10). X1, the record's rulings re-derived here: the break (M12-2), the cap (M12-3), `sigma2` in
+REVIEW-M13.md:314:- `holt`'s `state_bytes` against the bytes a state writes: `ets_tests.rs:615` holds only the cap's two sides. The
+REVIEW-M13.md:330:- `vector_ar`: after a session change or a capped gap the next `p` rows have null predictions and a null
+REVIEW-M13.md:379:- 537: `vector_ar`'s and `spectral`'s windows are bounded by `window_budget` (256 MiB refuse by default), their
+REVIEW-M13.md:380:  sums by `max_state_bytes`; `stl`'s ring by `8W + 24`; `holt`'s held rows by `start_rows` (the bound's looseness
+REVIEW-M14.md:89:read, against 20,000 in the incremental update the docs describe (250x). At the 4,681 rows the default 256 KB cap
+REVIEW-M14.md:90:admits for one pair with stamps, 10.9 million a row for that pair (1,170x); at a raised cap the model does not
+REVIEW-M14.md:163:`expired_count`; the core's read gates the row at its true stamp. Pointer for X3/M22: any other model whose
+REVIEW-M14.md:173:`V` are quadratic in the row and unbounded: a row three times too large counts nine times. The module's own warm-up
+REVIEW-M14.md:252:instance, and none of it is in `state_bytes`. For one pair the ring is 24 bytes a row: at the default cap the window
+REVIEW-M14.md:253:admits 10,900 rows and the scratch is 699 KB beside a 256 KB cap; at the 64 MiB ceiling, 171 MiB a group. The
+REVIEW-M14.md:254:derived `Clone` copies it into every `state()` and `restore`. The cap's reason is memory held "beside every other
+REVIEW-M14.md:272:`resolved_bin_warm_rows` is recomputed from the cfg on every call and, where the cap clamps it (from 24 features at
+REVIEW-M14.md:275:`has_valid_state` (`h.rows >= warm`) as damaged; a state within a few hundred bytes of its cap fails `validate`.
+REVIEW-M14.md:296:`tests/test_dependence.py:537-575` (asserts `weight_sum` and the reason only), `dependence/tests.rs:703-748` (six
+REVIEW-M14.md:352:- Out-of-sample (rule 2): every read precedes the row's update; the cap check precedes any mutation.
+REVIEW-M14.md:354:  `PartialEq`; `has_valid_state` holds each form's shape and the cap.
+REVIEW-M14.md:356:- 537 (apart from M14-10): ring, hold, tables, counters and held values are each sized by the spec or checked by
+REVIEW-M15.md:18:state save/load, the clock edges, the cap, the Lemire draw, and the Wave 5 buffer changes all read
+REVIEW-M15.md:77:bounded by `m`: there ν itself is not identified, which is the condition to withhold a cycle's verdict
+REVIEW-M15.md:261:Under `window_size` the held rows are capped (256 KB default, 64 MiB ceiling). Under `window_rows` the
+REVIEW-M15.md:263:(sequential), checked against nothing, and `max_state_bytes` is refused: `window_rows = 10⁷` at ten
+REVIEW-M15.md:347:- The cap: admit before any clock or decay moves, warning once past half, refusal by the bank; counts rows after the trim.
+REVIEW-M16.md:10:where it names `not_identified`, `bank.rs` where it stops a run past a cap, `windows_frame/rows.rs` for
+REVIEW-M16.md:25:In `bocpd`: the new run-time byte cap (256 KiB) is below what the default `max_run` (10,000) lets a quiet stream
+REVIEW-M16.md:34:observation the base rate is read from (`mu` reads 0.85 for 0.5 at a cap of 2.5 mean gaps).
+REVIEW-M16.md:47:What is wrong. PLAN 523 added a run-time cap on the live runs: `run_bytes(runs) > max_state_bytes` (default
+REVIEW-M16.md:49:`"diag"`, so the default cap admits 5,461 runs at one feature. The default `max_run` admits 10,000. On a stream
+REVIEW-M16.md:57:the prior from the first three rows as the default sets it: 6 streams pass the cap (rows 5,461 to 6,789) and the
+REVIEW-M16.md:58:run ends in an error naming `max_state_bytes`; at least 11 raise the half-cap warning. Which streams do is decided
+REVIEW-M16.md:59:by the three-row prior (a prior variance of 0.009 holds 10 runs, one of 5.4 holds every run). Before the cap these
+REVIEW-M16.md:63:First principles. The run vector was already bounded by a setting: at most `max_run` runs, so the state is at
+REVIEW-M16.md:64:most `run_bytes(max_run)`, known at the call (PLAN 537's "checked at call"). A refusal as the rows go in is for a
+REVIEW-M16.md:70:Fix. Take the cap as a count of runs, `N = floor(max_state_bytes / run_bytes(1))`, refused at the call where it
+REVIEW-M16.md:235:`hawkes` the step is the process's time: `G₀₀`, the observation, and every `R`'s decay read the capped step. On
+REVIEW-M16.md:236:the docstring's own process (`mu = 0.5`, `alpha = 0.6`, `beta = 2`; mean gap 0.8) a cap of 5 cuts 6% of the clock
+REVIEW-M16.md:237:and reads `mu = 0.55`; a cap of 2 reads `mu = 0.85`, `alpha = 0.52`; a cap of 1 reads 1.55 and 0.36. For a
+REVIEW-M16.md:239:cap is right where the clock ran with the process stopped (a close, an outage) and wrong for a quiet stretch,
+REVIEW-M16.md:244:- No test steps a default spec (`prune_below = 1e-6`, `max_run = 10,000`, no `max_state_bytes`) through a quiet
+REVIEW-M16.md:245:  stream longer than the cap's 5,461 runs at one feature; `a_long_stationary_stream_…` (`bocpd.rs:3472-3511`) sets
+REVIEW-M16.md:246:  `max_run = 1,000`, the cap's tests set `max_state_bytes` to 2,048 (`tests/test_bocpd.py:1769-1806`,
+REVIEW-M16.md:268:- `hawkes`: no case is saved with `warned = true` or `over` set (a clock window past half its cap, and past it);
+REVIEW-M16.md:272:  `max_state_bytes`, and a run with an empty `m2`), so a regenerated fixture that lost them would pass.
+REVIEW-M16.md:276:- `hawkes.rs:386-390` and `rheon-polars/src/spec.rs:4028-4041`: a spec with no window whose sums pass the cap
+REVIEW-M16.md:279:- `_spec_changepoint.py:234-238`: a `warm_span`'s rows "are held to 256 MiB"; with `max_state_bytes` set they are
+REVIEW-M16.md:280:  held to that (`bocpd/span.rs:51-55`), and `:212-215` says `max_state_bytes` bounds the live runs only.
+REVIEW-M16.md:302:  step on both paths; the cap checked before any field moves.
+REVIEW-M16.md:304:  and cap checks on load; `rebase` of a state saved before the gaps.
+REVIEW-M16.md:321:- X3: M16-1 (`bocpd`'s runs are bounded by `max_run` at the call; the run-time refusal is the wrong instrument).
+REVIEW-M17.md:9:`model_contract` audit entries, MODELS/OUTPUTS/CHANGELOG rows, PLAN 509/535/537/538/552/587 and rule 5's exceptions 24
+REVIEW-M17.md:17:heap, trim, the read-only `count_excluding` and `entries_after`) is correct on every path I traced, with the atomic cap
+REVIEW-M17.md:25:rule, byte accounting that leaves out the sketch's heap, a cap that switches on only with the sketch, three core-only
+REVIEW-M17.md:40:What is wrong: every stamp the stream hands is the row's place on the decayed clock: each step capped at `gap_cap`, a
+REVIEW-M17.md:45:clock keywords, so every clocked audit has a cap, usually far below the window.
+REVIEW-M17.md:51:`step_max = 997`. The same holds for `bank.predict` rows, read at the capped step. Two more consequences: (a) a
+REVIEW-M17.md:79:`distinct_window_size`; (3) on any clock, groups that capped different gaps, or one of which was reset, hold
+REVIEW-M17.md:90:Also: the merged audit's live entries are not held to `max_state_bytes`, so `Audit::restore(&merged.state())` can
+REVIEW-M17.md:100:capped gap in one group.
+REVIEW-M17.md:108:What is wrong: with `over = None` and `warned = true`, the state of any group past half of its cap and under it,
+REVIEW-M17.md:126:What is wrong: `max_state_bytes` is documented as the memory a group's state may hold. A sliding column is counted as
+REVIEW-M17.md:131:clock window the heap alone may hold 393 KB beside a 256 KB cap. The sizes are from the layout rules, not measured;
+REVIEW-M17.md:135:First principles: a cap on bytes counts the bytes held, or says what it leaves out. The heap is bounded by the shape,
+REVIEW-M17.md:147:What is wrong: without `distinct_precision` or `max_state_bytes` no byte is checked: `distinct_cap = 65_536`, 1 MiB a
+REVIEW-M17.md:152:`distinct_cap`, 1 MiB a column, is refused at the call past `max_state_bytes`", which the code does not do and a test
+REVIEW-M17.md:155:First principles: one rule. PLAN 537's cap is for the part the data sizes; here that is the sliding entries. Either
+REVIEW-M17.md:156:(a) the default cap is held against what the sketch adds (its tables and entries) and the whole state only under an
+REVIEW-M17.md:157:explicit `max_state_bytes`, which moves no existing audit and has no cliff; or (b) the whole state is always checked,
+REVIEW-M17.md:163:distinct_precision" from the message when it is at 8. Overlaps X3.
+REVIEW-M17.md:235:`crates/rheon-core/src/audit.rs:1996` (`d_clock >= cap`) against `crates/rheon-core/src/clock.rs:1259, 1343, 1423`
+REVIEW-M17.md:236:(`capped = raw > cfg.gap_cap`); `python/rheon/polars/_check.py:1032-1043`.
+REVIEW-M17.md:239:and drops its lags". A step equal to the cap is capped to itself and breaks nothing. Failure: daily rows on a `Date`
+REVIEW-M17.md:241:null (so `irregular_clock` can never fire), and `check()` reports N breaks where no model capped a step or dropped a
+REVIEW-M17.md:243:test is at the cap exactly (`audit/tests.rs:684-707`), neither side of it.
+REVIEW-M17.md:245:Fix: `d_clock > cap`, the docstrings to "past `gap_cap`", and a test one ulp each side. A stream whose steps sit at
+REVIEW-M17.md:246:the cap changes its clock table, so it needs a CHANGELOG line.
+REVIEW-M17.md:260:   clock and after a capped gap, pooling a row-clock `distinct_window_size`.
+REVIEW-M17.md:265:   `max_state_bytes: Some`, `on_rows: true`, or a temporal (`Ns`) or integer stamp in an entry.
+REVIEW-M17.md:275:  attaches to `n_unique`, which is null past the cap.
+REVIEW-M17.md:308:cap and its refusal are the 537 rule and work as written; the reader is not told the size or how to set
+REVIEW-M17.md:309:`max_state_bytes` for a window. State the formula and one worked figure in the `max_state_bytes` entry and in
+REVIEW-M17.md:363:  future, the stamp's form, `over` only past the cap, bytes within the cap.
+REVIEW-M17.md:364:- Merge refusals: columns, pairs, cap, clock settings, precision, both windows and `closed` must match.
+REVIEW-M18.md:12:states are capped at the call or as they run. The faults are where the code left the published method.
+REVIEW-M18.md:14:small weights and anti-conservative at large ones. `feature_ks_*` under a raised `max_state_bytes` saves
+REVIEW-M18.md:62:The spec check holds the rings to `self.max_state_bytes.unwrap_or(FEATURE_KS_MAX_STATE_BYTES)`. The
+REVIEW-M18.md:66:feature_ks_recent_rows=10_000, max_state_bytes=1_048_576)`. The rings hold 320,000 bytes, under the
+REVIEW-M18.md:67:spec's cap, so the spec validates and runs. `save`, then `load` under the same spec: `Checks::fits`
+REVIEW-M18.md:71:256 KiB per group", the CHANGELOG (line 624) says "bounded by top-level `max_state_bytes`".
+REVIEW-M18.md:73:Fix: `has_shape` takes the cap the spec gives (as `ClockHac::has_shape` takes `cap_bytes`), and one
+REVIEW-M18.md:74:sentence in both docs. Test: save and load at a window between 256 KiB and a raised cap.
+REVIEW-M18.md:117:its row) better than the fallback does, and removes the cap near `sqrt(n / L)` the review saw in DIAG-1
+REVIEW-M18.md:137:`1 − dt / (2 * embargo)`, and refuses the run past `max_state_bytes`. All of it is in
+REVIEW-M18.md:222:before the data; for `|resid|`, which is unbounded, `R = 1` does not give that guarantee either.
+REVIEW-M18.md:249:shrunk to fit the cap. With a clock column, or an infinite half-life, it is still 1,000 rows, not shrunk:
+REVIEW-M18.md:308:`matches_shape` checks the window, the cap and each score and weight. It does not check that the
+REVIEW-M18.md:309:entries fit the cap (`bytes_for(len) <= cap_bytes`), that `over` is past the cap when set, that each
+REVIEW-M18.md:392:  `levels_bound`, `state_bytes` and the cap at the call; `sound` bound by bound; saturation of sums.
+REVIEW-M18.md:400:- `spec/drift.rs`: each range on both sides; the byte cap at the call; a key its kind does not read is
+REVIEW-M18.md:401:  refused. Detectors on forecast slots are never fed, so the cap's slot count is right in effect.
+REVIEW-M18.md:411:  the per-key cap. Bins are closed on the left (`floor(p · B)`), scikit-learn's `calibration_curve` on
+REVIEW-M18.md:426:  `fits`; the half-cap notice; an over-cap ring refuses the run with the cause named.
+REVIEW-M18.md:429:- State (537): ADWIN's window, KSWIN's ring, the p-value ring, the clock kernel's rings and the KS rings
+REVIEW-M18.md:430:  are each named, capped and checked at the call or as they run; the rest is fixed in size. Each of the
+REVIEW-M18.md:431:  p-value rings, the clock kernel and the KS rings takes the whole of `max_state_bytes` separately, which
+REVIEW-M2.md:93:with `e_i` capped at `25ψ_i` (`h = 100`); 0.722 against 0.778 at `h = 400`; before the row 0.92.
+REVIEW-M2.md:96:the cap is a calibration, e.g. 95% Gaussian efficiency, not a row count). Fix: bound each row's contribution to `ŝ`
+REVIEW-M2.md:112:the spec is built (`cluster/kmeans.rs:366-376`, `bocpd.rs:646`); `hmm` does not, and only its `warm_span` is capped
+REVIEW-M2.md:115:comment names this very pair (`k = 2^62` with `warm_rows = 2^62`) and capped only `k`. Fix: refuse a `warm_rows`
+REVIEW-M2.md:150:`hmm.rs:712-718`, `hmm/options.rs:382-408`, docstring `:105-114, 152-165`. The smoother's cap defaults to 256 KiB
+REVIEW-M2.md:152:`hmm(warm_span="1d", smooth_lag=5000, max_state_bytes=1_000_000)` sized for the smoother silently cuts the warm-up
+REVIEW-M2.md:154:262,144" for both. Each data-dependent part should have its own named cap; at least say what the one option does.
+REVIEW-M2.md:219:- Warm span: cap admitted before any field moves, half-cap warning on the seeding row, refusal on load past the cap.
+REVIEW-M19.md:18:loses doublings it cannot afford: at the default `max_state_bytes` a replay never starts on three or four clusters four
+REVIEW-M19.md:24:`pca`'s gate holds its 1% level only for normal rows (4.6% at t(8), 13 to 17% at t(5), measured). The 552 and 537
+REVIEW-M19.md:25:lenses each turn up items: `huber_refit_rows`' 500, the span refit's `k` rows, `gmm`'s uncapped fixed state and
+REVIEW-M19.md:49:+10) and the next try, at 4,096, is past the buffer: `above_max_state_bytes`, for good. Over six seeds 4 of 6 never
+REVIEW-M19.md:54:First principles: a likelihood is unbounded at a component that its rows do not identify, so it cannot rank a fit
+REVIEW-M19.md:57:default cap, expect a start) and report if it passes today. In the replay this change alone starts 4 of 6 seeds at
+REVIEW-M19.md:63:`REFIT_RUNS_PER_ROW · cap` never fires), `:654-663` (`span_due`); `crates/rheon-core/src/robust.rs:1951-1996`
+REVIEW-M19.md:64:(`span_row_delta`), `:2039-2063` (`buffer_row`, the only caller of `span_due`), `:3058-3083` (the cap). `sgd`'s span
+REVIEW-M19.md:85:`python/rheon/_spec_cluster.py` (`gmm`, *The start* and `max_state_bytes`).
+REVIEW-M19.md:92:   refuse a buffer whose rows cannot pass condition 1 (`rows ≤ K · need`), naming the `max_state_bytes` that can; on
+REVIEW-M19.md:161:1. `gmm`: `max_state_bytes` bounds the buffer alone. The started components (`K` accumulators of `k²` under
+REVIEW-M19.md:165:   (`gmm.rs:211-217`) refuses only 0 and never calls `clock_span::check_max_state_bytes`, so `max_state_bytes =
+REVIEW-M19.md:168:   the cap as `StreamPcaCfg::validate` makes.
+REVIEW-M19.md:171:   `takes_model_max_state_bytes` (`spec/diagnostics.rs:108-143`) leaves `kmeans` out, so `max_state_bytes` is
+REVIEW-M19.md:173:   Fix: `kmeans` takes `max_state_bytes` for its span warm-up at the common default, as `hmm` and `bocpd` do.
+REVIEW-M19.md:176:   ("Lower max_atoms to at most N") can be refused by the next release, and a state saved at the cap fails
+REVIEW-M19.md:177:   `has_shape` (`krls.rs:738`) as damaged. Fix: a constant for the header, so the cap's verdict is a function of the
+REVIEW-M19.md:292:  coordinate (Engel's approximation, bounded by `√(ald_threshold · k(x, x))` a coordinate), which the Rust module
+REVIEW-M19.md:323:  `start_due`, the cadences' clocks restarting at the seeding, the atomic cap refusal ahead of every mutation, the
+REVIEW-M19.md:333:  Schur pivot, `n_eff` as the window's weight before the row, the atomic cap, `predict` trimming a clone.
+REVIEW-M19.md:351:- X3: M19-7; `Isotonic`'s byte accounting if it also starts from `size_of`.
+REVIEW-M19.md:352:- P3: `takes_model_max_state_bytes` leaves out `kmeans` (M19-7.2).
+REVIEW-M20.md:6:`predict_with`; `clock_span.rs`'s `HeldCap` and the cap constants; the wiring (`rheon-polars/src/spec/tree.rs` and
+REVIEW-M20.md:8:where it stops a run past a state cap); `python/rheon/_spec_tree.py`, `_spec_anomaly.py`, `_spec_isotonic.py` whole;
+REVIEW-M20.md:13:Numbers marked *port* come from Python ports of the split and cap paths, read from the source, and numbers marked
+REVIEW-M20.md:21:origin, the windows, `n_eff` and the cap each do what the docstring says, and the tests hold it to scikit-learn on
+REVIEW-M20.md:25:could be scored" into "the null split won" and deactivates the leaf for good: a leaf the memory cap reactivates is
+REVIEW-M20.md:44:`enforce_cap` reactivates a capped leaf with `active = true; capped = false; obs = None` and leaves
+REVIEW-M20.md:45:`last_split_attempt` where it was. The leaf kept adding to `counts` while capped, so on its first learned row
+REVIEW-M20.md:49:popped best is the null split, and the leaf goes `active = false, capped = false`: out of `enforce_cap`'s
+REVIEW-M20.md:53:Scenario (*port*, `clf_cap_reactivation.py`): the Rust unit test's own capped stream (`k = 5`, 2 classes,
+REVIEW-M20.md:54:`max_state_bytes = 1500`, `grace_period = 30`, `tau = 0.1`), 20,000 rows, three seeds: 15, 12 and 12 leaves, of
+REVIEW-M20.md:98:First principles: the memory cap already bounds what an idle leaf's observers cost, and the cap manager already
+REVIEW-M20.md:102:the cap's ranking that takes the observers, since that is reversible. This reverses the record's departure 3, and
+REVIEW-M20.md:212:`ReadinessWarning` naming the feature when the share is material, as `isotonic` warns at half its cap.
+REVIEW-M20.md:271:- a capped classifier whose reactivated leaf is still alive and splits later (M20-1);
+REVIEW-M20.md:296:children eligible. Under a tight cap a child at `max_depth`, which will drop its observers on its first row,
+REVIEW-M20.md:298:also be marked `capped`, which keeps `any(capped)` true and the recheck running. Fix: `active = depth <
+REVIEW-M20.md:306:`(cap / n_targets - struct) / (k (2 + 40 max_slots))`: 10 at `k = 20`, 5 at `k = 10, max_slots = 128` (no
+REVIEW-M20.md:313:Every other model's default `max_state_bytes` is 256 KB; the default forest (10 trees of height 8) holds
+REVIEW-M20.md:315:so. Use the shared default; a taller forest then names its cap as any model does. (`state_bytes` also leaves
+REVIEW-M20.md:342:- `docs/OUTPUTS.md:889` and `_spec_anomaly.py:247-249`: the score is "unbounded above"; it is at most
+REVIEW-M20.md:355:- `max_state_bytes` is called "packed" bytes for the two Hoeffding trees and "serialized" bytes for the two
+REVIEW-M20.md:375:  past `max_depth`, bad feature indices, unsorted or over-long observers, `active && capped` and reserved bytes
+REVIEW-M20.md:376:  past the cap; `rcf`'s refuses bad links, counts, boxes, slots and FIFO accounting, and by reading no tampered
+REVIEW-M20.md:391:  the origin's move, the row and clock windows, the trim before the read, the cap's drop-bytes and the restore's
+REVIEW-M20.md:394:- 537: the trees' leaves and observers are bounded by `may_grow` and `enforce_cap` at every split and recheck;
+REVIEW-M20.md:396:  rows are checked as rows go in, with the warning at half and the run stopped past the cap
+REVIEW-M20.md:398:  models do: the cap's exact row then depends on the compiler's layout (for X3).
+REVIEW-M21.md:141:where a `ValueError` at the spec was promised ("no ceiling but `max_state_bytes`"). A debug build panics in `validate`
+REVIEW-M21.md:146:`window_rows` at 2^60 on both sides. The same product is worth a grep in the other windowed kinds (X3).
+REVIEW-M21.md:207:The cap notice and the run's refusal for `ddsketch` say "Shorten window_size, or raise alpha" and "Raise alpha". The
+REVIEW-M21.md:226:holds an 8-byte representative in `reps` (not state, but memory) and the vectors' spare capacity. At the 256 KB cap an
+REVIEW-M21.md:235:Fix: count `reps` (20/24 bytes a bucket); reserve when `capacity < buffer_cap`, growing by doubling capped at
+REVIEW-M21.md:254:a `Slot::ABSENT` code in the ring, `over: Some`, `warned: true`, `clock.on_rows`, `closed: Both`, `max_state_bytes:
+REVIEW-M21.md:256:0.0 and an absent target, add an over-the-cap case, and list the paths.
+REVIEW-M21.md:334:- `HeldCap` use: admit before learning, a trimmed trial only when rows leave, the half-cap notice once.
+REVIEW-M21.md:346:- 537: every data-dependent part is named and capped (buckets and a clock ring as rows go in, a row ring and the digest
+REVIEW-M3.md:21:default `max_state_bytes` holds from about 0.998. The default configuration (`adaptive_start = true`) has no state fixture,
+REVIEW-M3.md:62:`SE(P) ≤ 2·10⁻⁴` (or `5.1·10⁻⁵`). `SE(P)` falls as `1/√n` and the buffer is capped, so the gate never opens.
+REVIEW-M3.md:68:million rows; the default cap holds 16,372. So `rp.spec.garch("g", targets=["r"])` on this data, with or without
+REVIEW-M3.md:97:(binding gate: `1 − P`, 0.71 against 0.51 at the cap), and a daily series at 0.99 waits sixteen years where the 2,000-row
+REVIEW-M3.md:111:how many rows persistence 0.99 and 0.999 need against the default cap.
+REVIEW-M3.md:117:`with <= cap && rows < bound`; the first term depends on the other targets' buffers. Under `warm_rows` every buffer
+REVIEW-M3.md:123:Failure. Two targets, `warm_span`, default cap, `bound = 8,181`. A buffers 12,000 rows in its span, fails its try and
+REVIEW-M3.md:124:keeps them. B (sparser) fails at 3,000 rows, grows to 4,372, where `with > cap`, and rings. A starts on a later try;
+REVIEW-M3.md:127:accepts the state. `mutant_tests.rs:153-169` builds exactly the pre-condition (target 0 not growing under the cap with
+REVIEW-M3.md:213:Forecast work has a cap (`max_forecast_work`); the start's fit has none. A FIGARCH try on the default cap's 16,369 rows
+REVIEW-M3.md:218:FIGARCH try reads, or a work cap as the forecasts have); measure it in `rheon-bench`.
+REVIEW-M3.md:241:Dykstra's sweeps do not stop; state the worst case or cap the subset size by the constraints that can be active together.
+REVIEW-M3.md:259:  every data-sized part (buffer, `xbuf`, FIGARCH's ring) under `max_state_bytes`, at the call or as rows come.
+REVIEW-M7.md:84:discounted, the width is bounded by `‖z‖/√ridge`, and a forgotten arm scores as a new one.
+REVIEW-M7.md:168:  target that joins late has its warm-up cap hits counted in `solve_failures`. Its Gram is at its limit only when the
+REVIEW-M7.md:205:- `_spec_bandit.py:100-102`: "maximum serialized state size", but `state_bytes` (`bandit.rs:128-135`) leaves out each
+REVIEW-M7.md:231:  is handled; it is per thread and capped at 4 MiB, not state.
+REVIEW-M7.md:246:- State bounds (537): `bandit` is `K·(k(k+1)/2 + 2k)` doubles, checked at build (less the `beta` undercount above);
+REVIEW-M4.md:17:unbounded state. The weak parts are statistical, not numerical. Lee and Mykland's flag is read against the paper's
+REVIEW-M4.md:80:buffer is at its cap (8,184 rows for two series) a blocked try waits for a window that no longer holds the shift, which
+REVIEW-M4.md:91:cap`, and a level-shift stream to the oracle tests.
+REVIEW-M4.md:143:What is wrong. At its cap the buffer is refitted from the grid once every `bound` rows, so each row is paid for once per
+REVIEW-M4.md:149:rows): 14 to 211 passes a try, median about 35; two of eighteen ran to the 100-iteration cap. A true DCC stream took 25
+REVIEW-M4.md:152:synchronous block: for ten series (2,696 rows at the default cap, a row-likelihood near 2 µs by the CHANGELOG's own
+REVIEW-M4.md:154:times the buffer's bytes outside `max_state_bytes` while it runs.
+REVIEW-M4.md:274:- The admissible set: `(1 − a − b) Q̄ − g N̄ ⪰ 0 ⇔ a + b + δ g ≤ 1`, `δ` by Cholesky and Jacobi; `inside` uses the cap,
+REVIEW-M4.md:285:- The ring at the bound (oldest out, replay in order), `bound()`, the atomic cap checks before `place`, the margins and
+REVIEW-M4.md:287:- State (rule 5, 537): `has_shape` on restore; `adaptive_start` is the cfg's last field, so omitting it leaves the
+REVIEW-M4.md:289:  forms. The buffer is bounded by `max_state_bytes`; the stage's fixed bytes are checked at the call.
+REVIEW-M5.md:63:`(mean, ln σ, τ₀, ln ζ)`; `Family4::natural` already carries the map back. Add the test M5-12a names. (A cap on the step
+REVIEW-M5.md:191:transient buffer of `(y, w)` per target until the start, 16 bytes a row, capped (about 19 to 35 equal-weight rows today;
+REVIEW-M5.md:192:a cap such as 256 rows is 4 KB a target against 152 to 288 bytes), and a few dozen Newton iterations once a target.
+REVIEW-M5.md:423:  own weight; a zero-weight first row; no `unsafe`; the state's size fixed per target (537: nothing data-dependent
+REVIEW-M22.md:373:  past the cap, nothing after); `check_max_state_bytes`. The "`D` is `D + 1` rows on a unit clock" convention is
+REVIEW-M22.md:390:  is canonical, `exact.rs:28-45`, so adding back is exact); a missing quantity adds 0; 537: at most 40 parts.
+REVIEW-P1b.md:18:a named cap checked by row. Three things in the part are wrong at the level of the concept, not the code. The
+REVIEW-P1b.md:26:and a few cap and underflow edges.
+REVIEW-P1b.md:98:`crates/rheon-polars/src/windows.rs:2802-2806` (`restarted` includes `own.session_changed || own.capped`),
+REVIEW-P1b.md:107:Each night (and each weekend at any `gap_cap` shorter than the weekend) is a gap past the cap, so each morning every bin is
+REVIEW-P1b.md:122:by the uncapped age as now; say in the docstring and the guide what a break and a reset each do; add the weekend and
+REVIEW-P1b.md:182:operator (`nb_open` with keys, `nb_prev`), a `cross_ref` with its reference row seen (`refs`), and the half-cap
+REVIEW-P1b.md:209:quantile's first octave (80 to 104 bytes and 512) are not counted, so the row that takes the state past the cap is
+REVIEW-P1b.md:210:taken and the next is refused. `max_state_bytes=135`, one bin, a window: row 0 leaves 136 bytes held, row 1 is
+REVIEW-P1b.md:237:- The underflow reads of P1b-6 and the first-row cap of P1b-7(a).
+REVIEW-P1b.md:274:stamp, against a default cap of 256 KB. A stamp may then hold 16,384 rows with one operator column in the call, 5,461
+REVIEW-P1b.md:279:columns) is a cost and taste trade-off with no principle to settle it: a cap must exist, and its size is the user's.
+REVIEW-P1b.md:302:- State (537): every data-sized part is named and capped by row (window rows, sketch buckets, harmonic rows; a
+REVIEW-M8.md:26:reserves the whole 256 KB cap for every group, so a panel wider than 1,280 groups leaves the rest with no refit. The
+REVIEW-M8.md:108:start's cap is lifted, and the recursion goes on from a fit whose `μ` is far too large (pulled toward `η = 0`, M8-2);
+REVIEW-M8.md:124:| | ridge's share ≤ 1/16 as well | 8,192 (the cap) | 0.30 (0.46) | 0.63 (0.85) |
+REVIEW-M8.md:136:(`glm.rs:1156-1160`), so the rows until the next check are the capped recursion's from `β = 0`. With the stricter rule
+REVIEW-M8.md:205:What is wrong. A group reserves the most its buffers can hold. Under the adaptive default that is `max_state_bytes`,
+REVIEW-M8.md:209:good: under the log and logit links it keeps the start's cap of 1 for life, and in `expectile` it has no refit at all
+REVIEW-M8.md:219:refused (the at-cap path already does exactly that). That bounds the same memory and admits every group to at least a
+REVIEW-M8.md:221:A smaller step that needs none: an adaptive buffer's own cap in rows per coefficient, so the reservation scales with
+REVIEW-M8.md:223:the Poisson design ran to the 256 KB cap, 1,489 rows, before it passed).
+REVIEW-M8.md:225:Fix. Reserve by doubling, or cap the adaptive buffer by the coefficients; state the groups the default admits in both
+REVIEW-M8.md:299:under `max_state_bytes`, refits them on every row warm-started, and is checked against statsmodels on the window's
+REVIEW-M8.md:307:  commits (the bulk rule with leverages to 1, a plateau, the byte cap, which decided the Poisson design at 21
+REVIEW-M8.md:315:  under the default it is up to `max_state_bytes`, 256 KB a group (at 21 coefficients the replica's default always
+REVIEW-M8.md:323:  remedy is to leave `refit_rows` out. Where the default is off because `max_state_bytes` holds fewer than `2k` rows,
+REVIEW-M8.md:325:- `max_state_bytes` means two things: in `glm` "the bytes a group's refit buffers may hold" (`glm.rs:384-386,
+REVIEW-M8.md:336:`adaptive_cap_rows`, commits at the cap); `expectile`'s refit buffer (the same three), row window (the build), clock
+REVIEW-M8.md:348:  smaller scale wins; a downward step is bounded by the leverage.
+REVIEW-M9.md:185:`crates/rheon-polars/src/stream/build.rs:257-261`; `ewridge.rs:1254-1265` (`capped`), `ewridge/unread.rs:140-148`;
+REVIEW-M9.md:210:converged one); the cap of 500 is reached in silence, with no count in `solve_failures`; and where
+REVIEW-M9.md:213:change of `(ln α, ln λ)` (or of `coef` over `‖coef‖`), count a cap hit as a failure, and withhold `pred_std` with
+REVIEW-M9.md:326:Kish's size and `X'X = n·C`, the start `α = 1/var(y)`, `λ = 1`, the stop and its cap, that the solve costs an
+REVIEW-M9.md:388:  parts, a Kish sum two numbers: all bounded by shape.
+REVIEW-M6.md:65:longhand: the row's rate capped so that `q ≤ 1`, `lr_row = min(lr, 1/(w·c·|z̃|² + l2))`, which is the normalized-LMS
+REVIEW-M6.md:70:Fix. Cap the shared-rate row's rate at `1/(w·c·|z̃|² + l2)` under the squared and Huber losses (and with `c` the
+REVIEW-M6.md:73:losses, the `unstable_rate` reason replaced by a count of capped rows; the price is forming `|z̃|²` on every row, the
+REVIEW-M6.md:186:`span_row_delta` re-derives, read-only, whether each target's step will be taken, so that the span refit's byte cap is
+REVIEW-M6.md:310:- Lens 7: every data-dependent part of the three states is bounded by shape, by `huber_refit_rows` (at most 2^20, under
+REVIEW-M6.md:311:  `refit_budget`) or by `max_state_bytes`; the cumulative `u`, `q` grow in value, not in size.
+REVIEW-P4b.md:23:fails at the first bar. On the 537 lens, `refresh_time` has no bound of any kind on its state, where bars has two
+REVIEW-P4b.md:155:group. A group's bytes are fixed by the call (`P4b-evidence/refresh_state_bytes.out`, from the struct layouts):
+REVIEW-P4b.md:161:the groups together are capped with a notice at half, and a monotone key closes what it has passed. Fix: give
+REVIEW-P4b.md:162:`refresh_time` the same three (`max_state_bytes`, `max_total_bytes`, `group_close="monotone"`), with bars'
+REVIEW-P4b.md:256:  group that no cap counts. A `u64` in `Group` is 8 bytes inside the cap.
+REVIEW-P4b.md:260:- A loaded state is held to neither cap (the caps are not part of the call's check, rightly), so a state
+REVIEW-P4b.md:263:- `max_state_bytes` has no ceiling, where the design says it "means what it means on a spec ... at most 64
+REVIEW-P4b.md:322:- `bound-memory.md` names neither `max_total_bytes` nor that `refresh_time` has no cap.
+REVIEW-P4b.md:362:- `group_bytes` against the structs; the cap at the call, at a group's first row with its key, the notice at
+REVIEW-P4b.md:385:- X3: `refresh_time` (P4b-7) and bars' leftovers (P4b-15). X4: P4b-20.
+REVIEW-P2.md:251:Each group's state is capped (a run 48 bytes, a drift 88, a window `max_state_bytes`), and the count of groups is the
+REVIEW-P2.md:252:data's: a `group` column of order ids grows the state by the stream's length. No cap, warning or refusal names it, in
+REVIEW-P2.md:255:`max_groups` (or a state-bytes cap for the run) checked as a group is made, with the same half-way warning. It is
+REVIEW-P2.md:256:X3's to weigh across the library; it is recorded here because the row operators add a second per-group table.
+REVIEW-P2.md:367:  kinds that take it (`half_life` but for the capped kinds, `adjust`, `window_size`, `closed`, `min_samples`,
+REVIEW-P2.md:369:  `where`, `since`, `event`, `stat`, `abs_tol`, `max_state_bytes`, the moments' powers, lags, kind, resolved bias and
+REVIEW-P2.md:377:  (`dsl/lit.rs:537-549`), as Python's bare numbers are, so `pl.col("f32") * 2` keeps its dtype through the rebuild.
+REVIEW-P2.md:410:- **Ceilings** (537, per group): an extremum's and an exact order's `max_state_bytes` are held to 64 MiB in the core
+REVIEW-P2.md:416:  is a shape cap; `parts > 8` is a rechunk heuristic that changes no value.
+REVIEW-P1a.md:21:by a factor of 2 at a stretch's second row. The windowed `ewm_*` queues have no byte cap where every newer operator
+REVIEW-P1a.md:122:`windows/extrema.rs:102-109` (`cap_of` answers only for `is_capped` statistics), `windows/plain.rs:138-148`,
+REVIEW-P1a.md:123:`windows.rs:2899-2903, 3002-3006`, `windows/moments.rs:42-44` (`max_state_bytes = Some(u64::MAX)`).
+REVIEW-P1a.md:125:Data-dependent state in this part, and its cap:
+REVIEW-P1a.md:127:| state | grows with | cap | checked |
+REVIEW-P1a.md:129:| `Queue` rows of `rolling_max`/`min`, `rolling_quantile`/`rank` under a window | rows inside the span | `max_state_bytes`, 256 KB, at most 64 MiB | on the row clock at build; on a clock per row |
+REVIEW-P1a.md:137:span, not the bytes, which is the reason the extrema were given a cap ("a window on a clock holds every row inside
+REVIEW-P1a.md:140:First principles: one rule for state the data sizes: named in the docstring, a stated cap, a warning at half, a
+REVIEW-P1a.md:141:refusal at the cap. Fix: give every windowed kernel the same `max_state_bytes` and count the held rows against it.
+REVIEW-P1a.md:144:cap refuses. That choice is a cost trade-off for the user; that a cap exists is not.
+REVIEW-P1a.md:183:A cross operator and a profile warn once at half of `max_state_bytes` and refuse the row that would pass it, before
+REVIEW-P1a.md:188:`StateCap` does, and raise the same half-cap warning.
+REVIEW-P1a.md:214:`python/rheon/polars/ops.py:30-31`: "`tau_t` is row *t*'s clock with each step capped at `gap_cap`". A step past
+REVIEW-P1a.md:216:capped into `tau`. The sentence is a spec's rule, not a window's, and contradicts the paragraph after it. Fix: "row
+REVIEW-P3.md:20:non-Gaussian `kalman`. `max_state_bytes` is one key read by up to six consumers through four different
+REVIEW-P3.md:128:calibration's clock HAC); `crates/rheon-polars/src/stream/model_cfgs.rs:2071-2075` (the cap is withheld
+REVIEW-P3.md:130:max_state_bytes applies only under loss=\"huber\""). By reading.
+REVIEW-P3.md:133:and its ring's warning says "Give horizon_rows, shorten embargo, or raise max_state_bytes"
+REVIEW-P3.md:134:(`stream/state_cap.rs:267-269`). Adding `max_state_bytes=4 << 20` as told: the spec's checks pass, then
+REVIEW-P3.md:135:`build_models` hands the cap to `SgdCfg` and the spec is refused with "max_state_bytes applies only
+REVIEW-P3.md:145:`crates/rheon-polars/src/spec/smooth.rs:144-158`, line 146: `max_state_bytes.unwrap_or(SMOOTH_MAX_STATE_BYTES)`
+REVIEW-P3.md:147:(`stream/model_cfgs.rs:1403`) read `self.model_max_state_bytes(..)`, the model block's or the spec's.
+REVIEW-P3.md:151:max_state_bytes=1_048_576, ...)`. One instance's smoother holds `8·4·5002 + 16·5000 = 240,064` bytes
+REVIEW-P3.md:153:passes against 1,048,576; the grid's check refuses "holds 480128 bytes a group, past max_state_bytes
+REVIEW-P3.md:154:of 262144 ... raise max_state_bytes (at most 64 MiB)". No value of the builder's `max_state_bytes`
+REVIEW-P3.md:157:Fix. `self.model_max_state_bytes(*max_state_bytes)` at `:146`. Test: the grid on both sides of the cap
+REVIEW-P3.md:216:`spec.rs:2735-2738` ("Per-group state byte cap"); the consumers and what each reads:
+REVIEW-P3.md:218:| consumer | cap it reads | where |
+REVIEW-P3.md:228:What is wrong. (a) Each check compares one consumer's bytes with the whole cap, so a group may hold
+REVIEW-P3.md:233:`model_has_own_max_state_bytes`, is a third list of the kinds with the key, 22 of the 33, and has no
+REVIEW-P3.md:237:max_state_bytes=1 << 20)`, raised for the ring (20,000 rows need about 480 KB): the tree's cap rises
+REVIEW-P3.md:240:First principles. 537's rule is a stated bound a reader can multiply by the group count. A bound is one
+REVIEW-P3.md:243:Fix. One function, `Spec::state_caps()`, returns each consumer's cap, and every check, builder and
+REVIEW-P3.md:247:ARCH LM and White join it. Delete `model_has_own_max_state_bytes`.
+REVIEW-P3.md:274:`max_state_bytes` is written), `:691-714`; `rheon-core/src/sandwich.rs:394-426`.
+REVIEW-P3.md:278:slot against 262,144. So is adding `max_state_bytes=100_000` to tighten a conformal ring at 79 features
+REVIEW-P3.md:279:(`2·80²·8 = 102,400`). With neither key the same state is unchecked at any width (M10's X3 pointer: 416
+REVIEW-P3.md:282:First principles. Whether a state is capped cannot depend on whether a key is spelled out; and the
+REVIEW-P3.md:283:sandwich's size is the shape's, like the Gram's beside it, which no `max_state_bytes` caps.
+REVIEW-P3.md:286:one, never because `robust_se_types` is present. With no cap given, a notice states its bytes past the
+REVIEW-P3.md:287:default, as the lag-cap notice does.
+REVIEW-P3.md:315:- `diagnostics.rs:21-104` and `:107-144` list the 33 kinds with `max_state_bytes` twice, and
+REVIEW-P3.md:357:`coef_sum` (P3-6, P3-10); `embargo`, `label_clock` and a formula target (P3-1); `max_state_bytes` on
+REVIEW-P3.md:358:the spec and in the model block, alone and beside each diagnostic cap, and that a kind takes the key
+REVIEW-P3.md:359:exactly where `takes_model_max_state_bytes()` says (P3-4, P3-5, P3-9); `min_settled_frac`'s words and
+REVIEW-P3.md:389:- `spec/diagnostics.rs:760-764`: "max_state_bytes does not apply to X, whose state has a fixed size for
+REVIEW-P3.md:391:  M19-7.2's pointer, settled: `kmeans` has no `max_state_bytes` field at all, `spec.rs:927-1005`), and
+REVIEW-P3.md:420:- **M19-7.2** (`takes_model_max_state_bytes` leaves out `kmeans`): confirmed and wider. `kmeans` has no
+REVIEW-P3.md:423:- **M18-2** (feature KS under a raised cap): confirmed by the same reading; one instance of P3-9 (c).
+REVIEW-P3.md:427:- X3, P4a: `max_held_rows` (`spec.rs:3024-3027`) is `None` by default, "holds any number": the rows a
+REVIEW-P3.md:429:  default cap. In 2.0.0 already.
+REVIEW-P3.md:432:  `conformal_p_window_rows` 1,000 (M18-9); `NW_LAG_CAP` 64 (a cost cap with a notice, not a start).
+REVIEW-P3.md:454:- `horizon()`, `nw_lags()`, the lag cap and its notice's figure (`asked·121·8/1e6` at 10 features),
+REVIEW-P3.md:486:  Lens 537: the layer's own states (the diagnostics') are each capped or shape-fixed; the gaps are
+REVIEW-P3.md:487:  P3-9, P3-11 and the held rows pointed to X3.
+REVIEW-P4a.md:20:`label_clock` hand-off keeps the scored step as a running difference of two clocks' capped steps, which carries the
+REVIEW-P4a.md:32:`stream/weightless.rs:50-58, 73-78` (the class is `Fresh`, `Blended` or `AsIs`; `capped: false`, `adv.capped` never
+REVIEW-P4a.md:43:capped, `clear_lags` runs, its `pred` is null). `predict` on the same row against the same bank scores it with the
+REVIEW-P4a.md:55:`stream.rs:4457-4460` (`score_d = min(held + d_clock, cap)`), `:5523-5529` (`pending_clock += plan.d_clock` on a
+REVIEW-P4a.md:60:What is wrong. Rows go into the held clock by their arrival step and come out by their label-time step. Uncapped, the
+REVIEW-P4a.md:63:first label ever released, for the rest of the stream. Under `gap_cap` the two sums are capped separately and the
+REVIEW-P4a.md:87:(the capped clock since the first row, which the record asks for). Tests: P4a-14.
+REVIEW-P4a.md:187:on a session change or a capped gap); `rheon-core/src/clock.rs:1264, 1355, 1440, 1680-1709` (a skipped row's step is
+REVIEW-P4a.md:212:days in every group, in memory and in the state file, with no cap, no half-cap notice and no refusal. Under
+REVIEW-P4a.md:218:and asks that each data-dependent part be named, capped and checked as it runs. The held rows are a window whose
+REVIEW-P4a.md:221:Fix. A byte cap on the held rows (and their records) per group, admitted before a row is held, with the half-cap
+REVIEW-P4a.md:222:notice; `max_held_rows` stays as the row form of it. The default's value is the same trade-off as P1a-4 (a cap
+REVIEW-P4a.md:289:the cap exactly, and one past it), at a session change under `session_gap` with and without `session_shrink`, and
+REVIEW-P4a.md:296:`gap_cap = 1e9`, so no test has a gap capped on one clock and not the other (P4a-2). Add: every kind in `KINDS` or
+REVIEW-P4a.md:339:  (M2's and M19's). For X3 (537): `kmeans`', `bocpd`'s and `hmm`'s `warm_span` buffers are capped at "the 256 MiB a
+REVIEW-P5.md:15:The weak part is what happens around the format. A state cap (`max_state_bytes`, on by default at 256 KB for about
+REVIEW-P5.md:16:eighteen model kinds) that is passed mid-chunk breaks the bank for good, and because the cap is compared as part of the
+REVIEW-P5.md:21:silently read in seconds (P5-3). The bank's own data-sized parts (groups, the closed queue, notices) have no cap and the
+REVIEW-P5.md:35:What is wrong. Task 537's caps are checked as the rows are learned. When a row would take a state past its cap the bank
+REVIEW-P5.md:39:clock and the conformal p ring (`refusals.rs:66-205`), at "the default max_state_bytes of {cap}, which a spec gets when
+REVIEW-P5.md:41:is the only remedy, because `max_state_bytes` is a spec field and `Bank::load_bytes` compares the caller's specs with the
+REVIEW-P5.md:43:last saved state is refused under a spec with a larger cap or a shorter window.
+REVIEW-P5.md:45:Failure scenario. A live bank, `hawkes` with `window_size = "1h"` and no `max_state_bytes`, saved after every chunk for
+REVIEW-P5.md:47:bank is broken; `ModelBank.load(state, specs=[... max_state_bytes=2**20 ...])` answers "its specs do not match the
+REVIEW-P5.md:51:First principles. (a) A memory cap is a setting of the process, not a property of the fit: a state that fits under the
+REVIEW-P5.md:52:smaller cap is a valid state under a larger one, exactly as a state fitted on four shards is valid on eight, which is why
+REVIEW-P5.md:59:Fix. Leave `max_state_bytes` (spec and model level), `window_budget`'s size and `refit_budget` out of the load's
+REVIEW-P5.md:60:comparison and check each restored state against the caller's cap at load (hmm's load already refuses past its cap); add
+REVIEW-P5.md:65:start") and belongs with CC4 (one resolver for `max_state_bytes`) and X3.
+REVIEW-P5.md:129:What is wrong. PLAN 537 carries the user's 2026-11-21 decision: "Bank wide cap with an option for inf", a total over all
+REVIEW-P5.md:130:groups, warned at half and refused at the cap naming the largest groups and specs. Nothing of the kind exists in
+REVIEW-P5.md:132:stream of up to `max_state_bytes` a key, by the caller's `drop_groups` alone; the closed queue, one `ClosedRow` with its
+REVIEW-P5.md:140:(`bank.rs:4263-4287`), unbounded. (3) Any key column with a growing set of values: the bank grows by a stream a key with
+REVIEW-P5.md:143:First principles. 537's own rule: every part whose size the data decides is named, bounded by a stated cap, warned at
+REVIEW-P5.md:148:is configured, says once that rows are being kept for nobody; the notices fold repeats into a count). For X3 to place.
+REVIEW-P5.md:188:against the cap. Spec with a smoother, file without: `smoothed_into` is false, the fields are null for ever, no word
+REVIEW-P5.md:316:(a) `bank/refusals.rs:208-213`: the state-cap refusal tells every model kind that the bank "learned none of the events
+REVIEW-P5.md:378:  `--skip-learned`, the closing lines' map bounded by open groups, IPC output without Categorical dictionaries.
+REVIEW-P5.md:384:- X3 / CC4: P5-1 and P5-4 (the cap as a setting at load; the bank-wide total of PLAN 537 is unbuilt).
+REVIEW-P6.md:94:  `"inf"` (`_clock_value`), and an infinite cap is how a spec says no cap.
+REVIEW-P6.md:98:- `max_state_bytes="1MB"` (or `1.5`, `True`): a plain `ValueError`, where the package's contract gives a wrong type
+REVIEW-P6.md:200:`bars` has `max_state_bytes`, `max_total_bytes` and `group_close="monotone"`. The other two have none of the
+REVIEW-P6.md:214:same three parameters on `merge` and `refresh_time` (a monotone key closes the groups before it; a cap refuses a
+REVIEW-P6.md:340:- `stream.py:1136`: `bars`' docstring gives `max_state_bytes` as "256 KiB"; the operators' docstrings give the same
+REVIEW-P7.md:153:are the warm-up, whose cap hits are not counted). At `half_life = 500` a lasso whose every second solve
+REVIEW-P7.md:371:- `spec.py`'s `max_state_bytes` text and the drift entries write "256 KB" for 262,144 bytes beside
+REVIEW-P7.md:435:(`_gw_state_bytes`), `:542-563` (a Python loop a row). By reading.
+REVIEW-P7.md:441:the state is nested Python lists of boxed floats, about 32 bytes a number, so the true size at the cap is
+REVIEW-P7.md:534:- 537: `giacomini_white`'s state is named and capped at the call (P7-15 has its unit);
+REVIEW-P7.md:535:  `classification_metrics` takes `max_state_bytes` per key. Every keyed call holds one state a key with no
+REVIEW-P7.md:536:  cap on keys, as `metrics` does.

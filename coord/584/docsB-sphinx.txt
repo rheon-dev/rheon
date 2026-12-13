@@ -1,0 +1,511 @@
+Running Sphinx v9.1.0
+loading translations [en]... done
+loading pickled environment... The configuration has changed (6 options: 'applehelp_kb_product', 'html_short_title', 'html_title', 'man_pages', 'pygments_dark_style', ...)
+done
+building [mo]: targets for 0 po files that are out of date
+writing output... 
+building [html]: build_info mismatch, copying .buildinfo to .buildinfo.bak
+building [html]: targets for 213 source files that are out of date
+updating environment: [config changed ('release')] 215 added, 0 changed, 0 removed
+reading sources... [  0%] api/rheon.ArrowStruct
+reading sources... [  1%] api/rheon.ColumnNotFoundError
+reading sources... [  1%] api/rheon.FormulaTarget
+reading sources... [  2%] api/rheon.OutputColumnNotFoundError
+reading sources... [  2%] api/rheon.ReadinessWarning
+reading sources... [  3%] api/rheon.RefusedValueError
+reading sources... [  3%] api/rheon.RheonDeprecationWarning
+reading sources... [  4%] api/rheon.RheonWarning
+reading sources... [  4%] api/rheon.Target-class
+reading sources... [  5%] api/rheon.UnstableWarning
+reading sources... [  5%] api/rheon.WrongTypeError
+reading sources... [  6%] api/rheon.corr.absorption
+reading sources... [  6%] api/rheon.corr.absorption_shift
+reading sources... [  7%] api/rheon.corr.block_means
+reading sources... [  7%] api/rheon.corr.epps_invert
+reading sources... [  7%] api/rheon.corr.equicorr
+reading sources... [  8%] api/rheon.corr.equicorr_loglik
+reading sources... [  8%] api/rheon.corr.equicorr_row
+reading sources... [  9%] api/rheon.corr.fisher_se
+reading sources... [  9%] api/rheon.corr.from_blocks
+reading sources... [ 10%] api/rheon.corr.from_spectral
+reading sources... [ 10%] api/rheon.corr.from_z
+reading sources... [ 11%] api/rheon.corr.loss
+reading sources... [ 11%] api/rheon.corr.mp_density
+reading sources... [ 12%] api/rheon.corr.mp_edge
+reading sources... [ 12%] api/rheon.corr.nearest
+reading sources... [ 13%] api/rheon.corr.shrink
+reading sources... [ 13%] api/rheon.corr.signal_share
+reading sources... [ 13%] api/rheon.corr.spectral
+reading sources... [ 14%] api/rheon.corr.to_z
+reading sources... [ 14%] api/rheon.gram.Gram
+reading sources... [ 15%] api/rheon.gram.coef_stats
+reading sources... [ 15%] api/rheon.gram.condition
+reading sources... [ 16%] api/rheon.gram.correlation
+reading sources... [ 16%] api/rheon.gram.from_row
+reading sources... [ 17%] api/rheon.gram.lars_path
+reading sources... [ 17%] api/rheon.gram.lars_paths
+reading sources... [ 18%] api/rheon.gram.lasso_path
+reading sources... [ 18%] api/rheon.gram.merge
+reading sources... [ 19%] api/rheon.gram.solve
+reading sources... [ 19%] api/rheon.gram.solve_subsets
+reading sources... [ 20%] api/rheon.gram.subset
+reading sources... [ 20%] api/rheon.gram.vif
+reading sources... [ 20%] api/rheon.native_version
+reading sources... [ 21%] api/rheon.polars.ConsumedSourceWarning
+reading sources... [ 21%] api/rheon.polars.ModelBank
+reading sources... [ 22%] api/rheon.polars.ModelBank.audit
+reading sources... [ 22%] api/rheon.polars.ModelBank.check
+reading sources... [ 23%] api/rheon.polars.ModelBank.closed_groups
+reading sources... [ 23%] api/rheon.polars.ModelBank.coef
+reading sources... [ 24%] api/rheon.polars.ModelBank.dependence
+reading sources... [ 24%] api/rheon.polars.ModelBank.describe
+reading sources... [ 25%] api/rheon.polars.ModelBank.drop_groups
+reading sources... [ 25%] api/rheon.polars.ModelBank.fit
+reading sources... [ 26%] api/rheon.polars.ModelBank.fit_predict
+reading sources... [ 26%] api/rheon.polars.ModelBank.fit_predict_arrow
+reading sources... [ 27%] api/rheon.polars.ModelBank.fit_predict_batches
+reading sources... [ 27%] api/rheon.polars.ModelBank.gram
+reading sources... [ 27%] api/rheon.polars.ModelBank.groups
+reading sources... [ 28%] api/rheon.polars.ModelBank.last_row
+reading sources... [ 28%] api/rheon.polars.ModelBank.load
+reading sources... [ 29%] api/rheon.polars.ModelBank.load_bytes
+reading sources... [ 29%] api/rheon.polars.ModelBank.marginal
+reading sources... [ 30%] api/rheon.polars.ModelBank.output_fields
+reading sources... [ 30%] api/rheon.polars.ModelBank.predict
+reading sources... [ 31%] api/rheon.polars.ModelBank.predict_arrow
+reading sources... [ 31%] api/rheon.polars.ModelBank.rows_fed
+reading sources... [ 32%] api/rheon.polars.ModelBank.save
+reading sources... [ 32%] api/rheon.polars.ModelBank.save_bytes
+reading sources... [ 33%] api/rheon.polars.ModelBank.skip_learned
+reading sources... [ 33%] api/rheon.polars.ModelBank.smoothed_tail
+reading sources... [ 33%] api/rheon.polars.ModelBank.solve_failures
+reading sources... [ 34%] api/rheon.polars.ModelBank.specs
+reading sources... [ 34%] api/rheon.polars.ModelBank.summary
+reading sources... [ 35%] api/rheon.polars.ModelBank.threads
+reading sources... [ 35%] api/rheon.polars.ModelBank.total_bytes
+reading sources... [ 36%] api/rheon.polars.ModelBank.vector_ar
+reading sources... [ 36%] api/rheon.polars.ModelBank.write_json
+reading sources... [ 37%] api/rheon.polars.OrderNotGuaranteedWarning
+reading sources... [ 37%] api/rheon.polars._frame.DataFrameRheonNamespace
+reading sources... [ 38%] api/rheon.polars._frame.DataFrameRheonNamespace.fit_predict
+reading sources... [ 38%] api/rheon.polars._frame.DataFrameRheonNamespace.predict
+reading sources... [ 39%] api/rheon.polars._frame.DataFrameRheonNamespace.unnest
+reading sources... [ 39%] api/rheon.polars._frame.DataFrameRheonNamespace.with_windows
+reading sources... [ 40%] api/rheon.polars._frame.LazyFrameRheonNamespace
+reading sources... [ 40%] api/rheon.polars._frame.LazyFrameRheonNamespace.fit_predict
+reading sources... [ 40%] api/rheon.polars._frame.LazyFrameRheonNamespace.predict
+reading sources... [ 41%] api/rheon.polars._frame.LazyFrameRheonNamespace.unnest
+reading sources... [ 41%] api/rheon.polars._frame.LazyFrameRheonNamespace.with_windows
+reading sources... [ 42%] api/rheon.polars.eval.clark_west
+reading sources... [ 42%] api/rheon.polars.eval.classification_metrics
+reading sources... [ 43%] api/rheon.polars.eval.compare_specs
+reading sources... [ 43%] api/rheon.polars.eval.diebold_mariano
+reading sources... [ 44%] api/rheon.polars.eval.from_sums
+reading sources... [ 44%] api/rheon.polars.eval.giacomini_white
+reading sources... [ 45%] api/rheon.polars.eval.grid_search
+reading sources... [ 45%] api/rheon.polars.eval.interval_metrics
+reading sources... [ 46%] api/rheon.polars.eval.mean_seqtest
+reading sources... [ 46%] api/rheon.polars.eval.merge_sums
+reading sources... [ 47%] api/rheon.polars.eval.metrics
+reading sources... [ 47%] api/rheon.polars.eval.reliability_bins
+reading sources... [ 47%] api/rheon.polars.eval.seqtest
+reading sources... [ 48%] api/rheon.polars.eval.sums
+reading sources... [ 48%] api/rheon.polars.eval.unpack
+reading sources... [ 49%] api/rheon.polars.eval.window_metrics
+reading sources... [ 49%] api/rheon.polars.fit_predict
+reading sources... [ 50%] api/rheon.polars.ops.bspline
+reading sources... [ 50%] api/rheon.polars.ops.calendar_fourier
+reading sources... [ 51%] api/rheon.polars.ops.clock_drift
+reading sources... [ 51%] api/rheon.polars.ops.clock_lag
+reading sources... [ 52%] api/rheon.polars.ops.clock_step
+reading sources... [ 52%] api/rheon.polars.ops.cross_mean
+reading sources... [ 53%] api/rheon.polars.ops.cross_quantile
+reading sources... [ 53%] api/rheon.polars.ops.cross_rank
+reading sources... [ 53%] api/rheon.polars.ops.cross_ref
+reading sources... [ 54%] api/rheon.polars.ops.cross_std
+reading sources... [ 54%] api/rheon.polars.ops.ewm_mean
+reading sources... [ 55%] api/rheon.polars.ops.ewm_moments
+reading sources... [ 55%] api/rheon.polars.ops.ewm_profile
+reading sources... [ 56%] api/rheon.polars.ops.ewm_quantile
+reading sources... [ 56%] api/rheon.polars.ops.ewm_rate
+reading sources... [ 57%] api/rheon.polars.ops.ewm_std
+reading sources... [ 57%] api/rheon.polars.ops.ewm_sum
+reading sources... [ 58%] api/rheon.polars.ops.ewm_var
+reading sources... [ 58%] api/rheon.polars.ops.fourier
+reading sources... [ 59%] api/rheon.polars.ops.hinge
+reading sources... [ 59%] api/rheon.polars.ops.increment
+reading sources... [ 60%] api/rheon.polars.ops.interactions
+reading sources... [ 60%] api/rheon.polars.ops.invert
+reading sources... [ 60%] api/rheon.polars.ops.mstl
+reading sources... [ 61%] api/rheon.polars.ops.natural_spline
+reading sources... [ 61%] api/rheon.polars.ops.norm_cdf
+reading sources... [ 62%] api/rheon.polars.ops.rolling_max
+reading sources... [ 62%] api/rheon.polars.ops.rolling_min
+reading sources... [ 63%] api/rheon.polars.ops.rolling_quantile
+reading sources... [ 63%] api/rheon.polars.ops.rolling_rank
+reading sources... [ 64%] api/rheon.polars.ops.run_length
+reading sources... [ 64%] api/rheon.polars.ops.stl
+reading sources... [ 65%] api/rheon.polars.ops.tick_sign
+reading sources... [ 65%] api/rheon.polars.ops.unknown
+reading sources... [ 66%] api/rheon.polars.predict
+reading sources... [ 66%] api/rheon.polars.sim.regimes
+reading sources... [ 67%] api/rheon.polars.stream.bars
+reading sources... [ 67%] api/rheon.polars.stream.embargo
+reading sources... [ 67%] api/rheon.polars.stream.load_checkpoint
+reading sources... [ 68%] api/rheon.polars.stream.merge
+reading sources... [ 68%] api/rheon.polars.stream.refresh_time
+reading sources... [ 69%] api/rheon.polars.stream.save_checkpoint
+reading sources... [ 69%] api/rheon.polars.stream.with_windows
+reading sources... [ 70%] api/rheon.polars.unnest
+reading sources... [ 70%] api/rheon.schema_version
+reading sources... [ 71%] api/rheon.spec.ar
+reading sources... [ 71%] api/rheon.spec.audit
+reading sources... [ 72%] api/rheon.spec.bandit
+reading sources... [ 72%] api/rheon.spec.bocpd
+reading sources... [ 73%] api/rheon.spec.coef_fields
+reading sources... [ 73%] api/rheon.spec.coef_index
+reading sources... [ 73%] api/rheon.spec.corrchange
+reading sources... [ 74%] api/rheon.spec.dcc
+reading sources... [ 74%] api/rheon.spec.ddsketch
+reading sources... [ 75%] api/rheon.spec.deco
+reading sources... [ 75%] api/rheon.spec.dependence
+reading sources... [ 76%] api/rheon.spec.dist_fit
+reading sources... [ 76%] api/rheon.spec.ew_class
+reading sources... [ 77%] api/rheon.spec.ew_cov
+reading sources... [ 77%] api/rheon.spec.ewm_moments
+reading sources... [ 78%] api/rheon.spec.ewridge
+reading sources... [ 78%] api/rheon.spec.expectile
+reading sources... [ 79%] api/rheon.spec.ftrl
+reading sources... [ 79%] api/rheon.spec.garch
+reading sources... [ 80%] api/rheon.spec.glm
+reading sources... [ 80%] api/rheon.spec.gmm
+reading sources... [ 80%] api/rheon.spec.half_space_trees
+reading sources... [ 81%] api/rheon.spec.hawkes
+reading sources... [ 81%] api/rheon.spec.hmm
+reading sources... [ 82%] api/rheon.spec.hoeffding_tree_classifier
+reading sources... [ 82%] api/rheon.spec.hoeffding_tree_regressor
+reading sources... [ 83%] api/rheon.spec.holt
+reading sources... [ 83%] api/rheon.spec.huber
+reading sources... [ 84%] api/rheon.spec.isotonic
+reading sources... [ 84%] api/rheon.spec.kalman
+reading sources... [ 85%] api/rheon.spec.kmeans
+reading sources... [ 85%] api/rheon.spec.krls
+reading sources... [ 86%] api/rheon.spec.lasso
+reading sources... [ 86%] api/rheon.spec.marginal
+reading sources... [ 87%] api/rheon.spec.micro
+reading sources... [ 87%] api/rheon.spec.output_fields
+reading sources... [ 87%] api/rheon.spec.output_index
+reading sources... [ 88%] api/rheon.spec.pa
+reading sources... [ 88%] api/rheon.spec.pca
+reading sources... [ 89%] api/rheon.spec.power_variation
+reading sources... [ 89%] api/rheon.spec.quantile
+reading sources... [ 90%] api/rheon.spec.random_cut_forest
+reading sources... [ 90%] api/rheon.spec.rcov
+reading sources... [ 91%] api/rheon.spec.realized
+reading sources... [ 91%] api/rheon.spec.rls
+reading sources... [ 92%] api/rheon.spec.sarima
+reading sources... [ 92%] api/rheon.spec.seqtest
+reading sources... [ 93%] api/rheon.spec.sgd
+reading sources... [ 93%] api/rheon.spec.spectral
+reading sources... [ 93%] api/rheon.spec.tdigest
+reading sources... [ 94%] api/rheon.spec.to_json
+reading sources... [ 94%] api/rheon.spec.vector_ar
+reading sources... [ 95%] api/rheon.target
+reading sources... [ 95%] api/rheon.thread_pool_size
+reading sources... [ 96%] corr
+reading sources... [ 96%] eval
+reading sources... [ 97%] gram
+reading sources... [ 97%] index
+reading sources... [ 98%] namespaces
+reading sources... [ 98%] ops
+reading sources... [ 99%] rheon
+reading sources... [ 99%] sim
+reading sources... [100%] spec
+reading sources... [100%] stream
+
+looking for now-outdated files... none found
+pickling environment... done
+checking consistency... done
+preparing documents... done
+copying assets... 
+copying static files... 
+Writing evaluated template result to /Users/hgilde/dev/polars-online/.claude/slots/1/docs/_build/html/_static/basic.css
+Writing evaluated template result to /Users/hgilde/dev/polars-online/.claude/slots/1/docs/_build/html/_static/language_data.js
+Writing evaluated template result to /Users/hgilde/dev/polars-online/.claude/slots/1/docs/_build/html/_static/documentation_options.js
+copying static files: done
+copying extra files... 
+copying extra files: done
+copying assets: done
+writing output... [  0%] api/rheon.ArrowStruct
+writing output... [  1%] api/rheon.ColumnNotFoundError
+writing output... [  1%] api/rheon.FormulaTarget
+writing output... [  2%] api/rheon.OutputColumnNotFoundError
+writing output... [  2%] api/rheon.ReadinessWarning
+writing output... [  3%] api/rheon.RefusedValueError
+writing output... [  3%] api/rheon.RheonDeprecationWarning
+writing output... [  4%] api/rheon.RheonWarning
+writing output... [  4%] api/rheon.Target-class
+writing output... [  5%] api/rheon.UnstableWarning
+writing output... [  5%] api/rheon.WrongTypeError
+writing output... [  6%] api/rheon.corr.absorption
+writing output... [  6%] api/rheon.corr.absorption_shift
+writing output... [  7%] api/rheon.corr.block_means
+writing output... [  7%] api/rheon.corr.epps_invert
+writing output... [  7%] api/rheon.corr.equicorr
+writing output... [  8%] api/rheon.corr.equicorr_loglik
+writing output... [  8%] api/rheon.corr.equicorr_row
+writing output... [  9%] api/rheon.corr.fisher_se
+writing output... [  9%] api/rheon.corr.from_blocks
+writing output... [ 10%] api/rheon.corr.from_spectral
+writing output... [ 10%] api/rheon.corr.from_z
+writing output... [ 11%] api/rheon.corr.loss
+writing output... [ 11%] api/rheon.corr.mp_density
+writing output... [ 12%] api/rheon.corr.mp_edge
+writing output... [ 12%] api/rheon.corr.nearest
+writing output... [ 13%] api/rheon.corr.shrink
+writing output... [ 13%] api/rheon.corr.signal_share
+writing output... [ 13%] api/rheon.corr.spectral
+writing output... [ 14%] api/rheon.corr.to_z
+writing output... [ 14%] api/rheon.gram.Gram
+writing output... [ 15%] api/rheon.gram.coef_stats
+writing output... [ 15%] api/rheon.gram.condition
+writing output... [ 16%] api/rheon.gram.correlation
+writing output... [ 16%] api/rheon.gram.from_row
+writing output... [ 17%] api/rheon.gram.lars_path
+writing output... [ 17%] api/rheon.gram.lars_paths
+writing output... [ 18%] api/rheon.gram.lasso_path
+writing output... [ 18%] api/rheon.gram.merge
+writing output... [ 19%] api/rheon.gram.solve
+writing output... [ 19%] api/rheon.gram.solve_subsets
+writing output... [ 20%] api/rheon.gram.subset
+writing output... [ 20%] api/rheon.gram.vif
+writing output... [ 20%] api/rheon.native_version
+writing output... [ 21%] api/rheon.polars.ConsumedSourceWarning
+writing output... [ 21%] api/rheon.polars.ModelBank
+writing output... [ 22%] api/rheon.polars.ModelBank.audit
+writing output... [ 22%] api/rheon.polars.ModelBank.check
+writing output... [ 23%] api/rheon.polars.ModelBank.closed_groups
+writing output... [ 23%] api/rheon.polars.ModelBank.coef
+writing output... [ 24%] api/rheon.polars.ModelBank.dependence
+writing output... [ 24%] api/rheon.polars.ModelBank.describe
+writing output... [ 25%] api/rheon.polars.ModelBank.drop_groups
+writing output... [ 25%] api/rheon.polars.ModelBank.fit
+writing output... [ 26%] api/rheon.polars.ModelBank.fit_predict
+writing output... [ 26%] api/rheon.polars.ModelBank.fit_predict_arrow
+writing output... [ 27%] api/rheon.polars.ModelBank.fit_predict_batches
+writing output... [ 27%] api/rheon.polars.ModelBank.gram
+writing output... [ 27%] api/rheon.polars.ModelBank.groups
+writing output... [ 28%] api/rheon.polars.ModelBank.last_row
+writing output... [ 28%] api/rheon.polars.ModelBank.load
+writing output... [ 29%] api/rheon.polars.ModelBank.load_bytes
+writing output... [ 29%] api/rheon.polars.ModelBank.marginal
+writing output... [ 30%] api/rheon.polars.ModelBank.output_fields
+writing output... [ 30%] api/rheon.polars.ModelBank.predict
+writing output... [ 31%] api/rheon.polars.ModelBank.predict_arrow
+writing output... [ 31%] api/rheon.polars.ModelBank.rows_fed
+writing output... [ 32%] api/rheon.polars.ModelBank.save
+writing output... [ 32%] api/rheon.polars.ModelBank.save_bytes
+writing output... [ 33%] api/rheon.polars.ModelBank.skip_learned
+writing output... [ 33%] api/rheon.polars.ModelBank.smoothed_tail
+writing output... [ 33%] api/rheon.polars.ModelBank.solve_failures
+writing output... [ 34%] api/rheon.polars.ModelBank.specs
+writing output... [ 34%] api/rheon.polars.ModelBank.summary
+writing output... [ 35%] api/rheon.polars.ModelBank.threads
+writing output... [ 35%] api/rheon.polars.ModelBank.total_bytes
+writing output... [ 36%] api/rheon.polars.ModelBank.vector_ar
+writing output... [ 36%] api/rheon.polars.ModelBank.write_json
+writing output... [ 37%] api/rheon.polars.OrderNotGuaranteedWarning
+writing output... [ 37%] api/rheon.polars._frame.DataFrameRheonNamespace
+writing output... [ 38%] api/rheon.polars._frame.DataFrameRheonNamespace.fit_predict
+writing output... [ 38%] api/rheon.polars._frame.DataFrameRheonNamespace.predict
+writing output... [ 39%] api/rheon.polars._frame.DataFrameRheonNamespace.unnest
+writing output... [ 39%] api/rheon.polars._frame.DataFrameRheonNamespace.with_windows
+writing output... [ 40%] api/rheon.polars._frame.LazyFrameRheonNamespace
+writing output... [ 40%] api/rheon.polars._frame.LazyFrameRheonNamespace.fit_predict
+writing output... [ 40%] api/rheon.polars._frame.LazyFrameRheonNamespace.predict
+writing output... [ 41%] api/rheon.polars._frame.LazyFrameRheonNamespace.unnest
+writing output... [ 41%] api/rheon.polars._frame.LazyFrameRheonNamespace.with_windows
+writing output... [ 42%] api/rheon.polars.eval.clark_west
+writing output... [ 42%] api/rheon.polars.eval.classification_metrics
+writing output... [ 43%] api/rheon.polars.eval.compare_specs
+writing output... [ 43%] api/rheon.polars.eval.diebold_mariano
+writing output... [ 44%] api/rheon.polars.eval.from_sums
+writing output... [ 44%] api/rheon.polars.eval.giacomini_white
+writing output... [ 45%] api/rheon.polars.eval.grid_search
+writing output... [ 45%] api/rheon.polars.eval.interval_metrics
+writing output... [ 46%] api/rheon.polars.eval.mean_seqtest
+writing output... [ 46%] api/rheon.polars.eval.merge_sums
+writing output... [ 47%] api/rheon.polars.eval.metrics
+writing output... [ 47%] api/rheon.polars.eval.reliability_bins
+writing output... [ 47%] api/rheon.polars.eval.seqtest
+writing output... [ 48%] api/rheon.polars.eval.sums
+writing output... [ 48%] api/rheon.polars.eval.unpack
+writing output... [ 49%] api/rheon.polars.eval.window_metrics
+writing output... [ 49%] api/rheon.polars.fit_predict
+writing output... [ 50%] api/rheon.polars.ops.bspline
+writing output... [ 50%] api/rheon.polars.ops.calendar_fourier
+writing output... [ 51%] api/rheon.polars.ops.clock_drift
+writing output... [ 51%] api/rheon.polars.ops.clock_lag
+writing output... [ 52%] api/rheon.polars.ops.clock_step
+writing output... [ 52%] api/rheon.polars.ops.cross_mean
+writing output... [ 53%] api/rheon.polars.ops.cross_quantile
+writing output... [ 53%] api/rheon.polars.ops.cross_rank
+writing output... [ 53%] api/rheon.polars.ops.cross_ref
+writing output... [ 54%] api/rheon.polars.ops.cross_std
+writing output... [ 54%] api/rheon.polars.ops.ewm_mean
+writing output... [ 55%] api/rheon.polars.ops.ewm_moments
+writing output... [ 55%] api/rheon.polars.ops.ewm_profile
+writing output... [ 56%] api/rheon.polars.ops.ewm_quantile
+writing output... [ 56%] api/rheon.polars.ops.ewm_rate
+writing output... [ 57%] api/rheon.polars.ops.ewm_std
+writing output... [ 57%] api/rheon.polars.ops.ewm_sum
+writing output... [ 58%] api/rheon.polars.ops.ewm_var
+writing output... [ 58%] api/rheon.polars.ops.fourier
+writing output... [ 59%] api/rheon.polars.ops.hinge
+writing output... [ 59%] api/rheon.polars.ops.increment
+writing output... [ 60%] api/rheon.polars.ops.interactions
+writing output... [ 60%] api/rheon.polars.ops.invert
+writing output... [ 60%] api/rheon.polars.ops.mstl
+writing output... [ 61%] api/rheon.polars.ops.natural_spline
+writing output... [ 61%] api/rheon.polars.ops.norm_cdf
+writing output... [ 62%] api/rheon.polars.ops.rolling_max
+writing output... [ 62%] api/rheon.polars.ops.rolling_min
+writing output... [ 63%] api/rheon.polars.ops.rolling_quantile
+writing output... [ 63%] api/rheon.polars.ops.rolling_rank
+writing output... [ 64%] api/rheon.polars.ops.run_length
+writing output... [ 64%] api/rheon.polars.ops.stl
+writing output... [ 65%] api/rheon.polars.ops.tick_sign
+writing output... [ 65%] api/rheon.polars.ops.unknown
+writing output... [ 66%] api/rheon.polars.predict
+writing output... [ 66%] api/rheon.polars.sim.regimes
+writing output... [ 67%] api/rheon.polars.stream.bars
+writing output... [ 67%] api/rheon.polars.stream.embargo
+writing output... [ 67%] api/rheon.polars.stream.load_checkpoint
+writing output... [ 68%] api/rheon.polars.stream.merge
+writing output... [ 68%] api/rheon.polars.stream.refresh_time
+writing output... [ 69%] api/rheon.polars.stream.save_checkpoint
+writing output... [ 69%] api/rheon.polars.stream.with_windows
+writing output... [ 70%] api/rheon.polars.unnest
+writing output... [ 70%] api/rheon.schema_version
+writing output... [ 71%] api/rheon.spec.ar
+writing output... [ 71%] api/rheon.spec.audit
+writing output... [ 72%] api/rheon.spec.bandit
+writing output... [ 72%] api/rheon.spec.bocpd
+writing output... [ 73%] api/rheon.spec.coef_fields
+writing output... [ 73%] api/rheon.spec.coef_index
+writing output... [ 73%] api/rheon.spec.corrchange
+writing output... [ 74%] api/rheon.spec.dcc
+writing output... [ 74%] api/rheon.spec.ddsketch
+writing output... [ 75%] api/rheon.spec.deco
+writing output... [ 75%] api/rheon.spec.dependence
+writing output... [ 76%] api/rheon.spec.dist_fit
+writing output... [ 76%] api/rheon.spec.ew_class
+writing output... [ 77%] api/rheon.spec.ew_cov
+writing output... [ 77%] api/rheon.spec.ewm_moments
+writing output... [ 78%] api/rheon.spec.ewridge
+writing output... [ 78%] api/rheon.spec.expectile
+writing output... [ 79%] api/rheon.spec.ftrl
+writing output... [ 79%] api/rheon.spec.garch
+writing output... [ 80%] api/rheon.spec.glm
+writing output... [ 80%] api/rheon.spec.gmm
+writing output... [ 80%] api/rheon.spec.half_space_trees
+writing output... [ 81%] api/rheon.spec.hawkes
+writing output... [ 81%] api/rheon.spec.hmm
+writing output... [ 82%] api/rheon.spec.hoeffding_tree_classifier
+writing output... [ 82%] api/rheon.spec.hoeffding_tree_regressor
+writing output... [ 83%] api/rheon.spec.holt
+writing output... [ 83%] api/rheon.spec.huber
+writing output... [ 84%] api/rheon.spec.isotonic
+writing output... [ 84%] api/rheon.spec.kalman
+writing output... [ 85%] api/rheon.spec.kmeans
+writing output... [ 85%] api/rheon.spec.krls
+writing output... [ 86%] api/rheon.spec.lasso
+writing output... [ 86%] api/rheon.spec.marginal
+writing output... [ 87%] api/rheon.spec.micro
+writing output... [ 87%] api/rheon.spec.output_fields
+writing output... [ 87%] api/rheon.spec.output_index
+writing output... [ 88%] api/rheon.spec.pa
+writing output... [ 88%] api/rheon.spec.pca
+writing output... [ 89%] api/rheon.spec.power_variation
+writing output... [ 89%] api/rheon.spec.quantile
+writing output... [ 90%] api/rheon.spec.random_cut_forest
+writing output... [ 90%] api/rheon.spec.rcov
+writing output... [ 91%] api/rheon.spec.realized
+writing output... [ 91%] api/rheon.spec.rls
+writing output... [ 92%] api/rheon.spec.sarima
+writing output... [ 92%] api/rheon.spec.seqtest
+writing output... [ 93%] api/rheon.spec.sgd
+writing output... [ 93%] api/rheon.spec.spectral
+writing output... [ 93%] api/rheon.spec.tdigest
+writing output... [ 94%] api/rheon.spec.to_json
+writing output... [ 94%] api/rheon.spec.vector_ar
+writing output... [ 95%] api/rheon.target
+writing output... [ 95%] api/rheon.thread_pool_size
+writing output... [ 96%] corr
+writing output... [ 96%] eval
+writing output... [ 97%] gram
+writing output... [ 97%] index
+writing output... [ 98%] namespaces
+writing output... [ 98%] ops
+writing output... [ 99%] rheon
+writing output... [ 99%] sim
+writing output... [100%] spec
+writing output... [100%] stream
+
+generating indices... genindex py-modindex done
+highlighting module code... [  2%] rheon._errors
+highlighting module code... [  4%] rheon._kwargs
+highlighting module code... [  6%] rheon._rheon
+highlighting module code... [  8%] rheon._spec
+highlighting module code... [ 10%] rheon._spec_anomaly
+highlighting module code... [ 12%] rheon._spec_ar
+highlighting module code... [ 14%] rheon._spec_audit
+highlighting module code... [ 16%] rheon._spec_bandit
+highlighting module code... [ 18%] rheon._spec_changepoint
+highlighting module code... [ 20%] rheon._spec_class
+highlighting module code... [ 22%] rheon._spec_cluster
+highlighting module code... [ 24%] rheon._spec_dcc
+highlighting module code... [ 27%] rheon._spec_ddsketch
+highlighting module code... [ 29%] rheon._spec_deco
+highlighting module code... [ 31%] rheon._spec_dependence
+highlighting module code... [ 33%] rheon._spec_dist
+highlighting module code... [ 35%] rheon._spec_expectile
+highlighting module code... [ 37%] rheon._spec_fields
+highlighting module code... [ 39%] rheon._spec_garch
+highlighting module code... [ 41%] rheon._spec_glm
+highlighting module code... [ 43%] rheon._spec_gradient
+highlighting module code... [ 45%] rheon._spec_isotonic
+highlighting module code... [ 47%] rheon._spec_kalman
+highlighting module code... [ 49%] rheon._spec_krls
+highlighting module code... [ 51%] rheon._spec_moments
+highlighting module code... [ 53%] rheon._spec_pca
+highlighting module code... [ 55%] rheon._spec_point
+highlighting module code... [ 57%] rheon._spec_power_variation
+highlighting module code... [ 59%] rheon._spec_realized
+highlighting module code... [ 61%] rheon._spec_regimes
+highlighting module code... [ 63%] rheon._spec_robust
+highlighting module code... [ 65%] rheon._spec_sarima
+highlighting module code... [ 67%] rheon._spec_tdigest
+highlighting module code... [ 69%] rheon._spec_tree
+highlighting module code... [ 71%] rheon._spec_trend
+highlighting module code... [ 73%] rheon._spec_vector_ar
+highlighting module code... [ 76%] rheon._threads
+highlighting module code... [ 78%] rheon._warnings
+highlighting module code... [ 80%] rheon.corr
+highlighting module code... [ 82%] rheon.gram
+highlighting module code... [ 84%] rheon.polars._bank
+highlighting module code... [ 86%] rheon.polars._basis
+highlighting module code... [ 88%] rheon.polars._eval_compare
+highlighting module code... [ 90%] rheon.polars._fourier
+highlighting module code... [ 92%] rheon.polars._frame
+highlighting module code... [ 94%] rheon.polars.eval
+highlighting module code... [ 96%] rheon.polars.ops
+highlighting module code... [ 98%] rheon.polars.sim
+highlighting module code... [100%] rheon.polars.stream
+
+writing additional pages... search done
+dumping search index in English (code: en)... done
+dumping object inventory... done
+build succeeded.
+
+The HTML pages are in docs/_build/html.

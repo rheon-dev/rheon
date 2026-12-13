@@ -1,0 +1,6 @@
+10 features, bonferroni, alpha 0.05, m=K=50, equicorrelation 0.0: cycles flagged with nothing changed = 0.244
+10 features, bonferroni, alpha 0.05, m=K=50, equicorrelation 0.5: cycles flagged with nothing changed = 0.195
+10 features, bonferroni, alpha 0.05, m=K=100, equicorrelation 0.0: cycles flagged with nothing changed = 0.160
+10 features, bonferroni, alpha 0.05, m=K=100, equicorrelation 0.5: cycles flagged with nothing changed = 0.132
+10 features, bonferroni, alpha 0.05, m=K=250, equicorrelation 0.0: cycles flagged with nothing changed = 0.084
+10 features, bonferroni, alpha 0.05, m=K=250, equicorrelation 0.5: cycles flagged with nothing changed = 0.074

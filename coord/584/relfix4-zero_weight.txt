@@ -1,0 +1,39 @@
+   Compiling rheon-polars v2.1.0 (/Users/hgilde/dev/polars-online/.claude/slots/1/crates/rheon-polars)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.39s
+     Running tests/diagnostic_isolation.rs (target/debug/deps/diagnostic_isolation-0f586dda0fb428df)
+
+running 2 tests
+test every_switch_at_once_never_moves_the_fit ... ok
+test a_diagnostic_never_moves_the_fit ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.83s
+
+     Running tests/diagnostic_memories.rs (target/debug/deps/diagnostic_memories-b19b6bcb422fb339)
+
+running 3 tests
+test the_memories_and_lags_are_refused_out_of_range_or_without_their_switch ... ok
+test a_memory_left_out_is_its_multiple_of_the_fits ... ok
+test each_memory_moves_its_own_fields_and_nothing_else ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.76s
+
+     Running tests/zero_weight.rs (target/debug/deps/zero_weight-41979659ef42f866)
+
+running 14 tests
+test every_kind_but_the_two_that_take_no_weight_is_here ... ok
+test a_label_refused_before_a_step_back_is_the_one_named ... ok
+test a_step_too_large_for_a_float_is_read_past_zero_weight_rows ... ok
+test a_chunk_is_refused_at_its_first_refused_row ... ok
+test a_step_back_past_zero_weight_rows_is_measured_from_the_last_row_that_counts ... ok
+test a_zero_weight_row_of_another_session_closes_no_span ... ok
+test rule_9s_cut_is_at_exactly_zero ... ok
+test a_stream_ending_on_zero_weight_rows_saves_what_it_would_without_them ... ok
+test every_drift_kind_flags_here ... ok
+test the_garch_specs_start_on_every_clock ... ok
+test a_zero_weight_row_is_scored_as_predict_scores_it ... ok
+test a_number_clock_and_a_temporal_one_agree_on_every_kind ... ok
+test a_zero_weight_row_counts_in_no_clock_on_every_kind ... ok
+test every_kinds_zero_weight_row_is_scored_as_predict_scores_it ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 18.14s
+

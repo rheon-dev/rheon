@@ -1,0 +1,72 @@
+== base run1
+17:49  up 30 days, 18:31, 3 users, load averages: 15.26 15.58 17.17
+bank_seqtest	95.9 ns/row
+bank_ewridge_k5	199.8 ns/row
+bank_seqtest_groups	652.8 ns/row
+bank_ewridge_k5_groups	1088.7 ns/row
+formula_target_held1k	634.6 ns/row
+window_ewm_mean_w10k	61.1 ns/row
+window_ewm_sum_groups10k	124.3 ns/row
+== head run1
+17:49  up 30 days, 18:31, 3 users, load averages: 16.44 15.82 17.25
+bank_seqtest	98.5 ns/row
+bank_ewridge_k5	213.1 ns/row
+bank_seqtest_groups	675.7 ns/row
+bank_ewridge_k5_groups	1219.8 ns/row
+formula_target_held1k	607.6 ns/row
+window_ewm_mean_w10k	60.2 ns/row
+window_ewm_sum_groups10k	133.0 ns/row
+== head run1
+17:49  up 30 days, 18:31, 3 users, load averages: 16.44 15.82 17.25
+bank_seqtest	97.2 ns/row
+bank_ewridge_k5	210.3 ns/row
+bank_seqtest_groups	643.2 ns/row
+bank_ewridge_k5_groups	1256.1 ns/row
+formula_target_held1k	619.3 ns/row
+window_ewm_mean_w10k	66.1 ns/row
+window_ewm_sum_groups10k	125.5 ns/row
+== base run1
+17:49  up 30 days, 18:31, 3 users, load averages: 16.44 15.82 17.25
+bank_seqtest	95.9 ns/row
+bank_ewridge_k5	199.6 ns/row
+bank_seqtest_groups	604.4 ns/row
+bank_ewridge_k5_groups	1186.7 ns/row
+formula_target_held1k	630.0 ns/row
+window_ewm_mean_w10k	64.8 ns/row
+window_ewm_sum_groups10k	122.5 ns/row
+== base run2
+17:49  up 30 days, 18:31, 3 users, load averages: 20.16 16.60 17.52
+bank_seqtest	96.6 ns/row
+bank_ewridge_k5	199.5 ns/row
+bank_seqtest_groups	676.5 ns/row
+bank_ewridge_k5_groups	1077.5 ns/row
+formula_target_held1k	599.1 ns/row
+window_ewm_mean_w10k	59.9 ns/row
+window_ewm_sum_groups10k	127.9 ns/row
+== head run2
+17:49  up 30 days, 18:31, 3 users, load averages: 20.16 16.60 17.52
+bank_seqtest	96.6 ns/row
+bank_ewridge_k5	214.3 ns/row
+bank_seqtest_groups	630.6 ns/row
+bank_ewridge_k5_groups	1130.7 ns/row
+formula_target_held1k	604.8 ns/row
+window_ewm_mean_w10k	58.5 ns/row
+window_ewm_sum_groups10k	127.7 ns/row
+== head run2
+17:49  up 30 days, 18:31, 3 users, load averages: 20.16 16.60 17.52
+bank_seqtest	96.5 ns/row
+bank_ewridge_k5	201.4 ns/row
+bank_seqtest_groups	658.2 ns/row
+bank_ewridge_k5_groups	1053.2 ns/row
+formula_target_held1k	656.2 ns/row
+window_ewm_mean_w10k	61.9 ns/row
+window_ewm_sum_groups10k	120.1 ns/row
+== base run2
+17:49  up 30 days, 18:31, 3 users, load averages: 20.16 16.60 17.52
+bank_seqtest	95.8 ns/row
+bank_ewridge_k5	197.4 ns/row
+bank_seqtest_groups	626.2 ns/row
+bank_ewridge_k5_groups	1130.2 ns/row
+formula_target_held1k	596.2 ns/row
+window_ewm_mean_w10k	60.8 ns/row
+window_ewm_sum_groups10k	122.3 ns/row

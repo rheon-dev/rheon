@@ -1,0 +1,1193 @@
+﻿2026-12-03T18:56:29.8929266Z Current runner version: '2.338.2'
+2026-12-03T18:56:29.8947181Z ##[group]Runner Image Provisioner
+2026-12-03T18:56:29.8947959Z Hosted Compute Agent
+2026-12-03T18:56:29.8948386Z Version: 20261111.635
+2026-12-03T18:56:29.8948845Z Commit: b8a594ea514ff44cadb5342986c68b1eac6e22ed
+2026-12-03T18:56:29.8949382Z Build Date: 2026-11-11T01:49:01Z
+2026-12-03T18:56:29.8949889Z Worker ID: {fd734db3-da7e-471c-ab91-deca5d8fc7f0}
+2026-12-03T18:56:29.8950532Z Region: us-west-2
+2026-12-03T18:56:29.8950931Z Cloud: AWS
+2026-12-03T18:56:29.8951308Z ##[endgroup]
+2026-12-03T18:56:29.8952307Z ##[group]Operating System
+2026-12-03T18:56:29.8952802Z Ubuntu
+2026-12-03T18:56:29.8953190Z 26.04.1
+2026-12-03T18:56:29.8953573Z LTS
+2026-12-03T18:56:29.8953980Z ##[endgroup]
+2026-12-03T18:56:29.8954390Z ##[group]Runner Image
+2026-12-03T18:56:29.8954832Z Image: ubuntu-26.04
+2026-12-03T18:56:29.8955469Z Version: 20261129.15.1
+2026-12-03T18:56:29.8956574Z Included Software: https://github.com/actions/runner-images/blob/ubuntu26/20261129.15/images/ubuntu/Ubuntu2604-Readme.md
+2026-12-03T18:56:29.8957701Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu26%2F20261129.15
+2026-12-03T18:56:29.8958395Z ##[endgroup]
+2026-12-03T18:56:29.8959206Z ##[group]GITHUB_TOKEN Permissions
+2026-12-03T18:56:29.8960799Z Contents: read
+2026-12-03T18:56:29.8961214Z Metadata: read
+2026-12-03T18:56:29.8961615Z ##[endgroup]
+2026-12-03T18:56:29.8963313Z Secret source: Actions
+2026-12-03T18:56:29.8964021Z Cache mode: write
+2026-12-03T18:56:29.8964568Z Prepare workflow directory
+2026-12-03T18:56:29.9230755Z Prepare all required actions
+2026-12-03T18:56:29.9282337Z Getting action download info
+2026-12-03T18:56:30.4673273Z Download action repository 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1' (SHA:3d3c42e5aac5ba805825da76410c181273ba90b1)
+2026-12-03T18:56:31.8767480Z Download action repository 'dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d' (SHA:89b12181fb390509a0842a86cc55eeb8eb928c1d)
+2026-12-03T18:56:32.0673359Z Download action repository 'Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0' (SHA:d1527c8f67ef9af357290475d4af4b0fab8f12e0)
+2026-12-03T18:56:32.3924547Z Download action repository 'astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d' (SHA:1db35dd8eee11c5894872e0b383ae6c406cf738d)
+2026-12-03T18:56:32.7342181Z Download action repository 'actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333' (SHA:9000827ccba6bdab643e8b6fd33ac0654aef8333)
+2026-12-03T18:56:33.0807440Z Download action repository 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9' (SHA:cf430e030ddbb5b0abf93d22962f4752f3646cd9)
+2026-12-03T18:56:33.3419443Z Uses: rheon-dev/rheon/.github/workflows/oracles.yml@refs/heads/main (b47827f9862b5881227f3f04a59afda6c80f7357)
+2026-12-03T18:56:33.3422504Z ##[group] Inputs
+2026-12-03T18:56:33.3422776Z   release-check: 2.1.0
+2026-12-03T18:56:33.3423193Z   publish: true
+2026-12-03T18:56:33.3423402Z ##[endgroup]
+2026-12-03T18:56:33.3423699Z Complete job name: oracles / oracle grids, shard 11 of 12
+2026-12-03T18:56:33.4015607Z ##[group]Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+2026-12-03T18:56:33.4016151Z with:
+2026-12-03T18:56:33.4016752Z   repository: rheon-dev/rheon
+2026-12-03T18:56:33.4018931Z   token: ***
+2026-12-03T18:56:33.4019233Z   ssh-strict: true
+2026-12-03T18:56:33.4019508Z   ssh-user: git
+2026-12-03T18:56:33.4019775Z   persist-credentials: true
+2026-12-03T18:56:33.4020065Z   clean: true
+2026-12-03T18:56:33.4020385Z   sparse-checkout-cone-mode: true
+2026-12-03T18:56:33.4020702Z   fetch-depth: 1
+2026-12-03T18:56:33.4020966Z   fetch-tags: false
+2026-12-03T18:56:33.4021227Z   show-progress: true
+2026-12-03T18:56:33.4021494Z   lfs: false
+2026-12-03T18:56:33.4021737Z   submodules: false
+2026-12-03T18:56:33.4022008Z   set-safe-directory: true
+2026-12-03T18:56:33.4022320Z   allow-unsafe-pr-checkout: false
+2026-12-03T18:56:33.4022750Z env:
+2026-12-03T18:56:33.4023013Z   CARGO_TERM_COLOR: always
+2026-12-03T18:56:33.4023368Z   CARGO_INCREMENTAL: 0
+2026-12-03T18:56:33.4023892Z   UV_PYTHON: 3.12
+2026-12-03T18:56:33.4024164Z   RHEON_ORACLES_OUT: records
+2026-12-03T18:56:33.4024453Z ##[endgroup]
+2026-12-03T18:56:37.5181249Z Syncing repository: rheon-dev/rheon
+2026-12-03T18:56:37.5182866Z ##[group]Getting Git version info
+2026-12-03T18:56:37.5183365Z Working directory is '/home/runner/work/rheon/rheon'
+2026-12-03T18:56:37.5184036Z [command]/usr/bin/git version
+2026-12-03T18:56:37.5184346Z git version 2.56.1
+2026-12-03T18:56:37.5188611Z ##[endgroup]
+2026-12-03T18:56:37.5192957Z Temporarily overriding HOME='/home/runner/work/_temp/30ba4544-656d-4040-8b55-dd7bc5657b4a' before making global git config changes
+2026-12-03T18:56:37.5193640Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-03T18:56:37.5197321Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/rheon/rheon
+2026-12-03T18:56:37.5276728Z Deleting the contents of '/home/runner/work/rheon/rheon'
+2026-12-03T18:56:37.5283017Z ##[group]Determining repository object format
+2026-12-03T18:56:37.5283600Z ##[endgroup]
+2026-12-03T18:56:37.5284011Z ##[group]Initializing the repository
+2026-12-03T18:56:37.5284372Z [command]/usr/bin/git init /home/runner/work/rheon/rheon
+2026-12-03T18:56:37.6100330Z hint: Using 'master' as the name for the initial branch. This default branch name
+2026-12-03T18:56:37.6101022Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+2026-12-03T18:56:37.6101483Z hint: to use in all of your new repositories, which will suppress this warning,
+2026-12-03T18:56:37.6101880Z hint: call:
+2026-12-03T18:56:37.6102086Z hint:
+2026-12-03T18:56:37.6102419Z hint: 	git config --global init.defaultBranch <name>
+2026-12-03T18:56:37.6102713Z hint:
+2026-12-03T18:56:37.6103002Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+2026-12-03T18:56:37.6103460Z hint: 'development'. The just-created branch can be renamed via this command:
+2026-12-03T18:56:37.6103792Z hint:
+2026-12-03T18:56:37.6104002Z hint: 	git branch -m <name>
+2026-12-03T18:56:37.6104303Z hint:
+2026-12-03T18:56:37.6104612Z hint: Disable this message with "git config set advice.defaultBranchName false"
+2026-12-03T18:56:37.6120162Z Initialized empty Git repository in /home/runner/work/rheon/rheon/.git/
+2026-12-03T18:56:37.6128436Z [command]/usr/bin/git remote add origin https://github.com/rheon-dev/rheon
+2026-12-03T18:56:37.6187866Z ##[endgroup]
+2026-12-03T18:56:37.6188728Z ##[group]Disabling automatic garbage collection
+2026-12-03T18:56:37.6190991Z [command]/usr/bin/git config --local gc.auto 0
+2026-12-03T18:56:37.6213635Z ##[endgroup]
+2026-12-03T18:56:37.6214333Z ##[group]Setting up auth
+2026-12-03T18:56:37.6214925Z Removing SSH command configuration
+2026-12-03T18:56:37.6218514Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-03T18:56:37.6240716Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-03T18:56:37.8901260Z Removing HTTP extra header
+2026-12-03T18:56:37.8905411Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-03T18:56:37.8929936Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-03T18:56:37.9106843Z Removing includeIf entries pointing to credentials config files
+2026-12-03T18:56:37.9111386Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-03T18:56:37.9141560Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-03T18:56:37.9316637Z [command]/usr/bin/git config --file /home/runner/work/_temp/git-credentials-70a4f075-74f8-4a89-a233-07162d1c27a2.config http.https://github.com/.extraheader AUTHORIZATION: basic ***
+2026-12-03T18:56:37.9341894Z [command]/usr/bin/git config --local includeIf.gitdir:/home/runner/work/rheon/rheon/.git.path /home/runner/work/_temp/git-credentials-70a4f075-74f8-4a89-a233-07162d1c27a2.config
+2026-12-03T18:56:37.9361580Z [command]/usr/bin/git config --local includeIf.gitdir:/home/runner/work/rheon/rheon/.git/worktrees/*.path /home/runner/work/_temp/git-credentials-70a4f075-74f8-4a89-a233-07162d1c27a2.config
+2026-12-03T18:56:37.9386212Z [command]/usr/bin/git config --local includeIf.gitdir:/github/workspace/.git.path /github/runner_temp/git-credentials-70a4f075-74f8-4a89-a233-07162d1c27a2.config
+2026-12-03T18:56:37.9405655Z [command]/usr/bin/git config --local includeIf.gitdir:/github/workspace/.git/worktrees/*.path /github/runner_temp/git-credentials-70a4f075-74f8-4a89-a233-07162d1c27a2.config
+2026-12-03T18:56:37.9423453Z ##[endgroup]
+2026-12-03T18:56:37.9423800Z ##[group]Fetching the repository
+2026-12-03T18:56:37.9428300Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +b47827f9862b5881227f3f04a59afda6c80f7357:refs/remotes/origin/main
+2026-12-03T18:56:41.6760797Z From https://github.com/rheon-dev/rheon
+2026-12-03T18:56:41.6761315Z  * [new ref]         b47827f9862b5881227f3f04a59afda6c80f7357 -> origin/main
+2026-12-03T18:56:41.6773714Z [command]/usr/bin/git branch --list --remote origin/main
+2026-12-03T18:56:41.6788948Z   origin/main
+2026-12-03T18:56:41.6795330Z [command]/usr/bin/git rev-parse refs/remotes/origin/main
+2026-12-03T18:56:41.6813387Z b47827f9862b5881227f3f04a59afda6c80f7357
+2026-12-03T18:56:41.6816057Z ##[endgroup]
+2026-12-03T18:56:41.6816771Z ##[group]Determining the checkout info
+2026-12-03T18:56:41.6817504Z ##[endgroup]
+2026-12-03T18:56:41.6821495Z [command]/usr/bin/git sparse-checkout disable
+2026-12-03T18:56:41.6871744Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+2026-12-03T18:56:41.6892588Z ##[group]Checking out the ref
+2026-12-03T18:56:41.6896060Z [command]/usr/bin/git checkout --progress --force -B main refs/remotes/origin/main
+2026-12-03T18:56:41.9476827Z Switched to a new branch 'main'
+2026-12-03T18:56:41.9482972Z branch 'main' set up to track 'origin/main'.
+2026-12-03T18:56:41.9493682Z ##[endgroup]
+2026-12-03T18:56:41.9547083Z [command]/usr/bin/git log -1 --format=%H
+2026-12-03T18:56:41.9561284Z b47827f9862b5881227f3f04a59afda6c80f7357
+2026-12-03T18:56:41.9810928Z ##[group]Run dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d
+2026-12-03T18:56:41.9811310Z with:
+2026-12-03T18:56:41.9811538Z   toolchain: stable
+2026-12-03T18:56:41.9811755Z env:
+2026-12-03T18:56:41.9811980Z   CARGO_TERM_COLOR: always
+2026-12-03T18:56:41.9812216Z   CARGO_INCREMENTAL: 0
+2026-12-03T18:56:41.9812479Z   UV_PYTHON: 3.12
+2026-12-03T18:56:41.9812715Z   RHEON_ORACLES_OUT: records
+2026-12-03T18:56:41.9812958Z ##[endgroup]
+2026-12-03T18:56:41.9868259Z ##[start-action display=Parse toolchain version;id=__dtolnay_rust-toolchain.parse]
+2026-12-03T18:56:41.9913532Z ##[group]Run if [[ -z $toolchain ]]; then
+2026-12-03T18:56:41.9913971Z if [[ -z $toolchain ]]; then
+2026-12-03T18:56:41.9914419Z   # GitHub does not enforce `required: true` inputs itself. https://github.com/actions/runner/issues/1070
+2026-12-03T18:56:41.9914891Z   echo "'toolchain' is a required input" >&2
+2026-12-03T18:56:41.9915192Z   exit 1
+2026-12-03T18:56:41.9915600Z elif [[ $toolchain =~ ^stable' '[0-9]+' '(year|month|week|day)s?' 'ago$ ]]; then
+2026-12-03T18:56:41.9915963Z   if [[ Linux == macOS ]]; then
+2026-12-03T18:56:41.9916652Z     echo "toolchain=1.$((($(date -v-$(sed 's/stable \([0-9]*\) \(.\).*/\1\2/' <<< $toolchain) +%s)/60/60/24-16569)/7/6))" >> $GITHUB_OUTPUT
+2026-12-03T18:56:41.9917106Z   else
+2026-12-03T18:56:41.9917477Z     echo "toolchain=1.$((($(date --date "${toolchain#stable }" +%s)/60/60/24-16569)/7/6))" >> $GITHUB_OUTPUT
+2026-12-03T18:56:41.9917877Z   fi
+2026-12-03T18:56:41.9918156Z elif [[ $toolchain =~ ^stable' 'minus' '[0-9]+' 'releases?$ ]]; then
+2026-12-03T18:56:41.9918976Z   echo "toolchain=1.$((($(date +%s)/60/60/24-16569)/7/6-${toolchain//[^0-9]/}))" >> $GITHUB_OUTPUT
+2026-12-03T18:56:41.9919404Z elif [[ $toolchain =~ ^1\.[0-9]+$ ]]; then
+2026-12-03T18:56:41.9919843Z   echo "toolchain=1.$((i=${toolchain#1.}, c=($(date +%s)/60/60/24-16569)/7/6, i+9*i*(10*i<=c)+90*i*(100*i<=c)))" >> $GITHUB_OUTPUT
+2026-12-03T18:56:41.9920293Z else
+2026-12-03T18:56:41.9920542Z   echo "toolchain=$toolchain" >> $GITHUB_OUTPUT
+2026-12-03T18:56:41.9920835Z fi
+2026-12-03T18:56:41.9940697Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-03T18:56:41.9941095Z env:
+2026-12-03T18:56:41.9941343Z   CARGO_TERM_COLOR: always
+2026-12-03T18:56:41.9941585Z   CARGO_INCREMENTAL: 0
+2026-12-03T18:56:41.9941819Z   UV_PYTHON: 3.12
+2026-12-03T18:56:41.9942042Z   RHEON_ORACLES_OUT: records
+2026-12-03T18:56:41.9942289Z   toolchain: stable
+2026-12-03T18:56:41.9942536Z ##[endgroup]
+2026-12-03T18:56:42.0019947Z ##[end-action id=__dtolnay_rust-toolchain.parse;outcome=success;conclusion=success;duration_ms=15]
+2026-12-03T18:56:42.0029662Z ##[start-action display=Construct rustup command line;id=__dtolnay_rust-toolchain.flags]
+2026-12-03T18:56:42.0053114Z ##[group]Run echo "targets=$(for t in ${targets//,/ }; do echo -n ' --target' $t; done)" >> $GITHUB_OUTPUT
+2026-12-03T18:56:42.0053693Z echo "targets=$(for t in ${targets//,/ }; do echo -n ' --target' $t; done)" >> $GITHUB_OUTPUT
+2026-12-03T18:56:42.0054239Z echo "components=$(for c in ${components//,/ }; do echo -n ' --component' $c; done)" >> $GITHUB_OUTPUT
+2026-12-03T18:56:42.0054644Z echo "downgrade=" >> $GITHUB_OUTPUT
+2026-12-03T18:56:42.0069768Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-03T18:56:42.0070136Z env:
+2026-12-03T18:56:42.0070358Z   CARGO_TERM_COLOR: always
+2026-12-03T18:56:42.0070607Z   CARGO_INCREMENTAL: 0
+2026-12-03T18:56:42.0070863Z   UV_PYTHON: 3.12
+2026-12-03T18:56:42.0071116Z   RHEON_ORACLES_OUT: records
+2026-12-03T18:56:42.0071353Z   targets: 
+2026-12-03T18:56:42.0071567Z   components: 
+2026-12-03T18:56:42.0071781Z ##[endgroup]
+2026-12-03T18:56:42.0115038Z ##[end-action id=__dtolnay_rust-toolchain.flags;outcome=success;conclusion=success;duration_ms=8]
+2026-12-03T18:56:42.0117469Z ##[start-action display=Set $CARGO_HOME;id=__dtolnay_rust-toolchain.__run]
+2026-12-03T18:56:42.0132551Z ##[group]Run echo CARGO_HOME=${CARGO_HOME:-"$HOME/.cargo"} >> $GITHUB_ENV
+2026-12-03T18:56:42.0132965Z echo CARGO_HOME=${CARGO_HOME:-"$HOME/.cargo"} >> $GITHUB_ENV
+2026-12-03T18:56:42.0146929Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-03T18:56:42.0147272Z env:
+2026-12-03T18:56:42.0147496Z   CARGO_TERM_COLOR: always
+2026-12-03T18:56:42.0147745Z   CARGO_INCREMENTAL: 0
+2026-12-03T18:56:42.0148005Z   UV_PYTHON: 3.12
+2026-12-03T18:56:42.0148252Z   RHEON_ORACLES_OUT: records
+2026-12-03T18:56:42.0148494Z ##[endgroup]
+2026-12-03T18:56:42.0183352Z ##[end-action id=__dtolnay_rust-toolchain.__run;outcome=success;conclusion=success;duration_ms=6]
+2026-12-03T18:56:42.0185340Z ##[start-action display=Install rustup if needed;id=__dtolnay_rust-toolchain.__run_2]
+2026-12-03T18:56:42.0205362Z ##[group]Run if ! command -v rustup &>/dev/null; then
+2026-12-03T18:56:42.0205730Z if ! command -v rustup &>/dev/null; then
+2026-12-03T18:56:42.0206545Z   curl --proto '=https' --tlsv1.2 --retry 10 --retry-connrefused --location --silent --show-error --fail https://sh.rustup.rs | sh -s -- --default-toolchain none -y
+2026-12-03T18:56:42.0207165Z   echo "$CARGO_HOME/bin" >> $GITHUB_PATH
+2026-12-03T18:56:42.0207440Z fi
+2026-12-03T18:56:42.0220349Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-03T18:56:42.0220675Z env:
+2026-12-03T18:56:42.0220926Z   CARGO_TERM_COLOR: always
+2026-12-03T18:56:42.0221159Z   CARGO_INCREMENTAL: 0
+2026-12-03T18:56:42.0221370Z   UV_PYTHON: 3.12
+2026-12-03T18:56:42.0221609Z   RHEON_ORACLES_OUT: records
+2026-12-03T18:56:42.0221965Z   CARGO_HOME: /home/runner/.cargo
+2026-12-03T18:56:42.0222241Z ##[endgroup]
+2026-12-03T18:56:42.0253175Z ##[end-action id=__dtolnay_rust-toolchain.__run_2;outcome=success;conclusion=success;duration_ms=6]
+2026-12-03T18:56:42.0255212Z ##[start-action display=Install rustup if needed on windows;id=__dtolnay_rust-toolchain.__run_3]
+2026-12-03T18:56:42.0260973Z ##[end-action id=__dtolnay_rust-toolchain.__run_3;outcome=skipped;conclusion=skipped;duration_ms=0]
+2026-12-03T18:56:42.0269174Z ##[start-action display=rustup toolchain install stable;id=__dtolnay_rust-toolchain.__run_4]
+2026-12-03T18:56:42.0284674Z ##[group]Run log=$(mktemp)
+2026-12-03T18:56:42.0284978Z log=$(mktemp)
+2026-12-03T18:56:42.0285231Z trap 'rm -f "$log"' EXIT
+2026-12-03T18:56:42.0285538Z for attempt in 1 2 3 4 5; do
+2026-12-03T18:56:42.0285986Z   if rustup toolchain install stable --profile minimal --no-self-update --force-non-host 2>&1 | tee "$log"; then
+2026-12-03T18:56:42.0286620Z     break
+2026-12-03T18:56:42.0286877Z   else
+2026-12-03T18:56:42.0287087Z     status=$?
+2026-12-03T18:56:42.0287308Z   fi
+2026-12-03T18:56:42.0287599Z   if [[ $attempt == 5 ]] || ! grep -Fq 'checksum failed for ' "$log" \
+2026-12-03T18:56:42.0288081Z       || ! grep -Fq 'this is likely due to an ongoing update of the official release server' "$log"; then
+2026-12-03T18:56:42.0288483Z     exit "$status"
+2026-12-03T18:56:42.0288707Z   fi
+2026-12-03T18:56:42.0289018Z   echo "Retrying rustup toolchain install in 30 seconds (retry $attempt of 4)" >&2
+2026-12-03T18:56:42.0289421Z   sleep 30
+2026-12-03T18:56:42.0289651Z done
+2026-12-03T18:56:42.0301750Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-03T18:56:42.0302080Z env:
+2026-12-03T18:56:42.0302324Z   CARGO_TERM_COLOR: always
+2026-12-03T18:56:42.0302565Z   CARGO_INCREMENTAL: 0
+2026-12-03T18:56:42.0303029Z   UV_PYTHON: 3.12
+2026-12-03T18:56:42.0303253Z   RHEON_ORACLES_OUT: records
+2026-12-03T18:56:42.0303494Z   CARGO_HOME: /home/runner/.cargo
+2026-12-03T18:56:42.0303786Z   RUSTUP_PERMIT_COPY_RENAME: 1
+2026-12-03T18:56:42.0304024Z ##[endgroup]
+2026-12-03T18:56:46.5118294Z info: syncing channel updates for stable-x86_64-unknown-linux-gnu
+2026-12-03T18:56:46.8395488Z 
+2026-12-03T18:56:46.8458641Z   stable-x86_64-unknown-linux-gnu unchanged - rustc 1.100.1 (20ddd0171 2026-11-25)
+2026-12-03T18:56:46.8458956Z 
+2026-12-03T18:56:46.8493032Z ##[end-action id=__dtolnay_rust-toolchain.__run_4;outcome=success;conclusion=success;duration_ms=4822]
+2026-12-03T18:56:46.8498594Z ##[start-action display=rustup default stable;id=__dtolnay_rust-toolchain.__run_5]
+2026-12-03T18:56:46.8514800Z ##[group]Run rustup default stable --force-non-host
+2026-12-03T18:56:46.8515168Z rustup default stable --force-non-host
+2026-12-03T18:56:46.8531604Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-03T18:56:46.8532001Z env:
+2026-12-03T18:56:46.8532229Z   CARGO_TERM_COLOR: always
+2026-12-03T18:56:46.8532490Z   CARGO_INCREMENTAL: 0
+2026-12-03T18:56:46.8532775Z   UV_PYTHON: 3.12
+2026-12-03T18:56:46.8532986Z   RHEON_ORACLES_OUT: records
+2026-12-03T18:56:46.8533258Z   CARGO_HOME: /home/runner/.cargo
+2026-12-03T18:56:46.8533503Z ##[endgroup]
+2026-12-03T18:56:46.8601423Z info: using existing install for stable-x86_64-unknown-linux-gnu
+2026-12-03T18:56:46.8609952Z info: default toolchain set to stable-x86_64-unknown-linux-gnu
+2026-12-03T18:56:46.8610262Z 
+2026-12-03T18:56:46.8668391Z   stable-x86_64-unknown-linux-gnu unchanged - rustc 1.100.1 (20ddd0171 2026-11-25)
+2026-12-03T18:56:46.8668725Z 
+2026-12-03T18:56:46.8669141Z info: note that the toolchain 'stable-x86_64-unknown-linux-gnu' is currently in use (overridden by '/home/runner/work/rheon/rheon/rust-toolchain.toml')
+2026-12-03T18:56:46.8680998Z ##[end-action id=__dtolnay_rust-toolchain.__run_5;outcome=success;conclusion=success;duration_ms=18]
+2026-12-03T18:56:46.8683243Z ##[start-action display=Create cachekey;id=__dtolnay_rust-toolchain.rustc-version]
+2026-12-03T18:56:46.8698606Z ##[group]Run DATE=$(rustc +stable --version --verbose | sed -ne 's/^commit-date: \(20[0-9][0-9]\)-\([01][0-9]\)-\([0-3][0-9]\)$/\1\2\3/p')
+2026-12-03T18:56:46.8699309Z DATE=$(rustc +stable --version --verbose | sed -ne 's/^commit-date: \(20[0-9][0-9]\)-\([01][0-9]\)-\([0-3][0-9]\)$/\1\2\3/p')
+2026-12-03T18:56:46.8699814Z HASH=$(rustc +stable --version --verbose | sed -ne 's/^commit-hash: //p')
+2026-12-03T18:56:46.8700228Z echo "cachekey=$(echo $DATE$HASH | head -c12)" >> $GITHUB_OUTPUT
+2026-12-03T18:56:46.8715303Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-03T18:56:46.8715701Z env:
+2026-12-03T18:56:46.8715925Z   CARGO_TERM_COLOR: always
+2026-12-03T18:56:46.8716678Z   CARGO_INCREMENTAL: 0
+2026-12-03T18:56:46.8716928Z   UV_PYTHON: 3.12
+2026-12-03T18:56:46.8717183Z   RHEON_ORACLES_OUT: records
+2026-12-03T18:56:46.8717489Z   CARGO_HOME: /home/runner/.cargo
+2026-12-03T18:56:46.8717741Z ##[endgroup]
+2026-12-03T18:56:46.9365770Z ##[end-action id=__dtolnay_rust-toolchain.rustc-version;outcome=success;conclusion=success;duration_ms=68]
+2026-12-03T18:56:46.9368303Z ##[start-action display=Disable incremental compilation;id=__dtolnay_rust-toolchain.__run_6]
+2026-12-03T18:56:46.9382391Z ##[group]Run if [ -z "${CARGO_INCREMENTAL+set}" ]; then
+2026-12-03T18:56:46.9382778Z if [ -z "${CARGO_INCREMENTAL+set}" ]; then
+2026-12-03T18:56:46.9383077Z   echo CARGO_INCREMENTAL=0 >> $GITHUB_ENV
+2026-12-03T18:56:46.9383360Z fi
+2026-12-03T18:56:46.9399060Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-03T18:56:46.9399427Z env:
+2026-12-03T18:56:46.9399658Z   CARGO_TERM_COLOR: always
+2026-12-03T18:56:46.9399936Z   CARGO_INCREMENTAL: 0
+2026-12-03T18:56:46.9400173Z   UV_PYTHON: 3.12
+2026-12-03T18:56:46.9400409Z   RHEON_ORACLES_OUT: records
+2026-12-03T18:56:46.9400678Z   CARGO_HOME: /home/runner/.cargo
+2026-12-03T18:56:46.9400949Z ##[endgroup]
+2026-12-03T18:56:46.9435292Z ##[end-action id=__dtolnay_rust-toolchain.__run_6;outcome=success;conclusion=success;duration_ms=6]
+2026-12-03T18:56:46.9437666Z ##[start-action display=Enable colors in Cargo output;id=__dtolnay_rust-toolchain.__run_7]
+2026-12-03T18:56:46.9451182Z ##[group]Run if [ -z "${CARGO_TERM_COLOR+set}" ]; then
+2026-12-03T18:56:46.9451534Z if [ -z "${CARGO_TERM_COLOR+set}" ]; then
+2026-12-03T18:56:46.9451880Z   echo CARGO_TERM_COLOR=always >> $GITHUB_ENV
+2026-12-03T18:56:46.9452147Z fi
+2026-12-03T18:56:46.9464635Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-03T18:56:46.9464926Z env:
+2026-12-03T18:56:46.9465221Z   CARGO_TERM_COLOR: always
+2026-12-03T18:56:46.9465455Z   CARGO_INCREMENTAL: 0
+2026-12-03T18:56:46.9465676Z   UV_PYTHON: 3.12
+2026-12-03T18:56:46.9465901Z   RHEON_ORACLES_OUT: records
+2026-12-03T18:56:46.9466137Z   CARGO_HOME: /home/runner/.cargo
+2026-12-03T18:56:46.9466545Z ##[endgroup]
+2026-12-03T18:56:46.9498534Z ##[end-action id=__dtolnay_rust-toolchain.__run_7;outcome=success;conclusion=success;duration_ms=6]
+2026-12-03T18:56:46.9500616Z ##[start-action display=Enable Cargo sparse registry;id=__dtolnay_rust-toolchain.__run_8]
+2026-12-03T18:56:46.9515195Z ##[group]Run # implemented in 1.66, stabilized in 1.68, made default in 1.70
+2026-12-03T18:56:46.9515672Z # implemented in 1.66, stabilized in 1.68, made default in 1.70
+2026-12-03T18:56:46.9516232Z if [ -z "${CARGO_REGISTRIES_CRATES_IO_PROTOCOL+set}" -o -f "/home/runner/work/_temp"/.implicit_cargo_registries_crates_io_protocol ]; then
+2026-12-03T18:56:46.9517092Z   if rustc +stable --version --verbose | grep -q '^release: 1\.6[89]\.'; then
+2026-12-03T18:56:46.9517561Z     touch "/home/runner/work/_temp"/.implicit_cargo_registries_crates_io_protocol || true
+2026-12-03T18:56:46.9518046Z     echo CARGO_REGISTRIES_CRATES_IO_PROTOCOL=sparse >> $GITHUB_ENV
+2026-12-03T18:56:46.9518581Z   elif rustc +stable --version --verbose | grep -q '^release: 1\.6[67]\.'; then
+2026-12-03T18:56:46.9519090Z     touch "/home/runner/work/_temp"/.implicit_cargo_registries_crates_io_protocol || true
+2026-12-03T18:56:46.9519530Z     echo CARGO_REGISTRIES_CRATES_IO_PROTOCOL=git >> $GITHUB_ENV
+2026-12-03T18:56:46.9519867Z   fi
+2026-12-03T18:56:46.9520086Z fi
+2026-12-03T18:56:46.9532321Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-03T18:56:46.9532630Z env:
+2026-12-03T18:56:46.9532860Z   CARGO_TERM_COLOR: always
+2026-12-03T18:56:46.9533113Z   CARGO_INCREMENTAL: 0
+2026-12-03T18:56:46.9533334Z   UV_PYTHON: 3.12
+2026-12-03T18:56:46.9533583Z   RHEON_ORACLES_OUT: records
+2026-12-03T18:56:46.9533837Z   CARGO_HOME: /home/runner/.cargo
+2026-12-03T18:56:46.9534136Z ##[endgroup]
+2026-12-03T18:56:46.9737109Z ##[end-action id=__dtolnay_rust-toolchain.__run_8;outcome=success;conclusion=success;duration_ms=23]
+2026-12-03T18:56:46.9739225Z ##[start-action display=Work around spurious network errors in curl 8.0;id=__dtolnay_rust-toolchain.__run_9]
+2026-12-03T18:56:46.9752993Z ##[group]Run # https://rust-lang.zulipchat.com/#narrow/stream/246057-t-cargo/topic/timeout.20investigation
+2026-12-03T18:56:46.9753627Z # https://rust-lang.zulipchat.com/#narrow/stream/246057-t-cargo/topic/timeout.20investigation
+2026-12-03T18:56:46.9754119Z if rustc +stable --version --verbose | grep -q '^release: 1\.7[01]\.'; then
+2026-12-03T18:56:46.9754514Z   echo CARGO_HTTP_MULTIPLEXING=false >> $GITHUB_ENV
+2026-12-03T18:56:46.9754807Z fi
+2026-12-03T18:56:46.9767807Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-03T18:56:46.9768111Z env:
+2026-12-03T18:56:46.9768330Z   CARGO_TERM_COLOR: always
+2026-12-03T18:56:46.9768575Z   CARGO_INCREMENTAL: 0
+2026-12-03T18:56:46.9768818Z   UV_PYTHON: 3.12
+2026-12-03T18:56:46.9769074Z   RHEON_ORACLES_OUT: records
+2026-12-03T18:56:46.9769321Z   CARGO_HOME: /home/runner/.cargo
+2026-12-03T18:56:46.9769573Z ##[endgroup]
+2026-12-03T18:56:46.9884196Z ##[end-action id=__dtolnay_rust-toolchain.__run_9;outcome=success;conclusion=success;duration_ms=14]
+2026-12-03T18:56:46.9887648Z ##[start-action display=rustc +stable --version --verbose;id=__dtolnay_rust-toolchain.__run_10]
+2026-12-03T18:56:46.9901009Z ##[group]Run rustc +stable --version --verbose
+2026-12-03T18:56:46.9901313Z rustc +stable --version --verbose
+2026-12-03T18:56:46.9914100Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-03T18:56:46.9914517Z env:
+2026-12-03T18:56:46.9914735Z   CARGO_TERM_COLOR: always
+2026-12-03T18:56:46.9914970Z   CARGO_INCREMENTAL: 0
+2026-12-03T18:56:46.9915245Z   UV_PYTHON: 3.12
+2026-12-03T18:56:46.9915495Z   RHEON_ORACLES_OUT: records
+2026-12-03T18:56:46.9915771Z   CARGO_HOME: /home/runner/.cargo
+2026-12-03T18:56:46.9916043Z ##[endgroup]
+2026-12-03T18:56:47.0017094Z rustc 1.100.1 (20ddd0171 2026-11-25)
+2026-12-03T18:56:47.0017487Z binary: rustc
+2026-12-03T18:56:47.0017885Z commit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf
+2026-12-03T18:56:47.0018326Z commit-date: 2026-11-25
+2026-12-03T18:56:47.0018617Z host: x86_64-unknown-linux-gnu
+2026-12-03T18:56:47.0018957Z release: 1.100.1
+2026-12-03T18:56:47.0019226Z LLVM version: 23.1.5
+2026-12-03T18:56:47.0030121Z ##[end-action id=__dtolnay_rust-toolchain.__run_10;outcome=success;conclusion=success;duration_ms=14]
+2026-12-03T18:56:47.0088800Z Prepare all required actions
+2026-12-03T18:56:47.0125124Z ##[group]Run ./.github/actions/linux-build-prep
+2026-12-03T18:56:47.0125419Z with:
+2026-12-03T18:56:47.0125646Z   update-lists: false
+2026-12-03T18:56:47.0125881Z env:
+2026-12-03T18:56:47.0126097Z   CARGO_TERM_COLOR: always
+2026-12-03T18:56:47.0126556Z   CARGO_INCREMENTAL: 0
+2026-12-03T18:56:47.0126848Z   UV_PYTHON: 3.12
+2026-12-03T18:56:47.0127158Z   RHEON_ORACLES_OUT: records
+2026-12-03T18:56:47.0127430Z   CARGO_HOME: /home/runner/.cargo
+2026-12-03T18:56:47.0127690Z ##[endgroup]
+2026-12-03T18:56:47.0131549Z ##[start-action display=free disk and use a leaner linker;id=__self.__run]
+2026-12-03T18:56:47.0144241Z ##[group]Run if [ "$RUNNER_OS" != "Linux" ]; then
+2026-12-03T18:56:47.0144606Z if [ "$RUNNER_OS" != "Linux" ]; then
+2026-12-03T18:56:47.0144945Z   echo "::error::linux-build-prep runs on Linux only, not $RUNNER_OS"
+2026-12-03T18:56:47.0145311Z   exit 1
+2026-12-03T18:56:47.0145584Z fi
+2026-12-03T18:56:47.0145832Z echo "--- disk before ---"; df -h /
+2026-12-03T18:56:47.0146161Z sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc \
+2026-12-03T18:56:47.0146762Z             /usr/local/share/boost /usr/local/.ghcup || true
+2026-12-03T18:56:47.0147078Z echo "--- disk after ---"; df -h /
+2026-12-03T18:56:47.0147328Z free -m || true
+2026-12-03T18:56:47.0147608Z if [ "$UPDATE_LISTS" = "true" ]; then
+2026-12-03T18:56:47.0147884Z   sudo apt-get update -q
+2026-12-03T18:56:47.0148137Z fi
+2026-12-03T18:56:47.0148393Z # Unquoted on purpose: one word per package.
+2026-12-03T18:56:47.0148689Z # shellcheck disable=SC2086
+2026-12-03T18:56:47.0149058Z sudo apt-get install -y --no-install-recommends lld $PACKAGES
+2026-12-03T18:56:47.0149388Z mkdir -p .cargo
+2026-12-03T18:56:47.0149773Z printf '[target.x86_64-unknown-linux-gnu]\nrustflags = ["-C", "link-arg=-fuse-ld=lld"]\n' \
+2026-12-03T18:56:47.0150264Z   >> .cargo/config.toml
+2026-12-03T18:56:47.0162514Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-03T18:56:47.0162810Z env:
+2026-12-03T18:56:47.0163046Z   CARGO_TERM_COLOR: always
+2026-12-03T18:56:47.0163290Z   CARGO_INCREMENTAL: 0
+2026-12-03T18:56:47.0163511Z   UV_PYTHON: 3.12
+2026-12-03T18:56:47.0163738Z   RHEON_ORACLES_OUT: records
+2026-12-03T18:56:47.0163983Z   CARGO_HOME: /home/runner/.cargo
+2026-12-03T18:56:47.0164265Z   PACKAGES: 
+2026-12-03T18:56:47.0164528Z   UPDATE_LISTS: false
+2026-12-03T18:56:47.0164745Z ##[endgroup]
+2026-12-03T18:56:47.0191911Z --- disk before ---
+2026-12-03T18:56:47.0199214Z Filesystem            Size  Used Avail Use% Mounted on
+2026-12-03T18:56:47.0199689Z /dev/mapper/cow-root  145G   55G   91G  38% /
+2026-12-03T18:57:53.0460416Z --- disk after ---
+2026-12-03T18:57:53.0470398Z Filesystem            Size  Used Avail Use% Mounted on
+2026-12-03T18:57:53.0470985Z /dev/mapper/cow-root  145G   34G  112G  24% /
+2026-12-03T18:57:53.0512994Z                total        used        free      shared  buff/cache   available
+2026-12-03T18:57:53.0513423Z Mem:           15700         855       13756          47        1421       14844
+2026-12-03T18:57:53.0513829Z Swap:              0           0           0
+2026-12-03T18:58:00.2155287Z Reading package lists...
+2026-12-03T18:58:00.3410108Z Building dependency tree...
+2026-12-03T18:58:00.3424778Z Reading state information...
+2026-12-03T18:58:00.4118218Z Solving dependencies...
+2026-12-03T18:58:00.5962898Z The following NEW packages will be installed:
+2026-12-03T18:58:00.5964462Z   lld
+2026-12-03T18:58:00.6180511Z 0 upgraded, 1 newly installed, 0 to remove and 1 not upgraded.
+2026-12-03T18:58:00.6181000Z Need to get 3524 B of archives.
+2026-12-03T18:58:00.6181626Z After this operation, 19.5 kB of additional disk space will be used.
+2026-12-03T18:58:00.6182139Z Get:1 file:/etc/apt/apt-mirrors.txt Mirrorlist [152 B]
+2026-12-03T18:58:00.7158435Z Get:2 http://us-west-2.ec2.archive.ubuntu.com/ubuntu resolute/universe amd64v3 lld amd64 1:21.1.6-71 [3524 B]
+2026-12-03T18:58:01.3342144Z Fetched 3524 B in 0s (32.0 kB/s)
+2026-12-03T18:58:01.3902364Z Selecting previously unselected package lld:amd64.
+2026-12-03T18:58:01.4627956Z (Reading database ... 
+2026-12-03T18:58:01.4628292Z (Reading database ... 5%
+2026-12-03T18:58:01.4628733Z (Reading database ... 10%
+2026-12-03T18:58:01.4629023Z (Reading database ... 15%
+2026-12-03T18:58:01.4629582Z (Reading database ... 20%
+2026-12-03T18:58:01.4629885Z (Reading database ... 25%
+2026-12-03T18:58:01.4630169Z (Reading database ... 30%
+2026-12-03T18:58:01.4630767Z (Reading database ... 35%
+2026-12-03T18:58:01.4631067Z (Reading database ... 40%
+2026-12-03T18:58:01.4631478Z (Reading database ... 45%
+2026-12-03T18:58:01.4631798Z (Reading database ... 50%
+2026-12-03T18:58:01.9422510Z (Reading database ... 55%
+2026-12-03T18:58:01.9917156Z (Reading database ... 60%
+2026-12-03T18:58:02.0716898Z (Reading database ... 65%
+2026-12-03T18:58:02.1702294Z (Reading database ... 70%
+2026-12-03T18:58:02.2898219Z (Reading database ... 75%
+2026-12-03T18:58:03.1114686Z (Reading database ... 80%
+2026-12-03T18:58:04.1990814Z (Reading database ... 85%
+2026-12-03T18:58:04.6516721Z (Reading database ... 90%
+2026-12-03T18:58:05.2076872Z (Reading database ... 95%
+2026-12-03T18:58:05.2077589Z (Reading database ... 100%
+2026-12-03T18:58:05.2077945Z (Reading database ... 214064 files and directories currently installed.)
+2026-12-03T18:58:05.2113459Z Preparing to unpack .../lld_1%3a21.1.6-71_amd64v3.deb ...
+2026-12-03T18:58:05.2123940Z Unpacking lld:amd64 (1:21.1.6-71) ...
+2026-12-03T18:58:05.2409545Z Setting up lld:amd64 (1:21.1.6-71) ...
+2026-12-03T18:58:05.2425627Z Processing triggers for man-db (2.13.1-1build1) ...
+2026-12-03T18:58:05.2451537Z Not building database; man-db/auto-update is not 'true'.
+2026-12-03T18:58:06.2394027Z 
+2026-12-03T18:58:06.2395262Z Running kernel seems to be up-to-date.
+2026-12-03T18:58:06.2395754Z 
+2026-12-03T18:58:06.2396215Z Restarting services...
+2026-12-03T18:58:06.2471336Z 
+2026-12-03T18:58:06.2477518Z Service restarts being deferred:
+2026-12-03T18:58:06.2477903Z  systemctl restart hosted-compute-agent.service
+2026-12-03T18:58:06.2478136Z 
+2026-12-03T18:58:06.2478239Z No containers need to be restarted.
+2026-12-03T18:58:06.2478420Z 
+2026-12-03T18:58:06.2478545Z No user sessions are running outdated binaries.
+2026-12-03T18:58:06.2478750Z 
+2026-12-03T18:58:06.2478931Z No VM guests are running outdated hypervisor (qemu) binaries on this host.
+2026-12-03T18:58:07.0107282Z ##[end-action id=__self.__run;outcome=success;conclusion=success;duration_ms=79997]
+2026-12-03T18:58:07.0164398Z ##[group]Run Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+2026-12-03T18:58:07.0164751Z with:
+2026-12-03T18:58:07.0164980Z   cache-on-failure: true
+2026-12-03T18:58:07.0165237Z   prefix-key: v0-rust
+2026-12-03T18:58:07.0165487Z   add-job-id-key: true
+2026-12-03T18:58:07.0165754Z   add-rust-environment-hash-key: true
+2026-12-03T18:58:07.0166027Z   cache-targets: true
+2026-12-03T18:58:07.0166262Z   cache-all-crates: false
+2026-12-03T18:58:07.0166679Z   cache-workspace-crates: false
+2026-12-03T18:58:07.0166956Z   save-if: true
+2026-12-03T18:58:07.0167200Z   cache-provider: github
+2026-12-03T18:58:07.0167422Z   cache-bin: true
+2026-12-03T18:58:07.0167660Z   lookup-only: false
+2026-12-03T18:58:07.0167907Z   cmd-format: {0}
+2026-12-03T18:58:07.0168127Z env:
+2026-12-03T18:58:07.0168349Z   CARGO_TERM_COLOR: always
+2026-12-03T18:58:07.0168577Z   CARGO_INCREMENTAL: 0
+2026-12-03T18:58:07.0168922Z   UV_PYTHON: 3.12
+2026-12-03T18:58:07.0169147Z   RHEON_ORACLES_OUT: records
+2026-12-03T18:58:07.0169497Z   CARGO_HOME: /home/runner/.cargo
+2026-12-03T18:58:07.0169759Z ##[endgroup]
+2026-12-03T18:58:08.7102623Z ##[group]Cache Configuration
+2026-12-03T18:58:08.7103319Z Cache Provider:
+2026-12-03T18:58:08.7103906Z     github
+2026-12-03T18:58:08.7104389Z Workspaces:
+2026-12-03T18:58:08.7104804Z     /home/runner/work/rheon/rheon
+2026-12-03T18:58:08.7105286Z Cache Paths:
+2026-12-03T18:58:08.7105678Z     /home/runner/.cargo/bin
+2026-12-03T18:58:08.7106214Z     /home/runner/.cargo/.crates.toml
+2026-12-03T18:58:08.7106917Z     /home/runner/.cargo/.crates2.json
+2026-12-03T18:58:08.7107359Z     /home/runner/.cargo/registry
+2026-12-03T18:58:08.7107761Z     /home/runner/.cargo/git
+2026-12-03T18:58:08.7108189Z     /home/runner/work/rheon/rheon/target
+2026-12-03T18:58:08.7108651Z Restore Key:
+2026-12-03T18:58:08.7109084Z     v0-rust-grid-Linux-x64-0c0b627b
+2026-12-03T18:58:08.7109512Z Cache Key:
+2026-12-03T18:58:08.7109947Z     v0-rust-grid-Linux-x64-0c0b627b-393f3b16
+2026-12-03T18:58:08.7110444Z .. Prefix:
+2026-12-03T18:58:08.7111252Z   - v0-rust-grid-Linux-x64
+2026-12-03T18:58:08.7111776Z .. Environment considered:
+2026-12-03T18:58:08.7112235Z   - Rust Versions:
+2026-12-03T18:58:08.7112793Z     - 1.100.1 x86_64-unknown-linux-gnu 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf
+2026-12-03T18:58:08.7113402Z   - CARGO_HOME
+2026-12-03T18:58:08.7113758Z   - CARGO_INCREMENTAL
+2026-12-03T18:58:08.7114204Z   - CARGO_TERM_COLOR
+2026-12-03T18:58:08.7114590Z .. Lockfiles considered:
+2026-12-03T18:58:08.7115041Z   - /home/runner/work/rheon/rheon/.cargo/config.toml
+2026-12-03T18:58:08.7115594Z   - /home/runner/work/rheon/rheon/Cargo.lock
+2026-12-03T18:58:08.7116119Z   - /home/runner/work/rheon/rheon/crates/rheon-bank/Cargo.toml
+2026-12-03T18:58:08.7117017Z   - /home/runner/work/rheon/rheon/crates/rheon-bench/Cargo.toml
+2026-12-03T18:58:08.7117577Z   - /home/runner/work/rheon/rheon/crates/rheon-cli/Cargo.toml
+2026-12-03T18:58:08.7118075Z   - /home/runner/work/rheon/rheon/crates/rheon-core/Cargo.toml
+2026-12-03T18:58:08.7118637Z   - /home/runner/work/rheon/rheon/crates/rheon-polars/Cargo.toml
+2026-12-03T18:58:08.7119206Z   - /home/runner/work/rheon/rheon/crates/rheon-py/Cargo.toml
+2026-12-03T18:58:08.7119713Z   - /home/runner/work/rheon/rheon/rust-toolchain.toml
+2026-12-03T18:58:08.7120459Z ##[endgroup]
+2026-12-03T18:58:08.7120716Z 
+2026-12-03T18:58:08.7120951Z ... Restoring cache ...
+2026-12-03T18:58:09.0507714Z Cache hit for: v0-rust-grid-Linux-x64-0c0b627b-393f3b16
+2026-12-03T18:58:10.4070632Z Received 0 of 425154685 (0.0%), 0.0 MBs/sec
+2026-12-03T18:58:11.4083212Z Received 67108864 of 425154685 (15.8%), 32.0 MBs/sec
+2026-12-03T18:58:12.4083524Z Received 167772160 of 425154685 (39.5%), 53.3 MBs/sec
+2026-12-03T18:58:13.4093826Z Received 268435456 of 425154685 (63.1%), 63.9 MBs/sec
+2026-12-03T18:58:14.4101058Z Received 369098752 of 425154685 (86.8%), 70.3 MBs/sec
+2026-12-03T18:58:15.4107340Z Received 408377469 of 425154685 (96.1%), 64.9 MBs/sec
+2026-12-03T18:58:15.8438228Z Received 425154685 of 425154685 (100.0%), 63.0 MBs/sec
+2026-12-03T18:58:15.8453332Z Cache Size: ~405 MB (425154685 B)
+2026-12-03T18:58:15.8503726Z [command]/usr/bin/tar -xf /home/runner/work/_temp/4fc68e21-54df-445c-be4e-49dcbe9a8af4/cache.tzst -P -C /home/runner/work/rheon/rheon --use-compress-program unzstd
+2026-12-03T18:58:17.1997859Z Cache restored successfully
+2026-12-03T18:58:17.2136819Z Restored from cache key "v0-rust-grid-Linux-x64-0c0b627b-393f3b16" full match: true.
+2026-12-03T18:58:17.2388946Z ##[group]Run astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
+2026-12-03T18:58:17.2389239Z with:
+2026-12-03T18:58:17.2389403Z   enable-cache: true
+2026-12-03T18:58:17.2389584Z   activate-environment: false
+2026-12-03T18:58:17.2389777Z   no-project: false
+2026-12-03T18:58:17.2389976Z   working-directory: /home/runner/work/rheon/rheon
+2026-12-03T18:58:17.2390204Z   require-checksums: false
+2026-12-03T18:58:17.2392237Z   github-token: ***
+2026-12-03T18:58:17.2392653Z   cache-dependency-glob: **/*requirements*.txt
+**/*requirements*.in
+**/*constraints*.txt
+**/*constraints*.in
+**/pyproject.toml
+**/uv.lock
+**/*.py.lock
+
+2026-12-03T18:58:17.2393106Z   restore-cache: true
+2026-12-03T18:58:17.2393278Z   save-cache: auto
+2026-12-03T18:58:17.2393452Z   prune-cache: false
+2026-12-03T18:58:17.2393621Z   cache-python: false
+2026-12-03T18:58:17.2393835Z   ignore-nothing-to-cache: false
+2026-12-03T18:58:17.2394045Z   ignore-empty-workdir: false
+2026-12-03T18:58:17.2394293Z   download-from-astral-mirror: true
+2026-12-03T18:58:17.2394500Z   add-problem-matchers: true
+2026-12-03T18:58:17.2394676Z   quiet: false
+2026-12-03T18:58:17.2394847Z   resolution-strategy: highest
+2026-12-03T18:58:17.2395028Z env:
+2026-12-03T18:58:17.2395176Z   CARGO_TERM_COLOR: always
+2026-12-03T18:58:17.2395349Z   CARGO_INCREMENTAL: 0
+2026-12-03T18:58:17.2395511Z   UV_PYTHON: 3.12
+2026-12-03T18:58:17.2395667Z   RHEON_ORACLES_OUT: records
+2026-12-03T18:58:17.2395851Z   CARGO_HOME: /home/runner/.cargo
+2026-12-03T18:58:17.2396039Z   CACHE_ON_FAILURE: true
+2026-12-03T18:58:17.2396207Z ##[endgroup]
+2026-12-03T18:58:17.3678830Z Trying to find version for uv in: /home/runner/work/rheon/rheon/uv.toml
+2026-12-03T18:58:17.3679351Z Could not find file: /home/runner/work/rheon/rheon/uv.toml
+2026-12-03T18:58:17.3679902Z Trying to find version for uv in: /home/runner/work/rheon/rheon/pyproject.toml
+2026-12-03T18:58:17.3701652Z Could not determine uv version from uv.toml or pyproject.toml. Falling back to latest.
+2026-12-03T18:58:17.3703937Z Fetching manifest data from https://releases.astral.sh/github/versions/main/v1/uv.ndjson ...
+2026-12-03T18:58:17.4300744Z Downloading uv from "https://releases.astral.sh/github/uv/releases/download/0.13.12/uv-x86_64-unknown-linux-gnu.tar.gz" ...
+2026-12-03T18:58:17.5813356Z [command]/usr/bin/tar xz --warning=no-unknown-keyword --overwrite -C /home/runner/work/_temp/4b5daf4d-c30a-4f81-abf3-65971bf43bc2 -f /home/runner/work/_temp/0838998f-60d5-4e04-a491-8f8ed0a74660
+2026-12-03T18:58:17.7809943Z Added /home/runner/.local/bin to the path
+2026-12-03T18:58:17.7811830Z Added /opt/hostedtoolcache/uv/0.13.12/x86_64 to the path
+2026-12-03T18:58:17.7812460Z Set UV_PYTHON_INSTALL_DIR to /home/runner/work/_temp/uv-python-dir
+2026-12-03T18:58:17.7812858Z Added /home/runner/work/_temp/uv-python-dir to the path
+2026-12-03T18:58:17.7832806Z Set UV_CACHE_DIR to /home/runner/work/_temp/setup-uv-cache
+2026-12-03T18:58:17.7833193Z Successfully installed uv version 0.13.12
+2026-12-03T18:58:17.8419696Z Searching files using cache dependency glob: /home/runner/work/rheon/rheon/**/*requirements*.txt,/home/runner/work/rheon/rheon/**/*requirements*.in,/home/runner/work/rheon/rheon/**/*constraints*.txt,/home/runner/work/rheon/rheon/**/*constraints*.in,/home/runner/work/rheon/rheon/**/pyproject.toml,/home/runner/work/rheon/rheon/**/uv.lock,/home/runner/work/rheon/rheon/**/*.py.lock
+2026-12-03T18:58:17.9830163Z /home/runner/work/rheon/rheon/pyproject.toml
+2026-12-03T18:58:18.3367464Z /home/runner/work/rheon/rheon/uv.lock
+2026-12-03T18:58:18.3381013Z Found 2 files to hash.
+2026-12-03T18:58:18.3430933Z Trying to restore cache from GitHub Actions cache with key: setup-uv-2-x86_64-unknown-linux-gnu-ubuntu-26.04-3.14.4-6ce50dd7deac05f523461ce188d7a2cfcb23658f54ae2e83fe9e8370a665453c
+2026-12-03T18:58:18.6547359Z Cache hit for: setup-uv-2-x86_64-unknown-linux-gnu-ubuntu-26.04-3.14.4-6ce50dd7deac05f523461ce188d7a2cfcb23658f54ae2e83fe9e8370a665453c
+2026-12-03T18:58:19.3255269Z Received 2087 of 2087 (100.0%), 0.0 MBs/sec
+2026-12-03T18:58:19.3256006Z Cache Size: ~0 MB (2087 B)
+2026-12-03T18:58:19.3281013Z [command]/usr/bin/tar -xf /home/runner/work/_temp/6af3aa94-ea3f-406e-97f5-64138638d070/cache.tzst -P -C /home/runner/work/rheon/rheon --use-compress-program unzstd
+2026-12-03T18:58:19.3328477Z Cache restored successfully
+2026-12-03T18:58:19.3331363Z cache restored from GitHub Actions cache with key: setup-uv-2-x86_64-unknown-linux-gnu-ubuntu-26.04-3.14.4-6ce50dd7deac05f523461ce188d7a2cfcb23658f54ae2e83fe9e8370a665453c
+2026-12-03T18:58:19.4449390Z ##[group]Run actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+2026-12-03T18:58:19.4449732Z with:
+2026-12-03T18:58:19.4449906Z   name: oracle-datasets
+2026-12-03T18:58:19.4450088Z   path: .cache
+2026-12-03T18:58:19.4450261Z   merge-multiple: false
+2026-12-03T18:58:19.4450459Z   repository: rheon-dev/rheon
+2026-12-03T18:58:19.4450657Z   run-id: 47128644124
+2026-12-03T18:58:19.4450841Z   skip-decompress: false
+2026-12-03T18:58:19.4451031Z   digest-mismatch: error
+2026-12-03T18:58:19.4451207Z env:
+2026-12-03T18:58:19.4451375Z   CARGO_TERM_COLOR: always
+2026-12-03T18:58:19.4451567Z   CARGO_INCREMENTAL: 0
+2026-12-03T18:58:19.4451739Z   UV_PYTHON: 3.12
+2026-12-03T18:58:19.4451919Z   RHEON_ORACLES_OUT: records
+2026-12-03T18:58:19.4452119Z   CARGO_HOME: /home/runner/.cargo
+2026-12-03T18:58:19.4452334Z   CACHE_ON_FAILURE: true
+2026-12-03T18:58:19.4452574Z   UV_PYTHON_INSTALL_DIR: /home/runner/work/_temp/uv-python-dir
+2026-12-03T18:58:19.4452927Z   UV_CACHE_DIR: /home/runner/work/_temp/setup-uv-cache
+2026-12-03T18:58:19.4453220Z ##[endgroup]
+2026-12-03T18:58:19.5511351Z Downloading single artifact
+2026-12-03T18:58:20.0259973Z Preparing to download the following artifacts:
+2026-12-03T18:58:20.0260569Z - oracle-datasets (ID: 15757319977, Size: 848178, Expected Digest: sha256:849fdab0b9bac334569aa51f1e81fa9c9e5b83037878205cd946f420f887158d)
+2026-12-03T18:58:20.7067994Z Redirecting to blob download url: https://productionresultssa17.blob.core.windows.net/actions-results/87be8274-e462-4dd7-898c-9730ae5e4a53/workflow-job-run-630cea11-9468-58e8-b35c-465eeb67efc6/artifacts/a65814b1f4a3dc1f3d8e0b2c6428e9af12dfc490c26290070eac8a19d99cafd1.zip
+2026-12-03T18:58:20.7068904Z Starting download of artifact to: /home/runner/work/rheon/rheon/.cache
+2026-12-03T18:58:21.0728162Z (node:2646) [DEP0005] DeprecationWarning: Buffer() is deprecated due to security and usability issues. Please use the Buffer.alloc(), Buffer.allocUnsafe(), or Buffer.from() methods instead.
+2026-12-03T18:58:21.0729011Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-03T18:58:21.7058073Z SHA256 digest of downloaded artifact is 849fdab0b9bac334569aa51f1e81fa9c9e5b83037878205cd946f420f887158d
+2026-12-03T18:58:21.7058874Z Artifact download completed successfully.
+2026-12-03T18:58:21.7059271Z Total of 1 artifact(s) downloaded
+2026-12-03T18:58:21.7061565Z Download artifact has finished successfully
+2026-12-03T18:58:21.7139722Z ##[group]Run uv sync --locked
+2026-12-03T18:58:21.7139962Z uv sync --locked
+2026-12-03T18:58:21.7159966Z shell: /usr/bin/bash -e {0}
+2026-12-03T18:58:21.7160204Z env:
+2026-12-03T18:58:21.7160383Z   CARGO_TERM_COLOR: always
+2026-12-03T18:58:21.7160588Z   CARGO_INCREMENTAL: 0
+2026-12-03T18:58:21.7160770Z   UV_PYTHON: 3.12
+2026-12-03T18:58:21.7160961Z   RHEON_ORACLES_OUT: records
+2026-12-03T18:58:21.7161164Z   CARGO_HOME: /home/runner/.cargo
+2026-12-03T18:58:21.7161382Z   CACHE_ON_FAILURE: true
+2026-12-03T18:58:21.7161630Z   UV_PYTHON_INSTALL_DIR: /home/runner/work/_temp/uv-python-dir
+2026-12-03T18:58:21.7161941Z   UV_CACHE_DIR: /home/runner/work/_temp/setup-uv-cache
+2026-12-03T18:58:21.7162196Z ##[endgroup]
+2026-12-03T18:58:21.8071966Z Downloading cpython-3.12.16-linux-x86_64-gnu (download) (33.2MiB)
+2026-12-03T18:58:22.2871401Z  Downloaded cpython-3.12.16-linux-x86_64-gnu (download)
+2026-12-03T18:58:22.3979606Z Using CPython 3.12.16
+2026-12-03T18:58:22.3979982Z Creating virtual environment at: .venv
+2026-12-03T18:58:22.4011799Z Resolved 120 packages in 0.99ms
+2026-12-03T18:58:22.4105633Z    Building rheon @ file:///home/runner/work/rheon/rheon
+2026-12-03T18:58:22.4390604Z Downloading kiwisolver (1.4MiB)
+2026-12-03T18:58:22.4457117Z Downloading lightgbm (3.3MiB)
+2026-12-03T18:58:22.4457556Z Downloading ast-serialize (1.2MiB)
+2026-12-03T18:58:22.4548652Z Downloading accessible-pygments (1.3MiB)
+2026-12-03T18:58:22.4549045Z Downloading sphinx (3.7MiB)
+2026-12-03T18:58:22.4550059Z Downloading numpy (15.9MiB)
+2026-12-03T18:58:22.4550383Z Downloading mypy (14.6MiB)
+2026-12-03T18:58:22.4550935Z Downloading xgboost-cpu (5.5MiB)
+2026-12-03T18:58:22.4552326Z Downloading maturin (10.1MiB)
+2026-12-03T18:58:22.4553460Z Downloading pyarrow (47.8MiB)
+2026-12-03T18:58:22.4554064Z Downloading pillow (6.8MiB)
+2026-12-03T18:58:22.4554695Z Downloading babel (9.7MiB)
+2026-12-03T18:58:22.4555324Z Downloading pandas (10.5MiB)
+2026-12-03T18:58:22.4556859Z Downloading pygments (1.2MiB)
+2026-12-03T18:58:22.4557486Z Downloading llvmlite (56.9MiB)
+2026-12-03T18:58:22.4558224Z Downloading setuptools (1.0MiB)
+2026-12-03T18:58:22.4558952Z Downloading duckdb (20.5MiB)
+2026-12-03T18:58:22.4559606Z Downloading polars-runtime-32 (51.4MiB)
+2026-12-03T18:58:22.4560238Z Downloading ruff (9.8MiB)
+2026-12-03T18:58:22.4560953Z Downloading numba (3.7MiB)
+2026-12-03T18:58:22.4561664Z Downloading scikit-learn (8.7MiB)
+2026-12-03T18:58:22.4563072Z Downloading statsmodels (11.5MiB)
+2026-12-03T18:58:22.4564107Z Downloading matplotlib (9.4MiB)
+2026-12-03T18:58:22.4564625Z Downloading scipy (33.7MiB)
+2026-12-03T18:58:22.4565348Z Downloading glum (2.6MiB)
+2026-12-03T18:58:22.4566098Z Downloading fonttools (5.2MiB)
+2026-12-03T18:58:22.4567469Z Downloading tick (6.9MiB)
+2026-12-03T18:58:22.4567972Z Downloading hypothesis (1.1MiB)
+2026-12-03T18:58:22.4568862Z Downloading vowpalwabbit (3.3MiB)
+2026-12-03T18:58:22.4569763Z Downloading adbc-driver-manager (4.5MiB)
+2026-12-03T18:58:22.4570552Z Downloading tabmat (7.2MiB)
+2026-12-03T18:58:22.4612320Z Downloading crick (1.7MiB)
+2026-12-03T18:58:22.4616196Z Downloading arch (1.4MiB)
+2026-12-03T18:58:22.4651522Z Downloading adbc-driver-sqlite (1.5MiB)
+2026-12-03T18:58:22.5160051Z Downloading river (2.6MiB)
+2026-12-03T18:58:22.7301558Z  Downloaded setuptools
+2026-12-03T18:58:22.7433687Z  Downloaded hypothesis
+2026-12-03T18:58:22.7601718Z  Downloaded ast-serialize
+2026-12-03T18:58:22.7909275Z  Downloaded pygments
+2026-12-03T18:58:22.8080555Z    Building bayesian-changepoint-detection==0.2.dev1
+2026-12-03T18:58:22.8081280Z    Building pyudorandom==1.0.0
+2026-12-03T18:58:22.8081697Z    Building accumulation-tree==0.6.4
+2026-12-03T18:58:22.8082942Z  Downloaded accessible-pygments
+2026-12-03T18:58:22.8089567Z  Downloaded kiwisolver
+2026-12-03T18:58:22.8281033Z  Downloaded arch
+2026-12-03T18:58:22.8281746Z  Downloaded adbc-driver-sqlite
+2026-12-03T18:58:22.8383905Z    Building rrcf==0.4.4
+2026-12-03T18:58:22.8602274Z  Downloaded crick
+2026-12-03T18:58:22.8856083Z    Building padasip==1.2.2
+2026-12-03T18:58:22.9522229Z  Downloaded glum
+2026-12-03T18:58:22.9872654Z  Downloaded river
+2026-12-03T18:58:23.0270457Z  Downloaded vowpalwabbit
+2026-12-03T18:58:23.0313133Z  Downloaded lightgbm
+2026-12-03T18:58:23.0677396Z  Downloaded numba
+2026-12-03T18:58:23.0776549Z  Downloaded sphinx
+2026-12-03T18:58:23.2566040Z  Downloaded adbc-driver-manager
+2026-12-03T18:58:23.2607739Z  Downloaded fonttools
+2026-12-03T18:58:23.2845003Z  Downloaded xgboost-cpu
+2026-12-03T18:58:23.3997504Z  Downloaded pillow
+2026-12-03T18:58:23.4100981Z  Downloaded tabmat
+2026-12-03T18:58:23.4678259Z  Downloaded tick
+2026-12-03T18:58:23.5127841Z  Downloaded scikit-learn
+2026-12-03T18:58:23.5877576Z  Downloaded maturin
+2026-12-03T18:58:23.5912302Z  Downloaded matplotlib
+2026-12-03T18:58:23.5995637Z  Downloaded ruff
+2026-12-03T18:58:23.6061384Z  Downloaded babel
+2026-12-03T18:58:23.6417634Z  Downloaded pandas
+2026-12-03T18:58:23.6627864Z  Downloaded statsmodels
+2026-12-03T18:58:23.7438034Z  Downloaded mypy
+2026-12-03T18:58:23.7787751Z  Downloaded numpy
+2026-12-03T18:58:23.8578484Z  Downloaded duckdb
+2026-12-03T18:58:24.1020275Z  Downloaded scipy
+2026-12-03T18:58:24.2860562Z  Downloaded pyarrow
+2026-12-03T18:58:24.4018251Z  Downloaded llvmlite
+2026-12-03T18:58:24.4137946Z  Downloaded polars-runtime-32
+2026-12-03T18:58:24.6918169Z       Built bayesian-changepoint-detection==0.2.dev1
+2026-12-03T18:58:24.7538529Z       Built pyudorandom==1.0.0
+2026-12-03T18:58:24.8995561Z       Built rrcf==0.4.4
+2026-12-03T18:58:24.9603463Z       Built padasip==1.2.2
+2026-12-03T18:58:32.6348919Z       Built accumulation-tree==0.6.4
+2026-12-03T19:12:08.2033063Z       Built rheon @ file:///home/runner/work/rheon/rheon
+2026-12-03T19:12:08.2047684Z Prepared 113 packages in 13m 45s
+2026-12-03T19:12:08.3469468Z Installed 113 packages in 142ms
+2026-12-03T19:12:08.3472339Z  + accessible-pygments==0.0.5
+2026-12-03T19:12:08.3472650Z  + accumulation-tree==0.6.4
+2026-12-03T19:12:08.3474964Z  + adbc-driver-manager==1.12.0
+2026-12-03T19:12:08.3475321Z  + adbc-driver-sqlite==1.12.0
+2026-12-03T19:12:08.3475693Z  + alabaster==1.0.0
+2026-12-03T19:12:08.3475921Z  + arch==9.0.0
+2026-12-03T19:12:08.3476148Z  + ast-serialize==0.8.0
+2026-12-03T19:12:08.3476537Z  + babel==2.18.0
+2026-12-03T19:12:08.3476769Z  + bar-forge==1.0.1
+2026-12-03T19:12:08.3477023Z  + bayesian-changepoint-detection==0.2.dev1
+2026-12-03T19:12:08.3477340Z  + beautifulsoup4==4.15.0
+2026-12-03T19:12:08.3477585Z  + certifi==2026.10.23
+2026-12-03T19:12:08.3477831Z  + charset-normalizer==3.5.1
+2026-12-03T19:12:08.3478082Z  + cloudpickle==3.1.2
+2026-12-03T19:12:08.3478309Z  + contourpy==1.4.0
+2026-12-03T19:12:08.3478519Z  + coverage==7.16.0
+2026-12-03T19:12:08.3478735Z  + crepes==0.9.1
+2026-12-03T19:12:08.3478947Z  + crick==0.0.8
+2026-12-03T19:12:08.3479406Z  + cycler==0.12.1
+2026-12-03T19:12:08.3479625Z  + datasketch==2.0.0
+2026-12-03T19:12:08.3479849Z  + ddsketch==3.0.1
+2026-12-03T19:12:08.3480066Z  + dieboldmariano==1.1.0
+2026-12-03T19:12:08.3480302Z  + dill==0.4.1
+2026-12-03T19:12:08.3480494Z  + docutils==0.22.4
+2026-12-03T19:12:08.3480707Z  + duckdb==1.5.5
+2026-12-03T19:12:08.3480905Z  + execnet==2.1.2
+2026-12-03T19:12:08.3481115Z  + filterpy==2.0.0
+2026-12-03T19:12:08.3481330Z  + fonttools==4.65.0
+2026-12-03T19:12:08.3481554Z  + formulaic==1.2.2
+2026-12-03T19:12:08.3481762Z  + furo==2025.12.19
+2026-12-03T19:12:08.3481970Z  + glum==3.5.0
+2026-12-03T19:12:08.3482169Z  + hfhd==0.1.4
+2026-12-03T19:12:08.3482375Z  + hfvol==0.1.0
+2026-12-03T19:12:08.3482585Z  + hmmlearn==0.3.3
+2026-12-03T19:12:08.3482801Z  + hypothesis==6.167.0
+2026-12-03T19:12:08.3483030Z  + idna==3.19
+2026-12-03T19:12:08.3483236Z  + imagesize==2.0.1
+2026-12-03T19:12:08.3483462Z  + importlib-resources==7.1.0
+2026-12-03T19:12:08.3483700Z  + iniconfig==2.3.0
+2026-12-03T19:12:08.3483919Z  + interface-meta==2.0.1
+2026-12-03T19:12:08.3484150Z  + jinja2==3.1.6
+2026-12-03T19:12:08.3484366Z  + joblib==1.6.0
+2026-12-03T19:12:08.3484574Z  + kiwisolver==1.5.1
+2026-12-03T19:12:08.3484796Z  + librt==0.15.0
+2026-12-03T19:12:08.3485003Z  + lightgbm==4.7.0
+2026-12-03T19:12:08.3485337Z  + llvmlite==0.50.0
+2026-12-03T19:12:08.3485547Z  + mabwiser==2.7.4
+2026-12-03T19:12:08.3485759Z  + mapie==1.6.0
+2026-12-03T19:12:08.3485981Z  + markdown-it-py==4.2.0
+2026-12-03T19:12:08.3486231Z  + markupsafe==3.0.3
+2026-12-03T19:12:08.3486618Z  + matplotlib==3.11.2
+2026-12-03T19:12:08.3486866Z  + maturin==1.15.0
+2026-12-03T19:12:08.3487071Z  + mdurl==0.1.2
+2026-12-03T19:12:08.3487282Z  + mpmath==1.4.1
+2026-12-03T19:12:08.3487486Z  + mypy==2.3.1
+2026-12-03T19:12:08.3487712Z  + mypy-extensions==1.1.0
+2026-12-03T19:12:08.3487949Z  + narwhals==2.25.0
+2026-12-03T19:12:08.3488170Z  + numba==0.68.1
+2026-12-03T19:12:08.3488375Z  + numexpr==2.14.2
+2026-12-03T19:12:08.3488582Z  + numpy==2.5.2
+2026-12-03T19:12:08.3488783Z  + numpydoc==1.11.0
+2026-12-03T19:12:08.3489001Z  + packaging==26.3
+2026-12-03T19:12:08.3489213Z  + padasip==1.2.2
+2026-12-03T19:12:08.3489426Z  + pandas==3.0.5
+2026-12-03T19:12:08.3489623Z  + pathspec==1.1.1
+2026-12-03T19:12:08.3489835Z  + patsy==1.0.3
+2026-12-03T19:12:08.3490038Z  + pillow==13.0.0
+2026-12-03T19:12:08.3490243Z  + pluggy==1.6.0
+2026-12-03T19:12:08.3490443Z  + polars==2.1.0
+2026-12-03T19:12:08.3490672Z  + polars-runtime-32==2.1.0
+2026-12-03T19:12:08.3490920Z  + psutil==7.2.2
+2026-12-03T19:12:08.3491130Z  + pyarrow==25.0.1
+2026-12-03T19:12:08.3491340Z  + pygments==2.21.0
+2026-12-03T19:12:08.3491560Z  + pyparsing==3.3.2
+2026-12-03T19:12:08.3491766Z  + pytest==9.1.1
+2026-12-03T19:12:08.3491981Z  + pytest-cov==7.1.0
+2026-12-03T19:12:08.3492203Z  + pytest-xdist==3.8.0
+2026-12-03T19:12:08.3492458Z  + python-dateutil==2.9.0.post0
+2026-12-03T19:12:08.3492715Z  + pyudorandom==1.0.0
+2026-12-03T19:12:08.3492956Z  + pyyaml==6.0.3
+2026-12-03T19:12:08.3493165Z  + requests==2.34.2
+2026-12-03T19:12:08.3493431Z  + rheon==2.1.0 (from file:///home/runner/work/rheon/rheon)
+2026-12-03T19:12:08.3493765Z  + river==0.26.1
+2026-12-03T19:12:08.3493981Z  + roman-numerals==4.1.0
+2026-12-03T19:12:08.3494212Z  + rrcf==0.4.4
+2026-12-03T19:12:08.3494408Z  + ruff==0.16.5
+2026-12-03T19:12:08.3494625Z  + scikit-learn==1.9.1
+2026-12-03T19:12:08.3494844Z  + scipy==1.18.1
+2026-12-03T19:12:08.3495060Z  + seaborn==0.13.2
+2026-12-03T19:12:08.3495274Z  + setuptools==80.10.2
+2026-12-03T19:12:08.3495504Z  + six==1.17.0
+2026-12-03T19:12:08.3495722Z  + snowballstemmer==3.1.1
+2026-12-03T19:12:08.3495985Z  + sortedcontainers==2.4.0
+2026-12-03T19:12:08.3496233Z  + soupsieve==4.0.1
+2026-12-03T19:12:08.3496639Z  + sphinx==9.1.0
+2026-12-03T19:12:08.3496859Z  + sphinx-basic-ng==1.0.0b2
+2026-12-03T19:12:08.3497141Z  + sphinxcontrib-applehelp==2.0.0
+2026-12-03T19:12:08.3497433Z  + sphinxcontrib-devhelp==2.0.0
+2026-12-03T19:12:08.3497717Z  + sphinxcontrib-htmlhelp==2.1.0
+2026-12-03T19:12:08.3497986Z  + sphinxcontrib-jsmath==1.0.1
+2026-12-03T19:12:08.3498255Z  + sphinxcontrib-qthelp==2.0.0
+2026-12-03T19:12:08.3498742Z  + sphinxcontrib-serializinghtml==2.0.0
+2026-12-03T19:12:08.3499048Z  + statsmodels==0.15.0
+2026-12-03T19:12:08.3499280Z  + tabmat==4.3.2
+2026-12-03T19:12:08.3499490Z  + tdigest==0.5.2.2
+2026-12-03T19:12:08.3499732Z  + threadpoolctl==3.7.0
+2026-12-03T19:12:08.3499979Z  + tick==0.8.0.2
+2026-12-03T19:12:08.3500203Z  + tqdm==4.70.1
+2026-12-03T19:12:08.3500438Z  + typing-extensions==4.16.0
+2026-12-03T19:12:08.3500677Z  + urllib3==2.8.0
+2026-12-03T19:12:08.3500904Z  + vowpalwabbit==9.11.9
+2026-12-03T19:12:08.3501143Z  + wrapt==2.4.1
+2026-12-03T19:12:08.3501373Z  + xgboost-cpu==3.4.1
+2026-12-03T19:12:08.3704022Z ##[group]Run uv run maturin develop --release -m crates/rheon-py/Cargo.toml
+2026-12-03T19:12:08.3704579Z uv run maturin develop --release -m crates/rheon-py/Cargo.toml
+2026-12-03T19:12:08.3728946Z shell: /usr/bin/bash -e {0}
+2026-12-03T19:12:08.3729263Z env:
+2026-12-03T19:12:08.3729512Z   CARGO_TERM_COLOR: always
+2026-12-03T19:12:08.3729810Z   CARGO_INCREMENTAL: 0
+2026-12-03T19:12:08.3730081Z   UV_PYTHON: 3.12
+2026-12-03T19:12:08.3730323Z   RHEON_ORACLES_OUT: records
+2026-12-03T19:12:08.3730610Z   CARGO_HOME: /home/runner/.cargo
+2026-12-03T19:12:08.3730914Z   CACHE_ON_FAILURE: true
+2026-12-03T19:12:08.3731267Z   UV_PYTHON_INSTALL_DIR: /home/runner/work/_temp/uv-python-dir
+2026-12-03T19:12:08.3731717Z   UV_CACHE_DIR: /home/runner/work/_temp/setup-uv-cache
+2026-12-03T19:12:08.3732075Z ##[endgroup]
+2026-12-03T19:12:08.9343959Z 🍹 Building a mixed python/rust project
+2026-12-03T19:12:09.1787457Z 🐍 Found CPython 3.12 at /home/runner/work/rheon/rheon/.venv/bin/python
+2026-12-03T19:12:09.1788161Z 🔗 Found pyo3 bindings with abi3-py3.12 support
+2026-12-03T19:12:09.1788535Z 📡 Using build options features from pyproject.toml
+2026-12-03T19:12:09.2150177Z Checked 2 packages in 1ms
+2026-12-03T19:12:09.6230712Z Resolved 108 packages in 402ms
+2026-12-03T19:12:09.6235982Z Checked 108 packages in 0.60ms
+2026-12-03T19:12:09.9420557Z    Compiling rheon-py v2.1.0 (/home/runner/work/rheon/rheon/crates/rheon-py)
+2026-12-03T19:16:40.3122206Z     Finished `release` profile [optimized] target(s) in 4m 30s
+2026-12-03T19:16:40.3793601Z 📦 Built wheel for abi3 Python ≥ 3.12 to /tmp/.tmp0G09Jh/rheon-2.1.0-cp312-abi3-linux_x86_64.whl
+2026-12-03T19:16:40.4264425Z ✏️ Setting installed package as editable
+2026-12-03T19:16:40.4392143Z 🛠 Installed rheon-2.1.0
+2026-12-03T19:16:40.4469824Z ##[group]Run uv run pytest -m oracle_grid -q -rfEsxX -n 4 --dist worksteal --oracle-shard 11/12
+2026-12-03T19:16:40.4470309Z uv run pytest -m oracle_grid -q -rfEsxX -n 4 --dist worksteal --oracle-shard 11/12
+2026-12-03T19:16:40.4486146Z shell: /usr/bin/bash -e {0}
+2026-12-03T19:16:40.4486545Z env:
+2026-12-03T19:16:40.4486753Z   CARGO_TERM_COLOR: always
+2026-12-03T19:16:40.4486962Z   CARGO_INCREMENTAL: 0
+2026-12-03T19:16:40.4487139Z   UV_PYTHON: 3.12
+2026-12-03T19:16:40.4487322Z   RHEON_ORACLES_OUT: records
+2026-12-03T19:16:40.4487522Z   CARGO_HOME: /home/runner/.cargo
+2026-12-03T19:16:40.4487762Z   CACHE_ON_FAILURE: true
+2026-12-03T19:16:40.4488013Z   UV_PYTHON_INSTALL_DIR: /home/runner/work/_temp/uv-python-dir
+2026-12-03T19:16:40.4488315Z   UV_CACHE_DIR: /home/runner/work/_temp/setup-uv-cache
+2026-12-03T19:16:40.4488564Z   RHEON_DATASETS_RESTORED: 1
+2026-12-03T19:16:40.4488753Z ##[endgroup]
+2026-12-03T19:16:40.4630869Z Uninstalled 1 package in 0.26ms
+2026-12-03T19:16:40.4638174Z Installed 1 package in 0.70ms
+2026-12-03T19:17:12.6363494Z bringing up nodes...
+2026-12-03T19:17:12.6368191Z bringing up nodes...
+2026-12-03T19:17:12.6369008Z 
+2026-12-03T19:20:14.1382714Z ....................................F..........                          [100%]
+2026-12-03T19:20:14.1383265Z =================================== FAILURES ===================================
+2026-12-03T19:20:14.1383800Z _________ test_the_wait_is_arch_likelihood_ratio_test_on_twenty_seeds __________
+2026-12-03T19:20:14.1384410Z [gw3] linux -- Python 3.12.16 /home/runner/work/rheon/rheon/.venv/bin/python
+2026-12-03T19:20:14.1385092Z 
+2026-12-03T19:20:14.1385401Z     @pytest.mark.oracle_grid(reason="20 seeds of 19 truths at 500 rows, two arch fits each")
+2026-12-03T19:20:14.1386035Z     def test_the_wait_is_arch_likelihood_ratio_test_on_twenty_seeds():
+2026-12-03T19:20:14.1386693Z         clear, n, differ = lr_agreement(lr_cases(range(20)))
+2026-12-03T19:20:14.1387279Z         ledger.record("arch_grids", "wait_differs_from_arch", [len(differ)], exact=True)
+2026-12-03T19:20:14.1387888Z         ledger.record("arch_grids", "wait_clear_share", [clear / n], ideal=1.0)
+2026-12-03T19:20:14.1388427Z >       assert clear >= n * 3 // 4 and not differ, (clear, n, differ)
+2026-12-03T19:20:14.1389148Z E       AssertionError: (357, 380, [('hi', 'egarch', 9, 17.218642779006814, np.float64(0.31114906899027295), 'not_identified')])
+2026-12-03T19:20:14.1390020Z E       assert (357 >= ((380 * 3) // 4) and not [('hi', 'egarch', 9, 17.218642779006814, np.float64(0.31114906899027295), 'not_identified')])
+2026-12-03T19:20:14.1390528Z 
+2026-12-03T19:20:14.1390717Z tests/test_second_opinion_garch.py:892: AssertionError
+2026-12-03T19:20:14.1391210Z =============================== warnings summary ===============================
+2026-12-03T19:20:14.1391704Z .venv/lib/python3.12/site-packages/rrcf/__init__.py:3
+2026-12-03T19:20:14.1392152Z .venv/lib/python3.12/site-packages/rrcf/__init__.py:3
+2026-12-03T19:20:14.1392633Z .venv/lib/python3.12/site-packages/rrcf/__init__.py:3
+2026-12-03T19:20:14.1393065Z .venv/lib/python3.12/site-packages/rrcf/__init__.py:3
+2026-12-03T19:20:14.1394591Z   /home/runner/work/rheon/rheon/.venv/lib/python3.12/site-packages/rrcf/__init__.py:3: UserWarning: pkg_resources is deprecated as an API. See https://setuptools.pypa.io/en/latest/pkg_resources.html. The pkg_resources package is slated for removal as early as 2025-11-30. Refrain from using this package or pin to Setuptools<81.
+2026-12-03T19:20:14.1396070Z     import pkg_resources
+2026-12-03T19:20:14.1396268Z 
+2026-12-03T19:20:14.1396625Z .venv/lib/python3.12/site-packages/pkg_resources/__init__.py:3148
+2026-12-03T19:20:14.1397167Z .venv/lib/python3.12/site-packages/pkg_resources/__init__.py:3148
+2026-12-03T19:20:14.1397675Z .venv/lib/python3.12/site-packages/pkg_resources/__init__.py:3148
+2026-12-03T19:20:14.1398191Z .venv/lib/python3.12/site-packages/pkg_resources/__init__.py:3148
+2026-12-03T19:20:14.1399426Z   /home/runner/work/rheon/rheon/.venv/lib/python3.12/site-packages/pkg_resources/__init__.py:3148: DeprecationWarning: Deprecated call to `pkg_resources.declare_namespace('sphinxcontrib')`.
+2026-12-03T19:20:14.1401043Z   Implementing implicit namespace packages (as specified in PEP 420) is preferred to `pkg_resources.declare_namespace`. See https://setuptools.pypa.io/en/latest/references/keywords.html#keyword-namespace-packages
+2026-12-03T19:20:14.1402266Z     declare_namespace(pkg)
+2026-12-03T19:20:14.1402474Z 
+2026-12-03T19:20:14.1402691Z .venv/lib/python3.12/site-packages/tick/simulation/features.py:4
+2026-12-03T19:20:14.1403228Z .venv/lib/python3.12/site-packages/tick/simulation/features.py:4
+2026-12-03T19:20:14.1403745Z .venv/lib/python3.12/site-packages/tick/simulation/features.py:4
+2026-12-03T19:20:14.1404260Z .venv/lib/python3.12/site-packages/tick/simulation/features.py:4
+2026-12-03T19:20:14.1405600Z   /home/runner/work/rheon/rheon/.venv/lib/python3.12/site-packages/tick/simulation/features.py:4: DeprecationWarning: Please import `toeplitz` from the `scipy.linalg` namespace; the `scipy.linalg.special_matrices` namespace is deprecated and will be removed in SciPy 2.0.0.
+2026-12-03T19:20:14.1407047Z     from scipy.linalg.special_matrices import toeplitz
+2026-12-03T19:20:14.1407326Z 
+2026-12-03T19:20:14.1407531Z .venv/lib/python3.12/site-packages/tick/base/timefunc.py:52
+2026-12-03T19:20:14.1408324Z   /home/runner/work/rheon/rheon/.venv/lib/python3.12/site-packages/tick/base/timefunc.py:52: SyntaxWarning: invalid escape sequence '\m'
+2026-12-03T19:20:14.1409130Z     specific value (:math:`\mathcal{O}(1)`), however this leads us to
+2026-12-03T19:20:14.1409550Z 
+2026-12-03T19:20:14.1409746Z .venv/lib/python3.12/site-packages/tick/base/base.py:363
+2026-12-03T19:20:14.1410196Z .venv/lib/python3.12/site-packages/tick/base/base.py:363
+2026-12-03T19:20:14.1410948Z   /home/runner/work/rheon/rheon/.venv/lib/python3.12/site-packages/tick/base/base.py:363: SyntaxWarning: invalid escape sequence '\/'
+2026-12-03T19:20:14.1411623Z     \/
+2026-12-03T19:20:14.1411750Z 
+2026-12-03T19:20:14.1412063Z .venv/lib/python3.12/site-packages/tick/hawkes/model/model_hawkes_expkern_leastsq.py:31
+2026-12-03T19:20:14.1412769Z .venv/lib/python3.12/site-packages/tick/hawkes/model/model_hawkes_expkern_leastsq.py:31
+2026-12-03T19:20:14.1413459Z .venv/lib/python3.12/site-packages/tick/hawkes/model/model_hawkes_expkern_leastsq.py:31
+2026-12-03T19:20:14.1414446Z   /home/runner/work/rheon/rheon/.venv/lib/python3.12/site-packages/tick/hawkes/model/model_hawkes_expkern_leastsq.py:31: SyntaxWarning: invalid escape sequence '\m'
+2026-12-03T19:20:14.1415289Z     * :math:`\mu_i` are the baseline intensities
+2026-12-03T19:20:14.1415544Z 
+2026-12-03T19:20:14.1415839Z .venv/lib/python3.12/site-packages/tick/hawkes/model/model_hawkes_expkern_loglik.py:33
+2026-12-03T19:20:14.1416662Z .venv/lib/python3.12/site-packages/tick/hawkes/model/model_hawkes_expkern_loglik.py:33
+2026-12-03T19:20:14.1417652Z   /home/runner/work/rheon/rheon/.venv/lib/python3.12/site-packages/tick/hawkes/model/model_hawkes_expkern_loglik.py:33: SyntaxWarning: invalid escape sequence '\m'
+2026-12-03T19:20:14.1418498Z     * :math:`\mu_i` are the baseline intensities
+2026-12-03T19:20:14.1418737Z 
+2026-12-03T19:20:14.1419029Z .venv/lib/python3.12/site-packages/tick/hawkes/model/model_hawkes_sumexpkern_leastsq.py:35
+2026-12-03T19:20:14.1419752Z .venv/lib/python3.12/site-packages/tick/hawkes/model/model_hawkes_sumexpkern_leastsq.py:35
+2026-12-03T19:20:14.1420464Z .venv/lib/python3.12/site-packages/tick/hawkes/model/model_hawkes_sumexpkern_leastsq.py:35
+2026-12-03T19:20:14.1421468Z   /home/runner/work/rheon/rheon/.venv/lib/python3.12/site-packages/tick/hawkes/model/model_hawkes_sumexpkern_leastsq.py:35: SyntaxWarning: invalid escape sequence '\m'
+2026-12-03T19:20:14.1422225Z     * :math:`\mu_i(t)` are the baseline intensities
+2026-12-03T19:20:14.1422430Z 
+2026-12-03T19:20:14.1422694Z .venv/lib/python3.12/site-packages/tick/hawkes/model/model_hawkes_sumexpkern_loglik.py:34
+2026-12-03T19:20:14.1424955Z .venv/lib/python3.12/site-packages/tick/hawkes/model/model_hawkes_sumexpkern_loglik.py:34
+2026-12-03T19:20:14.1425659Z .venv/lib/python3.12/site-packages/tick/hawkes/model/model_hawkes_sumexpkern_loglik.py:34
+2026-12-03T19:20:14.1426751Z   /home/runner/work/rheon/rheon/.venv/lib/python3.12/site-packages/tick/hawkes/model/model_hawkes_sumexpkern_loglik.py:34: SyntaxWarning: invalid escape sequence '\m'
+2026-12-03T19:20:14.1427950Z     * :math:`\mu_i` are the baseline intensities
+2026-12-03T19:20:14.1428312Z 
+2026-12-03T19:20:14.1428678Z .venv/lib/python3.12/site-packages/tick/hawkes/simulation/simu_hawkes.py:28
+2026-12-03T19:20:14.1429566Z .venv/lib/python3.12/site-packages/tick/hawkes/simulation/simu_hawkes.py:28
+2026-12-03T19:20:14.1430461Z .venv/lib/python3.12/site-packages/tick/hawkes/simulation/simu_hawkes.py:28
+2026-12-03T19:20:14.1431871Z   /home/runner/work/rheon/rheon/.venv/lib/python3.12/site-packages/tick/hawkes/simulation/simu_hawkes.py:28: SyntaxWarning: invalid escape sequence '\m'
+2026-12-03T19:20:14.1433113Z     * :math:`\mu_i(t)` are the baseline intensities
+2026-12-03T19:20:14.1433487Z 
+2026-12-03T19:20:14.1433960Z .venv/lib/python3.12/site-packages/tick/hawkes/simulation/simu_hawkes_exp_kernels.py:23
+2026-12-03T19:20:14.1434979Z .venv/lib/python3.12/site-packages/tick/hawkes/simulation/simu_hawkes_exp_kernels.py:23
+2026-12-03T19:20:14.1435997Z .venv/lib/python3.12/site-packages/tick/hawkes/simulation/simu_hawkes_exp_kernels.py:23
+2026-12-03T19:20:14.1437662Z   /home/runner/work/rheon/rheon/.venv/lib/python3.12/site-packages/tick/hawkes/simulation/simu_hawkes_exp_kernels.py:23: SyntaxWarning: invalid escape sequence '\m'
+2026-12-03T19:20:14.1439134Z     - :math:`\mu_i(t)` are the baseline intensities
+2026-12-03T19:20:14.1439497Z 
+2026-12-03T19:20:14.1439939Z .venv/lib/python3.12/site-packages/tick/hawkes/simulation/simu_hawkes_sumexp_kernels.py:24
+2026-12-03T19:20:14.1440982Z .venv/lib/python3.12/site-packages/tick/hawkes/simulation/simu_hawkes_sumexp_kernels.py:24
+2026-12-03T19:20:14.1442031Z .venv/lib/python3.12/site-packages/tick/hawkes/simulation/simu_hawkes_sumexp_kernels.py:24
+2026-12-03T19:20:14.1443532Z   /home/runner/work/rheon/rheon/.venv/lib/python3.12/site-packages/tick/hawkes/simulation/simu_hawkes_sumexp_kernels.py:24: SyntaxWarning: invalid escape sequence '\m'
+2026-12-03T19:20:14.1444797Z     - :math:`\mu_i(t)` are the baseline intensities
+2026-12-03T19:20:14.1445157Z 
+2026-12-03T19:20:14.1445508Z .venv/lib/python3.12/site-packages/tick/hawkes/inference/hawkes_adm4.py:29
+2026-12-03T19:20:14.1446530Z .venv/lib/python3.12/site-packages/tick/hawkes/inference/hawkes_adm4.py:29
+2026-12-03T19:20:14.1447443Z .venv/lib/python3.12/site-packages/tick/hawkes/inference/hawkes_adm4.py:29
+2026-12-03T19:20:14.1448814Z   /home/runner/work/rheon/rheon/.venv/lib/python3.12/site-packages/tick/hawkes/inference/hawkes_adm4.py:29: SyntaxWarning: invalid escape sequence '\m'
+2026-12-03T19:20:14.1450029Z     * :math:`\mu_i` are the baseline intensities
+2026-12-03T19:20:14.1450395Z 
+2026-12-03T19:20:14.1450683Z .venv/lib/python3.12/site-packages/tick/prox/base/prox.py:59
+2026-12-03T19:20:14.1451444Z .venv/lib/python3.12/site-packages/tick/prox/base/prox.py:59
+2026-12-03T19:20:14.1452163Z .venv/lib/python3.12/site-packages/tick/prox/base/prox.py:59
+2026-12-03T19:20:14.1453338Z   /home/runner/work/rheon/rheon/.venv/lib/python3.12/site-packages/tick/prox/base/prox.py:59: SyntaxWarning: invalid escape sequence '\|'
+2026-12-03T19:20:14.1454487Z     argmin_x \\big( f(x) + \\frac{1}{2} \|x - v\|_2^2 \\big)
+2026-12-03T19:20:14.1454876Z 
+2026-12-03T19:20:14.1455216Z .venv/lib/python3.12/site-packages/tick/linear_model/model_linreg.py:39
+2026-12-03T19:20:14.1456057Z .venv/lib/python3.12/site-packages/tick/linear_model/model_linreg.py:39
+2026-12-03T19:20:14.1457037Z .venv/lib/python3.12/site-packages/tick/linear_model/model_linreg.py:39
+2026-12-03T19:20:14.1458326Z   /home/runner/work/rheon/rheon/.venv/lib/python3.12/site-packages/tick/linear_model/model_linreg.py:39: SyntaxWarning: invalid escape sequence '\i'
+2026-12-03T19:20:14.1459767Z     for :math:`y, y' \in \mathbb R`. Data is passed to this model through the
+2026-12-03T19:20:14.1460258Z 
+2026-12-03T19:20:14.1460594Z .venv/lib/python3.12/site-packages/tick/linear_model/model_logreg.py:38
+2026-12-03T19:20:14.1461419Z .venv/lib/python3.12/site-packages/tick/linear_model/model_logreg.py:38
+2026-12-03T19:20:14.1462305Z .venv/lib/python3.12/site-packages/tick/linear_model/model_logreg.py:38
+2026-12-03T19:20:14.1463596Z   /home/runner/work/rheon/rheon/.venv/lib/python3.12/site-packages/tick/linear_model/model_logreg.py:38: SyntaxWarning: invalid escape sequence '\i'
+2026-12-03T19:20:14.1464860Z     for :math:`y \in \{ -1, 1\}` and :math:`y' \in \mathbb R`. Data is passed
+2026-12-03T19:20:14.1465319Z 
+2026-12-03T19:20:14.1465668Z .venv/lib/python3.12/site-packages/tick/linear_model/model_poisreg.py:48
+2026-12-03T19:20:14.1466658Z .venv/lib/python3.12/site-packages/tick/linear_model/model_poisreg.py:48
+2026-12-03T19:20:14.1467966Z   /home/runner/work/rheon/rheon/.venv/lib/python3.12/site-packages/tick/linear_model/model_poisreg.py:48: SyntaxWarning: invalid escape sequence '\i'
+2026-12-03T19:20:14.1469213Z     whenever ``link='identity'``,  for :math:`y \in \mathbb N` and
+2026-12-03T19:20:14.1469654Z 
+2026-12-03T19:20:14.1470024Z .venv/lib/python3.12/site-packages/tick/linear_model/model_smoothed_hinge.py:43
+2026-12-03T19:20:14.1470937Z .venv/lib/python3.12/site-packages/tick/linear_model/model_smoothed_hinge.py:43
+2026-12-03T19:20:14.1471948Z .venv/lib/python3.12/site-packages/tick/linear_model/model_smoothed_hinge.py:43
+2026-12-03T19:20:14.1473378Z   /home/runner/work/rheon/rheon/.venv/lib/python3.12/site-packages/tick/linear_model/model_smoothed_hinge.py:43: SyntaxWarning: invalid escape sequence '\i'
+2026-12-03T19:20:14.1474818Z     for :math:`y \in \{ -1, 1\}` and :math:`y' \in \mathbb R`,
+2026-12-03T19:20:14.1475235Z 
+2026-12-03T19:20:14.1475606Z .venv/lib/python3.12/site-packages/tick/robust/model_epsilon_insensitive.py:33
+2026-12-03T19:20:14.1476674Z .venv/lib/python3.12/site-packages/tick/robust/model_epsilon_insensitive.py:33
+2026-12-03T19:20:14.1477619Z .venv/lib/python3.12/site-packages/tick/robust/model_epsilon_insensitive.py:33
+2026-12-03T19:20:14.1479042Z   /home/runner/work/rheon/rheon/.venv/lib/python3.12/site-packages/tick/robust/model_epsilon_insensitive.py:33: SyntaxWarning: invalid escape sequence '\i'
+2026-12-03T19:20:14.1480363Z     for :math:`y, y' \in \mathbb R`, where :math:`\epsilon > 0` can be tuned
+2026-12-03T19:20:14.1480824Z 
+2026-12-03T19:20:14.1481171Z .venv/lib/python3.12/site-packages/tick/robust/model_modified_huber.py:38
+2026-12-03T19:20:14.1482035Z .venv/lib/python3.12/site-packages/tick/robust/model_modified_huber.py:38
+2026-12-03T19:20:14.1482907Z .venv/lib/python3.12/site-packages/tick/robust/model_modified_huber.py:38
+2026-12-03T19:20:14.1484247Z   /home/runner/work/rheon/rheon/.venv/lib/python3.12/site-packages/tick/robust/model_modified_huber.py:38: SyntaxWarning: invalid escape sequence '\i'
+2026-12-03T19:20:14.1485523Z     for :math:`y \in \{ -1, 1\}` and :math:`y' \in \mathbb R`. Data is passed
+2026-12-03T19:20:14.1485994Z 
+2026-12-03T19:20:14.1486477Z .venv/lib/python3.12/site-packages/tick/solver/base/first_order.py:274
+2026-12-03T19:20:14.1487354Z .venv/lib/python3.12/site-packages/tick/solver/base/first_order.py:274
+2026-12-03T19:20:14.1488784Z   /home/runner/work/rheon/rheon/.venv/lib/python3.12/site-packages/tick/solver/base/first_order.py:274: SyntaxWarning: "is not" with 'str' literal. Did you mean "!="?
+2026-12-03T19:20:14.1490096Z     if x0 is not None and self.dtype is not "float64":
+2026-12-03T19:20:14.1490487Z 
+2026-12-03T19:20:14.1490754Z .venv/lib/python3.12/site-packages/tick/solver/scpg.py:30
+2026-12-03T19:20:14.1491457Z .venv/lib/python3.12/site-packages/tick/solver/scpg.py:30
+2026-12-03T19:20:14.1492597Z   /home/runner/work/rheon/rheon/.venv/lib/python3.12/site-packages/tick/solver/scpg.py:30: SyntaxWarning: invalid escape sequence '\|'
+2026-12-03T19:20:14.1493704Z     \\beta_k &\\gets \\sqrt{L_k} \| d^k \|_2 \\\\
+2026-12-03T19:20:14.1494066Z 
+2026-12-03T19:20:14.1494502Z .venv/lib/python3.12/site-packages/tick/solver/sgd.py:40
+2026-12-03T19:20:14.1495163Z .venv/lib/python3.12/site-packages/tick/solver/sgd.py:40
+2026-12-03T19:20:14.1496261Z   /home/runner/work/rheon/rheon/.venv/lib/python3.12/site-packages/tick/solver/sgd.py:40: SyntaxWarning: invalid escape sequence '\e'
+2026-12-03T19:20:14.1497521Z     each iteration, where :math:`\\eta_t = \eta / (t + 1)`, with
+2026-12-03T19:20:14.1497955Z 
+2026-12-03T19:20:14.1498216Z .venv/lib/python3.12/site-packages/tick/solver/sdca.py:34
+2026-12-03T19:20:14.1498889Z .venv/lib/python3.12/site-packages/tick/solver/sdca.py:34
+2026-12-03T19:20:14.1500010Z   /home/runner/work/rheon/rheon/.venv/lib/python3.12/site-packages/tick/solver/sdca.py:34: SyntaxWarning: invalid escape sequence '\l'
+2026-12-03T19:20:14.1501208Z     where :math:`\lambda` is tuned with the ``l_l2sq`` (see below). Now, putting
+2026-12-03T19:20:14.1501912Z 
+2026-12-03T19:20:14.1502175Z .venv/lib/python3.12/site-packages/tick/solver/gfb.py:78
+2026-12-03T19:20:14.1502839Z .venv/lib/python3.12/site-packages/tick/solver/gfb.py:78
+2026-12-03T19:20:14.1503932Z   /home/runner/work/rheon/rheon/.venv/lib/python3.12/site-packages/tick/solver/gfb.py:78: SyntaxWarning: invalid escape sequence '\l'
+2026-12-03T19:20:14.1505090Z     where :math:`f` has a smooth gradient and :math:`g_1, \ldots, g_P` are
+2026-12-03T19:20:14.1505567Z 
+2026-12-03T19:20:14.1505848Z .venv/lib/python3.12/site-packages/tick/solver/adagrad.py:45
+2026-12-03T19:20:14.1506695Z .venv/lib/python3.12/site-packages/tick/solver/adagrad.py:45
+2026-12-03T19:20:14.1507827Z   /home/runner/work/rheon/rheon/.venv/lib/python3.12/site-packages/tick/solver/adagrad.py:45: SyntaxWarning: invalid escape sequence '\g'
+2026-12-03T19:20:14.1509057Z     & \\quad d_j \gets d_j + g_j^2 \\\\
+2026-12-03T19:20:14.1509370Z 
+2026-12-03T19:20:14.1509811Z .venv/lib/python3.12/site-packages/tick/hawkes/inference/base/learner_hawkes_param.py:29
+2026-12-03T19:20:14.1510859Z .venv/lib/python3.12/site-packages/tick/hawkes/inference/base/learner_hawkes_param.py:29
+2026-12-03T19:20:14.1512452Z   /home/runner/work/rheon/rheon/.venv/lib/python3.12/site-packages/tick/hawkes/inference/base/learner_hawkes_param.py:29: SyntaxWarning: invalid escape sequence '\m'
+2026-12-03T19:20:14.1513771Z     * :math:`\mu_i` are the baseline intensities
+2026-12-03T19:20:14.1514130Z 
+2026-12-03T19:20:14.1514422Z .venv/lib/python3.12/site-packages/tick/plot/plot_hawkes.py:283
+2026-12-03T19:20:14.1515175Z .venv/lib/python3.12/site-packages/tick/plot/plot_hawkes.py:283
+2026-12-03T19:20:14.1516515Z   /home/runner/work/rheon/rheon/.venv/lib/python3.12/site-packages/tick/plot/plot_hawkes.py:283: SyntaxWarning: invalid escape sequence '\m'
+2026-12-03T19:20:14.1517669Z     ax.set_ylabel("$\mu_{}(t)$".format(i), fontsize=18)
+2026-12-03T19:20:14.1518050Z 
+2026-12-03T19:20:14.1518534Z .venv/lib/python3.12/site-packages/tick/hawkes/simulation/hawkes_kernels/hawkes_kernel_0.py:12
+2026-12-03T19:20:14.1520126Z   /home/runner/work/rheon/rheon/.venv/lib/python3.12/site-packages/tick/hawkes/simulation/hawkes_kernels/hawkes_kernel_0.py:12: SyntaxWarning: invalid escape sequence '\p'
+2026-12-03T19:20:14.1521398Z     \phi(t) = 0
+2026-12-03T19:20:14.1521610Z 
+2026-12-03T19:20:14.1521907Z .venv/lib/python3.12/site-packages/tick/simulation/weights.py:52
+2026-12-03T19:20:14.1523126Z   /home/runner/work/rheon/rheon/.venv/lib/python3.12/site-packages/tick/simulation/weights.py:52: SyntaxWarning: invalid escape sequence '\e'
+2026-12-03T19:20:14.1524216Z     .. math: (-1)^j \exp(-j / scale)
+2026-12-03T19:20:14.1524519Z 
+2026-12-03T19:20:14.1524853Z .venv/lib/python3.12/site-packages/tick/linear_model/model_hinge.py:39
+2026-12-03T19:20:14.1526132Z   /home/runner/work/rheon/rheon/.venv/lib/python3.12/site-packages/tick/linear_model/model_hinge.py:39: SyntaxWarning: invalid escape sequence '\i'
+2026-12-03T19:20:14.1527513Z     for :math:`y \in \{ -1, 1\}` and :math:`y' \in \mathbb R`. Data is passed
+2026-12-03T19:20:14.1527974Z 
+2026-12-03T19:20:14.1528524Z .venv/lib/python3.12/site-packages/tick/linear_model/model_quadratic_hinge.py:42
+2026-12-03T19:20:14.1529465Z .venv/lib/python3.12/site-packages/tick/linear_model/model_quadratic_hinge.py:42
+2026-12-03T19:20:14.1530864Z   /home/runner/work/rheon/rheon/.venv/lib/python3.12/site-packages/tick/linear_model/model_quadratic_hinge.py:42: SyntaxWarning: invalid escape sequence '\i'
+2026-12-03T19:20:14.1532175Z     for :math:`y \in \{ -1, 1\}` and :math:`y' \in \mathbb R`. Data is passed
+2026-12-03T19:20:14.1532621Z 
+2026-12-03T19:20:14.1532964Z .venv/lib/python3.12/site-packages/tick/plot/plot_point_processes.py:72
+2026-12-03T19:20:14.1533802Z .venv/lib/python3.12/site-packages/tick/plot/plot_point_processes.py:72
+2026-12-03T19:20:14.1534638Z .venv/lib/python3.12/site-packages/tick/plot/plot_point_processes.py:72
+2026-12-03T19:20:14.1535936Z   /home/runner/work/rheon/rheon/.venv/lib/python3.12/site-packages/tick/plot/plot_point_processes.py:72: SyntaxWarning: invalid escape sequence '\i'
+2026-12-03T19:20:14.1537287Z     label += ', $t \in [{}, {}]$'.format(label_t_min, label_t_max)
+2026-12-03T19:20:14.1537703Z 
+2026-12-03T19:20:14.1538123Z .venv/lib/python3.12/site-packages/tick/hawkes/inference/hawkes_conditional_law.py:29
+2026-12-03T19:20:14.1539126Z .venv/lib/python3.12/site-packages/tick/hawkes/inference/hawkes_conditional_law.py:29
+2026-12-03T19:20:14.1540119Z .venv/lib/python3.12/site-packages/tick/hawkes/inference/hawkes_conditional_law.py:29
+2026-12-03T19:20:14.1541597Z   /home/runner/work/rheon/rheon/.venv/lib/python3.12/site-packages/tick/hawkes/inference/hawkes_conditional_law.py:29: SyntaxWarning: invalid escape sequence '\m'
+2026-12-03T19:20:14.1542845Z     * :math:`\mu_i` are the baseline intensities
+2026-12-03T19:20:14.1543353Z 
+2026-12-03T19:20:14.1543761Z .venv/lib/python3.12/site-packages/tick/hawkes/inference/hawkes_sumgaussians.py:28
+2026-12-03T19:20:14.1544722Z .venv/lib/python3.12/site-packages/tick/hawkes/inference/hawkes_sumgaussians.py:28
+2026-12-03T19:20:14.1545689Z .venv/lib/python3.12/site-packages/tick/hawkes/inference/hawkes_sumgaussians.py:28
+2026-12-03T19:20:14.1547251Z   /home/runner/work/rheon/rheon/.venv/lib/python3.12/site-packages/tick/hawkes/inference/hawkes_sumgaussians.py:28: SyntaxWarning: invalid escape sequence '\m'
+2026-12-03T19:20:14.1548498Z     * :math:`\mu_i` are the baseline intensities
+2026-12-03T19:20:14.1548852Z 
+2026-12-03T19:20:14.1549255Z .venv/lib/python3.12/site-packages/tick/hawkes/inference/hawkes_basis_kernels.py:26
+2026-12-03T19:20:14.1550225Z .venv/lib/python3.12/site-packages/tick/hawkes/inference/hawkes_basis_kernels.py:26
+2026-12-03T19:20:14.1551708Z   /home/runner/work/rheon/rheon/.venv/lib/python3.12/site-packages/tick/hawkes/inference/hawkes_basis_kernels.py:26: SyntaxWarning: invalid escape sequence '\m'
+2026-12-03T19:20:14.1552986Z     * :math:`\mu_i` are the baseline intensities
+2026-12-03T19:20:14.1553352Z 
+2026-12-03T19:20:14.1553702Z .venv/lib/python3.12/site-packages/tick/hawkes/inference/hawkes_em.py:26
+2026-12-03T19:20:14.1554568Z .venv/lib/python3.12/site-packages/tick/hawkes/inference/hawkes_em.py:26
+2026-12-03T19:20:14.1555891Z   /home/runner/work/rheon/rheon/.venv/lib/python3.12/site-packages/tick/hawkes/inference/hawkes_em.py:26: SyntaxWarning: invalid escape sequence '\m'
+2026-12-03T19:20:14.1557204Z     * :math:`\mu_i` are the baseline intensities
+2026-12-03T19:20:14.1557547Z 
+2026-12-03T19:20:14.1557984Z .venv/lib/python3.12/site-packages/tick/hawkes/inference/hawkes_expkern_fixeddecay.py:28
+2026-12-03T19:20:14.1559033Z .venv/lib/python3.12/site-packages/tick/hawkes/inference/hawkes_expkern_fixeddecay.py:28
+2026-12-03T19:20:14.1560542Z   /home/runner/work/rheon/rheon/.venv/lib/python3.12/site-packages/tick/hawkes/inference/hawkes_expkern_fixeddecay.py:28: SyntaxWarning: invalid escape sequence '\m'
+2026-12-03T19:20:14.2452045Z     * :math:`\mu_i` are the baseline intensities
+2026-12-03T19:20:14.2452518Z 
+2026-12-03T19:20:14.2453014Z .venv/lib/python3.12/site-packages/tick/hawkes/inference/hawkes_sumexpkern_fixeddecay.py:25
+2026-12-03T19:20:14.2454475Z .venv/lib/python3.12/site-packages/tick/hawkes/inference/hawkes_sumexpkern_fixeddecay.py:25
+2026-12-03T19:20:14.2456048Z   /home/runner/work/rheon/rheon/.venv/lib/python3.12/site-packages/tick/hawkes/inference/hawkes_sumexpkern_fixeddecay.py:25: SyntaxWarning: invalid escape sequence '\m'
+2026-12-03T19:20:14.2457592Z     * :math:`\mu_i(t)` are the baseline intensities
+2026-12-03T19:20:14.2457964Z 
+2026-12-03T19:20:14.2458225Z .venv/lib/python3.12/site-packages/tick/solver/agd.py:27
+2026-12-03T19:20:14.2459652Z   /home/runner/work/rheon/rheon/.venv/lib/python3.12/site-packages/tick/solver/agd.py:27: SyntaxWarning: invalid escape sequence '\s'
+2026-12-03T19:20:14.2460758Z     t_{k+1} &\\gets \\frac{1 + \sqrt{1 + 4 t_k^2}}{2} \\\\
+2026-12-03T19:20:14.2461125Z 
+2026-12-03T19:20:14.2461633Z tests/test_second_opinion_garch.py::test_the_wait_is_arch_likelihood_ratio_test_on_twenty_seeds
+2026-12-03T19:20:14.2462957Z   /home/runner/work/rheon/rheon/tests/test_second_opinion_garch.py:778: ConvergenceWarning: The optimizer returned code 9. The message is:
+2026-12-03T19:20:14.2464024Z   Iteration limit reached
+2026-12-03T19:20:14.2464498Z   See scipy.optimize.fmin_slsqp for code meaning.
+2026-12-03T19:20:14.2465015Z   
+2026-12-03T19:20:14.2465496Z     res = full.fit(disp="off", cov_type="classic", options={"maxiter": 1000})
+2026-12-03T19:20:14.2465975Z 
+2026-12-03T19:20:14.2466508Z -- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+2026-12-03T19:20:14.2467297Z =========================== short test summary info ============================
+2026-12-03T19:20:14.2468877Z FAILED tests/test_second_opinion_garch.py::test_the_wait_is_arch_likelihood_ratio_test_on_twenty_seeds - AssertionError: (357, 380, [('hi', 'egarch', 9, 17.218642779006814, np.float64(0.31114906899027295), 'not_identified')])
+2026-12-03T19:20:14.2470974Z assert (357 >= ((380 * 3) // 4) and not [('hi', 'egarch', 9, 17.218642779006814, np.float64(0.31114906899027295), 'not_identified')])
+2026-12-03T19:20:14.2471998Z 1 failed, 46 passed, 98 warnings in 212.26s (0:03:32)
+2026-12-03T19:20:14.4512689Z ##[error]Process completed with exit code 1.
+2026-12-03T19:20:14.4567511Z ##[group]Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+2026-12-03T19:20:14.4567842Z with:
+2026-12-03T19:20:14.4568014Z   name: oracle-records-11
+2026-12-03T19:20:14.4568208Z   path: records
+2026-12-03T19:20:14.4568387Z   if-no-files-found: ignore
+2026-12-03T19:20:14.4568591Z   compression-level: 6
+2026-12-03T19:20:14.4568771Z   overwrite: false
+2026-12-03T19:20:14.4568959Z   include-hidden-files: false
+2026-12-03T19:20:14.4569158Z   archive: true
+2026-12-03T19:20:14.4569329Z env:
+2026-12-03T19:20:14.4569490Z   CARGO_TERM_COLOR: always
+2026-12-03T19:20:14.4569701Z   CARGO_INCREMENTAL: 0
+2026-12-03T19:20:14.4569879Z   UV_PYTHON: 3.12
+2026-12-03T19:20:14.4570064Z   RHEON_ORACLES_OUT: records
+2026-12-03T19:20:14.4570271Z   CARGO_HOME: /home/runner/.cargo
+2026-12-03T19:20:14.4570489Z   CACHE_ON_FAILURE: true
+2026-12-03T19:20:14.4570732Z   UV_PYTHON_INSTALL_DIR: /home/runner/work/_temp/uv-python-dir
+2026-12-03T19:20:14.4571055Z   UV_CACHE_DIR: /home/runner/work/_temp/setup-uv-cache
+2026-12-03T19:20:14.4571295Z ##[endgroup]
+2026-12-03T19:20:14.5638680Z With the provided path, there will be 4 files uploaded
+2026-12-03T19:20:14.5647206Z Artifact name is valid!
+2026-12-03T19:20:14.5647664Z Root directory input is valid!
+2026-12-03T19:20:15.0080580Z Uploading artifact: oracle-records-11.zip
+2026-12-03T19:20:15.0109088Z Beginning upload of artifact content to blob storage
+2026-12-03T19:20:15.3669643Z Uploaded bytes 6187
+2026-12-03T19:20:15.4567891Z Finished uploading artifact content to blob storage!
+2026-12-03T19:20:15.4568913Z SHA256 digest of uploaded artifact is f6ef3ed35f6715291b5e81b460ceda416ce56dcf749bca641ebb5537ab0d1b92
+2026-12-03T19:20:15.4569406Z Finalizing artifact upload
+2026-12-03T19:20:16.0932626Z Artifact oracle-records-11 successfully finalized. Artifact ID 15765147548
+2026-12-03T19:20:16.0933283Z Artifact oracle-records-11 has been successfully uploaded! Final size is 6187 bytes. Artifact ID is 15765147548
+2026-12-03T19:20:16.0935212Z Artifact download URL: https://github.com/rheon-dev/rheon/actions/runs/47128644124/artifacts/15765147548
+2026-12-03T19:20:16.1076994Z Post job cleanup.
+2026-12-03T19:20:16.1975962Z Cache up-to-date.
+2026-12-03T19:20:16.2088619Z Post job cleanup.
+2026-12-03T19:20:16.2749155Z [command]/usr/bin/git version
+2026-12-03T19:20:16.2780166Z git version 2.56.1
+2026-12-03T19:20:16.2802842Z Temporarily overriding HOME='/home/runner/work/_temp/377693ea-d758-4bd0-a22e-8751e40c7510' before making global git config changes
+2026-12-03T19:20:16.2804024Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-03T19:20:16.2805782Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/rheon/rheon
+2026-12-03T19:20:16.2829911Z Removing SSH command configuration
+2026-12-03T19:20:16.2834208Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-03T19:20:16.2859471Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-03T19:20:16.3062583Z Removing HTTP extra header
+2026-12-03T19:20:16.3066779Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-03T19:20:16.3092876Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-03T19:20:16.3300760Z Removing includeIf entries pointing to credentials config files
+2026-12-03T19:20:16.3307061Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-03T19:20:16.3327984Z includeif.gitdir:/home/runner/work/rheon/rheon/.git.path
+2026-12-03T19:20:16.3328634Z includeif.gitdir:/home/runner/work/rheon/rheon/.git/worktrees/*.path
+2026-12-03T19:20:16.3329227Z includeif.gitdir:/github/workspace/.git.path
+2026-12-03T19:20:16.3330017Z includeif.gitdir:/github/workspace/.git/worktrees/*.path
+2026-12-03T19:20:16.3333920Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/home/runner/work/rheon/rheon/.git.path
+2026-12-03T19:20:16.3348524Z /home/runner/work/_temp/git-credentials-70a4f075-74f8-4a89-a233-07162d1c27a2.config
+2026-12-03T19:20:16.3354770Z [command]/usr/bin/git config --local --unset includeif.gitdir:/home/runner/work/rheon/rheon/.git.path \/home\/runner\/work\/_temp\/git\-credentials\-70a4f075\-74f8\-4a89\-a233\-07162d1c27a2\.config
+2026-12-03T19:20:16.3376983Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/home/runner/work/rheon/rheon/.git/worktrees/*.path
+2026-12-03T19:20:16.3394893Z /home/runner/work/_temp/git-credentials-70a4f075-74f8-4a89-a233-07162d1c27a2.config
+2026-12-03T19:20:16.3400838Z [command]/usr/bin/git config --local --unset includeif.gitdir:/home/runner/work/rheon/rheon/.git/worktrees/*.path \/home\/runner\/work\/_temp\/git\-credentials\-70a4f075\-74f8\-4a89\-a233\-07162d1c27a2\.config
+2026-12-03T19:20:16.3426152Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/github/workspace/.git.path
+2026-12-03T19:20:16.3440751Z /github/runner_temp/git-credentials-70a4f075-74f8-4a89-a233-07162d1c27a2.config
+2026-12-03T19:20:16.3445122Z [command]/usr/bin/git config --local --unset includeif.gitdir:/github/workspace/.git.path \/github\/runner_temp\/git\-credentials\-70a4f075\-74f8\-4a89\-a233\-07162d1c27a2\.config
+2026-12-03T19:20:16.3465735Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/github/workspace/.git/worktrees/*.path
+2026-12-03T19:20:16.3480416Z /github/runner_temp/git-credentials-70a4f075-74f8-4a89-a233-07162d1c27a2.config
+2026-12-03T19:20:16.3484673Z [command]/usr/bin/git config --local --unset includeif.gitdir:/github/workspace/.git/worktrees/*.path \/github\/runner_temp\/git\-credentials\-70a4f075\-74f8\-4a89\-a233\-07162d1c27a2\.config
+2026-12-03T19:20:16.3508432Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-03T19:20:16.3678120Z Removing credentials config '/home/runner/work/_temp/git-credentials-70a4f075-74f8-4a89-a233-07162d1c27a2.config'
+2026-12-03T19:20:16.3781818Z Cleaning up orphan processes

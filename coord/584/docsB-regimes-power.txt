@@ -1,0 +1,21 @@
+ran on: commit a9216ce0db4b; rheon 2.0.0; polars 2.1.0; Python 3.12.13; Darwin arm64; 14 cpus; load 3.7
+
+## Power: a 0.5 -> 0.7 break at T/2
+
+| T    | innovations | power | size-adjusted | empirical 95% | WKD Table 2 |
+|------|-------------|-------|---------------|---------------|-------------|
+| 500  | t5          | 0.533 | 0.589         | 1.267         | 0.587       |
+| 500  | t5_indep    | 0.615 | 0.653         | 1.296         |             |
+| 500  | normal      | 0.855 | 0.863         | 1.316         |             |
+| 1000 | t5          | 0.830 | 0.853         | 1.298         | 0.830       |
+| 1000 | t5_indep    | 0.865 | 0.871         | 1.316         |             |
+| 1000 | normal      | 0.997 | 0.997         | 1.348         |             |
+
+1000 replications each, nominal 0.05, critical value 1.3581 less 0.5826/sqrt(T).
+On Gaussian pairs this implementation is well above WKD's table, and
+under either reading of their t_5 it is close to it. The size-adjusted
+column is the one to read across distributions, since it takes its null
+quantile from null draws of the same distribution and length.
+
+_power: 3.6s_
+uv run python scripts/regime_experiments.py power  3.74s user 0.06s system 100% cpu 3.796 total

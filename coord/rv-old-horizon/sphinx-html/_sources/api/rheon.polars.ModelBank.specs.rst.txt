@@ -1,0 +1,4 @@
+rheon.polars.ModelBank.specs
+============================
+
+.. autoproperty:: rheon.polars.ModelBank.specs

@@ -1,0 +1,158 @@
+rheon-bank/src/bank.rs:306:    /// `(features + 1)^2`, or any call under 4,096 rows of one ungrouped
+rheon-core/src/bocpd.rs:55://! spreads over thousands of run lengths -- 2,001 kept after 2,000 rows and
+rheon-core/src/bocpd.rs:88://! within five rows and date it to within a row; `0.3` and up never find
+rheon-core/src/bocpd.rs:637:                     variance, which needs two rows. Set warm_rows to 2 or more."
+rheon-core/src/bocpd.rs:2776:    /// after 5,300 rows (docs/PLAN.md task 101). As a pair it stays within
+rheon-core/src/bocpd.rs:3014:    /// mean shift: `0.05` and `0.1` find it within five rows and within a
+rheon-core/src/bocpd.rs:3115:        // And the memory is bounded with the vector: after 200 rows no run
+rheon-core/src/bocpd.rs:3465:    /// under the spec's defaults: 2,001 runs after 2,000 rows, 7,036 at most
+rheon-core/src/bocpd.rs:3468:    /// after 3,000 rows takes the most likely run length to at most 3
+rheon-core/src/bocpd.rs:3469:    /// within 3 rows. (`p_change`, `P(r ≤ 1)`, peaks at the shifted row --
+rheon-core/src/bocpd.rs:3470:    /// 0.47 after 3,000 rows, measured -- and falls as the new run ages, so
+rheon-core/src/bocpd.rs:4863:    /// Task 278 (b21): the outputs of `c` over 300 rows of unit normals,
+rheon-core/src/bocpd.rs:5657:            "bocpd: the first 4194305 rows, which set the prior, would take 256.0001 MiB at 4 \
+rheon-core/src/breaks.rs:4441:    /// One row after a decay of `lam_gap`, past 40 rows at 0.97, under
+rheon-core/src/calibration.rs:1059:    /// number only age the moments; until two rows with a spread there is
+rheon-core/src/cluster/kmeans.rs:697:    /// clustering is lost: over 50 seeds with a check every 25 rows, no
+rheon-core/src/cluster/kmeans.rs:1428:/// 28 on the first 500 rows of Fränti's S- and A-sets, `k` from 15 to 50,
+rheon-core/src/cluster/kmeans.rs:3326:                "kmeans: the first 5592406 rows, which seed the centers, would take 256.00003 MiB at 2 features"
+rheon-core/src/corrchange.rs:1905:    /// the first changed one through the flag's; NaN below two rows.
+rheon-core/src/ddsketch_model.rs:48://! after 10,000 rows. A row can never be taken out of such a weight
+rheon-core/src/drift/detector.rs:308:        // Each kind after 100 rows of steady noise: every number finite
+rheon-core/src/drift/eddm.rs:164:        // Errors every 20 rows, so every distance is 20 and `p' + 2s'` holds
+rheon-core/src/drift/eddm.rs:165:        // at 20; then every 2 rows.
+rheon-core/src/ewclass.rs:2934:                    // Class `c >= 2` is unseen for the first 200 rows.
+rheon-core/src/ewclass.rs:3798:    /// window's is `s·W / W_R`: after 394 rows aged out of a window of 6,
+rheon-core/src/ewcov.rs:1438:        // after two such rows (task 159, R1).
+rheon-core/src/ftrl.rs:64://! (task 338 stage 6a measured 0.020 a row over the first 100 rows after a
+rheon-core/src/gaps.rs:1797:                // `S'` and `G` in one pass over the four rows' entries, each
+rheon-core/src/gaps.rs:2904:    /// subnormal range within a hundred rows of `lam = 0.75` rather than
+rheon-core/src/gaps.rs:3184:    /// within 100 rows and stuck within 300; the extended test runs the
+rheon-core/src/garch/math.rs:20://! by 5e-12 within 20 rows of its start, and an EGARCH's coefficients by
+rheon-core/src/garch/series.rs:246:        // backcast of 0 (the first 75 rows all 0) is read as the rows' mean
+rheon-core/src/hmm.rs:3091:    /// prior scale, 1/100 after 100 rows a class, and `from_moments` starts
+rheon-core/src/hmm/options.rs:378:                "hmm: smooth_lag must be at least 1 row, but it is 0. Set smooth_lag to 1 or \
+rheon-core/src/holt.rs:1597:    /// The review's test for S29: the same stream with its last 40 rows at
+rheon-core/src/holt.rs:1720:    /// level half-life of 5, over 3,000 rows of a line in noise, the trend
+rheon-core/src/holt.rs:2056:    /// weight shrinks: so targets start every 40 rows and the weights
+rheon-core/src/holt.rs:2059:    /// zero weight every 23 rows, rows at one clock, and nulls, across which
+rheon-core/src/kalman.rs:48://! of the first 500 rows 50 too high where `x0 > 0`: slopes [-25.5, 33.6]
+rheon-core/src/kalman.rs:331://! read slopes of 0.3 to 1.2 against a truth of 2 after 30,000 rows. One
+rheon-core/src/kalman.rs:338://! `1.8e-101` and `1.20` after 30,000 rows against a truth of 1 and -0.5.
+rheon-core/src/kalman/smooth.rs:823:                "kalman: smooth_lag must be at least 1 observation, but it is 0. \
+rheon-core/src/lasso.rs:2128:            // -- `x0` a hundredth of `1.46` over two rows' weight, `x1` a
+rheon-core/src/lasso.rs:2242:    /// before the fix, the largest gap over the 40 rows: 1.39 and 2.29 on
+rheon-core/src/lasso.rs:2920:        assert!(at_row_1000 > 0, "none counted in the first 1,000 rows");
+rheon-core/src/lasso.rs:2979:        assert!(at_row_1000 > 0, "none counted in the first 1,000 rows");
+rheon-core/src/lasso.rs:4057:        // The first fit at row 3 (3 rows of weight 1), then every 4 rows:
+rheon-core/src/lasso.rs:4443:    /// smallest, the first on a tie. Target 1 is null for the first 20 rows,
+rheon-core/src/lib.rs:829:///   from the median of the first three rows' squared innovations, and
+rheon-core/src/lincon.rs:52:                "{kind}: constraints matrix must have at least 1 row, but it is empty. \
+rheon-core/src/margbins.rs:98://! 0.14, 17 and 87 scales off after 20,000 rows.
+rheon-core/src/margbins.rs:104://! its first two rows, and while at least half its weight sits on
+rheon-core/src/margbins.rs:3266:        /// Until a target has a scale -- its first two rows -- nothing is
+rheon-core/src/pa.rs:1362:        // after the first two rows, which have no spread to draw a tube in
+rheon-core/src/realized/series.rs:150:    /// `|r|^(1/3)` of the last two returns learned, the latest first.
+rheon-core/src/robust.rs:54://! Under three rows per coefficient of the rows the target was present on,
+rheon-core/src/robust.rs:739:        // takes its first three rows a coefficient as least squares, and a
+rheon-core/src/robust.rs:2095:    /// decay by `λⁿ` past 65,536 rows). So at `u = 1` -- every Huber weight 1
+rheon-core/src/seqtest.rs:831:        assert!(p60 >= 0.99, "60% positive over 1000 rows: power {p60}");
+rheon-core/src/seqtest.rs:838:            "55% over 1000 rows: power {p55}"
+rheon-core/src/sgd.rs:204://! after 8,000 rows; 9.8e5 off a level of 1e6). Now, with `W = Σw` the
+rheon-core/src/since.rs:155:/// `min_weight = 50`, the served error over the first 600 rows was eight
+rheon-core/src/solve/condition.rs:75://! solves over 20 streams of 800 rows, their first ten rows left out).
+rheon-core/src/spectral.rs:122:/// the power by up to 140,089 ulps over 20,000 rows with no decay (1,260 at
+rheon-core/src/stats.rs:1323:    /// A short half-life folds the decay in every 32 rows and drops the end
+rheon-core/src/stats.rs:1659:        // the first 3000 rows by the end of the next 3000. A stationary
+rheon-core/src/stats.rs:1675:        // At lag 3 the first three observations have no partner: the
+rheon-core/src/stats.rs:1875:        // At 0.8 a step the decay is folded in about every 200 rows.
+rheon-core/src/stl_ring.rs:203:                    "{name}: the window of {w} rows holds fewer than two periods of {}. Give a \
+rheon-core/src/window.rs:2406:    /// last four rows read a remainder of `5e-324` as weight. With one row of
+rheon-core/src/window.rs:3908:    /// spacing of 300 ms take a snapshot every 300 rows exactly, where the
+rheon-polars/src/bank.rs:177:/// `kalman` keeps the first three rows' squared innovations, which its
+rheon-polars/src/bank.rs:355:/// same wall time, five specs of 200 float32 features over 20,000 rows on 14
+rheon-polars/src/bank.rs:3207:    /// below two values), `min`, `max`. A value counts when finite and within
+rheon-polars/src/bank/assembly.rs:23://! `ew_cov` over 200,000 rows returns 393 MiB, and peaked 797 MiB above
+rheon-polars/src/runner.rs:2247:        // goes on: it keeps its entry. One group, a session every 3 rows.
+rheon-polars/src/spec.rs:1029:        /// whichever comes first; with neither, every 100 learned rows.
+rheon-polars/src/spec/dependence.rs:33:    /// Clock span held to learn MI bin edges (at least 2 rows); mutually
+rheon-polars/src/spec/smooth.rs:174:                "spec {name:?}: smooth_lag must be at least 1 observation, but it is 0. Set it \
+rheon-polars/src/stream/build.rs:504:                // Floored at 2 (`gate_floors`): a covariance below two rows
+rheon-polars/src/stream/build.rs:720:                // learned rows, or, with neither, every 100 learned rows.
+rheon-polars/src/summary.rs:139:    /// `describe`), `None` below two values. `m2` is non-negative in exact
+rheon-polars/src/windows/profile/harm.rs:598:            // Every 50 rows the back stack is merged into the front, as a
+python/rheon/_spec.py:2075:    weight 1 and a weight of 1,000, every 14 rows. A row cap brings more
+python/rheon/_spec.py:2100:    with the same row cap solved on rows 50, 1,050 and every 1,000 rows
+python/rheon/_spec.py:2116:    to 2,000 features. With a solve every 512 rows it was about 4 times as
+python/rheon/_spec.py:2467:    half-lives after 300 rows of moving, then moving again for 200 rows (10
+python/rheon/_spec.py:3396:    needs two rows, so a lower ``min_weight``, ``0`` included,
+python/rheon/_spec.py:3647:    ``lag_corr`` null until ``min_weight``, at least two rows of weight,
+python/rheon/_spec.py:4408:        the serial correction over fifty rows and the lead and lag at one
+python/rheon/_spec.py:4794:    0, its first two rows, nothing is clipped, as :func:`huber` down-weights
+python/rheon/_spec.py:4798:    seeds. With the default refit of the first 500 rows it lands within
+python/rheon/_spec.py:4812:    scales from statsmodels' M-location after 2,000 rows at 12% spikes, and
+python/rheon/_spec.py:4821:    0.14 scales away after 2,000 rows, and 0.004 and 0.057 after 20,000.
+python/rheon/_spec.py:4826:    off after 20,000 rows, and 31 rows a bin left none. These figures are at
+python/rheon/_spec.py:4829:    off after 1,000 rows with the refit, against 1.25 without it.
+python/rheon/_spec.py:4837:    features, 13 ms at 1,000 and 110 ms at 10,000 over 500 rows, and a row
+python/rheon/_spec_ar.py:173:    fit after 20,000 rows:
+python/rheon/_spec_ar.py:210:    design over 20,000 rows. Under decay they are weighted least squares
+python/rheon/_spec_audit.py:315:    cap. The digest compresses every 256 rows, a few comparisons a row
+python/rheon/_spec_changepoint.py:406:    ``run_mode`` fell to 1 or 2 within two rows of the break on every seed,
+python/rheon/_spec_changepoint.py:442:    within 5 rows, inside 150 rows:
+python/rheon/_spec_cluster.py:349:    is the medians of the feature's first five rows, so a row at the input
+python/rheon/_spec_cluster.py:741:        regression's solve. With neither, every 100 learned rows.
+python/rheon/_spec_cluster.py:887:        print(f"outliers in the last 1,000 rows: {out['outlier'][-1_000:].mean():.1%}")
+python/rheon/_spec_cluster.py:893:        outliers in the last 1,000 rows: 0.0%
+python/rheon/_spec_cluster.py:954:    is the medians of the feature's first five rows, so a row at the input
+python/rheon/_spec_dcc.py:212:    ``(alpha, beta) = (0.04, 0.93)``, and prints the fit after 20,000 rows:
+python/rheon/_spec_ddsketch.py:135:    ``u = 2^-53``: about ``2.2e-12`` after 10,000 rows, far below ``relative_accuracy``.
+python/rheon/_spec_deco.py:97:        a block's columns have a variance (the first two rows of a group).
+python/rheon/_spec_garch.py:282:    and prints the fit after 20,000 rows:
+python/rheon/_spec_gradient.py:502:    full weight. Over 2,000 rows at 20% one-sided outliers with no decay, 29
+python/rheon/_spec_gradient.py:543:    With the refit, over 2,000 rows, 2 of the 40 streams at 10% were more
+python/rheon/_spec_gradient.py:547:    Over 20,000 rows at 20%, one pass leaves 31 of 40 streams more than 0.05
+python/rheon/_spec_gradient.py:577:    seeds, the worst stream was 2.49 off least squares after 8,000 rows at a
+python/rheon/_spec_gradient.py:673:    was withheld within 27 rows, 65 to 99 rows after the change, the awake
+python/rheon/_spec_isotonic.py:169:    prints the calibrated probability at three scores after 20,000 rows:
+python/rheon/_spec_kalman.py:577:    no drift, a fifth of the first 500 rows 50 too high held the slopes at
+python/rheon/_spec_kalman.py:660:    20,000 rows after 2,000 rows of warm-up, one target, a lag of 10, at a
+python/rheon/_spec_regimes.py:374:    half-lives of 20 and 500 rows over 2,000 rows, a filtered posterior
+python/rheon/_spec_regimes.py:376:    carries more weight, the gap is wider: over 200 rows at a half-life of
+python/rheon/_spec_robust.py:354:    Measured on ``y = 1000 + 2x + 0.5ε`` over 20,000 rows with no decay, an
+python/rheon/_spec_robust.py:437:    own target's fit alone. Over 20,000 rows with the refit no stream of the
+python/rheon/_spec_robust.py:439:    where 25 were without it. Over 2,000 rows the tail is longer: at 20%, 10
+python/rheon/_spec_robust.py:443:    ``huber_refit_rows=1000`` left 3, none more than 0.25. Over 20,000 rows
+python/rheon/_spec_robust.py:445:    from ``RLM``, 200 and 500 left 4 and 1,000 left 2. Over 2,000 rows, 200
+python/rheon/_spec_robust.py:575:        row, but one below three rows a coefficient, the rows the
+python/rheon/_spec_robust.py:661:    - a ``quantile_refit_rows`` other than 0 below three rows a coefficient,
+python/rheon/_spec_robust.py:771:    **Warm-up and rebuilding.** Under three rows per coefficient of the rows
+python/rheon/_spec_robust.py:804:    wild targets on a fifth of the first 500 rows left it 0.038 off. So on
+python/rheon/_spec_robust.py:840:    first 500 rows was 0.061 off at 8,000 rows, where it was 0.093. The
+python/rheon/_spec_sarima.py:168:    season of 4 and prints the fit after 3,000 rows:
+python/rheon/_spec_trend.py:74:        0.2% to 1% of it off at a level half-life of 5 over 3,000 rows.
+python/rheon/_spec_trend.py:301:    after 40,000 rows without decay, at a noise of 0.5, the worst of 50
+python/rheon/corr.py:512:        The ``T x k`` sample the matrix came from, at least two rows, for
+python/rheon/corr.py:529:        fewer than two rows; ``r`` an array that is not square; a Gram
+python/rheon/corr.py:635:                f"rheon.corr.shrink: x needs at least 2 rows to estimate the shrinkage intensity, "
+python/rheon/gram.py:1724:            f"{who}: constraints matrix must have at least 1 row, but it is empty. "
+python/rheon/polars/_bank.py:644:            rerun = df                        # the whole day again: its first 300 rows overlap
+python/rheon/polars/_bank.py:1609:        over 200 rows, the coefficients differed by at most 6.7e-16 for
+python/rheon/polars/_bank.py:2200:            (``ddof=1``), null below two values.
+python/rheon/polars/_bank.py:3139:            bank.fit(df.with_columns(x1=holes))                 # x1 null on the first 10 rows
+python/rheon/polars/_bank.py:3722:             - 10 distinct values or fewer over 100 usable rows or more
+python/rheon/polars/_bank.py:3727:               -2.86 asymptotically) over 25 pairs of rows or more
+python/rheon/polars/_basis.py:430:        (boundary knots and any interior knots), with at least two values.
+python/rheon/polars/_basis.py:468:        ``knots`` has fewer than two values, holds a non-finite value, or is
+python/rheon/polars/_basis.py:582:        (boundary knots and any interior knots), with at least two values.
+python/rheon/polars/_basis.py:607:        ``knots`` has fewer than two values, holds a non-finite value, or is
+python/rheon/polars/_check.py:212:    # over 2,000 rows (last half, 5 seeds) at half-lives 20, 200 and infinite
+python/rheon/polars/_frame.py:417:    ``collect_batches()`` did not. Over 200 rows in two orders, the state an
+python/rheon/polars/_frame.py:732:#: Measured over 200 rows with no decay: ``ewridge`` 6.7e-16, ``rls`` 1.4e-15
+python/rheon/polars/eval.py:848:        group (null when fewer than 2 rows or constant ``y``). ``None`` by
+python/rheon/polars/eval.py:985:    figure: 1e-13 at a level of 1e4 over 1,000 rows, 3e-10 at a level of
+python/rheon/polars/eval.py:986:    1e8 over 10,000 rows. Score a target that sits far above its spread,
+python/rheon/polars/eval.py:3980:    level of 1e4 over 1,000 rows, as :func:`metrics`' Notes measure.
+python/rheon/polars/ops.py:2368:    is null where the cross-section it reads holds fewer than two rows of
+python/rheon/polars/ops.py:3750:        the period); a window under two periods; a lag outside the window; a
+python/rheon/spec.py:1182:       ``|mean_shift| > 0.3`` on every stream within 190 rows, where an

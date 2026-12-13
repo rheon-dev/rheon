@@ -1,0 +1,4 @@
+rheon.polars.stream.merge
+=========================
+
+.. autofunction:: rheon.polars.stream.merge
