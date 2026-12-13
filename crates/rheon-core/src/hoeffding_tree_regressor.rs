@@ -80,7 +80,9 @@ use crate::normalized_conformal::{
 };
 
 pub(crate) mod qo;
-use qo::{QO_HEADER_BYTES, QO_SLOT_BYTES, QoObserver, TargetVar, kish_n, reliability_var};
+use qo::{
+    ObsKishGuard, QO_HEADER_BYTES, QO_SLOT_BYTES, QoObserver, TargetVar, kish_n, reliability_var,
+};
 
 /// Packed tree header bytes.
 const REG_HEADER_BYTES: u64 = 40;
@@ -455,6 +457,10 @@ struct RegLeaf {
     /// when restoring schema 72 states.
     #[serde(default)]
     stats_w2: f64,
+    /// Transient O(1) guard for `obs[0].total_w_w2()` (skipped in state,
+    /// ignored in `PartialEq`).
+    #[serde(skip)]
+    kish_guard: ObsKishGuard,
 }
 
 impl RegLeaf {
@@ -476,6 +482,7 @@ impl RegLeaf {
             active: (depth as usize) < max_depth,
             capped: false,
             stats_w2,
+            kish_guard: ObsKishGuard::default(),
         }
     }
 }
@@ -552,26 +559,33 @@ struct RegSplitCand {
     right_w2: f64,
 }
 
+#[cold]
+#[inline(never)]
+fn ceil_rows_large(x: f64) -> u64 {
+    let g = x.ceil().max(1.0);
+    if g >= u64::MAX as f64 {
+        u64::MAX
+    } else {
+        g as u64
+    }
+}
+
 /// `ceil(x)` as a row count, at least 1 and at most `u64::MAX` (a NaN is 1).
 ///
 /// A float `ceil` is a library call on the baseline x86-64 target, which has
 /// no rounding instruction before SSE4.1, and a tree reads this on every
 /// learned row: below 4e18 the value is truncated to an `i64` and raised by
 /// one where the truncation cut something off, which is the same count in a
-/// few instructions. At 4e18 and above (and for a NaN) it is the float `ceil`
-/// as before.
+/// few instructions. At 4e18 and above (and for a NaN) it falls back to the
+/// cold out-of-line float `ceil` (keeping LLVM from speculatively hoisting
+/// the library call into the hot loop).
 #[inline]
 pub(crate) fn ceil_rows(x: f64) -> u64 {
     if x < 4.0e18 {
         let t = x as i64;
         (t + i64::from((t as f64) < x)).max(1) as u64
     } else {
-        let g = x.ceil().max(1.0);
-        if g >= u64::MAX as f64 {
-            u64::MAX
-        } else {
-            g as u64
-        }
+        ceil_rows_large(x)
     }
 }
 
@@ -761,6 +775,7 @@ impl RegTree {
                 lf.active = false;
                 lf.capped = true;
                 lf.obs = None;
+                lf.kish_guard.reset();
             }
         }
         for &i in &elig[cutoff..] {
@@ -769,8 +784,96 @@ impl RegTree {
                 lf.active = true;
                 lf.capped = false;
                 lf.obs = None;
+                lf.kish_guard.reset();
                 lf.last_split_attempt = if cfg.merit_preprune { 0.0 } else { lf.stats.n };
             }
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    #[allow(clippy::too_many_arguments)]
+    fn update_leaf_extras(
+        &mut self,
+        li: usize,
+        x: &[f64],
+        y: f64,
+        w: f64,
+        w2_row: f64,
+        cfg: &HoeffdingTreeRegressorCfg,
+        q_map: Option<&DdSketchMapping>,
+    ) {
+        let has_mean = self.leaves[li].stats.n > 0.0;
+        let mean_pred = self.leaves[li].stats.mean;
+        if let (Some(map), Some(qcfg)) = (q_map, cfg.leaf_quantiles)
+            && !self.leaf_quantiles.is_empty()
+            && has_mean
+        {
+            let pred_pre = self.predict_leaf(li, x, cfg);
+            if pred_pre.is_finite() {
+                self.leaf_quantiles[li].update(y - pred_pre, w, map, qcfg.max_bins);
+            }
+        }
+        if self.leaf_conformal.is_some() && has_mean {
+            let pred_pre = self.predict_leaf(li, x, cfg);
+            if pred_pre.is_finite()
+                && let Some(scale_pre) = self.leaf_scale_at(li)
+            {
+                let norm = (y - pred_pre).abs() / scale_pre;
+                if norm.is_finite()
+                    && let Some(conf) = self.leaf_conformal.as_mut()
+                {
+                    conf.push(norm, w);
+                }
+            }
+        }
+        if !self.leaf_models.is_empty() {
+            self.leaf_models[li].update_w2(
+                x,
+                y,
+                w,
+                w2_row,
+                mean_pred,
+                has_mean,
+                cfg.leaf_prediction,
+                &cfg.leaf_model,
+            );
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn check_kish_split(
+        &mut self,
+        li: usize,
+        parent: Option<usize>,
+        went_right: bool,
+        cfg: &HoeffdingTreeRegressorCfg,
+        tree_cap: u64,
+    ) {
+        let (w_obs, w2_obs, n_slots) = {
+            let Some(obs) = self.leaves[li].obs.as_deref() else {
+                return;
+            };
+            let (w, w2) = obs[0].total_w_w2();
+            (w, w2, obs[0].slots.len())
+        };
+        let n_obs = kish_n(w_obs, w2_obs);
+        let leaf = &mut self.leaves[li];
+        if n_obs < leaf.last_split_attempt {
+            leaf.last_split_attempt = n_obs;
+        }
+        let last = leaf.last_split_attempt;
+        if (n_obs - last) >= cfg.grace_period {
+            if !self.attempt_split(li, parent, went_right, cfg, tree_cap) {
+                let lf = &mut self.leaves[li];
+                lf.last_split_attempt = n_obs;
+                lf.kish_guard
+                    .arm(w_obs, w2_obs, n_obs, n_obs, cfg.grace_period, n_slots);
+            }
+        } else {
+            leaf.kish_guard
+                .arm(w_obs, w2_obs, n_obs, last, cfg.grace_period, n_slots);
         }
     }
 
@@ -816,41 +919,11 @@ impl RegTree {
         };
         let max_d = cfg.effective_max_depth();
         let k = cfg.n_features;
-        let has_mean = self.leaves[li].stats.n > 0.0;
-        let mean_pred = self.leaves[li].stats.mean;
-        if let (Some(map), Some(qcfg)) = (q_map, cfg.leaf_quantiles)
-            && !self.leaf_quantiles.is_empty()
-            && has_mean
+        if !self.leaf_models.is_empty()
+            || !self.leaf_quantiles.is_empty()
+            || self.leaf_conformal.is_some()
         {
-            let pred_pre = self.predict_leaf(li, x, cfg);
-            if pred_pre.is_finite() {
-                self.leaf_quantiles[li].update(y - pred_pre, w, map, qcfg.max_bins);
-            }
-        }
-        if self.leaf_conformal.is_some() && has_mean {
-            let pred_pre = self.predict_leaf(li, x, cfg);
-            if pred_pre.is_finite()
-                && let Some(scale_pre) = self.leaf_scale_at(li)
-            {
-                let norm = (y - pred_pre).abs() / scale_pre;
-                if norm.is_finite()
-                    && let Some(conf) = self.leaf_conformal.as_mut()
-                {
-                    conf.push(norm, w);
-                }
-            }
-        }
-        if !self.leaf_models.is_empty() {
-            self.leaf_models[li].update_w2(
-                x,
-                y,
-                w,
-                w2_row,
-                mean_pred,
-                has_mean,
-                cfg.leaf_prediction,
-                &cfg.leaf_model,
-            );
+            self.update_leaf_extras(li, x, y, w, w2_row, cfg, q_map);
         }
         let leaf = &mut self.leaves[li];
         leaf.stats.update(y, w);
@@ -864,6 +937,7 @@ impl RegTree {
             // immediately to reclaim budget (linear/quantile leaf state stays).
             leaf.active = false;
             leaf.obs = None;
+            leaf.kish_guard.reset();
             return;
         }
         let obs = leaf
@@ -873,15 +947,8 @@ impl RegTree {
             obs[f].update_w2(xf, y, w, w2_row, cfg.radius, cfg.max_slots);
         }
         if cfg.merit_preprune {
-            let (w_obs, w2_obs) = obs[0].total_w_w2();
-            let n_obs = kish_n(w_obs, w2_obs);
-            if n_obs < leaf.last_split_attempt {
-                leaf.last_split_attempt = n_obs;
-            }
-            if (n_obs - leaf.last_split_attempt) >= cfg.grace_period
-                && !self.attempt_split(li, parent, went_right, cfg, tree_cap)
-            {
-                self.leaves[li].last_split_attempt = n_obs;
+            if !leaf.kish_guard.consume_safe(w, w2_row) {
+                self.check_kish_split(li, parent, went_right, cfg, tree_cap);
             }
         } else if (leaf.stats.n - leaf.last_split_attempt) >= cfg.grace_period
             && !self.attempt_split(li, parent, went_right, cfg, tree_cap)

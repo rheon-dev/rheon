@@ -26,7 +26,7 @@ use crate::drift::{Adwin, AdwinRange};
 use crate::hat::{DEFAULT_HAT_ADWIN_MAX_WIDTH, hat_adwin_bytes, hat_adwin_cfg, validate_hat_drift};
 use crate::hoeffding_tree_classifier::repeated_weights;
 use crate::hoeffding_tree_regressor::qo::{
-    QO_HEADER_BYTES, QO_SLOT_BYTES, QoObserver, TargetVar, kish_n,
+    ObsKishGuard, QO_HEADER_BYTES, QO_SLOT_BYTES, QoObserver, TargetVar, kish_n,
 };
 use crate::hoeffding_tree_regressor::{ceil_rows, means_differ};
 use crate::leaf_linear::{LeafLinear, LeafLinearCfg, RegLeafPrediction};
@@ -349,6 +349,8 @@ struct HatRegLeaf {
     linear: Option<LeafLinear>,
     drift_detector: Adwin,
     err_stats: TargetVar,
+    #[serde(skip)]
+    kish_guard: ObsKishGuard,
 }
 
 impl HatRegLeaf {
@@ -372,6 +374,7 @@ impl HatRegLeaf {
             linear,
             drift_detector,
             err_stats: TargetVar::default(),
+            kish_guard: ObsKishGuard::default(),
         }
     }
 
@@ -593,6 +596,7 @@ impl HatRegTree {
                 lf.active = false;
                 lf.capped = true;
                 lf.obs = None;
+                lf.kish_guard.reset();
             }
         }
         for &i in &elig[cutoff..] {
@@ -601,8 +605,44 @@ impl HatRegTree {
                 lf.active = true;
                 lf.capped = false;
                 lf.obs = None;
+                lf.kish_guard.reset();
                 lf.last_split_attempt = if cfg.merit_preprune { 0.0 } else { lf.stats.n };
             }
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn check_kish_split(
+        &mut self,
+        li: usize,
+        parent: ParentLink,
+        cfg: &HatRegressorCfg,
+        tree_cap: u64,
+    ) {
+        let (w_obs, w2_obs, n_slots) = {
+            let Some(obs) = self.leaves[li].obs.as_deref() else {
+                return;
+            };
+            let (w, w2) = obs[0].total_w_w2();
+            (w, w2, obs[0].slots.len())
+        };
+        let n_obs = kish_n(w_obs, w2_obs);
+        let lf = &mut self.leaves[li];
+        if n_obs < lf.last_split_attempt {
+            lf.last_split_attempt = n_obs;
+        }
+        let last = lf.last_split_attempt;
+        if (n_obs - last) >= cfg.grace_period {
+            if !self.try_split(li, parent, cfg, tree_cap) {
+                let lf = &mut self.leaves[li];
+                lf.last_split_attempt = n_obs;
+                lf.kish_guard
+                    .arm(w_obs, w2_obs, n_obs, n_obs, cfg.grace_period, n_slots);
+            }
+        } else {
+            lf.kish_guard
+                .arm(w_obs, w2_obs, n_obs, last, cfg.grace_period, n_slots);
         }
     }
 
@@ -850,6 +890,7 @@ impl HatRegTree {
                 if (lf.depth as usize) >= max_d {
                     lf.active = false;
                     lf.obs = None;
+                    lf.kish_guard.reset();
                     return;
                 }
                 let obs = lf.obs.get_or_insert_with(|| vec![QoObserver::default(); k]);
@@ -857,15 +898,8 @@ impl HatRegTree {
                     obs[f].update_w2(xf, y, w_eff, w2_eff, cfg.radius, cfg.max_slots);
                 }
                 if cfg.merit_preprune {
-                    let (w_obs, w2_obs) = obs[0].total_w_w2();
-                    let n_obs = kish_n(w_obs, w2_obs);
-                    if n_obs < lf.last_split_attempt {
-                        lf.last_split_attempt = n_obs;
-                    }
-                    if (n_obs - lf.last_split_attempt) >= cfg.grace_period
-                        && !self.try_split(li, parent, cfg, tree_cap)
-                    {
-                        self.leaves[li].last_split_attempt = n_obs;
+                    if !lf.kish_guard.consume_safe(w_eff, w2_eff) {
+                        self.check_kish_split(li, parent, cfg, tree_cap);
                     }
                 } else if (lf.stats.n - lf.last_split_attempt) >= cfg.grace_period
                     && !self.try_split(li, parent, cfg, tree_cap)

@@ -320,3 +320,73 @@ fn child_inherits_stats_w2_and_outlier_drop_does_not_stall_splits() {
         seeded.trees[0].leaves[0].stats.n.to_bits()
     );
 }
+
+/// [`ObsKishGuard`] skips per-row `obs[0].total_w_w2()` scans while staying
+/// bit-identical to scanning on every row across unit, scaled, varying,
+/// outlier-drop, extreme-magnitude, fractional-grace, and save/restore streams.
+#[test]
+fn obs_kish_guard_matches_exact_scan_on_every_row_and_weight_regime() {
+    let run_pair = |grace: f64, weights: &[f64], save_at: Option<usize>| {
+        let cfg = HoeffdingTreeRegressorCfg {
+            n_features: 4,
+            grace_period: grace,
+            delta: 0.05,
+            min_child_weight: 5.0,
+            max_slots: 16,
+            ..Default::default()
+        };
+        let mut fast = HoeffdingTreeRegressor::new(cfg.clone()).unwrap();
+        let mut exact = HoeffdingTreeRegressor::new(cfg).unwrap();
+        let mut s = 12345u64;
+        for (i, &w) in weights.iter().enumerate() {
+            let x = [lcg(&mut s), lcg(&mut s), lcg(&mut s), lcg(&mut s)];
+            let y = if x[0] < 0.0 { -2.0 } else { 2.0 } + 0.5 * x[1] + 0.1 * lcg(&mut s);
+            // Force exact `obs[0].total_w_w2()` scan on every row of `exact`.
+            for lf in &mut exact.trees[0].leaves {
+                lf.kish_guard.reset();
+            }
+            let sf = fast.step(&x, &[Some(y)], 1.0, w);
+            let se = exact.step(&x, &[Some(y)], 1.0, w);
+            assert_eq!(
+                sf.pred[0].to_bits(),
+                se.pred[0].to_bits(),
+                "pred mismatch at row {i} (w={w}, grace={grace})"
+            );
+            if save_at == Some(i) {
+                fast = HoeffdingTreeRegressor::restore(&fast.state()).unwrap();
+                assert_eq!(fast, exact, "restored state diverged at row {i}");
+            }
+        }
+        assert_eq!(fast.state().model, exact.state().model);
+        assert_eq!(fast, exact);
+    };
+
+    // 1. Unit weights (multiple splits + failed attempts + mid-stream restore).
+    let w_unit = vec![1.0; 700];
+    run_pair(50.0, &w_unit, Some(173));
+
+    // 2. Scaled constant weights (tiny and large).
+    let w_tiny = vec![0.007; 500];
+    run_pair(40.0, &w_tiny, Some(120));
+    let w_big = vec![64.0; 500];
+    run_pair(40.0, &w_big, Some(120));
+
+    // 3. Random unequal weights + heavy outlier drops + tiny dips + extreme weights.
+    let mut s = 999u64;
+    let mut w_mix = Vec::with_capacity(600);
+    for i in 0..600 {
+        let w = match i {
+            95 => 50_000.0,  // massive outlier dropping Kish n far below last_split_attempt
+            150 => 1.0e-12,  // tiny dip right near boundary
+            210 => 1.0e-160, // subnormal w^2 underflow -> must disarm safely
+            260 => 1.0e150,  // huge w^2 overflow -> must disarm safely
+            _ => 0.2 + 3.0 * (0.5 + 0.5 * lcg(&mut s)),
+        };
+        w_mix.push(w);
+    }
+    run_pair(35.5, &w_mix, Some(180));
+
+    // 4. Fractional grace_period <= 1.0 (guard stays disarmed).
+    let w_small = vec![1.0; 40];
+    run_pair(0.5, &w_small, None);
+}

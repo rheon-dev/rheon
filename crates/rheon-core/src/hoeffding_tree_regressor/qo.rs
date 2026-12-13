@@ -327,7 +327,146 @@ impl QoObserver {
         }
         (w, w2)
     }
+}
 
+/// Transient O(1) guard avoiding per-row [`QoObserver::total_w_w2`] scans on
+/// the hot path while remaining bit-identical to scanning on every row.
+///
+/// Skipped on serialization (`Default` starts disarmed with `safe_steps = 0`,
+/// forcing one exact scan after restore) and ignored by [`PartialEq`] so state
+/// equality depends solely on persisted fields.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct ObsKishGuard {
+    /// Lower bound on single-row weight `w` for safe skipping (`>= 1e-145`).
+    w_lo: f64,
+    /// Upper bound on single-row weight `w` for safe skipping (`<= 1e140`).
+    w_hi: f64,
+    /// Remaining single rows guaranteed neither to drop `n_obs` below
+    /// `last_split_attempt` nor to reach `last_split_attempt + grace_period`.
+    safe_steps: u32,
+}
+
+impl PartialEq for ObsKishGuard {
+    #[inline]
+    fn eq(&self, _other: &Self) -> bool {
+        true
+    }
+}
+
+impl ObsKishGuard {
+    /// Minimum safe single-row weight (`w^2 >= 1e-290 > f64::MIN_POSITIVE`,
+    /// ruling out subnormal underflow in `w2`).
+    const MIN_SAFE_W: f64 = 1.0e-145;
+    /// Maximum safe single-row weight (`4096 * w^2 <= 4.1e283 << f64::MAX`,
+    /// ruling out saturation/overflow in `w2`).
+    const MAX_SAFE_W: f64 = 1.0e140;
+    /// Maximum safe accumulated `W` at arming time.
+    const MAX_SAFE_W_OBS: f64 = 1.0e140;
+    /// Maximum safe accumulated `W2` at arming time.
+    const MAX_SAFE_W2_OBS: f64 = 1.0e280;
+    /// Minimum safe accumulated `W` at arming time.
+    const MIN_SAFE_W_OBS: f64 = 1.0e-140;
+    /// Minimum safe accumulated `W2` at arming time.
+    const MIN_SAFE_W2_OBS: f64 = 1.0e-280;
+    /// Maximum fast-path rows between exact syncs, bounding Higham summation
+    /// relative error across `<= 4096` rows and `<= 65536` slots to
+    /// `< 5e-11 << 1e-8`.
+    const MAX_SAFE_STEPS: u32 = 4096;
+    /// Maximum observer slot count for which the `1e-8` rounding headroom
+    /// holds with >200x margin.
+    const MAX_SAFE_SLOTS: usize = 65_536;
+
+    /// Disarm the guard (called whenever observers are cleared or dropped).
+    #[inline]
+    pub fn reset(&mut self) {
+        self.safe_steps = 0;
+    }
+
+    /// Consume one safe fast-path step for a single row `(w, w2_row)`.
+    ///
+    /// Returns `true` iff it is mathematically guaranteed (including worst-case
+    /// IEEE-754 summation rounding across slots) that neither
+    /// `n_obs < last_split_attempt` nor
+    /// `(n_obs - last_split_attempt) >= grace_period` can hold on this row.
+    #[inline]
+    pub fn consume_safe(&mut self, w: f64, w2_row: f64) -> bool {
+        if self.safe_steps > 0 && w2_row == w * w && w >= self.w_lo && w <= self.w_hi {
+            self.safe_steps -= 1;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Arm the guard from an exact `(w_obs, w2_obs)` scan where
+    /// `n_obs = kish_n(w_obs, w2_obs) >= last_split_attempt` and
+    /// `(n_obs - last_split_attempt) < grace_period`.
+    pub fn arm(
+        &mut self,
+        w_obs: f64,
+        w2_obs: f64,
+        n_obs: f64,
+        last_split_attempt: f64,
+        grace_period: f64,
+        n_slots: usize,
+    ) {
+        self.safe_steps = 0;
+        if n_slots > Self::MAX_SAFE_SLOTS
+            || !(w_obs.is_finite()
+                && w2_obs.is_finite()
+                && n_obs.is_finite()
+                && last_split_attempt.is_finite()
+                && grace_period.is_finite())
+            || w_obs < Self::MIN_SAFE_W_OBS
+            || w2_obs < Self::MIN_SAFE_W2_OBS
+            || w_obs > Self::MAX_SAFE_W_OBS
+            || w2_obs > Self::MAX_SAFE_W2_OBS
+        {
+            return;
+        }
+        // Upper bound via Titu's lemma: adding `k` single rows (`w2 = w^2`)
+        // increases exact Kish `n` by at most `k`. Keeping `(n_obs + k)` below
+        // `(last + grace_period) * (1 - 1e-8)` leaves >200x margin above
+        // worst-case Higham summation error (`< 5e-11`).
+        let target = last_split_attempt + grace_period;
+        if !target.is_finite() {
+            return;
+        }
+        let safe_limit = target * (1.0 - 1.0e-8) - n_obs;
+        if !safe_limit.is_finite() || safe_limit < 1.0 {
+            return;
+        }
+        let steps = if safe_limit >= Self::MAX_SAFE_STEPS as f64 {
+            Self::MAX_SAFE_STEPS
+        } else {
+            safe_limit as u32
+        };
+
+        // Lower bound preventing `n_obs_new < last_split_attempt`:
+        // - At `last_split_attempt == 0.0`, `kish_n >= 0.0` always holds.
+        // - At `last_split_attempt > 0.0`, keeping every row in
+        //   `[1e-6 * W0, 1.5 * (W2_0 / W0)]` implies `u = sum(w) / W0 >= 1e-6`
+        //   and `sum(w^2) <= 1.5 * u * W2_0`, so exact
+        //   `N_new >= N0 * (1 + (0.5u + u^2) / (1 + 1.5u)) > N0 * (1 + 4.99e-7)`,
+        //   exceeding worst-case IEEE-754 rounding (`< 5e-11`) by >10,000x.
+        let (w_lo, w_hi) = if last_split_attempt == 0.0 {
+            (Self::MIN_SAFE_W, Self::MAX_SAFE_W)
+        } else {
+            let lo = (1.0e-6 * w_obs).max(Self::MIN_SAFE_W);
+            let hi = (1.5 * (w2_obs / w_obs)).min(Self::MAX_SAFE_W);
+            if !lo.is_finite() || !hi.is_finite() || lo > hi {
+                return;
+            }
+            (lo, hi)
+        };
+
+        self.w_lo = w_lo;
+        self.w_hi = w_hi;
+        self.safe_steps = steps;
+    }
+}
+
+impl QoObserver {
     /// Evaluate every midpoint threshold between consecutive sorted slots and
     /// return the highest-merit split candidate, or `None` if fewer than 2
     /// slots exist.
