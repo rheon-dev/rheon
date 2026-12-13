@@ -116,17 +116,26 @@ impl EwRidge {
             return Vec::new();
         }
         let nc = self.cfg.n_combos();
-        // The floor first: past the warm-up it is met, and the scan of the
-        // target's coefficients, `k + 1` a slot, is not run on every row.
+        let fit = |j: usize| {
+            self.beta.as_ref().is_some_and(|b| {
+                b[j * nc..(j + 1) * nc]
+                    .iter()
+                    .all(|slot| slot.iter().all(|v| !v.is_nan()))
+            })
+        };
+        let below = |j: usize| !self.kish_floor_met(self.target_kish_acc(j));
+        // Past the warm-up both tests say no: the cheaper first, the scan
+        // of a few coefficients, or Kish's size where they are many. Each is
+        // a pure read, so the order moves no answer.
+        let scan_first = nc * (self.cfg.n_features + 1) <= SCAN_FIRST;
         (0..self.cfg.n_targets)
             .filter(|&j| {
                 y[j].is_some()
-                    && !self.kish_floor_met(self.target_kish_acc(j))
-                    && !self.beta.as_ref().is_some_and(|b| {
-                        b[j * nc..(j + 1) * nc]
-                            .iter()
-                            .all(|slot| slot.iter().all(|v| !v.is_nan()))
-                    })
+                    && if scan_first {
+                        !fit(j) && below(j)
+                    } else {
+                        below(j) && !fit(j)
+                    }
             })
             .collect()
     }
@@ -179,7 +188,16 @@ impl EwRidge {
     /// the value drops.
     pub(super) fn sig2_deflators(&self, bound: bool) -> Sig2Deflators {
         if !bound || self.cfg.prior_weight.is_some() {
-            return Sig2Deflators { bufs: None };
+            return Sig2Deflators::OFF;
+        }
+        // A few targets each read from their Gram, as most models are: on
+        // the stack, with no list lent (the same values as the lists').
+        let m = self.cfg.n_targets;
+        if m <= SMALL_TARGETS {
+            let p = self.combo_coefficients(0);
+            if let Some(eps) = self.plain_eps(p) {
+                return Sig2Deflators { bufs: None, small: Some(eps) };
+            }
         }
         let mut b = DEFLATOR_BUFS.take().unwrap_or_default();
         self.gate_sizes_into(&mut b);
@@ -191,7 +209,28 @@ impl EwRidge {
                 .iter()
                 .map(|n| n.map_or(f64::INFINITY, |n| crate::bound_ratio(p, n))),
         );
-        Sig2Deflators { bufs: Some(b) }
+        Sig2Deflators {
+            bufs: Some(b),
+            small: None,
+        }
+    }
+
+    /// Each of at most [`SMALL_TARGETS`] targets' `eps` at `p` unknowns,
+    /// where the gate reads each target's Gram as it stands (no window, no
+    /// pairwise sizes): [`Self::gate_sizes_into`]'s last arm, in place.
+    #[inline]
+    fn plain_eps(&self, p: f64) -> Option<[f64; SMALL_TARGETS]> {
+        if self.cfg.target_gaps == TargetGaps::Pairwise || self.win.is_some() {
+            return None;
+        }
+        let (of, grams) = (&self.acc.grams.of, &self.acc.grams.grams);
+        let mut eps = [f64::INFINITY; SMALL_TARGETS];
+        for (j, e) in eps.iter_mut().enumerate().take(self.cfg.n_targets) {
+            *e = grams[of[j]]
+                .n_kish()
+                .map_or(f64::INFINITY, |n| crate::bound_ratio(p, n));
+        }
+        Some(eps)
     }
 
     /// Per slot, the spread's deflator `eps` as the state stands before the
@@ -205,6 +244,18 @@ impl EwRidge {
         }
         let nc = self.cfg.n_combos();
         out.clear();
+        if self.cfg.target_gaps != TargetGaps::Pairwise && self.win.is_none() {
+            let (of, grams) = (&self.acc.grams.of, &self.acc.grams.grams);
+            for j in 0..self.cfg.n_targets {
+                let n = grams[of[j]].n_kish();
+                for c in 0..nc {
+                    out.push(n.map_or(f64::INFINITY, |n| {
+                        crate::bound_ratio(self.combo_coefficients(c), n)
+                    }));
+                }
+            }
+            return true;
+        }
         crate::scratch::lend(&DEFLATOR_BUFS, |b| {
             self.gate_sizes_into(b);
             for n in &b.sizes {
@@ -240,13 +291,32 @@ pub(super) struct DeflatorBufs {
 /// [`EwRidge::sig2_deflators`]: each target's deflator, or none.
 pub(super) struct Sig2Deflators {
     bufs: Option<Box<DeflatorBufs>>,
+    /// A few targets' deflators, held in place ([`EwRidge::plain_eps`]).
+    small: Option<[f64; SMALL_TARGETS]>,
 }
 
+/// The most coefficients a target's slots hold for
+/// [`EwRidge::first_solve_candidates`] to scan them before it reads Kish's
+/// size, a division.
+const SCAN_FIRST: usize = 16;
+
+/// The most targets whose deflators [`Sig2Deflators`] holds in place.
+const SMALL_TARGETS: usize = 4;
+
 impl Sig2Deflators {
+    /// No deflation: every `eps` 1.
+    const OFF: Self = Self {
+        bufs: None,
+        small: None,
+    };
+
     /// Target `j`'s first slot's `eps`: 1 off, infinite where its Kish size
     /// is not above `p + 1`.
     #[inline]
     pub(super) fn at(&self, j: usize) -> f64 {
+        if let Some(small) = &self.small {
+            return small.get(j).copied().unwrap_or(f64::INFINITY);
+        }
         self.bufs
             .as_ref()
             .map_or(1.0, |b| b.eps.get(j).copied().unwrap_or(f64::INFINITY))
