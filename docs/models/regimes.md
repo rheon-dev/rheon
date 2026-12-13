@@ -149,7 +149,7 @@ See *The long-run deviation*, *The monitor test*, *The sequential test*, and *Th
 
 #### Example
 
-**Detect a correlation break soon after it starts.** Two series stay uncorrelated until row `2,200`, then jump to correlation `0.7`. `kind="sequential"` flags the break `86` rows later with zero false alarms beforehand:
+**Detect a correlation break soon after it starts.** Two series stay uncorrelated until row `2,200`, then jump to correlation `0.7`. `kind="sequential"` flags the break `95` rows later with zero false alarms beforehand:
 
 ```python
 import numpy as np
@@ -176,10 +176,10 @@ for r in out.with_row_index("row").filter(pl.col("flag")).iter_rows(named=True):
 ```
 
 ```text
-flag at row 2286: stat 1.85 past crit 1.83
+flag at row 2295: stat 1.83 past crit 1.83
 ```
 
-The break occurs inside the second cycle's monitoring phase (starting at row `2,000`) and triggers at row `2,286`, with zero flags in the first cycle or before the break.
+The break occurs inside the second cycle's monitoring phase (starting at row `2,000`) and triggers at row `2,295`, with zero flags in the first cycle or before the break.
 
 #### See also
 

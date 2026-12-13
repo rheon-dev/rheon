@@ -90,11 +90,11 @@ print(f"false alarms: {len(false)}")
 ```
 
 ```text
-planted at row 1000: found at row 1124, 124 rows later
-planted at row 2000: found at row 2172, 172 rows later
+planted at row 1000: found at row 1136, 136 rows later
+planted at row 2000: found at row 2184, 184 rows later
 planted at row 3000: found at row 3203, 203 rows later
-planted at row 4000: found at row 4162, 162 rows later
-planted at row 5000: found at row 5222, 222 rows later
+planted at row 4000: found at row 4186, 186 rows later
+planted at row 5000: found at row 5211, 211 rows later
 false alarms: 0
 ```
 
@@ -128,7 +128,7 @@ print(f"flags on 60,000 rows with no change: {flags}")
 ```
 
 ```text
-flags on 60,000 rows with no change: 5
+flags on 60,000 rows with no change: 3
 ```
 
 | what you see | what it means | what to do |

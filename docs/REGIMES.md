@@ -173,18 +173,18 @@ Both detectors run on the same 20 matched pairs of three-series, 2000-row stream
 | detector | settings | alarm definition |
 |---|---|---|
 | `corrchange(kind="window")` | `kind="window"`, `window_rows=100`, `n_perm=100`, `permute_every_rows=100`, `alpha=0.05`, `seed=0` | `flag`: difference between two adjacent 100-row windows exceeds the permutation quantile |
-| `bocpd` | `covariance_type="full"`, `hazard_rows=500`, `degrees_of_freedom_prior=5`, `covariance_prior=[0.1]`, `mean_prior` omitted (uses first 5 rows' mean), `prune_below=1e-8`, `max_run=1200` | because single-row `p_change` cannot detect pure correlation breaks, alarm triggers when the estimated regime start `t - run_mode` jumps forward by more than 50 |
+| `bocpd` | `covariance_type="full"`, `hazard_rows=500`, `degrees_of_freedom_prior=5`, `covariance_prior=[0.1]`, `prior_level="birth"` and `mean_precision_prior=0.01` (defaults), `prune_below=1e-8`, `max_run=1200` | because single-row `p_change` cannot detect pure correlation breaks, alarm triggers when the estimated regime start `t - run_mode` jumps forward by more than 50 |
 
 **`bocpd` uses `covariance_type="full"` here rather than its default `"diag"`.** Diagonal covariance treats each feature independently and therefore cannot detect a pure correlation shift ([`bocpd` in MODELS.md](models/regimes.md#bocpd--how-long-has-this-regime-lasted)).
 
 | detector | false alarms / 1000 quiet rows | found the break | median delay | worst delay |
 |---|---|---|---|---|
 | corrchange, `kind="window"` | 45.35 | 20/20 | 29 | 56 |
-| bocpd | 0.53 | 20/20 | 121 | 351 |
+| bocpd | 0.25 | 10/20 | 208 | 513 |
 
 **Both detectors solve distinct problems.** `corrchange(kind="window")` tests one targeted hypothesis: whether the correlation matrix shifted between adjacent windows. Aimed directly at this break, it triggers rapidly (median 29 rows, worst 56), while flagging 45.35 per 1000 quiet rows. Because adjacent one-row shifts overlap heavily, quiet flags cluster into runs, making that figure closer to a fraction of rows exceeding the threshold than to independent alarm counts.
 
-`bocpd` maintains a full joint probabilistic model across rows. Pure correlation shifts are invisible to single-row surprise (`p_change`), so the run-length posterior must accumulate multi-row evidence — taking a median of 121 rows (worst 351). In exchange, `bocpd` estimates when the active regime started and triggers only 0.53 false alarms per 1000 quiet rows.
+`bocpd` maintains a full joint probabilistic model across rows. Pure correlation shifts are invisible to single-row surprise (`p_change`), and under the diffuse birth-level prior (`mean_precision_prior=0.01`) the run-length posterior requires strong multi-row covariance evidence before splitting — catching 10 of 20 pure correlation breaks within the 1,000-row post-break window (median 208 rows, worst 513). In exchange, `bocpd` estimates when the active regime started and triggers only 0.25 false alarms per 1000 quiet rows.
 
 **None of `bocpd`'s alarms are artifacts of `max_run` truncation.** Any run reaching `max_run - 1 = 1199` rows folds into the capped run carrying the largest posterior mass, rescaled back to 1199 rows of weight. On quiet streams that is the oldest run; after a break it becomes the post-break run once it hits the cap. The active regime retains its posterior rank while its reported start advances one row at a time. Once capped, that run behaves like an exponentially weighted fit decaying by `1199 / 1200` per row — an effective half-life of `ln 2 / ln(1200 / 1199)`, or roughly 830 rows.
 
@@ -271,15 +271,15 @@ Each cell reports correlation bias ± standard error / RMSE across 190 closed bl
 | condition | `plain` | `kernel` | `preavg` | `preavg`, `psd=False` |
 |---|---|---|---|---|
 | clean | −0.001 ± 0.001 / 0.016 | −0.004 ± 0.003 / 0.042 | −0.013 ± 0.008 / 0.113 | −0.006 ± 0.005 / 0.074 |
-| noise | −0.177 ± 0.006 / 0.197 | −0.011 ± 0.003 / 0.045 | −0.013 ± 0.008 / 0.113 | −0.006 ± 0.005 / 0.074 |
-| noise, half observed, previous tick | −0.420 ± 0.014 / 0.465 | −0.094 ± 0.004 / 0.110 | −0.017 ± 0.008 / 0.114 | −0.021 ± 0.005 / 0.078 |
+| noise | −0.177 ± 0.006 / 0.197 | −0.010 ± 0.003 / 0.046 | −0.013 ± 0.008 / 0.113 | −0.006 ± 0.005 / 0.074 |
+| noise, half observed, previous tick | −0.420 ± 0.014 / 0.465 | −0.091 ± 0.004 / 0.108 | −0.017 ± 0.008 / 0.114 | −0.021 ± 0.005 / 0.078 |
 | noise, half observed, refresh time | −0.219 ± 0.008 / 0.246 | −0.017 ± 0.005 / 0.075 | −0.020 ± 0.011 / 0.150 | −0.010 ± 0.008 / 0.106 |
 
 **On clean synchronous returns, `plain` is decisively most accurate.** Its RMSE is 0.016 versus 0.042 for `kernel` and 0.074 at best for `preavg`, because the robust estimators sacrifice efficiency that clean data does not require.
 
-**Microstructure noise slashes `plain` correlation by a third while leaving `kernel` and `preavg` nearly untouched.** Independent price noise inflates individual variances without affecting covariance, biasing `plain` by −0.177. `kernel` RMSE moves only from 0.042 to 0.045. `preavg` shifts by roughly 0.003 per block, canceling to three decimals across 190 blocks.
+**Microstructure noise slashes `plain` correlation by a third while leaving `kernel` and `preavg` nearly untouched.** Independent price noise inflates individual variances without affecting covariance, biasing `plain` by −0.177. `kernel` RMSE moves only from 0.042 to 0.046. `preavg` shifts by roughly 0.003 per block, canceling to three decimals across 190 blocks.
 
-**Asynchronous sampling is the hardest setting.** Carrying stale prices forward injects zero returns that bias `plain` by −0.420. Summing lagged cross-products keeps `kernel` bias to −0.094, while `preavg`'s multi-row smoothing window spans missed ticks cleanly (bias −0.017 and −0.021). Aligning rows with refresh time reduces `kernel` bias to −0.017 across 602 rows per block, while inflating `preavg` RMSE to 0.150 and 0.106 because fewer aligned rows remain to average.
+**Asynchronous sampling is the hardest setting.** Carrying stale prices forward injects zero returns that bias `plain` by −0.420. Summing lagged cross-products keeps `kernel` bias to −0.091, while `preavg`'s multi-row smoothing window spans missed ticks cleanly (bias −0.017 and −0.021). Aligning rows with refresh time reduces `kernel` bias to −0.017 across 602 rows per block, while inflating `preavg` RMSE to 0.150 and 0.106 because fewer aligned rows remain to average.
 
 **`psd=False` lowers `preavg` RMSE across all four conditions** (0.074 versus 0.113 on clean data). `psd=True` remains the default because eigenvalue clipping guarantees a positive semi-definite covariance matrix, whereas the balanced `psd=False` estimator can produce slightly negative eigenvalues. When reading individual correlations rather than inverting a full covariance matrix, the balanced form is more accurate on these streams.
 
@@ -289,36 +289,36 @@ Each cell reports correlation bias ± standard error / RMSE across 190 closed bl
 
 | gamma | T | m | W&G Table 2 | GARCH | Gaussian |
 |---|---|---|---|---|---|
-| 0.0 | 0.5 | 250 | 0.059 | 0.052 | 0.048 |
-| 0.0 | 0.5 | 500 | 0.058 | 0.056 | 0.051 |
-| 0.0 | 1.0 | 250 | 0.077 | 0.058 | 0.038 |
-| 0.0 | 1.0 | 500 | 0.069 | 0.047 | 0.056 |
-| 0.0 | 2.0 | 250 | 0.066 | 0.053 | 0.047 |
-| 0.0 | 2.0 | 500 | 0.054 | 0.056 | 0.043 |
-| 0.0 | 4.0 | 250 | 0.063 | 0.048 | 0.049 |
-| 0.0 | 4.0 | 500 | 0.071 | 0.045 | 0.053 |
-| 0.25 | 0.5 | 250 | 0.075 | 0.041 | 0.031 |
-| 0.25 | 0.5 | 500 | 0.079 | 0.061 | 0.037 |
-| 0.25 | 1.0 | 250 | 0.075 | 0.052 | 0.047 |
-| 0.25 | 1.0 | 500 | 0.064 | 0.049 | 0.038 |
-| 0.25 | 2.0 | 250 | 0.087 | 0.041 | 0.042 |
-| 0.25 | 2.0 | 500 | 0.063 | 0.050 | 0.053 |
-| 0.25 | 4.0 | 250 | 0.073 | 0.058 | 0.039 |
-| 0.25 | 4.0 | 500 | 0.077 | 0.051 | 0.052 |
-| 0.45 | 0.5 | 250 | 0.169 | 0.031 | 0.044 |
-| 0.45 | 0.5 | 500 | 0.125 | 0.042 | 0.034 |
-| 0.45 | 1.0 | 250 | 0.174 | 0.043 | 0.036 |
-| 0.45 | 1.0 | 500 | 0.136 | 0.045 | 0.045 |
-| 0.45 | 2.0 | 250 | 0.164 | 0.050 | 0.053 |
-| 0.45 | 2.0 | 500 | 0.138 | 0.046 | 0.043 |
-| 0.45 | 4.0 | 250 | 0.161 | 0.034 | 0.040 |
-| 0.45 | 4.0 | 500 | 0.128 | 0.042 | 0.039 |
+| 0.0 | 0.5 | 250 | 0.059 | 0.046 | 0.051 |
+| 0.0 | 0.5 | 500 | 0.058 | 0.053 | 0.048 |
+| 0.0 | 1.0 | 250 | 0.077 | 0.046 | 0.039 |
+| 0.0 | 1.0 | 500 | 0.069 | 0.042 | 0.047 |
+| 0.0 | 2.0 | 250 | 0.066 | 0.048 | 0.047 |
+| 0.0 | 2.0 | 500 | 0.054 | 0.063 | 0.035 |
+| 0.0 | 4.0 | 250 | 0.063 | 0.044 | 0.049 |
+| 0.0 | 4.0 | 500 | 0.071 | 0.054 | 0.050 |
+| 0.25 | 0.5 | 250 | 0.075 | 0.035 | 0.044 |
+| 0.25 | 0.5 | 500 | 0.079 | 0.059 | 0.042 |
+| 0.25 | 1.0 | 250 | 0.075 | 0.049 | 0.044 |
+| 0.25 | 1.0 | 500 | 0.064 | 0.057 | 0.040 |
+| 0.25 | 2.0 | 250 | 0.087 | 0.044 | 0.039 |
+| 0.25 | 2.0 | 500 | 0.063 | 0.046 | 0.045 |
+| 0.25 | 4.0 | 250 | 0.073 | 0.041 | 0.041 |
+| 0.25 | 4.0 | 500 | 0.077 | 0.063 | 0.046 |
+| 0.45 | 0.5 | 250 | 0.169 | 0.042 | 0.040 |
+| 0.45 | 0.5 | 500 | 0.125 | 0.035 | 0.036 |
+| 0.45 | 1.0 | 250 | 0.174 | 0.031 | 0.043 |
+| 0.45 | 1.0 | 500 | 0.136 | 0.044 | 0.037 |
+| 0.45 | 2.0 | 250 | 0.164 | 0.036 | 0.044 |
+| 0.45 | 2.0 | 500 | 0.138 | 0.030 | 0.046 |
+| 0.45 | 4.0 | 250 | 0.161 | 0.036 | 0.042 |
+| 0.45 | 4.0 | 500 | 0.128 | 0.037 | 0.041 |
 
 Nominal size is 0.05 in every row. With 1000 cycles per cell, standard errors are roughly 0.008 near 0.07 and 0.011 near 0.15 (with differences between two rates carrying √2 times that uncertainty).
 
-**For `boundary_gamma` 0 and 0.25, rheon matches or improves upon Wied and Galeano's table in all but one cell.** Only GARCH at `T = 2`, `m = 500` sits higher (0.056 versus 0.054, well within one standard error). On their GARCH design, rheon reads 0.041 to 0.061 against their 0.054 to 0.087, and 0.031 to 0.056 on Gaussian pairs. Two finite-sample safeguards prevent over-rejection. First, critical values integrate the boundary's supremum law against a Student-t scale for the estimated `window_rows` baseline. Second, any baseline that fails the monitor's own constancy test is discarded and rebuilt before monitoring begins.
+**For `boundary_gamma` 0 and 0.25, rheon matches or improves upon Wied and Galeano's table in all but one cell.** Only GARCH at `T = 2`, `m = 500` sits higher (0.063 versus 0.054, near one standard error). On their GARCH design, rheon reads 0.035 to 0.063 against their 0.054 to 0.087, and 0.035 to 0.051 on Gaussian pairs. Two finite-sample safeguards prevent over-rejection. First, critical values integrate the boundary's supremum law against a Student-t scale for the pooled baseline and monitoring variance estimate. Second, any baseline that fails the monitor's own constancy test is discarded and rebuilt before monitoring begins.
 
-**At `boundary_gamma` 0.45, Fisher's scale eliminates the severe size distortion in Wied and Galeano's table.** Their raw-correlation test jumped to 0.125–0.174 because the first two monitored rows always yield correlation `±1`, colliding with the lowered initial boundary. On Fisher's scale, those initial rows carry zero information and emit no test statistic, keeping empirical size at 0.031 to 0.050 on GARCH and 0.034 to 0.053 on Gaussian pairs. Early detection speed remains intact, verified ten rows after a break in `tests/test_corrchange.py`.
+**At `boundary_gamma` 0.45, Fisher's scale eliminates the severe size distortion in Wied and Galeano's table.** Their raw-correlation test jumped to 0.125–0.174 because the first two monitored rows always yield correlation `±1`, colliding with the lowered initial boundary. On Fisher's scale, those initial rows carry zero information and emit no test statistic, keeping empirical size at 0.030 to 0.044 on GARCH and 0.036 to 0.046 on Gaussian pairs. Early detection speed remains intact, verified ten rows after a break in `tests/test_corrchange.py`.
 
 **Analytic critical values agree with Wied and Galeano's Table 1 within 0.03.** The paper simulated boundaries on a discrete grid that slightly underestimates the continuous supremum. Solving the underlying law directly (`crates/rheon-core/src/boundary.rs`) yields slightly higher values in 11 of 12 Table 1 cells while staying within 0.03 everywhere. Horizons are scaled in Fisher information time as `(monitor_rows − 3)/(window_rows − 3)`, which equals `T` whenever the two lengths match.
 

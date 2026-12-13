@@ -1029,8 +1029,8 @@ tolerance = 0.0
 
 [case."truth_recovery.bocpd_shift.dating_error_2sd"]
 ideal = 0.0
-worst = 2.0
-p95 = 1.0
+worst = 4.0
+p95 = 2.0
 n = 50
 tolerance = 0.0
 
@@ -1043,8 +1043,8 @@ tolerance = 0.0
 
 [case."truth_recovery.bocpd_shift.delay_1sd"]
 ideal = 0.0
-worst = 35.0
-p95 = 26.0
+worst = 43.0
+p95 = 37.0
 n = 50
 tolerance = 0.0
 
@@ -5308,8 +5308,8 @@ n = 1
 
 [case."truth_recovery.bocpd_tcpd.quality_control_1_f1"]
 ideal = 1.0
-worst = 0.571429
-p95 = 0.571429
+worst = 0.444444
+p95 = 0.444444
 n = 1
 
 [case."truth_recovery.bocpd_tcpd.quality_control_2_f1"]
@@ -5320,8 +5320,8 @@ n = 1
 
 [case."truth_recovery.bocpd_tcpd.quality_control_3_f1"]
 ideal = 1.0
-worst = 0.8
-p95 = 0.8
+worst = 0.571429
+p95 = 0.571429
 n = 1
 
 [case."truth_recovery.bocpd_tcpd.run_log_f1"]
@@ -13023,3 +13023,67 @@ to = 0.0558889
 date = 2026-12-13
 reason = "Review 2026-12-11 BRK-01 (chi-square PIT for `cusum_sq`): replacing the linear standardization `(Z2 - S1) / sqrt(r f (beta* - 1) S2)` with `Phi^-1(G_{K'}(K' Z2 / S1))` eliminates the young sum's 3.2:1 tail skew on `window_cusum_sq_y_young` (worst cell `s=2, m=800`: upper `> 1.96` drops from 4.11% to 3.13% and `> +3` from 0.61% to 0.24%, while lower `< -1.96` rises from 1.28% to 2.46% and `< -3` from 0.04% to 0.22%), raising the two-sided sum by 0.20 percentage points (0.05393 -> 0.05589) while every other `cusum_sq` cell in `online_diagnostics.cusum_size` moves closer to 5%. Measured on darwin-arm64 using pure-Rust `libm` special functions."
 changelog = "Two numbers of the oracle ledger's `online_diagnostics.cusum_size` grid move past it"
+
+[[raised]]
+key = "truth_recovery.bocpd_shift.dating_error_2sd.worst"
+from = 2.0
+to = 4.0
+date = 2026-12-13
+reason = "Review 2026-12-11 (REG-01, FABLE-B F7): `bocpd` defaults to birth-level prior `prior_level=\"birth\"` with `mean_precision_prior=0.01` so streams whose level shifts past 25-30 sd never go blind (12/12 steps on a +5 sd staircase vs blind past step 6). The diffuse kappa_0=0.01 Occam penalty cuts false alarms 119 -> 79 and `dating_error_1sd` worst 495 -> 27 while adding 1-2 rows to 2sd dating and 8-11 rows to 1sd delay. Measured on darwin-arm64."
+changelog = "Eight numbers of the oracle ledger's `bocpd` grids move past it"
+
+[[raised]]
+key = "truth_recovery.bocpd_shift.dating_error_2sd.p95"
+from = 1.0
+to = 2.0
+date = 2026-12-13
+reason = "Review 2026-12-11 (REG-01, FABLE-B F7): `bocpd` defaults to birth-level prior `prior_level=\"birth\"` with `mean_precision_prior=0.01` so streams whose level shifts past 25-30 sd never go blind (12/12 steps on a +5 sd staircase vs blind past step 6). The diffuse kappa_0=0.01 Occam penalty cuts false alarms 119 -> 79 and `dating_error_1sd` worst 495 -> 27 while adding 1-2 rows to 2sd dating and 8-11 rows to 1sd delay. Measured on darwin-arm64."
+changelog = "Eight numbers of the oracle ledger's `bocpd` grids move past it"
+
+[[raised]]
+key = "truth_recovery.bocpd_shift.delay_1sd.worst"
+from = 35.0
+to = 43.0
+date = 2026-12-13
+reason = "Review 2026-12-11 (REG-01, FABLE-B F7): `bocpd` defaults to birth-level prior `prior_level=\"birth\"` with `mean_precision_prior=0.01` so streams whose level shifts past 25-30 sd never go blind (12/12 steps on a +5 sd staircase vs blind past step 6). The diffuse kappa_0=0.01 Occam penalty cuts false alarms 119 -> 79 and `dating_error_1sd` worst 495 -> 27 while adding 1-2 rows to 2sd dating and 8-11 rows to 1sd delay. Measured on darwin-arm64."
+changelog = "Eight numbers of the oracle ledger's `bocpd` grids move past it"
+
+[[raised]]
+key = "truth_recovery.bocpd_shift.delay_1sd.p95"
+from = 26.0
+to = 37.0
+date = 2026-12-13
+reason = "Review 2026-12-11 (REG-01, FABLE-B F7): `bocpd` defaults to birth-level prior `prior_level=\"birth\"` with `mean_precision_prior=0.01` so streams whose level shifts past 25-30 sd never go blind (12/12 steps on a +5 sd staircase vs blind past step 6). The diffuse kappa_0=0.01 Occam penalty cuts false alarms 119 -> 79 and `dating_error_1sd` worst 495 -> 27 while adding 1-2 rows to 2sd dating and 8-11 rows to 1sd delay. Measured on darwin-arm64."
+changelog = "Eight numbers of the oracle ledger's `bocpd` grids move past it"
+
+[[raised]]
+key = "truth_recovery.bocpd_tcpd.quality_control_1_f1.worst"
+from = 0.571429
+to = 0.444444
+date = 2026-12-13
+reason = "Review 2026-12-11 (REG-01, FABLE-B F7): under `prior_level=\"birth\"` and `mean_precision_prior=0.01`, `bocpd` achieves 100% recall on `quality_control_1` row 144 and `quality_control_3` row 179 and continues detecting subsequent real level steps along the continuing +5 sd ramp that the fixed mu_0=0 prior went blind to (lower F1 against TCPD's single-change annotation), while `well_log_f1` rises 0.787 -> 0.825. Measured on darwin-arm64."
+changelog = "Eight numbers of the oracle ledger's `bocpd` grids move past it"
+
+[[raised]]
+key = "truth_recovery.bocpd_tcpd.quality_control_1_f1.p95"
+from = 0.571429
+to = 0.444444
+date = 2026-12-13
+reason = "Review 2026-12-11 (REG-01, FABLE-B F7): under `prior_level=\"birth\"` and `mean_precision_prior=0.01`, `bocpd` achieves 100% recall on `quality_control_1` row 144 and `quality_control_3` row 179 and continues detecting subsequent real level steps along the continuing +5 sd ramp that the fixed mu_0=0 prior went blind to (lower F1 against TCPD's single-change annotation), while `well_log_f1` rises 0.787 -> 0.825. Measured on darwin-arm64."
+changelog = "Eight numbers of the oracle ledger's `bocpd` grids move past it"
+
+[[raised]]
+key = "truth_recovery.bocpd_tcpd.quality_control_3_f1.worst"
+from = 0.8
+to = 0.571429
+date = 2026-12-13
+reason = "Review 2026-12-11 (REG-01, FABLE-B F7): under `prior_level=\"birth\"` and `mean_precision_prior=0.01`, `bocpd` achieves 100% recall on `quality_control_1` row 144 and `quality_control_3` row 179 and continues detecting subsequent real level steps along the continuing +5 sd ramp that the fixed mu_0=0 prior went blind to (lower F1 against TCPD's single-change annotation), while `well_log_f1` rises 0.787 -> 0.825. Measured on darwin-arm64."
+changelog = "Eight numbers of the oracle ledger's `bocpd` grids move past it"
+
+[[raised]]
+key = "truth_recovery.bocpd_tcpd.quality_control_3_f1.p95"
+from = 0.8
+to = 0.571429
+date = 2026-12-13
+reason = "Review 2026-12-11 (REG-01, FABLE-B F7): under `prior_level=\"birth\"` and `mean_precision_prior=0.01`, `bocpd` achieves 100% recall on `quality_control_1` row 144 and `quality_control_3` row 179 and continues detecting subsequent real level steps along the continuing +5 sd ramp that the fixed mu_0=0 prior went blind to (lower F1 against TCPD's single-change annotation), while `well_log_f1` rises 0.787 -> 0.825. Measured on darwin-arm64."
+changelog = "Eight numbers of the oracle ledger's `bocpd` grids move past it"

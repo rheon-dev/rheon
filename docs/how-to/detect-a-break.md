@@ -295,12 +295,12 @@ for gamma in [0.0, 0.25, 0.45]:
 ```
 
 ```text
-boundary_gamma 0.0: flags at rows [618]
-boundary_gamma 0.25: flags at rows [595]
+boundary_gamma 0.0: flags at rows [628]
+boundary_gamma 0.25: flags at rows [597]
 boundary_gamma 0.45: flags at rows [593]
 ```
 
-The shift at row 560 is flagged 58 rows after the change at `0.0`, 35 rows after at `0.25`, and 33 rows after at `0.45`. The following cycle starts cleanly inside the new regime and produces zero false alarms at any `boundary_gamma`.
+The shift at row 560 is flagged 68 rows after the change at `0.0`, 37 rows after at `0.25`, and 33 rows after at `0.45`. The following cycle starts cleanly inside the new regime and produces zero false alarms at any `boundary_gamma`.
 
 On a timestamped multi-column stream, use `window_size` and `monitor_span` with `alpha_adjust="holm"` and `emit_n_flagged=True` so spans follow clock time and you see how many feature pairs shifted together:
 
