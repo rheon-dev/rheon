@@ -656,7 +656,7 @@ impl Stream {
     /// stream's own models, so a chunk builds no model to read it), else
     /// their share. `None` with no cap given: rheon 2.0.0 held these rows
     /// with no cap, so the default only notices (`bank::total`).
-    fn held_rows_cap(&self, spec: &Spec) -> Option<u64> {
+    pub(super) fn held_rows_cap(&self, spec: &Spec) -> Option<u64> {
         spec.state_cap_given()?;
         match spec.max_held_rows.filter(|_| spec.holds_rows()) {
             Some(n) => Some(n.saturating_mul(spec.held_row_bytes_for(self.n_slots()))),

@@ -179,6 +179,11 @@ impl Calibration {
             .map(|ch| (ch.state_bytes(), ch.cap_bytes()))
     }
 
+    /// The clock ring's bandwidth `(B, B_ns)`, `None` without one.
+    pub fn clock_span(&self) -> Option<(f64, Option<i128>)> {
+        self.clock_hac.as_ref().map(|ch| ch.span())
+    }
+
     /// The clock ring's half-cap latch, `None` without one.
     pub fn clock_warned(&self) -> Option<bool> {
         self.clock_hac.as_ref().map(|ch| ch.warned())
@@ -543,6 +548,11 @@ impl Coverage {
         self.clock_hac
             .as_ref()
             .map(|ch| (ch.state_bytes(), ch.cap_bytes()))
+    }
+
+    /// The clock ring's bandwidth `(B, B_ns)`, `None` without one.
+    pub fn clock_span(&self) -> Option<(f64, Option<i128>)> {
+        self.clock_hac.as_ref().map(|ch| ch.span())
     }
 
     /// The clock ring's half-cap latch, `None` without one.

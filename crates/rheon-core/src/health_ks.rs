@@ -434,6 +434,11 @@ impl FeatureHealthKs {
         self.clock.is_some()
     }
 
+    /// The clock form's outer window span `(units, ns)`, `None` for the rows form.
+    pub fn clock_span(&self) -> Option<(f64, Option<i128>)> {
+        self.clock.as_ref().map(|c| (c.window.units, c.window.ns))
+    }
+
     /// The bytes the clock form's held rows take; 0 for the rows form, whose
     /// bytes its settings fix.
     pub fn state_bytes(&self) -> u64 {

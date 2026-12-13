@@ -1832,6 +1832,15 @@ impl OnlineModel for Hawkes {
         })
     }
 
+    fn state_clock_span(&self) -> Option<crate::ClockSpanBound> {
+        self.cfg.window_clock.map(|span| crate::ClockSpanBound {
+            span,
+            span_ns: None,
+            inclusive: self.cfg.closed == WindowClosed::Both,
+            clears_on_gap: false,
+        })
+    }
+
     fn state(&self) -> State {
         State::new(ModelState::Hawkes(Box::new(self.clone())))
     }

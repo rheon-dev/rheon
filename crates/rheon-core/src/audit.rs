@@ -2722,6 +2722,20 @@ impl OnlineModel for Audit {
         Some((self.cfg.n_columns as u64).saturating_mul(entry))
     }
 
+    fn state_clock_span(&self) -> Option<crate::ClockSpanBound> {
+        let h = self.hll.as_deref()?;
+        let d = self.cfg.distinct.as_ref()?;
+        matches!(h.sketches, HllSketches::SlidingClock { .. })
+            .then_some(d.window_clock)
+            .flatten()
+            .map(|span| crate::ClockSpanBound {
+                span,
+                span_ns: None,
+                inclusive: d.closed == WindowClosed::Both,
+                clears_on_gap: false,
+            })
+    }
+
     fn state(&self) -> State {
         State::new(ModelState::Audit(Box::new(self.clone())))
     }

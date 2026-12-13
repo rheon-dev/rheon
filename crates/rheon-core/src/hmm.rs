@@ -2879,6 +2879,20 @@ impl crate::OnlineModel for Hmm {
         warm.max(ring)
     }
 
+    fn state_clock_span(&self) -> Option<crate::ClockSpanBound> {
+        if self.cfg.warm_clock.is_some() && !self.seeded {
+            return None;
+        }
+        self.smoother()
+            .and_then(HmmSmoother::span)
+            .map(|span| crate::ClockSpanBound {
+                span,
+                span_ns: None,
+                inclusive: false,
+                clears_on_gap: true,
+            })
+    }
+
     fn predict(&self, x: &[f64], d_clock: f64) -> crate::Step {
         if let Some(refused) = crate::model::refused_predict(self, x, d_clock) {
             return refused;

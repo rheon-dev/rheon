@@ -3602,6 +3602,15 @@ impl OnlineModel for Kalman {
         self.span_row_bytes()
     }
 
+    fn state_clock_span(&self) -> Option<crate::ClockSpanBound> {
+        self.smooth_span().map(|span| crate::ClockSpanBound {
+            span,
+            span_ns: None,
+            inclusive: false,
+            clears_on_gap: false,
+        })
+    }
+
     fn smoothed_into(&self, out: &mut Smoothed) -> bool {
         self.smoothed().is_some_and(|s| {
             out.clone_from(s);

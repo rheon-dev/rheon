@@ -236,9 +236,10 @@ impl Stream {
     pub(super) fn follow_counter(&self, spec: &Spec, plans: &[RowPlan], before: usize) -> Follow {
         let (trace, lockstep, line) = match self.counter {
             Some(c) => {
-                let past = self.counter_could_pass(spec, plans.len(), c.cap);
+                let past = self.counter_plans_could_pass_bounded(spec, plans, before, c.cap);
                 let half = || {
-                    !self.counter_warned() && self.counter_could_pass(spec, plans.len(), c.cap / 2)
+                    !self.counter_warned()
+                        && self.counter_plans_could_pass_bounded(spec, plans, before, c.cap / 2)
                 };
                 // A run after a copy that passed cannot pass the line: it
                 // reads the parts only for the notice.
@@ -312,7 +313,7 @@ impl Stream {
     }
 
     /// Whether the rows held for their labels are on the counter.
-    fn counter_holds_rows(&self) -> bool {
+    pub(super) fn counter_holds_rows(&self) -> bool {
         self.counter.is_some() && self.held_on_counter
     }
 

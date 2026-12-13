@@ -30,6 +30,25 @@ use serde::{Deserialize, Serialize};
 
 use crate::Stamp;
 
+/// Sliding clock-span occupancy bound for a data-sized state ring.
+///
+/// A ring that holds only rows within `span` clock units of the current stamp
+/// can never hold more rows from a chunk than the largest number of chunk rows
+/// falling inside one interval of width `span` (plus what the ring and any
+/// embargo buffer already hold).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ClockSpanBound {
+    /// Window width in clock units (`f64`).
+    pub span: f64,
+    /// Exact integer nanosecond width when configured as a temporal duration.
+    pub span_ns: Option<i128>,
+    /// `true` when entries at exact age `== span` remain inside (`closed = "both"`),
+    /// `false` when exact age `>= span` is evicted (`closed = "right"`).
+    pub inclusive: bool,
+    /// `true` when a capped gap (`gap_cap`) or session boundary empties the ring.
+    pub clears_on_gap: bool,
+}
+
 /// What one bank, or one stream operator's run, may hold in all where the
 /// caller sets no `max_total_bytes`: 1 GiB (the user, 2026-12-01). It is the
 /// one figure of the bounded-state policy that no principle sets -- what a

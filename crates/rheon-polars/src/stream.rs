@@ -1510,6 +1510,7 @@ use run_parts::{build_instances, joined, keep_plans, plan_buffer};
 mod last_row;
 pub use last_row::LastRow;
 
+mod clock_shadow;
 mod conformal_rows;
 mod counter;
 mod heavy_tail;

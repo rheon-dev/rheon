@@ -1048,6 +1048,52 @@ impl Checks {
         })
     }
 
+    /// Shadow-bounded version of [`Self::ks_could_pass`].
+    pub fn ks_could_pass_bounded(
+        &self,
+        pending: u64,
+        mut bound_rows: impl FnMut(rheon_core::ClockSpanBound) -> u64,
+    ) -> bool {
+        self.health_ks.as_ref().is_some_and(|h| {
+            let (Some(cap), Some((span, span_ns))) = (h.cap_bytes(), h.clock_span()) else {
+                return false;
+            };
+            let add = bound_rows(rheon_core::ClockSpanBound {
+                span,
+                span_ns,
+                inclusive: false,
+                clears_on_gap: false,
+            })
+            .saturating_add(pending);
+            h.state_bytes().saturating_add(
+                rheon_core::feature_ks_clock_row_bytes(h.n_features()).saturating_mul(add),
+            ) > cap
+        })
+    }
+
+    /// Maximum bytes the clock-form feature KS rings can add over a chunk
+    /// bounded by `bound_rows`, plus `pending` embargo-held rows.
+    pub fn ks_max_added_bytes(
+        &self,
+        pending: u64,
+        mut bound_rows: impl FnMut(rheon_core::ClockSpanBound) -> u64,
+    ) -> u64 {
+        self.health_ks
+            .as_ref()
+            .and_then(|h| {
+                let (span, span_ns) = h.clock_span()?;
+                let add = bound_rows(rheon_core::ClockSpanBound {
+                    span,
+                    span_ns,
+                    inclusive: false,
+                    clears_on_gap: false,
+                })
+                .saturating_add(pending);
+                Some(rheon_core::feature_ks_clock_row_bytes(h.n_features()).saturating_mul(add))
+            })
+            .unwrap_or(0)
+    }
+
     /// Whether the clock-form feature KS rings hold the half-cap latch,
     /// `None` without them.
     pub fn ks_warned(&self) -> Option<bool> {
@@ -1119,23 +1165,38 @@ impl Checks {
         )
     }
 
-    /// Every exact clock ring's `(held, row_bytes, cap)`, the calibration's
-    /// and the diagnostics'.
-    fn ring_entries(&self) -> impl Iterator<Item = (u64, u64, u64)> {
+    /// Every exact clock ring's `(held, row_bytes, cap, span, span_ns)`, the
+    /// calibration's and the diagnostics'.
+    fn ring_specs(&self) -> impl Iterator<Item = (u64, u64, u64, f64, Option<i128>)> {
         self.calibration
             .iter()
             .filter_map(|c| {
                 let (held, cap) = c.clock_state()?;
-                Some((held, rheon_core::CLOCK_HAC_ENTRY_BYTES, cap))
+                let (span, span_ns) = c.clock_span()?;
+                Some((held, rheon_core::CLOCK_HAC_ENTRY_BYTES, cap, span, span_ns))
             })
             .chain(self.coverage.iter().filter_map(|c| {
                 let (held, cap) = c.clock_state()?;
-                Some((held, rheon_core::CLOCK_COVERAGE_HAC_ENTRY_BYTES, cap))
+                let (span, span_ns) = c.clock_span()?;
+                Some((
+                    held,
+                    rheon_core::CLOCK_COVERAGE_HAC_ENTRY_BYTES,
+                    cap,
+                    span,
+                    span_ns,
+                ))
             }))
-            .chain(
-                self.rings()
-                    .map(|r| (r.state_bytes(), r.row_bytes(), r.cap_bytes())),
-            )
+            .chain(self.rings().map(|r| {
+                let (span, span_ns) = r.span();
+                (r.state_bytes(), r.row_bytes(), r.cap_bytes(), span, span_ns)
+            }))
+    }
+
+    /// Every exact clock ring's `(held, row_bytes, cap)`, the calibration's
+    /// and the diagnostics'.
+    fn ring_entries(&self) -> impl Iterator<Item = (u64, u64, u64)> {
+        self.ring_specs()
+            .map(|(held, entry, cap, _, _)| (held, entry, cap))
     }
 
     /// Every ring's `(held, cap)`, the calibration's and the diagnostics'.
@@ -1169,6 +1230,45 @@ impl Checks {
     pub fn clock_row_bytes(&self) -> u64 {
         self.ring_entries()
             .map(|(_, entry, _)| entry)
+            .fold(0, u64::saturating_add)
+    }
+
+    /// Shadow-bounded version of [`Self::clock_could_pass`].
+    pub fn clock_could_pass_bounded(
+        &self,
+        pending: u64,
+        mut bound_rows: impl FnMut(rheon_core::ClockSpanBound) -> u64,
+    ) -> bool {
+        self.ring_specs().any(|(held, entry, cap, span, span_ns)| {
+            let add = bound_rows(rheon_core::ClockSpanBound {
+                span,
+                span_ns,
+                inclusive: false,
+                clears_on_gap: true,
+            })
+            .saturating_add(pending);
+            held.saturating_add(entry.saturating_mul(add)) > cap
+        })
+    }
+
+    /// Maximum bytes all exact clock rings on this instance can add over a
+    /// chunk bounded by `bound_rows`, plus `pending` embargo-held rows.
+    pub fn clock_max_added_bytes(
+        &self,
+        pending: u64,
+        mut bound_rows: impl FnMut(rheon_core::ClockSpanBound) -> u64,
+    ) -> u64 {
+        self.ring_specs()
+            .map(|(_, entry, _, span, span_ns)| {
+                let add = bound_rows(rheon_core::ClockSpanBound {
+                    span,
+                    span_ns,
+                    inclusive: false,
+                    clears_on_gap: true,
+                })
+                .saturating_add(pending);
+                entry.saturating_mul(add)
+            })
             .fold(0, u64::saturating_add)
     }
 

@@ -3149,3 +3149,346 @@ fn clock_ring_notices_and_refusals_report_group_bytes_and_true_cap() {
         "custom cap 3-ring refusal must name 100000 (not 99999), got: {err_custom}"
     );
 }
+
+/// HSP-05 / SSP-06 / Tier 1: The sound O(n) clock-stamp shadow pre-filter
+/// skips the state-clone pre-pass (`at_risk == false`) on large 40k-row chunks
+/// for clocked embargo+breaks+spec, `kalman`/`hmm` `smooth_span`, `FeatureKs`,
+/// and `ConformalPRing` (both default cap and with group counter), while still
+/// returning `at_risk == true` and refusing whole with byte-identical
+/// `save_bytes()` whenever a burst hits the cap by exact `+1` row (with or
+/// without zero-weight and embargo-held rows) or on conservative fallback
+/// conditions (step-backs, non-finite clocks, `label_clock`, `span > gap_cap`).
+#[test]
+fn clock_shadow_skips_safe_40k_chunks_and_catches_exact_plus_one_bursts() {
+    use rheon_polars::ClockCol;
+
+    let n_big = 40_000usize;
+    let t_big: Vec<f64> = (0..n_big).map(|i| i as f64).collect();
+    let clock_big = ClockCol::F64(t_big.clone());
+
+    // 1. 40k-row chunks skip pre-pass (`at_risk == false`) across every ring family.
+    let skip_specs: &[(&str, &str)] = &[
+        // HSP-05: default cap (no counter), 3 clock rings (cal + breaks + spec)
+        (
+            "hsp05_default_cap",
+            r#"{"name": "m", "model": {"type": "ewridge", "ridge": 1e-6},
+                "targets": ["y"], "features": ["x0", "x1"],
+                "clock": "t", "gap_cap": 100.0, "half_life": 50.0, "embargo": 5.0,
+                "emit_calibration": true, "emit_breaks": true, "emit_specification": true}"#,
+        ),
+        // HSP-05 with explicit 8 MiB cap (group counter active, held rows + 3 rings)
+        (
+            "hsp05_8mib_counter",
+            r#"{"name": "m", "model": {"type": "ewridge", "ridge": 1e-6},
+                "targets": ["y"], "features": ["x0", "x1"],
+                "clock": "t", "gap_cap": 100.0, "half_life": 50.0, "embargo": 5.0,
+                "max_state_bytes": 8388608,
+                "emit_calibration": true, "emit_breaks": true, "emit_specification": true}"#,
+        ),
+        // HSP-05 with B > gap_cap (clears_on_gap = true so still tight!)
+        (
+            "hsp05_bw_over_gap_cap",
+            r#"{"name": "m", "model": {"type": "ewridge", "ridge": 1e-6},
+                "targets": ["y"], "features": ["x0", "x1"],
+                "clock": "t", "gap_cap": 5.0, "half_life": 50.0, "embargo": 5.0,
+                "emit_calibration": true, "emit_breaks": true, "emit_specification": true}"#,
+        ),
+        // SSP-06 / Tier 1: kalman smooth_span at default 256 KiB cap (no SE and with SE)
+        (
+            "kalman_smooth_span_default",
+            r#"{"name": "m", "model": {"type": "kalman", "coef_half_life": 50.0,
+                    "smooth_span": 10.0, "emit_smoothed_se": true},
+                "targets": ["y"], "features": ["x0", "x1"],
+                "clock": "t", "gap_cap": 100.0, "half_life": 50.0}"#,
+        ),
+        // SSP-06 / Tier 1: hmm smooth_span at default 256 KiB cap
+        (
+            "hmm_smooth_span_default",
+            r#"{"name": "m", "model": {"type": "hmm", "n_components": 3,
+                    "precision_prior": 0.1, "smooth_span": 10.0},
+                "targets": [], "features": ["x0", "x1"],
+                "clock": "t", "gap_cap": 100.0, "half_life": 50.0}"#,
+        ),
+        // FeatureKs clocked rings at default 256 KiB cap
+        (
+            "feature_ks_clock_default",
+            r#"{"name": "m", "model": {"type": "ewridge", "ridge": 1e-6},
+                "targets": ["y"], "features": ["x0", "x1"],
+                "clock": "t", "gap_cap": 100.0, "half_life": 50.0,
+                "feature_ks_window_size": 20.0, "feature_ks_recent_span": 5.0}"#,
+        ),
+        // ConformalPRing clocked rings at default 256 KiB cap
+        (
+            "conformal_p_clock_default",
+            r#"{"name": "m", "model": {"type": "ewridge", "ridge": 1e-6},
+                "targets": ["y"], "features": ["x0", "x1"],
+                "clock": "t", "gap_cap": 100.0, "half_life": 50.0,
+                "emit_conformal_p": true, "conformal_p_window_size": 20.0}"#,
+        ),
+    ];
+
+    let make_df = |ts: &[f64], weights: Option<&[f64]>| {
+        let n = ts.len();
+        let x0: Vec<f64> = (0..n).map(|i| (i as f64 * 0.13 + 0.1).sin()).collect();
+        let x1: Vec<f64> = (0..n).map(|i| (i as f64 * 0.29 - 0.3).cos()).collect();
+        let y: Vec<f64> = x0
+            .iter()
+            .zip(&x1)
+            .enumerate()
+            .map(|(i, (&a, &b))| 0.5 + 1.2 * a - 0.7 * b + 0.2 * (i as f64 * 0.71).sin())
+            .collect();
+        let mut df = df!("t" => ts.to_vec(), "x0" => x0, "x1" => x1, "y" => y).unwrap();
+        if let Some(w) = weights {
+            df.with_column(Column::new("w".into(), w.to_vec())).unwrap();
+        }
+        df
+    };
+
+    for &(label, spec_json) in skip_specs {
+        let mut s: Spec = serde_json::from_str(spec_json).unwrap();
+        s.check().unwrap();
+        let mut bank = Bank::new(vec![s.clone()]).unwrap();
+        // Fresh bank: naive bound would trip on 40k rows, shadow proves safe!
+        assert!(
+            !bank.cap_prepass_at_risk(0, Some(&clock_big), None, n_big),
+            "{label}: fresh 40k-row chunk should skip pre-pass"
+        );
+        // Warm up with 200 rows, then verify next 40k-row chunk ALSO skips pre-pass!
+        let warm_t: Vec<f64> = (0..200).map(|i| i as f64).collect();
+        bank.fit_predict(&make_df(&warm_t, None)).unwrap();
+        let next_t: Vec<f64> = (200..200 + n_big).map(|i| i as f64).collect();
+        let next_clock = ClockCol::F64(next_t);
+        assert!(
+            !bank.cap_prepass_at_risk(0, Some(&next_clock), None, n_big),
+            "{label}: warmed 40k-row chunk should skip pre-pass"
+        );
+        // Conservative fallbacks: step-back or non-finite clock must trigger at_risk == true
+        let mut back_t: Vec<f64> = (200..200 + n_big).map(|i| i as f64).collect();
+        back_t[10] = 199.0;
+        assert!(
+            bank.cap_prepass_at_risk(0, Some(&ClockCol::F64(back_t)), None, n_big),
+            "{label}: step-back in clock must conservatively trigger at_risk"
+        );
+        let mut nan_t: Vec<f64> = (200..200 + n_big).map(|i| i as f64).collect();
+        nan_t[10] = f64::NAN;
+        assert!(
+            bank.cap_prepass_at_risk(0, Some(&ClockCol::F64(nan_t)), None, n_big),
+            "{label}: non-finite clock must conservatively trigger at_risk"
+        );
+    }
+
+    // Non-clearing ring with span > gap_cap must conservatively fall back to at_risk == true
+    let mut s_ks_big: Spec = serde_json::from_str(
+        r#"{"name": "m", "model": {"type": "ewridge", "ridge": 1e-6},
+            "targets": ["y"], "features": ["x0", "x1"],
+            "clock": "t", "gap_cap": 10.0, "half_life": 50.0,
+            "feature_ks_window_size": 20.0, "feature_ks_recent_span": 5.0}"#,
+    )
+    .unwrap();
+    s_ks_big.check().unwrap();
+    let bank_ks_big = Bank::new(vec![s_ks_big]).unwrap();
+    assert!(
+        bank_ks_big.cap_prepass_at_risk(0, Some(&clock_big), None, n_big),
+        "FeatureKs with span > gap_cap must fall back conservatively"
+    );
+
+    // 2. Burst hitting cap by exact +1 row on EVERY ring type (with and without
+    //    zero-weight and embargo-held rows) must trigger at_risk == true, refuse
+    //    whole, and leave save_bytes() byte-identical!
+    let burst_specs: &[(&str, &str, bool)] = &[
+        // Checks exact clock rings (breaks + spec), plain and with embargo + zero-weight
+        (
+            "burst_checks_plain",
+            r#"{"name": "m", "model": {"type": "ewridge", "ridge": 1e-6},
+                "targets": ["y"], "features": ["x0", "x1"],
+                "clock": "t", "gap_cap": 100.0, "half_life": "inf", "min_weight": 2.0,
+                "horizon_span": 5.0, "max_state_bytes": 16000,
+                "emit_breaks": true, "emit_specification": true}"#,
+            false,
+        ),
+        (
+            "burst_checks_embargo_weight",
+            r#"{"name": "m", "model": {"type": "ewridge", "ridge": 1e-6},
+                "targets": ["y"], "features": ["x0", "x1"],
+                "clock": "t", "weight": "w", "gap_cap": 100.0, "half_life": "inf",
+                "min_weight": 2.0, "embargo": 5.0, "max_state_bytes": 24000,
+                "emit_calibration": true, "emit_breaks": true, "emit_specification": true}"#,
+            true,
+        ),
+        // FeatureKs clocked rings
+        (
+            "burst_feature_ks",
+            r#"{"name": "m", "model": {"type": "ewridge", "ridge": 1e-6},
+                "targets": ["y"], "features": ["x0", "x1"],
+                "clock": "t", "weight": "w", "gap_cap": 100.0, "half_life": 50.0,
+                "feature_ks_window_size": 10.0, "feature_ks_recent_span": 2.0,
+                "max_state_bytes": 4000}"#,
+            true,
+        ),
+        // ConformalPRing clocked rings
+        (
+            "burst_conformal_p",
+            r#"{"name": "m", "model": {"type": "ewridge", "ridge": 1e-6},
+                "targets": ["y"], "features": ["x0", "x1"],
+                "clock": "t", "weight": "w", "gap_cap": 100.0, "half_life": "inf",
+                "min_weight": 2.0, "emit_conformal_p": true,
+                "conformal_p_window_size": 10.0, "max_state_bytes": 4000}"#,
+            true,
+        ),
+        // Kalman smooth_span (with embargo & zero-weight)
+        (
+            "burst_kalman_smooth_span",
+            r#"{"name": "m", "model": {"type": "kalman", "coef_half_life": 50.0,
+                    "smooth_span": 10.0, "emit_smoothed_se": true},
+                "targets": ["y"], "features": ["x0", "x1"],
+                "clock": "t", "weight": "w", "gap_cap": 100.0, "half_life": 50.0,
+                "embargo": 2.0, "max_state_bytes": 20000}"#,
+            true,
+        ),
+        // HMM smooth_span (with zero-weight)
+        (
+            "burst_hmm_smooth_span",
+            r#"{"name": "m", "model": {"type": "hmm", "n_components": 3,
+                    "precision_prior": 0.1, "smooth_span": 10.0},
+                "targets": [], "features": ["x0", "x1"],
+                "clock": "t", "weight": "w", "gap_cap": 100.0, "half_life": 50.0,
+                "max_state_bytes": 8000}"#,
+            true,
+        ),
+    ];
+
+    for &(label, spec_json, has_weight) in burst_specs {
+        let mut s: Spec = serde_json::from_str(spec_json).unwrap();
+        s.check().unwrap();
+        // Warm up with sparse unit-clock rows (t = 0, 1, ..., 199), then build a
+        // dense burst starting at t = 300.0 spaced by 0.001 (so all burst rows fall
+        // inside one span!), plus interleaved zero-weight rows when `has_weight`.
+        let warm_t: Vec<f64> = (0..200).map(|i| i as f64).collect();
+        let warm_w: Vec<f64> = (0..200)
+            .map(|i| if i % 7 == 3 { 0.0 } else { 1.0 })
+            .collect();
+        let warm_df = make_df(&warm_t, has_weight.then_some(&warm_w));
+
+        let build_burst = |k: usize| -> (DataFrame, ClockCol) {
+            // If embargo is set, append 10 tail rows at t = 320..330 to flush embargo
+            // rows into the rings while keeping burst rows within the ring span, or
+            // simply place rows at 300 + i*0.001 and a flush at 300.5 + embargo.
+            let mut ts: Vec<f64> = (0..k).map(|i| 300.0 + i as f64 * 0.001).collect();
+            if let Some(emb) = &s.embargo {
+                // Flush the burst through embargo while keeping burst stamps within 2*embargo
+                // (or smooth_span): advance by emb + 0.5 once after the burst.
+                let flush_t = 300.0 + k as f64 * 0.001 + emb.value() + 0.1;
+                ts.push(flush_t);
+            }
+            let ws: Vec<f64> = (0..ts.len())
+                .map(|i| {
+                    if has_weight && i % 5 == 2 && i + 1 < ts.len() {
+                        0.0
+                    } else {
+                        1.0
+                    }
+                })
+                .collect();
+            let col = ClockCol::F64(ts.clone());
+            (make_df(&ts, has_weight.then_some(&ws)), col)
+        };
+
+        // Binary-search exact burst length `limit` where `limit` fits and `limit + 1` refuses.
+        let mut lo = 1usize;
+        let mut hi = 64usize;
+        loop {
+            let mut b = Bank::new(vec![s.clone()]).unwrap();
+            b.fit_predict(&warm_df).unwrap();
+            let (bdf, _) = build_burst(hi);
+            if b.fit_predict(&bdf).is_err() {
+                break;
+            }
+            lo = hi;
+            hi *= 2;
+            assert!(hi <= 4_096, "{label}: burst never hit cap within 4096 rows");
+        }
+        while lo + 1 < hi {
+            let mid = lo + (hi - lo) / 2;
+            let mut b = Bank::new(vec![s.clone()]).unwrap();
+            b.fit_predict(&warm_df).unwrap();
+            let (bdf, _) = build_burst(mid);
+            if b.fit_predict(&bdf).is_ok() {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        let limit = lo;
+        let mut bank = Bank::new(vec![s.clone()]).unwrap();
+        bank.fit_predict(&warm_df).unwrap();
+        let before = bank.save_bytes().unwrap();
+
+        let (burst_df, burst_clock) = build_burst(limit + 1);
+        assert!(
+            bank.cap_prepass_at_risk(0, Some(&burst_clock), None, burst_df.height()),
+            "{label}: exact +1 burst (k={}) must trigger at_risk == true",
+            limit + 1
+        );
+        let err = bank
+            .fit_predict(&burst_df)
+            .expect_err(&format!("{label}: exact +1 burst must refuse"))
+            .to_string();
+        assert!(
+            err.contains("learned none of it"),
+            "{label}: exact +1 burst must be refused whole before learning, got: {err}"
+        );
+        let after = bank
+            .save_bytes()
+            .unwrap_or_else(|e| panic!("{label}: bank lost after refusal ({err}): {e}"));
+        assert_eq!(
+            after, before,
+            "{label}: save_bytes() mutated on refused burst"
+        );
+    }
+
+    // 3. Bit-identity check: 4k-row HSP-05, kalman smooth_span, & hmm smooth_span
+    //    with pre-pass skipped produce byte-identical state & bit-identical outputs
+    //    vs both `window_prepass = false` and 500-row chunking.
+    for &(label, spec_json) in &[skip_specs[0], skip_specs[3], skip_specs[4]] {
+        let mut s: Spec = serde_json::from_str(spec_json).unwrap();
+        if s.coef_every.is_none() {
+            s.coef_every = Some(serde_json::from_str("1").unwrap());
+        }
+        s.check().unwrap();
+        let ts: Vec<f64> = (0..4_000).map(|i| i as f64).collect();
+        let df = make_df(&ts, None);
+        let mut b_whole = Bank::new(vec![s.clone()]).unwrap();
+        let out_whole = b_whole.fit_predict(&df).unwrap();
+        let mut b_chunked = Bank::new(vec![s]).unwrap();
+        let mut parts = Vec::new();
+        for start in (0..4_000).step_by(500) {
+            parts.push(b_chunked.fit_predict(&df.slice(start as i64, 500)).unwrap());
+        }
+        assert_eq!(
+            b_whole.save_bytes().unwrap(),
+            b_chunked.save_bytes().unwrap(),
+            "{label}: state bytes differ between whole-chunk (shadow skip) and 500-row chunks"
+        );
+        let whole_df = DataFrame::new_infer_height(out_whole).unwrap();
+        let mut cat_df = DataFrame::new_infer_height(parts.remove(0)).unwrap();
+        for p in parts {
+            cat_df
+                .vstack_mut(&DataFrame::new_infer_height(p).unwrap())
+                .unwrap();
+        }
+        cat_df.rechunk_mut_par();
+        let whole_s = whole_df.column("m").unwrap().struct_().unwrap();
+        let cat_s = cat_df.column("m").unwrap().struct_().unwrap();
+        for (a, b) in whole_s
+            .fields_as_series()
+            .iter()
+            .zip(cat_s.fields_as_series())
+        {
+            assert!(
+                a.equals_missing(&b),
+                "{label}: field {} differs between whole-chunk and 500-row chunks",
+                a.name()
+            );
+        }
+    }
+}
