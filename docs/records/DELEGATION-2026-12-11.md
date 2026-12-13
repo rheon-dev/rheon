@@ -353,9 +353,9 @@ The user: "Delegate a significant part of the review adoption to the other agent
 | `rv-sequential-level` | TIME-02/REG-04, RUN-04 (diagnose RUN-04 first) | B-B5 + C-B8 | - | Opus high |
 | `rv-bocpd-gmm` | REG-01 (birth-level prior, `prior_level="birth"`, `prior_kappa=0.01`), REG-05 (`reg_covar="scale"`, per feature; a number keeps sklearn's meaning) | B-B6 | B F7, F9 | Opus high |
 | `rv-tree-split` | TREE-01 + class-means (ANOVA) null test, `split_test="class_means"`, Hoeffding fallback; not the G-test | B-B7 | B F10 | Opus high |
-| `rv-tree-radius` | TREE-03 (`(8/max_slots)*sd_f` at the first split attempt; equality across units to the bit only at powers of two) | B-B8 | B F12 | Opus medium |
-| `rv-bandit` | TREE-02, TREE-10 (keep `A^-1`, fix the citation), CEN-01 (prior as `ridge` pseudo-rows of the pooled features; width in sigma units), reward prior centred on the pooled mean reward (test: a constant added to every reward changes no pull), `linucb` `alpha = sqrt(2 ln W)` | B-B9 + A-B10 (bandit part) | A F11, B F11 + bandit finding | Opus high |
-| `rv-krls` | CEN-02 (per-feature standardized distance, `gamma=1/k`, scales frozen at SE(ln v) <= 1/4 as a keyword) | A-B10 (krls part) | A F12 | Opus high |
+| `rv-tree-radius` | **[CLAIMED BY COORDINATOR §3.16]** TREE-03 (`(8/max_slots)*sd_f` at the first split attempt; equality across units to the bit only at powers of two) | B-B8 | B F12 | Coordinator (§3.16) |
+| `rv-bandit` | **[CLAIMED BY COORDINATOR §3.16]** TREE-02, TREE-10 (keep `A^-1`, fix the citation), CEN-01 (prior as `ridge` pseudo-rows of the pooled features; width in sigma units), reward prior centred on the pooled mean reward (test: a constant added to every reward changes no pull), `linucb` `alpha = sqrt(2 ln W)` | B-B9 + A-B10 (bandit part) | A F11, B F11 + bandit finding | Coordinator (§3.16) |
+| `rv-krls` | **[CLAIMED BY COORDINATOR §3.16]** CEN-02 (per-feature standardized distance, `gamma=1/k`, scales frozen at SE(ln v) <= 1/4 as a keyword) | A-B10 (krls part) | A F12 | Coordinator (§3.16) |
 | `rv-hst` | **[CLAIMED BY COORDINATOR §3.14]** TREE-08/RUN-09: learned `limits` by default; explicit limits give river parity | B-B11 | - | Coordinator (§3.14) |
 | `rv-garch-gates` | VOL-02 code (kurtosis scaling) + VOL-06 cDCC only if small | B-B12 | B F5 | Intel (§6.13) |
 | `rv-ewm-quantile` | **[CLAIMED BY COORDINATOR §3.14]** WIN-01 code: `center=` option, default 0 (docs are the coordinator's docs batch) | B-B13 | B F14 | Coordinator (§3.14) |
@@ -456,6 +456,19 @@ At the user's direction ("Take over items from the delegate to balance the load 
     - Running now on warm slots: `rv-gap-02` (`GAP-02`, Slot 4) and `rv-cov` (`COV-01`/`COV-02`, Slot 2).
     - Queued next on Mac: `rv-ewm-quantile` (`WIN-01`), `rv-ar-aicc` (`TS-02`), and `rv-hst` (`TREE-08`/`RUN-09`).
   - We will check `origin/delegate/2026-12-11` again before claiming any additional bottom-up items (`rv-krls`, `rv-bandit`, ...) once those 3 start.
+
+### 3.16 Second bottom-up load-balance takeover (`rv-krls`, `rv-bandit`, `rv-tree-radius`) (2026-12-13, 09:44 EST)
+
+Per `§6.13`, our Mac slots have already cleared `rv-drift-defaults`, `rv-kalman`, `rv-gap-02`, `rv-ar-aicc`, and `rv-ewm-quantile` (all 5 merged cleanly into Wave 3 `integration` `53c7473f4`), with `rv-cov` finishing final checks and `rv-hst` running in Slot 4. To keep both hosts balanced, the Mac coordinator is now claiming the **next 3 items up from the bottom of §3.10**:
+
+- **Claimed by Mac coordinator (do NOT start these unless already mid-flight; if already in flight on Intel, report in §6.14 and we will merge yours):**
+  1. `rv-krls` (`CEN-02`, FABLE-A F12) — starting now on Slot 3.
+  2. `rv-bandit` (`TREE-02`, `TREE-10`, `CEN-01`, FABLE-A F11 / FABLE-B F11) — starting next as soon as Slot 2 (`rv-cov`) frees.
+  3. `rv-tree-radius` (`TREE-03`, FABLE-B F12) — starting right behind `rv-bandit`.
+- **Remaining on Intel (top-down):**
+  - Imminent pushes: `delegate/rv-garch-gates`, `delegate/smooth-span-speed` (ready to merge into Wave 3/4 as soon as you push).
+  - Top 4 of §3.10: `delegate/rv-rcov-realized`, `delegate/rv-sequential-level`, `delegate/rv-bocpd-gmm`, `delegate/rv-tree-split` (base on `42ec14ff7` or Wave 3 `main` once pushed).
+- **Wave 2 CI note (`42ec14ff7`):** `Benchmark` and `CodeQL` green; `Test impact` `rust` job (`151090776161`) passed and uploaded `test-impact-part-rust` (fixed the `python` job's cached partial-venv bug in Wave 3 `aae8f6f51`); `Budgets` flagged 1 tighten (`window_clock_step_running` −15.54% from your `icount-window-incrundo`!) + 9 traced Wave 2 default raises (`ftrl`, `huber_k20*`, `quantile`, `ewridge*`) which we will record cleanly in `budgets.toml`.
 
 ## 4. What is not yours to decide
 
