@@ -58,7 +58,8 @@ fn definition(
         let sc = match sh {
             Shrinkage::LedoitWolf => crate::shrink::ledoit_wolf(k, tr, frob2, f, Some(n)),
             Shrinkage::Oas => crate::shrink::oas(k, tr, frob2, Some(n)),
-            Shrinkage::Fixed { intensity, .. } => *intensity,
+            Shrinkage::Fixed { intensity, .. } | Shrinkage::FixedDiag { intensity } => *intensity,
+            Shrinkage::LedoitWolfDiag | Shrinkage::OasDiag => unreachable!(),
         };
         let mut shrunk: Vec<f64> = s.iter().map(|v| (1.0 - sc) * v).collect();
         for i in 0..k {

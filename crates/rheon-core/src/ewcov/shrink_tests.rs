@@ -109,7 +109,8 @@ fn every_second_moment_reads_the_shrunk_matrix() {
                 crate::shrink::ledoit_wolf(k, tr, frob2, fourth, Some(n as f64))
             }
             Shrinkage::Oas => crate::shrink::oas(k, tr, frob2, Some(n as f64)),
-            Shrinkage::Fixed { intensity, .. } => *intensity,
+            Shrinkage::Fixed { intensity, .. } | Shrinkage::FixedDiag { intensity } => *intensity,
+            Shrinkage::LedoitWolfDiag | Shrinkage::OasDiag => unreachable!(),
         };
         let got_s = *out.last().unwrap();
         assert!((got_s - want_s).abs() < 2e-14, "{sh:?} {got_s} {want_s}");

@@ -102,3 +102,69 @@ def test_a_default_spelled_out_loads_and_another_value_is_refused() -> None:
         other = _spec(_builder(**{key: another}))
         with pytest.raises(ValueError, match=f"do not match.*{key}"):
             rp.ModelBank.load_bytes(data, [other])
+
+
+def test_shrinkage_target_and_dependence_measures_pin_on_save_and_load() -> None:
+    """COV-01 and COV-02: a bank saved with explicit old defaults
+    (``shrinkage_target="identity"`` or ``measures=["mi"]``) resumes under
+    specs that omit them and emits a ReadinessWarning naming the moved key;
+    spelling out the saved value loads silently and spelling out another value
+    is refused."""
+    df = _frame(400)
+    # 1. ew_cov shrinkage_target
+    cov_old = rp.spec.ew_cov(
+        "c",
+        features=["x0", "x1"],
+        stats=["cov", "corr", "shrinkage"],
+        half_life=40.0,
+        shrinkage="ledoit_wolf",
+        shrinkage_target="identity",
+    )
+    cov_unset = rp.spec.ew_cov(
+        "c",
+        features=["x0", "x1"],
+        stats=["cov", "corr", "shrinkage"],
+        half_life=40.0,
+        shrinkage="ledoit_wolf",
+    )
+    cov_diag = rp.spec.ew_cov(
+        "c",
+        features=["x0", "x1"],
+        stats=["cov", "corr", "shrinkage"],
+        half_life=40.0,
+        shrinkage="ledoit_wolf",
+        shrinkage_target="diagonal",
+    )
+    data, went_on = _saved(cov_old)
+    loaded = rp.ModelBank.load_bytes(data, [cov_unset])
+    with pytest.warns(rheon.ReadinessWarning, match=r'shrinkage_target goes on at "identity"'):
+        resumed = loaded.fit_predict(df.slice(SAVED_AT))
+    plt.assert_frame_equal(resumed, went_on)
+    # Spelling out "identity" loads silently; spelling out "diagonal" is refused.
+    loaded_id = rp.ModelBank.load_bytes(data, [cov_old])
+    plt.assert_frame_equal(loaded_id.fit_predict(df.slice(SAVED_AT)), went_on)
+    with pytest.raises(ValueError, match="do not match"):
+        rp.ModelBank.load_bytes(data, [cov_diag])
+    # A new bank with shrinkage_target omitted takes "diagonal", different from "identity".
+    _, fresh = _saved(cov_unset)
+    _, explicit_diag = _saved(cov_diag)
+    plt.assert_frame_equal(fresh, explicit_diag)
+
+    # 2. dependence measures
+    dep_old = rp.spec.dependence(
+        "d", targets=["y"], features=["x0"], half_life=40.0, bins=4, measures=["mi"]
+    )
+    dep_unset = rp.spec.dependence("d", targets=["y"], features=["x0"], half_life=40.0, bins=4)
+    dep_mm = rp.spec.dependence(
+        "d", targets=["y"], features=["x0"], half_life=40.0, bins=4, measures=["mi_mm"]
+    )
+    d_data, d_went_on = _saved(dep_old)
+    d_loaded = rp.ModelBank.load_bytes(d_data, [dep_unset])
+    with pytest.warns(rheon.ReadinessWarning, match=r'measures goes on at \["mi"\]'):
+        d_resumed = d_loaded.fit_predict(df.slice(SAVED_AT))
+    plt.assert_frame_equal(d_resumed, d_went_on)
+    with pytest.raises(ValueError, match="do not match"):
+        rp.ModelBank.load_bytes(d_data, [dep_mm])
+    _, d_fresh = _saved(dep_unset)
+    _, d_explicit_mm = _saved(dep_mm)
+    plt.assert_frame_equal(d_fresh, d_explicit_mm)

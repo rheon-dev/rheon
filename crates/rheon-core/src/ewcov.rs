@@ -1845,7 +1845,12 @@ impl EwCov {
     /// where `dst` is of `self`'s shape: every other number the reads take
     /// -- the means, the weights, the ridge -- is `self`'s. The runs are not
     /// copied: a window's truncation, their one reader, is done by then.
-    pub(crate) fn shrunk_into(&self, dst: &mut Option<EwCov>, s: f64, target: Option<&[f64]>) {
+    pub(crate) fn shrunk_into(
+        &self,
+        dst: &mut Option<EwCov>,
+        s: f64,
+        target: crate::shrink::TargetKind<'_>,
+    ) {
         let fits = dst
             .as_ref()
             .is_some_and(|d| d.has_shape(self.k) && d.c.packed().len() == self.c.packed().len());
@@ -3301,6 +3306,7 @@ impl EwCovModel {
             cov.k(),
             n,
             st.fourth().map(crate::Fourth::scaled),
+            st.diag_fourth().map(|d| (d.m(), d.scales())),
         )
     }
 
@@ -3312,11 +3318,7 @@ impl EwCovModel {
             return (cov, 0.0);
         };
         let s = self.intensity_of(cov);
-        let target = match sh {
-            crate::Shrinkage::Fixed { target, .. } => target.as_deref(),
-            _ => None,
-        };
-        cov.shrunk_into(work, s, target);
+        cov.shrunk_into(work, s, sh.target_kind());
         (work.as_ref().unwrap_or(cov), s)
     }
 
@@ -3980,7 +3982,8 @@ impl EwCovModel {
     /// call site, inlined as it was.
     #[inline(never)]
     fn learn_fourth(&mut self, x: &[f64], lam: f64, weight: f64) {
-        if let Some(fourth) = self.shrink.as_mut().and_then(|st| st.fourth.as_mut())
+        if let Some(st) = self.shrink.as_mut()
+            && st.tracks_fourth()
             && let Some((a, b)) = self.cov.mixing(lam, weight)
         {
             let work = self.shrunk.get();
@@ -3990,7 +3993,7 @@ impl EwCovModel {
                     .enumerate()
                     .map(|(i, &xi)| self.cov.deviation(i, xi)),
             );
-            fourth.learn(self.cov.comoments().packed(), &work.d, a, b, &mut work.cu);
+            st.learn(self.cov.comoments().packed(), &work.d, a, b, &mut work.cu);
         }
     }
 

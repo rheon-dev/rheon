@@ -615,7 +615,7 @@ The fields of `rp.spec.dependence("m", targets=["y"], features=["x0"], half_life
 
 | field | dtype | what it holds | also null | known at |
 |---|---|---|---|---|
-| `mi_x0_y` | `f64` | plug-in binned mutual information in nats between `<f>` and `<t>`, read before this row | while withheld (which includes the rows held to learn bin edges under `bin_warm_rows` or `bin_warm_span`), before `<t>` has any positive-weight row, and while either column's weight in the table sits in one bin, where MI is 0 by construction | its row |
+| `mi_mm_x0_y` | `f64` | Miller-Madow bias-corrected mutual information in nats between `<f>` and `<t>`, read before this row (unclamped; a negative value means no dependence found) | while withheld (which includes the rows held to learn bin edges under `bin_warm_rows` or `bin_warm_span`), before `<t>` has any positive-weight row, and while either column's weight in the table sits in one bin, where MI is 0 by construction | its row |
 | `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
 | `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
 | `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
@@ -624,7 +624,7 @@ Under `measures=["mi", "mi_mm", "spearman", "kendall", "xi"], window_rows=50`, i
 
 | field | dtype | what it holds | also null | known at |
 |---|---|---|---|---|
-| `mi_mm_x0_y` | `f64` | Miller-Madow bias-corrected mutual information in nats between `<f>` and `<t>`, read before this row | where `mi_<f>_<t>` is | its row |
+| `mi_x0_y` | `f64` | plug-in binned mutual information in nats between `<f>` and `<t>`, read before this row | where `mi_mm_<f>_<t>` is | its row |
 | `spearman_x0_y` | `f64` | Spearman rank correlation between `<f>` and `<t>` over the active window before this row | while withheld, while the window holds fewer than 2 rows of `<t>`, and when `<f>` or `<t>` is constant inside the window | its row |
 | `kendall_x0_y` | `f64` | Kendall's tau-b rank correlation between `<f>` and `<t>` over the active window before this row | while withheld, while the window holds fewer than 2 rows of `<t>`, and when `<f>` or `<t>` is constant inside the window | its row |
 | `xi_x0_y` | `f64` | Chatterjee's xi dependence coefficient of `<t>` on `<f>` over the active window before this row | while withheld, while the window holds fewer than 2 rows of `<t>`, and when `<t>` is constant inside the window | its row |

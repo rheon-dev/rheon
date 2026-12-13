@@ -437,7 +437,7 @@ fn the_shrunk_matrix_is_the_mixture() {
     // [[4, 1, 0], [1, 2, -1], [0, -1, 3]]: μ = 3.
     let c = [4.0, 1.0, 2.0, 0.0, -1.0, 3.0];
     let mut out = [0.0; 6];
-    shrink_into(&c, 3, 0.25, None, &mut out);
+    shrink_into(&c, 3, 0.25, TargetKind::Identity, &mut out);
     let want = [
         0.75 * 4.0 + 0.75,
         0.75,
@@ -447,14 +447,22 @@ fn the_shrunk_matrix_is_the_mixture() {
         0.75 * 3.0 + 0.75,
     ];
     assert_eq!(out, want);
+    // Diagonal target keeps diagonal entries untouched and scales off-diagonals by 1 - s.
+    shrink_into(&c, 3, 0.25, TargetKind::Diagonal, &mut out);
+    assert_eq!(out, [4.0, 0.75, 2.0, 0.0, -0.75, 3.0]);
     let t = [1.0, 0.5, 1.0, 0.0, 0.0, 2.0];
-    shrink_into(&c, 3, 0.5, Some(&t), &mut out);
+    shrink_into(&c, 3, 0.5, TargetKind::Matrix(&t), &mut out);
     assert_eq!(out, [2.5, 0.75, 1.5, 0.0, -0.5, 2.5]);
     // s = 0 and s = 1 are the moments and the target.
-    shrink_into(&c, 3, 0.0, None, &mut out);
+    shrink_into(&c, 3, 0.0, TargetKind::Identity, &mut out);
     assert_eq!(out, c);
-    shrink_into(&c, 3, 1.0, Some(&t), &mut out);
+    shrink_into(&c, 3, 1.0, TargetKind::Matrix(&t), &mut out);
     assert_eq!(out, t);
+    shrink_into(&c, 3, 1.0, TargetKind::Diagonal, &mut out);
+    assert_eq!(out, [4.0, 0.0, 2.0, 0.0, 0.0, 3.0]);
+    // NaN intensity yields NaN throughout under Diagonal target too.
+    shrink_into(&c, 3, f64::NAN, TargetKind::Diagonal, &mut out);
+    assert!(out.iter().all(|v| v.is_nan()));
 }
 
 #[test]
@@ -503,6 +511,10 @@ fn a_fixed_intensity_and_target_are_checked() {
     // The estimators take no setting to check.
     assert!(ok(Shrinkage::LedoitWolf, 1).is_ok());
     assert!(ok(Shrinkage::Oas, 3).is_ok());
+    assert!(ok(Shrinkage::LedoitWolfDiag, 1).is_ok());
+    assert!(ok(Shrinkage::OasDiag, 3).is_ok());
+    assert!(ok(Shrinkage::FixedDiag { intensity: 0.4 }, 2).is_ok());
+    assert!(ok(Shrinkage::FixedDiag { intensity: 1.5 }, 2).is_err());
 }
 
 #[test]
@@ -512,25 +524,59 @@ fn the_intensity_reads_what_each_estimator_needs() {
         intensity: 0.3,
         target: None,
     };
-    assert_eq!(intensity(&fixed, &c, 2, None, None), 0.3);
-    assert!(intensity(&Shrinkage::LedoitWolf, &c, 2, Some(5.0), None).is_nan());
+    assert_eq!(intensity(&fixed, &c, 2, None, None, None), 0.3);
+    assert_eq!(
+        intensity(
+            &Shrinkage::FixedDiag { intensity: 0.3 },
+            &c,
+            2,
+            None,
+            None,
+            None
+        ),
+        0.3
+    );
+    assert!(intensity(&Shrinkage::LedoitWolf, &c, 2, Some(5.0), None, None).is_nan());
+    assert!(intensity(&Shrinkage::LedoitWolfDiag, &c, 2, Some(5.0), None, None).is_nan());
     let (tr, f2) = trace_and_frobenius(&c, 2);
     assert_eq!((tr, f2), (6.0, 16.0 + 4.0 + 2.0));
     assert_eq!(
-        intensity(&Shrinkage::Oas, &c, 2, Some(5.0), None),
+        intensity(&Shrinkage::Oas, &c, 2, Some(5.0), None, None),
         oas(2, tr, f2, Some(5.0))
     );
     assert_eq!(
-        intensity(&Shrinkage::LedoitWolf, &c, 2, Some(5.0), Some((30.0, 0))),
+        intensity(
+            &Shrinkage::LedoitWolf,
+            &c,
+            2,
+            Some(5.0),
+            Some((30.0, 0)),
+            None
+        ),
         ledoit_wolf(2, tr, f2, 30.0, Some(5.0))
     );
+    let (q, rf2) = corr_frobenius(&c, 2);
+    assert_eq!(q, 2);
+    assert!((rf2 - (2.0 + 2.0 * (1.0 / 8.0))).abs() < 1e-15);
+    assert_eq!(
+        intensity(&Shrinkage::OasDiag, &c, 2, Some(5.0), None, None),
+        oas(2, 2.0, rf2, Some(5.0))
+    );
     assert!(Shrinkage::LedoitWolf.needs_fourth());
+    assert!(Shrinkage::LedoitWolfDiag.needs_fourth());
     assert!(!Shrinkage::Oas.needs_fourth());
+    assert!(!Shrinkage::OasDiag.needs_fourth());
     let st = ShrinkState::new(&Shrinkage::LedoitWolf, 3);
     assert!(st.fits(&Shrinkage::LedoitWolf, 3));
+    assert!(!st.fits(&Shrinkage::LedoitWolfDiag, 3));
     assert!(!st.fits(&Shrinkage::LedoitWolf, 2));
     assert!(!st.fits(&Shrinkage::Oas, 3));
+    let dst = ShrinkState::new(&Shrinkage::LedoitWolfDiag, 3);
+    assert!(dst.fits(&Shrinkage::LedoitWolfDiag, 3));
+    assert!(!dst.fits(&Shrinkage::LedoitWolf, 3));
+    assert!(!dst.fits(&Shrinkage::LedoitWolfDiag, 2));
     assert!(ShrinkState::new(&Shrinkage::Oas, 3).fits(&Shrinkage::Oas, 3));
+    assert!(ShrinkState::new(&Shrinkage::OasDiag, 3).fits(&Shrinkage::OasDiag, 3));
 }
 
 /// Rows `2^e` times `base`, every one exactly.
@@ -573,6 +619,7 @@ fn the_fourth_moments_are_the_same_stream_at_every_scale() {
                 3,
                 n,
                 Some(f.scaled()),
+                None,
             )
         };
         let (s1, s2) = (read(&c1, &f1, n1), read(&c2, &f2, n2));
@@ -679,4 +726,89 @@ fn the_scaled_step_restarts_moments_that_left_the_doubles_and_moves_the_scale() 
     assert_eq!(by_f.s, 19);
     let by_t = learn(crate::sqsum::ldexp(1.0, 600), 1.0, 3);
     assert_eq!(by_t.s, 29);
+}
+
+#[test]
+fn diag_fourth_matches_two_pass_and_is_equivariant_across_per_feature_scales() {
+    let base = rows(9, 80, 4, 2.0);
+    let w: Vec<f64> = (0..80).map(|i| 0.5 + 0.3 * (i % 4) as f64).collect();
+    let lam = 0.94;
+    let run_diag = |xs: &[Vec<f64>]| {
+        let k = xs[0].len();
+        let mut cov = EwCov::new(k);
+        let mut df = DiagFourth::new(k);
+        let mut cu = Vec::new();
+        let mut dev = Vec::new();
+        for (x, &wi) in xs.iter().zip(&w) {
+            if let Some((a, b)) = cov.mixing(lam, wi) {
+                dev.clear();
+                dev.extend(x.iter().enumerate().map(|(i, &xi)| cov.deviation(i, xi)));
+                df.learn(cov.comoments().packed(), &dev, a, b, &mut cu);
+            }
+            cov.update(x, lam, wi);
+        }
+        let n = cov.n_kish();
+        let s_lw = intensity(
+            &Shrinkage::LedoitWolfDiag,
+            cov.comoments().packed(),
+            k,
+            n,
+            None,
+            Some((df.m(), df.scales())),
+        );
+        let s_oas = intensity(
+            &Shrinkage::OasDiag,
+            cov.comoments().packed(),
+            k,
+            n,
+            None,
+            None,
+        );
+        (cov, df, s_lw, s_oas)
+    };
+    let (c0, df0, lw0, oas0) = run_diag(&base);
+    assert!(df0.scales().is_empty());
+    assert!(lw0 > 0.0 && lw0 < 1.0, "{lw0}");
+    assert!(oas0 > 0.0 && oas0 < 1.0, "{oas0}");
+
+    // Rescale each feature by a wildly different power of two (including 2^260 and 2^-260).
+    let exps = [0i64, 260, -260, 40];
+    let scaled: Vec<Vec<f64>> = base
+        .iter()
+        .map(|r| {
+            r.iter()
+                .zip(exps)
+                .map(|(&v, e)| crate::sqsum::ldexp(v, e))
+                .collect()
+        })
+        .collect();
+    let (_c1, df1, lw1, oas1) = run_diag(&scaled);
+    assert!(!df1.scales().is_empty());
+    assert!(df1.has_shape(4));
+    assert!((lw1 - lw0).abs() < 1e-13, "{lw0} vs {lw1}");
+    assert!((oas1 - oas0).abs() < 1e-13, "{oas0} vs {oas1}");
+
+    // Zero-weight row leaves DiagFourth unchanged to the bit.
+    let mut df_zw = df0.clone();
+    df_zw.learn(
+        c0.comoments().packed(),
+        &[1.0, 2.0, 3.0, 4.0],
+        1.0,
+        0.0,
+        &mut Vec::new(),
+    );
+    assert_eq!(df_zw, df0);
+
+    // Zero-variance feature excluded cleanly without NaN.
+    let with_const: Vec<Vec<f64>> = base
+        .iter()
+        .map(|r| {
+            let mut v = r.clone();
+            v.push(7.5);
+            v
+        })
+        .collect();
+    let (_cc, _dfc, lwc, oasc) = run_diag(&with_const);
+    assert!((lwc - lw0).abs() < 1e-13, "{lw0} vs {lwc}");
+    assert!((oasc - oas0).abs() < 1e-13, "{oas0} vs {oasc}");
 }

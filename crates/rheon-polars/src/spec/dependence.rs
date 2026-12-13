@@ -3,6 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::pinned::Era;
 use super::{ModelClosed, ModelKind, Span, Spec};
 
 /// `dependence`'s settings: binned mutual information (with optional
@@ -13,7 +14,7 @@ use super::{ModelClosed, ModelKind, Span, Spec};
 pub struct DependenceSpec {
     /// Measures to compute for every `(feature, target)` pair: a non-empty
     /// subset of `"mi"`, `"mi_mm"`, `"spearman"`, `"kendall"`, `"xi"`.
-    /// Absent defaults to `["mi"]`.
+    /// Absent defaults to `["mi_mm"]`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub measures: Option<Vec<String>>,
     /// Number of feature bins for MI (default 16, from 2 to 256).
@@ -61,55 +62,103 @@ pub struct DependenceSpec {
     pub max_state_bytes: Option<u64>,
 }
 
-impl DependenceSpec {
-    /// Resolve `measures` to core enum variants, defaulting to `[Mi]`.
-    pub fn resolved_measures(&self) -> Result<Vec<rheon_core::DependenceMeasure>, String> {
-        use rheon_core::DependenceMeasure as M;
-        let Some(words) = &self.measures else {
-            return Ok(vec![M::Mi]);
-        };
-        if words.is_empty() {
-            return Err(
-                "dependence: measures must list at least one measure, but it is empty. Choose \
-                 from \"mi\", \"mi_mm\", \"spearman\", \"kendall\", and \"xi\"."
-                    .to_string(),
-            );
-        }
-        let mut out = Vec::with_capacity(words.len());
-        for w in words {
-            let m = match w.as_str() {
-                "mi" => M::Mi,
-                "mi_mm" => M::MiMm,
-                "spearman" => M::Spearman,
-                "kendall" => M::Kendall,
-                "xi" => M::Xi,
-                other => {
-                    return Err(format!(
-                        "dependence: {}",
-                        super::words_refusal(
-                            "measures",
-                            &["mi", "mi_mm", "spearman", "kendall", "xi"],
-                            other,
-                        )
-                    ));
-                }
-            };
-            if out.contains(&m) {
+fn parse_measures(words: &[String]) -> Result<Vec<rheon_core::DependenceMeasure>, String> {
+    use rheon_core::DependenceMeasure as M;
+    if words.is_empty() {
+        return Err(
+            "dependence: measures must list at least one measure, but it is empty. Choose \
+             from \"mi\", \"mi_mm\", \"spearman\", \"kendall\", and \"xi\"."
+                .to_string(),
+        );
+    }
+    let mut out = Vec::with_capacity(words.len());
+    for w in words {
+        let m = match w.as_str() {
+            "mi" => M::Mi,
+            "mi_mm" => M::MiMm,
+            "spearman" => M::Spearman,
+            "kendall" => M::Kendall,
+            "xi" => M::Xi,
+            other => {
                 return Err(format!(
-                    "dependence: measures must list each measure once, but it lists {w:?} more \
-                     than once. Remove the repeat from measures."
+                    "dependence: {}",
+                    super::words_refusal(
+                        "measures",
+                        &["mi", "mi_mm", "spearman", "kendall", "xi"],
+                        other,
+                    )
                 ));
             }
-            out.push(m);
+        };
+        if out.contains(&m) {
+            return Err(format!(
+                "dependence: measures must list each measure once, but it lists {w:?} more \
+                 than once. Remove the repeat from measures."
+            ));
         }
-        Ok(out)
+        out.push(m);
+    }
+    Ok(out)
+}
+
+impl DependenceSpec {
+    /// Resolve `measures` to core enum variants, defaulting to `[MiMm]`.
+    pub fn resolved_measures(&self) -> Result<Vec<rheon_core::DependenceMeasure>, String> {
+        let Some(words) = &self.measures else {
+            return Ok(vec![rheon_core::DependenceMeasure::MiMm]);
+        };
+        parse_measures(words)
     }
 
-    /// The resolved measures for schema/field generation (falls back to `[Mi]`
+    /// The resolved measures for schema/field generation (falls back to `[MiMm]`
     /// if the spec has not been validated yet).
     pub fn measures_for_fields(&self) -> Vec<rheon_core::DependenceMeasure> {
         self.resolved_measures()
-            .unwrap_or_else(|_| vec![rheon_core::DependenceMeasure::Mi])
+            .unwrap_or_else(|_| vec![rheon_core::DependenceMeasure::MiMm])
+    }
+}
+
+impl Spec {
+    pub(super) fn ex_measures(&self) -> Option<Vec<String>> {
+        match &self.model {
+            ModelKind::Dependence(d) => d.measures.clone(),
+            _ => None,
+        }
+    }
+
+    pub(super) fn put_measures(&mut self, v: Vec<String>) {
+        if let ModelKind::Dependence(d) = &mut self.model {
+            d.measures = Some(v);
+        }
+    }
+
+    pub(super) fn d_measures(&self, era: Era) -> Option<Vec<String>> {
+        matches!(self.model, ModelKind::Dependence(_)).then(|| match era {
+            Era::Current => vec!["mi_mm".into()],
+            Era::Released => vec!["mi".into()],
+        })
+    }
+
+    /// Resolve a `dependence` spec's `measures`, honouring any pinned default
+    /// carried from a saved state (`["mi"]` for pre-schema-74 states, `["mi_mm"]`
+    /// for new banks).
+    pub fn dependence_measures(&self) -> Result<Vec<rheon_core::DependenceMeasure>, String> {
+        let ModelKind::Dependence(d) = &self.model else {
+            return Ok(Vec::new());
+        };
+        if let Some(words) = &d.measures {
+            return parse_measures(words);
+        }
+        if let Some(words) = self.pins().and_then(|p| p.measures.as_ref()) {
+            return parse_measures(words);
+        }
+        Ok(vec![rheon_core::DependenceMeasure::MiMm])
+    }
+
+    /// Resolved measures for field/table layout, honouring any pinned default.
+    pub fn dependence_measures_for_fields(&self) -> Vec<rheon_core::DependenceMeasure> {
+        self.dependence_measures()
+            .unwrap_or_else(|_| vec![rheon_core::DependenceMeasure::MiMm])
     }
 }
 
@@ -138,7 +187,7 @@ pub fn dependence_cfg(
             spec.model.kind_name()
         ));
     };
-    let measures = d.resolved_measures()?;
+    let measures = spec.dependence_measures()?;
     let has_mi = measures.iter().any(|m| m.is_mi());
     let mut no = rheon_core::Refusals::new();
 

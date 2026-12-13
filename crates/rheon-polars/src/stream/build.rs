@@ -719,9 +719,9 @@ fn build_bare(spec: &Spec, decay: Decay, group_hash: u64) -> Result<AnyModel, St
                 window_every: snapshot_every.as_ref().map(Span::value),
                 max_rows_between_snapshots: max_rows_between_snapshots.map(|r| r as usize),
                 shrinkage: crate::spec::shrinkage_of(
-                    &spec.name,
+                    spec,
                     shrinkage.as_ref(),
-                    shrinkage_target.as_deref(),
+                    shrinkage_target.as_ref(),
                     spec.k(),
                 )?,
             };
@@ -958,9 +958,9 @@ fn build_bare(spec: &Spec, decay: Decay, group_hash: u64) -> Result<AnyModel, St
                 window_every: snapshot_every.as_ref().map(Span::value),
                 max_rows_between_snapshots: max_rows_between_snapshots.map(|r| r as usize),
                 shrinkage: crate::spec::shrinkage_of(
-                    &spec.name,
+                    spec,
                     shrinkage.as_ref(),
-                    shrinkage_target.as_deref(),
+                    shrinkage_target.as_ref(),
                     spec.k(),
                 )?,
             };

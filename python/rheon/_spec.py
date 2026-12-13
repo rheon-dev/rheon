@@ -3148,7 +3148,7 @@ def ew_cov(
     max_rows_between_snapshots: int | None = None,
     window_budget: dict[Literal["thin", "refuse"], float] | None = None,
     shrinkage: Literal["ledoit_wolf", "oas"] | float | None = None,
-    shrinkage_target: list[list[float]] | None = None,
+    shrinkage_target: Literal["diagonal", "identity"] | list[list[float]] | None = None,
     **common: Unpack[CommonKwargs],
 ) -> dict[str, Any]:
     """Exponentially weighted moments of the feature columns, and the statistics read off them.
@@ -3294,16 +3294,27 @@ def ew_cov(
     ``shrinkage``, ``shrinkage_target``
         Shrink every second moment toward a target, ``(1 - s) S + s T``
         (*Shrinkage* in Notes): ``"ledoit_wolf"`` or ``"oas"`` for an
-        intensity ``s`` estimated from the moments on each row, toward
-        ``T = mu * I`` with ``mu`` the mean variance; or a number from 0 to 1
-        for a fixed ``s``, toward ``mu * I`` or toward ``shrinkage_target``, a
-        symmetric positive semidefinite ``k x k`` matrix in the features'
-        units, row by row. ``var``, ``std``, ``cov``, ``corr``,
-        ``partial_corr``, ``mahal`` and the components read the shrunk
-        matrix, and ``mean`` is unchanged. Add ``"shrinkage"`` to ``stats``
-        to write ``s``. Default ``None``: no shrinkage, and the model as
-        without it to the bit. ``"ledoit_wolf"`` is refused beside
-        ``window_size``.
+        intensity ``s`` estimated from the moments on each row, or a number
+        from 0 to 1 for a fixed ``s``. ``shrinkage_target`` picks ``T``:
+
+        - ``"diagonal"`` (the default when ``shrinkage`` is set): ``T =
+          diag(S)`` with ``s`` estimated on the correlation matrix ``R``.
+          Leaves each variance unchanged and shrinks correlations toward 0,
+          so ``corr``, ``partial_corr`` and ``mahal`` are unchanged when any
+          single feature is rescaled and ``cov`` scales as ``D Sigma D``.
+        - ``"identity"``: ``T = mu * I`` with ``mu = tr(S) / p`` and ``s``
+          estimated on ``S`` in raw feature units. Shrinks sample eigenvalues
+          together toward their mean, which improves covariance estimation
+          when every feature shares the same unit and matches scikit-learn's
+          ``LedoitWolf`` and ``ShrunkCovariance`` in raw units.
+        - A symmetric positive semidefinite ``k x k`` matrix (row by row, in
+          the features' units), allowed only with a fixed float ``shrinkage``.
+
+        ``var``, ``std``, ``cov``, ``corr``, ``partial_corr``, ``mahal`` and
+        the components read the shrunk matrix, and ``mean`` is unchanged. Add
+        ``"shrinkage"`` to ``stats`` to write ``s``. Default ``None``: no
+        shrinkage, and the model as without it to the bit. ``"ledoit_wolf"``
+        is refused beside ``window_size``.
 
     .. rubric:: Output
 
@@ -3380,10 +3391,12 @@ def ew_cov(
       ``snapshot_every``, ``max_rows_between_snapshots`` or
       ``window_budget`` without ``window_size``;
     - a ``shrinkage`` that is neither ``"ledoit_wolf"``, ``"oas"`` nor a
-      number from 0 to 1, a ``shrinkage_target`` beside an estimator's name
-      or without ``shrinkage``, one not ``k x k``, not symmetric, not finite
-      or not positive semidefinite, ``"shrinkage"`` in ``stats`` without
-      ``shrinkage``, and ``"ledoit_wolf"`` beside ``window_size``;
+      number from 0 to 1, a ``shrinkage_target`` without ``shrinkage``, a
+      word other than ``"diagonal"`` or ``"identity"``, a matrix
+      ``shrinkage_target`` beside an estimator's name or one not ``k x k``,
+      not symmetric, not finite or not positive semidefinite, ``"shrinkage"``
+      in ``stats`` without ``shrinkage``, and ``"ledoit_wolf"`` beside
+      ``window_size``;
     - a switch that reads residuals, such as ``emit_sigma``, and
       ``coef_every``.
 
@@ -3432,20 +3445,23 @@ def ew_cov(
 
         C_l' = a * C_l + a * b * (x_t - m) (x_{t-l} - m)'
 
-    Under ``shrinkage``, every second moment above reads ``C`` shrunk,
-    with ``p`` the features, ``mu = tr C / p``, ``|C|^2`` the sum of its
-    squared entries, ``n = W**2 / Q`` and ``F`` the weighted mean of
-    ``|x - m|**4``, kept beside ``C`` by its own step:
+    Under ``shrinkage``, every second moment above reads ``C`` shrunk. Under
+    the default ``shrinkage_target="diagonal"``, ``T = diag(C)`` and the
+    intensity ``s`` is computed on the correlation matrix ``R`` of the ``q``
+    positive-variance features (so ``tr R = q``, ``mu = 1``, and ``F`` is the
+    weighted mean of ``|D^-1 (x - m)|**4``). Under
+    ``shrinkage_target="identity"``, ``T = mu * I`` with ``mu = tr C / p`` and
+    ``s`` is computed on ``C`` itself with ``F = E_w[|x - m|**4]``:
 
     .. code-block:: text
 
-        C_s     = (1 - s) * C + s * T             T = mu * I, or shrinkage_target
-        delta_s = (|C|^2 - p * mu**2) / p
-        beta    = min(max((F - |C|^2) / (p * n), 0), delta_s)
-        s_lw    = beta / delta_s                   (0 where beta or delta_s is 0)
-        alpha   = |C|^2 / p**2
-        s_oas   = min(((1 - 2/p) * alpha + mu**2)
-                      / ((n + 1 - 2/p) * (alpha - mu**2 / p)), 1)
+        C_s     = (1 - s) * C + s * T             T = diag(C), mu * I, or matrix target
+        delta_s = (|A|^2 - m * mu**2) / m         A = R (m = q, mu = 1) or C (m = p)
+        beta    = min(max((F - |A|^2) / (m * n), 0), delta_s)
+        s_lw    = beta / delta_s                  (0 where beta or delta_s is 0)
+        alpha   = |A|^2 / m**2
+        s_oas   = min(((1 - 2/m) * alpha + mu**2)
+                      / ((n + 1 - 2/m) * (alpha - mu**2 / m)), 1)
 
     .. rubric:: Example
 
@@ -3507,23 +3523,44 @@ def ew_cov(
 
     **Shrinkage.** A covariance of ``p`` features estimated from few rows
     spreads its eigenvalues: the largest too large, the smallest too small,
-    and its inverse unstable. Pulling it toward ``mu * I`` with the same
-    trace trades that variance for a bias. ``"ledoit_wolf"`` is the
-    intensity of Ledoit and Wolf (2004), "A well-conditioned estimator for
-    large-dimensional covariance matrices", J. Multivariate Analysis 88,
-    section 3.3: it estimates the squared error the moments carry from the
-    rows' fourth moments. ``"oas"`` is the oracle-approximating shrinkage of
-    Chen, Wiesel, Eldar and Hero (2010), IEEE Trans. Signal Processing 58,
-    Eq. 23, the limit of their iteration. scikit-learn's ``OAS`` drops the
-    paper's ``2/p`` terms, which moves ``s`` by ``O(1/p)``: at two features
-    and 20 rows its form shrinks by 0.32 where the paper's shrinks by 0.19,
-    and lands further from the true matrix than no shrinkage at all, where
-    the paper's lands nearer. With one feature both are 0. At unit weights
-    and no decay, the moments of the rows so far are scikit-learn's
-    ``LedoitWolf`` and ``ShrunkCovariance`` on those rows, and its ``OAS``
-    with the ``2/p`` terms put back, under ``bias=True``, whose divisor is
-    theirs; under ``bias=False`` the shrunk matrix is multiplied by ``c``,
-    which moves no ``s``.
+    and its inverse unstable. Pulling it toward a target trades that variance
+    for a bias.
+
+    The choice of ``shrinkage_target`` trades per-feature scale equivariance
+    against eigenvalue shrinkage across features. Under the default
+    ``shrinkage_target="diagonal"`` (Schaefer and Strimmer 2005, Target D),
+    ``C`` is pulled toward ``diag(C)`` with ``s`` estimated on the
+    correlation matrix ``R``. Each feature keeps its own variance and only
+    off-diagonal correlations shrink toward 0, so rescaling one feature by a
+    unit factor leaves ``s``, ``corr``, ``partial_corr`` and ``mahal``
+    unchanged and scales ``cov`` as ``D Sigma D``. At unit weights and no
+    decay, this matches scikit-learn's ``LedoitWolf`` (and Chen et al.'s
+    ``OAS`` with the ``2/p`` terms) fitted on standardized columns and scaled
+    back. Under ``shrinkage_target="identity"``, ``C`` is pulled toward
+    ``mu * I`` with ``mu = tr(C) / p``: that shrinks sample eigenvalues
+    together toward their mean, which is better when every feature shares the
+    same unit and matches scikit-learn's ``LedoitWolf`` and
+    ``ShrunkCovariance`` in raw units, but if one column is in 100x larger
+    units its variance dominates ``mu`` and crushes the smaller columns'
+    correlations. Reach for ``shrinkage_target="identity"`` when all features
+    are on one common scale and you want eigenvalue shrinkage on ``cov``
+    itself.
+
+    ``"ledoit_wolf"`` is the intensity of Ledoit and Wolf (2004), "A
+    well-conditioned estimator for large-dimensional covariance matrices", J.
+    Multivariate Analysis 88, section 3.3: it estimates the squared error the
+    moments carry from the rows' fourth moments. ``"oas"`` is the
+    oracle-approximating shrinkage of Chen, Wiesel, Eldar and Hero (2010),
+    IEEE Trans. Signal Processing 58, Eq. 23, the limit of their iteration.
+    scikit-learn's ``OAS`` drops the paper's ``2/p`` terms, which moves ``s``
+    by ``O(1/p)``: at two features and 20 rows its form shrinks by 0.32 where
+    the paper's shrinks by 0.19, and lands further from the true matrix than
+    no shrinkage at all, where the paper's lands nearer. With one active
+    feature both are 0; constant (zero-variance) features are excluded from
+    ``R`` under ``"diagonal"`` so they neither corrupt ``s`` nor produce NaN.
+    Under ``bias=True`` the divisor is ``W`` (matching scikit-learn); under
+    ``bias=False`` the shrunk matrix is multiplied by ``c``, which moves no
+    ``s``.
 
     Both intensities read Kish's effective size ``n = W**2 / Q``, not the
     weight ``W`` that ``weight_sum`` and ``min_weight`` read. Each estimates
@@ -3537,24 +3574,28 @@ def ew_cov(
     row of weight 0 moves no shrunk output; under ``window_size`` it is the
     hard window's ``W`` and ``Q``.
 
-    ``F`` is a fourth power of the deviations, past the largest double from
-    deviations of about ``1e77``, which the inputs may reach. So ``F`` and
-    ``E[|z|**2 z]`` move to a power of two of their own before a row would
-    take them past ``2**700``, and back once they fit again: the intensity is
-    the same at every scale of the deviations, and a stream that never
-    leaves the doubles reads the same bits either way.
+    Fourth powers of deviations pass the largest double from deviations of
+    about ``1e77`` (and underflow below about ``1e-77``). Under
+    ``"identity"``, ``F`` and ``E[|z|**2 z]`` move to a shared power of two
+    before a row would overflow, keeping the intensity unchanged under a
+    common rescaling of all features; under ``"diagonal"``, the per-feature
+    cross-moments ``E[z_i**2 z_j**2]`` and ``E[z_i z_j**2]`` keep an
+    independent power of two per feature, keeping the intensity unchanged
+    under per-feature rescaling even across ``1e-100`` to ``1e100``.
 
-    What it costs. ``"ledoit_wolf"`` keeps ``F`` and ``E[|z|**2 z]`` beside
-    the moments, ``8 * (p + 1)`` bytes, and their power of two, 4 bytes
-    written only while it is not 0, and steps them with each learned row,
-    which about doubles the row's arithmetic; every estimator keeps ``n``,
-    8 bytes; a ``shrinkage_target`` is ``8 * p * (p + 1) / 2`` bytes of the
-    configuration. None of it grows with the stream. Each row then reads
-    the shrunk matrix from a copy, and the estimators read ``tr C`` and
-    ``|C|^2``. Measured on one thread of a Linux x86-64 virtual machine
-    (release build, ``stats=["mean", "std", "corr"]``, half-life 500,
-    400,000 rows at ``p = 5`` and 100,000 at ``p = 20``, the best of 8 rounds
-    taken in alternating order, the machine's load about 1.5):
+    What it costs. Under ``"diagonal"``, ``"ledoit_wolf"`` keeps the
+    per-feature fourth and third cross-moments beside the moments,
+    ``4 * p * (3 * p + 1)`` bytes (plus ``4 * p`` bytes while any feature
+    needs power-of-two rescaling); under ``"identity"``, it keeps ``F`` and
+    ``E[|z|**2 z]``, ``8 * (p + 1)`` bytes. Every estimator keeps ``n``,
+    8 bytes; a matrix ``shrinkage_target`` is ``8 * p * (p + 1) / 2`` bytes
+    of the configuration. None of it grows with the stream. Each row reads
+    the shrunk matrix from a kept copy, and ``"oas"`` adds no state beyond
+    ``n``. Measured under ``shrinkage_target="identity"`` on one thread of a
+    Linux x86-64 virtual machine (release build, ``stats=["mean", "std",
+    "corr"]``, half-life 500, 400,000 rows at ``p = 5`` and 100,000 at
+    ``p = 20``, the best of 8 rounds taken in alternating order, load about
+    1.5):
 
     .. list-table::
        :header-rows: 1

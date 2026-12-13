@@ -290,7 +290,7 @@ fn every_default_core_config_matches_its_documented_defaults_and_validates() {
     let dep = DependenceCfg::default();
     assert_eq!(dep.n_features, 1);
     assert_eq!(dep.n_targets, 1);
-    assert_eq!(dep.measures, vec![DependenceMeasure::Mi]);
+    assert_eq!(dep.measures, vec![DependenceMeasure::MiMm]);
     assert_eq!(dep.decay, Decay::Halflife(f64::INFINITY));
     assert_eq!(dep.min_weight, 0.0);
     assert_eq!(dep.bins, rheon_core::DEPENDENCE_DEFAULT_BINS);

@@ -122,13 +122,19 @@ def dependence(
     ``features``
         Columns paired with every column of ``targets``.
     ``measures``
-        Non-empty subset of ``"mi"`` (plug-in binned mutual information in
-        nats), ``"mi_mm"`` (Miller-Madow bias-corrected MI: its term
+        Non-empty subset of ``"mi_mm"`` (Miller-Madow bias-corrected binned
+        mutual information in nats: its correction
         ``(B_xy - B_x - B_y + 1) / (2 N_e)`` reads Kish's size of the weights,
         ``N_e = (Σw)² / Σw²``, decayed or inside the window, the row count at
-        unit weights without decay), ``"spearman"`` (windowed Spearman rank correlation),
+        unit weights without decay), ``"mi"`` (uncorrected plug-in binned MI in
+        nats), ``"spearman"`` (windowed Spearman rank correlation),
         ``"kendall"`` (windowed Kendall's tau-b), and ``"xi"`` (windowed
-        Chatterjee's xi). Unset defaults to ``["mi"]``.
+        Chatterjee's xi). Unset defaults to ``["mi_mm"]`` because plug-in
+        ``"mi"`` carries an upward finite-sample bias of roughly
+        ``(B_x - 1)(B_y - 1) / (2 N_e)`` under independence. A negative
+        ``"mi_mm"`` value means no dependence was found: under independence an
+        unbiased estimator reads below 0 about half the time, and clamping at 0
+        reintroduces upward bias.
     ``bins``, ``target_bins``
         Number of bins for each feature and each target when ``"mi"`` or
         ``"mi_mm"`` is active (from 2 to 65,534). Unset, ``bins`` fits the
@@ -261,7 +267,9 @@ def dependence(
     ``MI`` is computed in nats from the ratio form with ``libm::log``, clamped
     at 0 against rounding noise, and matches
     ``sklearn.metrics.mutual_info_score`` on the same discretized bins;
-    ``MI_MM`` subtracts the Miller-Madow finite-sample bias correction.
+    ``MI_MM`` subtracts the Miller-Madow finite-sample bias correction and is
+    left unclamped below 0 so independent columns stay centered at 0 (a
+    negative reading means no dependence found; clamping at 0 puts bias back).
     ``tau_b`` is maintained incrementally in ``O(W)`` per row per pair, and
     under ``window_size`` the window is trimmed at the row's stamp before it
     is read, so the read is the counters as they stand. ``rho`` matches

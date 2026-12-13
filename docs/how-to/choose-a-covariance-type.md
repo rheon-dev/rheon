@@ -73,9 +73,11 @@ On `crossed`, `"tied"` and `"diag"` fall to coin-flip accuracy while `"full"` re
 
 ## Shrink each class's covariance when the rows are few
 
-**When a class's accumulated weight is small relative to the feature count, sample covariances become noisy and unshrunk `"full"` degrades below simpler shapes.** Setting `shrinkage` blends each class covariance `C` toward a spherical target, `(1 − s)·C + s·μ·I`, where `μ` is the class's mean variance. `"ledoit_wolf"` and `"oas"` estimate `s` directly from each class's moments (or pass a float in `[0, 1]` to fix `s`).
+**When a class's accumulated weight is small relative to the feature count, sample covariances become noisy and unshrunk `"full"` degrades below simpler shapes.** Setting `shrinkage` blends each class covariance `C` toward a target `(1 − s)·C + s·T`. `"ledoit_wolf"` and `"oas"` estimate `s` directly from each class's moments (or pass a float in `[0, 1]` to fix `s`).
 
-1. **Set `shrinkage="oas"` or `shrinkage="ledoit_wolf"`** on `"full"` or `"tied"`. Under `"tied"`, rheon shrinks the pooled covariance once. `"oas"` implements Chen et al. (2010) Eq. 23 (retaining the `2/p` terms omitted by scikit-learn's `OAS`), and `"ledoit_wolf"` scales its fourth moments internally so it remains accurate up to `1e100` feature magnitudes. `ew_class` refuses `shrinkage` under `"diag"` and refuses `"ledoit_wolf"` alongside `window_size`.
+By default (`shrinkage_target="diagonal"`), `T = diag(C)` and `s` is estimated on the correlation matrix: each feature keeps its own variance and off-diagonal correlations shrink toward `0`, so the discriminant is unchanged when any feature is rescaled to different units. When every feature shares the same unit and you want sample eigenvalues shrunk together toward their average variance `μ = tr(C)/p`, set `shrinkage_target="identity"` (`T = μ·I`). With a fixed float `shrinkage`, `shrinkage_target` also accepts a custom symmetric positive semidefinite `k × k` matrix.
+
+1. **Set `shrinkage="oas"` or `shrinkage="ledoit_wolf"`** on `"full"` or `"tied"`. Under `"tied"`, rheon shrinks the pooled covariance once. `"oas"` implements Chen et al. (2010) Eq. 23 (retaining the `2/p` terms omitted by scikit-learn's `OAS`), and `"ledoit_wolf"` keeps per-feature power-of-two scaling on its fourth cross-moments so it stays accurate across extreme feature scales (`1e-100` to `1e100`). `ew_class` refuses `shrinkage` under `"diag"` and refuses `"ledoit_wolf"` alongside `window_size`.
 2. **Alternatively, pass `reg_param`** (matching scikit-learn's `QuadraticDiscriminantAnalysis(reg_param=...)`) to shrink toward the identity in raw feature units, or pass `var_smoothing` under `"diag"` (matching `GaussianNB`'s variance floor). `shrinkage`, `reg_param`, and `var_smoothing` are mutually exclusive.
 3. **Keep `precision_prior`.** It is still added after shrinkage so a class observed only once stays invertible.
 
@@ -107,14 +109,14 @@ for spec in specs:
 
 ```text
             full: 0.658 right
-        full_oas: 0.745 right
-full_ledoit_wolf: 0.746 right
+        full_oas: 0.741 right
+full_ledoit_wolf: 0.740 right
   full_reg_param: 0.715 right
             tied: 0.736 right
             diag: 0.741 right
 ```
 
-Plain `"full"` drops to `0.658`, whereas `"oas"` (`0.745`) and `"ledoit_wolf"` (`0.746`) recover full accuracy and slightly outperform `"tied"` and `"diag"`.
+Plain `"full"` drops to `0.658`, whereas `"oas"` (`0.741`) and `"ledoit_wolf"` (`0.740`) recover full accuracy without assuming shared feature units (because every feature here shares unit variance, `shrinkage_target="identity"` shrinks sample variances together too and nudges accuracy to `0.745`–`0.746`).
 
 ## Fix the class priors
 
@@ -228,7 +230,7 @@ Configure class covariance structure, shrinkage, priors, and sliding memory with
 |---|---|---|
 | `covariance_type` | `"full"` | Covariance shape per class: `"full"` (QDA), `"tied"` (shared LDA), or `"diag"` (Gaussian naive Bayes). |
 | `precision_prior` | required unless `reg_param` or `var_smoothing` is set | Positive ridge added to each class covariance in squared feature units so single-row classes stay invertible. |
-| `shrinkage` | `None` | Spherical shrinkage (`"oas"`, `"ledoit_wolf"`, or a float in `[0, 1]`) for `"full"` or `"tied"` when rows per class are sparse. |
+| `shrinkage`, `shrinkage_target` | `None`, `"diagonal"` | Covariance shrinkage (`"oas"`, `"ledoit_wolf"`, or a float in `[0, 1]`) for `"full"` or `"tied"`, toward `diag(C)` (`"diagonal"`, scale-free per feature), `μ I` (`"identity"`, same-unit eigenvalue shrinkage), or a custom `k × k` PSD matrix (fixed float only). |
 | `reg_param` / `var_smoothing` | `None` | Mutually exclusive alternatives to `shrinkage`: identity regularization (`reg_param`) or diagonal variance floor (`var_smoothing`). |
 | `priors` | `None` | Fixed class probabilities replacing empirical frequencies to trade precision for recall on rare classes. |
 | `window_size` | `None` | Hard window span (clock units or rows) that drops stale class observations when class locations shift. |

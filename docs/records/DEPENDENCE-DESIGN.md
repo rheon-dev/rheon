@@ -11,15 +11,15 @@ Status (2026-11-27): built as `dependence` (`crates/rheon-core/src/dependence.rs
 released 2.0.0 `marginal` untouched) for online nonlinear dependence between
 every `(feature, target)` pair:
 
-- **Measures** (`measures`, default `["mi"]`):
+- **Measures** (`measures`, default `["mi_mm"]`):
   - `"mi"`: plug-in binned mutual information in nats, computed in ratio form
     with `libm::log` (`(w_ab / w_a) * (N / w_b)`, falling back to log-difference
     only if the product overflows or underflows at extreme weight scales) and
     clamped at `0.0` against rounding noise.
   - `"mi_mm"`: Miller-Madow bias-corrected MI subtracting
-    `(B_xy - B_x - B_y + 1) / (2 * N)`. Defined for unit weights without decay;
-    returns NaN/null whenever the active sample holds any positive weight other
-    than `1.0`, and recovers automatically once non-unit rows leave a window.
+    `(B_xy - B_x - B_y + 1) / (2 * N_e)` where `N_e = (Σw)² / Σw²` is Kish's
+    effective count (the row count `N` at unit weights without decay); negative
+    values are left unclamped so independent columns stay centered at `0`.
   - `"spearman"`, `"kendall"`, `"xi"`: exact rank correlations over a window
     (`window_rows` or `window_size` with `closed = "right" | "both"`). Refused
     beside finite decay or without a window.
@@ -76,7 +76,8 @@ every `(feature, target)` pair:
 - Decayed MI vs `scipy.stats.entropy` / longhand: exact to `< 1e-12`.
 - `scipy.stats.spearmanr`, `scipy.stats.kendalltau(..., variant="b")`, and
   `scipy.stats.chatterjeexi`: max gap `< 6e-17` across 50 seeds (noisy
-  parabolas, `W = 200`), plus exact arrival-order tie longhand for `xi`.
+  parabolas, `W = 200`), plus exact tie-averaged longhand for `xi` matching
+  `scipy.stats.chatterjeexi` averaged over random tie breaks.
 - Frozen state fixtures at schema 72 cover decayed MI, warming MI, row-windowed
   MI + ranks, clock-windowed MI + ranks, and full bank save/load + `ModelBank.dependence()`.
 

@@ -32,7 +32,7 @@ def ew_class(
     reg_param: float | None = None,
     var_smoothing: float | None = None,
     shrinkage: Literal["ledoit_wolf", "oas"] | float | None = None,
-    shrinkage_target: list[list[float]] | None = None,
+    shrinkage_target: Literal["diagonal", "identity"] | list[list[float]] | None = None,
     **common: Unpack[CommonKwargs],
 ) -> dict[str, Any]:
     """A Gaussian classifier on exponentially weighted moments, one set per class.
@@ -138,14 +138,19 @@ def ew_class(
     ``shrinkage``, ``shrinkage_target``
         Shrink each class's covariance toward a target before it is used,
         as :func:`ew_cov`'s ``shrinkage``: ``"ledoit_wolf"`` or ``"oas"``
-        for an intensity estimated from each class's own moments, toward
-        ``mu_c * I`` with ``mu_c`` the class's mean variance; or a number
-        from 0 to 1 for a fixed intensity, toward ``mu_c * I`` or toward
-        ``shrinkage_target``, a symmetric positive semidefinite matrix in
-        the features' units. ``"tied"`` pools the class matrices by the
-        priors first and shrinks the pooled one once, its intensity read at
-        the pooled rows' Kish size, as Ledoit and Wolf's and OAS's
-        intensities are for the matrix being shrunk: scikit-learn's
+        for an intensity estimated from the moments, or a number from 0 to 1
+        for a fixed intensity. ``shrinkage_target`` chooses the target:
+        ``"diagonal"`` (the default, ``diag(C_c)`` with intensity computed on
+        the correlation matrix so the discriminant is equivariant under
+        per-feature rescaling, matching the standardization of scikit-learn's
+        ``LinearDiscriminantAnalysis(solver="lsqr", shrinkage="auto")``),
+        ``"identity"`` (``mu_c * I`` with ``mu_c = tr(C_c) / p``, for
+        eigenvalue shrinkage when every feature shares one unit), or, for a
+        fixed float ``shrinkage`` only, a symmetric positive semidefinite
+        ``k x k`` matrix in the features' units. ``"tied"`` pools the class
+        matrices by the priors first and shrinks the pooled one once, its
+        intensity read at the pooled rows' Kish size, as Ledoit and Wolf's
+        and OAS's intensities are for the matrix being shrunk: scikit-learn's
         ``LinearDiscriminantAnalysis`` with a ``covariance_estimator``
         shrinks each class at its own size and then pools, which shrinks each
         about as many times too hard as there are classes (14% to 90%
@@ -156,10 +161,10 @@ def ew_class(
         ``"ledoit_wolf"`` beside ``window_size``, and ``reg_param``, which
         regularizes the same covariance. Default ``None``: no
         shrinkage, and the model as without it to the bit. Each class keeps
-        8 bytes more for its effective size, and ``8 * (p + 1)`` more for
-        its rows' fourth moments under ``"ledoit_wolf"``, ``p`` the
-        features; ``"full"`` refactorizes a class only when it learns a
-        row, as without shrinkage.
+        8 bytes more for its effective size, plus ``4 * p * (3 * p + 1)``
+        bytes under ``"ledoit_wolf"`` with ``"diagonal"`` (``8 * (p + 1)``
+        with ``"identity"``), ``p`` the features; ``"full"`` refactorizes a
+        class only when it learns a row, as without shrinkage.
 
     .. rubric:: Output
 
@@ -213,11 +218,12 @@ def ew_class(
     - ``closed="both"``, ``snapshot_every``, ``max_rows_between_snapshots``
       or ``window_budget`` without ``window_size``;
     - a ``shrinkage`` that is neither ``"ledoit_wolf"``, ``"oas"`` nor a
-      number from 0 to 1, a ``shrinkage_target`` beside an estimator's name
-      or without ``shrinkage``, one not square in the features, not
-      symmetric, not finite or not positive semidefinite, ``shrinkage``
-      under ``covariance_type="diag"``, ``"ledoit_wolf"`` beside
-      ``window_size``, and ``shrinkage`` beside ``reg_param``;
+      number from 0 to 1, a ``shrinkage_target`` without ``shrinkage``, a
+      word other than ``"diagonal"`` or ``"identity"``, a matrix
+      ``shrinkage_target`` beside an estimator's name or one not square in
+      the features, not symmetric, not finite or not positive semidefinite,
+      ``shrinkage`` under ``covariance_type="diag"``, ``"ledoit_wolf"``
+      beside ``window_size``, and ``shrinkage`` beside ``reg_param``;
     - a switch that reads residuals, such as ``emit_sigma``, and
       ``emit_feature_health``.
 
@@ -245,9 +251,10 @@ def ew_class(
         p_c  = exp(l_c - max_c' l_c') / sum_c' exp(l_c' - max l)
 
     Under ``shrinkage``, ``C_c`` above is ``(1 - s_c) C_c + s_c T_c``, with
-    ``T_c = (tr C_c / p) I`` or ``shrinkage_target``, and ``s_c`` the class's
-    own intensity, :func:`ew_cov`'s formula on the class's moments, its
-    weights and its rows' fourth moments.
+    ``T_c = diag(C_c)`` (default ``"diagonal"``), ``(tr C_c / p) I``
+    (``"identity"``), or a matrix ``shrinkage_target``, and ``s_c`` the
+    intensity from :func:`ew_cov`'s formula on the correlation matrix
+    (``"diagonal"``) or raw covariance (``"identity"``).
 
     Then the class of the row learns it:
 

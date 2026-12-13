@@ -4,13 +4,13 @@ Covers:
 - Plug-in binned mutual information against ``sklearn.metrics.mutual_info_score``
   (to 1e-13 abs).
 - Subtracted Miller-Madow bias correction against its plain-Python definition
-  (to 1e-13 abs), including exact null gating under non-unit weights.
+  (to 1e-13 abs), reading Kish's effective count under weights and decay.
 - Exponentially decayed MI against longhand / ``scipy.stats.entropy`` (to 1e-12 abs).
 - Windowed Spearman's rho against ``scipy.stats.spearmanr`` (to 1e-14 abs).
 - Windowed Kendall's tau-b against ``scipy.stats.kendalltau(..., variant="b")``
   (to 1e-14 abs).
 - Windowed Chatterjee's xi against ``scipy.stats.chatterjeexi`` on distinct ``x``
-  (to 1e-14 abs) and against arrival-order tie longhand with ties in ``x``.
+  (to 1e-14 abs) and averaged over random tie breaks with ties in ``x``.
 - ``ModelBank.dependence()`` parity with ``fit_predict`` / ``predict``, fresh
   reads under ``rank_every_rows > 1``, group filtering, readiness gating, and
   refusals.
@@ -819,8 +819,8 @@ def test_default_bin_warm_rows_scales_with_bins_and_cap():
     df = pl.DataFrame({"x": x, "y": x * x + 0.1 * rng.standard_normal(260)})
     s4 = rp.spec.dependence("d", targets=["y"], features=["x"], bins=4)
     out = rp.ModelBank([s4]).fit_predict(df)["d"].struct.unnest()
-    assert out["mi_x_y"][79] is None
-    assert out["mi_x_y"][80] is not None
+    assert out["mi_mm_x_y"][79] is None
+    assert out["mi_mm_x_y"][80] is not None
 
 
 def test_xi_ties_are_scipys_mean_over_random_tie_breaks():
@@ -928,3 +928,129 @@ def test_a_clock_window_reads_the_rows_in_it_against_scipy_and_sklearn(closed, r
             assert row["xi_x_y"] == pytest.approx(xi, abs=1e-12), f"row {i}"
         checked += 1
     assert checked > 100
+
+
+class TestDefaultMeasureMiMm:
+    """COV-02: ``dependence`` defaults to ``measures=["mi_mm"]`` (Miller-Madow
+    bias-corrected MI, unclamped below 0), centering independent columns near
+    0 across windows and half-lives."""
+
+    def test_default_measure_emits_mi_mm_and_matches_sklearn_plus_mm(self):
+        rng = np.random.default_rng(2026)
+        n = 300
+        x = rng.standard_normal(n)
+        y = x * x + 0.2 * rng.standard_normal(n)
+        edges = [-1.0, -0.3, 0.3, 1.0]
+        spec = rp.spec.dependence(
+            "d",
+            targets=["y"],
+            features=["x"],
+            bin_edges=[edges],
+            target_bin_edges=[edges],
+        )
+        bank = rp.ModelBank([spec])
+        out = bank.fit_predict(pl.DataFrame({"x": x, "y": y})).unnest("d")
+        assert "mi_mm_x_y" in out.columns
+        assert "mi_x_y" not in out.columns
+        tbl = bank.dependence("d")
+        assert "mi_mm" in tbl.columns
+        assert "mi" not in tbl.columns
+        # Oracle: sklearn mutual_info_score minus Miller-Madow correction by hand,
+        # and scipy chi2_contingency(lambda_="log-likelihood") for the G statistic.
+        spec_both = rp.spec.dependence(
+            "d",
+            targets=["y"],
+            features=["x"],
+            measures=["mi", "mi_mm"],
+            bin_edges=[edges],
+            target_bin_edges=[edges],
+        )
+        out_both = rp.ModelBank([spec_both]).fit_predict(pl.DataFrame({"x": x, "y": y})).unnest("d")
+        for i in [25, 100, n - 1]:
+            xb = np.searchsorted(edges, x[:i], side="right")
+            yb = np.searchsorted(edges, y[:i], side="right")
+            mi_sk = float(mutual_info_score(xb, yb))
+            b_x = len(np.unique(xb))
+            b_y = len(np.unique(yb))
+            b_xy = len(set(zip(xb.tolist(), yb.tolist(), strict=True)))
+            want_mm = mi_sk - (b_xy - b_x - b_y + 1) / (2.0 * i)
+            assert out["mi_mm_x_y"][i] == pytest.approx(want_mm, abs=1e-12), i
+            bx_n = len(edges) + 1
+            table = np.zeros((bx_n, bx_n), dtype=np.int64)
+            np.add.at(table, (xb, yb), 1)
+            table = table[table.sum(axis=1) > 0][:, table.sum(axis=0) > 0]
+            g_stat = float(
+                sp_stats.chi2_contingency(
+                    table, correction=False, lambda_="log-likelihood"
+                ).statistic
+            )
+            assert 2.0 * i * out_both["mi_x_y"][i] == pytest.approx(g_stat, abs=1e-10), i
+
+    @pytest.mark.parametrize(
+        ("mode", "param"),
+        [
+            ("window", 100),
+            ("window", 300),
+            ("window", 1000),
+            ("half_life", 50.0),
+            ("half_life", 200.0),
+            ("half_life", 1000.0),
+        ],
+    )
+    def test_independent_columns_mean_mi_mm_within_2_se_of_zero(self, mode, param):
+        """Under independence, default ``dependence`` (``mi_mm``, unclamped)
+        removes the plug-in ``O(B^2 / (2 N_e))`` bias across windows
+        100/300/1000 and half-lives 50/200/1000, preserves negative readings
+        (no clamping), sits within 2 SE of 0 (plus the exact second-order
+        ``O(B^4 / (6 N_e^2))`` multinomial remainder when ``5 B^2 ≈ N_e``),
+        and at fixed ``bins=4`` (where the second-order term is ``< 1e-4``)
+        sits strictly within 2 SE of 0."""
+        n_seeds = 40
+        readings = []
+        readings_b4 = []
+        for seed in range(n_seeds):
+            rng = np.random.default_rng(10_000 + seed)
+            if mode == "window":
+                n = max(2 * param + 400, 1400)
+                spec = rp.spec.dependence("d", targets=["y"], features=["x"], window_rows=param)
+                spec_b4 = rp.spec.dependence(
+                    "d4", targets=["y"], features=["x"], bins=4, window_rows=param
+                )
+                n_e = float(param)
+            else:
+                n = max(int(6 * param) + 1200, 2000)
+                spec = rp.spec.dependence("d", targets=["y"], features=["x"], half_life=param)
+                spec_b4 = rp.spec.dependence(
+                    "d4", targets=["y"], features=["x"], bins=4, half_life=param
+                )
+                lam = 0.5 ** (1.0 / param)
+                n_e = (1.0 + lam) / (1.0 - lam)
+            x = rng.standard_normal(n)
+            y = rng.standard_normal(n)
+            bank = rp.ModelBank([spec, spec_b4])
+            bank.fit(pl.DataFrame({"x": x, "y": y}))
+            val = bank.dependence("d")["mi_mm"][0]
+            val4 = bank.dependence("d4")["mi_mm"][0]
+            assert val is not None and math.isfinite(val)
+            assert val4 is not None and math.isfinite(val4)
+            readings.append(val)
+            readings_b4.append(val4)
+        arr = np.asarray(readings, dtype=float)
+        mean = float(arr.mean())
+        obs_sd = float(arr.std(ddof=1))
+        se = obs_sd / math.sqrt(len(arr))
+        b_def = max((b for b in range(2, 17) if 5 * b * b <= n_e), default=2)
+        second_order = (b_def**4) / (6.0 * n_e * n_e)
+        assert np.any(arr < 0.0), f"expected unclamped negative mi_mm readings for {mode}={param}"
+        assert abs(mean) < obs_sd, f"{mode}={param}: mean={mean:.6f}, obs_sd={obs_sd:.6f}"
+        assert abs(mean) <= 2.0 * se + second_order, (
+            f"{mode}={param}: mean={mean:.6f}, 2*se={2 * se:.6f}, O(B^4/N^2)={second_order:.6f}"
+        )
+        # With moderate bins=4 (negligible second-order term), strictly within 2 SE of 0.
+        arr4 = np.asarray(readings_b4, dtype=float)
+        mean4 = float(arr4.mean())
+        se4 = float(arr4.std(ddof=1) / math.sqrt(len(arr4)))
+        assert np.any(arr4 < 0.0)
+        assert abs(mean4) <= 2.0 * se4, (
+            f"{mode}={param} bins=4: mean={mean4:.6f}, 2*se={2 * se4:.6f}"
+        )

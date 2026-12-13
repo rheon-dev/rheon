@@ -454,7 +454,7 @@ pub use sgt::{
     GradHessStats, SgtClassifier, SgtClassifierCfg, SgtRegressor, SgtRegressorCfg, sgt_obs_reserve,
     sgt_tree_struct_bytes,
 };
-pub use shrink::{Fourth, ShrinkState, Shrinkage};
+pub use shrink::{DiagFourth, Fourth, ShrinkState, Shrinkage};
 pub use solve::{SpdFactor, quad_forms_logdet, solve_spd};
 pub use spec_ext::{
     ArchLm, DEFAULT_ARCH_LM_LAGS, MAX_WHITE_FULL_K, MAX_WHITE_SQUARES_K, SPEC_DIAG_CAP_BYTES,

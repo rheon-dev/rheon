@@ -2698,6 +2698,8 @@ use kish::{holds_observers, w2_seeded_bound, w2_seeded_rule};
 mod ftrl_aged;
 #[path = "state_fixtures_parts/kalman_discount.rs"]
 mod kalman_discount;
+#[path = "state_fixtures_parts/shrink_diag.rs"]
+mod shrink_diag;
 #[path = "state_fixtures_parts/smooth_span.rs"]
 mod smooth_span;
 

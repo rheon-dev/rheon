@@ -26,7 +26,7 @@ impl Bank {
         self.refuse_reading_if_broken()?;
         let keys = self.sorted_keys(spec, group)?;
         let (s, states) = (&self.specs[spec], &self.states[spec]);
-        let ModelKind::Dependence(d) = &s.model else {
+        let ModelKind::Dependence(_) = &s.model else {
             return Err(format!(
                 "spec {:?}: its model is {:?}, not \"dependence\", and only a dependence spec \
                  keeps nonlinear dependence tables. Name a dependence spec, or read a marginal \
@@ -35,7 +35,7 @@ impl Bank {
                 s.model.kind_name()
             ));
         };
-        let measures = d.measures_for_fields();
+        let measures = s.dependence_measures_for_fields();
         let min_weights = s.min_periods_per_target();
         let k = s.features.len();
 

@@ -17,7 +17,7 @@ For each `(feature, target)` pair, `dependence` maintains a binned joint histogr
 
 1. **Specify `targets` and `features`.** Every feature is paired with every target.
 2. **Choose statistics in `measures`.**
-   - `"mi_mm"` computes mutual information in nats with the Miller-Madow upward-bias correction (using Kish's `n_kish` under weights or decay). `"mi"` gives the uncorrected plug-in value.
+   - `"mi_mm"` (the default) computes mutual information in nats with the Miller-Madow upward-bias correction (using Kish's `n_kish` under weights or decay); a negative reading means no dependence was found (clamping at `0` reintroduces upward bias). `"mi"` gives the uncorrected plug-in value.
    - `"spearman"` and `"kendall"` compute rank correlations—sensitive to monotone curves, blind to symmetric shapes like parabolas.
    - `"xi"` (Chatterjee's xi) approaches `0` under independence and `1` whenever the target is any deterministic function of the feature, monotone or not.
 3. **Set `window_rows` or `window_size`.** Rank measures require a window (and cannot combine with finite `half_life`), and a window lets mutual information adapt to shifting relations. For mutual information alone, omitting the window runs over all history or with exponential decay via `half_life`.
@@ -114,7 +114,7 @@ Select dependence statistics, rolling window scope, binning behavior, and rank r
 
 | parameter | default | effect |
 |---|---|---|
-| `measures` | `["mi"]` | Subset of `"mi"`, `"mi_mm"` (bias-corrected), `"spearman"`, `"kendall"`, and `"xi"`. |
+| `measures` | `["mi_mm"]` | Subset of `"mi_mm"` (bias-corrected, unclamped below `0`), `"mi"` (plug-in), `"spearman"`, `"kendall"`, and `"xi"`. |
 | `window_rows` | `None` | Exact positive-weight row count kept for rank measures and adaptive bin edges. |
 | `window_size` | `None` | Clock-unit rolling window alternative to `window_rows` (refused beside finite `half_life`). |
 | `bins` | auto (up to `16`) | Number of bins per column (`2` to `65,534`) used by `"mi"` and `"mi_mm"`. |

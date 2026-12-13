@@ -60,9 +60,9 @@ standard error of a correlation of 0.3 over 2,000 rows: 0.0204
 
 ## Shrink a covariance as the stream runs
 
-When `ew_cov` fits many columns with a short half-life, few effective rows back each covariance entry, inflating the largest eigenvalues and crushing the smallest. Online shrinkage blends the sample covariance `S` with target `T = μ I` (`μ` being mean variance) as `(1 − s) S + s T`. Every second-moment output (`var`, `std`, `cov`, `corr`, `partial_corr`, `mahal`, and components) reads the shrunk matrix, while `mean` stays unchanged.
+When `ew_cov` fits many columns with a short half-life, few effective rows back each covariance entry, inflating the largest eigenvalues and crushing the smallest. Online shrinkage blends the sample covariance `S` with target `T` as `(1 − s) S + s T`. By default (`shrinkage_target="diagonal"`), `T = diag(S)` and `s` is estimated on the correlation matrix, leaving every feature's variance untouched and keeping correlations invariant when columns use different units. When every column shares one unit and you want eigenvalues shrunk together toward their mean variance `μ = tr(S)/p`, pass `shrinkage_target="identity"` (`T = μ I`). Every second-moment output (`var`, `std`, `cov`, `corr`, `partial_corr`, `mahal`, and components) reads the shrunk matrix, while `mean` stays unchanged.
 
-1. **Set `shrinkage=` on `ew_cov`.** `"ledoit_wolf"` and `"oas"` estimate intensity `s` dynamically on every row (matching scikit-learn's `LedoitWolf` and `OAS` formulas). Passing a float in `[0, 1]` fixes `s`, and `shrinkage_target=` replaces `μ I` with a custom `k × k` target matrix in feature units.
+1. **Set `shrinkage=` on `ew_cov`.** `"ledoit_wolf"` and `"oas"` estimate intensity `s` dynamically on every row (matching scikit-learn's `LedoitWolf` and Chen et al.'s `OAS` on standardized columns under `"diagonal"`, or in raw units under `"identity"`). Passing a float in `[0, 1]` fixes `s`, and `shrinkage_target=` also accepts a custom symmetric positive semidefinite `k × k` matrix in feature units.
 2. **Include `"shrinkage"` in `stats`** to emit each row's intensity `s`.
 3. **Evaluate predicted matrices with `rheon.corr.loss`** against a known or realized correlation matrix.
 
@@ -106,12 +106,12 @@ for name in settings:
 
 ```text
        none: mean s 0.00, mean qlike 2.9644
-ledoit_wolf: mean s 0.15, mean qlike 1.5858
-        oas: mean s 0.15, mean qlike 1.5822
-  fixed_0_2: mean s 0.20, mean qlike 1.2892
+ledoit_wolf: mean s 0.16, mean qlike 1.5630
+        oas: mean s 0.16, mean qlike 1.5607
+  fixed_0_2: mean s 0.20, mean qlike 1.2841
 ```
 
-At a 30-row half-life (~87 effective rows across 190 pairs), unshrunk correlations suffer a QLIKE loss of 2.96 per row. Both `"ledoit_wolf"` and `"oas"` automatically pick `s ≈ 0.15` and nearly halve that loss without hand-tuning, adapting automatically as the effective row count shifts. Fixed `s = 0.2` scores lower here only because the true structure is known in advance.
+At a 30-row half-life (~87 effective rows across 190 pairs), unshrunk correlations suffer a QLIKE loss of 2.96 per row. Both `"ledoit_wolf"` and `"oas"` automatically pick `s ≈ 0.16` and nearly halve that loss without hand-tuning, adapting automatically as the effective row count shifts. Fixed `s = 0.2` scores lower here only because the true structure is known in advance.
 
 ## Score a predicted correlation matrix
 
@@ -143,7 +143,7 @@ Control matrix projection, offline and online shrinkage, matrix loss scoring, an
 |---|---|---|
 | `tol`, `max_iter` (`corr.nearest`) | `1e-8`, `None` (`max(100, 4 * k)`) | Convergence tolerance and iteration limit for Higham's alternating projection onto valid correlation matrices (warns if stopped unconverged). |
 | `target`, `alpha` (`corr.shrink`) | `"constant"`, `None` | Shrinkage target (`"constant"` correlation or `"identity"`) and blending weight (`None` estimates Ledoit-Wolf intensity when `x` is passed). |
-| `shrinkage`, `shrinkage_target` (`ew_cov`) | `None`, `None` | Online covariance shrinkage: `"ledoit_wolf"`, `"oas"`, or a float in `[0, 1]` toward `μ I` or a custom `k × k` positive semidefinite target. |
+| `shrinkage`, `shrinkage_target` (`ew_cov`) | `None`, `"diagonal"` | Online covariance shrinkage: `"ledoit_wolf"`, `"oas"`, or a float in `[0, 1]` toward `diag(S)` (`"diagonal"`, per-feature scale-free), `μ I` (`"identity"`, same-unit eigenvalue shrinkage), or a custom `k × k` positive semidefinite target (fixed float only). |
 | `stats` (`ew_cov`) | `["mean", "std", "corr"]` | Include `"shrinkage"` in `stats` alongside `"corr"` or `"cov"` to emit each row's active shrinkage intensity `s`. |
 | `kind` (`corr.loss`) | `"qlike"` | Proper matrix scoring loss: `"qlike"`, Fisher-z `"z_mse"`, or Engle-Colacito `"minvar"`. |
 | `phi_a`, `phi_b` (`corr.fisher_se`) | `None`, `None` | Optional AR(1) autocorrelations adjusting Fisher's correlation standard error for serially dependent series. |
