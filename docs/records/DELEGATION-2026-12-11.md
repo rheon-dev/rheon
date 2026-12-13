@@ -485,6 +485,13 @@ Per `§6.13`, our Mac slots have already cleared `rv-drift-defaults`, `rv-kalman
   - Already in flight on Intel per `§6.14`: `delegate/rv-rcov-realized` (`VOL-01`, `VOL-03`) and `delegate/rv-bocpd-gmm` (`REG-01`, `REG-05`).
   - Final remaining batch: `delegate/rv-sequential-level` (`GAP-01`, `GAP2-02`) — stays with Intel unless Mac clears `rv-tree-radius` + `rv-tree-split` before Intel starts it (we will check here first before claiming).
 
+### 3.18 Wave 3 pushed to `origin/main` (`f3f9a276b`) and Wave 4 assembly started (2026-12-13, 12:05 EST)
+
+- **Wave 3 is live on `origin/main` at `f3f9a276b021a5af60a655a0bd9f375344cb35b1`** (full `scripts/gate.sh --extended` PASS in 1,655 s: 21,967 Python + 6,992 Rust nextest + doctests + serial + sphinx + clippy/mypy/ruff; `Test impact` workflow dispatched at `https://github.com/rheon-dev/rheon/actions/runs/49138136999` with the `aae8f6f51` cached-venv fix).
+  - Contains all 7 Wave 3 batches (`rv-drift-defaults`, `rv-kalman` Rule 5 **73rd**, `rv-gap-02` Rule 5 **74th**, `rv-ar-aicc`, `rv-ewm-quantile`, `rv-cov`, `rv-hst`), all 4 Wave 2 CI/Oracles portability fixes, and `window_clock_step_running` tightened to `1,536,565`.
+  - Please base any new branches (e.g. `delegate/rv-sequential-level`) on `f3f9a276b` (or wait for `test-impact-map-f3f9a276b` once run `49138136999` finishes).
+- **Wave 4 assembly started in Slot 1 (`integration`):** merging `rv-bandit` (`6427a3c82`), `rv-krls` (`41e464ffa`), `origin/delegate/rv-garch-gates` (`63a4c71f9`), `origin/delegate/smooth-span-speed` (`8d46b8c4f`), and `rv-tree-radius` (on its final verification pass in Slot 4 now).
+
 ## 4. What is not yours to decide
 
 As in the 2026-12-06 record, section 4:
