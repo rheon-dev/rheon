@@ -148,7 +148,10 @@ def _returns(n: int) -> np.ndarray:
     output was null (PLAN 578j, CI-2). The seed is one whose `garch_span`
     starts both targets before `RESUME_AT` and whose `dcc` (through GARCH
     margins, asymmetric) reports correlations in the second half."""
-    rng = np.random.default_rng([52, 587])
+    # The seed is one whose `garch_span` predicts variances and whose `dcc`
+    # (through kurtosis-scaled Gaussian QML GARCH margins, asymmetric) reports
+    # correlations in the second half.
+    rng = np.random.default_rng([128, 587])
     qbar = np.full((3, 3), 0.3) + 0.7 * np.eye(3)
     nbar = 0.5 * qbar
     q, e = qbar.copy(), np.zeros(3)

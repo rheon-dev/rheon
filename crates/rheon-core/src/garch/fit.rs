@@ -209,12 +209,168 @@ pub(super) fn clip_shape(shape: &mut [f64]) {
     }
 }
 
+/// Gaussian QML kurtosis variance-inflation factor for the start gates
+/// (Bollerslev and Wooldridge 1992; review 2026-12-11, VOL-02):
+/// `c_z = max(1, (κ̂_z − 1) / 2)` where
+/// `κ̂_z = (Σ w ẑ⁴ / Σ w) / (Σ w ẑ² / Σ w)²` at the fitted standardized
+/// residuals `ẑ² = y² / s`. Under conditionally i.i.d. innovations with
+/// kurtosis `κ`, the Gaussian QML score variance is `(κ − 1) / 2` times
+/// the expected information, so expected-Fisher gate SEs multiply by `√c_z`
+/// and the quasi-LR statistic divides by at least `c_z`. The floor of `1`
+/// prevents light-tailed or finite-sample downward fluctuations from
+/// relaxing the Gaussian gate. Scaling every weight by a power of two leaves
+/// `c_z` unchanged to the bit.
+pub(super) fn qml_kurtosis_scale(w_sum: f64, z2_sum: f64, z4_sum: f64) -> f64 {
+    if !(w_sum > 0.0 && w_sum.is_finite() && z2_sum > 0.0 && z2_sum.is_finite()) {
+        return 1.0;
+    }
+    let m2 = z2_sum / w_sum;
+    if !(m2 > 0.0 && m2.is_finite()) {
+        return 1.0;
+    }
+    let m4 = z4_sum / w_sum;
+    let kappa = (m4 / m2) / m2;
+    if kappa.is_nan() {
+        1.0
+    } else {
+        (0.5 * (kappa - 1.0)).max(1.0)
+    }
+}
+
+/// Kent (1982) / Satterthwaite (1946) QML likelihood-ratio variance factor
+/// on the `r = p − start` tested dynamics parameters (`start = 1` when `ω`
+/// is a free nuisance parameter under constant variance; `start = 0` under
+/// variance targeting):
+/// `c_satt = max(1, tr(M²) / tr(M))` where
+/// `M = (H_kish⁻¹)_{ψψ}⁻¹ (H_kish⁻¹ J_kish H_kish⁻¹)_{ψψ}`.
+///
+/// Under conditionally i.i.d. innovations with kurtosis `κ`, `M → c_z I_r`
+/// so `c_satt → c_z = (κ − 1) / 2`. When a Gaussian QML fit overfits nearby
+/// heavy-tailed outliers (e.g. i.i.d. `t(3)`), `(z² − 1)` correlates with
+/// `∂ln s / ∂ψ`, inflating the dominant eigenvalue of `M` beyond `c_z`;
+/// Satterthwaite's moment-matched scale `Σλᵢ² / Σλᵢ` captures that inflation
+/// on the tested subspace without penalizing genuine high-`α` Gaussian GARCH
+/// or exogenous variance jumps (`GARCH-X`). Normalized by `√(H_kish)_{ii}`
+/// for exact scale invariance under return/feature rescaling and bit-identity
+/// under power-of-two weight scaling.
+pub(super) fn kent_satterthwaite_scale(
+    h: &[f64],
+    j_kish: &[f64],
+    p: usize,
+    start: usize,
+    scale: f64,
+) -> f64 {
+    if !(scale > 0.0 && scale.is_finite())
+        || start >= p
+        || h.len() != p * p
+        || j_kish.len() != p * p
+    {
+        return 1.0;
+    }
+    let mut diag = vec![0.0; p];
+    for i in 0..p {
+        let d = h[i * p + i] * scale;
+        if !(d > 0.0 && d.is_finite()) {
+            return 1.0;
+        }
+        diag[i] = d.sqrt();
+    }
+    let mut h_c = vec![0.0; p * p];
+    let mut j_c = vec![0.0; p * p];
+    for i in 0..p {
+        for j in 0..p {
+            let inv_d = 1.0 / (diag[i] * diag[j]);
+            let hv = (h[i * p + j] * scale) * inv_d;
+            let jv = j_kish[i * p + j] * inv_d;
+            if !(hv.is_finite() && jv.is_finite()) {
+                return 1.0;
+            }
+            h_c[i * p + j] = hv;
+            j_c[i * p + j] = jv;
+        }
+    }
+    let mut h_inv = vec![0.0; p * p];
+    let mut rhs = vec![0.0; p];
+    for col in 0..p {
+        rhs.fill(0.0);
+        rhs[col] = 1.0;
+        let Some(x) = chol_solve(&h_c, p, &rhs) else {
+            return 1.0;
+        };
+        for row in 0..p {
+            if !x[row].is_finite() {
+                return 1.0;
+            }
+            h_inv[row * p + col] = x[row];
+        }
+    }
+    let mut tmp = vec![0.0; p * p];
+    for i in 0..p {
+        for k in 0..p {
+            let a = h_inv[i * p + k];
+            for j in 0..p {
+                tmp[i * p + j] += a * j_c[k * p + j];
+            }
+        }
+    }
+    let r = p - start;
+    let mut s_g = vec![0.0; r * r];
+    let mut s_bw = vec![0.0; r * r];
+    for a in 0..r {
+        let ia = start + a;
+        for b in 0..r {
+            let ib = start + b;
+            s_g[a * r + b] = h_inv[ia * p + ib];
+            let mut sum = 0.0;
+            for k in 0..p {
+                sum += tmp[ia * p + k] * h_inv[k * p + ib];
+            }
+            if !sum.is_finite() {
+                return 1.0;
+            }
+            s_bw[a * r + b] = sum;
+        }
+    }
+    let mut m_d = vec![0.0; r * r];
+    let mut col_rhs = vec![0.0; r];
+    for col in 0..r {
+        for row in 0..r {
+            col_rhs[row] = s_bw[row * r + col];
+        }
+        let Some(x) = chol_solve(&s_g, r, &col_rhs) else {
+            return 1.0;
+        };
+        for row in 0..r {
+            if !x[row].is_finite() {
+                return 1.0;
+            }
+            m_d[row * r + col] = x[row];
+        }
+    }
+    let mut tr1 = 0.0;
+    let mut tr2 = 0.0;
+    for a in 0..r {
+        tr1 += m_d[a * r + a];
+        for b in 0..r {
+            tr2 += m_d[a * r + b] * m_d[b * r + a];
+        }
+    }
+    if tr1 > 0.0 && tr1.is_finite() && tr2.is_finite() {
+        (tr2 / tr1).max(1.0)
+    } else {
+        1.0
+    }
+}
+
 /// The buffer's weighted log-likelihood under a GARCH, GJR or EGARCH `θ`
 /// (all `k` parameters, the last `q` the inputs' `π`, the rows' inputs `xs`
 /// in order, `q` a row), with the shape `shape` (empty: normal), its
-/// gradient in `(θ, shape)` and its matrix.
+/// gradient in `(θ, shape)` and its matrix. When `m == 0 && grad`, also
+/// returns the fitted standardized-residual QML kurtosis factor
+/// [`qml_kurtosis_scale`] and (when `kish_scale > 0`) the Kish-scaled
+/// Bollerslev-Wooldridge score outer product `J = Σ (scale · w_t)² g_t g_tᵀ`.
 #[allow(clippy::too_many_arguments)]
-fn likelihood(
+fn likelihood_eval(
     vol: GarchVol,
     dist: GarchDist,
     k: usize,
@@ -224,7 +380,8 @@ fn likelihood(
     bc: f64,
     x: &[f64],
     grad: bool,
-) -> Eval {
+    kish_scale: f64,
+) -> (Eval, f64, Vec<f64>) {
     let m = x.len() - k;
     let p = k + m;
     let (theta, shape) = x.split_at(k);
@@ -234,7 +391,7 @@ fn likelihood(
         _ => (shape[0], shape[1]),
     };
     if m > 0 && !((NU_LO..=NU_HI).contains(&nu) && lam.abs() < 1.0) {
-        return Eval::bad(p);
+        return (Eval::bad(p), 1.0, Vec::new());
     }
     let skew = dist == GarchDist::Skewt;
     let mut filter = Filter::new(vol, k, 0, bc);
@@ -245,22 +402,47 @@ fn likelihood(
         g: vec![0.0; p],
         h: vec![0.0; p * p],
     };
+    let want_meat = m == 0 && grad && kish_scale > 0.0 && kish_scale.is_finite();
+    let mut j_kish = if want_meat {
+        vec![0.0; k * k]
+    } else {
+        Vec::new()
+    };
     let mut row = [0.0; MAX_K + 2];
     let level = bound_level(vol, rows);
+    let (mut w_sum, mut z2_sum, mut z4_sum) = (0.0, 0.0, 0.0);
     for (t, r) in rows.iter().enumerate() {
         let (y, w) = (r[0], r[1]);
         let s = filter.predict(vol, theta, &xs[t * q..(t + 1) * q], dl, level);
         if !(s > 0.0 && s.is_finite() && dl.iter().all(|d| d.is_finite())) {
-            return Eval::bad(p);
+            return (Eval::bad(p), 1.0, Vec::new());
         }
         if m == 0 {
-            e.f -= 0.5 * w * (LN_2PI + math::ln(s) + y * y / s);
+            let z2 = y * y / s;
+            e.f -= 0.5 * w * (LN_2PI + math::ln(s) + z2);
             if grad {
-                let res = y * y / s - 1.0;
-                for i in 0..k {
-                    e.g[i] += 0.5 * w * res * dl[i];
-                    for j in 0..k {
-                        e.h[i * p + j] += 0.5 * w * dl[i] * dl[j];
+                w_sum += w;
+                z2_sum += w * z2;
+                z4_sum += w * (z2 * z2);
+                let res = z2 - 1.0;
+                if want_meat {
+                    let wk = kish_scale * w;
+                    let wk2 = wk * wk;
+                    let s_fac = 0.5 * res;
+                    for i in 0..k {
+                        let gi = s_fac * dl[i];
+                        e.g[i] += w * gi;
+                        for j in 0..k {
+                            e.h[i * p + j] += 0.5 * w * dl[i] * dl[j];
+                            j_kish[i * k + j] += wk2 * gi * (s_fac * dl[j]);
+                        }
+                    }
+                } else {
+                    for i in 0..k {
+                        e.g[i] += 0.5 * w * res * dl[i];
+                        for j in 0..k {
+                            e.h[i * p + j] += 0.5 * w * dl[i] * dl[j];
+                        }
                     }
                 }
             }
@@ -287,17 +469,46 @@ fn likelihood(
         filter.push(vol, y, s, dl);
     }
     if !e.f.is_finite() {
-        return Eval::bad(p);
+        return (Eval::bad(p), 1.0, Vec::new());
     }
-    e
+    let c = if m == 0 && grad {
+        qml_kurtosis_scale(w_sum, z2_sum, z4_sum)
+    } else {
+        1.0
+    };
+    (e, c, j_kish)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn likelihood(
+    vol: GarchVol,
+    dist: GarchDist,
+    k: usize,
+    q: usize,
+    rows: &[[f64; 2]],
+    xs: &[f64],
+    bc: f64,
+    x: &[f64],
+    grad: bool,
+) -> Eval {
+    likelihood_eval(vol, dist, k, q, rows, xs, bc, x, grad, 0.0).0
 }
 
 /// The buffer's weighted Gaussian log-likelihood under FIGARCH's `θ`, its
 /// weights read once and each row's lags past the buffer's start the
-/// backcast.
-fn figarch_likelihood(rows: &[[f64; 2]], bc: f64, m: usize, theta: &[f64], grad: bool) -> Eval {
+/// backcast, together with its fitted standardized-residual QML kurtosis
+/// factor [`qml_kurtosis_scale`] and (when `grad && kish_scale > 0`) its
+/// Kish-scaled Bollerslev-Wooldridge score outer product `J`.
+fn figarch_likelihood_eval(
+    rows: &[[f64; 2]],
+    bc: f64,
+    m: usize,
+    theta: &[f64],
+    grad: bool,
+    kish_scale: f64,
+) -> (Eval, f64, Vec<f64>) {
     if !(theta[0] > 0.0 && (0.0..1.0).contains(&theta[3]) && (0.0..1.0).contains(&theta[2])) {
-        return Eval::bad(4);
+        return (Eval::bad(4), 1.0, Vec::new());
     }
     // weights, and the tail sums past each lag the buffer reaches
     let mut wts = vec![[0.0; 4]; m + 2];
@@ -317,6 +528,9 @@ fn figarch_likelihood(rows: &[[f64; 2]], bc: f64, m: usize, theta: &[f64], grad:
         g: vec![0.0; 4],
         h: vec![0.0; 16],
     };
+    let want_meat = grad && kish_scale > 0.0 && kish_scale.is_finite();
+    let mut j_kish = if want_meat { vec![0.0; 16] } else { Vec::new() };
+    let (mut w_sum, mut z2_sum, mut z4_sum) = (0.0, 0.0, 0.0);
     for (t, r) in rows.iter().enumerate() {
         let reach = t.min(m);
         let mut acc = [0.0; 4];
@@ -331,35 +545,63 @@ fn figarch_likelihood(rows: &[[f64; 2]], bc: f64, m: usize, theta: &[f64], grad:
         }
         let h = w0 + acc[0];
         if !(h > 0.0 && h.is_finite()) {
-            return Eval::bad(4);
+            return (Eval::bad(4), 1.0, Vec::new());
         }
         let (y2, w) = (r[0] * r[0], r[1]);
-        e.f -= 0.5 * w * (LN_2PI + math::ln(h) + y2 / h);
+        let z2 = y2 / h;
+        e.f -= 0.5 * w * (LN_2PI + math::ln(h) + z2);
         if grad {
+            w_sum += w;
+            z2_sum += w * z2;
+            z4_sum += w * (z2 * z2);
             let dl = [
                 1.0 / one_b / h,
                 acc[1] / h,
                 acc[2] / h,
                 (acc[3] + w0 / one_b) / h,
             ];
-            let res = y2 / h - 1.0;
-            for i in 0..4 {
-                e.g[i] += 0.5 * w * res * dl[i];
-                for j in 0..4 {
-                    e.h[i * 4 + j] += 0.5 * w * dl[i] * dl[j];
+            let res = z2 - 1.0;
+            if want_meat {
+                let wk = kish_scale * w;
+                let wk2 = wk * wk;
+                let s_fac = 0.5 * res;
+                for i in 0..4 {
+                    let gi = s_fac * dl[i];
+                    e.g[i] += w * gi;
+                    for j in 0..4 {
+                        e.h[i * 4 + j] += 0.5 * w * dl[i] * dl[j];
+                        j_kish[i * 4 + j] += wk2 * gi * (s_fac * dl[j]);
+                    }
+                }
+            } else {
+                for i in 0..4 {
+                    e.g[i] += 0.5 * w * res * dl[i];
+                    for j in 0..4 {
+                        e.h[i * 4 + j] += 0.5 * w * dl[i] * dl[j];
+                    }
                 }
             }
         }
     }
     if !e.f.is_finite() {
-        return Eval::bad(4);
+        return (Eval::bad(4), 1.0, Vec::new());
     }
-    e
+    let c = if grad {
+        qml_kurtosis_scale(w_sum, z2_sum, z4_sum)
+    } else {
+        1.0
+    };
+    (e, c, j_kish)
+}
+
+fn figarch_likelihood(rows: &[[f64; 2]], bc: f64, m: usize, theta: &[f64], grad: bool) -> Eval {
+    figarch_likelihood_eval(rows, bc, m, theta, grad, 0.0).0
 }
 
 /// The variance-targeted likelihood in the free `φ`, `ω = v (1 − c·φ)`:
 /// the chain rule takes the full gradient `g` to `g_φ − v c g_ω`.
-fn targeted(
+#[allow(clippy::too_many_arguments)]
+fn targeted_eval(
     vol: GarchVol,
     rows: &[[f64; 2]],
     bc: f64,
@@ -367,14 +609,26 @@ fn targeted(
     c: &[f64],
     phi: &[f64],
     grad: bool,
-) -> Eval {
+    kish_scale: f64,
+) -> (Eval, f64, Vec<f64>) {
     let q = phi.len();
     let k = q + 1;
     let mut theta = vec![v * (1.0 - c.iter().zip(phi).map(|(c, p)| c * p).sum::<f64>())];
     theta.extend_from_slice(phi);
-    let full = likelihood(vol, GarchDist::Normal, k, 0, rows, &[], bc, &theta, grad);
+    let (full, qml_scale, full_j) = likelihood_eval(
+        vol,
+        GarchDist::Normal,
+        k,
+        0,
+        rows,
+        &[],
+        bc,
+        &theta,
+        grad,
+        kish_scale,
+    );
     if !full.f.is_finite() {
-        return Eval::bad(q);
+        return (Eval::bad(q), 1.0, Vec::new());
     }
     // J (k × q): ∂θ/∂φ, first row −v c, then the identity
     let jac = |i: usize, j: usize| {
@@ -391,17 +645,39 @@ fn targeted(
         g: vec![0.0; q],
         h: vec![0.0; q * q],
     };
+    let mut j_out = if full_j.is_empty() {
+        Vec::new()
+    } else {
+        vec![0.0; q * q]
+    };
     for a in 0..q {
         for i in 0..k {
             e.g[a] += jac(i, a) * full.g[i];
             for b in 0..q {
                 for j in 0..k {
-                    e.h[a * q + b] += jac(i, a) * full.h[i * k + j] * jac(j, b);
+                    let ji = jac(i, a);
+                    let jj = jac(j, b);
+                    e.h[a * q + b] += ji * full.h[i * k + j] * jj;
+                    if !j_out.is_empty() {
+                        j_out[a * q + b] += ji * full_j[i * k + j] * jj;
+                    }
                 }
             }
         }
     }
-    e
+    (e, qml_scale, j_out)
+}
+
+fn targeted(
+    vol: GarchVol,
+    rows: &[[f64; 2]],
+    bc: f64,
+    v: f64,
+    c: &[f64],
+    phi: &[f64],
+    grad: bool,
+) -> Eval {
+    targeted_eval(vol, rows, bc, v, c, phi, grad, 0.0).0
 }
 
 /// GARCH-type starting grid at mean square `v`: `α` in `{0.02, 0.05, 0.1}`,
@@ -565,6 +841,7 @@ pub(super) fn fisher_se(h: &[f64], p: usize, scale: f64, idx: usize) -> f64 {
 /// The asymptotic standard error of FIGARCH's `d` (index 2 of `(ω, φ, d,
 /// β)`) from the start's expected Gaussian Fisher information `h` (4 × 4,
 /// row-major) at Kish's scale `scale = Σw / Σw²`: `√((scale · H)⁻¹₂₂)`.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(super) fn figarch_d_se(h: &[f64], scale: f64) -> f64 {
     fisher_se(h, 4, scale, 2)
 }
@@ -660,8 +937,18 @@ pub(super) fn params_se_identified(
     theta: &[f64],
     eval_h: &[f64],
     scale: f64,
+    qml_scale: f64,
     floor: f64,
 ) -> bool {
+    // Under Gaussian QML (`dist == Normal`), expected-Fisher gate SEs multiply
+    // by `√c_z` (`c_z = max(1, (κ̂_z − 1)/2)`), equivalent to dividing Kish's
+    // information scale by `c_z` (review 2026-12-11, VOL-02). Student-t and
+    // skew-t carry the tail directly in their likelihood (`se_scale == scale`).
+    let se_scale = if dist == GarchDist::Normal {
+        scale / qml_scale
+    } else {
+        scale
+    };
     // A bound the set holds at every step is no hypothesis the rows must
     // reject: on it a relative test of its distance has no answer at any
     // number of rows, and is not read (review 584, M3-2). The persistence
@@ -701,11 +988,12 @@ pub(super) fn params_se_identified(
         // target's own ARMA(1,1) long-run relative SE (Bollerslev 1986;
         // Francq-Horváth-Zakoïan 2011): r_t² − v̄ = ((1 − β L)/(1 − P L))(r_t² − s_t),
         // requiring SE(ln v̄) ≤ 2 · PARAM_SE_CUT = 1 / Φ⁻¹(0.9995) (99.9% CI
-        // for v̄ within a factor of e on either side).
+        // for v̄ within a factor of e on either side). `u2_sum / w_sum` already
+        // reflects the empirical fourth moment, so `n_kish` uses unscaled `scale`.
         let (om, a, b) = (theta[0], theta[1], theta[2]);
-        let se_a = fisher_se(eval_h, 2, scale, 0);
-        let se_b = fisher_se(eval_h, 2, scale, 1);
-        let se_p = fisher_lin_se(eval_h, 2, scale, &[1.0, 1.0]);
+        let se_a = fisher_se(eval_h, 2, se_scale, 0);
+        let se_b = fisher_se(eval_h, 2, se_scale, 1);
+        let se_p = fisher_lin_se(eval_h, 2, se_scale, &[1.0, 1.0]);
         let mean_rev = 1.0 - a - b;
         if !(a > 0.0
             && mean_rev > 0.0
@@ -756,19 +1044,20 @@ pub(super) fn params_se_identified(
     let check_vol = |h: &[f64], p: usize| -> bool {
         let dyn_ok = match vol {
             GarchVol::Garch => {
-                fisher_se(h, p, scale, 1) <= param_cut && fisher_se(h, p, scale, 2) <= param_cut
+                fisher_se(h, p, se_scale, 1) <= param_cut
+                    && fisher_se(h, p, se_scale, 2) <= param_cut
             }
             GarchVol::Gjr => {
-                fisher_se(h, p, scale, 1) <= param_cut
-                    && fisher_se(h, p, scale, 2) <= param_cut
-                    && fisher_se(h, p, scale, 3) <= param_cut
+                fisher_se(h, p, se_scale, 1) <= param_cut
+                    && fisher_se(h, p, se_scale, 2) <= param_cut
+                    && fisher_se(h, p, se_scale, 3) <= param_cut
             }
             GarchVol::Egarch => {
-                fisher_se(h, p, scale, 1) <= param_cut
-                    && 0.5 * fisher_se(h, p, scale, 2) <= param_cut
-                    && fisher_se(h, p, scale, 3) <= param_cut
+                fisher_se(h, p, se_scale, 1) <= param_cut
+                    && 0.5 * fisher_se(h, p, se_scale, 2) <= param_cut
+                    && fisher_se(h, p, se_scale, 3) <= param_cut
             }
-            GarchVol::Figarch => fisher_se(h, p, scale, 2) <= param_cut,
+            GarchVol::Figarch => fisher_se(h, p, se_scale, 2) <= param_cut,
         };
         if !dyn_ok {
             return false;
@@ -780,7 +1069,7 @@ pub(super) fn params_se_identified(
         // to clear the same relative-SE handoff cuts.
         if q == 0 && matches!(vol, GarchVol::Garch | GarchVol::Gjr) {
             let om = theta[0];
-            let se_om = fisher_se(h, p, scale, 0);
+            let se_om = fisher_se(h, p, se_scale, 0);
             if !om.is_finite()
                 || om <= 0.0
                 || !se_om.is_finite()
@@ -806,12 +1095,12 @@ pub(super) fn params_se_identified(
                     theta[1] + 0.5 * theta[2] + theta[3],
                 )
             };
-            let se_fb = fisher_lin_se(h, p, scale, &cf);
+            let se_fb = fisher_lin_se(h, p, se_scale, &cf);
             if !fb.is_finite() || fb <= 0.0 || !se_fb.is_finite() || se_fb > fb_cut * fb {
                 return false;
             }
             let mean_rev = 1.0 - pers;
-            let se_p = fisher_lin_se(h, p, scale, &cp);
+            let se_p = fisher_lin_se(h, p, se_scale, &cp);
             if !mean_rev.is_finite()
                 || mean_rev <= 0.0
                 || !se_p.is_finite()
@@ -821,12 +1110,12 @@ pub(super) fn params_se_identified(
             }
         } else if adaptive && q == 0 && vol == GarchVol::Egarch {
             let fb = theta[1];
-            let se_fb = fisher_se(h, p, scale, 1);
+            let se_fb = fisher_se(h, p, se_scale, 1);
             if !fb.is_finite() || fb <= 0.0 || !se_fb.is_finite() || se_fb > fb_cut * fb {
                 return false;
             }
             let mean_rev = 1.0 - theta[3];
-            let se_b = fisher_se(h, p, scale, 3);
+            let se_b = fisher_se(h, p, se_scale, 3);
             if !mean_rev.is_finite()
                 || mean_rev <= 0.0
                 || !se_b.is_finite()
@@ -930,6 +1219,15 @@ pub(super) struct StartFit {
     /// skewed t) are localized inside their domains at `α = 0.001`
     /// ([`localized`], [`fisher_cov`]).
     pub se_ok: bool,
+    /// Gaussian QML likelihood-ratio factor `max(c_z, c_satt)` dividing `lr`
+    /// (`1.0` for `dist = "t"` and `"skewt"`).
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub lr_scale: f64,
+    /// Gaussian QML fitted standardized-residual kurtosis factor
+    /// `c_z = max(1, (κ̂_z − 1) / 2)` scaling expected-Fisher gate SEs by `√c_z`
+    /// (`1.0` for `dist = "t"` and `"skewt"`).
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub qml_scale: f64,
 }
 
 impl StartFit {
@@ -955,6 +1253,8 @@ impl StartFit {
             collinear: false,
             d_se: None,
             se_ok: true,
+            lr_scale: 1.0,
+            qml_scale: 1.0,
         }
     }
 }
@@ -1129,7 +1429,17 @@ pub(super) fn fit(
             |f: &Fit| decrement_in(&obj, &f.theta, &[1.0, 1.0], &|x, m| in_metric(&set, x, m));
         let theta = vec![v * (1.0 - a - b), a, b];
         let mut got = StartFit::of(fit, theta, &in_set, f0, scale);
-        let info = obj(&[a, b], true);
+        let (info, qml_scale, j_kish) =
+            self::targeted_eval(vol, rows, bc, v, &[1.0, 1.0], &[a, b], true, scale);
+        let qml_scale = if info.f.is_finite() { qml_scale } else { 1.0 };
+        let lr_scale = if info.f.is_finite() {
+            qml_scale.max(kent_satterthwaite_scale(&info.h, &j_kish, 2, 0, scale))
+        } else {
+            1.0
+        };
+        got.lr_scale = lr_scale;
+        got.qml_scale = qml_scale;
+        got.lr /= lr_scale;
         got.se_ok = info.f.is_finite()
             && params_se_identified(
                 vol,
@@ -1144,6 +1454,7 @@ pub(super) fn fit(
                 &got.theta,
                 &info.h,
                 scale,
+                qml_scale,
                 floor,
             );
         return Some(got);
@@ -1174,13 +1485,23 @@ pub(super) fn fit(
                 |f: &Fit| decrement_in(&obj, &f.theta, &units, &|x, m| in_metric(&set, x, m));
             let theta = fit.theta.clone();
             let mut got = StartFit::of(fit, theta, &in_set, f0, scale);
-            let info = likelihood(vol, dist, k, q, rows, xs, bc, &got.theta, true);
+            let (info, qml_scale, j_kish) =
+                likelihood_eval(vol, dist, k, q, rows, xs, bc, &got.theta, true, scale);
+            let qml_scale = if info.f.is_finite() { qml_scale } else { 1.0 };
+            let lr_scale = if info.f.is_finite() {
+                qml_scale.max(kent_satterthwaite_scale(&info.h, &j_kish, k, 1, scale))
+            } else {
+                1.0
+            };
+            got.lr_scale = lr_scale;
+            got.qml_scale = qml_scale;
+            got.lr /= lr_scale;
             got.collinear =
                 q > 0 && (!info.f.is_finite() || collinear(&info.h, got.theta.len(), k));
             got.se_ok = info.f.is_finite()
                 && params_se_identified(
                     vol, dist, false, adaptive, k, q, rows, xs, bc, &got.theta, &info.h, scale,
-                    floor,
+                    qml_scale, floor,
                 );
             Some(got)
         }
@@ -1208,13 +1529,24 @@ pub(super) fn fit(
                 |f: &Fit| decrement_in(&obj, &f.theta, &units, &|x, m| in_metric(&set, x, m));
             let theta = fit.theta.clone();
             let mut got = StartFit::of(fit, theta, &in_set, f0, scale);
-            let info = figarch_likelihood(rows, bc, trunc, &got.theta, true);
+            let (info, qml_scale, j_kish) =
+                figarch_likelihood_eval(rows, bc, trunc, &got.theta, true, scale);
+            let qml_scale = if info.f.is_finite() { qml_scale } else { 1.0 };
+            let lr_scale = if info.f.is_finite() {
+                qml_scale.max(kent_satterthwaite_scale(&info.h, &j_kish, 4, 1, scale))
+            } else {
+                1.0
+            };
+            let se_scale = scale / qml_scale;
+            got.lr_scale = lr_scale;
+            got.qml_scale = qml_scale;
+            got.lr /= lr_scale;
             let (se_d, se_om, se_phi, se_beta) = if info.f.is_finite() {
                 (
-                    figarch_d_se(&info.h, scale),
-                    fisher_se(&info.h, 4, scale, 0),
-                    fisher_se(&info.h, 4, scale, 1),
-                    fisher_se(&info.h, 4, scale, 3),
+                    figarch_d_se(&info.h, se_scale),
+                    fisher_se(&info.h, 4, se_scale, 0),
+                    fisher_se(&info.h, 4, se_scale, 1),
+                    fisher_se(&info.h, 4, se_scale, 3),
                 )
             } else {
                 (f64::INFINITY, f64::INFINITY, f64::INFINITY, f64::INFINITY)
@@ -1282,13 +1614,29 @@ pub(super) fn fit(
                 |f: &Fit| decrement_in(&obj, &f.theta, &units, &|x, mm| in_metric(&full, x, mm));
             let theta = fit.theta.clone();
             let mut got = StartFit::of(fit, theta, &in_set, f0, scale);
-            let info = likelihood(vol, dist, k, q, rows, xs, bc, &got.theta, true);
+            let (info, qml_scale, j_kish) =
+                likelihood_eval(vol, dist, k, q, rows, xs, bc, &got.theta, true, scale);
+            let qml_scale = if dist == GarchDist::Normal && info.f.is_finite() {
+                qml_scale
+            } else {
+                1.0
+            };
+            let lr_scale = if dist == GarchDist::Normal && info.f.is_finite() {
+                qml_scale.max(kent_satterthwaite_scale(&info.h, &j_kish, k, 1, scale))
+            } else {
+                1.0
+            };
+            got.lr_scale = lr_scale;
+            got.qml_scale = qml_scale;
+            if dist == GarchDist::Normal {
+                got.lr /= lr_scale;
+            }
             got.collinear =
                 q > 0 && (!info.f.is_finite() || collinear(&info.h, got.theta.len(), k));
             got.se_ok = info.f.is_finite()
                 && params_se_identified(
                     vol, dist, false, adaptive, k, q, rows, xs, bc, &got.theta, &info.h, scale,
-                    floor,
+                    qml_scale, floor,
                 );
             Some(got)
         }
