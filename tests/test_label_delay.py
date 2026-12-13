@@ -1671,7 +1671,6 @@ DOUBLED: dict[str, dict] = {
     # late folds the same rows in the same order.
     "ewm_moments": {},
     "ewridge": {},
-    "ftrl": {},
     # `garch` and `dcc` refuse a delay (review 584, P3-1 and P4a-3): their
     # prediction is the one-step variance after the newest return learned,
     # which under a delay is the delay's rows behind the row predicted.
@@ -1710,6 +1709,7 @@ DOUBLED: dict[str, dict] = {
     # native run's first learned row does, so the prior decays alike.
     "rls": {},
     # With the scaler off; on, `NOT_DOUBLED` says why not.
+    "ftrl": {"standardize": False},
     "sgd": {"standardize": False},
     "pa": {"standardize": False},
     "sgd_huber": {"standardize": False},
@@ -1763,6 +1763,12 @@ NOT_DOUBLED: dict[str, tuple[str, dict, float, str]] = {
     ),
     "pa-scaled": (
         "folds the row into its scaler's moments over that clock while the scaler warms up",
+        {},
+        5.0,
+        "pred_y",
+    ),
+    "ftrl-scaled": (
+        "folds the row into its scaler's moments over that clock",
         {},
         5.0,
         "pred_y",

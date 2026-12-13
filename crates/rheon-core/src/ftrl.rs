@@ -17,56 +17,66 @@
 //! probability, `g_i = (p - y) * z_i * w` the gradient):
 //!
 //! ```text
-//! predict: b_i = 0 if |zz_i| <= l1
-//!              = -(zz_i - sign(zz_i) l1) / (beta/alpha + d_i + l2)          under a half_life
-//!              = -(zz_i - sign(zz_i) l1) / ((beta + sqrt(n_i))/alpha + l2)  without one
+//! predict: b_0 = -zz_0 / d_0                                               intercept, under a half_life
+//!              = -zz_0 / ((beta + sqrt(n_0)) / alpha)                      intercept, without one
+//!          b_i = 0 if |zz_i| <= l1                                         slopes (i >= 1, or all when no intercept)
+//!              = -(zz_i - sign(zz_i) l1) / (d_i + l2)                      under a half_life
+//!              = -(zz_i - sign(zz_i) l1) / ((beta + sqrt(n_i))/alpha + l2) without one
 //!          p   = sigmoid(z . b)
-//! decay:   n_i <- lam·n_i ;  zz_i <- lam·zz_i ;  d_i <- lam·d_i
+//! decay:   n_i <- lam²·n_i ;  zz_i <- lam·zz_i ;  d_i <- lam·d_i
 //!          (on a row that teaches the target, lam over the clock since the last one that did)
 //! update:  s_i = (sqrt(n_i + g_i^2) - sqrt(n_i)) / alpha
 //!          zz_i += g_i - s_i b_i ;  n_i += g_i^2 ;  d_i += s_i
 //! ```
 //!
-//! **What a half-life does here** (review 2026-09-12, C24). The proximal
-//! weight is a closed form in sums, and the sums decay. Without decay `d`
-//! telescopes to `sqrt(n)/alpha`, and the model is river's `FTRLProximal`,
-//! computed as river computes it (T-R1). Under a half-life `d` is the
-//! discounted sum of the steps themselves; decaying `n` inside the square
-//! root instead shrank every coefficient toward zero on every row, and a
-//! constant target of 5 settled at 2.25 at `half_life = 100`.
+//! **What a half-life does here** (review 2026-09-12, C24; review 2026-12-11,
+//! GLM-01). The proximal weight is a closed form in sums, and the sums decay.
+//! Without decay `d` (seeded at `beta/alpha` under decay) telescopes to
+//! `(beta + sqrt(n))/alpha`, and the model is river's `FTRLProximal`,
+//! computed as river computes it (T-R1, with `fit_intercept = false` or
+//! `l1 = l2 = 0`). Under a half-life `d` starts at the round-0 proximal
+//! weight `beta/alpha` and accumulates the discounted steps `s_i` themselves,
+//! while `n` (a sum of *squared* gradients) decays by `lam²` so that `sqrt(n)`
+//! ages by `lam` alongside `zz` and `d`. That keeps the telescoping identity
+//! `d_t = p_t·(beta/alpha) + sqrt(n_t)/alpha` (with `p_t = Π lam_r`) at every
+//! step, ensuring every single-row move stays bounded by `|Δb| ≤ alpha` across
+//! gaps and extreme gradients alike. Leaving `beta/alpha` un-aged made it a
+//! permanent ridge toward 0 that pulled rare-event rates toward 0.5 (1% read
+//! 14.5% at `half_life = 100`).
 //!
-//! **The objective under a half-life** (docs/PLAN.md task 215). After a
-//! row that teaches the target at clock `t`, its coefficients minimize
+//! **The objective under a half-life** (docs/PLAN.md task 215; review
+//! 2026-12-11, GLM-01). After a row that teaches the target at clock `t`
+//! (with `t_0` the clock of the first row that taught it), its coefficients
+//! minimize
 //!
 //! ```text
-//! Σ_s lam^(t − t_s)·(g_s·b + σ_s/2·|b − b_s|²)  +  l1·|b|₁  +  (beta/alpha + l2)/2·|b|²
+//! lam^(t − t_0)·(beta / (2 alpha))·|b|²
+//!   + Σ_s lam^(t − t_s)·(g_s·b + σ_s/2·|b − b_s|²)
+//!   + l1·|b_slopes|₁  +  (l2/2)·|b_slopes|²
 //! ```
 //!
 //! over the rows `s` that taught it, `σ_s` a row's proximal step and `b_s`
-//! the fit it was scored with: FTRL's fixed regularizer against linearized
-//! losses weighted by their age on the clock. `zz = Σ lam^age·(g_s − σ_s·b_s)`,
-//! `n` and `d` are those sums, and the penalties are not, so old evidence
-//! counts for less against the prior. In steady state the penalties act as
-//! a mean-scale ridge of `(1 − lam)·(beta/alpha + l2)`, and a constant 5
-//! settles at `5/(1 + (1 − lam)(beta/alpha + l2))`, 4.65 at
-//! `half_life = 100` and 4.96 at 1000 -- the prior against the window's
-//! worth of evidence, which vanishes as the half-life grows.
+//! the fit it was scored with: every round's proximal term (round 0's
+//! `beta/alpha` included) is discounted by its age on the clock, and `l1` and
+//! `l2` act on the slopes only, leaving the intercept unpenalized at every
+//! half-life as `glm`, `expectile` and `ewridge` do. `zz = Σ lam^age·(g_s − σ_s·b_s)`,
+//! `n` and `d = lam^(t − t_0)·(beta/alpha) + Σ lam^age·σ_s` are those sums.
+//! Because `beta/alpha` ages out and the intercept is outside `l1`/`l2`, a
+//! constant target or a rare binary event has no permanent shrinkage toward 0
+//! (or 0.5); an explicit `l2 > 0` remains a fixed-mass ridge on the slopes,
+//! equivalent in steady state to a mean-scale ridge of `(1 − lam)·l2`.
 //!
-//! **Following a break** (docs/PLAN.md task 278, D-F). All three sums
-//! decay, so the step's divisor forgets on the half-life; what sets the
-//! pace is AdaGrad's normalised step. In steady state `n ≈ G²/(1 − lam)`
-//! and `d ≈ G/(2·alpha·sqrt(1 − lam))` for a coordinate's RMS gradient `G`,
-//! so once the sums hold the break's gradients a step `g/d` closes a
-//! coefficient on it at about `2·alpha·sqrt(1 − lam)` a row whatever the
-//! error, and a break that moves it by `D` takes about
-//! `D/(2·alpha·sqrt(1 − lam))` rows. That is an estimate, not a bound: just
-//! after the break, before the sums grow, one step can reach about `alpha`
-//! (task 338 stage 6a measured 0.020 a row over the first 100 rows after a
-//! break of 20 at `alpha = 0.1`, `half_life = 200`, against 0.0118, and 0.37-1.54 times the estimate to close 90%). Measured 0.011 a
-//! row against 0.012 from 4 to 12 half-lives after a break at
-//! `alpha = 0.1`, `half_life = 200` (tests/test_convergence.py,
-//! `test_ftrl_follows_a_break_at_the_pace_of_its_steps`). A larger `alpha`
-//! is faster and noisier; the trade is the caller's, as the learning rate.
+//! **Following a break** (docs/PLAN.md task 278, D-F; review 2026-12-11,
+//! GLM-01). All three sums decay, so the step's divisor forgets on the
+//! half-life; what sets the pace is AdaGrad's normalised step. In steady state
+//! `n ≈ G²/(1 − lam²) ≈ G²/(2(1 − lam))` and `d ≈ sqrt(n)/alpha ≈
+//! G/(alpha·sqrt(2(1 − lam)))` for a coordinate's RMS gradient `G`, so once
+//! the sums hold the break's gradients a step `g/d` closes a coefficient on it
+//! at about `alpha·sqrt(2(1 − lam))` a row whatever the error, and a break
+//! that moves it by `D` takes about `D/(alpha·sqrt(2(1 − lam)))` rows. That is
+//! an estimate, not a bound: just after the break, before the sums grow, one
+//! step can reach `alpha`. A larger `alpha` is faster and noisier; the trade
+//! is the caller's, as the learning rate.
 //!
 //! A row that teaches the target nothing -- absent, at weight 0, a label
 //! `strict_binary` refuses, or a gradient whose square would overflow --
@@ -74,48 +84,43 @@
 //! the decay the clock owes them, so the fit read on every row between,
 //! and that row's own prediction, is the one the last row that taught
 //! left. That row ages the sums by the whole clock since and learns.
-//! The gap ages the evidence and not the prior, so the fit after that row
-//! has given way to the prior as far as the gap went: a constant 5,
-//! settled at `half_life = 100`, stands at 0.75 of itself after a gap of
-//! one half-life, 0.51 after two and 0.15 after five.
+//! Because `zz` and `d` age together, the intercept (and any unpenalized
+//! slope) stands across a gap rather than collapsing toward zero, and even
+//! after a gap that empties the sums the next step is at most `alpha` from
+//! the fit held before the gap; an explicit `l1` or `l2` on the slopes still
+//! weighs at its fixed mass against the aged sums.
 //! A row of weight 0 is clock alone, as in every model (hard rule 9), and
-//! a null target is a weight of 0 for its target. Task 115 (d) scaled the
-//! penalties by `W/W*`, the target's weight over its weight on a clock that
-//! ran only on the rows that taught it, which spared that first row the
-//! meeting with the penalties at full size; a zero-weight row moved `W*`,
-//! the fit after the next row moved 1.9%, and no `W*` kept both rules
-//! (task 214), so the scale is gone. Waiting, a gap of any length cannot
-//! take the sums into the subnormal range. Without a half-life the model
-//! is river's to the bit, and Vowpal Wabbit's to its single precision.
+//! a null target is a weight of 0 for its target. Waiting, a gap of any
+//! length cannot take the sums into the subnormal range. Without a half-life
+//! the model with `fit_intercept = false` (or `l1 = l2 = 0`) is river's to
+//! the bit, and Vowpal Wabbit's to its single precision.
 //!
 //! **Row weights** (docs/PLAN.md task 151). The gradient is `(p − y)·z·w`,
-//! an importance weight as Vowpal Wabbit's, and `l1`, `l2` and `beta` are a
-//! prior of fixed mass against evidence that grows with weight and density:
-//! the regularizer above is fixed, which FTRL's regret bound rests on, so
-//! under a half-life the effective penalty is `l1 / W` for the weight the
-//! window holds. The sum-scale family, beside
-//! `rls`'s ridge, `ridge_scale` and `kalman`'s observation precision; the
-//! mean-scale sparse fit, invariant to both, is `lasso`.
+//! an importance weight as Vowpal Wabbit's, and `l1` and `l2` are a prior of
+//! fixed mass against evidence that grows with weight and density: under a
+//! half-life the effective slope penalty is `l1 / W` for the weight the
+//! window holds. The sum-scale family, beside `rls`'s ridge, `ridge_scale`
+//! and `kalman`'s observation precision; the mean-scale sparse fit, invariant
+//! to both, is `lasso`.
 //!
-//! **No centring** (docs/PLAN.md task 215). A coefficient's error reaches
-//! the prediction multiplied by the feature, so a feature at a level `L`
-//! costs the squared loss about `0.018·L` of error on the stream of
-//! `tests/held_values.rs` (18.3 at ±1e3, 1.8e6 at 1e8, 0.75 at 0.5); a
-//! caller standardizes or z-scores such a feature upstream, or sets
-//! `standardize`.
+//! **No centring without `standardize`** (docs/PLAN.md task 215). With
+//! `standardize = false`, a coefficient's error reaches the prediction
+//! multiplied by the feature, so a feature at a level `L` costs the squared
+//! loss about `0.0129·L` of error on the stream of `tests/held_values.rs`
+//! (12.9 at ±1e3, 1.29e6 at 1e8, 0.23 at 0.5).
 //!
-//! **`standardize`** (off by default; docs/PLAN.md task 569). `l1` zeroes
-//! a coefficient in the units it is learned in, and AdaGrad's rate is not
-//! invariant to a feature's scale, so on the features as they stand a
-//! feature measured in thousandths has gradients a thousandth the size and
-//! never clears an `l1` that a feature in thousands clears with noise
-//! alone. Under `standardize` the recursion above runs unchanged on
-//! `z = [1, z_1, ..]`, `z_i = (x_i − m_i)/s_i` (without an intercept
-//! `x_i/s_i`, `s_i` the root of the raw second moment), the moments being
-//! `sgd`'s scaler's: the features' EW moments on the model's clock with the
-//! row admitted, at one row's weight of the stream (the scaler's weight
-//! over its weighted rows), the history keeping at least `n/(n + 1)` of one
-//! row's weight into it, `n` Kish's count
+//! **`standardize`** (on by default from the bank; docs/PLAN.md task 569,
+//! review 2026-12-11 GLM-01). `l1` zeroes a coefficient in the units it is
+//! learned in, and AdaGrad's rate is not invariant to a feature's scale, so
+//! on the features as they stand a feature measured in thousandths has
+//! gradients a thousandth the size and never clears an `l1` that a feature
+//! in thousands clears with noise alone. Under `standardize` the recursion
+//! above runs unchanged on `z = [1, z_1, ..]`, `z_i = (x_i − m_i)/s_i`
+//! (without an intercept `x_i/s_i`, `s_i` the root of the raw second
+//! moment), the moments being `sgd`'s scaler's: the features' EW moments on
+//! the model's clock with the row admitted, at one row's weight of the
+//! stream (the scaler's weight over its weighted rows), the history keeping
+//! at least `n/(n + 1)` of one row's weight into it, `n` Kish's count
 //! ([`crate::Warmup::read_in_moments`], [`crate::SgdCfg::standardize`]). So
 //! `l1`, `l2`, `alpha` and `beta` act on every feature in units of its
 //! spread, and a coefficient is zeroed when its evidence in those units is
@@ -139,8 +144,8 @@
 //! `pred` is the probability computed from the state *before* the update, so it
 //! is out-of-sample like every other model; `resid = y - p`.
 //!
-//! Defaults `alpha = 0.1`, `beta = 1.0`, `l1 = 0.0`, `l2 = 1.0` follow the paper's
-//! guidance (docs/PLAN.md marks them [validate]).
+//! Bank defaults: `alpha = 0.1`, `beta = 1.0`, `l1 = 0.0`, `l2 = 0.0`,
+//! `standardize = true`.
 
 use serde::{Deserialize, Serialize};
 
@@ -300,13 +305,14 @@ thread_local! {
 }
 
 /// The penalties as the weights read them ([`Ftrl::penalties`]): under a
-/// half-life `l1`, `beta / alpha` and `l2`, else river's `l1`, `beta` and
-/// `l2`.
+/// half-life `beta/alpha` lives in `prox` and ages with the sums, so only
+/// `l1` and `l2` enter the slopes; without decay `beta` enters river's
+/// `(beta + sqrt(n)) / alpha`.
 #[derive(Clone, Copy)]
 struct Penalties {
     forgets: bool,
     l1: f64,
-    base: f64,
+    beta: f64,
     l2: f64,
 }
 
@@ -315,10 +321,18 @@ impl Ftrl {
         cfg.validate()?;
         let k = cfg.k_total();
         let m = cfg.n_targets;
+        let forgets = match cfg.decay {
+            Decay::Halflife(h) => h.is_finite(),
+            Decay::Lam(l) => l != 1.0,
+        };
+        // Round 0's proximal weight `beta / alpha` enters the discounted
+        // proximal sum under decay so it ages with the data rather than
+        // acting as a permanent ridge toward 0 (review 2026-12-11, GLM-01).
+        let init_prox = if forgets { cfg.beta / cfg.alpha } else { 0.0 };
         Ok(Self {
             n: vec![vec![0.0; k]; m],
             zz: vec![vec![0.0; k]; m],
-            prox: vec![vec![0.0; k]; m],
+            prox: vec![vec![init_prox; k]; m],
             w_sum: 0.0,
             w_target: vec![0.0; m],
             pending: vec![1.0; m],
@@ -387,29 +401,24 @@ impl Ftrl {
 
     #[inline]
     fn weight(&self, pen: Penalties, j: usize, i: usize) -> f64 {
-        self.weight_of(pen, self.zz[j][i], self.n[j][i], self.prox[j][i])
+        let is_intercept = self.cfg.fit_intercept && i == 0;
+        self.weight_of(
+            pen,
+            self.zz[j][i],
+            self.n[j][i],
+            self.prox[j][i],
+            is_intercept,
+        )
     }
 
     /// The penalties as the weights read them, taken once for all of a
-    /// row's coordinates: `k` of them a row, each recomputing the
-    /// `beta / alpha` quotient and the scale's products, had cost `ftrl` 18%
-    /// of its rows a second when the penalties took a per-target scale
-    /// (docs/PLAN.md task 115 (d), gone since task 215).
+    /// row's coordinates.
     fn penalties(&self) -> Penalties {
-        if self.forgets() {
-            Penalties {
-                forgets: true,
-                l1: self.cfg.l1,
-                base: self.cfg.beta / self.cfg.alpha,
-                l2: self.cfg.l2,
-            }
-        } else {
-            Penalties {
-                forgets: false,
-                l1: self.cfg.l1,
-                base: self.cfg.beta,
-                l2: self.cfg.l2,
-            }
+        Penalties {
+            forgets: self.forgets(),
+            l1: self.cfg.l1,
+            beta: self.cfg.beta,
+            l2: self.cfg.l2,
         }
     }
 
@@ -425,39 +434,44 @@ impl Ftrl {
     /// The proximal weight for one coordinate's `(z, n, d)` -- the closed
     /// form of the FTRL-Proximal update, shared by `step` and `predict`.
     /// Under a half-life the rate's term is `d`, the discounted sum of the
-    /// proximal steps; without one it is `sqrt(n)/alpha`, which `d`
-    /// telescopes to, and the penalties are river's (review 2026-09-12, C24;
-    /// the module docs).
-    fn weight_of(&self, pen: Penalties, zz: f64, n: f64, prox: f64) -> f64 {
+    /// round-0 `beta/alpha` and the proximal steps `s_i`; without one it is
+    /// `(beta + sqrt(n))/alpha`, which `d` telescopes to, and the penalties
+    /// are river's (review 2026-09-12, C24; review 2026-12-11, GLM-01).
+    /// The intercept is excluded from `l1` and `l2` at every half-life.
+    fn weight_of(&self, pen: Penalties, zz: f64, n: f64, prox: f64, is_intercept: bool) -> f64 {
+        let (l1, l2) = if is_intercept {
+            (0.0, 0.0)
+        } else {
+            (pen.l1, pen.l2)
+        };
         if pen.forgets {
-            if zz.abs() <= pen.l1 {
+            if zz.abs() <= l1 {
                 return 0.0;
             }
             let sgn = if zz < 0.0 { -1.0 } else { 1.0 };
-            // `beta / alpha + prox + l2`, left to right.
-            let rate = pen.base + prox + pen.l2;
+            let rate = prox + l2;
             // No evidence and no prior left -- a total gap takes both to 0 --
             // is no fit, not 0/0.
             return if rate > 0.0 {
-                -(zz - sgn * pen.l1) / rate
+                -(zz - sgn * l1) / rate
             } else {
                 0.0
             };
         }
-        if zz.abs() <= pen.l1 {
+        if zz.abs() <= l1 {
             0.0
         } else {
             // Never zero here: `|zz| > l1 >= 0`, or `zz` is NaN, so `< 0` and
             // `<= 0` agree (scripts/mutants_equivalent.toml).
             let sgn = if zz < 0.0 { -1.0 } else { 1.0 };
-            let rate = (pen.base + n.sqrt()) / self.cfg.alpha + pen.l2;
+            let rate = (pen.beta + n.sqrt()) / self.cfg.alpha + l2;
             // No evidence and no prior -- `beta = l2 = 0` and a gradient
             // whose square underflowed, which moves `z` and not `n` -- is
             // no fit, as under a half-life above: `-z / 0` was an infinite
             // weight, and every row after it skipped (review 2026-10-05,
             // CC2).
             if rate > 0.0 {
-                -(zz - sgn * pen.l1) / rate
+                -(zz - sgn * l1) / rate
             } else {
                 0.0
             }
@@ -525,7 +539,8 @@ impl Ftrl {
             });
         let g_max = err.abs() * z_max * weight;
         let owed = self.pending[j];
-        let n_bound = n_max * owed + g_max * g_max;
+        let owed_sq = owed * owed;
+        let n_bound = n_max * owed_sq + g_max * g_max;
         // A square past the largest double leaves the bound infinite, and
         // a NaN fails the test too.
         if !(n_bound.sqrt() / self.cfg.alpha).is_finite() {
@@ -533,10 +548,13 @@ impl Ftrl {
         }
         let k = self.cfg.k_total();
         // The row teaches the target: its sums take the decay they were
-        // owed, the clock's since the last row that taught it.
+        // owed, the clock's since the last row that taught it. `n` holds
+        // squared gradients, so it ages by `owed²` to keep `√n` scaling by
+        // `owed` alongside `zz` and `prox` (`prox_t = p_t·β/α + √n_t/α`,
+        // ensuring `|Δb| ≤ α` even after gaps or extreme rows).
         if owed != 1.0 {
             for i in 0..k {
-                self.n[j][i] *= owed;
+                self.n[j][i] *= owed_sq;
                 self.zz[j][i] *= owed;
                 self.prox[j][i] *= owed;
             }
@@ -617,10 +635,14 @@ impl OnlineModel for Ftrl {
         // The accumulators forget on the model's clock. Each target's decay
         // waits in `pending` until a row teaches it, so every row until
         // then reads the fit from the sums as the last row that taught it
-        // left them (the module docs).
+        // left them (the module docs). Before a target has ever been taught
+        // (`w_target == 0` and `pending == 1`), its round-0 `beta/alpha` has
+        // not yet started aging.
         if lam != 1.0 {
-            for p in &mut self.pending {
-                *p *= lam;
+            for (p, &wt) in self.pending.iter_mut().zip(&self.w_target) {
+                if wt > 0.0 || *p != 1.0 {
+                    *p *= lam;
+                }
             }
         }
         // Each target's `min_weight` reads its own weight.
@@ -762,6 +784,7 @@ impl OnlineModel for Ftrl {
                 // STATE-3).
                 let non_negative = |v: f64| v.is_finite() && v >= 0.0;
                 if !m.n.iter().flatten().all(|&v| non_negative(v))
+                    || !m.prox.iter().flatten().all(|&v| non_negative(v))
                     || !non_negative(m.w_sum)
                     || !m.w_target.iter().all(|&v| non_negative(v))
                 {
@@ -837,8 +860,9 @@ mod tests {
         let mut m = Ftrl::new(cfg(2, 1)).unwrap();
         m.step(&[1.0, -1.0], &[Some(1.0)], 1.0, 1.0);
         assert!(Ftrl::restore(&m.state()).is_ok());
-        let edits: [fn(&mut Ftrl); 3] = [
+        let edits: [fn(&mut Ftrl); 4] = [
             |f| f.n[0][1] = -4.0,
+            |f| f.prox[0][1] = -1.0,
             |f| f.w_sum = -1.0,
             |f| f.w_target[0] = f64::NAN,
         ];
@@ -1290,8 +1314,22 @@ mod tests {
                 "L1 must shrink noise feature {i}"
             );
         }
-        // A large enough penalty zeroes every coordinate exactly.
-        assert_eq!(run(1e9), vec![0.0; 4]);
+        // A large enough penalty zeroes every slope exactly, leaving the
+        // intercept free (review 2026-12-11, GLM-01).
+        let huge = run(1e9);
+        assert_eq!(&huge[1..], &[0.0; 3], "slopes should all be zero: {huge:?}");
+        // Without an intercept, every coordinate takes l1 and is zeroed.
+        let mut no_ic = cfg(3, 1);
+        no_ic.fit_intercept = false;
+        no_ic.l1 = 1e9;
+        let mut m = Ftrl::new(no_ic).unwrap();
+        let mut s = 94u64;
+        for i in 0..3000 {
+            let x = [lcg(&mut s), lcg(&mut s), lcg(&mut s)];
+            let y = f64::from(x[0] > 0.0);
+            m.step(&x, &[Some(y)], if i == 0 { 0.0 } else { 1.0 }, 1.0);
+        }
+        assert_eq!(m.coefficients()[0], vec![0.0; 3]);
     }
 
     #[test]
@@ -1342,45 +1380,53 @@ mod tests {
 
     /// The recursion under decay written out longhand, for the squared loss
     /// on an intercept alone, from the FTRL objective (the module docs):
-    /// after a row that teaches the target at clock `t`, the coefficient is
-    /// the minimizer of
-    /// `Σ_s λ^(t − t_s)·(g_s·b + σ_s/2·(b − b_s)²) + l1·|b| + (β/α + l2)/2·b²`
-    /// over the rows `s` that taught it -- a fixed regularizer against
-    /// losses aged on the clock -- so `zz`, `n` and `d` are sums aged by the
-    /// clock since each row, and `d = Σ λ^age·σ_s` is the proximal term,
-    /// which `√n/α` telescopes to without decay and does not with it (review
-    /// 2026-09-12, C24). A row that teaches nothing leaves the sums, and the
-    /// fit read from them, as the last row that taught left them; the next
-    /// row that teaches ages them by the whole clock since that row, read
-    /// here as one factor where the model multiplies one a row
-    /// (docs/PLAN.md task 215: task 115 (d)'s penalty scale is gone). Every
-    /// row here is `(clock, target, weight)`; a row teaches when the target
-    /// is there and the weight is above 0. Each row's prediction, and the
-    /// last state `(zz, n, d)`.
+    /// after a row that teaches the target at clock `t` (with `t_0` the first
+    /// row that taught it), the coefficient is the minimizer of
+    /// `λ^(t − t_0)·(β/(2α))·b² + Σ_s λ^(t − t_s)·(g_s·b + σ_s/2·(b − b_s)²)`
+    /// (intercept outside `l1`/`l2`, review 2026-12-11 GLM-01; with
+    /// `fit_intercept = false`, `l1·|b| + l2/2·b²` applies). `d` starts at
+    /// `β/α` and ages together with `zz` and `n` from the first row that
+    /// teaches the target. Every row here is `(clock, target, weight)`.
     fn decayed_longhand(
         c: &FtrlCfg,
         rows: &[(f64, Option<f64>, f64)],
     ) -> (Vec<f64>, f64, f64, f64) {
-        let (mut zz, mut n, mut d) = (0.0f64, 0.0f64, 0.0f64);
+        let (mut zz, mut n, mut d) = (0.0f64, 0.0f64, c.beta / c.alpha);
+        let (l1, l2) = if c.fit_intercept {
+            (0.0, 0.0)
+        } else {
+            (c.l1, c.l2)
+        };
         // The clock since the last row that taught the target.
         let mut since = 0.0f64;
+        let mut taught_any = false;
         let mut preds = Vec::with_capacity(rows.len());
         for &(clock, y, weight) in rows {
-            since += clock;
-            let b = if zz.abs() <= c.l1 {
+            if taught_any {
+                since += clock;
+            }
+            let b = if zz.abs() <= l1 {
                 0.0
             } else {
-                -(zz - zz.signum() * c.l1) / (c.beta / c.alpha + d + c.l2)
+                let rate = d + l2;
+                if rate > 0.0 {
+                    -(zz - zz.signum() * l1) / rate
+                } else {
+                    0.0
+                }
             };
             preds.push(b);
             let Some(y) = y.filter(|_| weight > 0.0) else {
                 continue;
             };
-            let lam = c.decay.factor(since);
-            since = 0.0;
-            zz *= lam;
-            n *= lam;
-            d *= lam;
+            if taught_any {
+                let lam = c.decay.factor(since);
+                since = 0.0;
+                zz *= lam;
+                n *= lam * lam;
+                d *= lam;
+            }
+            taught_any = true;
             let g = (b - y) * weight;
             let s = ((n + g * g).sqrt() - n.sqrt()) / c.alpha;
             zz += g - s * b;
@@ -1419,11 +1465,11 @@ mod tests {
         (preds, m)
     }
 
-    /// Under a half-life the proximal term is a decayed sum of its own. The
-    /// fit is the longhand's on every row, and a constant target of 5 settles
-    /// where sum-scale penalties put it, `5 / (1 + (1 − λ)(β/α + l2))` -- a
-    /// mean-scale ridge of `(1 − λ)(β/α + l2)` -- 4.65 at `half_life = 100`.
-    /// Decaying `n` inside `√n` had put it at 2.25 (review 2026-09-12, C24).
+    /// Under a half-life the proximal term starts at `beta/alpha` and ages
+    /// with the sums, and the intercept is outside `l1`/`l2` (review
+    /// 2026-12-11, GLM-01). The fit is the longhand's on every row, and a
+    /// constant target of 5 settles around 5 with no shrinkage bias (within a
+    /// tiny period-2 step oscillation of ~`alpha * sqrt(1 - lam)`).
     #[test]
     fn a_decaying_state_keeps_its_proximal_sum() {
         let c = intercept_only(Decay::Halflife(100.0));
@@ -1435,12 +1481,10 @@ mod tests {
                 "row {i}: {p} vs {w}"
             );
         }
-        let lam = c.decay.factor(1.0);
-        let settled = 5.0 / (1.0 + (1.0 - lam) * (c.beta / c.alpha + c.l2));
-        let last = preds[preds.len() - 1];
+        let tail_mean: f64 = preds[18_000..].iter().sum::<f64>() / 2_000.0;
         assert!(
-            (last - settled).abs() < 0.005 * settled,
-            "{last} vs {settled}"
+            (tail_mean - 5.0).abs() < 1e-3,
+            "tail mean {tail_mean} vs 5.0"
         );
     }
 
@@ -1561,15 +1605,26 @@ mod tests {
     }
 
     /// Without decay the proximal term telescopes to `√n/α`, and the weight
-    /// is river's closed form computed as river computes it, so T-R1 holds
-    /// to the bit and the repair of C24 changes nothing at `half_life = inf`.
+    /// is river's closed form computed as river computes it (intercept
+    /// outside `l1`/`l2`, slopes with `l1`/`l2`), so T-R1 holds to the bit.
     #[test]
     fn without_decay_the_weights_are_rivers_closed_form() {
         let c = intercept_only(Decay::Halflife(f64::INFINITY));
         let (_, m) = fit_constant(&c, 5.0, 500);
         let (zz, n) = (m.zz[0][0], m.n[0][0]);
-        let river = -zz / ((c.beta + n.sqrt()) / c.alpha + c.l2);
-        assert_eq!(m.coefficients()[0][0].to_bits(), river.to_bits());
+        // Intercept excludes l2.
+        let intercept_river = -zz / ((c.beta + n.sqrt()) / c.alpha);
+        assert_eq!(m.coefficients()[0][0].to_bits(), intercept_river.to_bits());
+        // A slope (or `fit_intercept = false`) keeps l2 in river's form.
+        let mut cs = c;
+        cs.fit_intercept = false;
+        let mut ms = Ftrl::new(cs.clone()).unwrap();
+        for i in 0..500 {
+            ms.step(&[1.0], &[Some(5.0)], if i == 0 { 0.0 } else { 1.0 }, 1.0);
+        }
+        let (zz, n) = (ms.zz[0][0], ms.n[0][0]);
+        let slope_river = -zz / ((cs.beta + n.sqrt()) / cs.alpha + cs.l2);
+        assert_eq!(ms.coefficients()[0][0].to_bits(), slope_river.to_bits());
     }
 
     /// A decay given as a per-unit factor is the half-life it equals: at a
@@ -1616,23 +1671,44 @@ mod tests {
     /// River's closed form without decay, `b = -(z - sign(z)·l1) /
     /// ((beta + sqrt(n))/alpha + l2)` (McMahan et al. 2013, Algorithm 1),
     /// after one row from zero: the squared loss on `y = 10` at `p = 0`
-    /// gives `g = -10`, `n = 100`, `z = -10`, and with `alpha = 0.1`, `beta
-    /// = l1 = l2 = 1` the intercept is `9 / 111`. The penalty pulls toward
-    /// zero from either side, so `y = -10` gives `-9 / 111`.
+    /// gives `g = -10`, `n = 100`, `z = -10`. With `alpha = 0.1`, `beta =
+    /// l1 = l2 = 1`: a slope (`fit_intercept = false`, `x = [1.0]`) is
+    /// `9 / 111` (and `-9 / 111` for `y = -10`), while the intercept
+    /// (`fit_intercept = true`, `x = [0.0]`) is outside `l1` and `l2`, so it
+    /// is `10 / 110` (and `-10 / 110`).
     #[test]
     fn the_l1_shrinkage_pulls_toward_zero_from_either_side() {
-        for (y, want) in [(10.0, 9.0 / 111.0), (-10.0, -9.0 / 111.0)] {
-            let mut c = cfg(1, 1);
-            c.l1 = 1.0;
-            c.min_weight = 0.0;
-            c.loss = FtrlLoss::Squared;
-            let mut m = Ftrl::new(c).unwrap();
-            assert!(!m.forgets());
-            m.step(&[0.0], &[Some(y)], 0.0, 1.0);
-            assert_eq!(m.zz[0][0], -y, "z after one row");
-            let b = m.coefficients()[0][0];
-            assert!((b - want).abs() < 1e-12, "y = {y}: {b} against {want}");
-            assert_eq!(m.coefficients()[0][1], 0.0, "a zero feature stays at zero");
+        for (y, want_slope, want_ic) in [
+            (10.0, 9.0 / 111.0, 10.0 / 110.0),
+            (-10.0, -9.0 / 111.0, -10.0 / 110.0),
+        ] {
+            let mut cs = cfg(1, 1);
+            cs.fit_intercept = false;
+            cs.l1 = 1.0;
+            cs.min_weight = 0.0;
+            cs.loss = FtrlLoss::Squared;
+            let mut ms = Ftrl::new(cs).unwrap();
+            assert!(!ms.forgets());
+            ms.step(&[1.0], &[Some(y)], 0.0, 1.0);
+            assert_eq!(ms.zz[0][0], -y, "z after one row");
+            let bs = ms.coefficients()[0][0];
+            assert!(
+                (bs - want_slope).abs() < 1e-12,
+                "slope y = {y}: {bs} against {want_slope}"
+            );
+
+            let mut ci = cfg(1, 1);
+            ci.l1 = 1.0;
+            ci.min_weight = 0.0;
+            ci.loss = FtrlLoss::Squared;
+            let mut mi = Ftrl::new(ci).unwrap();
+            mi.step(&[0.0], &[Some(y)], 0.0, 1.0);
+            let bi = mi.coefficients()[0][0];
+            assert!(
+                (bi - want_ic).abs() < 1e-12,
+                "intercept y = {y}: {bi} against {want_ic}"
+            );
+            assert_eq!(mi.coefficients()[0][1], 0.0, "a zero feature stays at zero");
         }
     }
 
@@ -1785,6 +1861,73 @@ mod tests {
                 Err(StateError::Invalid(e)) => assert!(e.contains("wrong shape"), "{what}: {e}"),
                 other => panic!("{what}: {other:?}"),
             }
+        }
+    }
+
+    /// Review 2026-12-11, GLM-01: under a finite half-life, round 0's
+    /// `beta/alpha` ages with `prox`, so a settled level survives a multi-
+    /// half-life gap without collapsing toward zero, and leading null targets
+    /// do not prematurely decay `beta/alpha` before a target sees its first
+    /// label.
+    #[test]
+    fn aged_prior_preserves_level_across_gap_and_leading_nulls() {
+        let c = intercept_only(Decay::Halflife(100.0));
+        let (_, mut m) = fit_constant(&c, 5.0, 5_000);
+        let before = m.coefficients()[0][0];
+        assert!((before - 5.0).abs() < 0.02, "pre-gap level: {before}");
+        // A zero-residual teaching row after a 5-HL gap must leave the level
+        // unchanged (aged beta/alpha cancels with aged zz; un-aged beta/alpha
+        // would collapse the level by ~32x toward 0).
+        let mut m_exact = m.clone();
+        let step_exact = m_exact.step(&[0.0], &[Some(before)], 500.0, 1.0);
+        assert_eq!(step_exact.pred[0].to_bits(), before.to_bits());
+        let after_exact = m_exact.coefficients()[0][0];
+        assert!(
+            (after_exact - before).abs() < 1e-12,
+            "zero-residual row after 5-HL gap moved level: {before} -> {after_exact}"
+        );
+        // 5-half-life gap then teaching rows at y = 5.0: prediction preserves
+        // the level and the single-row move stays bounded by `alpha` instead
+        // of collapsing toward 0.
+        let step = m.step(&[0.0], &[Some(5.0)], 500.0, 1.0);
+        assert_eq!(step.pred[0].to_bits(), before.to_bits());
+        let b0 = m.coefficients()[0][0];
+        assert!(
+            (b0 - before).abs() <= c.alpha + 1e-12,
+            "step exceeded alpha after 5-HL gap: {before} -> {b0}"
+        );
+        assert!((b0 - 5.0).abs() < 0.15, "collapsed after 5-HL gap: {b0}");
+        for _ in 0..20 {
+            m.step(&[0.0], &[Some(5.0)], 1.0, 1.0);
+        }
+        let b_rec = m.coefficients()[0][0];
+        assert!((b_rec - 5.0).abs() < 0.05, "did not settle back: {b_rec}");
+
+        // Leading null targets on target 1 do not decay its initial beta/alpha.
+        let mut c2 = cfg(1, 2);
+        c2.decay = Decay::Halflife(50.0);
+        c2.min_weight = 0.0;
+        let mut delayed = Ftrl::new(c2).unwrap();
+        let mut c1 = cfg(1, 1);
+        c1.decay = Decay::Halflife(50.0);
+        c1.min_weight = 0.0;
+        let mut fresh = Ftrl::new(c1).unwrap();
+        for i in 0..500 {
+            delayed.step(
+                &[0.5],
+                &[Some(1.0), None],
+                if i == 0 { 0.0 } else { 1.0 },
+                1.0,
+            );
+        }
+        for i in 0..30 {
+            let x = [(i as f64 - 15.0) * 0.1];
+            let y = f64::from(i % 3 != 0);
+            let pd = delayed.step(&x, &[Some(1.0), Some(y)], 1.0, 1.0).pred[1];
+            let pf = fresh
+                .step(&x, &[Some(y)], if i == 0 { 0.0 } else { 1.0 }, 1.0)
+                .pred[0];
+            assert_eq!(pd.to_bits(), pf.to_bits(), "row {i}: {pd} vs {pf}");
         }
     }
 }

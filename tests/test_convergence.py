@@ -1300,27 +1300,23 @@ def test_reconvergence_after_a_break(key, kind):
 
 @pytest.mark.oracle_grid(reason="a grid of 50 seeds at three settings of ftrl")
 def test_ftrl_follows_a_break_at_the_pace_of_its_steps():
-    """Under a half-life ``ftrl``'s sums all decay, and what sets how fast
-    it follows a break is AdaGrad's normalised step: once its sums hold the
-    break's gradients a coefficient closes at about ``2 alpha sqrt(1 - lam)``
-    a row however large its error (an estimate, not a bound: just after the
-    break one step can reach about ``alpha``) (``ftrl.rs``, "Following a break"). Held: (a) after a
-    change of regime the intercept's median distance to the new truth closes
-    at that pace from 4 to 12 half-lives; (b) a larger ``alpha`` follows the
-    same break sooner; (c) a logistic fit's lasting gap is the prior's: a
-    weaker one closes it. Measured 2026-10-25 over 50 seeds (task 278, D-F):
-    (a) 0.0108 a row against 0.0118; (b) at ``alpha = 1`` the worst gap 0.70
-    at 8 half-lives (0.763 on 2026-11-08, task 360), against 28.5 at the
-    default; (c) at ``beta = 0.1, l2 = 0`` the worst gap 0.30 after a slope
-    break and 0.58 after a change of regime at 12 half-lives, against 1.07
-    and 1.36 at the defaults."""
+    """Under a half-life ``ftrl``'s sums all decay (``n`` by ``lam**2`` so
+    ``sqrt(n)`` decays at the same rate ``lam`` as ``prox``), and what sets
+    how fast it follows a break is AdaGrad's normalised step: once its sums
+    hold the break's gradients a coefficient closes at about
+    ``alpha * sqrt(2 * (1 - lam))`` a row however large its error (an
+    estimate, not a bound: just after the break one step can reach ``alpha``)
+    (``ftrl.rs``, "Following a break"). Held: (a) after a change of regime
+    the intercept's median distance to the new truth closes at that pace from
+    4 to 12 half-lives; (b) a larger ``alpha`` follows the same break sooner;
+    (c) a logistic fit's lasting gap is the prior's: a weaker one closes it."""
     lam = 0.5 ** (1.0 / BREAK_HALF_LIFE)
-    pace = 2 * 0.1 * np.sqrt(1 - lam)
+    pace = 0.1 * np.sqrt(2 * (1 - lam))
     reg = cv.REGISTRY["ftrl:squared"]
     p = cv.reconvergence(reg, "regime", SEEDS, BREAK_HALF_LIFE, BREAK_AT, [4, 12])
     p.show("ftrl, a change of regime at the default alpha")
     closed = (p.to_truth[4].median - p.to_truth[12].median) / (8 * BREAK_HALF_LIFE)
-    print(f"  closed {closed:.4f} a row against 2 alpha sqrt(1 - lam) = {pace:.4f}")
+    print(f"  closed {closed:.4f} a row against alpha sqrt(2 (1 - lam)) = {pace:.4f}")
     _record("ftrl:squared", "regime_closed_over_pace", closed / pace, ideal=1.0)
     assert 0.7 * pace <= closed <= 1.1 * pace
     fast = dataclasses.replace(reg, build=cv._spec("ftrl", loss="squared", alpha=1.0))

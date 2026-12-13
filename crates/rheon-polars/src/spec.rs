@@ -605,9 +605,9 @@ pub enum ModelKind {
         #[serde(default)]
         loss: Option<String>,
         /// Run FTRL on the features standardized against their running
-        /// moments, so that `l1` zeroes a coefficient in units of its
-        /// feature's spread (docs/PLAN.md task 569). Default false: the
-        /// features as they stand, as `ewridge`'s (pinned, `spec/pinned.rs`).
+        /// moments, so that `l1`, `l2`, `alpha` and `beta` act on every
+        /// feature in units of its spread (docs/PLAN.md task 569; review
+        /// 2026-12-11, GLM-01). Default true (pinned, `spec/pinned.rs`).
         #[serde(default)]
         standardize: Option<bool>,
     },
@@ -766,12 +766,18 @@ pub enum ModelKind {
         /// 0.010 against 0.015 at R² 0.978). Task 207 kept 0.01.
         #[serde(default)]
         eps: Option<f64>,
+        /// Step size; defaults to `1.0` under a finite decay when `schedule`
+        /// is also left out (decay-matched `inv_scaling`), else `0.01`.
         #[serde(default)]
         learning_rate: Option<f64>,
-        /// "constant" (default), "inv_scaling", "adagrad" or "optimal".
+        /// "constant", "inv_scaling", "adagrad" or "optimal". Defaults to
+        /// "inv_scaling" (with `power = 1.0`, `learning_rate = 1.0`) under a
+        /// finite decay when `learning_rate` is also left out, else
+        /// "constant" (pinned, `spec/pinned.rs`).
         #[serde(default)]
         schedule: Option<String>,
-        /// Exponent for `inv_scaling`.
+        /// Exponent for `inv_scaling`: `1.0` under the decay-matched default,
+        /// `0.5` when `schedule = "inv_scaling"` is given explicitly.
         #[serde(default)]
         power: Option<f64>,
         #[serde(default)]

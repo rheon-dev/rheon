@@ -48,6 +48,7 @@ def every_model(features: list[str], half_life: float = 200.0, **kw: Any) -> lis
         rp.spec.pa("pa", **c),
         rp.spec.pa("pa_raw", standardize=False, **c),
         rp.spec.ftrl("ftrl", **c),
+        rp.spec.ftrl("ftrl_raw", standardize=False, **c),
         rp.spec.marginal("marginal", **c),
         rp.spec.ew_cov(
             "ew_cov", features=features, half_life=half_life, **{k: v for k, v in kw.items()}
@@ -305,6 +306,7 @@ PLANTED: dict[str, tuple[Callable[[int], Any], str, frozenset[str] | None, froze
                 "pa",
                 "pa_raw",
                 "ftrl",
+                "ftrl_raw",
                 "marginal",
             ]
         ),
@@ -329,6 +331,7 @@ PLANTED: dict[str, tuple[Callable[[int], Any], str, frozenset[str] | None, froze
                 "pa",
                 "pa_raw",
                 "ftrl",
+                "ftrl_raw",
                 "marginal",
             ]
         ),
@@ -339,7 +342,7 @@ PLANTED: dict[str, tuple[Callable[[int], Any], str, frozenset[str] | None, froze
     "level": (
         planted_level,
         "level_over_spread",
-        frozenset(["kalman_raw", "sgd_raw", "pa_raw", "ftrl"]),
+        frozenset(["kalman_raw", "sgd_raw", "pa_raw", "ftrl_raw"]),
         frozenset(
             [
                 "ewridge",
@@ -350,6 +353,7 @@ PLANTED: dict[str, tuple[Callable[[int], Any], str, frozenset[str] | None, froze
                 "kalman",
                 "sgd",
                 "pa",
+                "ftrl",
                 "rls",
                 "marginal",
                 "ew_cov",
@@ -359,7 +363,7 @@ PLANTED: dict[str, tuple[Callable[[int], Any], str, frozenset[str] | None, froze
     "level_no_decay": (
         planted_level_no_decay,
         "level_over_spread",
-        frozenset(["kalman_raw", "rls", "sgd_raw", "pa_raw", "ftrl"]),
+        frozenset(["kalman_raw", "rls", "sgd_raw", "pa_raw", "ftrl_raw"]),
         frozenset(
             [
                 "ewridge",
@@ -370,6 +374,7 @@ PLANTED: dict[str, tuple[Callable[[int], Any], str, frozenset[str] | None, froze
                 "kalman",
                 "sgd",
                 "pa",
+                "ftrl",
                 "marginal",
                 "ew_cov",
             ]
@@ -379,7 +384,7 @@ PLANTED: dict[str, tuple[Callable[[int], Any], str, frozenset[str] | None, froze
     "scales": (
         planted_scales,
         "scales_apart",
-        frozenset(["kalman_raw", "sgd_raw", "pa_raw", "ftrl"]),
+        frozenset(["kalman_raw", "sgd_raw", "pa_raw", "ftrl_raw"]),
         frozenset(
             [
                 "ewridge",
@@ -390,6 +395,7 @@ PLANTED: dict[str, tuple[Callable[[int], Any], str, frozenset[str] | None, froze
                 "kalman",
                 "sgd",
                 "pa",
+                "ftrl",
                 "rls",
                 "marginal",
                 "ew_cov",
@@ -439,6 +445,7 @@ PLANTED: dict[str, tuple[Callable[[int], Any], str, frozenset[str] | None, froze
                 "pa",
                 "pa_raw",
                 "ftrl",
+                "ftrl_raw",
             ]
         ),
         frozenset(["marginal", "ew_cov"]),

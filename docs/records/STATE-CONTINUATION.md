@@ -1934,3 +1934,57 @@ each kept set loads, re-saves bytes that load back the same, and is held
 to the current fixture's bytes where it converted exactly before (tier
 (a)); the selection's flag is absent in a kept state, so it re-saves no
 selection state, as a fresh one does only under the new rule.
+
+A seventieth, the user's (granted 2026-12-12, for every fix adopting the
+review of 2026-12-11: "You can grant an exception for all"; review
+2026-12-11, GLM-01; branch `rv-ftrl-sgd`). Under a finite `half_life` (or
+`lam < 1`), `ftrl` now ages round 0's proximal prior `beta / alpha` inside
+`prox` (seeded at `beta / alpha` before the first update, dropped from the
+un-aged denominator), ages each coordinate's squared-gradient sum `n` by
+`lam^2` so `sqrt(n)` decays at the same rate `lam` as `zz` and `prox`, and
+excludes the intercept (`fit_intercept && i == 0`) from `l1` and `l2` at
+every half-life. A change of definition (tier (c)), no layout change, no
+schema bump. Default changes in the same batch (`ftrl`'s `l2` from `1.0`
+to `0.0` and `standardize` from `false` to `true`, and GLM-03's `sgd`
+decay-matched `schedule = "inv_scaling"`, `learning_rate = 1.0`,
+`power = 1.0` default under finite decay) need no output exception because
+`spec::pinned` (`BANK-04`) pins every schema <= 73 bank to 2.1.0's
+defaults (`l2 = 1.0`, `standardize = false`; `schedule = "constant"`,
+`learning_rate = 0.01`) so `sgd` banks (`bank_refit`, `bank_refit_64`, and
+every `sgd*` spec in PyPI releases 1.0.0 to 2.1.0) continue **to the bit**
+(re-saving 2.1.0-pinned bytes rather than schema 74's freshly-built
+defaults, tier (a)). Which states move in outputs: every `ftrl` core state
+and every bank holding a decayed `ftrl` spec saved at schema 73 or earlier
+(`v61..v73/ftrl`, `v72..v73/ftrl_standardized`,
+`v72..v73/ftrl_standardized_warming`; `v72..v73/bank_diagnostics_ext`
+spec `ext_clf`, `v72..v73/bank_conformal_scores` spec `binary_ll`; and
+PyPI releases `1.0.0..2.1.0` specs `ftrl`, `ftrl_squared`, `full_ftrl`).
+A state saved before this change holds `prox` without round 0's aged
+`beta / alpha` (read as 0 on load, exact once a state is a few half-lives
+old) and sums built under the old rule. What continues: every accumulator
+(`zz`, `n`, `prox`, `weight_sum`, scaler, diagnostics), `weight_sum` and
+`withheld_reason` to the bit, and every non-`ftrl` spec in a multi-spec
+bank to the bit. What restarts: nothing. Bytes: every core and bank state
+loads, re-saves bytes that load back the same, and differs from the
+current fixture's freshly-fitted bytes (tier (a)). Continuations, measured
+on macOS arm64 (2026-12-13): core kept fixtures move by at most `6.58e-2`
+(`v61..v73/ftrl`), `1.48e-1` (`v72..v73/ftrl_standardized`), and `4.60e-2`
+(`v72..v73/ftrl_standardized_warming`) in `|Δ| / (1 + |w|)` with
+`weight_sum` to the bit; bank `v72..v73/bank_diagnostics_ext` (`ext_clf`)
+moves by up to `1.48e-1` (`pred_yb`, `resid_yb`), `2.43e-1`
+(`spiegelhalter_yb`), and `7.98e-1` (`coef`), and
+`v72..v73/bank_conformal_scores` (`binary_ll`) by up to `1.28e-1`
+(`pred_b`), `1.30e-1` (`resid_b`), `1.43e-1` (`r2_b`), `5.93e-2`
+(`log_loss_b`), and `6.26e-1` (`coef`), with `weight_sum` and every other
+spec in both banks to the bit; `v61..v73/bank_refit` and
+`v64..v73/bank_refit_64` continue to the bit; PyPI releases `1.0.0..2.1.0`
+(`tests/test_released_state.py`) move `ftrl` (`pred_hit` `2.2e-1`,
+`resid_hit` `2.3e-1`, `coef` `6.9e-1`), `ftrl_squared` (`pred_y` `9.3e-1`,
+`resid_y` `7.2e-1`, `coef` `3.2e-1`), and `full_ftrl` (diagnostics up to
+`7.1e-1` in `calibration_wald_hit`), with `weight_sum`, `withheld_reason`,
+and every `sgd*` spec to the bit.
+`crates/rheon-core/tests/state_fixtures_parts/ftrl_aged.rs` (`kept`,
+`tier_a`, `check_row`),
+`crates/rheon-polars/tests/state_fixtures_extra/ftrl_sgd_defaults.rs`
+(`kept_bytes`, `kept_ftrl`, `WITHIN`, `tier_a`, `new_after_load`), and
+`tests/test_released_state.py` (`FTRL_AGED`, `DECLARED`) hold it.

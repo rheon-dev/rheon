@@ -210,7 +210,7 @@ def test_no_smoothing_no_penalty_and_a_zero_weight_first_row_stay_finite(
         y = eta + 0.3 * rng.standard_normal(n)
     df = pl.DataFrame({"x0": x[:, 0], "x1": x[:, 1], "y0": y, "w": w})
     kw = dict(half_life=half_life, beta=0.0, l1=0.0, l2=0.0, loss=loss, min_weight=0.0)
-    spec = _spec(weight="w", fit_intercept=fit_intercept, coef_every=1, **kw)
+    spec = _spec(weight="w", fit_intercept=fit_intercept, standardize=False, coef_every=1, **kw)
     out = rp.ModelBank([spec]).fit_predict(df)
     pred = _pred(out)
     # A row of weight 0 is scored, carries no `coef` and counts in no clock
@@ -347,7 +347,7 @@ def test_a_feature_scale_is_the_parameters_scaled_without_an_intercept(loss):
     docstring says so."""
     df = _binary_df(n=3000)
     c = 8.0
-    kw = dict(fit_intercept=False, half_life=200.0, loss=loss, min_weight=0.0)
+    kw = dict(fit_intercept=False, standardize=False, half_life=200.0, loss=loss, min_weight=0.0)
     base = dict(alpha=0.1, beta=1.0, l1=0.05, l2=0.5)
     scaled = dict(alpha=0.1 / c, beta=1.0 * c, l1=0.05 * c, l2=0.5 * c**2)
     wide = df.with_columns(pl.col("x0") * c, pl.col("x1") * c)
@@ -465,7 +465,7 @@ def test_standardize_is_ftrl_on_the_rows_standardized_longhand():
     var = np.array([((x[: i + 1] - mean[i]) ** 2).mean(axis=0) for i in range(len(x))])
     z = np.where(var > 0, (x - mean) / np.sqrt(np.where(var > 0, var, 1.0)), 0.0)
     pre = pl.DataFrame({"z0": z[:, 0], "z1": z[:, 1], "y0": df["y0"]})
-    beta = _last_coef(pre, ["z0", "z1"], l1=0.5)
+    beta = _last_coef(pre, ["z0", "z1"], l1=0.5, standardize=False)
     got = _last_coef(df, ["x0", "x1"], l1=0.5, standardize=True)
     s = np.sqrt(var[-1])
     want = np.empty(3)
@@ -476,24 +476,25 @@ def test_standardize_is_ftrl_on_the_rows_standardized_longhand():
 
 
 def test_standardize_selects_by_each_features_spread():
-    """``l1`` zeroes in the units the fit is learned in. As they stand, the
-    signal in thousandths never clears it and the noise in thousands does;
-    standardized, the signal survives and the noise is zeroed."""
+    """``l1`` zeroes in the units the fit is learned in. With
+    ``standardize=False``, the signal in thousandths never clears it and the
+    noise in thousands does; standardized (the default), the signal survives
+    and the noise is zeroed."""
     df = _scaled_stream().with_columns(pl.col("x0") - 5.0, pl.col("x1") + 2000.0)
-    raw = _last_coef(df, ["x0", "x1"], l1=50.0)
-    std = _last_coef(df, ["x0", "x1"], l1=50.0, standardize=True)
+    raw = _last_coef(df, ["x0", "x1"], l1=50.0, standardize=False)
+    std = _last_coef(df, ["x0", "x1"], l1=50.0)
     assert raw[1] == 0.0 and raw[2] != 0.0, raw
     assert std[1] > 500.0 and std[2] == 0.0, std
 
 
-def test_standardize_off_is_the_spec_without_it():
-    """The default is off, and ``standardize=False`` is the spec that never
-    names it, to the bit, state bytes included."""
+def test_standardize_on_is_the_spec_without_it():
+    """The default is on, and ``standardize=True`` matches the spec that
+    omits it to the bit, and loads its saved state cleanly."""
     df = _scaled_stream(n=500)
     kw = dict(targets=["y0"], features=["x0", "x1"], half_life=50.0, l1=0.1)
-    a, b = (
-        rp.ModelBank([rp.spec.ftrl("m", **kw)]),
-        rp.ModelBank([rp.spec.ftrl("m", standardize=False, **kw)]),
-    )
+    spec_default = rp.spec.ftrl("m", **kw)
+    spec_explicit = rp.spec.ftrl("m", standardize=True, **kw)
+    a, b = rp.ModelBank([spec_default]), rp.ModelBank([spec_explicit])
     assert a.fit_predict(df).equals(b.fit_predict(df), null_equal=True)
-    assert a.save_bytes() == b.save_bytes()
+    loaded = rp.ModelBank.load_bytes(a.save_bytes(), [spec_explicit])
+    assert loaded.fit_predict(df).equals(b.fit_predict(df), null_equal=True)

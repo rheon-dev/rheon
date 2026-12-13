@@ -1150,6 +1150,7 @@ class TestFtrlOracle:
             l2=kw.get("l2"),
             fit_intercept=kw.get("fit_intercept", True),
             loss=kw.get("loss", "logistic"),
+            standardize=False,
         )
         out = rp.ModelBank([spec]).fit_predict(df)
         _close(
@@ -1215,6 +1216,7 @@ class TestFtrlOracle:
             weight="w",
             min_weight=10.0,
             half_life=float("inf"),
+            standardize=False,
         )
         out = rp.ModelBank([spec]).fit_predict(df)
         _close(

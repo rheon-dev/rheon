@@ -5066,6 +5066,8 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
             } else if factor_restarted::kept(schema, f.name) {
                 // Rule 5's sixty-third exception.
                 factor_restarted::tier_a(&kind, &again, current, f, &what);
+            } else if extra::ftrl_sgd_defaults::kept_bytes(schema, f.name) {
+                extra::ftrl_sgd_defaults::tier_a(&kind, &again, current, f, &what);
             } else if hac_review::kept(schema, f.name) {
                 hac_review::tier_a(&kind, &again, current, f, &what);
             } else if !windowed {
@@ -5112,7 +5114,14 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 // this build's rule, whatever the kept schema: from 72 a
                 // finished refit returns its reservation (PLAN 584-tr).
                 let want = if old_scale || (schema < 72 && name == "summary") {
-                    new_after_load(f.name, name, &from_ipc(f.input), &want, &from_ipc(now))
+                    extra::ftrl_sgd_defaults::new_after_load(
+                        schema,
+                        f.name,
+                        name,
+                        &from_ipc(f.input),
+                        &want,
+                        &from_ipc(now),
+                    )
                 } else {
                     want
                 };
@@ -5134,6 +5143,9 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                     &centred[..]
                 } else if factor_restarted::kept(schema, f.name) {
                     centred = [CONTINUES_WITHIN, factor_restarted::WITHIN].concat();
+                    &centred[..]
+                } else if extra::ftrl_sgd_defaults::kept_ftrl(schema, f.name) {
+                    centred = [CONTINUES_WITHIN, extra::ftrl_sgd_defaults::WITHIN].concat();
                     &centred[..]
                 } else {
                     CONTINUES_WITHIN
@@ -5740,61 +5752,6 @@ fn whole_at_the_end_of_the_input(
     let mut out = kept.clone();
     out.replace("ahead", taken.into_column()).unwrap();
     out
-}
-
-/// The groups a kind's continuation first sees, after the load: each is a
-/// stream this build makes from its spec, under its own rules, in the
-/// kept fixture's continuation and the current one's alike, so where a
-/// rule moved since the kept schema (`kept_scale_rule`) its rows are held
-/// to the current fixture's numbers: `bank_refit`'s group `e`, from row
-/// 72 of the 96, whose MAD before its refit is read exactly from its
-/// buffer, where the 64 build read the sketch. Its row of the summary too,
-/// in `bank_refit` and `bank_refit_64` of every schema before 72 (PLAN
-/// 584-tr): `a`'s refit has run before `e` arrives and returned its
-/// reservation, so `e` refits, where those builds kept `a`'s reservation
-/// for the bank's life and gave `e`'s refit up.
-const NEW_AFTER_LOAD: &[(&str, &str, &[&str])] =
-    &[("bank_refit", "g", &["e"]), ("bank_refit_64", "g", &["e"])];
-
-/// `want`, a kept fixture's frame `frame` (with [`moved_since`] applied),
-/// with the rows of the groups [`NEW_AFTER_LOAD`] names for kind `kind`
-/// taken from `now`, the current fixture's frame of the same name; `input`
-/// is the continuation's input, whose rows the frame's are.
-fn new_after_load(
-    kind: &str,
-    frame: &str,
-    input: &DataFrame,
-    want: &DataFrame,
-    now: &DataFrame,
-) -> DataFrame {
-    let Some((_, col, groups)) = NEW_AFTER_LOAD.iter().find(|(k, _, _)| *k == kind) else {
-        return want.clone();
-    };
-    let keys = match frame {
-        "fit_predict" => input.column(col).unwrap().str().unwrap(),
-        "summary" => want.column("group").unwrap().str().unwrap(),
-        _ => return want.clone(),
-    };
-    let new: BooleanChunked = keys
-        .iter()
-        .map(|g| Some(g.is_some_and(|g| groups.contains(&g))))
-        .collect();
-    assert!(new.any(), "{kind}: a group new after the load");
-    let columns: Vec<Column> = want
-        .columns()
-        .iter()
-        .map(|k| {
-            let n = now.column(k.name()).unwrap();
-            // A kept frame's `withheld_reason` names are a prefix of today's
-            // (`same_series`): read in today's dtype, as its values are.
-            let k = k.as_materialized_series().cast(n.dtype()).unwrap();
-            n.as_materialized_series()
-                .zip_with(&new, &k)
-                .unwrap()
-                .into_column()
-        })
-        .collect();
-    DataFrame::new(want.height(), columns).unwrap()
 }
 
 /// Whether a saved state holds a window's snapshots: a non-empty `ring`

@@ -2011,9 +2011,9 @@ pub fn sgd_model(spec: &Spec, decay: Decay) -> Result<AnyModel, String> {
         refit_budget: _,
         quantile,
         eps,
-        learning_rate,
-        schedule,
-        power,
+        learning_rate: _,
+        schedule: _,
+        power: _,
         l2,
         clip_gradient,
         standardize,
@@ -2078,10 +2078,10 @@ pub fn sgd_model(spec: &Spec, decay: Decay) -> Result<AnyModel, String> {
             }
         })
     })();
-    let sched = match schedule.as_deref().unwrap_or("constant") {
+    let sched = match spec.sgd_schedule_or_default().unwrap_or("constant") {
         "constant" => Ok(LearningRate::Constant),
         "inv_scaling" => Ok(LearningRate::InvScaling {
-            power: power.unwrap_or(0.5),
+            power: spec.sgd_power_or_default(),
         }),
         "adagrad" => Ok(LearningRate::AdaGrad),
         "optimal" => Ok(LearningRate::Optimal),
@@ -2106,7 +2106,7 @@ pub fn sgd_model(spec: &Spec, decay: Decay) -> Result<AnyModel, String> {
         fit_intercept: spec.fit_intercept,
         decay,
         loss,
-        learning_rate: learning_rate.unwrap_or(0.01),
+        learning_rate: spec.sgd_learning_rate_or_default(),
         schedule: sched,
         l2: l2.unwrap_or(0.0),
         min_weight: spec.min_periods_or_default(),

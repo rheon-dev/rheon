@@ -637,13 +637,13 @@ fn build_bare(spec: &Spec, decay: Decay, group_hash: u64) -> Result<AnyModel, St
                 l1: l1.unwrap_or(0.0),
                 l2: l2
                     .or_else(|| spec.pinned_num(|p| p.l2))
-                    .unwrap_or_else(|| crate::spec::pinned::code("l2", 1.0)),
+                    .unwrap_or_else(|| crate::spec::pinned::code("l2", 0.0)),
                 min_weight: spec.min_periods_or_default(),
                 strict_binary: *strict_binary,
                 loss,
                 standardize: standardize
                     .or_else(|| spec.pins().and_then(|p| p.standardize))
-                    .unwrap_or(false),
+                    .unwrap_or(true),
             };
             Ok(AnyModel::Ftrl(Box::new(Ftrl::new(cfg)?)))
         }

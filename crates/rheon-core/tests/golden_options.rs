@@ -356,14 +356,17 @@ fn ftrl_sparse_golden() {
     check("ftrl_sparse", &got, GOLDEN_FTRL_SPARSE);
 }
 
+// Moved on 2026-12-13 (review 2026-12-11, GLM-01): the intercept is outside
+// `l1`/`l2` at every half-life, so `pred[1000]` learns the base rate (0.559)
+// instead of staying zeroed at 0.5 while all 27 irrelevant slopes stay at 0.
 const GOLDEN_FTRL_SPARSE: &[f64] = &[
-    0.5,
-    0.50963036300188,
-    0.5451469519431211,
-    0.17247551202645914,
-    1.5960184529436234,
-    -1.7100990607910074,
-    0.9104936083420349,
+    0.5587777529255246,
+    0.5308124241841536,
+    0.5495765400961617,
+    0.19027971752978917,
+    1.5692945034948962,
+    -1.7342099367097636,
+    0.8795700265305169,
     27.0,
 ];
 const GOLDEN_EWRIDGE_CONDITIONING: &[f64] = &[

@@ -265,15 +265,15 @@ for b in rp.eval.reliability_bins(out, clf, bins=5).iter_rows(named=True):
 ```
 
 ```text
-roc_auc 0.846, brier 0.160, ece 0.014
-predicted 0.10, realized 0.09
-predicted 0.30, realized 0.27
+roc_auc 0.846, brier 0.160, ece 0.007
+predicted 0.10, realized 0.10
+predicted 0.30, realized 0.28
 predicted 0.50, realized 0.50
-predicted 0.70, realized 0.72
-predicted 0.89, realized 0.90
+predicted 0.70, realized 0.71
+predicted 0.90, realized 0.90
 ```
 
-Every reliability bin sits within `0.03` of the realized positive rate, matching the `0.014` `ece`.
+Every reliability bin sits within `0.02` of the realized positive rate, matching the `0.007` `ece`.
 
 ## Key parameters
 

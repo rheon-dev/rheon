@@ -1817,7 +1817,7 @@ def ftrl_ref(
     alpha: float = 0.1,
     beta: float = 1.0,
     l1: float = 0.0,
-    l2: float = 1.0,
+    l2: float = 0.0,
     fit_intercept: bool = True,
     min_weight: float = 10.0,
     strict_binary: bool = False,
@@ -1828,26 +1828,26 @@ def ftrl_ref(
     logistic loss and the squared one (E18).
 
     Without decay the rate is river's ``(beta + sqrt(n)) / alpha``, which the
-    proximal steps telescope to. Under a half-life the fit after a row that
-    teaches the target at clock ``t`` minimizes a fixed regularizer against
-    the linearized losses aged on the clock::
+    proximal steps telescope to (with ``l1`` and ``l2`` on the slopes only,
+    leaving the intercept unpenalized at every half-life). Under a half-life
+    round 0's proximal weight ``beta / alpha`` starts in ``d`` and ages with
+    every other round's proximal weight, while ``n`` (squared gradients) ages
+    by ``owed ** 2`` so ``sqrt(n)`` ages at the same rate ``owed`` as ``z``
+    and ``d``::
 
-        sum_s lam^(t - t_s) (g_s . b + sigma_s / 2 |b - b_s|^2)
-            + l1 |b|_1 + (beta / alpha + l2) / 2 |b|^2
+        lam^(t - t_0) (beta / (2 alpha)) |b|^2
+            + sum_s lam^(t - t_s) (g_s . b + sigma_s / 2 |b - b_s|^2)
+            + l1 |b_slopes|_1 + (l2 / 2) |b_slopes|^2
 
-    over the rows ``s`` that taught it, so the rate is ``beta / alpha + d``
-    with ``d`` the proximal steps' own discounted sum. Decaying ``n`` inside
-    the square root instead shrank every coefficient toward zero on every
-    row (review 2026-09-12, C24). A row that teaches the target nothing (a
+    over the rows ``s`` that taught it, so the rate is ``d + l2`` on slopes
+    and ``d`` on the intercept. A row that teaches the target nothing (a
     null target, a weight of 0, a label ``strict_binary`` refuses) leaves
     ``n``, ``z`` and ``d``, and the fit read from them, as the last row that
-    taught it left them; the next row that teaches is scored with that fit,
-    then ages them by the whole clock since that row, here one factor of the
-    summed clock, and learns (docs/PLAN.md task 215: task 115 (d)'s penalty
-    scale ``W / W*`` is gone). ``pred_j`` waits for the target's own weight,
-    the rows that carried it (a label ``strict_binary`` refuses does not),
-    decayed, to reach ``min_weight`` (hard rule 8, docs/PLAN.md task 115
-    (d)); ``weight_sum`` is every row's.
+    taught it left them; leading non-teaching rows before a target's first
+    teaching row do not age round 0's ``beta / alpha``. ``pred_j`` waits for
+    the target's own weight, the rows that carried it (a label
+    ``strict_binary`` refuses does not), decayed, to reach ``min_weight``
+    (hard rule 8, docs/PLAN.md task 115 (d)); ``weight_sum`` is every row's.
     """
     n, k = X.shape
     m = Y.shape[1]
@@ -1866,11 +1866,12 @@ def ftrl_ref(
         return {
             "n": np.zeros((m, kt)),
             "z": np.zeros((m, kt)),
-            "d": np.zeros((m, kt)),
+            "d": np.full((m, kt), beta / alpha) if forgets else np.zeros((m, kt)),
             "w_sum": 0.0,
             "w_target": np.zeros(m),
             # Per target, the clock since the last row that taught it.
             "since": np.zeros(m),
+            "taught_any": np.zeros(m, dtype=bool),
             "pending": 0.0,
         }
 
@@ -1878,13 +1879,14 @@ def ftrl_ref(
         out = np.zeros(kt)
         for i in range(kt):
             zi = st["z"][j, i]
+            l1_i, l2_i = (0.0, 0.0) if (fit_intercept and i == 0) else (l1, l2)
             if forgets:
-                if abs(zi) > l1:
-                    rate = beta / alpha + st["d"][j, i] + l2
-                    out[i] = -(zi - np.sign(zi) * l1) / rate if rate > 0 else 0.0
-            elif abs(zi) > l1:
+                if abs(zi) > l1_i:
+                    rate = st["d"][j, i] + l2_i
+                    out[i] = -(zi - np.sign(zi) * l1_i) / rate if rate > 0 else 0.0
+            elif abs(zi) > l1_i:
                 rate = (beta + np.sqrt(st["n"][j, i])) / alpha
-                out[i] = -(zi - np.sign(zi) * l1) / (rate + l2)
+                out[i] = -(zi - np.sign(zi) * l1_i) / (rate + l2_i) if (rate + l2_i) > 0 else 0.0
         return out
 
     st = init()
@@ -1899,7 +1901,9 @@ def ftrl_ref(
         st["pending"] = 0.0
         lam = 0.5 ** (d / half_life) if forgets else 1.0
 
-        st["since"] += d
+        for j in range(m):
+            if st["taught_any"][j]:
+                st["since"][j] += d
 
         weight_sum[i] = st["w_sum"]
 
@@ -1924,11 +1928,13 @@ def ftrl_ref(
                     yb = min(max(yb, 0.0), 1.0)
             # The row teaches: the sums age by the clock since the last row
             # that taught the target, one factor of the whole of it.
-            owed = 0.5 ** (st["since"][j] / half_life) if forgets else 1.0
-            st["since"][j] = 0.0
-            st["n"][j] *= owed
-            st["z"][j] *= owed
-            st["d"][j] *= owed
+            if st["taught_any"][j]:
+                owed = 0.5 ** (st["since"][j] / half_life) if forgets else 1.0
+                st["since"][j] = 0.0
+                st["n"][j] *= owed * owed
+                st["z"][j] *= owed
+                st["d"][j] *= owed
+            st["taught_any"][j] = True
             err = p - yb
             for ii in range(kt):
                 g = err * z[ii] * w[i]

@@ -370,7 +370,7 @@ The audit catches `x1` repeating on 86% of rows (`7.79` standard errors above it
 <a id="scales_apart"></a>
 <a id="ridge_shrinks"></a>
 
-**Models that do not center features lose accuracy when a feature's mean dwarfs its spread, and unstandardized ridge penalties over-shrink tiny-unit features.** A price near 5,000 moving by ~1 per row has a level 5,000 times its spread; a fractional return with standard deviation 0.001 has variance `1e-6`. Two models never center features internally (`rls` and `ftrl`). `glm` keeps an uncentered Gram matrix even under its default `standardize=True`, which centers only its slope penalty. `kalman`, `sgd`, and `pa` skip centering when `standardize=False` or `fit_intercept=False`, and `expectile` skips centering when `fit_intercept=False`. Once a feature's offset or scale ratio exceeds a model's tolerance, accuracy degrades sharply.
+**Models that do not center features lose accuracy when a feature's mean dwarfs its spread, and unstandardized ridge penalties over-shrink tiny-unit features.** A price near 5,000 moving by ~1 per row has a level 5,000 times its spread; a fractional return with standard deviation 0.001 has variance `1e-6`. One model never centers features internally (`rls`). `glm` keeps an uncentered Gram matrix even under its default `standardize=True`, which centers only its slope penalty. `kalman`, `sgd`, `pa`, and `ftrl` skip centering when `standardize=False` or `fit_intercept=False`, and `expectile` skips centering when `fit_intercept=False`. Once a feature's offset or scale ratio exceeds a model's tolerance, accuracy degrades sharply.
 
 | code | severity | fires when |
 |---|---|---|
@@ -383,10 +383,11 @@ Each per-model limit is the highest ratio at which out-of-sample R² (or expecti
 
 | model | level limit | spread-ratio limit |
 |---|---|---|
-| `ftrl` | 0.5 | 1.5 |
+| `ftrl`, `standardize=False` | 0.5 | 1.5 |
 | `kalman`, `standardize=False` | 2 | 2 |
 | `sgd`, `standardize=False` | 3 | 3 |
 | `pa`, `standardize=False` | 3 | 2 |
+| `ftrl`, `fit_intercept=False` | 1 | — |
 | `kalman`, `fit_intercept=False` | 15 | — |
 | `sgd`, `fit_intercept=False` | 2 | — |
 | `pa`, `fit_intercept=False` | 15 | — |
@@ -398,7 +399,7 @@ Each per-model limit is the highest ratio at which out-of-sample R² (or expecti
 | `expectile`, `fit_intercept=False` (default `standardize=True`) | 250 | `1e6` |
 | `expectile`, `fit_intercept=False` (`standardize=False` or `ridge=0`) | `1e6` | `1e6` |
 
-Models that center features internally (`ewridge`, `lasso`, `huber`, `quantile`, `expectile` with an intercept, plus default `standardize=True` on `kalman`, `sgd`, and `pa`) lost zero accuracy up to level-to-spread ratios of `1e12` to `1e14` and scale ratios of `1e8`. The only caveat is unstandardized ridge shrinkage, which `ridge_shrinks` catches. Under its default `standardize=True` with an intercept, `glm` centers its slope penalty and stays scale-free to `1e8`, while its uncentered Gram matrix holds precision through `1e6` before losing accuracy past `3e6`. Without an intercept, `expectile` solves an uncentered system whose Cholesky pivot floor fails past `1e6`, and its default standardized ridge penalizes raw mean squares past `250`.
+Models that center features internally (`ewridge`, `lasso`, `huber`, `quantile`, `expectile` with an intercept, plus default `standardize=True` on `kalman`, `sgd`, `pa`, and `ftrl`) lost zero accuracy up to level-to-spread ratios of `1e12` to `1e14` and scale ratios of `1e8`. The only caveat is unstandardized ridge shrinkage, which `ridge_shrinks` catches. Under its default `standardize=True` with an intercept, `glm` centers its slope penalty and stays scale-free to `1e8`, while its uncentered Gram matrix holds precision through `1e6` before losing accuracy past `3e6`. Without an intercept, `expectile` solves an uncentered system whose Cholesky pivot floor fails past `1e6`, and its default standardized ridge penalizes raw mean squares past `250`.
 
 See [A level far above its spread](explanation/how-data-quality-checks-work.md#a-level-far-above-its-spread) for why large offsets erode precision, distort `rls`'s prior, and stall step-size optimizers.
 
