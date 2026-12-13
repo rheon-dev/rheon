@@ -167,7 +167,7 @@ impl Stream {
                 &mut self.persisted.label_newest,
                 (
                     label_delay::RowTime::of(spec),
-                    now_read,
+                    (now_read, now_elapsed),
                     &mut self.persisted.labels_outside_window,
                 ),
                 &mut self.persisted.pending,
@@ -191,6 +191,7 @@ impl Stream {
                     d_fresh: row.d_fresh,
                     elapsed_step: row.d_clock,
                     stamp: row.stamp,
+                    elapsed: row.arrived,
                     clock: row.clock,
                     reset: false,
                     blend: row.blend,

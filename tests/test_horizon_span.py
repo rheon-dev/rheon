@@ -152,6 +152,7 @@ def test_the_cusums_ring_is_the_double_sum_over_stamps():
         clock="t",
         gap_cap=10.0,
         horizon_span=h,
+        hac_kernel="bartlett",
         emit_breaks=True,
         breaks_half_life=float("inf"),
     )
@@ -203,6 +204,7 @@ def test_se_coef_hac_is_statsmodels_newey_west_over_the_bucket_sums():
         clock="t",
         gap_cap=10.0,
         horizon_span=h,
+        hac_kernel="bartlett",
         emit_robust_se=True,
         coef_every=0,
     )
@@ -217,9 +219,11 @@ def test_se_coef_hac_is_statsmodels_newey_west_over_the_bucket_sums():
         scores = X[: r + 1][keep] * resid[: r + 1][keep][:, None]
         sums = np.zeros((bucket[r] + 1, 3))
         np.add.at(sums, bucket[: r + 1][keep], scores)
-        # The bread is every learned row's; the meat, of the rows with a
+        # The bread is every learned row's, beside the default ridge of 1e-6
+        # on the means times its rows; the meat, of the rows with a
         # residual, is read over its share of them.
-        bi = np.linalg.inv(X[: r + 1].T @ X[: r + 1])
+        pen = np.diag([0.0, 1.0, 1.0]) * 1e-6 * (r + 1)
+        bi = np.linalg.inv(X[: r + 1].T @ X[: r + 1] + pen)
         meat = S_hac_simple(sums, nlags=m - 1) * (r + 1) / keep.sum()
         want = np.sqrt(np.diag(bi @ meat @ bi))
         # Measured 2026-12-11: 2e-15 relative at most.
@@ -245,7 +249,7 @@ def test_on_a_unit_clock_the_kernel_in_time_is_newey_west_at_2h_minus_1_lags():
         emit_robust_se=True,
         coef_every=0,
     )
-    clock = _run(df, rp.spec.ewridge("m", horizon_span=4.0, **kw))
+    clock = _run(df, rp.spec.ewridge("m", horizon_span=4.0, hac_kernel="bartlett", **kw))
     rows = _run(df, rp.spec.ewridge("m", horizon_span=0.0, robust_se_lags=7, **kw))
     a = np.array(clock["se_coef_hac"].drop_nulls().to_list())
     b = np.array(rows["se_coef_hac"].drop_nulls().to_list())
@@ -496,14 +500,14 @@ def test_the_kernel_in_time_holds_its_size_when_the_arrival_rate_changes_tenfold
     noise across the change. Every rate stays inside 2-13%: a reach of 100
     at 10 blocks of 2 * horizon per half-life leaves the HAC with few
     effective blocks, which over-rejects a little in both regimes alike.
-    Measured 2026-12-11 on this seed, under the breaks' long-run factor
-    read through its own degrees of freedom (PLAN 596, the long-run factor): the kernel in time
-    6.9% / 8.8% (`cusum`) and 7.4% / 7.3% (`cusum_sq`), `horizon_rows`
-    4.9% / 11.9% and 4.4% / 8.9%. That reading takes part of the rows
-    form's misreach as the factor's own uncertainty, so its `cusum_sq`
-    moves by less than it did (2.5% / 13.0% on 400 streams before); on
-    400 streams a rate's noise is about 1.4 points, so the test reads
-    1,600."""
+    Measured 2026-12-12 on this seed under the default truncated window,
+    Bartlett's as its floor: the kernel in time 5.2% / 6.4% (`cusum`) and
+    6.2% / 5.8% (`cusum_sq`), `horizon_rows` 3.4% / 6.5% and 3.5% / 6.4%.
+    The window reads the lags inside the overlap whole, so the rows form's
+    misreach costs it less than under Bartlett's triangle alone (3.6% /
+    11.9% and 3.7% / 8.9%), whose shortfall adds to it; on 1,600 streams
+    a difference of two rates has noise of about 0.8 points, so the rows
+    form's 3 points are its misreach."""
     h, hl = 5.0, 50.0
     df = _tenfold(1600, 400.0, h, 538)
     kw = dict(
@@ -528,6 +532,6 @@ def test_the_kernel_in_time_holds_its_size_when_the_arrival_rate_changes_tenfold
         rows = _rejections(_run(df, rp.spec.ewridge("m", horizon_rows=28, **kw)))
     for (name, r), rate in clock.items():
         assert 0.02 <= rate <= 0.13, (name, r, rate)
-    for name, reach in (("cusum", 0.05), ("cusum_sq", 0.03)):
-        assert abs(clock[(name, 1)] - clock[(name, 0)]) < 0.03, (name, clock)
-        assert rows[(name, 1)] - rows[(name, 0)] > reach, (name, rows)
+    for name in ("cusum", "cusum_sq"):
+        assert abs(clock[(name, 1)] - clock[(name, 0)]) < 0.02, (name, clock)
+        assert rows[(name, 1)] - rows[(name, 0)] > 0.025, (name, rows)

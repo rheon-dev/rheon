@@ -836,6 +836,12 @@ impl AnyModel {
         dispatch!(self, m => m.coef_variance())
     }
 
+    /// Slot `slot`'s penalty at a weight sum `w`
+    /// ([`OnlineModel::bread_penalty_into`]).
+    pub fn bread_penalty_into(&self, slot: usize, w: f64, out: &mut Vec<f64>) -> bool {
+        dispatch!(self, m => m.bread_penalty_into(slot, w, out))
+    }
+
     /// Each coefficient's data share ([`OnlineModel::support_coef`]), laid
     /// out like [`Self::coefficients`].
     pub fn support_coef(&self) -> Option<Vec<Vec<f64>>> {

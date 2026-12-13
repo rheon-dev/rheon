@@ -155,10 +155,14 @@ pub struct Pinned {
     /// (`mean_prior`, or the warm-up rows').
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prior_level: Option<String>,
+    /// The long-run variances' window under a declared horizon:
+    /// `"truncated"`; 2.1.0 read `"bartlett"`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hac_kernel: Option<String>,
 }
 
 /// Every key of [`Pinned`], as it is written.
-pub const PINNED_KEYS: [&str; 26] = [
+pub const PINNED_KEYS: [&str; 27] = [
     "min_settled_frac",
     "max_error_inflation",
     "drift_kind",
@@ -185,6 +189,7 @@ pub const PINNED_KEYS: [&str; 26] = [
     "split_test",
     "mean_precision_prior",
     "prior_level",
+    "hac_kernel",
 ];
 
 /// Every key but the two a spec can give in part (`drift_options` and
@@ -271,6 +276,7 @@ macro_rules! plain_keys {
             d_mean_precision_prior
         );
         $m!(prior_level, ex_none, put_none, d_prior_level);
+        $m!(hac_kernel, ex_hac_kernel, put_hac_kernel, d_hac_kernel);
     };
 }
 
@@ -1106,7 +1112,7 @@ mod tests {
 
     /// Specs that between them reach every key.
     const SPECS: [&str; 13] = [
-        r#"{"name": "a", "model": {"type": "ewridge"}, "targets": ["y"], "features": ["x0", "x1"], "half_life": 40.0, "emit_drift": true, "emit_autocorr": true, "conformal": 0.9, "emit_conformal_p": true, "emit_specification": true, "emit_arch_lm": true, "emit_white": true, "emit_calibration": true, "emit_breaks": true}"#,
+        r#"{"name": "a", "model": {"type": "ewridge"}, "targets": ["y"], "features": ["x0", "x1"], "half_life": 40.0, "emit_drift": true, "emit_autocorr": true, "conformal": 0.9, "emit_conformal_p": true, "emit_specification": true, "emit_arch_lm": true, "emit_white": true, "emit_calibration": true, "emit_breaks": true, "horizon_rows": 3, "emit_robust_se": true}"#,
         r#"{"name": "b", "model": {"type": "rls"}, "targets": ["y"], "features": ["x0"], "clock": "t", "gap_cap": 5.0, "half_life": 40.0, "emit_drift": true, "drift_threshold": 9.0, "drift_kind": "cusum", "emit_conformal_p": true}"#,
         r#"{"name": "c", "model": {"type": "rls"}, "targets": ["y"], "features": ["x0"], "emit_drift": true, "drift_kind": "adwin", "drift_options": {"delta": 0.01}}"#,
         r#"{"name": "d", "model": {"type": "rls"}, "targets": ["y"], "features": ["x0"], "emit_drift": true, "drift_kind": "kswin"}"#,
@@ -1144,18 +1150,39 @@ mod tests {
         let all: std::collections::BTreeSet<String> =
             PINNED_KEYS.iter().map(ToString::to_string).collect();
         assert_eq!(seen, all, "a key no spec here reaches");
-        // And today's code resolves the same.
+        // And today's code resolves the same, but for the defaults that have
+        // moved since, each of which does move.
+        let mut moved: std::collections::BTreeSet<&str> = std::collections::BTreeSet::new();
         for text in SPECS {
             let mut a: Spec = serde_json::from_str(text).unwrap();
             let mut b = a.clone();
             a.pin(Era::Released);
             b.pin(Era::Current);
-            assert_eq!(a.pinned, b.pinned, "{text}");
+            let mut a = serde_json::to_value(a.pinned).unwrap();
+            let mut b = serde_json::to_value(b.pinned).unwrap();
+            for key in MOVED {
+                if let (Some(x), Some(y)) = (a.get(key), b.get(key)) {
+                    assert_ne!(x, y, "{key} is listed as moved: {text}");
+                    moved.insert(key);
+                }
+                for v in [&mut a, &mut b] {
+                    if let Some(o) = v.as_object_mut() {
+                        o.remove(key);
+                    }
+                }
+            }
+            assert_eq!(a, b, "{text}");
         }
+        assert_eq!(moved.into_iter().collect::<Vec<_>>(), MOVED);
     }
 
+    /// The defaults that have moved since 2.1.0: `hac_kernel`, from
+    /// Bartlett's window to the truncated one under a declared horizon
+    /// (review 1211, HSP-04).
+    const MOVED: [&str; 1] = ["hac_kernel"];
+
     const RELEASED: &str = r#"
-a: {"arch_lm_lags":10,"conformal_p_window_rows":400,"conformal_rate":0.05,"drift_delta":0.5,"drift_kind":"page_hinkley","drift_threshold":20.0,"ljung_box_lags":10,"max_error_inflation":1.4142135623730951,"memory_multiples":{"breaks_half_life":1,"calibration_half_life":4,"specification_half_life":1},"min_settled_frac":0.0,"resid_autocorr_lag":1,"ridge":1e-6,"white_interaction_terms":true}
+a: {"arch_lm_lags":10,"conformal_p_window_rows":400,"conformal_rate":0.05,"drift_delta":0.5,"drift_kind":"page_hinkley","drift_threshold":20.0,"hac_kernel":"bartlett","ljung_box_lags":10,"max_error_inflation":1.4142135623730951,"memory_multiples":{"breaks_half_life":1,"calibration_half_life":4,"robust_se_half_life":1,"specification_half_life":1},"min_settled_frac":0.0,"resid_autocorr_lag":1,"ridge":1e-6,"white_interaction_terms":true}
 b: {"conformal_p_window_span":400.0,"drift_delta":0.5,"max_error_inflation":"inf","min_settled_frac":0.0}
 c: {"drift_options":{"grace_period":10,"max_buckets":5,"max_width":1000000,"min_window_length":5,"range":"window","restart":true,"scan_every_rows":32},"max_error_inflation":"inf","min_settled_frac":0.0}
 d: {"drift_options":{"alpha":0.005,"restart":true,"seed":0,"stat_size":30,"window_rows":100},"max_error_inflation":"inf","min_settled_frac":0.0}
@@ -1199,6 +1226,7 @@ m: {"max_error_inflation":"inf","min_settled_frac":0.0,"shrinkage_target":"ident
             split_test: Some(String::new()),
             mean_precision_prior: Some(Num(1.0)),
             prior_level: Some(String::new()),
+            hac_kernel: Some(String::new()),
         };
         let v = serde_json::to_value(&all).unwrap();
         let keys: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();

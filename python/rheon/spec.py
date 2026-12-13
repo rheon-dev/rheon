@@ -349,8 +349,8 @@ the diagnostics
     ``robust_se_types``, ``emit_specification``, ``emit_arch_lm`` with
     ``arch_lm_lags``, and ``emit_white`` with ``white_interaction_terms`` (all
     sharing ``specification_half_life`` and ``ljung_box_lags``),
-    ``horizon_rows`` or ``horizon_span`` beside any of those four,
-    ``robust_se_span`` beside ``emit_robust_se``, ``emit_tails`` with
+    ``horizon_rows`` or ``horizon_span`` beside any of those four, with
+    ``hac_kernel``, ``robust_se_span`` beside ``emit_robust_se``, ``emit_tails`` with
     ``tails_half_life``, ``emit_influence``, ``emit_cooks_distance`` and
     ``emit_dfbetas`` with
     ``influence_half_life``, ``emit_feature_health`` with
@@ -389,20 +389,38 @@ the diagnostics
     shocks over, so that its residuals overlap. Without a clock column it
     defaults to ``embargo``, rounded up. With one the horizon is a span of the
     clock, ``horizon_span``, which defaults to ``embargo``: each reader weighs
-    two rows ``dt`` apart by Bartlett's triangle in time, ``max(0, 1 - |dt| /
-    B)`` at ``B = 2 * horizon_span``, whatever the rows between them. The
-    CUSUMs, ``break_wald`` and RESET sum it exactly over a ring of the rows
-    inside ``B``, held to ``max_state_bytes``; ``se_coef_hac`` and Breusch and
-    Pagan's over the scores summed in 64 buckets of ``B / 64``, each pair's
-    weight off by under 1/64 and the variance still positive semi-definite.
-    ``robust_se_span`` gives ``se_coef_hac``'s ``B`` outright. ARCH LM, White's
+    two rows ``dt`` apart in time, whatever the rows between them, on the
+    clock as it ran: a gap ``gap_cap`` shortens, or a session change, cuts
+    the memory but not the pairs, since a target that looks ahead overlaps
+    whatever the model forgets there, and only a reset empties a reader. The
+    CUSUMs, ``break_wald`` and RESET sum the weights exactly over a ring of
+    the rows inside ``B = 2 * horizon_span``, held to ``max_state_bytes``;
+    ``se_coef_hac`` and Breusch and Pagan's over the scores summed in 64
+    buckets of ``B / 64``, each pair's weight off by under 1/64.
+    ``robust_se_span`` gives ``se_coef_hac``'s ``B`` outright.
+    ``hac_kernel`` is the window those weights take under a declared horizon:
+    ``"truncated"`` (the default) weighs a pair 1 inside the horizon and 0
+    past it, ``"bartlett"`` by the triangle ``max(0, 1 - |dt| / B)``, and
+    ``"trapezoid"`` 1 inside the horizon, falling to 0 at ``B``. Residuals of
+    a target ``h`` ahead share shocks for ``h`` rows and no further, so the
+    truncated window reads their long-run variance without the triangle's
+    shrinkage, which lets a 5% test reject 6% to 8% of quiet rows under an
+    overlap; it is not positive semi-definite in every sample, so Bartlett's
+    at ``B`` stays the floor: each coefficient's ``se_coef_hac`` is the
+    larger of the two, a Wald test reads Bartlett's variance where the
+    window's is not positive definite, and the CUSUMs read Bartlett's ratio
+    inverted onto the window. A bandwidth written outright,
+    ``robust_se_lags`` or ``robust_se_span``, stays Bartlett's; any other
+    name is refused, and so is ``hac_kernel`` where no horizon is read.
+    ARCH LM, White's
     test and Spiegelhalter's read their residuals as independent in the order
     scored, and are refused under a horizon on the clock; ``ljung_box`` is
     null there, with one notice. ``horizon_rows`` on a clocked spec reads the
     horizon in rows instead, and ``horizon_span=0`` reads none. Under it the
-    calibration's, Breusch and Pagan's and RESET's tests take Newey and West's
-    variance at twice it in lags, the CUSUMs and ``break_wald`` their terms'
-    long-run factor, and Ljung and Box skip the lags inside it. ``se_coef_hac``'s lags
+    calibration's, Breusch and Pagan's and RESET's tests take their long-run
+    variance in ``hac_kernel``'s window, Bartlett's at twice it in lags as the
+    floor, the CUSUMs and ``break_wald`` their terms' long-run factor, and
+    Ljung and Box skip the lags inside it. ``se_coef_hac``'s lags
     default to twice the horizon too: an ``embargo`` of 2.5 is a horizon of 3
     rows, and 6 lags. A horizon read from ``embargo`` gives at most 64 lags,
     and a :class:`rheon.ReadinessWarning` says so past it.
@@ -770,7 +788,20 @@ The diagnostics add, per slot:
        ``1 - h``, so these are HC3's numbers in MacKinnon and White's
        taxonomy), with Newey and West's lag products to ``robust_se_lags``
        at Bartlett's weights ``1 - l / (L + 1)`` for ``se_coef_hac``,
-       written when there is a lag. ``robust_se_types`` lists the members
+       written when there is a lag; under a declared horizon with the lags
+       left out, in ``hac_kernel``'s window, each coefficient's error the
+       larger of the window's and Bartlett's at twice the horizon. ``B``
+       carries the fit's penalty ``P`` beside the rows, ``(B + P)^-1 M (B +
+       P)^-1``, the matrix the fit inverts, at the sandwich's own weight
+       ``W``: ``ewridge``'s ridge times ``W`` on the slopes, about their
+       means, and 0 on the intercept, times each feature's variance under
+       ``standardize``, as given on every coefficient under ``ridge_scale =
+       "sum"``, and its ``prior_weight`` beside it; ``rls``'s ``delta`` times
+       every decay since its first row; ``huber`` the same beside its own
+       ``B``, and ``quantile`` it over its band's width ``2h``, the units of
+       its check loss. Where the rows leave a direction unidentified,
+       the penalty still bounds it, so the error reads a number where the
+       unpenalized sandwich read none. ``robust_se_types`` lists the members
        to write, from ``"hc0"`` (the default), ``"hc2"`` and ``"cluster"``: ``se_coef_hc2``
        divides each residual by the row's own ``error_inflation``,
        ``sum(w**2 * (e / inflation)**2 * z z')``, which is unbiased for the
@@ -822,8 +853,7 @@ The diagnostics add, per slot:
        was 2.1-2.3 times ``se_coef`` at ``h = 5`` and 3.1-4.2 times at
        ``h = 20`` (``sqrt(h)`` is 2.2 and 4.5), and ``se_coef_hac`` read
        83-97% of it at ``L = h`` and 90-104% at ``2h``. ``ewridge`` and
-       ``rls``, the least-squares fits, ``huber`` and ``quantile``; the ridge is left
-       out, as ``se_coef`` leaves it out.
+       ``rls``, the least-squares fits, ``huber`` and ``quantile``.
    * - ``emit_clocks``
      - ``scored_clock``, ``learned_clock``, ``known_clock``
      - The row's own clock; the clock of the newest row the models had
@@ -1289,12 +1319,22 @@ The diagnostics add, per slot:
        their least squares on a level and the CUSUM's weights, kept at four times the
        breaks' memory and divided by its exact mean on independent terms,
        ``phi``. It cannot fall to 0, lies in ``(0, (L + 1) / phi]`` for ``L`` lags,
-       and a level shift does not raise it.
+       and a level shift does not raise it. Under the default ``hac_kernel``
+       that ratio is inverted onto the window truncated at the horizon: the
+       overlap whose Bartlett ratio it is, solved in closed form, read at
+       its own long-run factor.
        The CUSUMs are then read through Student's t, and ``break_wald``
        through ``F(k, nu)`` onto ``chi2(k)``'s scale, at the factor's Kish
        size ``nu = phi N**2 / (2 Q)``, so a young factor reads as little
-       evidence. On quiet streams ``|cusum| > 1.96`` held 4.6-5.5% with no
-       overlap and 4.7-6.9% under one; on a five-row look-ahead target
+       evidence. One factor scales every coefficient ``break_wald`` tests,
+       the residuals', which is a slope's only where its feature's scores
+       persist across the horizon as the residuals do: for a feature with
+       little memory (a return, a surprise) the slope's true factor is
+       nearer 1, and the test is conservative for it by up to the factor,
+       so do not declare a horizon for a test of a slope break alone on
+       such a feature. On quiet streams ``|cusum| > 1.96`` held 4.6-5.5% with no
+       overlap and 4.5-5.0% under one (4.6-6.9% under Bartlett's
+       window); on a five-row look-ahead target
        against persistent features the CUSUMs passed their 5% values on 8%
        of rows and ``break_wald`` on 2.5-6.2%, where the plain forms passed
        on 33-65%.
@@ -1529,7 +1569,8 @@ A parameter whose switch is off is refused rather than ignored:
 - ``conformal_rate`` without ``conformal``, and ``horizon_rows`` or
   ``horizon_span`` without a diagnostic that reads it, ``horizon_span``
   without a clock or beside ``horizon_rows``, and ``robust_se_span`` without
-  ``emit_robust_se`` or beside ``robust_se_lags``;
+  ``emit_robust_se`` or beside ``robust_se_lags``, and ``hac_kernel`` where
+  no horizon is read;
 - ``snapshot_every``, ``max_rows_between_snapshots``, ``window_budget`` or
   ``closed = "both"`` without ``window_size``;
 - ``sgd``'s ``huber_delta``, ``huber_scale``, ``huber_scale_half_life``,

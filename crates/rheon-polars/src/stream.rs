@@ -815,6 +815,7 @@ mod settled_weight;
 pub use settled_weight::settled_weight;
 
 mod reasons;
+mod robust_se;
 pub use reasons::withheld_reasons;
 use reasons::*;
 mod emptied;
@@ -2414,6 +2415,7 @@ impl Stream {
                     d_fresh: 0.0,
                     elapsed_step: 0.0,
                     stamp: None,
+                    elapsed: None,
                     clock: c,
                     reset: false,
                     blend: false,
@@ -2491,6 +2493,7 @@ impl Stream {
                 d_fresh,
                 elapsed_step: adv.elapsed,
                 stamp: adv.stamp,
+                elapsed: adv.elapsed_stamp,
                 clock: shown,
                 reset: adv.reset,
                 blend: !adv.reset && adv.session_changed,
@@ -3257,6 +3260,7 @@ impl Stream {
                         .d_clock
                 }),
                 elapsed_step: adv.d_clock,
+                elapsed: None,
                 // Scored, never learned: no window moves, no row is held. A
                 // model whose read decides a window's edge reads it at the
                 // row's stamp, on a copy of the clock: the stream's own,
@@ -3669,9 +3673,9 @@ struct RowPlan {
     /// decides its edge from ([`rheon_core::Stamp`], docs/PLAN.md task
     /// 175): `None` for a skipped row and a row only scored.
     stamp: Option<Stamp>,
-    // The row's place on the elapsed clock, from which the `embargo` buffer
-    // measures each held row's wait (tasks 153, 176), is kept beside the
-    // plans, in `Scheduled::elapsed`, where that buffer reads it (task 250).
+    /// `stamp`'s place on the elapsed clock, where the long-run variances
+    /// weigh their pairs (the `embargo` buffer reads `Scheduled::elapsed`).
+    elapsed: Option<Stamp>,
     /// The row's clock as the clock fields show it (task 152): the column's
     /// value, or the group's row index with no column.
     clock: Option<ClockValue>,
@@ -5412,8 +5416,14 @@ fn run_instance(
             }
             // On the group's counter the group says it, at half the line.
             if learn
-                && let Some((bytes, _per_cap)) =
-                    c.learn(inst.check_cfg, d_clock, plan.stamp, &row, &sc.z, diag_ready)
+                && let Some((bytes, _per_cap)) = c.learn(
+                    inst.check_cfg,
+                    d_clock,
+                    (plan.stamp, plan.elapsed),
+                    &row,
+                    &sc.z,
+                    diag_ready,
+                )
                 && inst.counter.is_none()
             {
                 let n_slots_total = inst.spec.calibration_clock_slot_count().max(1);
@@ -5604,30 +5614,17 @@ fn run_instance(
             // errs large in warm-up -- or `kalman`'s own, which carries the
             // noise.
             // The robust standard errors of the fit after the row, as
-            // `se_coef`'s (task 221 (c)).
-            if let Some(c) = inst.checks.as_deref() {
-                if inst.spec.robust_se_types.is_some() {
-                    if inst
-                        .spec
-                        .emits_robust_se_type(rheon_core::RobustSeType::Hc0)
-                    {
-                        inst.o_se_hc0[ri] =
-                            c.robust_se_type(inst.check_cfg, rheon_core::RobustSeType::Hc0);
-                    }
-                    if let Some(dst) = inst.o_se_hc2.as_deref_mut() {
-                        dst[ri] = c.robust_se_type(inst.check_cfg, rheon_core::RobustSeType::Hc2);
-                    }
-                    if let Some(dst) = inst.o_se_cluster.as_deref_mut() {
-                        dst[ri] =
-                            c.robust_se_type(inst.check_cfg, rheon_core::RobustSeType::Cluster);
-                    }
-                } else if let Some(hc0) = c.robust_se(inst.check_cfg, false) {
-                    inst.o_se_hc0[ri] = Some(hc0);
-                }
-                if inst.check_cfg.hac() {
-                    inst.o_se_hac[ri] = c.robust_se(inst.check_cfg, true);
-                }
-            }
+            // `se_coef`'s (task 221 (c)), the fit's penalty in the bread.
+            robust_se::robust_se_row(
+                (inst.checks.as_deref(), inst.spec, inst.check_cfg, fit),
+                ri,
+                [
+                    Some(&mut *inst.o_se_hc0),
+                    inst.o_se_hc2.as_deref_mut(),
+                    inst.o_se_cluster.as_deref_mut(),
+                    Some(&mut *inst.o_se_hac),
+                ],
+            );
             if inst.spec.emit_se_coef {
                 inst.o_se_coef[ri] = fit.coef_variance().map(|v| {
                     let (per, over_noise) = match v {

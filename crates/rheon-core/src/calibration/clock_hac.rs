@@ -68,6 +68,60 @@ pub(crate) fn dt_ratio(
     now.since(older).max(0.0) / bandwidth
 }
 
+/// `s`, a place on the decayed clock no capped gap or session change
+/// separates from `from`, moved onto the elapsed clock, where `from` is at
+/// `to`: exactly, by the offset the two clocks hold between them since
+/// that gap. `None` where the stamps are not of one form, or the offset is
+/// not shared.
+pub(crate) fn rebase(s: Stamp, from: Stamp, to: Stamp) -> Option<Stamp> {
+    match (s, from, to) {
+        (Stamp::Ns(a), Stamp::Ns(d), Stamp::Ns(e)) => {
+            a.checked_add(e.checked_sub(d)?).map(Stamp::Ns)
+        }
+        (Stamp::Raw(a, r), Stamp::Raw(_, rd), Stamp::Raw(_, re)) if r == rd => {
+            Some(Stamp::Raw(a, re))
+        }
+        (Stamp::Int(a, f), Stamp::Int(d, fd), Stamp::Int(e, fe)) if f == fd => {
+            Some(Stamp::Int(a.checked_add(e.checked_sub(d)?)?, fe))
+        }
+        _ => None,
+    }
+}
+
+/// A ring saved with its places on the decayed clock moved onto the
+/// elapsed clock, at a row whose places on the two are `decayed` and
+/// `elapsed` (rule 5's exception for the pairs a capped gap cut): every
+/// entry, which the old code emptied at each capped gap and session change,
+/// shares the row's offset, so the move is exact and the ring continues to
+/// the bit. Emptied where it cannot move.
+fn ring_to_elapsed<'a>(
+    stamps: impl Iterator<Item = &'a mut Stamp>,
+    place: &mut Place,
+    at: (Option<Stamp>, Option<Stamp>),
+) -> bool {
+    let (Some(d), Some(e)) = at else {
+        return false;
+    };
+    let mut moved = Vec::new();
+    let mut refs = Vec::new();
+    for s in stamps {
+        match rebase(*s, d, e) {
+            Some(n) => {
+                moved.push(n);
+                refs.push(s);
+            }
+            None => return false,
+        }
+    }
+    if !place.rebase(|s| rebase(s, d, e)) {
+        return false;
+    }
+    for (s, n) in refs.into_iter().zip(moved) {
+        *s = n;
+    }
+    true
+}
+
 /// Strict 2×2 SPD Cholesky factorization `M = L L^T` with no jitter.
 /// Returns `(l00, l10, l11)` or `None` if `M` is not strictly positive definite.
 #[inline]
@@ -124,9 +178,52 @@ pub struct ClockHac {
     warned: bool,
     #[serde(skip)]
     warning: Option<u64>,
+    /// The ring's places are on the elapsed clock, where a look-ahead
+    /// target's residuals overlap; `false` in a state saved before, whose
+    /// places are on the decayed clock until its next row moves them
+    /// ([`Self::to_elapsed`]).
+    #[serde(default)]
+    elapsed: bool,
+    /// Under a declared horizon, the window other than Bartlett's the meat
+    /// is also read at ([`crate::HacKernel`]), and that meat beside
+    /// Bartlett's, which the Wald test reads where the window's is not
+    /// positive definite. Absent otherwise, which writes nothing of either;
+    /// last, so a state without them reads the same in either of msgpack's
+    /// forms.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    window: Option<crate::HacKernel>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    meat_w: Option<[f64; 4]>,
 }
 
 impl ClockHac {
+    /// The ring of a state saved with its places on the decayed clock, at
+    /// a capped gap or a session change: emptied, as it was then, and on
+    /// the elapsed clock from here.
+    pub fn cut(&mut self) {
+        if !self.elapsed {
+            self.ring.clear();
+            self.elapsed = true;
+        }
+    }
+
+    /// The ring of a state saved with its places on the decayed clock,
+    /// moved onto the elapsed clock at a row whose places are `at`
+    /// (decayed, elapsed): exactly, or emptied where it cannot move.
+    pub fn to_elapsed(&mut self, at: (Option<Stamp>, Option<Stamp>)) {
+        if self.elapsed {
+            return;
+        }
+        self.elapsed = true;
+        if !ring_to_elapsed(
+            self.ring.iter_mut().map(|e| &mut e.stamp),
+            &mut self.place,
+            at,
+        ) {
+            self.ring.clear();
+        }
+    }
+
     /// Fresh clock-duration Bartlett HAC sandwich with bandwidth `bandwidth`
     /// (`2 * embargo`), optional exact nanosecond bandwidth `bandwidth_ns`,
     /// and per-slot byte cap `cap_bytes`.
@@ -143,7 +240,26 @@ impl ClockHac {
             over: None,
             warned: false,
             warning: None,
+            window: None,
+            meat_w: None,
+            elapsed: true,
         }
+    }
+
+    /// This accumulator's meat also read at `window` (none for
+    /// Bartlett's).
+    #[must_use]
+    pub fn with_window(mut self, window: crate::HacKernel) -> Self {
+        if window != crate::HacKernel::Bartlett {
+            self.window = Some(window);
+            self.meat_w = Some([0.0; 4]);
+        }
+        self
+    }
+
+    /// The window read beside Bartlett's, where one is.
+    pub fn window(&self) -> Option<crate::HacKernel> {
+        self.window
     }
 
     /// Accounted bytes for a ring holding `n` entries.
@@ -212,6 +328,9 @@ impl ClockHac {
             && self.cap_bytes >= CLOCK_HAC_FIXED_BYTES
             && self.origin.is_none_or(f64::is_finite)
             && self.bread.iter().chain(&self.meat).all(|v| v.is_finite())
+            && self.window.is_some() == self.meat_w.is_some()
+            // The window's meat need not be positive: its lags weigh at 1.
+            && self.meat_w.is_none_or(|m| m.iter().all(|v| v.is_finite()))
             && self.bread[0] >= 0.0
             && self.bread[3] >= 0.0
             && self.meat[0] >= 0.0
@@ -244,6 +363,9 @@ impl ClockHac {
         let lam2 = lam * lam;
         self.bread.iter_mut().for_each(|v| *v *= lam);
         self.meat.iter_mut().for_each(|v| *v *= lam2);
+        if let Some(m) = self.meat_w.as_mut() {
+            m.iter_mut().for_each(|v| *v *= lam2);
+        }
         for e in &mut self.ring {
             e.u[0] *= lam;
             e.u[1] *= lam;
@@ -311,15 +433,25 @@ impl ClockHac {
         let u = [we * z[0], we * z[1]];
         let lam2 = lam * lam;
         let mut v_preview = [0.0, 0.0];
+        let mut vw_preview = [0.0, 0.0];
         for entry in self.ring.iter().skip(drop_count) {
-            let kw = (1.0 - dt_ratio(now, entry.stamp, self.bandwidth, self.bandwidth_ns)).max(0.0);
+            let r = dt_ratio(now, entry.stamp, self.bandwidth, self.bandwidth_ns);
+            let kw = (1.0 - r).max(0.0);
             v_preview[0] += kw * (entry.u[0] * lam);
             v_preview[1] += kw * (entry.u[1] * lam);
+            if let Some(k) = self.window {
+                let kw = k.clock_weight(r);
+                vw_preview[0] += kw * (entry.u[0] * lam);
+                vw_preview[1] += kw * (entry.u[1] * lam);
+            }
         }
         let fits = (0..2).all(|i| {
             (self.bread[i * 2 + i] * lam + w * z[i] * z[i]).is_finite()
                 && (self.meat[i * 2 + i] * lam2 + u[i] * u[i] + 2.0 * u[i] * v_preview[i])
                     .is_finite()
+                && self.meat_w.is_none_or(|m| {
+                    (m[i * 2 + i] * lam2 + u[i] * u[i] + 2.0 * u[i] * vw_preview[i]).is_finite()
+                })
         });
         if !fits {
             self.age_and_step(lam, d_clock, stamp);
@@ -339,19 +471,28 @@ impl ClockHac {
         }
 
         let mut v = [0.0, 0.0];
+        let mut vw = [0.0, 0.0];
         for entry in &mut self.ring {
             entry.u[0] *= lam;
             entry.u[1] *= lam;
-            let kw =
-                (1.0 - dt_ratio(stepped, entry.stamp, self.bandwidth, self.bandwidth_ns)).max(0.0);
+            let r = dt_ratio(stepped, entry.stamp, self.bandwidth, self.bandwidth_ns);
+            let kw = (1.0 - r).max(0.0);
             v[0] += kw * entry.u[0];
             v[1] += kw * entry.u[1];
+            if let Some(k) = self.window {
+                let kw = k.clock_weight(r);
+                vw[0] += kw * entry.u[0];
+                vw[1] += kw * entry.u[1];
+            }
         }
         for i in 0..2 {
             for j in 0..2 {
                 self.bread[i * 2 + j] = self.bread[i * 2 + j] * lam + w * z[i] * z[j];
                 self.meat[i * 2 + j] =
                     self.meat[i * 2 + j] * lam2 + u[i] * u[j] + u[i] * v[j] + v[i] * u[j];
+                if let Some(m) = self.meat_w.as_mut() {
+                    m[i * 2 + j] = m[i * 2 + j] * lam2 + u[i] * u[j] + u[i] * vw[j] + vw[i] * u[j];
+                }
             }
         }
         self.ring.push_back(ClockHacEntry { stamp: stepped, u });
@@ -374,9 +515,14 @@ impl ClockHac {
             return None;
         }
         let b_fac = chol2(&self.bread)?;
+        // The window's meat where it is positive definite, else Bartlett's.
+        let meat = match self.meat_w {
+            Some(m) if chol2(&m).is_some() => m,
+            _ => self.meat,
+        };
         // `Left = B^{-1} M` (columns of symmetric M).
-        let col0 = chol2_solve(b_fac, [self.meat[0], self.meat[2]]);
-        let col1 = chol2_solve(b_fac, [self.meat[1], self.meat[3]]);
+        let col0 = chol2_solve(b_fac, [meat[0], meat[2]]);
+        let col1 = chol2_solve(b_fac, [meat[1], meat[3]]);
         // `V_c = B^{-1} Left^T = B^{-1} M B^{-1}`.
         let v_col0 = chol2_solve(b_fac, [col0[0], col1[0]]);
         let v_col1 = chol2_solve(b_fac, [col0[1], col1[1]]);
@@ -414,6 +560,17 @@ pub struct ClockCoverageHac {
     warned: bool,
     #[serde(skip)]
     warning: Option<u64>,
+    /// As [`ClockHac`]'s: the ring's places are on the elapsed clock.
+    #[serde(default)]
+    elapsed: bool,
+    /// Under a declared horizon, the window other than Bartlett's and its
+    /// lagged sum beside Bartlett's, the floor ([`crate::HacKernel`]).
+    /// Absent otherwise, which writes nothing of either; last, so a state
+    /// without them reads the same in either of msgpack's forms.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    window: Option<crate::HacKernel>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    lagged_w: Option<f64>,
 }
 
 impl ClockCoverageHac {
@@ -424,11 +581,58 @@ impl ClockCoverageHac {
             cap_bytes: cap_bytes.max(CLOCK_COVERAGE_HAC_FIXED_BYTES),
             lagged: 0.0,
             g: 0.0,
+            window: None,
+            lagged_w: None,
+            elapsed: true,
             ring: VecDeque::new(),
             place: Place::default(),
             over: None,
             warned: false,
             warning: None,
+        }
+    }
+
+    /// This accumulator's lagged sum also read at `window` (none for
+    /// Bartlett's).
+    #[must_use]
+    pub fn with_window(mut self, window: crate::HacKernel) -> Self {
+        if window != crate::HacKernel::Bartlett {
+            self.window = Some(window);
+            self.lagged_w = Some(0.0);
+        }
+        self
+    }
+
+    /// The window read beside Bartlett's, where one is.
+    pub fn window(&self) -> Option<crate::HacKernel> {
+        self.window
+    }
+
+    /// The window's lagged sum, where one is kept.
+    pub fn lagged_window(&self) -> Option<f64> {
+        self.lagged_w
+    }
+
+    /// As [`ClockHac::cut`].
+    pub fn cut(&mut self) {
+        if !self.elapsed {
+            self.ring.clear();
+            self.elapsed = true;
+        }
+    }
+
+    /// As [`ClockHac::to_elapsed`].
+    pub fn to_elapsed(&mut self, at: (Option<Stamp>, Option<Stamp>)) {
+        if self.elapsed {
+            return;
+        }
+        self.elapsed = true;
+        if !ring_to_elapsed(
+            self.ring.iter_mut().map(|e| &mut e.stamp),
+            &mut self.place,
+            at,
+        ) {
+            self.ring.clear();
         }
     }
 
@@ -493,6 +697,8 @@ impl ClockCoverageHac {
             && self.bandwidth_ns == bandwidth_ns
             && self.cap_bytes >= CLOCK_COVERAGE_HAC_FIXED_BYTES
             && self.lagged.is_finite()
+            && self.window.is_some() == self.lagged_w.is_some()
+            && self.lagged_w.is_none_or(f64::is_finite)
             && self.g.is_finite()
             && self.g >= 0.0
             && Self::bytes_for(self.ring.len()) <= self.cap_bytes
@@ -520,6 +726,9 @@ impl ClockCoverageHac {
     pub fn age(&mut self, lam: f64) {
         let lam2 = lam * lam;
         self.lagged *= lam2;
+        if let Some(l) = self.lagged_w.as_mut() {
+            *l *= lam2;
+        }
         self.g *= lam2;
         for e in &mut self.ring {
             e.u *= lam;
@@ -577,13 +786,20 @@ impl ClockCoverageHac {
         self.lagged *= lam2;
         self.g = self.g * lam2 + u * u;
         let mut cross = 0.0;
+        let mut cross_w = 0.0;
         for entry in &mut self.ring {
             entry.u *= lam;
-            let kw =
-                (1.0 - dt_ratio(stepped, entry.stamp, self.bandwidth, self.bandwidth_ns)).max(0.0);
+            let r = dt_ratio(stepped, entry.stamp, self.bandwidth, self.bandwidth_ns);
+            let kw = (1.0 - r).max(0.0);
             cross += kw * entry.u;
+            if let Some(k) = self.window {
+                cross_w += k.clock_weight(r) * entry.u;
+            }
         }
         self.lagged += u * cross;
+        if let Some(l) = self.lagged_w.as_mut() {
+            *l = *l * lam2 + u * cross_w;
+        }
         self.ring
             .push_back(ClockCoverageEntry { stamp: stepped, u });
         let bytes = Self::bytes_for(self.ring.len());

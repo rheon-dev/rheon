@@ -379,10 +379,12 @@ def test_robust_se_goes_on_across_a_save():
     assert got.equals(whole, null_equal=True)
 
 
-def test_a_session_change_breaks_the_lags():
-    """Newey and West's lag products stay within a run of adjacent rows: a
-    session change starts a new one, as it clears the models' lags. Run
-    once, the meat is ``statsmodels``' kernel summed over the sessions."""
+def test_a_session_change_keeps_the_lags():
+    """Newey and West's lag products run across a session change: the
+    residuals of a look-ahead target overlap whatever the models forget at
+    the change, so the long-run variance keeps its pairs and only a reset
+    empties it (review 1211, HSP-03; before, a session change cleared the
+    lags). Run once, the meat is ``statsmodels``' kernel over every row."""
     import statsmodels.api as sm
     from statsmodels.stats.sandwich_covariance import S_hac_simple
 
@@ -391,16 +393,14 @@ def test_a_session_change_breaks_the_lags():
     out = _run(df, spec)
     resid = out["resid_y"].to_numpy()
     X = sm.add_constant(df.select("x0", "x1").to_numpy())
-    s = df["s"].to_numpy()
     ok = np.isfinite(resid)
     # The bread is every learned row's (a row with a target), the first
-    # ones before any prediction too; the meat is read over its share.
+    # ones before any prediction too, beside the default ridge of 1e-6 on the
+    # means times its rows; the meat is read over its share.
     learned = df["y"].is_not_null().to_numpy()
-    bi = np.linalg.inv(X[learned].T @ X[learned])
-    meat = sum(
-        S_hac_simple(X[ok & (s == v)] * resid[ok & (s == v)][:, None], nlags=3)
-        for v in np.unique(s)
-    )
+    pen = np.diag([0.0, 1.0, 1.0]) * 1e-6 * learned.sum()
+    bi = np.linalg.inv(X[learned].T @ X[learned] + pen)
+    meat = S_hac_simple(X[ok] * resid[ok][:, None], nlags=3)
     want = np.sqrt(np.diag(bi @ meat @ bi) * learned.sum() / ok.sum())
     np.testing.assert_allclose(out["se_coef_hac"][-1].to_numpy(), want, rtol=1e-8)
 
@@ -419,9 +419,13 @@ def test_robust_se_lags_default_to_twice_the_embargo_without_a_clock():
 def test_robust_se_lags_default_to_the_horizons_twice_its_rows():
     """The default lags are twice the horizon, the rule the calibration,
     Breusch and Pagan and RESET read beside them: an embargo of 2.5 rows is
-    a horizon of 3, and 6 lags, where ``ceil(2 * 2.5)`` read 5."""
+    a horizon of 3, and 6 lags, where ``ceil(2 * 2.5)`` read 5. Under
+    Bartlett's window, which a written ``robust_se_lags`` reads; the declared
+    horizon's own window is ``test_hac_kernel.py``'s."""
     df = _frame()
-    default = _run(df, _robust_spec(robust_se_lags=None, embargo=2.5))["se_coef_hac"]
+    default = _run(df, _robust_spec(robust_se_lags=None, embargo=2.5, hac_kernel="bartlett"))[
+        "se_coef_hac"
+    ]
     # A row of weight 0 is no row of the `coef` cadence (hard rule 9).
     assert default.drop_nulls().len() > 550, "the test reads values"
     six = _run(df, _robust_spec(robust_se_lags=6, embargo=2.5))["se_coef_hac"]

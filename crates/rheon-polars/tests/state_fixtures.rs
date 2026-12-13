@@ -5090,6 +5090,8 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
             } else if factor_restarted::kept(schema, f.name) {
                 // Rule 5's sixty-third exception.
                 factor_restarted::tier_a(&kind, &again, current, f, &what);
+            } else if hac_review::kept(schema, f.name) {
+                hac_review::tier_a(&kind, &again, current, f, &what);
             } else if !windowed {
                 assert!(
                     again == unhex(current.state),
@@ -5160,6 +5162,7 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 } else {
                     CONTINUES_WITHIN
                 };
+                let within = &[within, &hac_review::within(schema, f.name)].concat();
                 // Rule 5's fifty-ninth exception.
                 let (got, want) = if w2_seeded::kept(schema, f.name) {
                     w2_seeded::brier_restarted(got, &want, &format!("{what}: {name}"))
@@ -5864,6 +5867,8 @@ mod envelope;
 mod extra;
 #[path = "state_fixtures_extra/factor_restarted.rs"]
 mod factor_restarted;
+#[path = "state_fixtures_extra/hac_review.rs"]
+mod hac_review;
 #[path = "state_fixtures_extra/held_prior.rs"]
 mod held_prior;
 #[path = "state_fixtures_extra/kept_as_stored.rs"]

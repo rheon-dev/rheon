@@ -8,7 +8,11 @@ and read through Student's ``t`` (``F(k, nu)`` mapped onto ``chi2(k)`` for
 the Wald) at the kernel's Kish size ``nu``. Here: the hard rules on the new
 sums (chunks, weight 0, a save), and the size and power of the reading on
 simulated streams against Fable's numpy replica of the same recursion
-(``.claude/coord/fable-2026-12-11/sim-6``), within its sampling error.
+(``.claude/coord/fable-2026-12-11/sim-6``), within its sampling error. The
+replica reads Bartlett's window, so those cells pass ``hac_kernel="bartlett"``;
+under the default, the window truncated at the declared overlap, the factor
+is Bartlett's ratio inverted onto that window (review 1211, HSP-04), and the
+overlap cells' CUSUM reads near 5% where Bartlett's read 6% to 8%.
 """
 
 from __future__ import annotations
@@ -184,6 +188,7 @@ def _read(
     clock: np.ndarray | None = None,
     embargo: float | None = None,
     weights: np.ndarray | None = None,
+    hac_kernel: str | None = None,
 ) -> dict[str, np.ndarray]:
     """Each stream of ``v`` as the target of an ``ewridge`` run once on one
     unrelated feature, the breaks at a half-life of ``h``: the fields,
@@ -194,7 +199,7 @@ def _read(
         names = [f"y{i}" for i in range(lo, min(s, lo + _BATCH))]
         cols: dict[str, np.ndarray] = {nm: v[lo + i] for i, nm in enumerate(names)}
         cols["x"] = np.random.default_rng(lo).standard_normal(n)
-        kw: dict = {}
+        kw: dict = {} if hac_kernel is None else {"hac_kernel": hac_kernel}
         if clock is not None:
             cols["t"] = clock
             # Each of the targets keeps its own ring of the rows inside
@@ -265,7 +270,9 @@ CLOCK_SIZE = [
 ]
 
 
-def rows_size(h: int, lags: int, overlap: int, seed: int) -> dict[str, float]:
+def rows_size(
+    h: int, lags: int, overlap: int, seed: int, hac_kernel: str = "bartlett"
+) -> dict[str, float]:
     """The rows form's share past 1.96 of ``cusum`` and ``break_wald``'s
     past ``chi2(2)``'s 5% value (an intercept and a slope), on steady
     rows 24 to 26 half-lives in, as ``sim6.size`` reads them."""
@@ -273,7 +280,7 @@ def rows_size(h: int, lags: int, overlap: int, seed: int) -> dict[str, float]:
     s = 2000 if h <= 50 else 1000
     n = int(26 * h) + 200
     v = _streams(rng, s, n, overlap)
-    out = _read(v, float(h), horizon_rows=lags // 2)
+    out = _read(v, float(h), horizon_rows=lags // 2, hac_kernel=hac_kernel)
     rows = slice(int(24 * h), n)
     size, null = _size(out["cusum"], rows)
     w = out["break_wald"][:, rows]
@@ -286,7 +293,9 @@ def rows_size(h: int, lags: int, overlap: int, seed: int) -> dict[str, float]:
     }
 
 
-def clock_size(h: int, declared: int, true: int, seed: int) -> dict[str, float]:
+def clock_size(
+    h: int, declared: int, true: int, seed: int, hac_kernel: str = "bartlett"
+) -> dict[str, float]:
     """The clock form's: stamps at exponential gaps, weights uniform on 0.5
     to 1.5, as ``sim6c`` reads them."""
     rng = np.random.default_rng(seed)
@@ -294,7 +303,7 @@ def clock_size(h: int, declared: int, true: int, seed: int) -> dict[str, float]:
     n = int(26 * h) + 200
     p, v = _clock_streams(rng, s, n, float(true))
     w = rng.uniform(0.5, 1.5, n)
-    out = _read(v, float(h), clock=p, embargo=float(declared), weights=w)
+    out = _read(v, float(h), clock=p, embargo=float(declared), weights=w, hac_kernel=hac_kernel)
     rows = slice(int(24 * h), n)
     size, null = _size(out["cusum"], rows)
     wd = out["break_wald"][:, rows]
@@ -318,7 +327,7 @@ def first_passage(
     n = t0 + int(max(3 * h, 300))
     v = _streams(rng, s, n, overlap)
     v[:, t0:] += shift
-    c = _read(v, float(h), horizon_rows=lags // 2)["cusum"][:, t0:]
+    c = _read(v, float(h), horizon_rows=lags // 2, hac_kernel="bartlett")["cusum"][:, t0:]
     hit = np.nan_to_num(np.abs(c), nan=0.0) > 3.0
     first = np.where(hit.any(axis=1), hit.argmax(axis=1) + 1, np.inf)
     return float(np.mean(first <= 100)), float(np.median(first))
@@ -351,6 +360,29 @@ def test_the_clock_forms_size_is_fables(h, declared, true, fable):
     assert got["null"] < 1e-3, got
 
 
+#: The overlap cells under the default window, and the share past 1.96 its
+#: factor read here (2,000 or 1,500 streams a cell, 3 seeds; Bartlett's,
+#: Fable's figure, beside it): 4.9% (6.0), 4.7% (6.3), 4.9% (4.9).
+DEFAULT_OVERLAP = [("rows", 20, 4, 2), ("rows", 200, 4, 2), ("clock", 20, 2, 1)]
+
+
+@pytest.mark.extended(reason="1,000 to 2,000 simulated streams a cell through the bank")
+@pytest.mark.parametrize(("form", "h", "lags", "overlap"), DEFAULT_OVERLAP)
+def test_the_default_window_holds_the_cusum_at_5pct_under_an_overlap(form, h, lags, overlap):
+    """Truncated at the declared overlap, the factor is the overlap's own
+    long-run variance, where Bartlett's at twice it shrinks the lags it
+    reads and leaves the CUSUM past 1.96 on 6% of quiet rows: under the
+    default the share is 5% within the sampling error, 1 point (1.5 at a
+    memory of 200)."""
+    if form == "rows":
+        got = rows_size(h, lags, overlap, seed=6894 + h, hac_kernel="truncated")
+    else:
+        got = clock_size(h, lags, overlap, seed=6895 + h, hac_kernel="truncated")
+    tol = 1.0 if h <= 50 else 1.5
+    assert abs(100 * got["cusum"] - 5.0) <= tol, got
+    assert got["null"] < 1e-3, got
+
+
 @pytest.mark.extended(reason="400 simulated streams a shift through the bank")
 def test_a_shift_passes_3_as_in_fables_replica():
     """Memory 20 under 20 lags, where the old factor never passed: a 1 sd
@@ -367,10 +399,15 @@ def test_a_shift_passes_3_as_in_fables_replica():
 def _guard_outputs() -> list[dict[str, np.ndarray]]:
     """The grids' inputs, small: 20 streams of the rows form's 20/4/2 cell
     and of the clock form's 20/2/1 cell."""
-    rows = _read(_streams(np.random.default_rng(6900), 20, 720, 2), 20.0, horizon_rows=2)
+    rows = _read(
+        _streams(np.random.default_rng(6900), 20, 720, 2),
+        20.0,
+        horizon_rows=2,
+        hac_kernel="bartlett",
+    )
     p, v = _clock_streams(np.random.default_rng(6950), 20, 720, 1.0)
     w = np.random.default_rng(6951).uniform(0.5, 1.5, 720)
-    return [rows, _read(v, 20.0, clock=p, embargo=2.0, weights=w)]
+    return [rows, _read(v, 20.0, clock=p, embargo=2.0, weights=w, hac_kernel="bartlett")]
 
 
 ledger.guard("factor_size", _guard_outputs)

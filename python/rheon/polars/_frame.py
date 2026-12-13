@@ -889,6 +889,7 @@ _ORDER_FREE_ONLY_WHEN: dict[str, tuple[Any, ...]] = {
     "horizon_rows": (None,),
     "horizon_span": (None,),
     "robust_se_span": (None,),
+    "hac_kernel": (None,),
     "emit_tails": (False,),
     "tails_half_life": (None,),
     "emit_influence": (False,),

@@ -350,6 +350,7 @@ class TestBreaksAreBrownDurbinAndEvans:
             features=["x0", "x1"],
             half_life=h,
             horizon_rows=horizon,
+            hac_kernel="bartlett",
             min_weight=10.0,
             emit_breaks=True,
         )
@@ -743,6 +744,7 @@ class TestUnderAHorizonTheTestsAreNeweyWest:
             features=["x0", "x1"],
             half_life=float("inf"),
             embargo=float(h),
+            hac_kernel="bartlett",
             min_weight=10.0,
             emit_calibration=True,
             emit_specification=True,
@@ -819,6 +821,7 @@ class TestUnderAHorizonTheTestsAreNeweyWest:
             features=["x0", "x1"],
             half_life=float("inf"),
             embargo=float(h),
+            hac_kernel="bartlett",
             min_weight=10.0,
             emit_calibration=True,
         )
@@ -917,6 +920,7 @@ class TestTheCusumsLongRunFactorIsStatsmodelsHac:
             half_life=float("inf"),
             emit_breaks=True,
             horizon_rows=2,
+            hac_kernel="bartlett",
             breaks_half_life=float("inf"),
             weight="w",
         )

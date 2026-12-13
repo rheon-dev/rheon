@@ -887,6 +887,50 @@ def _pit_seeded(
     return mine.drop(moved), want.drop(moved), out
 
 
+#: Rule 5's sixty-sixth exception (the user's grant of 2026-12-12 for the review's
+#: fixes): a robust sandwich's bread is the matrix its fit inverts, so it
+#: carries the fit's penalty, read at the weight its rows carry. A released
+#: `ewridge` file with an intercept holds that weight as its bread's first
+#: entry, so it takes the penalty at the load and its `se_coef_*` move by
+#: the ridge's share of the bread; every other field goes on as before
+#: (measured on macOS arm64, 2026-12-12: at most `PENALIZED_WITHIN` of
+#: `1 + |v|` on the probe's default ridge).
+BREAD_PENALIZED: frozenset[str] = frozenset(
+    name
+    for name, builder, kw, _ in probe.WORKLOAD
+    if builder == "ewridge" and kw.get("emit_robust_se")
+)
+#: The fields `BREAD_PENALIZED` moves, by prefix: every robust standard error.
+PENALIZED_MOVED = "se_coef_"
+#: Their bound, relative to ``1 + |v|``.
+PENALIZED_WITHIN = 1e-6
+
+
+def _penalized_bread(
+    mine: pl.DataFrame, want: pl.DataFrame
+) -> tuple[pl.DataFrame, pl.DataFrame, list[str]]:
+    """``mine`` and ``want`` without the fields `BREAD_PENALIZED` moves, and
+    what of those fields does not hold: each within `PENALIZED_WITHIN` of
+    the release's, and at least one of them parting from it somewhere."""
+    mine, want = _plain(mine), _plain(want)
+    moved = [
+        c
+        for c in want.columns
+        if c.split(".", 1)[-1].startswith(PENALIZED_MOVED) and c in mine.columns
+    ]
+    out = []
+    parted = False
+    for c in moved:
+        gap, exact = _gaps(mine[c], want[c])
+        parted |= bool((~exact).any())
+        if (gap > PENALIZED_WITHIN).any():
+            row = int(np.flatnonzero(gap > PENALIZED_WITHIN)[0])
+            out.append(f"{c}: row {row} parts by {float(gap.max()):.1e} of 1 + |v|")
+    if not parted:
+        out.append("the robust standard errors go on as the release's: no move to excuse")
+    return mine.drop(moved), want.drop(moved), out
+
+
 def _identified(
     mine: pl.DataFrame, want: pl.DataFrame, ours: pl.DataFrame, name: str
 ) -> tuple[pl.DataFrame, list[str]]:
@@ -1612,6 +1656,7 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
         "identified": 0,
         "pit": 0,
         "restarted_readers": 0,
+        "penalized": 0,
     }
     for name in names:
         specs = [built[r] for r in work[name]] + [built[name]]
@@ -1807,6 +1852,9 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
                     mine, want, own.fit_predict(second).select(name), name
                 )
                 mine = _plain(mine)
+            if table == "rows" and name in BREAD_PENALIZED:
+                used["penalized"] += 1
+                mine, want, wrong[f"{name}.rows' robust errors"] = _penalized_bread(mine, want)
             held = rule if table == "rows" else {k: v for k, v in rule.items() if k != "converted"}
             wrong[f"{name}.{table}"] = _differences(mine, want, counted=used, **held)
         # The rows were compared: the release wrote them, all of them.

@@ -1826,3 +1826,84 @@ calibration and every field but the restarted readers' to the bit, the
 re-save stable, the ARCH LM refusal), and `tests/test_released_state.py`
 (`CALIBRATION_KEPT`, `RESTARTED_READERS`, `_restarts`, `_pinned`) every
 release's file: 2.1.0's restarts, 1.0.0 to 2.0.0's are pinned.
+
+A sixty-sixth, the user's (granted 2026-12-12, for every fix adopting the
+review of 2026-12-11; review 2026-12-11, LIN-02 with FABLE-A F3; branch
+`rv-hac-kernel`). The robust sandwich's bread is the matrix the fit
+inverts, `(B + P)⁻¹ M (B + P)⁻¹`, `P` the fit's penalty at the sandwich's
+own weight `W`: a change of definition (tier (c)) of `se_coef_hc0`,
+`se_coef_hc2`, `se_coef_hac` and `se_coef_cluster` on `ewridge`, `rls`,
+`huber` and `quantile`, with a layout change in schema 74 (`Cover.w`, the
+bread's weight where `B[0]` is not it, and `rls`'s `faded`, the share of
+its prior `δ I` the decays have left). What continues, from a released
+file (schema 72) or a kept one (73): every sum the sandwich held, to the
+bit, and the fit. A least-squares sandwich with an intercept (`ewridge`,
+`quantile`) reads `W` from its bread's `B[0]`, which it held, so its
+standard errors move under the new definition from the first row after
+the load: at the default ridge of 1e-6 by between 3e-7 and 1.1e-6 of
+`1 + |se|` on the kept fixtures (8e-6 of the error itself, macOS arm64).
+A `huber` sandwich, or one through the origin, has no `Cover.w`, and an
+`rls` no `faded`, neither recoverable from the state (the rows are gone,
+and `rls` keeps no count of its decays): those load with the field absent
+and read no penalty, the old definition, to the bit; a group new after
+the load, or a reset, takes the new one. Bytes: the `rls`-holding kept
+files re-save with `faded` absent where the current fixture holds the
+product, and are the current fixture's but for it, `Cover.w`, the last
+row's `se_coef_*` and the checksum (`hac_review.rs`'s `tier_a`; the core
+`rls` cases, `state_fixtures_parts/faded.rs`). Which files: `bank_reset`,
+`bank_reset_held` (from `v64/`), `bank_conformal_scores`,
+`bank_constrained`, `bank_drift_kinds`, `bank_drift_ranges` (from `v72/`),
+`bank_label_clock` (`v72/` through `kept_as_stored`, `v73/`),
+`bank_robust_se_types`, `bank_robust_se_warming` (`v73/`); the outputs,
+`bank_diagnosed` (`v61/` to `v73/`), `bank_robust_se_types` (`v72/`,
+`v73/`), `bank_horizon_span` and `bank_robust_se_warming` (`v73/`), their
+`se_coef_*` held within 2e-6 of `1 + |se|` (`hac_review::within`; a
+`quantile` fit's penalty is read in its check loss's units, `λ w D / (2h)`
+over its band of half-width `h`, which moves its errors the most). The
+released files of every release the probe holds move the same way: the
+probe's `ewridge` specs with `emit_robust_se` (`full_ewridge`,
+`ridge_delay_checks`, `ridge_delay_calibrated`) go on as their release's
+own continuation but for `se_coef_*`, at most 5.3e-7 of `1 + |se|` from it
+(`tests/test_released_state.py`'s `BREAD_PENALIZED`, bound 1e-6).
+
+A sixty-seventh, the user's (granted 2026-12-12, as above; review
+2026-12-11, HSP-03; branch `rv-hac-kernel`). The long-run variances weigh
+their pairs on the elapsed clock, and a gap `gap_cap` shortens or a session
+change empties none of them; only a reset does. 2.1.0 emptied the robust
+sandwich's lags, the calibration's and coverage's clock rings and lag sums,
+Breusch and Pagan's and RESET's at each capped gap and session change, and
+weighed a clock ring's pairs on the capped clock. A change of definition
+(tier (c)) with no layout change of its own for the rows form; on the
+clock the calibration's and coverage's rings carry `elapsed` (schema 74,
+absent and so false in a kept file). What continues: every sum and ring,
+to the bit, until the first capped gap or session change after the load,
+from which the lags are kept where 2.1.0 emptied them. A kept ring on the
+capped clock is moved onto the elapsed clock at its next row: every entry
+was folded since the last capped gap (2.1.0 emptied it there), so each
+shares that row's offset between the two clocks and the move is exact;
+where a stamp cannot be moved (a clock of another kind) the ring is
+emptied, as 2.1.0 would have at the gap. No kept fixture has a capped gap
+or session change inside a horizon reader's reach after its load, so
+none moves; `tests/test_hac_kernel.py`'s
+`test_a_capped_gap_cuts_no_long_run_variance` holds the new rule on both
+forms, and the weekday case
+`test_a_capped_weekend_leaves_the_size_where_an_open_one_does` the size
+it buys (the slope's test rejected 28% capped against 13% open before).
+
+A sixty-eighth, the user's (granted 2026-12-12, as above; review
+2026-12-11, HSP-04 with FAC-01, LIN-03 and HSP-08; the user's decision of
+2026-12-12; branch `rv-hac-kernel`). Every long-run variance under a
+declared horizon reads the window truncated at it (`hac_kernel`, default
+`"truncated"`), Bartlett's at twice the horizon the floor, and the breaks'
+factor Bartlett's ratio inverted onto that window. A moving default: the
+spec's `pinned` keeps `hac_kernel`, and a file saved without it, a
+released one (72) or a kept one (73), loads pinned to `"bartlett"`, 2.1.0's
+reading, so its readers, and those of a group new after its load, go on as
+before: no output moves through the kernel. Bytes: a kept file under a
+horizon on the clock (`bank_calibration_clock_embargo`, `v73/`) keeps
+Bartlett's sums where the current fixture keeps the window's too
+(`meat_w`, `lagged_w`), so it is held to tier (a) alone
+(`hac_review::PINNED`). New forms (`kernel`, `window`, `meat_w`,
+`lagged_w`, `geo`, `Cover.w`, `faded`, `elapsed` and the pin) are each
+frozen by a current fixture (`hac_review::FORMS`; `bank_breaks_factor`
+gains a rows sandwich under `horizon_rows`).

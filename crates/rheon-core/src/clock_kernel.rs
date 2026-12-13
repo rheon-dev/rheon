@@ -99,6 +99,14 @@ pub struct ClockKernel {
     /// The row's place, handed before it is folded. Never state.
     #[serde(skip)]
     now: Option<Stamp>,
+    /// Under a declared horizon, the window other than Bartlett's the lag
+    /// part is also read at ([`crate::HacKernel`]), and its own lag sum
+    /// beside Bartlett's, the floor. Absent otherwise, which writes
+    /// nothing of either.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    window: Option<crate::HacKernel>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    lagged_w: Vec<f64>,
 }
 
 impl ClockKernel {
@@ -126,9 +134,27 @@ impl ClockKernel {
             warned: false,
             warning: None,
             now: None,
+            window: None,
+            lagged_w: Vec::new(),
         };
         out.set_cap(cap_bytes);
         out
+    }
+
+    /// This ring's lag part also read at `window` (none for Bartlett's).
+    #[must_use]
+    pub fn with_window(mut self, window: crate::HacKernel) -> Self {
+        if window != crate::HacKernel::Bartlett && !self.lagged.is_empty() {
+            self.window = Some(window);
+            self.lagged_w = vec![0.0; self.lagged.len()];
+            self.cap_bytes = self.cap_bytes.max(self.state_bytes());
+        }
+        self
+    }
+
+    /// The window's lag sum, where one is kept.
+    pub fn lagged_window(&self) -> Option<&[f64]> {
+        self.window.map(|_| self.lagged_w.as_slice())
     }
 
     /// An empty ring over `dim` channels that keeps no lag sum of its own:
@@ -152,6 +178,8 @@ impl ClockKernel {
     pub fn restart_ring(&mut self, dim: usize) {
         self.ring.clear();
         self.lagged.clear();
+        self.window = None;
+        self.lagged_w.clear();
         self.dim = dim;
         self.full = false;
         self.set_cap(self.cap_bytes);
@@ -166,9 +194,10 @@ impl ClockKernel {
             .saturating_add((n as u64).saturating_mul(entry))
     }
 
-    /// The bytes held now.
+    /// The bytes held now: the window's lag sum beside the rest.
     pub fn state_bytes(&self) -> u64 {
         Self::bytes_for(self.ring.len(), self.dim, self.full)
+            .saturating_add(8 * self.lagged_w.len() as u64)
     }
 
     /// The cap the ring is held to.
@@ -222,14 +251,20 @@ impl ClockKernel {
         full: bool,
     ) -> bool {
         let n = if full { dim * dim } else { dim };
-        self.lagged.len() == n && self.ring_shape(bandwidth, bandwidth_ns, dim, full)
+        self.lagged.len() == n
+            && self.lagged_w.len() == if self.window.is_some() { n } else { 0 }
+            && self.lagged_w.iter().all(|v| v.is_finite())
+            && self.ring_shape(bandwidth, bandwidth_ns, dim, full)
     }
 
     /// Whether a restored ring with no lag sum of its own
     /// ([`Self::ring_only`]) is shaped for these settings, as
     /// [`Self::has_shape`].
     pub fn has_shape_ring(&self, bandwidth: f64, bandwidth_ns: Option<i128>, dim: usize) -> bool {
-        self.lagged.is_empty() && self.ring_shape(bandwidth, bandwidth_ns, dim, false)
+        self.lagged.is_empty()
+            && self.window.is_none()
+            && self.lagged_w.is_empty()
+            && self.ring_shape(bandwidth, bandwidth_ns, dim, false)
     }
 
     fn ring_shape(
@@ -286,7 +321,8 @@ impl ClockKernel {
             .iter()
             .take_while(|e| self.expired(now, e.stamp))
             .count();
-        let with = Self::bytes_for(self.ring.len() - dropped + 1, self.dim, self.full);
+        let with = Self::bytes_for(self.ring.len() - dropped + 1, self.dim, self.full)
+            .saturating_add(8 * self.lagged_w.len() as u64);
         let cap = self.cap_bytes;
         HeldCap {
             over: &mut self.over,
@@ -303,6 +339,7 @@ impl ClockKernel {
         }
         let lam2 = lam * lam;
         self.lagged.iter_mut().for_each(|v| *v *= lam2);
+        self.lagged_w.iter_mut().for_each(|v| *v *= lam2);
         for e in &mut self.ring {
             e.u.iter_mut().for_each(|v| *v *= lam);
         }
@@ -332,6 +369,19 @@ impl ClockKernel {
                 each(k, &e.u);
             }
         }
+    }
+
+    /// The handed row's distance from the newest held row as a share of
+    /// the bandwidth, `dt / B`, after [`Self::weigh`]: `None` with none
+    /// held.
+    pub fn newest_ratio(&self) -> Option<f64> {
+        let back = self.ring.back()?;
+        Some(dt_ratio(
+            self.now(),
+            back.stamp,
+            self.bandwidth,
+            self.bandwidth_ns,
+        ))
     }
 
     /// Hold the handed row's scores `u` at its place, after [`Self::weigh`]
@@ -371,29 +421,45 @@ impl ClockKernel {
         }
         let d = self.dim;
         let mut v = vec![0.0; d];
+        let mut vw = vec![0.0; if self.window.is_some() { d } else { 0 }];
         for e in &self.ring {
-            let k = (1.0 - dt_ratio(now, e.stamp, self.bandwidth, self.bandwidth_ns)).max(0.0);
+            let r = dt_ratio(now, e.stamp, self.bandwidth, self.bandwidth_ns);
+            let k = (1.0 - r).max(0.0);
             if k > 0.0 {
                 v.iter_mut().zip(&e.u).for_each(|(a, b)| *a += k * b);
+            }
+            if let Some(w) = self.window {
+                let k = w.clock_weight(r);
+                if k > 0.0 {
+                    vw.iter_mut().zip(&e.u).for_each(|(a, b)| *a += k * b);
+                }
             }
         }
         let fits = (0..d).all(|i| {
             let ii = if self.full { i * d + i } else { i };
             let m = if self.full { 2.0 } else { 1.0 };
             (self.lagged[ii] + m * u[i] * v[i]).is_finite()
+                && vw
+                    .get(i)
+                    .is_none_or(|x| (self.lagged_w[ii] + m * u[i] * x).is_finite())
         });
         if !fits {
             return false;
         }
-        if self.full {
-            for i in 0..d {
-                for j in 0..d {
-                    self.lagged[i * d + j] += u[i] * v[j] + v[i] * u[j];
-                }
+        for (lagged, v) in [(&mut self.lagged, &v), (&mut self.lagged_w, &vw)] {
+            if v.is_empty() {
+                continue;
             }
-        } else {
-            for i in 0..d {
-                self.lagged[i] += u[i] * v[i];
+            if self.full {
+                for i in 0..d {
+                    for j in 0..d {
+                        lagged[i * d + j] += u[i] * v[j] + v[i] * u[j];
+                    }
+                }
+            } else {
+                for i in 0..d {
+                    lagged[i] += u[i] * v[i];
+                }
             }
         }
         self.now = None;
@@ -431,6 +497,12 @@ pub struct ClockBuckets {
     place: Place,
     #[serde(skip)]
     now: Option<Stamp>,
+    /// As [`ClockKernel`]'s: the window other than Bartlett's, and its lag
+    /// sum, each pair weighed at its buckets' `j / M` as Bartlett's is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    window: Option<crate::HacKernel>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    lagged_w: Vec<f64>,
 }
 
 impl ClockBuckets {
@@ -448,7 +520,30 @@ impl ClockBuckets {
             lagged: vec![0.0; dim * dim],
             place: Place::default(),
             now: None,
+            window: None,
+            lagged_w: Vec::new(),
         }
+    }
+
+    /// These sums' lag part also read at `window` (none for Bartlett's).
+    #[must_use]
+    pub fn with_window(mut self, window: crate::HacKernel) -> Self {
+        if window != crate::HacKernel::Bartlett {
+            self.window = Some(window);
+            self.lagged_w = vec![0.0; self.lagged.len()];
+        }
+        self
+    }
+
+    /// The window's lag sum, where one is kept.
+    pub fn lagged_window(&self) -> Option<&[f64]> {
+        self.window.map(|_| self.lagged_w.as_slice())
+    }
+
+    /// The bytes the sums hold: `M d + d²` numbers, the spec's, and
+    /// another `d²` under a window ([`Self::with_window`]).
+    pub fn bytes_for_window(dim: usize, buckets: usize, window: bool) -> u64 {
+        Self::bytes_for(dim, buckets) + if window { 8 * (dim * dim) as u64 } else { 0 }
     }
 
     /// The bytes the sums hold: `M d + d²` numbers, the spec's.
@@ -476,6 +571,8 @@ impl ClockBuckets {
             && self.dim == dim
             && self.buckets == buckets
             && self.lagged.len() == dim * dim
+            && self.lagged_w.len() == if self.window.is_some() { dim * dim } else { 0 }
+            && self.lagged_w.iter().all(|v| v.is_finite())
             && self.sums.len() <= buckets
             && self.newest.is_some() == !self.sums.is_empty()
             && self.origin.is_none_or(stamp_is_finite)
@@ -502,6 +599,7 @@ impl ClockBuckets {
         }
         let lam2 = lam * lam;
         self.lagged.iter_mut().for_each(|v| *v *= lam2);
+        self.lagged_w.iter_mut().for_each(|v| *v *= lam2);
         self.sums.iter_mut().flatten().for_each(|v| *v *= lam);
     }
 
@@ -543,6 +641,7 @@ impl ClockBuckets {
         let m = self.buckets;
         // v: the buckets' sums at their weights once shifted to `at`.
         let mut v = vec![0.0; d];
+        let mut vw = vec![0.0; if self.window.is_some() { d } else { 0 }];
         if shift < m as i64 {
             let shift = shift as usize;
             for (j, s) in self.sums.iter().enumerate() {
@@ -552,16 +651,33 @@ impl ClockBuckets {
                 }
                 let w = 1.0 - lag as f64 / m as f64;
                 v.iter_mut().zip(s).for_each(|(a, b)| *a += w * b);
+                if let Some(k) = self.window {
+                    let w = k.clock_weight(lag as f64 / m as f64);
+                    if w > 0.0 {
+                        vw.iter_mut().zip(s).for_each(|(a, b)| *a += w * b);
+                    }
+                }
             }
         }
-        let fits = (0..d).all(|i| (self.lagged[i * d + i] + 2.0 * u[i] * v[i]).is_finite())
-            && u.iter().all(|x| x.is_finite());
+        let fits = (0..d).all(|i| {
+            (self.lagged[i * d + i] + 2.0 * u[i] * v[i]).is_finite()
+                && vw
+                    .get(i)
+                    .is_none_or(|x| (self.lagged_w[i * d + i] + 2.0 * u[i] * x).is_finite())
+        }) && u.iter().all(|x| x.is_finite());
         if !fits {
             return false;
         }
         for i in 0..d {
             for j in 0..d {
                 self.lagged[i * d + j] += u[i] * v[j] + v[i] * u[j];
+            }
+        }
+        if !vw.is_empty() {
+            for i in 0..d {
+                for j in 0..d {
+                    self.lagged_w[i * d + j] += u[i] * vw[j] + vw[i] * u[j];
+                }
             }
         }
         let empty = (shift as usize).min(m);
@@ -635,6 +751,31 @@ impl ClockLags {
         }
     }
 
+    /// The window's lag sum, where one is kept beside Bartlett's.
+    pub fn lagged_window(&self) -> Option<&[f64]> {
+        match self {
+            Self::Ring(r) => r.lagged_window(),
+            Self::Buckets(b) => b.lagged_window(),
+        }
+    }
+
+    /// The window read beside Bartlett's, where one is.
+    pub fn window(&self) -> Option<crate::HacKernel> {
+        match self {
+            Self::Ring(r) => r.window,
+            Self::Buckets(b) => b.window,
+        }
+    }
+
+    /// This lag part also read at `window` (none for Bartlett's).
+    #[must_use]
+    pub fn with_window(self, window: crate::HacKernel) -> Self {
+        match self {
+            Self::Ring(r) => Self::Ring(r.with_window(window)),
+            Self::Buckets(b) => Self::Buckets(b.with_window(window)),
+        }
+    }
+
     /// The ring, where this is one.
     pub fn ring(&self) -> Option<&ClockKernel> {
         match self {
@@ -656,10 +797,15 @@ impl ClockLags {
     pub fn fits(&self, fresh: &Self, dim: usize) -> bool {
         match (self, fresh) {
             (Self::Ring(a), Self::Ring(b)) => {
-                a.has_shape(b.bandwidth, b.bandwidth_ns, dim, true) && b.full && b.dim == dim
+                a.window == b.window
+                    && a.has_shape(b.bandwidth, b.bandwidth_ns, dim, true)
+                    && b.full
+                    && b.dim == dim
             }
             (Self::Buckets(a), Self::Buckets(b)) => {
-                a.has_shape(b.bandwidth, b.bandwidth_ns, dim, b.buckets) && b.dim == dim
+                a.window == b.window
+                    && a.has_shape(b.bandwidth, b.bandwidth_ns, dim, b.buckets)
+                    && b.dim == dim
             }
             _ => false,
         }
@@ -674,6 +820,7 @@ impl ClockLags {
                 let mut e = r.clone();
                 e.ring.clear();
                 e.lagged.iter_mut().for_each(|v| *v = 0.0);
+                e.lagged_w.iter_mut().for_each(|v| *v = 0.0);
                 Self::Ring(e)
             }
             Self::Buckets(b) => {
@@ -681,6 +828,7 @@ impl ClockLags {
                 e.sums.clear();
                 e.newest = None;
                 e.lagged.iter_mut().for_each(|v| *v = 0.0);
+                e.lagged_w.iter_mut().for_each(|v| *v = 0.0);
                 Self::Buckets(e)
             }
         }

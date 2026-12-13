@@ -166,6 +166,20 @@ pub struct Breaks {
     /// otherwise, which writes nothing of it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     clock: Option<Box<crate::ClockKernel>>,
+    /// Under a declared horizon read at a window other than Bartlett's
+    /// ([`crate::HacKernel`]), the factor keeps Bartlett's ratio, which
+    /// cannot cross 0, and is read inverted for the overlap's width
+    /// ([`crate::invert_ratio`]). Absent for Bartlett's, which writes
+    /// nothing of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    window: Option<crate::HacKernel>,
+    /// On the clock under a window: the decayed sums over the factor's rows
+    /// of 1, of each row's kernel mass over the rows before it and of its
+    /// spacing from the row before it as a share of the bandwidth (capped
+    /// at 1), from which the inversion reads the rows a bandwidth holds
+    /// ([`crate::clock_rows`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    geo: Option<[f64; 3]>,
 }
 
 fn is_zero(v: &usize) -> bool {
@@ -211,7 +225,23 @@ impl Breaks {
     pub fn adopt_clock(&mut self, fresh: &Self) {
         self.lags = fresh.lags;
         self.clock = fresh.clock.clone();
+        self.window = fresh.window;
         self.restart_factor();
+    }
+
+    /// The factor read inverted for a declared horizon's window `kernel`
+    /// (nothing for Bartlett's, or without a horizon).
+    #[must_use]
+    pub fn with_window(mut self, kernel: crate::HacKernel) -> Self {
+        self.window = (kernel != crate::HacKernel::Bartlett && self.keeps_lags()).then_some(kernel);
+        self.restart_factor();
+        self
+    }
+
+    /// The window the factor is read inverted for, where one is.
+    pub fn window(&self) -> Option<crate::LagKernel> {
+        self.window
+            .map(|kernel| crate::LagKernel { kernel, horizon: 0 })
     }
 
     /// The clock ring, under a horizon on the clock.
@@ -260,12 +290,14 @@ impl Breaks {
             self.fs.clear();
             self.fring.clear();
             self.zz = None;
+            self.geo = None;
             return;
         }
         self.fw = vec![0.0; lay.groups.len() * factor::GROUP_SUMS];
         self.fs = vec![0.0; lay.channels.len() * factor::CHANNEL_SUMS];
         self.fring.clear();
         self.zz = self.indicator.then_some(0.0);
+        self.geo = (self.clock.is_some() && self.window.is_some()).then_some([0.0; 3]);
         if let Some(c) = self.clock.as_deref_mut() {
             c.restart_ring(lay.width);
         }
@@ -325,7 +357,17 @@ impl Breaks {
         } else {
             self.fw.is_empty() && self.fs.is_empty() && self.fring.is_empty() && self.zz.is_none()
         };
+        let geo_shaped = match self.geo {
+            None => self.clock.is_none() || self.window.is_none(),
+            Some(g) => {
+                self.clock.is_some()
+                    && self.window.is_some()
+                    && g.iter().all(|v| v.is_finite() && *v >= 0.0)
+            }
+        };
         factor_shaped
+            && geo_shaped
+            && self.window.is_none_or(|_| self.keeps_lags())
             && self.c2.is_finite()
             && self.c2 >= 0.0
             && self.z2s.is_none_or(|q| q.is_finite() && q >= 0.0)
@@ -372,6 +414,9 @@ impl Breaks {
             factor::age(&mut self.fw, &mut self.fs, lam);
         }
         self.fring.iter_mut().for_each(|v| *v *= lam);
+        if let Some(g) = self.geo.as_mut() {
+            g.iter_mut().for_each(|v| *v *= lam);
+        }
         if let Some(c) = self.clock.as_deref_mut() {
             c.age(lam);
         }
@@ -516,16 +561,25 @@ impl Breaks {
             e[2] = sq;
         }
         let e = &e[..lay.width];
+        let mut mass = 0.0;
         let pass = match self.clock.as_deref_mut() {
             Some(ring) => {
                 let mut p = factor::Pass::new();
-                ring.weigh(|k, s| p.add(&lay, k, s));
+                ring.weigh(|k, s| {
+                    mass += k;
+                    p.add(&lay, k, s);
+                });
                 p
             }
             None => factor::rows_pass(&lay, &self.fring, self.lags),
         };
         if !factor::fold(&lay, &mut self.fw, &mut self.fs, e, &pass) {
             return;
+        }
+        if let (Some(g), Some(ring)) = (self.geo.as_mut(), self.clock.as_deref()) {
+            g[0] += 1.0;
+            g[1] += mass;
+            g[2] += ring.newest_ratio().map_or(1.0, |r| r.min(1.0));
         }
         match self.clock.as_deref_mut() {
             Some(ring) => ring.push(e),
@@ -569,7 +623,20 @@ impl Breaks {
             return None;
         }
         let lay = factor::layout(self.indicator);
-        factor::read(&lay, &self.fw, &self.fs, ch)
+        let (f, nu) = factor::read(&lay, &self.fw, &self.fs, ch)?;
+        if self.window.is_none() {
+            return Some((f, nu));
+        }
+        // Bartlett's taper inverted for the overlap's width: on rows `M =
+        // L + 1` evenly spaced; on the clock read off the rows' spacing.
+        let rows = match self.geo {
+            Some([n, mass, spacing]) => crate::clock_rows(mass, spacing, n),
+            None => Some((self.lags as f64 + 1.0, 1.0)),
+        };
+        Some(match rows {
+            Some((m, kappa)) => (crate::invert_ratio(f, m, kappa), nu),
+            None => (f, nu),
+        })
     }
 
     /// `Z1 / sqrt(r · S2)`, `r` the windowed null's share of the plain

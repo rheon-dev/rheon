@@ -162,7 +162,17 @@ pub struct CheckCfg {
     /// of which takes a free coefficient from the fit: Cook's distance
     /// divides by the free ones.
     n_constraints: usize,
+    /// Whether a robust sandwich's bread weighs each row at its weight
+    /// alone, so that with an intercept its first entry is the rows' weight
+    /// sum: every fit's but `huber`'s, whose bread weighs a row by its
+    /// score's slope ([`Sandwich::weight_sum`]).
+    plain_bread: bool,
 }
+
+/// The penalty a slot's fit adds to the matrix it inverts, written into
+/// `out` in `coef`'s layout at a weight sum `w`, `false` where it adds none
+/// ([`rheon_core::OnlineModel::bread_penalty_into`]).
+pub type BreadPenalty<'a> = dyn Fn(usize, f64, &mut Vec<f64>) -> bool + 'a;
 
 impl CheckCfg {
     pub fn of(spec: &Spec, model: Decay) -> Self {
@@ -213,6 +223,7 @@ impl CheckCfg {
             intercept: spec.fit_intercept || spec.k() == 0,
             width: spec.k() + usize::from(spec.fit_intercept),
             emit_cooks_distance: spec.emit_cooks_distance,
+            plain_bread: !matches!(spec.model, ModelKind::Huber { .. }),
             n_constraints: match &spec.model {
                 ModelKind::EwRidge {
                     constraints: Some(c),
@@ -415,11 +426,17 @@ impl Checks {
     pub fn new(spec: &Spec, n_slots: usize) -> Self {
         let on = |flag: bool, n: usize| if flag { n } else { 0 };
         let quantile = spec.quantile_level();
+        // The window a declared horizon's readers take beside Bartlett's.
+        let window = spec.hac_window();
         let cal_proto = match spec.calibration_clock_bandwidth() {
             Some((bw, bw_ns)) => {
                 Calibration::with_clock_bandwidth(bw, bw_ns, spec.calibration_clock_per_slot_cap())
             }
             None => Calibration::with_lags(spec.nw_lags()),
+        };
+        let cal_proto = match window {
+            Some(k) => cal_proto.with_window(k),
+            None => cal_proto,
         };
         let cov_proto = match spec.calibration_clock_bandwidth() {
             Some((bw, bw_ns)) => Coverage::with_clock_bandwidth(
@@ -430,6 +447,10 @@ impl Checks {
             ),
             None => Coverage::new(quantile.unwrap_or(0.5), spec.nw_lags()),
         };
+        let cov_proto = match window {
+            Some(k) => cov_proto.with_window(k),
+            None => cov_proto,
+        };
         Self {
             calibration: vec![cal_proto; on(spec.emit_calibration && quantile.is_none(), n_slots)],
             coverage: vec![cov_proto; on(spec.emit_calibration && quantile.is_some(), n_slots)],
@@ -439,7 +460,8 @@ impl Checks {
                         Breaks::with_clock(bw, bw_ns, spec.calibration_clock_per_slot_cap()),
                     None => Breaks::with_lags(spec.nw_lags()),
                 }
-                .with_indicator(quantile.is_some());
+                .with_indicator(quantile.is_some())
+                .with_window(window.map_or(rheon_core::HacKernel::Bartlett, |k| k.kernel));
                 on(spec.emit_breaks, n_slots)
             ],
             twin: vec![TwinFit::new(spec.k()); on(spec.emit_breaks, spec.m())],
@@ -466,7 +488,20 @@ impl Checks {
                     )),
                     None => one,
                 };
-                vec![one.with_cover(); n_slots]
+                let one = match spec.robust_se_window() {
+                    Some(k) => one.with_kernel(k),
+                    None => one,
+                };
+                // The rows' weight sum, which a penalty on the means is read
+                // at, is kept where the bread's first entry is not it.
+                let plain = !matches!(spec.model, ModelKind::Huber { .. });
+                let one = one.with_cover();
+                let one = if spec.fit_intercept && plain {
+                    one
+                } else {
+                    one.with_weight_sum()
+                };
+                vec![one; n_slots]
             } else {
                 Vec::new()
             },
@@ -478,13 +513,17 @@ impl Checks {
                         spec.ljung_box_lags_kept(),
                         spec.nw_lags(),
                     );
-                    match spec.specification_clock() {
+                    let one = match spec.specification_clock() {
                         Some((bw, bw_ns)) => one.with_clock(
                             bw,
                             bw_ns,
                             spec.calibration_clock_per_slot_cap(),
                             rheon_core::CLOCK_HAC_BUCKETS,
                         ),
+                        None => one,
+                    };
+                    match window {
+                        Some(k) => one.with_window(k),
                         None => one,
                     }
                 };
@@ -605,6 +644,7 @@ impl Checks {
                 None => self.breaks.iter().all(|b| b.has_shape(nw)),
             }
             && self.twin.iter().all(|t| t.has_shape(k))
+            && self.windows_fit(fresh)
             && {
                 let types = spec.robust_se_types_parsed();
                 let tau = spec.robust_se_quantile();
@@ -614,6 +654,23 @@ impl Checks {
                         && s.clock_fits(f)
                 })
             }
+    }
+
+    /// Whether each reader of the horizon reads the window `fresh`'s does
+    /// beside Bartlett's ([`rheon_core::HacKernel`]): a state saved under
+    /// another window has sums of another meaning.
+    fn windows_fit(&self, fresh: &Self) -> bool {
+        fn same<T>(a: &[T], b: &[T], w: impl Fn(&T) -> Option<rheon_core::LagKernel>) -> bool {
+            a.iter().zip(b).all(|(x, y)| w(x) == w(y))
+        }
+        same(&self.calibration, &fresh.calibration, Calibration::window)
+            && same(&self.coverage, &fresh.coverage, Coverage::window)
+            && same(&self.breaks, &fresh.breaks, Breaks::window)
+            && same(
+                &self.specification,
+                &fresh.specification,
+                Specification::window,
+            )
     }
 
     /// The loader of a state saved before [`COVER_FROM_SCHEMA`] (rule 5's
@@ -684,11 +741,17 @@ impl Checks {
             || self.sandwich.iter().any(|s| s.clock().is_some())
     }
 
-    /// The rows behind this one are no longer adjacent to it -- a capped gap
-    /// or a session change -- so none is a lag of the next.
+    /// A capped gap or a session change. The tests whose null is whiteness
+    /// in the order scored (Ljung and Box's, ARCH LM) start their lags
+    /// over. The long-run variances go on: a pair across the gap still
+    /// overlaps where the target's horizon spans it, and dropping a pair
+    /// that overlaps reads the variance short, where keeping one that does
+    /// not adds noise of mean 0. Only a reset empties them.
     pub fn clear_lags(&mut self) {
-        self.sandwich.iter_mut().for_each(Sandwich::clear_lags);
-        self.clear_lags_rest();
+        self.specification.iter_mut().for_each(Specification::cut);
+        self.arch_lm.iter_mut().for_each(ArchLm::clear_lags);
+        self.calibration.iter_mut().for_each(Calibration::cut);
+        self.coverage.iter_mut().for_each(Coverage::cut);
     }
 
     /// A session change: the cluster-robust member's open cluster closes
@@ -697,21 +760,29 @@ impl Checks {
         self.sandwich.iter_mut().for_each(Sandwich::close_cluster);
     }
 
-    fn clear_lags_rest(&mut self) {
-        self.specification
-            .iter_mut()
-            .for_each(Specification::clear_lags);
-        self.arch_lm.iter_mut().for_each(ArchLm::clear_lags);
-        self.calibration
-            .iter_mut()
-            .for_each(Calibration::clear_lags);
-        self.coverage.iter_mut().for_each(Coverage::clear_lags);
-        self.breaks.iter_mut().for_each(Breaks::clear_lags);
+    /// Slot `slot`'s penalty at its sandwich's weight sum, written into `p`:
+    /// `None` where the fit adds none, or the sandwich does not know its
+    /// weight sum (a state saved before it kept one, whose bread is read as
+    /// it was).
+    fn penalty_of<'p>(
+        cfg: &CheckCfg,
+        s: &Sandwich,
+        slot: usize,
+        pen: &BreadPenalty<'_>,
+        p: &'p mut Vec<f64>,
+    ) -> Option<&'p [f64]> {
+        let w = s.weight_sum(cfg.plain_bread)?;
+        (pen(slot, w, p) && p.len() == cfg.width).then_some(p.as_slice())
     }
 
     /// Every slot's robust standard errors for a specific HC variant
     /// (`hc0` or `hc2`), flattened in `coef`'s layout: `None` until any slot has one.
-    pub fn robust_se_type(&self, cfg: &CheckCfg, kind: RobustSeType) -> Option<Vec<f64>> {
+    pub fn robust_se_type(
+        &self,
+        cfg: &CheckCfg,
+        kind: RobustSeType,
+        pen: &BreadPenalty<'_>,
+    ) -> Option<Vec<f64>> {
         if self.sandwich.is_empty() {
             return None;
         }
@@ -719,11 +790,13 @@ impl Checks {
         let width = cfg.width;
         let mut any = false;
         let mut out = Vec::with_capacity(self.sandwich.len() * width);
+        let mut p = Vec::new();
         for (slot, s) in self.sandwich.iter().enumerate() {
+            let pen = Self::penalty_of(cfg, s, slot, pen, &mut p);
             match cfg
                 .combo_features
                 .get(slot % nc)
-                .and_then(|idx| s.standard_errors_of(idx, kind))
+                .and_then(|idx| s.standard_errors_of_penalized(idx, kind, pen))
             {
                 Some(v) => {
                     any = true;
@@ -735,9 +808,53 @@ impl Checks {
         any.then_some(out)
     }
 
+    /// [`Self::robust_se`] without lags and, where `hac`, with them, each
+    /// slot's two reads against one factor of its bread: to the bit the two
+    /// calls' own.
+    pub fn robust_se_both(
+        &self,
+        cfg: &CheckCfg,
+        hac: bool,
+        pen: &BreadPenalty<'_>,
+    ) -> (Option<Vec<f64>>, Option<Vec<f64>>) {
+        if self.sandwich.is_empty() {
+            return (None, None);
+        }
+        let nc = cfg.combo_features.len().max(1);
+        let width = cfg.width;
+        let (mut any_plain, mut any_hac) = (false, false);
+        let mut plain = Vec::with_capacity(self.sandwich.len() * width);
+        let mut lagged = Vec::with_capacity(if hac { self.sandwich.len() * width } else { 0 });
+        let mut p = Vec::new();
+        for (slot, s) in self.sandwich.iter().enumerate() {
+            let pen = Self::penalty_of(cfg, s, slot, pen, &mut p);
+            let (a, b) = cfg
+                .combo_features
+                .get(slot % nc)
+                .map_or((None, None), |idx| s.standard_errors_both(idx, hac, pen));
+            match a {
+                Some(v) => {
+                    any_plain = true;
+                    plain.extend(v);
+                }
+                None => plain.extend(std::iter::repeat_n(f64::NAN, width)),
+            }
+            if hac {
+                match b {
+                    Some(v) => {
+                        any_hac = true;
+                        lagged.extend(v);
+                    }
+                    None => lagged.extend(std::iter::repeat_n(f64::NAN, width)),
+                }
+            }
+        }
+        (any_plain.then_some(plain), any_hac.then_some(lagged))
+    }
+
     /// Every slot's robust standard errors, flattened in `coef`'s layout,
     /// HC0's or (`hac`) Newey and West's: `None` until any slot has one.
-    pub fn robust_se(&self, cfg: &CheckCfg, hac: bool) -> Option<Vec<f64>> {
+    pub fn robust_se(&self, cfg: &CheckCfg, hac: bool, pen: &BreadPenalty<'_>) -> Option<Vec<f64>> {
         if self.sandwich.is_empty() {
             return None;
         }
@@ -745,11 +862,13 @@ impl Checks {
         let width = cfg.width;
         let mut any = false;
         let mut out = Vec::with_capacity(self.sandwich.len() * width);
+        let mut p = Vec::new();
         for (slot, s) in self.sandwich.iter().enumerate() {
+            let pen = Self::penalty_of(cfg, s, slot, pen, &mut p);
             match cfg
                 .combo_features
                 .get(slot % nc)
-                .and_then(|idx| s.standard_errors(idx, hac))
+                .and_then(|idx| s.standard_errors_penalized(idx, hac, pen))
             {
                 Some(v) => {
                     any = true;
@@ -1196,12 +1315,16 @@ impl Checks {
         &mut self,
         cfg: &CheckCfg,
         d_clock: f64,
-        stamp: Option<Stamp>,
+        (decayed, elapsed): (Option<Stamp>, Option<Stamp>),
         row: &RowView<'_>,
         rec: &[f64],
         ready: bool,
     ) -> Option<(u64, u64)> {
         let nc = row.nc.max(1);
+        // The long-run variances weigh their pairs on the elapsed clock,
+        // where a look-ahead target's residuals overlap; their memory stays
+        // on the decayed clock, `d_clock`'s.
+        let stamp = elapsed.or(decayed);
         // The weight the residuals fold at, at a memory: none before the
         // instance is ready, which only ages them.
         let wd = |decay: Decay| if ready { row.weight_at(decay) } else { 0.0 };
@@ -1211,6 +1334,7 @@ impl Checks {
             let wd = wd(cfg.calibration);
             for (slot, c) in self.calibration.iter_mut().enumerate() {
                 let y = row.ys.get(slot / nc).copied().flatten().unwrap_or(f64::NAN);
+                c.to_elapsed((decayed, elapsed));
                 c.update_at(row.preds[slot], y, lam, wd, d_clock, stamp);
                 if let Some(warn) = c.take_state_warning()
                     && cal_warn.is_none()
@@ -1224,6 +1348,7 @@ impl Checks {
             let wd = wd(cfg.calibration);
             for (slot, c) in self.coverage.iter_mut().enumerate() {
                 let y = row.ys.get(slot / nc).copied().flatten().unwrap_or(f64::NAN);
+                c.to_elapsed((decayed, elapsed));
                 c.update_at(row.preds[slot], y, lam, wd, d_clock, stamp);
                 if let Some(warn) = c.take_state_warning()
                     && cal_warn.is_none()
@@ -1546,7 +1671,7 @@ mod tests {
                     xs: &xs,
                     nc,
                 };
-                checks.learn(&cfg, 1.0, None, &view, &rec, true);
+                checks.learn(&cfg, 1.0, (None, None), &view, &rec, true);
             }
             (checks.sandwich, fresh)
         };

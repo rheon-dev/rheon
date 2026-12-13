@@ -955,3 +955,40 @@ fn the_unfused_column_loop_is_its_arithmetic_at_every_order() {
         }
     }
 }
+
+/// A sandwich reads the meats of one row (HC0's, Bartlett's, a window's)
+/// as the right-hand sides of one solve against its bread's factor, up to
+/// the order `BATCH_MAX` (16) in `sandwich.rs`: each column of the many is
+/// its solve alone, to the bit, at every order to it, through the small
+/// solve (to 4) and faer's recursion with its products (5 on), the kept
+/// scratch of `solve_kept` beside the one `solve_band` makes.
+#[test]
+fn many_right_hand_sides_solve_as_each_alone() {
+    let mut s = 0x5eed_u64;
+    for k in 1..=16 {
+        for cond in [1.0, 1e4, 1e10] {
+            let a = spd(k, cond, &mut s);
+            let flat: Vec<f64> = (0..k * k).map(|n| a[(n / k, n % k)]).collect();
+            let mut work = SolveWork::default();
+            assert_eq!(factorize_kept(&flat, k, &mut work), Some(0), "k {k}");
+            for n in [2, 3] {
+                let b: Vec<f64> = (0..k * k * n).map(|_| draw(&mut s) * 1e3).collect();
+                let mut many = Vec::new();
+                solve_kept(&b, k, n * k, &mut work, &mut many);
+                let mut alone = Vec::new();
+                let mut one = Vec::new();
+                for m in 0..n {
+                    solve_kept(&b[m * k * k..(m + 1) * k * k], k, k, &mut work, &mut one);
+                    alone.extend_from_slice(&one);
+                }
+                let bits = |v: &[f64]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+                assert_eq!(bits(&many), bits(&alone), "k {k}, cond {cond}, {n} meats");
+                // And each alone is the band faer solves with its own scratch.
+                let mut x = Mat::from_fn(k, k, |i, j| b[j * k + i]);
+                solve_band(work.l.as_ref(), x.as_mut());
+                let theirs: Vec<f64> = (0..k * k).map(|n| x[(n % k, n / k)]).collect();
+                assert_eq!(bits(&alone[..k * k]), bits(&theirs), "k {k}, cond {cond}");
+            }
+        }
+    }
+}

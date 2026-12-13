@@ -120,6 +120,7 @@ class CommonKwargs(TypedDict, total=False):
     horizon_rows: int | None
     horizon_span: float | Duration | None
     robust_se_span: float | Duration | None
+    hac_kernel: Literal["truncated", "bartlett", "trapezoid"] | None
     emit_tails: bool
     tails_half_life: float | Duration | None
     emit_influence: bool
