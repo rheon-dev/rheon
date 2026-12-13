@@ -52,7 +52,7 @@ except ValueError as e:
 ```
 
 ```text
-rows 3000, of which predicted 2758
+rows 3000, of which predicted 2757
 resid_fwd_edge null on 3000 rows
 spec "short": fit_predict needs an embargo of at least 1m, the longest window_size among the look-ahead window operators of its formula targets, but it is 30s
 ```

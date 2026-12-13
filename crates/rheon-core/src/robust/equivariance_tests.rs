@@ -314,3 +314,69 @@ fn a_shift_of_the_feature_moves_the_quantile_refits_slope_by_rounding() {
         );
     }
 }
+
+/// Variance-relative default ridge (`ridge_relative = true`) on `Huber` and
+/// `Quantile` scales each feature's diagonal penalty by `factor * c_ii` from
+/// its own weighted covariance `C`, stays scale-equivariant across mixed
+/// feature scales (`1e-4..1e4`), keeps `bread_penalty_into` equal to
+/// `factor * c_ii * W`, and round-trips through saved state with zero extra
+/// `spread` state.
+#[test]
+fn relative_ridge_huber_and_quantile_match_standardize_and_roundtrip() {
+    let scales = [1e-4, 1.0, 1e4];
+    for loss in [
+        RobustLoss::Huber { delta: 1.345 },
+        RobustLoss::Quantile { tau: 0.5 },
+    ] {
+        let mut base = cfg(loss, 0);
+        base.n_features = 3;
+        base.decay = Decay::Halflife(100.0);
+        base.ridge = 0.05;
+        base.solve_every = 0.0;
+        base.max_rows_between_solves = 1;
+        base.solve_share = None;
+
+        let mut rel_unit = Robust::new(base.clone()).unwrap();
+        rel_unit.set_ridge_relative(true).unwrap();
+        let mut rel_mixed = Robust::new(base.clone()).unwrap();
+        rel_mixed.set_ridge_relative(true).unwrap();
+
+        let mut st = 0x1234_5678u64;
+        for i in 0..120 {
+            let x0 = [
+                normal(&mut st),
+                normal(&mut st),
+                if i % 4 == 0 { 1.0 } else { 0.0 },
+            ];
+            let xs = [x0[0] * scales[0], x0[1] * scales[1], x0[2] * scales[2]];
+            let y = 1.0 + 1.5 * x0[0] - 0.8 * x0[1] + 2.0 * x0[2] + 0.3 * normal(&mut st);
+            let d = if i == 0 { 0.0 } else { 1.0 };
+            let pu = rel_unit.step(&x0, &[Some(y)], d, 1.0).pred[0];
+            let pm = rel_mixed.step(&xs, &[Some(y)], d, 1.0).pred[0];
+            if pu.is_finite() {
+                assert!(
+                    (pm - pu).abs() <= 1e-10 * (1.0 + pu.abs()),
+                    "{loss:?} row {i}: {pm} vs {pu}"
+                );
+            }
+        }
+        // Bread penalty scales by `factor * c_ii * W` (s_i^2 relative to unit).
+        let (mut pu_pen, mut pm_pen) = (Vec::new(), Vec::new());
+        assert!(rel_unit.bread_penalty_into(0, 60.0, &mut pu_pen));
+        assert!(rel_mixed.bread_penalty_into(0, 60.0, &mut pm_pen));
+        assert_eq!(pm_pen[0], 0.0);
+        for (idx, &sc) in scales.iter().enumerate() {
+            let want = pu_pen[idx + 1] * sc * sc;
+            assert!(
+                (pm_pen[idx + 1] - want).abs() <= 1e-10 * (1.0 + want.abs()),
+                "{loss:?} feat {idx}: {} vs {want}",
+                pm_pen[idx + 1]
+            );
+        }
+        assert!(rel_mixed.spread.is_empty());
+        let bytes = rmp_serde::to_vec_named(&rel_mixed.state()).unwrap();
+        let back = Robust::restore(&rmp_serde::from_slice(&bytes).unwrap()).unwrap();
+        assert!(back.ridge_relative());
+        assert_eq!(back, rel_mixed);
+    }
+}

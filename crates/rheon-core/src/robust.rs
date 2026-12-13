@@ -1048,6 +1048,11 @@ pub struct Robust {
     over: Option<u64>,
     #[serde(default, skip_serializing_if = "is_false")]
     warned: bool,
+    /// Variance-relative default ridge ([`Robust::set_ridge_relative`]): each
+    /// feature's diagonal penalty is `ridge * c_ii`. Absent / `false` in
+    /// states saved before schema 74, which go on under absolute `ridge`.
+    #[serde(default, skip_serializing_if = "is_false")]
+    ridge_relative: bool,
     #[serde(skip)]
     warning: Option<u64>,
     #[serde(skip)]
@@ -1098,6 +1103,7 @@ impl std::fmt::Debug for Robust {
             place,
             over,
             warned,
+            ridge_relative,
             warning: _,
             cap_for_test: _,
             warm_by_variance,
@@ -1132,6 +1138,7 @@ impl std::fmt::Debug for Robust {
             .field("place", place)
             .field("over", over)
             .field("warned", warned)
+            .field("ridge_relative", ridge_relative)
             .field("warm_by_variance", warm_by_variance)
             .field("zbuf", zbuf)
             .field("nudge", nudge)
@@ -1161,6 +1168,7 @@ impl std::fmt::Debug for Robust {
 #[derive(Clone, Default)]
 struct SolveScratch {
     s: Vec<f64>,
+    inv_s: Vec<f64>,
     keep: Vec<usize>,
     a: Vec<f64>,
     to: Vec<usize>,
@@ -1420,6 +1428,7 @@ impl Robust {
             place: cfg.refit_clock.map(|_| crate::clock_span::Place::default()),
             over: None,
             warned: false,
+            ridge_relative: false,
             warning: None,
             cap_for_test: None,
             seen: if cfg.min_weight_holds_learning {
@@ -1445,6 +1454,61 @@ impl Robust {
 
     pub fn cfg(&self) -> &RobustCfg {
         &self.cfg
+    }
+
+    /// Whether `ridge` is scaled by each feature's diagonal variance `c_ii`
+    /// (raw second moment without an intercept).
+    #[inline]
+    pub fn ridge_relative(&self) -> bool {
+        self.ridge_relative
+    }
+
+    /// Whether the band system and nudges scale features by their spreads
+    /// (`standardize` or variance-relative default ridge).
+    #[inline]
+    pub(super) fn scales_relative(&self) -> bool {
+        self.cfg.standardize || self.ridge_relative
+    }
+
+    /// Check that `ridge_relative` is valid for this model's configuration.
+    fn validate_ridge_relative(&self) -> Result<(), String> {
+        let kind = self.cfg.kind();
+        if self.cfg.standardize {
+            return Err(format!(
+                "{kind}: ridge_relative cannot be combined with standardize=True: under \
+                 standardize=True, ridge is already relative to each feature's variance. Set \
+                 ridge instead, or set standardize=False."
+            ));
+        }
+        if self.cfg.ridge_scale {
+            return Err(format!(
+                "{kind}: ridge_relative cannot be combined with ridge_scale=\"sum\": \
+                 ridge_scale=\"sum\" applies a sum-scale penalty on unscaled features. Set \
+                 ridge instead, or set ridge_scale=\"mean\"."
+            ));
+        }
+        if !(self.cfg.ridge.is_finite() && self.cfg.ridge > 0.0) {
+            return Err(format!(
+                "{kind}: ridge_relative requires a finite positive ridge_factor. Set \
+                 ridge_factor to a finite positive number, or set ridge=0.0 for no shrinkage."
+            ));
+        }
+        Ok(())
+    }
+
+    /// Turn variance-relative ridge scaling on or off: configuration that
+    /// travels with the saved state (absent / `false` in states saved before
+    /// schema 74, which go on under absolute `ridge` to the bit). Under
+    /// variance-relative ridge (`!standardize`), each feature scales by the
+    /// diagonal of its own weighted covariance `C` (or raw second moment
+    /// without an intercept) already held in `cov`, with no extra `EwDiag`
+    /// per row.
+    pub fn set_ridge_relative(&mut self, on: bool) -> Result<(), String> {
+        if on {
+            self.validate_ridge_relative()?;
+        }
+        self.ridge_relative = on;
+        Ok(())
     }
 
     /// Each target's own `min_weight`, as a bank holds a list of them: one
@@ -2644,19 +2708,36 @@ impl Robust {
         // Read straight from the Gram, where the centred block was copied
         // out first, one allocation and `k²` copies a system (task 170).
         // Its lower triangle alone (task 287).
-        let (a, keep, s) = (&mut sc.a, &sc.keep, &sc.s);
+        let (a, keep, s, inv_s) = (&mut sc.a, &sc.keep, &sc.s, &mut sc.inv_s);
         let kk = keep.len();
         a.resize(kk * kk, 0.0);
-        for (i2, &i) in keep.iter().enumerate() {
-            for (j2, &jj) in keep[..=i2].iter().enumerate() {
-                let g = if self.cfg.fit_intercept {
-                    cov.cov(i + 1, jj + 1)
-                } else {
-                    cov.raw(i, jj)
-                };
-                a[i2 * kk + j2] = g / (s[i] * s[jj]);
+        if self.ridge_relative && !self.cfg.standardize {
+            inv_s.clear();
+            inv_s.extend(keep.iter().map(|&i| 1.0 / s[i]));
+            for (i2, &i) in keep.iter().enumerate() {
+                let inv_si = inv_s[i2];
+                for (j2, &jj) in keep[..=i2].iter().enumerate() {
+                    let g = if self.cfg.fit_intercept {
+                        cov.cov(i + 1, jj + 1)
+                    } else {
+                        cov.raw(i, jj)
+                    };
+                    a[i2 * kk + j2] = (g * inv_si) * inv_s[j2];
+                }
+                a[i2 * kk + i2] += self.cfg.ridge;
             }
-            a[i2 * kk + i2] += self.cfg.ridge;
+        } else {
+            for (i2, &i) in keep.iter().enumerate() {
+                for (j2, &jj) in keep[..=i2].iter().enumerate() {
+                    let g = if self.cfg.fit_intercept {
+                        cov.cov(i + 1, jj + 1)
+                    } else {
+                        cov.raw(i, jj)
+                    };
+                    a[i2 * kk + j2] = g / (s[i] * s[jj]);
+                }
+                a[i2 * kk + i2] += self.cfg.ridge;
+            }
         }
     }
 
@@ -2701,9 +2782,10 @@ impl Robust {
                 .copied()
                 .filter(|v| *v > 0.0 && v.is_finite())
         };
+        let scaled = self.scales_relative();
         if self.cfg.fit_intercept {
             let kf = k - 1;
-            if self.cfg.standardize {
+            if scaled {
                 for i in 0..kf {
                     let (v, raw) = (cov.cov(i + 1, i + 1), cov.raw(i + 1, i + 1));
                     let band = crate::variance_is_usable(v, raw).then(|| v.sqrt());
@@ -2720,7 +2802,7 @@ impl Robust {
                 keep.extend(0..kf);
             }
         } else {
-            if self.cfg.standardize {
+            if scaled {
                 s.extend((0..k).map(|i| over(i).unwrap_or_else(|| cov.raw(i, i).max(0.0).sqrt())));
             } else {
                 s.resize(k, 1.0);
@@ -2951,7 +3033,7 @@ impl Robust {
         let moved = step.and_then(|mut v| {
             let mut sys = self.systems.slot(n, j).take()?;
             let mut factor = sys.factor.take()?.updated(a, &mut v)?;
-            if self.cfg.standardize {
+            if self.scales_relative() {
                 let (s, keep) = self.band_scales(j);
                 if keep != sys.keep {
                     return None;
@@ -3170,6 +3252,10 @@ impl OnlineModel for Robust {
     fn support_coef(&self) -> Option<Vec<Vec<f64>>> {
         self.beta.as_ref()?;
         Some(self.support.settled())
+    }
+
+    fn support_kish(&self) -> Option<Vec<Option<f64>>> {
+        Some(self.cov.iter().map(EwCov::n_kish).collect())
     }
 
     fn target_n_eff_into(&self, out: &mut Vec<f64>) -> bool {
@@ -3654,6 +3740,9 @@ impl OnlineModel for Robust {
                 let mut m = (**m).clone();
                 let kind = m.cfg.kind();
                 crate::model::check_cfg(kind, m.cfg.validate())?;
+                if m.ridge_relative {
+                    crate::model::check_cfg(kind, m.validate_ridge_relative())?;
+                }
                 let (n, k) = (m.cfg.n_targets, m.cfg.k_total());
                 // One fit per target and feature set (`RobustCfg::feature_sets`).
                 let slots = n * m.cfg.n_sets();

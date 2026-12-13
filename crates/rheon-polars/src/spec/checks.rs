@@ -271,6 +271,59 @@ pub(super) fn check_ridge(name: &str, ridge: Option<f64>) -> Result<(), String> 
     Ok(())
 }
 
+/// `ridge_factor` on `ewridge`, `huber`, and `quantile`: finite positive
+/// relative factor (`factor * c_ii`), mutually exclusive with explicit
+/// `ridge`, `standardize=True`, `ridge_scale="sum"`, and `evidence=True`.
+pub(super) fn check_ridge_factor(
+    name: &str,
+    ridge_factor: Option<f64>,
+    has_ridge: bool,
+    standardize: bool,
+    sum_scale: bool,
+    evidence: bool,
+) -> Vec<String> {
+    let Some(rf) = ridge_factor else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    if !(rf.is_finite() && rf > 0.0) {
+        out.push(format!(
+            "spec {name:?}: ridge_factor must be finite and above 0, but it is {}. Set \
+             ridge_factor to a finite positive multiple of each feature's variance, such as \
+             1e-6, or set ridge=0.0 for no shrinkage.",
+            super::num_label(rf)
+        ));
+    }
+    if has_ridge {
+        out.push(format!(
+            "spec {name:?}: ridge_factor cannot be combined with ridge: ridge sets an absolute \
+             penalty in squared feature units, while ridge_factor scales the penalty by each \
+             feature's variance. Give one or the other, or leave both out for the default."
+        ));
+    }
+    if standardize {
+        out.push(format!(
+            "spec {name:?}: ridge_factor cannot be combined with standardize=True: under \
+             standardize=True, ridge is already relative to each feature's variance. Set ridge \
+             instead, or set standardize=False."
+        ));
+    }
+    if sum_scale {
+        out.push(format!(
+            "spec {name:?}: ridge_factor cannot be combined with ridge_scale=\"sum\": \
+             ridge_scale=\"sum\" applies a sum-scale penalty on unscaled features. Set ridge \
+             instead, or set ridge_scale=\"mean\"."
+        ));
+    }
+    if evidence {
+        out.push(format!(
+            "spec {name:?}: ridge_factor cannot be combined with evidence=True: evidence chooses \
+             the ridge automatically. Leave ridge_factor out, or set evidence=False."
+        ));
+    }
+    out
+}
+
 /// `solve_every`: clock units between solves; zero solves every row, and
 /// `inf` -- or any value at or past `rheon_core::SOLVE_NEVER`, past the end
 /// of any stream -- never (task 278). A negative value silently meant

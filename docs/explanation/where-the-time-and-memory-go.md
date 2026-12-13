@@ -142,8 +142,8 @@ for group in (None, "g"):
 ```text
 one group, after    10,000 rows: state 11 KB
 one group, after 1,000,000 rows: state 11 KB
-64 groups, after    10,000 rows: state 588 KB
-64 groups, after 1,000,000 rows: state 590 KB
+64 groups, after    10,000 rows: state 589 KB
+64 groups, after 1,000,000 rows: state 591 KB
 ```
 
 **Use a spec's `group=` parameter instead of Polars grouped `rolling` on long streams.** Polars' `.over("group")` and `group_by=` rolling calls materialize every input row in memory, reaching 6.5 GB on 12M rows with `.over("group")` ([Polars' rolling windows against a spec's groups](../PERFORMANCE.md#polars-rolling-windows-against-a-specs-groups)). By contrast, `group=` keeps one compact set of running sums per group.

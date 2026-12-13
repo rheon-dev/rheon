@@ -369,11 +369,15 @@ fn the_models_derive_what_their_spec_leaves_unset() {
             .get("derived")
             .is_none()
     );
-    assert!(
-        resolved_with("", "type = \"ewridge\"")
-            .get("derived")
-            .is_none()
+    assert_eq!(
+        resolved_with("", "type = \"ewridge\"")["derived"],
+        json!({"ridge_relative": true})
     );
+    assert_eq!(
+        resolved_with("", "type = \"ewridge\"\nridge = 1e-6")["derived"],
+        json!({"ridge_relative": false})
+    );
+    assert!(resolved_with("", "type = \"rls\"").get("derived").is_none());
 }
 
 /// A spec the bank refuses is refused here, with the bank's words.

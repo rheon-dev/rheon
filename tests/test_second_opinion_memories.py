@@ -179,7 +179,14 @@ class TestAnInfiniteMemoryIsTheRunOnceOracle:
             # at its own memory, on every coefficient. The meat, folded from
             # readiness, is read over its share of the rows.
             if build is rp.spec.ewridge:
-                pen = np.diag([0.0, 1e-6 * (t + 1), 1e-6 * (t + 1)])
+                # Default variance-relative ridge reads the fit's own decayed
+                # variance c_ii (at HALF_LIFE), scaled by the bread's weight.
+                w = 0.5 ** ((t - np.arange(t + 1)) / HALF_LIFE)
+                w /= w.sum()
+                xf = X[: t + 1, 1:]
+                mu = w @ xf
+                var = w @ ((xf - mu) ** 2)
+                pen = np.diag([0.0, *(1e-6 * var * (t + 1))])
             else:
                 pen = 0.5 ** (t / HALF_LIFE) * np.eye(3)
             bi = np.linalg.inv(X[: t + 1].T @ X[: t + 1] + pen)

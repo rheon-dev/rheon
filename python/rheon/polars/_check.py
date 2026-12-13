@@ -757,8 +757,15 @@ def _spec_findings(
         # (7) a shared ridge as large as a feature's variance.
         model = resolved["model"]
         # `ridge_scale` resolves to whether the ridge sits on the decaying sum
-        # scale ("sum", where it fades), so `false` is "mean".
-        if kind in _RIDGED and not model.get("standardize") and not model.get("ridge_scale"):
+        # scale ("sum", where it fades), so `false` is "mean". Under
+        # `ridge_relative` (default unset ridge on `ewridge`, `huber`,
+        # `quantile`), each feature's penalty scales with its own variance.
+        if (
+            kind in _RIDGED
+            and not model.get("standardize")
+            and not model.get("ridge_scale")
+            and not resolved.get("derived", {}).get("ridge_relative")
+        ):
             ridges = model.get("ridge")
             ridge = min(ridges) if isinstance(ridges, list) else float(ridges)
             for r in feats:

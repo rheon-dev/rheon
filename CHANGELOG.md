@@ -129,6 +129,41 @@ functions or window operators, outside the `Moves:` grammar.
   -> `inv_scaling 1.0, 1.0`) `220.8 -> 226.6` ns/row (`+5.8` ns/row,
   `+2.6%`). Moves: `ftrl.*`, `sgd.*`.
 
+- **The default ridge of `ewridge`, `huber`, and `quantile` scales with
+  each feature's variance (`ridge_factor * c_ii`, default `ridge_factor =
+  1e-6`), and support-dominance notices handle jittered `ridge=0` and
+  undecayed `half_life=inf` streams** (review 2026-12-11: EWR-02, GLM-02,
+  RUN-03 notice text, RUN-05, EWR-05). When `ridge` is left unset with
+  `standardize=False`, `ridge_scale="mean"`, and `evidence=False`, each
+  feature `i` now takes diagonal penalty `ridge_factor * c_ii` (centered
+  variance at the solve, or raw second moment without an intercept) in
+  correlation coordinates, making default fits equivariant across arbitrary
+  feature scales (`1e-5` to `1e4` and mixed scales), target scales, and
+  weight scales; zero-variance columns (`c_ii == 0`) take the dropped-column
+  rule (coefficient 0, infinite leverage off the constant value under the
+  identification rule) rather than solver jitter. Explicit `ridge` stays in
+  its documented absolute squared-feature units. The new `ridge_factor`
+  keyword (`float | None = None`, default `1e-6`) exposes the relative
+  factor and refuses non-positive/non-finite values or combinations with
+  `ridge`, `standardize=True`, `ridge_scale="sum"`, or `evidence=True`.
+  Robust sandwich breads (`se_coef_*`) include `ridge_factor * c_ii * W`
+  matching the solved matrix (keeping `prior_weight` unscaled when
+  `standardize=False`). Under `ridge=0`, the support-dominance notice names
+  solver jitter rather than ridge; under `half_life=inf` with
+  `ridge_scale="mean"`, it fires once the chi-squared upper confidence bound
+  on the feature's partial variance falls below the penalty (spending
+  `alpha = 1e-4` over doublings of Kish degrees of freedom), staying silent
+  under `ridge_scale="sum"`. The `ewridge` `evidence` docstring now states
+  the relative L1 stop rule (`1e-12` of the coefficients' L1 size, or 500
+  passes). Held against scikit-learn `Ridge(alpha=factor * W)` on
+  standardized features mapped back, statsmodels `RLM(HuberT)` and
+  `QuantReg`, and direct `(B + P)^-1 M (B + P)^-1` sandwich oracles
+  (`tests/test_scale_free_ridge.py`). *State*: `ridge_relative` flag on
+  `EwRidge`/`Robust` (omitted when `false`) and `RidgePin` in `spec.pinned`
+  (`Era::Released` keeps absolute `1e-6`); every v73 and 2.1.0 saved state
+  loads and continues under absolute `1e-6` to the bit with zero rule-5
+  exceptions. Moves: `ewridge.*`, `huber.*`, `quantile.*`, `seqtest.*`.
+
 - **The noise gate of `ewridge`, `ar`, `vector_ar` and `hawkes` reads a
   row the fit has not seen, their first solve waits on Kish's size, and
   their `sigma` folds each residual over its row's deflator** (review
@@ -3653,6 +3688,28 @@ functions or window operators, outside the `Moves:` grammar.
   `horizon_rows=5` at `breaks_half_life=200` `2,516 -> 2,612` ns/row (`+96`
   ns, `+3.8%`); and at 20 features (`breaks_half_life=200`) `13,629 -> 13,699`
   ns/row (`+70` ns, `+0.5%`). x86 timing owed.
+
+- **Variance-relative default ridge (`ridge_factor * c_ii`) adds zero
+  measurable per-row overhead on default cadences across `ewridge`, `huber`,
+  and `quantile`** (review 2026-12-11: EWR-02, GLM-02, LIN-02). `ewridge`
+  precomputes `inv_s[i] = 1 / sqrt(c_ii)` once per solve (`k` divides instead
+  of `k(k + 1)/2`) and scales the packed co-moments triangle sequentially
+  (with matching rounding order across feature subsets), while `huber` and
+  `quantile` read `diag(C)` directly from their existing weighted Gram `cov`
+  (no per-row `EwDiag` or extra saved state). Timed on arm64 (release wheels,
+  4 interleaved ABBA rounds of best-of-3 passes after warm-up through
+  `ModelBank.fit_predict` over 50k–200k rows, 1-minute load 4.6 to 8.3,
+  2026-12-13; ns a row, base `0d4ea4cc5` -> branch, with identical-binary
+  control spread): `ewridge_k5` 218.7 -> 219.6 (+0.41%; control 1.007,
+  0.989–1.011), `ewridge_k20` 338.9 -> 339.9 (+0.29%; control 0.994,
+  0.982–1.013), `ewridge_k20` solving every row (`solve_every=0.0`) 1,442.7 ->
+  1,485.7 (+2.98%; control 1.000, 0.996–1.003), `ewridge_k5` with
+  `emit_robust_se=True, robust_se_lags=4, coef_every=0.0` 1,376.3 -> 1,387.4
+  (+0.80%; control 1.006, 0.985–1.018), `huber_k20` 334.6 -> 334.7 (+0.01%;
+  control 0.987, 0.975–1.010), `quantile_k20` 629.8 -> 633.8 (+0.64%; control
+  0.988, 0.982–1.005). A saved `ewridge`, `huber`, or `quantile` state under
+  relative ridge grows by 21 bytes a group (`"ridge_relative":true`, omitted
+  when `false`). Not timed on x86-64.
 
 - **The window under a horizon reads its floor from the same lag sums,
   and every robust read factors its bread once a row** (review

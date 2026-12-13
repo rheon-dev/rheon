@@ -101,6 +101,8 @@ fn numbers(v: &[f64]) -> Value {
 /// leaves `None`, read through the model's own functions.
 fn derived(model: &AnyModel) -> Option<Value> {
     match model {
+        AnyModel::EwRidge(m) => Some(json!({ "ridge_relative": m.ridge_relative() })),
+        AnyModel::Robust(m) => Some(json!({ "ridge_relative": m.ridge_relative() })),
         // A prior left out is the first rows' own, which no build of a
         // spec can show: it reads "data", beside the rows that set it
         // (docs/PLAN.md task 195, U4).

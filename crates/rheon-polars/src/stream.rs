@@ -1370,6 +1370,7 @@ pub use counter::{CounterOver, CounterRun};
 mod cuts;
 mod instance;
 mod selection;
+mod support_notice;
 mod unmet;
 mod unmet_floor;
 use unmet::{Unmet, half_life_need, solve_floor};
@@ -5481,56 +5482,16 @@ fn run_instance(
             // fit is the last solved, not the latest due (task 311).
             let mut support = Vec::new();
             let has_support = fit.support_coef_into(&mut support);
-            if let (true, false, false, 0, true, true) = (
-                has_support,
-                inst.notified.support,
-                inst.spec.model.has_dynamic_prior(),
-                reason,
-                settled_enough(learned),
-                step.pred.iter().any(|p| p.is_finite()),
-            ) {
-                let k_total = inst.spec.k() + usize::from(inst.spec.fit_intercept);
-                let worst = support
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, v)| v.is_finite())
-                    .min_by(|a, b| a.1.total_cmp(b.1));
-                if let Some((i, &share)) = worst
-                    && share < 0.5
-                {
-                    let feature = inst
-                        .spec
-                        .features
-                        .get(i % k_total - usize::from(inst.spec.fit_intercept))
-                        .map_or("?", String::as_str);
-                    inst.notified.support = true;
-                    // Under `standardize` the ridge competes with a
-                    // standardized feature's variance, 1; otherwise with the
-                    // feature's own.
-                    let below = if standardizes(inst.spec) {
-                        "1, a standardized feature's variance"
-                    } else {
-                        "the feature's variance"
-                    };
-                    // Three figures (WRITING §11): two decimals read a share of
-                    // 0.004 as "0.00 data and 1.00 ridge".
-                    let (data, ridge) = {
-                        use crate::figures::{Round, three_figures};
-                        (
-                            three_figures(share, Round::Down),
-                            three_figures(1.0 - share, Round::Up),
-                        )
-                    };
-                    inst.notified.raise(format!(
-                        "the coefficient of {feature:?} is {data} data and {ridge} ridge, so \
-                         its support_coef is below 0.5 and the rows do not determine it. Where \
-                         the column duplicates another or is constant, predictions are \
-                         unaffected but the coefficient's split among such columns is arbitrary, \
-                         and where the ridge is as large as {below}, the ridge shrinks the \
-                         coefficient toward 0. Remove the duplicated or constant column, or \
-                         lower ridge below {below}."
-                    ));
-                }
+            if has_support {
+                support_notice::check_support_notice(
+                    inst.spec,
+                    fit,
+                    inst.notified,
+                    reason,
+                    learned,
+                    step.pred.iter().any(|p| p.is_finite()),
+                    &support,
+                );
             }
             inst.o_support_coef[ri] = has_support.then_some(support);
             // Each coefficient's standard error on the same cadence, in

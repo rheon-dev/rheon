@@ -320,7 +320,8 @@ pub(super) fn resid_window(spec: &Spec) -> Result<Option<ResidWindow>, String> {
 fn build_bare(spec: &Spec, decay: Decay, group_hash: u64) -> Result<AnyModel, String> {
     match &spec.model {
         ModelKind::EwRidge {
-            ridge,
+            ridge: _,
+            ridge_factor: _,
             feature_sets,
             standardize,
             ridge_scale,
@@ -396,16 +397,17 @@ fn build_bare(spec: &Spec, decay: Decay, group_hash: u64) -> Result<AnyModel, St
                 spec.max_error_inflation_or_default()
                     .max(std::f64::consts::SQRT_2)
             });
+            let (ridges, ridge_relative) = if *evidence {
+                (vec![0.0], false)
+            } else {
+                spec.resolved_ridge()
+            };
             let cfg = EwRidgeCfg {
                 n_features: spec.k(),
                 n_targets: spec.m(),
                 fit_intercept: spec.fit_intercept,
                 decay,
-                ridge: if *evidence {
-                    vec![0.0]
-                } else {
-                    spec.ridge_or_default(ridge.as_ref())
-                },
+                ridge: ridges,
                 feature_sets: fs,
                 standardize: *standardize,
                 ridge_scale: *ridge_scale == crate::spec::RidgeScale::Sum,
@@ -456,6 +458,9 @@ fn build_bare(spec: &Spec, decay: Decay, group_hash: u64) -> Result<AnyModel, St
                 prior_include_intercept: *prior_include_intercept,
             };
             let mut m = EwRidge::new(cfg)?;
+            if ridge_relative {
+                m.set_ridge_relative(true)?;
+            }
             // The per-row leverage needs the factors kept (§2.1), and so do
             // the coefficients' standard errors (task 116, F).
             // So does the breaks' studentized residual (task 221 (b)).

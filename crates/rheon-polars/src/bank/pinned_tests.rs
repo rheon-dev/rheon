@@ -108,7 +108,7 @@ fn a_saved_bank_goes_on_under_the_defaults_it_was_built_with() {
     );
     let given = spec(
         &grouped
-            .replace(r#""ewridge"}"#, r#""ewridge", "ridge": 10.0}"#)
+            .replace(r#""ewridge"}"#, r#""ewridge", "ridge_factor": 10.0}"#)
             .replace(
                 r#""emit_drift": true"#,
                 r#""emit_drift": true, "drift_delta": 0.05, "max_error_inflation": 1.02"#,
@@ -139,8 +139,14 @@ fn cases() -> Vec<Case> {
     vec![
         Case {
             base: ew,
-            spelled: (r#""ewridge"}"#, r#""ewridge", "ridge": 1e-6}"#),
-            other: (r#""ewridge"}"#, r#""ewridge", "ridge": 1e-3}"#),
+            spelled: (r#""ewridge"}"#, r#""ewridge", "ridge_factor": 1e-6}"#),
+            other: (r#""ewridge"}"#, r#""ewridge", "ridge_factor": 1e-3}"#),
+            key: "ridge_factor",
+        },
+        Case {
+            base: ew,
+            spelled: (r#""ewridge"}"#, r#""ewridge", "ridge_factor": 1e-6}"#),
+            other: (r#""ewridge"}"#, r#""ewridge", "ridge": 1e-6}"#),
             key: "ridge",
         },
         Case {
@@ -401,13 +407,15 @@ fn as_schema_73(bytes: &[u8]) -> Vec<u8> {
 /// become; and it re-saves with them pinned, as the current file does.
 #[test]
 fn a_state_saved_before_its_specs_held_defaults_goes_on_under_2_1_0s() {
-    // Give `error_inflation_form: "in_sample"` explicitly so the baseline
-    // bank matches 2.1.0's warm-up rule while leaving `ridge`, `drift_delta`
-    // and `max_error_inflation` unset for `pin_released` to pin.
-    let grouped = RIDGE_DRIFT.replace(
-        r#""coef_every": 1"#,
-        r#""coef_every": 1, "group": "g", "error_inflation_form": "in_sample""#,
-    );
+    // Give `error_inflation_form: "in_sample"` and `ridge: 1e-6` explicitly so
+    // the baseline bank matches 2.1.0's rules while leaving `drift_delta` and
+    // `max_error_inflation` unset for `pin_released` to pin.
+    let grouped = RIDGE_DRIFT
+        .replace(r#""ewridge"}"#, r#""ewridge", "ridge": 1e-6}"#)
+        .replace(
+            r#""coef_every": 1"#,
+            r#""coef_every": 1, "group": "g", "error_inflation_form": "in_sample""#,
+        );
     let specs = vec![spec(&grouped)];
     let (bytes, went_on) = saved(&specs);
     let old = as_schema_73(&bytes);
@@ -429,8 +437,9 @@ fn a_state_saved_before_its_specs_held_defaults_goes_on_under_2_1_0s() {
         resaved, bytes,
         "it re-saves as the current file of the same bank"
     );
-    // Leaving `error_inflation_form` out on a schema-73 file pins 2.1.0's
-    // `"in_sample"`, so a group new after the load stays in-sample too.
+    // Leaving `error_inflation_form` and `ridge` out on a schema-73 file pins
+    // 2.1.0's `"in_sample"` and absolute `1e-6`, so a group new after the load
+    // stays in-sample and under absolute `1e-6` too.
     let unset = vec![spec(
         &RIDGE_DRIFT.replace(r#""coef_every": 1"#, r#""coef_every": 1, "group": "g""#),
     )];
@@ -444,6 +453,13 @@ fn a_state_saved_before_its_specs_held_defaults_goes_on_under_2_1_0s() {
                 for s in all {
                     if let rmpv::Value::Map(sm) = s {
                         sm.retain(|(sk, _)| sk.as_str() != Some("error_inflation_form"));
+                        for (mk, mv) in sm.iter_mut() {
+                            if mk.as_str() == Some("model")
+                                && let rmpv::Value::Map(mm) = mv
+                            {
+                                mm.retain(|(fk, _)| fk.as_str() != Some("ridge"));
+                            }
+                        }
                     }
                 }
             }
@@ -456,7 +472,7 @@ fn a_state_saved_before_its_specs_held_defaults_goes_on_under_2_1_0s() {
     let resumed_unset = fit(&mut loaded_unset, &rows(SAVED_AT, MORE));
     assert!(
         same(&resumed_unset, &went_on),
-        "a schema-73 ewridge without error_inflation_form did not stay in-sample"
+        "a schema-73 ewridge without error_inflation_form/ridge did not stay on 2.1.0 defaults"
     );
 }
 

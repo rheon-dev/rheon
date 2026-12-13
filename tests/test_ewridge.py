@@ -764,7 +764,7 @@ class TestTheRowClockSolveCadence:
         # below ``1 - ln 2 / 50`` of the model's own floor of 2, where no row
         # could read a solve before the next comes due, so none is run
         # (task 311): the first fit is the third row's.
-        c = clock["support_coef"].to_list()
+        c = clock["coef"].to_list()
         assert c[0] is None and c[1] is None and c[2] is not None
         moved = [i for i in range(1, len(c)) if c[i] != c[i - 1]]
         assert moved == [2, 3, 4, 5, *range(6, 60, 7)]

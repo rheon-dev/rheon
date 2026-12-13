@@ -1815,6 +1815,14 @@ pub trait OnlineModel: Sized {
         }
     }
 
+    /// Per-target Kish effective sample size `n_kish` of the Gram each target's
+    /// [`Self::support_coef`] is read from, or `None` when the model emits no
+    /// `support_coef`. Used by the undecayed support-dominance notice to form
+    /// the data share's chi-squared upper confidence bound.
+    fn support_kish(&self) -> Option<Vec<Option<f64>>> {
+        None
+    }
+
     /// What this row's fixed-lag smoother emitted ([`crate::Smoothed`]),
     /// written over `out`, and whether the model has one: `kalman`'s
     /// `smooth_lag`. Every other model keeps the default, `false`.

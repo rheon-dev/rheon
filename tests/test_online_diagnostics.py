@@ -395,10 +395,12 @@ def test_a_session_change_keeps_the_lags():
     X = sm.add_constant(df.select("x0", "x1").to_numpy())
     ok = np.isfinite(resid)
     # The bread is every learned row's (a row with a target), the first
-    # ones before any prediction too, beside the default ridge of 1e-6 on the
-    # means times its rows; the meat is read over its share.
+    # ones before any prediction too, beside the default variance-relative
+    # ridge (`1e-6 * c_ii` on the means times its rows); the meat is read
+    # over its share.
     learned = df["y"].is_not_null().to_numpy()
-    pen = np.diag([0.0, 1.0, 1.0]) * 1e-6 * learned.sum()
+    var = np.var(X[learned, 1:], axis=0)
+    pen = np.diag([0.0, *(1e-6 * var * learned.sum())])
     bi = np.linalg.inv(X[learned].T @ X[learned] + pen)
     meat = S_hac_simple(X[ok] * resid[ok][:, None], nlags=3)
     want = np.sqrt(np.diag(bi @ meat @ bi) * learned.sum() / ok.sum())

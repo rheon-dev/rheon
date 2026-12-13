@@ -1804,7 +1804,8 @@ pub fn huber_model(spec: &Spec, decay: Decay) -> Result<AnyModel, String> {
         huber_delta,
         huber_scale,
         huber_scale_half_life,
-        ridge,
+        ridge: _,
+        ridge_factor: _,
         standardize,
         solve_every,
         max_rows_between_solves,
@@ -1840,6 +1841,7 @@ pub fn huber_model(spec: &Spec, decay: Decay) -> Result<AnyModel, String> {
         "huber_refit_span",
         huber_refit_span.as_ref(),
     )?;
+    let (ridges, ridge_relative) = spec.resolved_ridge();
     let cfg = RobustCfg {
         n_features: spec.k(),
         n_targets: spec.m(),
@@ -1850,7 +1852,7 @@ pub fn huber_model(spec: &Spec, decay: Decay) -> Result<AnyModel, String> {
         loss: RobustLoss::Huber {
             delta: huber_delta.map_or(norm.default_delta(), |n| n.0),
         },
-        ridge: spec.one_ridge_or_default(*ridge),
+        ridge: ridges[0],
         standardize: *standardize,
         min_weight: spec.min_periods_or_default(),
         solve_every: solve_every
@@ -1890,6 +1892,9 @@ pub fn huber_model(spec: &Spec, decay: Decay) -> Result<AnyModel, String> {
         norm,
     };
     let mut m = Robust::new(cfg)?;
+    if ridge_relative {
+        m.set_ridge_relative(true)?;
+    }
     // Each target's own threshold, for its own first solve (S9b).
     m.set_target_min_weight(spec.min_periods_per_target())?;
     Ok(AnyModel::Robust(Box::new(m)))
@@ -1932,7 +1937,8 @@ pub(crate) fn huber_ridge_scale_sum(spec: &Spec) -> bool {
 pub fn quantile_model(spec: &Spec, decay: Decay) -> Result<AnyModel, String> {
     let ModelKind::Quantile {
         quantile,
-        ridge,
+        ridge: _,
+        ridge_factor: _,
         standardize,
         solve_every,
         max_rows_between_solves,
@@ -1952,13 +1958,14 @@ pub fn quantile_model(spec: &Spec, decay: Decay) -> Result<AnyModel, String> {
         "quantile_refit_span",
         quantile_refit_span.as_ref(),
     )?;
+    let (ridges, ridge_relative) = spec.resolved_ridge();
     let cfg = RobustCfg {
         n_features: spec.k(),
         n_targets: spec.m(),
         fit_intercept: spec.fit_intercept,
         decay,
         loss: RobustLoss::Quantile { tau: *quantile },
-        ridge: spec.one_ridge_or_default(*ridge),
+        ridge: ridges[0],
         standardize: *standardize,
         min_weight: spec.min_periods_or_default(),
         solve_every: solve_every
@@ -1993,6 +2000,9 @@ pub fn quantile_model(spec: &Spec, decay: Decay) -> Result<AnyModel, String> {
         norm: rheon_core::HuberNorm::Huber,
     };
     let mut m = Robust::new(cfg)?;
+    if ridge_relative {
+        m.set_ridge_relative(true)?;
+    }
     // Each target's own threshold, for its own first solve (S9b).
     m.set_target_min_weight(spec.min_periods_per_target())?;
     Ok(AnyModel::Robust(Box::new(m)))

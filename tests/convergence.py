@@ -225,14 +225,22 @@ def ols(X: np.ndarray, y: np.ndarray, v: np.ndarray) -> np.ndarray:
 
 
 def ridge_on_means(penalty: float) -> Callable[[np.ndarray, np.ndarray, np.ndarray], np.ndarray]:
-    """``ewridge``'s default system, ``(S + r D) b = eta`` with ``S`` the
-    weighted *mean* of ``z z'`` and the intercept unpenalised: scikit-learn's
-    ``Ridge`` at ``alpha = r * sum(v)``, which centres by the weighted means."""
+    """``ewridge``'s default system, ``(C + r diag(c_ii)) b = c`` with ``C``
+    the weighted covariance of ``x`` and the intercept unpenalised:
+    scikit-learn's ``Ridge`` at ``alpha = r * sum(v)`` on features scaled by
+    their weighted standard deviations, with slopes unscaled and intercept
+    recovered from the weighted means."""
 
     def fit(X: np.ndarray, y: np.ndarray, v: np.ndarray) -> np.ndarray:
+        x = X[:, 1:]
+        w = v / v.sum()
+        mu = w @ x
+        sd = np.sqrt(np.maximum(w @ ((x - mu) ** 2), 0.0))
         m = Ridge(alpha=penalty * v.sum(), fit_intercept=True, solver="cholesky")
-        m.fit(X[:, 1:], y, sample_weight=v)
-        return np.concatenate([[m.intercept_], m.coef_])
+        m.fit((x - mu) / sd, y, sample_weight=v)
+        slopes = m.coef_ / sd
+        intercept = float(w @ y - mu @ slopes)
+        return np.concatenate([[intercept], slopes])
 
     return fit
 

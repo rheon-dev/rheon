@@ -88,6 +88,84 @@ impl Era {
     }
 }
 
+/// A pinned `ridge` default: an absolute penalty (a number or list, as
+/// 2.1.0 wrote it) or a variance-relative factor `{"relative": f}` (the
+/// default on unstandardized mean-scale `ewridge`, `huber`, and `quantile`).
+#[derive(Debug, Clone, PartialEq)]
+pub enum RidgePin {
+    Absolute(FloatOrList),
+    Relative(Num),
+}
+
+impl Serialize for RidgePin {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeMap;
+        match self {
+            Self::Absolute(v) => v.serialize(s),
+            Self::Relative(n) => {
+                let mut m = s.serialize_map(Some(1))?;
+                m.serialize_entry("relative", n)?;
+                m.end()
+            }
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for RidgePin {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct V;
+        impl<'de> serde::de::Visitor<'de> for V {
+            type Value = RidgePin;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("a ridge number, list of numbers, or {\"relative\": number}")
+            }
+            fn visit_f64<E: serde::de::Error>(self, v: f64) -> Result<RidgePin, E> {
+                Ok(RidgePin::Absolute(FloatOrList::Float(Num(v))))
+            }
+            fn visit_i64<E: serde::de::Error>(self, v: i64) -> Result<RidgePin, E> {
+                Ok(RidgePin::Absolute(FloatOrList::Float(Num(v as f64))))
+            }
+            fn visit_u64<E: serde::de::Error>(self, v: u64) -> Result<RidgePin, E> {
+                Ok(RidgePin::Absolute(FloatOrList::Float(Num(v as f64))))
+            }
+            fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<RidgePin, E> {
+                Num::from_word(v)
+                    .map(|n| RidgePin::Absolute(FloatOrList::Float(n)))
+                    .ok_or_else(|| E::custom(format!("expected a ridge number, got {v:?}")))
+            }
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(
+                self,
+                mut seq: A,
+            ) -> Result<RidgePin, A::Error> {
+                let mut out = Vec::new();
+                while let Some(n) = seq.next_element::<Num>()? {
+                    out.push(n);
+                }
+                Ok(RidgePin::Absolute(FloatOrList::List(out)))
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<RidgePin, A::Error> {
+                let mut rel: Option<Num> = None;
+                while let Some(key) = map.next_key::<String>()? {
+                    if key == "relative" {
+                        if rel.is_some() {
+                            return Err(serde::de::Error::duplicate_field("relative"));
+                        }
+                        rel = Some(map.next_value()?);
+                    } else {
+                        return Err(serde::de::Error::unknown_field(&key, &["relative"]));
+                    }
+                }
+                rel.map(RidgePin::Relative)
+                    .ok_or_else(|| serde::de::Error::missing_field("relative"))
+            }
+        }
+        d.deserialize_any(V)
+    }
+}
+
 /// The defaults a spec resolved to, by the spec's own names; each `None`
 /// where the spec gives the setting, or it does not apply.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -129,7 +207,7 @@ pub struct Pinned {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub memory_multiples: Option<BTreeMap<String, u32>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub ridge: Option<FloatOrList>,
+    pub ridge: Option<RidgePin>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub l2: Option<Num>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -702,26 +780,58 @@ impl Spec {
         self.ljung_box_lags = Some(v);
     }
 
-    fn ex_ridge(&self) -> Option<FloatOrList> {
+    fn ex_ridge(&self) -> Option<RidgePin> {
         match &self.model {
-            ModelKind::EwRidge { ridge, .. } => ridge.clone(),
-            ModelKind::Huber { ridge, .. }
-            | ModelKind::Quantile { ridge, .. }
-            | ModelKind::Expectile { ridge, .. } => ridge.map(|r| FloatOrList::Float(Num(r))),
+            ModelKind::EwRidge {
+                ridge,
+                ridge_factor,
+                ..
+            } => {
+                if let Some(r) = ridge {
+                    Some(RidgePin::Absolute(r.clone()))
+                } else {
+                    ridge_factor.map(|rf| RidgePin::Relative(Num(rf)))
+                }
+            }
+            ModelKind::Huber {
+                ridge,
+                ridge_factor,
+                ..
+            }
+            | ModelKind::Quantile {
+                ridge,
+                ridge_factor,
+                ..
+            } => {
+                if let Some(r) = ridge {
+                    Some(RidgePin::Absolute(FloatOrList::Float(Num(*r))))
+                } else {
+                    ridge_factor.map(|rf| RidgePin::Relative(Num(rf)))
+                }
+            }
+            ModelKind::Expectile { ridge, .. } => {
+                ridge.map(|r| RidgePin::Absolute(FloatOrList::Float(Num(r))))
+            }
             _ => None,
         }
     }
 
-    fn put_ridge(&mut self, v: FloatOrList) {
-        match &mut self.model {
-            ModelKind::EwRidge { ridge, .. } => *ridge = Some(v),
-            ModelKind::Huber { ridge, .. }
-            | ModelKind::Quantile { ridge, .. }
-            | ModelKind::Expectile { ridge, .. } => {
-                if let FloatOrList::Float(r) = v {
-                    *ridge = Some(r.0);
-                }
+    fn put_ridge(&mut self, v: RidgePin) {
+        match (&mut self.model, v) {
+            (ModelKind::EwRidge { ridge, .. }, RidgePin::Absolute(r)) => *ridge = Some(r),
+            (ModelKind::EwRidge { ridge_factor, .. }, RidgePin::Relative(n)) => {
+                *ridge_factor = Some(n.0);
             }
+            (
+                ModelKind::Huber { ridge, .. }
+                | ModelKind::Quantile { ridge, .. }
+                | ModelKind::Expectile { ridge, .. },
+                RidgePin::Absolute(FloatOrList::Float(r)),
+            ) => *ridge = Some(r.0),
+            (
+                ModelKind::Huber { ridge_factor, .. } | ModelKind::Quantile { ridge_factor, .. },
+                RidgePin::Relative(n),
+            ) => *ridge_factor = Some(n.0),
             _ => {}
         }
     }
@@ -995,13 +1105,42 @@ impl Spec {
         (!m.is_empty()).then_some(m)
     }
 
-    fn d_ridge(&self, era: Era) -> Option<FloatOrList> {
-        let r = || FloatOrList::Float(Num(era.num("ridge", 1e-6)));
+    fn d_ridge(&self, era: Era) -> Option<RidgePin> {
+        let abs = || RidgePin::Absolute(FloatOrList::Float(Num(era.num("ridge", 1e-6))));
+        let rel = || RidgePin::Relative(Num(era.num("ridge", 1e-6)));
+        let use_rel = |standardize: bool, sum_scale: bool| {
+            matches!(era, Era::Current) && !standardize && !sum_scale
+        };
         match &self.model {
-            ModelKind::EwRidge { evidence, .. } => (!evidence).then(r),
-            ModelKind::Huber { .. } | ModelKind::Quantile { .. } | ModelKind::Expectile { .. } => {
-                Some(r())
-            }
+            ModelKind::EwRidge {
+                evidence,
+                standardize,
+                ridge_scale,
+                ..
+            } => (!evidence).then(|| {
+                if use_rel(*standardize, *ridge_scale == super::RidgeScale::Sum) {
+                    rel()
+                } else {
+                    abs()
+                }
+            }),
+            ModelKind::Huber {
+                standardize,
+                ridge_scale,
+                ..
+            } => Some(
+                if use_rel(*standardize, *ridge_scale == super::RidgeScale::Sum) {
+                    rel()
+                } else {
+                    abs()
+                },
+            ),
+            ModelKind::Quantile { standardize, .. } => Some(if use_rel(*standardize, false) {
+                rel()
+            } else {
+                abs()
+            }),
+            ModelKind::Expectile { .. } => Some(abs()),
             _ => None,
         }
     }
@@ -1251,16 +1390,36 @@ impl Spec {
             .unwrap_or_else(|| code("average_eta", 1.0))
     }
 
+    /// The resolved ridge values and whether they are variance-relative
+    /// (`ridge_factor * c_ii` per slope).
+    pub(crate) fn resolved_ridge(&self) -> (Vec<f64>, bool) {
+        if let Some(given) = self.ex_ridge() {
+            return match given {
+                RidgePin::Absolute(v) => (v.to_vec(), false),
+                RidgePin::Relative(n) => (vec![n.0], true),
+            };
+        }
+        if let Some(pin) = self.pins().and_then(|p| p.ridge.as_ref()) {
+            return match pin {
+                RidgePin::Absolute(v) => (v.to_vec(), false),
+                RidgePin::Relative(n) => (vec![n.0], true),
+            };
+        }
+        match self.d_ridge(Era::Current) {
+            Some(RidgePin::Relative(n)) => (vec![n.0], true),
+            Some(RidgePin::Absolute(v)) => (v.to_vec(), false),
+            None => (vec![code("ridge", 1e-6)], false),
+        }
+    }
+
     /// The ridge of a model whose default is `1e-6`, as a grid.
     pub(crate) fn ridge_or_default(&self, given: Option<&FloatOrList>) -> Vec<f64> {
-        given
-            .or_else(|| self.pins().and_then(|p| p.ridge.as_ref()))
-            .map_or_else(|| vec![code("ridge", 1e-6)], FloatOrList::to_vec)
+        given.map_or_else(|| self.resolved_ridge().0, FloatOrList::to_vec)
     }
 
     /// The first of [`Self::ridge_or_default`], for a model of one ridge.
     pub(crate) fn one_ridge_or_default(&self, given: Option<f64>) -> f64 {
-        given.unwrap_or_else(|| self.ridge_or_default(None)[0])
+        given.unwrap_or_else(|| self.resolved_ridge().0[0])
     }
 
     /// A pinned model default, by its reader: `ftrl`'s `l2`, `krls`'s
@@ -1404,14 +1563,16 @@ mod tests {
     /// - `hac_kernel`: from Bartlett's window to the truncated one under a declared horizon (review 1211, HSP-04);
     /// - `l2` and `standardize`: `ftrl` defaults `0.0` and `true` (review 1211, GLM-01);
     /// - `learning_rate`, `power`, `schedule`: `sgd` decay-matched default under finite decay (review 1211, GLM-03);
+    /// - `ridge`: from absolute `1e-6` to variance-relative `{"relative": 1e-6}` on unstandardized mean-scale `ewridge`, `huber`, and `quantile` (review 1211, EWR-02/GLM-02);
     /// - `selection_half_life`: from `"own"` to the grid's geometric-mean half-life (review 1211, STR-01).
-    const MOVED: [&str; 9] = [
+    const MOVED: [&str; 10] = [
         "average_eta",
         "error_inflation_form",
         "hac_kernel",
         "l2",
         "learning_rate",
         "power",
+        "ridge",
         "schedule",
         "selection_half_life",
         "standardize",
@@ -1453,7 +1614,7 @@ o: {"learning_rate":0.01,"max_error_inflation":"inf","min_settled_frac":0.0,"pow
             white_interaction_terms: Some(true),
             ljung_box_lags: Some(1),
             memory_multiples: Some(BTreeMap::new()),
-            ridge: Some(FloatOrList::Float(Num(1.0))),
+            ridge: Some(RidgePin::Absolute(FloatOrList::Float(Num(1.0)))),
             l2: Some(Num(1.0)),
             standardize: Some(false),
             schedule: Some(String::new()),

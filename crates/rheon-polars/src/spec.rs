@@ -193,6 +193,10 @@ pub enum ModelKind {
     EwRidge {
         #[serde(default)]
         ridge: Option<FloatOrList>,
+        /// Variance-relative ridge factor (`ridge_factor * c_ii` per slope;
+        /// default `1e-6` when `ridge` is absent and `standardize` is off).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ridge_factor: Option<f64>,
         #[serde(default)]
         feature_sets: Option<Vec<(String, Vec<String>)>>,
         #[serde(default)]
@@ -483,6 +487,8 @@ pub enum ModelKind {
         huber_scale_half_life: Option<Span>,
         #[serde(default)]
         ridge: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ridge_factor: Option<f64>,
         #[serde(default)]
         standardize: bool,
         #[serde(default)]
@@ -544,6 +550,8 @@ pub enum ModelKind {
         quantile: f64,
         #[serde(default)]
         ridge: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ridge_factor: Option<f64>,
         #[serde(default)]
         standardize: bool,
         #[serde(default)]

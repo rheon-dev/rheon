@@ -900,6 +900,12 @@ impl AnyModel {
         dispatch!(self, m => m.support_coef_into(out))
     }
 
+    /// Per-target Kish effective sample size behind `support_coef` (used by
+    /// the undecayed ridge-dominance notice).
+    pub fn support_kish(&self) -> Option<Vec<Option<f64>>> {
+        dispatch!(self, m => m.support_kish())
+    }
+
     /// Whether the model is still in its own warm-up: a standardizing `sgd`
     /// or `pa` whose scaler has not switched the fit to the caller's units
     /// ([`rheon_core::Warmup`]). Every other model has none.

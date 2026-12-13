@@ -345,6 +345,7 @@
     targets
     features
     ridge = None
+    ridge_factor = None
     feature_sets = None
     standardize = False
     ridge_scale = 'mean'
@@ -555,6 +556,7 @@
     huber_scale = None
     huber_scale_half_life = None
     ridge = None
+    ridge_factor = None
     standardize = False
     solve_every = None
     max_rows_between_solves = None
@@ -741,6 +743,7 @@
     features
     quantile
     ridge = None
+    ridge_factor = None
     standardize = False
     solve_every = None
     max_rows_between_solves = None
@@ -1271,6 +1274,7 @@
     stream.specification_half_life = 50.0
     stream.tails_half_life = 50.0
   ewridge(features=['x0'], half_life=50.0, targets=['y']):
+    derived.ridge_relative = true
     model.coef_prior = null
     model.decay.Halflife = 50.0
     model.feature_sets = []
@@ -1587,6 +1591,7 @@
     stream.specification_half_life = 50.0
     stream.tails_half_life = 50.0
   huber(features=['x0'], half_life=50.0, targets=['y']):
+    derived.ridge_relative = true
     model.decay.Halflife = 50.0
     model.emit_scale = false
     model.feature_sets = []
@@ -1886,6 +1891,7 @@
     stream.specification_half_life = 50.0
     stream.tails_half_life = 50.0
   quantile(features=['x0'], half_life=50.0, quantile=0.5, targets=['y']):
+    derived.ridge_relative = true
     model.decay.Halflife = 50.0
     model.emit_scale = false
     model.feature_sets = []
@@ -4628,7 +4634,7 @@
     ew_class: classes, closed, covariance_type, max_rows_between_snapshots, precision_prior, priors, reg_param, shrinkage, shrinkage_target, snapshot_every, var_smoothing, window_budget, window_size
     ew_cov: bias, closed, gram_threads, lags, mahal_quantiles, max_rows_between_pcas, max_rows_between_snapshots, pca, pca_every, precision_prior, shrinkage, shrinkage_target, snapshot_every, stats, window_budget, window_size
     ewm_moments: bias, emit_se, kind, lag_tolerance, max_state_bytes, terms, window_rows, window_size
-    ewridge: closed, coef_max, coef_min, coef_prior, coef_sum, constraints, evidence, evidence_prior, feature_sets, gram_block_rows, gram_threads, long_half_life, max_rows_between_snapshots, max_rows_between_solves, prior_from, prior_include_intercept, prior_weight, ridge, ridge_scale, session_shrink, snapshot_every, solve_every, standardize, target_gaps, window_budget, window_size
+    ewridge: closed, coef_max, coef_min, coef_prior, coef_sum, constraints, evidence, evidence_prior, feature_sets, gram_block_rows, gram_threads, long_half_life, max_rows_between_snapshots, max_rows_between_solves, prior_from, prior_include_intercept, prior_weight, ridge, ridge_factor, ridge_scale, session_shrink, snapshot_every, solve_every, standardize, target_gaps, window_budget, window_size
     expectile: closed, expectile, max_rows_between_solves, max_state_bytes, refit_budget, refit_rows, refit_span, ridge, solve_every, standardize, window_rows, window_size
     ftrl: alpha, beta, l1, l2, loss, standardize, strict_binary
     garch: dist, forecast_rows, max_forecast_work, max_state_bytes, truncation, variance_targeting, vol, warm_rows, warm_span
@@ -4640,7 +4646,7 @@
     hoeffding_tree_classifier: classes, delta, grace_period, leaf_prediction, max_depth, max_share_to_split, max_state_bytes, merit_preprune, min_branch_fraction, n_splits, nb_prior, nb_prior_odds, nb_threshold, split_criterion, tau
     hoeffding_tree_regressor: delta, grace_period, leaf_conformal_window_rows, leaf_interval, leaf_interval_kind, leaf_l2, leaf_learning_rate, leaf_max_bins, leaf_model, leaf_prediction, leaf_relative_accuracy, leaf_ridge, leaf_standardize, max_depth, max_slots, max_state_bytes, merit_preprune, min_child_weight, model_selector_decay, radius, tau
     holt: damping_half_life, forecast_spans, initial_level, initial_seasonal, initial_trend, max_state_bytes, period, seasonal, seasonal_half_life, seasonal_periods, start, trend, trend_half_life
-    huber: emit_huber_scale, feature_sets, huber_delta, huber_refit_rows, huber_refit_span, huber_scale, huber_scale_half_life, max_rows_between_solves, max_state_bytes, norm, refit_budget, ridge, ridge_scale, solve_every, standardize
+    huber: emit_huber_scale, feature_sets, huber_delta, huber_refit_rows, huber_refit_span, huber_scale, huber_scale_half_life, max_rows_between_solves, max_state_bytes, norm, refit_budget, ridge, ridge_factor, ridge_scale, solve_every, standardize
     isotonic: closed, increasing, max_state_bytes, out_of_bounds, window_rows, window_size, y_max, y_min
     kalman: coef_half_life, coef_prior, covariance_form, dispersion, emit_loglik, emit_mahal, emit_smoothed_se, family, filter, forecast_spans, link, max_state_bytes, obs_var, p0, q, revert_half_life, share_p, smooth_lag, smooth_span, standardize, ukf_alpha, ukf_beta, ukf_kappa, ukf_noise, ukf_rule, var_power
     kmeans: centers, dead_frac, emit_distances, emit_inertia, init, learn, n_clusters, scale_floor, seed, split_merge, split_merge_every, split_merge_every_rows, standardize, update_every, update_every_rows, warm_rows, warm_span
@@ -4651,7 +4657,7 @@
     pa: average, c, coef_max, coef_min, coef_sum, eps, mode, standardize
     pca: learning_rate, max_state_bytes, method, n_components
     power_variation: closed, max_state_bytes, terms, window_rows, window_size
-    quantile: max_rows_between_solves, max_state_bytes, quantile, quantile_eps, quantile_refit_rows, quantile_refit_span, refit_budget, ridge, solve_every, standardize
+    quantile: max_rows_between_solves, max_state_bytes, quantile, quantile_eps, quantile_refit_rows, quantile_refit_span, refit_budget, ridge, ridge_factor, solve_every, standardize
     random_cut_forest: max_state_bytes, n_trees, seed, shingle_size, tree_size
     rcov: bandwidth, block_rows, iv_stride, jitter, kernel, kind, max_bandwidth, noise_stride, preavg_rows, psd, theta
     realized: closed, lm_alpha, lm_window_rows, max_state_bytes, window_rows, window_size

@@ -304,6 +304,7 @@ _SKIPPED_WHEN_ABSENT: dict[str, frozenset[str]] = {
     ),
     "ewridge": frozenset(
         {
+            "ridge_factor",
             "gram_threads",
             "constraints",
             "evidence",
@@ -401,6 +402,7 @@ _SKIPPED_WHEN_ABSENT: dict[str, frozenset[str]] = {
     ),
     "huber": frozenset(
         {
+            "ridge_factor",
             "huber_scale",
             "huber_scale_half_life",
             "feature_sets",
@@ -427,7 +429,13 @@ _SKIPPED_WHEN_ABSENT: dict[str, frozenset[str]] = {
         }
     ),
     "quantile": frozenset(
-        {"quantile_refit_rows", "quantile_refit_span", "max_state_bytes", "refit_budget"}
+        {
+            "ridge_factor",
+            "quantile_refit_rows",
+            "quantile_refit_span",
+            "max_state_bytes",
+            "refit_budget",
+        }
     ),
     "ew_cov": frozenset({"gram_threads", "shrinkage", "shrinkage_target"}),
     "marginal": frozenset(

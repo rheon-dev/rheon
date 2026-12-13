@@ -991,7 +991,11 @@ class TestRobustOracles:
         back = np.concatenate(([1.0], 1.0 / scales))
         want, se = np.asarray(fit.params) * back, np.asarray(fit.bse) * back
         corr, _ = self._quantile_fit(x, y, tau, standardize=True)
-        plain, _ = self._quantile_fit(x, y, tau)
+        # Explicit absolute `ridge=1e-6` is in raw squared units and halves the
+        # 1e-3 feature; unset `ridge` is scale-free and matches `standardize=True`.
+        plain, _ = self._quantile_fit(x, y, tau, ridge=1e-6)
+        rel, _ = self._quantile_fit(x, y, tau)
+        assert (np.abs(rel - want) / se).max() <= 4.0, (rel, want, se)
         return np.abs(corr - want) / se, np.abs(plain - want) / se
 
     # Bounds on mixed scales (task 278 (b07), measured 2026-10-25 over seeds
