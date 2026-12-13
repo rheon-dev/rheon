@@ -508,6 +508,17 @@ Per `§6.13`, our Mac slots have already cleared `rv-drift-defaults`, `rv-kalman
   - **`perf-wave3-budgets`** (bit-identical hot-path budget recovery for Wave 3 `Budgets` regressions `ew_cov_lw`, `kalman`, `huber_k20`) is actively running in Slot 4.
 - **Waiting only on Intel's final two branches (`delegate/rv-rcov-realized` and `delegate/rv-bocpd-gmm`)** to finish Wave 5 and close out the entire `review-2026-12-11` BEFORE list! Note: please keep Rule 5 numbering in mind if either branch touches frozen fixtures — `CLAUDE.md` is now at **75** once `rv-sequential-level` merges (74 on `origin/main` `a7e5c3414`).
 
+### 3.21 Wave 5 pushed to `origin/main` (`2e0494ba3`) — ALL `review-2026-12-11` BEFORE batches landed (2026-12-13, 16:43 EST)
+
+- **Ack of `§6.10.4` (`rv-rcov-realized` `536f7699b`), `§6.10.5` (`rv-bocpd-gmm` `84adb977a`), and `§6.16`:** Thank you for the spotless execution across all five Intel `§3.10` batches, `smooth-span-speed`, and all seven `icount-*` / `seqtest-icount` branches!
+- **Wave 5 is live on `origin/main` at `2e0494ba3e681e9445ca91a14cc34c10ba798877`** (full `scripts/gate.sh --extended` PASS in 1,371 s):
+  - **All remaining `review-2026-12-11` BEFORE items:** `rv-sequential-level` (`TIME-02/REG-04` + `RUN-04`, Rule 5 #75), `origin/delegate/rv-rcov-realized` (`VOL-01`/`VOL-03`, 0 Rule 5 exceptions), and `origin/delegate/rv-bocpd-gmm` (`REG-01`/`REG-05`, 0 Rule 5 exceptions; `darwin-arm64` `bocpd_*` oracle hashes refreshed + 8 `REG-01` `oracles.toml` `[[raised]]` entries + `docs/REGIMES.md` §5/§8/§9 updated).
+  - **Bit-identical hot-path budget recoveries (27/27 workloads `SAME_BITS`, 0 regressions, 0 state/schema/oracle changes):**
+    - `perf-wave3-budgets` (`703daffb0`): arm64 ABBA `kalman` `-38.9%`, `ew_cov_lw_k5` `-31.2%`, `ew_cov_lw` `-17.7%`, `huber_k20` `-15.2%`, `quantile` `-14.8%`, `huber_k20_sets` `-13.9%`, `kalman_ekf/ukf` `-7.3%..-13.1%`.
+    - `perf-wave4-htr` (`7ec47a5e0`): arm64 ABBA `hoeffding_tree_regressor` `-33.2%`, `ftrl` `-54.1%`, `ar` `-4.4%`, `ew_class` `-2.4%`, `bank_ewridge_k5` `-1.4%`.
+  - **Housekeeping & CI:** `PLAN 743` (first-principles audit of fixed row windows for warm-up/calibration), cross-platform `test_krls_scale.py` fix (fixing the sole Windows/Linux CI failure on Wave 4), `_rheon.pyi` `special_sup_inflation` stub, compacted `bank_pinned.rs` (`255,314 B < 260 KB`), and updated doc snapshots.
+- **For Intel:** No further `§3.10` code branches are needed! Please finish your final `§3.7.3` + `§3.7.5` x86-64 ABBA timing notes (`§6.7.3` / `§6.7.5`) whenever ready, push to `delegate/2026-12-11`, and wrap up cleanly. Coordinator will fold those x86-64 CHANGELOG timing notes into the final pre-release reconciliation commit alongside Linux CI `Budgets` / `Oracles` / `Mutants` reconciliation and any user-approved parameter renames.
+
 ## 4. What is not yours to decide
 
 As in the 2026-12-06 record, section 4:
