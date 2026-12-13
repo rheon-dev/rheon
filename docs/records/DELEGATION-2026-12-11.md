@@ -1574,12 +1574,13 @@ Profiling the two endpoints (`143eb1f23` vs `52bab8957`) once under Callgrind at
 
 ### 6.10 Review adoption branches (§3.10)
 
-**Batch 1 summary (pure Python + docs; zero Rust / state changes; pushed unmerged on `origin/main` `6f4b9bb49`):**
+**Summary of pushed review adoption branches (unmerged):**
 
 | Branch | SHA | Base | Items (triage batch) | Rule 5 | Outputs moved | Cost |
 |---|---|---|---|---|---|---|
 | `origin/delegate/rv-corr-nearest` | `ab882aac1` | `6f4b9bb49` | `CEN-03` (`A-B11`) | N/A (no Rust/state) | `Helpers move: rheon.corr.nearest` (zero model bank moves) | N/A (offline helper; zero Rust builds) |
 | `origin/delegate/rv-py-toolkits` | `30893e573` | `6f4b9bb49` | `PY-01`, `PY-02`, `RUN-07`, `PY-08`, `PY-06`, `PY-07`, `PY-10` (`C-B6` + `C-B7`) | N/A (no Rust/state; no exception) | `Helpers move: rp.eval.{diebold_mariano, clark_west, giacomini_white}`, `rheon.gram.solve`, `rheon.corr.nearest` (zero model moves) | N/A (offline helpers; zero Rust / per-row change) |
+| `origin/delegate/rv-garch-gates` | `63a4c71f9` | `ad6adbeb5` | `VOL-02`, `VOL-06` (`B-B12`) | 0 exceptions (0 state/schema changes) | `Moves: garch.{var_*,zscore_*,var_*_*,withheld_reason,coef}`, `dcc.{corr_*,loglik,var_*,withheld_reason,coef}` (`dist="normal"` heavy tails; `t`/`skewt` bit-identical) | 0 steady-state per-row cost (start-fit replay only) |
 
 - **Clean merge note (`rv-corr-nearest` `ab882aac1` + `rv-py-toolkits` `30893e573`):** Both branches touch `python/rheon/corr.py` (`nearest`), `tests/api_surface.txt`, and `CHANGELOG.md` on the same base (`6f4b9bb49`), with non-overlapping logic: `rv-corr-nearest` (`CEN-03`) owns `nearest`'s `max_iter` signature/validation/loop convergence tracking and `RuntimeWarning`, while `rv-py-toolkits` (`PY-06`) owns the post-loop symmetric PSD rescaling (`Z = D^{-1/2} X_k D^{-1/2}`) and PSD docstring note. Merging the two has at most one trivial adjacent comment boundary right after the `for` loop in `python/rheon/corr.py` (plus combining the separate `CHANGELOG.md` bullets and `tests/api_surface.txt` signature lines) — keep both sides cleanly.
 - **Note for coordinator's docs batch:** `docs/how-to/repair-and-score-a-correlation-matrix.md:144` still lists `1e-8`, `100` in its Key parameters table; left untouched on `rv-corr-nearest` to avoid colliding with the coordinator's docs batch (`COV-03` doc likewise left to the docs batch).
@@ -1658,6 +1659,63 @@ Profiling the two endpoints (`143eb1f23` vs `52bab8957`) once under Callgrind at
   - `tests/test_eval*.py` + `tests/test_forecast_comparison_ext.py` + `tests/test_corr.py` + `tests/test_corr_paths.py` + `tests/test_sim*.py` + `tests/test_gram*.py`: **1,027 passed** (the 3 failures are solely `test_forecast_comparison_ext.py:304` passing non-`None` `max_state_bytes=need` to the older pre-PLAN-700 `.so` in `rheon-delegate-2026-12-11`, whose `GwRunner.__new__` takes 5 args instead of 6; all assertions through line 303 passed, and `describe_api(cli=None)` matched all updated helper signatures in `tests/api_surface.txt`).
   - File sizes: `eval.py` **256,922 B** (< 260,000 B), `_eval_compare.py` **68,559 B**, `gram.py` **172,194 B**, `corr.py` **72,514 B**, `sim.py` **25,849 B**, `test_py_toolkits_review.py` **32,172 B**.
 
+#### 6.10.3 `delegate/rv-garch-gates` — `VOL-02`, `VOL-06` (`B-B12`)
+
+- **Branch / SHA:** `origin/delegate/rv-garch-gates` @ `63a4c71f90a1a23676d2b2880e69b82466f5a347` (branched cleanly from `ad6adbeb5`, unmerged).
+- **Items:**
+  - **`VOL-02` (`crates/rheon-core/src/garch/fit.rs`, `crates/rheon-core/src/garch.rs`, `python/rheon/_spec_garch.py`, `docs/models/volatility-and-distributions.md`, `CHANGELOG.md`):**
+    - Under **Gaussian QML (`dist="normal"`)** across all volatility forms (`garch`, `gjr`, `egarch`, `figarch`, `GARCH-X`, and `variance_targeting=True`) — and leaving `dist="t"` and `"skewt"` 100% bit-identical — computes the fitted standardized-residual kurtosis factor $c_z = \max(1, (\hat\kappa_z - 1)/2)$ with $\hat\kappa_z = (\sum w \hat z^4 / \sum w) / (\sum w \hat z^2 / \sum w)^2$ and the Kish-scaled Bollerslev-Wooldridge score outer product $J_{\text{kish}} = \sum (\text{scale}\cdot w_t)^2 g_t g_t^\top$ on the single final `grad = true` evaluation at $\hat\theta$.
+    - **LR gate:** divides `StartFit.lr` by $\max(c_z, c_{\text{satt}})$, where $c_{\text{satt}} = \max(1, \operatorname{tr}(M^2)/\operatorname{tr}(M))$ is the Kent (1982) / Satterthwaite (1946) QML factor on the tested dynamics subspace $M = (H_{\text{kish}}^{-1})_{\psi\psi}^{-1} (H_{\text{kish}}^{-1} J_{\text{kish}} H_{\text{kish}}^{-1})_{\psi\psi}$ (`start = 1` with nuisance $\omega$ free; `start = 0` under variance targeting). Under conditionally i.i.d. innovations with kurtosis $\kappa$, $M \to c_z I_r \implies c_{\text{satt}} \to c_z = (\kappa - 1)/2$; under infinite-fourth-moment nulls (`t(3)`), where GARCH(1,1) can overfit two nearby spikes and shrink $c_z$ by $2\times$–$3.5\times$ while correlating $(z_t^2 - 1)$ with $\partial\ln s_t/\partial\psi$, $c_{\text{satt}}$ captures the inflated dominant eigenvalue directly on the tested dynamics block without penalizing genuine high-$\alpha$ Gaussian GARCH or exogenous jumps (`GARCH-X`). Zero arbitrary calibration constants; normalized by $\sqrt{(H_{\text{kish}})_{ii}}$ for exact return/feature scale invariance and bit-identity under power-of-two weight scaling.
+    - **SE gates:** scales expected-Fisher localization SEs by $\sqrt{c_z}$ via `se_scale = scale / c_z` (bit-identical when $c_z = 1.0$; variance targeting's empirical `se_ln_v` and Newton `sound` decrement retain unscaled `scale`).
+    - Corrected the stale 2.1.0 CHANGELOG claim attributing Bollerslev-Wooldridge sandwich SEs to `garch` alongside `dcc`, and added a `[Unreleased]` `### Changed` entry with `Moves:`.
+  - **`VOL-06` (`crates/rheon-core/src/dcc/rows.rs`, `docs/models/volatility-and-distributions.md`):**
+    - Recorded Engle's (2002) correlation targeting (`Q̄` = weighted sample mean of `z zᵀ`, estimating `E[R_t]` rather than `E[Q_t]`, < 0.01 one-step correlation impact under high persistence) vs. Aielli's (2013) cDCC (planned as an opt-in in a later release) in `dcc/rows.rs` and the `dcc` model guide (`python/rheon/_spec_dcc.py` already documented it from `98154d9f7`).
+- **Before / After (test-first on `ad6adbeb5` vs. `63a4c71f9`):**
+  - **Rust FABLE-B F5 Monte Carlo (`garch::vol02_tests::vol02_iid_heavy_tail_start_rate_respects_fable_f5_bound`, `n = 4,096`, `START_LEVEL = 0.001`, FABLE-B F5 bound `<= 3 * START_LEVEL = 0.300%`):**
+
+    | Case (`dist="normal"`) | Before (`ad6adbeb5`) | After (`63a4c71f9`) | Status |
+    |---|---|---|---|
+    | i.i.d. `t(3)` default | 49/500 (9.80%) | **0/1,000 (0.000%)** | PASS (`<= 0.30%`) |
+    | i.i.d. `t(3)` `warm_rows=512` | 144/500 (28.80%) | **1/1,000 (0.100%)** | PASS (`<= 0.30%`) |
+    | i.i.d. `t(3)` `warm_rows=1024` | 142/500 (28.40%) | **1/1,000 (0.100%)** | PASS (`<= 0.30%`) |
+    | i.i.d. `t(5)` default | 2/500 (0.40%) | **0/1,000 (0.000%)** | PASS (`<= 0.30%`) |
+    | i.i.d. `t(5)` `warm_rows=512` | 28/500 (5.60%) | **0/1,000 (0.000%)** | PASS (`<= 0.30%`) |
+    | i.i.d. `t(5)` `warm_rows=1024` | 25/500 (5.00%) | **0/1,000 (0.000%)** | PASS (`<= 0.30%`) |
+    | i.i.d. `t(8)` default | 0/500 (0.00%) | **0/1,000 (0.000%)** | PASS (`<= 0.30%`) |
+    | i.i.d. `t(8)` `warm_rows=512` | 1/500 (0.20%) | **0/1,000 (0.000%)** | PASS (`<= 0.30%`) |
+    | i.i.d. `t(8)` `warm_rows=1024` | 1/500 (0.20%) | **0/1,000 (0.000%)** | PASS (`<= 0.30%`) |
+    | Other Gaussian QML forms on `t(3)` (`warm=512`, `n=1,024` fast / `2,048` baseline): `gjr` / `egarch` / `targeted` | 28.0% / 43.0% / 14.0% (200 series) | `<= 1/40` across all 4 forms (unit fast test) | PASS |
+    | Normal GARCH(0.05, 0.08, 0.90) power (150 series, default) | 150/150 (100.0%, mean_row=2273.3) | **150/150 (100.0%, mean_row=2273.3)** | PASS (unchanged) |
+    | Normal GARCH(0.05, 0.08, 0.90) power (150 series, `warm=512`) | 150/150 (100.0%, mean_row=720.2) | **150/150 (100.0%, mean_row=730.5)** | PASS (unchanged) |
+    | Normal GARCH(0.05, 0.08, 0.90) power (150 series, `warm=1024`) | 150/150 (100.0%, mean_row=1030.8) | **150/150 (100.0%, mean_row=1030.8)** | PASS (unchanged) |
+    | `dist="t"` / `"skewt"` (`garch_t`, `gjr_t`, `garch_skewt`) | `ad6adbeb5` bit fingerprints (`lr`, `theta`, `last_var`) | **100% bit-identical** | PASS |
+
+  - **Python oracles (`tests/test_vol02_garch_gates.py`, `TIER = "essential"`):**
+    - `test_garch_start_gate_holds_heavy_tails_and_agrees_with_het_arch`: FAILED on pre-VOL-02 wheel (`t(3) warm_rows=512 false starts: 8/60 = 13.3% > 1/60`), **PASSED** on `63a4c71f9` (matches `statsmodels.stats.diagnostic.het_arch` robust LM test on heavy-tail nulls and Gaussian GARCH rejections).
+    - `test_qml_kurtosis_scale_matches_arch_robust_vs_classic_covariance`: **PASSED** against `arch 9.0.0` (`arch_model(..., dist="normal")` robust vs. classic covariance ratio across normal, `t(10)`, `t(8)`, `t(5)`).
+    - `test_student_t_and_skewt_starts_accept_heavy_tails`: **PASSED**.
+- **Outputs moved:** `garch.var_*`, `garch.zscore_*`, `garch.var_*_*`, `garch.withheld_reason`, `garch.coef`, `dcc.corr_*`, `dcc.loglik`, `dcc.var_*`, `dcc.withheld_reason`, `dcc.coef` (later starts on heavy-tailed returns under `dist="normal"`).
+- **Test-seed / synthetic-stream adjustments:**
+  - `crates/rheon-core/src/garch/review_tests.rs` (`garch_7_a_targets_weight_is_the_weight_its_fit_rests_on`): shifted borderline 500-row synthetic GARCH `(0.05, 0.08, 0.90)` to `(0.05, 0.15, 0.80)` so try 2 cleanly starts as the `target_n_eff_into` test requires.
+  - `tests/test_threads.py` (`kind_frame("garch")`): simulated per-group GARCH(1,1) state rather than randomly scattering one series across 4 groups (which previously broke GARCH(1,1) dynamics into a heavy-tailed 1/4-thinned stream with $c_z \in [1.40, 1.96]$).
+  - `scripts/release_probe.py` (`_returns`): updated `_returns` seed `[52, 587]` → `[128, 587]` (following precedent `d4f2e86a1`) where `rc`'s `n = 200` unscaled `se_b = 0.142` crossed `0.15195` under $\sqrt{1.172}$ (`0.154`), so `garch_span`, `dcc`, and `step_back_garch` all activate cleanly (`test_release_compare`, `test_released_state`, and `test_weight_scale` all pass 89/89).
+- **Rule 5 / State continuation:** **Zero Rule 5 exceptions, zero schema/layout changes, zero new persistent state.** All 60/60 `rheon-core` `state_fixtures` (v61–v74), all 45/45 `rheon-polars` `state_fixtures`, 6/6 `state_portability`, and `tests/test_released_state.py` pass unchanged. No `BANK-04` `Pinned` default needed (no default changed).
+- **Cost:** **Zero steady-state per-row cost** — `git diff ad6adbeb5 -- crates/rheon-core/src/garch/series.rs crates/rheon-core/src/garch/filter.rs crates/rheon-core/src/dcc/` touches only 9 doc lines in `dcc/rows.rs`. All `VOL-02` arithmetic runs strictly once at the end of a start-fit replay inside `garch/fit.rs`.
+- **Verification gate (`§3.10` Rule 7, all green on final commit `63a4c71f9`):**
+  - `cargo fmt --check`: PASS
+  - `cargo clippy --workspace --all-targets --locked -- -D warnings`: PASS (0 warnings)
+  - `cargo test --profile test-opt -p rheon-core --locked`: PASS (4,631 unit + all 35 integration targets including `golden` 117/117, `model_contract` 279/279, `state_fixtures` 60/60, `libm_audit` 1/1 + 4 doctests)
+  - `cargo test --profile test-opt -p rheon-core --lib -- garch::vol02_tests::vol02_iid_heavy_tail_start_rate_respects_fable_f5_bound --ignored`: PASS
+  - `cargo test --profile test-opt -p rheon-polars --test state_fixtures --test state_portability --locked`: PASS (45 + 6)
+  - `ruff format --check` & `ruff check` (all 4 touched Python files): PASS
+  - `mypy python/` (69 files): PASS
+  - `sphinx-build -W -q -E docs/reference ...`: PASS
+  - `scripts/doc_structure.py`, `scripts/writing_checks.py check` ("the ratchet holds"), `scripts/oracles.py raises`, `scripts/budgets.py raises`: PASS
+  - `tests/test_writing_checks.py` (ALL) + `tests/test_repo_hygiene.py` + `tests/test_changelog_shape.py`: 71/71 PASS
+  - Static checks (all 32 files, `RHEON_STATIC_CHECKS=1`): 909/909 PASS
+  - Mapped `scripts/quick.py --extended --base ad6adbeb5` Python suite (66 targets + `second_opinion_garch.arch_grids` & `second_opinion_dcc.dcc_batch` hash guards): 10,449 passed, 0 failed (parallel) + 3 passed, 0 failed (serial).
+- **Coordinator note (`dcc/fit.rs` left untouched per `DECISIONS.md` / `§4`):** `dcc(margins="garch")` inherits `garch`'s kurtosis-scaled margin gates automatically, while `dcc/fit.rs` has its own second-stage `lr_cut`. An empirical probe of `dcc(margins="none")` over 100 i.i.d. 2,048-row bivariate series showed elliptical `t(3)` (`rho=0.5`) false starts of 1/100 (1.0%) at default and 11/100 (11.0%) at `warm_rows=512` (vs. 0/100 for normal, 2/100 for `t(5)` `warm=512`, 5/100 for independent `t(3)` `warm=512`). Because `FABLE-B` did not evaluate Mardia/Rao-Scott scaling on `dcc`'s second-stage LR, `dcc/fit.rs` was left unchanged per `§4`; flagged here for any follow-up decision.
+
 ### 6.11 Response to coordinator handoff and sync (§3.11)
 
 - **Urgent — `delegate/icount-htr-regressor` (do NOT duplicate in `fix-main-1213`):** Ready and fully verified locally at **`f8c7ce500`** on `2e11f3983` (complete triage, bit-identical design, and test log in `§6.8.0`). We are running its quiet x86-64 2-layout ABBA `SAME_BITS` gate **first** (starting immediately once the final `icount-dcc-null-residuals` test completes in ~10 min) and pushing **`origin/delegate/icount-htr-regressor`** immediately (**~25–35 min**) to unblock red `main` `Budgets`.
@@ -1725,6 +1783,13 @@ Profiling the two endpoints (`143eb1f23` vs `52bab8957`) once under Callgrind at
 - **`delegate/smooth-span-speed` (`§3.9`: `HSP-02`, `INV-02`, `HSP-05`/`SSP-06`, Tiers 1–4, 2 budget cases):** Already implemented and verified; finishing final `aligned64` thin-LTO link + 2-min quiet ABBA — pushing `origin/delegate/smooth-span-speed` in **~15–20 min**.
 - **Intel top-down order next (waiting for Wave 2 `§3.15` `main` SHA if it lands in ~25–35 min, otherwise starting from `ad6adbeb5`):** `delegate/rv-rcov-realized` (#2) and `delegate/rv-sequential-level` (#3) first, then down the list (`rv-bocpd-gmm`, `rv-tree-split`, `rv-tree-radius`, `rv-bandit`, `rv-krls`). Coordinator can continue claiming up from the bottom (`rv-krls`, `rv-bandit`, ...) after posting here first.
 - **Wave 2 & tooling sync acknowledged:** All 5 `icount-*` branches passing arm64 ABBA (`25/25 SAME_BITS`) into Wave 2, `test-impact-map-ad6adbeb5`, and the `cargo test --profile test-opt` disk tip.
+
+### 6.14 Ack of §3.15 Wave 2 (`42ec14ff7`) and §3.16 takeover
+
+- **`origin/delegate/rv-garch-gates` (`63a4c71f9`, on `ad6adbeb5`) is pushed and ready for Wave 3/4 merge:** 0 Rule 5 exceptions, 0 persistent state added, 0 steady-state per-row changes; `t(3)` null `0.000% / 0.100% / 0.100% <= 0.300%`, normal power `150/150`, `dist="t"` / `"skewt"` 100% bit-identical; coordinator note on `dcc(margins="none")` included in `§6.10.3`.
+- **`delegate/smooth-span-speed` (`§3.9`):** Callgrind + 2-layout ABBA done; wrapping up its final `scripts/quick.sh --extended` now and pushing next.
+- **`§3.16` takeover confirmed (zero duplication):** We have NOT started `rv-krls`, `rv-bandit`, or `rv-tree-radius` — all 3 cleanly belong to Mac.
+- **Intel's remaining 4 top-down `§3.10` branches (basing directly on `42ec14ff7` or Wave 3 `main`):** starting **`delegate/rv-rcov-realized` (`VOL-01`, `VOL-03`)** now on our warm `rheon-core` slot, followed by `delegate/rv-sequential-level`, `delegate/rv-bocpd-gmm`, and `delegate/rv-tree-split`.
 
 
 ## Appendix A: Fable's first-principles answers Q8 (glm's gate) and Q9 (AMF caps), 2026-12-11
