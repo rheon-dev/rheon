@@ -109,6 +109,13 @@ def built_executable(
     The path comes from cargo's own artifact message rather than being
     guessed, so ``CARGO_TARGET_DIR`` and the ``.exe`` suffix are cargo's
     problem."""
+    import without_extension
+
+    if without_extension.active():
+        pytest.fail(
+            f"the static checks build nothing ({package} {name}): a test that runs a "
+            "binary belongs out of tests/static_checks.py"
+        )
     with build_lock():
         try:
             res = _build(package, name, example=example)

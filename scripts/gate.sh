@@ -106,14 +106,12 @@ if [ "$tier" = extended ]; then
     unset PROPTEST_CASES
     cargo_tier=(-- --include-ignored)
     nextest_tier=(--run-ignored all)
-    pytest_tier=(-m "not soak and not oracle_grid")
     marks="not soak and not oracle_grid"
 else
     export HYPOTHESIS_PROFILE=essential
     export PROPTEST_CASES=32
     cargo_tier=()
     nextest_tier=()
-    pytest_tier=(-m "not extended and not soak and not oracle_grid")
     marks="not extended and not soak and not oracle_grid"
 fi
 if [ -n "$serial" ]; then
@@ -152,11 +150,31 @@ pytest_or_none() {
     return "$rc"
 }
 
-step "cargo fmt"   cargo fmt --all -- --check
-step "cargo clippy" cargo clippy --workspace --all-targets --locked -- -D warnings
 # Before the first `uv run`, which re-locks by default and would rewrite a
 # stale uv.lock before the check could see it.
 step "uv lock"      uv lock --check
+# The static checks first: the tests that need no build (the writing rules,
+# the tiers, the repository's hygiene, the plan references;
+# tests/static_checks.py), with the extension unimportable in their process
+# and in every interpreter they start (tests/_site/static), so none reads a
+# stale build. They take under a minute, where the Rust tests before them
+# took twelve, and four of five failed gates on 2026-12-12 failed here
+# only: the gate stops when they fail. The later pytest runs leave the
+# `static` mark out, so between them every test runs once.
+static_files=()
+while IFS= read -r f; do static_files+=("$f"); done < <(python3 tests/static_checks.py)
+static_procs=()
+[ -z "$serial" ] && static_procs=(-n "$workers" --dist worksteal)
+step "static checks" env RHEON_STATIC_CHECKS=1 PYTHONPATH="$PWD/tests/_site/static${PYTHONPATH:+:$PYTHONPATH}" \
+    uv run pytest -q \
+    ${static_procs[@]+"${static_procs[@]}"} -m "$marks and static" "${static_files[@]}"
+if [ ${#failed[@]} -gt 0 ]; then
+    echo "$diagnostics"
+    echo "gate: FAIL (${failed[*]}: stopped before the build) (the $tier tier)"
+    exit 1
+fi
+step "cargo fmt"   cargo fmt --all -- --check
+step "cargo clippy" cargo clippy --workspace --all-targets --locked -- -D warnings
 step "ruff format"  uv run ruff format --check .
 step "ruff check"   uv run ruff check .
 step "mypy"         uv run mypy
@@ -200,10 +218,47 @@ fi
 # measured on the development Mac. `scripts/quick.sh`, the loop inside a task, stays on dev, whose
 # rebuild after an edit is the faster. Clippy above is a check, not a build
 # of the tests, so it is the dev profile's.
-if [ -n "$nextest" ]; then
-    step "cargo nextest"  cargo nextest run --cargo-profile "$test_profile" --workspace --exclude rheon-py --locked --no-fail-fast \
-        --test-threads "$workers" ${nextest_tier[@]+"${nextest_tier[@]}"}
-    step "cargo doctests" cargo test --profile "$test_profile" --workspace --exclude rheon-py --doc --locked
+# With nextest, the Rust tests run in the background, and the parallel
+# pytest run starts as soon as the extension is built, beside them; the
+# `serial` tests, which read their own process's memory and time, wait
+# for the Rust tests to finish. RHEON_GATE_OVERLAP=0 runs them one after
+# another, as before.
+overlap=
+if [ -n "$nextest" ] && [ "${RHEON_GATE_OVERLAP:-1}" = 1 ]; then overlap=1; fi
+# A step run in the background, its output and its status in files; read
+# back by `background_done`.
+background() {
+    local name="$1"; shift
+    local start=$SECONDS
+    "$@" >"target/gate-$name.log" 2>&1
+    echo "$? $((SECONDS - start))" >"target/gate-$name.rc"
+}
+background_done() {
+    local name="$1" label="$2" rc secs
+    read -r rc secs <"target/gate-$name.rc"
+    printf '%-22s' "$label"
+    if [ "$rc" -eq 0 ]; then
+        echo "OK ($secs s, beside the Python tests)"
+    else
+        echo "FAILED ($secs s, beside the Python tests)"
+        failed+=("$label")
+        diagnostics+="
+--- $label ---
+$(tail -25 "target/gate-$name.log" | sed 's/^/    /')"
+    fi
+}
+nextest_run=(cargo nextest run --cargo-profile "$test_profile" --workspace --exclude rheon-py --locked --no-fail-fast
+    --test-threads "$workers" ${nextest_tier[@]+"${nextest_tier[@]}"})
+doctests_run=(cargo test --profile "$test_profile" --workspace --exclude rheon-py --doc --locked
+)
+if [ -n "$overlap" ]; then
+    mkdir -p target
+    rm -f target/gate-nextest.rc target/gate-doctests.rc
+    ( background nextest "${nextest_run[@]}"; background doctests "${doctests_run[@]}" ) &
+    rust_pid=$!
+elif [ -n "$nextest" ]; then
+    step "cargo nextest"  "${nextest_run[@]}"
+    step "cargo doctests" "${doctests_run[@]}"
 else
     step "cargo test"   cargo test --profile "$test_profile" --workspace --exclude rheon-py --locked ${cargo_tier[@]+"${cargo_tier[@]}"}
 fi
@@ -222,10 +277,15 @@ $(tail -25 "$maturin_log" | sed 's/^/    /')"
     fi
 fi
 if [ -n "$serial" ]; then
-    step "pytest"       uv run pytest -q ${pytest_tier[@]+"${pytest_tier[@]}"}
+    step "pytest"       uv run pytest -q -m "$marks and not static"
 else
-    step "pytest"       uv run pytest -q -n "$workers" --dist worksteal -m "$marks and not serial"
-    step "pytest serial" pytest_or_none -q -m "$marks and serial"
+    step "pytest"       uv run pytest -q -n "$workers" --dist worksteal -m "$marks and not static and not serial"
+    if [ -n "$overlap" ]; then
+        wait "$rust_pid"
+        background_done nextest "cargo nextest"
+        background_done doctests "cargo doctests"
+    fi
+    step "pytest serial" pytest_or_none -q -m "$marks and not static and serial"
 fi
 # The API reference imports the package, so it runs after the build. -W: a
 # docstring that is not valid reStructuredText fails here, not on the site.

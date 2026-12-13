@@ -283,7 +283,7 @@ def _gate() -> str:
 def test_the_gate_runs_the_essentials_by_default_and_everything_when_asked():
     gate = _gate()
     assert "cargo_tier=(-- --include-ignored)" in gate
-    assert f"pytest_tier=({ESSENTIALS_MARKERS})" in gate
+    assert f"marks={ESSENTIALS_MARKERS.removeprefix('-m ')}" in gate
     assert re.search(r"export PROPTEST_CASES=\d+\n", gate)
     assert "export HYPOTHESIS_PROFILE=essential" in gate
     assert "export HYPOTHESIS_PROFILE=extended" in gate

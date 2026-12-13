@@ -45,8 +45,10 @@ The steps need a checkout to work in and a machine with room to build:
 
 The steps run from the checkout's root, in the order a task reaches them:
 
-1. **Run `scripts/quick.sh` after each change.** It runs the tests that
-   cover the paths the branch changed, and its verdict reads `quick: PASS
+1. **Run `scripts/quick.sh` after each change.** It runs the static
+   checks first, the tests that need no build (the writing rules, the test
+   tiers, the repository's hygiene), in about half a minute. Then it runs
+   the tests that cover the paths the branch changed, and its verdict reads `quick: PASS
    (the mapped tests only; the essentials gate runs on the merged wave)`. To
    see what it would run without running it, add `--dry-run`.
 2. **At the end of the task, run `scripts/quick.sh --extended`.** It adds
@@ -64,7 +66,8 @@ The steps run from the checkout's root, in the order a task reaches them:
 4. **Commit the task, and leave `main` unmerged.** The branch joins the
    next wave ([Merge a wave of branches](merge-a-wave-of-branches.md)).
 5. **Before every push, run `scripts/gate.sh --extended` on the exact
-   commit pushed.** Its last line reads `gate: PASS (the extended tier: the
+   commit pushed.** It runs the static checks first and stops there when
+   one fails, before any Rust build. Its last line reads `gate: PASS (the extended tier: the
    full suite, the pre-push check)`.
 
 To check the result, read the test gate's last line. `gate: PASS` names
