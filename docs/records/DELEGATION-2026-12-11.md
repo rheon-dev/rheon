@@ -1284,18 +1284,18 @@ Both cases were **already near or past `+2.0%` over `budgets.toml` at `52bab8957
 
 2. **Completed `kalman_ekf_k5` `AnyModel::step_into` `+25,000` Ir attribution (all 7 `kalman*` cases):** Targeted first-parent Callgrind bisection on `kalman_ekf_k5` attributed the exact `+25,000` Ir (`+25` Ir/row) jump in `AnyModel::step_into` to **`220a3f1a5`** (PLAN 586 P13, **`+23,000`** Ir) + **`a2670a9c5`** (PLAN 617 AMF, **`+2,000`** Ir). Both commits left `kalman.rs` untouched: adding new arms/code inside `AnyModel::step_into` triggered a purely incidental LLVM greedy register-allocator spill cascade on the `Kalman` match arm. This is being addressed together with the PLAN 632 `KalmanCfg::k_total().saturating_add` fix on `delegate/icount-kalman-ktotal`.
 
-3. **In-flight standalone unmerged branches (`delegate/icount-*` on `2e11f3983` — coordinator: do not duplicate; live SHAs and ABBA push order in `§6.11`):**
+3. **Status of all standalone `delegate/icount-*` branches (base `2e11f3983`, complete Callgrind `Ir` + x86-64 2-layout ABBA results in `§6.8.5` and `§6.12`):**
 
-| Branch (on `2e11f3983`) | Status | Root cause (file & line) | Cases improved | Estimated bit-identical Ir savings |
+| Branch (on `2e11f3983`) | Status & SHA | Root cause (file & line) | Verified Callgrind `Ir` savings (vs `2e11f3983`) | x86-64 2-layout ABBA (`SAME_BITS`) |
 |---|---|---|---|---|
-| `origin/delegate/seqtest-icount` (`3724fbb63`) | **Pushed** | `run_instance` spills, `counter.rs:85` `record_parts`, `take_state_warning` | 8 bank/poll | **-56k to -647k** (verified above; `-3.28%` on `bank_seqtest`) |
-| `delegate/icount-htr-regressor` (`f8c7ce500`) | **Verified; ABBA #1** | `§3.8.0` `hoeffding_tree_regressor` `+5.48%` / `+5.55%` CI wave delta (`2e11f3983`) | 1 (`hoeffding_tree_regressor`) | **-112,011 Ir (-4.79%)** (`+0.42%` vs `52bab8957`, `+7.80%` vs v2.1.0; see `§6.8.0`, `§6.11`) |
-| `delegate/icount-cross-inline` | In flight | `rheon-core/src/gaps.rs:197` (`Cross::learn` lost auto-inlining into `Acc::learn` after PLAN 665/670 grew `learn_held`) | 10 (`ewridge*`, `lasso_k20`, `ar`, bank/poll) | **-51k to -53k** per 1k rows (`ewridge_k5` **`+10.43% -> ~+8.25%`**, below 10% sign-off gate), `-91k` on `poll_*` |
-| `delegate/icount-dot-aug-inline` | In flight | `rheon-core/src/solve.rs:2690` (PLAN 666 4-acc `dot_aug` expanded to 28 lines without `#[inline]`) | 7 (`sgd_huber_refit`, `huber_k20*`, `quantile_refit`, `pa`) | `sgd_huber_refit` up to **-208k** (`71%` of drift), `huber_k20_refit` **-34k**, `huber_k20*` **-8k..-16k**, `pa` **-4k** |
-| `delegate/icount-kalman-ktotal` | In flight | `rheon-core/src/kalman.rs:720` (PLAN 632 `k_total().saturating_add` emits `cmovae` & blocks loop/bounds opt) + `AnyModel::step_into` spill relief | 7 (`kalman*`) | **-40k** at `k=5`, **-70k to -85k** at `k=20` (~50% of `kalman_ekf`/`ukf_scalar` drift) plus `+25k` spill relief |
-| `delegate/icount-dcc-null-residuals` | In flight | `rheon-core/src/dcc.rs:1395` (PLAN 631 calls `null_residuals()` unconditionally even when all margins already started) | 1 (`dcc_margins`) | **-116k to -150k** (~75%–95% of `dcc_margins`'s entire `+160k` drift) |
-| `delegate/icount-bank-hotpath` | In flight | Non-overlapping with `seqtest-icount`: `rows.rs:156,406` (`Part::put`/`Part::at` missing `#[inline]`) + `stream.rs:4083` (`window_parts()` cached on `SharedSpec`) | 7 bank/poll | `bank_ewridge_k5_groups` **-296k**, `poll_*_12` **-256k**, `bank_seqtest_groups` **-39k**, `bank_ew_cov_wide_t1` **-37k**, `bank_ewridge_k5` **-17k** |
-| `delegate/icount-window-incrundo` | In flight | `rheon-polars/src/windows_frame.rs:352` (PLAN 661 `IncrUndo::save` cold `resize`/`clone`/`push` blocks inline into `step_increments`) | 1 (`window_clock_step_running`) | **-25k** (`35%` of drift) + `zero_weight` fast-path |
+| `origin/delegate/seqtest-icount` | **Merged (`ad6adbeb5`)** `3724fbb63` | `run_instance` spills, `counter.rs:85` `record_parts`, `take_state_warning` | `-56k` to `-647k` across 8 bank/poll (`bank_seqtest -3.28%`) | PASS (`-0.9–3.5%` faster both layouts; `§6.7.2`) |
+| `origin/delegate/icount-htr-regressor` | **Merged (`ad6adbeb5`)** `f8c7ce500` | `hoeffding_tree_regressor.rs` `ceil_rows`, `ObsKishGuard`, `update_leaf_extras` | `hoeffding_tree_regressor -112,011` (`-4.79%`; `+7.80%` vs v2.1.0) | **PASS** (`0.959x` / `0.963x`; `SAME_BITS`; `§6.12`) |
+| `origin/delegate/icount-cross-inline` | **Pushed** `8bbaa57ba` | `gaps.rs:197` (`#[inline(always)]` on `Cross::learn` into `Acc::learn`) | `-32k..-33k` across 9 cases (`ewridge_k5 +10.77% -> +9.43%` vs v2.1.0) | **PASS** (`ewridge_k5 0.982x / 0.992x`, `ar 0.998x / 0.977x`; `SAME_BITS`) |
+| `origin/delegate/icount-dot-aug-inline` | **Pushed** `9a5d90bce` | `solve.rs` `dot_aug_inline` at tight `robust`/`pa` call sites | `quantile_refit -281k` (`-0.63%`), `huber_k20_refit -38k`, `sets -37k`, `pa -6k` | **PASS** (`sgd_huber_refit 0.988x / 0.989x`, `huber_k20 0.995x / 0.977x`; `SAME_BITS`) |
+| `origin/delegate/icount-dcc-null-residuals` | **Pushed** `79ebb3553` | `dcc.rs` / `garch.rs` skip `null_residuals` when no margin waits at bound | `dcc_margins -131,040` (`-0.53%`; `+0.11%` vs v2.1.0), `dcc -2,037` | **PASS** (`dcc_margins 0.964x / 0.989x`; `SAME_BITS`) |
+| `origin/delegate/icount-window-incrundo` | **Pushed** `a25d44f22` | `windows_frame.rs` / `rows.rs` `IncrUndo::save` fast path, zero-weight outline, ungrouped key skip | `window_clock_step_running -281,015` (`-15.45%`; `-11.97%` vs v2.1.0) | **PASS** (`0.527x` / `0.519x`, `-47.3–48.1%`; `zw 0.579x / 0.573x`; `SAME_BITS`) |
+| `origin/delegate/icount-kalman-ktotal` | **Pushed** `3d6ba1ee0` | `kalman.rs:720` plain `k_total()` + `#[inline(never)] Kalman::step_into` | All 7 `kalman*`: `-67k` (`kalman`), `-57k` (`k5`), `-102k` (`k20`); all `< +1.02%` vs v2.1.0 | **PASS** (`ekf_k5 1.008x / 0.962x`, `ukf_scalar_k5 0.998x / 0.975x`; `SAME_BITS`; unblocks `rv-kalman`) |
+| `delegate/icount-bank-hotpath` | **HELD (local)** `7beb1df5a` | `rows.rs` `Float64` inline + `StreamShared` spec cache (`&StreamShared` arg to `run_instance`) | All 8 bank/poll improved (`bank_ewridge_k5_groups -550k`, `poll_arrow_12 -1.664M`) | **HELD (`§3.9`):** `bank_ewridge_k5` slower both layouts (`1.013x` / `1.034x`; core 3 `1.022x` / `1.026x`); `SAME_BITS` |
 
 *(Optional tiny cleanups noted for completeness, not separate branches unless warranted: gating `Hmm::smooth_advance` inline when `self.smoother.is_none()` [`-18k` in `hmm`] and hoisting `self.window.is_some()` out of the per-target loop in `Realized::read_here`/`target_n_eff_into` [`-15..20k` in `realized`].)*
 
@@ -1418,6 +1418,102 @@ All 17 cases below are **100% CHANGELOG-stated feature/correctness costs** with 
 Profiling the two endpoints (`143eb1f23` vs `52bab8957`) once under Callgrind attributed `46.5/47` cases immediately without a single intermediate LTO rebuild, leaving only one single-case bisect (`kalman_ekf_k5`). Because workflow docs sit outside this record, we propose the coordinator add the following rule to `docs/records/AGENT-WORKFLOW.md`:
 
 > - **Profile and diff before bisecting performance regressions.** Never start a regression hunt with `git bisect` across Rust LTO (`codegen-units = 1`) commits: each checkout costs 5–15 minutes to rebuild and still leaves you profiling afterward to find the function and fix. Build only the two endpoints (`baseline` and `head`) once, fan out deterministic `valgrind --tool=callgrind` runs across cores (low RAM, immune to CPU load), diff per-function self and inclusive `Ir`, cluster cases that share growing callees or identical per-row deltas, and attribute commits directly via `git diff` / `git log -S` / `objdump` (paired `callee: 0 -> +X` and `caller: -X` flags lost inlining immediately; `--dump-instr=yes` exposes `cmov`/spill regressions in seconds). Bisect only over filtered first-parent merges, on one representative case per cluster, when an indirect codegen/layout cascade hides the culprit or a brief explicitly asks for the merge commit. Keep wall-clock ABBA strictly separate from builds (single pinned core, quiet host, default + 64-byte aligned layouts).
+
+#### 6.8.5 Task 3.8 Batch 2: Callgrind `Ir` and x86-64 2-Layout ABBA Results (All 7 `delegate/icount-*` Branches)
+
+- **Shared quiet-host ABBA protocol (all 7 branches, base `2e11f3983`):** Rust `1.99.1`, `--profile bench` (`lto = "thin"`, `codegen-units = 1`, `strip = "none"`), `ld.lld`; two layouts — **`default`** (`RUSTFLAGS="-C link-arg=-fuse-ld=lld"`) and **`aligned64`** (`-C llvm-args=-align-all-functions=6`, verified `0/N` misaligned on hot symbols via `nm --demangle`); single core pinned (`taskset -c 2 nice -n 10 env POLARS_MAX_THREADS=1 RAYON_NUM_THREADS=1 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 RHEON_MAX_THREADS=1`); `12×ABBA` paired blocks (`(B1+B2)/(A1+A2)`) plus `10×` identical-binary control (`A vs A`), with 128-bit output + final serialized state **`SAME_BITS`** verification across every run.
+- **Pass criterion (`§3.9`):** `SAME_BITS` on every case AND no case slower across both layouts. **6 of 7 branches PASSED and are pushed** (`icount-htr-regressor` already merged in `ad6adbeb5`, plus `icount-cross-inline`, `icount-dot-aug-inline`, `icount-dcc-null-residuals`, `icount-window-incrundo`, and `icount-kalman-ktotal` unblocking `rv-kalman`); **1 branch (`icount-bank-hotpath`, `7beb1df5a`) was HELD locally** because `bank_ewridge_k5` regressed across both layouts.
+- **Verification on all 7 branches (before ABBA):** `cargo fmt --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `ruff format --check`, `ruff check`, `mypy`, `writing_checks.py check`, `rheon-core` / `rheon-polars` state fixtures + unit tests, and mapped `scripts/quick.py --base 2e11f3983 --extended` + oracle hash guards all passed.
+
+##### 1. `origin/delegate/icount-htr-regressor` (`f8c7ce500`, PUSHED & MERGED in `ad6adbeb5`)
+
+- Callgrind `Ir` decomposition is in `§6.8.0` (`hoeffding_tree_regressor` `2,338,424 -> 2,226,413`, `-112,011` / `-4.79%`, `+7.80%` vs v2.1.0); full x86-64 2-layout ABBA (`0/111` / `0/114` misaligned; `0.959x` / `0.963x`, `-3.7–4.1%` faster both; `SAME_BITS`) is in `§6.12`.
+
+##### 2. `delegate/icount-bank-hotpath` (`7beb1df5a`, HELD locally — NOT pushed per `§3.9`)
+
+- **Changes (5 files, `+148/-47`):** Split `Cells::Many` and non-`Float64`/nullable `Part` paths out of line in `rows.rs` (`#[inline]` on `Float64` fast paths), and cached 7 static spec fields on `StreamShared` passed alongside `min_weight` into `run_instance`.
+- **Callgrind `Ir` (vs `2e11f3983`, 8/8 bank/poll improved; 9/9 Python SHA-256 `SAME_BITS`):** `bank_ewridge_k5_groups` `17,971,059 -> 17,421,127` (`-549,932`, `-3.060%`), `poll_arrow_12` `58,792,432 -> 57,128,085` (`-1,664,347`, `-2.831%`), `poll_plain_12` `61,782,507 -> 60,246,478` (`-1,536,029`, `-2.486%`), `bank_seqtest_groups` `12,094,438 -> 11,985,429` (`-109,009`, `-0.901%`), `bank_ew_cov_wide_t1` `95,414,996 -> 95,317,482` (`-97,514`, `-0.102%`), `bank_seqtest` `2,413,571 -> 2,411,470` (`-2,101`, `-0.087%`), `bank_ewridge_k5` `6,028,629 -> 6,023,741` (`-4,888`, `-0.081%`), `formula_target_held1k` `12,672,256 -> 12,665,761` (`-6,495`, `-0.051%`).
+- **x86-64 2-layout ABBA verdict (`§6.12` full table):** **HELD** — `bank_ewridge_k5` regressed in both layouts (`1.013x` default IQR `0.009` ctl `0.996x`; `1.034x` aligned-64 IQR `0.021` ctl `0.999x`; independently confirmed on core 3 at `1.022x` / `1.026x`), tracking `+112 B` growth in `run_instance` (`0x12213 -> 0x12283`) and `+775 B` in `by_groups::<FeatureCol>` (`0xa72 -> 0xd79`).
+
+##### 3. `origin/delegate/icount-cross-inline` (`8bbaa57ba`, PUSHED — PASS)
+
+- **Design (`gaps.rs:197`, `+1/-0`):** Adds `#[inline(always)]` on `Cross::learn` so it restores inlining into `Acc::learn` after PLAN 670's cold `AccSnap::absorb_late` caller removed LLVM's single-caller inline bonus (`Cross::learn` `Ir` drops to `0` everywhere; `Acc::learn` on `ewridge_gram_t10` is exact `2,291,000 -> 2,291,000`).
+- **Callgrind `Ir` (vs `2e11f3983`):** `ewridge_k5` `2,646,603 -> 2,614,603` (`-32,000`, `-1.21%`, now `+9.43%` vs v2.1.0, below the `10%` sign-off gate), `ewridge_k20` `-33,000` (`-0.52%`), `ewridge_k200` `-15,322` (`-0.01%`), `lasso_k20` `-27,657` (`-0.20%`), `ar` `-32,000` (`-0.25%`), `bank_ewridge_k5` `-31,759` (`-0.53%`), `bank_ewridge_k5_groups` `-31,935` (`-0.18%`), `formula_target_held1k` `-31,254` (`-0.25%`), `poll_plain_12` `-46,290` (`Cross+Acc` `-65,176` exact on both `poll_*`).
+- **Alignment (`rheon_core::(gaps|ewridge|lasso|ar)`):** default `base 238/302`, `head 225/301`; aligned-64 **`base 0/302`, `head 0/301`**. Host load: default `1.60, 1.56, 1.59 -> 1.43, 1.52, 1.58`; aligned-64 `1.43, 1.52, 1.58 -> 1.41, 1.50, 1.57`.
+
+| Case (`2e11f3983 -> 8bbaa57ba`) | Default `A -> B` (ns/row) | Default `B/A` (IQR; ctl) | Aligned-64 `A -> B` (ns/row) | Aligned-64 `B/A` (IQR; ctl) | Bits | Verdict |
+|---|---:|---|---:|---|---|---|
+| `ewridge_k5` | `175.31 -> 172.31` | **`0.982x`** (`0.053`; ctl `0.996x`) | `173.28 -> 171.88` | **`0.992x`** (`0.007`; ctl `1.001x`) | `SAME_BITS` | **FASTER both** (`-0.8–1.8%`) |
+| `ewridge_k20` | `384.68 -> 384.27` | `0.997x` (`0.092`; ctl `0.996x`) | `382.00 -> 384.23` | `1.007x` (`0.016`; ctl `1.003x`) | `SAME_BITS` | Level |
+| `ewridge_k200` | `16302.49 -> 16242.00` | `0.989x` (`0.035`; ctl `1.003x`) | `16305.27 -> 16293.55` | `0.999x` (`0.007`; ctl `1.001x`) | `SAME_BITS` | Level / faster |
+| `ewridge_gram_t10` | `2070.25 -> 2070.60` | `0.998x` (`0.012`; ctl `1.001x`) | `2070.64 -> 2071.20` | `1.000x` (`0.006`; ctl `1.000x`) | `SAME_BITS` | Level |
+| `lasso_k20` | `1671.07 -> 1667.47` | `0.991x` (`0.020`; ctl `1.001x`) | `1664.23 -> 1662.12` | `0.999x` (`0.005`; ctl `1.000x`) | `SAME_BITS` | Level / faster |
+| `ar` | `1236.34 -> 1212.24` | `0.998x` (`0.044`; ctl `1.002x`) | `1205.21 -> 1177.91` | **`0.977x`** (`0.014`; ctl `1.005x`) | `SAME_BITS` | Level / faster |
+
+##### 4. `origin/delegate/icount-dot-aug-inline` (`9a5d90bce`, PUSHED — PASS)
+
+- **Design (`solve.rs`, `robust.rs`, `robust/quantile_refit.rs`, `pa.rs`, `+27/-10`):** Keeps out-of-line `solve::dot_aug` delegating to shared `#[inline(always)] pub(crate) fn dot_aug_inline` and calls it strictly at the tight non-spilling call sites (`Robust::slot_predictions_into`, `Robust::refit_target` IRLS loops, `Robust::refit_quantile` / `damped_step`, and `Pa::step_row_into`), avoiding the `+117k` `ewridge_gram_t10` and `+88k..+120k` `sgd_huber_refit` spill regressions of global inlining.
+- **Callgrind `Ir` (vs `2e11f3983`):** `quantile_refit` `44,627,701 -> 44,346,706` (`-280,995`, `-0.63%`), `huber_k20_refit` `-37,679` (`-0.07%`), `huber_k20_sets` `-37,000` (`-0.46%`), `huber_k20` `-15,000` (`-0.24%`), `huber_k20_sum` `-15,138` (`-0.24%`), `pa` `-6,022` (`-0.29%`); `0` regression on `sgd_huber_refit`/`sgd`/`ewridge_k5`/`ewridge_k20`.
+- **Alignment (`rheon_core::(solve|robust|pa|sgd|huber_refit)`):** default `base 178/246`, `head 179/246`; aligned-64 **`base 0/246`, `head 0/246`**. Host load: default `1.75, 1.62, 1.59 -> 1.69, 1.61, 1.58`; aligned-64 `1.69, 1.61, 1.58 -> 1.61, 1.59, 1.58`.
+
+| Case (`2e11f3983 -> 9a5d90bce`) | Default `A -> B` (ns/row) | Default `B/A` (IQR; ctl) | Aligned-64 `A -> B` (ns/row) | Aligned-64 `B/A` (IQR; ctl) | Bits | Verdict |
+|---|---:|---|---:|---|---|---|
+| `quantile_refit` | `3252.52 -> 3256.67` | `0.999x` (`0.038`; ctl `1.001x`) | `3247.78 -> 3239.75` | `1.001x` (`0.016`; ctl `1.008x`) | `SAME_BITS` | Level |
+| `huber_k20_refit` | `3601.87 -> 3617.33` | `1.003x` (`0.024`; ctl `1.004x`) | `3605.33 -> 3595.33` | `0.990x` (`0.035`; ctl `0.998x`) | `SAME_BITS` | Level / faster |
+| `huber_k20_sets` | `493.27 -> 495.88` | `1.004x` (`0.012`; ctl `0.998x`) | `497.15 -> 493.64` | `0.992x` (`0.018`; ctl `0.995x`) | `SAME_BITS` | Level / faster |
+| `huber_k20` | `376.39 -> 377.01` | `0.995x` (`0.025`; ctl `0.998x`) | `375.29 -> 368.67` | **`0.977x`** (`0.016`; ctl `0.994x`) | `SAME_BITS` | Level / faster |
+| `huber_k20_sum` | `386.19 -> 387.69` | `0.997x` (`0.017`; ctl `1.000x`) | `386.02 -> 382.16` | `0.991x` (`0.015`; ctl `1.000x`) | `SAME_BITS` | Level / faster |
+| `pa` | `54.68 -> 54.05` | `0.987x` (`0.063`; ctl `0.995x`) | `54.49 -> 54.28` | `0.997x` (`0.080`; ctl `1.002x`) | `SAME_BITS` | Level / faster |
+| `sgd_huber_refit` | `1902.76 -> 1879.87` | **`0.988x`** (`0.016`; ctl `1.000x`) | `1898.26 -> 1880.48` | **`0.989x`** (`0.018`; ctl `0.996x`) | `SAME_BITS` | **FASTER both** (`-1.1–1.2%`) |
+| `ewridge_k5` (control) | `172.20 -> 175.85` | `1.023x` (`0.017`; ctl `1.002x`) | `172.45 -> 171.47` | `0.999x` (`0.017`; ctl `0.997x`) | `SAME_BITS` | Level (1-layout noise) |
+
+##### 5. `origin/delegate/icount-dcc-null-residuals` (`79ebb3553`, PUSHED — PASS)
+
+- **Design (`dcc.rs`, `dcc/tests.rs`, `garch.rs`, `garch/series.rs`, `+179/-18`):** Adds `#[inline] Garch::any_no_effect_at_bound()`, guards `Dcc::null_residuals()` behind `has_null` in `step_row_into` and `read_into`, marks `null_residuals`/`hold_one_way`/`start_afresh` `#[cold]`, and clears reused scratch `zs` directly in `residuals()` when `!has_null`.
+- **Callgrind `Ir` (vs `2e11f3983`):** `dcc_margins` `24,954,935 -> 24,823,895` (`-131,040`, `-0.53%`, now `+0.11%` vs v2.1.0, recovering `83.4%` of drift; `Dcc::null_residuals` `116,000 -> 0`), `dcc` `-2,037` (`-0.02%`), `garch`/`ewridge_k5` `+0`.
+- **Alignment (`rheon_core::(dcc|garch)`):** default `base 93/131`, `head 98/133`; aligned-64 **`base 0/131`, `head 0/133`**. Host load: default `1.94, 1.69, 1.61 -> 1.96, 1.71, 1.62`; aligned-64 `1.96, 1.71, 1.62 -> 1.90, 1.71, 1.62`.
+
+| Case (`2e11f3983 -> 79ebb3553`) | Default `A -> B` (ns/row) | Default `B/A` (IQR; ctl) | Aligned-64 `A -> B` (ns/row) | Aligned-64 `B/A` (IQR; ctl) | Bits | Verdict |
+|---|---:|---|---:|---|---|---|
+| `dcc_margins` | `1946.11 -> 1886.62` | **`0.964x`** (`0.028`; ctl `0.994x`) | `1914.96 -> 1888.85` | **`0.989x`** (`0.054`; ctl `1.002x`) | `SAME_BITS` | **FASTER both** (`-1.1–3.6%`) |
+| `dcc` | `821.40 -> 811.83` | `0.986x` (`0.027`; ctl `1.006x`) | `813.74 -> 816.02` | `1.000x` (`0.076`; ctl `0.995x`) | `SAME_BITS` | Level / faster |
+| `garch` | `302.37 -> 303.84` | `1.007x` (`0.026`; ctl `1.000x`) | `303.19 -> 298.47` | `0.982x` (`0.012`; ctl `0.981x`) | `SAME_BITS` | Level / faster |
+| `ewridge_k5` (control) | `172.77 -> 173.25` | `0.999x` (`0.016`; ctl `0.996x`) | `172.93 -> 175.66` | `1.008x` (`0.015`; ctl `0.998x`) | `SAME_BITS` | Level |
+
+##### 6. `origin/delegate/icount-window-incrundo` (`a25d44f22`, PUSHED — PASS)
+
+- **Design (`windows_frame.rs`, `windows_frame/rows.rs`, `CHANGELOG.md`, `+194/-125`):** Pre-sizes `IncrUndo::seen` in `begin()` and outlines `save_cold` (`#[cold] #[inline(never)]`) so `IncrUndo::save`'s hit path inlines into `step_increments`; outlines the 90-line zero-weight read-only block into `#[cold] #[inline(never)] step_zero_weight_row`; and passes `keys: Option<&[Option<&str>]>` (`None` when ungrouped) to resolve `index.get("")` once per chunk instead of hashing `""` on every row.
+- **Callgrind `Ir` (vs `2e11f3983`):** `window_clock_step_running` `1,818,935 -> 1,537,920` (**`-281,015`, `-15.449%`**, **`-11.97%` below v2.1.0**); all 7 sibling `window_*` cases flat or faster (`window_ewm_sum_w10k -660`, `window_invert_cubic -291`, others within `+0..+10 Ir`); 9/9 Python SHA-256 `SAME_BITS`.
+- **Alignment (`rheon_polars::windows_frame|rheon_budget_windows_rows`):** default `base 287/376`, `head 288/377`; aligned-64 **`base 0/376`, `head 0/377`**. Host load: default `2.16, 1.88, 1.67 -> 1.20, 1.51, 1.55`; aligned-64 `1.20, 1.51, 1.55 -> 1.29, 1.38, 1.49`.
+
+| Case (`2e11f3983 -> a25d44f22`) | Default `A -> B` (ns/row) | Default `B/A` (IQR; ctl) | Aligned-64 `A -> B` (ns/row) | Aligned-64 `B/A` (IQR; ctl) | Bits | Verdict |
+|---|---:|---|---:|---|---|---|
+| `window_clock_step_running` | `227.23 -> 119.50` | **`0.527x`** (`0.016`; ctl `1.004x`) | `228.15 -> 118.66` | **`0.519x`** (`0.010`; ctl `0.997x`) | `SAME_BITS` | **FASTER both** (`-47.3–48.1%`) |
+| `window_clock_step_zw` (20% `w=0`) | `251.00 -> 145.39` | **`0.579x`** (`0.015`; ctl `0.996x`) | `250.96 -> 143.21` | **`0.573x`** (`0.006`; ctl `1.008x`) | `SAME_BITS` | **FASTER both** (`-42.1–42.7%`) |
+| `window_clock_step_grouped` (100 grps) | `291.27 -> 291.39` | `1.000x` (`0.037`; ctl `1.003x`) | `292.69 -> 291.51` | `0.992x` (`0.048`; ctl `1.005x`) | `SAME_BITS` | Level |
+| `window_ewm_sum_w10k` | `79.98 -> 79.36` | **`0.989x`** (`0.018`; ctl `1.005x`) | `80.02 -> 78.70` | **`0.977x`** (`0.035`; ctl `0.995x`) | `SAME_BITS` | **FASTER both** (`-1.1–2.3%`) |
+| `window_ewm_mean_running` | `48.47 -> 48.67` | `1.006x` (`0.017`; ctl `1.002x`) | `48.72 -> 48.92` | `1.007x` (`0.018`; ctl `1.001x`) | `SAME_BITS` | Level |
+| `window_ewm_mean_w10k` | `125.43 -> 127.70` | `1.017x` (`0.038`; ctl `1.002x`) | `125.78 -> 127.03` | `1.010x` (`0.026`; ctl `0.999x`) | `SAME_BITS` | Level (within IQR) |
+| `window_ewm_quantile_running` | `180.30 -> 180.48` | `1.001x` (`0.043`; ctl `0.992x`) | `181.92 -> 179.73` | `0.985x` (`0.020`; ctl `1.005x`) | `SAME_BITS` | Level / faster |
+| `window_ewm_sum_groups10k` | `352.99 -> 349.92` | `0.990x` (`0.048`; ctl `0.992x`) | `345.57 -> 349.42` | `1.028x` (`0.056`; ctl `0.972x`) | `SAME_BITS` | Level / faster |
+| `bank_seqtest` (control) | `224.65 -> 225.22` | `0.999x` (`0.014`; ctl `0.999x`) | `225.07 -> 225.79` | `1.000x` (`0.038`; ctl `0.999x`) | `SAME_BITS` | Level |
+
+##### 7. `origin/delegate/icount-kalman-ktotal` (`3d6ba1ee0`, PUSHED — PASS; unblocks `rv-kalman`)
+
+- **Design (`kalman.rs`, `kalman/nonlinear.rs`, `kalman/tests/review.rs`, `+102/-14`):** Restores plain `#[inline] KalmanCfg::k_total()`, moves overflow guards to `checked_k_total()` at all unvalidated boundaries (`KalmanCfg::validate`, `TryFrom<KalmanV4>`, `KalmanObs::validate`), and overrides `OnlineModel::step_into` on `Kalman` with `#[inline(never)]` so `AnyModel::step_into` tail-calls cleanly without the `+25,000 Ir` register-spill cascade introduced by `220a3f1a5` + `a2670a9c5`.
+- **Callgrind `Ir` (vs `2e11f3983`; `AnyModel::step_into` `123,000 -> 24,000` on all 7):** `kalman` `11,931,994 -> 11,865,214` (`-66,780`, `-0.56%`, `+1.02%` vs v2.1.0), `kalman_ekf_k5` `-57,000` (`-0.93%`, `+0.30%`), `kalman_ekf_k20` `-102,000` (`-0.69%`, `+0.35%`), `kalman_ukf_scalar_k5` `-57,000` (`-1.10%`, `+0.41%`), `kalman_ukf_scalar_k20` `-102,000` (`-0.70%`, `+0.48%`), `kalman_ukf_merwe_k5` `-57,000` (`-0.63%`, `+0.86%`), `kalman_ukf_merwe_k20` `-102,000` (`-0.19%`, `+0.39%`); `ewridge_k5`/`pa`/`sgd` exact `+0`.
+- **Alignment (`rheon_core::kalman|rheon_polars::stream::any_model|rheon_budget_model_rows`):** default `base 526/704`, `head 534/705`; aligned-64 **`base 0/704`, `head 0/705`**. Quiet-host load: default `1.22, 1.68, 1.62 -> 1.09, 1.57, 1.58`; aligned-64 `1.09, 1.57, 1.58 -> 1.14, 1.51, 1.56`.
+
+| Case (`2e11f3983 -> 3d6ba1ee0`) | Default `A -> B` (ns/row) | Default `B/A` (IQR; ctl) | Aligned-64 `A -> B` (ns/row) | Aligned-64 `B/A` (IQR; ctl) | Bits | Verdict |
+|---|---:|---|---:|---|---|---|
+| `kalman` | `739.21 -> 746.03` | `1.010x` (`0.012`; ctl `1.002x`) | `740.54 -> 742.36` | `1.001x` (`0.030`; ctl `1.001x`) | `SAME_BITS` | Level |
+| `kalman_ekf_k5` | `512.27 -> 518.11` | `1.008x` (`0.023`; ctl `1.003x`) | `543.34 -> 522.40` | **`0.962x`** (`0.015`; ctl `0.998x`) | `SAME_BITS` | Level / faster (`-3.8%` aln64) |
+| `kalman_ekf_k20` | `1035.26 -> 1042.74` | `1.006x` (`0.006`; ctl `0.999x`) | `1055.72 -> 1039.28` | **`0.983x`** (`0.005`; ctl `0.998x`) | `SAME_BITS` | Level / faster (`-1.7%` aln64) |
+| `kalman_ukf_scalar_k5` | `390.76 -> 390.72` | `0.998x` (`0.008`; ctl `1.004x`) | `410.92 -> 400.23` | **`0.975x`** (`0.005`; ctl `1.002x`) | `SAME_BITS` | Level / faster (`-2.5%` aln64) |
+| `kalman_ukf_scalar_k20` | `975.22 -> 978.00` | `1.002x` (`0.007`; ctl `1.001x`) | `985.98 -> 975.44` | **`0.986x`** (`0.011`; ctl `1.004x`) | `SAME_BITS` | Level / faster (`-1.4%` aln64) |
+| `kalman_ukf_merwe_k5` | `647.81 -> 651.42` | `0.996x` (`0.031`; ctl `1.004x`) | `680.95 -> 663.72` | **`0.973x`** (`0.015`; ctl `0.999x`) | `SAME_BITS` | Level / faster (`-2.7%` aln64) |
+| `kalman_ukf_merwe_k20` | `3217.64 -> 3194.17` | `0.994x` (`0.005`; ctl `1.005x`) | `3220.56 -> 3205.97` | `0.995x` (`0.025`; ctl `1.001x`) | `SAME_BITS` | Level / faster |
+| `ewridge_k5` (control) | `173.34 -> 174.65` | `1.007x` (`0.009`; ctl `1.003x`) | `176.17 -> 175.38` | `0.999x` (`0.014`; ctl `0.990x`) | `SAME_BITS` | Level |
 
 ### 6.10 Review adoption branches (§3.10)
 
@@ -1563,7 +1659,7 @@ Profiling the two endpoints (`143eb1f23` vs `52bab8957`) once under Callgrind at
 | `bank_ewridge_k5` | `544.91 -> 553.88` | **`1.013x`** (`0.009`; ctl `0.996x`) | `567.89 -> 584.10` | **`1.034x`** (`0.021`; ctl `0.999x`) | `SAME_BITS` | **SLOWER both** (HELD) |
 | `formula_target_held1k` | `1638.84 -> 1676.01` | `1.020x` (`0.019`; ctl `1.002x`) | `1665.84 -> 1676.29` | `1.002x` (`0.035`; ctl `1.015x`) | `SAME_BITS` | Level |
 
-- **Next in flight immediately:** Running quiet 2-layout x86 ABBA gates and pushing `#3 delegate/icount-cross-inline`, `#4 delegate/icount-dot-aug-inline`, `#5 delegate/icount-dcc-null-residuals`, `#6 delegate/icount-window-incrundo`, and `#7 delegate/icount-kalman-ktotal` (unblocking `rv-kalman`), followed by full `§6.8` Batch 2 consolidation.
+- **All 7 `delegate/icount-*` ABBA gates now complete (see `§6.8.5` for full Callgrind + 2-layout ABBA tables):** `origin/delegate/icount-htr-regressor` (`f8c7ce500`, already merged in `ad6adbeb5`), `origin/delegate/icount-cross-inline` (`8bbaa57ba`), `origin/delegate/icount-dot-aug-inline` (`9a5d90bce`), `origin/delegate/icount-dcc-null-residuals` (`79ebb3553`), `origin/delegate/icount-window-incrundo` (`a25d44f22`), and `origin/delegate/icount-kalman-ktotal` (`3d6ba1ee0`, unblocking coordinator's `rv-kalman`) all passed both layouts with `SAME_BITS` and are pushed; `delegate/icount-bank-hotpath` (`7beb1df5a`) remains held locally.
 
 
 ## Appendix A: Fable's first-principles answers Q8 (glm's gate) and Q9 (AMF caps), 2026-12-11
