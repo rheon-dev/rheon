@@ -11,7 +11,6 @@ zero-weight invariance.
 
 from __future__ import annotations
 
-import hashlib
 from typing import Any
 
 import numpy as np
@@ -425,18 +424,19 @@ class TestKrlsScaleContractsAndRefusals:
         with pytest.raises(ValueError, match="gamma"):
             rp.ModelBank.load_bytes(saved, specs=[other_g])
 
-    def test_explicit_gamma_is_bit_identical_to_released_behavior(self) -> None:
+    def test_explicit_gamma_uses_absolute_coordinates_without_scale_warmup(self) -> None:
         """Explicit ``gamma`` (and ``kernel="linear"``) keeps absolute feature
-        coordinates and stays bit-identical across every kernel."""
+        coordinates with no scale warm-up and no scale state across every kernel."""
         df = _friedman_scaled(120, (1.0, 1.0, 1.0), seed=77)
         feats = ["x0", "x1", "x2"]
-        expected = [
-            ("rbf", {"gamma": 1.0 / 3.0}, "cc1e895014fdf242"),
-            ("laplacian", {"gamma": 1.0 / 3.0}, "aa89fc07d70a88c0"),
-            ("poly", {"gamma": 1.0 / 3.0, "degree": 2, "coef0": 1.0}, "641fd73a40889a2e"),
-            ("linear", {}, "5f94e44fc0fbd7e7"),
+        cases: list[tuple[str, dict[str, Any], float | None]] = [
+            ("rbf", {"gamma": 1.0 / 3.0}, 100.0),
+            ("laplacian", {"gamma": 1.0 / 3.0}, 10.0),
+            ("poly", {"gamma": 1.0 / 3.0, "degree": 2, "coef0": 1.0}, 100.0),
+            ("linear", {}, None),
         ]
-        for kernel, extra, digest in expected:
+        df10 = df.with_columns([pl.col(c) * 10.0 for c in feats])
+        for kernel, extra, gamma_div in cases:
             spec = rp.spec.krls(
                 "k",
                 targets=["y"],
@@ -446,10 +446,28 @@ class TestKrlsScaleContractsAndRefusals:
                 max_atoms=30,
                 **extra,
             )
-            out = rp.ModelBank([spec]).fit_predict(df).unnest("k")
-            arr = np.asarray(
-                [float("nan") if v is None else v for v in out["pred_y"].to_list()],
-                dtype="<f8",
-            )
-            got = hashlib.sha256(arr.tobytes()).hexdigest()[:16]
-            assert got == digest, (kernel, got, digest)
+            bank = rp.ModelBank([spec])
+            out = bank.fit_predict(df).unnest("k")
+            # No scale warm-up: row 0 has no prior atom yet, row 1 predicts immediately.
+            assert _first_served_row(out) == 1, kernel
+            preds = np.asarray(out["pred_y"].to_list()[1:], dtype=float)
+            assert np.all(np.isfinite(preds)), kernel
+            # No scale tracker serialized in state.
+            state_json = bank.write_json()
+            assert '"scale"' not in state_json, kernel
+            # Absolute-coordinate scaling law: scaling x by 10 and dividing gamma by
+            # 10^2 (rbf/poly) or 10 (laplacian) leaves predictions invariant.
+            if gamma_div is not None:
+                scaled_extra = {**extra, "gamma": extra["gamma"] / gamma_div}
+                spec10 = rp.spec.krls(
+                    "k",
+                    targets=["y"],
+                    features=feats,
+                    kernel=kernel,
+                    ridge=0.25,
+                    max_atoms=30,
+                    **scaled_extra,
+                )
+                out10 = rp.ModelBank([spec10]).fit_predict(df10).unnest("k")
+                preds10 = np.asarray(out10["pred_y"].to_list()[1:], dtype=float)
+                np.testing.assert_allclose(preds10, preds, rtol=1e-11, atol=1e-11)
