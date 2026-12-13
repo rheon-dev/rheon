@@ -112,6 +112,9 @@ def period_of_each_row(df: pl.DataFrame, period: timedelta) -> list[int]:
     return reads
 
 
+EXPLICIT_UNIT = {"x0": (0.0, 1.0), "x1": (0.0, 1.0)}
+
+
 def expected(df: pl.DataFrame, period: timedelta) -> list[float | None]:
     reads = period_of_each_row(df, period)
     members: dict[int, list[int]] = {}
@@ -126,7 +129,7 @@ def expected(df: pl.DataFrame, period: timedelta) -> list[float | None]:
             out.append(None)
             continue
         prev = df[members[p - 1]]
-        bank = rp.ModelBank([make(window_rows=prev.height)])
+        bank = rp.ModelBank([make(window_rows=prev.height, limits=EXPLICIT_UNIT)])
         bank.fit_predict(prev)
         out.append(bank.predict(df[i : i + 1])["hst"].struct.field("score").to_list()[0])
     return out
@@ -149,9 +152,35 @@ def irregular() -> pl.DataFrame:
 def test_an_irregular_clock_swaps_where_polars_datetime_arithmetic_says(make_df):
     df = make_df()
     want = expected(df, timedelta(seconds=10))
-    got = scores(with_clock("t", window_size="10s"), df)
+    got = scores(with_clock("t", window_size="10s", limits=EXPLICIT_UNIT), df)
     assert sum(v is not None for v in want) > 20
     assert got == want
+
+
+def test_learned_limits_irregular_clock_survives_chunks_and_save_inside_first_period(tmp_path):
+    """Under default learned limits, an irregular clock bank learns bounds from
+    period 0, matches chunked and save/load runs across period 0 to the bit, and
+    remains scale-equivariant."""
+    df = irregular().with_columns(
+        (pl.col("x0") * 1e3 - 500.0).alias("x0"),
+        (pl.col("x1") * 1e-3 + 2.0).alias("x1"),
+    )
+    spec = with_clock("t", window_size="10s")
+    whole = scores(spec, df)
+    assert any(v is None for v in whole) and sum(v is not None for v in whole) > 20
+    assert scores(spec, df, chunk=7) == whole
+    # Save strictly inside period 0 (first 3 rows) and resume across the swap.
+    bank = rp.ModelBank([spec])
+    head = bank.fit_predict(df.head(3))["hst"].struct.field("score").to_list()
+    path = tmp_path / "hst_learned_clock.msgpack"
+    bank.save(str(path))
+    tail = (
+        rp.ModelBank.load(str(path))
+        .fit_predict(df.tail(df.height - 3))["hst"]
+        .struct.field("score")
+        .to_list()
+    )
+    assert head + tail == whole
 
 
 def test_the_edge_is_the_right_one_and_a_gap_of_many_periods_is_one_swap():

@@ -16,7 +16,7 @@ Prepare the environment and choose the right detector for your input stream:
 
 Parametric Mahalanobis distance (`ew_cov`) assumes anomalies sit far from a single mean. When normal rows form a ring or separated clusters, an outlier at the empty center earns the smallest Mahalanobis distance in the stream. Both [`half_space_trees`](../models/bandits-anomalies.md#half_space_trees--streaming-half-space-trees-anomaly-detection) and [`random_cut_forest`](../models/bandits-anomalies.md#random_cut_forest--robust-random-cut-forest-anomaly-detection) isolate sparse regions directly and emit an [out-of-sample](../explanation/out-of-sample.md) `score` before learning each row.
 
-1. **Choose `half_space_trees` when feature bounds are known and fixed memory matters.** Supply each column's expected range in `limits`; any omitted column defaults to `(0.0, 1.0)`. Its bounded `score` lies in `[0, 1]` and stays invariant to positive weight rescaling.
+1. **Choose `half_space_trees` when fixed memory and continuous weights matter.** Leave `limits` unset to learn feature bounds from the first window automatically, or supply explicit `(lo, hi)` ranges when domain bounds are known upfront. Its bounded `score` lies in `[0, 1]` and stays invariant to positive weight rescaling.
 2. **Choose `random_cut_forest` when feature scales are unknown or drift.** Each tree maintains a FIFO ring of `tree_size` points partitioned by bounding-box cuts and outputs mean collusive displacement (`score` from `0` up to `tree_size`).
 3. **Pass `seed` on both specs** so Philox random draws stay deterministic across chunk cuts and state saves.
 4. **Filter out [warm-up](../GLOSSARY.md#warm-up-and-readiness) rows where `withheld_reason` is non-null.** `half_space_trees` withholds its first `window_rows` positive-weight rows with `withheld_reason = "below_warm_rows"`, and either model withholds rows below `min_weight` with `"below_min_weight"`.
@@ -183,7 +183,7 @@ Both detectors forget through fixed-size windows rather than exponential decay, 
 
 | parameter | default | effect |
 |---|---|---|
-| `limits` (`half_space_trees`) | `None` (`(0.0, 1.0)` per feature) | Expected `(lo, hi)` workspace interval per column. Always set `limits` for features outside `[0, 1]` so rows do not collapse onto boundary leaves. |
+| `limits` (`half_space_trees`) | `None` (learned from the first window) | Optional `(lo, hi)` workspace interval per column. Omitted columns learn bounds from the withheld first window; explicit `limits` fix bounds upfront and warn once if first-window values fall outside them. |
 | `window_rows` (`half_space_trees`) | `250` | Positive-weight rows per tumbling window. Also sets how many initial rows are withheld with `below_warm_rows`. |
 | `window_size` (`half_space_trees`) | off | The tumbling window as a span of the clock (a number of units, or a duration such as `"1h"`) in place of `window_rows`, refused beside it. The first window starts at the first learned row; a row at least one window past the start swaps the profiles before it is scored. |
 | `height` (`half_space_trees`) | `8` (`1` to `16`) | Depth of each full binary tree. Deeper trees separate finer regions but double node memory per extra level. |
@@ -199,7 +199,7 @@ Plant synthetic anomalies inside an empty region of your feature space (or a fla
 
 | what you see | what it means | what to do |
 |---|---|---|
-| `half_space_trees` gives the same `score` to normal rows and outliers | Columns omitted from `limits` defaulted to `(0.0, 1.0)`, sending out-of-range rows to one boundary leaf | Supply explicit `(lo, hi)` bounds in `limits` covering each feature's range |
+| `half_space_trees` warns that values fell outside configured `limits` or scores invert | Explicit `limits` did not cover the feature range, sending out-of-range rows to boundary leaves | Omit `limits` to learn bounds from the first window, or widen `limits` to cover each feature's range |
 | `half_space_trees` `score` is null on the first rows (`below_warm_rows`) | No reference profile exists until the first `window_rows` positive-weight rows tumble | Wait past `window_rows` rows, or shorten `window_rows` |
 | `random_cut_forest` refuses a row weight | Trees count discrete points and accept only `0` or `1` weights | Drop fractional weights, binarize them to `0`/`1`, or switch to `half_space_trees` |
 | `random_cut_forest` emits nulls mid-stream (`below_warm_rows`) | With `shingle_size > 1`, a clock gap past `gap_cap` or a session change cleared the shingle buffer | Wait `shingle_size - 1` rows after breaks, or widen `gap_cap` if the gap was normal |

@@ -3217,7 +3217,7 @@ fn half_space_trees_cfg() -> HalfSpaceTreesCfg {
         n_trees: 4,
         height: 4,
         window_rows: Some(20),
-        limits: vec![(-3.0, 3.0); K],
+        limits: vec![Some((-3.0, 3.0)); K],
         min_weight: 0.0,
         seed: 11,
         group_hash: 0,

@@ -6,7 +6,7 @@ Three models recommend contextual actions or score how anomalous each incoming r
 | model | learns by | state / per-row cost | decay (`half_life`) | hard window (`window_size`) | start here when |
 |---|---|---|---|---|---|
 | [`bandit`](#bandit--linear-contextual-bandits) | solve | $O(K d^2)$ per arm, $O(d^2)$–$O(d^3)$ | decays arm data (prior stays fixed) | refused | contextual action selection (LinUCB, LinTS, epsilon-greedy) |
-| [`half_space_trees`](#half_space_trees--streaming-half-space-trees-anomaly-detection) | accumulate | $O(T \cdot 2^h)$ mass arrays, $O(T h)$ | refused (tumbling `window_rows` or `window_size`) | tumbling `window_rows` or `window_size` only | multimodal anomaly scoring with known bounds and arbitrary weights |
+| [`half_space_trees`](#half_space_trees--streaming-half-space-trees-anomaly-detection) | accumulate | $O(T \cdot 2^h)$ mass arrays, $O(T h)$ | refused (tumbling `window_rows` or `window_size`) | tumbling `window_rows` or `window_size` only | multimodal anomaly scoring with learned or explicit bounds and arbitrary weights |
 | [`random_cut_forest`](#random_cut_forest--robust-random-cut-forest-anomaly-detection) | step | $O(T \cdot N d)$ FIFO trees, $O(T \log N)$ | refused (FIFO `tree_size` ring) | FIFO `tree_size` only | unbounded multimodal or shingled sequence anomalies (`0`/`1` weights) |
 
 Tree anomaly detectors catch anomalies that elliptical Mahalanobis distances miss, such as points inside a concentric ring:
@@ -70,25 +70,28 @@ $$
 
 *API:* [`rheon.spec.half_space_trees`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.half_space_trees) — *Rust:* [`hst.rs`](../../crates/rheon-core/src/hst.rs) — *Outputs:* [fields](../OUTPUTS.md#half_space_trees)
 
-Unsupervised streaming Half-Space Trees anomaly detector (Tan, Ting, and Liu 2011) over bounded numeric features. An ensemble of `n_trees` full binary trees of depth `height` is drawn once from Philox over feature `limits` (defaulting unspecified features to `(0.0, 1.0)`).
+Unsupervised streaming Half-Space Trees anomaly detector (Tan, Ting, and Liu 2011) over numeric features. An ensemble of `n_trees` full binary trees of depth `height` is drawn once from Philox over feature `limits`. By default (`limits=None`), each omitted feature's bounds are learned from the withheld first tumbling window; passing explicit `limits` freezes those bounds upfront and preserves bit-for-bit `river.anomaly.HalfSpaceTrees` parity.
 
 | property | specification |
 |---|---|
-| **Use when** | Normal rows form multimodal or non-convex shapes inside known feature `limits` and you need weight-scale-invariant `[0, 1]` anomaly scores; use [`random_cut_forest`](#random_cut_forest--robust-random-cut-forest-anomaly-detection) when feature bounds are unknown. |
-| **Inputs & outputs** | `features` (no `targets`), optional `limits` → `score` in `[0, 1]` (values near 1 are sparse anomalies). |
-| **Cost & state** | $O(T h)$ descent per row; compact $O(T \cdot 2^h)$ mass arrays (81.8 KB at default 10 trees, height 8) within `max_state_bytes`. |
+| **Use when** | Normal rows form multimodal or non-convex shapes and you need weight-scale-invariant `[0, 1]` anomaly scores; use [`random_cut_forest`](#random_cut_forest--robust-random-cut-forest-anomaly-detection) when feature ranges drift continuously after the first window or when shingled sequences matter. |
+| **Inputs & outputs** | `features` (no `targets`), optional `limits` (learned from the first window when omitted) → `score` in `[0, 1]` (values near 1 are sparse anomalies). |
+| **Cost & state** | $O(T h)$ descent per row; compact $O(T \cdot 2^h)$ mass arrays (81.8 KB at default 10 trees, height 8) plus $2k$ learned-limit floats within `max_state_bytes`. |
 | **Decay & window** | Refuses `half_life` and `lam`; forgets via tumbling mass-profile swaps every `window_rows` learned rows, or every `window_size` of the clock. |
 | **Warm-up & gates** | Default `min_weight=0`; first tumbling window (`window_rows` learned rows, or `window_size` of the clock) withholds `below_warm_rows`. |
 
 #### Update rule
 
-Each node tracks reference-window mass `r` and latest-window mass `l`. On row `x`, every tree `t` descends to the first node with `r < 0.1 · r_root` or depth `height`, contributing `r · 2^depth` to the raw mass score:
+Each node tracks reference-window mass `r` and latest-window mass `l`. On row `x`, each tree `t` starts at the root (`d = 0`) and sums `r_{t,d}(x) · 2^d` over every visited node along `x`'s path. Traversal stops after visiting the first node with `r_{t,d}(x) < 0.1 · r_root` or at depth `height` (stopping depth `d_t(x)`):
 
 $$
-\text{score}(x) = 1 - \frac{\sum_t r_t(x) \cdot 2^{\text{depth}_t(x)}}{n_{\text{trees}} \cdot r_{\text{root}} \cdot (2^{\text{height}+1} - 1)}
+S_t(x) = \sum_{d=0}^{d_t(x)} r_{t,d}(x) \cdot 2^{d}, \qquad
+\text{score}(x) = 1 - \frac{\sum_{t=1}^{n_{\text{trees}}} S_t(x)}{n_{\text{trees}} \cdot r_{\text{root}} \cdot (2^{\text{height}+1} - 1)}
 $$
 
 Positive-weight rows add `w` to `l` along every root-to-leaf path. Every `window_rows` positive-weight rows, the latest mass profile replaces the reference profile (`r ← l`, `l ← 0`).
+
+**Learned vs. explicit `limits`.** When `limits` is omitted (or leaves a feature out), each unspecified feature's `(min, max)` range is learned from the positive-weight rows of the withheld first window. Each learned range is expanded symmetrically by half its span (`[min - 0.5 * span, max + 0.5 * span]`), or centered in a symmetric box when `min == max`. Placing the observed support in the middle half of the workspace lets splits cover both interior structure and exterior outliers. When the first window closes, trees are built on `[0, 1]^k`, mapped linearly onto each feature's resolved bounds for per-feature shift and positive-scale equivariance, and populated by replaying the first-window buffer into `r` before freeing it. Scores emit from the second window onward. Passing explicit `limits` builds the trees immediately on the configured boxes with no first-window row buffer and matches `river.anomaly.HalfSpaceTrees` bit-for-bit on shared draws. If any explicit feature's first-window values fall outside its configured bounds, a one-time `ReadinessWarning` is emitted so out-of-range rows do not silently invert scores.
 
 **Swapping on the clock.** `window_size` replaces the row count with a span of the clock, a number of its units or a duration such as `"1h"` on a temporal clock. The first window starts at the first learned row's stamp. A row stamped at least `window_size` past that start finds the window closed, and a row exactly one window on has left it. The swap is made before the row is scored, so the row is scored against the profile it swaps in. Its stamp starts the next window. A gap of several windows is one swap: the reference is then the last window that held rows. A row of weight 0 counts in no clock; it is scored against the profile its stamp finds and starts or closes no window. With no clock column each row is one unit, and `window_size = n` swaps on the rows `window_rows = n` does. The state holds one stamp more, the window's start; the number of rows a window holds does not matter to it.
 
@@ -96,9 +99,9 @@ Positive-weight rows add `w` to `l` along every root-to-leaf path. Every `window
 
 **First tumbling window.** Until the first window (`window_rows` learned rows, or `window_size` of the clock) finishes, no reference mass profile exists and scores emit null with `withheld_reason = "below_warm_rows"`.
 
-**Weight-scale invariance and River parity.** Because both the threshold `0.1 · r_root` and denominator `n_trees · r_root · (2^{height+1} - 1)` scale with `r_root`, uniform weight scaling leaves `score` invariant. At unit weights, scores match River's `HalfSpaceTrees` bit-for-bit on identical trees.
+**Weight-scale invariance and River parity.** Because both the threshold `0.1 · r_root` and denominator `n_trees · r_root · (2^{height+1} - 1)` scale with `r_root`, uniform weight scaling leaves `score` invariant. With explicit `limits` and unit weights, scores match River's `HalfSpaceTrees` bit-for-bit on identical trees.
 
-**Compact saved state.** Split features and thresholds reconstruct deterministically from `(seed, group, spec name, limits)` on restore, storing only mass arrays `l`/`r` and counters. `max_state_bytes` defaults to `256 KiB` (at most `max_total_bytes`). The default `10`-tree, height-`8` forest takes `81,785` bytes, while taller forests need a larger cap.
+**Compact saved state.** Split features and thresholds reconstruct deterministically from `(seed, group, spec name, limits)` on restore, storing only mass arrays `l`/`r`, counters, and `2k` learned-limit floats when limits are learned (plus a temporary first-window row buffer freed once the first window closes, bounded within `max_state_bytes`). `max_state_bytes` defaults to `256 KiB` (at most `max_total_bytes`). The default `10`-tree, height-`8` forest takes `81,785` bytes with explicit limits, while taller forests need a larger cap.
 
 #### See also
 

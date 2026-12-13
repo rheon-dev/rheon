@@ -1439,7 +1439,7 @@
   half_space_trees(features=['x0']):
     model.group_hash = 0
     model.height = 8
-    model.limits = [[0.0, 1.0]]
+    model.limits = [null]
     model.min_weight = 0.0
     model.n_features = 1
     model.n_trees = 10

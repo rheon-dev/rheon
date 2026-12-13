@@ -14,6 +14,20 @@
 //!          s  = lo + (hi - lo) * u2
 //! ```
 //!
+//! When every feature carries explicit `limits`, trees are built immediately on
+//! those raw boxes, matching `river.anomaly.HalfSpaceTrees` bit-for-bit on
+//! shared uniforms. When any feature leaves its limit `None`, the model learns
+//! that feature's `(min, max)` bounds from the withheld first window, expands
+//! the workspace symmetrically by half the observed span
+//! (`[min - 0.5 * span, max + 0.5 * span]`, placing the observed range in the
+//! middle half `[0.25, 0.75]` so splits cover both interior structure and
+//! exterior departures, with a scale-equivariant box around constant features
+//! where `min == max`), builds the trees on the unit hypercube `[0, 1]^k` when
+//! the first window closes and maps each split linearly onto each feature's
+//! resolved `(lo, hi)` (giving per-feature shift and positive-scale
+//! equivariance), and replays the bounded first-window buffer into `r` before
+//! freeing it.
+//!
 //! Because construction depends solely on `(seed, group_hash, slot, limits,
 //! n_trees, height)` via pure IEEE arithmetic and integer comparisons, the
 //! splits are not stored in serialized state and are rebuilt bit-identically on
@@ -89,8 +103,9 @@ pub struct HalfSpaceTreesCfg {
     /// Number of positive-weight learned rows per tumbling mass window.
     /// Exactly one of `window_rows` and `window_clock` is set.
     pub window_rows: Option<usize>,
-    /// Declared `(lo, hi)` bounds per feature (`lo < hi`, finite).
-    pub limits: Vec<(f64, f64)>,
+    /// Optional `(lo, hi)` bounds per feature (`lo < hi`, finite). `None`
+    /// learns that feature's bounds from the withheld first tumbling window.
+    pub limits: Vec<Option<(f64, f64)>>,
     pub min_weight: f64,
     pub seed: u64,
     #[serde(default)]
@@ -116,18 +131,51 @@ impl HalfSpaceTreesCfg {
         (1usize << (self.height + 1)) - 1
     }
 
-    /// Fixed per-group serialized state bytes (mass arrays + counters; splits
-    /// are rebuilt deterministically from seed on restore).
+    /// Whether any feature learns its limits from the withheld first window.
+    #[inline]
+    pub fn has_learned_limits(&self) -> bool {
+        self.limits.iter().any(Option::is_none)
+    }
+
+    #[inline]
+    fn warm_row_bytes(&self) -> u64 {
+        (self.n_features as u64).saturating_add(1).saturating_mul(8)
+    }
+
+    /// Fixed per-group serialized state bytes (mass arrays + counters + `2k`
+    /// learned limits when learning limits; splits are rebuilt deterministically
+    /// from seed on restore).
     pub fn state_bytes(&self) -> u64 {
         if self.height > HST_MAX_HEIGHT {
             return u64::MAX;
         }
         let n_nodes = (1u64 << (self.height + 1)) - 1;
+        let learned = if self.has_learned_limits() {
+            (self.n_features as u64).saturating_mul(16)
+        } else {
+            0
+        };
         (self.n_trees as u64)
             .saturating_mul(n_nodes)
             .saturating_mul(16)
             .saturating_add(25)
             .saturating_add(if self.window_clock.is_some() { 64 } else { 0 })
+            .saturating_add(learned)
+    }
+
+    /// Maximum number of first-window rows held in the temporary warm-up buffer
+    /// while learning limits, staying strictly within [`Self::cap_bytes`].
+    fn warm_row_cap(&self) -> usize {
+        let cap = self.cap_bytes();
+        if cap == 0 {
+            return usize::MAX;
+        }
+        let row_bytes = self.warm_row_bytes();
+        if row_bytes == 0 {
+            return usize::MAX;
+        }
+        let avail = cap.saturating_sub(self.state_bytes());
+        (avail / row_bytes).min(usize::MAX as u64) as usize
     }
 
     pub fn cap_bytes(&self) -> u64 {
@@ -190,8 +238,10 @@ impl HalfSpaceTreesCfg {
                 self.limits.len()
             ));
         } else {
-            for (i, &(lo, hi)) in self.limits.iter().enumerate() {
-                if !(lo.is_finite() && hi.is_finite() && lo < hi) {
+            for (i, lim) in self.limits.iter().enumerate() {
+                if let Some((lo, hi)) = *lim
+                    && !(lo.is_finite() && hi.is_finite() && lo < hi)
+                {
                     no.refuse(format!(
                         "half_space_trees: limits for feature {i} must be finite with lo < hi, \
                          but it is ({lo}, {hi}). Set finite bounds with lower strictly below upper."
@@ -210,7 +260,11 @@ impl HalfSpaceTreesCfg {
         ));
         if self.n_trees > 0 && self.height >= 1 && self.height <= HST_MAX_HEIGHT {
             let cap = self.cap_bytes();
-            let bytes = self.state_bytes();
+            let bytes = if self.has_learned_limits() {
+                self.state_bytes().saturating_add(self.warm_row_bytes())
+            } else {
+                self.state_bytes()
+            };
             if cap > 0 && bytes > cap {
                 no.refuse(format!(
                     "half_space_trees: state holds {bytes} bytes for {} trees of height {}, past \
@@ -272,15 +326,64 @@ fn build_node<F: FnMut() -> f64>(
     lim[q] = (a, b);
 }
 
-fn build_trees_from<F: FnMut() -> f64>(
+/// Expand a learned `(lo, hi)` first-window range into a non-degenerate
+/// workspace interval with `lo < hi`.
+///
+/// For a non-constant feature (`lo < hi`), expands symmetrically by half the
+/// observed span (`[lo - 0.5 * span, hi + 0.5 * span]`, placing the observed
+/// support in the middle half `[0.25, 0.75]` of the workspace so splits
+/// partition both interior multimodal structure and exterior tail departures
+/// while preserving exact per-feature shift and positive-scale equivariance).
+/// For a constant feature (`lo == hi`), centers a scale-equivariant symmetric
+/// box around that value without NaN or Inf.
+fn nondegenerate_bounds(lo: f64, hi: f64) -> (f64, f64) {
+    if lo < hi {
+        let span = hi - lo;
+        if span.is_finite() {
+            let pad = 0.5 * span;
+            let a = lo - pad;
+            let b = hi + pad;
+            if a.is_finite() && b.is_finite() && a < b {
+                return (a, b);
+            }
+        }
+        return (lo, hi);
+    }
+    let half = if lo != 0.0 { 0.5 * lo.abs() } else { 0.5 };
+    let a = lo - half;
+    let b = lo + half;
+    if a.is_finite() && b.is_finite() && a < b {
+        (a, b)
+    } else if lo > 0.0 {
+        (0.5 * lo, lo)
+    } else if lo < 0.0 {
+        (lo, 0.5 * lo)
+    } else {
+        (-0.5, 0.5)
+    }
+}
+
+fn finalize_bounds(cfg: &HalfSpaceTreesCfg, raw: &[(f64, f64)]) -> Vec<(f64, f64)> {
+    cfg.limits
+        .iter()
+        .zip(raw.iter())
+        .map(|(&explicit, &(lo, hi))| match explicit {
+            Some(b) => b,
+            None => nondegenerate_bounds(lo, hi),
+        })
+        .collect()
+}
+
+fn build_trees_on<F: FnMut() -> f64>(
     cfg: &HalfSpaceTreesCfg,
+    init_limits: &[(f64, f64)],
     mut uniform: F,
 ) -> (Vec<u32>, Vec<f64>) {
     let n_int = cfg.n_internal();
     let mut feature = vec![0u32; cfg.n_trees * n_int];
     let mut split = vec![0.0; cfg.n_trees * n_int];
     let mut cum = vec![0.0; cfg.n_features];
-    let mut lim = cfg.limits.clone();
+    let mut lim = init_limits.to_vec();
     for t in 0..cfg.n_trees {
         let base = t * n_int;
         build_node(
@@ -296,10 +399,116 @@ fn build_trees_from<F: FnMut() -> f64>(
     (feature, split)
 }
 
-fn build_trees(cfg: &HalfSpaceTreesCfg) -> (Vec<u32>, Vec<f64>) {
+#[cfg(test)]
+fn build_trees_from<F: FnMut() -> f64>(
+    cfg: &HalfSpaceTreesCfg,
+    uniform: F,
+) -> (Vec<u32>, Vec<f64>) {
+    let raw: Vec<(f64, f64)> = cfg
+        .limits
+        .iter()
+        .map(|l| l.expect("explicit limits"))
+        .collect();
+    build_trees_on(cfg, &raw, uniform)
+}
+
+/// Build trees directly on explicit feature boxes, matching
+/// `river.anomaly.HalfSpaceTrees` to the bit.
+fn build_trees_explicit(cfg: &HalfSpaceTreesCfg) -> (Vec<u32>, Vec<f64>) {
+    let raw: Vec<(f64, f64)> = cfg
+        .limits
+        .iter()
+        .map(|l| l.expect("explicit limits"))
+        .collect();
     let stream = DrawStream::new(cfg.seed, cfg.group_hash, cfg.slot);
     let mut reader: LaneReader = stream.reader(LANE_HST_BUILD, 0, 0);
-    build_trees_from(cfg, || reader.next_u01())
+    build_trees_on(cfg, &raw, || reader.next_u01())
+}
+
+/// Build trees on the unit hypercube `[0, 1]^k` and map each split threshold
+/// linearly onto `bounds[q]`, preserving per-feature shift and positive-scale
+/// equivariance across arbitrary feature scales.
+fn build_trees_normalized(cfg: &HalfSpaceTreesCfg, bounds: &[(f64, f64)]) -> (Vec<u32>, Vec<f64>) {
+    let unit = vec![(0.0, 1.0); cfg.n_features];
+    let stream = DrawStream::new(cfg.seed, cfg.group_hash, cfg.slot);
+    let mut reader: LaneReader = stream.reader(LANE_HST_BUILD, 0, 0);
+    let (feature, mut split) = build_trees_on(cfg, &unit, || reader.next_u01());
+    for (&feat, s) in feature.iter().zip(split.iter_mut()) {
+        let (lo, hi) = bounds[feat as usize];
+        let span = hi - lo;
+        *s = if span.is_finite() {
+            lo + (*s) * span
+        } else {
+            let half_lo = 0.5 * lo;
+            let half_hi = 0.5 * hi;
+            2.0 * (half_lo + (*s) * (half_hi - half_lo))
+        };
+    }
+    (feature, split)
+}
+
+#[inline]
+fn child_in(feature: &[u32], split: &[f64], t_int: usize, i: usize, x: &[f64]) -> usize {
+    let feat = feature[t_int + i] as usize;
+    if x[feat] < split[t_int + i] {
+        2 * i + 1
+    } else {
+        2 * i + 2
+    }
+}
+
+fn insert_mass(
+    cfg: &HalfSpaceTreesCfg,
+    feature: &[u32],
+    split: &[f64],
+    mass: &mut [f64],
+    x: &[f64],
+    weight: f64,
+) {
+    let n_int = cfg.n_internal();
+    let n_nodes = cfg.n_nodes();
+    let h = cfg.height;
+    for t in 0..cfg.n_trees {
+        let t_int = t * n_int;
+        let t_all = t * n_nodes;
+        let mut i = 0usize;
+        for _ in 0..h {
+            mass[t_all + i] += weight;
+            i = child_in(feature, split, t_int, i, x);
+        }
+        mass[t_all + i] += weight;
+    }
+}
+
+fn replay_warm_buf(
+    cfg: &HalfSpaceTreesCfg,
+    feature: &[u32],
+    split: &[f64],
+    warm_buf: &[f64],
+    n_learned: u64,
+    w_sum: f64,
+    r: &mut [f64],
+) {
+    let stride = cfg.n_features + 1;
+    let n_rows = warm_buf.len() / stride;
+    let scale = if (n_rows as u64) < n_learned {
+        let sample_w: f64 = warm_buf
+            .chunks_exact(stride)
+            .map(|row| row[cfg.n_features])
+            .sum();
+        if sample_w > 0.0 && sample_w.is_finite() {
+            w_sum / sample_w
+        } else {
+            1.0
+        }
+    } else {
+        1.0
+    };
+    for row in warm_buf.chunks_exact(stride) {
+        let x = &row[..cfg.n_features];
+        let w = row[cfg.n_features] * scale;
+        insert_mass(cfg, feature, split, r, x, w);
+    }
 }
 
 /// The clock form's state: where the model stands on the clock, and the
@@ -311,6 +520,35 @@ struct SwapClock {
     /// then each row that closed a period. `None` until a row is learned.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     start: Option<Stamp>,
+}
+
+/// Observed out-of-range extremes for one feature with explicit `limits`
+/// during the first tumbling window.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct ExplicitOob {
+    feat: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    below: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    above: Option<f64>,
+}
+
+/// Summary of explicit `limits` exceeded during the first tumbling window,
+/// drained once by the bank ([`HalfSpaceTrees::take_limits_notice`]).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LimitsOutOfRange {
+    /// First violating feature's index (`0..n_features`).
+    pub first_feature: usize,
+    /// Configured `(lo, hi)` bounds of `first_feature`.
+    pub configured: (f64, f64),
+    /// Lowest observed first-window value below `configured.0`, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub below: Option<f64>,
+    /// Highest observed first-window value above `configured.1`, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub above: Option<f64>,
+    /// Total count of explicit-limit features that exceeded their bounds.
+    pub n_features_out: usize,
 }
 
 /// Streaming Half-Space Trees anomaly detector.
@@ -339,13 +577,36 @@ pub struct HalfSpaceTrees {
     /// The swap period's clock, under `window_clock`; written only then.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     clock: Option<SwapClock>,
+    /// Per-feature bounds learned from the first window (running `(min, max)`
+    /// while `first_window`, finalized `(lo, hi)` with `lo < hi` afterward).
+    /// Omitted when every feature carries explicit `limits`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    learned_limits: Option<Vec<(f64, f64)>>,
+    /// Temporary flat `[x_0..x_{k-1}, w, ...]` first-window buffer held only
+    /// while `first_window && cfg.has_learned_limits()`, bounded within
+    /// `max_state_bytes` and freed when the first window closes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    warm_buf: Vec<f64>,
+    /// Explicit-limit features that exceeded their configured `(lo, hi)` during
+    /// the first window; empty while in range and cleared once the first window
+    /// closes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    explicit_oob: Vec<ExplicitOob>,
+    /// One-time report raised when the first window closes with explicit limits
+    /// exceeded; drained by [`Self::take_limits_notice`] and omitted when `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pending_oob: Option<LimitsOutOfRange>,
 }
 
 impl HalfSpaceTrees {
     pub fn new(cfg: HalfSpaceTreesCfg) -> Result<Self, String> {
         cfg.validate()?;
         let n_all = cfg.n_trees * cfg.n_nodes();
-        let (feature, split) = build_trees(&cfg);
+        let (feature, split) = if cfg.has_learned_limits() {
+            (Vec::new(), Vec::new())
+        } else {
+            build_trees_explicit(&cfg)
+        };
         Ok(Self {
             l: vec![0.0; n_all],
             r: vec![0.0; n_all],
@@ -356,12 +617,28 @@ impl HalfSpaceTrees {
             feature,
             split,
             clock: cfg.window_clock.map(|_| SwapClock::default()),
+            learned_limits: None,
+            warm_buf: Vec::new(),
+            explicit_oob: Vec::new(),
+            pending_oob: None,
             cfg,
         })
     }
 
     pub fn cfg(&self) -> &HalfSpaceTreesCfg {
         &self.cfg
+    }
+
+    /// Learned (or mixed explicit/learned) feature bounds, `Some` once at least
+    /// one positive-weight row has been seen under learned limits.
+    pub fn learned_limits(&self) -> Option<&[(f64, f64)]> {
+        self.learned_limits.as_deref()
+    }
+
+    /// Drain the one-time notice raised when the first window closed with
+    /// feature values outside explicit `limits`.
+    pub fn take_limits_notice(&mut self) -> Option<LimitsOutOfRange> {
+        self.pending_oob.take()
     }
 
     /// True during the first tumbling window, before any reference profile
@@ -405,16 +682,6 @@ impl HalfSpaceTrees {
         self.n_learned
     }
 
-    #[inline]
-    fn child(&self, t_int: usize, i: usize, x: &[f64]) -> usize {
-        let feat = self.feature[t_int + i] as usize;
-        if x[feat] < self.split[t_int + i] {
-            2 * i + 1
-        } else {
-            2 * i + 2
-        }
-    }
-
     /// Whether the working period has closed for a row stamped `now`: the
     /// profile it reads is then the working one, swapped in (the module docs).
     #[inline]
@@ -434,6 +701,153 @@ impl HalfSpaceTrees {
             .is_some_and(|c| self.swap_due(c.place.peek(d_clock)))
     }
 
+    fn record_explicit_oob(&mut self, x: &[f64]) {
+        for (j, lim) in self.cfg.limits.iter().enumerate() {
+            let Some((lo, hi)) = *lim else {
+                continue;
+            };
+            let v = x[j];
+            if v < lo || v > hi {
+                let entry = match self.explicit_oob.iter_mut().find(|e| e.feat == j) {
+                    Some(e) => e,
+                    None => {
+                        self.explicit_oob.push(ExplicitOob {
+                            feat: j,
+                            below: None,
+                            above: None,
+                        });
+                        self.explicit_oob.last_mut().unwrap()
+                    }
+                };
+                if v < lo {
+                    entry.below = Some(entry.below.map_or(v, |b| b.min(v)));
+                }
+                if v > hi {
+                    entry.above = Some(entry.above.map_or(v, |a| a.max(v)));
+                }
+            }
+        }
+    }
+
+    fn flush_explicit_oob(&mut self) {
+        if self.explicit_oob.is_empty() {
+            return;
+        }
+        self.explicit_oob.sort_by_key(|e| e.feat);
+        let first = &self.explicit_oob[0];
+        let configured = self.cfg.limits[first.feat].unwrap_or((0.0, 1.0));
+        self.pending_oob = Some(LimitsOutOfRange {
+            first_feature: first.feat,
+            configured,
+            below: first.below,
+            above: first.above,
+            n_features_out: self.explicit_oob.len(),
+        });
+        self.explicit_oob.clear();
+        self.explicit_oob.shrink_to_fit();
+    }
+
+    fn record_warm_row(&mut self, x: &[f64], weight: f64) {
+        let k = self.cfg.n_features;
+        match &mut self.learned_limits {
+            None => {
+                let init: Vec<(f64, f64)> = self
+                    .cfg
+                    .limits
+                    .iter()
+                    .enumerate()
+                    .map(|(j, &lim)| lim.unwrap_or((x[j], x[j])))
+                    .collect();
+                self.learned_limits = Some(init);
+            }
+            Some(bounds) => {
+                for (j, (&lim, slot)) in self.cfg.limits.iter().zip(bounds.iter_mut()).enumerate() {
+                    if lim.is_none() {
+                        slot.0 = slot.0.min(x[j]);
+                        slot.1 = slot.1.max(x[j]);
+                    }
+                }
+            }
+        }
+        let stride = k + 1;
+        let max_rows = self.cfg.warm_row_cap();
+        let n_buf = self.warm_buf.len() / stride;
+        if n_buf < max_rows {
+            self.warm_buf.extend_from_slice(x);
+            self.warm_buf.push(weight);
+        } else if max_rows > 0 {
+            let seen = self.n_learned + 1;
+            let word = DrawStream::new(self.cfg.seed, self.cfg.group_hash, self.cfg.slot).word(
+                0,
+                LANE_HST_BUILD,
+                seen,
+            );
+            let idx = crate::philox::below(word, seen as usize);
+            if idx < max_rows {
+                let start = idx * stride;
+                self.warm_buf[start..start + k].copy_from_slice(x);
+                self.warm_buf[start + k] = weight;
+            }
+        }
+    }
+
+    fn close_first_window_learned(&mut self) {
+        let raw = self
+            .learned_limits
+            .as_deref()
+            .expect("first window closes after at least one learned row");
+        let finalized = finalize_bounds(&self.cfg, raw);
+        let (feature, split) = build_trees_normalized(&self.cfg, &finalized);
+        self.feature = feature;
+        self.split = split;
+        self.r.fill(0.0);
+        replay_warm_buf(
+            &self.cfg,
+            &self.feature,
+            &self.split,
+            &self.warm_buf,
+            self.n_learned,
+            self.w_sum,
+            &mut self.r,
+        );
+        self.l.fill(0.0);
+        self.learned_limits = Some(finalized);
+        self.warm_buf = Vec::new();
+        self.first_window = false;
+        self.counter = 0;
+        self.flush_explicit_oob();
+    }
+
+    /// Read-only score when a `window_clock` period-0 boundary has elapsed
+    /// under learned limits and a `predict` / weight-0 row inspects it before
+    /// the first positive-weight row of period 1 mutates state.
+    #[cold]
+    #[inline(never)]
+    fn score_pending_learned(&self, x: &[f64]) -> f64 {
+        if self.w_sum < self.cfg.min_weight {
+            return f64::NAN;
+        }
+        let Some(raw) = self.learned_limits.as_deref() else {
+            return f64::NAN;
+        };
+        if self.warm_buf.is_empty() {
+            return f64::NAN;
+        }
+        let finalized = finalize_bounds(&self.cfg, raw);
+        let (feature, split) = build_trees_normalized(&self.cfg, &finalized);
+        let mut r = vec![0.0; self.cfg.n_trees * self.cfg.n_nodes()];
+        replay_warm_buf(
+            &self.cfg,
+            &feature,
+            &split,
+            &self.warm_buf,
+            self.n_learned,
+            self.w_sum,
+            &mut r,
+        );
+        self.score_with(&feature, &split, &r, x)
+    }
+
     /// The clock form's row: the place moves on, and a learned row starts
     /// the first period or swaps the profiles when `due`.
     #[cold]
@@ -447,8 +861,12 @@ impl HalfSpaceTrees {
             if due {
                 self.r.copy_from_slice(&self.l);
                 self.l.fill(0.0);
+                let was_first = self.first_window;
                 self.first_window = false;
                 c.start = Some(at);
+                if was_first {
+                    self.flush_explicit_oob();
+                }
             } else if c.start.is_none() {
                 c.start = Some(at);
             }
@@ -460,7 +878,11 @@ impl HalfSpaceTrees {
     #[inline(always)]
     fn score_of(&self, x: &[f64], swapped: bool) -> f64 {
         if swapped {
-            self.score_against(&self.l, false, x)
+            if self.first_window && self.cfg.has_learned_limits() {
+                self.score_pending_learned(x)
+            } else {
+                self.score_against(&self.l, false, x)
+            }
         } else {
             self.score_against(&self.r, self.first_window, x)
         }
@@ -473,6 +895,11 @@ impl HalfSpaceTrees {
         if first || self.w_sum < self.cfg.min_weight {
             return f64::NAN;
         }
+        self.score_with(&self.feature, &self.split, r, x)
+    }
+
+    #[inline(always)]
+    fn score_with(&self, feature: &[u32], split: &[f64], r: &[f64], x: &[f64]) -> f64 {
         let ref_mass = r[0];
         if !(ref_mass > 0.0 && ref_mass.is_finite()) {
             return f64::NAN;
@@ -496,7 +923,7 @@ impl HalfSpaceTrees {
                     stopped = true;
                     break;
                 }
-                i = self.child(t_int, i, x);
+                i = child_in(feature, split, t_int, i, x);
                 pw <<= 1;
             }
             if !stopped {
@@ -534,27 +961,69 @@ impl OnlineModel for HalfSpaceTrees {
         }
         let due = self.clock.is_some() && self.clock_due(d_clock);
         out.pred.clear();
-        out.pred.push(self.score_of(x, due));
         out.n_eff = self.w_sum;
         out.extra = None;
+
+        // Learned limits still inside the first window.
+        if self.first_window && self.cfg.has_learned_limits() {
+            if due && weight > 0.0 {
+                if let Some(c) = self.clock.as_mut() {
+                    let at = c.place.step(d_clock);
+                    c.start = Some(at);
+                }
+                self.close_first_window_learned();
+                out.pred.push(self.score_of(x, false));
+                insert_mass(
+                    &self.cfg,
+                    &self.feature,
+                    &self.split,
+                    &mut self.l,
+                    x,
+                    weight,
+                );
+                self.w_sum += weight;
+                self.n_learned += 1;
+                return;
+            }
+            out.pred.push(self.score_of(x, due));
+            if let Some(c) = self.clock.as_mut() {
+                let at = c.place.step(d_clock);
+                if weight > 0.0 && c.start.is_none() {
+                    c.start = Some(at);
+                }
+            }
+            if weight > 0.0 {
+                self.record_explicit_oob(x);
+                self.record_warm_row(x, weight);
+                self.w_sum += weight;
+                self.n_learned += 1;
+                if let Some(window_rows) = self.cfg.window_rows {
+                    self.counter += 1;
+                    if self.counter == window_rows {
+                        self.close_first_window_learned();
+                    }
+                }
+            }
+            return;
+        }
+
+        out.pred.push(self.score_of(x, due));
 
         if self.clock.is_some() {
             self.clock_row(d_clock, weight, due);
         }
         if weight > 0.0 {
-            let n_int = self.cfg.n_internal();
-            let n_nodes = self.cfg.n_nodes();
-            let h = self.cfg.height;
-            for t in 0..self.cfg.n_trees {
-                let t_int = t * n_int;
-                let t_all = t * n_nodes;
-                let mut i = 0usize;
-                for _ in 0..h {
-                    self.l[t_all + i] += weight;
-                    i = self.child(t_int, i, x);
-                }
-                self.l[t_all + i] += weight;
+            if self.first_window {
+                self.record_explicit_oob(x);
             }
+            insert_mass(
+                &self.cfg,
+                &self.feature,
+                &self.split,
+                &mut self.l,
+                x,
+                weight,
+            );
             self.w_sum += weight;
             self.n_learned += 1;
             if let Some(window_rows) = self.cfg.window_rows {
@@ -562,8 +1031,12 @@ impl OnlineModel for HalfSpaceTrees {
                 if self.counter == window_rows {
                     self.r.copy_from_slice(&self.l);
                     self.l.fill(0.0);
+                    let was_first = self.first_window;
                     self.first_window = false;
                     self.counter = 0;
+                    if was_first {
+                        self.flush_explicit_oob();
+                    }
                 }
             }
         }
@@ -654,9 +1127,130 @@ impl OnlineModel for HalfSpaceTrees {
                 "its mass arrays contain a negative or non-finite value",
             ));
         }
-        let (feature, split) = build_trees(&m.cfg);
-        m.feature = feature;
-        m.split = split;
+        if !m.explicit_oob.is_empty() {
+            if !m.first_window {
+                return Err(crate::model::damaged(
+                    "half_space_trees",
+                    "it holds first-window out-of-range markers after the first window",
+                ));
+            }
+            for e in &m.explicit_oob {
+                if e.feat >= m.cfg.n_features
+                    || m.cfg.limits[e.feat].is_none()
+                    || (e.below.is_none() && e.above.is_none())
+                    || e.below.is_some_and(|v| !v.is_finite())
+                    || e.above.is_some_and(|v| !v.is_finite())
+                {
+                    return Err(crate::model::damaged(
+                        "half_space_trees",
+                        "its out-of-range markers are invalid",
+                    ));
+                }
+            }
+        }
+        let stride = m.cfg.n_features + 1;
+        if m.cfg.has_learned_limits() {
+            if m.first_window {
+                if !m.warm_buf.len().is_multiple_of(stride) {
+                    return Err(crate::model::damaged(
+                        "half_space_trees",
+                        "its first-window buffer has the wrong shape",
+                    ));
+                }
+                for row in m.warm_buf.chunks_exact(stride) {
+                    if !row[..m.cfg.n_features].iter().all(|v| v.is_finite())
+                        || !(row[m.cfg.n_features].is_finite() && row[m.cfg.n_features] > 0.0)
+                    {
+                        return Err(crate::model::damaged(
+                            "half_space_trees",
+                            "its first-window buffer holds a non-finite value or non-positive weight",
+                        ));
+                    }
+                }
+                if m.n_learned == 0 {
+                    if m.learned_limits.is_some() || !m.warm_buf.is_empty() {
+                        return Err(crate::model::damaged(
+                            "half_space_trees",
+                            "it holds learned bounds before any row was learned",
+                        ));
+                    }
+                } else {
+                    let Some(bounds) = &m.learned_limits else {
+                        return Err(crate::model::damaged(
+                            "half_space_trees",
+                            "its learned bounds are missing during the first window",
+                        ));
+                    };
+                    if bounds.len() != m.cfg.n_features
+                        || !bounds
+                            .iter()
+                            .all(|&(lo, hi)| lo.is_finite() && hi.is_finite() && lo <= hi)
+                        || m.warm_buf.is_empty()
+                    {
+                        return Err(crate::model::damaged(
+                            "half_space_trees",
+                            "its first-window learned bounds or buffer are damaged",
+                        ));
+                    }
+                }
+                m.feature = Vec::new();
+                m.split = Vec::new();
+            } else {
+                if !m.warm_buf.is_empty() {
+                    return Err(crate::model::damaged(
+                        "half_space_trees",
+                        "it still holds a first-window buffer after the first window",
+                    ));
+                }
+                let Some(bounds) = &m.learned_limits else {
+                    return Err(crate::model::damaged(
+                        "half_space_trees",
+                        "its learned bounds are missing after the first window",
+                    ));
+                };
+                if bounds.len() != m.cfg.n_features
+                    || !bounds
+                        .iter()
+                        .all(|&(lo, hi)| lo.is_finite() && hi.is_finite() && lo < hi)
+                {
+                    return Err(crate::model::damaged(
+                        "half_space_trees",
+                        "its learned bounds are not finite intervals with lo < hi",
+                    ));
+                }
+                let (feature, split) = build_trees_normalized(&m.cfg, bounds);
+                m.feature = feature;
+                m.split = split;
+            }
+        } else {
+            if m.learned_limits.is_some() || !m.warm_buf.is_empty() {
+                return Err(crate::model::damaged(
+                    "half_space_trees",
+                    "it holds learned-limits state under explicit limits",
+                ));
+            }
+            let (feature, split) = build_trees_explicit(&m.cfg);
+            m.feature = feature;
+            m.split = split;
+        }
+        if let Some(oob) = &m.pending_oob
+            && (m.first_window
+                || oob.first_feature >= m.cfg.n_features
+                || m.cfg.limits[oob.first_feature].is_none()
+                || oob.n_features_out == 0
+                || oob.n_features_out > m.cfg.n_features
+                || !(oob.configured.0.is_finite()
+                    && oob.configured.1.is_finite()
+                    && oob.configured.0 < oob.configured.1)
+                || (oob.below.is_none() && oob.above.is_none())
+                || oob.below.is_some_and(|v| !v.is_finite())
+                || oob.above.is_some_and(|v| !v.is_finite()))
+        {
+            return Err(crate::model::damaged(
+                "half_space_trees",
+                "its pending out-of-range notice is invalid",
+            ));
+        }
         Ok(m)
     }
 }
@@ -674,7 +1268,7 @@ mod tests {
             n_trees: 10,
             height: 6,
             window_rows: Some(32),
-            limits: vec![(0.0, 1.0), (0.0, 1.0)],
+            limits: vec![Some((0.0, 1.0)), Some((0.0, 1.0))],
             min_weight: 0.0,
             seed: 42,
             group_hash: 0,
@@ -800,7 +1394,7 @@ mod tests {
             n_trees: 3,
             height: 3,
             window_rows: Some(8),
-            limits: vec![(0.0, 1.0), (-2.0, 3.0), (10.0, 10.5)],
+            limits: vec![Some((0.0, 1.0)), Some((-2.0, 3.0)), Some((10.0, 10.5))],
             ..cfg()
         };
         let mut h = HalfSpaceTrees::new(c.clone()).unwrap();
@@ -835,7 +1429,8 @@ mod tests {
             let x: Vec<f64> = c
                 .limits
                 .iter()
-                .map(|&(a, b)| {
+                .map(|lim| {
+                    let (a, b) = lim.unwrap();
                     s = s
                         .wrapping_mul(6_364_136_223_846_793_005)
                         .wrapping_add(1_442_695_040_888_963_407);
@@ -923,5 +1518,258 @@ mod tests {
         let mut bad2 = h.clone();
         bad2.counter = bad2.cfg.window_rows.unwrap();
         assert!(HalfSpaceTrees::restore(&bad2.state()).is_err());
+    }
+
+    fn learned_cfg(n_features: usize, window_rows: usize) -> HalfSpaceTreesCfg {
+        HalfSpaceTreesCfg {
+            n_features,
+            n_trees: 10,
+            height: 6,
+            window_rows: Some(window_rows),
+            limits: vec![None; n_features],
+            min_weight: 0.0,
+            seed: 42,
+            group_hash: 0,
+            slot: 0,
+            max_state_bytes: None,
+            window_clock: None,
+        }
+    }
+
+    /// Deterministic standard-normal-like LCG draws via Irwin-Hall (sum of 12
+    /// uniforms minus 6, exact mean 0, variance 1).
+    fn lcg_normal(state: &mut u64) -> f64 {
+        let mut acc = 0.0;
+        for _ in 0..12 {
+            *state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            acc += ((*state >> 11) as f64) * TWO_M53_TEST;
+        }
+        acc - 6.0
+    }
+
+    #[test]
+    fn learned_limits_separate_zscored_outliers_without_inversion() {
+        let w = 100;
+        let mut h = HalfSpaceTrees::new(learned_cfg(2, w)).unwrap();
+        let mut s = 99_123u64;
+        let mut inlier_scores = Vec::new();
+        let mut outlier_scores = Vec::new();
+        for i in 0..500 {
+            let mut x = [lcg_normal(&mut s), lcg_normal(&mut s)];
+            let is_outlier = i >= w && i % 50 == 0;
+            if is_outlier {
+                x = [-6.0, -6.0];
+            }
+            let sc = h.step(&x, &[], 1.0, 1.0).pred[0];
+            if i < w {
+                assert!(sc.is_nan());
+            } else if is_outlier {
+                outlier_scores.push(sc);
+            } else {
+                inlier_scores.push(sc);
+            }
+        }
+        inlier_scores.sort_by(f64::total_cmp);
+        outlier_scores.sort_by(f64::total_cmp);
+        let in_med = inlier_scores[inlier_scores.len() / 2];
+        let out_med = outlier_scores[outlier_scores.len() / 2];
+        assert!(
+            out_med > in_med + 0.05,
+            "outlier median {out_med} should exceed inlier median {in_med}"
+        );
+        assert!(h.take_limits_notice().is_none());
+        assert!(h.warm_buf.is_empty());
+    }
+
+    #[test]
+    fn learned_limits_are_per_feature_affine_equivariant() {
+        let w = 40;
+        let mut h1 = HalfSpaceTrees::new(learned_cfg(3, w)).unwrap();
+        let mut h2 = HalfSpaceTrees::new(learned_cfg(3, w)).unwrap();
+        let scales = [1e-4, 1.0, 1e4];
+        let shifts = [-75.0, 0.25, 12_345.0];
+        let mut s = 77_777u64;
+        for i in 0..160 {
+            let x = [lcg_normal(&mut s), lcg_normal(&mut s), lcg_normal(&mut s)];
+            let xs = [
+                scales[0] * x[0] + shifts[0],
+                scales[1] * x[1] + shifts[1],
+                scales[2] * x[2] + shifts[2],
+            ];
+            let s1 = h1.step(&x, &[], 1.0, 1.0).pred[0];
+            let s2 = h2.step(&xs, &[], 1.0, 1.0).pred[0];
+            if i < w {
+                assert!(s1.is_nan() && s2.is_nan());
+            } else {
+                assert!(
+                    (s1 - s2).abs() < 1e-12,
+                    "row {i}: affine scores parted ({s1} vs {s2})"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn learned_limits_handle_constant_and_extreme_features_without_nan() {
+        for &c in &[0.0, 0.5, -1e-4, 1e4, f64::MAX, -f64::MAX, 5e-324] {
+            let (a, b) = nondegenerate_bounds(c, c);
+            assert!(a.is_finite() && b.is_finite() && a < b, "c={c}: ({a}, {b})");
+        }
+        let w = 20;
+        let mut h = HalfSpaceTrees::new(learned_cfg(1, w)).unwrap();
+        for _ in 0..w {
+            assert!(h.step(&[0.5], &[], 1.0, 1.0).pred[0].is_nan());
+        }
+        let same = h.predict(&[0.5], 1.0).pred[0];
+        let far = h.predict(&[0.99], 1.0).pred[0];
+        assert!(
+            same.is_finite() && far.is_finite() && far > same,
+            "{far} vs {same}"
+        );
+    }
+
+    #[test]
+    fn learned_limits_ignore_zero_weight_rows_and_survive_restore_mid_window() {
+        let w = 20;
+        let mut whole = HalfSpaceTrees::new(learned_cfg(2, w)).unwrap();
+        let mut with_zeros = HalfSpaceTrees::new(learned_cfg(2, w)).unwrap();
+        // Extreme leading zero-weight rows must not poison learned bounds or warm_buf.
+        for _ in 0..5 {
+            let step = with_zeros.step(&[-1e6, 1e6], &[], 1.0, 0.0);
+            assert!(step.pred[0].is_nan());
+        }
+        assert!(with_zeros.learned_limits().is_none());
+        assert!(with_zeros.warm_buf.is_empty());
+
+        let mut s = 55_555u64;
+        for i in 0..60 {
+            let x = [lcg_normal(&mut s), lcg_normal(&mut s)];
+            let wt = if i % 3 == 0 { 2.0 } else { 1.0 };
+            if i == 10 || i == 25 {
+                let bytes = rmp_serde::to_vec_named(&with_zeros.state()).unwrap();
+                with_zeros =
+                    HalfSpaceTrees::restore(&rmp_serde::from_slice(&bytes).unwrap()).unwrap();
+            }
+            if i % 7 == 2 {
+                let z = with_zeros.step(&[1e5, -1e5], &[], 1.0, 0.0);
+                let p = whole.predict(&[1e5, -1e5], 1.0);
+                assert_eq!(z.pred[0].to_bits(), p.pred[0].to_bits());
+            }
+            let a = whole.step(&x, &[], 1.0, wt);
+            let b = with_zeros.step(&x, &[], 1.0, wt);
+            assert_eq!(a.pred[0].to_bits(), b.pred[0].to_bits(), "row {i}");
+            assert_eq!(a.n_eff.to_bits(), b.n_eff.to_bits(), "row {i}");
+        }
+    }
+
+    #[test]
+    fn explicit_limits_raise_oob_notice_once_when_exceeded_and_none_in_range() {
+        // Out of range: z-scored values under explicit (0, 1) raise once at window close,
+        // including across a save/restore mid-window-1.
+        let mut h = HalfSpaceTrees::new(cfg()).unwrap();
+        for i in 0..32 {
+            let x = if i == 5 {
+                [-1.5, 0.5]
+            } else if i == 20 {
+                [2.25, -0.75]
+            } else {
+                [0.5, 0.5]
+            };
+            h.step(&x, &[], 1.0, 1.0);
+            if i == 12 {
+                let bytes = rmp_serde::to_vec_named(&h.state()).unwrap();
+                h = HalfSpaceTrees::restore(&rmp_serde::from_slice(&bytes).unwrap()).unwrap();
+            }
+            if i < 31 {
+                assert!(h.take_limits_notice().is_none());
+            }
+        }
+        let oob = h.take_limits_notice().expect("OOB notice at window close");
+        assert_eq!(oob.first_feature, 0);
+        assert_eq!(oob.configured, (0.0, 1.0));
+        assert_eq!(oob.below, Some(-1.5));
+        assert_eq!(oob.above, Some(2.25));
+        assert_eq!(oob.n_features_out, 2);
+        // Only once: draining again and stepping further windows produces None.
+        assert!(h.take_limits_notice().is_none());
+        for _ in 0..40 {
+            h.step(&[-10.0, 10.0], &[], 1.0, 1.0);
+            assert!(h.take_limits_notice().is_none());
+        }
+
+        // In range: [0, 1] values produce no notice.
+        let mut h_in = HalfSpaceTrees::new(cfg()).unwrap();
+        for i in 0..64 {
+            let x = [(i % 10) as f64 / 10.0, 1.0 - (i % 10) as f64 / 10.0];
+            h_in.step(&x, &[], 1.0, 1.0);
+            assert!(h_in.take_limits_notice().is_none());
+        }
+    }
+
+    #[test]
+    fn learned_limits_reservoir_caps_warm_buffer_within_max_state_bytes() {
+        // Set cap just enough for base + 12 buffered rows, while window_rows = 60.
+        let mut c = learned_cfg(2, 60);
+        let cap = c.state_bytes() + 12 * c.warm_row_bytes();
+        c.max_state_bytes = Some(cap);
+        assert_eq!(c.warm_row_cap(), 12);
+        let mut h1 = HalfSpaceTrees::new(c.clone()).unwrap();
+        let mut h2 = HalfSpaceTrees::new(c).unwrap();
+        let mut s = 123_456u64;
+        for i in 0..100 {
+            let x = [lcg_normal(&mut s), lcg_normal(&mut s)];
+            let w = if i % 4 == 0 { 0.5 } else { 1.5 };
+            if i == 30 {
+                assert_eq!(h1.warm_buf.len(), 12 * 3);
+                let bytes = rmp_serde::to_vec_named(&h1.state()).unwrap();
+                h1 = HalfSpaceTrees::restore(&rmp_serde::from_slice(&bytes).unwrap()).unwrap();
+            }
+            let a = h1.step(&x, &[], 1.0, w).pred[0];
+            let b = h2.step(&x, &[], 1.0, w * 5.0).pred[0];
+            if i < 60 {
+                assert!(a.is_nan() && b.is_nan());
+            } else {
+                assert!((a - b).abs() < 1e-13, "row {i}: {a} vs {b}");
+            }
+        }
+        assert!(h1.warm_buf.is_empty());
+    }
+
+    #[test]
+    fn learned_limits_damaged_states_are_refused() {
+        let mut h = HalfSpaceTrees::new(learned_cfg(2, 10)).unwrap();
+        for i in 0..5 {
+            h.step(&[i as f64, -(i as f64)], &[], 1.0, 1.0);
+        }
+        // Truncated warm_buf
+        let mut bad = h.clone();
+        bad.warm_buf.pop();
+        assert!(HalfSpaceTrees::restore(&bad.state()).is_err());
+        // Non-positive weight in warm_buf
+        let mut bad = h.clone();
+        bad.warm_buf[2] = 0.0;
+        assert!(HalfSpaceTrees::restore(&bad.state()).is_err());
+        // Missing learned_limits while warming with learned rows
+        let mut bad = h.clone();
+        bad.learned_limits = None;
+        assert!(HalfSpaceTrees::restore(&bad.state()).is_err());
+        // Finish first window
+        for i in 5..10 {
+            h.step(&[i as f64, -(i as f64)], &[], 1.0, 1.0);
+        }
+        // Non-empty warm_buf after first window
+        let mut bad = h.clone();
+        bad.warm_buf = vec![0.0, 0.0, 1.0];
+        assert!(HalfSpaceTrees::restore(&bad.state()).is_err());
+        // Degenerate learned_limits (lo == hi) after first window
+        let mut bad = h.clone();
+        bad.learned_limits = Some(vec![(1.0, 1.0), (-9.0, 0.0)]);
+        assert!(HalfSpaceTrees::restore(&bad.state()).is_err());
+        // Learned limits present under explicit config
+        let mut exp = HalfSpaceTrees::new(cfg()).unwrap();
+        exp.learned_limits = Some(vec![(0.0, 1.0), (0.0, 1.0)]);
+        assert!(HalfSpaceTrees::restore(&exp.state()).is_err());
     }
 }

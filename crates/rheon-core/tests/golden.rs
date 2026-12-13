@@ -3358,7 +3358,7 @@ fn half_space_trees_golden() {
         n_trees: 8,
         height: 5,
         window_rows: Some(15),
-        limits: vec![(-3.0, 3.0); 2],
+        limits: vec![Some((-3.0, 3.0)); 2],
         min_weight: 0.0,
         seed: 11,
         group_hash: 0,

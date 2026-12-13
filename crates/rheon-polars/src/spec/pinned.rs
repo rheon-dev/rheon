@@ -166,6 +166,59 @@ impl<'de> Deserialize<'de> for RidgePin {
     }
 }
 
+/// A pinned `half_space_trees` default limit for a feature omitted from
+/// `limits`: a fixed `[lo, hi]` interval (2.1.0's `[0.0, 1.0]`), or `"learned"`
+/// (learned from the withheld first window, schema 74's default).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum LimitPin {
+    Fixed([f64; 2]),
+    Learned,
+}
+
+impl Serialize for LimitPin {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        match *self {
+            Self::Fixed(bounds) => bounds.serialize(s),
+            Self::Learned => s.serialize_str("learned"),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for LimitPin {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct V;
+        impl<'de> serde::de::Visitor<'de> for V {
+            type Value = LimitPin;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("a [lo, hi] pair or \"learned\"")
+            }
+            fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<LimitPin, E> {
+                if v == "learned" {
+                    Ok(LimitPin::Learned)
+                } else {
+                    Err(E::custom(format!("expected \"learned\", got {v:?}")))
+                }
+            }
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(
+                self,
+                mut seq: A,
+            ) -> Result<LimitPin, A::Error> {
+                let lo: f64 = seq
+                    .next_element()?
+                    .ok_or_else(|| serde::de::Error::invalid_length(0, &self))?;
+                let hi: f64 = seq
+                    .next_element()?
+                    .ok_or_else(|| serde::de::Error::invalid_length(1, &self))?;
+                if seq.next_element::<serde::de::IgnoredAny>()?.is_some() {
+                    return Err(serde::de::Error::invalid_length(3, &self));
+                }
+                Ok(LimitPin::Fixed([lo, hi]))
+            }
+        }
+        d.deserialize_any(V)
+    }
+}
+
 /// The defaults a spec resolved to, by the spec's own names; each `None`
 /// where the spec gives the setting, or it does not apply.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -228,9 +281,10 @@ pub struct Pinned {
     pub reg_covar: Option<Num>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub alpha: Option<Num>,
-    /// `half_space_trees`' range of each feature `limits` leaves out.
+    /// `half_space_trees`' range of each feature `limits` leaves out:
+    /// `"learned"` in schema 74; `[0.0, 1.0]` in 2.1.0.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limits: Option<BTreeMap<String, [f64; 2]>>,
+    pub limits: Option<BTreeMap<String, LimitPin>>,
     /// The Hoeffding tree classifier's split test: `"hoeffding"`, the
     /// Hoeffding bound on the information gain.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -435,28 +489,33 @@ pub(crate) fn with_code_defaults<R>(moved: &[(&'static str, f64)], f: impl FnOnc
 /// `spec` with each pin spelled out as the setting it stands for, and no
 /// pins: what two specs are compared as at a load.
 pub(crate) fn canonical(mut spec: Spec) -> Spec {
-    let Some(p) = spec.pinned.take() else {
-        return spec;
-    };
-    let p = *p;
-    macro_rules! spell {
-        ($k:ident, $ex:ident, $put:ident, $d:ident) => {
-            if typed(|p| &p.$k, spec.$ex()).is_none()
-                && let Some(v) = p.$k
-            {
-                spec.$put(v);
-            }
-        };
-    }
-    plain_keys!(spell);
-    if let Some(o) = p.drift_options {
-        merge_options(spec.drift_options.get_or_insert_default(), &o);
-    }
-    if let (ModelKind::HalfSpaceTrees(h), Some(given)) = (&mut spec.model, p.limits) {
-        let limits = h.limits.get_or_insert_default();
-        for (f, v) in given {
-            limits.entry(f).or_insert(v);
+    if let Some(p) = spec.pinned.take() {
+        let p = *p;
+        macro_rules! spell {
+            ($k:ident, $ex:ident, $put:ident, $d:ident) => {
+                if typed(|p| &p.$k, spec.$ex()).is_none()
+                    && let Some(v) = p.$k
+                {
+                    spec.$put(v);
+                }
+            };
         }
+        plain_keys!(spell);
+        if let Some(o) = p.drift_options {
+            merge_options(spec.drift_options.get_or_insert_default(), &o);
+        }
+        if let (ModelKind::HalfSpaceTrees(h), Some(given)) = (&mut spec.model, p.limits) {
+            for (f, v) in given {
+                if let LimitPin::Fixed(bounds) = v {
+                    h.limits.get_or_insert_default().entry(f).or_insert(bounds);
+                }
+            }
+        }
+    }
+    if let ModelKind::HalfSpaceTrees(h) = &mut spec.model
+        && h.limits.as_ref().is_some_and(BTreeMap::is_empty)
+    {
+        h.limits = None;
     }
     spec
 }
@@ -598,7 +657,7 @@ impl Spec {
             self.pinned.get_or_insert_default().drift_options = Some(o);
         }
         if self.pins().is_none_or(|p| p.limits.is_none())
-            && let Some(l) = self.d_limits()
+            && let Some(l) = self.d_limits(era)
         {
             self.pinned.get_or_insert_default().limits = Some(l);
         }
@@ -631,7 +690,12 @@ impl Spec {
         if let (ModelKind::HalfSpaceTrees(mine), ModelKind::HalfSpaceTrees(theirs)) =
             (&s.model, &file.model)
         {
-            let mut l = theirs.limits.clone().unwrap_or_default();
+            let mut l: BTreeMap<String, LimitPin> = theirs
+                .limits
+                .iter()
+                .flatten()
+                .map(|(f, &v)| (f.clone(), LimitPin::Fixed(v)))
+                .collect();
             for (f, v) in p.limits.take().unwrap_or_default() {
                 l.entry(f).or_insert(v);
             }
@@ -1268,16 +1332,20 @@ impl Spec {
         }
     }
 
-    fn d_limits(&self) -> Option<BTreeMap<String, [f64; 2]>> {
+    fn d_limits(&self, era: Era) -> Option<BTreeMap<String, LimitPin>> {
         let ModelKind::HalfSpaceTrees(h) = &self.model else {
             return None;
         };
         let given = h.limits.as_ref();
-        let l: BTreeMap<String, [f64; 2]> = self
+        let pin = match era {
+            Era::Current => LimitPin::Learned,
+            Era::Released => LimitPin::Fixed([0.0, 1.0]),
+        };
+        let l: BTreeMap<String, LimitPin> = self
             .features
             .iter()
             .filter(|f| given.is_none_or(|g| !g.contains_key(*f)))
-            .map(|f| (f.clone(), [0.0, 1.0]))
+            .map(|f| (f.clone(), pin))
             .collect();
         (!l.is_empty()).then_some(l)
     }
@@ -1563,14 +1631,16 @@ mod tests {
     /// - `hac_kernel`: from Bartlett's window to the truncated one under a declared horizon (review 1211, HSP-04);
     /// - `l2` and `standardize`: `ftrl` defaults `0.0` and `true` (review 1211, GLM-01);
     /// - `learning_rate`, `power`, `schedule`: `sgd` decay-matched default under finite decay (review 1211, GLM-03);
+    /// - `limits`: `half_space_trees` learns omitted feature bounds from the first window (`"learned"`) instead of `[0.0, 1.0]` (review 1211, TREE-08/RUN-09);
     /// - `ridge`: from absolute `1e-6` to variance-relative `{"relative": 1e-6}` on unstandardized mean-scale `ewridge`, `huber`, and `quantile` (review 1211, EWR-02/GLM-02);
     /// - `selection_half_life`: from `"own"` to the grid's geometric-mean half-life (review 1211, STR-01).
-    const MOVED: [&str; 10] = [
+    const MOVED: [&str; 11] = [
         "average_eta",
         "error_inflation_form",
         "hac_kernel",
         "l2",
         "learning_rate",
+        "limits",
         "power",
         "ridge",
         "schedule",

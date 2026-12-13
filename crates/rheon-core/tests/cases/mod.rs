@@ -16,6 +16,7 @@ use rheon_core::*;
 
 #[path = "../garch_series/mod.rs"]
 mod garch_series;
+mod hst_learned;
 mod tree_local_conformal;
 mod tree_nb_prior;
 
@@ -6686,6 +6687,8 @@ pub fn all() -> Vec<Case> {
             targets: Targets::None,
             before: 40,
         },
+        hst_learned::learned(),
+        hst_learned::learned_warming(),
         // Robust random cut forest (paper's cut): past FIFO evictions with free
         // nodes/boxes populated, and shingled (`shingle_size = 3`).
         case!(
@@ -7397,7 +7400,7 @@ fn half_space_trees_cfg() -> HalfSpaceTreesCfg {
         n_trees: 4,
         height: 4,
         window_rows: Some(15),
-        limits: vec![(-2.0, 4.0); K],
+        limits: vec![Some((-2.0, 4.0)); K],
         min_weight: 0.0,
         seed: 11,
         group_hash: 0x8765_4321,

@@ -101,3 +101,36 @@ def test_a_default_spelled_out_loads_and_another_value_is_refused() -> None:
         other = _spec(_builder(**{key: another}))
         with pytest.raises(ValueError, match=f"do not match.*{key}"):
             rp.ModelBank.load_bytes(data, [other])
+
+
+def test_hst_saved_with_explicit_limits_goes_on_under_them_when_omitted() -> None:
+    """A half_space_trees bank saved with explicit (0, 1) limits continues under
+    (0, 1) when loaded with default limits=None and warns once, while a fresh
+    bank learns limits from the first window."""
+    df = _frame(160)
+    explicit = rp.spec.half_space_trees(
+        "h",
+        features=["x0", "x1"],
+        n_trees=6,
+        height=4,
+        window_rows=20,
+        limits={"x0": (0.0, 1.0), "x1": (0.0, 1.0)},
+        seed=7,
+    )
+    default = rp.spec.half_space_trees(
+        "h", features=["x0", "x1"], n_trees=6, height=4, window_rows=20, seed=7
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", rheon.ReadinessWarning)
+        bank = rp.ModelBank([explicit])
+        bank.fit_predict(df.head(60))
+        saved = bank.save_bytes()
+        went_on = bank.fit_predict(df.slice(60))
+    loaded = rp.ModelBank.load_bytes(saved, [default])
+    with pytest.warns(rheon.ReadinessWarning, match=r"limits goes on"):
+        resumed = loaded.fit_predict(df.slice(60))
+    plt.assert_frame_equal(resumed, went_on)
+    fresh_bank = rp.ModelBank([default])
+    fresh_bank.fit_predict(df.head(60))
+    fresh = fresh_bank.fit_predict(df.slice(60))
+    assert not fresh.equals(went_on)

@@ -34,6 +34,46 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Changed
 
+- **`half_space_trees` learns omitted feature `limits` from the first window by
+  default, warns once when explicit `limits` are exceeded, and documents its
+  path-sum formula** (review 2026-12-11, TREE-08 and RUN-09; the user,
+  2026-12-12). Previously, every feature omitted from `limits` defaulted to
+  `(0.0, 1.0)`, sending out-of-range rows onto boundary leaves and silently
+  inverting anomaly scores on z-scored or arbitrary-scale streams (for example,
+  on standard-normal features with 1% outliers at `-6 sd`, outlier median
+  scores fell below inlier medians at `0.6975 < 0.9759` for `k = 2` and
+  `0.8475 < 0.9825` for `k = 4`, with no warning). By default (`limits=None`,
+  or any feature omitted from a partial `limits` mapping), `half_space_trees`
+  now learns each omitted feature's `(min, max)` range from the positive-weight
+  rows of the withheld first tumbling window and expands it symmetrically by
+  half its span (`[min - 0.5 * span, max + 0.5 * span]`, placing the observed
+  support in the middle half of the workspace so splits cover both interior
+  structure and exterior outliers; zero-weight rows leave learned bounds
+  unchanged, and constant features where `min == max` receive a
+  scale-equivariant symmetric box). When the first window closes, trees are
+  built on the unit hypercube `[0, 1]^k`, mapped linearly onto each feature's
+  resolved `(lo, hi)` for per-feature shift and positive-scale equivariance,
+  and populated by replaying a temporary first-window buffer (strictly bounded
+  within `max_state_bytes` and freed once the first window closes) into the
+  reference profile `r`, so scores begin from the second window onward (after
+  the fix, the same `-6 sd` outlier medians rise to `0.9963 > 0.7875` for
+  `k = 2` and `0.9958 > 0.6341` for `k = 4`, and per-feature `1e-4..1e4`
+  shift/scale transforms produce `0.0` score difference). Passing explicit `limits`
+  preserves exact bit-for-bit `river.anomaly.HalfSpaceTrees` parity with no
+  first-window row buffer and emits a one-time `ReadinessWarning` if any
+  explicit feature's first-window values fall outside its configured bounds.
+  Both `docs/models/bandits-anomalies.md` and `rheon.spec.half_space_trees`
+  now state the exact path-sum scoring equation that `hst.rs` computes in place
+  of the stale terminal-node formula. *State*: schema 74 adds `#[serde(default)]`
+  fields omitted under explicit limits, and `spec/pinned.rs` pins 2.1.0's
+  `[0.0, 1.0]` per omitted feature for pre-74 saved states, so every `v61..v73`
+  fixture and released 2.1.0 state continues to the bit with zero rule 5
+  exception; schema-74 `bank_pinned` regenerated and new schema-74 core
+  fixtures `half_space_trees_learned` and `half_space_trees_learned_warming`
+  freeze the new forms. *Oracles*: `half_space_trees.river` re-run on its moved
+  output hash with zero raises (`roc_auc` 1.0, `auc_gap` 0.0). Moves:
+  `half_space_trees.*`.
+
 - **`kalman` under `smooth_span` writes per-target `smoothed_coef_<t>` and
   `smoothed_se_coef_<t>` lists without cross-target null padding** (review
   2026-12-11, SSP-07; the user, 2026-12-12). Rather than interleaving targets
