@@ -5,11 +5,11 @@
 
 use polars::prelude::*;
 use rheon_bench::{
-    BANK_CASES, BAR_CASES, BAR_GROUPS, CLOCK_CASES, GROUPS, INVERT_CASE, MODEL_CASES, ROWS,
-    SILENT_CASES, SPAN_CASE, WARM_ROWS, WIDE_CASES, WIDE_ROWS, WINDOW_CASES, bank_setup,
-    bars_setup, clock_setup, model_setup, rheon_budget_bank_rows, rheon_budget_bars_rows,
-    rheon_budget_clock_rows, rheon_budget_model_rows, rheon_budget_windows_rows, spec,
-    windows_setup,
+    BANK_CASES, BAR_CASES, BAR_GROUPS, CLOCK_CAP_BANK_CASES, CLOCK_CASES, CLOCK_EMBARGO_40K_ROWS,
+    GROUPS, INVERT_CASE, MODEL_CASES, ROWS, SILENT_CASES, SMOOTH_SPAN_ROWS, SPAN_CASE, WARM_ROWS,
+    WIDE_CASES, WIDE_ROWS, WINDOW_CASES, bank_setup, bars_setup, clock_setup, model_setup,
+    rheon_budget_bank_rows, rheon_budget_bars_rows, rheon_budget_clock_rows,
+    rheon_budget_model_rows, rheon_budget_windows_rows, spec, windows_setup,
 };
 use rheon_polars::{AnyModel, ChunkOut, PAR_MIN_ROWS, Stream};
 
@@ -32,6 +32,7 @@ fn the_bench_names_every_case_and_nothing_else() {
         .chain(CLOCK_CASES)
         .chain(BANK_CASES)
         .chain(WIDE_CASES)
+        .chain(CLOCK_CAP_BANK_CASES)
         .chain(WINDOW_CASES)
         .chain(BAR_CASES)
         .chain(rheon_bench::poll::POLL_CASES)
@@ -437,4 +438,68 @@ fn the_poll_cases_are_one_workload_two_ways() {
     for (x, y) in plain.banks.iter().zip(&arrow.banks) {
         assert_eq!(x.save_bytes().unwrap(), y.save_bytes().unwrap());
     }
+}
+
+/// The two clock-cap bank cases (`HSP-05` 40k clocked embargo+breaks+spec and
+/// `SSP-06` Kalman `smooth_span` at default 256 KiB cap) run their full blocks
+/// past warm-up and emit finite diagnostics / smoothed lists.
+#[test]
+fn every_clock_cap_bank_case_emits_its_full_block() {
+    for (id, expected_rows) in [
+        ("bank_clock_embargo_breaks_spec_40k", CLOCK_EMBARGO_40K_ROWS),
+        ("bank_kalman_smooth_span", SMOOTH_SPAN_ROWS),
+    ] {
+        assert!(CLOCK_CAP_BANK_CASES.contains(&id), "{id}");
+        let mut run = bank_setup(id);
+        assert_eq!(run.bank.threads().asked(), Some(1), "{id}");
+        let before = run.bank.rows_fed();
+        let out = rheon_budget_bank_rows(&mut run);
+        assert_eq!(run.bank.rows_fed() - before, expected_rows as u64, "{id}");
+        let fields = out[0]
+            .as_materialized_series()
+            .struct_()
+            .expect("a struct")
+            .fields_as_series();
+        let pred = fields
+            .iter()
+            .find(|f| f.name() == "pred_y0")
+            .expect("pred_y0");
+        assert_eq!(pred.len(), expected_rows, "{id}");
+        assert_eq!(pred.null_count(), 0, "{id}: pred_y0 has nulls");
+        let vals = pred.f64().expect("f64");
+        assert!(vals.into_no_null_iter().all(f64::is_finite), "{id}");
+        if id == "bank_clock_embargo_breaks_spec_40k" {
+            for diag in ["cusum_y0", "ramsey_reset_y0"] {
+                let s = fields
+                    .iter()
+                    .find(|f| f.name() == diag)
+                    .unwrap_or_else(|| panic!("{id}: missing {diag}"));
+                assert!(
+                    s.null_count() < expected_rows / 10,
+                    "{id}: {diag} mostly null ({}/{})",
+                    s.null_count(),
+                    expected_rows
+                );
+                assert!(
+                    s.f64().expect("f64").iter().flatten().all(f64::is_finite),
+                    "{id}: {diag} non-finite"
+                );
+            }
+        } else {
+            for sm in ["smoothed_coef", "smoothed_se_coef", "smoothed_for_y0"] {
+                let s = fields
+                    .iter()
+                    .find(|f| f.name() == sm)
+                    .unwrap_or_else(|| panic!("{id}: missing {sm}"));
+                assert_eq!(s.len(), expected_rows, "{id}: {sm}");
+                assert!(
+                    s.null_count() < expected_rows / 4,
+                    "{id}: {sm} mostly null ({}/{})",
+                    s.null_count(),
+                    expected_rows
+                );
+            }
+        }
+    }
+    assert_eq!(CLOCK_CAP_BANK_CASES.len(), 2);
 }

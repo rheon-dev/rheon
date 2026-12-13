@@ -307,6 +307,25 @@ pub const WIDE_CASES: &[&str] = &["bank_ew_cov_wide_t1"];
 /// Rows in a wide case's measured block.
 pub const WIDE_ROWS: usize = 8_192;
 
+/// Clock-bounded bank cases that verify the O(n) clock-stamp shadow pre-filter
+/// skips the state-cap pre-pass on safe multi-thousand-row chunks (`HSP-05`,
+/// `SSP-06`, §6.7.4):
+/// - `bank_clock_embargo_breaks_spec_40k`: clocked `embargo` + `emit_breaks`
+///   + `emit_specification` on a 40,000-row chunk at the default 256 KiB cap.
+/// - `bank_kalman_smooth_span`: `kalman` (`k = 5`, `emit_smoothed_se`) with
+///   `smooth_span` at the default 256 KiB cap over a 2,000-row chunk.
+pub const CLOCK_CAP_BANK_CASES: &[&str] = &[
+    "bank_clock_embargo_breaks_spec_40k",
+    "bank_kalman_smooth_span",
+];
+
+/// Rows in `bank_clock_embargo_breaks_spec_40k`'s measured block.
+pub const CLOCK_EMBARGO_40K_ROWS: usize = 40_000;
+
+/// Rows in `bank_kalman_smooth_span`'s measured block (past the naive
+/// `span_row_bytes * chunk_rows > 256 KiB` pre-pass threshold).
+pub const SMOOTH_SPAN_ROWS: usize = 2_000;
+
 /// A clock step of a second on average, irregular: 0.5, 1, 1.5 or 2.
 fn step_of(draw: f64) -> f64 {
     0.5 * (1.0 + (4.0 * draw).floor().min(3.0))
@@ -601,6 +620,33 @@ fn case_spec(id: &str) -> (Value, Shape) {
             s["embargo"] = json!(1250.0);
             (s, Shape::Linear)
         }
+        // Clocked embargo + breaks + specification on a 40,000-row chunk at the
+        // default 256 KiB cap (HSP-05): naive `rows * row_bytes` trips the cap
+        // pre-pass, while the O(n) clock-stamp shadow proves the rings hold ~16
+        // rows and skips the pre-pass.
+        "bank_clock_embargo_breaks_spec_40k" => {
+            let mut s = fit(json!({"type": "ewridge"}), 5);
+            s["embargo"] = json!(10.0);
+            s["emit_breaks"] = json!(true);
+            s["emit_specification"] = json!(true);
+            (s, Shape::Linear)
+        }
+        // Kalman smooth_span with SE at the default 256 KiB cap over a 2,000-row
+        // chunk (SSP-06, §6.7.4): naive bound trips above 361 rows, while the
+        // clock-stamp shadow skips the pre-pass and flat CSR buffers + split
+        // pass avoid per-row allocations.
+        "bank_kalman_smooth_span" => (
+            fit(
+                json!({
+                    "type": "kalman",
+                    "coef_half_life": 2000.0,
+                    "smooth_span": 12.5,
+                    "emit_smoothed_se": true,
+                }),
+                5,
+            ),
+            Shape::Linear,
+        ),
         // The blocked Gram with ten targets folded into its merge
         // (docs/PLAN.md task 257): 50 features, a 64-row block, one Gram
         // over every row, a solve every 400 clock units.
@@ -1148,6 +1194,10 @@ fn rows(id: &str, spec: &Spec) -> Rows {
     let (_, shape) = case_spec(id);
     let block = if WIDE_CASES.contains(&id) || id == "bank_ew_cov_wide_t4" {
         WIDE_ROWS
+    } else if id == "bank_clock_embargo_breaks_spec_40k" {
+        CLOCK_EMBARGO_40K_ROWS
+    } else if id == "bank_kalman_smooth_span" {
+        SMOOTH_SPAN_ROWS
     } else {
         ROWS
     };
@@ -1302,7 +1352,9 @@ pub fn bank_setup(id: &str) -> BankRun {
     let rows = rows(id, &spec);
     let mut bank = Bank::new(vec![spec]).unwrap_or_else(|e| panic!("{id}: {e}"));
     let threads = match id {
-        "bank_ew_cov_wide_t1" => Some(1),
+        "bank_ew_cov_wide_t1"
+        | "bank_clock_embargo_breaks_spec_40k"
+        | "bank_kalman_smooth_span" => Some(1),
         "bank_ew_cov_wide_t4" => Some(4),
         id if grouped(id) => Some(1),
         _ => None,
