@@ -34,6 +34,35 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Changed
 
+- **`krls` with unset `gamma` uses per-feature standardized coordinates frozen by
+  a fourth-moment precision test (`scale_precision=0.25`)** (review 2026-12-11,
+  CEN-02; the user, 2026-12-12). Previously, omitting `gamma` on `"rbf"`,
+  `"laplacian"`, or `"poly"` evaluated `gamma = 1 / len(features)` in raw
+  feature units, so rescaling features to `1e-3`, `1e3`, or mixed `[1e-3, 1.0,
+  1e3]` collapsed predictions to the target mean (tail RMSE `0.987`–`0.999` vs
+  mean baseline `0.986` on a 3-feature nonlinear surface where unit scale gave
+  `0.110` for RBF and `0.197` for Laplacian). When `gamma` is omitted on a
+  non-linear kernel, `krls` now accumulates exact weighted per-feature central
+  moments (up to fourth order, overflow/underflow-safe across `1e-100..1e100`)
+  on positive-weight rows and freezes the inverse standard deviations
+  `1 / sqrt(v_j)` permanently once every feature has usable positive variance
+  and satisfies `sqrt((beta*_j - 1) / n_kish) <= scale_precision` (`0.25`
+  default; exposed as keyword `scale_precision` on `rp.spec.krls`, refused
+  outside `(0, inf)`, beside explicit `gamma`, or on `kernel="linear"`). Before
+  the freeze, zero atoms are admitted (zero window rows pushed) and predictions
+  are withheld as `not_identified`; Gaussian features freeze around `n_kish ~ 32`
+  (`~128` at kurtosis `9`; `scale_precision=0.125` waits ~4× longer). After the
+  freeze, atom counts and tail RMSE match across `1e-3`, `1.0`, `1e3`, and mixed
+  `[1e-3, 1.0, 1e3]` (`0.1169` RBF, `0.1934` Laplacian, matching `KernelRidge`
+  on standardized columns to `< 1e-10`). Explicit `gamma` (and
+  `kernel="linear"`) stays absolute and bit-identical across every kernel.
+  `spec/pinned.rs` pins `gamma` as `GammaPin::Absolute(1/k)` for 2.1.0 states
+  and `GammaPin::Auto({"scale_precision": 0.25})` for new banks (schema 74
+  optional `Krls::scale` / `KrlsCfg::scale_precision` omitted for explicit
+  `gamma` and pre-74 states), so every released 2.1.0 and `v61..v73` `krls`
+  state loads and continues to the bit with zero rule-5 exception. Moves:
+  `krls.*`.
+
 - **`kalman` under `smooth_span` writes per-target `smoothed_coef_<t>` and
   `smoothed_se_coef_<t>` lists without cross-target null padding** (review
   2026-12-11, SSP-07; the user, 2026-12-12). Rather than interleaving targets

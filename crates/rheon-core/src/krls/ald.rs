@@ -383,7 +383,7 @@ impl AldState {
     pub fn learn(
         &mut self,
         cfg: &KrlsCfg,
-        kern: KernelEval,
+        kern: KernelEval<'_>,
         x: &[f64],
         y: &[Option<f64>],
         w: f64,
@@ -589,7 +589,7 @@ impl AldState {
     /// is not a number refuses.
     pub(super) fn clears_rounding(
         &self,
-        kern: KernelEval,
+        kern: KernelEval<'_>,
         k: usize,
         knn: f64,
         delta: f64,

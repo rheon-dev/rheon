@@ -201,8 +201,10 @@ class TestWindowAgainstScikitLearn:
         win = 15
         ridge = 0.25
         kw: dict[str, Any] = {}
+        if kernel != "linear":
+            kw["gamma"] = 1.0 / 3.0
         if kernel == "poly":
-            kw = {"degree": 2, "coef0": 1.0}
+            kw.update({"degree": 2, "coef0": 1.0})
         spec = rp.spec.krls(
             "k",
             targets=["y0", "y1"],
@@ -324,7 +326,11 @@ class TestAldAgainstScikitLearn:
         y = df["y0"].to_numpy()
         w = df["w"].to_numpy()
         ridge = 0.3
-        kw: dict[str, Any] = {"degree": 2, "coef0": 1.0} if kernel == "poly" else {}
+        kw: dict[str, Any] = {}
+        if kernel != "linear":
+            kw["gamma"] = 0.5
+        if kernel == "poly":
+            kw.update({"degree": 2, "coef0": 1.0})
         spec = rp.spec.krls(
             "k",
             targets=["y0"],
@@ -375,6 +381,7 @@ class TestAldAgainstScikitLearn:
             targets=["y0", "y1"],
             features=["x0", "x1", "x2"],
             kernel=kernel,
+            gamma=1.0 / 3.0,
             ridge=ridge,
             max_atoms=max_atoms,
             ald_threshold=nu,
@@ -415,6 +422,7 @@ class TestAldAgainstScikitLearn:
             targets=["y0"],
             features=["x0", "x1", "x2"],
             kernel="rbf",
+            gamma=1.0 / 3.0,
             ridge=0.05,
             max_atoms=100,
             ald_threshold=1e-3,
@@ -561,6 +569,7 @@ class TestKrlsContracts:
             "k",
             targets=["y0"],
             features=["x0", "x1"],
+            gamma=0.5,
             window_size=100.0,
             clock="t",
             gap_cap=1000.0,
@@ -582,6 +591,7 @@ class TestKrlsContracts:
         cases = [
             ({"kernel": "sigmoid"}, "kernel"),
             ({"kernel": "linear", "gamma": 0.5}, "gamma"),
+            ({"kernel": "linear", "scale_precision": 0.25}, "scale_precision"),
             ({"kernel": "linear", "degree": 2}, "degree"),
             ({"kernel": "linear", "coef0": 1.0}, "coef0"),
             ({"kernel": "rbf", "degree": 2}, "degree"),
@@ -589,6 +599,9 @@ class TestKrlsContracts:
             ({"kernel": "poly", "degree": 0}, "degree"),
             ({"kernel": "poly", "coef0": -0.5}, "coef0"),
             ({"gamma": 0.0}, "gamma"),
+            ({"scale_precision": 0.0}, "scale_precision"),
+            ({"scale_precision": -0.25}, "scale_precision"),
+            ({"gamma": 0.5, "scale_precision": 0.25}, "scale_precision"),
             ({"ridge": 0.0}, "ridge"),
             ({"ridge": -1.0}, "ridge"),
             ({"max_atoms": 0}, "max_atoms"),
@@ -636,6 +649,7 @@ def _grid_outputs() -> dict[str, list[np.ndarray]]:
             targets=["y0"],
             features=["x0", "x1"],
             kernel="rbf",
+            gamma=0.5,
             ridge=0.2,
             max_atoms=50,
             ald_threshold=0.0,
@@ -647,6 +661,7 @@ def _grid_outputs() -> dict[str, list[np.ndarray]]:
             targets=["y0"],
             features=["x0", "x1"],
             kernel="laplacian",
+            gamma=0.5,
             ridge=0.3,
             max_atoms=15,
             ald_threshold=1e-2,
@@ -661,6 +676,7 @@ def _grid_outputs() -> dict[str, list[np.ndarray]]:
             targets=["y0"],
             features=["x0", "x1"],
             kernel="rbf",
+            gamma=0.5,
             ridge=0.25,
             window_rows=12,
             fit_intercept=False,
@@ -671,6 +687,7 @@ def _grid_outputs() -> dict[str, list[np.ndarray]]:
             targets=["y0"],
             features=["x0", "x1"],
             kernel="rbf",
+            gamma=0.5,
             ridge=0.25,
             window_rows=12,
             fit_intercept=True,
@@ -696,6 +713,7 @@ def _grid_outputs() -> dict[str, list[np.ndarray]]:
             targets=["y0"],
             features=["x0", "x1", "x2"],
             kernel="rbf",
+            gamma=1.0 / 3.0,
             ridge=0.05,
             max_atoms=100,
             ald_threshold=1e-3,

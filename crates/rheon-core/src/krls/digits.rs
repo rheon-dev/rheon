@@ -194,14 +194,15 @@ pub(super) fn row_ratio(reg: f64, a: f64) -> f64 {
 
 /// `c_k`, the kernel's entrywise rounding over `u √(k_ii k_jj)` (the module
 /// docs), for `n` features.
-pub(super) fn kernel_rounding(kern: KernelEval, n: usize) -> f64 {
+pub(super) fn kernel_rounding(kern: KernelEval<'_>, n: usize) -> f64 {
     let n = n as f64;
+    let extra = if kern.inv_sd.is_some() { 2.0 } else { 0.0 };
     match kern.kind {
-        KernelKind::Rbf | KernelKind::Laplacian | KernelKind::Linear => n + 5.0,
+        KernelKind::Rbf | KernelKind::Laplacian | KernelKind::Linear => n + 5.0 + extra,
         KernelKind::Poly => {
             let d = f64::from(kern.degree);
             let squarings = f64::from(u32::BITS - kern.degree.leading_zeros());
-            d * (n + 3.0) + 2.0 * squarings + 4.0
+            d * (n + 3.0 + extra) + 2.0 * squarings + 4.0
         }
     }
 }

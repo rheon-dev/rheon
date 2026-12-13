@@ -12,9 +12,16 @@ pub struct KrlsSpec {
     /// Kernel family: `"rbf"` (absent), `"laplacian"`, `"poly"`, or `"linear"`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kernel: Option<String>,
-    /// Inverse length scale / polynomial scale; absent is `1 / len(features)`.
+    /// Inverse length scale / polynomial scale; absent uses `1 / len(features)`
+    /// on per-feature standardized coordinates frozen once each feature's
+    /// log-variance SE meets `scale_precision`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gamma: Option<f64>,
+    /// Target standard error of `ln v_j` at which per-feature scales freeze
+    /// when `gamma` is absent (default `0.25`); refused beside explicit `gamma`
+    /// or `kernel = "linear"`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scale_precision: Option<f64>,
     /// Polynomial degree (absent is `3`); refused unless `kernel = "poly"`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub degree: Option<u32>,
@@ -78,18 +85,13 @@ pub fn krls_cfg(spec: &Spec, decay: rheon_core::Decay) -> Result<rheon_core::Krl
             spec.model.kind_name()
         ));
     };
+    let (gamma, scale_precision) = spec.resolved_krls_gamma();
     let cfg = rheon_core::KrlsCfg {
         n_features: spec.k(),
         n_targets: spec.m(),
         fit_intercept: spec.fit_intercept,
         kernel: kernel_of(k.kernel.as_deref())?,
-        // Left out, the pin, the model's own rule (`1 / k`) as it was when
-        // the bank was built -- handed over only where the model's rule now
-        // says otherwise, so a configuration's bytes stay those it had.
-        gamma: k.gamma.or_else(|| {
-            spec.pinned_num(|p| p.gamma)
-                .filter(|g| *g != 1.0 / spec.k().max(1) as f64)
-        }),
+        gamma,
         degree: k.degree,
         coef0: k.coef0,
         ridge: k.ridge.unwrap_or(rheon_core::KRLS_DEFAULT_RIDGE),
@@ -102,6 +104,7 @@ pub fn krls_cfg(spec: &Spec, decay: rheon_core::Decay) -> Result<rheon_core::Krl
         min_weight: spec.min_periods_or_default(),
         emit_n_atoms: k.emit_n_atoms,
         max_state_bytes: spec.model_state_cap(),
+        scale_precision,
     };
     cfg.validate()?;
     Ok(cfg)

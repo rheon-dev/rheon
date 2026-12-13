@@ -1695,6 +1695,7 @@ CASES: list[Case] = [
             **without(full2(), ("coef_every", "half_life", "lam")),
             "half_life": float("inf"),
             "kernel": "laplacian",
+            "scale_precision": 0.25,
             "window_rows": 30,
         },
     ),

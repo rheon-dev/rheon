@@ -2801,6 +2801,7 @@ fn krls_cfg() -> KrlsCfg {
         fit_intercept: true,
         kernel: KernelKind::Rbf,
         gamma: None,
+        scale_precision: None,
         degree: None,
         coef0: None,
         ridge: 0.5,

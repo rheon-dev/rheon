@@ -637,6 +637,7 @@
     features
     kernel = 'rbf'
     gamma = None
+    scale_precision = None
     degree = None
     coef0 = None
     ridge = 1.0
@@ -1732,6 +1733,7 @@
     model.n_features = 1
     model.n_targets = 1
     model.ridge = 1.0
+    model.scale_precision = 0.25
     model.window_clock = null
     model.window_rows = null
     stream.breaks_half_life = 50.0
@@ -4650,7 +4652,7 @@
     isotonic: closed, increasing, max_state_bytes, out_of_bounds, window_rows, window_size, y_max, y_min
     kalman: coef_half_life, coef_prior, covariance_form, dispersion, emit_loglik, emit_mahal, emit_smoothed_se, family, filter, forecast_spans, link, max_state_bytes, obs_var, p0, q, revert_half_life, share_p, smooth_lag, smooth_span, standardize, ukf_alpha, ukf_beta, ukf_kappa, ukf_noise, ukf_rule, var_power
     kmeans: centers, dead_frac, emit_distances, emit_inertia, init, learn, n_clusters, scale_floor, seed, split_merge, split_merge_every, split_merge_every_rows, standardize, update_every, update_every_rows, warm_rows, warm_span
-    krls: ald_threshold, closed, coef0, degree, emit_n_atoms, gamma, kernel, max_atoms, max_state_bytes, ridge, window_rows, window_size
+    krls: ald_threshold, closed, coef0, degree, emit_n_atoms, gamma, kernel, max_atoms, max_state_bytes, ridge, scale_precision, window_rows, window_size
     lasso: closed, l1_ratio, max_iter, max_rows_between_snapshots, max_rows_between_solves, penalties, positive, select_half_life, snapshot_every, solve_every, target_gaps, tol, window_budget, window_size
     marginal: bin_budget, bin_edges, bin_huber_delta, bin_refit_rows, bin_refit_span, bin_rule, bin_stat, bin_warm_rows, bin_warm_span, bins, closed, cross_lags, feature_moments, lags, max_rows_between_snapshots, refit_budget, serial_rule, shards, snapshot_every, window_budget, window_lags, window_size
     micro: beta_mu, eps, macro_link, max_clusters, max_rows_between_prunes, prune_every, scale_floor, standardize

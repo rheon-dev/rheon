@@ -166,6 +166,74 @@ impl<'de> Deserialize<'de> for RidgePin {
     }
 }
 
+/// A pinned `gamma` default for `krls`: an absolute inverse length scale
+/// (a number, as 2.1.0 wrote it) or automatic per-feature standardized
+/// scaling `{"scale_precision": p}` (the default since schema 74).
+#[derive(Debug, Clone, PartialEq)]
+pub enum GammaPin {
+    Absolute(Num),
+    Auto(Num),
+}
+
+impl Serialize for GammaPin {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeMap;
+        match self {
+            Self::Absolute(v) => v.serialize(s),
+            Self::Auto(p) => {
+                let mut m = s.serialize_map(Some(1))?;
+                m.serialize_entry("scale_precision", p)?;
+                m.end()
+            }
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for GammaPin {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct V;
+        impl<'de> serde::de::Visitor<'de> for V {
+            type Value = GammaPin;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("a gamma number or {\"scale_precision\": number}")
+            }
+            fn visit_f64<E: serde::de::Error>(self, v: f64) -> Result<GammaPin, E> {
+                Ok(GammaPin::Absolute(Num(v)))
+            }
+            fn visit_i64<E: serde::de::Error>(self, v: i64) -> Result<GammaPin, E> {
+                Ok(GammaPin::Absolute(Num(v as f64)))
+            }
+            fn visit_u64<E: serde::de::Error>(self, v: u64) -> Result<GammaPin, E> {
+                Ok(GammaPin::Absolute(Num(v as f64)))
+            }
+            fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<GammaPin, E> {
+                Num::from_word(v)
+                    .map(GammaPin::Absolute)
+                    .ok_or_else(|| E::custom(format!("expected a gamma number, got {v:?}")))
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<GammaPin, A::Error> {
+                let mut prec: Option<Num> = None;
+                while let Some(key) = map.next_key::<String>()? {
+                    if key == "scale_precision" {
+                        if prec.is_some() {
+                            return Err(serde::de::Error::duplicate_field("scale_precision"));
+                        }
+                        prec = Some(map.next_value()?);
+                    } else {
+                        return Err(serde::de::Error::unknown_field(&key, &["scale_precision"]));
+                    }
+                }
+                prec.map(GammaPin::Auto)
+                    .ok_or_else(|| serde::de::Error::missing_field("scale_precision"))
+            }
+        }
+        d.deserialize_any(V)
+    }
+}
+
 /// The defaults a spec resolved to, by the spec's own names; each `None`
 /// where the spec gives the setting, or it does not apply.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -223,7 +291,7 @@ pub struct Pinned {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shrinkage_target: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub gamma: Option<Num>,
+    pub gamma: Option<GammaPin>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reg_covar: Option<Num>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -901,16 +969,24 @@ impl Spec {
         }
     }
 
-    fn ex_gamma(&self) -> Option<Num> {
+    fn ex_gamma(&self) -> Option<GammaPin> {
         match &self.model {
-            ModelKind::Krls(k) => k.gamma.map(Num),
+            ModelKind::Krls(k) => {
+                if let Some(g) = k.gamma {
+                    Some(GammaPin::Absolute(Num(g)))
+                } else {
+                    k.scale_precision.map(|p| GammaPin::Auto(Num(p)))
+                }
+            }
             _ => None,
         }
     }
 
-    fn put_gamma(&mut self, v: Num) {
-        if let ModelKind::Krls(k) = &mut self.model {
-            k.gamma = Some(v.0);
+    fn put_gamma(&mut self, v: GammaPin) {
+        match (&mut self.model, v) {
+            (ModelKind::Krls(k), GammaPin::Absolute(g)) => k.gamma = Some(g.0),
+            (ModelKind::Krls(k), GammaPin::Auto(p)) => k.scale_precision = Some(p.0),
+            _ => {}
         }
     }
 
@@ -1243,12 +1319,17 @@ impl Spec {
         }
     }
 
-    /// `1 / k` for a kernel other than the linear one, which takes none.
-    fn d_gamma(&self, _: Era) -> Option<Num> {
+    /// `1 / k` absolute in 2.1.0; automatic per-feature standardization at
+    /// `scale_precision = 0.25` since schema 74 (none for `kernel = "linear"`).
+    fn d_gamma(&self, era: Era) -> Option<GammaPin> {
         match &self.model {
-            ModelKind::Krls(k) if k.kernel.as_deref() != Some("linear") => {
-                Some(Num(1.0 / self.k().max(1) as f64))
-            }
+            ModelKind::Krls(k) if k.kernel.as_deref() != Some("linear") => Some(match era {
+                Era::Released => GammaPin::Absolute(Num(1.0 / self.k().max(1) as f64)),
+                Era::Current => GammaPin::Auto(Num(code(
+                    "scale_precision",
+                    rheon_core::KRLS_DEFAULT_SCALE_PRECISION,
+                ))),
+            }),
             _ => None,
         }
     }
@@ -1422,9 +1503,39 @@ impl Spec {
         given.unwrap_or_else(|| self.resolved_ridge().0[0])
     }
 
-    /// A pinned model default, by its reader: `ftrl`'s `l2`, `krls`'s
-    /// `gamma`, `gmm`'s `reg_covar`, the bandit's `alpha` and `bocpd`'s
-    /// `mean_precision_prior`.
+    /// Resolved `(gamma, scale_precision)` for `krls`: explicit values pass
+    /// through so incompatible combinations are refused by `KrlsCfg::validate`;
+    /// otherwise reads the pin or the current default (`scale_precision = 0.25`)
+    /// for non-linear kernels. A pinned absolute `1 / k` leaves both `None` so
+    /// pre-74 states keep their exact `KrlsCfg` bytes.
+    pub(crate) fn resolved_krls_gamma(&self) -> (Option<f64>, Option<f64>) {
+        let ModelKind::Krls(k) = &self.model else {
+            return (None, None);
+        };
+        if k.kernel.as_deref() == Some("linear") {
+            return (k.gamma, k.scale_precision);
+        }
+        if k.gamma.is_some() || k.scale_precision.is_some() {
+            return (k.gamma, k.scale_precision);
+        }
+        match self.pins().and_then(|p| p.gamma.as_ref()) {
+            Some(GammaPin::Absolute(g)) => (
+                Some(g.0).filter(|g| *g != 1.0 / self.k().max(1) as f64),
+                None,
+            ),
+            Some(GammaPin::Auto(p)) => (None, Some(p.0)),
+            None => (
+                None,
+                Some(code(
+                    "scale_precision",
+                    rheon_core::KRLS_DEFAULT_SCALE_PRECISION,
+                )),
+            ),
+        }
+    }
+
+    /// A pinned model default, by its reader: `ftrl`'s `l2`, `gmm`'s
+    /// `reg_covar`, the bandit's `alpha` and `bocpd`'s `mean_precision_prior`.
     pub(crate) fn pinned_num(&self, read: impl Fn(&Pinned) -> Option<Num>) -> Option<f64> {
         self.pins().and_then(read).map(|n| n.0)
     }
@@ -1560,14 +1671,16 @@ mod tests {
     /// The defaults that have moved since 2.1.0:
     /// - `average_eta`: from `1.0` to `"auto"` (`R / 2`) on score-ranked grids (review 1211, STR-02);
     /// - `error_inflation_form`: from `"in_sample"` to `"bound"` (review 1211, EWR-01);
+    /// - `gamma`: from absolute `1 / k` to per-feature standardized `{"scale_precision": 0.25}` on non-linear `krls` (review 1211, CEN-02);
     /// - `hac_kernel`: from Bartlett's window to the truncated one under a declared horizon (review 1211, HSP-04);
     /// - `l2` and `standardize`: `ftrl` defaults `0.0` and `true` (review 1211, GLM-01);
     /// - `learning_rate`, `power`, `schedule`: `sgd` decay-matched default under finite decay (review 1211, GLM-03);
     /// - `ridge`: from absolute `1e-6` to variance-relative `{"relative": 1e-6}` on unstandardized mean-scale `ewridge`, `huber`, and `quantile` (review 1211, EWR-02/GLM-02);
     /// - `selection_half_life`: from `"own"` to the grid's geometric-mean half-life (review 1211, STR-01).
-    const MOVED: [&str; 10] = [
+    const MOVED: [&str; 11] = [
         "average_eta",
         "error_inflation_form",
+        "gamma",
         "hac_kernel",
         "l2",
         "learning_rate",
@@ -1621,7 +1734,7 @@ o: {"learning_rate":0.01,"max_error_inflation":"inf","min_settled_frac":0.0,"pow
             learning_rate: Some(Num(1.0)),
             power: Some(Num(1.0)),
             shrinkage_target: Some(String::new()),
-            gamma: Some(Num(1.0)),
+            gamma: Some(GammaPin::Auto(Num(0.25))),
             reg_covar: Some(Num(1.0)),
             alpha: Some(Num(1.0)),
             limits: Some(BTreeMap::new()),

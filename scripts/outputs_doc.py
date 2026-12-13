@@ -748,9 +748,9 @@ ALSO_NULL_BY_MODEL: dict[tuple[str, str], str] = {
     ),
     ("micro", "cluster"): "while withheld, and while no summary is established",
     ("krls", "pred_<t>"): (
-        "while withheld, before the first learned row, and under `window_size` when every "
-        "learned row has aged out of the window (`not_identified`), and where the solve keeps "
-        "no digit (`ill_conditioned`)"
+        "while withheld, while opening feature scales warm up when `gamma` is unset, before the "
+        "first learned row, and under `window_size` when every learned row has aged out of the "
+        "window (`not_identified`), and where the solve keeps no digit (`ill_conditioned`)"
     ),
     **{
         ("gmm", s): (
@@ -917,7 +917,9 @@ SHARED_FIELDS: list[tuple[str, str, str]] = [
         "they leave open, which its own leverage reads, however much weight came before it: the "
         "gate reads that leverage at `max_error_inflation`, at or below the limit at which the "
         "model itself withholds the row, so the gate's reason is the one named. "
-        "`not_identified` is a `garch` start whose rows "
+        "`not_identified` is a `krls` stream while opening feature scales warm up (when `gamma` "
+        "is unset), before the first learned row, or on an empty clock window, a `garch` start "
+        "whose rows "
         "do not yet tell its variance process from a constant variance, or do not yet localize "
         "its parameters inside their ranges, so it buffers more, a `hawkes` fit its events do "
         "not identify, a `kalman` under the `inverse` or `power` link whose fit gives no mean "

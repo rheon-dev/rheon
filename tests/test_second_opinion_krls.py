@@ -179,10 +179,10 @@ class TestKrlsDigitLimit:
         from sklearn.kernel_ridge import KernelRidge
 
         x, y = self._case(case)
-        out = self._run(x, y, ridge, kernel=kernel)
+        gamma = 1.0 / x.shape[1]
+        out = self._run(x, y, ridge, kernel=kernel, **({"gamma": gamma} if kernel == "rbf" else {}))
         pred = out["pred_y"].to_numpy()
         reason = out["withheld_reason"].cast(pl.String).to_list()
-        gamma = 1.0 / x.shape[1]
         for i in range(self.W, len(y)):
             kw: dict[str, Any] = {"alpha": ridge, "kernel": kernel}
             if kernel == "rbf":

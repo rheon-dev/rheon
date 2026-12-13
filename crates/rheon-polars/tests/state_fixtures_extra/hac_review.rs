@@ -210,6 +210,19 @@ pub(crate) const FORMS: &[(&str, &str, Holds)] = &[
     ("bank_diagnosed", "the pinned kernel", |p, v| {
         p.ends_with(".pinned.hac_kernel") && v.as_str() == Some("truncated")
     }),
+    (
+        "bank_pinned",
+        "krls's pinned auto scale_precision",
+        |p, v| p.ends_with(".pinned.gamma.scale_precision") && v.as_f64() == Some(0.25),
+    ),
+    ("bank_pinned", "krls's frozen per-feature scales", |p, v| {
+        p.contains(".Krls.scale.Frozen.inv_sd.") && v.as_f64().is_some_and(|x| x > 0.0)
+    }),
+    (
+        "bank_pinned",
+        "krls's warming per-feature scale moments",
+        |p, v| p.contains(".Krls.scale.Warming.m4.") && v.as_f64().is_some_and(|x| x > 0.0),
+    ),
 ];
 
 /// Each of [`FORMS`] in its fixture.

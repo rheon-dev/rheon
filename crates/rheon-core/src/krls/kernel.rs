@@ -44,17 +44,24 @@ impl KernelKind {
 
 /// Resolved kernel parameters ready for per-row evaluation.
 #[derive(Debug, Clone, Copy)]
-pub(super) struct KernelEval {
+pub(super) struct KernelEval<'a> {
     pub kind: KernelKind,
     pub gamma: f64,
     pub degree: u32,
     pub coef0: f64,
+    /// Per-feature inverse standard deviations `1 / sqrt(v_j)` when evaluating
+    /// on automatically standardized coordinates (`None` for explicit `gamma`,
+    /// `Linear`, and pre-74 states).
+    pub inv_sd: Option<&'a [f64]>,
 }
 
-impl KernelEval {
+impl KernelEval<'_> {
     /// Evaluate `k(x, y)`.
     #[inline]
     pub fn eval(self, x: &[f64], y: &[f64]) -> f64 {
+        if let Some(s) = self.inv_sd {
+            return self.eval_scaled(x, y, s);
+        }
         match self.kind {
             KernelKind::Rbf => {
                 let mut d2 = 0.0;
@@ -88,6 +95,42 @@ impl KernelEval {
         }
     }
 
+    /// Evaluate `k(x * s, y * s)` on per-feature standardized coordinates.
+    #[inline]
+    fn eval_scaled(self, x: &[f64], y: &[f64], s: &[f64]) -> f64 {
+        match self.kind {
+            KernelKind::Rbf => {
+                let mut d2 = 0.0;
+                for ((&xi, &yi), &si) in x.iter().zip(y).zip(s) {
+                    let d = (xi - yi) * si;
+                    d2 += d * d;
+                }
+                libm::exp(-self.gamma * d2)
+            }
+            KernelKind::Laplacian => {
+                let mut d1 = 0.0;
+                for ((&xi, &yi), &si) in x.iter().zip(y).zip(s) {
+                    d1 += ((xi - yi) * si).abs();
+                }
+                libm::exp(-self.gamma * d1)
+            }
+            KernelKind::Poly => {
+                let mut dot = 0.0;
+                for ((&xi, &yi), &si) in x.iter().zip(y).zip(s) {
+                    dot += (xi * si) * (yi * si);
+                }
+                pow_u32(self.gamma * dot + self.coef0, self.degree)
+            }
+            KernelKind::Linear => {
+                let mut dot = 0.0;
+                for (&xi, &yi) in x.iter().zip(y) {
+                    dot += xi * yi;
+                }
+                dot
+            }
+        }
+    }
+
     /// Evaluate `k(x, x)`. Exact `1.0` for shift-invariant kernels (`Rbf`,
     /// `Laplacian`).
     #[inline]
@@ -103,8 +146,15 @@ impl KernelEval {
             KernelKind::Rbf | KernelKind::Laplacian => 1.0,
             KernelKind::Poly => {
                 let mut n2 = 0.0;
-                for xi in x {
-                    n2 += xi * xi;
+                if let Some(s) = self.inv_sd {
+                    for (xi, &si) in x.zip(s) {
+                        let xs = xi * si;
+                        n2 += xs * xs;
+                    }
+                } else {
+                    for xi in x {
+                        n2 += xi * xi;
+                    }
                 }
                 pow_u32(self.gamma * n2 + self.coef0, self.degree)
             }
@@ -123,9 +173,16 @@ impl KernelEval {
     pub fn eval_slice(self, atoms: &[f64], m: usize, k: usize, x: &[f64], out: &mut Vec<f64>) {
         out.clear();
         out.reserve(m);
-        for i in 0..m {
-            let row = &atoms[i * k..(i + 1) * k];
-            out.push(self.eval(row, x));
+        if let Some(s) = self.inv_sd {
+            for i in 0..m {
+                let row = &atoms[i * k..(i + 1) * k];
+                out.push(self.eval_scaled(row, x, s));
+            }
+        } else {
+            for i in 0..m {
+                let row = &atoms[i * k..(i + 1) * k];
+                out.push(self.eval(row, x));
+            }
         }
     }
 
@@ -161,6 +218,46 @@ impl KernelEval {
     #[cold]
     fn eval_split(self, a: &[f64], b: &[f64], x: &[f64]) -> f64 {
         let (xa, xb) = x.split_at(a.len());
+        if let Some(s) = self.inv_sd {
+            let (sa, sb) = s.split_at(a.len());
+            return match self.kind {
+                KernelKind::Rbf => {
+                    let mut d2 = 0.0;
+                    for ((&ri, &xi), &si) in
+                        a.iter().zip(xa).zip(sa).chain(b.iter().zip(xb).zip(sb))
+                    {
+                        let d = (ri - xi) * si;
+                        d2 += d * d;
+                    }
+                    libm::exp(-self.gamma * d2)
+                }
+                KernelKind::Laplacian => {
+                    let mut d1 = 0.0;
+                    for ((&ri, &xi), &si) in
+                        a.iter().zip(xa).zip(sa).chain(b.iter().zip(xb).zip(sb))
+                    {
+                        d1 += ((ri - xi) * si).abs();
+                    }
+                    libm::exp(-self.gamma * d1)
+                }
+                KernelKind::Poly => {
+                    let mut dot = 0.0;
+                    for ((&ri, &xi), &si) in
+                        a.iter().zip(xa).zip(sa).chain(b.iter().zip(xb).zip(sb))
+                    {
+                        dot += (ri * si) * (xi * si);
+                    }
+                    pow_u32(self.gamma * dot + self.coef0, self.degree)
+                }
+                KernelKind::Linear => {
+                    let mut dot = 0.0;
+                    for (&ri, &xi) in a.iter().zip(xa).chain(b.iter().zip(xb)) {
+                        dot += ri * xi;
+                    }
+                    dot
+                }
+            };
+        }
         match self.kind {
             KernelKind::Rbf => {
                 let mut d2 = 0.0;
