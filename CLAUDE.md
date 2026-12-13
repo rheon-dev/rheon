@@ -236,6 +236,14 @@ runs both tiers, but a plain `cargo test` skips the extended Rust tests
   third-party library, a simulation's true parameters, an exact recursion); only a
   question the oracle leaves open goes to the user (review 584, X1-9).
 
+- **What is left out for its cost becomes a task** (the user, 2026-12-13: "Anything left out
+  for performance reasons should become a task to check if we can do it within the bounds").
+  When a change drops a piece, a default or a whole proposal because it measured too slow or
+  too large, the same change adds a PLAN task naming the piece, the measured cost, the bound
+  it missed and how it was measured, to find a form that fits within the bound (a cheaper
+  algorithm, an amortised read, a layout). A rejection on measurement stays closed only until
+  that task reports.
+
 - **Budgets only tighten** (`budgets.toml`; task 251, the user, 2026-10-11:
   "we want to avoid slipping by 5% repeatedly"). A failure says *over its
   budget*: find the cause; if it buys something worth having, raise the
