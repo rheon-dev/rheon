@@ -1,23 +1,28 @@
-//! The window cut at the row predicted (PLAN 688; TIME-RULES rule 4).
+//! Deferred read-time settles for [`EwRidge`]: hard-cutoff windows cut at the
+//! row predicted (PLAN 688; TIME-RULES rule 4) and non-decaying `prior_weight`
+//! under finite decay, where `W` decays to the row predicted while `tau` does
+//! not (TIME-RULES rule 3).
 //!
-//! A window holds the learned rows younger than `window_size` at the row
-//! *predicted*, whose stamp is known only when that row arrives. So the step
-//! that drops old snapshots, and the arithmetic of a solve the cadence
-//! brings due, move from after a row is learned to before the next row is
-//! read ([`EwRidge::settle_at`]). The decision that a solve is due stays on
-//! the learned row, by the same tests on the same values: only
-//! `self.solve()` becomes "mark the fit due" ([`FitAge::Due`]), and only
-//! under a window, since without one a solve after row `r` reads the same
-//! sums as one before row `s`. The schedule restarts on the learned row as
-//! it did, so the rows that bring a solve due do not move.
+//! Under either setting, the arithmetic of a solve the cadence brings due
+//! moves from after a row is learned to before the next row is read
+//! ([`EwRidge::settle_at`]). The decision that a solve is due stays on the
+//! learned row, by the same tests on the same values: only `self.solve()`
+//! becomes "mark the fit due" ([`FitAge::Due`]), and the schedule restarts on
+//! the learned row as it did, so the rows that bring a solve due do not move.
+//! Under `prior_weight` with finite decay, a read also re-solves at the
+//! decayed `W` when the clock alone has moved the data's share `W / (W + tau)`
+//! by more than the schedule's share since the last solve. Without a window or
+//! a decaying prior, a solve after row `r` reads the same system as one before
+//! row `s`, so nothing defers and plain fits pay zero overhead.
 //!
 //! A read without the step -- a row of weight 0, `predict` -- reads a copy
-//! cut at its own stamp ([`EwRidge::read_copy_at`]): the copy runs the solve
-//! a row with weight there would run, and the model is left as it was (hard
-//! rule 9). A field read after the row is learned (`coef`) reads a copy whose
-//! due solve has run at the cut of the last read ([`EwRidge::solved_copy`]).
-//! A copy holds the ring's one snapshot it reads, so it costs the model's
-//! sums and the solve, not the ring.
+//! settled at its own stamp ([`EwRidge::read_copy_at`]): the copy runs the
+//! solve a row with weight there would run, and the model is left as it was
+//! (hard rule 9). A field read after the row is learned (`coef`) reads a copy
+//! whose due solve has run at `read_lam = 1.0` and the cut of the last read
+//! ([`EwRidge::solved_copy`]).
+
+use std::cmp::Ordering;
 
 use super::*;
 use crate::FitAge;
@@ -33,12 +38,228 @@ impl PartialEq for SettleHeld {
     }
 }
 
+/// Clock and weight state kept for a non-decaying `prior_weight` under finite
+/// decay so each read can decay `W` to its own stamp and detect when the
+/// clock alone has moved `W / (W + tau)` past the schedule's share.
+#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
+pub(super) struct PriorClock {
+    /// Monotonic newest stamp among learned rows (`acc`'s reference clock):
+    /// out-of-order `label_clock` releases can hand an older stamp, so this
+    /// stays at the maximum rather than `since_solve`'s last stamp.
+    #[serde(default)]
+    pub(super) newest: Option<crate::Stamp>,
+    /// Per-target decayed data weight `W_dec` at which `beta` was last solved
+    /// with a valid dynamic prior (`-1.0` for targets solved without one).
+    #[serde(default)]
+    pub(super) solved_w: Vec<f64>,
+}
+
+impl PriorClock {
+    #[inline]
+    pub(super) fn is_empty(&self) -> bool {
+        self.newest.is_none() && self.solved_w.is_empty()
+    }
+}
+
+/// Record each target's solved decayed data weight (`-1.0` where no valid
+/// dynamic prior applied) into `pc`.
+pub(super) fn fill_prior_solved_w(
+    pc: &mut PriorClock,
+    dyn_priors: Option<&[Vec<f64>]>,
+    wj_view: &[f64],
+    read_lam: f64,
+    k_total: usize,
+) {
+    pc.solved_w.clear();
+    pc.solved_w.reserve(wj_view.len());
+    for (j, &w_raw) in wj_view.iter().enumerate() {
+        if prior::valid_prior_of(dyn_priors, j, k_total).is_some() {
+            pc.solved_w.push(prior::scale_w(w_raw, read_lam));
+        } else {
+            pc.solved_w.push(-1.0);
+        }
+    }
+}
+
 impl EwRidge {
-    /// The solve a learned row brings due: run now without a window; under
-    /// one, the schedule restarts here as after a solve and the arithmetic
-    /// waits for the next read ([`Self::settle_at`]).
+    /// Whether this model has a non-decaying `prior_weight` beside a finite
+    /// decay, so `W` decays to the read's clock while `tau` does not.
+    #[inline]
+    pub(crate) fn prior_decays_at_read(&self) -> bool {
+        self.cfg.prior_weight.is_some() && self.cfg.decay.decays()
+    }
+
+    /// Whether due solves defer from the learned row to the next read.
+    #[inline]
+    pub(crate) fn defers_solve(&self) -> bool {
+        self.win.is_some() || self.prior_decays_at_read()
+    }
+
+    /// Validate `prior_clock` invariants on restore, normalizing an empty box
+    /// back to `None`.
+    pub(super) fn check_and_norm_prior_clock(&mut self) -> bool {
+        let n = self.cfg.n_targets;
+        let Some(pc) = self.prior_clock.as_deref() else {
+            return true;
+        };
+        if !self.prior_decays_at_read() {
+            return false;
+        }
+        if let Some(s) = pc.newest
+            && !s.is_finite()
+        {
+            return false;
+        }
+        if !pc.solved_w.is_empty()
+            && (pc.solved_w.len() != n
+                || pc
+                    .solved_w
+                    .iter()
+                    .any(|&w| !w.is_finite() || (w < 0.0 && w != -1.0)))
+        {
+            return false;
+        }
+        if pc.is_empty() {
+            self.prior_clock = None;
+        }
+        true
+    }
+
+    /// Record the newest learned stamp for a non-decaying prior.
+    pub(super) fn note_prior_learned_stamp(&mut self) {
+        let stamp = self
+            .since_solve
+            .last_stamp()
+            .or_else(|| self.win.as_ref().map(|w| crate::Stamp::Raw(w.clock, 0.0)));
+        let Some(stamp) = stamp else {
+            return;
+        };
+        let pc = self.prior_clock.get_or_insert_default();
+        if pc
+            .newest
+            .is_none_or(|cur| stamp.cmp_span(cur, 0.0) == Ordering::Greater)
+        {
+            pc.newest = Some(stamp);
+        }
+    }
+
+    /// The schedule's data-share move threshold for clock-only re-solves under
+    /// `prior_weight`.
+    fn prior_share_threshold(&self) -> f64 {
+        if self.cfg.max_rows_between_solves <= 1 {
+            return 0.0;
+        }
+        if let Some(share) = self.cfg.solve_share {
+            return share;
+        }
+        if self.cfg.solve_every <= 0.0 {
+            return 0.0;
+        }
+        if crate::solve_never(self.cfg.solve_every) {
+            return f64::INFINITY;
+        }
+        let c = 1.0 - self.cfg.decay.factor(self.cfg.solve_every);
+        if self.in_first_period() {
+            c.min(crate::DEFAULT_SOLVE_SHARE)
+        } else {
+            c
+        }
+    }
+
+    /// Decay factor from the newest learned row to a read at `now` (`1.0` when
+    /// no prior decays at reads, before any learned row, or when `now` is not
+    /// strictly after `newest`).
+    pub(super) fn read_lam_at(&self, now: crate::Stamp) -> f64 {
+        if !self.prior_decays_at_read() {
+            return 1.0;
+        }
+        let newest = self
+            .prior_clock
+            .as_deref()
+            .and_then(|pc| pc.newest)
+            .or_else(|| self.since_solve.last_stamp());
+        let Some(newest) = newest else {
+            return 1.0;
+        };
+        let dt = now.since(newest);
+        if dt > 0.0 && dt.is_finite() {
+            self.cfg.decay.factor(dt)
+        } else {
+            1.0
+        }
+    }
+
+    /// Decay factor for an unstamped direct Rust step or predict at `d_clock`.
+    fn read_lam_step(&self, d_clock: f64) -> f64 {
+        if !self.prior_decays_at_read() || self.acc.cross.w <= 0.0 {
+            return 1.0;
+        }
+        if d_clock > 0.0 && d_clock.is_finite() {
+            self.cfg.decay.factor(d_clock)
+        } else {
+            1.0
+        }
+    }
+
+    /// Whether the clock alone (decaying `W` by `read_lam`) has moved any
+    /// target's data share `W / (W + tau)` by more than the schedule's share
+    /// since the last solve.
+    fn prior_share_moved(&self, read_lam: f64) -> bool {
+        if !self.prior_decays_at_read() || self.beta.is_none() {
+            return false;
+        }
+        let Some(tau) = self.cfg.prior_weight else {
+            return false;
+        };
+        let Some(dyn_priors) = self.dynamic_prior.as_deref().map(|f| f.0.as_slice()) else {
+            return false;
+        };
+        let threshold = self.prior_share_threshold();
+        if !threshold.is_finite() {
+            return false;
+        }
+        let k_total = self.cfg.k_total();
+        let win_w = self.window_weights();
+        let wj_cur: &[f64] = match win_w.as_ref() {
+            Some((_, wj)) => wj.as_slice(),
+            None => self.acc.wj.as_slice(),
+        };
+        let solved_w = self
+            .prior_clock
+            .as_deref()
+            .map_or(&[][..], |pc| pc.solved_w.as_slice());
+        let current = self.fit_age == Some(FitAge::Current);
+        for (j, &w_cur) in wj_cur.iter().enumerate() {
+            if w_cur <= 0.0 || prior::valid_prior_of(Some(dyn_priors), j, k_total).is_none() {
+                continue;
+            }
+            let w_prev = match solved_w.get(j).copied() {
+                Some(w) if w < 0.0 => continue,
+                Some(w) => w,
+                None => w_cur,
+            };
+            let w_now = prior::scale_w(w_cur, read_lam);
+            let s_now = w_now / (w_now + tau);
+            let moved = if current {
+                let s_prev = w_prev / (w_prev + tau);
+                (s_prev - s_now).abs()
+            } else {
+                let w_ref = w_prev.max(w_cur);
+                let s_ref = w_ref / (w_ref + tau);
+                s_ref - s_now
+            };
+            if moved > threshold {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// The solve a learned row brings due: run now when nothing defers;
+    /// otherwise the schedule restarts here as after a solve and the
+    /// arithmetic waits for the next read ([`Self::settle_at`]).
     pub(super) fn solve_or_mark(&mut self) {
-        if self.win.is_some() {
+        if self.defers_solve() {
             self.restart_schedule();
             self.fit_age = Some(FitAge::Due);
         } else {
@@ -61,64 +282,81 @@ impl EwRidge {
         self.fit_age == Some(FitAge::Due)
     }
 
-    /// The stamp the next step takes: the one handed, or the model's clock
-    /// `d_clock` on.
+    /// The stamp the next step takes: the window's clock `d_clock` on, or the
+    /// pending stamp handed to `since_solve` when `prior_weight` decays at
+    /// reads.
     pub(crate) fn next_stamp(&self, d_clock: f64) -> Option<crate::Stamp> {
-        let win = self.win.as_ref()?;
-        Some(win.snaps.next_at(win.clock, d_clock).stamp)
+        if let Some(win) = self.win.as_ref() {
+            return Some(win.snaps.next_at(win.clock, d_clock).stamp);
+        }
+        if self.prior_decays_at_read() {
+            return self.since_solve.next_stamp();
+        }
+        None
     }
 
-    /// Bring the window to a read at `now` and run what the fit's age asks
-    /// for ([`Self::settle_fit`]).
+    /// Bring the window and/or decaying-prior fit to a read at `now` and run
+    /// what the fit's age asks for ([`Self::settle_fit`]).
     /// Whether anything a read reads moved: the cut, or the fit.
     pub(crate) fn settle_at(&mut self, now: crate::Stamp) -> bool {
-        let Some(win) = self.win.as_mut() else {
+        if !self.defers_solve() {
             return false;
+        }
+        let moved = if let Some(win) = self.win.as_mut() {
+            win.snaps.settle(now, win.clock, || RidgeOf {
+                acc: crate::gaps::AccSnapOf {
+                    acc: &self.acc,
+                    lam: 1.0,
+                },
+                wsig: &self.wsig,
+                sig2: &self.sig2,
+            })
+        } else {
+            false
         };
-        let moved = win.snaps.settle(now, win.clock, || RidgeOf {
-            acc: crate::gaps::AccSnapOf {
-                acc: &self.acc,
-                lam: 1.0,
-            },
-            wsig: &self.wsig,
-            sig2: &self.sig2,
-        });
-        let age = self.fit_age;
-        self.settle_fit(moved);
-        moved || age != self.fit_age
+        let read_lam = self.read_lam_at(now);
+        let solved = self.settle_fit(moved, read_lam);
+        moved || solved
     }
 
     /// The fit at a read whose cut has just been settled, `moved` whether
-    /// the cut moved: a due solve runs, and a fit solved at the last read
-    /// solves again where the cut has moved. A window the read found empty
-    /// has nothing to solve: the read is withheld, and the fit is due, so
-    /// the first read with rows inside solves rather than serve a fit made
-    /// wholly of rows the window has dropped (PLAN 671).
-    fn settle_fit(&mut self, moved: bool) {
+    /// the cut moved and `read_lam` the decay from the newest learned row to
+    /// the read: a due solve runs, a fit solved at the last read solves again
+    /// where the cut moved, and any fit under `prior_weight` solves again when
+    /// the clock alone moved `W / (W + tau)` past the schedule's share.
+    fn settle_fit(&mut self, moved: bool, read_lam: f64) -> bool {
         if self.win.as_ref().is_some_and(|w| w.snaps.is_emptied()) {
             if moved {
                 self.fit_age = Some(FitAge::Due);
             }
-            return;
+            return moved;
         }
         match self.fit_age {
-            Some(FitAge::Due) => self.solve_arithmetic(),
-            Some(FitAge::Current) if moved => self.solve_arithmetic(),
-            _ => {}
+            Some(FitAge::Due) => {
+                self.solve_arithmetic_at(read_lam);
+                true
+            }
+            Some(FitAge::Current) if moved || self.prior_share_moved(read_lam) => {
+                self.solve_arithmetic_at(read_lam);
+                true
+            }
+            None if self.prior_share_moved(read_lam) => {
+                self.solve_arithmetic_at(read_lam);
+                true
+            }
+            _ => false,
         }
     }
 
-    /// The solve's arithmetic alone, the schedule left where the learned row
-    /// put it: the fit is current.
-    fn solve_arithmetic(&mut self) {
-        self.solve_fit();
+    /// The solve's arithmetic alone at `read_lam`, the schedule left where the
+    /// learned row put it: the fit is current.
+    fn solve_arithmetic_at(&mut self, read_lam: f64) {
+        self.solve_fit_at(read_lam);
         self.fit_age = Some(FitAge::Current);
     }
 
-    /// The model, its ring replaced by `snaps`: every field but the ring
-    /// copied, so a copy costs the sums and not the snapshots.
-    fn with_ring(&self, snaps: crate::Snapshots<RidgeMoments>) -> Self {
-        let clock = self.win.as_ref().map_or(0.0, |w| w.clock);
+    /// The model with its window replaced by `win` and transient buffers clean.
+    fn clone_with_win(&self, win: Option<Box<Windowed>>) -> Self {
         Self {
             cfg: self.cfg.clone(),
             acc: self.acc.clone(),
@@ -137,14 +375,14 @@ impl EwRidge {
             first_period_by_share: self.first_period_by_share,
             inflation_form: self.inflation_form,
             ridge_relative: self.ridge_relative,
-            win: Some(Box::new(Windowed { clock, snaps })),
+            win,
             evidence: self.evidence.clone(),
             dynamic_prior: self.dynamic_prior.clone(),
+            prior_clock: self.prior_clock.clone(),
             fit_age: self.fit_age,
             identify_limit: self.identify_limit,
             zbuf: self.zbuf.clone(),
             factors: self.factors.clone(),
-            view: crate::window::Kept::default(),
             spare_fit: crate::window::Kept::default(),
             solves: self.solves,
             residual_held: ResidualHeld::default(),
@@ -154,46 +392,117 @@ impl EwRidge {
         }
     }
 
+    /// The model, its ring replaced by `snaps`: every field but the ring
+    /// copied, so a copy costs the sums and not the snapshots.
+    fn with_ring(&self, snaps: crate::Snapshots<RidgeMoments>) -> Self {
+        let clock = self.win.as_ref().map_or(0.0, |w| w.clock);
+        self.clone_with_win(Some(Box::new(Windowed {
+            clock,
+            snaps,
+            view: crate::window::Kept::default(),
+        })))
+    }
+
+    /// An unwindowed read copy of the model, transient buffers clean.
+    fn clone_for_read(&self) -> Self {
+        self.clone_with_win(None)
+    }
+
     /// Whether a read at `now` reads other than the model as it stands:
-    /// its cut has moved, or a solve is due.
+    /// a solve is due, the window cut has moved, or the clock alone moved
+    /// `W / (W + tau)` past the schedule's share.
     pub(crate) fn read_differs_at(&self, now: crate::Stamp) -> bool {
-        self.win
-            .as_ref()
-            .is_some_and(|win| self.fit_age == Some(FitAge::Due) || win.snaps.moves_at(now))
+        if !self.defers_solve() {
+            return false;
+        }
+        self.fit_age == Some(FitAge::Due)
+            || self.win.as_ref().is_some_and(|win| win.snaps.moves_at(now))
+            || self.prior_share_moved(self.read_lam_at(now))
+    }
+
+    /// [`OnlineModel::read_key_at`].
+    pub(super) fn key_at(&self, stamp: crate::Stamp) -> Option<crate::CutKey> {
+        if !self.read_differs_at(stamp) {
+            return None;
+        }
+        let mut key = match self.win.as_ref() {
+            Some(w) => w.snaps.cut_key_at(stamp),
+            None => crate::CutKey::UNMOVED,
+        };
+        if self.prior_decays_at_read() {
+            key = key.with_lam(self.read_lam_at(stamp));
+        }
+        Some(key)
+    }
+
+    /// [`OnlineModel::read_key_holds`].
+    pub(super) fn key_holds(&self, stamp: crate::Stamp, key: &crate::CutKey) -> bool {
+        if !self.read_differs_at(stamp) {
+            return false;
+        }
+        let win_ok = match self.win.as_ref() {
+            Some(w) => w.snaps.cut_holds(stamp, key),
+            None => true,
+        };
+        win_ok && (!self.prior_decays_at_read() || key.same_lam(self.read_lam_at(stamp)))
     }
 
     /// The copy a read at `now` reads, made whether or not it differs from
-    /// the model: the ring cut to the one snapshot it reads and the fit
-    /// settled as [`Self::settle_at`] settles it. `None` without a window.
+    /// the model: the ring cut to the one snapshot it reads (if windowed) and
+    /// the fit settled as [`Self::settle_at`] settles it. `None` when nothing
+    /// defers.
     pub(crate) fn cut_copy(&self, now: crate::Stamp) -> Option<Self> {
         self.cut_copy_reusing(now, None)
     }
 
     /// [`Self::cut_copy`], the solve's buffers -- not state, written over
     /// by each solve -- taken from `old`, an earlier copy, so a run of
-    /// reads whose cut moves does not form them afresh for each copy.
+    /// reads whose cut or decay moves does not form them afresh for each copy.
     pub(crate) fn cut_copy_reusing(&self, now: crate::Stamp, old: Option<Self>) -> Option<Self> {
-        let win = self.win.as_ref()?;
-        let moved = win.snaps.moves_at(now);
+        if let Some(win) = self.win.as_ref() {
+            let moved = win.snaps.moves_at(now);
+            let read_lam = self.read_lam_at(now);
+            let (mut copy, reused) = match old {
+                Some(mut old) if old.win.is_some() => {
+                    self.copy_fields_into(&mut old, Some(now));
+                    (old, true)
+                }
+                _ => (
+                    self.with_ring(win.snaps.cut_copy_at(now, win.clock, || self.ridge_of())),
+                    false,
+                ),
+            };
+            copy.settle_fit(moved, read_lam);
+            // A missed field, or a buffer read before it is written, is caught
+            // wherever the tests run: the copy made over an old one is the copy
+            // made afresh ([`same_copy`]).
+            #[cfg(debug_assertions)]
+            if reused {
+                let mut fresh =
+                    self.with_ring(win.snaps.cut_copy_at(now, win.clock, || self.ridge_of()));
+                fresh.settle_fit(moved, read_lam);
+                same_copy(&copy, &fresh);
+            }
+            #[cfg(not(debug_assertions))]
+            let _ = reused;
+            return Some(copy);
+        }
+        if !self.prior_decays_at_read() {
+            return None;
+        }
+        let read_lam = self.read_lam_at(now);
         let (mut copy, reused) = match old {
-            Some(mut old) if old.win.is_some() => {
-                self.cut_copy_into(now, &mut old);
+            Some(mut old) if old.win.is_none() => {
+                self.copy_fields_into(&mut old, None);
                 (old, true)
             }
-            _ => (
-                self.with_ring(win.snaps.cut_copy_at(now, win.clock, || self.ridge_of())),
-                false,
-            ),
+            _ => (self.clone_for_read(), false),
         };
-        copy.settle_fit(moved);
-        // A missed field, or a buffer read before it is written, is caught
-        // wherever the tests run: the copy made over an old one is the copy
-        // made afresh ([`same_copy`]).
+        copy.settle_fit(false, read_lam);
         #[cfg(debug_assertions)]
         if reused {
-            let mut fresh =
-                self.with_ring(win.snaps.cut_copy_at(now, win.clock, || self.ridge_of()));
-            fresh.settle_fit(moved);
+            let mut fresh = self.clone_for_read();
+            fresh.settle_fit(false, read_lam);
             same_copy(&copy, &fresh);
         }
         #[cfg(not(debug_assertions))]
@@ -213,12 +522,11 @@ impl EwRidge {
         }
     }
 
-    /// [`Self::with_ring`] of the ring cut at `now`, made over `into`, an
-    /// earlier copy with a window: each field cloned into `into`'s own, so
-    /// the copy keeps the allocations the last one made; the solve's
-    /// buffers, which are not state, are `into`'s. Every field is named, so
-    /// one added to the model and not here does not compile.
-    fn cut_copy_into(&self, now: crate::Stamp, into: &mut Self) {
+    /// Copy every state field of `self` into `into`, reusing `into`'s heap
+    /// allocations and solve buffers; when `cut_at` is `Some(now)`, also cut
+    /// the window ring into `into.win`. Every field is named so a newly added
+    /// field cannot be silently missed.
+    fn copy_fields_into(&self, into: &mut Self, cut_at: Option<crate::Stamp>) {
         let Self {
             cfg,
             acc,
@@ -238,13 +546,13 @@ impl EwRidge {
             win,
             evidence,
             dynamic_prior,
+            prior_clock,
             fit_age,
             identify_limit,
             inflation_form,
             ridge_relative,
             zbuf,
             factors,
-            view: _,
             spare_fit: _,
             solves,
             residual_held,
@@ -272,6 +580,7 @@ impl EwRidge {
         *first_period_by_share = self.first_period_by_share;
         evidence.clone_from(&self.evidence);
         dynamic_prior.clone_from(&self.dynamic_prior);
+        prior_clock.clone_from(&self.prior_clock);
         *fit_age = self.fit_age;
         zbuf.clone_from(&self.zbuf);
         factors.clone_from(&self.factors);
@@ -280,7 +589,7 @@ impl EwRidge {
         *step_prior = StepPrior::default();
         *settle_held = SettleHeld::default();
         *all_fit = self.all_fit;
-        if let (Some(src), Some(dst)) = (self.win.as_ref(), win.as_mut()) {
+        if let (Some(now), Some(src), Some(dst)) = (cut_at, self.win.as_ref(), win.as_mut()) {
             dst.clock = src.clock;
             src.snaps
                 .cut_copy_into(now, src.clock, || self.ridge_of(), &mut dst.snaps);
@@ -300,43 +609,91 @@ impl EwRidge {
         self.cut_copy_reusing(now, old)
     }
 
-    /// [`OnlineModel::solved_copy`]: a due fit solved at the cut of the
-    /// last read, in a copy.
+    /// Read copy for an unstamped direct Rust read at `d_clock`.
+    fn copy_read_for_step(&self, d_clock: f64) -> Option<Self> {
+        if !self.prior_decays_at_read() {
+            return None;
+        }
+        let read_lam = self.read_lam_step(d_clock);
+        if self.fit_age != Some(FitAge::Due) && !self.prior_share_moved(read_lam) {
+            return None;
+        }
+        let mut copy = self.clone_for_read();
+        copy.settle_fit(false, read_lam);
+        Some(copy)
+    }
+
+    /// [`OnlineModel::solved_copy`]: a due fit solved at `read_lam = 1.0` and
+    /// the cut of the last read, in a copy.
     pub(crate) fn copy_solved(&self) -> Option<Self> {
         if self.fit_age != Some(FitAge::Due) {
             return None;
         }
-        let win = self.win.as_ref()?;
-        let front = win.snaps.boundary_stamp()?;
-        let snaps = win.snaps.cut_copy_at(front, win.clock, || RidgeOf {
-            acc: crate::gaps::AccSnapOf {
-                acc: &self.acc,
-                lam: 1.0,
-            },
-            wsig: &self.wsig,
-            sig2: &self.sig2,
-        });
-        let mut copy = self.with_ring(snaps);
-        copy.solve_arithmetic();
-        Some(copy)
+        if let Some(win) = self.win.as_ref() {
+            let front = win.snaps.boundary_stamp()?;
+            let snaps = win.snaps.cut_copy_at(front, win.clock, || self.ridge_of());
+            let mut copy = self.with_ring(snaps);
+            copy.solve_arithmetic_at(1.0);
+            return Some(copy);
+        }
+        if self.prior_decays_at_read() {
+            let mut copy = self.clone_for_read();
+            copy.solve_arithmetic_at(1.0);
+            return Some(copy);
+        }
+        None
     }
 
     /// [`OnlineModel::settle_step`].
     pub(super) fn settle_for_step(&mut self, d_clock: f64) {
         if let Some(now) = self.next_stamp(d_clock) {
             self.settle_at(now);
+        } else if self.prior_decays_at_read() {
+            let read_lam = self.read_lam_step(d_clock);
+            self.settle_fit(false, read_lam);
         }
     }
 
     /// The read a step at `d_clock` makes, without the step: from a copy
     /// where the read differs from the model's own ([`Self::copy_read_at`]).
     pub(super) fn read_into(&self, x: &[f64], d_clock: f64, out: &mut Step) {
-        match self
-            .next_stamp(d_clock)
-            .and_then(|now| self.copy_read_at(now))
-        {
+        let copy = match self.next_stamp(d_clock) {
+            Some(now) => self.copy_read_at(now),
+            None => self.copy_read_for_step(d_clock),
+        };
+        match copy {
             Some(copy) => copy.predict_into(x, d_clock, out),
             None => self.predict_into(x, d_clock, out),
+        }
+    }
+
+    /// [`OnlineModel::predict_with_floor`] settled at `d_clock` (or pending
+    /// stamp), keeping the shared configuration untouched on return.
+    pub(super) fn predict_floor_into(
+        &mut self,
+        x: &[f64],
+        d_clock: f64,
+        floor: f64,
+        out: &mut Step,
+    ) {
+        let copy = if self.cfg.prior_weight.is_some() && self.min_weight_output_only {
+            let saved = Arc::clone(&self.cfg);
+            Arc::make_mut(&mut self.cfg).min_weight = floor;
+            let c = match self.next_stamp(d_clock) {
+                Some(now) => self.copy_read_at(now),
+                None => self.copy_read_for_step(d_clock),
+            };
+            self.cfg = saved;
+            c
+        } else {
+            match self.next_stamp(d_clock) {
+                Some(now) => self.copy_read_at(now),
+                None => self.copy_read_for_step(d_clock),
+            }
+        };
+        match copy {
+            Some(copy) => copy.predict_at_floor_into(x, d_clock, floor, None, out),
+            None => self.predict_at_floor_into(x, d_clock, floor, None, out),
         }
     }
 
@@ -368,32 +725,34 @@ impl EwRidge {
     }
 
     /// [`crate::OnlineModel::stamp_next_taking`]: the model stamped and its
-    /// ring settled at `stamp` as [`Self::settle_at`] settles it, the rest
-    /// of the settle -- the due solve, and with it the sums' held block
+    /// ring (if any) settled at `stamp` as [`Self::settle_at`] settles it, the
+    /// rest of the settle -- the due solve, and with it the sums' held block
     /// flushed -- taken from `read`, the copy [`Self::copy_read_at`] made of
-    /// this model for a read of the same window ([`Self::read_key_at`]'s
-    /// key), with nothing learned since. The copy differs from the model
-    /// settled here only in its ring, the stamps the model is handed, and
-    /// the flags and buffers that are not state; those are the model's.
+    /// this model for a read of the same window and decay factor
+    /// ([`Self::read_key_at`]'s key), with nothing learned since. The copy
+    /// differs from the model settled here only in its ring, the stamps the
+    /// model is handed, and the flags and buffers that are not state; those
+    /// are the model's.
     pub(crate) fn stamp_taking(&mut self, stamp: crate::Stamp, on_rows: bool, mut read: Self) {
         if on_rows {
             self.stamp_only_on_rows(stamp);
         } else {
             self.stamp_only(stamp);
         }
-        let Some(win) = self.win.as_mut() else {
+        if let Some(win) = self.win.as_mut() {
+            // The ring's part of the settle; the fit's part is the copy's, whose
+            // cut moved exactly where this one does (the same key).
+            win.snaps.settle(stamp, win.clock, || RidgeOf {
+                acc: crate::gaps::AccSnapOf {
+                    acc: &self.acc,
+                    lam: 1.0,
+                },
+                wsig: &self.wsig,
+                sig2: &self.sig2,
+            });
+        } else if !self.prior_decays_at_read() {
             return;
-        };
-        // The ring's part of the settle; the fit's part is the copy's, whose
-        // cut moved exactly where this one does (the same key).
-        win.snaps.settle(stamp, win.clock, || RidgeOf {
-            acc: crate::gaps::AccSnapOf {
-                acc: &self.acc,
-                lam: 1.0,
-            },
-            wsig: &self.wsig,
-            sig2: &self.sig2,
-        });
+        }
         std::mem::swap(&mut read.win, &mut self.win);
         std::mem::swap(&mut read.since_solve, &mut self.since_solve);
         std::mem::swap(&mut read.residual_held, &mut self.residual_held);

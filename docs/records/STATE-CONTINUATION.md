@@ -2056,3 +2056,52 @@ touched. `crates/rheon-core/tests/state_fixtures_parts/glm_first_rows.rs`
 `crates/rheon-polars/tests/state_fixtures_extra/glm_first_rows.rs`
 (`kept`, `tier_a`, `cut_withheld`) hold it, called from
 `every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes`.
+
+An NN-th, the user's (granted 2026-12-12, for every fix adopting the
+review of 2026-12-11: "You can grant an exception for all"; review
+2026-12-11, GAP-02 / FABLE-A F5; branch `rv-gap-02`): under `ewridge` with
+a non-decaying `prior_weight` beside a finite decay (`half_life` finite or
+`lam < 1`), the shared part of the age does not cancel out of the normal
+equations because `W` decays while `tau` does not (TIME-RULES rule 3; note
+that `ridge_scale="sum"` without `prior_weight` already scales
+`prior_scale` alongside `W` and stays exact and bit-identical). Due solves
+now defer from the learned row to the next read (`FitAge::Due`) and solve
+at `W` decayed to that row's clock (and under `ridge_scale="sum"` with
+`prior_weight`, at `prior_scale` decayed alongside `W`), and a read also
+re-solves whenever the clock alone moves `W / (W + tau)` by more than the
+schedule's share since the last solve (`EwRidge::prior_clock`, schema 74,
+unreleased, optional trailing `#[serde(default)]` omitted when empty).
+Rule 8 is untouched (`weight_sum` stays before the row's own decay, and
+`min_weight` still reads it). A change of definition (tier (c)) for
+decaying-prior fits. Which states: only `ewridge` states with
+`prior_weight` under a finite decay (`v72/` and `v73/` kept sets: core
+`ewridge_parent_prior`; bank `bank_parent_prior` and `v73/`
+`bank_held_prior`; `v72/` `bank_held_prior` continues under exception 45).
+Every non-prior `ewridge` state (including `ridge_scale="sum"` alone),
+every infinite-half-life prior state, every other model, and every
+released PyPI state from 1.0.0 to 2.1.0 (`tests/test_released_state.py`)
+continue to the bit. A saved `v72`/`v73` decaying-prior state loads with
+`prior_clock = None`, falling back to `since_solve`'s last stamp and the
+current target weight for its first read after load. Bytes: each re-saves
+bytes that load back the same and differ from the current fixture's bytes
+(which carry `fit_age` and `prior_clock`; tier (a)). Continuation,
+measured on macOS arm64 (2026-12-13): core `v72/` and `v73/`
+`ewridge_parent_prior` match the current schema-74 fixture's continuation
+`pred` and `weight_sum` to the bit, moving from their frozen un-decayed
+continuation by at most `8.91e-3` (bound `1e-2`); bank `v72/` and `v73/`
+`bank_parent_prior` keep `parent` and every prior spec's `weight_sum`,
+`settled_frac`, and `withheld_reason` bit-identical while moving
+`child_all` by `2.18e-3` (bound `3e-3`), `child_slopes` by `3.88e-3`
+(bound `5e-3`), and `child_col` by `1.63e-2` (bound `2e-2`), with 0 other
+cells; bank `v73/` `bank_held_prior` keeps `weight_sum`, `settled_frac`,
+and `withheld_reason` bit-identical while moving `embargoed` by `4.68e-2`
+(bound `5e-2`), `labelled` by `3.56e-2` (bound `4e-2`), and `ahead` by
+`4.41e-2` (bound `5e-2`), with 0 other cells. Current schema-74 fixtures
+regenerated: core `ewridge_parent_prior.rs` (1 of 350) and bank
+`bank_parent_prior.rs`, `bank_held_prior.rs`, `bank_stale_prior.rs` (3 of
+86); no `v73/` or older fixture touched.
+`crates/rheon-core/tests/state_fixtures_parts/prior_at_read.rs` (`kept`,
+`check`) and
+`crates/rheon-polars/tests/state_fixtures_extra/prior_at_read.rs` (`kept`,
+`tier_a`, `split`) hold it, called from
+`every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes`.

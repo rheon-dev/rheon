@@ -4057,6 +4057,21 @@ fn the_parent_prior_fixture_freezes_its_forms() {
             .any(|(p, v)| p.contains(".dynamic_prior.") && v.as_f64().is_some_and(f64::is_finite)),
         "dynamic_prior is not in the file"
     );
+    assert!(
+        all.iter()
+            .any(|(p, v)| p.ends_with(".fit_age") && v.as_str().is_some()),
+        "fit_age is not in the file"
+    );
+    assert!(
+        all.iter().any(|(p, v)| {
+            p.contains(".prior_clock.solved_w.") && v.as_f64().is_some_and(|w| w > 0.0)
+        }),
+        "prior_clock.solved_w is not in the file"
+    );
+    assert!(
+        all.iter().any(|(p, _)| p.contains(".prior_clock.newest.")),
+        "prior_clock.newest is not in the file"
+    );
 }
 
 /// The `bank_constrained` fixture freezes `constraints` on both `ewridge` and
@@ -5072,6 +5087,8 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 hac_review::tier_a(&kind, &again, current, f, &what);
             } else if glm_first_rows::kept(schema, f.name) {
                 glm_first_rows::tier_a(&kind, &again, current, f, &what);
+            } else if prior_at_read::kept(schema, f.name) {
+                prior_at_read::tier_a(&kind, &again, current, f, &what);
             } else if !windowed {
                 assert!(
                     again == unhex(current.state),
@@ -5165,6 +5182,15 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 // Exceptions 61 and 57 of rule 5.
                 let (got, want) = &cut_at_read::split_identified(
                     schema, f.name, name, &got, want, now, f.input, &what,
+                );
+                let (got, want) = &prior_at_read::split(
+                    schema,
+                    f.name,
+                    name,
+                    got,
+                    want,
+                    tol,
+                    &format!("{what}: {name}"),
                 );
                 if windowed {
                     same_within(
@@ -5828,6 +5854,8 @@ mod moments_seeded;
 mod old_horizon;
 #[path = "state_fixtures_extra/pit_seeded.rs"]
 mod pit_seeded;
+#[path = "state_fixtures_extra/prior_at_read.rs"]
+mod prior_at_read;
 #[path = "state_fixtures_extra/robust_cover.rs"]
 mod robust_cover;
 #[path = "state_fixtures_extra/warmup_kept.rs"]

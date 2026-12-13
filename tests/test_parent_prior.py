@@ -18,11 +18,18 @@ TIER = "mixed"
 GRID_SEEDS = range(50)
 
 
-def _decay_weights(times: np.ndarray, weights: np.ndarray, half_life: float) -> np.ndarray:
-    """Exact exponentially decayed row weights at the end of a stream."""
+def _decay_weights(
+    times: np.ndarray,
+    weights: np.ndarray,
+    half_life: float,
+    *,
+    t_ref: float | None = None,
+) -> np.ndarray:
+    """Exact exponentially decayed row weights at ``t_ref`` (default: end of ``times``)."""
     if math.isinf(half_life):
         return weights.astype(float).copy()
-    dt = times[-1] - times
+    end = float(times[-1]) if t_ref is None else t_ref
+    dt = end - times
     return weights.astype(float) * np.power(0.5, dt / half_life)
 
 
@@ -455,9 +462,10 @@ def test_parent_prior_50_seed_scipy_oracle() -> None:
         bank = rp.ModelBank([parent, child])
         bank.fit(df)
         probe_x = np.vstack([x[g_arr == gn][-1] for gn in ("g0", "g1", "g2")])
+        t_probe = float(p["times"][-1]) + 1.0
         probe = pl.DataFrame(
             {
-                "t": [float(p["times"][-1]) + 1.0] * 3,
+                "t": [t_probe] * 3,
                 "w": [1.0, 1.0, 1.0],
                 "g": ["g0", "g1", "g2"],
                 "y": [0.0, 0.0, 0.0],
@@ -467,7 +475,7 @@ def test_parent_prior_50_seed_scipy_oracle() -> None:
         pr = bank.predict(probe)["child"]
         for gi, gname in enumerate(("g0", "g1", "g2")):
             mask = g_arr == gname
-            row_w = _decay_weights(times[mask], weights[mask], p["half_life"])
+            row_w = _decay_weights(times[mask], weights[mask], p["half_life"], t_ref=t_probe)
             beta_parent = np.asarray(per_group[gname]["parent_coef"], dtype=np.float64)
             _, ref_cov_pn, _, _ = _scipy_hierarchical_ridge(
                 x[mask],

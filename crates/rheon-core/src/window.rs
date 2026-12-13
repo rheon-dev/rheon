@@ -751,6 +751,7 @@ pub struct CutKey {
     then: Option<Stamp>,
     last_out: Option<Stamp>,
     first_in: Option<Stamp>,
+    lam_bits: u64,
 }
 
 impl CutKey {
@@ -760,6 +761,7 @@ impl CutKey {
         then: None,
         last_out: None,
         first_in: None,
+        lam_bits: 0,
     };
 
     /// The read of a ring a read has emptied.
@@ -768,12 +770,25 @@ impl CutKey {
         then: None,
         last_out: None,
         first_in: None,
+        lam_bits: 0,
     };
+
+    /// Attach the read-time decay factor (for a non-decaying prior under
+    /// finite decay) so a cached read copy is reused only at the same factor.
+    pub fn with_lam(mut self, lam: f64) -> Self {
+        self.lam_bits = lam.to_bits();
+        self
+    }
+
+    /// Whether this key carries the same read-time decay factor as `lam`.
+    pub fn same_lam(&self, lam: f64) -> bool {
+        self.lam_bits == lam.to_bits()
+    }
 
     /// Whether two keys of one ring, with nothing learned between them,
     /// are of the same cut.
     pub fn same(&self, other: &CutKey) -> bool {
-        self.at == other.at
+        self.at == other.at && self.lam_bits == other.lam_bits
     }
 
     /// Whether the read found no snapshot inside the window: a window read
@@ -1219,6 +1234,7 @@ impl<S: Pack + Footprint + Clone> Snapshots<S> {
                     then: Some(now),
                     last_out,
                     first_in: Some(stamp),
+                    lam_bits: 0,
                 };
             }
             last_out = Some(stamp);
@@ -1228,6 +1244,7 @@ impl<S: Pack + Footprint + Clone> Snapshots<S> {
             then: Some(now),
             last_out,
             first_in: None,
+            lam_bits: 0,
         }
     }
 

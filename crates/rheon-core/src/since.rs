@@ -118,6 +118,18 @@ impl Since {
         self.summed = 0.0;
     }
 
+    /// The stamp of the row last stepped, if it carried one.
+    #[inline]
+    pub(crate) fn last_stamp(&self) -> Option<Stamp> {
+        self.last
+    }
+
+    /// The pending stamp handed for the next step, if any.
+    #[inline]
+    pub(crate) fn next_stamp(&self) -> Option<Stamp> {
+        self.next
+    }
+
     /// The clock summed since the last event, for a test stepping a model
     /// with no stamps.
     #[cfg(test)]

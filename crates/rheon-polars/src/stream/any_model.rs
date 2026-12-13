@@ -202,7 +202,11 @@ impl AnyModel {
         out: &mut rheon_core::Step,
     ) {
         if let (AnyModel::EwRidge(m), Some(pre)) = (self, prior_pre) {
-            m.predict_with_prior_into(x, d_clock, Some(pre), out);
+            if let Some(copy) = stamp.and_then(|s| m.read_copy_at(s)) {
+                copy.predict_with_prior_into(x, d_clock, Some(pre), out);
+            } else {
+                m.predict_with_prior_into(x, d_clock, Some(pre), out);
+            }
         } else {
             self.predict_at_into(x, y, d_clock, stamp, out);
         }

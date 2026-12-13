@@ -820,11 +820,31 @@ impl Spec {
             (None, None) => Ok(ClockScale::Free),
         }
     }
-    /// Whether a read of this spec decides a window's edge on the clock
-    /// (either its model or a standalone conformal p-value ring), so scored,
-    /// weightless, and delayed rows carry their exact [`Stamp`].
+    /// Whether any instance of this spec has a non-decaying `prior_weight`
+    /// beside a finite decay (`half_life` finite or `lam < 1`), so reads must
+    /// carry their stamp and settle `W` at the row predicted.
+    pub fn prior_decays_at_read(&self) -> bool {
+        if !self.model.has_dynamic_prior() {
+            return false;
+        }
+        self.lam.is_some_and(|l| l < 1.0)
+            || self
+                .half_life
+                .as_ref()
+                .is_some_and(|hl| hl.spans().iter().any(|s| s.value().is_finite()))
+    }
+
+    /// Whether this spec defers solves or cuts a window at each read.
+    pub fn cuts_at_reads(&self) -> bool {
+        self.model.cuts_at_reads() || self.prior_decays_at_read()
+    }
+
+    /// Whether a read of this spec decides a window's edge or a decaying
+    /// prior's data weight on the clock (either its model or a standalone
+    /// conformal p-value ring), so scored, weightless, and delayed rows carry
+    /// their exact [`Stamp`].
     pub fn reads_at_stamp(&self) -> bool {
-        self.model.reads_at_stamp() || self.emit_conformal_p
+        self.model.reads_at_stamp() || self.prior_decays_at_read() || self.emit_conformal_p
     }
 }
 

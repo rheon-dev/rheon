@@ -1964,8 +1964,13 @@ def ewridge(
         prior, and a target whose parent gives no prior for a solve (not
         ready, withheld, or a null ``coef_prior``) reads the plain floor of
         a row per unknown instead. The child's fit moves on its own solve
-        cadence. Refused without ``prior_from`` or a column ``coef_prior``,
-        or beside ``feature_sets`` or ``evidence = True``. Default none.
+        cadence. Under a finite decay, the data weight decays to the predicted
+        row's clock while ``prior_weight`` does not: scheduled solves run at
+        the next read at the decayed weight, and a read also solves again when
+        the clock alone moves ``W / (W + τ)`` by more than the schedule's
+        share since the last solve. Refused without ``prior_from`` or a column
+        ``coef_prior``, or beside ``feature_sets`` or ``evidence = True``.
+        Default none.
     ``prior_include_intercept``
         Whether ``prior_weight`` pools the intercept alongside the slopes
         (``D_prior = I`` when ``True``, ``diag(0, 1, ..., 1)`` when

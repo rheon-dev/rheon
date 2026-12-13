@@ -3907,12 +3907,13 @@ fn run_instance(
     let span_delay = inst.spec.embargo.as_ref().map_or(0.0, |e| e.value());
     let span_ns = inst.spec.smooth_span_ns();
     let span_emb_ns = inst.spec.smooth_span_embargo_ns();
-    // A read that decides a window's edge at the row's stamp: its weights
-    // before the row are not the ones it reads ([`ModelKind::reads_at_stamp`]).
-    let reads_at_stamp = inst.spec.model.reads_at_stamp();
-    // A model that cuts its window at each read is brought to each row's
-    // read before it (`cuts`), so its weights there are the read's.
-    let cuts = inst.spec.model.cuts_at_reads();
+    // A read that decides a window's edge or a decaying prior's weight at the
+    // row's stamp: its weights before the row are not the ones it reads.
+    let prior_decays = inst.spec.model.has_dynamic_prior() && inst.decay.decays();
+    let reads_at_stamp = inst.spec.model.reads_at_stamp() || prior_decays;
+    // A model that cuts its window or settles a decaying prior at each read is
+    // brought to each row's read before it (`cuts`).
+    let cuts = inst.spec.model.cuts_at_reads() || prior_decays;
     inst.scratch.read_copy = None;
     let hit_test = if poisson {
         HitTest::Undefined
@@ -4421,6 +4422,9 @@ fn run_instance(
             // first, as `coef_every`'s (`coef_origin`; task 278, D13).
             if span_sm && !plan.direct() {
                 span_smooth::close(inst.model.get_mut(), stamp, span_delay, span_emb_ns);
+            }
+            if !plan.direct() && !plan.outside && prior_decays {
+                inst.model.get_mut().hold_settle();
             }
             if let Some(stamp) = stamp {
                 if row_clock {

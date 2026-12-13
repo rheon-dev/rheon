@@ -165,23 +165,40 @@ def test_a_delayed_bank_is_its_undelayed_twin_fed_the_rows_as_they_are_released(
     delay: str,
 ) -> None:
     """The oracle: each row is learned with its own column value at its
-    release, so the delayed bank's fit after row ``r`` is the fit of an
-    undelayed bank over the same rows, its target written out, after the row
-    released last -- ``lag`` rows back on this clock, where each delay is the
-    same number of rows -- to the bit. Each row's prediction is its features
-    against that fit. 2.1.0's fit took the releasing row's value and parted
-    from the twin's at the first row released."""
+    release. Under no decay (``half_life=inf``), the delayed bank's fit after
+    row ``r`` equals the undelayed twin's fit ``lag`` rows earlier to the bit.
+    Under finite decay (``half_life=30``), ``W`` decays across the ``lag``-unit
+    delay while ``prior_weight`` does not, so row ``r``'s ``coef`` and ``pred``
+    match the undelayed twin fed rows ``0..=r-lag`` and scored via ``predict``
+    at row ``r``'s clock to the bit."""
     kw, lag = _TWINS[delay]
     df = _held_prior_frame()
-    delayed = _run(_held_prior_spec(**kw), df)  # type: ignore[arg-type]
     written = rp.stream.with_windows(df, _FWD, clock="t", gap_cap=100.0)
-    twin = _run(_held_prior_spec("fwd" if "target" in kw else "y"), written)
-    got, want = delayed.struct.field("coef").to_list(), twin.struct.field("coef").to_list()
-    assert all(c is None for c in got[:lag]), got[:lag]
-    assert got[lag:] == want[: df.height - lag]
+    target = "fwd" if "target" in kw else "y"
+
+    # 1. No decay: delayed coef[lag:] matches undelayed twin coef[:n - lag] to the bit.
+    delayed_inf = _run(_held_prior_spec(**kw) | {"half_life": float("inf")}, df)  # type: ignore[arg-type]
+    twin_inf = _run(_held_prior_spec(target) | {"half_life": float("inf")}, written)
+    got_inf = delayed_inf.struct.field("coef").to_list()
+    want_inf = twin_inf.struct.field("coef").to_list()
+    assert all(c is None for c in got_inf[:lag]), got_inf[:lag]
+    assert got_inf[lag:] == want_inf[: df.height - lag]
+
+    # 2. Finite decay: delayed row r matches undelayed twin fed up to r - lag and
+    # predicted at row r's clock (decaying W across the lag-unit delay) to the bit.
+    delayed = _run(_held_prior_spec(**kw), df)  # type: ignore[arg-type]
+    got = delayed.struct.field("coef").to_list()
     pred = delayed.struct.field(delayed.struct.fields[0]).to_list()
+    assert all(c is None for c in got[:lag]), got[:lag]
+    twin_bank = rp.ModelBank([_held_prior_spec(target)])
     x0, x1 = df["x0"].to_list(), df["x1"].to_list()
-    for r in range(lag + 1, df.height):
+    for r in range(lag, df.height):
+        twin_bank.fit(written.slice(r - lag, 1))
+        scored = twin_bank.predict(written.slice(r, 1))["d"]
+        want_coef = scored.struct.field("coef")[0].to_list()
+        want_pred = scored.struct.field(scored.struct.fields[0])[0]
+        assert got[r] == want_coef, f"{delay} row {r}: coef mismatch"
+        assert pred[r] == want_pred, f"{delay} row {r}: pred mismatch"
         b = got[r]
         assert pred[r] == pytest.approx(b[0] + b[1] * x0[r] + b[2] * x1[r], rel=1e-12, abs=1e-12)
 

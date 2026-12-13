@@ -36,7 +36,15 @@ and I now think my advice to build it was a mistake.
 2. **Order.** Rows are learned in order of `k`, and rows with equal `k` in the order they arrived.
    With no delay, each row of one instant is learned before the next is predicted.
 3. **Decay.** A learned row counts `weight * 0.5 ** (age / half_life)`. `weight_sum` leaves out the
-   part of the age every learned row shares, because that part changes no fit.
+   part of the age every learned row shares, because `min_weight` reads the weight before the row's
+   own decay (hard rule 8) and that shared factor cancels out whenever every term in the fit scales
+   with `W` (including `ridge_scale="sum"`, whose `prior_scale` decays with `W` just like `rls`).
+   When `ewridge` carries a non-decaying `prior_weight` beside a finite decay (`half_life` finite
+   or `lam < 1`), the shared factor does not cancel: the fit a row is predicted with is the
+   documented system at `W` decayed to that row's `p`. Due solves defer to the next read and solve
+   at the decayed `W`, and a read also re-solves whenever the clock alone moves the data's share
+   `W / (W + tau)` by more than the schedule's share since the last solve; `weight_sum` is
+   untouched.
 4. **Window.** A window holds the learned rows whose age is under `window_size` (or equal to it
    under `closed="both"`). `weight_sum` is their weight. When it holds no row, the prediction is withheld with a reason.
 5. **Weight 0.** A row of weight 0 is predicted by rules 3 and 4 at its own `p`. It teaches

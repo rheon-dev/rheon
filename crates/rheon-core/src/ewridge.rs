@@ -795,11 +795,14 @@ pub struct EwRidge {
     /// so fits without `prior_weight` pay one pointer (8 B).
     #[serde(default)]
     dynamic_prior: Option<Box<Fit<Vec<Vec<f64>>>>>,
-    /// Where the fit stands against the window's rows ([`crate::FitAge`];
-    /// PLAN 688): `None`, behind, without a window, and in a state saved
-    /// before schema 73. Written only when set.
+    /// Where the fit stands against the window's or decaying prior's rows
+    /// ([`crate::FitAge`]): `None` without either, and in older states.
     #[serde(default)]
     fit_age: Option<crate::FitAge>,
+    /// Clock and last-solved weight state for `prior_weight` under finite
+    /// decay: omitted when empty so non-prior states serialize zero extra bytes.
+    #[serde(default)]
+    prior_clock: Option<Box<settle::PriorClock>>,
     /// The identification rule's limit ([`EwRidge::set_identify_limit`]):
     /// a row whose `sqrt(1 + h(x))` reaches it is withheld as
     /// `not_identified`, and the model has no floor of weight. `None` in a
@@ -825,10 +828,6 @@ pub struct EwRidge {
     /// The factors of `ready.systems`, rebuilt from them on load.
     #[serde(skip)]
     factors: Factors,
-    /// The window's view a solve reads, kept between solves and written
-    /// over ([`EwRidge::view_into`]). Not state.
-    #[serde(skip)]
-    view: crate::window::Kept<RidgeView>,
     /// The storage of the fit before the last, which the next solve writes
     /// its fit over: the fit's lists, the last solve's staying the model's
     /// until then. Not state, and boxed with the rest of what a model
@@ -869,6 +868,7 @@ impl Serialize for EwRidge {
                 serialize_settled(self.0, s)
             }
         }
+        let has_prior_clock = self.prior_clock.as_deref().is_some_and(|pc| !pc.is_empty());
         let len = if self.dynamic_prior.is_some() {
             18
         } else if self.evidence.is_some() {
@@ -880,7 +880,8 @@ impl Serialize for EwRidge {
         } + usize::from(self.fit_age.is_some())
             + usize::from(self.identify_limit.is_some())
             + usize::from(self.inflation_form.is_bound())
-            + usize::from(self.ridge_relative);
+            + usize::from(self.ridge_relative)
+            + usize::from(has_prior_clock);
         let mut st = serializer.serialize_struct("EwRidge", len)?;
         st.serialize_field("cfg", &self.cfg)?;
         st.serialize_field("acc", &self.acc)?;
@@ -909,6 +910,9 @@ impl Serialize for EwRidge {
         // Read by name, so written last and only when set (PLAN 688).
         if let Some(age) = &self.fit_age {
             st.serialize_field("fit_age", age)?;
+        }
+        if has_prior_clock {
+            st.serialize_field("prior_clock", &self.prior_clock)?;
         }
         // Read by name too, written only when set (PLAN 538 Q6).
         if let Some(limit) = &self.identify_limit {
@@ -1044,6 +1048,10 @@ impl PartialEq for ResidualHeld {
 struct Windowed {
     clock: f64,
     snaps: crate::Snapshots<RidgeMoments>,
+    /// The window's view a solve reads, kept between solves and written over
+    /// ([`EwRidge::view_into`]). Not state.
+    #[serde(skip)]
+    view: crate::window::Kept<RidgeView>,
 }
 
 /// Every accumulator a fit is read from, as it stood before a row and decayed
@@ -1260,6 +1268,7 @@ impl EwRidge {
             Some(w) => Some(Box::new(Windowed {
                 clock: 0.0,
                 snaps: crate::Snapshots::with_cadence(w, cadence)?,
+                view: crate::window::Kept::default(),
             })),
             None => None,
         };
@@ -1284,6 +1293,7 @@ impl EwRidge {
             win,
             evidence,
             dynamic_prior: None,
+            prior_clock: None,
             zbuf,
             ready: Readiness::default(),
             keep_factor: false,
@@ -1291,7 +1301,6 @@ impl EwRidge {
             min_weight_output_only: false,
             first_period_by_share: false,
             factors: Factors::default(),
-            view: crate::window::Kept::default(),
             spare_fit: crate::window::Kept::default(),
             solves: SolveCount::default(),
             residual_held: ResidualHeld::default(),
@@ -1936,7 +1945,7 @@ impl EwRidge {
     fn solve(&mut self) {
         self.solve_fit();
         self.restart_schedule();
-        if self.win.is_some() {
+        if self.defers_solve() {
             self.fit_age = Some(crate::FitAge::Current);
         }
     }
@@ -1945,10 +1954,17 @@ impl EwRidge {
     /// from its view at the boundary the ring holds. The schedule is the
     /// caller's ([`Self::solve`]; PLAN 688).
     fn solve_fit(&mut self) {
+        self.solve_fit_at(1.0);
+    }
+
+    pub(super) fn solve_fit_at(&mut self, read_lam: f64) {
         self.solves.0 += 1;
         // The view is kept between solves and written over; taken out while
         // the solve borrows the model.
-        let mut view = self.view.take();
+        let mut view = self
+            .win
+            .as_mut()
+            .map_or_else(Default::default, |w| w.view.take());
         // The thread's lists, lent to this solve: none are left in the cell
         // while it runs, so a solve that starts on this thread meanwhile (a
         // pool thread waiting on a parallel factorization takes other work)
@@ -1963,14 +1979,21 @@ impl EwRidge {
                 }
             }
         }
-        self.solve_in(&mut view, &mut bufs);
+        self.solve_in(&mut view, &mut bufs, read_lam);
         SOLVE_BUFS.set(Some(bufs));
-        self.view.put(view);
+        if let Some(w) = self.win.as_mut() {
+            w.view.put(view);
+        }
     }
 
     /// [`Self::solve`], reading the window's view into `kept` and forming
     /// its lists in `bufs`.
-    fn solve_in(&mut self, kept: &mut crate::window::Kept<RidgeView>, bufs: &mut SolveBufs) {
+    fn solve_in(
+        &mut self,
+        kept: &mut crate::window::Kept<RidgeView>,
+        bufs: &mut SolveBufs,
+        read_lam: f64,
+    ) {
         #[cfg(test)]
         unread::SOLVED.with(|c| c.set(c.get() + 1));
         // A held Gram block goes in before the matrix is read. Solves are
@@ -2099,6 +2122,12 @@ impl EwRidge {
             // `support_coef` beside a fit of NaN (review round 4, CA1).
             self.beta = Some(Fit(vec![vec![f64::NAN; k_total]; slots]));
             self.all_fit = false;
+            if let Some(pc) = self.prior_clock.as_deref_mut() {
+                pc.solved_w.clear();
+                if pc.is_empty() {
+                    self.prior_clock = None;
+                }
+            }
             *spare_fit_box.get() = beta;
             self.spare_fit.put(spare_fit_box);
             for slot in 0..slots {
@@ -2230,6 +2259,7 @@ impl EwRidge {
                         cov,
                         cross,
                         wj_view,
+                        read_lam,
                         readers,
                         r,
                         zidx,
@@ -2370,6 +2400,15 @@ impl EwRidge {
         self.solve_failures += failures;
         // The fit this one replaces keeps its storage for the next solve's.
         self.all_fit = beta.iter().all(|slot| slot.iter().all(|v| !v.is_nan()));
+        if has_prior_cfg && self.cfg.decay.decays() {
+            settle::fill_prior_solved_w(
+                self.prior_clock.get_or_insert_default(),
+                self.dynamic_prior.as_deref().map(|f| f.0.as_slice()),
+                wj,
+                read_lam,
+                k_total,
+            );
+        }
         let prev = self.beta.replace(Fit(beta)).map_or_else(Vec::new, |f| f.0);
         let spare = spare_fit_box.get();
         if prev.len() * k_total > KEEP_ENTRIES {
@@ -2613,6 +2652,7 @@ impl EwRidge {
         cov: &EwCov,
         cross: &Cross,
         wj_view: &[f64],
+        read_lam: f64,
         readers: &[usize],
         r: &[Vec<f64>],
         zidx: &mut Vec<usize>,
@@ -2755,11 +2795,14 @@ impl EwRidge {
                     let j = readers[jj];
                     let slot = j * nc + ci;
                     let r_j: &[f64] = if centred { &[] } else { &r[jj] };
+                    let w_raw = wj_view[j];
                     self.solve_bounded_with_prior(
                         cov,
                         cross,
                         j,
-                        wj_view[j],
+                        prior::scale_w(w_raw, read_lam),
+                        w_raw > 0.0,
+                        read_lam,
                         r_j,
                         &priors[j],
                         slot,
@@ -2817,7 +2860,9 @@ impl EwRidge {
                         cov,
                         cross,
                         &sub_readers,
-                        w0,
+                        prior::scale_w(w0, read_lam),
+                        w0 > 0.0,
+                        read_lam,
                         &sub_r,
                         priors,
                         failures,
@@ -5508,16 +5553,18 @@ impl OnlineModel for EwRidge {
     /// solve cadence measures its clock by it (task 180).
     fn stamp_next(&mut self, stamp: crate::Stamp) {
         self.stamp_only(stamp);
-        // The row about to be read: the window is cut at its stamp (PLAN
-        // 688), so what is read of the model from here is the row's read.
-        self.settle_at(stamp);
+        if !self.settle_held.0 {
+            self.settle_at(stamp);
+        }
     }
 
     /// On the row clock the solve cadence counts from a row before the
     /// first, as `max_rows_between_solves` does (task 278, D13).
     fn stamp_next_on_rows(&mut self, stamp: crate::Stamp) {
         self.stamp_only_on_rows(stamp);
-        self.settle_at(stamp);
+        if !self.settle_held.0 {
+            self.settle_at(stamp);
+        }
     }
 
     fn set_window_budget(&mut self, budget: Option<crate::WindowBudget>) {
@@ -5947,6 +5994,7 @@ impl OnlineModel for EwRidge {
         // weight 0, where the row itself at weight 0 would be held as it is:
         // the block closes on the same row, and merges to the same moments.
         if let Some(refused) = crate::model::refused_step(self, x, y, d_clock, weight) {
+            self.settle_held.0 = false;
             self.clear_step_priors();
             *out = refused;
             return;
@@ -6123,6 +6171,9 @@ impl OnlineModel for EwRidge {
             self.clear_step_priors();
             return;
         }
+        if self.prior_decays_at_read() {
+            self.note_prior_learned_stamp();
+        }
         // Commit the causal post-row dynamic prior only on positive-weight
         // rows (preserving zero-weight immutability) before checking solves.
         if self.step_prior.has_any() {
@@ -6199,21 +6250,7 @@ impl OnlineModel for EwRidge {
         floor: f64,
     ) -> Step {
         let mut out = Step::default();
-        if let Some(copy) = self.next_stamp(d_clock).and_then(|now| {
-            if self.cfg.prior_weight.is_some() && self.min_weight_output_only {
-                let saved = Arc::clone(&self.cfg);
-                Arc::make_mut(&mut self.cfg).min_weight = floor;
-                let c = self.copy_read_at(now);
-                self.cfg = saved;
-                c
-            } else {
-                self.copy_read_at(now)
-            }
-        }) {
-            copy.predict_at_floor_into(x, d_clock, floor, None, &mut out);
-        } else {
-            self.predict_at_floor_into(x, d_clock, floor, None, &mut out);
-        }
+        self.predict_floor_into(x, d_clock, floor, &mut out);
         out
     }
 
@@ -6248,7 +6285,7 @@ impl OnlineModel for EwRidge {
     }
 
     fn hold_settle(&mut self) {
-        if self.win.is_some() {
+        if self.defers_solve() {
             self.settle_held.0 = true;
         }
     }
@@ -6274,17 +6311,11 @@ impl OnlineModel for EwRidge {
     }
 
     fn read_key_at(&self, stamp: crate::Stamp) -> Option<crate::CutKey> {
-        self.read_differs_at(stamp)
-            .then(|| self.win.as_ref().map(|w| w.snaps.cut_key_at(stamp)))
-            .flatten()
+        self.key_at(stamp)
     }
 
     fn read_key_holds(&self, stamp: crate::Stamp, key: &crate::CutKey) -> bool {
-        self.read_differs_at(stamp)
-            && self
-                .win
-                .as_ref()
-                .is_some_and(|w| w.snaps.cut_holds(stamp, key))
+        self.key_holds(stamp, key)
     }
 
     fn predict_settled_into(&self, x: &[f64], _y: &[Option<f64>], d_clock: f64, out: &mut Step) {
@@ -6335,7 +6366,8 @@ impl OnlineModel for EwRidge {
                     || m.wsig.len() != n
                     || m.sig2.len() != n
                     || m.win.is_some() != m.cfg.window.is_some()
-                    || (m.fit_age.is_some() && m.win.is_none())
+                    || (m.fit_age.is_some() && !m.defers_solve())
+                    || !m.check_and_norm_prior_clock()
                 {
                     return Err(crate::model::damaged(
                         "ewridge",
