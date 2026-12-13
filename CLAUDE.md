@@ -75,7 +75,9 @@ Workflow (the detail and each rule's reason: `docs/records/AGENT-WORKFLOW.md`):
 - No local full `cargo mutants`: CI's changed-lines pass is the one check; a survivor fix
   is checked locally only by `--in-diff`, alone, under `.claude/coord/mutants.lock`.
 - Coordination files live in `.claude/coord/`, never `/tmp`. Workers get a slot
-  (`scripts/slot.sh take <branch> main`, `give <n>` after the merge), not a fresh worktree.
+  (`scripts/slot.sh take <branch> main`, `give <n>` after the merge), not a fresh worktree:
+  the free slot nearest the work in area and base, its `target/` kept warm unless disk is
+  under 100 GB (the user, 2026-12-12; `docs/records/AGENT-WORKFLOW.md` has the measurement).
 - After each push wave, `scripts/clear_caches.sh --worktrees` (or under 100 GB free). sccache off.
 
 Two tiers of tests (docs/TESTING.md, "Two tiers"; PLAN task 210). The
@@ -233,6 +235,14 @@ runs both tiers, but a plain `cargo test` skips the extended Rust tests
   user's. A fix that moves outputs past 5 ulps is settled by an oracle first (a
   third-party library, a simulation's true parameters, an exact recursion); only a
   question the oracle leaves open goes to the user (review 584, X1-9).
+
+- **What is left out for its cost becomes a task** (the user, 2026-12-13: "Anything left out
+  for performance reasons should become a task to check if we can do it within the bounds").
+  When a change drops a piece, a default or a whole proposal because it measured too slow or
+  too large, the same change adds a PLAN task naming the piece, the measured cost, the bound
+  it missed and how it was measured, to find a form that fits within the bound (a cheaper
+  algorithm, an amortised read, a layout). A rejection on measurement stays closed only until
+  that task reports.
 
 - **Budgets only tighten** (`budgets.toml`; task 251, the user, 2026-10-11:
   "we want to avoid slipping by 5% repeatedly"). A failure says *over its
