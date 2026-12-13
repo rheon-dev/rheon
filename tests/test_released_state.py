@@ -1468,8 +1468,8 @@ INFLATION_FORM_KINDS = frozenset({"ewridge", "ar", "vector_ar", "hawkes"})
 
 
 def _in_sample(specs: list[dict]) -> list[dict]:
-    """``specs`` under the warm-up, selection and default-ridge settings a
-    released file pins."""
+    """``specs`` under the warm-up, selection, default-ridge and drift settings
+    a released file pins."""
     out = []
     for s in specs:
         extra: dict[str, object] = {}
@@ -1489,6 +1489,21 @@ def _in_sample(specs: list[dict]) -> list[dict]:
             and model.get("ridge_scale", "mean") != "sum"
         ):
             extra["model"] = {**model, "ridge": 1e-6}
+        if s.get("emit_drift"):
+            kind = s.get("drift_kind") or "page_hinkley"
+            opts = dict(s.get("drift_options") or {})
+            if kind == "page_hinkley":
+                if s.get("clock") is None and s.get("drift_threshold") is None:
+                    extra["drift_threshold"] = 20.0
+                if "cap" not in opts:
+                    opts["cap"] = float("inf")
+                    extra["drift_options"] = opts
+            elif kind == "cusum":
+                if s.get("clock") is None and s.get("drift_threshold") is None:
+                    extra["drift_threshold"] = 5.0
+            elif kind == "kswin" and "alpha" not in opts:
+                opts["alpha"] = 0.005
+                extra["drift_options"] = opts
         out.append(s | extra if extra else s)
     return out
 

@@ -208,6 +208,9 @@ _INF_OK: dict[str, frozenset[str]] = {
             "max_error_inflation",
             # A window budget at `inf` is no bound (`{"thin": inf}`).
             "window_budget",
+            # Page-Hinkley's `cap` takes `inf` for the uncapped form; every
+            # other key of `drift_options` is checked finite individually.
+            "drift_options",
             # A solve cadence at `inf` never comes due: the sums are
             # collected and nothing is solved (task 278).
             "solve_every",

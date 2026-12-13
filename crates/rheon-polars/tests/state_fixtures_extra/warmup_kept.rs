@@ -54,6 +54,36 @@ pub(crate) fn kept_bank(specs: Vec<Spec>) -> Result<Bank, String> {
             {
                 pinned.insert("ridge".into(), serde_json::json!(1e-6));
             }
+            if v["emit_drift"] == true {
+                let kind = v
+                    .get("drift_kind")
+                    .and_then(|k| k.as_str())
+                    .unwrap_or("page_hinkley");
+                match kind {
+                    "page_hinkley" => {
+                        if v.get("clock").is_none() && v.get("drift_threshold").is_none() {
+                            pinned.insert("drift_threshold".into(), serde_json::json!(20.0));
+                        }
+                        if v.get("drift_options").and_then(|o| o.get("cap")).is_none() {
+                            pinned
+                                .insert("drift_options".into(), serde_json::json!({"cap": "inf"}));
+                        }
+                    }
+                    "cusum" => {
+                        if v.get("clock").is_none() && v.get("drift_threshold").is_none() {
+                            pinned.insert("drift_threshold".into(), serde_json::json!(5.0));
+                        }
+                    }
+                    "kswin"
+                        if v.get("drift_options")
+                            .and_then(|o| o.get("alpha"))
+                            .is_none() =>
+                    {
+                        pinned.insert("drift_options".into(), serde_json::json!({"alpha": 0.005}));
+                    }
+                    _ => {}
+                }
+            }
             if !pinned.is_empty() {
                 v["pinned"] = serde_json::Value::Object(pinned);
             }

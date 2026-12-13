@@ -41,10 +41,13 @@ use serde::{Deserialize, Serialize};
 use crate::SplitMix64;
 use crate::corrchange::below_by;
 
-/// The settings of a [`Kswin`], river's names and defaults.
+/// The settings of a [`Kswin`]: `window_size`, `stat_size`, `seed` and
+/// `restart` follow river's defaults; `alpha` defaults to the shared
+/// per-row false-alarm target ([`super::DEFAULT_DRIFT_FALSE_ALARM_RATE`],
+/// `1e-4`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct KswinCfg {
-    /// The test's level, in `(0, 1)`: river's 0.005.
+    /// The test's level, in `(0, 1)`: defaults to `1e-4`.
     pub alpha: f64,
     /// The ring's rows, `W`, at least `2 r`: river's 100.
     pub window_size: usize,
@@ -60,7 +63,7 @@ pub struct KswinCfg {
 impl Default for KswinCfg {
     fn default() -> Self {
         Self {
-            alpha: 0.005,
+            alpha: super::DEFAULT_DRIFT_FALSE_ALARM_RATE,
             window_size: 100,
             stat_size: 30,
             seed: 0,

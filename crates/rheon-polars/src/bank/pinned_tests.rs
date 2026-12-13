@@ -177,13 +177,25 @@ fn cases() -> Vec<Case> {
             base: ew,
             spelled: (
                 r#""coef_every": 1"#,
-                r#""coef_every": 1, "drift_threshold": 20.0"#,
+                r#""coef_every": 1, "drift_threshold": 8.0, "drift_options": {"cap": 4.0}"#,
             ),
             other: (
                 r#""coef_every": 1"#,
-                r#""coef_every": 1, "drift_threshold": 10.0"#,
+                r#""coef_every": 1, "drift_threshold": 20.0"#,
             ),
             key: "drift_threshold",
+        },
+        Case {
+            base: ew,
+            spelled: (
+                r#""coef_every": 1"#,
+                r#""coef_every": 1, "drift_options": {"cap": 4.0}"#,
+            ),
+            other: (
+                r#""coef_every": 1"#,
+                r#""coef_every": 1, "drift_options": {"cap": "inf"}"#,
+            ),
+            key: "drift_options",
         },
         Case {
             base: ew,
@@ -407,14 +419,15 @@ fn as_schema_73(bytes: &[u8]) -> Vec<u8> {
 /// become; and it re-saves with them pinned, as the current file does.
 #[test]
 fn a_state_saved_before_its_specs_held_defaults_goes_on_under_2_1_0s() {
-    // Give `error_inflation_form: "in_sample"` and `ridge: 1e-6` explicitly so
-    // the baseline bank matches 2.1.0's rules while leaving `drift_delta` and
-    // `max_error_inflation` unset for `pin_released` to pin.
+    // Give `error_inflation_form: "in_sample"`, `ridge: 1e-6`,
+    // `drift_threshold: 20.0` and `drift_options: {"cap": "inf"}` explicitly
+    // so the baseline bank matches 2.1.0's moved rules while leaving
+    // `drift_delta` and `max_error_inflation` unset for `pin_released` to pin.
     let grouped = RIDGE_DRIFT
         .replace(r#""ewridge"}"#, r#""ewridge", "ridge": 1e-6}"#)
         .replace(
             r#""coef_every": 1"#,
-            r#""coef_every": 1, "group": "g", "error_inflation_form": "in_sample""#,
+            r#""coef_every": 1, "group": "g", "error_inflation_form": "in_sample", "drift_threshold": 20.0, "drift_options": {"cap": "inf"}"#,
         );
     let specs = vec![spec(&grouped)];
     let (bytes, went_on) = saved(&specs);
@@ -437,9 +450,10 @@ fn a_state_saved_before_its_specs_held_defaults_goes_on_under_2_1_0s() {
         resaved, bytes,
         "it re-saves as the current file of the same bank"
     );
-    // Leaving `error_inflation_form` and `ridge` out on a schema-73 file pins
-    // 2.1.0's `"in_sample"` and absolute `1e-6`, so a group new after the load
-    // stays in-sample and under absolute `1e-6` too.
+    // Leaving `error_inflation_form`, `ridge`, `drift_threshold` and
+    // `drift_options` out on a schema-73 file pins 2.1.0's `"in_sample"`,
+    // absolute `1e-6`, `threshold = 20.0` and uncapped `cap = "inf"`, so a
+    // group new after the load stays on 2.1.0.
     let unset = vec![spec(
         &RIDGE_DRIFT.replace(r#""coef_every": 1"#, r#""coef_every": 1, "group": "g""#),
     )];
@@ -452,7 +466,12 @@ fn a_state_saved_before_its_specs_held_defaults_goes_on_under_2_1_0s() {
             {
                 for s in all {
                     if let rmpv::Value::Map(sm) = s {
-                        sm.retain(|(sk, _)| sk.as_str() != Some("error_inflation_form"));
+                        sm.retain(|(sk, _)| {
+                            !matches!(
+                                sk.as_str(),
+                                Some("error_inflation_form" | "drift_threshold" | "drift_options")
+                            )
+                        });
                         for (mk, mv) in sm.iter_mut() {
                             if mk.as_str() == Some("model")
                                 && let rmpv::Value::Map(mm) = mv
@@ -472,7 +491,7 @@ fn a_state_saved_before_its_specs_held_defaults_goes_on_under_2_1_0s() {
     let resumed_unset = fit(&mut loaded_unset, &rows(SAVED_AT, MORE));
     assert!(
         same(&resumed_unset, &went_on),
-        "a schema-73 ewridge without error_inflation_form/ridge did not stay on 2.1.0 defaults"
+        "a schema-73 ewridge without error_inflation_form/ridge/drift defaults did not stay on 2.1.0"
     );
 }
 

@@ -450,7 +450,7 @@ def test_kswin_is_scipys_exact_test_on_the_drawn_samples(options):
     out = _fit(df, drift_kind="kswin", drift_options=options)
     resid, _, flags, read = _read(df, out)
     step, margins = _kswin_oracle(
-        options.get("alpha", 0.005),
+        options.get("alpha", 1e-4),
         options.get("window_rows", 100),
         options.get("stat_size", 30),
         options.get("seed", 0),
@@ -516,12 +516,12 @@ def test_cusum_is_pages_recursion(k, h, clock):
     assert margin > 1e-9, margin
 
 
-def test_a_cusum_default_threshold_is_five():
+def test_a_cusum_default_threshold_matches_1e4_false_alarm_rate():
     df = _frame()
     a = _fit(df, drift_kind="cusum")["drift_y"]
-    b = _fit(df, drift_kind="cusum", drift_threshold=5.0)["drift_y"]
+    b = _fit(df, drift_kind="cusum", drift_options={"false_alarm_rate": 1e-4})["drift_y"]
     assert a.equals(b)
-    assert not a.equals(_fit(df, drift_kind="cusum", drift_threshold=4.0)["drift_y"])
+    assert not a.equals(_fit(df, drift_kind="cusum", drift_threshold=5.0)["drift_y"])
 
 
 # --- CUSUM, its average run length against the published tables ----------------

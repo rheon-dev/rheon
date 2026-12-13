@@ -80,11 +80,24 @@ def test_the_drift_column_is_rivers_page_hinkley(kind, delta, threshold):
     import river.drift as river_drift
 
     df = _frame()
-    out = _fit(kind, df, drift_delta=delta, drift_threshold=threshold)
+    out = _fit(
+        kind,
+        df,
+        drift_delta=delta,
+        drift_threshold=threshold,
+        drift_options={"cap": float("inf")},
+    )
     # The detector reads the residual of each prediction `min_weight`
     # withholds, as `sigma` does (task 278, the gates batch): the run with no
     # floor reports those residuals, and its flags are the gated run's.
-    free = _fit(kind, df, drift_delta=delta, drift_threshold=threshold, min_weight=0.0)
+    free = _fit(
+        kind,
+        df,
+        drift_delta=delta,
+        drift_threshold=threshold,
+        drift_options={"cap": float("inf")},
+        min_weight=0.0,
+    )
     assert out["resid_y"].null_count() > free["resid_y"].null_count(), "the gate withheld rows"
     resid, sigma = free["resid_y"].to_numpy(), free["sigma_y"].to_numpy()
     flags = out["drift_y"].fill_null(False).to_numpy()
@@ -210,7 +223,7 @@ def _pandas_page_hinkley(
 
 @pytest.mark.parametrize(("half_life", "clock"), CLOCKED, ids=lambda v: str(v))
 @pytest.mark.parametrize(
-    ("delta", "threshold"), [(0.5, 20.0), (0.05, 5.0), (0.0, 30.0)], ids=["default", "low", "zero"]
+    ("delta", "threshold"), [(0.5, 8.0), (0.05, 5.0), (0.0, 30.0)], ids=["default", "low", "zero"]
 )
 def test_under_a_half_life_and_on_a_clock_the_mean_is_pandas_ewm(
     half_life, clock, delta, threshold
@@ -243,7 +256,7 @@ def test_under_a_half_life_and_on_a_clock_the_mean_is_pandas_ewm(
     h = 7200.0 if half_life == "2h" else half_life
     th = float(threshold[:-1]) if isinstance(threshold, str) else threshold
     with np.errstate(divide="ignore", invalid="ignore"):
-        e = np.abs(resid) / sigma
+        e = np.minimum(np.abs(resid) / sigma, 4.0)
     fed = (df["w"].to_numpy() > 0) & np.isfinite(e) & (sigma > 0)
     want, margins = _pandas_page_hinkley(e, t, fed, h, delta, th)
     assert fed.sum() > 2900 and not fed[700:702].any()

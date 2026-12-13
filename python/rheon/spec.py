@@ -1060,26 +1060,46 @@ The diagnostics add, per slot:
      - ``drift_<slot>``
      - True on the row the drift detector finds a break: by default
        (``drift_kind = "page_hinkley"``) a Page-Hinkley detector on
-       ``|resid|``, and under ``drift_kind`` one of the detectors listed
-       below. Under Page-Hinkley each residual over ``sigma`` is compared with its EW mean at
-       the model's half-life, less ``drift_delta`` (default 0.5, in units
-       of ``sigma``). The excess times each row's clock step is summed: a
-       break when the sum climbs ``drift_threshold`` above its lowest
-       point. So the threshold is in ``sigma`` times clock units, a clock
-       parameter: a number of the clock column's units, or a duration on a
-       temporal clock (``"20m"`` is one ``sigma`` of excess held for twenty
-       minutes). It is required with a clock column, as ``gap_cap`` is;
-       without one a row is one unit, and the default 20 is the classic
-       test. How often it flags a stationary stream depends on the
-       residuals' tails: at the defaults on a row clock, Gaussian residuals
-       flagged no row in 600,000, and Student's t residuals with three
-       degrees of freedom flagged 3 to 10 in every 200,000. On a clock its
-       false alarms depend on the steps, as CUSUM's do (below), since the
-       step scales a row's noise as well as its excess: at the defaults on
-       i.i.d. ``|N(0, 1)|`` errors with no decay and a mean step of 1, 0
-       flags in 600,000 rows at steps of 1 and at steps drawn from
-       ``Exp(1)``, and 144 at steps of 0.1 nine times in ten and 9.1
-       otherwise. Under ``drift_action = "reset"`` each restarts the model.
+       ``|resid| / sigma``, and under ``drift_kind`` one of the detectors
+       listed below. Under Page-Hinkley each standardized error is censored
+       to ``min(|resid| / sigma, cap)`` (Huber's capped increment, ``cap`` in
+       ``drift_options``, default 4.0; ``float("inf")`` leaves scores
+       uncapped and matches river's ``PageHinkley`` when ``drift_threshold``
+       is set explicitly) and compared with its EW mean at the model's
+       half-life, less ``drift_delta`` (default 0.5, in units of ``sigma``).
+       Lowering ``cap`` bounds any single outlier's leverage on the running
+       excess at the cost of a slightly slower climb during extreme jumps;
+       raising ``cap`` responds faster to huge spikes at the cost of more
+       false alarms on heavy-tailed noise. The excess times each row's clock
+       step is summed: a break when the sum climbs ``drift_threshold`` above
+       its lowest point. Lowering ``drift_threshold`` catches breaks sooner
+       at a higher false-alarm rate; raising it suppresses false alarms at
+       longer detection delay. The threshold is in ``sigma`` times clock
+       units, a clock parameter: a number of the clock column's units, or a
+       duration on a temporal clock (``"8m"`` is one ``sigma`` of excess held
+       for eight minutes). It is required with a clock column, as ``gap_cap``
+       is; without one a row is one unit, and the default is 8.0.
+
+       How often Page-Hinkley flags a stationary stream depends on ``cap``,
+       ``drift_threshold`` and the residuals' tails: at the defaults
+       (``cap = 4.0``, ``drift_delta = 0.5``, ``drift_threshold = 8.0``) on a
+       row clock across half-lives 50 to 200, Gaussian residuals have an
+       implied rate near ``4e-8`` per row (0 flags in 200,000 rows), and
+       Student's t residuals with three degrees of freedom flag about 0.1 to
+       1.2 times per 100,000 rows (about ``1e-5`` per row). Passing
+       ``drift_options={"false_alarm_rate": r}`` (without a clock column and
+       without ``drift_threshold``) derives ``drift_threshold`` for a
+       per-row Gaussian target rate ``r`` in ``(0, 1)`` from the capped
+       half-normal Wald exponent (at ``cap = 4.0`` and ``drift_delta = 0.5``,
+       about 3.93 at ``1e-4``, 5.14 at ``1e-5``, 6.34 at ``1e-6``); lowering
+       ``false_alarm_rate`` trades detection speed for fewer false alarms. On
+       a clock false alarms also depend on the steps, as CUSUM's do (below),
+       since the step scales a row's noise as well as its excess: with
+       uncapped scores (``cap = inf``, ``drift_threshold = 20``) on i.i.d.
+       ``|N(0, 1)|`` errors with no decay and a mean step of 1, 0 flags in
+       600,000 rows at steps of 1 and at steps drawn from ``Exp(1)``, and 144
+       at steps of 0.1 nine times in ten and 9.1 otherwise. Under
+       ``drift_action = "reset"`` each restarts the model.
        The first row after a weekend on a clock in seconds is such a step
        unless ``gap_cap`` bounds it, so set ``gap_cap`` beside a temporal
        clock. Each
@@ -1113,14 +1133,23 @@ The diagnostics add, per slot:
          and ``C- = max(0, C- + d * (-z - k))``, ``d`` the row's clock
          step, a break where either passes ``h``. ``k`` is ``drift_delta``
          (default 0.5) and ``h`` is ``drift_threshold``, a clock parameter
-         as above, default 5 without a clock column. At ``k = 0.5`` on a
-         row clock its average run on standard normal errors is about 168
-         rows at ``h = 4`` and 465 at ``h = 5``. On a clock it depends on
-         the steps, since ``d`` scales the noise as well as the drift: at
-         ``h = 5`` and a mean step of 1 it is 469 rows at steps of 1, 79
-         at steps drawn from ``Exp(1)``, and 30 at steps of 0.1 nine times
-         in ten and 9.1 otherwise. Where a steady false-alarm rate
-         matters, use a regular clock or a row clock.
+         as above. Without a clock column, leaving ``drift_threshold`` unset
+         derives ``h`` from ``drift_options["false_alarm_rate"]`` (default
+         ``1e-4`` per row on standard normal errors) by inverting Siegmund's
+         two-sided average-run-length formula: at ``k = 0.5`` the default
+         ``h`` is about 8.05 (average run length about 10,000 Gaussian rows,
+         ~10 flags per 100,000 Gaussian rows and ~100 per 100,000 Student's
+         t(3) rows). Lowering ``false_alarm_rate`` raises ``h`` and trades
+         detection speed for fewer false alarms. Setting ``drift_threshold``
+         explicitly (cannot be combined with ``false_alarm_rate``) fixes
+         ``h`` directly: at ``k = 0.5`` on a row clock the average run on
+         standard normal errors is about 168 rows at ``h = 4`` and 465 at
+         ``h = 5`` (~215 flags per 100,000 Gaussian rows, ~420 on t(3)). On
+         a clock it depends on the steps, since ``d`` scales the noise as
+         well as the drift: at ``h = 5`` and a mean step of 1 it is 469 rows
+         at steps of 1, 79 at steps drawn from ``Exp(1)``, and 30 at steps
+         of 0.1 nine times in ten and 9.1 otherwise. Where a steady
+         false-alarm rate matters, use a regular clock or a row clock.
        - ``"adwin"``, Bifet and Gavaldà's (2007) adaptive window on
          ``|resid|``, flag for flag river's ``drift.ADWIN``: an exponential
          histogram of the last rows (``max_buckets`` buckets of each size,
@@ -1131,9 +1160,15 @@ The diagnostics add, per slot:
          ``min_window_length`` (5), has means further apart than
          ``sqrt(2 * (1/m) * (V/n) * c) + (2/3) * c * (1/m)``, with
          ``V/n`` the window's variance, ``c = ln(2 * ln(n) / delta)``
-         (``delta`` default 0.002) and
+         (``delta`` default 0.002; ``drift_options["false_alarm_rate"]``
+         sets ``delta`` directly and cannot be combined with ``delta``) and
          ``1/m = 1/(n0 - L + 1) + 1/(n1 - L + 1)``, ``L`` the
-         ``min_window_length``. A break where it cuts. ``max_width``
+         ``min_window_length``. A break where it cuts. At the defaults
+         (``delta = 0.002``, ``range = "window"``), stationary streams flag
+         near 0 per 100,000 rows on both Gaussian and Student's t(3)
+         residuals; lowering ``delta`` (or ``false_alarm_rate``) requires a
+         larger shift before cutting and lengthens detection delay.
+         ``max_width``
          (default 1,000,000) bounds the window, river's has no bound.
          The second term's ``(2/3) * c * (1/m)`` is the paper's
          ``(2/3) * R * c * (1/m)``. ``range`` sets ``R``: by default
@@ -1163,7 +1198,9 @@ The diagnostics add, per slot:
          misclassification), or where ``|resid| / sigma`` passes
          ``error_above_sigma``, the same in any unit and so one number for
          every target and group of a bank (a row with no ``sigma`` is
-         unread). They require one of the two. DDM (Gama et al. 2004)
+         unread). They require one of the two. Neither has a per-row
+         false-alarm rate parameter (``false_alarm_rate`` is refused; tune
+         ``drift_sigmas`` or ``beta`` instead). DDM (Gama et al. 2004)
          flags past ``warm_start`` rows (default 30) where ``p + s``
          passes ``p_min + drift_sigmas * s_min`` (default 3, and above 1;
          river's ``drift_threshold``), ``p`` the error rate,
@@ -1189,17 +1226,26 @@ The diagnostics add, per slot:
          (default 100; river's ``window_size``), each row drawing ``stat_size`` (30) of the older
          ones and comparing them with the newest ``stat_size`` by the
          two-sample statistic ``D``; a break where its exact p-value is at
-         most ``alpha`` (0.005) and ``D > 0.1``, river's rule. The draw is
-         seeded (``seed``, default 0; SplitMix64 taken by Floyd's
-         algorithm), so a stream draws the same samples however it is
-         chunked, and river's own draw is not reproduced. ``alpha`` is one
-         row's test, and a test on every row is not a detector at that
-         level: at the defaults river's ``KSWIN`` flagged 141 times in
-         100,000 i.i.d. ``|N(0, 1)|`` rows, one in 709, and at ``alpha /
-         stat_size`` 8 times.
+         most ``alpha`` (default ``1e-4``, matching the shared
+         ``false_alarm_rate = 1e-4`` target; ``drift_options["false_alarm_rate"]``
+         sets ``alpha`` directly and cannot be combined with ``alpha``) and
+         ``D > 0.1``, river's rule. The draw is seeded (``seed``, default 0;
+         SplitMix64 taken by Floyd's algorithm), so a stream draws the same
+         samples however it is chunked, and river's own draw is not
+         reproduced. Because the test compares ranks, its null rate is
+         distribution-free: at the default ``alpha = 1e-4`` and
+         ``stat_size = 30`` it flags about 6 to 8 times per 100,000
+         stationary rows on both Gaussian and Student's t(3) residuals.
+         Passing ``drift_options={"alpha": 0.005}`` reproduces river's
+         default (about 130 flags per 100,000 rows). Lowering ``alpha`` (or
+         ``false_alarm_rate``) raises the required KS separation and trades
+         detection delay for fewer false alarms.
 
-       Their settings go in ``drift_options``, by river's names but for
-       three that the spec uses for another thing: river's ``clock`` is
+       Detector settings go in ``drift_options``, including ``cap`` (for
+       ``"page_hinkley"``) and ``false_alarm_rate`` (for ``"page_hinkley"``,
+       ``"cusum"``, ``"adwin"`` and ``"kswin"``), and for non-clocked
+       detectors river's names except three that the spec uses for another
+       thing: river's ``clock`` is
        ``scan_every_rows``, KSWIN's ``window_size`` is ``window_rows`` and
        DDM's ``drift_threshold`` is ``drift_sigmas``, and river's spelling
        of each is refused naming the spec's. A key the
@@ -1464,12 +1510,14 @@ The diagnostics add, per slot:
        ``kurtosis`` and statsmodels' ``jarque_bera``. On 200 streams it
        passed 5.99 on 4.7-5.0% of the rows of Gaussian residuals, run once
        or windowed, and on every row of Student's t with 5 degrees of
-       freedom. The kurtosis is what ``drift_threshold`` is set against:
-       on 40 streams of 25,000 rows at a half-life of 200, the default 20
-       flagged no row where the kurtosis read under 4 (Gaussian, t with 10,
-       6 and 5 degrees of freedom), 0.4 rows in 100,000 where it read 8.6
-       (t with 4) and none at 30, and 6.3 where it read 36 (t with 3), 2.1
-       at 30, 0.4 at 50 and none at 80.
+       freedom. Tail kurtosis governs how often an uncapped detector flags
+       heavy-tailed noise: with ``cap = inf`` at a half-life of 200,
+       ``drift_threshold = 20`` flagged no row where kurtosis read under 4
+       (Gaussian, t with 10, 6 and 5 degrees of freedom), 0.4 rows in
+       100,000 where it read 8.6 (t with 4) and none at 30, and 6.3 where it
+       read 36 (t with 3), 2.1 at 30, 0.4 at 50 and none at 80; the default
+       Huber cap ``cap = 4.0`` censors isolated spikes so ``drift_threshold
+       = 8.0`` holds t(3) near 0.1 to 1.2 rows per 100,000.
    * - ``emit_influence``
      - ``influence_<slot>``
      - How far the row moves the fit, in the fit's own metric: an online

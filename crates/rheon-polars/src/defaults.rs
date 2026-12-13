@@ -179,6 +179,7 @@ fn stream_settings(spec: &Spec, stream: &Stream, model: &AnyModel) -> Value {
         "drift_threshold".into(),
         number(spec.drift_threshold_or_default()),
     );
+    s.insert("drift_cap".into(), number(spec.drift_cap_or_default()));
     s.insert(
         "conformal_rate".into(),
         if spec.conformal_rate_auto() {
