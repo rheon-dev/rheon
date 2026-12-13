@@ -300,9 +300,19 @@ impl ClockHac {
         self.bandwidth
     }
 
+    /// Exact nanosecond bandwidth when configured as a duration.
+    pub fn bandwidth_ns(&self) -> Option<i128> {
+        self.bandwidth_ns
+    }
+
     /// Number of active score entries currently held in the ring.
     pub fn ring_len(&self) -> usize {
         self.ring.len()
+    }
+
+    /// Bandwidth `(B, B_ns)` in clock units and optional exact nanoseconds.
+    pub fn span(&self) -> (f64, Option<i128>) {
+        (self.bandwidth, self.bandwidth_ns)
     }
 
     /// If a row would have taken this accumulator past its byte cap, returns
@@ -669,6 +679,11 @@ impl ClockCoverageHac {
 
     pub fn ring_len(&self) -> usize {
         self.ring.len()
+    }
+
+    /// Bandwidth `(B, B_ns)` in clock units and optional exact nanoseconds.
+    pub fn span(&self) -> (f64, Option<i128>) {
+        (self.bandwidth, self.bandwidth_ns)
     }
 
     pub fn state_over_cap(&self) -> Option<(u64, u64)> {

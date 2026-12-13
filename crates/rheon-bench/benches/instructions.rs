@@ -162,6 +162,8 @@ fn clock(mut run: ClockRun) -> ClockRun {
 #[bench::bank_ewridge_k5_groups(args = ("bank_ewridge_k5_groups"), setup = bank_setup)]
 #[bench::formula_target_held1k(args = ("formula_target_held1k"), setup = bank_setup)]
 #[bench::bank_ew_cov_wide_t1(args = ("bank_ew_cov_wide_t1"), setup = bank_setup)]
+#[bench::bank_clock_embargo_breaks_spec_40k(args = ("bank_clock_embargo_breaks_spec_40k"), setup = bank_setup)]
+#[bench::bank_kalman_smooth_span(args = ("bank_kalman_smooth_span"), setup = bank_setup)]
 fn bank(mut run: BankRun) -> BankRun {
     let pool = rheon_polars::pool().expect("the bank's pool, built by the setup");
     black_box(pool.install(|| rheon_budget_bank_rows(black_box(&mut run))));

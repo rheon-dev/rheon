@@ -42,12 +42,12 @@ pub(super) fn reset_with_close(inst: &mut Instance<'_>) {
     }
 }
 
-/// Where [`write`] puts the values: the instance's list outputs.
+/// Where [`write`] puts the values: the instance's flat CSR list outputs.
 pub(super) struct SpanOut<'o> {
-    pub coef: &'o mut [Vec<NestedListRow>],
-    pub se: &'o mut [Vec<NestedListRow>],
-    pub states: &'o mut [Vec<Option<Vec<f64>>>],
-    pub labels: &'o mut [Vec<ClockListRow>],
+    pub coef: &'o mut [FlatNestedF64Buf],
+    pub se: &'o mut [FlatNestedF64Buf],
+    pub states: &'o mut [FlatListBuf<f64>],
+    pub labels: &'o mut [FlatListBuf<Option<ClockValue>>],
     pub n_rows: usize,
 }
 
@@ -58,48 +58,40 @@ pub(super) struct SpanOut<'o> {
 /// of exact length `k`), `hmm`'s a state probability a list and the label. A
 /// row past the output leaves them in the model.
 #[inline(never)]
-pub(super) fn write(model: &mut AnyModel, out: SpanOut<'_>, at: usize) {
+pub(super) fn write(
+    model: &mut AnyModel,
+    got: &mut Vec<rheon_core::SmoothedRow>,
+    out: SpanOut<'_>,
+    at: usize,
+) {
     if at >= out.n_rows {
         return;
     }
-    let mut got: Vec<rheon_core::SmoothedRow> = Vec::new();
-    if !model.take_span_smoothed(&mut got) || got.is_empty() {
+    got.clear();
+    if !model.take_span_smoothed(got) || got.is_empty() {
         return;
     }
     if !out.states.is_empty() {
-        for v in &got {
+        for v in got.iter() {
             for (s, slot) in out.states.iter_mut().enumerate() {
-                slot[at]
-                    .get_or_insert_with(Vec::new)
-                    .push(v.coef.get(s).copied().unwrap_or(f64::NAN));
+                slot.push(at, v.coef.get(s).copied().unwrap_or(f64::NAN));
             }
             if let Some(labels) = out.labels.first_mut() {
-                labels[at].get_or_insert_with(Vec::new).push(Some(v.label));
+                labels.push(at, Some(v.label));
             }
         }
         return;
     }
-    for v in got {
+    for v in got.iter() {
         let t = v.target;
         if let Some(slot) = out.labels.get_mut(t) {
-            slot[at].get_or_insert_with(Vec::new).push(Some(v.label));
+            slot.push(at, Some(v.label));
         }
         if let Some(o) = out.coef.get_mut(t) {
-            o[at].get_or_insert_with(Vec::new).push(v.coef);
+            o.push_placed(at, 1, 0, &v.coef, false);
         }
         if let Some(o) = out.se.get_mut(t) {
-            let se: Vec<f64> = v
-                .var
-                .iter()
-                .map(|&x| {
-                    if x.is_nan() {
-                        f64::NAN
-                    } else {
-                        x.max(0.0).sqrt()
-                    }
-                })
-                .collect();
-            o[at].get_or_insert_with(Vec::new).push(se);
+            o.push_placed(at, 1, 0, &v.var, true);
         }
     }
 }

@@ -13,6 +13,196 @@ pub type NestedListRow = Option<Vec<Vec<f64>>>;
 /// `Some(labels)` parallel to the row's smoothed lists).
 pub type ClockListRow = Option<Vec<Option<ClockValue>>>;
 
+/// Flat CSR accumulator for one per-row list column (`List(T)`) in a single
+/// [`ChunkOut`] run: zero per-row heap allocations and O(1) clear/reuse across
+/// runs. Writes arrive in monotonically non-decreasing local row order `at`;
+/// multiple writes to the same `at` extend the last run in place.
+#[derive(Debug)]
+pub struct FlatListBuf<T> {
+    /// `(local_ri, start, len)` for each row that emitted a list, strictly
+    /// increasing in `local_ri`.
+    pub runs: Vec<(usize, usize, usize)>,
+    /// Flat elements across all emitting rows in order.
+    pub data: Vec<T>,
+}
+
+impl<T> Default for FlatListBuf<T> {
+    fn default() -> Self {
+        Self {
+            runs: Vec::new(),
+            data: Vec::new(),
+        }
+    }
+}
+
+impl<T> FlatListBuf<T> {
+    #[inline]
+    pub fn clear(&mut self) {
+        self.runs.clear();
+        self.data.clear();
+    }
+
+    /// Append one element `val` to row `at`'s list.
+    #[inline]
+    pub fn push(&mut self, at: usize, val: T) {
+        let idx = self.data.len();
+        self.data.push(val);
+        if let Some(last) = self.runs.last_mut()
+            && last.0 == at
+        {
+            debug_assert_eq!(last.1 + last.2, idx);
+            last.2 += 1;
+        } else {
+            debug_assert!(self.runs.last().is_none_or(|l| l.0 < at));
+            self.runs.push((at, idx, 1));
+        }
+    }
+
+    /// Record an empty (non-null) list on row `at` (for lossless `LastRow`
+    /// round-trips if a saved row ever carries `Some(vec![])`).
+    pub fn push_empty_row(&mut self, at: usize) {
+        let idx = self.data.len();
+        debug_assert!(self.runs.last().is_none_or(|l| l.0 < at));
+        self.runs.push((at, idx, 0));
+    }
+
+    /// Slice of elements written to local row `ri`, or `None` if row `ri`
+    /// emitted no list.
+    #[inline]
+    pub fn row_slice(&self, ri: usize) -> Option<&[T]> {
+        if let Some(&(r, start, len)) = self.runs.last()
+            && r == ri
+        {
+            return Some(&self.data[start..start + len]);
+        }
+        let pos = self.runs.binary_search_by_key(&ri, |r| r.0).ok()?;
+        let (_, start, len) = self.runs[pos];
+        Some(&self.data[start..start + len])
+    }
+
+    #[inline]
+    pub fn heap_bytes(&self) -> usize {
+        cap(&self.runs) + cap(&self.data)
+    }
+}
+
+/// Flat CSR accumulator for one per-row nested float list column
+/// (`List(List(Float64))`) in a single [`ChunkOut`] run.
+#[derive(Debug, Default)]
+pub struct FlatNestedF64Buf {
+    /// `(local_ri, elem_start, elem_count)` indexing into `inner_ends`,
+    /// strictly increasing in `local_ri`.
+    pub runs: Vec<(usize, usize, usize)>,
+    /// Cumulative end offset in `data` after each inner float list; inner list
+    /// `e` occupies `data[start..inner_ends[e]]` where `start` is
+    /// `if e == 0 { 0 } else { inner_ends[e - 1] }`.
+    pub inner_ends: Vec<usize>,
+    /// Flat `f64` values of every inner list concatenated.
+    pub data: Vec<f64>,
+}
+
+impl FlatNestedF64Buf {
+    #[inline]
+    pub fn clear(&mut self) {
+        self.runs.clear();
+        self.inner_ends.clear();
+        self.data.clear();
+    }
+
+    #[inline]
+    fn record_elem(&mut self, at: usize) {
+        let elem_idx = self.inner_ends.len();
+        self.inner_ends.push(self.data.len());
+        if let Some(last) = self.runs.last_mut()
+            && last.0 == at
+        {
+            debug_assert_eq!(last.1 + last.2, elem_idx);
+            last.2 += 1;
+        } else {
+            debug_assert!(self.runs.last().is_none_or(|l| l.0 < at));
+            self.runs.push((at, elem_idx, 1));
+        }
+    }
+
+    /// Append one inner float list for target `target` of `m` targets onto row
+    /// `at`, placing `vals` (optionally square-rooted for SE) in
+    /// `target * k..(target + 1) * k` and NaN elsewhere.
+    #[inline]
+    pub fn push_placed(&mut self, at: usize, m: usize, target: usize, vals: &[f64], root: bool) {
+        let k = vals.len();
+        if m == 1 {
+            if !root {
+                self.data.extend_from_slice(vals);
+            } else {
+                self.data.extend(
+                    vals.iter()
+                        .map(|&x| if !x.is_nan() { x.max(0.0).sqrt() } else { x }),
+                );
+            }
+        } else {
+            let start = self.data.len();
+            self.data.resize(start + m * k, f64::NAN);
+            let dst = &mut self.data[start + target * k..start + (target + 1) * k];
+            if !root {
+                dst.copy_from_slice(vals);
+            } else {
+                for (o, &x) in dst.iter_mut().zip(vals) {
+                    *o = if !x.is_nan() { x.max(0.0).sqrt() } else { x };
+                }
+            }
+        }
+        self.record_elem(at);
+    }
+
+    /// Append a new NaN-initialized inner list of length `len` onto row `at`
+    /// and return its mutable slice for in-place filling.
+    #[inline]
+    pub fn push_nan_slice(&mut self, at: usize, len: usize) -> &mut [f64] {
+        let start = self.data.len();
+        self.data.resize(start + len, f64::NAN);
+        self.record_elem(at);
+        &mut self.data[start..start + len]
+    }
+
+    /// Append an existing slice as one inner list onto row `at`.
+    pub fn push_slice(&mut self, at: usize, vals: &[f64]) {
+        self.data.extend_from_slice(vals);
+        self.record_elem(at);
+    }
+
+    /// Record an empty (non-null) outer list on row `at`.
+    pub fn push_empty_row(&mut self, at: usize) {
+        let elem_idx = self.inner_ends.len();
+        debug_assert!(self.runs.last().is_none_or(|l| l.0 < at));
+        self.runs.push((at, elem_idx, 0));
+    }
+
+    /// Range of inner-list indices written to local row `ri`.
+    #[inline]
+    pub fn row_elems(&self, ri: usize) -> Option<std::ops::Range<usize>> {
+        if let Some(&(r, start, count)) = self.runs.last()
+            && r == ri
+        {
+            return Some(start..start + count);
+        }
+        let pos = self.runs.binary_search_by_key(&ri, |r| r.0).ok()?;
+        let (_, start, count) = self.runs[pos];
+        Some(start..start + count)
+    }
+
+    /// Float slice of inner list `e`.
+    #[inline]
+    pub fn elem_slice(&self, e: usize) -> &[f64] {
+        let start = if e == 0 { 0 } else { self.inner_ends[e - 1] };
+        &self.data[start..self.inner_ends[e]]
+    }
+
+    #[inline]
+    pub fn heap_bytes(&self) -> usize {
+        cap(&self.runs) + cap(&self.inner_ends) + cap(&self.data)
+    }
+}
+
 /// Flat output buffers for one (stream, chunk) task (docs/records/PERFORMANCE-LOG.md P1).
 ///
 /// One allocation per output *column* for the whole chunk, rather than the
@@ -120,14 +310,13 @@ pub struct ChunkOut {
     pub smoothed_se: Vec<Vec<Option<Vec<f64>>>>,
     pub smoothed_for: Vec<Option<ClockValue>>,
     /// Fixed-lag smoother outputs under delayed learning (`embargo`,
-    /// `label_clock`, or a formula target), else empty: each arriving row can
-    /// release zero, one, or many held rows, so each row holds `None` (zero
-    /// emissions) or `Some(vec)` with one entry per emitting release in
-    /// release order.
-    pub smoothed_coef_list: Vec<Vec<NestedListRow>>,
-    pub smoothed_se_list: Vec<Vec<NestedListRow>>,
-    pub smoothed_state_list: Vec<Vec<Option<Vec<f64>>>>,
-    pub smoothed_for_list: Vec<Vec<ClockListRow>>,
+    /// `label_clock`, or a formula target) or `smooth_span`, else empty: flat
+    /// CSR buffers holding every emitting row's values in release/close order
+    /// with zero per-row heap allocations.
+    pub smoothed_coef_list: Vec<FlatNestedF64Buf>,
+    pub smoothed_se_list: Vec<FlatNestedF64Buf>,
+    pub smoothed_state_list: Vec<FlatListBuf<f64>>,
+    pub smoothed_for_list: Vec<FlatListBuf<Option<ClockValue>>>,
     /// Slot counts this layout was built for.
     pub n_models: usize,
     pub n_slots: usize,
@@ -354,6 +543,28 @@ impl ChunkOut {
             }
             v.resize_with(n_outer, || vec![None; n_rows]);
         }
+        #[inline]
+        fn flat_lists<T>(v: &mut Vec<FlatListBuf<T>>, n_outer: usize) {
+            if n_outer == 0 && v.is_empty() {
+                return;
+            }
+            v.truncate(n_outer);
+            for inner in v.iter_mut() {
+                inner.clear();
+            }
+            v.resize_with(n_outer, FlatListBuf::default);
+        }
+        #[inline]
+        fn flat_nested(v: &mut Vec<FlatNestedF64Buf>, n_outer: usize) {
+            if n_outer == 0 && v.is_empty() {
+                return;
+            }
+            v.truncate(n_outer);
+            for inner in v.iter_mut() {
+                inner.clear();
+            }
+            v.resize_with(n_outer, FlatNestedF64Buf::default);
+        }
         let per = n_models * n_slots * n_rows;
         let on = |flag: bool| if flag { per } else { 0 };
         let Buffers {
@@ -481,38 +692,41 @@ impl ChunkOut {
                 },
                 None,
             );
-            lists(
+            flat_nested(
                 &mut self.smoothed_coef_list,
                 n_models * spec.smoothed_coef_list_slots(),
-                n_rows,
             );
-            lists(
+            flat_nested(
                 &mut self.smoothed_se_list,
                 n_models * spec.smoothed_se_list_slots(),
-                n_rows,
             );
-            lists(
+            flat_lists(
                 &mut self.smoothed_state_list,
                 n_models * spec.hmm_smoothed_list_slots(),
-                n_rows,
             );
-            lists(
+            flat_lists(
                 &mut self.smoothed_for_list,
                 if sm_list {
                     n_models * spec.smoothed_for_slots()
                 } else {
                     0
                 },
-                n_rows,
             );
-        } else {
+        } else if !self.smoothed_coef.is_empty()
+            || !self.smoothed_se.is_empty()
+            || !self.smoothed_for.is_empty()
+            || !self.smoothed_coef_list.is_empty()
+            || !self.smoothed_se_list.is_empty()
+            || !self.smoothed_state_list.is_empty()
+            || !self.smoothed_for_list.is_empty()
+        {
             lists(&mut self.smoothed_coef, 0, n_rows);
             lists(&mut self.smoothed_se, 0, n_rows);
             fill(&mut self.smoothed_for, 0, None);
-            lists(&mut self.smoothed_coef_list, 0, n_rows);
-            lists(&mut self.smoothed_se_list, 0, n_rows);
-            lists(&mut self.smoothed_state_list, 0, n_rows);
-            lists(&mut self.smoothed_for_list, 0, n_rows);
+            flat_nested(&mut self.smoothed_coef_list, 0);
+            flat_nested(&mut self.smoothed_se_list, 0);
+            flat_lists(&mut self.smoothed_state_list, 0);
+            flat_lists(&mut self.smoothed_for_list, 0);
         }
         self.n_models = n_models;
         self.n_slots = n_slots;
@@ -595,31 +809,18 @@ impl ChunkOut {
                     .sum::<usize>()
         }
         #[inline]
-        fn nested_lists(v: &Vec<Vec<NestedListRow>>) -> usize {
+        fn flat_nested_bytes(v: &Vec<FlatNestedF64Buf>) -> usize {
             if v.is_empty() && v.capacity() == 0 {
                 return 0;
             }
-            cap(v)
-                + v.iter()
-                    .map(|inner| {
-                        cap(inner)
-                            + inner
-                                .iter()
-                                .flatten()
-                                .map(|rows| cap(rows) + rows.iter().map(cap).sum::<usize>())
-                                .sum::<usize>()
-                    })
-                    .sum::<usize>()
+            cap(v) + v.iter().map(FlatNestedF64Buf::heap_bytes).sum::<usize>()
         }
         #[inline]
-        fn clock_lists(v: &Vec<Vec<ClockListRow>>) -> usize {
+        fn flat_list_bytes<T>(v: &Vec<FlatListBuf<T>>) -> usize {
             if v.is_empty() && v.capacity() == 0 {
                 return 0;
             }
-            cap(v)
-                + v.iter()
-                    .map(|inner| cap(inner) + inner.iter().flatten().map(cap).sum::<usize>())
-                    .sum::<usize>()
+            cap(v) + v.iter().map(FlatListBuf::heap_bytes).sum::<usize>()
         }
         [
             &self.coef,
@@ -632,14 +833,14 @@ impl ChunkOut {
             &self.dfbetas,
             &self.smoothed_coef,
             &self.smoothed_se,
-            &self.smoothed_state_list,
         ]
         .into_iter()
         .map(lists)
         .sum::<usize>()
-            + nested_lists(&self.smoothed_coef_list)
-            + nested_lists(&self.smoothed_se_list)
-            + clock_lists(&self.smoothed_for_list)
+            + flat_nested_bytes(&self.smoothed_coef_list)
+            + flat_nested_bytes(&self.smoothed_se_list)
+            + flat_list_bytes(&self.smoothed_state_list)
+            + flat_list_bytes(&self.smoothed_for_list)
     }
 
     /// How many rows one learning run covers (docs/records/PERFORMANCE-LOG.md §13).

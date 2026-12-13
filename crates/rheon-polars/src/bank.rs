@@ -1264,7 +1264,7 @@ fn process<'s>(
                             }
                             // A state the data sizes that a row would have taken
                             // past its cap: the model learned no row after it.
-                            if let Some((bytes, cap, owner)) = stream.state_over_cap() {
+                            if let Some((bytes, cap, owner)) = stream.state_over_cap(spec) {
                                 outs.push((si, Err(over_state_cap(spec, key, bytes, cap, owner))));
                                 break 'segments;
                             }
@@ -5595,10 +5595,7 @@ pub use vector_ar::VectorArRead;
 mod smoothed;
 
 mod arrays;
-use arrays::{
-    clock_list_array, coef_list_array, named_column, named_columns, nested_coef_list_array,
-    opt_bool_array, opt_f64_array,
-};
+use arrays::{coef_list_array, named_column, named_columns, opt_bool_array, opt_f64_array};
 
 mod assembly;
 mod columns;

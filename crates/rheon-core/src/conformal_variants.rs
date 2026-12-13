@@ -621,6 +621,14 @@ impl ConformalPRing {
         matches!(self.window, ConformalPWindow::Clock { .. })
     }
 
+    /// The clock window span `(units, ns)`, `None` for the rows form.
+    pub fn clock_span(&self) -> Option<(f64, Option<i128>)> {
+        match self.window {
+            ConformalPWindow::Clock { span, span_ns } => Some((span, span_ns)),
+            ConformalPWindow::Rows(_) => None,
+        }
+    }
+
     /// Hold the ring to the caller's `cap_bytes` from here on, set again on
     /// a load (review 584, P5-1).
     pub fn set_cap(&mut self, cap_bytes: u64) {

@@ -88,6 +88,7 @@ impl Scratch {
             ungated,
             r_spread,
             smoothed,
+            span_closed,
         } = self;
         *read_copy = None;
         ys.clear();
@@ -135,6 +136,7 @@ impl Scratch {
         held.clear();
         coef.clear();
         var.clear();
+        span_closed.clear();
     }
 }
 

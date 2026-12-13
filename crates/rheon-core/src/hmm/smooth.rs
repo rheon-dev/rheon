@@ -113,6 +113,11 @@ pub(super) struct HmmSmoother {
     /// then.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     span: Option<Box<HmmSpan>>,
+    /// Reusable backward-pass scratch vectors (`beta`, `next`), ephemeral.
+    #[serde(skip)]
+    beta: Vec<f64>,
+    #[serde(skip)]
+    next: Vec<f64>,
 }
 
 impl PartialEq for HmmSmoother {
@@ -177,6 +182,8 @@ impl HmmSmoother {
             last_valid: false,
             last_emitted: None,
             span: None,
+            beta: Vec::new(),
+            next: Vec::new(),
         }
     }
 
@@ -262,68 +269,90 @@ impl HmmSmoother {
     }
 
     /// Close the ring's oldest `count` rows.
+    #[inline(never)]
     fn close_first(&mut self, count: usize) {
+        let n = self.fring.len();
+        let count = count.min(n);
         if count == 0 {
             return;
         }
-        let Some(sp) = self.span.as_deref() else {
+        let Some(sp) = self.span.as_deref_mut() else {
             return;
         };
-        let n = self.fring.len();
         let k = self.posts.front().map_or(0, Vec::len);
-        let mut vals: Vec<Vec<f64>> = Vec::with_capacity(count);
-        let mut beta = vec![1.0; k];
-        let mut next = vec![0.0; k];
+        self.beta.clear();
+        self.beta.resize(k, 1.0);
+        self.next.resize(k, 0.0);
         let mut ok = true;
-        let gamma = |alpha: &[f64], beta: &[f64], ok: bool| -> Vec<f64> {
-            let mut out: Vec<f64> = alpha.iter().zip(beta).map(|(a, b)| a * b).collect();
-            let sum: f64 = out.iter().sum();
+        let tvtp = self.tvtp;
+        let last_pi = &sp.last_pi[..];
+        if tvtp {
+            for s in (count..n).rev() {
+                if ok
+                    && !Self::backward_step(
+                        &self.pis[s],
+                        &self.fring[s],
+                        &self.beta,
+                        &mut self.next,
+                    )
+                {
+                    ok = false;
+                }
+                std::mem::swap(&mut self.beta, &mut self.next);
+            }
+        } else {
+            for s in (count..n).rev() {
+                if ok && !Self::backward_step(last_pi, &self.fring[s], &self.beta, &mut self.next) {
+                    ok = false;
+                }
+                std::mem::swap(&mut self.beta, &mut self.next);
+            }
+        }
+        let start = sp.closed.len();
+        sp.closed.reserve(count);
+        for s in (0..count).rev() {
+            let alpha = &self.posts[s];
+            let mut coef = Vec::with_capacity(k);
+            let mut sum = 0.0;
+            for (&a, &b) in alpha.iter().zip(&self.beta) {
+                let v = a * b;
+                coef.push(v);
+                sum += v;
+            }
             if !(ok && sum > 0.0 && sum.is_finite()) {
-                out.fill(f64::NAN);
+                coef.fill(f64::NAN);
             } else {
-                for v in &mut out {
+                for v in &mut coef {
                     *v /= sum;
                 }
             }
-            out
-        };
-        for s in (0..n).rev() {
-            if s < count {
-                vals.push(gamma(&self.posts[s], &beta, ok));
-            }
-            if s == 0 {
-                break;
-            }
-            let pi_s = if self.tvtp {
-                &self.pis[s][..]
-            } else {
-                &sp.last_pi[..]
-            };
-            if ok && !Self::backward_step(pi_s, &self.fring[s], &beta, &mut next) {
-                ok = false;
-            }
-            std::mem::swap(&mut beta, &mut next);
-        }
-        vals.reverse();
-        let sp = self.span.as_deref_mut().expect("the span form");
-        for v in vals {
-            let label = self
-                .labels
-                .pop_front()
-                .flatten()
-                .unwrap_or(ClockValue::F64(f64::NAN));
-            self.fring.pop_front();
-            self.posts.pop_front();
-            self.pis.pop_front();
-            sp.stamps.pop_front();
+            let label = self.labels[s].unwrap_or(ClockValue::F64(f64::NAN));
             sp.closed.push(SmoothedRow {
                 target: 0,
                 label,
                 held: SMOOTH_STOOD,
-                coef: v,
+                coef,
                 var: Vec::new(),
             });
+            if s == 0 {
+                break;
+            }
+            let pi_s = if tvtp { &self.pis[s][..] } else { last_pi };
+            if ok && !Self::backward_step(pi_s, &self.fring[s], &self.beta, &mut self.next) {
+                ok = false;
+            }
+            std::mem::swap(&mut self.beta, &mut self.next);
         }
+        if count > 1 {
+            sp.closed[start..].reverse();
+        }
+        self.labels.drain(..count);
+        self.fring.drain(..count);
+        self.posts.drain(..count);
+        if tvtp {
+            self.pis.drain(..count);
+        }
+        sp.stamps.drain(..count);
     }
 
     /// The values closed and not yet taken, appended to `out`; `false`

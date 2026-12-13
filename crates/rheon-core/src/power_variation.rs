@@ -900,6 +900,15 @@ impl OnlineModel for PowerVariation {
             .then(|| Self::window_row_bytes(&self.plan, self.cfg.n_targets, true))
     }
 
+    fn state_clock_span(&self) -> Option<crate::ClockSpanBound> {
+        self.cfg.window_clock.map(|span| crate::ClockSpanBound {
+            span,
+            span_ns: None,
+            inclusive: self.cfg.closed == WindowClosed::Both,
+            clears_on_gap: false,
+        })
+    }
+
     fn target_n_eff_into(&self, out: &mut Vec<f64>) -> bool {
         if let Some(at) = self.at(self.handed()) {
             return at.target_n_eff_into(out);

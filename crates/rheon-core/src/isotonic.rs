@@ -1104,6 +1104,16 @@ impl OnlineModel for Isotonic {
         })
     }
 
+    fn state_clock_span(&self) -> Option<crate::ClockSpanBound> {
+        self.ring.as_ref()?;
+        self.cfg.window_clock.map(|span| crate::ClockSpanBound {
+            span,
+            span_ns: None,
+            inclusive: self.cfg.closed == WindowClosed::Both,
+            clears_on_gap: false,
+        })
+    }
+
     /// Every path of a row writes the weights its read gated on
     /// ([`Isotonic::read_into_at`]), or a refusal writes the whole `Step`,
     /// so the weights before the row, which a clock window's read of the

@@ -366,7 +366,7 @@ pub(super) fn calibration_cap_notice(spec: &Spec, bytes: u64, cap: u64) -> Strin
 impl Stream {
     /// The first of this stream's models or diagnostics whose state a row would
     /// have taken past its cap: `(bytes, cap, owner)`.
-    pub fn state_over_cap(&self) -> Option<(u64, u64, StateCapOwner)> {
+    pub fn state_over_cap(&self, spec: &Spec) -> Option<(u64, u64, StateCapOwner)> {
         self.models
             .iter()
             .find_map(|(_, m)| m.state_over_cap())
@@ -387,7 +387,7 @@ impl Stream {
                     .map(|(b, c)| {
                         (
                             b.saturating_mul(n_rings),
-                            c.saturating_mul(n_rings),
+                            c.saturating_mul(n_rings).max(spec.conformal_p_cap_bytes()),
                             StateCapOwner::ConformalP,
                         )
                     })
@@ -407,7 +407,8 @@ impl Stream {
                     .map(|(b, c)| {
                         (
                             b.saturating_mul(n_slots),
-                            c.saturating_mul(n_slots),
+                            c.saturating_mul(n_slots)
+                                .max(spec.calibration_clock_cap_bytes()),
                             StateCapOwner::CalibrationClock,
                         )
                     })
@@ -422,7 +423,7 @@ impl Stream {
                     .map(|(b, c)| {
                         (
                             b.saturating_mul(n),
-                            c.saturating_mul(n),
+                            c.saturating_mul(n).max(spec.feature_ks_clock_group_cap()),
                             StateCapOwner::FeatureKs,
                         )
                     })
@@ -555,7 +556,9 @@ pub(super) fn hold_rings_to_cap(
             return Err(at_load(
                 spec,
                 ring.state_bytes().saturating_mul(n_rings),
-                ring.cap_bytes().saturating_mul(n_rings),
+                ring.cap_bytes()
+                    .saturating_mul(n_rings)
+                    .max(spec.conformal_p_cap_bytes()),
                 StateCapOwner::ConformalP,
             ));
         }
@@ -580,7 +583,8 @@ pub(super) fn hold_checks_to_cap(spec: &Spec, checks: &mut [Checks]) -> Result<(
         return Err(at_load(
             spec,
             held.saturating_mul(slots),
-            cap.saturating_mul(slots),
+            cap.saturating_mul(slots)
+                .max(spec.calibration_clock_cap_bytes()),
             StateCapOwner::CalibrationClock,
         ));
     }
@@ -594,7 +598,7 @@ pub(super) fn hold_checks_to_cap(spec: &Spec, checks: &mut [Checks]) -> Result<(
         return Err(at_load(
             spec,
             held.saturating_mul(n),
-            cap.saturating_mul(n),
+            cap.saturating_mul(n).max(spec.feature_ks_clock_group_cap()),
             StateCapOwner::FeatureKs,
         ));
     }
@@ -654,7 +658,7 @@ impl Stream {
     /// stream's own models, so a chunk builds no model to read it), else
     /// their share. `None` with no cap given: rheon 2.0.0 held these rows
     /// with no cap, so the default only notices (`bank::total`).
-    fn held_rows_cap(&self, spec: &Spec) -> Option<u64> {
+    pub(super) fn held_rows_cap(&self, spec: &Spec) -> Option<u64> {
         spec.state_cap_given()?;
         match spec.max_held_rows.filter(|_| spec.holds_rows()) {
             Some(n) => Some(n.saturating_mul(spec.held_row_bytes_for(self.n_slots()))),

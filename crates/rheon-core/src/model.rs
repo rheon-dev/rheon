@@ -1626,6 +1626,13 @@ pub trait OnlineModel: Sized {
         None
     }
 
+    /// Sliding clock-span occupancy bound for [`Self::held_state`], where the
+    /// model's data-sized state is bounded by a single sliding clock window.
+    /// `None` falls back to the eviction-free row bound in the cap pre-pass.
+    fn state_clock_span(&self) -> Option<crate::ClockSpanBound> {
+        None
+    }
+
     /// The window's ring as a [`crate::WindowShadow`], for a caller that
     /// must know before it runs rows whether they would take the ring past
     /// a refusing budget (docs/PLAN.md task 115 (d)). `None` for a model

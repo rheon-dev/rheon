@@ -2720,6 +2720,18 @@ impl OnlineModel for Expectile {
         }
     }
 
+    fn state_clock_span(&self) -> Option<crate::ClockSpanBound> {
+        if self.cfg.refit_clock.is_some() {
+            return None;
+        }
+        self.cfg.window_clock.map(|span| crate::ClockSpanBound {
+            span,
+            span_ns: None,
+            inclusive: self.cfg.closed == WindowClosed::Both,
+            clears_on_gap: false,
+        })
+    }
+
     fn state(&self) -> State {
         State::new(ModelState::Expectile(Box::new(self.clone())))
     }

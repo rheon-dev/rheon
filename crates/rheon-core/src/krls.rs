@@ -1194,6 +1194,18 @@ impl OnlineModel for Krls {
         }
     }
 
+    fn state_clock_span(&self) -> Option<crate::ClockSpanBound> {
+        matches!(self.mode, Mode::Window(_))
+            .then_some(self.cfg.window_clock)
+            .flatten()
+            .map(|span| crate::ClockSpanBound {
+                span,
+                span_ns: None,
+                inclusive: self.cfg.closed == WindowClosed::Both,
+                clears_on_gap: false,
+            })
+    }
+
     fn target_n_eff_into(&self, out: &mut Vec<f64>) -> bool {
         out.clear();
         match self.weight_at_handed() {

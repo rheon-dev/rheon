@@ -200,6 +200,14 @@ pub(crate) fn over_state_cap_message(
     owner: crate::stream::StateCapOwner,
     found: CapFound,
 ) -> String {
+    let cap = match owner {
+        crate::stream::StateCapOwner::CalibrationClock => {
+            cap.max(spec.calibration_clock_cap_bytes())
+        }
+        crate::stream::StateCapOwner::ConformalP => cap.max(spec.conformal_p_cap_bytes()),
+        crate::stream::StateCapOwner::FeatureKs => cap.max(spec.feature_ks_clock_group_cap()),
+        _ => cap,
+    };
     let fixed = (owner == crate::stream::StateCapOwner::Model)
         .then(|| crate::stream::fixed_span(spec))
         .flatten();

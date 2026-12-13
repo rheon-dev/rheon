@@ -1167,6 +1167,52 @@ impl Checks {
         })
     }
 
+    /// Shadow-bounded version of [`Self::ks_could_pass`].
+    pub fn ks_could_pass_bounded(
+        &self,
+        pending: u64,
+        mut bound_rows: impl FnMut(rheon_core::ClockSpanBound) -> u64,
+    ) -> bool {
+        self.health_ks.as_ref().is_some_and(|h| {
+            let (Some(cap), Some((span, span_ns))) = (h.cap_bytes(), h.clock_span()) else {
+                return false;
+            };
+            let add = bound_rows(rheon_core::ClockSpanBound {
+                span,
+                span_ns,
+                inclusive: false,
+                clears_on_gap: false,
+            })
+            .saturating_add(pending);
+            h.state_bytes().saturating_add(
+                rheon_core::feature_ks_clock_row_bytes(h.n_features()).saturating_mul(add),
+            ) > cap
+        })
+    }
+
+    /// Maximum bytes the clock-form feature KS rings can add over a chunk
+    /// bounded by `bound_rows`, plus `pending` embargo-held rows.
+    pub fn ks_max_added_bytes(
+        &self,
+        pending: u64,
+        mut bound_rows: impl FnMut(rheon_core::ClockSpanBound) -> u64,
+    ) -> u64 {
+        self.health_ks
+            .as_ref()
+            .and_then(|h| {
+                let (span, span_ns) = h.clock_span()?;
+                let add = bound_rows(rheon_core::ClockSpanBound {
+                    span,
+                    span_ns,
+                    inclusive: false,
+                    clears_on_gap: false,
+                })
+                .saturating_add(pending);
+                Some(rheon_core::feature_ks_clock_row_bytes(h.n_features()).saturating_mul(add))
+            })
+            .unwrap_or(0)
+    }
+
     /// Whether the clock-form feature KS rings hold the half-cap latch,
     /// `None` without them.
     pub fn ks_warned(&self) -> Option<bool> {
@@ -1238,13 +1284,43 @@ impl Checks {
         )
     }
 
-    /// Every ring's `(held, cap)`, the calibration's and the diagnostics'.
-    fn ring_states(&self) -> impl Iterator<Item = (u64, u64)> {
+    /// Every exact clock ring's `(held, row_bytes, cap, span, span_ns)`, the
+    /// calibration's and the diagnostics'.
+    fn ring_specs(&self) -> impl Iterator<Item = (u64, u64, u64, f64, Option<i128>)> {
         self.calibration
             .iter()
-            .filter_map(Calibration::clock_state)
-            .chain(self.coverage.iter().filter_map(Coverage::clock_state))
-            .chain(self.rings().map(|r| (r.state_bytes(), r.cap_bytes())))
+            .filter_map(|c| {
+                let (held, cap) = c.clock_state()?;
+                let (span, span_ns) = c.clock_span()?;
+                Some((held, rheon_core::CLOCK_HAC_ENTRY_BYTES, cap, span, span_ns))
+            })
+            .chain(self.coverage.iter().filter_map(|c| {
+                let (held, cap) = c.clock_state()?;
+                let (span, span_ns) = c.clock_span()?;
+                Some((
+                    held,
+                    rheon_core::CLOCK_COVERAGE_HAC_ENTRY_BYTES,
+                    cap,
+                    span,
+                    span_ns,
+                ))
+            }))
+            .chain(self.rings().map(|r| {
+                let (span, span_ns) = r.span();
+                (r.state_bytes(), r.row_bytes(), r.cap_bytes(), span, span_ns)
+            }))
+    }
+
+    /// Every exact clock ring's `(held, row_bytes, cap)`, the calibration's
+    /// and the diagnostics'.
+    fn ring_entries(&self) -> impl Iterator<Item = (u64, u64, u64)> {
+        self.ring_specs()
+            .map(|(held, entry, cap, _, _)| (held, entry, cap))
+    }
+
+    /// Every ring's `(held, cap)`, the calibration's and the diagnostics'.
+    fn ring_states(&self) -> impl Iterator<Item = (u64, u64)> {
+        self.ring_entries().map(|(held, _, cap)| (held, cap))
     }
 
     /// Hold every clock ring to the caller's per-slot cap, as a load does
@@ -1264,12 +1340,55 @@ impl Checks {
     /// Whether `rows` learned rows could take a clock ring past its cap: a
     /// row adds at most one entry to each (review 584, P5-1).
     pub fn clock_could_pass(&self, rows: u64) -> bool {
-        // The widest entry: RESET's four scores and a stamp.
-        let entry = rheon_core::CLOCK_HAC_ENTRY_BYTES
-            .max(rheon_core::CLOCK_COVERAGE_HAC_ENTRY_BYTES)
-            .max(rheon_core::CLOCK_KERNEL_STAMP_BYTES + 32);
-        self.ring_states()
-            .any(|(held, cap)| held.saturating_add(entry.saturating_mul(rows)) > cap)
+        self.ring_entries()
+            .any(|(held, entry, cap)| held.saturating_add(entry.saturating_mul(rows)) > cap)
+    }
+
+    /// The most one learned row adds across every exact clock ring held by
+    /// this instance: the calibration's, the coverage's and the diagnostics'.
+    pub fn clock_row_bytes(&self) -> u64 {
+        self.ring_entries()
+            .map(|(_, entry, _)| entry)
+            .fold(0, u64::saturating_add)
+    }
+
+    /// Shadow-bounded version of [`Self::clock_could_pass`].
+    pub fn clock_could_pass_bounded(
+        &self,
+        pending: u64,
+        mut bound_rows: impl FnMut(rheon_core::ClockSpanBound) -> u64,
+    ) -> bool {
+        self.ring_specs().any(|(held, entry, cap, span, span_ns)| {
+            let add = bound_rows(rheon_core::ClockSpanBound {
+                span,
+                span_ns,
+                inclusive: false,
+                clears_on_gap: true,
+            })
+            .saturating_add(pending);
+            held.saturating_add(entry.saturating_mul(add)) > cap
+        })
+    }
+
+    /// Maximum bytes all exact clock rings on this instance can add over a
+    /// chunk bounded by `bound_rows`, plus `pending` embargo-held rows.
+    pub fn clock_max_added_bytes(
+        &self,
+        pending: u64,
+        mut bound_rows: impl FnMut(rheon_core::ClockSpanBound) -> u64,
+    ) -> u64 {
+        self.ring_specs()
+            .map(|(_, entry, _, span, span_ns)| {
+                let add = bound_rows(rheon_core::ClockSpanBound {
+                    span,
+                    span_ns,
+                    inclusive: false,
+                    clears_on_gap: true,
+                })
+                .saturating_add(pending);
+                entry.saturating_mul(add)
+            })
+            .fold(0, u64::saturating_add)
     }
 
     /// Whether a clock ring holds the half-cap latch, `None` without one.
@@ -1329,10 +1448,12 @@ impl Checks {
         // instance is ready, which only ages them.
         let wd = |decay: Decay| if ready { row.weight_at(decay) } else { 0.0 };
         let mut cal_warn: Option<(u64, u64)> = None;
+        let mut had_clock_warn = false;
         if !self.calibration.is_empty() {
             let lam = cfg.calibration.factor(d_clock);
             let wd = wd(cfg.calibration);
             for (slot, c) in self.calibration.iter_mut().enumerate() {
+                had_clock_warn |= c.clock_warned() == Some(true);
                 let y = row.ys.get(slot / nc).copied().flatten().unwrap_or(f64::NAN);
                 c.to_elapsed((decayed, elapsed));
                 c.update_at(row.preds[slot], y, lam, wd, d_clock, stamp);
@@ -1347,6 +1468,7 @@ impl Checks {
             let lam = cfg.calibration.factor(d_clock);
             let wd = wd(cfg.calibration);
             for (slot, c) in self.coverage.iter_mut().enumerate() {
+                had_clock_warn |= c.clock_warned() == Some(true);
                 let y = row.ys.get(slot / nc).copied().flatten().unwrap_or(f64::NAN);
                 c.to_elapsed((decayed, elapsed));
                 c.update_at(row.preds[slot], y, lam, wd, d_clock, stamp);
@@ -1388,6 +1510,7 @@ impl Checks {
             };
             let n_breaks = self.breaks.len();
             for (slot, b) in self.breaks.iter_mut().enumerate() {
+                had_clock_warn |= b.clock().is_some_and(ClockKernel::warned);
                 // A quantile fit's CUSUM sums its standardized indicator.
                 let c = cfg.quantile.and_then(|q| {
                     let y = row.ys.get(slot / nc).copied().flatten()?;
@@ -1465,6 +1588,7 @@ impl Checks {
             let lam = cfg.specification.factor(d_clock);
             let wd = wd(cfg.specification);
             for (slot, s) in self.specification.iter_mut().enumerate() {
+                had_clock_warn |= s.clock_ring().is_some_and(ClockKernel::warned);
                 let e = row.resid.get(slot).copied().unwrap_or(f64::NAN);
                 s.update(row.xs, row.preds[slot], e, lam, wd);
             }
@@ -1550,10 +1674,14 @@ impl Checks {
                 }
             }
         }
-        if cal_warn.is_none() {
-            cal_warn = self.rings_mut().find_map(ClockKernel::take_state_warning);
+        for r in self.rings_mut() {
+            if let Some(warn) = r.take_state_warning()
+                && cal_warn.is_none()
+            {
+                cal_warn = Some(warn);
+            }
         }
-        cal_warn
+        if had_clock_warn { None } else { cal_warn }
     }
 }
 

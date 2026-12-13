@@ -1731,7 +1731,9 @@ impl Hmm {
             f_cur.extend(logf.iter().map(|v| (v - top_f).min(0.0).exp()));
             let start = out.len();
             out.resize(start + k, f64::NAN);
-            sm.read(pi, f_cur, &mut out[start..start + k]);
+            if sm.span().is_none() {
+                sm.read(pi, f_cur, &mut out[start..start + k]);
+            }
         }
         // `min_weight` gates what is *reported*, never what is learned: a
         // gated row still moves the filter, as it does in every other model
@@ -2907,6 +2909,20 @@ impl crate::OnlineModel for Hmm {
             .zip(self.span_ring_bytes(0))
             .map(|(a, b)| a - b);
         warm.max(ring)
+    }
+
+    fn state_clock_span(&self) -> Option<crate::ClockSpanBound> {
+        if self.cfg.warm_clock.is_some() && !self.seeded {
+            return None;
+        }
+        self.smoother()
+            .and_then(HmmSmoother::span)
+            .map(|span| crate::ClockSpanBound {
+                span,
+                span_ns: None,
+                inclusive: false,
+                clears_on_gap: true,
+            })
     }
 
     fn predict(&self, x: &[f64], d_clock: f64) -> crate::Step {

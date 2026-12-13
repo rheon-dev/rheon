@@ -835,6 +835,11 @@ impl AnyModel {
         dispatch!(self, m => m.state_row_bytes())
     }
 
+    /// Sliding clock-span occupancy bound ([`OnlineModel::state_clock_span`]).
+    pub fn state_clock_span(&self) -> Option<rheon_core::ClockSpanBound> {
+        dispatch!(self, m => m.state_clock_span())
+    }
+
     /// Each target's own weight, for the per-target warmup
     /// ([`OnlineModel::target_n_eff_into`]).
     pub fn target_n_eff_into(&self, out: &mut Vec<f64>) -> bool {

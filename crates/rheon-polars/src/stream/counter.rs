@@ -236,9 +236,10 @@ impl Stream {
     pub(super) fn follow_counter(&self, spec: &Spec, plans: &[RowPlan], before: usize) -> Follow {
         let (trace, lockstep, line) = match self.counter {
             Some(c) => {
-                let past = self.counter_could_pass(spec, plans.len(), c.cap);
+                let past = self.counter_plans_could_pass_bounded(spec, plans, before, c.cap);
                 let half = || {
-                    !self.counter_warned() && self.counter_could_pass(spec, plans.len(), c.cap / 2)
+                    !self.counter_warned()
+                        && self.counter_plans_could_pass_bounded(spec, plans, before, c.cap / 2)
                 };
                 // A run after a copy that passed cannot pass the line: it
                 // reads the parts only for the notice.
@@ -312,7 +313,7 @@ impl Stream {
     }
 
     /// Whether the rows held for their labels are on the counter.
-    fn counter_holds_rows(&self) -> bool {
+    pub(super) fn counter_holds_rows(&self) -> bool {
         self.counter.is_some() && self.held_on_counter
     }
 
@@ -380,15 +381,13 @@ impl Stream {
         row = row.saturating_add(
             rings.saturating_mul(ConformalPRing::bytes_for(1) - ConformalPRing::bytes_for(0)),
         );
-        let slots = self
-            .persisted
-            .checks
-            .iter()
-            .map(|ch| (ch.calibration.len() + ch.coverage.len()) as u64)
-            .sum::<u64>();
-        let entry =
-            rheon_core::CLOCK_HAC_ENTRY_BYTES.max(rheon_core::CLOCK_COVERAGE_HAC_ENTRY_BYTES);
-        row = row.saturating_add(slots.saturating_mul(entry));
+        row = row.saturating_add(
+            self.persisted
+                .checks
+                .iter()
+                .map(Checks::clock_row_bytes)
+                .fold(0, u64::saturating_add),
+        );
         // A row adds at most one row to each instance's feature KS rings.
         row = row.saturating_add(
             self.persisted

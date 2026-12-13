@@ -40,7 +40,7 @@ use std::collections::VecDeque;
 
 use serde::{Deserialize, Serialize};
 
-use super::{SmoothedRow, Smoother, Work, full_of};
+use super::{Ring, SmoothedRow, Smoother, Work, full_of};
 use crate::Stamp;
 use crate::clock_span::{DEFAULT_STATE_BYTES, HeldCap, Place};
 use crate::kalman::Kalman;
@@ -275,10 +275,26 @@ impl Kalman {
         let Some(mut s) = self.smoother.take() else {
             return;
         };
-        if s.span.is_some() {
-            for pi in 0..s.rings.len() {
-                let count = s.span.as_deref().map_or(0, |sp| sp.stamps[pi].len());
-                self.span_close_count(&mut s, pi, count);
+        let se = s.se;
+        let Smoother {
+            rings,
+            row: w,
+            span,
+            ..
+        } = &mut *s;
+        if let Some(Span { stamps, closed, .. }) = span.as_deref_mut() {
+            for (pi, (ring, ring_stamps)) in rings.iter_mut().zip(stamps.iter_mut()).enumerate() {
+                let count = ring_stamps.len();
+                if count == 0 || ring.pending.is_none() {
+                    continue;
+                }
+                self.span_values_into(ring, pi, count, se, w, closed);
+                for _ in 0..count {
+                    if ring.slots.pop_front().is_none() {
+                        ring.pending = None;
+                    }
+                }
+                ring_stamps.drain(..count);
             }
         }
         self.smoother = Some(s);
@@ -298,68 +314,89 @@ impl Kalman {
 
     /// Close the observations `now` is at least `len` (or `len_ns` on a
     /// temporal clock) past, oldest first, each covariance's in one pass.
+    ///
+    /// Marked `#[inline(never)]` without `#[cold]` so callers like
+    /// `#[cold] smooth_begin` do not force size-optimized codegen onto the
+    /// span-closing pass.
+    #[inline(never)]
     fn span_close(&self, s: &mut Smoother, now: Stamp, len: f64, len_ns: Option<i128>) {
-        for pi in 0..s.rings.len() {
-            let count = match s.span.as_deref() {
-                Some(sp) => sp.stamps[pi]
-                    .iter()
-                    .take_while(|&&st| now.cmp_span_ns(st, len, len_ns) != Ordering::Less)
-                    .count(),
-                None => return,
-            };
-            self.span_close_count(s, pi, count);
-        }
-    }
-
-    /// Close covariance `pi`'s oldest `count` open observations in one pass.
-    fn span_close_count(&self, s: &mut Smoother, pi: usize, count: usize) {
-        if count == 0 || s.rings[pi].pending.is_none() {
+        let se = s.se;
+        let Smoother {
+            rings,
+            row: w,
+            span,
+            ..
+        } = s;
+        let Some(sp) = span.as_deref_mut() else {
             return;
-        }
-        let mut w = std::mem::take(&mut s.row);
-        let rows = self.span_values(s, pi, count, &mut w);
-        s.row = w;
-        let ring = &mut s.rings[pi];
-        for _ in 0..count {
-            if ring.slots.pop_front().is_none() {
-                ring.pending = None;
+        };
+        let Span { stamps, closed, .. } = sp;
+        for (pi, (ring, ring_stamps)) in rings.iter_mut().zip(stamps.iter_mut()).enumerate() {
+            let count = ring_stamps
+                .iter()
+                .take_while(|&&st| now.cmp_span_ns(st, len, len_ns) != Ordering::Less)
+                .count();
+            if count == 0 || ring.pending.is_none() {
+                continue;
             }
+            self.span_values_into(ring, pi, count, se, w, closed);
+            for _ in 0..count {
+                if ring.slots.pop_front().is_none() {
+                    ring.pending = None;
+                }
+            }
+            ring_stamps.drain(..count);
         }
-        let sp = s.span.as_deref_mut().expect("the span form");
-        sp.stamps[pi].drain(..count);
-        sp.closed.extend(rows);
     }
 
-    /// The smoothed values of covariance `pi`'s oldest `count` observations
-    /// given every row so far, oldest first: [`Kalman::smoothed_tail`]'s
+    /// Append covariance `pi`'s oldest `count` smoothed observations given
+    /// every row so far into `out`, oldest first: [`Kalman::smoothed_tail`]'s
     /// pass, its readout kept for those alone.
-    fn span_values(&self, s: &Smoother, pi: usize, count: usize, w: &mut Work) -> Vec<SmoothedRow> {
+    fn span_values_into(
+        &self,
+        ring: &Ring,
+        pi: usize,
+        count: usize,
+        se: bool,
+        w: &mut Work,
+        out: &mut Vec<SmoothedRow>,
+    ) {
         let k = self.cfg.k_total();
-        let ring = &s.rings[pi];
         let Some(pend) = &ring.pending else {
-            return Vec::new();
+            return;
         };
         let targets = self.smooth_targets(pi);
-        let mut v = Vec::new();
-        if s.se {
-            full_of(&pend.p, k, &mut v);
+        if se {
+            full_of(&pend.p, k, &mut w.v);
         }
         w.m.clear();
         w.m.extend_from_slice(&pend.b);
-        let mut rows = Vec::with_capacity(count);
-        let newest = ring.slots.len();
-        if newest < count {
-            rows.push(self.smooth_rows(&pend.of, &w.m, s.se.then_some(&v[..]), targets.clone()));
+        let start = out.len();
+        let rev = count > 1;
+        let slots = &ring.slots;
+        let len = slots.len();
+        if len < count {
+            self.push_smooth_rows(
+                &pend.of,
+                &w.m,
+                se.then_some(&w.v[..]),
+                targets.clone(),
+                rev,
+                out,
+            );
         }
-        w.v = v;
-        for (i, slot) in ring.slots.iter().enumerate().rev() {
-            Smoother::pass_one(w, slot, k, s.se);
-            if i < count {
-                let v = s.se.then_some(&w.v[..]);
-                rows.push(self.smooth_rows(&slot.of, &w.m, v, targets.clone()));
-            }
+        let cut = count.min(len);
+        for slot in slots.range(cut..).rev() {
+            Smoother::pass_one(w, slot, k, se);
         }
-        rows.into_iter().rev().flatten().collect()
+        for slot in slots.range(..cut).rev() {
+            Smoother::pass_one(w, slot, k, se);
+            let v = se.then_some(&w.v[..]);
+            self.push_smooth_rows(&slot.of, &w.m, v, targets.clone(), rev, out);
+        }
+        if rev {
+            out[start..].reverse();
+        }
     }
 
     /// Before an observation of covariance `pi` goes into the ring: whether

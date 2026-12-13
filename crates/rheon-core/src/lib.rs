@@ -243,8 +243,8 @@ pub use clock_kernel::{
     ClockKernel, ClockLags, KernelEntry,
 };
 pub use clock_span::{
-    DEFAULT_STATE_BYTES, DEFAULT_TOTAL_BYTES, check_cap_within_total, check_max_state_bytes,
-    group_cap_bound, settings_cap, total_too,
+    ClockSpanBound, DEFAULT_STATE_BYTES, DEFAULT_TOTAL_BYTES, check_cap_within_total,
+    check_max_state_bytes, group_cap_bound, settings_cap, total_too,
 };
 pub use clock_steps::{ClockSteps, StepStat};
 pub use cluster::{

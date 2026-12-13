@@ -2363,6 +2363,27 @@ functions or window operators, outside the `Moves:` grammar.
   ordinary weights keep every output bit-identical. Outputs: unchanged to
   the bit at ordinary weights.
 
+- **Exact per-ring row bytes in clock-ring pre-pass checks and true-cap
+  reporting in ring notices and refusals** (review 2026-12-11, HSP-02,
+  INV-02). `Checks::clock_could_pass` and `Stream::counter_could_pass`
+  previously assumed a fixed 48 bytes a row for every clock ring, which
+  under-estimated wider rings (56 bytes for `emit_breaks` / `emit_calibration`
+  on 3-element kernels, 64 bytes for `emit_specification` / RESET on 4-element
+  kernels, and 72 bytes for `quantile` + `emit_breaks` on 5-element kernels)
+  and let chunks hitting the cap by `+1` row skip the pre-pass and fail
+  mid-chunk instead of being refused whole. `ClockKernel::row_bytes` now
+  exposes each ring's exact marginal row bytes, and both `clock_could_pass`
+  and `counter_could_pass` check every active ring (`calibration`, `coverage`,
+  `breaks`, `specification`) using its own exact row width. For multi-ring
+  diagnostic notices and refusals (INV-02), `Checks::learn` now emits at most
+  one group half-cap warning once any ring crosses half its per-slot share
+  without moving serialized `ClockKernel::warned`, scaling the reported bytes
+  by the active ring count against the full cap, and `state_over_cap` /
+  `over_state_cap_message` eliminate floor-division truncation (`per_slot *
+  n_slots`) so refusals always report the true cap (`262144` or the caller's
+  `max_state_bytes`, never `262143` or `99999`). No output or serialized state
+  moves.
+
 - **A bounded fit on a target of very small scale is solved, not left on
   its bounds** (review 2026-12-11, LIN-01). Least squares over a box that
   scales with the target is homogeneous in it: multiplying the target by
@@ -4060,6 +4081,46 @@ functions or window operators, outside the `Moves:` grammar.
   combiners) 429.3 -> 482.6 -> 461.6 ns a row (+7.5% vs base, -4.4% vs
   pre-cut; identical-binary control 0.995, 0.975-1.036). Not timed on
   x86-64.
+
+- **Sound O(n) clock-stamp shadow pre-filter across all clock-bounded rings
+  plus zero-allocation flat CSR buffers and split backward passes for
+  `smooth_span`** (review 2026-12-11, HSP-05, SSP-06; `§6.7.4` Tiers 1-4).
+  The state-cap pre-pass previously bounded every clock ring by an
+  eviction-free `held + row_bytes * chunk_rows`, causing safe multi-thousand-row
+  chunks under clocked `embargo` + `emit_breaks` + `emit_specification`
+  (HSP-05) or `kalman` / `hmm` `smooth_span` at the default 256 KiB cap
+  (SSP-06) to clone state and run the whole chunk twice. A new O(n)
+  two-pointer `ClockShadow` pre-filter (`stream/clock_shadow.rs`) now bounds
+  peak live rows per span across `Checks`, `FeatureKs`, `ConformalPRing`, and
+  clock-span models (`kalman`, `hmm`, `hawkes`, `realized`, `power_variation`,
+  `isotonic`, `krls`, `expectile`, `audit`) whenever the O(1) eviction-free
+  check trips, counting zero-weight and embargo-held rows and falling back
+  conservatively on step-backs, non-finite timestamps, `label_clock`, or
+  `span > gap_cap` on non-clearing rings. On the `smooth_span` hot path,
+  Tiers 2-4 skip redundant `smooth_lag` reads and `Smoother::begin` output
+  refills under `smooth_span`, implement field-wise `Smoothed::clone_from`,
+  reuse `Scratch::span_closed`, replace nested per-row `Vec` allocations in
+  `ChunkOut` and `bank/assembly.rs` with flat CSR list accumulators
+  (`FlatListBuf` / `FlatNestedF64Buf`), and remove transient `Vec`
+  allocations and `std::mem::take` moves from `kalman/smooth/span.rs` and
+  `hmm/smooth.rs` with branchless split backward loops. Counted on x86-64
+  under CI's Callgrind recipe (`rustc 1.99.1`, `lld`, `libfaketime`) against
+  `ad6adbeb5`: `bank_clock_embargo_breaks_spec_40k` -49.83% (8,420,001,741 to
+  4,223,913,599 Ir, 1.993x), `bank_kalman_smooth_span` -54.61% (184,468,971 to
+  83,725,033 Ir, 2.203x), `hmm_span_k3` (2,000 rows, Tiers 2-4 alone) -11.68%
+  (45,455,831 to 40,145,126 Ir, 1.132x), with controls flat to faster
+  (`bank_seqtest` +0.11%, `bank_ewridge_k5` +0.12%, `bank_ewridge_k5_groups`
+  -0.23%, `kalman` 0.00%, `hmm` -0.03%). Quiet-host two-layout x86-64 ABBA on
+  AMD EPYC 9B14 (default and `-C llvm-args=-align-all-functions=6`,
+  `taskset -c 2`, load 0.84-1.78, identical-binary control 0.996-1.004x): 40k
+  clocked embargo+breaks+spec 1.96-1.99x (default 256 KiB cap) and 2.10-2.12x
+  (8 MiB counter); `kalman` `smooth_span` 2.05-2.27x across `k = 3, 5, 11`
+  with and without SE (now faster than `smooth_lag`); `hmm` `smooth_span`
+  (2,000 rows, Tiers 2-4 alone) 1.08-1.09x; controls level (`bank_seqtest`
+  1.01-1.05x, `bank_ewridge_k5` 0.98-0.99x, `bank_ewridge_k5_groups`
+  0.95-1.09x). Added `bank_clock_embargo_breaks_spec_40k` and
+  `bank_kalman_smooth_span` to `crates/rheon-bench` and `budgets.toml`. Every
+  output and saved state is bit-identical (zero schema changes).
 
 - **The tree ensembles' calibration costs 0.18 to 0.24 us a row** on arm64
   (10 E1 streams of 2,000 rows a wrapper, ten trees, two classes, A-B-B-A

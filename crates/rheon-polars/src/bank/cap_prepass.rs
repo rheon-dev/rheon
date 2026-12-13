@@ -26,12 +26,38 @@ use super::*;
 use refusals::over_state_cap_before;
 use std::sync::Arc;
 
-/// Whether a group's rows could take its state past its cap, by the most a
-/// row adds: only then does its chunk run first on a copy.
+/// Whether a group's rows could take its state past its cap, by the O(1)
+/// eviction-free bound.
 pub(super) fn at_risk(spec: &Spec, stream: &Stream, rows: usize) -> bool {
     stream.could_pass_state_cap(rows)
         || stream.held_rows_could_pass(spec, rows)
         || stream.counter_could_pass_chunk(spec, rows)
+}
+
+/// Whether a group's rows could take its state past its cap, tightened by the
+/// sound O(n) clock-stamp shadow pre-filter when the O(1) bound trips.
+#[inline]
+pub(super) fn at_risk_chunk(
+    spec: &Spec,
+    cfg: &ClockCfg,
+    stream: &Stream,
+    sc: &SpecColumns,
+    base: usize,
+    rows: usize,
+) -> bool {
+    // O(1) fast-path skip: if the eviction-free upper bound cannot pass any
+    // cap, return immediately without entering the O(n) shadow helper.
+    if !at_risk(spec, stream, rows) {
+        return false;
+    }
+    stream.chunk_cap_at_risk(
+        spec,
+        cfg,
+        sc.clock.as_deref(),
+        sc.session.as_deref(),
+        base,
+        rows,
+    )
 }
 
 /// The specs whose rows spec `d`'s rows read: its `prior_from` parent and
@@ -271,7 +297,16 @@ pub(super) fn refusal(
 ) -> Result<Vec<bool>, PolarsError> {
     let risky: Vec<bool> = work
         .iter()
-        .map(|(si, _, idx, _, stream)| at_risk(&specs[*si], stream, idx.len()))
+        .map(|(si, _, idx, base, stream)| {
+            at_risk_chunk(
+                &specs[*si],
+                &cfgs[*si],
+                stream,
+                &cols[*si],
+                *base,
+                idx.len(),
+            )
+        })
         .collect();
     if !risky.iter().any(|&r| r) {
         return Ok(vec![false; work.len()]);
@@ -408,7 +443,7 @@ fn first_refusal(
                     &o,
                     refusals::CapFound::BeforeLearning,
                 ))
-            } else if let Some((bytes, cap, owner)) = copy.state_over_cap() {
+            } else if let Some((bytes, cap, owner)) = copy.state_over_cap(spec) {
                 Some(over_state_cap_before(spec, key, bytes, cap, owner))
             } else if let Some((held, max)) = copy.held_rows_past_bound(spec) {
                 Some(refusals::over_held_rows(spec, key, held, max, true))
@@ -495,5 +530,29 @@ fn first_refusal(
     match found {
         Some((_, _, e)) => Err(e),
         None => Ok(clean),
+    }
+}
+
+impl Bank {
+    /// Whether `cap_prepass::refusal` would mark spec `spec_idx`'s group as
+    /// at risk for a chunk of `rows` rows with `clock` and `session`.
+    pub fn cap_prepass_at_risk(
+        &self,
+        spec_idx: usize,
+        clock: Option<&crate::ClockCol>,
+        session: Option<&[u64]>,
+        rows: usize,
+    ) -> bool {
+        let spec = &self.specs[spec_idx];
+        let cfg = &self.clock_cfgs[spec_idx];
+        if self.states[spec_idx].is_empty() {
+            let Ok(stream) = Stream::new_for(spec, 0) else {
+                return true;
+            };
+            return stream.chunk_cap_at_risk(spec, cfg, clock, session, 0, rows);
+        }
+        self.states[spec_idx]
+            .values()
+            .any(|stream| stream.chunk_cap_at_risk(spec, cfg, clock, session, 0, rows))
     }
 }

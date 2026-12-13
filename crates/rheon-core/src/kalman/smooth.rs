@@ -96,13 +96,33 @@ pub const SMOOTH_UNSEEN: u8 = 2;
 /// smoothed coefficients in the caller's units (`k_total` a target, NaN
 /// where there is no value) and, with the variances asked for, their
 /// variances laid out the same way.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Default, PartialEq)]
 pub struct Smoothed {
     pub emitted: Vec<bool>,
     pub label: Vec<Option<ClockValue>>,
     pub held: Vec<u8>,
     pub coef: Vec<f64>,
     pub var: Vec<f64>,
+}
+
+impl Clone for Smoothed {
+    fn clone(&self) -> Self {
+        Self {
+            emitted: self.emitted.clone(),
+            label: self.label.clone(),
+            held: self.held.clone(),
+            coef: self.coef.clone(),
+            var: self.var.clone(),
+        }
+    }
+
+    fn clone_from(&mut self, source: &Self) {
+        self.emitted.clone_from(&source.emitted);
+        self.label.clone_from(&source.label);
+        self.held.clone_from(&source.held);
+        self.coef.clone_from(&source.coef);
+        self.var.clone_from(&source.var);
+    }
 }
 
 /// One observation's smoothed value given every row so far, as
@@ -248,13 +268,16 @@ fn lower_of(p: &[f64], k: usize) -> Vec<f64> {
 
 /// The symmetric `k x k` a lower triangle holds, into `out`.
 fn full_of(t: &[f64], k: usize, out: &mut Vec<f64>) {
-    out.clear();
-    out.resize(k * k, 0.0);
+    let n = k * k;
+    if out.len() != n {
+        out.resize(n, 0.0);
+    }
     let mut at = 0;
     for i in 0..k {
         for j in 0..=i {
-            out[i * k + j] = t[at];
-            out[j * k + i] = t[at];
+            let v = t[at];
+            out[i * k + j] = v;
+            out[j * k + i] = v;
             at += 1;
         }
     }
@@ -621,18 +644,20 @@ impl Smoother {
         self.row.fresh.clear();
         self.row.fresh.resize(self.rings.len(), false);
         self.row.label = Some(self.next.take().unwrap_or(ClockValue::F64(self.clock)));
-        let out = &mut self.row.out;
-        out.emitted.clear();
-        out.emitted.resize(m, false);
-        out.label.clear();
-        out.label.resize(m, None);
-        out.held.clear();
-        out.held.resize(m, SMOOTH_STOOD);
-        out.coef.clear();
-        out.coef.resize(m * k, f64::NAN);
-        out.var.clear();
-        if self.se {
-            out.var.resize(m * k, f64::NAN);
+        if self.span.is_none() {
+            let out = &mut self.row.out;
+            out.emitted.clear();
+            out.emitted.resize(m, false);
+            out.label.clear();
+            out.label.resize(m, None);
+            out.held.clear();
+            out.held.resize(m, SMOOTH_STOOD);
+            out.coef.clear();
+            out.coef.resize(m * k, f64::NAN);
+            out.var.clear();
+            if self.se {
+                out.var.resize(m * k, f64::NAN);
+            }
         }
     }
 
@@ -1368,6 +1393,24 @@ impl Kalman {
         v: Option<&[f64]>,
         targets: std::ops::Range<usize>,
     ) -> Vec<SmoothedRow> {
+        let mut out = Vec::with_capacity(targets.len());
+        self.push_smooth_rows(of, m, v, targets, false, &mut out);
+        out
+    }
+
+    /// Append [`Self::smooth_rows`] directly to `out`, pushing targets in
+    /// reverse order when `rev` so a caller pushing observations newest-first
+    /// can reverse the whole slice once to recover oldest-obs, forward-target
+    /// order.
+    fn push_smooth_rows(
+        &self,
+        of: &Described,
+        m: &[f64],
+        v: Option<&[f64]>,
+        targets: std::ops::Range<usize>,
+        rev: bool,
+        out: &mut Vec<SmoothedRow>,
+    ) {
         let k = self.cfg.k_total();
         let off = usize::from(self.cfg.fit_intercept);
         let (hi, lo, sc) = if of.anchor.is_empty() {
@@ -1376,78 +1419,83 @@ impl Kalman {
             (&of.anchor[..k], &of.anchor[k..2 * k], &of.anchor[2 * k..])
         };
         let first = targets.start;
-        targets
-            .map(|j| {
-                let t = j - first;
-                let held = of.held[t];
-                let mut coef = vec![f64::NAN; k];
-                let mut var = vec![f64::NAN; if v.is_some() { k } else { 0 }];
-                if held == SMOOTH_STOOD {
-                    let mt = &m[t * k..(t + 1) * k];
-                    if sc.is_empty() {
-                        coef.copy_from_slice(mt);
-                    } else {
+        let len = targets.len();
+        out.reserve(len);
+        for idx in 0..len {
+            let j = if rev {
+                targets.end - 1 - idx
+            } else {
+                first + idx
+            };
+            let t = j - first;
+            let held = of.held[t];
+            let mut coef = vec![f64::NAN; k];
+            let mut var = vec![f64::NAN; if v.is_some() { k } else { 0 }];
+            if held == SMOOTH_STOOD {
+                let mt = &m[t * k..(t + 1) * k];
+                if sc.is_empty() {
+                    coef.copy_from_slice(mt);
+                } else {
+                    for i in off..k {
+                        coef[i] = mt[i] / sc[i];
+                    }
+                    if off == 1 {
+                        let mut b0 = mt[0];
                         for i in off..k {
-                            coef[i] = mt[i] / sc[i];
+                            b0 -= coef[i] * hi[i];
+                            b0 -= coef[i] * lo[i];
                         }
-                        if off == 1 {
-                            let mut b0 = mt[0];
-                            for i in off..k {
-                                b0 -= coef[i] * hi[i];
-                                b0 -= coef[i] * lo[i];
-                            }
-                            coef[0] = b0;
-                        }
+                        coef[0] = b0;
                     }
-                    if let Some(v) = v {
-                        let ratio = self.own_noise_ratio(j);
+                }
+                if let Some(v) = v {
+                    let ratio = self.own_noise_ratio(j);
+                    for i in 0..k {
+                        let raw = if sc.is_empty() || i < off {
+                            v[i * k + i]
+                        } else {
+                            v[i * k + i] / (sc[i] * sc[i])
+                        };
+                        var[i] = crate::solve::clamp_rounding(raw);
+                    }
+                    if off == 1 && !sc.is_empty() {
+                        let u: Vec<f64> = (0..k)
+                            .map(|i| {
+                                if i == 0 {
+                                    1.0
+                                } else {
+                                    -(hi[i] + lo[i]) / sc[i]
+                                }
+                            })
+                            .collect();
+                        let mut quad = 0.0;
                         for i in 0..k {
-                            let raw = if sc.is_empty() || i < off {
-                                v[i * k + i]
-                            } else {
-                                v[i * k + i] / (sc[i] * sc[i])
-                            };
-                            var[i] = crate::solve::clamp_rounding(raw);
+                            let acc: f64 = (0..k).map(|l| v[i * k + l] * u[l]).sum();
+                            quad += u[i] * acc;
                         }
-                        if off == 1 && !sc.is_empty() {
-                            let u: Vec<f64> = (0..k)
-                                .map(|i| {
-                                    if i == 0 {
-                                        1.0
-                                    } else {
-                                        -(hi[i] + lo[i]) / sc[i]
-                                    }
-                                })
-                                .collect();
-                            let mut quad = 0.0;
-                            for i in 0..k {
-                                let acc: f64 = (0..k).map(|l| v[i * k + l] * u[l]).sum();
-                                quad += u[i] * acc;
-                            }
-                            var[0] = crate::solve::clamp_rounding(quad);
-                        }
-                        for vi in &mut var {
-                            *vi *= ratio;
-                        }
+                        var[0] = crate::solve::clamp_rounding(quad);
                     }
-                    for (i, ci) in coef.iter_mut().enumerate() {
-                        if !of.sized[i] {
-                            *ci = f64::NAN;
-                            if let Some(vi) = var.get_mut(i) {
-                                *vi = f64::NAN;
-                            }
+                    for vi in &mut var {
+                        *vi *= ratio;
+                    }
+                }
+                for (i, ci) in coef.iter_mut().enumerate() {
+                    if !of.sized[i] {
+                        *ci = f64::NAN;
+                        if let Some(vi) = var.get_mut(i) {
+                            *vi = f64::NAN;
                         }
                     }
                 }
-                SmoothedRow {
-                    target: j,
-                    label: of.label,
-                    held,
-                    coef,
-                    var,
-                }
-            })
-            .collect()
+            }
+            out.push(SmoothedRow {
+                target: j,
+                label: of.label,
+                held,
+                coef,
+                var,
+            });
+        }
     }
 
     /// The anchor as it stands, `[means' high parts, low parts, scales]`,

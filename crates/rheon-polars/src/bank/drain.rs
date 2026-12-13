@@ -350,7 +350,7 @@ impl Bank {
                                     refusals::CapFound::BeforeLearning,
                                 ));
                             }
-                            if let Some((bytes, cap, owner)) = copy.state_over_cap() {
+                            if let Some((bytes, cap, owner)) = copy.state_over_cap(s) {
                                 return Err(over_state_cap_before(s, key, bytes, cap, owner));
                             }
                             if finite_total_cap.is_some() {

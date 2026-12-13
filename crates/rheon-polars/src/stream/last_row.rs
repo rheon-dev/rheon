@@ -232,6 +232,73 @@ fn copy_opt_row<T: Clone>(dst: &mut Vec<Option<T>>, src: &[Vec<Option<T>>], ri: 
     dst.extend(src[have..].iter().map(|s| s[ri].clone()));
 }
 
+/// Row `ri` of a flat CSR list buffer into `dst`, reusing existing vectors.
+#[inline(always)]
+fn take_flat_list_row<T: Copy>(dst: &mut Vec<Option<Vec<T>>>, src: &[FlatListBuf<T>], ri: usize) {
+    if src.is_empty() && dst.is_empty() {
+        return;
+    }
+    copy_flat_list_row(dst, src, ri);
+}
+
+#[inline(never)]
+fn copy_flat_list_row<T: Copy>(dst: &mut Vec<Option<Vec<T>>>, src: &[FlatListBuf<T>], ri: usize) {
+    dst.truncate(src.len());
+    for (d, s) in dst.iter_mut().zip(src) {
+        match s.row_slice(ri) {
+            Some(vals) => {
+                let v = d.get_or_insert_with(Vec::new);
+                v.clear();
+                v.extend_from_slice(vals);
+            }
+            None => *d = None,
+        }
+    }
+    let have = dst.len();
+    dst.extend(
+        src[have..]
+            .iter()
+            .map(|s| s.row_slice(ri).map(|vals| vals.to_vec())),
+    );
+}
+
+/// Row `ri` of a flat CSR nested float list buffer into `dst`.
+#[inline(always)]
+fn take_flat_nested_row(dst: &mut Vec<NestedListRow>, src: &[FlatNestedF64Buf], ri: usize) {
+    if src.is_empty() && dst.is_empty() {
+        return;
+    }
+    copy_flat_nested_row(dst, src, ri);
+}
+
+#[inline(never)]
+fn copy_flat_nested_row(dst: &mut Vec<NestedListRow>, src: &[FlatNestedF64Buf], ri: usize) {
+    dst.truncate(src.len());
+    for (d, s) in dst.iter_mut().zip(src) {
+        match s.row_elems(ri) {
+            Some(elems) => {
+                let outer = d.get_or_insert_with(Vec::new);
+                outer.truncate(elems.len());
+                for (i, e) in elems.enumerate() {
+                    let vals = s.elem_slice(e);
+                    if i < outer.len() {
+                        outer[i].clear();
+                        outer[i].extend_from_slice(vals);
+                    } else {
+                        outer.push(vals.to_vec());
+                    }
+                }
+            }
+            None => *d = None,
+        }
+    }
+    let have = dst.len();
+    dst.extend(src[have..].iter().map(|s| {
+        s.row_elems(ri)
+            .map(|elems| elems.map(|e| s.elem_slice(e).to_vec()).collect())
+    }));
+}
+
 impl LastRow {
     /// Overwrite with row `ri` of `out`, reusing the vectors.
     pub fn take(&mut self, out: &ChunkOut, ri: usize) {
@@ -272,10 +339,10 @@ impl LastRow {
         take_opt_row(&mut self.smoothed_coef, &out.smoothed_coef, ri);
         take_opt_row(&mut self.smoothed_se, &out.smoothed_se, ri);
         take_row(&mut self.smoothed_for, &out.smoothed_for, n, ri);
-        take_opt_row(&mut self.smoothed_coef_list, &out.smoothed_coef_list, ri);
-        take_opt_row(&mut self.smoothed_se_list, &out.smoothed_se_list, ri);
-        take_opt_row(&mut self.smoothed_state_list, &out.smoothed_state_list, ri);
-        take_opt_row(&mut self.smoothed_for_list, &out.smoothed_for_list, ri);
+        take_flat_nested_row(&mut self.smoothed_coef_list, &out.smoothed_coef_list, ri);
+        take_flat_nested_row(&mut self.smoothed_se_list, &out.smoothed_se_list, ri);
+        take_flat_list_row(&mut self.smoothed_state_list, &out.smoothed_state_list, ri);
+        take_flat_list_row(&mut self.smoothed_for_list, &out.smoothed_for_list, ri);
     }
 
     /// A one-row chunk at absolute row `row`, marked processed, for
@@ -406,24 +473,56 @@ impl LastRow {
             .iter_mut()
             .zip(&self.smoothed_coef_list)
         {
-            dst[0].clone_from(src);
+            if let Some(emissions) = src {
+                if emissions.is_empty() {
+                    dst.push_empty_row(0);
+                } else {
+                    for e in emissions {
+                        dst.push_slice(0, e);
+                    }
+                }
+            }
         }
         for (dst, src) in out.smoothed_se_list.iter_mut().zip(&self.smoothed_se_list) {
-            dst[0].clone_from(src);
+            if let Some(emissions) = src {
+                if emissions.is_empty() {
+                    dst.push_empty_row(0);
+                } else {
+                    for e in emissions {
+                        dst.push_slice(0, e);
+                    }
+                }
+            }
         }
         for (dst, src) in out
             .smoothed_state_list
             .iter_mut()
             .zip(&self.smoothed_state_list)
         {
-            dst[0].clone_from(src);
+            if let Some(vals) = src {
+                if vals.is_empty() {
+                    dst.push_empty_row(0);
+                } else {
+                    for &v in vals {
+                        dst.push(0, v);
+                    }
+                }
+            }
         }
         for (dst, src) in out
             .smoothed_for_list
             .iter_mut()
             .zip(&self.smoothed_for_list)
         {
-            dst[0].clone_from(src);
+            if let Some(vals) = src {
+                if vals.is_empty() {
+                    dst.push_empty_row(0);
+                } else {
+                    for &v in vals {
+                        dst.push(0, v);
+                    }
+                }
+            }
         }
         Ok(out)
     }

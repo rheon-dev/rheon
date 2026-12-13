@@ -200,6 +200,16 @@ impl ClockKernel {
             .saturating_add(8 * self.lagged_w.len() as u64)
     }
 
+    /// The accounting bytes one more ring entry adds.
+    pub fn row_bytes(&self) -> u64 {
+        Self::bytes_for(1, self.dim, self.full) - Self::bytes_for(0, self.dim, self.full)
+    }
+
+    /// The kernel's bandwidth `(B, B_ns)` in clock units and optional exact nanoseconds.
+    pub fn span(&self) -> (f64, Option<i128>) {
+        (self.bandwidth, self.bandwidth_ns)
+    }
+
     /// The cap the ring is held to.
     pub fn cap_bytes(&self) -> u64 {
         self.cap_bytes
