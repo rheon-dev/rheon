@@ -167,6 +167,7 @@ fn unstandardized_matches_closed_form_oracle_all_modes() {
             for (x, y, w) in &rows {
                 m.step(x, &[Some(*y)], 1.0, *w);
             }
+            let m = m.solved_copy().unwrap_or(m);
             let got = &m.coefficients().unwrap()[0];
             let (exp_beta, a_inv, w_tot, n_kish) = unstd_oracle(
                 &rows,

@@ -178,6 +178,8 @@ pub(crate) fn write_ready_coefs(
     if min_settled > 0.0 && settled.is_finite() && settled < min_settled {
         return;
     }
+    let solved = model.solved_copy();
+    let model = solved.as_ref().unwrap_or(model);
     let own_weights = model.target_n_eff_into(tn_buf);
     let shared_w = model.n_eff();
     for j in 0..m {

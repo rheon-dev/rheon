@@ -55,6 +55,15 @@ impl Decay {
         }
     }
 
+    /// Whether this decay forgets past rows (`half_life` finite, or `lam < 1`).
+    #[inline]
+    pub fn decays(&self) -> bool {
+        match *self {
+            Decay::Halflife(h) => h.is_finite(),
+            Decay::Lam(l) => l < 1.0,
+        }
+    }
+
     /// Whether a clock step of `d_clock` is more than one half-life:
     /// `factor(d_clock) < 1/2`, read from the clock, with no power taken
     /// under a half-life. Under `Lam(l)` the half-life in clock units is

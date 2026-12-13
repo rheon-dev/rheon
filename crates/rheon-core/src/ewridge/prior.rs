@@ -41,6 +41,13 @@ use crate::{EwCov, TargetGaps};
 
 use super::{EwRidge, Parts, Solved};
 
+/// Scale a data weight or decayed `prior_scale` by `read_lam` (`1.0` leaves
+/// the bits untouched).
+#[inline]
+pub(super) fn scale_w(w: f64, read_lam: f64) -> f64 {
+    if read_lam < 1.0 { w * read_lam } else { w }
+}
+
 /// Whether `prior` has a finite `k_total`-length vector for target `j`.
 pub(super) fn valid_prior_of(
     prior: Option<&[Vec<f64>]>,
@@ -96,8 +103,12 @@ impl EwRidge {
         true
     }
 
-    /// Solve one group of targets sharing the same Gram, weight `wj`, and
-    /// feature means, all having valid finite dynamic priors.
+    /// Solve one group of targets sharing the same Gram, decayed weight `wj`,
+    /// and feature means, all having valid finite dynamic priors. `has_data`
+    /// is whether the target's un-decayed weight is positive (so extreme decay
+    /// underflow to `wj == 0.0` still solves the documented limit rather than
+    /// cold-start), and `read_lam` decays `cov.prior_scale()` under
+    /// `ridge_scale = true`.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn solve_with_prior(
         &self,
@@ -105,6 +116,8 @@ impl EwRidge {
         cross: &Cross,
         readers: &[usize],
         wj: f64,
+        has_data: bool,
+        read_lam: f64,
         r_raw: &[Vec<f64>],
         priors: &[Vec<f64>],
         failures: &mut u64,
@@ -124,7 +137,7 @@ impl EwRidge {
         // Zero child weight under mean-scale ridge: exact limit `W_j -> 0+`
         // is `beta = bp` (projected onto constraints if present) when the
         // intercept is pooled (or absent); unidentified otherwise.
-        if !self.cfg.ridge_scale && wj <= 0.0 {
+        if !self.cfg.ridge_scale && !has_data {
             if !self.cold_start_identified() {
                 return None;
             }
@@ -172,7 +185,8 @@ impl EwRidge {
             }
         } else if self.cfg.ridge_scale {
             self.solve_ridge_scale_prior(
-                cov, readers, wj, r_raw, priors, failures, work, parts, zidx, ridge, tau, inc_int,
+                cov, readers, wj, read_lam, r_raw, priors, failures, work, parts, zidx, ridge, tau,
+                inc_int,
             )
         } else if !self.cfg.standardize {
             self.solve_origin_unstd_prior(
@@ -604,6 +618,7 @@ impl EwRidge {
         cov: &EwCov,
         readers: &[usize],
         wj: f64,
+        read_lam: f64,
         r_raw: &[Vec<f64>],
         priors: &[Vec<f64>],
         failures: &mut u64,
@@ -616,7 +631,7 @@ impl EwRidge {
     ) -> Option<Solved> {
         let kc = zidx.len();
         let mr = readers.len();
-        let ps = cov.prior_scale();
+        let ps = scale_w(cov.prior_scale(), read_lam);
         let pool_slot = |ai: usize| !self.cfg.fit_intercept || inc_int || ai > 0;
 
         parts.a.clear();
@@ -936,6 +951,8 @@ impl EwRidge {
         cross: &Cross,
         j: usize,
         wj: f64,
+        has_data: bool,
+        read_lam: f64,
         r_raw_j: &[f64],
         bp: &[f64],
         slot: usize,
@@ -959,7 +976,7 @@ impl EwRidge {
             .map(Vec::as_slice);
 
         // Zero child weight under mean-scale ridge -> Euclidean projection of bp.
-        if !self.cfg.ridge_scale && wj <= 0.0 {
+        if !self.cfg.ridge_scale && !has_data {
             if !self.cold_start_beta(bp, beta_slot) {
                 beta_slot.fill(f64::NAN);
             }
@@ -1218,7 +1235,7 @@ impl EwRidge {
         }
 
         // `ridge_scale = true`: full `kc x kc` QP with dynamic prior.
-        let ps = cov.prior_scale();
+        let ps = scale_w(cov.prior_scale(), read_lam);
         let pool_slot = |i: usize| !self.cfg.fit_intercept || inc_int || i > 0;
         parts.a.clear();
         parts.a.resize(kc * kc, 0.0);

@@ -253,3 +253,212 @@ fn a_copy_made_over_the_last_is_the_copy_made_afresh() {
     }
     assert!(reused > 400, "copies made over the last: {reused}");
 }
+
+fn prior_cfg(every: u32, solve_share: Option<f64>) -> EwRidgeCfg {
+    let mut c = cfg(every);
+    c.window = None;
+    c.solve_every = if solve_share.is_some() { 1e9 } else { 0.0 };
+    c.solve_share = solve_share;
+    c.prior_weight = Some(10.0);
+    c
+}
+
+/// An unwindowed fit with a non-decaying `prior_weight` under finite decay
+/// goes on to the bit across a save in each of the three fit-age states
+/// (behind, due, current), including across clock gaps.
+#[test]
+fn prior_fit_age_states_continue_to_the_bit_across_save() {
+    let mut seen = [false; 3];
+    for (every, share) in [(1, None), (10, Some(crate::DEFAULT_SOLVE_SHARE))] {
+        let mut whole = EwRidge::new(prior_cfg(every, share)).unwrap();
+        whole
+            .set_dynamic_prior(Some(vec![vec![0.1, 0.2, -0.3]]))
+            .unwrap();
+        let mut clock = 0.0;
+        for i in 0..50 {
+            let (x, y, mut d) = row(i);
+            if i == 25 {
+                d = 40.0;
+            }
+            if i % 5 == 4 {
+                whole.settle(Stamp::from(clock + 15.0));
+            }
+            let age = whole.fit_age();
+            seen[match age {
+                None => 0,
+                Some(FitAge::Due) => 1,
+                Some(FitAge::Current) => 2,
+            }] = true;
+            let (mut a, mut b) = (whole.clone(), reload(&whole));
+            let mut sub_clock = clock;
+            for j in i..(i + 8).min(50) {
+                let (x, y, mut d) = row(j);
+                if j == 25 {
+                    d = 40.0;
+                }
+                sub_clock += d;
+                let s = Stamp::from(sub_clock);
+                a.stamp_next(s);
+                b.stamp_next(s);
+                let (sa, sb) = (
+                    a.step(&x, &[Some(y)], d, 1.0),
+                    b.step(&x, &[Some(y)], d, 1.0),
+                );
+                same(
+                    &sa,
+                    &sb,
+                    &format!("prior save every {every} share {share:?} at {i} ({age:?}) row {j}"),
+                );
+            }
+            clock += d;
+            whole.stamp_next(Stamp::from(clock));
+            whole.step(&x, &[Some(y)], d, 1.0);
+        }
+    }
+    assert_eq!(seen, [true; 3], "behind, due, and current all reached");
+}
+
+/// For an unwindowed decaying prior, `read_copy_reusing`, `read_key_at`,
+/// `read_key_holds`, and `stamp_next_taking` match `stamp_next` bit-for-bit
+/// and reuse copies only when `read_lam` matches.
+#[test]
+fn prior_read_copy_reuse_and_stamp_taking_match_stamp_next() {
+    let bytes = |m: &EwRidge| rmp_serde::to_vec_named(&m.state()).unwrap();
+    let mut taken = 0;
+    let mut reused = 0;
+    let (mut a, mut b) = (
+        EwRidge::new(prior_cfg(10, Some(crate::DEFAULT_SOLVE_SHARE))).unwrap(),
+        EwRidge::new(prior_cfg(10, Some(crate::DEFAULT_SOLVE_SHARE))).unwrap(),
+    );
+    a.set_dynamic_prior(Some(vec![vec![0.1, 0.2, -0.3]]))
+        .unwrap();
+    b.set_dynamic_prior(Some(vec![vec![0.1, 0.2, -0.3]]))
+        .unwrap();
+    let mut old: Option<EwRidge> = None;
+    let mut clock = 0.0;
+    for i in 0..60 {
+        let (x, y, mut d) = row(i);
+        if i == 20 || i == 40 {
+            d = 35.0;
+        }
+        let now = Stamp::from(clock + d);
+        let read = Stamp::from(clock + if i % 2 == 0 { 0.5 * d } else { d });
+        let copy = b.read_key_at(read).and_then(|k| {
+            let c = match old.take() {
+                Some(o) => {
+                    reused += 1;
+                    b.read_copy_reusing(read, o)
+                }
+                None => b.read_copy_at(read),
+            }?;
+            if b.read_key_holds(now, &k) {
+                Some(c)
+            } else {
+                old = Some(c);
+                None
+            }
+        });
+        clock += d;
+        a.stamp_next(now);
+        match copy {
+            Some(c) => {
+                taken += 1;
+                b.stamp_next_taking(now, false, c);
+            }
+            None => b.stamp_next(now),
+        }
+        assert_eq!(a.fit_age(), b.fit_age(), "row {i}");
+        assert_eq!(bytes(&a), bytes(&b), "row {i}: state");
+        let (sa, sb) = (
+            a.step(&x, &[Some(y)], d, 1.0),
+            b.step(&x, &[Some(y)], d, 1.0),
+        );
+        same(&sa, &sb, &format!("prior row {i}"));
+    }
+    assert!(taken > 15, "taking ran on matching stamps: {taken}");
+    assert!(reused > 10, "reuse ran across reads: {reused}");
+}
+
+/// Clock-only share trigger fires above the schedule's share, skips below it,
+/// and solves extreme decay underflow (`W_dec == 0`) cleanly to the prior
+/// limit without NaN.
+#[test]
+fn prior_share_threshold_and_extreme_gap_underflow() {
+    let mut m = EwRidge::new(prior_cfg(100, Some(0.05))).unwrap();
+    let bp = vec![0.4, -0.5, 0.8];
+    m.set_dynamic_prior(Some(vec![bp.clone()])).unwrap();
+    let mut clock = 0.0;
+    for i in 0..30 {
+        let (x, y, d) = row(i);
+        clock += d;
+        m.stamp_next(Stamp::from(clock));
+        m.step(&x, &[Some(y)], d, 1.0);
+    }
+    // Settle the due solve at clock + 1.0 so fit_age is Current.
+    let t0 = clock + 1.0;
+    assert!(m.settle_at(Stamp::from(t0)));
+    let solves_before = m.solves();
+    // Small additional step (0.1 clock units -> share moves < 0.001 < 0.05): no solve.
+    assert!(!m.settle_at(Stamp::from(t0 + 0.1)));
+    assert_eq!(m.solves(), solves_before);
+    // Large gap (30 clock units -> share moves >> 0.05): triggers solve.
+    assert!(m.settle_at(Stamp::from(t0 + 30.0)));
+    assert_eq!(m.solves(), solves_before + 1);
+    // Extreme gap (1e5 clock units -> read_lam underflows to 0.0): solves cleanly to bp.
+    assert!(m.settle_at(Stamp::from(t0 + 1e5)));
+    let coef = &m.coefficients().unwrap()[0];
+    for i in 0..3 {
+        assert!(
+            (coef[i] - bp[i]).abs() < 1e-12,
+            "extreme underflow limit i={i}: got {} want {}",
+            coef[i],
+            bp[i]
+        );
+    }
+}
+
+/// Restore refuses damaged `prior_clock` invariants.
+#[test]
+fn restore_refuses_damaged_prior_clock() {
+    let mut m = EwRidge::new(prior_cfg(1, None)).unwrap();
+    m.set_dynamic_prior(Some(vec![vec![0.1, 0.2, -0.3]]))
+        .unwrap();
+    m.stamp_next(Stamp::from(1.0));
+    m.step(&[0.5, -0.2], &[Some(1.0)], 0.0, 1.0);
+    m.stamp_next(Stamp::from(2.0));
+    let base = m.state();
+    assert!(EwRidge::restore(&base).is_ok());
+
+    // Wrong `solved_w` length.
+    let mut bad = base.clone();
+    if let ModelState::EwRidge(ref mut ew) = bad.model {
+        ew.prior_clock.as_mut().unwrap().solved_w = vec![1.0, 2.0];
+    }
+    assert!(EwRidge::restore(&bad).is_err());
+
+    // Negative `solved_w` other than `-1.0`.
+    let mut bad = base.clone();
+    if let ModelState::EwRidge(ref mut ew) = bad.model {
+        ew.prior_clock.as_mut().unwrap().solved_w = vec![-2.0];
+    }
+    assert!(EwRidge::restore(&bad).is_err());
+
+    // Non-finite `newest` stamp.
+    let mut bad = base.clone();
+    if let ModelState::EwRidge(ref mut ew) = bad.model {
+        ew.prior_clock.as_mut().unwrap().newest = Some(Stamp::Raw(f64::NAN, 0.0));
+    }
+    assert!(EwRidge::restore(&bad).is_err());
+
+    // `prior_clock` on a model without `prior_weight`.
+    let mut plain = EwRidge::new(cfg(1)).unwrap();
+    plain.step(&[0.5, -0.2], &[Some(1.0)], 0.0, 1.0);
+    let mut bad = plain.state();
+    if let ModelState::EwRidge(ref mut ew) = bad.model {
+        ew.prior_clock = Some(Box::new(settle::PriorClock {
+            newest: Some(Stamp::from(1.0)),
+            solved_w: vec![1.0],
+        }));
+    }
+    assert!(EwRidge::restore(&bad).is_err());
+}

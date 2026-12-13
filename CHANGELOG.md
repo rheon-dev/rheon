@@ -34,6 +34,29 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Changed
 
+- **`ewridge` with `prior_weight` under a finite decay settles its fit at the
+  predicted row's clock** (review 2026-12-11, GAP-02 / FABLE-A F5; the user,
+  2026-12-12). Because `prior_weight` (`tau`) does not decay while the data
+  weight `W` decays with the clock, the shared part of the age does not cancel
+  out across clock gaps, embargoes, or `label_clock` delays (whereas
+  `ridge_scale="sum"` without `prior_weight` already scales `prior_scale`
+  alongside `W` and is unchanged to the bit). Under `prior_weight` with a
+  finite `half_life` or `lam < 1`, due solves now defer to the next read and
+  solve at `W` (and `prior_scale` under `ridge_scale="sum"`) decayed to that
+  row's clock, and a read also re-solves whenever the clock alone moves the
+  data share `W / (W + tau)` by more than the schedule's share since the last
+  solve; `weight_sum` and `min_weight` (rule 8) are untouched, zero-weight and
+  `predict` rows settle on a copy without mutating state, and fits without
+  `prior_weight` (or with infinite `half_life`) are bit-identical with zero
+  overhead. *State*: optional trailing `EwRidge::prior_clock` field on
+  unreleased schema 74 (omitted when empty; `ewridge_parent_prior`,
+  `bank_parent_prior`, `bank_held_prior`, `bank_stale_prior` regenerated; no
+  `v73` or older fixture modified; rule 5's seventy-fourth exception). *Oracles*:
+  `parent_prior.parent_prior_oracle` re-verified against the decayed SciPy
+  oracle with 0 raises to `oracles.toml`. Moves: `ewridge.pred_*`,
+  `ewridge.resid_*`, `ewridge.coef`, `ewridge.se_coef`, `ewridge.support_coef`,
+  `ewridge.sigma_*`, `ewridge.error_inflation_*`.
+
 - **`kalman` uses the multiplicative discount form for `coef_half_life`,
   linear `q * D` with exact Ornstein-Uhlenbeck reversion variance for
   explicit `q`, clock-only ageing across null targets, and always sets

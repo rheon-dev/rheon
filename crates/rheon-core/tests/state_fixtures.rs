@@ -1684,6 +1684,10 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 eprintln!("{what}: moved from its frozen continuation by at most {moved:e}");
                 continue;
             }
+            if prior_at_read::kept(schema, f.name) {
+                prior_at_read::check(&case, &mut m, f, current, same_writer, &what);
+                continue;
+            }
             // A `holt` of 61-63 keeps no line fit (the doc above `previous`).
             if fresh {
                 let saved = named(&m.state());
@@ -2687,6 +2691,8 @@ mod faded;
 mod glm_first_rows;
 #[path = "state_fixtures_parts/kish.rs"]
 mod kish;
+#[path = "state_fixtures_parts/prior_at_read.rs"]
+mod prior_at_read;
 use kish::{holds_observers, w2_seeded_bound, w2_seeded_rule};
 #[path = "state_fixtures_parts/ftrl_aged.rs"]
 mod ftrl_aged;
@@ -5289,6 +5295,18 @@ fn ewridge_parent_prior_fixture_writes_its_forms() {
             }),
         "ewridge_parent_prior: ready.systems[*].intercept_weight"
     );
+    assert!(
+        at(&v, &["model", "EwRidge", "fit_age"])
+            .and_then(rmpv::Value::as_str)
+            .is_some(),
+        "ewridge_parent_prior: fit_age"
+    );
+    assert!(
+        at(&v, &["model", "EwRidge", "prior_clock", "solved_w"])
+            .and_then(rmpv::Value::as_array)
+            .is_some_and(|a| a.len() == 2 && a.iter().all(|x| x.as_f64().is_some_and(|w| w > 0.0))),
+        "ewridge_parent_prior: prior_clock.solved_w"
+    );
     for name in ["ewridge", "ewridge_constrained", "ewridge_bounded"] {
         let f = frozen::ALL.iter().find(|f| f.name == name).unwrap();
         let v = decoded(f);
@@ -5299,6 +5317,10 @@ fn ewridge_parent_prior_fixture_writes_its_forms() {
         assert!(
             at(&v, &["model", "EwRidge", "dynamic_prior"]).is_none(),
             "{name}: must not write dynamic_prior"
+        );
+        assert!(
+            at(&v, &["model", "EwRidge", "prior_clock"]).is_none(),
+            "{name}: must not write prior_clock"
         );
     }
 }

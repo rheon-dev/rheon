@@ -154,6 +154,7 @@ fn the_gram_leverage_under_a_prior_decays_the_data_alone() {
             m.step(&x, &[Some(y)], 1.0, w);
             rows.push((x, w));
         }
+        let m = m.solved_copy().unwrap_or(m);
         let x = [4.5, 0.8];
         let mut z = Vec::new();
         if fi {
