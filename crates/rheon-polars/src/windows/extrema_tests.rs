@@ -39,6 +39,7 @@ fn op(stat: Stat, partial: Partial, cap: Option<u64>) -> OpDef {
         max_state_bytes: cap,
         interpolation: None,
         rank_method: None,
+        quantile_center: QuantileCenter::default(),
     }
 }
 

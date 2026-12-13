@@ -39,6 +39,7 @@ fn core(gap_cap: f64, on_clock_reset: OnClockReset) -> Windows {
         max_state_bytes: None,
         interpolation: None,
         rank_method: None,
+        quantile_center: QuantileCenter::default(),
     };
     Windows::new(vec![k], vec![op], cfg(gap_cap, on_clock_reset)).unwrap()
 }

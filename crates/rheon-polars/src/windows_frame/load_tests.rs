@@ -253,6 +253,7 @@ fn build_legacy_placeholder_core(cfg: &WindowsConfig, df: &DataFrame) -> Windows
             max_state_bytes: None,
             interpolation: None,
             rank_method: None,
+            quantile_center: crate::windows::QuantileCenter::default(),
         }],
         clock_cfg,
     )

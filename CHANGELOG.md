@@ -1666,6 +1666,21 @@ functions or window operators, outside the `Moves:` grammar.
   `"hqic"`, `"fpe"`, and `select=None` outputs and saved states are unchanged
   to the bit (schema 74; zero Rule 5 exception).
 
+- **`rp.ops.ewm_quantile` takes `center=` (a finite number, default `0.0`, or
+  `"first"`) to center its logarithmic buckets** (review 2026-12-11, WIN-01;
+  the user, 2026-12-12). At `center=0.0` (the default), outputs, hot-path cost,
+  and saved-state bytes are unchanged to the bit, preserving the 0.78%
+  relative-error guarantee on ratio-scale quantities (volumes, durations,
+  residuals near zero). Passing a finite number `c` or `"first"` (anchoring
+  each stretch of each group at its first finite positive-weight value,
+  ignoring leading nulls and zero-weight rows, and re-anchoring after gaps past
+  `gap_cap`, session changes, or clock resets) buckets `x - c` and shifts reads
+  back by `+ c`, keeping error within `0.78%` of `|x - c|` (reducing median
+  error on `100 + 0.05 * N(0, 1)` from ~8 sd to under 0.01 sd). Supported on
+  both backward and forward (`reverse=True`) quantiles, formula targets, and
+  TOML formulas; schema-74 optional fields are omitted at `center=0.0` so v73
+  and older states continue to the bit.
+
 - **`glm`'s gate takes three settings** (PLAN 693). `max_se` is its limit on
   the standard error of the linear predictor at the row, on `eta`'s own
   scale (default 1, `inf` no limit; sarima's `max_se` bounds its

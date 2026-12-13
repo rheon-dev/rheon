@@ -292,12 +292,31 @@ fn formulas(clk: Clk, flavor: usize) -> Vec<Value> {
                 add(&format!("v_{c}"), op("ewm_var", "y", &h2, ex("keep")));
             }
         }
-        // Quantiles: a sketch fed beside the queue, running and windowed.
+        // Quantiles: a sketch fed beside the queue, running and windowed,
+        // at default, fixed, and first-value centers.
         6 => {
             let w = clk.t(20.0);
             add(
                 "q_running",
                 op("ewm_quantile", "x", &h5, json!({"quantile": 0.5})),
+            );
+            add(
+                "q_fixed",
+                op(
+                    "ewm_quantile",
+                    "x",
+                    &h5,
+                    json!({"quantile": 0.5, "center": 100.0}),
+                ),
+            );
+            add(
+                "q_first",
+                op(
+                    "ewm_quantile",
+                    "x",
+                    &h5,
+                    json!({"quantile": 0.5, "center": "first"}),
+                ),
             );
             add(
                 "q_win",
@@ -306,6 +325,15 @@ fn formulas(clk: Clk, flavor: usize) -> Vec<Value> {
                     "y",
                     &h2,
                     json!({"quantile": 0.25, "window_size": w, "closed": "left"}),
+                ),
+            );
+            add(
+                "q_win_first",
+                op(
+                    "ewm_quantile",
+                    "x",
+                    &h2,
+                    json!({"quantile": 0.75, "window_size": w, "closed": "left", "center": "first"}),
                 ),
             );
             add("mean", op("ewm_mean", "x", &h5, json!({})));
@@ -346,6 +374,24 @@ fn formulas(clk: Clk, flavor: usize) -> Vec<Value> {
                     "x",
                     &h5,
                     json!({"quantile": 0.5, "window_size": w(20.0)}),
+                ),
+            );
+            add(
+                "fq_fixed",
+                op(
+                    "rewm_quantile",
+                    "x",
+                    &h5,
+                    json!({"quantile": 0.5, "window_size": w(20.0), "center": 100.0}),
+                ),
+            );
+            add(
+                "fq_first",
+                op(
+                    "rewm_quantile",
+                    "x",
+                    &h5,
+                    json!({"quantile": 0.5, "window_size": w(20.0), "center": "first"}),
                 ),
             );
             add(

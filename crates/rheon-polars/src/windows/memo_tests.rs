@@ -273,7 +273,7 @@ fn a_turn_over_moves_every_row_into_room_made_for_them() {
     let mut q = Queue::new(
         vec![false, false],
         &[false, false],
-        &[false, false],
+        &[None, None],
         &[None, None],
         false,
         &[false, false],
@@ -287,10 +287,10 @@ fn a_turn_over_moves_every_row_into_room_made_for_them() {
             let x = (i * 2 + j) as f64;
             row[j * ROW..j * ROW + 5].copy_from_slice(&[t, x, x, 1.0, 1.0]);
         }
-        q.push_row(&k, i as u64, t, i as i64, t, &row, &mut scratch);
+        q.push_row(&k, &[], &[], i as u64, t, i as i64, t, &row, &mut scratch);
     }
     assert_eq!((q.front.len(), q.back.len()), (0, rows));
-    q.settle::<false>(&k, &mut scratch);
+    q.settle::<false>(&k, &[], &[], &mut scratch);
     assert_eq!((q.front.len(), q.back.len()), (rows, 0));
     assert!(q.back.vals.is_empty() && q.back.sums.is_empty());
     // The oldest row is on top: the newest at the bottom.
@@ -313,7 +313,7 @@ fn a_turn_over_moves_every_row_into_room_made_for_them() {
         assert!(need <= cap && cap < need + 8, "{cap} for {need}");
     }
     // A second turn-over with nothing in `back` changes nothing.
-    q.settle::<false>(&k, &mut scratch);
+    q.settle::<false>(&k, &[], &[], &mut scratch);
     assert_eq!((q.front.len(), q.back.len()), (rows, 0));
 }
 

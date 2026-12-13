@@ -190,7 +190,8 @@ fn query_unwindowed<const W: bool>(
                         f64::NAN
                     } else {
                         let p = op.quantile.expect("a quantile has a level");
-                        q.quantile(k, j, p, None).unwrap_or(f64::NAN)
+                        q.quantile(k, j, p, op.quantile_center, None)
+                            .unwrap_or(f64::NAN)
                     }
                 }
             }
@@ -331,28 +332,29 @@ fn query_windowed<const W: bool>(
             }
             Stat::Quantile => {
                 let level = op.quantile.expect("a quantile has a level");
+                let center = op.quantile_center;
                 if skip == 0 {
                     let n = sum_range_readonly::<W>(q, k, j, 0, &mut decay).map_or(0.0, |s| s.0.n);
                     if n < f64::from(op.min_samples) {
                         f64::NAN
                     } else {
-                        q.quantile(k, j, level, None).unwrap_or(f64::NAN)
+                        q.quantile(k, j, level, center, None).unwrap_or(f64::NAN)
                     }
                 } else {
-                    let mut tmp = QSide::default();
+                    let mut tmp = QSide::with_origin(q.quant_origin(j));
                     let mut n = 0u32;
                     for p in skip..total {
                         let (st, idx) = queue_slot(q, p);
                         let x = st.x::<W>(idx, j);
                         if !x.is_nan() {
                             n = n.saturating_add(1);
-                            tmp.push(k, st.tau[idx], x);
+                            tmp.push(k, center, st.tau[idx], x);
                         }
                     }
                     if n < op.min_samples {
                         f64::NAN
                     } else {
-                        tmp.read(k, level, None).unwrap_or(f64::NAN)
+                        tmp.read(k, center, level, None).unwrap_or(f64::NAN)
                     }
                 }
             }
@@ -703,6 +705,7 @@ mod tests {
                 max_state_bytes: None,
                 interpolation: None,
                 rank_method: None,
+                quantile_center: QuantileCenter::default(),
             },
             OpDef {
                 kernel: 1,
@@ -715,6 +718,7 @@ mod tests {
                 max_state_bytes: None,
                 interpolation: None,
                 rank_method: None,
+                quantile_center: QuantileCenter::default(),
             },
         ];
         let cross = vec![

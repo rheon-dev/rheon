@@ -355,7 +355,7 @@ variance or a standard deviation, and a window looking ahead under
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 import polars as pl
 
@@ -418,6 +418,10 @@ __all__ = [
 ]
 
 
+#: Sentinel for an omitted optional parameter in :func:`_window`.
+_NO_CENTER: Any = object()
+
+
 def _window(
     name: str,
     input: str | pl.Expr,
@@ -431,6 +435,7 @@ def _window(
     reverse: bool,
     quantile: float | None = None,
     adjust: bool | None = None,
+    center: Any = _NO_CENTER,
 ) -> pl.Expr:
     """The mean, sum, rate or quantile ``name`` names, looking back, or ahead
     under ``reverse``: the operator over the rows after each row, which the
@@ -446,6 +451,9 @@ def _window(
             f"{who}: reverse=True needs window_size, but it is not set, and the rows after a "
             "row have no end without it. Set window_size to the span to read ahead."
         )
+    extra: dict[str, Any] = {}
+    if center is not _NO_CENTER:
+        extra["center"] = center
     return operator(
         f"r{name}" if reverse else name,
         input,
@@ -458,6 +466,7 @@ def _window(
         quantile=quantile,
         adjust=adjust,
         who=f"rp.ops.{name}(reverse=True)" if reverse else None,
+        **extra,
     )
 
 
@@ -1008,6 +1017,7 @@ def ewm_quantile(
     min_samples: int = 1,
     partial: Literal["keep", "null", "drop"] | None = None,
     reverse: bool = False,
+    center: float | Literal["first"] = 0.0,
 ) -> pl.Expr:
     """The EW quantile of a column over each row's window.
 
@@ -1070,6 +1080,23 @@ def ewm_quantile(
         window looking ahead is known only once it has closed, so the bank
         learns it under an ``embargo`` of at least ``window_size``. Default
         ``False``.
+    ``center``
+        Where the sketch's logarithmic buckets are anchored: a finite number
+        (default ``0.0``) or ``"first"``. Each observation ``x`` is bucketed as
+        ``x - c`` and the read quantile is shifted back by ``+ c``, keeping
+        error within ``0.78%`` of ``|x - c|``. Keep ``0.0`` for ratio-scale
+        quantities where zero is meaningful and relative accuracy matters
+        (volumes, durations, absolute returns, residuals near zero): it adds no
+        overhead and preserves exact relative error. Pass a finite number near
+        the series level, or ``"first"``, for interval-scale quantities far
+        from zero relative to their spread (prices, yields, indices) where
+        accuracy in spread units matters. ``"first"`` anchors each stretch of
+        each group at its first finite positive-weight observation and clears
+        that anchor across gaps past ``gap_cap``, session changes and clock
+        resets. Trade-off: error is ``0.78%`` of the distance from the anchor,
+        so under ``"first"`` it grows if the series wanders far from its
+        starting value or opens on an outlier, and on skewed positive data low
+        quantiles far below the anchor lose the relative guarantee.
 
     .. rubric:: Returns
 
@@ -1092,7 +1119,8 @@ def ewm_quantile(
         - ``min_samples`` is not an integer (a
           :class:`~rheon.WrongTypeError`, also a ``ValueError``);
         - ``reverse`` is not ``True`` or ``False``;
-        - ``quantile`` is not a number.
+        - ``quantile`` is not a number;
+        - ``center`` is neither a number nor a string (booleans included).
     ``ValueError``
         When:
 
@@ -1104,6 +1132,7 @@ def ewm_quantile(
           is given without ``window_size``;
         - ``min_samples`` is below 1 or above ``2**32 - 1``;
         - ``quantile`` is not above 0 and below 1;
+        - ``center`` is NaN, infinite or a string other than ``"first"``;
         - ``input`` holds another window operator, a part that is not
           element-wise, or a column whose name starts with ``@po:``, the prefix
           the operators' own columns carry.
@@ -1152,15 +1181,22 @@ def ewm_quantile(
     below the smallest normal double counts as 0. A row whose value is missing
     counts for nothing and gives the window as it stands, as the sums do.
 
-    **A level far from zero.** The 0.78% is of the value, so it is a bound in
-    the data's own units only near 0. A bucket at 100 is 1 wide, so a median
-    of 100 with a spread of 0.05 reads as 99.4975 or 100.4975, ten spreads
-    from the exact one. Where a series sits far from 0 compared with its
-    spread, such as a price, an index or a yield, subtract a constant ``c``
-    near its level and add it back: ``c + ewm_quantile(x - c)``. A quantile
-    moves with a shift exactly, so the result is the same quantile, now read
-    at the error of the centered values. On that series, with ``c = 100``, the
-    median read within 0.002 spreads of the exact one.
+    **A level far from zero.** At the default ``center=0.0``, the 0.78% bound
+    is relative to ``|x|``, which is right for ratio-scale quantities (volumes,
+    durations, absolute returns) where zero has meaning. For interval-scale
+    quantities that sit far from zero relative to their spread, such as a
+    price, an index or a yield, zero is arbitrary: a bucket at 100 is 1 wide, so
+    a median of 100 with a spread of 0.05 reads as 99.4975 or 100.4975, ten
+    spreads from the exact one. Pass ``center=c`` near the series level or
+    ``center="first"`` to anchor each stretch of each group at its first finite
+    positive-weight value. Because a quantile shifts identically with a
+    constant, subtracting the anchor before bucketing and adding it back on
+    read bounds error to 0.78% of ``|x - c|`` (under 0.01 spreads on that
+    series). Choose ``center="first"`` when each group or stretch has its own
+    unknown level, bearing in mind that error grows as the series wanders away
+    from its first value or if the stretch starts on an outlier, and that on
+    skewed positive series ``center=0.0`` preserves relative accuracy at low
+    quantiles.
 
     **A robust scale.** The median of ``|r|`` is the median absolute
     deviation of ``r`` about 0. Divided by ``Φ⁻¹(3/4) = 0.6744897501960817``,
@@ -1186,6 +1222,7 @@ def ewm_quantile(
         partial=partial,
         reverse=reverse,
         quantile=quantile,
+        center=center,
     )
 
 

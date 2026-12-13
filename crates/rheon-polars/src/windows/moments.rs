@@ -359,6 +359,7 @@ mod tests {
             max_state_bytes: None,
             interpolation: None,
             rank_method: None,
+            quantile_center: QuantileCenter::default(),
         }
     }
 

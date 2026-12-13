@@ -911,6 +911,34 @@ impl PartialEq for DecayMemo {
     }
 }
 
+/// Where an exponentially weighted quantile sketch's logarithmic buckets are
+/// centered (`ewm_quantile`, `rewm_quantile`).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum QuantileCenter {
+    /// Fixed anchor `c`: values are bucketed as `x - c` and read back as
+    /// `q + c`. Default `0.0` skips both operations on the hot path.
+    Fixed(f64),
+    /// Anchor each stretch of a group at its first finite positive-weight
+    /// value, clearing the anchor whenever the stretch resets.
+    First,
+}
+
+impl Default for QuantileCenter {
+    fn default() -> Self {
+        QuantileCenter::Fixed(0.0)
+    }
+}
+
+impl QuantileCenter {
+    /// Whether this is the default anchor (`Fixed(0.0)`), omitted when
+    /// serializing so default states keep their exact bytes.
+    #[inline]
+    pub fn is_zero(&self) -> bool {
+        matches!(self, QuantileCenter::Fixed(c) if *c == 0.0)
+    }
+}
+
 /// One window operator: its kernel, statistic and input.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct OpDef {
@@ -941,6 +969,11 @@ pub struct OpDef {
     /// for every other operator.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rank_method: Option<RankMethod>,
+    /// Where a quantile sketch's buckets are centered (`ewm_quantile`,
+    /// `rewm_quantile`); `Fixed(0.0)` by default, and then not written, so a
+    /// state of the default keeps its bytes and pre-74 states load at 0.
+    #[serde(default, skip_serializing_if = "QuantileCenter::is_zero")]
+    pub quantile_center: QuantileCenter,
 }
 
 /// One row as the core reads it: its group, clock and session, every
@@ -1415,7 +1448,7 @@ impl Queue {
     fn new(
         var: Vec<bool>,
         point: &[bool],
-        quant: &[bool],
+        quant: &[Option<QuantileCenter>],
         ext: &[Option<bool>],
         later: bool,
         ord: &[bool],
@@ -1429,8 +1462,8 @@ impl Queue {
             total: Vec::new(),
             total_at: 0.0,
             total_at_op: Vec::new(),
-            quant: if quant.contains(&true) {
-                quant.iter().map(|&q| q.then(QSide::default)).collect()
+            quant: if quant.iter().any(Option::is_some) {
+                quant.iter().map(|q| q.map(|_| QSide::default())).collect()
             } else {
                 Vec::new()
             },
@@ -1504,8 +1537,20 @@ impl Queue {
     /// The quantile at `p` of operator `j`'s window, with `open`, a forward
     /// kernel's open row as its time and value, counted too; `None` with no
     /// weight.
-    fn quantile(&self, k: &KernelDef, j: usize, p: f64, open: Option<(f64, f64)>) -> Option<f64> {
-        self.quant.get(j)?.as_ref()?.read(k, p, open)
+    fn quantile(
+        &self,
+        k: &KernelDef,
+        j: usize,
+        p: f64,
+        center: QuantileCenter,
+        open: Option<(f64, f64)>,
+    ) -> Option<f64> {
+        self.quant.get(j)?.as_ref()?.read(k, center, p, open)
+    }
+
+    /// The captured `"first"` anchor of quantile operator `j`, if any.
+    fn quant_origin(&self, j: usize) -> Option<f64> {
+        self.quant.get(j)?.as_ref()?.origin()
     }
 
     /// The buckets every quantile's sketches hold.
@@ -1569,6 +1614,8 @@ impl Queue {
     fn push_row(
         &mut self,
         k: &KernelDef,
+        ops: &[OpDef],
+        members: &[usize],
         seq: u64,
         tau: f64,
         off: i64,
@@ -1577,9 +1624,9 @@ impl Queue {
         scratch: &mut [f64],
     ) {
         if self.wide() {
-            self.push::<true>(k, seq, tau, off, end, row, scratch);
+            self.push::<true>(k, ops, members, seq, tau, off, end, row, scratch);
         } else {
-            self.push::<false>(k, seq, tau, off, end, row, scratch);
+            self.push::<false>(k, ops, members, seq, tau, off, end, row, scratch);
         }
     }
 
@@ -1589,6 +1636,8 @@ impl Queue {
     fn push<const W: bool>(
         &mut self,
         k: &KernelDef,
+        ops: &[OpDef],
+        members: &[usize],
         seq: u64,
         tau: f64,
         off: i64,
@@ -1690,7 +1739,7 @@ impl Queue {
                 if let Some(q) = q {
                     let x = row[j * rw + 1];
                     if !x.is_nan() {
-                        q.push(k, tau, x);
+                        q.push(k, ops[members[j]].quantile_center, tau, x);
                     }
                 }
             }
@@ -1723,7 +1772,13 @@ impl Queue {
 
     /// Turn `back` over into `front` when `front` is empty, so the oldest
     /// row is `front`'s top.
-    fn settle<const W: bool>(&mut self, k: &KernelDef, scratch: &mut [f64]) {
+    fn settle<const W: bool>(
+        &mut self,
+        k: &KernelDef,
+        ops: &[OpDef],
+        members: &[usize],
+        scratch: &mut [f64],
+    ) {
         if !self.front.is_empty() {
             return;
         }
@@ -1731,7 +1786,9 @@ impl Queue {
             let back = &self.back;
             for (j, q) in self.quant.iter_mut().enumerate() {
                 if let Some(q) = q {
-                    q.turn_over(k, &back.tau, |i| back.x::<W>(i, j));
+                    q.turn_over(k, ops[members[j]].quantile_center, &back.tau, |i| {
+                        back.x::<W>(i, j)
+                    });
                 }
             }
             for (j, x) in self.ext.iter_mut().enumerate() {
@@ -1807,11 +1864,13 @@ impl Queue {
     fn evict<const W: bool>(
         &mut self,
         k: &KernelDef,
+        ops: &[OpDef],
+        members: &[usize],
         scratch: &mut [f64],
         stale: impl Fn(u64, f64, i64) -> bool,
     ) {
         loop {
-            self.settle::<W>(k, scratch);
+            self.settle::<W>(k, ops, members, scratch);
             let Some(top) = self.front.len().checked_sub(1) else {
                 return;
             };
@@ -1825,8 +1884,9 @@ impl Queue {
             if !self.quant.is_empty() {
                 for (j, q) in self.quant.iter_mut().enumerate() {
                     if let Some(q) = q {
+                        let center = ops[members[j]].quantile_center;
                         let x = self.front.x::<W>(top, j);
-                        q.pop(top, x);
+                        q.pop(center, top, x);
                         // Looking ahead, the rows left are seen from the one that
                         // went: made again from the oldest of them once that is
                         // too far back to read them (WIN-2). Rows with no value
@@ -1838,7 +1898,7 @@ impl Queue {
                             && (0..top).any(|i| !front.x::<W>(i, j).is_nan())
                         {
                             let tau: Vec<f64> = (0..top).rev().map(|i| front.tau[i]).collect();
-                            q.rebuild_front(k, &tau, |i| front.x::<W>(top - 1 - i, j));
+                            q.rebuild_front(k, center, &tau, |i| front.x::<W>(top - 1 - i, j));
                         }
                     }
                 }
@@ -2051,7 +2111,7 @@ impl Queue {
         &self,
         var: &[bool],
         point: &[bool],
-        quant: &[bool],
+        quant: &[Option<QuantileCenter>],
         ext: &[Option<bool>],
         later: bool,
         ord: &[bool],
@@ -2102,11 +2162,14 @@ impl Queue {
                 || (self.total_at_op.len() == n
                     && !self.total.is_empty()
                     && self.total_at_op.iter().all(|&a| a.is_finite() && a <= self.total_at)))
-            && if quant.contains(&true) {
+            && if quant.iter().any(Option::is_some) {
                 self.quant.len() == n
-                    && (self.quant.iter().zip(quant).enumerate()).all(|(j, (s, &q))| match s {
-                        Some(s) => q && s.has_shape((0..rows).map(|i| self.front.x_of(wide, i, j))),
-                        None => !q,
+                    && (self.quant.iter().zip(quant).enumerate()).all(|(j, (s, q))| match (s, q) {
+                        (Some(s), Some(center)) => {
+                            s.has_shape(*center, (0..rows).map(|i| self.front.x_of(wide, i, j)))
+                        }
+                        (None, None) => true,
+                        _ => false,
                     })
             } else {
                 self.quant.is_empty()
@@ -2392,6 +2455,21 @@ fn check_op(o: usize, op: &OpDef, k: &KernelDef) -> Result<(), String> {
         }
         _ => {}
     }
+    match (op.stat, op.quantile_center) {
+        (Stat::Quantile, QuantileCenter::Fixed(c)) if !c.is_finite() => {
+            return Err(format!(
+                "operator {o}: center must be finite or \"first\", but it is {c}. \
+                 Set center to 0.0, a finite number near the series level, or \"first\"."
+            ));
+        }
+        (Stat::Quantile, _) => {}
+        (_, c) if !c.is_zero() => {
+            return Err(format!(
+                "operator {o}: center is given, but only ewm_quantile takes it. Leave out center."
+            ));
+        }
+        _ => {}
+    }
     Ok(())
 }
 
@@ -2621,12 +2699,12 @@ impl Windows {
             .collect()
     }
 
-    /// Per kernel, which of its operators are quantiles: which keep
-    /// sketches in its queue.
-    fn quant_of(&self, ki: usize) -> Vec<bool> {
+    /// Per kernel, which of its operators are quantiles (and their center
+    /// rule): which keep sketches in its queue.
+    fn quant_of(&self, ki: usize) -> Vec<Option<QuantileCenter>> {
         self.members[ki]
             .iter()
-            .map(|&o| self.ops[o].stat == Stat::Quantile)
+            .map(|&o| (self.ops[o].stat == Stat::Quantile).then_some(self.ops[o].quantile_center))
             .collect()
     }
 
@@ -3392,6 +3470,8 @@ impl Windows {
             }
             g.queues[ki].push_row(
                 k,
+                &self.ops,
+                m,
                 seq,
                 tau,
                 off,
@@ -3915,7 +3995,7 @@ fn close<const W: bool>(
     // at the row's own stamp, only the row and those after it are in.
     let near_in = k.closed.near(Direction::Forward);
     let prefix = k.ties == Ties::Prefix;
-    q.evict::<W>(k, scratch, |j_seq, _, j_off| {
+    q.evict::<W>(k, ops, members, scratch, |j_seq, _, j_off| {
         let ahead = gap(form, t.off, j_off).cmp_zero();
         if near_in {
             ahead == Ordering::Less || (prefix && j_seq < t.seq)
@@ -4127,7 +4207,8 @@ fn close_special<const W: bool>(
         q.ord(j).rank(my_x, method, open_value.map(|(_, x)| x))
     } else if op.stat == Stat::Quantile {
         let p = op.quantile.expect("a quantile has a level (`check_op`)");
-        q.quantile(k, j, p, open_value).unwrap_or(f64::NAN)
+        q.quantile(k, j, p, op.quantile_center, open_value)
+            .unwrap_or(f64::NAN)
     } else if op.stat == Stat::Rate {
         // `value_of`'s rate, its span's mass on a slot: every window of
         // a kernel but a cut one has the span of the window.
@@ -4231,6 +4312,8 @@ fn forward_step(
         );
         g.queues[ki].push_row(
             k,
+            ops,
+            members,
             oseq,
             otau,
             ooff,
@@ -4246,6 +4329,9 @@ fn forward_step(
         g.open_x[ki][j] = v;
         if !v.is_nan() {
             g.held[o] = v;
+            if let Some(Some(q)) = g.queues[ki].quant.get_mut(j) {
+                q.seed_origin(ops[o].quantile_center, v);
+            }
         }
         g.open_held[ki][j] = g.held[o];
     }
@@ -4298,7 +4384,7 @@ fn forward_step_one_narrow_mean(
     } {
         let t = waiting[closed];
         closed += 1;
-        q.evict::<false>(k, scratch_sum, |_, _, j_off| {
+        q.evict::<false>(k, &[], &[], scratch_sum, |_, _, j_off| {
             let ahead = gap(form, t.off, j_off).cmp_zero();
             if near_in {
                 ahead == Ordering::Less

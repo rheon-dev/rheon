@@ -287,9 +287,9 @@ pub(super) fn event(
         let stale =
             |_: u64, _: f64, t_off: i64| gap(form, t_off, off).cmp_zero() == Ordering::Greater;
         if q.wide() {
-            q.evict::<true>(k, scratch, stale);
+            q.evict::<true>(k, ops, members, scratch, stale);
         } else {
-            q.evict::<false>(k, scratch, stale);
+            q.evict::<false>(k, ops, members, scratch, stale);
         }
     } else {
         q.ext.iter_mut().flatten().for_each(XSide::event);
