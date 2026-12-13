@@ -201,3 +201,31 @@ def test_hst_saved_with_explicit_limits_goes_on_under_them_when_omitted() -> Non
     fresh_bank.fit_predict(df.head(60))
     fresh = fresh_bank.fit_predict(df.slice(60))
     assert not fresh.equals(went_on)
+
+
+def test_tree_radius_default_is_pinned_across_save_and_load() -> None:
+    """A hoeffding_tree_regressor saved under fixed radius=0.25 goes on at 0.25
+    when loaded with the adaptive default (and warns naming radius); one saved
+    under adaptive radius refuses an explicit radius=0.25 at load."""
+    df = _frame(400).with_columns(pl.col("x0") * 1e-3, pl.col("x1") * 1e-3)
+    kw = dict(targets=["y"], features=["x0", "x1"], grace_period=20.0, delta=0.01, max_slots=16)
+    fixed = rheon.spec.hoeffding_tree_regressor("t", radius=0.25, **kw)
+    auto = rheon.spec.hoeffding_tree_regressor("t", **kw)
+    assert "radius" not in auto["model"]
+    assert fixed["model"]["radius"] == 0.25
+
+    bank_fixed = rp.ModelBank([fixed])
+    bank_fixed.fit_predict(df.head(SAVED_AT))
+    data_fixed = bank_fixed.save_bytes()
+    went_fixed = bank_fixed.fit_predict(df.slice(SAVED_AT))
+
+    loaded = rp.ModelBank.load_bytes(data_fixed, [auto])
+    with pytest.warns(rheon.ReadinessWarning, match=r"radius goes on at 0\.25"):
+        resumed = loaded.fit_predict(df.slice(SAVED_AT))
+    plt.assert_frame_equal(resumed, went_fixed)
+
+    bank_auto = rp.ModelBank([auto])
+    bank_auto.fit_predict(df.head(SAVED_AT))
+    data_auto = bank_auto.save_bytes()
+    with pytest.raises(ValueError, match=r"do not match.*radius"):
+        rp.ModelBank.load_bytes(data_auto, [fixed])

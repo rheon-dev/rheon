@@ -28,7 +28,8 @@ use crate::clock_span::{DEFAULT_STATE_BYTES, check_max_state_bytes};
 use crate::drift::{Adwin, AdwinRange};
 use crate::hoeffding_tree_classifier::repeated_weights;
 use crate::hoeffding_tree_regressor::qo::{
-    ObsKishGuard, QO_HEADER_BYTES, QO_SLOT_BYTES, QoObserver, TargetVar, kish_n,
+    ObsKishGuard, QO_ADAPTIVE_HEADER_BYTES, QO_HEADER_BYTES, QO_SLOT_BYTES, QoObserver, TargetVar,
+    kish_n,
 };
 use crate::hoeffding_tree_regressor::{ceil_rows, means_differ};
 use crate::leaf_linear::{LeafLinear, LeafLinearCfg, RegLeafPrediction};
@@ -85,8 +86,11 @@ pub struct ArfRegressorCfg {
     pub tau: f64,
     /// Minimum weight on each side of a candidate split (`>= 1.0`, finite; default `5.0`).
     pub min_child_weight: f64,
-    /// Quantization observer bucket radius (`> 0`, finite; default `0.25`).
-    pub radius: f64,
+    /// Quantization observer bucket radius (`None` = adaptive per-feature
+    /// `(8 / max_slots) * sd_f`; `Some(r)` with finite `r > 0` fixes an
+    /// absolute bucket width).
+    #[serde(default)]
+    pub radius: Option<f64>,
     /// Maximum slots per feature observer (`>= 2`; default `32`).
     pub max_slots: usize,
     /// Require the two sides' means to differ significantly before splitting (default `true`).
@@ -126,7 +130,7 @@ impl Default for ArfRegressorCfg {
             delta: 0.01,
             tau: 0.05,
             min_child_weight: 5.0,
-            radius: 0.25,
+            radius: None,
             max_slots: 32,
             merit_preprune: true,
             leaf_prediction: RegLeafPrediction::Adaptive,
@@ -169,13 +173,39 @@ pub fn arf_reg_struct_bytes(
 }
 
 /// Worst-case packed observer reserve for one active ARF regression leaf
-/// (`m * (2 + 48 * max_slots)`).
+/// under a fixed `radius` (`m * (2 + 48 * max_slots)`).
 pub fn arf_reg_obs_reserve(subspace_len: usize, max_slots: usize) -> u64 {
     let per_feat = QO_HEADER_BYTES.saturating_add(QO_SLOT_BYTES.saturating_mul(max_slots as u64));
     per_feat.saturating_mul(subspace_len as u64)
 }
 
+/// Worst-case packed observer reserve for one active ARF regression leaf
+/// under adaptive `radius` (`m * (11 + 48 * max_slots)`).
+pub fn arf_reg_obs_reserve_adaptive(subspace_len: usize, max_slots: usize) -> u64 {
+    let per_feat = QO_HEADER_BYTES
+        .saturating_add(QO_ADAPTIVE_HEADER_BYTES)
+        .saturating_add(QO_SLOT_BYTES.saturating_mul(max_slots as u64));
+    per_feat.saturating_mul(subspace_len as u64)
+}
+
 impl ArfRegressorCfg {
+    /// Whether quantization observers adapt their per-feature radius (`radius.is_none()`).
+    #[inline]
+    pub fn uses_adaptive_radius(&self) -> bool {
+        self.radius.is_none()
+    }
+
+    /// Worst-case packed observer reserve for one active ARF regression leaf.
+    #[inline]
+    pub fn obs_reserve(&self) -> u64 {
+        let m = self.subspace_len();
+        if self.uses_adaptive_radius() {
+            arf_reg_obs_reserve_adaptive(m, self.max_slots)
+        } else {
+            arf_reg_obs_reserve(m, self.max_slots)
+        }
+    }
+
     /// Active per-group cap in bytes (`DEFAULT_STATE_BYTES` when unset).
     pub fn cap(&self) -> u64 {
         self.max_state_bytes.unwrap_or(DEFAULT_STATE_BYTES)
@@ -214,7 +244,7 @@ impl ArfRegressorCfg {
         if self.effective_max_depth() == 0 {
             sb
         } else {
-            sb.saturating_add(arf_reg_obs_reserve(m, self.max_slots))
+            sb.saturating_add(self.obs_reserve())
         }
     }
 
@@ -297,11 +327,13 @@ impl ArfRegressorCfg {
                 self.min_child_weight
             ));
         }
-        if !(self.radius.is_finite() && self.radius > 0.0) {
+        if let Some(r) = self.radius
+            && !(r.is_finite() && r > 0.0)
+        {
             no.refuse(format!(
-                "{k_name}: radius must be finite and above 0, but it is {}. Set radius to the \
-                 bucket width of the quantization observer, such as 0.25.",
-                self.radius
+                "{k_name}: radius must be finite and above 0, but it is {r}. Set radius to a \
+                 positive quantization bucket width such as 0.25, or leave it out to size each \
+                 feature's buckets automatically."
             ));
         }
         if self.max_slots < 2 {
@@ -373,11 +405,14 @@ struct ArfRegLeaf {
     obs: Option<Vec<QoObserver>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     linear: Option<LeafLinear>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pending_radii: Vec<f64>,
     #[serde(skip)]
     kish_guard: ObsKishGuard,
 }
 
 impl ArfRegLeaf {
+    #[allow(clippy::too_many_arguments)]
     fn new(
         depth: u16,
         stats: TargetVar,
@@ -386,17 +421,20 @@ impl ArfRegLeaf {
         subspace: Vec<u32>,
         linear: Option<LeafLinear>,
         merit_preprune: bool,
+        pending_radii: Vec<f64>,
     ) -> Self {
+        let active = (depth as usize) < max_depth;
         Self {
             last_split_attempt: if merit_preprune { 0.0 } else { stats.n },
             stats,
             stats_w2,
             depth,
-            active: (depth as usize) < max_depth,
+            active,
             capped: false,
             subspace,
             obs: None,
             linear,
+            pending_radii: if active { pending_radii } else { Vec::new() },
             kish_guard: ObsKishGuard::default(),
         }
     }
@@ -428,6 +466,7 @@ struct RegSplitCand {
     right: TargetVar,
     left_w2: f64,
     right_w2: f64,
+    split_pos: usize,
 }
 
 /// One subspace FIMT-DD regression tree inside [`ArfRegressor`].
@@ -458,6 +497,7 @@ impl ArfRegTree {
                 subspace,
                 linear,
                 cfg.merit_preprune,
+                Vec::new(),
             )],
             target_weight: 0.0,
             rows_learned: 0,
@@ -477,17 +517,22 @@ impl ArfRegTree {
     }
 
     fn state_bytes(&self, cfg: &ArfRegressorCfg) -> u64 {
-        let obs_b: u64 = self
-            .leaves
-            .iter()
-            .filter_map(|l| l.obs.as_deref())
-            .flat_map(|v| v.iter())
-            .fold(0u64, |acc, o| acc.saturating_add(o.bytes()));
+        let adaptive = cfg.uses_adaptive_radius();
+        let mut obs_b = 0u64;
+        for l in &self.leaves {
+            if let Some(obs) = l.obs.as_deref() {
+                for o in obs {
+                    obs_b = obs_b.saturating_add(o.bytes_for(adaptive));
+                }
+            } else if !l.pending_radii.is_empty() {
+                obs_b = obs_b.saturating_add(8u64.saturating_mul(l.pending_radii.len() as u64));
+            }
+        }
         self.struct_bytes(cfg).saturating_add(obs_b)
     }
 
     fn reserved_bytes(&self, cfg: &ArfRegressorCfg) -> u64 {
-        let obs_b = arf_reg_obs_reserve(cfg.subspace_len(), cfg.max_slots);
+        let obs_b = cfg.obs_reserve();
         let active = self.leaves.iter().filter(|l| l.active).count() as u64;
         self.struct_bytes(cfg)
             .saturating_add(active.saturating_mul(obs_b))
@@ -529,7 +574,7 @@ impl ArfRegTree {
 
     fn enforce_cap(&mut self, cfg: &ArfRegressorCfg, tree_cap: u64) {
         let sb = self.struct_bytes(cfg);
-        let reserve = arf_reg_obs_reserve(cfg.subspace_len(), cfg.max_slots);
+        let reserve = cfg.obs_reserve();
         let budget = tree_cap.saturating_sub(sb);
         let max_active = budget
             .checked_div(reserve)
@@ -552,6 +597,7 @@ impl ArfRegTree {
                 lf.active = false;
                 lf.capped = true;
                 lf.obs = None;
+                lf.pending_radii.clear();
                 lf.kish_guard.reset();
             }
         }
@@ -561,6 +607,7 @@ impl ArfRegTree {
                 lf.active = true;
                 lf.capped = false;
                 lf.obs = None;
+                lf.pending_radii.clear();
                 lf.kish_guard.reset();
                 lf.last_split_attempt = if cfg.merit_preprune { 0.0 } else { lf.stats.n };
             }
@@ -599,9 +646,23 @@ impl ArfRegTree {
                 li, parent, went_right, tree_cap, cfg, stream, stream_id, seq,
             ) {
                 let lf = &mut self.leaves[li];
-                lf.last_split_attempt = n_obs;
-                lf.kish_guard
-                    .arm(w_obs, w2_obs, n_obs, n_obs, cfg.grace_period, n_slots);
+                let (w_post, w2_post, slots_post) = match lf.obs.as_deref() {
+                    Some(obs) if !obs.is_empty() => {
+                        let (w, w2) = obs[0].total_w_w2();
+                        (w, w2, obs[0].slots.len())
+                    }
+                    _ => (w_obs, w2_obs, n_slots),
+                };
+                let n_post = kish_n(w_post, w2_post);
+                lf.last_split_attempt = n_post;
+                lf.kish_guard.arm(
+                    w_post,
+                    w2_post,
+                    n_post,
+                    n_post,
+                    cfg.grace_period,
+                    slots_post,
+                );
             }
         } else {
             lf.kish_guard
@@ -625,11 +686,26 @@ impl ArfRegTree {
         if pre.n <= 0.0 {
             return false;
         }
+        let adaptive = cfg.uses_adaptive_radius();
+        if adaptive && let Some(obs) = self.leaves[li].obs.as_deref_mut() {
+            let mut obs0_changed = false;
+            for (si, ob) in obs.iter_mut().enumerate() {
+                if ob.freeze_if_provisional(cfg.max_slots) && si == 0 {
+                    obs0_changed = true;
+                }
+            }
+            if obs0_changed {
+                self.leaves[li].kish_guard.reset();
+            }
+        }
         let m = self.leaves[li].subspace.len();
         let mut sugg: Vec<(f64, RegSplitCand)> = Vec::with_capacity(m);
         let mut tried = 0usize;
         if let Some(obs) = self.leaves[li].obs.as_deref() {
             for (si, ob) in obs.iter().enumerate() {
+                if adaptive && ob.is_provisional() {
+                    continue;
+                }
                 if let Some(c) = ob.best_split(cfg.min_child_weight, cfg.merit_preprune) {
                     tried += ob.slots.len().saturating_sub(1);
                     sugg.push((
@@ -641,6 +717,7 @@ impl ArfRegTree {
                             right: c.right,
                             left_w2: c.left_w2,
                             right_w2: c.right_w2,
+                            split_pos: c.split_pos,
                         },
                     ));
                 }
@@ -687,6 +764,33 @@ impl ArfRegTree {
         };
         let sub_l = draw_subspace(cfg, stream, stream_id, seq);
         let sub_r = draw_subspace(cfg, stream, stream_id, seq);
+        let (left_radii, right_radii) = if adaptive
+            && (next_depth as usize) < max_d
+            && let Some(obs) = self.leaves[li].obs.as_deref()
+        {
+            let parent_sub = &self.leaves[li].subspace;
+            let map_child = |child_sub: &[u32], is_left: bool| -> Vec<f64> {
+                let mut out = vec![0.0; child_sub.len()];
+                let mut any = false;
+                for (ci, &f_u32) in child_sub.iter().enumerate() {
+                    if let Ok(psi) = parent_sub.binary_search(&f_u32) {
+                        let r = if f_u32 as usize == best.feature {
+                            let (rl, rr) =
+                                obs[psi].child_radii_split(best.split_pos, cfg.max_slots);
+                            if is_left { rl } else { rr }
+                        } else {
+                            obs[psi].child_radius(cfg.max_slots)
+                        };
+                        out[ci] = r;
+                        any |= r > 0.0;
+                    }
+                }
+                if any { out } else { Vec::new() }
+            };
+            (map_child(&sub_l, true), map_child(&sub_r, false))
+        } else {
+            (Vec::new(), Vec::new())
+        };
         let new_l = ArfRegLeaf::new(
             next_depth,
             best.left,
@@ -695,6 +799,7 @@ impl ArfRegTree {
             sub_l,
             lin_l,
             cfg.merit_preprune,
+            left_radii,
         );
         let new_r = ArfRegLeaf::new(
             next_depth,
@@ -704,6 +809,7 @@ impl ArfRegTree {
             sub_r,
             lin_r,
             cfg.merit_preprune,
+            right_radii,
         );
         let right_idx = self.leaves.len();
         self.leaves[li] = new_l;
@@ -792,22 +898,43 @@ impl ArfRegTree {
         if (leaf.depth as usize) >= max_d {
             leaf.active = false;
             leaf.obs = None;
+            leaf.pending_radii.clear();
             leaf.kish_guard.reset();
             return;
         }
         let m = leaf.subspace.len();
-        let obs = leaf
-            .obs
-            .get_or_insert_with(|| vec![QoObserver::default(); m]);
-        for (si, &f_u32) in leaf.subspace.iter().enumerate() {
-            obs[si].update_w2(
-                x[f_u32 as usize],
-                y,
-                w_eff,
-                w2_eff,
-                cfg.radius,
-                cfg.max_slots,
-            );
+        let adaptive = cfg.uses_adaptive_radius();
+        let obs = leaf.obs.get_or_insert_with(|| {
+            if adaptive {
+                let pending = std::mem::take(&mut leaf.pending_radii);
+                if pending.len() == m {
+                    pending
+                        .into_iter()
+                        .map(QoObserver::new_adaptive_seeded)
+                        .collect()
+                } else {
+                    vec![QoObserver::new_adaptive_provisional(); m]
+                }
+            } else {
+                vec![QoObserver::default(); m]
+            }
+        });
+        if let Some(radius) = cfg.radius {
+            for (si, &f_u32) in leaf.subspace.iter().enumerate() {
+                obs[si].update_w2(x[f_u32 as usize], y, w_eff, w2_eff, radius, cfg.max_slots);
+            }
+        } else {
+            let mut obs0_changed = false;
+            for (si, &f_u32) in leaf.subspace.iter().enumerate() {
+                if obs[si].update_adaptive(x[f_u32 as usize], y, w_eff, w2_eff, cfg.max_slots)
+                    && si == 0
+                {
+                    obs0_changed = true;
+                }
+            }
+            if obs0_changed {
+                leaf.kish_guard.reset();
+            }
         }
         if cfg.merit_preprune {
             if !leaf.kish_guard.consume_safe(w_eff, w2_eff) {
@@ -896,11 +1023,24 @@ impl ArfRegTree {
             if lf.subspace.last().is_some_and(|&f| (f as usize) >= k) {
                 return false;
             }
-            if !lf.active && lf.obs.is_some() {
+            let adaptive = cfg.uses_adaptive_radius();
+            if !lf.active && (lf.obs.is_some() || !lf.pending_radii.is_empty()) {
+                return false;
+            }
+            if !adaptive && !lf.pending_radii.is_empty() {
+                return false;
+            }
+            if lf.obs.is_some() && !lf.pending_radii.is_empty() {
+                return false;
+            }
+            if !lf.pending_radii.is_empty()
+                && (lf.pending_radii.len() != m
+                    || !lf.pending_radii.iter().all(|r| r.is_finite() && *r >= 0.0))
+            {
                 return false;
             }
             if let Some(obs) = &lf.obs
-                && (obs.len() != m || !obs.iter().all(|o| o.is_valid(cfg.max_slots)))
+                && (obs.len() != m || !obs.iter().all(|o| o.is_valid_mode(cfg.max_slots, adaptive)))
             {
                 return false;
             }

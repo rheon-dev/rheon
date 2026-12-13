@@ -408,8 +408,9 @@ class TestLocalConformalEdgeCasesAndContracts:
         assert a.equals(b, null_equal=True)
 
     def test_cap_accounts_for_conformal_window_and_refuses_bad_configs(self) -> None:
-        # Exact minimum bytes for 1 root leaf (k=2, max_slots=16) + 64-entry ring (48 + 16*64).
-        need = 40 + 43 + 2 * (2 + 48 * 16) + (48 + 16 * 64)
+        # Exact minimum bytes for 1 root leaf (k=2, max_slots=16, adaptive radius)
+        # plus the 64-entry conformal ring (48 + 16*64).
+        need = 40 + 43 + 2 * (11 + 48 * 16) + (48 + 16 * 64)
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", ReadinessWarning)
             self._spec(

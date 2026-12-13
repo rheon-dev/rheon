@@ -26,7 +26,8 @@ use crate::drift::{Adwin, AdwinRange};
 use crate::hat::{DEFAULT_HAT_ADWIN_MAX_WIDTH, hat_adwin_bytes, hat_adwin_cfg, validate_hat_drift};
 use crate::hoeffding_tree_classifier::repeated_weights;
 use crate::hoeffding_tree_regressor::qo::{
-    ObsKishGuard, QO_HEADER_BYTES, QO_SLOT_BYTES, QoObserver, TargetVar, kish_n,
+    ObsKishGuard, QO_ADAPTIVE_HEADER_BYTES, QO_HEADER_BYTES, QO_SLOT_BYTES, QoObserver, TargetVar,
+    kish_n,
 };
 use crate::hoeffding_tree_regressor::{ceil_rows, means_differ};
 use crate::leaf_linear::{LeafLinear, LeafLinearCfg, RegLeafPrediction};
@@ -62,8 +63,11 @@ pub struct HatRegressorCfg {
     pub tau: f64,
     /// Minimum weight on each side of a candidate split (`>= 1.0`, finite; default `5.0`).
     pub min_child_weight: f64,
-    /// Quantization observer bucket radius (`> 0`, finite; default `0.25`).
-    pub radius: f64,
+    /// Quantization observer bucket radius (`None` = adaptive per-feature
+    /// `(8 / max_slots) * sd_f`; `Some(r)` with finite `r > 0` fixes an
+    /// absolute bucket width).
+    #[serde(default)]
+    pub radius: Option<f64>,
     /// Maximum slots per feature observer (`>= 2`; default `32`).
     pub max_slots: usize,
     /// Require the two sides' means to differ significantly before splitting (default `true`).
@@ -108,7 +112,7 @@ impl Default for HatRegressorCfg {
             delta: 1e-7,
             tau: 0.05,
             min_child_weight: 5.0,
-            radius: 0.25,
+            radius: None,
             max_slots: 32,
             merit_preprune: true,
             leaf_prediction: RegLeafPrediction::Adaptive,
@@ -157,13 +161,38 @@ pub fn hat_reg_struct_bytes(
 }
 
 /// Worst-case packed observer reserve for one active [`HatRegressor`] leaf
-/// (`k * (2 + 48 * max_slots)`).
+/// under a fixed `radius` (`k * (2 + 48 * max_slots)`).
 pub fn hat_reg_obs_reserve(n_features: usize, max_slots: usize) -> u64 {
     let per_feat = QO_HEADER_BYTES.saturating_add(QO_SLOT_BYTES.saturating_mul(max_slots as u64));
     per_feat.saturating_mul(n_features as u64)
 }
 
+/// Worst-case packed observer reserve for one active [`HatRegressor`] leaf
+/// under adaptive `radius` (`k * (11 + 48 * max_slots)`).
+pub fn hat_reg_obs_reserve_adaptive(n_features: usize, max_slots: usize) -> u64 {
+    let per_feat = QO_HEADER_BYTES
+        .saturating_add(QO_ADAPTIVE_HEADER_BYTES)
+        .saturating_add(QO_SLOT_BYTES.saturating_mul(max_slots as u64));
+    per_feat.saturating_mul(n_features as u64)
+}
+
 impl HatRegressorCfg {
+    /// Whether quantization observers adapt their per-feature radius (`radius.is_none()`).
+    #[inline]
+    pub fn uses_adaptive_radius(&self) -> bool {
+        self.radius.is_none()
+    }
+
+    /// Worst-case packed observer reserve for one active [`HatRegressor`] leaf.
+    #[inline]
+    pub fn obs_reserve(&self) -> u64 {
+        if self.uses_adaptive_radius() {
+            hat_reg_obs_reserve_adaptive(self.n_features, self.max_slots)
+        } else {
+            hat_reg_obs_reserve(self.n_features, self.max_slots)
+        }
+    }
+
     /// Active per-group cap in bytes (`DEFAULT_STATE_BYTES` when unset).
     pub fn cap(&self) -> u64 {
         self.max_state_bytes.unwrap_or(DEFAULT_STATE_BYTES)
@@ -182,7 +211,7 @@ impl HatRegressorCfg {
         if self.effective_max_depth() == 0 {
             sb
         } else {
-            sb.saturating_add(hat_reg_obs_reserve(self.n_features, self.max_slots))
+            sb.saturating_add(self.obs_reserve())
         }
     }
 
@@ -252,11 +281,13 @@ impl HatRegressorCfg {
                 self.min_child_weight
             ));
         }
-        if !(self.radius.is_finite() && self.radius > 0.0) {
+        if let Some(r) = self.radius
+            && !(r.is_finite() && r > 0.0)
+        {
             no.refuse(format!(
-                "{k_name}: radius must be finite and above 0, but it is {}. Set radius to the \
-                 bucket width of the quantization observer, such as 0.25.",
-                self.radius
+                "{k_name}: radius must be finite and above 0, but it is {r}. Set radius to a \
+                 positive quantization bucket width such as 0.25, or leave it out to size each \
+                 feature's buckets automatically."
             ));
         }
         if self.max_slots < 2 {
@@ -349,11 +380,14 @@ struct HatRegLeaf {
     linear: Option<LeafLinear>,
     drift_detector: Adwin,
     err_stats: TargetVar,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pending_radii: Vec<f64>,
     #[serde(skip)]
     kish_guard: ObsKishGuard,
 }
 
 impl HatRegLeaf {
+    #[allow(clippy::too_many_arguments)]
     fn new(
         depth: u16,
         stats: TargetVar,
@@ -362,18 +396,21 @@ impl HatRegLeaf {
         linear: Option<LeafLinear>,
         drift_detector: Adwin,
         merit_preprune: bool,
+        pending_radii: Vec<f64>,
     ) -> Self {
+        let active = (depth as usize) < max_depth;
         Self {
             last_split_attempt: if merit_preprune { 0.0 } else { stats.n },
             stats,
             stats_w2,
             depth,
-            active: (depth as usize) < max_depth,
+            active,
             capped: false,
             obs: None,
             linear,
             drift_detector,
             err_stats: TargetVar::default(),
+            pending_radii: if active { pending_radii } else { Vec::new() },
             kish_guard: ObsKishGuard::default(),
         }
     }
@@ -405,6 +442,7 @@ struct RegSplitCand {
     right: TargetVar,
     left_w2: f64,
     right_w2: f64,
+    split_pos: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -434,6 +472,7 @@ impl HatRegTree {
             linear,
             cfg.new_adwin(),
             cfg.merit_preprune,
+            Vec::new(),
         );
         Self {
             root: NodeRef::Leaf(0),
@@ -461,17 +500,22 @@ impl HatRegTree {
     }
 
     fn state_bytes(&self, cfg: &HatRegressorCfg) -> u64 {
-        let obs_b: u64 = self
-            .leaves
-            .iter()
-            .filter_map(|l| l.obs.as_deref())
-            .flat_map(|v| v.iter())
-            .fold(0u64, |acc, o| acc.saturating_add(o.bytes()));
+        let adaptive = cfg.uses_adaptive_radius();
+        let mut obs_b = 0u64;
+        for l in &self.leaves {
+            if let Some(obs) = l.obs.as_deref() {
+                for o in obs {
+                    obs_b = obs_b.saturating_add(o.bytes_for(adaptive));
+                }
+            } else if !l.pending_radii.is_empty() {
+                obs_b = obs_b.saturating_add(8u64.saturating_mul(l.pending_radii.len() as u64));
+            }
+        }
         self.struct_bytes(cfg).saturating_add(obs_b)
     }
 
     fn reserved_bytes(&self, cfg: &HatRegressorCfg) -> u64 {
-        let obs_b = hat_reg_obs_reserve(cfg.n_features, cfg.max_slots);
+        let obs_b = cfg.obs_reserve();
         let active = self.leaves.iter().filter(|l| l.active).count() as u64;
         self.struct_bytes(cfg)
             .saturating_add(active.saturating_mul(obs_b))
@@ -573,7 +617,7 @@ impl HatRegTree {
 
     fn enforce_cap(&mut self, cfg: &HatRegressorCfg, tree_cap: u64) {
         let sb = self.struct_bytes(cfg);
-        let reserve = hat_reg_obs_reserve(cfg.n_features, cfg.max_slots);
+        let reserve = cfg.obs_reserve();
         let budget = tree_cap.saturating_sub(sb);
         let max_active = budget
             .checked_div(reserve)
@@ -596,6 +640,7 @@ impl HatRegTree {
                 lf.active = false;
                 lf.capped = true;
                 lf.obs = None;
+                lf.pending_radii.clear();
                 lf.kish_guard.reset();
             }
         }
@@ -605,6 +650,7 @@ impl HatRegTree {
                 lf.active = true;
                 lf.capped = false;
                 lf.obs = None;
+                lf.pending_radii.clear();
                 lf.kish_guard.reset();
                 lf.last_split_attempt = if cfg.merit_preprune { 0.0 } else { lf.stats.n };
             }
@@ -636,9 +682,23 @@ impl HatRegTree {
         if (n_obs - last) >= cfg.grace_period {
             if !self.try_split(li, parent, cfg, tree_cap) {
                 let lf = &mut self.leaves[li];
-                lf.last_split_attempt = n_obs;
-                lf.kish_guard
-                    .arm(w_obs, w2_obs, n_obs, n_obs, cfg.grace_period, n_slots);
+                let (w_post, w2_post, slots_post) = match lf.obs.as_deref() {
+                    Some(obs) if !obs.is_empty() => {
+                        let (w, w2) = obs[0].total_w_w2();
+                        (w, w2, obs[0].slots.len())
+                    }
+                    _ => (w_obs, w2_obs, n_slots),
+                };
+                let n_post = kish_n(w_post, w2_post);
+                lf.last_split_attempt = n_post;
+                lf.kish_guard.arm(
+                    w_post,
+                    w2_post,
+                    n_post,
+                    n_post,
+                    cfg.grace_period,
+                    slots_post,
+                );
             }
         } else {
             lf.kish_guard
@@ -720,10 +780,25 @@ impl HatRegTree {
         if pre.n <= 0.0 {
             return false;
         }
+        let adaptive = cfg.uses_adaptive_radius();
+        if adaptive && let Some(obs) = self.leaves[li].obs.as_deref_mut() {
+            let mut obs0_changed = false;
+            for (f, ob) in obs.iter_mut().enumerate() {
+                if ob.freeze_if_provisional(cfg.max_slots) && f == 0 {
+                    obs0_changed = true;
+                }
+            }
+            if obs0_changed {
+                self.leaves[li].kish_guard.reset();
+            }
+        }
         let mut sugg: Vec<(f64, RegSplitCand)> = Vec::with_capacity(cfg.n_features);
         let mut tried = 0usize;
         if let Some(obs) = self.leaves[li].obs.as_deref() {
             for (f, ob) in obs.iter().enumerate() {
+                if adaptive && ob.is_provisional() {
+                    continue;
+                }
                 if let Some(c) = ob.best_split(cfg.min_child_weight, cfg.merit_preprune) {
                     tried += ob.slots.len().saturating_sub(1);
                     sugg.push((
@@ -735,6 +810,7 @@ impl HatRegTree {
                             right: c.right,
                             left_w2: c.left_w2,
                             right_w2: c.right_w2,
+                            split_pos: c.split_pos,
                         },
                     ));
                 }
@@ -780,6 +856,37 @@ impl HatRegTree {
             }
             None => (None, None),
         };
+        let (left_radii, right_radii) = if adaptive
+            && (next_depth as usize) < max_d
+            && let Some(obs) = self.leaves[li].obs.as_deref()
+        {
+            let k = cfg.n_features;
+            let mut lr = vec![0.0; k];
+            let mut rr = vec![0.0; k];
+            let mut any_l = false;
+            let mut any_r = false;
+            for (f, ob) in obs.iter().enumerate() {
+                if f == best.feature {
+                    let (rl, r_r) = ob.child_radii_split(best.split_pos, cfg.max_slots);
+                    lr[f] = rl;
+                    rr[f] = r_r;
+                    any_l |= rl > 0.0;
+                    any_r |= r_r > 0.0;
+                } else {
+                    let rc = ob.child_radius(cfg.max_slots);
+                    lr[f] = rc;
+                    rr[f] = rc;
+                    any_l |= rc > 0.0;
+                    any_r |= rc > 0.0;
+                }
+            }
+            (
+                if any_l { lr } else { Vec::new() },
+                if any_r { rr } else { Vec::new() },
+            )
+        } else {
+            (Vec::new(), Vec::new())
+        };
         let new_l = HatRegLeaf::new(
             next_depth,
             best.left,
@@ -788,6 +895,7 @@ impl HatRegTree {
             lin_l,
             cfg.new_adwin(),
             cfg.merit_preprune,
+            left_radii,
         );
         let new_r = HatRegLeaf::new(
             next_depth,
@@ -797,6 +905,7 @@ impl HatRegTree {
             lin_r,
             cfg.new_adwin(),
             cfg.merit_preprune,
+            right_radii,
         );
         let right_idx = self.leaves.len();
         self.leaves[li] = new_l;
@@ -890,12 +999,40 @@ impl HatRegTree {
                 if (lf.depth as usize) >= max_d {
                     lf.active = false;
                     lf.obs = None;
+                    lf.pending_radii.clear();
                     lf.kish_guard.reset();
                     return;
                 }
-                let obs = lf.obs.get_or_insert_with(|| vec![QoObserver::default(); k]);
-                for (f, &xf) in x.iter().enumerate().take(k) {
-                    obs[f].update_w2(xf, y, w_eff, w2_eff, cfg.radius, cfg.max_slots);
+                let adaptive = cfg.uses_adaptive_radius();
+                let obs = lf.obs.get_or_insert_with(|| {
+                    if adaptive {
+                        let pending = std::mem::take(&mut lf.pending_radii);
+                        if pending.len() == k {
+                            pending
+                                .into_iter()
+                                .map(QoObserver::new_adaptive_seeded)
+                                .collect()
+                        } else {
+                            vec![QoObserver::new_adaptive_provisional(); k]
+                        }
+                    } else {
+                        vec![QoObserver::default(); k]
+                    }
+                });
+                if let Some(radius) = cfg.radius {
+                    for (f, &xf) in x.iter().enumerate().take(k) {
+                        obs[f].update_w2(xf, y, w_eff, w2_eff, radius, cfg.max_slots);
+                    }
+                } else {
+                    let mut obs0_changed = false;
+                    for (f, &xf) in x.iter().enumerate().take(k) {
+                        if obs[f].update_adaptive(xf, y, w_eff, w2_eff, cfg.max_slots) && f == 0 {
+                            obs0_changed = true;
+                        }
+                    }
+                    if obs0_changed {
+                        lf.kish_guard.reset();
+                    }
                 }
                 if cfg.merit_preprune {
                     if !lf.kish_guard.consume_safe(w_eff, w2_eff) {
@@ -951,6 +1088,7 @@ impl HatRegTree {
                             linear,
                             cfg.new_adwin(),
                             cfg.merit_preprune,
+                            Vec::new(),
                         );
                         let alt_idx = self.leaves.len() as u32;
                         self.leaves.push(alt_leaf);
@@ -1138,11 +1276,24 @@ impl HatRegTree {
             {
                 return false;
             }
-            if !lf.active && lf.obs.is_some() {
+            let adaptive = cfg.uses_adaptive_radius();
+            if !lf.active && (lf.obs.is_some() || !lf.pending_radii.is_empty()) {
+                return false;
+            }
+            if !adaptive && !lf.pending_radii.is_empty() {
+                return false;
+            }
+            if lf.obs.is_some() && !lf.pending_radii.is_empty() {
+                return false;
+            }
+            if !lf.pending_radii.is_empty()
+                && (lf.pending_radii.len() != k
+                    || !lf.pending_radii.iter().all(|r| r.is_finite() && *r >= 0.0))
+            {
                 return false;
             }
             if let Some(obs) = &lf.obs
-                && (obs.len() != k || !obs.iter().all(|o| o.is_valid(cfg.max_slots)))
+                && (obs.len() != k || !obs.iter().all(|o| o.is_valid_mode(cfg.max_slots, adaptive)))
             {
                 return false;
             }

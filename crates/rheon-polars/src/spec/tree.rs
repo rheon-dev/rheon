@@ -81,7 +81,8 @@ pub struct HoeffdingTreeRegressorSpec {
     /// Tie-breaking threshold in `[0, 1]` (default `0.05`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tau: Option<f64>,
-    /// Quantization observer bucket radius (default `0.25`).
+    /// Quantization observer bucket radius (`None` = adaptive per-feature
+    /// `(8 / max_slots) * sd_f`; `Some(r)` fixes an absolute bucket width).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub radius: Option<f64>,
     /// Maximum quantization slots per feature per active leaf (default `32`).
@@ -289,7 +290,7 @@ pub fn hoeffding_tree_regressor_cfg(spec: &Spec) -> Result<HoeffdingTreeRegresso
         grace_period: t.grace_period.unwrap_or(d.grace_period),
         delta: t.delta.unwrap_or(d.delta),
         tau: t.tau.unwrap_or(d.tau),
-        radius: t.radius.unwrap_or(d.radius),
+        radius: spec.tree_radius_or_default(),
         max_slots: t.max_slots.unwrap_or(d.max_slots),
         min_child_weight: t.min_child_weight.unwrap_or(d.min_child_weight),
         merit_preprune: t.merit_preprune.unwrap_or(d.merit_preprune),

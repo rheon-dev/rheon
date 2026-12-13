@@ -17,8 +17,108 @@ use serde::{Deserialize, Serialize};
 /// `TargetVar { n, mean, s }` (24) + `w2: f64` (8) = 48 bytes.
 pub(crate) const QO_SLOT_BYTES: u64 = 48;
 
-/// Packed header bytes per feature observer (slot count `u16`).
+/// Packed header bytes per feature observer under fixed radius (slot count `u16`).
 pub(crate) const QO_HEADER_BYTES: u64 = 2;
+
+/// Extra packed header bytes per feature observer under adaptive radius
+/// (`radius: f64` 8 B + `provisional: bool` 1 B).
+pub(crate) const QO_ADAPTIVE_HEADER_BYTES: u64 = 9;
+
+/// Default adaptive observer span in feature standard deviations (`±4 sd`),
+/// giving bucket width `radius_f = (8 / max_slots) * sd_f` (`0.25 * sd_f` at
+/// `max_slots = 32`, matching the former fixed `0.25` at unit spread).
+pub(crate) const DEFAULT_RADIUS_SPAN_SD: f64 = 8.0;
+
+/// Largest power of two `<= v` for finite `v > 0.0`.
+///
+/// Exact to the bit under power-of-two scaling: `pow2_floor(2^p * v) ==
+/// 2^p * pow2_floor(v)` for every normal `v` and `2^p * v`.
+#[inline]
+pub(crate) fn pow2_floor(v: f64) -> f64 {
+    debug_assert!(v.is_finite() && v > 0.0);
+    if v < f64::MIN_POSITIVE {
+        let norm = v * ((1u64 << 54) as f64);
+        let exp = (norm.to_bits() >> 52) & 0x7ff;
+        return f64::from_bits(exp << 52) * (1.0 / ((1u64 << 54) as f64));
+    }
+    let exp = (v.to_bits() >> 52) & 0x7ff;
+    f64::from_bits(exp << 52)
+}
+
+/// Smallest power of two `>= v` for finite `v > 0.0` (clamped at `2^1023`).
+///
+/// Exact to the bit under power-of-two scaling of normal `v`.
+#[inline]
+pub(crate) fn pow2_ceil(v: f64) -> f64 {
+    debug_assert!(v.is_finite() && v > 0.0);
+    if v < f64::MIN_POSITIVE {
+        let norm = v * ((1u64 << 54) as f64);
+        let bits = norm.to_bits();
+        let exp = (bits >> 52) & 0x7ff;
+        let frac = bits & ((1u64 << 52) - 1);
+        let target = if frac == 0 { exp } else { exp + 1 };
+        return f64::from_bits(target << 52) * (1.0 / ((1u64 << 54) as f64));
+    }
+    let bits = v.to_bits();
+    let exp = (bits >> 52) & 0x7ff;
+    let frac = bits & ((1u64 << 52) - 1);
+    let target = if frac == 0 { exp } else { (exp + 1).min(2046) };
+    f64::from_bits(target << 52)
+}
+
+/// Nearest power of two to `v` in log space (geometric midpoint `sqrt(2)`):
+/// returns `2^e` when `v / 2^e < sqrt(2)`, else `2^(e + 1)` (clamped at
+/// `2^1023`). Exact to the bit under power-of-two scaling of normal `v`.
+#[inline]
+pub(crate) fn pow2_nearest(v: f64) -> f64 {
+    debug_assert!(v.is_finite() && v > 0.0);
+    const SQRT2_FRAC: u64 = std::f64::consts::SQRT_2.to_bits() & ((1u64 << 52) - 1);
+    if v < f64::MIN_POSITIVE {
+        let norm = v * ((1u64 << 54) as f64);
+        let bits = norm.to_bits();
+        let exp = (bits >> 52) & 0x7ff;
+        let frac = bits & ((1u64 << 52) - 1);
+        let target = if frac >= SQRT2_FRAC { exp + 1 } else { exp };
+        return f64::from_bits(target << 52) * (1.0 / ((1u64 << 54) as f64));
+    }
+    let bits = v.to_bits();
+    let exp = (bits >> 52) & 0x7ff;
+    let frac = bits & ((1u64 << 52) - 1);
+    let target = if frac >= SQRT2_FRAC {
+        (exp + 1).min(2046)
+    } else {
+        exp
+    };
+    f64::from_bits(target << 52)
+}
+
+/// Scale-equivariant floor on an adaptive radius so `|x| / r <= 2^61` never
+/// saturates `i64` bucket indices and `r` never underflows to zero or
+/// subnormal.
+#[inline]
+pub(crate) fn safe_radius_floor(max_abs: f64) -> f64 {
+    // 2^-61 is exact in IEEE-754.
+    const SCALE_DOWN: f64 = f64::from_bits((1023u64 - 61) << 52);
+    let scaled = max_abs * SCALE_DOWN;
+    if scaled.is_finite() && scaled > f64::MIN_POSITIVE {
+        pow2_ceil(scaled)
+    } else {
+        f64::MIN_POSITIVE
+    }
+}
+
+/// Positive finite distance `|b - a|` without intermediate overflow.
+#[inline]
+pub(crate) fn abs_diff_finite(a: f64, b: f64) -> f64 {
+    let d = (b - a).abs();
+    if d.is_finite() {
+        d
+    } else {
+        let half = (b * 0.5 - a * 0.5).abs();
+        let full = half * 2.0;
+        if full.is_finite() { full } else { half }
+    }
+}
 
 /// Weighted running target statistics (`n`, `mean`, `s` = sum of squared
 /// deviations; variance `s / (n - 1)` when `n > 1`).
@@ -213,6 +313,89 @@ impl QoSlot {
         let w2 = self.w2 + w2_row;
         self.w2 = if w2.is_finite() { w2 } else { f64::MAX };
     }
+
+    /// Merge two adjacent quantization slots assigned to the same bucket index.
+    #[inline]
+    fn merge(self, b: Self) -> Self {
+        let n_a = self.y_var.n;
+        let n_b = b.y_var.n;
+        let n = n_a + n_b;
+        let x_mean = if n > 0.0 {
+            let raw = (n_a * self.x_mean + n_b * b.x_mean) / n;
+            if raw.is_finite() {
+                raw
+            } else {
+                (n_a / n) * self.x_mean + (n_b / n) * b.x_mean
+            }
+        } else {
+            self.x_mean
+        };
+        let y_var = self.y_var.add(b.y_var);
+        let raw_w2 = self.w2 + b.w2;
+        let w2 = if raw_w2.is_finite() { raw_w2 } else { f64::MAX };
+        Self {
+            idx: self.idx,
+            x_mean,
+            y_var,
+            w2,
+        }
+    }
+}
+
+/// Reliability-weighted standard deviation of bucket feature means `x_mean`
+/// across `slots` (`None` when fewer than 2 slots exist or variance is zero /
+/// non-finite).
+///
+/// Exact to the bit under power-of-two scaling of `x_mean` and invariant under
+/// positive constant rescaling of row weights.
+pub(crate) fn slots_x_sd(slots: &[QoSlot]) -> Option<f64> {
+    if slots.len() < 2 {
+        return None;
+    }
+    // Rescale `x_mean` by an exact power of two `pow2_floor(max_abs)` so
+    // intermediate squared deviations stay in O(1) without overflow or
+    // underflow across the entire finite `f64` range, while preserving
+    // bit-exact equivariance under power-of-two feature scaling.
+    let max_abs = slots.iter().map(|s| s.x_mean.abs()).fold(0.0_f64, f64::max);
+    if !(max_abs.is_finite() && max_abs > 0.0) {
+        return None;
+    }
+    let scale = pow2_floor(max_abs);
+    let mut tv = TargetVar::default();
+    let mut w2_sum = 0.0;
+    for s in slots {
+        tv.update(s.x_mean / scale, s.y_var.n);
+        let nw2 = w2_sum + s.w2;
+        w2_sum = if nw2.is_finite() { nw2 } else { f64::MAX };
+    }
+    let mut v = reliability_var(&tv, w2_sum);
+    if !(v > 0.0 && v.is_finite()) && (tv.s == f64::MAX || !tv.n.is_finite() || w2_sum == f64::MAX)
+    {
+        // Extreme weight magnitude overflowed intermediate sums; rescale slot
+        // weights by `1 / max_w`, leaving `reliability_var` mathematically identical.
+        let max_w = slots.iter().map(|s| s.y_var.n).fold(0.0_f64, f64::max);
+        if max_w > 0.0 && max_w.is_finite() {
+            let inv = 1.0 / max_w;
+            let inv2 = inv * inv;
+            let mut rtv = TargetVar::default();
+            let mut rw2 = 0.0;
+            for s in slots {
+                let sw = s.y_var.n * inv;
+                if sw > 0.0 {
+                    rtv.update(s.x_mean / scale, sw);
+                    let sw2 = if s.w2 < f64::MAX {
+                        s.w2 * inv2
+                    } else {
+                        sw * sw
+                    };
+                    rw2 += sw2;
+                }
+            }
+            v = reliability_var(&rtv, rw2);
+        }
+    }
+    let sd = (v > 0.0 && v.is_finite()).then(|| v.sqrt() * scale)?;
+    (sd > 0.0 && sd.is_finite()).then_some(sd)
 }
 
 /// Best candidate binary split returned by a single feature's [`QoObserver`].
@@ -225,21 +408,46 @@ pub(crate) struct QoSplitCandidate {
     /// The sides' squared-weight sums (Kish's `W2`).
     pub left_w2: f64,
     pub right_w2: f64,
+    /// Slot partition boundary (`slots[..split_pos]` left, `slots[split_pos..]` right).
+    pub split_pos: usize,
+}
+
+/// Adaptive per-feature quantization state held on [`QoObserver`] when
+/// `cfg.radius == None`. Bundled into a single trailing `Option` on
+/// [`QoObserver`] so both named and positional msgpack keep fixed-radius
+/// states byte-identical to schema 72/73 with no middle-field skips.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub(crate) struct QoAdaptive {
+    /// Per-feature quantization radius (`0.0` while in the exact-points phase
+    /// before variation; positive power of two on the provisional dyadic grid;
+    /// positive frozen radius after the leaf's first split attempt or when
+    /// inherited from a parent split).
+    pub radius: f64,
+    /// `true` while awaiting the leaf's first split attempt (`radius == 0.0`:
+    /// exact-points phase; `radius > 0.0`: dyadic provisional grid). `false`
+    /// once frozen or seeded from a parent split.
+    pub provisional: bool,
 }
 
 /// Bounded quantization observer for one feature at an active regression leaf.
 ///
-/// Kept in strictly increasing `idx` order so lookups, nearest-slot folding
+/// Kept in strictly increasing `idx` order (or strictly increasing `x_mean`
+/// order while `provisional && radius == 0.0`, before `max_slots` distinct
+/// values have arrived) so lookups, nearest-slot folding, dyadic coarsening,
 /// and split-candidate walks are all deterministic, cache-friendly and
-/// allocation-free.
+/// allocation-free in the steady state.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct QoObserver {
     pub slots: Vec<QoSlot>,
+    /// Per-feature adaptive state (`None` under explicit fixed `cfg.radius`,
+    /// omitted in serialized state).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub adaptive: Option<QoAdaptive>,
 }
 
 /// Map `x` to bucket `floor(x / radius)`, saturating cleanly to `i64` bounds.
 #[inline]
-fn slot_index(x: f64, radius: f64) -> i64 {
+pub(crate) fn slot_index(x: f64, radius: f64) -> i64 {
     let q = (x / radius).floor();
     // `i64::MAX as f64` rounds up to 2^63; guard with `<` against it so
     // `q as i64` is exact across the full `i64` range.
@@ -260,11 +468,103 @@ fn slot_index(x: f64, radius: f64) -> i64 {
     }
 }
 
+/// Merge adjacent sorted slots sharing the same `idx` in place.
+fn merge_adjacent_equal_idx(slots: &mut Vec<QoSlot>) {
+    if slots.len() < 2 {
+        return;
+    }
+    let mut write = 0usize;
+    for read in 1..slots.len() {
+        let cur = slots[read];
+        if cur.idx == slots[write].idx {
+            slots[write] = slots[write].merge(cur);
+        } else {
+            write += 1;
+            slots[write] = cur;
+        }
+    }
+    slots.truncate(write + 1);
+}
+
+#[inline]
+fn new_slot(idx: i64, x: f64, y: f64, w: f64, w2_row: f64) -> QoSlot {
+    QoSlot {
+        idx,
+        x_mean: x,
+        y_var: TargetVar {
+            n: w,
+            mean: y,
+            s: 0.0,
+        },
+        w2: if w2_row.is_finite() { w2_row } else { f64::MAX },
+    }
+}
+
 impl QoObserver {
+    /// New adaptive observer starting in its provisional exact-points phase
+    /// (`radius == 0.0`, `provisional == true`).
+    pub fn new_adaptive_provisional() -> Self {
+        Self {
+            slots: Vec::new(),
+            adaptive: Some(QoAdaptive {
+                radius: 0.0,
+                provisional: true,
+            }),
+        }
+    }
+
+    /// New adaptive observer seeded with `radius` inherited from a parent
+    /// split (`provisional == false` when `radius > 0.0` and finite, else
+    /// provisional).
+    pub fn new_adaptive_seeded(radius: f64) -> Self {
+        if radius.is_finite() && radius > 0.0 {
+            Self {
+                slots: Vec::new(),
+                adaptive: Some(QoAdaptive {
+                    radius,
+                    provisional: false,
+                }),
+            }
+        } else {
+            Self::new_adaptive_provisional()
+        }
+    }
+
+    /// Whether this observer is still awaiting its first split attempt (or
+    /// waiting for the feature to vary).
+    #[inline]
+    pub fn is_provisional(&self) -> bool {
+        self.adaptive.is_some_and(|a| a.provisional)
+    }
+
+    #[inline]
+    fn adaptive_mut(&mut self) -> &mut QoAdaptive {
+        self.adaptive.get_or_insert(QoAdaptive {
+            radius: 0.0,
+            provisional: true,
+        })
+    }
+
     /// Insert one observation `(x, y, w)` of positive normal weight `w`.
     #[cfg(test)]
     pub fn update(&mut self, x: f64, y: f64, w: f64, radius: f64, max_slots: usize) {
         self.update_w2(x, y, w, w * w, radius, max_slots);
+    }
+
+    #[inline]
+    fn merge_nearest(&mut self, pos: usize, idx: i64, x: f64, y: f64, w: f64, w2_row: f64) {
+        // Merge into the nearest existing slot by `(|j - idx|, j)`.
+        let target = match (pos.checked_sub(1), (pos < self.slots.len()).then_some(pos)) {
+            (Some(lo), Some(hi)) => {
+                let d_lo = self.slots[lo].idx.abs_diff(idx);
+                let d_hi = self.slots[hi].idx.abs_diff(idx);
+                if d_lo <= d_hi { lo } else { hi }
+            }
+            (Some(lo), None) => lo,
+            (None, Some(hi)) => hi,
+            (None, None) => return,
+        };
+        self.slots[target].update(x, y, w, w2_row);
     }
 
     /// [`Self::update`] for a row whose squared-weight sum is `w2_row`: `w^2`
@@ -287,33 +587,328 @@ impl QoObserver {
             return;
         }
         if self.slots.len() >= max_slots {
-            // Merge into the nearest existing slot by `(|j - idx|, j)`.
-            let target = match (pos.checked_sub(1), (pos < self.slots.len()).then_some(pos)) {
-                (Some(lo), Some(hi)) => {
-                    let d_lo = self.slots[lo].idx.abs_diff(idx);
-                    let d_hi = self.slots[hi].idx.abs_diff(idx);
-                    if d_lo <= d_hi { lo } else { hi }
-                }
-                (Some(lo), None) => lo,
-                (None, Some(hi)) => hi,
-                (None, None) => return,
-            };
-            self.slots[target].update(x, y, w, w2_row);
+            self.merge_nearest(pos, idx, x, y, w, w2_row);
             return;
         }
-        self.slots.insert(
-            pos,
-            QoSlot {
-                idx,
-                x_mean: x,
-                y_var: TargetVar {
-                    n: w,
-                    mean: y,
-                    s: 0.0,
-                },
-                w2: if w2_row.is_finite() { w2_row } else { f64::MAX },
-            },
-        );
+        self.slots.insert(pos, new_slot(idx, x, y, w, w2_row));
+    }
+
+    /// Insert one observation into an adaptive observer (`cfg.radius == None`).
+    ///
+    /// Returns `true` iff a provisional grid transition or coarsening occurred
+    /// (signaling the caller to disarm any cached Kish step guard on `obs[0]`).
+    #[inline]
+    pub fn update_adaptive(
+        &mut self,
+        x: f64,
+        y: f64,
+        w: f64,
+        w2_row: f64,
+        max_slots: usize,
+    ) -> bool {
+        if let Some(a) = self.adaptive
+            && !a.provisional
+        {
+            self.update_w2(x, y, w, w2_row, a.radius, max_slots);
+            return false;
+        }
+        self.update_provisional(x, y, w, w2_row, max_slots)
+    }
+
+    fn update_provisional(
+        &mut self,
+        x: f64,
+        y: f64,
+        w: f64,
+        w2_row: f64,
+        max_slots: usize,
+    ) -> bool {
+        let cur_r = self.adaptive_mut().radius;
+        if cur_r == 0.0 {
+            // Exact-points phase: keep at most `max_slots` distinct values in
+            // strictly increasing `x_mean` order (`idx == 0`).
+            let pos = self.slots.partition_point(|s| s.x_mean < x);
+            if let Some(slot) = self.slots.get_mut(pos)
+                && slot.x_mean == x
+            {
+                slot.update(x, y, w, w2_row);
+                return false;
+            }
+            if self.slots.len() < max_slots {
+                self.slots.insert(pos, new_slot(0, x, y, w, w2_row));
+                return false;
+            }
+            self.promote_exact_to_dyadic(pos, x, y, w, w2_row, max_slots);
+            return true;
+        }
+        // Dyadic provisional grid (`cur_r` is an exact power of two).
+        let mut coarsened = false;
+        let r_need = safe_radius_floor(x.abs());
+        if r_need > cur_r {
+            self.coarsen_dyadic_to(r_need);
+            coarsened = true;
+        }
+        let radius = self.adaptive_mut().radius;
+        let idx = slot_index(x, radius);
+        let pos = self.slots.partition_point(|s| s.idx < idx);
+        if let Some(slot) = self.slots.get_mut(pos)
+            && slot.idx == idx
+        {
+            slot.update(x, y, w, w2_row);
+            return coarsened;
+        }
+        if self.slots.len() < max_slots {
+            self.slots.insert(pos, new_slot(idx, x, y, w, w2_row));
+            return coarsened;
+        }
+        self.coarsen_dyadic_and_insert(x, y, w, w2_row, max_slots);
+        true
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn promote_exact_to_dyadic(
+        &mut self,
+        pos: usize,
+        x: f64,
+        y: f64,
+        w: f64,
+        w2_row: f64,
+        max_slots: usize,
+    ) {
+        let mut all = Vec::with_capacity(self.slots.len() + 1);
+        all.extend_from_slice(&self.slots[..pos]);
+        all.push(new_slot(0, x, y, w, w2_row));
+        all.extend_from_slice(&self.slots[pos..]);
+
+        let mut min_gap = f64::INFINITY;
+        for pair in all.windows(2) {
+            let g = abs_diff_finite(pair[0].x_mean, pair[1].x_mean);
+            if g > 0.0 && g < min_gap {
+                min_gap = g;
+            }
+        }
+        let max_abs = all
+            .first()
+            .unwrap()
+            .x_mean
+            .abs()
+            .max(all.last().unwrap().x_mean.abs());
+        let r_floor = safe_radius_floor(max_abs);
+        let mut r = if min_gap.is_finite() && min_gap > 0.0 {
+            pow2_floor(min_gap).max(r_floor)
+        } else {
+            r_floor
+        };
+
+        for s in &mut all {
+            s.idx = slot_index(s.x_mean, r);
+        }
+        merge_adjacent_equal_idx(&mut all);
+
+        while all.len() > max_slots {
+            let next_r = r * 2.0;
+            if !next_r.is_finite() {
+                // Fallback: merge the closest adjacent pair.
+                let mut best_i = 0usize;
+                let mut best_d = u64::MAX;
+                for i in 0..all.len() - 1 {
+                    let d = all[i + 1].idx.abs_diff(all[i].idx);
+                    if d < best_d {
+                        best_d = d;
+                        best_i = i;
+                    }
+                }
+                let merged = all[best_i].merge(all[best_i + 1]);
+                all[best_i] = merged;
+                all.remove(best_i + 1);
+                continue;
+            }
+            r = next_r;
+            for s in &mut all {
+                s.idx >>= 1;
+            }
+            merge_adjacent_equal_idx(&mut all);
+        }
+        self.slots = all;
+        self.adaptive_mut().radius = r;
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn coarsen_dyadic_to(&mut self, target_pow2: f64) {
+        let mut r = self.adaptive_mut().radius;
+        while r < target_pow2 {
+            let next_r = r * 2.0;
+            if !next_r.is_finite() {
+                break;
+            }
+            r = next_r;
+            for s in &mut self.slots {
+                s.idx >>= 1;
+            }
+            merge_adjacent_equal_idx(&mut self.slots);
+        }
+        self.adaptive_mut().radius = r;
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn coarsen_dyadic_and_insert(&mut self, x: f64, y: f64, w: f64, w2_row: f64, max_slots: usize) {
+        let mut r = self.adaptive_mut().radius;
+        loop {
+            let next_r = r * 2.0;
+            if !next_r.is_finite() {
+                self.adaptive_mut().radius = r;
+                let idx = slot_index(x, r);
+                let pos = self.slots.partition_point(|s| s.idx < idx);
+                self.merge_nearest(pos, idx, x, y, w, w2_row);
+                return;
+            }
+            r = next_r;
+            for s in &mut self.slots {
+                s.idx >>= 1;
+            }
+            merge_adjacent_equal_idx(&mut self.slots);
+            let idx = slot_index(x, r);
+            let pos = self.slots.partition_point(|s| s.idx < idx);
+            if let Some(slot) = self.slots.get_mut(pos)
+                && slot.idx == idx
+            {
+                slot.update(x, y, w, w2_row);
+                self.adaptive_mut().radius = r;
+                return;
+            }
+            if self.slots.len() < max_slots {
+                self.slots.insert(pos, new_slot(idx, x, y, w, w2_row));
+                self.adaptive_mut().radius = r;
+                return;
+            }
+        }
+    }
+
+    /// Freeze a provisional adaptive observer at the leaf's first split
+    /// attempt: sets `radius_f = c * sd_f` (`c = 8 / max_slots`), coarsening
+    /// cleanly on the nested dyadic grid when already quantized or bucketing
+    /// the exact points directly when `radius == 0.0`.
+    ///
+    /// A feature that has not varied (`slots.len() < 2`) keeps `radius == 0.0`
+    /// and stays provisional so it is never scored and never divides by zero.
+    /// Returns `true` iff any slots were re-indexed or merged.
+    pub fn freeze_if_provisional(&mut self, max_slots: usize) -> bool {
+        let Some(a) = self.adaptive else {
+            return false;
+        };
+        if !a.provisional || self.slots.len() < 2 {
+            return false;
+        }
+        let c = DEFAULT_RADIUS_SPAN_SD / (max_slots as f64);
+        if a.radius == 0.0 {
+            let first_x = self.slots.first().unwrap().x_mean;
+            let last_x = self.slots.last().unwrap().x_mean;
+            let r_floor = safe_radius_floor(first_x.abs().max(last_x.abs()));
+            let mut r = match slots_x_sd(&self.slots) {
+                Some(sd) => {
+                    let raw = c * sd;
+                    if raw.is_finite() && raw > 0.0 {
+                        raw.max(r_floor)
+                    } else {
+                        (abs_diff_finite(first_x, last_x) / (max_slots as f64)).max(r_floor)
+                    }
+                }
+                None => (abs_diff_finite(first_x, last_x) / (max_slots as f64)).max(r_floor),
+            };
+            while r > r_floor && slot_index(first_x, r) == slot_index(last_x, r) {
+                let half = r * 0.5;
+                if !(half >= r_floor && half < r) {
+                    break;
+                }
+                r = half;
+            }
+            for s in &mut self.slots {
+                s.idx = slot_index(s.x_mean, r);
+            }
+            merge_adjacent_equal_idx(&mut self.slots);
+            self.adaptive = Some(QoAdaptive {
+                radius: r,
+                provisional: false,
+            });
+            return true;
+        }
+        // Dyadic provisional grid: coarsen up to `pow2_nearest(c * sd)` while
+        // keeping at least two distinct buckets.
+        let mut r = a.radius;
+        let mut changed = false;
+        if let Some(sd) = slots_x_sd(&self.slots) {
+            let target = c * sd;
+            if target.is_finite() && target > 0.0 {
+                let r_want = pow2_nearest(target);
+                while r < r_want {
+                    let next_r = r * 2.0;
+                    if !next_r.is_finite() {
+                        break;
+                    }
+                    if (self.slots.first().unwrap().idx >> 1)
+                        == (self.slots.last().unwrap().idx >> 1)
+                    {
+                        break;
+                    }
+                    r = next_r;
+                    for s in &mut self.slots {
+                        s.idx >>= 1;
+                    }
+                    merge_adjacent_equal_idx(&mut self.slots);
+                    changed = true;
+                }
+            }
+        }
+        self.adaptive = Some(QoAdaptive {
+            radius: r,
+            provisional: false,
+        });
+        changed
+    }
+
+    /// Adaptive child radius `c * sd` computed from a slice of parent buckets
+    /// (`0.0` when fewer than 2 buckets exist or variance is zero, so the
+    /// child starts provisional on that feature).
+    pub fn child_radius_from_slice(slots: &[QoSlot], max_slots: usize) -> f64 {
+        let Some(sd) = slots_x_sd(slots) else {
+            return 0.0;
+        };
+        let c = DEFAULT_RADIUS_SPAN_SD / (max_slots as f64);
+        let first_x = slots.first().unwrap().x_mean;
+        let last_x = slots.last().unwrap().x_mean;
+        let r_floor = safe_radius_floor(first_x.abs().max(last_x.abs()));
+        let raw = c * sd;
+        if !(raw.is_finite() && raw > 0.0) {
+            return 0.0;
+        }
+        let mut r = raw.max(r_floor);
+        while r > r_floor && slot_index(first_x, r) == slot_index(last_x, r) {
+            let half = r * 0.5;
+            if !(half >= r_floor && half < r) {
+                break;
+            }
+            r = half;
+        }
+        r
+    }
+
+    /// Adaptive child radius for a non-split feature from this parent observer.
+    #[inline]
+    pub fn child_radius(&self, max_slots: usize) -> f64 {
+        Self::child_radius_from_slice(&self.slots, max_slots)
+    }
+
+    /// Adaptive child radii `(left, right)` for the split feature from the two
+    /// sides of `split_pos`.
+    #[inline]
+    pub fn child_radii_split(&self, split_pos: usize, max_slots: usize) -> (f64, f64) {
+        (
+            Self::child_radius_from_slice(&self.slots[..split_pos], max_slots),
+            Self::child_radius_from_slice(&self.slots[split_pos..], max_slots),
+        )
     }
 
     /// Total accumulated weight and squared-weight sum across all slots.
@@ -497,7 +1092,8 @@ impl QoObserver {
         let mut left = self.slots[0].y_var;
         let mut left_w2 = self.slots[0].w2;
         let mut prev_x = self.slots[0].x_mean;
-        for (&slot, &(right, right_w2)) in self.slots[1..].iter().zip(&suffix[1..]) {
+        for (k, (&slot, &(right, right_w2))) in self.slots[1..].iter().zip(&suffix[1..]).enumerate()
+        {
             let x = slot.x_mean;
             let raw_t = (prev_x + x) / 2.0;
             let threshold = if raw_t.is_finite() {
@@ -524,6 +1120,7 @@ impl QoObserver {
                         right,
                         left_w2,
                         right_w2,
+                        split_pos: k + 1,
                     });
                 }
             }
@@ -542,31 +1139,72 @@ impl QoObserver {
         }
     }
 
-    /// Exact packed byte size of this observer (`2 + 48 * len`).
+    /// Exact packed byte size of this observer (`2 + 48 * len`, plus 9 bytes
+    /// when `adaptive` is true for `radius` and `provisional`).
     #[inline]
-    pub fn bytes(&self) -> u64 {
-        QO_HEADER_BYTES + QO_SLOT_BYTES * self.slots.len() as u64
+    pub fn bytes_for(&self, adaptive: bool) -> u64 {
+        let hdr = QO_HEADER_BYTES
+            + if adaptive {
+                QO_ADAPTIVE_HEADER_BYTES
+            } else {
+                0
+            };
+        hdr + QO_SLOT_BYTES * self.slots.len() as u64
     }
 
     /// Structural validity check for `STATE-3` restore.
-    pub fn is_valid(&self, max_slots: usize) -> bool {
+    pub fn is_valid_mode(&self, max_slots: usize, adaptive: bool) -> bool {
         if self.slots.len() > max_slots {
             return false;
         }
-        let mut prev_idx: Option<i64> = None;
-        for s in &self.slots {
-            if let Some(p) = prev_idx
-                && s.idx <= p
-            {
-                return false;
+        let exact_points = match (adaptive, self.adaptive) {
+            (false, None) => false,
+            (false, Some(_)) | (true, None) => return false,
+            (true, Some(a)) => {
+                if a.provisional {
+                    if a.radius != 0.0
+                        && !(a.radius.is_finite()
+                            && a.radius > 0.0
+                            && pow2_floor(a.radius) == a.radius)
+                    {
+                        return false;
+                    }
+                    a.radius == 0.0
+                } else {
+                    if !(a.radius.is_finite() && a.radius > 0.0) {
+                        return false;
+                    }
+                    false
+                }
             }
-            prev_idx = Some(s.idx);
+        };
+        let mut prev_idx: Option<i64> = None;
+        let mut prev_x: Option<f64> = None;
+        for s in &self.slots {
             if !s.x_mean.is_finite()
                 || !s.y_var.is_valid()
                 || s.y_var.n <= 0.0
                 || !(s.w2.is_finite() && s.w2 > 0.0)
             {
                 return false;
+            }
+            if exact_points {
+                if s.idx != 0 {
+                    return false;
+                }
+                if let Some(px) = prev_x
+                    && s.x_mean <= px
+                {
+                    return false;
+                }
+                prev_x = Some(s.x_mean);
+            } else {
+                if let Some(p) = prev_idx
+                    && s.idx <= p
+                {
+                    return false;
+                }
+                prev_idx = Some(s.idx);
             }
         }
         true

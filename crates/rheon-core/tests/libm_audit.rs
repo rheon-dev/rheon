@@ -139,6 +139,12 @@ const AUDIT: &[Entry] = &[
         note: "linear-counting threshold lc <= THRESHOLDS[p] selects discrete estimator branch",
     },
     Entry {
+        path: "rheon-core/src/bandit.rs",
+        case: Case::DiscreteOutcome,
+        fns: &["log1p"],
+        note: "LinUCB automatic exploration radius sqrt(2 * ln(1 + W)) decides discrete argmax arm choice",
+    },
+    Entry {
         path: "rheon-core/src/boundary.rs",
         case: Case::DiscreteOutcome,
         fns: &["log"],

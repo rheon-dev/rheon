@@ -64,7 +64,8 @@
 //! - [`BanditPolicy::Linucb`] (Li et al. 2010):
 //!   `s_a = mean_a + alpha * sigma_hat * width_a` (ties keep the lowest arm);
 //!   when `alpha_auto` is true, `alpha = sqrt(2 * ln(1 + W))` where `W` is the
-//!   total decayed learned weight over all arms.
+//!   total decayed learned weight over all arms (evaluated with `libm::log1p`
+//!   so the discrete arm choice agrees across platforms).
 //! - [`BanditPolicy::Lints`] (Agrawal and Goyal 2013): `s_a = z' beta~_a` with
 //!   `beta~_a ~ N(beta_a, alpha^2 sigma_hat^2 A_a^-1)`, drawn as
 //!   `mean_a + alpha * sigma_hat * t' eps`, `eps ~ N(0, I)` from

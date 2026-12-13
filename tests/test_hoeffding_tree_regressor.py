@@ -675,13 +675,21 @@ def test_regressor_refusals() -> None:
         rp.spec.hoeffding_tree_regressor("m", **base, max_state_bytes=100)
     rp.spec.hoeffding_tree_regressor("m", **base, max_state_bytes=64 * 1024 * 1024 + 1)
     # Multi-target splits the group cap equally across targets: cap that fits
-    # 1 target (40 header + 43 leaf + 2 * (2 + 48 * 32) QO reserve = 3,159 B)
-    # is too small for 2 targets.
-    one_leaf_1t = 40 + 43 + 2 * (2 + 48 * 32)
+    # 1 target (40 header + 43 leaf + 2 * (11 + 48 * 32) adaptive QO reserve = 3,177 B)
+    # is too small for 2 targets; fixed explicit `radius=0.25` needs 3,159 B.
+    one_leaf_1t = 40 + 43 + 2 * (11 + 48 * 32)
     rp.spec.hoeffding_tree_regressor("m", **base, max_state_bytes=one_leaf_1t)
+    with pytest.raises(ValueError, match="max_state_bytes"):
+        rp.spec.hoeffding_tree_regressor("m", **base, max_state_bytes=one_leaf_1t - 1)
     with pytest.raises(ValueError, match="max_state_bytes"):
         rp.spec.hoeffding_tree_regressor(
             "m", targets=["y", "z"], features=["x0", "x1"], max_state_bytes=one_leaf_1t
+        )
+    one_leaf_fixed = 40 + 43 + 2 * (2 + 48 * 32)
+    rp.spec.hoeffding_tree_regressor("m", **base, radius=0.25, max_state_bytes=one_leaf_fixed)
+    with pytest.raises(ValueError, match="max_state_bytes"):
+        rp.spec.hoeffding_tree_regressor(
+            "m", **base, radius=0.25, max_state_bytes=one_leaf_fixed - 1
         )
 
 
@@ -693,7 +701,7 @@ def test_frequency_weights_match_reference_across_scales(scale: float) -> None:
     w_scaled = w * scale
     df_scaled = df.with_columns(pl.Series("w", w_scaled))
     got = _rheon_reg_preds(
-        df_scaled, 4, weight="w", grace_period=40.0, delta=1e-3, merit_preprune=True
+        df_scaled, 4, weight="w", grace_period=40.0, delta=1e-3, radius=0.25, merit_preprune=True
     )
     ref = _RefHTRegressor(4, grace_period=40.0, delta=1e-3, merit_preprune=True)
     want = np.full(len(y), np.nan, dtype=np.float64)
@@ -889,11 +897,14 @@ class TestLeafModelsAndIntervals:
         df = pl.DataFrame({**{f"x{j}": x[:, j] for j in range(4)}, "y": y, "w": np.ones(n)})
         tail = {}
         for mode in ("mean", "model", "adaptive"):
-            pred = rp.ModelBank([self._spec(leaf_prediction=mode)]).fit_predict(df)["m"]
+            spec = rp.spec.hoeffding_tree_regressor(
+                "m", targets=["y"], features=self.FEATURES, weight="w", leaf_prediction=mode
+            )
+            pred = rp.ModelBank([spec]).fit_predict(df)["m"]
             got = pred.struct.field("pred_y").to_numpy()
             tail[mode] = float(np.mean(np.abs(y[2000:] - got[2000:])))
-        # The mean leaves' staircase splits on, so linear leaves win by a
-        # third here, not by the margins of a fixed split budget.
+        # Under the default grace period, linear leaves fit each regime in one
+        # split where mean leaves need a deep staircase.
         assert tail["adaptive"] < 0.8 * tail["mean"], tail
         assert tail["model"] < 0.8 * tail["mean"], tail
 
@@ -918,9 +929,9 @@ class TestLeafModelsAndIntervals:
             self._spec(**kw)
 
     def test_the_cap_counts_the_leaf_models(self) -> None:
-        # One root leaf: 40 + 43 B of tree, 4 * (2 + 48 * 16) B of observers,
+        # One root leaf: 40 + 43 B of tree, 4 * (11 + 48 * 16) B of adaptive observers,
         # and the ridge leaf's 72 + 32 k + 4 k (k + 1) B at k = 4.
-        need = 40 + 43 + 4 * (2 + 48 * 16) + (72 + 32 * 4 + 4 * 4 * 5)
+        need = 40 + 43 + 4 * (11 + 48 * 16) + (72 + 32 * 4 + 4 * 4 * 5)
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", ReadinessWarning)
             self._spec(leaf_prediction="model", leaf_model="ridge", max_state_bytes=need)

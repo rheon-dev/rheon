@@ -48,8 +48,11 @@ pub struct SgtClassifierCfg {
     /// Split penalty `gamma >= 0` (`+ 2 * gamma / W` per binary split; default
     /// `1.0`).
     pub gamma: f64,
-    /// Initial dynamic quantization radius (`> 0`, finite; default `0.5`).
-    pub radius: f64,
+    /// Initial dynamic quantization radius (`None` = adaptive per-feature
+    /// root sizing; `Some(r)` with finite `r > 0` fixes the initial root bin
+    /// width).
+    #[serde(default)]
+    pub radius: Option<f64>,
     /// Share of feature standard deviation used to adapt child quantization
     /// radii (`>= 0`, finite; `0.0` keeps `radius` fixed; default `0.25`).
     pub std_prop: f64,
@@ -73,7 +76,7 @@ impl Default for SgtClassifierCfg {
             max_depth: None,
             lambda: 0.1,
             gamma: 1.0,
-            radius: 0.5,
+            radius: None,
             std_prop: 0.25,
             max_bins: 32,
             min_weight: 0.0,

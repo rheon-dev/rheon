@@ -1651,7 +1651,7 @@ fn hoeffding_tree_regressor_golden() {
         grace_period: 20.0,
         delta: 1e-2,
         tau: 0.05,
-        radius: 0.25,
+        radius: Some(0.25),
         max_slots: 32,
         min_child_weight: 5.0,
         merit_preprune: true,

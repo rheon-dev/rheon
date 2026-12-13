@@ -394,7 +394,7 @@ def hoeffding_tree_regressor(
     grace_period: float = 200.0,
     delta: float = 1e-7,
     tau: float = 0.05,
-    radius: float = 0.25,
+    radius: float | None = None,
     max_slots: int = 32,
     min_child_weight: float = 5.0,
     merit_preprune: bool = True,
@@ -455,13 +455,18 @@ def hoeffding_tree_regressor(
         Hoeffding bound falls below ``tau``. Default ``0.05``.
     ``radius``
         Quantization bucket width for each feature's observer, finite and
-        above 0, in the feature's own units. Default ``0.25``, suited to
-        features of about unit spread: a feature on the scale of a return
-        falls in two buckets and is split coarsely (on features uniform on
-        ±0.02 the default ended at a tail error six times the noise's, a
-        ``radius`` of 0.0025 at the noise), and one on the scale of a price
-        in more than ``max_slots``. Set it to about a tenth of the
-        features' spread, or scale the features.
+        above 0, in the feature's own units, or ``None`` (default) to size
+        each feature automatically to ``(8 / max_slots) * sd`` (``0.25 * sd``
+        at ``max_slots=32``). While a leaf collects rows before its first
+        split attempt, each feature stays on a nested provisional grid that
+        merges without buffering raw rows and freezes at that attempt; below
+        the root, each child starts with ``(8 / max_slots) * sd`` of its
+        share of the parent's buckets on the split feature and the parent's
+        buckets on every other feature. A feature that has not varied keeps
+        no radius and is not scored until it varies. Multiplying any feature
+        by a power of two leaves the tree and its predictions bit-identical.
+        Pass an explicit positive float (such as ``0.25``) to fix an absolute
+        bucket width across all features and leaves.
     ``max_slots``
         Maximum number of quantization buckets retained per feature per
         active leaf (at least 2). Once full, new observations merge into
@@ -496,8 +501,10 @@ def hoeffding_tree_regressor(
         when multiple targets are named. Default ``262144`` (256 KB),
         at most the bank's ``max_total_bytes``, refused below the bytes
         required for one active root leaf per target. A leaf's observers take
-        up to ``k (2 + 48 max_slots)`` bytes for ``k`` features; where the cap
-        a target leaves holds fewer than four leaves' observers at once, a
+        up to ``k (11 + 48 max_slots)`` bytes for ``k`` features under the
+        adaptive default ``radius=None`` (``k (2 + 48 max_slots)`` when
+        ``radius`` is set explicitly); where the cap a target leaves holds
+        fewer than four leaves' observers at once, a
         :class:`~rheon.ReadinessWarning` names how many it holds and the
         ``max_state_bytes`` or ``max_slots`` that holds four.
         At the cap, the tree stops growing and deactivates the
@@ -634,7 +641,7 @@ def hoeffding_tree_regressor(
 
         update leaf Welford stats (W_L, mu_L, S_L, W2_L) with (y_j, w)
         if L is active:
-            update each feature's quantization observer (bucket = floor(x / radius))
+            update each feature's quantization observer (bucket = floor(x / radius_f))
             if n_obs(L) - last_attempt(L) >= grace_period:
                 VR = var(S_obs) - (W_left/W_obs) var(left) - (W_right/W_obs) var(right)
                 eps = sqrt(ln(1 / delta) / (2 * n_obs))   n_obs = W^2 / sum w^2 observed
@@ -673,9 +680,10 @@ def hoeffding_tree_regressor(
     implicit (proximal) one, so no learning rate makes it diverge.
 
     Packed state size per target tree is
-    ``40 + 20 * B + 43 * L + k * (2 + 48 * max_slots) * L_active`` bytes
-    worst-case for ``k`` features, ``B`` branches, ``L`` leaves and
-    ``L_active`` active leaves.
+    ``40 + 20 * B + 43 * L + k * (11 + 48 * max_slots) * L_active`` bytes
+    worst-case under the adaptive default ``radius=None`` (``2 + 48 *
+    max_slots`` per feature with an explicit ``radius``) for ``k`` features,
+    ``B`` branches, ``L`` leaves and ``L_active`` active leaves.
 
     .. rubric:: Example
 
@@ -702,7 +710,7 @@ def hoeffding_tree_regressor(
 
     .. code-block:: text
 
-        tail MAE: 0.22
+        tail MAE: 0.19
 
     .. rubric:: See also
 
@@ -716,7 +724,7 @@ def hoeffding_tree_regressor(
         "grace_period": None if grace_period == 200.0 else grace_period,
         "delta": None if delta == 1e-7 else delta,
         "tau": None if tau == 0.05 else tau,
-        "radius": None if radius == 0.25 else radius,
+        "radius": radius,
         "max_slots": None if max_slots == 32 else max_slots,
         "min_child_weight": None if min_child_weight == 5.0 else min_child_weight,
         "merit_preprune": None if merit_preprune else False,
@@ -741,14 +749,15 @@ def hoeffding_tree_regressor(
     _msb = common.get("max_state_bytes")
     cap = _DEFAULT_MAX_STATE_BYTES if _msb is None else _msb
     # How many leaves can hold their observers at once: the cap a target
-    # leaves over one leaf's observers, `k (2 + 48 max_slots)` bytes.
+    # leaves over one leaf's observers, `k (obs_hdr + 48 max_slots)` bytes.
     n_targets = max(1, len(targets) if isinstance(targets, list) else 1)
-    per_leaf = len(features) * (2 + 48 * max_slots)
+    obs_hdr = 11 if radius is None else 2
+    per_leaf = len(features) * (obs_hdr + 48 * max_slots)
     leaves = cap // n_targets // max(1, per_leaf)
     if leaves < _FEW_ACTIVE_LEAVES:
         want_bytes = _FEW_ACTIVE_LEAVES * per_leaf * n_targets
         want_slots = max(
-            2, ((cap // n_targets // _FEW_ACTIVE_LEAVES) // max(1, len(features)) - 2) // 48
+            2, ((cap // n_targets // _FEW_ACTIVE_LEAVES) // max(1, len(features)) - obs_hdr) // 48
         )
         warnings.warn(
             ReadinessWarning(

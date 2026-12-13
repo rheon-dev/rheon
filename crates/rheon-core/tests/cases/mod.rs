@@ -21,6 +21,7 @@ mod hst_learned;
 mod krls_scale;
 mod tree_local_conformal;
 mod tree_nb_prior;
+mod tree_radius;
 
 /// One row: features, targets, clock step, weight.
 #[derive(Debug, Clone)]
@@ -6620,6 +6621,7 @@ pub fn all() -> Vec<Case> {
             200
         ),
         tree_local_conformal::case(),
+        tree_radius::case(),
         // Contextual bandit (LinUCB, LinTS, eps-greedy, and schema-74 scale-free):
         // per-arm decayed data information, decay since last pull, draw counter,
         // and pooled context/reward/noise state.
@@ -7347,7 +7349,7 @@ fn hoeffding_tree_regressor_cfg(max_state_bytes: Option<u64>) -> HoeffdingTreeRe
         grace_period: 15.0,
         delta: 1e-2,
         tau: 0.05,
-        radius: 0.25,
+        radius: Some(0.25),
         max_slots: 16,
         min_child_weight: 5.0,
         merit_preprune: true,

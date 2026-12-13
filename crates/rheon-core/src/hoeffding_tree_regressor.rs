@@ -81,7 +81,8 @@ use crate::normalized_conformal::{
 
 pub(crate) mod qo;
 use qo::{
-    ObsKishGuard, QO_HEADER_BYTES, QO_SLOT_BYTES, QoObserver, TargetVar, kish_n, reliability_var,
+    ObsKishGuard, QO_ADAPTIVE_HEADER_BYTES, QO_HEADER_BYTES, QO_SLOT_BYTES, QoObserver, TargetVar,
+    kish_n, reliability_var,
 };
 
 /// Packed tree header bytes.
@@ -120,8 +121,11 @@ pub struct HoeffdingTreeRegressorCfg {
     pub tau: f64,
     /// Minimum weight on each side of a candidate split (`>= 1`, finite; default `5.0`).
     pub min_child_weight: f64,
-    /// Quantization observer bucket radius (`> 0`, finite; default `0.25`).
-    pub radius: f64,
+    /// Quantization observer bucket radius (`None` = adaptive per-feature
+    /// `(8 / max_slots) * sd_f`; `Some(r)` with finite `r > 0` fixes an
+    /// absolute bucket width).
+    #[serde(default)]
+    pub radius: Option<f64>,
     /// Hard cap on QO slots per feature per active leaf (`>= 2`; default `32`).
     pub max_slots: usize,
     /// Include the null split (merit `0.0`) as a pre-pruning competitor (default `true`).
@@ -167,7 +171,7 @@ impl Default for HoeffdingTreeRegressorCfg {
             delta: 1e-7,
             tau: 0.05,
             min_child_weight: 5.0,
-            radius: 0.25,
+            radius: None,
             max_slots: 32,
             merit_preprune: true,
             max_depth: None,
@@ -197,13 +201,39 @@ pub fn reg_struct_bytes_with(n_leaves: usize, n_branches: usize, extra_per_leaf:
         .saturating_add(extra_per_leaf.saturating_mul(n_leaves as u64))
 }
 
-/// Worst-case packed observer bytes reserved for one active regression leaf.
+/// Worst-case packed observer bytes reserved for one active regression leaf
+/// under a fixed `radius`.
 pub fn reg_obs_reserve(n_features: usize, max_slots: usize) -> u64 {
     let per_feat = QO_HEADER_BYTES.saturating_add(QO_SLOT_BYTES.saturating_mul(max_slots as u64));
     per_feat.saturating_mul(n_features as u64)
 }
 
+/// Worst-case packed observer bytes reserved for one active regression leaf
+/// under adaptive `radius` (`radius = None`, adding 9 header bytes per feature).
+pub fn reg_obs_reserve_adaptive(n_features: usize, max_slots: usize) -> u64 {
+    let per_feat = QO_HEADER_BYTES
+        .saturating_add(QO_ADAPTIVE_HEADER_BYTES)
+        .saturating_add(QO_SLOT_BYTES.saturating_mul(max_slots as u64));
+    per_feat.saturating_mul(n_features as u64)
+}
+
 impl HoeffdingTreeRegressorCfg {
+    /// Whether quantization observers adapt their per-feature radius (`radius.is_none()`).
+    #[inline]
+    pub fn uses_adaptive_radius(&self) -> bool {
+        self.radius.is_none()
+    }
+
+    /// Worst-case packed observer bytes reserved for one active leaf.
+    #[inline]
+    pub fn obs_reserve(&self) -> u64 {
+        if self.uses_adaptive_radius() {
+            reg_obs_reserve_adaptive(self.n_features, self.max_slots)
+        } else {
+            reg_obs_reserve(self.n_features, self.max_slots)
+        }
+    }
+
     /// Active per-group cap in bytes (`DEFAULT_STATE_BYTES` when unset).
     pub fn cap(&self) -> u64 {
         self.max_state_bytes.unwrap_or(DEFAULT_STATE_BYTES)
@@ -253,7 +283,7 @@ impl HoeffdingTreeRegressorCfg {
     pub fn min_state_bytes(&self) -> u64 {
         let one_tree = reg_struct_bytes_with(1, 0, self.leaf_extra_bytes())
             .saturating_add(self.tree_extra_bytes())
-            .saturating_add(reg_obs_reserve(self.n_features, self.max_slots));
+            .saturating_add(self.obs_reserve());
         one_tree.saturating_mul(self.n_targets as u64)
     }
 
@@ -293,11 +323,13 @@ impl HoeffdingTreeRegressorCfg {
                 self.min_child_weight
             ));
         }
-        if !(self.radius.is_finite() && self.radius > 0.0) {
+        if let Some(r) = self.radius
+            && !(r.is_finite() && r > 0.0)
+        {
             no.refuse(format!(
-                "{k_name}: radius must be finite and above 0, but it is {}. Set radius to the \
-                 quantization bucket width, such as 0.25.",
-                self.radius
+                "{k_name}: radius must be finite and above 0, but it is {r}. Set radius to a \
+                 positive quantization bucket width, or leave it out to size each feature's \
+                 buckets automatically."
             ));
         }
         if self.max_slots < 2 {
@@ -417,7 +449,7 @@ impl HoeffdingTreeRegressorCfg {
             let cap = self.cap();
             let one_tree = reg_struct_bytes_with(1, 0, self.leaf_extra_bytes())
                 .saturating_add(self.tree_extra_bytes())
-                .saturating_add(reg_obs_reserve(self.n_features, self.max_slots));
+                .saturating_add(self.obs_reserve());
             if one_tree > self.per_tree_cap() {
                 let need = one_tree.saturating_mul(self.n_targets as u64);
                 no.refuse(format!(
@@ -457,6 +489,11 @@ struct RegLeaf {
     /// when restoring schema 72 states.
     #[serde(default)]
     stats_w2: f64,
+    /// Inherited per-feature adaptive radii waiting for lazy observer
+    /// allocation (`0.0` = start provisional). Empty under fixed `cfg.radius`,
+    /// once `obs` is allocated, or on inactive leaves.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pending_radii: Vec<f64>,
     /// Transient O(1) guard for `obs[0].total_w_w2()` (skipped in state,
     /// ignored in `PartialEq`).
     #[serde(skip)]
@@ -473,15 +510,18 @@ impl RegLeaf {
         stats_w2: f64,
         max_depth: usize,
         merit_preprune: bool,
+        pending_radii: Vec<f64>,
     ) -> Self {
+        let active = (depth as usize) < max_depth;
         Self {
             last_split_attempt: if merit_preprune { 0.0 } else { stats.n },
             stats,
             obs: None,
             depth,
-            active: (depth as usize) < max_depth,
+            active,
             capped: false,
             stats_w2,
+            pending_radii: if active { pending_radii } else { Vec::new() },
             kish_guard: ObsKishGuard::default(),
         }
     }
@@ -557,6 +597,7 @@ struct RegSplitCand {
     right: TargetVar,
     left_w2: f64,
     right_w2: f64,
+    split_pos: usize,
 }
 
 #[cold]
@@ -635,6 +676,7 @@ impl RegTree {
                 0.0,
                 usize::MAX,
                 cfg.merit_preprune,
+                Vec::new(),
             )],
             branches: Vec::new(),
             root: NodeRef::Leaf(0),
@@ -707,11 +749,14 @@ impl RegTree {
         if let Some(lc) = &self.leaf_conformal {
             b = b.saturating_add(lc.bytes());
         }
+        let adaptive = cfg.uses_adaptive_radius();
         for lf in &self.leaves {
             if let Some(obs) = &lf.obs {
                 for ob in obs {
-                    b = b.saturating_add(ob.bytes());
+                    b = b.saturating_add(ob.bytes_for(adaptive));
                 }
+            } else if !lf.pending_radii.is_empty() {
+                b = b.saturating_add(8u64.saturating_mul(lf.pending_radii.len() as u64));
             }
         }
         b
@@ -725,7 +770,7 @@ impl RegTree {
             cfg.leaf_extra_bytes(),
         )
         .saturating_add(cfg.tree_extra_bytes())
-        .saturating_add(active.saturating_mul(reg_obs_reserve(cfg.n_features, cfg.max_slots)))
+        .saturating_add(active.saturating_mul(cfg.obs_reserve()))
     }
 
     fn may_grow(&self, cfg: &HoeffdingTreeRegressorCfg, tree_cap: u64) -> bool {
@@ -757,7 +802,7 @@ impl RegTree {
             cfg.leaf_extra_bytes(),
         )
         .saturating_add(cfg.tree_extra_bytes());
-        let reserve = reg_obs_reserve(cfg.n_features, cfg.max_slots);
+        let reserve = cfg.obs_reserve();
         let budget = tree_cap.saturating_sub(sb);
         let max_active = (budget / reserve) as usize;
         let mut elig: Vec<usize> = self
@@ -775,6 +820,7 @@ impl RegTree {
                 lf.active = false;
                 lf.capped = true;
                 lf.obs = None;
+                lf.pending_radii.clear();
                 lf.kish_guard.reset();
             }
         }
@@ -784,6 +830,7 @@ impl RegTree {
                 lf.active = true;
                 lf.capped = false;
                 lf.obs = None;
+                lf.pending_radii.clear();
                 lf.kish_guard.reset();
                 lf.last_split_attempt = if cfg.merit_preprune { 0.0 } else { lf.stats.n };
             }
@@ -867,9 +914,25 @@ impl RegTree {
         if (n_obs - last) >= cfg.grace_period {
             if !self.attempt_split(li, parent, went_right, cfg, tree_cap) {
                 let lf = &mut self.leaves[li];
-                lf.last_split_attempt = n_obs;
-                lf.kish_guard
-                    .arm(w_obs, w2_obs, n_obs, n_obs, cfg.grace_period, n_slots);
+                // Re-read post-attempt `obs[0]` in case adaptive freezing merged
+                // slots and altered `n_slots` or summation order.
+                let (w_post, w2_post, slots_post) = match lf.obs.as_deref() {
+                    Some(obs) if !obs.is_empty() => {
+                        let (w, w2) = obs[0].total_w_w2();
+                        (w, w2, obs[0].slots.len())
+                    }
+                    _ => (w_obs, w2_obs, n_slots),
+                };
+                let n_post = kish_n(w_post, w2_post);
+                lf.last_split_attempt = n_post;
+                lf.kish_guard.arm(
+                    w_post,
+                    w2_post,
+                    n_post,
+                    n_post,
+                    cfg.grace_period,
+                    slots_post,
+                );
             }
         } else {
             leaf.kish_guard
@@ -937,14 +1000,40 @@ impl RegTree {
             // immediately to reclaim budget (linear/quantile leaf state stays).
             leaf.active = false;
             leaf.obs = None;
+            leaf.pending_radii.clear();
             leaf.kish_guard.reset();
             return;
         }
-        let obs = leaf
-            .obs
-            .get_or_insert_with(|| vec![QoObserver::default(); k]);
-        for (f, &xf) in x.iter().enumerate().take(k) {
-            obs[f].update_w2(xf, y, w, w2_row, cfg.radius, cfg.max_slots);
+        let adaptive = cfg.uses_adaptive_radius();
+        let obs = leaf.obs.get_or_insert_with(|| {
+            if adaptive {
+                let pending = std::mem::take(&mut leaf.pending_radii);
+                if pending.len() == k {
+                    pending
+                        .into_iter()
+                        .map(QoObserver::new_adaptive_seeded)
+                        .collect()
+                } else {
+                    vec![QoObserver::new_adaptive_provisional(); k]
+                }
+            } else {
+                vec![QoObserver::default(); k]
+            }
+        });
+        if let Some(radius) = cfg.radius {
+            for (f, &xf) in x.iter().enumerate().take(k) {
+                obs[f].update_w2(xf, y, w, w2_row, radius, cfg.max_slots);
+            }
+        } else {
+            let mut obs0_changed = false;
+            for (f, &xf) in x.iter().enumerate().take(k) {
+                if obs[f].update_adaptive(xf, y, w, w2_row, cfg.max_slots) && f == 0 {
+                    obs0_changed = true;
+                }
+            }
+            if obs0_changed {
+                leaf.kish_guard.reset();
+            }
         }
         if cfg.merit_preprune {
             if !leaf.kish_guard.consume_safe(w, w2_row) {
@@ -969,12 +1058,27 @@ impl RegTree {
         if pre.n <= 0.0 {
             return false;
         }
+        let adaptive = cfg.uses_adaptive_radius();
+        if adaptive && let Some(obs) = self.leaves[li].obs.as_deref_mut() {
+            let mut obs0_changed = false;
+            for (f, ob) in obs.iter_mut().enumerate() {
+                if ob.freeze_if_provisional(cfg.max_slots) && f == 0 {
+                    obs0_changed = true;
+                }
+            }
+            if obs0_changed {
+                self.leaves[li].kish_guard.reset();
+            }
+        }
         // Only features that could be scored (two slots or more): one that
         // cannot says nothing either way (review 584 M20-2's rule, here too).
         let mut sugg: Vec<(f64, RegSplitCand)> = Vec::with_capacity(cfg.n_features);
         let mut tried = 0usize;
         if let Some(obs) = self.leaves[li].obs.as_deref() {
             for (f, ob) in obs.iter().enumerate() {
+                if adaptive && ob.is_provisional() {
+                    continue;
+                }
                 if let Some(c) = ob.best_split(cfg.min_child_weight, cfg.merit_preprune) {
                     tried += ob.slots.len().saturating_sub(1);
                     sugg.push((
@@ -986,6 +1090,7 @@ impl RegTree {
                             right: c.right,
                             left_w2: c.left_w2,
                             right_w2: c.right_w2,
+                            split_pos: c.split_pos,
                         },
                     ));
                 }
@@ -1039,12 +1144,44 @@ impl RegTree {
         }
         let next_depth = self.leaves[li].depth.saturating_add(1);
         let max_d = cfg.effective_max_depth();
+        let (left_radii, right_radii) = if adaptive
+            && (next_depth as usize) < max_d
+            && let Some(obs) = self.leaves[li].obs.as_deref()
+        {
+            let k = cfg.n_features;
+            let mut lr = vec![0.0; k];
+            let mut rr = vec![0.0; k];
+            let mut any_l = false;
+            let mut any_r = false;
+            for (f, ob) in obs.iter().enumerate() {
+                if f == best.feature {
+                    let (rl, r_r) = ob.child_radii_split(best.split_pos, cfg.max_slots);
+                    lr[f] = rl;
+                    rr[f] = r_r;
+                    any_l |= rl > 0.0;
+                    any_r |= r_r > 0.0;
+                } else {
+                    let rc = ob.child_radius(cfg.max_slots);
+                    lr[f] = rc;
+                    rr[f] = rc;
+                    any_l |= rc > 0.0;
+                    any_r |= rc > 0.0;
+                }
+            }
+            (
+                if any_l { lr } else { Vec::new() },
+                if any_r { rr } else { Vec::new() },
+            )
+        } else {
+            (Vec::new(), Vec::new())
+        };
         let new_l = RegLeaf::new(
             next_depth,
             best.left,
             best.left_w2,
             max_d,
             cfg.merit_preprune,
+            left_radii,
         );
         let new_r = RegLeaf::new(
             next_depth,
@@ -1052,6 +1189,7 @@ impl RegTree {
             best.right_w2,
             max_d,
             cfg.merit_preprune,
+            right_radii,
         );
         let right_idx = self.leaves.len();
         self.leaves[li] = new_l;
@@ -1156,6 +1294,7 @@ impl RegTree {
         if !seen_branch.iter().all(|&s| s) || !seen_leaf.iter().all(|&s| s) {
             return false;
         }
+        let adaptive = cfg.uses_adaptive_radius();
         for lf in &self.leaves {
             if !lf.stats.is_valid()
                 || !(lf.stats_w2.is_finite()
@@ -1169,11 +1308,23 @@ impl RegTree {
             {
                 return false;
             }
-            if !lf.active && lf.obs.is_some() {
+            if !lf.active && (lf.obs.is_some() || !lf.pending_radii.is_empty()) {
+                return false;
+            }
+            if !adaptive && !lf.pending_radii.is_empty() {
+                return false;
+            }
+            if lf.obs.is_some() && !lf.pending_radii.is_empty() {
+                return false;
+            }
+            if !lf.pending_radii.is_empty()
+                && (lf.pending_radii.len() != k
+                    || !lf.pending_radii.iter().all(|r| r.is_finite() && *r >= 0.0))
+            {
                 return false;
             }
             if let Some(obs) = &lf.obs
-                && (obs.len() != k || !obs.iter().all(|o| o.is_valid(cfg.max_slots)))
+                && (obs.len() != k || !obs.iter().all(|o| o.is_valid_mode(cfg.max_slots, adaptive)))
             {
                 return false;
             }
@@ -1602,3 +1753,7 @@ mod kish_leftovers_tests;
 #[cfg(test)]
 #[path = "hoeffding_tree_regressor/local_conformal_tests.rs"]
 mod local_conformal_tests;
+
+#[cfg(test)]
+#[path = "hoeffding_tree_regressor/adaptive_radius_tests.rs"]
+mod adaptive_radius_tests;
