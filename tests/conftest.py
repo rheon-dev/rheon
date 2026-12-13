@@ -21,6 +21,12 @@ import without_pyarrow  # noqa: E402
 
 without_pyarrow.install()
 
+# While the static checks run, before the build, the extension is
+# unimportable (tests/_site/without_extension.py, tests/static_checks.py).
+import without_extension  # noqa: E402
+
+without_extension.install()
+
 # On a Mac without Homebrew's libomp, the copy XGBoost and LightGBM can load
 # (tests/_site/libomp.py); nothing elsewhere.
 import libomp  # noqa: E402
@@ -38,6 +44,9 @@ tiers.register()
 # which reads it.
 import oracle_marks  # noqa: E402
 
+# The `static` mark, on every test that needs no build (tests/static_checks.py).
+import static_checks  # noqa: E402
+
 # Every cargo build of the suite, under one lock across processes (tests/cargo_build.py).
 from cargo_build import built_executable  # noqa: E402, I001
 
@@ -51,6 +60,8 @@ def pytest_collection_modifyitems(config, items):
     for item in items:
         if oracle_marks.is_oracle_test(item.path, getattr(item, "fixturenames", ())):
             item.add_marker(pytest.mark.oracle)
+        if static_checks.is_static(item.nodeid):
+            item.add_marker(pytest.mark.static)
 
 
 def r_oracles_selected(markexpr: str) -> bool:

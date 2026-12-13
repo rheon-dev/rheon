@@ -5,6 +5,10 @@
     scripts/quick.sh --dry-run        # print the plan, run nothing
     scripts/quick.sh --extended       # the mapped files' extended tests too
 
+First, on every run, the static checks: the tests that need no build
+(`tests/static_checks.py`), with the extension unimportable, as
+`scripts/gate.sh` runs them first; the later runs leave them out.
+
 Reads the changed paths -- `git diff --name-only` against the base, the
 working tree's edits and untracked files included -- and maps each to the
 tests that cover it (`plan`). A source change in a crate the extension
@@ -369,23 +373,53 @@ def default_base() -> str:
     return res.stdout.strip()
 
 
+def _marks(extended: bool) -> str:
+    return (
+        "not soak and not oracle_grid"
+        if extended
+        else "not extended and not soak and not oracle_grid"
+    )
+
+
+def static_files() -> list[str]:
+    """The test files holding the static checks (`tests/static_checks.py`)."""
+    res = subprocess.run(
+        [sys.executable, str(TESTS / "static_checks.py")],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=True,
+    )
+    return res.stdout.split()
+
+
+def static_step(*, extended: bool) -> tuple[list[str], dict[str, str]]:
+    """The static checks, as `gate.sh` runs them first: the tests that need
+    no build, with the extension unimportable (`RHEON_STATIC_CHECKS=1`) in
+    their process and in every interpreter they start (`tests/_site/static`
+    first on PYTHONPATH), on every run whatever the branch changed. The command and the
+    environment it adds."""
+    cmd = ["uv", "run", "pytest", "-q", "-n", "4", "--dist", "worksteal"]
+    cmd += ["-m", f"{_marks(extended)} and static", *static_files()]
+    path = [str(TESTS / "_site" / "static"), os.environ.get("PYTHONPATH", "")]
+    return cmd, {"RHEON_STATIC_CHECKS": "1", "PYTHONPATH": os.pathsep.join(p for p in path if p)}
+
+
 def pytest_steps(p: Plan, *, extended: bool, workers: str) -> list[tuple[list[str], set[int]]]:
     """The pytest runs for `p`, each with the exit codes that pass. Past
     `PARALLEL_FROM` files the tests run in `workers` processes, and the
     `serial` ones, which measure their own process's memory, are left out
     of that run and run afterwards in one process, as `gate.sh` runs them;
-    that run passes when it selects none (pytest's exit 5)."""
-    marks = (
-        "not soak and not oracle_grid"
-        if extended
-        else "not extended and not soak and not oracle_grid"
-    )
+    that run passes when it selects none (pytest's exit 5). The static
+    checks ran first (`static_step`), so these leave them out; a run that
+    selects nothing else passes too."""
+    marks = f"{_marks(extended)} and not static"
     pytest = ["uv", "run", "pytest", "-q"]
     if len(p.tests) <= PARALLEL_FROM:
-        return [([*pytest, "-m", marks, *p.pytest_args()], {0})]
+        return [([*pytest, "-m", marks, *p.pytest_args()], {0, 5})]
     parallel = ["-n", workers, "--dist", "worksteal"]
     return [
-        ([*pytest, *parallel, "-m", f"{marks} and not serial", *p.pytest_args()], {0}),
+        ([*pytest, *parallel, "-m", f"{marks} and not serial", *p.pytest_args()], {0, 5}),
         ([*pytest, "-m", f"{marks} and serial", *p.pytest_args()], {0, 5}),
     ]
 
@@ -402,6 +436,7 @@ def main() -> int:
     paths = args.paths or changed(args.base or default_base())
     p = plan(paths)
     print(f"quick: {len(paths)} changed paths")
+    print(f"quick: the static checks first ({len(static_files())} files; tests/static_checks.py)")
     for crate in sorted(p.crates):
         print(f"quick: cargo test -p {crate}")
     for crate, target in sorted(p.targets):
@@ -436,7 +471,9 @@ def main() -> int:
         steps.append(
             ["uv", "run", "maturin", "develop", *PROFILE, "-m", "crates/rheon-py/Cargo.toml"]
         )
-    runs = [(step, {0}) for step in steps]
+    static, static_env = static_step(extended=args.extended)
+    runs: list[tuple[list[str], set[int], dict[str, str]]] = [(static, {0}, static_env)]
+    runs += [(step, {0}, {}) for step in steps]
     if p.tests or p.guards:
         workers = ""
         if len(p.tests) > PARALLEL_FROM:
@@ -447,10 +484,11 @@ def main() -> int:
                 encoding="utf-8",
                 check=True,
             ).stdout.strip()
-        runs += pytest_steps(p, extended=args.extended, workers=workers)
-    for step, ok in runs:
-        print("quick: $ " + " ".join(step), flush=True)
-        if subprocess.run(step, cwd=REPO, env=env, check=False).returncode not in ok:
+        runs += [(s, ok, {}) for s, ok in pytest_steps(p, extended=args.extended, workers=workers)]
+    for step, ok, extra in runs:
+        shown = "".join(f"{k}={v} " for k, v in extra.items())
+        print(f"quick: $ {shown}" + " ".join(step), flush=True)
+        if subprocess.run(step, cwd=REPO, env={**env, **extra}, check=False).returncode not in ok:
             print("quick: FAIL")
             return 1
     print("quick: PASS (the mapped tests only; the essentials gate runs on the merged wave)")

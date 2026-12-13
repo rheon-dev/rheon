@@ -751,7 +751,9 @@ named after it, and any path runs the test files that name it. A model's
 source and a test file that registers oracle groups also run [the oracle
 ledger](#the-oracle-ledger)'s hash guard for the groups they can move,
 which takes seconds. `quick.sh`'s verdict says it covers the mapped tests
-only, because a change can break a test the map does not reach.
+only, because a change can break a test the map does not reach. It runs
+[the static checks](#how-the-test-gate-runs) first, whatever the branch
+changed, and leaves them out of its later runs.
 
 **A model's or the plumbing's source also runs the cross-cutting files.**
 Some contracts hold for every kind at once, such as a weight of `k` being
@@ -805,6 +807,26 @@ gate's pid. It waits for one when all are held, prints that it waited and
 for how long, and starts its timing when it has a token. A token whose
 test gate has died is taken back. CI runs one test gate per job and takes
 none.
+
+**The static checks run first, and the test gate stops when one fails.**
+A static check reads the repository's text and needs no build: the writing
+rules, the test tiers, the source-size cap, the changelog's shape, the
+dependency policy and the plan references, among others. `tests/static_checks.py`
+lists their files, and the tests in them that need the build after all. They
+run right after `uv lock --check`, before any Rust build or lint, with the
+`static` mark, and every later pytest run of the test gate leaves the mark
+out, so the gate runs the same set of tests as before, once each. Listed by
+node id before and after the reordering, both tiers' sets were identical:
+16,561 tests in the essentials and 22,472 in the extended tier, 875 and 881
+of them static. The static checks took 26 s in four processes at a load of
+8 to 15. Placed after the Rust tests, as they were, one of them failing
+surfaced only after twelve minutes. While they run (`RHEON_STATIC_CHECKS=1`),
+the extension cannot be imported, in the pytest process or in any
+interpreter it starts (`tests/_site/static` first on the path), and no
+binary is built. A static check that read the extension would read whatever
+build the checkout held from before, and would never run against the new
+one; under the block, such a check fails instead. `scripts/quick.sh` runs
+the static checks first on every run.
 
 **The test gate runs the tests in parallel.** cargo-nextest runs each Rust
 test as a process of its own, and pytest-xdist runs the Python tests in

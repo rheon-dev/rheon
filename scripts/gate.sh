@@ -106,14 +106,12 @@ if [ "$tier" = extended ]; then
     unset PROPTEST_CASES
     cargo_tier=(-- --include-ignored)
     nextest_tier=(--run-ignored all)
-    pytest_tier=(-m "not soak and not oracle_grid")
     marks="not soak and not oracle_grid"
 else
     export HYPOTHESIS_PROFILE=essential
     export PROPTEST_CASES=32
     cargo_tier=()
     nextest_tier=()
-    pytest_tier=(-m "not extended and not soak and not oracle_grid")
     marks="not extended and not soak and not oracle_grid"
 fi
 if [ -n "$serial" ]; then
@@ -152,11 +150,31 @@ pytest_or_none() {
     return "$rc"
 }
 
-step "cargo fmt"   cargo fmt --all -- --check
-step "cargo clippy" cargo clippy --workspace --all-targets --locked -- -D warnings
 # Before the first `uv run`, which re-locks by default and would rewrite a
 # stale uv.lock before the check could see it.
 step "uv lock"      uv lock --check
+# The static checks first: the tests that need no build (the writing rules,
+# the tiers, the repository's hygiene, the plan references;
+# tests/static_checks.py), with the extension unimportable in their process
+# and in every interpreter they start (tests/_site/static), so none reads a
+# stale build. They take under a minute, where the Rust tests before them
+# took twelve, and four of five failed gates on 2026-12-12 failed here
+# only: the gate stops when they fail. The later pytest runs leave the
+# `static` mark out, so between them every test runs once.
+static_files=()
+while IFS= read -r f; do static_files+=("$f"); done < <(python3 tests/static_checks.py)
+static_procs=()
+[ -z "$serial" ] && static_procs=(-n "$workers" --dist worksteal)
+step "static checks" env RHEON_STATIC_CHECKS=1 PYTHONPATH="$PWD/tests/_site/static${PYTHONPATH:+:$PYTHONPATH}" \
+    uv run pytest -q \
+    ${static_procs[@]+"${static_procs[@]}"} -m "$marks and static" "${static_files[@]}"
+if [ ${#failed[@]} -gt 0 ]; then
+    echo "$diagnostics"
+    echo "gate: FAIL (${failed[*]}: stopped before the build) (the $tier tier)"
+    exit 1
+fi
+step "cargo fmt"   cargo fmt --all -- --check
+step "cargo clippy" cargo clippy --workspace --all-targets --locked -- -D warnings
 step "ruff format"  uv run ruff format --check .
 step "ruff check"   uv run ruff check .
 step "mypy"         uv run mypy
@@ -222,10 +240,10 @@ $(tail -25 "$maturin_log" | sed 's/^/    /')"
     fi
 fi
 if [ -n "$serial" ]; then
-    step "pytest"       uv run pytest -q ${pytest_tier[@]+"${pytest_tier[@]}"}
+    step "pytest"       uv run pytest -q -m "$marks and not static"
 else
-    step "pytest"       uv run pytest -q -n "$workers" --dist worksteal -m "$marks and not serial"
-    step "pytest serial" pytest_or_none -q -m "$marks and serial"
+    step "pytest"       uv run pytest -q -n "$workers" --dist worksteal -m "$marks and not static and not serial"
+    step "pytest serial" pytest_or_none -q -m "$marks and not static and serial"
 fi
 # The API reference imports the package, so it runs after the build. -W: a
 # docstring that is not valid reStructuredText fails here, not on the site.

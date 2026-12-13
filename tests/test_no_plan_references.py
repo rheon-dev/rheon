@@ -19,6 +19,7 @@ citations: they are read by whoever changes the code, beside the plan.
 from __future__ import annotations
 
 import ast
+import functools
 import importlib
 import inspect
 import posixpath
@@ -29,8 +30,6 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-
-from rheon import polars as rp
 
 TIER = "essential"
 
@@ -383,7 +382,9 @@ def documented() -> Iterator[tuple[str, object]]:
 
     for name in (n for f in families.FAMILIES for n in f.entries):
         yield from visit(name, _resolve(name))
-    modules = [rp] + [importlib.import_module(path) for path in _helper_modules()]
+    # Imported here, not at the top: the rest of this file is a static
+    # check, which runs before the build (tests/static_checks.py).
+    modules = [importlib.import_module(path) for path in ["rheon.polars", *_helper_modules()]]
     for module in modules:
         yield from visit(module.__name__, module)
         for name in getattr(module, "__all__", ()):
@@ -396,26 +397,29 @@ def _helper_modules() -> list[str]:
     return [*helper_modules().values(), "rheon.spec"]
 
 
-DOCSTRINGS = [
-    (where, doc)
-    for where, obj in documented()
-    if not isinstance(obj, (str, int, float, bool)) and (doc := inspect.getdoc(obj))
-]
+@functools.cache
+def docstrings() -> list[tuple[str, str]]:
+    """Every rendered docstring with text, read once."""
+    return [
+        (where, doc)
+        for where, obj in documented()
+        if not isinstance(obj, (str, int, float, bool)) and (doc := inspect.getdoc(obj))
+    ]
 
 
 def test_the_docstrings_were_found():
     """A check that reads nothing passes: 157 docstrings carried text when
     this was written, every page of the reference among them."""
-    assert len(DOCSTRINGS) > 150, len(DOCSTRINGS)
+    assert len(docstrings()) > 150, len(docstrings())
     pages = {
         where.removeprefix("rheon.").removeprefix("polars.").split(".")[0]
-        for where, _ in DOCSTRINGS
+        for where, _ in docstrings()
     }
     assert {"spec", "ops", "stream", "gram", "ModelBank", "ArrowStruct"} <= pages, pages
 
 
 def test_no_public_docstring_cites_the_plan_a_task_a_review_or_a_record():
-    found = {where: hits for where, doc in DOCSTRINGS if (hits := citations(doc))}
+    found = {where: hits for where, doc in docstrings() if (hits := citations(doc))}
     assert not found, "\n".join(f"{where}: {hit}" for where, hits in found.items() for hit in hits)
 
 

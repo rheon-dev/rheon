@@ -244,8 +244,8 @@ def test_the_gate_runs_in_parallel_and_keeps_a_serial_switch():
     assert "python3 scripts/workers.py" in GATE
     # The Python tests: the parallel run leaves the `serial` ones out, and
     # they run afterwards in one process, so between them every test runs.
-    assert '-n "$workers" --dist worksteal -m "$marks and not serial"' in GATE
-    assert 'pytest_or_none -q -m "$marks and serial"' in GATE
+    assert '-n "$workers" --dist worksteal -m "$marks and not static and not serial"' in GATE
+    assert 'pytest_or_none -q -m "$marks and not static and serial"' in GATE
     # nextest where installed, with cargo's doctests beside it, which
     # nextest does not run; `cargo test` otherwise.
     assert (
@@ -301,6 +301,94 @@ def test_a_cached_download_is_written_whole_or_not_at_all(tmp_path):
     with pytest.raises(OSError, match="disk full"):
         data.write_atomically(other, fails)
     assert sorted(p.name for p in tmp_path.iterdir()) == ["day.parquet"]
+
+
+# --- the static checks --------------------------------------------------------
+
+
+def _static():
+    import static_checks
+
+    return static_checks
+
+
+def test_the_gate_runs_the_static_checks_first_and_stops_when_they_fail():
+    """Before any Rust build or lint, with the extension unimportable, in
+    both tiers; a failure ends the gate there. The later pytest runs leave
+    the mark out, so between the runs every test runs once."""
+    static = GATE.index('step "static checks"')
+    assert GATE.index('step "uv lock"') < static
+    for later in ('step "cargo fmt"', 'step "cargo clippy"', "maturin=(", 'step "pytest"'):
+        assert static < GATE.index(later), later
+    assert 'env RHEON_STATIC_CHECKS=1 PYTHONPATH="$PWD/tests/_site/static' in GATE
+    assert '-m "$marks and static" "${static_files[@]}"' in GATE
+    assert "python3 tests/static_checks.py" in GATE
+    stop = GATE.index("stopped before the build", static)
+    assert stop < GATE.index('step "cargo fmt"')
+    # Every later pytest run leaves the static checks out.
+    for run in re.findall(r'^\s*step "pytest[^"]*".*$', GATE, re.M):
+        assert "not static" in run, run
+
+
+def test_every_static_check_exists_and_none_is_serial():
+    """A name in the list that matches no test would quietly drop nothing
+    and check nothing; a `serial` test would run under xdist."""
+    static = _static()
+    for path in static.FILES:
+        text = (REPO / path).read_text(encoding="utf-8")
+        assert not re.search(r"^\s*(@pytest\.mark\.serial|pytestmark\b.*\bserial\b)", text, re.M), (
+            path
+        )
+        for name in static.NEEDS_THE_BUILD.get(path, ()):
+            assert re.search(rf"^def {re.escape(name.split('[')[0])}\(", text, re.M), name
+    assert set(static.NEEDS_THE_BUILD) <= set(static.FILES)
+    assert tuple(sorted(set(static.FILES))) == static.FILES
+    assert static.is_static("tests/test_tiers.py::test_x")
+    assert static.is_static("tests/test_writing_checks.py::test_writing_ratchet_toml_holds[prose]")
+    assert not static.is_static(
+        "tests/test_writing_checks.py::test_writing_ratchet_toml_holds[docstrings]"
+    )
+    assert not static.is_static("tests/test_holt.py::test_x")
+
+
+def test_the_static_checks_cannot_import_the_extension():
+    """Under RHEON_STATIC_CHECKS=1 the extension is unimportable in a child
+    interpreter too (tests/_site/sitecustomize.py), and without it nothing
+    changes."""
+    import child
+
+    on = subprocess.run(
+        [sys.executable, "-c", "import rheon._rheon"],
+        env=child.env(RHEON_STATIC_CHECKS="1"),
+        capture_output=True, text=True, encoding="utf-8", check=False,
+    )  # fmt: skip
+    assert on.returncode != 0 and "tests/static_checks.py" in on.stderr, on.stderr
+    # A child started without tests/child.py's environment, as the gate's
+    # static step starts it: tests/_site/static on its path.
+    plain = subprocess.run(
+        [sys.executable, "-c", "import rheon._rheon"],
+        env={**os.environ, "RHEON_STATIC_CHECKS": "1",
+             "PYTHONPATH": str(REPO / "tests" / "_site" / "static")},
+        capture_output=True, text=True, encoding="utf-8", check=False,
+    )  # fmt: skip
+    assert plain.returncode != 0 and "tests/static_checks.py" in plain.stderr, plain.stderr
+    off = subprocess.run(
+        [sys.executable, "-c", "import without_extension as w; print(w.active())"],
+        env={**child.env(), "RHEON_STATIC_CHECKS": "0"},
+        capture_output=True, text=True, encoding="utf-8", check=True,
+    )  # fmt: skip
+    assert off.stdout.strip() == "False"
+
+
+@pytest.mark.parametrize("extended", [False, True])
+def test_quick_runs_the_static_checks_first(extended):
+    quick = _load("quick")
+    cmd, env = quick.static_step(extended=extended)
+    assert env["RHEON_STATIC_CHECKS"] == "1"
+    assert env["PYTHONPATH"].split(os.pathsep)[0] == str(REPO / "tests" / "_site" / "static")
+    marks = cmd[cmd.index("-m") + 1]
+    assert marks.endswith(" and static") and ("not extended" in marks) != extended
+    assert set(_static().FILES) <= set(cmd)
 
 
 # --- scripts/quick.sh ----------------------------------------------------------
@@ -366,11 +454,14 @@ def test_quick_runs_the_serial_tests_alone_after_a_parallel_run(extended):
     assert par[par.index("-m") + 1].removesuffix(" and not serial") == alone[
         alone.index("-m") + 1
     ].removesuffix(" and serial")
-    assert (par_ok, alone_ok) == ({0}, {0, 5})
+    # The static checks ran first, so a run of nothing else passes.
+    assert (par_ok, alone_ok) == ({0, 5}, {0, 5})
+    assert " and not static" in par[par.index("-m") + 1]
     few = quick.plan(["tests/test_holt.py"])
     ((one, one_ok),) = quick.pytest_steps(few, extended=extended, workers="4")
     assert "-n" not in one and "serial" not in one[one.index("-m") + 1]
-    assert one_ok == {0}
+    assert one[one.index("-m") + 1].endswith(" and not static")
+    assert one_ok == {0, 5}
 
 
 def test_quick_runs_everything_for_a_helper_every_test_runs_under():
