@@ -332,7 +332,7 @@ fn rate_words(spec: &Spec) -> (&'static str, &'static str) {
 pub(super) fn unsolved_notice(spec: &Spec, decay: Decay, at: &Unmet) -> String {
     use crate::figures::{Round, three_figures};
     let floor = solve_floor(spec);
-    let k = spec.k() + usize::from(spec.fit_intercept);
+    let k = spec.gate_params();
     let needs = if spec.min_weight.is_some() {
         format!("{floor}, which min_weight sets for the model's first fit")
     } else {
@@ -463,7 +463,7 @@ fn max_label(spec: &Spec, max: f64) -> String {
 /// which the link reaches.
 pub(super) fn inflation_notice(spec: &Spec, decay: Decay, at: &Unmet) -> String {
     use crate::figures::{Round, three_figures};
-    let k = spec.k() + usize::from(spec.fit_intercept);
+    let k = spec.gate_params();
     let worst = three_figures(at.worst, Round::Up);
     let (rate, faster) = rate_words(spec);
     let decay_name = match decay {

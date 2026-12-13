@@ -22,12 +22,12 @@ MAX_STATE_BYTES = 256 * 1024
 
 def _state_bytes(d: int, u: int, window_events: int | None) -> int:
     """The bytes a group's state holds at most, as the model counts them:
-    its running sums, and a full window's rows with its sum, two clocks and
-    weight."""
+    its running sums, plus ``q2`` (one float per node) when unwindowed, or a
+    full window's rows with its sum, two clocks and weight."""
     k = d * u
     sums = k + d * (1 + k) + d * (d + 1) // 2 + 2
-    window = 0 if window_events is None else window_events * (2 + d + k) + k + 3
-    return 8 * (sums + window)
+    extra = d if window_events is None else window_events * (2 + d + k) + k + 3
+    return 8 * (sums + extra)
 
 
 @_checked
@@ -151,19 +151,27 @@ def hawkes(
         since them, so their excitation is above 0 at the read and 0 over
         the observation), or where two of its terms cannot be told apart, as
         when two nodes' events fall on the same rows; and at the noise gate,
-        while a node's estimation variance exceeds the noise's: its
-        ``sqrt(1 + p / n)`` above ``max_error_inflation``, by default
-        ``sqrt(2)``, where ``p = 1 + D U`` is the node's parameters (its base
-        rate and a kernel for each decay of each node with an event) and
-        ``n = (Σ w m)² / Σ w m²`` the count of its events, each weighted by
-        its decay ``w`` and mark ``m``. Without a decay that is Kish's
-        effective size of the events, their count at unit marks; under a
-        decay it is at most Kish's size (half of it on a long steady
-        stream), so the gate never opens before Kish's would. Two events
-        give a system that solves, and on the example's process 41 of 200
-        streams read an intensity outside a third to three times the truth
-        before the fifth event; the gate holds a fit until its events are as
-        many as its parameters, a condition of the fit, not a count of rows.
+        while a node's estimation variance exceeds the noise's. By default
+        (``error_inflation_form="bound"``), the gate reads
+        ``sqrt(1 + p / (n - p - 1))`` (infinite until ``n > p + 1``) against
+        ``max_error_inflation`` (default ``sqrt(2)``). Here ``p = 1 + D' U``
+        is the node's parameters (its base rate and one kernel per decay for
+        each of the ``D'`` nodes with an event), and ``n`` is its effective
+        event count. Without decay or under a window,
+        ``n = (Σ m)² / Σ m²`` is Kish's effective size weighted by marks
+        (the event count at unit marks). Under exponential decay with rate
+        ``γ = ln 2 / half_life`` and observed decayed span
+        ``G₀₀ = ∫ w dt``, the model tracks ``Q₂ = Σ w² m²`` alongside
+        ``b₀ = Σ w m`` and ``Q = Σ w m²`` and reads
+        ``n = min(b₀² / Q₂, (2 / (2 - γ G₀₀)) · b₀² / Q)``. That matches
+        Kish's effective event count in steady state, never overstates a
+        burst after a quiet stretch, and decays toward zero during silence.
+        Under ``error_inflation_form="in_sample"``, the gate reads
+        ``sqrt(1 + p / n)`` with ``n = b₀² / Q``. Two events give a system
+        that solves, and on the example's process 41 of 200 streams read an
+        intensity outside a third to three times the truth before the fifth
+        event; the gate withholds a fit until its effective event count can
+        support its parameters, a condition of the fit, not a count of rows.
     ``weight_sum``
         The weight the model has accumulated before the row and before the
         row's own decay: every row's weight, an event or not. Under a

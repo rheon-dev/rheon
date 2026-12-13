@@ -112,7 +112,13 @@ impl EwRidge {
     /// first solve: carried, below the floor before the row, and with no
     /// fit. Empty, with no allocation, on every row past the warm-up.
     pub(super) fn first_solve_candidates(&self, y: &[Option<f64>], weight: f64) -> Vec<usize> {
-        if !(weight > 0.0 && weight.is_finite()) {
+        debug_assert_eq!(
+            self.all_fit,
+            self.beta
+                .as_ref()
+                .is_some_and(|b| b.0.iter().all(|slot| slot.iter().all(|v| !v.is_nan())))
+        );
+        if self.all_fit || !(weight > 0.0 && weight.is_finite()) {
             return Vec::new();
         }
         let nc = self.cfg.n_combos();
@@ -123,20 +129,8 @@ impl EwRidge {
                     .all(|slot| slot.iter().all(|v| !v.is_nan()))
             })
         };
-        let below = |j: usize| !self.kish_floor_met(self.target_kish_acc(j));
-        // Past the warm-up both tests say no: the cheaper first, the scan
-        // of a few coefficients, or Kish's size where they are many. Each is
-        // a pure read, so the order moves no answer.
-        let scan_first = nc * (self.cfg.n_features + 1) <= SCAN_FIRST;
         (0..self.cfg.n_targets)
-            .filter(|&j| {
-                y[j].is_some()
-                    && if scan_first {
-                        !fit(j) && below(j)
-                    } else {
-                        below(j) && !fit(j)
-                    }
-            })
+            .filter(|&j| y[j].is_some() && !fit(j) && !self.kish_floor_met(self.target_kish_acc(j)))
             .collect()
     }
 
@@ -176,27 +170,46 @@ impl EwRidge {
     /// Whether some slot has no fit, a coefficient NaN: the rows on which
     /// [`Self::first_solve_shut`] may hold a Gram's solve.
     pub(super) fn some_slot_unfit(&self) -> bool {
-        self.beta
-            .as_ref()
-            .is_none_or(|b| b.0.iter().any(|slot| slot.iter().any(|v| v.is_nan())))
+        debug_assert_eq!(
+            self.all_fit,
+            self.beta
+                .as_ref()
+                .is_some_and(|b| b.0.iter().all(|slot| slot.iter().all(|v| !v.is_nan())))
+        );
+        !self.all_fit
     }
 
     /// The deflators of `sig2`'s fold, the first slot's of each target, as
     /// the state stands before the row is learned, at the sizes the gate
     /// reads: none (every one 1) off the bound or under a hierarchical prior.
-    /// In lists lent from the thread ([`DEFLATOR_BUFS`]) and set back when
-    /// the value drops.
+    /// In lists lent from the thread ([`DEFLATOR_BUFS`]) only when needed,
+    /// and set back when the value drops.
     pub(super) fn sig2_deflators(&self, bound: bool) -> Sig2Deflators {
         if !bound || self.cfg.prior_weight.is_some() {
-            return Sig2Deflators::OFF;
+            return Sig2Deflators::Uniform(1.0);
         }
-        // A few targets each read from their Gram, as most models are: on
-        // the stack, with no list lent (the same values as the lists').
-        let m = self.cfg.n_targets;
-        if m <= SMALL_TARGETS {
-            let p = self.combo_coefficients(0);
-            if let Some(eps) = self.plain_eps(p) {
-                return Sig2Deflators { bufs: None, small: Some(eps) };
+        if self.win.is_none() {
+            if self.cfg.target_gaps != TargetGaps::Pairwise {
+                let grams = &self.acc.grams.grams;
+                // Single shared Gram (the common case, including multi-target
+                // models with no missing targets): one `n_kish` and one `sqrt`,
+                // held as a scalar with no TLS lend.
+                if grams.len() == 1 {
+                    let p = self.combo_coefficients(0);
+                    let eps = grams[0]
+                        .n_kish()
+                        .map_or(f64::INFINITY, |n| crate::bound_ratio(p, n));
+                    return Sig2Deflators::Uniform(eps);
+                }
+                // A few targets across multiple Grams: on the stack, no TLS lend.
+                if self.cfg.n_targets <= SMALL_TARGETS {
+                    let p = self.combo_coefficients(0);
+                    return Sig2Deflators::Small(self.plain_eps(p));
+                }
+            } else if let Some(n) = self.uniform_pairwise_n() {
+                let p = self.combo_coefficients(0);
+                let eps = n.map_or(f64::INFINITY, |n| crate::bound_ratio(p, n));
+                return Sig2Deflators::Uniform(eps);
             }
         }
         let mut b = DEFLATOR_BUFS.take().unwrap_or_default();
@@ -209,9 +222,21 @@ impl EwRidge {
                 .iter()
                 .map(|n| n.map_or(f64::INFINITY, |n| crate::bound_ratio(p, n))),
         );
-        Sig2Deflators {
-            bufs: Some(b),
-            small: None,
+        Sig2Deflators::Bufs(Some(b))
+    }
+
+    /// When unwindowed pairwise targets all hold bitwise identical weights
+    /// and squared weights, every target shares one `n_kish` (computed once,
+    /// with no TLS lend).
+    #[inline]
+    fn uniform_pairwise_n(&self) -> Option<Option<f64>> {
+        let wj = &self.acc.wj;
+        let &w0 = wj.first()?;
+        let wb = w0.to_bits();
+        if wj[1..].iter().all(|w| w.to_bits() == wb) && self.acc.tm.all_q_equal() {
+            Some(self.acc.tm.n_kish_of(0, w0))
+        } else {
+            None
         }
     }
 
@@ -219,10 +244,7 @@ impl EwRidge {
     /// where the gate reads each target's Gram as it stands (no window, no
     /// pairwise sizes): [`Self::gate_sizes_into`]'s last arm, in place.
     #[inline]
-    fn plain_eps(&self, p: f64) -> Option<[f64; SMALL_TARGETS]> {
-        if self.cfg.target_gaps == TargetGaps::Pairwise || self.win.is_some() {
-            return None;
-        }
+    fn plain_eps(&self, p: f64) -> [f64; SMALL_TARGETS] {
         let (of, grams) = (&self.acc.grams.of, &self.acc.grams.grams);
         let mut eps = [f64::INFINITY; SMALL_TARGETS];
         for (j, e) in eps.iter_mut().enumerate().take(self.cfg.n_targets) {
@@ -230,7 +252,7 @@ impl EwRidge {
                 .n_kish()
                 .map_or(f64::INFINITY, |n| crate::bound_ratio(p, n));
         }
-        Some(eps)
+        eps
     }
 
     /// Per slot, the spread's deflator `eps` as the state stands before the
@@ -244,17 +266,27 @@ impl EwRidge {
         }
         let nc = self.cfg.n_combos();
         out.clear();
-        if self.cfg.target_gaps != TargetGaps::Pairwise && self.win.is_none() {
-            let (of, grams) = (&self.acc.grams.of, &self.acc.grams.grams);
-            for j in 0..self.cfg.n_targets {
-                let n = grams[of[j]].n_kish();
-                for c in 0..nc {
-                    out.push(n.map_or(f64::INFINITY, |n| {
-                        crate::bound_ratio(self.combo_coefficients(c), n)
-                    }));
+        if self.win.is_none() {
+            if self.cfg.target_gaps != TargetGaps::Pairwise {
+                let (of, grams) = (&self.acc.grams.of, &self.acc.grams.grams);
+                if grams.len() == 1 {
+                    let n = grams[0].n_kish();
+                    self.push_uniform_spread_eps(n, nc, out);
+                    return true;
                 }
+                for j in 0..self.cfg.n_targets {
+                    let n = grams[of[j]].n_kish();
+                    for c in 0..nc {
+                        out.push(n.map_or(f64::INFINITY, |n| {
+                            crate::bound_ratio(self.combo_coefficients(c), n)
+                        }));
+                    }
+                }
+                return true;
+            } else if let Some(n) = self.uniform_pairwise_n() {
+                self.push_uniform_spread_eps(n, nc, out);
+                return true;
             }
-            return true;
         }
         crate::scratch::lend(&DEFLATOR_BUFS, |b| {
             self.gate_sizes_into(b);
@@ -267,6 +299,27 @@ impl EwRidge {
             }
         });
         true
+    }
+
+    /// Fill `out` with `n_targets` copies of one shared Kish size `n`'s
+    /// per-combo bound ratios.
+    #[inline]
+    fn push_uniform_spread_eps(&self, n: Option<f64>, nc: usize, out: &mut Vec<f64>) {
+        if nc == 1 {
+            let e = n.map_or(f64::INFINITY, |n| {
+                crate::bound_ratio(self.combo_coefficients(0), n)
+            });
+            out.resize(self.cfg.n_targets, e);
+        } else {
+            for c in 0..nc {
+                out.push(n.map_or(f64::INFINITY, |n| {
+                    crate::bound_ratio(self.combo_coefficients(c), n)
+                }));
+            }
+            for _ in 1..self.cfg.n_targets {
+                out.extend_from_within(0..nc);
+            }
+        }
     }
 }
 
@@ -289,43 +342,41 @@ pub(super) struct DeflatorBufs {
 }
 
 /// [`EwRidge::sig2_deflators`]: each target's deflator, or none.
-pub(super) struct Sig2Deflators {
-    bufs: Option<Box<DeflatorBufs>>,
-    /// A few targets' deflators, held in place ([`EwRidge::plain_eps`]).
-    small: Option<[f64; SMALL_TARGETS]>,
+pub(super) enum Sig2Deflators {
+    /// Every target shares one deflator: `1.0` when deflation is off, or the
+    /// single shared Gram's `bound_ratio(p, n)`.
+    Uniform(f64),
+    /// A few targets' deflators across multiple Grams, held on the stack
+    /// ([`EwRidge::plain_eps`]).
+    Small([f64; SMALL_TARGETS]),
+    /// General path lent from [`DEFLATOR_BUFS`] and returned on drop.
+    Bufs(Option<Box<DeflatorBufs>>),
 }
-
-/// The most coefficients a target's slots hold for
-/// [`EwRidge::first_solve_candidates`] to scan them before it reads Kish's
-/// size, a division.
-const SCAN_FIRST: usize = 16;
 
 /// The most targets whose deflators [`Sig2Deflators`] holds in place.
 const SMALL_TARGETS: usize = 4;
 
 impl Sig2Deflators {
-    /// No deflation: every `eps` 1.
-    const OFF: Self = Self {
-        bufs: None,
-        small: None,
-    };
-
     /// Target `j`'s first slot's `eps`: 1 off, infinite where its Kish size
     /// is not above `p + 1`.
     #[inline]
     pub(super) fn at(&self, j: usize) -> f64 {
-        if let Some(small) = &self.small {
-            return small.get(j).copied().unwrap_or(f64::INFINITY);
+        match self {
+            Self::Uniform(e) => *e,
+            Self::Small(eps) => eps.get(j).copied().unwrap_or(f64::INFINITY),
+            Self::Bufs(b) => b
+                .as_ref()
+                .map_or(1.0, |b| b.eps.get(j).copied().unwrap_or(f64::INFINITY)),
         }
-        self.bufs
-            .as_ref()
-            .map_or(1.0, |b| b.eps.get(j).copied().unwrap_or(f64::INFINITY))
     }
 }
 
 impl Drop for Sig2Deflators {
+    #[inline]
     fn drop(&mut self) {
-        if let Some(b) = self.bufs.take() {
+        if let Self::Bufs(slot) = self
+            && let Some(b) = slot.take()
+        {
             // After the thread's locals are gone the lists are dropped.
             let _ = DEFLATOR_BUFS.try_with(|c| c.set(Some(b)));
         }

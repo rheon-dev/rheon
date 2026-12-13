@@ -8,7 +8,7 @@
 use rheon_core::{Decay, InflationForm, Refusals};
 use serde::{Deserialize, Serialize};
 
-use super::{ModelKind, Spec};
+use super::{ArLags, ModelKind, Spec};
 use crate::span::Span;
 
 /// The words `error_inflation_form` takes, the default first.
@@ -98,6 +98,39 @@ impl Spec {
                 | ModelKind::VectorAr(_)
                 | ModelKind::Hawkes { .. }
         )
+    }
+
+    /// The parameters per target equation that the noise gate counts:
+    /// `k + fit_intercept` for linear regressions, adding lags for `ar`
+    /// (`k + lags.len() + fit_intercept`) and `vector_ar`
+    /// (`k + m * lags + fit_intercept`), and `1 + m * kernels` for `hawkes`
+    /// (base rate plus one kernel per node and decay).
+    pub fn gate_params(&self) -> usize {
+        match &self.model {
+            ModelKind::Ar { lags, .. } => {
+                let n_lags = match lags {
+                    ArLags::Order(p) => *p,
+                    ArLags::List(l) => l.len(),
+                };
+                self.k() + n_lags + usize::from(self.fit_intercept)
+            }
+            ModelKind::VectorAr(v) => {
+                self.k() + self.m() * v.lags + usize::from(self.fit_intercept)
+            }
+            ModelKind::Hawkes {
+                kernel_decays,
+                kernel_half_lives,
+                ..
+            } => {
+                let u = match (kernel_decays, kernel_half_lives) {
+                    (Some(b), _) => b.len(),
+                    (None, Some(h)) => h.spans().len(),
+                    (None, None) => 0,
+                };
+                1 + self.m() * u
+            }
+            _ => self.k() + usize::from(self.fit_intercept),
+        }
     }
 
     /// The form a new stream's models read: `bound` unless set.

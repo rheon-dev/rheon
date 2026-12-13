@@ -104,7 +104,7 @@ pub(super) fn kish_needed(edf: f64, max: f64) -> f64 {
 pub(super) fn solve_floor(spec: &Spec) -> f64 {
     match spec.min_weight {
         Some(_) => spec.min_periods_or_default(),
-        None => (spec.k() + usize::from(spec.fit_intercept)) as f64,
+        None => spec.gate_params() as f64,
     }
 }
 
@@ -161,7 +161,7 @@ pub(super) fn half_life_need(spec: &Spec, decay: Decay, at: &Unmet) -> f64 {
         h * (at.worst * at.worst - 1.0) / (max * max - 1.0) * s / (2.0 - s)
     } else {
         let d = d();
-        let k = (spec.k() + usize::from(spec.fit_intercept)) as f64;
+        let k = spec.gate_params() as f64;
         let n = k / (max * max - 1.0);
         let floor = d / -(1.0 - w / solve_floor(spec)).log2();
         let kish = to_size(d, n);

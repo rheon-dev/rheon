@@ -300,3 +300,244 @@ fn the_noise_gates_count_is_at_most_kishs_size_under_a_decay() {
         assert!(n <= s1 * s1 / s_w2m2 * (1.0 + 1e-12));
     }
 }
+
+/// Under `InflationForm::Bound` with decay `γ > 0`, `events_kish` reads
+/// `min(b_i[0]² / Q_{2,i}, (2 / (2 - γ G₀₀)) · b_i[0]² / Q_ii)`, held to
+/// the exact direct sums at every step (with uneven marks and quiet gaps),
+/// and `error_inflation_into` reads `bound_ratio(p, n_i)`.
+#[test]
+fn bound_events_kish_matches_direct_min_of_kish_and_t12() {
+    let mut c = cfg(2, &[1.5, 4.0]);
+    c.decay = Decay::Halflife(5.0);
+    let gamma = std::f64::consts::LN_2 / 5.0;
+    let mut m = Hawkes::new(c).unwrap();
+    m.set_inflation_form(crate::InflationForm::Bound);
+    let rows = [
+        (0.0, 1.0, 0.0),
+        (0.6, 2.5, 1.0),
+        (1.2, 0.0, 3.0),
+        (0.4, 1.5, 0.5),
+        (2.8, 0.0, 0.0),
+        (0.5, 2.0, 1.0),
+        (0.9, 1.0, 2.0),
+        (3.5, 0.5, 0.0),
+        (0.2, 1.0, 1.0),
+    ];
+    let mut t = 0.0;
+    let mut ev: [Vec<(f64, f64)>; 2] = [Vec::new(), Vec::new()];
+    let mut infl = Vec::new();
+    for (d, m0, m1) in rows {
+        t += d;
+        m.step(&[], &[Some(m0), Some(m1)], d, 1.0);
+        if m0 > 0.0 {
+            ev[0].push((t, m0));
+        }
+        if m1 > 0.0 {
+            ev[1].push((t, m1));
+        }
+        let g0 = (1.0 - (-gamma * t).exp()) / gamma;
+        let scale = 2.0 / (2.0 - gamma * g0).max(1.0);
+        let got = m.events_kish();
+        assert!(m.error_inflation_into(&mut infl));
+        let present = ev.iter().filter(|e| !e.is_empty()).count();
+        let p = (1 + present * 2) as f64;
+        for i in 0..2 {
+            let s1: f64 = ev[i]
+                .iter()
+                .map(|&(s, mk)| (-gamma * (t - s)).exp() * mk)
+                .sum();
+            let q1: f64 = ev[i]
+                .iter()
+                .map(|&(s, mk)| (-gamma * (t - s)).exp() * mk * mk)
+                .sum();
+            let q2: f64 = ev[i]
+                .iter()
+                .map(|&(s, mk)| (-2.0 * gamma * (t - s)).exp() * mk * mk)
+                .sum();
+            let want = if s1 > 0.0 {
+                (s1 * s1 / q2).min(scale * (s1 * s1 / q1))
+            } else {
+                0.0
+            };
+            assert!(
+                (got[i] - want).abs() <= 1e-12 * want.max(1.0),
+                "t={t} node {i}: got {} vs want {want}",
+                got[i]
+            );
+            let want_infl = crate::InflationForm::Bound
+                .ratio(p, want)
+                .unwrap_or(f64::INFINITY);
+            if want_infl.is_infinite() {
+                assert!(infl[i].is_infinite(), "t={t} node {i}: {}", infl[i]);
+            } else {
+                assert!(
+                    (infl[i] - want_infl).abs() <= 1e-12 * want_infl,
+                    "t={t} node {i}: {} vs {want_infl}",
+                    infl[i]
+                );
+            }
+        }
+    }
+}
+
+/// Silence burst & silence decay under `InflationForm::Bound`:
+/// 1. After a long quiet stretch (`γ G₀₀ → 1`, so `2/(2 - γ G₀₀) → 2`), a
+///    sudden burst of `k` unit-mark events reads `n = k` (clamped by
+///    `b₀² / Q₂`), never `2k`.
+/// 2. After enough events to open the gate, a long quiet stretch decays
+///    `n` toward zero (clamped by `(2/(2 - γ G₀₀)) · b₀² / Q`, since
+///    `b₀² / Q₂` alone is silence-invariant) and re-closes the gate.
+#[test]
+fn bound_events_kish_guards_silence_burst_and_silence_decay() {
+    let mut c = cfg(1, &[2.0]);
+    c.decay = Decay::Halflife(2.0);
+    // (1) Silence burst: 40 clock units (20 half-lives) of silence, then 3 events.
+    let mut burst = Hawkes::new(c.clone()).unwrap();
+    burst.set_inflation_form(crate::InflationForm::Bound);
+    burst.step(&[], &[Some(0.0)], 40.0, 1.0);
+    for _ in 0..3 {
+        burst.step(&[], &[Some(1.0)], 0.0, 1.0);
+    }
+    let n_burst = burst.events_kish()[0];
+    assert!(
+        (n_burst - 3.0).abs() < 1e-12,
+        "burst of 3 after silence must read 3, not 6: got {n_burst}"
+    );
+    let mut infl = Vec::new();
+    burst.error_inflation_into(&mut infl);
+    // p = 2, n = 3 = p + 1 -> bound ratio is infinite (gate held shut).
+    assert!(
+        infl[0].is_infinite(),
+        "expected infinite at n=3, p=2: {infl:?}"
+    );
+
+    // (2) Silence decay: 30 steady events open the gate, then 20 half-lives of silence.
+    let mut quiet = Hawkes::new(c).unwrap();
+    quiet.set_inflation_form(crate::InflationForm::Bound);
+    for i in 0..30 {
+        quiet.step(&[], &[Some(1.0)], if i == 0 { 0.0 } else { 0.1 }, 1.0);
+    }
+    let n_active = quiet.events_kish()[0];
+    assert!(
+        n_active > 15.0,
+        "expected active count > 15, got {n_active}"
+    );
+    quiet.error_inflation_into(&mut infl);
+    assert!(infl[0] < 2f64.sqrt(), "gate should be open: {}", infl[0]);
+
+    quiet.step(&[], &[Some(0.0)], 40.0, 1.0);
+    let n_decayed = quiet.events_kish()[0];
+    assert!(
+        n_decayed < 1e-4,
+        "after 20 half-lives of silence, count must decay toward 0: got {n_decayed}"
+    );
+    quiet.error_inflation_into(&mut infl);
+    assert!(
+        infl[0].is_infinite(),
+        "gate must re-close after silence: {}",
+        infl[0]
+    );
+}
+
+/// Without decay (`γ = 0`) and under windows (`window_events`, `window_clock`),
+/// `InflationForm::Bound` omits `q2` (0 bytes in state), reads exact
+/// `(Σ m)² / Σ m²`, and applies `bound_ratio`.
+#[test]
+fn bound_without_decay_or_windowed_omits_q2_and_is_exact() {
+    let cases = [
+        cfg(1, &[2.0]),
+        HawkesCfg {
+            window_events: Some(5),
+            ..cfg(1, &[2.0])
+        },
+        HawkesCfg {
+            window_clock: Some(3.0),
+            ..cfg(1, &[2.0])
+        },
+    ];
+    let marks = [1.0, 2.0, 0.5, 3.0, 1.0, 1.5, 2.0];
+    for c in cases {
+        let mut m = Hawkes::new(c.clone()).unwrap();
+        m.set_inflation_form(crate::InflationForm::Bound);
+        for (i, &mk) in marks.iter().enumerate() {
+            m.step(&[], &[Some(mk)], if i == 0 { 0.0 } else { 0.4 }, 1.0);
+        }
+        assert!(m.q2.is_empty(), "q2 must stay empty when gamma == 0");
+        let bytes = rmp_serde::to_vec_named(&m.state()).unwrap();
+        assert!(
+            !bytes.windows(2).any(|w| w == b"q2"),
+            "q2 must be omitted from serialized state when empty"
+        );
+        let back = Hawkes::restore(&rmp_serde::from_slice(&bytes).unwrap()).unwrap();
+        assert_eq!(back, m);
+        // Active slice of marks in the observation:
+        let active: &[f64] = if c.window_events.is_some() {
+            &marks[marks.len() - 5..]
+        } else {
+            // Total span is 6 * 0.4 = 2.4 < 3.0, so all marks remain in clock window.
+            &marks
+        };
+        let s1: f64 = active.iter().sum();
+        let s2: f64 = active.iter().map(|v| v * v).sum();
+        let want = s1 * s1 / s2;
+        assert!(
+            (m.events_kish()[0] - want).abs() <= 1e-12 * want,
+            "{} vs {want}",
+            m.events_kish()[0]
+        );
+        let mut infl = Vec::new();
+        m.error_inflation_into(&mut infl);
+        let want_infl = crate::InflationForm::Bound
+            .ratio(2.0, want)
+            .unwrap_or(f64::INFINITY);
+        assert!((infl[0] - want_infl).abs() <= 1e-12 * want_infl);
+    }
+}
+
+/// Schema-73 / `InSample` states omit `q2`, keep `b₀² / Q_ii` to the bit, and
+/// `restore` rejects mismatched `q2` shapes.
+#[test]
+fn in_sample_keeps_raw_ratio_to_the_bit_and_restore_checks_q2_shape() {
+    let mut c = cfg(2, &[1.5]);
+    c.decay = Decay::Halflife(4.0);
+    let mut ins = Hawkes::new(c.clone()).unwrap();
+    let mut bnd = Hawkes::new(c).unwrap();
+    bnd.set_inflation_form(crate::InflationForm::Bound);
+    for (d, m0, m1) in [(0.0, 1.0, 2.0), (0.8, 0.5, 1.0), (1.3, 2.0, 0.5)] {
+        ins.step(&[], &[Some(m0), Some(m1)], d, 1.0);
+        bnd.step(&[], &[Some(m0), Some(m1)], d, 1.0);
+    }
+    assert!(ins.q2.is_empty());
+    assert_eq!(bnd.q2.len(), 2);
+    // InSample matches b_i[0]^2 / Q_ii bit-for-bit.
+    let stride = 1 + 2;
+    let mut ins_infl = Vec::new();
+    ins.error_inflation_into(&mut ins_infl);
+    assert_eq!(ins_infl.len(), 2);
+    for (i, &got) in ins_infl.iter().enumerate() {
+        let s = ins.b[i * stride];
+        let q = ins.q[tri(i, i)];
+        let ne = s * s / q;
+        assert_eq!(ins.events_kish()[i].to_bits(), ne.to_bits());
+        assert_eq!(got.to_bits(), (1.0 + 3.0 / ne).sqrt().to_bits());
+    }
+    // Bound state round-trips through named and positional msgpack.
+    let named = rmp_serde::to_vec_named(&bnd.state()).unwrap();
+    assert!(named.windows(2).any(|w| w == b"q2"));
+    assert_eq!(
+        Hawkes::restore(&rmp_serde::from_slice(&named).unwrap()).unwrap(),
+        bnd
+    );
+    let pos = rmp_serde::to_vec(&bnd.state()).unwrap();
+    assert_eq!(
+        Hawkes::restore(&rmp_serde::from_slice(&pos).unwrap()).unwrap(),
+        bnd
+    );
+    // Damaged q2 shapes are refused by restore.
+    let mut bad_bound = bnd.clone();
+    bad_bound.q2.clear();
+    assert!(Hawkes::restore(&bad_bound.state()).is_err());
+    let mut bad_ins = ins.clone();
+    bad_ins.q2 = vec![1.0, 1.0];
+    assert!(Hawkes::restore(&bad_ins.state()).is_err());
+}

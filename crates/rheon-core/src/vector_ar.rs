@@ -609,8 +609,9 @@ impl VectorAr {
         match (self.cfg.select, self.last.order, self.last.n_kish) {
             (Some(_), Some(q), Some(n)) if n > 0.0 => {
                 let edf = self.cfg.shape().params(q) as f64;
+                let v = self.fit.inflation_form().ratio(edf, n).unwrap_or(f64::NAN);
                 out.clear();
-                out.resize(k, (1.0 + edf / n).sqrt());
+                out.resize(k, v);
             }
             (Some(_), _, _) => {
                 out.clear();
@@ -1034,7 +1035,31 @@ impl OnlineModel for VectorAr {
         self.fit.set_inflation_form(form);
     }
 
+    /// Under the bound, each target's spread deflator: under `select`, the
+    /// chosen order's parameter count over its Kish size (infinite when not
+    /// defined or no order is chosen), matching `ar`; without `select`, the
+    /// inner fit's own (infinite while not defined).
     fn spread_inflation_into(&self, out: &mut Vec<f64>) -> bool {
+        if !self.fit.inflation_form().is_bound() {
+            return false;
+        }
+        let k = self.cfg.n_targets;
+        if !self.defined {
+            out.clear();
+            out.resize(k, f64::INFINITY);
+            return true;
+        }
+        if self.cfg.select.is_some() {
+            let v = match (self.last.order, self.last.n_kish) {
+                (Some(q), Some(n)) if !self.last.chosen.is_empty() => {
+                    crate::bound_ratio(self.cfg.shape().params(q) as f64, n)
+                }
+                _ => f64::INFINITY,
+            };
+            out.clear();
+            out.resize(k, v);
+            return true;
+        }
         OnlineModel::spread_inflation_into(&self.fit, out)
     }
 

@@ -1794,7 +1794,7 @@ GOLDEN: dict[str, float | str | None] = {
     "hawkes.intensity_y0@119": None,
     "hawkes.intensity_x0@25": None,
     "hawkes.intensity_x0@60": None,
-    "hawkes.intensity_x0@119": None,
+    "hawkes.intensity_x0@119": 0.3302834393846523,
     "hawkes.weight_sum@25": 8.573837237596514,
     "hawkes.weight_sum@60": 13.244185655943454,
     "hawkes.weight_sum@119": 15.09397614533663,

@@ -149,7 +149,7 @@ fn the_bound_fixtures_freeze_the_current_form() {
         ),
         (
             "bank_bound_events",
-            &[".bound_warmup", "inflation_form"][..],
+            &[".bound_warmup", "inflation_form", ".q2"][..],
         ),
     ] {
         let f = frozen::ALL

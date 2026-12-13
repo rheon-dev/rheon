@@ -4807,7 +4807,7 @@ fn run_instance(
                     // Under a prior the gate reads `edf / n` (the fit given
                     // the prior), the in-sample form's notice.
                     bound: (inst.bound_warmup && !inst.spec.model.has_dynamic_prior())
-                        .then(|| (inst.spec.k() + usize::from(inst.spec.fit_intercept)) as f64),
+                        .then(|| inst.spec.gate_params() as f64),
                     row_lam: inst.spec.clock.is_none().then(|| inst.decay.factor(1.0)),
                 })
                 .filter(|u| u.stays_shut(inst.spec));

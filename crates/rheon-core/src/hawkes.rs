@@ -89,11 +89,16 @@
 //!
 //! **The noise gate.** A system that solves says the solve kept digits,
 //! not that the events identify the fit to any precision: two events give
-//! one. The stream's noise gate reads each node's `sqrt(1 + p / n_i)`
-//! ([`Hawkes::events_kish`]), `p` the node's parameters and `n_i` the
-//! count of its events, and by default withholds a node's intensity while
-//! that is at or above `sqrt(2)`: while its events are no more than its
-//! parameters.
+//! one. Under [`crate::InflationForm::Bound`] (the default on a spec), the
+//! stream's noise gate reads each node's `sqrt(1 + p / (n_i - p - 1))`
+//! ([`Hawkes::events_kish`]), `p` the node's parameters and `n_i` its
+//! effective event count (`(Σ m)² / Σ m²` without decay or under a window,
+//! and `min(b_i[0]² / Q_{2,i}, (2 / (2 - γ G₀₀)) · b_i[0]² / Q_ii)` under
+//! decay `γ > 0`, where `Q_{2,i} = Σ w² m_i²` decays by `f²`), infinite
+//! until `n_i > p + 1`, and by default withholds while that is at or above
+//! `sqrt(2)`. Under [`crate::InflationForm::InSample`] (and states saved
+//! before the bound), it reads `sqrt(1 + p / n_i)` with `n_i = b_i[0]² /
+//! Q_ii`.
 //!
 //! **The weight.** A row's weight decides only whether its events are
 //! learned: 0 learns nothing and counts in no clock (hard rule 9: the
@@ -648,6 +653,14 @@ pub struct Hawkes {
     /// a state saved before the bound, and then not written.
     #[serde(default, skip_serializing_if = "in_sample")]
     inflation_form: crate::InflationForm,
+    /// `Q_{2,i} = Σ w² m_i²` per node under decay and
+    /// [`crate::InflationForm::Bound`]: Kish's denominator for each node's
+    /// effective event count. Placed after `inflation_form` so positional
+    /// msgpack (`rmp_serde::to_vec`) always stays aligned: empty (and
+    /// omitted) whenever `inflation_form` is `InSample`, under no decay, and
+    /// under windows.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    q2: Vec<f64>,
     /// The next row's stamp, which a step takes; and the warning raised and
     /// not yet taken. Never state: neither is held between two calls.
     #[serde(skip)]
@@ -805,6 +818,7 @@ impl Hawkes {
             r: vec![0.0; k],
             b: vec![0.0; n * (1 + k)],
             q: vec![0.0; n * (n + 1) / 2],
+            q2: Vec::new(),
             g0: 0.0,
             w_sum: 0.0,
             window: (cfg.window_events.is_some() || cfg.window_clock.is_some())
@@ -850,18 +864,21 @@ impl Hawkes {
     }
 
     /// The bytes of the numbers a model of this shape holds at most: its
-    /// running sums, `8 (k + D (1 + k) + D (D + 1) / 2 + 2)`, and a full
-    /// window of `W` rows with an event, `8 W (2 + D + k)`, with its sum `B`,
-    /// its two clocks and its weight, `8 (k + 3)`. The one part whose size the
-    /// data could set is the window's rows, and `W` bounds it, so this is
-    /// known from the settings alone. A window of clock units is not
-    /// bounded by its settings: see [`Self::clock_state_bytes`]. Past what a
-    /// `u64` counts it reads `u64::MAX`, which no cap takes.
+    /// running sums, `8 (k + D (1 + k) + D (D + 1) / 2 + 2)`, plus `8 D`
+    /// for `q2` on a non-windowed decaying model under the bound gate, or a
+    /// full window of `W` rows with an event, `8 W (2 + D + k)`, with its
+    /// sum `B`, its two clocks and its weight, `8 (k + 3)`. The one part
+    /// whose size the data could set is the window's rows, and `W` bounds
+    /// it, so this is known from the settings alone. A window of clock units
+    /// is not bounded by its settings: see [`Self::clock_state_bytes`]. Past
+    /// what a `u64` counts it reads `u64::MAX`, which no cap takes.
     pub fn state_bytes(n_targets: usize, n_decays: usize, window_events: Option<usize>) -> u64 {
         let n = n_targets as u64;
         let k = n.saturating_mul(n_decays as u64);
-        Self::sums_bytes(n, k)
-            .saturating_add(window_events.map_or(0, |w| Self::window_bytes(n, k, w as u64)))
+        Self::sums_bytes(n, k).saturating_add(match window_events {
+            Some(w) => Self::window_bytes(n, k, w as u64),
+            None => n.saturating_mul(8),
+        })
     }
 
     /// The bytes a window of clock units holds with `rows` event rows in it:
@@ -936,22 +953,57 @@ impl Hawkes {
         }
     }
 
-    /// Each node's count of the events its fit rests on: `n_i = (Σ w m)² /
-    /// Σ w m²` over its events, `w` each event's weight in the fit (its
-    /// decay, 1 in a window) and `m` its mark, read from `b_i[0] = Σ w m`
-    /// and `Q_ii = Σ w m²` with no state of its own. Where nothing decays
-    /// (no `half_life`, or a window) it is Kish's effective size of the
-    /// node's events weighted by their marks, exactly: their count at unit
-    /// marks. Under a decay Kish's size has `w² m²` below, which the state
-    /// does not hold; `w m² ≥ w² m²` as `w ≤ 1`, so `n_i` is at most Kish's
-    /// size (half of it on a steady stream of many half-lives) and a gate
-    /// read from it never opens before Kish's would. 0 for a node with no
-    /// event in the observation.
+    /// Set the noise gate's statistic ([`crate::InflationForm`]). A spec sets
+    /// `Bound` on every model it builds; a state keeps it. Under `Bound` with
+    /// exponential decay (`γ > 0`), `q2` is allocated to track `Σ w² m²` per
+    /// node; otherwise it stays empty.
+    pub fn set_inflation_form(&mut self, form: crate::InflationForm) {
+        self.inflation_form = form;
+        if form.is_bound() && self.gamma() > 0.0 {
+            if self.q2.is_empty() {
+                self.q2 = vec![0.0; self.cfg.n_targets];
+            }
+        } else {
+            self.q2.clear();
+        }
+    }
+
+    /// Node `i`'s effective event count for the noise gate:
+    /// - under [`crate::InflationForm::InSample`] (and states saved before the
+    ///   bound), `b_i[0]² / Q_ii` to the bit;
+    /// - under [`crate::InflationForm::Bound`] without decay (`γ = 0`) or
+    ///   under a window, `b_i[0]² / Q_ii = (Σ m)² / Σ m²`;
+    /// - under [`crate::InflationForm::Bound`] with decay (`γ > 0`),
+    ///   `min(b_i[0]² / Q_{2,i}, (2 / (2 - γ G₀₀)) · b_i[0]² / Q_ii)`,
+    ///   which matches Kish's size in steady state, never overstates a burst
+    ///   after a quiet stretch, and decays toward zero during silence.
+    fn node_events_kish(&self, i: usize) -> f64 {
+        let stride = 1 + self.cfg.n_targets * self.cfg.kernel_decays.len();
+        let s = self.b[i * stride];
+        let q = self.q[tri(i, i)];
+        let raw = Self::kish_of(s, q);
+        if !self.inflation_form.is_bound() {
+            return raw;
+        }
+        let gamma = self.gamma();
+        if gamma == 0.0 || self.q2.is_empty() {
+            return raw;
+        }
+        let n_kish = Self::kish_of(s, self.q2[i]);
+        let denom = (2.0 - gamma * self.g0).max(1.0);
+        let n_t12 = (2.0 / denom) * raw;
+        n_kish.min(n_t12)
+    }
+
+    /// Each node's effective count of the events its fit rests on (0 for a
+    /// node with no event in the observation). Under
+    /// [`crate::InflationForm::Bound`] without decay or under a window it is
+    /// `(Σ m)² / Σ m²` (Kish's size weighted by marks); under decay `γ > 0`
+    /// it is `min(b_i[0]² / Q_{2,i}, (2 / (2 - γ G₀₀)) · b_i[0]² / Q_ii)`.
+    /// Under [`crate::InflationForm::InSample`] it is `b_i[0]² / Q_ii`.
     pub fn events_kish(&self) -> Vec<f64> {
-        let (n, _, k) = self.cfg.dims();
-        let p = 1 + k;
-        (0..n)
-            .map(|i| Self::kish_of(self.b[i * p], self.q[tri(i, i)]))
+        (0..self.cfg.n_targets)
+            .map(|i| self.node_events_kish(i))
             .collect()
     }
 
@@ -1087,10 +1139,18 @@ impl Hawkes {
         }
     }
 
-    /// Learn one row's events into `r`, `b`, `q`: each node's mark `m > 0`
-    /// adds `m φ(t−)` to its `b` and `m m_l` to its `Q`, from `R` before any of
-    /// the row's events, then raises its `R` by `m β`.
-    fn learn_marks(betas: &[f64], marks: &[f64], r: &mut [f64], b: &mut [f64], q: &mut [f64]) {
+    /// Learn one row's events into `r`, `b`, `q` (and `q2` when non-empty):
+    /// each node's mark `m > 0` adds `m φ(t−)` to its `b`, `m m_l` to its
+    /// `Q`, and `m²` to its `Q₂`, from `R` before any of the row's events,
+    /// then raises its `R` by `m β`.
+    fn learn_marks(
+        betas: &[f64],
+        marks: &[f64],
+        r: &mut [f64],
+        b: &mut [f64],
+        q: &mut [f64],
+        q2: &mut [f64],
+    ) {
         let u_n = betas.len();
         let k = r.len();
         let p = 1 + k;
@@ -1105,6 +1165,9 @@ impl Hawkes {
                     if ml > 0.0 {
                         q[tri(j, l)] += m * ml;
                     }
+                }
+                if let Some(q2j) = q2.get_mut(j) {
+                    *q2j += m * m;
                 }
             }
         }
@@ -1283,7 +1346,7 @@ impl Hawkes {
             if row > 0 {
                 decay(r, w.gap_before(row));
             }
-            Self::learn_marks(betas, &marks[row * n..(row + 1) * n], r, b, q);
+            Self::learn_marks(betas, &marks[row * n..(row + 1) * n], r, b, q, &mut []);
         }
         decay(r, w.newest_age(0.0));
     }
@@ -1347,6 +1410,7 @@ impl Hawkes {
                 &mut self.r,
                 &mut self.b,
                 &mut self.q,
+                &mut [],
             );
         }
         let gap = w.last;
@@ -1404,6 +1468,12 @@ impl Hawkes {
         }
         for v in self.b.iter_mut().chain(self.q.iter_mut()) {
             *v *= f;
+        }
+        if !self.q2.is_empty() {
+            let f2 = f * f;
+            for v in &mut self.q2 {
+                *v *= f2;
+            }
         }
         self.g0 = f * self.g0 + Self::g0_step(gamma, d_clock);
         // The clock since the newer block's start runs only while the
@@ -1727,6 +1797,7 @@ impl OnlineModel for Hawkes {
                 &mut self.r,
                 &mut self.b,
                 &mut self.q,
+                &mut self.q2,
             );
         } else {
             let marks: Vec<f64> = (0..n)
@@ -1738,6 +1809,7 @@ impl OnlineModel for Hawkes {
                 &mut self.r,
                 &mut self.b,
                 &mut self.q,
+                &mut self.q2,
             );
         }
         debug_assert_eq!(self.r.len(), k);
@@ -1774,12 +1846,14 @@ impl OnlineModel for Hawkes {
         }
     }
 
-    /// Each node's noise-gate statistic, `sqrt(1 + p / n_i)`: `p = 1 + D' U`
-    /// the parameters of the node's fit (its base rate and a kernel for each
-    /// decay of each of the `D'` nodes not struck from the system), over
-    /// `n_i = (Σ w m)² / Σ w m²`, read from the node's `b_i[0]` and `Q_ii`
-    /// as the state stands (see [`Self::events_kish`]). Infinite for a node
-    /// with no event in the observation.
+    /// Each node's noise-gate statistic: `sqrt(1 + p / (n_i - p - 1))`
+    /// under [`crate::InflationForm::Bound`] (`sqrt(1 + p / n_i)` under
+    /// [`crate::InflationForm::InSample`]), where `p = 1 + D' U` is the
+    /// parameters of the node's fit (its base rate and a kernel for each
+    /// decay of each of the `D'` nodes not struck from the system) and `n_i`
+    /// is the node's effective event count ([`Self::events_kish`]). Infinite
+    /// for a node with no event in the observation, or under `Bound` until
+    /// `n_i > p + 1`.
     fn error_inflation_into(&self, out: &mut Vec<f64>) -> bool {
         out.clear();
         let n = self.cfg.n_targets;
@@ -1791,23 +1865,16 @@ impl OnlineModel for Hawkes {
             None => self.fired.iter().filter(|&&f| f != FIRED_NEVER).count(),
         };
         let p = (1 + present * self.cfg.kernel_decays.len()) as f64;
-        let stride = 1 + n * self.cfg.kernel_decays.len();
         let form = self.inflation_form;
         out.extend((0..n).map(|i| {
-            let ne = Self::kish_of(self.b[i * stride], self.q[tri(i, i)]);
+            let ne = self.node_events_kish(i);
             form.ratio(p, ne).unwrap_or(f64::INFINITY)
         }));
         true
     }
 
-    /// Under the bound, the gate's statistic is the spread's deflator: `p`
-    /// is the parameters' count, not an `edf` read lazily.
-    fn spread_inflation_into(&self, out: &mut Vec<f64>) -> bool {
-        self.inflation_form.is_bound() && self.error_inflation_into(out)
-    }
-
     fn set_inflation_form(&mut self, form: crate::InflationForm) {
-        self.inflation_form = form;
+        Hawkes::set_inflation_form(self, form);
     }
 
     fn take_state_warning(&mut self) -> Option<(u64, u64)> {
@@ -1855,9 +1922,15 @@ impl OnlineModel for Hawkes {
                 let mut m = (**m).clone();
                 crate::model::check_cfg("hawkes", m.cfg.validate())?;
                 let (n, _, k) = m.cfg.dims();
+                let want_q2 = if m.inflation_form.is_bound() && m.gamma() > 0.0 {
+                    n
+                } else {
+                    0
+                };
                 let shaped = m.r.len() == k
                     && m.b.len() == n * (1 + k)
                     && m.q.len() == n * (n + 1) / 2
+                    && m.q2.len() == want_q2
                     && match (&m.window, m.cfg.window_events, m.cfg.window_clock) {
                         (None, None, None) => true,
                         (Some(w), cap, clock) if cap.is_some() || clock.is_some() => {

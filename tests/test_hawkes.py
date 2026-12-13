@@ -348,21 +348,20 @@ def test_two_nodes_on_the_same_rows_report_nothing():
     df = pl.DataFrame({"t": t, "n0": np.ones(n), "n1": np.ones(n)})
     out = rp.ModelBank([_spec()]).fit_predict(df).unnest("h")
     assert out["intensity_n0"].is_null().all()
-    # Held by the noise gate while Kish's size of a node's events is no more
-    # than `2p + 1`, 11 for its five parameters (twelve rows with no decay,
-    # thirteen under this half-life of 30, whose count it reads as `Σ w`),
+    # Held by the noise gate while a node's effective event count is no more
+    # than `2p + 1`, 11 for its five parameters (twelve rows at unit marks
+    # and half-life 30, where `min(n_kish, n_t12)` passes 11 on row 12),
     # and then by the fit, which they do not identify.
     reasons = out["withheld_reason"].to_list()
-    assert reasons[:13] == ["above_max_error_inflation"] * 13, reasons[:14]
-    assert all(r == "not_identified" for r in reasons[13:]), reasons[:16]
+    assert reasons[:12] == ["above_max_error_inflation"] * 12, reasons[:14]
+    assert all(r == "not_identified" for r in reasons[12:]), reasons[:16]
     apart = df.with_columns(pl.Series("n1", (np.arange(n) % 2).astype(float)))
     out = rp.ModelBank([_spec()]).fit_predict(apart).unnest("h")
     assert out["intensity_n0"].drop_nulls().len() > 250
     # Past the noise gate's first rows, nothing is withheld: `n1`, on every
-    # other row, passes `2p + 1` events after 24 rows with no decay, and
-    # under it after 32, as the gate reads the decayed count `Σ w`, at most
-    # Kish's size.
-    late = out.slice(32)
+    # other row, passes `2p + 1` events after 24 rows (at half-life 30 its
+    # Kish size reaches 11.49 on row 24).
+    late = out.slice(24)
     assert late.filter(pl.col("intensity_n0").is_not_null())["withheld_reason"].is_null().all()
 
 

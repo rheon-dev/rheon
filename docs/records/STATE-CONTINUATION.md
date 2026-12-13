@@ -1751,7 +1751,7 @@ load. `crates/rheon-core/tests/state_fixtures_parts/kish.rs` (`KISH_73`,
 (`kept_73`, `tier_a_73`, `WITHIN_73`) hold it, called from
 `every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes`.
 
-A sixty-fifth, the user's (granted 2026-12-12 for the review's adoption
+Exception NN, the user's (granted 2026-12-12 for the review's adoption
 fixes; review 1211, STR-03, branch `rv-ewridge-warmup`): a grid's
 `emit_selected` and `emit_averaged` read among the slots that predict on
 the row. A slot a gate withheld (`min_weight`, the noise gate) could hold

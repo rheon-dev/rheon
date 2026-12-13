@@ -149,6 +149,7 @@ impl EwRidge {
             residual_held: ResidualHeld::default(),
             step_prior: StepPrior::default(),
             settle_held: SettleHeld::default(),
+            all_fit: self.all_fit,
         }
     }
 
@@ -247,6 +248,7 @@ impl EwRidge {
             residual_held,
             step_prior,
             settle_held,
+            all_fit,
         } = into;
         cfg.clone_from(&self.cfg);
         acc.clone_from(&self.acc);
@@ -274,6 +276,7 @@ impl EwRidge {
         *residual_held = ResidualHeld::default();
         *step_prior = StepPrior::default();
         *settle_held = SettleHeld::default();
+        *all_fit = self.all_fit;
         if let (Some(src), Some(dst)) = (self.win.as_ref(), win.as_mut()) {
             dst.clock = src.clock;
             src.snaps

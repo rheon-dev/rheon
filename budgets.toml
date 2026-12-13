@@ -1658,7 +1658,7 @@ learned_clock = { budget = 8.125 }
 scored_clock = { budget = 8.0 }
 settled_frac = { budget = 8.0 }
 weight_sum = { budget = 8.0 }
-withheld_reason = { budget = 4.0 }
+withheld_reason = { budget = 4.125 }
 known_clock = { budget = 8.0 }
 
 [memory.expectile]
@@ -4348,3 +4348,11 @@ to = 2373059
 date = 2026-12-11
 reason = "PLAN 538's smooth_span, the smoother on the clock: each learned row of every spec tests whether it closes spans before the step, before a row only scored and after it, the work out of line. Raised by this push's own move only: CI's Linux count 2,406,332 at ecf36f0a4 (run 48865554409) and 2,413,358 at 889d81209 (run 48897671159), +7,026 (+0.29%). Traced on arm64 (retired instructions of the case's block, least of 15 runs, median of four processes) over the merges of ecf36f0a4..889d81209: 596's PIT f4cf6f3aa -0.20% (2,390,030 -> 2,385,422), small-fixes 4e09c88a3 flat (2,385,309), smooth-span bc9aafe69 +0.49% (2,396,947), 2031262f8 and the ci-fix merge flat (2,396,876, 2,397,209). Passing the instance whole to an out-of-line span write was tried and does not compile beside the row loop's borrow of its scratch; the three tests are the feature's price. Not raised: the earlier +1.7% since b64ac4f90 (2,366,033; 2,383,037 at 73ea0d613, 2,406,613 at 47f024631), which rode inside the tolerance and is not traced here"
 changelog = "The smoother on the clock costs a bank's row without it about 0.5%"
+
+[[raised]]
+key = "memory.hawkes.withheld_reason"
+from = 4.0
+to = 4.125
+date = 2026-12-13
+reason = "Commit a39b55d04 tightened memory.hawkes.withheld_reason from 4.125 to 4.0 only because the pre-existing factor-of-2 undercount in Hawkes::events_kish caused the bound gate to withhold 100% of rows (dropping the validity bitmap). Adding q2 restores steady-state Kish sizing so hawkes serves rows again (1,773 intensity_y, 134 intensity_z, 30 unwithheld of 20,000), restoring the original 4.125 bytes/row budget from main"
+changelog = "restoring `memory.hawkes.withheld_reason` from 4.0 to 4.125 bytes/row for the validity bitmap"

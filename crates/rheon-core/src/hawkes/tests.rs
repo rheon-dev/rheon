@@ -545,16 +545,24 @@ fn the_state_never_passes_the_bytes_its_settings_give() {
             _ => 0,
         }
     }
-    for (n, betas, window) in [
-        (1usize, vec![1.0, 5.0], None),
-        (2, vec![0.7, 4.0, 15.0], None),
-        (1, vec![1.0, 5.0], Some(7usize)),
-        (3, vec![2.0, 9.0], Some(40)),
+    for (n, betas, window, decayed) in [
+        (1usize, vec![1.0, 5.0], None, false),
+        (2, vec![0.7, 4.0, 15.0], None, false),
+        (1, vec![1.0, 5.0], None, true),
+        (2, vec![0.7, 4.0, 15.0], None, true),
+        (1, vec![1.0, 5.0], Some(7usize), false),
+        (3, vec![2.0, 9.0], Some(40), false),
     ] {
         let mut c = cfg(n, &betas);
         c.window_events = window;
+        if decayed {
+            c.decay = Decay::Halflife(20.0);
+        }
         let bound = Hawkes::state_bytes(n, betas.len(), window);
         let mut m = Hawkes::new(c).unwrap();
+        if decayed {
+            m.set_inflation_form(crate::InflationForm::Bound);
+        }
         let mut most = 0;
         for (d, y) in stream(n, 3000, 41) {
             m.step(&[], &y, d, 1.0);
@@ -562,7 +570,15 @@ fn the_state_never_passes_the_bytes_its_settings_give() {
             let v = rmpv::decode::read_value(&mut bytes.as_slice()).unwrap();
             most = most.max(8 * floats(&v));
         }
-        assert_eq!(most, bound, "{n} nodes, {betas:?}, window {window:?}");
+        let want = if window.is_none() && !decayed {
+            bound - 8 * n as u64
+        } else {
+            bound
+        };
+        assert_eq!(
+            most, want,
+            "{n} nodes, {betas:?}, window {window:?}, decayed {decayed}"
+        );
     }
 }
 

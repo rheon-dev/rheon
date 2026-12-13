@@ -852,6 +852,12 @@ pub struct EwRidge {
     /// ([`OnlineModel::hold_settle`]). Not state.
     #[serde(skip)]
     settle_held: settle::SettleHeld,
+    /// Whether every slot in `beta` has a finite (non-NaN) fit: maintained on
+    /// solve, [`Self::forget_coefficients`] and [`Self::restore_owned`] so
+    /// hot-path warm-up checks skip scanning `beta` once every slot is fit.
+    /// Not state; rebuilt on load.
+    #[serde(skip)]
+    all_fit: bool,
 }
 
 impl Serialize for EwRidge {
@@ -1290,6 +1296,7 @@ impl EwRidge {
             identify_limit: None,
             inflation_form: crate::InflationForm::InSample,
             settle_held: settle::SettleHeld::default(),
+            all_fit: false,
             cfg,
         })
     }
@@ -1411,6 +1418,7 @@ impl EwRidge {
                 slot.fill(f64::NAN);
             }
         }
+        self.all_fit = false;
     }
 
     pub fn cfg(&self) -> &EwRidgeCfg {
@@ -2084,6 +2092,7 @@ impl EwRidge {
             // stood there, so the row after a gap reported the row before's
             // `support_coef` beside a fit of NaN (review round 4, CA1).
             self.beta = Some(Fit(vec![vec![f64::NAN; k_total]; slots]));
+            self.all_fit = false;
             *spare_fit_box.get() = beta;
             self.spare_fit.put(spare_fit_box);
             for slot in 0..slots {
@@ -2354,6 +2363,7 @@ impl EwRidge {
         }
         self.solve_failures += failures;
         // The fit this one replaces keeps its storage for the next solve's.
+        self.all_fit = beta.iter().all(|slot| slot.iter().all(|v| !v.is_nan()));
         let prev = self.beta.replace(Fit(beta)).map_or_else(Vec::new, |f| f.0);
         let spare = spare_fit_box.get();
         if prev.len() * k_total > KEEP_ENTRIES {
@@ -6145,7 +6155,7 @@ impl OnlineModel for EwRidge {
         }
         // Read before the row moves the target weights.
         let own_first = !bound && self.own_first_solve(y, lam, weight);
-        let first_candidates = if bound {
+        let first_candidates = if bound && !self.all_fit {
             self.first_solve_candidates(y, weight)
         } else {
             Vec::new()
@@ -6164,7 +6174,8 @@ impl OnlineModel for EwRidge {
         if late {
             self.acc.forget_runs();
         }
-        let own_first = own_first || self.any_candidate_reached(&first_candidates);
+        let own_first = own_first
+            || (!first_candidates.is_empty() && self.any_candidate_reached(&first_candidates));
 
         // ---- solve schedule ----
         // The clock since the last solve, on the row's stamp (task 180).
@@ -6440,6 +6451,10 @@ impl OnlineModel for EwRidge {
                 } else {
                     vec![0.0; k]
                 };
+                m.all_fit = m
+                    .beta
+                    .as_ref()
+                    .is_some_and(|b| b.0.iter().all(|slot| slot.iter().all(|v| !v.is_nan())));
                 m.refactor();
                 Ok(m)
             }

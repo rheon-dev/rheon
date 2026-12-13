@@ -71,7 +71,17 @@ functions or window operators, outside the `Moves:` grammar.
   first fit (`tests/test_second_opinion_warmup_gate.py`); the first solve
   at Kish's size at weights from `1e-3` to 100
   (`crates/rheon-core/src/ewridge/warmup_tests.rs`).
-  `error_inflation_form="in_sample"` keeps the old form. A state saved
+  `error_inflation_form="in_sample"` keeps the old form. On `hawkes` under
+  `bound` and exponential decay `γ > 0`, the model also tracks
+  `Q_{2,i} = Σ w² m_i²` (`8 D` bytes; omitted under no decay, windows, and
+  `in_sample` states) and reads each node's effective event count as
+  `min(b_i[0]² / Q_{2,i}, (2 / (2 - γ G₀₀)) · b_i[0]² / Q_ii)`, fixing the
+  steady-state factor-of-2 undercount of `b_i[0]² / Q_ii` while still
+  decaying during silence and never overstating a burst after silence;
+  `vector_ar` under `select` applies the bound gate and `sigma` deflator at
+  the selected order `q`; and `ReadinessWarning` reports the full per-equation
+  parameter count (`k + lags + intercept` for `ar`, `k + m * lags + intercept`
+  for `vector_ar`, `1 + m * kernels` for `hawkes`). A state saved
   before goes on under the old form, to the bit (a flag in the state, as
   the spread's gating was kept), and a group that first appears after its
   load takes the new one. Its cost: see *Performance*. Moves: `ewridge.*`, `ar.*`,
@@ -100,7 +110,7 @@ functions or window operators, outside the `Moves:` grammar.
   columns (`crates/rheon-polars/tests/grid_score.rs`) and in numpy
   (`tests/test_grid_selection_memory.py`). A state saved before keeps the
   old ranking (no selection state in it); the read among predicting slots
-  applies to it from the load (rule 5's sixty-fifth exception).
+  applies to it from the load (rule 5's NNth exception).
   Its cost: see *Performance*. Moves: `*.selected_*`, `*.pred_*__selected`,
   `*.pred_*__averaged`.
 - **A tree ensemble leans between its members' pooled shares and pooled
@@ -3019,24 +3029,34 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Performance
 
-- **The bound noise gate and the deflated `sigma` cost `ewridge` about 10
-  ns a row** (review 1211, EWR-01): each row reads each target's Kish
-  size and its deflator `sqrt(1 + p / (n - p - 1))` before it is learned,
-  and folds the residual over it; a target with no fit asks whether the
-  row brings its first solve. On arm64 (A-B-B-A medians of 12 fresh
-  setups, `rheon-bench`'s blocks, 1-minute load 13 to 24, 2026-12-12; ns
-  a row, the merge base against the branch): `ewridge_k5` 80.5 -> 91.6
-  (+14%), `ewridge_k20` 205 -> 217 (+6%), `ewridge_k200` 12,890 -> 12,975
-  (+0.7%), `ewridge_gram_t10` (ten targets) 553 -> 600 (+8%),
-  `bank_ewridge_k5` 223 -> 250 (+6 to +12%, the noisiest). A saved
-  state grows by about 45 bytes a model. Not timed on x86-64.
+- **The bound noise gate and the deflated `sigma` cost `ewridge` about 14
+  to 18 ns a row at one target (43 ns at ten targets)** on arm64 (review
+  1211, EWR-01): each row reads the Kish size and deflator
+  `sqrt(1 + p / (n - p - 1))` once for a single shared Gram or uniform
+  pairwise targets (stack fast path for up to four Grams; `all_fit` skips
+  scanning `beta` past warm-up), and divides each target's residual over
+  it. On arm64 (`dev-wheel`, 6 interleaved ABBA rounds of 3 fresh passes
+  over 50k-100k rows through `ModelBank.fit_predict`, 1-minute load 6.1 to
+  7.4, 2026-12-13; ns a row, merge base `6f4b9bb49` -> `a39b55d04` -> now,
+  with identical-binary control spread): `ewridge_k5` 198.0 -> 233.0 ->
+  215.6 (+8.9% vs base, -7.5% vs pre-cut; control 0.990, 0.968-1.009),
+  `ewridge_k20` 327.0 -> 364.3 -> 340.8 (+4.2% vs base, -6.4% vs pre-cut;
+  control 1.000, 0.970-1.066), `ewridge_gram_t10` (ten pairwise targets)
+  935.4 -> 1048.0 -> 978.4 (+4.6% vs base, -6.6% vs pre-cut; control
+  1.001, 0.981-1.028). A saved `ewridge` state grows by about 45 bytes a
+  model; a decayed `hawkes` state under `bound` adds `8 D` bytes for `q2`
+  (0 bytes without decay, under windows, or on `in_sample` states), which
+  fixes the factor-of-2 undercount so the `hawkes` memory workload serves
+  rows again (restoring `memory.hawkes.withheld_reason` from 4.0 to 4.125
+  bytes/row for the validity bitmap). Not timed on x86-64.
 
 - **A grid's one scoring memory adds a score a slot**: each slot keeps the
   EW mean of its squared errors at `selection_half_life`, two numbers and
-  their decay a row. A five-feature three-half-life grid with both
-  combiners timed 660 -> 772 ns a row on arm64 in the run above, and 530
-  -> 450 in another (A-B-B-A, medians of 12, load 13 to 24): within the
-  noise of a bank row at that load. Not timed on x86-64.
+  their decay a row. On arm64 (`dev-wheel`, same 6-round ABBA at load 6.1
+  to 7.4, 50k rows): `ewridge_k5_grid` (5 features, 3 half-lives, both
+  combiners) 429.3 -> 482.6 -> 461.6 ns a row (+7.5% vs base, -4.4% vs
+  pre-cut; identical-binary control 0.995, 0.975-1.036). Not timed on
+  x86-64.
 
 - **The tree ensembles' calibration costs 0.18 to 0.24 us a row** on arm64
   (10 E1 streams of 2,000 rows a wrapper, ten trees, two classes, A-B-B-A

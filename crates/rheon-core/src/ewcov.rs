@@ -2076,6 +2076,18 @@ impl TargetMoments {
             .collect()
     }
 
+    /// Whether every target holds bitwise identical `Q_t` and scale, so a
+    /// uniform weight vector gives every target the same Kish size.
+    #[inline]
+    pub(crate) fn all_q_equal(&self) -> bool {
+        let Some(&q0) = self.q.first() else {
+            return false;
+        };
+        let b0 = q0.to_bits();
+        self.q[1..].iter().all(|q| q.to_bits() == b0)
+            && (self.q_scale.is_empty() || self.q_scale[1..].iter().all(|&s| s == self.q_scale[0]))
+    }
+
     /// [`Self::n_kish`] of target `t` alone, from its weight `w`: `W_t^2 /
     /// Q_t` at the sum's own scale. A reader of `q` alone, [`Self::q`],
     /// would leave the scale out, which the sum keeps for a weight outside
