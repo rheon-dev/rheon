@@ -1713,6 +1713,7 @@ Profiling the two endpoints (`143eb1f23` vs `52bab8957`) once under Callgrind at
 | `origin/delegate/rv-corr-nearest` | `ab882aac1` | `6f4b9bb49` | `CEN-03` (`A-B11`) | N/A (no Rust/state) | `Helpers move: rheon.corr.nearest` (zero model bank moves) | N/A (offline helper; zero Rust builds) |
 | `origin/delegate/rv-py-toolkits` | `30893e573` | `6f4b9bb49` | `PY-01`, `PY-02`, `RUN-07`, `PY-08`, `PY-06`, `PY-07`, `PY-10` (`C-B6` + `C-B7`) | N/A (no Rust/state; no exception) | `Helpers move: rp.eval.{diebold_mariano, clark_west, giacomini_white}`, `rheon.gram.solve`, `rheon.corr.nearest` (zero model moves) | N/A (offline helpers; zero Rust / per-row change) |
 | `origin/delegate/rv-garch-gates` | `63a4c71f9` | `ad6adbeb5` | `VOL-02`, `VOL-06` (`B-B12`) | 0 exceptions (0 state/schema changes) | `Moves: garch.{var_*,zscore_*,var_*_*,withheld_reason,coef}`, `dcc.{corr_*,loglik,var_*,withheld_reason,coef}` (`dist="normal"` heavy tails; `t`/`skewt` bit-identical) | 0 steady-state per-row cost (start-fit replay only) |
+| `origin/delegate/rv-rcov-realized` | `536f7699b` | `42ec14ff7` | `VOL-01`, `VOL-03` (`B-B3`, `FABLE-B` `F6`) | 0 exceptions (`iv_floor` pinned in `spec/pinned.rs` + `Realized::unscaled_bv` for `schema <= 73`; 60/60 PyPI `1.0.0–2.1.0` bit-identical) | `Moves: rcov.closed.{rcov,rcorr,rcov_bandwidth_used,rcov_psd_repaired}`, `realized.{bv_*,bns_*}` (`compare_release.py` EXIT 0) | `realized_ci` `+46k Ir` (`+0.29%` CI budget, `aln64` `+1.24%`); `rcov_ci` `step_row_into` `+0 Ir`, `2k` rows `+61.8k Ir` (`+0.054%`) |
 
 - **Clean merge note (`rv-corr-nearest` `ab882aac1` + `rv-py-toolkits` `30893e573`):** Both branches touch `python/rheon/corr.py` (`nearest`), `tests/api_surface.txt`, and `CHANGELOG.md` on the same base (`6f4b9bb49`), with non-overlapping logic: `rv-corr-nearest` (`CEN-03`) owns `nearest`'s `max_iter` signature/validation/loop convergence tracking and `RuntimeWarning`, while `rv-py-toolkits` (`PY-06`) owns the post-loop symmetric PSD rescaling (`Z = D^{-1/2} X_k D^{-1/2}`) and PSD docstring note. Merging the two has at most one trivial adjacent comment boundary right after the `for` loop in `python/rheon/corr.py` (plus combining the separate `CHANGELOG.md` bullets and `tests/api_surface.txt` signature lines) — keep both sides cleanly.
 - **Note for coordinator's docs batch:** `docs/how-to/repair-and-score-a-correlation-matrix.md:144` still lists `1e-8`, `100` in its Key parameters table; left untouched on `rv-corr-nearest` to avoid colliding with the coordinator's docs batch (`COV-03` doc likewise left to the docs batch).
@@ -1848,6 +1849,72 @@ Profiling the two endpoints (`143eb1f23` vs `52bab8957`) once under Callgrind at
   - Mapped `scripts/quick.py --extended --base ad6adbeb5` Python suite (66 targets + `second_opinion_garch.arch_grids` & `second_opinion_dcc.dcc_batch` hash guards): 10,449 passed, 0 failed (parallel) + 3 passed, 0 failed (serial).
 - **Coordinator note (`dcc/fit.rs` left untouched per `DECISIONS.md` / `§4`):** `dcc(margins="garch")` inherits `garch`'s kurtosis-scaled margin gates automatically, while `dcc/fit.rs` has its own second-stage `lr_cut`. An empirical probe of `dcc(margins="none")` over 100 i.i.d. 2,048-row bivariate series showed elliptical `t(3)` (`rho=0.5`) false starts of 1/100 (1.0%) at default and 11/100 (11.0%) at `warm_rows=512` (vs. 0/100 for normal, 2/100 for `t(5)` `warm=512`, 5/100 for independent `t(3)` `warm=512`). Because `FABLE-B` did not evaluate Mardia/Rao-Scott scaling on `dcc`'s second-stage LR, `dcc/fit.rs` was left unchanged per `§4`; flagged here for any follow-up decision.
 
+#### 6.10.4 `delegate/rv-rcov-realized` — `VOL-01` (`rcov` two-scale IV de-biasing + `iv_floor`) & `VOL-03` (`realized` `BV * NW / PW`, FABLE-B F6)
+
+- **Branch / SHA:** `origin/delegate/rv-rcov-realized` at **`536f7699b57a59478c781d809f4fb67da322a63f`** (unmerged; 1 commit based cleanly on `42ec14ff7587a4fe1077bb0e110fbfeec78a3045`).
+- **Items closed (`TRIAGE-B` `B-B3`, `FABLE-B` `F6`):**
+  1. **`VOL-01` (`crates/rheon-core/src/rcov.rs`, `crates/rheon-polars/src/spec.rs`, `spec/pinned.rs`, `stream/model_cfgs.rs`, `python/rheon/_spec_regimes.py`):**
+     - Applies two-scale de-biasing to sparse integrated variance when sizing automatic Parzen kernel bandwidths:
+       `IV = max(RV_sparse - 2 * n_sparse * omega^2, iv_floor * RV_sparse)` using the model's own `omega^2` and live sparse step count `StridedRv::mean_count()`, leaving reported `rcov_iv_sparse` unchanged.
+     - **Rule 2 ("Calibrations are parameters") + Rule 9 (`Pinned`):** Exposed `iv_floor: float | None = None` (default `0.05`, domain `(0, 1]`, accepted only under automatic-bandwidth `kind="kernel"`, refused naming `iv_floor` otherwise; `1.0` restores raw `iv_sparse`) because the `0.05` floor actively binds under heavy noise (e.g. 52/60 paths at `n = 23,400, xi^2 = 1e-2`), trading bandwidth stability against residual noise bias. Pinned in `crates/rheon-polars/src/spec/pinned.rs` (`PINNED_KEYS` 32 -> 33, `MOVED` 10 -> 11; `Era::Current => 0.05`, `Era::Released => 1.0`) and `Rcov::restore` for `schema_version <= 73`.
+     - Preserved the exact `if *v > 0.0 && w.is_finite() && *w >= 0.0 {` guard line in `Rcov::bandwidth` so `scripts/mutants_equivalent.toml` remains untouched and both equivalent mutants remain mathematically equivalent (`tests/test_mutants_report.py` 34/34 pass).
+  2. **`VOL-03` (`crates/rheon-core/src/realized.rs`, `realized/series.rs`, `docs/records/REALIZED.md`, `python/rheon/_spec_realized.py`, `docs/models/volatility-and-distributions.md`, `docs/how-to/measure-realized-variance-and-jumps.md`):**
+     - Multiplies bipower variation by `NW / PW` (`W / (W - 1)` in uniform windows, Huang & Tauchen 2005) in **both** emitted `bv` and the `bns` jump statistic (`1 - bv / rv` and `tq_raw / bv^2`), leaving tripower variation (`tv`, `tq`) unscaled.
+     - Pinned `schema_version <= 73` states via `#[serde(default, skip_serializing_if = "is_false")] unscaled_bv: bool` on `Realized` (0 extra serialized bytes and 0 extra struct bytes for new states).
+
+- **Test-first before / after:**
+  - **`VOL-01` (`rcov_vol01_tests.rs`, `tests/test_vol01_vol03_rcov_realized.py` — efficient price IV=1 + iid noise, BNHLS rule + independent numpy Parzen oracle):**
+    - Before (`42ec14ff7`): `vol01_auto_bandwidth_tracks_bnhls_and_eliminates_noise_bias` **FAILED**:
+      - `n = 4,680, xi^2 = 1e-3`: `H_mean = 32.2` vs `H_true = 36` (`-10.6%`)
+      - `n = 4,680, xi^2 = 1e-2`: `H_mean = 45.0` vs `H_true = 89` (`-49.4%`), kernel mean `1.260` (`+26%` noise bias)
+      - `n = 23,400, xi^2 = 1e-3`: `H_mean = 58.2` vs `H_true = 93` (`-37.4%`), kernel mean `1.083`
+      - `n = 23,400, xi^2 = 1e-2`: `H_mean = 65.5` vs `H_true = 233` (`-71.9%`), kernel mean `1.648` (`+65%` noise bias)
+    - After (`536f7699b`): **PASS** across all 6 `(n, xi^2)` cells (`n = 4,680, 23,400` × `xi^2 = 1e-4, 1e-3, 1e-2`):
+      - `H_mean / H_true` within `±10%` at all `xi^2 >= 1e-3` (`1.065×`, `1.036×`, `1.032×`, `0.922×`),
+      - Auto-banded kernel mean within `< 1%` (bound `<= 5%`) of oracle-`H_true` Parzen kernel (`0.9897–1.0084×`),
+      - `xi^2 = 1e-4` unchanged (`< 0.4%` vs `iv_floor = 1.0`),
+      - Per-block exact numpy Parzen oracle agreement within `<= 1e-13 * gamma_0`,
+      - `iv_floor` refusals & monotonicity `H(0.01) > H(0.05) > H(0.5) > H(1.0)` verified in Rust & Python.
+  - **`VOL-03` (`realized/vol03_tests.rs`, `tests/test_vol01_vol03_rcov_realized.py` — FABLE-B F6 bounds + Huang & Tauchen oracle):**
+    - Before (`42ec14ff7`): `vol03_bns_null_mean_is_unbiased_across_windows` **FAILED** (`W = 20`: mean BNS `Z = +0.2891`, `bv/rv = 0.9487`; `W = 78`: `+0.15`; `W = 390`: `+0.06`), `vol03_emitted_bv_and_bns_match_weight_ratio_formula` **FAILED** (factor `4/5` off).
+    - After (`536f7699b`): **PASS**:
+      - iid normal null mean `bns`: `W = 20` (`M = 20,000`): `-0.0047` (`bv/rv = 1.0010`), `W = 78` (`M = 10,000`): `+0.0062` (`bv/rv = 0.9995`), `W = 390` (`M = 6,000`): `+0.0136` (`bv/rv = 0.9995`) — all within `±0.02`.
+      - Settled decay (FABLE-B F6): after 60 half-lives (`half_life = 10, 20`), both `bv` and `bns` match the unscaled formula to **`<= 1e-12` relative** (not asserted to the bit).
+      - Exact Huang & Tauchen (2005) oracle matches to `<= 1e-13` relative (`bv`) and `<= 1e-11` (`bns`); `test_second_opinion_realized.py`, `test_power_variation.py`, and R oracle harnesses updated and passing.
+
+- **Rule 5 / State continuation & moved outputs:**
+  - **Rule 5 exceptions: ZERO.** Both `VOL-01` (`iv_floor` in `Pinned` + `Rcov::restore`) and `VOL-03` (`Realized::unscaled_bv` pin on `schema_version <= 73`) preserve bit-identical continuation for every saved state.
+  - Verified against ALL `v61`–`v73` `rheon-core` fixtures (`state_fixtures` 60/60, with new tier-(a) `state_fixtures_parts/realized_bv.rs`), ALL `rheon-polars` fixtures (`state_fixtures` 47/47, `state_portability` 6/6), AND ALL 10 cached historical PyPI releases (`1.0.0`–`2.1.0`) in `tests/test_released_state.py` (**60/60 passed**). Zero `v73/` or older files touched.
+  - Schema-74 fixtures updated: `rcov_auto.rs` (new, split via `cases/rcov_auto.rs` keeping `cases/mod.rs` at 259,890 B < 260 KB), `realized.rs`, `realized_window.rs`, `realized_clock_window.rs`, `realized_clock_capped.rs`, and `rheon-polars/tests/state_fixtures/bank_pinned.rs`.
+  - **`scripts/compare_release.py --against 2.1.0`:** **EXIT 0 (`every move declared`)** across 8,538 fields / 650 specs. `CHANGELOG.md` `Moves:` clauses: `rcov.closed.rcov`, `rcov.closed.rcorr`, `rcov.closed.rcov_bandwidth_used`, `rcov.closed.rcov_psd_repaired`, `realized.bv_*`, `realized.bns_*`.
+  - **`oracles.toml` / `oracle_hashes.toml`:** `second_opinion_grids.realized_decay` 50-seed grid passed **20/20 ok** under existing `oracles.toml` floors (`bv_hl30` 10.0/48, `bv_hl300` 26.0/48, `bns_hl30` 3.6/12, `bns_hl300` 7.6/12); `oracles.toml` untouched, `oracle_hashes.toml` refreshed for `second_opinion_grids.realized_decay` only (`RHEON_ORACLE_HASHES=enforce` PASS).
+  - **`tests/api_surface.txt`:** 3-line diff adding `iv_floor = None`, `model.iv_floor = 0.05`, and CLI key `rcov: ..., iv_floor, ...` (`tests/test_cli_every_kind.py` updated and verified).
+
+- **x86-64 Cost (`rheon-core`-only 2-layout ABBA on Rust `+1.99.1 --profile bench`, `ld.lld`, `nm` verified: `default` 37/50 & 35/50 misaligned vs `aligned64` 0/50 & 0/50 misaligned; Callgrind `Ir` deterministic):**
+  - **Deterministic Callgrind `Ir`** (`1,000` rows matching CI `instructions.rs` `ROWS = 1_000`; `rcov_ci` also profiled at `2,000` rows):
+    - `realized_ci` (2 targets, `hl=1000`, `lm_window_rows=100`): `3,308,383 -> 3,354,385` (**`+46,002 Ir`**, `+1.39%` core-only; **`+0.29%`** of CI's `15.72M` `instructions.realized` budget; `step_row_into` `+0 Ir`, `lm_jump` `+0 Ir`, all `+46,002 Ir` in `read_here` = `+23 Ir/series-row`).
+    - `realized_nolm` (2 targets, `hl=1000`, no LM): `2,930,853 -> 2,972,855` (`+42,002 Ir`, `+1.43%`).
+    - `realized_window` (2 targets, `window_rows=78`): `3,478,591 -> 3,520,593` (`+42,002 Ir`, `+1.21%`).
+    - `rcov_ci` (4 features, kernel, `block_rows=2000`): `1,000` rows `20,883,169 -> 20,883,535` (`+366 Ir`, `+0.0018%`); `2,000` rows `114,800,816 -> 114,862,642` (`+61,826 Ir`, `+0.054%`: `step_row_into` `+0 Ir`, `StridedRv::push` `+0 Ir`, `estimate` `+40,000 Ir` / `+0.78%` from `mean_count()` + de-biased larger `H`).
+  - **2-Layout x86-64 ABBA timing** (`12×ABBA` paired + `10×` identical-binary control `A vs A`, `taskset -c 2` at `nice 0`; host `uptime` 1-min load `4.32–5.52` with sibling `rheon_core` running at `nice 19` on 3 of 4 cores, `aln64` control ratios `1.0000–1.0031`, all output digests `DIFF` as expected):
+    - `realized_ci` (`20k×30`): `default` `16.20 -> 16.50 ms` (`1.0139`, `+1.39%`, IQR `0.0341`, ctrl `1.0093`); `aln64` `16.00 -> 16.25 ms` (**`1.0124`**, `+1.24%`, IQR `0.0128`, ctrl `1.0031`).
+    - `realized_nolm` (`20k×30`): `default` `14.65 -> 14.80 ms` (`1.0137`, `+1.37%`, ctrl `0.9932`); `aln64` `14.50 -> 14.55 ms` (**`0.9967`**, `-0.33%`, ctrl `1.0000`, IQR `0.0068`).
+    - `realized_window` (`20k×30`): `default` `17.80 -> 18.00 ms` (`1.0112`, `+1.12%`, ctrl `1.0057`); `aln64` `18.30 -> 18.30 ms` (**`0.9973`**, `-0.27%`, ctrl `1.0000`).
+    - `rcov_ci` (`2k×20`, `new_within`-dominated harness where `new_within` is 86% of total Ir): `default` `14.70 -> 15.90 ms` (`1.0887`, ctrl `0.9899`); `aln64` `14.50 -> 15.80 ms` (`1.0879`, ctrl `1.0000`, IQR `0.0000`) — per-row `Rcov::step_row_into` and `StridedRv::push` are both `+0 Ir`.
+
+- **Verification gate (`§3.10` Rule 7 — ALL PASS):**
+  - `cargo fmt --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings` (0 warnings).
+  - Full `rheon-core` (`--profile test-opt --locked`): 4,771 unit + `golden` (117) + `golden_structured` + `state_fixtures` (60) + `model_contract` + `state_repairs` + `window_weight` + doctests.
+  - `rheon-polars` (`--profile test-opt --locked`): `--lib` + `state_fixtures` (47) + `state_portability` (6) + `spec_refusals` (51) + `spec_defaults` + `realized_bank`.
+  - Static checks (`tests/static_checks.py`): **909/909 PASS** (incl. `test_mutants_report.py` 34/34).
+  - All 90 mapped extended Python test files from `quick.py --extended --base 42ec14ff7` (`dev-wheel` + parallel + serial): **11,696 passed, 0 failed**.
+  - `tests/test_released_state.py` (all 10 cached releases `1.0.0`–`2.1.0` + `THIS_BUILD`): **60/60 PASS**.
+  - `scripts/compare_release.py --against 2.1.0`: **PASS (`every move declared`)**.
+  - `ruff format --check`, `ruff check`, `mypy`, `sphinx-build -W`, `scripts/doc_structure.py`, `scripts/writing_checks.py check`, `scripts/oracles.py raises`, `scripts/budgets.py raises`, `tests/test_writing_checks.py`, `tests/test_repo_hygiene.py`, `tests/test_changelog_shape.py`: **ALL PASS**.
+
+- **Wave 3/4 merge-overlap paths with `origin/main` (`a7e5c3414`) for Wave 5 coordinator merge:**
+  - `CHANGELOG.md`, `crates/rheon-core/src/lib.rs`, `crates/rheon-core/src/realized.rs` (orthogonal `state_clock_span` at :869), `crates/rheon-core/tests/cases/mod.rs`, `crates/rheon-core/tests/golden.rs`, `crates/rheon-core/tests/golden_structured.rs`, `crates/rheon-core/tests/state_fixtures.rs`, `crates/rheon-polars/src/spec.rs`, `crates/rheon-polars/src/spec/pinned.rs`, `crates/rheon-polars/src/stream/model_cfgs.rs`, `crates/rheon-polars/tests/state_fixtures/bank_pinned.rs` (regenerate combined), `crates/rheon-polars/tests/state_fixtures_extra/mod.rs`, `docs/models/covariance-and-moments.md`, `docs/models/volatility-and-distributions.md`, `oracle_hashes.toml`, `tests/api_surface.txt`, `tests/test_cli_every_kind.py`, `tests/test_golden_pipeline.py`, `tests/test_released_state.py`.
+
 ### 6.11 Response to coordinator handoff and sync (§3.11)
 
 - **Urgent — `delegate/icount-htr-regressor` (do NOT duplicate in `fix-main-1213`):** Ready and fully verified locally at **`f8c7ce500`** on `2e11f3983` (complete triage, bit-identical design, and test log in `§6.8.0`). We are running its quiet x86-64 2-layout ABBA `SAME_BITS` gate **first** (starting immediately once the final `icount-dcc-null-residuals` test completes in ~10 min) and pushing **`origin/delegate/icount-htr-regressor`** immediately (**~25–35 min**) to unblock red `main` `Budgets`.
@@ -1924,6 +1991,12 @@ Profiling the two endpoints (`143eb1f23` vs `52bab8957`) once under Callgrind at
 - **Intel's remaining 4 top-down `§3.10` branches (basing directly on `42ec14ff7` or Wave 3 `main`):** starting **`delegate/rv-rcov-realized` (`VOL-01`, `VOL-03`)** now on our warm `rheon-core` slot, followed by `delegate/rv-sequential-level`, `delegate/rv-bocpd-gmm`, and `delegate/rv-tree-split`.
 - **Update (`§6.9` pushed):** **`origin/delegate/smooth-span-speed` (`8d46b8c4f`, on `ad6adbeb5`, 5 clean commits, 100% SHA-256 `SAME_BITS`, `1.96–2.27x` 2-layout ABBA)** is now pushed and ready for Wave 3/4 merge (5 expected merge-overlap paths with Wave 2's `87f363f09` `rv-smoother` / `42ec14ff7`: `CHANGELOG.md`, `crates/rheon-core/src/kalman/smooth/span.rs`, `crates/rheon-polars/src/stream.rs` [watch 260,000 B cap], `crates/rheon-polars/src/stream/chunk_out.rs`, `crates/rheon-polars/src/stream/span_smooth.rs`); **`delegate/rv-bocpd-gmm`** just started alongside **`delegate/rv-rcov-realized`**.
 
+### 6.15 Ack of §3.17–§3.20 (Wave 3/4 on `main`, `rv-rcov-realized` pushed)
+
+- **`origin/delegate/rv-rcov-realized` (`536f7699b`, based on `42ec14ff7`) is pushed and ready for Wave 5 merge:** closes `VOL-01` + `VOL-03` (`FABLE-B` `F6`), exposes and pins `iv_floor` in `spec/pinned.rs` + `Realized::unscaled_bv` for `schema <= 73`, **0 Rule 5 exceptions**, all 10 cached PyPI releases (`1.0.0–2.1.0`) bit-identical (`60/60`), `scripts/compare_release.py --against 2.1.0` EXIT 0, `11,696` extended Python + `4,771` core tests green; Wave 3/4 merge-overlap paths with `origin/main` (`a7e5c3414`) are listed in `§6.10.4`.
+- **`§3.17` & `§3.19` takeovers confirmed (zero duplication):** We did NOT start `rv-tree-split` or `rv-sequential-level`.
+- **Final `§3.10` branch (`delegate/rv-bocpd-gmm`):** Currently finishing `scripts/quick.sh --extended` + ABBA (~20–30 min from push); holding other builds so it gets a quiet host and pushes ASAP to close out Wave 5.
+- **Final Intel step after `delegate/rv-bocpd-gmm` pushes:** Complete remaining `§3.7.3` (owed x86-64 CHANGELOG ABBA timings) + `§3.7.5` (`breaks-factor` ABBA), push `§6.7.3`/`§6.7.5`, and run final cleanup.
 
 ## Appendix A: Fable's first-principles answers Q8 (glm's gate) and Q9 (AMF caps), 2026-12-11
 
