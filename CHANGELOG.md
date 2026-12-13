@@ -34,6 +34,47 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Changed
 
+- **Forecast comparison tests adopt Kiefer-Vogelsang fixed-b p-values and
+  horizon-scaled `giacomini_white` default lags** (review 2026-12-11,
+  PY-01, PY-02, RUN-07, PY-08). `rp.eval.diebold_mariano` and
+  `rp.eval.clark_west` now take `reference=None` by default, resolving to
+  `"fixed-b"` when `lags > 0` and `"normal"` when `lags == 0` (leaving
+  `lags == 0` bit-identical); `clark_west` gains `reference` (`"fixed-b"` or
+  `"normal"`). Fixed-b p-values interpolate an 18 x 21 Bartlett limit-law
+  quantile table in `(b, |t|)` computed by Karhunen-Loeve eigendecomposition
+  and Imhof (1961) inversion (verified against Kiefer & Vogelsang 2005
+  Table 1, Abadir & Paruolo 2002 `b = 1`, and Brownian-bridge Monte Carlo).
+  `harvey_correction=True` is refused beside `reference="fixed-b"` (including
+  the positive-lag default). `rp.eval.giacomini_white` now defaults
+  `lags=None` to `0` at `horizon=1` and `2 * horizon` when `horizon > 1`,
+  and emits `RheonWarning` when an explicit `lags` is below `horizon - 1`.
+  Docstrings and `docs/how-to/compare-two-models.md` replace the refuted
+  short-sample claim with the bandwidth rule
+  `min(max(2 * h, ceil(1.3 * sqrt(n))), n // 4 - 1)` respecting the
+  `n > 4 (lags + 1)` gate, note the asymptotic normal reference of
+  `giacomini_white` and `half_life=` forms, and fix `hln_ew_factor_expr`'s
+  docstring to state Kish `n` of the squared weights (`W2^2 / W4`).
+  Helpers move: `rp.eval.diebold_mariano` (`p_value` at `lags > 0`),
+  `rp.eval.clark_west` (`p_value` at `lags > 0`), `rp.eval.giacomini_white`
+  (default `lags` when `horizon > 1`).
+
+- **Python toolkit correctness fixes for `rheon.gram.solve`,
+  `rheon.corr.nearest`, and `rp.sim.regimes`** (review 2026-12-11, PY-06,
+  PY-07, PY-10). At `ridge=0` on a singular Gram (equilibrated eigenvalue at
+  or below `vif`'s `d_max * k * eps` tolerance), `rheon.gram.solve` now
+  returns the exact least-squares value for every identified coordinate (zero
+  loading in every null direction, matching `numpy`/`scipy` `lstsq` and
+  invariant to row order) and `nan` for unidentified coordinates (and for the
+  intercept iff the feature means load on a null direction); non-singular
+  systems just above tolerance stay bit-identical. `rheon.corr.nearest` now
+  returns the symmetrically rescaled positive semidefinite iterate
+  `Z = D^{-1/2} X_k D^{-1/2}` (exact unit diagonal, eigenvalues `>= -1e-14`,
+  singular by construction on repaired inputs, distance within `O(tol)` of
+  the former `Y` iterate). `rp.sim.regimes` documents `truth_blocks["corr"]`
+  as the block's innovation correlation matrix. Helpers move:
+  `rheon.gram.solve` (singular systems at `ridge=0`), `rheon.corr.nearest`
+  (by `O(tol)`).
+
 - **A tree ensemble leans between its members' pooled shares and pooled
   naive Bayes, fitted on the stream** (PLAN 608, follow-up of
   2026-12-12; `rheon-core`'s `OnlineBaggingClassifier` and

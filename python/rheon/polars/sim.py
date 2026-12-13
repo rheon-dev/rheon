@@ -298,10 +298,11 @@ def regimes(
         boundary, rising to 1 across it.
     ``truth_blocks``
         Per block: ``block``, ``state``, ``n_rows``, and ``corr``, the block's
-        true correlation matrix as ``vech``, its upper triangle with the
+        innovation correlation matrix as ``vech``, its upper triangle with the
         diagonal, row by row. That matrix is the mean over the block's rows of
         the states' matrices, before ``cycle_profile`` mixes them toward the
-        identity.
+        identity (under unequal ``phi``, the filtered returns' correlation
+        differs from the innovations'; see Notes).
 
     .. rubric:: Raises
 
@@ -336,7 +337,7 @@ def regimes(
         )
         rows, truth = sim["rows"], sim["truth_blocks"]
         print(rows.height, truth["state"].to_list())               # a state per block
-        print([round(c[1], 2) for c in truth["corr"].to_list()])   # true corr(x_1, x_2)
+        print([round(c[1], 2) for c in truth["corr"].to_list()])   # innovation corr(x_1, x_2)
 
     .. code-block:: text
 

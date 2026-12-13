@@ -146,8 +146,10 @@ from rheon.polars._eval_classification import (
 )
 from rheon.polars._eval_compare import (
     LossSpec,
+    apply_cw_pvalue,
     apply_hln_and_pvalue,
     build_loss_diffs,
+    check_cw_options,
     check_dm_options,
     giacomini_white,
     hln_ew_factor_expr,
@@ -4339,11 +4341,6 @@ def _free(taken: set[str], label: str) -> str:
     return column
 
 
-def _normal_sf(z: float | None) -> float | None:
-    """``P(Z > z)`` for a standard normal ``Z``."""
-    return None if z is None or math.isnan(z) else 0.5 * math.erfc(z / math.sqrt(2.0))
-
-
 #: The rows a key needs per lag of the Newey-West variance, ``lags + 1``
 #: counting lag 0, before its statistic is read: a rule of thumb (see
 #: :func:`diebold_mariano`'s ``lags``).
@@ -5029,7 +5026,7 @@ def diebold_mariano(
     linex_a: float | None = None,
     lags: int = 0,
     harvey_correction: bool = False,
-    reference: Literal["normal", "t"] = "normal",
+    reference: Literal["fixed-b", "normal", "t"] | None = None,
     alternative: Literal["two-sided", "greater", "less"] = "two-sided",
     group: str | Iterable[str] | None = None,
     half_life: float | None = None,
@@ -5052,7 +5049,7 @@ def diebold_mariano(
     linex_a: float | None = None,
     lags: int = 0,
     harvey_correction: bool = False,
-    reference: Literal["normal", "t"] = "normal",
+    reference: Literal["fixed-b", "normal", "t"] | None = None,
     alternative: Literal["two-sided", "greater", "less"] = "two-sided",
     group: str | Iterable[str] | None = None,
     half_life: None = None,
@@ -5075,7 +5072,7 @@ def diebold_mariano(
     linex_a: float | None = None,
     lags: int = 0,
     harvey_correction: bool = False,
-    reference: Literal["normal", "t"] = "normal",
+    reference: Literal["fixed-b", "normal", "t"] | None = None,
     alternative: Literal["two-sided", "greater", "less"] = "two-sided",
     group: str | Iterable[str] | None = None,
     half_life: float,
@@ -5098,7 +5095,7 @@ def diebold_mariano(
     linex_a: float | None = None,
     lags: int = 0,
     harvey_correction: bool = False,
-    reference: Literal["normal", "t"] = "normal",
+    reference: Literal["fixed-b", "normal", "t"] | None = None,
     alternative: Literal["two-sided", "greater", "less"] = "two-sided",
     group: str | Iterable[str] | None = None,
     half_life: float | None = None,
@@ -5137,9 +5134,17 @@ def diebold_mariano(
         1``), or a callable that maps a residual expression to a loss
         expression. The differential is ``d = L(resid_b) - L(resid_a)``.
     ``reference``
-        The law the statistic is read against: ``"normal"`` (the default,
-        Diebold and Mariano's) or ``"t"``, Student's ``t`` at ``n - 1``
-        degrees of freedom, as Harvey, Leybourne and Newbold read it.
+        The law the statistic is read against: ``None`` (the default,
+        resolving to ``"fixed-b"`` when ``lags > 0`` and ``"normal"`` when
+        ``lags = 0``), ``"fixed-b"`` (Kiefer and Vogelsang's 2005 Bartlett
+        fixed-b limit at ``b = (lags + 1) / n``), ``"normal"`` (standard
+        normal), or ``"t"`` (Student's ``t`` at ``n - 1`` degrees of
+        freedom, as Harvey, Leybourne and Newbold read it). ``"fixed-b"``
+        trades narrower power for controlled false rejections when
+        ``lags > 0``, where the normal law ignores the variance estimate's
+        randomness and over-rejects; ``"normal"`` keeps the ``b -> 0`` limit.
+        Refused beside ``half_life`` unless ``None`` or ``"normal"``, and
+        ``"fixed-b"`` is refused beside ``harvey_correction=True``.
     ``alternative``
         ``"two-sided"`` (the default), ``"greater"``, the alternative that
         ``a`` predicts better (a positive mean differential), or ``"less"``,
@@ -5159,17 +5164,14 @@ def diebold_mariano(
 
         For a target that looks ``h`` rows ahead, rows fewer than ``h``
         apart share shocks, so their differentials correlate whatever the
-        specs. Give about ``2 h``, as many as the bank's diagnostics take
-        for the same variance: Newey and West's weights count lag ``l`` at
-        ``1 - l / (lags + 1)``, so ``h - 1`` lags count the overlap's
-        correlations at less than their weight, and the test rejects too
-        often however long the stream. On simulated errors of two equally
-        accurate ``h``-step forecasts, at ``h = 5`` and ``h = 20``,
-        ``lags=2h`` rejected at 5% on 6% of streams of 20,000 rows, 7% of
-        streams of 2,000 and 9% to 15% of streams of 200, where ``h - 1``
-        rejected on 8% to 9%, 9% to 10% and 10% to 13%. On short keys no
-        number of lags holds 5%: read a p-value near 0.05 there as weaker
-        evidence than it says.
+        specs. Newey and West's weights taper as ``1 - l / (lags + 1)``, so
+        ``h - 1`` lags under-weight the overlap and reject too often however
+        long the stream. Choose ``min(max(2 h, ceil(1.3 * sqrt(n))), n / 4 -
+        1)`` so truncation bias shrinks as ``n`` grows while staying inside
+        the ``n > 4 (lags + 1)`` gate; read under the default
+        ``reference="fixed-b"``, simulated 5% null rejections across ``n =
+        250`` to ``2,000`` and ``h = 5`` to ``20`` hold near 5% to 8%
+        (where ``reference="normal"`` at ``2 h`` rejects 7% to 15%).
 
         A key with at most ``4 (lags + 1)`` rows with a differential reads
         a null statistic, whatever ``min_samples`` is. The deviations from
@@ -5177,24 +5179,18 @@ def diebold_mariano(
         toward zero as ``lags`` nears the key's rows, and the statistic
         grows with no meaning: on 40 rows of noise, ``lags=10`` rejected at
         5% on 15% of streams and ``lags=19`` on 21%, and on two rows
-        ``lags=10`` read 11.7. The 4 is a rule of thumb; give a key many
-        times ``lags`` rows.
+        ``lags=10`` read 11.7. The 4 is a rule of thumb; give a key more
+        than ``4 (lags + 1)`` rows.
     ``harvey_correction``
         ``True`` scales the statistic by Harvey, Leybourne and Newbold's
         (1997) small-sample factor ``sqrt((n + 1 - 2h + h(h - 1)/n) / n)``,
         taken here at ``h = lags + 1``. Default ``False``: the statistic is
-        Diebold and Mariano's own. Read with ``reference="t"``, as that
-        paper does. The factor was derived for the truncated variance of an
-        ``h``-step forecast at ``h - 1`` lags, the form the
-        ``dieboldmariano`` package and R's ``dm.test`` default to; the
-        variance here is Bartlett's, which counts the overlap's
-        correlations at less than their size, so this is the paper's test
-        only at ``lags=0``. Measured on mean-zero MA(``h - 1``)
-        differentials against ``t(n - 1)`` at 5% (40,000 streams a row):
-        at ``n = 100, h = 5`` the paper's test rejects 6.6%; Bartlett's
-        variance at ``h - 1`` lags with the factor at ``h``, 11.6%; at
-        ``lags = 2h``, which ``lags`` advises, with the factor at ``2h +
-        1``, 8.3%, and with no factor 11.5%.
+        Diebold and Mariano's own. Refused beside ``reference="fixed-b"``
+        (including the default at ``lags > 0``) because fixed-b already
+        accounts for Bartlett's finite-sample bias; pass ``reference="t"``
+        or ``reference="normal"`` when enabling it. The factor was derived
+        for the rectangular window at ``h - 1`` lags, so it matches that
+        paper's test only at ``lags=0``.
     ``group``
         :func:`seqtest`'s: the key columns to test each group apart.
     ``half_life``
@@ -5237,8 +5233,10 @@ def diebold_mariano(
     a value on every other row. Given a ``LazyFrame``, a ``LazyFrame`` of
     the same, which reads ``df`` one chunk at a time when it runs.
 
-    Each row's value is about ``N(0, 1)`` when the two predict equally
-    well, once its weight covers many rows. Its mean rests on about ``2.9
+    Each row's value is read against ``N(0, 1)`` when the two predict equally
+    well (no fixed-b reference is used for the decayed per-row form, so large
+    ``lags`` relative to ``half_life`` over-reject), once its weight covers
+    many rows. Its mean rests on about ``2.9
     · half_life`` rows however long the stream (``(1 + λ) / (1 - λ)``, with
     ``λ`` the weight's decay a row), and its variance, whose size is its
     degrees of freedom, on about ``1.44 · half_life`` (``(1 + λ²) / (1 -
@@ -5415,8 +5413,10 @@ def diebold_mariano(
     who = "rp.eval.diebold_mariano"
     _frame(who, df, lazy=True)
     _check_min_samples(who, min_samples)
+    lags = _lags(who, lags)
     hln_b, ref, alt = check_dm_options(
         who,
+        lags=lags,
         harvey_correction=harvey_correction,
         reference=reference,
         alternative=alternative,
@@ -5430,7 +5430,6 @@ def diebold_mariano(
     keys = _group_keys(group)
     pairs = _paired_residuals(probe, a, b, targets, a_suffix, b_suffix, who)
     values = build_loss_diffs(who, pairs, loss, quantile, linex_a)
-    lags = _lags(who, lags)
     if half_life is not None:
         _check_half_life(who, half_life)
         _check_name(who, probe, name)
@@ -5451,6 +5450,7 @@ def clark_west(
     big_suffix: str = "",
     small_suffix: str = "",
     lags: int = 0,
+    reference: Literal["fixed-b", "normal"] | None = None,
     group: str | Iterable[str] | None = None,
     half_life: float | None = None,
     min_samples: int = 30,
@@ -5468,6 +5468,7 @@ def clark_west(
     big_suffix: str = "",
     small_suffix: str = "",
     lags: int = 0,
+    reference: Literal["fixed-b", "normal"] | None = None,
     group: str | Iterable[str] | None = None,
     half_life: None = None,
     min_samples: int = 30,
@@ -5485,6 +5486,7 @@ def clark_west(
     big_suffix: str = "",
     small_suffix: str = "",
     lags: int = 0,
+    reference: Literal["fixed-b", "normal"] | None = None,
     group: str | Iterable[str] | None = None,
     half_life: float,
     min_samples: int = 30,
@@ -5502,6 +5504,7 @@ def clark_west(
     big_suffix: str = "",
     small_suffix: str = "",
     lags: int = 0,
+    reference: Literal["fixed-b", "normal"] | None = None,
     group: str | Iterable[str] | None = None,
     half_life: float | None = None,
     min_samples: int = 30,
@@ -5535,6 +5538,13 @@ def clark_west(
         default.
     ``lags``, ``group``, ``half_life``, ``min_samples``
         :func:`diebold_mariano`'s own.
+    ``reference``
+        The law the one-sided p-value is read against: ``None`` (the default,
+        resolving to ``"fixed-b"`` when ``lags > 0`` and ``"normal"`` when
+        ``lags = 0``), ``"fixed-b"`` (symmetric Kiefer-Vogelsang Bartlett
+        fixed-b tail at ``b = (lags + 1) / n``), or ``"normal"`` (standard
+        normal). Trades power for controlled size when ``lags > 0``; refused
+        beside ``half_life`` unless ``None`` or ``"normal"``.
     ``name``
         With ``half_life``, the name of the record column added,
         ``"clark_west"`` by default.
@@ -5610,8 +5620,8 @@ def clark_west(
     ``S`` is a sum at weights ``w²``, so its size, not Kish's ``(Σ w)² / Σ
     w²`` of the mean, is the number of rows the variance rests on.
     Its ``lags`` are chosen as :func:`diebold_mariano`'s are: 0 only where
-    ``f`` is uncorrelated from row to row, and about twice the horizon for
-    a target that looks ahead.
+    ``f`` is uncorrelated from row to row, and ``min(max(2 h, ceil(1.3 *
+    sqrt(n))), n / 4 - 1)`` for a target that looks ``h`` rows ahead.
 
     Given a query, this holds and computes what :func:`diebold_mariano`
     does for one, of ``f`` in place of ``d``, with the same agreement with
@@ -5626,22 +5636,20 @@ def clark_west(
     freed pages at once, and 241, 425 and 787 MiB under Polars' defaults,
     measured as :func:`diebold_mariano`'s Notes say.
     """
-    _frame("rp.eval.clark_west", df, lazy=True)
-    _check_min_samples("rp.eval.clark_west", min_samples)
+    who = "rp.eval.clark_west"
+    _frame(who, df, lazy=True)
+    _check_min_samples(who, min_samples)
+    lags = _lags(who, lags)
+    ref = check_cw_options(who, lags=lags, reference=reference, half_life=half_life)
     probe = _probe(df)
     produced = ("target", "n", "mean", "cw", "p_value") if half_life is None else ()
-    _check_columns(probe, "rp.eval.clark_west", group=group, produced=produced)
+    _check_columns(probe, who, group=group, produced=produced)
     keys = _group_keys(group)
-    pairs = _paired_residuals(
-        probe, big, small, targets, big_suffix, small_suffix, "rp.eval.clark_west"
-    )
+    pairs = _paired_residuals(probe, big, small, targets, big_suffix, small_suffix, who)
     values = {t: rs * rs - rb * rb + (rb - rs) * (rb - rs) for t, (rb, rs) in pairs.items()}
-    lags = _lags("rp.eval.clark_west", lags)
     if half_life is not None:
-        _check_half_life("rp.eval.clark_west", half_life)
-        _check_name("rp.eval.clark_west", probe, name)
+        _check_half_life(who, half_life)
+        _check_name(who, probe, name)
         return _ew_test(df, values, keys, lags, half_life, "cw", name, min_samples)
     out = _hac_test(df, values, keys, lags, "cw", min_samples)
-    return out.with_columns(
-        pl.Series("p_value", [_normal_sf(z) for z in out["cw"].to_list()], dtype=pl.Float64)
-    )
+    return apply_cw_pvalue(out, lags=lags, reference=ref)

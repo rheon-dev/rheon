@@ -311,9 +311,9 @@ def nearest(
     ``(X, dist, iters)``: the repaired matrix, the weighted Frobenius
     distance ``||W^1/2 (A - X) W^1/2||_F``, and the iterations taken. For a
     Gram, ``X`` has one row and one column for each of the Gram's columns
-    other than the intercept, in their order. ``X`` has an exactly unit diagonal
-    and is positive semidefinite to ``tol``: its smallest eigenvalue can be
-    a small negative number of that order (Notes).
+    other than the intercept, in their order. ``X`` is symmetric, positive
+    semidefinite, and has an exact unit diagonal; when ``a`` had to be
+    repaired, ``X`` is singular by construction (Notes).
 
     .. rubric:: Raises
 
@@ -364,10 +364,17 @@ def nearest(
     iteration on Higham's 3 x 3 example and 2.7 on his 4 x 4, from
     ``tol=1e-4`` to ``1e-10``.
 
-    **The result is positive semidefinite only to** ``tol``. The iteration
-    converges to the boundary of the cone, so the smallest eigenvalue can
-    be a small negative number of the order of ``tol``. Tighten ``tol`` if
-    that matters: clipping it here would break the unit diagonal again.
+    **The returned matrix is positive semidefinite and singular by
+    construction whenever** ``a`` **is not already positive semidefinite.**
+    After the loop stops, the last positive semidefinite iterate ``X_k`` is
+    rescaled symmetrically to unit diagonal, ``Z = D^-1/2 X_k D^-1/2`` with
+    ``D = diag(X_k)`` (replacing any zero diagonal row and column with a unit
+    basis vector). Congruence preserves positive semidefiniteness, so ``Z``
+    has an exact unit diagonal and eigenvalues ``>= 0`` up to float64
+    rounding, within ``O(tol)`` of ``Y_k`` in distance. Because ``X_k`` sits
+    on the boundary of the positive semidefinite cone, ``Z`` has at least one
+    zero eigenvalue on any repaired input: add small diagonal jitter (for
+    example ``1e-12 * I``) before calling Cholesky, or use :func:`shrink`.
     """
     np = _np()
     # A Gram is read without its intercept, and a constant feature refused
@@ -465,13 +472,20 @@ def nearest(
         if max(rel(xk, x_prev), rel(y, y_prev), rel(y, xk)) < tol:
             break
         x_prev, y_prev = xk.copy(), y.copy()
-    # `Y` is the algorithm's answer: the iterate with the unit diagonal.
-    # It is PSD only to `tol` -- the iteration converges to the boundary of
-    # the cone, and how close is what `tol` buys -- so its smallest
-    # eigenvalue can be a small negative number of that order. The
-    # docstring says so; clipping it here would break the unit diagonal
-    # again, and the caller who needs strict PSD wants a smaller `tol`.
-    out = y
+    # Rescale the last PSD iterate `X_k` symmetrically to exact unit diagonal:
+    # `Z = D^{-1/2} X_k D^{-1/2}` is congruent to PSD `X_k` (so eigenvalues
+    # stay >= 0 up to rounding, within O(tol) of `Y` in distance) and singular
+    # by construction when `a` was repaired (review 2026-12-11, PY-06).
+    diag_x = np.diag(xk)
+    pos = diag_x > 0.0
+    if np.all(pos):
+        inv_s = 1.0 / np.sqrt(diag_x)
+        out = inv_s[:, None] * xk * inv_s[None, :]
+    else:
+        inv_s = np.where(pos, 1.0 / np.sqrt(np.where(pos, diag_x, 1.0)), 0.0)
+        out = inv_s[:, None] * xk * inv_s[None, :]
+    out = 0.5 * (out + out.T)
+    np.fill_diagonal(out, 1.0)
     diff = root[:, None] * (x - out) * root[None, :]
     return out, float(np.linalg.norm(diff, "fro")), iters
 
