@@ -185,10 +185,14 @@ def planted_scales(seed: int):
 
 
 def planted_ridge(seed: int):
-    """x0 spread 1e-3 wide: the default ridge of 1e-6 is its variance."""
+    """x0 spread 1e-3 wide: an explicit absolute ridge of 1e-6 is its variance."""
     x, y = _base(seed)
     x[:, 0] *= 1e-3
-    return _frame(x, y), every_model(FEATURES)
+    specs = every_model(FEATURES)
+    for s in specs:
+        if s["name"] in ("ewridge", "huber", "quantile"):
+            s["model"]["ridge"] = 1e-6
+    return _frame(x, y), specs
 
 
 def planted_collinear(seed: int):

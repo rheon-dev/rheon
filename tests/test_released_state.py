@@ -1447,19 +1447,27 @@ INFLATION_FORM_KINDS = frozenset({"ewridge", "ar", "vector_ar", "hawkes"})
 
 
 def _in_sample(specs: list[dict]) -> list[dict]:
-    """``specs`` under the warm-up and selection defaults a released file pins."""
+    """``specs`` under the warm-up, selection and default-ridge settings a
+    released file pins."""
     out = []
     for s in specs:
         extra: dict[str, object] = {}
-        if (
-            s.get("model", {}).get("type") in INFLATION_FORM_KINDS
-            and s.get("error_inflation_form") is None
-        ):
+        model = s.get("model", {})
+        if model.get("type") in INFLATION_FORM_KINDS and s.get("error_inflation_form") is None:
             extra["error_inflation_form"] = "in_sample"
         if (s.get("emit_selected") or s.get("emit_averaged")) and s.get(
             "selection_half_life"
         ) is None:
             extra["selection_half_life"] = "own"
+        if (
+            model.get("type") in {"ewridge", "huber", "quantile"}
+            and model.get("ridge") is None
+            and model.get("ridge_factor") is None
+            and not model.get("standardize")
+            and not model.get("evidence")
+            and model.get("ridge_scale", "mean") != "sum"
+        ):
+            extra["model"] = {**model, "ridge": 1e-6}
         out.append(s | extra if extra else s)
     return out
 
@@ -2114,7 +2122,7 @@ def test_a_released_file_without_the_clock_horizon_goes_on_with_none(loaded):
             continue
         assert len(pinned) == 1 and f'spec "{name}"' in pinned[0], (version, name, pinned)
         pin = {**built[name], "horizon_span": 0.0}
-        own = rp.ModelBank([pin])
+        own = rp.ModelBank(_in_sample([pin]))
         own.fit_predict(first)
         want = own.fit_predict(second).select(name)
         if name in moved:
@@ -2381,6 +2389,12 @@ def test_no_refit_is_the_release_before_it_to_the_bit(tmp_path):
             model = dict(s["model"])
             if rows is not None:
                 model["huber_refit_rows"] = rows
+            if (
+                model.get("type") == "huber"
+                and model.get("ridge") is None
+                and not model.get("standardize")
+            ):
+                model["ridge"] = 1e-6
             spec = {**s, "model": model}
             frames.append(rp.ModelBank([spec]).fit_predict(df).select(s["name"]))
         return pl.concat(frames, how="horizontal")
@@ -2493,11 +2507,15 @@ def test_a_bank_of_the_release_before_the_refit_resumes_without_it_in_its_groups
     # 1.3.0's own run over both parts, its rows after the save.
     then = pl.read_parquet(went_on).with_columns(g=pl.concat([head, tail])["g"]).slice(head.height)
     resumed = rp.ModelBank.load(saved, specs=[spec]).fit_predict(tail)
-    waits = {**spec, "model": {**spec["model"], "huber_refit_rows": 10_000}}
+    # The resumed 1.3.0 bank pins 1.3.0's absolute default ridge (1e-6) across
+    # its groups (including new group "c"), while new groups take the current
+    # spec's huber_refit_rows=500.
+    spec_pinned = {**spec, "model": {**spec["model"], "ridge": 1e-6}}
+    waits = {**spec_pinned, "model": {**spec_pinned["model"], "huber_refit_rows": 10_000}}
     one_pass = rp.ModelBank([waits])
     one_pass.fit_predict(head)
     restored = one_pass.fit_predict(tail)
-    fresh_c = rp.ModelBank([spec]).fit_predict(tail.filter(pl.col("g") == "c"))
+    fresh_c = rp.ModelBank([spec_pinned]).fit_predict(tail.filter(pl.col("g") == "c"))
 
     def plain(frame: pl.DataFrame) -> pl.DataFrame:
         # `withheld_reason`'s Enum gained categories after the release (task

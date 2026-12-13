@@ -377,7 +377,7 @@ The audit catches `x1` repeating on 86% of rows (`7.79` standard errors above it
 | `level_over_spread` | warning | a feature's `abs(mean) / std` exceeds the threshold for an uncentered model (see per-model limits) |
 | `level_over_spread` | info | `abs(mean) / std` exceeds `1e6` on a model that centers features (the model itself loses nothing, though upstream arithmetic on raw values may lose precision) |
 | `scales_apart` | warning | the ratio of the widest to narrowest feature spread exceeds the threshold for a model whose fit is not scale-free (see per-model limits) |
-| `ridge_shrinks` | warning | on `ewridge`, `huber`, `quantile`, or `expectile` without `standardize` (on the default mean scale), the smallest ridge penalty is at least 25% of a feature's variance, shrinking that coefficient by a fifth or more; `expectile` defaults to `standardize=True`, and `glm` is excluded because its ridge sits on the sum scale |
+| `ridge_shrinks` | warning | on `ewridge`, `huber`, `quantile`, or `expectile` with an explicit unstandardized `ridge` (without `standardize=True`, on the default mean scale), the smallest ridge penalty is at least 25% of a feature's variance, shrinking that coefficient by a fifth or more; `ewridge`, `huber`, and `quantile` scale an unset ridge by each feature's variance, `expectile` defaults to `standardize=True`, and `glm` is excluded because its ridge sits on the sum scale |
 
 Each per-model limit is the highest ratio at which out-of-sample R² (or expectile skill) dropped by no more than `0.05` across half-lives of 20, 200, and infinite. Because `rls`'s prior decays alongside its sums, its level threshold scales dynamically as `0.9·sqrt(W/delta_left)`, where `W` is the fit's accumulated weight and `delta_left` is the remaining undecayed prior. To prevent false alarms on small groups, `level_over_spread` and `scales_apart` fire only when the observed ratio lies at least 5 standard errors beyond chance variation for that group size. For `ridge_shrinks`, a ridge equal to one quarter of feature variance cost `0.02` to `0.03` in R², while a ridge equal to the full variance cost `0.14`:
 
@@ -411,7 +411,7 @@ For `rls`, the check evaluates `r = (L/s)·sqrt(delta_left/W)` at the end of the
 | 1.8 to 2.2 | 0.10 to 0.11 |
 | past 5 | all of the feature's share |
 
-This recipe compares `rls` (no decay), `sgd(standardize=False)`, and default `ewridge` on a price near 5,000 paired with a fractional return:
+This recipe compares `rls` (no decay), `sgd(standardize=False)`, and `ewridge(ridge=1e-6)` (explicit absolute ridge) on a price near 5,000 paired with a fractional return:
 
 ```python
 import numpy as np
@@ -434,7 +434,9 @@ specs = [
     rp.spec.sgd(
         "sgd", targets=["y"], features=["price", "ret"], half_life=500.0, standardize=False
     ),
-    rp.spec.ewridge("ewridge", targets=["y"], features=["price", "ret"], half_life=500.0),
+    rp.spec.ewridge(
+        "ewridge", targets=["y"], features=["price", "ret"], half_life=500.0, ridge=1e-6
+    ),
 ]
 
 
@@ -477,7 +479,7 @@ sgd      R² 0.57
 ewridge  R² 0.578
 ```
 
-`check()` flags both uncentered models for the `4,960` level-to-spread ratio on `price` and the `1,020×` scale gap between `price` and `ret` (`5,000` and `1,000` in the generator). Because `ewridge` centers internally, it reports only `ridge_shrinks` — its default `1e-6` ridge matches the return's variance.
+`check()` flags both uncentered models for the `4,960` level-to-spread ratio on `price` and the `1,020×` scale gap between `price` and `ret` (`5,000` and `1,000` in the generator). Because `ewridge` centers internally, it reports only `ridge_shrinks` — its explicit absolute `1e-6` ridge matches the return's variance (leaving `ridge` unset scales the penalty by each feature's variance and keeps R² at `0.578` with no warning).
 
 On raw inputs, `rls` achieves R² `0.005` and `sgd` drops to `−0.12`. Although per-step rate capping prevents `sgd` from diverging (uncapped R² was `−2e9`), every gradient step gets consumed by the 5,000 offset instead of learning slopes. For `rls`, its prior (`delta = 1`) pins both slopes near zero: `price`'s variation is swamped by its offset from the intercept, and `ret`'s total information `n·s²` is only `0.02` against `delta = 1`. A direct NumPy ridge solve with the exact same prior produces the identical `0.00487`, confirming that the prior — rather than floating-point error — caused the collapse. Fixing only `price` yields R² `0.435` and fixing only `ret` yields `0.149`; both fixes are needed. Meanwhile `ewridge` drops from the `0.576` ceiling to `0.541` because its unstandardized ridge shrinks half of `ret`'s slope. After subtracting the initial price and scaling returns into thousandths, `check()` returns zero findings and all three models reach R² `0.57` to `0.58`.
 
@@ -556,12 +558,12 @@ run(["x0", "x1"])
 ```text
 warning duplicate audit x2 1.0
 warning collinear ridge x0 36500.0
-R² 0.556; x0's coefficient from -5.81 to 9.49; x0's whole effect from 0.96 to 1.04
+R² 0.556; x0's coefficient from -5.57 to 9.20; x0's whole effect from 0.96 to 1.04
 -- x2 dropped --
 R² 0.556; x0's coefficient from 0.96 to 1.04; x0's whole effect from 0.96 to 1.04
 ```
 
-The audit flags `x2` as a duplicate of `x0` (correlation `1.0`), and the ridge model reports a variance inflation factor of `36,500`. Prediction accuracy (`R² = 0.556`) is identical either way. With both columns included, however, `x0`'s individual coefficient swings wildly between `−5.81` and `9.49` even though the combined effect (`coef(x0) + 100 × coef(x2)`) stays tightly bounded between `0.96` and `1.04`. Dropping `x2` stabilizes `x0`'s slope directly at that true effect.
+The audit flags `x2` as a duplicate of `x0` (correlation `1.0`), and the ridge model reports a variance inflation factor of `36,500`. Prediction accuracy (`R² = 0.556`) is identical either way. With both columns included, however, `x0`'s individual coefficient swings wildly between `−5.57` and `9.20` even though the combined effect (`coef(x0) + 100 × coef(x2)`) stays tightly bounded between `0.96` and `1.04`. Dropping `x2` stabilizes `x0`'s slope directly at that true effect.
 
 **What to do.** Drop one column from any duplicate pair. For collinear groups, keep the most interpretable feature, combine them into a meaningful summary (such as an average or spread), or increase `ridge`. If you care strictly about predictions and never inspect coefficients, collinearity causes no harm.
 

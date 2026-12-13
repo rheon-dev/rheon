@@ -23,6 +23,7 @@ def huber(
     huber_scale: Literal["mad", "rms"] | None = None,
     huber_scale_half_life: float | Duration | None = None,
     ridge: float | None = None,
+    ridge_factor: float | None = None,
     standardize: bool = False,
     solve_every: float | Duration | None = None,
     max_rows_between_solves: int | None = None,
@@ -91,11 +92,17 @@ def huber(
         ``half_life`` (or ``lam``). A scale memory shorter than the fit's
         follows a level shift sooner, at the price of letting a longer burst
         of outliers widen the cut (*A level shift* in Notes).
-    ``ridge``, ``standardize``, ``solve_every``, ``max_rows_between_solves``
-        As for :func:`ewridge`: the penalty (default ``1e-6``, finite and at
-        least 0), correlation-form solving, and the solve schedule. ``ridge``
-        is on the mean-form Gram, in the features' squared units, and
-        dimensionless under ``standardize``, which solves in correlation form.
+    ``ridge``, ``ridge_factor``, ``standardize``, ``solve_every``, ``max_rows_between_solves``
+        As for :func:`ewridge`: an explicit ``ridge`` (finite and at least 0)
+        penalizes the mean-form Gram in the features' squared units (or
+        dimensionlessly under ``standardize=True``). When ``ridge`` is left
+        unset with ``standardize=False`` and ``ridge_scale="mean"``, the
+        default penalty scales each slope ``i`` by its variance
+        (``ridge_factor * c_ii``, defaulting to ``1e-6 * c_ii``) and drops a
+        zero-variance column (coefficient 0); smaller ``ridge_factor`` weakens
+        collinearity protection and larger ``ridge_factor`` shrinks slopes
+        further toward 0. ``ridge_factor`` is finite and above 0, and refused
+        beside ``ridge``, ``standardize=True``, or ``ridge_scale="sum"``.
     ``feature_sets``
         Named subsets of ``features``, each a fit of its own from the same
         sums, reported as ``pred_<t>__<set>``, as :func:`ewridge`'s are. The
@@ -248,7 +255,9 @@ def huber(
     - a ``huber_delta`` not above 0 (or ``inf`` under ``norm="ramsay"``),
       a ``norm`` not one of its five words, a ``huber_scale`` other than
       ``"mad"`` or ``"rms"``, and a ``huber_scale_half_life`` not above 0;
-    - a ``ridge`` below 0 or not finite, a ``solve_every`` below 0, and a
+    - a ``ridge`` below 0 or not finite, a ``ridge_factor`` not finite or not
+      above 0 (or given beside ``ridge``, ``standardize=True``, or
+      ``ridge_scale="sum"``), a ``solve_every`` below 0, and a
       ``max_rows_between_solves`` of 0;
     - a ``feature_sets`` that names no set, names one twice, holds an empty
       set, or names a column not in ``features`` or one twice in a set;
@@ -516,6 +525,7 @@ def huber(
         "huber_scale": huber_scale,
         "huber_scale_half_life": huber_scale_half_life,
         "ridge": ridge,
+        "ridge_factor": ridge_factor,
         "standardize": standardize,
         "solve_every": solve_every,
         "max_rows_between_solves": max_rows_between_solves,
@@ -546,6 +556,7 @@ def quantile(
     features: list[str],
     quantile: float,
     ridge: float | None = None,
+    ridge_factor: float | None = None,
     standardize: bool = False,
     solve_every: float | Duration | None = None,
     max_rows_between_solves: int | None = None,
@@ -572,12 +583,17 @@ def quantile(
     ``quantile``
         The level ``tau``, in ``(0, 1)``; required. 0.5 is a median
         regression.
-    ``ridge``, ``standardize``, ``solve_every``, ``max_rows_between_solves``
-        As for :func:`ewridge`: the penalty (default ``1e-6``, finite and at
-        least 0), correlation-form solving, and the solve schedule. ``ridge``
-        is on the mean-form Gram, in the features' squared units, and
-        dimensionless under ``standardize``, which solves in correlation
-        form.
+    ``ridge``, ``ridge_factor``, ``standardize``, ``solve_every``, ``max_rows_between_solves``
+        As for :func:`ewridge`: an explicit ``ridge`` (finite and at least 0)
+        penalizes the mean-form Gram in the features' squared units (or
+        dimensionlessly under ``standardize=True``). When ``ridge`` is left
+        unset with ``standardize=False``, the default penalty scales each
+        slope ``i`` by its variance (``ridge_factor * c_ii``, defaulting to
+        ``1e-6 * c_ii``) and drops a zero-variance column (coefficient 0);
+        smaller ``ridge_factor`` weakens collinearity protection and larger
+        ``ridge_factor`` shrinks slopes further toward 0. ``ridge_factor`` is
+        finite and above 0, and refused beside ``ridge`` or
+        ``standardize=True``.
     ``quantile_eps``
         The band's half-width in units of the residuals' scale ``s``, finite
         and above 0. Default 0.2, at which the band holds about a sixth of the
@@ -681,8 +697,9 @@ def quantile(
     - a ``quantile_eps`` not finite or not above 0;
     - a ``quantile_refit_rows`` other than 0 below three rows a coefficient,
       or above ``2 ** 20``, and a ``refit_budget`` not above 0;
-    - a ``ridge`` below 0 or not finite, a ``solve_every`` below 0, and a
-      ``max_rows_between_solves`` of 0.
+    - a ``ridge`` below 0 or not finite, a ``ridge_factor`` not finite or not
+      above 0 (or given beside ``ridge`` or ``standardize=True``), a
+      ``solve_every`` below 0, and a ``max_rows_between_solves`` of 0.
 
     .. rubric:: The update
 
@@ -895,6 +912,7 @@ def quantile(
         "type": "quantile",
         "quantile": quantile,
         "ridge": ridge,
+        "ridge_factor": ridge_factor,
         "standardize": standardize,
         "solve_every": solve_every,
         "max_rows_between_solves": max_rows_between_solves,

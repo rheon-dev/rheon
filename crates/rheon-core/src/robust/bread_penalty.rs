@@ -64,12 +64,13 @@ impl Robust {
         if !(band.is_finite() && band > 0.0) {
             return false;
         }
+        let scaled = self.scales_relative();
         let (mut s, mut keep) = (Vec::new(), Vec::new());
-        if self.cfg.standardize {
+        if scaled {
             self.band_scales_into(j, &mut s, &mut keep);
         }
         for f in (0..self.cfg.n_features).filter(|&f| in_set(f)) {
-            let d2 = if !self.cfg.standardize {
+            let d2 = if !scaled {
                 1.0
             } else if keep.contains(&f) {
                 s.get(f).map_or(0.0, |v| v * v)

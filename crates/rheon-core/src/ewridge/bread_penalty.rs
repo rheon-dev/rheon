@@ -53,7 +53,7 @@ impl EwRidge {
         out.clear();
         out.resize(k, 0.0);
         let mut kept = SystemKept::default();
-        let need = self.cfg.ridge_scale || self.cfg.standardize;
+        let need = self.cfg.ridge_scale || self.cfg.standardize || self.ridge_relative;
         let sys = if need {
             match self.system(j, &mut kept) {
                 Some(sys) => Some(sys),
@@ -75,10 +75,15 @@ impl EwRidge {
             // is `τ`, unscaled.
             out[0] = tau0.unwrap_or(0.0);
         }
-        let slope = ridge * w + tau.unwrap_or(0.0);
+        let r_w = ridge * w;
+        let t = tau.unwrap_or(0.0);
+        let scale_ridge = self.cfg.standardize || self.ridge_relative;
+        let scale_prior = self.cfg.standardize;
         features(&mut |i| {
-            // Under `standardize`, the fit's scale of the feature: its
-            // variance, or its mean square through the origin.
+            // Under `standardize` or variance-relative default ridge, the
+            // fit's scale of the feature: its variance, or its mean square
+            // through the origin. `prior_weight` scales only under
+            // `standardize`.
             let d2 = sys.as_ref().map_or(1.0, |sys| {
                 if icpt {
                     sys.cov.cov(i, i).max(0.0)
@@ -86,7 +91,8 @@ impl EwRidge {
                     sys.cov.raw(i, i).max(0.0)
                 }
             });
-            out[i] = slope * d2;
+            out[i] =
+                r_w * if scale_ridge { d2 } else { 1.0 } + t * if scale_prior { d2 } else { 1.0 };
         });
         true
     }

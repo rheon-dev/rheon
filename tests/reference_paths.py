@@ -697,7 +697,7 @@ def ewridge_paths_ref(
     w: np.ndarray,
     *,
     half_life: float,
-    ridge: float | list[float] = 1e-6,
+    ridge: float | list[float] | None = None,
     feature_sets: list[list[int]] | None = None,
     standardize: bool = False,
     fit_intercept: bool = True,
@@ -780,7 +780,8 @@ def ewridge_paths_ref(
     n, k = X.shape
     m = Y.shape[1]
     kt = k + 1 if fit_intercept else k
-    ridges = [ridge] if np.isscalar(ridge) else list(ridge)
+    scaled = standardize or ridge is None
+    ridges = [1e-6] if ridge is None else ([ridge] if np.isscalar(ridge) else list(ridge))
     sets = [list(range(k))] if feature_sets is None else [list(s) for s in feature_sets]
     combos = [(s, r) for s in sets for r in ridges]
     if min_weight is None:
@@ -827,7 +828,7 @@ def ewridge_paths_ref(
                     ya[own, j],
                     wt[own, j],
                     r,
-                    standardize,
+                    scaled,
                     fit_intercept,
                 )
                 if got is None:

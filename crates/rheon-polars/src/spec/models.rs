@@ -2052,6 +2052,9 @@ impl Spec {
                 huber_scale,
                 huber_scale_half_life,
                 ridge,
+                ridge_factor,
+                standardize,
+                ridge_scale,
                 solve_every,
                 feature_sets,
                 refit_budget,
@@ -2093,6 +2096,16 @@ impl Spec {
                     huber_scale_half_life.as_ref(),
                 ));
                 no.take(check_ridge(&self.name, *ridge));
+                for e in check_ridge_factor(
+                    &self.name,
+                    *ridge_factor,
+                    ridge.is_some(),
+                    *standardize,
+                    *ridge_scale == RidgeScale::Sum,
+                    false,
+                ) {
+                    no.refuse(e);
+                }
                 no.take(check_solve_every(&self.name, solve_every.as_ref()));
                 no.take(check_feature_sets(
                     &self.name,
@@ -2105,6 +2118,8 @@ impl Spec {
                 quantile,
                 quantile_eps,
                 ridge,
+                ridge_factor,
+                standardize,
                 solve_every,
                 refit_budget,
                 ..
@@ -2130,6 +2145,16 @@ impl Spec {
                     ));
                 }
                 no.take(check_ridge(&self.name, *ridge));
+                for e in check_ridge_factor(
+                    &self.name,
+                    *ridge_factor,
+                    ridge.is_some(),
+                    *standardize,
+                    false,
+                    false,
+                ) {
+                    no.refuse(e);
+                }
                 no.take(check_solve_every(&self.name, solve_every.as_ref()));
             }
             ModelKind::Kalman {
@@ -2384,6 +2409,8 @@ impl Spec {
             }
             ModelKind::EwRidge {
                 ridge,
+                ridge_factor,
+                standardize,
                 feature_sets,
                 ridge_scale,
                 coef_prior,
@@ -2401,6 +2428,16 @@ impl Spec {
                 prior_include_intercept,
                 ..
             } => {
+                for e in check_ridge_factor(
+                    &self.name,
+                    *ridge_factor,
+                    ridge.is_some(),
+                    *standardize,
+                    *ridge_scale == RidgeScale::Sum,
+                    *evidence,
+                ) {
+                    no.refuse(e);
+                }
                 if *evidence {
                     if constraints.is_some() {
                         no.refuse(format!(

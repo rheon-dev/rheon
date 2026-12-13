@@ -1420,7 +1420,7 @@ def robust_ref(
     huber_delta: float = 1.345,
     quantile: float = 0.5,
     quantile_eps: float = 0.2,
-    ridge: float = 1e-6,
+    ridge: float | None = None,
     standardize: bool = False,
     fit_intercept: bool = True,
     min_weight: float | None = None,
@@ -1475,6 +1475,8 @@ def robust_ref(
     m = Y.shape[1]
     off = 1 if fit_intercept else 0
     kt = k + off
+    scaled = standardize or ridge is None
+    ridge_val = 1e-6 if ridge is None else float(ridge)
     if min_weight is None:
         min_weight = float(kt)
     if reset is None:
@@ -1657,9 +1659,9 @@ def robust_ref(
                         st["mean"][j],
                         st["C"][j],
                         z,
-                        ridge,
+                        ridge_val,
                         fit_intercept,
-                        standardize,
+                        scaled,
                         st["over"][j],
                     )
                     most = abs(Y[i, j] - p_own[j]) / move if move > 0.0 else np.inf
@@ -1708,9 +1710,9 @@ def robust_ref(
                     st["C"][j],
                     st["c"][j],
                     st["ybar"][j],
-                    ridge,
+                    ridge_val,
                     fit_intercept,
-                    standardize,
+                    scaled,
                     st["over"][j],
                 )
         st["beta"] = beta

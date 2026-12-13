@@ -285,6 +285,7 @@ fn parts_with(back: usize) -> Solved {
         mean: Vec::with_capacity(back),
         centred: false,
         shift: 0.0,
+        shift_diag: Vec::new(),
         scale: 1.0,
         ill: false,
         intercept_weight: None,

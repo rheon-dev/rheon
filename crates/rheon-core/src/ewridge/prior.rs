@@ -148,6 +148,7 @@ impl EwRidge {
                 mean: Vec::new(),
                 centred,
                 shift: tau,
+                shift_diag: Vec::new(),
                 scale: 0.0,
                 ill,
                 intercept_weight: (centred && inc_int).then_some(0.0),
@@ -219,7 +220,13 @@ impl EwRidge {
         let d0 = wj + tau;
         let w_ratio = wj / d0;
         let alpha = if inc_int { w_ratio * tau } else { 0.0 };
+        let rel = self.ridge_relative;
         let shift = wj * ridge + tau;
+        let mut shift_diag = if rel {
+            Vec::with_capacity(kf)
+        } else {
+            Vec::new()
+        };
 
         let Parts {
             a: asub,
@@ -244,7 +251,14 @@ impl EwRidge {
                 }
                 asub[i * kf + l] = v;
             }
-            asub[i * kf + i] += shift;
+            let s_i = if rel {
+                let v = wj * ridge * cov.cov(zi, zi).max(0.0) + tau;
+                shift_diag.push(v);
+                v
+            } else {
+                shift
+            };
+            asub[i * kf + i] += s_i;
         }
 
         bsub.clear();
@@ -259,7 +273,12 @@ impl EwRidge {
                     v += alpha * (cross.my[j] - bp0) * mj[i];
                 }
                 if let Some(c0) = &self.cfg.coef_prior {
-                    v += wj * ridge * c0[j][z];
+                    let r_i = if rel {
+                        ridge * cov.cov(z, z).max(0.0)
+                    } else {
+                        ridge
+                    };
+                    v += wj * r_i * c0[j][z];
                 }
                 bsub[jj * kf + i] = v;
             }
@@ -338,6 +357,7 @@ impl EwRidge {
             mean: std::mem::take(mean),
             centred: true,
             shift,
+            shift_diag,
             scale: wj,
             ill,
             intercept_weight: inc_int.then_some(w_ratio),
@@ -567,6 +587,7 @@ impl EwRidge {
             mean: std::mem::take(mean),
             centred: true,
             shift,
+            shift_diag: Vec::new(),
             scale: wj,
             ill,
             intercept_weight: inc_int.then_some(w_ratio),
@@ -655,14 +676,27 @@ impl EwRidge {
     ) -> Option<Solved> {
         let kc = zidx.len();
         let mr = readers.len();
+        let rel = self.ridge_relative;
         let shift = wj * ridge + tau;
+        let mut shift_diag = if rel {
+            Vec::with_capacity(kc)
+        } else {
+            Vec::new()
+        };
         parts.a.clear();
         parts.a.resize(kc * kc, 0.0);
         for (ai, &zi) in zidx.iter().enumerate() {
             for (aj, &zj) in zidx.iter().enumerate() {
                 parts.a[ai * kc + aj] = wj * cov.raw(zi, zj);
             }
-            parts.a[ai * kc + ai] += shift;
+            let s_i = if rel {
+                let v = wj * ridge * cov.raw(zi, zi).max(0.0) + tau;
+                shift_diag.push(v);
+                v
+            } else {
+                shift
+            };
+            parts.a[ai * kc + ai] += s_i;
         }
         parts.b.clear();
         parts.b.resize(kc * mr, 0.0);
@@ -671,7 +705,12 @@ impl EwRidge {
             for (ai, &zi) in zidx.iter().enumerate() {
                 let mut v = wj * r_raw[jj][zi] + tau * bp[zi];
                 if let Some(c0) = &self.cfg.coef_prior {
-                    v += wj * ridge * c0[j][zi];
+                    let r_i = if rel {
+                        ridge * cov.raw(zi, zi).max(0.0)
+                    } else {
+                        ridge
+                    };
+                    v += wj * r_i * c0[j][zi];
                 }
                 parts.b[jj * kc + ai] = v;
             }
@@ -687,6 +726,7 @@ impl EwRidge {
             self.cfg.constraints.as_ref(),
             false,
         )?;
+        solved.shift_diag = shift_diag;
         solved.edf0 = Some(0.0);
         Some(solved)
     }
@@ -767,6 +807,7 @@ impl EwRidge {
                 mean: Vec::new(),
                 centred: false,
                 shift,
+                shift_diag: Vec::new(),
                 scale: wj,
                 ill,
                 intercept_weight: None,
@@ -876,6 +917,7 @@ impl EwRidge {
             mean: std::mem::take(mean),
             centred: false,
             shift,
+            shift_diag: Vec::new(),
             scale: wj,
             ill,
             intercept_weight: None,
@@ -941,6 +983,7 @@ impl EwRidge {
             let shift = wj * ridge + tau;
 
             if !self.cfg.standardize {
+                let rel = self.ridge_relative;
                 parts.a.clear();
                 parts.a.resize(kf * kf, 0.0);
                 for i in 0..kf {
@@ -951,7 +994,12 @@ impl EwRidge {
                         }
                         parts.a[i * kf + l] = v;
                     }
-                    parts.a[i * kf + i] += shift;
+                    let s_i = if rel {
+                        wj * ridge * cov.cov(i + 1, i + 1).max(0.0) + tau
+                    } else {
+                        shift
+                    };
+                    parts.a[i * kf + i] += s_i;
                 }
                 let mut rhs = vec![0.0; kf];
                 for i in 0..kf {
@@ -960,7 +1008,12 @@ impl EwRidge {
                         v += alpha * (cross.my[j] - bp[0]) * mj[i];
                     }
                     if let Some(c0) = &self.cfg.coef_prior {
-                        v += wj * ridge * c0[j][i + 1];
+                        let r_i = if rel {
+                            ridge * cov.cov(i + 1, i + 1).max(0.0)
+                        } else {
+                            ridge
+                        };
+                        v += wj * r_i * c0[j][i + 1];
                     }
                     rhs[i] = v;
                 }
@@ -1069,19 +1122,30 @@ impl EwRidge {
             // Through the origin, unstandardized or standardized.
             let shift = wj * ridge + tau;
             if !self.cfg.standardize {
+                let rel = self.ridge_relative;
                 parts.a.clear();
                 parts.a.resize(kf * kf, 0.0);
                 for i in 0..kf {
                     for l in 0..=i {
                         parts.a[i * kf + l] = wj * cov.raw(i, l);
                     }
-                    parts.a[i * kf + i] += shift;
+                    let s_i = if rel {
+                        wj * ridge * cov.raw(i, i).max(0.0) + tau
+                    } else {
+                        shift
+                    };
+                    parts.a[i * kf + i] += s_i;
                 }
                 let mut rhs = vec![0.0; kf];
                 for i in 0..kf {
                     let mut v = wj * r_raw_j[i] + tau * bp[i];
                     if let Some(c0) = &self.cfg.coef_prior {
-                        v += wj * ridge * c0[j][i];
+                        let r_i = if rel {
+                            ridge * cov.raw(i, i).max(0.0)
+                        } else {
+                            ridge
+                        };
+                        v += wj * r_i * c0[j][i];
                     }
                     rhs[i] = v;
                 }

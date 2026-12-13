@@ -38,6 +38,22 @@ pub(crate) fn kept_bank(specs: Vec<Spec>) -> Result<Bank, String> {
             if v["emit_averaged"] == true && v.get("average_eta").is_none() {
                 pinned.insert("average_eta".into(), serde_json::json!(1.0));
             }
+            let model = &v["model"];
+            let rel_default_kind = matches!(
+                model["type"].as_str(),
+                Some("ewridge" | "huber" | "quantile")
+            );
+            if rel_default_kind
+                && model.get("ridge").is_none_or(serde_json::Value::is_null)
+                && model
+                    .get("ridge_factor")
+                    .is_none_or(serde_json::Value::is_null)
+                && model["standardize"] != true
+                && model["evidence"] != true
+                && model["ridge_scale"].as_str() != Some("sum")
+            {
+                pinned.insert("ridge".into(), serde_json::json!(1e-6));
+            }
             if !pinned.is_empty() {
                 v["pinned"] = serde_json::Value::Object(pinned);
             }
@@ -125,7 +141,12 @@ fn the_bound_fixtures_freeze_the_current_form() {
     for (name, want) in [
         (
             "bank_bound",
-            &[".bound_warmup", ".selection.", "inflation_form"][..],
+            &[
+                ".bound_warmup",
+                ".selection.",
+                "inflation_form",
+                "ridge_relative",
+            ][..],
         ),
         (
             "bank_bound_events",

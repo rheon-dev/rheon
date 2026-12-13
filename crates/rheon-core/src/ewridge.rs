@@ -818,6 +818,11 @@ pub struct EwRidge {
     /// was fitted. Written only when not `InSample`.
     #[serde(default)]
     inflation_form: crate::InflationForm,
+    /// Variance-relative default ridge ([`EwRidge::set_ridge_relative`]):
+    /// each feature's diagonal penalty is `ridge * c_ii`. Absent / `false`
+    /// in states saved before schema 74, which go on under absolute `ridge`.
+    #[serde(default)]
+    ridge_relative: bool,
     /// Row buffer for wide models (`k_total > STACK_Z`); narrow models build
     /// `z` on the stack with zero heap allocation per group. Not state.
     #[serde(skip)]
@@ -879,7 +884,8 @@ impl Serialize for EwRidge {
             15
         } + usize::from(self.fit_age.is_some())
             + usize::from(self.identify_limit.is_some())
-            + usize::from(self.inflation_form.is_bound());
+            + usize::from(self.inflation_form.is_bound())
+            + usize::from(self.ridge_relative);
         let mut st = serializer.serialize_struct("EwRidge", len)?;
         st.serialize_field("cfg", &self.cfg)?;
         st.serialize_field("acc", &self.acc)?;
@@ -915,6 +921,9 @@ impl Serialize for EwRidge {
         }
         if self.inflation_form.is_bound() {
             st.serialize_field("inflation_form", &self.inflation_form)?;
+        }
+        if self.ridge_relative {
+            st.serialize_field("ridge_relative", &self.ridge_relative)?;
         }
         st.end()
     }
@@ -1295,6 +1304,7 @@ impl EwRidge {
             fit_age: None,
             identify_limit: None,
             inflation_form: crate::InflationForm::InSample,
+            ridge_relative: false,
             settle_held: settle::SettleHeld::default(),
             all_fit: false,
             cfg,
@@ -1497,6 +1507,7 @@ impl EwRidge {
         out.first_period_by_share = template.first_period_by_share;
         out.identify_limit = template.identify_limit;
         out.inflation_form = template.inflation_form;
+        out.ridge_relative = template.ridge_relative;
         out.solve();
         out
     }
@@ -2520,12 +2531,14 @@ impl EwRidge {
                 None
             };
             let pending = factor.map(|factor| {
-                let lam = solved.shift + factor.jitter();
-                let lam_int = solved.lam_intercept.map(|l0| l0 + factor.jitter());
+                let jitter = factor.jitter();
+                let lam = solved.shift + jitter;
+                let lam_int = solved.lam_intercept.map(|l0| l0 + jitter);
                 ready.spare.get().pending(
                     factor,
                     lam,
                     lam_int,
+                    solved.shift_diag.iter().map(|&d| d + jitter),
                     solved
                         .keep
                         .iter()
@@ -2920,7 +2933,7 @@ impl EwRidge {
                 self.cfg.constraints.as_ref(),
                 self.cfg.fit_intercept,
             )
-        } else if !self.cfg.standardize {
+        } else if !self.cfg.standardize && !self.ridge_relative {
             for i in 0..kc {
                 parts.a[i * kc + i] += ridge;
             }
@@ -3089,153 +3102,6 @@ impl EwRidge {
         }
     }
 
-    /// The standardized solve through the origin, on one combo's raw
-    /// sub-block: scaled by the raw second-moment diagonals -- there is no
-    /// centering here, so no cancellation either -- solved and unscaled. `b`
-    /// is the reader-major uncentred right-hand side, `readers` the targets
-    /// it holds, and `zidx` maps the combo's slots to accumulator indices.
-    /// A warm prior shrinks toward `coef_prior` rather than toward zero,
-    /// entering the right-hand side on the standardized scale as
-    /// `ridge · c0 · s` (a coefficient there is `beta · s`), the same form
-    /// as [`EwRidge::solve_centred`]'s. This branch alone never read the
-    /// prior, so a standardized fit through the origin was un-warmed with
-    /// no error (review 2026-09-18, B2).
-    #[allow(clippy::too_many_arguments)]
-    fn solve_scaled_through_origin(
-        cov: &EwCov,
-        failures: &mut u64,
-        work: &mut FactorWork,
-        parts: &mut Parts,
-        zidx: &[usize],
-        readers: &[usize],
-        coef_prior: Option<&[Vec<f64>]>,
-        constraints: Option<&LinearConstraints>,
-        ridge: f64,
-    ) -> Option<Solved> {
-        let kc = zidx.len();
-        let m = readers.len();
-        let Parts {
-            scale,
-            cols,
-            a,
-            b,
-            bs,
-            sol,
-            out,
-            pos,
-            kept_s,
-            mean,
-            quads,
-        } = &mut *parts;
-        // `b` is the uncentred right-hand side, `kc` slots a reader; the
-        // system's own is formed in `bs`.
-        let b = &*b;
-        scale.clear();
-        scale.extend((0..kc).map(|i| cov.raw(zidx[i], zidx[i]).max(0.0).sqrt()));
-        // No centering here, so no cancellation: any strictly positive raw
-        // moment is usable.
-        cols.clear();
-        cols.extend((0..kc).filter(|&i| scale[i] > 0.0));
-        let kk = cols.len();
-        if kk == 0 {
-            let ill = constraints.is_some();
-            if ill {
-                *failures += 1;
-            }
-            out.clear();
-            out.resize(kc * m, if ill { f64::NAN } else { 0.0 });
-            return Some(Solved {
-                sol: std::mem::take(out),
-                factor: None,
-                proj: None,
-                a: Vec::new(),
-                keep: Vec::new(),
-                s: Vec::new(),
-                mean: Vec::new(),
-                centred: false,
-                shift: ridge,
-                scale: 1.0,
-                ill,
-                intercept_weight: None,
-                edf0: None,
-                lam_intercept: None,
-                flat: zidx.iter().map(|&z| (z, 0.0)).collect(),
-            });
-        }
-        // The lower triangle alone, each entry once; the upper holds what
-        // the last solve of that order left, and nothing reads it (task
-        // 314; see `solve_centred`, and `Solved::a`).
-        a.clear();
-        a.resize(kk * kk, 0.0);
-        for (i2, &i) in cols.iter().enumerate() {
-            for (j2, &j) in cols[..=i2].iter().enumerate() {
-                a[i2 * kk + j2] = cov.raw(zidx[i], zidx[j]) / (scale[i] * scale[j]);
-            }
-        }
-        for i2 in 0..kk {
-            a[i2 * kk + i2] += ridge;
-        }
-        bs.clear();
-        bs.resize(kk * m, 0.0);
-        for (jj, &j) in readers.iter().enumerate() {
-            for (i2, &i) in cols.iter().enumerate() {
-                bs[jj * kk + i2] = b[jj * kc + i] / scale[i];
-                if let Some(c0) = coef_prior {
-                    bs[jj * kk + i2] += ridge * c0[j][zidx[i]] * scale[i];
-                }
-            }
-        }
-        let (factor, mut ill) = Self::run_solve(failures, work, quads, a, bs, kk, m, None, sol)?;
-        let proj = if !ill && let Some(lc) = constraints {
-            Self::project_scaled_constraints(
-                &factor, lc, cols, scale, kk, m, sol, failures, &mut ill,
-            )
-        } else {
-            None
-        };
-        out.clear();
-        out.resize(kc * m, if ill { f64::NAN } else { 0.0 });
-        if !ill {
-            for j in 0..m {
-                for (i2, &i) in cols.iter().enumerate() {
-                    out[j * kc + i] = sol[j * kk + i2] / scale[i];
-                }
-            }
-        }
-        kept_s.clear();
-        kept_s.extend(cols.iter().map(|&i| scale[i]));
-        mean.clear();
-        mean.resize(kk, 0.0);
-        pos.clear();
-        pos.extend(cols.iter().copied());
-        // A column through the origin is dropped where every row held 0.
-        let flat = if kk < kc {
-            (0..kc)
-                .filter(|&i| scale[i] <= 0.0)
-                .map(|i| (zidx[i], 0.0))
-                .collect()
-        } else {
-            Vec::new()
-        };
-        Some(Solved {
-            sol: std::mem::take(out),
-            factor: Some(factor),
-            proj,
-            a: std::mem::take(a),
-            keep: std::mem::take(pos),
-            s: std::mem::take(kept_s),
-            mean: std::mem::take(mean),
-            centred: false,
-            shift: ridge,
-            scale: 1.0,
-            ill,
-            intercept_weight: None,
-            edf0: None,
-            lam_intercept: None,
-            flat,
-        })
-    }
-
     #[cold]
     #[inline(never)]
     #[allow(clippy::too_many_arguments)]
@@ -3343,6 +3209,7 @@ impl EwRidge {
     ) -> Option<Solved> {
         let Parts {
             scale: s,
+            inv_scale: inv_s,
             cols: keep,
             a: asub,
             b: bsub,
@@ -3360,15 +3227,16 @@ impl EwRidge {
         let mr = readers.len();
         // The system is read straight from the Gram, `C`'s entries as they
         // are needed: the scales and the kept columns need only its
-        // diagonal. Unstandardized, every scale is 1 and every column is
-        // kept, and a division or product by 1 gives back the same bits, so
-        // none is made: at a solve a row the `k²` copy and divisions were a
-        // sixth of the solve (docs/records/PERFORMANCE-LOG.md §29).
+        // diagonal. Unstandardized with explicit absolute ridge, every scale
+        // is 1 and every column is kept, and a division or product by 1 gives
+        // back the same bits, so none is made: at a solve a row the `k²` copy
+        // and divisions were a sixth of the solve (docs/records/PERFORMANCE-LOG.md §29).
         let standardize = self.cfg.standardize;
+        let scaled = standardize || self.ridge_relative;
         let full_features = self.cfg.feature_sets.is_empty();
         let var = |i: usize| cov.cov(zidx[i + 1], zidx[i + 1]);
         keep.clear();
-        if standardize {
+        if scaled {
             s.clear();
             s.extend((0..kf).map(|i| var(i).max(0.0).sqrt()));
             // A genuinely constant feature is dropped (coefficient 0) rather
@@ -3387,10 +3255,12 @@ impl EwRidge {
             keep.extend(0..kf);
         }
         let kk = keep.len();
+        let rel_mode = self.ridge_relative && !standardize;
+        let rel_fast = rel_mode && full_features && kk == kf;
         if out.len() != kc * mr {
             out.clear();
             out.resize(kc * mr, 0.0);
-        } else if standardize && kk < kf {
+        } else if scaled && kk < kf {
             out.fill(0.0);
         }
         let mut factor = None;
@@ -3401,20 +3271,19 @@ impl EwRidge {
             ill = true;
             out.fill(f64::NAN);
         } else if kk > 0 {
-            // The lower triangle alone, each entry once; the upper holds
-            // what the last solve of that order left. Nothing reads it: the factorization's rungs read the lower
-            // triangle and the readiness check the diagonal, and a kept
-            // system is a `LowerTriangle`, which mirrors the lower over it
-            // (`Solved::a`). Read whole, each upper entry was a read across
-            // the triangle's rows and a second division: at 200 features
-            // solving every row, 7 µs of a 147 µs row on arm64 (task 314);
-            // written as the lower's mirror, it was `k(k − 1)/2` strided
-            // stores a solve that nothing read (task 316).
             if asub.len() != kk * kk {
                 asub.clear();
                 asub.resize(kk * kk, 0.0);
             }
-            if standardize {
+            if rel_mode {
+                inv_s.clear();
+                inv_s.extend(keep.iter().map(|&i| 1.0 / s[i]));
+            }
+            if rel_fast {
+                Self::fill_relative_centred_full(cov, inv_s, asub, kf, ridge);
+            } else if rel_mode {
+                Self::fill_relative_centred_subset(cov, zidx, keep, inv_s, asub, ridge);
+            } else if scaled {
                 for (i2, &i) in keep.iter().enumerate() {
                     let zi = zidx[i + 1];
                     let si = s[i];
@@ -3437,13 +3306,30 @@ impl EwRidge {
                     }
                 }
             }
-            for i2 in 0..kk {
-                asub[i2 * kk + i2] += ridge;
+            if !rel_mode {
+                for i2 in 0..kk {
+                    asub[i2 * kk + i2] += ridge;
+                }
             }
             if bsub.len() != kk * mr {
                 bsub.resize(kk * mr, 0.0);
             }
-            if standardize {
+            if rel_fast {
+                for (jj, &j) in readers.iter().enumerate() {
+                    let cj = &cross.c[j][1..1 + kf];
+                    let dst = &mut bsub[jj * kf..(jj + 1) * kf];
+                    for ((d, &c), &inv_si) in dst.iter_mut().zip(cj).zip(inv_s.iter()) {
+                        *d = c * inv_si;
+                    }
+                }
+            } else if rel_mode {
+                for (jj, &j) in readers.iter().enumerate() {
+                    let cj = &cross.c[j];
+                    for (i2, &i) in keep.iter().enumerate() {
+                        bsub[jj * kk + i2] = cj[zidx[i + 1]] * inv_s[i2];
+                    }
+                }
+            } else if scaled {
                 for (jj, &j) in readers.iter().enumerate() {
                     let cj = &cross.c[j];
                     for (i2, &i) in keep.iter().enumerate() {
@@ -3465,12 +3351,12 @@ impl EwRidge {
             }
             // Warm prior: shrink toward coef_prior rather than toward
             // zero. It lives in original units, and on the
-            // standardized scale a coefficient is beta * sd.
+            // standardized / relative scale a coefficient is beta * sd.
             if let Some(c0) = &self.cfg.coef_prior {
                 for (jj, &j) in readers.iter().enumerate() {
                     for (i2, &i) in keep.iter().enumerate() {
                         let z = zidx[i + 1];
-                        bsub[jj * kk + i2] += if standardize {
+                        bsub[jj * kk + i2] += if scaled {
                             ridge * c0[j][z] * s[i]
                         } else {
                             ridge * c0[j][z]
@@ -3489,12 +3375,12 @@ impl EwRidge {
             } else {
                 cov.merge_rounding().and_then(|e| {
                     // `Ê` over the system's features: `Σ e_i`, or `Σ e_i /
-                    // c_ii` on the standardized scale, where `S =
+                    // c_ii` on the standardized / relative scale, where `S =
                     // diag(√c_ii)` (the condition module's docs, item 9).
                     let mut e_hat = 0.0;
                     for &i in keep.iter() {
                         let z = zidx[i + 1];
-                        e_hat += if standardize {
+                        e_hat += if scaled {
                             let v = var(i);
                             if v.is_nan() || v <= 0.0 {
                                 return None;
@@ -3511,24 +3397,28 @@ impl EwRidge {
             ill = past;
             if !ill && let Some(lc) = &self.cfg.constraints {
                 proj = Self::project_centred_constraints(
-                    &f,
-                    lc,
-                    keep,
-                    s,
-                    standardize,
-                    kk,
-                    mr,
-                    sol,
-                    out,
-                    failures,
-                    &mut ill,
+                    &f, lc, keep, s, scaled, kk, mr, sol, out, failures, &mut ill,
                 );
             }
             if !ill {
-                if !standardize {
+                if !scaled {
                     for jj in 0..mr {
                         out[jj * kc + 1..jj * kc + 1 + kf]
                             .copy_from_slice(&sol[jj * kf..(jj + 1) * kf]);
+                    }
+                } else if rel_fast {
+                    for jj in 0..mr {
+                        let src = &sol[jj * kf..(jj + 1) * kf];
+                        let dst = &mut out[jj * kc + 1..jj * kc + 1 + kf];
+                        for ((d, &v), &inv_si) in dst.iter_mut().zip(src).zip(inv_s.iter()) {
+                            *d = v * inv_si;
+                        }
+                    }
+                } else if rel_mode {
+                    for jj in 0..mr {
+                        for (i2, &i) in keep.iter().enumerate() {
+                            out[jj * kc + i + 1] = sol[jj * kk + i2] * inv_s[i2];
+                        }
                     }
                 } else {
                     for jj in 0..mr {
@@ -3608,6 +3498,7 @@ impl EwRidge {
             mean: mean_out,
             centred: true,
             shift: ridge,
+            shift_diag: Vec::new(),
             scale: 1.0,
             ill,
             intercept_weight: None,
@@ -4201,6 +4092,10 @@ struct Solved {
     centred: bool,
     /// The penalty on the system's diagonal, before jitter.
     shift: f64,
+    /// Per-column diagonal penalty before jitter when non-uniform across
+    /// columns (`ridge_relative` with an unstandardized dynamic prior); empty
+    /// everywhere else so the common path allocates nothing.
+    shift_diag: Vec<f64>,
     /// What a row form against `a` is scaled by to be in the mean-form
     /// Gram's units: the Gram's weight under `ridge_scale`, else 1.
     scale: f64,
@@ -4254,8 +4149,10 @@ fn quad_for(quads: &mut Quads, k: usize, m: usize) -> &mut QuadWork {
 /// [`Solved`] and [`Parts::reclaim`] hands back.
 #[derive(Default)]
 struct Parts {
-    /// The standardiser's scale of each feature, and the features kept.
+    /// The standardiser's scale of each feature, its reciprocal for the
+    /// relative-ridge fast path, and the features kept.
     scale: Vec<f64>,
+    inv_scale: Vec<f64>,
     cols: Vec<usize>,
     /// The raw system's gathered matrix and right-hand sides, and the
     /// scaled one's right-hand sides.
@@ -4301,6 +4198,7 @@ impl Parts {
             mean: std::mem::take(&mut self.mean),
             centred: false,
             shift,
+            shift_diag: Vec::new(),
             scale,
             ill,
             intercept_weight: None,
@@ -4345,6 +4243,7 @@ impl Parts {
             &mut self.kept_s,
             &mut self.mean,
             &mut self.scale,
+            &mut self.inv_scale,
         ] {
             if v.capacity() > KEEP_ENTRIES {
                 *v = Vec::new();
@@ -4480,6 +4379,7 @@ impl SolveBufs {
             sup0,
             cert,
             &mut parts.scale,
+            &mut parts.inv_scale,
             &mut parts.a,
             &mut parts.b,
             &mut parts.bs,
@@ -4797,21 +4697,25 @@ impl Spare {
         factor: SpdFactor,
         lam: f64,
         lam_intercept: Option<f64>,
+        lam_diag: impl Iterator<Item = f64>,
         to: impl Iterator<Item = Option<usize>>,
         edf0: f64,
         sup0: &[f64],
         proj: Option<Arc<ConstraintProj>>,
         cert: &mut Vec<f64>,
     ) -> Arc<Pending> {
-        let numbers = lam.is_finite()
+        let mut arc = self.0.pop().unwrap_or_else(|| Arc::new(Pending::hollow()));
+        let mut numbers = lam.is_finite()
             && lam_intercept.is_none_or(f64::is_finite)
             && factor.inverse_is_finite_in(cert);
-        let mut arc = self.0.pop().unwrap_or_else(|| Arc::new(Pending::hollow()));
         match Arc::get_mut(&mut arc) {
             Some(p) => {
                 p.factor = factor;
                 p.lam = lam;
                 p.lam_intercept = lam_intercept;
+                p.lam_diag.clear();
+                p.lam_diag.extend(lam_diag);
+                numbers &= p.lam_diag.iter().all(|v| v.is_finite());
                 p.to.clear();
                 p.to.extend(to);
                 p.edf0 = edf0;
@@ -4823,17 +4727,22 @@ impl Spare {
                 arc
             }
             // Kept unique, so not reached: made afresh all the same.
-            None => Arc::new(Pending {
-                factor,
-                lam,
-                lam_intercept,
-                to: to.collect(),
-                edf0,
-                sup0: sup0.to_vec(),
-                proj,
-                numbers,
-                shares: OnceLock::new(),
-            }),
+            None => {
+                let diag: Vec<f64> = lam_diag.collect();
+                numbers &= diag.iter().all(|v| v.is_finite());
+                Arc::new(Pending {
+                    factor,
+                    lam,
+                    lam_intercept,
+                    lam_diag: diag,
+                    to: to.collect(),
+                    edf0,
+                    sup0: sup0.to_vec(),
+                    proj,
+                    numbers,
+                    shares: OnceLock::new(),
+                })
+            }
         }
     }
 }
@@ -4854,6 +4763,10 @@ struct Pending {
     /// Distinct diagonal penalty for slot 0 when `ridge_scale` is true and
     /// `prior_include_intercept` is false.
     lam_intercept: Option<f64>,
+    /// Per-column diagonal penalties plus jitter when non-uniform across
+    /// columns (`ridge_relative` with an unstandardized dynamic prior); empty
+    /// otherwise.
+    lam_diag: Vec<f64>,
     /// Per kept column, in the factor's order: the accumulator slot its
     /// share goes to, or `None` for an intercept, which is not a share.
     to: Vec<Option<usize>>,
@@ -4881,6 +4794,7 @@ impl Pending {
             factor: SpdFactor::hollow(),
             lam: 0.0,
             lam_intercept: None,
+            lam_diag: Vec::new(),
             to: Vec::new(),
             edf0: 0.0,
             sup0: Vec::new(),
@@ -4901,22 +4815,32 @@ impl Pending {
                 let p_diag = proj.oblique_proj_diag();
                 let mut sup = self.sup0.clone();
                 for (i2, to) in self.to.iter().enumerate() {
-                    let lam_i = if i2 == 0 {
-                        self.lam_intercept.unwrap_or(self.lam)
-                    } else {
-                        self.lam
-                    };
+                    let lam_i = self.lam_diag.get(i2).copied().unwrap_or_else(|| {
+                        if i2 == 0 {
+                            self.lam_intercept.unwrap_or(self.lam)
+                        } else {
+                            self.lam
+                        }
+                    });
                     let share = (1.0 - p_diag[i2] - lam_i * inv_c[i2]).clamp(0.0, 1.0);
                     if let Some(zi) = *to {
                         sup[zi] = share;
                     }
                 }
                 let free = d.saturating_sub(q) as f64;
-                let pen_trace = match self.lam_intercept {
-                    Some(l0) if !inv_c.is_empty() => {
-                        l0 * inv_c[0] + self.lam * inv_c[1..].iter().sum::<f64>()
+                let pen_trace = if !self.lam_diag.is_empty() {
+                    self.lam_diag
+                        .iter()
+                        .zip(&inv_c)
+                        .map(|(l, v)| l * v)
+                        .sum::<f64>()
+                } else {
+                    match self.lam_intercept {
+                        Some(l0) if !inv_c.is_empty() => {
+                            l0 * inv_c[0] + self.lam * inv_c[1..].iter().sum::<f64>()
+                        }
+                        _ => self.lam * inv_c.iter().sum::<f64>(),
                     }
-                    _ => self.lam * inv_c.iter().sum::<f64>(),
                 };
                 let edf = self.edf0 + (free - pen_trace).clamp(0.0, free);
                 return (edf, sup);
@@ -4925,11 +4849,13 @@ impl Pending {
             let mut edf = self.edf0;
             let mut sup = self.sup0.clone();
             for (i2, to) in self.to.iter().enumerate() {
-                let lam_i = if i2 == 0 {
-                    self.lam_intercept.unwrap_or(self.lam)
-                } else {
-                    self.lam
-                };
+                let lam_i = self.lam_diag.get(i2).copied().unwrap_or_else(|| {
+                    if i2 == 0 {
+                        self.lam_intercept.unwrap_or(self.lam)
+                    } else {
+                        self.lam
+                    }
+                });
                 let share = (1.0 - lam_i * inv[i2]).clamp(0.0, 1.0);
                 edf += share;
                 if let Some(zi) = *to {
@@ -5577,6 +5503,10 @@ impl OnlineModel for EwRidge {
 
     fn spread_inflation_into(&self, out: &mut Vec<f64>) -> bool {
         self.spread_eps_into(out)
+    }
+
+    fn support_kish(&self) -> Option<Vec<Option<f64>>> {
+        Some(self.target_kish())
     }
 
     /// The window keys the row's snapshot by its stamp (task 175), and the
@@ -6381,6 +6311,9 @@ impl OnlineModel for EwRidge {
             ModelState::EwRidge(m) => {
                 let mut m = *m;
                 crate::model::check_cfg("ewridge", m.cfg.validate())?;
+                if m.ridge_relative {
+                    crate::model::check_cfg("ewridge", m.validate_ridge_relative())?;
+                }
                 let (n, k) = (m.cfg.n_targets, m.cfg.k_total());
                 // The slow twin exactly when `session_shrink` asks for one:
                 // without it the blend was a silent no-op (review 2026-10-05,
@@ -6485,6 +6418,7 @@ impl OnlineModel for EwRidge {
 mod bounded;
 mod bread_penalty;
 mod evidence;
+mod relative;
 mod settle;
 mod warmup;
 #[cfg(test)]

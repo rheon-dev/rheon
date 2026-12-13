@@ -58,7 +58,7 @@ def test_huge_delta_reduces_to_least_squares():
         max_rows_between_solves=1,
     )
     a = rp.ModelBank([rp.spec.huber("m", huber_delta=1e9, **common)]).fit_predict(df)
-    b = rp.ModelBank([rp.spec.ewridge("m", ridge=1e-6, **common)]).fit_predict(df)
+    b = rp.ModelBank([rp.spec.ewridge("m", **common)]).fit_predict(df)
     pa, pb = _pred(a), _pred(b)
     m = np.isfinite(pa) & np.isfinite(pb)
     assert np.max(np.abs(pa[m] - pb[m])) < 1e-6
@@ -761,17 +761,19 @@ class TestTheQuantilesOwnKeywords:
         assert 0.07 < above < 0.13, above
 
     def test_under_the_default_ridge_standardizing_saves_a_feature_in_thousandths(self):
-        """The default ridge, ``1e-6``, is in the features' squared units
-        under the plain solve: a feature at scale 1e-3 has a variance of
+        """An explicit absolute ``ridge=1e-6`` stays in the features' squared
+        units under the plain solve: a feature at scale 1e-3 has a variance of
         1e-6, so the ridge is its whole variance and halves its slope, ``2
         v / (v + 1e-6) = 1`` in the feature's own units, where correlation
-        form makes the ridge dimensionless and keeps it at 2. Seed 3
-        measured 1.03 against 2.01 under ``half_life = 500`` (2026-10-25)."""
+        form (``standardize=True``) and the scale-free default (unset
+        ``ridge``) both keep the ridge dimensionless and hold it at 2."""
         df = self.stream(scales=(1e-3, 1.0))
-        plain = self.coef(self.run(df, half_life=float("inf")))[1] * 1e-3
+        explicit = self.coef(self.run(df, half_life=float("inf"), ridge=1e-6))[1] * 1e-3
+        default = self.coef(self.run(df, half_life=float("inf")))[1] * 1e-3
         corr = self.coef(self.run(df, half_life=float("inf"), standardize=True))[1] * 1e-3
         assert abs(corr - 2.0) < 0.15, corr
-        assert abs(plain - 1.0) < 0.15, plain
+        assert abs(default - 2.0) < 0.15, default
+        assert abs(explicit - 1.0) < 0.15, explicit
 
     @pytest.mark.parametrize(
         ("standardize", "ridge"),

@@ -310,7 +310,7 @@ CASES: list[Case] = [
             max_state_bytes=512 * 1024,
         ),
     ),
-    Case("ewridge_window", "ewridge", full(**CLOSE, **LS, **WINDOW)),
+    Case("ewridge_window", "ewridge", full(**CLOSE, **LS, **WINDOW, ridge_factor=1e-5)),
     Case(
         "ewridge_bounded",
         "ewridge",
@@ -403,7 +403,11 @@ CASES: list[Case] = [
     Case("quantile2", "quantile", full2(quantile=0.3, max_rows_between_solves=4)),
     # The refit of each target's first rows at a count of its own, inside a
     # budget, and a budget below one group's buffer, every refit given up.
-    Case("quantile3", "quantile", full(quantile=0.6, quantile_refit_rows=40, refit_budget=8)),
+    Case(
+        "quantile3",
+        "quantile",
+        full(quantile=0.6, quantile_refit_rows=40, refit_budget=8, ridge_factor=1e-5),
+    ),
     Case(
         "quantile_span",
         "quantile",
@@ -2550,6 +2554,7 @@ CASES += [
         full(
             huber_refit_rows=40,
             refit_budget=8,
+            ridge_factor=1e-5,
             emit_robust_se=True,
             robust_se_lags=2,
             robust_se_half_life=60.0,
