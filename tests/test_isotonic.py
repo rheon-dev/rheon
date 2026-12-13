@@ -19,9 +19,19 @@ What is held, and why:
   compensated sums, where scipy sums each merge's mean times its weight, so
   the two part by a few units in the last place wherever blocks merge. The
   bank is held within ``EXACT`` of the exact fit, and no further from it on
-  average than the transcription of scikit-learn's arithmetic (PLAN 586 C4:
-  over 46,540 rows of twenty forms, 2.1e-15 at worst for both, the bank's
-  mean error at or below the transcription's in every form).
+  average than the transcription of scikit-learn's arithmetic, up to the
+  rounding of the reads (PLAN 586 C4: over 46,540 rows of twenty forms,
+  2.1e-15 at worst for both, the bank's mean error at or below the
+  transcription's in every form). Both read the fit with the same
+  arithmetic, so a row where the two fits agree reads the same double;
+  where they part, each read is rounded once from nearly the same real
+  number, and the two can land on neighbouring doubles either way. So the
+  bank's summed error is held to the transcription's plus half a unit in
+  the last place of each row where they part (``_slack``): a form whose
+  clip pins most of the fit (``bounded``) parts on a dozen rows, and there
+  the strict comparison was a coin toss on the data's last bits (a run
+  under NumPy's baseline ``tanh``, a few ulps from its AVX2 one, failed it
+  by 3.6e-17, a third of one ulp of 0.5).
 - **scikit-learn against one of the two transcriptions, to the bit**, on
   every fit: so the transcription is scikit-learn's arithmetic, and the
   bank's gap to scikit-learn is measured and bounded (``GAP``).
@@ -249,6 +259,33 @@ def _sklearn(rows: list[tuple[float, float, float]], cfg: dict[str, Any], x: flo
     return float(ir.predict(np.array([x]))[0])
 
 
+def _errors(cfg: dict[str, Any], df: pl.DataFrame) -> tuple[list[float], list[float], float]:
+    """Each row's distance from the exact fit of the rows before it, the
+    bank's and the unfused transcription's, and the slack of their sums:
+    half an ulp of the exact value on each row where the two reads part."""
+    s = rp.spec.isotonic(
+        "i", targets=["y"], features=["x"], weight="w", clock="t", gap_cap=10.0, **cfg
+    )
+    out = _out(s, df)
+    oob = cfg.get("out_of_bounds", "nan")
+    x = df["x"].to_list()
+    bank, longhand, slack = [], [], 0.0
+    for i, p in enumerate(out["pred_y"].to_list()):
+        past = _past(df, i, cfg)
+        exact = _exact(past, cfg, x[i])
+        fx, fy = _fit(past, cfg, fused=False)
+        want = _read(fx, fy, x[i], oob, fused=False)
+        if exact is None:
+            assert p is None and math.isnan(want), (i, p, want)
+            continue
+        assert p is not None, i
+        bank.append(float(abs(Fraction(p) - exact)))
+        longhand.append(float(abs(Fraction(want) - exact)))
+        if p != want:
+            slack += 0.5 * math.ulp(float(exact))
+    return bank, longhand, slack
+
+
 def _frame(n: int, seed: int, *, levels: int = 0, weighted: bool = True) -> pl.DataFrame:
     """A score with a monotone trend in its target, continuous or on
     ``levels`` values (repeated), weights 1 or varied, a clock with uneven
@@ -309,26 +346,35 @@ class TestAgainstScikitLearn:
         cfg = FORMS[form]
         windowed = "window_rows" in cfg or "window_size" in cfg
         df = _frame(400, 1, levels=17 if windowed else 0)
-        s = rp.spec.isotonic(
-            "i", targets=["y"], features=["x"], weight="w", clock="t", gap_cap=10.0, **cfg
-        )
-        out = _out(s, df)
-        oob = cfg.get("out_of_bounds", "nan")
-        x = df["x"].to_list()
-        bank, longhand = [], []
-        for i, p in enumerate(out["pred_y"].to_list()):
-            past = _past(df, i, cfg)
-            exact = _exact(past, cfg, x[i])
-            fx, fy = _fit(past, cfg, fused=False)
-            want = _read(fx, fy, x[i], oob, fused=False)
-            if exact is None:
-                assert p is None and math.isnan(want), (form, i, p, want)
-                continue
-            assert p is not None, (form, i)
-            bank.append(float(abs(Fraction(p) - exact)))
-            longhand.append(float(abs(Fraction(want) - exact)))
+        bank, longhand, slack = _errors(cfg, df)
         assert max(bank) <= EXACT, (form, max(bank))
-        assert sum(bank) <= sum(longhand), (form, sum(bank), sum(longhand))
+        assert sum(bank) <= sum(longhand) + slack, (form, sum(bank), sum(longhand), slack)
+
+    @pytest.mark.extended
+    @pytest.mark.parametrize("seed", [3, 6, 10])
+    def test_the_read_slack_admits_the_last_bits_of_the_data_and_not_a_worse_fit(
+        self, seed: int
+    ) -> None:
+        """``bounded``, its targets each moved one ulp up or down on three
+        rows in ten, as another CPU path's ``tanh`` moves them (on arm64,
+        seed 10 fails the strict comparison and seed 6 is the bank's widest
+        lead of twelve). Inside: the bank within the slack of the
+        transcription. Outside: reads two ulps further from the exact fit on
+        each row where the two part, a fit rounded worse than
+        scikit-learn's, are not."""
+        cfg = FORMS["bounded"]
+        df = _frame(400, 1, levels=0)
+        rng = np.random.default_rng(seed)
+        y = df["y"].to_numpy()
+        moved = rng.random(len(y)) < 0.3
+        toward = np.where(rng.random(len(y)) < 0.5, np.inf, -np.inf)
+        df = df.with_columns(y=pl.Series(np.where(moved, np.nextafter(y, toward), y)))
+        bank, longhand, slack = _errors(cfg, df)
+        assert slack > 0.0, seed
+        assert sum(bank) <= sum(longhand) + slack, (seed, sum(bank), sum(longhand), slack)
+        # Half an ulp a parting row is the slack, so two ulps is four slacks.
+        worse = sum(bank) + 4.0 * slack
+        assert worse > sum(longhand) + slack, (seed, sum(bank), sum(longhand), slack)
 
     @pytest.mark.parametrize("form", list(FORMS))
     def test_scikit_learn_is_a_transcription_and_the_gap_is_its_fused_rounding(
