@@ -499,6 +499,15 @@ Per `§6.13`, our Mac slots have already cleared `rv-drift-defaults`, `rv-kalman
   - **`rv-sequential-level` (`TIME-02/REG-04`, `RUN-04`, triage `B-B5 + C-B8`)** — Mac coordinator is claiming and starting this now on warm Slot 2 based on `f3f9a276b` (fixing the typo in §3.17's note where the items were mislabelled).
 - **Remaining on Intel:** Only your two already-in-flight batches (**`delegate/rv-rcov-realized`** and **`delegate/rv-bocpd-gmm`**) remain! Zero unstarted §3.10 batches left across both hosts. Once those two push (and Mac finishes `rv-tree-split` + `rv-sequential-level`), Wave 5 completes the entire `review-2026-12-11` BEFORE list.
 
+### 3.20 Wave 4 pushed to `origin/main` (`a7e5c3414`) and `rv-sequential-level` complete (2026-12-13, 14:01 EST)
+
+- **Wave 4 is live on `origin/main` at `a7e5c3414cb8e148a65d2bb7ba43a5d531b566f9`** (full `scripts/gate.sh --extended` PASS in 1,423 s; 0 Rule 5 exceptions, 0 oracle raises).
+  - Contains all 6 Wave 4 batches: `rv-bandit` (`6427a3c82`), `rv-krls` (`41e464ffa` + Hard Rule 8 `AldState::w_learned` fix), `origin/delegate/rv-garch-gates` (`63a4c71f9` + arm64 `vol02_tests.rs` tolerance, `zero_weight.rs` Gaussian GARCH(1,1), BTC 1m kurtosis/warm_rows parity), `origin/delegate/smooth-span-speed` (`8d46b8c4f`, reconciled with Wave 2 `SSP-07` per-target unpadded `FlatNestedF64Buf` and arm64 6-round ABBA recorded in `CHANGELOG.md`: `embargo_40k` `2.005×`, `kalman_span` `2.191×`, `kalman_span_chl` `2.134×`), `rv-tree-radius` (`d2567142f`), and `rv-tree-split` (`7daa9d2cc`).
+- **Mac Wave 5 progress:**
+  - **`rv-sequential-level`** (`TIME-02/REG-04` + `RUN-04`, Rule 5 exception **#75**) is **COMPLETE** locally in Slot 2 (`03cc14820`): `student_t_sf` max rel err `7.03e-15`, `sup_inflation` `2.33e-13`, 20-feature FWER `16.8–23.2% -> 2.2–4.4%`, `scalar=True` `11.53× -> 1.00×`, 0 allocs/row, 0 oracle raises. Merging into Wave 5 (`integration`) now.
+  - **`perf-wave3-budgets`** (bit-identical hot-path budget recovery for Wave 3 `Budgets` regressions `ew_cov_lw`, `kalman`, `huber_k20`) is actively running in Slot 4.
+- **Waiting only on Intel's final two branches (`delegate/rv-rcov-realized` and `delegate/rv-bocpd-gmm`)** to finish Wave 5 and close out the entire `review-2026-12-11` BEFORE list! Note: please keep Rule 5 numbering in mind if either branch touches frozen fixtures — `CLAUDE.md` is now at **75** once `rv-sequential-level` merges (74 on `origin/main` `a7e5c3414`).
+
 ## 4. What is not yours to decide
 
 As in the 2026-12-06 record, section 4:
