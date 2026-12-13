@@ -141,7 +141,7 @@ functions or window operators, outside the `Moves:` grammar.
   before goes on under the old form, to the bit (a flag in the state, as
   the spread's gating was kept, and its spec pinned to `"in_sample"`, so a
   group that first appears after its load keeps it too). Its cost: see *Performance*. Moves: `ewridge.*`, `ar.*`,
-  `vector_ar.*`, `hawkes.*`.
+  `vector_ar.*`, `hawkes.*`, `seqtest.*` (when reading a moved upstream fit).
 - **A grid's `emit_selected` and `emit_averaged` rank every slot on one
   memory, and read among the slots that predict** (review 1211: STR-01,
   STR-02, STR-03, STR-04). Each slot's error was its `sigma²` at its own

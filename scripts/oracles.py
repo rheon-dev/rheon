@@ -1144,7 +1144,7 @@ def _cmd_release_check(args: argparse.Namespace) -> int:
 def _guard_run(groups: list[str], out: Path) -> dict[str, dict]:
     """Run the hash guard, writing each group's computed hash and verdict."""
     env = dict(os.environ, **{HASHES_OUT: str(out)})
-    cmd = ["uv", "run", "pytest", "-q", "-p", "no:cacheprovider", GUARD_TEST]
+    cmd = ["uv", "run", "--no-sync", "pytest", "-q", "-p", "no:cacheprovider", GUARD_TEST]
     if groups:
         cmd += ["-k", " or ".join(groups)]
     subprocess.run(cmd, cwd=REPO, env=env, check=False, stdout=subprocess.DEVNULL)
@@ -1229,7 +1229,7 @@ def _cmd_rerun(args: argparse.Namespace) -> int:
             encoding="utf-8",
             check=True,
         ).stdout.strip()
-        cmd = ["uv", "run", "pytest", "-q", "-m", "oracle_grid", "-n", workers]
+        cmd = ["uv", "run", "--no-sync", "pytest", "-q", "-m", "oracle_grid", "-n", workers]
         cmd += ["--dist", "worksteal", *targets]
         print("rerun: $ " + " ".join(cmd), flush=True)
         if subprocess.run(cmd, cwd=REPO, env=env, check=False).returncode:
