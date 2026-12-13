@@ -1963,7 +1963,7 @@ fn the_full_leverage_is_the_diagonal_one_on_uncorrelated_features() {
                     if standardize {
                         // Scaled by the features' spread over every row
                         // (REG-18): the ridge on `d/s` is `ridge·s²` on `d`.
-                        let sc = m.spread_scale[0][i - 1];
+                        let sc = m.spread_scale_at(0, i - 1);
                         term(i) / (var[i] + ridge * sc * sc)
                     } else {
                         term(i) / (var[i] + ridge)

@@ -281,6 +281,44 @@ impl LowerTriangle {
         debug_assert!(j >= k, "every row read");
     }
 
+    /// [`Self::upper_rows_map`] specialized for correlation
+    /// `correlation(keep * v, std[i], std[j])` (or `correlation(v, std[i], std[j])`
+    /// when `keep` is `None`): vectorizes the 4-wide divisions and branchless
+    /// NaN-preserving clamp `[-1, 1]` when every `std[i]` lies in `[1e-150, 1e150]`
+    /// (guaranteeing `std[i] * std[j] > 0` and finite), bit-identical to scalar
+    /// [`crate::ewcov::correlation`] on every input.
+    #[inline(never)]
+    pub(crate) fn upper_rows_corr(
+        &self,
+        k: usize,
+        dst: &mut [f64],
+        std: &[f64],
+        keep: Option<f64>,
+    ) {
+        let fast = k >= 9
+            && keep.is_none_or(f64::is_finite)
+            && std[..k].iter().all(|&s| (1e-150..=1e150).contains(&s));
+        if fast {
+            crate::shrink::dispatch_simd(UpperRowsCorrLanes {
+                c: &self.v,
+                k,
+                dst,
+                std: &std[..k],
+                keep,
+            });
+            return;
+        }
+        let corr = |cij: f64, si: f64, sj: f64| {
+            let d = si * sj;
+            let r = (cij / d).clamp(-1.0, 1.0);
+            if d > 0.0 { r } else { f64::NAN }
+        };
+        match keep {
+            Some(kf) => self.upper_rows_map(k, dst, std, |v, si, sj| corr(kf * v, si, sj)),
+            None => self.upper_rows_map(k, dst, std, corr),
+        }
+    }
+
     /// Take a whole row-major matrix of the same size: its lower triangle
     /// is kept, its upper one is not read.
     pub(crate) fn copy_from(&mut self, full: &[f64]) {
@@ -438,6 +476,143 @@ impl<'de> Deserialize<'de> for LowerTriangle {
     /// triangle was rounded on its own loads as the lower one, mirrored.
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         Vec::<f64>::deserialize(d).map(Self::from)
+    }
+}
+
+struct UpperRowsCorrLanes<'a> {
+    c: &'a [f64],
+    k: usize,
+    dst: &'a mut [f64],
+    std: &'a [f64],
+    keep: Option<f64>,
+}
+
+impl pulp::WithSimd for UpperRowsCorrLanes<'_> {
+    type Output = ();
+
+    #[inline(always)]
+    fn with_simd<S: pulp::Simd>(self, simd: S) {
+        let Self {
+            c,
+            k,
+            dst,
+            std: w,
+            keep,
+        } = self;
+        assert!(c.len() >= row_at(k) && dst.len() >= k * (k - 1) / 2 && w.len() >= k);
+        let vneg1 = simd.splat_f64s(-1.0);
+        let vpos1 = simd.splat_f64s(1.0);
+        let vkeep = keep.map(|kf| simd.splat_f64s(kf));
+        let clamp_scalar = |v: f64, si: f64, sj: f64| -> f64 {
+            let num = match keep {
+                Some(kf) => kf * v,
+                None => v,
+            };
+            (num / (si * sj)).clamp(-1.0, 1.0)
+        };
+        let (mut j, mut start) = (1, row_at(1));
+        let single = 1 + k.saturating_sub(1) % 4;
+        while j < single {
+            let row = &c[start..start + j];
+            let wj = w[j];
+            let (mut at, mut step) = (j - 1, k - 2);
+            for (&a, &wi) in row.iter().zip(&w[..j]) {
+                dst[at] = clamp_scalar(a, wi, wj);
+                at += step;
+                step = step.wrapping_sub(1);
+            }
+            start += j + 1;
+            j += 1;
+        }
+        while j + 4 <= k {
+            let rows = &c[start..];
+            let (r0, rows) = rows.split_at(j + 1);
+            let (r1, rows) = rows.split_at(j + 2);
+            let (r2, rows) = rows.split_at(j + 3);
+            let r3 = &rows[..j + 4];
+            let w4 = *w[j..].first_chunk::<4>().expect("four rows of the block");
+            let [w0, w1, w2, w3] = w4;
+            let (mut at, mut step) = (j - 1, k - 2);
+            if S::F64_LANES == 4 {
+                let vw = S::as_simd_f64s(&w4).0[0];
+                for i in 0..j {
+                    let a4 = [r0[i], r1[i], r2[i], r3[i]];
+                    let va = S::as_simd_f64s(&a4).0[0];
+                    let num = match vkeep {
+                        Some(vk) => simd.mul_f64s(vk, va),
+                        None => va,
+                    };
+                    let den = simd.mul_f64s(simd.splat_f64s(w[i]), vw);
+                    let r = simd.div_f64s(num, den);
+                    let hi = simd.select_f64s(simd.greater_than_f64s(r, vpos1), vpos1, r);
+                    let cl = simd.select_f64s(simd.less_than_f64s(r, vneg1), vneg1, hi);
+                    let run: &mut [f64; 4] = dst[at..]
+                        .first_chunk_mut()
+                        .expect("four pairs of an output row");
+                    S::as_mut_simd_f64s(run).0[0] = cl;
+                    at += step;
+                    step -= 1;
+                }
+            } else if S::F64_LANES == 2 {
+                let vw = S::as_simd_f64s(&w4).0;
+                let (vw0, vw1) = (vw[0], vw[1]);
+                for i in 0..j {
+                    let a01 = [r0[i], r1[i]];
+                    let a23 = [r2[i], r3[i]];
+                    let vwi = simd.splat_f64s(w[i]);
+                    let va0 = S::as_simd_f64s(&a01).0[0];
+                    let va1 = S::as_simd_f64s(&a23).0[0];
+                    let (n0, n1) = match vkeep {
+                        Some(vk) => (simd.mul_f64s(vk, va0), simd.mul_f64s(vk, va1)),
+                        None => (va0, va1),
+                    };
+                    let r01 = simd.div_f64s(n0, simd.mul_f64s(vwi, vw0));
+                    let r23 = simd.div_f64s(n1, simd.mul_f64s(vwi, vw1));
+                    let c01 = simd.select_f64s(
+                        simd.less_than_f64s(r01, vneg1),
+                        vneg1,
+                        simd.select_f64s(simd.greater_than_f64s(r01, vpos1), vpos1, r01),
+                    );
+                    let c23 = simd.select_f64s(
+                        simd.less_than_f64s(r23, vneg1),
+                        vneg1,
+                        simd.select_f64s(simd.greater_than_f64s(r23, vpos1), vpos1, r23),
+                    );
+                    let run: &mut [f64; 4] = dst[at..]
+                        .first_chunk_mut()
+                        .expect("four pairs of an output row");
+                    let out = S::as_mut_simd_f64s(run).0;
+                    out[0] = c01;
+                    out[1] = c23;
+                    at += step;
+                    step -= 1;
+                }
+            } else {
+                for i in 0..j {
+                    let wi = w[i];
+                    let run: &mut [f64; 4] = dst[at..]
+                        .first_chunk_mut()
+                        .expect("four pairs of an output row");
+                    run[0] = clamp_scalar(r0[i], wi, w0);
+                    run[1] = clamp_scalar(r1[i], wi, w1);
+                    run[2] = clamp_scalar(r2[i], wi, w2);
+                    run[3] = clamp_scalar(r3[i], wi, w3);
+                    at += step;
+                    step -= 1;
+                }
+            }
+            let o0 = at + 1;
+            let o1 = o0 + (k - j - 1);
+            let o2 = o1 + (k - j - 2);
+            dst[o0] = clamp_scalar(r1[j], w0, w1);
+            dst[o0 + 1] = clamp_scalar(r2[j], w0, w2);
+            dst[o0 + 2] = clamp_scalar(r3[j], w0, w3);
+            dst[o1] = clamp_scalar(r2[j + 1], w1, w2);
+            dst[o1 + 1] = clamp_scalar(r3[j + 1], w1, w3);
+            dst[o2] = clamp_scalar(r3[j + 2], w2, w3);
+            start += 4 * j + 10;
+            j += 4;
+        }
     }
 }
 

@@ -246,10 +246,7 @@ fn lower_of(p: &[f64], k: usize) -> Vec<f64> {
     out
 }
 
-/// The symmetric `k x k` a lower triangle holds, into `out`.
-fn full_of(t: &[f64], k: usize, out: &mut Vec<f64>) {
-    out.clear();
-    out.resize(k * k, 0.0);
+fn full_of_slice(t: &[f64], k: usize, out: &mut [f64]) {
     let mut at = 0;
     for i in 0..k {
         for j in 0..=i {
@@ -258,6 +255,13 @@ fn full_of(t: &[f64], k: usize, out: &mut Vec<f64>) {
             at += 1;
         }
     }
+}
+
+/// The symmetric `k x k` a lower triangle holds, into `out`.
+fn full_of(t: &[f64], k: usize, out: &mut Vec<f64>) {
+    out.clear();
+    out.resize(k * k, 0.0);
+    full_of_slice(t, k, out);
 }
 
 /// `A = L Lᵀ` in place on the lower triangle of a row-major `n x n`;
@@ -328,18 +332,11 @@ fn dot2_scalar(a: &[f64], b0: &[f64], b1: &[f64]) -> [f64; 2] {
     [dot(a, b0), dot(a, b1)]
 }
 
-/// Dispatch a `pulp::WithSimd` kernel using 4-lane AVX2 on x86-64 when
-/// available (matching [`crate::sgd::x86_v3`]) and `pulp::Arch::new()`
-/// otherwise (2-lane NEON on aarch64, SSE2 on older x86-64).
+/// Dispatch a `pulp::WithSimd` kernel via [`crate::shrink::dispatch_simd`]
+/// (4-lane AVX2 on x86-64, cached 2-lane NEON on aarch64, fallback otherwise).
 #[inline(always)]
 fn dispatch_simd<W: pulp::WithSimd>(op: W) -> W::Output {
-    #[cfg(target_arch = "x86_64")]
-    {
-        if let Some(simd) = crate::sgd::x86_v3() {
-            return pulp::Simd::vectorize(simd, op);
-        }
-    }
-    pulp::Arch::new().dispatch(op)
+    crate::shrink::dispatch_simd(op)
 }
 
 /// SIMD-accelerated `dot(a, b)` using strictly unfused `mul_f64s` + `add_f64s`
@@ -564,6 +561,54 @@ impl pulp::WithSimd for PassOneSimd<'_> {
             for j in 0..i {
                 v[j * k + i] = v[i * k + j];
             }
+        }
+    }
+}
+
+struct PassAllSimd<'w, 's, I: Iterator<Item = &'s Slot>> {
+    slots: I,
+    m: &'w mut [f64],
+    tmp: &'w mut [f64],
+    v: &'w mut [f64],
+    gv: &'w mut [f64],
+    k: usize,
+    se: bool,
+}
+
+impl<'s, I: Iterator<Item = &'s Slot>> pulp::WithSimd for PassAllSimd<'_, 's, I> {
+    type Output = ();
+
+    #[inline(always)]
+    fn with_simd<S: pulp::Simd>(self, simd: S) {
+        let Self {
+            slots,
+            m,
+            tmp,
+            v,
+            gv,
+            k,
+            se,
+        } = self;
+        for slot in slots {
+            if slot.g.is_empty() {
+                m.copy_from_slice(&slot.c);
+                if se {
+                    full_of_slice(&slot.kk, k, v);
+                }
+                continue;
+            }
+            PassOneSimd {
+                g: &slot.g,
+                c: &slot.c,
+                kk: &slot.kk,
+                m,
+                tmp,
+                v,
+                gv,
+                k,
+                se,
+            }
+            .with_simd(simd);
         }
     }
 }
@@ -1061,6 +1106,7 @@ impl Smoother {
     /// The pass back over `slots` (newest first) from `m` (each target's,
     /// one after another) and, with the variances, `v` (`k x k`), left in
     /// `w.m` and `w.v`.
+    #[inline(never)]
     fn pass<'a>(
         w: &mut Work,
         slots: impl Iterator<Item = &'a Slot>,
@@ -1072,9 +1118,29 @@ impl Smoother {
             w.v.clear();
             w.v.extend_from_slice(v);
         }
-        for slot in slots {
-            Self::pass_one(w, slot, k, se);
+        if k == 0 {
+            return;
         }
+        if w.tmp.len() != k {
+            w.tmp.resize(k, 0.0);
+        }
+        if se {
+            if w.gv.len() != k * k {
+                w.gv.resize(k * k, 0.0);
+            }
+            if w.v.len() != k * k {
+                w.v.resize(k * k, 0.0);
+            }
+        }
+        dispatch_simd(PassAllSimd {
+            slots,
+            m: &mut w.m,
+            tmp: &mut w.tmp,
+            v: &mut w.v,
+            gv: &mut w.gv,
+            k,
+            se,
+        });
     }
 }
 
