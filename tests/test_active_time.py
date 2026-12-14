@@ -51,6 +51,11 @@ MINUTE_NS = 60 * 10**9
 TIE_MINUTE = 60_000
 ALL_WEEK = (True,) * 7
 WEEKDAYS = (True,) * 5 + (False,) * 2
+#: How a refusal made while the query runs arrives: inside Polars'
+#: ``ComputeError`` under py-polars 1.x, which wraps an exception raised in a
+#: Python IO source, and the ``ValueError`` itself from 2.0. Both carry the
+#: same message.
+_REFUSAL = (pl.exceptions.ComputeError, ValueError)
 
 
 # --- The definition, minute by minute -------------------------------------------------------
@@ -576,7 +581,7 @@ def test_a_window_run_resumes_from_a_file_cut_at_midnight() -> None:
             op = {"m": feature, "clock": clock, "gap_cap": "2h"}
             first = df.head(cut).rheon.with_windows(**op, save_state=state)
             if clock == "tied":
-                with pytest.raises(ValueError, match="starts at the last clock value"):
+                with pytest.raises(_REFUSAL, match="starts at the last clock value"):
                     df.slice(cut).rheon.with_windows(**op, load_state=state)
                 continue
             rest = df.slice(cut).rheon.with_windows(**op, load_state=state)
