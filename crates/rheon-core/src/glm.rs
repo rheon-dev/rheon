@@ -1178,6 +1178,14 @@ struct GlmRefit {
     /// commit states omit it.
     #[serde(default, skip_serializing_if = "is_false")]
     cut_step: bool,
+    /// While the refit is pending (`!done`), whether the initial start fell
+    /// back to the bounded one-pass step from `g(ȳ)` (because fewer than
+    /// `k_total` rows were buffered at `identify` or the penalized IRLS start
+    /// was rejected for clipping / extreme leverage). Under a finite SE gate,
+    /// rows are withheld as `not_identified` until a clean IRLS start installs
+    /// or the refit commits (GATE-01). Cleared on install, commit, or give-up.
+    #[serde(default, skip_serializing_if = "is_false")]
+    fallback: bool,
 }
 
 fn one() -> f64 {
@@ -1205,6 +1213,7 @@ impl GlmRefit {
             tried: 0,
             kept: 1.0,
             cut_step: false,
+            fallback: false,
         }
     }
 
@@ -1241,6 +1250,7 @@ impl GlmRefit {
             && limit_ok
             && adaptive_fields_ok
             && (!self.done || !self.cut_step)
+            && (!self.done || !self.fallback)
             && (clocked || self.first.is_none())
             // A span runs from the first row it holds.
             && (!clocked || self.done || self.learned == 0 || self.first.is_some())
@@ -1302,6 +1312,20 @@ pub struct Glm {
     /// none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     dispersion: Vec<f64>,
+    /// Per target, under the gate for Poisson and Binomial families, the
+    /// decayed sum of weighted observed events `Σ λ^age w y` (GLF-04): bounds
+    /// the plug-in Fisher information `G₀₀` in `reading_with` when the count is
+    /// small so an upward-biased `μ̂` cannot understate its own SE. Empty for
+    /// other families and for states loaded from schema <= 73.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    obs_events: Vec<f64>,
+    /// Per target, under the gate for compound-Poisson Tweedie (`1 < p < 2`),
+    /// `[S_pos, S_rows]` (decayed positive-row count and decayed teaching-row
+    /// count; GLF-03): supplies the zero-fraction dispersion bound alongside
+    /// the saddlepoint deviance when zeros dominate. Empty for other families
+    /// and for states loaded from schema <= 73.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    tweedie_pos: Vec<f64>,
     /// The normal quantile of [`GlmCfg::dispersion_confidence`], computed
     /// as the model is built or loaded ([`dispersion_z`]), not on a row.
     #[serde(skip)]
@@ -1966,6 +1990,23 @@ impl Glm {
             } else {
                 Vec::new()
             },
+            obs_events: if cfg.keeps_means()
+                && cfg.link.defined_at_zero()
+                && matches!(cfg.family, GlmFamily::Poisson | GlmFamily::Binomial)
+            {
+                vec![0.0; m]
+            } else {
+                Vec::new()
+            },
+            tweedie_pos: if cfg.keeps_means()
+                && cfg.link.defined_at_zero()
+                && cfg.family == GlmFamily::Tweedie
+                && cfg.var_power < 2.0
+            {
+                vec![0.0; 2 * m]
+            } else {
+                Vec::new()
+            },
             bound_z: dispersion_z(cfg.dispersion_confidence),
             own: 0.0,
             over: None,
@@ -2088,6 +2129,7 @@ impl Glm {
             r.done = true;
             r.over_budget = true;
             r.cut_step = false;
+            r.fallback = false;
         }
     }
 
@@ -2125,6 +2167,18 @@ impl Glm {
             return false;
         }
         self.refit.get(j).is_some_and(|r| !r.done && r.cut_step)
+    }
+
+    /// Whether target `j` is still running on a fallback one-pass start while
+    /// a refit is pending (GATE-01).
+    fn is_fallback(&self, j: usize) -> bool {
+        self.refit.get(j).is_some_and(|r| !r.done && r.fallback)
+    }
+
+    /// Whether target `j` is withheld by [`Self::is_fallback`] under a finite
+    /// SE gate.
+    fn fallback_withheld(&self, j: usize) -> bool {
+        self.uses_se_gate() && self.cfg.max_se.is_finite() && self.is_fallback(j)
     }
 
     /// Whether a target's level waits for rows that identify it (the module
@@ -2187,6 +2241,110 @@ impl Glm {
         }
     }
 
+    /// Fit target `j`'s pending refit buffer by penalized IRLS and install
+    /// `(G, β)` when it converges without clipped rows and is not dominated by
+    /// extreme-leverage rows (requires at least `k_total` buffered rows).
+    /// Returns `true` when installed, clearing `fallback` and `cut_step`.
+    fn try_install_start_irls(&mut self, j: usize) -> bool {
+        let k = self.cfg.k_total();
+        let nf = self.cfg.n_features;
+        let row_w = nf + 2;
+        let n_rows = self.refit[j].rows.len() / row_w;
+        if n_rows < k {
+            return false;
+        }
+        let Some((b, _, true)) = refit_fit(&self.cfg, &self.refit[j].rows, nf) else {
+            return false;
+        };
+        let fam = self.cfg.family();
+        let off = usize::from(self.cfg.fit_intercept);
+        let mut g = vec![0.0; k * (k + 1) / 2];
+        let mut x = vec![1.0; k];
+        let mut clipped = false;
+        for row in self.refit[j].rows.chunks_exact(row_w) {
+            x[off..].copy_from_slice(&row[..nf]);
+            let eta = dot_aug(&b, &row[..nf], self.cfg.fit_intercept);
+            let Some(wk) = fam.working(eta, row[nf]) else {
+                clipped = true;
+                break;
+            };
+            if wk.eta != eta || wk.eta.abs() >= crate::family::ETA_CLIP {
+                clipped = true;
+                break;
+            }
+            let c = row[nf + 1] * wk.w;
+            for i in 0..k {
+                for m in 0..=i {
+                    g[at(i, m)] += c * x[i] * x[m];
+                }
+            }
+        }
+        let ok = !clipped && {
+            let mut pen = buffer_penalties(&self.cfg, &self.refit[j].rows, nf);
+            let held = if self.cfg.fit_intercept {
+                self.cfg.ridge
+            } else {
+                0.0
+            };
+            let w = &mut self.work;
+            if factor_held(&g, &mut pen, held, k, &mut w.l).is_some() {
+                w.d.resize(k, 0.0);
+                let h_cut = (2.0 * k as f64 / n_rows as f64).clamp(0.5 * ADAPTIVE_H_CUT, 0.5);
+                let mut g_bulk = vec![0.0; k * (k + 1) / 2];
+                let mut edf = 0.0_f64;
+                for row in self.refit[j].rows.chunks_exact(row_w) {
+                    x[off..].copy_from_slice(&row[..nf]);
+                    let eta = dot_aug(&b, &row[..nf], self.cfg.fit_intercept);
+                    let Some(wk) = fam.working(eta, row[nf]) else {
+                        continue;
+                    };
+                    let c = row[nf + 1] * wk.w;
+                    if c <= 0.0 {
+                        continue;
+                    }
+                    for (i, &xi) in x.iter().enumerate() {
+                        let mut s = xi;
+                        for m in 0..i {
+                            s -= w.l[at(i, m)] * w.d[m];
+                        }
+                        w.d[i] = s / w.l[at(i, i)];
+                    }
+                    let quad: f64 = w.d.iter().map(|t| t * t).sum();
+                    let h = (c * quad).min(1.0);
+                    edf += h;
+                    if h <= h_cut {
+                        for i in 0..k {
+                            for m in 0..=i {
+                                g_bulk[at(i, m)] += c * x[i] * x[m];
+                            }
+                        }
+                    }
+                }
+                if edf <= 0.0 {
+                    false
+                } else if n_rows <= 2 * k {
+                    true
+                } else {
+                    let mut l_bulk = Vec::new();
+                    let edf_alone = edf_of(&g_bulk, &pen, k, &mut l_bulk, &mut w.d).unwrap_or(0.0);
+                    2.0 * edf_alone >= edf
+                }
+            } else {
+                false
+            }
+        };
+        if ok {
+            self.gram[j] = g;
+            self.beta[j] = b;
+            self.refit[j].fallback = false;
+            self.refit[j].cut_step = false;
+            if let Some(valid) = self.work.l_valid.get_mut(j) {
+                *valid = false;
+            }
+        }
+        ok
+    }
+
     /// Target `j`'s fit from its identified level: the first Fisher-scoring
     /// pass of the rows so far from `β₀ = (g(ȳ), 0, …)`, read from their
     /// sums, at one weight `W = W(ȳ)` for every row (the module docs, *The
@@ -2204,108 +2362,14 @@ impl Glm {
         }
         let pending_refit = self.refit.get(j).is_some_and(|r| !r.done);
         if pending_refit {
-            let nf = self.cfg.n_features;
-            let row_w = nf + 2;
-            let n_rows = self.refit[j].rows.len() / row_w;
-            // When more than one row waited in the pending refit buffer, fit
-            // the buffer directly by penalized IRLS rather than a single
-            // linearized pass from `(g(ȳ), 0, …)`: when slopes are large,
-            // `ln(ȳ)` sits `‖b‖²/2` above the true intercept and one pass
-            // freezes `n` rows of curvature in `G` at that biased fit. Only
-            // accept the IRLS start when it converged without clipped rows and
-            // is not dominated by a handful of extreme-leverage rows (e.g. a
-            // near-zero Tweedie target at `p = 3`); otherwise fall back to the
-            // bounded first Fisher pass from `g(ȳ)`.
-            if n_rows > 1
-                && let Some((b, _, true)) = refit_fit(&self.cfg, &self.refit[j].rows, nf)
-            {
-                let off = usize::from(self.cfg.fit_intercept);
-                let mut g = vec![0.0; k * (k + 1) / 2];
-                let mut x = vec![1.0; k];
-                let mut clipped = false;
-                for row in self.refit[j].rows.chunks_exact(row_w) {
-                    x[off..].copy_from_slice(&row[..nf]);
-                    let eta = dot_aug(&b, &row[..nf], self.cfg.fit_intercept);
-                    let Some(wk) = fam.working(eta, row[nf]) else {
-                        clipped = true;
-                        break;
-                    };
-                    if wk.eta != eta {
-                        clipped = true;
-                        break;
-                    }
-                    let c = row[nf + 1] * wk.w;
-                    for i in 0..k {
-                        for m in 0..=i {
-                            g[at(i, m)] += c * x[i] * x[m];
-                        }
-                    }
-                }
-                let ok = !clipped && {
-                    let mut pen = buffer_penalties(&self.cfg, &self.refit[j].rows, nf);
-                    let held = if self.cfg.fit_intercept {
-                        self.cfg.ridge
-                    } else {
-                        0.0
-                    };
-                    let w = &mut self.work;
-                    if factor_held(&g, &mut pen, held, k, &mut w.l).is_some() {
-                        w.d.resize(k, 0.0);
-                        let h_cut =
-                            (2.0 * k as f64 / n_rows as f64).clamp(0.5 * ADAPTIVE_H_CUT, 0.5);
-                        let mut g_bulk = vec![0.0; k * (k + 1) / 2];
-                        let mut edf = 0.0_f64;
-                        for row in self.refit[j].rows.chunks_exact(row_w) {
-                            x[off..].copy_from_slice(&row[..nf]);
-                            let eta = dot_aug(&b, &row[..nf], self.cfg.fit_intercept);
-                            let Some(wk) = fam.working(eta, row[nf]) else {
-                                continue;
-                            };
-                            let c = row[nf + 1] * wk.w;
-                            if c <= 0.0 {
-                                continue;
-                            }
-                            for (i, &xi) in x.iter().enumerate() {
-                                let mut s = xi;
-                                for m in 0..i {
-                                    s -= w.l[at(i, m)] * w.d[m];
-                                }
-                                w.d[i] = s / w.l[at(i, i)];
-                            }
-                            let quad: f64 = w.d.iter().map(|t| t * t).sum();
-                            let h = (c * quad).min(1.0);
-                            edf += h;
-                            if h <= h_cut {
-                                for i in 0..k {
-                                    for m in 0..=i {
-                                        g_bulk[at(i, m)] += c * x[i] * x[m];
-                                    }
-                                }
-                            }
-                        }
-                        if edf <= 0.0 {
-                            false
-                        } else if n_rows <= 2 * k {
-                            true
-                        } else {
-                            let mut l_bulk = Vec::new();
-                            let edf_alone =
-                                edf_of(&g_bulk, &pen, k, &mut l_bulk, &mut w.d).unwrap_or(0.0);
-                            2.0 * edf_alone >= edf
-                        }
-                    } else {
-                        false
-                    }
-                };
-                if ok {
-                    self.gram[j] = g;
-                    self.beta[j] = b;
-                    if let Some(valid) = self.work.l_valid.get_mut(j) {
-                        *valid = false;
-                    }
-                    return;
-                }
+            if self.try_install_start_irls(j) {
+                return;
             }
+            // Fallback to the bounded one-pass start from `g(ȳ)`: withhold
+            // under a finite SE gate until exact penalized IRLS installs at
+            // full algebraic rank (`k_total` rows), an adaptive check installs
+            // a clean fit, or the refit commits (GATE-01).
+            self.refit[j].fallback = true;
         }
         let Self {
             cfg,
@@ -2596,6 +2660,22 @@ impl Glm {
         self.uses_se_gate() && matches!(self.cfg.family, GlmFamily::Gamma | GlmFamily::Tweedie)
     }
 
+    /// Whether observed event counts are tracked for the Poisson/Binomial SE
+    /// gate (GLF-04).
+    #[inline]
+    fn tracks_obs_events(&self) -> bool {
+        self.uses_se_gate() && matches!(self.cfg.family, GlmFamily::Poisson | GlmFamily::Binomial)
+    }
+
+    /// Whether positive-row counts are tracked for the compound-Poisson Tweedie
+    /// zero-fraction dispersion bound (GLF-03).
+    #[inline]
+    fn tracks_tweedie_zeros(&self) -> bool {
+        self.tracks_dispersion()
+            && self.cfg.family == GlmFamily::Tweedie
+            && self.cfg.var_power < 2.0
+    }
+
     /// Target `j`'s dispersion estimate and its count, `(φ̃, ν)`: `φ̃` the
     /// family's estimate from the mean unit deviance `D = S_D / W`
     /// ([`dispersion_at`]) and `ν = W / ρ`, the Kish count of the rows in
@@ -2624,12 +2704,49 @@ impl Glm {
     fn dispersion_read(&self, j: usize) -> Option<(f64, f64)> {
         let (phi, nu) = self.dispersion_of(j)?;
         let f = upper_bound_factor(nu, self.bound_z);
-        if !(f.is_finite() && phi > 0.0) {
+        let dev_bound = if f.is_finite() && phi > 0.0 {
+            phi * f
+        } else {
+            f64::INFINITY
+        };
+        // Compound-Poisson Tweedie (1 < p < 2) zero-fraction dispersion bound
+        // (GLF-03): where zeros are common (q <= 0.75), saddlepoint deviance
+        // understates φ; invert the exact compound-Poisson positive fraction
+        // `q = 1 - exp(-G₀₀ / (S_rows · φ · (2 - p)))` into the same
+        // chi-square upper bound and take `max(dev_bound, zero_bound)`.
+        let zero_bound = if !self.tweedie_pos.is_empty() && !self.waits(j) {
+            let s_pos = self.tweedie_pos[2 * j];
+            let s_rows = self.tweedie_pos[2 * j + 1];
+            if !(s_rows > 0.0 && s_pos > 0.0) {
+                f64::INFINITY
+            } else {
+                let q = (s_pos / s_rows).min(1.0);
+                if q > 0.75 {
+                    0.0
+                } else {
+                    let nl = -(-q).ln_1p();
+                    let g00 = self.gram[j][0];
+                    let phi_zero = (g00 / s_rows) / ((2.0 - self.cfg.var_power) * nl);
+                    let k_eff = s_pos / self.decay_share_now(j);
+                    let ratio = nl / q;
+                    let nu_zero = 2.0 * k_eff * (1.0 - q) * ratio * ratio;
+                    let f_zero = upper_bound_factor(nu_zero, self.bound_z);
+                    if f_zero.is_finite() && phi_zero > 0.0 && phi_zero.is_finite() {
+                        phi_zero * f_zero
+                    } else {
+                        f64::INFINITY
+                    }
+                }
+            }
+        } else {
+            0.0
+        };
+        let bound = dev_bound.max(zero_bound);
+        if !bound.is_finite() {
             return Some((f64::INFINITY, f64::INFINITY));
         }
         let d = &self.dispersion[DISPERSION_SUMS * j..DISPERSION_SUMS * (j + 1)];
         let floor = if d[3] > 0.0 { d[2] / d[3] } else { 0.0 };
-        let bound = phi * f;
         Some((bound.max(floor), bound))
     }
 
@@ -2672,6 +2789,34 @@ impl Glm {
             return f64::INFINITY;
         }
         let Some((phi, _)) = dr else {
+            // Poisson/Binomial observed-count Fisher info bound (GLF-04): when
+            // event counts are small, plug-in `G₀₀ = Σ w W(μ̂)` overstates
+            // precision whenever `μ̂` overestimates the true rate. Bound `G₀₀`
+            // by the exact trigamma information from observed weighted events.
+            if !self.obs_events.is_empty() && self.has_mean(j, x) {
+                let rho = self.decay_share_now(j);
+                let e = self.obs_events[j];
+                let info_cap = match self.cfg.family {
+                    GlmFamily::Poisson => (e - 0.5 * rho).max(0.0),
+                    GlmFamily::Binomial => {
+                        let e1 = e;
+                        let e0 = (self.w_target[j] - e).max(0.0);
+                        if e1 > 0.5 * rho && e0 > 0.5 * rho {
+                            1.0 / (1.0 / (e1 - 0.5 * rho) + 1.0 / (e0 - 0.5 * rho))
+                        } else {
+                            0.0
+                        }
+                    }
+                    _ => f64::INFINITY,
+                };
+                if info_cap.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) {
+                    return f64::INFINITY;
+                }
+                let g00 = self.gram[j][0];
+                if g00 > info_cap {
+                    return s2 * (g00 / info_cap);
+                }
+            }
             return s2;
         };
         // A row the fit gives no mean (past the log link's clip) is withheld
@@ -2711,7 +2856,7 @@ impl Glm {
         if self.waits(j) {
             return (false, None);
         }
-        if self.is_cut(j) && self.has_mean(j, x) {
+        if (self.is_cut(j) || self.fallback_withheld(j)) && self.has_mean(j, x) {
             return (false, None);
         }
         if !self.uses_se_gate() {
@@ -2735,7 +2880,7 @@ impl Glm {
         if self.waits(j) {
             return false;
         }
-        if self.is_cut(j) && self.has_mean(j, x) {
+        if (self.is_cut(j) || self.fallback_withheld(j)) && self.has_mean(j, x) {
             return false;
         }
         if !self.uses_se_gate() {
@@ -2753,7 +2898,12 @@ impl Glm {
     /// gate, a level that waits, a pending cut step, no weight), NaN where no
     /// factor gives one.
     fn reading_at_ref(&self, j: usize, x: &[f64]) -> Option<f64> {
-        if !self.uses_se_gate() || self.waits(j) || self.is_cut(j) || self.w_target[j] <= 0.0 {
+        if !self.uses_se_gate()
+            || self.waits(j)
+            || self.fallback_withheld(j)
+            || self.is_cut(j)
+            || self.w_target[j] <= 0.0
+        {
             return None;
         }
         Some(crate::scratch::lend(&GLM_BUFS, |b| {
@@ -2855,7 +3005,7 @@ impl Glm {
                     }
                     continue;
                 }
-                if for_gate && self.is_cut(j) {
+                if for_gate && (self.is_cut(j) || self.fallback_withheld(j)) {
                     *slot = f64::NAN;
                     continue;
                 }
@@ -3562,12 +3712,13 @@ impl Glm {
             // Tweedie), clearing any still-waiting level so the recursion
             // runs from the exact IRLS fit rather than staying blocked on an
             // intercept-only spread check.
-            let installed = commit || (edf > 0.0 && 2.0 * edf_alone >= edf && positive);
+            let installed = commit || (!clipped && edf > 0.0 && 2.0 * edf_alone >= edf && positive);
             if installed {
                 self.clear_level(j);
                 self.gram[j] = g;
                 self.beta[j] = b;
                 self.refit[j].cut_step = false;
+                self.refit[j].fallback = false;
                 if let Some(valid) = self.work.l_valid.get_mut(j) {
                     *valid = false;
                 }
@@ -3577,6 +3728,7 @@ impl Glm {
                 r.rows = Vec::new();
                 r.done = true;
                 r.cut_step = false;
+                r.fallback = false;
                 r.passes = passes;
                 self.seed_dispersion(j, deviance, pearson, w_sum - edf, positive);
             }
@@ -3588,6 +3740,7 @@ impl Glm {
         let r = &mut self.refit[j];
         r.done = true;
         r.cut_step = false;
+        r.fallback = false;
         match fit {
             Some((b, passes, converged)) => {
                 r.passes = passes;
@@ -4497,6 +4650,7 @@ impl OnlineModel for Glm {
                 let mut add = None;
                 if let Some(t) = teaching
                     && !self.waits(j)
+                    && !self.is_fallback(j)
                     && self.w_target[j] > 0.0
                     && !self.departs_flat(j, x)
                     && let Some(s2) = s2.or_else(|| self.row_quad_and_rho_mut(j).map(|r| r.1))
@@ -4592,7 +4746,8 @@ impl OnlineModel for Glm {
             // no step: the row joins its sums (the module docs, *The level*),
             // and has already joined any pending refit buffer above so the
             // commit fits every row from the start.
-            if self.waits(j) {
+            let was_waiting = self.waits(j);
+            if was_waiting {
                 out.pred[j] = f64::NAN;
                 self.wait_row(j, lam, weight, teaching);
             } else if self.on_cadence(j) {
@@ -4658,6 +4813,15 @@ impl OnlineModel for Glm {
             }
             if let Some(adaptive_check) = refit_due {
                 self.run_refit(j, adaptive_check);
+            } else if !was_waiting
+                && self.is_fallback(j)
+                && teaching.is_some()
+                && self.refit[j].learned == p as u32
+            {
+                // Deferred exact IRLS start once the pending refit buffer
+                // reaches algebraic rank `k_total` (GATE-01): replaces the
+                // withheld one-pass fallback from `n_rows < k_total`.
+                self.try_install_start_irls(j);
             }
         }
         self.w_sum = lam * self.w_sum + weight;
@@ -4673,6 +4837,36 @@ impl OnlineModel for Glm {
             lam * lam,
             weight,
         );
+        if !self.obs_events.is_empty() {
+            for (j, e) in self.obs_events.iter_mut().enumerate() {
+                *e *= lam;
+                if weight > 0.0
+                    && let Some(t) = y[j].filter(|&t| fam.takes(t))
+                {
+                    *e += weight * t;
+                }
+            }
+        }
+        if !self.tweedie_pos.is_empty() {
+            for (slot, &yj) in self
+                .tweedie_pos
+                .as_chunks_mut::<2>()
+                .0
+                .iter_mut()
+                .zip(y.iter().take(m))
+            {
+                slot[0] *= lam;
+                slot[1] *= lam;
+                if weight > 0.0
+                    && let Some(t) = yj.filter(|&t| fam.takes(t))
+                {
+                    slot[1] += 1.0;
+                    if t > 0.0 {
+                        slot[0] += 1.0;
+                    }
+                }
+            }
+        }
         if weight > 0.0 {
             self.run_cadence();
         }
@@ -4824,6 +5018,10 @@ impl OnlineModel for Glm {
                 }
                 let width = m.cfg.n_features + 2;
                 let shaped = m.dispersion.len() == if tracked { DISPERSION_SUMS * n } else { 0 }
+                    && (m.obs_events.is_empty()
+                        || (m.tracks_obs_events() && m.obs_events.len() == n))
+                    && (m.tweedie_pos.is_empty()
+                        || (m.tracks_tweedie_zeros() && m.tweedie_pos.len() == 2 * n))
                     && m.w_target.len() == n
                     && m.w_target_d2.len() == n
                     && m.gram.len() == n
@@ -4878,6 +5076,13 @@ impl OnlineModel for Glm {
                     && m.x_weight.iter().copied().all(non_neg)
                     && m.x_mean.iter().all(|v| v.is_finite())
                     && m.dispersion.iter().copied().all(non_neg)
+                    && m.obs_events.iter().copied().all(non_neg)
+                    && m.tweedie_pos.iter().copied().all(non_neg)
+                    && m.tweedie_pos
+                        .as_chunks::<2>()
+                        .0
+                        .iter()
+                        .all(|c| c[0] <= c[1] + 1e-12 * c[1].max(1.0))
                     && match &m.schedule {
                         None => !m.cfg.scheduled(),
                         Some(sc) => m.cfg.scheduled() && sc.sound(n, k),

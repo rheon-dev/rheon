@@ -415,6 +415,7 @@ fn ftrl_golden() {
         strict_binary: false,
         loss: FtrlLoss::Logistic,
         standardize: false,
+        max_step: None,
     })
     .unwrap();
     check("ftrl", &signature(&mut m, 0), GOLDEN_FTRL);
@@ -435,6 +436,7 @@ fn ftrl_squared_golden() {
         strict_binary: false,
         loss: FtrlLoss::Squared,
         standardize: false,
+        max_step: None,
     })
     .unwrap();
     check("ftrl_squared", &signature(&mut m, 0), GOLDEN_FTRL_SQUARED);
@@ -4125,7 +4127,7 @@ const GOLDEN_FTRL_SQUARED: &[f64] = &[
     2.1737716010750496,
     -0.05003225711626444,
 ];
-const GOLDEN_FTRL: &[f64] = &[0.49084693407846514, 0.6403325836180325, 0.4257231784739717];
+const GOLDEN_FTRL: &[f64] = &[0.4905719577455938, 0.6355286615357303, 0.43021936090127355];
 // Regenerated for docs/PLAN.md task 74 (2026-09-08): `standardize`
 // standardises against the moments with the row admitted, so every
 // prediction of this scaled fit moved. Again for task 195 (2026-10-07):

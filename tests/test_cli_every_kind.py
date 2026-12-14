@@ -799,6 +799,7 @@ CASES: list[Case] = [
                     l1=0.01,
                     l2=0.1,
                     strict_binary=True,
+                    max_step=0.5,
                     emit_spiegelhalter=True,
                 ),
                 NOT_GLM,

@@ -1198,6 +1198,14 @@ impl AnyModel {
         if let (AnyModel::Ftrl(m), Some(o)) = (self, v.as_object_mut()) {
             o.entry("standardize")
                 .or_insert(serde_json::Value::Bool(m.cfg().standardize));
+            o.entry("max_step").or_insert_with(|| {
+                let c = m.effective_max_step();
+                if c.is_finite() {
+                    serde_json::json!(c)
+                } else {
+                    serde_json::json!("inf")
+                }
+            });
         }
         // `expectile`'s writes it only when off, its default on (PLAN 607).
         if let (AnyModel::Expectile(m), Some(o)) = (self, v.as_object_mut()) {

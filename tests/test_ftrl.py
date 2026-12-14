@@ -434,12 +434,12 @@ def _scaled_stream(n: int = 3000, seed: int = 31) -> pl.DataFrame:
     return pl.DataFrame({"x0": 5.0 + 1e-3 * u0, "x1": -2000.0 + 1e3 * u1, "y0": u0 + 0.1 * e})
 
 
-def _last_coef(df: pl.DataFrame, features: list[str], **kw) -> np.ndarray:
+def _last_coef(df: pl.DataFrame, features: list[str], loss: str = "squared", **kw) -> np.ndarray:
     spec = rp.spec.ftrl(
         "m",
         targets=["y0"],
         features=features,
-        loss="squared",
+        loss=loss,  # type: ignore[arg-type]
         half_life=float("inf"),
         min_weight=0.0,
         **kw,
@@ -450,13 +450,13 @@ def _last_coef(df: pl.DataFrame, features: list[str], **kw) -> np.ndarray:
 
 
 def test_standardize_is_ftrl_on_the_rows_standardized_longhand():
-    """Under ``standardize`` the fit is plain FTRL on each row standardized
-    against the moments of every row up to and including it (no decay, so
-    the cumulative mean and the biased variance; the first row, with no
-    spread, standardizes to 0), and ``coef`` is that fit's mapped back
-    through the last moments: ``b_i = beta_i / s_i``, ``b_0 = beta_0 - sum
+    """Under ``standardize`` with the logistic loss, the fit is plain FTRL on
+    each row standardized against the moments of every row up to and including
+    it (no decay, so the cumulative mean and the biased variance; the first
+    row, with no spread, standardizes to 0), and ``coef`` is that fit's mapped
+    back through the last moments: ``b_i = beta_i / s_i``, ``b_0 = beta_0 - sum
     m_i b_i``. Both fits zero coordinates under the same ``l1``."""
-    df = _scaled_stream()
+    df = _scaled_stream().with_columns((pl.col("y0") > 0.0).cast(pl.Float64).alias("y0"))
     x = df.select("x0", "x1").to_numpy()
     t = np.arange(1, len(x) + 1)[:, None]
     mean = np.cumsum(x, axis=0) / t
@@ -465,8 +465,8 @@ def test_standardize_is_ftrl_on_the_rows_standardized_longhand():
     var = np.array([((x[: i + 1] - mean[i]) ** 2).mean(axis=0) for i in range(len(x))])
     z = np.where(var > 0, (x - mean) / np.sqrt(np.where(var > 0, var, 1.0)), 0.0)
     pre = pl.DataFrame({"z0": z[:, 0], "z1": z[:, 1], "y0": df["y0"]})
-    beta = _last_coef(pre, ["z0", "z1"], l1=0.5, standardize=False)
-    got = _last_coef(df, ["x0", "x1"], l1=0.5, standardize=True)
+    beta = _last_coef(pre, ["z0", "z1"], loss="logistic", l1=0.5, standardize=False)
+    got = _last_coef(df, ["x0", "x1"], loss="logistic", l1=0.5, standardize=True)
     s = np.sqrt(var[-1])
     want = np.empty(3)
     want[1:] = beta[1:] / s
@@ -498,3 +498,85 @@ def test_standardize_on_is_the_spec_without_it():
     assert a.fit_predict(df).equals(b.fit_predict(df), null_equal=True)
     loaded = rp.ModelBank.load_bytes(a.save_bytes(), [spec_explicit])
     assert loaded.fit_predict(df).equals(b.fit_predict(df), null_equal=True)
+
+
+def test_max_step_validation_and_rare_event_rate():
+    """GLF-01 & GLF-02: ``max_step`` refuses non-positive / NaN values naming
+    ``max_step``, accepts ``inf``, tracks rare 1.5% binary events cleanly under
+    finite half-lives, and keeps separable windows strictly inside ``(0, 1)``
+    with prompt reversal recovery."""
+    for bad in (0.0, -1.0, float("-inf"), float("nan")):
+        with pytest.raises(ValueError, match="max_step"):
+            _spec(max_step=bad)
+    # `inf` disables the cap cleanly.
+    spec_inf = _spec(max_step=float("inf"))
+    assert spec_inf["model"]["max_step"] == float("inf")
+
+    rng = np.random.default_rng(101)
+    n = 20_000
+    x = rng.standard_normal(n)
+    p = 1.0 / (1.0 + np.exp(-(-4.5 + 0.8 * x)))
+    y = (rng.random(n) < p).astype(float)
+    df = pl.DataFrame({"x": x, "y": y})
+    for hl in (60.0, 200.0, 2000.0):
+        out = (
+            rp.ModelBank([rp.spec.ftrl("m", targets=["y"], features=["x"], half_life=hl)])
+            .fit_predict(df)["m"]
+            .struct.unnest()
+        )
+        pr = out["pred_y"].to_numpy()[n // 2 :]
+        yt = y[n // 2 :]
+        ok = np.isfinite(pr)
+        ratio = float(pr[ok].mean() / yt[ok].mean())
+        assert 0.80 <= ratio <= 1.25, (hl, ratio)
+
+    # GLF-02: separable window never saturates and recovers promptly on reversal.
+    xs = np.array([1.0 if i % 2 == 0 else -1.0 for i in range(1300)])
+    ys = np.concatenate([(xs[:1000] > 0).astype(float), (xs[1000:] < 0).astype(float)])
+    out_sep = (
+        rp.ModelBank(
+            [rp.spec.ftrl("m", targets=["y"], features=["x"], half_life=100.0, min_weight=0.0)]
+        )
+        .fit_predict(pl.DataFrame({"x": xs, "y": ys}))["m"]
+        .struct.unnest()
+    )
+    pr_sep = out_sep["pred_y"].to_numpy()
+    assert (pr_sep > 0.0).all() and (pr_sep < 1.0).all()
+    rec = np.where((xs[1000:] < 0) & (pr_sep[1000:] > 0.5))[0]
+    assert len(rec) > 0 and rec[0] < 150
+
+
+def test_squared_loss_standardize_is_target_scale_equivariant():
+    """GLF-05: under ``loss='squared'`` and default ``standardize=True``,
+    rescaling ``y -> c * y`` for ``c in {1e-3, 1e3}`` yields equivariant
+    predictions and identical normalized MSE."""
+    rng = np.random.default_rng(7)
+    x0, x1 = rng.standard_normal(1500), rng.standard_normal(1500)
+    y0 = 2.0 + 1.5 * x0 - 0.8 * x1 + 0.3 * rng.standard_normal(1500)
+    base = (
+        rp.ModelBank(
+            [
+                rp.spec.ftrl(
+                    "m", targets=["y"], features=["x0", "x1"], loss="squared", half_life=200.0
+                )
+            ]
+        )
+        .fit_predict(pl.DataFrame({"x0": x0, "x1": x1, "y": y0}))["m"]
+        .struct.unnest()["pred_y"]
+        .to_numpy()
+    )
+    for sc in (1e-3, 1e3):
+        got = (
+            rp.ModelBank(
+                [
+                    rp.spec.ftrl(
+                        "m", targets=["y"], features=["x0", "x1"], loss="squared", half_life=200.0
+                    )
+                ]
+            )
+            .fit_predict(pl.DataFrame({"x0": x0, "x1": x1, "y": y0 * sc}))["m"]
+            .struct.unnest()["pred_y"]
+            .to_numpy()
+        )
+        ok = np.isfinite(base)
+        np.testing.assert_allclose(got[ok] / sc, base[ok], rtol=1e-9, atol=1e-9)

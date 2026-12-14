@@ -1165,3 +1165,30 @@ def test_a_fall_in_the_weights_slows_the_fit_as_scikit_learn_s_sample_weight_doe
     for i in range(n0 + n1):
         sk.partial_fit(x[i : i + 1, None], y[i : i + 1], sample_weight=[1e-6])
     assert abs(sk.coef_[0]) < 1e-4
+
+
+def test_glf06_high_weights_follow_half_life_after_break():
+    """GLF-06: clipping the unweighted per-unit gradient before multiplying by
+    row weight keeps default ``sgd`` at weights ``1e3..1e6`` tracking breaks on
+    the same half-life pace as weight ``1``."""
+    rng = np.random.default_rng(9)
+    n = 1600
+    X = rng.standard_normal((n, 4))
+    b_pre = np.array([1.0, -0.5, 0.3, -0.4])
+    y = np.where(np.arange(n) < n // 2, X @ b_pre, X @ (-b_pre)) + 0.2 * rng.standard_normal(n)
+    feats = [f"x{i}" for i in range(4)]
+    mses = {}
+    for wval in (1.0, 1e3, 1e4, 1e6):
+        df = pl.DataFrame({f"x{i}": X[:, i] for i in range(4)} | {"y": y, "w": np.full(n, wval)})
+        out = (
+            rp.ModelBank(
+                [rp.spec.sgd("m", targets=["y"], features=feats, weight="w", half_life=80.0)]
+            )
+            .fit_predict(df)["m"]
+            .struct.unnest()
+        )
+        pr = out["pred_y"].to_numpy()[1200:]
+        mses[wval] = float(np.mean((pr - y[1200:]) ** 2))
+    assert mses[1e4] < 0.08 and mses[1e6] < 0.08, mses
+    assert abs(mses[1e4] - mses[1.0]) < 0.01, mses
+    assert abs(mses[1e6] - mses[1.0]) < 0.01, mses

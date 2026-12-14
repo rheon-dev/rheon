@@ -164,6 +164,12 @@ pub enum FtrlLoss {
     Squared,
 }
 
+/// Default per-coordinate step cap `|Δb_i|` for decayed logistic FTRL
+/// (review 2026-12-11, GLF-01): Fisher-information normalization `p(1-p)z²`
+/// removes label-correlation bias on rare events, and this cap bounds a single
+/// rare-event or post-reversal step without clipping normal updates.
+pub const DEFAULT_FTRL_MAX_STEP: f64 = 1.0;
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FtrlCfg {
     pub n_features: usize,
@@ -188,10 +194,23 @@ pub struct FtrlCfg {
     /// Run FTRL on the features standardized against their own running
     /// moments, `sgd`'s scaler with the row admitted (the module docs,
     /// *Standardize*), so that `l1`, `l2`, `alpha` and `beta` act on every
-    /// feature in units of its spread. Off by default. Written only when on,
-    /// so a state without it keeps its bytes.
+    /// feature in units of its spread; under the squared loss, also scales the
+    /// target by its running EW spread `s_y` so `alpha` is dimensionless in
+    /// target standard deviations. Off by default. Written only when on, so a
+    /// state without it keeps its bytes.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub standardize: bool,
+    /// Per-coordinate step limit `|Δb_i|` in working coordinates (standardized
+    /// coordinates when `standardize` is on). `None` uses the default:
+    /// [`DEFAULT_FTRL_MAX_STEP`] (1.0) under decayed logistic loss and
+    /// unbounded (`inf`) elsewhere. `Some(f64::INFINITY)` disables the cap.
+    /// Written only when explicitly set.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "crate::humanfloat::opt_f64_or_tag"
+    )]
+    pub max_step: Option<f64>,
 }
 
 impl FtrlCfg {
@@ -237,6 +256,14 @@ impl FtrlCfg {
                  \"squared\". Set loss=\"logistic\", or leave strict_binary out.",
             );
         }
+        if let Some(c) = self.max_step
+            && (c.is_nan() || c <= 0.0)
+        {
+            no.refuse(format!(
+                "ftrl: max_step must be above 0, but it is {c}. Set max_step to a positive \
+                 per-coordinate step limit, such as 1, or to inf for no cap."
+            ));
+        }
         no.finish()
     }
 }
@@ -250,6 +277,14 @@ fn sigmoid(v: f64) -> f64 {
         let e = v.exp();
         e / (1.0 + e)
     }
+}
+
+/// Logistic prediction from a linear predictor `eta`, clamped to `±ETA_CLIP`
+/// (`±30`) so separable windows never saturate the sigmoid to exact `0.0` or
+/// `1.0` and gradients / Fisher information remain strictly positive (GLF-02).
+#[inline]
+fn logistic_prob(eta: f64) -> f64 {
+    sigmoid(eta.clamp(-crate::family::ETA_CLIP, crate::family::ETA_CLIP))
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -293,6 +328,13 @@ pub struct Ftrl {
     /// Default, and not written, without a scaler.
     #[serde(default, skip_serializing_if = "no_warmup")]
     warmup: Warmup,
+    /// Per target, `[mean, var]` (or `[0, mean_sq]` when `fit_intercept = false`)
+    /// for squared loss with `standardize = true`, so `alpha` acts in units of
+    /// the target's spread `s_y = sqrt(var)` (GLF-05). Empty for logistic loss,
+    /// `standardize = false`, or legacy schema-73 states (which continue in raw
+    /// target units without reinterpreting saved sums).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    y_spread: Vec<[f64; 2]>,
     /// Transient 4-slot branchless cache for `cfg.decay.factor(d_clock)`:
     /// skipped in state and ignored in `PartialEq`.
     #[serde(skip)]
@@ -333,6 +375,11 @@ impl Ftrl {
         // proximal sum under decay so it ages with the data rather than
         // acting as a permanent ridge toward 0 (review 2026-12-11, GLM-01).
         let init_prox = if forgets { cfg.beta / cfg.alpha } else { 0.0 };
+        let y_spread = if cfg.standardize && cfg.loss == FtrlLoss::Squared {
+            vec![[0.0, 0.0]; m]
+        } else {
+            Vec::new()
+        };
         Ok(Self {
             n: vec![vec![0.0; k]; m],
             zz: vec![vec![0.0; k]; m],
@@ -345,6 +392,7 @@ impl Ftrl {
             rawbuf: vec![0.0; k],
             scaler: cfg.standardize.then(|| EwDiag::new(k)),
             warmup: Warmup::default(),
+            y_spread,
             decay_cache: crate::shrink::ExpCache::default(),
             cfg,
         })
@@ -352,6 +400,38 @@ impl Ftrl {
 
     pub fn cfg(&self) -> &FtrlCfg {
         &self.cfg
+    }
+
+    /// Effective per-coordinate step limit for this configuration: explicit
+    /// `max_step` when set, [`DEFAULT_FTRL_MAX_STEP`] (1.0) under decayed
+    /// logistic loss, and `inf` elsewhere.
+    #[inline]
+    pub fn effective_max_step(&self) -> f64 {
+        match self.cfg.max_step {
+            Some(c) => c,
+            None if self.cfg.loss == FtrlLoss::Logistic && self.forgets() => DEFAULT_FTRL_MAX_STEP,
+            None => f64::INFINITY,
+        }
+    }
+
+    /// Whether squared-loss updates and predictions operate in units of the
+    /// target's running EW spread `s_y` (GLF-05).
+    #[inline]
+    fn scales_y(&self) -> bool {
+        !self.y_spread.is_empty()
+    }
+
+    /// Target `j`'s `(mean, sd)` for target scaling (`mean = 0` without an
+    /// intercept; `sd = 0` before a spread exists).
+    #[inline]
+    fn target_scale(&self, j: usize) -> (f64, f64) {
+        let [my, vy] = self.y_spread[j];
+        let sy = if vy > 0.0 && vy.is_finite() {
+            vy.sqrt()
+        } else {
+            0.0
+        };
+        (if self.cfg.fit_intercept { my } else { 0.0 }, sy)
     }
 
     pub fn n_eff(&self) -> f64 {
@@ -368,15 +448,27 @@ impl Ftrl {
     /// the caller's units: under `standardize` the weights in the
     /// standardized coordinates read out with the moments as they stand,
     /// each slope over its feature's scale and the intercept absorbing the
-    /// means, as `sgd`'s are while its scaler warms up. A slope `l1` zeroes
-    /// is 0 in either.
+    /// means, as `sgd`'s are while its scaler warms up. Under squared loss
+    /// with `standardize`, also maps out of target spread `s_y` units. A slope
+    /// `l1` zeroes is 0 in either.
     pub fn coefficients(&self) -> Vec<Vec<f64>> {
         let pen = self.penalties();
+        let scales_y = self.scales_y();
         let beta: Vec<Vec<f64>> = (0..self.cfg.n_targets)
             .map(|j| {
-                (0..self.cfg.k_total())
+                let mut row: Vec<f64> = (0..self.cfg.k_total())
                     .map(|i| self.weight(pen, j, i))
-                    .collect()
+                    .collect();
+                if scales_y {
+                    let (my, sy) = self.target_scale(j);
+                    for v in &mut row {
+                        *v *= sy;
+                    }
+                    if self.cfg.fit_intercept && !row.is_empty() {
+                        row[0] += my;
+                    }
+                }
+                row
             })
             .collect();
         match &self.scaler {
@@ -397,6 +489,15 @@ impl Ftrl {
         let pen = self.penalties();
         for (i, d) in dst.iter_mut().enumerate() {
             *d = self.weight(pen, j, i);
+        }
+        if self.scales_y() {
+            let (my, sy) = self.target_scale(j);
+            for d in dst.iter_mut() {
+                *d *= sy;
+            }
+            if self.cfg.fit_intercept && !dst.is_empty() {
+                dst[0] += my;
+            }
         }
         if let Some(sc) = &self.scaler {
             unscale_in_place(dst, sc, self.cfg.fit_intercept);
@@ -502,7 +603,7 @@ impl Ftrl {
     /// are owed, so the fit does not move (the module docs). The overflow
     /// skip came after the owed decay, which had moved as though the row
     /// taught, and the next prediction moved 2.2% (review 2026-10-05, CC3).
-    fn teach(&mut self, j: usize, p: f64, y: Option<f64>, weight: f64) -> bool {
+    fn teach(&mut self, j: usize, p: f64, y: Option<f64>, lam: f64, weight: f64) -> bool {
         let Some(yj) = y else { return false };
         if weight <= 0.0 {
             return false;
@@ -517,24 +618,60 @@ impl Ftrl {
             }
             FtrlLoss::Logistic => yj.clamp(0.0, 1.0),
         };
-        let err = p - yb;
-        // `n_i += g^2` never decays an `inf` away, so a row whose squared
-        // gradient would overflow (a feature at the input bound with a
-        // comparable weight or, under the squared loss, a comparable
-        // error) is skipped rather than learned from
-        // (docs/IMPROVEMENTS.md C2).
-        //
-        // Nor a row that would take a sum past it (review 2026-11-23,
-        // REG-9): two gradients of `1.2e154` pass the square's check but
-        // their sum `n` does not, and the step `s = (√n' − √n)/α` from an
-        // infinite `n` made the coefficient NaN for good; so too a step
-        // past the largest double at a small `α`. The test is of a bound,
-        // the largest sum and the largest square, so a row within a factor
-        // of 2 of the largest double may be skipped where it would just
-        // fit. The largest gradient is formed in the update's own order,
-        // `(err·z)·w`, which rounds monotonically in `|z|`, so it bounds
-        // every `|g_i|` exactly: `(|err|·w)·|z|` once passed a row whose
-        // `(err·z)·w` was infinite.
+        // Under squared loss with `standardize`, track target EW mean and spread
+        // `s_y` so `alpha` acts in dimensionless target standard deviations
+        // (GLF-05). Compute speculatively so an overflow skip below leaves the
+        // target spread untouched.
+        let mut next_y_spread: Option<[f64; 2]> = None;
+        let err = if self.scales_y() {
+            let [my, vy] = self.y_spread[j];
+            // Forget history whose share is subnormal (`< f64::MIN_POSITIVE`),
+            // matching `sgd::scaler_decay`: a subnormal share leaves `s_y` near
+            // `1e-161` whose squared residual overflows `f64` across a 1074-HL gap.
+            let w_prev_raw = lam * self.w_target[j];
+            let w_prev =
+                if w_prev_raw > 0.0 && w_prev_raw / (w_prev_raw + weight) >= f64::MIN_POSITIVE {
+                    w_prev_raw
+                } else {
+                    0.0
+                };
+            let w_new = w_prev + weight;
+            let (new_my, new_vy) = if self.cfg.fit_intercept {
+                if w_prev <= 0.0 {
+                    (yb, 0.0)
+                } else {
+                    let a = w_prev / w_new;
+                    let b = weight / w_new;
+                    let d = yb - my;
+                    let v = (a * vy + a * b * d * d).max(0.0);
+                    (my + b * d, v)
+                }
+            } else if w_prev <= 0.0 {
+                (0.0, yb * yb)
+            } else {
+                let a = w_prev / w_new;
+                let b = weight / w_new;
+                (0.0, (a * vy + b * yb * yb).max(0.0))
+            };
+            if !(new_my.is_finite() && new_vy.is_finite()) {
+                return false;
+            }
+            let sy_new = new_vy.sqrt();
+            if !(sy_new > 0.0 && sy_new.is_finite()) {
+                // First row with intercept or constant target: target mean is
+                // learned cleanly without poisoning `n` by an unscaled error.
+                self.y_spread[j] = [new_my, new_vy];
+                return true;
+            }
+            next_y_spread = Some([new_my, new_vy]);
+            (p - yb) / sy_new
+        } else {
+            p - yb
+        };
+        // `n_i += ...` never decays an `inf` away, so a row whose increment
+        // would overflow (a feature at the input bound with a comparable weight
+        // or, under the squared loss, a comparable error) is skipped rather
+        // than learned from (docs/IMPROVEMENTS.md C2, REG-9).
         let (z_max, n_max) = self
             .zbuf
             .iter()
@@ -542,30 +679,133 @@ impl Ftrl {
             .fold((0.0_f64, 0.0_f64), |(zm, nm), (z, n)| {
                 (zm.max(z.abs()), nm.max(*n))
             });
-        let g_max = err.abs() * z_max * weight;
         let owed = self.pending[j];
         let owed_sq = owed * owed;
-        let n_bound = n_max * owed_sq + g_max * g_max;
+        let use_fisher = self.cfg.loss == FtrlLoss::Logistic && self.forgets();
+        let fisher_var = p * (1.0 - p);
+        let (g_max, n_add_max) = if use_fisher {
+            let zw_max = z_max * weight;
+            (err.abs() * zw_max, fisher_var * zw_max * zw_max)
+        } else {
+            let gm = err.abs() * z_max * weight;
+            (gm, gm * gm)
+        };
+        let n_bound = n_max * owed_sq + n_add_max;
         // A square past the largest double leaves the bound infinite, and
         // a NaN fails the test too.
-        if !(n_bound.sqrt() / self.cfg.alpha).is_finite() {
+        if !g_max.is_finite() || !(n_bound.sqrt() / self.cfg.alpha).is_finite() {
             return false;
         }
+        if let Some(ys) = next_y_spread {
+            self.y_spread[j] = ys;
+        }
         let k = self.cfg.k_total();
-        // The row teaches the target: its sums take the decay they were
-        // owed, the clock's since the last row that taught it. `n` holds
-        // squared gradients, so it ages by `owed²` to keep `√n` scaling by
-        // `owed` alongside `zz` and `prox` (`prox_t = p_t·β/α + √n_t/α`,
-        // ensuring `|Δb| ≤ α` even after gaps or extreme rows).
+        let alpha = self.cfg.alpha;
+        let beta = self.cfg.beta;
+        let l2 = self.cfg.l2;
+        let forgets = self.forgets();
+        let fit_intercept = self.cfg.fit_intercept;
+        let max_step = self.effective_max_step();
+        let apply_owed = owed != 1.0;
+        if apply_owed {
+            self.pending[j] = 1.0;
+        }
         let zbuf = &self.zbuf[..k];
         let coef = &self.coef[..k];
         let n_j = &mut self.n[j][..k];
         let zz_j = &mut self.zz[j][..k];
         let prox_j = &mut self.prox[j][..k];
-        let alpha = self.cfg.alpha;
-        let apply_owed = owed != 1.0;
-        if apply_owed {
-            self.pending[j] = 1.0;
+        if use_fisher {
+            // Decayed logistic loss: normalize by predictable Fisher
+            // information `p(1 - p) * (z * w)²` so rare events are not biased
+            // low by label correlation in `n`, with per-coordinate step limit
+            // `max_step` bounding rare-event / post-reversal jumps (GLF-01).
+            let off = usize::from(fit_intercept);
+            if off == 1 {
+                let n_old = if apply_owed { n_j[0] * owed_sq } else { n_j[0] };
+                let zz_old = if apply_owed { zz_j[0] * owed } else { zz_j[0] };
+                let pr_old = if apply_owed {
+                    prox_j[0] * owed
+                } else {
+                    prox_j[0]
+                };
+                let zw = zbuf[0] * weight;
+                let g_raw = err * zw;
+                let n_new = n_old + fisher_var * (zw * zw);
+                let s = (n_new.sqrt() - n_old.sqrt()) / alpha;
+                let pr_new = pr_old + s;
+                let g = if max_step.is_finite() {
+                    let g_cap = max_step * pr_new;
+                    g_raw.clamp(-g_cap, g_cap)
+                } else {
+                    g_raw
+                };
+                zz_j[0] = zz_old + (g - s * coef[0]);
+                n_j[0] = n_new;
+                prox_j[0] = pr_new;
+            }
+            if k > off {
+                let lanes = FtrlTeachFisherLanes {
+                    err,
+                    weight,
+                    fisher_var,
+                    alpha,
+                    l2,
+                    max_step,
+                    owed,
+                    owed_sq,
+                    apply_owed,
+                    zbuf: &zbuf[off..],
+                    coef: &coef[off..],
+                    n: &mut n_j[off..],
+                    zz: &mut zz_j[off..],
+                    prox: &mut prox_j[off..],
+                };
+                #[cfg(target_arch = "x86_64")]
+                if k - off >= 8
+                    && let Some(simd) = crate::sgd::x86_v3()
+                {
+                    pulp::Simd::vectorize(simd, lanes);
+                    return true;
+                }
+                #[cfg(target_arch = "aarch64")]
+                if k - off >= 8
+                    && let Some(simd) = crate::shrink::aarch64_neon()
+                {
+                    pulp::Simd::vectorize(simd, lanes);
+                    return true;
+                }
+                pulp::Simd::vectorize(pulp::Scalar::new(), lanes);
+            }
+            return true;
+        }
+        if max_step.is_finite() {
+            // Explicit finite `max_step` on AdaGrad path (squared loss or no decay).
+            for i in 0..k {
+                let n_old = if apply_owed { n_j[i] * owed_sq } else { n_j[i] };
+                let zz_old = if apply_owed { zz_j[i] * owed } else { zz_j[i] };
+                let pr_old = if apply_owed {
+                    prox_j[i] * owed
+                } else {
+                    prox_j[i]
+                };
+                let g_raw = err * zbuf[i] * weight;
+                let n_new = n_old + g_raw * g_raw;
+                let s = (n_new.sqrt() - n_old.sqrt()) / alpha;
+                let pr_new = pr_old + s;
+                let l2_i = if fit_intercept && i == 0 { 0.0 } else { l2 };
+                let rate_new = if forgets {
+                    pr_new + l2_i
+                } else {
+                    (beta + n_new.sqrt()) / alpha + l2_i
+                };
+                let g_cap = max_step * rate_new;
+                let g = g_raw.clamp(-g_cap, g_cap);
+                zz_j[i] = zz_old + (g - s * coef[i]);
+                n_j[i] = n_new;
+                prox_j[i] = pr_new;
+            }
+            return true;
         }
         let lanes = FtrlTeachLanes {
             err,
@@ -596,6 +836,116 @@ impl Ftrl {
         }
         pulp::Simd::vectorize(pulp::Scalar::new(), lanes);
         true
+    }
+}
+
+/// Fused owed-decay + Fisher-information FTRL-Proximal coordinate update kernel
+/// for decayed logistic slopes, executing every IEEE-754 operation unfused in
+/// exact scalar order.
+struct FtrlTeachFisherLanes<'a> {
+    err: f64,
+    weight: f64,
+    fisher_var: f64,
+    alpha: f64,
+    l2: f64,
+    max_step: f64,
+    owed: f64,
+    owed_sq: f64,
+    apply_owed: bool,
+    zbuf: &'a [f64],
+    coef: &'a [f64],
+    n: &'a mut [f64],
+    zz: &'a mut [f64],
+    prox: &'a mut [f64],
+}
+
+impl pulp::WithSimd for FtrlTeachFisherLanes<'_> {
+    type Output = ();
+
+    #[inline(always)]
+    fn with_simd<S: pulp::Simd>(self, simd: S) -> Self::Output {
+        let Self {
+            err,
+            weight,
+            fisher_var,
+            alpha,
+            l2,
+            max_step,
+            owed,
+            owed_sq,
+            apply_owed,
+            zbuf,
+            coef,
+            n,
+            zz,
+            prox,
+        } = self;
+        let (zv, zt) = S::as_simd_f64s(zbuf);
+        let (cv, ct) = S::as_simd_f64s(coef);
+        let (nv, nt) = S::as_mut_simd_f64s(n);
+        let (zzv, zzt) = S::as_mut_simd_f64s(zz);
+        let (pv, pt) = S::as_mut_simd_f64s(prox);
+        let verr = simd.splat_f64s(err);
+        let vw = simd.splat_f64s(weight);
+        let vfv = simd.splat_f64s(fisher_var);
+        let valpha = simd.splat_f64s(alpha);
+        let capped = max_step.is_finite();
+        let vl2 = simd.splat_f64s(l2);
+        let vcap = simd.splat_f64s(max_step);
+        let vzero = simd.splat_f64s(0.0);
+        let v_owed = simd.splat_f64s(owed);
+        let v_owed_sq = simd.splat_f64s(owed_sq);
+        for i in 0..zv.len() {
+            let (n_old, zz_old, pr_old) = if apply_owed {
+                (
+                    simd.mul_f64s(nv[i], v_owed_sq),
+                    simd.mul_f64s(zzv[i], v_owed),
+                    simd.mul_f64s(pv[i], v_owed),
+                )
+            } else {
+                (nv[i], zzv[i], pv[i])
+            };
+            let zw = simd.mul_f64s(zv[i], vw);
+            let g_raw = simd.mul_f64s(verr, zw);
+            let info = simd.mul_f64s(vfv, simd.mul_f64s(zw, zw));
+            let n_new = simd.add_f64s(n_old, info);
+            let s = simd.div_f64s(
+                simd.sub_f64s(simd.sqrt_f64s(n_new), simd.sqrt_f64s(n_old)),
+                valpha,
+            );
+            let pr_new = simd.add_f64s(pr_old, s);
+            let g = if capped {
+                let g_cap = simd.mul_f64s(vcap, simd.add_f64s(pr_new, vl2));
+                let neg_cap = simd.sub_f64s(vzero, g_cap);
+                simd.min_f64s(simd.max_f64s(g_raw, neg_cap), g_cap)
+            } else {
+                g_raw
+            };
+            zzv[i] = simd.add_f64s(zz_old, simd.sub_f64s(g, simd.mul_f64s(s, cv[i])));
+            nv[i] = n_new;
+            pv[i] = pr_new;
+        }
+        for i in 0..zt.len() {
+            let (n_old, zz_old, pr_old) = if apply_owed {
+                (nt[i] * owed_sq, zzt[i] * owed, pt[i] * owed)
+            } else {
+                (nt[i], zzt[i], pt[i])
+            };
+            let zw = zt[i] * weight;
+            let g_raw = err * zw;
+            let n_new = n_old + fisher_var * (zw * zw);
+            let s = (n_new.sqrt() - n_old.sqrt()) / alpha;
+            let pr_new = pr_old + s;
+            let g = if capped {
+                let g_cap = max_step * (pr_new + l2);
+                g_raw.clamp(-g_cap, g_cap)
+            } else {
+                g_raw
+            };
+            zzt[i] = zz_old + (g - s * ct[i]);
+            nt[i] = n_new;
+            pt[i] = pr_new;
+        }
     }
 }
 
@@ -937,13 +1287,17 @@ impl OnlineModel for Ftrl {
             // The two losses share everything but the link; the gradient is
             // `(p - y) * z` either way.
             let p = match self.cfg.loss {
-                FtrlLoss::Logistic => sigmoid(raw),
+                FtrlLoss::Logistic => logistic_prob(raw),
+                FtrlLoss::Squared if self.scales_y() => {
+                    let (my, sy) = self.target_scale(j);
+                    my + sy * raw
+                }
                 FtrlLoss::Squared => raw,
             };
             if self.w_target[j] >= self.cfg.min_weight {
                 pred[j] = p;
             }
-            let taught = self.teach(j, p, y[j], weight);
+            let taught = self.teach(j, p, y[j], lam, weight);
             // The target's own weight, aged by the row and carrying it only
             // where it taught (`crate::model::age_target_weights`'
             // expression): read above, and in `teach`, as it stood before
@@ -999,7 +1353,11 @@ impl OnlineModel for Ftrl {
                     })
                     .sum();
                 *p = match self.cfg.loss {
-                    FtrlLoss::Logistic => sigmoid(raw),
+                    FtrlLoss::Logistic => logistic_prob(raw),
+                    FtrlLoss::Squared if self.scales_y() => {
+                        let (my, sy) = self.target_scale(j);
+                        my + sy * raw
+                    }
                     FtrlLoss::Squared => raw,
                 };
             }
@@ -1085,6 +1443,19 @@ impl OnlineModel for Ftrl {
                     return Err(crate::model::damaged(
                         "ftrl",
                         "its saved feature scaler does not match its standardize setting",
+                    ));
+                }
+                let y_spread_ok = m.y_spread.is_empty()
+                    || (m.cfg.standardize
+                        && m.cfg.loss == FtrlLoss::Squared
+                        && m.y_spread.len() == n
+                        && m.y_spread
+                            .iter()
+                            .all(|&[my, vy]| my.is_finite() && non_negative(vy)));
+                if !y_spread_ok {
+                    return Err(crate::model::damaged(
+                        "ftrl",
+                        "its saved target spread does not match its configuration",
                     ));
                 }
                 m.ensure_buffers();
@@ -1447,6 +1818,7 @@ mod tests {
             strict_binary: false,
             loss: FtrlLoss::Logistic,
             standardize: false,
+            max_step: None,
         }
     }
 
@@ -2205,6 +2577,105 @@ mod tests {
                 .pred[0];
             assert_eq!(pd.to_bits(), pf.to_bits(), "row {i}: {pd} vs {pf}");
         }
+    }
+
+    /// GLF-01: decayed logistic FTRL uses predictable Fisher information
+    /// `p(1 - p)(z w)²` + `max_step` (default 1.0), so rare events track the
+    /// realized event rate cleanly instead of reading 2-16× low; `max_step`
+    /// refuses `<= 0` and `NaN`, accepts `inf`.
+    #[test]
+    fn glf01_decayed_logistic_rare_events_and_max_step_validation() {
+        for bad in [0.0, -1.0, f64::NEG_INFINITY, f64::NAN] {
+            let mut c = cfg(1, 1);
+            c.max_step = Some(bad);
+            let e = Ftrl::new(c).unwrap_err();
+            assert!(e.contains("max_step"), "{bad}: {e}");
+        }
+        let mut ok_inf = cfg(1, 1);
+        ok_inf.max_step = Some(f64::INFINITY);
+        assert!(Ftrl::new(ok_inf).is_ok());
+
+        let mut rng = 0x9e37_79b9_7f4a_7c15_u64;
+        let next_u01 = |state: &mut u64| -> f64 {
+            *state = state
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            ((*state >> 11) as f64 + 0.5) / (1u64 << 53) as f64
+        };
+        // ~1.5% rare event rate with a real feature slope (`logit = -4.5 + 0.8 x`).
+        let n = 16_000;
+        let data: Vec<(f64, f64)> = (0..n)
+            .map(|_| {
+                let u1 = next_u01(&mut rng).max(1e-12);
+                let u2 = next_u01(&mut rng);
+                let x = (-2.0 * u1.ln()).sqrt() * (2.0 * std::f64::consts::PI * u2).cos();
+                let p = sigmoid(-4.5 + 0.8 * x);
+                let y = if next_u01(&mut rng) < p { 1.0 } else { 0.0 };
+                (x, y)
+            })
+            .collect();
+        for hl in [60.0, 200.0, 1000.0] {
+            let mut c = cfg(1, 1);
+            c.decay = Decay::Halflife(hl);
+            c.l2 = 0.0;
+            c.standardize = true;
+            c.min_weight = 5.0;
+            let mut m = Ftrl::new(c).unwrap();
+            let (mut sum_p, mut sum_y, mut cnt) = (0.0, 0.0, 0usize);
+            for (t, &(x, y)) in data.iter().enumerate() {
+                let p = m
+                    .step(&[x], &[Some(y)], if t == 0 { 0.0 } else { 1.0 }, 1.0)
+                    .pred[0];
+                if t >= n / 2 && p.is_finite() {
+                    sum_p += p;
+                    sum_y += y;
+                    cnt += 1;
+                }
+            }
+            let ratio = sum_p / sum_y;
+            assert!(
+                (0.75..=1.30).contains(&ratio),
+                "hl={hl}: mean_p={:.5} mean_y={:.5} ratio={ratio:.3} (cnt={cnt})",
+                sum_p / cnt as f64,
+                sum_y / cnt as f64
+            );
+        }
+    }
+
+    /// GLF-02: clamping the linear predictor to `±30` keeps predictions
+    /// strictly inside `(0, 1)` on separable windows and enables prompt
+    /// recovery after a regime reversal.
+    #[test]
+    fn glf02_separable_window_never_saturates_and_recovers_on_reversal() {
+        let mut c = cfg(1, 1);
+        c.decay = Decay::Halflife(100.0);
+        c.l2 = 0.0;
+        c.standardize = true;
+        c.min_weight = 0.0;
+        let mut m = Ftrl::new(c).unwrap();
+        for t in 0..1000 {
+            let x = if t % 2 == 0 { 1.0 } else { -1.0 };
+            let y = if x > 0.0 { 1.0 } else { 0.0 };
+            let p = m
+                .step(&[x], &[Some(y)], if t == 0 { 0.0 } else { 1.0 }, 1.0)
+                .pred[0];
+            assert!(p > 0.0 && p < 1.0, "saturated at t={t}: p={p}");
+        }
+        // Regime reverses: y = 1 when x < 0.
+        let mut recovered = None;
+        for t in 0..300 {
+            let x = if t % 2 == 0 { 1.0 } else { -1.0 };
+            let y = if x < 0.0 { 1.0 } else { 0.0 };
+            let p = m.step(&[x], &[Some(y)], 1.0, 1.0).pred[0];
+            assert!(p > 0.0 && p < 1.0, "saturated on reversal t={t}: p={p}");
+            if x < 0.0 && p > 0.5 && recovered.is_none() {
+                recovered = Some(t);
+            }
+        }
+        assert!(
+            recovered.is_some_and(|t| t < 100),
+            "slow reversal recovery: {recovered:?}"
+        );
     }
 }
 

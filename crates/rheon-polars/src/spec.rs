@@ -621,6 +621,12 @@ pub enum ModelKind {
         /// 2026-12-11, GLM-01). Default true (pinned, `spec/pinned.rs`).
         #[serde(default)]
         standardize: Option<bool>,
+        /// Maximum per-coordinate step `|Δb_i|` on a learned row (in
+        /// standardized coordinates when `standardize` is on): absent defaults
+        /// to `1` under decayed logistic loss and unbounded (`inf`) elsewhere;
+        /// `"inf"` disables the cap. Skipped when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        max_step: Option<Num>,
     },
     /// EW moments of the feature columns, no regression (docs/PLAN.md §4.7).
     /// `targets` is ignored; every column of interest goes in `features`.

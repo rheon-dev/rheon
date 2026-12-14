@@ -1992,6 +1992,7 @@ impl Sgd {
                 }
             }
         };
+        let unweighted_clip = self.cfg.target_spread;
         let mut shift = 0.0;
         if let Some(lr) = lr_row {
             for ((((&bi, &zi), &si), &mi), di) in b[off..]
@@ -2001,7 +2002,7 @@ impl Sgd {
                 .zip(&ms[off..])
                 .zip(&mut ds[off..])
             {
-                let g = (d * zi * weight + l2 * (si * bi)).clamp(-clip, clip);
+                let g = clip_slope_grad(d, zi, weight, l2 * (si * bi), clip, unweighted_clip);
                 // No test of `g` itself at a shared rate: a `g` that is not
                 // finite leaves `−lr·g` infinite or NaN whatever `lr`, and
                 // so `Δb` whatever the scale and `b + Δb` whatever `b`,
@@ -2015,7 +2016,8 @@ impl Sgd {
             }
         } else {
             for i in off..n {
-                let g = (d * zs[i] * weight + l2 * (ss[i] * b[i])).clamp(-clip, clip);
+                let g =
+                    clip_slope_grad(d, zs[i], weight, l2 * (ss[i] * b[i]), clip, unweighted_clip);
                 let Some(step) = delta(i, g) else {
                     return false;
                 };
@@ -2030,7 +2032,7 @@ impl Sgd {
         if off == 1 {
             // The level's step in place of the gradient's while it is the
             // larger; AdaGrad's sum learns the gradient either way.
-            let Some(step) = delta(0, (d * weight).clamp(-clip, clip)) else {
+            let Some(step) = delta(0, clip_intercept_grad(d, weight, clip, unweighted_clip)) else {
                 return false;
             };
             let db = level_step.unwrap_or(step) - shift;
@@ -2448,6 +2450,39 @@ pub(crate) fn unscale_in_place(c: &mut [f64], sc: &EwDiag, fit_intercept: bool) 
 /// exit, so the check vectorizes as the update does; the verdict is a
 /// short-circuiting `any`'s, which reached it a slot at a time at three
 /// times the update's cost (task 250).
+/// Slope gradient with optional pre-weight clipping (GLF-06): under
+/// `target_spread` (every `spec.sgd`), clips the unweighted per-unit loss
+/// gradient `d * zi` and the L2 term separately before scaling by `weight`, so
+/// uniform weight scaling keeps the half-life pace. Pre-schema-64 configs with
+/// `target_spread = false` (no `step_cap`) keep the legacy post-weight clip so
+/// single rows at `INPUT_BOUND` weight stay bounded.
+#[inline]
+fn clip_slope_grad(
+    d: f64,
+    zi: f64,
+    weight: f64,
+    l2_b: f64,
+    clip: f64,
+    unweighted_clip: bool,
+) -> f64 {
+    if unweighted_clip {
+        (d * zi).clamp(-clip, clip) * weight + l2_b.clamp(-clip, clip)
+    } else {
+        (d * zi * weight + l2_b).clamp(-clip, clip)
+    }
+}
+
+/// Intercept gradient with optional pre-weight clipping (GLF-06).
+#[inline]
+fn clip_intercept_grad(d: f64, weight: f64, clip: f64, unweighted_clip: bool) -> f64 {
+    if unweighted_clip {
+        d.clamp(-clip, clip) * weight
+    } else {
+        (d * weight).clamp(-clip, clip)
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn slopes_usable(
     beta: &[f64],
     z: &[f64],
@@ -2455,6 +2490,7 @@ fn slopes_usable(
     weight: f64,
     l2: f64,
     clip: f64,
+    unweighted_clip: bool,
     sums: Option<&[f64]>,
 ) -> bool {
     if let Some(sums) = sums {
@@ -2462,12 +2498,13 @@ fn slopes_usable(
             .zip(z)
             .zip(sums)
             .fold(true, |ok, ((b, &zi), s)| {
-                let g = (d * zi * weight + l2 * *b).clamp(-clip, clip);
+                let g = clip_slope_grad(d, zi, weight, l2 * *b, clip, unweighted_clip);
                 ok & (s + g * g).is_finite()
             })
     } else {
         beta.iter().zip(z).fold(true, |ok, (b, &zi)| {
-            ok & (d * zi * weight + l2 * *b).clamp(-clip, clip).is_finite()
+            let g = clip_slope_grad(d, zi, weight, l2 * *b, clip, unweighted_clip);
+            ok & g.is_finite()
         })
     }
 }
@@ -2484,13 +2521,14 @@ fn slopes_stepped(
     d: f64,
     weight: f64,
     (l2, clip, lr): (f64, f64, f64),
+    unweighted_clip: bool,
     next: &mut [f64],
 ) -> bool {
     beta.iter()
         .zip(z)
         .zip(next.iter_mut())
         .fold(true, |ok, ((b, &zi), nb)| {
-            let g = (d * zi * weight + l2 * *b).clamp(-clip, clip);
+            let g = clip_slope_grad(d, zi, weight, l2 * *b, clip, unweighted_clip);
             *nb = *b - lr * g;
             ok & g.is_finite()
         })
@@ -4353,6 +4391,7 @@ impl OnlineModel for Sgd {
             if self.dbuf.len() < n {
                 self.dbuf.resize(n, 0.0);
             }
+            let unweighted_clip = self.cfg.target_spread;
             let slopes_ok = match lr_row {
                 Some(lr) => slopes_stepped(
                     &beta[off..],
@@ -4360,6 +4399,7 @@ impl OnlineModel for Sgd {
                     d,
                     weight,
                     (l2, clip, lr),
+                    unweighted_clip,
                     &mut self.dbuf[..n],
                 ),
                 None => slopes_usable(
@@ -4369,17 +4409,20 @@ impl OnlineModel for Sgd {
                     weight,
                     l2,
                     clip,
+                    unweighted_clip,
                     Some(&self.g2[j][off..]),
                 ),
             };
-            if (off == 1 && !usable((d * weight).clamp(-clip, clip))) || !slopes_ok {
+            if (off == 1 && !usable(clip_intercept_grad(d, weight, clip, unweighted_clip)))
+                || !slopes_ok
+            {
                 if found.is_some() {
                     self.refused_step(j, found);
                 }
                 continue;
             }
             if off == 1 {
-                let g = (d * weight).clamp(-clip, clip);
+                let g = clip_intercept_grad(d, weight, clip, unweighted_clip);
                 let step = match lr_row {
                     Some(lr) => -(lr * g),
                     None => {
@@ -4395,7 +4438,7 @@ impl OnlineModel for Sgd {
                 None => {
                     let g2 = &mut self.g2[j];
                     for ((b, g2), &zi) in beta[off..].iter_mut().zip(&mut g2[off..]).zip(z) {
-                        let g = (d * zi * weight + l2 * *b).clamp(-clip, clip);
+                        let g = clip_slope_grad(d, zi, weight, l2 * *b, clip, unweighted_clip);
                         *g2 += g * g;
                         *b -= adagrad_step(lr0, *g2, ada_eps, g);
                     }

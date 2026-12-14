@@ -186,9 +186,9 @@ Y_SCALE: dict[str, Builder] = {
     "pa": lambda c, **kw: rp.spec.pa("m", mode="pa", **_COMMON, **kw),
     "pa1": lambda c, **kw: rp.spec.pa("m", mode="pa1", c=1.0 * c, **_COMMON, **kw),
     "pa2": lambda c, **kw: rp.spec.pa("m", mode="pa2", **_COMMON, **kw),
-    "ftrl": lambda c, **kw: rp.spec.ftrl(
-        "m", loss="squared", alpha=0.1 * c, beta=1.0 * c, **_COMMON, **kw
-    ),
+    # Under standardize=True (default), squared-loss ftrl learns in units of
+    # the target's running EW spread s_y so alpha and beta stay dimensionless.
+    "ftrl": lambda c, **kw: rp.spec.ftrl("m", loss="squared", **_COMMON, **kw),
     "holt": lambda c, **kw: rp.spec.holt("m", targets=["y"], half_life=300.0, **kw),
     # With the refit of their first rows on (task 277).
     "huber": lambda c, **kw: rp.spec.huber("m", **_COMMON, **kw),

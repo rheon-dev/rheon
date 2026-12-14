@@ -241,6 +241,7 @@ _INF_OK: dict[str, frozenset[str]] = {
     ),
     "quantile": frozenset({"refit_budget"}),
     "pa": frozenset({"c", "coef_min", "coef_max"}),
+    "ftrl": frozenset({"max_step"}),
     "holt": frozenset({"trend_half_life", "seasonal_half_life", "damping_half_life"}),
     # No cap on a row's step; no bound on the refit buffers.
     "glm": frozenset({"max_step", "refit_budget", "max_se"}),
@@ -323,6 +324,7 @@ _SKIPPED_WHEN_ABSENT: dict[str, frozenset[str]] = {
     "rls": frozenset({"constraints"}),
     "lasso": frozenset({"positive"}),
     "pa": frozenset({"average"}),
+    "ftrl": frozenset({"max_step"}),
     "ar": frozenset({"ridge", "max_state_bytes", "select", "spacing"}),
     "vector_ar": frozenset(
         {

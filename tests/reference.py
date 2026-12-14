@@ -1923,6 +1923,7 @@ def ftrl_ref(
     strict_binary: bool = False,
     loss: str = "logistic",
     gap_cap: float = np.inf,
+    max_step: float | None = None,
 ) -> dict[str, np.ndarray]:
     """FTRL-proximal oracle (docs/PLAN.md section 4.6, McMahan 2013), for the
     logistic loss and the squared one (E18).
@@ -2013,7 +2014,11 @@ def ftrl_ref(
             b = weights(st, j)
             coef[i, j] = b
             raw = sum(float(zi * bi) for zi, bi in zip(z, b, strict=True))
-            p = raw if loss == "squared" else 1.0 / (1.0 + np.exp(-raw))
+            if loss == "squared":
+                p = raw
+            else:
+                eta = min(max(raw, -30.0), 30.0)
+                p = 1.0 / (1.0 + np.exp(-eta))
             if ready:
                 pred[i, j] = p
                 if not np.isnan(Y[i, j]):
@@ -2037,13 +2042,28 @@ def ftrl_ref(
                 st["d"][j] *= owed
             st["taught_any"][j] = True
             err = p - yb
+            use_fisher = loss == "logistic" and forgets
+            eff_cap = (1.0 if use_fisher else math.inf) if max_step is None else max_step
+            fisher_var = p * (1.0 - p)
             for ii in range(kt):
-                g = err * z[ii] * w[i]
-                n_new = st["n"][j, ii] + g * g
+                zw = z[ii] * w[i]
+                g_raw = err * zw
+                info = fisher_var * zw * zw if use_fisher else g_raw * g_raw
+                n_new = st["n"][j, ii] + info
                 s = (np.sqrt(n_new) - np.sqrt(st["n"][j, ii])) / alpha
+                d_new = st["d"][j, ii] + s
+                if math.isfinite(eff_cap):
+                    l2_i = 0.0 if (fit_intercept and ii == 0) else l2
+                    rate_new = (
+                        (d_new + l2_i) if forgets else ((beta + np.sqrt(n_new)) / alpha + l2_i)
+                    )
+                    g_cap = eff_cap * rate_new
+                    g = min(max(g_raw, -g_cap), g_cap)
+                else:
+                    g = g_raw
                 st["z"][j, ii] += g - s * b[ii]
                 st["n"][j, ii] = n_new
-                st["d"][j, ii] += s
+                st["d"][j, ii] = d_new
         st["w_sum"] = lam * st["w_sum"] + w[i]
         for j in range(m):
             y = Y[i, j]

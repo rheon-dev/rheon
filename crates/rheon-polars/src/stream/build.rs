@@ -621,6 +621,7 @@ fn build_bare(spec: &Spec, decay: Decay, group_hash: u64) -> Result<AnyModel, St
             strict_binary,
             loss,
             standardize,
+            max_step,
         } => {
             let loss = match loss.as_deref() {
                 None | Some("logistic") => FtrlLoss::Logistic,
@@ -650,6 +651,7 @@ fn build_bare(spec: &Spec, decay: Decay, group_hash: u64) -> Result<AnyModel, St
                 standardize: standardize
                     .or_else(|| spec.pins().and_then(|p| p.standardize))
                     .unwrap_or(true),
+                max_step: max_step.map(|c| c.0),
             };
             Ok(AnyModel::Ftrl(Box::new(Ftrl::new(cfg)?)))
         }

@@ -1092,6 +1092,7 @@ mod tests {
             strict_binary: false,
             loss: FtrlLoss::Logistic,
             standardize: false,
+            max_step: None,
         })
         .unwrap();
         let mut boosted_ftrl = OnlineBoostingClassifier::new(

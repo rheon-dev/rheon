@@ -316,7 +316,7 @@ pub use expectile::{
     default_expectile_refit_rows,
 };
 pub use family::{ETA_CLIP, Family, FamilyMath, GlmFamily, GlmLink, LibmMath, StdMath, Working};
-pub use ftrl::{Ftrl, FtrlCfg, FtrlLoss};
+pub use ftrl::{DEFAULT_FTRL_MAX_STEP, Ftrl, FtrlCfg, FtrlLoss};
 pub use gaps::{GramPart, TargetGaps};
 pub use garch::{
     FIGARCH_TRUNCATION, FIGARCH_TRY_WORK, GARCH_MAX_STATE_BYTES, Garch, GarchCfg, GarchDist,
