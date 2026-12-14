@@ -393,7 +393,7 @@ budget = 13432093
 what = "Bank::fit_predict of one 40,000-row frame, ewridge with 5 features, clocked embargo 10, emit_breaks and emit_specification at the default 256 KiB cap: the clock-stamp shadow skips the cap pre-pass; its budget is CI's first count (locally 4,223,913,599)"
 
 # No budget yet: CI's Valgrind count of the first run sets it (`scripts/budgets.py apply`).
-budget = 4544555606
+budget = 4242642841
 [instructions.bank_kalman_smooth_span]
 what = "Bank::fit_predict of one 2,000-row frame, kalman with 5 features, coef_half_life 2000, smooth_span 12.5 and emit_smoothed_se at the default 256 KiB cap: the clock-stamp shadow skips the cap pre-pass and flat CSR buffers avoid per-row allocations; its budget is CI's first count (locally 83,725,033)"
 budget = 83865723
