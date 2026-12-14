@@ -116,3 +116,74 @@ fn the_weight_sum_is_the_breads_rows_at_its_decay() {
         None
     );
 }
+
+/// LRV-01: under a quantile sandwich, `pen` enters `B + P` directly in Gram
+/// units (without dividing by residual density `f`), so covariance is
+/// `(B + P)⁻¹ M (B + P)⁻¹ / f²` and scales linearly with target units `y -> c y`.
+#[test]
+fn quantile_penalty_enters_gram_directly_and_is_target_scale_equivariant() {
+    let data = rows(500, 4242);
+    let run = |scale: f64, pen: &[f64]| {
+        let mut s = Sandwich::new(2, true, 0).with_quantile(0.5);
+        for (x, e) in &data {
+            s.update_quantile(x, e * scale, e * scale, 1.0, 1.0);
+        }
+        s.standard_errors_penalized(&[0, 1], false, Some(pen))
+            .expect("ready quantile sandwich")
+    };
+    let pen = [0.0, 150.0, 150.0];
+    let se1 = run(1.0, &pen);
+    let se100 = run(100.0, &pen);
+    for (a, b) in se1.iter().zip(&se100) {
+        // MAD log-histogram bin rounding on scaling by 100 is ~4e-6 relative;
+        // before LRV-01, dividing `pen` by `f` broke scaling by ~100x.
+        assert!(
+            (b / a - 100.0).abs() <= 1e-4 * 100.0,
+            "target-scale equivariance broken: se1={se1:?}, se100={se100:?}"
+        );
+    }
+    // Check `Robust::bread_penalty_into` returns `ridge * w * d2` with no `/ band`
+    // division for quantile, matching `huber`.
+    use crate::{Decay, HuberNorm, HuberScale, OnlineModel, Robust, RobustCfg, RobustLoss};
+    let make = |loss| {
+        let mut m = Robust::new(RobustCfg {
+            n_features: 2,
+            n_targets: 1,
+            fit_intercept: true,
+            decay: Decay::Halflife(f64::INFINITY),
+            loss,
+            ridge: 0.25,
+            standardize: false,
+            min_weight: 0.0,
+            solve_every: 0.0,
+            max_rows_between_solves: 1,
+            solve_share: None,
+            quantile_eps: 0.2,
+            huber_scale: HuberScale::Mad,
+            huber_scale_decay: None,
+            feature_sets: Vec::new(),
+            ridge_scale: false,
+            emit_scale: false,
+            refit_rows: 0,
+            mad_anchor: true,
+            min_weight_holds_learning: false,
+            refit_clock: None,
+            max_state_bytes: None,
+            norm: HuberNorm::Huber,
+        })
+        .unwrap();
+        for (i, (x, e)) in data.iter().take(60).enumerate() {
+            m.step(
+                x,
+                &[Some(1.0 + x[0] + e)],
+                if i == 0 { 0.0 } else { 1.0 },
+                1.0,
+            );
+        }
+        m
+    };
+    let qm = make(RobustLoss::Quantile { tau: 0.5 });
+    let mut pen_q = Vec::new();
+    assert!(qm.bread_penalty_into(0, 60.0, &mut pen_q));
+    assert_eq!(pen_q, vec![0.0, 0.25 * 60.0, 0.25 * 60.0]);
+}

@@ -36,15 +36,19 @@
 //! - **Ledoit-Wolf** (J. Multivariate Analysis 88, 2004, §3.3):
 //!   `δ = (‖S‖²_F − p μ²) / p`, `β = (F − ‖S‖²_F) / (p n)`, `β ← min(β, δ)`,
 //!   `s = β / δ`, 0 where `β = 0`. Under `"identity"`, `F` is the weighted mean
-//!   of `|x − m|⁴` over the rows ([`Fourth`]). Under `"diagonal"`, `R` takes
-//!   the place of `S` and `F` is the weighted mean of `‖D⁻¹(x − m)‖⁴`,
-//!   computed exactly from the per-feature fourth cross-moments
-//!   `E_w[z_i² z_j²]` ([`DiagFourth`]).
+//!   of `|x − m|⁴` over the rows ([`Fourth`]). Under `"diagonal"` (Schaefer &
+//!   Strimmer 2005 Target D), the diagonal of `R` is identically 1 for every
+//!   `s` and drops out of the quadratic loss, so only off-diagonal terms enter:
+//!   `δ = (Σ_{i≠j} r_ij²) / q` and `β = (Σ_{i≠j} (E_w[z_i² z_j²] − r_ij²)) / (q n)`,
+//!   computed from the off-diagonal entries of `R` and [`DiagFourth`].
 //! - **OAS** (Chen, Wiesel, Eldar and Hero, IEEE Trans. Signal Processing 58,
 //!   2010, Eq. 23, the limit of their iteration, Eqs. 21 and 22): `α =
 //!   ‖S‖²_F / p²`, `s = min(((1 − 2/p) α + μ²) / ((n + 1 − 2/p)(α − μ² /
-//!   p)), 1)`, 1 where the denominator is 0. Under `"diagonal"`, the same
-//!   function is called directly on `R`. scikit-learn's `OAS` drops the
+//!   p)), 1)`, 1 where the denominator is 0. Under `"diagonal"`, because the
+//!   diagonal is unshrunk and has no variance in `R`, the matching Gaussian
+//!   oracle fixed point on the off-diagonals is
+//!   `s = min((q (q − 1) + Σ_{i≠j} r_ij²) / ((n + 1) Σ_{i≠j} r_ij²), 1)`.
+//!   scikit-learn's `OAS` drops the
 //!   `2/p` terms, which moves `s` by `O(1/p)`: at two and three features its
 //!   form shrinks more than the paper's (0.32 against 0.19 at `p = 2`, `n =
 //!   20`) and is further from the true matrix than no shrinkage at all,
@@ -281,6 +285,54 @@ pub fn oas(p: usize, tr: f64, frob2: f64, n: Option<f64>) -> f64 {
     }
 }
 
+/// Ledoit-Wolf shrinkage intensity for the diagonal target `diag(S)`
+/// (Schaefer & Strimmer 2005, Target D) from active feature count `q`,
+/// off-diagonal squared correlation norm `off_frob2 = Σ_{i≠j} r_ij²`,
+/// off-diagonal standardized fourth moment `off_fourth = Σ_{i≠j} E_w[z_i² z_j²]`,
+/// and Kish's effective sample size `n`. Because `diag(S)` never shrinks the
+/// diagonal, the diagonal's fourth-moment variance drops out of the quadratic
+/// loss. Returns 0 when `q ≤ 1` or `off_frob2 ≤ 0` (already diagonal), and NaN
+/// when `n` is not known.
+pub fn ledoit_wolf_diag(q: usize, off_frob2: f64, off_fourth: f64, n: Option<f64>) -> f64 {
+    if q <= 1 {
+        return 0.0;
+    }
+    let Some(n) = n.filter(|n| *n > 0.0 && n.is_finite()) else {
+        return f64::NAN;
+    };
+    let qf = q as f64;
+    let delta = off_frob2 / qf;
+    // Not above 0, a NaN included.
+    if delta.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) {
+        return 0.0;
+    }
+    let beta = ((off_fourth - off_frob2) / (qf * n)).max(0.0).min(delta);
+    if beta == 0.0 { 0.0 } else { beta / delta }
+}
+
+/// Oracle-approximating shrinkage intensity for the diagonal target `diag(S)`
+/// under Gaussian margins from active feature count `q`, off-diagonal squared
+/// correlation norm `off_frob2 = Σ_{i≠j} r_ij²`, and Kish's effective sample
+/// size `n`: `min((q (q − 1) + off_frob2) / ((n + 1) off_frob2), 1)`.
+/// Returns 0 at `q ≤ 1`, 1 when `off_frob2 ≤ 0` (already diagonal), and NaN
+/// when `n` is not known.
+pub fn oas_diag(q: usize, off_frob2: f64, n: Option<f64>) -> f64 {
+    if q <= 1 {
+        return 0.0;
+    }
+    let Some(n) = n.filter(|n| *n > 0.0 && n.is_finite()) else {
+        return f64::NAN;
+    };
+    let qf = q as f64;
+    let num = qf * (qf - 1.0) + off_frob2;
+    let den = (n + 1.0) * off_frob2;
+    if den.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) {
+        1.0
+    } else {
+        (num / den).min(1.0)
+    }
+}
+
 /// `(1 − s) c + s T` into `dst`, both packed lower rows of `k × k`: `T` is
 /// `μ I` (`μ = tr c / k`), `diag(c)` (leaving variances unchanged and scaling
 /// off-diagonals by `1 − s`), or a given symmetric PSD matrix.
@@ -321,11 +373,12 @@ pub(crate) fn shrink_into(c: &[f64], k: usize, s: f64, target: TargetKind<'_>, d
     }
 }
 
-/// Number of positive-variance features `q` and `‖R‖²_F` of the `q × q`
-/// correlation submatrix of `c` (packed lower rows of `k × k`), avoiding
-/// overflow/underflow by dividing off-diagonals by `√c_ii` and `√c_jj`
-/// separately. Features with `c_ii ≤ 0` or non-finite variance are excluded.
-pub(crate) fn corr_frobenius(c: &[f64], k: usize) -> (usize, f64) {
+/// Number of positive-variance features `q` and off-diagonal squared
+/// correlation norm `Σ_{i≠j} r_ij²` of the `q × q` correlation submatrix of
+/// `c` (packed lower rows of `k × k`), avoiding overflow/underflow by dividing
+/// off-diagonals by `√c_ii` and `√c_jj` separately. Features with `c_ii ≤ 0`
+/// or non-finite variance are excluded.
+pub(crate) fn corr_off_frobenius(c: &[f64], k: usize) -> (usize, f64) {
     let mut inv_stack = [0.0_f64; 64];
     let mut inv_heap = Vec::new();
     let inv: &mut [f64] = if k <= 64 {
@@ -351,7 +404,7 @@ pub(crate) fn corr_frobenius(c: &[f64], k: usize) -> (usize, f64) {
         }
     }
     if q <= 1 {
-        return (q, q as f64);
+        return (q, 0.0);
     }
     if all_fast {
         let mut off = 0.0;
@@ -366,14 +419,14 @@ pub(crate) fn corr_frobenius(c: &[f64], k: usize) -> (usize, f64) {
             }
             off += s;
         }
-        return (q, q as f64 + 2.0 * off);
+        return (q, 2.0 * off);
     }
-    corr_frobenius_slow(c, k)
+    corr_off_frobenius_slow(c, k)
 }
 
 #[cold]
 #[inline(never)]
-fn corr_frobenius_slow(c: &[f64], k: usize) -> (usize, f64) {
+fn corr_off_frobenius_slow(c: &[f64], k: usize) -> (usize, f64) {
     let mut sd = vec![0.0_f64; k];
     let mut q = 0usize;
     for (i, slot) in sd.iter_mut().enumerate() {
@@ -384,7 +437,7 @@ fn corr_frobenius_slow(c: &[f64], k: usize) -> (usize, f64) {
         }
     }
     if q <= 1 {
-        return (q, q as f64);
+        return (q, 0.0);
     }
     let mut off = 0.0;
     for i in 0..k {
@@ -401,7 +454,7 @@ fn corr_frobenius_slow(c: &[f64], k: usize) -> (usize, f64) {
             }
         }
     }
-    (q, q as f64 + 2.0 * off)
+    (q, 2.0 * off)
 }
 
 #[cfg(target_arch = "aarch64")]
@@ -510,7 +563,7 @@ struct CorrFrobFourthFastLanes<'a> {
 }
 
 impl pulp::WithSimd for CorrFrobFourthFastLanes<'_> {
-    type Output = (f64, f64, f64);
+    type Output = (f64, f64);
 
     #[inline(always)]
     fn with_simd<S: pulp::Simd>(self, simd: S) -> Self::Output {
@@ -586,7 +639,7 @@ struct CorrFrobFourthLanes<'a> {
 }
 
 impl pulp::WithSimd for CorrFrobFourthLanes<'_> {
-    type Output = (f64, f64, f64);
+    type Output = (f64, f64);
 
     #[inline(always)]
     fn with_simd<S: pulp::Simd>(self, simd: S) -> Self::Output {
@@ -604,7 +657,6 @@ impl pulp::WithSimd for CorrFrobFourthLanes<'_> {
         let inv_sd = &inv_sd[..k];
         let inv_vc = &inv_vc[..k];
         let mut off_r2 = 0.0;
-        let mut diag_f = 0.0;
         let mut off_f = 0.0;
         for i in 0..k {
             let (crow_all, cr) = c_rem.split_at(i + 1);
@@ -613,7 +665,6 @@ impl pulp::WithSimd for CorrFrobFourthLanes<'_> {
             m_rem = mr;
             let isdi = inv_sd[i];
             let ivci = inv_vc[i];
-            diag_f += (mrow_all[i] * ivci) * ivci;
             let crow = &crow_all[..i];
             let mrow = &mrow_all[..i];
             let srow = &inv_sd[..i];
@@ -675,15 +726,15 @@ impl pulp::WithSimd for CorrFrobFourthLanes<'_> {
             off_r2 += sr;
             off_f += sf;
         }
-        (off_r2, diag_f, off_f)
+        (off_r2, off_f)
     }
 }
 
-/// Fused computation of `(q, ‖R‖²_F, F_Z)` for Ledoit-Wolf on the correlation
-/// matrix: `q` active (positive-variance) features, `‖R‖²_F`, and the exact
-/// standardized fourth moment `F_Z = Σ_{i,j active} E_w[z_i² z_j²] / (c_ii c_jj)`
-/// from packed lower-triangle `m` with optional per-feature exponents `scales`
-/// (empty when all 0).
+/// Fused computation of `(q, Σ_{i≠j} r_ij², Σ_{i≠j} E_w[z_i² z_j²])` for
+/// diagonal-target Ledoit-Wolf (Target D): `q` active (positive-variance)
+/// features, off-diagonal squared correlation norm, and off-diagonal
+/// standardized fourth moment from packed lower-triangle `m` with optional
+/// per-feature exponents `scales` (empty when all 0).
 pub(crate) fn corr_frob2_and_fourth(
     c: &[f64],
     m: &[f64],
@@ -691,8 +742,9 @@ pub(crate) fn corr_frob2_and_fourth(
     k: usize,
 ) -> (usize, f64, f64) {
     let mut scratch = Vec::new();
-    let (q, frob2, fourth_z, _) = corr_frob2_and_fourth_in(c, m, scales, k, &mut scratch, None);
-    (q, frob2, fourth_z)
+    let (q, off_frob2, off_fourth, _) =
+        corr_frob2_and_fourth_in(c, m, scales, k, &mut scratch, None);
+    (q, off_frob2, off_fourth)
 }
 
 /// [`corr_frob2_and_fourth`] using caller-provided `scratch` (`3k` floats,
@@ -730,7 +782,7 @@ pub(crate) fn corr_frob2_and_fourth_in(
         }
         if all_normal_pos {
             if k >= 8 {
-                let (off_r2, diag_f, off_f) = dispatch_simd(CorrFrobFourthFastLanes {
+                let (off_r2, off_f) = dispatch_simd(CorrFrobFourthFastLanes {
                     c,
                     m,
                     diag_v,
@@ -739,7 +791,7 @@ pub(crate) fn corr_frob2_and_fourth_in(
                     sd_out: sd_out.as_deref_mut().map(Vec::as_mut_slice),
                     k,
                 });
-                return (k, k as f64 + 2.0 * off_r2, diag_f + 2.0 * off_f, true);
+                return (k, 2.0 * off_r2, 2.0 * off_f, true);
             }
             // Small `k` (2..=7): inline scalar avoids SIMD dispatch overhead.
             if let Some(sd) = sd_out.as_deref_mut() {
@@ -758,13 +810,11 @@ pub(crate) fn corr_frob2_and_fourth_in(
                 }
             }
             let mut off_r2 = 0.0;
-            let mut diag_f = 0.0;
             let mut off_f = 0.0;
             let mut at = 0usize;
             for i in 0..k {
                 let isdi = inv_sd[i];
                 let ivci = inv_vc[i];
-                diag_f += (m[at + i] * ivci) * ivci;
                 let crow = &c[at..at + i];
                 let mrow = &m[at..at + i];
                 let mut sr = 0.0;
@@ -778,7 +828,7 @@ pub(crate) fn corr_frob2_and_fourth_in(
                 off_f += sf;
                 at += i + 1;
             }
-            return (k, k as f64 + 2.0 * off_r2, diag_f + 2.0 * off_f, true);
+            return (k, 2.0 * off_r2, 2.0 * off_f, true);
         }
     }
     let mut q = 0usize;
@@ -816,20 +866,20 @@ pub(crate) fn corr_frob2_and_fourth_in(
         }
     }
     if q <= 1 {
-        return (q, q as f64, q as f64, false);
+        return (q, 0.0, 0.0, false);
     }
     if all_fast {
-        let (off_r2, diag_f, off_f) = dispatch_simd(CorrFrobFourthLanes {
+        let (off_r2, off_f) = dispatch_simd(CorrFrobFourthLanes {
             c,
             m,
             inv_sd,
             inv_vc,
             k,
         });
-        return (q, q as f64 + 2.0 * off_r2, diag_f + 2.0 * off_f, true);
+        return (q, 2.0 * off_r2, 2.0 * off_f, true);
     }
-    let (q, frob2, fourth_z) = corr_frob2_and_fourth_slow(c, m, scales, k);
-    (q, frob2, fourth_z, false)
+    let (q, off_frob2, off_fourth) = corr_frob2_and_fourth_slow(c, m, scales, k);
+    (q, off_frob2, off_fourth, false)
 }
 
 #[cold]
@@ -857,10 +907,9 @@ fn corr_frob2_and_fourth_slow(c: &[f64], m: &[f64], scales: &[i32], k: usize) ->
         }
     }
     if q <= 1 {
-        return (q, q as f64, q as f64);
+        return (q, 0.0, 0.0);
     }
     let mut off_r2 = 0.0;
-    let mut diag_f = 0.0;
     let mut off_f = 0.0;
     for i in 0..k {
         let sdi = sd[i];
@@ -869,7 +918,6 @@ fn corr_frob2_and_fourth_slow(c: &[f64], m: &[f64], scales: &[i32], k: usize) ->
         }
         let vci = vc[i];
         let at = row_at(i);
-        diag_f += (m[at + i] / vci) / vci;
         let crow = &c[at..at + i];
         let mrow = &m[at..at + i];
         for j in 0..i {
@@ -881,7 +929,7 @@ fn corr_frob2_and_fourth_slow(c: &[f64], m: &[f64], scales: &[i32], k: usize) ->
             }
         }
     }
-    (q, q as f64 + 2.0 * off_r2, diag_f + 2.0 * off_f)
+    (q, 2.0 * off_r2, 2.0 * off_f)
 }
 
 /// The rows' third and fourth central moments that Ledoit and Wolf's
@@ -1745,8 +1793,8 @@ pub(crate) fn intensity(
             if !n.is_some_and(|v| v > 0.0 && v.is_finite()) {
                 return f64::NAN;
             }
-            let (q, frob2) = corr_frobenius(c, k);
-            oas(q, q as f64, frob2, n)
+            let (q, off_frob2) = corr_off_frobenius(c, k);
+            oas_diag(q, off_frob2, n)
         }
         Shrinkage::LedoitWolfDiag => {
             if k <= 1 {
@@ -1758,8 +1806,8 @@ pub(crate) fn intensity(
             let Some((m, scales)) = diag_m else {
                 return f64::NAN;
             };
-            let (q, frob2, fourth_z) = corr_frob2_and_fourth(c, m, scales, k);
-            ledoit_wolf(q, q as f64, frob2, fourth_z, n)
+            let (q, off_frob2, off_fourth) = corr_frob2_and_fourth(c, m, scales, k);
+            ledoit_wolf_diag(q, off_frob2, off_fourth, n)
         }
     }
 }
@@ -1788,9 +1836,9 @@ pub(crate) fn intensity_in(
         let Some((m, scales)) = diag_m else {
             return (f64::NAN, false);
         };
-        let (q, frob2, fourth_z, sd_ready) =
+        let (q, off_frob2, off_fourth, sd_ready) =
             corr_frob2_and_fourth_in(c, m, scales, k, scratch, sd_out);
-        return (ledoit_wolf(q, q as f64, frob2, fourth_z, n), sd_ready);
+        return (ledoit_wolf_diag(q, off_frob2, off_fourth, n), sd_ready);
     }
     (intensity(shrinkage, c, k, n, fourth, diag_m), false)
 }

@@ -555,12 +555,12 @@ fn the_intensity_reads_what_each_estimator_needs() {
         ),
         ledoit_wolf(2, tr, f2, 30.0, Some(5.0))
     );
-    let (q, rf2) = corr_frobenius(&c, 2);
+    let (q, off_rf2) = corr_off_frobenius(&c, 2);
     assert_eq!(q, 2);
-    assert!((rf2 - (2.0 + 2.0 * (1.0 / 8.0))).abs() < 1e-15);
+    assert!((off_rf2 - 2.0 * (1.0 / 8.0)).abs() < 1e-15);
     assert_eq!(
         intensity(&Shrinkage::OasDiag, &c, 2, Some(5.0), None, None),
-        oas(2, 2.0, rf2, Some(5.0))
+        oas_diag(2, off_rf2, Some(5.0))
     );
     assert!(Shrinkage::LedoitWolf.needs_fourth());
     assert!(Shrinkage::LedoitWolfDiag.needs_fourth());
@@ -811,4 +811,72 @@ fn diag_fourth_matches_two_pass_and_is_equivariant_across_per_feature_scales() {
     let (_cc, _dfc, lwc, oasc) = run_diag(&with_const);
     assert!((lwc - lw0).abs() < 1e-13, "{lw0} vs {lwc}");
     assert!((oasc - oas0).abs() < 1e-13, "{oas0} vs {oasc}");
+}
+
+/// SHR-01: diagonal-target Ledoit-Wolf and OAS exclude the diagonal entries
+/// (which `diag(S)` never shrinks): `LedoitWolfDiag` matches
+/// `clamp(sum_{i!=j} (E_w[z_i^2 z_j^2] - r_ij^2) / (n * sum_{i!=j} r_ij^2), 0, 1)`
+/// and `OasDiag` matches `min((q(q-1) + sum_{i!=j} r_ij^2) / ((n+1) * sum_{i!=j} r_ij^2), 1)`.
+#[test]
+fn diag_shrinkage_excludes_diagonal_variance_terms() {
+    let xs = rows(19, 100, 5, 2.0);
+    let w: Vec<f64> = (0..xs.len()).map(|i| 0.4 + 0.5 * (i % 3) as f64).collect();
+    let lam = 0.96;
+    let k = xs[0].len();
+    let mut cov = EwCov::new(k);
+    let mut df = DiagFourth::new(k);
+    let mut cu = Vec::new();
+    let mut dev = Vec::new();
+    for (x, &wi) in xs.iter().zip(&w) {
+        if let Some((a, b)) = cov.mixing(lam, wi) {
+            dev.clear();
+            dev.extend(x.iter().enumerate().map(|(i, &xi)| cov.deviation(i, xi)));
+            df.learn(cov.comoments().packed(), &dev, a, b, &mut cu);
+        }
+        cov.update(x, lam, wi);
+    }
+    let n = cov.n_kish().unwrap();
+    let packed = cov.comoments().packed();
+    let sd: Vec<f64> = (0..k).map(|i| packed[row_at(i) + i].sqrt()).collect();
+    let m = df.m();
+    let mut off_r2 = 0.0;
+    let mut off_f = 0.0;
+    let mut diag_f = 0.0;
+    for i in 0..k {
+        let vi = packed[row_at(i) + i];
+        diag_f += m[row_at(i) + i] / (vi * vi);
+        for j in 0..i {
+            let vj = packed[row_at(j) + j];
+            let r = packed[row_at(i) + j] / (sd[i] * sd[j]);
+            off_r2 += 2.0 * r * r;
+            off_f += 2.0 * m[row_at(i) + j] / (vi * vj);
+        }
+    }
+    let want_lw = ((off_f - off_r2) / (n * off_r2)).clamp(0.0, 1.0);
+    let old_lw = ((diag_f + off_f - (k as f64 + off_r2)) / (n * off_r2)).clamp(0.0, 1.0);
+    let got_lw = intensity(
+        &Shrinkage::LedoitWolfDiag,
+        packed,
+        k,
+        Some(n),
+        None,
+        Some((df.m(), df.scales())),
+    );
+    assert!(
+        (got_lw - want_lw).abs() < 1e-13,
+        "LedoitWolfDiag: got {got_lw}, want {want_lw}"
+    );
+    // Excluding diagonal kurtosis strictly reduces over-shrinkage here.
+    assert!(
+        got_lw < old_lw - 1e-3,
+        "expected lower intensity without diagonal kurtosis: {got_lw} vs {old_lw}"
+    );
+
+    let qf = k as f64;
+    let want_oas = ((qf * (qf - 1.0) + off_r2) / ((n + 1.0) * off_r2)).min(1.0);
+    let got_oas = intensity(&Shrinkage::OasDiag, packed, k, Some(n), None, None);
+    assert!(
+        (got_oas - want_oas).abs() < 1e-13,
+        "OasDiag: got {got_oas}, want {want_oas}"
+    );
 }

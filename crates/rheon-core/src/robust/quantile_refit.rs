@@ -311,6 +311,16 @@ impl Robust {
                     }
                 }
             };
+            let mut pass = pass;
+            let mut replayed = false;
+            if let Pass::Newton(h) = pass {
+                self.replay_rows(j, &rows, &mut z, |i| stream_row(&rows, &r, i, h, tau));
+                if self.band_misses_active_feature(j) {
+                    pass = Pass::Majorize(h);
+                } else {
+                    replayed = true;
+                }
+            }
             let kind = match pass {
                 Pass::LeastSquares => 0,
                 Pass::Newton(_) => 1,
@@ -323,26 +333,26 @@ impl Robust {
             }
             let accel_maj = matches!(pass, Pass::Majorize(_)) && maj_run >= MAJORIZE_ACCEL_RUN;
             count_pass(kind);
-            match pass {
-                Pass::LeastSquares => self.replay_rows(j, &rows, &mut z, |i| RowUpdate::Fit {
-                    w: rows.w(i),
-                    target: rows.y(i),
-                }),
-                Pass::Newton(h) => {
-                    self.replay_rows(j, &rows, &mut z, |i| stream_row(&rows, &r, i, h, tau));
-                }
-                Pass::Majorize(h) if accel_maj => {
-                    let pass_alpha = if (2.0 * h / alpha).is_finite() {
-                        alpha
-                    } else {
-                        1.0
-                    };
-                    self.replay_rows(j, &rows, &mut z, |i| {
-                        blended_row(&rows, &r, i, h, tau, pass_alpha)
-                    });
-                }
-                Pass::Majorize(h) => {
-                    self.replay_rows(j, &rows, &mut z, |i| majorizer_row(&rows, &r, i, h, tau));
+            if !replayed {
+                match pass {
+                    Pass::LeastSquares => self.replay_rows(j, &rows, &mut z, |i| RowUpdate::Fit {
+                        w: rows.w(i),
+                        target: rows.y(i),
+                    }),
+                    Pass::Newton(_) => unreachable!("handled above"),
+                    Pass::Majorize(h) if accel_maj => {
+                        let pass_alpha = if (2.0 * h / alpha).is_finite() {
+                            alpha
+                        } else {
+                            1.0
+                        };
+                        self.replay_rows(j, &rows, &mut z, |i| {
+                            blended_row(&rows, &r, i, h, tau, pass_alpha)
+                        });
+                    }
+                    Pass::Majorize(h) => {
+                        self.replay_rows(j, &rows, &mut z, |i| majorizer_row(&rows, &r, i, h, tau));
+                    }
                 }
             }
             let mut next = std::mem::take(&mut spare);

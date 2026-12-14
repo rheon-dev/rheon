@@ -72,7 +72,7 @@ def _ma_overlap_frame(rng: np.random.Generator, streams: int, n: int, h: int) ->
 def _advised_lags(n: int, h: int) -> int:
     if h == 1:
         return 0
-    return min(max(2 * h, math.ceil(1.3 * math.sqrt(n))), n // 4 - 1)
+    return min(max(2 * h, math.ceil(1.3 * math.sqrt(n))), (n - 1) // 4 - 1)
 
 
 # ---------------------------------------------------------------------------
@@ -305,7 +305,7 @@ def test_fixed_b_table_matches_kiefer_vogelsang_2005_and_mc_limit_functional():
 
 def test_diebold_mariano_fixed_b_holds_null_size_across_n_and_horizon():
     """FABLE-C Q4: size at ``n`` = 250, 500, 2,000 and ``h`` = 1, 5, 20 using
-    the advised bandwidth ``min(max(2h, ceil(1.3*sqrt(n))), n // 4 - 1)``."""
+    the advised bandwidth ``min(max(2h, ceil(1.3*sqrt(n))), (n - 1) // 4 - 1)``."""
     rng = np.random.default_rng(202604)
     for n, streams in ((250, 400), (500, 400), (2000, 250)):
         for h in (1, 5, 20):
@@ -549,9 +549,10 @@ def test_gram_solve_collinear_returns_identified_matching_lstsq_and_nan_unidenti
 
 
 def test_gram_solve_rank_tolerance_threshold_both_sides_and_no_intercept():
-    """Both sides of ``vif``'s equilibrated rank tolerance ``d_max * k * eps``:
-    just above is unchanged to the bit; just below marks the collinear coords
-    ``NaN``. Also checks no-intercept singular Gram and docstring note."""
+    """Both sides of ``gram.solve``'s equilibrated rank tolerance
+    ``d_max * max(k, sqrt(n_eff)) * eps``: just above is unchanged to the bit;
+    just below marks the collinear coords ``NaN``. Also checks no-intercept
+    singular Gram and docstring note."""
     eps = np.finfo(float).eps
 
     # Build a synthetic Gram with correlation eigenvalues [1 + 1, 1, lam_min]
@@ -579,7 +580,7 @@ def test_gram_solve_rank_tolerance_threshold_both_sides_and_no_intercept():
             "weight_sum": 1000.0,
         }
 
-    # d_max = 2 - lam_min ≈ 2.0, tol = d_max * 3 * eps ≈ 6 * eps
+    # d_max = 2 - lam_min ≈ 2.0, tol = d_max * max(3, sqrt(1000)) * eps ≈ 63.2 * eps
     g_above = make_gram(100.0 * eps)
     b_above = gram.solve(g_above, ridge=0.0)
     # Must match raw eigh solve to the bit (well-conditioned spread == 1.0 <= 4.0)
@@ -699,3 +700,78 @@ def test_sim_regimes_docstring_describes_truth_blocks_corr_as_innovation_correla
     doc = " ".join((rp.sim.regimes.__doc__ or "").split())
     assert "innovation correlation matrix" in doc
     assert "the block's true correlation matrix" not in doc
+
+
+# ---------------------------------------------------------------------------
+# TKT-01: gram.solve singular test scales rounding tolerance by sqrt(n_eff)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("n", [300, 3_000, 30_000])
+@pytest.mark.parametrize("standardize", [False, True])
+def test_tkt01_gram_solve_flags_exact_collinearity_at_large_n(n, standardize):
+    """TKT-01 (closes PY-07): accumulated Gram rounding grows as O(sqrt(n)),
+    so ``gram.solve(..., ridge=0.0)`` must flag exact collinearity as ``NaN``
+    reliably across seeds up to ``n = 30_000`` while keeping genuinely
+    well-posed near-collinear systems finite."""
+    for seed in range(6):
+        rng = np.random.default_rng(202620 + seed + n)
+        x0 = rng.standard_normal(n)
+        x1 = rng.standard_normal(n)
+        x2_lin = 100.0 * x0 + 3.0
+        y = 1.0 + 0.5 * x0 - 0.8 * x1 + 0.2 * rng.standard_normal(n)
+        df = pl.DataFrame({"x0": x0, "x1": x1, "x2": x2_lin, "y": y})
+        g = _fit_gram(df, ["x0", "x1", "x2"])
+        b = gram.solve(g, ridge=0.0, standardize=standardize)
+        # x0 and x2 are collinear -> both slopes NaN; x1 stays identified
+        assert np.isnan(b[1]) and np.isnan(b[3]), (n, standardize, seed, b)
+        assert np.isfinite(b[2]), (n, standardize, seed, b)
+        assert abs(b[2] - (-0.8)) < 0.08, (n, standardize, seed, b)
+
+        # Three-way exact collinearity: x2 = x0 + x1 -> all 3 slopes NaN
+        df3 = pl.DataFrame({"x0": x0, "x1": x1, "x2": x0 + x1, "y": y})
+        g3 = _fit_gram(df3, ["x0", "x1", "x2"])
+        b3 = gram.solve(g3, ridge=0.0, standardize=standardize)
+        assert np.all(np.isnan(b3[1:])), (n, standardize, seed, b3)
+
+    # Nearly collinear but well-posed (eigenvalue ~ 1e-12 >> sqrt(n) * eps ~ 4e-14)
+    rng = np.random.default_rng(202699 + n)
+    x0 = rng.standard_normal(n)
+    x1 = rng.standard_normal(n)
+    x2 = x0 + x1 + 1e-6 * rng.standard_normal(n)
+    y = 1.0 + 0.5 * x0 - 0.8 * x1 + 0.2 * rng.standard_normal(n)
+    df_near = pl.DataFrame({"x0": x0, "x1": x1, "x2": x2, "y": y})
+    g_near = _fit_gram(df_near, ["x0", "x1", "x2"])
+    b_near = gram.solve(g_near, ridge=0.0, standardize=standardize)
+    assert np.all(np.isfinite(b_near)), (n, standardize, b_near)
+
+
+# ---------------------------------------------------------------------------
+# TKT-02: advised DM/CW bandwidth cap (n - 1) // 4 - 1 stays finite when 4 | n
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(("n", "h"), [(160, 20), (240, 30), (60, 8), (100, 13)])
+def test_tkt02_advised_bandwidth_cap_returns_finite_stat_when_n_is_multiple_of_4(n, h):
+    """TKT-02: at ``n`` divisible by 4, ``n // 4 - 1`` hits ``n <= 4 * (lags + 1)``
+    and yields null, whereas the documented cap ``(n - 1) // 4 - 1`` stays
+    strictly below ``n / 4 - 1`` and returns finite statistics."""
+    rng = np.random.default_rng(202630 + n)
+    ra = rng.standard_normal(n)
+    rb = rng.standard_normal(n) * 1.1
+    df = _two_spec_df(ra, rb)
+
+    old_lags = min(max(2 * h, math.ceil(1.3 * math.sqrt(n))), n // 4 - 1)
+    new_lags = _advised_lags(n, h)
+    assert new_lags == (n - 1) // 4 - 1
+    assert old_lags == n // 4 - 1
+
+    for fn, kw, col in (
+        (rp.eval.diebold_mariano, {"a": "a", "b": "b"}, "dm"),
+        (rp.eval.clark_west, {"big": "a", "small": "b"}, "cw"),
+    ):
+        r_old = fn(df, lags=old_lags, **kw)
+        r_new = fn(df, lags=new_lags, **kw)
+        assert r_old[col][0] is None and r_old["p_value"][0] is None
+        assert r_new[col][0] is not None and math.isfinite(r_new[col][0])
+        assert r_new["p_value"][0] is not None and 0.0 <= r_new["p_value"][0] <= 1.0

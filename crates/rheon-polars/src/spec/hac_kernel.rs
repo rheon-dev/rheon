@@ -19,13 +19,16 @@ use super::pinned::Era;
 
 impl Spec {
     /// Whether a long-run variance reads a declared horizon: one of the
-    /// calibration, the breaks, the specification tests or `se_coef_hac`
-    /// is on, under a horizon of rows or on the clock.
+    /// calibration, the breaks, the specification tests, or `se_coef_hac`
+    /// without explicit `robust_se_lags`/`robust_se_span`, is on under a
+    /// horizon of rows or on the clock.
     pub fn hac_kernel_applies(&self) -> bool {
+        let robust_se_reads_horizon =
+            self.emit_robust_se && self.robust_se_lags.is_none() && self.robust_se_span.is_none();
         let on = self.emit_calibration
             || self.emit_breaks
             || self.emit_specification
-            || self.emit_robust_se;
+            || robust_se_reads_horizon;
         on && (self.horizon() > 0 || self.clock_horizon().is_some())
     }
 
@@ -96,13 +99,79 @@ impl Spec {
             ));
         }
         if !self.hac_kernel_applies() {
-            no.refuse(format!(
-                "spec {name:?}: hac_kernel sets the window a long-run variance reads under \
-                 the target's horizon, but no horizon is read here: it applies under \
-                 horizon_rows, an embargo or a horizon_span, with emit_calibration, \
-                 emit_breaks, emit_specification or emit_robust_se on. Give the horizon, \
-                 turn on the diagnostic that should read it, or leave out hac_kernel."
+            let has_horizon = self.horizon() > 0 || self.clock_horizon().is_some();
+            if has_horizon
+                && self.emit_robust_se
+                && (self.robust_se_lags.is_some() || self.robust_se_span.is_some())
+                && !(self.emit_calibration || self.emit_breaks || self.emit_specification)
+            {
+                no.refuse(format!(
+                    "spec {name:?}: hac_kernel sets the window a long-run variance reads under \
+                     the target's horizon, but robust_se_lags and robust_se_span override the \
+                     horizon's bandwidth and always use Bartlett's weights, and no other \
+                     horizon diagnostic is enabled. Leave out hac_kernel, or leave out \
+                     robust_se_lags and robust_se_span so se_coef_hac reads the horizon."
+                ));
+            } else {
+                no.refuse(format!(
+                    "spec {name:?}: hac_kernel sets the window a long-run variance reads under \
+                     the target's horizon, but no horizon is read here: it applies under \
+                     horizon_rows, an embargo or a horizon_span, with emit_calibration, \
+                     emit_breaks, emit_specification or emit_robust_se on. Give the horizon, \
+                     turn on the diagnostic that should read it, or leave out hac_kernel."
+                ));
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn spec(json: &str) -> Spec {
+        serde_json::from_str(json).unwrap_or_else(|e| panic!("{json}: {e}"))
+    }
+
+    #[test]
+    fn explicit_robust_se_lags_or_span_refuses_hac_kernel_when_sole_reader() {
+        for extra in [r#""robust_se_lags": 10"#, r#""robust_se_span": 10.0"#] {
+            let clock = if extra.contains("span") {
+                r#""clock": "t", "gap_cap": 10.0, "#
+            } else {
+                ""
+            };
+            // Default hac_kernel (None) is accepted.
+            let ok = spec(&format!(
+                r#"{{"name": "m", "model": {{"type": "ewridge"}}, "targets": ["y"], "features": ["x0"], {clock}"half_life": 50.0, "horizon_rows": 5, "emit_robust_se": true, {extra}}}"#
             ));
+            assert!(ok.validate().is_ok(), "{extra}: {:?}", ok.validate());
+            assert!(!ok.hac_kernel_applies());
+
+            // Explicit hac_kernel is refused when every active reader overrides bandwidth.
+            let bad = spec(&format!(
+                r#"{{"name": "m", "model": {{"type": "ewridge"}}, "targets": ["y"], "features": ["x0"], {clock}"half_life": 50.0, "horizon_rows": 5, "emit_robust_se": true, {extra}, "hac_kernel": "truncated"}}"#
+            ));
+            let err = bad.validate().unwrap_err();
+            assert!(
+                err.contains("hac_kernel")
+                    && err.contains("robust_se_lags")
+                    && err.contains("robust_se_span"),
+                "unexpected refusal: {err}"
+            );
+
+            // Adding another horizon reader (e.g. emit_calibration) makes hac_kernel act.
+            let with_cal = spec(&format!(
+                r#"{{"name": "m", "model": {{"type": "ewridge"}}, "targets": ["y"], "features": ["x0"], {clock}"half_life": 50.0, "horizon_rows": 5, "emit_robust_se": true, "emit_calibration": true, {extra}, "hac_kernel": "truncated"}}"#
+            ));
+            assert!(
+                with_cal.validate().is_ok(),
+                "{extra} + cal: {:?}",
+                with_cal.validate()
+            );
+            assert!(with_cal.hac_kernel_applies());
+            assert!(with_cal.robust_se_window().is_none());
+            assert!(with_cal.hac_window().is_some());
         }
     }
 }

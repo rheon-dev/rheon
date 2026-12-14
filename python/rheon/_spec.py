@@ -3446,22 +3446,27 @@ def ew_cov(
         C_l' = a * C_l + a * b * (x_t - m) (x_{t-l} - m)'
 
     Under ``shrinkage``, every second moment above reads ``C`` shrunk. Under
-    the default ``shrinkage_target="diagonal"``, ``T = diag(C)`` and the
-    intensity ``s`` is computed on the correlation matrix ``R`` of the ``q``
-    positive-variance features (so ``tr R = q``, ``mu = 1``, and ``F`` is the
-    weighted mean of ``|D^-1 (x - m)|**4``). Under
+    the default ``shrinkage_target="diagonal"``, ``T = diag(C)`` never shrinks
+    the diagonal, so the intensity ``s`` is computed over the off-diagonal
+    entries of the correlation matrix ``R`` of the ``q`` positive-variance
+    features (with ``R_off2 = sum_{i != j} r_ij**2`` and
+    ``F_off = sum_{i != j} E_w[z_i**2 z_j**2]`` for standardized ``z``). Under
     ``shrinkage_target="identity"``, ``T = mu * I`` with ``mu = tr C / p`` and
     ``s`` is computed on ``C`` itself with ``F = E_w[|x - m|**4]``:
 
     .. code-block:: text
 
         C_s     = (1 - s) * C + s * T             T = diag(C), mu * I, or matrix target
-        delta_s = (|A|^2 - m * mu**2) / m         A = R (m = q, mu = 1) or C (m = p)
-        beta    = min(max((F - |A|^2) / (m * n), 0), delta_s)
+        # shrinkage_target = "diagonal" (off-diagonal Target D):
+        s_lw    = clamp((F_off - R_off2) / (n * R_off2), 0, 1)    (0 where R_off2 = 0)
+        s_oas   = min((q * (q - 1) + R_off2) / ((n + 1) * R_off2), 1)
+        # shrinkage_target = "identity":
+        delta_s = (|C|^2 - p * mu**2) / p
+        beta    = min(max((F - |C|^2) / (p * n), 0), delta_s)
         s_lw    = beta / delta_s                  (0 where beta or delta_s is 0)
-        alpha   = |A|^2 / m**2
-        s_oas   = min(((1 - 2/m) * alpha + mu**2)
-                      / ((n + 1 - 2/m) * (alpha - mu**2 / m)), 1)
+        alpha   = |C|^2 / p**2
+        s_oas   = min(((1 - 2/p) * alpha + mu**2)
+                      / ((n + 1 - 2/p) * (alpha - mu**2 / p)), 1)
 
     .. rubric:: Example
 
@@ -3529,14 +3534,16 @@ def ew_cov(
     The choice of ``shrinkage_target`` trades per-feature scale equivariance
     against eigenvalue shrinkage across features. Under the default
     ``shrinkage_target="diagonal"`` (Schaefer and Strimmer 2005, Target D),
-    ``C`` is pulled toward ``diag(C)`` with ``s`` estimated on the
-    correlation matrix ``R``. Each feature keeps its own variance and only
+    ``C`` is pulled toward ``diag(C)`` with ``s`` estimated from the
+    off-diagonal entries of the correlation matrix ``R`` alone (since the
+    diagonal is never shrunk). Each feature keeps its own variance and only
     off-diagonal correlations shrink toward 0, so rescaling one feature by a
     unit factor leaves ``s``, ``corr``, ``partial_corr`` and ``mahal``
-    unchanged and scales ``cov`` as ``D Sigma D``. At unit weights and no
-    decay, this matches scikit-learn's ``LedoitWolf`` (and Chen et al.'s
-    ``OAS`` with the ``2/p`` terms) fitted on standardized columns and scaled
-    back. Under ``shrinkage_target="identity"``, ``C`` is pulled toward
+    unchanged and scales ``cov`` as ``D Sigma D``. At two or three strongly
+    correlated features, any of these intensities can still leave ``corr``
+    further from the truth than no shrinkage, because the standardized-product
+    variance ``(1 + rho**2) / n`` exceeds the variance ``(1 - rho**2)**2 / n``
+    of a sample correlation near 1. Under ``shrinkage_target="identity"``, ``C`` is pulled toward
     ``mu * I`` with ``mu = tr(C) / p``: that shrinks sample eigenvalues
     together toward their mean, which is better when every feature shares the
     same unit and matches scikit-learn's ``LedoitWolf`` and

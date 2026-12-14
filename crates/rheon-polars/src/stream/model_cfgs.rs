@@ -1928,6 +1928,9 @@ pub fn huber_model(spec: &Spec, decay: Decay) -> Result<AnyModel, String> {
     if ridge_relative {
         m.set_ridge_relative(true)?;
     }
+    if spec.min_weight.is_none() {
+        m.set_min_weight_kish(true);
+    }
     // Each target's own threshold, for its own first solve (S9b).
     m.set_target_min_weight(spec.min_periods_per_target())?;
     Ok(AnyModel::Robust(Box::new(m)))
@@ -2035,6 +2038,9 @@ pub fn quantile_model(spec: &Spec, decay: Decay) -> Result<AnyModel, String> {
     let mut m = Robust::new(cfg)?;
     if ridge_relative {
         m.set_ridge_relative(true)?;
+    }
+    if spec.min_weight.is_none() {
+        m.set_min_weight_kish(true);
     }
     // Each target's own threshold, for its own first solve (S9b).
     m.set_target_min_weight(spec.min_periods_per_target())?;

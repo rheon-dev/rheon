@@ -1507,7 +1507,9 @@ def solve(
     A float array over the Gram's columns, the intercept first when there
     is one, in :func:`rheon.spec.coef_index` order. With a sequence
     of ridges, a 2-d array, one row per value. At ``ridge=0`` on a singular
-    Gram (an equilibrated eigenvalue at or below ``d_max * k * eps``), each
+    Gram (an equilibrated eigenvalue at or below
+    ``d_max * max(k, sqrt(n)) * eps``, where ``n`` is the Gram's effective
+    sample size), each
     identified coefficient—one with zero weight in every null direction—keeps
     its exact least-squares value, each unidentified coefficient is ``nan``,
     and the intercept is ``nan`` exactly when the feature means load on a
@@ -1702,6 +1704,7 @@ def solve(
                 ridges,
                 m_in=m_in,
                 ybar=ybar,
+                n_eff=_gram_n_eff(np, g, t),
             )
             out[:, cols] = rows / s[keep]
         else:
@@ -1897,6 +1900,30 @@ def _ridge_solves_constrained(
 _SHORTCUT_SPREAD = 4.0
 
 
+def _gram_n_eff(np: Any, g: Gram, t: int) -> float:
+    """Effective sample size over which rounding accumulated in ``g``'s Gram:
+    ``n_kish`` when present and positive, else ``target_n_kish[t]``, else
+    ``weight_sum`` if positive, else ``0.0``."""
+    nk = g.get("n_kish")
+    if nk is not None:
+        val = float(nk)
+        if math.isfinite(val) and val > 0.0:
+            return val
+    tnk = g.get("target_n_kish")
+    if tnk is not None:
+        arr = np.asarray(tnk, dtype=float)
+        if 0 <= t < arr.size:
+            val = float(arr[t])
+            if math.isfinite(val) and val > 0.0:
+                return val
+    ws = g.get("weight_sum")
+    if ws is not None:
+        val = float(ws)
+        if math.isfinite(val) and val > 0.0:
+            return val
+    return 0.0
+
+
 def _solve_singular_zero_ridge(
     np: Any,
     a: Any,
@@ -1905,16 +1932,19 @@ def _solve_singular_zero_ridge(
     *,
     m_in: Any = None,
     ybar: float = 0.0,
+    n_eff: float = 0.0,
 ) -> tuple[bool, Any, float]:
     """Check ``a x = b`` at ``ridge = 0`` for rank deficiency in equilibrated
-    coordinates using ``vif``'s tolerance ``d_max * k * eps``.
+    coordinates using tolerance ``d_max * max(k, sqrt(n_eff)) * eps`` so that
+    accumulated Gram rounding (which grows like ``O(sqrt(n_eff) * eps)``) is
+    recognized alongside eigensolver error ``k * eps``.
 
     Returns ``(is_singular, slopes, intercept)``. When ``is_singular`` is
     ``False`` the caller uses the exact full-rank solve unchanged to the bit.
     When ``True``, identified slope coordinates take their exact least-squares
     values, unidentified coordinates are ``nan``, and ``intercept`` is
     ``ybar - m_in @ x_pinv`` when ``m_in`` is orthogonal to every null
-    direction, else ``nan`` (review 2026-12-11, PY-07; FABLE-C Q5)."""
+    direction, else ``nan``."""
     k = len(b)
     eps = float(np.finfo(float).eps)
     e = np.sqrt(diag)
@@ -1922,7 +1952,8 @@ def _solve_singular_zero_ridge(
     h = a / np.outer(e, e)
     d, v = np.linalg.eigh(h)
     d_max = float(d[-1]) if k else 0.0
-    tol = d_max * k * eps if d_max > 0.0 else 0.0
+    scale = max(float(k), math.sqrt(n_eff)) if n_eff > 0.0 else float(k)
+    tol = d_max * scale * eps if d_max > 0.0 else 0.0
     null = d <= tol
     if not np.any(null):
         return False, None, math.nan
@@ -1959,6 +1990,7 @@ def _ridge_solves_with_intercept(
     *,
     m_in: Any = None,
     ybar: float = 0.0,
+    n_eff: float = 0.0,
 ) -> tuple[Any, dict[int, float]]:
     """Solve ``(a + r I) x = b`` per ridge, returning ``(out, singular_icept)``
     where ``singular_icept`` maps each singular ``r == 0`` row index to its
@@ -1967,6 +1999,7 @@ def _ridge_solves_with_intercept(
     out = np.empty((len(ridges), k))
     diag = np.clip(np.diag(a), 0.0, None)
     eps = float(np.finfo(float).eps)
+    scale = max(float(k), math.sqrt(n_eff)) if n_eff > 0.0 else float(k)
     singular_icept: dict[int, float] = {}
 
     def equilibrated(r: float) -> Any:
@@ -1996,10 +2029,12 @@ def _ridge_solves_with_intercept(
             d, v, vb = raw
             if rf == 0.0 and (
                 d.size == 0
-                or float(d[0]) <= 2.0 * _SHORTCUT_SPREAD * max(float(d[-1]), 0.0) * k * eps
+                or float(d[0]) <= 2.0 * _SHORTCUT_SPREAD * max(float(d[-1]), 0.0) * scale * eps
             ):
                 if zero_cache is None:
-                    zero_cache = _solve_singular_zero_ridge(np, a, b, diag, m_in=m_in, ybar=ybar)
+                    zero_cache = _solve_singular_zero_ridge(
+                        np, a, b, diag, m_in=m_in, ybar=ybar, n_eff=n_eff
+                    )
                 is_sing, slopes, icept_val = zero_cache
                 if is_sing:
                     out[i] = slopes
@@ -2010,7 +2045,9 @@ def _ridge_solves_with_intercept(
         else:
             if rf == 0.0:
                 if zero_cache is None:
-                    zero_cache = _solve_singular_zero_ridge(np, a, b, diag, m_in=m_in, ybar=ybar)
+                    zero_cache = _solve_singular_zero_ridge(
+                        np, a, b, diag, m_in=m_in, ybar=ybar, n_eff=n_eff
+                    )
                 is_sing, slopes, icept_val = zero_cache
                 if is_sing:
                     out[i] = slopes

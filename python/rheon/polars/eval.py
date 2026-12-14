@@ -5166,7 +5166,7 @@ def diebold_mariano(
         apart share shocks, so their differentials correlate whatever the
         specs. Newey and West's weights taper as ``1 - l / (lags + 1)``, so
         ``h - 1`` lags under-weight the overlap and reject too often however
-        long the stream. Choose ``min(max(2 h, ceil(1.3 * sqrt(n))), n / 4 -
+        long the stream. Choose ``min(max(2 h, ceil(1.3 * sqrt(n))), (n - 1) // 4 -
         1)`` so truncation bias shrinks as ``n`` grows while staying inside
         the ``n > 4 (lags + 1)`` gate; read under the default
         ``reference="fixed-b"``, simulated 5% null rejections across ``n =
@@ -5623,7 +5623,7 @@ def clark_west(
     w²`` of the mean, is the number of rows the variance rests on.
     Its ``lags`` are chosen as :func:`diebold_mariano`'s are: 0 only where
     ``f`` is uncorrelated from row to row, and ``min(max(2 h, ceil(1.3 *
-    sqrt(n))), n / 4 - 1)`` for a target that looks ``h`` rows ahead.
+    sqrt(n))), (n - 1) // 4 - 1)`` for a target that looks ``h`` rows ahead.
 
     Given a query, this holds and computes what :func:`diebold_mariano`
     does for one, of ``f`` in place of ``d``, with the same agreement with

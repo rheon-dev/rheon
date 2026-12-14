@@ -140,10 +140,11 @@ def ew_class(
         as :func:`ew_cov`'s ``shrinkage``: ``"ledoit_wolf"`` or ``"oas"``
         for an intensity estimated from the moments, or a number from 0 to 1
         for a fixed intensity. ``shrinkage_target`` chooses the target:
-        ``"diagonal"`` (the default, ``diag(C_c)`` with intensity computed on
-        the correlation matrix so the discriminant is equivariant under
-        per-feature rescaling, matching the standardization of scikit-learn's
-        ``LinearDiscriminantAnalysis(solver="lsqr", shrinkage="auto")``),
+        ``"diagonal"`` (the default, ``diag(C_c)`` with intensity computed from
+        the off-diagonal entries of the correlation matrix so the discriminant
+        is equivariant under per-feature rescaling; note that at two or three
+        strongly correlated features, shrinkage can still move correlations
+        slightly further from the truth than no shrinkage),
         ``"identity"`` (``mu_c * I`` with ``mu_c = tr(C_c) / p``, for
         eigenvalue shrinkage when every feature shares one unit), or, for a
         fixed float ``shrinkage`` only, a symmetric positive semidefinite
