@@ -47,424 +47,286 @@ def sgd(
     invariant: bool = False,
     **common: Unpack[CommonKwargs],
 ) -> dict[str, Any]:
-    """Stochastic gradient descent under a choice of losses, with one gradient step a row.
+    """Fit a regression or binary classifier by stochastic gradient descent with one step per row.
 
-    Use it for a cheap fit, O(k) a row for ``k`` features, count targets
-    (``loss = "poisson"``, where :func:`glm` takes a Newton step in O(k³))
-    included, and for coefficients that must be bounded, sum to a constant
-    or lie on the simplex, as portfolio and mixing weights do. Use
-    :func:`ewridge` for an exact fit in O(k²) a row, :func:`huber` or
-    :func:`quantile` for a robust or quantile fit solved on running sums,
-    and :func:`pa` for steps with no learning rate to tune.
+    Reach for ``sgd`` when you need an O(k) per-row update across squared,
+    Huber, quantile, epsilon-insensitive, Poisson, or logistic losses, or when
+    slopes must satisfy box or simplex constraints. Use :func:`ewridge` for an
+    exact quadratic fit on running sums, :func:`huber` or :func:`quantile` for
+    robust or quantile fits solved on running sums, :func:`ftrl` for L1-sparse
+    logistic or linear fits, and :func:`pa` for margin steps with no learning
+    rate to tune.
 
     .. rubric:: Parameters
 
-    The stream parameters every builder takes, such as ``clock``,
-    ``half_life``, ``gap_cap``, ``min_weight``, ``group`` and the
-    diagnostics, are in :mod:`rheon.spec`. Here ``min_weight``
-    counts the rows the target was present on, at their weights, decayed,
-    where ``weight_sum`` counts every row, so rows with a null target do not
-    warm up coefficients they never moved. It withholds the output alone:
-    under ``loss = "huber"`` the residual scale learns from the prediction
-    the fit made on a row the gate withholds, from the first row, so the fit
-    is the same at any ``min_weight``. This model's own:
+    Shared stream parameters (``clock``, ``half_life``, ``gap_cap``,
+    ``min_weight``, ``group``, and diagnostic switches) are documented in
+    :mod:`rheon.spec`. Here ``min_weight`` counts decayed weight on rows where
+    the target is present, while ``weight_sum`` counts all rows, so null
+    targets never warm up coefficients they did not move. Under
+    ``loss = "huber"``, the residual scale still learns from rows withheld by
+    ``min_weight`` so the fitted state is identical at any ``min_weight``.
 
     ``loss``
-        The loss the steps descend. It decides what the prediction is: a
-        mean under ``"squared"``, a robust mean under ``"huber"``, a quantile
-        under ``"quantile"``, a fit that ignores residuals inside a tube under
-        ``"epsilon_insensitive"``, a rate of counts under ``"poisson"`` and a
-        probability of a 0/1 target under ``"logistic"``. *The update*'s
-        table gives each one's link and gradient. Default ``"squared"``.
-        ``epsilon_insensitive`` has a sign-valued subgradient, so a constant
-        rate oscillates in a band around the optimum. Use
-        ``schedule = "inv_scaling"`` with it. ``poisson`` takes counts: a
-        call that reads the target (a call that learns, or ``predict`` on a
-        chunk holding the target column) refuses a chunk with a negative
-        target, naming the row, before any model learns from it, as scikit-learn's
-        ``PoissonRegressor`` refuses one. Taken as it stands, a negative
-        target's ``p - y`` would drive the prediction down to the link's
-        floor, ``e ** -30``, and hold it there. ``-0.0`` is the count 0.
+        Loss function minimized by each gradient step: ``"squared"``
+        (default, conditional mean), ``"huber"`` (robust mean), ``"quantile"``
+        (conditional quantile), ``"epsilon_insensitive"`` (dead-zone tube),
+        ``"poisson"`` (count rate with log link), or ``"logistic"`` (0/1
+        probability with logit link). Because ``"epsilon_insensitive"`` has a
+        sign-valued subgradient that oscillates at a constant step size, pair
+        it with ``schedule = "inv_scaling"``. Under ``"poisson"``, negative
+        targets are refused with a ``ValueError`` before learning (``-0.0``
+        counts as 0).
     ``huber_delta``
-        The Huber cut, in units of ``s``, the residuals' scale, as for
-        :func:`huber`. Default 1.345, as there. Above 0. ``inf`` clips
-        nothing, which is the squared loss.
+        Huber cutoff in units of the residual scale ``s``, as in
+        :func:`huber`. Must be above 0; ``inf`` disables clipping and reduces
+        to squared loss. Default ``1.345``. Refused outside
+        ``loss = "huber"``.
     ``huber_scale``
-        The scale ``s`` of the residuals, as for :func:`huber`: ``"mad"``
-        (the default) or ``"rms"``. ``loss = "huber"`` only, and refused
-        beside another loss.
+        Residual scale estimator ``s`` for ``loss = "huber"``: ``"mad"``
+        (default, EW median absolute residual over 0.6745) or ``"rms"`` (EW
+        root mean square residual). Refused outside ``loss = "huber"``.
     ``huber_scale_half_life``
-        The scale's own memory, as for :func:`huber`: a half-life, in clock
-        units, above 0, defaulting to the spec's ``half_life`` (or ``lam``).
-        On a stream whose level can change, give it about a fifth of
-        ``half_life``, or shorter (*The residuals' scale* in Notes).
-        ``loss = "huber"`` only, and refused beside another loss.
+        Half-life for the Huber residual scale ``s``, in clock units. Must be
+        above 0; defaults to the spec's ``half_life`` (or ``lam``). Use roughly
+        one fifth of ``half_life`` or shorter when the target level can shift
+        abruptly. Refused outside ``loss = "huber"``.
     ``huber_refit_rows``
-        The learned rows after which each target's first rows are refit to
-        their converged Huber fit, once (*The refit of the first rows* in
-        Notes). Default ``max(500, 10 * features)`` under ``loss = "huber"``
-        up to 100 features, and off above 100, which the bank says once in a
-        warning. A count above 0 is taken at
-        any number of features. It is at most ``2 ** 20``, since each
-        target's buffer is allocated at its full size at its first learned
-        row. ``0`` turns the refit off, leaving
-        the one-pass fit of the steps. The rows' memory, and when a target
-        gives its refit up, are in *The refit's memory* in Notes. Beside an
-        infinite ``huber_delta``, the squared loss, the refit is off by
-        default and a count above 0 is refused.
-        ``loss = "huber"`` only, and refused beside another loss.
+        Number of learned rows after which each target's initial rows are
+        refit once to their converged Huber solution. Default
+        ``max(500, 10 * features)`` up to 100 features, and ``0`` (off) above
+        100 features with a one-time warning. Must be in ``[0, 2 ** 20]``;
+        ``0`` keeps the pure one-pass fit. Refused when ``huber_delta = inf``
+        (if above 0), beside ``huber_refit_span``, or outside
+        ``loss = "huber"``.
     ``huber_refit_span``
-        The same refit over a span of the clock in place of a count of rows:
-        each target's rows from its first learned row through the first row
-        at least ``huber_refit_span`` after it, once they hold more rows than
-        coefficients, and while their fit leaves no residual scale (rows that
-        lie on it to the rounding) it waits and tries again at twice the rows.
-        A number of the clock's units, or of rows where the spec has no clock, or a
-        duration such as ``"1h"`` on a temporal clock; finite and above 0.
-        The span is read off the rows' exact stamps, and a row of weight 0
-        is no row of it, so on a clock of one unit a row it holds
-        ``huber_refit_span + 1`` rows: the refit of
-        ``huber_refit_rows = huber_refit_span + 1``, to the bit.
-        Its buffers grow as the rows come rather than being held at a
-        count's full size, and are held to ``max_state_bytes`` as they
-        fill. Refused beside ``huber_refit_rows``.
-    ``max_state_bytes``
-        The bytes a group's refit buffers may hold. Under
-        ``huber_refit_span`` the data decides how many rows the buffers hold, so they
-        are checked as they fill: the first row to take a group past half of
-        it raises a warning, once for the group, naming the group and the
-        bytes, and the row that would take it past the cap stops the run
-        with an error naming the group and the bytes, the bank having
-        learned part of the chunk. Default 256 KB, ``262144``; at most
-        the bank's ``max_total_bytes``.
-        ``loss = "huber"`` only, and refused beside another loss.
+        Initial refit window measured in clock units (or rows when no clock is
+        configured, or a duration string such as ``"1h"`` on a temporal clock)
+        instead of a fixed row count. Must be finite and above 0. Each target
+        buffers learned rows from its first learned row until the span is
+        reached and there are more rows than coefficients; buffers grow
+        dynamically and are bounded by the shared ``max_state_bytes`` cap
+        (default 256 KB, warning at half capacity and raising an error if
+        exceeded). Refused beside ``huber_refit_rows`` or outside
+        ``loss = "huber"``.
     ``refit_budget``
-        A bound in MiB on the refit buffers of all the spec's groups
-        together, as for :func:`huber`: above 0, or ``inf`` for none.
-        Default 320. Each new group reserves its buffers when it first
-        appears, and returns them on the row its refit runs, unless the spec
-        can start a group's model over, and when the group is dropped or
-        closed under ``group_close="monotone"``. A new group whose
-        reservation would take those held at its first row past the bound
-        keeps its one-pass fit (*The refit's memory* in Notes). ``loss =
-        "huber"`` only, and refused beside another loss.
+        Total memory cap in MiB across all groups' Huber refit buffers, as in
+        :func:`huber`. Must be above 0, or ``inf`` for no cap; default
+        ``320.0``. Groups whose reservation would exceed the cap keep the
+        one-pass fit and emit a readiness warning. Refused outside
+        ``loss = "huber"``.
     ``quantile``
-        The level for ``loss = "quantile"``, in ``(0, 1)``. Required for it,
-        and refused beside another loss.
+        Target quantile level in ``(0, 1)`` for ``loss = "quantile"``.
+        Required under ``"quantile"`` and refused beside any other loss.
     ``eps``
-        The half-width of the insensitive tube, in units of ``s_y``, the
-        target's own standard deviation. At least 0. Default 0.01: residuals
-        under 1% of the target's own spread do not move the fit. Inside the
-        tube the gradient is zero, so a tube many noise standard deviations
-        wide holds the fit wherever it first lands inside it (*The tube* in
-        Notes). ``loss = "epsilon_insensitive"`` only, and refused beside
-        another loss.
-    ``learning_rate``, ``schedule``, ``power``
-        The rate and its schedule. The rate is per gradient coordinate: a
-        step is ``lr * g_i``, so ``lr`` is in the coefficient's units over
-        the gradient's, in standardized units under ``standardize``. That
-        is one over the feature squared for the squared, Huber, Poisson and
-        logistic losses (whose gradient is a residual, a count's residual or
-        a probability's), and the target over the
-        feature squared for the sign-valued quantile and epsilon-insensitive
-        ones. Under ``"adagrad"``, which divides the gradient by the root of
-        its summed squares, ``lr`` is in the coefficient's units.
-        ``learning_rate`` must be finite and above 0.
-
-        When both ``schedule`` and ``learning_rate`` are left out:
-
-        - Under a finite ``half_life`` (or ``lam < 1``), the defaults are
-          ``schedule = "inv_scaling"``, ``power = 1.0``, and
-          ``learning_rate = 1.0``, giving the step gain
-          ``1 / (1 + lam * weight_sum)``: ``1 / t`` over the first rows and
-          ``1 - lam`` in steady state, matching the decay's memory on
-          uncorrelated standardized features. On strongly correlated
-          features with a long half-life, first-order steps converge slowly
-          along weak directions (``1 / ((1 - lam) * eigenvalue)`` rows);
-          use :func:`ewridge` when correlated features need fast
-          convergence.
-        - Without decay (``half_life = inf`` or ``lam = 1``), the defaults
-          are ``schedule = "constant"`` and ``learning_rate = 0.01``
-          (scikit-learn's ``SGDRegressor`` ``eta0``).
-        - Giving ``learning_rate`` without ``schedule`` keeps
-          ``schedule = "constant"`` at that rate, so an explicit rate keeps
-          its step-size units. Giving ``schedule = "inv_scaling"``
-          explicitly defaults ``learning_rate = 0.01`` and ``power = 0.5``.
-
-        A larger ``learning_rate`` or smaller ``power`` tracks shifts
-        sooner at the cost of higher steady-state variance; a smaller rate
-        or larger ``power`` reduces noise at the cost of slower adaptation.
-        The schedule is one of these:
-
-        .. list-table::
-           :header-rows: 1
-
-           * - ``schedule``
-             - the rate a row
-           * - ``"constant"``
-             - ``lr`` (default without decay or when ``learning_rate`` is
-               given; ``lr = 0.01`` when unset)
-           * - ``"inv_scaling"``
-             - ``lr / (1 + lam * weight_sum) ** power``, ``lam`` the row's
-               decay factor and ``power`` at least 0 (default under a finite
-               decay when both ``schedule`` and ``learning_rate`` are unset,
-               with ``lr = 1.0`` and ``power = 1.0``; when ``schedule`` is
-               given explicitly, ``lr = 0.01`` and ``power = 0.5``; ``power``
-               is refused beside any other schedule)
-           * - ``"adagrad"``
-             - ``lr / (sqrt(G_i) + 1e-8 * s_y)`` under the squared and
-               Huber losses and ``lr / (sqrt(G_i) + 1e-8)`` under the
-               others, ``G_i`` the coefficient's sum of squared gradients.
-               The step is 0 where the denominator is.
-           * - ``"optimal"``
-             - Bottou's schedule ``1 / (alpha * (t0 + t))`` with
-               ``alpha = l1 + l2 > 0`` and ``t0 = 1 / (alpha * sqrt(1 / sqrt(alpha)))``,
-               matching scikit-learn's ``SGDRegressor(learning_rate="optimal")``.
-               Refuses an explicit ``learning_rate``. The first rate is
-               ``1 / (alpha * t0)``, which is 10 at ``alpha = 1e-4``, past
-               the stability bound of any fit, and the rate falls under 0.26,
-               the bound at five standardized features, only after about
-               ``1 / (alpha * 0.26)`` rows, 38,000 at ``alpha = 1e-4``. Over
-               those rows each step is capped (below).
-
-        A rate past a stability bound would diverge, so under the squared,
-        Huber, Poisson and logistic losses each row's rate is capped so that
-        its step cannot overshoot its own row (*The step's cap* in Notes).
-        The coefficients themselves do not decay (*Decay and the rate* in
-        Notes).
+        Half-width of the dead-zone tube in units of the target's EW standard
+        deviation ``s_y``. Must be at least 0; default ``0.01`` (residuals
+        below 1% of ``s_y`` take zero step). Refused outside
+        ``loss = "epsilon_insensitive"``.
+    ``learning_rate``
+        Base step size per gradient coordinate, finite and above 0. In
+        standardized coordinates (when ``standardize = True``), units are
+        inverse squared feature units for squared, Huber, Poisson, and
+        logistic losses, target over squared feature units for quantile and
+        epsilon-insensitive losses, and coefficient units under
+        ``"adagrad"``. Defaults to ``1.0`` when both ``schedule`` and
+        ``learning_rate`` are omitted under a finite ``half_life`` (or
+        ``lam < 1``), and ``0.01`` otherwise. Refused beside
+        ``schedule = "optimal"``.
+    ``schedule``
+        Step-size schedule: ``"constant"`` (fixed ``lr``), ``"inv_scaling"``
+        (``lr / (1 + lam * weight_sum) ** power``), ``"adagrad"``
+        (per-coordinate ``lr / (sqrt(G_i) + eps_ada)``), or ``"optimal"``
+        (Bottou's ``1 / (alpha * (t0 + t))`` with ``alpha = l1 + l2 > 0``).
+        When both ``schedule`` and ``learning_rate`` are omitted, defaults to
+        ``"inv_scaling"`` (with ``learning_rate = 1.0``, ``power = 1.0``)
+        under a finite ``half_life`` (or ``lam < 1``) so steady-state gain
+        matches ``1 - lam``, and ``"constant"`` (``learning_rate = 0.01``)
+        without decay. Supplying ``learning_rate`` alone keeps
+        ``schedule = "constant"``.
+    ``power``
+        Decay exponent for ``schedule = "inv_scaling"``, at least 0. Defaults
+        to ``1.0`` when ``"inv_scaling"`` is selected automatically under
+        finite decay, and ``0.5`` when ``schedule = "inv_scaling"`` is passed
+        explicitly. Refused beside any other schedule.
     ``l1``
-        Cumulative L1 penalty on the slopes (intercept unconstrained), using
-        Tsuruoka et al.'s lazy clipping matching scikit-learn's
-        ``SGDRegressor(penalty="l1"/"elasticnet")``. Under ``standardize`` it
-        is on the slope in the row's standardized coordinates, ``s_i * b_i``,
-        as ``l2`` is. Default 0.0, finite and at least 0.
+        Cumulative L1 penalty on slopes (intercept unpenalized), applied via
+        Tsuruoka et al.'s lazy clipping. Under ``standardize = True``, acts on
+        standardized slopes ``s_i * b_i``. Finite and at least 0; default
+        ``0.0``.
     ``l2``
-        A ridge on every step, on the slopes only: the intercept is not
-        penalized. Under ``standardize`` it is on the slope in the row's
-        standardized coordinates, ``s_i * b_i``. Default 0.0, no ridge, and
-        at least 0.
+        L2 penalty on slopes (intercept unpenalized). Under
+        ``standardize = True``, acts on standardized slopes ``s_i * b_i``.
+        At least 0; default ``0.0``.
     ``clip_gradient``
-        A cap on each coordinate of the gradient, which clamps each ``g_i``:
-        a box, not a cap on the gradient's norm. Under ``squared`` and
-        ``huber``, whose gradient is in the target's units, the box is
-        ``+/- clip_gradient * s_y``, and there is none before the target has
-        a spread. Under the other losses, whose gradient is a sign, a
-        count's residual or a probability's, it is ``+/- clip_gradient``.
-        Either way the cap is the same at every scale of the target
-        (*The gradient's cap* in Notes). Default ``1e3``, not off. Under
-        ``poisson``, ``p = exp(eta)``, so a row that pushes ``eta`` up makes
-        the next gradient exponentially larger; the step's own cap (*The
-        step's cap* in Notes) now holds such a fit at a shared rate, and the
-        clip still bounds ``"adagrad"``'s gradients. It does not bind at
-        ordinary scales for an identity-link fit. Above 0. ``inf`` clips
-        nothing.
+        Per-coordinate clamp on the unweighted loss gradient (and L2 term when
+        applicable), above 0 or ``inf`` for no clamp. Default ``1e3``. Under
+        ``"squared"`` and ``"huber"``, the clamp scales with ``s_y``
+        (``+/- clip_gradient * s_y``) so behavior is invariant to target scale;
+        under other losses it is ``+/- clip_gradient``.
     ``standardize``
-        Take the step in standardized coordinates, so that one learning rate
-        suits every column. Default ``True``, as for :func:`kalman`: without
-        it, features 100 times larger put the default rate past its
-        stability bound (*Standardizing* in Notes). Each row is standardized
-        against the running moments with the row admitted at one row's
-        weight of the stream (*Decay and the rate*), as scikit-learn's
-        ``StandardScaler.partial_fit`` then ``transform`` do:
-        ``z_i = (x_i - m_i) / s_i``, ``m_i`` and ``s_i`` the exponentially
-        weighted (EW) mean and standard deviation, and ``s_i = 1`` for a
-        feature with no spread yet. Without an intercept the row is scaled
-        by each column's root mean square and not centered,
-        ``z_i = x_i / s_i``, as for :func:`ewridge`. Once the scaler has
-        warmed up (*Standardizing* in Notes), a change in the moments moves
-        no prediction.
+        Standardize features with running EW moments so one learning rate
+        suits columns on different scales. Default ``True``. With an
+        intercept, features are centered and scaled (``(x_i - m_i) / s_i``);
+        without an intercept, they are scaled by their running RMS
+        (``x_i / s_i``). Once moment estimates stabilize, coefficients are
+        held in raw feature units so later moment drift does not perturb
+        predictions.
     ``coef_min``, ``coef_max``, ``coef_sum``
-        Constraints on the slopes. The intercept is always free. Default: no
-        constraint. ``coef_min`` and ``coef_max`` bound each slope (one
-        number for every feature, or a list with one entry per feature;
-        ``-inf`` / ``inf`` for no bound), and ``coef_sum`` fixes the slopes'
-        total. After each step the slopes are replaced by the nearest point
-        of the feasible set, the Euclidean projection (*Constraints* in
-        Notes). ``coef_min = 0, coef_sum = 1`` puts the slopes on the
-        simplex: portfolio weights, mixing weights, an ensemble over
-        predictions. The starting point (all zero) is projected too, so a
-        simplex starts uniform. The reported coefficients satisfy the
-        constraint in the caller's units after every learned row.
+        Box bounds and linear sum constraint on slopes (the intercept stays
+        unconstrained). Default ``None`` (unconstrained). ``coef_min`` and
+        ``coef_max`` accept a scalar or a list with one entry per feature
+        (``-inf`` / ``inf`` for open sides); ``coef_sum`` fixes the slope sum
+        (for example, ``coef_min = 0.0, coef_sum = 1.0`` enforces the
+        simplex). Projected onto the feasible set in Euclidean norm after
+        every step and at initialization.
     ``strict_binary``
-        Under ``loss = "logistic"``, make a call that reads the target (a
-        call that learns, or ``predict`` on a chunk holding the target
-        column) refuse a chunk whose target is not 0 or 1, naming the row, before any model learns
-        from it, as :func:`ftrl` does. Default ``False``: such a target is
-        clamped into ``[0, 1]``, since a target of 5 taken as it stands
-        would push the linear prediction ``eta`` up on every row forever.
-        Refused beside another loss.
+        Under ``loss = "logistic"``, refuse chunks containing any target
+        outside ``{0, 1}`` with a ``ValueError`` before learning. Default
+        ``False`` (clamps out-of-range targets into ``[0, 1]``). Refused
+        outside ``loss = "logistic"``.
     ``average``
-        Serve a decay-weighted Polyak-Ruppert running average of the live
-        iterates instead of the latest iterate (matching scikit-learn's
-        ``SGDRegressor(average=True)`` under ``half_life = inf``). Default
-        ``False``.
+        Serve a decay-weighted Polyak-Ruppert running average of the iterates
+        instead of the latest iterate. Default ``False``.
     ``invariant``
         Use Karampatziakis and Langford's importance-weight-invariant step
-        ``-expm1(-eta * w * ||z||**2) / ||z||**2`` (matching Vowpal Wabbit's
-        ``--invariant``), which never overshoots regardless of weight ``w`` or
-        step size. Squared loss and non-AdaGrad schedules only; default
-        ``False``.
+        ``-expm1(-lr * w * ||z||^2) / ||z||^2``, preventing overshoot at any
+        weight ``w`` or step size. Valid only under ``loss = "squared"`` and
+        non-AdaGrad schedules. Default ``False``.
 
     .. rubric:: Output
 
-    One output column, named after the spec, whose value in each row is a
-    record of these fields. `docs/OUTPUTS.md#sgd
-    <https://github.com/rheon-dev/rheon/blob/main/docs/OUTPUTS.md#sgd>`_
-    gives each field's type and when it is null:
+    One output column named after the spec containing a struct with the fields
+    below. See `docs/OUTPUTS.md#sgd
+    <https://github.com/rheon-dev/rheon/blob/main/docs/OUTPUTS.md#sgd>`_ for
+    exact types and null rules:
 
     ``pred_<t>``, ``resid_<t>``
-        Per target: the prediction, a probability under ``"logistic"`` and a
-        rate under ``"poisson"``, and ``y - pred`` where the target is not
-        null.
+        Per-target out-of-sample prediction (probability under ``"logistic"``,
+        rate under ``"poisson"``) and residual ``y - pred`` where the target
+        is non-null.
     ``weight_sum``
-        The weight the model has accumulated before the row and before the
-        row's own decay.
+        Total decayed weight seen before the current row and before the
+        current row's decay.
     ``settled_frac``
-        How far the model had come toward its steady state under decay
-        before the row.
+        Fraction of steady-state weight reached under decay before the row.
     ``withheld_reason``
-        Why the row's predictions were withheld, null where they were not:
-        a reason of the shared gates (:mod:`rheon.spec`), such as
-        ``below_min_weight`` on the first rows under the default
-        ``min_weight``.
+        Reason predictions were withheld on this row, or null when served
+        (for example, ``below_min_weight`` during warm-up; see
+        :mod:`rheon.spec`).
     ``coef``
-        Per target, the intercept then one entry per feature, in the caller's
-        units, after the row is learned, the constraints satisfied
-        (:func:`coef_index`).
+        Per-target coefficients in the caller's units after the row update
+        (intercept first when enabled, then features; see :func:`coef_index`),
+        satisfying any slope constraints.
 
-    plus the fields of the diagnostics switched on, as
-    :mod:`rheon.spec` describes them. ``emit_metrics`` reads a
-    logistic fit as probabilities against the 0/1 targets. A Poisson fit's
-    ``hit_rate_<t>`` is null: a rate is positive and a count is never
-    negative, so there is no sign to hit, and a sign test about zero would
-    read 1.0 whatever the fit.
+    Enabled diagnostic switches append their shared fields (:mod:`rheon.spec`).
+    Under ``"logistic"``, ``emit_metrics`` scores probabilities against 0/1
+    targets. Under ``"poisson"``, ``hit_rate_<t>`` is always null because
+    rates and counts are non-negative.
 
     .. rubric:: Raises
 
-    As every builder does (:mod:`rheon.spec`), and ``ValueError``
-    naming the problem for:
+    In addition to the shared builder checks (:mod:`rheon.spec`), raises
+    ``ValueError`` for:
 
-    - a ``loss`` or ``schedule`` not one of its words;
-    - a ``learning_rate`` or ``clip_gradient`` not above 0, a
-      ``learning_rate`` of ``inf`` or given beside ``schedule = "optimal"``,
-      an ``l1``, ``l2``, ``eps`` or ``power`` below 0, a non-finite ``l1``,
-      ``schedule = "optimal"`` without ``l1 + l2 > 0``, ``invariant = True``
-      beside a loss other than ``"squared"`` or ``schedule = "adagrad"``,
-      a ``huber_delta`` or ``huber_scale_half_life`` not above 0, and a
-      ``quantile`` outside ``(0, 1)``;
-    - no ``quantile`` under ``loss = "quantile"``;
-    - ``huber_delta``, ``huber_scale``, ``huber_scale_half_life``,
-      ``huber_refit_rows`` or ``refit_budget`` beside a loss other than
-      ``"huber"``, ``quantile`` beside one other than ``"quantile"``,
-      ``eps`` beside one other than ``"epsilon_insensitive"``,
-      ``strict_binary`` beside one other than ``"logistic"``, and ``power``
-      beside a ``schedule`` other than ``"inv_scaling"``: each is refused,
-      not ignored;
-    - a ``huber_refit_rows`` above 0 beside an infinite ``huber_delta``, or
-      past ``2 ** 20``, and a ``refit_budget`` not above 0;
-    - a ``coef_min`` or ``coef_max`` list without one entry per feature, or
-      with a ``NaN``; a ``coef_sum`` not finite, or one the bounds cannot
-      reach; a floor above a cap; an infinite bound on the wrong side;
-    - under ``"logistic"`` and ``"poisson"``, a formula target, since the
-      model reads a 0/1 target or a count.
+    - an unknown ``loss`` or ``schedule``;
+    - ``learning_rate`` not finite or ``<= 0``, or supplied beside
+      ``schedule = "optimal"``;
+    - ``clip_gradient <= 0``, ``l1`` not finite or ``< 0``, ``l2 < 0``,
+      ``eps < 0``, ``power < 0``, or ``schedule = "optimal"`` with
+      ``l1 + l2 == 0``;
+    - ``invariant = True`` outside ``loss = "squared"`` or beside
+      ``schedule = "adagrad"``;
+    - ``huber_delta <= 0``, ``huber_scale_half_life <= 0``,
+      ``huber_refit_span`` not finite or ``<= 0``, ``refit_budget <= 0``, or
+      ``quantile`` missing or outside ``(0, 1)`` under ``loss = "quantile"``;
+    - ``huber_refit_rows`` passed beside ``huber_refit_span``, above 0 beside
+      ``huber_delta = inf``, or above ``2 ** 20``;
+    - any loss- or schedule-specific parameter passed under an incompatible
+      ``loss`` or ``schedule`` (including ``max_state_bytes`` outside
+      ``loss = "huber"`` when ``emit_conformal_p`` is off);
+    - invalid ``coef_min``, ``coef_max``, or ``coef_sum`` (wrong length,
+      ``NaN``, non-finite sum, floor above ceiling, unreachable sum);
+    - a formula target under ``"logistic"`` or ``"poisson"``.
 
-    And, from a call that learns or ``predict`` on a chunk holding the
-    target column, ``ValueError`` for a chunk with a negative
-    target under ``"poisson"``, or a target other than 0 or 1 under
-    ``strict_binary``, naming the row.
+    At runtime, calls that learn (or ``predict`` on a chunk containing the
+    target) raise ``ValueError`` on a negative target under ``"poisson"``, a
+    target outside ``{0, 1}`` under ``strict_binary = True``, or a
+    ``huber_refit_span`` buffer exceeding ``max_state_bytes``.
 
-    .. rubric:: The update
+    .. rubric:: Update equation
 
-    With ``z`` the row's features, the intercept's 1 in front, ``b`` the
-    coefficients, ``w`` the row's weight, ``y`` the target,
-    ``eta = z . b``, ``p = link(eta)`` the prediction and
+    Let ``z`` be the feature vector (with leading ``1`` for an intercept, and
+    standardized when ``standardize = True``), ``b`` the coefficients, ``w``
+    the row weight, ``y`` the target, ``eta = z . b``, ``p = link(eta)``, and
     ``d = dL / d eta``:
 
     .. list-table::
        :header-rows: 1
 
-       * - loss
-         - link
-         - ``p``
-         - ``d``
-       * - ``squared``
+       * - ``loss``
+         - Link
+         - Prediction ``p``
+         - Derivative ``d``
+       * - ``"squared"``
          - identity
          - ``eta``
          - ``p - y``
-       * - ``huber``
+       * - ``"huber"``
          - identity
          - ``eta``
          - ``clamp(p - y, +/- delta * s)``
-       * - ``quantile``
+       * - ``"quantile"``
          - identity
          - ``eta``
          - ``1{y < p} - tau``
-       * - ``epsilon_insensitive``
+       * - ``"epsilon_insensitive"``
          - identity
          - ``eta``
-         - 0 within ``eps * s_y`` of ``y``, else ``sign(p - y)``
-       * - ``poisson``
+         - ``0`` if ``|y - p| <= eps * s_y`` else ``sign(p - y)``
+       * - ``"poisson"``
          - log
          - ``exp(clamp(eta, +/- 30))``
          - ``p - y``
-       * - ``logistic``
+       * - ``"logistic"``
          - logit
          - ``sigmoid(eta)``
          - ``p - clamp(y, 0, 1)``
 
-    then:
+    Here ``delta`` is ``huber_delta``, ``tau`` is ``quantile``, ``s`` is the
+    Huber residual scale, ``s_y`` is the target EW standard deviation, and
+    ``lr_i`` is coordinate ``i``'s scheduled rate. With ``standardize = False``
+    (``z = [1, x]``), the gradient step is:
 
     .. code-block:: text
 
-        g_i  = clamp(d * z_i, +/- clip) * w + clamp(l2 * b_i, +/- clip)  (slope)
-        g_0  = clamp(d, +/- clip) * w                                    (intercept, unpenalized)
-                                             clip = clip_gradient, times s_y
-                                             under the squared and Huber losses
+        clip = clip_gradient * s_y   (squared, huber; else clip_gradient)
+        g_i  = clamp(d * z_i, +/- clip) * w + clamp(l2 * b_i, +/- clip)
+        g_0  = clamp(d, +/- clip) * w
         b_i -= lr_i * g_i
 
-    ``delta`` is ``huber_delta``, ``tau`` the ``quantile``, and ``lr_i`` the
-    rate ``schedule`` gives coefficient ``i`` on the row. ``s`` is the scale
-    of the target's out-of-sample residuals ``y - p`` as the row arrives, as
-    for :func:`huber`. Under ``huber_scale = "mad"``, the default, it is the
-    EW median of ``|y - p|`` over 0.6745, and under ``"rms"`` the EW root
-    mean square of ``y - p``. ``s_y`` is the target's own EW standard
-    deviation as the row arrives. The Poisson link clamps ``eta`` to
-    ``+/- 30`` before the ``exp``, so a Poisson prediction never exceeds
-    ``e ** 30``, about ``1.07e13``.
-
-    That is the step with ``standardize=False``, where ``z = [1, x]`` and
-    ``b`` is in the caller's units. Under ``standardize``, the default,
-    ``z`` is the row standardized. Once the scaler has warmed up, the step
-    is mapped into the caller's units by the row's own ``m_i`` and ``s_i``:
+    After moment warm-up under ``standardize = True``, coefficients live in
+    raw feature units and each standardized step maps back via the row's EW
+    means ``m_i`` and scales ``s_i``:
 
     .. code-block:: text
 
-        eta   = b_0 + sum_i b_i * x_i
-        g_i   = clamp(d * z_i, +/- clip) * w + clamp(l2 * s_i * b_i, +/- clip)
-        g_0   = clamp(d, +/- clip) * w
-        b_i  -= lr_i * g_i / s_i
-        b_0  -= lr_0 * g_0 - sum_i m_i * lr_i * g_i / s_i
+        eta  = b_0 + sum_i b_i * x_i
+        g_i  = clamp(d * z_i, +/- clip) * w + clamp(l2 * s_i * b_i, +/- clip)
+        g_0  = clamp(d, +/- clip) * w
+        b_i -= lr_i * g_i / s_i
+        b_0 -= lr_0 * g_0 - sum_i m_i * lr_i * g_i / s_i
 
-    Under an identity link with an intercept, the intercept takes the
-    running mean's step in place of its gradient's: under the squared and
-    Huber losses while that is the larger or the mean is not yet known, and
-    under the quantile and epsilon-insensitive losses while the mean is not
-    known alone (*The target's level* in Notes). Under the squared, Huber,
-    Poisson and logistic losses and a shared rate, ``lr`` is capped so that
-    the step cannot overshoot its own row (*The step's cap* in Notes).
+    When ``l1 > 0``, ``schedule = "optimal"``, or ``invariant = True``, the
+    clamp applies to the unweighted loss gradient ``d * z_i`` alone, ``l2``
+    acts as multiplicative shrinkage ``max(0, 1 - lr_i * l2)``, ``l1`` applies
+    Tsuruoka et al.'s cumulative clipping, and ``invariant`` replaces
+    ``lr * w`` with ``-expm1(-lr * w * ||z||^2) / ||z||^2``.
 
-    With ``l1 > 0``, ``schedule = "optimal"`` or ``invariant``, the clip is
-    on the unweighted loss gradient alone and ``l2`` is a shrink factor, as
-    scikit-learn's is: ``b_i = b_i * max(0, 1 - lr_i * l2) - lr_i *
-    clamp(d * z_i) * w``, then under ``l1`` Tsuruoka et al.'s clipping of
-    the cumulative penalty; under ``invariant`` the step's ``lr * w`` is
-    ``-expm1(-lr * w * |z|^2) / |z|^2``.
+    .. rubric:: Examples
 
-    .. rubric:: Example
-
-    This code plants mixing weights of 0.7 and 0.3 on ``a`` and ``b``, and
-    none on ``c``, fits them with the slopes held on the simplex, and prints
-    each weight found:
+    Fit simplex-constrained mixing weights on three features where ``c`` is
+    noise:
 
     .. code-block:: python
 
@@ -478,7 +340,7 @@ def sgd(
         mix = rp.spec.sgd(
             "mix", targets=["y"], features=["a", "b", "c"], half_life=float("inf"),
             learning_rate=0.01,
-            coef_min=0.0, coef_sum=1.0,           # the slopes on the simplex
+            coef_min=0.0, coef_sum=1.0,           # slopes on the simplex
         )
         bank = rp.ModelBank([mix])
         bank.fit(pl.scan_parquet("mix.parquet"))  # learn every row, keep no output
@@ -493,367 +355,105 @@ def sgd(
 
     .. rubric:: See also
 
-    - :func:`huber` and :func:`quantile`, the robust and quantile fits
-      solved on running sums.
-    - :func:`pa`, steps with no learning rate, and the same scaler and
-      constraints.
-    - :func:`ftrl`, a logistic or linear fit whose L1 penalty zeroes
-      coefficients.
+    - :func:`ewridge` — exact exponentially weighted ridge regression on running sums.
+    - :func:`huber` and :func:`quantile` — robust and quantile fits solved on running sums.
+    - :func:`ftrl` — L1-sparse logistic and linear regression with per-coordinate rates.
+    - :func:`pa` — passive-aggressive updates with no learning rate and the same constraints.
 
     .. rubric:: Notes
 
-    **The residuals' scale.** ``s`` learns from the rows with the target, a
-    weight above 0 and a prediction, each joining after its own step, and
-    ages on every row. ``s_y`` is the spread of ``y`` around its EW mean,
-    over the rows with the target and a weight above 0, whatever the fit.
-    Until the target has an ``s`` above 0 the Huber row is a squared-loss
-    row. Until it has an ``s_y`` above 0, which takes two weighted rows of
-    different values, the tube has no width. A cut and a tube in the
-    target's own units would fit one scale and fail the others: a target in
-    thousandths would never leave a tube of 0.1, so it would never be
-    learned, and the cut would never bind on it. With ``s`` and ``s_y``, the
-    squared and Huber losses fit a target scaled by ``c`` as the unscaled
-    one, scaled by ``c``.
+    **Schedules and decay.** Coefficients themselves do not decay toward zero;
+    ``half_life`` decays ``weight_sum``, ``min_weight``, the feature scaler,
+    ``s``, ``s_y``, and AdaGrad's squared-gradient sums ``G_i``. Under
+    ``"constant"``, memory is roughly ``1 / (lr * E[z^2])`` rows regardless of
+    clock spacing. Under a finite ``half_life`` with both ``schedule`` and
+    ``learning_rate`` omitted, the default ``inv_scaling`` with
+    ``learning_rate = 1.0`` and ``power = 1.0`` gives gain
+    ``1 / (1 + lam * weight_sum)``, which starts near ``1 / t`` and approaches
+    ``1 - lam`` in steady state on uncorrelated standardized features. On
+    strongly correlated features with a long half-life, weak directions still
+    converge slowly (roughly ``1 / ((1 - lam) * eigenvalue)`` rows); use
+    :func:`ewridge` when fast convergence along correlated directions matters.
+    Under ``"adagrad"``, ``lr_i = lr / (sqrt(G_i) + 1e-8 * s_y)`` for squared
+    and Huber losses and ``lr / (sqrt(G_i) + 1e-8)`` for other losses (zero if
+    the denominator is zero). Under ``"optimal"``, ``alpha = l1 + l2`` and
+    ``t0 = 1 / (alpha * sqrt(1 / sqrt(alpha)))``, matching scikit-learn's
+    ``SGDRegressor(learning_rate="optimal")``.
 
-    The cut and the tube are in different units because the fit starts from
-    zero coefficients, so a residual's spread can carry the target's level.
-    Beyond the cut the Huber gradient is clipped, not zero, so a cut those
-    residuals widen still lets every row move the fit, and the median scale
-    forgets them once the fit has the level. The intercept takes the level
-    from the first row (*The target's level* in Notes), so the root mean
-    square no longer keeps it, but the outliers still inflate it. Take
-    ``y = 1000 + 2x + 0.5ε`` with +50 on 5% of the rows, all with ``x > 0``,
-    and no decay. The median slope over five seeds is 3.751 under the
-    squared loss, 2.557 under ``"rms"`` with the default refit, and 2.013
-    under ``"mad"`` with or without it. Over 40 seeds of 20,000 rows at 5%,
-    every stream stayed more than 0.05 from statsmodels' converged ``RLM``
-    under ``"rms"``. With the default refit, 36 of the 40 stayed more than
-    0.25 from it (a median gap of 0.60).
+    **Step-size cap.** For squared, Huber, Poisson, and logistic losses under
+    a shared rate (not ``"adagrad"`` or ``invariant``), a row's local
+    overshoot factor is ``q = lr * (w * c * ||z||^2 + l2)``, where ``c`` is
+    the largest curvature between ``p`` and ``y`` (``1`` for squared and
+    Huber, ``max(p, y)`` for Poisson, and ``p * (1 - p)`` at the endpoint
+    nearer ``0.5``—or ``0.25`` if they straddle ``0.5``—for logistic).
+    Whenever ``q > 1``, the step rate is capped to ``1 / (w * c * ||z||^2 + l2)``
+    (normalized LMS), preventing divergence when a large learning rate or a
+    newly active feature produces a large ``||z||``. While the intercept takes
+    the running-mean level step with gain ``a``, slope gain is capped at
+    ``1 - a``. Older saved states without the step cap continue uncapped and
+    withhold predictions under ``unstable_rate`` if recent gains turn
+    unstable.
 
-    Inside the tube the gradient is zero. On a target at 1,000 with a
-    spread of 2, the first residuals put the residual's standard deviation
-    near 1,000, so a tube of ``eps = 0.1`` drawn in it would be about 100
-    wide and hold every row. Without decay it would never narrow, and the
-    fit would stop where it stood.
+    **Target level initialization.** Starting from zero coefficients puts the
+    entire target mean into the first residuals, which can corrupt slopes on
+    high-level targets. Under identity-link losses with an intercept, the
+    intercept takes the unweighted running-mean step ``a = w / W`` (``W``
+    undecayed target weight including the current row) while ``s_y`` is still
+    uncertain (``(n_kish - 1) * 0.3^2 < 2``, roughly the first 23 equal-weight
+    rows), and also while ``lr * W < 1`` under squared or Huber loss. On the
+    first learned row of a target, the intercept absorbs the full residual and
+    slopes do not move.
 
-    The gradient is clipped at ``huber_delta * s``, so under ``"mad"`` a
-    change of level many times the noise is followed at most
-    ``learning_rate * huber_delta * s`` a row until the median has crossed.
-    With a fit half-life of 500 rows and a +20 shift, the mean absolute
-    error 200-400 rows after it was 17.33 under ``"mad"`` at the fit's
-    memory, 2.45 under ``"rms"``, 2.99 with ``huber_scale_half_life = 100``
-    and 1.41 with 20.
+    **Residual scale and dead-zone tube.** ``s`` updates after each row that
+    has a target, positive weight, and prediction, and ages on every row;
+    until ``s > 0``, Huber behaves like squared loss. ``s_y`` tracks the EW
+    standard deviation of ``y`` around its EW mean; until two distinct
+    weighted targets arrive, ``eps * s_y`` is zero and the gradient clamp
+    under squared/Huber is inactive. Because the Huber gradient is clipped at
+    ``huber_delta * s``, an abrupt level shift under ``"mad"`` moves at most
+    ``lr * huber_delta * s`` per row until the median crosses; setting
+    ``huber_scale_half_life`` to about one fifth of ``half_life`` recovers
+    much faster. For ``"epsilon_insensitive"``, the tube width in noise
+    standard deviations is ``eps / sqrt(1 - R^2)`` (about ``2.2`` at
+    ``eps = 0.01`` and ``R^2 = 0.99998``); a wide tube freezes updates once
+    residuals fall inside it.
 
-    **The refit of the first rows.** The first steps start from zero
-    slopes, so a share of outliers captures the Huber fit. They pull the
-    first steps, ``s`` learns the pulled fit's residuals, the cut
-    ``delta * s`` is wide, and the outliers keep moving the fit at nearly
-    full weight. Over 2,000 rows at 20% one-sided outliers with no decay, 29
-    of 40 streams ended more than 0.05 in slope from statsmodels' converged
-    ``RLM`` in one pass, the worst by 3.9. At 10%, 3 of 40 did, the worst
-    by 0.070. So on the row a target's count of learned rows reaches
-    ``huber_refit_rows``, those rows' converged Huber fit replaces its
-    coefficients:
+    **Initial Huber refit and memory.** Starting from zero slopes makes early
+    Huber steps vulnerable to a cluster of outliers inflating ``s``. When a
+    target reaches ``huber_refit_rows`` (or ``huber_refit_span`` with more
+    rows than coefficients and non-zero residual spread), Rheon runs damped
+    IRLS on the buffered rows (up to 200 passes, stopping when every fitted
+    value moves by less than ``1e-10 * s``, with a ``1e-6 * s_i^2`` slope
+    ridge matching :func:`huber`), replaces the target's coefficients,
+    projects onto any constraints, and rebuilds ``s`` while keeping AdaGrad
+    sums intact. Buffers hold ``(features + 10) * 8`` bytes per learned row
+    under ``"mad"`` (``(features + 4) * 8`` under ``"rms"``); null-target
+    aging intervals are run-length encoded at 32 bytes each, and if runs
+    exceed four per buffered learned row, the target drops the refit and keeps
+    the one-pass fit. Under ``refit_budget``, each new group reserves
+    ``(features + 26) * 8`` bytes per target per refit row under ``"mad"``
+    (``(features + 20) * 8`` under ``"rms"``) per grid point, releasing it
+    when the refit completes or the group closes; groups that exceed the
+    budget keep the one-pass fit and increment ``refit_given_up`` in
+    ``bank.summary()``.
 
-    .. code-block:: text
+    **Standardization and long gaps.** Each row is admitted to the EW feature
+    moments at the stream's unit weight ``w1 = W / N`` (the decayed mean row
+    weight) so scaling all weights by a power of two leaves the scaler
+    identical. Until every active feature's variance relative standard error
+    drops below ``0.3`` (at least 24 equal-weight rows, longer for
+    heavy-tailed features), coefficients stay in standardized coordinates and
+    are mapped to raw units on readout. Once warm, coefficients convert once
+    to raw units so moment drift never alters predictions, and the scaler
+    history retains at least weight ``w1`` across gaps
+    (``max(lam, min(1, w1 / W))``), keeping post-gap slope steps bounded.
 
-        v_i = w_i * (the decay factors of the rows after i), v_i' the same
-              by the scale's clock (huber_scale_half_life)
-        b   = weighted least squares of the rows at v_i
-        r_i = y_i - z_i'b,  s = weighted median of |r_i| at v_i', over 0.6745
-                            (under "rms", s = sqrt(sum(v_i' * r_i^2) / sum(v_i')))
-        b   = weighted least squares at v_i * min(1, delta * s / |r_i|)
-        repeated until no row's fit z_i'b moves by over 1e-10 of s, or 200 passes
-
-    The fit is the minimum of
-
-    .. code-block:: text
-
-        sum(v_i * rho(r_i / s)) + l2 / 2 * sum(s_i^2 * b_i^2) * sum(c_i)
-
-    with ``c_i`` each row counted once and decayed as its weight is, so ``l2``
-    acts as the steps apply it, once a row. A ridge of ``1e-6 * s_i^2`` sits on
-    each slope's diagonal of the normal equations the refit solves, each sum
-    divided by the weight, too, ``s_i`` the feature's scale under
-    ``standardize`` and 1 without. Under ``standardize`` that is 1e-6 on the
-    standardized slopes, as ``huber``'s is, so a feature's units do not move the
-    fit. The intercept is penalized by neither. ``s`` is then rebuilt from the
-    fit's residuals.
-
-    The fit is set in the coordinates the coefficients are held in: the
-    caller's units, or, while the scaler still warms up, its moments'
-    coordinates as they stand (``b_i * s_i`` and ``b_0 + sum(m_i * b_i)``).
-    So the coefficients read out as the fit. A constraint projects it as it
-    projects a step. AdaGrad's sums of squared gradients stay, so the step
-    sizes are the ones the rows set. Emptied, they would make the next steps
-    throw the fit off. ``inv_scaling`` reads the weight, which the refit
-    does not move.
-
-    With the refit, over 2,000 rows, 2 of the 40 streams at 10% were more
-    than 0.05 from ``RLM``, the worst by 0.075. At 20%, 8 of the 40 were,
-    none more than 0.25. With 200 rows of refit at 20%, 16 were more than
-    0.05 off and 3 more than 0.25.
-    Over 20,000 rows at 20%, one pass leaves 31 of 40 streams more than 0.05
-    off, the worst by 1.6, and the refit 24, none more than 0.25. A constant
-    learning rate's own wander is about 0.03 at every share. The refit
-    takes 0.06 to 7.2 ms once, for 1 to 50 features and 200 to 1,000 rows
-    (an Apple M4 Pro under other load, best of 9).
-
-    **The refit's memory.** A target's rows are held until its refit, at
-    ``(features + 10) * 8`` bytes a learned row under the MAD, whose scale
-    is read exactly from their residuals until then. Under ``"rms"`` it is
-    ``(features + 4) * 8``. Rows that only aged the target (its value
-    null) are held as runs of 32 bytes, and consecutive such
-    rows at one clock step share one run. Where the runs pass 4 for each
-    learned row of the count, as on a target present on fewer than about
-    one row in five under an irregular clock, the target gives its refit up
-    and keeps its one-pass fit.
-
-    Under ``refit_budget``, each new group reserves ``(features + 26) * 8``
-    bytes for each target and each row of the count, in each instance of
-    the model. An instance is the part of the model that fits one
-    half-life, so a half-life grid reserves once per value. Under ``"rms"`` it is
-    ``(features + 20) * 8``, returned on the row its refit runs unless the
-    spec can start a group's model over, and when the group is dropped or
-    closed under ``group_close="monotone"`` (as for :func:`huber`). A new group
-    whose reservation would take those held at its first row past the bound
-    keeps its one-pass fit, with a readiness warning and
-    ``bank.summary()``'s ``refit_given_up``.
-
-    **The target's level.** The coefficients start at 0, so the first
-    residuals are the target's level. Left to the steps, the level moves
-    every slope by about ``learning_rate`` times the level. Measured under
-    ``"inv_scaling"`` at a rate of 2 with power 1, on two features and 50
-    seeds, the worst stream was 2.49 off least squares after 8,000 rows at a
-    level of 1,000, against 0.0096 at a level of 0. A level of a million,
-    which the clip lets the steps learn at only the rate times
-    ``1e3 * s_y`` a row, was still 980,000 off. So under an identity link (every loss but
-    ``poisson`` and ``logistic``) with an intercept, the intercept takes the
-    running mean's step in place of its gradient's, as the block gives:
-
-    .. code-block:: text
-
-        W = the target's learned weight, undecayed, this row's in it;  a = w / W
-        squared, huber:  b_0 += -a * d        while lr * W < 1, or (n - 1) * 0.3 ** 2 < 2
-        quantile, epsilon_insensitive:  b_0 += a * (y - p)        while (n - 1) * 0.3 ** 2 < 2
-
-    ``lr`` is the row's rate, ``learning_rate`` under ``"constant"`` and the
-    rate as it has fallen under ``"inv_scaling"``, so ``lr * W < 1`` says the
-    running mean's gain on the intercept, ``a``, is above the rate's,
-    ``lr * w``: the larger of the two is taken, at every scale of the
-    weights. ``"adagrad"`` has no rate shared by the coefficients, so there
-    the level's step is taken while the spread is not yet known alone. ``d``
-    is the loss's gradient (the residual, clipped at the Huber cut), ``n``
-    Kish's effective sample size of the rows, ``W ** 2 / sum(w ** 2)``, and
-    ``(n - 1) * 0.3 ** 2 < 2``, about 23 rows, says the target's own spread,
-    in which the clip and the tube are drawn, is not yet known to a relative
-    standard error of 0.3 under the normal law. The sign-valued losses'
-    gradient is not in the target's units, so they take the residual's
-    running mean while the spread is not known alone. Once neither holds the
-    level is done for good, and the rate's step tracks it. On the
-    target's first learned row the step is its whole residual, and nothing
-    else moves.
-    AdaGrad's sum learns the intercept's gradient either way. With the
-    running mean's step, a level of 1,000 adds nothing to the error: 0.0077
-    at either level.
-    The quantile loss at a level of 3 is 0.043 off with it, against 0.21
-    with the gradient's step alone. A target with no level loses nothing
-    measurable: 200-row groups of a zero-mean target, 20 features and a
-    constant rate of 0.01 reach R² 0.46 at rows 25-50, against 0.45 with the
-    gradient's step alone. At a level of 10 per group they reach 0.44,
-    against -47,000.
-
-    **The step's cap.** A step multiplies its own row's residual by
-    ``1 - q``, with
-
-    .. code-block:: text
-
-        q = lr * (w * c * |z|^2 + l2)
-
-    ``lr`` is the row's rate from the schedule, and ``z`` the row the step
-    is taken on (the intercept's 1 in it). ``c`` is the loss's largest
-    curvature between the prediction and the target: 1 for ``squared`` and
-    ``huber``, ``max(p, y)`` for ``poisson``, and for ``logistic`` ``p * (1
-    - p)`` at whichever of ``p`` and ``y`` is nearer 1/2, or 1/4 where they
-    lie on either side of it. Past ``q = 1`` the step moves the row's own
-    prediction past its target, and past 2 it leaves it further off than it
-    found it. So under a shared rate (not ``"adagrad"``) and those losses, a
-    row whose ``q`` would pass 1 takes the rate ``1 / (w * c * |z|^2 +
-    l2)``, normalized least mean squares' step, which converges at any
-    rate, and every other row the rate itself, to the bit. While the
-    intercept takes the level's step (*The target's level*), whose gain on
-    the residual is ``a``, the slopes' gain is capped at ``1 - a``.
-
-    On standardized independent normal features with an intercept, a
-    constant rate past ``2 * (k + 1) / (k ** 2 + 4 * k + 1)`` for ``k``
-    features (0.261 at five) diverges without the cap: past it the fit
-    diverged until ``clip_gradient`` held it, finite and wrong, and at 0.5
-    the last 1,000 of 20,000 rows' error was 36,000 times the target's
-    variance. Capped, it converges. The cap also holds where no measure of
-    the rate's recent steps can see the trouble: a feature with no spread
-    for its first rows, long after the warm-up, reads its first active row
-    at ``z = sqrt(lam * W / w)``, 35.5 at a half-life of 1,000 rows, a gain
-    of 12.6 on that row and above 2 on the rows after. Uncapped, its slope
-    went to 11.8 for a truth of 1, and the first 50 rows' squared error was
-    377 times the target's variance. Capped, the slope stays within 1.21 of
-    the truth and that error under 0.03, at a half-life of 300, 1,000 or
-    none. ``"adagrad"`` moves a coefficient at most the rate a row (under
-    ``standardize``, a slope at most ``sqrt(2)`` rates of its feature's
-    spread, across any gap: *Decay and the rate*), ``invariant``'s step is
-    capped by its own form, and the quantile and epsilon-insensitive steps
-    are a sign times the rate, so none of them is capped. A state saved
-    before the cap goes on as it was saved, uncapped and under the check it
-    had then: while a target's recent steps' gains have a mean square above
-    twice their mean, its predictions are withheld as ``unstable_rate``.
-
-    **Decay and the rate.** A sign-valued step moves the fit's level by the
-    rate times the row's weight. So at the default 0.01, a level the target
-    moves to by 1,000 is 100,000 unit-weight rows away. Under
-    ``"inv_scaling"`` at a rate of 0.5, without decay, it is about 1,000,000
-    rows away. The level it starts at is the running mean of its first rows
-    (*The target's level* in Notes). AdaGrad's sum of squared gradients and
-    ``weight_sum`` both decay on the model's clock, so an annealed or
-    adapted rate opens up again after a long gap instead of staying frozen,
-    up to the rate and no further.
-    The coefficients themselves do not decay: every row's step moves them,
-    so under ``"constant"`` their memory is in rows, about
-    ``1 / (lr * E[z**2])`` of them, whatever the clock between rows.
-    ``half_life`` reaches ``weight_sum`` and ``min_weight``, the scaler, the
-    scales ``s`` and ``s_y``, and AdaGrad's sum, not the coefficients.
-
-    Under ``standardize`` the scaler reads every row in the stream's own
-    unit of weight, one row's: ``w1 = W / N``, the scaler's weight over its
-    weighted rows, each decayed by the scaler's own factor, so the mean
-    weight of a row its moments hold. It is exactly 1 when every weight is
-    1, a gap or a row of weight 0 leaves it where it was, and it follows
-    the weights' level. While the scaler warms up a row is
-    read at ``w1`` and the history keeps at least ``n / (n + 1)`` of it,
-    ``n`` Kish's count; once the coefficients are held in the caller's
-    units a row is read at its own weight, at most ``w1``, and the history
-    keeps at least ``w1``: with ``W`` its weight before the row, it decays by
-    ``max(lam, min(1, w1 / W))`` in place of ``lam``. A step is taken in the
-    row's standardized coordinates and divided by the row's scale to reach
-    the caller's units. After a gap that leaves the history a share ``a`` of
-    the moments the row is read against, that scale is ``sqrt(a)`` times the
-    feature's spread, so without the floor a step at most the rate in
-    ``z`` moved a slope by ``lr / sqrt(a)`` of its spread: 2e8 rates after a
-    gap of 60 half-lives, and the rows after the gap were read against a
-    scaler of one or two rows. With it the share is at least 1/2, and
-    ``"adagrad"`` moves a slope by at most ``sqrt(2) * lr`` of the scaler's
-    spread before the row, whatever the gap. Measured on streams of 2 and 8
-    features with spreads from 0.03 to 30 and a half-life of 20 rows, over
-    rows 6 to 100 after a gap of 30 half-lives or more: a constant rate's
-    and :func:`pa`'s error at the 99th percentile over seeds was up to 185
-    and 6,000 times that of the same stream with no gap, and is now within
-    1.1 times of it, and AdaGrad's about 3 times. A row read at weight 1
-    against moments in the weights' units was a share of them that grew as
-    the weights shrank: at weights of 1/8, AdaGrad on 8 features scored
-    1,140 noise variances of error where weights of 1 score 0.18, and on
-    weights falling 100-fold over the stream it scored 4,176. In the
-    stream's own unit, weights all scaled by a power of two are read as the
-    unscaled ones, to the bit, and both score as weights of 1 do. The floor
-    binds only where the history's decayed weight is below one row's: at a
-    half-life of 20 rows after a gap of more than about 5 half-lives, and at
-    a half-life of a row or two now and then.
-
-    **The tube.** In units of the noise, on a target a fit predicts to R²,
-    the tube is ``eps / sqrt(1 - R²)`` noise standard deviations wide: at
-    0.01, 0.067 of them at R² 0.978 and 2.2 at 0.99998. Measured (one
-    feature, no decay; the out-of-sample error above the noise, in noise
-    variances, median over seeds):
-
-    .. list-table::
-       :header-rows: 1
-
-       * - R²
-         - ``inv_scaling`` at a rate of 0.5, ``eps`` 0.01
-         - at 0.1
-         - ``constant`` at a rate of 0.01, ``eps`` 0.01
-         - at 0.1
-       * - 0.978
-         - 0.015
-         - 0.010
-         - 0.042
-         - 0.027
-       * - 0.99998
-         - 0.20
-         - 24 (0.7 to 214)
-         - 0.81
-         - 17 (3.4 to 30)
-
-    At 0.1 a fit of a target predicted to within 1% of its spread stopped as
-    soon as every residual was inside the tube, about 0.08 off the truth in
-    intercept and slope together.
-
-    **The gradient's cap.** A cap that is a constant in the target's units
-    clips every gradient of a target in the millions at the default, and
-    leaves that fit 0.59 to 6.5 of its spread off the unscaled fit, scaled.
-    The cap in units of ``s_y`` is the same at every scale of the target.
-
-    **Standardizing.** Admitting the row to the moments is not a leak: the
-    rule is about the target, and the features of the row being predicted
-    are known. Against the moments from before the row, a variance a few
-    rows old can be tiny by chance, and one step throws a coefficient the
-    rest of a short group never brings back. Admitted at weight ``u``, the
-    row's standardized value is at most ``sqrt(lam * W / u)``, ``W`` the
-    scaler's weight, at least ``w1`` (*Decay and the rate*), before the row:
-    ``u`` is ``w1`` while the scaler warms up and ``min(w1, w)`` after it,
-    so a light row can read further out. Add 1 under the root without an
-    intercept. The bound is reached by a feature with no spread before the
-    row, which is no protection: the step's cap is (*The step's cap*).
-    Without ``standardize``, features 100 times larger put the default rate
-    past its stability bound, and the cap then holds every row's step at
-    normalized least mean squares', so the fit converges at the pace the
-    features' scale allows.
-
-    The moments warm up before the coefficients are held in the caller's
-    units. Until every feature's variance is known to a relative standard
-    error of 0.3, the coefficients are held in the standardized
-    coordinates. Each feature's variance is read from the rows' own terms
-    of it, ``t = w * a * d ** 2``, ``d`` the row's deviation from the mean
-    before it and ``a`` the history's share of the moments with the row in
-    (``w * x ** 2`` without an intercept), summed undecayed with their
-    squares. With ``n`` Kish's effective sample size of the rows,
-    ``(sum w) ** 2 / sum w ** 2``, and ``n_t = (sum t) ** 2 / sum t ** 2``
-    the terms' own, the variance's relative variance is ``(n / n_t - 1) /
-    (n - 1)``, which must be at most ``0.3 ** 2``. It is read as no less
-    than the normal law's ``2 / (n - 1)``, since over the first rows the
-    terms are too few to read a tail from, so the switch comes on row 24 at
-    the earliest, and on heavy-tailed features later: at a kurtosis of 30 a
-    fixed 22 rows left the scale's relative error at 1.15. A feature with no
-    spread yet holds nothing up, but some feature must have one. The same
-    standardized row serves the prediction and the step, and the
-    coefficients are read out in the caller's units through the moments as
-    they stand. On the row every scale is known, the coefficients are
-    converted to the caller's units once, and from then on held there, the
-    step taken in ``z`` mapped into them by the row's own ``m_i`` and
-    ``s_i``, as *The update* shows. So a step moves the row's own prediction
-    as the step in ``z`` does, and one learning rate suits every column.
-    The prediction reads no moment, so a change in the moments moves none of
-    it.
-
-    The alternative, a fit read through the moments as they stand, lets a
-    finite half-life's own wander in the moments move every prediction. At
-    a half-life of 10 and R² 0.978 its slope came out 3.03 for a truth of 2.
-    At a half-life of 50 and R² 0.99998 its out-of-sample error was 248
-    noise variances above the noise, where the fit without ``standardize``
-    had 0.010. The warm-up is there because a step taken in the caller's
-    units against a scale a few rows old is kept for good. Held in the
-    caller's units from the first row, short groups lost everything: R²
-    -207 at rows 25-50 of 200-row groups.
-
-    **Constraints.** The projection is ``b_i = clamp(b_i - mu, lo_i, hi_i)``.
-    ``mu`` is 0 for a box alone and, with a sum, the one value at which the
-    sum holds, found exactly by sorting the ``2k`` breakpoints where a
-    coefficient meets a bound. With ``standardize`` the step and the
-    projection are taken in standardized coordinates with the bounds and the
-    sum carried over exactly. Past the scaler's warm-up the coefficients are
-    held in the caller's units and the projection is the same one written in
-    them, ``b_i = clamp(b_i - mu / s_i ** 2, lo_i, hi_i)``, the bounds met
-    exactly. The intercept keeps its standardized value, taking
-    ``sum_i m_i * (b_i - b_i')`` from the slopes' move. Floors of
-    ``[0.1, 0.2, 0.3]`` accept a sum of ``0.6`` although they add up to
-    ``0.6000000000000001``.
+    **Slope constraints.** Box and sum constraints project onto the feasible
+    set via ``b_i = clamp(b_i - mu, lo_i, hi_i)`` (or
+    ``clamp(b_i - mu / s_i^2, lo_i, hi_i)`` in raw units after scaler
+    warm-up), solving for the exact multiplier ``mu`` by sorting the ``2k``
+    bound breakpoints. The intercept shifts by ``sum_i m_i * (b_i - b_i')``
+    so predictions remain centered.
     """
     model: dict[str, Any] = {
         "type": "sgd",
@@ -949,198 +549,148 @@ def ftrl(
     max_step: float | None = None,
     **common: Unpack[CommonKwargs],
 ) -> dict[str, Any]:
-    """Logistic regression for a 0/1 target, or a sparse linear regression, by FTRL-proximal.
+    """Fit a logistic or sparse linear model with per-coordinate learning rates by FTRL-proximal.
 
-    Use it for a 0/1 target, or where an L1 penalty should zero the
-    coefficients of features with too little evidence: it is McMahan et
-    al.'s (2013) algorithm, the standard for click prediction, with a
-    learning rate per coefficient. Use :func:`lasso` for an L1 penalty on
-    the mean scale, which more rows or heavier ones do not outweigh, and
-    :func:`sgd` for other losses.
+    Reach for ``ftrl`` on 0/1 targets or wide linear streams when you want an
+    L1 penalty that zeroes weak slopes in O(k) time per row. Use :func:`lasso`
+    for an L1 penalty on the mean scale that stays invariant to stream weight
+    and row density, and :func:`sgd` for other losses or slope constraints.
 
     .. rubric:: Parameters
 
-    The stream parameters every builder takes, such as ``clock``,
-    ``half_life``, ``gap_cap``, ``min_weight``, ``group`` and the
-    diagnostics, are in :mod:`rheon.spec`. Under ``standardize = True`` (the
-    default), ``alpha``, ``beta``, ``l1`` and ``l2`` act in each feature's
-    units of spread; under ``standardize = False`` they act in raw feature
-    units (*Units* in Notes). This model's own:
+    Shared stream parameters (``clock``, ``half_life``, ``gap_cap``,
+    ``min_weight``, ``group``, and diagnostic switches) are documented in
+    :mod:`rheon.spec`. Here ``min_weight`` counts decayed weight on rows where
+    the target is present and learned, while ``weight_sum`` counts all rows.
+    Under ``standardize = True`` (the default), ``alpha``, ``beta``, ``l1``,
+    and ``l2`` act in units of feature spread; under ``standardize = False``
+    they act in raw feature units.
 
     ``alpha``
-        The learning-rate scale, in a coefficient's units: the target
-        (log-odds, under the logistic loss) per unit of the feature
-        (standardized when ``standardize = True``). Default 0.1, which keeps
-        a coefficient's first step under 0.1 in those units. Finite and
-        above 0. A larger ``alpha`` follows a break sooner, and moves more
-        from row to row once the fit has reached its steady state (*Breaks*
-        in Notes).
+        Learning-rate scale in coefficient units (log-odds or target units per
+        feature unit; standardized when ``standardize = True``). Finite and
+        above 0; default ``0.1``. Larger values adapt faster after a break at
+        the cost of higher steady-state variance.
     ``beta``
-        The learning rate's smoothing, which damps early steps toward zero
-        by seeding the proximal sum at ``beta / alpha`` before the first
-        learned row, in a gradient's units: the target times the feature.
-        Default 1.0, the value McMahan et al. suggest. Finite and at least 0.
-        A larger ``beta`` damps early steps more strongly; under a finite
-        ``half_life``, ``beta / alpha`` ages with the sums so it leaves no
-        permanent bias in steady state.
+        Learning-rate smoothing in gradient units, seeding the initial
+        proximal rate at ``beta / alpha`` before the first learned row. Finite
+        and at least 0; default ``1.0``. Larger values damp early steps; under
+        a finite ``half_life``, ``beta / alpha`` ages with the running sums so
+        it leaves no permanent steady-state bias.
     ``l1``
-        The L1 penalty on the slopes, which zeroes a slope whose summed
-        evidence is below it, in the summed gradient's units. The intercept
-        is not penalized. Default 0.0, no L1 penalty. Finite and at least 0.
-        A larger ``l1`` yields sparser slopes at the cost of stronger
-        shrinkage on weak signals; it weighs against the rows' summed
-        evidence, not a mean (*Weights and the penalties* in Notes).
+        Fixed-mass L1 penalty on slopes in summed-gradient units (intercept
+        unpenalized), zeroing any slope whose summed evidence stays within
+        ``+/- l1``. Finite and at least 0; default ``0.0``. Larger values
+        produce sparser slopes; because ``l1`` is fixed mass, heavier streams
+        outweigh it sooner.
     ``l2``
-        The L2 penalty on the slopes, which shrinks each slope toward zero
-        as a ridge does, in the feature's squared units (dimensionless under
-        ``standardize = True``). The intercept is not penalized. Default
-        0.0: the proximal terms already keep the fit determined, and a
-        non-zero fixed-mass ``l2`` under decay acts as a permanent ridge
-        that biases slopes toward zero (especially on rare binary events).
-        Finite and at least 0. A larger ``l2`` trades stronger slope
-        shrinkage for lower variance on noisy or wide feature sets.
+        Fixed-mass L2 penalty on slopes in squared feature units (dimensionless
+        when ``standardize = True``; intercept unpenalized). Finite and at
+        least 0; default ``0.0`` because the proximal terms already keep the
+        fit well-determined and a positive fixed-mass ``l2`` under decay adds
+        permanent slope shrinkage.
     ``strict_binary``
-        Under ``loss = "logistic"``, make a call that reads the target (a call that
-        learns, or ``predict``) refuse a chunk whose target is not 0 or 1, naming
-        the row, before any model learns from it. Default ``False``: such a target
-        is clamped into ``[0, 1]``. Refused beside ``"squared"``, which reads the
-        target as it stands.
+        Under ``loss = "logistic"``, refuse chunks containing any target
+        outside ``{0, 1}`` with a ``ValueError`` before learning. Default
+        ``False`` (clamps out-of-range targets into ``[0, 1]``). Refused
+        beside ``loss = "squared"``.
     ``loss``
-        ``"logistic"`` (the default) for a 0/1 target: ``pred`` is a
-        probability. ``"squared"`` for a continuous target: ``pred`` is the
-        linear prediction, and the model is a sparse linear regression with
-        no solves and the L1 support :func:`ewridge` does not have. The two
-        differ in the link, and in how the target is read: ``"logistic"``
-        clamps it into ``[0, 1]``, takes ``strict_binary`` and refuses a
-        formula target. The gradient is ``(p - y) * z`` either way.
+        Loss function: ``"logistic"`` (default, probability prediction for 0/1
+        targets) or ``"squared"`` (linear prediction for continuous targets).
+        ``"logistic"`` clamps targets into ``[0, 1]`` (or enforces
+        ``strict_binary``) and refuses formula targets.
     ``standardize``
-        Run the update on the features standardized against their running
-        moments, so that ``l1``, ``l2``, ``alpha`` and ``beta`` act on every
-        feature in units of its spread, and ``l1`` zeroes a slope whose
-        evidence in those units is below it. Each row is standardized
-        against the exponentially weighted (EW) moments with the row
-        admitted at one row's weight of the stream, as for :func:`sgd`:
-        ``z_i = (x_i - m_i) / s_i``, ``s_i = 1`` for a feature with no
-        spread yet, and without an intercept ``z_i = x_i / s_i``, ``s_i``
-        the column's root mean square. Under ``loss = "squared"``, the
-        target is also scaled by its running EW spread ``s_y`` (centered at
-        its EW mean when ``fit_intercept = True``, or by its root mean
-        square when ``fit_intercept = False``), so ``alpha`` acts in
-        dimensionless units of target standard deviations and predictions
-        are equivariant to target scaling as well as feature scaling.
-        ``coef`` is read out in the caller's units with the moments as they
-        stand. Default ``True``: predictions are equivariant to feature
-        scale and shift, matching :func:`sgd` and :func:`pa`. Set
-        ``standardize = False`` to operate on raw features and raw targets
-        (required for exact parity with unscaled implementations or to avoid
-        moment wander on ultra-high-R² streams under short half-lives;
-        *Standardizing* in Notes).
+        Standardize features by their running EW moments so ``alpha``,
+        ``beta``, ``l1``, and ``l2`` act in units of feature spread. Default
+        ``True``. Under ``loss = "squared"``, the target is also scaled by its
+        running EW spread ``s_y`` (centered at its EW mean when
+        ``fit_intercept = True``, or RMS when ``fit_intercept = False``) so
+        predictions are equivariant to both feature and target scaling. Set
+        ``standardize = False`` for raw coordinates or exact parity with
+        unscaled implementations.
     ``max_step``
-        Per-coordinate bound on how far a single learned row may move any
-        working coefficient ``|Δb_i|`` (in standardized coordinates when
-        ``standardize = True``). Above 0, or ``inf`` for no cap. Default
-        ``1.0`` under ``loss = "logistic"`` with a finite ``half_life``,
-        where ``n`` accumulates predictable Fisher information
-        ``p(1 - p) * (z * w)^2`` and a rare positive event would otherwise
-        take an oversized jump; default ``inf`` (unbounded) when
-        ``half_life = inf`` or ``loss = "squared"``.
-
-    ``min_weight`` counts the rows the target was present on, at their
-    weights, decayed, where ``weight_sum`` counts every row. So rows with a
-    null target do not warm up coefficients they never moved, and neither
-    does a row the model does not learn from because its squared gradient
-    would overflow.
+        Per-coordinate bound on a single learned row's working coefficient
+        move ``|Δb_i|`` (in standardized units when ``standardize = True``).
+        Above 0, or ``inf`` for no cap. Defaults to ``1.0`` under
+        ``loss = "logistic"`` with a finite ``half_life`` so rare positive
+        events cannot cause oversized jumps, and ``inf`` otherwise.
 
     .. rubric:: Output
 
-    One output column, named after the spec, whose value in each row is a
-    record of these fields. `docs/OUTPUTS.md#ftrl
-    <https://github.com/rheon-dev/rheon/blob/main/docs/OUTPUTS.md#ftrl>`_
-    gives each field's type and when it is null:
+    One output column named after the spec containing a struct with the fields
+    below. See `docs/OUTPUTS.md#ftrl
+    <https://github.com/rheon-dev/rheon/blob/main/docs/OUTPUTS.md#ftrl>`_ for
+    exact types and null rules:
 
     ``pred_<t>``, ``resid_<t>``
-        Per target: the prediction, a probability under ``"logistic"``, and
-        ``y - pred`` where the target is not null.
+        Per-target out-of-sample prediction (probability under ``"logistic"``)
+        and residual ``y - pred`` where the target is non-null.
     ``weight_sum``
-        The weight the model has accumulated before the row and before the
-        row's own decay.
+        Total decayed weight seen before the current row and before the
+        current row's decay.
     ``settled_frac``
-        How far the model had come toward its steady state under decay
-        before the row.
+        Fraction of steady-state weight reached under decay before the row.
     ``withheld_reason``
-        Why the row's predictions were withheld, null where they were not:
-        a reason of the shared gates (:mod:`rheon.spec`), such as
-        ``below_min_weight`` on the first rows under the default
-        ``min_weight``.
+        Reason predictions were withheld on this row, or null when served
+        (for example, ``below_min_weight`` during warm-up; see
+        :mod:`rheon.spec`).
     ``coef``
-        Per target, the intercept (unless ``fit_intercept=False``) then one
-        entry per feature, after the row is learned (:func:`coef_index`).
+        Per-target coefficients in the caller's units after the row update
+        (intercept first when enabled, then features; see :func:`coef_index`).
 
-    plus the fields of the diagnostics switched on, as
-    :mod:`rheon.spec` describes them. Under ``"logistic"``,
-    ``emit_metrics`` reads the fit as probabilities against the 0/1 targets,
-    in its own fields: ``hit_rate_<slot>`` is the accuracy at 0.5,
-    ``r2_<slot>`` the Brier skill score and ``ic_<slot>`` the
-    point-biserial correlation.
+    Enabled diagnostic switches append their shared fields (:mod:`rheon.spec`).
+    Under ``"logistic"``, ``emit_metrics`` reports classification metrics:
+    ``hit_rate_<slot>`` is accuracy at threshold ``0.5``, ``r2_<slot>`` is
+    Brier skill score, and ``ic_<slot>`` is point-biserial correlation.
 
     .. rubric:: Raises
 
-    As every builder does (:mod:`rheon.spec`), and ``ValueError``
-    naming the problem for:
+    In addition to the shared builder checks (:mod:`rheon.spec`), raises
+    ``ValueError`` for:
 
     - a ``loss`` other than ``"logistic"`` or ``"squared"``;
-    - an ``alpha`` not finite or not above 0, a ``beta``, ``l1`` or ``l2``
-      not finite or below 0, and a ``max_step`` not above 0;
-    - ``strict_binary`` beside ``"squared"``;
-    - under ``"logistic"``, a formula target: the model fits a probability
-      to a 0/1 target.
+    - ``alpha`` not finite or ``<= 0``, ``beta``, ``l1``, or ``l2`` not finite
+      or ``< 0``, or ``max_step <= 0``;
+    - ``strict_binary = True`` beside ``loss = "squared"``;
+    - a formula target under ``loss = "logistic"``.
 
-    And, from a call that learns or ``predict``, ``ValueError`` for a chunk
-    with a target other than 0 or 1 under ``strict_binary``, naming the
-    row.
+    At runtime, calls that learn (or ``predict`` on a chunk containing the
+    target) raise ``ValueError`` if ``strict_binary = True`` and any target is
+    outside ``{0, 1}``.
 
-    .. rubric:: The update
+    .. rubric:: Update equation
 
-    Here ``z`` is the row's features (standardized when ``standardize`` is
-    on), with the intercept's 1 in front under ``fit_intercept``, ``w`` its
-    weight, ``y`` the target, and ``zz``, ``n`` and ``d`` the sums kept per
-    coefficient ``i`` (with ``d`` seeded at ``beta / alpha`` under a
-    half-life). ``λ = 0.5 ** (Δclock / half_life)`` (``lam ** Δclock``
-    under ``lam``) is the decay since the last row the target was learned
-    from, ``Δclock`` the clock's step since then, each step capped at
+    Let ``z`` be the feature vector (standardized when ``standardize = True``,
+    with leading ``1`` under ``fit_intercept``), ``w`` the row weight, ``y``
+    the target, and ``zz``, ``n``, ``d`` the per-coordinate running sums
+    (``d`` seeded at ``beta / alpha`` under a finite half-life). Let
+    ``λ = 0.5 ** (Δclock / half_life)`` (or ``lam ** Δclock``) be the decay
+    since the last learned row for this target, with each step capped at
     ``gap_cap`` (or ``session_gap`` at a session change):
 
     .. code-block:: text
 
         b_0   = -zz_0 / r_0                                    (intercept, unpenalized)
         b_i   = 0 if |zz_i| <= l1 else -(zz_i - sign(zz_i) l1) / (r_i + l2)   (slopes)
-        r_i   = d_i                           (under a half-life; d_i starts at beta / alpha)
-              = (beta + sqrt(n_i)) / alpha    (without one: river's closed form)
-        p     = sigmoid(clamp(z . b, +/- 30))   (m_y + s_y * (z . b) under squared + standardize)
+        r_i   = d_i                           (finite half_life; d_i starts at beta / alpha)
+              = (beta + sqrt(n_i)) / alpha    (infinite half_life)
+        p     = sigmoid(clamp(z . b, +/- 30))   (m_y + s_y * (z . b) for squared + standardize)
         n_i   <- λ^2 * n_i ;  zz_i <- λ * zz_i ;  d_i <- λ * d_i
-                                                (on a row the target is learned from)
-        g_i   = (p - y) * z_i * w               (divided by s_y under squared + standardize)
-        v_i   = p * (1 - p) * (z_i * w)^2       (decayed logistic: Fisher information)
-              = g_i^2                           (otherwise: AdaGrad squared gradient)
+        g_i   = (p - y) * z_i * w               (divided by s_y for squared + standardize)
+        v_i   = p * (1 - p) * (z_i * w)^2       (decayed logistic: predictable Fisher)
+              = g_i^2                           (otherwise: squared gradient)
         s_i   = (sqrt(n_i + v_i) - sqrt(n_i)) / alpha
         g_i   = clamp(g_i, +/- max_step * (r_i' + l2_i))       (when max_step is finite)
         zz_i += g_i - s_i * b_i ;  n_i += v_i ;  d_i += s_i
 
-    ``b`` holds the coefficients, ``p`` is the prediction made before the
-    row is learned, ``r_i`` is coefficient ``i``'s rate, and ``r_i'`` is
-    the updated rate after adding ``s_i`` (with ``l2_0 = 0`` on the
-    intercept). Clamping the log-odds ``z . b`` to ``+/- 30`` before the
-    sigmoid keeps logistic predictions strictly inside ``(0, 1)`` so
-    gradients never underflow on separable windows. Under decayed logistic
-    loss, accumulating predictable Fisher information ``p(1 - p)(z_i w)^2``
-    rather than the realized ``g_i^2`` removes the denominator's correlation
-    with the row's own label so rare-event probabilities stay unbiased.
+    Here ``b`` holds the working coefficients, ``p`` is the out-of-sample
+    prediction before learning, and ``r_i' = r_i + s_i`` is the updated rate
+    (with ``l2_0 = 0`` on the intercept).
 
-    .. rubric:: Example
+    .. rubric:: Examples
 
-    This code fits a logistic regression to 0/1 targets drawn with an
-    intercept of 0.5, a slope of 1.5 on ``x0`` and none on ``x1``, and
-    prints the coefficients found. The L1 penalty zeroes ``x1``'s:
+    Fit a logistic regression with an L1 penalty that zeroes the noise feature
+    ``x1``:
 
     .. code-block:: python
 
@@ -1154,7 +704,7 @@ def ftrl(
 
         click = rp.spec.ftrl(
             "click", targets=["y"], features=["x0", "x1"], half_life=float("inf"),
-            l1=50.0,                              # zeroes a coefficient whose evidence is below it
+            l1=50.0,                              # zeroes a coefficient with weak evidence
         )
         bank = rp.ModelBank([click])
         bank.fit(pl.scan_parquet("clicks.parquet"))  # learn every row, keep no output
@@ -1169,95 +719,63 @@ def ftrl(
 
     .. rubric:: See also
 
-    - :func:`lasso`, an L1 penalty on the mean scale, solved on running
-      sums.
-    - :func:`sgd`, gradient steps under other losses.
+    - :func:`lasso` — L1-penalized regression on the mean scale solved on running sums.
+    - :func:`sgd` — stochastic gradient descent with other losses and slope constraints.
+    - :func:`glm` — second-order IRLS logistic, Poisson, and Tweedie regression.
 
     .. rubric:: Notes
 
-    **Under a half-life.** The sums decay on the model's clock like every
-    other model's. The fit after a row the target is learned from minimizes
-    FTRL's discounted objective: round 0's proximal term ``(beta / alpha) |b|^2 / 2``
-    and every row's linearized loss and proximal step are each weighted by
-    their age on the clock, while ``l1`` and ``l2`` act at fixed mass on the
-    slopes alone. Because ``beta / alpha`` ages out and the intercept is not
-    penalized, rare-event rates and non-zero levels do not suffer permanent
-    shrinkage toward 0.5 or 0. An explicit ``l2 > 0`` acts on the slopes as
-    a steady-state mean-scale ridge of ``(1 - f) * l2``, ``f`` the decay
-    factor over one row's clock. Without a half-life, with
+    **Discounted objective and Fisher variance.** Under a finite half-life,
+    round 0's proximal prior ``(beta / alpha) ||b||^2 / 2`` and every row's
+    linearized loss age together by ``λ``, while ``l1`` and ``l2`` stay fixed
+    mass on slopes only. Because ``beta / alpha`` ages out and the intercept
+    is unpenalized, rare-event base rates and non-zero levels do not suffer
+    permanent shrinkage toward ``0.5`` or ``0``. Clamping log-odds ``z . b``
+    to ``+/- 30`` keeps logistic probabilities strictly inside ``(0, 1)`` so
+    gradients never underflow on separable windows. Under decayed logistic
+    loss, accumulating predictable Fisher information ``p(1 - p)(z_i w)^2``
+    instead of realized ``g_i^2`` removes denominator-label correlation so
+    rare-event probabilities remain unbiased. Without decay, setting
     ``fit_intercept = False`` and ``standardize = False`` (or ``l1 = l2 = 0``
-    and ``standardize = False``), the fit is the ``FTRLProximal`` of the
-    Python library river, to 1e-12 row for row.
+    and ``standardize = False``) matches ``river``'s ``FTRLProximal`` row for
+    row to ``1e-12``.
 
-    **Breaks.** Under a half-life the fit follows a break at the pace of its
-    steps, not of its half-life. A coefficient steps by its gradient over
-    the root of its recent squared gradients. Because ``n`` decays by ``f²``
-    alongside ``d`` decaying by ``f``, once those sums hold the break's large
-    gradients a coefficient closes on the break at about
-    ``alpha * sqrt(2 * (1 - f))`` a row, ``f`` the decay factor over one row's
-    clock, however large the error. Just after the break, before the sums
-    have grown, it moves faster, by up to ``alpha`` in one row. So
-    ``D / (alpha * sqrt(2 * (1 - f)))`` estimates the rows a break that moves
-    a coefficient by ``D`` takes to follow, and is not a bound. The large
-    gradients just after a break increase the sums that divide every step for
-    about a half-life; a larger ``alpha`` follows a break sooner and moves
-    more from row to row at its steady state.
+    **Tracking breaks.** Because ``n`` decays by ``f^2`` alongside ``d``
+    decaying by ``f`` (one-row decay factor), once large post-break gradients
+    fill ``n`` a coefficient moves roughly ``alpha * sqrt(2 * (1 - f))`` per
+    row (up to ``alpha`` on the first rows right after the break). A shift of
+    size ``D`` therefore takes roughly ``D / (alpha * sqrt(2 * (1 - f)))``
+    rows to follow.
 
-    **Rows the target is not learned from.** The model learns nothing
-    about the target from some rows: a row where it is absent, a row of
-    weight 0, and a row whose squared gradient would overflow. Each
-    leaves the sums as the last row the target was learned from left them.
-    So the fit does not move, as :func:`ewridge`'s does not, and a row of
-    weight 0 leaves the clock where it was, as in every model. The next row the
-    target is learned from is predicted with that fit, then ages the sums by
-    the whole clock since and learns. Because ``zz`` and ``d`` age together,
-    the intercept and any unpenalized slope stand across a gap rather than
-    collapsing toward zero, and after a gap that empties the sums the next
-    step is at most ``alpha`` a coordinate.
+    **Skipped rows and gaps.** Rows with a null target, zero weight, or an
+    overflowing squared gradient leave ``zz``, ``n``, and ``d`` untouched.
+    Zero-weight rows do not advance the clock. On the next learned row, ``zz``
+    and ``d`` decay together across the elapsed gap so the intercept and
+    unpenalized slopes hold their values instead of collapsing toward zero;
+    if a huge gap empties the sums, the next coordinate step is at most
+    ``alpha``.
 
-    **Weights and the penalties.** A row's weight is an importance weight,
-    as in the learner Vowpal Wabbit: the gradient carries it, against
-    penalties in absolute weight. So a heavier stream overcomes ``l1`` and
-    ``l2`` sooner. On the slopes, ``l1`` and ``l2`` are a prior of fixed
+    **Weights and penalties.** Row weights act as importance weights (as in
+    Vowpal Wabbit), scaling gradients against fixed-mass penalties. On the
+    slopes, ``l1`` and ``l2`` are a prior of fixed
     mass against evidence that grows with weight and density, which FTRL's
-    regret bound rests on. So under a half-life the effective slope penalty
-    is ``l1 / W`` for the weight ``W`` the half-life holds, and more rows in
-    a half-life, or heavier ones, outweigh it sooner. For a penalty on the
-    mean scale, invariant to both, use :func:`lasso`.
+    regret bound rests on. Under a finite half-life holding total weight
+    ``W``, the effective mean-scale L1 penalty is ``l1 / W`` and the effective
+    mean-scale L2 ridge is ``(1 - f) * l2``, so heavier or denser streams
+    outweigh both penalties sooner. For a mean-scale L1 penalty invariant to
+    both, use :func:`lasso`.
 
-    **Units.** A slope is ``zz_i`` over ``r_i + l2``, and ``g_i`` is the
-    target (a probability, under the logistic loss) times the feature, at
-    the row's weight. With ``standardize = False``, ``beta`` is in the units
-    of ``sqrt(n_i)``, a gradient, ``alpha`` in the coefficient's, the target
-    per unit of the feature, ``l1`` in the summed gradient's, and ``l2`` in
-    ``r_i``'s, the feature squared; with ``fit_intercept = False``, every
-    feature scaled by ``c`` fits the same model at ``alpha / c``,
-    ``beta * c``, ``l1 * c`` and ``l2 * c**2``. With ``standardize = True``
-    (the default), every feature enters in units of its running spread, so
-    predictions are equivariant to per-feature scaling and shifts.
-
-    **Standardizing.** ``l1`` zeroes a slope in the units it is learned in,
-    and the per-coefficient rate does not make the fit invariant to a
-    feature's scale. On raw features (``standardize = False``), the scale
-    decides which coefficients survive: a feature measured in thousandths
-    has gradients a thousandth the size of the same feature measured in
-    units, and a feature at a level ``L`` carries its coefficient error at
-    ``L`` times its size. Under ``standardize = True`` (the default), the
-    update of *The update* runs unchanged on ``z = [1, z_1, ...]``, the row
-    standardized, and the fit stays in those coordinates, where ``l1`` and
-    ``l2`` act on the slopes. ``coef`` reads it out in the features' own
-    units with the moments as they stand: ``b_i = beta_i / s_i`` and the
-    intercept ``beta_0 - sum_i m_i b_i``, so a slope ``l1`` zeroes is 0 in
-    either. The fit is not moved to the features' own units once the moments
-    settle, as :func:`sgd`'s is: FTRL's coefficients are a closed form of its
-    running sums, recomputed every row, with no coefficients of their own to
-    carry into those units. The trade-off is that under a finite half-life
-    the moments keep moving, and a prediction moves with them though no row
-    was learned (248 noise variances of out-of-sample error at R² 0.99998
-    and a half-life of 50 in :func:`sgd` before its fit was held); set
-    ``standardize = False`` and scale features upstream when that matters.
-    Without a half-life the moments settle, and the fit is FTRL on the
-    standardized features.
+    **Units and standardization.** Under ``standardize = False`` with
+    ``fit_intercept = False``, scaling every feature by ``c`` yields the exact
+    same fit under ``alpha / c``, ``beta * c``, ``l1 * c``, and
+    ``l2 * c ** 2``. Under ``standardize = True`` (the default), updates stay
+    in standardized coordinates and ``coef`` maps them to raw feature units on
+    readout (``b_i = beta_i / s_i``, ``b_0 = beta_0 - sum_i m_i b_i``) so a
+    zeroed slope is zero in both coordinate systems. Because FTRL recomputes
+    coefficients in closed form from ``zz`` and ``d`` on every row, running
+    moment drift under a short half-life moves predictions slightly even when
+    no target arrives; set ``standardize = False`` and scale features upstream
+    if exact invariance on very high-R² streams is needed.
     """
     model: dict[str, Any] = {
         "type": "ftrl",
@@ -1291,129 +809,103 @@ def pa(
     average: bool = False,
     **common: Unpack[CommonKwargs],
 ) -> dict[str, Any]:
-    """Passive-aggressive regression, which moves the fit by the smallest step that
-    brings each row within a margin of its target.
+    """Fit a linear regression by passive-aggressive updates that enforce a residual margin.
 
-    Use it for a fit in O(k) time a row, ``k`` the number of features, with no
-    learning rate to tune. A row whose prediction is within ``eps`` standard
-    deviations of its target moves nothing, and any other row moves the fit
-    toward it by the smallest change, capped by ``c`` under ``pa1`` and damped
-    under ``pa2`` (Crammer et al. 2006). Use :func:`sgd` for other losses or a
-    learning rate, and :func:`ewridge` for an exact fit on running sums.
+    Reach for ``pa`` when you want an O(k) per-row linear update with no
+    learning rate to tune. Rows inside the margin leave the fit untouched,
+    while rows outside move it by the smallest step that closes the gap,
+    capped under ``"pa1"`` or damped under ``"pa2"`` (Crammer et al. 2006).
+    Use :func:`sgd` for other losses or explicit schedules, and :func:`ewridge`
+    for an exact quadratic fit on running sums.
 
     .. rubric:: Parameters
 
-    The stream parameters every builder takes, such as ``clock``,
-    ``half_life``, ``gap_cap``, ``min_weight``, ``group`` and the
-    diagnostics, are in :mod:`rheon.spec`. This model's own:
+    Shared stream parameters (``clock``, ``half_life``, ``gap_cap``,
+    ``min_weight``, ``group``, and diagnostic switches) are documented in
+    :mod:`rheon.spec`. Here ``min_weight`` counts decayed weight on rows where
+    the target is present, while ``weight_sum`` counts all rows. In the
+    update, row weights below 1 scale the step proportionally and weights
+    above 1 are capped at 1 so a heavy row cannot overshoot the margin
+    constraint (``weight_sum``, the scaler, and ``sigma`` still use the full
+    weight).
 
     ``mode``
-        ``"pa"``, ``"pa1"`` (the default) or ``"pa2"``. Prefer the bounded
-        modes when outliers are possible: plain ``"pa"`` moves the fit as far
-        as it takes to satisfy a single bad row.
+        Passive-aggressive variant: ``"pa"`` (unbounded), ``"pa1"`` (default,
+        step capped at ``c``), or ``"pa2"`` (step damped by ``1 / (2c)``).
+        Prefer ``"pa1"`` or ``"pa2"`` when outliers are possible because plain
+        ``"pa"`` jumps as far as needed to satisfy a single bad row.
     ``c``
-        Under ``pa1``, the cap on the step size ``tau``. It is in the
-        target's units over the units of ``q``, the row's squared length:
-        the features' squared units, or none under ``standardize``, where
-        ``c`` is in the target's units alone. So what the cap does depends
-        on the target's scale (*c and the target's units* in Notes). Under
-        ``pa2``, ``c`` sets the damping ``1 / (2c)`` added to ``q``, in
-        ``q``'s units and free of the target's. Default 1.0, which caps a
-        step of ``pa1`` at one unit of the target per unit of ``q``. Above
-        0. ``inf`` caps nothing, so either bounded mode is then ``"pa"``.
-        ``"pa"`` reads no ``c`` and refuses one.
+        Aggressiveness parameter, above 0 or ``inf`` for unbounded updates
+        (equivalent to ``"pa"``). Default ``1.0``. Under ``"pa1"``, ``c`` caps
+        ``tau`` in target units over squared feature length (target units alone
+        under ``standardize = True``); under ``"pa2"``, ``1 / (2c)`` damps the
+        denominator independently of target scale. Refused beside
+        ``mode = "pa"``.
     ``eps``
-        The margin, in units of ``sigma``, the target's own exponentially
-        weighted (EW) standard deviation: a row whose prediction is inside it
-        moves nothing. Finite and at least 0. Default 0.01: residuals under 1%
-        of the target's own spread do not move the fit. On a target a fit
-        predicts closely, the default margin can be many noise standard
-        deviations wide (*The margin* in Notes).
+        Half-width of the dead-zone margin in units of ``sigma``, the target's
+        EW standard deviation. Finite and at least 0; default ``0.01``
+        (residuals below 1% of ``sigma`` leave the fit unchanged). On very
+        high-R² streams, a wide margin spans multiple noise standard
+        deviations and can freeze updates early.
     ``coef_min``, ``coef_max``, ``coef_sum``
-        Constraints on the slopes, exactly as for :func:`sgd`. Default: no
-        constraint. The projection follows each step, so the step does not
-        meet the row's margin exactly: it is the closest feasible
-        coefficient to the one that would. A truth outside the feasible set
-        is never reached, so the model keeps stepping against the walls. A
-        small ``c`` keeps those steps small.
+        Box bounds and linear sum constraint on slopes (the intercept stays
+        unconstrained), exactly as in :func:`sgd`. Default ``None``. Each
+        step is projected onto the feasible set in Euclidean norm; if the true
+        coefficients lie outside the feasible set, use a small ``c`` to keep
+        boundary steps small.
     ``standardize``
-        Take the step in standardized coordinates, with :func:`sgd`'s scaler,
-        its rule and its warm-up. Each row is standardized against the
-        running moments with the row admitted, ``z_i = (x_i - m_i) / s_i``
-        (``z_i = x_i / s_i``, the root mean square, without an intercept),
-        and a box or a sum is projected with its bounds carried over. Default
-        ``True``. Without it, ``q`` and ``c`` are in the features' units, so
-        one feature in thousands makes every step tiny and one in
-        thousandths makes the cap bind on most steps. Once the scaler has
-        warmed up, a change in the moments moves no prediction
-        (*Standardizing* in Notes).
+        Standardize features using :func:`sgd`'s EW scaler and warm-up rule so
+        ``q`` and ``c`` are not distorted by differing feature scales. Default
+        ``True``. Once moment estimates stabilize, coefficients are held in
+        raw feature units so later moment drift does not perturb predictions.
     ``average``
-        Serve a decay-weighted Polyak-Ruppert running average of the live
-        iterates instead of the latest iterate (matching scikit-learn's
-        ``SGDRegressor(average=True)`` under ``half_life = inf``). Default
-        ``False``.
-
-    ``min_weight`` counts the rows the target was present on, at their
-    weights, decayed, where ``weight_sum`` counts every row, so rows with a
-    null target do not warm up coefficients they never moved.
-
-    A row's weight below 1 scales ``tau``, so a half-weight row moves the
-    fit half as far. In the step, a weight above 1 counts as 1, though
-    ``weight_sum``, each target's weight, the scaler and ``sigma`` take the
-    full weight. In a model that keeps running sums, a row of weight 2
-    counts as two rows of weight 1. Here the step aims at the row's
-    constraint, so a weight past 1 would overshoot. A constant weight of 2
-    would make the plain ``"pa"`` step oscillate without settling. The
-    coefficients do not decay, so one very heavy row would move the fit with
-    no way back.
+        Serve a decay-weighted Polyak-Ruppert running average of the iterates
+        instead of the latest iterate. Default ``False``.
 
     .. rubric:: Output
 
-    One output column, named after the spec, whose value in each row is a
-    record of these fields. `docs/OUTPUTS.md#pa
-    <https://github.com/rheon-dev/rheon/blob/main/docs/OUTPUTS.md#pa>`_
-    gives each field's type and when it is null:
+    One output column named after the spec containing a struct with the fields
+    below. See `docs/OUTPUTS.md#pa
+    <https://github.com/rheon-dev/rheon/blob/main/docs/OUTPUTS.md#pa>`_ for
+    exact types and null rules:
 
     ``pred_<t>``, ``resid_<t>``
-        Per target: the prediction, and ``y - pred`` where the target is not
-        null.
+        Per-target out-of-sample prediction and residual ``y - pred`` where
+        the target is non-null.
     ``weight_sum``
-        The weight the model has accumulated before the row and before the
-        row's own decay.
+        Total decayed weight seen before the current row and before the
+        current row's decay.
     ``settled_frac``
-        How far the model had come toward its steady state under decay
-        before the row.
+        Fraction of steady-state weight reached under decay before the row.
     ``withheld_reason``
-        Why the row's predictions were withheld, null where they were not:
-        a reason of the shared gates (:mod:`rheon.spec`), such as
-        ``below_min_weight`` on the first rows under the default
-        ``min_weight``.
+        Reason predictions were withheld on this row, or null when served
+        (for example, ``below_min_weight`` during warm-up; see
+        :mod:`rheon.spec`).
     ``coef``
-        Per target, the intercept (unless ``fit_intercept=False``) then one
-        entry per feature, after the row is learned (:func:`coef_index`).
+        Per-target coefficients in the caller's units after the row update
+        (intercept first when enabled, then features; see :func:`coef_index`),
+        satisfying any slope constraints.
 
-    plus the fields of the diagnostics switched on, as
-    :mod:`rheon.spec` describes them.
+    Enabled diagnostic switches append their shared fields (:mod:`rheon.spec`).
 
     .. rubric:: Raises
 
-    As every builder does (:mod:`rheon.spec`), and ``ValueError``
-    naming the problem for:
+    In addition to the shared builder checks (:mod:`rheon.spec`), raises
+    ``ValueError`` for:
 
-    - a ``mode`` other than ``"pa"``, ``"pa1"`` or ``"pa2"``;
-    - a ``c`` not above 0, and any ``c`` beside ``mode="pa"``, which reads
-      none;
-    - an ``eps`` not finite or below 0;
-    - ``coef_min``, ``coef_max`` and ``coef_sum``, checked as for
-      :func:`sgd`.
+    - a ``mode`` other than ``"pa"``, ``"pa1"``, or ``"pa2"``;
+    - ``c <= 0``, or any ``c`` passed beside ``mode = "pa"``;
+    - ``eps`` not finite or ``< 0``;
+    - invalid ``coef_min``, ``coef_max``, or ``coef_sum`` (same checks as
+      :func:`sgd`).
 
-    .. rubric:: The update
+    .. rubric:: Update equation
 
-    Here ``z`` is the row's features, the intercept's 1 inside it, ``b``
-    the coefficients, ``w`` the row's weight and ``p = z . b`` the
-    prediction. ``sigma`` is the target's own EW standard deviation as the
-    row arrives, ``loss = max(0, |y - p| - eps * sigma)`` and
-    ``q = ||z||^2``:
+    Let ``z`` be the feature vector (with leading ``1`` for an intercept, and
+    standardized when ``standardize = True``), ``b`` the coefficients, ``w``
+    the row weight, ``p = z . b`` the prediction, ``sigma`` the target's EW
+    standard deviation before the row,
+    ``loss = max(0, |y - p| - eps * sigma)``, and ``q = ||z||^2``:
 
     .. code-block:: text
 
@@ -1422,24 +914,20 @@ def pa(
         pa2   tau = loss / (q + 1 / (2c))    (damped by c)
         b    += min(w, 1) * tau * sign(y - p) * z
 
-    That is the step with ``standardize=False``, ``z = [1, x]``. Under
-    ``standardize``, the default, ``z`` is the row standardized. Once the
-    scaler has warmed up, the coefficients are held in the caller's units,
-    the prediction is ``p = [1, x] . b``, and the step is mapped into the
-    caller's units by the row's own means ``m_i`` and standard deviations
-    ``s_i``:
+    After moment warm-up under ``standardize = True``, coefficients live in
+    raw feature units, ``p = [1, x] . b``, and the step maps back via the
+    row's EW means ``m_i`` and scales ``s_i``:
 
     .. code-block:: text
 
-        step  = min(w, 1) * tau * sign(y - p)
-        b_i  += step * z_i / s_i
-        b_0  += step - sum_i m_i * step * z_i / s_i
+        step = min(w, 1) * tau * sign(y - p)
+        b_i += step * z_i / s_i
+        b_0 += step - sum_i m_i * step * z_i / s_i
 
-    .. rubric:: Example
+    .. rubric:: Examples
 
-    This code fits a plane with an intercept of 1 and slopes of 2 and -0.5,
-    each step capped at 0.1, and prints the coefficients found at the last
-    row:
+    Fit a plane with step size capped at ``0.1`` and print the final
+    coefficients:
 
     .. code-block:: python
 
@@ -1452,7 +940,7 @@ def pa(
 
         pa = rp.spec.pa(
             "pa", targets=["y"], features=["x0", "x1"], half_life=200.0,
-            mode="pa1", c=0.1,                    # each step is capped at c
+            mode="pa1", c=0.1,                    # cap each step at c
         )
         bank = rp.ModelBank([pa])
         bank.fit(pl.scan_parquet("pa.parquet"))  # learn every row, keep no output
@@ -1467,184 +955,38 @@ def pa(
 
     .. rubric:: See also
 
-    - :func:`sgd`, gradient steps with a learning rate, under several
-      losses, with the same scaler and constraints.
-    - :func:`ewridge`, an exact fit on running sums.
+    - :func:`sgd` — gradient steps with a learning rate, more losses, and the same constraints.
+    - :func:`ewridge` — exact exponentially weighted ridge regression on running sums.
     - `pa in docs/models/regression.md
-      <https://github.com/rheon-dev/rheon/blob/main/docs/models/regression.md#pa--passive-aggressive-regression>`_:
-      recipes on data whose answer is known.
+      <https://github.com/rheon-dev/rheon/blob/main/docs/models/regression.md#pa--passive-aggressive-regression>`_
+      — worked recipes on known data.
 
     .. rubric:: Notes
 
-    **The margin's scale.** The margin, ``eps * sigma`` on each side of the
-    prediction, is a tube, as :func:`sgd`'s is. ``sigma`` is the target's
-    own EW standard deviation as the row arrives. It is the
-    spread of ``y`` around its EW mean, over the rows with the target and a
-    weight above 0, whatever the fit, each ``y`` joining after its own row
-    is judged. Before the target has a ``sigma`` above 0, which takes two
-    weighted rows of different values, the tube has no width and every row
-    moves the fit. A tube of 0.1 in the target's own units would hold a
-    target in hundredths on every row: passive forever, every prediction
-    0.0 and R² -0.05, where the same target unscaled reached 0.96.
+    **Margin scale and target units.** ``sigma`` tracks the target's EW
+    standard deviation around its EW mean over positive-weight rows with a
+    target; before two distinct target values arrive, the margin has zero
+    width. In noise standard deviations, the margin width is
+    ``eps / sqrt(1 - R^2)`` (about ``0.067`` at ``R^2 = 0.978`` and ``2.2``
+    at ``R^2 = 0.99998`` for ``eps = 0.01``). Under ``"pa"`` and ``"pa2"``,
+    scaling the target by ``a`` scales predictions and coefficients by ``a``
+    exactly; under ``"pa1"``, ``c`` sits in target units over ``q``, so target
+    scaling is equivariant only while the cap does not bind.
 
-    ``sigma`` is not a scale of the residuals, such as the one
-    :func:`huber`'s cut is drawn in. The fit starts from zero coefficients, so its first residuals
-    are the target's whole level. On a target at 1,000 with a spread of 2
-    they put the residual's standard deviation near 1,000, so a tube of
-    ``eps = 0.1`` drawn in it would be about 100 wide and hold every row.
-    Without decay it would never narrow: R² -52 at a half-life of 1e9.
+    **Drifting levels.** Because coefficients start at zero and ``"pa1"`` caps
+    intercept moves near ``c`` per row, a drifting target level lags when
+    ``c`` is small or ``eps * sigma`` is inflated by the trend. Increase ``c``
+    or difference the target and drifting features (``y - y.shift(1)``) so the
+    model predicts changes rather than levels.
 
-    **c and the target's units.** ``pa1``'s ``tau`` is in the target's
-    units over ``q``'s, so a cap of 1 caps every step of a target in
-    thousands and none of a target in thousandths. The figures in *The
-    margin* are for a target of spread about 2.
-    ``pa2``'s ``c`` is added to ``q`` as ``1 / (2c)``, in ``q``'s units, so
-    it is free of the target's. Under ``"pa"`` and ``"pa2"`` a target scaled
-    by ``a`` fits as the unscaled one, scaled by ``a``. Under ``"pa1"`` it does
-    so only while the cap does not bind.
-
-    **The margin.** In units of the noise, on a target a fit predicts to
-    R², ``sigma`` is the noise's standard deviation over ``sqrt(1 - R²)``,
-    so the tube is ``eps / sqrt(1 - R²)`` noise standard deviations wide. At
-    the default 0.01:
-
-    .. list-table::
-       :header-rows: 1
-
-       * - R²
-         - 0.5
-         - 0.978
-         - 0.9975
-         - 0.9998
-         - 0.99998
-       * - the tube, in noise standard deviations
-         - 0.014
-         - 0.067
-         - 0.20
-         - 0.71
-         - 2.2
-
-    A tube well inside the noise damps nothing: every row outside it is
-    projected onto its edge, and only a cap that binds damps then. A wider
-    tube damps too, while the cap does not bind: the fit moves only on the
-    rows in the noise's tails, and they keep pulling it back. But a tube
-    many noise standard deviations wide holds the fit wherever it first
-    lands inside it. Measured (``pa1``, one feature, a target of spread
-    about 2, no decay; the out-of-sample error above the noise, in noise
-    variances, median over seeds):
-
-    .. list-table::
-       :header-rows: 1
-
-       * - R²
-         - the defaults
-         - ``c = 0.1``
-         - ``eps = 0.1``
-         - ``eps = 0.5``
-       * - 0.978
-         - 1.16
-         - 0.34
-         - 0.59
-         - 0.07
-       * - 0.99998
-         - 0.14
-         - 0.14
-         - 36 (21 to 335)
-         - 1,195
-
-    At R² 0.978 the default tube, 0.067 noise standard deviations, damps
-    nothing, and a cap of 1 binds on few rows of a target of spread 2: a cap
-    of 0.1 or a wider tube damps more. At R² 0.99998 the default tube is 2.2
-    noise standard deviations and no cap binds. A tube of 0.1 (22 of them)
-    or 0.5 holds the fit wherever it first lands, from 21 to 335 noise
-    variances over 20 seeds at 0.1. Over 108 streams and the three modes,
-    the default had the smallest worst regret (R² from 0.5 to 0.99998, a
-    level of 0 or plus or minus 1,000, a half-life of 50, 500 or none, one
-    feature or five). The default was also measured against a tube drawn
-    in the residuals' spread, capped by the target's spread. Without decay,
-    that spread kept the large residuals of the first rows forever: under
-    ``pa2`` it left a target at a level of 1,000 at R² 0.76 to 0.80.
-
-    **On a level that moves, give a larger c or difference the target.**
-    The fit starts from zero coefficients, and a ``pa1`` cap of 1 moves the
-    intercept about one unit a row. On a target falling from 1,000 to -1,000
-    at 0.5 a row (half-life 200, noise 0.3), the intercept stood at 51.6 at
-    row 50 and 401 at row 400, and met the level near row 680. With the
-    level as a feature too, the capped steps, mapped into the caller's units
-    through the scaler, swung the fit far past the level instead. A drift
-    that the intercept carries alone keeps a lag at any ``c``: 2.2 on
-    average over rows 800 to 1,600 at ``c = 1000``. About half of it is the
-    tube, ``eps * sigma``, whose ``sigma`` holds the drift (97 to 135 here).
-    With ``eps = 0`` the lag was 1.1. Differencing the target and the moving
-    features, ``y - y.shift(1)``, takes the level out of the fit: the level
-    is then the last row's ``y`` plus the predicted change, and the change
-    carries noise of 0.42 here. Measured as ``pred - y``:
-
-    .. list-table::
-       :header-rows: 1
-
-       * - the run
-         - row 800
-         - row 1,600
-         - every row within 3 from row
-       * - the defaults, the level a feature
-         - 1,402
-         - -2.6
-         - 2,541
-       * - ``c = 10``, the level a feature
-         - 0.70
-         - 1.1
-         - 467
-       * - ``c = 1000``, the level a feature
-         - -0.51
-         - -0.61
-         - 11
-       * - the defaults, the level the intercept's alone
-         - 1.3
-         - 2.1
-         - never: 2.7 rms over rows 800 to 1,600
-       * - differenced, the level read back
-         - -0.73
-         - -0.05
-         - 12
-
-    **Decay.** The coefficients keep no running sums, so there is nothing in
-    them for the clock to decay: each step moves the fit toward the current row
-    and keeps nothing else, and older rows survive only through the coefficients
-    they left behind. The clock decays ``weight_sum`` and each target's own
-    weight, which ``min_weight`` reads, so ``min_weight`` means the same thing
-    as in every model. It decays the scaler and ``sigma`` too. The coefficients
-    have no half-life.
-
-    **Standardizing.** Until every feature's variance is known to a relative
-    standard error of 0.3, read from the rows' own terms of it as for
-    :func:`sgd`, the coefficients are held in the standardized coordinates
-    and read back in the caller's units through the moments as they stand.
-    On the row every scale is known, the coefficients are
-    converted to the caller's units once, and from then on held there, the
-    step mapped into them as *The update* shows. The step still puts the
-    row where the update's equations say. The row's change of prediction is
-    ``step * ||z||^2``, so an uncapped step at weight 1 leaves it on the
-    tube's edge, and one at weight ``w < 1`` goes that fraction of the way.
-    The prediction reads no moment, so a change in the moments moves none
-    of it. The alternative, a fit read through the moments as they stand,
-    lets a finite half-life's own wander in the moments move every
-    prediction. At a half-life of 50 and R² 0.99998 that cost 31.8 noise
-    variances of out-of-sample error above the noise, where the fit without
-    ``standardize`` had 0.18. Past the warm-up a box or a sum bounds the
-    coefficients in the caller's units and is projected as for :func:`sgd`.
-    The scaler reads each row in the stream's own unit of weight, one
-    row's of the stream, and its history keeps at least that weight into
-    any row, as for :func:`sgd` (*Decay and the rate* there). The step is
-    divided by the row's scale, and after a long gap a history decayed to
-    almost nothing read the row against a scale of one row: over rows 6 to
-    100 after a gap of 30 half-lives or more the error at the 99th
-    percentile over seeds was up to 6,000 times that of the same stream
-    with no gap, and is now within 1.1 times of it. At weights of 1/8 on 8
-    features the row, read at weight 1, was too large a share of the
-    moments, and the error was 1,720 noise variances; read in the stream's
-    unit it is 0.097, and at constant weights of 1 or more every prediction
-    is the one at weights of 1, to the bit.
+    **Decay and standardization.** Coefficients keep no running sums and do
+    not decay; ``half_life`` decays ``weight_sum``, ``min_weight``, the
+    feature scaler, and ``sigma``. Standardization uses :func:`sgd`'s warm-up
+    criterion (relative standard error of feature variance below ``0.3``) and
+    post-gap history floor (retaining at least one stream-unit row weight
+    ``w1``), converting coefficients once to raw units after warm-up so later
+    moment drift does not move predictions and long gaps keep error within
+    1.1x of a gap-free stream.
     """
     model: dict[str, Any] = {
         "type": "pa",

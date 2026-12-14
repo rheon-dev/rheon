@@ -27,147 +27,109 @@ def isotonic(
     closed: Literal["right", "both"] = "right",
     **common: Unpack[CommonKwargs],
 ) -> dict[str, Any]:
-    """Isotonic regression of each target on one feature: the best
-    monotone function of the feature, fitted to the rows before each row.
+    """Monotone isotonic regression of each target on a single feature.
 
-    Use it as a monotone calibrator (for example, turning a score into a
-    probability), fitting scikit-learn's ``IsotonicRegression`` to each
-    target's prior rows and weights (pooling equal values only, not values
-    within ``1e-15``). A continuous feature needs a window (``window_rows``
-    or ``window_size``) or upstream rounding (for example
-    ``pl.col("score").round(3)``), since without a window every distinct value
-    is kept per target up to ``max_state_bytes`` (resumable under a larger
-    cap).
+    Use it as an online monotone calibrator (for example, mapping a raw score to
+    a probability) matching scikit-learn's ``IsotonicRegression`` on prior rows.
+    For a continuous feature, pass a hard window (``window_rows`` or
+    ``window_size``) or round the feature beforehand with Polars (such as
+    ``pl.col("score").round(3)``) so distinct values stay within
+    ``max_state_bytes``. Use :func:`marginal` for a non-monotone 1D curve or
+    :func:`ew_class` for multi-feature classification.
 
     .. rubric:: Parameters
 
-    The stream parameters every builder takes, such as ``clock``, ``group``
-    and ``weight``, are in :mod:`rheon.spec`. ``half_life`` or ``lam``
-    weighs each row by its decay; unset, every row counts alike, as in
-    scikit-learn's fit. A row's ``weight`` is its weight in the fit; scaling
-    every weight changes nothing but ``weight_sum``. A row of weight 0
-    counts in no clock and is in no window, and a row whose target is null
-    adds nothing to that target's fit; both are still read.
+    Shared stream parameters (``clock``, ``half_life``, ``lam``, ``gap_cap``,
+    ``group``, ``weight``, ``min_weight``, and diagnostics) are documented in
+    :mod:`rheon.spec`. Omitting ``half_life`` and ``lam`` weights every row
+    equally (matching scikit-learn). Scaling all row weights changes only
+    ``weight_sum``; weight-``0`` rows and null targets are predicted without
+    learning or entering a hard window.
 
-    This model's own parameters:
-
+    ``targets``
+        Target columns to calibrate independently against the feature.
     ``features``
-        The one column each target is a monotone function of, such as the
-        score to calibrate.
+        Single-element list naming the feature column each target is a monotone
+        function of.
     ``increasing``
-        Fit a non-decreasing function (``True``, the default) or a
-        non-increasing one (``False``).
+        Fit a non-decreasing function when ``True`` (the default) or a
+        non-increasing function when ``False``.
     ``y_min``, ``y_max``
-        Clip the fit below and above, as scikit-learn's do; each a finite
-        number, ``y_min`` at most ``y_max``. Unset, no clip.
+        Optional finite lower and upper bounds clamping fitted predictions,
+        requiring ``y_min <= y_max``. Defaults to ``None`` (unclipped).
     ``out_of_bounds``
-        What a feature value outside the range of the rows learned reads:
-        ``"nan"``, scikit-learn's default, withholds it; ``"clip"`` reads the
-        fit at the nearer end of the range, usually what a calibrator wants.
+        Behavior when a row's feature lies outside the learned feature range:
+        ``"nan"`` (the default, withholding the prediction as
+        ``not_identified``) or ``"clip"`` (evaluating at the nearest fitted
+        endpoint, usually preferred for calibration).
     ``window_rows``
-        Fit the last this many rows of positive weight alone. Its rows are
-        checked against ``max_state_bytes`` when the spec is built. Refused
-        beside ``window_size``.
+        Hard window keeping only the last ``window_rows`` positive-weight rows.
+        Size is checked against ``max_state_bytes`` when the spec is built.
+        Refused beside ``window_size``. Defaults to ``None``.
     ``window_size``
-        Fit the rows of the last this long on the clock alone: a number of
-        the clock column's units (rows when the spec has no clock), or a
-        duration on a temporal clock. The data decides how many rows that
-        is, so they are checked as the rows go in (see ``max_state_bytes``).
-        Either window may sit beside a ``half_life``: the rows in the window
-        are then weighed by their decay.
+        Hard window keeping rows within this age in clock units (rows without a
+        ``clock``, or a duration on a temporal clock). May be combined with
+        ``half_life`` to apply exponential decay inside the hard window. Checked
+        live against ``max_state_bytes``. Refused beside ``window_rows``.
+        Defaults to ``None``.
     ``closed``
-        Which edge of ``window_size`` holds the row exactly that old, in
-        Polars' words (``rolling_sum_by(closed=)``). ``"right"``, the
-        default, keeps the rows less than ``window_size`` old; ``"both"``
-        keeps that row too and is refused without ``window_size``.
+        Boundary inclusion for ``window_size``, matching Polars
+        ``rolling_sum_by(closed=)``: ``"right"`` (the default, excluding rows
+        at exact age ``window_size``) or ``"both"`` (including them; refused
+        without ``window_size``).
     ``max_state_bytes``
-        The bytes a group's state may hold. Without a window the state
-        holds each distinct feature value once a target, 40 bytes each, and
-        under ``window_size`` each row in the window; the data decides how
-        many, so they are checked as the rows go in: the first row past
-        half of it is said in a notice, and a row that would pass it stops
-        the run with an error naming the group. Round the feature in the
-        query to bound its distinct values (``pl.col("score").round(3)``
-        holds at most 1,001 between 0 and 1), or give a window. Default
-        256 KB, ``262144``; at most the bank's ``max_total_bytes``.
+        Maximum state size per group in bytes, defaulting to ``262_144``
+        (256 KB) and bounded by the bank's ``max_total_bytes``. Emits a
+        readiness warning past half the cap and raises an error if a row would
+        exceed it; resuming under a larger cap continues cleanly.
 
     .. rubric:: Output
 
-    One output column, named after the spec, holds a record of these fields
-    in each row. `docs/OUTPUTS.md#isotonic
+    One output column named after the spec, containing these fields per row
+    (see `docs/OUTPUTS.md#isotonic
     <https://github.com/rheon-dev/rheon/blob/main/docs/OUTPUTS.md#isotonic>`_
-    gives each field's type and when it is null:
+    for full dtypes and null conditions):
 
     ``pred_<t>``
-        The fit of the target's rows before this one (the window's, under
-        a window) read at the row's feature. Null before the target's first
-        row, and under ``out_of_bounds="nan"`` at a feature outside the
-        range of its rows.
+        Monotone prediction for target ``<t>`` evaluated before learning the
+        row. Null before the first learned row, or outside the learned range
+        under ``out_of_bounds="nan"``.
     ``resid_<t>``
-        The target minus ``pred_<t>``.
+        Observed target minus ``pred_<t>``.
     ``weight_sum``
-        The weight of the rows the fit holds before the row: every learned
-        row's, decayed, or the window's.
+        Accumulated weight of learned rows (or hard-window rows) before the row.
     ``settled_frac``, ``withheld_reason``
-        As every model reports them (:mod:`rheon.spec`);
-        ``withheld_reason`` is ``"not_identified"`` on a row whose
-        prediction is null because the rows before it do not reach its
-        feature.
+        Standard readiness fields (:mod:`rheon.spec`). ``withheld_reason`` is
+        ``"not_identified"`` when no rows are learned yet or an out-of-range
+        feature is withheld under ``out_of_bounds="nan"``.
 
     .. rubric:: Raises
 
-    As every builder does (:mod:`rheon.spec`); and ``ValueError`` naming the
-    problem for ``features`` that is not one column, a ``y_min`` or
-    ``y_max`` that is not finite or a ``y_min`` above ``y_max``, an
-    ``out_of_bounds`` other than ``"nan"`` or ``"clip"``, a ``window_rows``
-    of 0, a ``window_size`` not above 0 and finite, the two windows
-    together, ``closed="both"`` without ``window_size``, a ``window_rows``
-    window past ``max_state_bytes``, or a ``max_state_bytes`` of 0.
-    ``fit_predict`` raises when a group's state would pass
+    Raises standard spec validation errors (:mod:`rheon.spec`), plus
+    ``ValueError`` when ``features`` does not have length 1, ``y_min`` or
+    ``y_max`` is non-finite or ``y_min > y_max``, ``out_of_bounds`` is neither
+    ``"nan"`` nor ``"clip"``, ``window_rows < 1``, ``window_size`` is not
+    finite and positive, both windows are set, ``closed="both"`` is set without
+    ``window_size``, ``max_state_bytes < 1``, or ``window_rows`` exceeds
+    ``max_state_bytes``. ``fit_predict`` raises if live state exceeds
     ``max_state_bytes``.
 
-    .. rubric:: The update
+    .. rubric:: Update equation
 
-    For target ``t`` and the rows ``(x_i, y_i, w_i)`` learned before the
-    row, each weight times its decay ``d_i`` (1 without a decay):
+    For target ``t`` and previously learned rows ``(x_i, y_i, w_i)`` with decay
+    factors ``d_i`` (``1`` when decay is off):
 
     .. code-block:: text
 
-        f_t  = argmin_f  sum_i w_i d_i (y_i - f(x_i))²
-               subject to f non-decreasing in x (non-increasing if not increasing)
-        f_t  ← min(max(f_t, y_min), y_max)
-        pred = f_t at the row's x, linear between the two nearest x fitted
+        f_t  = argmin_f  sum_i w_i * d_i * (y_i - f(x_i))^2
+               subject to f non-decreasing in x (or non-increasing if increasing=False)
+        f_t  <- min(max(f_t, y_min), y_max)
+        pred = f_t(x), linearly interpolated between the nearest fitted x values
 
-    The fit is scikit-learn's, within the rounding of its sums. Rows at
-    the same feature value are pooled first: their weights summed, their
-    value the weighted mean. Then pool-adjacent-violators runs over the
-    distinct values in order, merging each run of neighbors that breaks the
-    order into one block at its weighted mean. At a feature between two
-    fitted values the prediction is the line between them, and at a fitted
-    value that value (``numpy.interp``). With one distinct feature value
-    the fit is that value everywhere.
+    .. rubric:: Examples
 
-    **A row repairs the fit, it does not refit it.** A merge of
-    pool-adjacent-violators reads only the merged points, so a row learned
-    at one feature value leaves every block but the one holding that value
-    as it was: that block's points are pooled again, and the pieces merged
-    with their neighbors while they break the order. A row costs time in
-    proportion to the points of the blocks it touches, plus a search and
-    the move of the held values past its own. A block's value is the sum of
-    its points' weighted values over the sum of their weights, where scipy
-    sums each merge's mean times its weight, so the two agree within a few
-    units in the last place wherever blocks merge, and to the bit where no
-    point has been merged.
-
-    **The state** is, a target, each distinct feature value with its weight
-    and sum, or under a window each row in it; a decay keeps each weight
-    scaled from an origin on the clock that moves every 128 half-lives, so
-    no weight is rescaled on every row.
-
-    .. rubric:: Example
-
-    This code calibrates a score whose true probability is its square, and
-    prints the calibrated probability at three scores after 20,000 rows:
+    Calibrate a score whose true probability equals its square after 20,000
+    rows:
 
     .. code-block:: python
 
@@ -175,18 +137,18 @@ def isotonic(
 
         rng = np.random.default_rng(3)
         score = rng.uniform(0.0, 1.0, 20_000).round(2)
-        label = (rng.uniform(0.0, 1.0, 20_000) < score**2).astype(float)
-        frame = pl.DataFrame({"score": score, "label": label})
+        y = (rng.uniform(0.0, 1.0, 20_000) < score**2).astype(float)
+        frame = pl.DataFrame({"score": score, "y": y})
         frame.write_parquet("scores.parquet")
 
         model = rp.spec.isotonic(
-            "cal", targets=["label"], features=["score"], out_of_bounds="clip"
+            "cal", targets=["y"], features=["score"], out_of_bounds="clip"
         )
         bank = rp.ModelBank([model])
         bank.fit(pl.scan_parquet("scores.parquet"))
-        probe = pl.DataFrame({"score": [0.2, 0.5, 0.9], "label": [None] * 3})
+        probe = pl.DataFrame({"score": [0.2, 0.5, 0.9], "y": [None] * 3})
         out = bank.predict(probe).unnest("cal")
-        print([round(p, 2) for p in out["pred_label"]])
+        print([round(p, 2) for p in out["pred_y"]])
 
     .. code-block:: text
 
@@ -194,9 +156,28 @@ def isotonic(
 
     .. rubric:: See also
 
-    - :func:`marginal`, for a curve of a target against a feature that need
-      not be monotone.
-    - :func:`ew_class`, for a probability from several features at once.
+    - :func:`marginal` for a non-monotone 1D relationship against a feature.
+    - :func:`ew_class` for probability estimates from multiple features.
+    - `docs/how-to/calibrate-a-score-with-isotonic-regression.md
+      <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/calibrate-a-score-with-isotonic-regression.md>`_
+
+    .. rubric:: Notes
+
+    **Exact pooling and local repair.** Rows with identical feature values are
+    pooled by summing weights and weighted targets (only exact ties are pooled,
+    not values within ``1e-15``). Pool-adjacent-violators (PAV) merges adjacent
+    blocks that violate monotonicity into their weighted mean, and predictions
+    interpolate linearly between neighboring blocks (matching ``numpy.interp``
+    and scikit-learn within a few ulps of block-sum rounding). On each new row,
+    only the block containing the row's feature value is re-pooled and merged
+    with neighbors as needed, leaving untouched blocks intact.
+
+    **State layout and memory.** Without a hard window, each target stores one
+    entry per distinct feature value (40 bytes each); rounding to 3 decimals on
+    ``[0, 1]`` caps this at 1,001 entries. Under a hard window, the state stores
+    the active window rows. Under decay, weights are scaled from a shifting clock
+    origin moved every 128 half-lives so individual entries are never rescaled
+    every row.
     """
     model: dict[str, Any] = {
         "type": "isotonic",

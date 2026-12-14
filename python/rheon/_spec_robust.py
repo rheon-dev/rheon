@@ -36,259 +36,171 @@ def huber(
     norm: Literal["huber", "tukey", "andrews", "hampel", "ramsay"] | None = None,
     **common: Unpack[CommonKwargs],
 ) -> dict[str, Any]:
-    """Huber regression on running sums, which down-weights the rows a prediction misses by far.
+    """Robust M-estimation regression on running sums that down-weights large residuals.
 
-    Use it in place of :func:`ewridge` where a share of the rows are
-    outliers that would pull a least-squares fit. Use :func:`quantile` to fit
-    a quantile of the target, and :func:`sgd` with ``loss="huber"`` where
-    learning a row must take O(k) time for ``k`` features: this model takes
-    O(k²).
+    Use it instead of :func:`ewridge` when outliers would distort a
+    least-squares fit. Use :func:`quantile` to estimate a conditional quantile,
+    or :func:`sgd` with ``loss="huber"`` when you need O(k) per-row time instead
+    of O(k²).
 
     .. rubric:: Parameters
 
-    The stream parameters every builder takes, such as ``clock``,
-    ``half_life``, ``gap_cap``, ``min_weight``, ``group`` and the
-    diagnostics, are in :mod:`rheon.spec`. This model's own:
+    Shared stream parameters (``clock``, ``half_life``, ``lam``, ``gap_cap``,
+    ``min_weight``, ``group``, ``weight``, and diagnostics) are documented in
+    :mod:`rheon.spec`. ``min_weight`` counts each target's own decayed raw row
+    weights (not Huber-reweighted sums) and withholds output only; each target
+    also waits for one learned row per coefficient of its largest feature set
+    before its first solve.
 
+    ``targets``
+        Target columns to fit independently.
+    ``features``
+        Feature columns used for prediction.
     ``huber_delta``
-        The cut, in units of the residuals' scale ``s``, above 0: a residual
-        within it counts at full weight, and one beyond it pulls the fit less
-        the further it misses. Default depends on ``norm``: 1.345 for
-        ``"huber"`` (95% Gaussian efficiency, matching statsmodels' ``HuberT``
-        and scikit-learn's ``HuberRegressor`` 1.35), 4.685 for ``"tukey"``,
-        1.339 for ``"andrews"``, 2.0 for ``"hampel"``, and 0.3 for
-        ``"ramsay"``. ``inf`` cuts nothing (least squares), except under
-        ``"ramsay"`` where it is refused. :func:`sgd`'s ``huber_delta`` is the
-        same constant in the same unit.
-    ``norm``
-        The M-estimator weight function of ``u = |e| / s``, a row's weight
-        in the fit: ``"huber"`` (default, monotone), ``min(1, delta / u)``;
-        or one of four redescending norms matching
-        ``statsmodels.robust.norms``: ``"tukey"`` (biweight), ``(1 − (u /
-        delta)²)²`` within ``delta`` and 0 past it; ``"andrews"`` (wave),
-        ``sin(u / delta) / (u / delta)`` within ``π delta`` and 0 past it;
-        ``"hampel"`` (three-part), 1 to ``a = delta``, ``a / u`` to ``b = 2
-        delta``, ``a (c − u) / ((c − b) u)`` to ``c = 4 delta`` and 0 past
-        it; or ``"ramsay"``, ``exp(−delta · u)``. Redescending norms
-        warm-start their initial refit from a Huber fit so extreme outliers
-        cannot zero out every row. A row past a redescending cut weighs 0 in
-        the fit but still enters the scale, which is what lets a level shift
-        larger than the cut be followed at all: every row after it is
-        rejected until the scale has grown to meet it, which under the MAD
-        is when the rows after the shift hold half the scale's weight. With
-        ``half_life = inf`` and a million rows behind, that is a million
-        more; set ``huber_scale_half_life`` (or a half-life) beside a
-        redescending norm where the level can move. Huber's cut never weighs
-        0 and follows from the first row.
+        Robustness cutoff ``delta`` in units of the residual scale ``s`` (above
+        ``0``). Defaults by ``norm``: ``1.345`` for ``"huber"`` (95% Gaussian
+        efficiency, matching statsmodels ``HuberT``), ``4.685`` for ``"tukey"``,
+        ``1.339`` for ``"andrews"``, ``2.0`` for ``"hampel"``, and ``0.3`` for
+        ``"ramsay"``. Setting ``float("inf")`` disables down-weighting (least
+        squares), except under ``"ramsay"`` where ``inf`` is refused.
     ``huber_scale``
-        The scale ``s`` the cut is drawn in: ``"mad"`` (the default), the
-        exponentially weighted median of ``|e|`` over 0.6745, or ``"rms"``,
-        the exponentially weighted root mean square of the residuals about 0.
-        The MAD holds until half the weight is on outliers, where one wild row
-        sets the root mean square (*The scale* in Notes).
+        Residual scale estimator ``s``: ``"mad"`` (the default, EW median of
+        ``|e|`` divided by ``0.6745``, holding up to 50% outlier weight) or
+        ``"rms"`` (EW root mean square about zero, sensitive to single extreme
+        rows).
     ``huber_scale_half_life``
-        The scale's own memory, a half-life in clock units (a duration on a
-        temporal clock), above 0; ``inf`` forgets nothing. Default the spec's
-        ``half_life`` (or ``lam``). A scale memory shorter than the fit's
-        follows a level shift sooner, at the price of letting a longer burst
-        of outliers widen the cut (*A level shift* in Notes).
-    ``ridge``, ``ridge_factor``, ``standardize``, ``solve_every``, ``max_rows_between_solves``
-        As for :func:`ewridge`: an explicit ``ridge`` (finite and at least 0)
-        penalizes the mean-form Gram in the features' squared units (or
-        dimensionlessly under ``standardize=True``). When ``ridge`` is left
-        unset with ``standardize=False`` and ``ridge_scale="mean"``, the
-        default penalty scales each slope ``i`` by its variance
-        (``ridge_factor * c_ii``, defaulting to ``1e-6 * c_ii``) and drops a
-        zero-variance column (coefficient 0); smaller ``ridge_factor`` weakens
-        collinearity protection and larger ``ridge_factor`` shrinks slopes
-        further toward 0. ``ridge_factor`` is finite and above 0, and refused
-        beside ``ridge``, ``standardize=True``, or ``ridge_scale="sum"``.
+        Decay half-life of the residual scale ``s``, in clock units (positive,
+        or ``float("inf")`` for no decay). Defaults to the spec's ``half_life``.
+        A shorter memory adapts faster after a level shift at the cost of
+        widening sooner during outlier bursts.
+    ``ridge``
+        Explicit finite non-negative ridge penalty on the mean-form Gram (in
+        squared feature units when ``standardize=False``, or dimensionless when
+        ``standardize=True``). When omitted with ``standardize=False`` and
+        ``ridge_scale="mean"``, each slope ``i`` receives variance-relative
+        penalty ``ridge_factor * c_ii`` (default ``1e-6 * c_ii``) and constant
+        columns receive coefficient ``0``.
+    ``ridge_factor``
+        Dimensionless variance-relative penalty multiplier when ``ridge`` is
+        omitted (finite and positive; default ``1e-6``). Smaller values weaken
+        collinearity protection; larger values shrink slopes further toward
+        ``0``. Refused beside ``ridge``, ``standardize=True``, or
+        ``ridge_scale="sum"``.
+    ``standardize``
+        Scale ridge penalties by each feature's variance as in :func:`ewridge`.
+        Defaults to ``False``. Refused beside ``ridge_scale="sum"``.
+    ``solve_every``
+        Clock interval between solves, in clock units (non-negative; ``0``
+        solves every row). Defaults to :func:`ewridge`'s weight-change schedule.
+    ``max_rows_between_solves``
+        Maximum positive-weight rows between solves (at least ``1``). Defaults
+        to ``None``.
     ``feature_sets``
-        Named subsets of ``features``, each a fit of its own from the same
-        sums, reported as ``pred_<t>__<set>``, as :func:`ewridge`'s are. The
-        full set is fitted only when it is one of them, and a single set is
-        no grid: its fields take no suffix. **A row's Huber weight comes from
-        the largest set's residual**, the set with the most features, the
-        first of them where two tie. So a smaller set's fit is the weighted
-        least squares fit at the weights the largest set's residuals chose,
-        not a Huber fit of its own (*Feature sets* in Notes). Refused when it
-        names no set, names a set twice, holds an empty set, or names a
-        column not in ``features`` or one twice in a set.
+        Named subsets of ``features`` fitted from the same per-target running
+        sums and emitted as ``pred_<t>__<set>``. The largest feature set (first
+        on ties) sets every row's Huber weight and residual scale ``s`` for all
+        sets. Refused if empty, containing empty/duplicate sets, or referencing
+        unknown columns.
     ``ridge_scale``
-        What the ridge is scaled against, as for :func:`ewridge`. ``"mean"``
-        (the default) is a fixed penalty on the mean-form sums, whose pull is
-        permanent. ``"sum"`` is :func:`rls`'s prior on the decaying sum scale,
-        ``(W * S + p * ridge * I) b = W * eta``, which fades as the rows
-        arrive and penalizes the intercept too. There ``S`` and ``eta`` are
-        the target's running means of ``z z'`` and ``z * y``, ``z`` being the
-        features with the intercept in front. ``W`` is the weight its sums
-        hold, the Huber weights applied, ``p`` the product of every decay the
-        stream has applied, and ``b`` the coefficients. With
-        ``huber_delta=inf`` and ``"sum"``, the fit is :func:`rls`'s with
-        ``delta=ridge``, solved on the schedule rather than on every row, so
-        ``huber(ridge_scale="sum")`` is the Huber form of :func:`rls` as
-        ``ewridge(ridge_scale="sum")`` is its least-squares form. ``"sum"``
-        is refused beside ``standardize`` and beside two or more
-        ``feature_sets``.
+        Penalty convention as in :func:`ewridge`: ``"mean"`` (the default,
+        permanent mean-scale penalty) or ``"sum"`` (fading prior matching
+        :func:`rls` when ``huber_delta=float("inf")``; refused beside
+        ``standardize=True`` or two or more ``feature_sets``).
     ``emit_huber_scale``
-        Emit ``huber_scale_<t>``, each target's residual scale ``s`` as the
-        row's cut reads it: after the row's decay and before the row's own
-        residual enters it. So the field is out-of-sample by construction,
-        and can serve as a weight or to standardize the residuals robustly.
-        Null until the target has an ``s`` above 0, and on a
-        skipped row.
-        Under an ``embargo`` it is read where the row is predicted, as
-        ``pred_<t>`` is. Default ``False``.
+        Emit out-of-sample ``huber_scale_<t>`` (residual scale ``s`` after the
+        row's decay and before learning the row). Null until ``s > 0`` or on
+        skipped rows. Defaults to ``False``.
     ``huber_refit_rows``
-        The learned rows (each of positive weight, with its target) after
-        which each target's first rows are refit to convergence, once, as a
-        batch fit does (*The refit of the first rows* in Notes). Default
-        ``max(500, 10 * features)`` up to 100 features, and off above 100,
-        where a refit of ``10 * features`` rows would run for seconds a
-        target, which the bank says once in a warning. A count given is
-        taken at any number of features. It is at most ``2 ** 20``, since
-        each target's buffer is allocated at its full
-        size at its first learned row. ``0`` turns the refit off. A group
-        shorter than the count never refits, and holds its rows to the end.
-        Off by default, and a count above 0 is refused, beside
-        ``ridge_scale = "sum"``, whose prior has faded over the rows the
-        refit would fit again, and beside an infinite ``huber_delta``, least
-        squares.
+        Positive-weight learned rows per target buffered for a one-time exact
+        IRLS refit before continuing online. Defaults to
+        ``max(500, 10 * features)`` up to 100 features and off above 100 (with
+        one readiness warning). Maximum ``2**20``; set ``0`` to disable. Refused
+        beside ``huber_refit_span``, ``ridge_scale="sum"``, or
+        ``huber_delta=float("inf")``.
     ``huber_refit_span``
-        The same refit over a span of the clock in place of a count of rows:
-        each target's rows from its first learned row through the first row
-        at least ``huber_refit_span`` after it, once they hold more rows than
-        coefficients, and while their fit leaves no residual scale (rows that
-        lie on it to the rounding) it waits and tries again at twice the rows.
-        A number of the clock's units, or of rows where the spec has no clock, or a
-        duration such as ``"1h"`` on a temporal clock; finite and above 0.
-        The span is read off the rows' exact stamps, and a row of weight 0
-        is no row of it, so on a clock of one unit a row it holds
-        ``huber_refit_span + 1`` rows: the refit of
-        ``huber_refit_rows = huber_refit_span + 1``, to the bit.
-        Its buffers grow as the rows come rather than being held at a
-        count's full size, and are held to ``max_state_bytes`` as they
-        fill. Refused beside ``huber_refit_rows``.
-    ``max_state_bytes``
-        The bytes a group's refit buffers may hold. Under
-        ``huber_refit_span`` the data decides how many rows the buffers hold, so they
-        are checked as they fill: the first row to take a group past half of
-        it raises a warning, once for the group, naming the group and the
-        bytes, and the row that would take it past the cap stops the run
-        with an error naming the group and the bytes, the bank having
-        learned part of the chunk. Default 256 KB, ``262144``; at most
-        the bank's ``max_total_bytes``.
+        Clock-span counterpart to ``huber_refit_rows``, in clock units (finite
+        and positive). Buffers rows from each target's first learned row through
+        the first row at least ``huber_refit_span`` later (waiting if the buffer
+        has zero residual scale) and checks memory live against
+        ``max_state_bytes``. Refused beside ``huber_refit_rows``.
     ``refit_budget``
-        A bound in MiB on the refit buffers of all the spec's groups
-        together, above 0, or ``inf`` for none. Default 320. Each new group
-        reserves the most its targets' buffers can hold when it first
-        appears, and returns it on the row its refit runs, when the buffers
-        are freed, or when the group leaves the bank with its refit still
-        waiting: dropped by ``drop_groups``, or closed under
-        ``group_close="monotone"`` on the next key's first row. A new group
-        whose reservation would take those held at its first row past the
-        bound gives its refit up and keeps its one-pass fit. Under
-        ``restart_after_step_back``, ``session_gap="reset"``,
-        ``group_close="session"`` or ``drift_action="reset"``, which can
-        start a group's model over and so its refit, a reservation is kept
-        while its group is in the bank, and returned when the group is
-        dropped or closed, since a group that has left cannot start over.
-        Either way which groups refit depends on the order of the rows
-        alone, not on the chunking nor on the order the groups run in. A readiness
-        warning says so once, and ``bank.summary()``'s ``refit_given_up`` counts the
-        targets of each instance, the part of the model that fits one
-        half-life (*The refit's memory* in Notes).
-
-    ``min_weight`` counts the rows the target was present on, at their
-    weights, decayed. The reweighted sum, which an outlier lowers, is not
-    what it reads, so a stream whose warm-up meets outliers reports its first
-    prediction when the rows say to. It withholds the output alone: the fit
-    learns from the prediction it made on a row the gate withholds (the scale
-    takes its residual, and the row its Huber weight), so it is the same fit
-    at any ``min_weight``. A target's first prediction, reported or learned
-    from, waits for its own first row per coefficient of the largest feature
-    set, the model's floor, since a fit of fewer rows than unknowns is the
-    ridge's alone. A ``min_weight`` below that withholds nothing more.
+        Total memory cap in MiB across all groups' refit buffers (positive, or
+        ``float("inf")`` for unlimited; default ``320``). Groups exceeding the
+        cap keep one-pass learning (counted in ``bank.summary()``'s
+        ``refit_given_up`` with one readiness warning).
+    ``norm``
+        M-estimator weight function of ``u = |e| / s``: ``"huber"`` (the
+        default, monotone ``min(1, delta / u)``), or a redescending norm
+        matching ``statsmodels.robust.norms``: ``"tukey"`` (biweight),
+        ``"andrews"`` (wave), ``"hampel"`` (three-part), or ``"ramsay"``.
+        Redescending norms warm-start refits from a Huber fit and reject extreme
+        rows with zero weight while still feeding ``s``; pair them with a finite
+        ``half_life`` or ``huber_scale_half_life`` if the level can shift.
+    ``max_state_bytes``
+        Maximum refit-buffer memory per group in bytes under
+        ``huber_refit_span`` (default ``262_144``, 256 KB; bounded by the bank's
+        ``max_total_bytes``). Emits a readiness warning past half the cap and
+        raises an error past the cap.
 
     .. rubric:: Output
 
-    One output column, named after the spec, whose value in each row is a
-    record of these fields. `docs/OUTPUTS.md#huber
-    <https://github.com/rheon-dev/rheon/blob/main/docs/OUTPUTS.md#huber>`_
-    gives each field's type and when it is null:
+    One output column named after the spec, containing these fields per row
+    (see `docs/OUTPUTS.md#huber
+    <https://github.com/rheon-dev/rheon/blob/main/docs/OUTPUTS.md#huber>`_ for
+    full dtypes and null conditions):
 
     ``pred_<t>``, ``resid_<t>``
-        Per target: the prediction, and ``y - pred`` where the target is not
-        null. Under two or more ``feature_sets``, one pair per set,
-        ``pred_<t>__<set>``.
+        Per-target out-of-sample prediction and ``y - pred_<t>`` (suffixed
+        ``__<set>`` under multiple ``feature_sets``).
     ``weight_sum``
-        The weight the model has accumulated before the row and before the
-        row's own decay.
-    ``settled_frac``
-        How far the model had come toward its steady state under decay
-        before the row.
-    ``withheld_reason``
-        Why the row's predictions were withheld, null where they were not.
+        Accumulated weight before the row and before its decay.
+    ``settled_frac``, ``withheld_reason``
+        Standard readiness fields (:mod:`rheon.spec`).
     ``huber_scale_<t>``
-        Under ``emit_huber_scale``: the scale the row's cut is drawn in, an
-        f64, null until the target has an ``s`` above 0 and on a skipped
-        row.
+        Emitted when ``emit_huber_scale=True``: pre-row residual scale ``s``.
     ``coef``
-        Per target, the intercept (unless ``fit_intercept=False``) then one
-        entry per feature (:func:`coef_index`). Under ``feature_sets``, one per target and set,
-        0 for a feature outside the set.
+        Flat ``List(Float64)`` of coefficients per target (and feature set),
+        intercept first when ``fit_intercept=True`` (:func:`coef_index`).
     ``support_coef``
-        On ``coef``'s rows, each coefficient's data share, laid out like
-        ``coef``: how much of the fit after the row the data, as the loss
-        weighs the rows, determined rather than the ridge
-        (:mod:`rheon.spec`). Under ``feature_sets``, null for a
-        feature outside the set.
+        Per-coefficient data share ``1 - ridge * (S^-1)_jj`` on ``coef`` rows
+        (:mod:`rheon.spec`; null for features outside a feature set).
 
-    plus the fields of the diagnostics switched on, as
-    :mod:`rheon.spec` describes them.
+    Additional fields appear when diagnostic switches are enabled
+    (:mod:`rheon.spec`).
 
     .. rubric:: Raises
 
-    As every builder does (:mod:`rheon.spec`), and ``ValueError``
-    naming the problem for:
+    Raises standard spec validation errors (:mod:`rheon.spec`), plus
+    ``ValueError`` for non-positive ``huber_delta`` (or ``inf`` under
+    ``norm="ramsay"``), unknown ``norm`` or ``huber_scale``, non-positive
+    ``huber_scale_half_life``, invalid ``ridge``/``ridge_factor``/``ridge_scale``
+    combinations, negative ``solve_every``, ``max_rows_between_solves < 1``,
+    invalid ``feature_sets``, invalid ``huber_refit_rows``/``huber_refit_span``
+    (including positive refit beside ``ridge_scale="sum"`` or
+    ``huber_delta=float("inf")``), or non-positive ``refit_budget``.
 
-    - a ``huber_delta`` not above 0 (or ``inf`` under ``norm="ramsay"``),
-      a ``norm`` not one of its five words, a ``huber_scale`` other than
-      ``"mad"`` or ``"rms"``, and a ``huber_scale_half_life`` not above 0;
-    - a ``ridge`` below 0 or not finite, a ``ridge_factor`` not finite or not
-      above 0 (or given beside ``ridge``, ``standardize=True``, or
-      ``ridge_scale="sum"``), a ``solve_every`` below 0, and a
-      ``max_rows_between_solves`` of 0;
-    - a ``feature_sets`` that names no set, names one twice, holds an empty
-      set, or names a column not in ``features`` or one twice in a set;
-    - a ``ridge_scale`` other than ``"mean"`` or ``"sum"``, and ``"sum"``
-      beside ``standardize`` or two or more feature sets;
-    - a ``huber_refit_rows`` below 0 or above ``2 ** 20``, or above 0 beside
-      ``ridge_scale = "sum"`` or an infinite ``huber_delta``;
-    - a ``refit_budget`` not above 0.
+    .. rubric:: Update equation
 
-    .. rubric:: The update
-
-    Per row, ``e`` is the target's residual (the prediction made before the
-    row is learned, subtracted from the target), ``d = huber_delta``, ``s``
-    the target's residual scale as the row arrives, and ``w`` the row's
-    weight:
+    For each target and row with out-of-sample residual ``e = y - pred``,
+    cutoff ``d = huber_delta``, pre-row residual scale ``s``, ``u = |e| / s``,
+    and row weight ``w``:
 
     .. code-block:: text
 
-        w_robust = 1              if |e| <= d * s
+        w_robust = 1              if |e| <= d * s   (for norm="huber")
                  = d * s / |e|    otherwise
-        the ewridge update, at weight w * w_robust
+        ewridge running-sums update for this target with weight w * w_robust
 
-    The weights are per target, so the running sums are per target here,
-    where :func:`ewridge` shares one set across targets. Until a target has
-    an ``s`` above 0, no row is down-weighted (*The scale* in Notes).
+    Under redescending norms, ``w_robust`` is ``(1 - (u / d)^2)^2`` for
+    ``"tukey"`` (``u <= d``), ``sin(u / d) / (u / d)`` for ``"andrews"``
+    (``u <= pi * d``), three-part Huber-to-zero for ``"hampel"`` (cuts ``d``,
+    ``2d``, ``4d``), and ``exp(-d * u)`` for ``"ramsay"``. Until ``s > 0``, no
+    row is down-weighted.
 
-    .. rubric:: Example
+    .. rubric:: Examples
 
-    This code fits a slope of 2 on rows of which 5% miss by +50, all where
-    ``x > 0``, so they tilt a least-squares slope. It prints the slope this
-    model finds beside :func:`ewridge`'s:
+    Compare :func:`huber` against :func:`ewridge` when 5% of rows carry +50
+    one-sided outliers:
 
     .. code-block:: python
 
@@ -297,15 +209,15 @@ def huber(
         rng = np.random.default_rng(3)
         x = rng.standard_normal(5_000)
         y = 1.0 + 2.0 * x + 0.5 * rng.standard_normal(5_000)
-        y[(x > 0) & (rng.random(5_000) < 0.1)] += 50.0   # the outliers, all on one side
+        y[(x > 0) & (rng.random(5_000) < 0.1)] += 50.0
         pl.DataFrame({"x": x, "y": y}).write_parquet("outliers.parquet")
 
         common = dict(targets=["y"], features=["x"], half_life=float("inf"))
         bank = rp.ModelBank([
-            rp.spec.huber("hub", **common),              # the default cut, 1.345 of the scale
-            rp.spec.ewridge("ls", **common),             # least squares, for comparison
+            rp.spec.huber("hub", **common),
+            rp.spec.ewridge("ls", **common),
         ])
-        bank.fit(pl.scan_parquet("outliers.parquet"))    # learn every row, keep no output
+        bank.fit(pl.scan_parquet("outliers.parquet"))
         print("the true slope: 2.00")
         for r in bank.coef().filter(pl.col("term") == "x").iter_rows(named=True):
             print(f"{r['spec']}: slope {r['coef']:.2f}")
@@ -318,70 +230,23 @@ def huber(
 
     .. rubric:: See also
 
-    - :func:`ewridge`, the least-squares fit on the same sums.
-    - :func:`quantile`, a fit of a quantile of the target, on the same
-      sums and refit.
-    - :func:`sgd` with ``loss="huber"``, the same loss with a step per row
-      in O(k) time.
+    - :func:`ewridge` for ordinary least squares on running sums.
+    - :func:`quantile` for conditional quantile regression sharing the same MAD
+      scale sketch and refit design.
+    - :func:`sgd` with ``loss="huber"`` for O(k) per-row Huber updates.
+    - `docs/explanation/robust-scale.md
+      <https://github.com/rheon-dev/rheon/blob/main/docs/explanation/robust-scale.md>`_
 
     .. rubric:: Notes
 
-    **Out-of-sample weights.** Each row's weight is scaled by the Huber
-    weight of its residual against the prediction made before the row is
-    learned, so the reweighting stays out-of-sample.
-
-    **The default cut.** With ``Z`` standard normal and ``ψ`` the residual
-    clipped at ``±k``, the efficiency of Huber's estimator against least
-    squares is ``(2Φ(k) − 1)² / E[ψ(Z)²]``, which is 0.95 at ``k = 1.345``
-    (Huber 1981).
-
-    **The scale.** ``s`` is the part of the estimator that makes it robust,
-    so it is a robust scale by default. With ``huber_scale = "mad"`` it is
-    the exponentially weighted median of ``|e|`` divided by
-    ``Φ⁻¹(3/4) = 0.6745``, which makes it the standard deviation when the
-    errors are normal. A wild row moves a median by its weight, whatever its
-    size, so the outliers cannot widen the cut that is meant to catch them:
-    the scale holds until half the weight is outliers. The median is read
-    from a quantile sketch per target, within 0.78% of the exact weighted
-    median. The sketch's buckets span at most 16 octaves around the median,
-    a factor of 65,536, and a residual beyond them is folded into the
-    outermost bucket on its side, its weight kept. So the sketch holds at
-    most about 9 KB of state per target, whatever the residuals, and takes
-    14 to 17 ns per target per row. While half the weight or more is on residuals of exactly 0 the
-    median is 0, and the 16 octaves reach up from the smallest residual
-    instead. Nothing is folded while the residuals span less, and the median
-    reads what an unbounded sketch would unless it later moves past a bucket
-    a residual was folded into, at least a factor of 256 from where it stood
-    then. That happens when a fit's first residuals, at the target's level,
-    are more than 65,536 times the noise's, and the median reads too high
-    until the later residuals outweigh them. The sketch's buckets are
-    fixed at a unit of 1 until the refit of the first rows sets their unit
-    at the median of its converged residuals. From then a target rescaled
-    by any factor, grams for kilograms, rescales the scale and the fit to
-    rounding. With the refit off, a factor other than a power of two can
-    move the median by up to a bucket, 1.6%, and moved the predictions by
-    up to 0.4% of the target's spread where measured.
-
-    With ``huber_scale = "rms"`` the scale is the exponentially weighted root
-    mean square of the residuals about 0, in which every row counts by its
-    size. One wild row sets it, and a fit's first residuals, the target's
-    whole level while the intercept is still near 0, widen it for as long as the
-    decay keeps them.
-
-    Both scales age on every row the model sees, a row with no prediction
-    included, so they forget across a gap as the clock says,
-    and each learns a residual at the row's own weight, not at its Huber
-    weight. Until a target has an ``s`` above 0, no row is down-weighted.
-    That is before its first residual, or while every residual so far is
-    exactly zero (under ``"mad"``, while half the weight is on such
-    residuals), and there is then nothing to judge an outlier against. An
-    ``s`` taken as 1 there would be a cut in the target's own units, which
-    would down-weight the first predicted rows of a target in millions and
-    none of one in millionths.
-
-    Measured on ``y = 1000 + 2x + 0.5ε`` over 20,000 rows with no decay, an
-    outlier of +50 on a share of the rows with ``x > 0`` (so they tilt the
-    slope), the median slope over five seeds:
+    **MAD scale sketch and accuracy.** Under ``huber_scale="mad"``, ``s`` is
+    estimated via a bounded DDSketch per target (at most 16 octaves around the
+    median, ~9 KB per target, 14–17 ns per row, within 0.78% of the exact
+    weighted median). While a target's refit buffer waits, ``s`` is read as the
+    exact weighted median of buffered residuals; the refit then anchors the
+    sketch unit at the converged median so rescaling targets leaves fits
+    equivariant. On ``y = 1000 + 2x + 0.5*eps`` over 20,000 rows with +50
+    one-sided outliers (median slope across 5 seeds):
 
     .. list-table::
        :header-rows: 1
@@ -390,8 +255,8 @@ def huber(
          - least squares
          - ``"mad"``
          - ``"rms"``
-         - statsmodels ``RLM``, MAD scale, converged
-       * - 1% of rows
+         - statsmodels ``RLM``
+       * - 1%
          - 2.415
          - 2.008
          - 2.057
@@ -407,117 +272,23 @@ def huber(
          - 4.882
          - 2.124
 
-    **A level shift.** In a series a run of large residuals is either a
-    burst of outliers or a new level, and no rule on one row tells the two
-    apart. A robust scale treats every row after a level shift as an outlier
-    until the median itself has moved, so it holds the fit back for longer
-    than least squares does. Measured with a fit half-life of 500 rows and a
-    shift of +20 (40 noise standard deviations), the mean absolute error over
-    the 200 rows from 200 rows after the shift was:
+    **Level shifts.** A robust scale treats the first rows after a sharp shift
+    as outliers until the median adapts. After a +20 shift (40 noise SDs) at
+    ``half_life=500``, MAE over rows 200–400 post-shift was 13.3 (least
+    squares), 15.1 (``"rms"``), 19.5 (``"mad"`` at ``half_life=500``), and 14.6
+    (``"mad"`` with ``huber_scale_half_life=100``).
 
-    .. list-table::
-       :header-rows: 1
-
-       * - the fit
-         - mean absolute error
-       * - least squares
-         - 13.3
-       * - ``"rms"``
-         - 15.1
-       * - ``"mad"``, at the fit's half-life
-         - 19.5
-       * - ``"mad"``, at a ``huber_scale_half_life`` of 100
-         - 14.6
-
-    **Feature sets.** The sets share the target's sums, and a sum holds each
-    row at one weight, so the weight is one number per row and target.
-    Weighting each set by its own residual would need a set of sums per set.
-    The residual scale ``s`` is the largest set's too. The largest set is
-    the fit of a ``huber`` on its features alone, to the bit. The default
-    ``min_weight`` counts every feature of the spec, so a largest set short
-    of them is reported later, the fit unchanged.
-
-    **The refit of the first rows.** One pass weighs each row by the fit
-    before it. Over the first rows that fit is close to least squares, so a
-    share of outliers pulls it, and ``s`` learns the pulled fit's residuals.
-    The cut ``d * s`` is then wide, the outliers keep entering at nearly full
-    weight, and without decay the fit stays where they pulled it. A median
-    over a few streams hides this: on the stream above, 20,000 rows at 12.5%
-    outliers, the median stream was within 0.002 of statsmodels' ``RLM``,
-    while 13 of 40 streams ended more than 0.05 from it, the worst by 0.43.
-    So on the row a target's count of learned rows reaches
-    ``huber_refit_rows``, those rows are refit by iteratively reweighted
-    least squares, as a batch fit does:
-
-    .. code-block:: text
-
-        v_i = w_i * (the decay factors of the rows after i)
-              v_i' the same by the scale's clock (huber_scale_half_life)
-        r_i = y_i - z_i'b                  against the last pass's fit
-        s   = weighted median of |r_i| at v_i', over 0.6745  (root mean square under "rms")
-        u_i = min(1, d * s / |r_i|)
-        b   = the ridge solve of the rows at v_i * u_i
-        repeated until no row's fit z_i'b moves by over 1e-10 of s, or 200 passes
-
-    The target's sums are then rebuilt from the rows at their converged
-    weights, and ``s`` from the converged fit's residuals, and the stream
-    goes on online. It runs after the row's own prediction, and moves its
-    own target's fit alone. Over 20,000 rows with the refit no stream of the
-    40 was more than 0.05 from ``RLM`` at 5% to 15% outliers, and 4 at 20%,
-    where 25 were without it. Over 2,000 rows the tail is longer: at 20%, 10
-    of 40 streams stayed more than 0.05 away with the default, 1 of them more
-    than 0.25 (by 0.32), where 29 were without it. ``huber_refit_rows=200``
-    left 18, 5 of them more than 0.25 (the worst by 5.8), and
-    ``huber_refit_rows=1000`` left 3, none more than 0.25. Over 20,000 rows
-    at 20% one-sided outliers, 50 rows left 14 of 40 streams more than 0.05
-    from ``RLM``, 200 and 500 left 4 and 1,000 left 2. Over 2,000 rows, 200
-    left 18, 500 left 10 and 1,000 left 3.
-
-    Under the MAD, while a target's refit waits, its scale is read exactly,
-    as the weighted median of the residuals its buffer holds (*The scale*
-    in Notes gives the sketch it builds after). A saved
-    state keeps the scale rule it was saved under, and continues to the
-    bit.
-
-    **The refit's memory.** A target's rows are held until its refit:
-    ``(features + 10) * 8`` bytes a learned row under the MAD
-    (``(features + 4) * 8`` under ``"rms"``). A run of rows that only aged
-    it (its value null) takes 32 bytes, and consecutive
-    such rows at the same clock step are one run. Once its runs number more
-    than 4 for each row of the count, as on a target present on fewer than
-    about one row in five under an irregular clock, the target gives its
-    refit up and keeps its one-pass fit. The refit takes 0.06 to 7.2 ms
-    once, for 1 to 50 features and 200 to 1,000 rows (an Apple M4 Pro under
-    other load, best of 9). Under ``refit_budget`` and the MAD, each new
-    group reserves ``(features + 26) * 8`` bytes a target of each instance
-    for each row of the count: the row, its residual, its node in the tree
-    the MAD is read from, and its 4 runs. Under ``"rms"`` it reserves
-    ``(features + 20) * 8``, the row and its 4 runs. A half-life grid
-    reserves once per value. A group's reservation comes back when its
-    refit frees its buffer, or when the group is dropped or closed with its
-    refit still waiting, so the bound holds the groups whose refits wait at
-    once. At 20 features and 500 rows a target reserves 184 KB, and 320 MiB
-    holds 1,823 targets' refits waiting at once.
-
-    **Against a band.** The cut stays in the residual's scale where the
-    insensitivity bands of :func:`pa` and :func:`sgd` are in the target's
-    own. A row beyond the cut still moves the fit, at a weight that shrinks
-    with its miss, so a cut that early residuals widen does not stop the fit
-    learning. A row inside a band moves nothing, so a band that early
-    residuals widen does: a fit from zero coefficients has the target's whole
-    level for its first residuals.
-
-    **A target that arrives late.** A row's Huber weight is read when it is
-    learned. Under an ``embargo``, or with a formula target, a row is predicted
-    where it arrives and learned once its target is known, the held rows in the
-    order they arrived. Its Huber weight is read then, from its residual against
-    the fit at that moment: the fit of every row before it and of none after it,
-    which is the fit it would be weighed by without the delay. So the delay
-    moves the predictions, which come from an older fit. It leaves the fit, the
-    weights and the scale as they are without it: ``coef`` under an embargo of
-    ``E`` rows is the undelayed run's ``coef`` of ``E`` rows earlier, to the
-    bit. The weight is out-of-sample either way, since the row's own target is
-    in neither fit.
+    **Initial IRLS refit and memory.** One-pass weights can lock in early
+    outlier pull when decay is off. When ``huber_refit_rows`` (or
+    ``huber_refit_span``) completes, IRLS refits the buffered rows with decayed
+    weights until fitted values move by at most ``1e-10 * s`` (or 200 passes),
+    then rebuilds the target's running sums and scale sketch. Each buffered row
+    takes ``(features + 10) * 8`` bytes under MAD (``(features + 4) * 8`` under
+    RMS); under ``refit_budget``, each group reserves ``(features + 26) * 8``
+    bytes per row per target per instance under MAD (184 KB for 20 features and
+    500 rows). Under ``embargo`` or formula targets, each row's Huber weight is
+    computed when the row is learned, keeping ``coef`` identical to an undelayed
+    run shifted by the embargo.
     """
     model: dict[str, Any] = {
         "type": "huber",
@@ -566,168 +337,136 @@ def quantile(
     refit_budget: float | None = None,
     **common: Unpack[CommonKwargs],
 ) -> dict[str, Any]:
-    """Quantile regression on running sums, the fit that a share ``tau`` of the targets fall below.
+    """Conditional quantile regression on running sums by smoothed check-loss Newton steps.
 
-    Use it for a conditional median, which outliers cannot pull, or for a
-    tail, such as the 0.9 quantile of a return, where a mean says nothing.
-    Use :func:`huber` for a mean that outliers should not pull, and
-    :func:`sgd` with ``loss="quantile"`` where learning a row must take O(k)
-    time for ``k`` features: this model takes O(k²).
+    Use it for a conditional median resistant to outliers or for conditional
+    tails such as the 0.9 quantile of returns. Use :func:`huber` for a robust
+    mean, :func:`expectile` for a tail weighted by exceedance magnitude, or
+    :func:`sgd` with ``loss="quantile"`` for O(k) per-row time instead of O(k²).
 
     .. rubric:: Parameters
 
-    The stream parameters every builder takes, such as ``clock``,
-    ``half_life``, ``gap_cap``, ``min_weight``, ``group`` and the
-    diagnostics, are in :mod:`rheon.spec`. This model's own:
+    Shared stream parameters (``clock``, ``half_life``, ``lam``, ``gap_cap``,
+    ``min_weight``, ``group``, ``weight``, and diagnostics) are documented in
+    :mod:`rheon.spec`. ``min_weight`` checks each target's own decayed raw row
+    weights (not band weight) and withholds output only; each target waits for
+    one learned row per coefficient before its first prediction and uses
+    ordinary least squares during initial Kish warm-up.
 
+    ``targets``
+        Target columns to fit independently.
+    ``features``
+        Feature columns used for prediction.
     ``quantile``
-        The level ``tau``, in ``(0, 1)``; required. 0.5 is a median
-        regression.
-    ``ridge``, ``ridge_factor``, ``standardize``, ``solve_every``, ``max_rows_between_solves``
-        As for :func:`ewridge`: an explicit ``ridge`` (finite and at least 0)
-        penalizes the mean-form Gram in the features' squared units (or
-        dimensionlessly under ``standardize=True``). When ``ridge`` is left
-        unset with ``standardize=False``, the default penalty scales each
-        slope ``i`` by its variance (``ridge_factor * c_ii``, defaulting to
-        ``1e-6 * c_ii``) and drops a zero-variance column (coefficient 0);
-        smaller ``ridge_factor`` weakens collinearity protection and larger
-        ``ridge_factor`` shrinks slopes further toward 0. ``ridge_factor`` is
-        finite and above 0, and refused beside ``ridge`` or
-        ``standardize=True``.
+        Target quantile level ``tau`` strictly in ``(0, 1)`` (required; ``0.5``
+        fits the conditional median).
+    ``ridge``
+        Explicit finite non-negative ridge penalty on the mean-form Gram (in
+        squared feature units when ``standardize=False``, or dimensionless when
+        ``standardize=True``). When omitted with ``standardize=False``, each
+        slope ``i`` receives variance-relative penalty ``ridge_factor * c_ii``
+        (default ``1e-6 * c_ii``) and constant columns receive coefficient
+        ``0``.
+    ``ridge_factor``
+        Dimensionless variance-relative penalty multiplier when ``ridge`` is
+        omitted (finite and positive; default ``1e-6``). Smaller values weaken
+        collinearity protection; larger values shrink slopes further toward
+        ``0``. Refused beside ``ridge`` or ``standardize=True``.
+    ``standardize``
+        Scale ridge penalties by each feature's variance as in :func:`ewridge`.
+        Defaults to ``False``.
+    ``solve_every``
+        Clock interval between solves, in clock units (non-negative; ``0``
+        solves every row). Defaults to :func:`ewridge`'s weight-change schedule.
+    ``max_rows_between_solves``
+        Maximum positive-weight rows between solves (at least ``1``). Defaults
+        to ``None``.
     ``quantile_eps``
-        The band's half-width in units of the residuals' scale ``s``, finite
-        and above 0. Default 0.2, at which the band holds about a sixth of the
-        rows of normal noise at the median and a seventh at the 0.9 quantile.
-        A much narrower band converges more slowly, and a much wider one
-        smooths the quantile toward the mean (*The band* in Notes).
+        Half-width of the uniform-kernel smoothing band in units of the MAD
+        residual scale ``s`` (finite and positive; default ``0.2``). Too narrow
+        a band slows convergence; too wide a band pulls the quantile toward the
+        mean.
     ``quantile_refit_rows``
-        The learned rows (each of positive weight, with its target) after
-        which each target's first rows are refit to convergence, once
-        (*The refit of the first rows* in Notes). Default
-        ``max(500, 10 * features)`` up to 100 features, and off above 100,
-        where a refit of ``10 * features`` rows would run for seconds a
-        target. A count given is taken up to ``2 ** 20``, since each
-        target's buffer is allocated at its full size at its first learned
-        row, but one below three rows a coefficient, the fewest a batch
-        quantile fit of the first rows holds steady on, is refused. ``0`` turns the refit
-        off. A group shorter than the count never refits and holds its rows
-        to the end.
+        Positive-weight learned rows per target buffered for a one-time exact
+        smoothed check-loss refit before continuing online. Defaults to
+        ``max(500, 10 * features)`` up to 100 features and off above 100.
+        Explicit positive counts must be at least three rows per coefficient and
+        at most ``2**20``; set ``0`` to disable. Refused beside
+        ``quantile_refit_span``.
     ``quantile_refit_span``
-        The same refit over a span of the clock in place of a count of rows:
-        each target's rows from its first learned row through the first row
-        at least ``quantile_refit_span`` after it, once they hold a row per coefficient
-        (three a coefficient under the quantile loss). A number of the
-        clock's units, or of rows where the spec has no clock, or a
-        duration such as ``"1h"`` on a temporal clock; finite and above 0.
-        The span is read off the rows' exact stamps, and a row of weight 0
-        is no row of it, so on a clock of one unit a row it holds
-        ``quantile_refit_span + 1`` rows: the refit of
-        ``quantile_refit_rows = quantile_refit_span + 1``, to the bit.
-        Its buffers grow as the rows come rather than being held at a
-        count's full size, and are held to ``max_state_bytes`` as they
-        fill. Refused beside ``quantile_refit_rows``.
-    ``max_state_bytes``
-        The bytes a group's refit buffers may hold. Under
-        ``quantile_refit_span`` the data decides how many rows the buffers hold, so they
-        are checked as they fill: the first row to take a group past half of
-        it raises a warning, once for the group, naming the group and the
-        bytes, and the row that would take it past the cap stops the run
-        with an error naming the group and the bytes, the bank having
-        learned part of the chunk. Default 256 KB, ``262144``; at most
-        the bank's ``max_total_bytes``.
+        Clock-span counterpart to ``quantile_refit_rows``, in clock units
+        (finite and positive). Buffers rows from each target's first learned row
+        through the first row at least ``quantile_refit_span`` later (once at
+        least three rows per coefficient are collected) and checks memory live
+        against ``max_state_bytes``. Refused beside ``quantile_refit_rows``.
     ``refit_budget``
-        A bound in MiB on the refit buffers of all the spec's groups together, above
-        0, or ``inf`` for none. Default 320. As for :func:`huber`: each new group
-        reserves the most its targets' buffers can hold when it first appears, and
-        returns it on the row its refit runs, unless the spec can start a group's
-        model over, and when the group is dropped or closed under
-        ``group_close="monotone"``. A new group whose reservation would take those
-        held at its first row past the bound keeps its one-pass fit. A readiness warning says
-        so once, and ``bank.summary()``'s ``refit_given_up`` counts the targets of
-        each instance, the part of the model that fits one half-life (*The refit's
-        memory* in Notes).
-
-    ``min_weight`` counts the rows the target was present on, at their
-    weights, decayed. The band's weight, which a half-life caps at the band's
-    share of the sample, is not what it reads. It withholds the output alone:
-    the fit learns from the prediction it made on a row the gate withholds,
-    so it is the same fit at any ``min_weight``. A target's first
-    prediction, reported or learned from, waits for its own first row per
-    coefficient, the model's floor, since a fit of fewer rows than unknowns
-    is the ridge's alone. A ``min_weight`` below that withholds nothing more.
+        Total memory cap in MiB across all groups' refit buffers (positive, or
+        ``float("inf")`` for unlimited; default ``320``). Groups exceeding the
+        cap keep one-pass learning (counted in ``bank.summary()``'s
+        ``refit_given_up`` with one readiness warning).
+    ``max_state_bytes``
+        Maximum refit-buffer memory per group in bytes under
+        ``quantile_refit_span`` (default ``262_144``, 256 KB; bounded by the
+        bank's ``max_total_bytes``). Emits a readiness warning past half the cap
+        and raises an error past the cap.
 
     .. rubric:: Output
 
-    One output column, named after the spec, whose value in each row is a
-    record of these fields. `docs/OUTPUTS.md#quantile
+    One output column named after the spec, containing these fields per row
+    (see `docs/OUTPUTS.md#quantile
     <https://github.com/rheon-dev/rheon/blob/main/docs/OUTPUTS.md#quantile>`_
-    gives each field's type and when it is null:
+    for full dtypes and null conditions):
 
     ``pred_<t>``, ``resid_<t>``
-        Per target: the prediction, the conditional quantile, and
-        ``y - pred`` where the target is not null. A residual is signed
-        against the quantile, so once the fit has converged a share ``tau``
-        of them are negative, and ``1 - tau`` positive.
+        Per-target out-of-sample quantile prediction and signed residual
+        ``y - pred_<t>`` (about a fraction ``tau`` of residuals are negative
+        once converged).
     ``weight_sum``
-        The weight the model has accumulated before the row and before the
-        row's own decay.
-    ``settled_frac``
-        How far the model had come toward its steady state under decay
-        before the row.
-    ``withheld_reason``
-        Why the row's predictions were withheld, null where they were not.
+        Accumulated weight before the row and before its decay.
+    ``settled_frac``, ``withheld_reason``
+        Standard readiness fields (:mod:`rheon.spec`).
     ``coef``
-        Per target, the intercept then one entry per feature
-        (:func:`coef_index`).
+        Flat ``List(Float64)`` of coefficients per target, intercept first when
+        ``fit_intercept=True`` (:func:`coef_index`).
     ``support_coef``
-        On ``coef``'s rows, each coefficient's data share, laid out like
-        ``coef``: how much of the fit after the row the data, as the loss
-        weighs the rows, determined rather than the ridge
+        Per-coefficient data share ``1 - ridge * (S^-1)_jj`` on ``coef`` rows
         (:mod:`rheon.spec`).
 
-    plus the fields of the diagnostics switched on, as
-    :mod:`rheon.spec` describes them.
+    Additional fields appear when diagnostic switches are enabled
+    (:mod:`rheon.spec`).
 
     .. rubric:: Raises
 
-    As every builder does (:mod:`rheon.spec`), ``TypeError`` without
-    ``quantile``, and ``ValueError`` naming the problem for:
+    Raises standard spec validation errors (:mod:`rheon.spec`), ``TypeError`` if
+    ``quantile`` is omitted, and ``ValueError`` for ``quantile`` outside
+    ``(0, 1)``, non-positive or non-finite ``quantile_eps``,
+    ``quantile_refit_rows`` below three rows per coefficient (other than ``0``)
+    or above ``2**20``, invalid or conflicting ``quantile_refit_span``,
+    non-positive ``refit_budget``, invalid ``ridge``/``ridge_factor``, negative
+    ``solve_every``, or ``max_rows_between_solves < 1``.
 
-    - a ``quantile`` not strictly between 0 and 1;
-    - a ``quantile_eps`` not finite or not above 0;
-    - a ``quantile_refit_rows`` other than 0 below three rows a coefficient,
-      or above ``2 ** 20``, and a ``refit_budget`` not above 0;
-    - a ``ridge`` below 0 or not finite, a ``ridge_factor`` not finite or not
-      above 0 (or given beside ``ridge`` or ``standardize=True``), a
-      ``solve_every`` below 0, and a ``max_rows_between_solves`` of 0.
+    .. rubric:: Update equation
 
-    .. rubric:: The update
-
-    One Newton step per row on the check loss smoothed by a uniform kernel,
-    linearized at the fit the row was predicted with, so it stays
-    out-of-sample. Per row, ``e`` is the target's residual,
-    ``psi(e) = tau - 1{e < 0}``, ``s`` the target's residual scale and ``w``
-    the row's weight. ``h = quantile_eps * s`` is the band's half-width
-    (never below the floor of *The band* in Notes), ``A`` the band's system,
-    ``u`` the row's deviation from the means, and ``z`` the features with
-    the intercept in front:
+    One Newton step per row on the uniform-kernel smoothed check loss, using
+    out-of-sample residual ``e = y - pred``, score
+    ``psi(e) = tau - 1{e < 0}``, MAD residual scale ``s``, band half-width
+    ``h = max(quantile_eps, (k / n)^0.4) * s``, band system ``A``, centered
+    deviation ``u``, and design vector ``z = [1, x]``:
 
     .. code-block:: text
 
-        |e| <  h:  a least-squares row, with target y + 2h (tau - 1/2)
-        |e| >= h:  no weight in the sums; w * 2h * psi(e) * z into the cross-moment,
-                   over the band's weight, capped at |e| / (1 + u' A^-1 u)
+        |e| <  h:  least-squares row into band Gram with target y + 2h * (tau - 0.5)
+        |e| >= h:  no weight added to band Gram; add w * 2h * psi(e) * z to
+                   cross-moment (step capped at |e| / (1 + u' * A^(-1) * u))
 
-    The cap reads the row's full leverage against ``A``: a nudge brings the
-    row's own prediction at most to its target, and never past it. Until
-    the fit's predictions are known to within the noise, and until a target
-    has an ``s`` above 0, the fit is ordinary least squares (*Warm-up and
-    rebuilding* in Notes).
+    During initial warm-up, while ``s == 0``, or whenever the band Gram holds
+    fewer than one row per coefficient, rows enter as ordinary least-squares
+    rows to keep the Hessian well-defined.
 
-    .. rubric:: Example
+    .. rubric:: Examples
 
-    This code fits the 0.9 quantile of a line with normal noise of spread 1,
-    whose intercept is ``1 + 1.28``, and prints the line found:
+    Fit the 0.9 conditional quantile of a linear stream with standard normal
+    noise (true intercept ``1 + 1.28 = 2.28``, true slope ``2.00``):
 
     .. code-block:: python
 
@@ -735,15 +474,14 @@ def quantile(
 
         rng = np.random.default_rng(4)
         x = rng.standard_normal(20_000)
-        y = 1.0 + 2.0 * x + rng.standard_normal(20_000)   # the 0.9 quantile is 2.28 + 2x
+        y = 1.0 + 2.0 * x + rng.standard_normal(20_000)
         pl.DataFrame({"x": x, "y": y}).write_parquet("tail.parquet")
 
         q90 = rp.spec.quantile(
-            "q90", targets=["y"], features=["x"], half_life=float("inf"),
-            quantile=0.9,                                  # the level to fit
+            "q90", targets=["y"], features=["x"], half_life=float("inf"), quantile=0.9
         )
         bank = rp.ModelBank([q90])
-        bank.fit(pl.scan_parquet("tail.parquet"))          # learn every row, keep no output
+        bank.fit(pl.scan_parquet("tail.parquet"))
         print("the true line: intercept 2.28, slope 2.00")
         c = {r["term"]: r["coef"] for r in bank.coef().iter_rows(named=True)}
         print(f"found: intercept {c['intercept']:.2f}, slope {c['x']:.2f}")
@@ -755,158 +493,38 @@ def quantile(
 
     .. rubric:: See also
 
-    - :func:`huber`, the robust fit of the mean, whose scale sketch this
-      model reads.
-    - :func:`ewridge`, the least-squares fit on the same sums.
-    - :func:`sgd` with ``loss="quantile"``, a step per row in O(k) time.
+    - :func:`huber` for robust mean regression sharing the same MAD sketch.
+    - :func:`expectile` for asymmetric least-squares tail regression.
+    - :func:`ewridge` for ordinary least squares on running sums.
+    - :func:`sgd` with ``loss="quantile"`` for O(k) per-row updates.
 
     .. rubric:: Notes
 
-    **Why a Newton step.** The smoothed loss has the same curvature on either
-    side of the fit, so the rows' own history cancels and the fit converges
-    to the quantile regression. Reweighting the rows by the check loss's
-    iteratively reweighted least squares (IRLS) weight, ``psi(e) / e``,
-    does not converge to it. That weight is the
-    secant of this step where the step is its tangent, and it is unbounded
-    as ``e`` goes to zero. A row whose residual against the fit before it
-    happened to be near zero then holds the fit near the fit it was
-    predicted by. Measured at the median of a skewed noise after 20 000 rows
-    against ``statsmodels``' ``QuantReg``, the step is 0.005 away, inside
-    ``QuantReg``'s own standard error of 0.007, where the weights ended
-    0.164 short.
+    **Smoothed Newton step vs. IRLS.** Reweighting by the check loss's secant
+    ``psi(e) / e`` stalls on near-zero residuals because the weight diverges.
+    The uniform-kernel smoothed loss has uniform curvature ``1 / (2h)`` inside
+    ``|e| < h`` and constant slope outside, so the Newton step converges to
+    ``statsmodels.QuantReg`` (within 0.005 vs. 0.007 standard error on 20,000
+    skewed rows, where secant IRLS stopped 0.164 short).
 
-    **The scale.** ``s`` is the MAD of the target's residuals: their
-    exponentially weighted median of ``|e|`` over
-    ``Phi^-1(3/4) = 0.6745``, which is the standard deviation for normal
-    residuals, aged on the model's clock. A wild row moves a median by its
-    weight, not by its size, so the rows the band is there to bound cannot
-    widen it. In their root mean square they did: at 5% of the rows lifted
-    by a hundred noise deviations, all on one side, the root mean square
-    stood near 11 against a noise of 0.5. The band held every clean row as a
-    least-squares row and gave every wild row a pull of the band's width.
-    Every one of 50 streams of 20,000 rows ended more than 0.05 from
-    ``statsmodels``' ``QuantReg`` on the same rows, the worst 0.098 at 5% and
-    0.98 at 20%. In the MAD none did, the worst 0.006 at 5% and 0.026 at
-    20%, with or without a half-life of 5,000. The median is read from
-    :func:`huber`'s sketch, whose buckets are fixed at a unit of 1 until the
-    refit of the first rows sets their unit at the median of its converged
-    residuals. From then a rescaled target rescales the band and the fit to
-    rounding. With the refit off, a decimal factor can move the scale by up
-    to a bucket of the sketch, about 1.6%, and moved the fit by up to 0.044
-    of the target's spread where measured.
+    **Scale, bandwidth floor, and band-Gram fallback.** ``s`` uses :func:`huber`'s
+    MAD sketch (exact weighted median while the refit buffer waits) so outliers
+    cannot widen the band. The bandwidth floor ``(k / n)^0.4 * s`` (with ``n``
+    the decayed present-row count) keeps the band populated under short
+    half-lives. Warm-up uses ordinary least squares until Kish's effective
+    sample size reaches about ``2k`` rows (where unseen-row prediction variance
+    matches noise variance). If an extreme row or gap later empties the band
+    below one row per coefficient, rows temporarily fall back to ordinary least
+    squares until the band Gram refills.
 
-    **The band.** ``h`` is ``quantile_eps * s``. The rows inside the band are
-    the curvature the step leans on, so a much narrower band converges more
-    slowly and a much wider one smooths the quantile toward the mean. The
-    band is never narrower than ``(k / n) ** 0.4`` of ``s``, the
-    smoothed-quantile bandwidth rate. Here ``k`` is the number of
-    coefficients, and ``n`` the target's present rows counted one each,
-    decayed, whatever their weights. Under a half-life the band's share of
-    the sample is a few rows, and the floor is what keeps the step fed
-    there. A long stream leaves the floor behind. Coverage at
-    ``quantile = 0.9`` on normal noise reads 0.895 at ``half_life = 30`` and
-    0.900 from 200 up.
-
-    **Warm-up and rebuilding.** Until the fit's predictions are known to
-    within the noise, the fit is ordinary least squares: a Newton step needs
-    a Hessian, and a band around a fit built from a handful of rows is not
-    one. A row the fit has not seen is predicted with variance ``σ² (1/n +
-    (k − 1)/(n − k − 1))`` in expectation over ``n`` rows and ``k``
-    coefficients, so the fit leaves least squares where that is at most
-    ``σ²``: about two rows a coefficient, ``n`` Kish's size of the rows the
-    target was present on, ``(Σw)² / Σw²`` over their weights with each
-    row's decay as its count, so the rows' decayed count at equal weights,
-    and about one row where one row carries the weight however many of
-    little weight surround it. Under a ``half_life`` that
-    count tops out at about ``1.44 * half_life`` rows, so the warm-up ends
-    at any half-life above about ``1.4 * k`` rows; a count of three rows a
-    coefficient never ended under about ``2.1 * k``, and the fit stayed
-    least squares. The same rule rebuilds the fit after a gap or a reset
-    has aged the weight away. A band holding under one row per coefficient,
-    in rows of the target's mean weight, takes least-squares rows too, until
-    it holds rows again. That is what rebuilds a fit a row at the input
-    bound leaves behind. Such a row sets the sums at its own scale, and every
-    later row is outside the band. Only nudges arrive, each
-    ``w * 2h * psi * z`` over the band's weight. They cannot move the fit
-    until that weight has decayed to nothing, and each is then a step that
-    outgrows the band. From one row up an outside row's step lands inside
-    the band, and the floor keeps a band at its steady state well clear of
-    one row, so the band's rule does not fire in steady state. Both rules count
-    rows, so a weight's scale reaches neither. Rules that compared the rows'
-    weight with a row count would let rows at weight 100 leave the warm-up
-    on their first row, where the fit reached 1e51.
-
-    Until a target has an ``s`` above 0, its rows are least squares too.
-    That is before its first residual, or while every residual so far is
-    exactly zero, and the band, a width in units of ``s``, has nothing to be
-    drawn in. An ``s`` taken as 1 there would draw the band past the warm-up
-    in the target's own units, and throw a target in millionths far off.
-
-    **The refit of the first rows.** One pass takes each row as the fit
-    before it sees it, and without decay a row stays in the sums as it was
-    taken, at full weight. The warm-up's rows are least-squares rows, and so
-    are the rows inside a band drawn around a fit that wild rows have
-    pulled. So wild targets in the first rows keep pulling, where a batch
-    fit reads them as outliers whose pull the band's width bounds, and they
-    leave only as the rows after them outweigh them. Over 50 streams of
-    8,000 rows with no decay, three targets 1e4 off at the start left the
-    worst stream 0.22 from statsmodels' ``QuantReg`` on the same rows, and
-    wild targets on a fifth of the first 500 rows left it 0.038 off. So on
-    the row a target's count of learned rows reaches
-    ``quantile_refit_rows``, those rows are refit to the minimum of the
-    smoothed check loss at the band the stream would draw:
-
-    .. code-block:: text
-
-        v_i  = w_i * (the decay factors of the rows after i)
-        r_i  = y_i - z_i'b                       against the pass's fit
-        s    = weighted median of |r_i| at v_i, over 0.6745
-        h    = s * max(quantile_eps, (k / n) ** 0.4)
-        F(b) = sum_i v_i rho_h(r_i) + the ridge's penalty
-        rho_h(r) = r**2 / (4h) + (tau - 1/2) r + h/4   if |r| < h
-                 = tau * r  or  (tau - 1) * r           otherwise
-
-    ``rho_h`` is the check loss smoothed by the uniform kernel, the loss each
-    row's step is taken on. Each pass is a Newton step of ``F``: the rows inside
-    the band are least-squares rows at target ``y + 2h (tau - 1/2)``, and each
-    row outside adds ``w * 2h * psi(r) * z``, with no cap. A step that would
-    increase ``F`` is halved until it does not, since the band's rows measure
-    the curvature at the pass's fit and not at the next. A band of fewer rows
-    than coefficients has no curvature to step on, and such a pass takes a
-    majorizer's step instead: it moves every prediction toward its row by at
-    most the band's width. The passes stop when the step moves no row's fit
-    ``z_i'b`` by more than 1e-10 of ``s``, beyond the rounding of a fit that
-    size, or when no step along it lowers ``F`` past its rounding, or after 200.
-
-    The target's sums are then rebuilt as the stream takes each row
-    predicted by the converged fit at its band. Where that band holds fewer
-    rows than coefficients, they are rebuilt as the majorizer's step takes
-    each row instead, every row a least-squares row at its weight, so the
-    sums keep a weight and solve to that fit. ``s`` is rebuilt from that
-    fit's residuals, and the stream goes on online. With the refit, the same
-    streams ended at most 0.0053 and 0.0085 off, beside 0.0052 from a clean
-    start. A shift of every one of the first rows is no outlier among them,
-    so the refit keeps them, and they leave as before: a shift of 20 in the
-    first 500 rows was 0.061 off at 8,000 rows, where it was 0.093. The
-    refit runs after the row's own prediction and moves its own target's fit
-    alone.
-
-    **The refit's memory.** A target's rows are held until its refit, at
-    ``(features + 10) * 8`` bytes a learned row. Each row's residual is
-    kept beside it for the scale: a quantile fit's band is drawn in the
-    MAD, which is read exactly from the held residuals while the refit
-    waits. A run of rows that only aged the target (its value null) takes
-    32 bytes, and consecutive such rows at the same clock
-    step are one run. Once its runs number more than 4 for each row of the
-    count, as on a target present on fewer than about one row in five
-    under an irregular clock, the target gives its refit up and keeps its
-    one-pass fit. A buffer whose rows, counted one each and decayed, are
-    still fewer than the warm-up's is left as the stream built it. The refit
-    takes 0.09 to 2.3 ms once, for 1 to 50 features and 500 to 1,000 rows
-    (an Apple M4 Pro under other load, best of 9), and the rows after it
-    cost what they did. Under ``refit_budget``, each new group reserves
-    ``(features + 26) * 8`` bytes a target of each model instance (a
-    half-life grid reserves once per value) for each row of the count.
+    **Initial refit and memory.** At ``quantile_refit_rows`` (or
+    ``quantile_refit_span``), Newton steps with backtracking line search
+    minimize the smoothed check loss ``sum(v_i * rho_h(r_i))`` plus ridge to
+    ``1e-10 * s`` (or 200 passes), falling back to a full-Gram majorizer step
+    whenever the band holds fewer rows than coefficients, then rebuild the
+    running sums and MAD sketch. Buffered rows take ``(features + 10) * 8``
+    bytes per target (``(features + 26) * 8`` reserved against ``refit_budget``
+    per target per instance).
     """
     model: dict[str, Any] = {
         "type": "quantile",
