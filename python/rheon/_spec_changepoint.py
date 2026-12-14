@@ -1211,13 +1211,17 @@ def corrchange(
     ``4 Σ_{j>=0} (-1)^j P(T_{nu_pool} > (2j + 1) c) = alpha`` (the expectation
     of ``P(sup |W| > c * s)`` over ``s² ~ Gamma(nu_pool/2, 2/nu_pool)``), and
     the statistic is divided by ``c*(nu_pool) / q_0(1 - alpha)`` so it reads
-    directly against ``crit``. On collinear monitored rows (where ``1 - r_k²``
-    vanishes), the detector falls back to the history's debiased scale so a
-    genuine move to collinearity still flags. A scale that changes between the
-    history and the monitoring moves nothing, since each side's correlation is
-    free of its own scale; a scale that changes inside the monitoring does
-    (the last row), as the paper's stationarity assumption excludes. Power at
-    ``m = 250``, flagged before the break / after it / median delay in rows:
+    directly against ``crit``. Both the monitored and history correlations are
+    clamped to the monitored row's resolution cap ``±(1 - 1 / (2k))`` before
+    Fisher's transform so a stable near-collinear pair never false-flags from
+    one-sided clamping, and on nearly collinear monitored rows (where
+    ``1 - r_k² <= 1e-5``) the detector falls back to the history's debiased
+    scale in constant time so a genuine move to collinearity still flags. A
+    scale that changes between the history and the monitoring moves nothing,
+    since each side's correlation is free of its own scale; a scale that
+    changes inside the monitoring does (the last row), as the paper's
+    stationarity assumption excludes. Power at ``m = 250``, flagged before the
+    break / after it / median delay in rows:
     from 0.5 to 0.7 at monitored row 12, 0.000 / 0.890 / 109 at
     ``boundary_gamma`` 0 and 0.014 / 0.770 / 93 at 0.45; from 0.9 to 0.7 at
     row 62, 0.002 / 0.998 / 46 and 0.032 / 0.965 / 45; from 0 to 0.5 at row

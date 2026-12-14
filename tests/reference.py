@@ -655,24 +655,83 @@ def _kalman_ou_factor(rh: np.ndarray, d: float) -> np.ndarray:
 def _kalman_discount_step(
     P: np.ndarray, d: float, hl: np.ndarray, rh: np.ndarray, cap: float, fit_intercept: bool
 ) -> np.ndarray:
-    """Discount congruence ``S P S`` over clock step ``d``, capped at ``cap``."""
+    """Discount step over clock span ``d``, capping covariance eigenvalues at ``cap``."""
     if d == 0.0:
         return P
     diag = np.diag(P).copy()
     if fit_intercept and diag[0] == 0.0:
         diag[0] = 0.0
-    s = np.ones(len(diag), dtype=float)
-    for i, d_i in enumerate(diag):
-        if not (d_i > 0.0) or np.isnan(d_i):
-            s[i] = 1.0
-        elif np.isinf(hl[i]):
-            s[i] = 1.0 if np.isinf(rh[i]) else float(np.exp2(-d / rh[i]))
-        elif (np.isfinite(cap) and d_i >= cap) or not np.isfinite(d_i):
-            s[i] = 1.0
-        else:
-            f = float(np.exp2(d / (2.0 * hl[i])))
-            s[i] = min(f, float(np.sqrt(cap / d_i))) if np.isfinite(cap) else f
-    return P * np.outer(s, s)
+    fin = [i for i, d_i in enumerate(diag) if d_i > 0.0 and np.isfinite(d_i) and np.isfinite(hl[i])]
+    if not np.isfinite(cap) or len(fin) < 2:
+        s = np.ones(len(diag), dtype=float)
+        for i, d_i in enumerate(diag):
+            if not (d_i > 0.0) or np.isnan(d_i):
+                s[i] = 1.0
+            elif np.isinf(hl[i]):
+                s[i] = 1.0 if np.isinf(rh[i]) else float(np.exp2(-d / rh[i]))
+            elif (np.isfinite(cap) and d_i >= cap) or not np.isfinite(d_i):
+                s[i] = 1.0
+            else:
+                f = float(np.exp2(d / (2.0 * hl[i])))
+                s[i] = min(f, float(np.sqrt(cap / d_i))) if np.isfinite(cap) else f
+        return P * np.outer(s, s)
+
+    inf_ = [i for i, d_i in enumerate(diag) if d_i > 0.0 and np.isfinite(d_i) and np.isinf(hl[i])]
+    P_ff = 0.5 * (P[np.ix_(fin, fin)] + P[np.ix_(fin, fin)].T)
+    hl_fin = hl[fin]
+    uniform = bool(np.all(hl_fin == hl_fin[0]))
+    f_vec = np.exp2(d / (2.0 * hl_fin))
+    if uniform:
+        evals, evecs = np.linalg.eigh(P_ff)
+        lam_new = np.empty_like(evals)
+        s_m = np.empty_like(evals)
+        f2 = float(np.exp2(d / hl_fin[0]))
+        for m, ev in enumerate(evals):
+            lam = max(float(ev), 0.0)
+            if lam <= 0.0:
+                lam_new[m] = 0.0
+                s_m[m] = 0.0
+            elif lam >= cap:
+                lam_new[m] = lam
+                s_m[m] = 1.0
+            else:
+                ln = cap if not np.isfinite(f2) else min(lam * f2, cap)
+                lam_new[m] = ln
+                s_m[m] = float(np.sqrt(ln / lam))
+    else:
+        P_prop = P_ff * np.outer(f_vec, f_vec)
+        P_prop = 0.5 * (P_prop + P_prop.T)
+        evals, evecs = np.linalg.eigh(P_prop)
+        lam_new = np.empty_like(evals)
+        s_m = np.empty_like(evals)
+        for m, ev in enumerate(evals):
+            lam = max(float(ev), 0.0)
+            if lam <= 0.0:
+                lam_new[m] = 0.0
+                s_m[m] = 0.0
+            elif lam <= cap:
+                lam_new[m] = lam
+                s_m[m] = 1.0
+            else:
+                u = evecs[:, m]
+                pre = float(u @ P_ff @ u)
+                ln = min(lam, max(cap, pre))
+                lam_new[m] = ln
+                s_m[m] = float(np.sqrt(ln / lam))
+    P_out = P.copy()
+    P_ff_new = (evecs * lam_new) @ evecs.T
+    P_out[np.ix_(fin, fin)] = 0.5 * (P_ff_new + P_ff_new.T)
+    if inf_:
+        phi_inf = np.array(
+            [1.0 if np.isinf(rh[i]) else float(np.exp2(-d / rh[i])) for i in inf_], dtype=float
+        )
+        P_out[np.ix_(inf_, inf_)] = P[np.ix_(inf_, inf_)] * np.outer(phi_inf, phi_inf)
+        S_mat = (evecs * s_m) @ evecs.T
+        T_ff = S_mat if uniform else S_mat * f_vec[None, :]
+        P_fi = (T_ff @ P[np.ix_(fin, inf_)]) * phi_inf[None, :]
+        P_out[np.ix_(fin, inf_)] = P_fi
+        P_out[np.ix_(inf_, fin)] = P_fi.T
+    return P_out
 
 
 def _kalman_readiness_noise(st: dict, pi: int, obs_var: float | None, share_p: bool) -> float:

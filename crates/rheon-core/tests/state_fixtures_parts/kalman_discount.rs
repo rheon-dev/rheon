@@ -1,7 +1,8 @@
 //! Kept `kalman` states of schema 73 and earlier under the discount-factor
 //! form (`coef_half_life`), linear process noise (`q * D`), exact OU reversion
 //! variance, and clock-only ageing (`elapsed` retired; review 2026-12-11,
-//! TS-01 / RUN-10; rule 5's exception NN, the user's grant of 2026-12-12).
+//! TS-01 / RUN-10; rule 5's seventy-third exception, the user's grant of
+//! 2026-12-12).
 //!
 //! `KalmanV4` keeps a `#[serde(default)] elapsed: Vec<f64>` loader field so
 //! every schema 61..73 `kalman` state loads cleanly, drops `elapsed` on save,

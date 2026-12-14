@@ -181,39 +181,15 @@ impl Twin {
         }
     }
 
-    /// Discount congruence `S P S` in current coordinates, capped at `cap`.
+    /// Eigen-direction capped discount step in current coordinates.
     fn discount_cov(&self, pi: usize, p: &mut [f64], d: f64, noise: f64) {
         if d == 0.0 {
             return;
         }
         let k = self.k();
         let cap = self.cap_of(pi, noise);
-        let sc: Vec<f64> = (0..k)
-            .map(|a| {
-                let da = p[a * k + a];
-                if da <= 0.0 {
-                    return 1.0;
-                }
-                let h = self.cfg.half_life_of(a);
-                if h.is_infinite() {
-                    self.phi(a, d)
-                } else if cap.is_finite() && da >= cap {
-                    1.0
-                } else {
-                    let f = libm::exp2(d / (2.0 * h));
-                    if cap.is_finite() {
-                        f.min((cap / da).sqrt())
-                    } else {
-                        f
-                    }
-                }
-            })
-            .collect();
-        for a in 0..k {
-            for c in 0..k {
-                p[a * k + c] *= sc[a] * sc[c];
-            }
-        }
+        let phi: Vec<f64> = (0..k).map(|a| self.phi(a, d)).collect();
+        super::oracle_eigen_discount(p, k, &self.cfg.half_life, &phi, d, cap);
     }
 
     fn is_unsized(&self, pi: usize) -> bool {

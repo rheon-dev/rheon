@@ -1791,15 +1791,18 @@ class TestASharedCovarianceIsFilterpy:
             d = 0.0 if i == 0 else t[i] - t[i - 1]
             lam = 0.5 ** (d / half_life)
             if d > 0.0 and np.diag(P).any():
+                from reference import _kalman_discount_step
+
                 held_w = wj.sum() / wn.sum() if wn.sum() > 0.0 else 1.0
                 cap = 1.0 / held_w
-                f = float(np.exp2(d / (2.0 * coef_hl)))
-                sc = np.ones(k1)
-                for a in range(k1):
-                    da = P[a, a]
-                    if da > 0.0 and da < cap:
-                        sc[a] = min(f, np.sqrt(cap / da))
-                P = (sc[:, None] * P) * sc[None, :]
+                P = _kalman_discount_step(
+                    P,
+                    d,
+                    np.full(k1, coef_hl, dtype=float),
+                    np.full(k1, np.inf, dtype=float),
+                    cap,
+                    True,
+                )
                 P = 0.5 * (P + P.T)
             z = Z[i]
             for j in range(m):
@@ -3236,18 +3239,19 @@ class TestAMeanRevertingKalmanIsFilterpy:
                 kf.P[0, 1:] = kf.P[1:, 0] = -pz[1:]
                 continue
             # Discount form under `coef_half_life`: `b <- Phi b` and
-            # `P <- S P S` capped at `p0 = 1`.
-            f_disc = float(np.exp2(d / (2.0 * coef_hl)))
-            sc = np.array(
-                [
-                    1.0 if kf.P[a, a] >= 1.0 else min(f_disc, np.sqrt(1.0 / kf.P[a, a]))
-                    for a in range(3)
-                ]
+            # eigen-direction capped `P` at `p0 = 1`.
+            from reference import _kalman_discount_step
+
+            P_new = _kalman_discount_step(
+                kf.P,
+                d,
+                np.full(3, coef_hl, dtype=float),
+                r,
+                1.0,
+                True,
             )
-            x_prev = kf.x.copy()
-            kf.predict(F=np.diag(sc), Q=np.zeros((3, 3)))
-            kf.P = 0.5 * (kf.P + kf.P.T)
-            kf.x = phi @ x_prev
+            kf.predict(F=phi, Q=np.zeros((3, 3)))
+            kf.P = 0.5 * (P_new + P_new.T)
             want[i] = z @ kf.x[:, 0]
             kf.update(y[i], R=1.0, H=z[None, :])
             kf.P = 0.5 * (kf.P + kf.P.T)
@@ -3711,30 +3715,17 @@ def _filterpy_run(
             P_cur = A @ kf.P @ A.T
             P_cur = 0.5 * (P_cur + P_cur.T)
             if d > 0.0 and sized.any():
+                from reference import _kalman_discount_step
+
                 if units:
                     cap = p0 / w_held
                 elif obs_var is not None:
                     cap = p0 * obs_var / w_held
                 else:
                     cap = p0 * held if held > 0.0 else float("inf")
-                sc = np.ones(k1)
-                for a in range(k1):
-                    da = P_cur[a, a]
-                    if not sized[a] or da <= 0.0:
-                        sc[a] = 1.0
-                    elif np.isinf(hl[a]):
-                        sc[a] = phi_vec[a]
-                    elif np.isfinite(cap) and da >= cap:
-                        sc[a] = 1.0
-                    else:
-                        f_a = float(np.exp2(d / (2.0 * hl[a])))
-                        sc[a] = min(f_a, np.sqrt(cap / da)) if np.isfinite(cap) else f_a
-                x_prev = kf.x.copy()
-                S_mat = np.diag(sc) @ A
-                kf.predict(Q=np.zeros((k1, k1)), F=S_mat)
-                kf.P = 0.5 * (kf.P + kf.P.T)
-                # `x` reverts by `Phi @ A` (not `S @ A`).
-                kf.x = Fi @ x_prev
+                P_new = _kalman_discount_step(P_cur, d, hl, r, cap, intercept)
+                kf.predict(Q=np.zeros((k1, k1)), F=Fi)
+                kf.P = 0.5 * (P_new + P_new.T)
             else:
                 kf.predict(Q=np.zeros((k1, k1)), F=Fi)
                 kf.P = 0.5 * (kf.P + kf.P.T)

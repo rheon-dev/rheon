@@ -2058,7 +2058,7 @@ fn the_sequential_detector_is_its_definition() {
                     let rho = r_raw.clamp(-cap, cap);
                     let omr2_k = 1.0 - r_raw * r_raw;
                     let info_h = m as f64 - 3.0;
-                    let (z_var_pool, nu_pool) = if omr2_k <= 64.0 * f64::EPSILON {
+                    let (z_var_pool, nu_pool) = if omr2_k <= 1e-5 {
                         let denom = km1 / info_h + 4.0 * lags_sq / info_h;
                         (
                             vh0 * ac_h,
@@ -2085,7 +2085,8 @@ fn the_sequential_detector_is_its_definition() {
                         )
                     };
                     let infl = crate::boundary::sup_inflation(nu_pool, 0.05 / 3.0);
-                    let r = (info / info_h.sqrt()) * (rho.atanh() - level.atanh()).abs()
+                    let r = (info / info_h.sqrt())
+                        * (rho.atanh() - level.clamp(-cap, cap).atanh()).abs()
                         / z_var_pool.sqrt()
                         / w
                         / infl;
@@ -4801,4 +4802,95 @@ fn sequential_pooled_variance_handles_shift_overflow_collinear_and_reload() {
         out[0].is_finite() && out[0] > 0.0,
         "pre-74 fallback: {out:?}"
     );
+}
+
+/// SEQ-01: clamping both monitored and history Fisher-z to the row's
+/// resolution cap `±atanh(1 - 1/(2k))` stops stable near-collinear pairs
+/// (`rho = 0.999`, `0.9999`) from false-flagging while preserving power on a
+/// genuine drop (`0.999 -> 0.9`).
+#[test]
+fn seq_01_stable_high_correlation_holds_level_and_drop_still_flags() {
+    for &rho in &[0.999f64, 0.9999] {
+        let mut flags = 0usize;
+        let streams = 60usize;
+        for seed in 0..streams {
+            let mut n = Normals::new(10_000 + seed as u64);
+            let mut m = CorrChange::new(seq_cfg(2, 100, 100, 0.25)).unwrap();
+            let mut flagged = false;
+            for _ in 0..200 {
+                let r = n.pair(rho);
+                let out = m.step(&r, &[], 1.0, 1.0).pred;
+                if out[2] == 1.0 {
+                    flagged = true;
+                    break;
+                }
+            }
+            flags += usize::from(flagged);
+        }
+        assert!(
+            flags <= 10,
+            "rho={rho}: false-flagged {flags}/{streams} unchanged cycles (nominal ~3)"
+        );
+    }
+
+    // Genuine drop `0.999 -> 0.9` flags cleanly on nearly every stream.
+    let mut detected = 0usize;
+    let streams = 30usize;
+    for seed in 0..streams {
+        let mut n = Normals::new(20_000 + seed as u64);
+        let mut m = CorrChange::new(seq_cfg(2, 100, 150, 0.25)).unwrap();
+        let mut flagged = false;
+        for i in 0..250 {
+            let r = n.pair(if i < 100 { 0.999 } else { 0.9 });
+            let out = m.step(&r, &[], 1.0, 1.0).pred;
+            if i >= 100 && out[2] == 1.0 {
+                flagged = true;
+                break;
+            }
+        }
+        detected += usize::from(flagged);
+    }
+    assert!(
+        detected >= 28,
+        "drop 0.999 -> 0.9 detected on only {detected}/{streams} streams"
+    );
+}
+
+/// SEQ-02: nearly collinear monitored pairs (`1 - r^2` in `(1e-5, 1e-3]` such
+/// as `rho = 0.9997` and `1 - r^2 <= 1e-5` such as `rho = 0.999999`) run in
+/// O(1) per row without quadratic rescans, and keep save/load and
+/// `predict == step` bit-identity.
+#[test]
+fn seq_02_nearly_collinear_monitored_cycle_is_o1_and_deterministic() {
+    for &rho in &[0.9997f64, 0.999999] {
+        let m_rows = 200usize;
+        let k_rows = 2_000usize;
+        let mut cfg = seq_cfg(2, m_rows, k_rows, 0.25);
+        cfg.crit = Some(1e9);
+        let mut n = Normals::new(30_000 + (rho * 1e6) as u64);
+        let rows: Vec<Vec<f64>> = (0..(m_rows + k_rows)).map(|_| n.pair(rho)).collect();
+        let mut m = CorrChange::new(cfg.clone()).unwrap();
+        let mut m_split = CorrChange::new(cfg).unwrap();
+        for (i, r) in rows.iter().enumerate() {
+            if i == m_rows + 500 {
+                let bytes = rmp_serde::to_vec_named(&m_split.state()).unwrap();
+                m_split = CorrChange::restore(&rmp_serde::from_slice(&bytes).unwrap()).unwrap();
+            }
+            if i == m_rows + 1500 {
+                let pr = m.predict(r, 1.0).pred;
+                let st = m.step(r, &[], 1.0, 1.0).pred;
+                assert_eq!(pr[0].to_bits(), st[0].to_bits(), "rho={rho} predict==step");
+                let sp = m_split.step(r, &[], 1.0, 1.0).pred;
+                assert_eq!(st[0].to_bits(), sp[0].to_bits(), "rho={rho} save/load");
+                assert!(st[0].is_finite() && st[0] >= 0.0, "rho={rho}: {st:?}");
+            } else {
+                let st = m.step(r, &[], 1.0, 1.0).pred;
+                let sp = m_split.step(r, &[], 1.0, 1.0).pred;
+                if i == m_rows + k_rows - 1 {
+                    assert!(st[0].is_finite() && st[0] >= 0.0, "rho={rho} end: {st:?}");
+                    assert_eq!(st[0].to_bits(), sp[0].to_bits(), "rho={rho} end save/load");
+                }
+            }
+        }
+    }
 }

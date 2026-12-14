@@ -405,6 +405,7 @@ impl Kalman {
             xbuf: vec![],
             smoother: None,
             nl_work: None,
+            revert_underflow: super::RevertUnderflow::default(),
         }
     }
 }

@@ -1,6 +1,153 @@
 use super::*;
 use crate::oracle::CanonBits;
 
+/// Reference eigen-direction capped discount step in current coordinates,
+/// computed through the independent `crate::oracle::sym_eigen` solver (KAL-01).
+pub(super) fn oracle_eigen_discount(
+    p: &mut [f64],
+    k: usize,
+    half_lives: &[f64],
+    phi: &[f64],
+    d: f64,
+    cap: f64,
+) {
+    if d == 0.0 {
+        return;
+    }
+    let hl_of = |i: usize| {
+        if half_lives.is_empty() {
+            f64::INFINITY
+        } else if half_lives.len() == 1 {
+            half_lives[0]
+        } else {
+            half_lives[i]
+        }
+    };
+    let active: Vec<usize> = (0..k).filter(|&i| p[i * k + i] > 0.0).collect();
+    let finite: Vec<usize> = active
+        .iter()
+        .copied()
+        .filter(|&i| hl_of(i).is_finite())
+        .collect();
+    let pinned: Vec<usize> = active
+        .iter()
+        .copied()
+        .filter(|&i| hl_of(i).is_infinite())
+        .collect();
+    if finite.is_empty() || !cap.is_finite() {
+        let mut sc = vec![1.0; k];
+        for &i in &active {
+            let h = hl_of(i);
+            sc[i] = if h.is_infinite() {
+                phi[i]
+            } else {
+                libm::exp2(d / (2.0 * h))
+            };
+        }
+        for a in 0..k {
+            for b in 0..k {
+                p[a * k + b] *= sc[a] * sc[b];
+            }
+        }
+        return;
+    }
+    let rf = finite.len();
+    let mut p_ff = vec![0.0; rf * rf];
+    for (pi, &si) in finite.iter().enumerate() {
+        for (qi, &sj) in finite.iter().enumerate() {
+            p_ff[pi * rf + qi] = 0.5 * (p[si * k + sj] + p[sj * k + si]);
+        }
+    }
+    let h0 = hl_of(finite[0]);
+    let uniform = finite.iter().all(|&si| hl_of(si) == h0);
+    let f_vec: Vec<f64> = finite
+        .iter()
+        .map(|&si| libm::exp2(d / (2.0 * hl_of(si))))
+        .collect();
+    let mut target = p_ff.clone();
+    if !uniform {
+        for pi in 0..rf {
+            for qi in 0..rf {
+                target[pi * rf + qi] *= f_vec[pi] * f_vec[qi];
+            }
+        }
+    }
+    let (evals, vecs) = crate::oracle::sym_eigen(&target);
+    let mut lam_new = vec![0.0; rf];
+    let mut s_m = vec![0.0; rf];
+    for m in 0..rf {
+        let lam = evals[m];
+        if uniform {
+            let f_m = f_vec[0];
+            if lam <= 0.0 {
+                lam_new[m] = 0.0;
+                s_m[m] = 0.0;
+            } else if lam >= cap {
+                lam_new[m] = lam;
+                s_m[m] = 1.0;
+            } else {
+                let f2 = f_m * f_m;
+                lam_new[m] = if f2.is_finite() {
+                    (lam * f2).min(cap)
+                } else {
+                    cap
+                };
+                s_m[m] = f_m.min((cap / lam).sqrt());
+            }
+        } else if lam <= 0.0 {
+            lam_new[m] = 0.0;
+            s_m[m] = 0.0;
+        } else if lam <= cap {
+            lam_new[m] = lam;
+            s_m[m] = 1.0;
+        } else {
+            let mut pre = 0.0;
+            for pi in 0..rf {
+                for qi in 0..rf {
+                    pre += vecs[m][pi] * p_ff[pi * rf + qi] * vecs[m][qi];
+                }
+            }
+            let ln = lam.min(cap.max(pre));
+            lam_new[m] = ln;
+            s_m[m] = (ln / lam).sqrt();
+        }
+    }
+    let mut p_ff_new = vec![0.0; rf * rf];
+    let mut sf = vec![0.0; rf * rf];
+    for pi in 0..rf {
+        for qi in 0..rf {
+            let (mut lacc, mut sacc) = (0.0, 0.0);
+            for m in 0..rf {
+                lacc += vecs[m][pi] * lam_new[m] * vecs[m][qi];
+                sacc += vecs[m][pi] * s_m[m] * vecs[m][qi];
+            }
+            p_ff_new[pi * rf + qi] = lacc;
+            sf[pi * rf + qi] = sacc;
+        }
+    }
+    let old = p.to_vec();
+    for (pi, &si) in finite.iter().enumerate() {
+        for (qi, &sj) in finite.iter().enumerate() {
+            p[si * k + sj] = p_ff_new[pi * rf + qi];
+        }
+    }
+    for &si in &pinned {
+        for &sj in &pinned {
+            p[si * k + sj] = phi[si] * phi[sj] * old[si * k + sj];
+        }
+        for (qi, &sj) in finite.iter().enumerate() {
+            let mut acc = 0.0;
+            for (li, &sl) in finite.iter().enumerate() {
+                let fl = if uniform { 1.0 } else { f_vec[li] };
+                acc += (old[si * k + sl] * fl) * sf[li * rf + qi];
+            }
+            let val = phi[si] * acc;
+            p[si * k + sj] = val;
+            p[sj * k + si] = val;
+        }
+    }
+}
+
 fn lcg(state: &mut u64) -> f64 {
     *state = state
         .wrapping_mul(6364136223846793005)
@@ -2298,22 +2445,7 @@ fn the_row_statistic_is_the_prior_predictive_variance_over_the_noise() {
                         prior[a * k + a] += q_val * m.cfg.ou_factor(a, d);
                     }
                 } else {
-                    let f = (d / (2.0 * coef_hl)).exp2();
-                    let sc: Vec<f64> = (0..k)
-                        .map(|a| {
-                            let d_a = prior[a * k + a];
-                            if d_a >= cap {
-                                1.0
-                            } else {
-                                f.min((cap / d_a).sqrt())
-                            }
-                        })
-                        .collect();
-                    for a in 0..k {
-                        for e in 0..k {
-                            prior[a * k + e] *= sc[a] * sc[e];
-                        }
-                    }
+                    oracle_eigen_discount(&mut prior, k, &[coef_hl], &vec![1.0; k], d, cap);
                 }
             }
             let pz: Vec<f64> = (0..k)
