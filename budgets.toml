@@ -3996,6 +3996,144 @@ version = "2.1.0"
 reason = "+10.5% since 2.0.0 (14,690,746 -> 16,235,463), the bank's per-row work as bank_seqtest's sign-off has it over ten groups (a row of weight 0 counting in no clock, the step check's bound on the clock's caps, the target-weight field, the per-group step-back policy: +8.3% to 3d174eac1), and review 584's +2.0% (CC5's report of the step's reason and the Categorical reason column; the weights the bank read itself before are read by the step)"
 changelog = "The per-group step-back policy costs the bank about 2% a row"
 
+# [[signoff]] entries for 2.2.0, one per case that moved more than 10% since
+# 2.1.0 (tag v2.1.0, 143eb1f23), measured at b5d62b300 (instructions: CI's
+# Linux Valgrind; rss: the memory artifacts of the same wave).
+#
+# Order: the four increases, then the gains, then the four rss entries.
+# Every mechanism below traces to a commit, a [[raised]] entry or a CHANGELOG
+# entry; the two cases whose cause the history does not name (tdigest's
+# CHANGELOG entry, the four rss drops) say so in a comment above the entry.
+
+[[signoff]]
+key = "instructions.bank_ewridge_k5"
+version = "2.2.0"
+reason = "+12.9% since 2.1.0 (5,539,735 -> 6,256,658), the price of correctness fixes, five steps that compound, each a [[raised]] entry of its own: PLAN 602's resolution check (+2.31% at 2eacf50d6, -0.49% back on budget-602) with the 2026-12-09 wave's bank path (post-611 merge 7e5c55707, +0.63%), 5,514,913 -> 5,719,784; PLAN 670's late-row check on windows under label_clock (+1.05% over a251c7f14 after ewridge's and lasso's late path was moved out of line and cold in 73ea0d613), -> 5,851,604; PLAN 665's per-group compaction with PLAN 538 Q6's identification rule (bisected to a98587856 +0.48% and 4e53c3c91 +1.06%), -> 5,977,648; review 2026-12-11 EWR-01/EWR-02's variance-relative ridge and scale-gate readiness with the bank's cap and clock guards (PLAN 700, BANK-04, WIN-02), +3.97% at 2e0494ba3 (CI run 49167779448), -> 6,214,994. The count now read is 0.7% over the last budget, inside the 2% tolerance; no step of its own"
+changelog = "Linux Valgrind Callgrind instruction-count reconciliation on `2e0494ba3`"
+
+[[signoff]]
+key = "instructions.ew_cov_lw"
+version = "2.2.0"
+reason = "+17.0% since 2.1.0 (13,851,026 -> 16,211,272), two correctness fixes: PLAN 602's resolution check (a deviation within 8 eps of its values is no spread in a feature's own variance; +1.26% net at b9ebc792c, 13,772,026 -> 14,070,026), and review 2026-12-11 COV-01, which moved ew_cov's default Ledoit-Wolf shrinkage target from the identity to the diagonal and tracks exact per-feature standardized fourth moments (DiagFourth) so correlations stay invariant to per-feature rescaling: +15.79% on Linux at 2e0494ba3 (14,070,026 -> 16,292,272, CI run 49167779448) even after Wave 3's SIMD recovery (703daffb0, -17.7% on arm64)"
+changelog = "Linux Valgrind Callgrind instruction-count reconciliation on `2e0494ba3`"
+
+[[signoff]]
+key = "instructions.ew_cov_lw_k5"
+version = "2.2.0"
+reason = "+13.4% since 2.1.0 (3,289,026 -> 3,729,336), the same two correctness fixes as ew_cov_lw's: PLAN 602's resolution check (+2.16% net at b9ebc792c, 3,287,026 -> 3,404,026) and review 2026-12-11 COV-01's diagonal Ledoit-Wolf target with exact standardized fourth moments (DiagFourth), +10.09% on Linux at 2e0494ba3 (3,404,026 -> 3,747,336, CI run 49167779448) after Wave 3's SIMD recovery (703daffb0) had cut it 31.2% on arm64"
+changelog = "Linux Valgrind Callgrind instruction-count reconciliation on `2e0494ba3`"
+
+[[signoff]]
+key = "instructions.hoeffding_tree_classifier"
+version = "2.2.0"
+reason = "+14.7% since 2.1.0 (7,483,399 -> 8,586,105), the price of two changes to the leaf's prediction, each a [[raised]] entry: PLAN 606's squared-weight sum per leaf and class for Kish's effective size, which gives a small or weighted leaf its correct variance (+6.8%, 7,483,399 -> 7,990,358 at b9ebc792c); and PLAN 608's hurdle naive Bayes leaf and Brier switch (+5.3% at ac77f26b1, c2e266081's merge) with its follow-up, the adaptive leaf's Brier-optimal lean (+2.8% at 47f024631, merge 253a07469; bisected on arm64 to +1.78%), 7,990,358 -> 8,648,672. Later regressions on the classifier were recovered without a raise (d75e3f66a: a register-only 2/3-class clip plan, one-pass softmax in write_nb_into, a hoisted reliability-weight denominator; bit-identical), which leaves the count 0.7% under the last budget"
+changelog = "The adaptive leaf's lean costs `hoeffding_tree_classifier` about 2% to"
+
+[[signoff]]
+key = "instructions.bocpd"
+version = "2.2.0"
+reason = "-60.9% since 2.1.0 (23,908,477 -> 9,351,544), a gain: 84adb977a (review 2026-12-11 REG-01) centres each newborn run on the level at its birth (prior_level=\"birth\") and moves mean_precision_prior's default from 1.0 to 0.01; its commit message counts the default bocpd -61% in Callgrind Ir (-65% in wall-clock) with quiet restarts down from 1.676 to 0.584 a thousand rows. The case is the one 2.1.0 signed off at +120.6% over 2.0.0 (10,838,815) for M16-6's wider prior keeping about twice the run lengths live; it now reads 13.7% under 2.0.0's count"
+changelog = "`bocpd` centers each newborn run on the level at its birth"
+
+[[signoff]]
+key = "instructions.bocpd_full"
+version = "2.2.0"
+reason = "-32.9% since 2.1.0 (27,161,493 -> 18,219,120), a gain: 84adb977a's birth-level prior (prior_level=\"birth\", mean_precision_prior 1.0 -> 0.01), as bocpd's; the commit message counts the full-covariance case -34% in Callgrind Ir. The case 2.1.0 signed off at +66.0% over 2.0.0 (16,362,446) for M16-6's wider prior, each live run length factoring a 4 x 4 scale a row; it now reads 11.4% over 2.0.0's count"
+changelog = "`bocpd` centers each newborn run on the level at its birth"
+
+[[signoff]]
+key = "instructions.ewridge_k200"
+version = "2.2.0"
+reason = "-17.4% since 2.1.0 (262,474,244 -> 216,895,518), a gain: 0cef25c7f (PLAN 666) sums the dot product shared by ewridge's step and predict (dot_aug) with four independent accumulators from four features up (eight slopes an iteration since 9b2624ade), where 2.1.0 summed serially; counted on x86-64 as EwRidge::predict 0.43-0.44x at k = 200 (AMD EPYC 9B14, ABBA, both layouts). Bit-identical hot-path work on ewridge's step in 7ec47a5e0 (the duplicate refused_predict feature scan and fill_nan dropped, settle_for_step's fast exit inlined, the relative-ridge diagonal scan fused and its centred fill vectorized) is the rest; on arm64 7ec47a5e0 moved the case by nothing (1.0021x)"
+changelog = "Shared linear dot product (`dot_aug`) uses four accumulators from four"
+
+[[signoff]]
+key = "instructions.ftrl"
+version = "2.2.0"
+reason = "-41.1% since 2.1.0 (3,753,553 -> 2,209,272), a gain, bit-identical, three steps: 7ec47a5e0 fuses the standardize-and-update pass (standardize_z_learning, AVX2 and NEON), bypasses the rawbuf copy and the second EwDiag::update pass once warm-up has switched to equal-weight rows, and fuses the owed decay with the FTRL-Proximal coordinate update in one SIMD pass (-54.1% on arm64, 202.77 -> 92.95 ns a row); d75e3f66a specializes the unit-weight, unit max_step l2=0 teach lanes and adds an AVX2 ftrl_max_abs_n overflow scan (-6.1% on arm64); 4007dc3f7 adds SIMD lanes for the finite-max_step AdaGrad slope loop that the default max_step=1.0 takes (-13.6% on arm64)"
+changelog = "Bit-identical hot-path and SIMD recovery for `hoeffding_tree_regressor`,"
+
+[[signoff]]
+key = "instructions.isotonic"
+version = "2.2.0"
+reason = "-45.7% since 2.1.0 (18,445,823 -> 10,012,292), a gain: dc450a469 (PLAN 586 C4, merged e84fba96b) repairs the fit by blocks where a row changes it instead of running pool-adjacent-violators over every value of the window a row; the case's 200-row window cost 17,716 instructions a row and now 9,232 (B/A 0.65 on arm64). Output and saved layout unchanged; predictions part from the old build's by up to 1e-15 where blocks merge, as the entry states"
+changelog = "`isotonic` repairs its fit where a row changes it"
+
+[[signoff]]
+key = "instructions.kalman"
+version = "2.2.0"
+reason = "-21.1% since 2.1.0 (11,745,214 -> 9,264,569), a gain, bit-identical: 703daffb0 widens the O(k) uniform discount fast path to standardized filters (at least one slope sized and the PSD bound 2(P_00 + b) under the prior cap), caches the scalar decay and discount exp2 factors in a branchless 4-slot cache, and vectorizes the uniform covariance scaling, symmetric matrix-vector product and rank-one downdates (-38.9% on arm64, 490.4 -> 299.7 ns a row)"
+changelog = "Bit-identical SIMD and hot-path recovery for `ew_cov` diagonal shrinkage,"
+
+[[signoff]]
+key = "instructions.kalman_ekf_k5"
+version = "2.2.0"
+reason = "-14.7% since 2.1.0 (6,028,242 -> 5,143,931), a gain, bit-identical: 703daffb0's kalman changes on the nonlinear path (the nonlinear filter's scratch copies and reversion factors bypassed on random walks, mean_libm reused across EKF predictions and Newton iterations, the discount fast path and cached exp2 factors). On arm64 the same case moved -1.0%, so the Linux count carries more of it than the arm64 timing shows"
+changelog = "Bit-identical SIMD and hot-path recovery for `ew_cov` diagonal shrinkage,"
+
+[[signoff]]
+key = "instructions.kalman_ekf_k20"
+version = "2.2.0"
+reason = "-16.4% since 2.1.0 (14,700,962 -> 12,290,615), a gain, bit-identical: 703daffb0's kalman changes (mean_libm reused across EKF predictions and Newton iterations, the random-walk path's scratch copies bypassed, the k >= 8 SIMD gain, coefficient and covariance updates; -8.0% on arm64, 588.9 -> 541.5 ns a row)"
+changelog = "Bit-identical SIMD and hot-path recovery for `ew_cov` diagonal shrinkage,"
+
+[[signoff]]
+key = "instructions.kalman_ukf_scalar_k20"
+version = "2.2.0"
+reason = "-14.6% since 2.1.0 (14,435,846 -> 12,323,630), a gain, bit-identical: 703daffb0's kalman changes (the cached exp2 factors, the vectorized covariance scaling and matrix-vector products, the k >= 8 SIMD gain and coefficient updates; -13.1% on arm64, 546.8 -> 475.0 ns a row)"
+changelog = "Bit-identical SIMD and hot-path recovery for `ew_cov` diagonal shrinkage,"
+
+# No CHANGELOG entry names this gain: the commits below carry it, and the
+# Unreleased text has no Performance entry for the t-digest read, so `changelog`
+# is left out and a fragment has to be added (or this entry quoted against a
+# new one) before the release.
+[[signoff]]
+key = "instructions.tdigest"
+version = "2.2.0"
+reason = "-34.0% since 2.1.0 (47,837,257 -> 31,563,535), a gain: 8143697ae and d4f51f364 (PLAN 586 P13, merged 220a3f1a5) make the t-digest read merge the sorted buffer into scratch vectors the thread keeps (borrowed through crate::scratch) and read the buffer or the centroids where they stand when the other is empty, where the read allocated its merged vectors each row; the arithmetic of the merge pass is unchanged. The budget was tightened to this count in 07cf64346 at 863fdfda4"
+changelog = "`tdigest`'s read no longer allocates"
+
+[[signoff]]
+key = "instructions.window_clock_step_running"
+version = "2.2.0"
+reason = "-12.0% since 2.1.0 (1,745,543 -> 1,536,455), a gain: a25d44f22 (PLAN 698, merged 1fdb3398a) inlines IncrUndo::save's fast path with its miss path cold and out of line, moves zero-weight row evaluation into a cold helper, and passes keys = None for ungrouped increments so step_increments looks up the lone group slot once a chunk instead of building and hashing a Vec of empty keys each row; -15.45% on the window core's step at 2e11f3983 (1,818,935 -> 1,537,920). It had risen +1.70%, +1.36% and +1.45% in the 2026-12-07 to 2026-12-10 waves (the [[raised]] entry for 2026-12-10)"
+changelog = "Inlining `IncrUndo::save`'s fast path, cold-splitting zero-weight row"
+
+# The four rss entries. Peak resident memory is the figure a standard run adds
+# (tests/test_budgets_memory.py), read at ubuntu-latest and windows-latest at
+# the Python floor leg. No commit or CHANGELOG entry names a memory saving for
+# ewridge's ungrouped 200,000-row runs; what the history shows is that every
+# platform's peak for these two cases fell between 2.1.0 and 2026-12-10 and
+# stayed (rss.ewridge_10_targets tightened to 103.3829 linux / 49.8008
+# windows in 827a15018, rss.ewridge_window.linux to 179.6329 in 8e1f12183 on
+# CI's run 48543512216) and that 2.1.0's baseline reads were already above
+# 2.1.0's own budgets on Linux (132.6797 over 123.1016 and 215.7266 over
+# 198.3633). Candidates in the history, none measured on these cases: the
+# memory-bound allocation work in PLAN 660 (a row's diagnostics read from
+# kept lists), PLAN 662 and PLAN 665 (smaller per-group state). Not claimed
+# as the cause; neither the allocator's arenas nor a runner change is ruled
+# out either (the budgets' own tolerance for this kind is 30% for that
+# reason).
+[[signoff]]
+key = "rss.ewridge_10_targets.linux"
+version = "2.2.0"
+reason = "-23.6% since 2.1.0 (132.6797 -> 101.3086 MiB), a gain whose mechanism the history does not name: the peak had fallen to 103.3829 by CI's run for 827a15018 (2026-12-10) and has stayed there; 2.1.0's own read was 7.8% over its budget of 123.1016"
+
+[[signoff]]
+key = "rss.ewridge_window.linux"
+version = "2.2.0"
+reason = "-12.8% since 2.1.0 (215.7266 -> 188.0234 MiB), a gain whose mechanism the history does not name: the budget was tightened to 179.6329 on CI's run 48543512216 (8e1f12183, 2026-12-10), and later reads were 185.8086 at e8394cc98 and 188.0234 here; 2.1.0's own read was 8.7% over its budget of 198.3633"
+
+[[signoff]]
+key = "rss.ewridge_10_targets.windows"
+version = "2.2.0"
+reason = "-38.5% since 2.1.0 (79.6680 -> 49.0000 MiB), a gain whose mechanism the history does not name: the budget was tightened from 73.1016 to 49.8008 in 827a15018 (2026-12-10) and this run reads under that"
+
+[[signoff]]
+key = "rss.ewridge_window.windows"
+version = "2.2.0"
+reason = "-13.3% since 2.1.0 (159.5156 -> 138.2266 MiB), a gain whose mechanism the history does not name: Linux and macOS peaks for the case fell over the same span (Linux 215.7266 -> 188.0234; macOS 134.0625 to 114.2-116.5). Not the 103.8204 budget of ec80cdfd1, which was one anomalously low sampler read and was restored to 141.629 in b5d62b300: Windows reads of 132 to 152 MiB since are normal"
+
 [[raised]]
 key = "rss.bocpd_runs.linux"
 from = 25.1485

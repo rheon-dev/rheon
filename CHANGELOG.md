@@ -32,6 +32,8 @@ functions or window operators, outside the `Moves:` grammar.
 
 ## [Unreleased]
 
+## [2.2.0] — 2026-12-14
+
 ### Changed
 
 - **`hoeffding_tree_regressor` parameter cleanup (`leaf_selector_decay`,
@@ -4348,6 +4350,13 @@ functions or window operators, outside the `Moves:` grammar.
   refit).
 
 ### Performance
+
+- **`tdigest`'s read no longer allocates.** The read merges the sorted
+  buffer into scratch vectors the thread keeps, and reads the buffer or the
+  centroids where they stand when the other is empty, where it allocated its
+  merged vectors on each row. The merge's arithmetic is unchanged, so every
+  output is the same to the bit; the instruction count of the `tdigest` case
+  falls 34% since 2.1.0.
 
 - **RSS memory budget reconciliation on `e8394cc98` (CI run `49303954083`).**
   Tightened `rss.bocpd_runs.linux` from `33.1055` to `30.0782` MiB (`-9.14%`),
