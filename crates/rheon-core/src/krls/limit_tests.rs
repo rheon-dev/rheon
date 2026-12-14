@@ -30,6 +30,7 @@ fn window_cfg(kernel: KernelKind, k: usize, ridge: f64, rows: usize, intercept: 
         kernel,
         gamma: None,
         scale_precision: None,
+        scale_drift_factor: None,
         degree: None,
         coef0: None,
         ridge,

@@ -120,7 +120,8 @@ Control arm exploration, regularization, and reward forgetting with these core `
 | parameter | default | effect |
 |---|---|---|
 | `policy` | `"linucb"` | Arm-selection rule: `"linucb"` (upper confidence bound), `"lints"` (Thompson sampling), or `"epsilon_greedy"`. |
-| `alpha` | `"auto"` (`"linucb"`) / `1.0` (`"lints"`) | Exploration scale in posterior standard deviations (`0.0` recovers greedy scoring). `"auto"` sets $\sqrt{2 \ln(1 + W)}$ for `"linucb"`; under a finite `half_life`, a fixed `alpha=2.0` is a reasonable setting. Refused with `"epsilon_greedy"`; `"auto"` refused with `"lints"`. |
+| `alpha` | `"auto"` (`"linucb"`) / `1.0` (`"lints"`) | Exploration scale in posterior standard deviations (`0.0` recovers greedy scoring). `"auto"` sets the simultaneous Student-$t$ upper quantile across arms at `confidence` for `"linucb"`. Refused with `"epsilon_greedy"`; `"auto"` refused with `"lints"`. |
+| `confidence` | `0.95` (`"linucb"` with `alpha="auto"`) | Simultaneous two-sided confidence level in `(0, 1)` governing `"auto"` exploration width under `"linucb"`. Refused beside numeric `alpha` or on other policies. |
 | `epsilon` | `0.1` | Uniform random exploration probability under `policy="epsilon_greedy"`. Refused with `"linucb"` or `"lints"`. |
 | `ridge` | `1.0` | Undecayed per-arm ridge prior precision in pseudo-rows of information, applied in standardized context coordinates. |
 | `half_life` | required | Decay memory for arm rewards; pass `float("inf")` for stationary rewards or a finite span for drifting rewards. |

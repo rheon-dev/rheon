@@ -38,13 +38,24 @@
 //!   `delta_y = mu_{y,a} - m_r`. An unlogged arm decays smoothly back to
 //!   "an average arm" (mean `m_r`, width `||u|| / sqrt(ridge)`).
 //!
-//!   Exploration widths are in units of the pooled recursive-residual noise
-//!   scale `sigma_hat`: `sigma_hat^2` is the decayed mean of the logged arm's
-//!   out-of-sample recursive residuals `e^2 / (1 + z' A_a^-1 z)`, where
-//!   `h = z' A_a^-1 z = width_a^2` is already computed for the width. While
-//!   `sigma_hat` (or the active basis under `fit_intercept = false`) is not
-//!   yet identified, exploratory width-based policies (`Linucb` with `alpha > 0`
-//!   or `alpha_auto`, and `Lints` with `alpha > 0`) pull arms in turn (least
+//!   Exploration widths are in units of the pooled residual noise scale
+//!   `sigma_hat`, computed from the exact ridge residual sum of squares across
+//!   all arms:
+//!
+//!   ```text
+//!   S_yy,a = g_a * sum_{t in a} w_t (y_t - mu_{y,a})^2 + W_a * (mu_{y,a} - m_r)^2
+//!   RSS_a  = max(0, S_yy,a - b_a' A_a^-1 b_a - ridge * ||theta_a||^2)
+//!   df_a   = tr(A_a^-1 (A_a - ridge * I)) = ak - ridge * tr(A_a^-1)
+//!   sigma_hat^2 = (sum_a RSS_a) / (W - sum_a df_a)
+//!   ```
+//!
+//!   (for `fit_intercept = false`, `S_yy,a = g_a * sum_{t in a} w_t y_t^2`).
+//!   Because `ridge * ||theta_a||^2` is removed from the penalized criterion,
+//!   a large context signal common to all arms does not inflate `sigma_hat`.
+//!   While `sigma_hat` (`W - sum_a df_a <= 0` or `sum_a RSS_a == 0`) or the
+//!   active basis under `fit_intercept = false` is not yet identified,
+//!   exploratory width-based policies (`Linucb` with `alpha > 0` or
+//!   `alpha_auto`, and `Lints` with `alpha > 0`) pull arms in turn (least
 //!   decayed learned weight first, ties by lowest arm index).
 //!
 //!   Under exponential decay, `sigma^2 A_a^-1` is the posterior covariance of
@@ -63,9 +74,10 @@
 //!
 //! - [`BanditPolicy::Linucb`] (Li et al. 2010):
 //!   `s_a = mean_a + alpha * sigma_hat * width_a` (ties keep the lowest arm);
-//!   when `alpha_auto` is true, `alpha = sqrt(2 * ln(1 + W))` where `W` is the
-//!   total decayed learned weight over all arms (evaluated with `libm::log1p`
-//!   so the discrete arm choice agrees across platforms).
+//!   when `alpha_auto` is true, `alpha = t_{nu}(1 - (1 - confidence) / (2 * K))`
+//!   with residual degrees of freedom `nu = max(1, W - sum_a df_a)` and default
+//!   `confidence = 0.95` (evaluated via pure-Rust `special::student_t_isf` so
+//!   the discrete arm choice agrees across platforms).
 //! - [`BanditPolicy::Lints`] (Agrawal and Goyal 2013): `s_a = z' beta~_a` with
 //!   `beta~_a ~ N(beta_a, alpha^2 sigma_hat^2 A_a^-1)`, drawn as
 //!   `mean_a + alpha * sigma_hat * t' eps`, `eps ~ N(0, I)` from
@@ -77,10 +89,11 @@
 //!
 //! ## Math library
 //!
-//! `alpha_auto` computes `ln(1 + W)` with pure-Rust `libm::log1p` because the
-//! resulting exploration multiplier feeds the discrete `argmax_a s_a` arm
-//! choice, keeping arm-selection ties identical across platforms when no decay
-//! is active.
+//! `alpha_auto` computes the simultaneous-arms Student-t upper quantile with
+//! pure-Rust [`crate::special::student_t_isf`] because the resulting
+//! exploration multiplier feeds the discrete `argmax_a s_a` arm choice,
+//! keeping arm-selection ties identical across platforms when no decay is
+//! active.
 //!
 //! ## The draw index
 //!
@@ -106,6 +119,10 @@ use crate::{Decay, EwDiag};
 
 /// Default per-group state cap for [`Bandit`]: 256 KiB.
 pub const BANDIT_MAX_STATE_BYTES: u64 = crate::clock_span::DEFAULT_STATE_BYTES;
+
+/// Default simultaneous confidence level across all arms for [`BanditPolicy::Linucb`]
+/// when `alpha_auto` is active (`t_{nu}(1 - (1 - confidence) / (2 * n_arms))`).
+pub const DEFAULT_BANDIT_CONFIDENCE: f64 = 0.95;
 
 fn is_false(v: &bool) -> bool {
     !*v
@@ -162,8 +179,9 @@ pub struct BanditCfg {
     /// Per-group byte cap (`None` uses [`BANDIT_MAX_STATE_BYTES`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_state_bytes: Option<u64>,
-    /// Whether `Linucb` computes `alpha = sqrt(2 * ln(1 + W))` from the total
-    /// decayed learned weight `W` over all arms (`alpha = "auto"`).
+    /// Whether `Linucb` computes `alpha = t_{nu}(1 - (1 - confidence) / (2 * K))`
+    /// from the residual degrees of freedom `nu = max(1, W - sum_a df_a)`
+    /// (`alpha = "auto"`).
     #[serde(default, skip_serializing_if = "is_false")]
     pub alpha_auto: bool,
     /// Whether the bandit uses the equivariant standardized context prior,
@@ -172,6 +190,12 @@ pub struct BanditCfg {
     /// for states saved before schema 74.
     #[serde(default, skip_serializing_if = "is_false")]
     pub scale_free: bool,
+    /// Simultaneous confidence level in `(0, 1)` for `Linucb` when `alpha_auto`
+    /// is true (`None` -> `0.95`). Refused when `alpha_auto` is false or outside
+    /// `(0, 1)`. Must stay after `scale_free` so positional msgpack skips it
+    /// cleanly when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confidence: Option<f64>,
 }
 
 impl BanditCfg {
@@ -208,8 +232,8 @@ impl BanditCfg {
         if self.scale_free {
             let equi = (3u64
                 .saturating_mul(self.n_features as u64)
-                .saturating_add(5)
-                .saturating_add(self.n_arms as u64))
+                .saturating_add(3)
+                .saturating_add(2u64.saturating_mul(self.n_arms as u64)))
             .saturating_mul(8);
             base.saturating_add(equi)
         } else {
@@ -258,6 +282,27 @@ impl BanditCfg {
                     "bandit: alpha=\"auto\" requires the standardized scale-free prior. Enable \
                      scale_free, or set alpha to a finite non-negative number.",
                 );
+            }
+        }
+        if let Some(c) = self.confidence {
+            if self.policy != BanditPolicy::Linucb {
+                no.refuse(format!(
+                    "bandit: confidence applies only to policy=\"linucb\", not policy={:?}. \
+                     Leave confidence out, or choose policy=\"linucb\".",
+                    self.policy.word()
+                ));
+            } else if !self.alpha_auto {
+                no.refuse(
+                    "bandit: confidence cannot be combined with a numeric alpha, because \
+                     confidence sets the automatic Student-t exploration multiplier. Leave \
+                     confidence out, or leave alpha unset (or \"auto\").",
+                );
+            }
+            if !(c.is_finite() && c > 0.0 && c < 1.0) {
+                no.refuse(format!(
+                    "bandit: confidence must be finite and strictly between 0 and 1, but it is \
+                     {c}. Set confidence to a level in (0, 1), such as the default 0.95."
+                ));
             }
         }
         match self.policy {
@@ -360,7 +405,9 @@ fn back_substitute(k: usize, r: &[f64], beta: &mut [f64]) {
 /// The factor of an arm's `A = ridge I + g D` (legacy) or `A_std` (scale-free)
 /// at one `g`, read from the state and never saved: `A = R'R` with `R` upper
 /// triangular (packed as `D` is) and `u = R^-T rhs`, so that for `t = R^-T z`
-/// `z' beta = t' u` and `z' A^-1 z = ||t||^2`.
+/// `z' beta = t' u` and `z' A^-1 z = ||t||^2`. In scale-free mode it also
+/// caches the arm's ridge residual sum of squares `rss` and effective degrees
+/// of freedom `df = tr(A^-1 (A - ridge I))` at `(at, ak)`.
 #[derive(Debug, Clone)]
 struct Factor {
     r: Vec<f64>,
@@ -369,6 +416,10 @@ struct Factor {
     at: f64,
     /// Active basis dimension `ak` the factor was read at (scale-free mode).
     ak: usize,
+    /// Per-arm residual sum of squares `max(0, S_yy,a - ||u||^2 - ridge ||theta||^2)`.
+    rss: f64,
+    /// Per-arm effective degrees of freedom `ak - ridge * tr(A_a^-1)`.
+    df: f64,
 }
 
 impl Default for Factor {
@@ -378,6 +429,8 @@ impl Default for Factor {
             u: Vec::new(),
             at: f64::NAN,
             ak: 0,
+            rss: 0.0,
+            df: 0.0,
         }
     }
 }
@@ -397,12 +450,15 @@ impl Factor {
         forward(k, r, &mut self.u);
         self.at = g;
         self.ak = k;
+        self.rss = 0.0;
+        self.df = 0.0;
     }
 
     /// Scale-free read in standardized active coordinates `u` of dimension `ak`:
     /// `A_std = ridge * I + g_a (S^-1 C_a S^-1) + W * [1, delta']'[1, delta']`
     /// under `fit_intercept`, or `ridge * I + g_a S^-1 D_a S^-1` through the
-    /// origin. Zero heap allocation once buffers have capacity.
+    /// origin, along with exact per-arm `rss` and `df`. Zero heap allocation
+    /// once buffers have capacity.
     #[allow(clippy::too_many_arguments)]
     fn read_equi(
         &mut self,
@@ -412,11 +468,13 @@ impl Factor {
         ridge: f64,
         g: f64,
         w_arm: f64,
+        syy_arm: f64,
         arm: &ArmState,
         eq: &EquiState,
         active: &[usize],
         inv_s: &[f64],
         arm_delta: &mut Vec<f64>,
+        scratch: &mut Vec<f64>,
         m_r: f64,
         m_r_lo: f64,
     ) {
@@ -425,6 +483,8 @@ impl Factor {
         if ak == 0 {
             self.at = g;
             self.ak = 0;
+            self.rss = 0.0;
+            self.df = 0.0;
             return;
         }
         if w_arm <= 0.0 {
@@ -436,12 +496,14 @@ impl Factor {
             self.u.resize(ak, 0.0);
             self.at = g;
             self.ak = ak;
+            self.rss = 0.0;
+            self.df = 0.0;
             return;
         }
         let q = active.len();
         self.r.resize(packed_len(ak), 0.0);
         self.u.resize(ak, 0.0);
-        if fit_intercept {
+        let syy_pooled = if fit_intercept {
             let (cm, cm_lo, _) = eq.ctx.parts();
             let delta_y = crate::comp::dev(arm.d_rhs[0], m_r, m_r_lo);
             arm_delta.clear();
@@ -472,6 +534,7 @@ impl Factor {
                 }
                 self.u[1 + pi] = g * arm.d_rhs[1 + i] * inv_si + w_arm * di * delta_y;
             }
+            g * syy_arm + w_arm * (delta_y * delta_y)
         } else {
             for pi in 0..q {
                 let i = active[pi];
@@ -489,9 +552,43 @@ impl Factor {
                 }
                 self.u[pi] = g * arm.d_rhs[i] * inv_si;
             }
-        }
+            g * syy_arm
+        };
         cholesky_in_place(ak, ridge, &mut self.r);
         forward(ak, &self.r, &mut self.u);
+
+        // Per-arm ridge RSS = S_yy - b' A^-1 b - ridge ||theta||^2, where
+        // b' A^-1 b = ||u||^2 and R theta = u.
+        scratch.clear();
+        scratch.extend_from_slice(&self.u);
+        back_substitute(ak, &self.r, scratch);
+        let u_norm = norm(&self.u);
+        let theta_norm = norm(scratch);
+        let rss = syy_pooled - u_norm * u_norm - ridge * (theta_norm * theta_norm);
+        self.rss = if rss > 0.0 { rss } else { 0.0 };
+
+        // Effective degrees of freedom: df_a = ak - ridge * tr(A_a^-1), where
+        // tr(A_a^-1) = ||R^-1||_F^2 = sum_j ||R^-T e_j||^2 (`ak^3 / 6` flops).
+        let mut tr_inv = 0.0;
+        for j in 0..ak {
+            scratch.clear();
+            scratch.resize(ak, 0.0);
+            scratch[j] = 1.0;
+            for i in j..ak {
+                let di = base(ak, i);
+                let ci = scratch[i] / self.r[di + i];
+                scratch[i] = ci;
+                tr_inv += ci * ci;
+                for (dst, &rik) in scratch[i + 1..ak]
+                    .iter_mut()
+                    .zip(&self.r[di + i + 1..di + ak])
+                {
+                    *dst -= rik * ci;
+                }
+            }
+        }
+        self.df = (ak as f64 - ridge * tr_inv).clamp(0.0, ak as f64);
+
         self.at = g;
         self.ak = ak;
     }
@@ -552,8 +649,8 @@ impl ArmState {
 
     /// Centred weighted-Welford fold for `scale_free && fit_intercept`:
     /// exact parallel-axis update with zero cancellation at large feature or
-    /// reward offsets.
-    fn fold_centred(&mut self, k: usize, x: &[f64], w: f64, y: f64, dx: &mut [f64]) {
+    /// reward offsets, updating `syy` (`sum w (y - mu_{y,a})^2`) in lockstep.
+    fn fold_centred(&mut self, k: usize, x: &[f64], w: f64, y: f64, dx: &mut [f64], syy: &mut f64) {
         let p = k - 1;
         let g = self.g;
         let w_old = g * self.d_info[0];
@@ -563,6 +660,7 @@ impl ArmState {
             self.d_info[0] = w;
             self.d_info[1..k].copy_from_slice(x);
             self.d_rhs[0] = y;
+            *syy = 0.0;
             self.g = 1.0;
             return;
         }
@@ -582,6 +680,7 @@ impl ArmState {
             }
             self.d_rhs[1 + i] = g * self.d_rhs[1 + i] + c_dxi * dy;
         }
+        *syy = g * *syy + c_fac * (dy * dy);
         if a_share < crate::comp::FORGOTTEN {
             for j in 0..p {
                 self.d_info[1 + j] = x[j] - a_share * dx[j];
@@ -617,12 +716,13 @@ struct EquiState {
     /// over learned rows, decayed at the model's half-life.
     reward_mean: f64,
     reward_mean_lo: f64,
-    /// Pooled decayed mean of recursive residuals `e^2 / (1 + h)` (`sigma_hat^2`).
-    sigma_var: f64,
-    /// Decayed weight behind `sigma_var`.
-    sigma_w: f64,
     /// Per-arm decayed learned weight as of each arm's last pull (`W_a`).
     arm_w: Vec<f64>,
+    /// Per-arm decayed centred reward sum of squares `sum w (y - mu_{y,a})^2`
+    /// (or raw `sum w y^2` when `fit_intercept = false`) as of each arm's last
+    /// pull.
+    #[serde(default)]
+    arm_syy: Vec<f64>,
 }
 
 impl EquiState {
@@ -631,9 +731,8 @@ impl EquiState {
             ctx: EwDiag::new(n_features),
             reward_mean: 0.0,
             reward_mean_lo: 0.0,
-            sigma_var: 0.0,
-            sigma_w: 0.0,
             arm_w: vec![0.0; n_arms],
+            arm_syy: vec![0.0; n_arms],
         }
     }
 
@@ -675,18 +774,6 @@ impl EquiState {
         let w = g * self.arm_w[arm_idx];
         if w < f64::MIN_POSITIVE { 0.0 } else { w }
     }
-
-    #[inline]
-    fn sigma_hat_at(&self, lam: f64) -> Option<f64> {
-        if self.sigma_w * lam >= f64::MIN_POSITIVE
-            && self.sigma_var > 0.0
-            && self.sigma_var.is_finite()
-        {
-            Some(self.sigma_var.sqrt())
-        } else {
-            None
-        }
-    }
 }
 
 /// `||t||`, scaled by its largest entry so that no square overflows or
@@ -708,7 +795,7 @@ fn norm(t: &[f64]) -> f64 {
 }
 
 /// Reusable per-row buffers (never serialized): `z`, `t`, each arm's factor,
-/// and scratch slices for scale-free standardization and recursive residuals.
+/// cached Student-t quantile, and scratch slices for scale-free standardization.
 #[derive(Clone, Default)]
 struct BanditWork {
     z: Vec<f64>,
@@ -717,9 +804,8 @@ struct BanditWork {
     active: Vec<usize>,
     inv_s: Vec<f64>,
     arm_delta: Vec<f64>,
-    arm_mean_c: Vec<f64>,
-    arm_h: Vec<f64>,
-    scored_valid: bool,
+    cached_df_bits: u64,
+    cached_alpha: f64,
     factors: Vec<Factor>,
 }
 
@@ -741,8 +827,6 @@ impl BanditWork {
         if self.arm_delta.capacity() < n_features {
             self.arm_delta.reserve(n_features - self.arm_delta.len());
         }
-        self.arm_mean_c.resize(n_arms, 0.0);
-        self.arm_h.resize(n_arms, 0.0);
         self.factors.resize_with(n_arms, Factor::default);
         let tri = packed_len(k);
         for f in &mut self.factors {
@@ -847,6 +931,7 @@ impl Bandit {
             (0.0, 0.0)
         };
         let mut arm_delta = Vec::with_capacity(active.len());
+        let mut scratch = Vec::with_capacity(ak);
         let mut f = Factor::default();
         self.arms
             .iter()
@@ -873,11 +958,13 @@ impl Bandit {
                     self.cfg.ridge,
                     st.g,
                     w_arm,
+                    eq.arm_syy[a],
                     st,
                     eq,
                     &active,
                     &inv_s,
                     &mut arm_delta,
+                    &mut scratch,
                     m_r,
                     m_r_lo,
                 );
@@ -951,7 +1038,6 @@ impl Bandit {
     /// Score every arm into `out` at the row's own decay `lam` and draw
     /// index `n`, without moving the state.
     fn score_with(&self, x: &[f64], lam: f64, n: u64, work: &mut BanditWork, out: &mut Step) {
-        work.scored_valid = false;
         let n_out = self.cfg.n_outputs();
         out.pred.clear();
         out.pred.resize(n_out, f64::NAN);
@@ -1032,6 +1118,73 @@ impl Bandit {
         self.finish_choice(n, best_arm, best_score, out);
     }
 
+    /// Pooled residual noise scale `sigma_hat = sqrt((sum_a RSS_a) / (W - sum_a df_a))`
+    /// as the state stands (`None` until `W - sum_a df_a > 0` and `sum_a RSS_a > 0`,
+    /// or on legacy pre-74 states).
+    pub fn sigma_hat(&self) -> Option<f64> {
+        self.sigma_hat_and_df_at(1.0).map(|(s, _)| s)
+    }
+
+    /// `(sigma_hat, nu = W - sum_a df_a)` at decay `lam`, without mutating `self`.
+    pub(crate) fn sigma_hat_and_df_at(&self, lam: f64) -> Option<(f64, f64)> {
+        if !self.cfg.scale_free {
+            return None;
+        }
+        let eq = self.equi.as_ref()?;
+        let k = self.cfg.k_total();
+        let fit_icpt = self.cfg.fit_intercept;
+        let ridge = self.cfg.ridge;
+        let mut active = Vec::with_capacity(self.cfg.n_features);
+        let mut inv_s = Vec::with_capacity(self.cfg.n_features);
+        let has_ctx = eq.fill_active(self.cfg.n_features, fit_icpt, lam, &mut active, &mut inv_s);
+        let ak = active.len() + usize::from(fit_icpt);
+        if ak == 0 {
+            return None;
+        }
+        let (m_r, m_r_lo) = if fit_icpt && has_ctx {
+            (eq.reward_mean, eq.reward_mean_lo)
+        } else {
+            (0.0, 0.0)
+        };
+        let mut arm_delta = Vec::with_capacity(active.len());
+        let mut scratch = Vec::with_capacity(ak);
+        let mut f = Factor::default();
+        let mut w_tot = 0.0_f64;
+        let mut rss_tot = 0.0_f64;
+        let mut df_tot = 0.0_f64;
+        for (a, st) in self.arms.iter().enumerate() {
+            let g = st.g * lam;
+            let w_arm = eq.arm_weight_at(a, g);
+            w_tot += w_arm;
+            f.read_equi(
+                k,
+                ak,
+                fit_icpt,
+                ridge,
+                g,
+                w_arm,
+                eq.arm_syy[a],
+                st,
+                eq,
+                &active,
+                &inv_s,
+                &mut arm_delta,
+                &mut scratch,
+                m_r,
+                m_r_lo,
+            );
+            rss_tot += f.rss;
+            df_tot += f.df;
+        }
+        let nu = w_tot - df_tot;
+        if nu > 0.0 && nu.is_finite() && rss_tot > 0.0 && rss_tot.is_finite() {
+            let v = rss_tot / nu;
+            (v > 0.0 && v.is_finite()).then(|| (v.sqrt(), nu))
+        } else {
+            None
+        }
+    }
+
     /// Equivariant scale-free scoring path (schema 74).
     fn score_with_equi(&self, x: &[f64], lam: f64, n: u64, work: &mut BanditWork, out: &mut Step) {
         let eq = self.equi.as_ref().expect("scale_free bandit holds equi");
@@ -1053,17 +1206,9 @@ impl Bandit {
         };
         self.fill_u_equi(x, eq, &work.active, &work.inv_s, &mut work.z);
 
-        let sigma_hat = eq.sigma_hat_at(lam);
-        let w_tot = (self.w_learned * lam).max(0.0);
-        let alpha = if self.cfg.alpha_auto {
-            (2.0 * libm::log1p(w_tot)).sqrt()
-        } else {
-            self.cfg.alpha
-        };
         let explores_by_width =
             matches!(self.cfg.policy, BanditPolicy::Linucb | BanditPolicy::Lints)
                 && (self.cfg.alpha_auto || self.cfg.alpha > 0.0);
-        let identified = ak > 0 && sigma_hat.is_some();
         let cap = if ak > 0 {
             norm(&work.z) / ridge.sqrt()
         } else {
@@ -1076,18 +1221,20 @@ impl Bandit {
             active,
             inv_s,
             arm_delta,
-            arm_mean_c,
-            arm_h,
+            cached_df_bits,
+            cached_alpha,
             factors,
             ..
         } = work;
-        let stream = self.draw_stream();
-        let mut normals = stream.reader(LANE_POLICY_NORMAL, n, 0);
 
-        let mut best_arm = 0usize;
-        let mut best_score = f64::NEG_INFINITY;
+        // Pass 1: refresh every arm's Cholesky factor (if stale) and accumulate
+        // pooled residual sum of squares, effective degrees of freedom, and
+        // least-pulled arm.
         let mut least_w_arm = 0usize;
         let mut least_w = f64::INFINITY;
+        let mut w_tot = 0.0_f64;
+        let mut rss_tot = 0.0_f64;
+        let mut df_tot = 0.0_f64;
         for ((a, st), f) in self.arms.iter().enumerate().zip(factors.iter_mut()) {
             let g = st.g * lam;
             let w_arm = eq.arm_weight_at(a, g);
@@ -1095,15 +1242,69 @@ impl Bandit {
                 least_w = w_arm;
                 least_w_arm = a;
             }
-            let (mean_c, raw_width, width) = if ak == 0 {
-                (0.0, 0.0, 0.0)
-            } else {
+            w_tot += w_arm;
+            if ak > 0 {
                 if f.at.to_bits() != g.to_bits() || f.ak != ak {
                     f.read_equi(
-                        k, ak, fit_icpt, ridge, g, w_arm, st, eq, active, inv_s, arm_delta, m_r,
+                        k,
+                        ak,
+                        fit_icpt,
+                        ridge,
+                        g,
+                        w_arm,
+                        eq.arm_syy[a],
+                        st,
+                        eq,
+                        active,
+                        inv_s,
+                        arm_delta,
+                        t,
+                        m_r,
                         m_r_lo,
                     );
                 }
+                rss_tot += f.rss;
+                df_tot += f.df;
+            }
+        }
+
+        let nu = w_tot - df_tot;
+        let sigma_hat =
+            if ak > 0 && nu > 0.0 && nu.is_finite() && rss_tot > 0.0 && rss_tot.is_finite() {
+                let v = rss_tot / nu;
+                (v > 0.0 && v.is_finite()).then(|| v.sqrt())
+            } else {
+                None
+            };
+        let alpha = if self.cfg.alpha_auto {
+            if sigma_hat.is_some() {
+                let df = nu.max(1.0);
+                let df_bits = df.to_bits();
+                if *cached_df_bits != df_bits {
+                    let conf = self.cfg.confidence.unwrap_or(DEFAULT_BANDIT_CONFIDENCE);
+                    let q = (1.0 - conf) / (2.0 * self.cfg.n_arms as f64);
+                    *cached_alpha = crate::special::student_t_isf(q, df);
+                    *cached_df_bits = df_bits;
+                }
+                *cached_alpha
+            } else {
+                0.0
+            }
+        } else {
+            self.cfg.alpha
+        };
+        let identified = ak > 0 && sigma_hat.is_some();
+
+        let stream = self.draw_stream();
+        let mut normals = stream.reader(LANE_POLICY_NORMAL, n, 0);
+
+        // Pass 2: score each arm using the cached factors and exact `sigma_hat`.
+        let mut best_arm = 0usize;
+        let mut best_score = f64::NEG_INFINITY;
+        for (a, f) in factors.iter().enumerate() {
+            let (mean_c, raw_width, width) = if ak == 0 {
+                (0.0, 0.0, 0.0)
+            } else {
                 t.clear();
                 t.extend_from_slice(z);
                 forward(ak, &f.r, t);
@@ -1112,8 +1313,6 @@ impl Bandit {
                 let wd = if rw > cap { cap } else { rw };
                 (mc, rw, wd)
             };
-            arm_mean_c[a] = mean_c;
-            arm_h[a] = width * width;
             let mean = m_r + mean_c;
             let s = match self.cfg.policy {
                 BanditPolicy::Linucb => {
@@ -1155,7 +1354,6 @@ impl Bandit {
                 best_arm = a;
             }
         }
-        work.scored_valid = true;
         if explores_by_width && !identified {
             best_arm = least_w_arm;
             best_score = out.pred[2 + best_arm];
@@ -1190,59 +1388,6 @@ impl Bandit {
             out.pred[0] = best_arm as f64;
             out.pred[1] = best_score;
         }
-    }
-
-    /// Compute pre-update `(mean_centered, h)` for a single arm `a` when
-    /// `score_with` returned early due to `min_weight`.
-    fn arm_pred_equi(&self, a: usize, x: &[f64], lam: f64, work: &mut BanditWork) -> (f64, f64) {
-        let eq = self.equi.as_ref().expect("scale_free bandit holds equi");
-        let k = self.cfg.k_total();
-        let fit_icpt = self.cfg.fit_intercept;
-        let has_ctx = eq.fill_active(
-            self.cfg.n_features,
-            fit_icpt,
-            lam,
-            &mut work.active,
-            &mut work.inv_s,
-        );
-        let ak = work.active.len() + usize::from(fit_icpt);
-        if ak == 0 {
-            return (0.0, 0.0);
-        }
-        let (m_r, m_r_lo) = if fit_icpt && has_ctx {
-            (eq.reward_mean, eq.reward_mean_lo)
-        } else {
-            (0.0, 0.0)
-        };
-        self.fill_u_equi(x, eq, &work.active, &work.inv_s, &mut work.z);
-        let cap = norm(&work.z) / self.cfg.ridge.sqrt();
-        let st = &self.arms[a];
-        let g = st.g * lam;
-        let w_arm = eq.arm_weight_at(a, g);
-        let f = &mut work.factors[a];
-        if f.at.to_bits() != g.to_bits() || f.ak != ak {
-            f.read_equi(
-                k,
-                ak,
-                fit_icpt,
-                self.cfg.ridge,
-                g,
-                w_arm,
-                st,
-                eq,
-                &work.active,
-                &work.inv_s,
-                &mut work.arm_delta,
-                m_r,
-                m_r_lo,
-            );
-        }
-        work.t.clear();
-        work.t.extend_from_slice(&work.z);
-        forward(ak, &f.r, &mut work.t);
-        let mean_c: f64 = work.t.iter().zip(&f.u).map(|(ti, ui)| ti * ui).sum();
-        let width = norm(&work.t).min(cap);
-        (mean_c, width * width)
     }
 
     /// [`OnlineModel::predict`] for a row with `ahead` rows of positive
@@ -1298,32 +1443,6 @@ impl OnlineModel for Bandit {
             None
         };
 
-        // Pre-update recursive residual for `sigma_hat^2` (scale-free mode).
-        let resid = if self.cfg.scale_free
-            && let Some((r, a)) = learned
-        {
-            let w_prev = self.w_learned * lam;
-            let has_ref = !self.cfg.fit_intercept || w_prev >= f64::MIN_POSITIVE;
-            if has_ref {
-                let (mean_c, h) = if work.scored_valid {
-                    (work.arm_mean_c[a], work.arm_h[a])
-                } else {
-                    self.arm_pred_equi(a, x, lam, &mut work)
-                };
-                let eq = self.equi.as_ref().expect("scale_free bandit holds equi");
-                let e = if self.cfg.fit_intercept {
-                    crate::comp::dev(r, eq.reward_mean, eq.reward_mean_lo) - mean_c
-                } else {
-                    r - mean_c
-                };
-                Some((e, h))
-            } else {
-                None
-            }
-        } else {
-            None
-        };
-
         if lam != 1.0 {
             for arm in &mut self.arms {
                 arm.g *= lam;
@@ -1331,21 +1450,17 @@ impl OnlineModel for Bandit {
         }
         self.w_sum *= lam;
         self.w_learned *= lam;
-        if let Some(eq) = &mut self.equi {
-            eq.sigma_w *= lam;
-            if eq.sigma_w < f64::MIN_POSITIVE {
-                eq.sigma_w = 0.0;
-                eq.sigma_var = 0.0;
-            }
-            if learned.is_none() && lam != 1.0 {
-                eq.ctx.update(x, lam, 0.0);
-                if eq.ctx.n_eff() < f64::MIN_POSITIVE {
-                    // A subnormal remaining weight is forgotten (matches lam == 0.0
-                    // so a subsequent row cannot inherit a 1e-323 ghost variance).
-                    eq.ctx.set_n_eff(0.0);
-                    eq.reward_mean = 0.0;
-                    eq.reward_mean_lo = 0.0;
-                }
+        if let Some(eq) = &mut self.equi
+            && learned.is_none()
+            && lam != 1.0
+        {
+            eq.ctx.update(x, lam, 0.0);
+            if eq.ctx.n_eff() < f64::MIN_POSITIVE {
+                // A subnormal remaining weight is forgotten (matches lam == 0.0
+                // so a subsequent row cannot inherit a 1e-323 ghost variance).
+                eq.ctx.set_n_eff(0.0);
+                eq.reward_mean = 0.0;
+                eq.reward_mean_lo = 0.0;
             }
         }
 
@@ -1355,13 +1470,24 @@ impl OnlineModel for Bandit {
             if let Some((r, a)) = learned {
                 if self.cfg.scale_free {
                     let eq = self.equi.as_mut().expect("scale_free bandit holds equi");
-                    let prev_aw = self.arms[a].g * eq.arm_w[a];
+                    let g_prev = self.arms[a].g;
+                    let prev_aw = g_prev * eq.arm_w[a];
                     if self.cfg.fit_intercept {
-                        self.arms[a].fold_centred(k, x, weight, r, &mut work.dx);
+                        self.arms[a].fold_centred(
+                            k,
+                            x,
+                            weight,
+                            r,
+                            &mut work.dx,
+                            &mut eq.arm_syy[a],
+                        );
                     } else {
                         if prev_aw < f64::MIN_POSITIVE {
                             self.arms[a].d_info.fill(0.0);
                             self.arms[a].d_rhs.fill(0.0);
+                            eq.arm_syy[a] = weight * (r * r);
+                        } else {
+                            eq.arm_syy[a] = g_prev * eq.arm_syy[a] + weight * (r * r);
                         }
                         self.arms[a].fold(k, x, weight, r);
                     }
@@ -1389,29 +1515,6 @@ impl OnlineModel for Bandit {
                             b_sh,
                         );
                         eq.ctx.update(x, lam, weight);
-                    }
-                    if let Some((e, h)) = resid
-                        && e.is_finite()
-                        && h.is_finite()
-                        && h >= 0.0
-                    {
-                        let mut resid2 = (e * e) / (1.0 + h);
-                        if !resid2.is_finite() {
-                            let s = e / (1.0 + h).sqrt();
-                            resid2 = s * s;
-                        }
-                        if resid2.is_finite() {
-                            let sw_prev = eq.sigma_w;
-                            let sw_new = sw_prev + weight;
-                            if sw_prev < f64::MIN_POSITIVE {
-                                eq.sigma_var = resid2;
-                            } else {
-                                let a_s = sw_prev / sw_new;
-                                let b_s = weight / sw_new;
-                                eq.sigma_var = a_s * eq.sigma_var + b_s * resid2;
-                            }
-                            eq.sigma_w = sw_new;
-                        }
                     }
                     // Pooled moments moved: invalidate every arm's cached factor.
                     for f in &mut work.factors {
@@ -1505,7 +1608,10 @@ impl OnlineModel for Bandit {
         }
         match (m.cfg.scale_free, &m.equi) {
             (true, Some(eq)) => {
-                if eq.ctx.k() != m.cfg.n_features || eq.arm_w.len() != m.cfg.n_arms {
+                if eq.ctx.k() != m.cfg.n_features
+                    || eq.arm_w.len() != m.cfg.n_arms
+                    || eq.arm_syy.len() != m.cfg.n_arms
+                {
                     return Err(crate::model::damaged(
                         "bandit",
                         "its pooled context and arm-weight state has the wrong shape",
@@ -1513,9 +1619,8 @@ impl OnlineModel for Bandit {
                 }
                 if !eq.reward_mean.is_finite()
                     || !eq.reward_mean_lo.is_finite()
-                    || !(eq.sigma_var.is_finite() && eq.sigma_var >= 0.0)
-                    || !(eq.sigma_w.is_finite() && eq.sigma_w >= 0.0)
                     || !eq.arm_w.iter().all(|w| w.is_finite() && *w >= 0.0)
+                    || !eq.arm_syy.iter().all(|s| s.is_finite() && *s >= 0.0)
                 {
                     return Err(crate::model::damaged(
                         "bandit",

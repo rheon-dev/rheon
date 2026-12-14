@@ -29,13 +29,16 @@ Disjoint linear contextual bandit over a logged `(arm, reward)` stream supportin
 
 #### Update rule
 
-The model tracks pooled exponentially decayed context moments `(m, v)` (or raw second moments `raw` when `fit_intercept=False`), pooled running mean reward `m_r` (`0` when `fit_intercept=False`), and pooled recursive-residual variance `sigma_hat²` over all logged rows, each read strictly before scoring the incoming row. Active feature coordinates are those with positive spread (`v_j > 0`, or `raw_j > 0` without an intercept); constant features take no prior and carry slope `0` until they vary.
+The model tracks pooled exponentially decayed context moments `(m, v)` (or raw second moments `raw` when `fit_intercept=False`), pooled running mean reward `m_r` (`0` when `fit_intercept=False`), and each arm's decayed reward sum of squares `S_yy,a`, each read strictly before scoring the incoming row. Active feature coordinates are those with positive spread (`v_j > 0`, or `raw_j > 0` without an intercept); constant features take no prior and carry slope `0` until they vary.
 
 In standardized coordinates `u = [1, (x_j - m_j) / √v_j]` over active features (or `[x_j / √raw_j]` without an intercept), each arm `a` uses an undecayed prior of `ridge` pseudo-rows (`ridge · I` here, or $A_0 = \text{ridge} \cdot \begin{bmatrix} 1 & m^\top \\ m & m m^\top + \operatorname{diag}(v) \end{bmatrix}$ in raw coordinates). That prior adds to the arm's decayed data `(D_a, d_a)` centered on `m_r`:
 
 $$
 \begin{aligned}
 A_a &= \text{ridge} \cdot I + D_a, & \theta_a &= A_a^{-1} d_a \\
+\text{RSS}_a &= \max\!\left(0,\; S_{yy,a} - d_a^\top A_a^{-1} d_a - \text{ridge}\,\lVert\theta_a\rVert^2\right), &
+\text{df}_a &= \dim(u) - \text{ridge}\operatorname{tr}(A_a^{-1}) \\
+\hat{\sigma} &= \sqrt{\frac{\sum_a \text{RSS}_a}{W - \sum_a \text{df}_a}}, &
 \text{width}_a &= \hat{\sigma} \sqrt{u^\top A_a^{-1} u} \le \hat{\sigma} \frac{\lVert u \rVert}{\sqrt{\text{ridge}}} \\
 \text{LinUCB:} \quad \text{score}_a &= m_r + u^\top \theta_a + \alpha \cdot \text{width}_a \\
 \text{LinTS:} \quad \text{score}_a &= m_r + u^\top \tilde{\theta}_a, & \tilde{\theta}_a &\sim \mathcal{N}\!\left(\theta_a,\; (\alpha \hat{\sigma})^2 A_a^{-1}\right) \\
@@ -43,21 +46,19 @@ A_a &= \text{ridge} \cdot I + D_a, & \theta_a &= A_a^{-1} d_a \\
 \end{aligned}
 $$
 
-Here `alpha` is measured in units of posterior standard deviations. For `"linucb"`, the default `alpha="auto"` sets $\alpha = \sqrt{2 \ln(1 + W)}$ from total decayed learned weight $W$ across all arms; under a finite `half_life`, a fixed `alpha=2.0` is a reasonable setting for a steady exploration width. For `"lints"`, `alpha` defaults to `1.0` for exact posterior sampling.
+Here `alpha` is measured in units of posterior standard deviations. For `"linucb"`, the default `alpha="auto"` sets $\alpha = t_{\nu}\!\bigl(1 - (1 - \texttt{confidence}) / (2K)\bigr)$ — the simultaneous two-sided Student-$t$ upper quantile across $K$ arms at `confidence` (default `0.95`) with $\nu = \max(1, W - \sum_a \text{df}_a)$. For `"lints"`, `alpha` defaults to `1.0` for exact posterior sampling.
 
 Each row decays arm data over the incoming step before reading so clock gaps widen exploration before choosing an arm. On a positive-weight row with logged `(arm, reward) = (a*, r)`:
 
 $$
 \begin{aligned}
-e &= r - \left(m_r + u^\top \theta_{a^*}\right), & h &= u^\top A_{a^*}^{-1} u, &
-\hat{\sigma}^2 &\leftarrow \frac{\lambda W_\sigma \hat{\sigma}^2 + w \cdot e^2 / (1 + h)}{\lambda W_\sigma + w} \\
 D_{a^*} &\leftarrow \lambda D_{a^*} + w\, u u^\top, &
 d_{a^*} &\leftarrow \lambda d_{a^*} + w (r - m_r) u, &
 \text{weight\_sum} &\leftarrow \lambda \cdot \text{weight\_sum} + w
 \end{aligned}
 $$
 
-Pooled context moments `(m, v)` and reward mean `m_r` update at the same decay `λ`, and each arm stores arm-centered moments to avoid cancellation under large feature or reward shifts. When `fit_intercept=True`, the very first learned row does not fold into `sigma_hat²`, so adding any constant to every reward shifts every arm's mean by that constant, leaves `sigma_hat` and every width unchanged, and changes no arm pull.
+Pooled context moments `(m, v)`, reward mean `m_r`, and per-arm centered reward sums of squares `S_yy,a` update at the same decay `λ`, and each arm stores arm-centered moments to avoid cancellation under large feature or reward shifts. Because `sigma_hat` reads each arm's ridge residual sum of squares directly, adding any constant to every reward or scaling a common context signal leaves `sigma_hat` and every arm pull unaffected.
 
 #### Notes
 
@@ -69,11 +70,11 @@ Pooled context moments `(m, v)` and reward mean `m_r` update at the same decay `
 
 **Weights and warm-up.** `weight_sum` tracks decayed weight across all positive-weight rows, whereas `min_weight` checks only decayed weight from rows with observed rewards that actually stepped an arm.
 
-**Cross-platform determinism.** With no decay, IEEE arithmetic, `sqrt`, and portable `log1p` (for `alpha="auto"`) produce bit-identical outputs on every platform. Under decay, platform `λ` math keeps results identical to the last bits.
+**Cross-platform determinism.** With no decay, IEEE arithmetic, `sqrt`, and portable `libm` special functions (for `alpha="auto"`) produce bit-identical outputs on every platform. Under decay, platform `λ` math keeps results identical to the last bits.
 
 **Outputs.** Emits `arm` (`Enum` of `arms`), `score`, per-arm `score_<arm>` in `arms` order, `p_arm` (only for `policy="epsilon_greedy"`), `weight_sum`, `settled_frac`, and `withheld_reason`. It also emits flattened per-arm `coef` in raw feature coordinates (`[intercept] + features`, indexed by `(arm, term)` in `rp.spec.coef_index`), with slope `0` for any feature without observed spread yet.
 
-**State budget.** `max_state_bytes` (`256 KiB` default, at most `max_total_bytes`) is checked upfront against per-group state, storing each arm's arm-centered moments and decay, pooled context, reward, and recursive-residual moments, and each arm's cached Cholesky factor.
+**State budget.** `max_state_bytes` (`256 KiB` default, at most `max_total_bytes`) is checked upfront against per-group state, storing each arm's arm-centered moments, reward sum of squares, and decay, pooled context and reward moments, and each arm's cached Cholesky factor.
 
 ### `half_space_trees` — streaming Half-Space Trees anomaly detection
 

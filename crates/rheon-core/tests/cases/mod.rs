@@ -7333,6 +7333,7 @@ fn krls_cfg() -> KrlsCfg {
         kernel: KernelKind::Rbf,
         gamma: None,
         scale_precision: None,
+        scale_drift_factor: None,
         degree: None,
         coef0: None,
         ridge: 0.5,

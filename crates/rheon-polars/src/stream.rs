@@ -1359,6 +1359,7 @@ mod conformal_rows;
 mod counter;
 mod heavy_tail;
 mod hst_limits;
+mod krls_drift;
 mod notified;
 mod pre_row_sigma;
 mod prior;
@@ -3902,7 +3903,7 @@ fn run_instance(
     // PLAN 548 to 505).
     let has_model_notice = matches!(
         inst.model.get(),
-        AnyModel::Dcc(_) | AnyModel::HalfSpaceTrees(_)
+        AnyModel::Dcc(_) | AnyModel::HalfSpaceTrees(_) | AnyModel::Krls(_)
     );
     let is_list_sm = !inst.o_smoothed_for_list.is_empty();
     let has_smoother = !inst.o_smoothed_for.is_empty() || is_list_sm;
@@ -4494,6 +4495,12 @@ fn run_instance(
                         if let Some(oob) = m.take_limits_notice() {
                             inst.notified
                                 .raise(hst_limits::hst_limits_notice(inst.spec, &oob));
+                        }
+                    }
+                    AnyModel::Krls(m) => {
+                        if let Some(drift) = m.take_scale_drift_notice() {
+                            inst.notified
+                                .raise(krls_drift::krls_drift_notice(inst.spec, &drift));
                         }
                     }
                     _ => {}

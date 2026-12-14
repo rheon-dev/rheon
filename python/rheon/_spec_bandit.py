@@ -23,6 +23,7 @@ def bandit(
     reward: str,
     policy: Literal["linucb", "lints", "epsilon_greedy"] = "linucb",
     alpha: float | Literal["auto"] | None = None,
+    confidence: float | None = None,
     epsilon: float | None = None,
     ridge: float = 1.0,
     seed: int | None = None,
@@ -89,13 +90,19 @@ def bandit(
     ``alpha``
         Exploration scale in units of posterior standard deviations (a
         non-negative finite number, or ``"auto"`` for ``"linucb"``).
-        Defaults to ``"auto"`` for ``"linucb"``, which computes
-        ``sqrt(2 * ln(1 + W))`` from the total decayed learned weight ``W``
-        across all arms; under a finite ``half_life``, a fixed ``alpha=2.0``
-        is a reasonable setting for a steady exploration width rather than one
-        that tracks ``W``. Defaults to ``1.0`` for ``"lints"``
-        (exact posterior sampling; ``"auto"`` is refused under ``"lints"``).
-        ``0.0`` recovers pure greedy scoring. Refused under
+        Defaults to ``"auto"`` for ``"linucb"``, which computes the
+        simultaneous Student-t upper quantile
+        ``t_{nu}(1 - (1 - confidence) / (2 * K))`` over ``K = len(arms)`` arms
+        with pooled residual degrees of freedom ``nu = max(1, W - sum_a df_a)``.
+        Defaults to ``1.0`` for ``"lints"`` (exact posterior sampling;
+        ``"auto"`` is refused under ``"lints"``). ``0.0`` recovers pure greedy
+        scoring. Refused under ``policy="epsilon_greedy"``.
+    ``confidence``
+        Simultaneous confidence level in ``(0, 1)`` for ``policy="linucb"``
+        when ``alpha`` is unset or ``"auto"``; default ``0.95``. Controls the
+        two-sided Bonferroni Student-t exploration multiplier across the
+        ``len(arms)`` arms. Refused outside ``(0, 1)``, beside an explicit
+        numeric ``alpha``, or under ``policy="lints"`` or
         ``policy="epsilon_greedy"``.
     ``epsilon``
         Uniform exploration probability in ``[0, 1]`` for
@@ -166,10 +173,11 @@ def bandit(
     - fewer than two ``arms``, a duplicate arm, or an empty arm name;
     - a ``policy`` other than ``"linucb"``, ``"lints"`` or ``"epsilon_greedy"``;
     - ``alpha`` given with ``policy="epsilon_greedy"``, ``alpha="auto"`` given
-      with ``policy="lints"``, or ``epsilon`` given with ``policy="linucb"``
-      or ``"lints"``;
-    - ``alpha < 0``, a non-finite or unrecognized ``alpha``, ``epsilon``
-      outside ``[0, 1]``, or ``ridge <= 0``;
+      with ``policy="lints"``, ``confidence`` given with a policy other than
+      ``"linucb"`` or beside a numeric ``alpha``, or ``epsilon`` given with
+      ``policy="linucb"`` or ``"lints"``;
+    - ``alpha < 0``, a non-finite or unrecognized ``alpha``, ``confidence``
+      outside ``(0, 1)``, ``epsilon`` outside ``[0, 1]``, or ``ridge <= 0``;
     - ``reward`` or ``arm`` also listed in ``features``, or equal to each
       other;
     - a list-valued ``min_weight``, ``emit_target_weight=True``, or a
@@ -180,12 +188,12 @@ def bandit(
 
     The model tracks pooled exponentially decayed context moments ``(m, v)``
     (or raw second moments ``raw`` when ``fit_intercept=False``), pooled mean
-    reward ``m_r`` (``0`` when ``fit_intercept=False``), and pooled
-    recursive-residual variance ``sigma_hat^2`` across all logged arms, read
-    strictly before each row. Active coordinates are those with positive
-    spread (``v_j > 0``, or ``raw_j > 0`` without an intercept); constant
-    features take no prior and no slope until they vary. With standardized
-    context ``u = [1, (x_j - m_j) / sqrt(v_j)]`` over active coordinates (or
+    reward ``m_r`` (``0`` when ``fit_intercept=False``), and each arm's
+    decayed reward sum of squares ``S_yy,a``, read strictly before each row.
+    Active coordinates are those with positive spread (``v_j > 0``, or
+    ``raw_j > 0`` without an intercept); constant features take no prior and
+    no slope until they vary. With standardized context
+    ``u = [1, (x_j - m_j) / sqrt(v_j)]`` over active coordinates (or
     ``[x_j / sqrt(raw_j)]`` without an intercept), undecayed prior
     ``ridge * I`` in standardized coordinates (equivalently
     ``A_0 = ridge * [[1, m'], [m, m m' + diag(v)]]`` in raw coordinates),
@@ -195,22 +203,25 @@ def bandit(
     .. code-block:: text
 
         A_a = ridge I + D_a,           theta_a = A_a^-1 d_a
+        RSS_a = max(0, S_yy,a - d_a' A_a^-1 d_a - ridge ||theta_a||^2)
+        df_a = dim(u) - ridge * tr(A_a^-1)
+        sigma_hat = sqrt((sum_a RSS_a) / (W - sum_a df_a))
         width_a = sigma_hat * sqrt(u' A_a^-1 u)
         LinUCB:          score_a = m_r + u' theta_a + alpha * width_a
         LinTS:           score_a = m_r + u' theta_tilde_a,
                          theta_tilde_a ~ N(theta_a, (alpha * sigma_hat)^2 A_a^-1)
         epsilon_greedy:  score_a = m_r + u' theta_a
 
-    Before ``sigma_hat`` is positive (or while no feature has spread when
-    ``fit_intercept=False``), exploratory policies (``"linucb"`` with
-    ``alpha > 0`` and ``"lints"``) pull arms in turn, picking the arm with the
-    least decayed learned weight first. After scoring a row of positive weight
-    ``w > 0`` with logged ``(arm, reward) = (a*, r)``, the model updates the
-    pooled recursive-residual variance with
-    ``e^2 / (1 + u' A_{a*}^-1 u)`` (skipping the first learned row when
-    ``fit_intercept=True`` so shifting all rewards by a constant never alters
-    ``sigma_hat``), folds ``(x, r)`` into the pooled moments and into arm
-    ``a*``'s decayed sums, and decays unpulled arms.
+    Before ``W - sum_a df_a > 0`` and ``sigma_hat > 0`` (or while no feature
+    has spread when ``fit_intercept=False``), exploratory policies
+    (``"linucb"`` with ``alpha > 0`` and ``"lints"``) pull arms in turn,
+    picking the arm with the least decayed learned weight first. After scoring
+    a row of positive weight ``w > 0`` with logged ``(arm, reward) = (a*, r)``,
+    the model folds ``(x, r)`` into the pooled moments and into arm ``a*``'s
+    decayed sums and ``S_yy,a*``, and decays unpulled arms. Because
+    ``sigma_hat`` reads each arm's ridge residual sum of squares directly
+    rather than pre-update recursive residuals, a strong context signal common
+    to all arms does not inflate ``sigma_hat``.
 
     An arm no longer logged loses its data at the decay's pace and returns, in
     the limit, to an average arm: posterior mean ``m_r`` (``0`` without an
@@ -269,10 +280,11 @@ def bandit(
     ``predict`` equals the next step to the last bit, and outputs are
     invariant to chunking, saving and restoring.
 
-    **Platforms.** The draws and every read use IEEE arithmetic and ``sqrt``
-    alone, so with no decay a bandit gives the same bits on every platform;
-    under decay the factor ``λ`` comes from the platform's math library, and
-    the outputs agree across platforms to its last bits.
+    **Platforms.** The draws and every read use IEEE arithmetic, ``sqrt``, and
+    portable ``libm`` special functions (for ``alpha="auto"``), so with no
+    decay a bandit gives the same bits on every platform; under decay the
+    factor ``λ`` comes from the platform's math library, and the outputs agree
+    across platforms to its last bits.
     """
     if "targets" in common:
         msg = (
@@ -286,6 +298,7 @@ def bandit(
         "arms": arms,
         "policy": policy,
         "alpha": alpha,
+        "confidence": confidence,
         "epsilon": epsilon,
         "ridge": ridge,
         "seed": seed,

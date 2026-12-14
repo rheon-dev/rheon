@@ -22,6 +22,7 @@ fn bandit_cfg(policy: BanditPolicy, scale_free: bool, alpha_auto: bool) -> Bandi
         max_state_bytes: None,
         alpha_auto,
         scale_free,
+        confidence: None,
     }
 }
 

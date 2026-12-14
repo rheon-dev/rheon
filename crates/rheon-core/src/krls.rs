@@ -82,7 +82,7 @@ mod window;
 
 pub use ald::ALD_PIVOT_FLOOR;
 pub use kernel::{DEFAULT_POLY_COEF0, DEFAULT_POLY_DEGREE, KernelKind};
-pub use scale::DEFAULT_SCALE_PRECISION;
+pub use scale::{DEFAULT_SCALE_DRIFT_FACTOR, DEFAULT_SCALE_PRECISION, ScaleDriftNotice};
 
 use ald::{AldScratch, AldState, tri_len};
 use kernel::KernelEval;
@@ -145,13 +145,19 @@ pub struct KrlsCfg {
     pub emit_n_atoms: bool,
     /// Per-group state cap in bytes (`None` -> 256 KB, at most the run's max_total_bytes).
     pub max_state_bytes: Option<u64>,
-    /// Target standard error of `ln v_j` at which per-feature scales freeze
+    /// Target standard error of `ln s_j` at which per-feature scales freeze
     /// when `gamma` is unset (`None` uses absolute `gamma`; `Some(0.25)` is the
     /// default automatic standardized distance). Refused beside explicit
-    /// `gamma` or `kernel == KernelKind::Linear`. Must stay the last field
-    /// so positional msgpack encodings skip it cleanly when absent.
+    /// `gamma` or `kernel == KernelKind::Linear`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scale_precision: Option<f64>,
+    /// Post-freeze feature variance-ratio threshold above which a one-time
+    /// scale drift notice is emitted (`None` -> `4.0`, `inf` disables the
+    /// notice). Refused unless `scale_precision` is active (`gamma` unset and
+    /// non-linear kernel) or when `<= 1.0`. Must stay after `scale_precision`
+    /// so positional msgpack encodings skip it cleanly when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scale_drift_factor: Option<f64>,
 }
 
 impl KrlsCfg {
@@ -183,28 +189,51 @@ impl KrlsCfg {
         self.ald_threshold.unwrap_or(DEFAULT_ALD_THRESHOLD)
     }
 
-    /// Resolved kernel evaluator with optional frozen per-feature inverse scales.
-    fn kernel_eval_with<'a>(&self, inv_sd: Option<&'a [f64]>) -> KernelEval<'a> {
+    /// Resolved post-freeze variance-ratio threshold (`DEFAULT_SCALE_DRIFT_FACTOR`
+    /// when unset; `inf` disables post-freeze drift warnings).
+    pub fn scale_drift_factor_or_default(&self) -> f64 {
+        self.scale_drift_factor
+            .unwrap_or(DEFAULT_SCALE_DRIFT_FACTOR)
+    }
+
+    /// Resolved kernel evaluator with optional frozen per-feature inverse scales
+    /// and robust centers.
+    fn kernel_eval_with<'a>(
+        &self,
+        inv_sd: Option<&'a [f64]>,
+        center: Option<&'a [f64]>,
+    ) -> KernelEval<'a> {
         KernelEval {
             kind: self.kernel,
             gamma: self.gamma.unwrap_or(1.0 / self.n_features.max(1) as f64),
             degree: self.degree.unwrap_or(DEFAULT_POLY_DEGREE),
             coef0: self.coef0.unwrap_or(DEFAULT_POLY_COEF0),
             inv_sd,
+            center,
         }
     }
 
     /// Resolved kernel evaluator without per-feature scaling (tests & helpers).
     #[cfg(test)]
     fn kernel_eval(&self) -> KernelEval<'static> {
-        self.kernel_eval_with(None)
+        self.kernel_eval_with(None, None)
     }
 
-    /// State bytes reserved for the automatic per-feature scale tracker (`0`
-    /// when `scale_precision` is `None`).
+    /// Upper-bound state bytes reserved for the automatic per-feature scale
+    /// tracker while warming (`0` when `scale_precision` is `None`).
+    pub fn scale_warming_bytes(&self) -> u64 {
+        if self.scale_precision.is_some() {
+            ScaleState::warming_max_bytes(self.n_features)
+        } else {
+            0
+        }
+    }
+
+    /// State bytes held by the frozen per-feature scale & post-freeze drift
+    /// tracker (`0` when `scale_precision` is `None`).
     pub fn scale_bytes(&self) -> u64 {
         if self.scale_precision.is_some() {
-            ScaleState::max_bytes(self.n_features)
+            ScaleState::frozen_bytes(self.n_features)
         } else {
             0
         }
@@ -267,21 +296,32 @@ impl KrlsCfg {
             .saturating_add(16u64.saturating_mul(t))
     }
 
-    /// Maximum state bytes fixed by the settings (ALD mode at `max_atoms`,
-    /// `window_rows` at full window, or header-only under `window_clock`).
+    /// Maximum state bytes fixed by the settings (peak across warming scale
+    /// sketches, where `m == 0`, and post-freeze ALD / `window_rows` state).
     pub fn fixed_bytes(&self) -> u64 {
-        if let Some(w) = self.window_rows {
+        let warming = self
+            .header_bytes()
+            .saturating_add(self.scale_warming_bytes());
+        let active = if let Some(w) = self.window_rows {
             self.window_bytes(w)
         } else if self.window_clock.is_some() {
             self.header_bytes().saturating_add(self.scale_bytes())
         } else {
             self.ald_bytes(self.max_atoms_or_default())
-        }
+        };
+        warming.max(active)
     }
 
     /// Largest `max_atoms` (ALD) or `window_rows` (window) that fits within
     /// `cap`, for actionable refusal messages.
     fn largest_fitting(&self, cap: u64) -> usize {
+        if self
+            .header_bytes()
+            .saturating_add(self.scale_warming_bytes())
+            > cap
+        {
+            return 0;
+        }
         let eval = |n: usize| -> u64 {
             if self.window_rows.is_some() {
                 self.window_bytes(n)
@@ -345,6 +385,13 @@ impl KrlsCfg {
                          \"rbf\", \"laplacian\" or \"poly\".",
                     );
                 }
+                if self.scale_drift_factor.is_some() {
+                    no.refuse(
+                        "krls: scale_drift_factor does not apply to kernel = \"linear\", which \
+                         takes the plain inner product x'y. Leave scale_drift_factor out, or \
+                         choose \"rbf\", \"laplacian\" or \"poly\".",
+                    );
+                }
                 if self.degree.is_some() {
                     no.refuse(
                         "krls: degree only applies to kernel = \"poly\", not \"linear\". Leave \
@@ -381,6 +428,27 @@ impl KrlsCfg {
                             "krls: scale_precision must be finite and above 0, but it is {p}. Set \
                              scale_precision to a positive target standard error such as the \
                              default 0.25."
+                        ));
+                    }
+                }
+                if let Some(f) = self.scale_drift_factor {
+                    if self.gamma.is_some() {
+                        no.refuse(
+                            "krls: scale_drift_factor cannot be combined with gamma, because an \
+                             explicit gamma fixes an absolute kernel scale with no frozen feature \
+                             scales to monitor. Leave scale_drift_factor out, or leave gamma out.",
+                        );
+                    } else if self.scale_precision.is_none() {
+                        no.refuse(
+                            "krls: scale_drift_factor applies only when automatic per-feature \
+                             standardization is active. Leave scale_drift_factor out.",
+                        );
+                    }
+                    if f.is_nan() || f <= 1.0 {
+                        no.refuse(format!(
+                            "krls: scale_drift_factor must be above 1 (or inf to disable), but it \
+                             is {f}. Set scale_drift_factor to a variance ratio above 1 such as \
+                             the default 4, or inf to disable drift warnings."
                         ));
                     }
                 }
@@ -421,6 +489,27 @@ impl KrlsCfg {
                             "krls: scale_precision must be finite and above 0, but it is {p}. Set \
                              scale_precision to a positive target standard error such as the \
                              default 0.25."
+                        ));
+                    }
+                }
+                if let Some(f) = self.scale_drift_factor {
+                    if self.gamma.is_some() {
+                        no.refuse(
+                            "krls: scale_drift_factor cannot be combined with gamma, because an \
+                             explicit gamma fixes an absolute kernel scale with no frozen feature \
+                             scales to monitor. Leave scale_drift_factor out, or leave gamma out.",
+                        );
+                    } else if self.scale_precision.is_none() {
+                        no.refuse(
+                            "krls: scale_drift_factor applies only when automatic per-feature \
+                             standardization is active. Leave scale_drift_factor out.",
+                        );
+                    }
+                    if f.is_nan() || f <= 1.0 {
+                        no.refuse(format!(
+                            "krls: scale_drift_factor must be above 1 (or inf to disable), but it \
+                             is {f}. Set scale_drift_factor to a variance ratio above 1 such as \
+                             the default 4, or inf to disable drift warnings."
                         ));
                     }
                 }
@@ -590,6 +679,10 @@ pub struct Krls {
     /// Pending half-cap warning waiting for the caller to drain. Never state.
     #[serde(skip)]
     warning: Option<u64>,
+    /// Pending one-time post-freeze scale drift notice waiting for the caller
+    /// to drain. Never state (`drift_warned` inside `ScaleState::Frozen` is).
+    #[serde(skip)]
+    drift_notice: Option<ScaleDriftNotice>,
     #[serde(skip)]
     scratch: Scratch,
 }
@@ -616,6 +709,7 @@ impl Krls {
             warned: false,
             scale,
             warning: None,
+            drift_notice: None,
             scratch: Scratch::default(),
         })
     }
@@ -631,17 +725,32 @@ impl Krls {
         self.scale.as_deref().is_none_or(ScaleState::is_frozen)
     }
 
-    /// Frozen per-feature inverse standard deviations `1 / sqrt(v_j)` when
-    /// automatic standardization is active and frozen; `None` while warming or
-    /// under explicit `gamma`.
+    /// Frozen per-feature inverse standard deviations `1 / s_j` when automatic
+    /// standardization is active and frozen (`0.0` for constant features);
+    /// `None` while warming or under explicit `gamma`.
     pub fn frozen_inv_scales(&self) -> Option<&[f64]> {
         self.scale.as_deref().and_then(ScaleState::inv_sd)
     }
 
+    /// Frozen per-feature robust centers `q50_j` when automatic standardization
+    /// is active and frozen (used to center `kernel = "poly"`); `None` while
+    /// warming or under explicit `gamma`.
+    pub fn frozen_centers(&self) -> Option<&[f64]> {
+        self.scale.as_deref().and_then(ScaleState::center)
+    }
+
+    /// Drain the one-time post-freeze scale drift notice raised when an active
+    /// feature's post-freeze variance ratio exceeded `scale_drift_factor`.
+    pub fn take_scale_drift_notice(&mut self) -> Option<ScaleDriftNotice> {
+        self.drift_notice.take()
+    }
+
     #[inline]
     fn kernel_eval(&self) -> KernelEval<'_> {
-        self.cfg
-            .kernel_eval_with(self.scale.as_deref().and_then(ScaleState::inv_sd))
+        self.cfg.kernel_eval_with(
+            self.scale.as_deref().and_then(ScaleState::inv_sd),
+            self.scale.as_deref().and_then(ScaleState::center),
+        )
     }
 
     /// Accumulated weight before the next row's update (`n_eff`), or window
@@ -695,6 +804,11 @@ impl Krls {
 
     /// Current state size in bytes.
     pub fn bytes(&self) -> u64 {
+        if let Some(sc) = self.scale.as_deref()
+            && !sc.is_frozen()
+        {
+            return self.cfg.header_bytes().saturating_add(sc.current_bytes());
+        }
         match &self.mode {
             Mode::Ald(a) => self.cfg.ald_bytes(a.n_atoms(self.cfg.n_features)),
             Mode::Window(w) => self.cfg.window_bytes(w.len()),
@@ -772,9 +886,10 @@ impl Krls {
             let expired = w.expired_count(&self.cfg, key);
             if expired > 0 {
                 let mut at = self.clone();
-                let kern = at
-                    .cfg
-                    .kernel_eval_with(at.scale.as_deref().and_then(ScaleState::inv_sd));
+                let kern = at.cfg.kernel_eval_with(
+                    at.scale.as_deref().and_then(ScaleState::inv_sd),
+                    at.scale.as_deref().and_then(ScaleState::center),
+                );
                 if let Mode::Window(aw) = &mut at.mode {
                     let mut sc = WinScratch::default();
                     aw.drop_expired(
@@ -963,35 +1078,40 @@ impl OnlineModel for Krls {
                     scratch.ald.z.clear();
                 }
                 self.w_sum = lam * self.w_sum + weight;
-                if let Some(sc) = self.scale.as_deref_mut()
-                    && !sc.is_frozen()
-                {
-                    let precision = self.cfg.scale_precision.unwrap_or(DEFAULT_SCALE_PRECISION);
-                    if !sc.observe_and_maybe_freeze(x, weight, precision) {
-                        // Hard rule 8: `w_target` counts every positive-weight
-                        // row carrying all targets even while automatic scale
-                        // calibration withholds atom admission (`not_identified`,
-                        // never `below_min_weight` past the floor).
-                        crate::model::age_target_weights(
-                            &mut self.w_target,
-                            |_| learns,
-                            lam,
-                            if learns { weight } else { 0.0 },
-                        );
-                        self.scratch = scratch;
-                        return;
+                if let Some(sc) = self.scale.as_deref_mut() {
+                    if !sc.is_frozen() {
+                        let precision = self.cfg.scale_precision.unwrap_or(DEFAULT_SCALE_PRECISION);
+                        if !sc.observe_and_maybe_freeze(x, weight, precision) {
+                            // Hard rule 8: `w_target` counts every positive-weight
+                            // row carrying all targets even while automatic scale
+                            // calibration withholds atom admission (`not_identified`,
+                            // never `below_min_weight` past the floor).
+                            crate::model::age_target_weights(
+                                &mut self.w_target,
+                                |_| learns,
+                                lam,
+                                if learns { weight } else { 0.0 },
+                            );
+                            self.scratch = scratch;
+                            return;
+                        }
+                        // Decouple ALD's post-freeze compensated mean weight from
+                        // pre-freeze `self.w_target` so the first admitted atom
+                        // starts cleanly at weight 0.
+                        if let Mode::Ald(a) = &mut self.mode {
+                            a.w_learned = Some(0.0);
+                        }
+                        w_old_learned = 0.0;
+                    } else if let Some(notice) =
+                        sc.observe_post_freeze(x, weight, self.cfg.scale_drift_factor_or_default())
+                    {
+                        self.drift_notice = Some(notice);
                     }
-                    // Decouple ALD's post-freeze compensated mean weight from
-                    // pre-freeze `self.w_target` so the first admitted atom
-                    // starts cleanly at weight 0.
-                    if let Mode::Ald(a) = &mut self.mode {
-                        a.w_learned = Some(0.0);
-                    }
-                    w_old_learned = 0.0;
                 }
-                let kern = self
-                    .cfg
-                    .kernel_eval_with(self.scale.as_deref().and_then(ScaleState::inv_sd));
+                let kern = self.cfg.kernel_eval_with(
+                    self.scale.as_deref().and_then(ScaleState::inv_sd),
+                    self.scale.as_deref().and_then(ScaleState::center),
+                );
                 if learns {
                     let ok = if let Mode::Ald(a) = &mut self.mode {
                         a.learn(
@@ -1070,9 +1190,10 @@ impl OnlineModel for Krls {
                         .as_deref_mut()
                         .is_some_and(|sc| sc.observe_and_maybe_freeze(x, weight, precision));
                     if froze && learns {
-                        let kern = self
-                            .cfg
-                            .kernel_eval_with(self.scale.as_deref().and_then(ScaleState::inv_sd));
+                        let kern = self.cfg.kernel_eval_with(
+                            self.scale.as_deref().and_then(ScaleState::inv_sd),
+                            self.scale.as_deref().and_then(ScaleState::center),
+                        );
                         if kern.eval_self(x).is_finite() && (self.cfg.ridge / weight).is_finite() {
                             let mut pushed = false;
                             if let Mode::Window(w) = &mut self.mode {
@@ -1114,9 +1235,10 @@ impl OnlineModel for Krls {
                     self.clock.step(d_clock);
                 }
                 let mut scratch = std::mem::take(&mut self.scratch);
-                let kern = self
-                    .cfg
-                    .kernel_eval_with(self.scale.as_deref().and_then(ScaleState::inv_sd));
+                let kern = self.cfg.kernel_eval_with(
+                    self.scale.as_deref().and_then(ScaleState::inv_sd),
+                    self.scale.as_deref().and_then(ScaleState::center),
+                );
                 if expired > 0
                     && let Mode::Window(w) = &mut self.mode
                 {
@@ -1128,6 +1250,17 @@ impl OnlineModel for Krls {
 
                 // Out-of-sample prediction before learning this row.
                 self.read_current_into(x, &mut scratch.win.kv, &mut scratch.win.z, out);
+
+                if let Some(sc) = self.scale.as_deref_mut()
+                    && let Some(notice) =
+                        sc.observe_post_freeze(x, weight, self.cfg.scale_drift_factor_or_default())
+                {
+                    self.drift_notice = Some(notice);
+                }
+                let kern = self.cfg.kernel_eval_with(
+                    self.scale.as_deref().and_then(ScaleState::inv_sd),
+                    self.scale.as_deref().and_then(ScaleState::center),
+                );
 
                 if learns && kern.eval_self(x).is_finite() && (self.cfg.ridge / weight).is_finite()
                 {
@@ -1267,9 +1400,10 @@ impl OnlineModel for Krls {
                         "its running sums have the wrong shape",
                     ));
                 }
-                let kern = m
-                    .cfg
-                    .kernel_eval_with(m.scale.as_deref().and_then(ScaleState::inv_sd));
+                let kern = m.cfg.kernel_eval_with(
+                    m.scale.as_deref().and_then(ScaleState::inv_sd),
+                    m.scale.as_deref().and_then(ScaleState::center),
+                );
                 match &mut m.mode {
                     Mode::Ald(a) => {
                         let n = a.n_atoms(m.cfg.n_features);

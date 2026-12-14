@@ -78,6 +78,7 @@ fn clock_window_warns_once_and_refuses_at_cap() {
         emit_n_atoms: true,
         max_state_bytes: None,
         scale_precision: None,
+        scale_drift_factor: None,
     };
     let cap = probe.window_bytes(30);
     let sp = spec(
@@ -191,6 +192,7 @@ fn clock_window_predict_reads_at_stamp_without_mutating_state() {
         emit_n_atoms: true,
         max_state_bytes: None,
         scale_precision: None,
+        scale_drift_factor: None,
     })
     .unwrap();
     let tc = train.column("t").unwrap().f64().unwrap();
@@ -222,7 +224,7 @@ fn clock_window_predict_reads_at_stamp_without_mutating_state() {
 #[test]
 fn emit_n_atoms_and_half_life_grid() {
     let mut r = lcg(7);
-    let n = 60usize;
+    let n = 120usize;
     let x0: Vec<Option<f64>> = (0..n).map(|i| (i != 10).then(&mut r)).collect();
     let x1: Vec<f64> = (0..n).map(|_| r()).collect();
     let y: Vec<f64> = (0..n)
@@ -276,4 +278,54 @@ fn emit_n_atoms_and_half_life_grid() {
             .is_some(),
         "averaged prediction present"
     );
+}
+
+/// After per-feature scales freeze, a sustained variance jump past
+/// `scale_drift_factor` raises one `ReadinessWarning` notice naming the spec,
+/// feature, and `scale_drift_factor`; setting `scale_drift_factor = "inf"`
+/// silences it.
+#[test]
+fn post_freeze_scale_drift_warns_once_and_silences_at_inf() {
+    let mut r = lcg(123);
+    let n_warm = 120usize;
+    let n_drift = 300usize;
+    let n = n_warm + n_drift;
+    let mut x0 = Vec::with_capacity(n);
+    let mut x1 = Vec::with_capacity(n);
+    let mut y = Vec::with_capacity(n);
+    for i in 0..n {
+        let a = r() * if i >= n_warm { 6.0_f64.sqrt() } else { 1.0 };
+        let b = r();
+        x0.push(a);
+        x1.push(b);
+        y.push(a.sin() + 0.3 * b);
+    }
+    let df = df!("x0" => x0, "x1" => x1, "y" => y).unwrap();
+
+    let sp = spec(r#", "max_atoms": 20"#, "");
+    let mut bank = Bank::new(vec![sp]).unwrap();
+    bank.fit_predict(&df.slice(0, n_warm)).unwrap();
+    assert!(
+        bank.take_notices().is_empty(),
+        "no drift notice before shift"
+    );
+    bank.fit_predict(&df.slice(n_warm as i64, n_drift)).unwrap();
+    let notices = bank.take_notices();
+    assert_eq!(notices.len(), 1, "{notices:#?}");
+    assert!(
+        notices[0].contains(r#"spec "k""#)
+            && notices[0].contains(r#"feature "x0""#)
+            && notices[0].contains("scale_drift_factor=4.00"),
+        "{}",
+        notices[0]
+    );
+    // Feeding more shifted rows emits no second notice.
+    bank.fit_predict(&df.slice(n_warm as i64, n_drift)).unwrap();
+    assert!(bank.take_notices().is_empty());
+
+    // `scale_drift_factor = "inf"` disables the notice.
+    let sp_inf = spec(r#", "max_atoms": 20, "scale_drift_factor": "inf""#, "");
+    let mut bank_inf = Bank::new(vec![sp_inf]).unwrap();
+    bank_inf.fit_predict(&df).unwrap();
+    assert!(bank_inf.take_notices().is_empty());
 }

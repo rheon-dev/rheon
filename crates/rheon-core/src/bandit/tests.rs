@@ -18,6 +18,7 @@ fn cfg(policy: BanditPolicy) -> BanditCfg {
         max_state_bytes: None,
         alpha_auto: false,
         scale_free: false,
+        confidence: None,
     }
 }
 

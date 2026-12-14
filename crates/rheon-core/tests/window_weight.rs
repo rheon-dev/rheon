@@ -196,6 +196,7 @@ fn isotonic_and_krls_report_the_weight_they_withheld_on() {
         kernel: KernelKind::Rbf,
         gamma: None,
         scale_precision: None,
+        scale_drift_factor: None,
         degree: None,
         coef0: None,
         ridge: 0.5,

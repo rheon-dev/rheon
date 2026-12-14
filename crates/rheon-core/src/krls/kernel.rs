@@ -49,10 +49,15 @@ pub(super) struct KernelEval<'a> {
     pub gamma: f64,
     pub degree: u32,
     pub coef0: f64,
-    /// Per-feature inverse standard deviations `1 / sqrt(v_j)` when evaluating
+    /// Per-feature inverse standard deviations `1 / s_j` when evaluating
     /// on automatically standardized coordinates (`None` for explicit `gamma`,
     /// `Linear`, and pre-74 states).
     pub inv_sd: Option<&'a [f64]>,
+    /// Per-feature frozen robust centers `center_j` (`q50_j`) when evaluating
+    /// `KernelKind::Poly` on automatically standardized coordinates (`(x_j -
+    /// center_j) * inv_sd[j]`). Shift-invariant kernels (`Rbf`, `Laplacian`)
+    /// depend only on differences `(x_j - y_j) * inv_sd[j]`.
+    pub center: Option<&'a [f64]>,
 }
 
 impl KernelEval<'_> {
@@ -116,8 +121,14 @@ impl KernelEval<'_> {
             }
             KernelKind::Poly => {
                 let mut dot = 0.0;
-                for ((&xi, &yi), &si) in x.iter().zip(y).zip(s) {
-                    dot += (xi * si) * (yi * si);
+                if let Some(c) = self.center {
+                    for (((&xi, &yi), &si), &ci) in x.iter().zip(y).zip(s).zip(c) {
+                        dot += ((xi - ci) * si) * ((yi - ci) * si);
+                    }
+                } else {
+                    for ((&xi, &yi), &si) in x.iter().zip(y).zip(s) {
+                        dot += (xi * si) * (yi * si);
+                    }
                 }
                 pow_u32(self.gamma * dot + self.coef0, self.degree)
             }
@@ -147,9 +158,16 @@ impl KernelEval<'_> {
             KernelKind::Poly => {
                 let mut n2 = 0.0;
                 if let Some(s) = self.inv_sd {
-                    for (xi, &si) in x.zip(s) {
-                        let xs = xi * si;
-                        n2 += xs * xs;
+                    if let Some(c) = self.center {
+                        for ((xi, &si), &ci) in x.zip(s).zip(c) {
+                            let xs = (xi - ci) * si;
+                            n2 += xs * xs;
+                        }
+                    } else {
+                        for (xi, &si) in x.zip(s) {
+                            let xs = xi * si;
+                            n2 += xs * xs;
+                        }
                     }
                 } else {
                     for xi in x {
@@ -242,10 +260,23 @@ impl KernelEval<'_> {
                 }
                 KernelKind::Poly => {
                     let mut dot = 0.0;
-                    for ((&ri, &xi), &si) in
-                        a.iter().zip(xa).zip(sa).chain(b.iter().zip(xb).zip(sb))
-                    {
-                        dot += (ri * si) * (xi * si);
+                    if let Some(c) = self.center {
+                        let (ca, cb) = c.split_at(a.len());
+                        for (((&ri, &xi), &si), &ci) in a
+                            .iter()
+                            .zip(xa)
+                            .zip(sa)
+                            .zip(ca)
+                            .chain(b.iter().zip(xb).zip(sb).zip(cb))
+                        {
+                            dot += ((ri - ci) * si) * ((xi - ci) * si);
+                        }
+                    } else {
+                        for ((&ri, &xi), &si) in
+                            a.iter().zip(xa).zip(sa).chain(b.iter().zip(xb).zip(sb))
+                        {
+                            dot += (ri * si) * (xi * si);
+                        }
                     }
                     pow_u32(self.gamma * dot + self.coef0, self.degree)
                 }

@@ -219,7 +219,10 @@ pub use audit::{
     HLL_ROW_ENTRY_BYTES, Hll, MAX_DISTINCT_CAP, MAX_DISTINCT_PRECISION, MIN_DISTINCT_PRECISION,
     NULL, PairReport as AuditPair, is_null, splitmix64,
 };
-pub use bandit::{BANDIT_MAX_STATE_BYTES, Bandit, BanditCfg, BanditPolicy};
+pub use bandit::{
+    BANDIT_MAX_STATE_BYTES, Bandit, BanditCfg, BanditPolicy,
+    DEFAULT_BANDIT_CONFIDENCE as BANDIT_DEFAULT_CONFIDENCE,
+};
 pub use bocpd::{
     Bocpd, BocpdCfg, BocpdCfgExtras, BocpdEmission, BocpdPriorLevel, neg_binomial_hazard,
 };
@@ -383,7 +386,9 @@ pub use krls::{
     ALD_PIVOT_FLOOR, DEFAULT_ALD_THRESHOLD as KRLS_DEFAULT_ALD_THRESHOLD,
     DEFAULT_MAX_ATOMS as KRLS_DEFAULT_MAX_ATOMS, DEFAULT_POLY_COEF0 as KRLS_DEFAULT_POLY_COEF0,
     DEFAULT_POLY_DEGREE as KRLS_DEFAULT_POLY_DEGREE, DEFAULT_RIDGE as KRLS_DEFAULT_RIDGE,
+    DEFAULT_SCALE_DRIFT_FACTOR as KRLS_DEFAULT_SCALE_DRIFT_FACTOR,
     DEFAULT_SCALE_PRECISION as KRLS_DEFAULT_SCALE_PRECISION, KernelKind, Krls, KrlsCfg,
+    ScaleDriftNotice,
 };
 pub use lasso::{Lasso, LassoCfg};
 pub use leaf_linear::{

@@ -182,6 +182,49 @@ pub fn ln_student_t_sf(t: f64, df: f64) -> f64 {
     }
 }
 
+/// Upper quantile `t` of Student's t distribution with `df > 0` degrees of
+/// freedom such that `P(T_df > t) = q`, for `q` in `[0, 1]`.
+///
+/// `+∞` at `q = 0`, `0` at `q = 0.5`, `−∞` at `q = 1`, `NaN` outside the
+/// domain. Uses pure-Rust `ndtri` + Cornish-Fisher expansion for `df > 1e5`
+/// and [`beta_inc_inv`] otherwise so discrete decisions agree across OSes.
+pub fn student_t_isf(q: f64, df: f64) -> f64 {
+    if q.is_nan() || df.is_nan() || df <= 0.0 || !(0.0..=1.0).contains(&q) {
+        return f64::NAN;
+    }
+    if q == 0.0 {
+        return f64::INFINITY;
+    }
+    if q == 1.0 {
+        return f64::NEG_INFINITY;
+    }
+    if q == 0.5 {
+        return 0.0;
+    }
+    if df.is_infinite() {
+        return -ndtri(q);
+    }
+    let eta = 1.0 / df;
+    if eta < 1e-5 {
+        let x = -ndtri(q);
+        let x2 = x * x;
+        let g1 = (x2 + 1.0) * x / 4.0;
+        let g2 = ((5.0 * x2 + 16.0) * x2 + 3.0) * x / 96.0;
+        let g3 = (((3.0 * x2 + 19.0) * x2 + 17.0) * x2 - 15.0) * x / 384.0;
+        return x + eta * (g1 + eta * (g2 + eta * g3));
+    }
+    let lo = q.min(1.0 - q);
+    let t2 = if lo < 0.25 {
+        let x = beta_inc_inv(0.5 * df, 0.5, 2.0 * lo);
+        df * ((1.0 - x) / x)
+    } else {
+        let v = beta_inc_inv(0.5, 0.5 * df, 1.0 - 2.0 * lo);
+        df * (v / (1.0 - v))
+    };
+    let t = t2.sqrt();
+    if q < 0.5 { t } else { -t }
+}
+
 /// Cancellation-free log prefactor `-x + a ln x - ln Γ(a)` for `a > 0, x > 0`.
 #[inline]
 fn ln_gamma_prefactor(a: f64, x: f64) -> f64 {
@@ -598,6 +641,55 @@ mod tests {
         assert_eq!(s_whole, s_split);
         for (&l, &u) in lo_w.iter().zip(&hi_w) {
             assert!((0.0..=u).contains(&l) && u <= 1.0);
+        }
+    }
+
+    #[test]
+    fn student_t_isf_matches_closed_forms_and_inverts_sf() {
+        // df = 1 (Cauchy): ISF(q) = cot(pi * q).
+        for q in [0.001, 0.0125, 0.025, 0.1, 0.25] {
+            let want = 1.0 / (std::f64::consts::PI * q).tan();
+            let got = student_t_isf(q, 1.0);
+            assert!(
+                (got - want).abs() <= 1e-12 * want.max(1.0),
+                "df=1 q={q}: got {got} want {want}"
+            );
+        }
+        // df = 2: ISF(q) = (1 - 2q) / sqrt(2 q (1 - q)).
+        for q in [0.001_f64, 0.0125, 0.025, 0.1, 0.25] {
+            let want = (1.0 - 2.0 * q) / (2.0 * q * (1.0 - q)).sqrt();
+            let got = student_t_isf(q, 2.0);
+            assert!(
+                (got - want).abs() <= 1e-12 * want.max(1.0),
+                "df=2 q={q}: got {got} want {want}"
+            );
+        }
+        // Round-trip student_t_sf(student_t_isf(q, df), df) == q across df & tails.
+        for &df in &[0.5, 1.0, 2.5, 5.0, 10.0, 30.0, 100.0, 1e4, 1e5, 1e6, 1e9] {
+            for &q in &[1e-5, 1e-3, 0.005, 0.0125, 0.025, 0.1, 0.5, 0.9] {
+                let t = student_t_isf(q, df);
+                assert!(t.is_finite(), "df={df} q={q}");
+                let sf = student_t_sf(t, df);
+                assert!(
+                    (sf - q).abs() <= 1e-10 * q.max(1e-6),
+                    "df={df} q={q}: t={t} sf={sf}"
+                );
+            }
+        }
+        // Continuity across the Cornish-Fisher threshold at df = 1e5.
+        for &q in &[1e-4, 0.0025, 0.0125, 0.025] {
+            let lo = student_t_isf(q, 1e5 - 1.0);
+            let hi = student_t_isf(q, 1e5 + 1.0);
+            assert!(
+                (lo - hi).abs() <= 1e-9 * lo.abs().max(1.0),
+                "continuity at 1e5 q={q}: {lo} vs {hi}"
+            );
+        }
+        // df = inf matches normal ISF = -ndtri(q).
+        for &q in &[0.0025, 0.0125, 0.025, 0.1] {
+            let got = student_t_isf(q, f64::INFINITY);
+            let want = -ndtri(q);
+            assert!((got - want).abs() <= 1e-14);
         }
     }
 }

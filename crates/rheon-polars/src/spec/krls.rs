@@ -17,11 +17,16 @@ pub struct KrlsSpec {
     /// log-variance SE meets `scale_precision`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gamma: Option<f64>,
-    /// Target standard error of `ln v_j` at which per-feature scales freeze
+    /// Target standard error of `ln s_j` at which per-feature scales freeze
     /// when `gamma` is absent (default `0.25`); refused beside explicit `gamma`
     /// or `kernel = "linear"`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scale_precision: Option<f64>,
+    /// Post-freeze feature variance-ratio threshold above which a one-time
+    /// scale drift notice is emitted (`None` -> `4.0`, `inf` disables warnings).
+    /// Refused beside explicit `gamma`, `kernel = "linear"`, or when `<= 1.0`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scale_drift_factor: Option<super::Num>,
     /// Polynomial degree (absent is `3`); refused unless `kernel = "poly"`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub degree: Option<u32>,
@@ -105,6 +110,7 @@ pub fn krls_cfg(spec: &Spec, decay: rheon_core::Decay) -> Result<rheon_core::Krl
         emit_n_atoms: k.emit_n_atoms,
         max_state_bytes: spec.model_state_cap(),
         scale_precision,
+        scale_drift_factor: k.scale_drift_factor.map(|n| n.0),
     };
     cfg.validate()?;
     Ok(cfg)

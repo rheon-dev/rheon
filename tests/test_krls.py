@@ -499,7 +499,7 @@ class TestKrlsContracts:
         assert out_filtered.equals(out_pos, null_equal=True)
 
     def test_diagnostics_embargo_label_clock_and_grid(self) -> None:
-        df = _nonlinear_frame(100, k=2, seed=61)
+        df = _nonlinear_frame(160, k=2, seed=61)
         df = df.with_columns(lt=pl.col("t") + 2.0)
 
         diag = rp.spec.krls(
@@ -592,6 +592,7 @@ class TestKrlsContracts:
             ({"kernel": "sigmoid"}, "kernel"),
             ({"kernel": "linear", "gamma": 0.5}, "gamma"),
             ({"kernel": "linear", "scale_precision": 0.25}, "scale_precision"),
+            ({"kernel": "linear", "scale_drift_factor": 4.0}, "scale_drift_factor"),
             ({"kernel": "linear", "degree": 2}, "degree"),
             ({"kernel": "linear", "coef0": 1.0}, "coef0"),
             ({"kernel": "rbf", "degree": 2}, "degree"),
@@ -602,6 +603,9 @@ class TestKrlsContracts:
             ({"scale_precision": 0.0}, "scale_precision"),
             ({"scale_precision": -0.25}, "scale_precision"),
             ({"gamma": 0.5, "scale_precision": 0.25}, "scale_precision"),
+            ({"scale_drift_factor": 1.0}, "scale_drift_factor"),
+            ({"scale_drift_factor": 0.5}, "scale_drift_factor"),
+            ({"gamma": 0.5, "scale_drift_factor": 4.0}, "scale_drift_factor"),
             ({"ridge": 0.0}, "ridge"),
             ({"ridge": -1.0}, "ridge"),
             ({"max_atoms": 0}, "max_atoms"),
