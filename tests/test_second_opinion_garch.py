@@ -769,11 +769,61 @@ MEAN_REV_REL_SE_CUT = 2.0
 FEEDBACK_REL_SE_CUT = 1.0 / float(norm.ppf(0.99))
 
 
+def _gaussian_qml_scales(full, res, k: int) -> tuple[float, float]:  # noqa: ANN001
+    """Gaussian QML kurtosis factor `c_z = max(1, (κ̂_z − 1) / 2)` and the
+    Kent (1982) / Satterthwaite (1946) LR variance factor `max(c_z, c_satt)`
+    on the `k - 1` tested dynamics parameters, computed from `arch`'s own
+    fitted volatility path (`full.fix`) and standardized residuals."""
+    z2 = np.asarray(res.std_resid, dtype=float) ** 2
+    m2 = float(np.mean(z2))
+    m4 = float(np.mean(z2 * z2))
+    qml_scale = (
+        max(1.0, 0.5 * ((m4 / m2) / m2 - 1.0))
+        if m2 > 0.0 and math.isfinite(m2) and math.isfinite(m4)
+        else 1.0
+    )
+    p = np.asarray(res.params, dtype=float)
+    eps = 1e-6
+    dls = np.empty((len(z2), k), dtype=float)
+    for j in range(k):
+        dp = p.copy()
+        dm = p.copy()
+        dp[j] += eps
+        dm[j] -= eps
+        sp = np.asarray(full.fix(dp).conditional_volatility, dtype=float) ** 2
+        sm = np.asarray(full.fix(dm).conditional_volatility, dtype=float) ** 2
+        if not (
+            np.all(sp > 0.0)
+            and np.all(sm > 0.0)
+            and np.all(np.isfinite(sp))
+            and np.all(np.isfinite(sm))
+        ):
+            return qml_scale, qml_scale
+        dls[:, j] = (np.log(sp) - np.log(sm)) / (2.0 * eps)
+    h = 0.5 * (dls.T @ dls)
+    e = 0.5 * (z2 - 1.0)
+    j_mat = (dls * e[:, None]).T @ (dls * e[:, None])
+    try:
+        h_inv = np.linalg.inv(h)
+        s_g = h_inv[1:k, 1:k]
+        s_bw = (h_inv @ j_mat @ h_inv)[1:k, 1:k]
+        m = np.linalg.solve(s_g, s_bw)
+        tr1 = float(np.trace(m))
+        tr2 = float(np.trace(m @ m))
+        if tr1 > 0.0 and math.isfinite(tr1) and math.isfinite(tr2):
+            return qml_scale, max(qml_scale, tr2 / tr1)
+    except np.linalg.LinAlgError:
+        pass
+    return qml_scale, qml_scale
+
+
 def arch_lr_and_se(vol: str, dist: str, r: np.ndarray) -> tuple[float, np.ndarray, float]:
-    """`arch`'s likelihood-ratio statistic against `ConstantVariance`, the
-    fitted process parameters, and the worst ratio of `arch`'s classic
-    asymptotic standard errors to the bank's Fisher-SE cuts (values ≥ 1
-    indicate an unlocalized or boundary-proximate start)."""
+    """`arch`'s likelihood-ratio statistic against `ConstantVariance` (for
+    Gaussian QML fits, divided by the kurtosis / Kent-Satterthwaite variance
+    factor), the fitted process parameters, and the worst ratio of `arch`'s
+    classic asymptotic standard errors (scaled by `√c_z` for Gaussian QML)
+    to the bank's Fisher-SE cuts (values ≥ 1 indicate an unlocalized or
+    boundary-proximate start)."""
     kw = {"garch": dict(vol="GARCH", p=1, o=0, q=1), "gjr": dict(vol="GARCH", p=1, o=1, q=1)}.get(
         vol, dict(vol="EGARCH", p=1, o=1, q=1)
     )
@@ -784,12 +834,15 @@ def arch_lr_and_se(vol: str, dist: str, r: np.ndarray) -> tuple[float, np.ndarra
     lr = 2.0 * float(res.loglikelihood - lc)
     p = np.asarray(res.params, dtype=float)
     k = 3 if vol == "garch" else 4
+    qml_scale, lr_scale = _gaussian_qml_scales(full, res, k) if dist == "normal" else (1.0, 1.0)
+    lr /= lr_scale
     try:
         cov = np.asarray(res.param_cov, dtype=float)
     except np.linalg.LinAlgError:
         return lr, p[:k], math.inf
     if not np.all(np.isfinite(cov)):
         return lr, p[:k], math.inf
+    cov = cov * qml_scale
     se = np.sqrt(np.maximum(0.0, np.diag(cov)))
     ratios: list[float] = []
     if vol == "garch":
@@ -899,10 +952,13 @@ def test_the_wait_is_arch_likelihood_ratio_test_on_twenty_seeds():
 def figarch_lr(r: np.ndarray) -> tuple[float, np.ndarray]:
     """`arch`'s statistic for FIGARCH: its FIGARCH fit, truncated at 1,000
     lags as the bank's default is, against its `ConstantVariance` fit, both
-    normal; and the fit's parameters."""
-    res = arch_model_of("figarch", r).fit(disp="off", options={"maxiter": 1000})
+    normal and divided by the Gaussian QML kurtosis / Kent-Satterthwaite
+    variance factor; and the fit's parameters."""
+    am = arch_model_of("figarch", r)
+    res = am.fit(disp="off", options={"maxiter": 1000})
     const = arch_model(r, mean="Zero", vol="Constant", rescale=False).fit(disp="off")
-    return 2.0 * float(res.loglikelihood - const.loglikelihood), np.asarray(res.params)
+    _, lr_scale = _gaussian_qml_scales(am, res, 4)
+    return 2.0 * float(res.loglikelihood - const.loglikelihood) / lr_scale, np.asarray(res.params)
 
 
 @pytest.mark.extended(reason="four arch FIGARCH fits of 2,000 rows at 1,000 lags, 20 s")
@@ -1055,11 +1111,17 @@ def arch_default_ratio(vol: str, r: np.ndarray) -> float:
     if vol not in ("garch", "gjr"):
         return math.nan
     o = 1 if vol == "gjr" else 0
-    res = arch_model(r, mean="Zero", vol="GARCH", p=1, o=o, q=1, rescale=False).fit(
-        disp="off", cov_type="classic", options={"maxiter": 1000}
-    )
+    full = arch_model(r, mean="Zero", vol="GARCH", p=1, o=o, q=1, rescale=False)
+    res = full.fit(disp="off", cov_type="classic", options={"maxiter": 1000})
     p = np.asarray(res.params, dtype=float)
-    cov = np.asarray(res.param_cov, dtype=float)
+    z2 = np.asarray(res.std_resid, dtype=float) ** 2
+    m2, m4 = float(np.mean(z2)), float(np.mean(z2 * z2))
+    qml_scale = (
+        max(1.0, 0.5 * ((m4 / m2) / m2 - 1.0))
+        if m2 > 0.0 and math.isfinite(m2) and math.isfinite(m4)
+        else 1.0
+    )
+    cov = np.asarray(res.param_cov, dtype=float) * qml_scale
     se = np.sqrt(np.maximum(0.0, np.diag(cov)))
     ratios = [se[i] / (0.5 * PARAM_SE_CUT) for i in range(1, len(p))]
     cf = np.zeros(len(p))
