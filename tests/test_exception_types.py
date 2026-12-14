@@ -1153,6 +1153,12 @@ IO_KINDS: dict[str, Kind] = {
         "temporary is created new, review 2026-11-23, IO-2), which only filling the folder "
         "by hand does: the Rust test `a_failed_write_leaves_the_destination_alone` does so",
     ),
+    "Unsupported": Kind(
+        "OSError",
+        gap="`atomic.rs` matches `io::ErrorKind::Unsupported` locally to fall back to "
+        "unlinking stale temp files on filesystems without `flock`, so it never surfaces "
+        "to Python",
+    ),
     "<others pyo3 maps>": Kind(
         "BrokenPipe, Connection*, WouldBlock, TimedOut, OutOfMemory",
         gap="no call of a save or a write reaches them (a rename over a non-empty "

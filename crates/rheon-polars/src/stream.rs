@@ -4189,6 +4189,13 @@ fn run_instance(
         // long gap. A row released from the `embargo` buffer folds what its
         // score kept instead. The drift detector folds the same residuals
         // ([`Persisted::ungated_drift`]).
+        let kish_min_weight = inst.spec.min_weight.is_none()
+            && matches!(inst.model.get(), AnyModel::Robust(m) if m.min_weight_kish());
+        if kish_min_weight && let AnyModel::Robust(m) = inst.model.get() {
+            sc.target_kish.clear();
+            sc.target_kish
+                .extend((0..inst.spec.m()).map(|j| m.target_kish_obs(j)));
+        }
         let keep = (inst.ungated_spread || inst.ungated_drift)
             && inst.residuals
             && plan.direct()
@@ -4203,6 +4210,7 @@ fn run_instance(
                 // every row: which rows have left by the stamp is the
                 // model's read to decide, not a second reading of it here.
                 let short = (reads_at_stamp && !cuts)
+                    || (kish_min_weight && sc.target_kish.iter().any(|&k| k < top))
                     || if inst.model.get().target_n_eff_into(&mut sc.tn) {
                         sc.tn.iter().any(|&w| w < top)
                     } else {
@@ -4232,13 +4240,6 @@ fn run_instance(
             sc.huber_cut.clear();
             sc.huber_cut
                 .extend((0..inst.spec.m()).map(|j| m.huber_cut(j).unwrap_or(f64::NAN)));
-        }
-        let kish_min_weight = inst.spec.min_weight.is_none()
-            && matches!(inst.model.get(), AnyModel::Robust(m) if m.min_weight_kish());
-        if kish_min_weight && let AnyModel::Robust(m) = inst.model.get() {
-            sc.target_kish.clear();
-            sc.target_kish
-                .extend((0..inst.spec.m()).map(|j| m.target_kish_obs(j)));
         }
         // The instance's kept step, its buffers reused (task 270, M-4).
         let step = &mut sc.step;

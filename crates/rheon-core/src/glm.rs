@@ -3712,6 +3712,7 @@ impl Glm {
             // Tweedie), clearing any still-waiting level so the recursion
             // runs from the exact IRLS fit rather than staying blocked on an
             // intercept-only spread check.
+            let was_fallback = self.refit[j].fallback;
             let installed = commit || (!clipped && edf > 0.0 && 2.0 * edf_alone >= edf && positive);
             if installed {
                 self.clear_level(j);
@@ -3721,6 +3722,12 @@ impl Glm {
                 self.refit[j].fallback = false;
                 if let Some(valid) = self.work.l_valid.get_mut(j) {
                     *valid = false;
+                }
+                // While `fallback` withheld the start, dispersion took no
+                // recursive rows; seed it from the clean IRLS fit so the gate
+                // does not throw away the buffered rows' degrees of freedom.
+                if was_fallback && !commit {
+                    self.seed_dispersion(j, deviance, pearson, w_sum - edf, positive);
                 }
             }
             if commit {
@@ -4816,11 +4823,11 @@ impl OnlineModel for Glm {
             } else if !was_waiting
                 && self.is_fallback(j)
                 && teaching.is_some()
-                && self.refit[j].learned == p as u32
+                && self.refit[j].learned >= p as u32
             {
                 // Deferred exact IRLS start once the pending refit buffer
                 // reaches algebraic rank `k_total` (GATE-01): replaces the
-                // withheld one-pass fallback from `n_rows < k_total`.
+                // withheld one-pass fallback as soon as a clean fit installs.
                 self.try_install_start_irls(j);
             }
         }

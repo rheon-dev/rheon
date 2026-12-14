@@ -176,7 +176,7 @@ impl MiniDigest {
 
     /// Compress `self.centroids` in place to at most [`MAX_BLOCK_CENTROIDS`]
     /// centroids using the exact `k_1` merge limit at `delta = 12` (zero libm,
-    /// bit-identical across OSes).
+    /// zero heap allocation, bit-identical across OSes).
     fn compress(&mut self) {
         if self.centroids.len() <= 1 || self.w_sum <= 0.0 {
             return;
@@ -186,12 +186,13 @@ impl MiniDigest {
             return;
         }
         let n = self.w_sum;
-        let mut out: Vec<(f64, f64)> = Vec::with_capacity(MAX_BLOCK_CENTROIDS + 1);
-        let mut iter = self.centroids.iter().copied();
-        let (mut cur_c, mut cur_w) = iter.next().unwrap();
+        let len = self.centroids.len();
+        let (mut cur_c, mut cur_w) = self.centroids[0];
         let mut w_before = 0.0_f64;
+        let mut write = 0usize;
 
-        for (c, w) in iter {
+        for read in 1..len {
+            let (c, w) = self.centroids[read];
             let q = w_before / n;
             let s_a = 2.0 * q - 1.0;
             let q_lim = if s_a >= COS_B {
@@ -206,39 +207,38 @@ impl MiniDigest {
                 cur_c += (c - cur_c) * (w / w_cand);
                 cur_w = w_cand;
             } else {
-                out.push((cur_c, cur_w));
+                self.centroids[write] = (cur_c, cur_w);
+                write += 1;
                 w_before += cur_w;
                 cur_c = c;
                 cur_w = w;
             }
         }
-        out.push((cur_c, cur_w));
-        self.centroids = out;
+        self.centroids[write] = (cur_c, cur_w);
+        self.centroids.truncate(write + 1);
     }
 
-    /// Merge two adjacent blocks into one compressed block.
-    fn merge_pair(a: &Self, b: &Self) -> Self {
-        if a.is_empty() {
-            let mut r = b.clone();
-            r.compress();
-            return r;
+    /// Merge `other` into `self` in place and compress (zero allocation when
+    /// `self.centroids` already holds capacity).
+    fn merge_from(&mut self, other: &Self) {
+        if other.is_empty() {
+            self.compress();
+            return;
         }
-        if b.is_empty() {
-            let mut r = a.clone();
-            r.compress();
-            return r;
+        if self.is_empty() {
+            self.centroids.clear();
+            self.centroids.extend_from_slice(&other.centroids);
+            self.w_sum = other.w_sum;
+            self.lo = other.lo;
+            self.hi = other.hi;
+            self.compress();
+            return;
         }
-        let mut centroids = Vec::with_capacity(a.centroids.len() + b.centroids.len());
-        centroids.extend_from_slice(&a.centroids);
-        centroids.extend_from_slice(&b.centroids);
-        let mut out = Self {
-            centroids,
-            w_sum: a.w_sum + b.w_sum,
-            lo: a.lo.min(b.lo),
-            hi: a.hi.max(b.hi),
-        };
-        out.compress();
-        out
+        self.centroids.extend_from_slice(&other.centroids);
+        self.w_sum += other.w_sum;
+        self.lo = self.lo.min(other.lo);
+        self.hi = self.hi.max(other.hi);
+        self.compress();
     }
 
     /// Read quantile `p in [0, 1]` from an uncompressed slice of `(c, w)` pairs
@@ -292,48 +292,79 @@ impl MiniDigest {
     /// empirical distribution (`sorted` centroids with total weight `w_sum` and
     /// support `[lo, hi]`), computed by compressing to at most
     /// [`MAX_BLOCK_CENTROIDS`] centroids and convolving the normalized weights
-    /// (`<= 169` pairs). Distribution-free reference for consecutive differences
+    /// (`<= 169` pairs) entirely on the stack (zero heap allocation).
+    /// Distribution-free reference for consecutive differences
     /// `dx = x_t - x_{t-1}`: matches `IQR(dx)` for any i.i.d. law (Gaussian,
     /// Uniform, heavy-tailed, bimodal) while equaling `IQR(dx) / sqrt(1 - phi)`
     /// under Gaussian AR(1).
     fn pairwise_diff_iqr(sorted: &[(f64, f64)], w_sum: f64, lo: f64, hi: f64) -> Option<f64> {
+        const CAP: usize = MAX_BLOCK_CENTROIDS + 4;
         if sorted.len() <= 1
             || !(w_sum > 0.0 && w_sum.is_finite())
             || !(lo.is_finite() && hi.is_finite() && hi > lo)
         {
             return None;
         }
-        let mut d = Self {
-            centroids: sorted.to_vec(),
-            w_sum,
-            lo,
-            hi,
+        let mut comp = [(0.0_f64, 0.0_f64); CAP];
+        let m = if sorted.len() <= MAX_BLOCK_CENTROIDS {
+            comp[..sorted.len()].copy_from_slice(sorted);
+            sorted.len()
+        } else {
+            let n = w_sum;
+            let (mut cur_c, mut cur_w) = sorted[0];
+            let mut w_before = 0.0_f64;
+            let mut write = 0usize;
+            for &(c, w) in &sorted[1..] {
+                let q = w_before / n;
+                let s_a = 2.0 * q - 1.0;
+                let q_lim = if s_a >= COS_B {
+                    1.0
+                } else {
+                    let c_a = 2.0 * (q * (1.0 - q)).max(0.0).sqrt();
+                    let s_ab = s_a * COS_B + c_a * SIN_B;
+                    (0.5 * (1.0 + s_ab)).clamp(0.0, 1.0)
+                };
+                let w_cand = cur_w + w;
+                if (w_before + w_cand) / n <= q_lim || write + 1 >= CAP {
+                    cur_c += (c - cur_c) * (w / w_cand);
+                    cur_w = w_cand;
+                } else {
+                    comp[write] = (cur_c, cur_w);
+                    write += 1;
+                    w_before += cur_w;
+                    cur_c = c;
+                    cur_w = w;
+                }
+            }
+            comp[write] = (cur_c, cur_w);
+            write + 1
         };
-        d.compress();
-        let m = d.centroids.len();
-        if m <= 1 || !(d.w_sum > 0.0 && d.w_sum.is_finite()) {
+        if m <= 1 {
             return None;
         }
-        let mut pairs: Vec<(f64, f64)> = Vec::with_capacity(m * m);
+        let mut pairs = [(0.0_f64, 0.0_f64); CAP * CAP];
+        let mut n_pairs = 0usize;
         let mut p_sum = 0.0_f64;
-        for &(ci, wi) in &d.centroids {
-            let pi = wi / d.w_sum;
-            for &(cj, wj) in &d.centroids {
+        for &(ci, wi) in &comp[..m] {
+            let pi = wi / w_sum;
+            for &(cj, wj) in &comp[..m] {
                 let diff = ci - cj;
-                let pw = pi * (wj / d.w_sum);
+                let pw = pi * (wj / w_sum);
                 if diff.is_finite() && pw > 0.0 {
-                    pairs.push((diff, pw));
+                    pairs[n_pairs] = (diff, pw);
+                    n_pairs += 1;
                     p_sum += pw;
                 }
             }
         }
-        if pairs.is_empty() || !(p_sum > 0.0 && p_sum.is_finite()) {
+        if n_pairs == 0 || !(p_sum > 0.0 && p_sum.is_finite()) {
             return None;
         }
-        pairs.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let slice = &mut pairs[..n_pairs];
+        slice.sort_by(|a, b| a.0.total_cmp(&b.0));
         let span = hi - lo;
-        let q25 = Self::quantile_of_sorted(&pairs, p_sum, -span, span, 0.25);
-        let q75 = Self::quantile_of_sorted(&pairs, p_sum, -span, span, 0.75);
+        let q25 = Self::quantile_of_sorted(slice, p_sum, -span, span, 0.25);
+        let q75 = Self::quantile_of_sorted(slice, p_sum, -span, span, 0.75);
         let iqr = q75 - q25;
         (iqr > 0.0 && iqr.is_finite()).then_some(iqr)
     }
@@ -449,14 +480,14 @@ impl FeatureWarmup {
 
     fn halve_blocks(&mut self) {
         let pairs = self.blocks.len() / 2;
-        let mut merged = Vec::with_capacity(pairs);
         for i in 0..pairs {
-            merged.push(MiniDigest::merge_pair(
-                &self.blocks[2 * i],
-                &self.blocks[2 * i + 1],
-            ));
+            let right = std::mem::replace(&mut self.blocks[2 * i + 1], MiniDigest::new());
+            self.blocks[2 * i].merge_from(&right);
+            if i != 2 * i {
+                self.blocks.swap(i, 2 * i);
+            }
         }
-        self.blocks = merged;
+        self.blocks.truncate(pairs);
     }
 
     fn has_shape(&self, n_blocks: usize) -> bool {

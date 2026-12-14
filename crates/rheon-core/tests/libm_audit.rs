@@ -139,12 +139,6 @@ const AUDIT: &[Entry] = &[
         note: "linear-counting threshold lc <= THRESHOLDS[p] selects discrete estimator branch",
     },
     Entry {
-        path: "rheon-core/src/bandit.rs",
-        case: Case::DiscreteOutcome,
-        fns: &["log1p"],
-        note: "LinUCB automatic exploration radius sqrt(2 * ln(1 + W)) decides discrete argmax arm choice",
-    },
-    Entry {
         path: "rheon-core/src/boundary.rs",
         case: Case::DiscreteOutcome,
         fns: &["cos", "erfc", "exp", "log"],
@@ -203,6 +197,12 @@ const AUDIT: &[Entry] = &[
         case: Case::DiscreteOutcome,
         fns: &["log"],
         note: "log-determinant inside dcc::fit Fisher-scoring optimizer stop",
+    },
+    Entry {
+        path: "rheon-core/src/ddsketch.rs",
+        case: Case::DiscreteOutcome,
+        fns: &["log"],
+        note: "Bernoulli-KL divergence decides discrete band-bounded bucket collapse threshold",
     },
     Entry {
         path: "rheon-core/src/deco/level.rs",
@@ -319,8 +319,8 @@ const AUDIT: &[Entry] = &[
     Entry {
         path: "rheon-core/src/drift/calibrate.rs",
         case: Case::CostsNothingSetup,
-        fns: &["erfc", "exp", "expm1", "log", "log1p", "sqrt"],
-        note: "calibrates detector thresholds from false_alarm_rate once at construction, never per row",
+        fns: &["ceil", "erfc", "exp", "expm1", "log", "log1p", "sqrt"],
+        note: "calibrates detector thresholds and KSWIN window sizes from false_alarm_rate once at construction, never per row",
     },
     Entry {
         path: "rheon-core/src/ensemble/boosting.rs",
@@ -413,6 +413,12 @@ const AUDIT: &[Entry] = &[
         note: "portable discount factor 2^(d/(2h)) compounds recursively across rows in P <- S P S^T",
     },
     Entry {
+        path: "rheon-core/src/kalman/discount.rs",
+        case: Case::AccumulatesWithRows,
+        fns: &["exp2"],
+        note: "eigen-direction capped discount factor 2^(d/(2h)) compounds recursively across rows in P <- S P S^T",
+    },
+    Entry {
         path: "rheon-core/src/kalman/innovation.rs",
         case: Case::DeferredOverlap,
         fns: &["log"],
@@ -435,6 +441,12 @@ const AUDIT: &[Entry] = &[
         case: Case::DeferredOverlap,
         fns: &["exp"],
         note: "RBF/Laplacian kernel; deferred for active krls branch",
+    },
+    Entry {
+        path: "rheon-core/src/krls/scale.rs",
+        case: Case::DiscreteOutcome,
+        fns: &["expm1", "log"],
+        note: "dyadic block-means freeze threshold RMSE(ln s) <= precision and post-freeze scale drift warning decide discrete state transitions",
     },
     Entry {
         path: "rheon-core/src/krls/window.rs",

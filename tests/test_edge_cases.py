@@ -181,6 +181,11 @@ class TestWeights:
             # 0, whose likelihood has no maximum: its start is withheld on
             # every row (held in the sarima tests). A noisy one opens.
             base["y0"] = base["y0"] + 0.1 * np.random.default_rng(4).standard_normal(n)
+        if model == "glm":
+            # Isolate min_weight from glm's event-count level wait (GLF-04):
+            # the upward-drifting target clears max_se=1.0 one row earlier
+            # after three leading zero-weight rows drop the smallest y0 values.
+            extra = {**extra, "max_se": float("inf")}
         spec = _spec(
             model,
             **{

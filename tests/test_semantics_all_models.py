@@ -157,7 +157,7 @@ START_WAIT = {"sarima", "glm"}
 #: so ``min_weight`` is its only wait.
 GIVEN = {
     "sarima": {"order": (1, 0, 0), "half_life": None, "params": [2.0, -1.0, 0.0, 0.09]},
-    "glm": {"standardize": False},
+    "glm": {"standardize": False, "max_se": float("inf")},
 }
 #: The kinds with a noise gate on by default, ``sqrt(1 + edf / (n_kish -
 #: edf - 1))`` at ``sqrt(2)``: with as many rows as coefficients there are no

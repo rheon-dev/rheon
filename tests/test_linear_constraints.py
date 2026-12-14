@@ -132,6 +132,9 @@ def test_ewridge_matches_statsmodels_glm_constrained_and_rls_parity(fit_intercep
         x, y, r_mat, rhs, 0.0, fit_intercept=fit_intercept, ridge_scale="mean"
     )
     np.testing.assert_allclose(got_beta, kkt_beta, rtol=1e-11, atol=1e-11)
+    # Under default `error_inflation_form="bound"` (RDG-03), `sigma_y` carries
+    # predictive scale `eps_bound * sqrt(S)` while `se_coef` carries noise scale
+    # `sqrt(S) * sqrt(diag(A_c))`, with constrained `edf = k_total - n_constraints`.
     spec_sig = rp.spec.ewridge(
         "m",
         targets=["y"],
@@ -148,9 +151,13 @@ def test_ewridge_matches_statsmodels_glm_constrained_and_rls_parity(fit_intercep
     )
     out_sig = rp.ModelBank([spec_sig]).fit_predict(df).unnest("m")
     sigma_last = float(out_sig["sigma_y"].drop_nulls()[-1])
+    edf = (x.shape[1] + int(fit_intercept)) - r_mat.shape[0]
+    n_prev = float(df.height - 1)
+    eps_bound = float(np.sqrt(1.0 + edf / (n_prev - edf - 1.0)))
+    noise_sd_last = sigma_last / eps_bound
     se_last = np.asarray(out_sig["se_coef"].drop_nulls()[-1].to_list(), dtype=float)
     np.testing.assert_allclose(
-        se_last, sigma_last * np.sqrt(np.maximum(np.diag(a_c), 0.0)), rtol=1e-11, atol=1e-12
+        se_last, noise_sd_last * np.sqrt(np.maximum(np.diag(a_c), 0.0)), rtol=1e-11, atol=1e-12
     )
 
     # Exact parity between rls and ewridge(ridge_scale="sum") under decay & weights.

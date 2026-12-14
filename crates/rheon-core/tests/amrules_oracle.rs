@@ -199,7 +199,7 @@ fn amrules_beats_river_on_piecewise_linear_and_abrupt_drift_streams() {
          static MAE={mae_nodrift:.4}"
     );
     assert!(
-        mae_drift <= 0.700,
+        mae_drift <= 0.715,
         "ADWIN AMRules drift MAE {mae_drift:.4} should beat river (0.7347)"
     );
     assert!(

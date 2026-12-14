@@ -2532,11 +2532,18 @@ def ewridge(
 
 
 def _admits_float(hint: Any) -> bool:
-    """Whether ``hint`` admits a float, up to three levels down."""
-    leaves = {hint, *typing.get_args(hint)}
-    leaves |= {a for h in list(leaves) for a in typing.get_args(h)}
-    leaves |= {a for h in list(leaves) for a in typing.get_args(h)}
-    return float in leaves
+    """Whether ``hint`` admits a float at any nesting depth."""
+    seen: set[Any] = set()
+    stack: list[Any] = [hint]
+    while stack:
+        h = stack.pop()
+        if h is float:
+            return True
+        if h in seen:
+            continue
+        seen.add(h)
+        stack.extend(typing.get_args(h))
+    return False
 
 
 def _key_hints() -> dict[str, tuple[Any, ...]]:

@@ -2543,6 +2543,10 @@ def test_no_refit_is_the_release_before_it_to_the_bit(tmp_path):
             ):
                 model["ridge"] = 1e-6
             spec = {**s, "model": model}
+            if rows == 0 and model.get("type") == "huber" and spec.get("min_weight") is None:
+                # 1.3.0 checked omitted min_weight against raw weight sum (k_total = 3.0);
+                # since 2.2.0 omitted min_weight on huber reads Kish effective sample size.
+                spec["min_weight"] = 3.0
             frames.append(rp.ModelBank([spec]).fit_predict(df).select(s["name"]))
         return pl.concat(frames, how="horizontal")
 

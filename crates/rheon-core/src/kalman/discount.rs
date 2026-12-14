@@ -22,7 +22,9 @@
 //! scaling with zero eigendecomposition cost. In `SquareRoot` form
 //! (`FACTOR = true`), the binding branch acts directly on the factor
 //! `C_cur = Mᵀ C` via thin SVD (`Par::Seq`) and Givens re-triangularization
-//! (`forms::factor_add`), never squaring `p0`.
+//! (`forms::factor_add`), never squaring `p0`. Discounting factors use
+//! `libm::exp2` because covariance scaling accumulates recursively across rows
+//! in `P <- S P Sᵀ`.
 
 use faer::diag::DiagMut;
 use faer::dyn_stack::{MemBuffer, MemStack, StackReq};

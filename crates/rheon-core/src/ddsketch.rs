@@ -28,7 +28,9 @@
 //! correctly rounded result (4 at most, measured against the platform's), so a bucket's key and its representative are
 //! the same bits on every OS. A key differs from the package's only for a
 //! value within a few ulps of a bucket's edge, where the package's own key
-//! depends on the platform's `log`.
+//! depends on the platform's `log`. Band-bounded collapse uses `libm::log` in
+//! its Bernoulli-KL divergence so the discrete bucket-collapse threshold
+//! agrees to the bit across platforms.
 //!
 //! **Weights.** A row of positive weight `w` adds `w` to its bucket; a row of
 //! weight 0, or one that is not a positive finite number, or a value that

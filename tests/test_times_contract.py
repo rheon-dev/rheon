@@ -973,6 +973,11 @@ def test_t4_a_label_clock_window_reads_the_rows_learned_in_their_own_order(kind,
     df = frame(kind)
     spec = windowed(kind, window)
     spec["model"].update(LABEL_CLOCK_AS.get(kind, {}))
+    if kind == "krls":
+        # Omitted `gamma` freezes per-feature scales from learn-order dyadic
+        # blocks and consecutive differences; fix `gamma` so T4 tests the
+        # row-time sliding window directly (auto-scale T1/T2 run above).
+        spec["model"]["gamma"] = 0.5
     got = unnest(fit([delayed(spec, "label_clock")], df))
     plain = delayed(spec, "none")
     checked = 0
