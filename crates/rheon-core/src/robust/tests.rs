@@ -3682,3 +3682,144 @@ fn a_state_with_squared_weights_its_loss_does_not_keep_is_refused() {
     q.wsq = Vec::new();
     assert!(load(&q).is_ok(), "a state with none");
 }
+
+/// RDG-01: a rarely-firing flag in `quantile(0.5)` under variance-relative
+/// ridge or `standardize=true` must never blow up to million-scale slopes
+/// when no row carrying the flag lies inside the smoothing band.
+#[test]
+fn quantile_rare_flag_drops_column_without_band_support() {
+    for &(half_life, standardize, fit_intercept) in &[
+        (100.0, false, true),
+        (f64::INFINITY, false, true),
+        (100.0, true, true),
+        (100.0, false, false),
+    ] {
+        let mut worst_slope = 0.0f64;
+        let mut worst_err = 0.0f64;
+        for seed in 0..25u64 {
+            let mut st = 1000 + seed * 97;
+            let mut c = cfg(3, 1, RobustLoss::Quantile { tau: 0.5 });
+            c.decay = Decay::Halflife(half_life);
+            c.standardize = standardize;
+            c.fit_intercept = fit_intercept;
+            c.ridge = 1e-6;
+            c.min_weight = 0.0;
+            let mut m = Robust::new(c).unwrap();
+            if !standardize {
+                m.set_ridge_relative(true).unwrap();
+            }
+            for i in 0..500 {
+                let x0 = lcg(&mut st);
+                let x1 = lcg(&mut st);
+                // ~1% firing rate
+                let flag = if (lcg(&mut st) + 0.5) < 0.01 {
+                    1.0
+                } else {
+                    0.0
+                };
+                let noise = lcg(&mut st);
+                let truth = 0.7 * x0 - 0.5 * x1 + 1.0 * flag;
+                let y = truth + noise;
+                let step = m.step(
+                    &[x0, x1, flag],
+                    &[Some(y)],
+                    if i == 0 { 0.0 } else { 1.0 },
+                    1.0,
+                );
+                if step.pred[0].is_finite() && i >= 25 {
+                    worst_err = worst_err.max((step.pred[0] - truth).abs());
+                }
+                if let Some(beta) = m.coefficients() {
+                    let s = beta[0][beta[0].len() - 1].abs();
+                    let idx = if fit_intercept { 3 } else { 2 };
+                    let usable = if fit_intercept {
+                        crate::variance_is_usable(m.cov[0].cov(idx, idx), m.cov[0].raw(idx, idx))
+                    } else {
+                        let raw = m.cov[0].raw(idx, idx);
+                        raw > 0.0 && raw.is_finite()
+                    };
+                    if !usable {
+                        assert_eq!(
+                            s, 0.0,
+                            "hl={half_life} std={standardize} icept={fit_intercept} seed={seed} i={i}: non-zero slope {s} with unusable band diagonal"
+                        );
+                    }
+                    if s.is_finite() && i >= 25 {
+                        worst_slope = worst_slope.max(s);
+                    }
+                }
+            }
+        }
+        assert!(
+            worst_slope < 25.0,
+            "hl={half_life} std={standardize} icept={fit_intercept}: worst flag slope {worst_slope}"
+        );
+        assert!(
+            worst_err < 25.0,
+            "hl={half_life} std={standardize} icept={fit_intercept}: worst pred err {worst_err}"
+        );
+    }
+}
+
+/// RDG-06: under `min_weight_kish=true` (the default floor), scaling all
+/// weights by `1e-3` serves the same rows as unit weights, while highly
+/// unequal weights (`[1000, 1e-3, 1e-3]`) remain withheld until Kish size
+/// reaches `k + intercept`, and `min_weight_kish=false` (explicit floor) keeps
+/// raw weight-sum gating unchanged.
+#[test]
+fn robust_default_min_weight_reads_kish_size() {
+    for loss in [
+        RobustLoss::Huber { delta: 1.345 },
+        RobustLoss::Quantile { tau: 0.5 },
+    ] {
+        let run = |scale: f64, kish: bool| {
+            let mut c = cfg(2, 1, loss);
+            c.decay = Decay::Halflife(100.0);
+            c.min_weight = 3.0;
+            let mut m = Robust::new(c).unwrap();
+            m.set_min_weight_kish(kish);
+            let mut st = 42u64;
+            let mut served = 0usize;
+            for i in 0..200 {
+                let x = [lcg(&mut st), lcg(&mut st)];
+                let y = 1.0 + x[0] - 0.5 * x[1] + 0.2 * lcg(&mut st);
+                let step = m.step(&x, &[Some(y)], if i == 0 { 0.0 } else { 1.0 }, scale);
+                if step.pred[0].is_finite() {
+                    served += 1;
+                }
+            }
+            served
+        };
+        let unit_kish = run(1.0, true);
+        let small_kish = run(1e-3, true);
+        let small_raw = run(1e-3, false);
+        assert!(unit_kish >= 195, "{loss:?}: unit_kish={unit_kish}");
+        assert_eq!(
+            small_kish, unit_kish,
+            "{loss:?}: scaled weights must match unit weights under Kish floor"
+        );
+        assert_eq!(
+            small_raw, 0,
+            "{loss:?}: explicit raw min_weight=3 must still withhold at w=1e-3"
+        );
+
+        // Unequal weights: 1 dominant row + 2 tiny rows -> Kish ~ 1 < 3 -> withheld.
+        let mut c = cfg(2, 1, loss);
+        c.decay = Decay::Halflife(f64::INFINITY);
+        c.min_weight = 3.0;
+        let mut m = Robust::new(c).unwrap();
+        m.set_min_weight_kish(true);
+        for (i, w) in [1000.0, 1e-3, 1e-3].into_iter().enumerate() {
+            m.step(
+                &[i as f64, (i * i) as f64],
+                &[Some(1.0 + i as f64)],
+                if i == 0 { 0.0 } else { 1.0 },
+                w,
+            );
+        }
+        assert!(
+            m.predict(&[0.5, 0.25], 1.0).pred[0].is_nan(),
+            "{loss:?}: unequal weights with Kish ~ 1 must stay withheld"
+        );
+    }
+}

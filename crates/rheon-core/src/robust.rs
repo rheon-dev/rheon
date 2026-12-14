@@ -1068,6 +1068,12 @@ pub struct Robust {
     /// Cached `cfg.huber_scale_decay.factor(d_clock)` for up to 4 recent clock steps.
     #[serde(skip)]
     scale_decay_cache: crate::shrink::ExpCache,
+    /// Whether the default `min_weight` floor reads each target's Kish effective
+    /// sample size (scale-invariant across weight units) rather than raw weight sum.
+    /// Runtime setting attached from the spec (`spec.min_weight.is_none()`); not
+    /// serialized so saved states keep zero extra bytes.
+    #[serde(skip)]
+    min_weight_kish: bool,
 }
 
 fn is_false(b: &bool) -> bool {
@@ -1155,6 +1161,7 @@ impl Serialize for Robust {
             spread_scale_dirty: _,
             decay_cache: _,
             scale_decay_cache: _,
+            min_weight_kish: _,
         } = self;
         RobustOut {
             cfg,
@@ -1275,6 +1282,7 @@ impl std::fmt::Debug for Robust {
             spread_scale_dirty: _,
             decay_cache: _,
             scale_decay_cache: _,
+            min_weight_kish: _,
             warm_by_variance,
         } = self;
         let eff_spread_scale = self.effective_spread_scale();
@@ -1604,6 +1612,7 @@ impl Robust {
             spread_scale_dirty: Vec::new(),
             decay_cache: crate::shrink::ExpCache::default(),
             scale_decay_cache: crate::shrink::ExpCache::default(),
+            min_weight_kish: false,
             seen: if cfg.min_weight_holds_learning {
                 Vec::new()
             } else {
@@ -1755,9 +1764,47 @@ impl Robust {
             .is_some_and(|b| b[slot].iter().all(|v| !v.is_nan()))
     }
 
+    /// Whether `min_weight` reads Kish's effective sample size (the default
+    /// floor, scale-invariant across arbitrary weight units) rather than raw
+    /// weight sum (`w_raw`).
+    #[inline]
+    pub fn min_weight_kish(&self) -> bool {
+        self.min_weight_kish
+    }
+
+    /// Set whether `min_weight` reads each target's Kish effective sample size
+    /// (for the default floor when no explicit `min_weight` is given).
+    #[inline]
+    pub fn set_min_weight_kish(&mut self, on: bool) {
+        self.min_weight_kish = on;
+    }
+
+    /// Target `j`'s Kish effective sample size for the default `min_weight`
+    /// floor, invariant to scaling all row weights by a positive constant:
+    /// under `quantile`, `kish_rows(wobs, wsq, nobs)` over all present rows
+    /// (never capped at the band's share); under `huber`, `cov[j].n_kish()`.
+    #[inline]
+    pub fn target_kish_obs(&self, j: usize) -> f64 {
+        match self.cfg.loss {
+            RobustLoss::Quantile { .. } => match self.wsq.get(j) {
+                Some(&q) => Self::kish_rows(self.wobs[j], q, self.nobs[j]),
+                None => self.nobs[j],
+            },
+            RobustLoss::Huber { .. } => self.cov[j].n_kish().unwrap_or(0.0),
+        }
+    }
+
     /// Whether `min_weight` withholds this row's output: the weight before
-    /// the row, `n_eff`, short of it.
+    /// the row, `n_eff`, short of it (or each target's Kish effective sample
+    /// size short of the default floor when `min_weight_kish` is set).
     fn withheld(&self) -> bool {
+        if self.min_weight_kish {
+            if self.cfg.min_weight <= 0.0 {
+                return false;
+            }
+            return !(0..self.cfg.n_targets)
+                .any(|j| self.target_kish_obs(j) >= self.cfg.min_weight);
+        }
         let past = self.w_raw >= self.cfg.min_weight;
         !past
     }
@@ -1776,6 +1823,33 @@ impl Robust {
         let mut pred = Vec::new();
         self.slot_predictions_into(x, floor, &mut pred);
         pred
+    }
+
+    /// Whether any target is withheld by `min_weight`: under `min_weight_kish`
+    /// every target is checked against its Kish size; otherwise `w_raw` is
+    /// compared against `cfg.min_weight`.
+    fn any_withheld(&self) -> bool {
+        if self.min_weight_kish {
+            if self.cfg.min_weight <= 0.0 {
+                return false;
+            }
+            return (0..self.cfg.n_targets).any(|j| self.target_kish_obs(j) < self.cfg.min_weight);
+        }
+        self.withheld()
+    }
+
+    /// Mask any target whose Kish effective sample size has not reached the
+    /// default `min_weight` floor.
+    fn mask_kish_withheld(&self, pred: &mut [f64]) {
+        if !self.min_weight_kish || self.cfg.min_weight <= 0.0 {
+            return;
+        }
+        let nc = self.cfg.n_sets();
+        for j in 0..self.cfg.n_targets {
+            if self.target_kish_obs(j) < self.cfg.min_weight {
+                pred[j * nc..(j + 1) * nc].fill(f64::NAN);
+            }
+        }
     }
 
     /// [`Self::slot_predictions`], written over `pred`.
@@ -1810,7 +1884,9 @@ impl Robust {
         let pred = if self.withheld() {
             vec![f64::NAN; self.cfg.n_targets * self.cfg.n_sets()]
         } else {
-            self.slot_predictions(x, floor)
+            let mut p = self.slot_predictions(x, floor);
+            self.mask_kish_withheld(&mut p);
+            p
         };
         // Each target's scale as it stands: a row scored and not learned
         // (held under an embargo) reads it so (`RobustCfg::emit_scale`).
@@ -1837,6 +1913,7 @@ impl Robust {
                 .resize(self.cfg.n_targets * self.cfg.n_sets(), f64::NAN);
         } else {
             self.slot_predictions_into(x, floor, &mut out.pred);
+            self.mask_kish_withheld(&mut out.pred);
         }
         out.n_eff = self.w_raw;
     }
@@ -3037,39 +3114,80 @@ impl Robust {
             if scaled {
                 if !dirty
                     && over_slice.len() == kf
-                    && over_slice.iter().all(|&v| v > 0.0 && v.is_finite())
+                    && over_slice.iter().enumerate().all(|(i, &v)| {
+                        v > 0.0
+                            && v.is_finite()
+                            && crate::variance_is_usable(
+                                cov.cov(i + 1, i + 1),
+                                cov.raw(i + 1, i + 1),
+                            )
+                    })
                 {
                     s.extend_from_slice(over_slice);
                     keep.extend(0..kf);
                     return;
                 }
                 for i in 0..kf {
+                    let (v, raw) = (cov.cov(i + 1, i + 1), cov.raw(i + 1, i + 1));
+                    let usable = crate::variance_is_usable(v, raw);
                     if let Some(scale) = over(i) {
                         s.push(scale);
+                        if usable {
+                            keep.push(i);
+                        }
+                    } else if usable {
+                        s.push(v.sqrt());
                         keep.push(i);
                     } else {
-                        let (v, raw) = (cov.cov(i + 1, i + 1), cov.raw(i + 1, i + 1));
-                        if crate::variance_is_usable(v, raw) {
-                            s.push(v.sqrt());
-                            keep.push(i);
-                        } else {
-                            s.push(v.max(0.0).sqrt());
-                        }
+                        s.push(v.max(0.0).sqrt());
                     }
                 }
             } else {
                 s.resize(kf, 1.0);
                 keep.extend(0..kf);
             }
-        } else {
-            if scaled {
-                s.extend((0..k).map(|i| over(i).unwrap_or_else(|| cov.raw(i, i).max(0.0).sqrt())));
-            } else {
-                s.resize(k, 1.0);
+        } else if scaled {
+            for i in 0..k {
+                let raw = cov.raw(i, i);
+                let usable = raw > 0.0 && raw.is_finite();
+                let scale = over(i).unwrap_or_else(|| raw.max(0.0).sqrt());
+                s.push(scale);
+                if usable && scale > 0.0 {
+                    keep.push(i);
+                }
             }
-            // No centering here, so no cancellation: any strictly positive raw
-            // moment is usable.
-            keep.extend((0..k).filter(|&i| s[i] > 0.0));
+        } else {
+            s.resize(k, 1.0);
+            keep.extend(0..k);
+        }
+    }
+
+    /// Whether the band's own Gram lacks usable curvature on some feature that
+    /// varies across the target's all-row moments (`spread`): used by
+    /// `quantile`'s refit so a band that holds an active binary feature constant
+    /// takes the majorizer's step (putting every buffered row in the Gram)
+    /// rather than dropping the feature and freezing its slope at 0.
+    pub(super) fn band_misses_active_feature(&self, j: usize) -> bool {
+        if !self.scales_relative() {
+            return false;
+        }
+        let Some(d) = self.spread.get(j) else {
+            return false;
+        };
+        let cov = &self.cov[j];
+        let nf = self.cfg.n_features;
+        if self.cfg.fit_intercept {
+            (0..nf).any(|i| {
+                let spread_ok = self.spread_scale_of_diag(d, i) > 0.0;
+                spread_ok
+                    && !crate::variance_is_usable(cov.cov(i + 1, i + 1), cov.raw(i + 1, i + 1))
+            })
+        } else {
+            (0..nf).any(|i| {
+                let spread_ok = self.spread_scale_of_diag(d, i) > 0.0;
+                let raw = cov.raw(i, i);
+                spread_ok && !(raw > 0.0 && raw.is_finite())
+            })
         }
     }
 
@@ -3656,7 +3774,7 @@ impl OnlineModel for Robust {
         // before schema 64 learns from the output's
         // (`RobustCfg::min_weight_holds_learning`). Built only on a
         // withheld row, so a row past the gate allocates nothing more.
-        let own = (!self.cfg.min_weight_holds_learning && self.withheld())
+        let own = (!self.cfg.min_weight_holds_learning && self.any_withheld())
             .then(|| self.slot_predictions(x, floor));
         let pred = own.as_deref().unwrap_or(&out.pred);
         // Each target's scale as this row's cut reads it, after its decay
@@ -4080,11 +4198,13 @@ impl OnlineModel for Robust {
         d_clock: f64,
         floor: f64,
     ) -> Step {
-        let floor = std::mem::replace(&mut self.cfg.min_weight, floor);
+        let floor_prev = std::mem::replace(&mut self.cfg.min_weight, floor);
         let own = std::mem::take(&mut self.target_min_weight);
+        let kish_prev = std::mem::replace(&mut self.min_weight_kish, false);
         let out = OnlineModel::predict_with(self, x, y, d_clock);
-        self.cfg.min_weight = floor;
+        self.cfg.min_weight = floor_prev;
         self.target_min_weight = own;
+        self.min_weight_kish = kish_prev;
         out
     }
 

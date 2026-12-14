@@ -1036,3 +1036,108 @@ def test_on_the_row_clock_solve_every_is_its_row_cap(loss):
     assert clock.equals(run(solve_every=1e9, max_rows_between_solves=7), null_equal=True)
     c = clock["coef"].to_list()
     assert [i for i in range(1, n) if c[i] != c[i - 1]] == [1, 2, 3, 4, 5, *range(6, n, 7)]
+
+
+@pytest.mark.parametrize("tau", [0.5, 0.9])
+@pytest.mark.parametrize("half_life", [100.0, float("inf")])
+def test_rdg01_quantile_rare_flag_stays_bounded(tau, half_life):
+    """RDG-01 (closes GLM-02): default ``quantile`` with a rarely-firing
+    Bernoulli(0.01) indicator beside Gaussian features must drop the column
+    whenever no row carrying it is inside the smoothing band, rather than
+    dividing by ``ridge = 1e-6`` to produce million-scale slopes."""
+    worst_slope = 0.0
+    worst_err = 0.0
+    for seed in range(20):
+        rng = np.random.default_rng(7000 + seed)
+        n = 1000
+        x0 = rng.standard_normal(n)
+        x1 = rng.standard_normal(n)
+        flag = (rng.random(n) < 0.01).astype(float)
+        truth = 0.5 + 0.8 * x0 - 0.6 * x1 + 1.2 * flag
+        y = truth + rng.standard_normal(n)
+        df = pl.DataFrame({"x0": x0, "x1": x1, "flag": flag, "y": y})
+        spec = rp.spec.quantile(
+            "m",
+            targets=["y"],
+            features=["x0", "x1", "flag"],
+            quantile=tau,
+            half_life=half_life,
+            coef_every=0,
+            max_rows_between_solves=1,
+        )
+        out = rp.ModelBank([spec]).fit_predict(df).unnest("m")
+        pred = _pred_of(out)
+        fin = np.isfinite(pred)
+        assert fin.sum() > n // 2
+        # After warm-up (i >= 30), predictions and flag slopes must stay tightly
+        # bounded rather than exploding to ~4e6 when the flag is absent from the band.
+        fin_post = np.isfinite(pred[30:])
+        assert fin_post.sum() > n // 2
+        worst_err = max(
+            worst_err, float(np.max(np.abs(pred[30:][fin_post] - truth[30:][fin_post])))
+        )
+        slopes = [
+            abs(c[3]) for c in out["coef"].to_list()[30:] if c is not None and np.isfinite(c[3])
+        ]
+        if slopes:
+            worst_slope = max(worst_slope, max(slopes))
+    assert worst_slope < 15.0, (tau, half_life, worst_slope)
+    assert worst_err < 15.0, (tau, half_life, worst_err)
+
+
+@pytest.mark.parametrize("loss", ["huber", "quantile"])
+def test_rdg06_default_min_weight_reads_kish_size_under_scaled_weights(loss):
+    """RDG-06 (closes EWR-04): under the default ``min_weight`` (omitted),
+    ``huber`` and ``quantile`` gate readiness on Kish's effective sample size,
+    so uniformly scaling weights by ``1e-3`` serves the same rows as unit
+    weights with no ``ReadinessWarning``; explicit ``min_weight`` keeps raw
+    weight-sum gating."""
+    rng = np.random.default_rng(7100)
+    n = 250
+    x0 = rng.standard_normal(n)
+    x1 = rng.standard_normal(n)
+    y = 0.5 + 1.2 * x0 - 0.7 * x1 + 0.3 * rng.standard_normal(n)
+    extra = {"quantile": 0.5} if loss == "quantile" else {}
+
+    def make_spec(**kw):
+        return getattr(rp.spec, loss)(
+            "m",
+            targets=["y"],
+            features=["x0", "x1"],
+            weight="w",
+            half_life=100.0,
+            **extra,
+            **kw,
+        )
+
+    df_unit = pl.DataFrame({"x0": x0, "x1": x1, "y": y, "w": np.ones(n)})
+    df_tiny = pl.DataFrame({"x0": x0, "x1": x1, "y": y, "w": np.full(n, 1e-3)})
+
+    with warnings.catch_warnings(record=True) as rec:
+        warnings.simplefilter("always", rp.ReadinessWarning)
+        out_unit = rp.ModelBank([make_spec()]).fit_predict(df_unit).unnest("m")
+        out_tiny = rp.ModelBank([make_spec()]).fit_predict(df_tiny).unnest("m")
+    assert len(rec) == 0, [str(w.message) for w in rec]
+    p_unit = _pred_of(out_unit)
+    p_tiny = _pred_of(out_tiny)
+    assert np.isfinite(p_tiny).sum() > int(0.95 * n)
+    assert np.array_equal(np.isfinite(p_tiny), np.isfinite(p_unit))
+    np.testing.assert_allclose(
+        p_tiny[np.isfinite(p_tiny)], p_unit[np.isfinite(p_unit)], rtol=1e-10, atol=1e-10
+    )
+
+    # Unequal weights: one dominant row holds Kish size ~ 1 -> withheld
+    w_skew = np.full(n, 1e-3)
+    w_skew[0] = 1000.0
+    df_skew = pl.DataFrame({"x0": x0, "x1": x1, "y": y, "w": w_skew})
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", rp.ReadinessWarning)
+        out_skew = rp.ModelBank([make_spec()]).fit_predict(df_skew).unnest("m")
+    # First 50 rows have Kish size < 3 (dominant row 0 has weight 1000 vs 0.05)
+    assert np.all(np.isnan(_pred_of(out_skew)[:50]))
+
+    # Explicit min_weight keeps raw weight-sum gating: sum(1e-3) < 3.0 -> all withheld
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", rp.ReadinessWarning)
+        out_exp = rp.ModelBank([make_spec(min_weight=3.0)]).fit_predict(df_tiny).unnest("m")
+    assert np.all(np.isnan(_pred_of(out_exp)))

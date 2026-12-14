@@ -67,6 +67,36 @@ def _paper_oas(s: np.ndarray, n: float) -> float:
     return 1.0 if den == 0 else min(((1.0 - 2.0 / p) * tr_s2 + tr**2) / den, 1.0)
 
 
+def _target_d_lw(z: np.ndarray, omega: np.ndarray, n: float) -> float:
+    """Ledoit-Wolf / Schaefer-Strimmer Target D intensity on standardized rows
+    ``z``: because ``diag(S)`` leaves the diagonal unshrunk, only off-diagonal
+    pairs ``i != j`` enter ``b_bar^2`` and ``d^2`` (SHR-01)."""
+    q = z.shape[1]
+    if q <= 1:
+        return 0.0
+    r = (omega[:, None, None] * z[:, :, None] * z[:, None, :]).sum(0)
+    off = ~np.eye(q, dtype=bool)
+    d2 = float((r[off] ** 2).sum())
+    if d2 <= 0.0:
+        return 0.0
+    outer = z[:, :, None] * z[:, None, :] - r
+    b_bar2 = float((omega[:, None] * (outer[:, off] ** 2)).sum() / n)
+    return min(max(b_bar2, 0.0), d2) / d2
+
+
+def _target_d_oas(r: np.ndarray, n: float) -> float:
+    """Gaussian OAS fixed-point intensity on standardized correlation matrix
+    ``r`` toward ``diag(S)``: ``min((q(q - 1) + sum_{i!=j} r_ij^2) / ((n + 1)
+    * sum_{i!=j} r_ij^2), 1)`` (SHR-01)."""
+    q = r.shape[0]
+    if q <= 1:
+        return 0.0
+    off = ~np.eye(q, dtype=bool)
+    off_frob2 = float((r[off] ** 2).sum())
+    den = (n + 1.0) * off_frob2
+    return 1.0 if den <= 0.0 else min((q * (q - 1.0) + off_frob2) / den, 1.0)
+
+
 class PaperOAS:
     """OAS by the paper's Eq. 23: scikit-learn's empirical covariance and
     its ``shrunk_covariance`` toward ``mu I``, the intensity
@@ -451,9 +481,7 @@ class TestDiagonalShrinkage:
 
     @pytest.mark.parametrize("kind", ["ledoit_wolf", "oas", "fixed"])
     @pytest.mark.parametrize("explicit", [False, True])
-    def test_unit_weights_match_sklearn_on_standardized_columns_scaled_back(self, kind, explicit):
-        from sklearn.covariance import LedoitWolf
-
+    def test_unit_weights_match_target_d_off_diagonal_oracle(self, kind, explicit):
         p, n = self.P, 120
         x = _shrunk_rows(n, p, 42)
         x[:, 1] *= 100.0
@@ -477,17 +505,14 @@ class TestDiagonalShrinkage:
             s_emp = (xc.T @ xc) / i
             sd = np.sqrt(np.diag(s_emp))
             z = xc / sd
+            r_emp = s_emp / np.outer(sd, sd)
             if kind == "ledoit_wolf":
-                est = LedoitWolf(assume_centered=True).fit(z)
-                want_s = est.shrinkage_
-                want_cov = est.covariance_ * np.outer(sd, sd)
+                want_s = _target_d_lw(z, np.full(i, 1.0 / i), float(i))
             elif kind == "oas":
-                est = PaperOAS(assume_centered=True).fit(z)
-                want_s = est.shrinkage_
-                want_cov = est.covariance_ * np.outer(sd, sd)
+                want_s = _target_d_oas(r_emp, float(i))
             else:
                 want_s = 0.3
-                want_cov = (1.0 - want_s) * s_emp + want_s * np.diag(np.diag(s_emp))
+            want_cov = (1.0 - want_s) * s_emp + want_s * np.diag(np.diag(s_emp))
             got = _shrunk_matrix(out, i, p)
             assert abs(out["shrinkage"][i] - want_s) < 1e-12, (kind, i, out["shrinkage"][i], want_s)
             np.testing.assert_allclose(
@@ -522,7 +547,9 @@ class TestDiagonalShrinkage:
             z_std = zc / sd
             r_emp = s_emp / np.outer(sd, sd)
             want_s = (
-                _paper_lw(z_std, omega, kish) if kind == "ledoit_wolf" else _paper_oas(r_emp, kish)
+                _target_d_lw(z_std, omega, kish)
+                if kind == "ledoit_wolf"
+                else _target_d_oas(r_emp, kish)
             )
             assert abs(out["shrinkage"][i] - want_s) < 1e-12, (kind, i, out["shrinkage"][i], want_s)
             want = (1.0 - want_s) * s_emp + want_s * np.diag(np.diag(s_emp))
@@ -550,17 +577,45 @@ class TestDiagonalShrinkage:
             xc = rows - rows.mean(axis=0)
             s_emp = (xc.T @ xc) / len(rows)
             sd = np.sqrt(np.diag(s_emp))
-            if kind == "oas":
-                est = PaperOAS(assume_centered=True).fit(xc / sd)
-                want_s = est.shrinkage_
-                want = est.covariance_ * np.outer(sd, sd)
-            else:
-                want_s = 0.3
-                want = (1.0 - want_s) * s_emp + want_s * np.diag(np.diag(s_emp))
+            r_emp = s_emp / np.outer(sd, sd)
+            want_s = _target_d_oas(r_emp, float(len(rows))) if kind == "oas" else 0.3
+            want = (1.0 - want_s) * s_emp + want_s * np.diag(np.diag(s_emp))
             assert abs(out["shrinkage"][i] - want_s) < 1e-12
             np.testing.assert_allclose(
                 _shrunk_matrix(out, i, p), want, rtol=1e-11, atol=1e-12 * np.abs(want).max()
             )
+
+    def test_diagonal_lw_excludes_diagonal_fourth_moment_variance(self):
+        """SHR-01: under ``shrinkage_target="diagonal"``, diagonal fourth-moment
+        variance ``(kurt_i - 1)`` is excluded because ``diag(S)`` leaves
+        variances unshrunk; on heavy-tailed features the diagonal intensity is
+        strictly smaller than full-``R`` Ledoit-Wolf."""
+        from sklearn.covariance import LedoitWolf
+
+        rng = np.random.default_rng(401)
+        n, p = 300, 4
+        # Heavy-tailed Student-t(5) factor + noise: large diagonal kurtosis - 1
+        f = rng.standard_t(5, size=(n, 1))
+        x = 0.6 * f + rng.standard_t(5, size=(n, p))
+        spec = rp.spec.ew_cov(
+            "m",
+            features=[f"x{i}" for i in range(p)],
+            stats=["var", "cov", "shrinkage"],
+            half_life=float("inf"),
+            min_weight=0,
+            bias=True,
+            shrinkage="ledoit_wolf",
+            shrinkage_target="diagonal",
+        )
+        out = _shrunk_out(spec, x)
+        xc = x[:-1] - x[:-1].mean(axis=0)
+        sd = np.sqrt((xc**2).mean(axis=0))
+        z = xc / sd
+        full_lw = LedoitWolf(assume_centered=True).fit(z).shrinkage_
+        want_diag = _target_d_lw(z, np.full(n - 1, 1.0 / (n - 1)), float(n - 1))
+        got = out["shrinkage"][n - 1]
+        assert abs(got - want_diag) < 1e-12
+        assert got < full_lw * 0.75, (got, full_lw)
 
     def test_extreme_per_feature_scales_diagonal_ledoit_wolf(self):
         rng = np.random.default_rng(46)
@@ -630,7 +685,6 @@ class TestDiagonalShrinkage:
     @pytest.mark.parametrize("kind", ["ledoit_wolf", "oas", "fixed"])
     def test_ew_class_diagonal_oracle_and_rescaling_invariance(self, shape, kind):
         from scipy.stats import multivariate_normal
-        from sklearn.covariance import LedoitWolf
         from sklearn.discriminant_analysis import LinearDiscriminantAnalysis
 
         p, nc, n = 4, 3, 240
@@ -677,16 +731,15 @@ class TestDiagonalShrinkage:
                     xc_c = xc - xc.mean(axis=0)
                     s_emp = (xc_c.T @ xc_c) / len(xc)
                     sd = np.sqrt(np.diag(s_emp))
+                    z_c = xc_c / sd
+                    r_c = s_emp / np.outer(sd, sd)
                     if kind == "ledoit_wolf":
-                        cov = LedoitWolf(assume_centered=True).fit(
-                            xc_c / sd
-                        ).covariance_ * np.outer(sd, sd)
+                        sh_c = _target_d_lw(z_c, np.full(len(xc), 1.0 / len(xc)), float(len(xc)))
                     elif kind == "oas":
-                        cov = PaperOAS(assume_centered=True).fit(xc_c / sd).covariance_ * np.outer(
-                            sd, sd
-                        )
+                        sh_c = _target_d_oas(r_c, float(len(xc)))
                     else:
-                        cov = 0.7 * s_emp + 0.3 * np.diag(np.diag(s_emp))
+                        sh_c = 0.3
+                    cov = (1.0 - sh_c) * s_emp + sh_c * np.diag(np.diag(s_emp))
                     ell.append(
                         np.log(len(xc) / i) + multivariate_normal(xc.mean(0), cov).logpdf(xs[i])
                     )
@@ -695,16 +748,15 @@ class TestDiagonalShrinkage:
                 centred = sub_x - means[sub_y]
                 s_emp = (centred.T @ centred) / i
                 sd = np.sqrt(np.diag(s_emp))
+                z_p = centred / sd
+                r_p = s_emp / np.outer(sd, sd)
                 if kind == "ledoit_wolf":
-                    cov = LedoitWolf(assume_centered=True).fit(centred / sd).covariance_ * np.outer(
-                        sd, sd
-                    )
+                    sh_p = _target_d_lw(z_p, np.full(i, 1.0 / i), float(i))
                 elif kind == "oas":
-                    cov = PaperOAS(assume_centered=True).fit(centred / sd).covariance_ * np.outer(
-                        sd, sd
-                    )
+                    sh_p = _target_d_oas(r_p, float(i))
                 else:
-                    cov = 0.7 * s_emp + 0.3 * np.diag(np.diag(s_emp))
+                    sh_p = 0.3
+                cov = (1.0 - sh_p) * s_emp + sh_p * np.diag(np.diag(s_emp))
                 ell = [
                     np.log((sub_y == c).mean()) + multivariate_normal(means[c], cov).logpdf(xs[i])
                     for c in range(nc)

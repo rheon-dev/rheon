@@ -1586,6 +1586,9 @@ impl Stream {
                 if let (AnyModel::EwRidge(a), AnyModel::EwRidge(b)) = (&mut m, &fresh) {
                     a.adopt_identification(b);
                 }
+                if let (AnyModel::Robust(a), AnyModel::Robust(b)) = (&mut m, &fresh) {
+                    a.set_min_weight_kish(b.min_weight_kish());
+                }
                 // The state's cfg is the model's, but the stream feeds it the
                 // spec's columns and reads the spec's slots: a state whose
                 // cfg is another width would index past both (review
@@ -3647,6 +3650,9 @@ pub struct Scratch {
     /// where it has no scale yet, for its M-estimator's sandwich (review
     /// 584, M10-3).
     huber_cut: Vec<f64>,
+    /// Per-target Kish effective sample size read before the row's update for
+    /// `huber` and `quantile` when using the default `min_weight` floor.
+    target_kish: Vec<f64>,
     gram_h: Vec<f64>,
     gram_g_inv_x: Vec<f64>,
     gram_diag: Vec<f64>,
@@ -4420,6 +4426,13 @@ fn run_instance(
             sc.huber_cut
                 .extend((0..inst.spec.m()).map(|j| m.huber_cut(j).unwrap_or(f64::NAN)));
         }
+        let kish_min_weight = inst.spec.min_weight.is_none()
+            && matches!(inst.model.get(), AnyModel::Robust(m) if m.min_weight_kish());
+        if kish_min_weight && let AnyModel::Robust(m) = inst.model.get() {
+            sc.target_kish.clear();
+            sc.target_kish
+                .extend((0..inst.spec.m()).map(|j| m.target_kish_obs(j)));
+        }
         // The instance's kept step, its buffers reused (task 270, M-4).
         let step = &mut sc.step;
         if learn {
@@ -4637,11 +4650,15 @@ fn run_instance(
         let own_weights = !step.target_n_eff.is_empty();
         if keep && !kept {
             let below = (0..step.pred.len().div_ceil(nc)).any(|tj| {
-                let weight = match step.target_n_eff.get(tj) {
-                    Some(&w) => w,
-                    None => step.n_eff,
+                let gate_val = if kish_min_weight {
+                    sc.target_kish.get(tj).copied().unwrap_or(0.0)
+                } else {
+                    match step.target_n_eff.get(tj) {
+                        Some(&w) => w,
+                        None => step.n_eff,
+                    }
                 };
-                step_n_eff_below(weight, min_weight, tj)
+                step_n_eff_below(gate_val, min_weight, tj)
             });
             if below {
                 keep_ungated(keep, &mut kept, &mut sc.ungated, &step.pred);
@@ -4652,7 +4669,12 @@ fn run_instance(
                 Some(&w) => w,
                 None => step.n_eff,
             };
-            let below = step_n_eff_below(weight, min_weight, tj);
+            let gate_val = if kish_min_weight {
+                sc.target_kish.get(tj).copied().unwrap_or(0.0)
+            } else {
+                weight
+            };
+            let below = step_n_eff_below(gate_val, min_weight, tj);
             if below {
                 group.fill(f64::NAN);
                 if is_kalman {
@@ -4675,17 +4697,38 @@ fn run_instance(
             {
                 let steps = rounding_steps(inst.steps, inst.notified);
                 let ceiling = settled_weight(weight, w, learned, steps);
-                if ceiling < min_weight[tj] {
+                let gate_ceiling = if kish_min_weight {
+                    if w > 0.0 && w.is_finite() {
+                        let ratio = ceiling / w;
+                        if matches!(inst.spec.model, ModelKind::Huber { .. }) {
+                            (2.0 * ratio - 1.0).max(0.0)
+                        } else {
+                            ratio
+                        }
+                    } else {
+                        0.0
+                    }
+                } else {
+                    ceiling
+                };
+                if gate_ceiling < min_weight[tj] {
                     // The shared weight is what the target would read had
                     // every row the model learned carried it.
-                    let shared = own_weights.then_some(step.n_eff);
+                    let shared = (!kish_min_weight && own_weights).then_some(step.n_eff);
                     unmet_floor = true;
                     inst.notified.raise(unmet_floor_notice(
                         inst.spec,
                         inst.decay,
                         tj,
                         min_weight[tj],
-                        Projection::read(ceiling, weight, shared, w, learned, steps),
+                        Projection::read(
+                            gate_ceiling,
+                            gate_val,
+                            shared,
+                            if kish_min_weight { 1.0 } else { w },
+                            learned,
+                            steps,
+                        ),
                     ));
                 }
             }

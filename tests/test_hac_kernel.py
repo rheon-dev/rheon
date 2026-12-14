@@ -203,11 +203,155 @@ def test_a_capped_gap_cuts_no_long_run_variance(form):
         ({"horizon_rows": 5, "emit_robust_se": True, "hac_kernel": "parzen"}, "hac_kernel must be"),
         ({"emit_robust_se": True, "hac_kernel": "truncated"}, "no horizon is read"),
         ({"horizon_rows": 5, "emit_tails": True, "hac_kernel": "bartlett"}, "no horizon is read"),
+        (
+            {
+                "half_life": float("inf"),
+                "horizon_rows": 5,
+                "emit_robust_se": True,
+                "robust_se_lags": 10,
+                "hac_kernel": "truncated",
+            },
+            "robust_se_lags",
+        ),
+        (
+            {
+                "half_life": float("inf"),
+                "horizon_rows": 5,
+                "emit_robust_se": True,
+                "robust_se_lags": 10,
+                "hac_kernel": "bartlett",
+            },
+            "robust_se_lags",
+        ),
+        (
+            {
+                "half_life": float("inf"),
+                "clock": "t",
+                "gap_cap": 10.0,
+                "horizon_span": 5.0,
+                "emit_robust_se": True,
+                "robust_se_span": 10.0,
+                "hac_kernel": "truncated",
+            },
+            "robust_se_span",
+        ),
     ],
 )
 def test_hac_kernel_is_refused_where_it_means_nothing(kw, match):
     with pytest.raises((ValueError, TypeError), match=match):
         rp.ModelBank([rp.spec.ewridge("m", targets=["y"], features=["x0"], **kw)])
+
+
+def test_lrv04_explicit_lags_or_span_accepts_default_hac_kernel_and_other_horizon_readers():
+    """LRV-04: default ``hac_kernel=None`` stays accepted when ``robust_se_lags``
+    or ``robust_se_span`` overrides the sole HAC reader, and explicit
+    ``hac_kernel`` stays accepted when another horizon reader (e.g.
+    ``emit_calibration``) is active."""
+    # Default hac_kernel=None beside explicit robust_se_lags / robust_se_span
+    rp.ModelBank(
+        [
+            rp.spec.ewridge(
+                "m",
+                targets=["y"],
+                features=["x0"],
+                half_life=float("inf"),
+                horizon_rows=5,
+                emit_robust_se=True,
+                robust_se_lags=10,
+            )
+        ]
+    )
+    rp.ModelBank(
+        [
+            rp.spec.ewridge(
+                "m",
+                targets=["y"],
+                features=["x0"],
+                half_life=float("inf"),
+                clock="t",
+                gap_cap=10.0,
+                horizon_span=5.0,
+                emit_robust_se=True,
+                robust_se_span=10.0,
+            )
+        ]
+    )
+    # Explicit hac_kernel accepted when another reader still uses the horizon
+    rp.ModelBank(
+        [
+            rp.spec.ewridge(
+                "m",
+                targets=["y"],
+                features=["x0"],
+                half_life=float("inf"),
+                horizon_rows=5,
+                emit_robust_se=True,
+                robust_se_lags=10,
+                emit_calibration=True,
+                hac_kernel="bartlett",
+            )
+        ]
+    )
+
+
+def test_lrv03_truncated_wald_never_exceeds_bartlett_under_short_memory():
+    """LRV-03: ``breusch_pagan``, ``ramsey_reset`` and ``calibration_wald``
+    take ``min(W_window, W_bartlett)`` under ``hac_kernel="truncated"``,
+    preventing far-tail inflation when the window meat is barely positive
+    definite by estimation noise (11-15 horizon lengths of memory), while
+    still taking the smaller window statistic where window variance exceeds
+    Bartlett's."""
+    # Row-clock and elapsed-clock forms
+    for horizon in ({"horizon_rows": 40}, {"horizon_span": 56.0}):
+        df = _weekdays(1200, 40, 31)
+        kw = dict(
+            targets=["y"],
+            features=["x0"],
+            half_life=150.0,
+            clock="t",
+            gap_cap=1.5,
+            emit_calibration=True,
+            emit_specification=True,
+            calibration_half_life=150.0,
+            specification_half_life=150.0,
+            **horizon,
+        )
+        trunc = _run(df, rp.spec.ewridge("m", hac_kernel="truncated", **kw))
+        bart = _run(df, rp.spec.ewridge("m", hac_kernel="bartlett", **kw))
+        for col in ("breusch_pagan_y", "ramsey_reset_y", "calibration_wald_y"):
+            wt = trunc[col].to_numpy()
+            wb = bart[col].to_numpy()
+            both = np.isfinite(wt) & np.isfinite(wb)
+            assert both.sum() > 200, (horizon, col, both.sum())
+            assert np.all(wt[both] <= wb[both] + 1e-10 * np.maximum(1.0, wb[both])), (
+                horizon,
+                col,
+                float(np.max(wt[both] - wb[both])),
+            )
+
+    # Long memory: truncated still genuinely takes the smaller window Wald
+    df_long = _weekdays(1500, 10, 32)
+    kw_long = dict(
+        targets=["y"],
+        features=["x0"],
+        half_life=float("inf"),
+        clock="t",
+        gap_cap=1.5,
+        horizon_rows=10,
+        emit_calibration=True,
+        emit_specification=True,
+        calibration_half_life=float("inf"),
+        specification_half_life=float("inf"),
+    )
+    trunc_l = _run(df_long, rp.spec.ewridge("m", hac_kernel="truncated", **kw_long))
+    bart_l = _run(df_long, rp.spec.ewridge("m", hac_kernel="bartlett", **kw_long))
+    for col in ("breusch_pagan_y", "ramsey_reset_y", "calibration_wald_y"):
+        wt = trunc_l[col].to_numpy()
+        wb = bart_l[col].to_numpy()
+        both = np.isfinite(wt) & np.isfinite(wb)
+        assert both.sum() > 200
+        assert np.all(wt[both] <= wb[both] + 1e-10 * np.maximum(1.0, wb[both]))
+        assert np.any(wt[both] < wb[both] * 0.98), (col, "truncated never improved on bartlett")
 
 
 # --- the size: a 5% test at 5% ------------------------------------------------

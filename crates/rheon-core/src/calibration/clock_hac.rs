@@ -518,6 +518,9 @@ impl ClockHac {
 
     /// Wald statistic `d' V⁻¹ d` in centred coordinates `z = (1, pred - origin)`
     /// where `V_c = B⁻¹ M B⁻¹` and `d_c = [a + origin * (b - 1), b - 1]`.
+    /// Under a horizon window, takes the smaller of the window's and Bartlett's
+    /// Wald statistics (falling back to Bartlett alone when the window meat
+    /// does not factor), matching [`crate::Sandwich::wald`].
     pub fn wald(&self, a: f64, b_minus_1: f64) -> Option<f64> {
         let c = self.origin?;
         let dc = [a + c * b_minus_1, b_minus_1];
@@ -525,24 +528,29 @@ impl ClockHac {
             return None;
         }
         let b_fac = chol2(&self.bread)?;
-        // The window's meat where it is positive definite, else Bartlett's.
-        let meat = match self.meat_w {
-            Some(m) if chol2(&m).is_some() => m,
-            _ => self.meat,
+        let wald_of = |meat: [f64; 4]| -> Option<f64> {
+            // `Left = B^{-1} M` (columns of symmetric M).
+            let col0 = chol2_solve(b_fac, [meat[0], meat[2]]);
+            let col1 = chol2_solve(b_fac, [meat[1], meat[3]]);
+            // `V_c = B^{-1} Left^T = B^{-1} M B^{-1}`.
+            let v_col0 = chol2_solve(b_fac, [col0[0], col1[0]]);
+            let v_col1 = chol2_solve(b_fac, [col0[1], col1[1]]);
+            let off = 0.5 * (v_col0[1] + v_col1[0]);
+            let vc = [v_col0[0], off, off, v_col1[1]];
+            let (l00, l10, l11) = chol2(&vc)?;
+            let y0 = dc[0] / l00;
+            let y1 = (dc[1] - l10 * y0) / l11;
+            let q = y0 * y0 + y1 * y1;
+            (q.is_finite() && q >= 0.0).then_some(q)
         };
-        // `Left = B^{-1} M` (columns of symmetric M).
-        let col0 = chol2_solve(b_fac, [meat[0], meat[2]]);
-        let col1 = chol2_solve(b_fac, [meat[1], meat[3]]);
-        // `V_c = B^{-1} Left^T = B^{-1} M B^{-1}`.
-        let v_col0 = chol2_solve(b_fac, [col0[0], col1[0]]);
-        let v_col1 = chol2_solve(b_fac, [col0[1], col1[1]]);
-        let off = 0.5 * (v_col0[1] + v_col1[0]);
-        let vc = [v_col0[0], off, off, v_col1[1]];
-        let (l00, l10, l11) = chol2(&vc)?;
-        let y0 = dc[0] / l00;
-        let y1 = (dc[1] - l10 * y0) / l11;
-        let q = y0 * y0 + y1 * y1;
-        (q.is_finite() && q >= 0.0).then_some(q)
+        let w_bart = wald_of(self.meat)?;
+        if let Some(m) = self.meat_w
+            && chol2(&m).is_some()
+            && let Some(w_win) = wald_of(m)
+        {
+            return Some(w_win.min(w_bart));
+        }
+        Some(w_bart)
     }
 }
 
@@ -1057,5 +1065,43 @@ mod tests {
             map.iter().all(|(k, _)| k.as_str() != Some("clock_hac")),
             "clock_hac must be omitted when None"
         );
+    }
+
+    /// LRV-03: under a horizon window, `ClockHac::wald` takes
+    /// `min(W_window, W_bartlett)` whenever the window meat is positive
+    /// definite, never inflating above Bartlett when the window meat is
+    /// barely definite from estimation noise.
+    #[test]
+    fn clock_hac_window_wald_never_exceeds_bartlett() {
+        let mut bart = Calibration::with_clock_bandwidth(40.0, None, DEFAULT_STATE_BYTES);
+        let mut win = Calibration::with_clock_bandwidth(40.0, None, DEFAULT_STATE_BYTES)
+            .with_window(crate::LagKernel {
+                kernel: crate::HacKernel::Truncated,
+                horizon: 0,
+            });
+        let lam = 0.5_f64.powf(1.0 / 120.0);
+        let mut st = 4242_u64;
+        let mut next_u = || {
+            st = st
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            ((st >> 11) as f64) / ((1_u64 << 53) as f64) - 0.5
+        };
+        let mut checked = 0usize;
+        for i in 0..400 {
+            let p = next_u() * 2.0;
+            let y = p + next_u() * 1.5;
+            let stamp = Some(Stamp::Raw(i as f64, 0.0));
+            bart.update_at(p, y, lam, 1.0, 1.0, stamp);
+            win.update_at(p, y, lam, 1.0, 1.0, stamp);
+            if let (Some(wb), Some(ww)) = (bart.wald(), win.wald()) {
+                assert!(
+                    ww <= wb + 1e-10 * wb.max(1.0),
+                    "row {i}: window wald {ww} exceeded bartlett {wb}"
+                );
+                checked += 1;
+            }
+        }
+        assert!(checked > 200, "checked={checked}");
     }
 }

@@ -87,6 +87,7 @@ impl Scratch {
             step,
             ungated,
             r_spread,
+            target_kish,
             smoothed,
             span_closed,
         } = self;
@@ -108,6 +109,7 @@ impl Scratch {
             z,
             ungated,
             r_spread,
+            target_kish,
         ] {
             v.clear();
         }

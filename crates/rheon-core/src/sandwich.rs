@@ -1520,20 +1520,16 @@ impl Sandwich {
 
     /// The penalty `pen` (the layout `coef` reads, the bread's units) added
     /// to `bread`, the `p × p` bread over `pos`, in the frame the sums are
-    /// kept in. A quantile fit's bread is its Gram, which its covariance
-    /// reads over the density `f` ([`QuantileDensity`]): its Hessian is
-    /// `f B + P`, so the penalty enters as `P / f`. `None` where the density
-    /// is not there or `pen` is not one entry a coefficient.
+    /// kept in. For a quantile fit, the fit's Hessian is `f (B + P)`, and
+    /// [`Self::sandwiches`] multiplies the covariance by `1 / f²`, so `pen`
+    /// enters `B + P` directly in Gram units without dividing by `f`.
+    /// `None` where `pen` is not one entry a coefficient.
     fn add_penalty(&self, bread: &mut [f64], pos: &[usize], pen: &[f64]) -> Option<()> {
         if pen.len() != self.dim() {
             return None;
         }
-        let over = match self.more().and_then(|m| m.density.as_ref()) {
-            Some(q) => 1.0 / q.density()?,
-            None => 1.0,
-        };
         let p = pos.len();
-        let p0 = if self.intercept { pen[0] * over } else { 0.0 };
+        let p0 = if self.intercept { pen[0] } else { 0.0 };
         // The origin of each position's feature, 0 for the intercept's.
         let c = |i: usize| {
             if self.intercept && i > 0 {
@@ -1543,7 +1539,7 @@ impl Sandwich {
             }
         };
         for (a, &i) in pos.iter().enumerate() {
-            bread[a * p + a] += pen[i] * over;
+            bread[a * p + a] += pen[i];
             if p0 == 0.0 {
                 continue;
             }
@@ -1986,18 +1982,13 @@ impl Sandwich {
     /// the test is 37.5.
     pub fn wald(&self, idx: &[usize], hac: bool, pick: &[usize], d: &[f64]) -> Option<f64> {
         let p = idx.len() + usize::from(self.intercept);
-        let every =
-            self.intercept && pick.len() == p && pick.iter().enumerate().all(|(i, &j)| i == j);
+        let q = pick.len();
+        if q == 0 || d.len() != q || pick.iter().any(|&i| i >= p) {
+            return None;
+        }
+        let every = self.intercept && q == p && pick.iter().enumerate().all(|(i, &j)| i == j);
         let scale = self.ready_scale()?;
         with_cov(p, |sc| {
-            self.covariance_in(sc, idx, hac, every)?;
-            if scale != 1.0 {
-                sc.out.iter_mut().for_each(|v| *v *= scale);
-            }
-            let q = pick.len();
-            if q == 0 || d.len() != q || pick.iter().any(|&i| i >= p) {
-                return None;
-            }
             // `T⁻¹ d`, on the stack for the calibration's two coefficients
             // and the few a test of every one has.
             let (mut short, mut long) = ([0.0f64; 8], Vec::new());
@@ -2020,6 +2011,53 @@ impl Sandwich {
             } else {
                 d
             };
+            let solve_wald = |solves: &mut Solves,
+                              cov: &[f64],
+                              sub: &mut Vec<f64>,
+                              x: &mut Vec<f64>|
+             -> Option<f64> {
+                sub.clear();
+                sub.extend(
+                    pick.iter()
+                        .flat_map(|&i| pick.iter().map(move |&j| cov[i * p + j] * scale)),
+                );
+                let attempts = solve_in(solves, sub, d, q, 1, x)?;
+                let w: f64 = x.iter().zip(d).map(|(a, b)| a * b).sum();
+                (attempts == 0 && w.is_finite()).then_some(w.max(0.0))
+            };
+            // Under a horizon window, take the smaller of the window's and
+            // Bartlett's Wald statistics (falling back to Bartlett alone when
+            // the window meat is not positive definite or fails to factor):
+            // the matrix counterpart of flooring a scalar variance by Bartlett's,
+            // preventing poles when an estimated window meat has a small noisy
+            // positive eigenvalue.
+            if hac && self.windowed() {
+                let p = self.bread_over(sc, idx, None)?;
+                let pp = p * p;
+                sc.meats.clear();
+                self.push_floored_meats(sc, p);
+                let win_pd = crate::positive_definite(&sc.meats[pp..2 * pp], p, &mut sc.pd);
+                let n = if win_pd {
+                    2
+                } else {
+                    sc.meats.truncate(pp);
+                    1
+                };
+                self.sandwiches(sc, idx, p, n, every)?;
+                let CovScratch {
+                    solves,
+                    outs,
+                    sub,
+                    x,
+                    ..
+                } = sc;
+                let w_bart = solve_wald(solves, &outs[..pp], sub, x)?;
+                if win_pd && let Some(w_win) = solve_wald(solves, &outs[pp..2 * pp], sub, x) {
+                    return Some(w_win.min(w_bart));
+                }
+                return Some(w_bart);
+            }
+            self.covariance_in(sc, idx, hac, every)?;
             let CovScratch {
                 solves,
                 out,
@@ -2027,15 +2065,7 @@ impl Sandwich {
                 x,
                 ..
             } = sc;
-            let cov = &*out;
-            sub.clear();
-            sub.extend(
-                pick.iter()
-                    .flat_map(|&i| pick.iter().map(move |&j| cov[i * p + j])),
-            );
-            let attempts = solve_in(solves, sub, d, q, 1, x)?;
-            let w: f64 = x.iter().zip(d).map(|(a, b)| a * b).sum();
-            (attempts == 0 && w.is_finite()).then_some(w.max(0.0))
+            solve_wald(solves, out, sub, x)
         })
     }
 }

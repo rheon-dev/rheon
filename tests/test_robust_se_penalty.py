@@ -217,3 +217,59 @@ def test_a_duplicated_column_has_standard_errors_under_a_ridge():
     out = _run(rp.spec.ewridge("m", ridge=0.3, half_life=float("inf"), **_KW), df)
     se = _last(out["se_coef_hc0"])
     assert np.all(np.isfinite(se)) and np.all(se > 0), se
+
+
+def test_lrv01_quantile_ridge_se_matches_empirical_slope_sd_and_scales_with_target():
+    """LRV-01 (closes LIN-02): beside a ``quantile`` fit with material ridge,
+    the bread's penalty enters ``B + P`` directly in Gram units (no double
+    division by band width and residual density), so ``se_coef_hc0`` matches
+    the empirical Monte Carlo slope SD across ``ridge`` and scales linearly
+    with the target."""
+    rng = np.random.default_rng(1219)
+    n_streams, n = 100, 500
+    x0 = rng.standard_normal(n_streams * n)
+    x1 = rng.standard_normal(n_streams * n)
+    e = rng.standard_normal(n_streams * n)
+    y = 0.5 + 1.0 * x0 - 0.5 * x1 + e
+    g = np.repeat(np.arange(n_streams, dtype=np.int32), n)
+    df = pl.DataFrame({"g": g, "x0": x0, "x1": x1, "y": y})
+
+    for ridge in (1e-6, 0.05, 0.2, 0.5):
+        spec = rp.spec.quantile(
+            "m",
+            targets=["y"],
+            features=["x0", "x1"],
+            quantile=0.25,
+            ridge=ridge,
+            half_life=float("inf"),
+            group="g",
+            emit_robust_se=True,
+            coef_every=0,
+            max_rows_between_solves=1,
+        )
+        out = _run(spec, df)
+        last = out.group_by("g", maintain_order=True).last()
+        slopes = np.array([c[1] for c in last["coef"].to_list()], dtype=float)
+        ses = np.array([s[1] for s in last["se_coef_hc0"].to_list()], dtype=float)
+        emp_sd = float(np.std(slopes, ddof=1))
+        med_se = float(np.median(ses))
+        ratio = med_se / emp_sd
+        assert 0.75 <= ratio <= 1.45, (ridge, med_se, emp_sd, ratio)
+
+    # Target-scale equivariance under material ridge (y -> 100 * y)
+    df1 = _rows(600, 1220)
+    df100 = df1.with_columns((pl.col("y") * 100.0).alias("y"))
+    qspec = rp.spec.quantile(
+        "m",
+        targets=["y"],
+        features=["x0", "x1"],
+        quantile=0.25,
+        ridge=0.2,
+        half_life=float("inf"),
+        emit_robust_se=True,
+        coef_every=0,
+        max_rows_between_solves=1,
+    )
+    se1 = _last(_run(qspec, df1)["se_coef_hc0"])
+    se100 = _last(_run(qspec, df100)["se_coef_hc0"])
+    np.testing.assert_allclose(se100 / se1, 100.0, rtol=1e-3)

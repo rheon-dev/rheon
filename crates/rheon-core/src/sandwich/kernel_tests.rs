@@ -170,3 +170,63 @@ fn the_window_is_part_of_the_shape() {
         None
     );
 }
+
+/// LRV-03: under a horizon window, `Sandwich::wald` returns the smaller of the
+/// window's and Bartlett's Wald statistics (falling back to Bartlett alone when
+/// the window meat does not factor), so a barely-positive-definite window meat
+/// never inflates a Wald statistic past Bartlett's.
+#[test]
+fn wald_under_window_never_exceeds_bartletts() {
+    let (k, h) = (3, 4);
+    let lags = 2 * h;
+    let kernel = LagKernel {
+        kernel: HacKernel::Truncated,
+        horizon: h,
+    };
+    let mut saw_window_strictly_smaller = false;
+    let mut saw_bartlett_floor_active = false;
+    for seed in 1..40u64 {
+        let data = rows(60, k, h, false, seed);
+        let mut sw = Sandwich::new(k, false, lags).with_kernel(kernel);
+        let mut sb = Sandwich::new(k, false, lags);
+        for (x, e) in &data {
+            sw.update(x, *e, 1.0, 1.0);
+            sb.update(x, *e, 1.0, 1.0);
+        }
+        let d = [0.3, -0.2, 0.1];
+        let ww = sw.wald(&[0, 1, 2], true, &[0, 1, 2], &d).unwrap();
+        let wb = sb.wald(&[0, 1, 2], true, &[0, 1, 2], &d).unwrap();
+        assert!(
+            ww <= wb * (1.0 + 1e-12),
+            "seed {seed}: window wald {ww} exceeded bartlett {wb}"
+        );
+        // Compute unfloored window Wald from definition to confirm both regimes hit.
+        let vw = definition(&data, k, |l| {
+            if l <= lags {
+                HacKernel::Truncated.row_weight(l, lags, h)
+            } else {
+                0.0
+            }
+        });
+        let mut work = Vec::new();
+        if crate::positive_definite(&vw, k, &mut work) {
+            let x = crate::oracle::solve(&vw, &d);
+            let raw_win: f64 = x.iter().zip(&d).map(|(a, b)| a * b).sum();
+            if raw_win > wb * 1.01 {
+                saw_bartlett_floor_active = true;
+                close(ww, wb, "floored to bartlett");
+            } else if raw_win < wb * 0.99 {
+                saw_window_strictly_smaller = true;
+                close(ww, raw_win, "window smaller than bartlett");
+            }
+        }
+    }
+    assert!(
+        saw_bartlett_floor_active,
+        "expected at least one seed where Bartlett floored a noisy PD window meat"
+    );
+    assert!(
+        saw_window_strictly_smaller,
+        "expected at least one seed where window Wald was strictly below Bartlett"
+    );
+}
