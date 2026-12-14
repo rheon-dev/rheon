@@ -1,9 +1,9 @@
 <!-- kind: record -->
 # Extension of the 2026-12-11 Review to the Newest Commit (2026-12-12)
 
-*Scope:* The 26 commits `main` gained after the commit that the review's update read and ran, from `52bab89` to `2e11f39` (2026-12-12), taken as one combined change. The same two questions as the update were put to it. What does it do to each of the 145 items on file, which are the review's 99 findings and 10 run items in [REVIEW-2026-12-11.md](REVIEW-2026-12-11.md) and the 36 filed by the update in [REVIEW-2026-12-11-UPDATE.md](REVIEW-2026-12-11-UPDATE.md)? And does the new code itself hold up when read and run? This record holds both answers: 42 new findings in seven areas, and a line for each of the 145 at `2e11f39` from a run or from reading. It replaces the reading-only pass over these commits in the update's record. No code was changed.
+*Scope:* The 26 commits `main` gained after the commit that the review's update read and ran, from `52bab89` to `2e11f39` (2026-12-12), taken as one combined change. The same two questions as the update were put to it. What does it do to each of the 145 items on file, which are the review's 99 findings and 10 run items in [REVIEW-2026-12-11.md](REVIEW-2026-12-11.md) and the 36 filed by the update in [REVIEW-2026-12-11-UPDATE.md](REVIEW-2026-12-11-UPDATE.md)? And does the new code itself hold up when read and run? This record holds both answers: 42 new findings in seven areas, and a line for each of the 145 at `2e11f39` from a run or from reading. It replaces the reading-only pass over these commits in the update's record. No code was changed. On 2026-12-13 the review was updated again, for the 159 commits after `2e11f39`, to `2e0494b`: every finding below has a line that says how it stands there, and [REVIEW-2026-12-11-UPDATE-2-STATUS.md](REVIEW-2026-12-11-UPDATE-2-STATUS.md) has the entry behind each line.
 
-*Status:* As the reviewers wrote it on 2026-12-12. Nothing here has been acted on and no finding has been put to the owner.
+*Status:* As the reviewers wrote it on 2026-12-12. A line "At `2e0494b`" was added under each finding on 2026-12-13, with a column in the table of findings. When this record was written nothing in it had been acted on and no finding had been put to the owner. The owner's commits to `2e0494b` have since answered many of the findings, and the line "At `2e0494b`" that the update of 2026-12-13 added under each finding says how it stands there.
 
 ## What was asked and what was done
 
@@ -147,50 +147,50 @@ Not checked by the lead: [HARD-01](#hard-01), which its reviewer ran on three bu
 
 Severity is as counted here: the reviewers', except [CAP-01](#cap-01). "The lead's own run" is a script the lead wrote; "the lead's rerun" is the reviewer's script run again by the lead.
 
-| ID | Finding | Severity | Checked | New or older |
-|---|---|---|---|---|
-| [GATE-01](#gate-01) | A default `glm` serves predictions while its capped recursion is still climbing to the target's level | High | run, three builds; the lead's own run | older |
-| [GATE-02](#gate-02) | `emit_error_inflation` changes a `glm`'s `emit_breaks` outputs | Medium | run; read; the lead's rerun | new |
-| [GATE-03](#gate-03) | With the dispersion fixed at 1 the gate moves with a Tweedie target's units and is off by the dispersion for the Gamma | Medium | run; derived | new |
-| [GATE-04](#gate-04) | On a direction the penalty alone holds, the gate reads the feature's raw units and halves under any decay | Medium | run, both builds; derived | new |
-| [GATE-05](#gate-05) | At `min_weight=0` the row before any data is served and the next rows are withheld | Low | run, both builds | older |
-| [GATE-06](#gate-06) | Two refactorizations a row that the cache does not cover | Low | run; read | new in part |
-| [GATE-07](#gate-07) | The constant's doc states two bounds that its own formulas do not reach | Low | derived | new |
-| [AMF-01](#amf-01) | A forest long at its cap barely gains from a raise and does worse than a new forest, while every text says to raise the cap | High | run; reproduced; the lead's rerun | older rule; new advice and reach |
-| [AMF-02](#amf-02) | One 64 MiB default for every width; at 2 features it buys nothing over 4 MiB | Medium | run; derived | new |
-| [AMF-03](#amf-03) | The forests' default cap is not held to the bank's total | Medium | run; the lead's rerun | new |
-| [AMF-04](#amf-04) | A forest at its 64 MiB holds 100 to 200 MB of real memory | Medium | run, both builds; derived | older; new in size |
-| [AMF-05](#amf-05) | A forest saved at its cap by `52bab89` raises the cap notice again after a load | Low | run, states of both builds | new |
-| [AMF-06](#amf-06) | Whether a forest is full cannot be read from a run | Low | run; read | new |
-| [KISH-01](#kish-01) | Under weights that grow with time the split schedule stops for good | High | run, both builds; derived; the lead's own run | new |
-| [KISH-02](#kish-02) | A tree state written by `52bab89` is refused as damaged (regressor) or continued on another schedule (classifier) | Medium | run, states of three builds; the lead's own run | new |
-| [KISH-03](#kish-03) | A constant weight of 0.1 on every row grows a different tree; scale invariance holds for powers of two only | Medium | run, both builds; reproduced; the lead's rerun | new |
-| [KISH-04](#kish-04) | The changelog says unit-weight outputs did not move; the default classifier's did | Low | run, both builds; the lead's own run | new |
-| [KISH-05](#kish-05) | A bootstrap draw of `k` counts as `k` rows of evidence in the bound of HAT and ARF | Medium | reproduced; derived; read (not run on the library) | new in this form |
-| [KISH-06](#kish-06) | Inside the leaf models a weight is still a count | Medium | run; read | older; newly at odds with the stated reading |
-| [KISH-07](#kish-07) | The weight's reading has no option of its own | Low | read; run | older; widened |
-| [LEAF-01](#leaf-01) | The default leaf interval goes null for central levels once a leaf has a few thousand rows | High | run, three builds; the lead's rerun | older |
-| [LEAF-02](#leaf-02) | After a split a leaf-model child's interval scale restarts from two residuals | Medium | run | older reset; new as an interval's scale |
-| [LEAF-03](#leaf-03) | An adaptive child predicts with its parent's model for about its first 25 rows | Medium | run | older |
-| [LEAF-04](#leaf-04) | With weights the conformal interval covers a share of the weight, not of the rows | Medium | run; the lead's rerun | new |
-| [LEAF-05](#leaf-05) | The two-part prior's penalty still grows with the number of noise columns | Medium | derived; run; reproduced | new |
-| [LEAF-06](#leaf-06) | The score window costs O(W) a learned row | Medium | run; read | new |
-| [LEAF-07](#leaf-07) | The window default is not tied to the level asked for | Low | derived; run | new |
-| [LEAF-08](#leaf-08) | What the guarantee wording leaves out | Low | run | new |
-| [CAP-01](#cap-01) | A state file's own counts size an allocation before anything outside the file bounds them | Medium | run, both builds; the lead's own run of the order of the checks | new |
-| [CAP-02](#cap-02) | A size the cap allows but no machine can supply is accepted, and the process aborts | Medium | run, both builds; derived | new |
-| [CAP-03](#cap-03) | The bytes checked against a cap are 1.4 to 2.2 times under what the process holds | Medium | run | older; new in size |
-| [CAP-04](#cap-04) | `vector_ar` allocates by its lag count before it checks its bytes | Medium | run; derived | older; new in reach |
-| [CAP-05](#cap-05) | Three refusals name a raise that is then refused | Medium | run, both builds | new |
-| [CAP-06](#cap-06) | Two per-row costs grow with the counts the lift frees | Medium | run; read | older; new in reach |
-| [CAP-07](#cap-07) | A `kmeans` warm-up of n rows costs n^2, and a written cap below 256 MiB does not hold it | Medium | run, both builds; read | older |
-| [LIM-01](#lim-01) | A written per-group cap above the run's total is now refused at build, so calls that ran stop | Medium | run, both builds; the lead's rerun | new |
-| [LIM-02](#lim-02) | The bank's total does not count a row-counted conformal p-value ring | High | run, both builds; the lead's rerun | older; new in size |
-| [LIM-03](#lim-03) | Under a written total the rows a bank learns depend on where the chunks fall | Medium | run, both builds; the lead's rerun | older |
-| [LIM-04](#lim-04) | Several new refusals name a remedy or a size that is not the one needed | Low | run | new |
-| [LIM-05](#lim-05) | Building a bank that sizes a large state takes four to six times that state | Low | run; read | older; new in size |
-| [LIM-06](#lim-06) | `giacomini_white`'s `max_state_bytes` is documented as a group's and enforced per target | Low | run | new |
-| [HARD-01](#hard-01) | The adaptive classifier leaf picks its predictor by rounding noise on a fresh leaf with a zero-inflated feature | Low | run, three builds | older; the unannounced move is new |
+| ID | Finding | Severity | Checked | New or older | At `2e0494b` |
+|---|---|---|---|---|---|
+| [GATE-01](#gate-01) | A default `glm` serves predictions while its capped recursion is still climbing to the target's level | High | run, three builds; the lead's own run | older | [fixed in part](REVIEW-2026-12-11-UPDATE-2-STATUS.md#gate-01), run |
+| [GATE-02](#gate-02) | `emit_error_inflation` changes a `glm`'s `emit_breaks` outputs | Medium | run; read; the lead's rerun | new | [fixed](REVIEW-2026-12-11-UPDATE-2-STATUS.md#gate-02), run |
+| [GATE-03](#gate-03) | With the dispersion fixed at 1 the gate moves with a Tweedie target's units and is off by the dispersion for the Gamma | Medium | run; derived | new | [fixed in part](REVIEW-2026-12-11-UPDATE-2-STATUS.md#gate-03), run |
+| [GATE-04](#gate-04) | On a direction the penalty alone holds, the gate reads the feature's raw units and halves under any decay | Medium | run, both builds; derived | new | [fixed](REVIEW-2026-12-11-UPDATE-2-STATUS.md#gate-04), run |
+| [GATE-05](#gate-05) | At `min_weight=0` the row before any data is served and the next rows are withheld | Low | run, both builds | older | [fixed](REVIEW-2026-12-11-UPDATE-2-STATUS.md#gate-05), run |
+| [GATE-06](#gate-06) | Two refactorizations a row that the cache does not cover | Low | run; read | new in part | [stands](REVIEW-2026-12-11-UPDATE-2-STATUS.md#gate-06), run |
+| [GATE-07](#gate-07) | The constant's doc states two bounds that its own formulas do not reach | Low | derived | new | [fixed in part](REVIEW-2026-12-11-UPDATE-2-STATUS.md#gate-07), read |
+| [AMF-01](#amf-01) | A forest long at its cap barely gains from a raise and does worse than a new forest, while every text says to raise the cap | High | run; reproduced; the lead's rerun | older rule; new advice and reach | [stands](REVIEW-2026-12-11-UPDATE-2-STATUS.md#amf-01), run |
+| [AMF-02](#amf-02) | One 64 MiB default for every width; at 2 features it buys nothing over 4 MiB | Medium | run; derived | new | [stands](REVIEW-2026-12-11-UPDATE-2-STATUS.md#amf-02), run |
+| [AMF-03](#amf-03) | The forests' default cap is not held to the bank's total | Medium | run; the lead's rerun | new | [stands](REVIEW-2026-12-11-UPDATE-2-STATUS.md#amf-03), run |
+| [AMF-04](#amf-04) | A forest at its 64 MiB holds 100 to 200 MB of real memory | Medium | run, both builds; derived | older; new in size | [stands](REVIEW-2026-12-11-UPDATE-2-STATUS.md#amf-04), read |
+| [AMF-05](#amf-05) | A forest saved at its cap by `52bab89` raises the cap notice again after a load | Low | run, states of both builds | new | [stands](REVIEW-2026-12-11-UPDATE-2-STATUS.md#amf-05), run |
+| [AMF-06](#amf-06) | Whether a forest is full cannot be read from a run | Low | run; read | new | [stands](REVIEW-2026-12-11-UPDATE-2-STATUS.md#amf-06), run |
+| [KISH-01](#kish-01) | Under weights that grow with time the split schedule stops for good | High | run, both builds; derived; the lead's own run | new | [stands](REVIEW-2026-12-11-UPDATE-2-STATUS.md#kish-01), run |
+| [KISH-02](#kish-02) | A tree state written by `52bab89` is refused as damaged (regressor) or continued on another schedule (classifier) | Medium | run, states of three builds; the lead's own run | new | [stands, changed in size](REVIEW-2026-12-11-UPDATE-2-STATUS.md#kish-02), run |
+| [KISH-03](#kish-03) | A constant weight of 0.1 on every row grows a different tree; scale invariance holds for powers of two only | Medium | run, both builds; reproduced; the lead's rerun | new | [stands](REVIEW-2026-12-11-UPDATE-2-STATUS.md#kish-03), run |
+| [KISH-04](#kish-04) | The changelog says unit-weight outputs did not move; the default classifier's did | Low | run, both builds; the lead's own run | new | [stands](REVIEW-2026-12-11-UPDATE-2-STATUS.md#kish-04), read |
+| [KISH-05](#kish-05) | A bootstrap draw of `k` counts as `k` rows of evidence in the bound of HAT and ARF | Medium | reproduced; derived; read (not run on the library) | new in this form | [stands](REVIEW-2026-12-11-UPDATE-2-STATUS.md#kish-05), read |
+| [KISH-06](#kish-06) | Inside the leaf models a weight is still a count | Medium | run; read | older; newly at odds with the stated reading | [stands](REVIEW-2026-12-11-UPDATE-2-STATUS.md#kish-06), run |
+| [KISH-07](#kish-07) | The weight's reading has no option of its own | Low | read; run | older; widened | [stands](REVIEW-2026-12-11-UPDATE-2-STATUS.md#kish-07), read |
+| [LEAF-01](#leaf-01) | The default leaf interval goes null for central levels once a leaf has a few thousand rows | High | run, three builds; the lead's rerun | older | [stands](REVIEW-2026-12-11-UPDATE-2-STATUS.md#leaf-01), run |
+| [LEAF-02](#leaf-02) | After a split a leaf-model child's interval scale restarts from two residuals | Medium | run | older reset; new as an interval's scale | [stands](REVIEW-2026-12-11-UPDATE-2-STATUS.md#leaf-02), run |
+| [LEAF-03](#leaf-03) | An adaptive child predicts with its parent's model for about its first 25 rows | Medium | run | older | [stands](REVIEW-2026-12-11-UPDATE-2-STATUS.md#leaf-03), run |
+| [LEAF-04](#leaf-04) | With weights the conformal interval covers a share of the weight, not of the rows | Medium | run; the lead's rerun | new | [stands](REVIEW-2026-12-11-UPDATE-2-STATUS.md#leaf-04), run |
+| [LEAF-05](#leaf-05) | The two-part prior's penalty still grows with the number of noise columns | Medium | derived; run; reproduced | new | [stands](REVIEW-2026-12-11-UPDATE-2-STATUS.md#leaf-05), run |
+| [LEAF-06](#leaf-06) | The score window costs O(W) a learned row | Medium | run; read | new | [stands](REVIEW-2026-12-11-UPDATE-2-STATUS.md#leaf-06), read |
+| [LEAF-07](#leaf-07) | The window default is not tied to the level asked for | Low | derived; run | new | [stands](REVIEW-2026-12-11-UPDATE-2-STATUS.md#leaf-07), read |
+| [LEAF-08](#leaf-08) | What the guarantee wording leaves out | Low | run | new | [stands](REVIEW-2026-12-11-UPDATE-2-STATUS.md#leaf-08), run |
+| [CAP-01](#cap-01) | A state file's own counts size an allocation before anything outside the file bounds them | Medium | run, both builds; the lead's own run of the order of the checks | new | [stands](REVIEW-2026-12-11-UPDATE-2-STATUS.md#cap-01), run |
+| [CAP-02](#cap-02) | A size the cap allows but no machine can supply is accepted, and the process aborts | Medium | run, both builds; derived | new | [stands](REVIEW-2026-12-11-UPDATE-2-STATUS.md#cap-02), run |
+| [CAP-03](#cap-03) | The bytes checked against a cap are 1.4 to 2.2 times under what the process holds | Medium | run | older; new in size | [stands](REVIEW-2026-12-11-UPDATE-2-STATUS.md#cap-03), run |
+| [CAP-04](#cap-04) | `vector_ar` allocates by its lag count before it checks its bytes | Medium | run; derived | older; new in reach | [stands](REVIEW-2026-12-11-UPDATE-2-STATUS.md#cap-04), run |
+| [CAP-05](#cap-05) | Three refusals name a raise that is then refused | Medium | run, both builds | new | [stands](REVIEW-2026-12-11-UPDATE-2-STATUS.md#cap-05), run |
+| [CAP-06](#cap-06) | Two per-row costs grow with the counts the lift frees | Medium | run; read | older; new in reach | [stands](REVIEW-2026-12-11-UPDATE-2-STATUS.md#cap-06), run |
+| [CAP-07](#cap-07) | A `kmeans` warm-up of n rows costs n^2, and a written cap below 256 MiB does not hold it | Medium | run, both builds; read | older | [stands](REVIEW-2026-12-11-UPDATE-2-STATUS.md#cap-07), run |
+| [LIM-01](#lim-01) | A written per-group cap above the run's total is now refused at build, so calls that ran stop | Medium | run, both builds; the lead's rerun | new | [stands](REVIEW-2026-12-11-UPDATE-2-STATUS.md#lim-01), run |
+| [LIM-02](#lim-02) | The bank's total does not count a row-counted conformal p-value ring | High | run, both builds; the lead's rerun | older; new in size | [stands](REVIEW-2026-12-11-UPDATE-2-STATUS.md#lim-02), run |
+| [LIM-03](#lim-03) | Under a written total the rows a bank learns depend on where the chunks fall | Medium | run, both builds; the lead's rerun | older | [stands](REVIEW-2026-12-11-UPDATE-2-STATUS.md#lim-03), run |
+| [LIM-04](#lim-04) | Several new refusals name a remedy or a size that is not the one needed | Low | run | new | [stands](REVIEW-2026-12-11-UPDATE-2-STATUS.md#lim-04), run |
+| [LIM-05](#lim-05) | Building a bank that sizes a large state takes four to six times that state | Low | run; read | older; new in size | [stands](REVIEW-2026-12-11-UPDATE-2-STATUS.md#lim-05), run |
+| [LIM-06](#lim-06) | `giacomini_white`'s `max_state_bytes` is documented as a group's and enforced per target | Low | run | new | [stands](REVIEW-2026-12-11-UPDATE-2-STATUS.md#lim-06), run |
+| [HARD-01](#hard-01) | The adaptive classifier leaf picks its predictor by rounding noise on a fresh leaf with a zero-inflated feature | Low | run, three builds | older; the unannounced move is new | [stands](REVIEW-2026-12-11-UPDATE-2-STATUS.md#hard-01), run |
 
 <a id="area-gate"></a>
 ## The `glm` gate and its error inflation (GATE)
@@ -203,6 +203,7 @@ Severity is as counted here: the reviewers', except [CAP-01](#cap-01). "The lead
 - Severity: High. Confidence: high.
 - Checked: run (`g10_coldstart.py`, `g06b_early.py`, `g06c_one.py`, `g10b_warn.py`; builds
   `47f0246`, `52bab89` and `2e11f39` compared).
+- **At `2e0494b` (update of 2026-12-13, run):** Fixed in part. See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#gate-01).
 - Where: `crates/rheon-core/src/glm.rs:134-136` (the docs' statement), `:183-185` (why the level
   does not wait under a refit), `:541` (`WAITING_CAP`), `:2185-2197` (the cap in the learn step),
   `:2004-2012` (the gate), `:1362-1370` (the gate's stated meaning).
@@ -285,6 +286,7 @@ Severity is as counted here: the reviewers', except [CAP-01](#cap-01). "The lead
 - Severity: Medium. Confidence: high.
 - Checked: run (`g07_isolation.py`, build `2e11f39`; the switch is refused on `glm` at `52bab89`)
   and read.
+- **At `2e0494b` (update of 2026-12-13, run):** Fixed. See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#gate-02).
 - Where: `crates/rheon-polars/src/spec/diagnostics.rs:305-314` (`reads_row_inflation`),
   `crates/rheon-polars/src/stream.rs:4414`, `:5387` (the row's inflation handed to the checks),
   `crates/rheon-polars/src/checks.rs:722-735` (`recursive`), `spec/readiness.rs:144`, `:157`.
@@ -315,6 +317,7 @@ Severity is as counted here: the reviewers', except [CAP-01](#cap-01). "The lead
 
 - Severity: Medium. Confidence: high.
 - Checked: run (`g02_units.py`, build `2e11f39`); derived.
+- **At `2e0494b` (update of 2026-12-13, run):** Fixed in part. See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#gate-03).
 - Where: `crates/rheon-core/src/glm.rs:1362-1370`, `:2004-2012`; `crates/rheon-core/src/family.rs:404`
   (the Fisher weight, `mu^(2-p)` for the Tweedie under the log link).
 - What the code does: `s^2 = rho * x'(G+P)^-1 x` with `G = sum w W x x'` and no dispersion.
@@ -360,6 +363,7 @@ Severity is as counted here: the reviewers', except [CAP-01](#cap-01). "The lead
 
 - Severity: Medium. Confidence: high (the runs), medium (the size in practice).
 - Checked: run (`g03_firstmove.py`, builds `52bab89` and `2e11f39`; `g04_gap.py`); derived.
+- **At `2e0494b` (update of 2026-12-13, run):** Fixed. See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#gate-04).
 - Where: `crates/rheon-core/src/glm.rs:1453-1459` (`penalty_of`: a feature with no spread takes
   the penalty `ridge` in raw units), `:1863` (`decay_share_now`), `:1973` and `:3593-3610` (the
   gate reads the factor before the row's own decay and refactors after a row that taught nothing).
@@ -407,6 +411,7 @@ Severity is as counted here: the reviewers', except [CAP-01](#cap-01). "The lead
 
 - Severity: Low. Confidence: high.
 - Checked: run (`g05_edges.py`, `g11_claims.py`; builds `52bab89` and `2e11f39`).
+- **At `2e0494b` (update of 2026-12-13, run):** Fixed. See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#gate-05).
 - Where: `crates/rheon-core/src/glm.rs:2005`, `:2017` (`w_target <= 0` answers "identified"),
   `:2047`, `:2077`.
 - What the code does: with no weight the gate answers true, so the first row of a stream or a
@@ -426,6 +431,7 @@ Severity is as counted here: the reviewers', except [CAP-01](#cap-01). "The lead
 
 - Severity: Low. Confidence: medium (timings on a shared machine).
 - Checked: run (`g09_cost.py`, two alternating rounds a build); read.
+- **At `2e0494b` (update of 2026-12-13, run):** Stands. See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#gate-06).
 - Where: `crates/rheon-core/src/glm.rs:1890` (`ensure_work` allocates the factor cache only under
   the gate's scope), `:1973` (`row_quad_and_rho_in` factors on each call without it), `:3603-3610`
   (a row that decays or teaches invalidates the cache).
@@ -453,6 +459,7 @@ Severity is as counted here: the reviewers', except [CAP-01](#cap-01). "The lead
 
 - Severity: Low. Confidence: high.
 - Checked: derived.
+- **At `2e0494b` (update of 2026-12-13, read):** Fixed in part. See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#gate-07).
 - Where: `crates/rheon-core/src/glm.rs:1362-1369`; `:2034-2075`.
 - What the code does: the doc says that past `s^2 = 1` the mean's expectation ratio "exceeds
   1.65" and its RMS relative error "exceeds 2.3". At `s^2 = 1`, `exp(1/2) = 1.6487` and
@@ -650,6 +657,7 @@ Plan entry 666 (CHANGELOG):
 - Severity: High      Confidence: high
 - Checked: run (`raise_cap.py`, `raise_dose.py`, `raise_fresh.py`, `raise_cap64.py`, `clf.py`
   at `2e11f39`; the mechanism is the same code at `52bab89`), reproduced (`raise_reimpl.py`)
+- **At `2e0494b` (update of 2026-12-13, run):** Stands. See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#amf-01).
 - Where: `crates/rheon-core/src/amf/regressor.rs:337-340` and `amf/classifier.rs:281-288` (a
   cut is drawn only when the row lies outside the node's box); `regressor.rs:275-277` (the box
   grows with every row, also at the cap); the texts that promise otherwise:
@@ -740,6 +748,7 @@ Plan entry 666 (CHANGELOG):
 - Checked: run (`width.py`, `curve.py`, `river_ref.py`, `timing.py` at `2e11f39`; the curve's
   numbers at written caps are the same to the last digit under `52bab89`), derived (the rows
   a byte budget buys at each width)
+- **At `2e0494b` (update of 2026-12-13, run):** Stands. See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#amf-02).
 - Where: `crates/rheon-core/src/amf.rs:62-80`; `amf/regressor.rs:184-195`
   (`budget_max_nodes`); `python/rheon/_spec_amf.py:116-128, 368-380`;
   `docs/how-to/choose-a-forests-memory-cap.md:18-39`.
@@ -802,6 +811,7 @@ Plan entry 666 (CHANGELOG):
 - Severity: Medium      Confidence: high
 - Checked: run (`groups.py`, `total_share.py`, `total_chunk.py`, and the build-time cases in
   `capabove.2e11f39.out`, at `2e11f39`)
+- **At `2e0494b` (update of 2026-12-13, run):** Stands. See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#amf-03).
 - Where: `crates/rheon-polars/src/bank/total.rs` (`check_caps_within` reads only a written
   `max_state_bytes`; the total is tested between calls, `:322` "refuses the next chunk");
   `spec/counter.rs:154` (`model_run_cap`); `crates/rheon-core/src/amf.rs:80`.
@@ -854,6 +864,7 @@ Plan entry 666 (CHANGELOG):
   arithmetic is exact)
 - Checked: run (`fill.py` under both builds, `groups.py`, `howto.py`), derived (the node's
   layout)
+- **At `2e0494b` (update of 2026-12-13, read):** Stands. See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#amf-04).
 - Where: `crates/rheon-core/src/amf/regressor.rs:239-253` (`AmfRegNode`: four `u32`, a `bool`,
   six `f64`, two `Vec<f64>`), `:149-159` (`amf_reg_node_bytes`: `64 + 16k`);
   `python/rheon/polars/_bank.py:491-496` ("the live heap ... 1.1 to 2.2 times it");
@@ -892,6 +903,7 @@ Plan entry 666 (CHANGELOG):
 
 - Severity: Low      Confidence: high
 - Checked: run (`loadnotice.py`, `loadcap.py`: a `52bab89` state against a `2e11f39` state)
+- **At `2e0494b` (update of 2026-12-13, run):** Stands. See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#amf-05).
 - Where: `crates/rheon-core/src/amf/regressor.rs:1166-1167`
   (`if s.schema_version < 74 { m.cap_warned = m.any_tree_at_cap(); }`);
   `crates/rheon-core/src/lib.rs:1348` (`SCHEMA_VERSION = 74` at `2e11f39`, and 74 at `52bab89`
@@ -916,6 +928,7 @@ Plan entry 666 (CHANGELOG):
 
 - Severity: Low      Confidence: high
 - Checked: run (`notice.py`, `groups.py`), read
+- **At `2e0494b` (update of 2026-12-13, run):** Stands. See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#amf-06).
 - Where: `crates/rheon-polars/src/stream.rs:4576-4582`, `stream/state_cap.rs:277-290`;
   `crates/rheon-core/src/model.rs:1535-1541`; `crates/rheon-polars/src/spec/amf.rs:39, 68`;
   `bank/refusals.rs:454-457`.
@@ -1237,6 +1250,7 @@ is the owner's to judge; this file takes no position.
 
 - **Severity / Confidence:** High / high on the mechanism and the numbers, medium on how often users weight this way
 - **Checked:** run (`decay.py`, `decay2.py`; builds `52bab89` and `2e11f39` side by side), derived (the limit `2 tau`)
+- **At `2e0494b` (update of 2026-12-13, run):** Stands. See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#kish-01).
 - **Where:** `hoeffding_tree_regressor.rs:868-880`, `hoeffding_tree_classifier.rs:2236-2246`; the same form in `hat/classifier.rs:1478-1498`, `hat/regressor.rs:859-870`, `arf/classifier.rs:1048-1061` (core-only); AMRules' `n_min` at `amrules.rs:554`.
 - **What the code does:** Under `merit_preprune` (the default) a leaf is offered for a split when `kish_n(all rows the leaf has observed) - last_split_attempt >= grace_period`; a failed attempt sets `last_split_attempt` to the current Kish size, and a Kish size that falls pulls `last_split_attempt` down with it. So an attempt needs the Kish size of everything the leaf has ever seen to rise by 200 since the last attempt.
 - **First principles:** `grace_period` rations a cost (an attempt scans every observer) and should release an attempt when enough new evidence has arrived since the last one. The Kish size of the whole leaf is the right `n` for the Hoeffding bound of the leaf's weighted means (the exponent of the bound for `sum w Z / sum w` is `2 n eps^2 / R^2` at that `n`), but it is not a count of new evidence: it is not additive over rows and need not grow. With weights `w_t = exp(t / tau)`, `W ~ tau e^{t/tau}` and `sum w^2 ~ (tau/2) e^{2t/tau}`, so the Kish size tends to `2 tau` and stops. A leaf then gets at most `floor(2 tau / grace_period)` attempts in its life, all in its first few `tau` rows, and none afterwards whatever the data do. The trees have no decay or window of their own (the builders refuse `half_life` and `lam`), and the guide's own example of unequal weights is "a decayed stream", so growing weights are the one way a user can make a tree favour recent rows.
@@ -1262,6 +1276,7 @@ is the owner's to judge; this file takes no position.
 
 - **Severity / Confidence:** Medium / high (only builds that were never released wrote such states; Low if none exists outside the development tree)
 - **Checked:** run (`xsave.py` under each build, `xload.py` under `2e11f39`; states of `47f0246` and of `52bab89` loaded by `2e11f39`), read
+- **At `2e0494b` (update of 2026-12-13, run):** Stands, changed in size (wider). See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#kish-02).
 - **Where:** `lib.rs:1348` (`SCHEMA_VERSION = 74`); `hoeffding_tree_regressor.rs:1471-1490` (`if s.schema_version < 74 { ... lf.stats_w2 = lf.stats.n ... }`), `:1094-1098` (`has_shape` wants `stats_w2 > 0` in a leaf that has weight); `hoeffding_tree_classifier.rs:2355-2366` (`if s.schema_version < 74 && m.cfg.merit_preprune`); `CHANGELOG.md:331-360`; `docs/records/STATE-CONTINUATION.md:1715-1752`.
 - **What the code does:** `47f0246` writes schema 73. `52bab89` writes schema 74 (raised for plan entry 596) with the tree layout unchanged: its tree states are byte for byte the size of `47f0246`'s. Plan entry 695 then added `stats_w2` to a regressor leaf and `resid_w2` to a linear leaf, and changed what `last_split_attempt` means in both trees, without raising the number: its commit keeps 73 on its own branch and the merge lands on 74. The loaders translate the older layout only when the file says less than 74.
 - **First principles:** A schema number is the only thing a loader has to tell which layout it is reading; rule 5 says to raise it on any layout change. A file that says 74 is now one of two layouts and the loader assumes the newer.
@@ -1284,6 +1299,7 @@ is the owner's to judge; this file takes no position.
 
 - **Severity / Confidence:** Medium / high
 - **Checked:** run (`slip.py`, `slip2.py`, `sched.py`, `inv.py`; `52bab89` and `2e11f39` side by side), reproduced (the quotient in numpy)
+- **At `2e0494b` (update of 2026-12-13, run):** Stands. See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#kish-03).
 - **Where:** `hoeffding_tree_regressor/qo.rs:115-123` (`w * (w / w2)`); `hoeffding_tree_regressor.rs:872`, `hoeffding_tree_classifier.rs:2240` (`(n_obs - last_split_attempt) >= grace_period`); the statements at `python/rheon/_spec_tree.py:125-127`, `:446-448`, `:482-484` ("multiplying every weight by a constant moves no split"), the guide's "rescaling every weight by a constant leaves every split attempt ... invariant", and the changelog's "now bit-identical under arbitrary constant weight scaling".
 - **What the code does:** With every row at weight `c`, the Kish size after `k` rows is `k` in exact arithmetic. In doubles `W (W / W2)` is `k` to the bit when `c` is a power of two or a small integer, and off by about `1e-13` to `3e-11` otherwise (numpy, `k` = 200 to 1,000: `c = 0.3` gives `200 - 1.2e-12`; `c = 0.1` gives `200 + 1.4e-13`, then `1000 - 1.1e-11`). The default `grace_period` is the integer 200, so the comparison sits exactly on the value the quotient is rounding around, and the attempt comes at row 200 or row 201 by the last bits.
 - **First principles:** A test for "enough evidence" should not turn on the rounding of a quantity that is equal to the threshold by construction. The change's stated purpose is that a constant factor on the weights changes nothing.
@@ -1312,6 +1328,7 @@ is the owner's to judge; this file takes no position.
 
 - **Severity / Confidence:** Low / high
 - **Checked:** run (`xsave.py` outputs compared by `xbuilds.py`; `unit_trace.py` under both builds)
+- **At `2e0494b` (update of 2026-12-13, read):** Stands. See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#kish-04).
 - **Where:** `CHANGELOG.md:349-350` ("Unit-weight outputs and `river` oracles are bit-identical; unequal-weight outputs move where ..."); the cause at `hoeffding_tree_classifier.rs:602-609` and `:2236-2246` against the older `total() - last_split_attempt`.
 - **What the code does:** At `52bab89` a child leaf started `last_split_attempt` at its inherited class weight, which is fractional (the Gaussian observers apportion it: 848.838976 and 551.161024 in the traced case), and compared `total - last_split_attempt` with 200. `(551.161024 + 600) - 951.161024` falls short of 200 in doubles, so the attempt came one of that leaf's rows late. At `2e11f39` the schedule reads the observed rows' Kish size, an exact integer at unit weights, and the attempt comes on time.
 - **First principles:** A changelog line that says which outputs move is what a user reads to know whether a rerun will reproduce.
@@ -1326,6 +1343,7 @@ is the owner's to judge; this file takes no position.
 
 - **Severity / Confidence:** Medium / high on the arithmetic, not run on the library (core-only)
 - **Checked:** reproduced (`boot_level.py`), derived, read
+- **At `2e0494b` (update of 2026-12-13, read):** Stands; now a recorded decision. See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#kish-05).
 - **Where:** `hoeffding_tree_classifier.rs:692-702` (`repeated_weights(weight, k) = (k w, k w^2)`); `hat/classifier.rs:1429-1438`, `hat/regressor.rs:813-821` (`k = max(1, Poisson(1))`), `arf/classifier.rs:1734-1746`, `arf/regressor.rs:1486-1487` (`Poisson(lambda)`, default 6).
 - **What the code does:** A member tree learns a row with weight `k w` and squared weight `k w^2`, so its Kish size counts the row `k` times: for unit `w`, `n = sum k`.
 - **First principles:** A row drawn `k` times is one observation carrying weight `k`, not `k` independent ones; within one member the bound is about that member's weighted means, whose Kish size is `(sum k)^2 / sum k^2`. For Poisson(lambda) draws that is `N lambda / (1 + lambda)`, against the code's `N lambda`: a factor `1 + lambda`. This is the same question plan entry 695 answers for a row weight ("a row of weight 100 is one row of evidence, not a hundred"), answered the other way for the draw.
@@ -1349,6 +1367,7 @@ is the owner's to judge; this file takes no position.
 
 - **Severity / Confidence:** Medium / high on the numbers; partly on record
 - **Checked:** run (`leafscale.py`, `inv.py`; build `2e11f39`), read
+- **At `2e0494b` (update of 2026-12-13, run):** Stands. See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#kish-06).
 - **Where:** `leaf_linear.rs:372-384` (`std_of`: `s / (w_sum - 1.0)`, and only `if w_sum > 1.0`), `:500` (the step, proportional to the row's weight), `:739` (`pen = cfg.ridge / self.w_sum`); beside them `:1094-1098`, where the same struct's residual scale was moved to the reliability form by this change.
 - **What the code does:** The perceptron leaf standardizes by the frequency-form spread, which does not exist until the leaf's raw weight passes 1; its step and the ridge leaf's penalty read the raw weight.
 - **First principles:** Under the reading the change adopts, a constant factor on every weight is no information. The spread should be the reliability form used two functions below; the step should see the row's weight relative to the leaf's mean weight; the penalty should be `ridge` over the Kish size.
@@ -1372,6 +1391,7 @@ is the owner's to judge; this file takes no position.
 
 - **Severity / Confidence:** Low / high
 - **Checked:** read; run for the two public trees (`inv.py`, `sched.py`)
+- **At `2e0494b` (update of 2026-12-13, read):** Stands. See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#kish-07).
 - **Where:** `hoeffding_tree_regressor.rs:866-890`, `hoeffding_tree_classifier.rs:1017-1023`, `:2236-2251` (every Kish read is inside `if cfg.merit_preprune`); `amrules.rs:465`, `:554` (Kish with no switch); `sgt.rs:671`, `:693`, `:725` (raw weight, no diff in these commits).
 - **What the code does:** `merit_preprune = True` means two things at once: a split must beat not splitting, and a weight is an importance. `False` means river's rule and river's counts. AMRules reads Kish always. SGT's schedule, its `total_w > 1` gate and its `F(1, W - 1)` test read raw weight.
 - **First principles:** Whether weights are importances or counts is a fact about the user's data; whether a split must beat the null is a choice of test. A user with true frequency weights (pre-aggregated rows) who wants the null test, or one with importance weights who wants river's rule, cannot say so. By run the split is as documented: weight `k` against `k` copies gives 10 against 22 leaves (regressor) and 5 against 9 (classifier) under the default, and 47 against 49, 12 against 12 with `False`; under `False` a constant factor of 1,000 on unequal weights grows trees of 484 to 1,070 leaves and a factor of 0.001 leaves a single leaf.
@@ -1464,6 +1484,7 @@ Scripts are in the scratch folder `scratch/ext-tree-kish/`; outputs sit beside t
 
 - Severity: High      Confidence: high
 - Checked: run (`sk_collapse.py` under all three builds; `nc_coverage.py`)
+- **At `2e0494b` (update of 2026-12-13, run):** Stands. See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#leaf-01).
 - Where: `python/rheon/_spec_tree.py:410-411` (defaults `leaf_relative_accuracy = tanh(1/128)`, `leaf_max_bins = 128`), `:572-577` (docstring); `crates/rheon-core/src/leaf_linear.rs:1213-1222` (`LeafQuantiles::update` collapses the lowest buckets past `max_bins`), `:1230-1270` (a read from a collapsed bucket is `None`); `crates/rheon-core/src/ddsketch.rs:563-569` (`collapse_once`); `docs/models/forecasting-and-trees.md:495`.
 - What the code does: under the default `leaf_interval_kind="quantile"` each leaf keeps a DDSketch of its out-of-sample residuals. When the sketch would exceed `leaf_max_bins` buckets it merges the buckets nearest zero into a floor bucket, and a quantile that falls in the floor bucket is not reported: the interval for that level is null on that row. A leaf's sketch only grows, so the level stays null for the rest of the leaf's life.
 - First principles: a bucket spans a ratio `gamma = (1 + a)/(1 - a)`. At `a = tanh(1/128)`, `gamma = exp(1/64)`. 128 buckets shared by the two signs is about 64 a sign, so the sketch resolves magnitudes only within a factor of about `e` of the largest residual seen (somewhat more, because the far tail's buckets are not all occupied). A central interval at coverage c needs the residual quantile at `(1 + c)/2`: for a Gaussian leaf 0.67, 1.28 and 1.64 standard deviations at c = 0.5, 0.8, 0.9, while the largest of n residuals is about 3.0, 3.9 and 4.4 standard deviations at n = 400, 10,000 and 100,000. So 0.5 is lost after a few hundred rows in a leaf and 0.8 after about ten thousand, and a heavy tail loses every level. The accuracy asked of the sketch (0.8 per cent of each value) is also far finer than the sampling error of a leaf's quantile (several per cent at a leaf of a few hundred rows): the bucket budget buys precision the data cannot support and pays for it in range. And the budget is spent in the wrong place: the buckets kept are the extreme tail's, beyond any level asked for, while the buckets merged are the ones the levels read.
@@ -1488,6 +1509,7 @@ Scripts are in the scratch folder `scratch/ext-tree-kish/`; outputs sit beside t
 
 - Severity: Medium      Confidence: high
 - Checked: run (`nc_young.py`, `nc_young_pred.py`)
+- **At `2e0494b` (update of 2026-12-13, run):** Stands. See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#leaf-02).
 - Where: `crates/rheon-core/src/hoeffding_tree_regressor.rs:671-683` (`leaf_scale_at`: the leaf model's `residual_scale()` when defined, else the leaf's target spread), `:993-1000` (children get `inherit()`); `crates/rheon-core/src/leaf_linear.rs:1033-1045` (`inherit` empties `resid_stats`), `:1094-1097` (`residual_scale`, defined from the second residual on).
 - What the code does: under `leaf_prediction="model"` or `"adaptive"` (the Python builder's default) the scale `s(leaf)` is the standard deviation of the leaf model's own out-of-sample residuals. A split gives each child an empty residual record. For the child's first two rows the scale falls back to the split side's target spread; from the third row it is the sample standard deviation of two residuals, then three, and so on. Nothing floors it and nothing pools it with what the split just measured.
 - First principles: a bound `pred ± q s`, with `s` the sample deviation of m residuals and `q` near its Gaussian value, covers with probability `P(|t_{m-1}| <= q)`: 0.65, 0.76, 0.80, 0.83 at m = 2, 3, 4, 5 for nominal 0.90 (printed by `nc_young.py`), and two residuals that happen to be close give an interval that is almost a point. The window's quantile cannot repair this, because it was calibrated on scores whose scales were mature. The split side's variance is known at the split and is a valid prior for the child's residual variance; it is used for two rows and then dropped.
@@ -1502,6 +1524,7 @@ Scripts are in the scratch folder `scratch/ext-tree-kish/`; outputs sit beside t
 
 - Severity: Medium      Confidence: medium (one design; the mechanism is derived from the selector's decay and matches the run)
 - Checked: run (`nc_young_pred.py`)
+- **At `2e0494b` (update of 2026-12-13, run):** Stands. See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#leaf-03).
 - Where: `crates/rheon-core/src/leaf_linear.rs:1033-1045` (`inherit` copies `fmse_mean` and `fmse_model`); `python/rheon/_spec_tree.py:545-547` (`model_selector_decay`, default 0.95).
 - What the code does: `"adaptive"` predicts with whichever of the leaf's mean and the leaf's model has the lower faded squared error. At a split the children copy the parent's two faded errors. The parent's mean error is large (that is why it split). The child's mean is now much better, but the copied record still says the model wins.
 - First principles: the split statistics give the child's mean predictor's expected squared error exactly: it is the side variance. Copying the parent's figure leaves the selector wrong until the fade forgets it. For the step design used here the copied mean error falls below the model's record when `0.95^j < 0.24`, about 28 rows (derived from the two error rates).
@@ -1516,6 +1539,7 @@ Scripts are in the scratch folder `scratch/ext-tree-kish/`; outputs sit beside t
 
 - Severity: Medium      Confidence: high
 - Checked: run (`nc_weights.py`)
+- **At `2e0494b` (update of 2026-12-13, run):** Stands. See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#leaf-04).
 - Where: `crates/rheon-core/src/normalized_conformal.rs:337-378` (`quantile`, unequal-weight branch), `:19-27` (module text); `docs/models/forecasting-and-trees.md:496`; `python/rheon/_spec_tree.py:563-567`.
 - What the code does: at unequal weights the bound is the smallest score whose cumulative weight reaches `coverage (n + 1)/n` of the window's weight.
 - First principles: that is the quantile of the weight-weighted score distribution, so it covers 1 - alpha of a row drawn with probability proportional to its weight. The cited weighted conformal result is for likelihood-ratio weights between a calibration and a test distribution; observation weights (precision, importance, exposure) are not that. The docs' "exact for a row of the mean weight" is not a coverage statement about any row: when scores depend on the weight, a row of the mean weight has its own score distribution, and when they do not, the unweighted quantile is already exact for every row.
@@ -1530,6 +1554,7 @@ Scripts are in the scratch folder `scratch/ext-tree-kish/`; outputs sit beside t
 
 - Severity: Medium      Confidence: medium to high (exact enumeration; the project's own stream over five seeds; a model of the leaf that matches the library to 1.2e-14)
 - Checked: derived (`nb_regret.py`), run (`nb_stream.py`), reproduced outside the library (`nb_odds_rule.py`)
+- **At `2e0494b` (update of 2026-12-13, run):** Stands. See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#leaf-05).
 - Where: `crates/rheon-core/src/hoeffding_tree_classifier/nb_prior.rs:43` (`DEFAULT_NB_PRIOR_ODDS = 1.0`), `:102-115` (`posterior_weights`), `:167-214` (`predictive`); `python/rheon/_spec_tree.py:232-259`.
 - What the code does: for each class and each mixed column the nonzero rate is a mixture of a spike at the leaf's pooled rate and a uniform slab, with prior odds `nb_prior_odds` (default 1) for the spike, the same for every column however many columns there are.
 - First principles: per (class, column), the log-loss regret against knowing the rate is, for a noise column, about the posterior slab weight times the slab's cost. The summed regret over K0 noise columns is therefore proportional to K0 at fixed odds, with a constant that falls as the odds rise. Exact enumeration (`nb_regret.py`, 30 class rows, noise rate 0.01): regret per noise column 0.018 nats under Laplace, 0.0015 at odds 1, 0.00022 at odds 10, 0.00003 at odds 100. For two signal columns plus K0 noise columns the total is 0.185, 0.490, 1.560 at K0 = 100, 300, 1000 with odds 1, and 0.059, 0.065, 0.085 with odds 100. Odds of 1 say half of all columns carry class signal; with hundreds of sparse columns that prior is what is being paid for. This is the multiplicity correction of variable selection: the prior inclusion probability should fall as the candidates multiply, or be estimated.
@@ -1553,6 +1578,7 @@ Scripts are in the scratch folder `scratch/ext-tree-kish/`; outputs sit beside t
 
 - Severity: Medium (performance; opt-in output)      Confidence: high for the shape, medium for the nanoseconds
 - Checked: run (`nc_cost.py`, `nc_cost2.py`, `nc_maxwindow.py`), read
+- **At `2e0494b` (update of 2026-12-13, read):** Stands. See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#leaf-06).
 - Where: `crates/rheon-core/src/normalized_conformal.rs:257-298` (`push`: `Vec::remove` and `Vec::insert` on the sorted mirror; a full `all_weights_equal` rescan on eviction when weights are unequal), `:337-378` (`quantile`: a compensated sum of all weights and then a scan, on every call), `:144`, `:158-164` (the sorted mirror, neither serialized nor counted), `:47-50`, `:215-216` (accounting: 48 + 16 W bytes), `:306-331` (`push_decayed`, called only from tests).
 - What the code does: the window is a queue plus a sorted copy of the same entries. Each learned row removes the oldest entry from the sorted copy and inserts the new one, moving on average half the copy each time. At equal weights a read is one index. At unequal weights each read sums all W weights and then scans up to W entries, once for every requested level, on every row.
 - First principles: the levels are ascending, so one pass serves them all. The weight total changes by one entry a row, so it can be carried. An order-statistic structure (a balanced tree, or a two-level bucket array carrying subtree weights) gives O(log W) insert, delete and weighted rank.
@@ -1576,6 +1602,7 @@ Scripts are in the scratch folder `scratch/ext-tree-kish/`; outputs sit beside t
 
 - Severity: Low to Medium      Confidence: high (the arithmetic), medium (the target to aim at)
 - Checked: derived (`nc_rank_fp.py`), run (`nc_drift.py`, `nc_coverage.py`)
+- **At `2e0494b` (update of 2026-12-13, read):** Stands. See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#leaf-07).
 - Where: `crates/rheon-core/src/normalized_conformal.rs:44` (`DEFAULT_LEAF_CONFORMAL_WINDOW_ROWS = 1000`), `:230-250` (`min_window_for_coverage`); `crates/rheon-core/src/hoeffding_tree_regressor.rs:226-248`.
 - What the code does: the window holds 1,000 scores unless set. Validation only requires that the highest level can be emitted at all (`coverage (W + 1) <= W`).
 - First principles: given the window, the realized coverage of the k-th of n order statistics is Beta(k, n + 1 - k). Its standard deviation relative to the miss rate is about `1/sqrt(n (1 - c))`: the bound is set by the `n (1 - c)` largest scores. At n = 1000 (`nc_rank_fp.py`): k = 801, 901, 951, 991, 1000 and a standard deviation of realized coverage of 0.0126, 0.0095, 0.0069, 0.0031, 0.0010 at c = 0.8, 0.9, 0.95, 0.99, 0.999, which is 6, 9, 14, 31 and 100 per cent of the miss rate. At 0.99 nine scores set the bound. At 0.999 the bound is the window's maximum, so one outlier sets every interval's width for a thousand rows. A window chosen for a relative precision r of the miss rate is `W = 1/(r^2 (1 - c_max))`: 1,000 at 0.9 for r = 10 per cent, and 10,000 at 0.99, which fits the default cap but needs [LEAF-06](#leaf-06) addressed first.
@@ -1590,6 +1617,7 @@ Scripts are in the scratch folder `scratch/ext-tree-kish/`; outputs sit beside t
 
 - Severity: Low to Medium (behaviour described too generously)      Confidence: high
 - Checked: run (`nc_coverage.py`, `nc_drift.py`, `nc_young.py`, `nc_weights.py`, `dbg_wscale.py`, `wscale_pred.py`)
+- **At `2e0494b` (update of 2026-12-13, run):** Stands. See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#leaf-08).
 - Where: `docs/models/forecasting-and-trees.md:496-498`; `python/rheon/_spec_tree.py:556-570`; `crates/rheon-core/src/normalized_conformal.rs:19-27`; `crates/rheon-core/src/hoeffding_tree_regressor.rs:594-597` (one window per target tree), `:993-1000` (a split leaves the window as it is).
 - What the code does and what the text says: the text states the equal-weight guarantee correctly and conditions it on exchangeability. Four things a reader would not infer from it:
   1. *Locality is the tree's partition.* "Scales each bound by its own leaf's residual spread" is true, and the guide contrasts it with the global interval on heteroscedastic streams. Where the noise changes along a feature the mean does not depend on, the tree has no reason to split and the interval is a global one. On such a stream (`nc_coverage.py flat`) the low-noise half is covered 1.000 and the high-noise half 0.601, 0.801, 0.900, 0.980 at nominal 0.8, 0.9, 0.95, 0.99, with equal widths on both sides, while the marginal figures are exact. Where the tree splits on the noise boundary the two halves are within 0.003 of nominal.
@@ -1679,6 +1707,7 @@ Plan entry 697 and its changelog entry:
 - Severity: High      Confidence: high for the behaviour (run, both builds); medium for the
   severity, because the file must carry a valid checksum
 - Checked: run (`st_hst.py`, `st_more.py`, `c_order.py`), older and newer builds compared
+- **At `2e0494b` (update of 2026-12-13, run):** Stands. See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#cap-01).
 - Where: `crates/rheon-py/src/lib.rs:701-720` (load: the bank is built from the file, then
   `set_max_total_bytes`) and `:530-546` (the same order when a bank is made);
   `crates/rheon-polars/src/bank.rs:2543` and `bank/total.rs:66-76` (a whole model is built and
@@ -1743,6 +1772,7 @@ Plan entry 697 and its changelog entry:
 
 - Severity: Medium      Confidence: high
 - Checked: run (`c_sat.py`, `c_ceil.py`), older and newer builds compared; the arithmetic derived
+- **At `2e0494b` (update of 2026-12-13, run):** Stands. See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#cap-02).
 - Where: `hst.rs:79` (`HST_MAX_HEIGHT = 58`), `:121-131` (saturating count), `:214` (`bytes >
   cap`), `:345-351`; `hmm.rs:870` (`MAX_K = 1 << 28`), `:786-792`, `:1006`;
   `ewlagcov.rs:72` (`COUNT_GUARD`), `:77-88`; `ar.rs:405`, `:730-734`; `gw_metrics.rs:19-34`,
@@ -1796,6 +1826,7 @@ Plan entry 697 and its changelog entry:
   model and allocator
 - Checked: run (`c_mem.py`, `c_mem2.py`, `c_order.py`, `c_hsp.py`), newer build, with the older
   build for the cases it accepts
+- **At `2e0494b` (update of 2026-12-13, run):** Stands. See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#cap-03).
 - Where: `hst.rs:119-131` (16 bytes a node; "splits are rebuilt ... on restore"), `:280-281`
   (the split arrays), `:598-600` (`state` clones the model); `hmm.rs:783-792` (`chain_bytes`,
   "three `K²` matrices"); `audit.rs:328-338` and `:348-350` (16 bytes a distinct value);
@@ -1851,6 +1882,7 @@ Plan entry 697 and its changelog entry:
 - Severity: Medium      Confidence: high for the allocation (run); medium for the wrap (derived;
   the run cannot reach it because the allocation comes first)
 - Checked: run (`c_var.py`, `c_edge.py`, newer build); derived (the arithmetic)
+- **At `2e0494b` (update of 2026-12-13, run):** Stands. See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#cap-04).
 - Where: `vector_ar.rs:285` (lag ceiling), `:320` (`ridge_cfg().validate()`), `:343-351`
   (`feature_sets: vec![("var".into(), (0..d).collect())]`, `d = n_features + n_targets * lags`),
   `:325-326` (the byte check, after it), `:491-502` (`state_bytes`: `4 * big_k * big_k` and the
@@ -1886,6 +1918,7 @@ Plan entry 697 and its changelog entry:
 
 - Severity: Medium      Confidence: high
 - Checked: run (`corr_raise.py`, `c_ceil.py`, `c_edge.py`), older and newer builds compared
+- **At `2e0494b` (update of 2026-12-13, run):** Stands. See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#cap-05).
 - Where: `corrchange.rs:1204, 1223-1231` ("or raise max_state_bytes to at least {bytes}");
   `crates/rheon-polars/src/stream/model_cfgs.rs:1284-1296` (the spec refuses `max_state_bytes`
   beside `window_rows`; not changed by plan entry 700); `ewlagcov.rs:86-88` (`lag_most`, 8 bytes a
@@ -1929,6 +1962,7 @@ Plan entry 697 and its changelog entry:
 
 - Severity: Medium      Confidence: high for the growth; timings are from a shared machine
 - Checked: run (`c_cost.py`), older build for the counts it accepts and newer build; read
+- **At `2e0494b` (update of 2026-12-13, run):** Stands. See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#cap-06).
 - Where: `hst.rs:448-449` and `:563-564` (`self.r.copy_from_slice(&self.l); self.l.fill(0.0)`);
   `hmm.rs:870` and the K x K transition update; `CHANGELOG.md:130-157` (the entry speaks of bytes
   only).
@@ -1979,6 +2013,7 @@ Plan entry 697 and its changelog entry:
 
 - Severity: Medium      Confidence: high
 - Checked: run (`c_km.py`, both builds; `c_km_first.lab3.out`); read
+- **At `2e0494b` (update of 2026-12-13, run):** Stands. See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#cap-07).
 - Where: `cluster/kmeans.rs:1703-1705` (`for w in &mut self.buf_w { *w *= lam; }`), `:378`
   (`mib_within`), `:693` (`WARM_BUDGET_MIB = 256`); `budget.rs:31-33` (the cap only raises);
   `ewlagcov.rs:77-82` (`count_most`, "never fewer than `default`"); the same loop in
@@ -2165,6 +2200,7 @@ What I could not do:
 
 - Severity: Medium      Confidence: high
 - Checked: run, both builds (`caps_build.py`, `ops_caps.py`, `load_caps.py`)
+- **At `2e0494b` (update of 2026-12-13, run):** Stands. See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#lim-01).
 - Where: `crates/rheon-polars/src/bank/total.rs:110-159` (`set_max_total_bytes` calls
   `check_caps_within`, which reads only a cap the spec *writes*);
   `crates/rheon-core/src/clock_span.rs:94` (`check_cap_within_total`);
@@ -2219,6 +2255,7 @@ What I could not do:
 
 - Severity: High      Confidence: high
 - Checked: run, both builds (`ring_total.py`, `ring_default.py`, `ring_cap.py`)
+- **At `2e0494b` (update of 2026-12-13, run):** Stands. See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#lim-02).
 - Where: `crates/rheon-polars/src/stream/state_cap.rs:469-487` (`held_bytes` sums the rings with
   `.filter(|r| r.is_clocked())`, line 476); `crates/rheon-polars/src/bank/total.rs:66-76`
   (`fresh_group_bytes`: a fresh group's encoding, in which the ring is empty, plus
@@ -2277,6 +2314,7 @@ What I could not do:
 
 - Severity: Medium      Confidence: high on the numbers, medium on the remedy
 - Checked: run, both builds (`total_midstream.py`, identical output; `load_caps.py`)
+- **At `2e0494b` (update of 2026-12-13, run):** Stands. See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#lim-03).
 - Where: `crates/rheon-polars/src/bank/total.rs:20-26` (module text: "a chunk that takes the total
   past it is learned, and the next chunk is refused"), `:220-255` (`total_refusal`, called after
   a chunk's new groups are admitted and before its rows are learned);
@@ -2326,6 +2364,7 @@ What I could not do:
 
 - Severity: Low      Confidence: high
 - Checked: run (`lifts.py`, `lifts_json.py`, `ops_caps.py`, `gw_cap.py`, `ring_cap.py`, `ar_order.py`)
+- **At `2e0494b` (update of 2026-12-13, run):** Stands. See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#lim-04).
 - Where: `crates/rheon-core/src/ewlagcov.rs:105-141` (`check_lag_ceiling`: "at least 8 bytes a
   lagged row", `need = lag * 8`); `crates/rheon-polars/src/spec/diagnostics_ext.rs:85-94, 228`
   ("16 bytes a lag", "at least 16 bytes a row of horizon");
@@ -2381,6 +2420,7 @@ What I could not do:
 
 - Severity: Low      Confidence: medium (four sizes measured; the mechanism is read, not profiled)
 - Checked: run (`probe_cost.py`, `big_group_rss.py`), read
+- **At `2e0494b` (update of 2026-12-13, run):** Stands. See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#lim-05).
 - Where: `crates/rheon-polars/src/bank/total.rs:66-76` (`fresh_group_bytes` builds a stream and
   serialises it whole); `crates/rheon-polars/src/stream/build.rs`, `probe_cap` and the two probes
   that build a model under it.
@@ -2414,6 +2454,7 @@ What I could not do:
 
 - Severity: Low      Confidence: high
 - Checked: run (`gw_cap.py`)
+- **At `2e0494b` (update of 2026-12-13, run):** Stands. See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#lim-06).
 - Where: `python/rheon/polars/_eval_compare.py:669-677` ("The bytes a group's state may hold"),
   `:731-740`; `crates/rheon-core/src/gw_metrics.rs:353-386`.
 - What the code does: one runner is built for each target and each is held to the cap. With
@@ -2648,6 +2689,7 @@ runs in the time allowed, or no changed file cited).
   `out/a_htc_unit_b1.txt`; `a_htc_lean.py` with `out/a_htc_lean.txt`; `a_htc_count.py` with
   `out/a_htc_count.txt`; `diff3.py`). The changelog's sentence is also filed, with another
   cause, as [KISH-04](#kish-04) by the tree-weights area; count the sentence once, there.
+- **At `2e0494b` (update of 2026-12-13, run):** Stands. See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#hard-01).
 - Where: `crates/rheon-core/src/hoeffding_tree_classifier.rs:1029-1051` (`nb_lean`: the lean is
   `mix_cov / mix_var` clamped to 0..1 whenever `mix_var > 0`), `:1474-1485` (`lean_terms`),
   `:1494-1512` (the new shortcut, taken only when `leaf.mixed` is empty), `:1516-1524` and
@@ -2735,6 +2777,7 @@ runs in the time allowed, or no changed file cited).
   builds loaded by the third. **Counted under [KISH-02](#kish-02)** of the tree-weights area, which filed
   the same defect with its cause; this entry is the catalogue's count and is not a second
   finding.
+- **At `2e0494b` (update of 2026-12-13, run):** Stands. See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#hard-02).
 - Where: `crates/rheon-core/src/hoeffding_tree_regressor.rs:1471-1491` (the older layout is
   translated only `if s.schema_version < 74`), `:1492-1497` (the refusal),
   `crates/rheon-core/src/lib.rs:1348` (`SCHEMA_VERSION = 74`, the number `52bab89` already

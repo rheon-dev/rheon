@@ -1,9 +1,9 @@
 <!-- kind: record -->
 # Update of the 2026-12-11 Review for the Commits After It (2026-12-12)
 
-*Scope:* The 29 commits `main` gained after the commit that [REVIEW-2026-12-11.md](REVIEW-2026-12-11.md) read and ran, from `47f0246` to `52bab89570` (2026-12-12). Two questions were put to them. What do they do to each of the review's 99 findings and 10 run items? And does the new code itself hold up when read and run the way the review read and ran the old? This record holds the answer to the second: 33 new findings in six areas. The answer to the first is a line under every finding of the review, and is summarised here. No code was changed. While this record was being written `main` gained 26 more commits, to `2e11f39`. Those were outside this record's deep look: they were first read against every finding, which is the section [Main moved during the update](#main-moved-during-the-update), and then built and run as one combined change, which is [REVIEW-2026-12-11-EXTENSION.md](REVIEW-2026-12-11-EXTENSION.md).
+*Scope:* The 29 commits `main` gained after the commit that [REVIEW-2026-12-11.md](REVIEW-2026-12-11.md) read and ran, from `47f0246` to `52bab89570` (2026-12-12). Two questions were put to them. What do they do to each of the review's 99 findings and 10 run items? And does the new code itself hold up when read and run the way the review read and ran the old? This record holds the answer to the second: 33 new findings in six areas. The answer to the first is a line under every finding of the review, and is summarised here. No code was changed. While this record was being written `main` gained 26 more commits, to `2e11f39`. Those were outside this record's deep look: they were first read against every finding, which is the section [Main moved during the update](#main-moved-during-the-update), and then built and run as one combined change, which is [REVIEW-2026-12-11-EXTENSION.md](REVIEW-2026-12-11-EXTENSION.md). On 2026-12-13 the review was updated again, for the 159 commits after `2e11f39`, to `2e0494b`: every finding below has a line that says how it stands there, and [REVIEW-2026-12-11-UPDATE-2-STATUS.md](REVIEW-2026-12-11-UPDATE-2-STATUS.md) has the entry behind each line.
 
-*Status:* As the reviewers wrote it on 2026-12-12, with pointers to the extension added later that day. Nothing here has been acted on and no finding has been put to the owner.
+*Status:* As the reviewers wrote it on 2026-12-12, with pointers to the extension added later that day. A line "At `2e0494b`" was added under each finding on 2026-12-13, with a column in the table of findings. When this record was written nothing in it had been acted on and no finding had been put to the owner. The owner's commits to `2e0494b` have since answered many of the findings, and the line "At `2e0494b`" that the update of 2026-12-13 added under each finding says how it stands there.
 
 ## What was asked and what was done
 
@@ -253,41 +253,41 @@ A third build, each finding's script run again under it, the three findings that
 
 "Since" says whether the defect is new with these commits or older.
 
-| ID | Finding | Severity | Checked | Since |
-|---|---|---|---|---|
-| [HSP-01](#hsp-01) | A state saved before this change with a clocked `embargo` and `emit_breaks`, `emit_specification` or `emit_robust_se` is refused on load as "damaged"; with `emit_arch_lm` or `emit_white` it is refused by the spec check | High | [run, both builds; the lead's own run](REVIEW-2026-12-11-RUNS.md#upd-lead-hsp-01) | new |
-| [HSP-02](#hsp-02) | The exact ring's cap is not always refused "whole, before any row is learned": with two clock rings under a given `max_state_bytes`, or on a `quantile` fit, the bank learns part of the chunk and then cannot go on | Medium | run | new |
-| [HSP-03](#hsp-03) | The kernel is measured on the capped clock and emptied at every gap past `gap_cap`, while the overlap it corrects for lives on the elapsed clock; with `gap_cap` under `2 * horizon_span` the tests lose their level | High where `gap_cap` is under twice the horizon and such gaps recur | [run; the lead's own run](REVIEW-2026-12-11-RUNS.md#upd-lead-hsp-03) | new |
-| [HSP-04](#hsp-04) | Bartlett's triangle at `2H` reads five sixths of the lag part of an `H`-span overlap whatever the memory, so the level has a floor near 7%; a flat-top window on the same ring and bucket sums has none | Medium | derived, reproduced, run | older, new reach |
-| [HSP-05](#hsp-05) | Under the default cap a chunk of more than about 4,096 rows divided by the clock rings is run twice, because the estimate lets every row of the chunk into the ring whatever the bandwidth | Medium | run, both builds | older, new reach |
-| [HSP-06](#hsp-06) | The exact ring is walked twice a row, so a row costs in proportion to the rows inside `B`; the triangle's lag sum has an `O(d)` sliding form | Low to Medium | run, reproduced | new |
-| [HSP-07](#hsp-07) | A bandwidth below the clock's resolution makes the bucket form weigh every pair at 1, and a `horizon_span` whose double overflows is dropped without a word | Low | run | new |
-| [HSP-08](#hsp-08) | On a unit clock `horizon_span = H` and `horizon_rows = H` are different estimators (reach `2H` against `2H + 1`), about 1% apart in standard error | Low | derived, run | new |
-| [HSP-09](#hsp-09) | The rows form of `se_coef_hac` keeps a `d x d` matrix for each lag; the new bucket form shows the same estimate needs one | Low | run | older |
-| [BRK-01](#brk-01) | `cusum_sq` is still read as a normal, but it is a centred chi-square: it passes +3 five to fifteen times too often young and at short memories, and it cannot pass -3 there at all | Medium | run, both builds | older, smaller |
-| [BRK-02](#brk-02) | Read from the first row with a spread, the normal score rests on the spread having a Gaussian density near zero; on a target on a grid the first scored rows read `\|z\| > 3` on 1.4 to 6.8% of rows where the removed 10-row wait read 1.0 to 1.6% | Low | run, both builds | new |
-| [BRK-03](#brk-03) | Every scored row pays an incomplete beta and a normal quantile for the score, while the closed form the same change added for the factor reads costs a logarithm and a square root | Low | read, run | new |
-| [BRK-04](#brk-04) | Student's t at the Kish size is exact only at equal weights; under a short memory the score is conservative, and the module says "exactly `N(0, 1)` at every `nu > 0`" | Low | run, reproduced | new |
-| [BRK-05](#brk-05) | The transform's stated accuracy, 4.4e-13 relative in `z`, does not hold in two bands: just past the incomplete beta's side switch at large `nu` below 5e5 (6.8e-12, on ordinary rows) and in the far tail's log branch (1.7e-11, port) | Low | run, reproduced | part older |
-| [FAC-01](#fac-01) | The 6 to 7% the CUSUMs hold under the declared overlap is Bartlett's taper bias in closed form, and inverting that form holds 4.4 to 5.0% from the same sums | Medium | run, both builds; reproduced | older, now visible |
-| [FAC-02](#fac-02) | `break_wald` scales every coefficient's variance by the intercept's factor; for a slope on a feature that does not persist, declaring the horizon takes the test from 5% to 0.06% and a slope break from 99.8% detected to 3.4% | Medium | [run, both builds; the lead's own run](REVIEW-2026-12-11-RUNS.md#upd-lead-fac-02) | older, worse |
-| [FAC-04](#fac-04) | "No row-count gate" has an implicit one: for about `2L` rows the fields are present and never pass, and `nu` is three to four times below the young ratio's real degrees of freedom | Low | run, both builds; reproduced | part older |
-| [FAC-05](#fac-05) | The factor's sums carry the weights to the fifth power, so under a horizon the fields are null above a weight scale of about 1e50 and silently different below about 1e-50, where the old build was invariant | Low | run, both builds | new |
-| [FAC-06](#fac-06) | The reads do more work than their own notes say: the Wald map takes an incomplete beta function at `k` of 1 and 2 where it has a closed form in `w`, and the factor is formed three times a row | Low | read, reproduced | new |
-| [FAC-07](#fac-07) | Five statements about the factor that the code or a run does not bear out | Low | read, run, derived | new |
-| [SSP-01](#ssp-01) | Under `hmm`, a row of weight 0 straight after a break carries every open observation, and the next learned row writes them again | Medium | [run; the lead's own run](REVIEW-2026-12-11-RUNS.md#upd-lead-ssp-01) | new |
-| [SSP-02](#ssp-02) | Each row that closes a span walks every open observation, so the cost of a row grows with the rows inside `D`; composing the slots' maps (TS-03's answer) holds on the clock too | Medium | run, reproduced | older, new reach |
-| [SSP-03](#ssp-03) | A reset drops the observations still open without a value, and `hmm` has no read of the tail at all | Medium | run | older, new reach |
-| [SSP-04](#ssp-04) | Under `embargo`, whether the row released exactly `D − E` after `p(n)` is in the value hangs on how `D − E` rounds in doubles, also on a temporal clock | Low | run, derived | new |
-| [SSP-05](#ssp-05) | The how-to's rule for choosing `D` holds at regular spacing only; on an irregular clock the filter's `q·g²` charge (TS-01) cuts the smoother's reach well below it | Low (the cause is TS-01) | run, reproduced | older, new reach |
-| [SSP-06](#ssp-06) | The cap's pre-pass counts a chunk's rows as if all stayed open, so a whole-frame call runs twice under `smooth_span` however short the span | Low | run, read | new |
-| [SSP-07](#ssp-07) | With `m` targets each closed observation is an inner list of `m·k` numbers, `(m−1)·k` of them null | Low | run | new |
-| [SSP-08](#ssp-08) | `D` is counted on the capped clock, which the text does not say; across a capped gap `kalman` keeps an observation open long past `D` of the clock column | Low | run | new |
-| [SSP-09](#ssp-09) | Small mismatches between the text and the behaviour | Low | run | new, one part older |
-| [MEM-01](#mem-01) | The byte count that `max_total_bytes` enforces is a fifth to a twenty-seventh of what a small group holds; the docstring says the heap is 1.1 to 2.2 times the count | Medium | run, both builds | older, smaller |
-| [MEM-02](#mem-02) | A budget raise re-bases the budget to the measured count, so drift that rode inside the tolerance is forgiven with it; seven budgets were raised to the count before a fix made in the same commit | Medium | read, derived | older, new cases |
-| [MEM-03](#mem-03) | The scaling check's floor makes its docstring's claim false: a purely quadratic cost passes from a fixed cost of 119 units, and a quadratic term passes until it is 62% of the largest run | Low | derived, reproduced | older |
-| [INV-02](#inv-02) | The new ring warning prints one ring's bytes as "past half of `max_state_bytes`", and the refusal names a default of 262143 | Low | run, both builds | new |
+| ID | Finding | Severity | Checked | Since | At `2e0494b` |
+|---|---|---|---|---|---|
+| [HSP-01](#hsp-01) | A state saved before this change with a clocked `embargo` and `emit_breaks`, `emit_specification` or `emit_robust_se` is refused on load as "damaged"; with `emit_arch_lm` or `emit_white` it is refused by the spec check | High | [run, both builds; the lead's own run](REVIEW-2026-12-11-RUNS.md#upd-lead-hsp-01) | new | [fixed in part](REVIEW-2026-12-11-UPDATE-2-STATUS.md#hsp-01), run |
+| [HSP-02](#hsp-02) | The exact ring's cap is not always refused "whole, before any row is learned": with two clock rings under a given `max_state_bytes`, or on a `quantile` fit, the bank learns part of the chunk and then cannot go on | Medium | run | new | [fixed](REVIEW-2026-12-11-UPDATE-2-STATUS.md#hsp-02), run |
+| [HSP-03](#hsp-03) | The kernel is measured on the capped clock and emptied at every gap past `gap_cap`, while the overlap it corrects for lives on the elapsed clock; with `gap_cap` under `2 * horizon_span` the tests lose their level | High where `gap_cap` is under twice the horizon and such gaps recur | [run; the lead's own run](REVIEW-2026-12-11-RUNS.md#upd-lead-hsp-03) | new | [fixed](REVIEW-2026-12-11-UPDATE-2-STATUS.md#hsp-03), run |
+| [HSP-04](#hsp-04) | Bartlett's triangle at `2H` reads five sixths of the lag part of an `H`-span overlap whatever the memory, so the level has a floor near 7%; a flat-top window on the same ring and bucket sums has none | Medium | derived, reproduced, run | older, new reach | [fixed](REVIEW-2026-12-11-UPDATE-2-STATUS.md#hsp-04), run |
+| [HSP-05](#hsp-05) | Under the default cap a chunk of more than about 4,096 rows divided by the clock rings is run twice, because the estimate lets every row of the chunk into the ring whatever the bandwidth | Medium | run, both builds | older, new reach | [fixed](REVIEW-2026-12-11-UPDATE-2-STATUS.md#hsp-05), run |
+| [HSP-06](#hsp-06) | The exact ring is walked twice a row, so a row costs in proportion to the rows inside `B`; the triangle's lag sum has an `O(d)` sliding form | Low to Medium | run, reproduced | new | [stands](REVIEW-2026-12-11-UPDATE-2-STATUS.md#hsp-06), run |
+| [HSP-07](#hsp-07) | A bandwidth below the clock's resolution makes the bucket form weigh every pair at 1, and a `horizon_span` whose double overflows is dropped without a word | Low | run | new | [stands](REVIEW-2026-12-11-UPDATE-2-STATUS.md#hsp-07), run |
+| [HSP-08](#hsp-08) | On a unit clock `horizon_span = H` and `horizon_rows = H` are different estimators (reach `2H` against `2H + 1`), about 1% apart in standard error | Low | derived, run | new | [fixed in part](REVIEW-2026-12-11-UPDATE-2-STATUS.md#hsp-08), run |
+| [HSP-09](#hsp-09) | The rows form of `se_coef_hac` keeps a `d x d` matrix for each lag; the new bucket form shows the same estimate needs one | Low | run | older | [stands](REVIEW-2026-12-11-UPDATE-2-STATUS.md#hsp-09), run |
+| [BRK-01](#brk-01) | `cusum_sq` is still read as a normal, but it is a centred chi-square: it passes +3 five to fifteen times too often young and at short memories, and it cannot pass -3 there at all | Medium | run, both builds | older, smaller | [fixed in part](REVIEW-2026-12-11-UPDATE-2-STATUS.md#brk-01), run |
+| [BRK-02](#brk-02) | Read from the first row with a spread, the normal score rests on the spread having a Gaussian density near zero; on a target on a grid the first scored rows read `\|z\| > 3` on 1.4 to 6.8% of rows where the removed 10-row wait read 1.0 to 1.6% | Low | run, both builds | new | [stands, changed in size](REVIEW-2026-12-11-UPDATE-2-STATUS.md#brk-02), run |
+| [BRK-03](#brk-03) | Every scored row pays an incomplete beta and a normal quantile for the score, while the closed form the same change added for the factor reads costs a logarithm and a square root | Low | read, run | new | [stands](REVIEW-2026-12-11-UPDATE-2-STATUS.md#brk-03), run |
+| [BRK-04](#brk-04) | Student's t at the Kish size is exact only at equal weights; under a short memory the score is conservative, and the module says "exactly `N(0, 1)` at every `nu > 0`" | Low | run, reproduced | new | [fixed](REVIEW-2026-12-11-UPDATE-2-STATUS.md#brk-04), read |
+| [BRK-05](#brk-05) | The transform's stated accuracy, 4.4e-13 relative in `z`, does not hold in two bands: just past the incomplete beta's side switch at large `nu` below 5e5 (6.8e-12, on ordinary rows) and in the far tail's log branch (1.7e-11, port) | Low | run, reproduced | part older | [stands](REVIEW-2026-12-11-UPDATE-2-STATUS.md#brk-05), run |
+| [FAC-01](#fac-01) | The 6 to 7% the CUSUMs hold under the declared overlap is Bartlett's taper bias in closed form, and inverting that form holds 4.4 to 5.0% from the same sums | Medium | run, both builds; reproduced | older, now visible | [fixed](REVIEW-2026-12-11-UPDATE-2-STATUS.md#fac-01), run |
+| [FAC-02](#fac-02) | `break_wald` scales every coefficient's variance by the intercept's factor; for a slope on a feature that does not persist, declaring the horizon takes the test from 5% to 0.06% and a slope break from 99.8% detected to 3.4% | Medium | [run, both builds; the lead's own run](REVIEW-2026-12-11-RUNS.md#upd-lead-fac-02) | older, worse | [stands, changed in size](REVIEW-2026-12-11-UPDATE-2-STATUS.md#fac-02), run |
+| [FAC-04](#fac-04) | "No row-count gate" has an implicit one: for about `2L` rows the fields are present and never pass, and `nu` is three to four times below the young ratio's real degrees of freedom | Low | run, both builds; reproduced | part older | [fixed in part](REVIEW-2026-12-11-UPDATE-2-STATUS.md#fac-04), run |
+| [FAC-05](#fac-05) | The factor's sums carry the weights to the fifth power, so under a horizon the fields are null above a weight scale of about 1e50 and silently different below about 1e-50, where the old build was invariant | Low | run, both builds | new | [fixed](REVIEW-2026-12-11-UPDATE-2-STATUS.md#fac-05), run |
+| [FAC-06](#fac-06) | The reads do more work than their own notes say: the Wald map takes an incomplete beta function at `k` of 1 and 2 where it has a closed form in `w`, and the factor is formed three times a row | Low | read, reproduced | new | [stands](REVIEW-2026-12-11-UPDATE-2-STATUS.md#fac-06), read |
+| [FAC-07](#fac-07) | Five statements about the factor that the code or a run does not bear out | Low | read, run, derived | new | [fixed](REVIEW-2026-12-11-UPDATE-2-STATUS.md#fac-07), read |
+| [SSP-01](#ssp-01) | Under `hmm`, a row of weight 0 straight after a break carries every open observation, and the next learned row writes them again | Medium | [run; the lead's own run](REVIEW-2026-12-11-RUNS.md#upd-lead-ssp-01) | new | [fixed](REVIEW-2026-12-11-UPDATE-2-STATUS.md#ssp-01), run |
+| [SSP-02](#ssp-02) | Each row that closes a span walks every open observation, so the cost of a row grows with the rows inside `D`; composing the slots' maps (TS-03's answer) holds on the clock too | Medium | run, reproduced | older, new reach | [stands](REVIEW-2026-12-11-UPDATE-2-STATUS.md#ssp-02), read |
+| [SSP-03](#ssp-03) | A reset drops the observations still open without a value, and `hmm` has no read of the tail at all | Medium | run | older, new reach | [fixed in part](REVIEW-2026-12-11-UPDATE-2-STATUS.md#ssp-03), run |
+| [SSP-04](#ssp-04) | Under `embargo`, whether the row released exactly `D − E` after `p(n)` is in the value hangs on how `D − E` rounds in doubles, also on a temporal clock | Low | run, derived | new | [fixed in part](REVIEW-2026-12-11-UPDATE-2-STATUS.md#ssp-04), run |
+| [SSP-05](#ssp-05) | The how-to's rule for choosing `D` holds at regular spacing only; on an irregular clock the filter's `q·g²` charge (TS-01) cuts the smoother's reach well below it | Low (the cause is TS-01) | run, reproduced | older, new reach | [fixed](REVIEW-2026-12-11-UPDATE-2-STATUS.md#ssp-05), run |
+| [SSP-06](#ssp-06) | The cap's pre-pass counts a chunk's rows as if all stayed open, so a whole-frame call runs twice under `smooth_span` however short the span | Low | run, read | new | [fixed in part](REVIEW-2026-12-11-UPDATE-2-STATUS.md#ssp-06), run |
+| [SSP-07](#ssp-07) | With `m` targets each closed observation is an inner list of `m·k` numbers, `(m−1)·k` of them null | Low | run | new | [fixed](REVIEW-2026-12-11-UPDATE-2-STATUS.md#ssp-07), run |
+| [SSP-08](#ssp-08) | `D` is counted on the capped clock, which the text does not say; across a capped gap `kalman` keeps an observation open long past `D` of the clock column | Low | run | new | [fixed](REVIEW-2026-12-11-UPDATE-2-STATUS.md#ssp-08), run |
+| [SSP-09](#ssp-09) | Small mismatches between the text and the behaviour | Low | run | new, one part older | [fixed](REVIEW-2026-12-11-UPDATE-2-STATUS.md#ssp-09), run |
+| [MEM-01](#mem-01) | The byte count that `max_total_bytes` enforces is a fifth to a twenty-seventh of what a small group holds; the docstring says the heap is 1.1 to 2.2 times the count | Medium | run, both builds | older, smaller | [fixed in part](REVIEW-2026-12-11-UPDATE-2-STATUS.md#mem-01), run |
+| [MEM-02](#mem-02) | A budget raise re-bases the budget to the measured count, so drift that rode inside the tolerance is forgiven with it; seven budgets were raised to the count before a fix made in the same commit | Medium | read, derived | older, new cases | [stands](REVIEW-2026-12-11-UPDATE-2-STATUS.md#mem-02), read |
+| [MEM-03](#mem-03) | The scaling check's floor makes its docstring's claim false: a purely quadratic cost passes from a fixed cost of 119 units, and a quadratic term passes until it is 62% of the largest run | Low | derived, reproduced | older | [stands](REVIEW-2026-12-11-UPDATE-2-STATUS.md#mem-03), read |
+| [INV-02](#inv-02) | The new ring warning prints one ring's bytes as "past half of `max_state_bytes`", and the refusal names a default of 262143 | Low | run, both builds | new | [fixed in part](REVIEW-2026-12-11-UPDATE-2-STATUS.md#inv-02), run |
 
 <a id="area-hsp"></a>
 ## The horizon on a clock: `horizon_span` and `robust_se_span` (HSP)
@@ -301,6 +301,7 @@ A third build, each finding's script run again under it, the three findings that
   released file (the same check, and no loader touches it).
 - Checked: run, both builds (`migrate.py save` under the old build, `migrate.py load` under
   the new).
+- **At `2e0494b` (update of 2026-12-13, run):** Fixed in part. See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#hsp-01).
 - **Found three times, and run by the lead:** the reviewers of the breaks' long-run factor and of the invariants met the same refusal working apart and filed it as [FAC-03](#fac-03) and [INV-01](#inv-01). It is counted once, here. INV-01 has the count: of 947 states saved by the old build, 138 are refused as damaged, on 18 of the 19 model variants tried, and 8 more by the spec rule. FAC-03 rated it Medium; this entry and INV-01 rate it High, and the tables give High. The lead's own run refused three of three such states and loaded four controls: [runs record](REVIEW-2026-12-11-RUNS.md#upd-lead-hsp-01).
 - Where: `crates/rheon-polars/src/spec/horizon_span.rs:38-46` (`clock_horizon`: the
   `embargo` is the horizon unless `horizon_span` says otherwise);
@@ -362,6 +363,7 @@ A third build, each finding's script run again under it, the three findings that
 - Severity: Medium. Confidence: high.
 - Checked: run (`cap_live.py`, `cap_atomic2.py`, `cap_atomic2.py two`; the sound cases in
   `cap_atomic.py`).
+- **At `2e0494b` (update of 2026-12-13, run):** Fixed. See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#hsp-02).
 - Where: `crates/rheon-polars/src/stream/counter.rs:375-383` (the group counter's estimate
   of what a row adds counts the calibration's and coverage's slots only);
   `crates/rheon-polars/src/checks.rs:1098-1105` (`clock_could_pass`: "The widest entry: RESET's
@@ -420,6 +422,7 @@ A third build, each finding's script run again under it, the three findings that
   `gap_cap >= 2 * horizon_span`. Confidence: high.
 - Checked: run (`gap_clear.py weekday 300 21`, `gap_clear.py weekday 500`,
   `gap_clear.py poisson 150`); the size of the loss derived in the same script.
+- **At `2e0494b` (update of 2026-12-13, run):** Fixed. See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#hsp-03).
 - **The lead's own check:** 2,000 streams a setting on a weekday clock stamped in days. With every weekend capped (`gap_cap=1.5`), a stream with no break passes `|cusum| > 1.96` on 8.8, 15.2 and 29.7% of streams at horizons of 5, 10 and 21 days, where the same streams with no gap capped give 8.0, 8.1 and 7.8%: [runs record](REVIEW-2026-12-11-RUNS.md#upd-lead-hsp-03).
 - Where: `crates/rheon-polars/src/stream.rs:4137-4147` (a capped gap or a session change
   calls `Checks::clear_lags`); `crates/rheon-polars/src/checks.rs:640-661`;
@@ -485,6 +488,7 @@ A third build, each finding's script run again under it, the three findings that
 - Checked: derived; reproduced (`taper_bias.py`, `level_sim.py 4000`, its output kept as `level_sim_4000.out`); run
   (`taper_lib.py 400`, `level_lib.py new guide 400`); the earlier finding's library script run
   under both builds (`lin03_hac.py` of the earlier review, identical output).
+- **At `2e0494b` (update of 2026-12-13, run):** Fixed. With the fix comes a new finding: [LRV-03](REVIEW-2026-12-11-UPDATE-2.md#lrv-03). See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#hsp-04).
 - Where: `crates/rheon-polars/src/spec/horizon_span.rs:48-54` (`B = 2H`);
   `crates/rheon-core/src/clock_kernel.rs:320-335` and `:359-412` (the ring's weights `1 - dt/B`),
   `:530-579` (the buckets' `1 - j/M`); `docs/DIAGNOSTICS.md` ("what remains above 5% is the
@@ -568,6 +572,7 @@ A third build, each finding's script run again under it, the three findings that
 - Severity: Medium (cost; the default clocked forecasting spec with diagnostics).
   Confidence: high.
 - Checked: run, both builds (`timing4.py old`, `timing4.py new`; `timing3.py`).
+- **At `2e0494b` (update of 2026-12-13, run):** Fixed. With the fix comes a new finding: [CLK-02](REVIEW-2026-12-11-UPDATE-2.md#clk-02). See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#hsp-05).
 - Where: `crates/rheon-polars/src/checks.rs:1096-1105` (`clock_could_pass`:
   `held + 64 * rows > cap`); `crates/rheon-polars/src/stream/state_cap.rs:427-446`;
   `crates/rheon-polars/src/bank/cap_prepass.rs:31` and `:163` (the copy);
@@ -620,6 +625,7 @@ A third build, each finding's script run again under it, the three findings that
   Confidence: high on the cost; high on the sliding form for RESET's ring; medium for the
   breaks' pass, which needs more sums.
 - Checked: run (`timing3.py`, part A); reproduced (`incremental.py`).
+- **At `2e0494b` (update of 2026-12-13, run):** Stands. See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#hsp-06).
 - Where: `crates/rheon-core/src/clock_kernel.rs:300-309` (`age`: every held score times
   `lam`), `:320-335` (`weigh`), `:359-412` (`fold`), `:75-80` (`KernelEntry`: a `Vec<f64>` an
   entry).
@@ -663,6 +669,7 @@ A third build, each finding's script run again under it, the three findings that
 
 - Severity: Low. Confidence: high.
 - Checked: run (`small_checks.py` part 3, `boundaries.py`).
+- **At `2e0494b` (update of 2026-12-13, run):** Stands. See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#hsp-07).
 - Where: `crates/rheon-core/src/clock_kernel.rs:517-526` (`index`: a double cast to `i64`,
   which saturates), `:530-545` (the shift is the difference of two indices);
   `crates/rheon-polars/src/spec/horizon_span.rs:22-33` (`bandwidth_of`: `2H` filtered to a
@@ -696,6 +703,7 @@ A third build, each finding's script run again under it, the three findings that
 
 - Severity: Low. Confidence: high.
 - Checked: derived (`taper_bias.py`); run (`small_checks.py` part 1).
+- **At `2e0494b` (update of 2026-12-13, run):** Fixed where the window is read; stands in the floor. See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#hsp-08).
 - Where: `crates/rheon-polars/src/spec/horizon_span.rs:48-54`;
   `crates/rheon-core/src/sandwich.rs:1358` (the rows form's weight `1 - (l + 1)/(lags + 1)` at
   `lags = 2h`).
@@ -728,6 +736,7 @@ A third build, each finding's script run again under it, the three findings that
 - Severity: Low. Confidence: high on the cost; medium that nothing else reads the
   per-lag matrices.
 - Checked: run (`timing.py new`, the unit-clock rows).
+- **At `2e0494b` (update of 2026-12-13, run):** Stands. See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#hsp-09).
 - Where: `crates/rheon-core/src/sandwich.rs:494-497`, `:1132-1145` (a product a lag a row),
   `:1356-1365` (the weights applied at the read); the bucket form's single sum at
   `crates/rheon-core/src/clock_kernel.rs:530-579`.
@@ -786,6 +795,7 @@ A third build, each finding's script run again under it, the three findings that
 - Severity: Medium      Confidence: high
 - Checked: run (`lib_null_rates.py`, `lib_young_streams.py`, `lib_var_fall.py`; both builds for
   the first two) and reproduced (`e10_cusum_sq_skew.py`, `e10b_skew_memory.py`)
+- **At `2e0494b` (update of 2026-12-13, run):** Fixed at its own input; fixed in part beside it. See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#brk-01).
 - Where: `crates/rheon-core/src/breaks.rs:594-609` (`cusum_sq`), `:615-623` (`fourth_excess`);
   `docs/how-to/detect-a-break.md:20` and `docs/DIAGNOSTICS.md:38`, `:373` (the threshold
   `|cusum_sq| > 3`, "0.28% of rows"); `docs/DIAGNOSTICS.md:275` (reference law `N(0, 1)`).
@@ -874,6 +884,7 @@ A third build, each finding's script run again under it, the three findings that
 - Severity: Low      Confidence: high for the rates, medium for the remedy
 - Checked: run (`lib_null_rates.py tick1`, `tick05`; `lib_young_streams.py`; both builds) and
   reproduced (`e3_rounded_replica.py`, `e1b_pit_moments_heavy.py`)
+- **At `2e0494b` (update of 2026-12-13, run):** Stands; its `cusum_sq` part changed in size. See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#brk-02).
 - Where: `crates/rheon-core/src/breaks.rs:390-397` (`studentized`, any `nu > 0`), `:428-491`
   (`update_studentized`); the removed `SCALE_ROWS = 10` (`breaks.rs:104` at 47f0246).
 - What the code does: `z` is emitted and folded into the sums from the second ready row, when
@@ -924,6 +935,7 @@ A third build, each finding's script run again under it, the three findings that
 - Severity: Low      Confidence: medium (the per-call figures are the repository's own; the built
   library confirms where the time goes)
 - Checked: read; run (`e14_beta_cost.py`, `lib_timing.py`)
+- **At `2e0494b` (update of 2026-12-13, run):** Stands. See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#brk-03).
 - Where: `crates/rheon-core/src/breaks.rs:390-397` (`studentized` calls `t_as_normal`);
   `breaks/pit.rs:71-126`; `breaks/read.rs:152-165` (`through_t`), `:194-201` (`hill`);
   `crates/rheon-polars/src/checks.rs:722-746` (once a row and slot).
@@ -961,6 +973,7 @@ A third build, each finding's script run again under it, the three findings that
 - Severity: Low      Confidence: high
 - Checked: run (`lib_null_rates.py gauss`, new build) and reproduced (`e1_pit_law.py`,
   `e1b_pit_moments_heavy.py`)
+- **At `2e0494b` (update of 2026-12-13, read):** Fixed. See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#brk-04).
 - Where: `crates/rheon-core/src/breaks/pit.rs:14-19` (the claim), `breaks.rs:390-397`
   (`nu = v1^2 / v2`); `CHANGELOG.md` ("keeps its size at every age").
 - What the code does: the spread is `s^2 = sum(w v^2) / sum(w)` and `nu` is its Kish size.
@@ -999,6 +1012,7 @@ A third build, each finding's script run again under it, the three findings that
 - Severity: Low      Confidence: high for the first band (run), medium for the second (port)
 - Checked: run (`e6b_transform_accuracy.py`, `e12_side_switch.py`); reproduced
   (`e8_far_tail_port.py`)
+- **At `2e0494b` (update of 2026-12-13, run):** Stands. See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#brk-05).
 - Where: `crates/rheon-core/src/breaks/pit.rs:106-112` (the tail below `nu = 5e5`);
   `special/beta.rs:245-258` (`1.0 - x` handed to the pair), `:206-238` (`beta_pair_at`, the
   complement side evaluated at `y`); `special.rs:166-170` (`ln_student_t_sf`'s far branch);
@@ -1077,6 +1091,7 @@ where a variant of the estimator has to be tried.
   for the correction (tried on the replica, not built)
 - Checked: run (`lab_size.py`, both builds); reproduced (`candidates.py`, `candidates2.py`,
   `replica_power.py`); derived (`dense.py`, the dense quadratic forms).
+- **At `2e0494b` (update of 2026-12-13, run):** Fixed. See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#fac-01).
 - Where: `crates/rheon-core/src/breaks/factor.rs:312-318` (`f = ratio / phi`), `:366` (`nu`);
   `crates/rheon-polars/src/spec/diagnostics.rs:393-400` (`L = 2 * horizon`);
   `CHANGELOG.md:59` ("The bandwidth stays twice the horizon") and the "now" row at `:68`;
@@ -1153,6 +1168,7 @@ where a variant of the estimator has to be tried.
 
 - Severity: Medium      Confidence: high (run, both builds)
 - Checked: run (`lab_wald.py 50 5 500`, both builds).
+- **At `2e0494b` (update of 2026-12-13, run):** Stands, changed in size (more conservative under the new default window; now stated in the builder and the guide). See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#fac-02).
 - **The lead's own check:** on a slope-only fit with errors that overlap 5 rows, a slope break of 0.5 is found in 5.8% of 400 streams with `horizon_rows=5` declared on the new build, in 40.5% on the old build, and in 100% on both with no horizon declared: [runs record](REVIEW-2026-12-11-RUNS.md#upd-lead-fac-02).
 - Where: `crates/rheon-core/src/breaks.rs:1547` (`wald_in`: the distance over `s2 * long_run`);
   `crates/rheon-polars/src/checks.rs:813-818` (`f` from `long_run_residuals`, one scalar for all
@@ -1214,6 +1230,7 @@ where a variant of the estimator has to be tried.
 - Severity: Medium      Confidence: high (run: saved by the old build, loaded by the new)
 - Checked: run (`lab_state2.py save` under the old build, `lab_state2.py load` under the new;
   first seen in `lab_state.py`).
+- **At `2e0494b` (update of 2026-12-13, run):** Fixed in part (fixed for the states it was filed on; the same refusal now meets states written by the two builds in between). See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#fac-03).
 - **Counted under [HSP-01](#hsp-01):** the same defect, met by this area's reviewer working apart. It is kept here as filed and is not counted again in the tables.
 - Where: `crates/rheon-polars/src/stream.rs:1997-2011` (the refusal);
   `crates/rheon-polars/src/checks.rs:603-606` (the breaks' shape under `spec.breaks_clock()`);
@@ -1268,6 +1285,7 @@ where a variant of the estimator has to be tried.
   cause's remedy (two remedies tried, neither is ready)
 - Checked: run (`lab_young.py`, `lab_early.py` both builds, `lab_floor.py`); reproduced
   (`replica_young.py`, `dense_young.py`, `replica_floor.py`, `replica_bound.py`).
+- **At `2e0494b` (update of 2026-12-13, run):** Fixed in part (stated in the guide, with the earlier window's numbers; the early blindness stands and starts a little later). See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#fac-04).
 - Where: `crates/rheon-core/src/breaks/factor.rs:366` (`nu = phi N^2 / (2 Q)`);
   `CHANGELOG.md:58-59` ("there is no row-count gate"); `docs/DIAGNOSTICS.md:469-471`.
 - What the code does: the fields appear from row 6 of a stream (row 14 on the old build) and are
@@ -1328,6 +1346,7 @@ where a variant of the estimator has to be tried.
 
 - Severity: Low      Confidence: high (run, both builds)
 - Checked: run (`lab_edges.py` both builds, `lab_edges2.py` new build).
+- **At `2e0494b` (update of 2026-12-13, run):** Fixed. See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#fac-05).
 - Where: `crates/rheon-core/src/breaks/factor.rs:262-278` (`w3 * ww`, `ww * ww` folded),
   `:300-302` (a fold with a sum that is not finite is refused), `:333-356` (`s1 * s3`,
   `s1 * k11` and the like: products of two such sums at the read).
@@ -1362,6 +1381,7 @@ where a variant of the estimator has to be tried.
   measured
 - Checked: read; reproduced for the closed form's accuracy (`halley_check.py`). Not timed: see
   "Could not test" under Coverage.
+- **At `2e0494b` (update of 2026-12-13, read):** Stands. See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#fac-06).
 - Where: `crates/rheon-core/src/breaks/read.rs:388-405` (`f_upper` first, then
   `ndtri(0.5 * sf)^2` at `k = 1` and `-2 ln(sf)` at `k = 2`) against the module's note at
   `:39-41`; `crates/rheon-polars/src/checks.rs:804-805, 815` and
@@ -1396,6 +1416,7 @@ where a variant of the estimator has to be tried.
 
 - Severity: Low      Confidence: high
 - Checked: read; run (`lab_outlier.py`, `lab_bigshift.py`, `lab_size.py`); derived (`dense.py`).
+- **At `2e0494b` (update of 2026-12-13, read):** Fixed. See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#fac-07).
 - Where and what:
   1. `crates/rheon-core/src/breaks.rs:67-97`: the module's account of the horizon is the earlier
      estimator's (`P1_l`, `G1` as "the fallback alone", `1 + 2 sum P1_l / S2`). None of it is in
@@ -1464,6 +1485,7 @@ where a variant of the estimator has to be tried.
 
 - Severity: Medium      Confidence: high
 - Checked: run (`hmm_clear2.py`; `kal_break.py` for the `kalman` side)
+- **At `2e0494b` (update of 2026-12-13, run):** Fixed (and [INV-03](#inv-03), the same defect). See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#ssp-01).
 - **Found twice, and run by the lead:** the invariants' reviewer met it by run and filed it as [INV-03](#inv-03). It is counted once, here. The lead's own 80-row run wrote 69 values for 65 observations under `hmm`, and each observation once under `kalman`: [runs record](REVIEW-2026-12-11-RUNS.md#upd-lead-ssp-01).
 - Where: `crates/rheon-polars/src/stream.rs:4191-4206` (a weight-0 row after a session change
   or a capped gap is scored on a copy of the model, after `copy.clear_lags()`), `:4809-4819`
@@ -1509,6 +1531,7 @@ where a variant of the estimator has to be tried.
 - Severity: Medium      Confidence: high (cost measured; the composed form reproduced in numpy,
   its gain on the crate not measured)
 - Checked: run (`cost.py`), reproduced (`two_stack_clock.py`)
+- **At `2e0494b` (update of 2026-12-13, read):** Stands. See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#ssp-02).
 - Where: `crates/rheon-core/src/kalman/smooth/span.rs:284-311` (`span_values`; the loop at
   `:303-309` runs `pass_one` over all of `ring.slots`, newest first, and reads out only the
   oldest `count`), `crates/rheon-core/src/hmm/smooth.rs:222-284` (`close_first`; the backward
@@ -1566,6 +1589,7 @@ where a variant of the estimator has to be tried.
 
 - Severity: Medium      Confidence: high
 - Checked: run (`reset_cap.py`, `tail.py`)
+- **At `2e0494b` (update of 2026-12-13, run):** Fixed in part. See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#ssp-03).
 - Where: `crates/rheon-polars/src/stream.rs:4109-4111` (`inst.reset()` rebuilds the model with
   nothing closed first); `crates/rheon-polars/src/bank/smoothed.rs:43-49` (`smoothed_tail`
   refuses any spec that is not `kalman`).
@@ -1601,6 +1625,7 @@ where a variant of the estimator has to be tried.
 
 - Severity: Low      Confidence: high
 - Checked: run (`embargo_tie.py`), derived (`tie_count.py`)
+- **At `2e0494b` (update of 2026-12-13, run):** Fixed on temporal clocks. See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#ssp-04).
 - Where: `crates/rheon-core/src/kalman/smooth/span.rs:242-250` and
   `crates/rheon-core/src/hmm.rs:2791-2797` (`span - delay`, both `f64`);
   `crates/rheon-polars/src/stream.rs:4031` (the embargo read as seconds) and `:4525-4527` (the
@@ -1636,6 +1661,7 @@ where a variant of the estimator has to be tried.
 
 - Severity: Low (as text; the cause is TS-01, High in the earlier review)      Confidence: high
 - Checked: run (`gap_lib.py`), reproduced (`gap_reach.py`, `reach_poisson.py`)
+- **At `2e0494b` (update of 2026-12-13, run):** Fixed. See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#ssp-05).
 - Where: `docs/how-to/choose-a-kalman-drift-speed.md:115` ("The correction a later row still
   brings shrinks about as `2 ** (-D / coef_half_life)`, so a span of a few half-lives keeps most
   of what a smoother can give", in the paragraph that begins "On an irregular clock");
@@ -1670,6 +1696,7 @@ where a variant of the estimator has to be tried.
 
 - Severity: Low      Confidence: high (the timing is one machine's)
 - Checked: run (`prepass.py`), read
+- **At `2e0494b` (update of 2026-12-13, run):** Fixed in part. With the fix comes a new finding: [CLK-02](REVIEW-2026-12-11-UPDATE-2.md#clk-02). See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#ssp-06).
 - Where: `crates/rheon-polars/src/stream/state_cap.rs:427-446` (`could_pass_state_cap`:
   `held + row_bytes × (rows in the chunk + pending) > cap`), `bank/cap_prepass.rs:31-35`.
 - What the code does: a group whose chunk "could" pass the cap is run first on a copy of its
@@ -1694,6 +1721,7 @@ where a variant of the estimator has to be tried.
 
 - Severity: Low      Confidence: high
 - Checked: run (`multi.py`)
+- **At `2e0494b` (update of 2026-12-13, run):** Fixed. See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#ssp-07).
 - Where: `crates/rheon-polars/src/stream/span_smooth.rs:64-80` (a row of `m * k` placeholders a
   value, the target's own `k` filled in; one element in every target's `smoothed_for_<t>`).
 - What the code does: a row that closes one observation of each of `m` targets writes `m` inner
@@ -1716,6 +1744,7 @@ where a variant of the estimator has to be tried.
 
 - Severity: Low      Confidence: high
 - Checked: run (`capclock.py`)
+- **At `2e0494b` (update of 2026-12-13, run):** Fixed. See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#ssp-08).
 - Where: `crates/rheon-core/src/kalman/smooth/span.rs:227-237` and
   `crates/rheon-core/src/hmm.rs:2730-2766` (the row's place steps by the model's `d_clock`, the
   step after `gap_cap` and `session_gap`); `python/rheon/_spec_kalman.py:220-237` ("the first row
@@ -1743,6 +1772,7 @@ where a variant of the estimator has to be tried.
 
 - Severity: Low      Confidence: high
 - Checked: run (`bounds.py`, `rowclock.py`, `tail_consistency.py`, `multi.py`)
+- **At `2e0494b` (update of 2026-12-13, run):** Fixed. See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#ssp-09).
 - Where and what:
   1. `python/rheon/_spec_kalman.py:252-259` says `max_state_bytes` is "Only with `smooth_lag`",
      and the refusal at `crates/rheon-polars/src/spec/smooth.rs:215-217` says "`max_state_bytes`
@@ -1820,6 +1850,7 @@ Scripts are named relative to this area's scratch folder.
 
 - Severity: Medium      Confidence: high
 - Checked: run, both builds (`cap_vs_rss.py`, `mem_groups.py`)
+- **At `2e0494b` (update of 2026-12-13, run):** Fixed in part. See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#mem-01).
 - Where: `crates/rheon-polars/src/bank/total.rs:66-76` (`fresh_group_bytes`: the compact encoding
   of a fresh group plus its settings-sized parts); `python/rheon/polars/_bank.py:485-490` ("the
   live heap ... 1.1 to 2.2 times it (measured on arm64 at each kind's fullest state)");
@@ -1877,6 +1908,7 @@ Scripts are named relative to this area's scratch folder.
 - Severity: Medium      Confidence: medium (the ledger and the checker are read; CI's counts after
   the fix are not available here)
 - Checked: read and derived (`budgets.toml` at both commits compared number by number)
+- **At `2e0494b` (update of 2026-12-13, read):** Stands. See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#mem-02).
 - Where: `budgets.toml:4-6` (the stated purpose), `:16-19` (the tighten rule), the `[[raised]]`
   entries at `:4273-4345`; `scripts/budgets.py:343-344` (a raise is checked for `to > from`, an
   entry and a CHANGELOG quote; nothing bounds `to`).
@@ -1938,6 +1970,7 @@ Scripts are named relative to this area's scratch folder.
 - Severity: Low      Confidence: high
 - Checked: derived, and reproduced (`scaling_sim.py`); the project's own test run on the new
   build shows the floor binding (`tests/test_scaling.py`, 16 passed, load 17 to 24)
+- **At `2e0494b` (update of 2026-12-13, read):** Stands. See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#mem-03).
 - Where: `tests/test_scaling.py:211-246` (`_hold_linear`), `:220-221` ("`F + c n ** 2` reads 16,
   up to an `F` of several hundred `c`"), `:208` (`INCREMENT_FLOOR = 0.25`), `:343-356` (the
   self-tests, fixed cost 0, 5 and 50 only).
@@ -2052,6 +2085,7 @@ This area's four parts (the old build against the new, the hard rules at the new
 - Checked: run, both builds (`crossload.py old new`, `c_refused.py`, `c_old_clocked.py`,
   `c_old_clocked2.py`). The same defect is filed from the code as HSP-01 and FAC-03; this entry
   is the run's count of it.
+- **At `2e0494b` (update of 2026-12-13, run):** Fixed for the states it named (those of `47f0246`); the same refusal now meets the states of `52bab89` and `2e11f39`. See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#inv-01).
 - **Counted under [HSP-01](#hsp-01):** the same defect, met by this area's reviewer by run. It is kept here as filed, with its count of the states refused, and is not counted again in the tables.
 - Where: `crates/rheon-polars/src/checks.rs:543-616` (`fits`: under `specification_clock()`,
   `breaks_clock()` and the sandwich's `clock_fits` a restored slot must already hold the clock
@@ -2104,6 +2138,7 @@ This area's four parts (the old build against the new, the hard rules at the new
 
 - Severity: Low      Confidence: high on the text; medium on the cause (not traced)
 - Checked: run, both builds (`a_cap.py`, `a_cap2.py`)
+- **At `2e0494b` (update of 2026-12-13, run):** Fixed in part. See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#inv-02).
 - Where: `crates/rheon-polars/src/stream/state_cap.rs:329-339` (the notice),
   `crates/rheon-polars/src/bank/refusals.rs:258-266` (the refusal's words).
 - What the code does: on a unit clock, `ewridge` with two features under `embargo=400` and the
@@ -2134,6 +2169,7 @@ This area's four parts (the old build against the new, the hard rules at the new
 - Checked: run (`b_once5.py`, 60 rows; `b_once3.py`, `b_once4.py`, `b_once6.py` on 1,500 rows).
   The same defect is filed from the code as SSP-01, which gives the mechanism; this entry is
   the independent reproduction.
+- **At `2e0494b` (update of 2026-12-13, run):** Fixed (counted under [SSP-01](#ssp-01)). See [its entry](REVIEW-2026-12-11-UPDATE-2-STATUS.md#inv-03).
 - **Counted under [SSP-01](#ssp-01):** the same defect, met by this area's reviewer by run. It is kept here as filed and is not counted again in the tables.
 - Where: `crates/rheon-polars/src/stream/span_smooth.rs:41-47` (the one place closed values are
   put on a row) and `crates/rheon-core/src/hmm.rs:2799` (`take_span_smoothed`); the path that
