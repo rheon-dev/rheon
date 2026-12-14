@@ -3443,8 +3443,26 @@ def test_a_window_looking_ahead_is_the_mirror_of_one_looking_back(closed: str, s
     mirror = df.reverse().with_columns(t=last - pl.col("t"))
     kw = {"half_life": _RH, "window_size": _RW}
     stats = ("mean", "sum", "rate", "quantile")
-    ahead = _rel_run(df, {s: _rel_op(f"ahead_{s}", closed=closed, **kw) for s in stats})
-    back = _rel_run(mirror, {s: _rel_op(s, closed=_FLIP[closed], **kw) for s in stats}).reverse()
+    # Reversing the stream swaps which observation arrives first, so exact
+    # bit-for-bit reversal of the quantile holds under a fixed anchor (center=0.0).
+    ahead = _rel_run(
+        df,
+        {
+            s: _rel_op(
+                f"ahead_{s}", closed=closed, **kw, **({"center": 0.0} if s == "quantile" else {})
+            )
+            for s in stats
+        },
+    )
+    back = _rel_run(
+        mirror,
+        {
+            s: _rel_op(
+                s, closed=_FLIP[closed], **kw, **({"center": 0.0} if s == "quantile" else {})
+            )
+            for s in stats
+        },
+    ).reverse()
     t = df["t"].to_list()
     open_at_end = {i for i in range(df.height) if last - t[i] < _RW}
     for s in stats:

@@ -1017,7 +1017,7 @@ def ewm_quantile(
     min_samples: int = 1,
     partial: Literal["keep", "null", "drop"] | None = None,
     reverse: bool = False,
-    center: float | Literal["first"] = 0.0,
+    center: float | Literal["first"] = "first",
 ) -> pl.Expr:
     """The EW quantile of a column over each row's window.
 
@@ -1081,22 +1081,21 @@ def ewm_quantile(
         learns it under an ``embargo`` of at least ``window_size``. Default
         ``False``.
     ``center``
-        Where the sketch's logarithmic buckets are anchored: a finite number
-        (default ``0.0``) or ``"first"``. Each observation ``x`` is bucketed as
+        Where the sketch's logarithmic buckets are anchored: ``"first"``
+        (the default) or a finite number. Each observation ``x`` is bucketed as
         ``x - c`` and the read quantile is shifted back by ``+ c``, keeping
-        error within ``0.78%`` of ``|x - c|``. Keep ``0.0`` for ratio-scale
-        quantities where zero is meaningful and relative accuracy matters
-        (volumes, durations, absolute returns, residuals near zero): it adds no
-        overhead and preserves exact relative error. Pass a finite number near
-        the series level, or ``"first"``, for interval-scale quantities far
-        from zero relative to their spread (prices, yields, indices) where
-        accuracy in spread units matters. ``"first"`` anchors each stretch of
-        each group at its first finite positive-weight observation and clears
+        error within ``0.78%`` of ``|x - c|``. ``"first"`` anchors each stretch
+        of each group at its first finite positive-weight observation and clears
         that anchor across gaps past ``gap_cap``, session changes and clock
-        resets. Trade-off: error is ``0.78%`` of the distance from the anchor,
-        so under ``"first"`` it grows if the series wanders far from its
-        starting value or opens on an outlier, and on skewed positive data low
-        quantiles far below the anchor lose the relative guarantee.
+        resets. That makes the quantile shift-equivariant for interval-scale
+        and location-scale quantities far from zero relative to their spread
+        (prices, yields, indices, regression targets). Pass ``center=0.0`` for
+        ratio-scale quantities where zero is meaningful and relative accuracy
+        near zero matters (volumes, durations, absolute returns, residuals near
+        zero): it adds no overhead and preserves exact relative error down to
+        small positive quantiles. Pass a finite ``center=c`` near a known
+        series level if the series wanders far from its starting value or opens
+        on an outlier.
 
     .. rubric:: Returns
 
@@ -1151,11 +1150,11 @@ def ewm_quantile(
         # The median of the last 3 units, weighed evenly.
         med = rp.ops.ewm_quantile("x", quantile=0.5, half_life=float("inf"), window_size=3.0)
         out = rp.stream.with_windows(rows, med=med, clock="t", gap_cap=10.0)
-        print(out["med"].round(3).to_list())   # within 0.78% of the exact medians 1, 1, 2, 3, 4
+        print(out["med"].round(3).to_list())   # within 0.78% of |x - 1| from 1, 1, 2, 3, 4
 
     .. code-block:: text
 
-        [1.008, 1.008, 2.016, 3.016, 4.031]
+        [1.0, 1.0, 2.008, 3.016, 4.016]
 
     .. rubric:: See also
 
@@ -1177,34 +1176,34 @@ def ewm_quantile(
 
     A value is read as the bucket it falls in, each bucket spanning a ratio of
     at most ``e ** (1/64)``. So the result is within ``tanh(1/128)``, 0.78%, of
-    the exact quantile, relatively, at any scale and either sign. A magnitude
-    below the smallest normal double counts as 0. A row whose value is missing
-    counts for nothing and gives the window as it stands, as the sums do.
+    ``|x - c|`` around the anchor ``c``, at any scale and either sign. A
+    distance below the smallest normal double counts as 0. A row whose value is
+    missing counts for nothing and gives the window as it stands, as the sums
+    do.
 
-    **A level far from zero.** At the default ``center=0.0``, the 0.78% bound
-    is relative to ``|x|``, which is right for ratio-scale quantities (volumes,
-    durations, absolute returns) where zero has meaning. For interval-scale
-    quantities that sit far from zero relative to their spread, such as a
-    price, an index or a yield, zero is arbitrary: a bucket at 100 is 1 wide, so
-    a median of 100 with a spread of 0.05 reads as 99.4975 or 100.4975, ten
-    spreads from the exact one. Pass ``center=c`` near the series level or
-    ``center="first"`` to anchor each stretch of each group at its first finite
-    positive-weight value. Because a quantile shifts identically with a
-    constant, subtracting the anchor before bucketing and adding it back on
-    read bounds error to 0.78% of ``|x - c|`` (under 0.01 spreads on that
-    series). Choose ``center="first"`` when each group or stretch has its own
-    unknown level, bearing in mind that error grows as the series wanders away
-    from its first value or if the stretch starts on an outlier, and that on
-    skewed positive series ``center=0.0`` preserves relative accuracy at low
-    quantiles.
+    **Anchoring and ratio-scale data.** Because a quantile shifts identically
+    with a constant, the default ``center="first"`` subtracts each stretch's
+    first finite positive-weight observation before bucketing and adds it back
+    on read. For an interval-scale series far from zero relative to its spread,
+    such as a price of 100 with a spread of 0.05, uncentered buckets at 100 are
+    1 wide (ten spreads), whereas anchoring bounds error to 0.78% of ``|x - c|``
+    (under 0.01 spreads). Pass ``center=0.0`` for ratio-scale quantities
+    (volumes, durations, absolute returns, residuals near zero) where zero has
+    meaning and relative accuracy near zero matters, especially at low
+    quantiles of skewed positive data. Pass a finite ``center=c`` near a known
+    level when a series wanders far from its first value or may open on an
+    outlier.
 
     **A robust scale.** The median of ``|r|`` is the median absolute
     deviation of ``r`` about 0. Divided by ``Φ⁻¹(3/4) = 0.6744897501960817``,
     it estimates a standard deviation for normal ``r``, and holds
     while up to half the window is wild, where a root mean square is moved by
-    one row. For a residual, which the fit centers on 0::
+    one row. For a residual, which the fit centers on 0, pass ``center=0.0`` so
+    the non-negative magnitudes keep relative accuracy near zero::
 
-        mad = rp.ops.ewm_quantile(pl.col("resid").abs(), quantile=0.5, half_life=500)
+        mad = rp.ops.ewm_quantile(
+            pl.col("resid").abs(), quantile=0.5, half_life=500, center=0.0
+        )
         scale = mad / 0.6744897501960817
 
     ``closed="left"`` leaves the row's own value out of its window. So a scale

@@ -43,10 +43,10 @@ mod kswin;
 
 pub use adwin::{Adwin, AdwinCfg, AdwinRange};
 pub use calibrate::{
-    DEFAULT_DRIFT_FALSE_ALARM_RATE, DEFAULT_PAGE_HINKLEY_CAP, DEFAULT_PAGE_HINKLEY_DELTA,
-    DEFAULT_PAGE_HINKLEY_THRESHOLD, PAGE_HINKLEY_NO_DECAY_C0, cusum_threshold,
-    page_hinkley_capped_mean, page_hinkley_default_threshold, page_hinkley_threshold,
-    page_hinkley_wald_exponent,
+    DEFAULT_DRIFT_FALSE_ALARM_RATE, DEFAULT_KSWIN_MIN_EFFECT_SIZE, DEFAULT_PAGE_HINKLEY_CAP,
+    DEFAULT_PAGE_HINKLEY_DELTA, DEFAULT_PAGE_HINKLEY_THRESHOLD, PAGE_HINKLEY_NO_DECAY_C0,
+    cusum_threshold, kswin_stat_size, kswin_window_size, page_hinkley_capped_mean,
+    page_hinkley_default_threshold, page_hinkley_threshold, page_hinkley_wald_exponent,
 };
 pub use cusum::Cusum;
 pub use ddm::Ddm;

@@ -337,6 +337,54 @@ impl<'de> Deserialize<'de> for RadiusPin {
     }
 }
 
+/// A pinned `iv_floor` default on automatic-bandwidth `rcov`: a fixed
+/// fractional floor (`1.0` in 2.1.0 for raw `iv_sparse`, or `0.05` in early
+/// schema-74 states) or `"pilot"` (the 2-step Parzen-kernel IV pilot).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum IvFloorPin {
+    Fixed(Num),
+    Pilot,
+}
+
+impl Serialize for IvFloorPin {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        match *self {
+            Self::Fixed(n) => n.serialize(s),
+            Self::Pilot => s.serialize_str("pilot"),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for IvFloorPin {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct V;
+        impl serde::de::Visitor<'_> for V {
+            type Value = IvFloorPin;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("iv_floor as a number, or \"pilot\"")
+            }
+            fn visit_f64<E: serde::de::Error>(self, v: f64) -> Result<IvFloorPin, E> {
+                Ok(IvFloorPin::Fixed(Num(v)))
+            }
+            fn visit_i64<E: serde::de::Error>(self, v: i64) -> Result<IvFloorPin, E> {
+                Ok(IvFloorPin::Fixed(Num(v as f64)))
+            }
+            fn visit_u64<E: serde::de::Error>(self, v: u64) -> Result<IvFloorPin, E> {
+                Ok(IvFloorPin::Fixed(Num(v as f64)))
+            }
+            fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<IvFloorPin, E> {
+                if v == "pilot" {
+                    return Ok(IvFloorPin::Pilot);
+                }
+                Num::from_word(v)
+                    .map(IvFloorPin::Fixed)
+                    .ok_or_else(|| E::custom(format!("expected a number or \"pilot\", got {v:?}")))
+            }
+        }
+        d.deserialize_any(V)
+    }
+}
+
 /// The defaults a spec resolved to, by the spec's own names; each `None`
 /// where the spec gives the setting, or it does not apply.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -438,10 +486,10 @@ pub struct Pinned {
     /// `"auto"` (`(8 / max_slots) * sd_f`); 2.1.0 read `0.25`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub radius: Option<RadiusPin>,
-    /// `rcov`'s automatic-bandwidth two-scale IV floor: `0.05`; 2.1.0 read
-    /// raw `iv_sparse` (`1.0`).
+    /// `rcov`'s automatic-bandwidth IV estimator: `"pilot"` (2-step Parzen
+    /// kernel pilot); 2.1.0 read raw `iv_sparse` (`1.0`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub iv_floor: Option<Num>,
+    pub iv_floor: Option<IvFloorPin>,
 }
 
 /// Every key of [`Pinned`], as it is written.
@@ -693,6 +741,26 @@ pub(crate) fn canonical(mut spec: Spec) -> Spec {
             spec.drift_options = None;
         }
     }
+    // `min_effect_size` derives KSWIN's `stat_size` (and `window_rows` when
+    // left out); expand it so spelling either form compares equal.
+    if let Some(ref mut o) = spec.drift_options
+        && kind == Some(DriftKind::Kswin)
+        && let Some(d) = o.min_effect_size.take()
+    {
+        if o.stat_size.is_none() {
+            let alpha = o
+                .alpha
+                .unwrap_or(rheon_core::DEFAULT_DRIFT_FALSE_ALARM_RATE);
+            let r = rheon_core::kswin_stat_size(alpha, d);
+            o.stat_size = Some(r as u64);
+            if o.window_rows.is_none() {
+                o.window_rows = Some(rheon_core::kswin_window_size(r) as u64);
+            }
+        }
+        if *o == DriftOptions::default() {
+            spec.drift_options = None;
+        }
+    }
     spec
 }
 
@@ -724,7 +792,9 @@ macro_rules! drift_option_fields {
             warm_start,
             drift_sigmas,
             beta,
+            autocorr_adjust,
             alpha,
+            min_effect_size,
             window_rows,
             stat_size,
             seed,
@@ -861,6 +931,7 @@ impl Spec {
         }
         plain_keys!(take);
         let s_far = s.drift_options.as_ref().and_then(|o| o.false_alarm_rate);
+        let s_mes = s.drift_options.as_ref().and_then(|o| o.min_effect_size);
         let kind = s.drift_kind_or_default();
         if s_far.is_some() && kind.is_some_and(DriftKind::clocked) {
             p.drift_threshold = None;
@@ -879,12 +950,24 @@ impl Spec {
                 _ => {}
             }
         }
+        if let Some(d) = o.min_effect_size.take()
+            && kind == Some(DriftKind::Kswin)
+            && o.stat_size.is_none()
+        {
+            let alpha = o
+                .alpha
+                .unwrap_or(rheon_core::DEFAULT_DRIFT_FALSE_ALARM_RATE);
+            o.stat_size = Some(rheon_core::kswin_stat_size(alpha, d) as u64);
+        }
         if s_far.is_some() {
             match kind {
                 Some(DriftKind::Kswin) => o.alpha = None,
                 Some(DriftKind::Adwin) => o.delta = None,
                 _ => {}
             }
+        }
+        if s_mes.is_some() && kind == Some(DriftKind::Kswin) {
+            o.stat_size = None;
         }
         p.drift_options = without(o, s.drift_options.as_ref());
         if let (ModelKind::HalfSpaceTrees(mine), ModelKind::HalfSpaceTrees(theirs)) =
@@ -1259,9 +1342,9 @@ impl Spec {
         }
     }
 
-    fn ex_iv_floor(&self) -> Option<Num> {
+    fn ex_iv_floor(&self) -> Option<IvFloorPin> {
         match &self.model {
-            ModelKind::Rcov { iv_floor, .. } => iv_floor.map(Num),
+            ModelKind::Rcov { iv_floor, .. } => iv_floor.map(|f| IvFloorPin::Fixed(Num(f))),
             _ => None,
         }
     }
@@ -1272,9 +1355,9 @@ impl Spec {
         }
     }
 
-    fn put_iv_floor(&mut self, v: Num) {
-        if let ModelKind::Rcov { iv_floor, .. } = &mut self.model {
-            *iv_floor = Some(v.0);
+    fn put_iv_floor(&mut self, v: IvFloorPin) {
+        if let (ModelKind::Rcov { iv_floor, .. }, IvFloorPin::Fixed(n)) = (&mut self.model, v) {
+            *iv_floor = Some(n.0);
         }
     }
 
@@ -1395,7 +1478,10 @@ impl Spec {
                 })),
                 ..DriftOptions::default()
             },
-            DriftKind::Cusum => return None,
+            DriftKind::Cusum => DriftOptions {
+                autocorr_adjust: Some(matches!(era, Era::Current)),
+                ..DriftOptions::default()
+            },
             DriftKind::Adwin => DriftOptions {
                 delta: (!has_far).then_some(adwin.delta),
                 scan_every_rows: Some(adwin.clock),
@@ -1407,16 +1493,33 @@ impl Spec {
                 restart: Some(adwin.restart),
                 ..DriftOptions::default()
             },
-            DriftKind::Kswin => DriftOptions {
-                alpha: (!has_far).then_some(match era {
-                    Era::Current => kswin.alpha,
-                    Era::Released => 0.005,
-                }),
-                window_rows: Some(kswin.window_size as u64),
-                stat_size: Some(kswin.stat_size as u64),
-                seed: Some(kswin.seed),
-                restart: Some(kswin.restart),
-                ..DriftOptions::default()
+            DriftKind::Kswin => match era {
+                Era::Released => DriftOptions {
+                    alpha: (!has_far).then_some(0.005),
+                    window_rows: Some(100),
+                    stat_size: Some(30),
+                    seed: Some(kswin.seed),
+                    restart: Some(kswin.restart),
+                    ..DriftOptions::default()
+                },
+                Era::Current => {
+                    let has_mes = self
+                        .drift_options
+                        .as_ref()
+                        .is_some_and(|o| o.min_effect_size.is_some());
+                    let c = self
+                        .drift_options
+                        .as_ref()
+                        .map_or(kswin, DriftOptions::kswin);
+                    DriftOptions {
+                        alpha: (!has_far).then_some(c.alpha),
+                        window_rows: Some(c.window_size as u64),
+                        stat_size: (!has_mes).then_some(c.stat_size as u64),
+                        seed: Some(c.seed),
+                        restart: Some(c.restart),
+                        ..DriftOptions::default()
+                    }
+                }
             },
             DriftKind::Ddm => DriftOptions {
                 warm_start: Some(super::drift::WARM_START),
@@ -1718,18 +1821,18 @@ impl Spec {
         })
     }
 
-    /// `rcov`'s two-scale IV positivity floor under automatic kernel bandwidth:
-    /// `0.05` in [`Era::Current`] (review 2026-12-11, VOL-01); `1.0` (raw
-    /// `iv_sparse`) in [`Era::Released`].
-    fn d_iv_floor(&self, era: Era) -> Option<Num> {
+    /// `rcov`'s automatic kernel bandwidth IV rule: `"pilot"` (2-step Parzen
+    /// kernel pilot) in [`Era::Current`]; `1.0` (raw `iv_sparse`) in
+    /// [`Era::Released`].
+    fn d_iv_floor(&self, era: Era) -> Option<IvFloorPin> {
         match &self.model {
             ModelKind::Rcov {
                 kind, bandwidth, ..
             } if matches!(kind.as_deref(), None | Some("kernel")) && bandwidth.is_none() => {
-                Some(Num(match era {
-                    Era::Current => code("iv_floor", rheon_core::RCOV_IV_FLOOR),
-                    Era::Released => 1.0,
-                }))
+                Some(match era {
+                    Era::Current => IvFloorPin::Pilot,
+                    Era::Released => IvFloorPin::Fixed(Num(1.0)),
+                })
             }
             _ => None,
         }
@@ -2012,16 +2115,20 @@ impl Spec {
         }
     }
 
-    /// `rcov`'s two-scale IV positivity floor under automatic kernel bandwidth:
-    /// given, pinned, or `0.05` ([`rheon_core::RCOV_IV_FLOOR`]).
-    pub(crate) fn rcov_iv_floor_or_default(&self) -> f64 {
+    /// `rcov`'s optional IV positivity floor under automatic kernel bandwidth:
+    /// given, pinned fixed floor, or `None` for the 2-step Parzen pilot.
+    pub(crate) fn rcov_iv_floor_or_default(&self) -> Option<f64> {
         let given = match &self.model {
             ModelKind::Rcov { iv_floor, .. } => *iv_floor,
             _ => None,
         };
-        given
-            .or_else(|| self.pinned_num(|p| p.iv_floor))
-            .unwrap_or_else(|| code("iv_floor", rheon_core::RCOV_IV_FLOOR))
+        if given.is_some() {
+            return given;
+        }
+        match self.pins().and_then(|p| p.iv_floor) {
+            Some(IvFloorPin::Fixed(n)) => Some(n.0),
+            Some(IvFloorPin::Pilot) | None => None,
+        }
     }
 }
 
@@ -2149,11 +2256,11 @@ mod tests {
 
     const RELEASED: &str = r#"
 a: {"arch_lm_lags":10,"conformal_p_window_rows":400,"conformal_rate":0.05,"drift_delta":0.5,"drift_kind":"page_hinkley","drift_options":{"cap":"inf"},"drift_threshold":20.0,"error_inflation_form":"in_sample","hac_kernel":"bartlett","ljung_box_lags":10,"max_error_inflation":1.4142135623730951,"memory_multiples":{"breaks_half_life":1,"calibration_half_life":4,"robust_se_half_life":1,"specification_half_life":1},"min_settled_frac":0.0,"resid_autocorr_lag":1,"ridge":1e-6,"white_interaction_terms":true}
-b: {"conformal_p_window_span":400.0,"drift_delta":0.5,"max_error_inflation":"inf","min_settled_frac":0.0}
+b: {"conformal_p_window_span":400.0,"drift_delta":0.5,"drift_options":{"autocorr_adjust":false},"max_error_inflation":"inf","min_settled_frac":0.0}
 c: {"drift_options":{"grace_period":10,"max_buckets":5,"max_width":1000000,"min_window_length":5,"range":"window","restart":true,"scan_every_rows":32},"max_error_inflation":"inf","min_settled_frac":0.0}
 d: {"drift_options":{"alpha":0.005,"restart":true,"seed":0,"stat_size":30,"window_rows":100},"max_error_inflation":"inf","min_settled_frac":0.0}
 e: {"average_eta":1.0,"drift_options":{"beta":0.9,"warm_start":30},"error_inflation_form":"in_sample","max_error_inflation":1.4142135623730951,"min_settled_frac":0.0,"selection_half_life":"own"}
-f: {"drift_delta":0.5,"drift_threshold":5.0,"l2":1.0,"max_error_inflation":"inf","min_settled_frac":0.0,"standardize":false}
+f: {"drift_delta":0.5,"drift_options":{"autocorr_adjust":false},"drift_threshold":5.0,"l2":1.0,"max_error_inflation":"inf","min_settled_frac":0.0,"standardize":false}
 g: {"gamma":0.3333333333333333,"max_error_inflation":"inf","min_settled_frac":0.0}
 h: {"drift_options":{"drift_sigmas":3.0,"warm_start":30},"max_error_inflation":"inf","min_settled_frac":0.0,"reg_covar":1e-6}
 i: {"alpha":1.0,"bandit_scale":"absolute","max_error_inflation":"inf","min_settled_frac":0.0}
@@ -2206,7 +2313,7 @@ r: {"iv_floor":1.0,"max_error_inflation":"inf","min_settled_frac":0.0}
             error_inflation_form: Some(String::new()),
             selection_half_life: Some(SelectionMemory::Own),
             radius: Some(RadiusPin::Auto),
-            iv_floor: Some(Num(0.05)),
+            iv_floor: Some(IvFloorPin::Pilot),
         };
         let v = serde_json::to_value(&all).unwrap();
         let keys: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();

@@ -490,7 +490,7 @@ Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-
 
 #### The update
 
-Each return vector `x` accumulates lag cross-products within its active block, and closing the block computes the estimator selected by `kind`. In `"kernel"`, `Gamma_h` sums lag-`h` cross-products up to bandwidth `H` using Parzen weights `k`, with noise-to-variance ratio `xi² = omega2 / max(iv_sparse - 2 * n_sparse * omega2, iv_floor * iv_sparse)` (default `iv_floor = 0.05`, two-scale de-biasing of the sparse grid's iid noise). In `"preavg"`, returns are pre-averaged over `k_n` rows using tent weights `g` scaled by `theta` (default `1`), yielding `rcov_n` terms with finite-sample constants `psi1` and `psi2` (limiting to `1` and `1/12`). For a block of `n` returns and expected length `block_rows`:
+Each return vector `x` accumulates lag cross-products within its active block, and closing the block computes the estimator selected by `kind`. In `"kernel"`, `Gamma_h` sums lag-`h` cross-products up to bandwidth `H` using Parzen weights `k`. Under automatic bandwidth, an initial `H_0` uses the small-sample two-scale de-biased variance `(iv_sparse - 2 * n_sparse * omega2) / (1 - n_sparse / n_dense)` floored at `omega2`. Two Parzen-kernel diagonal pilot passes (`IV_1 = diag(K(H_0)) -> H_1` and `IV_2 = diag(K(H_1)) -> H_2`) then refine `H` unless an explicit `iv_floor` is passed. In `"preavg"`, returns are pre-averaged over `k_n` rows using tent weights `g` scaled by `theta` (default `1`), yielding `rcov_n` terms with finite-sample constants `psi1` and `psi2` (limiting to `1` and `1/12`). For a block of `n` returns and expected length `block_rows`:
 
 $$
 \begin{aligned}

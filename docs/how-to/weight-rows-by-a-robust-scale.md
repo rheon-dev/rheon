@@ -17,7 +17,7 @@ Prepare the library, NumPy, and a clocked stream:
 **Divide the exponentially weighted median of `|x|` by `Φ⁻¹(3/4)` (`0.6744897501960817`) for a scale immune to outliers: the exponentially weighted MAD (EW-MAD) about zero.** Because `Φ⁻¹(3/4)` is the MAD of a standard normal variable, dividing by it matches standard deviation on normal data. It tolerates up to half the window weight being wild, whereas a single `1e6` outlier blows up `ewm_std`. See [Quantiles and a robust scale](../WINDOWS.md#quantiles-and-a-robust-scale) for how `rp.ops.ewm_quantile` weights observations by clock age.
 
 1. **Ensure the series is centered near zero.** Residuals and returns are already centered around zero. For a column with a non-zero level, compute its trailing median in one `.rheon.with_windows` call. Then take the EW-MAD of deviations from that median in a second chained call, because window operators cannot nest.
-2. **Compute `rp.ops.ewm_quantile(pl.col("...").abs(), quantile=0.5, ...) / 0.6744897501960817`** inside `.rheon.with_windows` before your [model bank](../GLOSSARY.md#the-model-bank-and-what-it-reads) using matching clock settings.
+2. **Compute `rp.ops.ewm_quantile(pl.col("...").abs(), quantile=0.5, ..., center=0.0) / 0.6744897501960817`** inside `.rheon.with_windows` before your [model bank](../GLOSSARY.md#the-model-bank-and-what-it-reads) using matching clock settings. Passing `center=0.0` preserves relative accuracy near zero on non-negative magnitudes even if the stream opens on a spike.
 
 This recipe injects a `1.00` spike into every 40th trade print in `trades` ([Example data](../EXAMPLE-DATA.md), true print spread `0.02`), compares `ewm_quantile`-based MAD against `ewm_std`, and verifies the final row against NumPy's weighted median:
 
@@ -29,7 +29,7 @@ prints = trades.filter(pl.col("price").is_not_null()).with_row_index("i").with_c
 spread = dict(half_life="2m")
 scales = rp.stream.with_windows(
     prints,
-    mad=rp.ops.ewm_quantile(pl.col("dev").abs(), quantile=0.5, **spread) / 0.6744897501960817,   # robust EW-MAD about 0
+    mad=rp.ops.ewm_quantile(pl.col("dev").abs(), quantile=0.5, center=0.0, **spread) / 0.6744897501960817,  # robust EW-MAD about 0
     std=rp.ops.ewm_std("dev", **spread),                                                         # sensitive to spikes
     clock="ts", gap_cap="5m", group="symbol",
 )
@@ -74,7 +74,7 @@ doubled = rp.stream.embargo(pl.scan_parquet("ticks.parquet"), clock="t", delay=5
 known = pl.when(pl.col("_online_role") == "learn").then(pl.col("ret").abs())   # expose target only upon arrival
 scaled = (
     doubled.rheon.with_windows(
-        ret_scale=rp.ops.ewm_quantile(known, quantile=0.5, half_life=20.0) / 0.6744897501960817,
+        ret_scale=rp.ops.ewm_quantile(known, quantile=0.5, half_life=20.0, center=0.0) / 0.6744897501960817,
         clock="t", gap_cap=10.0,
     )
     .filter(pl.col("_online_role") == "predict")                               # restore one row per original observation

@@ -41,17 +41,20 @@ use serde::{Deserialize, Serialize};
 use crate::SplitMix64;
 use crate::corrchange::below_by;
 
-/// The settings of a [`Kswin`]: `window_size`, `stat_size`, `seed` and
-/// `restart` follow river's defaults; `alpha` defaults to the shared
-/// per-row false-alarm target ([`super::DEFAULT_DRIFT_FALSE_ALARM_RATE`],
-/// `1e-4`).
+/// The settings of a [`Kswin`]: `alpha` defaults to the shared per-row
+/// false-alarm target ([`super::DEFAULT_DRIFT_FALSE_ALARM_RATE`], `1e-4`), and
+/// `stat_size` and `window_size` are sized from `alpha` and
+/// [`super::DEFAULT_KSWIN_MIN_EFFECT_SIZE`] (`0.32`) via the two-sample KS
+/// theorem (`stat_size = ceil(ln(2 / alpha) / D^2) = 97`,
+/// `window_size = 3 * stat_size = 291`); `seed` and `restart` follow river's
+/// defaults.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct KswinCfg {
     /// The test's level, in `(0, 1)`: defaults to `1e-4`.
     pub alpha: f64,
-    /// The ring's rows, `W`, at least `2 r`: river's 100.
+    /// The ring's rows, `W`, at least `2 r`: defaults to `3 * stat_size` (291).
     pub window_size: usize,
-    /// The rows of each sample, `r`: river's 30.
+    /// The rows of each sample, `r`: defaults to `97` at `alpha = 1e-4, D = 0.32`.
     pub stat_size: usize,
     /// The draw's seed.
     pub seed: u64,
@@ -62,10 +65,12 @@ pub struct KswinCfg {
 
 impl Default for KswinCfg {
     fn default() -> Self {
+        let alpha = super::DEFAULT_DRIFT_FALSE_ALARM_RATE;
+        let stat_size = super::kswin_stat_size(alpha, super::DEFAULT_KSWIN_MIN_EFFECT_SIZE);
         Self {
-            alpha: super::DEFAULT_DRIFT_FALSE_ALARM_RATE,
-            window_size: 100,
-            stat_size: 30,
+            alpha,
+            window_size: super::kswin_window_size(stat_size),
+            stat_size,
             seed: 0,
             restart: true,
         }

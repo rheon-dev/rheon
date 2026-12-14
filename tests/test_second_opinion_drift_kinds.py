@@ -451,8 +451,8 @@ def test_kswin_is_scipys_exact_test_on_the_drawn_samples(options):
     resid, _, flags, read = _read(df, out)
     step, margins = _kswin_oracle(
         options.get("alpha", 1e-4),
-        options.get("window_rows", 100),
-        options.get("stat_size", 30),
+        options.get("window_rows", 291),
+        options.get("stat_size", 97),
         options.get("seed", 0),
         options.get("restart", True),
     )
@@ -489,7 +489,11 @@ def _page(z: np.ndarray, d: np.ndarray, k: float, h: float):
 )
 def test_cusum_is_pages_recursion(k, h, clock):
     df = _frame()
-    kw: dict = {"drift_delta": k, "drift_threshold": h}
+    kw: dict = {
+        "drift_delta": k,
+        "drift_threshold": h,
+        "drift_options": {"autocorr_adjust": False},
+    }
     if clock:
         kw |= {"clock": clock, "gap_cap": 1e6}
     out = _fit(df, drift_kind="cusum", **kw)
@@ -630,6 +634,7 @@ def test_the_cusums_average_run_length_is_the_published_tables():
             drift_kind="cusum",
             drift_delta=k,
             drift_threshold=h,
+            drift_options={"autocorr_adjust": False},
         )
         for i, (k, h, _, _) in enumerate(CUSUM_TABLES)
     ]

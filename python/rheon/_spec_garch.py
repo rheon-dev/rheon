@@ -371,7 +371,14 @@ def garch(
     ``√c_z``. That holds the null start rate within three times the stated
     level even on heavy-tailed returns down to Student's t with 3 degrees of
     freedom while leaving Gaussian starts and ``dist="t"`` / ``"skewt"``
-    (whose likelihood carries the tail, factor ``1``) unchanged. The
+    (whose likelihood carries the tail, factor ``1``) unchanged. Because the
+    Gaussian QML start gate scales by the fourth moment of the standardized
+    residuals, a heavy-tailed series or even a single extreme return can
+    lengthen the wait before the model starts (a single standardized shock
+    ``z`` inflates the divisor roughly in proportion to ``z**4 / n``). Use
+    ``dist="t"`` (or ``"skewt"``) for heavy-tailed or outlier-prone return
+    series, where the Student-t likelihood handles extreme shocks directly
+    without delaying genuine starts or admitting false ones. The
     restrictions are two for
     ``garch`` and the variance-targeted GARCH (``α = β = 0``), three for
     ``gjr`` and ``egarch`` (``α = γ = β = 0``) and ``figarch`` (``d = 0``

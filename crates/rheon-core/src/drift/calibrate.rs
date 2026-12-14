@@ -41,6 +41,39 @@ pub const DEFAULT_PAGE_HINKLEY_DELTA: f64 = 0.5;
 /// [`DEFAULT_PAGE_HINKLEY_DELTA`].
 pub const DEFAULT_PAGE_HINKLEY_THRESHOLD: f64 = 8.0;
 
+/// Default minimum detectable two-sample KS distance for KSWIN (`0.32`, the
+/// population distance on `|N(0, 1)|` when the standard deviation doubles).
+pub const DEFAULT_KSWIN_MIN_EFFECT_SIZE: f64 = 0.32;
+
+/// Theorem-derived KSWIN sample size `r = ceil(ln(2 / alpha) / D^2)` (clamped
+/// to at least 2) so the two-sample KS test at level `alpha` reliably resolves
+/// a distribution shift of KS distance `min_effect_size = D`.
+///
+/// Uses `libm` so derived sizes are bit-identical across platforms.
+pub fn kswin_stat_size(alpha: f64, min_effect_size: f64) -> usize {
+    if !alpha.is_finite()
+        || alpha <= 0.0
+        || alpha >= 1.0
+        || !min_effect_size.is_finite()
+        || min_effect_size <= 0.0
+        || min_effect_size >= 1.0
+    {
+        return 2;
+    }
+    let raw = libm::ceil(libm::log(2.0 / alpha) / (min_effect_size * min_effect_size));
+    if !raw.is_finite() || raw >= usize::MAX as f64 {
+        usize::MAX
+    } else {
+        (raw as usize).max(2)
+    }
+}
+
+/// Default KSWIN ring length for sample size `stat_size`: `3 * stat_size`
+/// (giving `2 * stat_size` older rows to draw from without replacement).
+pub fn kswin_window_size(stat_size: usize) -> usize {
+    stat_size.saturating_mul(3)
+}
+
 /// Boundary prefactor `C_0` in `P(flag per row) ≈ exp(-θ* * threshold) / C_0`
 /// for uncensored/capped Page-Hinkley at unit clock steps without decay.
 pub const PAGE_HINKLEY_NO_DECAY_C0: f64 = 5.56;
@@ -394,5 +427,30 @@ mod tests {
         assert!(page_hinkley_default_threshold(0.0, 4.0).is_none());
         assert!(page_hinkley_default_threshold(-0.1, 4.0).is_none());
         assert!(page_hinkley_default_threshold(0.5, 1.0).is_none());
+    }
+
+    #[test]
+    fn drf06_kswin_stat_size_follows_two_sample_ks_theorem() {
+        // At default alpha = 1e-4, D = 0.32: ln(2e4) / 0.32^2 = 96.7137... -> 97, window = 291.
+        let r_def = kswin_stat_size(
+            DEFAULT_DRIFT_FALSE_ALARM_RATE,
+            DEFAULT_KSWIN_MIN_EFFECT_SIZE,
+        );
+        assert_eq!(r_def, 97);
+        assert_eq!(kswin_window_size(r_def), 291);
+
+        // Tighter alpha or smaller min_effect_size strictly increases stat_size.
+        assert!(kswin_stat_size(1e-5, 0.32) > r_def);
+        assert!(kswin_stat_size(1e-3, 0.32) < r_def);
+        assert!(kswin_stat_size(1e-4, 0.25) > r_def);
+        assert!(kswin_stat_size(1e-4, 0.50) < r_def);
+
+        // Large D and moderate alpha clamp cleanly at 2.
+        assert_eq!(kswin_stat_size(0.5, 0.9), 2);
+        assert_eq!(kswin_window_size(2), 6);
+
+        // Overflowing tiny D saturates instead of wrapping.
+        assert_eq!(kswin_stat_size(1e-4, 1e-200), usize::MAX);
+        assert_eq!(kswin_window_size(usize::MAX), usize::MAX);
     }
 }

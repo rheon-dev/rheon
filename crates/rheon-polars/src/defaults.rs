@@ -128,6 +128,9 @@ fn derived(model: &AnyModel) -> Option<Value> {
             Some(json!({
                 "max_bandwidth": c.ring_for(),
                 "preavg_rows": c.window_for(),
+                "iv_pilot": c.kind == rheon_core::RcovKind::Kernel
+                    && c.bandwidth.is_none()
+                    && c.iv_floor.is_none(),
             }))
         }
         AnyModel::Marginal(m) => m.cfg().bins.as_ref().map(|b| match b.stat {

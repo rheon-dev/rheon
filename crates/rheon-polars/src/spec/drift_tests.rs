@@ -91,7 +91,10 @@ fn a_knob_without_its_switch_or_its_kind_is_refused() {
         "{err}"
     );
     let err = refused(r#", "drift_kind": "cusum", "drift_options": {"delta": 0.1}"#);
-    assert!(err.contains("\"cusum\" reads false_alarm_rate"), "{err}");
+    assert!(
+        err.contains("\"cusum\" reads false_alarm_rate, autocorr_adjust"),
+        "{err}"
+    );
     let err = refused(r#", "drift_options": {"delta": 0.1}"#);
     assert!(
         err.contains("\"page_hinkley\" reads cap, false_alarm_rate"),
@@ -254,10 +257,16 @@ fn each_kind_builds_its_detector() {
     let expected_cusum_h = rheon_core::cusum_threshold(1e-4, 0.5).unwrap();
     assert_eq!(
         built(r#", "drift_kind": "cusum""#),
-        DriftDetector::Cusum(rheon_core::Cusum::new(0.5, expected_cusum_h))
+        DriftDetector::Cusum(rheon_core::Cusum::with_autocorr_adjust(
+            0.5,
+            expected_cusum_h,
+            true
+        ))
     );
     assert_eq!(
-        built(r#", "drift_kind": "cusum", "drift_delta": 1, "drift_threshold": 4"#),
+        built(
+            r#", "drift_kind": "cusum", "drift_delta": 1, "drift_threshold": 4, "drift_options": {"autocorr_adjust": false}"#
+        ),
         DriftDetector::Cusum(rheon_core::Cusum::new(1.0, 4.0))
     );
     assert_eq!(
@@ -463,5 +472,85 @@ fn rivers_three_names_the_spec_uses_otherwise_are_refused_naming_ours() {
         passes(&format!(
             r#", "drift_kind": "{kind}", "drift_options": {{{extra}"{ours}": {value}}}"#
         ));
+    }
+}
+
+/// DRF-06: KSWIN sizes `stat_size` and `window_rows` from `(alpha, min_effect_size)`,
+/// validates `min_effect_size`, and refuses combining it with explicit `stat_size`
+/// or non-KSWIN kinds.
+#[test]
+fn drf06_kswin_min_effect_size_sizing_and_refusals() {
+    let built = |rest: &str| {
+        let mut s = spec(rest);
+        s.check().unwrap();
+        s.drift_detector().unwrap()
+    };
+    // Default alpha=1e-4, D=0.32 -> stat_size=97, window_size=291.
+    assert_eq!(
+        built(r#", "drift_kind": "kswin""#),
+        DriftDetector::Kswin(rheon_core::Kswin::new(rheon_core::KswinCfg {
+            alpha: 1e-4,
+            window_size: 291,
+            stat_size: 97,
+            seed: 0,
+            restart: true,
+        }))
+    );
+    // Scales automatically with false_alarm_rate and min_effect_size.
+    let r_tight = rheon_core::kswin_stat_size(1e-5, 0.32);
+    assert_eq!(
+        built(r#", "drift_kind": "kswin", "drift_options": {"false_alarm_rate": 1e-5}"#),
+        DriftDetector::Kswin(rheon_core::Kswin::new(rheon_core::KswinCfg {
+            alpha: 1e-5,
+            window_size: 3 * r_tight,
+            stat_size: r_tight,
+            seed: 0,
+            restart: true,
+        }))
+    );
+    let r_big_d = rheon_core::kswin_stat_size(1e-4, 0.5);
+    assert_eq!(
+        built(r#", "drift_kind": "kswin", "drift_options": {"min_effect_size": 0.5}"#),
+        DriftDetector::Kswin(rheon_core::Kswin::new(rheon_core::KswinCfg {
+            alpha: 1e-4,
+            window_size: 3 * r_big_d,
+            stat_size: r_big_d,
+            seed: 0,
+            restart: true,
+        }))
+    );
+    // Refusals: out-of-domain, combined with stat_size, combined with too-small window_rows, non-KSWIN.
+    for bad in ["0", "-0.1", "1", "1.5"] {
+        let err = refused(&format!(
+            r#", "drift_kind": "kswin", "drift_options": {{"min_effect_size": {bad}}}"#
+        ));
+        assert!(err.contains("min_effect_size"), "{bad}: {err}");
+    }
+    let err = refused(
+        r#", "drift_kind": "kswin", "drift_options": {"min_effect_size": 0.32, "stat_size": 30}"#,
+    );
+    assert!(
+        err.contains("min_effect_size") && err.contains("stat_size"),
+        "{err}"
+    );
+    let err = refused(
+        r#", "drift_kind": "kswin", "drift_options": {"min_effect_size": 0.32, "window_rows": 100}"#,
+    );
+    assert!(
+        err.contains("window_rows") && err.contains("stat_size"),
+        "{err}"
+    );
+    for kind in ["page_hinkley", "cusum", "adwin"] {
+        let err = refused(&format!(
+            r#", "drift_kind": "{kind}", "drift_options": {{"min_effect_size": 0.32}}"#
+        ));
+        assert!(err.contains("min_effect_size"), "{kind}: {err}");
+    }
+    // DRF-02: autocorr_adjust is CUSUM-only.
+    for kind in ["page_hinkley", "kswin", "adwin"] {
+        let err = refused(&format!(
+            r#", "drift_kind": "{kind}", "drift_options": {{"autocorr_adjust": true}}"#
+        ));
+        assert!(err.contains("autocorr_adjust"), "{kind}: {err}");
     }
 }

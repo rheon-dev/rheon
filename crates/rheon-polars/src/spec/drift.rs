@@ -56,7 +56,7 @@ impl DriftKind {
     pub fn options(self) -> &'static [&'static str] {
         match self {
             Self::PageHinkley => &["cap", "false_alarm_rate"],
-            Self::Cusum => &["false_alarm_rate"],
+            Self::Cusum => &["false_alarm_rate", "autocorr_adjust"],
             Self::Adwin => &[
                 "delta",
                 "false_alarm_rate",
@@ -79,6 +79,7 @@ impl DriftKind {
             Self::Kswin => &[
                 "alpha",
                 "false_alarm_rate",
+                "min_effect_size",
                 "window_rows",
                 "stat_size",
                 "seed",
@@ -163,14 +164,26 @@ pub struct DriftOptions {
     /// `(0, 1]`. Default 0.9.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub beta: Option<f64>,
+    /// CUSUM's AR(1) long-run variance scaling: scales standardized residuals
+    /// by `1 / sqrt((1 + rho_pos) / (1 - rho_pos))` using an EW lag-1
+    /// autocorrelation estimate clipped at 0 from below. Default `true`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub autocorr_adjust: Option<bool>,
     /// KSWIN's test level, in `(0, 1)`. Default 0.0001.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub alpha: Option<f64>,
+    /// KSWIN's minimum detectable two-sample KS distance `D` in `(0, 1)`, used
+    /// to derive `stat_size = ceil(ln(2 / alpha) / D^2)` (clamped >= 2) and
+    /// `window_rows = 3 * stat_size` when `stat_size` is not given. Default
+    /// 0.32 (a doubled-SD shift). Cannot be combined with explicit `stat_size`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_effect_size: Option<f64>,
     /// KSWIN's ring of rows, at least twice `stat_size`, river's
-    /// `window_size`. Default 100.
+    /// `window_size`. Default `3 * stat_size` (291 at `alpha = 1e-4, D = 0.32`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub window_rows: Option<u64>,
-    /// KSWIN's rows a sample, at least 1. Default 30.
+    /// KSWIN's rows a sample, at least 1. Default derived from `alpha` and
+    /// `min_effect_size` (97 at `alpha = 1e-4, D = 0.32`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stat_size: Option<u64>,
     /// KSWIN's draw's seed. Default 0.
@@ -245,7 +258,9 @@ impl DriftOptions {
             ("warm_start", self.warm_start.is_some()),
             ("drift_sigmas", self.drift_sigmas.is_some()),
             ("beta", self.beta.is_some()),
+            ("autocorr_adjust", self.autocorr_adjust.is_some()),
             ("alpha", self.alpha.is_some()),
+            ("min_effect_size", self.min_effect_size.is_some()),
             ("window_rows", self.window_rows.is_some()),
             ("stat_size", self.stat_size.is_some()),
             ("seed", self.seed.is_some()),
@@ -285,16 +300,37 @@ impl DriftOptions {
         }
     }
 
-    fn kswin(&self) -> KswinCfg {
+    pub(super) fn kswin(&self) -> KswinCfg {
         let d = KswinCfg::default();
+        let alpha = self.alpha.or(self.false_alarm_rate).unwrap_or(d.alpha);
+        let eff_d = self
+            .min_effect_size
+            .unwrap_or(rheon_core::DEFAULT_KSWIN_MIN_EFFECT_SIZE);
+        let derived_r = rheon_core::kswin_stat_size(alpha, eff_d);
+        let (stat_size, window_size) = match (self.stat_size, self.window_rows) {
+            (Some(r), Some(w)) => (
+                usize::try_from(r).unwrap_or(usize::MAX),
+                usize::try_from(w).unwrap_or(usize::MAX),
+            ),
+            (Some(r), None) => {
+                let r = usize::try_from(r).unwrap_or(usize::MAX);
+                (r, rheon_core::kswin_window_size(r))
+            }
+            (None, Some(w)) => {
+                let w = usize::try_from(w).unwrap_or(usize::MAX);
+                let r = if self.min_effect_size.is_some() {
+                    derived_r
+                } else {
+                    derived_r.min((w / 3).max(1))
+                };
+                (r, w)
+            }
+            (None, None) => (derived_r, rheon_core::kswin_window_size(derived_r)),
+        };
         KswinCfg {
-            alpha: self.alpha.or(self.false_alarm_rate).unwrap_or(d.alpha),
-            window_size: self
-                .window_rows
-                .map_or(d.window_size, |w| usize::try_from(w).unwrap_or(usize::MAX)),
-            stat_size: self
-                .stat_size
-                .map_or(d.stat_size, |r| usize::try_from(r).unwrap_or(usize::MAX)),
+            alpha,
+            window_size,
+            stat_size,
             seed: self.seed.unwrap_or(d.seed),
             restart: self.restart.unwrap_or(d.restart),
         }
@@ -355,7 +391,11 @@ impl Spec {
                 threshold,
                 self.drift_cap_or_default(),
             )),
-            DriftKind::Cusum => DriftDetector::Cusum(Cusum::new(delta, threshold)),
+            DriftKind::Cusum => DriftDetector::Cusum(Cusum::with_autocorr_adjust(
+                delta,
+                threshold,
+                o.autocorr_adjust.unwrap_or(true),
+            )),
             DriftKind::Adwin => DriftDetector::Adwin(Adwin::new(o.adwin())),
             DriftKind::Kswin => DriftDetector::Kswin(Kswin::new(o.kswin())),
             DriftKind::Ddm => DriftDetector::Ddm(ErrorRate {
@@ -688,11 +728,26 @@ impl Spec {
                          which control the same test level. Leave one out."
                     ));
                 }
+                if explicit.and_then(|e| e.min_effect_size).is_some()
+                    && explicit.and_then(|e| e.stat_size).is_some()
+                {
+                    no.refuse(format!(
+                        "spec {name:?}: drift_options sets both min_effect_size and stat_size, \
+                         since min_effect_size derives stat_size from the test level. Leave one \
+                         out."
+                    ));
+                }
                 open_unit(
                     no,
                     "alpha",
                     explicit.and_then(|e| e.alpha),
                     "the test's level, such as 0.0001",
+                );
+                open_unit(
+                    no,
+                    "min_effect_size",
+                    explicit.and_then(|e| e.min_effect_size),
+                    "the smallest two-sample KS distance to resolve, such as 0.32",
                 );
                 let c = o.kswin();
                 at_least(

@@ -155,12 +155,12 @@ for kind in streams:
 
 ```text
 break        page_hinkley           cusum           adwin           kswin
-mean                0 | 0           0 | 0           0 | 0           0 | 0
-variance      0 | 1 @3026     0 | 1 @3024     0 | 1 @3107           0 | 0
-slope               0 | 0           0 | 0           0 | 0           0 | 0
+mean                0 | 0           0 | 0           0 | 0           1 | 0
+variance      0 | 1 @3026     0 | 1 @3024     0 | 1 @3107     1 | 1 @3054
+slope               0 | 0           0 | 0           0 | 0           1 | 0
 ```
 
-Each cell shows `pre-break | post-break` flag counts plus the earliest post-break row. Across all 24,000 pre-break detector-rows, every detector holds zero false alarms at its calibrated default (`cap=4.0, drift_threshold=8.0` for `"page_hinkley"`, `1e-4` per-row Gaussian target for `"cusum"` and `"kswin"`, and `delta=0.002` with `range="window"` for `"adwin"`). On the permanent doubled-noise break, `"cusum"` catches it first in 24 rows, followed by `"page_hinkley"` (26 rows) and `"adwin"` (107 rows). Pass `drift_options={"false_alarm_rate": ...}` to tune sensitivity and false-alarm tolerance together.
+Each cell shows `pre-break | post-break` flag counts plus the earliest post-break row. Across the 2,000 shared pre-break rows, `"page_hinkley"`, `"cusum"`, and `"adwin"` produce zero false alarms, while `"kswin"` fires once on the shared pre-break residuals. On the permanent doubled-noise break, `"cusum"` catches it in 24 rows, `"page_hinkley"` in 26 rows, `"kswin"` in 54 rows, and `"adwin"` in 107 rows. Pass `drift_options={"false_alarm_rate": ...}` to tune sensitivity and false-alarm tolerance together.
 
 ## Date a break with a test run once
 

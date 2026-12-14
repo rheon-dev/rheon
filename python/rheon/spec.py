@@ -1138,27 +1138,42 @@ The diagnostics add, per slot:
        again after a flag, and ``drift_action`` applies to each:
 
        - ``"cusum"``, Page's (1954) tabular two-sided CUSUM on the
-         residual over ``sigma``, ``z``: ``C+ = max(0, C+ + d * (z - k))``
-         and ``C- = max(0, C- + d * (-z - k))``, ``d`` the row's clock
+         residual over ``sigma``, ``z``: ``C+ = max(0, C+ + d * (z_eff - k))``
+         and ``C- = max(0, C- + d * (-z_eff - k))``, ``d`` the row's clock
          step, a break where either passes ``h``. ``k`` is ``drift_delta``
          (default 0.5) and ``h`` is ``drift_threshold``, a clock parameter
-         as above. Without a clock column, leaving ``drift_threshold`` unset
-         derives ``h`` from ``drift_options["false_alarm_rate"]`` (default
-         ``1e-4`` per row on standard normal errors) by inverting Siegmund's
-         two-sided average-run-length formula: at ``k = 0.5`` the default
-         ``h`` is about 8.05 (average run length about 10,000 Gaussian rows,
-         ~10 flags per 100,000 Gaussian rows and ~100 per 100,000 Student's
-         t(3) rows). Lowering ``false_alarm_rate`` raises ``h`` and trades
+         as above. By default (``drift_options["autocorr_adjust"] = True``),
+         each slot tracks the exponentially weighted lag-1 autocorrelation
+         ``rho`` of its standardized residuals (decayed with the model's
+         half-life, cleared across clock gaps and session boundaries, and
+         clipped to ``[0, 0.99]`` so negative autocorrelation never loosens
+         the test) and divides ``z`` by the exact AR(1) long-run standard
+         deviation factor ``sqrt((1 + rho_pos) / (1 - rho_pos))`` to form
+         ``z_eff``. Without this scaling, Siegmund's white-noise calibration
+         inflates the false-alarm rate by roughly 17 times at ``rho = 0.3``
+         (and nearly 100 times at ``rho = 0.6``); with it enabled, positively
+         autocorrelated residuals stay at or below the target rate while
+         white-noise residuals remain well-calibrated. Passing
+         ``drift_options={"autocorr_adjust": False}`` sets ``z_eff = z`` and
+         reproduces Page's unadjusted recursion to the bit. Without a clock
+         column, leaving ``drift_threshold`` unset derives ``h`` from
+         ``drift_options["false_alarm_rate"]`` (default ``1e-4`` per row on
+         standard normal errors) by inverting Siegmund's two-sided
+         average-run-length formula: at ``k = 0.5`` the default ``h`` is
+         about 8.05 (average run length about 10,000 Gaussian rows, ~10 flags
+         per 100,000 white Gaussian rows and ~100 per 100,000 Student's t(3)
+         rows). Lowering ``false_alarm_rate`` raises ``h`` and trades
          detection speed for fewer false alarms. Setting ``drift_threshold``
          explicitly (cannot be combined with ``false_alarm_rate``) fixes
-         ``h`` directly: at ``k = 0.5`` on a row clock the average run on
-         standard normal errors is about 168 rows at ``h = 4`` and 465 at
-         ``h = 5`` (~215 flags per 100,000 Gaussian rows, ~420 on t(3)). On
-         a clock it depends on the steps, since ``d`` scales the noise as
-         well as the drift: at ``h = 5`` and a mean step of 1 it is 469 rows
-         at steps of 1, 79 at steps drawn from ``Exp(1)``, and 30 at steps
-         of 0.1 nine times in ten and 9.1 otherwise. Where a steady
-         false-alarm rate matters, use a regular clock or a row clock.
+         ``h`` directly: at ``k = 0.5`` on a row clock with
+         ``autocorr_adjust=False``, the average run on standard normal errors
+         is about 168 rows at ``h = 4`` and 465 at ``h = 5`` (~215 flags per
+         100,000 Gaussian rows, ~420 on t(3)). On a clock it depends on the
+         steps, since ``d`` scales the noise as well as the drift: at
+         ``h = 5`` and a mean step of 1 it is 469 rows at steps of 1, 79 at
+         steps drawn from ``Exp(1)``, and 30 at steps of 0.1 nine times in
+         ten and 9.1 otherwise. Where a steady false-alarm rate matters, use
+         a regular clock or a row clock.
        - ``"adwin"``, Bifet and Gavaldà's (2007) adaptive window on
          ``|resid|``, flag for flag river's ``drift.ADWIN``: an exponential
          histogram of the last rows (``max_buckets`` buckets of each size,
@@ -1232,29 +1247,43 @@ The diagnostics add, per slot:
          does. river's warning levels are not kept.
        - ``"kswin"``, Raab et al.'s (2020) windowed Kolmogorov-Smirnov
          test on ``|resid|``: a ring of the last ``window_rows`` rows
-         (default 100; river's ``window_size``), each row drawing ``stat_size`` (30) of the older
-         ones and comparing them with the newest ``stat_size`` by the
+         (river's ``window_size``), each row drawing ``stat_size`` of the
+         older ones and comparing them with the newest ``stat_size`` by the
          two-sample statistic ``D``; a break where its exact p-value is at
          most ``alpha`` (default ``1e-4``, matching the shared
          ``false_alarm_rate = 1e-4`` target; ``drift_options["false_alarm_rate"]``
          sets ``alpha`` directly and cannot be combined with ``alpha``) and
-         ``D > 0.1``, river's rule. The draw is seeded (``seed``, default 0;
-         SplitMix64 taken by Floyd's algorithm), so a stream draws the same
-         samples however it is chunked, and river's own draw is not
-         reproduced. Because the test compares ranks, its null rate is
-         distribution-free: at the default ``alpha = 1e-4`` and
-         ``stat_size = 30`` it flags about 6 to 8 times per 100,000
-         stationary rows on both Gaussian and Student's t(3) residuals.
-         Passing ``drift_options={"alpha": 0.005}`` reproduces river's
-         default (about 130 flags per 100,000 rows). Lowering ``alpha`` (or
-         ``false_alarm_rate``) raises the required KS separation and trades
-         detection delay for fewer false alarms.
+         ``D > 0.1``, river's rule. By the two-sample Kolmogorov-Smirnov
+         theorem, a test of size ``r`` against ``r`` at level ``alpha``
+         rejects near ``D ≈ sqrt(ln(2 / alpha) / r)``. When ``stat_size`` is
+         left out, rheon derives ``stat_size = max(2, ceil(ln(2 / alpha) /
+         min_effect_size**2))`` from ``drift_options["min_effect_size"]``
+         (default ``0.32``, the KS distance on ``|N(0, 1)|`` of a doubled
+         standard deviation; in ``(0, 1)``, cannot be combined with explicit
+         ``stat_size``) and sets ``window_rows = 3 * stat_size`` when
+         ``window_rows`` is also left out (giving ``stat_size = 97`` and
+         ``window_rows = 291`` at the defaults, catching doubled-SD shifts
+         reliably at the same ``1e-4`` false-alarm rate). If ``window_rows``
+         is given without ``stat_size`` or ``min_effect_size``, ``stat_size``
+         is capped at ``max(1, window_rows // 3)``. The draw is seeded
+         (``seed``, default 0; SplitMix64 taken by Floyd's algorithm), so a
+         stream draws the same samples however it is chunked, and river's own
+         draw is not reproduced. Because the test compares ranks, its null
+         rate is distribution-free: at the defaults it flags about 4 to 8
+         times per 100,000 stationary rows on Gaussian, Student's t(3), and
+         AR(1) residuals alike. Passing
+         ``drift_options={"alpha": 0.005, "window_rows": 100, "stat_size": 30}``
+         reproduces river's defaults (about 130 flags per 100,000 rows).
+         Lowering ``alpha`` (or ``false_alarm_rate``) or ``min_effect_size``
+         enlarges the derived window and trades memory and detection delay
+         for sharper resolution or fewer false alarms.
 
        Detector settings go in ``drift_options``, including ``cap`` (for
-       ``"page_hinkley"``) and ``false_alarm_rate`` (for ``"page_hinkley"``,
-       ``"cusum"``, ``"adwin"`` and ``"kswin"``), and for non-clocked
-       detectors river's names except three that the spec uses for another
-       thing: river's ``clock`` is
+       ``"page_hinkley"``), ``autocorr_adjust`` (for ``"cusum"``),
+       ``min_effect_size`` (for ``"kswin"``), and ``false_alarm_rate`` (for
+       ``"page_hinkley"``, ``"cusum"``, ``"adwin"`` and ``"kswin"``), and
+       for non-clocked detectors river's names except three that the spec
+       uses for another thing: river's ``clock`` is
        ``scan_every_rows``, KSWIN's ``window_size`` is ``window_rows`` and
        DDM's ``drift_threshold`` is ``drift_sigmas``, and river's spelling
        of each is refused naming the spec's. A key the
