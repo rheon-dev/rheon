@@ -905,6 +905,14 @@ pub struct HoeffdingTreeClassifier {
     /// step it makes.
     #[serde(skip)]
     pending_w2: Option<f64>,
+    /// Legacy `2.1.0` split rules (unclipped cut grid, no causal observer
+    /// clipping, Gini range `1.0`, tie-arm bypass without null-split
+    /// enforcement, and `Hoeffding` null test), activated only when restoring a
+    /// schema `<= 73` state under `merit_preprune = true` (STC-01). Always
+    /// `false` on fresh schema-74 trees and omitted from serialization when
+    /// `false`.
+    #[serde(default, skip_serializing_if = "is_false")]
+    legacy_v210_split_rules: bool,
 }
 
 impl HoeffdingTreeClassifier {
@@ -920,7 +928,14 @@ impl HoeffdingTreeClassifier {
             labeled_weight: 0.0,
             rows_learned: 0,
             pending_w2: None,
+            legacy_v210_split_rules: false,
         })
+    }
+
+    /// Whether this tree runs the legacy `2.1.0` split rules (restored from a
+    /// schema `<= 73` state under `merit_preprune = true`).
+    pub fn is_legacy_v210_split_rules(&self) -> bool {
+        self.legacy_v210_split_rules
     }
 
     pub fn cfg(&self) -> &HoeffdingTreeClassifierCfg {
@@ -1783,7 +1798,8 @@ impl HoeffdingTreeClassifier {
             return None;
         }
         let kish = self.cfg.merit_preprune;
-        let (cut_lo, cut_hi) = split::cut_bounds(obs, &leaf.w2, lo, hi, kish);
+        let (cut_lo, cut_hi) =
+            split::cut_bounds(obs, &leaf.w2, lo, hi, kish && !self.legacy_v210_split_rules);
         let denom = (self.cfg.n_splits + 1) as f64;
         let bin_size = (cut_hi - cut_lo) / denom;
         let mut best: Option<SplitCand> = None;
@@ -1987,7 +2003,8 @@ impl HoeffdingTreeClassifier {
             return false;
         }
         scored.sort_by(|a, b| a.merit.total_cmp(&b.merit));
-        let range = split::split_range(self.cfg.split_criterion, classes, river);
+        let legacy = self.legacy_v210_split_rules;
+        let range = split::split_range(self.cfg.split_criterion, classes, river, legacy);
         let eps = ((range * range * libm::log(1.0 / self.cfg.delta)) / (2.0 * n_obs)).sqrt();
         let best_cand = &scored[scored.len() - 1];
         let best_m = best_cand.merit;
@@ -1998,7 +2015,8 @@ impl HoeffdingTreeClassifier {
         // breaks a tie between the top two features, the winner must still beat
         // the null split (`anova_passes || best_m > eps` under `ClassMeans`, or
         // `best_m > eps` under `Hoeffding`), and ranks only against a runner-up
-        // that itself beats the null.
+        // that itself beats the null. Restored schema <= 73 states keep all
+        // four `2.1.0` split rules together (`legacy_v210_split_rules`).
         let check_anova = |cand: &SplitCand| -> bool {
             let obs_all = self.leaves[li].obs.as_deref().expect("active observers");
             let f = cand.feature;
@@ -2010,12 +2028,14 @@ impl HoeffdingTreeClassifier {
             )
         };
         let best_anova_ok = self.cfg.merit_preprune
+            && !legacy
             && self.cfg.split_test == SplitTest::ClassMeans
             && best_m > 0.0
             && best_m <= eps
             && check_anova(best_cand);
         let best_beats_null = best_m > eps || (best_m > 0.0 && best_anova_ok);
         let second_anova_ok = if self.cfg.merit_preprune
+            && !legacy
             && best_beats_null
             && self.cfg.split_test == SplitTest::ClassMeans
             && let Some(sc) = second_cand
@@ -2034,6 +2054,7 @@ impl HoeffdingTreeClassifier {
             eps,
             self.cfg.tau,
             self.cfg.merit_preprune,
+            legacy,
             best_anova_ok,
             second_anova_ok,
         );
@@ -2332,13 +2353,14 @@ impl OnlineModel for HoeffdingTreeClassifier {
             } else {
                 0.0
             };
-            let clip_span = if self.cfg.merit_preprune && w2_tot > 0.0 {
-                let w_tot: f64 = obs[..nc].iter().map(|o| o.n).sum();
-                let n_eff = crate::hoeffding_tree_regressor::qo::kish_n(w_tot, w2_tot);
-                split::clip_span_sd(n_eff)
-            } else {
-                None
-            };
+            let clip_span =
+                if self.cfg.merit_preprune && !self.legacy_v210_split_rules && w2_tot > 0.0 {
+                    let w_tot: f64 = obs[..nc].iter().map(|o| o.n).sum();
+                    let n_eff = crate::hoeffding_tree_regressor::qo::kish_n(w_tot, w2_tot);
+                    split::clip_span_sd(n_eff)
+                } else {
+                    None
+                };
             if hurdle && !*plain_nb {
                 let mut j = 0usize;
                 for (f, &xf) in x.iter().enumerate().take(k) {
@@ -2511,12 +2533,15 @@ impl OnlineModel for HoeffdingTreeClassifier {
                         }
                     }
                 }
-                // Schema 73's loader (PLAN 695 & review 2026-12-11 TREE-04):
-                // under `merit_preprune`, `last_split_attempt` moves from total
-                // leaf weight onto the observed rows' scale, and `split_test`
-                // pins to 2.1.0's `Hoeffding` null test.
+                // Schema 73's loader (PLAN 695 & review 2026-12-11 TREE-04,
+                // STC-01): under `merit_preprune`, `last_split_attempt` moves
+                // from total leaf weight onto the observed rows' scale, and all
+                // four `2.1.0` split rules pin together (`Hoeffding` null test,
+                // tie-arm bypass, Gini range `1.0`, unclipped cut grid and
+                // unclipped observers).
                 if s.schema_version < 74 && m.cfg.merit_preprune {
                     m.cfg.split_test = SplitTest::Hoeffding;
+                    m.legacy_v210_split_rules = true;
                     for lf in &mut m.leaves {
                         let (w_at, w2_at) = match lf.obs.as_deref() {
                             Some(obs) if obs.len() >= nc => {

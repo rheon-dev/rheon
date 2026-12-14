@@ -550,3 +550,80 @@ fn spl02_early_gross_outlier_preserves_splitting_and_tail_rmse() {
         sgt.total_leaves()
     );
 }
+
+#[test]
+fn spl05_ordinal_levels_within_max_slots_stay_distinct_at_freeze() {
+    // SPL-05: 20-level ordinal feature x0 in 0..20 (within max_slots = 32):
+    // freezing the exact-points observer must keep all 20 levels in distinct
+    // buckets (radius <= 1.0) rather than merging adjacent pairs at ~0.25 sd,
+    // preserving exact cuts like 3|4 and power-of-two scale equivariance.
+    let mut ob = QoObserver::new_adaptive_provisional();
+    for i in 0..200 {
+        let x0 = (i % 20) as f64;
+        let y = if x0 > 3.5 { 1.0 } else { 0.0 };
+        ob.update_adaptive(x0, y, 1.0, 1.0, 32);
+    }
+    assert_eq!(ob.slots.len(), 20);
+    assert!(ob.freeze_if_provisional(32));
+    assert_eq!(
+        ob.slots.len(),
+        20,
+        "all 20 ordinal levels must remain distinct after freeze"
+    );
+    assert!(
+        ob.adaptive.unwrap().radius <= 1.0,
+        "frozen radius must be <= min_gap (1.0), got {:?}",
+        ob.adaptive
+    );
+    let cand = ob
+        .best_split(5.0, true)
+        .expect("step at 3.5 must be found exactly");
+    assert!(
+        cand.threshold > 3.0 && cand.threshold < 4.0,
+        "expected cut between 3 and 4, got {}",
+        cand.threshold
+    );
+
+    // End-to-end tree on y = 1{x0 > 3.5} + 0.1 * e, x0 uniform on 0..20:
+    // matches exact fixed radius=0.25 RMSE and stays bit-identical under * 16.0.
+    let next_norm = |rng: &mut SplitMix| -> f64 {
+        let u1 = rng.next_f64().clamp(1e-12, 1.0 - 1e-12);
+        let u2 = rng.next_f64();
+        (-2.0 * u1.ln()).sqrt() * (std::f64::consts::TAU * u2).cos()
+    };
+    let run = |radius: Option<f64>, scale: f64| -> (f64, Vec<u64>) {
+        let mut rng = SplitMix::new(8055);
+        let mut m = HoeffdingTreeRegressor::new(HoeffdingTreeRegressorCfg {
+            n_features: 1,
+            n_targets: 1,
+            radius,
+            ..Default::default()
+        })
+        .unwrap();
+        let mut sq = 0.0;
+        let mut cnt = 0usize;
+        let mut bits = Vec::with_capacity(2_000);
+        for i in 0..2_000 {
+            let lvl = (rng.next_u64() % 20) as f64;
+            let y = if lvl > 3.5 { 1.0 } else { 0.0 } + 0.1 * next_norm(&mut rng);
+            let p = m.step(&[lvl * scale], &[Some(y)], 1.0, 1.0).pred[0];
+            bits.push(p.to_bits());
+            if i >= 200 && p.is_finite() {
+                sq += (y - p) * (y - p);
+                cnt += 1;
+            }
+        }
+        ((sq / cnt as f64).sqrt(), bits)
+    };
+    let (rmse_auto, bits_1) = run(None, 1.0);
+    let (rmse_fixed, _) = run(Some(0.25), 1.0);
+    let (_, bits_16) = run(None, 16.0);
+    assert_eq!(
+        bits_1, bits_16,
+        "ordinal freeze must stay bit-identical under power-of-two feature scaling"
+    );
+    assert!(
+        rmse_auto <= rmse_fixed + 0.015,
+        "adaptive ordinal RMSE {rmse_auto:.4} should match exact-cut fixed RMSE {rmse_fixed:.4}"
+    );
+}

@@ -276,15 +276,22 @@ fn spread_only_split_is_found_via_hoeffding_fallback() {
 /// (0.5 for binary, 2/3 for 3-class); river mode keeps `1.0`.
 #[test]
 fn gini_range_is_one_minus_inv_c_under_merit_preprune_and_one_in_river_mode() {
-    assert_eq!(split_range(SplitCriterion::Gini, 2, false), 0.5);
-    assert!((split_range(SplitCriterion::Gini, 3, false) - 2.0 / 3.0).abs() < 1e-15);
-    assert_eq!(split_range(SplitCriterion::Gini, 2, true), 1.0);
-    assert_eq!(split_range(SplitCriterion::Gini, 3, true), 1.0);
+    assert_eq!(split_range(SplitCriterion::Gini, 2, false, false), 0.5);
+    assert!((split_range(SplitCriterion::Gini, 3, false, false) - 2.0 / 3.0).abs() < 1e-15);
+    assert_eq!(split_range(SplitCriterion::Gini, 2, true, false), 1.0);
+    assert_eq!(split_range(SplitCriterion::Gini, 3, true, false), 1.0);
+    // Legacy 2.1.0 pin restores Gini range 1.0 while keeping Hellinger sqrt(2).
+    assert_eq!(split_range(SplitCriterion::Gini, 2, false, true), 1.0);
+    assert_eq!(split_range(SplitCriterion::Gini, 3, false, true), 1.0);
     assert_eq!(
-        split_range(SplitCriterion::Hellinger, 2, false),
+        split_range(SplitCriterion::Hellinger, 2, false, true),
         std::f64::consts::SQRT_2
     );
-    assert_eq!(split_range(SplitCriterion::Hellinger, 2, true), 1.0);
+    assert_eq!(
+        split_range(SplitCriterion::Hellinger, 2, false, false),
+        std::f64::consts::SQRT_2
+    );
+    assert_eq!(split_range(SplitCriterion::Hellinger, 2, true, false), 1.0);
 }
 
 /// TREE-01 both sides of `tau`: tied informative features split when
@@ -300,6 +307,32 @@ fn should_split_respects_both_sides_of_tau_and_beats_null() {
         0.05,
         true,
         false,
+        false,
+        false
+    ));
+    // Legacy 2.1.0 pin restores the tie-arm bypass when second > 0.
+    assert!(should_split(
+        0.002,
+        Some(0.001),
+        0.04,
+        0.05,
+        true,
+        true,
+        false,
+        false
+    ));
+    // Legacy 2.1.0 pin still blocks single-feature / zero-runner-up noise.
+    assert!(!should_split(
+        0.002, None, 0.04, 0.05, true, true, false, false
+    ));
+    assert!(!should_split(
+        0.002,
+        Some(0.0),
+        0.04,
+        0.05,
+        true,
+        true,
+        false,
         false
     ));
     // River mode splits the same tie.
@@ -308,6 +341,7 @@ fn should_split_respects_both_sides_of_tau_and_beats_null() {
         Some(0.001),
         0.04,
         0.05,
+        false,
         false,
         false,
         false
@@ -319,6 +353,7 @@ fn should_split_respects_both_sides_of_tau_and_beats_null() {
         0.04,
         0.05,
         true,
+        false,
         true,
         true
     ));
@@ -328,6 +363,7 @@ fn should_split_respects_both_sides_of_tau_and_beats_null() {
         0.04,
         0.02,
         true,
+        false,
         true,
         true
     ));
@@ -339,11 +375,14 @@ fn should_split_respects_both_sides_of_tau_and_beats_null() {
         0.04,
         0.02,
         true,
+        false,
         true,
         false
     ));
     // Zero-merit cut never splits even if ANOVA passed.
-    assert!(!should_split(0.0, None, 0.04, 0.05, true, true, false));
+    assert!(!should_split(
+        0.0, None, 0.04, 0.05, true, false, true, false
+    ));
 }
 
 /// TREE-05: under `merit_preprune`, `cut_bounds` restricts candidate thresholds
@@ -545,5 +584,97 @@ fn spl03_multi_feature_weak_signal_splits_without_waiting_for_tau() {
         tied.n_leaves(),
         1,
         "two identical informative features with tau=0 must still wait"
+    );
+}
+
+/// STC-01: loading a schema <= 73 `merit_preprune = true` classifier restores
+/// all four `2.1.0` split rules together (Hoeffding test, tie-arm bypass, Gini
+/// range 1.0, unclipped cuts and unclipped observers) and preserves them across
+/// save/load round-trips, while fresh schema-74 trees keep the new rules.
+#[test]
+fn stc01_schema_73_restore_pins_all_four_v210_split_rules_consistently() {
+    let mut fresh = HoeffdingTreeClassifier::new(HoeffdingTreeClassifierCfg {
+        n_features: 2,
+        n_classes: 2,
+        grace_period: 50.0,
+        delta: 1e-7,
+        tau: 0.05,
+        split_criterion: SplitCriterion::Gini,
+        ..Default::default()
+    })
+    .unwrap();
+    assert!(!fresh.is_legacy_v210_split_rules());
+
+    let mut rng = 5501u64;
+    for i in 0..40 {
+        let c = i % 2;
+        let x = [next_norm(&mut rng), next_norm(&mut rng)];
+        fresh.step(&x, &[Some(c as f64)], 1.0, 1.0);
+    }
+
+    // Stamp the saved state as schema 73 (v2.1.0) and restore.
+    let mut st = fresh.state();
+    st.schema_version = 73;
+    let mut legacy = HoeffdingTreeClassifier::restore(&st).unwrap();
+    assert!(legacy.is_legacy_v210_split_rules());
+    assert_eq!(legacy.cfg().split_test, SplitTest::Hoeffding);
+
+    // Round-tripping the restored legacy state at schema 74 keeps the pin.
+    let resaved = legacy.state();
+    assert_eq!(resaved.schema_version, crate::SCHEMA_VERSION);
+    let legacy_rt = HoeffdingTreeClassifier::restore(&resaved).unwrap();
+    assert!(legacy_rt.is_legacy_v210_split_rules());
+    assert_eq!(legacy_rt.cfg().split_test, SplitTest::Hoeffding);
+
+    // Fresh schema-74 tree round-trips with the pin OFF.
+    let fresh_rt = HoeffdingTreeClassifier::restore(&fresh.state()).unwrap();
+    assert!(!fresh_rt.is_legacy_v210_split_rules());
+
+    // 1. Observer clipping is OFF under the 2.1.0 pin (outlier 200.0 is kept raw),
+    //    while fresh schema-74 clips it.
+    fresh.step(&[200.0, 0.0], &[Some(0.0)], 1.0, 1.0);
+    legacy.step(&[200.0, 0.0], &[Some(0.0)], 1.0, 1.0);
+    let fresh_max = fresh.leaves[0].obs.as_deref().unwrap()[0].max;
+    let legacy_max = legacy.leaves[0].obs.as_deref().unwrap()[0].max;
+    assert!(
+        fresh_max < 25.0,
+        "fresh tree should clip 200.0, got {fresh_max}"
+    );
+    assert_eq!(
+        legacy_max, 200.0,
+        "legacy 2.1.0 tree must keep raw max 200.0"
+    );
+
+    // 2. Tie-arm bypass on pure noise with 2 features: legacy 2.1.0 splits once
+    //    eps < tau (~3,300 rows under Gini range 1.0), whereas fresh schema-74
+    //    never splits pure noise.
+    let mut noise_fresh = HoeffdingTreeClassifier::new(HoeffdingTreeClassifierCfg {
+        n_features: 2,
+        n_classes: 2,
+        grace_period: 200.0,
+        delta: 1e-7,
+        tau: 0.05,
+        split_criterion: SplitCriterion::Gini,
+        ..Default::default()
+    })
+    .unwrap();
+    let mut st_n = noise_fresh.state();
+    st_n.schema_version = 73;
+    let mut noise_legacy = HoeffdingTreeClassifier::restore(&st_n).unwrap();
+    let mut rng2 = 5502u64;
+    for _ in 0..4_500 {
+        let c = (next_u64(&mut rng2) & 1) as f64;
+        let x = [next_norm(&mut rng2), next_norm(&mut rng2)];
+        noise_fresh.step(&x, &[Some(c)], 1.0, 1.0);
+        noise_legacy.step(&x, &[Some(c)], 1.0, 1.0);
+    }
+    assert_eq!(
+        noise_fresh.n_leaves(),
+        1,
+        "fresh schema-74 tree must not split pure noise"
+    );
+    assert!(
+        noise_legacy.n_leaves() > 1,
+        "legacy 2.1.0 restored tree must retain 2.1.0 tie-arm split behavior"
     );
 }

@@ -389,8 +389,8 @@ pub use krls::{
 };
 pub use lasso::{Lasso, LassoCfg};
 pub use leaf_linear::{
-    LeafLinear, LeafLinearCfg, LeafLinearKind, LeafQuantileCfg, LeafQuantiles,
-    LocalConformalInterval, RegLeafPrediction,
+    LEAF_QUANTILE_DEFAULT_RELATIVE_ACCURACY, LeafLinear, LeafLinearCfg, LeafLinearKind,
+    LeafQuantileCfg, LeafQuantiles, LocalConformalInterval, RegLeafPrediction,
 };
 pub use lincon::LinearConstraints;
 pub use margbins::{

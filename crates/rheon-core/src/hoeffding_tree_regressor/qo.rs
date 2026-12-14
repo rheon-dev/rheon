@@ -969,7 +969,14 @@ impl QoObserver {
             let first_x = self.slots.first().unwrap().x_mean;
             let last_x = self.slots.last().unwrap().x_mean;
             let r_floor = safe_radius_floor(first_x.abs().max(last_x.abs()));
-            let mut r = match slots_x_scale(&self.slots) {
+            let mut min_gap = f64::INFINITY;
+            for pair in self.slots.windows(2) {
+                let g = abs_diff_finite(pair[0].x_mean, pair[1].x_mean);
+                if g > 0.0 && g < min_gap {
+                    min_gap = g;
+                }
+            }
+            let r_scale = match slots_x_scale(&self.slots) {
                 Some(scale) => {
                     let raw = c * scale;
                     if raw.is_finite() && raw > 0.0 {
@@ -979,6 +986,15 @@ impl QoObserver {
                     }
                 }
                 None => (abs_diff_finite(first_x, last_x) / (max_slots as f64)).max(r_floor),
+            };
+            // SPL-05: when all observed values already fit as exact distinct
+            // points (`slots.len() <= max_slots`), cap the frozen radius at
+            // `pow2_floor(min_gap)` so adjacent ordinal/discrete levels do not
+            // merge at the freeze while staying power-of-two scale equivariant.
+            let mut r = if min_gap.is_finite() && min_gap > 0.0 {
+                r_scale.min(pow2_floor(min_gap)).max(r_floor)
+            } else {
+                r_scale
             };
             while r > r_floor && slot_index(first_x, r) == slot_index(last_x, r) {
                 let half = r * 0.5;

@@ -345,3 +345,33 @@ fn a_store_holds_its_live_buckets_alone() {
     assert_eq!(d.buckets_len(), 3);
     assert!(d.has_shape(true));
 }
+
+#[test]
+fn ceiling_collapse_marks_upper_bucket_and_roundtrips_cleanly() {
+    let m = Mapping::new(0.02).unwrap();
+    let mut d = DdSketch::default();
+    for x in [1.0, 2.0, 4.0, 8.0, 16.0] {
+        d.add(&m, Slot::of(&m, x), 1.0, false);
+    }
+    assert!(d.pos.collapse_highest());
+    assert!(d.collapsed());
+    assert!(d.pos.ceiling().is_some());
+    assert!(d.has_shape(false));
+    // Central quantile lands on an uncollapsed bucket; extreme upper quantile
+    // lands in the collapsed ceiling bucket and returns NaN.
+    let reads = d.reads(&[0.5, 0.99]);
+    assert!(reads[0].unwrap().0.is_finite());
+    assert!(reads[1].unwrap().0.is_nan());
+    // Higher values clamp to the ceiling instead of creating new buckets.
+    let len_before = d.buckets_len();
+    d.add(&m, Slot::of(&m, 1024.0), 1.0, false);
+    assert_eq!(d.buckets_len(), len_before);
+    // Serde roundtrip preserves ceiling and rejects a corrupted ceiling.
+    let json = serde_json::to_string(&d).unwrap();
+    let mut back: DdSketch = serde_json::from_str(&json).unwrap();
+    back.refill(&m);
+    assert_eq!(back, d);
+    assert!(back.has_shape(false));
+    back.pos.ceiling = back.pos.keys[0];
+    assert!(!back.has_shape(false));
+}

@@ -73,6 +73,7 @@ impl Scratch {
             ys,
             r,
             sig,
+            noise_sig,
             zs,
             tn,
             infl,
@@ -95,6 +96,7 @@ impl Scratch {
         for v in [
             r,
             sig,
+            noise_sig,
             zs,
             tn,
             infl,

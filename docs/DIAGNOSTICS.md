@@ -434,7 +434,7 @@ DDM and EDDM require `error_above` (the `|resid|` cutoff defining an error, in t
 
 | field | estimator | robust to |
 |---|---|---|
-| `se_coef` (`emit_se_coef`) | $\sigma \sqrt{\operatorname{diag}(M)}$ ($M$ = inverse Gram over $n_{\text{kish}}$, $\sigma$ the row's `sigma`); posterior SE on `kalman` | homoskedastic, independent residuals only |
+| `se_coef` (`emit_se_coef`) | $s \sqrt{\operatorname{diag}(M)}$ ($M$ = inverse Gram over $n_{\text{kish}}$, $s = \sqrt{S}$ the noise scale without the next-row predictive factor $\varepsilon$ under `error_inflation_form="bound"`, or the row's `sigma` otherwise); posterior SE on `kalman` | homoskedastic, independent residuals only |
 | `se_coef_hc0` (`emit_robust_se`) | sandwich $(B + P)^{-1} M (B + P)^{-1}$ ($B$ = weighted Gram of $(1, x)$, $P$ the fit's penalty, $M$ from raw out-of-sample residual $e^2$, matching $e_{\text{in}} / (1 - h)$ — White's 1980 sandwich with HC3 meat) | heteroskedasticity (spread varying with features) |
 | `se_coef_hc2` (`robust_se_types` holding `"hc2"`) | sandwich dividing each residual by its row's `error_inflation`, $M = \sum w^2 (e / \varepsilon)^2 z z^\top$ (`ewridge`, `rls` only) | heteroskedasticity without out-of-sample estimation-error inflation |
 | `se_coef_hac` (`emit_robust_se`) | primary sandwich plus Newey-West lag products up to `robust_se_lags` weighted by $1 - l / (L + 1)$; under a declared horizon, the lags in `hac_kernel`'s window | heteroskedasticity and serial correlation up to $L$ rows |

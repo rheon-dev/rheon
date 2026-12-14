@@ -4554,7 +4554,13 @@ class TestEwRidgeSeCoefIsStatsmodels:
             X = sm.add_constant(x[: i + 1])
             fit = sm.WLS(y[: i + 1], X, weights=np.ones(i + 1)).fit()
             want = np.sqrt(np.diag(fit.cov_params() / fit.scale))
-            np.testing.assert_allclose(np.asarray(se[i]) / sigma[i], want, rtol=1e-6)
+            # Under the default bound warm-up, `sigma = eps * sqrt(S)` carries
+            # the next-row predictive leverage factor `eps = sqrt(1 + p / (i - p - 1))`
+            # (`p = 3` coefficients, `i` learned rows before row `i`), while
+            # `se_coef` reads the noise scale `sqrt(S)` directly (RDG-03).
+            eps = np.sqrt(1.0 + 3.0 / (i - 3.0 - 1.0))
+            noise_sd = sigma[i] / eps
+            np.testing.assert_allclose(np.asarray(se[i]) / noise_sd, want, rtol=1e-6)
             checked += 1
         assert checked == 3
 

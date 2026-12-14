@@ -889,7 +889,13 @@ impl RegTree {
         {
             let pred_pre = self.predict_leaf(li, x, cfg);
             if pred_pre.is_finite() {
-                self.leaf_quantiles[li].update(y - pred_pre, w, map, qcfg.max_bins);
+                self.leaf_quantiles[li].update_band(
+                    y - pred_pre,
+                    w,
+                    map,
+                    qcfg.max_bins,
+                    &cfg.leaf_interval,
+                );
             }
         }
         if self.leaf_conformal.is_some() && has_mean {

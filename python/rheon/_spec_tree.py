@@ -11,7 +11,6 @@ from typing import Any, Literal, Unpack
 
 from rheon._kwargs import CommonKwargs
 from rheon._spec import _SKIPPED_WHEN_ABSENT, TargetList, _checked, _common
-from rheon._spec_ddsketch import DDSKETCH_RELATIVE_ACCURACY
 from rheon._spec_words import quoted
 from rheon._warnings import ReadinessWarning, _user_stacklevel
 
@@ -56,7 +55,7 @@ _SKIPPED_WHEN_ABSENT["hoeffding_tree_regressor"] = frozenset(
         "leaf_l2",
         "leaf_ridge",
         "leaf_standardize",
-        "model_selector_decay",
+        "leaf_selector_decay",
         "leaf_interval",
         "leaf_relative_accuracy",
         "leaf_max_bins",
@@ -384,7 +383,7 @@ def hoeffding_tree_classifier(
 
     .. code-block:: text
 
-        tail accuracy: 0.95
+        tail accuracy: 0.99
 
     .. rubric:: See also
 
@@ -440,9 +439,9 @@ def hoeffding_tree_regressor(
     leaf_l2: float = 0.0,
     leaf_ridge: float = 1.0,
     leaf_standardize: bool = True,
-    model_selector_decay: float = 0.95,
+    leaf_selector_decay: float = 0.95,
     leaf_interval: float | list[float] | None = None,
-    leaf_relative_accuracy: float = DDSKETCH_RELATIVE_ACCURACY,
+    leaf_relative_accuracy: float | None = None,
     leaf_max_bins: int = 128,
     leaf_interval_kind: Literal["quantile", "conformal"] = "quantile",
     leaf_conformal_window_rows: int | None = None,
@@ -588,7 +587,7 @@ def hoeffding_tree_regressor(
         perceptron is then river's ``LinearRegression`` with an ``SGD``
         optimizer, and ridge is the batch ridge fit with an unpenalized
         intercept.
-    ``model_selector_decay``
+    ``leaf_selector_decay``
         ``"adaptive"``'s fading factor ``rho`` in ``(0, 1]`` for the squared
         error of the mean and of the model. Default ``0.95``, river's.
     ``leaf_interval``
@@ -600,7 +599,9 @@ def hoeffding_tree_regressor(
         reads ``[pred + q(alpha / 2), pred + q(1 - alpha / 2)]`` where
         ``alpha = 1 - coverage``; a leaf's sketch starts empty at its split
         and describes the leaf's residual distribution without a coverage
-        guarantee. Under ``leaf_interval_kind="conformal"``, each target
+        guarantee. Bounds are null until the leaf has a residual or whenever a
+        requested quantile falls inside a collapsed bucket. Under
+        ``leaf_interval_kind="conformal"``, each target
         calibrates locally scaled normalized conformal scores
         ``|y - pred| / s(leaf)`` over a sliding window of
         ``leaf_conformal_window_rows`` positive-weight rows, where ``s(leaf)``
@@ -614,13 +615,18 @@ def hoeffding_tree_regressor(
         ``s(leaf)`` is undefined or zero, or before the window holds enough
         scores to identify the requested coverage. Default ``None``.
     ``leaf_relative_accuracy``
-        The sketch's relative accuracy, at least ``1e-6`` and below 1.
-        Default ``tanh(1/128)``, about ``0.0078``. Only with
-        ``leaf_interval`` under ``leaf_interval_kind="quantile"``.
+        The sketch's relative accuracy, at least ``1e-6`` and below 1, or
+        ``None`` (default) for ``0.02``. Only with ``leaf_interval`` under
+        ``leaf_interval_kind="quantile"``.
     ``leaf_max_bins``
-        The most buckets a leaf's sketch keeps, at least 4; past it the
-        buckets nearest zero merge. Default ``128``. Only with
-        ``leaf_interval`` under ``leaf_interval_kind="quantile"``.
+        The most buckets a leaf's sketch keeps, at least 4. Past it, extreme
+        buckets outside the requested ``leaf_interval`` coverage band (beyond
+        ``(1 + max(leaf_interval)) / 2`` in either tail and inside the gap
+        between ``(1 - min(leaf_interval)) / 2`` and
+        ``(1 + min(leaf_interval)) / 2``) merge first so requested levels stay
+        resolved; a level whose quantile still lands in a collapsed bucket is
+        reported as null. Default ``128``. Only with ``leaf_interval`` under
+        ``leaf_interval_kind="quantile"``.
     ``leaf_interval_kind``
         How ``leaf_interval`` constructs its bounds: ``"quantile"`` (default,
         per-leaf residual sketch) or ``"conformal"`` (locally scaled
@@ -692,7 +698,7 @@ def hoeffding_tree_regressor(
     ``"adaptive"`` (``z`` the row's features, standardized by the leaf's
     running means and spreads under ``leaf_standardize``, and ``y`` the
     target likewise; ``eta = leaf_learning_rate``, ``l2 = leaf_l2``,
-    ``rho = model_selector_decay``):
+    ``rho = leaf_selector_decay``):
 
     .. code-block:: text
 
@@ -749,7 +755,7 @@ def hoeffding_tree_regressor(
 
     .. code-block:: text
 
-        tail MAE: 0.19
+        tail MAE: 0.13
 
     .. rubric:: See also
 
@@ -775,11 +781,9 @@ def hoeffding_tree_regressor(
         "leaf_l2": None if leaf_l2 == 0.0 else leaf_l2,
         "leaf_ridge": None if leaf_ridge == 1.0 else leaf_ridge,
         "leaf_standardize": None if leaf_standardize else False,
-        "model_selector_decay": None if model_selector_decay == 0.95 else model_selector_decay,
+        "leaf_selector_decay": None if leaf_selector_decay == 0.95 else leaf_selector_decay,
         "leaf_interval": leaf_interval,
-        "leaf_relative_accuracy": (
-            None if leaf_relative_accuracy == DDSKETCH_RELATIVE_ACCURACY else leaf_relative_accuracy
-        ),
+        "leaf_relative_accuracy": leaf_relative_accuracy,
         "leaf_max_bins": None if leaf_max_bins == 128 else leaf_max_bins,
         "leaf_interval_kind": None if leaf_interval_kind == "quantile" else leaf_interval_kind,
         "leaf_conformal_window_rows": leaf_conformal_window_rows,

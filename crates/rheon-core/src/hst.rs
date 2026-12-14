@@ -144,25 +144,32 @@ impl HalfSpaceTreesCfg {
         (self.n_features as u64).saturating_add(1).saturating_mul(8)
     }
 
-    /// Fixed per-group serialized state bytes (mass arrays + counters + `2k`
+    /// Checked per-group serialized state bytes (mass arrays + counters + `2k`
     /// learned limits when learning limits; splits are rebuilt deterministically
-    /// from seed on restore).
-    pub fn state_bytes(&self) -> u64 {
+    /// from seed on restore), returning `None` on 64-bit integer overflow.
+    pub fn checked_state_bytes(&self) -> Option<u64> {
         if self.height > HST_MAX_HEIGHT {
-            return u64::MAX;
+            return None;
         }
         let n_nodes = (1u64 << (self.height + 1)) - 1;
         let learned = if self.has_learned_limits() {
-            (self.n_features as u64).saturating_mul(16)
+            (self.n_features as u64).checked_mul(16)?
         } else {
             0
         };
         (self.n_trees as u64)
-            .saturating_mul(n_nodes)
-            .saturating_mul(16)
-            .saturating_add(25)
-            .saturating_add(if self.window_clock.is_some() { 64 } else { 0 })
-            .saturating_add(learned)
+            .checked_mul(n_nodes)?
+            .checked_mul(16)?
+            .checked_add(25)?
+            .checked_add(if self.window_clock.is_some() { 64 } else { 0 })?
+            .checked_add(learned)
+    }
+
+    /// Fixed per-group serialized state bytes (mass arrays + counters + `2k`
+    /// learned limits when learning limits; splits are rebuilt deterministically
+    /// from seed on restore).
+    pub fn state_bytes(&self) -> u64 {
+        self.checked_state_bytes().unwrap_or(u64::MAX)
     }
 
     /// Maximum number of first-window rows held in the temporary warm-up buffer
@@ -262,19 +269,32 @@ impl HalfSpaceTreesCfg {
         ));
         if self.n_trees > 0 && self.height >= 1 && self.height <= HST_MAX_HEIGHT {
             let cap = self.cap_bytes();
-            let bytes = if self.has_learned_limits() {
-                self.state_bytes().saturating_add(self.warm_row_bytes())
-            } else {
-                self.state_bytes()
-            };
-            if cap > 0 && bytes > cap {
-                no.refuse(format!(
-                    "half_space_trees: state holds {bytes} bytes for {} trees of height {}, past \
-                     {cap_w0}. Lower n_trees or height, or raise max_state_bytes.",
-                    self.n_trees,
-                    self.height,
-                    cap_w0 = crate::cap_words::cap_of(cap)
-                ));
+            let checked = self.checked_state_bytes().and_then(|sb| {
+                if self.has_learned_limits() {
+                    sb.checked_add(self.warm_row_bytes())
+                } else {
+                    Some(sb)
+                }
+            });
+            match checked {
+                None => {
+                    no.refuse(format!(
+                        "half_space_trees: state for {} trees of height {} overflows a 64-bit \
+                         byte count. Lower n_trees or height.",
+                        self.n_trees, self.height
+                    ));
+                }
+                Some(bytes) if cap > 0 && bytes > cap => {
+                    no.refuse(format!(
+                        "half_space_trees: state holds {bytes} bytes for {} trees of height {}, \
+                         past {cap_w0}. Lower n_trees or height, or {}.",
+                        self.n_trees,
+                        self.height,
+                        crate::cap_words::raise_at_least_clause(bytes),
+                        cap_w0 = crate::cap_words::cap_of(cap)
+                    ));
+                }
+                Some(_) => {}
             }
         }
         no.finish()
@@ -481,11 +501,15 @@ fn build_trees_on<F: FnMut() -> f64>(
     cfg: &HalfSpaceTreesCfg,
     init_limits: &[(f64, f64)],
     mut uniform: F,
-) -> (Vec<u32>, Vec<f64>) {
+) -> Result<(Vec<u32>, Vec<f64>), String> {
     let n_int = cfg.n_internal();
-    let mut feature = vec![0u32; cfg.n_trees * n_int];
-    let mut split = vec![0.0; cfg.n_trees * n_int];
-    let mut cum = vec![0.0; cfg.n_features];
+    let total_int = cfg.n_trees.checked_mul(n_int).ok_or_else(|| {
+        "half_space_trees: split table size overflows addressable memory. Lower n_trees or height."
+            .to_string()
+    })?;
+    let mut feature = crate::cap_words::try_vec_zeroed("half_space_trees", total_int, 0u32)?;
+    let mut split = crate::cap_words::try_vec_zeroed("half_space_trees", total_int, 0.0)?;
+    let mut cum = crate::cap_words::try_vec_zeroed("half_space_trees", cfg.n_features, 0.0)?;
     let mut lim = init_limits.to_vec();
     for t in 0..cfg.n_trees {
         let base = t * n_int;
@@ -499,7 +523,7 @@ fn build_trees_on<F: FnMut() -> f64>(
             &mut uniform,
         );
     }
-    (feature, split)
+    Ok((feature, split))
 }
 
 #[cfg(test)]
@@ -512,12 +536,12 @@ fn build_trees_from<F: FnMut() -> f64>(
         .iter()
         .map(|l| l.expect("explicit limits"))
         .collect();
-    build_trees_on(cfg, &raw, uniform)
+    build_trees_on(cfg, &raw, uniform).expect("test HST fits in memory")
 }
 
 /// Build trees directly on explicit feature boxes, matching
 /// `river.anomaly.HalfSpaceTrees` to the bit.
-fn build_trees_explicit(cfg: &HalfSpaceTreesCfg) -> (Vec<u32>, Vec<f64>) {
+fn build_trees_explicit(cfg: &HalfSpaceTreesCfg) -> Result<(Vec<u32>, Vec<f64>), String> {
     let raw: Vec<(f64, f64)> = cfg
         .limits
         .iter()
@@ -531,11 +555,14 @@ fn build_trees_explicit(cfg: &HalfSpaceTreesCfg) -> (Vec<u32>, Vec<f64>) {
 /// Build trees on the unit hypercube `[0, 1]^k` and map each split threshold
 /// linearly onto `bounds[q]`, preserving per-feature shift and positive-scale
 /// equivariance across arbitrary feature scales.
-fn build_trees_normalized(cfg: &HalfSpaceTreesCfg, bounds: &[(f64, f64)]) -> (Vec<u32>, Vec<f64>) {
+fn build_trees_normalized(
+    cfg: &HalfSpaceTreesCfg,
+    bounds: &[(f64, f64)],
+) -> Result<(Vec<u32>, Vec<f64>), String> {
     let unit = vec![(0.0, 1.0); cfg.n_features];
     let stream = DrawStream::new(cfg.seed, cfg.group_hash, cfg.slot);
     let mut reader: LaneReader = stream.reader(LANE_HST_BUILD, 0, 0);
-    let (feature, mut split) = build_trees_on(cfg, &unit, || reader.next_u01());
+    let (feature, mut split) = build_trees_on(cfg, &unit, || reader.next_u01())?;
     for (&feat, s) in feature.iter().zip(split.iter_mut()) {
         let (lo, hi) = bounds[feat as usize];
         let span = hi - lo;
@@ -547,7 +574,7 @@ fn build_trees_normalized(cfg: &HalfSpaceTreesCfg, bounds: &[(f64, f64)]) -> (Ve
             2.0 * (half_lo + (*s) * (half_hi - half_lo))
         };
     }
-    (feature, split)
+    Ok((feature, split))
 }
 
 #[inline]
@@ -759,15 +786,23 @@ pub struct HalfSpaceTrees {
 impl HalfSpaceTrees {
     pub fn new(cfg: HalfSpaceTreesCfg) -> Result<Self, String> {
         cfg.validate()?;
-        let n_all = cfg.n_trees * cfg.n_nodes();
+        let n_all = cfg.n_trees.checked_mul(cfg.n_nodes()).ok_or_else(|| {
+            "half_space_trees: node count overflows addressable memory. Lower n_trees or height."
+                .to_string()
+        })?;
+        // Fallibly reserve mass and split buffers before filling so an
+        // unallocatable height/n_trees returns a clean refusal instead of
+        // aborting with OOM (CAP-01, CAP-02).
+        let l = crate::cap_words::try_vec_zeroed("half_space_trees", n_all, 0.0)?;
+        let r = crate::cap_words::try_vec_zeroed("half_space_trees", n_all, 0.0)?;
         let (feature, split) = if cfg.has_learned_limits() {
             (Vec::new(), Vec::new())
         } else {
-            build_trees_explicit(&cfg)
+            build_trees_explicit(&cfg)?
         };
         Ok(Self {
-            l: vec![0.0; n_all],
-            r: vec![0.0; n_all],
+            l,
+            r,
             counter: 0,
             n_learned: 0,
             w_sum: 0.0,
@@ -973,7 +1008,8 @@ impl HalfSpaceTrees {
                 .as_deref()
                 .expect("first window closes after at least one learned row");
             let finalized = finalize_bounds(&self.cfg, raw, &self.warm_buf);
-            let (feature, split) = build_trees_normalized(&self.cfg, &finalized);
+            let (feature, split) = build_trees_normalized(&self.cfg, &finalized)
+                .expect("split table fits within memory already allocated for mass arrays");
             self.feature = feature;
             self.split = split;
             self.r.fill(0.0);
@@ -1016,7 +1052,8 @@ impl HalfSpaceTrees {
         }
         let cached = self.pending_learned.0.get_or_init(|| {
             let bounds = finalize_bounds(&self.cfg, raw, &self.warm_buf);
-            let (feature, split) = build_trees_normalized(&self.cfg, &bounds);
+            let (feature, split) = build_trees_normalized(&self.cfg, &bounds)
+                .expect("split table fits within memory already allocated for mass arrays");
             let mut r = vec![0.0; self.cfg.n_trees * self.cfg.n_nodes()];
             replay_warm_buf(
                 &self.cfg,
@@ -1273,7 +1310,12 @@ impl OnlineModel for HalfSpaceTrees {
             }
         };
         crate::model::check_cfg("half_space_trees", m.cfg.validate())?;
-        let n_all = m.cfg.n_trees * m.cfg.n_nodes();
+        let Some(n_all) = m.cfg.n_trees.checked_mul(m.cfg.n_nodes()) else {
+            return Err(crate::model::damaged(
+                "half_space_trees",
+                "its node count overflows addressable memory",
+            ));
+        };
         if m.l.len() != n_all || m.r.len() != n_all {
             return Err(crate::model::damaged(
                 "half_space_trees",
@@ -1416,7 +1458,13 @@ impl OnlineModel for HalfSpaceTrees {
                         "its learned bounds are not finite intervals with lo < hi",
                     ));
                 }
-                let (feature, split) = build_trees_normalized(&m.cfg, bounds);
+                let (feature, split) = match build_trees_normalized(&m.cfg, bounds) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        crate::model::check_cfg("half_space_trees", Err(e))?;
+                        unreachable!()
+                    }
+                };
                 m.feature = feature;
                 m.split = split;
             }
@@ -1427,7 +1475,13 @@ impl OnlineModel for HalfSpaceTrees {
                     "it holds learned-limits state under explicit limits",
                 ));
             }
-            let (feature, split) = build_trees_explicit(&m.cfg);
+            let (feature, split) = match build_trees_explicit(&m.cfg) {
+                Ok(v) => v,
+                Err(e) => {
+                    crate::model::check_cfg("half_space_trees", Err(e))?;
+                    unreachable!()
+                }
+            };
             m.feature = feature;
             m.split = split;
         }
@@ -2176,5 +2230,51 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// CAP-01 / CAP-02 / CAP-05 (c): over-1-GiB HST refusal names both
+    /// `max_state_bytes` and `max_total_bytes`; saturated 64-bit byte counts
+    /// and unallocatable heights under huge caps return clean `Err` without
+    /// panicking or aborting.
+    #[test]
+    fn cap01_cap02_cap05_hst_over_1gib_overflow_and_fallible_alloc() {
+        // CAP-05 (c): height 27 under 1 GiB (~4 GiB) names both caps.
+        let over_1gib = HalfSpaceTreesCfg {
+            n_trees: 1,
+            height: 27,
+            max_state_bytes: Some(1 << 30),
+            ..cfg()
+        };
+        let err = HalfSpaceTrees::new(over_1gib).unwrap_err();
+        assert!(
+            err.contains("max_state_bytes") && err.contains("max_total_bytes"),
+            "{err}"
+        );
+
+        // CAP-02: height 58 with 33 trees under u64::MAX must refuse cleanly on
+        // 64-bit byte-count overflow instead of saturating to u64::MAX and
+        // panicking with capacity overflow.
+        let overflow = HalfSpaceTreesCfg {
+            n_trees: 33,
+            height: HST_MAX_HEIGHT,
+            max_state_bytes: Some(u64::MAX),
+            ..cfg()
+        };
+        let err = HalfSpaceTrees::new(overflow).unwrap_err();
+        assert!(err.contains("overflows"), "{err}");
+
+        // CAP-01 / CAP-02: height 40 (16 TiB per mass array) under a 2^50 cap
+        // refuses cleanly via fallible allocation instead of aborting.
+        let unalloc = HalfSpaceTreesCfg {
+            n_trees: 1,
+            height: 40,
+            max_state_bytes: Some(1u64 << 50),
+            ..cfg()
+        };
+        let err = HalfSpaceTrees::new(unalloc).unwrap_err();
+        assert!(
+            err.contains("cannot allocate") || err.contains("overflows"),
+            "{err}"
+        );
     }
 }

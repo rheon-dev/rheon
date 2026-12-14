@@ -71,10 +71,17 @@ use serde::{Deserialize, Serialize};
 
 use crate::conformal_variants::{ConformalSlot, sort_offsets_non_crossing};
 use crate::ddsketch::{
-    DDSKETCH_MIN_RELATIVE_ACCURACY, DDSKETCH_RELATIVE_ACCURACY, DdSketch,
-    Mapping as DdSketchMapping, Slot as DdSketchSlot,
+    DDSKETCH_MIN_RELATIVE_ACCURACY, DdSketch, Mapping as DdSketchMapping, Slot as DdSketchSlot,
 };
 use crate::hoeffding_tree_regressor::qo::{TargetVar, reliability_var};
+
+/// Default relative accuracy for per-leaf bounded residual quantile sketches:
+/// at `0.02` (`gamma = 1.02 / 0.98 ≈ 1.0408`), 128 shared buckets (~64 per
+/// sign, spanning a factor of ~12.9 in magnitude per sign) hold the full
+/// `0.50..0.99` quantile band of Gaussian (ratio 3.82 -> ~68 buckets) and
+/// heavy-tailed `t(3)` (ratio 7.64 -> ~102 buckets) residuals with spare
+/// margin for band-bounded collapse.
+pub const LEAF_QUANTILE_DEFAULT_RELATIVE_ACCURACY: f64 = 0.02;
 
 /// Gradient clip matching `river.linear_model.LinearRegression(clip_gradient=1e12)`.
 const RAW_GRAD_CLIP: f64 = 1e12;
@@ -190,7 +197,8 @@ pub struct LeafLinearCfg {
     /// Online feature/target standardization (`true` by default).
     pub standardize: bool,
     /// Exponential fading factor for `Adaptive` MSE selection in `(0, 1]` (default `0.95`).
-    pub model_selector_decay: f64,
+    #[serde(alias = "model_selector_decay")]
+    pub leaf_selector_decay: f64,
 }
 
 impl Default for LeafLinearCfg {
@@ -201,7 +209,7 @@ impl Default for LeafLinearCfg {
             l2: 0.0,
             ridge: 1.0,
             standardize: true,
-            model_selector_decay: 0.95,
+            leaf_selector_decay: 0.95,
         }
     }
 }
@@ -238,14 +246,14 @@ impl LeafLinearCfg {
                 self.ridge
             ));
         }
-        if !(self.model_selector_decay.is_finite()
-            && self.model_selector_decay > 0.0
-            && self.model_selector_decay <= 1.0)
+        if !(self.leaf_selector_decay.is_finite()
+            && self.leaf_selector_decay > 0.0
+            && self.leaf_selector_decay <= 1.0)
         {
             no.refuse(format!(
-                "{owner}: model_selector_decay must be finite, above 0 and at most 1, but it \
-                 is {}. Set model_selector_decay to a decay factor such as 0.95.",
-                self.model_selector_decay
+                "{owner}: leaf_selector_decay must be finite, above 0 and at most 1, but it \
+                 is {}. Set leaf_selector_decay to a decay factor such as 0.95.",
+                self.leaf_selector_decay
             ));
         }
         no.finish()
@@ -274,7 +282,7 @@ impl LeafLinearCfg {
 /// Configuration for opt-in per-leaf bounded residual quantile sketches.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct LeafQuantileCfg {
-    /// DDSketch relative accuracy in `[1e-6, 1)` (default `~0.00781`).
+    /// DDSketch relative accuracy in `[1e-6, 1)` (default `0.02`).
     pub relative_accuracy: f64,
     /// Hard cap on DDSketch buckets per leaf (`>= 4`; default `128`).
     pub max_bins: usize,
@@ -283,7 +291,7 @@ pub struct LeafQuantileCfg {
 impl Default for LeafQuantileCfg {
     fn default() -> Self {
         Self {
-            relative_accuracy: DDSKETCH_RELATIVE_ACCURACY,
+            relative_accuracy: LEAF_QUANTILE_DEFAULT_RELATIVE_ACCURACY,
             max_bins: 128,
         }
     }
@@ -1156,9 +1164,9 @@ impl LeafLinear {
                 let model_pred = self.predict_model(x).unwrap_or(mean_pred);
                 let em = sq_sat(y - mean_pred);
                 let el = sq_sat(y - model_pred);
-                self.fmse_mean = sat_add(cfg.model_selector_decay * self.fmse_mean, sat_mul(w, em));
+                self.fmse_mean = sat_add(cfg.leaf_selector_decay * self.fmse_mean, sat_mul(w, em));
                 self.fmse_model =
-                    sat_add(cfg.model_selector_decay * self.fmse_model, sat_mul(w, el));
+                    sat_add(cfg.leaf_selector_decay * self.fmse_model, sat_mul(w, el));
             }
         }
         match &mut self.inner {
@@ -1210,15 +1218,46 @@ pub struct LeafQuantiles {
 
 impl LeafQuantiles {
     /// Insert one out-of-sample residual `resid` with positive weight `w`,
-    /// collapsing the lowest buckets before insertion so bucket count never
-    /// exceeds `max_bins`.
+    /// collapsing the lowest buckets when bucket count exceeds `max_bins`.
     pub fn update(&mut self, resid: f64, w: f64, map: &DdSketchMapping, max_bins: usize) {
+        self.update_band(resid, w, map, max_bins, &[]);
+    }
+
+    /// Insert one out-of-sample residual `resid` with positive weight `w`,
+    /// keeping bucket count at most `max_bins` by collapsing buckets strictly
+    /// outside the requested `levels` coverage band first (extreme tails beyond
+    /// `(1 ± c_max) / 2` and center buckets inside `((1 - c_min) / 2, (1 + c_min) / 2)`).
+    pub fn update_band(
+        &mut self,
+        resid: f64,
+        w: f64,
+        map: &DdSketchMapping,
+        max_bins: usize,
+        levels: &[f64],
+    ) {
         if !(resid.is_finite() && w >= f64::MIN_POSITIVE && w.is_finite()) {
             return;
         }
         let slot = DdSketchSlot::of(map, resid);
-        while self.sketch.len_with(slot) > max_bins && self.sketch.collapse_once() {}
-        self.sketch.add(map, slot, w, false);
+        if let (Some(&c_min), Some(&c_max)) = (levels.first(), levels.last()) {
+            self.sketch.add(map, slot, w, false);
+            if self.sketch.buckets_len() <= max_bins {
+                return;
+            }
+            let p_lo_outer = 0.5 * (1.0 - c_max);
+            let p_hi_outer = 1.0 - p_lo_outer;
+            let p_lo_inner = 0.5 * (1.0 - c_min);
+            let p_hi_inner = 1.0 - p_lo_inner;
+            while self.sketch.buckets_len() > max_bins
+                && self
+                    .sketch
+                    .collapse_outside_band(p_lo_outer, p_lo_inner, p_hi_inner, p_hi_outer)
+            {
+            }
+        } else {
+            while self.sketch.len_with(slot) > max_bins && self.sketch.collapse_once() {}
+            self.sketch.add(map, slot, w, false);
+        }
     }
 
     /// Reconstruct bucket representatives after deserialization.
@@ -1626,7 +1665,7 @@ mod tests {
             kind: LeafLinearKind::Ridge,
             ridge: 0.1,
             standardize: true,
-            model_selector_decay: 0.95,
+            leaf_selector_decay: 0.95,
             ..Default::default()
         };
         // Linear signal: adaptive picks linear model.
@@ -1727,5 +1766,78 @@ mod tests {
             "local heteroscedastic width ratio should track 3.0/0.2 = 15, got {ratio}"
         );
         assert!(lc.sound());
+    }
+
+    #[test]
+    fn band_bounded_collapse_keeps_central_and_tail_levels_alive_on_long_streams() {
+        let qcfg = LeafQuantileCfg::default();
+        assert_eq!(qcfg.relative_accuracy, 0.02);
+        let map = DdSketchMapping::new(qcfg.relative_accuracy).unwrap();
+        let levels = [0.50, 0.80, 0.90, 0.99];
+
+        // Box-Muller normal generator and Student-t(3) via N(0,1) / sqrt(chi2_3 / 3).
+        let mut s = 0xDEAD_BEEF_CAFE_BABE_u64;
+        let mut next_u = || {
+            s = s
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (((s >> 11) as f64) + 0.5) / ((1u64 << 53) as f64)
+        };
+        let mut next_n = || {
+            let u1 = next_u();
+            let u2 = next_u();
+            (-2.0 * u1.ln()).sqrt() * (2.0 * std::f64::consts::PI * u2).cos()
+        };
+
+        for heavy in [false, true] {
+            let mut lq = LeafQuantiles::default();
+            let mut covered = [0usize; 4];
+            let mut emitted = [0usize; 4];
+            let n_total = 30_000usize;
+            for i in 0..n_total {
+                let r = if heavy {
+                    let z = next_n();
+                    let g1 = next_n();
+                    let g2 = next_n();
+                    let g3 = next_n();
+                    z / ((g1 * g1 + g2 * g2 + g3 * g3) / 3.0).sqrt()
+                } else {
+                    next_n()
+                };
+                if i >= 1_000 {
+                    for (j, &c) in levels.iter().enumerate() {
+                        if let Some((lo, hi)) = lq.interval(0.0, c) {
+                            emitted[j] += 1;
+                            if r >= lo && r <= hi {
+                                covered[j] += 1;
+                            }
+                        }
+                    }
+                }
+                lq.update_band(r, 1.0, &map, qcfg.max_bins, &levels);
+                assert!(lq.sound(qcfg.max_bins));
+            }
+            let eval_n = n_total - 1_000;
+            for (j, &c) in levels.iter().enumerate() {
+                assert_eq!(
+                    emitted[j], eval_n,
+                    "heavy={heavy}, level={c}: emitted only {} / {eval_n}",
+                    emitted[j]
+                );
+                let cov = covered[j] as f64 / eval_n as f64;
+                assert!(
+                    (cov - c).abs() < 0.025,
+                    "heavy={heavy}, level={c}: coverage {cov:.4}"
+                );
+            }
+            // Save/load round-trip preserves collapsed ceiling/floor bounds to the bit.
+            let bytes = rmp_serde::to_vec_named(&lq).unwrap();
+            let mut back: LeafQuantiles = rmp_serde::from_slice(&bytes).unwrap();
+            back.refill(&map);
+            assert!(back.sound(qcfg.max_bins));
+            for &c in &levels {
+                assert_eq!(back.interval(1.5, c), lq.interval(1.5, c));
+            }
+        }
     }
 }

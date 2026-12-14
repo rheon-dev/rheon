@@ -1380,7 +1380,7 @@ mod weightless;
 use instance::{Kept, ModelRef, SpreadRef};
 use notified::span_name;
 pub use notified::{Notice, Notified};
-use pre_row_sigma::pre_row_sigma;
+use pre_row_sigma::{pre_row_sigma, pre_row_sigma_pair};
 pub(crate) use prior::write_ready_coefs;
 pub use prior::{ParentCapture, PriorRows, PriorView};
 use state_cap::{calibration_cap_notice, feature_ks_cap_notice, state_cap_notice};
@@ -3630,6 +3630,9 @@ pub struct Scratch {
     ys: Vec<Option<f64>>,
     r: Vec<f64>,
     sig: Vec<f64>,
+    /// Noise-scale `sqrt(S)` before the row (without the next-row predictive
+    /// leverage factor `eps`), read by `se_coef` under `emit_se_coef` (RDG-03).
+    noise_sig: Vec<f64>,
     zs: Vec<f64>,
     /// Each target's own weight before the row, when the model keeps one
     /// (review 2026-09-12, S2).
@@ -4960,6 +4963,9 @@ fn run_instance(
         if need_sigma {
             sc.sig.clear();
             sc.zs.clear();
+            if inst.spec.emit_se_coef {
+                sc.noise_sig.clear();
+            }
         }
         let lam = if learn {
             inst.decay.factor(d_clock)
@@ -4977,19 +4983,26 @@ fn run_instance(
             if need_sigma {
                 sc.sig.resize(n_slots, f64::NAN);
                 sc.zs.resize(n_slots, f64::NAN);
+                let need_noise = inst.spec.emit_se_coef;
+                if need_noise {
+                    sc.noise_sig.resize(n_slots, f64::NAN);
+                }
                 // `sigma` as the row finds it, beside each residual.
                 let ring = resid_ring;
                 for (slot, &rv) in sc.r.iter().enumerate() {
                     if inst.resid_w[slot] <= 0.0 {
                         continue;
                     }
-                    let sd = pre_row_sigma(
+                    let (sd, noise_sd) = pre_row_sigma_pair(
                         ring,
                         inst.decay,
                         (inst.resid_w, inst.resid_var, &sc.eps),
                         slot,
                     );
                     sc.sig[slot] = sd;
+                    if need_noise {
+                        sc.noise_sig[slot] = noise_sd;
+                    }
                     if rv.is_finite() && sd > 0.0 {
                         sc.zs[slot] = rv / sd;
                     }
@@ -5546,7 +5559,7 @@ fn run_instance(
                         .enumerate()
                         .flat_map(|(slot, vars)| {
                             let sigma = if over_noise {
-                                sc.sig.get(slot).copied().unwrap_or(f64::NAN)
+                                sc.noise_sig.get(slot).copied().unwrap_or(f64::NAN)
                             } else {
                                 1.0
                             };

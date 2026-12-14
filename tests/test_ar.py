@@ -328,7 +328,13 @@ def test_se_coef_is_ewridges_least_squares_covariance():
     y, x = df["y"].to_numpy(), df["x"].to_numpy()
     design = np.column_stack([np.ones(len(y) - 2), lagmat(y, 2, trim="both"), x[2:]])
     want = np.diag(OLS(y[2:], design).fit().normalized_cov_params)
-    np.testing.assert_allclose(se**2 / sigma**2, want, rtol=1e-6)
+    # Under the default bound warm-up, `sigma = eps * sqrt(S)` carries the
+    # next-row predictive factor while `se_coef` reads `sqrt(S)` (RDG-03).
+    n_before = len(y) - 2 - 1
+    p = design.shape[1]
+    eps = np.sqrt(1.0 + p / (n_before - p - 1.0))
+    noise_sd = sigma / eps
+    np.testing.assert_allclose(se**2 / noise_sd**2, want, rtol=1e-6)
 
 
 def _chosen(out: pl.DataFrame, p: int, exog: int) -> int:

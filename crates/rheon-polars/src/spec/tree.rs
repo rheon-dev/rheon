@@ -177,13 +177,13 @@ pub struct HoeffdingTreeRegressorSpec {
     /// `"adaptive"`'s fading factor for each predictor's squared error, in
     /// `(0, 1]` (default `0.95`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub model_selector_decay: Option<f64>,
+    pub leaf_selector_decay: Option<f64>,
     /// Coverage (scalar) or ascending coverages (list) of each leaf's
     /// interval from its sketch of out-of-sample residuals (`leaf_lo_<t>`,
     /// `leaf_hi_<t>`; `leaf_lo_c<lvl>_<t>`, `leaf_hi_c<lvl>_<t>` for a list).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub leaf_interval: Option<ConformalSpec>,
-    /// The leaf sketches' relative accuracy (default `tanh(1/128)`).
+    /// The leaf sketches' relative accuracy (default `0.02`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub leaf_relative_accuracy: Option<f64>,
     /// The most buckets each leaf's sketch keeps (default `128`).
@@ -333,7 +333,7 @@ pub fn hoeffding_tree_regressor_cfg(spec: &Spec) -> Result<HoeffdingTreeRegresso
         l2: t.leaf_l2.unwrap_or(dm.l2),
         ridge: t.leaf_ridge.unwrap_or(dm.ridge),
         standardize: t.leaf_standardize.unwrap_or(dm.standardize),
-        model_selector_decay: t.model_selector_decay.unwrap_or(dm.model_selector_decay),
+        leaf_selector_decay: t.leaf_selector_decay.unwrap_or(dm.leaf_selector_decay),
     };
     let leaf_interval = t.leaf_interval_levels();
     let leaf_interval_kind = match t.leaf_interval_kind.as_deref() {
