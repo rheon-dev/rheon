@@ -114,8 +114,8 @@ See [Has it broken?](../DIAGNOSTICS.md#has-it-broken) for 200-stream latency mea
 
 | `drift_kind` | input read | change detected |
 |---|---|---|
-| `"page_hinkley"` (default) | `min(\|resid\| / sigma, cap)` | sustained rise in residual magnitude |
-| `"cusum"` | `resid / sigma` (Page's two-sided CUSUM) | shift in either direction |
+| `"page_hinkley"` (default) | `min(\|resid\| / sigma, cap)` | sustained rise in residual spread or large mean shift (at default `drift_delta=0.5`, accumulates above `1.18` sigma or `1.63×` spread; lower `drift_delta` for smaller shifts) |
+| `"cusum"` | `resid / sigma` (Page's two-sided CUSUM) | signed level shift in either direction (sensitive to smaller mean shifts than Page-Hinkley) |
 | `"adwin"` | `\|resid\|` (Bifet and Gavaldà adaptive window) | change in mean absolute error |
 | `"kswin"` | `\|resid\|` (Kolmogorov-Smirnov test of recent vs. older rows) | change in error distribution |
 | `"ddm"`, `"eddm"` | rate of errors exceeding `error_above` or `error_above_sigma` | rise in error rate (such as classifier errors) |

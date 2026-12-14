@@ -228,8 +228,8 @@ pub(crate) const FORMS: &[(&str, &str, Holds)] = &[
     }),
     (
         "bank_pinned",
-        "krls's warming per-feature scale moments",
-        |p, v| p.contains(".Krls.scale.Warming.m4.") && v.as_f64().is_some_and(|x| x > 0.0),
+        "krls's warming per-feature dyadic block sketches",
+        |p, v| p.contains(".Krls.scale.Warming.features.") && v.as_f64().is_some_and(|x| x > 0.0),
     ),
 ];
 

@@ -72,27 +72,27 @@ budget = 2618810
 
 [instructions.ewridge_k20]
 what = "ewridge, 20 features, 1 target, half-life 1000: AnyModel::step_into, into one kept Step"
-budget = 6342714
+budget = 5874235
 
 [instructions.ewridge_k200]
 what = "ewridge, 200 features, 1 target, half-life 1000, min_weight 200, the default schedule: AnyModel::step_into, into one kept Step"
-budget = 262110578
+budget = 216921964
 
 [instructions.ewridge_gram_t10]
 what = "ewridge, 50 features, 10 targets, gram_block_rows 64, pairwise, a solve every 400: AnyModel::step_into, into one kept Step, the targets folded into the block's merge"
-budget = 14978025
+budget = 14633960
 
 [instructions.huber_k20]
 what = "huber, 20 features, 1 target, half-life 1000, the MAD scale: AnyModel::step_into, into one kept Step"
-budget = 6269737
+budget = 5695758
 
 [instructions.huber_k20_sets]
 what = "huber, 20 features, 1 target, half-life 1000, the MAD scale, feature sets of 5, 10 and 20 features: AnyModel::step_into, into one kept Step"
-budget = 8060416
+budget = 7420218
 
 [instructions.huber_k20_sum]
 what = "huber, 20 features, 1 target, half-life 1000, the MAD scale, ridge_scale sum: AnyModel::step_into, into one kept Step"
-budget = 6405217
+budget = 5858293
 
 [instructions.huber_k20_refit]
 what = "huber, 20 features, 1 target, half-life 1000, the MAD scale, the refit of the first 2,500 rows on the block's 500th row: AnyModel::step_into, into one kept Step"
@@ -135,7 +135,7 @@ budget = 420356
 
 [instructions.bocpd]
 what = "bocpd, 4 features, diagonal, max_run 200, prune below 1e-6: AnyModel::step_into, into one kept Step"
-budget = 23908477
+budget = 9351544
 
 [instructions.kmeans]
 what = "kmeans, 4 features, 8 clusters, standardized: AnyModel::step_into, into one kept Step"
@@ -147,7 +147,7 @@ budget = 1927950
 
 [instructions.kalman]
 what = "kalman, 20 features, coef half-life 2000: AnyModel::step_into, into one kept Step"
-budget = 11768214
+budget = 9240569
 
 [instructions.kalman_smooth_k5]
 what = "kalman, 5 features, coef half-life 2000, smooth_lag 10 with emit_smoothed_se: AnyModel::step_into, into one kept Step"
@@ -159,31 +159,31 @@ budget = 526487726
 
 [instructions.kalman_ekf_k5]
 what = "kalman EKF, Poisson log, 5 features: AnyModel::step_into, into one kept Step; its budget is CI's first count"
-budget = 6051242
+budget = 5137931
 
 [instructions.kalman_ekf_k20]
 what = "kalman EKF, Poisson log, 20 features: AnyModel::step_into, into one kept Step; its budget is CI's first count"
-budget = 14723962
+budget = 12299615
 
 [instructions.kalman_ukf_scalar_k5]
 what = "kalman UKF (scalar_index), Poisson log, 5 features: AnyModel::step_into, into one kept Step; its budget is CI's first count"
-budget = 5144002
+budget = 4761329
 
 [instructions.kalman_ukf_scalar_k20]
 what = "kalman UKF (scalar_index), Poisson log, 20 features: AnyModel::step_into, into one kept Step; its budget is CI's first count"
-budget = 14458846
+budget = 12329472
 
 [instructions.kalman_ukf_merwe_k5]
 what = "kalman UKF (merwe), Poisson log, 5 features: AnyModel::step_into, into one kept Step; its budget is CI's first count"
-budget = 8872906
+budget = 8574811
 
 [instructions.kalman_ukf_merwe_k20]
 what = "kalman UKF (merwe), Poisson log, 20 features: AnyModel::step_into, into one kept Step; its budget is CI's first count"
-budget = 54603214
+budget = 52712222
 
 [instructions.ew_cov]
 what = "ew_cov, 20 features, mean, std and corr: AnyModel::step_into, into one kept Step"
-budget = 8434026
+budget = 7994272
 
 [instructions.ew_cov_k5]
 what = "ew_cov, 5 features, mean, std and corr, no shrinkage (the shrinkage's control): AnyModel::step_into, into one kept Step"
@@ -191,11 +191,11 @@ budget = 1885026
 
 [instructions.ew_cov_lw_k5]
 what = "ew_cov, 5 features, mean, std and corr, shrinkage ledoit_wolf: AnyModel::step_into, into one kept Step"
-budget = 3404026
+budget = 3747336
 
 [instructions.ew_cov_lw]
 what = "ew_cov, 20 features, mean, std and corr, shrinkage ledoit_wolf: AnyModel::step_into, into one kept Step"
-budget = 14070026
+budget = 16292272
 
 [instructions.lasso_k20]
 what = "lasso, 20 features, 1 target, half-life 1000, penalties 0.1, 0.01 and 0, the default cadence: AnyModel::step_into, into one kept Step"
@@ -223,7 +223,7 @@ budget = 2373059
 
 [instructions.bank_ewridge_k5]
 what = "Bank::fit_predict of one frame, ewridge with 5 features"
-budget = 5977648
+budget = 6214994
 
 [instructions.bank_seqtest_groups]
 what = "Bank::fit_predict of one frame of 1,000 groups, one row each, seqtest, on a pool of one thread: what a (spec, group) task costs whatever its rows"
@@ -235,18 +235,18 @@ budget = 17865602
 
 [instructions.bank_ew_cov_wide_t1]
 what = "Bank::fit_predict of one frame of 8,192 rows, ew_cov's 230 statistics, on a pool of one thread: each run copied into the output as it ends, after the next is learned"
-budget = 94922862
+budget = 91264443
 
 # Added with PLAN 591: no budget until CI's first count, which
 # `scripts/budgets.py apply` writes. The two count the same polls into banks
 # in the same state, so their difference is what the plain columns add.
 [instructions.poll_plain_12]
 what = "rheon-bank: two polls of 12 banks (ewridge or rls, 2 to 5 features, trips as groups, a Datetime clock, an embargo), 50 to 200 rows a bank a poll, on a pool of one thread: each call a Batch built from the runner's Vecs, fit_predict, the output as plain vectors"
-budget = 60570152
+budget = 63772454
 
 [instructions.poll_arrow_12]
 what = "rheon-bank: poll_plain_12's polls into banks in the same state, each call a fit_predict_arrow of Arrow arrays built before the count, the struct arrays as they come"
-budget = 57486230
+budget = 60665442
 
 # Added with the review of 2026-10-23 (task 270 (e)): no budget until CI's
 # first count, which `scripts/budgets.py apply` writes.
@@ -257,15 +257,15 @@ budget = 7194026
 
 [instructions.quantile]
 what = "quantile, the median, 20 features, half-life 1000: AnyModel::step_into, into one kept Step"
-budget = 13952470
+budget = 13318782
 
 [instructions.quantile_refit]
 what = "quantile, the median, 20 features, half-life 1000, the refit of the first 2,500 rows on the block's 500th row: AnyModel::step_into, into one kept Step"
-budget = 45138194
+budget = 43547671
 
 [instructions.ftrl]
 what = "ftrl, 20 features, logistic loss, half-life 1000: AnyModel::step_into, into one kept Step"
-budget = 3756553
+budget = 2172272
 
 [instructions.holt]
 what = "holt, level and trend of one column, half-life 1000: AnyModel::step_into, into one kept Step"
@@ -323,7 +323,7 @@ budget = 24789055
 
 [instructions.realized]
 what = "realized, two series under a decay with Lee and Mykland's window of 100: AnyModel::step_into, into one kept Step, seven compensated sums and a ring a series a row; its budget is CI's first count"
-budget = 3007546
+budget = 3077546
 
 [instructions.power_variation]
 what = "power_variation, two series under a decay, a sum of squares, normalized bipower variation, a centered Parzen sum of 20 lags, a flat-top Bartlett sum of 10 and squares of ten-step returns: AnyModel::step_into, into one kept Step, eleven compensated sums, a ring of 10 raw returns and of 201 ten-step returns a series a row; its budget is CI's first count"
@@ -342,7 +342,7 @@ what = "ddsketch, one column at the default relative_accuracy, three levels: Any
 budget = 16966959
 [instructions.ar]
 what = "ar, an AR(5) with no features: AnyModel::step_into, into one kept Step, the ring, a rank-one update of a 6 x 6 Gram and its Cholesky a row; its budget is CI's first count"
-budget = 12665026
+budget = 11981026
 
 [instructions.vector_ar]
 what = "vector_ar, a VAR(2) of three series with a Granger test, solving every row: AnyModel::step_into, into one kept Step, the ring, a rank-one update of a 10 x 10 Gram, the fit's solve and one Cholesky factor read for the test a row; its budget is CI's first count"
@@ -362,7 +362,7 @@ what = "hoeffding_tree_classifier, three classes over 8 features at grace_period
 budget = 8648672
 [instructions.hoeffding_tree_regressor]
 what = "hoeffding_tree_regressor, one target over 8 features at grace_period=200 and max_slots=32: AnyModel::step_into, tree traversal, leaf mean prediction and bounded quantization observer updates; its budget is CI's first count"
-budget = 2216582
+budget = 1918490
 
 [instructions.spectral]
 what = "spectral, sixteen periods on an even clock: AnyModel::step_into, into one kept Step, a rotation and an add a period a row; its budget is CI's first count"
@@ -378,23 +378,25 @@ budget = 880161
 
 [instructions.bocpd_full]
 what = "bocpd, 4 features, full covariance, max_run 200, prune below 1e-6: AnyModel::step_into, into one kept Step"
-budget = 27159493
+budget = 18222120
 
 [instructions.ew_cov_lags]
 what = "ew_cov, 20 features, mean and cov, lags 1-5: AnyModel::step_into, into one kept Step"
-budget = 17906026
+budget = 17395272
 
 [instructions.formula_target_held1k]
 what = "Bank::fit_predict of one frame, ewridge with 5 features, its target the mean of y0 over the next 1,250 clock units (about 1,000 rows) and an embargo of the same span: about a thousand rows held behind each"
-budget = 12423892
+budget = 13432093
 
 # No budget yet: CI's Valgrind count of the first run sets it (`scripts/budgets.py apply`).
 [instructions.bank_clock_embargo_breaks_spec_40k]
 what = "Bank::fit_predict of one 40,000-row frame, ewridge with 5 features, clocked embargo 10, emit_breaks and emit_specification at the default 256 KiB cap: the clock-stamp shadow skips the cap pre-pass; its budget is CI's first count (locally 4,223,913,599)"
 
 # No budget yet: CI's Valgrind count of the first run sets it (`scripts/budgets.py apply`).
+budget = 4544555606
 [instructions.bank_kalman_smooth_span]
 what = "Bank::fit_predict of one 2,000-row frame, kalman with 5 features, coef_half_life 2000, smooth_span 12.5 and emit_smoothed_se at the default 256 KiB cap: the clock-stamp shadow skips the cap pre-pass and flat CSR buffers avoid per-row allocations; its budget is CI's first count (locally 83,725,033)"
+budget = 83865723
 
 [instructions.window_ewm_mean_w10k]
 what = "WindowsRun::feed of one frame, ewm_mean over a window of 12,500 clock units (about 10,000 rows), half-life 1000, inside the stream's first window: a mean cutting its oldest row's held interval on every row; held within 2x of window_ewm_sum_w10k"
@@ -4364,3 +4366,59 @@ to = 4.125
 date = 2026-12-13
 reason = "Commit a39b55d04 tightened memory.hawkes.withheld_reason from 4.125 to 4.0 only because the pre-existing factor-of-2 undercount in Hawkes::events_kish caused the bound gate to withhold 100% of rows (dropping the validity bitmap). Adding q2 restores steady-state Kish sizing so hawkes serves rows again (1,773 intensity_y, 134 intensity_z, 30 unwithheld of 20,000), restoring the original 4.125 bytes/row budget from main"
 changelog = "restoring `memory.hawkes.withheld_reason` from 4.0 to 4.125 bytes/row for the validity bitmap"
+
+[[raised]]
+key = "instructions.ew_cov_lw_k5"
+from = 3404026
+to = 3747336
+date = 2026-12-13
+reason = "Review 2026-12-11 COV-01 moved ew_cov's default Ledoit-Wolf shrinkage target from identity (mu * I) to diagonal (diag(S)), tracking exact per-feature standardized fourth moments DiagFourth on the correlation matrix so correlations stay invariant to per-feature rescaling; Wave 3 SIMD/hot-path recovery cut ew_cov_lw_k5 by -31.2% on arm64, leaving +10.09% on Linux x86-64 Callgrind at 2e0494ba3 (CI run 49167779448: 3,747,336 in both runs)"
+changelog = "Linux Valgrind Callgrind instruction-count reconciliation on `2e0494ba3`"
+
+[[raised]]
+key = "instructions.ew_cov_lw"
+from = 14070026
+to = 16292272
+date = 2026-12-13
+reason = "Review 2026-12-11 COV-01 moved ew_cov's default Ledoit-Wolf shrinkage target from identity (mu * I) to diagonal (diag(S)), tracking exact per-feature standardized fourth moments DiagFourth on the correlation matrix for per-feature scale invariance; Wave 3 SIMD/hot-path recovery cut ew_cov_lw by -17.7% on arm64, leaving +15.79% on Linux x86-64 Callgrind at 2e0494ba3 (CI run 49167779448: 16,292,272 in both runs)"
+changelog = "Linux Valgrind Callgrind instruction-count reconciliation on `2e0494ba3`"
+
+[[raised]]
+key = "instructions.realized"
+from = 3007546
+to = 3077546
+date = 2026-12-13
+reason = "Review 2026-12-11 VOL-03 tracks the pair-weight sum PW alongside return weight NW in realized so bipower variation carries the exact NW / PW weight-ratio factor (W / (W - 1) in a window), eliminating finite-sample bns bias; CI Linux x86-64 Callgrind at 2e0494ba3 (run 49167779448) measures 3,077,546 in both runs (+2.33%)"
+changelog = "Linux Valgrind Callgrind instruction-count reconciliation on `2e0494ba3`"
+
+[[raised]]
+key = "instructions.bank_ewridge_k5"
+from = 5977648
+to = 6214994
+date = 2026-12-13
+reason = "Review 2026-12-11 EWR-01/EWR-02 (variance-relative ridge scaling and scale-gate readiness on ewridge) and bank-level cap/clock guards (PLAN 700, BANK-04, WIN-02) add per-row checks through Bank::fit_predict; CI Linux x86-64 Callgrind at 2e0494ba3 (run 49167779448) measures 6,214,994 in both runs (+3.97%)"
+changelog = "Linux Valgrind Callgrind instruction-count reconciliation on `2e0494ba3`"
+
+[[raised]]
+key = "instructions.formula_target_held1k"
+from = 12423892
+to = 13432093
+date = 2026-12-13
+reason = "Review 2026-12-11 EWR-01/EWR-02 (variance-relative ridge and scale gate on the underlying ewridge) plus delayed-label held-row clock, prior-clock, and memory-cap accounting across the 1,000-row embargo buffer; CI Linux x86-64 Callgrind at 2e0494ba3 (run 49167779448) measures 13,432,093 in both runs (+8.12%)"
+changelog = "Linux Valgrind Callgrind instruction-count reconciliation on `2e0494ba3`"
+
+[[raised]]
+key = "instructions.poll_plain_12"
+from = 60570152
+to = 63772454
+date = 2026-12-13
+reason = "Twelve ewridge/rls embargoed banks carry Review 2026-12-11 EWR-01/EWR-02 variance-relative ridge and scale-gate checks plus bank-level memory-cap and clock checks across 120 groups per poll; CI Linux x86-64 Callgrind at 2e0494ba3 (run 49167779448) measures 63,772,454 in both runs (+5.29%)"
+changelog = "Linux Valgrind Callgrind instruction-count reconciliation on `2e0494ba3`"
+
+[[raised]]
+key = "instructions.poll_arrow_12"
+from = 57486230
+to = 60665442
+date = 2026-12-13
+reason = "Same twelve ewridge/rls embargoed banks as poll_plain_12 fed via Arrow chunks, carrying EWR-01/EWR-02 variance-relative ridge/scale-gate and bank-level cap/clock checks; CI Linux x86-64 Callgrind at 2e0494ba3 (run 49167779448) measures 60,665,442 in both runs (+5.53%)"
+changelog = "Linux Valgrind Callgrind instruction-count reconciliation on `2e0494ba3`"

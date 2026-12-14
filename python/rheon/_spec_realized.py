@@ -252,6 +252,13 @@ def realized(
     are, so the measures of a window are the papers' on its returns. Under
     a decay the first return's product is with nothing, as on a day.
 
+    **Zero returns and irregular gaps.** Every zero return zeros out two
+    adjacent bipower products while leaving realized variance unchanged,
+    biasing ``bv`` downward and pushing ``bns`` toward false jump rejections.
+    Represent stale or non-trading intervals as ``null`` (or omit unchanged
+    rows) rather than ``0.0`` returns, and note that uneven sampling spans
+    slightly depress ``bv`` relative to ``rv`` by the geometric-to-arithmetic
+    mean ratio of adjacent step spans.
     """
     model: dict[str, Any] = {"type": "realized"}
     # Each absent when not given, as the Rust spec leaves it out, so a bank

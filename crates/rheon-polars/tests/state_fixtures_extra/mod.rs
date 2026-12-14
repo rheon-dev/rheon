@@ -1339,8 +1339,8 @@ fn every_form_a_schema_moved_is_written_by_a_fixture() {
         ("bank_pinned", "bandit pooled context variance", |p, v| {
             p.contains(".Bandit.equi.ctx.c.") && v.as_f64().is_some_and(|x| x > 0.0)
         }),
-        ("bank_pinned", "bandit pooled sigma_var", |p, v| {
-            p.ends_with(".Bandit.equi.sigma_var") && v.as_f64().is_some_and(|x| x > 0.0)
+        ("bank_pinned", "bandit per-arm ridge RSS arm_syy", |p, v| {
+            p.contains(".Bandit.equi.arm_syy.") && v.as_f64().is_some_and(|x| x > 0.0)
         }),
         ("bank_pinned", "bandit pooled reward_mean", |p, v| {
             p.ends_with(".Bandit.equi.reward_mean") && v.as_f64().is_some_and(f64::is_finite)

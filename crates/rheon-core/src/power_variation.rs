@@ -38,7 +38,11 @@
 //! δ^(Σp/2) Π μ`, so the quarticity over the bipower variation squared is
 //! 1 there only with `W` as the factor, as the bipower test needs, while
 //! the test's `√n` in front is Kish's count, the variance of `1 − BV/RV`
-//! being `ϑ Σw² / (Σw)²`. `realized` reads the same. `center` takes a kernel term about the mean `m̄` of the
+//! being `ϑ Σw² / (Σw)²`. Unlike `realized::bv`, which multiplies by the
+//! pair-weight ratio `Σ w_j / Σ_{j≥2} w_j` (`W / (W - 1)` in a window),
+//! `power_variation` applies no small-sample pair or triple count factor, so
+//! its normalized `[1, 1]` bipower term equals `realized`'s unadjusted sum and
+//! differs from `realized.bv` by `W / (W - 1)` in a finite window. `center` takes a kernel term about the mean `m̄` of the
 //! `R_j` it is of: each product `(R_j − m̄)(R_{j−hK} − m̄)`, the weighted sum
 //! the HAC long-run variance is over the weight `W` (the target's
 //! `n_eff`), not over Kish's count, which under a decay is about twice

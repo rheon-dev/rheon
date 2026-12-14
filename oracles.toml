@@ -466,20 +466,20 @@ n = 10
 
 [case."learning_rate.libsvm_passes.abalone_ftrl_pass_2"]
 ideal = 0.0
-worst = 3.05761
-p95 = 3.05761
+worst = 1.26315
+p95 = 1.26315
 n = 10
 
 [case."learning_rate.libsvm_passes.abalone_ftrl_pass_3"]
 ideal = 0.0
-worst = 2.83585
-p95 = 2.83585
+worst = 0.834413
+p95 = 0.834413
 n = 10
 
 [case."learning_rate.libsvm_passes.abalone_ftrl_pass_4"]
 ideal = 0.0
-worst = 2.67015
-p95 = 2.67015
+worst = 0.667619
+p95 = 0.667619
 n = 10
 
 [case."learning_rate.libsvm_passes.abalone_sgd_adagrad_pass_1"]
@@ -562,14 +562,14 @@ n = 50
 
 [case."learning_rate.schedules.ftrl_logistic_at_10000"]
 ideal = 0.0
-worst = 0.00257828
-p95 = 0.00211386
+worst = 0.0010677
+p95 = 0.000752523
 n = 50
 
 [case."learning_rate.schedules.ftrl_logistic_at_100000"]
 ideal = 0.0
-worst = 0.00103315
-p95 = 0.000954161
+worst = 0.000367228
+p95 = 0.000310748
 n = 50
 
 [case."learning_rate.schedules.ftrl_squared_at_1000"]
@@ -580,14 +580,14 @@ n = 50
 
 [case."learning_rate.schedules.ftrl_squared_at_10000"]
 ideal = 0.0
-worst = 0.019687
-p95 = 0.0143239
+worst = 0.00515728
+p95 = 0.00420699
 n = 50
 
 [case."learning_rate.schedules.ftrl_squared_at_100000"]
 ideal = 0.0
-worst = 0.00638635
-p95 = 0.00402569
+worst = 0.00225165
+p95 = 0.00156897
 n = 50
 
 [case."learning_rate.schedules.sgd_adagrad_at_1000"]
@@ -760,8 +760,8 @@ tolerance = 0.0
 
 [case."online_diagnostics.cusum_size.ewridge_cusum_sq_y_300_to_600"]
 ideal = 0.05
-worst = 0.05646667
-p95 = 0.05646667
+worst = 0.05536667
+p95 = 0.05536667
 n = 12
 
 [case."online_diagnostics.cusum_size.ewridge_cusum_sq_y_steady"]
@@ -772,8 +772,8 @@ n = 12
 
 [case."online_diagnostics.cusum_size.ewridge_cusum_sq_y_young"]
 ideal = 0.05
-worst = 0.0357333
-p95 = 0.0357333
+worst = 0.0382
+p95 = 0.0382
 n = 12
 
 [case."online_diagnostics.cusum_size.ewridge_cusum_y_300_to_600"]
@@ -796,8 +796,8 @@ n = 12
 
 [case."online_diagnostics.cusum_size.kalman_cusum_sq_y_300_to_600"]
 ideal = 0.05
-worst = 0.05665556
-p95 = 0.05665556
+worst = 0.05538889
+p95 = 0.05538889
 n = 12
 
 [case."online_diagnostics.cusum_size.kalman_cusum_sq_y_steady"]
@@ -808,8 +808,8 @@ n = 12
 
 [case."online_diagnostics.cusum_size.kalman_cusum_sq_y_young"]
 ideal = 0.05
-worst = 0.0642241
-p95 = 0.0642241
+worst = 0.0377556
+p95 = 0.0377556
 n = 12
 
 [case."online_diagnostics.cusum_size.kalman_cusum_y_300_to_600"]
@@ -832,8 +832,8 @@ n = 12
 
 [case."online_diagnostics.cusum_size.lasso_cusum_sq_y_300_to_600"]
 ideal = 0.05
-worst = 0.05634444
-p95 = 0.05634444
+worst = 0.05518889
+p95 = 0.05518889
 n = 12
 
 [case."online_diagnostics.cusum_size.lasso_cusum_sq_y_steady"]
@@ -844,8 +844,8 @@ n = 12
 
 [case."online_diagnostics.cusum_size.lasso_cusum_sq_y_young"]
 ideal = 0.05
-worst = 0.0357111
-p95 = 0.0357111
+worst = 0.0381556
+p95 = 0.0381556
 n = 12
 
 [case."online_diagnostics.cusum_size.lasso_cusum_y_300_to_600"]
@@ -880,8 +880,8 @@ n = 12
 
 [case."online_diagnostics.cusum_size.quantile_cusum_sq_y_young"]
 ideal = 0.05
-worst = 0.0360222
-p95 = 0.0360222
+worst = 0.0384444
+p95 = 0.0384444
 n = 12
 
 [case."online_diagnostics.cusum_size.quantile_cusum_y_300_to_600"]
@@ -904,8 +904,8 @@ n = 12
 
 [case."online_diagnostics.cusum_size.rls_cusum_sq_y_300_to_600"]
 ideal = 0.05
-worst = 0.05654444
-p95 = 0.05654444
+worst = 0.05526667
+p95 = 0.05526667
 n = 12
 
 [case."online_diagnostics.cusum_size.rls_cusum_sq_y_steady"]
@@ -916,8 +916,8 @@ n = 12
 
 [case."online_diagnostics.cusum_size.rls_cusum_sq_y_young"]
 ideal = 0.05
-worst = 0.0641972
-p95 = 0.0641972
+worst = 0.0377111
+p95 = 0.0377111
 n = 12
 
 [case."online_diagnostics.cusum_size.rls_cusum_y_300_to_600"]
@@ -940,20 +940,20 @@ n = 12
 
 [case."online_diagnostics.cusum_size.sgd_cusum_sq_y_300_to_600"]
 ideal = 0.05
-worst = 0.05626667
-p95 = 0.05626667
+worst = 0.05505556
+p95 = 0.05505556
 n = 12
 
 [case."online_diagnostics.cusum_size.sgd_cusum_sq_y_steady"]
 ideal = 0.05
-worst = 0.0607524
-p95 = 0.0607524
+worst = 0.0602729
+p95 = 0.0602729
 n = 12
 
 [case."online_diagnostics.cusum_size.sgd_cusum_sq_y_young"]
 ideal = 0.05
-worst = 0.0356
-p95 = 0.0356
+worst = 0.0378222
+p95 = 0.0378222
 n = 12
 
 [case."online_diagnostics.cusum_size.window_cusum_sq_y_300_to_600"]
@@ -964,8 +964,8 @@ n = 12
 
 [case."online_diagnostics.cusum_size.window_cusum_sq_y_steady"]
 ideal = 0.05
-worst = 0.0536
-p95 = 0.0536
+worst = 0.05332292
+p95 = 0.05332292
 n = 12
 
 [case."online_diagnostics.cusum_size.window_cusum_sq_y_young"]
@@ -1022,7 +1022,7 @@ floor = 7.4e-13
 
 [case."truth_recovery.bocpd_shift.dating_error_1sd"]
 ideal = 0.0
-worst = 495.0
+worst = 27.0
 p95 = 16.0
 n = 50
 tolerance = 0.0
@@ -1050,36 +1050,36 @@ tolerance = 0.0
 
 [case."truth_recovery.bocpd_shift.delay_2sd"]
 ideal = 0.0
-worst = 9.0
+worst = 8.0
 p95 = 7.0
 n = 50
 tolerance = 0.0
 
 [case."truth_recovery.bocpd_shift.delay_3sd"]
 ideal = 0.0
-worst = 5.0
+worst = 4.0
 p95 = 4.0
 n = 50
 tolerance = 0.0
 
 [case."truth_recovery.bocpd_shift.false_alarms_1sd"]
 ideal = 0.0
-worst = 119.0
-p95 = 119.0
+worst = 79.0
+p95 = 79.0
 n = 1
 tolerance = 0.0
 
 [case."truth_recovery.bocpd_shift.false_alarms_2sd"]
 ideal = 0.0
-worst = 119.0
-p95 = 119.0
+worst = 79.0
+p95 = 79.0
 n = 1
 tolerance = 0.0
 
 [case."truth_recovery.bocpd_shift.false_alarms_3sd"]
 ideal = 0.0
-worst = 119.0
-p95 = 119.0
+worst = 79.0
+p95 = 79.0
 n = 1
 tolerance = 0.0
 
@@ -2101,20 +2101,20 @@ floor = 4.4e-13
 
 [case."convergence.ftrl_logistic.break_level_at_12"]
 ideal = 0.0
-worst = 0.560122
-p95 = 0.496679
+worst = 0.187791
+p95 = 0.124495
 n = 50
 
 [case."convergence.ftrl_logistic.break_regime_at_12"]
 ideal = 0.0
-worst = 1.15588
-p95 = 1.14619
+worst = 0.524432
+p95 = 0.502316
 n = 50
 
 [case."convergence.ftrl_logistic.break_slope_at_12"]
 ideal = 0.0
-worst = 1.0017
-p95 = 0.9268
+worst = 0.31716
+p95 = 0.221203
 n = 50
 
 [case."convergence.ftrl_logistic.consistency_at_2000"]
@@ -2132,19 +2132,19 @@ n = 50
 [case."convergence.ftrl_logistic.consistency_at_500"]
 ideal = 0.0
 worst = 0.66664
-p95 = 0.627947
+p95 = 0.612651
 n = 50
 
 [case."convergence.ftrl_logistic.consistency_at_8000"]
 ideal = 0.0
-worst = 0.0825849
+worst = 0.0806893
 p95 = 0.0784116
 n = 50
 
 [case."convergence.ftrl_logistic.start_200_at_3200"]
 ideal = 0.0
-worst = 0.450107
-p95 = 0.404064
+worst = 0.176093
+p95 = 0.106408
 n = 50
 
 [case."convergence.ftrl_logistic.start_inf_truth_at_2000"]
@@ -2180,19 +2180,19 @@ n = 50
 [case."convergence.ftrl_logistic.weak_prior_slope_at_12"]
 ideal = 0.0
 worst = 0.317151
-p95 = 0.232425
+p95 = 0.221217
 n = 50
 
 [case."convergence.ftrl_squared.alpha_1_regime_at_8"]
 ideal = 0.0
 worst = 0.763313
-p95 = 0.555482
+p95 = 0.437298
 n = 50
 
 [case."convergence.ftrl_squared.break_level_at_12"]
 ideal = 0.0
-worst = 0.313545
-p95 = 0.275361
+worst = 0.152202
+p95 = 0.0994838
 n = 50
 
 [case."convergence.ftrl_squared.break_regime_at_12"]
@@ -2203,19 +2203,19 @@ n = 50
 
 [case."convergence.ftrl_squared.break_slope_at_12"]
 ideal = 0.0
-worst = 0.244464
-p95 = 0.224074
+worst = 0.1963
+p95 = 0.135581
 n = 50
 
 [case."convergence.ftrl_squared.break_variance_at_12"]
 ideal = 0.0
-worst = 0.20255
-p95 = 0.183406
+worst = 0.133163
+p95 = 0.109916
 n = 50
 
 [case."convergence.ftrl_squared.consistency_at_2000"]
 ideal = 0.0
-worst = 0.111041
+worst = 0.107237
 p95 = 0.104088
 n = 50
 
@@ -2251,14 +2251,14 @@ n = 50
 
 [case."convergence.ftrl_squared.regime_closed_over_pace"]
 ideal = 1.0
-worst = 0.9220571
-p95 = 0.9220571
+worst = 0.956801
+p95 = 0.956801
 n = 1
 
 [case."convergence.ftrl_squared.start_200_at_3200"]
 ideal = 0.0
-worst = 0.24297
-p95 = 0.186427
+worst = 0.119165
+p95 = 0.103598
 n = 50
 
 [case."convergence.ftrl_squared.start_inf_truth_at_2000"]
@@ -2564,32 +2564,32 @@ n = 50
 
 [case."convergence.kalman.break_level_at_4"]
 ideal = 0.0
-worst = 0.0221273
-p95 = 0.018713
+worst = 3.33624e-09
+p95 = 9.43214e-10
 n = 50
 
 [case."convergence.kalman.break_regime_at_12"]
 ideal = 0.0
-worst = 0.0273502
-p95 = 0.0229668
+worst = 1.61413e-11
+p95 = 8.25984e-12
 n = 50
 
 [case."convergence.kalman.break_slope_at_8"]
 ideal = 0.0
-worst = 0.0209694
-p95 = 0.0181803
+worst = 1.40399e-10
+p95 = 8.11652e-11
 n = 50
 
 [case."convergence.kalman.break_variance_at_12"]
 ideal = 0.0
-worst = 0.0472426
-p95 = 0.0425316
+worst = 1.14186e-11
+p95 = 3.54894e-12
 n = 50
 
 [case."convergence.kalman.cauchy_500_at_8000"]
 ideal = 0.0
-worst = 0.0682237
-p95 = 0.0103563
+worst = 4.6861e-06
+p95 = 2.9808e-07
 n = 50
 
 [case."convergence.kalman.cauchy_inf_at_8000"]
@@ -2624,32 +2624,32 @@ n = 50
 
 [case."convergence.kalman.k1_level_at_1000"]
 ideal = 0.0
-worst = 0.0149873
-p95 = 0.0130735
+worst = 0.00175749
+p95 = 0.00036697
 n = 50
 
 [case."convergence.kalman.k1_level_at_12000"]
 ideal = 0.0
-worst = 0.0126336
-p95 = 0.0115398
+worst = 2.18279e-11
+p95 = 1.63709e-11
 n = 50
 
 [case."convergence.kalman.k1_level_at_2000"]
 ideal = 0.0
-worst = 0.0125874
-p95 = 0.0107425
+worst = 5.02183e-05
+p95 = 1.24325e-05
 n = 50
 
 [case."convergence.kalman.k1_level_at_4000"]
 ideal = 0.0
-worst = 0.0121034
-p95 = 0.0102408
+worst = 5.20565e-08
+p95 = 1.23449e-08
 n = 50
 
 [case."convergence.kalman.k1_level_at_8000"]
 ideal = 0.0
-worst = 0.013575
-p95 = 0.0114254
+worst = 1.81899e-11
+p95 = 1.63709e-11
 n = 50
 
 [case."convergence.kalman.k1_prediction_units"]
@@ -2697,8 +2697,8 @@ n = 50
 
 [case."convergence.kalman.outliers_500_at_8000"]
 ideal = 0.0
-worst = 0.00881071
-p95 = 0.00747963
+worst = 1.74018e-06
+p95 = 1.49626e-06
 n = 50
 
 [case."convergence.kalman.outliers_inf_at_8000"]
@@ -2709,8 +2709,8 @@ n = 50
 
 [case."convergence.kalman.shift_500_at_8000"]
 ideal = 0.0
-worst = 0.00744158
-p95 = 0.00671162
+worst = 3.32927e-07
+p95 = 1.29539e-07
 n = 50
 
 [case."convergence.kalman.shift_inf_at_8000"]
@@ -2721,8 +2721,8 @@ n = 50
 
 [case."convergence.kalman.start_200_at_3200"]
 ideal = 0.0
-worst = 0.0129017
-p95 = 0.00966646
+worst = 1.98838e-09
+p95 = 1.64906e-09
 n = 50
 
 [case."convergence.kalman.start_inf_at_32000"]
@@ -2733,8 +2733,8 @@ n = 50
 
 [case."convergence.kalman.t2_500_at_8000"]
 ideal = 0.0
-worst = 0.00743508
-p95 = 0.00664959
+worst = 3.45988e-07
+p95 = 1.3554e-07
 n = 50
 
 [case."convergence.kalman.t2_inf_at_8000"]
@@ -2745,8 +2745,8 @@ n = 50
 
 [case."convergence.kalman.wild_500_at_8000"]
 ideal = 0.0
-worst = 0.0279871
-p95 = 0.0258657
+worst = 3.05598e-06
+p95 = 1.28655e-06
 n = 50
 
 [case."convergence.kalman.wild_inf_at_8000"]
@@ -4971,8 +4971,8 @@ n = 10
 
 [case."long_run.kalman_p.largest_eigenvalue_drift"]
 ideal = 0.0
-worst = 0.10421
-p95 = 0.10421
+worst = 0.0697025
+p95 = 0.0697025
 n = 7
 
 [case."long_run.kalman_p.smallest_eigenvalue_drift"]
@@ -5332,8 +5332,8 @@ n = 1
 
 [case."truth_recovery.bocpd_tcpd.well_log_f1"]
 ideal = 1.0
-worst = 0.786891
-p95 = 0.786891
+worst = 0.825
+p95 = 0.825
 n = 1
 
 [group."second_opinion_grids.ewridge_gram_huber"]
@@ -6388,7 +6388,7 @@ p95 = 0.454883
 ideal = 0.0
 n = 50
 worst = 0.361308
-p95 = 0.136248
+p95 = 0.113743
 
 [case."second_opinion_garch.arch_grids.egarch_d_100k"]
 ideal = 0.0
@@ -6406,7 +6406,7 @@ p95 = 1.47871
 ideal = 0.0
 n = 50
 worst = 0.787625
-p95 = 0.463086
+p95 = 0.416088
 
 [case."second_opinion_garch.arch_grids.egarch_gap_se_100k"]
 ideal = 0.0
@@ -6603,8 +6603,8 @@ p95 = 2.44819
 [case."second_opinion_garch.arch_grids.targeted_excess_over_refit"]
 ideal = 0.0
 n = 50
-worst = 3.4651
-p95 = 2.38043
+worst = 2.6949
+p95 = 1.93446
 
 [case."second_opinion_garch.arch_grids.targeted_gap_se"]
 ideal = 0.0
@@ -7389,8 +7389,8 @@ p95 = 1.02206e-16
 [case."hoeffding_tree_regressor.river_accuracy.tail_mae_excess_vs_tebst"]
 ideal = 0.0
 n = 50
-worst = 0.216939
-p95 = 0.144674
+worst = 0.199785
+p95 = 0.0934224
 
 [case."hoeffding_tree_regressor.river_accuracy.tail_mae_rheon"]
 ideal = 0.0
@@ -7493,14 +7493,14 @@ dataset = ""
 [case."conformal_variants.conformal_variants_oracles.asym_cov_err_at_0p9"]
 ideal = 0.0
 n = 50
-worst = 0.015
-p95 = 0.0125
+worst = 0.0125
+p95 = 0.01125
 
 [case."conformal_variants.conformal_variants_oracles.asym_width_ratio_vs_mapie"]
 ideal = 1.0
 n = 50
 worst = 0.801848
-p95 = 1.147802
+p95 = 1.144271
 
 [case."conformal_variants.conformal_variants_oracles.conformal_p_vs_crepes"]
 ideal = 0.0
@@ -8423,8 +8423,8 @@ p95 = 0.0
 ideal = 0.0
 n = 1
 tolerance = 0.0
-worst = 1.0
-p95 = 1.0
+worst = 0.0
+p95 = 0.0
 
 [case."second_opinion_garch.arch_grids.start_hi_figarch_2000_over_bound"]
 ideal = 0.0
@@ -8674,13 +8674,13 @@ dataset = ""
 [case."robust_se_types.robust_se_members_oracle.hc0_rel_gap"]
 ideal = 0.0
 n = 50
-worst = 0.0261963
-p95 = 0.021169
+worst = 0.0253344
+p95 = 0.0180225
 
 [case."robust_se_types.robust_se_members_oracle.hc2_rel_gap"]
 ideal = 0.0
 n = 50
-worst = 0.0131545
+worst = 0.0128476
 p95 = 0.0118416
 
 [case."second_opinion_glm_canonical.canonical_links.base_prediction_drift"]
@@ -8908,8 +8908,8 @@ p95 = 3.98694
 [case."second_opinion_grids.kalman_share_p_se.y0_se_over_innovation_estimate"]
 ideal = 0.0
 n = 50
-worst = 0.00121986
-p95 = 0.0012046
+worst = 0.00118804
+p95 = 0.0011587
 
 [case."second_opinion_grids.kalman_share_p_se.y1_se_over_innovation_estimate"]
 ideal = 0.0
@@ -9102,194 +9102,290 @@ dataset = ""
 [case."breaks_factor.factor_size.clock_200_10_0_cusum"]
 ideal = 0.05
 n = 3
+worst = 0.05617222
+p95 = 0.05617222
 
 [case."breaks_factor.factor_size.clock_200_10_0_cusum_sq"]
 ideal = 0.05
 n = 3
+worst = 0.05731111
+p95 = 0.05731111
 
 [case."breaks_factor.factor_size.clock_200_10_0_wald"]
 ideal = 0.05
 n = 3
+worst = 0.04358056
+p95 = 0.04358056
 
 [case."breaks_factor.factor_size.clock_200_10_10_cusum"]
 ideal = 0.05
 n = 3
+worst = 0.0725639
+p95 = 0.0725639
 
 [case."breaks_factor.factor_size.clock_200_10_10_cusum_sq"]
 ideal = 0.05
 n = 3
+worst = 0.0673972
+p95 = 0.0673972
 
 [case."breaks_factor.factor_size.clock_200_10_10_wald"]
 ideal = 0.05
 n = 3
+worst = 0.0222194
+p95 = 0.0222194
 
 [case."breaks_factor.factor_size.clock_200_2_2_cusum"]
 ideal = 0.05
 n = 3
+worst = 0.0644222
+p95 = 0.0644222
 
 [case."breaks_factor.factor_size.clock_200_2_2_cusum_sq"]
 ideal = 0.05
 n = 3
+worst = 0.05691111
+p95 = 0.05691111
 
 [case."breaks_factor.factor_size.clock_200_2_2_wald"]
 ideal = 0.05
 n = 3
+worst = 0.0234861
+p95 = 0.0234861
 
 [case."breaks_factor.factor_size.clock_20_10_0_cusum"]
 ideal = 0.05
 n = 3
+worst = 0.04174167
+p95 = 0.04174167
 
 [case."breaks_factor.factor_size.clock_20_10_0_cusum_sq"]
 ideal = 0.05
 n = 3
+worst = 0.05626944
+p95 = 0.05626944
 
 [case."breaks_factor.factor_size.clock_20_10_0_wald"]
 ideal = 0.05
 n = 3
+worst = 0.0342083
+p95 = 0.0342083
 
 [case."breaks_factor.factor_size.clock_20_2_0_cusum"]
 ideal = 0.05
 n = 3
+worst = 0.050730556
+p95 = 0.050730556
 
 [case."breaks_factor.factor_size.clock_20_2_0_cusum_sq"]
 ideal = 0.05
 n = 3
+worst = 0.05085
+p95 = 0.05085
 
 [case."breaks_factor.factor_size.clock_20_2_0_wald"]
 ideal = 0.05
 n = 3
+worst = 0.04568333
+p95 = 0.04568333
 
 [case."breaks_factor.factor_size.clock_20_2_1_cusum"]
 ideal = 0.05
 n = 3
+worst = 0.05511944
+p95 = 0.05511944
 
 [case."breaks_factor.factor_size.clock_20_2_1_cusum_sq"]
 ideal = 0.05
 n = 3
+worst = 0.05481389
+p95 = 0.05481389
 
 [case."breaks_factor.factor_size.clock_20_2_1_wald"]
 ideal = 0.05
 n = 3
+worst = 0.023525
+p95 = 0.023525
 
 [case."breaks_factor.factor_size.rows_200_20_10_cusum"]
 ideal = 0.05
 n = 3
+worst = 0.071765
+p95 = 0.071765
 
 [case."breaks_factor.factor_size.rows_200_20_10_cusum_sq"]
 ideal = 0.05
 n = 3
+worst = 0.0663017
+p95 = 0.0663017
 
 [case."breaks_factor.factor_size.rows_200_20_10_wald"]
 ideal = 0.05
 n = 3
+worst = 0.0213367
+p95 = 0.0213367
 
 [case."breaks_factor.factor_size.rows_200_20_1_cusum"]
 ideal = 0.05
 n = 3
+worst = 0.05510833
+p95 = 0.05510833
 
 [case."breaks_factor.factor_size.rows_200_20_1_cusum_sq"]
 ideal = 0.05
 n = 3
+worst = 0.04553333
+p95 = 0.04553333
 
 [case."breaks_factor.factor_size.rows_200_20_1_wald"]
 ideal = 0.05
 n = 3
+worst = 0.04564833
+p95 = 0.04564833
 
 [case."breaks_factor.factor_size.rows_200_4_2_cusum"]
 ideal = 0.05
 n = 3
+worst = 0.0616067
+p95 = 0.0616067
 
 [case."breaks_factor.factor_size.rows_200_4_2_cusum_sq"]
 ideal = 0.05
 n = 3
+worst = 0.0600117
+p95 = 0.0600117
 
 [case."breaks_factor.factor_size.rows_200_4_2_wald"]
 ideal = 0.05
 n = 3
+worst = 0.0280167
+p95 = 0.0280167
 
 [case."breaks_factor.factor_size.rows_20_20_1_cusum"]
 ideal = 0.05
 n = 3
+worst = 0.0443625
+p95 = 0.0443625
 
 [case."breaks_factor.factor_size.rows_20_20_1_cusum_sq"]
 ideal = 0.05
 n = 3
+worst = 0.05493125
+p95 = 0.05493125
 
 [case."breaks_factor.factor_size.rows_20_20_1_wald"]
 ideal = 0.05
 n = 3
+worst = 0.04030417
+p95 = 0.04030417
 
 [case."breaks_factor.factor_size.rows_20_20_2_cusum"]
 ideal = 0.05
 n = 3
+worst = 0.04423542
+p95 = 0.04423542
 
 [case."breaks_factor.factor_size.rows_20_20_2_cusum_sq"]
 ideal = 0.05
 n = 3
+worst = 0.05680208
+p95 = 0.05680208
 
 [case."breaks_factor.factor_size.rows_20_20_2_wald"]
 ideal = 0.05
 n = 3
+worst = 0.0194271
+p95 = 0.0194271
 
 [case."breaks_factor.factor_size.rows_20_4_1_cusum"]
 ideal = 0.05
 n = 3
+worst = 0.04795625
+p95 = 0.04795625
 
 [case."breaks_factor.factor_size.rows_20_4_1_cusum_sq"]
 ideal = 0.05
 n = 3
+worst = 0.05369167
+p95 = 0.05369167
 
 [case."breaks_factor.factor_size.rows_20_4_1_wald"]
 ideal = 0.05
 n = 3
+worst = 0.04718958
+p95 = 0.04718958
 
 [case."breaks_factor.factor_size.rows_20_4_2_cusum"]
 ideal = 0.05
 n = 3
+worst = 0.0602562
+p95 = 0.0602562
 
 [case."breaks_factor.factor_size.rows_20_4_2_cusum_sq"]
 ideal = 0.05
 n = 3
+worst = 0.0602708
+p95 = 0.0602708
 
 [case."breaks_factor.factor_size.rows_20_4_2_wald"]
 ideal = 0.05
 n = 3
+worst = 0.0267771
+p95 = 0.0267771
 
 [case."breaks_factor.factor_size.rows_50_10_1_cusum"]
 ideal = 0.05
 n = 3
+worst = 0.049126667
+p95 = 0.049126667
 
 [case."breaks_factor.factor_size.rows_50_10_1_cusum_sq"]
 ideal = 0.05
 n = 3
+worst = 0.05388333
+p95 = 0.05388333
 
 [case."breaks_factor.factor_size.rows_50_10_1_wald"]
 ideal = 0.05
 n = 3
+worst = 0.04791167
+p95 = 0.04791167
 
 [case."breaks_factor.factor_size.rows_50_10_5_cusum"]
 ideal = 0.05
 n = 3
+worst = 0.0645133
+p95 = 0.0645133
 
 [case."breaks_factor.factor_size.rows_50_10_5_cusum_sq"]
 ideal = 0.05
 n = 3
+worst = 0.062415
+p95 = 0.062415
 
 [case."breaks_factor.factor_size.rows_50_10_5_wald"]
 ideal = 0.05
 n = 3
+worst = 0.022
+p95 = 0.022
 
 [case."breaks_factor.factor_size.rows_9_4_1_cusum"]
 ideal = 0.05
 n = 3
+worst = 0.04708716
+p95 = 0.04708716
 
 [case."breaks_factor.factor_size.rows_9_4_1_cusum_sq"]
 ideal = 0.05
 n = 3
+worst = 0.05429128
+p95 = 0.05429128
 
 [case."breaks_factor.factor_size.rows_9_4_1_wald"]
 ideal = 0.05
 n = 3
+worst = 0.04460092
+p95 = 0.04460092
 
 # --- raises
 

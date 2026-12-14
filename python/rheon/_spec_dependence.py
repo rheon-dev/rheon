@@ -145,7 +145,11 @@ def dependence(
         half-life of 50. Plug-in MI is biased up by about ``(B - 1)² / (2 N)``:
         at 16 bins a half-life of 50 read 0.67 nats on independent columns,
         where a correlation of 0.7 has 0.34. Elsewhere (all history, or a
-        window or a decay on a clock column) 16. ``target_bins`` defaults to
+        window or a decay on a clock column) 16. When rows carry unequal
+        weights via ``weight``, the builder cannot know the realized Kish
+        effective sample size in advance; set ``bins`` explicitly so that
+        ``5 * bins * target_bins`` does not exceed the expected Kish size to
+        avoid slight Miller-Madow over-correction. ``target_bins`` defaults to
         ``bins``. Refused beside ``bin_edges``
         or ``target_bin_edges``, or when neither MI measure is active.
     ``bin_rule``

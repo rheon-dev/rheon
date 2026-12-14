@@ -34,6 +34,83 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Changed
 
+- **`ftrl`, `glm`, and `sgd` first-principles step-size, Fisher-information,
+  and readiness fixes** (review 2026-12-11 UPDATE-2: GLF-01, GLF-02, GLF-03,
+  GLF-04, GLF-05, GLF-06, GATE-01).
+  - **`ftrl` decayed logistic Fisher information, `max_step`, and squared-loss
+    target scaling:** Under `loss="logistic"` with finite decay, `ftrl` now
+    uses the predictable Fisher weight `p(1 - p)` in its decayed second-moment
+    accumulator and clamps linear predictors at `±30`, eliminating systematic
+    under-prediction on rare-event streams (`0.38x -> 1.01–1.04x` calibrated
+    rate). Added validated `max_step` (default `1.0`, matching `glm`) bounding
+    each coordinate's per-row weight step; squared-loss `ftrl` scales `alpha`
+    by each target's EW target spread `s_y` for target-scale equivariance.
+  - **`glm` algebraic-rank start IRLS, fallback withholding, exact trigamma
+    cut, and compound-Poisson Tweedie dispersion floor:** `glm` starts IRLS
+    once algebraic rank is identified, withholds predictions on fallback
+    non-converged solves (dropping high-mean Poisson bad streams from
+    `14–20/100` to `0/100`), computes the gamma/log trigamma cut from observed
+    counts and observed-event Fisher information, and bounds compound-Poisson
+    Tweedie (`1 < p < 2`) dispersion from the observed zero fraction.
+  - **`sgd` pre-weight gradient clip:** Clips the unweighted gradient before
+    multiplying by row weight `w` so uniform weight rescaling does not distort
+    clipping.
+  - *State*: schema 74 (`v61..v73` saved states load and continue to the bit).
+  - Moves: `ftrl.*`, `glm.*`, `sgd.*`.
+
+- **`krls` dyadic block-means quantile scale freeze with drift warning, and
+  `bandit` exact per-arm ridge RSS noise scale and simultaneous Student-`t`
+  `alpha="auto"`** (review 2026-12-11 UPDATE-2: BKR-01, BKR-02, BKR-03,
+  BKR-04, BKR-05).
+  - **`krls` bounded robust quantile scale warm-up and drift warning:** With
+    omitted `gamma`, `krls` replaces fourth-moment scale freezing with compact
+    per-feature `MiniDigest` quantile sketches over dyadic blocks, freezing
+    per-feature scales once the jackknife and consecutive-difference lag-1
+    autocorrelation SE falls within `scale_precision`, passing constant
+    features cleanly, centering `kernel="poly"` on the frozen median, and
+    emitting a one-time `ReadinessWarning` when post-freeze variance drifts
+    beyond `scale_drift_factor` (new validated parameter, default `4.0`).
+  - **`bandit` exact per-arm ridge RSS `sigma_hat` and `confidence`:**
+    Replaces pooled recursive-residual `sigma_hat` with exact per-arm ridge
+    RSS via `arm_syy` (eliminating `4.84x` inflation on shifted/large-intercept
+    rewards -> `1.01x`), and switches `linucb` `alpha="auto"` to the
+    simultaneous-over-arms Student-`t` quantile (`special::student_t_isf`)
+    controlled by the new validated `confidence` parameter (default `0.95`).
+  - *State*: schema 74 (`v61..v73` saved states continue to the bit).
+  - Moves: `krls.*`, `bandit.*`.
+
+- **KSWIN `min_effect_size` window sizing, CUSUM `autocorr_adjust` AR(1)
+  long-run scaling, `rcov` two-step Parzen-kernel IV pilot, and
+  `rp.ops.ewm_quantile` default `center="first"`** (review 2026-12-11
+  UPDATE-2: DRF-06, DRF-02, TKT-03, RVL-01, RVL-02, RVL-04).
+  - **KSWIN theorem-derived default window sizing (`min_effect_size`):**
+    `drift_kind="kswin"` accepts `drift_options["min_effect_size"]` (default
+    `0.32`, in `(0, 1)`) and derives `stat_size = max(2, ceil(ln(2 / alpha) /
+    min_effect_size^2))` (`97` at default `alpha = 1e-4`) and `window_rows =
+    3 * stat_size` (`291`) whenever `stat_size` is omitted. Pre-74 saved states
+    remain pinned to `window_rows = 100, stat_size = 30`.
+  - **CUSUM AR(1) long-run variance scaling (`autocorr_adjust`):**
+    `drift_kind="cusum"` accepts `drift_options["autocorr_adjust"]` (default
+    `True`), estimating EW lag-1 residual autocorrelation `rho` (clipped to
+    `[0, 0.99]`) and dividing standardized residuals by `sqrt((1 + rho_pos) /
+    (1 - rho_pos))`, cutting AR(1) `rho = 0.3` false alarms from ~`180/100k`
+    to ~`3/100k` while holding white noise near `<= 1e-4`. Pre-74 saved states
+    remain pinned to `autocorr_adjust=False`.
+  - **`rp.ops.ewm_quantile` default `center="first"`:** Defaults to
+    shift-equivariant `center="first"` instead of `0.0` (pass `center=0.0`
+    explicitly for ratio-scale series where relative accuracy near zero
+    matters; saved window states preserve their stored center).
+  - **`rcov` 2-step Parzen-kernel IV pilot, two-scale small-sample factor, and
+    stride validation:** Under `kind="kernel"` with automatic bandwidth and
+    omitted `iv_floor`, `rcov` runs a 2-step Parzen-kernel diagonal IV pilot
+    initialized from the small-sample-adjusted two-scale variance
+    `(iv_sparse - 2 * n_sparse * omega2) / (1 - n_sparse / n_dense)` floored at
+    `omega2` (zero extra state bytes), and refuses `iv_stride <= noise_stride`.
+    Pre-74 saved states remain pinned to raw `iv_sparse`.
+  - *State*: schema 74 (`v61..v73` saved states continue to the bit).
+  - Moves: `*.drift_*`, `rcov.rcov`, `rcov.rcorr`, `rcov.rcov_bandwidth_used`.
+    Helpers move: `rp.ops.ewm_quantile`.
+
 - **`corrchange(kind="sequential")` replaces its 400-point `sup_inflation`
   quadrature with exact Student-`t` series inversion and calibrates its
   finite-sample variance by pooling debiased history and monitoring lag-0
@@ -2462,6 +2539,87 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
+- **Regression, HAC/LRV, diagonal shrinkage, and `rheon.gram.solve` accuracy
+  and validation fixes** (review 2026-12-11 UPDATE-2: RDG-01, RDG-06, LRV-01,
+  LRV-03, LRV-04, SHR-01, TKT-01, TKT-02).
+  - `quantile` and `quantile_refit` check band-Gram `variance_is_usable` and
+    fall back to majorized updates when band support collapses (cutting worst
+    flagged slope blowup from `4e6` to `3.51`), and `huber`/`quantile` default
+    `min_weight` now reads Kish effective sample size.
+  - HAC/Newey-West long-run variance (`sandwich.rs` and `clock_hac.rs`)
+    removes the double `/band` and `/f` division (`med_se/mc_sd` `0.88–1.09`),
+    clamps window weights with `min(W_window, W_bartlett)`, and refuses an
+    explicit `hac_kernel` when explicit lags/span are the sole reader.
+  - `ew_cov` and `ew_class` diagonal shrinkage (`LedoitWolfDiag`/`OasDiag`)
+    exclude diagonal self-variance/trace terms that biased shrinkage intensity.
+  - `rheon.gram.solve` scales its rank tolerance as `d_max * max(k,
+    sqrt(n_eff)) * eps` (50/50 at `n = 30k`), and `rp.eval` default bandwidth
+    uses `(n - 1) // 4 - 1`.
+  - *State*: schema 74 (`v61..v73` saved states continue to the bit).
+  - Moves: `quantile.*`, `huber.*`, `ew_cov.*`, `ew_class.*`, `*.se_coef`,
+    `*.se_coef_*`, `*.t_coef_*`, `*.robust_se_*`. Helpers move:
+    `rheon.gram.solve`.
+
+- **`kalman` eigen-direction `p0` cap, pre-74 elapsed restore parity, and
+  `corrchange(kind="sequential")` symmetric `z_cap` and O(1) small-`omr2`
+  history-scale branch** (review 2026-12-11 UPDATE-2: KAL-01, KAL-02, KAL-03,
+  SEQ-01, SEQ-02, SEQ-03).
+  - `kalman` caps discounted covariance along eigen-directions via `faer`
+    EVD/thin SVD with zero-allocation thread-local scratch while keeping the
+    `O(k)` fast path (restoring correlated-step recovery from `0.024–0.219` to
+    `0.513–0.515`), restores pre-74 saved states with `apply_legacy_elapsed`
+    (zero `v61..v73` fixture edits), and warns on `revert_half_life` underflow
+    while reporting `below_warm_rows` on `min_weight=0` row 0.
+  - `corrchange(kind="sequential")` applies symmetric `z_cap` clamping
+    (dropping `rho = 0.999` false flags from `94%` to `0%`) and adds an `O(1)`
+    history-scale path when `omr2_k <= 1e-5` (cutting 20k-row runtime from
+    `352` to `0.25 us/row`).
+  - *State*: schema 74 (`v61..v73` saved states continue to the bit).
+  - Moves: `kalman.*`, `corrchange.*`.
+
+- **Tree split/observer/HST robustness and incremental Kish split scheduling**
+  (review 2026-12-11 UPDATE-2 & EXTENSION: SPL-01, SPL-02, SPL-03, ENS-01,
+  ENS-03, ENS-04, ENS-09, KISH-01, KISH-03, DRF-01, DRF-04).
+  - Quantization observers (`qo.rs`, `sgt.rs`) use weighted `(q84 - q16) / 2`
+    spreads, class observers apply causal Student-`t` `±4 sd` clipping once
+    `>= 2` classes are present, and split selection ranks candidates only
+    against null-beating runners-up.
+  - All 7 tree kinds maintain incremental Kish split scheduling with `1e-9`
+    floating-point slack (`+8 B` `last_split_attempt_w2`).
+  - `half_space_trees` learns `(q05, q95)` weighted bounds with a transient
+    `OnceLock` pending cache, ensembles apply `1e-9 * ref_mass` tie slack and
+    warn when OOB share exceeds `10%`, and Page-Hinkley derives its default
+    threshold from `(delta, cap)` when overridden while fixing the doc formula.
+  - *State*: schema 74 (`v61..v73` saved states continue to the bit).
+  - Moves: `hoeffding_tree_regressor.*`, `hoeffding_tree_classifier.*`,
+    `hoeffding_adaptive_tree_regressor.*`,
+    `hoeffding_adaptive_tree_classifier.*`, `arf_regressor.*`,
+    `arf_classifier.*`, `sgt_regressor.*`, `half_space_trees.*`, `*.drift_*`.
+
+- **Memory-cap enforcement, host physical-memory allocation guards, clock
+  shadow/atomic temp locking, and Mondrian/schema refusal clarity** (review
+  2026-12-11 UPDATE-2 & EXTENSION: CAP-01, CAP-02, CAP-04, CAP-05, CAP-07,
+  LIM-02, LIM-06, CLK-02, CLK-03, CLK-04, CLK-05, PIN-04, AMF-01, LRV-02).
+  - Added `Bank::new_with_total`/`load_bytes_with_total`, analytic
+    `fresh_group_bytes`, host-RAM-guarded `cap_words::try_vec_*` allocations
+    across `ar`, `hmm`, `vector_ar`, `ewlagcov`, `audit`, `gw_metrics`, and
+    `ewm_moments`, checked `vector_ar` byte sizing before allocation, accurate
+    refusal math (including liftable `corrchange` >64 MiB), bounded `kmeans`
+    warm-up (<256 MiB) with `O(1)` lazy ageing past 512 rows, and row-counted
+    `conformal_p` ring accounting in `held_bytes`/`total_bytes()`.
+  - Added exact `ClockShadow` capped-clock scanning, `File::try_lock()`
+    active-temp protection in `AtomicFile`, `clock_rings_words` accounting,
+    `limits="learned"` / `radius="auto"` pin spellings, exact Mondrian cap
+    notices/docs, and clearer same-schema layout refusal messages.
+  - *Documentation cleanups* (DRF-03, SHR-02, RVL-03, RVL-05, RVL-04, LEAF-08,
+    CAP-06, GATE-07): documented Page-Hinkley `drift_delta` equivalent shift
+    sizes, `dependence` unequal-weight `bins` guidance, `power_variation` vs
+    `realized.bv` weight-ratio distinction, `realized` zero-return/stale-price
+    guidance, `garch` `dist="normal"` fourth-moment wait behavior, leaf
+    conformal locality/decay/weight-scale caveats, `hmm`/`half_space_trees`
+    per-row scaling under lifted caps, and `glm` first-order
+    `emit_error_inflation` approximation.
+
 - **Time-span smoothing (`smooth_span`) and `ModelBank.smoothed_tail` fix
   double writes past breaks, dropped observations across resets, temporal
   embargo tie rounding, sub-resolution spans, and withheld tail SE
@@ -4133,6 +4291,65 @@ functions or window operators, outside the `Moves:` grammar.
   refit).
 
 ### Performance
+
+- **Linux Valgrind Callgrind instruction-count reconciliation on `2e0494ba3`
+  (CI run `49167779448`).** Tightened 23 instruction budgets across the Wave
+  3–4 hot-path recoveries and `bocpd` optimizations (`bocpd` `-60.9%`, `ftrl`
+  `-42.2%`, `bocpd_full` `-32.9%`, `kalman` `-21.5%`, `ewridge_k200` `-17.2%`,
+  `kalman_ekf_k20` `-16.5%`, `kalman_ekf_k5` `-15.1%`, `kalman_ukf_scalar_k20`
+  `-14.7%`, `hoeffding_tree_regressor` `-13.5%`, `huber_k20` `-9.2%`,
+  `huber_k20_sum` `-8.5%`, `huber_k20_sets` `-7.9%`, `kalman_ukf_scalar_k5`
+  `-7.4%`, `ewridge_k20` `-7.4%`, `ar` `-5.4%`, `ew_cov` `-5.2%`, `quantile`
+  `-4.5%`, `bank_ew_cov_wide_t1` `-3.9%`, `quantile_refit` `-3.5%`,
+  `kalman_ukf_merwe_k20` `-3.5%`, `kalman_ukf_merwe_k5` `-3.4%`, `ew_cov_lags`
+  `-2.9%`, `ewridge_gram_t10` `-2.3%`), recorded initial budgets for the 2 new
+  cases (`bank_clock_embargo_breaks_spec_40k` and `bank_kalman_smooth_span`),
+  and raised 7 budgets for correctness fixes (`ew_cov_lw_k5` `+10.1%` and
+  `ew_cov_lw` `+15.8%` for diagonal-target Ledoit-Wolf fourth moments;
+  `realized` `+2.3%` for pair-weight ratio `NW / PW`; `bank_ewridge_k5` `+4.0%`,
+  `formula_target_held1k` `+8.1%`, `poll_plain_12` `+5.3%`, and `poll_arrow_12`
+  `+5.5%` for variance-relative ridge, scale-gate readiness, and bank
+  cap/clock checks).
+
+- **Linux x86-64 release ABBA verification of previously owed `CHANGELOG.md`
+  timings and `breaks-factor`** (`AMD EPYC 9B14`, uniform `rustc 1.99.1` +
+  `LLD`, both default and 64-byte-aligned text layouts verified `0` misaligned
+  symbols via `nm -n`, pinned single-core interleaved ABBA with identical-binary
+  control and 64-bit FNV-1a output parity; full tables in
+  `docs/records/DELEGATION-2026-12-11.md` §6.7.3 & §6.7.5):
+  - Six consecutive v2.1.0 entries (`6e30453c1 -> 5eed008cd`, all `SAME_BITS`):
+    grouped bank `LastRow::take` `-1.7%` to `-4.7%` faster in both layouts;
+    `ftrl` scaler warm-up `-1.2%` to `-1.4%` faster in both layouts; `hmm`
+    factor cache `-2.1%` aligned-64 (level default); `ewridge` NaN slots +
+    `Cross::advance` combined level (`0.995–0.999x`; macOS-only
+    `memset_pattern16` did not apply on Linux); **`holt` horizon pass
+    (`42a573447`) diverged from arm64 (`-4%`), running `+12.9%` to `+13.6%`
+    (`+3.9–4.2 ns/row`) slower without horizons and `+17.9%` to `+18.2%`
+    (`+7.1–7.5 ns/row`) slower with 3 horizons in both layouts on EPYC x86-64**
+    (logged in `PLAN 745` beside `PLAN 586` for post-v2.2.0 re-evaluation).
+  - `kalman` GLM observation family (`343f74972 -> 34b92d9ed`): linear
+    Gaussian parity `SAME_BITS` and level (`0.975–1.001x`); at `k = 20`, EKF
+    adds `+5.9–8.8%` over linear and default `ukf_rule="scalar_index"` adds
+    `+10.8–15.4%`, running `3.53–3.70x` faster than `"merwe"` across Poisson,
+    Binomial, and Gamma in both layouts (vs `4.07x` on arm64).
+  - Row-only `with_windows` (`0ad9480f4 -> 622699be0`, `WINDOWS_VERSION` 15):
+    `-20.4%` to `-38.1%` (`1.26–1.62x` faster) across all 6 operators at `1g`
+    and `100g` in both layouts (`12/12 SAME_BITS`).
+  - `spectral` Lomb-Scargle anchored sums (`5c9b51014 -> 02a541a66`):
+    unwindowed 4-freq level (`1.007–1.015x`), windowed `+2.2–2.4%` at 4 freqs
+    and `+4.2–4.3%` at 1 freq (`+34–48 ns/row`, fixing level-`1e8` withholding).
+  - `gmm` tied per-row path (`1079c8dfb -> 6fee6f2f2`): faster at `k=2, K=2`
+    (`-3.6–4.5%`), `k=10, K=3` (`-7.9%`), and `k=20, K=2` (`-21.8–23.4%`), and
+    `+16.7–16.9%` slower at `k=5, K=4` (`+340–352 ns/row`).
+  - `ewridge` resolution check (`38dcc5c4a -> 2bdb71063`) and `budget-602`
+    recovery (`84dd77df6 -> b64ac4f90`, all `SAME_BITS`): `budget-602`
+    recovered `-8.4%` (`-46 ns/row`) on `ewridge_k20_block16_update`,
+    `-2.3–2.5%` on `ew_cov_k20_update`, and `-2.5–2.6%` on `kalman_k5` in both
+    layouts (leaving net `ewridge_k20_update` within `~+1–2%` of pre-602) while
+    nudging `sgd_k20` `+4.6–5.1%` (`+7–9 ns/row`).
+  - `breaks-factor` (`2bfd8cc2a -> 52bab8957`, `ewridge` and `rls` across
+    `k=5, 20` with and without clock/row horizons): zero overhead (`0.988–1.006x`
+    across both layouts, `SAME_BITS`).
 
 - **Bit-identical hot-path and SIMD recovery for `hoeffding_tree_regressor`,
   `ftrl`, `ar`, `ew_class`, and `ewridge`.** All optimizations preserve every

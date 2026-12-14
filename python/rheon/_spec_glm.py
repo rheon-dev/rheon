@@ -192,9 +192,11 @@ def glm(
         to 0 as the fit follows them down. Until a positive target its rows
         are withheld, and a refit whose rows hold none does not start the
         sums.
-        ``max_error_inflation`` and ``emit_error_inflation`` read the per-row
-        factor ``sqrt(1 + W(η̂(x)) s²)`` (off by default); ``max_se``,
-        ``dispersion_confidence`` and ``emit_se_eta`` set and show the gate.
+        ``max_error_inflation`` and ``emit_error_inflation`` read the first-order
+        (delta-method) per-row factor ``sqrt(1 + W(η̂(x)) s²)`` (off by default;
+        accurate well inside the link-scale cut, where higher-order log-link
+        terms remain small); ``max_se``, ``dispersion_confidence`` and
+        ``emit_se_eta`` set and show the gate.
     ``solve_every``, ``max_rows_between_solves``
         How often the fit is solved, as :func:`ewridge`'s: ``solve_every``
         in clock units, or a duration on a temporal clock, at least 0,
