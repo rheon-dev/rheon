@@ -33,11 +33,15 @@ pub const DEFAULT_DRIFT_FALSE_ALARM_RATE: f64 = 1e-4;
 /// Default Huber increment cap for Page-Hinkley (`min(|r| / sigma, 4.0)`).
 pub const DEFAULT_PAGE_HINKLEY_CAP: f64 = 4.0;
 
+/// Default Page-Hinkley tolerance (`0.5` residual standard deviations) paired
+/// with [`DEFAULT_PAGE_HINKLEY_CAP`] and [`DEFAULT_PAGE_HINKLEY_THRESHOLD`].
+pub const DEFAULT_PAGE_HINKLEY_DELTA: f64 = 0.5;
+
 /// Default Page-Hinkley threshold paired with [`DEFAULT_PAGE_HINKLEY_CAP`] and
-/// `delta = 0.5`.
+/// [`DEFAULT_PAGE_HINKLEY_DELTA`].
 pub const DEFAULT_PAGE_HINKLEY_THRESHOLD: f64 = 8.0;
 
-/// Boundary prefactor `C_0` in `P(flag per row) ≈ C_0 * exp(-θ* * threshold)`
+/// Boundary prefactor `C_0` in `P(flag per row) ≈ exp(-θ* * threshold) / C_0`
 /// for uncensored/capped Page-Hinkley at unit clock steps without decay.
 pub const PAGE_HINKLEY_NO_DECAY_C0: f64 = 5.56;
 
@@ -173,6 +177,27 @@ pub fn page_hinkley_threshold(false_alarm_rate: f64, delta: f64, cap: f64) -> Op
     let theta = page_hinkley_wald_exponent(cap, delta)?;
     let num = -libm::log(false_alarm_rate) - libm::log(PAGE_HINKLEY_NO_DECAY_C0);
     let h = num / theta;
+    (h.is_finite() && h > 0.0).then_some(h)
+}
+
+/// Default Page-Hinkley threshold for `(delta, cap)`, calibrated to the
+/// Gaussian no-decay false-alarm rate `r_0 = exp(-8.0 * θ*(4.0, 0.5)) / C_0`
+/// of the default pair `(cap = 4.0, delta = 0.5, threshold = 8.0)`:
+///
+/// ```text
+/// threshold(delta, cap) = 8.0 * θ*(4.0, 0.5) / θ*(cap, delta)
+/// ```
+///
+/// Returns `8.0` exact at `(delta = 0.5, cap = 4.0)`, scales with `(delta, cap)`
+/// otherwise, and returns `None` when no positive Wald exponent exists.
+pub fn page_hinkley_default_threshold(delta: f64, cap: f64) -> Option<f64> {
+    if delta == DEFAULT_PAGE_HINKLEY_DELTA && cap == DEFAULT_PAGE_HINKLEY_CAP {
+        return Some(DEFAULT_PAGE_HINKLEY_THRESHOLD);
+    }
+    let theta_ref =
+        page_hinkley_wald_exponent(DEFAULT_PAGE_HINKLEY_CAP, DEFAULT_PAGE_HINKLEY_DELTA)?;
+    let theta = page_hinkley_wald_exponent(cap, delta)?;
+    let h = DEFAULT_PAGE_HINKLEY_THRESHOLD * (theta_ref / theta);
     (h.is_finite() && h > 0.0).then_some(h)
 }
 
@@ -332,5 +357,42 @@ mod tests {
 
         // Rate too high gives h <= 0 -> None.
         assert!(cusum_threshold(0.99, 0.5).is_none());
+    }
+
+    #[test]
+    fn drf01_page_hinkley_default_threshold_scales_with_delta_and_cap() {
+        // Exact 8.0 at the default (delta = 0.5, cap = 4.0).
+        assert_eq!(
+            page_hinkley_default_threshold(DEFAULT_PAGE_HINKLEY_DELTA, DEFAULT_PAGE_HINKLEY_CAP),
+            Some(DEFAULT_PAGE_HINKLEY_THRESHOLD)
+        );
+
+        // Matches page_hinkley_threshold at r0 = exp(-8 * theta*(4, 0.5)) / C0.
+        let theta_ref = page_hinkley_wald_exponent(4.0, 0.5).unwrap();
+        let r0 = libm::exp(-8.0 * theta_ref) / PAGE_HINKLEY_NO_DECAY_C0;
+        for &(delta, cap, lo, hi) in &[
+            (0.1, 4.0, 30.0, 31.5),
+            (0.2, 4.0, 16.0, 17.5),
+            (0.25, 4.0, 13.0, 14.5),
+            (1.0, 4.0, 4.3, 5.0),
+            (0.5, 2.0, 5.0, 7.5),
+            (0.5, f64::INFINITY, 8.0, 8.2),
+        ] {
+            let got = page_hinkley_default_threshold(delta, cap).unwrap();
+            let via_r0 = page_hinkley_threshold(r0, delta, cap).unwrap();
+            assert!(
+                (got - via_r0).abs() < 1e-12,
+                "delta={delta} cap={cap}: {got} vs {via_r0}"
+            );
+            assert!(
+                (lo..=hi).contains(&got),
+                "delta={delta} cap={cap}: {got} outside [{lo}, {hi}]"
+            );
+        }
+
+        // Invalid domain returns None.
+        assert!(page_hinkley_default_threshold(0.0, 4.0).is_none());
+        assert!(page_hinkley_default_threshold(-0.1, 4.0).is_none());
+        assert!(page_hinkley_default_threshold(0.5, 1.0).is_none());
     }
 }

@@ -73,6 +73,87 @@ pub(crate) fn pooled_obs(obs: &[GaussianObs]) -> (f64, f64, f64) {
     (n, mean, s)
 }
 
+/// Pooled `(mean, sd)` of one feature's per-class Gaussian observers from
+/// reliability-weights variance `S / (W - W2 / W)` (`None` when pooled
+/// variance is not positive and finite).
+#[inline]
+pub(crate) fn pooled_mean_sd(obs: &[GaussianObs], w2_tot: f64) -> Option<(f64, f64)> {
+    let (w, mean, s) = pooled_obs(obs);
+    if !(w > 0.0 && w2_tot > 0.0) {
+        return None;
+    }
+    let denom = w - w2_tot / w;
+    if !denom.is_finite() || denom <= 4.0 * f64::EPSILON * w {
+        return None;
+    }
+    let var = s / denom;
+    if !(mean.is_finite() && var.is_finite() && var > 0.0) {
+        return None;
+    }
+    let sd = var.sqrt();
+    (sd.is_finite() && sd > 0.0).then_some((mean, sd))
+}
+
+/// Asymptotic half-width (in pooled sample standard deviations) for causal
+/// clipping of incoming values folded into per-class Gaussian observers under
+/// `merit_preprune`. At `4.0` standard deviations (`2 * Phi(-4) ≈ 6.3e-5`),
+/// clean Gaussian leaves see virtually no clipping while single gross outliers
+/// and heavy tails cannot inflate a class variance enough to trip false splits.
+pub(crate) const CLIP_SPAN_SD: f64 = 4.0;
+
+/// Finite-sample Student-t prediction half-width multiplier (in pooled sample
+/// standard deviations) matching the two-sided normal `CLIP_SPAN_SD` tail
+/// probability `2 * Phi(-4) ≈ 6.3e-5` at Kish effective sample size `n_eff`:
+/// `t_{nu}(Phi(4)) * sqrt(1 + 1 / n_eff)` with `nu = n_eff - 1`.
+///
+/// Returns `None` while `nu <= 2` (`n_eff <= 3`), where the Student-t
+/// predictive distribution has infinite variance, so early observations are
+/// not falsely clipped before a usable spread estimate exists. As `n_eff`
+/// grows, converges smoothly to [`CLIP_SPAN_SD`] (`4.0`).
+#[inline]
+pub(crate) fn clip_span_sd(n_eff: f64) -> Option<f64> {
+    if !(n_eff.is_finite() && n_eff > 3.0) {
+        return None;
+    }
+    let nu = n_eff - 1.0;
+    let inv = 1.0 / nu;
+    // 4-term Cornish-Fisher expansion of t_{nu}(Phi(4.0)) at z = 4.0:
+    //   g1 = (z^3 + z) / 4 = 17.0
+    //   g2 = (5 z^5 + 16 z^3 + 3 z) / 96 = 64.125
+    //   g3 = (3 z^7 + 19 z^5 + 17 z^3 - 15 z) / 384 = 181.34375
+    //   g4 = (79 z^9 + 776 z^7 + 1482 z^5 - 1920 z^3 - 945 z) / 92160 = 377.758984375
+    const G1: f64 = 17.0;
+    const G2: f64 = 64.125;
+    const G3: f64 = 181.343_75;
+    const G4: f64 = 377.758_984_375;
+    let t_q = CLIP_SPAN_SD + inv * (G1 + inv * (G2 + inv * (G3 + inv * G4)));
+    let span = (t_q * (1.0 + 1.0 / n_eff).sqrt()).min(2.0 * CLIP_SPAN_SD);
+    (span.is_finite() && span > 0.0).then_some(span)
+}
+
+/// Causal pooled-span clip for class observer updates under `merit_preprune`:
+/// clamps `x` to `[mean - span_sd * sd, mean + span_sd * sd]` of the feature's
+/// pooled observer distribution as it stood before this row, leaving `x`
+/// untouched while fewer than two classes have been seen or pooled variance is
+/// not yet usable.
+#[inline]
+pub(crate) fn clip_to_pooled_span(obs: &[GaussianObs], w2_tot: f64, span_sd: f64, x: f64) -> f64 {
+    if obs.iter().filter(|o| o.n > 0.0).count() < 2 {
+        return x;
+    }
+    let Some((mean, sd)) = pooled_mean_sd(obs, w2_tot) else {
+        return x;
+    };
+    let half = span_sd * sd;
+    let lo = mean - half;
+    let hi = mean + half;
+    if lo.is_finite() && hi.is_finite() && lo < hi {
+        x.clamp(lo, hi)
+    } else {
+        x
+    }
+}
+
 /// Candidate cut span `[cut_lo, cut_hi]` for one feature's per-class Gaussian
 /// observers given their observed `[lo, hi]` (`lo < hi`, both finite).
 ///
@@ -91,25 +172,16 @@ pub(crate) fn cut_bounds(
     if !merit_preprune {
         return (lo, hi);
     }
-    let (w, mean, s) = pooled_obs(obs);
     let mut w2_tot = 0.0;
     for (o, &w2c) in obs.iter().zip(w2.iter()) {
         if o.n > 0.0 {
             w2_tot += w2c;
         }
     }
-    if !(w > 0.0 && w2_tot > 0.0) {
+    let Some((mean, sd)) = pooled_mean_sd(obs, w2_tot) else {
         return (lo, hi);
-    }
-    let denom = w - w2_tot / w;
-    if denom <= 0.0 {
-        return (lo, hi);
-    }
-    let var = s / denom;
-    if !(mean.is_finite() && var.is_finite() && var > 0.0) {
-        return (lo, hi);
-    }
-    let half = CUT_SPAN_SD * var.sqrt();
+    };
+    let half = CUT_SPAN_SD * sd;
     let a = (mean - half).max(lo);
     let b = (mean + half).min(hi);
     if a.is_finite() && b.is_finite() && b > a {
@@ -251,13 +323,14 @@ pub(crate) fn split_range(criterion: SplitCriterion, classes: usize, river: bool
     }
 }
 
-/// Whether the best candidate feature should split (TREE-01 & TREE-04).
+/// Whether the best candidate feature should split (TREE-01, TREE-04, SPL-03).
 ///
 /// Under `merit_preprune = true`:
-/// `beats_null = best_m > eps || (best_m > 0.0 && anova_ok)` must hold on
+/// `beats_null = best_m > eps || (best_m > 0.0 && best_anova_ok)` must hold on
 /// EVERY split attempt, even when `eps < tau` breaks a tie between the top
-/// two features:
-/// `should = beats_null && second.is_none_or(|s| (best_m - s) > eps || eps < tau)`.
+/// two features; and the winner ranks only against a runner-up that itself
+/// beats the null (`second_beats_null = second > eps || (second > 0.0 && second_anova_ok)`):
+/// `should = beats_null && second.is_none_or(|s| (best_m - s) > eps || eps < tau || !second_beats_null)`.
 ///
 /// Under `merit_preprune = false` (river mode): untouched.
 #[inline]
@@ -267,12 +340,18 @@ pub(crate) fn should_split(
     eps: f64,
     tau: f64,
     merit_preprune: bool,
-    anova_ok: bool,
+    best_anova_ok: bool,
+    second_anova_ok: bool,
 ) -> bool {
-    let ranks_above = second.is_none_or(|s| (best_m - s) > eps || eps < tau);
     if !merit_preprune {
-        return ranks_above;
+        return second.is_none_or(|s| (best_m - s) > eps || eps < tau);
     }
-    let beats_null = best_m > eps || (best_m > 0.0 && anova_ok);
-    beats_null && ranks_above
+    let beats_null = best_m > eps || (best_m > 0.0 && best_anova_ok);
+    if !beats_null {
+        return false;
+    }
+    second.is_none_or(|s| {
+        let second_beats_null = s > eps || (s > 0.0 && second_anova_ok);
+        (best_m - s) > eps || eps < tau || !second_beats_null
+    })
 }

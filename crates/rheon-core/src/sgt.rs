@@ -36,7 +36,7 @@ use serde::{Deserialize, Serialize};
 use crate::clock_span::check_max_state_bytes;
 use crate::hoeffding_tree_regressor::qo::{
     DEFAULT_RADIUS_SPAN_SD, TargetVar, abs_diff_finite, pow2_floor, pow2_nearest,
-    safe_radius_floor, slot_index,
+    safe_radius_floor, slot_index, weighted_quantile_scale,
 };
 use crate::model::check_min_weight;
 use crate::special::f_sf;
@@ -344,22 +344,8 @@ fn merge_adjacent_sgt_slots(slots: &mut Vec<SgtQoSlot>) {
     slots.truncate(write + 1);
 }
 
-fn sgt_slots_x_sd(slots: &[SgtQoSlot]) -> Option<f64> {
-    if slots.len() < 2 {
-        return None;
-    }
-    let max_abs = slots.iter().map(|s| s.x_mean.abs()).fold(0.0_f64, f64::max);
-    if !(max_abs.is_finite() && max_abs > 0.0) {
-        return None;
-    }
-    let scale = pow2_floor(max_abs);
-    let mut tv = TargetVar::default();
-    for s in slots {
-        tv.update(s.x_mean / scale, s.gh.n);
-    }
-    let v = tv.var();
-    let sd = (v > 0.0 && v.is_finite()).then(|| v.sqrt() * scale)?;
-    (sd > 0.0 && sd.is_finite()).then_some(sd)
+fn sgt_slots_x_scale(slots: &[SgtQoSlot]) -> Option<f64> {
+    weighted_quantile_scale(slots, |s| s.x_mean, |s| s.gh.n)
 }
 
 #[inline]
@@ -611,9 +597,9 @@ impl SgtQoObserver {
             let first_x = self.slots.first().unwrap().x_mean;
             let last_x = self.slots.last().unwrap().x_mean;
             let r_floor = safe_radius_floor(first_x.abs().max(last_x.abs()));
-            let mut r = match sgt_slots_x_sd(&self.slots) {
-                Some(sd) => {
-                    let raw = c * sd;
+            let mut r = match sgt_slots_x_scale(&self.slots) {
+                Some(scale) => {
+                    let raw = c * scale;
                     if raw.is_finite() && raw > 0.0 {
                         raw.max(r_floor)
                     } else {
@@ -637,8 +623,8 @@ impl SgtQoObserver {
             self.provisional = false;
             return;
         }
-        if let Some(sd) = sgt_slots_x_sd(&self.slots) {
-            let target = c * sd;
+        if let Some(scale) = sgt_slots_x_scale(&self.slots) {
+            let target = c * scale;
             if target.is_finite() && target > 0.0 {
                 let r_want = pow2_nearest(target);
                 while self.radius < r_want {
@@ -662,17 +648,17 @@ impl SgtQoObserver {
         self.provisional = false;
     }
 
-    /// Adaptive child radius `c * sd` computed from a slice of parent bins
-    /// (`0.0` when fewer than 2 bins exist or spread is zero, so the child
-    /// starts provisional).
+    /// Adaptive child radius `c * scale` computed from weighted quantiles
+    /// `(q84 - q16) / 2` of a slice of parent bins (`0.0` when fewer than 2
+    /// bins exist or the quantiles coincide, so the child starts provisional).
     fn child_radius_from_slice(slots: &[SgtQoSlot], c: f64) -> f64 {
-        let Some(sd) = sgt_slots_x_sd(slots) else {
+        let Some(scale) = sgt_slots_x_scale(slots) else {
             return 0.0;
         };
         let first_x = slots.first().unwrap().x_mean;
         let last_x = slots.last().unwrap().x_mean;
         let r_floor = safe_radius_floor(first_x.abs().max(last_x.abs()));
-        let raw = c * sd;
+        let raw = c * scale;
         if !(raw.is_finite() && raw > 0.0) {
             return 0.0;
         }

@@ -82,23 +82,24 @@ def half_space_trees(
         interval with ``lo < hi`` or ``"learned"``, or the string ``"learned"``
         to learn every feature's bounds. Default ``None`` (identical to
         ``"learned"``): every omitted or ``"learned"`` feature
-        learns its ``(min, max)`` range from the positive-weight rows of the
-        withheld first window and expands it symmetrically by half its span
-        (``[min - 0.5 * span, max + 0.5 * span]``, or a scale-equivariant
-        symmetric box where ``min == max``) so the observed support sits in
-        the middle half of the workspace and splits cover both interior
-        structure and exterior outliers. When the first window closes, trees
-        are built on the unit hypercube ``[0, 1]^k`` and mapped linearly onto
-        each feature's resolved bounds, giving per-feature shift and
+        learns robust weighted quantile bounds from the positive-weight rows
+        of the withheld first window, centered at ``(q05 + q95) / 2`` with
+        half-width ``1.7 * (q95 - q05)`` (falling back to the observed span or
+        a scale-equivariant symmetric box when ``q95 == q05``), so the bulk
+        support sits near the middle of the workspace while up to 5% gross
+        early outliers cannot blow up the box. When the first window closes,
+        trees are built on the unit hypercube ``[0, 1]^k`` and mapped linearly
+        onto each feature's resolved bounds, giving per-feature shift and
         positive-scale equivariance, and the bounded first-window buffer is
         replayed into the reference profile and freed so scores begin from the
         second window onward. Passing explicit ``limits`` fixes domain bounds
         immediately with no first-window row buffer and preserves exact
         ``river.anomaly.HalfSpaceTrees`` parity at unit weights, at the trade
-        of inverted or collapsed scores if feature values fall outside those
-        bounds; when any explicit feature's first-window values fall outside
-        its configured ``limits``, a one-time :class:`~rheon.ReadinessWarning`
-        is emitted. Keys not present in ``features`` are refused.
+        of inverted or collapsed scores if a material share of feature values
+        fall outside those bounds; when more than 10% of an explicit feature's
+        first-window weight falls outside its configured ``limits``, a
+        one-time :class:`~rheon.ReadinessWarning` is emitted reporting that
+        share. Keys not present in ``features`` are refused.
     ``seed``
         Non-negative integer seed for the counter-based Philox4x64-10 draw
         stream that builds the trees. Default ``None``, which is 0, so a run draws

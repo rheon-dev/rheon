@@ -1065,7 +1065,11 @@ The diagnostics add, per slot:
        to ``min(|resid| / sigma, cap)`` (Huber's capped increment, ``cap`` in
        ``drift_options``, default 4.0; ``float("inf")`` leaves scores
        uncapped and matches river's ``PageHinkley`` when ``drift_threshold``
-       is set explicitly) and compared with its EW mean at the model's
+       is set explicitly — omitting ``drift_threshold`` beside
+       ``cap = float("inf")`` removes the heavy-tail outlier protection of the
+       default pair and derives a threshold calibrated only for Gaussian
+       residuals, so pass an explicit ``drift_threshold`` when heavy-tailed
+       residuals are expected) and compared with its EW mean at the model's
        half-life, less ``drift_delta`` (default 0.5, in units of ``sigma``).
        Lowering ``cap`` bounds any single outlier's leverage on the running
        excess at the cost of a slightly slower climb during extreme jumps;
@@ -1078,7 +1082,12 @@ The diagnostics add, per slot:
        units, a clock parameter: a number of the clock column's units, or a
        duration on a temporal clock (``"8m"`` is one ``sigma`` of excess held
        for eight minutes). It is required with a clock column, as ``gap_cap``
-       is; without one a row is one unit, and the default is 8.0.
+       is; without one a row is one unit, and leaving ``drift_threshold``
+       unset derives it from ``(drift_delta, cap)`` via the capped half-normal
+       Wald exponent to match the default ``(cap = 4.0, drift_delta = 0.5,
+       drift_threshold = 8.0)`` Gaussian false-alarm rate (giving ``8.0``
+       exact at the defaults, and scaling up when ``drift_delta`` is lowered,
+       e.g. about ``30.6`` at ``drift_delta = 0.1``).
 
        How often Page-Hinkley flags a stationary stream depends on ``cap``,
        ``drift_threshold`` and the residuals' tails: at the defaults
