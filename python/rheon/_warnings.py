@@ -21,22 +21,21 @@ UNSTABLE_VAR = "RHEON_WARN_UNSTABLE"
 
 
 class RheonWarning(Warning):
-    """The base class of every warning this library issues.
+    """Base warning class for every warning issued by rheon.
 
-    Filter on it to silence or surface every warning of this library at
-    once, as Polars' ``PolarsWarning`` covers Polars' own. Each warning keeps
-    its standard category as a second parent, so a filter on that category
-    goes on working:
+    Filter on :class:`RheonWarning` to silence or elevate all rheon warnings
+    at once. Each subclass also inherits from its matching Python built-in
+    warning category so existing filters continue to work:
 
     .. list-table::
        :header-rows: 1
        :widths: 55 45
 
-       * - the warning
-         - its standard category
+       * - warning class
+         - standard category
        * - :class:`~rheon.ReadinessWarning`,
            :class:`~rheon.polars.OrderNotGuaranteedWarning`,
-           :class:`~rheon.polars.ConsumedSourceWarning` and
+           :class:`~rheon.polars.ConsumedSourceWarning`, and
            :class:`~rheon.UnstableWarning`
          - ``UserWarning``
        * - :class:`~rheon.RheonDeprecationWarning`
@@ -48,7 +47,7 @@ class RheonWarning(Warning):
 
         import warnings
 
-        warnings.simplefilter("ignore", rp.RheonWarning)   # every one of them
+        warnings.simplefilter("ignore", rp.RheonWarning)   # silence every rheon warning
         print(issubclass(rp.ReadinessWarning, rp.RheonWarning))
 
     .. code-block:: text
@@ -58,24 +57,23 @@ class RheonWarning(Warning):
 
 
 class RheonDeprecationWarning(RheonWarning, DeprecationWarning):
-    """A warning that a name still read is on its way out.
+    """Warning issued when a deprecated spelling or moved path is used.
 
-    The library issues it for a name it still reads under a spelling it will
-    stop reading at the next major version. It reads two kinds that way. An
-    environment variable under its name from before the rename
-    (``POLARS_ONLINE_MAX_THREADS`` for ``RHEON_MAX_THREADS``, and the same for
-    ``RHEON_TIMING``, ``RHEON_WARN_UNSTABLE`` and ``RHEON_SKIP_CPU_CHECK``)
-    is read while the new name is not set, with this warning once at
-    ``import rheon``. A window operator 2.0 exported at the root of
-    ``rheon.polars``, such as ``rp.ewm_mean``, now in ``rheon.polars.ops``,
-    still works at the root, with this warning at each call naming its
-    ``rp.ops`` path. Neither is read from the next major version. Any other
-    renamed name is refused outright, naming the new one (``TypeError`` from a
-    builder or a function, ``ValueError`` from a spec dict).
-    Python shows a ``DeprecationWarning`` issued from a library only in
-    ``__main__`` and under test runners, so to see it everywhere, filter it
-    with ``warnings.simplefilter("default", rheon.RheonDeprecationWarning)``,
-    and to make it an error, with ``"error"``.
+    Issued for legacy names still accepted until the next major release:
+
+    - legacy environment variables (``POLARS_ONLINE_MAX_THREADS`` for
+      ``RHEON_MAX_THREADS``, and the same prefix for ``RHEON_TIMING``,
+      ``RHEON_WARN_UNSTABLE``, and ``RHEON_SKIP_CPU_CHECK``), read once at
+      ``import rheon`` when the new name is unset;
+    - window operators exported at the root of :mod:`rheon.polars` in 2.0
+      (such as ``rp.ewm_mean``), which forward to :mod:`rheon.polars.ops`
+      with this warning on each call.
+
+    Any other renamed parameter or function is refused outright with
+    ``TypeError`` or ``ValueError`` naming the replacement. Because Python
+    displays ``DeprecationWarning`` by default only in ``__main__`` and test
+    runners, enable it everywhere with
+    ``warnings.simplefilter("default", rheon.RheonDeprecationWarning)``.
 
     .. rubric:: Examples
 
@@ -83,7 +81,7 @@ class RheonDeprecationWarning(RheonWarning, DeprecationWarning):
 
         import warnings
 
-        warnings.simplefilter("error", rp.RheonDeprecationWarning)   # an error from here
+        warnings.simplefilter("error", rp.RheonDeprecationWarning)   # turn into an error
         print(issubclass(rp.RheonDeprecationWarning, DeprecationWarning))
 
     .. code-block:: text
@@ -92,32 +90,28 @@ class RheonDeprecationWarning(RheonWarning, DeprecationWarning):
 
     .. rubric:: See also
 
-    - :class:`RheonWarning`, the base class every warning of this
-      library shares.
+    - :class:`RheonWarning`, the base class shared by every rheon warning.
     """
 
 
 class UnstableWarning(RheonWarning, UserWarning):
-    """A warning that a part of the API not yet promised to stay the same was used.
+    """Warning issued when an unstable API surface is called.
 
-    It is issued only when the environment variable
-    ``RHEON_WARN_UNSTABLE`` is ``1``, as Polars issues its own
-    ``UnstableWarning`` under ``POLARS_WARN_UNSTABLE``. Once
-    ``rheon.polars`` is imported, the warning issued is
-    ``rp.UnstableWarning``, a subclass of this class and of Polars' class,
-    so a filter on either, or on ``polars.exceptions.UnstableWarning``,
-    covers this library's unstable parts.
+    Issued only when ``RHEON_WARN_UNSTABLE=1`` is set in the environment,
+    matching Polars' ``POLARS_WARN_UNSTABLE``. Once :mod:`rheon.polars` is
+    imported, calls emit :class:`rheon.polars.UnstableWarning`, which also
+    inherits from ``polars.exceptions.UnstableWarning``.
 
-    Each unstable part says so in its docstring, and may change in any
-    release without that counting as a breaking change:
+    Unstable surfaces mark themselves in their docstrings and may change in
+    any release without constituting a breaking change:
 
     - :meth:`rheon.polars.ModelBank.fit_predict_arrow`,
-      :meth:`rheon.polars.ModelBank.predict_arrow` and
+      :meth:`rheon.polars.ModelBank.predict_arrow`, and
       :class:`rheon.ArrowStruct`;
-    - the modules :mod:`rheon.polars.sim` and :mod:`rheon.corr`, and the
-      inputs built for XGBoost and LightGBM.
+    - :mod:`rheon.polars.sim`, :mod:`rheon.corr`, and the gradient-boosted-tree
+      adapters for XGBoost and LightGBM.
 
-    Everything else in ``__all__`` is promised.
+    Every other public symbol in ``__all__`` is stable.
 
     .. rubric:: Examples
 
@@ -131,8 +125,8 @@ class UnstableWarning(RheonWarning, UserWarning):
 
     .. rubric:: See also
 
-    - :class:`RheonWarning`, the base class every warning of this
-      library shares.
+    - :class:`RheonWarning`, the base class shared by every rheon warning.
+    - :class:`rheon.polars.UnstableWarning`, the Polars-parented subclass.
     """
 
 
@@ -213,78 +207,57 @@ MOVED_MARK = "__rheon_moved__"
 
 
 class ReadinessWarning(RheonWarning, UserWarning):
-    """A warning that a model is not ready, or may never become ready.
+    """Warning issued when a fit is not ready, hits a cap, or drops rows.
 
-    It points once at a state every row already carries in
-    ``withheld_reason``, ``settled_frac`` and ``support_coef``, so you can
-    act before reading the output. Where the finding is intended, filter it
-    out with ``warnings.simplefilter("ignore", rheon.ReadinessWarning)``.
-    `Is it ready?
-    <https://github.com/rheon-dev/rheon/blob/main/docs/DIAGNOSTICS.md#is-it-ready>`_
-    sets each finding beside the gates that withhold a prediction.
+    Surfaces once per event the conditions that rows also record in
+    ``withheld_reason``, ``settled_frac``, ``support_coef``, or
+    :meth:`~rheon.polars.ModelBank.summary`, so you can adjust settings before
+    inspecting the output. Filter it with
+    ``warnings.simplefilter("ignore", rheon.ReadinessWarning)`` when an
+    emitted condition is intentional.
 
-    The learning calls issue it: :meth:`ModelBank.fit`,
-    :meth:`ModelBank.fit_predict`, :meth:`ModelBank.fit_predict_batches` and
-    ``lf.rheon.fit_predict``. ``predict`` never does. Apart from the two
-    findings about a horizon, it is issued once per spec and group. Its
-    message begins with the spec, and the group where the spec has one, as
-    ``spec "m" group "g":``. Under ``group_close="session"`` each session
-    span is a stream of its own, so the warning is issued once per span,
-    which the message names by its session value, as
-    ``spec "m" group "g" session "a":`` (``session null`` for a null value).
-    Two spans with the same finding then give two texts, and Python's
-    default filter, which shows a text once per line of code, shows both.
+    Learning calls (:meth:`~rheon.polars.ModelBank.fit`,
+    :meth:`~rheon.polars.ModelBank.fit_predict`,
+    :meth:`~rheon.polars.ModelBank.fit_predict_batches`, and
+    ``lf.rheon.fit_predict``), streaming operators in
+    :mod:`rheon.polars.stream`, and offline solvers in :mod:`rheon.gram`
+    issue it; serving calls (``predict``) never do. Messages open with the
+    spec name, group key when grouped, and session value under
+    ``group_close="session"`` (for example,
+    ``spec "m" group "g" session "a":``), so separate groups and session spans
+    produce distinct warning texts.
 
-    It reports five findings:
+    Conditions reported:
 
-    - **A coefficient the ridge determined more than the data did**
-      (``support_coef`` below 0.5), named, on a row the gates let through.
-      The features do not determine such a coefficient: a duplicated or
-      constant column, or a ridge as large as the feature's variance does
-      this. While the columns stay collinear, the predictions do not depend
-      on the split. The split among such
-      columns is arbitrary, and it moves the moment the collinearity breaks.
-    - **The ``max_error_inflation`` gate has not been met.** The gate has withheld every row
-      for a further half-life, and at the row rate so far ``error_inflation``
-      stays above ``max_error_inflation``, so predictions stay withheld
-      unless the rows come faster. The message says how far, and gives a
-      half-life above which the gate is met, or a looser ratio. Where the
-      model has not fit at all, its ``weight_sum`` short of a row per
-      coefficient, the message gives where ``weight_sum`` tops out instead.
-      A ``kalman`` never issues it, since its gate reads each row's own
-      value, which a row nearer the design's center reads lower.
-    - **A** ``min_weight`` **has not been met.** The floor has withheld
-      every row for a further half-life, and the weight a target reads tops
-      out below its ``min_weight``. The message names that ceiling
-      (``weight_sum_settled`` in :meth:`ModelBank.summary`), and the
-      ``min_weight`` or ``half_life`` that meets it. A target that no row
-      with a positive weight has given a value has no rate to project from,
-      so its message says that instead. A target whose own weight is below
-      ``weight_sum`` has not been learned from every row, and its weight
-      falls on each row without it. Its message says so, with the ceiling
-      the floor would have if every row carried the target, where that
-      ceiling is below the floor.
-    - **A diagnostic has no horizon on the clock.** A spec with a
-      ``clock`` and an ``embargo`` reads its horizon as a span of the clock,
-      ``horizon_span``, and ``ljung_box`` has no form for a span: it is
-      null, and the message names ``horizon_rows`` and ``horizon_span=0``.
-      A spec with ``label_clock`` and no ``embargo`` has no horizon of its
-      own, since each label comes when it comes: the message names
-      ``horizon_span``. Each comes once, on the bank's first learning call.
-    - **The Newey-West lags were capped at 64.** Without a clock,
-      ``embargo`` is in rows and gives the horizon. A diagnostic that reads
-      the horizon takes twice the horizon in Newey-West lags, and at most 64
-      when they are read from ``embargo``. The
-      message gives the lags asked for, and names ``horizon_rows`` (to take
-      them all) and ``robust_se_lags``. It begins with the spec alone, and
-      comes on the bank's first learning call.
-
-    Offline, :func:`rheon.gram.lasso_path` issues it once per call
-    for the penalties whose coordinate descent ran out of its ``max_iter``
-    sweeps before it met its stopping rule, naming them. Each such
-    penalty's row of the path is where its descent stopped. The ``lasso``
-    model counts the same event in :meth:`ModelBank.solve_failures`, except
-    on a Gram with too few rows for its features, its warm-up.
+    - **Ridge-dominated coefficient.** On an emitted row, ``support_coef``
+      falls below ``0.5`` because a duplicated or constant feature or a large
+      ridge outweighs the data.
+    - **Unmet ``max_error_inflation`` gate.** The gate has withheld every row
+      for a further half-life and projects that ``error_inflation`` stays
+      above ``max_error_inflation`` at the current arrival rate. Suggests a
+      longer ``half_life`` or looser threshold (``kalman`` never issues this
+      because its gate evaluates per-row leverage).
+    - **Unmet ``min_weight`` gate.** The gate has withheld every row for a
+      further half-life and the projected steady-state weight
+      (``weight_sum_settled`` in :meth:`~rheon.polars.ModelBank.summary`)
+      sits below ``min_weight``. Notes separately when a sparse target falls
+      short because of null target rows.
+    - **Diagnostic horizon limits.** Emitted once on the first learning call
+      when ``ljung_box`` has no clock-span form under ``clock`` + ``embargo``
+      (naming ``horizon_rows`` and ``horizon_span=0``), when ``label_clock``
+      supplies no fixed horizon (naming ``horizon_span``), or when row-based
+      Newey-West lags derived from ``embargo`` are capped at 64.
+    - **Memory caps, refit budgets, and dropped rows.** Emitted once when a
+      model, bank, or :mod:`rheon.polars.stream` operator approaches or hits
+      ``max_state_bytes``, ``max_total_bytes``, ``refit_budget``, or
+      ``max_held_rows``, when ``on_step_back="skip"`` drops step-back rows,
+      or when model-specific guards fire (such as ``krls`` scale drift or
+      ``half_space_trees`` out-of-range features).
+    - **Offline solver iteration limits.** :func:`rheon.gram.lasso_path` issues
+      it once per call when coordinate descent hits ``max_iter`` on any
+      penalty, and :func:`rheon.gram.solve` issues it if bounded QP active-set
+      iterations reach their limit. Online ``lasso`` counts non-convergence in
+      :meth:`~rheon.polars.ModelBank.solve_failures` instead.
 
     .. rubric:: Examples
 
@@ -314,44 +287,31 @@ class ReadinessWarning(RheonWarning, UserWarning):
 
     - `Is it ready?
       <https://github.com/rheon-dev/rheon/blob/main/docs/DIAGNOSTICS.md#is-it-ready>`_,
-      the gates and what each finding means for the output.
-    - :meth:`ModelBank.summary`, whose ``weight_sum_settled`` is the
-      ceiling the ``min_weight`` finding names.
-    - :class:`RheonWarning`, the base class every warning of this
-      library shares.
+      for readiness gates and how each warning relates to withheld output.
+    - :meth:`rheon.polars.ModelBank.summary`, whose ``weight_sum_settled``
+      column reports the steady-state weight ceiling.
+    - :class:`RheonWarning`, the base class shared by every rheon warning.
 
     .. rubric:: Notes
 
-    The first three findings judge a model only once its ``settled_frac``
-    reaches 0.95, the model within 5% of its steady state. Before then, its
-    early rows still move what the warning would say, and a warning cannot
-    be taken back: the first rows' noisy feature variances, for example,
-    can read a share of the data below 0.5 that later rows do not. Where
-    nothing decays, ``settled_frac`` is null, so the model is never judged,
-    and its ``support_coef``, ``withheld_reason`` and
-    :meth:`ModelBank.summary` carry what it reads.
+    The first three readiness checks activate only after ``settled_frac``
+    reaches ``0.95`` (within 5% of steady state under decay) so early noisy
+    variances do not trigger irreversible warnings. When decay is off,
+    ``settled_frac`` is null and those checks do not fire; inspect
+    ``support_coef``, ``withheld_reason``, and
+    :meth:`~rheon.polars.ModelBank.summary` directly.
 
-    The noise-gate and ``min_weight`` findings wait a half-life during which
-    their gate withholds every row, on the clock the learned rows have
-    covered. A row the gate lets through starts the wait again. The wait is
-    in the state file: a bank saved and loaded inside it goes on waiting,
-    and issues its warning on the row an unbroken stream would. Under
-    ``embargo`` both findings read the ``settled_frac`` of the rows the
-    model has learned from, on the clock its weight has covered. The row's
-    own ``settled_frac`` counts the held rows' clock too.
+    The ``max_error_inflation`` and ``min_weight`` checks wait one full
+    half-life of consecutive withheld rows along the learned clock; any
+    emitted row resets the wait, and saved states preserve the wait across
+    resumes. Under ``embargo``, both checks read ``settled_frac`` on the
+    learned clock rather than the held-row clock.
 
-    Both findings project a ceiling from the rows so far, and rows that come
-    faster can beat it, so neither says the gate is unmet for good. At the
-    rows' spacing ``d`` and weight so far, the ``min_weight`` ceiling is
-    ``1 / (1 - 2 ** (-d / half_life))`` times that weight. With a clock,
-    ``d`` is known only from the rows, so the ceiling cannot be read from the spec before
-    the rows arrive. A warning on rows too uneven to project (one row far
-    heavier than the rest, or a stream whose weight is still its first
-    row's) gives no figure. A row of weight 0 counts in no clock, so it
-    neither starts nor ends the wait and never carries a warning. A target
-    the rows stopped carrying gets no figure where rows that each carried it
-    would meet the floor, since its weight falls
-    toward 0 once the rows stop carrying it.
+    At row spacing ``d`` and weight ``w``, the projected steady-state ceiling
+    is ``w / (1 - 2 ** (-d / half_life))``. When rows are too uneven to
+    project, or when a target stops arriving altogether, the message omits
+    the numeric projection. Zero-weight rows do not advance any clock, do not
+    reset the wait, and never trigger a warning.
     """
 
 

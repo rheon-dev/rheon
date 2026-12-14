@@ -1,11 +1,13 @@
-"""Streaming and online regression models.
+"""Streaming and online statistical models in Rust.
 
-The names that need no dataframe library: the model builders
-(:mod:`rheon.spec`), the Gram tools (:mod:`rheon.gram`), the correlation
-tools (:mod:`rheon.corr`), the library's errors and warnings, and the
-versions. The Polars interface (the model bank, the frame namespaces, the
-window operators and the scoring functions) is :mod:`rheon.polars`, which
-re-exports every name here.
+This top-level package exposes the interfaces that require no Polars
+installation: model spec builders (:mod:`rheon.spec`), offline Gram solvers
+(:mod:`rheon.gram`), correlation-matrix tools (:mod:`rheon.corr`), the
+library's exceptions and warnings, and build/schema version queries. For the
+Polars interface — :class:`~rheon.polars.ModelBank`, the ``lf.rheon`` and
+``df.rheon`` frame namespaces, streaming transforms, window operators, and
+evaluation tools — import :mod:`rheon.polars`, which re-exports every name
+defined here.
 """
 
 # ruff: noqa: E402  (the imports below follow the CPU check on purpose)

@@ -4,80 +4,82 @@
 .. automodule:: rheon.spec
    :no-members:
 
-Regressions
------------
+Regression models
+-----------------
 
-Models that predict each target from the features, or from the target's own
-past.
+Predict numeric targets from features using least squares, Kalman filtering,
+robust losses, stochastic gradient steps, generalized linear models, or
+monotone isotonic calibration.
 
-.. entries:: regressions
+.. entries:: regression
 
-Robust regressions
-------------------
+Forecasting, kernels, and trees
+-------------------------------
 
-Regressions whose fit an outlying row cannot pull far.
+Predict targets from their own history or fit nonlinear curves and online tree
+ensembles.
 
-.. entries:: robust
+.. entries:: forecasting-trees
 
-Covariance and regimes
-----------------------
+Covariance, moments, and dependence
+-----------------------------------
 
-Moments and correlations of a stream's columns, what the columns hold, and
-which regime the stream is in.
+Track running covariance, streaming principal components, higher-order moments,
+pairwise screening tables, spectral power, data-quality audits, and nonlinear
+dependence.
 
-.. entries:: covariance
+.. entries:: covariance-moments
 
-Distributions
--------------
+Volatility, distributions, and sketches
+---------------------------------------
 
-A distribution fitted to each target alone, with its quantiles and its expected
-shortfalls, from exponentially weighted maximum likelihood.
+Track conditional volatility, dynamic correlations, realized jump tests,
+parametric densities, and streaming quantile sketches.
 
-.. entries:: distributions
-
-Changepoints and sequential tests
----------------------------------
-
-Tests that read a stream row by row and say when it has changed, or whether a
-sign, or one spec against another, favors one side.
-
-.. entries:: sequential
+.. entries:: volatility-distributions
 
 Clustering and classification
 -----------------------------
 
-Models that place each row in a cluster or a class.
+Assign streaming rows to clusters or discrete classes.
 
-.. entries:: clustering
+.. entries:: clustering-classification
+
+Sequential tests and regimes
+----------------------------
+
+Detect structural changes, regime switches, self-exciting point processes, and
+anytime-valid sequential evidence row by row.
+
+.. entries:: sequential-regimes
 
 Bandits and anomaly detection
 -----------------------------
 
-Models that choose an arm from context or score how anomalous each row is.
+Select contextual actions online or score how anomalous each incoming row is.
 
 .. entries:: bandits-anomaly
 
-Reading a spec's fields
------------------------
+Reading output and coefficient schemas
+--------------------------------------
 
-The names of the fields a bank's output carries, and where each coefficient
-sits in ``coef``.
+Inspect the output struct field names and coefficient index layout for any spec
+before feeding rows.
 
 .. entries:: fields
 
-Specs for another program
--------------------------
+Exporting specs as JSON
+-----------------------
 
-A spec, or a list of them, as the JSON a Rust program reads to build the same
-bank.
+Serialize one or more specs into the JSON representation read by the Rust core
+and command line.
 
 .. entries:: json
 
 Typed keyword sets
 ------------------
 
-The keywords every builder shares, as a typed dictionary a type checker can
-read.
+Shared keyword TypedDicts used for static type checking across spec builders.
 
 .. automodule:: rheon._kwargs
    :members:

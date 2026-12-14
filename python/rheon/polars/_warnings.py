@@ -1,10 +1,8 @@
-"""The Polars-parented :class:`UnstableWarning` that ``rheon.polars`` issues.
+"""Polars-parented :class:`UnstableWarning` issued by :mod:`rheon.polars`.
 
-It is a subclass of ``rheon``'s :class:`~rheon.UnstableWarning` and of
-Polars' own ``UnstableWarning``, so a filter on either class, or on
-``polars.exceptions.UnstableWarning``, covers this library's unstable parts.
-Every other warning of this library needs no Polars parent and is
-``rheon``'s own.
+Inherits from both :class:`rheon.UnstableWarning` and
+``polars.exceptions.UnstableWarning`` so filters on either class match
+unstable-API warnings on Polars paths.
 """
 
 # Importing this module is what turns `rheon._warnings.warn_unstable` to this
@@ -20,14 +18,12 @@ __all__ = ["UnstableWarning"]
 
 
 class UnstableWarning(_warnings.UnstableWarning, _PolarsUnstableWarning):
-    """A warning that a part of the API not yet promised to stay the same was used.
+    """Warning issued on Polars paths when an unstable API surface is called.
 
-    It is issued only when the environment variable
-    ``RHEON_WARN_UNSTABLE`` is ``1``, as Polars issues its own
-    ``UnstableWarning`` under ``POLARS_WARN_UNSTABLE``. It is a subclass of
-    :class:`rheon.UnstableWarning` and of Polars' class, so a filter on
-    ``polars.exceptions.UnstableWarning`` covers this library's unstable
-    parts as well. :class:`rheon.UnstableWarning` lists them.
+    Issued only when ``RHEON_WARN_UNSTABLE=1`` is set in the environment.
+    Inherits from :class:`rheon.UnstableWarning` and
+    ``polars.exceptions.UnstableWarning`` so a filter on either catches it.
+    See :class:`rheon.UnstableWarning` for the list of unstable surfaces.
 
     .. rubric:: Examples
 
@@ -41,6 +37,8 @@ class UnstableWarning(_warnings.UnstableWarning, _PolarsUnstableWarning):
 
     .. rubric:: See also
 
-    - :class:`rheon.RheonWarning`, the base class every warning of
-      this library shares.
+    - :class:`rheon.UnstableWarning`, the Polars-free base class listing every
+      unstable surface.
+    - :class:`rheon.RheonWarning`, the base class shared by every rheon
+      warning.
     """

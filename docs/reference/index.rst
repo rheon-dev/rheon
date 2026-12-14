@@ -1,65 +1,66 @@
 rheon
 =====
 
-This is the API reference of rheon, built from its docstrings, for a
-reader who has met the library in the `README
-<https://github.com/rheon-dev/rheon#readme>`_ and wants one call's
-parameters, output and refusals. Install it with ``pip install
-"rheon[polars]"``, and import it as ``from rheon import polars as rp``.
+API reference for rheon, generated directly from the package docstrings. For an
+introduction and conceptual overview, start with the `README
+<https://github.com/rheon-dev/rheon#readme>`_. Install the Polars integration
+with ``pip install "rheon[polars]"`` and import it as
+``from rheon import polars as rp``.
 
-rheon fits models online for `Polars <https://pola.rs>`_: linear
-models, streaming moments, clustering and regime detection, for data too
-large to hold in memory at once. The Rust core runs three ways: inside a
-Polars query (``lf.rheon.fit_predict(specs)``), fed chunks by a
-``ModelBank``, and from the ``rheon`` command line. Every row is
-predicted before it is learned from, and the numbers are the same whichever
-way the bank runs.
+rheon fits forty-nine streaming models across seven families for `Polars
+<https://pola.rs>`_—linear and robust regression, forecasting, trees,
+covariance, volatility, distributions, clustering, classification, sequential
+testing, regimes, bandits, and anomaly detection—on streams too large to hold
+in memory. The Rust core runs identically inside a Polars query
+(``lf.rheon.fit_predict(specs)``), over explicit chunks via
+:class:`~rheon.polars.ModelBank`, or from the ``rheon`` command line. Every row
+is predicted out-of-sample before its target is learned.
 
-Each module's page lists its functions and classes by family, and each
-function and class has a page of its own. The guides, which the README's
-map leads to, show each call at work: the models, which calls stream, the
-state-file workflow, and performance. The `feature index
-<https://github.com/rheon-dev/rheon/blob/main/docs/FEATURES.md>`_ lists
-every function and class with a line each. The `highlights page
-<https://github.com/rheon-dev/rheon/blob/main/docs/HIGHLIGHTS.md>`_ runs
-four use cases end to end. Each model's update equations
-are in its builder's docstring.
+Each module page groups its public functions and classes by family and links to
+one reference page per symbol. See the `feature index
+<https://github.com/rheon-dev/rheon/blob/main/docs/FEATURES.md>`_ for a
+one-line catalog of every symbol, `MODELS.md
+<https://github.com/rheon-dev/rheon/blob/main/docs/MODELS.md>`_ for the full
+model catalog and equations, and the `highlights page
+<https://github.com/rheon-dev/rheon/blob/main/docs/HIGHLIGHTS.md>`_ for
+end-to-end examples.
 
 .. list-table::
    :header-rows: 1
    :widths: 24 76
 
-   * - page
-     - what it documents
+   * - Page
+     - What it documents
    * - :doc:`rheon`
-     - ``ModelBank``, the package's own functions (``fit_predict``,
-       ``predict``, ``unnest``, ``target``), its errors, its warnings and
-       its versions
+     - :class:`~rheon.polars.ModelBank`, top-level helpers (``fit_predict``,
+       ``predict``, ``unnest``, ``target``, ``ArrowStruct``), exceptions,
+       warnings, threading, and version info
    * - :doc:`spec`
-     - the model builders by family (regressions, robust regressions,
-       covariance and regimes, changepoints and sequential tests,
-       clustering and classification), the parameters every spec shares, and the fields each
-       model writes
+     - All forty-nine model builders grouped into seven families, shared
+       keyword TypedDicts, schema/coefficient helpers, and JSON export
    * - :doc:`namespaces`
-     - ``lf.rheon`` and ``df.rheon``: a bank run inside a query, or on a
-       frame in memory
+     - ``lf.rheon`` and ``df.rheon`` Polars namespaces for running banks and
+       streaming window formulas directly on frames
    * - :doc:`stream`
-     - transforms of a stream before a bank: windows as columns, targets whose
-       values arrive late, and series that tick at their own times
+     - Streaming transforms before or beside a bank (``with_windows``,
+       ``embargo``, ``refresh_time``, ``merge``, ``bars``) and atomic
+       multi-stage checkpoints
    * - :doc:`ops`
-     - the window operators, Polars expressions over a stream's clock that
-       look back or ahead
+     - Streaming window, profile, cross-group, and row operators, equation
+       inversion, seasonality, open-hours clocks, and spline/hinge basis
+       expansions
    * - :doc:`eval`
-     - scores of a bank's output, over a frame or one chunk at a time, and
-       tests of one spec's residuals against another's
+     - Out-of-sample regression, interval, and classification metrics (eager or
+       chunked via ``sums``), prediction-comparison tests, and grid search
    * - :doc:`gram`
-     - the Grams a bank exports: pooled, narrowed, solved, and
-       given standard errors
+     - Offline pooling, subsetting, ridge/QP/LARS/lasso solving, inference, and
+       collinearity diagnostics on exported Grams
    * - :doc:`corr`
-     - correlation matrices: read, repaired, summarized, told from noise and
-       scored
+     - Correlation matrix repair (Higham nearest, Ledoit-Wolf shrinkage),
+       summaries, Marchenko-Pastur noise edges, proper scoring rules, and Epps
+       de-attenuation
    * - :doc:`sim`
-     - a seeded simulator of correlation regimes, its truth beside the data
+     - Seeded regime-switching correlation stream simulator with ground truth
 
 .. toctree::
    :maxdepth: 2

@@ -1,64 +1,54 @@
-"""Streaming transforms of a query before a bank: targets known only after a
-delay, windows looking back or ahead, and series that tick at their own times.
+"""Streaming transforms of a query before or beside a bank.
 
-Each function takes a ``LazyFrame`` or a ``DataFrame`` and gives back the same
-kind, holding a bounded state in memory rather than the stream, before or
-beside a bank. They share three rules:
+Each function takes a ``LazyFrame`` or ``DataFrame`` and returns the same kind,
+holding bounded state in memory rather than the full stream. They share three
+conventions:
 
-- **Frame first, the same kind back.** Chain one with Polars' own ``pipe``, as
-  ``lf.pipe(rp.stream.embargo, clock="t", delay=5.0)``.
-- **The clock settings mean what they mean on a spec.** ``clock`` and
-  ``group`` read their columns as a spec does, and a clock parameter takes a
-  duration on a temporal clock. ``session_gap`` is the one difference, as
-  :func:`with_windows` says. With no ``clock``, which only
-  :func:`with_windows` allows, one unit is one row.
-- **A stateful transform resumes** with ``load_state`` and ``save_state``, and
-  takes ``chunk_size``, as a bank does. :func:`embargo` is a plain Polars query
-  with nothing to save, and takes neither. :func:`save_checkpoint` saves the
-  states of several stages, a bank's among them, as one file written in full
-  or not at all, and :func:`load_checkpoint` gives each back.
+- **Frame first, same kind back.** Chain any transform with Polars ``pipe``,
+  such as ``lf.pipe(rp.stream.embargo, clock="t", delay=5.0)``.
+- **Spec clock semantics.** ``clock`` and ``group`` read columns the same way a
+  spec does, and clock intervals take a duration on a temporal clock.
+  ``session_gap`` is the one difference (see :func:`with_windows`). Only
+  :func:`with_windows` allows omitting ``clock`` (counting one unit per row).
+- **Resumable state and atomic checkpoints.** Stateful transforms accept
+  ``load_state``, ``save_state``, and ``chunk_size``. :func:`embargo` is a
+  plain Polars query with no state to save. :func:`save_checkpoint` writes the
+  states of multiple stages (including a :class:`~rheon.polars.ModelBank`) into
+  one atomic file, and :func:`load_checkpoint` reads each stage back.
 
 .. list-table::
    :header-rows: 1
    :widths: 26 74
 
-   * - function
-     - what it does
+   * - Function
+     - What it does
    * - :func:`embargo`
-     - doubles a stream for a target known only ``delay`` after its row:
-       each row once as a prediction at its own clock with weight 0, and
-       once as a learn row at ``clock + delay``, merged back into clock order.
-       It is the delay a spec's ``embargo`` runs inside the bank, written out
-       in Polars, for seeing what the delay does, for a model with no
-       ``embargo``, and as an independent check of the bank's own
-       ``embargo``.
+     - Doubles a stream for a target known ``delay`` after its row: each row
+       appears once as a zero-weight predict row at ``clock`` and once as a
+       learn row at ``clock + delay``, merged back into clock order.
    * - :func:`with_windows`
-     - adds formulas over the window operators of :mod:`rheon.polars.ops`
-       (exponentially weighted means, sums, rates and quantiles looking back
-       or ahead, and variances looking back, each with an optional hard
-       cutoff), any number in one pass, each row out once every window over
-       it has closed
+     - Evaluates formulas over the streaming operators of
+       :mod:`rheon.polars.ops` (trailing and forward windows, profiles,
+       seasonal filters, cross-group transforms, and row operators) in one
+       pass, emitting each row once every window over it closes.
    * - :func:`merge`
-     - merges streams that each run in clock order into one stream in clock
-       order, every row kept and tagged with its stream, holding one chunk
-       of each
+     - Merges multiple clock-ordered streams into one clock-ordered stream,
+       tagging every row with its source and optionally carrying columns
+       forward with their age.
    * - :func:`refresh_time`
-     - puts series that tick at their own times on a common grid by
-       Barndorff-Nielsen, Hansen, Lunde & Shephard's refresh-time rule: a
-       grid point wherever every series has ticked at least once since the
-       last one
+     - Aligns asynchronously ticking series onto a common Barndorff-Nielsen,
+       Hansen, Lunde, and Shephard refresh-time grid.
    * - :func:`bars`
-     - aggregates a stream into bars that close when a running count, sum
-       or signed sum reaches a threshold: tick, volume, dollar and
-       imbalance bars, the running total kept exactly
+     - Aggregates a stream into tick, volume, dollar, or imbalance bars that
+       close when an exact running count, sum, or signed sum reaches a
+       threshold.
    * - :func:`save_checkpoint`, :func:`load_checkpoint`
-     - save the states of a run's stages, such as a grid, a window run and a
-       bank, as one file that a crash leaves whole, old or new, and read each
-       stage's state back to load where it was saved
+     - Atomically save and reload multiple pipeline stages (stream operators
+       and banks) in a single checkpoint file.
 
-Each streams: :func:`embargo` merges two sorted copies of the same input with
-Polars' ``merge_sorted``, and the other four run as an operator of the Rust
-core fed one chunk at a time, read as a lazy source.
+:func:`embargo` merges two sorted copies of its input with Polars
+``merge_sorted``; :func:`with_windows`, :func:`merge`, :func:`refresh_time`,
+and :func:`bars` run as chunked Rust operators exposed through a lazy source.
 """
 
 from __future__ import annotations
@@ -186,120 +176,90 @@ def embargo(
     weight: str | None = None,
     role: str = ROLE,
 ) -> pl.LazyFrame | pl.DataFrame:
-    """Double a stream so that each row's target is learned ``delay`` after its
-    row.
+    """Double a stream so each row's target is learned ``delay`` after its row.
 
-    Use it when a target is a forward quantity, known only ``delay`` clock
-    units after its row, and you want the delay visible in the data: an
-    independent check of a spec's own ``embargo``, a demonstration, or a model
-    or engine with no ``embargo`` of its own.
-    Otherwise give the spec ``embargo=delay``, which does the same in the
-    stream with no second copy of each row, or a ``label_clock`` column when
-    each row's target becomes known at a time of its own (Notes).
+    Use it when a forward target becomes known ``delay`` clock units after its
+    row and you want the delayed schedule materialized in the frame—for
+    inspection, for a model without native ``embargo``, or as an independent
+    check of a spec's own ``embargo``. Otherwise pass ``embargo=delay`` on the
+    spec (which avoids doubling the stream) or ``label_clock`` when each row's
+    target arrives at its own time (see Notes).
 
     .. rubric:: Parameters
 
     ``lf``
-        The stream, a ``LazyFrame`` or a ``DataFrame``, already in ``clock``
-        order across all its rows, not only within each group. The two copies
-        are merged by the clock alone, so a frame sorted within its groups but
-        not across them comes back with a group's clock stepping back. Sort it
-        first with ``lf.sort(clock, maintain_order=True)``, or embargo each
-        group and concatenate.
+        The input ``LazyFrame`` or ``DataFrame``, already sorted in global
+        ``clock`` order across all rows (not only within groups). Because the
+        two copies are merged on ``clock`` alone, sort first with
+        ``lf.sort(clock, maintain_order=True)`` or embargo each group
+        separately.
     ``clock``
-        The clock column: numeric, ``Datetime``, ``Date`` or ``Duration``.
+        Name of the numeric, ``Datetime``, ``Date``, or ``Duration`` clock
+        column.
     ``delay``
-        The time from predicting a row to learning it, finite and above 0. It
-        is measured as a spec's clock parameters are: a number of the clock's
-        own units on a numeric clock, and a duration
-        (``pl.duration(minutes=5)``, a ``timedelta`` or ``"5m"``) on a temporal
-        one. A duration must be a whole number of the column's own steps, since
-        the learn copy's clock is the column plus the delay: a ``Date`` clock
-        takes whole days, where ``"12h"`` would be cut to nothing. On an
-        integer clock a whole ``delay``, ``5.0`` as well as ``5``, keeps the
-        clock's dtype. On a ``Float32`` clock the learn copy's clock is
-        added in ``Float64``, and both copies' clocks come back as
-        ``Float64``: a ``Float32`` holding epoch seconds has steps of 128
-        seconds, which a shorter delay would vanish into.
+        Finite positive delay from predicting a row to learning it: a number in
+        clock units on a numeric clock, or a duration
+        (``pl.duration(minutes=5)``, ``timedelta``, or ``"5m"``) on a temporal
+        clock. A duration must be a whole multiple of the column's step (e.g.,
+        whole days on ``Date``). Whole numeric delays preserve integer clock
+        dtypes; on ``Float32`` clocks, addition runs in ``Float64`` and both
+        copies return ``Float64`` to prevent precision collapse.
     ``weight``
-        An existing weight column, of any numeric dtype, to carry onto the
-        learn rows and set to 0 on the predict rows. A weight a bank cannot
-        use, one that is null, NaN, infinite, past ``1e100`` or below 0, is
-        kept on the predict row too, so the bank skips or refuses that row as
-        it does under a spec's ``embargo``, rather than serving it. It comes
-        back as ``Float64``, the number a bank reads it as. The default, ``None``, adds
-        a weight column named ``role + "_weight"``: 1 on learn rows and 0 on
-        predict rows. Pass that name to the spec's ``weight=``.
+        Optional numeric weight column carried onto learn rows and set to
+        ``0.0`` on predict rows (preserving unusable weights—null, NaN,
+        infinite, above ``1e100``, or negative—on predict rows too so a bank
+        skips or refuses them identically). Cast to ``Float64``. Default
+        ``None`` adds ``role + "_weight"`` (``1.0`` on learn rows, ``0.0`` on
+        predict rows) for passing to a spec's ``weight=``.
     ``role``
-        The name of the column that says which copy a row is, ``"predict"`` or
-        ``"learn"``. Default ``"_online_role"`` (:data:`ROLE`).
+        Name of the added column distinguishing ``"predict"`` and ``"learn"``
+        rows. Default ``"_online_role"`` (:data:`ROLE`).
 
     .. rubric:: Returns
 
-    The kind of frame it was given, with every row twice, in clock order:
+    The same frame type as ``lf``, containing every row twice in clock order:
 
     .. list-table::
        :header-rows: 1
        :widths: 22 24 54
 
-       * - the row
-         - at
-         - carrying
-       * - a predict row
+       * - Row copy
+         - Clock value
+         - Weight and contents
+       * - Predict row
          - ``clock``
-         - its weight set to 0, so the model predicts it and learns
-           nothing from it (a weight a bank cannot use is kept, as
-           ``weight`` says)
-       * - a learn row
+         - Weight set to ``0.0`` (unless unusable, as noted under ``weight``),
+           so the model predicts without learning.
+       * - Learn row
          - ``clock + delay``
-         - the same features and target at the row's own weight (1 without
-           ``weight``)
+         - Original features, target, and weight (``1.0`` when ``weight`` is
+           omitted).
 
-    The columns are the input's, then the weight column it adds (without
-    ``weight``), then ``role``. At the same clock value a learn row comes
-    before a predict row, since a target whose ``delay`` has just run out is
-    known at that instant, and a prediction made then may use it. A spec's
-    ``embargo`` releases in the same order, so the two can be compared row for
-    row. Keep the predictions with ``out.filter(pl.col(role) == "predict")``.
+    Output columns are the input columns, the added weight column (when
+    ``weight`` is ``None``), and ``role``. At equal clock timestamps, learn
+    rows precede predict rows—matching a spec's native ``embargo`` release
+    order. Filter predictions with ``out.filter(pl.col(role) == "predict")``.
 
     .. rubric:: Raises
 
     :class:`~rheon.ColumnNotFoundError`
-        The frame has no ``clock`` or ``weight`` column of that name. It is
-        both a ``ValueError`` and Polars' ``ColumnNotFoundError``.
+        ``clock`` or ``weight`` is missing from ``lf``.
     :class:`~rheon.WrongTypeError`
-        The ``clock`` column is neither numeric nor temporal, is an integer
-        wider than 64 bits (``Int128``), which a bank refuses as a clock, or
-        is a ``Time``, since a time of day starts again at midnight; or, on
-        a numeric clock, ``delay`` is neither a number nor a duration, such
-        as ``None``. It is a ``TypeError``.
+        ``clock`` is neither numeric nor temporal, is ``Int128``, or is
+        ``Time``; or ``delay`` is not a real number on a numeric clock.
     ``ValueError``
-        When:
-
-        - ``delay`` is not finite and above 0 (``0`` would be the undoubled
-          stream, and a negative delay a target learned before its row);
-        - ``delay`` is of the wrong kind for the clock, or is not a whole
-          number on an integer clock;
-        - ``delay`` is a duration that is not a whole number of the clock
-          column's steps, such as ``"12h"`` on a ``Date``;
-        - the frame already has a column named ``role``, or, without
-          ``weight``, one named ``role + "_weight"``.
+        ``delay`` is non-positive, non-finite, wrong kind for the clock,
+        fractional on an integer clock, or not a whole multiple of a temporal
+        clock's step; or ``role`` (or ``role + "_weight"``) collides with an
+        existing column.
     ``TypeError``
-        ``delay`` is an expression that reads a column or does not give one
-        duration.
+        ``delay`` is an expression that references columns or does not evaluate
+        to a single duration.
     ``polars.exceptions.InvalidOperationError``
-        When the query runs, if an integer clock within ``delay`` of its dtype's
-        top cannot hold its learn copy. Polars names the column, where wrapping
-        the clock around would put the learn copy before the stream. And on a
-        float clock, where a row's ``clock + delay`` is not a finite number
-        above its clock: epoch nanoseconds in a ``Float64`` have steps of 256
-        at today's dates, so a delay of 100 rounds back to the clock and the
-        row's lesson would come before its own prediction. The error's text
-        says so. Subtract an origin from the clock, or give it as a
-        ``Datetime`` or an integer.
-    :class:`~rheon.polars.ConsumedSourceWarning`
-        A warning, not an error, issued as the query is built when the input
-        reads a source written in Python (Notes).
+        At query execution time, if ``clock + delay`` overflows an integer
+        clock or rounds back to ``clock`` / overflows on a float clock (for
+        instance epoch nanoseconds in ``Float64``). Subtract an origin or use
+        ``Datetime`` or an integer clock.
 
     .. rubric:: Examples
 
@@ -340,56 +300,42 @@ def embargo(
 
     .. rubric:: See also
 
-    - The spec's ``embargo`` and ``label_clock`` (:mod:`rheon.spec`),
-      which delay the learning inside the bank.
-    -
-      `Learn targets known late
+    - The spec's ``embargo`` and ``label_clock`` (:mod:`rheon.spec`), which
+      delay learning inside the bank without doubling rows.
+    - `Learn targets known late
       <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/learn-targets-known-late.md>`_,
-      the how-to: each of the three ways, with a check that it worked.
+      the how-to comparing all three delay mechanisms.
 
     .. rubric:: Notes
 
-    A target that is a forward quantity over ``delay`` clock units is not known
-    at the row it sits on. A stream that learns it there has seen ``delay`` of
-    the future before predicting the rows in between, and every out-of-sample
-    number after that is contaminated. With an autocorrelated feature, even a
-    pure-noise column shows a correlation with its target. A row of weight 0 is
-    legal and means "learn nothing, and leave the clock where it was", so the doubled stream
-    says what is wanted: predict here, learn later.
+    A forward target over ``delay`` clock units is unknown at its own row;
+    learning it immediately contaminates all intervening out-of-sample
+    predictions. Setting weight ``0.0`` on predict rows leaves the clock and
+    model state untouched while emitting predictions at ``clock``, and the
+    learn copy updates the model at ``clock + delay``.
 
-    When each row's target becomes known at a time of its own, give the spec a
-    ``label_clock`` column of those times rather than doubling by hand. A
-    doubled stream learns the same targets at the same clocks, so its predict
-    rows' predictions are the ones a ``label_clock`` bank serves. But on each
-    learn row the bank predicts again before learning, and computes every
-    residual diagnostic from that second prediction, not the one the predict
-    row was given. On New York's 2013 flights its 90% interval covered 88.0%
-    of the delays it was shown while reporting 90.0%. ``label_clock`` scores
-    each target against the prediction and interval its row was served.
+    When each row's target becomes known at its own time, pass ``label_clock``
+    on the spec rather than doubling manually. On a doubled stream, residual
+    diagnostics (such as conformal intervals) score each target against the
+    re-evaluated prediction at the learn row rather than the original
+    prediction served at the predict row; ``label_clock`` scores against the
+    original served prediction and interval.
 
-    The learn copy is dated at the row's known time, ``clock + delay``, not at
-    the row's own clock, so a model fed the doubled stream ages each row from
-    the time it was learned. A ``half_life`` decays the same either way, since
-    every learned row is shifted by the same ``delay``. But a ``window_size``
-    of ``w`` keeps the rows whose own clock is within ``w + delay`` of the
-    predicted row, one ``delay`` more than a spec's ``embargo`` keeps, which
-    ages a row from its own clock. Under the spec's ``embargo`` the same rows
-    take ``window_size = w + delay``.
+    Because learn copies carry ``clock + delay``, a model ages each row from
+    when it was learned. Exponential ``half_life`` decay is identical either
+    way, whereas a hard ``window_size`` of ``w`` spans rows within
+    ``w + delay`` of the prediction timestamp (one ``delay`` wider than a
+    spec's native ``embargo``, which ages from each row's own clock).
 
-    The function reads its input twice, once for each copy, merging the two as
-    they stream. A source that can be read once only, such as what
-    ``pl.scan_arrow_c_stream`` builds over a DuckDB relation or a pyarrow
-    reader, gives the second read nothing, and half the stream would go missing
-    with no error. Whether a source is spent cannot be seen until the query
-    runs. So where the query reads a source written in Python, as such a
-    stream does, the function issues a
-    :class:`~rheon.polars.ConsumedSourceWarning` as the query is built. Write
-    such an input to a file and read that file as a query, or pass it as a
-    frame.
+    This function reads its input twice, once per copy, merging both as they
+    stream. A single-use Python source (such as ``pl.scan_arrow_c_stream`` over
+    a DuckDB relation or pyarrow reader) yields nothing on the second read, so
+    :func:`embargo` issues :class:`~rheon.polars.ConsumedSourceWarning` when
+    building the query over a Python scan. Materialize such inputs to a file or
+    ``DataFrame`` first.
 
-    A bank refuses a doubled stream in which a group's clock steps back, as it
-    refuses every step back unless ``restart_after_step_back`` says it is a new
-    start.
+    A bank refuses any doubled stream whose per-group clock steps back unless
+    ``restart_after_step_back`` permits it.
     """
     lazy = lf.lazy()
     schema = lazy.collect_schema()
@@ -624,158 +570,120 @@ def refresh_time(
     max_total_bytes: float | None = None,
     group_close: Literal["monotone"] | None = None,
 ) -> pl.LazyFrame | pl.DataFrame:
-    """Put series that tick at their own times on a common grid of refresh times.
+    """Put asynchronously ticking series onto a common grid of refresh times.
 
-    Use it before a correlation or a covariance model, such as ``rcov`` or
-    ``ew_cov``, over series observed at their own times. A correlation over a
-    fine grid of such series is pulled toward 0 (the Epps effect), and filling
-    each series forward invents observations. For series already observed at
-    the same times, a wide frame needs no grid.
+    Use it before a correlation or covariance model such as
+    :func:`rheon.spec.rcov` or :func:`rheon.spec.ew_cov` when series tick at
+    different times, avoiding both Epps attenuation on fine grids and invented
+    observations from forward-filling. Wide synchronous frames need no refresh
+    grid.
 
     .. rubric:: Parameters
 
     ``lf``
-        The ticks, a ``LazyFrame`` or a ``DataFrame``, in long form: one row
-        per tick, with a ``series`` column naming it, a ``clock`` and a
-        ``value``.
-        ``lf.unpivot(index=[clock], variable_name="series", value_name="value")``
-        makes the long form from a wide one. Rows must be in ``clock`` order
-        within each ``group``, as a stream must be.
+        Long-form tick stream (``LazyFrame`` or ``DataFrame``) with one row per
+        tick and ``series``, ``clock``, and ``value`` columns, ordered by
+        ``clock`` within each ``group``. Convert wide frames with
+        ``lf.unpivot(index=[clock], variable_name="series", value_name="value")``.
     ``series``
-        The column that names each tick's series.
+        Column naming each tick's series.
     ``names``
-        The series, at least two and each once, in the order of the output
-        columns. It is required, not discovered from the data, because a lazy
-        query declares its schema before a row is read, and the output columns
-        are named after the series. A row whose ``series`` is not in ``names``
-        is refused, naming it, since dropping it would hide a misspelling.
+        At least two distinct series names, in output column order. Required up
+        front so lazy queries declare their output schema before reading rows;
+        ticks whose ``series`` is absent from ``names`` are refused.
     ``clock``
-        The clock column: numeric or temporal (a Boolean and a column of nulls
-        count as numbers). A temporal clock is compared exactly, in integer
-        nanoseconds.
+        Numeric or temporal clock column (``Boolean`` and ``Null`` count as
+        numeric). Temporal clocks are compared in exact integer nanoseconds.
     ``value``
-        The column of the ticks' values, numeric (a Boolean and a column of
-        nulls count as numbers). A value that is null, NaN, infinite or past
-        1e100 in magnitude is missing, the rule every spec column follows: the
-        tick observed nothing, so it does not update its series.
+        Numeric value column (``Boolean`` and ``Null`` count as numeric).
+        Null, NaN, infinite, or magnitude-``> 1e100`` values count as missing
+        and do not update their series.
     ``group``
-        A column whose every value gets a grid of its own, such as a trading
-        day. Default ``None``: one grid.
+        Optional grouping column giving each value an independent grid (such as
+        a trading day). Default ``None`` runs one grid.
     ``pairs``
-        ``True`` runs an independent grid of two series for each unordered
-        pair, which keeps far more of the data when one series is slow. Default
-        ``False``: one grid of every series. With two ``names`` the one pair's
-        grid is the joint grid.
+        When ``True``, run an independent two-series refresh grid for each
+        unordered pair, retaining more ticks when one series is slow. Default
+        ``False`` runs one joint grid across all ``names``.
     ``keep``
-        Columns to carry to the output, at their value on the tick that
-        completes each grid point. Default: none.
+        Extra input columns carried into each output row from the tick that
+        completes the refresh point. Default ``()``.
     ``age``
-        ``True`` adds each series' value's age (Returns), which says how stale
-        a point's values are. Default ``False``.
+        When ``True``, add ``<s>_age`` columns reporting each series value's
+        staleness relative to ``time_refresh``. Default ``False``.
     ``on_step_back``
-        What to do when a group's clock steps strictly backward: ``"error"``
-        (default) refuses the row, while ``"skip"`` drops the stale row without
-        advancing the group's clock or emitting into the grid, records the
-        per-group count in state, and emits one :class:`~rheon.ReadinessWarning`
-        a run when any row is dropped. A state saved under either policy goes
-        on under the other, its counts kept.
+        Policy when a group's clock steps strictly backward: ``"error"``
+        (default) refuses the row; ``"skip"`` drops the stale row without
+        advancing the clock or grid, records per-group drop counts in state,
+        and emits one :class:`~rheon.ReadinessWarning` per run when any row is
+        dropped. State resumes cleanly across policies.
     ``chunk_size``
-        The rows read at a time, at least 1. The default, ``None``, is the
-        library's default chunk size. It changes no output.
+        Rows read per chunk (at least ``1``). Default ``None`` uses the library
+        default; does not affect output.
     ``load_state``
-        The path of a state :func:`refresh_time` saved, to go on from, or the
-        state's bytes, such as a stage :func:`load_checkpoint` gives back. It is
-        read when the query is built. It must have been saved with the same
-        ``names``, ``pairs`` and ``age``, on the same kind of clock (a
-        temporal state resumes on any unit). Default ``None``: start with no
-        state loaded.
+        Optional saved state path or bytes (for example from
+        :func:`load_checkpoint`) read when building the query. Must match
+        ``names``, ``pairs``, ``age``, clock kind (numeric vs. temporal), and
+        presence of ``group``. Default ``None``.
     ``save_state``
-        The path of a file to save the state to once the input is fed. Default
-        ``None``: save nothing (Notes).
-    ``max_total_bytes``
-        The bytes the groups' states may hold in all; ``float("inf")`` for no
-        bound. A group holds a grid state for its series, or one a pair under
-        ``pairs=True``, fixed by the call, and a ``group`` key that only
-        grows, such as a day, adds one for each. ``None``, the default, is
-        1 GiB, said in a warning at half of it and at it, and not refused.
-        Set, the row that would open a group past it is refused, naming the
-        group. Not saved with the state.
-    ``group_close``
-        ``"monotone"``: a row of a greater ``group`` key closes every group
-        before it, its grids and clock dropped with any point it had not
-        completed, which holds a key that only grows, such as a day, to one
-        group at a time. Keys must then come in ascending order, as numbers
-        for an integer column and as text otherwise, and none may be null.
+        Optional path to atomically save grid state once the query finishes.
         Default ``None``.
+    ``max_total_bytes``
+        Maximum host memory across all open groups' states (``float("inf")``
+        for unbounded). Default ``None`` warns at 512 MiB and 1 GiB without
+        refusing; an explicit cap refuses any row that would open a group past
+        the limit. Not persisted in saved state.
+    ``group_close``
+        Set to ``"monotone"`` so arriving rows with a greater ``group`` key
+        close and drop all earlier groups (bounding state for growing keys such
+        as dates). Keys must arrive in ascending order (numeric for integer
+        columns, lexicographic otherwise) with no nulls. Default ``None``.
 
     .. rubric:: Returns
 
-    The kind of frame it was given, with one row per grid point:
+    The same frame type as ``lf``, with one row per refresh point:
 
     ``time_refresh``
-        The clock of the tick that completed the point: the latest, over the
-        series, of their last update (the paper's Definition 1).
+        Clock value of the tick that completed the refresh point (latest of all
+        series' updates since the previous point).
     ``<s>_value``
-        Each series' last value at that instant.
+        Each series' most recent value at ``time_refresh``.
     ``<s>_age``
-        With ``age=True``, the age of ``<s>_value``: ``time_refresh`` less the
-        clock of the tick it came from, as ``pl.col("time_refresh") -
-        pl.col(clock)`` gives it, in that dtype (a ``Duration`` on a temporal
-        clock). 0 for the series whose tick completed the point.
+        Included when ``age=True``: ``time_refresh`` minus the clock of the
+        tick that supplied ``<s>_value`` (``Duration`` on a temporal clock;
+        ``0`` for the completing series).
     ``n_obs_<s>``
-        The ticks of ``s`` since the previous point. The grid keeps the last of
-        them, the series' value at the refresh time.
+        Count of series ``s`` ticks since the previous point.
     ``retained_fraction``
-        ``m / sum(n_obs)``, with ``m`` the number of series: the share of the
-        interval's ticks the grid kept. Read it before trusting a correlation
-        computed on the result.
+        ``m / sum(n_obs)`` across the ``m`` series: the fraction of interval
+        ticks retained.
 
-    The ``group`` column comes first, in the dtype it came in as, and the
-    ``keep`` columns last. Under ``pairs=True`` it is one long frame of the
-    columns ``group`` (with a group), ``pair``, ``time_refresh``, ``a_value``,
-    ``b_value``, ``a_age`` and ``b_age`` (with ``age=True``), ``n_obs_a``,
-    ``n_obs_b``, ``retained_fraction`` and the ``keep`` columns, with ``pair
-    = "a|b"`` and ``a`` the pair's series listed first in ``names``. Each
-    group runs its own pairs.
+    ``group`` (when set) appears first in its input dtype and ``keep`` columns
+    appear last. Under ``pairs=True``, returns one long frame with ``group``
+    (if set), ``pair`` (``"a|b"`` in ``names`` order), ``time_refresh``,
+    ``a_value``, ``b_value``, optional ``a_age`` / ``b_age``, ``n_obs_a``,
+    ``n_obs_b``, ``retained_fraction``, and ``keep``.
 
     .. rubric:: Raises
 
     :class:`~rheon.ColumnNotFoundError`
-        The frame has no ``series``, ``clock``, ``value``, ``group`` or
-        ``keep`` column of that name. It is both a ``ValueError`` and Polars'
-        ``ColumnNotFoundError``.
+        ``series``, ``clock``, ``value``, ``group``, or any ``keep`` column is
+        missing.
     :class:`~rheon.WrongTypeError`
-        The ``clock`` column is neither numeric nor temporal (a Boolean and a
-        column of nulls are numbers), is an ``Int128``, wider than the
-        ``Int64`` an integer clock is held in, or is a ``Time``, which starts
-        again at midnight; the ``value`` column is not numeric; or a column,
-        read or not, is ``UInt128``, which rheon cannot read (the
-        message names a cast to make). It is a ``TypeError``.
+        Invalid ``clock`` or ``value`` dtype, ``Int128`` or ``Time`` clock,
+        ``UInt128`` column anywhere in the frame, or non-integer
+        ``chunk_size``.
     ``ValueError``
-        When:
-
-        - ``names`` lists fewer than two series, or one twice;
-        - ``chunk_size`` is below 1, or is not a whole number, which raises
-          :class:`~rheon.WrongTypeError`;
-        - ``load_state`` is not such a state, or was saved with other
-          ``names``, ``pairs`` or ``age``, or on the other kind of clock
-          (numeric or temporal), or with a ``group`` where this call has none,
-          or the reverse;
-        - when the query runs, a row's ``series`` is not in ``names``, or a
-          clock steps below the previous row's in its group, the row named, as
-          a spec refuses one with ``restart_after_step_back`` unset. A row
-          before its group's saved clock is refused the same way. Under
-          py-polars 1.x the error arrives inside Polars' ``ComputeError``,
-          since the grid runs as a Polars source, for a ``DataFrame`` too.
-          Under 2.0 it is the ``ValueError`` itself.
+        Fewer than two or duplicate ``names``; invalid ``chunk_size``,
+        ``on_step_back``, or ``group_close``; incompatible ``load_state``; or,
+        at execution time, an unknown ``series``, a clock step back under
+        ``on_step_back="error"``, or exceeding ``max_total_bytes`` (wrapped in
+        ``polars.exceptions.ComputeError`` on py-polars 1.x).
     ``TypeError``
-        A keyword under its old name, such as ``chunk_rows``.
-    ``FileNotFoundError``
-        ``load_state`` is not there, or the folder of ``save_state`` is not.
-    ``IsADirectoryError``
-        ``save_state`` is a folder, on every system. A ``load_state`` that is
-        a folder raises it too on macOS and Linux, and ``PermissionError`` on
-        Windows, where opening a folder fails that way.
+        Deprecated keyword alias (such as ``chunk_rows``).
+    ``FileNotFoundError``, ``IsADirectoryError``
+        Missing ``load_state`` path, missing ``save_state`` parent directory,
+        or directory passed as a state file path.
 
     .. rubric:: Examples
 
@@ -800,66 +708,38 @@ def refresh_time(
 
     .. rubric:: See also
 
-    - ``rp.spec.rcov`` and ``rp.spec.ew_cov``, the models a grid's returns
-      feed.
-    - :func:`rheon.corr.epps_invert`, which corrects a correlation for
-      the Epps effect instead.
-    -
-      `Align series that tick at their own times
-      <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/align-series-that-tick-at-their-own-times.md>`_,
-      the how-to.
+    - :func:`rheon.spec.rcov` and :func:`rheon.spec.ew_cov`, covariance models
+      fed by refresh-grid returns.
+    - :func:`rheon.corr.epps_invert`, lag-based Epps correction without grid
+      resampling.
+    - :func:`merge`, to interleave streams without resampling.
+    - `Align series that tick at their own times
+      <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/align-series-that-tick-at-their-own-times.md>`_.
 
     .. rubric:: Notes
 
-    The grid is Barndorff-Nielsen, Hansen, Lunde & Shephard's refresh-time
-    rule. A grid point is the first instant by which every series has ticked at
-    least once since the previous point, and each series' last value there is
-    taken:
+    Implements Barndorff-Nielsen, Hansen, Lunde, and Shephard's refresh-time
+    scheme (Definition 1):
 
     .. code-block:: text
 
         tau_0     = max_i (first tick of series i)
         tau_{j+1} = max_i (first tick of series i strictly after tau_j)
 
-    Nothing is interpolated, every value in the output was observed, and the
-    grid adapts to the slowest series rather than carry a stale value across an
-    interval.
+    Every emitted value was actually observed (no interpolation), and the grid
+    adapts to the slowest series. Each series' value at ``time_refresh`` can
+    still be up to one of its own inter-tick intervals old (Section 2.1); use
+    ``age=True`` to filter stale points (e.g.,
+    ``grid.filter(pl.max_horizontal(pl.col("^.*_age$")) <= limit)``) and check
+    ``retained_fraction`` and ``n_obs_<s>`` before trusting downstream
+    correlations.
 
-    The staleness caveat (their section 2.1): the output looks synchronous and
-    is not. A refresh vector is treated as observed at ``time_refresh``, but
-    each series' value is up to one of its own inter-tick intervals old.
-    ``age=True`` gives that age, ``<s>_age``, so a point whose values are too
-    old to treat as one instant is a filter on it, such as
-    ``grid.filter(pl.max_horizontal(pl.col("^.*_age$")) <= limit)``.
-    ``n_obs_<s>`` counts the ticks of each series the point folded in, of which
-    it kept one. A large count is ticks the grid dropped, and the series
-    holding the grid up, the one whose tick completes each point, sits near 1.
-
-    Ties are broken by row order: "strictly after ``tau_j``" is read against
-    the row sequence. So a tick carrying the same clock value as the one that
-    just closed a point, but later in the frame, belongs to the next interval.
-    That lets a point be emitted the moment its last series ticks, which makes
-    the result chunk-invariant: feeding the input in one chunk or a thousand
-    gives the same grid, since a point is a property of the ticks up to it.
-    Sort the input by ``clock``, and by the order you want within a clock
-    value.
-
-    **It resumes.** ``save_state`` writes the grid's state once the input is
-    fed: every group's grid, part-way through an interval or not, and its last
-    clock. The state is written in full or not at all. Under a slice of the
-    output (``.head(n)``), the input is read up to the tick that completed the
-    last point returned and no further. So the state saved is the state after
-    that tick, whatever the chunk size, as a bank's is after the rows a
-    ``head(n)`` pulled. A run resumed on the input after that tick goes on
-    with the next point. With ``pairs=True`` one tick can complete several
-    pairs' points at once. If the slice ends among them, the state holds the
-    tick's points the slice left out, and a run resumed on the input after
-    that tick returns them first. The slice and the resumed run together give
-    the one run's grid, wherever the slice ends. ``load_state`` goes on from
-    where its run stopped, so feeding a stream in two runs gives the grid one
-    run gives. With ``age=True`` the state keeps the clock of each series'
-    last tick since the last point, one a series, so a resumed run gives the
-    ages of values it read before the save.
+    Ties on ``clock`` break by input row order, making emission immediate and
+    chunk-invariant. ``save_state`` atomically persists every group's partial
+    interval, last clock, and (with ``age=True``) per-series tick timestamps;
+    under ``.head(n)``, input is read only through the tick that completed the
+    ``n``-th point (holding any remaining pairwise points from that tick in
+    state for the next resumed run).
     """
     lazy = lf.lazy()
     in_schema = lazy.collect_schema()
@@ -1320,180 +1200,129 @@ def bars(
 ) -> pl.LazyFrame | pl.DataFrame:
     """Aggregate a stream into bars that close when a running quantity reaches a threshold.
 
-    Use it for tick, volume, dollar and imbalance bars: a bar is one output
-    row for a run of consecutive input rows, and it closes at the row where
-    the run's count, sum or signed sum reaches ``threshold``. Feed the bars to
-    a bank or to :func:`with_windows` as any other stream: a statistic over
-    the last 50 bars, such as VPIN, is a window of 50 rows over them.
+    Use it to construct tick, volume, dollar, and imbalance bars: each output
+    row summarizes consecutive input rows until their count, sum, or signed sum
+    reaches ``threshold``. Feed the resulting bars to a
+    :class:`~rheon.polars.ModelBank` or to :func:`with_windows` like any other
+    stream.
 
     .. rubric:: Parameters
 
     ``lf``
-        The rows, a ``LazyFrame`` or a ``DataFrame``, in ``clock`` order
-        within each ``group``, as a stream must be.
+        Input ``LazyFrame`` or ``DataFrame`` ordered by ``clock`` within each
+        ``group``.
     ``clock``
-        The clock column: numeric, or a ``Datetime``, ``Date`` or
-        ``Duration``. A temporal clock is compared exactly, in integer
-        nanoseconds.
+        Numeric, ``Datetime``, ``Date``, or ``Duration`` clock column. Temporal
+        clocks are compared in exact integer nanoseconds.
     ``kind``
-        What the running quantity is:
+        Bar rule:
 
-        - ``"count"``: the bar's rows. A bar of ``threshold`` rows: tick bars.
-        - ``"sum"``: the sum of ``quantity``, which must not be below 0. The
-          bars are the multiples of ``threshold`` on the running total: a bar
-          closes at the row that brings the total to the next multiple, and
-          the part past it is carried into the next bar. Volume bars, and
-          dollar bars with ``quantity=pl.col("price") * pl.col("size")``.
-        - ``"imbalance"``: the signed sum of ``quantity`` within the bar, which
-          closes once ``|sum| >= threshold`` and starts the next bar from 0.
-          Tick, volume and dollar imbalance bars, with the sign of each row
-          in ``quantity``.
+        - ``"count"``: row count (tick bars).
+        - ``"sum"``: non-negative running sum of ``quantity`` (volume or dollar
+          bars). Bars close at each multiple of ``threshold``, carrying the
+          excess past the last multiple into the next bar.
+        - ``"imbalance"``: signed running sum of ``quantity`` closing once
+          ``|sum| >= threshold`` and resetting to ``0`` for the next bar.
     ``threshold``
-        A number above 0 and at most 1e100 (under ``"count"`` a whole number
-        of rows), or a column or an element-wise expression read at each row,
-        such as a day's expected volume joined from a small table. A bar
-        closes when its quantity *reaches* the threshold: ``>=``. An
-        expression holds no window operator: compute one with
-        :func:`with_windows` first and pass its column (Examples).
+        Positive finite number at most ``1e100`` (integer under ``"count"``),
+        or a column name / element-wise ``pl.Expr`` read per row. Expressions
+        cannot embed window operators; compute those with :func:`with_windows`
+        first.
     ``quantity``
-        Under ``"sum"`` and ``"imbalance"``, the column or element-wise
-        expression of the row to sum, such as
-        ``pl.col("price") * pl.col("size")``. A value that is null, NaN,
-        infinite or past 1e100 in magnitude (the rule every spec column
-        follows) adds 0, and the row is still a row of the bar. An integer
-        column wider than 64 bits is refused, and so is an expression that
-        holds a window operator, such as ``rp.ops.tick_sign``: compute it
-        with :func:`with_windows` first and pass its column (Examples). Not
-        taken under ``"count"``.
+        Column name or element-wise ``pl.Expr`` summed under ``"sum"`` and
+        ``"imbalance"`` (forbidden under ``"count"``). Null, NaN, infinite, or
+        magnitude-``> 1e100`` values add ``0`` while keeping the row in the
+        bar. Refuses ``> 64``-bit integers and window operators (compute
+        :func:`rheon.polars.ops.tick_sign` with :func:`with_windows` first).
     ``group``
-        A column whose every value has bars of its own, such as a symbol: an
-        integer, a String, a Categorical or a Date. The bars of all groups come
-        out in the order of their closing rows. Default ``None``: one stream.
+        Optional grouping column (integer, ``String``, ``Categorical``, or
+        ``Date``) maintaining independent bars per key, emitted in closing-row
+        order. Default ``None``.
     ``weight``
-        A column of 0 and 1. A row of weight 0 is in no bar and no clock: it
-        adds nothing to the quantity, enters no aggregate, is never a bar's
-        open or close, and cannot end a gap or start a session. It is still
-        held to its group's order, against the last row of positive weight,
-        and moves no clock, so the stream behaves as if it were not there.
-        A null weight is 0. Any other value is
-        refused: a row is in its bar or not, and a bar's count or high has no
-        meaning for a fraction of a row. For a weighted count, sum the weight
-        column with ``kind="sum"``. Default ``None``: every row is in.
+        Optional ``0`` / ``1`` inclusion column (null counts as ``0``; other
+        values are refused). Zero-weight rows enter no bar, aggregate, or clock
+        advance while still checked for per-group order. For weighted counts,
+        sum the weight column with ``kind="sum"``. Default ``None``.
     ``session``, ``gap_cap``, ``max_span``, ``restart_after_step_back``
-        Optional cuts by the clock, each off by default. The open bar is cut
-        short, before the row that cuts it, at the first row of a new
-        ``session``; at a row whose step from its group's last row is past
-        ``gap_cap``; at a row more than ``max_span`` after the bar's first
-        row; and at a row whose clock steps back by more than
-        ``restart_after_step_back`` (without it any step back follows
-        ``on_step_back``).
-        A span is a number of clock units, or a duration on a temporal clock;
-        an infinite one is no cut. A cut also drops the remainder carried,
-        since the carry counts thresholds over one unbroken stretch of the
-        stream.
+        Optional clock cuts (all off by default). Cuts close the open bar
+        before the triggering row—and drop any carried remainder—at a new
+        ``session``, a clock gap exceeding ``gap_cap``, a bar span exceeding
+        ``max_span`` from its opening row, or a step back exceeding
+        ``restart_after_step_back`` (smaller step-backs follow
+        ``on_step_back``). Spans take numeric clock units or temporal
+        durations; infinite disables the cut.
     ``on_step_back``
-        What to do when a group's clock steps strictly backward without
-        exceeding ``restart_after_step_back``: ``"error"`` (default) refuses
-        the row, while ``"skip"`` drops the stale row without updating any bar
-        or advancing the group's clock, keeps each open group's drop count in
-        the state, and emits one :class:`~rheon.ReadinessWarning` a run when
-        any row is dropped. The policy shapes nothing else in the state, so a
-        state saved under either goes on under the other: a day that failed
-        on a late row reruns from the day before's state under ``"skip"``.
+        Policy for strict step-backs not exceeding
+        ``restart_after_step_back``: ``"error"`` (default) refuses the row;
+        ``"skip"`` drops the stale row without updating bars or advancing the
+        clock, tracks per-group drop counts in state, and emits one
+        :class:`~rheon.ReadinessWarning` per run when any row is dropped. State
+        resumes cleanly across policies.
     ``partial``
-        ``"keep"``, the default, emits a bar cut short with ``complete`` false
-        and ``thresholds`` 0; ``"drop"`` leaves it out.
+        ``"keep"`` (default) emits cut bars with ``complete=False`` and
+        ``thresholds=0``; ``"drop"`` discards them.
     ``group_close``
-        ``"monotone"``: a row of a greater ``group`` key closes every group
-        before it, its open bar cut and its state dropped, which bounds the
-        state of a key that only grows, such as a trading day. Keys must then
-        come in ascending order, as numbers for an integer column and as
-        text otherwise. Default ``None``.
+        ``"monotone"`` closes and drops all groups below an arriving greater
+        ``group`` key (bounding memory on growing keys such as dates). Keys
+        must arrive in ascending order. Default ``None``.
     ``final``
-        ``True`` when the input is the whole stream: the bars still open at its
-        end are emitted, with ``complete`` false, and a saved state holds none
-        open. The open bars come out in the order of the groups' keys, as
-        numbers for an integer ``group`` and as text otherwise; under a slice
-        of the output only those the slice wants, the rest kept open in the
-        state. Default ``False``: an open bar has not reached its threshold, so
-        it is not a bar of the rule; it is kept in the state for the next run.
+        When ``True``, emit still-open bars at end of input with
+        ``complete=False`` (in group-key order; respecting output slices).
+        Default ``False`` keeps unfinished bars in state for the next run.
     ``max_state_bytes``
-        The most bytes one group may hold, 262144 (256 KB) by default. A group's bytes
-        are fixed by the call but for its key's text, so a call past it is
-        refused when the query is built, and a group whose key takes it past
-        is refused when it first appears.
+        Maximum bytes per open group. Default ``262144`` (256 KiB).
     ``max_total_bytes``
-        The most bytes the groups together may hold, 1 GiB by default. A new
-        group past it is refused, naming the group, and a
-        :class:`~rheon.ReadinessWarning` comes once at half of it.
+        Maximum total bytes across all open groups. Default ``1 << 30``
+        (1 GiB); emits a :class:`~rheon.ReadinessWarning` once at half the cap
+        and refuses new groups past the cap.
     ``chunk_size``
-        The rows read at a time, at least 1. The default, ``None``, is the
-        library's default chunk size. It changes no output.
+        Rows read per chunk (at least ``1``). Default ``None`` uses the library
+        default; does not affect output.
     ``load_state``
-        The path of a state :func:`bars` saved, to go on from, or the state's
-        bytes, such as a stage :func:`load_checkpoint` gives back. It must have
-        been saved by the same call: the same settings, the same aggregations
-        of the same inputs, each read from a column of the same kind (an
-        integer, an unsigned integer, a float, a Boolean, or one temporal
-        type), so that an open bar's values mean what they say; anything
-        else is named and refused. ``on_step_back`` may differ. Default
-        ``None``.
+        Optional saved state path or bytes (for example from
+        :func:`load_checkpoint`). Must match the exact bar settings,
+        aggregates, and input column categories (``on_step_back`` may differ).
+        Default ``None``.
     ``save_state``
-        The path of a file to save the state to once the input is fed. Default
-        ``None``: save nothing.
+        Optional path to atomically save open bar state once input is consumed.
+        Default ``None``.
     ``**aggregates``
-        Each output column's name and its Polars aggregation over the bar's
-        rows: ``first``, ``last``, ``min``, ``max``, ``nan_min``, ``nan_max``,
-        ``sum``, ``count`` and ``pl.len()``, each over an element-wise
-        expression of the row, with element-wise arithmetic around them, such
-        as ``vwap=(pl.col("price") * pl.col("size")).sum() / pl.col("size").sum()``.
-        Each gives what Polars' ``group_by`` gives over the bar's rows, dtype
-        and nulls included, but for sums. A float sum is rounded once, to
-        nearest, as Python's ``math.fsum`` rounds it; Polars' own float sum
-        is not correctly rounded, so it can differ from it in the last bits.
-        Past ``2**1020`` in magnitude, where an exact sum could overflow, the
-        sum goes on in one double, as Polars' does. A ``Float32`` sum is
-        rounded twice, to a double and then to ``Float32``. An integer sum
-        past its dtype is refused, where Polars wraps it. An option of an
-        aggregation that a bar does not read is refused by name.
+        Named output aggregates built from Polars ``first``, ``last``, ``min``,
+        ``max``, ``nan_min``, ``nan_max``, ``sum``, ``count``, and ``pl.len()``
+        over element-wise row expressions, optionally combined by outer
+        element-wise arithmetic (for example
+        ``vwap=(pl.col("price") * pl.col("size")).sum() / pl.col("size").sum()``).
+        Float sums are correctly rounded (like ``math.fsum``) up to magnitude
+        ``2**1020``; integer sums refuse overflow rather than wrapping;
+        unsupported aggregation options are refused.
 
     .. rubric:: Returns
 
-    The kind of frame it was given, with one row per bar, in the order of the
-    rows that emitted them: the ``group`` column, in its input dtype;
-    ``bar``, the bar's index within its group from 0, continued across a
-    resume; ``time_open`` and ``time_close``, the clock of the bar's first
-    and last row, in the clock's dtype; ``time_known``, the clock of the row
-    the bar was emitted at, when it became known: its ``time_close`` for a
-    bar that reached its threshold, the clock of the row that cut it for a
-    bar cut short, and null for one ``final`` emits; ``thresholds``, how many
-    thresholds the closing row crossed (1 almost always, more for a row
-    larger than the threshold, which stays whole in one bar; 0 for a bar cut
-    short); ``carry``, under ``"sum"`` only, the quantity past the last
-    multiple of the threshold at the bar's end, rounded once to a double,
-    which a complete bar carries into the next and a bar cut short or
-    emitted by ``final`` drops; ``complete``, false for a bar cut short or
-    emitted by ``final``; and the aggregates, in the order given.
+    The same frame type as ``lf``, one row per bar in emission order: optional
+    ``group`` (input dtype), ``bar`` (0-based per-group index continued across
+    resumes), ``time_open`` and ``time_close`` (clock dtype), ``time_known``
+    (clock when emitted—``time_close`` for complete bars, cutting row's clock
+    for cut bars, null for ``final`` bars), ``thresholds`` (number of
+    thresholds crossed by the closing row; ``0`` for cut bars), ``carry``
+    (``"sum"`` only: excess past the last threshold multiple, dropped on cuts
+    and ``final``), ``complete`` (``Boolean``), and each named aggregate.
 
     .. rubric:: Raises
 
     :class:`~rheon.ColumnNotFoundError`
-        A column named is not in the frame.
+        A referenced column is missing from ``lf``.
     :class:`~rheon.WrongTypeError`
-        A column is of a type the call cannot read, or a keyword's value is,
-        such as a ``max_state_bytes`` that is not an int.
+        Unsupported column dtype or wrong keyword value type.
+    :class:`~rheon.RefusedValueError`
+        Unsupported aggregation, unsupported aggregation option, or window
+        operator / :func:`~rheon.polars.ops.invert` inside ``quantity``,
+        ``threshold``, or an aggregate.
     ``ValueError``
-        A setting outside its range; a threshold that is not finite, above
-        0 and at most 1e100; an aggregate that is not one a bar takes, or an
-        option of one it does not read; a window operator or an invert in
-        ``quantity``, ``threshold`` or an aggregate
-        (:class:`~rheon.RefusedValueError`); a ``load_state`` saved by
-        another call; or, when the query runs, a row the call cannot take,
-        named: a null clock, a step back, a weight other than 0 or 1, a
-        quantity below 0 under ``"sum"``, a missing or non-positive
-        threshold, a row that crosses ``2**53`` thresholds, an integer sum
-        past its dtype, or a group past the caps. Under py-polars 1.x the
-        error arrives inside Polars' ``ComputeError``.
+        Out-of-range settings, incompatible ``load_state``, name collision with
+        reserved bar columns, or execution-time row errors (null clock, step
+        back, weight outside ``{0, 1}``, negative ``"sum"`` quantity, invalid
+        threshold, integer overflow, or memory cap exceeded; wrapped in
+        ``polars.exceptions.ComputeError`` on py-polars 1.x).
 
     .. rubric:: Examples
 
@@ -1546,41 +1375,31 @@ def bars(
             signed, clock="t", kind="imbalance", quantity="signed", threshold=10.0
         ).collect()
 
+    .. rubric:: See also
+
+    - :func:`with_windows`, to compute upstream operators (such as
+      :func:`rheon.polars.ops.tick_sign`) or downstream rolling statistics over
+      closed bars.
+    - :func:`save_checkpoint` and :func:`load_checkpoint`, to persist bar state
+      alongside other pipeline stages.
+
     .. rubric:: Notes
 
-    **The running total is exact.** A total kept in one double rounds at each
-    row, and a rounding that moves the total across a multiple of the
-    threshold moves a row from one bar to the next. The remainder is kept
-    instead as a short list of doubles whose exact sum it is (Shewchuk's
-    expansion sums), changed only by exact additions and by scaling a
-    threshold by a power of two. So the bars are those of exact arithmetic,
-    and the same bits on every system: a state saved on one continues to
-    the bit on another.
+    **Exact running totals.** Remainders are stored with Shewchuk floating-point
+    expansion arithmetic rather than a single rounded double, preventing
+    rounding drift from shifting rows across bar boundaries and keeping results
+    and resumed states the same to the bit across platforms and chunk sizes.
 
-    **A bar's clock is when it is known.** Every value in a bar comes from
-    rows at or before its ``time_close``, but a bar is known only at the row
-    that emitted it: the closing row for a bar that reached its threshold,
-    and for a bar cut short the row that cut it, which may come a
-    ``gap_cap`` later, at the next session, or at another group's row under
-    a monotone close. Join or merge the bars with other streams on
-    ``time_known``, so a consumer at that clock reads nothing ahead; a bank
-    that learns on bars at ``time_known`` predicts each bar before learning
-    from it. Ties on the clock are broken by row order: a row at the closing
-    row's clock but after it opens the next bar, so two bars can share a
-    ``time_close``.
+    **Causality via ``time_known``.** While bar contents come from rows at or
+    before ``time_close``, cut bars become known only when the cutting row
+    arrives (``time_known``). Join or merge bars with other streams on
+    ``time_known`` to avoid lookahead. Ties on ``clock`` break by input row
+    order, so consecutive bars can share ``time_close``.
 
-    **It streams and it resumes.** A chunk gives the bars it closed, and the
-    open bars stay in memory, one a group: feeding the input as one chunk or a
-    thousand gives the same bars, to the bit. Under a slice of the output
-    (``.head(n)``) the input is read up to the row that gave the last bar
-    returned, and the state saved is the state after it. A run resumed from
-    a state goes on with the next bar. The state holds one open bar a group,
-    bytes fixed by the call but for the key, so it is flat in the stream's
-    length and linear in its groups; ``group_close="monotone"`` drops the
-    groups a key that only grows has passed. A bar has no decay and no
-    window: a
-    bar of 10,000 shares holds 10,000 shares however long they took; decay
-    and windows belong to the statistics over the bars.
+    **Bounded streaming state.** State holds one open bar per active group
+    (constant in stream length), is invariant to ``chunk_size``, and respects
+    output slices (``.head(n)``) so a resumed run continues from the exact row
+    after the last returned bar.
     """
     who = "rp.stream.bars"
     if kind not in _BAR_KINDS:
@@ -1963,148 +1782,100 @@ def merge(
     max_total_bytes: float | None = None,
     group_close: Literal["monotone"] | None = None,
 ) -> pl.LazyFrame | pl.DataFrame:
-    """Merge streams that each run in clock order into one stream in clock
-    order, every row kept.
+    """Merge multiple clock-ordered streams into one clock-ordered stream without dropping rows.
 
-    Use it to feed one bank, or one :func:`with_windows` run, from several
-    streams that tick at their own times, such as quotes, trades and news,
-    each read from a file of its own. Each row comes out once, at its own
-    clock, tagged with the stream it came from, and nothing is filled in or
-    dropped. To put such series on a common grid instead, one row per
-    instant that every series has ticked by, use :func:`refresh_time`.
+    Use it to feed a :class:`~rheon.polars.ModelBank` or :func:`with_windows`
+    from separate feeds (such as quotes, trades, and events) while tagging each
+    row with its stream name and optionally carrying values forward with their
+    age. To sample asynchronous series onto a synchronized grid instead, use
+    :func:`refresh_time`.
 
     .. rubric:: Parameters
 
     ``*frames``
-        The streams, each a ``LazyFrame`` or a ``DataFrame`` in ``clock``
-        order across all its rows, its groups included. Pass them by
-        position, named ``"0"``, ``"1"`` and on in that order, or pass one
-        ``dict`` of each stream's name to its frame. The order they are
-        given in breaks a tie (Notes).
+        Clock-ordered ``LazyFrame`` or ``DataFrame`` inputs (each sorted across
+        all its rows, including across groups). Pass either positional frames
+        (tagged ``"0"``, ``"1"``, …) or a single mapping of stream name to
+        frame. Listing order breaks timestamp ties (see Notes).
     ``clock``
-        The clock column, in every stream, of one dtype across them: an
-        integer, a float, a ``Datetime``, a ``Date`` or a ``Duration``, with
-        one unit and one time zone. A temporal clock is compared exactly, in
-        its integer steps.
+        Clock column present in every stream with matching dtype, unit, and
+        time zone (integer, float, ``Datetime``, ``Date``, or ``Duration``).
+        Temporal clocks are compared in exact integer steps.
     ``source``
-        The name of the column added to name each row's stream. Default
-        ``"source"``.
+        Name of the added string column tagging each row's input stream.
+        Default ``"source"``.
     ``group``
-        The column a bank reading the merged stream groups by, in every
-        stream. The merged rows of each of its groups are then checked as
-        that bank checks them (Notes), and ``carry`` fills each group from
-        its own rows. Default ``None``: the merged rows are checked as one
-        stream.
-    ``carry``
-        A column, or a list of columns, to fill forward over the merged rows,
-        each with its age on the clock beside it (Returns and Notes), so
-        that a row of one stream reads another stream's latest value and how
-        old it is. Default: none.
-    ``restart_after_step_back``
-        By default a step back of a stream's clock follows ``on_step_back``.
-        If it is set, a step back larger than it starts that stream again, as a
-        new day's rows start a clock again, and one no larger follows
-        ``on_step_back``. A number of clock units, or a duration on a temporal
-        clock (``"1h"``, a ``timedelta`` or ``pl.duration(hours=1)``), at least
-        0.
-    ``on_step_back``
-        What to do when a stream's or group's clock steps strictly backward
-        without exceeding ``restart_after_step_back``: ``"error"`` (default)
-        refuses the row, while ``"skip"`` drops the stale row without emitting
-        it into the merged stream, persists per-group drop counts in state, and
-        emits one :class:`~rheon.ReadinessWarning` when any row is dropped.
-    ``chunk_size``
-        The rows read from each stream at a time, at least 1. The default,
-        ``None``, is the library's default chunk size. It changes no output.
-    ``load_state``
-        The path of a state :func:`merge` saved, to go on from, or the
-        state's bytes, such as a stage :func:`load_checkpoint` gives back. It
-        is read when the query is built. It must have been saved merging
-        streams of the same names, in the same order, on the same ``clock``
-        and ``group``, and a clock of the same dtype. Default ``None``: start
-        with no state loaded.
-    ``save_state``
-        The path of a file to save the state to once the streams are read,
-        or the slice of the output is. Default ``None``: save nothing
-        (Notes).
-    ``max_total_bytes``
-        The bytes the groups' states may hold in all; ``float("inf")`` for no
-        bound. Under ``group`` each group holds its last clock, its key and
-        each ``carry`` column's value, a hundred bytes or so fixed by the
-        call, and a key that only grows, such as a day, adds one for each.
-        ``None``, the default, is 1 GiB, said in a warning at half of it and
-        at it, and not refused. Set, the chunk that would open a group past
-        it is refused, naming the group. Not saved with the state.
-    ``group_close``
-        ``"monotone"``: the merged rows' ``group`` keys only grow, and a row
-        of a greater key closes every group below it, its last clock,
-        carried values and stale-row count dropped (the count kept in the
-        state's total), which holds a key that only grows, such as a day, to
-        one group at a time. Keys must then come in ascending order in the
-        merged rows, as numbers for an integer column and as text otherwise,
-        and none may be null: a row of a lesser key is refused, naming the
-        stream and its row. A state saved under it is loaded under it alone.
+        Optional grouping column present in every stream; merged per-group
+        clock order is validated and ``carry`` fills independently per group.
         Default ``None``.
+    ``carry``
+        Column name or sequence of column names to forward-fill across merged
+        rows (within ``group`` when set), adding ``<c>_age`` columns alongside.
+        Default ``()``.
+    ``restart_after_step_back``
+        Optional non-negative threshold (numeric clock units or temporal
+        duration) above which a stream step-back starts a new epoch rather than
+        following ``on_step_back``. Default ``None``.
+    ``on_step_back``
+        Policy for strict step-backs not exceeding
+        ``restart_after_step_back``: ``"error"`` (default) refuses the row;
+        ``"skip"`` drops the stale row, records per-group drop counts in state,
+        and emits one :class:`~rheon.ReadinessWarning` per run when any row is
+        dropped.
+    ``chunk_size``
+        Rows read per chunk from each stream (at least ``1``). Default ``None``
+        uses the library default; does not affect output.
+    ``load_state``
+        Optional saved state path or bytes (for example from
+        :func:`load_checkpoint`) read when building the query. Must match
+        stream names and order, ``clock``, ``group``, ``carry``, clock dtype,
+        and ``group_close``. Default ``None``.
+    ``save_state``
+        Optional path to atomically save merge state once the streams or output
+        slice finish. Default ``None``.
+    ``max_total_bytes``
+        Maximum host memory across open group states (``float("inf")`` for
+        unbounded). Default ``None`` warns at 512 MiB and 1 GiB without
+        refusing; an explicit cap refuses chunks opening groups past the limit.
+        Not persisted in saved state.
+    ``group_close``
+        ``"monotone"`` closes and drops all groups below an arriving greater
+        ``group`` key (bounding memory on growing keys such as dates). Keys
+        must arrive in ascending order with no nulls; state saved under
+        ``"monotone"`` loads only under ``"monotone"``. Default ``None``.
 
     .. rubric:: Returns
 
-    A ``DataFrame`` when every stream is a ``DataFrame``, and otherwise a
-    ``LazyFrame``, with every row of every stream in clock order. Its columns
-    are the streams' columns, matched by name in the order they first appear,
-    then ``source``. A column a stream does not have is null on that
-    stream's rows, but a ``carry`` column, which is filled forward. Then,
-    for each ``carry`` column ``c`` in order:
+    A ``DataFrame`` if every input is a ``DataFrame``, otherwise a
+    ``LazyFrame``, containing every input row in clock order. Output columns
+    are the union of input columns (in first-seen order), ``source``, and for
+    each ``carry`` column ``c``:
 
     ``<c>_age``
-        The age of the row's value of ``c``: the row's clock less the clock
-        of the row the value came from, as ``pl.col(clock) - clock_then``
-        gives it, in that dtype (a ``Duration`` on a temporal clock). 0 on a
-        row with a value of its own, and null where ``c`` is.
+        Row clock minus the clock of the row that supplied ``c`` (``Duration``
+        on a temporal clock; ``0`` when the row supplied its own value; null
+        where ``c`` is null).
+
+    Columns absent from a stream are null on its rows unless listed in
+    ``carry``.
 
     .. rubric:: Raises
 
     :class:`~rheon.ColumnNotFoundError`
-        A stream has no ``clock`` or ``group`` column of that name, or no stream
-        has a ``carry`` column. It is both a ``ValueError`` and Polars'
-        ``ColumnNotFoundError``.
+        ``clock`` or ``group`` missing from a stream, or a ``carry`` column
+        absent from every stream.
     :class:`~rheon.WrongTypeError`
-        The ``clock`` column is not an integer, a float or a temporal
-        column, or its dtype, unit or time zone differ between two streams,
-        which are named; a column of one name has two dtypes in two streams,
-        which are named; or a column, read or not, is ``UInt128``, which
-        rheon cannot read; or ``carry`` holds something other than text. It
-        is a ``TypeError``.
+        Invalid or mismatched ``clock`` dtypes/units/time zones, mismatched
+        shared-column dtypes, ``UInt128`` columns, non-string stream/``carry``
+        names, or non-frame inputs.
     ``ValueError``
-        When the query is built: no stream is given, or a name twice; a
-        stream already has a column named ``source``; ``carry`` names the
-        clock or ``group`` column, or a column twice, or one whose
-        ``<c>_age`` is already a stream's column or ``source``;
-        ``chunk_size`` is below 1; ``restart_after_step_back`` is below 0, or
-        a duration on a numeric clock, or a number on a temporal one;
-        ``group_close`` is neither ``"monotone"`` nor ``None``, or given
-        without ``group``; ``load_state`` is not such a state, or was saved
-        with other streams, ``clock``, ``group``, ``carry``, clock dtype or
-        ``group_close``. And when the query runs: a clock that is null, NaN
-        or infinite, or one that steps back where the rule above refuses
-        it, each naming the stream and its row, counted from 0 in that
-        stream; a step back in the merged rows of a group (Notes); or, under
-        ``group_close``, a key below the greatest of the merged rows before
-        it, or a null one. Under py-polars
-        1.x these arrive inside Polars' ``ComputeError``, since the merge
-        runs as a Polars source, for a ``DataFrame`` too. Under 2.0 each is
-        the ``ValueError`` itself.
-    ``TypeError``
-        A stream is neither a ``LazyFrame`` nor a ``DataFrame``, or a name
-        in a ``dict`` is not text.
-    ``FileNotFoundError``
-        ``load_state`` is not there, or the folder of ``save_state`` is not.
-    ``IsADirectoryError``
-        ``save_state`` is a folder, on every system. A ``load_state`` that is
-        a folder raises it too on macOS and Linux, and ``PermissionError`` on
-        Windows, where opening a folder fails that way.
-    :class:`~rheon.polars.OrderNotGuaranteedWarning`
-        A warning: the query before this call does not keep a stream's rows
-        in order, which the merge reads them in.
+        No streams, duplicate names, colliding ``source`` / ``<c>_age`` column
+        names, invalid settings or incompatible ``load_state``, or execution-
+        time errors (null/non-finite clock, refused step-back, or monotone
+        group violation; wrapped in ``polars.exceptions.ComputeError`` on
+        py-polars 1.x).
+    ``FileNotFoundError``, ``IsADirectoryError``
+        Missing state file / directory, or directory passed as state file path.
 
     .. rubric:: Examples
 
@@ -2126,104 +1897,36 @@ def merge(
 
     .. rubric:: See also
 
-    - :func:`refresh_time`, which samples series on a common grid rather
-      than interleaving their rows.
-    - Polars' ``merge_sorted``, which merges two frames sorted on one key.
-    -
-      `Merge streams by the clock
-      <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/merge-streams-by-the-clock.md>`_,
-      the how-to.
+    - :func:`refresh_time`, to align asynchronous series on a common grid.
+    - Polars ``merge_sorted``, for merging two already-sorted frames on one key.
+    - `Merge streams by the clock
+      <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/merge-streams-by-the-clock.md>`_.
 
     .. rubric:: Notes
 
-    **The order.** Rows come out by their clock. At one clock value the
-    stream given first comes first, and a stream's own rows keep their
-    order, so the output is what sorting the streams' rows, concatenated in
-    the order given, by the clock with a stable sort gives:
-    ``pl.concat(frames, how="diagonal").sort(clock, maintain_order=True)``,
-    computed a chunk of each stream at a time. Under
-    ``restart_after_step_back`` a stream that starts again sorts after every
-    row before it starts again: its ``k``-th start sorts with every stream's
-    ``k``-th. A day is read from each stream's own count of its starts, which
-    the data cannot check against the others': it is the day only where every
-    stream has rows on every day. A stream with no rows on a day starts again
-    once where the others start twice, and from then on its rows sort with
-    the others' rows of the day before, interleaved by time of day; nothing
-    is refused, since no group's merged clock steps back. Merge streams that
-    start again only where each has rows every day, or one stream at a time.
+    **Ordering and memory.** Rows emerge in stable clock order—equivalent to
+    ``pl.concat(frames, how="diagonal").sort(clock, maintain_order=True)``—using
+    a k-way heap that holds one chunk per stream plus one output chunk,
+    invariant to ``chunk_size``. At identical timestamps, streams appear in
+    input listing order and each stream preserves its own row order. Under
+    ``restart_after_step_back``, each stream counts its own resets so its
+    ``k``-th epoch aligns with every other stream's ``k``-th epoch; use only
+    when every stream has rows in every epoch.
 
-    **Memory.** A stream in clock order has its least row still to come at
-    its head, so the least head of all the streams is the next row out. The
-    merge keeps the streams' heads in a heap, takes the least, and reads a
-    stream's next chunk when its current one is used up. It holds one chunk
-    of each stream and one chunk of output, and the output is the same
-    however the chunks fall. Each stream is read by a Polars query of its
-    own, whose reader keeps buffers of its own beside the merge's. A
-    stream that steps back would put a row of its own after rows of the
-    others that should follow it, so the order is checked in each stream,
-    across its groups, as it is read.
+    **Carrying values forward.** Each ``carry`` column behaves like a backward
+    as-of join in merged row order: listing quotes before trades gives exact-
+    timestamp matches (``bid_age == 0``), while listing trades before quotes
+    carries only strictly earlier quotes (``bid_age > 0``). Filter staleness in
+    Polars (e.g., ``pl.col("bid_age") <= pl.duration(seconds=1)``). Carried
+    values reset across ``restart_after_step_back`` boundaries.
 
-    **Carrying a value forward.** Each ``carry`` column is filled as
-    Polars' ``forward_fill`` fills it, over each ``group``'s merged rows:
-    a row where it is null takes its last value before it, and a null in a
-    stream is no value, so the value before it goes on. It is what a
-    backward ``join_asof`` of each merged row onto the rows with a value
-    gives, matched on the row's place in the merge, so a tie on the clock
-    goes as the merge orders it. So the order the streams are listed in
-    decides whether a value stamped at a row's own clock is carried to it.
-    With quotes listed before trades, a trade at ``t`` carries the last quote
-    stamped ``t`` (``bid_age`` 0), as ``join_asof`` does by default. With
-    trades listed first, it carries the last quote stamped strictly before
-    ``t``, as ``join_asof(allow_exact_matches=False)`` does. Whether a quote
-    stamped at a trade's own time was known when the trade happened depends
-    on the feed: where stamps are coarse, a quote at the same stamp is often
-    the quote after the trade. To read only what was known, list the stream
-    that is read from after the stream that reads it, or filter on the age
-    (``pl.col("bid_age") > 0``). Its age is a clock difference, so how stale
-    a value may be is a filter in Polars, such as ``pl.col("bid_age") <=
-    pl.duration(seconds=1)``. Before a group's first value the column and
-    its age are null. Under ``restart_after_step_back`` a value is carried
-    within its day: the rows of a stream started again, or of a group whose
-    merged rows started again, carry nothing from before, since a clock that
-    started again does not compare with the one before it. To carry a
-    column per stream where two streams share its name, rename it in each
-    first. To have a null end the value carried, fill the null with a value
-    of its own before the merge. A row of weight 0 is carried like any
-    other: the merge reads no weight, so drop such rows first if their
-    values should not be carried.
-
-    **The merged rows.** With ``group``, the merged rows of each group are read
-    as a bank grouped by ``group`` reads them, under the same
-    ``restart_after_step_back``: a group whose rows step back where that bank
-    would refuse it is refused here, naming the stream and its row. Each
-    stream in clock order gives merged rows in clock order, so in one run
-    this catches only a group that steps back by little where its stream
-    started again. Across runs it catches streams cut at different clocks:
-    a resumed run whose rows belong before rows the last run returned.
-    Without ``group`` the merged rows are checked as one group.
-
-    **It resumes.** ``save_state`` writes each stream's last row read, how
-    many times it started again, and the merged rows' last clock in each
-    group. The state is written in full or not at all. A run resumed with
-    ``load_state`` on the next part of every stream goes on where the last
-    stopped, so feeding the streams in two runs gives the rows one run
-    gives, when every stream is cut at the same clock. With ``carry`` the
-    state keeps each group's last value of each column, with its clock: one
-    value a column a group, however long the streams, so the resumed run
-    carries what the last left. A part may end inside
-    a tie: a stream's next part can bring more rows at the clock the last
-    part ended on, which belong before the rows of the streams after it. So
-    a run that saves its state holds back the rows at the last clock it
-    read, saves them in the state, and the resumed run returns them in
-    their place. The rows held are those of one clock value, and the memory
-    they take is one tie's rows. A zero-weight row is a row like any other:
-    the merge carries no weights.
-
-    Under a slice of the output (``.head(n)``) each stream is read only up
-    to its last row returned, and nothing is held: the state saved is the
-    state after the rows returned, whatever the chunk size. Resume on each
-    stream after its rows the slice returned, which the ``source`` column
-    counts.
+    **Resuming and warnings.** ``save_state`` holds back rows at the final
+    timestamp so a resumed run interleaves any late-arriving ties in their
+    exact position; under ``.head(n)``, nothing is held back and each stream
+    reads only through its last emitted row. Issues
+    :class:`~rheon.polars.OrderNotGuaranteedWarning` if an upstream query drops
+    row order, and :class:`~rheon.polars.ConsumedSourceWarning` if a Python
+    scan finishes with zero rows.
     """
     who = "rp.stream.merge"
     named = _merge_inputs(frames, who)
@@ -2665,154 +2368,104 @@ def with_windows(
     max_total_bytes: float | None = None,
     **named: pl.Expr,
 ) -> pl.LazyFrame | pl.DataFrame:
-    """Add columns of formulas over the window operators, computed over a stream
-    in one pass.
+    """Add columns of formulas over streaming window and row operators in one pass.
 
-    Use it, as you would Polars' ``with_columns``, for features or targets
-    that look back or ahead over the stream's clock, built from the operators
-    of :mod:`rheon.polars.ops`, with one window of rows in memory, never the
-    whole stream. For a formula that reads only its own row, use Polars'
-    ``with_columns``. A spec also takes a formula over the operators as its
-    target, computed inside the bank.
+    Use it like Polars ``with_columns`` to build trailing or forward features
+    and targets from :mod:`rheon.polars.ops` while holding only bounded window
+    state in memory. For purely row-local expressions with no streaming
+    operator, use Polars ``with_columns``. Specs also accept forward-window
+    formulas directly as targets inside :class:`~rheon.polars.ModelBank`.
 
     .. rubric:: Parameters
 
     ``lf``
-        The stream, a ``LazyFrame`` or a ``DataFrame``, in clock order across
-        groups, as one stream.
+        Input ``LazyFrame`` or ``DataFrame`` sorted globally in clock order.
     ``*exprs``
-        Formulas passed by position, each named by its ``.alias()``.
+        Positional formulas, each named via ``.alias()``.
     ``clock``
-        The clock column. The default, ``None``, counts one unit a row.
+        Optional clock column. Default ``None`` counts one unit per row.
     ``gap_cap``
-        The longest step of the clock between two rows of one stretch (the
-        rows between two clock breaks): a longer step is a clock break, which
-        ends every window open across it. Required with a
-        clock. A number of clock units, or a duration on a temporal clock: text
-        such as ``"5m"``, a ``timedelta``, or an expression that reads no
-        column, such as ``pl.duration(minutes=5)``.
+        Maximum clock step within a continuous stretch (required when ``clock``
+        is set); longer steps cause a clock break closing open windows. Accepts
+        numeric clock units or a temporal duration (``"5m"``, ``timedelta``, or
+        ``pl.duration(minutes=5)``).
     ``restart_after_step_back``
-        By default a step back of the clock follows ``on_step_back``. If it is
-        set, a step back larger than it resets every window, and one no larger
-        follows ``on_step_back``. In the units ``gap_cap`` takes. Needs
-        ``clock``.
+        Optional threshold (same units as ``gap_cap``; requires ``clock``)
+        above which a clock step-back resets every window; smaller step-backs
+        follow ``on_step_back``. Default ``None``.
     ``on_step_back``
-        What to do when the clock steps strictly backward without exceeding
+        Policy for strict step-backs not exceeding
         ``restart_after_step_back``: ``"error"`` (default when ``None``)
-        refuses the row, while ``"skip"`` keeps the stale row in the output
-        with null formula outputs without feeding it into any window or
-        advancing the clock watermark, persists per-group skipped counts in
-        state, and emits one :class:`~rheon.ReadinessWarning` when any row is
-        skipped. Needs ``clock`` when ``"skip"``.
+        refuses the row; ``"skip"`` keeps the stale row in the output with null
+        formula columns without feeding it into any operator or advancing the
+        clock, persists per-group drop counts in state, and emits one
+        :class:`~rheon.ReadinessWarning` per run when any row is skipped.
+        ``"skip"`` requires ``clock``.
     ``session``
-        A column whose change of value ends every window open across it.
+        Optional column whose value change closes open windows.
     ``session_gap``
-        ``"reset"``, to discard the windows a session change leaves open rather
-        than cut them. Needs ``session``. A number or a duration is refused
-        here, since no window reads it (Notes).
+        Set to ``"reset"`` (requires ``session``) to discard forward windows
+        left open across a session change instead of cutting them. Numeric or
+        duration values are refused here. Default ``None``.
     ``group``
-        A column whose every value has its own clock, sessions and windows. A
-        window looking ahead under ``group`` needs ``clock``.
+        Optional grouping column giving each key independent clocks, sessions,
+        and windows. Forward windows with ``group`` require ``clock``.
     ``like``
-        A spec to take the clock settings from, all seven above, in place of
-        giving them. With them it takes the rule for the rows the spec learns
-        from: a window looking ahead over a row the spec would skip is null
-        (Notes). Default ``None``.
+        Optional spec dict supplying all seven clock settings above (mutually
+        exclusive with passing those keywords directly) and matching the spec's
+        feature/weight acceptance rules (see Notes). Default ``None``.
     ``chunk_size``
-        The rows read at a time, at least 1. The default, ``None``, is the
-        library's default chunk size. It changes no output.
+        Rows read per chunk (at least ``1``). Default ``None`` uses the library
+        default; does not affect output.
     ``load_state``
-        The path of a state this call saved, to go on from, or the state's
-        bytes, such as a stage :func:`load_checkpoint` gives back. It is read
-        when the query is built. Default ``None``: start with no state loaded.
+        Optional saved state path or bytes (for example from
+        :func:`load_checkpoint`) read when building the query. Default ``None``.
     ``save_state``
-        The path of a file to save the state to once the input is fed, or the
-        slice of the output is. Default ``None``: save nothing (Notes).
+        Optional path to atomically save operator state and pending lookahead
+        rows when input or slice ends. Default ``None``.
     ``max_total_bytes``
-        The bytes the groups' states may hold in all; ``float("inf")`` for no
-        bound. Under ``group`` each group holds its clock and each operator's
-        running state, fixed by the call (about 530 bytes for one
-        ``ewm_mean``, more with each operator and column it reads), beside
-        the rows its windows hold, which each operator's own
-        ``max_state_bytes`` bounds; a key that only grows, such as an order
-        id, adds a group for each. ``None``, the default, is 1 GiB, said in a
-        warning at half of it and at it, and not refused. Set, a chunk that
-        would open groups past it is refused before any of its rows is
-        learned. It bounds each operator's ``max_state_bytes`` too: a cap
-        above it, or above 1 GiB where it is ``None``, is refused before a
-        row is read. Not saved with the state.
+        Maximum host memory across open group states (``float("inf")`` for
+        unbounded). Default ``None`` warns at 512 MiB and 1 GiB without
+        refusing; an explicit cap refuses chunks opening groups past the limit
+        and bounds every operator's ``max_state_bytes``. Not saved in state.
     ``**named``
-        Formulas by keyword, each named by its keyword. The seven clock keywords
-        (``clock`` to ``group``) are the call's clock settings, not output
-        names: to add a column named
-        ``session``, name its expression with ``.alias("session")`` and pass it
-        by position.
+        Output formulas named by keyword. Because the seven clock keywords
+        (``clock`` through ``group``) configure the clock, pass an output
+        column sharing one of those names positionally via ``.alias()``.
 
-    A formula is element-wise Polars over the operators: columns, literals,
-    arithmetic, negation, comparisons, ``&`` and ``|``, ``log``, ``exp``,
+    Each formula combines operators from :mod:`rheon.polars.ops` (or
+    :func:`rheon.polars.ops.invert`) with element-wise Polars expressions
+    (columns, literals, arithmetic, comparisons, boolean ops, ``log``, ``exp``,
     ``abs``, ``sqrt``, ``pow``, ``clip``, ``fill_null``, ``is_null``,
-    ``is_not_null``, ``when/then/otherwise``, ``cast`` and ``alias``. Each
-    formula must hold at least one operator or a root solved by
-    :func:`rheon.polars.ops.invert`, and the run at least one operator. A
-    ``shift``, a cumulative or rolling function, ``over`` or an aggregation
-    would depend on the chunking, and is refused by name when the query is
-    built.
+    ``is_not_null``, ``when/then/otherwise``, ``cast``, ``alias``). Chunk-
+    dependent Polars expressions (``shift``, rolling, cumulative, ``over``,
+    aggregations) are refused when building the query.
 
     .. rubric:: Returns
 
-    The kind of frame it was given: the input's columns, unchanged and in
-    order, then a column for each formula. Rows leave in input order, each once
-    every window over it has resolved. A row whose window has not passed when
-    the input ends gives null, unless ``save_state`` keeps it for the next run.
+    The same frame type as ``lf``, keeping all input columns in order followed
+    by one column per formula. Rows emerge in input order once every window
+    over them closes; unresolved windows at end of input emit null unless
+    ``save_state`` holds them for a resumed run.
 
     .. rubric:: Raises
 
     ``TypeError``
-        When the query is built: a value that is not an expression, an
-        expression given to ``clock``, ``session`` or ``group``, a ``gap_cap``,
-        ``restart_after_step_back`` or ``session_gap`` expression that is not
-        one duration reading no column, a keyword under its old name, or a
-        ``like`` that is not a spec.
+        Non-expression formula, expression passed to ``clock`` / ``session`` /
+        ``group``, invalid duration expression, deprecated keyword alias, or
+        invalid ``like``.
     :class:`~rheon.RefusedValueError`
-        A clock keyword given beside ``like=``. It is a ``ValueError``.
+        Clock keywords supplied alongside ``like``.
     :class:`~rheon.WrongTypeError`
-        When the query is built, a window operator's input is not a number,
-        or an increment's is neither a number nor temporal; or a column, read
-        or not, is ``UInt128``, which rheon cannot read (the message
-        names a cast to make). It is a ``TypeError``.
+        Unsupported operator input dtype or ``UInt128`` column in ``lf``.
     ``ValueError``
-        When the query is built:
-
-        - a formula, a clock policy or a column that cannot run, such as a
-          window looking ahead under ``group`` with no ``clock``, or
-          ``half_life=float("inf")`` with no ``window_size`` for a mean, a
-          variance or a standard deviation;
-        - a formula that holds no window operator or invert, a run whose
-          formulas hold no window operator, or a formula by position that
-          has no name of its own;
-        - a ``session_gap`` without ``session``, or a
-          ``restart_after_step_back`` without ``clock``, which would do
-          nothing;
-        - an output name that collides, or ``chunk_size`` below 1;
-        - a ``load_state`` that another call saved.
-
-        And when the query runs: a step back of the clock, naming the row, or a
-        state resumed on another input (Notes). Under py-polars 1.x these
-        arrive inside Polars' ``ComputeError``, since the rows come from a
-        Python source. Under 2.0 each is the ``ValueError`` itself.
-    ``FileNotFoundError``
-        ``load_state`` is not there, or the folder of ``save_state`` is not.
-    ``IsADirectoryError``
-        ``save_state`` is a folder, on every system. A ``load_state`` that is
-        a folder raises it too on macOS and Linux, and ``PermissionError`` on
-        Windows, where opening a folder fails that way.
-    :class:`~rheon.polars.OrderNotGuaranteedWarning`
-        A warning: the query before this call does not keep its rows in order,
-        while a window is taken over rows in row order.
-    :class:`~rheon.polars.ConsumedSourceWarning`
-        A warning: a run that reads a source written in Python gave no rows,
-        the shape of a stream that gives its rows once and was spent by an
-        earlier run.
+        Invalid operator/clock configuration, formula without any operator or
+        :func:`~rheon.polars.ops.invert`, unnamed positional formula, colliding
+        output names, ``chunk_size < 1``, incompatible ``load_state``, or
+        execution-time clock step-back / mismatched resume input (wrapped in
+        ``polars.exceptions.ComputeError`` on py-polars 1.x).
+    ``FileNotFoundError``, ``IsADirectoryError``
+        Missing state file / directory, or directory passed as state file path.
 
     .. rubric:: Examples
 
@@ -2861,131 +2514,48 @@ def with_windows(
 
     .. rubric:: See also
 
-    - :mod:`rheon.polars.ops`, the operators, and the tables of ``closed`` and
-      ``partial``.
-    - ``lf.rheon.with_windows`` and ``df.rheon.with_windows``, the same call
-      on a frame's ``rheon`` namespace.
-    -
-      `Make features that look back over the stream
+    - :mod:`rheon.polars.ops`, the streaming operators and ``closed`` /
+      ``partial`` tables.
+    - ``lf.rheon.with_windows`` and ``df.rheon.with_windows``, frame-namespace
+      shortcuts.
+    - `Make features that look back over the stream
       <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/make-window-features.md>`_,
       `Make a target that looks ahead
-      <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/make-a-target-that-looks-ahead.md>`_
+      <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/make-a-target-that-looks-ahead.md>`_,
       and `Resume a window run
-      <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/resume-a-window-run.md>`_,
-      the guides.
+      <https://github.com/rheon-dev/rheon/blob/main/docs/how-to/resume-a-window-run.md>`_.
 
     .. rubric:: Notes
 
-    The operators are stateful kernels the core computes, each distinct one
-    once. The formula around them is element-wise Polars, evaluated on each
-    chunk the call emits. The formula is kept as a compact tree of the
-    library's own, in the query and in a saved state, so a state saved under one
-    Polars version loads under another: Polars' own serialized form of an
-    expression changes between versions.
+    **Execution and clock semantics.** Distinct operator kernels run once in
+    Rust and outer element-wise Polars expressions evaluate per chunk from a
+    version-independent compact formula tree. Clock breaks (steps exceeding
+    ``gap_cap``) and session changes close open windows according to each
+    operator's ``partial`` policy; ``session_gap="reset"`` discards forward
+    windows left open at session changes. Global clock order is also checked in
+    input order, and silent groups under ``group`` are bounded by ``gap_cap``
+    so lookahead memory stays bounded to one window of input chunks.
 
-    **The clock.** A window is measured on the clock with each step capped at
-    ``gap_cap``. A gap longer than ``gap_cap`` or a session change ends every
-    window open across it, under each operator's ``partial``. A reset discards
-    them: each gives null, and its row stays in the output. Only a window
-    looking ahead is still open at a session change, so
-    ``session_gap="reset"`` changes those windows and nothing else. Since
-    every window ends at a session change, no window measures the clock's step
-    across one, and the number a spec takes there would change nothing. So a
-    session needs no ``session_gap`` here. A window looking ahead under
-    ``closed="right"`` or ``"both"`` whose far edge is the last row before a
-    cut or a reset, or its group's last row when the input ends, holds every
-    row it covers, so it is whole, and gives its value under any ``partial``.
-    A window looking ahead whose far edge lies past the input's last row is
-    null.
+    **Spec alignment under ``like``.** Forward windows over rows a spec would
+    skip (null, NaN, infinite, or magnitude-``> 1e100`` feature or weight)
+    evaluate to null. When the spec names a ``weight`` column, zero-weight rows
+    read backward, cross-group, profile, seasonal, and row operators at their
+    arrival position (prefix order at tied timestamps) without modifying any
+    state—leaving positive-weight rows the same to the bit as with zero-weight
+    rows removed—while emitting null for forward windows.
 
-    The clock is also read in input order, under the same settings. So a step
-    back there is refused or, past ``restart_after_step_back``, resets every
-    group, and a gap there ends every group's windows. With ``group`` a session
-    is each group's, read on its own clock, so a clock that starts over with a
-    session is a step back on the stream's. Without ``group`` the stream is the
-    one group. A group silent past ``gap_cap`` is cut as the stream's clock
-    passes the cap, before its next row can say its session changed, so a
-    ``session_gap="reset"`` there discards only what is still open.
-
-    Under ``like=spec``, a window looking ahead over a row the spec would skip
-    is null, as the model never learns its target. The spec skips a row whose
-    feature or weight it cannot use: null, NaN, infinite or past ``1e100`` in
-    magnitude, each of which counts as null. When the spec names a ``weight``
-    column, a row whose weight is ``0`` reads each backward, cross-group,
-    profile, seasonal, and row operator at its own place without counting in
-    any clock, window, cross-section, profile, seasonal ring, or row state,
-    leaving every positive-weight row bit-identical to the stream with
-    zero-weight rows removed; its forward windows are null. It is read as it
-    arrives and holds nothing back, so at a stamp it shares with other rows
-    it reads the rows of that stamp before it, as ``ties="prefix"`` reads a
-    stamp, whatever ``ties`` says: under ``closed="right"`` or ``"both"`` a
-    backward window and a cross-group operator give it the stamp's rows so
-    far, where the stamp's other rows read the whole stamp under the default
-    ``ties="instant"``, as Polars' ``rolling_*_by`` does.
-
-    **The rows' order and memory.** A backward window under ``closed="right"``
-    or ``"both"`` waits for the next distinct stamp (a clock value), and a
-    look-ahead for its window to pass, so the output trails the input by
-    one clock step for a backward window and by the longest window for a
-    look-ahead. A
-    group that falls silent holds every later row for at most ``gap_cap`` of
-    the stream's time. Past that its next row is certain to open with a gap
-    past the cap, so its windows end then. Only a clock column has a cap, so a
-    look-ahead under ``group`` needs one, and is refused without it: each
-    group's clock would count only its own rows, and a silent group would hold
-    every later row to the end of the input. The rows a look-ahead holds are
-    kept as the input's own chunks, not copied, so the memory is one window of
-    input whatever its width. The kernels' own sums are one window of the rows
-    that count in them.
-
-    **It resumes.** ``save_state`` writes the kernels' sums and the rows still
-    waiting, which the next run, given ``load_state``, emits first. When the
-    input ends, the windows looking back that wait on the last stamp are read
-    as they stand and their rows leave in this run, since no row can join them
-    later: a resumed run refuses an input that starts at that stamp. The rows
-    that wait are those with a window looking ahead still open. Feeding a
-    stream in two runs gives what one run gives. Any resumed run refuses by
-    name an input whose first row is at the last stamp the state read, unless
-    that row starts a new session. A file boundary inside a tied stamp cannot
-    be told from an input that repeats rows the state read, which would come
-    out twice. So cut a stream into files between stamps. Without a clock
-    column there is no stamp to compare, and a repeated row is not caught.
-
-    A state one release saves loads in every later release, as a bank's
-    does, the formula tree it holds included: its file names its version, and
-    each later layout ships a loader for the one before.
-
-    Under a slice of the output (``.head(n)``) the input is read only up to the
-    row that resolved the *n*-th row, and the state records how many rows of
-    the input were consumed so far. A run resumed with ``load_state`` on the
-    *same input*, unsliced, skips those rows and goes on. So any chain of
-    sliced runs gives what one run gives, whatever the chunk size. Such a state
-    knows its input by its first row's clock and session, and by the last rows
-    it read: the rows it holds that are the input's, or the last row alone
-    where it holds none. An input whose first row differs is the next file when
-    the clock settings take that row as a step forward or a new start, which is
-    a step back past ``restart_after_step_back`` or a new session. The run then
-    skips nothing and first returns the rows the state held. Besides the input
-    at the last stamp read, a state saved under a slice refuses by name:
-
-    - an input that steps back where the clock settings refuse it: the same input
-      sliced by hand, or an overlapping file (a hand slice that starts after
-      the last clock read is taken as the next file);
-    - without a clock column, an input that does not begin with a new session;
-    - an input that starts as the saved input did but differs where the state
-      was cut, and one shorter than the rows consumed.
-
-    A clock that starts over at the same stamp each day needs a session column
-    for the next day's file to differ from the saved input at its first row.
-    Without a clock column a row-count clock steps forward at every row. So the
-    next file is one that begins with a new session (under ``group``, a new
-    session of a group the state has read), and not with the saved input's
-    first session, which marks the saved input itself. Without a session column
-    either, there is no next file: resume on the same input. An input whose
-    rows match the state's where it was cut is taken as the same input, so
-    resume a stream whose rows can repeat (a daily grid with the same values)
-    on the same input only. A state resumes only the call that saved it, on the
-    same kind of clock.
+    **Resuming, slices, and compatibility.** ``save_state`` persists kernel
+    running sums and pending lookahead rows (flushing trailing tied stamps that
+    cannot receive later rows; cut files between distinct timestamps so a
+    resumed run does not collide with the last saved stamp). A state one
+    release saves loads in every later release, including its stored formula
+    tree. Under ``.head(n)``, input is read only through the row resolving row
+    ``n``, recording consumed rows so resuming on the same unsliced input
+    skips already-consumed rows and continues seamlessly; resuming on a
+    subsequent file starts at the next forward stamp or new session. Issues
+    :class:`~rheon.polars.OrderNotGuaranteedWarning` if an upstream query drops
+    row order, and :class:`~rheon.polars.ConsumedSourceWarning` if a Python
+    scan returns zero rows.
     """
     who = "with_windows"
     given = {
@@ -3197,54 +2767,42 @@ def with_windows(
 def save_checkpoint(
     path: str | os.PathLike[str], stages: Mapping[str, ModelBank | bytes | str | os.PathLike[str]]
 ) -> None:
-    """Save the states of a run's stages as one file, written in full or not at all.
+    """Save multiple pipeline stages' states into one atomic checkpoint file.
 
-    A run that chains stateful stages, such as :func:`refresh_time`, then
-    :func:`with_windows`, then a bank, keeps a state for each. Saved as
-    separate files, a crash between two saves leaves stages that stopped at
-    different rows, and a stream processor that commits its input's offsets
-    after the saves has no single point to resume from. A checkpoint holds every
-    stage's state in one file. The file is written beside ``path`` under
-    another name, flushed to the disk, and renamed over ``path``, so a reader
-    finds the old checkpoint or the new one and never a part of either. On
-    macOS and Linux, once the call returns, the new one survives a power
-    loss, since the folder is flushed after the rename; commit the offsets
-    after it returns. On Windows, which has no call that flushes a folder,
-    the rename is asked to write through to the disk before it returns; a
-    filesystem that does not take that request, and a Unix filesystem that
-    cannot flush a folder, give the weaker guarantee: a power loss soon
-    after the call may bring back the old checkpoint, whole.
+    Use it when chaining stateful stages (such as :func:`refresh_time`,
+    :func:`with_windows`, :func:`bars`, :func:`merge`, and a
+    :class:`~rheon.polars.ModelBank`) so a crash never leaves stages stopped at
+    different rows. For a single bank alone, use
+    :meth:`~rheon.polars.ModelBank.save`.
 
     .. rubric:: Parameters
 
     ``path``
-        The file to write. Its folder must exist.
+        Destination file path (its parent directory must already exist).
     ``stages``
-        Each stage's state by a name of your choosing, in the order to keep
-        them: a :class:`~rheon.polars.ModelBank`, whose state is saved; the
-        bytes of a state, such as ``bank.save_bytes()``; or the path of a
-        state file a stage wrote, such as ``with_windows(save_state=...)``.
-        At least one.
+        Non-empty mapping of stage name to state: a
+        :class:`~rheon.polars.ModelBank`, raw state bytes (e.g.,
+        ``bank.save_bytes()``), or a state file path written via
+        ``save_state=...``. Stage order is preserved.
 
     .. rubric:: Returns
 
-    ``None``. :func:`load_checkpoint` reads the stages back.
+    ``None``. Restore all stages with :func:`load_checkpoint`.
 
     .. rubric:: Raises
 
+    :class:`~rheon.WrongTypeError`
+        ``stages`` is not a mapping, a stage name is not ``str``, or a stage
+        value is not a bank, bytes-like object, or path.
     ``ValueError``
-        No stage is given, a name is empty, or a state is not
-        one this version of rheon saves, is damaged, or is itself a
-        checkpoint. The file at ``path`` is left as it was.
-    ``FileNotFoundError``
-        The folder of ``path`` is not there, or a stage's path is not.
-    ``IsADirectoryError``
-        ``path`` is a folder.
+        ``stages`` is empty, a stage name is empty, or a stage payload is
+        corrupted, unrecognized, or already a checkpoint (existing file at
+        ``path`` is untouched).
+    ``FileNotFoundError``, ``IsADirectoryError``
+        Parent directory of ``path`` or a stage path does not exist, or
+        ``path`` is a directory.
     ``OSError``
-        The file cannot be written, or the folder cannot be opened to be
-        flushed; the file at ``path`` is left as it was. Or, once the new
-        file is in place, flushing its folder failed: the message says the
-        new checkpoint is in place and not known to survive a power loss.
+        I/O or directory-sync failure.
 
     .. rubric:: Examples
 
@@ -3265,6 +2823,22 @@ def save_checkpoint(
 
         ['bank']
         True
+
+    .. rubric:: See also
+
+    - :func:`load_checkpoint`, to read back every stage from a checkpoint.
+    - :meth:`~rheon.polars.ModelBank.save`, for persisting a bank alone.
+
+    .. rubric:: Notes
+
+    The checkpoint is written to a sibling temporary file, flushed to disk, and
+    atomically renamed over ``path`` so readers see either the old or new
+    checkpoint whole. On macOS and Linux, the parent directory is also flushed
+    after rename so the new checkpoint survives power loss once the call
+    returns (commit external stream offsets after this call returns). On
+    Windows (and filesystems without directory flush), write-through rename is
+    requested; a power loss immediately after return may still roll back to the
+    prior intact checkpoint.
     """
     who = "rp.stream.save_checkpoint"
     target = os.fspath(path)
@@ -3297,31 +2871,30 @@ def save_checkpoint(
 
 
 def load_checkpoint(source: str | os.PathLike[str] | bytes) -> dict[str, bytes]:
-    """Read back the stages of a checkpoint :func:`save_checkpoint` wrote.
+    """Read back every stage's state bytes from a checkpoint written by :func:`save_checkpoint`.
 
-    Each stage's state comes back as the bytes it was saved as, under its
-    name and in the order it was saved. Hand each to the stage that saved
-    it: a bank's to :meth:`ModelBank.load_bytes <rheon.polars.ModelBank.load_bytes>`,
-    and a window run's or a grid's to that call's ``load_state``. Each loads
-    there as a state file of its own would, in this release and every later
-    one.
+    Pass each returned byte string to the stage that produced it: a bank's
+    bytes to :meth:`~rheon.polars.ModelBank.load_bytes`, and a stream
+    operator's bytes to its ``load_state`` parameter. Checkpoints load across
+    this release and every later release.
 
     .. rubric:: Parameters
 
     ``source``
-        The checkpoint's path, or its bytes.
+        Path to a checkpoint file, or its raw bytes.
 
     .. rubric:: Returns
 
-    A ``dict`` of each stage's name to its state's bytes.
+    A ``dict[str, bytes]`` mapping each stage name to its state bytes in the
+    order saved.
 
     .. rubric:: Raises
 
     ``ValueError``
-        The file is not a checkpoint (another state is named for what it is),
-        is damaged, or was written by a newer version of rheon.
+        ``source`` is not a checkpoint, is corrupted, or was written by a newer
+        release of rheon.
     ``FileNotFoundError``
-        ``source`` is a path that is not there.
+        ``source`` is a path that does not exist.
 
     .. rubric:: Examples
 
@@ -3352,6 +2925,11 @@ def load_checkpoint(source: str | os.PathLike[str] | bytes) -> dict[str, bytes]:
 
         ['grid']
         [1.0, 2.0] [3.0]
+
+    .. rubric:: See also
+
+    - :func:`save_checkpoint`, to create an atomic multi-stage checkpoint.
+    - :meth:`~rheon.polars.ModelBank.load_bytes`, to restore a bank stage.
     """
     data = (
         bytes(source) if isinstance(source, bytes | bytearray | memoryview) else _read_state(source)

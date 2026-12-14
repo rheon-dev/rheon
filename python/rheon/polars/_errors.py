@@ -1,12 +1,10 @@
-"""The Polars-parented exception classes ``rheon.polars`` raises.
+"""Polars-parented exception classes raised by :mod:`rheon.polars`.
 
-:class:`ColumnNotFoundError` and :class:`OutputColumnNotFoundError` here are
-subclasses of ``rheon``'s classes of the same names and of Polars' own
-``ColumnNotFoundError``, so ``except rheon.ColumnNotFoundError``, ``except
-rp.ColumnNotFoundError``, ``except pl.exceptions.ColumnNotFoundError`` and
-``except ValueError`` each catch what a Polars call of this library raises.
-``WrongTypeError`` and ``RefusedValueError`` need no Polars parent, and are
-``rheon``'s own, the same objects under both names.
+:class:`ColumnNotFoundError` and :class:`OutputColumnNotFoundError` inherit
+from both :mod:`rheon`'s classes and ``polars.exceptions.ColumnNotFoundError``,
+so handlers catching any of those classes or ``ValueError`` match missing
+columns raised on Polars paths. :class:`WrongTypeError` and
+:class:`RefusedValueError` are re-exported directly from :mod:`rheon`.
 """
 
 # Importing this module is what turns `rheon._errors.flavoured` to these
@@ -29,22 +27,22 @@ __all__ = [
 
 
 class ColumnNotFoundError(_errors.ColumnNotFoundError, pl.exceptions.ColumnNotFoundError):
-    """The error raised when a column a call reads is not in its input.
+    """Exception raised when a required column is missing from a Polars input.
 
-    For a column a spec reads, its message names the spec, the role the
-    column plays (target, feature, clock, session, weight, group or label)
-    and the column, and lists the input's columns. ``rp.stream.embargo``
-    and ``rp.stream.refresh_time`` raise it too, for a column they name.
-    ``rp.stream.with_windows`` raises a plain ``ValueError`` instead.
-    ``rp.eval`` raises it for a missing ``group``, ``clock`` or ``weight``
-    column, and for a target column when ``spec`` is the spec dict; a
-    plain ``ValueError`` when ``spec`` is the spec's name alone.
+    Inherits from :class:`rheon.ColumnNotFoundError`, ``ValueError``, and
+    ``polars.exceptions.ColumnNotFoundError``, so catching any of them handles
+    missing-column errors raised on Polars paths. For a missing spec output
+    column, catch its subclass :class:`OutputColumnNotFoundError`.
 
-    ``rp.ColumnNotFoundError`` is a subclass of :class:`rheon.ColumnNotFoundError`,
-    a ``ValueError``, the class of every other value the bank refuses, and
-    of Polars' ``ColumnNotFoundError``, which Polars raises for a column a
-    query names that its input does not have. So any of the four
-    ``except`` catches it.
+    For spec inputs, the message names the spec, the column's role (target,
+    feature, clock, session, weight, group, or ``label``), the missing column,
+    and the columns present. :func:`rheon.polars.stream.embargo` and
+    :func:`rheon.polars.stream.refresh_time` raise it for missing clock or
+    group columns, whereas :func:`rheon.polars.stream.with_windows` raises a
+    plain ``ValueError``. :mod:`rheon.polars.eval` raises it for a missing
+    ``group``, ``clock``, or ``weight`` column, and for a missing target
+    column when ``spec`` is a spec dict (raising a plain ``ValueError`` when
+    ``spec`` is a string).
 
     .. rubric:: Examples
 
@@ -66,17 +64,18 @@ class ColumnNotFoundError(_errors.ColumnNotFoundError, pl.exceptions.ColumnNotFo
 
     .. rubric:: See also
 
-    - :class:`OutputColumnNotFoundError`, for a spec's output column that a
-      scoring function's frame does not have.
+    - :class:`OutputColumnNotFoundError`, for a missing spec output column in
+      :mod:`rheon.polars.eval`.
+    - :class:`rheon.ColumnNotFoundError`, its Polars-free base class.
     """
 
 
 class OutputColumnNotFoundError(ColumnNotFoundError, _errors.OutputColumnNotFoundError):
-    """The error raised when a spec's output column is not in the frame a scoring function reads.
+    """Exception raised when a spec's output column is missing from an evaluated Polars frame.
 
-    It is a :class:`ColumnNotFoundError`, so Polars' own
-    ``ColumnNotFoundError`` and ``ValueError`` catch it, as they catch any
-    other missing column, and a :class:`rheon.OutputColumnNotFoundError`.
+    Inherits from :class:`ColumnNotFoundError`,
+    :class:`rheon.OutputColumnNotFoundError`, ``ValueError``, and
+    ``polars.exceptions.ColumnNotFoundError``.
 
     .. rubric:: Examples
 
@@ -96,6 +95,7 @@ class OutputColumnNotFoundError(ColumnNotFoundError, _errors.OutputColumnNotFoun
 
     .. rubric:: See also
 
-    - :func:`rheon.polars.eval.metrics` and the other scoring functions of
-      :mod:`rheon.polars.eval`, which raise it.
+    - :func:`rheon.polars.eval.metrics` and the other scoring functions in
+      :mod:`rheon.polars.eval`.
+    - :class:`ColumnNotFoundError`, its parent class for any missing column.
     """

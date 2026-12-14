@@ -154,78 +154,53 @@ def fourier(
     origin: int | date | datetime | None = None,
     prefix: str | None = None,
 ) -> list[pl.Expr]:
-    """Fourier terms of a fixed period: the sine and cosine of each row's phase.
+    """Build sine and cosine Fourier expressions for a fixed period.
 
-    Use them as features of a regression on a seasonal series, such as the
-    hour of the day of an hourly load, so the model weighs a smooth season
-    in a few terms with its other features. A term reads the row's own clock
-    alone, so it needs no state and no window, and it is the same however
-    the stream is cut into chunks.
-
-    The phase is reduced in whole numbers before it is turned into an angle,
-    so its rounding does not grow with the clock: for a clock ``t`` in its
-    integer units, an origin ``t0`` and a period ``P``,
-
-    .. code-block:: text
-
-        r_i = (i * (t - t0)) mod P,   u_i = r_i / P,   i = 1 .. harmonics
-        sin(2 pi u_i), cos(2 pi u_i)
-
-    A phase held as epoch seconds in a float, the usual way, loses 1e-6
-    radians at a one-second period. These terms are statsmodels'
-    ``Fourier`` at the same reduced phase, to the last bit: its
-    ``Fourier(n, 1).in_sample`` over one period. Over many periods
-    statsmodels multiplies the unreduced position, so its own terms drift
-    from these as its index grows: 1.8e-12 after 400 daily periods of hourly
-    rows at three harmonics, where these stay at the reduced phase's bits.
+    Use them as stateless seasonal features for regression models on periodic
+    series such as intraday or weekly cycles. For variable-length calendar
+    periods (months, quarters, years), use :func:`calendar_fourier`; for a
+    nonparametric seasonal profile learned online, use
+    :func:`~rheon.polars.ops.ewm_profile`. Each term reads only the row's own
+    clock, streaming identically under any chunking.
 
     .. rubric:: Parameters
 
     ``clock``
-        The clock column's name: a ``Datetime`` or ``Date`` column, read in
-        nanoseconds, or an integer column, read in its own units. A zoned
-        ``Datetime`` is read on its wall clock in its own zone, so a daily
-        term peaks at the same local hour in summer and winter.
+        Clock column name: a ``Datetime`` or ``Date`` column (read on its
+        local wall clock in nanoseconds), or an integer column (read in its
+        own units).
     ``period``
-        On a temporal clock, a fixed duration: ``"1d"``, ``"1w"``, ``"90m"``
-        or a ``timedelta``. On an integer clock, a whole number of its units.
-        A calendar unit (``"1mo"``, ``"1q"``, ``"1y"``) has no fixed length;
-        :func:`calendar_fourier` takes it.
+        Fixed cycle length: a duration (such as ``"1d"``, ``"1w"``,
+        ``"90m"``, or a ``timedelta``) on a temporal clock, or a positive
+        integer on an integer clock. Calendar units (``"1mo"``, ``"1q"``,
+        ``"1y"``) are refused; use :func:`calendar_fourier` instead.
     ``harmonics``
-        The number of sine and cosine pairs, from 1: ``2 * harmonics``
-        terms. The word ``rp.ops.ewm_profile`` uses for the same count.
+        Number of sine/cosine pairs (integer >= 1), emitting
+        ``2 * harmonics`` expressions.
     ``origin``
-        Where every term's phase is 0. ``None`` (the default) is 0 on an
-        integer clock, and on a temporal one the epoch, or Monday 1970-01-05
-        when the period is a whole number of weeks, as Polars'
-        ``dt.truncate`` starts one. A naive ``date`` or ``datetime`` on a
-        temporal clock, an ``int`` on an integer one.
+        Phase-zero reference: ``None`` (default) uses 0 on integer clocks,
+        1970-01-01 on temporal clocks, or Monday 1970-01-05 when ``period``
+        is a whole number of weeks. Pass a naive ``date`` / ``datetime`` on
+        temporal clocks or an ``int`` on integer clocks.
     ``prefix``
-        The stem of the terms' names. ``None`` (the default) is ``clock``.
-        Give each set its own, such as the weekly terms at two origins in
-        one ``with_columns``.
+        Output name stem (defaults to ``clock``).
 
     .. rubric:: Returns
 
-    A list of ``pl.Expr``, one a term, named ``{prefix}_sin{i}_{period}``
-    and ``{prefix}_cos{i}_{period}`` in the order ``sin1, cos1, sin2,
-    ...``, for ``with_columns`` or ``select``, with ``period`` as it was
-    written when it is text (``"1w"`` gives ``t_sin1_1w``), the canonical
-    text of a ``timedelta`` (``timedelta(hours=36)`` gives ``1d12h``), and
-    the number for an int. A null clock gives null terms.
+    A list of ``pl.Expr`` named ``{prefix}_sin{i}_{period}`` and
+    ``{prefix}_cos{i}_{period}`` in order ``sin1, cos1, sin2, ...``. Text
+    periods keep their spelling (``"1w"``); ``timedelta`` values use canonical
+    duration text. Null clocks yield null terms.
 
     .. rubric:: Raises
 
-    ``TypeError``
-        ``clock`` is not a column name, ``harmonics`` is not an integer, or
-        ``period``, ``origin`` or ``prefix`` is of the wrong type for the
-        clock.
+    ``TypeError``, :class:`~rheon.WrongTypeError`
+        Invalid types for ``clock``, ``period``, ``harmonics``, ``origin``,
+        or ``prefix``.
     ``ValueError``
-        ``harmonics`` is below 1; ``period`` is a calendar unit or not above
-        0; ``period * harmonics`` reaches ``2**63``; ``origin`` carries a
-        time zone; ``prefix`` is empty. When the query runs: the clock is a
-        float column, or of another type than the period's (an integer
-        clock with a duration).
+        ``harmonics < 1``, non-positive or calendar ``period``,
+        ``period * harmonics >= 2**63``, zone-aware ``origin``, or empty
+        ``prefix``; at query execution, float clock or clock/period mismatch.
 
     .. rubric:: Examples
 
@@ -246,9 +221,18 @@ def fourier(
 
     .. rubric:: See also
 
-    - :func:`calendar_fourier`, the terms of a calendar hour, day, week,
-      month, quarter or year.
-    - :func:`ewm_profile`, a seasonal profile learned online.
+    - :func:`calendar_fourier`, Fourier terms over calendar hours, days,
+      weeks, months, quarters, or years.
+    - :func:`~rheon.polars.ops.ewm_profile`, online learned seasonal profile.
+
+    .. rubric:: Notes
+
+    Computes ``r_i = (i * (t - t0)) mod P`` in exact ``Int64`` before taking
+    ``sin(2 * pi * r_i / P)`` and ``cos(2 * pi * r_i / P)``, keeping phase
+    angles inside ``[0, 2 * pi)`` without epoch-magnitude drift. Matches
+    statsmodels' ``Fourier`` to the bit on the first period while avoiding
+    multi-period floating-point drift. Zoned ``Datetime`` clocks use local
+    wall time so daily peaks stay aligned across DST changes.
     """
     who = "rp.ops.fourier"
     if not isinstance(clock, str):
@@ -346,59 +330,42 @@ def fourier(
 def calendar_fourier(
     clock: str, *, every: str, harmonics: int, prefix: str | None = None
 ) -> list[pl.Expr]:
-    """Fourier terms of a calendar period: the share of its hour, day, week, month, quarter or year.
+    """Build sine and cosine Fourier expressions over a calendar period.
 
-    Use them where a season follows the calendar, such as the day of the
-    month of a payroll series or the day of the year of a temperature,
-    whose periods have no fixed length. Each term reads the row's own clock
-    alone, so it needs no state and no window.
-
-    For the calendar period that holds ``t``, from its start ``s`` to the
-    next start ``e``, in the column's own unit:
-
-    .. code-block:: text
-
-        x = 2 pi (t - s) / (e - s)
-        sin(i x), cos(i x),   i = 1 .. harmonics
-
-    These are statsmodels' ``CalendarFourier(freq, order).in_sample``, to
-    the last bit, with ``every`` its ``freq`` and ``harmonics`` its
-    ``order``.
+    Use them where seasonality follows variable-length calendar spans such as
+    day of month or day of year. For fixed-duration or integer periods, use
+    :func:`fourier`. Each term reads only the row's own clock, requiring no
+    state and streaming identically under any chunking.
 
     .. rubric:: Parameters
 
     ``clock``
-        The clock column's name: a ``Datetime`` or ``Date`` column. A zoned
-        ``Datetime`` is read on its wall clock in its own zone, and a
-        ``Date`` as its midnight, so its hour terms are those of 00:00.
+        Clock column name: a ``Datetime`` or ``Date`` column. Zoned
+        ``Datetime`` columns use local wall time; ``Date`` columns read as
+        midnight.
     ``every``
-        The calendar unit, as Polars' ``dt.truncate(every)`` writes it:
-        ``"1h"``, ``"1d"``, ``"1w"`` (Monday to Sunday), ``"1mo"``, ``"1q"``
-        or ``"1y"``. A fixed span of several units, such as ``"2d"``, is
-        :func:`fourier`'s period.
+        Calendar unit matching Polars' ``dt.truncate``: ``"1h"``, ``"1d"``,
+        ``"1w"`` (Monday to Sunday), ``"1mo"``, ``"1q"``, or ``"1y"``.
     ``harmonics``
-        The number of sine and cosine pairs, from 1: ``2 * harmonics``
-        terms.
+        Number of sine/cosine pairs (integer >= 1), emitting
+        ``2 * harmonics`` expressions.
     ``prefix``
-        The stem of the terms' names. ``None`` (the default) is
-        ``{clock}_cal``.
+        Output name stem (defaults to ``{clock}_cal``).
 
     .. rubric:: Returns
 
-    A list of ``pl.Expr``, one a term, named ``{prefix}_sin{i}_{every}`` and
-    ``{prefix}_cos{i}_{every}`` in the order ``sin1, cos1, sin2, ...``. The
-    default names differ from :func:`fourier`'s, whose ``"1d"`` is a fixed
-    span where this one's is the calendar day.
+    A list of ``pl.Expr`` named ``{prefix}_sin{i}_{every}`` and
+    ``{prefix}_cos{i}_{every}`` in order ``sin1, cos1, sin2, ...``.
 
     .. rubric:: Raises
 
-    ``TypeError``
+    ``TypeError``, :class:`~rheon.WrongTypeError`
         ``clock`` is not a column name, ``harmonics`` is not an integer, or
-        ``prefix`` is not text.
+        ``prefix`` is neither a ``str`` nor ``None``.
     ``ValueError``
-        ``harmonics`` is below 1, ``every`` is not one of the six units, or
-        ``prefix`` is empty. When the query runs: the clock is not a
-        ``Date`` or ``Datetime`` column.
+        ``harmonics < 1``, ``every`` is not one of the six calendar units, or
+        ``prefix`` is empty; at query execution, ``clock`` is not a ``Date``
+        or ``Datetime`` column.
 
     .. rubric:: Examples
 
@@ -419,7 +386,15 @@ def calendar_fourier(
 
     .. rubric:: See also
 
-    - :func:`fourier`, the terms of a fixed period.
+    - :func:`fourier`, Fourier terms of a fixed period.
+
+    .. rubric:: Notes
+
+    Computes ``x = 2 * pi * (t - s) / (e - s)`` where ``s = t.dt.truncate(every)``
+    and ``e = s.dt.offset_by(every)`` in the column's own time unit, then
+    emits ``sin(i * x)`` and ``cos(i * x)`` for ``i = 1..harmonics``,
+    matching statsmodels' ``CalendarFourier(freq, order).in_sample`` to the
+    bit.
     """
     who = "rp.ops.calendar_fourier"
     if not isinstance(clock, str):

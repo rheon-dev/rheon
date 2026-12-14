@@ -1,69 +1,47 @@
-"""Read, repair, summarize and score correlation matrices.
+"""Read, repair, summarize, and score correlation matrices.
 
-:mod:`rheon.gram` solves and diagnoses the design a Gram holds.
-This module takes a correlation matrix, from a Gram or from anywhere else,
-and does the arithmetic that comes after a pass:
+While :mod:`rheon.gram` solves and diagnoses regression designs, this module
+operates on correlation matrices (plain arrays, :class:`~rheon.gram.Gram`
+mappings, or :meth:`~rheon.polars.ModelBank.closed_groups` rows):
 
 .. list-table::
    :header-rows: 1
    :widths: 30 70
 
-   * - what you want
-     - the calls
-   * - read one
-     - :func:`rheon.gram.correlation`, from a Gram, and
-       :func:`rheon.gram.from_row` for a closed group's row
-   * - repair it
-     - :func:`nearest`, the nearest correlation matrix; :func:`shrink`,
-       toward a structured target
-   * - summarize it
-     - :func:`equicorr`, :func:`equicorr_row` and :func:`equicorr_loglik`
-       for one common correlation; :func:`block_means` and
-       :func:`from_blocks` for blocks; :func:`spectral` and
-       :func:`from_spectral` for the top eigenpairs; :func:`absorption`
-       and :func:`absorption_shift` for the share the top eigenvectors take
-   * - tell it from noise
-     - :func:`mp_edge` and :func:`mp_density`, the Marchenko-Pastur
-       edges and curve; :func:`signal_share` across blocks;
-       :func:`fisher_se` for one correlation, with :func:`to_z` and
-       :func:`from_z`
-   * - score a forecast of it
+   * - Task
+     - Functions
+   * - Extract from a Gram
+     - :func:`rheon.gram.correlation` and :func:`rheon.gram.from_row`
+   * - Repair
+     - :func:`nearest` (Higham nearest correlation matrix); :func:`shrink`
+       (Ledoit-Wolf shrinkage toward constant correlation or scaled identity)
+   * - Summarize
+     - :func:`equicorr`, :func:`equicorr_row`, :func:`equicorr_loglik`;
+       :func:`block_means`, :func:`from_blocks`; :func:`spectral`,
+       :func:`from_spectral`; :func:`absorption`, :func:`absorption_shift`
+   * - Separate signal from noise
+     - :func:`mp_edge`, :func:`mp_density` (Marchenko-Pastur);
+       :func:`signal_share`; :func:`fisher_se`, :func:`to_z`, :func:`from_z`
+   * - Score a predicted matrix
      - :func:`loss`
-   * - undo the Epps attenuation
+   * - Undo Epps attenuation
      - :func:`epps_invert`
 
-Every function is a pure function of its inputs: arrays or numbers, or a
-Gram or a closed group's row. Where it takes a correlation matrix, it also
-takes one of the Grams :meth:`~rheon.polars.ModelBank.gram` returns, or a row of
-:meth:`~rheon.polars.ModelBank.closed_groups`, and reads its correlation
-matrix as :func:`rheon.gram.correlation` does, **without the
-intercept's row and column**. The intercept is the constant column a spec's
-``fit_intercept`` adds, and a constant has no correlation with anything, so
-:func:`rheon.gram.correlation` gives it ``nan``. Every function here
-reads the Gram as :func:`rheon.gram.subset` would give it without
-the intercept, and returns one row and column per other column, in their
-order. A feature the stream found constant has no correlation either, and
-is refused by name: pass the Gram without it, as
-:func:`rheon.gram.subset` returns it.
+Every matrix-taking function accepts a 2-d array, a :class:`~rheon.gram.Gram`
+from :meth:`~rheon.polars.ModelBank.gram`, or a one-row frame/dict from
+:meth:`~rheon.polars.ModelBank.closed_groups`. **Grams are always read without
+the ``"intercept"`` row and column** (since a constant column has undefined
+correlation); any non-intercept feature with zero variance is refused by name
+(subset it out with :func:`rheon.gram.subset`).
 
-The arithmetic is the papers', named in each docstring, and every function
-is held against a longhand check in ``tests/test_corr.py``: Higham's own
-published examples for :func:`nearest`, Ledoit and Wolf's formulas for
-:func:`shrink`, and the closed forms for the rest. Where a library computes
-the same thing, ``tests/test_second_opinion.py`` holds the function to it
-too: statsmodels' ``corr_nearest`` for :func:`nearest`, and scikit-learn's
-``ledoit_wolf`` for :func:`shrink` toward the identity.
-
-The module needs numpy, an optional extra of this package (``pip install
-rheon[numpy]``) and not a dependency, since it is not one of
-Polars' either. Nothing here needs scipy or scikit-learn.
+Requires the optional ``numpy`` extra (``pip install rheon[numpy]``); needs
+neither scipy nor scikit-learn.
 
 .. warning::
-    This module is considered **unstable**: its functions' names, keywords
-    and results may change in any release without that counting as a
-    breaking change. Under ``RHEON_WARN_UNSTABLE=1`` each call issues
-    :class:`rheon.UnstableWarning`, once per call, even when that
-    call runs other functions of this module.
+    This module is considered **unstable**: its function names, keywords, and
+    results may change in any release without counting as a breaking change.
+    Under ``RHEON_WARN_UNSTABLE=1``, each call issues
+    :class:`rheon.UnstableWarning` once per top-level call.
 """
 
 from __future__ import annotations
@@ -188,22 +166,22 @@ matrix = renamed_function(
 
 
 def to_z(rho: Any) -> Any:
-    """Apply Fisher's transform, ``z = atanh(rho)``, to correlations elementwise.
+    """Apply Fisher's transform ``z = atanh(rho)`` elementwise.
 
-    Use it to move correlations to a scale on which their sampling error is
-    about normal, with variance ``1 / (n - 3)``, before you average,
-    difference or test them. :func:`from_z` maps back.
+    Use it to map correlations onto an approximately normal scale (variance
+    ``1 / (n - 3)``) before averaging, differencing, or testing. Use
+    :func:`from_z` to invert.
 
     .. rubric:: Parameters
 
     ``rho``
-        A correlation, or an array of them. ``|rho|`` is clipped at
-        :data:`Z_CLIP`, ``1 - 1e-6``, so a degenerate ``±1`` gives a finite
-        ``z`` of about 7.25, where ``atanh`` would give ``inf``.
+        Scalar or array of correlations. Values are clipped to
+        ``[-Z_CLIP, Z_CLIP]`` (:data:`Z_CLIP` = ``1 - 1e-6``) so ``±1`` maps to
+        about ``±7.254`` rather than ``±inf``.
 
     .. rubric:: Returns
 
-    A float, or a float array of ``rho``'s shape.
+    Float or float64 array matching ``rho``'s shape.
 
     .. rubric:: Examples
 
@@ -217,34 +195,33 @@ def to_z(rho: Any) -> Any:
 
     .. rubric:: See also
 
-    - :func:`from_z`, the inverse.
-    - :func:`fisher_se`, the standard error of ``z``.
+    - :func:`from_z`, inverse transform.
+    - :func:`fisher_se`, sampling standard error on the ``z`` scale.
 
     .. rubric:: Notes
 
-    Because of the clip, the round trip through :func:`from_z` is not quite
-    the identity at the ends: it gives back ``±Z_CLIP``, to rounding, for
-    ``±1``.
+    Because inputs are clipped at :data:`Z_CLIP`, ``from_z(to_z(±1.0))``
+    returns ``±Z_CLIP`` to rounding rather than exact ``±1.0``.
     """
     np = _np()
     return np.arctanh(np.clip(np.asarray(rho, dtype=float), -Z_CLIP, Z_CLIP))
 
 
 def from_z(z: Any) -> Any:
-    """Map Fisher's ``z`` back to a correlation, ``tanh(z)``, elementwise.
+    """Map Fisher's ``z`` back to correlations via ``tanh(z)`` elementwise.
 
-    Use it to return an average, a difference or a bound computed on the
-    ``z`` scale to the correlation scale. It is the inverse of :func:`to_z`
-    away from that function's clip.
+    Use it to return averages, differences, or confidence bounds computed on
+    the ``z`` scale back to ``[-1, 1]``; inverse of :func:`to_z` away from its
+    clip.
 
     .. rubric:: Parameters
 
     ``z``
-        A value of ``z``, or an array of them.
+        Scalar or array of Fisher ``z`` values.
 
     .. rubric:: Returns
 
-    A float, or a float array of ``z``'s shape, each in ``[-1, 1]``.
+    Float or float64 array matching ``z``'s shape, with entries in ``[-1, 1]``.
 
     .. rubric:: Examples
 
@@ -259,7 +236,7 @@ def from_z(z: Any) -> Any:
 
     .. rubric:: See also
 
-    - :func:`to_z`, the transform.
+    - :func:`to_z`, forward Fisher transform.
     """
     np = _np()
     return np.tanh(np.asarray(z, dtype=float))
@@ -271,67 +248,50 @@ def from_z(z: Any) -> Any:
 def nearest(
     a: Any, w: Any = None, *, tol: float = 1e-8, max_iter: int | None = None
 ) -> tuple[Any, float, int]:
-    """Find the nearest correlation matrix to a matrix, by Higham's alternating projections.
+    """Find the nearest correlation matrix via Higham's alternating projections.
 
-    Use it to repair an "almost-correlation" matrix, one that is not
-    positive semidefinite, such as one assembled from estimates of each
-    pair made apart, while changing it as little as possible. To trade bias
-    for variance instead, use :func:`shrink`.
+    Use it to project a non-positive-semidefinite "almost-correlation" matrix
+    (such as one built from separate pairwise estimates) onto the correlation
+    cone with minimal perturbation. To shrink estimation noise toward a
+    structured matrix instead, use :func:`shrink`.
 
     .. rubric:: Parameters
 
     ``a``
-        A square, finite matrix, symmetrized on the way in; or a Gram from
-        :meth:`~rheon.polars.ModelBank.gram`, or a row of
-        :meth:`~rheon.polars.ModelBank.closed_groups`. **A Gram is repaired
-        without its intercept column**, the constant a spec's
-        ``fit_intercept`` adds, since a constant has no correlation with
-        anything. It is read as :func:`rheon.gram.correlation` reads
-        it, and :func:`rheon.gram.vif` leaves the intercept out the
-        same way. A feature the stream found constant has
-        no correlation either, and is refused: pass the Gram without it, as
-        :func:`rheon.gram.subset` returns it.
+        Square finite matrix (symmetrized on input), :class:`~rheon.gram.Gram`,
+        or :meth:`~rheon.polars.ModelBank.closed_groups` row. **Grams are read
+        without their intercept column**; non-intercept constant columns are
+        refused (subset them out with :func:`rheon.gram.subset`).
     ``w``
-        The diagonal of a weight matrix ``W``, as a vector of one weight per
-        column (for a Gram, per column other than the intercept), each
-        finite and above 0. Default ``None``, every weight 1.
+        Optional positive finite length-``k`` weight vector (diagonal of
+        weighting matrix ``W``). Default ``None`` uses unit weights.
     ``tol``
-        The stopping rule: the largest of the relative changes in ``X``, in
-        ``Y``, and between them falls below it (Notes). Default 1e-8.
-        ``tol`` sets the work, since convergence is linear.
+        Positive convergence tolerance on Higham's infinity-norm stopping rule
+        (see Notes). Default ``1e-8``.
     ``max_iter``
-        The most iterations, a whole number of at least 1, or ``None``.
-        Default ``None``, which sets the limit to ``max(100, 4 * k)`` for a
-        ``k x k`` matrix. Because each iteration runs one ``k x k``
-        eigendecomposition and alternating projections slow as ``k`` grows,
-        ``max_iter`` trades compute time against convergence accuracy on
-        large or ill-conditioned matrices: raising it spends more work to
-        meet ``tol``, while lowering it caps work at the cost of stopping
-        short. When the iteration reaches the limit without meeting ``tol``,
-        it returns the last iterate and issues a ``RuntimeWarning`` naming
-        ``max_iter``, the last relative change, and how to raise the limit.
-        At 0 the input would come back unprojected with a distance of 0,
-        which would say it was already a correlation matrix.
+        Optional positive integer iteration cap; default ``None`` sets
+        ``max(100, 4 * k)`` for a ``k x k`` matrix. Higher values allow more
+        iterations to reach ``tol`` on large or ill-conditioned matrices; lower
+        values cap work while risking stopping short (issuing a
+        ``RuntimeWarning`` with the final relative change if ``tol`` is not
+        met).
 
     .. rubric:: Returns
 
-    ``(X, dist, iters)``: the repaired matrix, the weighted Frobenius
-    distance ``||W^1/2 (A - X) W^1/2||_F``, and the iterations taken. For a
-    Gram, ``X`` has one row and one column for each of the Gram's columns
-    other than the intercept, in their order. ``X`` is symmetric, positive
-    semidefinite, and has an exact unit diagonal; when ``a`` had to be
-    repaired, ``X`` is singular by construction (Notes).
+    Tuple ``(X, dist, iters)``: the repaired ``k x k`` float64 matrix, weighted
+    Frobenius distance ``||W^1/2 (A - X) W^1/2||_F``, and iterations executed.
+    ``X`` is symmetric, positive semidefinite, and has an exact unit diagonal;
+    whenever ``a`` required repair, ``X`` is singular by construction (see
+    Notes).
 
     .. rubric:: Raises
 
-    ``ValueError``
-        An entry of ``a`` that is not finite; a Gram column, other than the
-        intercept, with no variance; ``a`` not square; ``w`` without one
-        weight per column, or with a weight that is not finite and above 0;
-        ``max_iter`` below 1; ``tol`` not above 0.
     :class:`~rheon.WrongTypeError`
-        ``max_iter`` is neither ``None`` nor a whole number, such as
-        ``10.0`` or ``True``. It is a ``TypeError``.
+        ``max_iter`` is neither ``None`` nor an integer (e.g., ``10.0`` or
+        ``True``).
+    ``ValueError``
+        Non-finite entry in ``a``, non-square ``a``, zero-variance Gram column,
+        invalid ``w``, ``max_iter < 1``, or ``tol <= 0``.
 
     .. rubric:: Examples
 
@@ -349,42 +309,31 @@ def nearest(
 
     .. rubric:: See also
 
-    - :func:`shrink`, the other repair, toward a structured target.
+    - :func:`shrink`, shrinkage toward a positive definite structured matrix.
 
     .. rubric:: Notes
 
-    **The method is Higham's (2002) Algorithm 3.3**: alternating projections
-    with Dykstra's correction,
+    Implements Higham's (2002) Algorithm 3.3 (alternating projections with
+    Dykstra's correction) with infinity-norm stopping criterion (4.1):
 
     .. code-block:: text
 
         dS_0 = 0,  Y_0 = A
-        R_k  = Y_{k-1} - dS_{k-1}          # Dykstra's correction
-        X_k  = P_S(R_k)                    # onto the positive semidefinite cone
+        R_k  = Y_{k-1} - dS_{k-1}
+        X_k  = P_S(R_k)                    # positive semidefinite cone projection
         dS_k = X_k - R_k
-        Y_k  = P_U(X_k)                    # onto the unit diagonal
+        Y_k  = P_U(X_k)                    # unit diagonal projection
 
-    with ``P_U`` setting the diagonal to 1 and, for the diagonal weight
-    ``W``, ``P_S(A) = W^-1/2 (W^1/2 A W^1/2)_+ W^-1/2``, where ``(.)_+``
-    clips the eigenvalues at 0. It stops on Higham's test (4.1): the
-    largest of the relative changes in ``X``, in ``Y``, and between them,
-    below ``tol``, each in the infinity norm, the largest absolute row sum.
-
-    **Convergence is linear**: the change fell by a factor of 2.4 an
-    iteration on Higham's 3 x 3 example and 2.7 on his 4 x 4, from
+    Convergence is linear: the relative change drops by a factor of 2.4 per
+    iteration on Higham's 3 x 3 example and 2.7 on his 4 x 4 example from
     ``tol=1e-4`` to ``1e-10``.
 
-    **The returned matrix is positive semidefinite and singular by
-    construction whenever** ``a`` **is not already positive semidefinite.**
-    After the loop stops, the last positive semidefinite iterate ``X_k`` is
-    rescaled symmetrically to unit diagonal, ``Z = D^-1/2 X_k D^-1/2`` with
-    ``D = diag(X_k)`` (replacing any zero diagonal row and column with a unit
-    basis vector). Congruence preserves positive semidefiniteness, so ``Z``
-    has an exact unit diagonal and eigenvalues ``>= 0`` up to float64
-    rounding, within ``O(tol)`` of ``Y_k`` in distance. Because ``X_k`` sits
-    on the boundary of the positive semidefinite cone, ``Z`` has at least one
-    zero eigenvalue on any repaired input: add small diagonal jitter (for
-    example ``1e-12 * I``) before calling Cholesky, or use :func:`shrink`.
+    After stopping, the last positive semidefinite iterate ``X_k`` is rescaled
+    by congruence ``Z = D^-1/2 X_k D^-1/2`` (``D = diag(X_k)``) to an exact
+    unit diagonal while keeping eigenvalues ``>= 0`` up to float64 rounding.
+    Because ``X_k`` lies on the cone boundary, ``Z`` is singular whenever ``a``
+    was not already positive semidefinite; add small diagonal jitter (e.g.,
+    ``1e-12 * I``) before Cholesky or use :func:`shrink`.
     """
     np = _np()
     # A Gram is read without its intercept, and a constant feature refused
@@ -529,57 +478,46 @@ def nearest(
 def shrink(
     r: Any, target: str = "constant", alpha: float | None = None, x: Any = None
 ) -> tuple[Any, float]:
-    """Shrink a correlation matrix toward a structured target, by Ledoit and Wolf.
+    """Shrink a correlation or covariance matrix toward a structured target via Ledoit-Wolf.
 
-    Use it to make a noisy sample correlation matrix better conditioned,
-    trading bias for variance: ``(1 - alpha) R + alpha F``. It repairs a
-    sample matrix from fewer rows than columns, which is singular, in one
-    step. To change the matrix as little as possible instead, use
-    :func:`nearest`.
+    Use it to regularize noisy or rank-deficient sample matrices as
+    ``(1 - alpha) R + alpha F``, trading bias for variance in closed form. To
+    project a non-PSD matrix onto the correlation cone with minimal change
+    instead, use :func:`nearest`.
 
     .. rubric:: Parameters
 
     ``r``
-        The matrix ``R``: a ``k x k`` correlation or covariance matrix, or a
-        Gram or a closed group's row, read as
-        :func:`rheon.gram.correlation` reads it, without the
-        intercept (the module's docstring says why).
+        ``k x k`` correlation or covariance matrix, :class:`~rheon.gram.Gram`,
+        or :meth:`~rheon.polars.ModelBank.closed_groups` row (Grams are read
+        without the intercept; constant features are refused).
     ``target``
-        The target ``F``. ``"constant"``, the default, is Ledoit and Wolf's
-        constant-correlation target ("Honey, I shrunk the sample covariance
-        matrix"): ``f_ii = r_ii`` and ``f_ij = rbar * sqrt(r_ii r_jj)``, with
-        ``r_ij`` the entries of ``R`` and ``rbar`` the mean off-diagonal
-        correlation. On a correlation matrix
-        it is the equicorrelation matrix at ``rbar``. ``"identity"`` is their
-        scaled identity ("A well-conditioned estimator for large-dimensional
-        covariance matrices"): ``f = mu I``, with ``mu`` the mean of the
-        diagonal. On a correlation matrix it is the identity.
+        Shrinkage target ``F``: ``"constant"`` (default) uses Ledoit and Wolf's
+        constant-correlation target (equicorrelation at the mean off-diagonal
+        correlation ``rbar`` on a correlation matrix); ``"identity"`` uses the
+        scaled identity ``mu * I`` where ``mu`` is the mean diagonal entry.
     ``alpha``
-        The intensity, from 0 (no shrinkage) to 1 (the target alone).
-        Default ``None``, Ledoit and Wolf's optimal intensity, which needs
-        ``x`` (Notes). One of ``alpha`` and ``x`` is required.
+        Optional shrinkage intensity in ``[0, 1]``. Default ``None`` estimates
+        Ledoit-Wolf's optimal intensity from ``x`` (one of ``alpha`` or ``x``
+        is required).
     ``x``
-        The ``T x k`` sample the matrix came from, at least two rows, for
-        the optimal intensity: the rows standardized for a correlation
-        matrix, and as they are for a covariance matrix. **The sample has to be
-        the one the matrix is of** (Notes). Pass ``alpha`` yourself when the
-        two cannot be the same sample.
+        Optional ``T x k`` sample array (``T >= 2``, finite) used to estimate
+        the optimal intensity when ``alpha is None``—standardized rows for a
+        correlation matrix or raw rows for a covariance matrix. **Must be the
+        exact sample that produced ``r``** (see Notes).
 
     .. rubric:: Returns
 
-    ``(shrunk, alpha)``: the ``k x k`` shrunk matrix, and the intensity
-    used. The result is positive definite whenever the target is and
-    ``alpha`` is above 0.
+    Tuple ``(shrunk, alpha)``: the ``k x k`` shrunk float64 matrix and the
+    float intensity used. Positive definite whenever the target is positive
+    definite and ``alpha > 0``.
 
     .. rubric:: Raises
 
     ``ValueError``
-        A ``target`` that is neither word; ``alpha`` outside ``[0, 1]``;
-        neither ``x`` nor ``alpha``; an ``x`` of the wrong shape, with
-        fewer than two rows, or holding a value that is not a finite number,
-        or one whose fourth moments are not finite; ``r`` an array that is
-        not square; a Gram column other than the intercept with no
-        variance.
+        Invalid ``target``; ``alpha`` outside ``[0, 1]``; neither ``alpha`` nor
+        ``x`` supplied; invalid, non-finite, or overflowing ``x``; non-square
+        ``r``; or zero-variance Gram column.
 
     .. rubric:: Examples
 
@@ -597,52 +535,20 @@ def shrink(
 
     .. rubric:: See also
 
-    - :func:`nearest`, the repair that changes the matrix least.
-    - :func:`equicorr`, the ``rbar`` of the constant-correlation target.
+    - :func:`nearest`, minimal-perturbation projection onto the correlation
+      cone.
+    - :func:`equicorr`, the ``rbar`` behind ``target="constant"``.
 
     .. rubric:: Notes
 
-    **The optimal intensity** is Ledoit and Wolf's (2004),
-    ``alpha = max(0, min(kappa / T, 1))``, with
-    ``kappa = (pi - rho) / gamma``. With ``x_it`` the value of column ``i``
-    in row ``t`` of ``x``, and ``xbar_i`` that column's mean, for both
-    targets:
-
-    .. code-block:: text
-
-        pi_ij    = (1/T) sum_t ((x_it - xbar_i)(x_jt - xbar_j) - s_ij)**2
-        pi       = sum_ij pi_ij
-        gamma    = sum_ij (f_ij - s_ij)**2
-
-    and ``rho``, the target's own term, for the constant correlation:
-
-    .. code-block:: text
-
-        theta_ii,ij = (1/T) sum_t ((x_it - xbar_i)**2 - s_ii)
-                              * ((x_it - xbar_i)(x_jt - xbar_j) - s_ij)
-        rho      = sum_i pi_ii + sum_{i!=j} (rbar/2)
-                     * (sqrt(s_jj/s_ii) theta_ii,ij + sqrt(s_ii/s_jj) theta_jj,ij)
-
-    and for the identity, whose diagonal is ``mu`` rather than ``s_ii``:
-
-    .. code-block:: text
-
-        rho      = 0
-
-    which is ``sklearn.covariance.ledoit_wolf``'s intensity. ``pi`` and
-    ``theta`` are sums of fourth moments, so they cannot be recovered from
-    ``R`` and ``T``: that is why the optimal intensity needs ``x``.
-
-    **The sample has to be the one the matrix is of.** ``s_ij`` above is the
-    plain covariance of ``x``, dividing by ``T``, and ``gamma`` compares the target with it.
-    So an ``r`` that is another estimate of the same pairs, such as a
-    decayed one out of a bank, makes ``kappa`` a comparison of two different
-    matrices. The intensity is still in ``[0, 1]`` and the result still a
-    shrunk matrix, but it is not the optimal intensity for the ``r`` passed.
-
-    Shrinkage and :func:`nearest` answer different questions: shrinkage
-    trades bias for variance, and Higham's projection changes the matrix as
-    little as possible.
+    Optimal intensity follows Ledoit and Wolf (2004):
+    ``alpha = clip((pi - rho) / (gamma * T), 0, 1)``, where ``pi`` and ``rho``
+    depend on sample fourth moments of ``x`` (hence ``x`` is required when
+    ``alpha is None``). Under ``target="identity"``, ``rho = 0`` (matching
+    ``sklearn.covariance.ledoit_wolf``). Because ``gamma`` compares ``F``
+    against the unweighted sample covariance of ``x``, passing a decayed or
+    mismatched ``r`` produces a valid shrunk matrix but not the MSE-optimal
+    intensity for ``r``; pass ``alpha`` explicitly in that case.
     """
     np = _np()
     s = _matrix(r, "rheon.corr.shrink")
@@ -745,30 +651,27 @@ def shrink(
 def equicorr(r: Any) -> float:
     """Compute the mean off-diagonal correlation of a matrix.
 
-    Use it to summarize a correlation matrix by one common correlation,
-    the number a ``deco`` model tracks. For the same number from one
-    standardized row, use :func:`equicorr_row`. For a common correlation per
-    block, use :func:`block_means`.
+    Use it to summarize a correlation matrix by a single equicorrelation
+    (matching what :func:`rheon.spec.deco` tracks online). For a single
+    standardized row, use :func:`equicorr_row`; for block-level averages, use
+    :func:`block_means`.
 
     .. rubric:: Parameters
 
     ``r``
-        A ``k x k`` correlation matrix, or a Gram or a closed group's row,
-        read as :func:`rheon.gram.correlation` reads it, without the
-        intercept (the module's docstring says why). ``nan`` entries of an
-        array are left out of the mean.
+        ``k x k`` correlation matrix, :class:`~rheon.gram.Gram`, or
+        :meth:`~rheon.polars.ModelBank.closed_groups` row (Grams are read
+        without the intercept). ``nan`` off-diagonal entries are excluded.
 
     .. rubric:: Returns
 
-    A float: the mean of the off-diagonal entries. It is ``nan`` below two
-    columns, and where every off-diagonal entry is ``nan``, with numpy's
-    ``RuntimeWarning``.
+    Float mean of finite off-diagonal entries, or ``nan`` when ``k < 2`` or all
+    off-diagonal entries are ``nan``.
 
     .. rubric:: Raises
 
     ``ValueError``
-        ``r`` is an array that is not square, or a Gram column other than
-        the intercept has no variance.
+        Non-square array, or zero-variance Gram column.
 
     .. rubric:: Examples
 
@@ -783,9 +686,9 @@ def equicorr(r: Any) -> float:
 
     .. rubric:: See also
 
-    - :func:`equicorr_row` and :func:`equicorr_loglik`, the same model on one
-      row.
-    - :func:`block_means`, a mean correlation per block.
+    - :func:`equicorr_row` and :func:`equicorr_loglik`, single-row DECO
+      equicorrelation estimate and log-density.
+    - :func:`block_means`, within- and between-block correlation averages.
     """
     np = _np()
     m = _matrix(r, "rheon.corr.equicorr")
@@ -797,29 +700,21 @@ def equicorr(r: Any) -> float:
 
 
 def equicorr_row(row: Any) -> float:
-    """Estimate the common correlation from one standardized row, by Engle and Kelly's closed form.
+    """Estimate common equicorrelation from one standardized row in closed form.
 
-    Use it to compute, offline, the per-row estimate a ``deco`` model reads:
-    Engle and Kelly's eq. 20, which their Lemma 2.3 bounds. It is a ratio
-    over one row, so its mean over many rows reads toward 0; ``deco``'s
-    ``rho`` averages its numerator and denominator before it divides. For
-    the mean correlation of a whole matrix, use :func:`equicorr`.
+    Use it to compute offline the single-row DECO statistic underlying
+    :func:`rheon.spec.deco`. For a full correlation matrix, use
+    :func:`equicorr`.
 
     .. rubric:: Parameters
 
     ``row``
-        One row of ``n`` standardized values (each series less its mean,
-        over its standard deviation).
+        1-d sequence or array of ``n`` standardized values.
 
     .. rubric:: Returns
 
-    A float:
-
-    .. code-block:: text
-
-        u = (S1**2 - S2) / ((n - 1) * S2),    S1 = sum(x),  S2 = sum(x * x)
-
-    with ``x`` the row. It is ``nan`` below two entries or at ``S2 = 0``.
+    Float ``(S1**2 - S2) / ((n - 1) * S2)`` with ``S1 = sum(x)`` and
+    ``S2 = sum(x * x)``, or ``nan`` when ``n < 2`` or ``S2 == 0``.
 
     .. rubric:: Examples
 
@@ -833,9 +728,16 @@ def equicorr_row(row: Any) -> float:
 
     .. rubric:: See also
 
-    - :func:`equicorr`, the mean correlation of a matrix.
-    - :func:`equicorr_loglik`, the row's log-density at a common
-      correlation.
+    - :func:`equicorr`, matrix-level mean off-diagonal correlation.
+    - :func:`equicorr_loglik`, Gaussian log-density of one row under an
+      equicorrelation matrix.
+
+    .. rubric:: Notes
+
+    Implements Engle and Kelly (2012) equation (20). Because the single-row
+    ratio is noisy and biased toward zero when averaged directly,
+    :func:`rheon.spec.deco` exponentially averages numerator and denominator
+    separately before dividing.
     """
     np = _np()
     v = np.asarray(row, dtype=float).reshape(-1)
@@ -847,33 +749,24 @@ def equicorr_row(row: Any) -> float:
 
 
 def equicorr_loglik(row: Any, rho: float) -> float:
-    """Compute the Gaussian log-density of a standardized row under a common correlation.
+    """Compute the Gaussian log-density of one standardized row under an equicorrelation matrix.
 
-    Use it to score, offline, a row against an equicorrelation matrix, the
-    ``loglik`` a ``deco`` model writes. To estimate the common correlation
-    from the row, use :func:`equicorr_row`.
+    Use it to evaluate offline the per-row ``loglik`` emitted by
+    :func:`rheon.spec.deco`. To estimate the common correlation from the row,
+    use :func:`equicorr_row`.
 
     .. rubric:: Parameters
 
     ``row``
-        One row of ``n`` standardized values.
+        1-d sequence or array of ``n`` standardized values.
     ``rho``
-        The common correlation, every off-diagonal entry of the matrix
-        ``R``. Inside ``(-1/(n-1), 1)`` ``R`` is positive definite.
+        Common off-diagonal correlation; positive definite strictly inside
+        ``(-1 / (n - 1), 1)``.
 
     .. rubric:: Returns
 
-    A float, in closed form with ``S1 = sum(x)`` and ``S2 = sum(x * x)`` over
-    the row ``x``:
-
-    .. code-block:: text
-
-        det R    = (1 - rho)**(n-1) * (1 + (n-1) rho)
-        x'R^-1 x = (S2 - rho S1**2 / (1 + (n-1) rho)) / (1 - rho)
-        loglik   = -0.5 * (n log(2 pi) + log det R + x'R^-1 x)
-
-    It is ``nan`` below two entries, and outside ``(-1/(n-1), 1)``, where
-    ``R`` is not positive definite.
+    Float closed-form log-density, or ``nan`` when ``n < 2`` or ``rho`` lies
+    outside ``(-1 / (n - 1), 1)``.
 
     .. rubric:: Examples
 
@@ -890,8 +783,17 @@ def equicorr_loglik(row: Any, rho: float) -> float:
 
     .. rubric:: See also
 
-    - :func:`equicorr_row`, the row's own estimate of the common
-      correlation.
+    - :func:`equicorr_row`, single-row common-correlation estimator.
+
+    .. rubric:: Notes
+
+    With ``S1 = sum(x)`` and ``S2 = sum(x * x)``:
+
+    .. code-block:: text
+
+        det R    = (1 - rho)**(n - 1) * (1 + (n - 1) rho)
+        x'R^-1 x = (S2 - rho * S1**2 / (1 + (n - 1) rho)) / (1 - rho)
+        loglik   = -0.5 * (n log(2 pi) + log det R + x'R^-1 x)
     """
     np = _np()
     v = np.asarray(row, dtype=float).reshape(-1)
@@ -905,38 +807,34 @@ def equicorr_loglik(row: Any, rho: float) -> float:
 
 
 def absorption(r: Any, k: int) -> float:
-    """Compute Kritzman, Li, Page and Rigobon's absorption ratio of a correlation matrix.
+    """Compute the absorption ratio, the variance share of the top ``k`` eigenvectors.
 
-    Use it to measure how much the series move as one: the share of the
-    total variance the top ``k`` eigenvectors explain. A high ratio means
-    the market is moving as one thing. To compare a fast and a slow ratio,
-    use :func:`absorption_shift`.
+    Use it to measure systemic co-movement across series. To compare a fast
+    ratio against a slow baseline, use :func:`absorption_shift`; to inspect the
+    leading eigenpairs themselves, use :func:`spectral`.
 
     .. rubric:: Parameters
 
     ``r``
-        An ``n x n`` correlation matrix, or a Gram or a closed group's
-        row, read as :func:`rheon.gram.correlation` reads it,
-        without the intercept (the module's docstring says why).
+        ``n x n`` correlation matrix, :class:`~rheon.gram.Gram`, or
+        :meth:`~rheon.polars.ModelBank.closed_groups` row (Grams are read
+        without the intercept).
     ``k``
-        How many of the largest eigenvalues to sum, from 1 to ``n``.
+        Integer number of largest eigenvalues to sum, in ``1..n``.
 
     .. rubric:: Returns
 
-    A float, ``sum_{i<=k} lam_i / sum_i lam_i`` over the eigenvalues
-    ``lam_i`` in decreasing order, or ``nan`` where they sum to 0.
+    Float ``sum_{i<=k} lam_i / sum_i lam_i`` over sorted eigenvalues
+    (symmetrized ``r``), or ``nan`` if the eigenvalues sum to ``0``.
 
     .. rubric:: Raises
 
-    ``ValueError``
-        ``k`` outside ``1..n``, ``r`` an array that is not square, or a
-        Gram column other than the intercept with no variance.
     :class:`~rheon.WrongTypeError`
-        ``k`` is not a whole number, such as ``2.0`` or ``True``. It is both
-        a ``TypeError`` and a ``ValueError``.
+        ``k`` is not an integer (e.g., ``2.0`` or ``True``).
+    ``ValueError``
+        ``k`` outside ``1..n``, non-square ``r``, or zero-variance Gram column.
     ``numpy.linalg.LinAlgError``
-        ``r`` is an array holding ``nan`` entries, where numpy's eigensolver
-        does not converge.
+        ``r`` contains ``nan`` entries preventing eigensolver convergence.
 
     .. rubric:: Examples
 
@@ -951,8 +849,13 @@ def absorption(r: Any, k: int) -> float:
 
     .. rubric:: See also
 
-    - :func:`absorption_shift`, a fast ratio against a slow one.
-    - :func:`spectral`, the eigenpairs themselves.
+    - :func:`absorption_shift`, standardized shift between fast and slow
+      absorption ratios.
+    - :func:`spectral`, leading eigenpairs.
+
+    .. rubric:: Notes
+
+    Implements the absorption ratio of Kritzman, Li, Page, and Rigobon (2011).
     """
     np = _np()
     # A count, as `spectral`'s `k` is: `True` ran as 1 and `2.0` failed in
@@ -980,30 +883,30 @@ def absorption(r: Any, k: int) -> float:
 
 
 def absorption_shift(ar_fast: Any, ar_slow: Any, *, scale: float | None = None) -> Any:
-    """Compute Kritzman, Li, Page and Rigobon's standardized absorption shift.
+    """Compute the standardized shift between fast and slow absorption-ratio series.
 
-    Use it to flag a rise in how much the series move as one: a fast
-    absorption ratio against a slow one, in units of the slow one's spread.
-    Compute each ratio with :func:`absorption` over windows of your choice.
+    Use it to detect surges in co-movement by comparing a short-window
+    :func:`absorption` series against a long-window baseline in units of the
+    baseline's spread.
 
     .. rubric:: Parameters
 
     ``ar_fast``, ``ar_slow``
-        Two series of absorption ratios aligned row by row, the first over a
-        short window and the second over a long one.
+        Aligned sequences or arrays of short-window and long-window absorption
+        ratios with identical shape.
     ``scale``
-        The divisor. Default ``None``, the population standard deviation of
-        ``ar_slow`` over the sample (dividing by the number of rows).
+        Optional positive divisor; default ``None`` uses the population
+        standard deviation ``np.std(ar_slow)``.
 
     .. rubric:: Returns
 
-    A float array, ``(ar_fast - ar_slow) / scale`` elementwise, or ``nan``
-    throughout where ``scale`` is not above 0.
+    Float64 array ``(ar_fast - ar_slow) / scale``, or all ``nan`` when
+    ``scale <= 0``.
 
     .. rubric:: Raises
 
     ``ValueError``
-        ``ar_fast`` and ``ar_slow`` of different shapes.
+        ``ar_fast`` and ``ar_slow`` have differing shapes.
 
     .. rubric:: Examples
 
@@ -1019,12 +922,13 @@ def absorption_shift(ar_fast: Any, ar_slow: Any, *, scale: float | None = None) 
 
     .. rubric:: See also
 
-    - :func:`absorption`, the ratio.
+    - :func:`absorption`, single-matrix absorption ratio.
 
     .. rubric:: Notes
 
-    The function's older name, ``shift``, is refused, and the error names
-    this one: Polars uses ``shift`` for a lag.
+    Follows Kritzman, Li, Page, and Rigobon (2011). The retired name ``shift``
+    raises ``TypeError`` naming this function to avoid confusion with Polars'
+    lag operator.
     """
     np = _np()
     fast = np.asarray(ar_fast, dtype=float)
@@ -1045,39 +949,36 @@ shift = renamed_function("rheon.corr.shift", "rheon.corr.absorption_shift")
 
 
 def spectral(r: Any, k: int) -> tuple[Any, Any]:
-    """Compute the top ``k`` eigenpairs of a matrix, largest first.
+    """Compute the top ``k`` eigenpairs of a symmetric matrix in decreasing order.
 
-    Use it to read a correlation matrix's leading factors, or to keep them
-    and rebuild the matrix with :func:`from_spectral`. For the share of the
-    variance they explain, use :func:`absorption`.
+    Use it to extract leading correlation factors or rebuild a low-rank
+    denoised matrix with :func:`from_spectral`. For the variance share
+    explained by the top ``k`` factors, use :func:`absorption`.
 
     .. rubric:: Parameters
 
     ``r``
-        An ``n x n`` symmetric matrix, or a Gram or a closed group's
-        row, read as :func:`rheon.gram.correlation` reads it,
-        without the intercept (the module's docstring says why).
+        ``n x n`` symmetric matrix (symmetrized on input),
+        :class:`~rheon.gram.Gram`, or
+        :meth:`~rheon.polars.ModelBank.closed_groups` row (Grams are read
+        without the intercept).
     ``k``
-        How many eigenpairs to keep, a whole number of at least 1. A ``k``
-        above ``n`` keeps all ``n``.
+        Positive integer number of eigenpairs to keep (capped at ``n``).
 
     .. rubric:: Returns
 
-    ``(values, vectors)``: the ``k`` largest eigenvalues in decreasing
-    order, and their eigenvectors as the rows of a ``k x n`` array, each
-    signed so that its entry of largest magnitude is positive.
+    Tuple ``(values, vectors)``: length-``min(k, n)`` eigenvalues in decreasing
+    order and ``(min(k, n), n)`` row eigenvectors, each oriented so its entry
+    of largest magnitude is positive.
 
     .. rubric:: Raises
 
-    ``ValueError``
-        ``r`` is an array that is not square, a Gram column other than the
-        intercept has no variance, or ``k`` is below 1.
     :class:`~rheon.WrongTypeError`
-        ``k`` is not a whole number, such as ``2.5``. It is a
-        ``TypeError``.
+        ``k`` is not an integer.
+    ``ValueError``
+        ``k < 1``, non-square ``r``, or zero-variance Gram column.
     ``numpy.linalg.LinAlgError``
-        ``r`` is an array holding ``nan`` entries, where numpy's eigensolver
-        does not converge.
+        ``r`` contains ``nan`` entries preventing eigensolver convergence.
 
     .. rubric:: Examples
 
@@ -1093,16 +994,15 @@ def spectral(r: Any, k: int) -> tuple[Any, Any]:
 
     .. rubric:: See also
 
-    - :func:`from_spectral`, the matrix rebuilt from the pairs.
-    - :func:`absorption`, the share of the variance the top ``k`` explain.
+    - :func:`from_spectral`, reconstruct a correlation matrix from eigenpairs.
+    - :func:`absorption`, variance share explained by the leading ``k``
+      eigenpairs.
 
     .. rubric:: Notes
 
-    The sign rule is the one ``ew_cov``'s ``pca`` uses on its first refresh.
-    Later refreshes keep each vector's sign continuous with the refresh
-    before, and ``pca`` reads the covariance, not the correlation, so its
-    vectors differ from these, beyond the sign, unless every variance is
-    equal.
+    The sign convention matches :func:`rheon.spec.pca` on its first refresh;
+    later streaming refreshes track sign continuity and decompose covariance
+    rather than correlation unless features have equal variance.
     """
     np = _np()
     wrong_type = isinstance(k, bool) or not isinstance(k, numbers.Integral)
@@ -1128,34 +1028,32 @@ def spectral(r: Any, k: int) -> tuple[Any, Any]:
 
 
 def from_spectral(vals: Any, vecs: Any, *, unit_diag: bool = True) -> Any:
-    """Rebuild a matrix from eigenpairs, completed to a unit diagonal.
+    """Reconstruct a matrix from leading eigenpairs, optionally restoring a unit diagonal.
 
-    Use it to turn the leading factors :func:`spectral` keeps into a
-    correlation matrix, such as a denoised one that keeps only the
-    eigenvalues above :func:`mp_edge`'s noise edge.
+    Use it to turn leading factors from :func:`spectral` (for instance,
+    eigenvalues above :func:`mp_edge`'s upper noise edge) into a denoised
+    correlation matrix.
 
     .. rubric:: Parameters
 
     ``vals``
-        The eigenvalues, a vector of ``k``.
+        1-d array or sequence of ``k`` eigenvalues.
     ``vecs``
-        The eigenvectors as the rows of a ``k x n`` array, as
-        :func:`spectral` returns them.
+        ``k x n`` array of row eigenvectors as returned by :func:`spectral`.
     ``unit_diag``
-        ``True``, the default, adds ``1 - diag(V' diag(vals) V)``, with ``V``
-        the rows of ``vecs``, to the diagonal, so
-        the result is a correlation matrix. ``False`` returns
-        ``V' diag(vals) V`` as it is.
+        When ``True`` (default), add ``1 - diag(V' diag(vals) V)`` to the
+        diagonal so the result has unit diagonal. When ``False``, return
+        ``V' diag(vals) V`` directly.
 
     .. rubric:: Returns
 
-    An ``n x n`` float array, ``V' diag(vals) V`` with ``V`` the rows of
-    ``vecs``, its diagonal set to 1 under ``unit_diag``.
+    ``n x n`` float64 matrix ``V' diag(vals) V`` (with diagonal set to ``1``
+    when ``unit_diag=True``).
 
     .. rubric:: Raises
 
     ``ValueError``
-        ``vecs`` without one row per entry of ``vals``.
+        ``vecs`` is not 2-d or its row count does not match ``vals``.
 
     .. rubric:: Examples
 
@@ -1173,16 +1071,15 @@ def from_spectral(vals: Any, vecs: Any, *, unit_diag: bool = True) -> Any:
 
     .. rubric:: See also
 
-    - :func:`spectral`, the eigenpairs.
-    - :func:`mp_edge`, the noise edge to keep eigenvalues above.
+    - :func:`spectral`, extract the leading eigenpairs.
+    - :func:`mp_edge`, Marchenko-Pastur upper noise edge.
 
     .. rubric:: Notes
 
-    The remainder ``1 - diag(V' diag(vals) V)`` is not negative when
-    ``vals`` are a correlation matrix's leading eigenvalues, because the
-    dropped components are positive semidefinite. So adding it to the
-    diagonal leaves a correlation matrix, not something that only looks
-    like one.
+    When ``vals`` and ``vecs`` are the leading eigenpairs of a correlation
+    matrix, the discarded tail is positive semidefinite, so
+    ``1 - diag(V' diag(vals) V) >= 0`` and restoring unit diagonal keeps the
+    reconstructed matrix positive semidefinite.
     """
     np = _np()
     lam = np.asarray(vals, dtype=float).reshape(-1)
@@ -1201,41 +1098,33 @@ def from_spectral(vals: Any, vecs: Any, *, unit_diag: bool = True) -> Any:
 
 
 def block_means(r: Any, labels: Sequence[Any]) -> tuple[Any, Any]:
-    """Compute the mean correlation within and between labeled blocks of columns.
+    """Compute mean correlations within and between labeled column blocks.
 
-    Use it to summarize a correlation matrix by block, such as by sector,
-    and to test how far a block-equicorrelation matrix
-    (:func:`from_blocks`) describes it. For one common correlation over
-    every column, use :func:`equicorr`.
+    Use it to summarize a correlation matrix by group (such as sector) or feed
+    :func:`from_blocks`. For a single global mean correlation, use
+    :func:`equicorr`.
 
     .. rubric:: Parameters
 
     ``r``
-        A ``k x k`` correlation matrix, or a Gram or a closed group's
-        row, read as :func:`rheon.gram.correlation` reads it,
-        without the intercept (the module's docstring says why).
+        ``k x k`` correlation matrix, :class:`~rheon.gram.Gram`, or
+        :meth:`~rheon.polars.ModelBank.closed_groups` row (Grams are read
+        without the intercept).
     ``labels``
-        One block label per column, of any type that compares equal: for a
-        Gram, per column other than the intercept.
+        Length-``k`` sequence of block labels (any equality-comparable type).
 
     .. rubric:: Returns
 
-    ``(B, counts)``, two arrays with one row and one column per block, in
-    the order the labels first name the blocks. ``B[a, b]`` is the mean of
-    ``r[i, j]`` over ``i`` in block ``a`` and ``j`` in block ``b``, leaving
-    out the diagonal: a column's correlation with itself is 1 and says
-    nothing about the block. ``counts[a, b]`` is the number of entries
-    behind that mean: the off-diagonal entries of ``r`` in the two blocks
-    that are finite. ``nan`` entries of ``r`` are left out of both.
-    ``B[a, b]`` is ``nan`` where the count is 0, as within a block of one
-    column.
+    Tuple ``(B, counts)`` of shape ``(n_blocks, n_blocks)`` ordered by first
+    label appearance. ``B[a, b]`` is the mean of finite off-diagonal entries
+    between blocks ``a`` and ``b`` (``nan`` if ``counts[a, b] == 0``, such as a
+    singleton block's diagonal), and ``counts[a, b]`` is the number of finite
+    off-diagonal entries averaged.
 
     .. rubric:: Raises
 
     ``ValueError``
-        ``labels`` without one label per column, ``r`` an array that is
-        not square, or a Gram column other than the intercept with no
-        variance.
+        ``len(labels) != k``, non-square ``r``, or zero-variance Gram column.
 
     .. rubric:: Examples
 
@@ -1255,8 +1144,8 @@ def block_means(r: Any, labels: Sequence[Any]) -> tuple[Any, Any]:
 
     .. rubric:: See also
 
-    - :func:`from_blocks`, the matrix the block means describe.
-    - :func:`equicorr`, one mean over every column.
+    - :func:`from_blocks`, expand block means back into a ``k x k`` matrix.
+    - :func:`equicorr`, single mean off-diagonal correlation.
     """
     np = _np()
     m = _matrix(r, "rheon.corr.block_means")
@@ -1290,34 +1179,32 @@ def block_means(r: Any, labels: Sequence[Any]) -> tuple[Any, Any]:
 
 
 def from_blocks(b: Any, labels: Sequence[Any]) -> Any:
-    """Build the block-equicorrelation matrix that a table of block correlations describes.
+    """Expand a symmetric block-correlation table into a full block-equicorrelation matrix.
 
-    Use it to turn the block means :func:`block_means` returns, or a table
-    of your own, back into a full matrix: a structured target or a
-    forecast. It has a unit diagonal, but only some tables give a positive
-    semidefinite one. Repair one that is not with :func:`nearest`.
+    Use it to turn :func:`block_means` output (or a custom block table) into a
+    structured correlation matrix or prediction. The result has an exact unit
+    diagonal; if the block table yields an indefinite matrix, project it with
+    :func:`nearest`.
 
     .. rubric:: Parameters
 
     ``b``
-        The block correlations, one row and one column per block, in the
-        order ``labels`` first names the blocks. It must be symmetric, to
-        within 1e-12, the rounding of two block means summed in different
-        orders; ``nan`` entries match each other.
+        Symmetric ``n_blocks x n_blocks`` table of block correlations (within
+        ``1e-12`` symmetry tolerance; ``nan`` matches ``nan``) ordered by first
+        label appearance in ``labels``.
     ``labels``
-        One block label per column of the result.
+        Length-``k`` sequence assigning each output column to a block.
 
     .. rubric:: Returns
 
-    A ``k x k`` float array, with ``k`` the number of labels. Entry
-    ``(i, j)`` is ``B[block(i), block(j)]`` off the diagonal, and 1 on it,
-    with ``B`` the table ``b``.
+    ``k x k`` float64 array with ``1.0`` on the diagonal and
+    ``b[block(i), block(j)]`` off the diagonal.
 
     .. rubric:: Raises
 
     ``ValueError``
-        ``b`` not square in the number of blocks the labels name, or not
-        symmetric.
+        ``b`` shape does not match the number of distinct labels, or ``b`` is
+        asymmetric beyond ``1e-12``.
 
     .. rubric:: Examples
 
@@ -1335,7 +1222,9 @@ def from_blocks(b: Any, labels: Sequence[Any]) -> Any:
 
     .. rubric:: See also
 
-    - :func:`block_means`, its inverse up to the averaging within blocks.
+    - :func:`block_means`, summarize a matrix into a block table.
+    - :func:`nearest`, project a non-PSD block matrix onto the correlation
+      cone.
     """
     np = _np()
     bm = np.asarray(b, dtype=float)
@@ -1372,37 +1261,31 @@ def from_blocks(b: Any, labels: Sequence[Any]) -> Any:
 
 
 def mp_edge(n: int, m: int, sigma2: float = 1.0) -> tuple[float, float]:
-    """Compute the Marchenko-Pastur edges for ``n`` observations of ``m`` series.
+    """Compute the Marchenko-Pastur lower and upper eigenvalue noise edges.
 
-    Use it to tell a correlation matrix's eigenvalues from noise:
-    eigenvalues between the edges are what pure noise produces, and only
-    those above the upper edge carry information (Laloux, Cizeau, Bouchaud
-    and Potters, 1999). For the density between the edges, use
+    Use it to distinguish signal eigenvalues above the upper edge from bulk
+    noise eigenvalues between the edges. For the bulk density curve itself, use
     :func:`mp_density`.
 
     .. rubric:: Parameters
 
     ``n``
-        The number of observations, above 0.
+        Finite positive observation count.
     ``m``
-        The number of series, above 0.
+        Finite positive series count.
     ``sigma2``
-        The noise variance. Default 1, a correlation matrix's.
+        Finite positive noise variance. Default ``1.0`` (correlation matrices).
 
     .. rubric:: Returns
 
-    ``(lam_minus, lam_plus)``, two floats:
-
-    .. code-block:: text
-
-        lam_pm = sigma2 * (1 +- 1/sqrt(Q))**2,    Q = n / m
-
-    ``Q = 1`` gives ``(0, 4 sigma2)``.
+    Tuple ``(lam_minus, lam_plus)`` of floats:
+    ``sigma2 * (1 - 1 / sqrt(Q))**2`` and ``sigma2 * (1 + 1 / sqrt(Q))**2``
+    with ``Q = n / m``.
 
     .. rubric:: Raises
 
     ``ValueError``
-        ``n`` or ``m`` not above 0, or ``sigma2`` not a finite number above 0.
+        Non-positive or non-finite ``n``, ``m``, or ``sigma2``.
 
     .. rubric:: Examples
 
@@ -1417,8 +1300,14 @@ def mp_edge(n: int, m: int, sigma2: float = 1.0) -> tuple[float, float]:
 
     .. rubric:: See also
 
-    - :func:`mp_density`, the curve between the edges.
-    - :func:`spectral`, the eigenvalues to compare with them.
+    - :func:`mp_density`, bulk density between the edges.
+    - :func:`spectral`, empirical eigenvalues to compare against ``lam_plus``.
+
+    .. rubric:: Notes
+
+    Eigenvalues of an i.i.d. noise correlation matrix concentrate inside
+    ``[lam_minus, lam_plus]`` as ``n, m -> inf`` with ``n / m = Q`` (Laloux,
+    Cizeau, Bouchaud, and Potters, 1999).
     """
     return _mp_edge(n, m, sigma2, "rheon.corr.mp_edge")
 
@@ -1447,32 +1336,29 @@ def _mp_edge(n: int, m: int, sigma2: float, who: str) -> tuple[float, float]:
 
 
 def mp_density(lam: Any, n: int, m: int, sigma2: float = 1.0) -> Any:
-    """Compute the Marchenko-Pastur density at given eigenvalues.
+    """Evaluate the Marchenko-Pastur eigenvalue density at ``lam``.
 
-    Use it to draw a correlation matrix's spectrum against the curve pure
-    noise would give. For the edges alone, use :func:`mp_edge`.
+    Use it to overlay the theoretical noise spectrum against empirical
+    eigenvalues from :func:`spectral`. For the support bounds alone, use
+    :func:`mp_edge`.
 
     .. rubric:: Parameters
 
     ``lam``
-        An eigenvalue, or an array of them.
+        Scalar or array of eigenvalues.
     ``n``, ``m``, ``sigma2``
-        As for :func:`mp_edge`.
+        As in :func:`mp_edge`.
 
     .. rubric:: Returns
 
-    A float array of ``lam``'s shape, 0 outside the edges:
-
-    .. code-block:: text
-
-        (Q / (2 pi sigma2)) * sqrt((lam_plus - lam) * (lam - lam_minus)) / lam
-
-    with ``Q``, ``lam_plus`` and ``lam_minus`` those of :func:`mp_edge`.
+    Float64 array of ``lam``'s shape, equal to
+    ``(Q / (2 pi sigma2)) * sqrt((lam_plus - lam) * (lam - lam_minus)) / lam``
+    strictly inside ``(max(0, lam_minus), lam_plus)`` and ``0.0`` outside.
 
     .. rubric:: Raises
 
     ``ValueError``
-        As for :func:`mp_edge`.
+        As in :func:`mp_edge`.
 
     .. rubric:: Examples
 
@@ -1486,7 +1372,7 @@ def mp_density(lam: Any, n: int, m: int, sigma2: float = 1.0) -> Any:
 
     .. rubric:: See also
 
-    - :func:`mp_edge`, the edges.
+    - :func:`mp_edge`, support edges ``(lam_minus, lam_plus)``.
     """
     np = _np()
     lo, hi = _mp_edge(n, m, sigma2, "rheon.corr.mp_density")
@@ -1504,42 +1390,33 @@ def mp_density(lam: Any, n: int, m: int, sigma2: float = 1.0) -> Any:
 
 
 def signal_share(z_blocks: Any, n_kish_blocks: Any) -> Any:
-    """Estimate how much of a correlation's movement across blocks is not sampling noise.
+    """Estimate the fraction of across-block correlation variance exceeding sampling noise.
 
-    Use it to judge whether a correlation measured in each block, such as
-    each week, really moves, or moves no more than its sampling error would
-    make it. A share of 0 means the correlation moved no more than noise
-    would.
+    Use it to check whether block-by-block correlations genuinely vary over
+    time or fluctuate within their sampling variance; ``0.0`` indicates all
+    observed variation is consistent with noise.
 
     .. rubric:: Parameters
 
     ``z_blocks``
-        The Fisher ``z`` (:func:`to_z`) of each block's correlation: a
-        vector over ``B`` blocks for one pair, or a ``B x p`` array for
-        ``p`` pairs.
+        Fisher-``z`` correlations (:func:`to_z`) across ``B`` blocks: shape
+        ``(B,)`` for one pair or ``(B, p)`` for ``p`` pairs.
     ``n_kish_blocks``
-        Each block's sample size, a vector of ``B``: Kish's effective sample
-        size ``(sum w)**2 / sum w**2``, as
-        :meth:`~rheon.polars.ModelBank.gram`'s ``n_kish`` reports it, or a
-        plain block's row count. Not ``weight_sum``, which is a weight,
-        about half the Kish size in a steady state.
+        Length-``B`` sequence of per-block sample sizes: Kish's effective
+        sample size ``n_kish`` from :meth:`~rheon.polars.ModelBank.gram` (not
+        ``weight_sum``) or raw block row counts.
 
     .. rubric:: Returns
 
-    The share, per pair, with ``z_b`` and ``n_b`` block ``b``'s:
-
-    .. code-block:: text
-
-        clip(1 - mean_b(1 / (n_b - 3)) / var_b(z_b), 0, 1)
-
-    A scalar for a 1-d ``z_blocks`` (one pair), else an array of ``p``. The
-    share is ``nan`` where a block's sample size is 3 or less, whose ``z``
-    has no such variance, and with fewer than two blocks.
+    Scalar float (for 1-d ``z_blocks``) or length-``p`` array:
+    ``clip(1 - mean_b(1 / (n_b - 3)) / var_b(z_b), 0, 1)`` using ``ddof=1``.
+    Returns ``nan`` when ``B < 2`` or any block has ``n_b <= 3``.
 
     .. rubric:: Raises
 
     ``ValueError``
-        ``n_kish_blocks`` without one size per block.
+        ``len(n_kish_blocks)`` does not match the number of blocks in
+        ``z_blocks``.
 
     .. rubric:: Examples
 
@@ -1554,13 +1431,13 @@ def signal_share(z_blocks: Any, n_kish_blocks: Any) -> Any:
 
     .. rubric:: See also
 
-    - :func:`fisher_se`, the sampling error of one correlation.
+    - :func:`fisher_se`, sampling standard error for a single correlation.
 
     .. rubric:: Notes
 
-    ``1 / (n - 3)`` is the sampling variance of ``z``, so the ratio is the
-    share of the observed variance across blocks that sampling noise
-    explains, and one minus it is what is left.
+    Because Fisher's ``z`` has approximate sampling variance ``1 / (n - 3)``,
+    ``mean_b(1 / (n_b - 3)) / var_b(z_b)`` estimates the noise variance share
+    and one minus that ratio estimates the signal share.
     """
     np = _np()
     z = np.asarray(z_blocks, dtype=float)
@@ -1587,38 +1464,35 @@ def signal_share(z_blocks: Any, n_kish_blocks: Any) -> Any:
 def loss(
     fcst: Any, real: Any, kind: str = "qlike", *, mu: Any = None, n: int | None = None
 ) -> float:
-    """Score a forecast correlation matrix against the realized one.
+    """Score a predicted correlation or covariance matrix against a realized matrix.
 
-    Use it to compare forecasts of a correlation or covariance matrix, such
-    as two specs' ``ew_cov`` matrices against the matrix of the period that
-    followed: the lower the loss, the better the forecast. Three losses are
-    offered, each a proper scoring rule or a scaled error.
+    Use it to compare competing matrix predictions (such as two
+    :func:`rheon.spec.ew_cov` specs against a subsequent period's realized
+    matrix); lower values are better.
 
     .. rubric:: Parameters
 
     ``fcst``
-        The forecast ``F``: a ``k x k`` matrix, or a Gram or a closed
-        group's row, read as :func:`rheon.gram.correlation` reads
-        it, without the intercept (the module's docstring says why).
+        Predicted ``k x k`` matrix ``F``, :class:`~rheon.gram.Gram`, or
+        :meth:`~rheon.polars.ModelBank.closed_groups` row (Grams are read
+        without the intercept).
     ``real``
-        The realized matrix ``R``, in the same form and of the same shape.
+        Realized ``k x k`` matrix ``R`` in any accepted form with the same
+        shape as ``fcst``.
     ``kind``
-        ``"qlike"``, the default: the Gaussian quasi-likelihood loss,
-        shifted by its forecast-free constant so that it is 0 at
-        ``fcst == real`` and above 0 elsewhere. ``"z_mse"``: the squared
-        Fisher-``z`` error in units of its own sampling variance, which needs
-        ``n``. ``"minvar"``: Engle and Colacito's minimum-variance loss, the
-        realized variance of the portfolio the forecast would have held.
+        Loss rule: ``"qlike"`` (default, Gaussian quasi-likelihood shifted so
+        ``loss(R, R) == 0``), ``"z_mse"`` (variance-scaled squared Fisher-``z``
+        error; requires ``n``), or ``"minvar"`` (Engle-Colacito realized
+        variance of the minimum-variance portfolio built from ``F``).
     ``mu``
-        For ``"minvar"``, the expected returns that set the portfolio.
-        Default ``None``, a vector of ones.
+        Optional length-``k`` finite expected-return vector for ``"minvar"``.
+        Default ``None`` uses a vector of ones.
     ``n``
-        For ``"z_mse"``, the sample size behind the correlations, above 3:
-        the z's sampling variance is ``1 / (n - 3)``.
+        Sample size strictly above ``3`` required when ``kind="z_mse"``.
 
     .. rubric:: Returns
 
-    A float, by ``kind``:
+    Float loss:
 
     .. code-block:: text
 
@@ -1626,21 +1500,16 @@ def loss(
         z_mse   sum_{i<j} (z_ij(F) - z_ij(R))**2 * (n - 3)
         minvar  w' R w,    w = F^-1 mu / (mu' F^-1 mu)
 
-    It is ``nan`` where the loss is undefined: a forecast that is not
-    positive definite, so with no inverse or no minimum-variance portfolio;
-    under ``"qlike"`` a realized matrix that is not positive definite,
-    whose log determinant is not a number; under ``"minvar"`` one with a
-    negative eigenvalue, which gives a portfolio a negative variance; or a
-    zero denominator.
+    Returns ``nan`` when undefined (non-positive-definite ``F``; non-positive-
+    definite ``R`` under ``"qlike"``; indefinite ``R`` under ``"minvar"``; or
+    zero denominator).
 
     .. rubric:: Raises
 
     ``ValueError``
-        A ``kind`` that is none of the three; matrices of different shapes;
-        ``"z_mse"`` without ``n``, or with an ``n`` that is not a number
-        above 3; a ``mu`` without one finite value per column; an array that
-        is not square; a Gram column other than the intercept with no
-        variance.
+        Invalid ``kind``, mismatched shapes, missing or invalid ``n`` under
+        ``"z_mse"``, invalid ``mu``, non-square array, or zero-variance Gram
+        column.
 
     .. rubric:: Examples
 
@@ -1657,12 +1526,12 @@ def loss(
 
     .. rubric:: See also
 
-    - :func:`to_z`, the transform ``"z_mse"`` reads.
+    - :func:`to_z`, Fisher transform used by ``kind="z_mse"``.
 
     .. rubric:: Notes
 
-    ``"minvar"`` is smallest over ``F`` at ``F = R``, which is what makes it
-    a proper scoring rule for a covariance forecast.
+    Both ``"qlike"`` and ``"minvar"`` (Engle and Colacito, 2006) are minimized
+    at ``F = R``, making them proper scoring rules for covariance prediction.
     """
     np = _np()
     f = _matrix(fcst, "rheon.corr.loss", "fcst")
@@ -1755,36 +1624,35 @@ def loss(
 
 
 def epps_invert(gram_or_row: Any, *, lags: int) -> Any:
-    """Undo Epps attenuation over ``lags`` rows from lagged co-moments.
+    """Undo Epps attenuation over ``lags`` rows using lagged co-moments.
 
-    Use it on a correlation measured over fine intervals, which is too low
-    because two series do not move at the same instants (the Epps effect).
-    Toth and Kertesz's equation 12 undoes it by summing the lagged
-    cross-covariances over a coarser interval of ``lags`` rows.
+    Use it to recover coarse-interval correlation from fine-interval
+    :func:`rheon.spec.ew_cov` lagged co-moments when asynchronous updates bias
+    contemporaneous correlations toward zero. To align asynchronous ticks
+    before fitting instead, use :func:`rheon.polars.stream.refresh_time`.
 
     .. rubric:: Parameters
 
     ``gram_or_row``
-        A Gram from :meth:`~rheon.polars.ModelBank.gram`, or a closed
-        group's row, with ``lags`` and ``lag_comoments`` holding every lag
-        ``1 .. lags - 1``. Build it with ``rp.spec.ew_cov(...,
-        lags=list(range(1, lags)))``.
+        A :class:`~rheon.gram.Gram` from :meth:`~rheon.polars.ModelBank.gram`
+        or a :meth:`~rheon.polars.ModelBank.closed_groups` row containing
+        ``lags`` and ``lag_comoments`` for every lag ``1 .. lags - 1`` (built
+        with ``rp.spec.ew_cov(..., lags=list(range(1, lags)))``).
     ``lags``
-        The coarser interval, in rows, at least 1. ``lags = 1`` gives the
-        plain correlation.
+        Coarser horizon in rows, at least ``1`` (``lags=1`` returns the
+        contemporaneous correlation).
 
     .. rubric:: Returns
 
-    The ``k x k`` correlation matrix at scale ``lags``, over the input's
-    columns other than an intercept, with ``nan`` in the row and the
-    column of a column whose long-run variance at scale ``lags`` is not above
-    0: none, or one the lags make negative.
+    ``k x k`` float64 correlation matrix at horizon ``lags`` over non-intercept
+    columns, with ``nan`` on the row and column of any series whose implied
+    long-run variance at ``lags`` is non-positive.
 
     .. rubric:: Raises
 
     ``ValueError``
-        ``lags`` below 1, or a lag ``1 .. lags - 1`` missing from the input,
-        which the error names.
+        ``lags < 1`` or any lag in ``1 .. lags - 1`` is missing from
+        ``gram_or_row``.
 
     .. rubric:: Examples
 
@@ -1810,22 +1678,19 @@ def epps_invert(gram_or_row: Any, *, lags: int) -> Any:
 
     .. rubric:: See also
 
-    - :func:`rheon.gram.correlation`, the correlation at one row.
+    - :func:`rheon.gram.correlation`, contemporaneous single-row correlation.
+    - :func:`rheon.polars.stream.refresh_time`, tick alignment before fitting.
 
     .. rubric:: Notes
 
-    The weights are triangular, on the numerator and on both denominators
-    (writing ``L = lags``):
+    Implements Toth and Kertesz equation (12) with triangular Bartlett weights
+    over lags ``x = -(L - 1) .. (L - 1)`` (``L = lags`` and
+    ``C_{-x}[a, b] = C_x[b, a]``):
 
     .. code-block:: text
 
         rho_L[a, b] = sum_x (L - |x|) C_x[a, b]
                       / sqrt(sum_x (L - |x|) C_x[a, a] * sum_x (L - |x|) C_x[b, b])
-
-    over ``x = -(L-1) .. L-1``, with ``C_x`` the co-moments at lag ``x`` and
-    ``C_{-x}[a, b] = C_x[b, a]``. So the numerator is ``L C_0[a, b] +
-    sum_{l=1}^{L-1} (L - l) (C_l[a, b] + C_l[b, a])``, and each variance term
-    is ``L C_0[a, a] + 2 sum_l (L - l) C_l[a, a]``.
     """
     np = _np()
     from rheon import gram as _gram
@@ -1877,27 +1742,28 @@ def epps_invert(gram_or_row: Any, *, lags: int) -> Any:
 def fisher_se(
     n: float, rho: float | None = None, phi_a: float | None = None, phi_b: float | None = None
 ) -> float:
-    """Compute the standard error of a correlation's Fisher ``z``, or of the correlation itself.
+    """Compute the standard error of Fisher's ``z`` or of a sample correlation ``rho``.
 
-    Use it to judge whether a correlation differs from another, or from 0,
-    by more than its sampling error, on Fisher's ``z`` scale or on the
-    correlation's own. Give the two series' AR(1) coefficients to widen it
-    for autocorrelated series.
+    Use it to evaluate whether a correlation differs from zero or from another
+    estimate beyond sampling noise, optionally inflated for AR(1)
+    autocorrelation in both series.
 
     .. rubric:: Parameters
 
     ``n``
-        The number of observations the correlation is estimated from.
+        Number of observations (or Kish effective sample size).
     ``rho``
-        Default ``None``, the standard error of Fisher's ``z``. Given, the
-        delta-method error of the correlation ``rho`` itself, from -1 to 1.
+        Optional correlation in ``[-1, 1]``. Default ``None`` returns the
+        standard error of Fisher's ``z``; setting ``rho`` multiplies by
+        ``1 - rho**2`` (delta-method standard error of ``rho``).
     ``phi_a``, ``phi_b``
-        The two series' AR(1) coefficients, given together or not at all.
-        Given, the error is inflated for the pair's autocorrelation (Notes).
+        Optional pair of AR(1) coefficients (must be passed together with
+        ``-1 < phi_a * phi_b < 1``) inflating the standard error for linear
+        serial dependence (see Notes).
 
     .. rubric:: Returns
 
-    A float:
+    Float standard error:
 
     .. code-block:: text
 
@@ -1905,14 +1771,13 @@ def fisher_se(
            * (1 - rho**2)                                     # with rho
            * sqrt((1 + phi_a phi_b) / (1 - phi_a phi_b))      # with both phi
 
-    It is ``nan`` at ``n <= 3``.
+    Returns ``nan`` when ``n <= 3``.
 
     .. rubric:: Raises
 
     ``ValueError``
-        A ``rho`` outside ``[-1, 1]``, one ``phi`` without the other, since
-        the inflation is a property of the pair, or ``phi_a * phi_b``
-        outside ``(-1, 1)``, at any ``n``.
+        ``rho`` outside ``[-1, 1]``, only one of ``phi_a`` / ``phi_b`` given,
+        or ``phi_a * phi_b`` outside ``(-1, 1)``.
 
     .. rubric:: Examples
 
@@ -1927,18 +1792,15 @@ def fisher_se(
 
     .. rubric:: See also
 
-    - :func:`to_z`, the ``z`` this is the error of.
-    - :func:`signal_share`, the same sampling error against a correlation's
-      movement across blocks.
+    - :func:`to_z`, Fisher ``z`` transform.
+    - :func:`signal_share`, block-level variance share above sampling noise.
 
     .. rubric:: Notes
 
-    The AR(1) inflation follows from Bartlett's formula, ``Var(r) ~ (1/n)
-    sum_k rho_a(k) rho_b(k)``, and the geometric series ``1 + 2 sum_{k>=1}
-    (phi_a phi_b)**k``. It holds under a true cross-correlation of 0 and
-    linear dependence. It is not valid under ARCH-type innovations, where
-    the variance of a sample correlation depends on the fourth moments and
-    this understates it.
+    The AR(1) inflation follows Bartlett's formula under zero true cross-
+    correlation and linear dependence; under ARCH-type conditional
+    heteroskedasticity, fourth-moment effects widen true sampling variance
+    beyond this formula.
     """
     if rho is not None and not -1.0 <= rho <= 1.0:
         msg = (
@@ -1971,11 +1833,12 @@ def fisher_se(
 
 
 def _label_unstable() -> None:
-    """Every public function, labelled unstable:
-    each call raises :class:`rheon.UnstableWarning` under
-    ``RHEON_WARN_UNSTABLE=1``, once however many of the others it
-    runs. By name from ``__all__``, so a function added or renamed is
-    labelled with the rest; a constant listed there is left as it is."""
+    """Wrap every public callable in ``__all__`` with :func:`unstable`.
+
+    Under ``RHEON_WARN_UNSTABLE=1``, each top-level call raises
+    :class:`rheon.UnstableWarning` once even if it invokes sibling functions;
+    non-callable constants in ``__all__`` are left unchanged.
+    """
     here = globals()
     for name in __all__:
         if callable(here[name]):

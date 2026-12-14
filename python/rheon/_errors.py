@@ -1,15 +1,15 @@
-"""This library's own exception classes.
+"""Exception hierarchy for rheon.
 
-Each is a subclass of the one class the problem calls for, which its docstring
-names: :class:`WrongTypeError` is a ``TypeError``, :class:`RefusedValueError` a
-``ValueError`` and :class:`OutputColumnNotFoundError` a
+Each exception inherits from the standard Python class matching the failure:
+:class:`WrongTypeError` subclasses ``TypeError``, :class:`RefusedValueError`
+subclasses ``ValueError``, and :class:`OutputColumnNotFoundError` subclasses
 :class:`ColumnNotFoundError`.
 
-These need no Polars. ``rheon.polars`` adds a subclass of
-:class:`ColumnNotFoundError` and of :class:`OutputColumnNotFoundError` that
-is Polars' ``ColumnNotFoundError`` too (``rheon/polars/_errors.py``), and
-raises those, so an ``except`` on Polars' class catches what a Polars call
-of this library raises.
+This module requires no Polars installation. Importing :mod:`rheon.polars`
+activates Polars-parented subclasses of :class:`ColumnNotFoundError` and
+:class:`OutputColumnNotFoundError` (defined in ``rheon.polars._errors``) that
+also inherit from ``polars.exceptions.ColumnNotFoundError``, so handlers
+catching either class catch missing-column errors raised on Polars paths.
 """
 
 # Nothing here imports the rest of the package, so the extension can raise
@@ -44,24 +44,26 @@ def flavoured(name: str) -> type[Exception]:
 
 
 class ColumnNotFoundError(ValueError):
-    """The error raised when a column a call reads is not in its input.
+    """Exception raised when a required column is missing from the input frame.
 
-    For a column a spec reads, its message names the spec, the role the
-    column plays (target, feature, clock, session, weight, group or label)
-    and the column, and lists the input's columns. ``rp.stream.embargo``
-    and ``rp.stream.refresh_time`` raise it too, for a column they name.
-    ``rp.stream.with_windows`` raises a plain ``ValueError`` instead.
-    ``rp.eval`` raises it for a missing ``group``, ``clock`` or ``weight``
-    column, and for a target column when ``spec`` is the spec dict; a
-    plain ``ValueError`` when ``spec`` is the spec's name alone.
+    Use this class (or ``ValueError``) to catch missing-column errors raised
+    by :class:`~rheon.polars.ModelBank`, :mod:`rheon.polars.stream`, and
+    :mod:`rheon.polars.eval`. For a missing spec output column, catch its
+    subclass :class:`OutputColumnNotFoundError`.
 
-    It is a ``ValueError``, the class of every other value the bank
-    refuses. ``rp.ColumnNotFoundError``, the class ``rheon.polars`` raises,
-    is a subclass of this one and of Polars' ``ColumnNotFoundError``, which
-    Polars raises for a column a query names that its input does not have.
-    So ``except rheon.ColumnNotFoundError``, ``except
-    rp.ColumnNotFoundError``, Polars' class and ``ValueError`` each catch
-    what a call of ``rheon.polars`` raises.
+    For spec inputs, the message names the spec, the column's role (target,
+    feature, clock, session, weight, group, or ``label``), the missing column,
+    and the columns present. :func:`rheon.polars.stream.embargo` and
+    :func:`rheon.polars.stream.refresh_time` raise this error for missing
+    clock or group columns, while :func:`rheon.polars.stream.with_windows`
+    raises a plain ``ValueError``. :mod:`rheon.polars.eval` raises it for a
+    missing ``group``, ``clock``, or ``weight`` column, and for a missing
+    target column when ``spec`` is a spec dict (raising a plain ``ValueError``
+    when ``spec`` is a string).
+
+    When :mod:`rheon.polars` is imported, Polars calls raise
+    :class:`rheon.polars.ColumnNotFoundError`, which inherits from this class,
+    ``ValueError``, and ``polars.exceptions.ColumnNotFoundError``.
 
     .. rubric:: Examples
 
@@ -83,17 +85,20 @@ class ColumnNotFoundError(ValueError):
 
     .. rubric:: See also
 
-    - :class:`OutputColumnNotFoundError`, for a spec's output column that a
-      scoring function's frame does not have.
+    - :class:`OutputColumnNotFoundError`, for a missing spec output column in
+      :mod:`rheon.polars.eval`.
+    - :class:`rheon.polars.ColumnNotFoundError`, the Polars-parented subclass.
     """
 
 
 class OutputColumnNotFoundError(ColumnNotFoundError):
-    """The error raised when a spec's output column is not in the frame a scoring function reads.
+    """Exception raised when a spec's output column is missing from an evaluated frame.
 
-    It is a :class:`ColumnNotFoundError`, so ``ValueError`` catches it,
-    and, from ``rheon.polars``, Polars' own ``ColumnNotFoundError``, as they
-    catch any other missing column.
+    Use this class to handle missing model output columns separately from
+    missing input columns. It inherits from :class:`ColumnNotFoundError` (and
+    on Polars paths from ``polars.exceptions.ColumnNotFoundError``), so
+    handlers catching :class:`ColumnNotFoundError` or ``ValueError`` also
+    catch it.
 
     .. rubric:: Examples
 
@@ -113,18 +118,19 @@ class OutputColumnNotFoundError(ColumnNotFoundError):
 
     .. rubric:: See also
 
-    - :func:`rheon.polars.eval.metrics` and the other scoring functions of
-      :mod:`rheon.polars.eval`, which raise it.
+    - :func:`rheon.polars.eval.metrics` and the other scoring functions in
+      :mod:`rheon.polars.eval`.
+    - :class:`ColumnNotFoundError`, its parent class for any missing column.
     """
 
 
 class WrongTypeError(TypeError):
-    """The error raised for a value of the wrong type.
+    """Exception raised when an argument or column has an unsupported type.
 
-    The value may be a float where a whole number is needed, one spec where
-    a list of them is, a text column where a number is, or a ``UInt128``
-    column, which rheon cannot read. It is a ``TypeError``, the
-    class for a value of the wrong type.
+    Raised for type mismatches such as a float where an integer is required, a
+    single spec dict where a list of specs is required, a string column where
+    a numeric column is required, or an unsupported Polars dtype such as
+    ``UInt128``. It inherits from ``TypeError``.
 
     .. rubric:: Examples
 
@@ -142,17 +148,17 @@ class WrongTypeError(TypeError):
 
     .. rubric:: See also
 
-    - :class:`RefusedValueError`, its counterpart for a value out of range.
+    - :class:`RefusedValueError`, for out-of-range values or incompatible
+      parameter combinations.
     """
 
 
 class RefusedValueError(ValueError):
-    """The error raised for a refused value.
+    """Exception raised when a parameter value or combination of settings is refused.
 
-    The value is out of range, or a combination of settings is refused, such
-    as ``reverse=True`` with no ``window_size`` to end the rows read ahead.
-    It is a ``ValueError``, the class for a value out of range
-    or a combination refused.
+    Raised when a numeric setting falls outside its valid domain or when two
+    settings conflict, such as ``reverse=True`` without ``window_size``. It
+    inherits from ``ValueError``.
 
     .. rubric:: Examples
 
@@ -169,6 +175,5 @@ class RefusedValueError(ValueError):
 
     .. rubric:: See also
 
-    - :class:`WrongTypeError`, its counterpart for a value of the wrong
-      type.
+    - :class:`WrongTypeError`, for values or columns of the wrong type.
     """

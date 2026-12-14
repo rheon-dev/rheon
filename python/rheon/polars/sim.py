@@ -1,40 +1,38 @@
-"""A seeded simulator of streams whose correlation changes by regime.
+"""Seeded simulator of streams with regime-switching correlation structure.
 
-The detectors in this library (``deco``, ``hmm``, ``corrchange``, ``bocpd``)
-make claims about streams whose correlation structure changes. Such a claim can
-only be measured against data whose truth is known. :func:`regimes` produces
-that data from one seed, and hands back the truth beside it. The truth has to
-include the awkward parts of real streams, and each is a parameter:
+Use :func:`regimes` to benchmark correlation-regime detectors
+(:func:`rheon.spec.deco`, :func:`rheon.spec.hmm`,
+:func:`rheon.spec.corrchange`, :func:`rheon.spec.bocpd`) against known ground
+truth that includes realistic stream artifacts:
 
 .. list-table::
    :header-rows: 1
    :widths: 50 50
 
-   * - the awkward part
-     - the parameter
-   * - series that report at their own times
+   * - Stream artifact
+     - Parameter
+   * - Asynchronously reporting series
      - ``async_rates``
-   * - levels observed with additive noise
+   * - Additive observation noise on levels
      - ``noise``
-   * - autocorrelated increments
+   * - Autocorrelated increments
      - ``phi``
-   * - a scale that moves with the regime
+   * - Regime-dependent volatility scale
      - ``scale_state``
-   * - a periodic pattern in the correlation
+   * - Periodic correlation attenuation
      - ``cycle_profile``, ``cycle_rows``
-   * - an activity clock
+   * - Activity-driven clock
      - ``activity``
 
-Everything is drawn from ``numpy.random.default_rng(seed)`` in one order, so
+All draws come from ``numpy.random.default_rng(seed)`` in a fixed order, so
 two calls with the same seed give byte-identical frames under one numpy
-version. numpy's ``Generator`` makes no promise across versions. The module
-needs numpy, an optional extra of this package
-(``pip install rheon[numpy]``), and nothing else.
+version (numpy's ``Generator`` makes no cross-version promise). Requires the
+optional ``numpy`` extra (``pip install rheon[numpy]``).
 
 .. warning::
-    This module is considered **unstable**: its keywords, its frames and the
-    draws behind them may change in any release without that counting as a
-    breaking change. Under ``RHEON_WARN_UNSTABLE=1`` each call issues
+    This module is considered **unstable**: its keywords, frames, and
+    underlying draws may change in any release without counting as a breaking
+    change. Under ``RHEON_WARN_UNSTABLE=1``, each call issues
     :class:`rheon.UnstableWarning`.
 """
 
@@ -215,118 +213,102 @@ def regimes(
     activity: tuple[float, float] | None = None,
     seed: int = 0,
 ) -> dict[str, pl.DataFrame]:
-    """Simulate a stream of ``m`` series whose correlation changes by regime, with
-    its truth.
+    """Simulate a stream of ``m`` series with regime-switching correlation and return ground truth.
 
-    Use it to measure a detector of changing correlation, such as ``deco``,
-    ``hmm``, ``corrchange`` or ``bocpd``, against data whose regimes are known.
-    For a stream with a planted relation to a target, build the frame with
-    numpy, as `Example data
-    <https://github.com/rheon-dev/rheon/blob/main/docs/EXAMPLE-DATA.md>`_ does.
+    Use it to evaluate changing-correlation detectors (:func:`rheon.spec.deco`,
+    :func:`rheon.spec.hmm`, :func:`rheon.spec.corrchange`,
+    :func:`rheon.spec.bocpd`) against known regimes. For a stream with a
+    planted feature-target relationship, construct the frame directly with
+    numpy as shown in `Example data
+    <https://github.com/rheon-dev/rheon/blob/main/docs/EXAMPLE-DATA.md>`_.
 
     .. rubric:: Parameters
 
     ``m``
-        The number of series, at least 2.
+        Number of series, at least ``2``.
     ``states``
-        The ``K`` regimes' correlations: ``K`` correlation matrices (``m x m``,
-        unit diagonal, positive semi-definite), or ``K`` floats, each an
-        equicorrelation, the one correlation of every pair.
+        The ``K`` regime correlation structures: either ``K`` positive
+        semidefinite ``m x m`` correlation matrices with unit diagonal, or
+        ``K`` equicorrelation scalars in ``(-1 / (m - 1), 1)``.
     ``transition``
-        The ``K x K`` matrix of probabilities, each row summing to 1, that
-        draws the state of each block from the block before it.
+        ``K x K`` Markov transition matrix whose rows are non-negative and sum
+        to ``1``.
     ``n_blocks``, ``rows_per_block``
-        The number of blocks, and the rows in each, each at least 1. A block
-        holds one state.
+        Number of blocks and rows per block, each at least ``1``. Each block
+        holds one regime state.
     ``durations``
-        One block count of at least 1 per state. Given, each state lasts
-        exactly that many blocks, and the next state is drawn from
-        ``transition`` with its diagonal removed: the recurring-state design.
-        Default ``None``: each block's state is drawn from ``transition``.
+        Optional sequence of ``K`` positive integer block counts. When set,
+        each state lasts exactly ``durations[s]`` blocks and the next state is
+        drawn from ``transition`` with its diagonal removed (recurring-state
+        design). Default ``None`` draws each block from ``transition``.
     ``design``, ``smooth_rows``
-        ``"step"`` (the default) switches at the block boundary. ``"smooth"``
-        moves the correlation matrix linearly over ``smooth_rows`` rows
-        centered on the boundary: row ``t`` follows
-        ``(1 - mix) R_before + mix R_after``, the states of the blocks before
-        and after the boundary, on both sides of it. ``smooth_rows`` defaults
-        to 0, which switches at the boundary as ``"step"`` does.
+        ``"step"`` (default) switches abruptly at block boundaries.
+        ``"smooth"`` blends the pre- and post-boundary correlation matrices
+        linearly as ``(1 - mix) R_before + mix R_after`` over ``smooth_rows``
+        rows centered on each boundary (``smooth_rows=0`` behaves as
+        ``"step"``).
     ``phi``
-        The coefficient of each series' AR(1) filter, one number for all or one
-        per series, each above -1 and below 1. Default 0: no filter.
+        AR(1) coefficient for all series (scalar) or per series (length ``m``),
+        each strictly in ``(-1, 1)``. Default ``0.0`` applies no AR filter.
     ``scale_state``
-        The returns' scale per state, as the exponent of its multiplier, with
-        ``s_t`` the row's state index. One number gives the multiplier
-        ``exp(scale_state * s_t)``, so a positive number makes the scale rise
-        with the state index. A
-        list gives one exponent per state, and the multiplier
-        ``exp(scale_state[s_t])``. Default 0: one scale.
+        Log-volatility multiplier per state. A scalar scales state ``s_t`` by
+        ``exp(scale_state * s_t)``; a sequence of length ``K`` scales by
+        ``exp(scale_state[s_t])``. Default ``0.0`` keeps unit scale.
     ``async_rates``
-        The expected reports per row of each series, each above 0, one per
-        series. A row where series ``i`` reported nothing carries null for
-        ``x_i``. Default ``None``: every series reports on every row.
+        Optional length-``m`` sequence of positive Poisson report rates per
+        row. Rows where series ``i`` has zero reports contain null in ``x_i``.
+        Default ``None`` reports every series on every row.
     ``noise``
-        The standard deviation of the noise added to each observed level.
-        Default 0: none.
+        Non-negative finite standard deviation of additive Gaussian noise on
+        observed levels. Default ``0.0``.
     ``cycle_profile``, ``cycle_rows``
-        ``cycle_rows`` multipliers, each above 0 and at most 1, applied to the
-        off-diagonal of ``R_t`` at row ``t mod cycle_rows``: a mix toward the
-        identity, so the matrix stays positive semi-definite. ``cycle_rows``
-        defaults to ``rows_per_block``, and sets ``session = t // cycle_rows``.
-        Default ``None``: no cycle.
+        Optional length-``cycle_rows`` multipliers in ``(0, 1]`` scaling
+        off-diagonal entries of ``R_t`` at row ``t mod cycle_rows`` (mixing
+        toward the identity so positive semidefiniteness is preserved).
+        ``cycle_rows`` defaults to ``rows_per_block`` and defines
+        ``session = t // cycle_rows``. Default ``None`` applies no cycle.
     ``activity``
-        ``(mean, shape)``, both above 0, for a Gamma-distributed activity per
-        row whose mean
-        is scaled by the row's scale multiplier. ``clock`` is then the
-        cumulative activity. Default ``None``: ``clock`` is the row index.
+        Optional ``(mean, shape)`` pair of positive numbers drawing Gamma
+        row activity scaled by each row's volatility multiplier, setting
+        ``clock`` to cumulative activity. Default ``None`` sets ``clock`` to
+        the row index.
     ``seed``
-        The seed of ``numpy.random.default_rng``. Default 0.
+        Seed passed to ``numpy.random.default_rng``. Default ``0``.
 
     .. rubric:: Returns
 
-    A ``dict`` of three frames, ``"rows"``, ``"truth_rows"`` and
-    ``"truth_blocks"``:
+    A ``dict`` of three ``DataFrame`` objects:
 
     ``rows``
-        What a consumer sees: ``entity``, the constant ``"sim"``; ``t``, the
-        row index; ``clock``; ``session``, ``t // cycle_rows`` (the block
-        index unless ``cycle_rows`` is given); the levels ``x_1 .. x_m``
-        (null where a series did not report); and ``activity`` (null
-        without ``activity``).
+        Observed stream: ``entity`` (constant ``"sim"``), ``t`` (row index),
+        ``clock``, ``session`` (``t // cycle_rows``), observed levels
+        ``x_1 .. x_m`` (null where unreported), and ``activity`` (``Float64``,
+        null without ``activity``).
     ``truth_rows``
-        Per row: ``t``, ``block``, ``state``, ``scale_mult`` and ``mix``, the
-        weight of the later block's state in the row's blend: 0 away from a
-        boundary, rising to 1 across it.
+        Per-row ground truth: ``t``, ``block``, ``state``, ``scale_mult``, and
+        ``mix`` (the weight on the post-boundary state across smooth
+        transitions, ``0.0`` away from boundaries).
     ``truth_blocks``
-        Per block: ``block``, ``state``, ``n_rows``, and ``corr``, the block's
-        innovation correlation matrix as ``vech``, its upper triangle with the
-        diagonal, row by row: the correlation of the shocks ``eps`` that
-        drive the series, which is the return correlation only where the
-        series' ``phi`` are equal (Notes). That matrix is the mean over the
-        block's rows of the states' matrices, before ``cycle_profile`` mixes
-        them toward the identity.
+        Per-block ground truth: ``block``, ``state``, ``n_rows``, and ``corr``,
+        the block's innovation correlation matrix packed as ``vech`` (upper
+        triangle including diagonal, row by row)—the correlation of shocks
+        ``eps`` driving the series, which equals the return correlation only
+        when all series share ``phi`` (see Notes). Each block's matrix is the
+        mean of its rows' state matrices before ``cycle_profile`` mixes them
+        toward the identity.
 
     .. rubric:: Raises
 
+    :class:`~rheon.WrongTypeError`
+        ``durations`` contains non-integer or boolean entries, or ``noise`` is
+        not a real number.
     ``ValueError``
-        When:
-
-        - ``m`` is below 2, or ``n_blocks`` or ``rows_per_block`` is below 1;
-        - a state is not a correlation matrix of ``m`` series, or an
-          equicorrelation is not above ``-1 / (m - 1)`` and below 1;
-        - ``transition`` is not ``K x K``, or a row is not probabilities that
-          sum to 1, or ``durations`` does not give one count of at least 1 per
-          state;
-        - ``design`` is neither ``"step"`` nor ``"smooth"``;
-        - a ``phi`` is not above -1 and below 1, or a ``phi`` or
-          ``scale_state`` list has the wrong length;
-        - ``cycle_rows`` is below 1, or ``cycle_profile`` has the wrong length
-          or a multiplier not above 0 and at most 1;
-        - ``activity`` is not two numbers above 0, or ``async_rates`` is not
-          ``m`` rates above 0.
+        Invalid ``m``, ``n_blocks``, ``rows_per_block``, ``states``,
+        ``transition``, ``durations``, ``design``, ``noise``, ``phi``,
+        ``scale_state``, ``cycle_rows``, ``cycle_profile``, ``activity``, or
+        ``async_rates``.
     ``ModuleNotFoundError``
-        numpy is not installed.
-    :class:`~rheon.UnstableWarning`
-        A warning, under ``RHEON_WARN_UNSTABLE=1``, on each call.
+        ``numpy`` is not installed.
 
     .. rubric:: Examples
 
@@ -347,34 +329,36 @@ def regimes(
 
     .. rubric:: See also
 
-    - ``rp.spec.deco``, ``rp.spec.hmm``, ``rp.spec.corrchange`` and
-      ``rp.spec.bocpd``, the detectors it is made to measure.
-    - :func:`rheon.polars.stream.refresh_time`, to put the series on a
-      refresh grid: under ``async_rates``, unpivot ``rows`` to long form and drop the
-      nulls to feed it.
+    - :func:`rheon.spec.deco`, :func:`rheon.spec.hmm`,
+      :func:`rheon.spec.corrchange`, and :func:`rheon.spec.bocpd`, the
+      detectors this simulator evaluates.
+    - :func:`rheon.polars.stream.refresh_time`, to align asynchronous draws
+      (unpivot ``rows`` to long form and drop nulls first).
     - `Regimes: what the detectors find, measured
       <https://github.com/rheon-dev/rheon/blob/main/docs/REGIMES.md>`_.
 
     .. rubric:: Notes
 
-    The latent returns are ``eps_t ~ N(0, R_t)``, filtered to
-    ``y_it = phi_i y_i,t-1 + eps_it`` and scaled by ``exp(scale_state * s_t)``
-    (``exp(scale_state[s_t])`` for a list).
-    The observed series are their levels, the cumulative sums, plus noise. The
-    truth it reports is the innovation correlation: an AR filter moves the
-    return correlation of a pair with unequal ``phi``, which is what
-    :func:`rheon.corr.fisher_se`'s inflation is about.
+    Latent shocks ``eps_t ~ N(0, R_t)`` pass through the AR(1) filter
+    ``y_it = phi_i y_{i,t-1} + eps_it`` and are scaled by
+    ``exp(scale_state * s_t)`` (or ``exp(scale_state[s_t])``). Observed series
+    are cumulative sums of ``y_t`` plus Gaussian noise of standard deviation
+    ``noise``. Reported ground truth is the innovation correlation: unequal
+    ``phi`` across series shifts return correlation relative to innovation
+    correlation (see :func:`rheon.corr.fisher_se`).
 
-    A convex combination of two correlation matrices is one, so every matrix
-    along a ``"smooth"`` boundary is valid. Noise on the level is what the
-    literature models, and it makes the observed return an MA(1) with a
-    negative first autocorrelation, the microstructure effect ``rcov`` exists
-    to undo. Under ``async_rates``, last-observation sampling is one
-    ``forward_fill`` away.
+    Convex combinations of correlation matrices stay positive semidefinite, so
+    every matrix across a ``"smooth"`` boundary is valid. Additive noise on
+    levels induces MA(1) microstructure noise with negative first-lag
+    autocorrelation in returns, which :func:`rheon.spec.rcov` is designed to
+    remove. Under ``async_rates``, last-observation-carried-forward sampling is
+    a single ``forward_fill`` away.
 
-    Everything is drawn from ``numpy.random.default_rng(seed)`` in one order,
-    so two calls with the same seed give byte-identical frames under one numpy
-    version. numpy's ``Generator`` makes no promise across versions.
+    All draws come from ``numpy.random.default_rng(seed)`` in one order, so two
+    calls with the same seed give byte-identical frames under one numpy
+    version (numpy's ``Generator`` makes no cross-version promise). Under
+    ``RHEON_WARN_UNSTABLE=1``, each call issues
+    :class:`~rheon.UnstableWarning`.
     """
     np = _np()
     if m < 2:
