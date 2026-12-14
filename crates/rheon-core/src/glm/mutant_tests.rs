@@ -172,7 +172,8 @@ fn a_refit_that_cannot_solve_is_failed_and_counted() {
         ridge: 1e-300,
         ..cfg_of(GlmFamily::Poisson, 1, 3)
     })
-    .unwrap();
+    .unwrap()
+    .unlevelled();
     // The refit is the third row's: it adds one to that row's own failure.
     for (w, failures) in [(1.0, 1), (3.0, 2), (12.0, 4)] {
         m.step(&[1.0], &[Some(1.0)], 1.0, w);

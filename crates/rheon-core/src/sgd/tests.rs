@@ -900,6 +900,7 @@ fn the_folded_gradient_check_is_the_short_circuit_verdict() {
                 1.0,
                 0.1,
                 clip,
+                true,
                 squared.then_some(&zeros)
             ));
             assert!(any_form(&beta, &z, 2.0, 1.0, 0.1, clip, squared));
@@ -913,8 +914,16 @@ fn the_folded_gradient_check_is_the_short_circuit_verdict() {
                         // A clipped infinity or 2e200: finite, its square not.
                         !squared
                     };
-                    let got =
-                        slopes_usable(&beta, &z, 2.0, 1.0, 0.1, clip, squared.then_some(&zeros));
+                    let got = slopes_usable(
+                        &beta,
+                        &z,
+                        2.0,
+                        1.0,
+                        0.1,
+                        clip,
+                        true,
+                        squared.then_some(&zeros),
+                    );
                     assert_eq!(
                         got, want,
                         "squared {squared}, clip {clip}, slot {pos}: {bad}"
@@ -949,14 +958,14 @@ fn the_one_pass_step_is_the_two_pass_check_and_update() {
                         z[pos] = v;
                     }
                     let (d, w, lr) = (1.5 * lcg(&mut s), 0.5 + lcg(&mut s).abs(), 0.01);
-                    let want_ok = slopes_usable(&beta, &z, d, w, l2, clip, None);
+                    let want_ok = slopes_usable(&beta, &z, d, w, l2, clip, true, None);
                     let mut want = beta.clone();
                     for (b, &zi) in want.iter_mut().zip(&z) {
-                        let g = (d * zi * w + l2 * *b).clamp(-clip, clip);
+                        let g = (d * zi).clamp(-clip, clip) * w + (l2 * *b).clamp(-clip, clip);
                         *b -= lr * g;
                     }
                     let mut next = vec![0.0; k];
-                    let ok = slopes_stepped(&beta, &z, d, w, (l2, clip, lr), &mut next);
+                    let ok = slopes_stepped(&beta, &z, d, w, (l2, clip, lr), true, &mut next);
                     assert_eq!(ok, want_ok, "clip {clip}, l2 {l2}, {bad:?} at {pos}");
                     if ok {
                         let bits = |v: &[f64]| v.iter().map(|x| x.canon_bits()).collect::<Vec<_>>();
@@ -1067,6 +1076,7 @@ fn the_folded_check_decides_at_the_overflow_edge_of_each_term() {
             w,
             l2,
             clip,
+            true,
             sq.then_some(&[0.0; 2]),
         );
         assert_eq!(got, want, "case {i}");
@@ -2543,4 +2553,49 @@ fn grown_bytes_is_the_sketches_and_refit_buffers() {
     }
     let b = m.grown_bytes().expect("held");
     assert!(b > 1, "{b}");
+}
+
+/// GLF-06: clipping the unweighted per-unit gradient before multiplying by the
+/// row weight keeps `weight = 1e4` invariant under `half_life`-derived rates
+/// instead of clipping `d * z * 1e4` at `1e3` and slowing break recovery 10×.
+#[test]
+fn glf06_clip_before_weight_preserves_high_weight_break_tracking() {
+    let run = |w: f64, clip: f64| {
+        let mut c = cfg(1, SgdLoss::Squared);
+        c.decay = Decay::Halflife(30.0);
+        c.schedule = LearningRate::InvScaling { power: 1.0 };
+        c.learning_rate = 1.0;
+        c.clip_gradient = clip;
+        c.standardize = true;
+        c.target_spread = true;
+        c.min_weight = 0.0;
+        let mut m = Sgd::new(c).unwrap();
+        let mut last = f64::NAN;
+        for t in 0..300 {
+            let x = ((t * 7 % 13) as f64 - 6.0) / 3.0;
+            let slope = if t < 150 { 1.0 } else { -2.0 };
+            let y = 0.5 + slope * x;
+            last = m
+                .step(&[x], &[Some(y)], if t == 0 { 0.0 } else { 1.0 }, w)
+                .pred[0];
+        }
+        (last, m.coefficients()[0].clone())
+    };
+    let (p1, b1) = run(1.0, 1e3);
+    let (p4, b4) = run(1e4, 1e3);
+    let (p4_inf, b4_inf) = run(1e4, f64::INFINITY);
+    // At w = 1e4 on normal residuals, default clip=1e3 must not bite at all.
+    assert_eq!(
+        p4.to_bits(),
+        p4_inf.to_bits(),
+        "clip=1e3 bit on weight=1e4: p4={p4} vs p4_inf={p4_inf}, b4={b4:?} vs b4_inf={b4_inf:?}"
+    );
+    assert!(
+        (p1 - p4).abs() < 0.05,
+        "weight 1 vs 1e4 diverged: p1={p1}, p4={p4}, b1={b1:?}, b4={b4:?}"
+    );
+    assert!(
+        (b4[1] - (-2.0)).abs() < 0.15,
+        "weight 1e4 failed to track break: b4={b4:?}"
+    );
 }

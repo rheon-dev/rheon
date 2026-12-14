@@ -149,7 +149,12 @@ def glm(
         nothing, never open the gate. A feature with no spread over the
         target's rows has no scale, so a row off its one value is withheld
         whatever ``R``, and a row at it is not. ``φ`` is 1 for the Poisson
-        and the binomial. For the Gamma and the Tweedie it is estimated, since
+        and the binomial; when observed event counts are small, the gate
+        bounds plug-in Fisher information by the observed weighted event
+        count (using the trigamma variance ``1 / (m - 1/2)`` for Poisson
+        and ``1 / (m_1 - 1/2) + 1 / (m_0 - 1/2)`` for binomial) so an
+        upward-biased mean estimate cannot understate its own standard
+        error. For the Gamma and the Tweedie it is estimated, since
         a limit at ``φ = 1`` would mean another thing on every stream (and
         under the Tweedie depend on the target's units). The estimate is the
         family's own, from each row's unit deviance at the fit before it,
@@ -176,15 +181,17 @@ def glm(
         the true ``φ`` on at most 1.4% of the rows at any count for the
         Gamma at a coefficient of variation of 2, 2.6% at 1 and 3.6% at 0.5
         (4.5% at 0.90 against its 10%), so it holds its stated confidence
-        from the first rows on. On a sparse Tweedie (``p = 1.1``, ``φ = 4``,
-        70% of targets 0) the mean deviance reads low, as the Poisson's
-        does at small means: the bound alone fell under ``φ`` on 7.5% of
-        the rows past a count of 50, and the Pearson floor carries the
-        reading there. A Tweedie's dispersion starts at its first positive
-        target: zeros alone fix ``μ^(2 - p) / φ``, not ``φ``, and their
-        deviance falls to 0 as the fit follows them down. Until a positive
-        target its rows are withheld, and a refit whose rows hold none does
-        not start the sums.
+        from the first rows on. On a sparse compound-Poisson Tweedie
+        (``1 < p < 2``), where the mean saddlepoint deviance understates
+        ``φ`` when zeros dominate, the gate also computes the exact
+        compound-Poisson zero-fraction dispersion estimate and its
+        chi-square upper bound at ``dispersion_confidence``, taking the
+        larger of the deviance bound and the zero-fraction bound. A
+        Tweedie's dispersion starts at its first positive target: zeros
+        alone fix ``μ^(2 - p) / φ``, not ``φ``, and their deviance falls
+        to 0 as the fit follows them down. Until a positive target its rows
+        are withheld, and a refit whose rows hold none does not start the
+        sums.
         ``max_error_inflation`` and ``emit_error_inflation`` read the per-row
         factor ``sqrt(1 + W(η̂(x)) s²)`` (off by default); ``max_se``,
         ``dispersion_confidence`` and ``emit_se_eta`` set and show the gate.
@@ -558,8 +565,14 @@ def glm(
     the link of their mean, and rebuilds ``G`` at that fit. The buffer is
     then freed. While it fills under the log and logit links beside an
     intercept, each target first waits until its rows identify its level
-    ``g(ȳ)`` to within ``max_se`` (1 by default, so a target in large or
-    small units starts at its own scale rather than at ``η = 0``), and then
+    ``g(ȳ)`` to within ``max_se`` (1 by default, requiring at least two
+    effective events for Poisson/binomial counts, so a target in large or
+    small units starts at its own scale rather than at ``η = 0``). Once
+    identified, penalized IRLS starts from the buffered rows as soon as full
+    algebraic rank is reached; if the start falls back to a bounded one-pass
+    step (before full rank or when the start clips), predictions are
+    withheld as ``not_identified`` under a finite ``max_se`` until a clean
+    IRLS start installs or the refit commits. During the wait the recursion
     runs held to a step cap of 1 on its own ``η`` (or ``max_step``, where
     smaller); a row following a step cut by that cap is withheld as
     ``not_identified`` while the refit is pending. The refit replaces

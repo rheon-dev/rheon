@@ -102,7 +102,8 @@ fn the_held_l1_step_is_the_definitions() {
             let mut shift = 0.0;
             for f in 0..2 {
                 let beta = scale[f] * b[off + f];
-                let cand = beta * (1.0 - lr * l2).max(0.0) - lr * (d * z[f] * w).clamp(-clip, clip);
+                let cand =
+                    beta * (1.0 - lr * l2).max(0.0) - lr * ((d * z[f]).clamp(-clip, clip) * w);
                 let new = if cand > 0.0 {
                     (cand - (u + q0[f])).max(0.0)
                 } else if cand < 0.0 {
@@ -115,7 +116,7 @@ fn the_held_l1_step_is_the_definitions() {
                 shift += mean[f] * (want[off + f] - b[off + f]);
             }
             if fit_intercept {
-                want[0] = b[0] - lr * (d * w).clamp(-clip, clip) - shift;
+                want[0] = b[0] - lr * (d.clamp(-clip, clip) * w) - shift;
             }
             m.step(&x, &[Some(y)], 1.0, w);
             for (k, (g, e)) in m.beta[0].iter().zip(&want).enumerate() {

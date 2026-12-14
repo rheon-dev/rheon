@@ -13,10 +13,10 @@ fn no_refit(family: GlmFamily, nf: usize) -> GlmCfg {
     }
 }
 
-/// **A Poisson level waits for 16 events.** The Poisson's dispersion is 1,
-/// so `SE(ln ȳ) = 1/√(ȳ n)` at unit weights, at most 1/4 once `Σ y ≥ 16`:
-/// a stream of zeros waits on every row, and the rows of 1 after it are
-/// withheld through the 15th event and give a mean after the 16th; the
+/// **A Poisson level waits for 17 events.** Under the trigamma variance
+/// `1 / (m - 0.5) <= (1/4)^2`, identification needs `m >= 16.5`, so 17 unit
+/// events: a stream of zeros waits on every row, and the rows of 1 after it
+/// are withheld through the 16th event and give a mean after the 17th; the
 /// row that identifies the level is withheld as well (its prediction is
 /// the fit before it), the model saying so before the row.
 #[test]
@@ -28,23 +28,23 @@ fn a_poisson_level_waits_for_sixteen_events() {
         assert!(s.pred[0].is_nan(), "zero row {i}");
     }
     assert_eq!(m.beta[0], vec![0.0, 0.0], "a level at −∞ starts no fit");
-    for event in 1..=16 {
+    for event in 1..=17 {
         assert!(m.level_waits(), "event {event}");
         let s = m.step(&[0.3], &[Some(1.0)], 1.0, 1.0);
         assert!(s.pred[0].is_nan(), "event {event}");
-        assert_eq!(m.waits(0), event < 16, "event {event}");
+        assert_eq!(m.waits(0), event < 17, "event {event}");
     }
     assert!(!m.level_waits());
     let s = m.step(&[0.3], &[Some(1.0)], 1.0, 1.0);
     assert!(s.pred[0].is_finite());
     assert!(m.level.is_empty(), "the list empties once no level waits");
-    // The fit starts from `ȳ = 16/66`.
-    assert!((m.beta[0][0] - (16.0_f64 / 66.0).ln()).abs() < 1.0);
+    // The fit starts from `ȳ = 17/67`.
+    assert!((m.beta[0][0] - (17.0_f64 / 67.0).ln()).abs() < 1.0);
 }
 
 /// **A binomial level waits while every target is 0 or every one is 1**,
-/// and until `ȳ (1 − ȳ) n ≥ 16`: 32 rows alternating 1 and 0 hold
-/// `1/4 · 32 = 8`, short of it; 64 rows hold 16.
+/// and until `1/(m₁ - 0.5) + 1/(m₀ - 0.5) <= 1/16`: 64 alternating rows give
+/// `2/31.5 > 1/16`, short of it; 66 rows give `2/32.5 <= 1/16`.
 #[test]
 fn a_binomial_level_waits_for_both_outcomes() {
     let mut m = Glm::new(no_refit(GlmFamily::Binomial, 1)).unwrap();
@@ -53,14 +53,14 @@ fn a_binomial_level_waits_for_both_outcomes() {
     }
     assert!(m.waits(0), "every target 1");
     let mut m = Glm::new(no_refit(GlmFamily::Binomial, 1)).unwrap();
-    for i in 0..64 {
+    for i in 0..66 {
         assert!(m.waits(0), "row {i}");
         m.step(&[0.2], &[Some(f64::from(i % 2))], 1.0, 1.0);
-        if i == 31 {
-            assert!(m.waits(0), "32 rows, n ȳ(1 − ȳ) = 8");
+        if i == 63 {
+            assert!(m.waits(0), "64 rows, 2 / 31.5 > 1/16");
         }
     }
-    assert!(!m.waits(0), "64 rows, n ȳ(1 − ȳ) = 16");
+    assert!(!m.waits(0), "66 rows, 2 / 32.5 <= 1/16");
 }
 
 /// **An estimated dispersion is held to its bound.** Two Gamma amounts of
@@ -203,10 +203,10 @@ fn zero_weights_and_decay_leave_the_wait_sound() {
         assert!(m.beta[0].iter().all(|b| b.is_finite()));
         at
     };
-    // `Σ y = 4 n ≥ 16` at unit weights: the fourth row; under decay the
-    // Kish count of `n` rows is below `n`, so later, never earlier.
-    assert_eq!(run(1.0), Some(3));
-    assert!(run(0.9).is_some_and(|i| i >= 3));
+    // `Σ y = 4 n >= 16.5` at unit weights: the fifth row (`index = 4`); under
+    // decay the Kish count of `n` rows is below `n`, so later, never earlier.
+    assert_eq!(run(1.0), Some(4));
+    assert!(run(0.9).is_some_and(|i| i >= 4));
 }
 
 /// **A waiting level's state continues to the bit, and a damaged one is

@@ -437,9 +437,21 @@ fn first_row_at_feature_means_matches_level_identified() {
             let x_bar = m.x_mean.clone();
             let s2_bar = m.linear_predictor_var(0, &x_bar).unwrap();
             // At `x̄`, `(G + P)⁻¹` on the intercept-only first pass has
-            // `x̃_bar' G⁻¹ x̃_bar = 1 / G₀₀ = 1 / (w_target W(ȳ))`, so
-            // `ρ q(x̄) ≤ ρ / G₀₀ = Var(g(ȳ)) ≤ LEVEL_SE_CUT² = 1/16`.
-            let level_var = m.decay_share_now(0) / m.gram[0][0];
+            // `x̃_bar' G⁻¹ x̃_bar = 1 / G₀₀`, bounded by the trigamma observed-
+            // count information `info_cap` (`obs_events - 0.5 ρ` for Poisson,
+            // harmonic sum for Binomial), matching `Level::identified`'s exact
+            // variance `≤ LEVEL_SE_CUT² = 1/16`.
+            let rho = m.decay_share_now(0);
+            let e = m.obs_events[0];
+            let info_cap = match fam {
+                GlmFamily::Poisson => e - 0.5 * rho,
+                GlmFamily::Binomial => {
+                    let e0 = m.w_target[0] - e;
+                    1.0 / (1.0 / (e - 0.5 * rho) + 1.0 / (e0 - 0.5 * rho))
+                }
+                _ => unreachable!(),
+            };
+            let level_var = rho / info_cap.min(m.gram[0][0]);
             assert!(
                 s2_bar <= level_var + 1e-12 && level_var <= 1.0 / 16.0 + 1e-12,
                 "{fam:?} hl={hl} t={t_id}: s2_bar={s2_bar} level_var={level_var}"

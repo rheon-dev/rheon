@@ -1746,10 +1746,12 @@ def sgd_ref(
                     settled[j] = True
             # The ridge on the slope in the row's coordinates: `b` itself
             # while it is held there, `s_i * b_i` once it is in the caller's
-            # units.
-            g = dl * z * w[i] + l2 * penalised * (scale * b[j] if held else b[j])
-            clipped += int((np.abs(g) > clip).sum())
-            g = np.clip(g, -clip, clip)
+            # units. Clip the unweighted loss gradient before multiplying by
+            # the row weight so uniform weight scaling stays invariant (GLF-06).
+            g_loss = dl * z
+            pen = l2 * penalised * (scale * b[j] if held else b[j])
+            clipped += int((np.abs(g_loss) > clip).sum() + (np.abs(pen) > clip).sum())
+            g = np.clip(g_loss, -clip, clip) * w[i] + np.clip(pen, -clip, clip)
             if schedule == "constant":
                 lr = learning_rate
             elif schedule == "inv_scaling":

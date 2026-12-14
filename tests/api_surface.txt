@@ -400,6 +400,7 @@
     strict_binary = False
     loss = 'logistic'
     standardize = None
+    max_step = None
     common
   garch:
     name
@@ -1355,6 +1356,7 @@
     model.l1 = 0.0
     model.l2 = 0.0
     model.loss = "logistic"
+    model.max_step = 1.0
     model.min_weight = 2.0
     model.n_features = 1
     model.n_targets = 1
@@ -4662,7 +4664,7 @@
     ewm_moments: bias, emit_se, kind, lag_tolerance, max_state_bytes, terms, window_rows, window_size
     ewridge: closed, coef_max, coef_min, coef_prior, coef_sum, constraints, evidence, evidence_prior, feature_sets, gram_block_rows, gram_threads, long_half_life, max_rows_between_snapshots, max_rows_between_solves, prior_from, prior_include_intercept, prior_weight, ridge, ridge_factor, ridge_scale, session_shrink, snapshot_every, solve_every, standardize, target_gaps, window_budget, window_size
     expectile: closed, expectile, max_rows_between_solves, max_state_bytes, refit_budget, refit_rows, refit_span, ridge, solve_every, standardize, window_rows, window_size
-    ftrl: alpha, beta, l1, l2, loss, standardize, strict_binary
+    ftrl: alpha, beta, l1, l2, loss, max_step, standardize, strict_binary
     garch: dist, forecast_rows, max_forecast_work, max_state_bytes, truncation, variance_targeting, vol, warm_rows, warm_span
     glm: dispersion_confidence, emit_se_eta, family, link, max_rows_between_solves, max_se, max_state_bytes, max_step, refit_budget, refit_rows, refit_span, ridge, solve_every, standardize, var_power
     gmm: covariance_type, delta_bic, max_iter, max_state_bytes, n_components, n_init, reg_covar, seed, tol

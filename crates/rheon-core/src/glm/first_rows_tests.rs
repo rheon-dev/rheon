@@ -152,48 +152,54 @@ fn zero_target_weight_is_never_identified() {
     assert_eq!(p.withheld, crate::Reason::NotIdentified);
 }
 
-/// GATE-01 (1): while a refit is pending, the waiting level identifies at
-/// `max_se` (1 by default -> first positive Poisson count; 0.5 -> sum >= 4);
-/// when no refit will replace it (`refit_rows = 0` or `refit_give_up`), it
-/// keeps `LEVEL_SE_CUT = 1/4` (sum >= 16).
+/// GATE-01 (1) + GLF-04: while a refit is pending, the waiting level identifies
+/// at `max_se` using the exact trigamma event count `1 / (m - 0.5) <= max_se²`
+/// (1 by default -> sum >= 2; 0.5 -> sum >= 5); when no refit will replace it
+/// (`refit_rows = 0` or `refit_give_up`), it keeps `LEVEL_SE_CUT = 1/4`
+/// (sum >= 17).
 #[test]
 fn pending_refit_level_uses_max_se_and_given_up_keeps_quarter() {
-    // Pending refit, max_se = 1.0: identifies on first y = 1.
+    // Pending refit, max_se = 1.0: waits on 0 and 1 event, identifies on sum=2.
     let mut m1 = Glm::new(gated_cfg(GlmFamily::Poisson, 1, 50)).unwrap();
     assert!(m1.waits(0));
     m1.step(&[0.0], &[Some(0.0)], 0.0, 1.0);
     assert!(m1.waits(0));
     m1.step(&[0.0], &[Some(1.0)], 1.0, 1.0);
     assert!(
+        m1.waits(0),
+        "pending refit at max_se=1 must still wait after 1 event (GLF-04)"
+    );
+    m1.step(&[0.0], &[Some(1.0)], 1.0, 1.0);
+    assert!(
         !m1.waits(0),
-        "pending refit at max_se=1 should identify on sum=1"
+        "pending refit at max_se=1 should identify on sum=2"
     );
     assert_eq!(
-        m1.refit[0].learned, 2,
+        m1.refit[0].learned, 3,
         "waiting rows must enter refit buffer"
     );
 
-    // Pending refit, max_se = 0.5: waits until sum >= 4.
+    // Pending refit, max_se = 0.5: waits until sum >= 5 (1/(5 - 0.5) <= 0.25).
     let mut m05 = Glm::new(GlmCfg {
         max_se: 0.5,
         ..gated_cfg(GlmFamily::Poisson, 1, 50)
     })
     .unwrap();
-    for k in 1..=4 {
+    for k in 1..=5 {
         m05.step(&[0.0], &[Some(1.0)], if k == 1 { 0.0 } else { 1.0 }, 1.0);
-        assert_eq!(m05.waits(0), k < 4, "k={k}");
+        assert_eq!(m05.waits(0), k < 5, "k={k}");
     }
 
-    // Refit given up for budget: no refit will replace the start, so waits for 16.
+    // Refit given up for budget: no refit will replace the start, so waits for 17.
     let mut given_up = Glm::new(gated_cfg(GlmFamily::Poisson, 1, 50)).unwrap();
     given_up.refit_give_up();
-    for k in 1..=16 {
+    for k in 1..=17 {
         given_up.step(&[0.0], &[Some(1.0)], if k == 1 { 0.0 } else { 1.0 }, 1.0);
-        assert_eq!(given_up.waits(0), k < 16, "given_up k={k}");
+        assert_eq!(given_up.waits(0), k < 17, "given_up k={k}");
     }
 
     // All-zero rows across first adaptive check (16 rows): level stays waiting,
-    // does not overwrite `gram[0]` with clipped empty G, then identifies on first 1.
+    // does not overwrite `gram[0]` with clipped empty G, then identifies on 2nd 1.
     let mut zeros = Glm::new(GlmCfg {
         adaptive_refit: true,
         ..gated_cfg(GlmFamily::Poisson, 1, 0)
@@ -206,6 +212,8 @@ fn pending_refit_level_uses_max_se_and_given_up_keeps_quarter() {
         assert!(!zeros.refit[0].done);
     }
     assert!((zeros.gram[0][0] - 20.0).abs() < 1e-12);
+    zeros.step(&[0.0], &[Some(1.0)], 1.0, 1.0);
+    assert!(zeros.waits(0), "still waits after first 1 event");
     zeros.step(&[0.0], &[Some(1.0)], 1.0, 1.0);
     assert!(!zeros.waits(0));
 
@@ -570,4 +578,136 @@ fn pre_commit_calibration_across_means_and_large_slopes() {
         "expected large-slope Poisson without cut_step to exceed 2.0"
     );
     assert!(failed.is_empty(), "{failed:#?}");
+}
+
+/// GATE-01 remaining fallback hole: high-mean Poisson cold-start with `k = 5`
+/// (`n_rows < k_total` at `identify`) withholds fallback rows until exact
+/// penalized IRLS installs at `r.learned == k_total`, eliminating the 40-log-unit
+/// one-pass linearization blowup; rejected-IRLS fallback withholds until commit
+/// or give-up, persists across save/restore, and refuses `done && fallback`.
+#[test]
+fn gate01_fallback_withholds_and_high_mean_poisson_has_no_blowup() {
+    let mut rng = Rng(70_460);
+    let slopes = [0.4, -0.3, 0.2, 0.2, -0.25];
+    let mut max_err = 0.0_f64;
+    let mut served_total = 0usize;
+    for _ in 0..40 {
+        let mut cfg = gated_cfg(GlmFamily::Poisson, 5, 0);
+        cfg.adaptive_refit = true;
+        let mut m = Glm::new(cfg).unwrap();
+        for t in 0..30 {
+            let x: Vec<f64> = (0..5).map(|_| rng.normal()).collect();
+            let eta = 1e6_f64.ln() + x.iter().zip(&slopes).map(|(xi, bi)| xi * bi).sum::<f64>();
+            let y = rng.poisson(eta.exp());
+            let s = m.step(&x, &[Some(y)], if t == 0 { 0.0 } else { 1.0 }, 1.0);
+            if s.pred[0].is_finite() {
+                served_total += 1;
+                max_err = max_err.max((s.pred[0].ln() - eta).abs());
+            }
+        }
+    }
+    assert!(served_total > 200, "served_total={served_total}");
+    assert!(
+        max_err < 2.0,
+        "high-mean Poisson k=5 pre-commit max |ln(pred)-eta| = {max_err:.3}"
+    );
+
+    // Explicit fallback state lifecycle: withheld, survives save/restore,
+    // cleared on refit_give_up, and refused when done == true && fallback == true.
+    let mut m = Glm::new(gated_cfg(GlmFamily::Poisson, 3, 20)).unwrap();
+    m.step(&[0.2, -0.3, 0.5], &[Some(100.0)], 0.0, 1.0);
+    assert!(!m.waits(0), "identified on row 0 (y=100)");
+    assert!(m.refit[0].fallback, "n_rows=1 < k_total=4 sets fallback");
+    let p = m.predict(&[0.2, -0.3, 0.5], 1.0);
+    assert!(p.pred[0].is_nan() && p.withheld == crate::Reason::NotIdentified);
+    let restored = Glm::restore(&m.state()).unwrap();
+    assert!(restored.refit[0].fallback);
+    let mut given_up = m.clone();
+    given_up.refit_give_up();
+    assert!(!given_up.refit[0].fallback);
+    let mut bad = given_up.clone();
+    bad.refit[0].fallback = true;
+    assert!(Glm::restore(&bad.state()).is_err());
+}
+
+/// GLF-04: sparse Poisson (`mean = 0.02`) and sparse Binomial (`rate = 0.05`)
+/// wait past the first event and bound plug-in Fisher information by observed
+/// weighted events so realized `e² / se²` stays controlled.
+#[test]
+fn glf04_sparse_poisson_and_binomial_gate_bounds_se() {
+    let mut rng = Rng(70_404);
+    let mut sum_e2 = 0.0_f64;
+    let mut sum_r = 0.0_f64;
+    let mut served = 0usize;
+    for _ in 0..40 {
+        let mut cfg = gated_cfg(GlmFamily::Poisson, 1, 0);
+        cfg.adaptive_refit = true;
+        let mut m = Glm::new(cfg).unwrap();
+        let mut events = 0.0_f64;
+        for t in 0..300 {
+            let x = rng.normal();
+            let eta = 0.02_f64.ln() + 0.3 * x;
+            let y = rng.poisson(eta.exp());
+            let s = m.step(&[x], &[Some(y)], if t == 0 { 0.0 } else { 1.0 }, 1.0);
+            if events < 1.5 {
+                assert!(
+                    s.pred[0].is_nan(),
+                    "served on fewer than 2 events (events={events}, t={t})"
+                );
+            }
+            if s.pred[0].is_finite()
+                && let Some(crate::Extra::Glm { se_eta }) = &s.extra
+            {
+                let err = s.pred[0].ln() - eta;
+                sum_e2 += err * err;
+                sum_r += se_eta[0] * se_eta[0];
+                served += 1;
+            }
+            events += y;
+        }
+    }
+    assert!(served > 50, "served={served}");
+    let ratio = sum_e2 / sum_r;
+    assert!(
+        ratio < 2.2,
+        "sparse Poisson realized/reported SE² ratio = {ratio:.3} (served={served})"
+    );
+}
+
+/// GLF-03: sparse Tweedie (`p = 1.1, φ = 4.0, mean = 0.1`, ~96% zeros) reads
+/// dispersion near truth via the compound-Poisson zero-fraction bound instead
+/// of the saddlepoint deviance's ~0.24× under-estimate, and validates
+/// `tweedie_pos` on restore.
+#[test]
+fn glf03_sparse_tweedie_zero_fraction_dispersion_and_restore() {
+    let p = 1.1_f64;
+    let phi = 4.0_f64;
+    let alpha = (2.0 - p) / (p - 1.0);
+    let mut rng = Rng(70_303);
+    let mut cfg = gated_cfg(GlmFamily::Tweedie, 1, 0);
+    cfg.var_power = p;
+    cfg.adaptive_refit = true;
+    let mut m = Glm::new(cfg).unwrap();
+    for t in 0..800 {
+        let x = rng.normal();
+        let mu = (0.1_f64.ln() + 0.3 * x).exp();
+        let lam = mu.powf(2.0 - p) / (phi * (2.0 - p));
+        let n_p = rng.poisson(lam) as usize;
+        let scale = phi * (p - 1.0) * mu.powf(p - 1.0);
+        let mut y = 0.0;
+        for _ in 0..n_p {
+            y += rng.gamma(alpha) * scale;
+        }
+        m.step(&[x], &[Some(y)], if t == 0 { 0.0 } else { 1.0 }, 1.0);
+    }
+    let (read_phi, _) = m.dispersion_read(0).expect("tweedie tracks dispersion");
+    assert!(
+        read_phi >= 0.75 * phi && read_phi <= 3.0 * phi,
+        "sparse Tweedie dispersion_read={read_phi:.3} against truth phi={phi}"
+    );
+    let restored = Glm::restore(&m.state()).unwrap();
+    assert_eq!(m, restored);
+    let mut bad = m.clone();
+    bad.tweedie_pos[0] = bad.tweedie_pos[1] + 5.0;
+    assert!(Glm::restore(&bad.state()).is_err());
 }

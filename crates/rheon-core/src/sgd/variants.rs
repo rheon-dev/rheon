@@ -221,23 +221,17 @@ pub(crate) fn step_direct_variant(
     // Intercept step (unpenalized).
     let b0_step = if off == 1 {
         if let Some(sc) = inv_scale {
-            let g = (d * weight).clamp(-clip, clip);
-            if !g.is_finite() {
+            let g_unit = d.clamp(-clip, clip);
+            if !g_unit.is_finite() {
                 return None;
             }
-            // Match `clip`: if unclipped (`g == d * weight`), use exact `-sc * d`;
-            // if clipped, scale consistently by `sc / weight`.
-            let s = if g == d * weight {
-                -(sc * d)
-            } else {
-                -(sc * (g / weight))
-            };
+            let s = -(sc * g_unit);
             if !(beta[0] + level_step.unwrap_or(s)).is_finite() {
                 return None;
             }
             level_step.unwrap_or(s)
         } else {
-            let g = (d * weight).clamp(-clip, clip);
+            let g = d.clamp(-clip, clip) * weight;
             let s = match lr_row {
                 Some(lr) => {
                     if !g.is_finite() {
@@ -287,12 +281,12 @@ pub(crate) fn step_direct_variant(
         let new_b = if let Some(sc) = inv_scale {
             let lr = lr_row?;
             let shrunk = bi * (1.0 - l2 * lr).max(0.0);
-            let raw_g = d * zi * weight;
-            let g = raw_g.clamp(-clip, clip);
-            let step = if g == raw_g {
+            let raw_unit = d * zi;
+            let g_unit = raw_unit.clamp(-clip, clip);
+            let step = if g_unit == raw_unit {
                 -(sc * d * zi)
             } else {
-                -(sc * (g / weight))
+                -(sc * g_unit)
             };
             let cand = shrunk + step;
             if !cand.is_finite() {
@@ -300,7 +294,7 @@ pub(crate) fn step_direct_variant(
             }
             cand
         } else if let Some(lr) = lr_row {
-            let g = (d * zi * weight).clamp(-clip, clip);
+            let g = (d * zi).clamp(-clip, clip) * weight;
             if !g.is_finite() {
                 return None;
             }
@@ -312,8 +306,8 @@ pub(crate) fn step_direct_variant(
             cand
         } else {
             // AdaGrad with l1 > 0 (and optional l2).
-            let g_loss = (d * zi * weight).clamp(-clip, clip);
-            let g_tot = (g_loss + l2 * bi).clamp(-clip, clip);
+            let g_loss = (d * zi).clamp(-clip, clip) * weight;
+            let g_tot = g_loss + (l2 * bi).clamp(-clip, clip);
             let s = g2?[off + i] + g_tot * g_tot;
             if !s.is_finite() {
                 return None;
@@ -422,16 +416,16 @@ pub(crate) fn step_mapped_variant(
                 return false;
             };
             let shrunk = b_std * (1.0 - l2 * lr).max(0.0);
-            let raw_g = d * zi * weight;
-            let g = raw_g.clamp(-clip, clip);
-            let step = if g == raw_g {
+            let raw_unit = d * zi;
+            let g_unit = raw_unit.clamp(-clip, clip);
+            let step = if g_unit == raw_unit {
                 -(sc * d * zi)
             } else {
-                -(sc * (g / weight))
+                -(sc * g_unit)
             };
             shrunk + step
         } else if let Some(lr) = lr_row {
-            let g = (d * zi * weight).clamp(-clip, clip);
+            let g = (d * zi).clamp(-clip, clip) * weight;
             if !g.is_finite() {
                 return false;
             }
@@ -441,8 +435,8 @@ pub(crate) fn step_mapped_variant(
             let Some(sums) = g2 else {
                 return false;
             };
-            let g_loss = (d * zi * weight).clamp(-clip, clip);
-            let g_tot = (g_loss + l2 * b_std).clamp(-clip, clip);
+            let g_loss = (d * zi).clamp(-clip, clip) * weight;
+            let g_tot = g_loss + (l2 * b_std).clamp(-clip, clip);
             let s = sums[idx] + g_tot * g_tot;
             if !s.is_finite() {
                 return false;
@@ -490,18 +484,14 @@ pub(crate) fn step_mapped_variant(
 
     if off == 1 {
         let step0 = if let Some(sc) = inv_scale {
-            let g = (d * weight).clamp(-clip, clip);
-            if !g.is_finite() {
+            let g_unit = d.clamp(-clip, clip);
+            if !g_unit.is_finite() {
                 return false;
             }
-            let s = if g == d * weight {
-                -(sc * d)
-            } else {
-                -(sc * (g / weight))
-            };
+            let s = -(sc * g_unit);
             level_step.unwrap_or(s)
         } else {
-            let g = (d * weight).clamp(-clip, clip);
+            let g = d.clamp(-clip, clip) * weight;
             let s = match lr_row {
                 Some(lr) => {
                     if !g.is_finite() {

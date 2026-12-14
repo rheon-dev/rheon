@@ -2049,6 +2049,7 @@ impl Spec {
                 beta,
                 l1,
                 l2,
+                max_step,
                 ..
             } => {
                 // At `inf` each is no setting: `alpha` leaves `-z/l2`, and
@@ -2077,6 +2078,14 @@ impl Spec {
                             None,
                         ));
                     }
+                }
+                if let Some(c) = max_step.filter(|c| !positive(c.0)) {
+                    no.refuse(format!(
+                        "spec {:?}: max_step must be above 0, but it is {}. Set max_step to a \
+                         positive per-coordinate step limit, such as 1, or to inf for no cap.",
+                        self.name,
+                        num_label(c.0)
+                    ));
                 }
             }
             ModelKind::Huber {

@@ -274,6 +274,7 @@ fn ftrl_cfg() -> FtrlCfg {
         strict_binary: false,
         loss: FtrlLoss::Squared,
         standardize: false,
+        max_step: None,
     }
 }
 

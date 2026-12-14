@@ -416,9 +416,9 @@ def sgd(
 
     .. code-block:: text
 
-        g_i  = d * z_i * w + l2 * b_i        a slope
-        g_0  = d * w                         the intercept, not penalized
-        g_i  = clamp(g_i, +/- clip)          clip = clip_gradient, times s_y
+        g_i  = clamp(d * z_i, +/- clip) * w + clamp(l2 * b_i, +/- clip)  (slope)
+        g_0  = clamp(d, +/- clip) * w                                    (intercept, unpenalized)
+                                             clip = clip_gradient, times s_y
                                              under the squared and Huber losses
         b_i -= lr_i * g_i
 
@@ -440,7 +440,8 @@ def sgd(
     .. code-block:: text
 
         eta   = b_0 + sum_i b_i * x_i
-        g_i   = d * z_i * w + l2 * s_i * b_i,    g_0 = d * w      (each clamped)
+        g_i   = clamp(d * z_i, +/- clip) * w + clamp(l2 * s_i * b_i, +/- clip)
+        g_0   = clamp(d, +/- clip) * w
         b_i  -= lr_i * g_i / s_i
         b_0  -= lr_0 * g_0 - sum_i m_i * lr_i * g_i / s_i
 
@@ -453,9 +454,9 @@ def sgd(
     the step cannot overshoot its own row (*The step's cap* in Notes).
 
     With ``l1 > 0``, ``schedule = "optimal"`` or ``invariant``, the clip is
-    on the loss's gradient alone and ``l2`` is a shrink factor, as
+    on the unweighted loss gradient alone and ``l2`` is a shrink factor, as
     scikit-learn's is: ``b_i = b_i * max(0, 1 - lr_i * l2) - lr_i *
-    clamp(d * z_i * w)``, then under ``l1`` Tsuruoka et al.'s clipping of
+    clamp(d * z_i) * w``, then under ``l1`` Tsuruoka et al.'s clipping of
     the cumulative penalty; under ``invariant`` the step's ``lr * w`` is
     ``-expm1(-lr * w * |z|^2) / |z|^2``.
 
@@ -945,6 +946,7 @@ def ftrl(
     strict_binary: bool = False,
     loss: Literal["logistic", "squared"] = "logistic",
     standardize: bool | None = None,
+    max_step: float | None = None,
     **common: Unpack[CommonKwargs],
 ) -> dict[str, Any]:
     """Logistic regression for a 0/1 target, or a sparse linear regression, by FTRL-proximal.
@@ -1020,13 +1022,28 @@ def ftrl(
         admitted at one row's weight of the stream, as for :func:`sgd`:
         ``z_i = (x_i - m_i) / s_i``, ``s_i = 1`` for a feature with no
         spread yet, and without an intercept ``z_i = x_i / s_i``, ``s_i``
-        the column's root mean square. ``coef`` is read out in the
-        features' own units with the moments as they stand. Default
-        ``True``: predictions are equivariant to feature scale and shift,
-        matching :func:`sgd` and :func:`pa`. Set ``standardize = False`` to
-        operate on raw features (required for exact parity with unscaled
-        implementations or to avoid moment wander on ultra-high-R² streams
-        under short half-lives; *Standardizing* in Notes).
+        the column's root mean square. Under ``loss = "squared"``, the
+        target is also scaled by its running EW spread ``s_y`` (centered at
+        its EW mean when ``fit_intercept = True``, or by its root mean
+        square when ``fit_intercept = False``), so ``alpha`` acts in
+        dimensionless units of target standard deviations and predictions
+        are equivariant to target scaling as well as feature scaling.
+        ``coef`` is read out in the caller's units with the moments as they
+        stand. Default ``True``: predictions are equivariant to feature
+        scale and shift, matching :func:`sgd` and :func:`pa`. Set
+        ``standardize = False`` to operate on raw features and raw targets
+        (required for exact parity with unscaled implementations or to avoid
+        moment wander on ultra-high-R² streams under short half-lives;
+        *Standardizing* in Notes).
+    ``max_step``
+        Per-coordinate bound on how far a single learned row may move any
+        working coefficient ``|Δb_i|`` (in standardized coordinates when
+        ``standardize = True``). Above 0, or ``inf`` for no cap. Default
+        ``1.0`` under ``loss = "logistic"`` with a finite ``half_life``,
+        where ``n`` accumulates predictable Fisher information
+        ``p(1 - p) * (z * w)^2`` and a rare positive event would otherwise
+        take an oversized jump; default ``inf`` (unbounded) when
+        ``half_life = inf`` or ``loss = "squared"``.
 
     ``min_weight`` counts the rows the target was present on, at their
     weights, decayed, where ``weight_sum`` counts every row. So rows with a
@@ -1072,8 +1089,8 @@ def ftrl(
     naming the problem for:
 
     - a ``loss`` other than ``"logistic"`` or ``"squared"``;
-    - an ``alpha`` not finite or not above 0, and a ``beta``, ``l1`` or
-      ``l2`` not finite or below 0;
+    - an ``alpha`` not finite or not above 0, a ``beta``, ``l1`` or ``l2``
+      not finite or below 0, and a ``max_step`` not above 0;
     - ``strict_binary`` beside ``"squared"``;
     - under ``"logistic"``, a formula target: the model fits a probability
       to a 0/1 target.
@@ -1099,15 +1116,25 @@ def ftrl(
         b_i   = 0 if |zz_i| <= l1 else -(zz_i - sign(zz_i) l1) / (r_i + l2)   (slopes)
         r_i   = d_i                           (under a half-life; d_i starts at beta / alpha)
               = (beta + sqrt(n_i)) / alpha    (without one: river's closed form)
-        p     = sigmoid(z . b)                                 (z . b itself under loss="squared")
+        p     = sigmoid(clamp(z . b, +/- 30))   (m_y + s_y * (z . b) under squared + standardize)
         n_i   <- λ^2 * n_i ;  zz_i <- λ * zz_i ;  d_i <- λ * d_i
-                                                               (on a row the target is learned from)
-        g_i   = (p - y) * z_i * w
-        s_i   = (sqrt(n_i + g_i^2) - sqrt(n_i)) / alpha
-        zz_i += g_i - s_i * b_i ;  n_i += g_i^2 ;  d_i += s_i
+                                                (on a row the target is learned from)
+        g_i   = (p - y) * z_i * w               (divided by s_y under squared + standardize)
+        v_i   = p * (1 - p) * (z_i * w)^2       (decayed logistic: Fisher information)
+              = g_i^2                           (otherwise: AdaGrad squared gradient)
+        s_i   = (sqrt(n_i + v_i) - sqrt(n_i)) / alpha
+        g_i   = clamp(g_i, +/- max_step * (r_i' + l2_i))       (when max_step is finite)
+        zz_i += g_i - s_i * b_i ;  n_i += v_i ;  d_i += s_i
 
     ``b`` holds the coefficients, ``p`` is the prediction made before the
-    row is learned, and ``r_i`` is coefficient ``i``'s rate.
+    row is learned, ``r_i`` is coefficient ``i``'s rate, and ``r_i'`` is
+    the updated rate after adding ``s_i`` (with ``l2_0 = 0`` on the
+    intercept). Clamping the log-odds ``z . b`` to ``+/- 30`` before the
+    sigmoid keeps logistic predictions strictly inside ``(0, 1)`` so
+    gradients never underflow on separable windows. Under decayed logistic
+    loss, accumulating predictable Fisher information ``p(1 - p)(z_i w)^2``
+    rather than the realized ``g_i^2`` removes the denominator's correlation
+    with the row's own label so rare-event probabilities stay unbiased.
 
     .. rubric:: Example
 
@@ -1241,7 +1268,10 @@ def ftrl(
         "strict_binary": strict_binary,
         "loss": loss,
         "standardize": standardize,
+        "max_step": max_step,
     }
+    skipped = _SKIPPED_WHEN_ABSENT["ftrl"]
+    model = {k: v for k, v in model.items() if v is not None or k not in skipped}
     return _common(name, model, targets=targets, features=features, **common)
 
 

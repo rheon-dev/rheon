@@ -33,6 +33,7 @@ fn cfg(k: usize, decay: Decay, standardize: bool) -> FtrlCfg {
         strict_binary: false,
         loss: FtrlLoss::Squared,
         standardize,
+        max_step: None,
     }
 }
 
@@ -66,8 +67,8 @@ fn close(a: f64, b: f64, tol: f64) -> bool {
     (a - b).abs() <= tol * (1.0 + a.abs().max(b.abs()))
 }
 
-/// The standardized fit is plain FTRL on the longhand-standardized rows,
-/// row for row, and its coefficients are that fit's mapped back through
+/// The standardized logistic fit is plain FTRL on the longhand-standardized
+/// rows, row for row, and its coefficients are that fit's mapped back through
 /// the last moments: without decay and under one, with an `l1` that zeroes
 /// some coordinates on the way.
 #[test]
@@ -76,8 +77,12 @@ fn the_standardized_fit_is_ftrl_on_rows_standardized_longhand() {
         (Decay::Halflife(f64::INFINITY), 1.0),
         (Decay::Lam(0.97), 0.97),
     ] {
-        let rows = scaled_rows(300, 11);
+        let rows: Vec<([f64; 2], f64)> = scaled_rows(300, 11)
+            .into_iter()
+            .map(|(x, y)| (x, if y > 0.0 { 1.0 } else { 0.0 }))
+            .collect();
         let mut c = cfg(2, decay, true);
+        c.loss = FtrlLoss::Logistic;
         c.l1 = 0.5;
         let mut fit = Ftrl::new(c.clone()).unwrap();
         let mut oracle = Ftrl::new(FtrlCfg {
@@ -123,6 +128,63 @@ fn the_standardized_fit_is_ftrl_on_rows_standardized_longhand() {
             }
         }
         assert!(zeroed > 0, "lam {lam}: l1 zeroed no coordinate on the way");
+    }
+}
+
+/// GLF-05: under `loss = Squared` and `standardize = true`, `alpha` operates
+/// in units of the target's running EW spread `s_y`, so rescaling `y -> c * y`
+/// (for any `c > 0`, tested at `1e-3` and `1e3`) and shifting `y -> y + L`
+/// (with intercept) gives equivariant predictions and identical normalized MSE.
+#[test]
+fn squared_loss_under_standardize_is_equivariant_to_target_scale_and_shift() {
+    let rows = scaled_rows(400, 29);
+    for (decay, fit_intercept) in [
+        (Decay::Halflife(f64::INFINITY), true),
+        (Decay::Halflife(50.0), true),
+        (Decay::Halflife(50.0), false),
+    ] {
+        let run = |scale: f64, shift: f64| {
+            let mut c = cfg(2, decay, true);
+            c.fit_intercept = fit_intercept;
+            c.l2 = 0.0;
+            let mut m = Ftrl::new(c).unwrap();
+            let mut preds = Vec::with_capacity(rows.len());
+            for (t, (x, y)) in rows.iter().enumerate() {
+                let d = if t == 0 { 0.0 } else { 1.0 };
+                let ys = scale * y + shift;
+                preds.push(m.step(x, &[Some(ys)], d, 1.0).pred[0]);
+            }
+            (preds, m.coefficients()[0].clone())
+        };
+        let (base_p, base_b) = run(1.0, 0.0);
+        for &(sc, sh) in &[(1e3, 0.0), (1e-3, 0.0), (1.0, 5000.0), (1e3, -2500.0)] {
+            if !fit_intercept && sh != 0.0 {
+                continue;
+            }
+            let (p, b) = run(sc, sh);
+            for t in 2..rows.len() {
+                let want = sc * base_p[t] + sh;
+                assert!(
+                    close(p[t], want, 1e-8),
+                    "decay={decay:?} ic={fit_intercept} sc={sc} sh={sh} row={t}: {} vs {}",
+                    p[t],
+                    want
+                );
+            }
+            for i in 0..b.len() {
+                let want = if fit_intercept && i == 0 {
+                    sc * base_b[0] + sh
+                } else {
+                    sc * base_b[i]
+                };
+                assert!(
+                    close(b[i], want, 1e-8),
+                    "coef[{i}] sc={sc} sh={sh}: {} vs {}",
+                    b[i],
+                    want
+                );
+            }
+        }
     }
 }
 

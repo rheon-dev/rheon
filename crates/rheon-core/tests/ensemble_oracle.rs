@@ -1024,6 +1024,7 @@ fn tier1_seed_group_slot_independence_multi_learner_wrapping_and_caps() {
             strict_binary: false,
             loss: FtrlLoss::Logistic,
             standardize: false,
+            max_step: None,
         })
         .unwrap(),
     )

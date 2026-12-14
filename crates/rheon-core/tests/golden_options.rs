@@ -328,6 +328,7 @@ fn ftrl_cfg(l1: f64) -> FtrlCfg {
         strict_binary: true,
         loss: FtrlLoss::Logistic,
         standardize: false,
+        max_step: None,
     }
 }
 

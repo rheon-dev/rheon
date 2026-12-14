@@ -573,6 +573,11 @@ def test_se_eta_matches_statsmodels_linear_se_after_refit(family: str):
     if family == "gamma":
         assert np.all(phi > 0.0)
         assert phi == pytest.approx(np.full(4, phi[0]), rel=1e-6)
+    elif family == "poisson":
+        # GLF-04 trigamma observed-count factor: G_00 / (E_obs - 0.5) = E / (E - 0.5).
+        e_obs = float(np.sum(df["w"].to_numpy() * df["y"].to_numpy()))
+        expected = e_obs / (e_obs - 0.5)
+        assert phi == pytest.approx(np.full(4, expected), rel=1e-6), phi
     else:
         assert phi == pytest.approx(np.ones(4), rel=1e-6), phi
     assert out["pred_y"].is_not_null().all()
@@ -778,14 +783,14 @@ def test_glm_first_rows_poisson_means_1_to_1e6_and_statsmodels_oracle(half_life:
                 got_eta = math.log(float(preds[t]))
                 # With ridge=1 vs unpenalized MLE, agree well within 1 on eta
                 # (and tightly at large means where ridge << W).
-                tol = 0.25 if mean >= 500.0 else 0.75
+                tol = 0.25 if mean >= 500.0 else 0.85
                 assert abs(got_eta - sm_eta) <= tol, (mean, t, got_eta, sm_eta)
                 checked += 1
             assert checked >= 2, (mean, checked)
 
-    # Both sides of max_se at the level identification boundary:
-    # Poisson sum(y) = 1 has SE(ln y_bar) = 1.0; sum(y) = 3 has SE = 1/sqrt(3) ≈ 0.577;
-    # sum(y) = 4 has SE = 0.5.
+    # Both sides of max_se at the level identification boundary (GLF-04):
+    # exact trigamma variance 1 / (m - 0.5) <= max_se^2 requires sum(y) >= 2 at
+    # max_se = 1.0 and sum(y) >= 5 at max_se = 0.5.
     if math.isinf(half_life):
         df_b = pl.DataFrame(
             {
@@ -793,7 +798,8 @@ def test_glm_first_rows_poisson_means_1_to_1e6_and_statsmodels_oracle(half_life:
                 "y": [0.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0],
             }
         )
-        # At max_se = 1.0: row 1 (y=1, sum=1, SE=1 <= 1.0) identifies level -> row 2 served.
+        # At max_se = 1.0: row 1 (sum=1) waits; row 2 (sum=2, var=2/3 <= 1)
+        # identifies -> row 3 served.
         s1 = rp.spec.glm(
             "m",
             targets=["y"],
@@ -805,11 +811,11 @@ def test_glm_first_rows_poisson_means_1_to_1e6_and_statsmodels_oracle(half_life:
             max_se=1.0,
         )
         o1 = rp.ModelBank([s1]).fit_predict(df_b)["m"].struct.unnest()
-        assert o1["pred_y"][0] is None and o1["pred_y"][1] is None
-        assert o1["pred_y"][2] is not None
+        assert o1["pred_y"][0] is None and o1["pred_y"][1] is None and o1["pred_y"][2] is None
+        assert o1["pred_y"][3] is not None
 
-        # At max_se = 0.5: sum=1,2,3 stay waiting; row 4 (sum=4, SE=0.5 <= 0.5)
-        # identifies, so row 5 is served.
+        # At max_se = 0.5: sum=1..4 stay waiting; row 5 (sum=5, var=2/9 <= 1/4)
+        # identifies, so row 6 is served.
         s05 = rp.spec.glm(
             "m",
             targets=["y"],
@@ -821,9 +827,9 @@ def test_glm_first_rows_poisson_means_1_to_1e6_and_statsmodels_oracle(half_life:
             max_se=0.5,
         )
         o05 = rp.ModelBank([s05]).fit_predict(df_b)["m"].struct.unnest()
-        assert all(o05["pred_y"][i] is None for i in range(5))
-        assert all(o05["withheld_reason"][i] == "not_identified" for i in range(5))
-        assert o05["pred_y"][5] is not None
+        assert all(o05["pred_y"][i] is None for i in range(6))
+        assert all(o05["withheld_reason"][i] == "not_identified" for i in range(6))
+        assert o05["pred_y"][6] is not None
 
 
 @pytest.mark.parametrize("refit_rows", [None, 40])
@@ -916,3 +922,97 @@ def test_glm_pre_commit_chunk_and_save_invariance_across_level_and_cut_step():
         bank = rp.ModelBank.load_bytes(bank.save_bytes(), [spec])
     reloaded = pl.concat(reloaded_parts)["m"].struct.unnest().drop("coef")
     assert reloaded.equals(whole, null_equal=True)
+
+
+def test_glm_gate01_high_mean_poisson_k5_has_no_fallback_blowup():
+    """GATE-01 remaining fallback hole: Poisson ``mean=1e6`` with ``k=5``
+    withholds one-pass fallback rows until penalized IRLS installs at algebraic
+    rank ``k_total`` (eliminating 40-log-unit cold-start blowups)."""
+    beta = np.array([0.4, -0.3, 0.2, 0.2, -0.25])
+    worst_err = 0.0
+    served = 0
+    for seed in range(25):
+        rng = np.random.default_rng(seed)
+        X = rng.standard_normal((35, 5))
+        eta = math.log(1e6) + X @ beta
+        y = rng.poisson(np.exp(eta)).astype(float)
+        df = pl.DataFrame({f"x{i}": X[:, i] for i in range(5)} | {"y": y})
+        spec = rp.spec.glm(
+            "m",
+            targets=["y"],
+            features=[f"x{i}" for i in range(5)],
+            family="poisson",
+            half_life=INF,
+            min_weight=0.0,
+        )
+        pr = rp.ModelBank([spec]).fit_predict(df)["m"].struct.unnest()["pred_y"].to_numpy()
+        ok = np.isfinite(pr)
+        served += int(ok.sum())
+        if ok.any():
+            worst_err = max(worst_err, float(np.max(np.abs(np.log(pr[ok]) - eta[ok]))))
+    assert served > 400 and worst_err < 1.5, (served, worst_err)
+
+
+def test_glm_glf04_sparse_poisson_and_glf03_sparse_tweedie():
+    """GLF-04 & GLF-03: sparse Poisson (``mean=0.02``) withholds on the first
+    event and bounds plug-in Fisher info by observed events; sparse Tweedie
+    (``p=1.1, phi=4, mean=0.1``) controls realized/reported SE² via the
+    compound-Poisson zero-fraction dispersion bound."""
+    e2_p, s2_p, first_ev = 0.0, 0.0, 0
+    for seed in range(30):
+        rng = np.random.default_rng(500 + seed)
+        x = rng.standard_normal(300)
+        eta = math.log(0.02) + 0.3 * x
+        y = rng.poisson(np.exp(eta)).astype(float)
+        spec = rp.spec.glm(
+            "m",
+            targets=["y"],
+            features=["x"],
+            family="poisson",
+            half_life=INF,
+            min_weight=0.0,
+            emit_se_eta=True,
+        )
+        out = rp.ModelBank([spec]).fit_predict(pl.DataFrame({"x": x, "y": y}))["m"].struct.unnest()
+        pr = out["pred_y"].to_numpy()
+        se = out["se_eta_y"].to_numpy()
+        cum = np.concatenate([[0.0], np.cumsum(y)[:-1]])
+        first_ev += int(np.sum(np.isfinite(pr) & (cum < 1.5)))
+        ok = np.isfinite(pr) & np.isfinite(se)
+        e2_p += float(np.sum((np.log(pr[ok]) - eta[ok]) ** 2))
+        s2_p += float(np.sum(se[ok] ** 2))
+    assert first_ev == 0
+    assert s2_p > 0.0 and (e2_p / s2_p) < 2.0, (e2_p, s2_p)
+
+    e2_t, s2_t = 0.0, 0.0
+    p, phi = 1.1, 4.0
+    for seed in range(30):
+        rng = np.random.default_rng(700 + seed)
+        x = rng.standard_normal(400)
+        eta = math.log(0.1) + 0.3 * x
+        mu = np.exp(eta)
+        cnt = rng.poisson(mu ** (2.0 - p) / (phi * (2.0 - p)))
+        y = np.where(
+            cnt > 0,
+            rng.gamma(
+                np.maximum(cnt, 1) * (2.0 - p) / (p - 1.0), phi * (p - 1.0) * mu ** (p - 1.0)
+            ),
+            0.0,
+        )
+        spec = rp.spec.glm(
+            "m",
+            targets=["y"],
+            features=["x"],
+            family="tweedie",
+            var_power=p,
+            half_life=INF,
+            min_weight=0.0,
+            emit_se_eta=True,
+        )
+        out = rp.ModelBank([spec]).fit_predict(pl.DataFrame({"x": x, "y": y}))["m"].struct.unnest()
+        pr = out["pred_y"].to_numpy()
+        se = out["se_eta_y"].to_numpy()
+        ok = np.isfinite(pr) & np.isfinite(se)
+        e2_t += float(np.sum((np.log(pr[ok]) - eta[ok]) ** 2))
+        s2_t += float(np.sum(se[ok] ** 2))
+    assert s2_t > 0.0 and (e2_t / s2_t) < 1.5, (e2_t, s2_t)

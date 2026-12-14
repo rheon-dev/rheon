@@ -641,8 +641,13 @@ def level_identified(fam: sm.families.Family, y: np.ndarray) -> bool:
     most = (0.25 * scale) ** 2 * n
     if n == 0 or not most > 0:
         return False
-    if isinstance(fam, (sm.families.Poisson, sm.families.Binomial)):
-        return bool(fam.variance(np.array([ybar]))[0] <= most)
+    if isinstance(fam, sm.families.Poisson):
+        m = float(np.sum(y))
+        return bool(m > 0.5 and 1.0 / (m - 0.5) <= 0.25**2)
+    if isinstance(fam, sm.families.Binomial):
+        m1 = float(np.sum(y))
+        m0 = float(n) - m1
+        return bool(m1 > 0.5 and m0 > 0.5 and 1.0 / (m1 - 0.5) + 1.0 / (m0 - 0.5) <= 0.25**2)
     if n < 2:
         return False
     k = 1.0 + np.log2(n)

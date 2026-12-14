@@ -124,7 +124,19 @@ impl Level {
             return false;
         }
         match fam.family {
-            GlmFamily::Poisson | GlmFamily::Binomial => fam.variance(ybar) <= most,
+            // Exact trigamma variance of `ln(ȳ)` (`ψ₁(m) ≈ 1 / (m - 0.5)`) and
+            // `logit(ȳ)` (`ψ₁(m₁) + ψ₁(m₀)`) on effective weighted event counts
+            // (GLF-04): requires at least 2 events at `se_cut = 1` and 17 at
+            // `se_cut = 0.25`, preventing identification on a single event.
+            GlmFamily::Poisson => {
+                let m = swy * sw / self.w2;
+                m > 0.5 && 1.0 / (m - 0.5) <= se_cut * se_cut
+            }
+            GlmFamily::Binomial => {
+                let m1 = swy * sw / self.w2;
+                let m0 = (sw - swy) * sw / self.w2;
+                m1 > 0.5 && m0 > 0.5 && 1.0 / (m1 - 0.5) + 1.0 / (m0 - 0.5) <= se_cut * se_cut
+            }
             _ => {
                 let nu = sw * sw / self.w2 - 1.0;
                 if nu.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) {

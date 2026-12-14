@@ -2572,6 +2572,7 @@ pub fn all() -> Vec<Case> {
                 strict_binary: false,
                 loss: FtrlLoss::Logistic,
                 standardize: false,
+                max_step: None,
             })
             .unwrap(),
             K,
@@ -2598,6 +2599,7 @@ pub fn all() -> Vec<Case> {
                 strict_binary: false,
                 loss: FtrlLoss::Squared,
                 standardize: true,
+                max_step: None,
             })
             .unwrap(),
             K,
@@ -2621,6 +2623,7 @@ pub fn all() -> Vec<Case> {
                 strict_binary: false,
                 loss: FtrlLoss::Logistic,
                 standardize: true,
+                max_step: None,
             })
             .unwrap(),
             K,
