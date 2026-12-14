@@ -91,6 +91,12 @@ functions or window operators, outside the `Moves:` grammar.
     raises `alpha_eff = alpha * s_y` on unit-plus-noise streams while cutting
     `break_regime_at_12` by 136x, `ftrl_squared_at_1000` by 58x,
     `start_inf_truth_at_32000` by 24x, and `abalone` passes 1–4 by 3.6x–10.6x).
+    Four additional early-horizon numbers of the oracle ledger's `ftrl` grids
+    move past it on Linux x86-64 by 2.2%–3.6% (`ftrl_logistic.break_level_at_12.p95`
+    `0.124495 -> 0.129036`, `ftrl_squared.alpha_1_regime_at_8.worst`
+    `0.763313 -> 0.780469`, `ftrl_squared.break_level_at_12.worst`
+    `0.152202 -> 0.157588`, and `ftrl_squared.break_slope_at_12.worst`
+    `0.1963 -> 0.201444`).
   - *State*: schema 74 (`v61..v73` saved states load and continue to the bit).
   - Moves: `ftrl.*`, `glm.*`, `sgd.*`.
 
@@ -2584,7 +2590,11 @@ functions or window operators, outside the `Moves:` grammar.
   - `quantile` and `quantile_refit` check band-Gram `variance_is_usable` and
     fall back to majorized updates when band support collapses (cutting worst
     flagged slope blowup from `4e6` to `3.51`), and `huber`/`quantile` default
-    `min_weight` now reads Kish effective sample size.
+    `min_weight` now reads Kish effective sample size. Two numbers of the oracle
+    ledger's `online_diagnostics.cusum_size` `quantile` grid move past it on
+    Linux x86-64 (`quantile_cusum_sq_y_300_to_600` worst and p95 from `0.0552667`
+    to `0.0554111`, a `0.000144` shift from Kish-gated default `min_weight` and
+    band-Gram usability checks).
   - HAC/Newey-West long-run variance (`sandwich.rs` and `clock_hac.rs`)
     removes the double `/band` and `/f` division (`med_se/mc_sd` `0.88–1.09`),
     clamps window weights with `min(W_window, W_bartlett)`, and refuses an
@@ -2616,6 +2626,13 @@ functions or window operators, outside the `Moves:` grammar.
   - Three numbers of the oracle ledger's `convergence.kalman` grid move past it
     by 1–2 ulps at `1e-11` (`k1_level_at_8000` and `k1_level_at_12000.p95`
     under eigen-direction `p0` capping, while `wild_500_at_8000` tightens).
+    Four additional numbers of the oracle ledger's `kalman` grids move past it
+    on Linux x86-64 (`convergence.kalman.k1_level_at_12000.worst` by 1 ulp from
+    `2.18279e-11` to `2.91038e-11` while `k1_level_at_8000` tightens on Linux,
+    `online_diagnostics.cusum_size.kalman_cusum_y_300_to_600` worst and p95 from
+    `0.0422` to `0.0419222`, and
+    `second_opinion_grids.kalman_share_p_se.y0_median_ratio.p95` from `0.977411`
+    to `0.976942`).
   - *State*: schema 74 (`v61..v73` saved states continue to the bit).
   - Moves: `kalman.*`, `corrchange.*`.
 
