@@ -8,7 +8,7 @@ Each question maps to a [diagnostic](../GLOSSARY.md#fitting-a-model) — either 
 - **Strictly out-of-sample:** Every diagnostic reads residuals computed before the model learns each row ([Why every prediction is out-of-sample](out-of-sample.md)).
 - **Independent memory:** Each diagnostic maintains its own decay memory, tuned for the bias it measures.
 - **Continuous monitoring:** Evaluating a statistic on every row changes how single-row thresholds behave.
-- **Explicit overhead:** Each switch adds known per-row work and applies to specific model families ([What each costs, and which models take it](../DIAGNOSTICS.md#what-each-costs-and-which-models-take-it)).
+- **Explicit overhead:** Each switch adds known per-row work and applies to specific model families ([Which models take each diagnostic](../DIAGNOSTICS.md#what-each-costs-and-which-models-take-it)).
 
 ## Run once or windowed
 
@@ -46,7 +46,7 @@ Diagnostics fold a row only once the model is [ready](../GLOSSARY.md#warm-up-and
 
 ## Reading a statistic that is read on every row
 
-**Across many streams a windowed test exceeds its 5% threshold on ~5% of rows, yet on any single stream that share can range from 0% to 20%.** Consecutive rows share nearly identical underlying moments, so exceedances cluster in long runs rather than independent spikes. Across 40 clean streams, Ljung-Box at a 1,000-row memory exceeded its 5% threshold on 4.2% of rows overall, spanning 0% to 20% on individual streams. Judge health by a statistic's median over a stretch or how long it stays past threshold, not by a single flagged row.
+**Across many streams a windowed test exceeds its 5% threshold on ~5% of rows, yet on any single stream that share can range from 0% to 20%.** Consecutive rows share nearly identical underlying moments, so exceedances cluster in long runs rather than independent spikes. Across 40 clean streams, Ljung-Box at a 1,000-row memory exceeded its 5% threshold on 4.2% of rows overall, spanning 0% to 20% on individual streams. Judge health by a statistic's median over a stretch or how long it stays past threshold rather than a single flagged row.
 
 ## Checking a fit stage by stage
 
@@ -56,9 +56,9 @@ Multi-stage pipelines — such as feeding a fair-value model's residual as a fea
 
 **Stage-1 estimation noise attenuates stage-2 slopes toward zero.** Feeding a noisy residual into stage 2 introduces errors-in-variables attenuation, shrinking least-squares slopes toward zero. In the worked two-stage recipe, a planted coefficient of −0.490 estimates near −0.450.
 
-**Calibration checks whether stage-2 predictions need rescaling.** Following Mincer and Zarnowitz (1969), regressing the target on the prediction yields a slope near 1 when predictions are well scaled. Note that a run-once calibration retains every early post-readiness row from a noisy stage-2 fit, keeping the slope biased long after the fit improves; set a finite `calibration_half_life` to measure current scaling cleanly.
+**Calibration checks whether stage-2 predictions need rescaling.** Following Mincer and Zarnowitz (1969), regressing the target on the prediction yields a slope near 1 when predictions are well scaled. A run-once calibration retains every early post-readiness row from a noisy stage-2 fit, keeping the slope biased long after the fit improves. Set a finite `calibration_half_life` to measure current scaling cleanly.
 
-**Overlapping forward-looking targets require Newey-West standard errors.** When two rows lie closer than a target's lookahead window, their targets share future price moves and produce autocorrelated residuals. Against a slowly moving feature, naive t-statistics inflate by up to $\sqrt{h}$ on a flat $h$-row window, making pure noise look significant (exponentially weighted forward targets overlap less, reducing that factor). Enable `se_coef_hac` (Newey and West 1987) with `horizon_rows` to account for overlap in both coefficient standard errors and calibration Wald tests ([Check a coefficient's standard error](../how-to/check-standard-errors.md)).
+**Overlapping forward-looking targets require overlap-robust HAC standard errors.** When two rows lie closer than a target's lookahead window, their targets share future price moves and produce autocorrelated residuals. Against a slowly moving feature, naive t-statistics inflate by up to $\sqrt{h}$ on a flat $h$-row window, making pure noise look significant (exponentially weighted forward targets overlap less, reducing that factor). Enable `se_coef_hac` with `horizon_rows` to weight every overlap lag in full (`hac_kernel="truncated"`, floored by Newey and West 1987 over $2h$ lags) for both coefficient standard errors and calibration Wald tests ([Check a coefficient's standard error](../how-to/check-standard-errors.md)).
 
 ## Sources
 

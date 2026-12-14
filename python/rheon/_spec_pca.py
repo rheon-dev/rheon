@@ -21,148 +21,120 @@ def pca(
     learning_rate: float | None = None,
     **common: Unpack[CommonKwargs],
 ) -> dict[str, Any]:
-    """Principal components of the feature columns, learned one row at a time.
+    """Principal components of feature columns learned one row at a time.
 
-    Use it for the leading directions of a stream's columns, their variances
-    and each row's scores, where the columns are too many for a ``k x k``
-    covariance to be kept per group: its state grows with the number of
-    components times the number of features, not with the features
-    squared. Each row's components and scores are read before the row is
-    learned, so a score can be a feature for that same row without leaking
-    it. For a few hundred columns or fewer, :func:`ew_cov`'s ``pca`` gives
-    the exact components of the same decayed covariance, and of a hard
-    window too.
+    Use it to track leading directions, explained variances, and row projections when
+    keeping a full ``k x k`` covariance matrix per group is too large. Each row's
+    components and projections are computed before learning that row, so they remain
+    out-of-sample. Use :func:`ew_cov` with ``pca`` for exact components on a few hundred
+    columns or under a hard window.
 
     .. rubric:: Parameters
 
-    The stream parameters every builder takes, such as ``clock``,
-    ``half_life``, ``gap_cap``, ``min_weight`` and ``group``, are in
-    :mod:`rheon.spec`. ``half_life`` is in clock units: a number of the
-    clock's units, or a duration on a temporal clock. This model reads
-    ``features`` and takes no ``targets``. ``fit_intercept`` has nothing to
-    act on. Nothing that reads residuals applies, and each such switch is
-    refused by name: ``emit_sigma``, ``emit_metrics``, ``conformal``,
-    ``emit_drift`` and the rest. ``coef_every`` and
-    ``max_rows_between_coefs`` are refused, as there are no coefficients.
-    ``min_weight`` defaults to 0: the components' own test (*Which
-    components are written* in Notes) is the gate. This model's own:
+    The shared stream parameters (such as ``clock``, ``half_life``, ``gap_cap``,
+    ``min_weight``, and ``group``) are documented in :mod:`rheon.spec`. This model takes
+    no ``targets``, ignores ``fit_intercept``, and refuses residual diagnostics and
+    coefficient switches (``coef_every``, ``max_rows_between_coefs``). ``min_weight``
+    defaults to 0 because each component uses an eigenvalue separation gate (see Notes).
+    This model's own parameters:
 
+    ``features``
+        Columns whose principal components are tracked. Required and non-empty.
     ``n_components``
-        The components to write, at least 1 and at most the number of
-        features. Default 2, or 1 for a single feature. One direction more
-        is kept where there is room, as the last component's neighbor.
+        Number of components to emit, between 1 and ``len(features)``. Default ``None``,
+        which chooses 2 components (or 1 for a single feature). One extra internal
+        direction is kept when room permits to test separation against the last emitted
+        component.
     ``method``
-        How the components are learned (*The update*): ``"svd"`` (the
-        default), the incremental singular value decomposition, exact while
-        the data's rank is at most the directions kept; ``"ccipca"``,
-        candid covariance-free incremental PCA; or ``"oja"``, Oja's rule.
-        The last two are stochastic approximations that converge toward the
-        components, at a rate set by the gaps between them.
+        Streaming algorithm: ``"svd"`` (default, incremental SVD exact while data rank
+        stays within kept directions), ``"ccipca"`` (candid covariance-free incremental
+        PCA), or ``"oja"`` (Oja's stochastic rule). The last two approximate the
+        subspace at a rate governed by eigenvalue gaps.
     ``learning_rate``
-        ``"oja"``'s gain on its rate, finite and above 0. Default 4.0.
-        Refused under the other methods, which take no rate. A component
-        is written only where the gain times its gap to each neighbor, over
-        the total variance, passes 1/2 (the Notes), so a wide stream needs
-        a larger gain.
+        Step-size gain for ``method="oja"``, finite and positive. Default ``None``
+        (resolves to ``4.0`` under ``"oja"``). Refused under ``"svd"`` and ``"ccipca"``.
+        Wider streams need a larger gain so the convergence gate in Notes can pass.
     ``max_state_bytes``
-        The bytes a group's state may hold, above 0 and at most the bank's
-        ``max_total_bytes``. Default 262,144 (256 KB). The state is
-        ``8 * (2 + 3k + q*k + 2q)`` bytes for ``k`` features and ``q`` kept
-        directions, fixed by the spec, so it is checked as the spec is
-        built: 2,000 features and 12 components hold 256,224 bytes.
+        Maximum state size per group in bytes, checked when building the spec (at least
+        1 and at most the bank's ``max_total_bytes``). Default ``262144`` (256 KB); see
+        Notes for the exact byte formula.
 
     .. rubric:: Output
 
-    One output column, named after the spec, whose value in each row is a
-    record of these fields, read before the row is learned.
-    `docs/OUTPUTS.md#pca
-    <https://github.com/rheon-dev/rheon/blob/main/docs/OUTPUTS.md#pca>`_
-    gives each field's type and when it is null. Per component ``j``,
-    from 0:
+    One output column, named after the spec, holds a record of these fields per row,
+    read before learning that row. `docs/OUTPUTS.md#pca
+    <https://github.com/rheon-dev/rheon/blob/main/docs/OUTPUTS.md#pca>`_ lists every
+    field's type and null conditions. For each component ``j`` starting at 0:
 
     ``pc<j>_var``
-        The variance along the component: its eigenvalue, times Bessel's
-        correction at Kish's effective size, ``n / (n - 1)``, as
-        scikit-learn's ``explained_variance_`` is at unit weights.
+        Explained variance along component ``j``, scaled by Bessel's correction
+        ``n / (n - 1)`` using Kish's effective count ``n`` (matching scikit-learn's
+        ``explained_variance_`` at unit weights).
     ``pc<j>_share``
-        Its share of the total variance, the sum of the columns' variances.
+        Component ``j``'s share of total column variance.
     ``pc<j>_loading_<feature>``
-        Its unit loading on each column.
+        Unit loading of component ``j`` on each feature.
     ``pc<j>_score``
-        The row's coordinate along it, ``e_j . (x - m)``, on the mean and
-        the component before the row.
+        Row projection ``e_j . (x - m)`` computed from the pre-row mean and loading.
     ``weight_sum``
-        The weight the model has accumulated before the row and before the
-        row's own decay.
+        Decayed accumulated weight before the current row and before its own decay.
     ``settled_frac``
-        How far the model had come toward its steady state under decay
-        before the row.
+        Progress toward steady state under decay before the row, or null without decay.
     ``withheld_reason``
-        Why a component was withheld, null where none was:
-        ``"not_separated"`` where the data does not yet tell a component
-        apart from a neighbor, ``"below_min_weight"`` under
-        ``min_weight``.
+        Why any component is null on the row: ``"not_separated"`` when an eigenvalue is
+        not statistically separated from a neighbor, ``"below_min_weight"`` under
+        ``min_weight``, or null when all components are ready.
 
-    A component's four fields are null together while it is withheld.
+    All four fields for a withheld component are null together.
 
     .. rubric:: Raises
 
-    As every builder does (:mod:`rheon.spec`), ``TypeError`` for
-    ``targets``, which this model does not take, and ``ValueError`` naming the
-    problem for:
+    In addition to the shared spec errors (:mod:`rheon.spec`):
 
-    - an ``n_components`` of 0 or past the features;
-    - a ``method`` other than the three;
-    - a ``learning_rate`` not finite or not above 0, or one given to a
-      method other than ``"oja"``;
-    - a ``max_state_bytes`` of 0, or one the state's size
-      passes;
-    - a switch that reads residuals, such as ``emit_sigma``, and
+    - ``TypeError`` if ``targets`` is passed.
+    - ``ValueError`` for ``n_components`` outside ``1..len(features)``, an unknown
+      ``method``, a non-positive or non-finite ``learning_rate`` or one passed to
+      ``"svd"`` or ``"ccipca"``, ``max_state_bytes == 0`` or smaller than the fixed
+      state size, or residual/coefficient switches such as ``emit_sigma`` or
       ``coef_every``.
 
-    .. rubric:: The update
+    .. rubric:: Update equation
 
-    Per row, ``w`` is the row's weight, ``λ = 0.5 ** (Δclock / half_life)``
-    its decay (``lam ** Δclock`` under ``lam``), and ``x`` the row's
-    features. Every method keeps the weight ``W``, the sum of the squared
-    weights ``Q``, the mean ``m`` and the trace ``tr`` of the covariance
-    ``C`` the components are those of, never ``C`` itself:
+    Each row with feature vector ``x``, weight ``w``, and step decay
+    ``λ = 0.5 ** (Δclock / half_life)`` advances total weight ``W``, squared-weight sum
+    ``Q``, mean ``m``, and covariance trace ``tr`` without storing the full covariance
+    ``C``:
 
     .. code-block:: text
 
         W'   = λ * W + w           Q' = λ**2 * Q + w**2
         a    = λ * W / W'          b  = w / W'
         d    = x - m               m' = m + b * d
-        C'   = a * C + a * b * d d'            (implied, not kept)
+        C'   = a * C + a * b * d d'            (implied, not stored)
         tr'  = a * tr + a * b * |d|**2
 
-    ``"svd"`` keeps ``q`` directions ``V`` (unit rows) with their singular
-    values ``s``, so that ``C ≈ V' diag(s**2) V``. Each row stacks
+    ``"svd"`` maintains ``q`` unit rows ``V`` with singular values ``s``
+    (``C ≈ V' diag(s**2) V``), appends the scaled residual row, and applies one-sided
+    Jacobi rotations to orthogonalize ``S`` and retain the ``q`` longest rows (the
+    row-by-row mean-form equivalent of scikit-learn's ``IncrementalPCA`` with weights
+    and decay):
 
     .. code-block:: text
 
-        S = [ sqrt(a) * diag(s) V ]      q rows
-            [ sqrt(a * b) * d'    ]      1 row
+        S = [ sqrt(a) * diag(s) V ]      (q rows)
+            [ sqrt(a * b) * d'    ]      (1 row)
 
-    so that ``S'S`` is the update above, and rotates ``S``'s rows in pairs
-    until they are orthogonal (one-sided Jacobi): each row is then a singular
-    value times a right singular vector, and the ``q`` longest are kept.
-    This is the update scikit-learn's ``IncrementalPCA`` makes, one row a
-    batch and in the mean form, with the decay and the weights.
-
-    ``"ccipca"`` keeps each direction as ``v_i = l_i e_i``, its variance
-    times its unit vector, and deflates the row as it goes (Weng, Zhang and
-    Hwang, 2003):
+    ``"ccipca"`` tracks variance-scaled vectors ``v_i = l_i e_i`` and deflates ``d``
+    across components (Weng, Zhang, and Hwang 2003):
 
     .. code-block:: text
 
         u_0     = d
         v_i'    = a * v_i + a * b * (u_i . e_i) * u_i
-        u_{i+1} = u_i - (u_i . e_i') e_i'
+        u_{i+1} = u_i - (u_i . e_i') * e_i'
 
-    ``"oja"`` moves each direction toward the row and keeps them orthonormal
-    in order by Gram-Schmidt (Oja, 1982), at a rate that is the row's share
-    of the weight over the total variance, times the gain:
+    ``"oja"`` steps ``V`` toward ``d`` and re-orthonormalizes via Gram-Schmidt
+    (Oja 1982):
 
     .. code-block:: text
 
@@ -170,14 +142,13 @@ def pca(
         V'   = GramSchmidt(V + eta * (V d) d')
         l_i' = a * l_i + a * b * (e_i . d)**2
 
-    A direction not yet started takes what is left of the first row the
-    directions before it do not explain.
+    Any uninitialized direction starts from the residual left unexplained by earlier
+    directions.
 
-    .. rubric:: Example
+    .. rubric:: Examples
 
-    This code plants a stream of five columns whose variance lies mostly
-    along one direction, and prints the leading component's share of the
-    total variance before the last row:
+    This example generates five columns dominated by one latent factor and prints the
+    leading component's explained variance share on the final row:
 
     .. code-block:: python
 
@@ -202,71 +173,45 @@ def pca(
 
     .. rubric:: See also
 
-    - :func:`ew_cov`, whose ``pca`` gives the exact components of the
-      ``k x k`` covariance, under a hard window too.
+    - :func:`ew_cov`, whose ``pca`` computes exact components of the ``k x k``
+      covariance, including under a hard window.
 
     .. rubric:: Notes
 
-    **Which components are written.** Two components whose eigenvalues are
-    equal are not identified: any rotation of the two fits the data as
-    well. Component ``j`` is written while the data tells it apart from the
-    component above it and the one below, by the likelihood-ratio test of
-    the equality of two eigenvalues of a normal covariance (Anderson, 1963)
-    at the 1% level: ``(n - 1) * ln(((l + m) / 2)**2 / (l * m))`` above
-    9.21, the 99th percentile of a chi-squared with two degrees of freedom,
-    times ``1 + kappa``, where ``l`` and ``m`` are the two variances and
-    ``n`` is Kish's effective size ``W**2 / Q``. The statistic is
-    chi-squared for normal rows and ``1 + kappa`` times one for an
-    elliptical law of kurtosis parameter ``kappa`` (Muirhead and Waternaux,
-    1980), so ``kappa`` is read from the rows: ``1 + kappa`` is the kept
-    directions' pooled fourth moment ``sum(m4) / (3 * sum(l**2))``, and
-    never below the normal's 1. Measured at a tie over 4,000 draws, multivariate t(5) rows
-    passed the unscaled test on 13 to 15% of draws and pass the scaled one
-    on about 1%, as normal rows do. A neighbor of no variance is told apart
-    once ``n`` passes the rows that could leave it at none. Under a decay
-    ``n`` stops near ``(1 + λ) / (1 - λ)``, 2.7 at a half-life of 0.9 rows,
-    so a half-life that short never writes the second of two components on
-    data of rank 2. So no count of
-    rows gates the first rows: they are withheld while ``n`` is too small
-    for the test, and a stream with tied components is withheld at the tie
-    for as long as it lasts. The test reads eigenvalue estimates, which the
-    variances of ``"svd"`` and ``"ccipca"`` are. ``"oja"``'s are means
-    along directions that still move: its rate ``c/t``, ``c =
-    learning_rate / tr`` per unit of variance, turns a direction toward an
-    eigenvector faster than its sampling error shrinks only where ``c``
-    times the gap passes 1/2, so ``"oja"`` also needs ``learning_rate *
-    gap / tr > 1/2`` against each neighbor, or the test would read the
-    directions' convergence error as a gap. Measured on a three-column
-    stream with variances 100, 1 and 0.5 and no decay, the leading
-    component was first written on the fifth row. On an isotropic stream of
-    5,000 rows, no row told its tied components apart.
+    **Eigenvalue separation gate.** Two components with equal eigenvalues are identified
+    only up to rotation. Component ``j`` is emitted only when Anderson's (1963)
+    likelihood-ratio test separates its eigenvalue ``l`` from each neighbor ``m`` at the
+    1% level: ``(n - 1) * ln(((l + m) / 2)**2 / (l * m)) > 9.21 * (1 + kappa)``, where
+    ``n = W**2 / Q`` is Kish's effective count and ``1 + kappa = max(1, sum(m4) /
+    (3 * sum(l**2)))`` is Muirhead and Waternaux's (1980) elliptical kurtosis correction.
+    On tied multivariate ``t(5)`` draws (4,000 trials), this scaling lowers false
+    separations from 13–15% to about 1%. A zero-variance neighbor is separated once ``n``
+    exceeds the minimum count that could leave it zero. Very short half-lives cap ``n``
+    near ``(1 + λ) / (1 - λ)`` (2.7 at half-life 0.9 rows), which can keep lower
+    components withheld. Under ``"oja"``, each component also requires
+    ``learning_rate * gap / tr > 1/2`` against both neighbors so convergence lag is not
+    mistaken for separation. On three columns with variances 100, 1, and 0.5 (no decay),
+    the leading component first emits on row 5; on 5,000 isotropic rows, none emits.
 
-    **Order and sign.** ``"svd"`` writes its components by variance, largest
-    first. ``"ccipca"`` and ``"oja"`` write them in their deflation order,
-    which is that order once they have converged. A component's sign is
-    arbitrary, so the first time a direction is seen its largest loading in
-    magnitude is positive, and on every row after it stays within 90° of
-    the row before, so a score never flips sign from one row to the next.
-    Compare a component with another library's up to sign.
+    **Order and sign.** ``"svd"`` orders components by descending variance; ``"ccipca"``
+    and ``"oja"`` keep deflation order, which matches descending variance after
+    convergence. Each new direction starts with its largest-magnitude loading positive,
+    and subsequent rows stay within 90° of the previous vector so projections never flip
+    sign abruptly. Compare loadings with other libraries up to sign.
 
-    **Exactness.** ``"svd"`` with ``n_components`` equal to the number of
-    features keeps every direction, so its components are the
-    eigendecomposition of the decayed, weighted covariance itself, to
-    rounding. With fewer it is exact while the data's rank is at most the
-    directions kept, and otherwise drops, on every row, the variance outside
-    them, which it never gets back: an approximation whose error grows as
-    the gap below the kept directions closes. ``"ccipca"`` and ``"oja"``
-    converge toward the components at a rate set by the gaps between them;
-    without decay their error falls as rows arrive, and under decay it
-    settles at a level the half-life sets.
+    **Exactness and hard windows.** With ``n_components == len(features)``, ``"svd"``
+    matches the exact eigendecomposition of the decayed covariance up to rounding. With
+    fewer components, ``"svd"`` is exact while rank stays within kept directions and
+    discards residual variance otherwise. ``"ccipca"`` and ``"oja"`` approach the true
+    subspace as rows arrive without decay, and plateau at a steady error floor set by
+    ``half_life`` under decay. None of the three algorithms can subtract exited rows, so
+    ``pca`` takes no ``window_size``; use :func:`ew_cov` for components under a hard
+    window.
 
-    **No hard window.** None of the three methods can remove a row it has
-    learned, so there is no ``window_size``. :func:`ew_cov`'s ``pca`` under a
-    ``window_size`` gives the exact components of a window.
-
-    **Cost.** A row costs ``O(q * k)`` under ``"ccipca"``, ``O(q**2 * k)``
-    under ``"oja"``, and a few sweeps of ``O(q**2 * k)`` under ``"svd"``, for
-    ``k`` features and ``q`` kept directions.
+    **Memory and per-row cost.** Fixed state takes ``8 * (2 + 3k + q*k + 2q)`` bytes for
+    ``k`` features and ``q`` kept directions (256,224 bytes for 2,000 features and 12
+    components). Per-row work is ``O(q * k)`` for ``"ccipca"``, ``O(q**2 * k)`` for
+    ``"oja"``, and a few ``O(q**2 * k)`` Jacobi passes for ``"svd"``.
     """
     model: dict[str, Any] = {"type": "pca", "method": method}
     # Written only when given, as the Rust spec leaves each out when absent.

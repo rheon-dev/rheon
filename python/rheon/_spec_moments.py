@@ -53,209 +53,137 @@ def ewm_moments(
     window_size: float | Duration | None = None,
     **common: Unpack[CommonKwargs],
 ) -> dict[str, Any]:
-    """Exponentially weighted, or windowed, moments and cross-moments of
-    columns, to any order, each leg lagged or not.
+    """Exponentially weighted or hard-window moments and cross-moments of columns to any order.
 
-    Use it for the running shape of a stream's columns, read before each
-    row: a skew or a kurtosis, a cumulant, a co-skewness, an
-    autocovariance or an autocorrelation at a lag, each a term you name.
-    Every term is computed in one pass from a state whose size the terms,
-    the lags and the window fix, whatever the stream's length. It fits no
-    target: use :func:`ew_cov` for the means, covariances and the
-    statistics read off them, and :func:`marginal` for a regression's
-    moments of a target against each feature.
+    Use it to track running distribution shape before each row: skewness, kurtosis,
+    cumulants, co-skewness, or lagged autocovariances and autocorrelations. State size
+    depends only on the terms, lags, and window rather than the stream length. Use
+    :func:`ew_cov` for full covariance matrices and :func:`marginal` for feature moments
+    against a target.
 
     .. rubric:: Parameters
 
-    The stream parameters every builder takes, such as ``clock``,
-    ``half_life``, ``gap_cap``, ``min_weight`` and ``group``, are in
-    :mod:`rheon.spec`. This model takes no ``targets``. Nothing that reads
-    residuals applies, and each such switch is refused by name, as are
-    ``coef_every`` and ``max_rows_between_coefs``, as there are no
-    coefficients. A row's ``weight`` is its frequency weight: scaling every
-    weight changes nothing but ``weight_sum``. A row of weight 0 is no row:
-    it is in no sum, no lag and no window, and it is still read. This
-    model's own parameters:
+    The shared stream parameters (such as ``clock``, ``half_life``, ``gap_cap``,
+    ``min_weight``, and ``group``) are documented in :mod:`rheon.spec`. This model takes
+    no ``targets``, refuses residual diagnostics and coefficient switches
+    (``coef_every``, ``max_rows_between_coefs``), and treats ``weight`` as a frequency
+    weight. A row of weight 0 is still read, but enters no sum, lag buffer, or window.
+    This model's own parameters:
 
     ``terms``
-        The terms, each a name of your choosing and a table from each leg to
-        its power, a whole number from 1; the outputs take the names, in
-        this order. A leg is a column, or a column lagged ``k`` back,
-        written ``"x@k"``: ``k`` learned rows without a clock, and in the
-        clock's units with one, a duration such as ``"x@5m"`` on a
-        temporal clock. ``{"m3": {"x": 3}}`` is the third moment of ``x``,
-        ``{"xy2": {"x": 1, "y": 2}}`` a cross-moment and
-        ``{"ac1": {"x": 1, "x@1": 1}}`` the first autocovariance, or under
-        ``kind="standardized"`` the autocorrelation. A term's order (its
-        powers' sum) is at most 1,000, and at most 500 beside ``emit_se``,
-        whose standard error reads moments to twice it: past about 1,030 a
-        moment's binomial coefficients leave the doubles and the term would
-        be null on every row. ``max_state_bytes`` bounds the state. Required.
+        Mapping from each output field name to a mapping of leg names to integer powers
+        at least 1. Output fields keep this order. A leg is a column name or a lagged
+        column ``"x@k"``, where ``k`` counts learned rows without a clock, numeric clock
+        steps with a numeric clock, or a duration such as ``"x@5m"`` on a temporal clock.
+        For example, ``{"m3": {"x": 3}}`` computes the third moment,
+        ``{"xy2": {"x": 1, "y": 2}}`` computes a cross-moment, and
+        ``{"ac1": {"x": 1, "x@1": 1}}`` computes lag-1 autocovariance (or autocorrelation
+        under ``kind="standardized"``). Total term order is at most 1,000, or 500 when
+        ``emit_se=True``. Required.
     ``features``
-        The columns the legs name. The default, ``None``, is every column
-        the terms name, lags taken off, in the order they first name them.
-        A leg that is a feature's name is that column, so a column whose
-        name holds ``@`` is read whole.
+        Columns referenced by ``terms``. Default ``None``, which collects every unique
+        column named by ``terms`` in order with lags stripped. A leg matching an entry
+        in ``features`` verbatim reads that whole column, supporting names containing
+        ``@``.
     ``kind``
-        What each term is: ``"central"`` (the default), the moment about
-        the weighted means; ``"raw"``, about zero; ``"standardized"``, the
-        central moment over each leg's standard deviation to its power (a
-        skew, a kurtosis, a correlation); ``"cumulant"``, of one leg. One
-        word for every term, or a table from a term's name to its word,
-        where a term left out is ``"central"``.
+        Moment family: ``"central"`` (default, about weighted means), ``"raw"`` (about
+        zero), ``"standardized"`` (central moment divided by each leg's standard
+        deviation to its power), or ``"cumulant"`` (single-leg cumulant). Accepts one
+        string for every term or a dict mapping term names to kinds, defaulting omitted
+        terms to ``"central"``.
     ``bias``
-        ``True`` reads every term as the plug-in moment of the weighted
-        rows; ``False`` as the form unbiased for rows drawn independently
-        under these weights (orders 2 to 4). One switch for every term, or a
-        table from a term's name to its own, as ``kind`` is taken, so an
-        unbiased skew beside a sixth moment is one spec:
-        ``bias={"skew": False, "m6": True}``. The default, ``None``, and a
-        term a table leaves out, takes the default its statistic has in
-        Polars: a variance unbiased, as ``ewm_var``'s, and every other order
-        the plug-in, as ``skew``'s and ``kurtosis``'s.
+        Whether to report plug-in moments (``True``) or finite-sample unbiased forms
+        for independent rows of orders 2 to 4 (``False``). Accepts one bool or a dict
+        per term name, such as ``{"skew": False, "m6": True}``. Default ``None`` matches
+        Polars defaults: unbiased for order-2 variance (like ``ewm_var``) and plug-in
+        for every other order (like ``skew`` and ``kurtosis``).
     ``emit_se``
-        Also emit each term's standard error, ``se_<term>``. The state then
-        keeps the moments to twice each term's order. The error is for rows
-        drawn independently: on a serially dependent stream it is too small,
-        by ``sqrt((1 + phi) / (1 - phi))`` for the mean of an AR(1) at
-        ``phi`` (2 at 0.6). Default ``False``.
+        Emit each term's delta-method standard error as ``se_<term>``. Doubles the
+        internal moment order kept per term and assumes independent rows; see Notes for
+        serial dependence. Default ``False``.
     ``lag_tolerance``
-        How far before ``t - k`` the row a clock lag ``k`` pairs with may
-        sit, in clock units, or a duration on a temporal clock. The
-        default, ``None``, is each lag's own length. Needs a ``clock``.
+        Maximum distance before ``t - k`` that a lagged clock lookup may match, in clock
+        units (or a duration on a temporal clock). Default ``None`` uses each lag's own
+        length ``k``. Requires ``clock``.
     ``window_rows``
-        The moments of the latest this many learned rows, in place of every
-        row since the start. Refused beside ``window_size``.
+        Compute moments over the latest this many learned rows instead of all prior rows.
+        Must be at least 1. Refused alongside ``window_size``. Default ``None``.
     ``window_size``
-        The moments of the rows whose clock is in ``(t - window_size, t]``,
-        in clock units, or a duration on a temporal clock; the edge is
-        decided on the raw clocks, as Polars' ``rolling_*_by`` decides it.
-        Needs a ``clock``.
+        Compute moments over rows whose clock lies in ``(t - window_size, t]``, in clock
+        units (or a duration on a temporal clock), evaluated on raw clock stamps like
+        Polars' ``rolling_*_by``. Requires ``clock`` and is refused alongside
+        ``window_rows``. Default ``None``.
     ``max_state_bytes``
-        The bytes a group's state may hold, its lag buffers and window
-        included. A spec whose terms, row lags or ``window_rows`` pass it is
-        refused. A clock lag's buffer and a ``window_size`` ring hold the
-        rows inside a span of the clock, so they are checked as the rows go
-        in: the first row to take a group past half of it raises a warning,
-        and the row that would take it past the cap stops the run with an
-        error naming the group and the bytes. Default 256 KB, ``262144``.
+        Maximum state size per group in bytes, including lag buffers and windows. Fixed
+        state (terms, row lags, and ``window_rows``) is checked when building the spec;
+        clock lag buffers and ``window_size`` rings are checked live, issuing a readiness
+        warning past half and failing before exceeding the cap. Default ``262144``
+        (256 KB).
 
     .. rubric:: Output
 
-    One output column, named after the spec, holds a record of these fields
-    in each row, each read before the row is learned, so a field can be a
-    feature for that same row without leaking it:
+    One output column, named after the spec, holds a record of these fields on each row,
+    all computed before learning that row so they stay out-of-sample.
+    `docs/OUTPUTS.md#ewm_moments
+    <https://github.com/rheon-dev/rheon/blob/main/docs/OUTPUTS.md#ewm_moments>`_ lists
+    every field's type and null conditions:
 
     ``var``, ``m3``, ``skew``, ``ac1``, ...
-        Each term, under the name ``terms`` gives it, in the order it gives
-        them. Null where the term is not defined: no weight yet, no lagged
-        pair yet, a weight below ``min_weight``, a standardized term of a
-        leg with no spread, an unbiased form whose denominator keeps no
-        digit, or a value past a double's range.
+        One field per entry in ``terms``, using your chosen names in order. Null when
+        weight is zero or below ``min_weight``, no lagged pair exists yet, a standardized
+        leg has zero spread, an unbiased denominator loses precision, or a moment
+        overflows float64.
     ``se_<term>``
-        Under ``emit_se=True``: each term's standard error, after every term, in
-        the same order.
+        Emitted when ``emit_se=True``: each term's standard error, in ``terms`` order.
     ``weight_sum``
-        The weight learned before the row, decayed, and inside the window
-        under one.
+        Decayed accumulated weight before the current row, or total weight inside the
+        hard window when one is active.
     ``settled_frac``, ``withheld_reason``
-        As every model reports them (:mod:`rheon.spec`).
+        Standard readiness fields (:mod:`rheon.spec`).
 
     .. rubric:: Raises
 
-    As every builder does (:mod:`rheon.spec`); ``TypeError`` for
-    ``targets``, which this model does not take, and for a power that is
-    not a whole number; and ``ValueError`` naming the problem for no term,
-    a term with no leg or a leg named twice, a leg naming a column that is
-    not among ``features``, a lag below 0, a lag that is neither a number
-    nor a duration, a lag of part of a row without a clock or a duration
-    without one, a power below 1, a cumulant of more than one leg,
-    ``bias=False`` on a term past order 4, a word of ``kind`` that is no
-    kind, a term ``kind`` or ``bias`` names that ``terms`` does not have,
-    ``lag_tolerance`` or ``window_size`` without a clock, ``window_rows``
-    below 1 or beside ``window_size``, and a state past
-    ``max_state_bytes``, or a ``max_state_bytes`` of 0.
+    In addition to the shared spec errors (:mod:`rheon.spec`):
 
-    .. rubric:: The update
+    - ``TypeError`` if ``targets`` is passed or if any leg power is not an integer.
+    - ``ValueError`` for empty ``terms``, an empty or duplicate leg, a column missing
+      from ``features``, a negative or invalid lag, a fractional row lag or duration lag
+      without a clock, a power below 1, a multi-leg cumulant, ``bias=False`` above
+      order 4, an unknown ``kind`` or term name in ``kind``/``bias``, ``lag_tolerance``
+      or ``window_size`` without a clock, ``window_rows < 1``, both ``window_rows`` and
+      ``window_size`` set, or a state exceeding ``max_state_bytes`` (or
+      ``max_state_bytes == 0``).
 
-    A term is computed over the rows the bank learns, ``z_t``. The bank
-    learns a row only where every feature of the spec has a value, as it
-    does for every model: a null in one column leaves the row out of every
-    term, the terms over other columns included, and a lag of ``k`` rows
-    counts learned rows, so it pairs a row with the ``k``-th learned row
-    before it, across any rows left out. A term that should read its own
-    legs' rows alone, or a lag that should leave no pair across a gap,
-    takes a spec of its own over those columns, or the gap filled. Row
-    ``t`` holds the weight ``ω_t = w_t Π_{s>t} λ_s``,
-    its own weight times every later row's decay, and with ``W = Σ ω_t``:
+    .. rubric:: Update equation
+
+    Each learned row ``z_t`` (where every column in ``features`` is usable) carries
+    decayed weight ``omega_t = w_t * prod_{s > t} lam_s`` with total weight
+    ``W = sum omega_t`` and ``r_k = sum omega_t**k / W**k``:
 
     .. code-block:: text
 
-        mean          m    = Σ ω_t z_t / W
-        central       μ_a  = Σ ω_t (z_t - m)^a / W        (a, the powers over the legs)
-        raw           μ'_a = Σ ω_t z_t^a / W
-        standardized  s_a  = μ_a / Π_j μ_{2 e_j}^(a_j / 2)
-        cumulant      κ_p  = μ_p - Σ_{j=2..p-2} C(p-1, j-1) κ_j μ_{p-j}    (one leg)
+        mean          m    = sum omega_t * z_t / W
+        central       mu_a = sum omega_t * (z_t - m)^a / W          (a: power vector over legs)
+        raw           m'_a = sum omega_t * z_t^a / W
+        standardized  s_a  = mu_a / prod_j mu_{2 e_j}^(a_j / 2)
+        cumulant      k_p  = mu_p - sum_{j=2..p-2} C(p-1, j-1) k_j mu_{p-j}   (one leg)
 
-    With every weight 1 and no decay these are scipy's ``moment``,
-    ``skew(bias=True)`` and ``kurtosis(bias=True, fisher=False)``, and a
-    lagged term of order (1, 1) is numpy's ``cov(x[k:], x[:-k], bias=True)``.
-    The state keeps, for the terms over the same legs, ``W``, the means, the
-    central moments ``c_a = μ_a`` below each term, and the ratios
-    ``r_k = Σ ω_t^k / W^k`` (``1 / r_2`` is Kish's effective number of
-    rows). A row of weight ``w`` after a decay ``λ`` merges into them by
-    Pébay's rule (Pébay, Terriberry, Kolla and Bennett 2016):
+    With row weight ``w`` and step decay ``λ``, the running central moments ``c_a = mu_a``
+    and weight-power ratios ``r_k`` advance by Pébay's pairwise rule (skipped on a first
+    row with ``w = 0`` so ``0/0`` never occurs):
 
     .. code-block:: text
 
-        W'   = λ W + w        a = λ W / W'        b = w / W'        d = z - m
-        c'_a = Σ_{β ≤ a} C(a, β) a c_{a-β} (-b d)^β  +  b (a d)^a     (c_0 = 1, c_1 = 0)
-        r'_k = a^k r_k + b^k
-        m'   = m + b d
+        W'   = λ * W + w      a = λ * W / W'      b = w / W'      d = z - m
+        c'_a = sum_{beta <= a} C(a, beta) * a * c_{a - beta} * (-b * d)^beta + b * (a * d)^a
+        r'_k = a^k * r_k + b^k
+        m'   = m + b * d                                          (c_0 = 1, c_1 = 0)
 
-    Every product is at the scale of the spread, so a column at ``1e6``
-    with a spread of 1 keeps its fourth moment, where power sums keep no
-    digit of it. Decay multiplies ``W`` alone, so a long gap moves no
-    moment. Where ``W'`` is 0, a first row of weight 0, ``a`` and ``b`` are
-    0/0 and the update stops there: the state stays empty, with no NaN in
-    it.
+    .. rubric:: Examples
 
-    **Unbiased forms.** For rows drawn independently, the plug-in moments'
-    expectations are ``E[c_2] = (1 - r_2) μ_2``,
-    ``E[c_3] = (1 - 3 r_2 + 2 r_3) μ_3`` and, for order 4, a combination of
-    ``μ_4`` and ``μ_2²``. Inverting them gives the unbiased weighted
-    moments of Rimoldini (2014) for reliability weights; with every weight
-    1 they are scipy's ``kstat``, ``skew(bias=False)`` and
-    ``kurtosis(bias=False)``. A term is withheld where a denominator keeps
-    no digit: one row carrying all the weight, read from the weights, not
-    from a count of rows.
-
-    **Lags.** A lag ``k`` reads its column ``k`` learned rows back, or on a
-    clock the latest learned row at or before ``t - k``, as Polars'
-    ``join_asof`` with ``strategy="backward"`` pairs them, and no row where
-    that one is more than ``lag_tolerance`` before ``t - k``: after a gap
-    longer than the lag a row closes no pair. A pair weighs its closing
-    row's weight. A row with no pair adds nothing to that term, which still
-    decays, and counts for every other term. A session change or a gap past
-    ``gap_cap`` empties the lag buffers; the moments go on. The pairs are
-    centered on their own weighted means, so the autocorrelation is the
-    pairs' Pearson correlation, which differs from statsmodels' ``acf``
-    (the whole stream's mean over its variance) by a few thousandths at
-    the lags of an autoregressive series.
-
-    **Windows.** The window's rows are kept, and its moments read by
-    merging summaries of its parts by the same rule, so a row leaving the
-    window is never subtracted and nothing drifts; each part is decayed to
-    the next one's end, so decay still weighs the window's rows. The
-    standard error, under ``emit_se``, is the delta method's at Kish's
-    effective size, ``sqrt(r_2 E[IF²])`` for the term's influence function
-    ``IF``.
-
-    .. rubric:: Example
-
-    This code draws a gamma column, whose skew is 1 and kurtosis 4.5, and
-    an autoregressive one whose lag-1 autocorrelation is 0.6, and prints
-    what the last row reads, from a decay whose half-life is 10,000 rows:
+    This example draws a gamma column (true skewness 1, kurtosis 4.5) and an AR(1)
+    column (true lag-1 autocorrelation 0.6), then prints the final out-of-sample
+    estimates under a 10,000-row half-life:
 
     .. code-block:: python
 
@@ -287,9 +215,48 @@ def ewm_moments(
 
     .. rubric:: See also
 
-    - :func:`ew_cov`, for the means, variances and correlations of the
-      columns and the statistics read off them.
-    - :func:`marginal`, for each feature's moments against a target.
+    - :func:`ew_cov`, for means, full covariances, correlations, and precision matrices.
+    - :func:`marginal`, for per-feature moments and slopes against a target.
+
+    .. rubric:: Notes
+
+    **Numerical stability and order cap.** Because Pébay's rule operates on deviations
+    ``d = z - m``, a column centered around ``1e6`` with unit spread preserves its fourth
+    moment where raw power sums lose all precision. Decay scales ``W`` alone, so long
+    clock gaps never distort central moments. Orders are capped at 1,000 (500 with
+    ``emit_se=True``) because binomial coefficients overflow float64 above roughly 1,030.
+
+    **Nulls and row alignment.** A row is learned only when every column in ``features``
+    is non-null and finite. A null in one column skips the row for every term, and row
+    lags count learned rows across skipped gaps. Put columns in separate specs if you
+    need independent null handling.
+
+    **Unbiased forms.** At unit weights with no decay, plug-in moments match
+    ``scipy.stats.moment``, ``skew(bias=True)``, and ``kurtosis(bias=True, fisher=False)``,
+    and a lag-(1, 1) cross-moment matches ``numpy.cov(x[k:], x[:-k], bias=True)``.
+    Unbiased forms (``bias=False``) invert the reliability-weight expectations
+    ``E[c_2] = (1 - r_2) mu_2``, ``E[c_3] = (1 - 3 r_2 + 2 r_3) mu_3``, and the order-4
+    Rimoldini (2014) identity, matching ``scipy.stats.kstat``, ``skew(bias=False)``, and
+    ``kurtosis(bias=False)`` at unit weights. Terms read null whenever the unbiased
+    denominator loses precision (for example, when one row holds nearly all the weight).
+
+    **Lags.** Without a clock, lag ``k`` pairs each learned row with the ``k``-th prior
+    learned row. With a clock, lag ``k`` finds the latest learned row at or before
+    ``t - k`` (like Polars' backward ``join_asof``) and skips pairing if that row lies
+    more than ``lag_tolerance`` before ``t - k``. Each pair carries the closing row's
+    weight; rows with no lag match still decay that term and still count toward unlagged
+    terms. Session changes and gaps exceeding ``gap_cap`` clear lag buffers while keeping
+    accumulated moments. Lagged pairs center on their own weighted means, so standardized
+    autocorrelations are the pairs' Pearson correlation (differing slightly from
+    ``statsmodels`` ``acf``, which uses the full-series mean and variance).
+
+    **Hard windows and standard errors.** Under ``window_rows`` or ``window_size``, rows
+    stay in a ring and moments are merged across sub-blocks via Pébay's rule without
+    subtraction, preventing floating-point drift when old rows exit. Under ``emit_se``,
+    standard errors use the delta method at Kish's effective count ``1 / r_2``,
+    computing ``sqrt(r_2 * E[IF**2])`` from the term's influence function ``IF``. Because
+    this assumes independent rows, serial dependence understates standard errors (by a
+    factor of ``sqrt((1 + phi) / (1 - phi))`` for an AR(1) mean, or 2 at ``phi = 0.6``).
     """
     model: dict[str, Any] = {
         "type": "ewm_moments",

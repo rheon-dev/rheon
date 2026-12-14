@@ -27,12 +27,12 @@ For step-by-step commands in Python and on the [command line](../GLOSSARY.md#sav
 
 | stored component | why it is saved |
 |---|---|
-| per-spec, per-group model state ([running sums](../GLOSSARY.md#fitting-a-model), hard-window snapshots, opening refit buffers), group clocks, and [diagnostic](../GLOSSARY.md#fitting-a-model) memories | resumes seamlessly on the very next row |
+| per-spec, per-group model state ([running sums](../GLOSSARY.md#fitting-a-model), hard-window snapshots, opening refit buffers), group clocks, and [diagnostic](../GLOSSARY.md#fitting-a-model) memories | resumes on the very next row |
 | rows buffered under [`embargo`](../GLOSSARY.md#time) or `label_clock` (per-row target arrival time) | releases and learns each row once its target is known |
 | open [formula target](../GLOSSARY.md#fitting-a-model) windows and their buffered rows | resolves targets once windows and embargoes close |
 | unread [closed groups](../GLOSSARY.md#saving-and-serving) | preserves completed group rows until `closed_groups()` drains them |
 
-Consequently, pausing and resuming mid-stream reproduces every 64-bit prediction and final state byte of a single uninterrupted run. The snippet below streams `df` ([Example data](../EXAMPLE-DATA.md)) across four 100-row chunks with `embargo=5.0` (holding five rows across every save boundary), reloading from bytes on every chunk:
+Consequently, pausing and resuming mid-stream reproduces every 64-bit prediction and final state byte of a single uninterrupted run. This snippet streams `df` ([Example data](../EXAMPLE-DATA.md)) across four 100-row chunks with `embargo=5.0` (holding five rows across every save boundary), reloading from bytes on every chunk:
 
 ```python
 spec = rp.spec.ewridge("ridge", targets=["y"], features=["x0", "x1"], clock="t", half_life=600.0, gap_cap=300.0,
@@ -65,7 +65,7 @@ the same state as one run's: True
 | lazy Polars query | `save_state=` | `load_state=` | once the bank receives its last row (end of input or `head(n)` limit) |
 | command line (`rheon`) | `--save-state` | `--load-state` | only after the output file is committed durably |
 
-The snippet below verifies byte-for-byte identity across `bank.save`, a lazy query's `save_state=`, and `bank.save_bytes()` using `df` and `ticks.parquet` from [Example data](../EXAMPLE-DATA.md):
+This snippet verifies byte-for-byte identity across `bank.save`, a lazy query's `save_state=`, and `bank.save_bytes()` using `df` and `ticks.parquet` from [Example data](../EXAMPLE-DATA.md):
 
 ```python
 from pathlib import Path
@@ -100,13 +100,13 @@ as bytes too: True
 
 ## Why a state loads in later versions
 
-**Every state file carries an explicit kind and format version, and every release loads all 1.x formats up to its own.** That backward compatibility covers bank states (including embedded formula-target expressions like `pl.col("x") + 1`), [window run](../GLOSSARY.md#fitting-a-model) states ([Resume a window run](../how-to/resume-a-window-run.md)), `rp.stream.refresh_time` states, and multi-stage pipeline checkpoints ([Saved states](../STATE-WORKFLOW.md#a-pipeline-checkpoint)). Pre-1.0 states (0.13.0 and earlier) are rejected cleanly and require refitting. Any build also refuses files written by a newer format version upfront before reading a row.
+**Every state file carries an explicit kind and format version, and every release loads all 1.x and 2.x formats up to its own.** That backward compatibility covers bank states (including embedded formula-target expressions like `pl.col("x") + 1`), [window run](../GLOSSARY.md#fitting-a-model) states ([Resume a window run](../how-to/resume-a-window-run.md)), `rp.stream.refresh_time` states, and multi-stage pipeline checkpoints ([Saved states](../STATE-WORKFLOW.md#a-pipeline-checkpoint)). Pre-1.0 states (0.13.0 and earlier) are rejected cleanly and require refitting. Any build also refuses files written by a newer format version upfront before reading a row.
 
-**Older 1.x states follow the migration rules documented in [CHANGELOG](../../CHANGELOG.md).** Whenever a release fixes a model's math, its changelog entry explains how older loaded states continue. It states whether they keep the previous rule bit for bit or switch to the new behavior, along with the maximum expected numerical shift.
+**Older states pin omitted defaults to the release that saved them and follow the migration rules in [CHANGELOG](../../CHANGELOG.md).** When a minor release changes a model's default setting, loading a state file saved by an earlier release keeps the default active when that state was saved so resumed runs continue to the bit (see [Reproduce an earlier version's fit](../how-to/reproduce-an-earlier-versions-fit.md)). Whenever a release fixes a model's math, its changelog entry explains how older loaded states continue, along with the maximum expected numerical shift.
 
 ## The one gap: a failure after the bank
 
-**In a Polars query, `save_state=` writes as soon as the bank finishes its last input row — which can happen before a downstream step fails.** Abandoning a stream early or hitting an error inside the bank leaves the state file untouched (Polars simply suspends abandoned queries without feeding the final row). However, Polars 1.x drains the upstream bank completely before surfacing downstream errors like a full disk during `sink_parquet` or a failing cast after the bank. That can overwrite `save_state` with the updated end-of-stream state even though the output file failed or wrote partially.
+**In a Polars query, `save_state=` writes as soon as the bank finishes its last input row — which can happen before a downstream step fails.** Abandoning a stream early or hitting an error inside the bank leaves the state file untouched (Polars suspends abandoned queries without feeding the final row). However, Polars 1.x drains the upstream bank completely before surfacing downstream errors like a full disk during `sink_parquet` or a failing cast after the bank. That can overwrite `save_state` with the updated end-of-stream state even though the output file failed or wrote partially.
 
 **Rerunning the same input from that overwritten state cannot replay the lost output.** Re-executing `load_state=p, save_state=p` on the same input feeds rows the saved state already learned. On a clocked spec, every group's clock [steps back](../GLOSSARY.md#time) and triggers a step-back error (unless `restart_after_step_back` resets the model and discards history, or `on_step_back="skip"` drops the rows). Calling `bank.skip_learned` prevents double-learning, but also skips emitting output for those already-learned rows. Without a clock, the rerun silently learns every row twice.
 

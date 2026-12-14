@@ -73,7 +73,7 @@ The query preserves the input columns (`x0`, `x1`, `y`) and appends one [output 
 | `settled_frac` | null here because decay is disabled |
 | `withheld_reason` | reason `pred_y` is null during warm-up, or null once ready |
 | `coef_y_*` | fitted coefficients, emitted on the last row of each chunk and null elsewhere |
-| `support_coef_y_*` | data share vs. ridge penalty (`ridge=`) for each slope on those same rows; null for the intercept |
+| `support_coef_y_*` | data share vs. ridge penalty (`ridge` or `ridge_factor`) for each slope on those same rows; null for the intercept |
 
 See [OUTPUTS.md](../OUTPUTS.md#ewridge) for the full list of fields emitted by `ewridge`.
 

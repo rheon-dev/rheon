@@ -74,7 +74,7 @@ See [CONTRIBUTING.md](../CONTRIBUTING.md) for benchmarking changes against these
 
 ## The current figures
 
-**Every figure below reflects one workload on one machine on its measurement date.** For the mechanisms behind these timings and memory footprints, see [Where the time and memory go](explanation/where-the-time-and-memory-go.md).
+**Each measured throughput and scaling figure reflects one workload on one machine on its measurement date.** For the mechanisms behind these timings and memory footprints, see [Where the time and memory go](explanation/where-the-time-and-memory-go.md).
 
 ### Rows a second for each model
 
@@ -285,8 +285,8 @@ Five checks cover each cell across both sizes — four native checks in every `c
 |---|---|---|---|
 | a row's time | `crates/rheon-bench/tests/scaling.rs`, every run of `cargo test` (the essentials) | process CPU time over a block of rows (least of three, alternating small and large sizes; wall clock on Windows where CPU time is unavailable). CPU time avoids scheduler inflation: under load 50 on 14 cores, wall-clock ratios for O(1) cells reach 25-33x | `step^0.5` (2.8× at step 8): cache and load noise shift wall/CPU timing, whereas a wrong exponent jumps by a full step (8×) |
 | a row's allocations | the same | allocator call count across all threads except the test harness (libtest's main thread and other test threads outside timed blocks) | 25% (vector doubling or hash-table resizing at one size only), or up to 4 allocations per block regardless of ratio (a true per-row leak adds at least 200 per block) |
-| the saved state | the same | serialized msgpack state bytes | 25%, as above |
-| the state's heap | the same | bytes freed when dropping the workload after dropping its input rows (for the command line, peak live heap above baseline) | 25%, as above |
+| the saved state | the same | serialized msgpack state bytes | 25%, same margin as allocations |
+| the state's heap | the same | bytes freed when dropping the workload after dropping its input rows (for the command line, peak live heap above baseline) | 25%, same margin as allocations |
 | a row's instructions | `.github/workflows/budgets.yml`, Callgrind, on every push (the `scale_*` cases) | exact executed instruction count per block in one run | 10% (`[scaling]` in `budgets.toml`): exact counts absorb only slight structural depth growth at the larger size |
 
 Instruction counts catch subtle growth that timing misses, while timing catches cache effects cheaply across all 154 cells. Because cache misses slow a larger size without adding instructions, timed checks allow a 2.8× margin that Callgrind does not need. Callgrind runs on Linux only across the 25 cells listed in `BENCH_CELLS` (`crates/rheon-bench/src/scaling.rs`): three models' history cells, widths of `ewridge`, `sgd`, `ew_cov`, and `marginal`, `ew_cov.window`, spec counts, O(1) bank/window/`refresh_time` cells, `windows.kernels`, and `bank.label_clock`. `scripts/budgets.py check` enforces `[scaling.cells]` on every run, including measuring runs, because wrong scaling is a bug rather than a baseline to re-measure.
@@ -399,7 +399,7 @@ Run `SCALING_REPORT=1 cargo test -p rheon-bench --test scaling -- --nocapture` t
 | `seqtest.history` | rows already seen | 1,000 → 8,000 | O(1) | O(1) | running evidence only | 0.98 · 1.00 · 1.00 · 1.00 |
 | `corrchange.k` | columns k, monitor | 2 → 16 | O(n^2) | O(n^2) | every pair's correlation, k² | 38.98 · 1.24 · 3.21 · 1.02 |
 | `corrchange.window` | window W rows | 100 → 800 | O(1) | O(n) | each window merged from block summaries: the rows at its two ends and a few merges, about k³ a row; 2W rows held, and the summaries of at most 2W/b blocks | 0.94 · 0.98 · 7.78 · 7.27 |
-| `corrchange.window_crit` | window W rows, a fixed threshold | 100 → 800 | O(1) | O(n) | as above, with no permutation drawn | 0.96 · 0.98 · 7.78 · 7.27 |
+| `corrchange.window_crit` | window W rows, a fixed threshold | 100 → 800 | O(1) | O(n) | same block-summary merge, with no permutation drawn | 0.96 · 0.98 · 7.78 · 7.27 |
 | `corrchange.history` | rows already seen | 1,000 → 8,000 | O(1) | O(1) | the two windows only | 1.00 · 1.00 · 1.00 · 1.00 |
 | `bocpd.max_run` | runs R | 25 → 200 | O(n) | O(n) | each run's running sums, R·d | 9.14 · 1.00 · 7.45 · 4.55 |
 | `bocpd.k` | columns d, diagonal | 2 → 16 | O(n) | O(n) | R·d | 3.19 · 1.00 · 5.89 · 2.19 |

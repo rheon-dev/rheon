@@ -8,7 +8,7 @@ Keep a streaming model silent during [warm-up](../GLOSSARY.md#warm-up-and-readin
 Before running these steps, make sure you have:
 
 - rheon installed with Polars, plus NumPy for generating the example streams.
-- A [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads) that supports readiness gates. `min_weight` applies to every predictive model, `min_settled_frac` applies whenever `half_life` is finite or `lam` is below 1, and `max_error_inflation` applies to `ewridge`, `rls`, `kalman`, and `lasso`. See [Warm-up gates](../MODELS.md#warm-up-gates) in `MODELS.md` for each gate's default and backing field.
+- A [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads) that supports readiness gates. `min_weight` applies to every predictive model, `min_settled_frac` applies whenever `half_life` is finite or `lam` is below 1, and `max_error_inflation` applies to `ewridge`, `ar`, `vector_ar`, `hawkes`, `rls`, `kalman`, and `lasso`. See [Warm-up gates](../MODELS.md#warm-up-gates) in `MODELS.md` for each gate's default and backing field.
 
 ## Read why a prediction is withheld
 
@@ -24,7 +24,7 @@ Pick a gate based on whether you prioritize predicting early or keeping early ac
 
 | gate | what it waits for | choose it when |
 |---|---|---|
-| default `max_error_inflation=sqrt(2)` (on `ewridge` alone) | estimation error to inflate prediction error over the noise floor by at most `sqrt(2)` | getting predictions on nearly every row matters most |
+| default `max_error_inflation=sqrt(2)` (on `ewridge`, `ar`, `vector_ar`, `hawkes`) | estimation error to inflate prediction error over the noise floor by at most `sqrt(2)` | getting predictions on nearly every row matters most |
 | `max_error_inflation` lowered toward 1 (such as `1.05`) | estimation error to inflate prediction error by at most 5% | early predictions must be nearly as accurate as late ones |
 | `min_settled_frac` (such as `0.5`) | that fraction of steady state (`0.5` equals one half-life of the clock) | the half-life spans regimes or seasons that shorter history would misrepresent |
 | `min_weight` (such as `100.0`) | at least that much `weight_sum` | every prediction must rest on a fixed minimum weight |
@@ -32,7 +32,7 @@ Pick a gate based on whether you prioritize predicting early or keeping early ac
 1. **Set the chosen gate on your spec.**
 2. **Run the query and compare each gate's first predicted row and early error.**
 
-The script below fits ten features under all four gates, then prints when each first predicts, why earlier rows were withheld, and the MSE before row 600:
+This script fits ten features under all four gates, then prints when each first predicts, why earlier rows were withheld, and the MSE before row 600:
 
 <details>
 <summary>Generate synthetic input data (<code>ready.parquet</code>)</summary>
@@ -95,7 +95,7 @@ Under exponential decay, `weight_sum` approaches a finite ceiling where each new
 2. **Apply one remedy in your spec.** Lowering `min_weight` predicts sooner with less backing weight. Increasing `half_life` keeps the stricter weight threshold by remembering more history.
 3. **Re-run the query and verify that the warning disappears and predictions begin.**
 
-See [Is it ready?](../DIAGNOSTICS.md#is-it-ready) for every form of `ReadinessWarning`, including warnings when a target stops arriving. The script below triggers a warning on rows spaced 5 clock units apart (`min_weight=30.0`, `half_life=50.0`), then verifies both remedies:
+See [Is it ready?](../DIAGNOSTICS.md#is-it-ready) for every form of `ReadinessWarning`, including warnings when a target stops arriving. This script triggers a warning on rows spaced 5 clock units apart (`min_weight=30.0`, `half_life=50.0`), then verifies both remedies:
 
 ```python
 import warnings
@@ -158,7 +158,7 @@ Inspect `withheld_reason` and the first predicted row after adjusting your gates
 | `target_not_positive` alongside a prediction | a multiplicative `holt` season encountered a non-positive target (or a step that would drive its level or seasonal factor to 0 or below) and skipped learning that row | switch to `seasonal="add"` for series that can reach 0 or go negative |
 | `ill_conditioned`, `not_identified`, `scale_ratio_moved`, `level_beyond_sample`, `feature_negative`, `not_converged`, `above_max_state_bytes`, or legacy `unstable_rate` | the fit itself is unsafe on that row: a near-singular `ewridge` solve or unfactorizable `gmm` covariance (`ill_conditioned`), an unidentified `garch`/`dcc` start (`not_identified`), a `corrchange` monitor span whose column scale ratio shifted (`scale_ratio_moved`), a `tdigest`/`ddsketch` quantile beyond sample range (`level_beyond_sample`), a negative `garch` input (`feature_negative`), an unconverged or cap-limited `gmm` start (`not_converged`, `above_max_state_bytes`), or `unstable_rate` (legacy states only: since 2.1.0, `sgd` caps each step's rate to prevent overshoot, so `unstable_rate` appears only when continuing a pre-2.1.0 saved state) | check [Is it ready?](../DIAGNOSTICS.md#is-it-ready) for each code's exact trigger and remedy |
 
-To predict selected rows without learning from them instead of withholding predictions during warm-up, assign weight `0` or call `bank.predict` in [Hold a row back](hold-a-row-back.md); to attach per-row uncertainty bands once readiness clears, see [Put an interval on a prediction](put-an-interval-on-a-prediction.md).
+To predict selected rows without learning from them instead of withholding predictions during warm-up, assign weight `0` or call `bank.predict` in [Hold a row back](hold-a-row-back.md). To attach per-row uncertainty bands once readiness clears, see [Put an interval on a prediction](put-an-interval-on-a-prediction.md).
 
 ## Next steps
 

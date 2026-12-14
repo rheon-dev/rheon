@@ -8,7 +8,7 @@ Monitor a streaming regression or feature stream for structural [breaks](../GLOS
 Before running these steps, make sure you have:
 
 - rheon installed with Polars, plus NumPy for generating the example streams.
-- For regression breaks: a linear [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads) such as `ewridge` that supports `emit_breaks` and `emit_drift` ([What each costs, and which models take it](../DIAGNOSTICS.md#what-each-costs-and-which-models-take-it)).
+- For regression breaks: a linear [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads) such as `ewridge` that supports `emit_breaks` and `emit_drift` ([Which models take each diagnostic](../DIAGNOSTICS.md#what-each-costs-and-which-models-take-it)).
 - For feature-only breaks: the columns to monitor in a `corrchange` or `bocpd` spec.
 
 ## Test a fit that forgets for a break
@@ -115,13 +115,13 @@ See [Has it broken?](../DIAGNOSTICS.md#has-it-broken) for 200-stream latency mea
 | `drift_kind` | input read | change detected |
 |---|---|---|
 | `"page_hinkley"` (default) | `min(\|resid\| / sigma, cap)` | sustained rise in residual spread or large mean shift (at default `drift_delta=0.5`, accumulates above `1.18` sigma or `1.63×` spread; lower `drift_delta` for smaller shifts) |
-| `"cusum"` | `resid / sigma` (Page's two-sided CUSUM) | signed level shift in either direction (sensitive to smaller mean shifts than Page-Hinkley) |
+| `"cusum"` | `resid / sigma` scaled by AR(1) long-run variance (`autocorr_adjust=True` by default) | signed level shift in either direction (sensitive to smaller mean shifts than Page-Hinkley while resisting short-lag autocorrelation) |
 | `"adwin"` | `\|resid\|` (Bifet and Gavaldà adaptive window) | change in mean absolute error |
-| `"kswin"` | `\|resid\|` (Kolmogorov-Smirnov test of recent vs. older rows) | change in error distribution |
+| `"kswin"` | `\|resid\|` (Kolmogorov-Smirnov test of recent vs. older rows; `min_effect_size=0.32` sizes `stat_size=97` and `window_rows=291` at `alpha=1e-4`) | change in error distribution |
 | `"ddm"`, `"eddm"` | rate of errors exceeding `error_above` or `error_above_sigma` | rise in error rate (such as classifier errors) |
 
 1. **Set `drift_kind` alongside `emit_drift=True`.**
-2. **Pass detector parameters in `drift_options`** — for example, `{"false_alarm_rate": 1e-4}` (supported by `"page_hinkley"`, `"cusum"`, `"adwin"`, and `"kswin"`), `{"cap": 4.0}` for `"page_hinkley"`, `{"delta": 0.002}` for `"adwin"`, or `{"alpha": 1e-4}` for `"kswin"`. Unrecognized keys are refused. `"cusum"` uses `drift_delta` and `drift_threshold` just like `"page_hinkley"`, while `"ddm"` and `"eddm"` require `error_above` or `error_above_sigma` in `drift_options`.
+2. **Pass detector parameters in `drift_options`.** Supported options include `{"false_alarm_rate": 1e-4}` (for `"page_hinkley"`, `"cusum"`, `"adwin"`, and `"kswin"`), `{"cap": 4.0}` for `"page_hinkley"`, `{"autocorr_adjust": True}` for `"cusum"`, `{"delta": 0.002}` for `"adwin"`, and `{"alpha": 1e-4, "min_effect_size": 0.32}` for `"kswin"`. Unrecognized keys are refused. `"cusum"` also accepts `drift_delta` and `drift_threshold` like `"page_hinkley"`, while `"ddm"` and `"eddm"` require `error_above` or `error_above_sigma`.
 3. **Measure pre-break false alarms on a stable stretch** to verify that the realized false-alarm rate matches your stream's residual distribution.
 
 This script evaluates four detectors at their defaults on the three streams from `breaks.parquet`, counting flags on the 2,000 rows before the break and the 1,000 rows after it:
@@ -168,7 +168,7 @@ On a non-decaying fit (`half_life=float("inf")`), `emit_breaks=True` runs the cl
 
 1. **Configure `half_life=float("inf")`, `emit_breaks=True`, and a `min_weight`.** Requiring `min_weight` keeps noisy warm-up predictions out of the running sum.
 2. **Accumulate `studentized_<t>` into the CUSUM path** alongside the count `r` of non-null residuals summed so far.
-3. **Compare the path against the 5% boundary `±0.948 (sqrt(T) + 2r / sqrt(T))`,** where `T` is the total number of scored rows in the monitored horizon (fixed ahead of time in live monitoring).
+3. **Compare the path against the 5% boundary `±0.948 (sqrt(T) + 2r / sqrt(T))`,** where `T` is the total number of predicted rows in the monitored horizon (fixed ahead of time in live monitoring).
 4. **Take the first boundary crossing as the detection point.** Detection lags the true break by an amount that shrinks with break size, so every row from the crossing onward comes from the post-break regime.
 5. **Refit from the crossing row onward.**
 
@@ -245,7 +245,7 @@ Choose your action by which flags fire:
 |---|---|---|
 | `cusum` (alone or with `break_wald`) | the intercept shifted | refit from the crossing as in step 5 of [Date a break with a test run once](#date-a-break-with-a-test-run-once), or let a decaying fit adapt |
 | `cusum_sq` alone | residual variance changed while coefficients held steady | keep the fit; `sigma` (from `emit_sigma`) and any intervals built on it stay inaccurate until `sigma` adapts |
-| `break_wald` and `cusum_sq` without `cusum` | a slope moved if `break_wald` fired first, or variance grew if `cusum_sq` fired first and `break_wald` followed much later (rows 3,024 vs. 3,313 above) | for a slope shift, let the fit adapt or refit from the flag; for a variance shift, keep the fit |
+| `break_wald` and `cusum_sq` without `cusum` | a slope moved if `break_wald` fired first, or variance grew if `cusum_sq` fired first and `break_wald` followed much later (as at rows 3,024 vs. 3,313 in the variance test) | for a slope shift, let the fit adapt or refit from the flag; for a variance shift, keep the fit |
 | `drift` | residual magnitude climbed | `drift_action="reset"` resets the model on a `drift` flag (best suited to level shifts); calibrate `drift_threshold` for heavy tails first ([Measure heavy tails](measure-heavy-tails.md)) |
 
 ## Watch the features' correlations with `corrchange`
@@ -361,7 +361,7 @@ clocked_flags = (
 
 `bocpd` tracks a posterior distribution over run length `r` (rows elapsed since the last break), telling you the age of the current regime. See [`bocpd` in `MODELS.md`](../models/regimes.md#bocpd--how-long-has-this-regime-lasted) for its recursion and [Choose a changepoint hazard](choose-a-changepoint-hazard.md) for setting expected regime length.
 
-**Date breaks with `run_mode`, not `p_change`.** Under `hazard_rows`, `p_change` equals `P(r ≤ 1)` from the single newest row (under `hazard`, the probability that this row began a new run). Subtle breaks such as a variance jump barely move `p_change` — peaking at `0.02` over the 50 rows after volatility quadruples in [`bocpd` in `MODELS.md`](../models/regimes.md#bocpd--how-long-has-this-regime-lasted). See *Reading p_change and run_mode* in [`rheon.spec.bocpd`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.bocpd) for measurements across three break types.
+**Date breaks with `run_mode` rather than `p_change`.** Under `hazard_rows`, `p_change` equals `P(r ≤ 1)` from the single newest row (under `hazard`, the probability that this row began a new run). Subtle breaks such as a variance jump barely move `p_change` — peaking at `0.02` over the 50 rows after volatility quadruples in [`bocpd` in `MODELS.md`](../models/regimes.md#bocpd--how-long-has-this-regime-lasted). See *Reading p_change and run_mode* in [`rheon.spec.bocpd`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.bocpd) for measurements across three break types.
 
 1. **Create a `bocpd` spec over your features with a hazard.** Pass `group=` to track one independent regime per series.
 2. **Run the query** to obtain `run_mode` and `p_change` on each row.

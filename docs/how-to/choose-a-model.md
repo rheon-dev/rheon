@@ -61,7 +61,7 @@ flowchart TD
 | Which cluster or class does this row belong to? | [Clustering and classification](../models/clustering.md) | `kmeans` / `ew_class` | clusters differ in spread and orientation (`gmm`), have arbitrary shapes (`micro`), or classes have nonlinear boundaries (`hoeffding_tree_classifier`, `amf_classifier`) |
 | Has something held, or changed? | [Sequential tests and regimes](../models/regimes.md) | `seqtest` | correlations shift (`corrchange`), you need regime age (`bocpd`), hidden states (`hmm`), or self-exciting event bursts ([`hawkes`](model-events-that-trigger-more-events.md)) |
 | Which action should this row take? | [Bandits and anomaly detection](../models/bandits-anomalies.md) | [`bandit`](choose-an-action-with-a-contextual-bandit.md) | choose its `policy`: `"linucb"` (default), `"lints"`, or `"epsilon_greedy"` |
-| Is this row anomalous? | [Bandits and anomaly detection](../models/bandits-anomalies.md) | `half_space_trees` | feature ranges are unknown ahead of time, or multi-row temporal patterns matter (`random_cut_forest`) |
+| Is this row anomalous? | [Bandits and anomaly detection](../models/bandits-anomalies.md) | `half_space_trees` | feature ranges shift continuously over time, or multi-row temporal patterns matter (`random_cut_forest`) |
 
 ### Regression, forecasting, kernel, and tree models
 
@@ -125,8 +125,8 @@ Pick unsupervised clustering when rows arrive without classes, classification wh
 | [`hoeffding_tree_classifier`](grow-a-decision-tree-on-the-stream.md) | supervised classification with nonlinear decision boundaries and interactions (reads `label=`) |
 | `amf_classifier` | supervised classification with calibrated probabilities from the first rows and nonlinear boundaries (reads `label=`) |
 | [`bandit`](choose-an-action-with-a-contextual-bandit.md) | contextual action selection from logged arms and rewards (`"linucb"`, `"lints"`, or `"epsilon_greedy"`) |
-| `half_space_trees` | fast streaming anomaly detection when feature bounds are known |
-| `random_cut_forest` | streaming anomaly detection when feature ranges are unknown ahead of time, or multi-row patterns matter |
+| `half_space_trees` | fast streaming anomaly detection with explicit `limits` or bounds learned from the opening window |
+| `random_cut_forest` | streaming anomaly detection when feature ranges drift over time or multi-row patterns matter |
 
 Shared parameters (`clock`, `group`, `half_life`, and warm-up gates) behave identically across every model. Wherever a model takes `half_life`, decay runs along the clock ([Time and decay](../explanation/time-and-decay.md)). See [OUTPUTS.md](../OUTPUTS.md) for every output field each model writes, and [TESTING.md](../TESTING.md) for what each model is checked against.
 

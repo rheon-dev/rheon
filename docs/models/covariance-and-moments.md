@@ -50,6 +50,8 @@ $$
 
 See *Bias* in the docstring's Notes for steady-state values of `c` at half-lives of `20` and `2` rows.
 
+**Covariance shrinkage (`shrinkage`, `shrinkage_target`).** Setting `shrinkage` to `"ledoit_wolf"`, `"oas"`, or a fixed weight $s \in [0, 1]$ pulls $C$ toward target $T$ as $C_s = (1 - s) C + s T$ before precision, correlation, and PCA readouts (and adds `shrinkage` to `stats` when requested). Under the default `shrinkage_target="diagonal"` (Schäfer and Strimmer 2005, Target D), $T = \operatorname{diag}(C)$ leaves variances intact and estimates $s$ strictly from off-diagonal entries of the correlation matrix $R$ of positive-variance features, excluding diagonal self-variance and trace terms. That makes `shrinkage`, `corr`, `partial_corr`, and `mahal` invariant to per-feature rescaling while scaling `cov` by $D \Sigma D$. At two or three strongly correlated features, shrinkage can still move sample correlations slightly farther from truth than no shrinkage. Pass `shrinkage_target="identity"` for eigenvalue shrinkage toward $\mu I$ ($\mu = \operatorname{tr}(C) / p$, matching scikit-learn's `LedoitWolf`) when every feature shares one unit, or pass a custom symmetric PSD matrix with a fixed float `shrinkage`. `"ledoit_wolf"` is refused beside `window_size`.
+
 #### Example
 
 **Track a shifting correlation at the speed set by `half_life`.** Here the true correlation between `a` and `b` jumps from `0.2` to `0.8` at row `2,000`:
@@ -274,7 +276,7 @@ Five optional features extend the pairwise screen (the first two add columns to 
 | `bins` | target moments binned across feature quantiles to capture nonlinear relationships missed by correlation |
 | `window_size` | pairwise moments restricted to a hard window |
 | `feature_moments="shared"` | one shared feature mean/variance across all targets, matching exact per-pair results whenever targets share non-null rows |
-| `shards` | multi-threaded horizontal sharding of one wide spec with bit-identical results at any thread count |
+| `shards` | multi-threaded horizontal sharding of one wide spec with results the same to the bit at any thread count |
 
 When a group closes, `bank.closed_groups()` writes pairwise summaries in `pair_*` list columns (such as `pair_split_gain`), using nested lists for per-pair vector metrics like `pair_lag_corr_xx` and `pair_bin_n` (`lag_corr_*` and `bin_*`).
 
@@ -355,7 +357,7 @@ Related models and methods:
 
 #### Notes
 
-**Shared feature moments for multi-target speed (`feature_moments="shared"`).** When all targets are present on every row, sharing one mean and variance per feature across targets cuts memory below half while producing bit-identical tables. At `20,000` pairs and ten targets, shared mode runs `2.7×` faster (measured 2026-09-29 over `4,000` rows, best of five runs of `crates/rheon-core/examples/marg_bench.rs`). When targets have missing entries, `var_x` and covariance centering reflect all rows—valid only under missingness independent of feature values. Shared mode supports `lags` and refuses `window_size`.
+**Shared feature moments for multi-target speed (`feature_moments="shared"`).** When all targets are present on every row, sharing one mean and variance per feature across targets cuts memory below half while producing tables the same to the bit. At `20,000` pairs and ten targets, shared mode runs `2.7×` faster (measured 2026-09-29 over `4,000` rows, best of five runs of `crates/rheon-core/examples/marg_bench.rs`). When targets have missing entries, `var_x` and covariance centering reflect all rows—valid only under missingness independent of feature values. Shared mode supports `lags` and refuses `window_size`.
 
 **Huber bins (`bin_stat="huber"`), initial refit (`bin_refit_rows`), and spike recovery.** A bin's first observation is evaluated against target location `m_t` and winsorized to `m_t ± c`, while spikes on a target's first two rows (before `σ_t` exists) enter unclipped. Because early outliers can bias one-pass bins, `bin_refit_rows` refits initial rows once to convergence. Measured against statsmodels' exact bin M-location (`16` bins, `20`-scale spikes, no decay, worst bin of worst of `50` streams, in target scales):
 
@@ -468,7 +470,7 @@ Guides and related models:
 
 **Unbiased `rho` versus attenuated `u`.** On five series, `u` averages `0.130` for true `0.2` and `0.379` for true `0.6`, whereas `rho` averages `0.198` and `0.607` at `half_life=100`. See [`deco`: an equicorrelation that moves](../REGIMES.md#7-deco-an-equicorrelation-that-moves) for full benchmarks.
 
-**Reference parity.** The `"ew"` level matches scipy's weighted Gaussian MLE over the window, and `"linear"` matches averaging the full `n × n` DCC recursion (reducing bit-identically to `"ew"` when `alpha` and `beta` equal `0`). `loglik` matches the exact dense Gaussian log-density of the implied equicorrelation matrix. See *Departures from the paper* in the docstring's Notes for the omitted alternative row estimate.
+**Reference parity.** The `"ew"` level matches scipy's weighted Gaussian MLE over the window, and `"linear"` matches averaging the full `n × n` DCC recursion (reducing to `"ew"` to the bit when `alpha` and `beta` equal `0`). `loglik` matches the exact dense Gaussian log-density of the implied equicorrelation matrix. See *Departures from the paper* in the docstring's Notes for the omitted alternative row estimate.
 
 ### `rcov` — a block's realized covariance, robust to noise
 
@@ -478,7 +480,7 @@ Block-level realized covariance of feature returns, robust to microstructure noi
 
 | property | specification |
 |---|---|
-| **Use when** | You estimate noise-robust return covariance per discrete block (such as trading days) from noisy or asynchronous ticks; use [`ew_cov`](#ew_cov--exponentially-weighted-moments) for rolling per-row covariance. |
+| **Use when** | You estimate noise-robust return covariance per discrete block (such as trading days) from noisy or asynchronous ticks; use [`ew_cov`](#ew_cov--exponentially-weighted-moments) for exponentially weighted per-row covariance. |
 | **Inputs & outputs** | `features`, required `group` and `group_close` → per-row `weight_sum` only; block `rcov` and `rcorr` in `bank.closed_groups()`. |
 | **Cost & state** | $O(H k^2)$ lag updates per row (kernel/pre-averaging evaluated on block close); $O(H k^2)$ per open block. |
 | **Decay & window** | Refuses `half_life`, `lam`, and `window_size` (closing a group resets block memory). |
@@ -486,11 +488,15 @@ Block-level realized covariance of feature returns, robust to microstructure noi
 
 Use `rcov` to estimate return covariance over discrete blocks such as trading days when tick-level bid-ask bounce biases plain realized covariance. Use `kind="preavg"` for asynchronous or noisy observations, and use [`ew_cov`](#ew_cov--exponentially-weighted-moments) for exponentially weighted per-row moments.
 
-Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.rcov). `rcov` requires `group` (identifying each block) and `group_close`, and refuses `half_life` and `lam` because closing a block resets memory. Per-row output emits only `weight_sum` ([OUTPUTS.md](../OUTPUTS.md#rcov)). Each finished block's estimate appears in `bank.closed_groups()`. Shared spec settings live in [What every spec takes](../MODELS.md#what-every-spec-takes).
+Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.rcov). `rcov` requires `group` (identifying each block) and `group_close`, and refuses `half_life` and `lam` because closing a block resets memory. Per-row output emits only `weight_sum` ([OUTPUTS.md](../OUTPUTS.md#rcov)). Each closed block's estimate appears in `bank.closed_groups()`. Shared spec settings live in [What every spec takes](../MODELS.md#what-every-spec-takes).
 
 #### The update
 
-Each return vector `x` accumulates lag cross-products within its active block, and closing the block computes the estimator selected by `kind`. In `"kernel"`, `Gamma_h` sums lag-`h` cross-products up to bandwidth `H` using Parzen weights `k`. Under automatic bandwidth, an initial `H_0` uses the small-sample two-scale de-biased variance `(iv_sparse - 2 * n_sparse * omega2) / (1 - n_sparse / n_dense)` floored at `omega2`. Two Parzen-kernel diagonal pilot passes (`IV_1 = diag(K(H_0)) -> H_1` and `IV_2 = diag(K(H_1)) -> H_2`) then refine `H` unless an explicit `iv_floor` is passed. In `"preavg"`, returns are pre-averaged over `k_n` rows using tent weights `g` scaled by `theta` (default `1`), yielding `rcov_n` terms with finite-sample constants `psi1` and `psi2` (limiting to `1` and `1/12`). For a block of `n` returns and expected length `block_rows`:
+Each return vector `x` accumulates lag cross-products within its active block, and closing the block computes the estimator selected by `kind`. In `"kernel"`, `Gamma_h` sums lag-`h` cross-products up to bandwidth `H` using Parzen weights `k`.
+
+**Automatic kernel bandwidth and 2-step IV pilot.** Under `kind="kernel"` with omitted `bandwidth`, `rcov` refuses `iv_stride <= noise_stride` upfront because the sparse integrated-variance grid must be coarser than the dense noise grid to separate signal from noise. By default (`iv_floor=None`), an initial bandwidth `H_0` starts from the small-sample-adjusted two-scale de-biased variance $(\text{IV}_{\text{sparse}} - 2 n_{\text{sparse}} \omega^2) / (1 - n_{\text{sparse}} / n_{\text{dense}})$, floored at $\omega^2$ ($\xi \le 1$). Two Parzen-kernel diagonal pilot passes on $\Gamma$ already in state ($\text{IV}_1 = \operatorname{diag}(K(H_0)) \to H_1$ and $\text{IV}_2 = \operatorname{diag}(K(H_1)) \to H_2$) then refine $H$ with zero extra state bytes. Passing an explicit `iv_floor` in `(0, 1]` replaces the pilot with a fractional floor (`iv_floor * RV_sparse`, or raw `iv_sparse` at `1.0`).
+
+In `"preavg"`, returns are pre-averaged over `k_n` rows using tent weights `g` scaled by `theta` (default `1`), yielding `rcov_n` terms with finite-sample constants `psi1` and `psi2` (limiting to `1` and `1/12`). For a block of `n` returns and expected length `block_rows`:
 
 $$
 \begin{aligned}
@@ -577,7 +583,9 @@ Single-pass data-quality profiler that inspects column distributions, anomalies,
 
 Use `audit` before modeling—or alongside live models in the same pass—to spot sentinel codes, frozen feeds, extreme tails, duplicate columns, and clock irregularities. Pass the fitted bank to [`bank.check()`](https://rheon-dev.github.io/rheon/rheon.html#rheon.polars.ModelBank.check) for automated diagnostics with actionable remedies, or call `bank.describe()` for compact stats on columns already fed to another model.
 
-Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.audit). Without `distinct_precision`, per-row output holds only `weight_sum` ([OUTPUTS.md](../OUTPUTS.md#audit)) and [`bank.audit()`](https://rheon-dev.github.io/rheon/rheon.html#rheon.polars.ModelBank.audit) returns the full column table (see its docstring for every column). Setting `distinct_precision` (`8` to `16`) enables a HyperLogLog++ sketch per column (SplitMix64 hashing with HLL++ linear-counting thresholds and empirical bias tables), adding `approx_n_unique` beside `n_unique` in `bank.audit()` and per-row out-of-sample `approx_n_unique_<col>` fields in `fit_predict`. Optional `distinct_window_rows` or `distinct_window_size` (`closed="right"` or `"both"`) restricts only the HLL++ sketch to a sliding window via per-register Pareto frontiers of `(rank, stamp)` pairs, while all other audit counts remain whole-stream. Clock windows read raw clock stamps (gaps exceeding `gap_cap` empty a shorter window, and pooled groups share one clock). `max_state_bytes` (`256 KB` default, at most `max_total_bytes`) caps sketch overhead when omitted and total group state when set, validated upfront and dynamically on sliding windows. Each sliding HLL++ column uses `8 · 2^p` bytes plus heap overhead (`1,024` bytes on rows, `3,072` on clocks) and `48` bytes (rows) or `120` (clocks) per undominated value. That frontier averages `0.74` entries per register at `m` distinct values and rises by `0.5` per doubling, reaching the default cap near `1,500` distinct values on one clock column at `p = 12`. Shared spec settings live in [What every spec takes](../MODELS.md#what-every-spec-takes).
+Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.audit). Without `distinct_precision`, per-row output holds only `weight_sum` ([OUTPUTS.md](../OUTPUTS.md#audit)) and [`bank.audit()`](https://rheon-dev.github.io/rheon/rheon.html#rheon.polars.ModelBank.audit) returns the full column table (see its docstring for every column). Shared spec settings live in [What every spec takes](../MODELS.md#what-every-spec-takes).
+
+**Approximate distinct counts (`distinct_precision`).** Setting `distinct_precision` (`8` to `16`) enables a HyperLogLog++ sketch per column (SplitMix64 hashing with HLL++ linear-counting thresholds and empirical bias tables), adding `approx_n_unique` beside `n_unique` in `bank.audit()` and per-row out-of-sample `approx_n_unique_<col>` fields in `fit_predict`. Optional `distinct_window_rows` or `distinct_window_size` (`closed="right"` or `"both"`) restricts only the HLL++ sketch to a sliding window via per-register Pareto frontiers of `(rank, stamp)` pairs, while all other audit counts remain whole-stream. Clock windows read raw clock stamps (gaps exceeding `gap_cap` empty a shorter window, and pooled groups share one clock). `max_state_bytes` (`256 KiB` default, at most `max_total_bytes`) caps sketch overhead when omitted and total group state when set, validated upfront and dynamically on sliding windows. Each sliding HLL++ column uses `8 · 2^p` bytes plus heap overhead (`1,024` bytes on rows, `3,072` on clocks) and `48` bytes (rows) or `120` (clocks) per undominated value. That frontier averages `0.74` entries per register at `m` distinct values and rises by `0.5` per doubling, reaching the default cap near `1,500` distinct values on one clock column at `p = 12`.
 
 #### The update
 
@@ -652,7 +660,7 @@ Exponentially weighted Fourier and Lomb-Scargle power at specified cycle periods
 
 | property | specification |
 |---|---|
-| **Use when** | You monitor signal power at known cycle periods online via exponentially weighted Fourier or irregular-clock Lomb-Scargle periodograms; use [`ar`](forecasting-and-trees.md#ar--an-autoregression-on-the-targets-own-past) to forecast from lags. |
+| **Use when** | You monitor cycle power at known periods online via exponentially weighted Fourier or irregular-clock Lomb-Scargle periodograms; use [`ar`](forecasting-and-trees.md#ar--an-autoregression-on-the-targets-own-past) to forecast from lags. |
 | **Inputs & outputs** | `targets`, `periods` (refuses `features`) → `power_p<k>_<t>`. |
 | **Cost & state** | $O(P)$ complex updates per target for $P$ periods; $O(P)$ state (+ snapshot blocks under `window_size`). |
 | **Decay & window** | `half_life` decays complex Fourier/Lomb-Scargle sums; supports snapshot-based `window_size`. |
@@ -672,7 +680,7 @@ P &= \frac{c\,\lvert X - m U \rvert^2 \cdot \text{spacing}}{Q} && \left(\text{de
 \end{aligned}
 $$
 
-Here `X` tracks the exponentially weighted Fourier sum at amplitudes `w·λ^age` referenced to the current clock, and `U` subtracts the weighted mean `m`. Factor `c` equals `1` at zero frequency and Nyquist, and `2` elsewhere. Setting `scaling="spectrum"` emits `c·|X − m·U|² / A²`. Trigonometric evaluations use a deterministic pure-Rust math implementation so states stay bit-identical across platforms. Any session change or gap exceeding `gap_cap` clears the transform because phase continuity breaks across the gap.
+Here `X` tracks the exponentially weighted Fourier sum at amplitudes `w·λ^age` referenced to the current clock, and `U` subtracts the weighted mean `m`. Factor `c` equals `1` at zero frequency and Nyquist, and `2` elsewhere. Setting `scaling="spectrum"` emits `c·|X − m·U|² / A²`. Trigonometric evaluations use a deterministic pure-Rust math implementation so states stay the same to the bit across platforms. Any session change or gap exceeding `gap_cap` clears the transform because phase continuity breaks across the gap.
 
 **Lomb-Scargle for irregular clocks (`method="lomb_scargle"`).** Computes generalized Lomb-Scargle power—the share in `[0, 1]` of weighted target variance explained by `a·cos + b·sin` (plus a constant when `detrend` is enabled)—requiring no uniform spacing and carrying no Nyquist ceiling. Two extra sums (`V ← λ·r²·V + w`, `S ← λ·S + w·x²`) form `CC = (A + Re V)/2`, `SS = (A − Re V)/2`, and `CS = Im V / 2`. Power returns null until observed phases span enough of a cycle to separate cosine from sine, and matches scipy's `lombscargle(normalize=True, weights=a, floating_mean=detrend)` to `1e-9`.
 
@@ -732,7 +740,7 @@ Online nonlinear dependence between every `(feature, target)` pair: plug-in binn
 | **Decay & window** | `half_life` decays MI tables (refused for rank measures); supports exact `window_rows` and `window_size` (required for ranks). |
 | **Warm-up & gates** | Default `min_weight=0`; MI withholds `below_warm_rows` while learning bin edges unless `bin_edges` are supplied. |
 
-Use `dependence` when linear correlation misses curved, periodic, threshold, monotone-nonlinear, or heavy-tailed relationships. Every measure is emitted strictly **before** learning the current row—both in the per-row struct output and on demand as a Polars table via `ModelBank.dependence(spec, group=None)`. Use [`marginal`](#marginal--every-pairs-moments-kept-in-the-state) when you need linear correlations, slopes, t-statistics, lags, and binned target profiles across wide feature sets.
+Use `dependence` when linear correlation misses curved, periodic, threshold, monotone-nonlinear, or heavy-tailed relationships. Every measure is emitted strictly **before** learning the current row—both in the per-row output column and on demand as a Polars table via `ModelBank.dependence(spec, group=None)`. Use [`marginal`](#marginal--every-pairs-moments-kept-in-the-state) when you need linear correlations, slopes, t-statistics, lags, and binned target profiles across wide feature sets.
 
 #### Measures and windows
 

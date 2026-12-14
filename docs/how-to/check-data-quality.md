@@ -20,7 +20,7 @@ A model learns from whatever numbers arrive. It cannot warn you that `-999` mark
 3. **Call `bank.check()`.** It returns one finding per problem, ordered from most to least severe.
 4. **Clean each fault in Polars before the bank.** Each finding's `message` explains what went wrong, suggests a fix for most codes, and links directly to the matching section of [DATA-QUALITY.md](../DATA-QUALITY.md) named by `code`.
 
-The script below plants three faults in a synthetic quote stream — `-999` sentinels in `x1`, a constant `x2`, and 30% nulls in `x3` — then runs a ridge regression alongside an `audit` spec:
+This script plants three faults in a synthetic quote stream — `-999` sentinels in `x1`, a constant `x2`, and 30% nulls in `x3` — then runs a ridge regression alongside an `audit` spec:
 
 <details>
 <summary>Generate synthetic input data (<code>quotes.parquet</code>)</summary>
@@ -91,7 +91,7 @@ column 'x2' took one value (1) on every usable row of the stream: as a feature i
 - In a weight column, usable values are exact `0` or finite magnitudes between `1e-100` and `1e100`. Nonzero weights below `1e-100` in magnitude (positive or negative) count as null, just as values past `1e100` do, so the bank skips those rows and counts them as missing in its summary.
 - In a float clock column, values exceeding `1e100` in magnitude are refused row by row (just like null, NaN, and infinite clocks), and a `label_clock` value past `1e100` never arrives.
 
-**Each finding identifies which spec detected it.** In the output above, `audit` catches every planted fault: `x2` is constant, `-999` accounts for 4.6% of `x1`, and `x3` is missing on 30% of rows. The ridge spec catches the constant and missing features, but cannot flag `-999` because models treat in-range sentinels as ordinary numbers. That sentinel also triggers `heavy_tails` on `x1` at 951 robust standard deviations from the median (where one robust standard deviation equals `1.4826` times the median absolute deviation).
+**Each finding identifies which spec detected it.** In this output, `audit` catches every planted fault: `x2` is constant, `-999` accounts for 4.6% of `x1`, and `x3` is missing on 30% of rows. The ridge spec catches the constant and missing features, but cannot flag `-999` because models treat in-range sentinels as ordinary numbers. That sentinel also triggers `heavy_tails` on `x1` at 951 robust standard deviations from the median (where one robust standard deviation equals `1.4826` times the median absolute deviation).
 
 **An audit and a model can assign different severities to the same column.** Here `audit` reports `x3`'s gaps as `info`, whereas `ridge` reports them as `warning`. An audit does not know column roles — gaps in a target are often intentional, whereas a null feature skips the entire row.
 

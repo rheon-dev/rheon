@@ -133,40 +133,37 @@ def _json(spec: dict[str, Any] | list[dict[str, Any]]) -> str:
 
 
 def to_json(spec: dict[str, Any] | Sequence[dict[str, Any]]) -> str:
-    """Write a spec, or a list of specs, as the JSON a program in another language reads.
+    """Serialize a spec or sequence of specs to the JSON format read by Rheon's Rust runtime.
 
-    Use it to hand specs built here to a Rust program that runs the same
-    bank through the ``rheon-bank`` crate: ``Spec::from_json`` reads one
-    spec's text, and ``Spec::list_from_json`` reads a list's, or one spec's.
-    It is the text :class:`rheon.polars.ModelBank` itself hands to its
-    native bank, so the bank the other program builds from it is this
-    package's, and a fresh one saves the same bytes. To carry a bank that
-    has learned, save it with :meth:`rheon.polars.ModelBank.save` instead:
-    the state file holds its specs.
+    Use ``to_json`` when passing specs built in Python to a Rust program using
+    the ``rheon-bank`` crate (``Spec::from_json`` for one spec, or
+    ``Spec::list_from_json`` for a list or a single spec). This produces the
+    exact JSON :class:`rheon.polars.ModelBank` passes to the native bank. To
+    transfer a bank that has already learned, use
+    :meth:`rheon.polars.ModelBank.save` instead because state files embed
+    their specs.
 
     .. rubric:: Parameters
 
     ``spec``
-        A spec, as a builder of :mod:`rheon.spec` returns it, or a list or
-        tuple of them.
+        A spec dict returned by a builder in :mod:`rheon.spec`, or a list or
+        tuple of spec dicts.
 
     .. rubric:: Returns
 
-    The JSON text: one object for a spec, an array for a list. A parameter
-    at infinity, such as ``half_life=float("inf")``, is the string
-    ``"inf"``, since JSON has no word for an infinity, and a duration is its
-    text, such as ``"10m"``. Python's ``json.dumps`` of a builder's dict
-    writes an infinity as the bare word ``Infinity``, which ``rheon-bank``
-    reads too.
+    JSON string containing one object for a single spec or an array for a
+    sequence. Infinite floats (such as ``half_life=float("inf")``) serialize
+    as the string ``"inf"`` and durations serialize as text (such as
+    ``"10m"``). Standard ``json.dumps`` writes bare ``Infinity``, which
+    ``rheon-bank`` also accepts.
 
     .. rubric:: Raises
 
     ``ValueError``
-        A parameter is ``NaN``, which no parameter means anything by.
+        Any parameter value is ``NaN``.
     ``TypeError``
-        A value has no JSON form, such as a set, naming the spec and the
-        parameter; or ``spec`` is neither a spec nor a list or tuple of
-        them, such as a str, bytes or a set.
+        A parameter value has no JSON representation (such as a ``set``), or
+        ``spec`` is neither a spec mapping nor a list or tuple of specs.
 
     .. rubric:: Examples
 
@@ -176,7 +173,7 @@ def to_json(spec: dict[str, Any] | Sequence[dict[str, Any]]) -> str:
 
         spec = rp.spec.ewridge("ridge", targets=["y"], features=["x"], half_life=float("inf"))
         text = rp.spec.to_json([spec])
-        print(json.loads(text)[0]["half_life"])   # an infinity, as a string
+        print(json.loads(text)[0]["half_life"])   # infinity encoded as a string
 
     .. code-block:: text
 
@@ -184,8 +181,8 @@ def to_json(spec: dict[str, Any] | Sequence[dict[str, Any]]) -> str:
 
     .. rubric:: See also
 
-    - :meth:`rheon.polars.ModelBank.save`, the state file a Rust program
-      loads with ``Bank::load_bytes``.
+    - :meth:`rheon.polars.ModelBank.save` — save a fitted bank (including its
+      specs) for ``Bank::load_bytes`` in Rust.
     """
     if isinstance(spec, Mapping):
         return _json(dict(spec))
@@ -1056,18 +1053,18 @@ __all__ = [
 
 
 class Target(TypedDict):
-    """A target column under a name of its own, written as a table.
+    """TypedDict pairing a target column with an optional output field name.
 
-    It is what :func:`rheon.target` returns, and a ``[[specs]]``
-    target table in the command line's TOML. ``column`` is the column the
-    model learns, read as it is. ``name`` is the name its output fields
-    carry, ``column``'s when it is not given.
+    Returned by :func:`rheon.target` and accepted in a spec's ``targets`` list
+    or in a ``[[specs]]`` TOML target table. ``column`` names the input column
+    to learn, and optional ``name`` overrides the suffix used on output fields
+    (defaulting to ``column`` when omitted).
 
     .. rubric:: Examples
 
     .. code-block:: python
 
-        price: rp.Target = {"column": "y", "name": "price"}   # as rp.target("y", name="price")
+        price: rp.Target = {"column": "y", "name": "price"}   # same as rp.target("y", name="price")
         print(price == rp.target("y", name="price"))
 
     .. code-block:: text
@@ -1080,16 +1077,15 @@ class Target(TypedDict):
 
 
 class FormulaTarget(TypedDict):
-    """A formula target, written as a table.
+    """TypedDict representing a forward-looking window formula target and its alias.
 
-    It is what an expression over the window operators that looks ahead
-    becomes in a spec's ``targets``, and a ``[[specs]]`` target table with
-    ``name`` and ``formula`` in the command line's TOML. ``name`` is the
-    expression's alias, which the output fields carry. ``formula`` is the
-    expression's compact list tree (:mod:`rheon.polars.ops`), holding at least
-    one window operator that looks ahead (``reverse=True``). This written tree
-    form is stable across releases in spec dicts, TOML configs, and saved
-    states alike.
+    Created automatically when a spec's ``targets`` list receives a Polars
+    expression built from :mod:`rheon.polars.ops` containing at least one
+    forward-looking window operator (``reverse=True``), or written directly as
+    a ``[[specs]]`` TOML table. ``name`` is the expression alias used on
+    output fields, and ``formula`` is the compact list-tree encoding that
+    remains stable across releases in spec dicts, TOML configs, and saved
+    states.
 
     .. rubric:: Examples
 
@@ -1229,43 +1225,38 @@ def formula_target(who: str, expr: pl.Expr) -> Target | FormulaTarget:
 
 @removed_keywords("rheon.target", _RELATIVE_KEYS, _RELATIVE_REMOVED)
 def target(column: str, *, name: str | None = None) -> Target:
-    """Name a target column's output fields after a name of your own.
+    """Map a target column to a custom output field name.
 
-    Use it in a spec's ``targets`` when the column's own name is not the
-    name you want the fields to carry. For a target computed from its own
-    row's columns, make a column with Polars' ``with_columns`` in the query
-    before the bank, and for one computed from the rows after it, give a
-    formula target (:mod:`rheon.polars.ops`).
+    Use ``target`` in a spec's ``targets`` list when output fields should use
+    a different name than the raw column. For targets computed from same-row
+    columns, add a column with Polars ``with_columns`` before the bank; for
+    targets computed from future rows, pass a forward-looking window
+    expression from :mod:`rheon.polars.ops`.
 
     .. rubric:: Parameters
 
     ``column``
-        The column the model learns, read as it is. A target's column used
-        as a feature is refused, whatever its name.
+        Input column name to learn. A column named as a target cannot also
+        appear in ``features``.
     ``name``
-        The name its output fields carry: ``rp.target("p", name="price")``
-        writes ``pred_price`` and the rest. ``None``, the default, uses the
-        column's name, as a string target does, and so does a ``name``
-        equal to the column.
+        Suffix for this target's output fields (for example,
+        ``rp.target("p", name="price")`` writes ``pred_price`` and
+        ``resid_price``). Default ``None`` uses ``column`` directly.
 
     .. rubric:: Returns
 
-    A :class:`Target` table, ``{"column": column, "name": name}``, with
-    ``name`` left out when it is not given.
+    A :class:`Target` dictionary ``{"column": column, "name": name}``,
+    omitting ``"name"`` when ``name`` is ``None``.
 
     .. rubric:: Raises
 
     ``TypeError``
-        ``column`` or ``name`` is not a str, or ``relative_to`` or
-        ``relative`` is given: relative targets were removed, and the
-        message says how to compute one as a column.
+        ``column`` or ``name`` is not a ``str``, or an unsupported
+        ``relative_to`` / ``relative`` keyword is passed.
     ``ValueError``
-        ``column`` or ``name`` is empty.
+        ``column`` or ``name`` is an empty string.
 
     .. rubric:: Examples
-
-    This code reads ``df`` from `Example data
-    <https://github.com/rheon-dev/rheon/blob/main/docs/EXAMPLE-DATA.md>`_:
 
     .. code-block:: python
 
@@ -1280,19 +1271,15 @@ def target(column: str, *, name: str | None = None) -> Target:
 
     .. rubric:: See also
 
-    - :mod:`rheon.polars.ops`, the window operators a formula target is
-      built from.
+    - :mod:`rheon.polars.ops` — window operators for forward-looking formula targets.
 
     .. rubric:: Notes
 
-    Polars' own spelling of a column under another name,
-    ``pl.col("p").alias("price")``, is read in ``targets`` as this same
-    target. In the command line's TOML the same target is a table:
-    ``targets = ["ret_5m", { column = "p", name = "price" }]``.
-
-    For a return, a log ratio (``(pl.col("p") / pl.col("mid")).log()``) or a
-    difference sits about zero, where ``hit_rate`` reads its sign. A plain
-    ratio sits about 1, where two positive numbers always agree in sign.
+    ``pl.col("p").alias("price")`` in ``targets`` is equivalent to
+    ``rp.target("p", name="price")``, as is the TOML table
+    ``{ column = "p", name = "price" }``. When defining return targets, prefer
+    a log ratio (``(pl.col("p") / pl.col("mid")).log()``) or difference
+    centered near zero so ``hit_rate`` evaluates sign accuracy meaningfully.
     """
     if not isinstance(column, str):
         raise TypeError(
@@ -1630,506 +1617,303 @@ def ewridge(
     prior_include_intercept: bool = True,
     **common: Unpack[CommonKwargs],
 ) -> dict[str, Any]:
-    """Exponentially weighted ridge regression on running sums.
+    """Fit exponentially weighted ridge regression on streaming running sums.
 
-    Use it as the default model for a numeric target, where one set of running sums
-    fits a grid of ridge values and feature sets for one extra solve each,
-    and a row takes no more time to learn for the grid. Use :func:`kalman`
-    for coefficients that drift, :func:`huber` or :func:`quantile` for
-    outliers or a quantile, and
-    :func:`lasso` for a sparse fit. Use :func:`sgd` or :func:`pa` where
-    learning a row must take O(k) time for ``k`` features: this model takes
-    O(k²).
+    Reach for ``ewridge`` first on numeric targets: one set of running sums
+    feeds any grid of ridge values and feature sets with zero extra per-row
+    learning cost (O(k^2) per row for ``k`` features). Use :func:`kalman` for
+    random-walk coefficients, :func:`huber` or :func:`quantile` for outliers
+    or quantiles, :func:`lasso` for L1 sparsity, and :func:`sgd` or :func:`pa`
+    when per-row learning must stay O(k).
 
     .. rubric:: Parameters
 
-    The stream parameters every builder takes, such as ``clock``,
-    ``half_life``, ``gap_cap``, ``min_weight``, ``group`` and the
-    diagnostics, are in :mod:`rheon.spec`. This model's own:
+    Shared stream parameters (``clock``, ``half_life``, ``gap_cap``,
+    ``min_weight``, ``max_error_inflation``, ``group``, and diagnostic
+    switches) are documented in :mod:`rheon.spec`.
 
     ``ridge``
-        Explicit penalty that pulls the slopes toward ``coef_prior``, or toward
-        0, in the features' squared units unless ``standardize=True``. Finite
-        and at least 0 (``0`` is plain least squares). It never penalizes the
-        intercept, except under ``ridge_scale = "sum"``. A list of two or more
-        values fits one slot per value from the same sums, reported side by
-        side as ``pred_<t>__r<ridge>``. A list of one value is no grid, and a
-        value listed twice is refused. When left unset with
-        ``standardize=False`` and ``ridge_scale="mean"``, the default penalty
-        is variance-relative (``ridge_factor * c_ii``, defaulting to
-        ``1e-6 * c_ii``).
+        Explicit L2 penalty shrinking slopes toward ``coef_prior`` (or 0), in
+        squared feature units unless ``standardize = True``. Finite and at
+        least 0 (``0`` is ordinary least squares); the intercept is penalized
+        only under ``ridge_scale = "sum"``. Passing two or more distinct
+        values fits a grid from the same sums, emitting ``pred_<t>__r<ridge>``
+        per slot (a one-element list is a plain fit; duplicates are refused).
+        When omitted with ``standardize = False`` and
+        ``ridge_scale = "mean"``, defaults to the variance-relative penalty
+        ``ridge_factor * c_ii`` (default ``1e-6 * c_ii``).
     ``ridge_factor``
         Dimensionless factor for the variance-relative default ridge,
-        penalizing each slope ``i`` by ``ridge_factor * c_ii`` (its centered
-        variance, or raw second moment without an intercept). Default ``1e-6``
-        when ``ridge`` is unset, ``standardize=False``,
-        ``ridge_scale="mean"``, and ``evidence=False``: makes default fits
-        scale-equivariant across arbitrary feature units while dropping any
-        zero-variance column (coefficient 0). Smaller values weaken
-        collinearity protection; larger values shrink slopes further toward 0.
-        Finite and above 0; refused beside ``ridge``, ``standardize=True``,
-        ``ridge_scale="sum"``, or ``evidence=True``.
+        penalizing slope ``i`` by ``ridge_factor * c_ii`` (its centered
+        variance, or raw second moment without an intercept). Finite and above
+        0; default ``1e-6`` when ``ridge`` is omitted with
+        ``standardize = False``, ``ridge_scale = "mean"``, and
+        ``evidence = False``. Makes default fits scale-equivariant across
+        feature units and sets zero-variance columns to 0. Refused beside
+        ``ridge``, ``standardize = True``, ``ridge_scale = "sum"``, or
+        ``evidence = True``.
     ``feature_sets``
-        Named subsets of ``features``, each fitted from the same sums,
-        reported as ``pred_<t>__<set>``. Default: one fit over every feature.
-        Only the named sets are fitted, so to keep a fit on every feature,
-        name a set that holds them all. With two or more sets,
-        ``emit_selected`` reports the set doing best. A single set is no
-        grid: it is fitted alone, and its fields take no suffix. Refused
-        when it names no set, names a set twice, holds an empty set, or
-        names a column not in ``features`` or one twice in a set.
+        Named subsets of ``features`` fitted from the same running sums,
+        emitting ``pred_<t>__<set>`` per subset (with two or more sets,
+        ``emit_selected`` tracks the best subset; a single set drops the
+        suffix). Default ``None`` fits all features once. Only the named sets
+        are fitted; empty dicts, duplicate set names, empty sets, unknown
+        columns, or repeated columns within a set are refused.
     ``standardize``
-        Solve on the correlation matrix and unscale the coefficients after,
-        so that ``ridge`` means the same whatever the features' units, and a
-        feature whose variance is zero, which would make the system
-        singular, is dropped from the solve. Without an intercept it scales
-        by each column's root mean square instead, and drops only a column
-        that is all zero (*Standardizing without an intercept* in Notes).
-        Default ``False``, which keeps ``ridge`` in the
-        features' squared units, as a plain ridge regression has it.
-        :func:`huber` and :func:`quantile` standardize the same way.
+        Solve on the feature correlation matrix (or RMS-scaled raw moments
+        when ``fit_intercept = False``) and unscale coefficients back to raw
+        units, making ``ridge`` dimensionless and dropping zero-variance
+        columns cleanly. Default ``False`` keeps ``ridge`` in raw squared
+        feature units.
     ``ridge_scale``
-        What the ridge is scaled against, which decides whether its pull
-        lasts or fades. ``S`` and ``eta`` are the running means of *The
-        update*, ``W`` the weight behind them, and ``p`` the product of every
-        decay the stream has applied:
-
-        .. list-table::
-           :header-rows: 1
-           :widths: 14 40 46
-
-           * - setting
-             - the prior
-             - the system
-           * - ``"mean"`` (the default)
-             - a fixed per-observation penalty whose pull is permanent:
-               "always stay near this belief"
-             - ``(S + ridge * D) beta = eta``, the intercept unpenalized
-           * - ``"sum"``
-             - sits on the decaying sum scale and fades as data arrives, the
-               usual warm start: "begin at yesterday's fit and let evidence
-               take over"
-             - :func:`rls`'s, ``(W S + p * ridge * I) beta = W eta``,
-               penalizing every coefficient, **the intercept's included**
-
-        The default keeps the ridge a penalty, as in a plain ridge
-        regression. ``"sum"`` is refused beside ``standardize``, beside any
-        grid of ``ridge`` values and feature sets (two or more ``ridge``
-        values, or two or more sets), and beside ``window_size``.
+        Scale on which ``ridge`` acts: ``"mean"`` (default) applies a
+        permanent per-observation penalty ``(S + ridge * D) beta = eta`` with
+        the intercept unpenalized; ``"sum"`` applies a fading prior
+        ``(W S + p * ridge * I) beta = W eta`` matching :func:`rls`,
+        penalizing the intercept too. ``"sum"`` is refused beside
+        ``standardize = True``, multi-slot ``ridge`` or ``feature_sets``
+        grids, or ``window_size``.
     ``coef_prior``
-        The coefficients to shrink toward instead of zero, in one of two
-        forms:
-
-        - Static vectors: one list per target, in the features' original
-          units, ``len(features) + 1`` long when there is an intercept. Under
-          ``ridge_scale = "mean"`` only the slopes are penalized; the
-          intercept's entry is read only under ``ridge_scale = "sum"``.
-        - A column name (``str``): the name of a ``List(Float64)`` column in
-          the input frame supplying a row-varying prior mean (for example, an
-          upstream spec's ``coef`` column), paired with ``prior_weight``. Each
-          non-null row holds ``len(features) + fit_intercept`` floats (or
-          ``len(targets)`` times that for multi-target specs). Refused beside
-          ``prior_from`` or without ``prior_weight``. A row's value is the
-          prior after that row: it may already hold the row's target, as an
-          upstream spec's ``coef`` does, so it is applied only once the row
-          is scored. Give that upstream spec ``coef_every=0``, which writes
-          its ``coef`` on every row: by default it is written on each
-          group's last row of each chunk alone, and a prior read from it
-          would change with where the chunks break. Under ``embargo``,
-          ``label_clock`` or a formula target, a row held until its label is
-          known keeps its own value, and is learned with it at its release,
-          not with the releasing row's. It holds earlier rows' targets
-          too, so under a ``label_clock`` it is applied only where no
-          earlier row of any group has a later label time; other rows keep
-          the prior in place. No value reaches a prediction before its
-          targets are known. A held row keeps 8 bytes a float of it.
-
-        Default none, which shrinks toward zero.
+        Target coefficients to shrink toward instead of zero, given either as
+        static vectors (one list per target in raw feature units, length
+        ``len(features) + fit_intercept``; intercept entry used only under
+        ``ridge_scale = "sum"``) or as the name (``str``) of a
+        ``List(Float64)`` input column supplying a row-varying causal prior
+        paired with ``prior_weight``. Column priors represent the post-row
+        prior (for example, an upstream spec's ``coef`` emitted with
+        ``coef_every = 0``), so they take effect only after the current row is
+        scored and never leak unreleased labels under ``embargo``,
+        ``label_clock``, or formula targets. Default ``None`` shrinks toward
+        zero.
     ``session_shrink``
-        A middle way between a session's decay and a full reset: at each
-        session change, blend this session's running sums with the long
-        run's, ``session_shrink`` being the long run's share, in ``[0, 1]``.
-        ``0`` keeps this session's sums, and ``1`` takes the long run's
-        moments at this session's weight. Default none, no blend. It moves
-        the running sums' means and moments, where ``session_gap`` only
-        decays their weight. It needs a ``session`` column and
-        ``long_half_life``. It is refused beside ``session_gap = "reset"``,
-        which resets the model at the change, beside
-        ``group_close = "session"``, which closes the group there, and
-        beside ``window_size``.
-    ``long_half_life``
-        The half-life of the long run that ``session_shrink`` blends in, in
-        clock units, above 0; ``inf`` keeps the whole history. A second set
-        of running sums, the slow twin, decays at it. Default none, which
-        keeps no twin, and refused without ``session_shrink``.
-    ``solve_every``
-        How often the model solves for its coefficients, in clock units, at
-        least 0: ``0`` solves on every row, and ``inf`` never on the clock.
-        Left out, the schedule is by weight: a solve once the weight learned
-        since the last reaches ``ln 2 / 50`` of the weight the fit holds,
-        which in steady state is every ``half_life / 50`` of clock, at any
-        row spacing. Under ``half_life = inf`` and under ``lam``, the default
-        solves on every row. A prediction uses the coefficients of the last
-        solve, so a coarser schedule is faster and its coefficients older.
-        *The solve schedule* in Notes gives the rules at the schedule's
-        edges.
-    ``max_rows_between_solves``
-        The most rows between two solves, whatever the clock does, at least
-        1. Default off, so the clock or the weight alone sets the schedule.
-        ``1`` solves on every row, so the coefficients are current at every
-        row.
-    ``gram_block_rows``
-        For a fit over hundreds of features: hold that many rows back and
-        add them to the ``k x k`` matrix of the running sums in one matrix
-        product, in place of adding each row to it as it is learned. Default 0, off: the gain is
-        for fits of hundreds of features, and the held rows travel in the
-        state. Refused where no schedule
-        spaces the solves (``solve_every <= 0``, the default under ``lam``
-        and ``half_life = inf``, or ``max_rows_between_solves <= 1``),
-        beside ``window_size``, and past 256 MiB of held rows.
-    ``gram_threads``
-        The most of the bank's threads one update of the ``k x k`` matrix
-        may use: a whole number of at least 1, or ``"auto"``. Default
-        ``"auto"`` (``None`` acts as it), which splits an update only where
-        the bank has idle threads. The threads are the bank's own, so it
-        never adds one, and the output is the same to the bit at every
-        count. *Threads* in Notes gives the rule ``"auto"`` follows.
-    ``target_gaps``
-        Which rows a target's fit is read from where the target is null on
-        some:
-
-        .. list-table::
-           :header-rows: 1
-           :widths: 16 44 40
-
-           * - setting
-             - the feature covariance is taken over
-             - what that gives
-           * - ``"own_rows"`` (the default)
-             - the target's own rows, so its fit is the fit of those rows
-               alone; targets present on the same rows share one matrix,
-               and one that goes missing where the others are present takes
-               a copy and keeps its own from then on
-             - several targets keep one ``k x k`` matrix per pattern of
-               missing rows, and a single target keeps one
-           * - ``"pairwise"``
-             - every row, the way pandas' ``DataFrame.cov`` takes a
-               pairwise-complete covariance: one matrix whatever the gaps
-             - exact when the gaps have nothing to do with the features;
-               where they do, each slope is scaled by the ratio of the
-               feature's variance on the target's rows to its variance on all
-               of them
-
-        Keep the default where the gaps depend on the features, as with a
-        target present only on trade rows between market-data rows. Either
-        way ``weight_sum`` counts every row, and a null target is still
-        predicted.
-    ``window_size``
-        A hard window: the age, in clock units, finite and above 0, at which
-        a row counts for nothing, where the decay alone would leave
-        ``0.5 ** (age / half_life)`` of it. Inside the hard window the
-        weights are still exponential, so this is an exponentially weighted
-        regression under a hard window, not rolling least squares. Default
-        none. It is refused beside ``ridge_scale = "sum"``, whose prior's
-        scale is the product of every decay the stream applied, which a
-        hard window cuts the data of but not the prior. It is refused beside
-        ``session_shrink``, whose slow twin is a second set of running sums
-        under a longer half-life, and beside ``gram_block_rows``.
-    ``closed``
-        Which edge of the hard window holds the row exactly ``window_size``
-        old, in Polars' words (``rolling_sum_by(closed=)``). ``"right"``, the
-        default, keeps the rows less than ``window_size`` old, as the window
-        operators (:func:`rheon.polars.ops.ewm_mean`)
-        and ``rolling_sum_by`` do. ``"both"`` keeps that row too, and is
-        refused without ``window_size``. ``"left"`` and ``"none"`` would
-        leave out the row the hard window ends at, which a model cannot do,
-        since it reads its fit after learning that row: both are refused.
-    ``snapshot_every``
-        How often the hard window takes a snapshot of the running sums, in
-        clock units, finite and at least 0: a number of the clock's units, a
-        duration on a temporal clock (``"1m"``), or ``0`` for every row.
-        Default none: every row, unless ``max_rows_between_snapshots`` is
-        given. A coarser cadence divides the hard window's memory, and can
-        only shorten the hard window it keeps. Refused without
+        Blend share in ``[0, 1]`` applied at each session boundary to mix this
+        session's moments with a slower twin tracked at ``long_half_life``
+        (``0`` keeps this session's moments; ``1`` adopts the long-run moments
+        at this session's weight). Default ``None`` (no blend). Requires
+        ``session`` and ``long_half_life``; refused beside
+        ``session_gap = "reset"``, ``group_close = "session"``, or
         ``window_size``.
+    ``long_half_life``
+        Half-life in clock units (above 0, or ``inf``) for the slow twin used
+        by ``session_shrink``. Default ``None``; refused without
+        ``session_shrink``.
+    ``solve_every``
+        Solve cadence in clock units, at least 0 (``0`` solves every row;
+        ``inf`` disables clock-triggered solves). When omitted under a finite
+        ``half_life``, solves whenever weight learned since the last solve
+        reaches ``ln(2) / 50`` of current weight (roughly ``half_life / 50``
+        in steady state); under ``half_life = inf`` or ``lam``, defaults to
+        solving every row. Coarser cadences run faster with slightly older
+        coefficients.
+    ``max_rows_between_solves``
+        Maximum learned rows between solves regardless of the clock, at least
+        1 (``1`` solves every row). Default ``None`` (no row cap).
+    ``gram_block_rows``
+        Buffer this many rows before updating the ``k x k`` Gram matrix with
+        one matrix multiply instead of per-row rank-1 updates, speeding up
+        wide fits (hundreds of features). Default ``0`` (off). Buffered rows
+        travel in saved state; refused when solves run every row, beside
+        ``window_size``, or when buffers would exceed 256 MiB.
+    ``gram_threads``
+        Maximum bank threads (integer ``>= 1`` or ``"auto"``) used to update
+        the ``k x k`` Gram matrix. Default ``"auto"`` parallelizes only when
+        the bank has idle threads and never adds threads. Outputs are
+        bit-identical across thread counts.
+    ``target_gaps``
+        How missing targets affect feature covariances: ``"own_rows"``
+        (default) keeps one Gram matrix per missingness pattern so each target
+        uses only its own rows; ``"pairwise"`` shares one Gram over all rows.
+        Keep ``"own_rows"`` whenever target missingness depends on features.
+    ``window_size``
+        Hard lookback window in clock units, finite and above 0. Rows older
+        than ``window_size`` drop out completely while weights inside the
+        window remain exponential. Default ``None`` (infinite tail). Refused
+        beside ``ridge_scale = "sum"``, ``session_shrink``, or
+        ``gram_block_rows``.
+    ``closed``
+        Boundary rule for rows exactly ``window_size`` old: ``"right"``
+        (default) excludes them; ``"both"`` includes them (refused without
+        ``window_size``). ``"left"`` and ``"none"`` are refused.
+    ``snapshot_every``
+        Minimum clock spacing in clock units between hard-window snapshots
+        (finite and at least 0, or a duration string on a temporal clock).
+        Default ``None`` snapshots every row unless
+        ``max_rows_between_snapshots`` is set. Coarser spacing reduces memory
+        and can shorten the effective window by at most one spacing. Refused
+        without ``window_size``.
     ``max_rows_between_snapshots``
-        The most rows between two snapshots, at least 1. Whichever of it and
-        ``snapshot_every`` comes first takes a snapshot. Default off, so the
-        clock alone spaces them. Refused without ``window_size``.
+        Maximum rows between hard-window snapshots, at least 1 (whichever of
+        this and ``snapshot_every`` triggers first). Default ``None``. Refused
+        without ``window_size``.
     ``window_budget``
-        A bound, in MiB above 0, on the memory each hard window's ring of
-        snapshots takes, and what happens at it:
-
-        .. list-table::
-           :header-rows: 1
-           :widths: 30 70
-
-           * - ``window_budget``
-             - at the bound
-           * - ``{"thin": mib}``
-             - drops every other snapshot and doubles the spacing between the
-               rest, the clock's or the rows' or both, as often as it takes;
-               like ``snapshot_every``, that can only shorten the hard window
-           * - ``{"refuse": mib}``
-             - refuses the chunk, naming the ring's size and its cadence
-           * - unset
-             - refuses past 256 MiB per ring; ``{"refuse": float("inf")}`` is
-               no bound
-
-        Refused without ``window_size``.
+        Per-ring memory cap in MiB for hard-window snapshots:
+        ``{"thin": mib}`` halves snapshot density on overrun, or
+        ``{"refuse": mib}`` raises an error (default 256 MiB refuse cap;
+        ``{"refuse": float("inf")}`` for uncapped). Refused without
+        ``window_size``.
     ``constraints``
-        Linear equality constraints on the slopes, ``R beta_slopes = r``, given
-        as ``(R, r)`` with ``R`` of shape ``q x k`` (one column per feature in
-        ``features``) and ``r`` of length ``q`` (``1 <= q <= k``). The
-        intercept, when ``fit_intercept=True``, is never constrained. ``R``
-        must have finite entries and full row rank. Standard errors,
-        ``error_inflation`` and ``support_coef`` use the constrained
-        covariance and ``edf - q``. Refused beside ``feature_sets``,
-        ``evidence = True``, or any of ``coef_min``, ``coef_max`` and
-        ``coef_sum``. Serialized as ``{"matrix": R, "rhs": r}`` in JSON and
-        TOML specs.
+        Linear equality constraints ``(R, r)`` enforcing ``R @ beta_slopes = r``
+        with ``R`` full row rank of shape ``(q, len(features))``
+        (``1 <= q <= k``) and ``r`` of length ``q`` (intercept unconstrained).
+        Standard errors, ``error_inflation``, and ``support_coef`` use the
+        constrained covariance and ``edf - q``. Refused beside
+        ``feature_sets``, ``evidence = True``, or ``coef_min`` / ``coef_max``
+        / ``coef_sum``.
     ``evidence``
-        Choose the ridge and noise precision automatically at solve time by
-        MacKay empirical-Bayes evidence maximization (scikit-learn's
-        ``BayesianRidge``'s fixed point). With ``e_m`` and ``V`` the
-        eigenvalues and vectors of ``X'X = n C`` (``C`` the centered Gram, its
-        columns divided by their scales under ``standardize``, ``n`` Kish's
-        size of the target's weights), starting at ``alpha = 1/var(y)`` and
-        ``lambda = 1``, each pass sets ``coef = V diag(1/(e_m + lambda/alpha))
-        V'X'y``, ``gamma = Σ alpha e_m/(lambda + alpha e_m)``, ``lambda =
-        (gamma + 2 lambda_1)/(|coef|² + 2 lambda_2)`` and ``alpha = (n − gamma
-        + 2 alpha_1)/(SSE + 2 alpha_2)``, until the coefficients' L1 move is
-        under 1e-12 of their L1 size, or 500 passes, which costs an
-        eigendecomposition and up to 500 passes a target a solve. Default
-        ``False``. When ``True``, emits
-        ``pred_std_<t>`` (per target and feature set), the predictive
-        standard deviation ``sqrt(1 / alpha + z' Sigma z)``, ``Sigma = V
-        diag(1/(alpha e_m + lambda)) V'`` and ``z`` the row centered at the
-        column means (and divided by their scales under ``standardize``),
-        and refuses explicit ``ridge``, ``ridge_scale = "sum"``,
-        ``coef_prior``, ``constraints`` and ``coef_min`` / ``coef_max`` /
-        ``coef_sum``, and ``emit_cooks_distance`` / ``emit_dfbetas``, whose
-        leverage is read against a ridge system the fit does not keep.
+        Select ridge and noise precision automatically at each solve by MacKay
+        empirical-Bayes evidence maximization (matching scikit-learn's
+        ``BayesianRidge`` fixed point, iterating until the coefficients' L1
+        move is under ``1e-12`` of their L1 norm, or 500 passes). Default
+        ``False``. When ``True``, emits ``pred_std_<t>`` and refuses explicit
+        ``ridge``, ``ridge_factor``, ``ridge_scale = "sum"``, ``coef_prior``,
+        ``constraints``, ``coef_min`` / ``coef_max`` / ``coef_sum``,
+        ``emit_cooks_distance``, and ``emit_dfbetas``.
     ``evidence_prior``
-        Gamma hyperprior parameters for ``evidence = True``: either a single
-        non-negative finite value applied to all four parameters
-        ``(alpha_1, alpha_2, lambda_1, lambda_2)`` or a list of four
-        non-negative finite values ``[alpha_1, alpha_2, lambda_1, lambda_2]``.
-        Default ``0.0``, pure maximum marginal likelihood, which gives the
-        same fit in every unit of the target. ``1e-6`` is scikit-learn's
-        ``BayesianRidge`` default; a positive ``alpha_2`` or ``lambda_2`` is
-        added to a sum of squared residuals or to ``|coef|²``, so it is in
-        the target's squared units, and on a target of spread 1e-4 it
-        widens ``pred_std`` twofold. Refused when ``evidence = False``.
+        Gamma hyperprior ``(alpha_1, alpha_2, lambda_1, lambda_2)`` for
+        ``evidence = True``, given as one non-negative finite float broadcast
+        to all four or a list of four. Default ``0.0`` (scale-equivariant
+        maximum marginal likelihood; ``1e-6`` matches scikit-learn's
+        ``BayesianRidge`` default). Refused when ``evidence = False``.
     ``coef_min``, ``coef_max``, ``coef_sum``
-        Box bounds and an optional fixed sum on the slopes, all in the
-        features' original units (even when ``standardize=True``). The
-        intercept, when ``fit_intercept=True``, is never constrained.
-        ``coef_min`` and ``coef_max`` take a single number broadcast to every
-        feature or one value per feature in ``features`` order; ``-inf`` and
-        ``inf`` leave an edge unbounded. ``coef_sum`` fixes the sum of the
-        slopes to a finite value (for example ``coef_min=0.0, coef_sum=1.0``
-        for convex combinations). Solved on ``ewridge``'s solve cadence by a
-        warm-started active-set quadratic program; any solve that reaches its
-        iteration limit is counted in ``solve_failures``. When active, the
-        readiness gate is the unbounded fit's ``max_error_inflation`` on
-        the same moments: the bounded fit is that fit's projection onto a
-        convex set holding the truth, so its estimation error is no larger,
-        and the gate errs on the safe side (a ``k x k`` factorization a
-        solve, which the bounded path otherwise skips). ``support_coef`` is
-        omitted from outputs, and ``emit_se_coef``, ``emit_robust_se``,
-        ``emit_error_inflation``, ``emit_influence``, ``feature_sets``,
-        ``constraints`` and ``evidence = True`` are refused. A column with
-        no spread takes the point of its box nearest 0 (its ``coef_prior``
-        where given), and the rest meet the sum without it; at ``ridge = 0``
-        beside collinear columns the solve starts from the projection of
-        zero, so :func:`rheon.gram.solve` gives the same answer. Default: no
-        bounds or fixed sum.
+        Box bounds (scalar or per-feature list; ``-inf`` / ``inf`` for open
+        sides) and optional finite sum constraint on slopes in raw feature
+        units (intercept unconstrained). Default ``None``. Solved on the
+        regular solve cadence by a warm-started active-set QP; readiness
+        gating uses the unbounded fit's ``max_error_inflation`` bound. Omits
+        ``support_coef`` and refuses ``feature_sets``, ``constraints``,
+        ``evidence = True``, ``emit_se_coef``, ``emit_robust_se``,
+        ``emit_error_inflation``, and ``emit_influence``.
     ``prior_from``
         Name of a parent spec in the same :class:`~rheon.polars.ModelBank`
-        whose causal coefficient vector supplies a row-varying prior mean for
-        this spec, paired with ``prior_weight``. The parent runs before this
-        spec in topological order within each chunk: predictions on row ``t``
-        never see row ``t``'s target (neither the parent's nor the child's),
-        and after row ``t`` the child shrinks toward the parent's post-row-``t``
-        coefficients. Parent and child must share the same ``targets``,
-        ``features`` (in the same order), and ``fit_intercept``; the parent
-        must fit linear feature coefficients on a single decay and ridge slot
-        and must not have a shorter ``embargo`` or looser ``label_clock`` than
-        the child. With no clock an embargo counts the rows of its spec's
-        group, so a grouped child's embargo needs a parent with the same
-        ``group``. A parent counting the whole bank's rows would learn each
-        target before the child's group releases it and pass it on in its
-        coefficients. Where the targets are formulas over window operators,
-        each spec resolves them over its own groups on its own clock, so a
-        new bank refuses a parent whose ``group``, ``clock``, ``gap_cap``,
-        ``session``, ``session_gap``, ``restart_after_step_back`` or
-        ``on_step_back`` differs from the child's: the same formula would be
-        another quantity there. On a row whose clock is behind the parent's
-        last learned row's, a stale row skipped or a row of weight 0, the
-        parent's fit has learned a later clock's targets, and the child takes
-        no prior from it. Refused without ``prior_weight``, beside a column
-        ``coef_prior``, or beside ``evidence = True``. Default none.
+        whose causal coefficients act as a row-varying prior mean, paired with
+        ``prior_weight``. The parent runs first in topological order so
+        predictions on row ``t`` never see row ``t``'s target. Parent and
+        child must share identical ``targets``, ``features``, and
+        ``fit_intercept``; the parent must have a single decay and ridge slot
+        and an embargo / label clock at least as strict as the child's (and
+        matching group/clock settings for formula targets or row-clock
+        embargoes). Refused without ``prior_weight``, beside a column
+        ``coef_prior``, or beside ``evidence = True``.
     ``prior_weight``
-        Positive finite shrinkage strength ``τ`` toward the dynamic prior
-        from ``prior_from`` or a column ``coef_prior``. Under
-        ``standardize=False`` the prior adds ``τ D_prior (β - β_parent)`` to
-        the sum-scale normal equations in the features' own units: a slope
-        crosses from the parent's to the child's own where ``W_j var(x_i)``
-        passes ``τ``, so ``τ`` counts rows of a feature of variance 1 (a
-        feature in returns, of spread 0.01, takes ``10^4`` times the rows).
-        Under ``standardize=True`` it pools ``[β₀ + m·β, s∘β]``, the level at
-        the child's mean and each slope in its feature's spread, toward the
-        parent's: ``τ`` rows of the stream's own design, the same in every
-        unit and under a shift of the features. A column with no spread
-        takes the parent's slope. A target whose weight is 0 predicts the
-        parent's coefficients from its first row, reading an inflation of
-        ``sqrt(1 + (1 + |z|²)/τ)``; ``min_weight`` defaults to 0 under a
-        prior, and a target whose parent gives no prior for a solve (not
-        ready, withheld, or a null ``coef_prior``) reads the plain floor of
-        a row per unknown instead. The child's fit moves on its own solve
-        cadence. Under a finite decay, the data weight decays to the predicted
-        row's clock while ``prior_weight`` does not: scheduled solves run at
-        the next read at the decayed weight, and a read also solves again when
-        the clock alone moves ``W / (W + τ)`` by more than the schedule's
-        share since the last solve. Refused without ``prior_from`` or a column
-        ``coef_prior``, or beside ``feature_sets`` or ``evidence = True``.
-        Default none.
+        Positive finite shrinkage weight ``τ`` toward the dynamic prior from
+        ``prior_from`` or a column ``coef_prior``. Adds
+        ``τ D_prior (β - β_parent)`` on the sum scale (in standardized units
+        when ``standardize = True``). Sets default ``min_weight = 0`` so
+        targets can serve the parent's coefficients from row 0 (falling back
+        to the row-per-unknown floor whenever the parent provides no prior).
+        Under finite decay, data weight ages to the predicted row's clock
+        while ``prior_weight`` stays constant, triggering an extra solve if
+        clock aging alone shifts ``W / (W + τ)`` past the schedule share.
+        Refused without ``prior_from`` or a column ``coef_prior``, or beside
+        ``feature_sets`` or ``evidence = True``.
     ``prior_include_intercept``
-        Whether ``prior_weight`` pools the intercept alongside the slopes
-        (``D_prior = I`` when ``True``, ``diag(0, 1, ..., 1)`` when
+        Whether ``prior_weight`` pools the intercept alongside slopes
+        (``D_prior = I`` when ``True``; ``diag(0, 1, ..., 1)`` when
         ``False``). Default ``True``. Refused as ``False`` without
-        ``prior_weight``, with ``evidence = True``, or when
-        ``fit_intercept=False``.
+        ``prior_weight``, with ``evidence = True``, or with
+        ``fit_intercept = False``.
 
     .. rubric:: Output
 
-    One output column, named after the spec, whose value in each row is a
-    record of these fields. `docs/OUTPUTS.md#ewridge
+    One output column named after the spec containing a struct with the fields
+    below. See `docs/OUTPUTS.md#ewridge
     <https://github.com/rheon-dev/rheon/blob/main/docs/OUTPUTS.md#ewridge>`_
-    gives each field's type and when it is null:
+    for exact types and null rules:
 
     ``pred_<t>``, ``resid_<t>``
-        Per target: the prediction, and ``y - pred`` where the target is not
-        null.
+        Per-target out-of-sample prediction and residual ``y - pred`` where
+        the target is non-null.
     ``pred_std_<t>``
-        Under ``evidence = True``, per target (and feature set): the
-        out-of-sample predictive standard deviation from the empirical-Bayes
-        posterior, null wherever ``pred_<t>`` is null.
+        Emitted when ``evidence = True``: posterior predictive standard
+        deviation per target (and feature set), null wherever ``pred_<t>`` is
+        null.
     ``weight_sum``
-        The weight the model has accumulated before the row and before the
-        row's own decay.
+        Total decayed weight seen before the current row and before the
+        current row's decay.
     ``settled_frac``
-        How far the model had come toward its steady state under decay
-        before the row.
+        Fraction of steady-state weight reached under decay before the row.
     ``withheld_reason``
-        Why the row's predictions were withheld, null where they were not.
+        Reason predictions were withheld on this row, or null when served
+        (:mod:`rheon.spec`).
     ``coef``
-        Per (target, ridge value, feature set) slot in the order the ``pred``
-        fields declare them, the intercept then one entry per feature, zero
-        for a feature outside the slot's set. :func:`coef_index` maps each
-        position to its term, and :func:`coef_fields` names the column each
-        becomes when the output column is unnested.
+        Per ``(target, ridge, feature_set)`` slot, the intercept (when
+        enabled) followed by one entry per feature (``0`` for features outside
+        the slot's set; see :func:`coef_index` and :func:`coef_fields`).
     ``support_coef``
-        On ``coef``'s rows, each coefficient's data share, laid out like
-        ``coef``: how much of the fit after the row the data determined
-        rather than the ridge (:mod:`rheon.spec`).
+        Data share per coefficient laid out like ``coef`` (omitted under
+        ``coef_min`` / ``coef_max`` / ``coef_sum``; see :mod:`rheon.spec`).
 
-    plus the fields of the diagnostics switched on, as
-    :mod:`rheon.spec` describes them. Under a half-life grid every
-    field is suffixed per instance (the part of the model that fits one
-    half-life), and under a ridge or feature-set grid each slot's fields
-    (:mod:`rheon.spec`, "What a spec writes"). A combined grid joins
-    the suffixes, as ``pred_y__mkt_r0.1``.
-    :meth:`rheon.polars.ModelBank.gram` returns the sums behind the fit,
-    one entry per Gram (under
-    ``target_gaps = "own_rows"``, one per set of targets present on the same
-    rows). A group that closes writes one row per Gram to
+    Enabled diagnostic switches append their shared fields (:mod:`rheon.spec`).
+    Under ``half_life``, ``ridge``, or ``feature_sets`` grids, per-slot fields
+    carry the grid suffixes documented in :mod:`rheon.spec` (for example,
+    ``pred_y__mkt_r0.1``). :meth:`rheon.polars.ModelBank.gram` exports the
+    underlying Gram sums (one per missingness pattern under
+    ``target_gaps = "own_rows"``), and closed groups write the same rows to
     :meth:`rheon.polars.ModelBank.closed_groups`.
 
     .. rubric:: Raises
 
-    As every builder does (:mod:`rheon.spec`), and ``ValueError``
-    naming the problem for:
+    In addition to the shared builder checks (:mod:`rheon.spec`), raises
+    ``ValueError`` for:
 
-    - a ``ridge`` below 0 or not finite, or listed twice; a ``ridge_factor``
-      not finite or not above 0, or given beside ``ridge``,
-      ``standardize=True``, ``ridge_scale="sum"``, or ``evidence=True``;
-    - a ``feature_sets`` that names no set, names one twice, holds an empty
-      set, or names a column not in ``features`` or one twice in a set;
-    - a ``coef_prior`` with the wrong number of vectors, a vector of the
-      wrong length, or a value that is not finite;
-    - a ``ridge_scale`` other than ``"mean"`` or ``"sum"``, and ``"sum"``
-      beside ``standardize``, any grid of ``ridge`` values and feature sets
-      (two or more of either), or ``window_size``;
-    - a ``session_shrink`` outside ``[0, 1]``, or without ``long_half_life``
-      or ``session``, or beside ``session_gap = "reset"``,
-      ``group_close = "session"`` or ``window_size``;
-    - a ``long_half_life`` not above 0, or without ``session_shrink``;
-    - a ``solve_every`` below 0, and a ``max_rows_between_solves`` or
-      ``max_rows_between_snapshots`` of 0;
-    - a ``gram_block_rows`` beside ``window_size``, without a solve cadence,
-      or past 256 MiB of held rows, and a ``gram_threads`` of 0;
-    - a ``window_size`` not finite or not above 0; a ``closed`` of
-      ``"left"`` or ``"none"``; a ``snapshot_every`` below 0 or not finite;
-      a ``window_budget`` not above 0; and ``closed="both"``,
-      ``snapshot_every``, ``max_rows_between_snapshots`` or
-      ``window_budget`` without ``window_size``;
-    - a ``constraints`` pair ``(R, r)`` whose ``R`` is empty, not full row
-      rank, has more rows than features, has the wrong width, has non-finite
-      values, or is given beside ``feature_sets``, ``evidence = True`` or
-      ``coef_min`` / ``coef_max`` / ``coef_sum``;
-    - ``evidence = True`` beside ``ridge``, ``ridge_scale = "sum"``,
-      ``coef_prior``, ``constraints`` or ``coef_min`` / ``coef_max`` /
-      ``coef_sum``; ``evidence_prior`` when ``evidence = False``, or with a
-      length other than 1 or 4, or with any negative or non-finite value;
-    - ``coef_min``, ``coef_max`` or ``coef_sum`` with wrong length,
-      ``coef_min > coef_max``, an infeasible ``coef_sum`` outside
-      ``[sum(coef_min), sum(coef_max)]``, or combined with ``constraints``,
-      ``evidence = True``, ``feature_sets``, ``emit_se_coef``,
-      ``emit_robust_se``, ``emit_error_inflation`` or ``emit_influence``;
-    - ``prior_from`` empty, naming the spec itself, combined with a column
-      ``coef_prior``, or without ``prior_weight``; ``prior_weight`` not finite
-      or not above 0, without ``prior_from`` or a column ``coef_prior``, or
-      combined with ``feature_sets`` or ``evidence = True``; and
-      ``prior_include_intercept=False`` without ``prior_weight``, with
-      ``evidence = True``, or with ``fit_intercept=False``.
+    - invalid ``ridge`` (negative, non-finite, or duplicate values) or invalid
+      ``ridge_factor`` (non-finite, ``<= 0``, or paired with ``ridge``,
+      ``standardize = True``, ``ridge_scale = "sum"``, or
+      ``evidence = True``);
+    - invalid ``feature_sets`` (empty dict, duplicate names, empty subset,
+      unknown column, or duplicate column in a subset);
+    - invalid ``coef_prior`` (wrong vector count/length or non-finite entry);
+    - unknown ``ridge_scale``, or ``ridge_scale = "sum"`` beside
+      ``standardize = True``, multi-slot ``ridge``/``feature_sets``, or
+      ``window_size``;
+    - invalid ``session_shrink`` or ``long_half_life``, or incompatible
+      ``session_gap = "reset"``, ``group_close = "session"``, or
+      ``window_size``;
+    - ``solve_every < 0``, ``max_rows_between_solves < 1``,
+      ``gram_threads < 1``, or invalid ``gram_block_rows`` (beside
+      ``window_size``, without spaced solves, or exceeding 256 MiB);
+    - invalid ``window_size``, ``closed``, ``snapshot_every``,
+      ``max_rows_between_snapshots``, or ``window_budget``, or window-only
+      parameters without ``window_size``;
+    - invalid ``constraints`` (empty, rank-deficient, wrong shape, non-finite,
+      or paired with ``feature_sets``, ``evidence = True``, or slope bounds);
+    - invalid ``evidence`` / ``evidence_prior`` combinations or values;
+    - invalid ``coef_min`` / ``coef_max`` / ``coef_sum`` or incompatible
+      switches (``constraints``, ``evidence = True``, ``feature_sets``,
+      ``emit_se_coef``, ``emit_robust_se``, ``emit_error_inflation``,
+      ``emit_influence``);
+    - invalid ``prior_from``, ``prior_weight``, or
+      ``prior_include_intercept`` combinations or values.
 
-    .. rubric:: The update
+    .. rubric:: Update equation
 
-    Per row, ``w`` is the row's weight, ``λ = 0.5 ** (Δclock / half_life)``
-    its decay (``lam ** Δclock`` under ``lam``), and ``z`` the features with
-    the intercept in front. ``Δclock`` is the clock's step since the last
-    row the model did not skip, capped at ``gap_cap``, or ``session_gap`` at
-    a session change, as the glossary's *decay* says.
-    Under the default ``target_gaps = "own_rows"``, ``W_j`` is the weight
-    behind target ``j`` over the rows that target is present on, and ``S_j``
-    and ``eta_j`` are its running means of ``z z'`` and of ``z * y_j`` over
-    those rows. Under ``"pairwise"`` the slopes solve the centered system
-    of *Target gaps* in Notes instead, with the feature covariance taken over
-    every row.
-    ``beta0_j`` is the target's ``coef_prior``, 0 without one:
+    Let ``w`` be the row weight, ``λ = 0.5 ** (Δclock / half_life)`` (or
+    ``lam ** Δclock``) the decay across the capped clock step ``Δclock``, ``z``
+    the feature vector with leading ``1`` under ``fit_intercept``, and
+    ``beta0_j`` target ``j``'s static ``coef_prior`` (``0`` if unset). Under
+    ``target_gaps = "own_rows"``, target ``j`` updates its weight ``W_j`` and
+    weighted means ``S_j`` (of ``z z'``) and ``eta_j`` (of ``z * y_j``) on
+    rows where ``y_j`` is present:
 
     .. code-block:: text
 
-        W_j' = λ * W_j + w
-        S_j' = (λ * W_j * S_j + w * z z') / W_j'
+        W_j'   = λ * W_j + w
+        S_j'   = (λ * W_j * S_j + w * z z') / W_j'
         eta_j' = (λ * W_j * eta_j + w * z * y_j) / W_j'
-        on the schedule:  (S_j + ridge * D) beta_j = eta_j + ridge * D * beta0_j
-                          D = I with a 0 at the intercept
+        on schedule:  (S_j + ridge * D) beta_j = eta_j + ridge * D * beta0_j
+                      D = diag(0, 1, ..., 1) under fit_intercept
 
-    With ``prior_weight`` and a causal prior mean ``beta_p`` (from
-    ``prior_from`` or a column ``coef_prior``), the sum-scale normal equations
-    add ``prior_weight * D_prior * beta_j`` on the left and
-    ``prior_weight * D_prior * beta_p`` on the right, where ``D_prior = I``
-    when ``prior_include_intercept=True`` and ``D`` otherwise.
+    When ``ridge`` is omitted under ``standardize = False`` and
+    ``ridge_scale = "mean"``, ``ridge * D`` is replaced by
+    ``diag(0, ridge_factor * c_11, ..., ridge_factor * c_kk)``. With
+    ``prior_weight = τ`` and causal prior ``beta_p``, the sum-scale system
+    adds ``τ D_prior beta_j`` on the left and ``τ D_prior beta_p`` on the
+    right.
 
-    .. rubric:: Example
+    .. rubric:: Examples
 
-    This code fits a slope that drifts from 1 to 3, under two ridge values,
-    and prints the slope each found at the last row. A half-life of 500 rows
-    lags the drift a little, and the ridge of 0.5 divides the slope by about
-    ``1 + 0.5 / var(x)``:
+    Track a drifting slope under two ridge values sharing the same running
+    sums:
 
     .. code-block:: python
 
@@ -2137,13 +1921,13 @@ def ewridge(
 
         rng = np.random.default_rng(1)
         x = rng.standard_normal(5_000)
-        slope = 1.0 + np.arange(5_000) / 2_500                # the true slope, row by row
+        slope = 1.0 + np.arange(5_000) / 2_500                # true slope, row by row
         y = slope * x + 0.5 * rng.standard_normal(5_000)
         pl.DataFrame({"x": x, "y": y}).write_parquet("drift.parquet")
 
         rr = rp.spec.ewridge(
             "rr", targets=["y"], features=["x"], half_life=500.0,
-            ridge=[1e-6, 0.5],                     # one fit per value, from the same sums
+            ridge=[1e-6, 0.5],                     # one fit per value from shared sums
         )
         bank = rp.ModelBank([rr])
         bank.fit(pl.scan_parquet("drift.parquet"))  # learn every row, keep no output
@@ -2160,324 +1944,98 @@ def ewridge(
     .. rubric:: See also
 
     - `ewridge in docs/models/regression.md
-      <https://github.com/rheon-dev/rheon/blob/main/docs/models/regression.md#ewridge--exponentially-weighted-ridge-regression>`_:
-      recipes on data whose answer is known, and what the model is checked
-      against.
-    - :func:`rls`, the fit ``ridge_scale="sum"`` gives, by recursive least
-      squares, which loses half as many digits on a nearly collinear design.
-    - :func:`huber`, these sums with each row down-weighted by its residual,
-      which takes this model's ``feature_sets`` and ``ridge_scale``.
-    - :meth:`rheon.polars.ModelBank.gram` and :mod:`rheon.gram`, to
-      read the sums back, pool them and solve them offline.
+      <https://github.com/rheon-dev/rheon/blob/main/docs/models/regression.md#ewridge--exponentially-weighted-ridge-regression>`_
+      — worked recipes and reference checks.
+    - :func:`rls` — square-root recursive least squares matching
+      ``ridge_scale = "sum"`` solved every row.
+    - :func:`huber` and :func:`quantile` — robust and quantile fits on running sums.
+    - :meth:`rheon.polars.ModelBank.gram` and :mod:`rheon.gram` — export,
+      merge, and solve Gram matrices offline.
 
     .. rubric:: Notes
 
-    **The sums.** The sums are means, not totals, so they stay bounded over a
-    stream of any length. Every fit in a grid is solved from them, which is
-    why a grid of ridge values and feature sets costs a solve each, and a
-    row is learned once whatever the grid. A list
-    of half-lives keeps one set of sums each. The second moments are kept
-    centered (a weighted Welford update), so a feature far from zero loses
-    no precision.
+    **Running sums and Cholesky solve.** Sums are kept as centered Welford
+    weighted means so they remain bounded and accurate on high-offset
+    features. Each solve uses Cholesky factorization (parallelized across bank
+    threads for wide systems with bit-identical results across thread counts);
+    near-singular systems retry along a diagonal jitter ladder and increment
+    :meth:`rheon.polars.ModelBank.solve_failures`. Every factorization checks
+    the diagonally scaled condition estimate
+    ``3 * k * gamma_{3k+1} * ||H^-1||_1 >= 1`` (where ``gamma_m = m u / (1 - m u)``,
+    ``u = 2^-53``, and ``||H^-1||_1`` is estimated via Hager-Higham ``dlacn2``
+    when the factor bound does not already clear). Failing systems are
+    withheld with ``withheld_reason = "ill_conditioned"`` and counted in
+    ``solve_failures``.
 
-    **The solve.** The solve is a Cholesky factorization. A near-singular
-    system is retried with a small jitter added to its diagonal, growing at
-    each try, so each try is a rung of a ladder of jitters. A solve that
-    needed one is counted in :meth:`rheon.polars.ModelBank.solve_failures`. A
-    count above zero points at constant or collinear features, or too few
-    rows for the features. A wide solve runs on the bank's threads, and its
-    result is the same to the bit whatever their number
-    (``RHEON_MAX_THREADS``, or the machine's cores): at 2,000
-    features a factorization and solve took 18 ms on eight threads against
-    68 on one.
+    **Readiness and error inflation.** Under the default
+    ``error_inflation_form = "bound"``, ``ewridge`` reports
+    ``sqrt(1 + edf / (n_kish - edf - 1))`` and gates predictions against
+    ``max_error_inflation`` (see :mod:`rheon.spec`). Standard errors
+    (``emit_se_coef``) and ``sigma`` use the deflated residual scale
+    ``eps * sqrt(S)`` (``se_coef`` omits ``eps``). Under ``window_size``,
+    per-row leverage ``h(x) = (1 + z'(C + ridge I)^-1 z) / n_kish`` withholds
+    out-of-span rows whenever ``sqrt(1 + h(x)) >= max(max_error_inflation, sqrt(2))``
+    with ``withheld_reason = "above_max_error_inflation"``; setting
+    ``max_error_inflation = inf`` disables this check. Without a hard window
+    (or under slope bounds or ``prior_weight``), the model enforces the
+    minimum row-per-unknown weight floor ``k + fit_intercept`` (or ``0`` when a
+    causal prior is active).
 
-    **The condition check.** A system can factorize and still be too nearly
-    singular for its solve to keep a digit. Rounding can leave a matrix past
-    ``1/u`` in condition positive definite, with ``u = 2**-53``. Its
-    coefficients then come out wrong by more than their own size: two
-    features equal to within ``1e-11`` of their spread gave slopes of -364.1
-    and 363.1 for a truth of 1 and -2. So each factorization estimates the
-    condition of the system ``A`` with each column scaled by the root of its
-    diagonal, ``H = E^-1 A E^-1`` with ``E = diag(sqrt(a_ii + delta))``.
-    That is what a Cholesky solve is accurate to, whatever the features'
-    units. A factorization that needed a jitter ``delta`` on the diagonal is
-    judged as the system it solves, ``A + delta I``. On a design where one
-    column is an exact combination of the others, the first rung's ``delta``, ``1e-12``
-    of the mean diagonal, leaves ``||H^-1||_1`` near ``1e12``, past the
-    limit from about 30 coefficients.
+    **Empirical-Bayes evidence.** With ``evidence = True``, each solve
+    eigendecomposes ``X'X = n C`` (correlation form when
+    ``standardize = True``, ``n`` Kish's effective sample size) and iterates
+    MacKay's fixed point from ``alpha = 1 / var(y)``, ``lambda = 1``:
+    ``coef = V diag(1 / (e_m + lambda / alpha)) V' X'y``,
+    ``gamma = sum alpha * e_m / (lambda + alpha * e_m)``,
+    ``lambda = (gamma + 2 * lambda_1) / (||coef||^2 + 2 * lambda_2)``, and
+    ``alpha = (n - gamma + 2 * alpha_1) / (SSE + 2 * alpha_2)``, stopping when
+    the coefficients' L1 move is under ``1e-12`` of their L1 norm, or 500
+    passes. Predictive uncertainty is
+    ``pred_std = sqrt(1 / alpha + z' Sigma z)`` with
+    ``Sigma = V diag(1 / (alpha * e_m + lambda)) V'``.
 
-    An upper bound from the factor decides most systems for a fraction of
-    one solve, and the rest take an estimate of ``||H^-1||_1`` by Hager and
-    Higham's method (LAPACK's ``dlacn2``), about four solves, from the
-    factor in ``O(k^2)``. The factorization and solve are backward stable,
-    with a backward error of at most ``gamma_{3k+1}`` in each of ``H``'s
-    entries, where ``gamma_m = m u / (1 - m u)``, and so ``k * gamma_{3k+1}``
-    in its 1-norm. So the forward error of the scaled coefficients is at
-    most ``2 kappa eta / (1 - kappa eta)``, with
-    ``kappa eta = k * gamma_{3k+1} * ||H^-1||_1``. Where that bound reaches
-    1, no digit is promised:
+    **Solve schedule and warm-up skipping.** Under the default weight-based
+    schedule, solves trigger whenever weight grows by ``ln(2) / 50`` (about
+    1.4%) and skip solves below ``(1 - ln(2) / 50)(1 - 2^-16)`` of the
+    readiness floor (so groups that never reach the floor emit null ``coef``
+    unless ``min_weight = 0`` or ``solve_every = 0``). A target's first solve
+    runs once its weight reaches ``k + fit_intercept`` regardless of larger
+    ``min_weight`` settings. An explicit finite ``solve_every > 0`` (< ``1e18``)
+    starts with one weight-based warm-up period lasting until ``solve_every``
+    or ``max_rows_between_solves`` elapses; set ``solve_every = inf`` with
+    ``max_rows_between_solves`` for pure row-cap solves. Zero-weight rows
+    never trigger solves or advance clocks.
 
-    .. code-block:: text
+    **Blocked updates and threading.** ``gram_block_rows`` flushes queued rows
+    into the Gram matrix and per-target cross-moments at each block boundary
+    and before every solve, preserving chunk invariance and matching unblocked
+    sums up to floating-point rounding. ``gram_threads = "auto"`` allocates
+    ``min(P, 2 * P // T)`` bank threads per spec-group update when ``2 * T <= P``
+    (``T`` concurrent spec-groups, ``P`` bank threads) and ``1`` otherwise,
+    keeping narrow updates (< 256 blocked columns or < 725 rank-1 columns) on
+    one thread.
 
-        withheld where   3 * k * gamma_{3k+1} * ||H^-1||_1 >= 1
-        (k = 3: ||H^-1||_1 >= 1.0e14;  k = 10: 9.7e12;  k = 50: 4.0e11)
+    **Session blending and hard windows.** At a session boundary,
+    ``session_shrink = f`` forms the mixture
+    ``m' = (1 - f) m_fast + f m_slow`` and
+    ``C' = (1 - f) C_fast + f C_slow + f (1 - f) (m_fast - m_slow)(m_fast - m_slow)'``
+    while preserving this session's weight; set
+    ``max_rows_between_solves = 1`` if the very first post-boundary row must
+    immediately reflect the blend. Under ``window_size``, snapshots of the
+    running totals allow exact subtraction of aged-out rows so the effective
+    window lies in ``[window_size - snapshot_every, window_size]`` clock
+    units (with ``weight_sum``, ``sigma``, ``zscore``, drift, conformal bands,
+    and selection all evaluated over the window). Chunks that would exceed a
+    ``{"refuse": mib}`` budget are rejected upfront before mutating state
+    (except when ``drift_action = "reset"`` triggers an unforeseen reset
+    mid-chunk, which leaves the bank unusable until reloaded from a saved state).
 
-    There the fit is withheld: ``coef``, ``support_coef`` and the
-    predictions are null, ``withheld_reason`` reads ``ill_conditioned``,
-    and the solve is counted in ``solve_failures``. The next solve whose
-    system is within the limit reports again. A ridge, ``standardize``
-    with a ridge, or fewer collinear features keep a system inside it.
-    ``rls`` rotates the design where this model squares it, and loses half
-    as many digits to the same design.
-
-    **Which rows are served.** Under ``window_size``, a row's prediction is
-    served only where the rows the fit holds identify it. Where they leave a direction ``v`` open
-    (a window whose features lie on a line, a feature flat across it, fewer
-    rows than coefficients), ``x' beta`` is the same for every solution of
-    the least-squares problem exactly when the row, centered as the fit
-    centers it, lies in the rows' span; off it the prediction carries
-    ``x_perp * beta_v``, and ``beta_v`` is whatever the ridge made it. The
-    row's own leverage tells the two apart:
-
-    .. code-block:: text
-
-        h(x) = (1 + z' (C + ridge I)^-1 z) / n_kish,   z = D^-1 (x - m)
-        withheld where   sqrt(1 + h(x)) >= max(max_error_inflation, sqrt(2))
-
-    with ``C`` the centered Gram the fit was solved from (in correlation form
-    under ``standardize``), ``D`` its scales, ``m`` its means and ``n_kish
-    = (sum w)^2 / sum w^2`` the size of the rows behind it. Off the span
-    ``h`` holds ``x_perp^2 / (ridge * n_kish)``: about ``1e6 * x_perp^2``
-    at the default ridge, and larger still at ``ridge = 0``, where the
-    solver's jitter stands in for the ridge. A row off a feature the
-    standardizer dropped as constant reads ``h = inf``. A ridge of 1, a
-    prior chosen to identify the direction, makes a moderate ``x_perp`` a
-    leverage like any other. The model withholds such a row and learns its
-    residual into no ``sigma``; the noise gate, which reads the row's ``h``
-    beside its average at ``max_error_inflation``, withholds it first, so
-    ``withheld_reason`` reads ``above_max_error_inflation``. There is no floor
-    of rows or weight: two rows of weight 2 identify no third row off the
-    line through them, and eight rows on a line identify every row on it.
-    ``max_error_inflation = inf`` serves every row, as the ridge predicts it.
-    Without a window, under ``coef_min``, ``coef_max`` or ``coef_sum``,
-    whose fit keeps no unconstrained inverse, and under ``prior_weight``,
-    whose parent identifies every direction, the model waits instead for a
-    weight of one per coefficient (``k + 1`` with the intercept), and the
-    noise gate reads the average alone. The rule keeps each solve's system
-    in the state, ``k(k+1)/2 + 3k`` numbers a fit. Reading ``h`` costs
-    ``O(k)`` a slot where the bound
-    ``z'(C + ridge I)^-1 z <= |z|^2 tr((C + ridge I)^-1)`` already clears
-    the limit, and a solve against the kept factor, ``O(k^2)``, where it
-    does not.
-
-    **The ridge's two scales.** ``S`` is a weighted mean, so the two
-    settings of ``ridge_scale`` mean two different priors. Under ``"sum"`` a
-    constant target of 5 reads an intercept of 3.5 at row 20 under
-    ``ridge=10``, ``half_life=50``, and 4.95 at row 200, until the prior
-    fades. A ``coef_prior`` intercept is what it shrinks toward.
-
-    **Standardizing without an intercept.** Under ``standardize`` without an
-    intercept nothing is centered. The system is scaled by each column's
-    root mean square instead, a fit through the origin is least squares
-    through the origin, and the column dropped is one that is all zero.
-
-    **The session blend.** On a session boundary the fit's moments become a
-    mixture of the two data sets, ``1 - f`` of this session's and ``f`` of
-    the long run's, ``f`` being ``session_shrink``:
-
-    .. code-block:: text
-
-        m' = (1 - f) * m_fast + f * m_slow
-        C' = (1 - f) * C_fast + f * C_slow + f * (1 - f) * (m_fast - m_slow)(m_fast - m_slow)'
-
-    for the means and the centered moments. The weight stays this session's,
-    so ``weight_sum``, the warm-up gates and the solve schedule do not move.
-    The blend changes the moments and nothing else. The coefficients stay as
-    last solved until the next solve the schedule brings due, which reads
-    the blended moments together with every row learned since. So the
-    output is continuous in ``f``, and ``0`` is the same as no
-    ``session_shrink``, to the bit. For the new session's first rows to read
-    the blend at once, solve on every row (``max_rows_between_solves = 1``).
-    The solve on the new session's first row then reads it, and the row
-    after is predicted from it. With ``ridge_scale = "sum"`` the prior keeps
-    this session's scale too, so at ``1`` the fit is the twin's moments
-    under this session's prior.
-
-    **The solve schedule.** ``solve_every = inf`` never solves on the clock:
-    the sums are collected and nothing is solved but where the row cap and a
-    target's first rows say. Any value of ``1e18`` or more does the same,
-    past the end of any stream on every clock. ``1e18`` seconds is 3.2e10
-    years, ``1e18`` rows is 31.7 years at a billion rows a second, and on a
-    number clock it is 31.7 years of epoch nanoseconds. The schedule by
-    weight solves more often during warm-up and after a gap, where the fit
-    moves most. A half-life far longer than the stream still solves, at rows
-    further apart as the weight grows. The coefficients are solved from the
-    sums as they stood at the last solve.
-
-    The floor is the least of a row per unknown (``k + 1``, ``k`` without an
-    intercept), ``min_weight`` and each target's own value of it. The
-    schedule by weight runs no solve that comes due while the weight is
-    below ``(1 - ln 2 / 50)(1 - 2**-16)`` of the floor, whether the weight
-    or ``max_rows_between_solves`` brings it due, unless a hard window is
-    set. Until the next solve comes due, the weight learned since is less
-    than ``ln 2 / 50`` of the weight, so every row stays below the floor and
-    is withheld, and none could read the solve. The ``2**-16`` covers the
-    weight's rounding. The schedule moves on as after the solve. So every
-    prediction, residual and spread is the one running every due solve
-    would give, to the bit, apart from two rare cases: a target whose weight
-    has decayed to exactly 0 below the floor, and a fit whose factorization
-    fails at every rung. There a later row reads the last fit solved.
-    ``coef`` there is the last fit solved, null before the first, and a
-    solve not run is not counted in ``solve_failures``.
-
-    So a group whose weight never reaches the floor, such as one of two
-    rows over two features, reports no ``coef`` on any row, in
-    ``bank.coef()`` or as a closed group. To keep every solve, give
-    ``min_weight = 0``, which makes the floor 0 and withholds no prediction
-    for its weight, or ``solve_every = 0``, which solves on every row by the
-    clock and runs every solve. The solves not run are most of the
-    warm-up's at a thousand features, and a fit there runs several times
-    faster until the weight reaches the floor. The weight brings a solve
-    due each time it has grown by ``ln 2 / 50``, about 1.4%: at rows of
-    weight 1 and a weight of 1,000, every 14 rows. A row cap brings more
-    solves due than that only where it is shorter, and a row cap of 1
-    brings one due on every row, so the skip saves most there.
-
-    A given ``solve_every`` runs every solve its clock or its row cap
-    brings due. No share of the weight bounds the weight learned between
-    two of those, so it can cross the floor before the next one, and a row
-    then reads the fit of a solve that ran below the floor. With
-    ``solve_every = inf``, a row cap of 3, six features and rows of weight
-    1 with no decay, the solve on the sixth row, below the floor of 7,
-    serves the eighth and ninth rows.
-
-    A given ``solve_every`` above 0 and below ``1e18`` starts with a first period that
-    solves by weight: once the weight learned since the last solve reaches
-    ``ln 2 / 50`` of the weight the fit holds, under ``half_life = inf``
-    and ``lam`` too, where the default solves on every row. The period lasts until
-    ``solve_every`` has passed since the group's first row or its last
-    reset, or until ``max_rows_between_solves`` rows with weight have been
-    learned. On the row clock, that start is a row before the first row. So an early
-    fit of a few rows is not held for a whole period. The row that ends the
-    period solves, and the schedule's clock and row count run from there.
-    On a wide fit the period's solves can be most of the time. At 1,000
-    features and ``min_weight = 50``, ``solve_every = 1e9`` beside
-    ``max_rows_between_solves = 1000`` solved 185 times in its first 1,000
-    rows, and ran 20,000 rows at 5,400 a second. ``solve_every = inf``
-    with the same row cap solved on rows 50, 1,050 and every 1,000 rows
-    after, at 16,800 a second (an M4 Pro on two threads, load near 10).
-    For solves by a row cap alone, give ``solve_every = inf``.
-
-    A target's first solve falls on the row its weight reaches ``k + 1``
-    (``k`` without an intercept), where the schedule has not solved it
-    sooner, whatever ``min_weight`` above that says. ``min_weight`` withholds
-    the output alone, so the fit is the same at any ``min_weight`` from
-    ``k + 1`` up, on every schedule. A row of weight 0 counts in no clock: it
-    never solves and is no row of the cap. A solve that comes due on one
-    waits for the next row with weight, and the solves fall where they
-    would without it.
-
-    **Blocked updates.** Holding rows back gains from a few hundred
-    features: with blocks of 256 rows, a fit that never solved learned its
-    rows 5.1 to 6.6 times as fast as adding each row as it came, from 256
-    to 2,000 features. With a solve every 512 rows it was about 4 times as
-    fast. Under
-    ``gram_block_rows`` the matrix is brought up to date at the end of each
-    block and before every solve, so the block
-    never exceeds the solve cadence. ``weight_sum``, the timing of every
-    prediction and chunk invariance are unchanged to the bit. The blocked
-    sum is the same sum in another order, so a blocked fit agrees with an
-    unblocked one to rounding. Each target's cross-moments with the
-    features wait for the block as well, and are merged from the same pass
-    over its rows. So a target adds little beside the product: at 200
-    features about 0.13 ns per feature and row (0.18 where the target has
-    gaps), against 0.35 for adding its cross-moments row by row (one
-    fit, one core of an Apple M4 Pro). A target's weight, mean and variance
-    still take every row. The held rows travel in the state file, with each target's value on them.
-    They are refused over 256 MiB, counting the slow twin of
-    ``session_shrink`` and, under ``target_gaps = "own_rows"``, a block per
-    target.
-
-    **Threads.** ``gram_threads`` runs the update of the ``k x k`` matrix on
-    up to that many threads: the block's matrix product under
-    ``gram_block_rows``, and each row's rank-one update without it. The
-    bank's ``threads`` sets how many threads it has
-    (``RHEON_MAX_THREADS``, or one per core, when it is ``None``).
-    The option caps how many of them one spec's update may take, so a count
-    above the bank's number of threads runs on that number. A solve is not capped by this count: its
-    factorization can use every thread the bank has. Each entry of the
-    matrix is still summed by one thread in one order, because the product
-    is cut into pieces by ``k`` alone, never by the count. So the output is
-    the same to the bit at every count.
-
-    ``"auto"`` splits only where the bank has idle threads. On each chunk
-    the bank counts the pieces of work it runs side by side, one per spec
-    and group, ``T``, on its ``P`` threads. When ``2 * T <= P``, each
-    update may use ``2 * P // T`` threads, at most ``P``. Otherwise it uses
-    one. Twice the even share lets a thread whose group is done take pieces
-    of another group's update. The rule reads the two counts and nothing
-    else, so it does not depend on timing. Measured on 14 cores against a
-    count of 1: one group at 2,000 features learned 3.0 times as fast, and
-    3.5 times with ``gram_block_rows=256``. Four groups at 800 features
-    learned 1.6 times as fast, and seven were even to 1.1 times. From eight
-    groups up, a split of every count was even or up to 10% slower, so
-    ``"auto"`` does not split there. With every fast core already running a
-    group, splitting each row's update only adds the cost of handing it out.
-    Up to 256 columns (the features and the intercept) the product is one
-    piece, and below 725 a row's update stays on one thread, so the option
-    changes nothing there. Being the same to the bit at every count, it is a
-    setting and not part of the state. A saved bank resumes under the count
-    of the specs given to ``load``, or, given none, under the count in the
-    saved spec.
-
-    **The hard window.** A hard window is exact. The weighted totals behind
-    the means, ``W * S``, are sums of per-row contributions. So everything at
-    or before a time ``u`` is ``λ_u`` times the totals as they stood then,
-    ``λ_u`` being the decay from ``u`` to now, and subtracting that leaves
-    the hard window. The model keeps a ring of snapshots to do it, so its memory
-    grows with the snapshots the hard window holds: one per row by default, or
-    one per ``snapshot_every``. A half-life grid
-    is one instance per entry, each with its own ring.
-
-    ``snapshot_every`` spaces the snapshots on the clock, as
-    ``solve_every`` spaces solves, and ``max_rows_between_snapshots`` caps
-    the rows between them, as ``max_rows_between_solves`` caps the rows
-    between solves. A row of weight 0 counts in no clock, so it is no row
-    of the cap; a gap capped at ``gap_cap`` counts as the cap, and without
-    a clock column the clock is the row's number. Under a clock spacing, every row at most
-    ``window_size - snapshot_every`` old is kept and none older than
-    ``window_size``. So the hard window kept is in
-    ``[window_size - snapshot_every, window_size]`` in clock units, exactly,
-    with ``snapshot_every`` the spacing in force: a thinning
-    ``window_budget`` doubles it. A burst of rows inside one spacing takes
-    no snapshot of its own.
-
-    The bank plays each chunk's clock through its rings' snapshot schedule
-    before it learns a row, so a chunk that would pass a refusing
-    ``window_budget`` is refused whole and the bank goes on as it was. Under
-    ``drift_action="reset"``, whose resets that check cannot foresee, the
-    ring finds the overrun as the rows go in instead. The bank then refuses
-    every later ``fit_predict``, ``predict`` and ``save``: load its last save
-    with :meth:`rheon.polars.ModelBank.load`, and feed it the rows since.
-
-    ``weight_sum``, ``sigma`` and ``zscore`` are read over the hard window
-    as well, so the spread describes the rows the fit describes. The spread
-    keeps a ring of its own for it, two floats and a row count a slot,
-    bounded with the fit's. Everything that reads the spread reads it over
-    the hard window too: drift's scale, the conformal band, and the ranking
-    ``emit_selected`` and ``emit_averaged`` take. Each read cuts the window
-    at the row it predicts. A solve the schedule brings due runs at the next
-    read, from the window cut there, and a read that finds rows have left
-    the window since the last solve, with none learned since, solves again.
-    Between, a coarse ``solve_every`` serves the coefficients of the window
-    at that solve, which has since moved on.
-
-    **Target gaps.** Target ``j`` keeps its mean ``ybar_j``, the column means
-    ``m_j`` and the centered cross-moments ``c_j``, the exponentially
-    weighted mean of ``(x - m_j)(y_j - ybar_j)``, over the rows it is present
-    on. Its slopes solve ``(C + ridge * I) beta = c_j``, with intercept
-    ``ybar_j - m_j . beta``. ``target_gaps`` decides which rows the feature
-    covariance ``C`` is taken over.
+    **Target gaps.** Each target ``j`` tracks its own mean ``ybar_j``, feature
+    means ``m_j``, and centered cross-moments ``c_j`` over rows where ``y_j``
+    is non-null, solving ``(C + ridge * I) beta = c_j`` and
+    ``beta_0 = ybar_j - m_j . beta``. Under ``target_gaps = "own_rows"``,
+    ``C`` comes from target ``j``'s rows; under ``"pairwise"``, ``C`` comes
+    from all rows.
     """
     model: dict[str, Any] = {
         "type": "ewridge",
@@ -2592,108 +2150,98 @@ def rls(
     constraints: tuple[Sequence[Sequence[float]], Sequence[float]] | None = None,
     **common: Unpack[CommonKwargs],
 ) -> dict[str, Any]:
-    """Recursive least squares, which solves the ridge fit exactly on every row.
+    """Fit exponentially weighted recursive least squares with an exact per-row solve.
 
-    Use it where every row's prediction must come from coefficients solved
-    through the row before it, with a prior that fades as rows arrive. Use
-    :func:`ewridge` for a long stream whose features can hold one value for
-    a long time, which winds this fit up (*Wind-up* in Notes), and
-    :func:`huber` with ``ridge_scale="sum"`` for this fit under a Huber loss.
+    Reach for ``rls`` when every row must be predicted from coefficients
+    solved through the immediately preceding row under a fading prior, or when
+    ill-conditioned designs benefit from square-root QR updates instead of
+    forming normal equations. Use :func:`ewridge` on long streams where
+    features can stay constant (which causes wind-up here), and :func:`huber`
+    with ``ridge_scale = "sum"`` for the robust equivalent.
 
     .. rubric:: Parameters
 
-    The stream parameters every builder takes, such as ``clock``,
-    ``half_life``, ``gap_cap``, ``min_weight``, ``group`` and the
-    diagnostics, are in :mod:`rheon.spec`. This model's own:
+    Shared stream parameters (``clock``, ``half_life``, ``gap_cap``,
+    ``min_weight``, ``group``, and diagnostic switches) are documented in
+    :mod:`rheon.spec`. Here ``min_weight`` counts decayed weight on rows where
+    every target is present (rows with any null target are predicted for all
+    targets and learned for none because the factor ``R`` is shared), while
+    ``weight_sum`` counts all rows.
 
     ``delta``
-        The prior's strength: the fit starts from ``A_0 = delta * I``, which
-        is ``P_0 = I / delta`` in the classic RLS notation. In the units of
-        ``A``, a decayed sum of ``w * z z'``: the features' squared units,
-        summed over rows. Default 1.0, which weighs the prior about as much as
-        one row whose features are of unit scale. It is :func:`ewridge`'s ``ridge``
-        under ``ridge_scale = "sum"``, not under its default: it penalizes
-        the intercept too, and it fades as rows arrive. Finite and above 0.
-        ``ridge`` is refused here, with a message naming ``delta``.
+        Initial prior precision ``A_0 = delta * I`` (equivalent to
+        ``P_0 = I / delta`` in classic RLS notation), in summed squared
+        feature units. Finite and above 0; default ``1.0``. Matches
+        :func:`ewridge` with ``ridge_scale = "sum"``: penalizes the intercept
+        as well as slopes and fades as rows arrive. Passing ``ridge`` raises
+        ``TypeError`` pointing to ``delta``.
     ``coef_prior``
-        The coefficients the fit starts from and is shrunk toward, one vector
-        per target in the features' original units, ``len(features) + 1``
-        long when there is an intercept. Default none, which starts from
-        zeros. Refused with the wrong number of vectors, a vector of the
-        wrong length, or a value that is not finite.
+        Initial prior coefficients to shrink toward instead of zero: one
+        finite vector per target in raw feature units, length
+        ``len(features) + fit_intercept``. Default ``None`` starts from zeros.
     ``constraints``
-        Linear equality constraints ``(R, r)`` on the slopes, enforcing
-        ``R @ beta_slopes = r`` while leaving the intercept unconstrained.
-        ``R`` has shape ``(q, len(features))`` with ``1 <= q <= len(features)``
-        and full row rank; ``r`` has length ``q``; all entries must be finite.
-        Default none. Refused when ``R`` is rank-deficient or has the wrong
-        shape; if ``R A R'`` is singular at solve time, the constrained fit
-        is withheld. ``se_coef``, ``error_inflation``, and ``support_coef``
-        use the exact projected covariance ``A - A R' (R A R')^-1 R A``.
-
-    ``min_weight`` is checked against the weight of the rows the model
-    learned (those with every target present), decayed, so rows with a null
-    target do not warm up a fit they never reached. ``weight_sum`` counts
-    every row.
-    The factor ``R`` of *The update* is shared between the targets, so a row
-    with any null target is predicted for every target and learned for
-    none.
+        Linear equality constraints ``(R, r)`` enforcing
+        ``R @ beta_slopes = r`` with ``R`` full row rank of shape
+        ``(q, len(features))`` (``1 <= q <= len(features)``) and ``r`` of
+        length ``q`` (intercept unconstrained). Default ``None``. When
+        ``R A R'`` is singular at solve time, the constrained fit is withheld;
+        ``se_coef``, ``error_inflation``, and ``support_coef`` use the
+        projected covariance ``A - A R' (R A R')^-1 R A``.
 
     .. rubric:: Output
 
-    One output column, named after the spec, whose value in each row is a
-    record of these fields. `docs/OUTPUTS.md#rls
-    <https://github.com/rheon-dev/rheon/blob/main/docs/OUTPUTS.md#rls>`_
-    gives each field's type and when it is null:
+    One output column named after the spec containing a struct with the fields
+    below. See `docs/OUTPUTS.md#rls
+    <https://github.com/rheon-dev/rheon/blob/main/docs/OUTPUTS.md#rls>`_ for
+    exact types and null rules:
 
     ``pred_<t>``, ``resid_<t>``
-        Per target: the prediction, and ``y - pred`` where the target is not
-        null.
+        Per-target out-of-sample prediction and residual ``y - pred`` where
+        the target is non-null.
     ``weight_sum``
-        The weight the model has accumulated before the row and before the
-        row's own decay.
+        Total decayed weight seen before the current row and before the
+        current row's decay.
     ``settled_frac``
-        How far the model had come toward its steady state under decay
-        before the row.
+        Fraction of steady-state weight reached under decay before the row.
     ``withheld_reason``
-        Why the row's predictions were withheld, null where they were not.
+        Reason predictions were withheld on this row, or null when served
+        (:mod:`rheon.spec`).
     ``coef``
-        Per target, the intercept (unless ``fit_intercept=False``) then one
-        entry per feature (:func:`coef_index`).
+        Per-target coefficients in raw feature units after the row update
+        (intercept first when enabled, then features; see :func:`coef_index`).
 
-    plus the fields of the diagnostics switched on, as
-    :mod:`rheon.spec` describes them.
+    Enabled diagnostic switches append their shared fields (:mod:`rheon.spec`).
 
     .. rubric:: Raises
 
-    As every builder does (:mod:`rheon.spec`), and ``ValueError``
-    naming the problem for a ``delta`` not finite or not above 0, and a
-    ``coef_prior`` with the wrong number of vectors, a vector of the wrong
-    length, or a value that is not finite. ``TypeError`` for ``ridge``,
-    which this model calls ``delta``.
+    In addition to the shared builder checks (:mod:`rheon.spec`):
 
-    .. rubric:: The update
+    - ``TypeError`` if ``ridge`` is passed (use ``delta`` instead).
+    - ``ValueError`` if ``delta`` is non-finite or ``<= 0``, if ``coef_prior``
+      has the wrong vector count, wrong length, or non-finite entries, or if
+      ``constraints`` has the wrong shape, non-finite entries, or rank
+      deficiency.
 
-    Per row, ``w`` is the row's weight, ``λ = 0.5 ** (Δclock / half_life)`` its
-    decay (``lam ** Δclock`` under ``lam``), and ``z`` the features with the
-    intercept in front. ``beta0_j`` is target ``j``'s ``coef_prior``, 0 without
-    one:
+    .. rubric:: Update equation
+
+    Let ``w`` be the row weight, ``λ = 0.5 ** (Δclock / half_life)`` (or
+    ``lam ** Δclock``) the decay across the capped clock step ``Δclock``, ``z``
+    the feature vector with leading ``1`` under ``fit_intercept``, and
+    ``beta0_j`` target ``j``'s ``coef_prior`` (``0`` if unset):
 
     .. code-block:: text
 
         A <- λ * A + w * z z'          b_j <- λ * b_j + w * y_j * z        beta_j = A^-1 b_j
         A_0 = delta * I                b_0j = delta * beta0_j
 
-    The model keeps the factor ``R`` of ``A = R'R`` and ``u_j = R^-T b_j``,
-    not ``A`` itself: a row is folded in by Givens rotations, and ``beta``
-    is read off by one back-substitution (the square-root form).
-    ``Δclock`` is the clock's step since the last row the model did not
-    skip, capped at ``gap_cap``, or ``session_gap`` at a session change.
+    Rheon maintains the upper-triangular Cholesky factor ``R`` of ``A = R'R``
+    and transformed right-hand side ``u_j = R^-T b_j``, folding each row in
+    via Givens rotations and solving for ``beta_j`` by back-substitution.
 
-    .. rubric:: Example
+    .. rubric:: Examples
 
-    This code fits a plane with an intercept of 1 and slopes of 2 and -0.5,
-    with no decay, and prints the coefficients found:
+    Fit a plane with no decay under a weak prior and print the recovered
+    coefficients:
 
     .. code-block:: python
 
@@ -2706,7 +2254,7 @@ def rls(
 
         rls = rp.spec.rls(
             "rls", targets=["y"], features=["x0", "x1"], half_life=float("inf"),
-            delta=1e-3,                           # a weak prior, which the rows outweigh
+            delta=1e-3,                           # weak prior outweighed by rows
         )
         bank = rp.ModelBank([rls])
         bank.fit(pl.scan_parquet("plane.parquet"))  # learn every row, keep no output
@@ -2723,77 +2271,27 @@ def rls(
 
     .. rubric:: See also
 
-    - :func:`ewridge`, the same fit under ``ridge_scale="sum"``, solved on
-      a schedule, whose default ``ridge`` does not wind up.
-    - :func:`huber`, with ``ridge_scale="sum"``, this fit with each row
-      down-weighted by its residual.
-    - :func:`kalman`, for coefficients that drift as a random walk.
+    - :func:`ewridge` — matching fit under ``ridge_scale = "sum"``, plus a
+      mean-scale default ridge that resists wind-up.
+    - :func:`huber` — robust Huber regression supporting ``ridge_scale = "sum"``.
+    - :func:`kalman` — state-space regression for random-walk coefficients.
 
     .. rubric:: Notes
 
-    **The square-root form.** In the textbook recursion on the inverse
-    ``P``, rounding makes ``P`` asymmetric, and the recursion multiplies the
-    asymmetry by the inverse of the row's decay factor each row. One extreme row can also cancel a
-    direction of ``P`` to zero, which freezes that coefficient for good. The
-    square-root form has neither failure. Its result is :func:`ewridge` under
-    ``ridge_scale = "sum"`` solved on every row, to better than 1e-9.
+    **Square-root stability.** Unlike the textbook inverse-covariance ``P``
+    recursion—which loses symmetry under rounding and can collapse a direction
+    to zero on an extreme row—the Givens square-root form keeps ``R'R``
+    symmetric positive definite and loses half as many digits on collinear
+    designs as forming ``X'X``. Its coefficients agree with :func:`ewridge`
+    under ``ridge_scale = "sum"`` solved every row to better than ``1e-9``.
 
-    **Wind-up.** A feature that holds one value for a long time winds the fit up,
-    so use :func:`ewridge` for a long stream whose features can go quiet.
-    The prior fades with the sums, so nothing holds a coefficient in a
-    direction the data stop exciting. A feature held at a value ``c`` other
-    than 0 shows the fit only ``intercept + c * slope``. The information
-    that tells the slope from the intercept then decays with every row,
-    with nothing to renew it. Once it is under a rounding step, rounding
-    sets the slope, and the slope wanders. A feature constant from its first
-    row winds up the same way. Held at exactly 0, it excites nothing in that
-    direction, and the slope stays where it was. :func:`ewridge`'s default
-    ``ridge`` is a penalty on the means that never fades, and it centers
-    each feature, so it does not wind up. Measured with ``half_life=20`` (a
-    row a clock unit), ``delta=1`` and noise 0.17, on a feature held for 150
-    half-lives after 300 rows of moving, then moving again for 200 rows (10
-    half-lives). The
-    fit held for some 30 half-lives in every case measured:
-
-    .. list-table::
-       :header-rows: 1
-
-       * - the run
-         - the slope while held (0.5 in the data)
-         - it first passes 1
-         - ``pred - y`` once it moves: rms / worst
-       * - ``rls``, held at 0.87
-         - -3.1e13 to 3.0e13
-         - 54 half-lives in
-         - 3.1e11 / 4.4e12
-       * - ``rls``, held at 1,000
-         - -8.3e9 to 8.1e9
-         - 43
-         - 8.3e7 / 1.2e9
-       * - ``rls``, held at 1e8
-         - -4.6e5 to 4.5e5
-         - 62
-         - 4.6e3 / 6.5e4
-       * - ``rls``, constant at 0.37 from the first row
-         - -3.0e13 to 3.1e13
-         - 50
-         - 7.0e11 / 9.9e12
-       * - ``rls``, constant at 1,000 from the first row
-         -
-         - 59
-         -
-       * - ``rls``, constant at 1e8 from the first row
-         -
-         - 76
-         -
-       * - ``rls``, held at 0
-         - 0.41 to 0.53
-         - never
-         - 0.20 / 0.74
-       * - ``ewridge`` (``ridge=1e-6``, solved every row), any of these
-         - 0 to 0.51
-         - never
-         - 0.19 to 0.20 / 0.37 to 0.74
+    **Covariance wind-up.** Because ``delta * I`` decays alongside the sums,
+    holding a non-zero feature constant for many half-lives (roughly 40–60
+    half-lives) decays all information separating that slope from the
+    intercept down to rounding noise, causing the slope to wander wildly
+    until the feature moves again. Features held at exact ``0`` do not excite
+    that direction and stay stable. Prefer :func:`ewridge` with its permanent
+    mean-scale ridge whenever features can freeze for extended periods.
     """
     model: dict[str, Any] = {"type": "rls", "delta": delta, "coef_prior": coef_prior}
     if constraints is not None:
@@ -2823,156 +2321,131 @@ def lasso(
     positive: bool = False,
     **common: Unpack[CommonKwargs],
 ) -> dict[str, Any]:
-    """A lasso or elastic-net path on running sums, with the penalty chosen as the stream runs.
+    """Fit an exponentially weighted lasso or elastic-net path with online penalty selection.
 
-    Use it for a sparse fit, where some features should get a coefficient of
-    exactly zero: every penalty of the path is predicted, and
-    ``penalty_selected_<t>`` names the one with the lowest exponentially
-    weighted out-of-sample squared error so far, at no extra solve. Use
-    :func:`ewridge` for a dense fit, and :func:`ftrl` for a sparse logistic
-    fit of a 0/1 target.
+    Reach for ``lasso`` when you want exact zero slopes on a mean-scale L1
+    penalty that stays invariant to stream weight and row density: every point
+    on the path is predicted in parallel and ``penalty_selected_<t>`` tracks
+    the lowest exponentially weighted out-of-sample squared error. Use
+    :func:`ewridge` for dense ridge fits, and :func:`ftrl` for sparse logistic
+    models on 0/1 targets.
 
     .. rubric:: Parameters
 
-    The stream parameters every builder takes, such as ``clock``,
-    ``half_life``, ``gap_cap``, ``min_weight``, ``group`` and the
-    diagnostics, are in :mod:`rheon.spec`. This model's own:
+    Shared stream parameters (``clock``, ``half_life``, ``gap_cap``,
+    ``min_weight``, ``group``, and diagnostic switches) are documented in
+    :mod:`rheon.spec`.
 
     ``penalties``
-        The penalties of the path, strictly decreasing, each finite and at
-        least 0. Required, and not empty. Each penalty is a grid point, with
-        a prediction of its own, reported as ``pred_<t>__p<penalty>``, such
-        as ``pred_y__p0.1``. A list of one value is no grid, and its fields
-        take no suffix. The L1 part of a penalty is in the target's units,
-        and the ridge part has none (*Units* in Notes).
+        Required non-empty list of strictly decreasing finite penalties
+        (``>= 0``). Each penalty defines a grid point emitting
+        ``pred_<t>__p<penalty>`` (a single-element list omits the suffix). The
+        L1 part has the target's units; the L2 part is dimensionless.
     ``l1_ratio``
-        The share of the penalty that is L1, in ``[0, 1]``. Default 1, the
-        lasso. Below 1 the fit is an elastic net.
+        L1 share of the penalty in ``[0, 1]``. Default ``1.0`` (pure lasso);
+        values below ``1.0`` fit an elastic net.
     ``select_half_life``
-        The half-life of the exponentially weighted squared out-of-sample
-        error each grid point is ranked by, in clock units, above 0. Default:
-        the model's half-life, so the choice forgets at the pace the fit
-        does. ``inf`` ranks on the weighted mean of every error counted so
-        far (inside the hard window under one).
-        ``penalty_selected_<t>`` is reported as it stood before the row: the
-        grid point the errors of the rows before it chose, not the one its
-        own error then chose. Before the first row a target's errors count on (*The
-        selection* in Notes), ``penalty_selected_<t>`` is the last grid
-        point, and a tie between grid points keeps the first in
-        ``penalties`` order.
-    ``solve_every``, ``max_rows_between_solves``
-        The solve schedule, as for :func:`ewridge`. A target's first solve
-        falls on the row its fit's Kish size, ``(sum w)**2 / sum w**2`` over
-        its decayed weights, reaches a row per coefficient, ``k + 1`` for
-        ``k`` features with an intercept and ``k`` without, whatever
-        ``min_weight`` says, where the schedule has not solved it sooner.
-    ``window_size``, ``closed``
-        A hard window on the rows the path is fitted from, in clock units,
-        as for :func:`ewridge`: a row ``window_size`` old or older is not in
-        the running sums, and ``closed="both"`` keeps the one exactly that
-        old. The selection's errors are cut at the hard window with the
-        sums, so the penalty chosen is the one that fits the hard window,
-        not rows the fit has dropped. So a hard window can change which
-        coefficients are zero, not only their values: a feature with no
-        evidence inside it goes to exactly zero. ``weight_sum``, ``sigma``
-        and ``zscore`` are the hard window's too.
-    ``snapshot_every``, ``max_rows_between_snapshots``, ``window_budget``
-        As for :func:`ewridge`: ``snapshot_every`` spaces the hard window's
-        snapshots on the clock, in clock units, ``max_rows_between_snapshots``
-        caps the rows between them, whichever comes first, and
-        ``window_budget`` bounds each ring in MiB and thins or refuses past
-        the bound. Each is refused without ``window_size``.
-    ``max_iter``, ``tol``
-        Within a solve, the descent stops after ``max_iter`` sweeps (default
-        100, at least 1), or after a sweep that moved no coefficient ``b_i``
-        of *The update* by ``tol`` times the larger of ``s_y`` and the
-        largest ``|c_i|``, or moved none at all.
-        ``tol`` defaults to ``1e-10``, and is finite and above 0. ``s_y`` is
-        the target's spread over the rows the fit reads: its standard
-        deviation, or its root mean square without an intercept, where the
-        fit is not centered. A descent that runs out of sweeps first is
-        counted in :meth:`rheon.polars.ModelBank.solve_failures`, one per
-        target and grid point, unless the rows behind its Gram are too few
-        for the features to settle in ``max_iter`` sweeps on any data (*The
-        descent* in Notes).
+        Half-life in clock units (above 0, or ``inf``) for the EW
+        out-of-sample squared error ranking the path. Defaults to the spec's
+        ``half_life``. ``penalty_selected_<t>`` reports the winner chosen
+        before the current row (defaulting to the last penalty before scoring
+        begins; ties keep the first penalty in list order).
+    ``solve_every``
+        Solve cadence in clock units, at least 0 (as in :func:`ewridge`). A
+        target's first solve triggers once its decayed Kish sample size
+        reaches ``k + fit_intercept`` unless scheduled sooner.
+    ``max_rows_between_solves``
+        Maximum learned rows between path solves, at least 1. Default
+        ``None``.
+    ``window_size``
+        Hard lookback window in clock units, finite and above 0 (as in
+        :func:`ewridge`). Both the Gram sums and penalty-selection errors are
+        cut at the hard window, so inactive features can drop to exact zero
+        when old regimes age out. Default ``None``.
+    ``closed``
+        Boundary rule for rows exactly ``window_size`` old: ``"right"``
+        (default) or ``"both"`` (refused without ``window_size``). ``"left"``
+        and ``"none"`` are refused.
+    ``snapshot_every``
+        Minimum clock spacing in clock units between hard-window snapshots,
+        finite and at least 0 (as in :func:`ewridge`). Default ``None``.
+        Refused without ``window_size``.
+    ``max_rows_between_snapshots``
+        Maximum rows between hard-window snapshots, at least 1. Default
+        ``None``. Refused without ``window_size``.
+    ``window_budget``
+        Per-ring memory cap in MiB for hard-window snapshots
+        (``{"thin": mib}`` or ``{"refuse": mib}``; default 256 MiB refuse
+        cap). Refused without ``window_size``.
+    ``max_iter``
+        Maximum coordinate-descent sweeps per solve, at least 1. Default
+        ``100`` (warm-started from the previous solve and path neighbor).
+        Non-convergent solves increment
+        :meth:`rheon.polars.ModelBank.solve_failures` once past initial
+        rank warm-up.
+    ``tol``
+        Relative stopping tolerance on standardized coordinate moves, finite
+        and above 0. Default ``1e-10`` (stops when no standardized slope moves
+        by more than ``tol * max(s_y, max(|c_i|))``).
     ``target_gaps``
-        Which rows a target's feature correlations are taken over where the
-        target is null on some: ``"own_rows"``, the default, or
-        ``"pairwise"``, as for :func:`ewridge`. The cross-correlations are
-        centered at the target's own means either way.
+        How missing targets affect feature correlations: ``"own_rows"``
+        (default) or ``"pairwise"``, as in :func:`ewridge`.
     ``positive``
-        Constrain every slope to be non-negative (the intercept stays free),
-        matching scikit-learn's ``Lasso(positive=True)`` and
-        ``ElasticNet(positive=True)``. Default ``False``.
+        Constrain all slopes to be non-negative (intercept unconstrained),
+        matching scikit-learn's ``Lasso(positive=True)``. Default ``False``.
 
     .. rubric:: Output
 
-    One output column, named after the spec, whose value in each row is a
-    record of these fields. `docs/OUTPUTS.md#lasso
-    <https://github.com/rheon-dev/rheon/blob/main/docs/OUTPUTS.md#lasso>`_
-    gives each field's type and when it is null:
+    One output column named after the spec containing a struct with the fields
+    below. See `docs/OUTPUTS.md#lasso
+    <https://github.com/rheon-dev/rheon/blob/main/docs/OUTPUTS.md#lasso>`_ for
+    exact types and null rules:
 
     ``pred_<t>``, ``resid_<t>``
-        Per target: the prediction, and ``y - pred`` where the target is not
-        null. Under two or more ``penalties``, one per grid point,
-        suffixed as ``pred_<t>__p<penalty>``.
+        Per-target out-of-sample prediction and residual ``y - pred`` where
+        the target is non-null (suffixed ``__p<penalty>`` when two or more
+        penalties are given).
     ``penalty_selected_<t>``
-        Per target, the penalty of the grid point in force before the row,
-        such as ``0.01``: the one with the lowest exponentially weighted
-        out-of-sample error.
+        Per-target penalty currently selected before this row based on lowest
+        EW out-of-sample squared error.
     ``weight_sum``
-        The weight the model has accumulated before the row and before the
-        row's own decay.
+        Total decayed weight seen before the current row and before the
+        current row's decay.
     ``settled_frac``
-        How far the model had come toward its steady state under decay
-        before the row.
+        Fraction of steady-state weight reached under decay before the row.
     ``withheld_reason``
-        Why the row's predictions were withheld, null where they were not.
+        Reason predictions were withheld on this row, or null when served
+        (:mod:`rheon.spec`).
     ``coef``
-        Per target and grid point, the intercept (unless
-        ``fit_intercept=False``) then one entry per feature
-        (:func:`coef_index`).
+        Per target and penalty grid point, intercept (when enabled) followed
+        by one entry per feature (:func:`coef_index`).
 
-    plus the fields of the diagnostics switched on, as
-    :mod:`rheon.spec` describes them. ``weight_sum``, ``coef`` and
-    ``penalty_selected_<t>`` take no suffix for the grid point.
-    :meth:`rheon.polars.ModelBank.gram` returns the sums behind the path,
-    as for :func:`ewridge`.
+    Enabled diagnostic switches append their shared fields (:mod:`rheon.spec`).
+    :meth:`rheon.polars.ModelBank.gram` exports the underlying running sums.
 
     .. rubric:: Raises
 
-    As every builder does (:mod:`rheon.spec`), and ``ValueError``
-    naming the problem for:
+    In addition to the shared builder checks (:mod:`rheon.spec`), raises
+    ``ValueError`` for:
 
-    - a ``penalties`` that is empty, not strictly decreasing, or holds a
-      value below 0 or not finite;
-    - an ``l1_ratio`` outside ``[0, 1]``;
-    - a ``select_half_life`` not above 0, and a ``tol`` not finite or not
-      above 0;
-    - a ``max_iter`` below 1, a ``solve_every`` below 0, and a
-      ``max_rows_between_solves`` or ``max_rows_between_snapshots`` below 1;
-    - a ``target_gaps`` other than ``"own_rows"`` or ``"pairwise"``;
-    - a ``window_size`` not finite or not above 0; a ``closed`` of
-      ``"left"`` or ``"none"``; a ``snapshot_every`` below 0 or not finite;
-      a ``window_budget`` that is not one key, ``"thin"`` or ``"refuse"``,
-      or whose MiB is not above 0; and
-      ``closed="both"``, ``snapshot_every``, ``max_rows_between_snapshots``
-      or ``window_budget`` without ``window_size``;
-    - ``emit_error_inflation``, ``emit_influence``, ``emit_se_coef`` or
-      ``emit_robust_se``, which need a leverage, a covariance or a
-      least-squares fit that the lasso's chosen coefficients do not have.
+    - empty, non-decreasing, negative, or non-finite ``penalties``;
+    - ``l1_ratio`` outside ``[0, 1]``, ``select_half_life <= 0``, ``tol``
+      non-finite or ``<= 0``, ``max_iter < 1``, ``solve_every < 0``, or
+      ``max_rows_between_solves < 1``;
+    - unknown ``target_gaps``;
+    - invalid ``window_size``, ``closed``, ``snapshot_every``,
+      ``max_rows_between_snapshots``, or ``window_budget``, or window-only
+      parameters without ``window_size``;
+    - ``emit_error_inflation``, ``emit_influence``, ``emit_se_coef``, or
+      ``emit_robust_se`` (not defined for sparse lasso estimates).
 
-    .. rubric:: The update
+    .. rubric:: Update equation
 
-    The running sums are :func:`ewridge`'s. On the schedule, for each
-    penalty ``l`` in ``penalties``, the model solves by coordinate descent
-    on the standardized, centered sums (without an intercept, on the raw
-    moments, each feature scaled by its root mean square, and no intercept
-    is recovered). ``C`` is the features' correlation
-    matrix, ``s_i`` feature ``i``'s standard deviation,
-    ``c_i = cov(x_i, y) / s_i`` its covariance with the target over its
-    standard deviation, and ``b_i = beta_i * s_i`` its coefficient in
-    standardized units. Each sweep sets, for every ``i``:
+    Running sums match :func:`ewridge`. On each solve, let ``C`` be the
+    feature correlation matrix (or RMS-scaled second-moment matrix without an
+    intercept), ``s_i`` feature ``i``'s standard deviation (or RMS),
+    ``c_i = cov(x_i, y) / s_i``, and ``b_i = beta_i * s_i``. For each penalty
+    ``l`` in ``penalties``, cyclic coordinate descent sweeps:
 
     .. code-block:: text
 
@@ -2980,17 +2453,15 @@ def lasso(
         b_i   = soft(rho_i, l * l1_ratio) / (C_ii + l * (1 - l1_ratio))
         soft(v, t) = sign(v) * max(|v| - t, 0)
 
-    and under ``positive=True``, which holds every slope at or above 0,
-    ``b_i = max(rho_i - l * l1_ratio, 0) / (C_ii + l * (1 - l1_ratio))``;
-    then the coefficients are unscaled, ``beta_i = b_i / s_i``, with the
-    intercept recovered as ``ybar - m . beta``, ``ybar`` the target's mean
-    and ``m`` the features'. The descent starts the first grid point from
-    the last solve's fit, and each later grid point from the one before it.
+    Under ``positive = True``, ``soft(rho_i, t)`` is replaced by
+    ``max(rho_i - t, 0)``. Coefficients unscale via ``beta_i = b_i / s_i``
+    and ``beta_0 = ybar - m . beta``. The first penalty warm-starts from the
+    prior solve and each subsequent penalty warm-starts from its predecessor.
 
-    .. rubric:: Example
+    .. rubric:: Examples
 
-    This code fits a target on four features, of which only ``x0`` and
-    ``x1`` play a part, and prints the slopes at each penalty:
+    Fit a sparse target on four features where only ``x0`` and ``x1`` carry
+    signal, printing slopes across two penalties:
 
     .. code-block:: python
 
@@ -3023,82 +2494,33 @@ def lasso(
 
     .. rubric:: See also
 
-    - :func:`ewridge`, the running sums this model solves, under a ridge.
-    - :func:`rheon.gram.lasso_path`, the same descent run offline on
-      a Gram.
-    - :func:`ftrl`, a sparse fit of a 0/1 target.
+    - :func:`ewridge` — dense ridge regression on the same running sums.
+    - :func:`rheon.gram.lasso_path` — offline coordinate-descent path from an exported Gram.
+    - :func:`ftrl` — O(k) sparse logistic or linear regression.
 
     .. rubric:: Notes
 
-    **Units.** The target is centered but not scaled, so the threshold
-    ``l * l1_ratio`` is in the target's units, while the ridge part
-    ``l * (1 - l1_ratio)`` is added to a correlation and has none. So for a
-    pure lasso, ``y`` and ``l`` scaled by 10 scale the predictions by 10 and
-    zero the same coefficients. For an elastic net they do not. The
-    standardized coefficients are in the target's units, so the stopping
-    rule has none: for a pure lasso, ``y`` and ``penalties`` scaled by a
-    power of two give the same fit scaled, to the bit, stopped on the same sweeps.
+    **Scaling and units.** Because the target is centered but unscaled,
+    ``l * l1_ratio`` carries the target's units while ``l * (1 - l1_ratio)``
+    is dimensionless. For a pure lasso (``l1_ratio = 1.0``), multiplying both
+    ``y`` and ``penalties`` by a power of two scales predictions and
+    coefficients by the same factor to the bit.
 
-    **The selection.** A row of weight 0 adds no error: the errors keep
-    their values and only their weight decays, so without a hard window the
-    choice does not move, and under one it moves only as the hard window
-    drops rows. A
-    target's errors count once the fit holds a row of it per coefficient
-    by Kish's size, ``(sum w)**2 / sum w**2`` over the decayed weights of
-    the rows its Gram is read from: ``k + 1`` with an intercept, ``k``
-    without, inside the hard window under one. Kish's size, not a count of
-    rows ever learned, since it decays, follows the window and sees the
-    weights: 20 features at a half-life of 5 rows settle at 14.5 effective
-    rows, short of the 21 unknowns, and are never scored. A path point whose
-    prediction is not a number on a row is out of that row's choice, and
-    the others are scored. They count whatever ``min_weight``
-    says, which withholds the output alone: the selection scores the
-    prediction on a row the gate withholds, so the penalty chosen, as the
-    fit, is the same at any ``min_weight``, and one target's choice does
-    not depend on another's threshold. Under ``embargo`` or ``label_clock``
-    a row is scored when its label is learned, with the predictions it was
-    served when it arrived (the fit's own where ``min_weight`` withheld
-    them), not a new read of a fit that has learned the rows released since:
-    that prediction was never shown, and under one shared delay it would
-    rank the penalties by the error of no delay while serving at the delay.
-    The Kish size above is the fit's as the row is learned.
+    **Penalty selection.** Out-of-sample errors start scoring once a target's
+    decayed Kish sample size reaches ``k + fit_intercept`` (independent of
+    ``min_weight`` so gating does not alter the chosen path). Zero-weight rows
+    add no error; under ``embargo`` or ``label_clock``, rows are scored at
+    label release using the predictions served at arrival.
 
-    **The descent.** :func:`rheon.gram.lasso_path` runs the same
-    descent with ten times the sweeps by default, 1,000, because it starts
-    its path from zero. A solve here starts its first grid point
-    from the last solve's fit, which the rows since then have moved only a
-    little once the moments stop moving much, and each later point from the
-    one before it. On 15 features correlated at ``0.8 ** |i - j|``, solved
-    on every row of 20,000 at seven penalties, 798 of the 140,000 descents
-    ran out of their 100 sweeps; 1,000 sweeps left 44, at 1% more sweeps in
-    all. A cyclic descent contracts the error along two columns of
-    correlation ``rho`` by ``rho**2`` a sweep. That is about
-    ``1 - 4 / kappa``, with ``kappa = (1 + rho) / (1 - rho)`` their
-    correlation matrix's condition number, so each e-fold takes about
-    ``kappa / 4`` sweeps. Where columns
-    nearly repeat each other most descents can run out: on 800 rows of two
-    columns 0.1 apart (``kappa`` near 400) at a penalty of 0.001, 798 of
-    799.
-
-    A descent that runs out of sweeps while the rows are too few for the
-    features is the fit's warm-up, and is not counted. A sweep shrinks the
-    error by about ``1 - 2 * lmin``, ``lmin`` the smallest eigenvalue of the
-    correlation matrix (with the penalty's ridge share added to its
-    diagonal), so settling to ``tol`` takes about ``ln(1/tol) / (2 * lmin)``
-    sweeps. ``n`` independent rows of ``k`` features give at best ``lmin =
-    (1 - sqrt(k / dof)) ** 2``, with ``dof`` the Kish size ``n`` less one for
-    an intercept, and correlated features only less. Where that best case
-    would not settle in ``max_iter`` sweeps, about 2.3 rows a feature at 100
-    sweeps and 1.25 at 1,000, the cap hit comes from the rows and says
-    nothing about the data, so it is not counted; the fit is still where the
-    descent stopped. Past it every cap hit is counted, as is every one
-    under a decay whose Kish size stays below that bound (about ``(1 + lam)
-    / (1 - lam)`` rows for ``lam`` the decay a row), or under a
-    ``window_size`` whose window holds fewer rows than that bound once rows
-    have aged out of it: no more rows would lift it, so the stream is never
-    out of its warm-up. A ``max_iter`` below
-    ``ln(1/tol) / 2``, about 12 sweeps, is counted always, since no number
-    of rows would settle it.
+    **Coordinate-descent convergence.** Cyclic descent contracts error along
+    correlated pairs at rate ``rho^2`` per sweep (roughly ``kappa / 4`` sweeps
+    per e-fold for condition number ``kappa``), so nearly collinear features
+    can exhaust ``max_iter = 100`` sweeps; raise ``max_iter`` if
+    ``solve_failures`` rises. Sweeps hitting ``max_iter`` while Kish sample
+    size is below the Marchenko-Pastur feasibility floor (roughly ``2.3 * k``
+    at 100 sweeps, or ``1.25 * k`` at 1,000 sweeps) are not counted as
+    failures unless steady-state decay or a hard window caps effective sample
+    size below that floor permanently, or ``max_iter < ln(1 / tol) / 2``.
     """
     model: dict[str, Any] = {
         "type": "lasso",
@@ -3160,327 +2582,228 @@ def ew_cov(
     shrinkage_target: Literal["diagonal", "identity"] | list[list[float]] | None = None,
     **common: Unpack[CommonKwargs],
 ) -> dict[str, Any]:
-    """Exponentially weighted moments of the feature columns, and the statistics read off them.
+    """Track exponentially weighted moments, correlations, precision statistics, and PCA.
 
-    Use it for the running means, spreads, correlations, principal
-    components or Mahalanobis distances of a stream's columns, read before
-    each row, so an output can be a feature for that same row without
-    leaking it. It fits no target: use :func:`ewridge` for a regression on
-    the same co-moments, and :func:`rcov` for a block's covariance under
-    microstructure noise.
+    Reach for ``ew_cov`` when you need online means, variances, correlations,
+    partial correlations, Mahalanobis distances, shrinkage covariances, or
+    principal components read strictly before each row without lookahead. It
+    takes no target: use :func:`ewridge` for regression on the same running
+    co-moments, :func:`marginal` for screening thousands of features against a
+    few targets, and :func:`rcov` for microstructure-noise-robust realized
+    covariance.
 
     .. rubric:: Parameters
 
-    The stream parameters every builder takes, such as ``clock``,
-    ``half_life``, ``gap_cap``, ``min_weight`` and ``group``, are in
-    :mod:`rheon.spec`. This model reads ``features`` and takes no
-    ``targets``. ``fit_intercept`` has nothing to act on, as there is no
-    regression. Nothing that reads residuals applies, and each such switch is
-    refused by name: ``emit_sigma``, ``emit_metrics``, ``conformal``,
-    ``emit_drift`` and the rest. ``coef_every`` and ``max_rows_between_coefs`` are refused,
-    as there are no coefficients. This model's own:
+    Shared stream parameters (``clock``, ``half_life``, ``gap_cap``,
+    ``min_weight``, and ``group``) are documented in :mod:`rheon.spec`. This
+    model takes no ``targets``, ignores ``fit_intercept``, and refuses
+    residual diagnostics (``emit_sigma``, ``emit_metrics``, ``conformal``,
+    ``emit_drift``, etc.) as well as ``coef_every`` and
+    ``max_rows_between_coefs``.
 
     ``stats``
-        Which statistics to write, from ``mean``, ``var``, ``std``, ``cov``,
-        ``raw_cov``, ``corr``, ``partial_corr``, ``mahal``, ``loglik``,
-        ``lag_corr`` and ``shrinkage``. Default ``["mean", "std", "corr"]``, so
-        a single feature needs ``stats`` without ``cov``, ``corr`` and
-        ``partial_corr``, which need two columns. ``raw_cov`` writes the
-        uncentered second moment ``E_w[x_i x_j] = C_ij + m_i m_j`` (divisor
-        ``W`` regardless of ``bias``) for every pair ``i <= j`` including
-        diagonals, so it works from one feature up. ``partial_corr``, ``mahal``
-        and ``loglik`` need ``precision_prior``, ``lag_corr`` needs ``lags``,
-        ``shrinkage`` needs ``shrinkage``, and ``mahal_quantiles`` needs
-        ``mahal``. ``[]`` writes no statistic, only ``weight_sum``,
-        ``settled_frac`` and ``withheld_reason``, and learns all the same. The
-        spec's value is then its state, read back with
+        List of statistics to emit per row from ``"mean"``, ``"var"``,
+        ``"std"``, ``"cov"``, ``"raw_cov"``, ``"corr"``, ``"partial_corr"``,
+        ``"mahal"``, ``"loglik"``, ``"lag_corr"``, and ``"shrinkage"``.
+        Default ``["mean", "std", "corr"]`` (single-feature specs must omit
+        two-column stats ``"cov"``, ``"corr"``, and ``"partial_corr"``).
+        Passing ``[]`` emits only ``weight_sum``, ``settled_frac``, and
+        ``withheld_reason`` while updating state for
         :meth:`rheon.polars.ModelBank.gram` and
-        :meth:`rheon.polars.ModelBank.describe`. That is the form for a wide
-        set of columns, where even the means are ``k`` values a row (``k`` the
-        number of features) that nobody reads.
+        :meth:`rheon.polars.ModelBank.describe`. ``"partial_corr"``,
+        ``"mahal"``, and ``"loglik"`` require ``precision_prior``;
+        ``"lag_corr"`` requires ``lags``; ``"shrinkage"`` requires
+        ``shrinkage``.
     ``bias``
-        Polars' ``bias``, with its default ``False``: ``var``, ``std`` and
-        ``cov`` are then Polars' ``ewm_var`` and ``ewm_std`` and the
-        covariance they imply, on a clock of one row a step and with Polars'
-        default ``adjust=True``. That multiplies the weighted means by the
-        factor ``c`` of *The update*, Bessel's correction at Kish's effective
-        size (*Bias* in Notes). ``True`` reports the weighted means as kept,
-        which is what :meth:`rheon.polars.ModelBank.gram` returns under
-        either. Under ``False``, a second moment is null while the moments
-        hold a single row, of any weight, as Polars' is. Under ``True`` it
-        reads 0.
+        Whether to omit Bessel's Kish-sample-size correction on ``var``,
+        ``std``, and ``cov``. Default ``False`` multiplies centered moments by
+        ``W^2 / (W^2 - Q)`` (matching Polars ``ewm_var`` / ``ewm_std`` with
+        ``adjust=True`` and emitting null on a single row); ``True`` emits the
+        raw weighted means as stored in :meth:`rheon.polars.ModelBank.gram`.
     ``precision_prior``
-        A ridge on the co-moments, in the features' squared units, finite
-        and above 0: it makes the precision matrix ``P`` of *The update*
-        solvable on each row it is read (O(k³), only when asked for). Like
-        :func:`rls`'s prior it fades as rows arrive. Default ``None``, no
-        ridge. Needed by ``partial_corr``, ``mahal`` and ``loglik`` alone: the
-        other statistics read the co-moments themselves, which need no inverse,
-        so ``None`` adds no ridge to them.
-        :func:`ew_class` and :func:`hmm` require it, since every row they
-        predict reads an inverse.
+        Fading diagonal ridge (in squared feature units, finite and above 0)
+        making the precision matrix ``P`` invertible when ``"partial_corr"``,
+        ``"mahal"``, or ``"loglik"`` is requested. Default ``None`` (no ridge,
+        no matrix inversion).
     ``mahal_quantiles``
-        Levels in ``(0, 1)`` at which to keep the exponentially weighted
-        quantile of the past ``mahal`` distances (``mahal_q<p>``), at the
-        model's half-life and each row's weight, within ``tanh(1/128)``
-        (0.78%) of the exact one. That is a threshold from the stream's own
-        history instead of a table, so ``mahal > mahal_q0.99`` is one row in
-        a hundred without assuming a distribution. The row's own distance joins
-        after it is read.
+        Quantile levels in ``(0, 1)`` tracking online EW quantiles
+        ``mahal_q<p>`` of past Mahalanobis distances (within ``tanh(1/128)``,
+        about 0.78%, of exact). Requires ``"mahal"`` in ``stats``; refused
+        beside ``window_size``. Default ``None``.
     ``pca``
-        Track the top ``pca`` principal components of the covariance, at
-        least 1 and at most the number of features. Per component ``j``:
-
-        .. list-table::
-           :header-rows: 1
-           :widths: 34 66
-
-           * - field
-             - what it holds
-           * - ``pc<j>_var``
-             - its eigenvalue
-           * - ``pc<j>_share``
-             - its share of the total variance
-           * - ``pc<j>_loading_<feature>``
-             - its unit loading on each column
-           * - ``pc<j>_score``
-             - the row's coordinate ``v_j . (x - m)``
-
-        The first refresh makes each component's largest loading in
-        magnitude positive.
-        Each later refresh turns a component to within 90° of its previous
-        loadings, so a component and its score never flip sign from one
-        refresh to the next (*Principal components* in Notes).
-    ``pca_every``, ``max_rows_between_pcas``
-        How often the eigendecomposition, O(k³), is refreshed after the row
-        is learned: every ``pca_every`` clock units or every
-        ``max_rows_between_pcas`` rows, whichever comes first, as
-        ``solve_every`` and ``max_rows_between_solves`` schedule a
-        regression's solve. ``pca_every`` is a number of the clock's units, a
-        duration on a temporal clock (``"5m"``), or ``0`` for every row,
-        finite and at least 0. ``max_rows_between_pcas`` is at least 1. With
-        neither given, every row. Both are refused without ``pca``. Between
-        refreshes the loadings are frozen, so a row's scores never depend on
-        the chunking.
+        Number of leading covariance principal components to track
+        (``1 <= pca <= len(features)``), emitting ``pc<j>_var``,
+        ``pc<j>_share``, ``pc<j>_loading_<feature>``, and ``pc<j>_score`` with
+        sign continuity across refreshes. Default ``None`` (off).
+    ``pca_every``
+        Minimum clock spacing in clock units (finite and at least 0, or a
+        duration string on a temporal clock) between O(k^3) PCA refreshes.
+        Default ``None`` refreshes every row unless ``max_rows_between_pcas``
+        is set. Refused without ``pca``.
+    ``max_rows_between_pcas``
+        Maximum learned rows between PCA refreshes, at least 1. Default
+        ``None``. Refused without ``pca``.
     ``lags``
-        Lagged cross-moments beside the contemporaneous ones (*Lags* in
-        Notes). Lags are counted in learned rows within the group, not clock
-        units, and must be strictly increasing, ``>= 1`` and at most 2^20
-        (1,048,576), the ring being sized before the first row, or as many
-        as a written ``max_state_bytes`` holds at 8 bytes a lag. The list
-        order is the output order. Add ``"lag_corr"`` to ``stats`` to write
-        ``lag_corr_l<l>_<a>_<b>`` = ``C_l[a,b] / sqrt(C_0[a,a] * C_0[b,b])``
-        per lag and ordered pair, the auto terms included. That is ``k²``
-        fields a lag, since a lagged matrix is not symmetric. Or read ``lags``
-        and ``lag_comoments`` (an ``(L, k, k)`` array) from
-        :meth:`rheon.polars.ModelBank.gram`.
+        Strictly increasing positive row lags (``1 <= lag <= 2^20``, or
+        bounded by ``max_state_bytes``) for lagged cross-moments within each
+        group. Add ``"lag_corr"`` to ``stats`` to emit ``k^2`` fields
+        ``lag_corr_l<l>_<a>_<b>`` per lag, or read ``lag_comoments`` from
+        :meth:`rheon.polars.ModelBank.gram`. Default ``None``. Refused beside
+        ``window_size``.
     ``gram_threads``
-        The largest number of the bank's threads that learning one row into
-        the ``k x k`` co-moments may use: a whole number of at least 1, or
-        ``"auto"``, as :func:`ewridge`'s ``gram_threads`` is. It never adds a
-        thread to the bank's. Default ``"auto"``, which splits a row's
-        learning only where the bank has idle threads. The output is the same
-        to the bit at every count (*Threads* in Notes).
-    ``window_size``, ``closed``
-        A hard window on the history, in clock units, finite and above 0: a
-        row ``window_size`` old or older contributes nothing at all, where
-        the exponential weight alone would still leave
-        ``0.5 ** (age / half_life)`` of it, 12.5% at three half-lives.
-        ``closed`` is ``"right"`` (the default) or ``"both"``, which keeps
-        the row exactly that old, as for :func:`ewridge`. Inside the hard
-        window the weights are still exponential, so this is not a flat mean
-        over its rows: each row keeps the weight it has without one.
-        ``window_size`` is refused beside ``lags`` and ``mahal_quantiles``, which run over a
-        history it does not cut (*The hard window* in Notes).
-    ``snapshot_every``, ``max_rows_between_snapshots``, ``window_budget``
-        The hard window's snapshots, as for :func:`ewridge`.
-        ``snapshot_every`` spaces them on the clock (``"1m"``, or a number of
-        the clock's units) and ``max_rows_between_snapshots`` caps the rows
-        between them, whichever comes first. ``window_budget`` bounds each
-        ring in MiB and thins or refuses past the bound. By default a
-        snapshot on every row, and no budget. ``closed="both"`` and these
-        three are refused without ``window_size``.
-    ``shrinkage``, ``shrinkage_target``
-        Shrink every second moment toward a target, ``(1 - s) S + s T``
-        (*Shrinkage* in Notes): ``"ledoit_wolf"`` or ``"oas"`` for an
-        intensity ``s`` estimated from the moments on each row, or a number
-        from 0 to 1 for a fixed ``s``. ``shrinkage_target`` picks ``T``:
-
-        - ``"diagonal"`` (the default when ``shrinkage`` is set): ``T =
-          diag(S)`` with ``s`` estimated on the correlation matrix ``R``.
-          Leaves each variance unchanged and shrinks correlations toward 0,
-          so ``corr``, ``partial_corr`` and ``mahal`` are unchanged when any
-          single feature is rescaled and ``cov`` scales as ``D Sigma D``.
-        - ``"identity"``: ``T = mu * I`` with ``mu = tr(S) / p`` and ``s``
-          estimated on ``S`` in raw feature units. Shrinks sample eigenvalues
-          together toward their mean, which improves covariance estimation
-          when every feature shares the same unit and matches scikit-learn's
-          ``LedoitWolf`` and ``ShrunkCovariance`` in raw units.
-        - A symmetric positive semidefinite ``k x k`` matrix (row by row, in
-          the features' units), allowed only with a fixed float ``shrinkage``.
-
-        ``var``, ``std``, ``cov``, ``corr``, ``partial_corr``, ``mahal`` and
-        the components read the shrunk matrix, and ``mean`` is unchanged. Add
-        ``"shrinkage"`` to ``stats`` to write ``s``. Default ``None``: no
-        shrinkage, and the model as without it to the bit. ``"ledoit_wolf"``
-        is refused beside ``window_size``.
+        Maximum bank threads (integer ``>= 1`` or ``"auto"``) used to update
+        the ``k x k`` co-moments, as in :func:`ewridge`. Default ``"auto"``.
+        Outputs are bit-identical across thread counts.
+    ``window_size``
+        Hard lookback window in clock units, finite and above 0 (as in
+        :func:`ewridge`). Rows older than ``window_size`` drop out completely
+        while remaining weights stay exponential. Default ``None``. Refused
+        beside ``lags``, ``mahal_quantiles``, or ``shrinkage = "ledoit_wolf"``.
+    ``closed``
+        Boundary rule for rows exactly ``window_size`` old: ``"right"``
+        (default) or ``"both"`` (refused without ``window_size``). ``"left"``
+        and ``"none"`` are refused.
+    ``snapshot_every``
+        Minimum clock spacing in clock units between hard-window snapshots,
+        finite and at least 0 (as in :func:`ewridge`). Default ``None``.
+        Refused without ``window_size``.
+    ``max_rows_between_snapshots``
+        Maximum rows between hard-window snapshots, at least 1. Default
+        ``None``. Refused without ``window_size``.
+    ``window_budget``
+        Per-ring memory cap in MiB for hard-window snapshots
+        (``{"thin": mib}`` or ``{"refuse": mib}``; default 256 MiB refuse
+        cap). Refused without ``window_size``.
+    ``shrinkage``
+        Covariance shrinkage intensity toward ``shrinkage_target``:
+        ``"ledoit_wolf"``, ``"oas"``, or a fixed float in ``[0, 1]``. Default
+        ``None`` (no shrinkage). Applies to ``var``, ``std``, ``cov``,
+        ``corr``, ``partial_corr``, ``mahal``, and PCA while leaving ``mean``
+        unchanged. ``"ledoit_wolf"`` is refused beside ``window_size``.
+    ``shrinkage_target``
+        Target matrix ``T`` for ``(1 - s) C + s T`` when ``shrinkage`` is set:
+        ``"diagonal"`` (default, ``T = diag(C)`` with ``s`` estimated on the
+        correlation matrix ``R``, keeping feature variances intact and
+        preserving per-feature scale equivariance), ``"identity"``
+        (``T = (tr(C) / p) * I`` in raw feature units matching scikit-learn's
+        ``LedoitWolf`` / ``ShrunkCovariance``), or a symmetric positive
+        semidefinite ``k x k`` matrix (allowed only with a fixed float
+        ``shrinkage``). Refused without ``shrinkage``.
 
     .. rubric:: Output
 
-    One output column, named after the spec, whose value in each row is a
-    record of these fields, read before the row is learned.
+    One output column named after the spec containing a struct with the fields
+    below, all read strictly before the row is learned. See
     `docs/OUTPUTS.md#ew_cov
     <https://github.com/rheon-dev/rheon/blob/main/docs/OUTPUTS.md#ew_cov>`_
-    gives each field's type and when it is null:
+    for exact types and null rules:
 
     ``mean_<column>``, ``var_<column>``, ``std_<column>``
-        Per column, as ``stats`` asks: the mean, the variance and the
-        standard deviation, as ``mean_x0``.
+        Per-feature mean, variance, and standard deviation when requested in
+        ``stats``.
     ``cov_<column>_<column>``, ``corr_<column>_<column>``, ``partial_corr_<column>_<column>``
-        Per pair, unordered, ``i < j``, as ``corr_x0_x1``.
+        Unordered feature-pair (``i < j``) covariance, correlation, and
+        partial correlation when requested in ``stats``.
     ``raw_cov_<column>_<column>``
-        Uncentered second moment ``E_w[x_i x_j]`` for every pair ``i <= j``,
-        diagonal included, as ``raw_cov_x0_x0`` and ``raw_cov_x0_x1``.
+        Uncentered second moment ``E_w[x_i x_j]`` for all ``i <= j``
+        (diagonals included) when ``"raw_cov"`` is in ``stats``.
     ``lag_corr_l<l>_<a>_<b>``
-        Per lag and ordered pair, under ``lags``.
+        Ordered-pair lagged correlation at lag ``l`` when ``"lag_corr"`` is
+        in ``stats``.
     ``mahal``, ``mahal_q<p>``, ``loglik``
-        The row's Mahalanobis distance from the mean, the quantiles of its past
-        values ``mahal_quantiles`` asks for, and the row's out-of-sample
-        Gaussian log-density under the regularized covariance.
+        Mahalanobis distance, online distance quantiles, and Gaussian
+        log-density under the regularized covariance when requested.
     ``shrinkage``
-        The intensity ``s`` the second moments were shrunk by, under
-        ``shrinkage``.
+        Shrinkage intensity ``s`` applied on this row when ``"shrinkage"`` is
+        in ``stats``.
     ``pc<j>_var``, ``pc<j>_share``, ``pc<j>_loading_<feature>``, ``pc<j>_score``
-        Under ``pca``, as the table under ``pca`` says.
+        Principal component eigenvalue, variance share, unit loadings, and
+        row projection score under ``pca``.
     ``weight_sum``
-        The weight the model has accumulated before the row and before the
-        row's own decay.
+        Total decayed weight seen before the current row and before the
+        current row's decay.
     ``settled_frac``
-        How far the model had come toward its steady state under decay
-        before the row.
+        Fraction of steady-state weight reached under decay before the row.
     ``withheld_reason``
-        Why the row's statistics were withheld, null where they were not.
+        Reason statistics were withheld on this row, or null when served
+        (:mod:`rheon.spec`).
 
-    The statistics are null until ``min_weight``, which defaults to the
-    number of features plus one and which the bank floors at 2: a variance
-    needs two rows, so a lower ``min_weight``, ``0`` included,
-    is taken as 2, and is not refused. The rows the floor holds back read
-    ``below_min_weight``, as the gate's do. The moments themselves are
-    :meth:`rheon.polars.ModelBank.gram`'s ``means``, ``comoments``,
-    ``lags`` and ``lag_comoments``, the weighted means as kept whatever
-    ``bias`` is, with ``n_kish`` to correct them by. A group that closes
-    writes them to :meth:`rheon.polars.ModelBank.closed_groups` with
-    ``eig_vals`` and ``eig_vecs`` of those ``comoments`` under ``pca``.
+    ``min_weight`` defaults to ``len(features) + 1`` and is floored at ``2``
+    internally (withholding earlier rows as ``below_min_weight``).
+    :meth:`rheon.polars.ModelBank.gram` exports ``means``, ``comoments``,
+    ``lags``, ``lag_comoments``, and ``n_kish``; closed groups write the same
+    moments (plus ``eig_vals`` and ``eig_vecs`` under ``pca``) to
+    :meth:`rheon.polars.ModelBank.closed_groups`.
 
     .. rubric:: Raises
 
-    As every builder does (:mod:`rheon.spec`), ``TypeError`` for
-    ``targets``, which this model does not take, and ``ValueError`` naming the
-    problem for:
+    In addition to the shared builder checks (:mod:`rheon.spec`):
 
-    - a statistic not in the list, ``cov``, ``corr`` or ``partial_corr``
-      over one column, ``partial_corr``, ``mahal`` or ``loglik`` without
-      ``precision_prior``, and ``lag_corr`` without ``lags``;
-    - a ``precision_prior`` not finite or not above 0;
-    - an empty ``lags``, one that does not increase, or a lag below 1 or
-      above 2^20 where no ``max_state_bytes`` is written;
-    - an empty ``mahal_quantiles``, one without ``mahal``, or a level
-      outside ``(0, 1)``;
-    - a ``pca`` of 0 or past the features, a ``pca_every`` below 0 or not
-      finite, a ``max_rows_between_pcas`` of 0, and ``pca_every`` or
-      ``max_rows_between_pcas`` without ``pca``;
-    - a ``gram_threads`` of 0, or a string other than ``"auto"``;
-    - a statistic or a ``mahal_quantiles`` level listed twice;
-    - a ``window_size`` not finite or not above 0, ``window_size`` beside
-      ``lags`` or ``mahal_quantiles``, a ``closed`` of ``"left"`` or
-      ``"none"``, a ``snapshot_every`` below 0 or not finite, a
-      ``max_rows_between_snapshots`` below 1, a ``window_budget`` that is not
-      one key, ``"thin"`` or ``"refuse"``, or whose MiB is not above 0,
-      and ``closed="both"``,
-      ``snapshot_every``, ``max_rows_between_snapshots`` or
-      ``window_budget`` without ``window_size``;
-    - a ``shrinkage`` that is neither ``"ledoit_wolf"``, ``"oas"`` nor a
-      number from 0 to 1, a ``shrinkage_target`` without ``shrinkage``, a
-      word other than ``"diagonal"`` or ``"identity"``, a matrix
-      ``shrinkage_target`` beside an estimator's name or one not ``k x k``,
-      not symmetric, not finite or not positive semidefinite, ``"shrinkage"``
-      in ``stats`` without ``shrinkage``, and ``"ledoit_wolf"`` beside
-      ``window_size``;
-    - a switch that reads residuals, such as ``emit_sigma``, and
-      ``coef_every``.
+    - ``TypeError`` if ``targets`` is passed.
+    - ``ValueError`` for unknown or duplicate ``stats`` entries, two-column
+      stats on one feature, ``"partial_corr"`` / ``"mahal"`` / ``"loglik"``
+      without ``precision_prior``, ``"lag_corr"`` without ``lags``, or
+      ``"shrinkage"`` without ``shrinkage``;
+    - ``ValueError`` for invalid ``precision_prior``, ``lags``,
+      ``mahal_quantiles``, ``pca``, ``pca_every``, ``max_rows_between_pcas``,
+      ``gram_threads``, ``window_size``, ``closed``, ``snapshot_every``,
+      ``max_rows_between_snapshots``, ``window_budget``, ``shrinkage``, or
+      ``shrinkage_target``;
+    - ``ValueError`` for residual diagnostics or ``coef_every``.
 
-    .. rubric:: The update
+    .. rubric:: Update equation
 
-    Per row, ``w`` is the row's weight, ``λ = 0.5 ** (Δclock / half_life)``
-    its decay (``lam ** Δclock`` under ``lam``), and ``x`` the row's
-    features. ``Δclock`` is the clock's step since the last row the model
-    did not skip, capped at ``gap_cap``, or ``session_gap`` at a session
-    change. The means ``m`` and the centered co-moments
-    ``C`` are kept as weighted means, in Welford's form, beside the weight
-    ``W`` and the sum of the squared weights ``Q``:
+    Let ``w`` be the row weight, ``λ = 0.5 ** (Δclock / half_life)`` (or
+    ``lam ** Δclock``) the decay across capped step ``Δclock``, and ``x`` the
+    feature vector. Welford updates maintain weight ``W``, squared-weight sum
+    ``Q``, mean ``m``, and centered co-moments ``C``:
 
     .. code-block:: text
 
-        W'     = λ * W + w
-        Q'     = λ**2 * Q + w**2
-        a      = λ * W / W'        b = w / W'        (a + b = 1)
-        delta  = x - m
-        m'     = m + b * delta
-        C'_ij  = a * C_ij + a * b * delta_i * delta_j
+        W'    = λ * W + w
+        Q'    = λ^2 * Q + w^2
+        a     = λ * W / W'        b = w / W'
+        delta = x - m
+        m'    = m + b * delta
+        C'_ij = a * C_ij + a * b * delta_i * delta_j
 
-    The second moments are read off ``C`` times a factor ``c``, and
-    ``corr_ij = C_ij / sqrt(C_ii C_jj)``, from which ``c`` cancels:
+        c     = W^2 / (W^2 - Q)   (1 under bias=True)
+        var_i = c * C_ii          std_i = sqrt(var_i)        cov_ij = c * C_ij
+        corr_ij = C_ij / sqrt(C_ii * C_jj)                   raw_cov_ij = C_ij + m_i * m_j
 
-    .. code-block:: text
-
-        c       = W**2 / (W**2 - Q)       (1 under bias=True)
-        var_i   = c * C_ii        std_i = sqrt(var_i)        cov_ij = c * C_ij
-
-    With ``P = (c * (C + s * precision_prior * I))^-1``, read before the
-    row, and ``s`` the prior's scale (1 on the first row, times ``a`` on each
-    row after):
+    With regularized precision ``P = (c * (C + s_p * precision_prior * I))^-1``
+    (``s_p`` starting at 1 and multiplying by ``a`` each row) and lagged
+    co-moments ``C_l``:
 
     .. code-block:: text
 
-        partial_corr_ij = -P_ij / sqrt(P_ii P_jj)
+        partial_corr_ij = -P_ij / sqrt(P_ii * P_jj)
         mahal           = sqrt((x - m)' P (x - m))
         loglik          = -0.5 * (k * ln(2 pi) + ln|S| + (x - m)' P (x - m))
-        raw_cov_ij      = C_ij + m_i * m_j            (i <= j, divisor W)
+        C_l'            = a * C_l + a * b * (x_t - m) (x_{t-l} - m)'
 
-    With ``W`` and ``m`` the weight and mean before the row, and both
-    deviations against that mean, each lag ``l`` of ``lags`` keeps:
-
-    .. code-block:: text
-
-        C_l' = a * C_l + a * b * (x_t - m) (x_{t-l} - m)'
-
-    Under ``shrinkage``, every second moment above reads ``C`` shrunk. Under
-    the default ``shrinkage_target="diagonal"``, ``T = diag(C)`` never shrinks
-    the diagonal, so the intensity ``s`` is computed over the off-diagonal
-    entries of the correlation matrix ``R`` of the ``q`` positive-variance
-    features (with ``R_off2 = sum_{i != j} r_ij**2`` and
-    ``F_off = sum_{i != j} E_w[z_i**2 z_j**2]`` for standardized ``z``). Under
-    ``shrinkage_target="identity"``, ``T = mu * I`` with ``mu = tr C / p`` and
-    ``s`` is computed on ``C`` itself with ``F = E_w[|x - m|**4]``:
+    Under ``shrinkage``, every second moment uses ``C_s = (1 - s) C + s T``
+    with Kish sample size ``n = W^2 / Q``. Under ``shrinkage_target = "diagonal"``
+    (``T = diag(C)``, ``q`` positive-variance features, ``R_off2 = sum_{i!=j} r_ij^2``,
+    ``F_off = sum_{i!=j} E_w[z_i^2 z_j^2]``) and ``shrinkage_target = "identity"``
+    (``T = mu * I``, ``mu = tr(C) / p``, ``F = E_w[||x - m||^4]``):
 
     .. code-block:: text
 
-        C_s     = (1 - s) * C + s * T             T = diag(C), mu * I, or matrix target
-        # shrinkage_target = "diagonal" (off-diagonal Target D):
-        s_lw    = clamp((F_off - R_off2) / (n * R_off2), 0, 1)    (0 where R_off2 = 0)
-        s_oas   = min((q * (q - 1) + R_off2) / ((n + 1) * R_off2), 1)
+        # shrinkage_target = "diagonal" (default):
+        s_lw  = clamp((F_off - R_off2) / (n * R_off2), 0, 1)         (0 if R_off2 == 0)
+        s_oas = min((q * (q - 1) + R_off2) / ((n + 1) * R_off2), 1)
         # shrinkage_target = "identity":
-        delta_s = (|C|^2 - p * mu**2) / p
-        beta    = min(max((F - |C|^2) / (p * n), 0), delta_s)
-        s_lw    = beta / delta_s                  (0 where beta or delta_s is 0)
-        alpha   = |C|^2 / p**2
-        s_oas   = min(((1 - 2/p) * alpha + mu**2)
-                      / ((n + 1 - 2/p) * (alpha - mu**2 / p)), 1)
+        delta_s = (||C||_F^2 - p * mu^2) / p
+        beta    = min(max((F - ||C||_F^2) / (p * n), 0), delta_s)
+        s_lw    = beta / delta_s                                     (0 if beta or delta_s == 0)
+        alpha   = ||C||_F^2 / p^2
+        s_oas   = min(((1 - 2/p) * alpha + mu^2) / ((n + 1 - 2/p) * (alpha - mu^2 / p)), 1)
 
-    .. rubric:: Example
+    .. rubric:: Examples
 
-    This code plants two columns with spreads 2 and 1 and a correlation of
-    0.6, and prints what the model reads before the last row:
+    Recover planted standard deviation and correlation from two correlated
+    columns:
 
     .. code-block:: python
 
@@ -3508,225 +2831,55 @@ def ew_cov(
 
     .. rubric:: See also
 
-    - :func:`ewridge`, a regression on the same running co-moments.
-    - :func:`ew_class` and :func:`hmm`, which classify rows by Gaussians on
-      these moments.
-    - :func:`rcov`, a block's covariance robust to microstructure noise.
-    - :meth:`rheon.polars.ModelBank.gram`, to read the moments back.
+    - :func:`ewridge` — exponentially weighted regression on the same running co-moments.
+    - :func:`marginal` — O(p * T) pairwise screening for thousands of features.
+    - :func:`ew_class` and :func:`hmm` — Gaussian classifiers and HMMs on these moments.
+    - :func:`rcov` — realized covariance robust to microstructure noise.
+    - :meth:`rheon.polars.ModelBank.gram` — export the stored moments and lagged co-moments.
 
     .. rubric:: Notes
 
-    **Precision.** A variance stays accurate when the columns sit on a large
-    offset, where the raw ``E[x^2] - m^2`` form loses it.
+    **Shrinkage targets and estimators.** Under ``shrinkage_target = "diagonal"``
+    (Schaefer and Strimmer 2005, Target D), diagonal self-variances are never
+    shrunk and ``s`` is estimated on the off-diagonal correlation matrix ``R``
+    (excluding constant features), keeping ``s``, ``corr``, ``partial_corr``,
+    and ``mahal`` invariant to per-feature rescaling. Under
+    ``shrinkage_target = "identity"``, eigenvalues shrink toward ``mu = tr(C) / p``
+    (matching scikit-learn's ``LedoitWolf`` in raw units), which works best
+    when all features share a common unit. ``"oas"`` implements Chen et al.
+    (2010) Eq. 23 including its ``2 / p`` terms. Both estimators use Kish's
+    effective sample size ``n = W^2 / Q`` (scale-invariant in row weights) and
+    power-of-two rescaling on fourth moments to prevent overflow/underflow
+    across extreme feature scales. ``"ledoit_wolf"`` keeps
+    ``4 * p * (3 * p + 1)`` bytes of auxiliary third/fourth cross-moments
+    under ``"diagonal"`` (``8 * (p + 1)`` under ``"identity"``), whereas
+    ``"oas"`` adds only 8 bytes for ``n``.
 
-    **Against Polars.** Learning a row in O(k²) replaces the O(k²) passes a
-    pure-Polars pairwise exponentially weighted correlation needs. For moments
-    on data that fits in memory, Polars can compute the same moments under
-    a ``window_size`` when you weight each row yourself in
-    ``df.rolling(clock, period=window_size).agg(...)``.
-    There each row is weighted ``2 ** (-age / half_life)`` from the window's
-    last row, ``c`` comes from those weights, and the result is shifted one row,
-    since a row's moments are read before the row. On 20,000 rows about a minute
-    apart, a three-hour hard window (``window_size="3h"``, about 180 rows)
-    and a half-life of 30 minutes,
-    the mean of a column near 100 agreed to 8.5e-14, its variance to 6.4e-14 and
-    its correlation with a second column to 4.3e-14. The reason to reach for the
-    spec is a stream, a saved state, or the work: Polars recomputes each window,
-    so its work grows with ``n`` rows times the rows of a window, where this
-    model's grows with ``n``.
+    **Bias correction and PCA.** ``c = n / (n - 1)`` equals ``ddof = 1`` for
+    unweighted rows without decay; it scales ``var``, ``cov``, ``pc<j>_var``,
+    and the ridge on ``P`` (dividing ``mahal`` by ``sqrt(c)``) without
+    changing ``corr``, variance shares, loadings, or scores. The PCA
+    eigensolver uses a fixed parallel degree of eight so eigenvectors are
+    bit-identical across thread counts, aligning each refreshed component
+    within 90 degrees of its previous orientation (first refresh makes the
+    largest-magnitude loading positive).
 
-    **Shrinkage.** A covariance of ``p`` features estimated from few rows
-    spreads its eigenvalues: the largest too large, the smallest too small,
-    and its inverse unstable. Pulling it toward a target trades that variance
-    for a bias.
+    **Lags and clock breaks.** Lagged cross-moments use the exact same
+    ``a`` and ``b`` weights as contemporaneous co-moments, centered at the
+    pre-row mean. The lag ring clears on any clock gap shortened by
+    ``gap_cap`` or any session change, and zero-weight rows neither enter the
+    ring nor advance clocks. Before ``l`` learned rows have accumulated,
+    ``lag_corr`` reads ``0.0`` once ``min_weight`` is met.
 
-    The choice of ``shrinkage_target`` trades per-feature scale equivariance
-    against eigenvalue shrinkage across features. Under the default
-    ``shrinkage_target="diagonal"`` (Schaefer and Strimmer 2005, Target D),
-    ``C`` is pulled toward ``diag(C)`` with ``s`` estimated from the
-    off-diagonal entries of the correlation matrix ``R`` alone (since the
-    diagonal is never shrunk). Each feature keeps its own variance and only
-    off-diagonal correlations shrink toward 0, so rescaling one feature by a
-    unit factor leaves ``s``, ``corr``, ``partial_corr`` and ``mahal``
-    unchanged and scales ``cov`` as ``D Sigma D``. At two or three strongly
-    correlated features, any of these intensities can still leave ``corr``
-    further from the truth than no shrinkage, because the standardized-product
-    variance ``(1 + rho**2) / n`` exceeds the variance ``(1 - rho**2)**2 / n``
-    of a sample correlation near 1. Under ``shrinkage_target="identity"``, ``C`` is pulled toward
-    ``mu * I`` with ``mu = tr(C) / p``: that shrinks sample eigenvalues
-    together toward their mean, which is better when every feature shares the
-    same unit and matches scikit-learn's ``LedoitWolf`` and
-    ``ShrunkCovariance`` in raw units, but if one column is in 100x larger
-    units its variance dominates ``mu`` and crushes the smaller columns'
-    correlations. Reach for ``shrinkage_target="identity"`` when all features
-    are on one common scale and you want eigenvalue shrinkage on ``cov``
-    itself.
-
-    ``"ledoit_wolf"`` is the intensity of Ledoit and Wolf (2004), "A
-    well-conditioned estimator for large-dimensional covariance matrices", J.
-    Multivariate Analysis 88, section 3.3: it estimates the squared error the
-    moments carry from the rows' fourth moments. ``"oas"`` is the
-    oracle-approximating shrinkage of Chen, Wiesel, Eldar and Hero (2010),
-    IEEE Trans. Signal Processing 58, Eq. 23, the limit of their iteration.
-    scikit-learn's ``OAS`` drops the paper's ``2/p`` terms, which moves ``s``
-    by ``O(1/p)``: at two features and 20 rows its form shrinks by 0.32 where
-    the paper's shrinks by 0.19, and lands further from the true matrix than
-    no shrinkage at all, where the paper's lands nearer. With one active
-    feature both are 0; constant (zero-variance) features are excluded from
-    ``R`` under ``"diagonal"`` so they neither corrupt ``s`` nor produce NaN.
-    Under ``bias=True`` the divisor is ``W`` (matching scikit-learn); under
-    ``bias=False`` the shrunk matrix is multiplied by ``c``, which moves no
-    ``s``.
-
-    Both intensities read Kish's effective size ``n = W**2 / Q``, not the
-    weight ``W`` that ``weight_sum`` and ``min_weight`` read. Each estimates
-    the variance of ``C`` as a weighted mean of the rows' ``z z'``, and a
-    weighted mean of independent terms has their variance over ``W**2 / Q``.
-    That size is free of the weights' units, where ``W`` is not (weights
-    multiplied by 1,000 would divide ``s`` by about 1,000), and it is the row
-    count at unit weights without decay. Under decay at unit weights one
-    clock unit apart it tends to about 2.885 half-lives, where ``W`` tends
-    to 1.443. ``n`` is kept as of the last row that learned, so a
-    row of weight 0 moves no shrunk output; under ``window_size`` it is the
-    hard window's ``W`` and ``Q``.
-
-    Fourth powers of deviations pass the largest double from deviations of
-    about ``1e77`` (and underflow below about ``1e-77``). Under
-    ``"identity"``, ``F`` and ``E[|z|**2 z]`` move to a shared power of two
-    before a row would overflow, keeping the intensity unchanged under a
-    common rescaling of all features; under ``"diagonal"``, the per-feature
-    cross-moments ``E[z_i**2 z_j**2]`` and ``E[z_i z_j**2]`` keep an
-    independent power of two per feature, keeping the intensity unchanged
-    under per-feature rescaling even across ``1e-100`` to ``1e100``.
-
-    What it costs. Under ``"diagonal"``, ``"ledoit_wolf"`` keeps the
-    per-feature fourth and third cross-moments beside the moments,
-    ``4 * p * (3 * p + 1)`` bytes (plus ``4 * p`` bytes while any feature
-    needs power-of-two rescaling); under ``"identity"``, it keeps ``F`` and
-    ``E[|z|**2 z]``, ``8 * (p + 1)`` bytes. Every estimator keeps ``n``,
-    8 bytes; a matrix ``shrinkage_target`` is ``8 * p * (p + 1) / 2`` bytes
-    of the configuration. None of it grows with the stream. Each row reads
-    the shrunk matrix from a kept copy, and ``"oas"`` adds no state beyond
-    ``n``. Measured under ``shrinkage_target="identity"`` on one thread of a
-    Linux x86-64 virtual machine (release build, ``stats=["mean", "std",
-    "corr"]``, half-life 500, 400,000 rows at ``p = 5`` and 100,000 at
-    ``p = 20``, the best of 8 rounds taken in alternating order, load about
-    1.5):
-
-    .. list-table::
-       :header-rows: 1
-       :widths: 22 26 26
-
-       * - ``shrinkage``
-         - ``p = 5``: ns a row (ratio)
-         - ``p = 20``: ns a row (ratio)
-       * - ``None``
-         - 70.4 (1)
-         - 278.3 (1)
-       * - a number
-         - 84.4 (1.20)
-         - 357.0 (1.28)
-       * - ``"oas"``
-         - 92.8 (1.32)
-         - 378.9 (1.36)
-       * - ``"ledoit_wolf"``
-         - 129.8 (1.84)
-         - 540.8 (1.94)
-
-    ``None`` keeps the outputs and the state of the model without
-    shrinkage, to the bit, at the same time a row (68.8 against 68.0 ns at
-    ``p = 5``, 274.7 against 274.9 at ``p = 20``, measured the same way
-    against the build before shrinkage).
-
-    **Bias.** The factor ``c`` is ``n / (n - 1)`` at Kish's effective size
-    ``n = W**2 / Q``, the number of equally weighted rows the moments are
-    worth: Bessel's correction, ``ddof=1`` for ``n`` unit rows with no decay.
-    At a half-life of 20 rows it is 1.018 in steady state, at 2 rows 1.207.
-    ``c`` multiplies the ridge on the co-moments with them, so it divides
-    ``mahal`` by ``sqrt(c)``, multiplies ``pc<j>_var`` by its value at the
-    refresh, and moves no correlation, share, loading or score.
-
-    **Principal components.** The components are the same to the bit
-    whatever the bank's thread count (``RHEON_MAX_THREADS``): the
-    eigensolver runs at a fixed parallel degree of eight. A row of weight 0
-    counts in no clock, so it brings neither refresh nearer, as it brings
-    no snapshot of the hard window nearer, and a gap capped at ``gap_cap``
-    counts as the cap.
-    Without a clock column the clock is the row's number.
-
-    **Lags.** ``C_l`` uses the same ``a`` and ``b`` the co-moments use, so
-    lag 0 would be ``comoments`` exactly. The lagged statistics are defined
-    by this recursion, both legs centered at the mean before each row, not
-    as a lagged covariance of the whole stream about the final mean, which a
-    frame in memory would compute. The ring of past rows is emptied on a
-    clock break: a row whose clock step ``gap_cap`` shortened, whether the
-    step follows one row or a run of skipped rows, or a session change.
-    After a clock break, "the row ``l`` back" is not a row ``l`` ago. A zero-weight row counts
-    in no clock: it ages no matrix and does not enter the ring. A group's first rows read
-    ``lag_corr`` null until ``min_weight``, at least two rows of weight,
-    since one row has no variance to divide by.
-    ``C_l`` starts at 0 and takes its first product when a learned row has
-    one ``l`` rows back, so after those rows ``lag_corr`` reads 0.0, not
-    null, while the group has learned no more than ``l`` rows before the
-    row.
-
-    **Threads.** Learning a row is bound by memory: at 2,000 features a spec
-    that wrote no statistic learned 2.5 times as fast on eight threads and
-    3.1 times on fourteen (measured on 2026-10-08). Below 725 features
-    learning a row stays on one thread, and the lagged cross-moments of
-    ``lags`` always do.
-
-    **The hard window.** It is exact, because an exponentially weighted sum
-    contains its own past. Everything at or before a time ``u`` is
-    ``lam ** (t - u)`` times the running sums as they stood at ``u``, so
-    subtracting that leaves precisely the rest. What the model keeps is a
-    ring of snapshots, one per row by default, so its memory grows with the
-    snapshots the hard window keeps rather than with the state alone. A
-    snapshot is ``k² + k + 3`` eight-byte numbers, so a 1,000-row hard window
-    over 20 columns is about 3 MB per group. Spacing the snapshots with
-    ``snapshot_every`` or ``max_rows_between_snapshots`` divides the
-    memory, and a clock spacing
-    alone holds a ring to at most ``window_size / snapshot_every + 2``
-    snapshots whatever the row rate. Four things to know before reading the
-    numbers under a hard window:
-
-    .. list-table::
-       :header-rows: 1
-       :widths: 34 66
-
-       * - the caveat
-         - why
-       * - the guarantee is one-sided
-         - the boundary is the oldest snapshot still inside the hard window,
-           so what is dropped is always a superset of what the hard window
-           excludes; under a coarser cadence the hard window kept is shorter
-           than asked by at most one snapshot's spacing, never longer: in
-           ``[window_size - snapshot_every, window_size]`` in clock units,
-           exactly, under a clock spacing, with ``snapshot_every`` the
-           spacing in force (a thinning budget doubles it)
-       * - the clock is the decayed one
-         - ``window_size`` is measured on the clock the decay uses, after
-           ``gap_cap`` caps a gap and after a ``session_gap`` is applied
-       * - the edge is a discontinuity
-         - a row aging out drops its whole weight at once, so the series
-           has small steps an exponentially weighted mean without a hard
-           window does not
-       * - it is a subtraction
-         - precision falls with the fraction discarded: negligible at
-           ``window_size = 3 * half_life`` (an eighth of the mass), worse as
-           the hard window shortens toward the half-life
-
-    ``weight_sum`` becomes the weight inside the hard window, which stops
-    growing once the hard window fills, so ``min_weight`` withholds on a
-    quantity with a ceiling. A clock gap longer than ``window_size`` empties
-    it. The row after the gap reads the hard window as the row before the gap
-    left it, since a row's fields are read before its own decay, as
-    ``weight_sum`` is. The rows after it report nulls rather than stale
-    numbers, until the hard window holds ``min_weight`` again. ``mahal``,
-    ``partial_corr`` and the principal components read the hard window's
-    moments too, ``bias``'s factor is the hard window's ``W`` and ``Q``, and
-    the refresh of the principal components waits on the hard window's
-    weight.
+    **Hard windows and threading.** Hard-window subtraction uses a ring of
+    snapshots (``k^2 + k + 3`` doubles per snapshot) giving an exact window in
+    ``[window_size - snapshot_every, window_size]`` clock units measured on
+    the decayed clock; a gap longer than ``window_size`` empties the window
+    and emits nulls until ``min_weight`` refills. Note that subtraction
+    precision degrades if ``window_size`` is close to ``half_life`` (it is
+    negligible at ``3 * half_life``). Per-row updates parallelize across bank
+    threads above 725 features under ``gram_threads``; lagged updates always
+    run single-threaded.
     """
     model: dict[str, Any] = {
         "type": "ew_cov",
@@ -3769,136 +2922,106 @@ def seqtest(
     b_suffix: str | None = None,
     **common: Unpack[CommonKwargs],
 ) -> dict[str, Any]:
-    """A sequential test of a target's sign by betting, whose evidence can be read at any row.
+    """Run an anytime-valid sequential sign test by betting on a target or between two bank specs.
 
-    Use it to ask whether a target is positive more often than negative, or,
-    with ``a`` and ``b``, whether one spec of the bank predicts closer than
-    another. You can read the answer at every row and act the first time it
-    is enough, which a p-value checked over and over does not allow. Use
-    :func:`rheon.polars.eval.seqtest` for the same test over a frame in
-    memory, and :func:`rheon.polars.eval.compare_specs` for several specs'
-    scores over the whole stream in one table.
+    Reach for ``seqtest`` when you want to monitor a target's sign—or test
+    whether spec ``a`` beats spec ``b`` in out-of-sample error—and act at the
+    first crossing without inflating type-I error from peeking. Use
+    :func:`rheon.polars.eval.seqtest` on an in-memory DataFrame, and
+    :func:`rheon.polars.eval.compare_specs` to summarize several specs across
+    a completed run.
 
     .. rubric:: Parameters
 
-    The stream parameters every builder takes, such as ``clock``, ``group``,
-    ``session`` and ``restart_after_step_back``, are in
-    :mod:`rheon.spec`. This model is not a regression and makes no
-    prediction. It reads only its ``targets`` (or the residuals of the specs
-    ``a`` and ``b`` name) and takes no ``features``: a spec dict or a TOML
-    table says ``features = []``. A trial is a row, so ``weight`` is
-    refused. A test that forgot its losses would not keep its guarantee, so
-    ``half_life`` and ``lam`` are refused. ``min_weight`` defaults to 0, and
-    ``fit_intercept`` has nothing to act on. The test resets at a session
-    change under ``session_gap = "reset"`` and at a step back past
-    ``restart_after_step_back``, and starts over at each session span
-    under ``group_close = "session"``. This model's own:
+    Shared stream parameters (``clock``, ``group``, ``session``,
+    ``restart_after_step_back``) are documented in :mod:`rheon.spec`. This
+    model takes no ``features`` (TOML configs write ``features = []``),
+    ignores ``fit_intercept``, defaults ``min_weight`` to ``0``, and refuses
+    ``weight``, ``half_life``, ``lam``, and all residual diagnostics because
+    forgetting losses would break the anytime validity guarantee. It resets on
+    ``session_gap = "reset"``, steps back past ``restart_after_step_back``,
+    and ``group_close = "session"``.
 
-    ``a``, ``b``, ``a_suffix``, ``b_suffix``
-        Compare two specs of the same bank. Each target ``t`` names a
-        residual field both carry: ``resid_<t>`` on each side, plus the
-        side's grid suffix when it is a grid (``a_suffix="@h50"`` picks
-        ``resid_<t>@h50`` of ``a``, and ``"__r0.1"`` a ridge value). The sign
-        tested is that of ``|resid_b| - |resid_a|``, positive when ``a`` was
-        closer on the row. Any loss that grows with ``|resid|`` (squared,
-        absolute, Huber) gives the same sign, so this tests "``a`` beats
-        ``b``" under any of them. The bank runs ``a`` and ``b`` first, so the
-        comparison reads the same out-of-sample residuals their output
-        columns report. A row where either side is null (warm-up, a skipped
-        row) is a row the test sits out. Default none: the test is of each
-        target's own sign. ``a`` and ``b`` are given together, and a suffix
-        only beside them. Two instances of one grid (an instance is the part
-        of a model that fits one half-life), such as ``a_suffix="@h20"``
-        against ``b_suffix="@h400"``, are a comparison like any other.
+    ``a``, ``b``
+        Names of two specs in the same bank to compare head-to-head on each
+        target ``t`` using the sign of ``|resid_b| - |resid_a|`` (positive
+        when ``a`` is closer under any monotone loss of ``|resid|``). Must be
+        passed together; the bank executes ``a`` and ``b`` first and skips
+        rows where either residual is null. Default ``None`` tests each
+        target's own sign directly.
+    ``a_suffix``, ``b_suffix``
+        Optional grid suffixes selecting specific slots of ``a`` and ``b``
+        (for example, ``a_suffix = "@h20"`` vs ``b_suffix = "@h400"`` on the
+        same spec, or ``"__r0.1"`` for a ridge slot). Refused without ``a``
+        and ``b``. Default ``None``.
 
     .. rubric:: Output
 
-    One output column, named after the spec, whose value in each row is a
-    record of these fields, per target ``t`` and read before the row is
-    learned. `docs/OUTPUTS.md#seqtest
+    One output column named after the spec containing a struct with the fields
+    below, read before the current row is learned. See
+    `docs/OUTPUTS.md#seqtest
     <https://github.com/rheon-dev/rheon/blob/main/docs/OUTPUTS.md#seqtest>`_
-    gives each field's type and when it is null:
+    for exact types and null rules:
 
     ``log_e_pos_<t>``, ``log_e_neg_<t>``
-        The log wealth (``log E``) of the two gamblers of *The update*, one
-        betting that the target is positive and one that it is negative. 0
-        is no evidence, and ``log(20)``, about 3.0, is level 0.05.
+        Log e-value wealth (``log E``) betting that target ``t`` is positive
+        or negative (``0`` is no evidence; ``log(20)``, about ``3.0``, rejects
+        at level ``0.05``).
     ``n_pos_<t>``, ``n_neg_<t>``
-        The signs counted so far (``Int64``). A zero or null target bets
-        nothing and counts nothing.
+        Cumulative counts of positive and negative rows seen so far
+        (``Int64``; zeros and nulls neither bet nor count).
     ``weight_sum``
-        The weight the model has accumulated before the row, decayed by
-        nothing: the count of rows before it.
+        Total undecayed row count seen before the current row.
     ``settled_frac``
-        Always null, since nothing decays.
+        Always null because nothing decays.
     ``withheld_reason``
-        Why the row's fields were withheld: null on every row at the default
-        ``min_weight`` of 0, and ``below_min_weight`` where a ``min_weight``
-        given is not yet reached.
+        Null at default ``min_weight = 0``, or ``below_min_weight`` until a
+        custom ``min_weight`` is reached.
 
-    With ``a`` and ``b``, these fields take the place of ``log_e_pos_<t>``,
-    ``log_e_neg_<t>``, ``n_pos_<t>`` and ``n_neg_<t>``:
+    When comparing ``a`` and ``b``, the four per-target fields above are
+    replaced by:
 
     ``log_e_a_<t>``, ``log_e_b_<t>``
-        The log wealth of the gambler betting that ``a`` is closer on the
-        next row, and of the one betting that ``b`` is: ``log_e_a_<t>`` past
-        ``log(1/alpha)`` is evidence at level ``alpha`` that ``a`` beats
-        ``b``.
+        Log e-value wealth betting that ``a`` beats ``b`` or that ``b`` beats
+        ``a``.
     ``wins_a_<t>``, ``wins_b_<t>``
-        The rows so far on which ``a`` was closer, and on which ``b`` was
-        (``Int64``). A tie, or a row where either side is null, counts for
-        neither.
-
-    There is no ``coef``, and no diagnostic that reads residuals applies,
-    since the model makes no prediction.
+        Counts of rows where ``a`` or ``b`` had strictly smaller ``|resid|``
+        (``Int64``; ties and nulls count for neither).
 
     .. rubric:: Raises
 
-    As every builder does (:mod:`rheon.spec`), ``TypeError`` for
-    ``features``, which this model does not take, and ``ValueError`` naming
-    the problem for:
+    In addition to the shared builder checks (:mod:`rheon.spec`):
 
-    - ``weight``, ``half_life`` or ``lam``;
-    - ``a`` without ``b`` or the reverse, and a suffix without them;
-    - ``a`` and ``b`` naming the same spec with no suffix or the same one,
-      or either naming this spec.
+    - ``TypeError`` if ``features`` is passed.
+    - ``ValueError`` for ``weight``, ``half_life``, or ``lam``; ``a`` without
+      ``b`` (or vice versa); ``a_suffix`` / ``b_suffix`` without ``a`` and
+      ``b``; or ``a`` and ``b`` naming the same spec with the same suffix or
+      naming this spec itself.
 
-    The bank refuses, by name, when it is built: a side that is not in the
-    bank or is itself a ``seqtest``, a target either side has no residual
-    for, and a side whose label waits longer than the test's. A side under
-    an ``embargo`` writes its residual on the row it scores, from a label
-    released only later, so a test that counted it there would cross its
-    level before anyone running live could act on the crossing. The test
-    then needs an ``embargo`` at least the side's, on the same clock (and,
-    with no clock, where the embargo counts rows, the same ``group``), or
-    the side's own ``label_clock`` and ``clock``. A new bank refuses a side
-    whose compared target is a formula: it is known only once its window
-    closes, so the side writes no residual on the row it scores, and the
-    test would count nothing. Write the formula's values out first with
-    :func:`rheon.polars.stream.with_windows`, and give both sides that
-    column as their target.
+    At bank construction, ``ValueError`` is raised if ``a`` or ``b`` is
+    missing or is itself a ``seqtest``, lacks a compared target's residual,
+    uses a formula target (materialize it first with
+    :func:`rheon.polars.stream.with_windows`), or has a longer ``embargo`` or
+    stricter ``label_clock`` than the test.
 
-    .. rubric:: The update
+    .. rubric:: Update equation
 
-    The model keeps, per target, the wealth of two gamblers: ``E_pos``
-    bets that the next sign is positive, and ``E_neg`` that it is negative,
-    each 1 at the first row. The row's value is reduced to its sign ``s`` in
-    ``{-1, 0, +1}``. ``n_pos`` and ``n_neg`` are the counts of positive and
-    negative rows before this one, and ``n = n_pos + n_neg``:
+    Each target maintains two wealth processes ``E_pos`` and ``E_neg``,
+    initialized at ``1``. Reducing each non-null row to its sign
+    ``s in {-1, 0, +1}`` with prior counts ``n_pos``, ``n_neg``, and
+    ``n = n_pos + n_neg``:
 
     .. code-block:: text
 
         stake_pos = max(0, (n_pos - n_neg) / (n + 1))     E_pos *= 1 + stake_pos * s
         stake_neg = max(0, (n_neg - n_pos) / (n + 1))     E_neg *= 1 - stake_neg * s
 
-    The stakes are computed from the rows before. ``(E_pos + E_neg) / 2`` is
-    the two-sided e-value (*The guarantee* in Notes).
+    The two-sided e-value is ``(E_pos + E_neg) / 2``.
 
-    .. rubric:: Example
+    .. rubric:: Examples
 
-    This code tests two targets, one positive half the time and one 58% of
-    the time, and prints the most evidence each reached and the first row
-    where it passed level 0.05:
+    Monitor a fair target alongside a slightly positive target and print the
+    peak evidence and first crossing at level ``0.05``:
 
     .. code-block:: python
 
@@ -3925,30 +3048,24 @@ def seqtest(
 
     .. rubric:: See also
 
-    - :func:`rheon.polars.eval.seqtest`, the same computation in Polars
-      expressions over a frame in memory.
-    - :func:`rheon.polars.eval.compare_specs`, several specs' scores in one
-      table.
+    - :func:`rheon.polars.eval.seqtest` — equivalent Polars expression over an in-memory DataFrame.
+    - :func:`rheon.polars.eval.compare_specs` — summary comparison across multiple bank specs.
 
     .. rubric:: Notes
 
-    **The stake.** ``(n_pos - n_neg) / (n + 1)`` is ``2p - 1`` for the
-    Krichevsky-Trofimov estimate ``p = (n_pos + 1/2) / (n + 1)`` of
-    ``P(s = +1)``. That is the stake a gambler with a ``Beta(1/2, 1/2)``
-    prior puts on the next sign, clipped so that each side bets only on the
-    direction it tests.
+    **Krichevsky-Trofimov stake.** ``(n_pos - n_neg) / (n + 1)`` equals
+    ``2p - 1`` for the ``Beta(1/2, 1/2)`` posterior probability
+    ``p = (n_pos + 1/2) / (n + 1)``, clipped at ``0`` so each process bets
+    only in its tested direction.
 
-    **The guarantee.** Under the null (given everything before it, a row is
-    at least as likely to be negative as positive), ``E_pos`` is a
-    non-negative supermartingale with ``E_pos[0] = 1``. Ville's inequality
-    then gives ``P(max_t E_pos[t] >= 1/alpha) <= alpha``. That is the whole
-    guarantee. ``log_e_pos >= log(1/alpha)`` on any row rejects "no more
-    positives than negatives" at level ``alpha``, and the stream can be read
-    at every row and stopped the moment it crosses. A p-value cannot be:
-    checking it repeatedly inflates its error rate. Nothing about the target
-    but its sign is assumed: no independence of the sizes, no bound, no
-    variance. What it does not test is the size: a stream up by a hair 60%
-    of the time and down by a mile the rest rejects.
+    **Anytime validity.** Under the null hypothesis (conditional probability
+    of a positive sign at most ``0.5`` given past rows), ``E_pos`` is a
+    non-negative supermartingale starting at ``1``, so Ville's inequality
+    guarantees ``P(max_t E_pos[t] >= 1 / alpha) <= alpha`` across all
+    stopping times with no assumptions on magnitude, variance, or
+    independence. Because only signs are tested, a series that is slightly
+    positive 60% of the time and deeply negative 40% of the time still
+    rejects the positive-sign null.
     """
     model: dict[str, Any] = {
         "type": "seqtest",
@@ -3990,384 +3107,211 @@ def marginal(
     feature_moments: Literal["per_target", "shared"] = "per_target",
     **common: Unpack[CommonKwargs],
 ) -> dict[str, Any]:
-    """Each feature's exponentially weighted moments with each target, read back as a table.
+    """Screen every feature against every target using pairwise exponentially weighted moments.
 
-    Use it to screen thousands of features against a few targets in one
-    pass: each pair ``(x_j, y_t)`` is its own two-column :func:`ew_cov`, so a
-    row takes ``O(p * T)`` time for ``p`` features and ``T`` targets, where
-    one ``ew_cov`` over every column takes ``O((p + T)²)``. Use
-    :func:`ew_cov` for the joint covariance of a few columns, and
-    :func:`ewridge` or :func:`lasso` for a joint fit of the target on every
-    feature.
+    Reach for ``marginal`` to screen thousands of features against a few
+    targets in O(p * T) time per row instead of O((p + T)^2) for a full joint
+    covariance, optionally adding lagged correlations, serial-dependence
+    t-statistics, and nonlinear binned response curves. Use :func:`ew_cov` for
+    a joint covariance over a smaller feature set, and :func:`ewridge` or
+    :func:`lasso` for a multivariate regression.
 
     .. rubric:: Parameters
 
-    The stream parameters every builder takes, such as ``clock``,
-    ``half_life``, ``gap_cap``, ``min_weight`` and ``group``, are in
-    :mod:`rheon.spec`. ``coef_every`` and ``max_rows_between_coefs``
-    are refused, as there are no coefficients, and ``fit_intercept`` has
-    nothing to act on. The model makes no prediction, so no diagnostic that
-    reads residuals applies, and each such switch is refused by name. A
-    column may not be both a target and a feature. ``min_weight`` defaults
-    to 3: two rows give a correlation of ±1 whatever the data, and three
-    give the first one with content. Below a target's ``min_weight`` its
-    pairs' ``corr``, ``beta``, ``t_stat``, ``t_stat_serial``, lag
-    correlations, ``phi_x``, ``phi_y`` and split (``split_gain``,
-    ``split_at`` and ``split_gain_t``) are null, and so is every
-    pair's while ``settled_frac`` is below ``min_settled_frac``. The moments
-    and ``n_serial`` are reported either way. This model's own:
+    Shared stream parameters (``clock``, ``half_life``, ``gap_cap``,
+    ``min_weight``, and ``group``) are documented in :mod:`rheon.spec`. This
+    model makes no per-row prediction, ignores ``fit_intercept``, refuses all
+    residual diagnostics, ``coef_every``, and ``max_rows_between_coefs``, and
+    requires ``features`` and ``targets`` to be disjoint. ``min_weight``
+    defaults to ``3`` (below a target's ``min_weight`` or ``min_settled_frac``,
+    ``corr``, ``beta``, ``t_stat``, ``t_stat_serial``, lag correlations,
+    ``phi_x`` / ``phi_y``, and split fields are null while raw moments and
+    ``n_serial`` still report).
 
-    ``lags``, ``cross_lags``, ``serial_rule``
-        The pair's moments at each lag of ``lags`` too: a strictly increasing list,
-        each lag at least 1 and at most 2^20 (1,048,576), since the ring of
-        rows is sized before the first row, or as many as a written
-        ``max_state_bytes`` holds. Default none, no lags. A lag counts
-        learned rows within the group, not rows where that target was
-        present, since the ring is shared: for a sparsely present target the
-        lag is a row distance, not an observation distance. They add four
-        list columns per pair to the table. ``lag_corr_xx`` and
-        ``lag_corr_yy`` are the two series' own autocorrelations.
-        ``lag_corr_xy`` is the feature now against the target ``l`` rows
-        back, and ``lag_corr_yx`` the target now against the feature ``l``
-        rows back (*Leads and lags* in Notes). The pair is the same statistic
-        ``ew_cov(lags=)`` computes, to the bit. As there, a lagged moment
-        starts at 0 and takes its first product when a learned row has one
-        ``l`` rows back, so each lag reads 0.0, not null, while a group has
-        learned no more than ``l`` rows. Below ``min_weight`` the lag
-        correlations are null, as ``corr`` is, and so are ``phi_x`` and
-        ``phi_y``, which are fitted from them.
-
-        ``cross_lags`` keeps the two cross-correlations at fewer lags:
-        strictly increasing, each one of ``lags``, and ``[]`` for none, which
-        leaves the ``lag_corr_xy`` and ``lag_corr_yx`` columns out. By
-        default they are kept at every lag. ``lag_corr_xy`` and
-        ``lag_corr_yx`` are then lists over ``cross_lags``, in its order. The
-        autocorrelations, and ``n_serial`` built from them, are kept at every
-        lag whatever it says, and are the same to the bit. A lead or lag of a
-        row or two is the usual question, and the cross terms are two thirds
-        of the lag work. ``lags=[1, 2, 5, 10, 20, 50], cross_lags=[1]`` keeps
-        the serial correction over fifty rows and the lead and lag at one
-        row, at eight lagged moments per pair instead of eighteen.
-
-        ``serial_rule`` turns the lags into a count of rows that allows for
-        serial dependence, ``n_serial``, and ``t_stat_serial``, the
-        statistic against it (*The serial count* in Notes). Default none: no
-        ``n_serial`` or ``t_stat_serial``. The rule says how
-        the count sums the kept lags:
-
-        .. list-table::
-           :header-rows: 1
-           :widths: 16 50 34
-
-           * - rule
-             - the bracket
-             - ``n_serial`` and ``t_stat_serial`` null when
-           * - ``"truncated"``
-             - the kept lags as they are
-             - the bracket is zero or below (two series whose
-               autocorrelations have opposite signs)
-           * - ``"bartlett"``
-             - lag ``l`` weighted by ``1 - l / (L + 1)``, ``L`` the longest
-               kept lag, as Newey and West do: the long lags, whose estimates
-               are the noisiest, count less, and over every lag ``1..L`` the
-               bracket stays positive where the lagged products form a
-               positive-definite sequence
-             - with lags missing it can still reach zero, as under
-               ``"truncated"``
-           * - ``"geometric"``
-             - ``rho(l) = phi^l`` fitted per series by least squares on
-               ``log rho`` over the kept lags with ``rho > 0``, and the tail
-               summed in closed form: the right choice when both series are
-               exponentially weighted, and the reason the lags need not be
-               dense; the fitted ``phi_x`` and ``phi_y`` are reported
-             - fewer than two kept lags are positive on either side
-    ``bins``, ``bin_rule``, ``bin_warm_rows``, ``bin_edges``, ``bin_budget``
-        The nonlinear view. Every statistic of a pair named so far
-        (``corr``, ``beta``, ``t_stat`` and the lag correlations) is linear,
-        and a feature
-        can be strongly related to a target with ``corr`` at zero: a
-        threshold, a V, a saturation. Default none: no bins. With
-        ``bins = 16`` each pair also
-        reports the target's weight, mean and variance inside each of the
-        feature's bins, its response curve, in ``bin_edges``, ``bin_n``,
-        ``bin_mean_y`` and ``bin_var_y``. It reports the best single cut of
-        that curve too. ``split_gain`` is the fraction of the target's
-        variance the cut removes, a regression stump's gain, directly
-        comparable with ``corr²``. ``split_at`` is where it falls.
-        ``split_gain_t`` is the ``t_stat`` a ``corr`` would need to match it.
-        Read ``split_gain_t`` as a ranking, not a p-value: the cut was chosen
-        by maximizing over ``bins - 1`` candidates, which the statistic does
-        not know. It uses ``n_serial`` in place of ``n_kish`` when
-        ``serial_rule`` gives one.
-
-        The edges are fixed once and never move, so a bin means the same
-        thing for the life of the stream. ``bin_edges`` sets them outright,
-        as a list per feature in ``features`` order or a dict keyed by
-        feature name: exact, and comparable across runs and groups. ``bins``,
-        ``bin_rule`` and ``bin_warm_rows`` describe learning them, and are
-        refused beside it. Otherwise they are learned from the first
-        ``bin_warm_rows`` learned rows under ``bin_rule``. The default is the
-        fewest rows that put every edge's rank standard error within a
-        quarter of a bin: an edge at probability ``q`` read from ``n`` rows
-        is off by ``sqrt(q (1 - q) / n)``, most at the median, so
-        ``ceil(125 * bins**2 / 32)``, 1,000 at 16 bins, 63 at 4 and 16,000 at
-        64. Where ``bin_budget`` cannot hold that many rows the default is cut
-        to the rows it can, and the bank says so in a warning. A count of
-        rows: under unequal weights an edge's precision follows Kish's size
-        of those rows, which is below it.
-        ``"quantile"`` (the default) gives equal weight per bin. A value that
-        carries more than a bin's share, such as an indicator's zero, fills a
-        bin of its own, and the remaining bins share what is left.
-        ``"fixed"`` gives equal widths between the smallest and largest value
-        seen. A feature keeps only the bins it can support, so the lists are
-        ragged: a binary feature gets two bins whatever ``bins`` says, and a
-        constant one a single bin and no split. Until the edges are fixed the
-        bin columns are empty and the split columns null (*The warm-up of the
-        bins* in Notes).
-
-        ``bin_budget`` bounds the memory, per group, and per half-life when
-        ``half_life`` is a list (every one keeps its own):
-
-        .. list-table::
-           :header-rows: 1
-           :widths: 44 56
-
-           * - what
-             - about
-           * - the hold, until the edges are fixed
-             - ``bin_warm_rows * (8 * features + 16 * targets + 64)`` bytes
-           * - the histogram, for good
-             - ``32 * features * targets * bins`` bytes
-
-        Each is refused up front past ``bin_budget`` MiB, 256 by default and
-        ``float("inf")`` for no bound. At the warm-up's last row the two
-        exist at once, while the held rows are replayed into the histogram,
-        so that row's peak is their sum.
-    ``bin_stat``, ``bin_huber_delta``
-        Each bin's location. ``"mean"``, the default, is the weighted mean,
-        which one spike in a thin bin moves by its size times its share: a
-        row of 50 among twenty rows near 0 moves it by 2.4, a shape where
-        there is none. ``"huber"`` is Huber's M-estimate of location, learned
-        in one pass (*The update*): a row's weight is cut back by how far it
-        lies from the bin's location before it, as :func:`huber` weighs a
-        regression's rows. ``bin_huber_delta`` is the cut in units of the
-        target's robust scale, default 1.345, :func:`huber`'s, and above 0.
-        ``float("inf")`` clips nothing, which is the mean to the bit. Under
-        ``"huber"``, ``bin_mean_y`` is the location and ``bin_n`` the rows'
-        weight, as under the mean. ``bin_var_y`` is the weighted mean square
-        of the deviations clipped at the cut, the variance where nothing is
-        clipped. ``split_gain`` is read from those (*The Huber location* in
-        Notes).
-    ``bin_refit_rows``, ``refit_budget``
-        The refit of the first rows under ``"huber"``: once
-        ``bin_refit_rows`` learned rows (rows of positive weight) are in,
-        every target's location and scale and every bin's location are refit
-        to the converged batch fit of those rows, once (*The refit of the
-        first rows* in Notes). The default is ``max(500, 30 * bins)``,
-        ``bins`` the most any feature has: a bin needs about 30 rows at the
-        refit. ``0`` turns the refit off. Under ``"mean"``, or
-        ``bin_huber_delta=inf``, there is nothing to refit, so the default is
-        0, and either key given is refused. ``refit_budget`` bounds the rows
-        the refit holds over all of a spec's groups, in MiB, 320 by default
-        and ``float("inf")`` for no bound. Each new group reserves its hold
-        when it first appears, and returns it on the row its refit runs,
-        unless the spec can start a group's model over, and when the group
-        is dropped or closed under ``group_close="monotone"`` (as for
-        :func:`huber`). A new group whose hold would take those held at its
-        first row past the bound keeps the one pass. A readiness warning says
-        so once, and :meth:`rheon.polars.ModelBank.summary`'s
-        ``refit_given_up`` counts their targets.
-    ``bin_warm_span``, ``bin_refit_span``
-        The warm-up of the bins and their refit over a span of the clock, in
-        place of ``bin_warm_rows`` and ``bin_refit_rows``: a number of the
-        clock's units (rows where the spec has no clock) or, on a temporal
-        clock, a duration such as ``"5m"``, read off the exact stamps. Each
-        holds the learned rows from the first through the first at least the
-        span after it, so on a clock of one unit a row the span ``D`` is the
-        count ``D + 1``, to the bit. The edges are fixed there once a row a
-        bin is held; the refit runs there once the edges are fixed, at the
-        later of the two where both are given. The data decides how many
-        rows a span holds, so they are checked as they come against
-        ``max_state_bytes`` (256 KB a group by default, and no more than
-        ``bin_budget``): past half of it the bank warns once, naming the
-        group and the bytes, and a row that would pass it stops the run. Each
-        is refused beside its count; ``bin_warm_span`` beside ``bin_edges``,
-        which leaves nothing to learn; and ``bin_refit_span`` where
-        ``bin_refit_rows`` is.
-    ``shards``
-        Split the pair work across the bank's threads: a count of ranges of
-        features, or ``"auto"`` for as many as the width keeps busy. Default
-        none, so the pairs run row by row on the group's thread. The threads
-        are the bank's, which the bank's ``threads`` sizes: ``shards`` cuts
-        one spec's work so that more of them can take it, and never adds a
-        thread. Every number is the same to the bit whatever the count, so it
-        is a setting and not part of the state (*Shards* in Notes).
-    ``window_size``, ``closed``
-        A hard window on the rows the pairs are computed from, in clock
-        units, as for :func:`ewridge`: a row ``window_size`` old or older
-        counts for nothing, and ``closed="both"`` keeps the one exactly that
-        old. Inside the hard window the weights are still exponential. Every
-        moment a pair is built from is cut at the hard window (the weight,
-        both means and the three centered second moments), so ``corr``,
-        ``beta`` and ``t_stat`` describe the hard window and nothing else.
-        That matters most for a screen: two regimes of opposite sign average
-        to nothing over a long history. The ``weight_sum`` the output column
-        writes and the one the table reports are the weight inside the hard
-        window. ``lags`` under a hard window take ``window_lags=True`` (its
-        entry gives the memory). ``bins`` or ``bin_edges`` and
-        ``window_size`` are refused together, since each snapshot would hold
-        the whole histogram.
-    ``snapshot_every``, ``max_rows_between_snapshots``, ``window_budget``
-        As for :func:`ewridge`: ``snapshot_every`` spaces the hard window's
-        snapshots on the clock, in clock units, ``max_rows_between_snapshots``
-        caps the rows between them, whichever comes first, and
-        ``window_budget`` bounds each ring in MiB. Each is refused without
+    ``lags``
+        Strictly increasing positive learned-row lags (``1 <= lag <= 2^20``,
+        or bounded by ``max_state_bytes``) for pairwise autocorrelations
+        (``lag_corr_xx``, ``lag_corr_yy``) and cross-correlations
+        (``lag_corr_xy``, ``lag_corr_yx``). Default ``None`` (no lags).
+    ``cross_lags``
+        Subset of ``lags`` (strictly increasing, or ``[]`` for none) at which
+        to keep ``lag_corr_xy`` and ``lag_corr_yx`` while still computing
+        autocorrelations at all ``lags`` for ``n_serial``. Default ``None``
+        keeps cross terms at all ``lags``. Refused without ``lags``.
+    ``serial_rule``
+        Serial-dependence correction rule turning ``lags`` into effective
+        sample size ``n_serial`` and ``t_stat_serial``: ``"truncated"`` (raw
+        sum of lag products), ``"bartlett"`` (Newey-West linear taper
+        ``1 - l / (L + 1)``), or ``"geometric"`` (exponential decay
+        ``phi^l`` fitted on positive lag correlations, reporting ``phi_x`` and
+        ``phi_y``). Default ``None``. Refused without ``lags``.
+    ``bins``
+        Number of bins (``>= 2``) for each feature's binned nonlinear response
+        curve (``bin_edges``, ``bin_n``, ``bin_mean_y``, ``bin_var_y``) and
+        best regression-stump cut (``split_gain``, ``split_at``,
+        ``split_gain_t``). Default ``None`` (off). Refused beside
+        ``bin_edges`` or ``window_size``.
+    ``bin_rule``
+        Edge-learning rule when ``bins`` is set: ``"quantile"`` (default,
+        equal weight per bin, isolating point masses into dedicated bins) or
+        ``"fixed"`` (equal widths across the observed warm-up range). Refused
+        without ``bins`` or beside ``bin_edges``.
+    ``bin_warm_rows``
+        Number of learned rows buffered to fix bin edges once before
+        replaying them into the histogram (``>= bins``). Default
+        ``ceil(125 * bins^2 / 32)`` (capped to fit ``bin_budget`` with a
+        warning). Refused without ``bins``, beside ``bin_edges``, or beside
+        ``bin_warm_span``.
+    ``bin_edges``
+        Explicit fixed strictly increasing finite bin edges (dict keyed by
+        feature name, or list of lists in ``features`` order), skipping warm-up
+        so bins match across runs and groups. Refused beside ``bins``,
+        ``bin_rule``, ``bin_warm_rows``, ``bin_warm_span``, or
         ``window_size``.
+    ``bin_budget``
+        Per-group, per-half-life memory cap in MiB for the warm-up buffer and
+        histogram, above 0 or ``inf``. Default ``256.0``. Refused when neither
+        ``bins`` nor ``bin_edges`` is set.
+    ``bin_stat``
+        Within-bin location estimator: ``"mean"`` (default, weighted mean) or
+        ``"huber"`` (one-pass Huber M-location robust to outlier spikes).
+        ``"huber"`` is refused without ``bins`` or ``bin_edges``.
+    ``bin_huber_delta``
+        Huber cutoff in units of the target's robust scale ``sigma_t`` when
+        ``bin_stat = "huber"``, above 0 (``inf`` matches ``"mean"``). Default
+        ``1.345``. Refused under ``bin_stat = "mean"``.
+    ``bin_refit_rows``
+        Number of positive-weight rows after which target scales and bin
+        locations refit once to their converged Huber solution under
+        ``bin_stat = "huber"``. Default ``max(500, 30 * max_bins)`` (``0``
+        disables the refit). Refused under ``bin_stat = "mean"``,
+        ``bin_huber_delta = inf``, or beside ``bin_refit_span``.
+    ``refit_budget``
+        Total memory cap in MiB across all groups' Huber refit buffers, above
+        0 or ``inf``. Default ``320.0`` (groups exceeding the cap keep the
+        one-pass fit with a readiness warning and increment
+        ``refit_given_up`` in ``bank.summary()``). Refused under
+        ``bin_stat = "mean"`` or ``bin_huber_delta = inf``.
+    ``bin_warm_span``
+        Bin edge warm-up duration in clock units (or rows without a clock, or
+        a duration string such as ``"5m"`` on a temporal clock), replacing
+        ``bin_warm_rows``. Buffered rows are capped by ``max_state_bytes``
+        (default 256 KB per group, at most ``bin_budget``). Refused beside
+        ``bin_warm_rows`` or ``bin_edges``.
+    ``bin_refit_span``
+        Huber bin refit window in clock units (or rows without a clock, or a
+        duration string on a temporal clock), replacing ``bin_refit_rows``
+        and bounded by ``max_state_bytes``. Runs once both the span elapses
+        and bin edges are fixed. Refused beside ``bin_refit_rows``, under
+        ``bin_stat = "mean"``, or under ``bin_huber_delta = inf``.
+    ``shards``
+        Parallel feature-range sharding across bank threads: positive integer
+        or ``"auto"`` (never adds threads; bit-identical across shard counts).
+        Default ``None`` runs on the group's thread.
+    ``window_size``
+        Hard lookback window in clock units, finite and above 0 (as in
+        :func:`ewridge`). Cuts all pair moments (and lag moments when
+        ``window_lags = True``) at the window boundary. Default ``None``.
+        Refused beside ``bins``, ``bin_edges``, or
+        ``feature_moments = "shared"``.
+    ``closed``
+        Boundary rule for rows exactly ``window_size`` old: ``"right"``
+        (default) or ``"both"`` (refused without ``window_size``). ``"left"``
+        and ``"none"`` are refused.
+    ``snapshot_every``
+        Minimum clock spacing in clock units between hard-window snapshots,
+        finite and at least 0 (as in :func:`ewridge`). Default ``None``.
+        Refused without ``window_size``.
+    ``max_rows_between_snapshots``
+        Maximum rows between hard-window snapshots, at least 1. Default
+        ``None``. Refused without ``window_size``.
+    ``window_budget``
+        Per-ring memory cap in MiB for hard-window snapshots
+        (``{"thin": mib}`` or ``{"refuse": mib}``; default 256 MiB refuse
+        cap). Refused without ``window_size``.
     ``window_lags``
-        Accept ``lags`` under a ``window_size``, and the memory that takes.
-        Default ``False``. Each of the hard window's snapshots then also holds
-        the lag moments, in doubles, for ``L`` lags, ``C`` cross lags, ``p``
-        features and ``T`` targets:
-
-        .. list-table::
-           :header-rows: 1
-           :widths: 44 56
-
-           * - a snapshot holds
-             - doubles
-           * - without lags
-             - ``(3*p + 5)*T``
-           * - the lag moments beside them
-             - ``6*L*T + 3*(L + C)*p*T``, about ``L + C`` times its size:
-               the lagged products and, beside each lag, the lagged rows'
-               own sums and the sums now over the rows a lagged one was
-               matched with, with their weights
-           * - with ``cross_lags=[]``, the least
-             - ``3*L*(p + 2)*T``; ``n_serial`` does not read the cross terms
-
-        So, for many features, a snapshot is 3 times the size at one lag,
-        and 11 times at five lags with the default cross lags (every lag). The snapshots count in
-        ``window_budget``. Without ``window_lags``, ``lags`` and
-        ``window_size`` together are refused with this spec's own numbers.
-        ``window_lags=True`` without both ``window_size`` and ``lags`` is
-        refused (*Lags under a hard window* in Notes).
+        Opt in to storing lagged moments inside hard-window snapshots when
+        both ``window_size`` and ``lags`` are set (adds ``3 * (L + C) * p * T + 6 * L * T``
+        doubles per snapshot, counted toward ``window_budget``). Default
+        ``False``. Refused without both ``window_size`` and ``lags``.
     ``feature_moments``
-        Where the feature's mean and variance are kept. ``"per_target"``, the
-        default, keeps them per pair, over the rows the pair's target was
-        present. ``"shared"`` keeps one per feature, over every learned row,
-        and each pair only its covariance (*The update*). Where every target
-        is on every learned row the two report the same numbers, to the bit.
-        Where a target is absent on some rows, ``"shared"`` is a different
-        estimator: ``mean_x`` and ``var_x`` are the feature's over every
-        learned row, and ``cov`` is the target's rows centered on that mean,
-        so ``corr``, ``beta`` and ``t_stat`` move with it. That is sound where
-        the absence says nothing about the feature (*Shared feature moments*
-        in Notes). Refused with a ``window_size``.
+        Whether feature means and variances are tracked per target
+        (``"per_target"``, default, exact on missing targets) or shared once
+        per feature across all learned rows (``"shared"``, faster and smaller
+        for multi-target screens when target missingness is independent of
+        features). Refused beside ``window_size``.
 
     .. rubric:: Output
 
-    One output column, named after the spec, whose value in each row is a
-    record of one field, ``weight_sum``: the weight the model has
-    accumulated before the row and before the row's own decay.
-    `docs/OUTPUTS.md#marginal
+    One output column named after the spec containing a struct with one field,
+    ``weight_sum`` (total decayed weight seen before the current row and
+    before the row's decay). See `docs/OUTPUTS.md#marginal
     <https://github.com/rheon-dev/rheon/blob/main/docs/OUTPUTS.md#marginal>`_
-    gives its type. The pairs live in the state, and
-    :meth:`rheon.polars.ModelBank.marginal` reads them: one row per (group,
-    instance, feature, target), an instance being the part of the model
-    that fits one half-life, with the moments, ``corr``, ``beta``,
-    ``t_stat``, ``n_kish``, and the columns ``lags`` and ``bins`` add. That method
-    documents every column. A group that closes writes the same pairs to
-    :meth:`rheon.polars.ModelBank.closed_groups` as ``pair_*`` columns, one
-    entry per pair.
+    for its type. The per-pair screening table lives in state and is returned
+    by :meth:`rheon.polars.ModelBank.marginal` (one row per
+    ``(group, instance, feature, target)`` with moments, ``corr``, ``beta``,
+    ``t_stat``, ``n_kish``, and any lag or bin columns); closed groups write
+    the same table as ``pair_*`` list columns in
+    :meth:`rheon.polars.ModelBank.closed_groups`.
 
     .. rubric:: Raises
 
-    As every builder does (:mod:`rheon.spec`), and ``ValueError``
-    naming the problem for:
+    In addition to the shared builder checks (:mod:`rheon.spec`), raises
+    ``ValueError`` for:
 
-    - ``bin_edges`` that miss or add a feature, that are not finite and
-      increasing, or that give no feature an edge (every feature one open
-      bin, with no response curve and no cut; one feature without edges
-      beside others is taken, and reports a single bin);
-    - ``bins``, ``bin_rule`` or ``bin_warm_rows`` beside ``bin_edges``,
-      ``bin_rule`` or ``bin_warm_rows`` without ``bins``, and ``bins`` or
-      ``bin_edges`` beside ``window_size``;
-    - ``bins`` below 2, or a ``bin_warm_rows`` below ``bins``;
-    - an empty ``lags`` (leave ``lags`` out for none), ``serial_rule`` or
-      ``cross_lags`` without ``lags``, ``lags`` or ``cross_lags`` that do not
-      increase, a lag below 1 or past 2^20 where no ``max_state_bytes`` is
-      written, and a cross lag not in ``lags``;
-    - ``lags`` beside ``window_size`` without ``window_lags``, and
-      ``window_lags`` without both;
-    - ``bin_budget`` without bins or not above 0, and bins past ``bin_budget``;
-    - ``bin_stat="huber"`` without bins, and ``bin_huber_delta`` under ``"mean"`` or
-      not above 0;
-    - ``bin_refit_rows`` or ``refit_budget`` under ``"mean"`` or
-      ``bin_huber_delta=inf``, and a ``refit_budget`` not above 0;
-    - ``shards`` below 1, or a string other than ``"auto"``;
-    - ``feature_moments="shared"`` beside ``window_size``;
-    - a ``serial_rule``, ``bin_rule``, ``bin_stat`` or ``feature_moments`` not
-      in the list;
-    - a ``window_size`` not finite or not above 0, a ``closed`` of
-      ``"left"`` or ``"none"``, a ``snapshot_every`` below 0 or not finite,
-      a ``max_rows_between_snapshots`` below 1, a ``window_budget`` that is not
-      one key, ``"thin"`` or ``"refuse"``, or whose MiB is not above 0, and
-      ``closed="both"``, ``snapshot_every``, ``max_rows_between_snapshots``
-      or ``window_budget`` without ``window_size``.
+    - invalid ``bin_edges`` (missing/extra features, non-finite or
+      non-increasing edges, or all features empty), invalid ``bins``
+      (``< 2``), ``bin_warm_rows < bins``, or incompatible bin options;
+    - empty or non-increasing ``lags``, lags outside ``[1, 2^20]`` (without
+      ``max_state_bytes``), ``cross_lags`` or ``serial_rule`` without
+      ``lags``, or cross lags not in ``lags``;
+    - ``lags`` beside ``window_size`` without ``window_lags = True``, or
+      ``window_lags = True`` without both;
+    - invalid ``bin_budget`` or bin state exceeding ``bin_budget``;
+    - ``bin_stat = "huber"`` without bins, or ``bin_huber_delta`` /
+      ``bin_refit_rows`` / ``bin_refit_span`` / ``refit_budget`` under
+      ``bin_stat = "mean"`` or ``bin_huber_delta = inf``;
+    - invalid ``shards``, ``feature_moments``, ``serial_rule``, ``bin_rule``,
+      ``bin_stat``, or ``feature_moments = "shared"`` beside ``window_size``;
+    - invalid ``window_size``, ``closed``, ``snapshot_every``,
+      ``max_rows_between_snapshots``, or ``window_budget``, or window-only
+      parameters without ``window_size``.
 
-    .. rubric:: The update
+    .. rubric:: Update equation
 
-    Per row, ``w`` is the row's weight and ``λ = 0.5 ** (Δclock / half_life)``
-    its decay (``lam ** Δclock`` under ``lam``), ``Δclock`` the clock's step
-    since the last row the model did not skip, capped at ``gap_cap`` (or
-    ``session_gap`` at a session change). Per
-    target ``t``, on a row where ``y_t`` is present, with ``W_t`` the
-    target's weight before the row, ``Q_t`` the sum of its squared weights,
-    ``m_y`` and ``m_x[t,j]`` the means and ``S_yy``, ``S_xx`` and ``S_xy``
-    the centered second moments, each a weighted mean:
+    Let ``w`` be the row weight and ``λ = 0.5 ** (Δclock / half_life)`` (or
+    ``lam ** Δclock``) the decay across capped step ``Δclock``. On rows where
+    target ``t`` is present (under ``feature_moments = "per_target"``), each
+    pair updates via Welford weighted means:
 
     .. code-block:: text
 
-        W'_t = λ * W_t + w        a = λ * W_t / W'_t        b = w / W'_t
-        Q'_t = λ^2 * Q_t + w^2
+        W'_t       = λ * W_t + w         a = λ * W_t / W'_t        b = w / W'_t
+        Q'_t       = λ^2 * Q_t + w^2
         S'_yy      = a * S_yy      + a * b * (y_t - m_y)^2
         S'_xx[t,j] = a * S_xx[t,j] + a * b * (x_j - m_x[t,j])^2
         S'_xy[t,j] = a * S_xy[t,j] + a * b * (x_j - m_x[t,j]) * (y_t - m_y)
-        m'  = m + b * (value - m)                     for m_y and each m_x[t,j]
+        m'         = m + b * (value - m)
 
-    The deviations are from the means before the row. A null target decays
-    that target (``W_t *= λ``, ``Q_t *= λ^2``) and learns nothing for it,
-    and a null feature skips the row.
-
-    Under ``feature_moments="shared"``, ``a`` and ``b`` are the row's mix
-    over the model's weight ``W``, taken on every learned row, and ``a_t``,
-    ``b_t`` the target's:
-
-    .. code-block:: text
-
-        dx_j       = x_j - m_x[j]                    the shared mean before the row
-        S'_xx[j]   = a * S_xx[j] + a * b * dx_j**2   m_x[j] += b * dx_j
-        S'_xy[t,j] = a_t * S_xy[t,j] + a_t * b_t * dx_j * (y_t - m_y)    on t's rows
-
-    Under ``bin_stat="huber"``, a bin's location ``m`` and its weight
-    ``Omega`` move as:
+    Null targets decay ``W_t`` and ``Q_t`` without updating moments; null
+    features skip the row. Under ``feature_moments = "shared"``, ``m_x[j]``
+    and ``S_xx[j]`` update once per feature across all learned rows and
+    ``S_xy[t,j]`` centers ``x_j`` on the shared mean. Under
+    ``bin_stat = "huber"``, each bin location ``m`` and Huber weight
+    ``Omega`` update against target robust scale ``sigma_t`` (EW MAD over
+    0.6745):
 
     .. code-block:: text
 
-        c      = bin_huber_delta * sigma_t          the cut
+        c      = bin_huber_delta * sigma_t
         omega  = w * min(1, c / |y - m|)            Omega' = λ * Omega + omega
         m'     = m + (omega / Omega') * (y - m)
 
-    ``sigma_t`` is the target's robust scale, read before the row: the
-    exponentially weighted median of ``|y - m_t|`` over 0.6745, ``m_t`` the
-    target's own location by the same recursion.
+    .. rubric:: Examples
 
-    .. rubric:: Example
-
-    This code screens three features against a target that moves with
-    ``x0``, not at all with ``x1``, and by a step where ``|x2|`` passes 1,
-    which no correlation sees. It prints each pair's ``corr`` and the gain
-    of its best cut:
+    Screen a linear feature ``x0``, noise ``x1``, and a nonlinear step feature
+    ``x2`` whose correlation is zero but whose binned split gain catches the
+    signal:
 
     .. code-block:: python
 
@@ -4380,7 +3324,7 @@ def marginal(
 
         pairs = rp.spec.marginal(
             "pairs", targets=["y"], features=["x0", "x1", "x2"], half_life=float("inf"),
-            bins=8,                                   # each pair's response curve, and its best cut
+            bins=8,                                   # response curve and best cut per pair
         )
         bank = rp.ModelBank([pairs])
         bank.fit(pl.scan_parquet("screen.parquet"))   # learn every row, keep no output
@@ -4389,150 +3333,54 @@ def marginal(
 
     .. code-block:: text
 
-        x0: corr +0.38, split_gain 0.09
+        x0: corr +0.38, split_gain 0.10
         x1: corr +0.00, split_gain 0.00
-        x2: corr -0.00, split_gain 0.08
+        x2: corr -0.00, split_gain 0.07
 
     .. rubric:: See also
 
-    - :meth:`rheon.polars.ModelBank.marginal`, the table of pairs and every
-      column it holds.
-    - :func:`ew_cov`, the joint covariance whose arithmetic each pair uses.
-    - :func:`huber`, whose weighting ``bin_stat="huber"`` gives each bin.
+    - :meth:`rheon.polars.ModelBank.marginal` — read the full per-pair table and column definitions.
+    - :func:`ew_cov` — joint covariance using the same Welford arithmetic.
+    - :func:`huber` — robust linear regression sharing the same Huber weighting.
 
     .. rubric:: Notes
 
-    **Against ew_cov.** The arithmetic is ``ew_cov``'s, so a pair's means and
-    variances equal those an ``ew_cov(bias=True)`` over the two columns reports,
-    to the bit, and its ``cov`` and ``corr`` agree with that ``ew_cov``'s within
-    a few roundings. The pair's variances and ``cov`` are the weighted means as
-    kept, with no correction for bias, where ``ew_cov``'s default ``bias=False``
-    multiplies them by its correction. The pair rounds each row's product as
-    ``(a * b * (x_j - m_x)) * (y_t - m_y)``, and ``ew_cov``, which keeps one
-    triangle of its symmetric matrix, multiplies the other way round.
+    **Comparison with ew_cov.** Pair means and unadjusted variances match
+    ``ew_cov(bias=True)`` to the bit, and covariances/correlations match to
+    floating-point rounding. Pairwise lagged correlations match
+    ``ew_cov(lags=...)`` to the bit; before ``l`` learned rows have arrived,
+    each lag reads ``0.0`` once ``min_weight`` is met. For contemporaneous
+    series, ``lag_corr_yx[0] > corr`` suggests the feature leads the target
+    while ``lag_corr_xy[0] > corr`` suggests it lags (this interpretation does
+    not apply to forward-looking formula targets).
 
-    **Leads and lags.** For two series that describe the same moment, a
-    feature whose ``lag_corr_yx[0]`` exceeds its ``corr`` leads the target,
-    and one whose ``lag_corr_xy[0]`` does follows it. That reading does not
-    hold against a target that looks ahead, one built from the rows after
-    its own. There the target ``l`` rows back is built partly from the
-    feature's newest ``l`` rows, so a feature built from the same news
-    shows ``lag_corr_xy`` above ``corr`` however it is sampled.
+    **Serial-dependence effective sample size.** ``t_stat`` uses Kish's
+    effective sample size ``n_kish``, which accounts for unequal weights but
+    ignores autocorrelation. Under ``serial_rule``, ``n_serial`` divides
+    ``n_kish`` by Bartlett's bracket ``1 + 2 * sum_l w_l * rho_x(l) * rho_y(l)``
+    so ``t_stat_serial`` restores calibrated rejection rates on persistent
+    series. ``n_serial`` is null if the bracket is non-positive (or fewer than
+    two positive lags exist under ``"geometric"``).
 
-    **The serial count.** ``t_stat`` is built on ``n_kish``, which is right
-    for unequal weights and silent about serial dependence. On a smooth
-    stream consecutive rows are nearly the same observation, and the
-    variance of a sample correlation is not ``1/n`` but
-    ``[1 + 2 * sum_l rho_x(l) * rho_y(l)] / n`` (Bartlett 1935).
-    ``n_serial`` is ``n_kish`` divided by that bracket, and
-    ``t_stat_serial`` the statistic against it. It was measured on 1,000
-    pairs of independent AR(1) series, ``phi_x = 0.9`` and
-    ``phi_y = 0.8``, each 3,000 rows with no decay,
-    ``lags = [1, 2, 3, 5, 8, 13]`` and ``"geometric"``. There ``t_stat``
-    spread with a standard deviation of 2.52, near Bartlett's
-    ``sqrt(1 + 2 * 0.72 / (1 - 0.72)) = 2.48``, and passed 1.96 on 45% of
-    them: significance that is not there. ``t_stat_serial``
-    spread 1.04 and passed on 5.4%, its ``n_serial`` a median 511 of
-    ``n_kish = 3000``. The lags add ``(L + 2C) * p * T + L * T`` doubles
-    beside the pair moments, for ``L`` lags of which ``C`` keep the cross
-    terms. They also hold a ring of ``max(lags)`` learned rows.
+    **Binned curves and Huber refit.** During warm-up, learned rows are
+    buffered and replayed with exact decay once bin edges fix, making the
+    histogram bit-identical to pre-specified edges. Ragged bin lists drop
+    unsupported bins (a binary feature keeps 2 bins; a constant feature keeps
+    1 bin with null split fields). Treat ``split_gain_t`` as a ranking score
+    rather than a calibrated p-value because ``split_at`` maximizes over
+    ``bins - 1`` cutpoints (using ``n_serial`` when available). Under
+    ``bin_stat = "huber"``, the one-time refit at ``bin_refit_rows`` (or
+    ``bin_refit_span``) jointly converges the target location/MAD scale and
+    every bin location to prevent early outlier capture without altering
+    ``bin_n``, ``weight_sum``, or pair moments.
 
-    **The warm-up of the bins.** The rows of the bins' warm-up are held, not
-    spent. The moment the edges exist every one of them is replayed with its
-    own decay, so the histogram is what it would have been had the edges
-    been known before the first row. That holds to the bit: a row of
-    weight 0 counts in no clock, so no decay of its own falls between two
-    held rows.
-    Decay reaches the histogram as it reaches the pair moments, so a clock
-    step capped at ``gap_cap`` decays it by the same factor as them. The bins take
-    ``O(bins)`` of state per pair, one search of the edges per feature per
-    row, and a constant per pair.
-
-    **The Huber location.** Its fixed point is the Huber M-location of the
-    bin's decayed sample, and one row moves it by at most
-    ``c * w / Omega'``, that is ``c * w / (λ * Omega + omega)``. The scale
-    ``sigma_t`` is one per target, not per feature: a cut is for a row far
-    from the target's spread, the same row whichever feature bins it, and
-    per feature it would take a quantile sketch per pair. The sketch keeps
-    each deviation in units of the first, as :func:`huber`'s does, so a
-    rescaled target rescales the cuts and the locations to rounding. A bin's
-    first row is judged against ``m_t``. Until the target has a scale above
-    0, its first two rows, nothing is clipped, as :func:`huber` down-weights
-    nothing before its scale exists. It was measured against statsmodels'
-    batch M-location of each bin on 20,000 rows in 16 bins, with no decay
-    and spikes of 50 on 1%, 5% and 12% of the rows, the worst of five
-    seeds. With the default refit of the first 500 rows it lands within
-    0.0002, 0.0012 and 0.003 of the target's scale, and in one pass with
-    no refit (``bin_refit_rows=0``) within 0.0008, 0.002 and 0.03, where
-    the mean is off by 0.45, 1.5 and 3. It keeps a fifth more per cell, 40
-    bytes in place of 32, and up to 9 KB per target, and a row takes 0.75
-    to 0.9 times the mean's throughput.
-
-    **The refit of the first rows.** One pass weighs each row against the
-    location and the scale before it, and over the first rows those are
-    still moving. A share of spikes then pulls the first locations, the
-    scale learns the pulled deviations, the cut is drawn wide, and the
-    spikes go on entering at nearly full weight. Without decay the bins stay
-    there: captured. Measured on 16 bins with spikes of about 20 of the
-    target's scales and no decay, the worst of 50 streams had a bin 1.3
-    scales from statsmodels' M-location after 2,000 rows at 12% spikes, and
-    3.5 at 20%. So the refit fits the target's location and MAD scale
-    jointly, as statsmodels' ``RLM`` fits a constant with
-    ``scale_est="mad"``. Its scale is rebuilt from the converged deviations,
-    and each bin's location is solved exactly at the cut that scale gives.
-    Then the stream goes on in one pass. The refit runs after the row is
-    learned, on a count of rows, so it is the same whatever the chunking. It
-    moves no weight: ``bin_n``, ``weight_sum`` and every pair moment are
-    those of the one pass. With it the same worst streams were 0.015 and
-    0.14 scales away after 2,000 rows, and 0.004 and 0.057 after 20,000.
-
-    A bin whose rows are mostly spikes at the refit has its location among
-    them, rightly for those rows, and the rows after it bring it back only
-    slowly. At 20% spikes, 12.5 rows a bin left 6 of 50 streams half a scale
-    off after 20,000 rows, and 31 rows a bin left none. These figures are at
-    the default cut, ``bin_huber_delta=1.345``. A wider cut converges more
-    slowly: at 2.5 with 12% spikes, the worst of 50 streams was 0.30 scales
-    off after 1,000 rows with the refit, against 1.25 without it.
-
-    With learned edges the warm-up already holds its rows: the refit runs
-    when the edges are fixed, over every held row, if the count is within
-    ``bin_warm_rows``, and holds no row of its own. With ``bin_edges``, or a
-    count past the warm-up, the model holds the rows until the count:
-    ``bin_refit_rows * (8 * features + 16 * targets + 64)`` bytes per group,
-    4 MB at 1,000 features. The refit itself runs once, in about 1 ms at 10
-    features, 13 ms at 1,000 and 110 ms at 10,000 over 500 rows, and a row
-    after it takes the time it took before the refit.
-
-    **Shards.** The bank's threads run its groups and specs in parallel
-    already, so one wide spec on one group is one thread's work while the
-    rest wait. With ``shards`` its pairs are cut into ranges of features,
-    and each range runs on a thread of its own, a block of rows at a time. A
-    saved bank resumes under the count of the specs given to ``load``, or
-    under the saved one when given none. ``"auto"`` sizes itself to the
-    machine it runs on. It estimates the pair work of a block of rows from the
-    width, the lags and the bins, and splits the block into as many ranges
-    as hold a tenth of a millisecond each, up to twice the bank's threads. The moments
-    alone of fewer than about 1,300 pairs stay whole. Through the bank at
-    10,000 features on 14 threads, ``"auto"`` ran 1.2 times as fast at one
-    target and 4.9 times with nine targets, lags and bins. The bank's own
-    work on each row does not split (measured on 2026-09-25).
-
-    **Lags under a hard window.** Each lag correlation under a hard window
-    is that of the rows inside it, each row's product with the row ``l``
-    back taken about the hard window's own means. The moments are kept
-    about a fixed origin, each series' first value, and read about the hard
-    window's means when asked. A hard window's first ``l`` rows take the
-    rows before it as partners, where ``statsmodels``' ``acf`` of the hard
-    window's rows stops its products at the edge: on 50 AR(1) series, 500
-    rows a hard window, the two parted by 0.0068 at most.
-
-    **Shared feature moments.** With a tenth of a target's rows absent at a
-    half-life of 69 rows, measured, ``corr`` moved by at most 0.0065 and
-    ``var_x`` by 2.5% at the median. At 20,000 pairs ``"shared"`` runs 2.7
-    times as fast at ten targets and 3.2 times at thirty, the same at one,
-    and a ten-target state is under half the size (measured on 2026-09-29).
-    With ``lags`` it keeps the feature's autocovariance per feature
-    too, and at ten targets runs 4.6 times as fast with no cross lags.
+    **Shards and hard-window lags.** ``shards = "auto"`` splits wide feature
+    blocks (above roughly 1,300 pairs) into thread ranges targeting ~0.1 ms
+    per range (up to twice the bank's threads) with bit-identical output; the
+    setting is not stored in state and can be changed on ``load``. Under
+    ``window_lags = True``, lagged moments stay anchored to each series'
+    initial origin and re-center on the window's means at readout, using
+    boundary-crossing lagged pairs for the window's first ``l`` rows.
     """
     edges: list[list[float]] | None
     # `spec "m":` as every other refusal, where these read `marginal 'm':`

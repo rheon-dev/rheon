@@ -30,7 +30,7 @@ See [`rheon.spec.ewridge`](https://rheon-dev.github.io/rheon/spec.html#rheon.spe
 
 **Both `solve_every=float("inf")` and any value at or above `1e18` never trigger clock solves and skip the first-period rule.** The model still folds every row into its Gram, solving only for each target's initial fit and whenever `max_rows_between_solves` comes due.
 
-1. **Pick a schedule** from the options above.
+1. **Pick a schedule** from the schedule table.
 2. **Run it alongside `max_rows_between_solves=1` in one model bank** over identical rows.
 3. **Compare each spec's `pred_<target>` field** against the every-row baseline.
 4. **Benchmark each schedule in its own model bank**, as shown in [Space the solves under `half_life=float("inf")` or `lam`](#space-the-solves-under-half_lifefloatinf-or-lam).
@@ -162,7 +162,7 @@ Control solve cadence, staleness caps, wide-matrix batching, and coefficient out
 | slow runs under `half_life=float("inf")` or `lam` | the default solves on every row | set a finite `solve_every` |
 | missing `coef` rows for groups with few observations | the group stayed below its readiness floor, so no solve ran | set `min_weight=0` or `solve_every=0` |
 
-When you need exact per-row updates at `O(k²)` cost instead of re-factoring a Gram on every row, switch to [`rls`](../models/regression.md#rls--recursive-least-squares), or accumulate block Grams offline in [Fit weekly Grams in one pass](fit-weekly-grams-in-one-pass.md) when streaming predictions are unnecessary.
+When you need exact per-row updates at `O(k²)` work instead of re-factoring a Gram on every row, switch to [`rls`](../models/regression.md#rls--recursive-least-squares), or accumulate block Grams offline in [Fit weekly Grams in one pass](fit-weekly-grams-in-one-pass.md) when streaming predictions are unnecessary.
 
 ## Next steps
 
@@ -171,4 +171,4 @@ Extend this workflow with these related guides and references:
 - [`ewridge` reference](../models/regression.md#ewridge--exponentially-weighted-ridge-regression) — full solve schedule edge rules, Gram updates, and complexity bounds.
 - [Fit hundreds of features](fit-hundreds-of-features.md) — pair spaced solves with `gram_block_rows` and `gram_threads` on wide regressions.
 - [Decide when a model is ready](decide-when-a-model-is-ready.md) — tune `min_weight`, `min_settled_frac`, and `max_error_inflation` floors.
-- [Where the time and memory go](../explanation/where-the-time-and-memory-go.md) — compare Gram accumulation cost against per-solve factoring cost.
+- [Where the time and memory go](../explanation/where-the-time-and-memory-go.md) — compare Gram accumulation work against per-solve factoring work.

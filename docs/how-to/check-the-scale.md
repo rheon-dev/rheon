@@ -8,7 +8,7 @@ Use this guide when fitting a linear or logistic model on a stream and you want 
 Before running these steps, make sure you have:
 
 - rheon installed with Polars, plus NumPy for generating the example streams.
-- A [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads) for a linear model that supports `emit_calibration` (such as `ewridge`, `rls`, or `kalman`). See [What each costs, and which models take it](../DIAGNOSTICS.md#what-each-costs-and-which-models-take-it) for the full list. For predicted probabilities, use a logistic model (`ftrl`, `sgd(loss="logistic")`, or `glm(family="binomial")`), which takes `emit_spiegelhalter`.
+- A [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads) for a linear model that supports `emit_calibration` (such as `ewridge`, `rls`, or `kalman`). See [Which models take each diagnostic](../DIAGNOSTICS.md#what-each-costs-and-which-models-take-it) for the full list. For predicted probabilities, use a logistic model (`ftrl`, `sgd(loss="logistic")`, or `glm(family="binomial")`), which takes `emit_spiegelhalter`.
 - For a forward-looking [target](../GLOSSARY.md#the-model-bank-and-what-it-reads), pass `horizon_rows=` on a clocked spec or `embargo=` on an unclocked spec so calibration tests account for overlapping residuals ([Can its t be trusted?](../DIAGNOSTICS.md#can-its-t-be-trusted)). On a clocked spec with `embargo` and no `horizon_rows`, the horizon is a span of the clock, `horizon_span`, which defaults to `embargo`, and the tests weigh their residuals by a Bartlett kernel in time over `2 × horizon_span`.
 
 ## Read the calibration
@@ -20,7 +20,7 @@ A model can rank rows accurately while producing predictions that are systematic
 3. **Check the median slope and how often `calibration_wald_<t>` exceeds 5.99.** A slope above 1 means predictions are too small. A slope below 1 means predictions are too large. Under a calibrated fit, the Wald statistic rarely crosses its 5% critical value of 5.99.
 4. **Rescale predictions online using each row's own calibration:** `calibration_intercept_<t> + calibration_slope_<t> · pred_<t>`. Because both calibration terms come from strictly prior rows, the rescaled prediction remains out-of-sample and ready to serve.
 
-At a half-life of 2,000 rows (`half_life=2_000.0`), 4.3 half-lives puts the first non-null calibration row at 8,647 (governed by the fit's half-life, not `calibration_half_life`). The script below slices from row 9,000 so all three fits are evaluated over identical rows: one over-regularized (`ridge=1.0`), one overfit (`half_life=30.0` for 21 coefficients), and one well-configured (`steady`):
+At a half-life of 2,000 rows (`half_life=2_000.0`), 4.3 half-lives puts the first non-null calibration row at 8,647 (governed by the fit's half-life rather than `calibration_half_life`). This script slices from row 9,000 so all three fits are evaluated over identical rows: one over-regularized (`ridge=1.0`), one overfit (`half_life=30.0` for 21 coefficients), and one well-configured (`steady`):
 
 <details>
 <summary>Generate synthetic input data (<code>wide.parquet</code>)</summary>
@@ -156,7 +156,7 @@ Control online calibration tracking, probability z-tests, and forward-horizon ov
 
 After refitting, repeat steps 1 through 3. A well-scaled fit keeps its slope near 1 and crosses `5.99` on few rows (0% to 0.3% of rows at the default calibration memory). If you rescaled predictions online, compare rescaled MSE against raw MSE over identical rows. Rescaling an already calibrated fit leaves MSE unchanged (`1.017` vs. `1.017` for `steady`). By default, `calibration_half_life` equals four times the model's half-life ([One memory per diagnostic: run once or windowed](../DIAGNOSTICS.md#one-memory-per-diagnostic-run-once-or-windowed)). If the slope stays far from 1 across several calibration half-lives, revisit [Fix a fit that is the wrong size](#fix-a-fit-that-is-the-wrong-size).
 
-When a score needs nonlinear monotone recalibration rather than a linear rescaling, add a second-stage `isotonic` model ([Calibrate a score with isotonic regression](calibrate-a-score-with-isotonic-regression.md)); when predictions are scaled accurately yet residuals stay structured, switch to [Find what a model misses](find-what-the-model-misses.md).
+When a score needs nonlinear monotone recalibration rather than linear rescaling, add a second-stage `isotonic` model ([Calibrate a score with isotonic regression](calibrate-a-score-with-isotonic-regression.md)). When predictions are scaled accurately yet residuals stay structured, switch to [Find what a model misses](find-what-the-model-misses.md).
 
 ## Next steps
 

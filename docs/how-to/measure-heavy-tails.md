@@ -8,7 +8,7 @@ Measure tail heaviness in model residuals or raw series and calibrate `drift_thr
 Before running these steps, make sure you have:
 
 - rheon installed with Polars, plus NumPy for generating the example streams.
-- A linear [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads) such as `ewridge` that supports `emit_tails`, `emit_sigma`, and `emit_drift` ([What each costs, and which models take it](../DIAGNOSTICS.md#what-each-costs-and-which-models-take-it)).
+- A linear [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads) such as `ewridge` that supports `emit_tails`, `emit_sigma`, and `emit_drift` ([Which models take each diagnostic](../DIAGNOSTICS.md#what-each-costs-and-which-models-take-it)).
 - A known-stable stretch long enough to average noisy kurtosis readings (the example uses 19,000 rows).
 
 ## Set a threshold from the tails
@@ -17,7 +17,7 @@ Thresholds calibrated for Gaussian residuals trigger excess false alarms on heav
 
 1. **Enable `emit_tails=True` and `emit_sigma=True` on the spec.** Each row adds `skew_<t>`, `kurtosis_<t>` (excess kurtosis: `0` for Gaussian), `jarque_bera_<t>`, and `sigma_<t>` per target `<t>`.
 2. **Fit the stable stretch and compute the mean of `kurtosis_<t>` after diagnostics start.** Diagnostics begin roughly 4.3 half-lives in (row 1,000 at a half-life of 200 rows). Because per-row kurtosis fluctuates wildly under heavy tails, always average over a long stable window rather than inspecting a single row.
-3. **Look up `drift_threshold` from mean kurtosis in [the table of `drift` flags](../DIAGNOSTICS.md#are-its-tails-heavy):** `20` below `4`, `30` below `10`, `50` below `30`, and `80` at `30` or above. Those values apply without a clock column (one unit per row). With a clock column, `drift_threshold` is required in `sigma × clock units`, so multiply the table value by the typical clock step between rows.
+3. **Look up `drift_threshold` from mean kurtosis in [the table of `drift` flags](../DIAGNOSTICS.md#are-its-tails-heavy).** By default, Page-Hinkley caps standardized residual increments at `cap=4.0` with `drift_threshold=8.0` (which stays quiet even on Student's t(3)). When increasing `drift_threshold` or disabling `cap`, use `20` below kurtosis `4`, `30` below `10`, `50` below `30`, and `80` at `30` or above. Those values apply without a clock column (one unit per row). With a clock column, `drift_threshold` is required in `sigma × clock units`, so multiply the table value by the typical clock step between rows.
 4. **Record median `sigma_<t>` over the stable stretch as a volatility baseline.** Crossing `2×` that baseline detects volatility jumps reliably even under heavy tails.
 5. **Re-run with `emit_drift=True` at the chosen `drift_threshold`** and compare false-alarm counts and detection speed across detectors.
 
@@ -88,8 +88,8 @@ Select your monitors based on mean excess kurtosis across the stable stretch:
 
 | stable mean `kurtosis` | monitor for level shifts | monitor for spread shifts |
 |---|---|---|
-| below 4 | `drift` at `drift_threshold=20` (default without a clock) | `\|cusum_sq\| > 3` |
-| 4 or above | `drift` at the threshold in [the table of `drift` flags](../DIAGNOSTICS.md#are-its-tails-heavy) | `sigma` against its stable baseline (`cusum_sq` holds false alarms near `1%` vs. `0.28%` on Gaussian noise — avoiding the `31%` rate of Gaussian scaling — but reacts slowly) |
+| below 4 | `drift` at default `cap=4.0`, `drift_threshold=8.0` (or `20` uncapped without a clock) | `\|cusum_sq\| > 3` |
+| 4 or above | `drift` at default `cap=4.0`, or increase `drift_threshold` per [the table of `drift` flags](../DIAGNOSTICS.md#are-its-tails-heavy) | `sigma` against its stable baseline (`cusum_sq` holds false alarms near `1%` vs. `0.28%` on Gaussian noise — avoiding the `31%` rate of Gaussian scaling — but reacts slowly) |
 
 If extreme residuals also pull regression slopes off course, switch from least squares to `huber` or `quantile` to cap each row's pull.
 
@@ -199,7 +199,7 @@ dcc: correlation over the last 5,000 rows 0.49; null on 2112 rows
 
 ## Track a column's skew and kurtosis
 
-Use `ewm_moments` when you want arbitrary streaming higher-order or lagged moments on any column without fitting a regression. Each entry in `terms` maps an output field name to a `{column: power}` dictionary. Under `kind="standardized"`, `{"wait": 3}` computes skewness and `{"wait": 4}` computes raw kurtosis (`3` for a normal, not excess). A leg written `"x@k"` references column `x` `k` rows back (`{"x": 1, "x@1": 1}` yields lag-1 autocorrelation).
+Use `ewm_moments` when you want arbitrary streaming higher-order or lagged moments on any column without fitting a regression. Each entry in `terms` maps an output field name to a `{column: power}` dictionary. Under `kind="standardized"`, `{"wait": 3}` computes skewness and `{"wait": 4}` computes raw kurtosis (`3` for a normal rather than excess). A leg written `"x@k"` references column `x` `k` rows back (`{"x": 1, "x@1": 1}` yields lag-1 autocorrelation).
 
 1. **Define each moment in `terms` and set `kind="standardized"`** for skewness, kurtosis, or autocorrelation (the default `"central"` emits unscaled central moments).
 2. **Choose memory via `half_life`, `window_rows`, or `window_size`,** then read each named out-of-sample moment on every row.
@@ -234,14 +234,14 @@ Enable residual tail diagnostics, calibrate drift alarms, and configure dedicate
 |---|---|---|
 | `emit_tails` (spec) | `False` | Adds `skew_<t>`, excess `kurtosis_<t>` (`0` for Gaussian), and `jarque_bera_<t>` on out-of-sample residuals. |
 | `emit_sigma` (spec) | `False` | Adds exponentially weighted residual spread `sigma_<t>` for monitoring volatility jumps under heavy tails. |
-| `emit_drift` / `drift_threshold` (spec) | `False` / `20.0` (unclocked) | Enables Page-Hinkley level-shift flags (`drift_<t>`); increase `drift_threshold` from stable kurtosis (required in `sigma × clock units` with a clock). |
+| `emit_drift` / `drift_threshold` (spec) | `False` / `8.0` (unclocked, with `cap=4.0`) | Enables Page-Hinkley level-shift flags (`drift_<t>`); increase `drift_threshold` or adjust `cap` in `drift_options` for heavy tails (required in `sigma × clock units` with a clock). |
 | `emit_breaks` (spec) | `False` | Adds `cusum_sq_<t>` for spread shifts (use `sigma_<t>` against baseline once mean kurtosis reaches `4` or higher). |
-| `family` / `quantiles` / `es_levels` (`dist_fit`) | `"normal"` / `None` / `None` | Parametric distribution (`"t"`, `"skewt"`, `"ged"`, `"johnsonsu"`, `"nig"`) emitting tail quantiles and expected shortfall. |
+| `family` / `quantiles` / `es_levels` (`dist_fit`) | `"normal"` / `None` / `None` | Parametric distribution (`"t"`, `"skewt"`, `"ged"`, `"johnsonsu"`, `"nig"`, `"lognormal"`, `"gamma"`, `"weibull"`) emitting tail quantiles and expected shortfall. |
 | `terms` / `kind` (`ewm_moments`) | required / `"central"` | Tracks arbitrary higher-order or lagged moments on any column; set `kind="standardized"` for skewness and raw kurtosis. |
 
 ## Check that it worked
 
-Re-count flags over a known-stable stretch as in step 5. At `drift_threshold=50`, `drift` flagged only `1` of `200,000` stable rows (`0.5` per `100,000`), matching the `0.3` benchmark for t(3) noise in [the table of `drift` flags](../DIAGNOSTICS.md#are-its-tails-heavy).
+Re-count flags over a known-stable stretch as in step 5. With default `cap=4.0`, both `drift_threshold=20` and `drift_threshold=50` produced zero false alarms across all `200,000` stable Student's t(3) rows (see [the table of `drift` flags](../DIAGNOSTICS.md#are-its-tails-heavy) for uncapped calibration baselines).
 
 | what you see | what it means | what to do |
 |---|---|---|

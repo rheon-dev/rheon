@@ -1,7 +1,7 @@
 <!-- kind: how-to -->
 # Fit a distribution to a target
 
-Model the full conditional distribution of a streaming column—not just its mean—to compute value-at-risk quantiles, expected shortfall, probability integral transforms (`pit_<t>`), and log-likelihood scores (`log_score_<t>`). Use `dist_fit` to fit parametric families online by exponentially weighted maximum likelihood, evaluating every metric strictly out-of-sample before learning each row.
+Model the full conditional distribution of a streaming column — beyond just its mean — to compute value-at-risk quantiles, expected shortfall, probability integral transforms (`pit_<t>`), and log-likelihood scores (`log_score_<t>`). Use `dist_fit` to fit parametric families online by exponentially weighted maximum likelihood, evaluating every metric strictly out-of-sample before learning each row.
 
 ## Prerequisites
 
@@ -16,7 +16,7 @@ Before you start, make sure you have:
 `dist_fit` fits each target independently by exponentially weighted maximum likelihood so recent observations carry more weight under decay. Every output field on a row is evaluated from the prior fit before learning that row.
 
 1. **List target columns in `targets`.**
-2. **Choose `family` to match the support and the tail shape.** Keep `"normal"` for Gaussian tails. Use `"t"` (Student's t) for symmetric heavy tails—its learned degrees of freedom `df_<t>` shrink as tails thicken. Use `"skewt"`, `"johnsonsu"`, or `"nig"` for skewed heavy tails, and `"ged"` when tails may be lighter than normal. For positive series such as durations, volumes, or spreads, use `"lognormal"`, `"gamma"`, or `"weibull"`, whose lower bound is `floc` (`0.0` by default).
+2. **Choose `family` to match the support and the tail shape.** Keep `"normal"` for Gaussian tails. Use `"t"` (Student's t) for symmetric heavy tails — its learned degrees of freedom `df_<t>` shrink as tails thicken. Use `"skewt"`, `"johnsonsu"`, or `"nig"` for skewed heavy tails, and `"ged"` when tails may be lighter than normal. For positive series such as durations, volumes, or spreads, use `"lognormal"`, `"gamma"`, or `"weibull"`, whose lower bound is `floc` (`0.0` by default).
 3. **Request tail levels with `quantiles` and `es_levels`.** Passing `quantiles=[0.01]` writes the 1% quantile `q0.01_<t>`, and `es_levels=[0.01]` writes the lower-tail expected shortfall `es0.01_<t>` (mean of values below that quantile).
 4. **Fix location with `floc=0.0` when the true mean is known to be `0`** (such as daily asset returns), focusing estimation on scale and tail shape. On `"lognormal"`, `"gamma"`, and `"weibull"`, `floc` is the lower bound of the support: a row of positive weight at or below it is refused, except that `y == floc` is legal under `resolution`.
 5. **Give `resolution` for targets on a tick grid.** `resolution=tick` fits the interval likelihood `F(y + tick/2) − F(y − tick/2)` instead of a continuous density. It writes the mid-PIT to `pit_<t>` and the interval's log probability to `log_score_<t>` (not comparable with a continuous fit's log density), and keeps `quantiles` and `es_levels` on the continuous scale.
@@ -76,17 +76,17 @@ At the end of the stream, true Student-t(4) risk figures at scale `0.02` are `�
 
 ## Understand post-change recovery and choose between `dist_fit` and sketches
 
-**Expect `not_converged` recovery after a regime change to span several half-lives rather than one.** Startup took only `39` rows in the recipe above, yet after the scale doubled at row `10,000`, `family="t"` withheld `3,526` rows—roughly `3.5` half-lives.
+**Expect `not_converged` recovery after a regime change to span several half-lives rather than one.** Startup took only `39` rows in the Student's t example, yet after the scale doubled at row `10,000`, `family="t"` withheld `3,526` rows — roughly `3.5` half-lives.
 
 - **Unchanged distribution after an outlier move:** Once new rows pass `50%` of decayed weight after a trust-region reset, recovery finishes in about one half-life.
-- **Genuine regime shift (such as a scale jump):** Newer rows follow the new distribution while older decayed rows still follow the old one. At the combined likelihood maximum, scores from the new rows pull against the old rows. The convergence guard stays active until older rows decay out of that pull—around `1.6` half-lives for a `1.5×` scale shift, `3.5` for a `2×` shift, and `4.8` for a `4×` shift.
+- **Genuine regime shift (such as a scale jump):** Newer rows follow the new distribution while older decayed rows still follow the old one. At the combined likelihood maximum, scores from the new rows pull against the old rows. The convergence guard stays active until older rows decay out of that pull — around `1.6` half-lives for a `1.5×` scale shift, `3.5` for a `2×` shift, and `4.8` for a `4×` shift.
 - **Bridging transition stretches:** Run `family="normal"` alongside your heavy-tailed spec inside one bank for uninterrupted baseline quantiles while the heavy-tailed family recovers. Alternatively, shorten `half_life`, keeping it well above `20` rows where sampling noise alone triggers `not_converged`.
 
 Choose between parametric `dist_fit` and nonparametric quantile sketches based on what you need from the tail:
 
 | model | assumptions | forgets old rows | best used for |
 |---|---|---|---|
-| `dist_fit` | parametric family (`normal`, `t`, `skewt`, `ged`, `johnsonsu`, `nig`) | exponentially by `half_life` | deep tail extrapolation, expected shortfall, `pit_<t>`, and `log_score_<t>` under decay |
+| `dist_fit` | parametric family (`normal`, `t`, `skewt`, `ged`, `johnsonsu`, `nig`, `lognormal`, `gamma`, `weibull`) | exponentially by `half_life` | deep tail extrapolation, expected shortfall, `pit_<t>`, and `log_score_<t>` under decay |
 | `tdigest` | distribution-free rank sketch | never (entire stream) | signed values (returns, spreads, residuals) when rank accuracy across the whole history matters |
 | `ddsketch` | distribution-free relative-error sketch | `window_rows`, `window_size`, `half_life`, or never | positive skewed values (latencies, sizes, losses) needing fast adaptation to sudden shifts |
 
@@ -94,14 +94,15 @@ See [Track a column's quantiles](track-a-columns-quantiles.md) for `tdigest` and
 
 ## Key parameters
 
-Select the parametric tail family, requested risk levels, fixed location, and startup memory on `rp.spec.dist_fit` with these parameters:
+Select the parametric tail family, requested risk levels, fixed location, tick resolution, and startup memory on `rp.spec.dist_fit` with these parameters:
 
 | parameter | default | effect |
 |---|---|---|
-| `family` | `"normal"` | Parametric distribution: `"normal"`, `"t"`, `"skewt"`, `"ged"`, `"johnsonsu"`, or `"nig"`. |
+| `family` | `"normal"` | Parametric distribution: `"normal"`, `"t"`, `"skewt"`, `"ged"`, `"johnsonsu"`, `"nig"`, `"lognormal"`, `"gamma"`, or `"weibull"`. |
 | `quantiles` | `None` | Probability levels in `(0, 1)` emitting out-of-sample `q<level>_<t>` columns (such as `[0.01]` for 1% value at risk). |
 | `es_levels` | `None` | Lower-tail levels emitting expected shortfall `es<level>_<t>` (mean conditional on falling below `q<level>_<t>`). |
-| `floc` | `None` | Fixes the distribution's location parameter (for example `floc=0.0` on zero-mean returns) instead of estimating it. |
+| `floc` | `None` (`0.0` for positive families) | Fixes location on real-line families (such as `floc=0.0` on zero-mean returns) or sets the lower support bound on positive families. |
+| `resolution` | `None` | Tick spacing for discretized targets, switching to interval likelihood `F(y + tick/2) − F(y − tick/2)` and mid-PIT. |
 | `half_life` | required (or `lam`) | Exponential decay horizon for weighted maximum likelihood; keep well above 20 rows for non-normal families. |
 | `max_state_bytes` | `262144` (256 KiB) | Per-group cap on the startup row buffer used by non-normal families before convergence. |
 
@@ -133,7 +134,7 @@ t: share below its 1% quantile 0.0121, mean log score 2.645
 | `not_converged` flickers intermittently across calm stretches | `half_life` is too short, so sampling noise keeps tripping the convergence guard | increase `half_life` (at `20` rows `t` withholds roughly a tenth of rows; at `200`, almost none) |
 | `es<level>_<t>` is null with `withheld_reason_<t>` `infinite` | under `t` at `df_<t> = 1`, the tail expectation diverges | read the quantile instead, or choose a lighter-tailed family |
 | `degenerate_variance` | every learned value was identical (or equal to `floc`), giving zero scale | inspect the input column for constant stretches, or omit `floc` |
-| an error saying a value is outside a positive family's support | a row of positive weight has `y <= floc` (or `y < floc` under `resolution`) | set `floc` below the data, give the row weight `0` to score it without learning it, or set `resolution` when values are rounded to `floc` |
+| an error saying a value is outside a positive family's support | a row of positive weight has `y <= floc` (or `y < floc` under `resolution`) | set `floc` below the data, give the row weight `0` to predict it without learning it, or set `resolution` when values are rounded to `floc` |
 
 When you want distribution-free quantiles without assuming a parametric family or waiting through `not_converged` recovery, switch to `tdigest` or `ddsketch` in [Track a column's quantiles](track-a-columns-quantiles.md), or use [`ewm_moments`](../models/covariance-and-moments.md#ewm_moments--moments-to-any-order-lagged-or-not) for raw streaming skewness and kurtosis.
 

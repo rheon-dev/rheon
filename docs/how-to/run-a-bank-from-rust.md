@@ -1,7 +1,7 @@
 <!-- kind: how-to -->
 # Run a bank from Rust
 
-Embed a rheon model bank directly in a Rust service with the `rheon-bank` crate — no Python runtime required. It executes the same Rust engine as the Python package on plain Rust slices, fits or serves Python-saved states byte for byte, computes the same window and Fourier features as the Python package, and recovers cleanly from refused batches.
+Embed a rheon model bank directly in a Rust service with the `rheon-bank` crate — no Python runtime required. It executes the same Rust engine as the Python package on plain Rust slices, fits or serves Python-saved states byte for byte, computes the same window and Fourier features as Python, and recovers cleanly from refused chunks.
 
 ## Prerequisites
 
@@ -13,7 +13,7 @@ Prepare your Rust project and, when serving models fitted in Python, your export
 
 ## Add the crate
 
-`rheon-bank` is not published on crates.io; depend on it from the GitHub repository at a release tag (or via `path` from a local checkout):
+`rheon-bank` is not published on crates.io. Depend on it from the GitHub repository at a release tag (or via `path` from a local checkout):
 
 ```toml
 [dependencies]
@@ -32,7 +32,7 @@ Feed the bank a `Batch` of named columns and read back one `Output` per spec, ea
 4. **Extract output values with `out[i].field("pred_y")` and `f64_at(row)`,** which returns `None` when a row is withheld or null.
 5. **Persist and reload state with `save` / `save_bytes` and `Bank::load` / `Bank::load_bytes`.**
 
-This example (verified by `cargo test -p rheon-bank --doc`) fits `y = 1 + 2x` on 20 rows, reloads from saved bytes, verifies identical continuation, and scores a new row:
+This example (verified by `cargo test -p rheon-bank --doc`) fits `y = 1 + 2x` on 20 rows, reloads from saved bytes, verifies identical continuation, and predicts a new row:
 
 ```rust
 use rheon_bank::{Bank, Batch, Column, Spec};
@@ -80,7 +80,7 @@ Because every state file embeds its specs, a bank fitted in Python loads in Rust
 
 1. **Fit and save the bank in Python** with `bank.save(path)`.
 2. **Load it in Rust with `Bank::load(path, None)`.** Pass `Some(specs.as_slice())` instead of `None` to reject any state whose specs differ.
-3. **Score new rows with `predict`** or continue learning with `fit_predict`.
+3. **Predict new rows with `predict`** or continue learning with `fit_predict`.
 
 Fit `y = 1 + 2x` in Python and print its reference prediction at `x = 2`:
 
@@ -106,7 +106,7 @@ print(f"{bank.predict(pl.DataFrame({'x': [2.0]}))['ridge'].struct.field('pred_y'
 5.000000
 ```
 
-Load `ridge.state` in Rust and score `x = 2.0`:
+Load `ridge.state` in Rust and predict `x = 2.0`:
 
 ```rust
 use std::path::Path;
@@ -122,38 +122,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-Rust and Python produce bit-for-bit identical predictions and byte-for-byte identical state files.
+Rust and Python produce identical predictions to the bit and byte-for-byte identical state files.
 
 ## Make window and Fourier features in Rust
 
-A bank fitted in Python on columns that `rp.stream.with_windows` and
-`rp.ops.fourier` computed needs the same columns in Rust. The crate runs
-both, with the Python package's numbers to the bit.
+A bank fitted in Python on columns from `rp.stream.with_windows` and `rp.ops.fourier` needs the same columns in Rust. The crate runs both and matches Python's numbers to the bit.
 
-1. **Write the window run's configuration as JSON:** a list of formulas,
-   each a name and a compact tree such as `["ewm_mean", ["col", "x"],
-   {"half_life": "10m"}]`, and the clock settings `with_windows` takes,
-   such as `"clock": "t"` and `"gap_cap": "1h"`. The tree is the form a
-   spec's formula target takes, the same in every release.
-2. **Build the run with `Windows::new(config, &batch)`** and feed each
-   batch to `feed`, which returns the rows it resolved with a column for
-   each formula. A row whose formula looks ahead comes out in a later
-   batch, once the rows that resolve it have come.
-3. **Add the Fourier terms with `ops::fourier` or
-   `ops::calendar_fourier`,** which return the batch with the terms
-   added, named as the Python functions name them.
-4. **Feed the result to the bank.** Read any column with
-   `batch.field(name)`.
-5. **At the end of the stream call `finish`,** or, to go on later,
-   `settle` and then `save_bytes`; `Windows::load_bytes` goes on from
-   those bytes, as `with_windows(load_state=...)` does.
+1. **Write the window run's configuration as JSON.** Include a list of formulas — each a name and a compact tree such as `["ewm_mean", ["col", "x"], {"half_life": "10m"}]` — alongside the clock settings `with_windows` takes, such as `"clock": "t"` and `"gap_cap": "1h"`. That tree matches the format of a spec's formula target across releases.
+2. **Build the run with `Windows::new(config, &batch)`** and feed each `Batch` chunk to `feed`, which returns resolved rows with one column per formula. Any row with a look-ahead formula returns in a later chunk once its look-ahead window resolves.
+3. **Add Fourier terms with `ops::fourier` or `ops::calendar_fourier`.** Both return the `Batch` with the added columns under the same names Python produces.
+4. **Feed the result to the bank.** Read any column with `batch.field(name)`.
+5. **Call `finish` at stream end**, or call `settle` followed by `save_bytes` to pause and resume later. `Windows::load_bytes` resumes from those bytes just like `with_windows(load_state=...)`.
 
 ## Recover from a refused batch
 
 Most refusals — such as a backward clock step — return an `Error` with a descriptive `kind()` before modifying any model, leaving the bank intact. However, a refusal encountered partway through learning (such as exceeding a window budget under `drift_action = "reset"`), or a panic after learning begins, leaves the bank broken.
 
 1. **Inspect `bank.is_broken()` whenever a call returns `Err`.**
-2. **If `is_broken()` is `false`,** fix the batch and submit it again.
+2. **If `is_broken()` is `false`,** fix the input `Batch` and submit it again.
 3. **If `is_broken()` is `true`,** reload the last saved state or construct a new bank. A broken bank refuses every further `fit`, `predict`, `fit_predict`, `save`, `save_bytes`, and `drop_groups` call with `ErrorKind::Refused`.
 
 ## Key parameters
@@ -166,23 +152,23 @@ Control spec loading, execution modes, resource caps, group pruning, and recover
 | `Bank::load(path, expected)` / `load_bytes` | resuming or serving saved state | Loads specs and group state byte for byte from Python or Rust; pass `Some(&specs)` to reject mismatched specs. |
 | `fit_predict` / `fit` / `predict` | processing each `Batch` | Predict-then-learn (`fit_predict`), learn-only (`fit`), or frozen serving without targets (`predict`). |
 | `set_threads` / `set_max_total_bytes` | tuning throughput and RAM | Caps the bank's thread pool (`Option<usize>`) and total state bytes across all groups (`Option<f64>`). |
-| `groups` / `drop_groups` / `take_notices` | operating long-lived services | Lists active group keys, evicts closed groups to reclaim memory, and drains pending runtime notices. |
-| `is_broken()` & `checkpoint::{save, load}` | handling refusals or multi-stage runs | Checks whether a failed batch left the bank unusable, or exchanges multi-stage checkpoints with `rp.stream.save_checkpoint`. |
+| `groups` / `drop_groups` / `take_notices` | operating long-lived services | Lists active group keys, evicts closed groups to reclaim memory, and drains pending readiness warnings. |
+| `is_broken()` & `checkpoint::{save, load}` | handling refusals or multi-stage runs | Checks whether a failed chunk left the bank unusable, or exchanges multi-stage checkpoints with `rp.stream.save_checkpoint`. |
 
 ## Check the result
 
-**Score identical rows in Python and Rust from the same saved state and verify that their outputs match**, as shown for `x = 2` above.
+**Predict identical rows in Python and Rust from the same saved state and verify that their outputs match**, as shown for `x = 2`.
 
 | what you see | what it means | what to do |
 |---|---|---|
-| `ErrorKind::ColumnNotFound` | batch omits a column required by a spec (message lists present columns) | add the missing column with the exact spec name |
+| `ErrorKind::ColumnNotFound` | `Batch` omits a column required by a spec (message lists present columns) | add the missing column with the exact spec name |
 | `ErrorKind::WrongType` | column dtype does not match its role, such as text for a feature | pass the same column type used during Python fitting |
 | `ErrorKind::State` | file is not a bank state, was saved by a newer release, or mismatches `expected` specs | load a compatible state file or pass matching expected specs |
-| `ErrorKind::Refused` | bank refused a row (for example, a backward clock step) or is already broken | fix the batch; if `is_broken()` is `true`, reload the last saved state |
+| `ErrorKind::Refused` | bank refused a row (for example, a backward clock step) or is already broken | fix the chunk; if `is_broken()` is `true`, reload the last saved state |
 | `pred_y` is `None` | row is withheld, such as before reaching `min_weight` | inspect the `withheld_reason` output field |
 | two Polars versions in Cargo's build | your binary depends on a different Polars version than `rheon-bank` pins | no action needed; Cargo isolates both crates and plain columns pass no Polars types |
 
-For zero-Python batch runs over Parquet files without writing Rust, use the `rheon` binary in [Run a bank from the command line](run-a-bank-from-the-command-line.md). If your Rust service already holds zero-copy Arrow arrays, use `rheon_bank::arrow` (`cargo doc -p rheon-bank --open`).
+For zero-Python file-to-file runs over Parquet files without writing Rust, use the `rheon` binary in [Run a bank from the command line](run-a-bank-from-the-command-line.md). If your Rust service already holds zero-copy Arrow arrays, use `rheon_bank::arrow` (`cargo doc -p rheon-bank --open`).
 
 ## Next steps
 

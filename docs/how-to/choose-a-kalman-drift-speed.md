@@ -25,8 +25,8 @@ Prepare the following before tuning a linear Kalman filter:
 Every [model bank](../GLOSSARY.md#the-model-bank-and-what-it-reads) prediction is strictly [out-of-sample](../GLOSSARY.md#fitting-a-model), computed before learning that row. Comparing out-of-sample errors ranks every drift speed fairly in one streaming pass.
 
 1. **Create one spec per drift setting.** Because a list in `coef_half_life` assigns one speed per coefficient rather than building a [grid](../GLOSSARY.md#grids), each speed needs its own spec.
-2. **Score all specs together with `rp.eval.grid_search`.** It fits every spec in one bank, evaluates them on identical rows, and tests every out-of-sample choice on future stretches ([Choose a half-life with `rp.eval.grid_search`](../CALIBRATION.md#choose-a-half-life-with-rpevalgrid_search)).
-3. **Deploy the rank-1 spec** (`table.filter(kind="candidate", rank=1)["spec"]`) on new data, and report the `choice` row's error because the rows scoring the choice were held out from picking it.
+2. **Evaluate all specs together with `rp.eval.grid_search`.** It fits every spec in one bank, evaluates them on identical rows, and tests every out-of-sample choice on future stretches ([Choose a half-life with `rp.eval.grid_search`](../CALIBRATION.md#choose-a-half-life-with-rpevalgrid_search)).
+3. **Deploy the rank-1 spec** (`table.filter(kind="candidate", rank=1)["spec"]`) on new data, and report the `choice` row's error because the rows evaluating the choice were held out from picking it.
 
 Simulate a wandering slope on `x0`, a constant slope on `x1`, and unit-variance noise (`1.00` theoretical floor, though finite samples can land slightly under it):
 
@@ -106,13 +106,15 @@ Log-likelihood selects the same rank-1 speed (`30`) as squared error.
 
 ## Read the coefficients again with later rows
 
-While the filter's `coef` uses only past rows up to each timestamp, historical analysis can incorporate look-ahead observations. Setting `smooth_lag=L` runs a fixed-lag Rauch-Tung-Striebel smoother beside the filter. Once `L` subsequent target observations arrive, the smoother emits the revised coefficient estimate for the row `L` observations back while leaving every filter prediction bit-for-bit unchanged. Under `embargo` or a formula target, one arriving row can release multiple held rows, so smoothed fields become parallel lists (`null` when nothing releases). `smooth_lag` is refused under `covariance_form="square_root"`.
+While the filter's `coef` uses only past rows up to each timestamp, historical analysis can incorporate look-ahead observations. Setting `smooth_lag=L` runs a fixed-lag Rauch-Tung-Striebel smoother beside the filter. Once `L` subsequent target observations arrive, the smoother emits the revised coefficient estimate for the row `L` observations back while leaving every filter prediction identical to the bit. Under `embargo` or a formula target, one arriving row can release multiple held rows, so smoothed fields become parallel lists (`null` when nothing releases). `smooth_lag` is refused under `covariance_form="square_root"`.
 
 1. **Set `smooth_lag=L`** to the number of subsequent target observations to incorporate.
 2. **Read `smoothed_coef` beside `smoothed_for_<t>`**, which gives the clock value of the smoothed row.
 3. **Call `bank.smoothed_tail(spec)` after the stream ends** to retrieve the final `L` observations still waiting in the smoother buffer.
 
-On an irregular clock, `smooth_span=D` counts the hindsight in clock units instead: each observation's coefficients given every row learned before the clock was `D` past it. The value is written on the first row of weight above 0 at least `D` later and read before that row, so its own target never reaches it. A row that ends a long gap closes several observations at once and a row in a dense stretch may close none, so the smoothed fields are lists on every row (`.list.last()` gives one a row). The ring holds the observations of the last `D`, a number the data decides, so it is held to `max_state_bytes` as the rows go in: a warning past half the cap, the call refused past it. One observation of a target with 3 coefficients takes about 345 bytes, so the default cap holds about 750 observations in a span. Under `coef_half_life`, information across a gap `g` decays by `2 ** (-g / coef_half_life)` regardless of how clock steps split. A later row's correction across span `D` therefore shrinks roughly as `2 ** (-D / coef_half_life)` on regular and irregular clocks alike until silence hits `p0`, so a few half-lives keep most of the smoother's gain. Under explicit `q`, process variance grows linearly as `q · g` across a gap `g` (or along the exact Ornstein–Uhlenbeck variance when `revert_half_life` is finite), so reach also depends on elapsed clock time rather than how a gap is split.
+On an irregular clock, pass `smooth_span=D` instead of `smooth_lag` to count hindsight in clock units. Each observation uses every row learned before the clock moves `D` past it. The smoother writes each completed estimate on the first positive-weight row at least `D` later, before learning that row. Because a row ending a long gap can close several observations while a dense stretch closes none, `smooth_span` emits per-target list fields (`smoothed_coef_<t>`, `smoothed_se_coef_<t>` when `emit_smoothed_se=True`, and `smoothed_for_<t>`). Call `.list.last()` when you want one element per row.
+
+The smoother ring buffers observations from the last `D` clock units and enforces `max_state_bytes` as rows arrive, warning past half the cap and refusing the call past the cap. One observation of a target with 3 coefficients uses about 345 bytes, so the default 256 KiB cap holds about 750 observations per span. Under `coef_half_life`, information decays by `2 ** (-g / coef_half_life)` across a gap `g` regardless of step splitting. A later row's correction across span `D` therefore shrinks roughly as `2 ** (-D / coef_half_life)` until silence hits `p0`, so a few half-lives capture most of the gain. Under explicit `q`, process variance grows linearly as `q · g` across gap `g` (or follows the exact Ornstein–Uhlenbeck variance under finite `revert_half_life`), so smoother reach also depends on elapsed clock time.
 
 Compare filtered versus 50-step smoothed `x0` slopes on `drift.parquet` against the planted trajectory:
 
@@ -304,7 +306,7 @@ Control per-coefficient drift, mean reversion, fixed-lag smoothing, priors, and 
 | `half_life` | required (or `lam`) | Decays observation-noise estimation and feature standardization rather than coefficient drift. |
 | `revert_half_life` | `inf` | Exponential reversion half-life pulling intermittent slopes toward zero between active rows (keep intercept at `inf` for non-zero targets). |
 | `smooth_lag` | `None` | Fixed-lag Rauch-Tung-Striebel smoother look-ahead count `L` emitting `smoothed_coef` and `smoothed_for_<t>` without altering online predictions. |
-| `smooth_span` | `None` | The same smoother with its look-ahead a span `D` of the clock: lists of the observations each row closes, read before the row. |
+| `smooth_span` | `None` | Fixed-span smoother look-ahead `D` in clock units, emitting per-target list fields (`smoothed_coef_<t>`, `smoothed_se_coef_<t>`, and `smoothed_for_<t>`). |
 | `coef_prior` / `p0` | `None` / `1.0` | Initial coefficients per target (in original units) and prior slope variance as a multiple of observation noise; set `covariance_form="square_root"` when `p0 >= 1e8`. |
 
 ## Check the result
@@ -323,7 +325,7 @@ Control per-coefficient drift, mean reversion, fixed-lag smoothing, priors, and 
 | `ValueError` combining `smooth_lag` with `covariance_form="square_root"` | fixed-lag RTS smoothing requires `"covariance"` form | lower `p0` so `"covariance"` stays accurate, or omit `smooth_lag` |
 | `mahal_<t>` exceeds `1.645` far more or less than 10% of rows | drift speed or noise memory is miscalibrated | compare candidate speeds with `emit_loglik=True` and `rp.eval.grid_search(..., scoring="loglik")` |
 
-When one shared exponential half-life fits every coefficient equally well, switch to [`ewridge`](../models/regression.md#ewridge--exponentially-weighted-ridge-regression) ([Choose a ridge and a half-life](choose-a-ridge-and-half-life.md)); for count, binary, or positive targets, use [Track a count's or a probability's drifting coefficients](filter-counts-or-probabilities-with-kalman.md).
+When one shared exponential half-life fits every coefficient equally well, switch to [`ewridge`](../models/regression.md#ewridge--exponentially-weighted-ridge-regression) ([Choose a ridge and a half-life](choose-a-ridge-and-half-life.md)). For count, binary, or positive targets, use [Track a count's or a probability's drifting coefficients](filter-counts-or-probabilities-with-kalman.md).
 
 ## Next steps
 

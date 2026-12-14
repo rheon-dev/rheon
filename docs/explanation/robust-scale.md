@@ -55,7 +55,7 @@ $$
 
 **The 0.78% error bound holds unless folded residuals cross the median.** That occurs when initial residuals at the raw target level exceed 65,536× the noise scale, leaving the median elevated until later rows outweigh the opening burst.
 
-**Updating the sketch costs 14 to 32 ns per target per row.** This was benchmarked against `"rms"` on 20 features and 10 targets over 100,000 to 200,000 rows on an Apple M4 Pro under background load. The MAD sketch added 14 to 17 ns per target per row in `huber`, and 20 to 32 ns in `sgd(loss="huber")` (roughly half of a 20-feature `sgd` row).
+**Updating the sketch takes 14 to 32 ns per target per row.** This was benchmarked against `"rms"` on 20 features and 10 targets over 100,000 to 200,000 rows on an Apple M4 Pro under background load. The MAD sketch added 14 to 17 ns per target per row in `huber`, and 20 to 32 ns in `sgd(loss="huber")` (roughly half of a 20-feature `sgd` row).
 
 **With refitting enabled, rescaling a target's units preserves scale and slope up to floating-point rounding.** Because fixed log-spaced bucket edges align only under power-of-two scaling, switching units from kilograms to grams shifts residuals across bucket boundaries by up to one bucket (1.6%). During refitting, rheon anchors the sketch unit to the exact median of converged residuals, making the bucket grid scale-equivariant. Before the refit, the exact tree needs no unit. We tested `huber` and `quantile` at levels up to `1e9` with an initial residual `1e-6` of noise. Measured in noise standard deviations with unit roundoff $u$, the worst gap in scale or slope stayed within $10\,u\lvert y \rvert_{\max}$ under scaling by 3 and $178\,u\lvert y \rvert_{\max}$ under level shifts.
 
@@ -69,7 +69,7 @@ $$
 
 **Scale feedback is what locks a stream into capture.** During the opening rows, the unrefined fit behaves like least squares and bends toward early outliers. The MAD then measures residuals around that pulled fit, keeping the cutoff artificially wide so later outliers keep entering near full weight. Without decay, the fit never escapes.
 
-The snippet below compares least squares, one-pass `huber`, and default refit `huber` on a captured 2,000-row stream with ~12.5% one-sided outliers:
+This snippet compares least squares, one-pass `huber`, and default refit `huber` on a captured 2,000-row stream with ~12.5% one-sided outliers:
 
 ```python
 import numpy as np
@@ -143,7 +143,7 @@ With a 5,000-row half-life over 20,000 rows, refitting cut captured streams at 1
 | 15% | 12 and 0; 0.13 | 10 and 0; 0.076 | 8 and 0; 0.078 | 11 and 0; 0.079 |
 | 20% | 24 and 0; 0.16 | 16 and 3; 2.99 | 8 and 0; 0.14 | 8 and 0; 0.13 |
 
-Apart from the 200-row refit at 20% contamination, slopes sitting past 0.05 simply reflect the stochastic wander of a constant learning rate (median distance ~0.03 across every contamination level).
+Apart from the 200-row refit at 20% contamination, slopes sitting past 0.05 reflect the stochastic wander of a constant learning rate (median distance ~0.03 across every contamination level).
 
 **`quantile`'s refit tightens worst-case accuracy sharply toward batch `QuantReg`.** Measured across 50 undecayed 8,000-row streams of $y = 1 + 2x_0 - x_1 + 0.5\,\varepsilon$ (with standard Laplace noise $\varepsilon$), the table reports the worst-stream maximum coefficient error against statsmodels' `QuantReg`:
 
@@ -156,7 +156,7 @@ Apart from the 200-row refit at 20% contamination, slopes sitting past 0.05 simp
 | Cauchy noise | 0.0175 | 0.0058 |
 | level shift of 20 | 0.093 | 0.061 |
 
-When *all* 500 opening rows share a level shift of 20, they look internally consistent rather than outlying. The refit therefore keeps them until later rows outweigh them, making an early level shift the worst case above. Likewise, loading a saved state onto a stream at a new level does not re-run the refit, so old rows fade only as new data accumulates.
+When *all* 500 opening rows share a level shift of 20, they look internally consistent rather than outlying. The refit therefore keeps them until later rows outweigh them, making an early level shift the worst case in that table. Likewise, loading a saved state onto a stream at a new level does not re-run the refit, so old rows fade only as new data accumulates.
 
 **Memory for refit buffers stays strictly bounded.** Each target buffers rows until its refit triggers (short [groups](../GLOSSARY.md#the-model-bank-and-what-it-reads) that never hit the threshold retain their rows until end of stream). Null-target rows that only age the [clock](../GLOSSARY.md#time) compress into runs of equal clock steps. If a target exceeds 4 runs per buffered row, it aborts the refit and keeps its one-pass fit — which never happens on regular clocks because any gap compresses into one run. Across all groups of a [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads), `refit_budget` caps total reserved refit memory at 320 MiB by default ([`huber`](../models/regression.md#huber--robust-regression)).
 

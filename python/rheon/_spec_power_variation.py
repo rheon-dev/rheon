@@ -54,166 +54,125 @@ def power_variation(
     closed: Literal["right", "both"] = "right",
     **common: Unpack[CommonKwargs],
 ) -> dict[str, Any]:
-    """Power variation and kernel-weighted autocovariance sums of each
-    target, one pass.
+    """Power variation and kernel-weighted autocovariance sums computed in one pass per target.
 
-    Use it on returns, one series a target. Each term is a sum over the
-    returns before the row: of products of powers of consecutive absolute
-    returns, or of their autocovariances weighted by a kernel up to a
-    bandwidth. Realized variance and bipower variation, the realized kernel
-    and the HAC long-run variance are each one term, and a measure built
-    from several, such as two-scale realized variance, is composed from the
-    fields in Polars.
+    Use it on returns to build custom multipower variations, realized kernels, HAC
+    long-run variances, or multi-scale subsampled sums that you combine downstream in
+    Polars. Use :func:`realized` for ready-made bipower variation and jump tests, or
+    :func:`rcov` for multivariate noise-robust realized covariance.
 
     .. rubric:: Parameters
 
-    The stream parameters every builder takes, such as ``clock``,
-    ``half_life``, ``gap_cap``, ``min_weight``, ``session`` and ``group``,
-    are in :mod:`rheon.spec`. ``half_life`` is how fast the sums forget,
-    ``inf`` for not at all; set it to ``inf`` beside a window. A row's
-    ``weight`` counts its terms that many times: the terms are sums, so
-    they scale with it. A row of weight 0 counts in no clock: the next row
-    steps as if it were not there, it is in no window and in no term. A
-    null target is that target's absent return: its terms reach across the
-    row to its last return. A gap past ``gap_cap`` or a session's edge
-    decays the terms as any step of the clock does, but no term reaches
-    across it: the returns before it are forgotten, so no product,
-    ``K``-step return or kernel lag straddles it. To sum each session on
-    its own, set ``session_gap="reset"``.
+    The shared stream parameters (such as ``clock``, ``half_life``, ``gap_cap``,
+    ``min_weight``, ``session``, and ``group``) are documented in :mod:`rheon.spec`. Set
+    ``half_life=float("inf")`` alongside a hard window, or ``session_gap="reset"`` to
+    sum each session independently. Row ``weight`` scales the sums; weight-0 rows enter
+    no sum, window, or clock. Null targets bridge across the missing row, while gaps
+    past ``gap_cap`` and session boundaries decay sums and flush lag buffers so no term
+    straddles a clock break. This model's own parameters:
 
-    This model's own parameters:
-
+    ``targets``
+        One or more return columns (or formula targets) evaluated independently. Required.
     ``terms``
-        A dict of the terms, each a name and a dict of its options; the
-        name names its fields, ``<name>_<target>``. A term has either
-        ``powers`` or ``kernel``:
+        Mapping from term names to option dicts, writing ``<name>_<target>``. Each term
+        specifies either ``powers`` or ``kernel`` (never both):
 
         ``powers``
-            A list of powers, one a return of the product, oldest first:
-            ``[2]`` is the sum of squared returns, ``[1, 1]`` of products of
-            neighboring absolute returns. Each finite and above 0.
+            List of positive finite exponents on consecutive absolute returns, oldest
+            first (for example, ``[2]`` for realized variance or ``[1, 1]`` for bipower
+            products).
         ``normalize``
-            With ``powers``: multiply by ``W^(Σp/2 - 1) / Π μ_p``, ``μ_p``
-            the ``p``-th absolute moment of a standard normal and ``W`` the
-            returns' weight, the count of returns at unit weights without a
-            decay, so the term is Barndorff-Nielsen and Shephard's
-            multipower variation: ``[1, 1]`` bipower variation, ``[4/3,
-            4/3, 4/3]`` tripower quarticity. The weight, not ``n_kish``, makes
-            the quarticity over the bipower variation squared 1 at a
-            constant volatility under any weights, as ``realized``'s.
-            Default false, the plain sum. Refused beside a ``scale`` past
-            1.
+            With ``powers``: multiply by ``W**(sum(p) / 2 - 1) / prod(mu_p)`` using
+            total return weight ``W`` and standard-normal absolute moments ``mu_p``.
+            Default ``False``. Refused when ``scale > 1``.
         ``kernel``
-            ``"bartlett"``, ``"parzen"``, ``"tukey_hanning"`` or
-            ``"rectangular"``, with ``bandwidth``: the sum of ``r_j² + 2 Σ_h
-            c_h r_j r_{j-h}`` over lags ``h`` from 1 to the bandwidth ``H``,
-            ``c_h = k(h / (H + 1))``.
+            Autocovariance kernel name: ``"bartlett"``, ``"parzen"``,
+            ``"tukey_hanning"``, or ``"rectangular"``. Requires ``bandwidth``.
         ``bandwidth``
-            With ``kernel``: ``H``, the last lag with weight, a count of
-            returns.
+            Maximum return lag ``H`` for ``kernel`` terms, counted in returns.
         ``flat_top``
-            With ``kernel``: the flat-top weights ``c_h = k((h - 1) / H)``,
-            which give lag 1 the full weight (the flat-top realized kernel).
-            Default false.
+            With ``kernel``: apply flat-top weights ``c_h = k((h - 1) / H)`` giving lag
+            1 full weight. Default ``False``.
         ``center``
-            With ``kernel``: take each product about the mean of the returns
-            the term is of, as the HAC long-run variance does. The term is
-            a weighted sum, so the long-run variance is the term over the
-            returns' weight ``W``, ``weight_sum_<t>`` with
-            ``emit_target_weight=True``: not over ``n_kish``, which under a
-            decay is ``(1 + λ)/(1 - λ)`` where ``W`` is ``1/(1 - λ)``, about
-            twice it. Default false.
+            With ``kernel``: center products about the running return mean for weighted
+            HAC long-run variance sums (divide by ``weight_sum_<t>`` with
+            ``emit_target_weight=True``, not ``n_kish_<t>``). Default ``False``.
         ``scale``
-            ``K``: the term of the ``K``-step returns, the sums of ``K``
-            consecutive returns, at every row, divided by ``K``, which is
-            the average over the ``K`` offset grids of ``K``-step returns.
-            A count of returns. Default 1.
+            Subsampling step ``K`` (at least 1): evaluate the term on overlapping
+            ``K``-step return sums and divide by ``K``. Default ``1``.
     ``window_rows``
-        Sum only the returns of the last this many rows of positive weight,
-        in place of a decay. A term is in the window while every return in
-        it is. Its bytes are checked against ``max_state_bytes`` here: a
-        window past it is refused naming the largest that fits. Default
-        none.
+        Hard window of the latest this many positive-weight rows, replacing decay (at
+        least 1). Checked against ``max_state_bytes`` when building the spec. Refused
+        alongside ``window_size`` or finite decay. Default ``None``.
     ``window_size``
-        Sum only the returns of the last this long on the clock, in clock
-        units: a number of the clock's units, or of rows where the spec has
-        no clock, or a duration such as ``"30m"`` on a temporal clock;
-        finite and above 0. How many rows that holds is the data's, so its
-        bytes are checked as the rows go in (see ``max_state_bytes``).
-        Refused beside ``window_rows``. Default none.
+        Hard window spanning this duration, in clock units (or a duration such as
+        ``"30m"`` on a temporal clock; finite and positive). Checked live against
+        ``max_state_bytes``. Refused alongside ``window_rows`` or finite decay. Default
+        ``None``.
     ``closed``
-        Which edge of ``window_size`` holds the row exactly that old, in
-        Polars' words: ``"right"``, the default, drops it; ``"both"`` keeps
-        it, and is refused without ``window_size``.
+        Boundary inclusion for ``window_size``: ``"right"`` (default, excludes rows at
+        exact age ``window_size``) or ``"both"`` (includes them). Refused without
+        ``window_size``.
     ``max_state_bytes``
-        The bytes a group's state may hold, a window's rows included. A
-        ``window_size`` window is checked as the rows go in: the first row
-        to take a group past half of it raises a warning, once for the
-        group, and the row that would take it past the cap stops the run
-        with an error naming the group and the bytes. Default 256 KB,
-        ``262144``; at most the bank's ``max_total_bytes``.
+        Maximum state size per group in bytes, including window rings (default
+        ``262144``, 256 KB; at most the bank's ``max_total_bytes``). ``window_size``
+        issues a readiness warning past half and stops before exceeding the cap.
 
     .. rubric:: Output
 
-    One output column, named after the spec, holds a record of these fields
-    in each row, each of the returns before the row and null below
-    ``min_weight``:
+    One output column, named after the spec, holds a record of these fields per row,
+    computed before learning that row and null below ``min_weight``.
+    `docs/OUTPUTS.md#power_variation
+    <https://github.com/rheon-dev/rheon/blob/main/docs/OUTPUTS.md#power_variation>`_
+    lists every field's type and null conditions:
 
-    ``<name>_<t>``
-        Per term and target: the term's sum, ``rv_<t>`` for a term named
-        ``rv`` and ``lrv_<t>`` for one named ``lrv``.
+    ``rv_<t>``, ``lrv_<t>``, ``<name>_<t>``
+        Per term and target: the term's sum under your chosen term name (for example,
+        ``rv_<t>`` for ``"rv"`` or ``lrv_<t>`` for ``"lrv"``).
     ``n_kish_<t>``
-        Per target: the count of returns ``n_kish`` the terms are of: Kish's
-        effective count ``(Σ w)² / Σ w²`` of the returns' weights, decayed
-        or in the window, which is the count itself at equal weights.
+        Per target: Kish's effective count ``(sum w)**2 / sum(w**2)`` of active return
+        weights (equal to the return count at unit weights without decay).
     ``weight_sum``
-        The weight the model has accumulated before the row and before the
-        row's own decay, every row's, or the weight inside the window.
+        Decayed accumulated weight before the current row, or total weight inside the
+        hard window.
     ``settled_frac``, ``withheld_reason``
-        As every model reports them (:mod:`rheon.spec`).
+        Standard readiness fields (:mod:`rheon.spec`).
 
     .. rubric:: Raises
 
-    As every builder does (:mod:`rheon.spec`); ``TypeError`` for
-    ``features``, which this model does not take, or a term that is not a
-    dict; and ``ValueError`` naming the problem for a term with neither or
-    both of ``powers`` and ``kernel``, an option the other kind takes, a
-    kernel without a bandwidth, a power not above 0, a scale of 0, two terms
-    of one name or a term named ``n_kish``, a window beside a decay, a window
-    past ``max_state_bytes``, and the window checks every model makes.
+    In addition to the shared spec errors (:mod:`rheon.spec`):
 
-    .. rubric:: The update
+    - ``TypeError`` if ``features`` is passed, ``terms`` is not a mapping, or any term
+      value is not a dict.
+    - ``ValueError`` for an empty ``terms``, duplicate term names, a term named
+      ``"n_kish"``, a term missing or setting both ``powers`` and ``kernel``, options
+      belonging to the other term kind, ``kernel`` without ``bandwidth``, non-positive
+      powers, ``scale < 1``, ``normalize=True`` with ``scale > 1``, a hard window
+      alongside finite decay, or state exceeding ``max_state_bytes``.
 
-    For the returns ``r_j`` of a target and ``R_j = r_{j-K+1} + ... + r_j``
-    its ``K``-step returns (``R_j = r_j`` at ``K = 1``):
+    .. rubric:: Update equation
+
+    For target returns ``r_j`` and ``K``-step return sums
+    ``R_j = r_{j - K + 1} + ... + r_j`` (with ``R_j = r_j`` when ``K = 1``), kernel
+    weights ``c_h = k(h / (H + 1))`` (or ``k((h - 1) / H)`` when ``flat_top=True``):
 
     .. code-block:: text
 
-        powers p_1..p_m:   (1/K) Σ_j Π_i |R_{j-(m-i)K}|^{p_i}
-        kernel k, H:       (1/K) Σ_j [ R_j² + 2 Σ_{h=1}^{H} c_h R_j R_{j-hK} ]
+        powers p_1..p_m:   (1 / K) * sum_j w_j * prod_i |R_{j - (m - i) * K}|**(p_i)
+        kernel k, H:       (1 / K) * sum_j w_j * [
+                               R_j**2 + 2 * sum_{h=1..H} c_h * R_j * R_{j - h * K}
+                           ]
 
-    Each sum is over the ``j`` where every return of the term exists, so
-    a window of ``W`` returns holds ``W - m + 1`` products of ``m`` powers.
-    Online, each sum decays by ``0.5 ** (Δclock / half_life)`` a row and
-    then takes the row's terms at the weight of the latest row in each. A
-    centered kernel term keeps the sums of ``c R_j``, ``c R_{j-hK}`` and
-    ``c`` beside its products and the mean ``m`` of the ``R_j``, and reads
-    ``S - m (A + B) + m² C``: the sum about the mean as it stands, read in
-    double-double. Each product is of the returns, not their deviations,
-    so it rounds at ``ε m²``: the relative error is near ``ε (m/σ)²``,
-    nothing for returns of mean near 0, 5e-9 at a mean of ``10⁴ σ`` and
-    2e-5 at ``10⁶ σ``.
-    No small-sample factor such as ``n / (n - h)`` is applied. The sums are
-    compensated pairs, and a ``K``-step return is summed compensated and
-    rounded once.
+    Each sum includes only indices ``j`` where every return in the term sits inside the
+    active sample (a window of ``W`` returns holds ``W - m + 1`` products of ``m``
+    powers). Online, every sum decays by ``0.5 ** (Δclock / half_life)`` before adding
+    the current row's contribution in compensated double-double arithmetic.
 
-    .. rubric:: Example
+    .. rubric:: Examples
 
-    This code makes a day of returns with a bid-ask bounce, the noise that
-    biases realized variance, and prints the realized variance beside the
-    flat-top Parzen kernel at a bandwidth of 10, which takes the bounce out:
-    the day's variance without the noise is ``2340 * 0.0002² = 9.4e-05``,
-    and the noise adds ``2 * 2340 * 0.0004²`` to the realized variance:
+    This example adds bid-ask bounce noise to a day of returns (true variance
+    ``9.4e-05``) and compares raw realized variance against a flat-top Parzen realized
+    kernel at bandwidth 10:
 
     .. code-block:: python
 
@@ -243,11 +202,28 @@ def power_variation(
 
     .. rubric:: See also
 
-    - :func:`realized`, for realized variance, bipower and tripower
-      variation and the jump tests built on them.
-    - :func:`rcov`, for a block's realized covariance robust to
-      microstructure noise.
+    - :func:`realized`, for standard realized volatility and jump tests.
+    - :func:`rcov`, for noise-robust multivariate realized covariance.
 
+    .. rubric:: Notes
+
+    **Weight-ratio parity with ``realized`` and HAC scaling.** ``power_variation``
+    applies no small-sample factor such as ``n / (n - h)`` or ``W / PW``. As a result, a
+    normalized ``{"powers": [1, 1], "normalize": True}`` term differs from
+    :func:`realized`'s ``bv_<t>`` by :func:`realized`'s finite-sample weight ratio
+    ``W / PW`` (``W / (W - 1)`` in an equal-weight window of ``W`` returns). For
+    centered HAC long-run variance, divide the emitted sum by ``weight_sum_<t>``
+    (enabled with ``emit_target_weight=True``) rather than ``n_kish_<t>``: under decay,
+    ``W = 1 / (1 - λ)`` while ``n_kish = (1 + λ) / (1 - λ)`` is roughly twice as large.
+
+    **Zero returns and numerical centering.** Like :func:`realized`, literal ``0.0``
+    returns zero out adjacent multipower products while leaving squared-return sums
+    unchanged; represent stale or non-trading intervals as ``null`` instead. Centered
+    kernel terms evaluate ``S - m * (A + B) + m**2 * C`` in double-double arithmetic from
+    raw return products, so relative rounding scales near ``eps * (m / sigma)**2``
+    (negligible for zero-mean returns, roughly ``5e-9`` at mean ``10**4 * sigma``, and
+    ``2e-5`` at ``10**6 * sigma``). ``K``-step returns are summed compensated and rounded
+    once.
     """
     if not isinstance(terms, Mapping):
         raise TypeError(

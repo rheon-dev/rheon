@@ -30,133 +30,107 @@ def half_space_trees(
 ) -> dict[str, Any]:
     """Streaming Half-Space Trees unsupervised anomaly detector.
 
-    Use it for fast, constant-memory anomaly scoring over numeric streams
-    where each row's score is read from the previous tumbling reference window
-    before the row is recorded in the latest window. Feature bounds are
-    learned from the withheld first window by default; use
+    Use it for fast, weight-scale-invariant anomaly detection in ``[0, 1]`` on
+    multimodal numeric streams with automatic first-window feature bounds. Use
     :func:`random_cut_forest` when feature ranges drift continuously after the
-    first window or when multi-step shingled subsequences matter.
+    first window or when shingled multi-row sequences matter, or :func:`ew_cov`
+    for unimodal Mahalanobis distances.
 
     .. rubric:: Parameters
 
-    The stream parameters every builder takes, such as ``clock``,
-    ``gap_cap``, ``min_weight``, ``weight`` and ``group``, are in
-    :mod:`rheon.spec`. This model takes ``features`` and no ``targets``;
-    ``half_life`` and ``lam`` are refused because Half-Space Trees forgets by
-    tumbling its reference and latest windows every ``window_rows`` learned
-    rows, or every ``window_size`` of the clock. This model's own:
+    Shared stream parameters such as ``clock``, ``gap_cap``, ``min_weight``,
+    ``weight``, and ``group`` live in :mod:`rheon.spec`. This model takes
+    ``features`` and refuses ``targets``, ``half_life``, ``lam``,
+    ``coef_every``, and residual diagnostics because it forgets by tumbling its
+    reference and latest mass profiles every ``window_rows`` learned rows or
+    every ``window_size`` of the clock.
 
     ``features``
-        Numeric feature columns scored on every row.
+        One or more numeric feature columns evaluated on every row.
     ``n_trees``
-        Number of random half-space trees in the ensemble. Default ``10``.
+        Number of random half-space trees in the ensemble, integer at least
+        ``1``. Default ``10``.
     ``height``
-        Depth of every full binary tree, ``1`` or more. Default ``8``. Each
-        level doubles a tree's nodes, so ``max_state_bytes`` bounds it.
+        Depth of every full binary tree, integer from ``1`` to ``58``. Default
+        ``8``. Each extra level doubles node count, bounded by
+        ``max_state_bytes``.
     ``window_rows``
-        Number of positive-weight rows in each tumbling window. After every
-        ``window_rows`` learned rows, the latest-window mass profile becomes
-        the reference profile and the latest profile resets to zero. Scores
-        during the first window are withheld with ``below_warm_rows``.
-        Default ``250`` where ``window_size`` is not given. Refused beside
-        ``window_size``.
+        Number of positive-weight learned rows per tumbling mass window,
+        integer at least ``1``. Default ``250`` when ``window_size`` is
+        omitted; scores during the first window withhold with
+        ``below_warm_rows``. Refused beside ``window_size``.
     ``window_size``
-        The tumbling window on the clock in place of a row count: a number of
-        the clock column's units (rows without a clock), or a duration such
-        as ``"1h"`` on a temporal clock. The first window starts at the first
-        learned row's stamp. A row stamped at least ``window_size`` past that
-        start finds the window closed, exactly (a row exactly one window on
-        has left it, the right edge every window here reads, decided on the
-        exact stamps): the latest profile becomes the reference before the
-        row is scored, the row is learned into the new latest profile, and
-        its stamp starts the next window. A gap of several windows is one
-        swap, so the reference then holds the last window that had rows. A
-        row of weight 0 counts in no clock: it is scored against the profile
-        its stamp finds and neither starts a window nor closes one. With no
-        clock column each row is one unit, and ``window_size=n`` swaps on the
-        same rows as ``window_rows=n``, scores to the bit. Adds no state
-        beyond the window's start stamp. Refused beside ``window_rows``, or
-        if not finite and above 0.
+        Tumbling mass window length in clock units (rows without a clock, or a
+        duration such as ``"1h"`` on a temporal clock). Swaps the latest
+        profile into the reference profile before evaluating any row stamped at
+        least ``window_size`` past the window's start; zero-weight rows never
+        start or close a window. Refused beside ``window_rows`` or if
+        non-positive or non-finite.
     ``limits``
-        Optional mapping from feature column name to a ``(lo, hi)`` workspace
-        interval with ``lo < hi`` or ``"learned"``, or the string ``"learned"``
-        to learn every feature's bounds. Default ``None`` (identical to
-        ``"learned"``): every omitted or ``"learned"`` feature
-        learns robust weighted quantile bounds from the positive-weight rows
-        of the withheld first window, centered at ``(q05 + q95) / 2`` with
-        half-width ``1.7 * (q95 - q05)`` (falling back to the observed span or
-        a scale-equivariant symmetric box when ``q95 == q05``), so the bulk
-        support sits near the middle of the workspace while up to 5% gross
-        early outliers cannot blow up the box. When the first window closes,
-        trees are built on the unit hypercube ``[0, 1]^k`` and mapped linearly
-        onto each feature's resolved bounds, giving per-feature shift and
-        positive-scale equivariance, and the bounded first-window buffer is
-        replayed into the reference profile and freed so scores begin from the
-        second window onward. Passing explicit ``limits`` fixes domain bounds
-        immediately with no first-window row buffer and preserves exact
-        ``river.anomaly.HalfSpaceTrees`` parity at unit weights, at the trade
-        of inverted or collapsed scores if a material share of feature values
-        fall outside those bounds; when more than 10% of an explicit feature's
-        first-window weight falls outside its configured ``limits``, a
-        one-time :class:`~rheon.ReadinessWarning` is emitted reporting that
-        share. Keys not present in ``features`` are refused.
+        Optional mapping from feature name to ``(lo, hi)`` with ``lo < hi`` or
+        ``"learned"``, or ``"learned"`` for all features. Default ``None``
+        (identical to ``"learned"``): learns weighted ``(q05, q95)`` bounds
+        from the positive-weight rows of the withheld first window, then
+        replays a bounded first-window buffer into the reference profile and
+        frees it. Learned bounds center at ``(q05 + q95) / 2`` with half-width
+        ``1.7 * (q95 - q05)``, falling back to observed span or a symmetric box
+        when ``q95 == q05``. Explicit ``limits`` preserve exact
+        ``river.anomaly.HalfSpaceTrees`` parity at unit weights and emit a
+        one-time :class:`~rheon.ReadinessWarning` if more than 10% of a
+        feature's first-window weight falls outside its bounds. Unknown keys
+        are refused.
     ``seed``
-        Non-negative integer seed for the counter-based Philox4x64-10 draw
-        stream that builds the trees. Default ``None``, which is 0, so a run draws
-        the same trees every time.
+        Non-negative integer seed for the counter-based Philox draw stream that
+        builds the trees. Default ``None`` (``0``).
     ``max_state_bytes``
-        Maximum state bytes per group, a nominal count by formula (the
-        saved file and the memory are larger), at most the bank's
-        ``max_total_bytes``. Default 256 KB (``262_144``), every model's: the
-        default forest of 10 trees of height 8 counts 81,785 bytes; a taller
-        forest names its cap. Enforced eagerly from
-        ``n_trees * (2 ** (height + 1) - 1)``.
+        Maximum packed state bytes per group, verified at build time with
+        checked 64-bit arithmetic and fallible allocations, at most the bank's
+        ``max_total_bytes``. Default ``262144`` (256 KiB); default 10 trees of
+        height 8 take 81,785 bytes with explicit limits. Over-1-GiB refusals
+        name both ``max_state_bytes`` and ``max_total_bytes``.
 
     .. rubric:: Output
 
-    One output column, named after the spec, whose value in each row is a
-    record of these fields, read before the row is learned.
-    `docs/OUTPUTS.md#half_space_trees
+    One output column named after the spec holds a record of these fields on
+    every row, read before learning. See `docs/OUTPUTS.md#half_space_trees
     <https://github.com/rheon-dev/rheon/blob/main/docs/OUTPUTS.md#half_space_trees>`_
-    gives each field's type and when it is null:
+    for types and full null rules:
 
     ``score``
-        Normalized anomaly score in ``[0, 1]`` where values near ``1`` denote
-        sparse (anomalous) regions and values near ``0`` denote dense regions.
-        Null during the first tumbling window (``below_warm_rows``) or below
+        Normalized anomaly score in ``[0, 1]`` where values near ``1`` mark
+        sparse regions and values near ``0`` mark dense regions. Null during
+        the first tumbling window (``below_warm_rows``) or below
         ``min_weight``.
     ``weight_sum``
-        The accumulated weight before the row.
+        Accumulated weight before learning this row.
     ``settled_frac``
-        Always null (Half-Space Trees forgets by tumbling windows, not decay).
+        Always null because Half-Space Trees forgets by tumbling windows rather
+        than exponential decay.
     ``withheld_reason``
-        Why the row's score was withheld (``below_warm_rows`` during the
-        first window, ``below_min_weight`` below ``min_weight``), or null.
+        Reason the score was withheld (``below_warm_rows`` during the first
+        window, ``below_min_weight`` below ``min_weight``), or null.
 
     .. rubric:: Raises
 
-    As every builder does (:mod:`rheon.spec`), ``TypeError`` for ``targets``,
-    and ``ValueError`` naming the problem for:
+    ``TypeError``
+        For ``targets`` or invalid shared parameter types (:mod:`rheon.spec`).
+    ``ValueError``
+        For ``half_life`` or ``lam``, ``n_trees < 1``, ``height`` outside
+        ``1..58``, ``window_rows < 1``, non-positive or non-finite
+        ``window_size``, both ``window_rows`` and ``window_size`` together,
+        invalid ``limits`` keys or bounds, ``coef_every`` or residual
+        diagnostic switches, or state overflowing 64-bit byte counts or
+        exceeding ``max_state_bytes``.
 
-    - ``half_life`` or ``lam`` given;
-    - ``n_trees < 1``, ``height`` below 1 or past 58, ``window_rows < 1``, or
-      ``window_size`` that is not finite and above 0;
-    - ``window_rows`` and ``window_size`` together;
-    - a ``limits`` key not in ``features``, an entry that is neither a pair
-      ``(lo, hi)`` nor ``"learned"``, or bounds with ``lo >= hi`` or
-      non-finite values;
-    - a forest whose mass-profile state exceeds ``max_state_bytes``;
-    - ``coef_every`` or any residual-based diagnostic switch.
+    .. rubric:: Update equation
 
-    .. rubric:: The update
-
-    Each tree partitions a random workspace box over ``limits`` into a full
-    binary tree of depth ``height``. For each node ``v``, ``r[v]`` holds the
-    reference-window mass and ``l[v]`` holds the latest-window mass. Before
-    updating on row ``x`` (once the first window has tumbled), each tree
-    starts at the root (depth ``0``) and sums ``r[v] * 2^depth(v)`` over every
-    visited node along ``x``'s path, stopping after visiting the first node
-    with ``r[v] < 0.1 * ref_mass`` or upon reaching depth ``height``:
+    Each tree divides a random workspace box over the resolved feature bounds
+    into a full binary tree of depth ``height``. Every node ``v`` holds
+    reference-window mass ``r[v]`` and latest-window mass ``l[v]``. After the
+    first window tumbles, each tree walks row ``x`` from root (depth ``0``) and
+    sums ``r[v] * 2^d`` over visited nodes until the first node with
+    ``r[v] < 0.1 * ref_mass`` or depth ``height`` (stopping depth
+    ``d_t(x)``):
 
     .. code-block:: text
 
@@ -165,14 +139,14 @@ def half_space_trees(
         S_t(x)     = sum_{d=0}^{d_t(x)} r[t, node_d(t, x)] * 2^d
         score      = 1 - (sum_t S_t(x)) / (n_trees * ref_mass * (2^(height + 1) - 1))
 
-    where ``d_t(x)`` is the stopping depth (the first visited node with
-    ``r[v] < size_limit``, or ``height``). Then for every tree ``t``,
-    ``l[v] += w`` along the root-to-leaf path of ``x``; every ``window_rows``
-    positive-weight rows (or, under ``window_size``, when the row's stamp is
-    at least ``window_size`` past the window's start, before the row is
-    scored), ``r <- l`` and ``l <- 0``.
+    Positive-weight rows then add ``w`` to ``l[v]`` along every root-to-leaf
+    path. Whenever ``window_rows`` learned rows accumulate (or a row arrives at
+    least ``window_size`` past the window start, before evaluating that row),
+    ``r <- l`` and ``l <- 0``.
 
-    .. rubric:: Example
+    .. rubric:: Examples
+
+    Flag an extreme jump at the end of a constant stream:
 
     .. code-block:: python
 
@@ -194,18 +168,30 @@ def half_space_trees(
 
     .. rubric:: See also
 
-    - :func:`random_cut_forest`, adaptive-range anomaly detection with
-      optional shingling and no required feature bounds.
+    - :func:`random_cut_forest`, unbounded streaming anomaly detection with
+      optional sequence shingling.
     - :func:`ew_cov`, Mahalanobis distance under exponentially weighted
       Gaussian moments.
 
     .. rubric:: Notes
 
-    **Weight scale invariance.** Because ``size_limit`` and the normalization
-    denominator both scale with the reference window's total mass, scaling
-    every row's weight by a positive constant leaves ``score`` invariant, and
-    at unit weights the score matches the standard mass-profile definition
-    bit-for-bit.
+    **Learned bounds and scale equivariance.** When ``limits`` omits a feature,
+    trees are drawn on ``[0, 1]^k`` once the first window closes and mapped
+    linearly onto each feature's learned ``(lo, hi)`` bounds, keeping scores
+    invariant to per-feature shifts and positive rescaling while tolerating up
+    to 5% early outliers. Under ``window_size``, a multi-window gap triggers
+    one swap so the reference holds the last populated window; without a clock
+    column, ``window_size=n`` matches ``window_rows=n`` to the bit.
+
+    **Weight-scale invariance and compact state.** Because ``size_limit`` and
+    the score denominator both scale linearly with ``ref_mass``, multiplying
+    every row's weight by a positive constant leaves ``score`` unchanged. Split
+    geometry reconstructs deterministically from ``(seed, group, spec,
+    limits)`` on restore, so packed state holds only mass arrays
+    ``16 * n_trees * (2^(height + 1) - 1)`` bytes plus counters, optional clock
+    stamp (64 bytes), and ``16 * k`` bytes for learned limits (the temporary
+    first-window buffer stays strictly within ``max_state_bytes`` and is freed
+    after the first swap).
     """
     targets = _mirror_target(name, "half_space_trees", features, common, "it scores")
     if limits is not None and limits != "learned":
@@ -255,110 +241,100 @@ def random_cut_forest(
 ) -> dict[str, Any]:
     """Streaming Robust Random Cut Forest unsupervised anomaly detector.
 
-    Use it to score anomalies on numeric streams without pre-specifying
-    feature bounds, with optional shingling over consecutive rows
-    (``shingle_size > 1``) to detect temporal pattern shifts. Each tree holds
-    a bounded FIFO window of ``tree_size`` points and scores each incoming
-    point by its average collusive displacement (CoDisp) before inserting it.
-    Use :func:`half_space_trees` when feature ranges are known and higher
-    throughput or fractional row weights are needed.
+    Use it to detect anomalies on multimodal or continuously drifting numeric
+    streams without specifying feature bounds, or across consecutive rows with
+    shingling (``shingle_size > 1``). Use :func:`half_space_trees` when
+    fractional row weights or higher throughput on bounded ranges are needed,
+    or :func:`ew_cov` for unimodal Mahalanobis distances.
 
     .. rubric:: Parameters
 
-    The stream parameters every builder takes, such as ``clock``,
-    ``gap_cap``, ``min_weight``, ``weight``, ``session`` and ``group``, are
-    in :mod:`rheon.spec`. This model takes ``features`` and no ``targets``;
-    ``half_life`` and ``lam`` are refused because each tree forgets by
-    evicting its oldest point once it holds ``tree_size`` points. When a
-    ``weight`` column is given, usable weights must be ``0`` (score-only) or
-    ``1`` (insert). This model's own:
+    Shared stream parameters such as ``clock``, ``gap_cap``, ``min_weight``,
+    ``weight``, ``session``, and ``group`` live in :mod:`rheon.spec`. This
+    model takes ``features`` and refuses ``targets``, ``half_life``, ``lam``,
+    ``coef_every``, and residual diagnostics because each tree forgets by
+    evicting its oldest point past ``tree_size``. Usable row weights must be
+    ``0`` (evaluate only) or ``1`` (insert).
 
     ``features``
-        Numeric feature columns scored on every row.
+        One or more numeric feature columns evaluated on every row.
     ``n_trees``
-        Number of random cut trees in the forest. Default ``40``.
+        Number of random cut trees in the forest, integer at least ``1``.
+        Default ``40``.
     ``tree_size``
-        Maximum number of points held in each tree's FIFO ring (at least 2).
-        Default ``256``. Every tree holds the same last ``tree_size`` rows, a
-        sliding window, its cuts alone differing; the paper's forest gives
-        each tree its own reservoir sample, a longer memory.
+        Maximum number of recent points held in each tree's FIFO ring, integer
+        at least ``2``. Default ``256``. Every tree holds the same sliding
+        window of ``tree_size`` points and differs only in its random cuts.
     ``shingle_size``
-        Number of consecutive learned rows concatenated into each point
-        (at least 1). Default ``1`` (no shingling). When ``shingle_size > 1``,
-        a session change or a clock gap past ``gap_cap`` clears the shingle
-        buffer and scores are withheld with ``below_warm_rows`` until
-        ``shingle_size`` consecutive rows are present.
+        Number of consecutive learned rows stacked into each point, integer at
+        least ``1``. Default ``1`` (row-by-row points). When
+        ``shingle_size > 1``, session changes or clock gaps past ``gap_cap``
+        clear the shingle buffer and withhold scores with ``below_warm_rows``
+        until ``shingle_size`` consecutive rows accumulate.
     ``seed``
-        Non-negative integer seed for the counter-based Philox4x64-10 draw
-        stream that samples cuts. Default ``None``, which is 0, so a run draws
-        the same cuts every time.
+        Non-negative integer seed for the counter-based Philox draw stream that
+        samples cuts. Default ``None`` (``0``).
     ``max_state_bytes``
-        Maximum state bytes per group, a nominal count by formula (the saved
-        file and the memory are larger), at most the bank's
-        ``max_total_bytes``. Default: the larger of 256 KiB and the default
-        forest's bytes at this width, so the default forest always builds and
-        one raised past it names its bytes; the default forest of 40 trees of
-        256 points counts 0.58 MB at one feature and 1.1 MB at four. Checked
-        eagerly from ``n_trees``,
-        ``tree_size`` and the shingled dimension
-        ``len(features) * shingle_size``.
+        Maximum packed state bytes per group, checked at build time from
+        ``n_trees``, ``tree_size``, and shingled width
+        ``len(features) * shingle_size``. When omitted, defaults to the larger
+        of 256 KiB and the default 40-tree / 256-point forest size at this
+        width, capped at 64 MiB (0.58 MB at 1 feature, 1.1 MB at 4); passing an
+        explicit cap lifts that bound up to the bank's ``max_total_bytes``.
 
     .. rubric:: Output
 
-    One output column, named after the spec, whose value in each row is a
-    record of these fields, read before the row is learned.
-    `docs/OUTPUTS.md#random_cut_forest
+    One output column named after the spec holds a record of these fields on
+    every row, read before learning. See `docs/OUTPUTS.md#random_cut_forest
     <https://github.com/rheon-dev/rheon/blob/main/docs/OUTPUTS.md#random_cut_forest>`_
-    gives each field's type and when it is null:
+    for types and full null rules:
 
     ``score``
-        Mean collusive displacement (CoDisp) across the forest, non-negative
-        and at most ``tree_size`` (larger values indicate stronger anomalies; ``0``
-        before any point is inserted). Null while fewer than ``shingle_size``
-        consecutive rows are available (``below_warm_rows``) or below
-        ``min_weight``.
+        Mean collusive displacement (CoDisp) across the forest in
+        ``[0, tree_size]`` where larger values mark stronger anomalies (``0``
+        before any point is inserted). Null while filling the shingle buffer
+        (``below_warm_rows``) or below ``min_weight``.
     ``weight_sum``
-        The count of inserted points before the row.
+        Count of inserted points before this row.
     ``settled_frac``
-        Always null (each tree forgets by FIFO eviction at ``tree_size``).
+        Always null because each tree forgets by FIFO eviction at
+        ``tree_size``.
     ``withheld_reason``
-        Why the row's score was withheld (``below_warm_rows`` while filling
-        the shingle buffer, ``below_min_weight`` below ``min_weight``), or
-        null.
+        Reason the score was withheld (``below_warm_rows`` while filling the
+        shingle buffer, ``below_min_weight`` below ``min_weight``), or null.
 
     .. rubric:: Raises
 
-    As every builder does (:mod:`rheon.spec`), ``TypeError`` for ``targets``,
-    and ``ValueError`` naming the problem for:
+    ``TypeError``
+        For ``targets`` or invalid shared parameter types (:mod:`rheon.spec`).
+    ``ValueError``
+        For ``half_life`` or ``lam``, ``n_trees < 1``, ``tree_size < 2``,
+        ``shingle_size < 1``, ``coef_every`` or residual diagnostic switches,
+        or a forest whose state exceeds ``max_state_bytes``.
+    ``ComputeError``
+        During learning with a ``weight`` column when any usable weight is
+        neither ``0`` nor ``1``, naming the offending row.
 
-    - ``half_life`` or ``lam`` given;
-    - ``n_trees < 1``, ``tree_size < 2``, or ``shingle_size < 1``;
-    - a configuration whose bounded forest state exceeds ``max_state_bytes``;
-    - ``coef_every`` or any residual-based diagnostic switch.
+    .. rubric:: Update equation
 
-    And, from a call that learns with a ``weight`` column, a compute error
-    naming the row for any usable weight other than ``0`` or ``1``.
-
-    .. rubric:: The update
-
-    Each tree partitions its active points recursively by drawing a cut
-    coordinate proportional to each dimension's bounding-box span and a cut
-    value uniformly across that span, maintaining strict separation
-    (``left <= cut < right``) on every internal node. Before inserting a
-    point ``x`` into each tree, the score is the mean across trees of the
-    collusive displacement ``x`` would induce if inserted without mutating
-    the tree:
+    Each tree divides its active points recursively by drawing a cut dimension
+    proportional to each coordinate's bounding-box span and a cut value
+    uniformly across that span with strict separation
+    (``left <= cut < right``). Before mutating any tree, the anomaly score of
+    point ``x`` is its mean collusive displacement across all trees:
 
     .. code-block:: text
 
         CoDisp_t(x) = max_{u on path from x to root}  mass(sibling(u)) / mass(u)
         score(x)    = (1 / n_trees) * sum_t CoDisp_t(x)
 
-    On a row of weight ``1``, each tree inserts ``x`` using the same
-    counter-based cut draws, the row's score being read as above, and then
-    evicts its oldest point if it holds more than ``tree_size``.
+    On a row of weight ``1``, each tree inserts ``x`` using the identical
+    counter-based cut draws and then evicts its oldest point whenever the ring
+    exceeds ``tree_size``.
 
-    .. rubric:: Example
+    .. rubric:: Examples
+
+    Flag an extreme jump at the end of a tight stream:
 
     .. code-block:: python
 
@@ -380,18 +356,20 @@ def random_cut_forest(
 
     .. rubric:: See also
 
-    - :func:`half_space_trees`, fixed-grid mass-profile anomaly detection
-      supporting arbitrary non-negative row weights.
+    - :func:`half_space_trees`, tumbling-window mass-profile anomaly detection
+      supporting continuous non-negative row weights.
     - :func:`ew_cov`, Mahalanobis distance under exponentially weighted
       Gaussian moments.
 
     .. rubric:: Notes
 
-    **Evict-after-score and zero-weight rows.** Because each tree evaluates
-    CoDisp against the current tree without evicting first and zero-weight
-    rows do not advance the Philox counter or shingle buffer, scoring via
-    :meth:`~rheon.polars.ModelBank.predict` matches the next step's score to
-    the last bit and zero-weight rows leave the state byte-identical.
+    **Evict-after-evaluate and zero-weight rows.** Because each tree evaluates
+    CoDisp against its current points before evicting and zero-weight rows do
+    not advance the Philox counter or shingle buffer,
+    :meth:`~rheon.polars.ModelBank.predict` matches the next learning row to
+    the bit and zero-weight rows leave state byte-identical. Unlike reservoir-
+    sampled RCF, sharing one FIFO ring across trees gives deterministic sliding-
+    window forgetting.
     """
     targets = _mirror_target(name, "random_cut_forest", features, common, "it scores")
     model: dict[str, Any] = {

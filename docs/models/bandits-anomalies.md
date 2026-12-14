@@ -29,7 +29,7 @@ Disjoint linear contextual bandit over a logged `(arm, reward)` stream supportin
 
 #### Update rule
 
-The model tracks pooled exponentially decayed context moments `(m, v)` (or raw second moments `raw` when `fit_intercept=False`), pooled running mean reward `m_r` (`0` when `fit_intercept=False`), and each arm's decayed reward sum of squares `S_yy,a`, each read strictly before scoring the incoming row. Active feature coordinates are those with positive spread (`v_j > 0`, or `raw_j > 0` without an intercept); constant features take no prior and carry slope `0` until they vary.
+The model tracks pooled exponentially decayed context moments `(m, v)` (or raw second moments `raw` when `fit_intercept=False`), pooled running mean reward `m_r` (`0` when `fit_intercept=False`), and each arm's decayed reward sum of squares `S_yy,a`, each read strictly before predicting the incoming row. Active feature coordinates are those with positive spread (`v_j > 0`, or `raw_j > 0` without an intercept). Constant features take no prior and carry slope `0` until they vary.
 
 In standardized coordinates `u = [1, (x_j - m_j) / √v_j]` over active features (or `[x_j / √raw_j]` without an intercept), each arm `a` uses an undecayed prior of `ridge` pseudo-rows (`ridge · I` here, or $A_0 = \text{ridge} \cdot \begin{bmatrix} 1 & m^\top \\ m & m m^\top + \operatorname{diag}(v) \end{bmatrix}$ in raw coordinates). That prior adds to the arm's decayed data `(D_a, d_a)` centered on `m_r`:
 
@@ -58,7 +58,7 @@ d_{a^*} &\leftarrow \lambda d_{a^*} + w (r - m_r) u, &
 \end{aligned}
 $$
 
-Pooled context moments `(m, v)`, reward mean `m_r`, and per-arm centered reward sums of squares `S_yy,a` update at the same decay `λ`, and each arm stores arm-centered moments to avoid cancellation under large feature or reward shifts. Because `sigma_hat` reads each arm's ridge residual sum of squares directly, adding any constant to every reward or scaling a common context signal leaves `sigma_hat` and every arm pull unaffected.
+Pooled context moments `(m, v)`, reward mean `m_r`, and per-arm centered reward sums of squares `S_yy,a` update at the same decay `λ`, and each arm stores arm-centered moments to avoid cancellation under large feature or reward shifts. Because `sigma_hat` reads each arm's ridge residual sum of squares directly, adding any constant to every reward or scaling a common context feature leaves `sigma_hat` and every arm pull unaffected.
 
 #### Notes
 
@@ -70,9 +70,9 @@ Pooled context moments `(m, v)`, reward mean `m_r`, and per-arm centered reward 
 
 **Weights and warm-up.** `weight_sum` tracks decayed weight across all positive-weight rows, whereas `min_weight` checks only decayed weight from rows with observed rewards that actually stepped an arm.
 
-**Cross-platform determinism.** With no decay, IEEE arithmetic, `sqrt`, and portable `libm` special functions (for `alpha="auto"`) produce bit-identical outputs on every platform. Under decay, platform `λ` math keeps results identical to the last bits.
+**Cross-platform determinism.** With no decay, IEEE arithmetic, `sqrt`, and portable `libm` special functions (for `alpha="auto"`) produce outputs that match to the bit on every platform. Under decay, platform `λ` math keeps results matching within platform rounding.
 
-**Outputs.** Emits `arm` (`Enum` of `arms`), `score`, per-arm `score_<arm>` in `arms` order, `p_arm` (only for `policy="epsilon_greedy"`), `weight_sum`, `settled_frac`, and `withheld_reason`. It also emits flattened per-arm `coef` in raw feature coordinates (`[intercept] + features`, indexed by `(arm, term)` in `rp.spec.coef_index`), with slope `0` for any feature without observed spread yet.
+**Outputs.** Emits `arm` (`Enum` of `arms`), `score`, per-arm `score_<arm>` in `arms` order, `p_arm` (only for `policy="epsilon_greedy"`), `weight_sum`, `settled_frac`, and `withheld_reason`. Each row also includes flattened per-arm `coef` in raw feature coordinates (`[intercept] + features`, indexed by `(arm, term)` in `rp.spec.coef_index`), with slope `0` for any feature without observed spread yet.
 
 **State budget.** `max_state_bytes` (`256 KiB` default, at most `max_total_bytes`) is checked upfront against per-group state, storing each arm's arm-centered moments, reward sum of squares, and decay, pooled context and reward moments, and each arm's cached Cholesky factor.
 
@@ -80,13 +80,13 @@ Pooled context moments `(m, v)`, reward mean `m_r`, and per-arm centered reward 
 
 *API:* [`rheon.spec.half_space_trees`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.half_space_trees) — *Rust:* [`hst.rs`](../../crates/rheon-core/src/hst.rs) — *Outputs:* [fields](../OUTPUTS.md#half_space_trees)
 
-Unsupervised streaming Half-Space Trees anomaly detector (Tan, Ting, and Liu 2011) over numeric features. An ensemble of `n_trees` full binary trees of depth `height` is drawn once from Philox over feature `limits`. By default (`limits=None`), each omitted feature's bounds are learned from the withheld first tumbling window; passing explicit `limits` freezes those bounds upfront and preserves bit-for-bit `river.anomaly.HalfSpaceTrees` parity.
+Unsupervised streaming Half-Space Trees anomaly detector (Tan, Ting, and Liu 2011) over numeric features. An ensemble of `n_trees` full binary trees of depth `height` is drawn once from Philox over feature `limits`. By default (`limits=None` or `limits="learned"`), each omitted feature's bounds are learned from the withheld first tumbling window. Passing explicit `limits` freezes those bounds upfront and preserves `river.anomaly.HalfSpaceTrees` parity to the bit.
 
 | property | specification |
 |---|---|
 | **Use when** | Normal rows form multimodal or non-convex shapes and you need weight-scale-invariant `[0, 1]` anomaly scores; use [`random_cut_forest`](#random_cut_forest--robust-random-cut-forest-anomaly-detection) when feature ranges drift continuously after the first window or when shingled sequences matter. |
 | **Inputs & outputs** | `features` (no `targets`), optional `limits` (learned from the first window when omitted) → `score` in `[0, 1]` (values near 1 are sparse anomalies). |
-| **Cost & state** | $O(T h)$ descent per row; compact $O(T \cdot 2^h)$ mass arrays (81.8 KB at default 10 trees, height 8) plus $2k$ learned-limit floats within `max_state_bytes`. |
+| **Cost & state** | $O(T h)$ descent per row; compact $O(T \cdot 2^h)$ mass arrays (`81,785` bytes at default `10` trees, height `8`) plus $2k$ learned-limit floats within `max_state_bytes`. |
 | **Decay & window** | Refuses `half_life` and `lam`; forgets via tumbling mass-profile swaps every `window_rows` learned rows, or every `window_size` of the clock. |
 | **Warm-up & gates** | Default `min_weight=0`; first tumbling window (`window_rows` learned rows, or `window_size` of the clock) withholds `below_warm_rows`. |
 
@@ -101,17 +101,19 @@ $$
 
 Positive-weight rows add `w` to `l` along every root-to-leaf path. Every `window_rows` positive-weight rows, the latest mass profile replaces the reference profile (`r ← l`, `l ← 0`).
 
-**Learned vs. explicit `limits`.** When `limits` omits a feature, its bounds are learned from the weighted 5th and 95th quantiles $(q_{05}, q_{95})$ of the positive-weight rows in the withheld first window. The box centers at $(q_{05} + q_{95}) / 2$ with half-width $1.7 \cdot (q_{95} - q_{05})$, falling back to the observed span or a symmetric box when $q_{95} = q_{05}$. Using quantiles rather than raw extrema keeps early outliers from flattening the workspace while still placing a clean bulk in the middle half of the box. When the first window closes, trees are built on `[0, 1]^k`, mapped linearly onto each feature's resolved bounds for per-feature shift and positive-scale equivariance, and populated by replaying the first-window buffer into `r` before freeing it. Scores emit from the second window onward. Passing explicit `limits` builds the trees immediately on the configured boxes with no first-window row buffer and matches `river.anomaly.HalfSpaceTrees` bit-for-bit on shared draws. If more than 10% of an explicit feature's first-window weight falls outside its configured bounds, a one-time `ReadinessWarning` is emitted naming the out-of-range share so mis-specified limits do not silently invert scores.
+**Learned `limits`.** When `limits` is `None`, `"learned"`, or omits a feature (or sets `{"col": "learned"}`), that feature's bounds are learned from the weighted 5th and 95th quantiles $(q_{05}, q_{95})$ of the positive-weight rows in the withheld first window. The box centers at $(q_{05} + q_{95}) / 2$ with half-width $1.7 \cdot (q_{95} - q_{05})$, falling back to the observed span or a symmetric box when $q_{95} = q_{05}$. Using quantiles rather than raw extrema keeps early outliers from flattening the workspace while still placing a clean bulk in the middle half of the box. When the first window closes, trees build on `[0, 1]^k`, map linearly onto each feature's resolved bounds for per-feature shift and positive-scale equivariance, and replay the first-window buffer into `r` before freeing it. Scores emit from the second window onward.
 
-**Swapping on the clock.** `window_size` replaces the row count with a span of the clock, a number of its units or a duration such as `"1h"` on a temporal clock. The first window starts at the first learned row's stamp. A row stamped at least `window_size` past that start finds the window closed, and a row exactly one window on has left it. The swap is made before the row is scored, so the row is scored against the profile it swaps in. Its stamp starts the next window. A gap of several windows is one swap: the reference is then the last window that held rows. A row of weight 0 counts in no clock; it is scored against the profile its stamp finds and starts or closes no window. With no clock column each row is one unit, and `window_size = n` swaps on the rows `window_rows = n` does. The state holds one stamp more, the window's start; the number of rows a window holds does not matter to it.
+**Explicit `limits` and overflow warning.** Passing explicit `limits` builds the trees immediately on the configured boxes with no first-window row buffer and matches `river.anomaly.HalfSpaceTrees` to the bit on shared draws. If more than `10%` of an explicit feature's first-window weight falls outside its configured bounds, a one-time `ReadinessWarning` names the out-of-range share so mis-specified limits do not silently invert scores.
+
+**Swapping on the clock.** `window_size` replaces the row count with a span of the clock, a number of its units, or a duration such as `"1h"` on a temporal clock. The first window starts at the first learned row's stamp. A row stamped at least `window_size` past that start finds the window closed, and a row exactly one window on has left it. The swap happens before the row is predicted, so the row reads against the profile it swaps in, and its stamp starts the next window. A gap of several windows triggers one swap, leaving the last window that held rows as the reference profile. A zero-weight row counts in no clock, reads against the profile its stamp finds, and starts or closes no window. With no clock column each row is one unit, so `window_size = n` swaps on the same rows as `window_rows = n`. State adds one stamp for the window's start regardless of how many rows a window holds.
 
 #### Notes
 
 **First tumbling window.** Until the first window (`window_rows` learned rows, or `window_size` of the clock) finishes, no reference mass profile exists and scores emit null with `withheld_reason = "below_warm_rows"`.
 
-**Weight-scale invariance and River parity.** Because both the threshold `0.1 · r_root` and denominator `n_trees · r_root · (2^{height+1} - 1)` scale with `r_root`, uniform weight scaling leaves `score` invariant. With explicit `limits` and unit weights, scores match River's `HalfSpaceTrees` bit-for-bit on identical trees.
+**Weight-scale invariance and River parity.** Because both the threshold `0.1 · r_root` and denominator `n_trees · r_root · (2^{height+1} - 1)` scale with `r_root`, uniform weight scaling leaves `score` invariant. With explicit `limits` and unit weights, scores match River's `HalfSpaceTrees` to the bit on identical trees.
 
-**Compact saved state.** Split features and thresholds reconstruct deterministically from `(seed, group, spec name, limits)` on restore, storing only mass arrays `l`/`r`, counters, and `2k` learned-limit floats when limits are learned (plus a temporary first-window row buffer freed once the first window closes, bounded within `max_state_bytes`). `max_state_bytes` defaults to `256 KiB` (at most `max_total_bytes`). The default `10`-tree, height-`8` forest takes `81,785` bytes with explicit limits, while taller forests need a larger cap.
+**Compact saved state and checked caps.** Split features and thresholds reconstruct deterministically from `(seed, group, spec name, limits)` on restore. Saved state stores only mass arrays `l`/`r`, counters, and `2k` learned-limit floats when limits are learned, plus a temporary first-window row buffer freed once the first window closes. State sizing uses overflow-safe checked arithmetic and fallible allocation validated upfront against `max_state_bytes` (`256 KiB` default, at most `max_total_bytes`), cleanly refusing oversized forests before allocating. The default `10`-tree, height-`8` forest takes `81,785` bytes with explicit limits, while taller forests need a larger cap.
 
 #### See also
 
@@ -150,7 +152,7 @@ On rows of weight `1`, each tree then inserts `x` via counter-based Philox cuts 
 
 #### Notes
 
-**Evict-after-score and 0/1 weights.** Evaluating CoDisp prior to eviction guarantees `ModelBank.predict` matches the next `fit_predict` row identically and zero-weight rows leave forest state byte-identical. Because trees count discrete points rather than continuous weights, usable row weights must be `0` or `1`, and any other weight is refused naming the row.
+**Evict after evaluating and 0/1 weights.** Evaluating CoDisp prior to eviction guarantees `ModelBank.predict` matches the next `fit_predict` row to the bit and zero-weight rows leave forest state unchanged to the bit. Because trees count discrete points rather than continuous weights, usable row weights must be `0` or `1`, and any other weight is refused naming the row.
 
 **Shingling and memory cap.** Setting `shingle_size > 1` concatenates the last `shingle_size` consecutive rows into a `(k · shingle_size)`-dimensional vector. Session boundaries and gaps past `gap_cap` clear the shingle buffer and withhold scores with `withheld_reason = "below_warm_rows"` until `shingle_size` consecutive rows accumulate. `max_state_bytes` defaults to the larger of `256 KiB` and the default forest footprint at the spec's width (at most `max_total_bytes`), so the default forest always builds.
 

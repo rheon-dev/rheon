@@ -227,10 +227,10 @@ Importance-invariant steps cut error by 5% at `0.01` and by roughly 10% at `0.1`
 
 `alpha` sets `ftrl`'s learning-rate scale (default `0.1`). For logistic loss, `alpha` is in log-odds units per standardized feature (or raw feature when `standardize=False`). For squared loss, `ftrl` scales each coordinate's adaptive denominator by the target's running spread `s_y`, making `alpha` dimensionless so rescaling `y` leaves learning speed unchanged.
 
-**Under a finite half-life, `ftrl` closes on a break faster under squared loss as `s_y` expands to match the jump.** Each coordinate scales its gradient by the root of decayed squared gradients (which decay by `f²` each row so the root decays by `f` alongside `z`). Without target-spread scaling, a raw jump of `D` would move by roughly `alpha·√(2·(1 − f))` per row, where `f = 0.5 ** (1 / half_life)` at unit row spacing. With squared-loss `s_y` scaling, the step expands alongside the target's spread during the jump, closing in roughly `D / (s_y · alpha · √(2 · (1 − f)))` rows. See *Breaks* in [`ftrl`'s docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ftrl) for benchmarks against decayed least squares.
+**Under a finite half-life, `ftrl` closes on a break faster under squared loss as `s_y` expands to match the jump.** Each coordinate scales its gradient by the root of decayed squared gradients (which decay by `f²` each row so the root decays by `f` alongside `z`). Without target-spread scaling, a raw jump of `D` would move by roughly `alpha·√(2·(1 − f))` per row, where `f = 0.5 ** (1 / half_life)` at unit row spacing. With squared-loss `s_y` scaling, the step expands alongside the target's spread during the jump, closing in roughly `D / (s_y · alpha · √(2 · (1 − f)))` rows. Each coordinate's per-row step is also bounded by `max_step` (default `1.0`). See *Breaks* in [`ftrl`'s docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ftrl) for benchmarks against decayed least squares.
 
 1. **Start at the default `alpha=0.1`.** Under squared loss, `s_y` scaling adapts step sizes automatically to the target's scale.
-2. **Decide how many rows you can afford to wait after a break.** Larger `alpha` closes on breaks faster at the cost of higher steady-state coefficient jitter.
+2. **Decide how many rows you can afford to wait after a break.** Larger `alpha` closes on breaks faster, while steady-state coefficient jitter rises.
 3. **Compare a few `alpha` values (`0.1`, `0.3`, `1.0`) on a planted break** and measure both recovery rows and stationary spread.
 
 Higher `alpha` tracks breaks sooner while adding steady-state jitter.
@@ -332,7 +332,8 @@ Control per-row step sizes, iterate averaging, weight scaling, and outlier caps 
 | `schedule` (`sgd`) | `None` (`"inv_scaling"` under decay; `"constant"` otherwise) | Step schedule: `"constant"`, `"inv_scaling"` (`power=1.0` under the decay-matched default, `0.5` when set explicitly), `"adagrad"`, or Bottou's `"optimal"` (requires `l1 + l2 > 0` and omits `learning_rate`). |
 | `average` (`sgd`, `pa`) | `False` | Serve an exponentially weighted Polyak-Ruppert average of iterates controlled by `half_life`, cutting step-size sensitivity. |
 | `invariant` (`sgd`) | `False` | Apply importance-invariant steps on weighted squared-loss streams (refused with `"adagrad"`). |
-| `alpha` (`ftrl`) | `0.1` | Per-coordinate learning-rate scale in target-per-feature units; governs post-break convergence speed under finite `half_life`. |
+| `alpha` (`ftrl`) | `0.1` | Per-coordinate learning-rate scale: dimensionless under squared loss (scaled by target spread `s_y`) and log-odds per standardized feature under logistic loss. |
+| `max_step` (`ftrl`) | `1.0` | Per-row bound on each coordinate's weight update, matching `glm`. |
 | `mode`, `c` (`pa`) | `"pa1"`, `1.0` | Step guard: `"pa1"` caps step size at `c`, `"pa2"` damps by `1 / (2c)`, and `"pa"` leaves steps uncapped (refuses `c`). |
 
 ## Check the result

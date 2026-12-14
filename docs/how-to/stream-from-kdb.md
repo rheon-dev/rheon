@@ -1,16 +1,9 @@
 <!-- kind: how-to -->
 # Stream from kdb+
 
-This how-to is for anyone whose rows live in a kdb+ Historical Database (HDB)
-or tick plant and who wants to stream them through a model bank via
-date-partitioned Parquet files or an Arrow IPC pipe into `rheon`.
+Stream rows from a kdb+ Historical Database (HDB) or tick plant through a [model bank](../GLOSSARY.md#the-model-bank-and-what-it-reads). You can feed date-partitioned Parquet files in Python or pipe Arrow IPC streams straight into the `rheon` [command line](../GLOSSARY.md#saving-and-serving).
 
-A kdb+ HDB stores one directory per trading date (`YYYY.MM.DD/table/`), usually
-splayed with `` `p#sym `` and time-ordered within each symbol. Streaming one
-trading date at a time with `save` and `load` between days keeps both q server
-memory and client memory bounded, and produces bit-for-bit the same predictions
-as one pass over the full history. You can also stream Arrow IPC bytes over a
-pipe directly into `rheon --input - --output -`.
+A kdb+ HDB stores one directory per trading date (`YYYY.MM.DD/table/`), usually splayed with `` `p#sym `` and time-ordered within each symbol. Streaming one trading date at a time with `save` and `load` between days keeps both q server memory and client memory bounded. The predictions match a single pass over the full history to the bit. For pipelines without Python, stream Arrow IPC bytes over a pipe directly into `rheon --input - --output -`.
 
 ## Prerequisites
 
@@ -52,10 +45,7 @@ chronological order through `rheon.polars` or `rheon`.
    q with `arrowkdb` and enumerate with `.Q.en[hdbDir; tbl]` before saving, or
    upsert keyed prediction tables through a q writer process.
 
-This code uses `ticks.parquet` and `today.parquet` from [Example
-data](../EXAMPLE-DATA.md) as two trading dates of a date-partitioned HDB,
-compares a day-by-day `save`/`load` loop against a lazy multi-day query, and
-checks both against one pass over the full history:
+This code uses `ticks.parquet` and `today.parquet` from [Example data](../EXAMPLE-DATA.md) as two trading dates of a date-partitioned HDB. It compares a day-by-day `save`/`load` loop and a lazy multi-day query against one pass over the full history:
 
 ```python
 from pathlib import Path
@@ -124,15 +114,9 @@ When a q exporter, a Python bridge, or a shell pipeline writes Arrow IPC stream
 bytes, pipe them directly through `rheon` over standard input and standard
 output with no temporary files.
 
-1. **Write a TOML configuration** listing your specs and set `input = "-"`,
-   `output = "-"`, `input_format = "ipc_stream"`, and
-   `output_format = "ipc_stream"` (or pass those flags on the command line).
-2. **Stream Arrow IPC record batches into `rheon`'s standard input** in
-   `(sym, time)` order, and read the output Arrow IPC stream from standard
-   output. Add `--quiet` so standard error stays empty on success, and
-   `--save-state bank.state` to checkpoint after each day.
-3. **Pass `--load-state bank.state --predict`** on a scoring pipe when you want
-   predictions without mutating state.
+1. **Write a TOML configuration** listing your specs and set `input = "-"`, `output = "-"`, `input_format = "ipc_stream"`, and `output_format = "ipc_stream"` (or pass those flags on the command line).
+2. **Stream Arrow IPC chunks into `rheon`'s standard input** in `(sym, time)` order, and read the output Arrow IPC stream from standard output. Add `--quiet` so standard error stays empty on success, and `--save-state bank.state` to save state after each day.
+3. **Pass `--load-state bank.state --predict`** on a serving pipe when you want predictions without learning.
 
 ```sh
 # Pipe an Arrow IPC stream in and out, saving state at the end of the day.
@@ -142,10 +126,7 @@ cat day.arrows | rheon --config job.toml \
     --output-layout flat --save-state bank.state --quiet > preds.arrows
 ```
 
-Each incoming record batch is processed and flushed to standard output
-immediately, so memory stays flat regardless of how many rows cross the pipe.
-Strings and `withheld_reason` leave as standard Arrow `large_string` rather
-than `string_view`, so `arrowkdb` and `pyarrow` read them directly.
+Each incoming Arrow IPC chunk is processed and flushed to standard output immediately, so memory stays flat regardless of how many rows cross the pipe. Strings and `withheld_reason` leave as standard Arrow `large_string` rather than `string_view`, so `arrowkdb` and `pyarrow` read them directly.
 
 ## Check the result
 
@@ -162,13 +143,7 @@ care before rows enter a model bank.
 
 ### Sort flat rows with `xasc`, never `select ... by sym`
 
-In q, `select ... by sym` returns a keyed table whose columns are nested lists
-(one list per symbol), not a flat row-ordered table. Use
-`` `sym`time xasc select sym, time, x0, x1, y from ticks where date = d `` so
-rows arrive flat and monotonic in `time` within each `sym`. When an HDB
-partition already carries `` `p#sym `` with strictly ordered `time` per symbol,
-`select ... from ticks where date = d` preserves that order and `rheon`'s clock
-check refuses any step back.
+In q, `select ... by sym` returns a keyed table with nested-list columns (one list per symbol) instead of a flat row-ordered table. Use `` `sym`time xasc select sym, time, x0, x1, y from ticks where date = d `` so rows arrive flat and monotonic in `time` within each `sym`. When an HDB date directory already carries `` `p#sym `` with strictly ordered `time` per symbol, `select ... from ticks where date = d` preserves that order and `rheon`'s clock check refuses any step back.
 
 ### Shift kdb+'s `2000-01-01` temporal epoch
 
@@ -215,3 +190,12 @@ IPC:
   stream.
 
 Use Parquet (`arrowkdb`) or Arrow IPC (`ipc` / `ipc_stream`) whenever possible.
+
+## Next steps
+
+Extend this workflow with these related guides and references:
+
+- [Resume from a saved state](resume-from-a-saved-state.md) — carry bank state across daily files with exact continuity.
+- [Run a bank from the command line](run-a-bank-from-the-command-line.md) — configure `rheon` TOML files and `ipc_stream` flags.
+- [Feed a bank from a database](feed-a-bank-from-a-database.md) — stream Arrow C stream sources into a bank in Python.
+- [Put rows in clock order](put-rows-in-clock-order.md) — guarantee monotonic clock order within each group.

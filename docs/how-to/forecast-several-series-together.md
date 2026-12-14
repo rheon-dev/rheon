@@ -1,7 +1,7 @@
 <!-- kind: how-to -->
 # Forecast several series together
 
-Predict multiple interacting time series jointly—such as an interest rate and a credit spread—test online whether one series leads another (Granger causality), and inspect how shocks propagate across series. Use `vector_ar` to fit a vector autoregression (`VAR(p)`) in one streaming pass with automatic lag selection and impulse-response queries.
+Predict multiple interacting time series jointly — such as an interest rate and a credit spread — test online whether one series leads another (Granger causality), and inspect how shocks propagate across series. Use `vector_ar` to fit a vector autoregression (`VAR(p)`) in one streaming pass with automatic lag selection and impulse-response queries.
 
 ## Prerequisites
 
@@ -17,7 +17,7 @@ Before you start, make sure you have:
 `vector_ar` regresses every target on the previous `lags` rows of all targets via exponentially weighted least squares, predicting each row before learning it. Because the model maintains the lag buffer internally, you do not build lag columns in Polars. Without decay, its coefficients match statsmodels' `VAR` on the same rows.
 
 1. **List every interacting series in `targets`.**
-2. **Set `lags` to the maximum order to consider and pass `select="aicc"` or `select="bic"`** to pick the active order at each solve (other choices are `"aic"`, `"hqic"`, and `"fpe"`). Prefer `"aicc"` (Bedrick–Tsai finite-sample corrected AIC) or `"bic"` whenever a finite `half_life` is set, since decay keeps the effective sample size bounded and uncorrected `"aic"` tends to overfit.
+2. **Set `lags` to the maximum order to consider and pass `select="aicc"` or `select="bic"`** to pick the active order at each solve (other choices are `"aic"`, `"hqic"`, and `"fpe"`). Prefer `"aicc"` (Bedrick–Tsai finite-sample corrected AIC) or `"bic"` under a finite `half_life`, because decay bounds effective sample size and uncorrected `"aic"` overfits.
 3. **Choose `half_life`.** Use `float("inf")` for equal weights across the full stream, or a finite half-life in rows or clock units when cross-series relationships drift.
 4. **Benchmark `vector_ar` against `ar` in the same bank.** When one series genuinely drives another, `vector_ar` achieves lower squared error on the driven target.
 
@@ -144,7 +144,7 @@ Configure lag order, automatic order selection, online Granger causality tests, 
 
 ## Check the result
 
-**Compare per-target MSE between `vector_ar` and `ar`.** Independent targets perform similarly under both models, while driven targets improve under `vector_ar`. **Check Granger p-values across multiple rows** rather than a single point—real predictive leads remain consistently small as new data arrives.
+**Compare per-target MSE between `vector_ar` and `ar`.** Independent targets perform similarly under both models, while driven targets improve under `vector_ar`. **Check Granger p-values across multiple rows** rather than a single point — real predictive leads remain consistently small as new data arrives.
 
 | what you see | what it means | what to do |
 |---|---|---|

@@ -35,244 +35,163 @@ def ew_class(
     shrinkage_target: Literal["diagonal", "identity"] | list[list[float]] | None = None,
     **common: Unpack[CommonKwargs],
 ) -> dict[str, Any]:
-    """A Gaussian classifier on exponentially weighted moments, one set per class.
+    """Gaussian classifier built on per-class exponentially weighted moments.
 
-    Use it to predict a row's class, from a column of classes, by quadratic
-    discriminant analysis, linear discriminant analysis or Gaussian naive
-    Bayes (``covariance_type``). Use :func:`hmm` where no column gives the
-    class and the model must infer a hidden regime, and :func:`kmeans` for
-    clusters with no classes at all.
+    Use it to predict a row's class from a ``label`` column using quadratic discriminant
+    analysis (``"full"``), linear discriminant analysis (``"tied"``), or Gaussian naive
+    Bayes (``"diag"``). Use :func:`hoeffding_tree_classifier` for nonlinear decision
+    boundaries, :func:`hmm` for unlabeled hidden regimes, or :func:`kmeans` for
+    unsupervised clustering.
 
     .. rubric:: Parameters
 
-    The stream parameters every builder takes, such as ``clock``,
-    ``half_life``, ``gap_cap``, ``min_weight`` and ``group``, are in
-    :mod:`rheon.spec`. A ``label`` column takes the place of
-    ``targets``. ``fit_intercept`` has nothing to act on, as there is no
-    regression. No diagnostic that reads residuals applies, and each such
-    switch is refused by name: ``emit_sigma``, ``emit_metrics``,
-    ``conformal``, ``emit_drift`` and every other switch that reads
-    residuals. So is ``emit_feature_health``, since this model fits no
-    coefficients of its features. This model's own:
+    The shared stream parameters (such as ``clock``, ``half_life``, ``gap_cap``,
+    ``min_weight``, and ``group``) are documented in :mod:`rheon.spec`. This model takes
+    ``label`` instead of ``targets``, ignores ``fit_intercept``, and refuses residual
+    diagnostics and ``emit_feature_health``. A row with a null ``label`` still emits
+    predictions and advances the clock without learning into any class. This model's own
+    parameters:
 
+    ``features``
+        Numeric feature columns used to model each class's Gaussian distribution.
+        Required and non-empty.
     ``label``
-        The column that holds each row's class, read as a key: any dtype
-        with a string form, so ``["0", "1"]`` for an integer column and
-        ``["true", "false"]`` for a boolean one. On a row whose class is
-        null, the model predicts the row and moves its clock, and no class
-        learns from it. That is also how to predict rows whose
-        class arrives late: null the class, keep the features.
+        Column holding each row's class, read as text (so integer columns use strings
+        such as ``["0", "1"]`` and booleans use ``["true", "false"]``). Required and
+        must not appear in ``features``.
     ``classes``
-        Every value the label can hold, in the order the ``p_<class>`` fields
-        are written. Required, at least two, each named once and none
-        ``""``. A value it does not list is refused, with an error naming the
-        row.
+        Every valid class value in the order ``p_<class>`` fields are emitted. Required,
+        at least two unique non-empty strings; unseen values during learning raise an
+        error naming the row.
     ``covariance_type``
-        The shape of each class's covariance, and the work a row takes, for
-        ``k`` features:
-
-        .. list-table::
-           :header-rows: 1
-           :widths: 20 36 44
-
-           * - ``covariance_type``
-             - the shape
-             - per row
-           * - ``"full"`` (the default, the one shape that sees each
-               class's correlation between features)
-             - a covariance per class (quadratic discriminant analysis)
-             - each class keeps its Cholesky factor, and only the class a row
-               moves is refactored: one ``k x k`` factorization per learned
-               row. Under a ``window_size`` every class's covariance moves on
-               every row, so every class is refactored
-           * - ``"tied"``
-             - the weight-averaged one, so the decision boundaries are linear
-               (linear discriminant analysis)
-             - one factorization
-           * - ``"diag"``
-             - the variances alone, which cannot see a correlation (Gaussian
-               naive Bayes)
-             - ``k`` numbers a class to keep and move on a row, where the
-               other two keep ``k x k``
+        Covariance structure across ``k`` features: ``"full"`` (default, per-class
+        covariance for QDA; refactors only the row's own class, or all classes under
+        ``window_size``), ``"tied"`` (prior-weighted pooled covariance for LDA; one
+        factorization per row), or ``"diag"`` (variances only for Gaussian naive Bayes;
+        ``O(k)`` per class).
     ``precision_prior``
-        A ridge on every class covariance, in the features' squared units,
-        so that the first rows of a class, whose sample covariance is
-        singular, are predicted with a finite covariance the same in every
-        direction. Required (finite and above 0) unless ``reg_param`` or
-        ``var_smoothing`` is set, in which case ``precision_prior`` defaults to
-        ``0.0`` and may be ``0`` or positive. It washes out as the class fills
-        in (*The prior scale* in Notes).
-    ``priors``
-        Fixed class priors replacing the empirical class weights ``n_c / sum n``:
-        a list of positive probabilities aligned with ``classes``, or a dict
-        mapping each class name in ``classes`` to its probability, summing to 1.
-        Default ``None`` (use empirical priors).
-    ``reg_param``
-        Non-fading covariance regularizer in ``[0, 1]`` shrinking each
-        covariance toward the identity as ``(1 - reg_param) * S + reg_param * I``,
-        matching scikit-learn's ``QuadraticDiscriminantAnalysis(reg_param=...)``.
-        Refused beside ``var_smoothing`` and beside ``shrinkage``, which
-        regularizes the same covariance. Default ``None``.
-    ``var_smoothing``
-        Non-fading variance floor for ``covariance_type="diag"``, finite and at
-        least 0: adds ``var_smoothing * max_i total_var_i`` (pooled across
-        classes via the law of total variance) to every class variance, matching
-        scikit-learn's ``GaussianNB(var_smoothing=...)``. Refused on ``"full"``
-        or ``"tied"`` and beside ``reg_param``. Default ``None``.
-    ``window_size``, ``closed``
-        A hard window on the rows each class's moments are computed from, in clock
-        units, as for :func:`ewridge`: a row ``window_size`` old or older counts
-        toward no class, and ``closed="both"`` keeps the one exactly that old. A
-        hard window drops old rows entirely, so a classifier can follow class means
-        that move: over a long history two regimes average together and the
-        predicted classes go to chance. ``weight_sum`` is the weight inside the hard
-        window, in the output and in the ``min_weight`` gate, and a row is predicted
-        against the class moments of the rows inside the hard window.
-    ``snapshot_every``, ``max_rows_between_snapshots``, ``window_budget``
-        As for :func:`ewridge`: ``snapshot_every`` spaces the hard window's
-        snapshots on the clock, in clock units, ``max_rows_between_snapshots``
-        caps the rows between them, whichever comes first, and
-        ``window_budget`` bounds each ring in MiB and thins or refuses past
-        the bound. Each is refused without
+        Fading ridge added to every class covariance (in squared feature units) so a
+        newly seen class is invertible immediately and the ridge washes out as weight
+        grows. Required (finite and positive) unless ``reg_param`` or ``var_smoothing``
+        is set, in which case it defaults to ``0.0`` and accepts ``>= 0``.
+    ``window_size``
+        Hard window dropping rows at or beyond this age from every class's moments, in
+        clock units (or a duration on a temporal clock). ``weight_sum`` and
+        ``min_weight`` read the weight inside the hard window. Default ``None``.
+    ``closed``
+        Boundary inclusion for ``window_size``: ``"right"`` (default, excludes rows at
+        exact age ``window_size``) or ``"both"`` (includes them). Refused without
         ``window_size``.
-    ``shrinkage``, ``shrinkage_target``
-        Shrink each class's covariance toward a target before it is used,
-        as :func:`ew_cov`'s ``shrinkage``: ``"ledoit_wolf"`` or ``"oas"``
-        for an intensity estimated from the moments, or a number from 0 to 1
-        for a fixed intensity. ``shrinkage_target`` chooses the target:
-        ``"diagonal"`` (the default, ``diag(C_c)`` with intensity computed from
-        the off-diagonal entries of the correlation matrix so the discriminant
-        is equivariant under per-feature rescaling; note that at two or three
-        strongly correlated features, shrinkage can still move correlations
-        slightly further from the truth than no shrinkage),
-        ``"identity"`` (``mu_c * I`` with ``mu_c = tr(C_c) / p``, for
-        eigenvalue shrinkage when every feature shares one unit), or, for a
-        fixed float ``shrinkage`` only, a symmetric positive semidefinite
-        ``k x k`` matrix in the features' units. ``"tied"`` pools the class
-        matrices by the priors first and shrinks the pooled one once, its
-        intensity read at the pooled rows' Kish size, as Ledoit and Wolf's
-        and OAS's intensities are for the matrix being shrunk: scikit-learn's
-        ``LinearDiscriminantAnalysis`` with a ``covariance_estimator``
-        shrinks each class at its own size and then pools, which shrinks each
-        about as many times too hard as there are classes (14% to 90%
-        further from the true matrix). ``precision_prior`` is still required and
-        added after: a class seen once has no spread and a trace of 0, so
-        shrinkage alone leaves its matrix singular. Refused under
-        ``covariance_type="diag"``, whose classes keep variances alone, and
-        ``"ledoit_wolf"`` beside ``window_size``, and ``reg_param``, which
-        regularizes the same covariance. Default ``None``: no
-        shrinkage, and the model as without it to the bit. Each class keeps
-        8 bytes more for its effective size, plus ``4 * p * (3 * p + 1)``
-        bytes under ``"ledoit_wolf"`` with ``"diagonal"`` (``8 * (p + 1)``
-        with ``"identity"``), ``p`` the features; ``"full"`` refactorizes a
-        class only when it learns a row, as without shrinkage.
+    ``snapshot_every``
+        Clock spacing between hard-window snapshots, in clock units (or a duration on a
+        temporal clock), matching :func:`ewridge`. Refused without ``window_size``.
+        Default ``None``.
+    ``max_rows_between_snapshots``
+        Maximum learned rows between hard-window snapshots (at least 1), matching
+        :func:`ewridge`. Refused without ``window_size``. Default ``None``.
+    ``window_budget``
+        Single-key dict ``{"thin": mib}`` or ``{"refuse": mib}`` bounding hard-window
+        snapshot memory in MiB, matching :func:`ewridge`. Refused without
+        ``window_size``. Default ``None``.
+    ``priors``
+        Fixed class prior probabilities replacing empirical weights ``n_c / sum n``: a
+        list aligned with ``classes`` or a dict keyed by class names, positive and
+        summing to 1. Default ``None`` uses empirical class shares.
+    ``reg_param``
+        Non-fading covariance regularizer in ``[0, 1]`` blending
+        ``(1 - reg_param) * C_c + reg_param * I``, matching scikit-learn's
+        ``QuadraticDiscriminantAnalysis(reg_param=...)``. Refused alongside
+        ``var_smoothing`` or ``shrinkage``. Default ``None``.
+    ``var_smoothing``
+        Non-fading variance floor for ``covariance_type="diag"`` (finite and
+        non-negative), adding ``var_smoothing * max_i total_var_i`` (pooled via the law
+        of total variance) to each class variance, matching scikit-learn's
+        ``GaussianNB(var_smoothing=...)``. Refused on ``"full"`` or ``"tied"`` and
+        alongside ``reg_param``. Default ``None``.
+    ``shrinkage``
+        Covariance shrinkage applied before ``precision_prior``: ``"ledoit_wolf"`` or
+        ``"oas"`` (estimated from running moments), or a fixed intensity in ``[0, 1]``.
+        Under ``"tied"``, pools class covariances first and shrinks once at the pooled
+        Kish effective size. Refused under ``covariance_type="diag"``, alongside
+        ``reg_param``, and (for ``"ledoit_wolf"``) alongside ``window_size``. Default
+        ``None`` disables shrinkage.
+    ``shrinkage_target``
+        Target matrix when ``shrinkage`` is set: ``"diagonal"`` (default, ``diag(C_c)``
+        with off-diagonal correlation-matrix intensity excluding diagonal self-variance,
+        keeping discriminants equivariant to per-feature rescaling), ``"identity"``
+        (``(tr(C_c) / p) * I`` for uniform-unit eigenvalue shrinkage), or a fixed
+        symmetric positive-semidefinite ``k x k`` matrix (allowed only with a float
+        ``shrinkage``). Refused without ``shrinkage``.
 
     .. rubric:: Output
 
-    One output column, named after the spec, whose value in each row is a
-    record of these fields, all but ``coef`` read before the row is learned.
-    `docs/OUTPUTS.md#ew_class
-    <https://github.com/rheon-dev/rheon/blob/main/docs/OUTPUTS.md#ew_class>`_
-    gives each field's type and when it is null:
+    One output column, named after the spec, holds a record of these fields per row, all
+    except ``coef`` read before learning the row. `docs/OUTPUTS.md#ew_class
+    <https://github.com/rheon-dev/rheon/blob/main/docs/OUTPUTS.md#ew_class>`_ lists
+    every field's type and null conditions:
 
     ``class``
-        The class with the largest posterior probability (the first, on a
-        tie), an ``Enum`` of ``classes`` in their order. Null before
-        ``min_weight`` and while no class has been seen.
+        Most probable class as an ``Enum`` in ``classes`` order (first on ties). Null
+        before ``min_weight`` or before any labeled row is seen.
     ``p_<class>``
-        One per class in ``classes`` order: its posterior probability, so the
-        ``p_`` fields sum to 1. Exactly 0 for a class no row has carried yet.
+        Posterior probability for each class in ``classes`` order, summing to 1 (0.0 for
+        any class not yet seen).
     ``weight_sum``
-        The weight the model has accumulated before the row and before the
-        row's own decay, over every row it accepted, whether its class is
-        null or not.
+        Decayed accumulated weight before the current row across all accepted rows
+        (whether ``label`` is null or not), or inside the hard window.
     ``settled_frac``
-        How far the model had come toward its steady state under decay
-        before the row, null where nothing decays.
+        Progress toward steady state under decay before the row, or null without decay.
     ``withheld_reason``
-        Why the row's fields were withheld, null where they were not:
-        ``below_min_weight`` until ``weight_sum`` reaches ``min_weight``.
-        Before any row has carried a class, ``class`` is null, and so is the
-        reason once ``weight_sum`` reaches ``min_weight``.
+        Standard readiness field (:mod:`rheon.spec`), reporting ``"below_min_weight"``
+        until ``weight_sum`` reaches ``min_weight`` and null thereafter.
     ``coef``
-        The class means after the row is learned, one per class in
-        ``classes`` order, each one entry
-        per feature. :func:`coef_index` lays the list out as ``(class,
-        feature)``, and a class not yet seen is null.
+        Post-row class means in ``classes`` order, one entry per feature (null for
+        unseen classes). Named by :func:`coef_index` as ``(class, feature)``.
 
     .. rubric:: Raises
 
-    As every builder does (:mod:`rheon.spec`), ``TypeError`` for
-    ``targets``, since this model takes ``label``, and ``ValueError``
-    naming the problem for:
+    In addition to the shared spec errors (:mod:`rheon.spec`):
 
-    - fewer than two ``classes``, a class listed twice, or a class named
-      ``""``;
-    - a ``covariance_type`` other than ``"full"``, ``"tied"`` or ``"diag"``;
-    - a ``precision_prior`` not finite or not above 0, and a
-      ``window_size`` not finite or not above 0;
-    - a ``label`` also listed as a feature;
-    - a ``closed`` other than ``"right"`` or ``"both"``, a ``snapshot_every``
-      below 0 or not finite, a ``max_rows_between_snapshots`` below 1, and a
-      ``window_budget`` that is not one key, ``"thin"`` or ``"refuse"``, or
-      whose MiB is not above 0;
-    - ``closed="both"``, ``snapshot_every``, ``max_rows_between_snapshots``
-      or ``window_budget`` without ``window_size``;
-    - a ``shrinkage`` that is neither ``"ledoit_wolf"``, ``"oas"`` nor a
-      number from 0 to 1, a ``shrinkage_target`` without ``shrinkage``, a
-      word other than ``"diagonal"`` or ``"identity"``, a matrix
-      ``shrinkage_target`` beside an estimator's name or one not square in
-      the features, not symmetric, not finite or not positive semidefinite,
-      ``shrinkage`` under ``covariance_type="diag"``, ``"ledoit_wolf"``
-      beside ``window_size``, and ``shrinkage`` beside ``reg_param``;
-    - a switch that reads residuals, such as ``emit_sigma``, and
-      ``emit_feature_health``.
+    - ``TypeError`` if ``targets`` is passed instead of ``label``.
+    - ``ValueError`` for fewer than two, duplicate, or empty ``classes``; ``label`` in
+      ``features``; invalid ``covariance_type``, ``precision_prior``, ``priors``,
+      ``reg_param``, ``var_smoothing``, hard-window options, or ``shrinkage`` /
+      ``shrinkage_target`` combinations; refused residual switches; or (during learning)
+      a row whose ``label`` is not in ``classes``.
 
-    And, from a call that learns, ``ValueError`` for a class not in
-    ``classes``, naming the row.
+    .. rubric:: Update equation
 
-    .. rubric:: The update
-
-    Per row, ``w`` is the row's weight, ``λ = 0.5 ** (Δclock / half_life)`` its
-    decay (``lam ** Δclock`` under ``lam``), and ``x`` its features. ``Δclock``
-    is the clock's step since the last row the model did not skip, capped at
-    ``gap_cap``, or ``session_gap`` at a session change. Each class ``c`` keeps
-    a weight ``n_c``, a mean ``mu_c``, a centered covariance ``C_c`` and a prior
-    scale ``s_c``. Before a row is learned, it is predicted against every class
-    seen:
+    With row features ``x``, weight ``w``, step decay
+    ``λ = 0.5 ** (Δclock / half_life)``, and per-class weight ``n_c``, mean ``mu_c``,
+    centered covariance ``C_c``, and prior scale ``s_c``:
 
     .. code-block:: text
 
-        pi_c = n_c / sum_c' n_c'
+        pi_c    = n_c / sum_c' n_c'                        (or fixed priors)
         omega_c = precision_prior * s_c
-        M_c  = C_c + omega_c I                              ("full")
-        M    = sum_c pi_c (C_c + omega_c I)                 ("tied")
-        M_c  = diag(C_c) + omega_c I                        ("diag")
-        l_c  = ln pi_c - 1/2 ln det M_c - 1/2 (x - mu_c)' M_c^-1 (x - mu_c)
-        p_c  = exp(l_c - max_c' l_c') / sum_c' exp(l_c' - max l)
+        M_c     = C_c + omega_c * I                        ("full")
+        M       = sum_c pi_c * (C_c + omega_c * I)         ("tied")
+        M_c     = diag(C_c) + omega_c * I                  ("diag")
+        l_c     = ln pi_c - 0.5 * ln det M_c - 0.5 * (x - mu_c)' M_c**(-1) (x - mu_c)
+        p_c     = exp(l_c - max l) / sum_c' exp(l_c' - max l)
 
-    Under ``shrinkage``, ``C_c`` above is ``(1 - s_c) C_c + s_c T_c``, with
-    ``T_c = diag(C_c)`` (default ``"diagonal"``), ``(tr C_c / p) I``
-    (``"identity"``), or a matrix ``shrinkage_target``, and ``s_c`` the
-    intensity from :func:`ew_cov`'s formula on the correlation matrix
-    (``"diagonal"``) or raw covariance (``"identity"``).
-
-    Then the class of the row learns it:
+    Under ``shrinkage``, ``C_c`` is replaced by ``(1 - s) * C_c + s * T`` before adding
+    ``omega_c * I``. Then the row's class ``c`` learns ``x`` while every other class
+    ``c'`` decays:
 
     .. code-block:: text
 
-        n_c   <- λ n_c + w
-        mu_c  <- mu_c + (w / n_c) (x - mu_c)
-        C_c   <- weighted Welford on (x - mu_c_old)(x - mu_c_new)'
-        s_c   <- s_c * λ n_c_old / (λ n_c_old + w)     (stays 1 on the class's first row)
-        n_c'  <- λ n_c'                                     every other class c'
-        weight_sum <- λ weight_sum + w
+        n_c        <- λ * n_c + w
+        mu_c       <- mu_c + (w / n_c) * (x - mu_c)
+        C_c        <- weighted Welford on (x - mu_c_old)(x - mu_c_new)'
+        s_c        <- s_c * λ * n_c_old / (λ * n_c_old + w)     (1 on first row of c)
+        n_c'       <- λ * n_c'                                  (every other class c')
+        weight_sum <- λ * weight_sum + w
 
-    .. rubric:: Example
+    .. rubric:: Examples
 
-    This code learns two classes, ``a`` around ``(0, 0)`` and ``b`` around
-    ``(2, 1)``, prints the class means found, and predicts a row at each
-    planted mean:
+    This example fits a two-class linear discriminant classifier (``"tied"``) and
+    predicts class probabilities at both planted means:
 
     .. code-block:: python
 
@@ -308,28 +227,33 @@ def ew_class(
 
     .. rubric:: See also
 
-    - :func:`ew_cov`, the moments each class keeps, for one set of rows.
-    - :func:`hmm`, for a regime that no column names.
-    - :func:`kmeans`, for clusters with no classes.
+    - :func:`ew_cov`, for single-population exponentially weighted moments and shrinkage.
+    - :func:`hoeffding_tree_classifier`, for nonlinear incremental decision trees.
+    - :func:`hmm`, for hidden regimes with no label column.
+    - :func:`kmeans`, for unsupervised clustering.
 
     .. rubric:: Notes
 
-    **The other classes.** A row moves only its own class's mean,
-    covariance and prior scale. The other classes' weights decay, which
-    moves ``pi_c``. ``weight_sum`` counts every row the model accepted,
-    whatever its class, so ``min_weight`` means the same number of rows as
-    in every other model. A row with a null feature is skipped and learns
-    nothing, and a row of weight 0 is predicted and moves no clock.
+    **Default diagonal shrinkage and pooled tied shrinkage.** Under ``shrinkage`` with
+    default ``shrinkage_target="diagonal"``, the intensity is estimated from the
+    off-diagonal entries of the correlation matrix (excluding diagonal self-variance),
+    keeping discriminants invariant to per-feature rescaling; on two or three strongly
+    correlated features, shrinkage can still move correlations slightly farther from
+    truth than no shrinkage. Under ``covariance_type="tied"``, pooling class covariances
+    before shrinking at the pooled Kish effective size avoids the over-shrinkage of
+    shrinking each class separately first (which moved matrices 14–90% farther from
+    truth). ``precision_prior`` is always added after shrinkage so a single-row class
+    stays nonsingular. Shrinkage adds 8 bytes per class, plus ``4 * p * (3 * p + 1)``
+    bytes for ``"ledoit_wolf"`` with ``"diagonal"`` (``8 * (p + 1)`` with
+    ``"identity"``).
 
-    **The prior scale.** ``s_c`` starts at 1 and shrinks by
-    ``λ * n_c / (λ * n_c + w)`` on every row the class learns but its
-    first, where ``n_c`` is 0 and the scale stays 1, so the
-    ridge washes out as the class fills in, exactly as :func:`ew_cov`'s
-    ``precision_prior`` does. Under ``window_size`` the prior is the
-    class's first row inside the window, at that row's weight, decayed as
-    its rows are, over the class's weight in the window: what a model fed
-    the window's rows reads, so a weight column times a constant moves
-    nothing, windowed or not.
+    **Prior scale and weight invariance.** ``s_c`` starts at 1 on a class's first row
+    and shrinks as ``λ * n_c / (λ * n_c + w)``, washing out ``precision_prior`` as data
+    accumulate (matching :func:`ew_cov`). Under a hard window, ``s_c`` equals the
+    decayed weight of the class's oldest row inside the window divided by the class's
+    window weight, so uniform weight rescaling moves nothing with or without a hard
+    window. Rows with null features are skipped; weight-0 rows are predicted without
+    learning or advancing the clock.
     """
     if precision_prior is None:
         if reg_param is not None or var_smoothing is not None:

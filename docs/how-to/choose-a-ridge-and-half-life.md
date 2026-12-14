@@ -13,7 +13,7 @@ Prepare the following before running these recipes:
 
 ## Choose a ridge
 
-**`ewridge` measures `ridge` in the features' squared units, so set `standardize=True` whenever one penalty value must transfer across feature scales.** See [the `ewridge` reference](../models/regression.md#ewridge--exponentially-weighted-ridge-regression) for the full solve equations.
+**An explicit `ridge` uses the features' squared units, while an omitted `ridge` uses the variance-relative `ridge_factor` (default `1e-6` times each feature's variance).** Set `standardize=True` whenever one explicit penalty must transfer across feature scales. See [the `ewridge` reference](../models/regression.md#ewridge--exponentially-weighted-ridge-regression) for the full solve equations.
 
 1. **Pass a list of `ridge` values spaced by factors of about 3.** One [Gram](../GLOSSARY.md#fitting-a-model) solves every ridge in the list in a single pass.
 2. **Add `standardize=True` when feature scales vary or may change.** Without it, scaling features up tenfold demands a hundredfold larger penalty for the same shrinkage.
@@ -180,10 +180,11 @@ Control penalty grids, scale invariance, automatic evidence tuning, and split ev
 
 | parameter | default | effect |
 |---|---|---|
-| `ridge` (`ewridge`) | `1e-6` | Scalar or list of L2 penalties; passing a list solves every penalty from one Gram per `half_life`. |
+| `ridge` (`ewridge`) | `None` (uses `ridge_factor`) | Explicit scalar or list of L2 penalties in squared feature units (or correlation units when `standardize=True`); a list solves every penalty from one Gram per `half_life`. |
+| `ridge_factor` (`ewridge`) | `1e-6` | Dimensionless variance-relative penalty `ridge_factor * c_ii` applied when `ridge` is omitted with `standardize=False`, `ridge_scale="mean"`, and `evidence=False`. |
 | `half_life` (`ewridge`) | required (or `lam`) | Scalar or list of decay half-lives in rows or clock units; each distinct value maintains one Gram. |
 | `standardize` (`ewridge`) | `False` | Standardize features by their running spread before applying `ridge` so one penalty transfers across feature scales. |
-| `evidence` (`ewridge`) | `False` | Pick `ridge` automatically at every solve by maximizing marginal likelihood (refuses explicit `ridge`, `coef_prior`, `constraints`, and slope bounds) and emit `pred_std_<t>`. |
+| `evidence` (`ewridge`) | `False` | Pick `ridge` automatically at every solve by maximizing marginal likelihood (refuses explicit `ridge`, `ridge_factor`, `coef_prior`, `constraints`, and slope bounds) and emit `pred_std_<t>`. |
 | `n_splits` (`grid_search`) | `5` | Contiguous time splits used by `rp.eval.grid_search` to rank candidates and evaluate the out-of-sample `"choice"` row. |
 | `scoring` (`grid_search`) | `"mse"` | Selection metric (`"mse"` or `"loglik"`) used to rank grid points. |
 

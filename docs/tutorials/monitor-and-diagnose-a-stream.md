@@ -185,7 +185,7 @@ transition (2000-2399)   1.02  -0.36   0.29  0.902   7.20
 post-break (2400-3999)   0.96  -0.21   0.53  0.901   4.23
 ```
 
-Before row 2,000, predictions sit near ideal calibration (`slope 0.98`, `intercept −0.01`, `r2 0.76`), with `89.8%` empirical coverage at mean width `2.83`. Right after the break, `r2` drops to `0.29` and calibration intercept shifts to `−0.36` while adaptive conformal tracking expands width to `7.20` to preserve `90.2%` coverage. Once the model relearns the reversed slope, width contracts to `4.23`—close to `1.5×` the pre-break width (`2.83 × 1.5 = 4.25`) for the `1.5×` wider post-break noise—while holding `90.1%` coverage.
+Before row 2,000, predictions sit near ideal calibration (`slope 0.98`, `intercept −0.01`, `r2 0.76`), with `89.8%` empirical coverage at mean width `2.83`. Right after the break, `r2` drops to `0.29` and calibration intercept shifts to `−0.36` while adaptive conformal tracking expands width to `7.20` to preserve `90.2%` coverage. Once the model relearns the reversed slope, width contracts to `4.23` — close to `1.5×` the pre-break width (`2.83 × 1.5 = 4.25`) for the `1.5×` wider post-break noise — while holding `90.1%` coverage.
 
 ## 5. Detect the regime break online
 
@@ -248,5 +248,5 @@ Explore each diagnostic family in greater detail with the guide that matches you
 | build symmetric, asymmetric, multi-level, or delayed-target conformal intervals | [Put an interval on a prediction](../how-to/put-an-interval-on-a-prediction.md) |
 | rescale miscalibrated predictions or run Spiegelhalter tests on probabilities | [Check the scale of a model's predictions](../how-to/check-the-scale.md) |
 | combine regression break tests, drift detectors, `corrchange`, and `bocpd` | [Detect a break](../how-to/detect-a-break.md) |
-| look up every diagnostic switch, field name, cost, and threshold | [Is the model working?](../DIAGNOSTICS.md) |
+| look up every diagnostic switch, field name, overhead, and threshold | [Is the model working?](../DIAGNOSTICS.md) |
 | understand diagnostic memories, activation timing, and per-row test streams | [How the diagnostics work](../explanation/how-diagnostics-work.md) |

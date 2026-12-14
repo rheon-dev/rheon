@@ -35,30 +35,29 @@ def _need_polars(who: str) -> None:
 
 
 def output_fields(spec: dict[str, Any]) -> list[str]:
-    """List the names of the fields a spec writes, in order.
+    """Return the field names a spec writes in output order.
 
-    Use it to see a spec's fields before any row is fed: the fields are fixed
-    by the spec. For a whole bank, read
-    :attr:`rheon.polars.ModelBank.output_fields`, and for what each field
-    is, with the values its name encodes, use :func:`output_index`.
+    Use this helper to inspect a spec's fields before feeding any data. For an
+    entire bank, read :attr:`rheon.polars.ModelBank.output_fields`; to inspect
+    each field's metadata and dtype, use :func:`output_index`.
 
     .. rubric:: Parameters
 
     ``spec``
-        A spec, as a builder of :mod:`rheon.spec` returns it.
+        Spec dictionary returned by a builder in :mod:`rheon.spec`.
 
     .. rubric:: Returns
 
-    The field names, in the order the output column holds them.
+    List of field names in the exact order they appear in the output column.
 
     .. rubric:: Raises
 
     ``ValueError``
-        ``spec`` is not a valid spec, with the builders' message. A value
-        that is not a spec at all is told what it lacks, such as
-        ``invalid spec: missing field `name```.
+        If ``spec`` is malformed or fails spec validation.
 
     .. rubric:: Examples
+
+    Inspect the output field names of a two-ridge regression spec:
 
     .. code-block:: python
 
@@ -76,106 +75,93 @@ def output_fields(spec: dict[str, Any]) -> list[str]:
 
     .. rubric:: See also
 
-    - :func:`output_index`, each field with the values its name encodes.
+    - :func:`output_index`, structured metadata table for every field.
     - `OUTPUTS.md
       <https://github.com/rheon-dev/rheon/blob/main/docs/OUTPUTS.md>`_,
-      every model's fields.
+      output field reference across all models.
     """
     return spec_output_fields(_json(spec))
 
 
 def output_index(spec: dict[str, Any]) -> pl.DataFrame:
-    """List every field a spec writes, with the values its name encodes.
+    """Return a Polars frame describing every field a spec writes.
 
-    Use it to reach a field without building its name by hand, by filtering
-    on what the field is about, such as its target, its ridge value and its
-    half-life. For the names alone, use :func:`output_fields`, and for each
-    coefficient's place in a ``coef`` list, :func:`coef_fields`.
+    Use this helper to look up field names by filtering on metadata such as
+    ``kind``, ``target``, ``ridge``, or ``half_life`` rather than assembling
+    names by hand. For bare field names use :func:`output_fields`, and for
+    positions inside ``coef`` lists use :func:`coef_fields`.
 
     .. rubric:: Parameters
 
     ``spec``
-        A spec, as a builder of :mod:`rheon.spec` returns it.
+        Spec dictionary returned by a builder in :mod:`rheon.spec`.
 
     .. rubric:: Returns
 
-    A frame with one row per field, in the output column's order. No two
-    rows hold the same values apart from ``field``, so a filter on the other
-    columns reaches each field alone. Its columns:
+    Polars ``DataFrame`` with one row per field in output order. Every row is
+    uniquely identified by the columns other than ``field``:
 
     ``field``
-        The name, as it appears in the output column.
+        Exact field name in the output column.
     ``kind``
-        What it is: ``pred``, ``resid``, ``sigma``, ``weight_sum``, ``coef``,
-        ``penalty_selected``, ``selected``, a statistic's stem, and so on.
+        Field stem such as ``pred``, ``resid``, ``sigma``, ``weight_sum``,
+        ``coef``, ``penalty_selected``, or ``selected``.
     ``target``
-        The target the field is about, or null.
+        Target column associated with the field, or null.
     ``instance``
-        The instance the field belongs to, by its suffix, as
-        :meth:`~rheon.polars.ModelBank.coef`, :meth:`~rheon.polars.ModelBank.gram`
-        and :meth:`~rheon.polars.ModelBank.closed_groups` name it: ``"@h500"``,
-        or ``""`` for a single instance. Null on a field that chooses across
-        the instances (``emit_selected``, ``emit_averaged``) and on the clocks,
-        which are the spec's own.
+        Instance suffix such as ``"@h500"``, or ``""`` for a single instance
+        (matching :meth:`~rheon.polars.ModelBank.coef`,
+        :meth:`~rheon.polars.ModelBank.gram`, and
+        :meth:`~rheon.polars.ModelBank.closed_groups`). Null on cross-instance
+        selection/averaging fields and spec-level clocks.
     ``half_life``, ``lam``
-        The decay of the instance the field belongs to, filled for a single
-        instance as for a grid. ``half_life`` is the instance's half-life in
-        clock units, in seconds under a duration (``300.0`` for ``"5m"``),
-        ``inf`` for an infinite one, and null under ``lam``. ``lam`` is the
-        spec's ``lam``, and null under a half-life.
+        Instance decay parameters. ``half_life`` is in clock units (seconds for
+        durations such as ``300.0`` for ``"5m"``, ``inf`` for no decay, null
+        under ``lam``); ``lam`` holds the spec's ``lam`` and is null under
+        ``half_life``.
     ``ridge``, ``feature_set``, ``penalty``
-        The grid point: the ridge value, the feature set's name and the
-        lasso penalty, each null where the spec has no such grid.
+        Grid parameters (ridge penalty, feature-set name, lasso penalty), null
+        when the spec has no such grid.
     ``quantile``
-        The level of a ``resid_quantiles``, ``mahal_quantiles``, ``pinball``,
-        ``tdigest``, or ``ddsketch`` field.
+        Quantile level for ``resid_quantiles``, ``mahal_quantiles``,
+        ``pinball``, ``tdigest``, or ``ddsketch`` fields.
     ``coverage``
-        The nominal coverage level of a conformal field (``lo``, ``hi``,
+        Nominal coverage level for conformal fields (``lo``, ``hi``,
         ``coverage``, ``width``, ``winkler``), or null.
     ``lag``
-        The lag, in learned rows, of an ``ew_cov`` ``lag_corr`` field.
+        Lag in learned rows for an ``ew_cov`` ``lag_corr`` field.
     ``component``
-        The principal component of an ``ew_cov`` ``pc<j>_*`` field, or the
-        period of a ``spectral`` ``power_p<k>_<t>`` field, ``k``, its place
-        in ``periods``.
+        Principal-component index for ``pc<j>_*`` fields, or period index ``k``
+        for ``spectral`` ``power_p<k>_<t>`` fields.
     ``state``
-        The hidden state an ``hmm`` posterior is about (``filtered_state<s>``,
+        Hidden-state index for ``hmm`` posteriors (``filtered_state<s>``,
         ``predicted_state<s>``).
     ``class``
-        The class an ``ew_class`` posterior is about (``p_<class>``).
+        Class label for ``ew_class`` posteriors (``p_<class>``).
     ``columns``
-        The columns the field is computed from:
-
-        - one for an ``ew_cov`` mean, variance or standard deviation, for a
-          feature-health field, and for ``bocpd``'s predictive mean of a
-          column (``pred_<column>``);
-        - the pair for a correlation or a covariance, ordered for ``lag_corr``;
-        - every feature for ``mahal``, the principal components and the other
-          fields of ``kmeans``, ``micro``, ``ew_class``, ``hmm``, ``bocpd`` and
-          ``corrchange``;
-        - a block or a pair of blocks for ``deco``.
-
-        Null where no column set describes the field, as for a prediction.
+        Input columns represented by the field (single column for univariate
+        moments, feature health, or ``bocpd`` predictive means; ordered pair for
+        covariances/correlations; all features for ``mahal``, PCA, clustering,
+        and regime outputs; or block names for ``deco``), or null.
     ``dtype``
-        The type the bank declares to Polars before the first row is read:
-        ``f64``, ``bool``, ``list[f64]``, ``list[list[f64]]`` (embargoed
-        ``kalman`` smoothed coefficients and standard errors), ``enum`` (an
-        ``Enum`` of its values in their order: an ``ew_class`` spec's
-        ``classes`` for ``class``, a grid's slots for ``selected_<t>``),
-        ``cat`` (a ``Categorical``: ``withheld_reason``, one dtype whatever
-        reasons a release names), ``i64`` (every integer: a count, a state, a row
-        index, an id or a cluster label), ``clock`` (``scored_clock``,
-        ``learned_clock`` and ``smoothed_for``, in the clock column's own
-        type), or ``list[clock]`` (embargoed ``smoothed_for``).
+        Polars dtype tag declared before reading data: ``f64``, ``bool``,
+        ``list[f64]``, ``list[list[f64]]`` (embargoed ``kalman`` smoothed
+        outputs), ``enum`` (ordered ``Enum`` for ``class`` or ``selected_<t>``),
+        ``cat`` (``Categorical`` for ``withheld_reason``), ``i64`` (counts,
+        states, row indices, ids, cluster labels), ``clock`` (``scored_clock``,
+        ``learned_clock``, ``smoothed_for`` matching the clock column's dtype),
+        or ``list[clock]`` (embargoed or clock-span ``smoothed_for``).
 
     .. rubric:: Raises
 
+    ``ImportError``
+        If Polars is not installed.
     ``ValueError``
-        ``spec`` is not a valid spec, as for :func:`output_fields`.
+        If ``spec`` is malformed or fails spec validation.
 
     .. rubric:: Examples
 
-    This code reads ``df`` from `Example data
+    Look up a grid prediction field using ``df`` from `Example data
     <https://github.com/rheon-dev/rheon/blob/main/docs/EXAMPLE-DATA.md>`_:
 
     .. code-block:: python
@@ -199,89 +185,79 @@ def output_index(spec: dict[str, Any]) -> pl.DataFrame:
 
     .. rubric:: See also
 
-    - :func:`output_fields`, the names alone.
-    - :func:`coef_fields`, each coefficient's place in ``coef``.
+    - :func:`output_fields`, field names alone.
+    - :func:`coef_fields`, positions and unnested names of ``coef`` entries.
     - `OUTPUTS.md
       <https://github.com/rheon-dev/rheon/blob/main/docs/OUTPUTS.md>`_,
-      every model's fields.
+      output field reference across all models.
 
     .. rubric:: Notes
 
-    **Every name follows one grammar, which is stable.** Read left to right, a
-    name is the kind (``pred``, ``abs_resid``, ``lag_corr``), then its
-    qualifier, then the target or the columns it is about, then the grid point
-    after ``__`` and the instance after ``@``. A qualifier is a number glued to
-    the letter that says what it is: ``q`` a quantile level, ``l`` a lag
-    (``abs_resid_q0.05_y``, ``mahal_q0.99``, ``lag_corr_l1_x0_x1``). The grid
-    point uses letters too, ``r`` a ridge and ``p`` a lasso penalty, and the
-    instance ``h``, a half-life. A thing the spec has several of is numbered
-    where it is named, glued to its word: ``pc0_var``, ``filtered_state0``,
-    ``pc0_loading_x1``.
-
-    The table is made by the Rust code that writes the names, so it cannot
-    drift from them.
+    **Field naming grammar.** Names are built directly by the Rust extension so
+    this table cannot drift from runtime output. Reading left to right, each name
+    combines ``kind``, optional qualifier (``q`` quantile, ``l`` lag), target or
+    column names, grid point after ``__`` (``r`` ridge, ``p`` penalty), and
+    instance suffix after ``@`` (``h`` half-life). Indexed families attach their
+    index directly to the stem (``pc0_var``, ``filtered_state0``,
+    ``pc0_loading_x1``).
     """
     _need_polars("rheon.spec.output_index")
     return spec_output_index(_json(spec))
 
 
 def coef_fields(spec: dict[str, Any]) -> pl.DataFrame:
-    """List every coefficient a spec reports, with its place in ``coef`` and its unnested column.
+    """Return a Polars frame mapping every coefficient to its list position and unnested name.
 
-    Use it to reach one coefficient in the nested output without writing
-    its field's name or its position by hand, or to read the column names
-    :meth:`~rheon.polars._frame.LazyFrameRheonNamespace.unnest` gives.
-    For one ``coef`` list's layout alone, use :func:`coef_index`.
+    Use this helper to index a coefficient inside ``coef`` lists across
+    instances or to look up the column names created by
+    :meth:`~rheon.polars._frame.LazyFrameRheonNamespace.unnest`. For a single
+    ``coef`` list's layout without instance columns, use :func:`coef_index`.
 
     .. rubric:: Parameters
 
     ``spec``
-        A spec, as a builder of :mod:`rheon.spec` returns it.
+        Spec dictionary returned by a builder in :mod:`rheon.spec`.
 
     .. rubric:: Returns
 
-    A frame with one row per instance, target, grid point and term. It is
-    empty, with the same columns, for the kinds that report no
+    Polars ``DataFrame`` with one row per instance, target, grid point, and
+    term. Empty (with the same schema) for kinds without fixed-layout
     coefficients (``ew_cov``, ``seqtest``, ``marginal``, ``rcov``,
-    ``corrchange``, ``bocpd`` and ``audit``), and for ``micro``, whose
-    ``coef`` has no fixed layout. Its columns:
+    ``corrchange``, ``bocpd``, ``audit``, and ``micro``). Columns:
 
     ``field``
-        The ``coef`` list the coefficient sits in: ``coef``, or
-        ``coef@h500`` for each half-life's instance.
+        ``coef`` list field name (``coef``, or ``coef@h500`` on a half-life
+        grid).
     ``position``
-        Its index in that list.
+        Zero-based index inside that ``coef`` list.
     ``name``
-        The column
-        :meth:`~rheon.polars._frame.LazyFrameRheonNamespace.unnest` gives
-        it: ``coef_{target}_{term}{combo}{instance}``, so
-        ``coef_y_x1__r0.5@h500`` sits beside ``pred_y__r0.5@h500``. The
-        ``coef_`` prefix and the target are there because a bare ``x1``
-        would collide with the feature column of that name in the same
-        frame. :func:`deco`'s are ``coef_{entry}{instance}``, its entry
-        ``rho`` or a block or pair of blocks (``coef_tech``,
-        ``coef_tech_banks``).
+        Column name emitted by
+        :meth:`~rheon.polars._frame.LazyFrameRheonNamespace.unnest`:
+        ``coef_{target}_{term}{combo}{instance}`` (for example
+        ``coef_y_x1__r0.5@h500``), or ``coef_{entry}{instance}`` for
+        :func:`deco`.
     ``target``, ``instance``, ``half_life``, ``lam``, ``ridge``, ``feature_set``, ``penalty``
-        As :func:`output_index` reports them. ``target`` is
-        :func:`ew_class`'s label column, a :func:`deco` entry, and null for
-        a :func:`kmeans` center and an :func:`hmm` state, which belong to no
-        target.
-    ``cluster``, ``state``, ``class``
-        The :func:`kmeans` center, the :func:`hmm` state or the
-        :func:`ew_class` class whose coordinates the entry holds, and null
-        for every other kind.
+        Same metadata columns as :func:`output_index` (``target`` holds the
+        label column for :func:`ew_class`, entry name for :func:`deco`, and null
+        for :func:`kmeans` and :func:`hmm`).
+    ``cluster``, ``state``, ``class``, ``arm``
+        Entity identifier for :func:`kmeans` centers, :func:`hmm` states,
+        :func:`ew_class` classes, or bandit arms; null for other kinds.
     ``term``
-        ``"intercept"``, a feature name, ``"level"`` or ``"trend"`` for
-        :func:`holt`, or ``"rho"`` for :func:`deco`.
+        Term label: ``"intercept"``, a feature name, ``"level"`` / ``"trend"``
+        for :func:`holt`, or ``"rho"`` for :func:`deco`.
 
     .. rubric:: Raises
 
+    ``ImportError``
+        If Polars is not installed.
     ``ValueError``
-        ``spec`` is not a valid spec, as for :func:`output_fields`.
+        If ``spec`` is malformed or fails spec validation.
 
     .. rubric:: Examples
 
-    This code reads ``df`` from `Example data
+    Locate a slope inside a half-life-by-ridge grid using ``df`` from
+    `Example data
     <https://github.com/rheon-dev/rheon/blob/main/docs/EXAMPLE-DATA.md>`_:
 
     .. code-block:: python
@@ -306,18 +282,18 @@ def coef_fields(spec: dict[str, Any]) -> pl.DataFrame:
 
     .. rubric:: See also
 
-    - :func:`coef_index`, one ``coef`` list's layout.
-    - :func:`output_index`, every field with the values its name encodes.
-    - :meth:`~rheon.polars._frame.LazyFrameRheonNamespace.unnest`, which
-      writes these columns.
+    - :func:`coef_index`, single-list layout shared across instances.
+    - :func:`output_index`, metadata table for every output field.
+    - :meth:`~rheon.polars._frame.LazyFrameRheonNamespace.unnest`, which emits
+      the named columns.
 
     .. rubric:: Notes
 
-    The table is made by the Rust code that names the fields, from the
-    order the models lay the list out in. That order is the intercept first
-    when the spec has one, then every feature, each target and grid point
-    in turn, in the order the ``pred`` fields are declared. A feature
-    outside a feature set reads zero.
+    Generated directly from the Rust layout rules so indices cannot drift from
+    runtime output. Entries appear in declaration order across targets and grid
+    points (intercept first when present, then features; features excluded from
+    a feature set read ``0.0``). The ``coef_`` prefix and target prevent
+    collisions with input feature columns after unnesting.
     """
     _need_polars("rheon.spec.coef_fields")
     return spec_coef_fields(_json(spec))
@@ -354,52 +330,37 @@ def _coef_index_schema() -> pl.Schema:
 
 
 def coef_index(spec: dict[str, Any]) -> pl.DataFrame:
-    """List the layout of a spec's ``coef`` lists, one row per position.
+    """Return a Polars frame giving the shared position layout of a spec's ``coef`` lists.
 
-    Use it to find which position of a ``coef`` list holds a coefficient.
-    Every instance's list has this layout. :func:`coef_fields` is the same
-    table for each instance, with the field each list sits in and the
-    column each entry unnests to.
+    Use this helper to find which position inside any instance's ``coef`` list
+    holds a given coefficient. For the per-instance field names and unnested
+    column names, use :func:`coef_fields`.
 
     .. rubric:: Parameters
 
     ``spec``
-        A spec, as a builder of :mod:`rheon.spec` returns it.
+        Spec dictionary returned by a builder in :mod:`rheon.spec`.
 
     .. rubric:: Returns
 
-    A frame with one row per position. ``coef`` is flat: for each target
-    and grid point in turn, its terms in order. The frame maps ``position``
-    to ``target``, the grid point's ``ridge``, ``feature_set`` and
-    ``penalty``, and ``term``: ``"intercept"``, a feature name, or
-    ``"level"`` or ``"trend"`` for :func:`holt`.
-
-    - For :func:`kmeans` the entries are the centers, so ``cluster`` reads
-      ``0``, ``1``, and so on, and ``term`` is the feature whose coordinate
-      the position holds.
-    - For :func:`hmm` an entry is a state, in ``state``, and for
-      :func:`ew_class` a class, in ``class``.
-    - For :func:`deco` an entry is ``rho``, or a block or a pair of blocks,
-      in ``target``, and ``term`` reads ``"rho"``.
-
-    It is empty, with the same columns, for a spec with no fixed layout to
-    index, as :func:`coef_fields` is:
-
-    - ``ew_cov``, which has no coefficients;
-    - ``seqtest``, which reports evidence;
-    - ``micro``, whose ``coef`` has as many entries as there are established
-      summaries;
-    - ``marginal``, ``rcov``, ``corrchange``, ``bocpd`` and ``audit``, which
-      report none.
+    Polars ``DataFrame`` with one row per position, mapping ``position`` to
+    ``target``, ``ridge``, ``feature_set``, ``penalty``, ``cluster``, ``state``,
+    ``class``, ``arm``, and ``term`` (``"intercept"``, feature name, ``"level"``
+    / ``"trend"`` for :func:`holt`, or ``"rho"`` for :func:`deco`). Empty with
+    the same schema for specs without a fixed ``coef`` layout (``ew_cov``,
+    ``seqtest``, ``micro``, ``marginal``, ``rcov``, ``corrchange``, ``bocpd``,
+    and ``audit``).
 
     .. rubric:: Raises
 
+    ``ImportError``
+        If Polars is not installed.
     ``ValueError``
-        ``spec`` is not a valid spec, as for :func:`output_fields`.
+        If ``spec`` is malformed or fails spec validation.
 
     .. rubric:: Examples
 
-    This code reads ``df`` from `Example data
+    Look up a coefficient position using ``df`` from `Example data
     <https://github.com/rheon-dev/rheon/blob/main/docs/EXAMPLE-DATA.md>`_:
 
     .. code-block:: python
@@ -421,9 +382,8 @@ def coef_index(spec: dict[str, Any]) -> pl.DataFrame:
 
     .. rubric:: See also
 
-    - :func:`coef_fields`, the same for each instance, with each entry's
-      column name.
-    - :func:`output_index`, every field with the values its name encodes.
+    - :func:`coef_fields`, per-instance field names and unnested column names.
+    - :func:`output_index`, metadata table for every output field.
     """
     _need_polars("rheon.spec.coef_index")
     import polars as pl

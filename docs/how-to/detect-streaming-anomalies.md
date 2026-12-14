@@ -9,7 +9,7 @@ Prepare the environment and choose the right detector for your input stream:
 
 - rheon installed with Polars, plus NumPy to generate the synthetic example streams.
 - One or more numeric [features](../GLOSSARY.md#the-model-bank-and-what-it-reads). Neither detector takes `targets`, `half_life`, or `lam`.
-- Expected feature ranges for `half_space_trees` (`limits`), or binary `0`/`1` weights if you pass a `weight` column to `random_cut_forest`.
+- Optional feature ranges for `half_space_trees` (`limits`, learned from the first window when omitted), or binary `0`/`1` weights if you pass a `weight` column to `random_cut_forest`.
 - A [clock](../GLOSSARY.md#time) column and `gap_cap` if you use `random_cut_forest` with `shingle_size > 1` across session or feed gaps.
 
 ## Score non-Gaussian anomalies with both tree ensembles
@@ -185,7 +185,7 @@ Both detectors forget through fixed-size windows rather than exponential decay, 
 |---|---|---|
 | `limits` (`half_space_trees`) | `None` (learned from the first window) | Optional `(lo, hi)` workspace interval per column. Omitted columns learn bounds from the withheld first window; explicit `limits` fix bounds upfront and warn once if first-window values fall outside them. |
 | `window_rows` (`half_space_trees`) | `250` | Positive-weight rows per tumbling window. Also sets how many initial rows are withheld with `below_warm_rows`. |
-| `window_size` (`half_space_trees`) | off | The tumbling window as a span of the clock (a number of units, or a duration such as `"1h"`) in place of `window_rows`, refused beside it. The first window starts at the first learned row; a row at least one window past the start swaps the profiles before it is scored. |
+| `window_size` (`half_space_trees`) | off | The tumbling window as a span of the clock (a number of units, or a duration such as `"1h"`) in place of `window_rows`, refused beside it. The first window starts at the first learned row; a row at least one window past the start swaps the profiles before it is evaluated. |
 | `height` (`half_space_trees`) | `8` (`1` to `16`) | Depth of each full binary tree. Deeper trees separate finer regions but double node memory per extra level. |
 | `n_trees` | `10` (`half_space_trees`), `40` (`random_cut_forest`) | Ensemble size. More trees reduce score variance across random splits while scaling work and state linearly. |
 | `tree_size` (`random_cut_forest`) | `256` (at least `2`) | Points held in each tree's FIFO sliding ring before evicting the oldest point. Larger rings retain longer history at higher memory cost. |

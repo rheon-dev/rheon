@@ -8,12 +8,12 @@ Cluster streaming rows whose groups differ in weight, spread, or orientation wit
 Prepare the environment and feature scale before fitting `gmm`:
 
 - rheon installed with Polars, plus NumPy to generate the example Parquet files.
-- Clock-ordered numeric columns ([clock](../GLOSSARY.md#time)). Under the default `reg_covar="scale"`, `gmm` sizes its covariance floor to `1e-6` times each feature's start-buffer variance (`"diag"`, `"tied"`, `"full"`) or the mean variance (`"spherical"`). Small-scale series such as raw basis-point returns start without manual rescaling; pass a numeric `reg_covar` to use scikit-learn's absolute variance floor.
+- Clock-ordered numeric columns ([clock](../GLOSSARY.md#time)). Under the default `reg_covar="scale"`, `gmm` sizes its covariance floor to `1e-6` times each feature's start-buffer variance (`"diag"`, `"tied"`, `"full"`) or the mean variance (`"spherical"`). Small-scale series such as raw basis-point returns start without manual rescaling. Pass a numeric `reg_covar` to use scikit-learn's absolute variance floor.
 - Familiarity with [`rheon.spec.gmm`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.gmm) and its equations in [MODELS.md](../models/clustering.md#gmm--a-gaussian-mixture-by-online-em).
 
 ## Fit the mixture and choose its shape
 
-On each row, `gmm` emits the highest-likelihood component (`cluster`), per-component posterior probabilities (`p_<j>`), and the mixture log-density (`loglik`), all evaluated before learning that row. Because mean `loglik` is strictly out-of-sample, it compares different component counts and covariance shapes fairly on the same stream—higher values indicate a better density fit to unseen rows.
+On each row, `gmm` emits the highest-likelihood component (`cluster`), per-component posterior probabilities (`p_<j>`), and the mixture log-density (`loglik`), all evaluated before learning that row. Because mean `loglik` is strictly out-of-sample, it compares different component counts and covariance shapes fairly on the same stream — higher values indicate a better density fit to unseen rows.
 
 1. **Set `features` and `n_components`** to the columns and cluster count to evaluate.
 2. **Choose `covariance_type`:** `"full"` (default) for arbitrarily tilted ellipses, `"diag"` for axis-aligned spreads, `"spherical"` for round clusters, or `"tied"` for one shared covariance matrix across all components. Under `"tied"`, rheon accumulates the shared covariance directly as the weighted sum of within-component covariances, keeping it numerically accurate even when cluster centers sit many orders of magnitude apart.
@@ -96,7 +96,7 @@ for r in found.iter_rows(named=True):
 2: weight 0.21, mean (2.02, 4.02), variances 1.01 and 0.17, covariance -0.06
 ```
 
-Every weight, mean, and variance recovers the planted mixture—including cluster 1's off-diagonal covariance (`1.81` vs. planted `1.8`). Components are ordered by descending weight at initialization and keep those indices throughout the run.
+Every weight, mean, and variance recovers the planted mixture — including cluster 1's off-diagonal covariance (`1.81` vs. planted `1.8`). Components are ordered by descending weight at initialization and keep those indices throughout the run.
 
 ## Flag the rows that no component describes
 
@@ -150,7 +150,7 @@ Configure mixture component count, covariance geometry, initialization gates, an
 | one component's weight decays toward `0` under finite `half_life` | that cluster stopped receiving rows | no action required; the component regains weight if rows return near it |
 | one component spans two distinct clusters | initial EM merged them | increase `n_init` for more starting attempts and compare `loglik` |
 
-For distance-only clustering without covariance matrices, switch to `kmeans` in [Keep `kmeans` centers on the data](keep-kmeans-centers-on-the-data.md); for single-Gaussian Mahalanobis screening use [Flag joint outliers](flag-joint-outliers.md), or use non-parametric trees in [Detect streaming anomalies](detect-streaming-anomalies.md) when normal data are non-Gaussian.
+For distance-only clustering without covariance matrices, switch to `kmeans` in [Keep `kmeans` centers on the data](keep-kmeans-centers-on-the-data.md). For single-Gaussian Mahalanobis screening, use [Flag joint outliers](flag-joint-outliers.md), or switch to non-parametric trees in [Detect streaming anomalies](detect-streaming-anomalies.md) when normal data are non-Gaussian.
 
 ## Next steps
 
@@ -159,4 +159,4 @@ Extend this workflow with related guides and references:
 - [`gmm` in MODELS.md](../models/clustering.md#gmm--a-gaussian-mixture-by-online-em) — online EM equations, initialization criteria, and memory bounds.
 - [`gmm` in OUTPUTS.md](../OUTPUTS.md#gmm) — exact field names, dtypes, and withholding rules.
 - [Keep `kmeans` centers on the data](keep-kmeans-centers-on-the-data.md) — compare distance-based clustering and density micro-clusters.
-- [Detect streaming anomalies](detect-streaming-anomalies.md) — score non-Gaussian and sequence anomalies with `half_space_trees` and `random_cut_forest`.
+- [Detect streaming anomalies](detect-streaming-anomalies.md) — detect non-Gaussian and sequence anomalies with `half_space_trees` and `random_cut_forest`.

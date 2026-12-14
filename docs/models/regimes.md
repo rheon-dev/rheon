@@ -80,12 +80,12 @@ Guides and related tools:
 
 - Interpret log-wealth thresholds in [Read a sequential test](../how-to/read-a-sequential-test.md).
 - Compare two bank specs row by row with `a` and `b` in [Compare two models](../how-to/compare-two-models.md#read-the-comparison-on-every-row).
-- [`rp.eval.seqtest`](https://rheon-dev.github.io/rheon/eval.html#rheon.polars.eval.seqtest): bit-identical Polars expression over an in-memory frame.
+- [`rp.eval.seqtest`](https://rheon-dev.github.io/rheon/eval.html#rheon.polars.eval.seqtest): Polars expression over an in-memory frame that matches to the bit.
 - [`rp.eval.compare_specs`](https://rheon-dev.github.io/rheon/eval.html#rheon.polars.eval.compare_specs): multi-spec evaluation table.
 
 #### Notes
 
-**Closed-form parity.** Whenever `max(0, …)` never binds on a side, wealth equals the Beta(½, ½) mixture `2ⁿ B(n⁺+½, n⁻+½) / π`, verified directly in the test suite alongside bit-for-bit parity with `rp.eval.seqtest`.
+**Closed-form parity.** Whenever `max(0, …)` never binds on a side, wealth equals the Beta(½, ½) mixture `2ⁿ B(n⁺+½, n⁻+½) / π`. The test suite verifies this closed form alongside parity to the bit with `rp.eval.seqtest`.
 
 ### `corrchange` — has the correlation structure changed?
 
@@ -129,7 +129,9 @@ $$
 
 `crit` reads a pre-simulated Gaussian finite-sample table (correlation-invariant): the asymptotic Kolmogorov quantile minus `0.5826/√T` failed at `T ≤ 200` (flagging `20%` of stable spans when bandwidth reached half the span). Linearized partial sums of `ξ` share the same limit without the paper's raw `max_j (j/√T)·|ρ̂_j − ρ̂_T| / D̂`. That raw form fluctuates near `±1` at two rows and flagged `26%` of stable `100`-row spans at `ρ = 0.9`. A pair flags only if the matching CUSUM of `x̃² − ỹ²` (scale-ratio stability) stays below `crit`. Otherwise the flag is withheld as `scale_ratio_moved`.
 
-`kind="sequential"` implements Wied and Galeano (2013). Each cycle treats `window_rows` rows as stable history (estimating $\hat{\rho}_h$, its lag-0 influence variance, and its Bartlett autocorrelation ratio), then monitors up to `monitor_rows` subsequent rows before beginning a new history on a flag or cycle completion. On monitored row $k \ge 4$, Fisher-transformed deviations use exact finite-sample information ($I_h = m - 3$, $I_k = k - 3$), finite-sample debiased pooled lag-0 variance scaled by the history's Bartlett autocorrelation ratio, and exact Student-$t$ supremum inflation at the pooled Satterthwaite degrees of freedom $\nu_{\text{pool}}(k)$:
+`kind="sequential"` implements Wied and Galeano (2013). Each cycle treats `window_rows` rows as stable history, estimating $\hat{\rho}_h$, its lag-0 influence variance, and its Bartlett autocorrelation ratio. It then monitors up to `monitor_rows` subsequent rows before beginning a new history on a flag or cycle completion.
+
+On monitored row $k \ge 4$, Fisher-transformed deviations use exact finite-sample information ($I_h = m - 3$, $I_k = k - 3$) and finite-sample debiased pooled lag-0 variance scaled by the history's Bartlett autocorrelation ratio. Both $\hat{\rho}_k$ and $\hat{\rho}_h$ clamp symmetrically to the monitored row's resolution cap $\pm(1 - 1 / (2k))$ before $\operatorname{atanh}$, eliminating near-collinear false alarms from one-sided clamping while still flagging genuine drops. The statistic scales by the exact Student-$t$ supremum inflation $\operatorname{infl}(\nu_{\text{pool}}(k), \alpha_{\text{pair}})$, solved by inverting the alternating tail series $4\sum_{j \ge 0} (-1)^j P\bigl(T_{\nu_{\text{pool}}} > (2j + 1)c\bigr) = \alpha_{\text{pair}}$ at the pooled Satterthwaite degrees of freedom $\nu_{\text{pool}}(k)$:
 
 $$
 \begin{aligned}
@@ -139,7 +141,7 @@ w(b) &= (1 + b)\left(\frac{b}{1 + b}\right)^\gamma, \qquad \gamma = \text{bounda
 \end{aligned}
 $$
 
-Rows flag when `stat` exceeds `crit`. Whereas the paper's raw detector $(k/\sqrt{m})\cdot|\hat{\rho}_k - \hat{\rho}_h| / \hat{D}$ flagged `25%`–`33%` of null cycles immediately at $\gamma = 0.45$, this Fisher-scaled, pooled-variance form holds empirical family-wise size near or below nominal $\alpha$ across short histories, heavy tails, and wide feature sets.
+Rows flag when `stat` exceeds `crit`. Centered fourth co-moments update in $O(1)$ per row. Whenever monitored rows approach collinearity ($1 - \hat{\rho}_k^2 \le 10^{-5}$), the detector falls back in constant time to the history's debiased scale (using a two-pass rescaled pass only on non-finite overflow) so genuine moves into collinearity still flag. Whereas the paper's raw detector $(k/\sqrt{m})\cdot\lvert\hat{\rho}_k - \hat{\rho}_h\rvert / \hat{D}$ flagged `25%`–`33%` of null cycles immediately at $\gamma = 0.45$, this Fisher-scaled, pooled-variance form holds empirical family-wise size near or below nominal $\alpha$ across short histories, heavy tails, and wide feature sets.
 
 Every `kind` accepts clock spans via `window_size` (and `monitor_span`) in place of row counts, testing each span at its actual row count and rescaling the window critical value to the current two window sizes.
 
@@ -149,7 +151,7 @@ See *The long-run deviation*, *The monitor test*, *The sequential test*, and *Th
 
 #### Example
 
-**Detect a correlation break soon after it starts.** Two series stay uncorrelated until row `2,200`, then jump to correlation `0.7`. `kind="sequential"` flags the break `95` rows later with zero false alarms beforehand:
+**Detect a correlation break soon after it starts.** Two series stay uncorrelated until row `2,200`, then jump to correlation `0.7`. `kind="sequential"` flags the break at row `2,295` (`95` rows after the step) with zero false alarms before row `2,200`:
 
 ```python
 import numpy as np
@@ -231,13 +233,15 @@ With clock-based `hazard` (`τ` in clock units, rows without a clock, or a durat
 
 Setting `hazard_kind="neg_binomial"` models run length as negative binomial on `{k, k + 1, ...}` with shape `hazard_k >= 1` and per-row probability `hazard_p` in `(0, 1]`. Its hazard `H(r) = P(L = r + 1) / P(L >= r + 1)` equals `0` while `r + 1 < hazard_k` and approaches `hazard_p` as a regime ages. This reduces early false alarms, with `hazard_k = 1` recovering constant hazard `1 / hazard_p`.
 
-Supplying `obs_var` (scalar or per-feature known variance) selects a per-feature normal-normal conjugate model using `mean_prior` and `covariance_prior` as the unknown mean's prior. When priors are omitted, `warm_rows` defaults to `2` regardless of dimension `d`. Without `obs_var`, unknown-covariance warm-up defaults to Kish count `9` (variance relative standard error `1/2`), plus more than `d + 1` rows under `covariance_type="full"` for positive definiteness. Mean-only warm-up defaults to `d + 2` rows.
+**Birth-level prior (`prior_level`, `mean_precision_prior`).** When `mean_prior` is omitted, `prior_level` defaults to `"birth"`. Each newborn run ($r = 0$) centers on the stream's posterior predictive mean at birth, $\mathcal{N}(\text{level}_{\text{now}}, \sigma^2 / \kappa_0)$, so a traveling level never blinds future breaks. Supplying `mean_prior` implies `prior_level="fixed"`, which shares one global prior mean across every run (Adams and MacKay 2007). Passing `prior_level="birth"` beside `mean_prior` is refused. `mean_precision_prior` ($\kappa_0$) defaults to `0.01` rows of prior weight, letting newborn runs accept larger level shifts while tightening around the prior mean as $\kappa_0$ grows.
 
-Active runs are bounded by `max_state_bytes` (default `256 KB`, at most `max_total_bytes`) per group. Whenever pruning and folding leave more runs than the cap allows, lowest-mass runs are dropped (preserving run `0` and the heaviest run), matching the `prune_below` approximation.
+**Known variance (`obs_var`) and warm-up.** Supplying `obs_var` (scalar or per-feature known variance) selects a per-feature normal-normal conjugate model using `mean_prior` and `covariance_prior` as the unknown mean's prior. When priors are omitted, `warm_rows` defaults to `2` regardless of dimension `d`. Without `obs_var`, unknown-covariance warm-up defaults to Kish count `9` (variance relative standard error `1/2`), plus more than `d + 1` rows under `covariance_type="full"` for positive definiteness. Mean-only warm-up defaults to `d + 2` rows.
+
+**Memory cap (`max_state_bytes`).** Active runs are bounded by `max_state_bytes` (default `256 KiB`, at most `max_total_bytes`) per group, sizing runs at `8 (3 + 4d)` bytes under `"diag"` with `prior_level="birth"` and `8 (3 + 3d)` under `"fixed"`. Whenever pruning and folding leave more runs than the cap allows, lowest-mass runs are dropped (preserving run `0` and the heaviest run), matching the `prune_below` approximation.
 
 #### Example
 
-**Date a volatility regime shift via `run_mode`.** Spread quadruples at row `1,000`. `run_mode` detects the break nine rows later and pins its origin to row `1,001` as evidence accumulates:
+**Date a volatility regime shift via `run_mode`.** Spread quadruples at row `1,000`. `run_mode` detects the break at row `1,009` and pins its origin to row `1,001` as evidence accumulates:
 
 ```python
 import numpy as np
@@ -297,7 +301,7 @@ Online Gaussian hidden Markov model filtering latent regime probabilities and st
 
 | property | specification |
 |---|---|
-| **Use when** | A stream cycles among a known number of recurring latent Gaussian regimes with sticky state transitions; use [`ew_class`](clustering.md#ew_class--gaussian-classification-on-ew_cov-moments) when labels are observed or [`bocpd`](#bocpd--how-long-has-this-regime-lasted) for open-ended breaks. |
+| **Use when** | A stream cycles among a known number of recurring latent Gaussian regimes with sticky state transitions; use [`ew_class`](clustering.md#ew_class--gaussian-classification-on-ew_cov-moments) when class values are observed or [`bocpd`](#bocpd--how-long-has-this-regime-lasted) for open-ended breaks. |
 | **Inputs & outputs** | `features` (no `targets`), `n_components` → `filtered_state<j>`, `predicted_state<j>`, `state`, `loglik`, `coef`, optional `smoothed_state<j>` and `smoothed_for`. |
 | **Cost & state** | $O(K^2 + K d^2)$ (`d >= 13` Cholesky fast path) or $O(K d^3)$ (`d < 13`, `"full"`); $O(K^2 + K d^2)$ state (+ smoother ring). |
 | **Decay & window** | `half_life` decays transition counts and state moments toward stabilized prior `Psi`; refuses `window_size`. |
@@ -340,7 +344,11 @@ Under `"tied"` or `learn = False`, `Σ_l = M_l + ω_l·I` using fading ridge `ω
 
 **Partial learning and conjugate priors.** `params` accepts any subset of `"tmc"` (`"t"` transitions, `"m"` means, `"c"` covariances, or `""` to freeze all parameters). `'s'` is refused because initial state probabilities are uniform `1 / n_components`. With supplied `means` and `covs`, `means_weight` sets prior weight in rows (`1.0` default), and `covariance_prior`/`covariance_weight` specify conjugate covariance priors (mutually exclusive with `prior_rows`).
 
-**Fixed-lag smoothing.** Setting `smooth_lag = L` (`≥ 1` learned row) buffers `L` likelihood vectors and emits `smoothed_state0 .. smoothed_state{K-1}` alongside `smoothed_for` (clock dtype) once `L` rows arrive. Under `embargo`, a single arriving row can release `0`, `1`, or many held rows, switching `smoothed_state<j>` to `List(Float64)` and `smoothed_for` to `List(<clock>)` (null when zero rows release). Smoothed posteriors never feed back into filtering. Backward steps use each lagged row's own `Π(z)` under `tvtp_coef` (stored in the ring) or the current learned matrix otherwise, anchored at the filter's forward posterior. Ring size (`8·K·(2·L + 2) + 16·L` bytes, plus `8·K²·L` under `tvtp_coef`) is validated upfront against `max_state_bytes` (`256 KB` default, at most `max_total_bytes`, bounding the smoother alone).
+**Fixed-lag smoothing (`smooth_lag`, `smooth_span`).** Setting `smooth_lag = L` (`≥ 1` learned row) buffers `L` likelihood vectors and emits `smoothed_state0 .. smoothed_state{K-1}` alongside `smoothed_for` (clock dtype) once `L` rows arrive. Under `embargo`, a single arriving row can release `0`, `1`, or many held rows, switching `smoothed_state<j>` to `List(Float64)` and `smoothed_for` to `List(<clock>)` (null when zero rows release). Smoothed posteriors never feed back into filtering. Backward steps use each lagged row's own `Π(z)` under `tvtp_coef` (stored in the ring) or the current learned matrix otherwise, anchored at the filter's forward posterior.
+
+Setting `smooth_span = D` replaces row lag with a span of clock units (or a duration on temporal clocks). Each learned row at stamp `p` emits its smoothed probabilities once the model's aged clock reaches `p + D`, emitting `List(Float64)` and `List(<clock>)` in release order. Zero-weight rows do not drain closed spans, while breaks and resets (`session_gap="reset"` or step-back resets) close open rows with the observations learned so far. Under `embargo`, `smooth_span` must exceed the embargo.
+
+Smoother ring bytes count `8·K·(2·L + 2) + 16·L` under `smooth_lag` or `16·K + 40` per row under `smooth_span`, plus `8·K²` per buffered row under `tvtp_coef`. These bytes check against `max_state_bytes` (`256 KiB` default, at most `max_total_bytes`) using overflow-safe sizing and fallible allocation so oversized specs refuse upfront.
 
 **Stabilized covariance forgetting (`"full"`, `"diag"`, `"spherical"` with `learn = True`).** Plain exponential forgetting lets an unvisited state's covariance collapse onto its next single observation, preventing returning regimes from being recognized. Instead, `hmm` uses stabilized forgetting (Kulhavý and Zarrop, "On a general concept of forgetting", Int. J. Control 58(4), 1993) toward a prior target `Ψ` worth `P₀ = prior_rows` rows (default equal to feature count):
 
@@ -490,7 +498,7 @@ $$
 
 #### The kernels, and a temporal clock
 
-Specify kernels either as decay rates per clock unit (`kernel_decays=[1.0, 5.0]`) or half-lives (`kernel_half_lives=[0.5, 2.0]`, where `β = ln 2 / half-life`). On temporal clocks, pass half-lives as durations alongside `window_size` and `gap_cap` (for example, `kernel_half_lives=["500ms", "2s"]`, `window_size="5m"`, `gap_cap="1h"`). Temporal clocks convert nanosecond differences to seconds, agreeing bit-for-bit with an equivalent numeric-second clock on exact binary fractions (like quarter seconds) and within `1e-13` otherwise. **On temporal clocks, output rates are always per second** (matching `holt`'s trend): `intensity` and `mu` are events per second, while branching ratios `alpha` are dimensionless counts. Term names preserve the input convention (`alpha_<j>_beta2` for decays, `alpha_<j>_h500ms` for half-lives).
+Specify kernels either as decay rates per clock unit (`kernel_decays=[1.0, 5.0]`) or half-lives (`kernel_half_lives=[0.5, 2.0]`, where `β = ln 2 / half-life`). On temporal clocks, pass half-lives as durations alongside `window_size` and `gap_cap` (for example, `kernel_half_lives=["500ms", "2s"]`, `window_size="5m"`, `gap_cap="1h"`). Temporal clocks convert nanosecond differences to seconds, matching an equivalent numeric-second clock to the bit on exact binary fractions (like quarter seconds) and within `1e-13` otherwise. **On temporal clocks, output rates are always per second** (matching `holt`'s trend): `intensity` and `mu` are events per second, while branching ratios `alpha` are dimensionless counts. Term names preserve the input convention (`alpha_<j>_beta2` for decays, `alpha_<j>_h500ms` for half-lives).
 
 #### Example
 
@@ -547,13 +555,15 @@ Related event and regime models:
 
 **Identification gate (`not_identified`).** Identical-timestamp nodes make `G` ill-conditioned (near `1e14`), and unexcited nodes yield zero columns in `G`. Intensities withhold as `withheld_reason = "not_identified"` whenever a diagonally scaled pivot of `G` falls below `1e-10`. Under hard windows, intensities withhold identically whenever a node holds zero prior events (tracked via exact event counts, zeroing cleared sums on last-event exit).
 
+**Noise gate (`max_error_inflation`, `error_inflation_form`).** Under the default `error_inflation_form="bound"`, each node withholds intensity as `above_max_error_inflation` until $\sqrt{1 + p / (n - p - 1)} \le \texttt{max\_error\_inflation}$ (default $\sqrt{2}$, infinite while $n \le p + 1$), where $p = 1 + D' U$ counts parameters for active nodes $D'$ and $n$ is the effective event count. Without decay or under a window, $n = (\sum m)^2 / \sum m^2$ is mark-weighted Kish size. Under exponential decay ($\gamma = \ln 2 / \texttt{half\_life}$), tracking $Q_2 = \sum w^2 m^2$ alongside $b_0 = \sum w m$, $Q = \sum w m^2$, and $G_{00} = \int w\,dt$ gives $n = \min\bigl(b_0^2 / Q_2,\; (2 / (2 - \gamma G_{00})) \cdot b_0^2 / Q\bigr)$, matching Kish size in steady state and decaying smoothly to zero during silence. Under `error_inflation_form="in_sample"`, the gate checks $\sqrt{1 + p / n}$ with $n = b_0^2 / Q$.
+
 **Event windows and clock windows.** `window_events = W` keeps the last `W` event rows, and `window_size = D` keeps events in `(T − D, T]` (mutually exclusive). `window_size` accepts numeric clock units, row counts without a clock, or durations, observing quiet intervals without distorting exposure. Exiting rows reverse their exact contribution via two-block excitation sums without growing-exponential rescaling. Subtracting a mark rounds near `ε` times its square, so sums rebuild from the ring whenever an exiting squared mark exceeds `2^25` times the node's remaining sum. That removes all drift from a `1e8` mark (which otherwise skewed intensities up to `6.9×`). Storing inter-row gaps rather than cumulative float timestamps preserves small `0.25` steps even past `1e16` (`1e16 + 0.25` rounds to `1e16`). Hard-window fits match `tick` within `1e-14`.
 
 **Window boundary (`closed`).** Eviction uses exact raw timestamps matching Polars' `rolling_*_by(closed=)`: `closed = "right"` (default) keeps `(T − D, T]` (dropping age `D`), `closed = "both"` keeps `[T − D, T]`, and `"left"`/`"none"` are refused.
 
 **Window weights.** Under a window, `weight_sum` and `min_weight` reflect event-row weights prior to the current row's eviction (matching pre-decay weights). Non-event rows are neither stored nor counted. Ensure `min_weight` does not exceed the maximum weight a window can hold.
 
-**Memory bounds (`max_state_bytes`).** Window rows take `8 (2 + D + k)` bytes (`40` bytes for `1` node, `2` decays), plus `32` bytes per timestamp under `window_size`. With `window_events`, state validates upfront against `max_state_bytes` (`256 KB` default, at most `max_total_bytes`), warning past half and refusing past the cap. Default `256 KB` holds ~`6,551` rows (`1` node, `2` decays) or `3,273` (`2` nodes, `3` decays). With `window_size`, live bytes are checked per row: warning once past half and stopping with an error before exceeding the cap. Specs exceeding the cap with zero events are refused upfront.
+**Memory bounds (`max_state_bytes`).** Window rows take `8 (2 + D + k)` bytes (`40` bytes for `1` node, `2` decays), plus `32` bytes per timestamp under `window_size`. With `window_events`, state validates upfront against `max_state_bytes` (`256 KiB` default, at most `max_total_bytes`), warning past half and refusing past the cap. Default `256 KiB` holds ~`6,551` rows (`1` node, `2` decays) or `3,273` (`2` nodes, `3` decays). With `window_size`, live bytes are checked per row: warning once past half and stopping with an error before exceeding the cap. Specs exceeding the cap with zero events are refused upfront.
 
 ## Where to go next
 

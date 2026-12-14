@@ -274,8 +274,8 @@ tests hold some of these defaults to what they are for:
 | every default a builder leaves to Rust, `min_weight`'s per-kind rule included | Rust | the snapshot's `[resolved defaults]`; `tests/test_spec_defaults.py` holds MODELS.md's warm-up tables to it |
 | the solve cadence of `ewridge`, `lasso`, `huber` and `quantile`: by weight, `half_life/50` of clock in steady state | Rust | `[resolved defaults]` (`solve_every`, `solve_share`); `tests/test_solve_cadence.py` measures it |
 | the clock settings, the readiness gates, and `min_weight`'s count floor | Rust | `[resolved defaults]`; `crates/rheon-polars/tests/spec_defaults.rs` |
-| `standardize`: true for `kalman`, `sgd`, `pa`, `kmeans` and `micro`, false for `ewridge`, `huber` and `quantile`; `lasso` has no such keyword | Python | the snapshot |
-| `average_eta = 1.0` | Rust | `[resolved defaults]`; `spec_defaults.rs` |
+| `standardize`: true for `kalman`, `sgd`, `pa`, `ftrl`, `kmeans` (without explicit `centers`), `micro`, `expectile`, and `glm`, false for `ewridge`, `huber`, and `quantile`; `lasso` has no such keyword | Python / Rust | the snapshot; `tests/test_spec_defaults.py` |
+| `average_eta = "auto"` (`R / 2` under score-ranked grids; `1.0` under `selection_half_life="own"`) | Rust | `[resolved defaults]`; `spec_defaults.rs` |
 | `clip_gradient = 1e3`, for `sgd` | Rust | `[resolved defaults]`; `spec_defaults.rs`; `tests/test_sgd.py` checks that the default clip keeps a Poisson fit stable |
 
 `docs/VALIDATION.md` justifies the defaults it measures, and

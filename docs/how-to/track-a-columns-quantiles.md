@@ -26,7 +26,7 @@ To track exponentially weighted skewness and kurtosis rather than quantiles, see
 
 `tdigest` merges all observed rows into a bounded set of weighted centroids controlled by `compression`, keeping state constant regardless of stream length.
 
-1. **Specify target columns in `targets` and probabilities in `quantiles`.** Each level emits two fields before learning the row: `q<level>_<t>` (the quantile) and `es<level>_<t>` (the tail mean—lower tail for levels below `0.5`, upper tail for levels at or above `0.5`).
+1. **Specify target columns in `targets` and probabilities in `quantiles`.** Each level emits two fields before learning the row: `q<level>_<t>` (the quantile) and `es<level>_<t>` (the tail mean — lower tail for levels below `0.5`, upper tail for levels at or above `0.5`).
 2. **Increase `compression` for tighter rank accuracy.** Setting `compression=200` halves the default `100` rank error while doubling centroid state. Levels closer to `0` or `1` than `sin²(π / compression) / 2` are refused upfront with the required `compression` named.
 3. **Run the query.** Any level not yet resolved by the sample size reports null with `level_beyond_sample` (`0.05` and `0.95` activate at row `20`, while `0.01` and `0.99` activate at row `100`).
 
@@ -70,7 +70,7 @@ shape: (2, 2)
 99%: sketch 4.541, mean above 6.708; exact 4.516, 6.795
 ```
 
-The first `99` rows report `level_beyond_sample` because fewer than `100` rows cannot identify a 1% tail. By row `100,000`, the 1% sketch quantile sits at `0.97%` empirical rank (`0.0003` rank error), and both tail means stay within `2%` of exact values—using at most `101` centroids and an `800`-row merge buffer.
+The first `99` rows report `level_beyond_sample` because fewer than `100` rows cannot identify a 1% tail. By row `100,000`, the 1% sketch quantile sits at `0.97%` empirical rank (`0.0003` rank error), and both tail means stay within `2%` of exact values — using at most `101` centroids and an `800`-row merge buffer.
 
 ## Track quantiles that follow a change
 
@@ -131,7 +131,7 @@ Balance quantile accuracy, window forgetting, and per-group state size across `t
 | a `tdigest` quantile reacts sluggishly to a level shift | `tdigest` retains the entire stream with equal weight | switch to `ddsketch` with `window_rows`, `window_size`, or `half_life` |
 | `ValueError` rejecting `half_life` on `tdigest` | `tdigest` does not support decay | omit `half_life`, or switch to `ddsketch` |
 
-When you want parametric tail models (Student-t or generalized Pareto quantiles, PIT scores, and expected shortfall under decay), switch to `dist_fit` in [Fit a distribution to a target](fit-a-distribution-to-a-target.md); for higher-order streaming skewness and kurtosis, see [Track exponentially weighted moments](track-exponentially-weighted-moments.md).
+When you want parametric tail models (such as Student's t, skewed-t, or Weibull quantiles, PIT values, and expected shortfall under decay), switch to `dist_fit` in [Fit a distribution to a target](fit-a-distribution-to-a-target.md). For higher-order streaming skewness and kurtosis, see [Track exponentially weighted moments](track-exponentially-weighted-moments.md).
 
 ## Next steps
 
